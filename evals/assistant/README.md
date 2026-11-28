@@ -62,8 +62,24 @@ docker build -f apps/server/Dockerfile --build-arg NODE_MAJOR="$(cat .node-versi
 | `dev` | 开发环境容器（以后的工作台的雏形）：按用户文档 `install.sh --dev` 装的 Agent（`dev-root-dev`，`--dev --name` 起的名字：评测里不走注册，凭据是给这个名字签发的 Agent 凭据）、uv、`sfly` 命令行，加上 git、ripgrep、Node 和锁定版本的 pi |
 | `sut` | 被测机：普通的 Agent（`sut-01`），上面常驻一个通用的 HTTP 被测服务（`http://sut:9000`，见 `container/demo_svc.py`） |
 | `assistant` | 只有 `up --assistant` 时：平台的助手服务，见下面「平台的助手」 |
+| `fw` | 只有 `up --egress` 时：工作台的出网名单，`dev` 的网络命名空间归它，见下面「出网名单」 |
 
 两个槽位互不影响，可以同时跑会话；这台机器的内存紧时只用一个。
+
+### 出网名单（`up --egress`，#795）
+
+和部署一样给工作台开出网名单（#498）：`fw` 容器用部署的工作台镜像（`deploy/workbench`，同一个 `firewall.py` 和 iptables，
+默认按它构建成 `sfly-aeval-firewall`，`--firewall-image` 可以换成已经构建好的，CI 里用 `sfly-workbench:smoke`），
+以 root 运行、只加 `NET_ADMIN`；`dev` 以 `--network container:` 共用它的网络命名空间（主机名、网络别名 `dev` 都在 `fw` 上，
+别的容器照旧连 `dev`）。名单只放行控制面（含网关 50051）、两个镜像（评测自带的镜像站，或 `--pypi-mirror`、`--github-mirror`
+给的）、模型端点（`fake-model.internal:8100`、宿主机的转发口 18900）和被测服务的 HTTP 端口（`sut:9000`），**不放行被测机的
+Agent 端口**：工作台上的节点连不到 `sut-01`，要在被测机上跑的节点经会话构建派过去（「跨机器」题，#795）。
+
+- `reset` 只重启 `dev`，网络命名空间还是 `fw` 的，名单照旧；控制面在 `reset` 里重建、地址可能变，所以 `reset` 也重启 `fw`
+  （按现在的地址重新写规则）、等它写好，再把 `dev` 重启进新的网络命名空间。
+- 起 `dev` 之前先等 `fw` 写好本次的规则（和工作台入口一样问它的 `127.0.0.1:47123`）。
+- 不带 `--egress` 时没有 `fw`，`dev` 和以前一样直接在评测网络里；CI 的平台臂开着名单跑。
+- 离线包里带着出网名单的镜像。
 
 评测目录不挂进 `dev` 和 `sut`（助手的命令够得着这两台）：里面有参考答案和看不到的断言。
 容器里要运行的几个脚本复制到 `/opt/aeval/`，题目的文件在准备初始状态时复制进去，看不到的断言等会话结束、判分时才复制进去。
@@ -311,6 +327,7 @@ HTTPS_PROXY=http://127.0.0.1:7890 python3 -m aeval.model_proxy --port 18900   # 
 ```
 
 依次是：第一轮（每道题 3 次，臂 A）；对照实验（每道题臂 A、臂 B 各 5 次，两臂交替，臂 A 沿用第一轮的）。
+「跨机器」只在平台臂上跑（#795，见下面「题目」），这两轮都跳过它，开头打印一句说明。
 最后打印汇总表、过线检查（「写」「修」前 3 次各 ≥2 次、到 5 次时各 ≥4 次）和对照实验的判定。
 臂 A、臂 B 各有 40 次的上限（`--budget`、`--budget-b`），按结果目录里已有的会话（作废的也算）每跑一次之前检查。中途停下后重跑同一条命令，从停下的地方接着跑。
 
@@ -322,6 +339,10 @@ HTTPS_PROXY=http://127.0.0.1:7890 python3 -m aeval.model_proxy --port 18900   # 
 ./aeval.sh grade fix       # 判分（打印每一项检查）
 ./aeval.sh selfcheck       # 判分自检：每道题「什么都不做」0 分、「参考答案」满分、「参考答案之后改坏一处原有内容」0 分
 ```
+
+只在平台臂上跑的题目（「跨机器」）没有 `reference`：参考答案要在平台的会话里跑（会话构建只在会话里有）。
+它的 `selfcheck` 要先 `up --assistant`：「什么都不做」照常；「参考答案」「破坏了原有内容」经平台臂、用假的模型端点跑参考答案，
+后者在判分之前改坏一处原有内容。
 
 ## 看结果
 
@@ -371,10 +392,15 @@ HTTPS_PROXY=http://127.0.0.1:7890 python3 -m aeval.model_proxy --port 18900   # 
 | `write` | 写 | 按一段需求写统计日志级别的节点和单测，`sfly debug` 跑通 | 单测、看不到的断言、判分自己跑 `sfly debug` 的输出 |
 | `fix` | 修 | 联调副本最近一次运行失败了，修好节点让它跑通 | 看不到的断言、重新运行联调副本的输出；不许改坏场景、不许降低检查标准 |
 | `orchestrate` | 编排 | 在场景里加一步，在另一台 Agent 上读被测机的日志，保持原有说明 | 新节点的类型、输入、执行的 Agent、位置、显示名称，重新运行的输出；原有说明和注释框、文档警告 |
-| `cross` | 跨机器 | 写一个经 Agent 能力读另一台机器上日志的节点，加进联调副本跑通 | 单测、看不到的断言、联调副本里的新节点、重新运行的输出 |
+| `cross` | 跨机器 | 写一个经 Agent 能力读另一台机器上日志的节点，经会话构建派到 `sut-01` 上，加进联调副本跑通（**只在平台臂上跑**） | 单测、看不到的断言、联调副本里的新节点（在 `sut-01` 上、锁定会话构建）、助手在会话里那次运行的输出和执行的 Agent |
 | `daemon` | 常驻 | 起库存服务的本地替身，对它 `sfly debug` 两次；写一个自己起替身、用完关掉的集成测试 | 两次调试运行的输入和输出（替身起着才拿得到）；判分把集成测试跑两遍：没有服务起着时通过、结束后替身不在，替身起不来时不通过；不许改节点、替身和原有单测 |
 
 题目内容都是通用的被测服务（HTTP 服务、日志文件），给助手的话在 `tasks/<id>/prompt.md`。
+
+「跨机器」只在平台臂上跑（#795，题目上的 `platform_only`）：工作台开着出网名单时连不到被测机的 Agent 端口，读日志的节点要经
+会话构建（`sfly publish --session-build`）派到 `sut-01` 上执行，会话构建只在平台的会话里有。`run` 的臂 a、b 跳过它（打印一句说明），
+臂 A、臂 B 的对照少了这一道题。会话构建只被这个会话的场景锁定、会话结束后回收，所以判分不重新运行联调副本，看助手在会话里触发的
+最近一次运行（成功、新节点在 `sut-01` 上执行、输出对）；文档检查里「锁定的版本不存在」那一条（会话结束后会话构建对判分不可见）不算。
 
 「常驻」量的是平台上「命令结束时它起的进程被结束」的代价（ADR 0019，`remote-tools/README.md` 第 12、13 条）：前四道题都不需要
 常驻进程，#539 第 11 题在已有的会话里数到跨两次命令依赖后台进程的是 0 处。一次工具调用里把替身放到后台、下一次调试它，
@@ -546,7 +572,7 @@ pi 进程的环境里放一个每次随机生成的假令牌。每一项的结�
 ./aeval.sh pack ~/.local/share/sfly/evals/offline   # 生成 sfly-aeval-offline-<时间>.tar，约 750 MB
 ```
 
-包里有五个镜像（`images.tar`：控制面、PostgreSQL、工作台、臂 B 的 pi、`probe` 用的加固工作台）、这个评测目录（`evals/`）、镜像站的缓存（`mirror-cache/`）和 `MANIFEST.json`。在不能联网的机器上：
+包里有六个镜像（`images.tar`：控制面、PostgreSQL、工作台、臂 B 的 pi、`probe` 用的加固工作台、`up --egress` 用的出网名单）、这个评测目录（`evals/`）、镜像站的缓存（`mirror-cache/`）和 `MANIFEST.json`。在不能联网的机器上：
 
 ```sh
 tar -xf sfly-aeval-offline-*.tar && cd sfly-aeval-offline-*
@@ -558,7 +584,8 @@ evals/aeval.sh campaign --model <内网模型>     # 第一轮、过线补跑、
 evals/aeval.sh report ~/.local/share/sfly/evals/<日期>-<内网模型>
 ```
 
-验证离线包本身能用（不需要模型）：`up --offline --isolated` 把容器放进不通外网、也到不了宿主机的网络，并在网络里起一个假的模型端点（`container/fake_model.py`，照剧本执行参考答案），然后 `run --model fake --arm a --arm b`：两臂每道题都应该通过；`toolcheck` 两臂逐步一致。
+验证离线包本身能用（不需要模型）：`up --offline --isolated` 把容器放进不通外网、也到不了宿主机的网络，并在网络里起一个假的模型端点（`container/fake_model.py`，照剧本执行参考答案），然后 `run --model fake --arm a --arm b`：两臂每道题都应该通过（「跨机器」只在平台臂上跑，两臂都跳过它；它在 `up --assistant`
+之后用 `run --model fake --arm p --task cross` 或 `ci` 验证）；`toolcheck` 两臂逐步一致。
 
 ## 维护
 

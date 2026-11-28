@@ -6,6 +6,7 @@
 | `sfly-aeval-<槽位>-pg` | PostgreSQL，数据在 tmpfs 里，重置时整库重建 |
 | `sfly-aeval-<槽位>-cp` | 控制面，网络别名 `sfly.internal`，HTTP 映射到宿主机 127.0.0.1 |
 | `sfly-aeval-<槽位>-dev` | 开发环境容器（工作台的雏形）：`--dev` 装的 Agent、uv、sfly、pi |
+| `sfly-aeval-<槽位>-fw` | `up --egress`：工作台的出网名单（#498），dev 的网络命名空间归它 |
 | `sfly-aeval-<槽位>-sut` | 被测机：普通的 Agent，上面跑着被测服务 |
 | `sfly-aeval-<槽位>-pi` | 臂 B 的 pi：本地没有工作区，工具经能力端口落到 `dev` 上 |
 | `sfly-aeval-<槽位>-assistant` | `up --assistant`：平台的助手服务，控制面把会话交给它 |
@@ -33,6 +34,11 @@ EVALS_DIR = Path(__file__).resolve().parent.parent
 DATA_HOME = Path(os.environ.get("AEVAL_HOME", Path.home() / ".local/share/sfly/evals"))
 DEFAULT_SERVER_IMAGE = "ghcr.io/x7yue/sfly-server:0.5.0"
 DEFAULT_WORKBENCH_IMAGE = "sfly-aeval-workbench:pi-1.6.0"
+# 出网名单（`up --egress`）用部署的工作台镜像（deploy/workbench：同一个 firewall.py 和 iptables），
+# 不另写一份；默认按 deploy/workbench 构建成这个名字，CI 里直接用 package job 构建好的。
+DEFAULT_FIREWALL_IMAGE = "sfly-aeval-firewall"
+FIREWALL_DIR = Path(__file__).resolve().parents[3] / "deploy" / "workbench"
+FIREWALL_READY = "http://127.0.0.1:47123/"
 # 助手镜像从源码构建（README「前提」）；控制面也要用源码构建的（会话模块在 0.5.0 之后）。
 DEFAULT_ASSISTANT_IMAGE = "sfly-assistant:dev"
 ASSISTANT_PORT = 8090
@@ -148,6 +154,10 @@ class Stack:
     assistant_image: str = DEFAULT_ASSISTANT_IMAGE
     # 模型配置（aeval.models）里的模型名：fake 是假的模型端点，别的经宿主机的转发口。
     assistant_model: str = "fake"
+    # 出网名单（#498）：dev 的网络命名空间归一个出网名单容器（fw），和部署时一样只放行
+    # 控制面、镜像站、模型端点和被测服务的 HTTP 端口，不放行被测机的 Agent 端口。
+    egress: bool = False
+    firewall_image: str = DEFAULT_FIREWALL_IMAGE
     # 控制面和助手服务共用的密钥：up 时随机生成，之后从助手容器读回来；不打印、不写文件。
     assistant_secret: str | None = field(default=None, repr=False)
     # 初始管理员的密码：控制面每次建库（up、reset）时随机生成，放在内存里，
@@ -238,6 +248,101 @@ class Stack:
             args += ["--build-arg", f"PI_VERSION={tag[1]}"]
         d.docker(*args, str(self.evals_dir / "workbench"), timeout=3600)
 
+    def ensure_firewall_image(self, log: Any = print) -> None:
+        """出网名单的镜像：默认的名字按 deploy/workbench 构建（源文件变了重新构建）；
+        别的名字（例如 CI 里的 sfly-workbench:smoke）要事先准备好。"""
+        if self.firewall_image != DEFAULT_FIREWALL_IMAGE:
+            if not d.exists("image", self.firewall_image):
+                raise d.DockerError(f"没有出网名单的镜像 {self.firewall_image}")
+            return
+        wanted = source_hash([FIREWALL_DIR])
+        if wanted is None:
+            # 离线包里没有仓库的 deploy/：用包里带的镜像。
+            if not d.exists("image", self.firewall_image):
+                raise d.DockerError(
+                    f"没有出网名单的镜像 {self.firewall_image}，也没有 {FIREWALL_DIR}"
+                )
+            return
+        if not needs_build(self.firewall_image, wanted):
+            return
+        log(f"构建出网名单的镜像 {self.firewall_image}（deploy/workbench）")
+        args = ["build", "-t", self.firewall_image, "--label", f"{SOURCE_LABEL}={wanted}"]
+        if os.environ.get("AEVAL_DEBIAN_MIRROR"):
+            args += ["--build-arg", f"DEBIAN_MIRROR={os.environ['AEVAL_DEBIAN_MIRROR']}"]
+        d.docker(*args, str(FIREWALL_DIR), timeout=3600)
+
+    def firewall_env(self) -> dict[str, str]:
+        """出网名单的设置（deploy/workbench/firewall.py 读的变量）：控制面（含网关 50051）、
+        两个镜像（评测自带的镜像站或给的内网镜像）、模型端点（假的、宿主机的转发口）、
+        被测服务的 HTTP 端口。
+        被测机的 Agent 端口（50052）不在里面：跨机器的节点经会话构建派到被测机上跑（#795）。"""
+        return {
+            "SFLY_WORKBENCH_URL": "http://sfly.internal:8080",
+            "SFLY_PUBLIC_URL": "http://sfly.internal:8080",
+            "SFLY_PYPI_MIRROR": self.pypi_mirror,
+            "SFLY_GITHUB_RELEASE_MIRROR": self.github_mirror,
+            "SFLY_WORKBENCH_EGRESS": (
+                f"fake-model.internal:8100 host.docker.internal:18900 sut:{SERVICE_PORT}"
+            ),
+        }
+
+    def _start_firewall(self) -> None:
+        """出网名单的容器：网络别名、主机名是 dev（dev 共用它的网络命名空间，别的容器照旧连 dev），
+        和 compose 里一样以 root 运行、只加 NET_ADMIN。dev 重启（每次 reset）时
+        网络命名空间还是它的，名单不受影响。"""
+        self._run(
+            "fw",
+            self.firewall_image,
+            [],
+            aliases=["dev"],
+            hostname="dev",
+            env=self.firewall_env(),
+            extra=[
+                "--user",
+                "root",
+                "--cap-drop",
+                "ALL",
+                "--cap-add",
+                "NET_ADMIN",
+                "--entrypoint",
+                "/usr/local/bin/sfly-workbench-firewall",
+                "--add-host",
+                "host.docker.internal:host-gateway",
+            ],
+        )
+        self.wait_firewall()
+
+    def wait_firewall(self, timeout: float = 60) -> None:
+        """等出网名单写好本次的规则（和工作台入口一样问 127.0.0.1:47123，不走代理）。"""
+        fw = self.name("fw")
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            ready = d.docker(
+                "exec",
+                fw,
+                "curl",
+                "-q",
+                "--noproxy",
+                "*",
+                "-fsS",
+                "-o",
+                "/dev/null",
+                FIREWALL_READY,
+                check=False,
+            )
+            if ready.returncode == 0:
+                return
+            if not d.container_running(fw):
+                logs = d.docker("logs", "--tail", "20", fw, check=False)
+                raise d.DockerError("出网名单的容器退出了：\n" + logs.stdout + logs.stderr)
+            time.sleep(1)
+        raise d.DockerError(f"出网名单 {timeout:.0f} 秒内没有写好规则")
+
+    @property
+    def has_firewall(self) -> bool:
+        """这个槽位是 `up --egress` 起的（之后的命令照着容器的实际情况）。"""
+        return d.exists("container", self.name("fw"))
+
     def workbench_source(self) -> str | None:
         return source_hash([self.evals_dir / "workbench"], self.workbench_image)
 
@@ -323,6 +428,8 @@ class Stack:
 
     def up(self, log: Any = print) -> None:
         self.ensure_images(log)
+        if self.egress:
+            self.ensure_firewall_image(log)
         if self.assistant:
             self.check_assistant_model()
             if self.assistant_model == "fake":
@@ -357,7 +464,22 @@ class Stack:
             d.docker("rm", "-f", self.assistant_container, check=False)
         log(f"控制面 {self.server_image}")
         self._start_control_plane()
+        if self.egress:
+            log("出网名单（dev 的网络命名空间归它）")
+            self._start_firewall()
+        else:
+            d.docker("rm", "-f", self.name("fw"), check=False)
         for role, memory in (("dev", "4g"), ("sut", "1g")):
+            if role == "dev" and self.egress:
+                # 共用出网名单容器的网络命名空间：主机名、/etc/hosts、网络别名都是它的。
+                self._run(
+                    role,
+                    self.workbench_image,
+                    ["sleep", "infinity"],
+                    network=f"container:{self.name('fw')}",
+                    extra=["--memory", memory],
+                )
+                continue
             self._run(
                 role,
                 self.workbench_image,
@@ -409,6 +531,7 @@ class Stack:
             "pi",
             "assistant",
             "dev",
+            "fw",
             "sut",
             "cp",
             "pg",
@@ -433,12 +556,13 @@ class Stack:
         secret_env: dict[str, str] | None = None,
         ports: list[str] | None = None,
         extra: list[str] | None = None,
+        network: str | None = None,
     ) -> None:
         """`secret_env`：secret 环境变量，参数里只写名字（`-e 名字`），
-        值经 docker 命令行进程的环境带进去。"""
+        值经 docker 命令行进程的环境带进去。`network`：不给时是这个槽位的网络。"""
         name = self.name(role)
         d.docker("rm", "-f", name, check=False)
-        args = ["run", "-d", "--name", name, "--network", self.network, "--init"]
+        args = ["run", "-d", "--name", name, "--network", network or self.network, "--init"]
         args += ["--label", "sfly.aeval=1"]
         for alias in aliases or []:
             args += ["--network-alias", alias]
@@ -830,6 +954,12 @@ class Stack:
             # 助手服务也重建：上一次的会话、pi 进程和会话目录不留到下一次（库已经重建了）。
             self._start_assistant()
         self._start_control_plane()
+        if self.has_firewall:
+            # 控制面容器重建过，地址可能变了；出网名单 60 秒才重新解析一次。
+            # 重启出网名单（马上按现在的地址写规则），dev 再重启一次，进到它新的网络命名空间里。
+            d.docker("restart", "-t", "2", self.name("fw"))
+            self.wait_firewall()
+            d.docker("restart", "-t", "2", self.dev)
         # 库重建了：登记和 Agent 凭据都没了，两台 Agent 的配置里还是旧凭据，
         # 重启后会被拒绝。重新签发并换上。
         self._renew_agent_credentials()

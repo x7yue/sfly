@@ -219,6 +219,7 @@ jobs:
       - name: Skeleton acceptance
         run: bash evals/assistant/acceptance/accept.sh --images smoke --out "$RUNNER_TEMP/accept"
       # 助手评测集的平台臂（#552）：上面构建的控制面和助手镜像，假的模型端点，五道题各一次，经会话接口交给平台内的助手；
+      # 工作台开着出网名单（--egress，#795）：用上面构建的部署工作台镜像（同一个 firewall.py），只放行控制面、镜像站、模型端点和被测服务。
       # 评测用的工作台镜像由 up 按 evals/assistant/workbench/Dockerfile 构建。正式的一遍在不通外网的网络里只用镜像站的缓存
       # （up --offline --isolated）。缓存（uv、Python 和 PyPI 包，几十 MB）存在 Actions 缓存里，按决定下载什么的文件算键；
       # 没有完全命中时先联网跑一遍、把缺的录下来，只有 dev、main 上的提交写回缓存。
@@ -233,7 +234,7 @@ jobs:
         if: ${{ steps.aeval-cache.outputs.cache-hit != 'true' }}
         working-directory: evals/assistant
         run: |
-          ./aeval.sh up --server-image sfly-server:smoke --assistant --assistant-image sfly-assistant:smoke
+          ./aeval.sh up --server-image sfly-server:smoke --assistant --assistant-image sfly-assistant:smoke --egress --firewall-image sfly-workbench:smoke
           ./aeval.sh ci --results "$RUNNER_TEMP/aeval-record"
           ./aeval.sh down
       - uses: actions/cache/save@v6
@@ -247,7 +248,7 @@ jobs:
         id: aeval
         working-directory: evals/assistant
         run: |
-          ./aeval.sh up --offline --isolated --server-image sfly-server:smoke --assistant --assistant-image sfly-assistant:smoke
+          ./aeval.sh up --offline --isolated --server-image sfly-server:smoke --assistant --assistant-image sfly-assistant:smoke --egress --firewall-image sfly-workbench:smoke
           code=0
           ./aeval.sh ci --results "$RUNNER_TEMP/aeval" || code=$?
           echo "code=$code" >>"$GITHUB_OUTPUT"

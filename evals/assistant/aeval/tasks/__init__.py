@@ -64,6 +64,9 @@ class Task:
     # 这道题用到的文件和目录（相对 tasks/）。只能用这里列出的：单测检查它们都被 git 跟踪，
     # 免得像 *.log 这样被 .gitignore 挡掉、干净的检出里题目起不来。
     files: tuple[str, ...] = ()
+    # 只在平台臂上跑（要平台的会话，例如会话构建，#795）：run 的 a、b 臂跳过它，
+    # 判分自检经平台臂跑参考答案。
+    platform_only = False
 
     def prompt(self) -> str:
         return self.file(f"{self.id}/prompt.md").read_text().strip()
@@ -102,7 +105,8 @@ class Task:
 
     def apply_breakage(self, stack: Stack) -> None:
         """「做完了但破坏了原有内容」的答案：参考答案之后再改坏一处原有的东西。
-        判分自检用它确认「不许破坏」的检查能判出来（应该是 0 分）。"""
+        判分自检用它确认「不许破坏」的检查能判出来（应该是 0 分）。`platform_only` 的题目里
+        参考答案由平台臂跑，这里只改坏那一处。"""
         raise NotImplementedError
 
 

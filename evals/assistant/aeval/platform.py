@@ -540,6 +540,7 @@ def run_platform_session(
     max_turns: int = PLATFORM_MAX_TURNS,
     max_seconds: float = PLATFORM_MAX_SECONDS,
     session_id: str | None = None,
+    before_grade: Callable[[Stack], None] | None = None,
 ) -> dict[str, Any]:
     from aeval.session import finish_record
 
@@ -611,4 +612,5 @@ def run_platform_session(
             "platform": platform_record(platform, summary),
             "assistant_pi": assistant_pi_version(stack),
         },
+        before_grade=before_grade,
     )
