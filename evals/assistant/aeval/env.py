@@ -37,7 +37,6 @@ DEFAULT_WORKBENCH_IMAGE = "sfly-aeval-workbench:pi-1.6.0"
 # 出网名单（`up --egress`）用部署的工作台镜像（deploy/workbench：同一个 firewall.py 和 iptables），
 # 不另写一份；默认按 deploy/workbench 构建成这个名字，CI 里直接用 package job 构建好的。
 DEFAULT_FIREWALL_IMAGE = "sfly-aeval-firewall"
-FIREWALL_DIR = Path(__file__).resolve().parents[3] / "deploy" / "workbench"
 FIREWALL_READY = "http://127.0.0.1:47123/"
 # 助手镜像从源码构建（README「前提」）；控制面也要用源码构建的（会话模块在 0.5.0 之后）。
 DEFAULT_ASSISTANT_IMAGE = "sfly-assistant:dev"
@@ -46,6 +45,7 @@ ASSISTANT_PORT = 8090
 ASSISTANT_MODEL_LABEL = "sfly.aeval.assistant-model"
 ASSISTANT_SECRET_ENV = "SFLY_ASSISTANT_SECRET"
 REPO_DIR = EVALS_DIR.parent.parent
+FIREWALL_DIR = REPO_DIR / "deploy" / "workbench"
 POSTGRES_IMAGE = "postgres:18"
 SUT_AGENT = "sut-01"
 # 初始管理员：给 Agent 签发凭据要登录（不带凭据是 401，#492）。登录名固定，
