@@ -1,12 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
-import { planRun } from "../engine/chain.js";
-import { declaresSecrets, secretSetUncached } from "../logs/secrets.js";
+import type { RunPlan } from "../engine/chain.js";
+import { secretSetUncached } from "../logs/secrets.js";
 import { presetProblems } from "../presets/preset-validity.js";
-import { presetSecretNames, withPresetSecrets } from "../presets/preset-view.js";
+import { withPresetSecrets } from "../presets/preset-view.js";
 import { knownParams } from "./known-params.js";
 import type { PreflightProblem } from "./preflight.js";
-import type { RawScenario } from "./raw-scenario.js";
 import { fixedSecretSizeProblem, secretSizeProblem, secretValueList } from "./secret-size.js";
+import type { TriggerPreset } from "./withheld-secrets.js";
 
 /**
  * 预检里 secret 参数的值合计太大的检查（{@link secretSizeProblem}）。触发时按实际的值检查（{@link createParamsCheck}），
@@ -21,17 +21,22 @@ import { fixedSecretSizeProblem, secretSizeProblem, secretValueList } from "./se
  *
  * 只比总长（{@link SecretSet.oversize}），不建自动机，也不进值集合的缓存（{@link secretSetUncached}）：预检只要有读权限
  * 就能调，控制台每次打开运行抽屉都会调。预设很多、值很大时，每算一个预设让出一次事件循环，不连续占住。
- * 读原始文档和预设值（{@link RawScenario}，路由读一次传进来）。
+ * 只看这次触发实际用的计划和预设值（{@link triggerInputs}，和触发准入同一个函数）：会话不解析 secret 参数时，去掉的默认值、常量和
+ * 预设里的值不算，经整值引用传给子流程 secret 参数的普通值照样算。
  */
-export async function secretSizePreflight({ document, presets }: RawScenario): Promise<{
+export async function secretSizePreflight({
+	plan,
+	presets,
+}: {
+	plan: RunPlan;
+	presets: readonly TriggerPreset[];
+}): Promise<{
 	problems: PreflightProblem[];
 	warnings: PreflightProblem[];
 }> {
 	const none = { problems: [], warnings: [] };
-	if (!declaresSecrets(document) && presets.every((p) => p.secretParams.length === 0)) return none;
-	const plan = planRun(document);
-	// 结构有问题的场景，预检的阻断项已经指出，这里不再另算。
-	if ("errors" in plan) return none;
+	const declared = [...plan.chains.values()].some((c) => c.entry.params.some((d) => d.secret));
+	if (!declared && presets.every((p) => p.secrets.size === 0)) return none;
 
 	const fixed = fixedSecretSizeProblem(plan);
 	if (fixed) return { problems: [fixed], warnings: [] };
@@ -47,7 +52,7 @@ export async function secretSizePreflight({ document, presets }: RawScenario): P
 		// 失效的预设不能用来触发。
 		if (presetProblems(preset.values, declarations).length > 0) continue;
 		// 预设里按 secret 对待的参数（ADR 0033）在这里同样是 secret：值算进合计，也列进来源。
-		const marked = withPresetSecrets(plan, presetSecretNames(preset, declarations));
+		const marked = withPresetSecrets(plan, preset.secrets);
 		const chains = knownParams(marked, { ...defaults, ...preset.values });
 		const values = secretValueList(chains);
 		if (isDeepStrictEqual(values, defaultValues)) {

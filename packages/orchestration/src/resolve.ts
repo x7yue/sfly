@@ -81,9 +81,18 @@ function lookup(path: string, scope: ResolveScope): unknown {
 	);
 }
 
+/**
+ * 整值引用：值恰好是一个引用（`${{ a }}`，解析后保持原类型）时返回引用的路径，否则 undefined。两段引用夹着文字
+ * （`${{ a }}-${{ b }}`）不是整值引用，按字符串拼接。解析和其他要分辨整值引用的地方都用它，不各自配正则。
+ */
+export function wholeReference(value: string): string | undefined {
+	const path = WHOLE_REFERENCE.exec(value)?.[1];
+	return path === undefined || path.includes("}}") ? undefined : path;
+}
+
 function resolveString(value: string, scope: ResolveScope): unknown {
-	const whole = WHOLE_REFERENCE.exec(value);
-	if (whole && !whole[1]?.includes("}}")) return lookup(whole[1] as string, scope);
+	const whole = wholeReference(value);
+	if (whole !== undefined) return lookup(whole, scope);
 	return value.replace(REFERENCE, (_match, path: string) => {
 		const resolved = lookup(path, scope);
 		if (resolved !== null && typeof resolved === "object") {

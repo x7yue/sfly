@@ -1,6 +1,6 @@
 // 运行预设里按 secret 存下的值带着标记（#893，ADR 0033）：之后声明怎么改（改成普通参数、删掉、删掉后以普通参数重新出现），复制预设、
 // 复制场景、在副本里改声明，这个值都按 secret 对待：预设列表和预检里是掩码，触发时请求里给它任何值都拒绝、报错不回显，运行里按值打码。
-// 人的凭据和会话令牌各跑一遍。值都是明显的假值。
+// 人的凭据和（勾选了「联调时可以使用项目密钥」的）会话令牌各跑一遍。值都是明显的假值。
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { echo, orchestration, param } from "./support/chains.js";
@@ -111,7 +111,14 @@ describe("预设里的 secret 值带着标记", () => {
 		const alice = await accounts.user("alice");
 		await accounts.member("default", alice, "editor");
 		personal = await accounts.personalToken(alice);
-		sessionToken = await accounts.sessionToken(alice, "default");
+		// 会话勾选了「联调时可以使用项目密钥」：这里只看标记（预设的值照常用，读的出口都不给原值）；没勾选时这次触发不用预设里按 secret
+		// 对待的值（#497），见 session-secrets.test.ts。
+		const session = await accounts.session(alice, "default");
+		sessionToken = await accounts.sessionTokenIn(session, alice, "default");
+		const allowed = await send(personal, "PATCH", `/sessions/${session}`, {
+			use_project_secrets: true,
+		});
+		expect(allowed.status, await allowed.text()).toBe(200);
 		await publishPackage(cp, "stub", "1.0.0", {
 			echo: ["out"],
 			need: { outputs: [], inputs: { properties: { n: { type: "number" } }, required: ["n"] } },
@@ -284,9 +291,12 @@ describe("预设里的 secret 值带着标记", () => {
 		expect(text).not.toContain(SECRET);
 	});
 
-	it("预检的大小检查算上带标记的值：场景里已经没有 secret 声明，预设里带标记的值超限照样警告，来源写明是哪个参数", async () => {
+	it("大小检查算上带标记的值：场景里已经没有 secret 声明，预设里带标记的值超限时预检警告、用这个预设触发被拒，来源写明是哪个参数", async () => {
 		await withSecretLimits({ automatonChars: 64 }, async () => {
-			const { id } = await downgraded(`${SECRET}-${"x".repeat(200)}`, scenario({ type: "json" }));
+			const { id, preset } = await downgraded(
+				`${SECRET}-${"x".repeat(200)}`,
+				scenario({ type: "json" }),
+			);
 			const preflight = await json<{ warnings: { code: string; message: string }[] }>(
 				await send(personal, "GET", `/orchestrations/${id}/preflight`),
 				200,
@@ -295,6 +305,18 @@ describe("预设里的 secret 值带着标记", () => {
 			expect(tooLarge).toHaveLength(1);
 			expect(tooLarge[0]?.message).toContain("参数 token");
 			expect(JSON.stringify(preflight)).not.toContain(SECRET);
+			const refused = await send(personal, "POST", `/orchestrations/${id}/runs`, {
+				preset,
+				params: {},
+			});
+			const text = await refused.text();
+			expect(refused.status, text).toBe(400);
+			const { error } = JSON.parse(text) as {
+				error: { details: { code: string; message: string }[] };
+			};
+			expect(error.details.map((p) => p.code)).toEqual(["secret_params_too_large"]);
+			expect(error.details[0]?.message).toContain("参数 token");
+			expect(text).not.toContain(SECRET);
 		});
 	});
 	it("keepable 和修改时的检查是同一个判断：视图里每个参数，keepable 为真当且仅当提交 keep 被接受", async () => {
