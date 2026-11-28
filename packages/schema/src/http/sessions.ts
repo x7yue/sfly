@@ -6,6 +6,7 @@ import {
 	SessionDetailQuery,
 	SessionDetailResponse,
 	SessionEventsQuery,
+	SessionGrants,
 	SessionListResponse,
 	SessionView,
 	sessionEventSchemas,
@@ -20,7 +21,7 @@ import { endpoint, stream } from "./contract.js";
  *
  * 错误码（`ApiErrorBody.error.code`，取值见 `SessionErrorCode`）：写接口在助手没有配置时返回 503 `assistant_not_configured`
  * （读接口照常，就绪状态里写明原因）；助手服务连不上 503 `assistant_unavailable`；发话时会话在排队中 409
- * `session_queued`，已结束或者正在结束 409 `session_ended`（在做时发话是插话，不再是 409；同一个项目另一个会话在做时这个会话排队，
+ * `session_queued`，已结束或者正在结束 409 `session_ended`（改勾选时会话已结束也是它；在做时发话是插话，不再是 409；同一个项目另一个会话在做时这个会话排队，
  * 不再是 409 `project_busy`，#544）。项目或会话不存在（或属于别的项目）一律 404。
  */
 
@@ -48,6 +49,8 @@ export const sessionsApi = {
 	 * 返回 201 和新会话。助手没有配置时 503 `assistant_not_configured`；这个项目里已有别的会话在做（或在排队）时，新会话
 	 * 排队（`status` 是 `queued`，`queue_position` 是排第几，`waiting_for` 是在等谁），这句话照常写 `user_message`，
 	 * 轮到它时才交给助手服务；助手服务连不上 503 `assistant_unavailable`，不留下会话。
+	 * `grants` 是会话的勾选（#495，规则同 `PUT /sessions/:id/grants`：核对不过 404 `not_found`、范围不够 403 `forbidden`，
+	 * 都不建会话），和建会话在同一个事务里写下。
 	 */
 	create: endpoint({
 		method: "POST",
@@ -127,6 +130,24 @@ export const sessionsApi = {
 		client: true,
 		key: ["sessions", "stop"],
 		params: IdParams,
+		response: SessionView,
+	}),
+	/**
+	 * 改会话的勾选（#495）：整份替换（{@link SessionGrants}，三类都要给），返回会话。**只有发起人能改**，别人一律 403 `forbidden`
+	 * （项目管理员、平台管理员也不行：要收回，就停止或结束这个会话）；改的人此刻要有对应的范围（勾场景要「编辑」，勾 Agent、
+	 * 机器人要「运行」），没有 403 `forbidden`。勾选的东西不在会话的项目里（或不存在）404 `not_found`，`details` 按类列出找不到的，
+	 * 什么都不改。不用助手服务：助手没有配置时照常能改。会话已结束 409 `session_ended`：结束之后勾选就是结束那一刻的样子，不再变（和结束会话锁同一行，互斥）。
+	 */
+	grants: endpoint({
+		method: "PUT",
+		path: "/sessions/:id/grants",
+		summary: "改会话的勾选：可以改的场景、可以用的 Agent、可以发消息的机器人（整份替换）",
+		effect: "write",
+		resource: { kind: "session", target: { params: "id" } },
+		client: true,
+		key: ["sessions", "grants"],
+		params: IdParams,
+		body: SessionGrants,
 		response: SessionView,
 	}),
 	/**

@@ -772,6 +772,8 @@ describe("场景版本里 secret 参数的默认值", () => {
 			"POST /projects/:project/dev-agents":
 				"注册开发 Agent：名字由控制面生成，凭据另见 agent-credentials-http.test.ts",
 			"DELETE /projects/:project/dev-agents/:name": "同上",
+			"PUT /sessions/:id/grants":
+				"改会话的勾选：请求体只有场景 ID、Agent 和机器人的名字，响应里的场景只带名字，不带场景文档和参数，另见 session-grants.test.ts",
 			"PUT /projects/:project/workbench":
 				"登记项目的工作台：请求体只有 Agent 的名字，不带场景和参数，另见 project-workbench-http.test.ts",
 			"PUT /tasks/:id/artifacts/*": "上传产物的字节，不带场景和参数",

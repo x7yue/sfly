@@ -77,6 +77,8 @@ const WRITE_ROUTES: Record<string, Scope | null> = {
 	"POST /sessions/:id/messages": "edit",
 	"POST /sessions/:id/stop": "edit",
 	"POST /sessions/:id/end": "edit",
+	// 改会话的勾选（#495）：同样是会话的写，只有人能做；勾的东西要的范围由处理函数另外核对（勾场景要编辑，勾 Agent、机器人要运行）
+	"PUT /sessions/:id/grants": "edit",
 };
 
 /**
@@ -171,7 +173,7 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 		...(creates === undefined ? {} : { creates }),
 	});
 
-	it("会话的写（建、发话、停止、结束）、项目令牌的签发和开发 Agent 的注册只有人能做：范围表里 session、project、dev_agent 是 humanOnly，别的类别不是", () => {
+	it("会话的写（建、发话、停止、结束、改勾选）、项目令牌的签发和开发 Agent 的注册只有人能做：范围表里 session、project、dev_agent 是 humanOnly，别的类别不是", () => {
 		expect(writeNeedsPerson(writeOf("session"))).toBe(true);
 		expect(writeNeedsPerson(writeOf("project"))).toBe(true);
 		expect(writeNeedsPerson(writeOf("dev_agent"))).toBe(true);
@@ -183,7 +185,7 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 		}
 		// 只读不受影响。
 		expect(writeNeedsPerson({ effect: "read", resource: { kind: "session" } })).toBe(false);
-		// 契约里恰好是会话的三个写接口（建会话在 /projects/:project/sessions）、项目令牌的签发和吊销、登记工作台、开发 Agent 的注册和吊销。
+		// 契约里恰好是会话的写接口（建会话在 /projects/:project/sessions，改勾选 #495）、项目令牌的签发和吊销、登记工作台、开发 Agent 的注册和吊销。
 		expect(
 			httpContract
 				.filter((def) => def.effect === "write" && writeNeedsPerson(def))
@@ -199,6 +201,7 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 			"POST /sessions/:id/messages",
 			"POST /sessions/:id/stop",
 			"PUT /projects/:project/workbench",
+			"PUT /sessions/:id/grants",
 		]);
 	});
 

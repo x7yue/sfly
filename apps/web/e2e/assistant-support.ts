@@ -50,6 +50,7 @@ export function sessionView(over: Record<string, unknown> = {}) {
 		project: "default",
 		readiness: READY,
 		waiting_for: null,
+		grants: { scenarios: [], agents: [], feishu_bots: [] },
 		...over,
 	};
 }

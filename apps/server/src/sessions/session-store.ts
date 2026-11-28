@@ -6,6 +6,7 @@ import {
 	SESSION_LIST_LIMIT,
 	type SessionEvent,
 	SessionEventBody,
+	type SessionGrants,
 	type SessionListItem,
 	type SessionStatus,
 	TurnOutcome,
@@ -20,6 +21,7 @@ import { Topics } from "../sse/topics.js";
 import { isUuid } from "../util/uuid.js";
 import { type FollowSink, follow, REPLAY_BATCH } from "./follow.js";
 import { LiveStates } from "./live-state.js";
+import { lockGrantTargets, writeGrants } from "./session-grants.js";
 import { issueSessionToken, maskSessionTokens, revokeSessionTokens } from "./session-tokens.js";
 
 /**
@@ -578,9 +580,17 @@ export class SessionStore {
 	 * 排队的先来，新来的不能插队）时，这个会话排队：状态是 `queued`、记下 `queued_at`、只写 `user_message`，结果是
 	 * `queued`（#544）；两个并发的请求撞上唯一约束，输的那个排队。事件写不进去时整个事务回滚，不留下行。
 	 * `user` 是这一轮开头用户的话（`user_message`），`turn_started` 由这里写。
+	 * `grants` 是会话的勾选（#495，调用方已经去重、核对过范围）：同一个事务里核对它们在项目里并写下，核对不过抛
+	 * `GrantTargetsNotFoundError`（./session-grants.ts），事务回滚，不留下会话。
 	 */
 	async createWithTurn(
-		input: { project: ProjectId; title: string; createdBy: string; createdByUserId: string | null },
+		input: {
+			project: ProjectId;
+			title: string;
+			createdBy: string;
+			createdByUserId: string | null;
+			grants?: SessionGrants | undefined;
+		},
 		user: SessionEventBody,
 		started?: (sessionId: string, turn: number) => void,
 	): Promise<{
@@ -612,6 +622,11 @@ export class SessionStore {
 						})
 						.returning();
 					const session = row as SessionRow;
+					// 勾选：会话这一行刚插入、别的事务看不到，所以这里先锁它再锁勾选的东西不会和别的路径互相等。
+					if (input.grants !== undefined) {
+						await lockGrantTargets(tx, input.project, input.grants);
+						await writeGrants(tx, session, input.grants);
+					}
 					const events: PersistedSessionEvent[] = [
 						(await this.#insert(tx, session, parsePersistent(user), now)).event,
 					];
@@ -1125,6 +1140,24 @@ export class SessionStore {
 				this.#tokensRevoked(result.revoked);
 			}
 			return result;
+		});
+	}
+
+	/**
+	 * 改会话的勾选（#495，整份替换）：先核对并锁住勾选的东西（{@link lockGrantTargets}，找不到的抛 `GrantTargetsNotFoundError`），
+	 * 最后锁会话那一行（和结束会话 {@link end} 锁同一行，互斥：结束之后不能再改，结束那一刻的勾选就是表里最后的样子），
+	 * 已结束的返回 `ended`，什么都不改。会话不存在抛 {@link SessionNotFoundError}。不写会话事件。
+	 */
+	async replaceGrants(
+		session: Pick<SessionRow, "id" | "projectId">,
+		grants: SessionGrants,
+	): Promise<"replaced" | "ended"> {
+		return this.deps.db.transaction(async (tx) => {
+			await lockGrantTargets(tx, session.projectId, grants);
+			const locked = await lockSession(tx, session.id);
+			if (locked.status === "ended") return "ended" as const;
+			await writeGrants(tx, locked, grants);
+			return "replaced" as const;
 		});
 	}
 

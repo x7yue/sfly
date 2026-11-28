@@ -663,8 +663,39 @@ export const SessionMessageText = z
 	.refine((text) => !text.includes("\u0000"), "不能含 NUL 字符")
 	.refine((text) => !/\p{Surrogate}/u.test(text), "不能含不成对的代理字符");
 
-/** `POST /projects/:project/sessions`：新建会话，`text` 是它的第一句话，作为第一轮。 */
-export const CreateSessionBody = z.object({ text: SessionMessageText });
+/** 会话的勾选里每一类（场景、Agent、机器人）最多几项（#495）。 */
+export const SESSION_GRANTS_MAX = 200;
+
+const grantList = <S extends z.ZodType>(item: S, what: string) =>
+	z.array(item).max(SESSION_GRANTS_MAX, `${what}最多勾选 ${SESSION_GRANTS_MAX} 个`);
+
+/**
+ * 会话的勾选（#495）：这个会话可以改的场景（ID）、可以用的 Agent、可以发消息的飞书机器人（名字）。`PUT /sessions/:id/grants`
+ * 的请求体：整份替换，三类都要给（空数组即不勾选这一类）。同一类里重复的只算一次。
+ *
+ * 写进勾选时核对：每一项都在会话的项目里（不在的和不存在一样，404 `not_found`，`details` 按类列出找不到的，不透露别的项目里
+ * 有没有）；改的人此刻有对应的范围（勾场景要「编辑」，勾 Agent、机器人要「运行」，没有 403 `forbidden`）。
+ * 这一步（#495 第 1 部分）按勾选收窄的是会话令牌对场景的写；Agent 和机器人的勾选先记下，触发准入和入队判断在后续的任务里接上。
+ */
+export const SessionGrants = z.object({
+	scenarios: grantList(z.uuid(), "场景"),
+	agents: grantList(z.string().min(1), "Agent "),
+	feishu_bots: grantList(z.string().min(1), "机器人"),
+});
+export type SessionGrants = z.infer<typeof SessionGrants>;
+
+/** 新建会话时的勾选（{@link SessionGrants}）：每一类都可以不写，不写等于不勾选这一类。 */
+export const SessionGrantsInput = SessionGrants.partial();
+export type SessionGrantsInput = z.infer<typeof SessionGrantsInput>;
+
+/**
+ * `POST /projects/:project/sessions`：新建会话，`text` 是它的第一句话，作为第一轮；`grants` 是勾选（{@link SessionGrantsInput}），
+ * 和建会话在同一个事务里写下，核对不过时什么都不建。
+ */
+export const CreateSessionBody = z.object({
+	text: SessionMessageText,
+	grants: SessionGrantsInput.optional(),
+});
 export type CreateSessionBody = z.infer<typeof CreateSessionBody>;
 
 /** `POST /sessions/:id/messages`：对会话说一句话（空闲时开始新的一轮，在做时是插话）。 */
@@ -703,6 +734,14 @@ export type Readiness = z.infer<typeof Readiness>;
 export const SessionRef = z.object({ id: z.string(), title: z.string() });
 export type SessionRef = z.infer<typeof SessionRef>;
 
+/** 会话视图里的勾选（{@link SessionGrants}）：场景带 ID 和名字。 */
+export const SessionGrantsView = z.object({
+	scenarios: z.array(z.object({ id: z.string(), name: z.string() })),
+	agents: z.array(z.string()),
+	feishu_bots: z.array(z.string()),
+});
+export type SessionGrantsView = z.infer<typeof SessionGrantsView>;
+
 /**
  * 会话列表里的一项。`created_by` 是发起人的名字；`queue_position` 在排队中（`status` 为 `queued`）时有值，停止途中又说了话、
  * 排在这一轮后面的在做的会话（`status` 为 `running`）也有，从 1 起，按说话的时刻排（和轮到谁开始的顺序一致）；
@@ -730,6 +769,8 @@ export const SessionView = SessionListItem.extend({
 	project: z.string(),
 	readiness: Readiness,
 	waiting_for: WaitingFor.nullable(),
+	/** 会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。 */
+	grants: SessionGrantsView,
 });
 export type SessionView = z.infer<typeof SessionView>;
 

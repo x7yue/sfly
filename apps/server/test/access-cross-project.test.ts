@@ -194,6 +194,17 @@ describe("项目甲的凭据请求项目乙的资源（每个属于项目的接�
 		// 项目乙自己的凭据。
 		const boss = await accounts.user("boss");
 		await accounts.member("default", boss, "project_admin");
+		// 项目乙的会话的发起人是这位项目管理员：改勾选只有发起人能做（#495），对照的请求要走到处理函数。
+		const owner = new pg.Client({ connectionString: cp.database.url });
+		await owner.connect();
+		try {
+			await owner.query("update sessions set created_by_user_id = $1 where id = $2", [
+				boss,
+				victim.session,
+			]);
+		} finally {
+			await owner.end();
+		}
 		insiders = [
 			{ name: "项目乙的项目管理员（登录）", headers: loginCookie(await accounts.login(boss)) },
 			{ name: "项目乙的项目令牌", headers: bearer(await accounts.projectToken("default")) },
