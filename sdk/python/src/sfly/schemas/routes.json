@@ -16425,11 +16425,15 @@
                       "secret": {
                         "type": "boolean"
                       },
+                      "keepable": {
+                        "type": "boolean"
+                      },
                       "value": {}
                     },
                     "required": [
                       "name",
                       "secret",
+                      "keepable",
                       "value"
                     ]
                   }
@@ -16588,11 +16592,15 @@
                 "secret": {
                   "type": "boolean"
                 },
+                "keepable": {
+                  "type": "boolean"
+                },
                 "value": {}
               },
               "required": [
                 "name",
                 "secret",
+                "keepable",
                 "value"
               ]
             },
@@ -16766,11 +16774,15 @@
                 "secret": {
                   "type": "boolean"
                 },
+                "keepable": {
+                  "type": "boolean"
+                },
                 "value": {}
               },
               "required": [
                 "name",
                 "secret",
+                "keepable",
                 "value"
               ]
             },
@@ -16922,11 +16934,15 @@
                 "secret": {
                   "type": "boolean"
                 },
+                "keepable": {
+                  "type": "boolean"
+                },
                 "value": {}
               },
               "required": [
                 "name",
                 "secret",
+                "keepable",
                 "value"
               ]
             },
@@ -19170,11 +19186,15 @@
                       "secret": {
                         "type": "boolean"
                       },
+                      "keepable": {
+                        "type": "boolean"
+                      },
                       "value": {}
                     },
                     "required": [
                       "name",
                       "secret",
+                      "keepable",
                       "value"
                     ]
                   }

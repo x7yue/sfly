@@ -87,7 +87,10 @@ function isNameTaken(error: unknown): boolean {
 	return false;
 }
 
-type PresetFields = Pick<typeof runPresets.$inferInsert, "name" | "description" | "values">;
+type PresetFields = Pick<
+	typeof runPresets.$inferInsert,
+	"name" | "description" | "values" | "secretParams"
+>;
 
 /** 一个新预设的行：新的 ID，创建时间和最后修改时间是这一次写入，最后修改人是写入的人。新建、复制预设和复制场景共用。 */
 function newPresetRow(
@@ -102,6 +105,7 @@ function newPresetRow(
 		name: fields.name,
 		description: fields.description,
 		values: fields.values,
+		secretParams: fields.secretParams,
 		createdAt: now,
 		updatedAt: now,
 		updatedBy: actor.nickname,
@@ -182,7 +186,12 @@ export class PresetStore {
 			if (!head) return { kind: "not_found" };
 			const checked = checkPresetParams(input.params, head.declarations);
 			if ("issues" in checked) return { kind: "invalid", issues: checked.issues };
-			const fields = { name: input.name, description: input.description, values: checked.values };
+			const fields = {
+				name: input.name,
+				description: input.description,
+				values: checked.values,
+				secretParams: checked.secretParams,
+			};
 			const row = await insertPreset(
 				tx,
 				newPresetRow(orchestrationId, fields, actor, this.deps.clock.now()),
@@ -208,18 +217,20 @@ export class PresetStore {
 				const head = await lockedHead(tx, orchestrationId);
 				const saved = head && (await findPreset(tx, orchestrationId, presetId, { lock: true }));
 				if (!head || !saved) return { kind: "not_found" };
-				let values: Record<string, unknown> | undefined;
+				let written: { values: Record<string, unknown>; secretParams: string[] } | undefined;
 				if (changes.params !== undefined) {
-					const checked = checkPresetParams(changes.params, head.declarations, saved.values);
+					const checked = checkPresetParams(changes.params, head.declarations, saved);
 					if ("issues" in checked) return { kind: "invalid", issues: checked.issues };
-					values = checked.values;
+					written = checked;
 				}
 				const [row] = await tx
 					.update(runPresets)
 					.set({
 						...(changes.name === undefined ? {} : { name: changes.name }),
 						...(changes.description === undefined ? {} : { description: changes.description }),
-						...(values === undefined ? {} : { values }),
+						...(written === undefined
+							? {}
+							: { values: written.values, secretParams: written.secretParams }),
 						updatedAt: this.deps.clock.now(),
 						updatedBy: actor.nickname,
 						updatedByUserId: actor.userId,
@@ -245,7 +256,12 @@ export class PresetStore {
 			const head = await lockedHead(tx, orchestrationId);
 			const source = head && (await findPreset(tx, orchestrationId, presetId));
 			if (!head || !source) return { kind: "not_found" };
-			const fields = { name, description: source.description, values: source.values };
+			const fields = {
+				name,
+				description: source.description,
+				values: source.values,
+				secretParams: source.secretParams,
+			};
 			const row = await insertPreset(
 				tx,
 				newPresetRow(orchestrationId, fields, actor, this.deps.clock.now()),

@@ -108,8 +108,8 @@ describe("运行预设的维护", () => {
 				],
 			});
 			expect(changed.params).toEqual([
-				{ name: "host", secret: false, value: "b.example" },
-				{ name: "verbose", secret: false, value: true },
+				{ name: "host", secret: false, keepable: false, value: "b.example" },
+				{ name: "verbose", secret: false, keepable: false, value: true },
 			]);
 			expect(changed).toMatchObject({ name: preset.name, description: preset.description });
 			expect(changed.updated_at).toBe("2026-01-01T00:00:01.000Z");
@@ -212,14 +212,14 @@ describe("运行预设的维护", () => {
 			expect(renamed.name).toBe("旧集群");
 			// 已删除的参数原来是不是 secret 无从判断，值照 secret 打码（#324）。
 			expect(renamed.params).toEqual([
-				{ name: "port", secret: false, value: 9000 },
-				{ name: "host", secret: true, value: "******" },
+				{ name: "port", secret: false, keepable: false, value: 9000 },
+				{ name: "host", secret: true, keepable: false, value: "******" },
 			]);
 
 			const fixed = await updatePresetOk(api, id, preset.id, {
 				params: [{ name: "port", value: 9000 }],
 			});
-			expect(fixed.params).toEqual([{ name: "port", secret: false, value: 9000 }]);
+			expect(fixed.params).toEqual([{ name: "port", secret: false, keepable: false, value: 9000 }]);
 			const res = await triggerWithPreset(api, id, preset.id, {});
 			expect(res.status, await res.clone().text()).toBe(201);
 			expect((await api.run(((await res.json()) as { id: string }).id)).params).toMatchObject({
@@ -279,7 +279,7 @@ describe("运行预设的维护", () => {
 			);
 			expect(second).toMatchObject({ updated_by: "乙", updated_at: "2026-01-01T00:00:02.000Z" });
 			expect((await listPresets(api, id))[0]?.params).toEqual([
-				{ name: "host", secret: false, value: "乙" },
+				{ name: "host", secret: false, keepable: false, value: "乙" },
 			]);
 		});
 	});

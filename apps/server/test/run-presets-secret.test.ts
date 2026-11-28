@@ -75,8 +75,8 @@ describe("secret 预设参数", () => {
 		it("新建、列表、修改、复制、触发前检查的响应里 secret 值都是掩码，触发后运行里照常用原值", async () => {
 			const { id, preset } = await sceneWithSecretPreset();
 			const expected = [
-				{ name: "host", secret: false, value: "a.example" },
-				{ name: "token", secret: true, value: MASK },
+				{ name: "host", secret: false, keepable: false, value: "a.example" },
+				{ name: "token", secret: true, keepable: true, value: MASK },
 			];
 			expect(preset.params).toEqual(expected);
 
@@ -146,9 +146,9 @@ describe("secret 预设参数", () => {
 			for (const raw of ["4242", "v-secret"]) expect(text).not.toContain(raw);
 			const [preset] = await listPresets(api, id);
 			expect(preset?.params).toEqual([
-				{ name: "pin", secret: true, value: MASK },
-				{ name: "flag", secret: true, value: MASK },
-				{ name: "opts", secret: true, value: MASK },
+				{ name: "pin", secret: true, keepable: true, value: MASK },
+				{ name: "flag", secret: true, keepable: true, value: MASK },
+				{ name: "opts", secret: true, keepable: true, value: MASK },
 			]);
 			expect(await inputsOf(id, preset?.id ?? "", { host: "h" })).toEqual({
 				host: "h",
@@ -184,8 +184,8 @@ describe("secret 预设参数", () => {
 				],
 			});
 			expect(kept.params).toEqual([
-				{ name: "host", secret: false, value: "b.example" },
-				{ name: "token", secret: true, value: MASK },
+				{ name: "host", secret: false, keepable: false, value: "b.example" },
+				{ name: "token", secret: true, keepable: true, value: MASK },
 			]);
 			expect(await inputsOf(id, preset.id)).toMatchObject({ host: "b.example", token: SECRET });
 
@@ -288,8 +288,8 @@ describe("secret 预设参数", () => {
 			);
 			const [listed] = await listPresets(api, id);
 			expect(listed?.params).toEqual([
-				{ name: "host", secret: true, value: MASK },
-				{ name: "port", secret: false, value: 9000 },
+				{ name: "host", secret: true, keepable: true, value: MASK },
+				{ name: "port", secret: false, keepable: false, value: 9000 },
 			]);
 
 			const kept = await updatePresetOk(api, id, preset.id, {
@@ -298,11 +298,11 @@ describe("secret 预设参数", () => {
 					{ name: "port", value: 9000 },
 				],
 			});
-			expect(kept.params[0]).toEqual({ name: "host", secret: true, value: MASK });
+			expect(kept.params[0]).toEqual({ name: "host", secret: true, keepable: true, value: MASK });
 			expect(await inputsOf(id, preset.id)).toMatchObject({ host: "a.example", port: 9000 });
 		});
 
-		it("不再是 secret 的参数：按普通参数显示，keep 不再适用", async () => {
+		it("不再是 secret 的参数：存下时是 secret 的值带着标记，照样打码，keep 照样能用（ADR 0033）", async () => {
 			const { id, preset } = await sceneWithSecretPreset();
 			await api.saveVersion(
 				id,
@@ -310,14 +310,16 @@ describe("secret 预设参数", () => {
 			);
 			const [listed] = await listPresets(api, id);
 			expect(listed?.params).toEqual([
-				{ name: "host", secret: false, value: "a.example" },
-				{ name: "token", secret: false, value: SECRET },
+				{ name: "host", secret: false, keepable: false, value: "a.example" },
+				{ name: "token", secret: true, keepable: true, value: MASK },
 			]);
-			expect(
-				await invalidPresetFields(
-					await updatePreset(api, id, preset.id, { params: [{ name: "token", keep: true }] }),
-				),
-			).toEqual(["body.params.0.keep"]);
+			const kept = await updatePresetOk(api, id, preset.id, {
+				params: [
+					{ name: "host", value: "a.example" },
+					{ name: "token", keep: true },
+				],
+			});
+			expect(kept.params[1]).toEqual({ name: "token", secret: true, keepable: true, value: MASK });
 		});
 
 		it("类型变了、保存的值对不上的 secret 参数不能沿用：keep 返回 invalid_preset，重新输入以后预设恢复可用", async () => {
@@ -432,7 +434,12 @@ describe("secret 预设参数", () => {
 			const list = await api.get(`/orchestrations/${copyId}/presets`);
 			expect(await list.text()).not.toContain(SECRET);
 			const [copied] = await listPresets(api, copyId);
-			expect(copied?.params[1]).toEqual({ name: "token", secret: true, value: MASK });
+			expect(copied?.params[1]).toEqual({
+				name: "token",
+				secret: true,
+				keepable: true,
+				value: MASK,
+			});
 			expect(await inputsOf(copyId, copied?.id ?? "")).toMatchObject({
 				host: "a.example",
 				token: SECRET,
