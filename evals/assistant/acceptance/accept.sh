@@ -5,7 +5,8 @@
 #
 # - 环境照 scripts/release/compose-smoke.sh：deploy/docker-compose.yml --profile assistant 起控制面、助手、工作台（开着登录，
 #   登记工作台），override 只加 PostgreSQL、假的模型端点（评测集的 fake_model.py 加这里的 accept-*.json 剧本）、被测机 sut
-#   （普通 Agent sut-01 和示例服务 http://sut:9000）、初始管理员。项目名、端口、卷都是这一次随机的。
+#   （普通 Agent sut-01 和示例服务 http://sut:9000，剧本里工作台要连它：放进出网名单 SFLY_WORKBENCH_EGRESS）、初始管理员。
+#   项目名、端口、卷都是这一次随机的。
 # - 准备：建一个编辑者账号（两人交替用），以评测集「编排」那道题的初始状态发布节点包 svc-probe、建场景「demo 巡检」。
 # - 浏览器：Playwright 官方镜像（版本取 apps/web 的 @playwright/test，和 e2e 同一个）在这套环境的网络里跑 acceptance.spec.ts。
 #   用例要重启、停掉容器时在控制目录里写请求，这个脚本在后台照做（compose stop、start、restart，或换助手的模型设置）。
@@ -62,7 +63,7 @@ log() { printf '验收：%s\n' "$*"; }
 
 for image in sfly-server sfly-assistant sfly-workbench; do
 	docker image inspect "$image:$images" >/dev/null 2>&1 || {
-		echo "没有镜像 $image:$images：先照 evals/assistant/README.md「骨架验收」构建" >&2
+		echo "没有镜像 $image:${images}：先照 evals/assistant/README.md「骨架验收」构建" >&2
 		exit 2
 	}
 	docker tag "$image:$images" "ghcr.io/x7yue/$image:$tag"
@@ -120,6 +121,7 @@ compose() {
 		SFLY_WORKBENCH_NAME=$agent SFLY_WORKBENCH_TOKEN=$token SFLY_SUT_TOKEN=$sut_token \
 		SFLY_ASSISTANT_MODEL=$assistant_model MODEL_API_KEY=k SFLY_ASSISTANT_MODELS_FILE=$work_dir/models.json \
 		SFLY_PYPI_MIRROR=${SFLY_PYPI_MIRROR:-} SFLY_GITHUB_RELEASE_MIRROR=${SFLY_GITHUB_RELEASE_MIRROR:-} \
+		SFLY_WORKBENCH_EGRESS=sut:9000 \
 		docker compose --env-file /dev/null -p "$project" -f deploy/docker-compose.yml -f "$work_dir/override.yml" "$@"
 }
 
@@ -128,7 +130,7 @@ cleanup() {
 	[[ -n $watcher ]] && kill "$watcher" 2>/dev/null || true
 	[[ -e $out/compose.log ]] || compose --profile assistant logs --no-color >"$out/compose.log" 2>&1 || true
 	if [[ $keep == true ]]; then
-		log "留着环境：docker compose -p $project …（控制面 http://127.0.0.1:$http_port）"
+		log "留着环境：docker compose -p $project …（控制面 http://127.0.0.1:${http_port}）"
 	else
 		compose --profile assistant down -v --remove-orphans >/dev/null 2>&1 || true
 		for image in sfly-server sfly-assistant sfly-workbench; do docker rmi "ghcr.io/x7yue/$image:$tag" >/dev/null 2>&1 || true; done
@@ -153,7 +155,7 @@ client() {
 }
 
 # ---- 环境 ----
-log "起控制面（$project）"
+log "起控制面（${project}）"
 compose up -d --wait --wait-timeout 180 >/dev/null || fail "控制面没有起来"
 token=$(client stack_e2e.py credential "$agent") || fail "给工作台签发 Agent 凭据"
 sut_token=$(client stack_e2e.py credential sut-01) || fail "给被测机签发 Agent 凭据"
@@ -267,6 +269,6 @@ if [[ -n $leaked ]]; then
 fi
 
 failed=$(grep -c '"ok": false\|"ok":false' "$out/results.jsonl" 2>/dev/null || true)
-log "结果：$out/summary.md（浏览器退出码 $browser_code，没过的行 ${failed:-0}，总用时 $((finished - started)) 秒）"
+log "结果：$out/summary.md（浏览器退出码 ${browser_code}，没过的行 ${failed:-0}，总用时 $((finished - started)) 秒）"
 cat "$out/summary.md"
 [[ $browser_code -eq 0 && ${failed:-0} -eq 0 ]] || exit 1

@@ -15,13 +15,13 @@
 
 ## 开发
 
-工具链：Node（当前 LTS，主版本只写在 `.node-version`，镜像和打包都读取它）、pnpm 10、Rust stable、protoc、uv；测试需要 PostgreSQL（`DATABASE_URL`，默认 `postgres://sfly:sfly@127.0.0.1:5432/sfly`，需要建库权限）。
+工具链：Node（当前 LTS，主版本只写在 `.node-version`，镜像和打包都读取它）、pnpm 10、Rust（版本只写在 `rust-toolchain.toml`，rustup 自动用它）、protoc、uv（CI 和 `pnpm linux` 用 `.tool-versions` 里的版本）；测试需要 PostgreSQL（`DATABASE_URL`，默认 `postgres://sfly:sfly@127.0.0.1:5432/sfly`，需要建库权限）。
 
 | 命令 | 作用 |
 |---|---|
 | `pnpm bootstrap` | 安装 JS/TS、Rust、Python 依赖，并启用 `.githooks/`：推送分支前检查分支名前缀、Node 版本和依赖与锁文件是否一致，再运行版本号检查、gen:check、lint、typecheck（跳过用 `git push --no-verify`）；测试在 CI 里跑 |
 | `pnpm gen` | 从 `proto/` 生成 TS 代码，从 `packages/schema` 导出 JSON Schema、路由清单和 API 客户端的类型（`pnpm gen:check` 检查这些生成物没有过期） |
-| `pnpm lint` / `pnpm typecheck` / `pnpm test` | 三种语言的 lint、类型检查、测试；lint 还检查 GitHub Actions 工作流（`pnpm lint:actions`，actionlint，需要 docker 或本机的 actionlint），以及手工抄在几处的版本号是否一致（`pnpm lint:node`：Node 主版本、CI 的 Playwright 镜像标签与 `@playwright/test`、Python 版本、PostgreSQL 镜像，不一致时报出是哪两处）。Agent 只能在 Linux 上编译，在 macOS 上 `lint:rust` 只检查 Agent 的库和可执行文件，测试代码由 CI 或 `pnpm linux` 检查；控制面里依赖真实 Agent 的测试文件在 macOS 上自动跳过（跑完时有提示），用 `pnpm linux pnpm --filter @sfly/server test` 运行 |
+| `pnpm lint` / `pnpm typecheck` / `pnpm test` | 三种语言的 lint、类型检查、测试；lint 还检查 GitHub Actions 工作流（`pnpm lint:actions`，actionlint，需要 docker 或本机的 actionlint）、仓库里的 shell 脚本（`pnpm lint:shell`：shellcheck，用同一个镜像，没有 docker 时用本机的 shellcheck；另查变量后面紧跟汉字的写法），以及手工抄在几处的版本号是否一致（`pnpm lint:versions`：Node 主版本、CI 的 Playwright 镜像标签与 `@playwright/test`、Python 版本、PostgreSQL 镜像，不一致时报出是哪两处）。Agent 只能在 Linux 上编译，在 macOS 上 `lint:rust` 只检查 Agent 的库和可执行文件，测试代码由 CI 或 `pnpm linux` 检查；控制面里依赖真实 Agent 的测试文件在 macOS 上自动跳过（跑完时有提示），用 `pnpm linux pnpm --filter @sfly/server test` 运行 |
 | `pnpm linux <命令>` | 在与 CI 相同工具链的 Linux 容器里运行命令（需要 docker），例如 `pnpm linux pnpm test:rust`。在 macOS 上跑 Agent 的测试和只有 Linux 能跑的检查用它；同步、依赖、PostgreSQL 与镜像源的说明见 `scripts/linux/run.sh`。卷 `sfly-linux` 里每个工作区一份副本（0.7 GB 起，编译之后几个 GB）：工作区删掉之后留下的副本每次运行前自动清（也可以 `pnpm linux --prune [--dry-run]` 手动清，`--clean` 只清当前工作区自己的）；一个工作区的编译结果超过 4 GB（`SFLY_LINUX_TARGET_LIMIT_MB`）时先删增量编译的缓存、还超就整个删，uv 缓存超过 1 GB（`SFLY_LINUX_UV_CACHE_LIMIT_MB`）时让 uv 清掉不再被引用的部分。`pnpm linux` 里 cargo 的调试信息只留行号表（`CARGO_PROFILE_DEV_DEBUG`、`CARGO_PROFILE_TEST_DEBUG` 默认 `line-tables-only`，`scripts/linux/cargo-env.sh`）：从头构建的编译结果小一半多、快几倍，panic 的回溯里文件和行号还在，只是调试器看不到变量的类型信息；CI 和直接跑 cargo 不受影响，宿主上设了这两个变量就用设的（要完整的调试信息设成 `true`）。**升级后第一次 `pnpm linux` 会把这个工作区已有的 `target` 整个重编一次**（调试信息是编译指纹的一部分），几分钟。同步只写内容变了的文件，写过的文件修改时间是现在、没变的不动（`scripts/linux/sync-copy.sh`）：cargo 按修改时间判断要不要重编，所以在容器里改过源码再还原、或宿主上换了一份修改时间更早的内容，下一次运行都会重编，不再沿用改过的二进制 |
 | `pnpm heavy [--pg] <命令>` | 重型命令（完整测试、`pnpm test:e2e*`、`pnpm linux` 整套、`pnpm perf`）在本机同一把 flock 锁上排队、前台运行，并把 `TMPDIR`、`CARGO_TARGET_DIR` 指向按工作区区分的短目录（Unix socket 路径不能超过 108 字节）。多个工作区同时跑时用它。`--pg` 为这次运行单独起一个 PostgreSQL 容器并设置 `DATABASE_URL`，结束时删掉，避免共用的库超过连接上限；`pnpm heavy --clean` 删掉短目录和这个工作区没人在用的 PostgreSQL 容器（还有 heavy 在跑时保留短目录和它的容器）。同名、位置不同的两个检出会共用短目录和容器标签，目录名要不同。macOS 的 flock 用 `brew install flock` 安装，CI 上不加锁；锁文件和目录用 `SFLY_HEAVY_LOCK`、`SFLY_HEAVY_TMP_ROOT` 改，见 `scripts/heavy.sh`。`--pg` 的容器连它的匿名数据卷一起删（`docker rm -f -v`）；#525 修好之前的版本每跑一次留下一个没有容器引用的卷（50 到 80 MB），升级后清一次：先 `docker volume ls -qf dangling=true` 看一眼，再 `docker volume prune`（Docker 23 及以上只删匿名卷；更老的版本还会删没有容器在用的命名卷，例如 `pnpm linux` 的 `sfly-linux`，那时改用 `docker volume ls -qf dangling=true \| grep -E '^[0-9a-f]{64}$' \| xargs docker volume rm`）。没有容器引用的匿名卷里也包括本机别的项目留下的，不需要的再删 |
 | `pnpm proto:breaking` | buf breaking 检查 |
@@ -29,7 +29,7 @@
 | `pnpm test:e2e` | 构建 API 客户端和前端并运行 Playwright 端到端测试（`apps/web/e2e`；视觉回归只在设了 `SFLY_VISUAL=1` 时跑（`pnpm test:e2e:docker` 和 CI 的 e2e job 设了它），直接在本机运行时跳过；首次需 `pnpm --filter @sfly/web exec playwright install chromium`） |
 | `pnpm test:e2e:docker` | 在 Playwright 官方镜像中运行（与 CI 相同，视觉基线以它为准；加 `--update-snapshots` 更新基线） |
 | `pnpm test:e2e:stress <spec:行号>` | 复现 e2e 偶发失败：限制在 2 个 CPU 上重复运行（默认 40 次），修复后用同一命令确认失败降到 0；Linux 用 `taskset`，macOS 在 Playwright 镜像里用 `docker --cpus=2`。CI 上失败的用例用 `pnpm ci:failures` 查 |
-| `pnpm test:e2e:changed [基准 [Playwright 参数…]]` | 把相比基准（默认 `origin/main`）新增或改动的 e2e spec 重复运行 2–5 次，基准后面的参数交给 Playwright（CI 分片时传 `--shard=i/4`）；CI 在 PR 上自动运行。`bash scripts/e2e-changed.sh --list` 只列出选中的 spec |
+| `pnpm test:e2e:changed [基准 [Playwright 参数…]]` | 把相比基准（默认是 `origin/dev`、`origin/main` 里离当前提交更近的那个）新增或改动的 e2e spec 重复运行 2–5 次，基准后面的参数交给 Playwright（CI 分片时传 `--shard=i/4`）；CI 在 PR 上自动运行。`bash scripts/e2e-changed.sh --list` 只列出选中的 spec |
 | `pnpm test:stress [-n 次数] <命令>` | 复现其他测试的偶发失败：限制在 2 个 CPU 上把同一条测试命令重复运行（默认 30 次），失败那几次的输出留在临时目录。例如 `pnpm test:stress cargo test --locked -p sfly-agent --test retention` |
 | `pnpm ci:failures <运行 ID>` | 只看 CI 一次运行里失败的测试（vitest、Playwright、pytest、cargo test 的失败块和断言差异），不用翻完整日志。运行 ID 在 `gh pr checks <PR>` 给出的链接里（`.../actions/runs/<运行 ID>/job/...`） |
 | `pnpm --filter @sfly/server dev` / `pnpm --filter @sfly/web dev` | 启动控制面 / 前端开发服务器（端口 3000，`/api` 代理到控制面） |
@@ -152,12 +152,13 @@ Agent：从 Release 附件下载对应架构的 `sfly-agent-X.Y.Z-<arch>-unknown
 
 ### 助手和工作台
 
-助手（会话功能，ADR 0027）是可选的：compose 里放在 `assistant` profile 里，不带它时只有控制面（`docker compose config` 的输出和没有这两个服务时一样），不用助手的部署不带 pi。带上 `--profile assistant`（或 `COMPOSE_PROFILES=assistant`）多两个服务，**都不映射端口**：
+助手（会话功能，ADR 0027）是可选的：compose 里放在 `assistant` profile 里，不带它时只有控制面（`docker compose config` 的输出和没有这几个服务时一样），不用助手的部署不带 pi。带上 `--profile assistant`（或 `COMPOSE_PROFILES=assistant`）多三个服务，**都不映射端口**：
 
 | 服务 | 镜像 | 卷 | 谁连得到它 |
 |---|---|---|---|
-| `sfly-assistant` | `ghcr.io/x7yue/sfly-assistant:<SFLY_VERSION>`：助手服务和 pi（Node） | `sfly-assistant-data`（会话目录）；模型文件只读挂载到 `/config/models.json`；内存上限 2 GiB | 同一个网络里的容器（含工作台）都连得到它的端口，但每个请求要带共享密钥 `SFLY_ASSISTANT_SECRET`：只有控制面有它，工作台没有 |
-| `sfly-workbench` | `ghcr.io/x7yue/sfly-workbench:<SFLY_VERSION>`：Debian slim 加 git、ripgrep、fd、jq、curl、procps、python3；**没有 Node，没有 pi，没有 Agent**，非 root 用户（uid 1000） | `sfly-workbench-home`（家目录）、`sfly-workbench-work`（工作区 `/work`） | 同一个网络里的控制面和助手服务：Agent 的能力端口没有认证（`agent/src/peer.rs`），所以不映射 |
+| `sfly-assistant` | `ghcr.io/x7yue/sfly-assistant:<SFLY_VERSION>`：助手服务和 pi（Node） | `sfly-assistant-data`（会话目录）；模型文件只读挂载到 `/config/models.json`；内存上限 2 GiB | 同一个网络里的容器连得到它的端口（工作台连不到：出网名单不放行），每个请求要带共享密钥 `SFLY_ASSISTANT_SECRET`：只有控制面有它 |
+| `sfly-workbench` | `ghcr.io/x7yue/sfly-workbench:<SFLY_VERSION>`：Debian slim 加 git、ripgrep、fd、jq、curl、procps、python3、iptables；**没有 Node，没有 pi，没有 Agent**，非 root 用户（uid 1000） | `sfly-workbench-home`（家目录）、`sfly-workbench-work`（工作区 `/work`） | 同一个网络里的控制面和助手服务：Agent 的能力端口没有认证（`agent/src/peer.rs`），所以不映射 |
+| `sfly-workbench-firewall` | 同一个工作台镜像，以 root 运行出网名单（`deploy/workbench/firewall.py`），只加 `NET_ADMIN` | 无 | 工作台的网络命名空间归它（工作台是 `network_mode: service:sfly-workbench-firewall`），网络别名 `sfly-workbench` 挂在它上面；见下面「出网名单」 |
 
 **开助手，按顺序做：**
 
@@ -221,19 +222,29 @@ Agent：从 Release 附件下载对应架构的 `sfly-agent-X.Y.Z-<arch>-unknown
 
     ```yaml
     services:
-      sfly-workbench:
+      sfly-workbench-firewall:
         extra_hosts: ["sfly.example.com:host-gateway"]   # 主机名换成 SFLY_PUBLIC_URL 里的
     ```
 
-  改了公开地址之后重启工作台容器（`docker compose --profile assistant restart sfly-workbench`）：入口脚本发现 `install.sh` 变了会重装，`agent.env` 里的地址随之更新。
+    加在 `sfly-workbench-firewall` 上，不是 `sfly-workbench`：工作台共用它的网络命名空间和 `/etc/hosts`（Docker 不让共用网络的容器自己加 `extra_hosts`），出网名单也按它解析这个主机名。
+
+  改了公开地址（主机名或端口）之后 `docker compose --profile assistant up -d`，不要只重启工作台：出网名单是在 `sfly-workbench-firewall` 创建时按公开地址和网关定的，运行中只重新解析原来的主机名。`up -d` 按新地址重建它、写好新规则（`docker compose --profile assistant ps` 里它是 `healthy`），工作台跟着重启，入口脚本发现 `install.sh` 变了会重装，`agent.env` 里的地址随之更新。用了上面 `extra_hosts` 的，主机名也要一起改。
 - **已经装好、控制面也没变就不重装。** 入口脚本的判断（全部满足才算装好）：`~/.sfly/.workbench-installed`（第一行 `name=` 是这台 Agent 的名字，第二行 `install_sh_sha256=` 是装的时候那份 `install.sh` 的 sha256）、`~/.sfly/bin/sfly-agent`、`~/.sfly/agent.env`、`~/.local/bin/sfly` 都在。标记是安装脚本成功结束之后才写的，所以上次装到一半被打断（容器在下载或装 uv 的中途被停掉）时下次启动会重装，不会把半套当成装好；卷里留着的下载到一半的临时文件会先清掉。装好之后每次启动再用几秒的超时取一次控制面的 `install.sh`（它的内容只取决于控制面的版本和配置，不随请求变）：和标记里的 sha256 不一样（控制面升级了，或改了 `SFLY_PUBLIC_URL`、镜像）就重装（幂等，工作区和装好的节点包环境不动）；一样就直接启动；取不到（控制面连不上）也直接启动，不挡着已经装好的 Agent。**重装失败也不挡着**（升级时镜像暂时不通、离线缓存缺新版 `sfly` 命令行的依赖、切到要认证的镜像还没挂 `.netrc`）：这条分支不先删标记，失败时打印原因，`sfly-agent` 和 `agent.env` 还在就照常启动已有的 Agent，标记不动、`sfly` 命令行还是旧版本，下次启动再试；看启动日志里的「重新安装没有成功」，解决之后重启容器。要强制重装：`docker compose --profile assistant exec sfly-workbench rm /home/workbench/.sfly/.workbench-installed` 再重启容器；要从头来，删掉 `sfly-workbench-home` 卷。
 - **删掉容器再建，工作区和环境都在**：家目录（里面有 `~/.sfly` 的 Agent、共享 venv、任务目录，`~/.local`、`~/.cache` 里的 uv 和 sfly 命令行）和 `/work` 都是命名卷；`docker compose --profile assistant rm -sf sfly-workbench` 之后再 `up -d`，Agent 不重装、已经装好的节点包环境还在。卷首次挂载时沿用镜像里的属主（uid 1000）；改成挂宿主机目录时要先 `chown -R 1000:1000` 它，写不了时入口脚本写明是哪个目录、怎么改，容器不会带着半个环境起来。
 - **换工作台凭据**：只是轮换（没有怀疑泄露）：签发新的、改 `.env`、`docker compose --profile assistant up -d` 重建工作台；每次启动都把环境里的凭据交给 Agent（环境变量优先于 `agent.env`），不用重装。**凭据可能已经在工作台上泄露时（最常见的是模型把它读走了），只换凭据不够**：家目录卷里的 Agent 二进制、`~/.local/bin`、`agent.env` 都是模型写得了的，入口脚本下次启动会执行卷里的 Agent 二进制、把新凭据交给它，模型换掉的程序就拿到了新凭据。要这样做：① 吊销旧凭据（`sfly agent credentials revoke <名称> <凭据 id>`）；② `docker compose --profile assistant rm -sf sfly-workbench`，再删掉家目录卷 `sfly-workbench-home`（`docker volume rm <compose 项目名>_sfly-workbench-home`）；**`/work` 里的内容当作不可信**（脚本、`.git` 里的钩子和配置都可能被改过），要留的先审过再拷出来；③ 签发新凭据、改 `.env`、`up -d`：第一次启动重新从控制面装。
 - **控制面升级之后**：`SFLY_VERSION` 改成新版本，`docker compose --profile assistant up -d`（三个服务的镜像标签都变了，都会重建）；工作台起来时发现控制面的 `install.sh` 变了，重装：Agent 二进制、`agent.env` 和 `sfly` 命令行换成新版本。**只升级了控制面、工作台容器没有重建时**（例如镜像标签用的是 `latest`），要自己重启它：`docker compose --profile assistant restart sfly-workbench`。不要省这一步：`sfly` 命令行和控制面版本不一致时会提示「重新运行 install.sh --dev」，工作台上的模型照做、又不带 `--name`，会向控制面注册一台新的开发 Agent、改掉 `agent.env`。
 - **凭据**：`SFLY_WORKBENCH_TOKEN` 只传给工作台这一个服务（不进控制面和助手容器的环境，不写进镜像、不进日志）；入口脚本经环境变量 `SFLY_TOKEN`（不是命令行参数，`ps` 看不到）把它交给安装脚本和 Agent，并把自己的变量从环境里去掉；Agent 起的命令的环境里没有它。**但同一枚凭据还在这几处，工作台上的模型（同一个系统用户）都读得到**：`~/.sfly/agent.env`；Agent 进程的环境（`/proc/<Agent 的 pid>/environ`）；容器的 1 号进程（`docker-init`）的环境（`/proc/1/environ`：容器创建时的环境，里面一直有 `SFLY_WORKBENCH_TOKEN`，入口脚本去不掉）。这是 ADR 0029 的已知边界：凭据只对这一个名字有效，不能用来冒充别的 Agent；泄露了怎么办见上面「换工作台凭据」。入口脚本自己用的命令（`cat`、`curl`、`sh`……）只在系统目录里找，不会执行家目录里模型放的同名程序；**但这只管入口脚本自己，卷里的程序碰得到凭据**：`install.sh` 重装时在系统目录里找不到 `uv` 会用 `~/.local/bin/uv`（模型改标记就能逼出一次重装），它和卷里的 Agent 二进制一样在 exec Agent 之前执行、环境里有 `SFLY_TOKEN`。这是同一个已知边界：家目录卷里模型写得了的程序会拿到凭据，所以凭据可能泄露时要删卷（上面「换工作台凭据」）。
-- **出网**：工作台现在出网不受限（出网名单是 #498）：模型的命令能访问工作台容器能访问到的一切网络，包括内网。控制面所在的网络里有不该被它碰到的东西时，现在要用网络本身（防火墙、单独的 Docker 网络）挡。
+- **出网名单**（#498）：工作台出网只放行名单，其余出站连接被拒（连接立即失败）。规则由 `sfly-workbench-firewall` 在工作台的网络命名空间里用 iptables 写（`deploy/workbench/firewall.py`，开头写全了规则）；工作台自己没有 `NET_ADMIN`，模型的命令改不了它。
+  - **默认放行**：控制面（`http://sfly:8080`、`SFLY_PUBLIC_URL`、网关 `SFLY_PUBLIC_GRPC_URL`，不设时公开地址的主机加 50051）和包镜像（`SFLY_PYPI_MIRROR`、`SFLY_GITHUB_RELEASE_MIRROR`、`SFLY_PYTHON_INSTALL_MIRROR` 的主机和端口；**前两个没设时**放行 uv 的官方来源：`pypi.org`、`files.pythonhosted.org`、`astral.sh`、`releases.astral.sh`、`github.com`、`objects.githubusercontent.com`、`release-assets.githubusercontent.com` 的 443）。镜像只认 `http`、`https`、`file://` 地址和绝对路径；后两种不出网，不用放行。
+  - **独立的 Python 下载镜像**：写在 `.env` 的 `SFLY_PYTHON_INSTALL_MIRROR`，工作台的安装脚本和出网名单用这同一个地址。**旧卷升级**：以前在工作台家目录卷的 `agent.env` 里写过它的，要把同一个地址写进 `.env`：出网名单不认卷里的文件（工作台上的模型写得了它），不写的话装 Python 时连接被拒。
+  - **另外放行**：`.env` 的 `SFLY_WORKBENCH_EGRESS`，写「主机:端口」（TCP），空格分隔；主机写域名或四段十进制的 IPv4 地址（`0xc0000201` 这类十六进制、八进制写法不认），不能写 IPv6 地址；改了之后 `docker compose --profile assistant up -d`（出网名单的容器重建，工作台跟着重启）。名单或镜像地址写错时 `sfly-workbench-firewall` 启动失败，日志只写变量名、第几条和原因（不回显原值：可能误填了凭据），工作台不会在没有名单的情况下起来。
+  - **工作台上的节点够不着被测系统**：探测类的节点派到被测机那边的 Agent 上跑（会话构建，#456）；确实要从工作台连的地址才加进名单。
+  - **怎么生效**：只管出站，能力端口的入站照旧（控制面和助手服务连 `sfly-workbench`）。每个放行的地址都有到期时间，只有成功的 DNS 解析能加入或续期。主机名每 60 秒解析一次，整套规则原子替换：控制面和 `SFLY_WORKBENCH_EGRESS` 里的，这次结果里没有的地址马上撤销，有的续 3 分钟，名字不存在了全部撤销；包镜像只续这次见到的，一小时（CDN 每次给的地址不一样），名字不存在了也全部撤销。期限从每次解析成功返回的时刻算，解析失败什么都不续。只放行 TCP；IPv6 不允许主动新建非回环连接。
+  - **先有规则、再有工作台**：出网名单的容器先写只放行回环的 IPv4、IPv6 规则，再写完整的名单，然后才在本网络命名空间的 `127.0.0.1:47123` 上应答；工作台的入口脚本等到它应答才下载、安装、启动 Agent（`SFLY_WORKBENCH_REQUIRE_FIREWALL=1`）。compose 起、宿主机重启时 Docker 直接恢复容器（不经过 compose 的健康等待）、手工 `docker start` 都一样。只重启了 `sfly-workbench-firewall`（它自己崩了、`docker restart`）时，工作台还留在旧的网络命名空间里，只剩回环、连不出去，助手页显示工作台不在线：`docker compose --profile assistant up -d` 或重启工作台容器即可。
+  - **已知边界**：按 IP 放行，名单里的主机和别的服务共用一个 IP（CDN、同一台机器）时，那些服务也一并放行；DNS 查询本身不限（经 Docker 内置的 DNS 出去，可能被当成隐蔽通道）；被测机之间不隔离，被测机上的节点代码仍然够得着别的 Agent 的能力端口。**撤销不是即时的**：成功解析到新地址时，旧地址最迟一轮（60 秒）后撤销；解析一直失败时，最迟 3 分钟（包镜像一小时）后撤销。**已经建立的连接不会被切断**：规则放行已建立连接的回包，名单项撤销之后，旧连接照样能用到它自己结束。**名单里不能写 IPv6 地址**（工作台只放行 IPv4）。
+- **隔离做到哪一层**（ADR 0029）：数据和接口层做到了：每个请求都经契约路由的检查，Agent 只属于一个项目，派发前检查。机器层面还没做到：Agent 的能力端口没有认证（`agent/src/peer.rs`），网络上够得着它的进程（别的项目的节点代码、被测机上的程序）都能调用任何 Agent 的读文件、写文件和执行命令；能力端口的凭据是 #504。在那之前，工作台上模型的命令靠上面的出网名单挡住，**不宣称机器层面「项目之间互相读不到」**；同一个项目里的会话之间也不隔离。
 
-**离线部署**：先加载三个镜像附件（`gunzip -c sfly-server-X.Y.Z-linux-amd64.tar.gz | docker load`，助手和工作台同样）。工作台装 Agent、uv、Python 包走控制面下发的镜像（上面「镜像」一条的 `SFLY_PYPI_MIRROR`、`SFLY_GITHUB_RELEASE_MIRROR`，内网用共享目录做镜像时写 `file://` 地址），Agent 本身来自控制面镜像，所以工作台容器不需要出网，只要连得到控制面和镜像；助手容器里的 pi 用 `--offline` 启动、只启用读、写、编辑、命令四个工具，不会去下载 `rg`、`fd`。只有助手容器要连得到模型端点（见下面「助手的模型」）。
+**离线部署**：先加载三个镜像附件（`gunzip -c sfly-server-X.Y.Z-linux-amd64.tar.gz | docker load`，助手和工作台同样）。工作台装 Agent、uv、Python 包走控制面下发的镜像（上面「镜像」一条的 `SFLY_PYPI_MIRROR`、`SFLY_GITHUB_RELEASE_MIRROR`，内网用共享目录做镜像时写 `file://` 地址），Agent 本身来自控制面镜像，所以工作台容器不需要出网，只要连得到控制面和镜像（出网名单默认就只放行这些）；助手容器里的 pi 用 `--offline` 启动、只启用读、写、编辑、命令四个工具，不会去下载 `rg`、`fd`。只有助手容器要连得到模型端点（见下面「助手的模型」）。
 
 **镜像要认证时怎么配工作台**（私有索引、内网镜像站要用户名密码）：控制面不再把带凭据的镜像地址写进不用登录就能读的 `/install.sh`（#755），工作台上的安装脚本靠 `~/.netrc` 认证。工作台的家目录是卷，第一次启动时里面没有 `.netrc`：装 uv 和 `sfly` 命令行会 401、安装失败、容器反复重启。所以在 `docker-compose.override.yml` 里把一个 uid 1000 读得到的 netrc 只读挂进去：
 

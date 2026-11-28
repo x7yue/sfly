@@ -33,7 +33,7 @@
 	},
 	"overrides": [
 		{
-			"includes": ["**/test/**", "apps/web/e2e/**"],
+			"includes": ["**/test/**", "apps/web/e2e/**", "**/*.test.ts"],
 			"linter": { "rules": { "suspicious": { "noTemplateCurlyInString": "off" } } }
 		}
 	],
@@ -54,6 +54,7 @@
 		"./biome-plugins/raw-version-document.grit",
 		"./biome-plugins/pi-only-in-assistant.grit",
 		"./biome-plugins/no-direct-output.grit",
-		"./biome-plugins/test-nickname-header.grit"
+		"./biome-plugins/test-nickname-header.grit",
+		"./biome-plugins/test-temp-dir.grit"
 	]
 }
