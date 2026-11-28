@@ -40,6 +40,7 @@ import { Engine } from "./engine/engine.js";
 import { limitOutputs } from "./engine/output-limit.js";
 import { Releases } from "./engine/released.js";
 import { WriteMasking } from "./engine/write-masking.js";
+import { FEISHU_SHUTDOWN_GRACE_MS } from "./feishu/delivery-policy.js";
 import { EngineNotifications } from "./feishu/engine-notifications.js";
 import { FeishuBots } from "./feishu/feishu-bots.js";
 import { FeishuClient } from "./feishu/feishu-client.js";
@@ -801,8 +802,10 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		await metrics.close().catch(fail("metric flush"));
 		// 等待已排队的状态变更（例如 Agent 下线）落库后再关闭连接池。
 		await mutex.run(async () => {});
-		// 先中断还在等飞书响应的请求（中断的消息不记结果，留在队列里），api.close() 才不会等它们。
+		// 飞书：不再发新的请求，等还在路上的请求几秒（回来的照常记下，重启后不再发，#896）；再中断剩下的（中断的消息
+		// 不记结果，留在队列里），api.close() 才不会等它们。
 		feishuDelivery.close();
+		await feishuDelivery.settle(FEISHU_SHUTDOWN_GRACE_MS);
 		await feishu.close();
 		await feishuDelivery.idle();
 		await api.close();
