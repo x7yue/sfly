@@ -15,7 +15,7 @@ import {
 	SECRETS_WITHHELD,
 	type TriggerPreset,
 	triggerInputs,
-	withheldProblems,
+	withheldMainProblems,
 } from "./withheld-secrets.js";
 
 /** 触发请求：入口参数的取值，和可选的运行预设（它的 ID）。 */
@@ -237,7 +237,11 @@ export function createTriggerAdmission(checks: {
 		const applied = applyPreset(request, declarations, inputs.presets[0]);
 		if (!applied.ok) return applied;
 		if (request.withholdSecrets) {
-			const withheld = withheldProblems(plan, applied.params);
+			// 子流程的那部分是 `triggerInputs` 按原计划算好的（预检展示的就是它），主链入口的要看这次请求给了什么。
+			const withheld = [
+				...withheldMainProblems(declarations, applied.params),
+				...inputs.withheld.problems,
+			];
 			if (withheld.length > 0) return reject(400, SECRETS_WITHHELD, withheld.join("; "), withheld);
 		}
 		// 请求里 secret 参数的值是读取接口打的码 ******：它不是值，不能当成值传给节点（预设固定的值不在 request.params 里）。

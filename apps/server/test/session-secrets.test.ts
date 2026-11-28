@@ -295,7 +295,13 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 		expect(task?.error_message).toContain(`${WITHHELD_REASON}：opt 是 null`);
 	});
 
-	it("子流程的 secret 参数由常量或默认值提供：必填的触发时就拒绝，可选的节点拿到 null", async () => {
+	/** 会话读到的预检。 */
+	const sessionPreflight = async (id: string) =>
+		runsApi.preflight.response.parse(
+			await json(await send(sessionToken, "GET", `/orchestrations/${id}/preflight`), 200),
+		);
+
+	it("子流程的 secret 参数由常量或默认值提供：必填的触发时就拒绝、预检给同样的阻断，可选的节点拿到 null、预检给警告", async () => {
 		const required = await scenarioBy(
 			sessionToken,
 			orchestration(
@@ -314,11 +320,19 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 				[["x", "sub"]],
 			),
 		);
-		const refused = await json<{ error: Problem }>(await trigger(sessionToken, required), 400);
+		const refused = await json<{ error: Problem & { details: string[] } }>(
+			await trigger(sessionToken, required),
+			400,
+		);
 		expect(refused.error.code).toBe("secret_params_withheld");
 		expect(refused.error.message).toContain(
 			"子流程 S（sub） 的 secret 参数 k 由异步任务节点 x 传的值（不是整值引用的都当作常量）提供",
 		);
+		// 预检给的阻断就是触发时拒绝的那几条（同一份结果，按原计划看拿掉了什么）。
+		const blocked = await sessionPreflight(required);
+		expect(
+			blocked.problems.filter((p) => p.code === "secret_params_withheld").map((p) => p.message),
+		).toEqual(refused.error.details);
 
 		const optional = await scenarioBy(
 			sessionToken,
@@ -341,6 +355,16 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 				[["x", "sub"]],
 			),
 		);
+		const warned = await sessionPreflight(optional);
+		expect(warned.problems).toEqual([]);
+		const nulls = warned.warnings
+			.filter((w) => w.code === "secret_param_withheld")
+			.map((w) => w.message);
+		expect(nulls).toEqual([
+			expect.stringContaining("子流程 S（sub） 的 secret 参数 k 由异步任务节点 x 传的值"),
+			expect.stringContaining("子流程 S（sub） 的 secret 参数 d 由它自己的默认值提供"),
+		]);
+		for (const message of nulls) expect(message).toContain("节点拿到 null");
 		await json(await trigger(sessionToken, optional), 201);
 		const s1 = await agent.nextAssign();
 		expect(s1.inputs).toEqual({ text: null, other: null });
@@ -712,6 +736,53 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 			expect(refused.error.details.map((p) => p.code)).toEqual(["secret_params_too_large"]);
 			// 触发时给了更小的值就能触发（预检给的是警告，不是阻断）。
 			await json(await trigger(sessionToken, id, { params: { host: "h-1" } }), 201);
+		});
+	});
+
+	it("去掉的预设值的标记不套到同名参数上：带标记的旧值不用之后，现在的普通默认值不算进 secret 的大小，预检不报、用这个预设触发照常", async () => {
+		await withSecretLimits({ automatonChars: 64 }, async () => {
+			const big = `${CONSTANT}-${"x".repeat(200)}`;
+			const id = await scenarioBy(
+				personal,
+				orchestration(
+					[
+						[
+							{ id: "entry", kind: "entry", params: [param("token", { secret: true })] },
+							echo("a", { text: "${{ params.token }}" }),
+						],
+					],
+					[],
+				),
+			);
+			const preset = await json<{ id: string }>(
+				await send(personal, "POST", `/orchestrations/${id}/presets`, {
+					name: "带标记的旧值",
+					params: [{ name: "token", value: PRESET }],
+				}),
+				201,
+			);
+			// 新版本：token 改成普通参数，带一个超过上限的普通默认值；场景里没有别的 secret 参数。
+			await json(
+				await send(personal, "POST", `/orchestrations/${id}/versions`, {
+					base_version: 1,
+					document: orchestration(
+						[
+							[
+								{ id: "entry", kind: "entry", params: [param("token", { default: big })] },
+								echo("a", { text: "${{ params.token }}" }),
+							],
+						],
+						[],
+					),
+				}),
+				201,
+			);
+			const own = await sessionPreflight(id);
+			expect(own.warnings.map((w) => w.code)).not.toContain("secret_params_too_large");
+			expect(own.problems).toEqual([]);
+			expect(own.presets[0]).toMatchObject({ params: [], status: "ok" });
+			await json(await trigger(sessionToken, id, { preset: preset.id }), 201);
+			expect((await agent.nextAssign()).inputs.text).toBe(big);
 		});
 	});
 

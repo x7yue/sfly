@@ -87,7 +87,10 @@ export function withoutSecretDefaults(declarations: ParamDeclaration[]): ParamDe
 	});
 }
 
-/** 这次触发用的一个运行预设：实际用的值（{@link presetValuesFor}）和其中按 secret 对待的名字（{@link presetSecretNames}）。 */
+/**
+ * 这次触发用的一个运行预设：实际用的值（{@link presetValuesFor}），和其中按 secret 对待的名字（{@link presetSecretNames}，只算实际用的值里有的：
+ * 不解析时去掉的值，它的标记也不再套到同名参数上）。
+ */
 export interface TriggerPreset {
 	id: string;
 	name: string;
@@ -95,25 +98,45 @@ export interface TriggerPreset {
 	secrets: ReadonlySet<string>;
 }
 
+/** 这次触发实际用的东西（{@link triggerInputs}）。 */
+export interface TriggerInputs {
+	/** 这次运行用的计划（{@link planFor}）。 */
+	plan: RunPlan;
+	presets: TriggerPreset[];
+	/**
+	 * 不解析拿掉了什么，按版本的原计划看（拿掉之后的计划里已经看不出来）：`problems` 是子流程入口只由默认值或常量提供的必填 secret 参数，
+	 * 怎么触发都被拒（{@link withheldSubflowProblems}）；`warnings` 是给会话看的警告（{@link withheldWarnings}）。不解析时才有。
+	 * 主链入口的必填 secret 参数缺不缺要看触发请求，触发时另查（{@link withheldMainProblems}）。
+	 */
+	withheld: { problems: string[]; warnings: string[] };
+}
+
 /**
- * 这次触发实际用的东西：计划（{@link planFor}）和预设实际用的值（{@link presetValuesFor}）。触发准入（一个预设）和预检（场景的全部预设）
- * 都从这里取：大小检查、短值警告、预设能不能用都只看它，预检不另有「不解析」的分支。`plan` 是版本的原计划。
+ * 这次触发实际用的东西：计划、预设实际用的值和其中按 secret 对待的名字、不解析拿掉了什么。触发准入（一个预设）先算它再判断；预检（场景的全部预设）
+ * 调同一个函数，只把结果展示出来：大小检查、短值警告、预设能不能用、不解析的阻断和警告都只看它，不另外推。`plan` 是版本的原计划。
  */
 export function triggerInputs(
 	plan: RunPlan,
 	presets: readonly Pick<PresetRow, "id" | "name" | "values" | "secretParams">[],
 	withheld: boolean,
-): { plan: RunPlan; presets: TriggerPreset[] } {
+): TriggerInputs {
 	const effective = planFor(plan, withheld);
 	const declarations = effective.main.entry.params;
 	return {
 		plan: effective,
-		presets: presets.map((preset) => ({
-			id: preset.id,
-			name: preset.name,
-			values: presetValuesFor(preset, declarations, withheld),
-			secrets: presetSecretNames(preset, declarations),
-		})),
+		presets: presets.map((preset) => {
+			const values = presetValuesFor(preset, declarations, withheld);
+			const marked = presetSecretNames(preset, declarations);
+			return {
+				id: preset.id,
+				name: preset.name,
+				values,
+				secrets: new Set(Object.keys(values).filter((name) => marked.has(name))),
+			};
+		}),
+		withheld: withheld
+			? { problems: withheldSubflowProblems(plan), warnings: withheldWarnings(plan) }
+			: { problems: [], warnings: [] },
 	};
 }
 
@@ -145,21 +168,23 @@ function withoutSecretConstants(
 }
 
 /**
- * 不解析之后缺了的必填 secret 参数，每个一句说明：主链入口的请求里没给（`provided` 是套用预设之后的值，预设里的 secret 值已经去掉）；
- * 子流程入口的只由默认值或常量提供（{@link withheldSubflowProblems}）。
+ * 不解析时主链入口缺了的必填 secret 参数，每个一句说明：请求里没给（`provided` 是套用预设之后的值，预设里按 secret 对待的值已经去掉）。
+ * 子流程入口的在 {@link TriggerInputs} 的 `withheld.problems` 里。
  */
-export function withheldProblems(plan: RunPlan, provided: Record<string, unknown>): string[] {
-	const main = plan.main.entry.params
+export function withheldMainProblems(
+	declarations: readonly ParamDeclaration[],
+	provided: Record<string, unknown>,
+): string[] {
+	return declarations
 		.filter((d) => d.secret && d.required && (provided[d.name] ?? null) === null)
 		.map(
 			(d) =>
 				`参数 ${d.name} 是 secret 参数，${WITHHELD_REASON}（场景里的默认值、运行预设里的值都不用）：${HOW_TO_ALLOW}`,
 		);
-	return [...main, ...withheldSubflowProblems(plan)];
 }
 
-/** 子流程入口的必填 secret 参数只由默认值或常量提供：不解析之后一定缺，触发请求里给什么都补不上。 */
-export function withheldSubflowProblems(plan: RunPlan): string[] {
+/** 子流程入口的必填 secret 参数只由默认值或常量提供：不解析之后一定缺，触发请求里给什么都补不上。`plan` 是原计划。 */
+function withheldSubflowProblems(plan: RunPlan): string[] {
 	return fixedSubflowSecrets(plan)
 		.filter(({ param }) => param.required)
 		.map(
@@ -170,9 +195,9 @@ export function withheldSubflowProblems(plan: RunPlan): string[] {
 
 /**
  * 预检里给会话（没勾选时）看的警告：主链入口的 secret 参数只认触发请求里给的值；子流程入口的可选 secret 参数只由默认值或常量提供时，
- * 节点拿到 null。
+ * 节点拿到 null。`plan` 是原计划。
  */
-export function withheldWarnings(plan: RunPlan): string[] {
+function withheldWarnings(plan: RunPlan): string[] {
 	const main = plan.main.entry.params
 		.filter((d) => d.secret)
 		.map(

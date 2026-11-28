@@ -5,7 +5,6 @@ import type { Actor } from "../actor.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import { orchestrations, orchestrationVersions, runPresets } from "../db/schema.js";
-import { presetValuesFor } from "../runs/withheld-secrets.js";
 import { checkPresetParams, type PresetIssue } from "./preset-input.js";
 import { entryParams } from "./preset-validity.js";
 import { type PresetRow, toPresetView } from "./preset-view.js";
@@ -150,23 +149,17 @@ export async function copyPresets(
 export class PresetStore {
 	constructor(private readonly deps: { db: Db; clock: Clock }) {}
 
-	/**
-	 * 场景的运行预设，按名称排序，对照给出的入口参数声明（预检传入它这次检查用的最新版本）。`withheld`（预检替不解析 secret 参数的会话看）时
-	 * 按这次触发实际用的值给出（{@link presetValuesFor}，和触发准入同一个函数）：按 secret 对待的值不在里面，能不能用也按去掉之后的值。
-	 */
+	/** 场景的运行预设，按名称排序，对照给出的入口参数声明（预检传入它这次检查用的最新版本）。 */
 	async viewsFor(
 		orchestrationId: string,
 		declarations: readonly ParamDeclaration[],
-		withheld = false,
 	): Promise<PresetView[]> {
 		const rows = await this.deps.db
 			.select()
 			.from(runPresets)
 			.where(eq(runPresets.orchestrationId, orchestrationId))
 			.orderBy(asc(runPresets.name));
-		return rows.map((row) =>
-			toPresetView({ ...row, values: presetValuesFor(row, declarations, withheld) }, declarations),
-		);
+		return rows.map((row) => toPresetView(row, declarations));
 	}
 
 	/** 场景的运行预设，对照最新版本；场景不存在时返回 undefined。 */
