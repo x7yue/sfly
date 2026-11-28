@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import tempfile
 from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
 
-from aeval import bgcheck, ci, e2e, probe, rpcprobe, toolcheck, transcript
+from aeval import bgcheck, ci, e2e, firewall, probe, rpcprobe, toolcheck, transcript
 from aeval import docker as d
 from aeval.env import (
     DATA_HOME,
@@ -23,7 +24,7 @@ from aeval.models import Model, load_models
 from aeval.offline import pack
 from aeval.report import arm_of, load_records, render
 from aeval.session import ARMS, EndpointDown, prepare_pi, run_session, versions
-from aeval.tasks import summarize
+from aeval.tasks import Task, summarize
 from aeval.tasks.registry import TASKS
 
 
@@ -55,6 +56,8 @@ def _stack(args: argparse.Namespace) -> Stack:
         stack.assistant = getattr(args, "assistant", False)
         stack.assistant_image = getattr(args, "assistant_image", None) or stack.assistant_image
         stack.assistant_model = getattr(args, "assistant_model", None) or stack.assistant_model
+        stack.egress = getattr(args, "egress", False)
+        stack.firewall_image = getattr(args, "firewall_image", None) or stack.firewall_image
     else:
         # up --assistant 起的槽位：之后的命令（reset、seed、e2e……）重建控制面和助手时沿用它的设置。
         stack.adopt_assistant()
@@ -94,6 +97,16 @@ def main(argv: list[str] | None = None) -> int:
         help="加上平台的助手：起助手容器，控制面把会话交给它（要用源码构建的控制面和助手镜像）",
     )
     up.add_argument("--assistant-image", default=DEFAULT_ASSISTANT_IMAGE)
+    up.add_argument(
+        "--egress",
+        action="store_true",
+        help="给工作台（dev）开出网名单（#498）：和部署一样只放行控制面、镜像站、模型端点和被测服务的端口",
+    )
+    up.add_argument(
+        "--firewall-image",
+        default=firewall.DEFAULT_IMAGE,
+        help="出网名单用的部署工作台镜像，默认按 deploy/workbench 构建",
+    )
     up.add_argument(
         "--assistant-model",
         default="fake",
@@ -221,6 +234,12 @@ def main(argv: list[str] | None = None) -> int:
         "（要 up --assistant；退出码 0 通过，4 没通过，5 扫到凭据）",
     )
     ci_cmd.add_argument("--results", type=Path, required=True, help="结果目录")
+    ci_cmd.add_argument(
+        "--task",
+        action="append",
+        choices=ci.TASK_IDS,
+        help="只跑这几道题（可重复，默认五道；CI 先不带名单跑别的四道，再 up --egress 只跑 cross）",
+    )
     report = sub.add_parser("report", help="把结果目录汇总成 Markdown 表格")
     report.add_argument("results", type=Path)
     args = parser.parse_args(argv)
@@ -292,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "selfcheck":
         return selfcheck(stack, args.tasks or list(TASKS))
     elif args.command == "ci":
-        return ci.run(stack, args.results)
+        return ci.run(stack, args.results, tuple(args.task or ci.TASK_IDS))
     elif args.command == "e2e":
         results = args.results or DATA_HOME / f"{date.today().isoformat()}-e2e"
         return e2e.run(stack, TASKS[args.task], results, args.max_seconds)
@@ -332,6 +351,9 @@ def selfcheck(stack: Stack, ids: list[str]) -> int:
     failed = 0
     for task_id in ids:
         task = TASKS[task_id]
+        if task.platform_only:
+            failed += selfcheck_platform(stack, task)
+            continue
         for label, apply, want in (
             ("什么都不做", None, 0.0),
             ("参考答案", task.apply_reference, 1.0),
@@ -358,6 +380,50 @@ def selfcheck(stack: Stack, ids: list[str]) -> int:
     return 1 if failed else 0
 
 
+def selfcheck_platform(stack: Stack, task: Task) -> int:
+    """只在平台臂上跑的题目的判分自检：「什么都不做」照常；「参考答案」「破坏了原有内容」经平台臂、用假的模型端点
+    跑参考答案（要 up --assistant），后者在判分之前改坏一处原有内容。返回没过的项数。"""
+    if not stack.assistant:
+        print(f"不通过  {task.id}：只在平台臂上跑，先 up --assistant", flush=True)
+        return 1
+    failed = 0
+    with tempfile.TemporaryDirectory(prefix="sfly-aeval-selfcheck-") as tmp:
+        for label, before_grade, want in (
+            ("什么都不做", None, 0.0),
+            ("参考答案", None, 1.0),
+            ("破坏了原有内容", task.apply_breakage, 0.0),
+        ):
+            if label == "什么都不做":
+                stack.reset()
+                task.seed(stack)
+                result = summarize(task.grade(stack))
+            else:
+                record = run_session(
+                    stack,
+                    task,
+                    load_models()["fake"],
+                    Path(tmp),
+                    session_id=f"{task.id}-selfcheck-{len(label)}",
+                    arm="p",
+                    before_grade=before_grade,
+                )
+                result = record["grade"]
+            ok = result["score"] == want and result["passed"] == (want == 1.0)
+            failed += not ok
+            print(
+                f"{'通过' if ok else '不通过'}  {task.id}  {label}（平台臂）："
+                f"得分 {result['score']}（应为 {want}）",
+                flush=True,
+            )
+            if not ok:
+                for c in result["checks"]:
+                    print(
+                        f"    [{c['kind']}] {'✓' if c['passed'] else '✗'} {c['name']}  "
+                        f"{c['detail'][:300]}"
+                    )
+    return failed
+
+
 def existing(results: Path) -> Counter[tuple[str, str, str]]:
     """结果目录里已有的有效会话数，按（题目、模型、臂）计。"""
     return Counter(
@@ -375,17 +441,30 @@ def plan_sessions(
     """要跑的会话：每个（题目、模型、臂）跑到 repeat 次；给了 have 时已有的有效会话也算进去。
 
     两臂交替：同一道题的同一次重复，臂 A 和臂 B 挨着跑。上游的状态随时间变，先跑完一臂再跑另一臂
-    会把这种变化算到臂的头上。
+    会把这种变化算到臂的头上。只在平台臂上跑的题目（`platform_only`）不排进 a、b 臂
+    （见 `skipped_note`）。
     """
     plan = []
     for i in range(repeat):
         for model in models:
             for task in tasks:
                 for arm in arms:
+                    if TASKS[task].platform_only and arm != "p":
+                        continue
                     if have is not None and i < have[(task, model, arm)]:
                         continue
                     plan.append((task, model, i, arm))
     return plan
+
+
+def skipped_note(tasks: list[str], arms: list[str]) -> str | None:
+    """只在平台臂上跑的题目被 a、b 臂跳过时，打印给人看的一句；没有跳过时是 None。"""
+    skipped = [t for t in tasks if TASKS[t].platform_only]
+    others = [a for a in arms if a != "p"]
+    if not skipped or not others:
+        return None
+    names = "、".join(f"「{TASKS[t].category}」（{t}）" for t in skipped)
+    return f"{names}只在平台臂上跑：臂 {'、'.join(others)} 跳过它"
 
 
 def parse_caps(values: list[str] | None, arms: list[str]) -> dict[str, int]:
@@ -402,6 +481,9 @@ def run_many(stack: Stack, args: argparse.Namespace) -> int:
     results: Path = args.results or DATA_HOME / date.today().isoformat()
     have = existing(results) if args.fill else None
     arms = args.arm or ["a"]
+    note = skipped_note(args.task, arms)
+    if note:
+        print(note, flush=True)
     plan = plan_sessions(args.task, args.model, arms, args.repeat, have)
     if not plan:
         print("计划是空的：要的会话都已经有了", flush=True)
@@ -500,6 +582,9 @@ def campaign(stack: Stack, args: argparse.Namespace) -> int:
     results: Path = args.results or DATA_HOME / f"{date.today().isoformat()}-{args.model}"
     model = args.model
     caps = {"a": args.budget, "b": args.budget_b}
+    note = skipped_note(ROUND_TASKS, ["a", "b"])
+    if note:
+        print(note, flush=True)
     first = plan_sessions(ROUND_TASKS, [model], ["a"], 3, existing(results))
     if first:
         code = run_plan(stack, first, results, args.max_turns, args.max_seconds, caps)

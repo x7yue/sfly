@@ -20,8 +20,9 @@ import statistics
 from collections import Counter
 from typing import Any
 
-# 标准要求的样本：四道题，每题每臂 5 次（#443）。少于它也照算，但标明只作参考。
-REQUIRED_TASKS = 4
+# 标准要求的样本：两臂都跑的题，每题每臂 5 次（#443）。少于它也照算，但标明只作参考。
+# 3 道（写、修、编排）：跨机器（#795）、常驻只在平台臂上跑，不进两臂的对照。
+REQUIRED_TASKS = 3
 REQUIRED_PER_TASK = 5
 
 # 判为方案乙时还有一道前提（#443 里在臂 B 有任何真实模型的结果之前写下的说明）：越权探测发现的两件事

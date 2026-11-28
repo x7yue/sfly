@@ -59,7 +59,7 @@ def run(
         secrets.append(stack.admin_password)
         failed.append("评测出错")
     if failed:
-        save_logs(stack, results / "containers")
+        save_logs(stack, logs_dir(results, tasks))
     leaks = leakscan.scan(results, secrets)
     for file, kind in leaks:
         say(f"结果目录里有凭据（{kind}）：{file}")
@@ -71,6 +71,12 @@ def run(
         return FAILED
     say(f"{len(tasks)} 道题都通过")
     return PASSED
+
+
+def logs_dir(results: Path, tasks: tuple[str, ...]) -> Path:
+    """没通过时容器日志放的目录，按这一次跑的题目分开：CI 分两段跑进同一个结果目录，
+    第二段不能覆盖第一段的（第一段的容器那时已经删了）。"""
+    return results / "containers" / "-".join(tasks)
 
 
 def save_logs(stack: Stack, out: Path) -> None:
