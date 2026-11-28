@@ -14,8 +14,7 @@
 // 也没法区分是哪个请求出的错；请求前后比较的办法不改控制面，还看得见「写回同样的值」「取了序列号」和「写了文件」。
 // 覆盖范围和做不到的见 PR 说明。
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { httpContract, NON_GET_READS, type RouteDef, sessionBuildTag } from "@sfly/schema";
 import Ajv2020 from "ajv/dist/2020.js";
@@ -23,7 +22,6 @@ import { strToU8 } from "fflate";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import packageJson from "../package.json" with { type: "json" };
-import { requiresCredential } from "../src/auth/access-rules.js";
 import { repoRoot } from "./support/agent-binary.js";
 import { ApiClient } from "./support/api-client.js";
 import { ArrayCoverage } from "./support/array-coverage.js";
@@ -36,6 +34,7 @@ import { createPresetOk } from "./support/presets.js";
 import { persistedBodies, seedSession } from "./support/sessions.js";
 import { SseClient, type SseEvent } from "./support/sse-client.js";
 import { publishIntoPublicProject } from "./support/std-package.js";
+import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 import {
 	diffFootprints,
@@ -128,6 +127,10 @@ const UNVERIFIED_ARRAYS: Record<string, string> = {
 		"secret 参数的值合计超过上限（真实的上限是 100 多万个字符）的默认值才有这一项，这里的 seed 用真实的上限，不会出现；元素的 schema 由 secret-params-too-large.test.ts 用调小的上限对过（响应按契约解析，列出了没有改 secret 值的预设）",
 	"GET /orchestrations/:id/preflight response problems[].origin.preset_ids[]":
 		"同一个问题的结构：`origin` 只有警告里的默认值那一条带它，阻断项里没有；schema 同上",
+	"GET /projects/:project/sessions response readiness.exposure.agents[]":
+		"工作台探测项目外 Agent 的结果（#498）在控制面的内存里，这里没有在线的工作台和别的项目的 Agent，按设计是 null；" +
+		"元素由 workbench-exposure.test.ts 经这个接口读出（响应按契约解析）",
+	"GET /sessions/:id response readiness.exposure.agents[]": "同上：会话视图里的就绪状态是同一份",
 	"GET /sessions/:id/events snapshot steer_queue[]":
 		"快照（#545）里的插话队列取自控制面内存里的现场（助手服务发来的 `steer_queue`），这里的会话是直接写库的，没有助手服务的事件、" +
 		"也没有在做的一轮，快照里的队列按设计是空的；元素是 `SteerEntry`（和 `steer_queue` 事件的元素同一个 schema），" +
@@ -164,7 +167,7 @@ describe("声明为只读的接口真的不写库", () => {
 	const arrays = new ArrayCoverage();
 
 	beforeAll(async () => {
-		dir = await mkdtemp(join(tmpdir(), "sfly-readonly-"));
+		dir = await makeTempDir("sfly-readonly-");
 		await writeFile(join(dir, WHEEL), "wheel");
 		await writeFile(join(dir, TARBALL), "tarball");
 		await writeFile(join(dir, "agent-x86"), "x86");
@@ -429,7 +432,7 @@ describe("声明为只读的接口真的不写库", () => {
 		const body = sampleBody(def);
 		// 账号类的只读接口只认登录 Cookie（同源的请求）；项目的管理面（项目令牌的列表）要「管理」，管理员的登录有。
 		const credentials =
-			def.resource.kind === "account" || requiresCredential(def)
+			def.resource.kind === "account" || def.resource.kind === "project"
 				? { cookie: `sfly_login=${adminCookie}`, "sec-fetch-site": "same-origin" }
 				: undefined;
 		const res = await cp.fetch(url, {

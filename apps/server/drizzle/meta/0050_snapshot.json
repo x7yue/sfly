@@ -1,5 +1,5 @@
 {
-  "id": "34639145-09d8-4d50-8db1-d4726e2da08d",
+  "id": "f7445aa7-b9c4-4533-9718-2e3ead4af539",
   "prevId": "69ae5572-7918-45fa-b88a-393ec43af8cb",
   "version": "7",
   "dialect": "postgresql",
@@ -1886,6 +1886,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "secret_params": {
+          "name": "secret_params",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2012,13 +2019,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
-        },
-        "secrets_withheld": {
-          "name": "secrets_withheld",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "params": {
           "name": "params",
@@ -2529,13 +2529,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "use_project_secrets": {
-          "name": "use_project_secrets",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {

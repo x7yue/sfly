@@ -5,8 +5,8 @@
 // gRPC（HTTP/2）、SDK 与节点包下载、API 客户端安装包。
 // 只在设置 SFLY_BUNDLE_DIR 时运行：根目录 `pnpm bundle:server && pnpm test:bundle`。
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { arch, tmpdir } from "node:os";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { arch } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -18,6 +18,7 @@ import { shellBlocks } from "./support/doc-commands.js";
 import { typecheckPageExamples } from "./support/doc-examples.js";
 import { eventually } from "./support/eventually.js";
 import { type RealAgent, startRealAgent } from "./support/real-agent.js";
+import { makeTempDir } from "./support/temp-dir.js";
 import { createTestDatabase, type TestDatabase } from "./support/test-database.js";
 
 const bundleDir = process.env.SFLY_BUNDLE_DIR;
@@ -30,20 +31,37 @@ describe.skipIf(!bundleDir)("打包后的控制面", () => {
 	let server: BundledServer;
 	let agent: RealAgent;
 	let sflyHome: string;
-	const fetchPath = (path: string, init?: RequestInit) => fetch(`${server.httpUrl}${path}`, init);
+	/** 管理员登录之后的 Cookie（{@link signIn}）：不带凭据的请求是 401（#494），之后的请求都带它。 */
+	let session: Record<string, string> = {};
+	const fetchPath = (path: string, init: RequestInit = {}) =>
+		fetch(`${server.httpUrl}${path}`, {
+			...init,
+			headers: { ...(init.headers as Record<string, string> | undefined), ...session },
+		});
 	const api = new ApiClient({ fetch: fetchPath });
+	/** 第一个管理员（环境变量建好的）登录：只认同源的登录 Cookie，所以带上 `sec-fetch-site`。 */
+	const signIn = async () => {
+		const login = await fetchPath("/auth/login", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ login_name: ADMIN.loginName, password: ADMIN.password }),
+		});
+		expect(login.status).toBe(200);
+		const cookie = /sfly_login=([^;]*)/.exec(login.headers.get("set-cookie") ?? "")?.[1] ?? "";
+		session = { cookie: `sfly_login=${cookie}`, "sec-fetch-site": "same-origin" };
+	};
 
 	beforeAll(async () => {
 		[database, dataDir, sflyHome] = await Promise.all([
 			createTestDatabase(),
-			mkdtemp(join(tmpdir(), "sfly-bundle-data-")),
-			mkdtemp(join(tmpdir(), "sfly-bundle-home-")),
+			makeTempDir("sfly-bundle-data-"),
+			makeTempDir("sfly-bundle-home-"),
 		]);
 		server = await startBundledServer({
 			dir: bundleDir as string,
 			databaseUrl: database.url,
 			dataDir,
-			// 给 Agent 签发凭据要登录（现在就要，不等 #494）：第一个管理员由环境变量建好。
+			// 不带凭据的请求是 401（#494）：第一个管理员由环境变量建好，测试以他登录。
 			env: { SFLY_ADMIN_LOGIN: ADMIN.loginName, SFLY_ADMIN_PASSWORD: ADMIN.password },
 		});
 	}, 60_000);
@@ -86,7 +104,7 @@ describe.skipIf(!bundleDir)("打包后的控制面", () => {
 			const url = command?.split(" ").at(-1) ?? "";
 			expect(url).toBe(tarballs[0]?.url);
 
-			const project = await mkdtemp(join(tmpdir(), "sfly-client-project-"));
+			const project = await makeTempDir("sfly-client-project-");
 			const run = (command: string, args: string[]) =>
 				promisify(execFile)(command, args, {
 					cwd: project,
@@ -166,8 +184,14 @@ console.log(JSON.stringify(await client.system.health()));
 	});
 
 	it("install.sh 装好的 Agent 从全新 venv 开始安装 SDK 和节点包，跑通一条链", async () => {
+		// 不带凭据的请求是 401（#494），说明里写明怎么登录；之后的请求都以管理员登录。
+		const anonymous = await fetchPath("/projects/default/packages");
+		expect(anonymous.status).toBe(401);
+		expect(await anonymous.text()).toContain("sfly login");
+		await signIn();
+
 		// 发布桩节点包（经 HTTP 上传，控制面解压校验）。
-		const out = await mkdtemp(join(tmpdir(), "sfly-bundle-pkg-"));
+		const out = await makeTempDir("sfly-bundle-pkg-");
 		try {
 			await promisify(execFile)(
 				"uv",
@@ -184,31 +208,10 @@ console.log(JSON.stringify(await client.system.health()));
 			await rm(out, { recursive: true, force: true });
 		}
 
-		// 没有凭据的 Agent 只接受已登记过的名字（#492）：控制面是另一个进程，管理员登录之后经 HTTP 为这台 Agent 签发凭据
-		// （签发要凭据，不带凭据是 401）。
-		expect(
-			(
-				await fetchPath("/projects/default/agents/bundle-agent/credentials", {
-					method: "POST",
-					headers: { "content-type": "application/json" },
-					body: "{}",
-				})
-			).status,
-		).toBe(401);
-		const login = await fetchPath("/auth/login", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ login_name: ADMIN.loginName, password: ADMIN.password }),
-		});
-		expect(login.status).toBe(200);
-		const cookie = /sfly_login=([^;]*)/.exec(login.headers.get("set-cookie") ?? "")?.[1] ?? "";
+		// 没有凭据的 Agent 只接受已登记过的名字（#492）：控制面是另一个进程，管理员登录之后经 HTTP 为这台 Agent 签发凭据。
 		const issued = await fetchPath("/projects/default/agents/bundle-agent/credentials", {
 			method: "POST",
-			headers: {
-				"content-type": "application/json",
-				cookie: `sfly_login=${cookie}`,
-				"sec-fetch-site": "same-origin",
-			},
+			headers: { "content-type": "application/json" },
 			body: "{}",
 		});
 		expect(issued.status).toBe(201);

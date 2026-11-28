@@ -15,15 +15,16 @@
 ## 测试
 
 - **异步结果在等待条件里断言。** 触发异步动作（发消息、派发、取消、杀进程、写库）之后，要断言的状态放进等待条件，
-  等它落定再继续：TS 用 `test/support/eventually.ts`，Agent 测试用 `agent/tests/support` 的 `wait_until`、`wait_until_within`、`wait_for_file`、`wait_for_path`（等消息用 `FakeControlPlane::wait_for`），Python 用文件里的 `wait_for`。
+  等它落定再继续：TS 用 `test/support/eventually.ts`，Agent 测试用 `agent/tests/support` 的 `wait_until`、`wait_until_within`、`wait_for_file`、`wait_for_path`（等消息用 `FakeControlPlane::wait_for`），Python 用共享的 `sdk/python/tests/polling.py` 的 `wait_for`（SDK 和 sfly-std 的测试都用它，不在测试文件里另写一份）。
   - 不在动作之后立即断言。靠判断：静态看不出前一个调用是不是异步动作。
   - 不先 sleep 固定时长再断言。e2e 里的 `waitForTimeout` 由 `biome-plugins/e2e-fixed-wait.grit` 拦下；确实只能等一段时间、确认某件事没有发生时，
     在它上一行写 `// biome-ignore lint/plugin/e2e-fixed-wait: <原因>`。Agent 测试里的 `std::thread::sleep`、`tokio::time::sleep` 由 clippy 的 `disallowed_methods`（`clippy.toml`）拦下，确实要 sleep 的在那一处写 `#[allow(clippy::disallowed_methods)] // <原因>`；macOS 的推送前钩子不查测试代码，以 CI（或 `pnpm linux pnpm lint:rust`）为准。
+    Python 测试里的 `time.sleep` 由 ruff 的 TID251 拦下（只查测试目录）；确实要 sleep 的（被测节点模拟耗时、假的服务端、按时间表造场景、确认某件事没有发生），在那一行写 `# noqa: TID251 <原因>`。
   - 耗时只作超时上限，不作断言区间（例如 `0.45 <= elapsed < 2`）。靠判断：耗时的写法不固定（`elapsed`、两次取时间相减……），lint 查不全。
 
   这类写法在 CI 的 2 核 runner 和本机高负载时会偶发失败（#108、#129、#136）。
 - **断言路径时用真实路径。** 命令行和被测代码输出的是 resolve 过的路径，临时目录经过符号链接（macOS 的 `/tmp`、`/var`）时和 `tmpdir()` 不同：
-  建临时目录后 `realpath` 一次，再拿它拼路径。
+  建临时目录后 `realpath` 一次，再拿它拼路径。控制面的测试用 `apps/server/test/support/temp-dir.ts` 的 `makeTempDir`，直接调 `mkdtemp` 由 `biome-plugins/test-temp-dir.grit` 拦下。
 - **端到端里量尺寸、位置、字号时，读实际值，不比屏幕像素，也不等界面上四舍五入过的数字。** 读生成它的值（例如画布的 `--canvas-zoom`），
   或比较相对某个元素的倍数。屏幕像素受缩放、字体渲染和舍入影响，在不同机器与 CI 上会差一点。
   靠判断：断言比的是生成它的值还是屏幕像素，要看语义。
@@ -42,7 +43,7 @@
   这类函数的数据库参数写成 `Db | Tx`，由调用方明写传 `tx` 还是连接池；不要在工厂函数里把连接池存进闭包，让函数自己去取（#380 的预检就是这样）。
   回调里直接写出的 `deps.db`、`this.deps.db` 由 `biome-plugins/tx-callback-pool.grit` 拦下；经过一层函数调用之后拦不住，靠上面的参数写法。
 - **同一个事务里一条接一条地读，不用 `Promise.all` 并发查询。** 要读几样东西就依次 `await`，缓存读到的值，不缓存 Promise。
-  缓存的是不是 Promise 靠判断：要看数据流。
+  事务回调里直接写出的 `Promise.all`、`Promise.allSettled` 由 `biome-plugins/tx-callback-pool.grit` 拦下；缓存的是不是 Promise 靠判断：要看数据流。
 
   事务持有行锁，连接池里其余的连接可能正在等这把锁：事务再去连接池取连接，或者在同一个连接上并发查询（pg 会排队并打弃用警告，
   pg@9 不再支持），会和等锁的写入互相等死。#354 的验收复现过（连接池只有 10 个连接，十个并发写入就卡住）。

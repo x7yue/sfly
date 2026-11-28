@@ -21,15 +21,15 @@ interface Problem {
 	node_id?: string;
 }
 
-/** 入口有 secret 参数 token 和普通参数 host；a 派到工作台，输入取 `input`。 */
-const onWorkbench = (input: string) =>
+/** 入口有参数 token（默认是 secret 参数）和普通参数 host；a 派到工作台，输入取 `input`。 */
+const onWorkbench = (input: string, tokenSecret = true) =>
 	orchestration(
 		[
 			[
 				{
 					id: "entry",
 					kind: "entry",
-					params: [param("token", { secret: true }), param("host")],
+					params: [param("token", { secret: tokenSecret }), param("host")],
 				},
 				{ ...echo("a", { text: input }), agent: WORKBENCH },
 			],
@@ -217,6 +217,36 @@ describe("带 secret 值的任务不派到工作台", () => {
 		const b = await taskOf(run.id, "b");
 		expect(b?.error_kind).toBe("config_error");
 		expect(b?.error_message).toContain("的输入里有 secret 值");
+		await workbench.expectNoAssign();
+	});
+
+	it("预设里带标记的值（ADR 0033）：声明已是普通参数，预检看不出，派到工作台时按这次运行的原值集合拒绝", async () => {
+		const id = await scenarioBy(personal, onWorkbench("${{ params.token }}"));
+		const preset = await json<{ id: string }>(
+			await send(personal, "POST", `/orchestrations/${id}/presets`, {
+				name: "存着 secret 值",
+				params: [{ name: "token", value: TOKEN }],
+			}),
+			201,
+		);
+		// 新版本把 token 改成普通参数：预设里的值带着标记，照样是 secret 值。
+		await json(
+			await send(personal, "POST", `/orchestrations/${id}/versions`, {
+				base_version: 1,
+				document: onWorkbench("${{ params.token }}", false),
+			}),
+			201,
+		);
+		expect(await preflight(personal, id)).toEqual([]);
+		const run = await json<{ id: string }>(
+			await send(personal, "POST", `/orchestrations/${id}/runs`, { preset: preset.id, params: {} }),
+			201,
+		);
+		await eventually(async () => expect((await taskOf(run.id, "a"))?.status).toBe("failed"));
+		const a = await taskOf(run.id, "a");
+		expect(a?.error_kind).toBe("config_error");
+		expect(a?.error_message).toContain(`它派发到的 Agent ${WORKBENCH} 是这个项目的工作台`);
+		expect(JSON.stringify(a)).not.toContain(TOKEN);
 		await workbench.expectNoAssign();
 	});
 
