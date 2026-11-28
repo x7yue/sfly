@@ -976,6 +976,19 @@ export interface ErrorView {
 	location: string | null;
 }
 
+/**
+ * 工作台够得着的项目外 Agent（#498，ADR 0029「隔离做到哪一层」）：控制面定期请部署者为这台工作台配置的探测服务（出网名单容器上的，
+ * `SFLY_FIREWALL_PROBES`）只试连接别的项目里在线 Agent 的能力端口（不调用）。`agents` 是连得通的（出网名单没有挡住它：
+ * 工作台上模型的命令能读写那台 Agent 的文件、执行命令），`unmeasured` 是没测成的个数（不算连不通；不列名字和地址，
+ * 那是别的项目的 Agent），`checked_at` 是这些结果测成的时间（还没测成过为 null）。`failed_at` 不为 null 时最近一轮整个没测成，
+ * `failure` 是原因：`no_probe` 没有给这台工作台配置探测地址，`probe_failed` 探测服务连不上或回应不对；`agents`、`unmeasured`
+ * 仍是 `checked_at` 那一轮的。只是告警，不影响 `ready`。
+ */
+export interface ExposedAgent {
+	agent: string;
+	address: string;
+}
+
 /** 机器人名称：去掉首尾空白后 1 到 `FEISHU_BOT_NAME_MAX` 个字符。 */
 export type FeishuBotName = string;
 
@@ -2032,8 +2045,9 @@ export type PresetName = string;
 
 /**
  * 请求体里的一个预设参数：`{name, value}` 是参数名和固定的值；`{name, keep: true}` 沿用这个预设里这个 secret 参数原来的值
- * （接口不返回 secret 的原值，修改时不重新输入就写它），不能和 `value` 一起给。`keep` 只能用在最新版本里声明为 secret、
- * 并且这个预设里已经有值的参数上（所以新建时不能用）。两项都没有给时 400 `invalid_preset`，指出缺的是 `value`。
+ * （接口不返回 secret 的原值，修改时不重新输入就写它），不能和 `value` 一起给。`keep` 只能用在预设视图里 `keepable` 是 true
+ * 的参数上（所以新建时不能用），沿用的值带着原来的 secret 标记（ADR 0033）。重新给的 `value` 按入口参数现在的声明定是不是
+ * secret：声明是普通参数时，新值按普通参数保存、读取时明文。两项都没有给时 400 `invalid_preset`，指出缺的是 `value`。
  */
 export interface PresetParamInput {
 	/** 入口参数的名称。 */
@@ -2045,16 +2059,22 @@ export interface PresetParamInput {
 }
 
 /**
- * 预设里的一个预设参数。secret 的值不会返回：`value` 是打码后的 `******`，要沿用它就在修改时写 `{name, keep: true}`
- * （`PresetParamInput`），要换掉它就重新给值。
+ * 预设里的一个预设参数。`secret`、`keepable` 都只说**已经存下的这个值**（控制面的判断，ADR 0033；页面、命令行读这两项，
+ * 不自己按声明推）。修改时重新给的值是不是 secret，看入口参数现在的声明，不看这两项。
  */
 export interface PresetParamView {
 	name: string;
 	/**
-	 * 值是不是打码的 secret：最新版本里这个参数声明为 secret，或者它已不在入口参数里
-	 * （原来是不是 secret 无从判断，按 secret 处理）。以最新版本的声明为准，保存之后才变成 secret 的参数同样打码。
+	 * 存下的值是不是 secret：这个值存下时是 secret 的（之后声明改成普通参数、删掉、删掉后以普通参数重新出现都还是），或者最新版本里
+	 * 声明为 secret 的，或者它已不在入口参数里。是 true 时 `value` 是 `******`；用这个预设触发时请求里给它任何值都被拒绝。
 	 */
 	secret: boolean;
+	/**
+	 * 修改时能不能写 `{name, keep: true}` 沿用存下的值：参数还在声明里、按 secret 对待、预设里有值、值不是空的、符合现在的类型。
+	 * 和修改时的检查是同一个判断：是 true 时提交 keep 一定被接受，是 false 时一定被拒绝。为 false 时要么重新给值，
+	 * 要么（参数已不在入口参数里：重新给值也会被拒绝）把它从预设里去掉。
+	 */
+	keepable: boolean;
 	/** 固定的值；secret 时是 `******`。 */
 	value: unknown;
 }
@@ -2171,6 +2191,8 @@ export interface Readiness {
 	ready: boolean;
 	problems: ReadinessProblem[];
 	workbench: string | null;
+	/** 当前连接上的工作台最近一次探测的结果；还没有（控制面刚启动、工作台不在线或刚换了连接、没有开助手）时为 null。 */
+	exposure: WorkbenchExposure | null;
 }
 
 /** 助手此刻不能用的一个原因：种类加一句给人看的话。 */
@@ -3423,4 +3445,12 @@ export interface WaitingFor {
 	session_id: SessionId;
 	title: string;
 	created_by: string;
+}
+
+export interface WorkbenchExposure {
+	checked_at: Timestamp | null;
+	agents: ExposedAgent[];
+	unmeasured: number;
+	failed_at: Timestamp | null;
+	failure: "no_probe" | "probe_failed" | null;
 }

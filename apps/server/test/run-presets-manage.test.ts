@@ -108,8 +108,8 @@ describe("运行预设的维护", () => {
 				],
 			});
 			expect(changed.params).toEqual([
-				{ name: "host", secret: false, value: "b.example" },
-				{ name: "verbose", secret: false, value: true },
+				{ name: "host", secret: false, keepable: false, value: "b.example" },
+				{ name: "verbose", secret: false, keepable: false, value: true },
 			]);
 			expect(changed).toMatchObject({ name: preset.name, description: preset.description });
 			expect(changed.updated_at).toBe("2026-01-01T00:00:01.000Z");
@@ -212,14 +212,14 @@ describe("运行预设的维护", () => {
 			expect(renamed.name).toBe("旧集群");
 			// 已删除的参数原来是不是 secret 无从判断，值照 secret 打码（#324）。
 			expect(renamed.params).toEqual([
-				{ name: "port", secret: false, value: 9000 },
-				{ name: "host", secret: true, value: "******" },
+				{ name: "port", secret: false, keepable: false, value: 9000 },
+				{ name: "host", secret: true, keepable: false, value: "******" },
 			]);
 
 			const fixed = await updatePresetOk(api, id, preset.id, {
 				params: [{ name: "port", value: 9000 }],
 			});
-			expect(fixed.params).toEqual([{ name: "port", secret: false, value: 9000 }]);
+			expect(fixed.params).toEqual([{ name: "port", secret: false, keepable: false, value: 9000 }]);
 			const res = await triggerWithPreset(api, id, preset.id, {});
 			expect(res.status, await res.clone().text()).toBe(201);
 			expect((await api.run(((await res.json()) as { id: string }).id)).params).toMatchObject({
@@ -234,7 +234,7 @@ describe("运行预设的维护", () => {
 			).toEqual(["body.params.0.name"]);
 		});
 
-		it("预设不存在或不属于这个场景时 404 preset_not_found；写接口需要昵称", async () => {
+		it("预设不存在或不属于这个场景时 404 preset_not_found；写接口不带凭据 401", async () => {
 			const { id, preset } = await sceneWithPreset();
 			const other = await api.orchestrationWith(scenario(), "other");
 
@@ -257,8 +257,11 @@ describe("运行预设的维护", () => {
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({ name: "x" }),
 			});
-			expect(anonymous.status).toBe(400);
-			expect((await errorOf(anonymous)).code).toBe("nickname_required");
+			expect(anonymous.status).toBe(401);
+			expect(await errorOf(anonymous)).toMatchObject({
+				code: "unauthorized",
+				message: expect.stringContaining("sfly login"),
+			});
 			expect(await listPresets(api, id)).toEqual([preset]);
 		});
 
@@ -276,7 +279,7 @@ describe("运行预设的维护", () => {
 			);
 			expect(second).toMatchObject({ updated_by: "乙", updated_at: "2026-01-01T00:00:02.000Z" });
 			expect((await listPresets(api, id))[0]?.params).toEqual([
-				{ name: "host", secret: false, value: "乙" },
+				{ name: "host", secret: false, keepable: false, value: "乙" },
 			]);
 		});
 	});
@@ -355,7 +358,7 @@ describe("运行预设的维护", () => {
 			expect(await listPresets(api, id)).toHaveLength(2);
 		});
 
-		it("预设不存在或不属于这个场景时 404 preset_not_found；写接口需要昵称", async () => {
+		it("预设不存在或不属于这个场景时 404 preset_not_found；写接口不带凭据 401", async () => {
 			const { id, preset } = await sceneWithPreset();
 			const other = await api.orchestrationWith(scenario(), "other");
 
@@ -377,8 +380,11 @@ describe("运行预设的维护", () => {
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({ name: "副本" }),
 			});
-			expect(anonymous.status).toBe(400);
-			expect((await errorOf(anonymous)).code).toBe("nickname_required");
+			expect(anonymous.status).toBe(401);
+			expect(await errorOf(anonymous)).toMatchObject({
+				code: "unauthorized",
+				message: expect.stringContaining("sfly login"),
+			});
 			expect(await listPresets(api, id)).toEqual([preset]);
 		});
 	});
@@ -426,7 +432,7 @@ describe("运行预设的维护", () => {
 			}
 		});
 
-		it("预设不存在或不属于这个场景时 404 preset_not_found；写接口需要昵称", async () => {
+		it("预设不存在或不属于这个场景时 404 preset_not_found；写接口不带凭据 401", async () => {
 			const { id, preset } = await sceneWithPreset();
 			const other = await api.orchestrationWith(scenario(), "other");
 
@@ -441,14 +447,15 @@ describe("运行预设的维护", () => {
 				expect(res.status, `${scene} ${presetId}`).toBe(404);
 				expect((await errorOf(res)).code).toBe(code);
 			}
-			expect(
-				(
-					await cp.fetch(`/orchestrations/${id}/presets/${preset.id}`, {
-						method: "DELETE",
-						credentials: "omit",
-					})
-				).status,
-			).toBe(400);
+			const anonymous = await cp.fetch(`/orchestrations/${id}/presets/${preset.id}`, {
+				method: "DELETE",
+				credentials: "omit",
+			});
+			expect(anonymous.status).toBe(401);
+			expect(await errorOf(anonymous)).toMatchObject({
+				code: "unauthorized",
+				message: expect.stringContaining("sfly login"),
+			});
 			expect(await listPresets(api, id)).toEqual([preset]);
 
 			// 删除之后再删除：已经不存在。

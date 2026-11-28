@@ -62,9 +62,9 @@ describe("运行预设", () => {
 				name: "压测 B 集群",
 				description: "B 集群，端口 9000",
 				params: [
-					{ name: "host", secret: false, value: "b.example" },
-					{ name: "port", secret: false, value: 9000 },
-					{ name: "options", secret: false, value: { mode: "fast" } },
+					{ name: "host", secret: false, keepable: false, value: "b.example" },
+					{ name: "port", secret: false, keepable: false, value: 9000 },
+					{ name: "options", secret: false, keepable: false, value: { mode: "fast" } },
 				],
 				status: "ok",
 				problems: [],
@@ -160,7 +160,9 @@ describe("运行预设", () => {
 				name: "json",
 				params: [{ name: "options", value: "[1, 2]" }],
 			});
-			expect(json.params).toEqual([{ name: "options", secret: false, value: "[1, 2]" }]);
+			expect(json.params).toEqual([
+				{ name: "options", secret: false, keepable: false, value: "[1, 2]" },
+			]);
 			expect(await listPresets(api, id)).toHaveLength(1);
 		});
 
@@ -176,7 +178,7 @@ describe("运行预设", () => {
 			}
 		});
 
-		it("写接口需要昵称请求头；场景不存在时 404", async () => {
+		it("写接口不带凭据 401；场景不存在时 404", async () => {
 			const id = await api.orchestrationWith(scenario());
 			const anonymous = await cp.fetch(`/orchestrations/${id}/presets`, {
 				method: "POST",
@@ -184,8 +186,11 @@ describe("运行预设", () => {
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({ name: "p", params: [{ name: "host", value: "h" }] }),
 			});
-			expect(anonymous.status).toBe(400);
-			expect((await errorOf(anonymous)).code).toBe("nickname_required");
+			expect(anonymous.status).toBe(401);
+			expect(await errorOf(anonymous)).toMatchObject({
+				code: "unauthorized",
+				message: expect.stringContaining("sfly login"),
+			});
 
 			const missing = randomUUID();
 			const created = await createPreset(api, missing, {

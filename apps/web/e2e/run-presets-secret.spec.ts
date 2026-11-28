@@ -88,8 +88,8 @@ test("新建带 secret 参数的预设，编辑时不替换 secret，再用它�
 	await expect(list).not.toContainText(TOKEN);
 	const [saved] = await listRunPresets(controlPlane, id);
 	expect(saved?.params).toEqual([
-		{ name: "host", secret: false, value: "10.0.0.8" },
-		{ name: "api_token", secret: true, value: "******" },
+		{ name: "host", secret: false, keepable: false, value: "10.0.0.8" },
+		{ name: "api_token", secret: true, keepable: true, value: "******" },
 	]);
 
 	// 编辑：secret 参数显示「已填写」，原值不在页面上；不点「替换」就保存，沿用原值。

@@ -436,8 +436,8 @@ describe("secret 参数的值是读取接口打的码 ******", () => {
 			],
 		});
 		expect(preset.params).toEqual([
-			{ name: "token", secret: true, value: MASK },
-			{ name: "label", secret: false, value: MASK },
+			{ name: "token", secret: true, keepable: true, value: MASK },
+			{ name: "label", secret: false, keepable: false, value: MASK },
 		]);
 		const kept = await api.patch(`/orchestrations/${id}/presets/${preset.id}`, {
 			params: [{ name: "token", keep: true }],

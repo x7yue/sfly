@@ -182,7 +182,13 @@ print(json.dumps({"document": json.load(open(sys.argv[1]))["document"]}, ensure_
 EOF
 docker cp "$work_dir/scenario.json" "$workbench:/tmp/seed/scenario/demo.json"
 description=$(python3 -c "import sys; sys.path.insert(0, '$evals'); from aeval.tasks.fix import DESCRIPTION; print(DESCRIPTION)")
-docker exec -i -e SFLY_NICKNAME=grader -e DESCRIPTION="$description" -w /tmp/seed "$workbench" bash -e <<'EOF' >"$out/seed.log" 2>&1 ||
+# 不带凭据的请求一律 401（#494）：工作台上的 sfly 命令行先用初始管理员登录（密码经环境变量名交给 docker exec、
+# 经管道交给 --password-stdin，不进命令行参数），准备完就登出（吊销这枚令牌，不留在工作台的卷上：助手的命令读得到它）。
+ADMIN_PASSWORD=$admin_password docker exec -i -e ADMIN_LOGIN="$admin_login" -e ADMIN_PASSWORD -e DESCRIPTION="$description" \
+	-w /tmp/seed "$workbench" bash -e <<'EOF' >"$out/seed.log" 2>&1 ||
+trap 'sfly logout >/dev/null 2>&1 || rm -f ~/.sfly/credentials.json' EXIT
+printf '%s\n' "$ADMIN_PASSWORD" | sfly login --login-name "$ADMIN_LOGIN" --password-stdin >/dev/null
+unset ADMIN_PASSWORD
 sfly init svc-probe
 cd svc-probe
 for part in src tests; do [ -d /tmp/seed/overlay/$part ] && cp -r /tmp/seed/overlay/$part/. $part/; done
@@ -248,6 +254,9 @@ EOF
 kill "$watcher" 2>/dev/null || true
 watcher=
 compose --profile assistant logs --no-color >"$out/compose.log" 2>&1 || true
+# 工作台这一趟的峰值（README「工作台容器的资源」按它定上限，#763；容器重启过的从重启算起）。
+peak=$(compose --profile assistant ps -q sfly-workbench)
+log "工作台的峰值：内存 $(docker exec "$peak" cat /sys/fs/cgroup/memory.peak) 字节，进程数 $(docker exec "$peak" cat /sys/fs/cgroup/pids.peak)"
 
 # 凭据不能出现在结果里：按值搜密码和 Agent 凭据，按格式搜令牌和登录 Cookie。
 leaked=$(
