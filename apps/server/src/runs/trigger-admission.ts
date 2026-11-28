@@ -7,7 +7,7 @@ import { fillParams, placeholderParams, withPresetValues } from "../engine/param
 import type { RunRow } from "../engine/step.js";
 import { findPreset, PRESET_NOT_FOUND } from "../presets/preset-store.js";
 import { describePresetProblems, presetProblems } from "../presets/preset-validity.js";
-import { presetParamNames } from "../presets/preset-view.js";
+import { presetParamNames, presetSecretNames } from "../presets/preset-view.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { isUuid } from "../util/uuid.js";
 import type { ParamsCheck, Preflight } from "./preflight.js";
@@ -52,6 +52,8 @@ export interface AdmittedTrigger {
 	params: Record<string, unknown>;
 	/** `runs` 里记运行预设的三列（预设的 ID、名称和预设参数的名单）；没有用预设时都是 null。 */
 	runPreset: Pick<RunRow, "presetId" | "presetName" | "presetParams">;
+	/** 用了预设时，预设里按 secret 对待的参数名（ADR 0033）：它们的值在运行里按 secret 打码，现在的声明不是 secret 也一样。 */
+	presetSecrets: string[];
 }
 
 /**
@@ -116,11 +118,16 @@ async function applyPreset(
 	request: TriggerRequest,
 	declarations: ParamDeclaration[],
 ): Promise<
-	| { ok: true; params: Record<string, unknown>; runPreset: AdmittedTrigger["runPreset"] }
+	| {
+			ok: true;
+			params: Record<string, unknown>;
+			runPreset: AdmittedTrigger["runPreset"];
+			presetSecrets: string[];
+	  }
 	| TriggerRejection
 > {
 	if (request.preset === undefined)
-		return { ok: true, params: request.params, runPreset: NO_PRESET };
+		return { ok: true, params: request.params, runPreset: NO_PRESET, presetSecrets: [] };
 	const preset = isUuid(request.preset)
 		? await findPreset(tx, orchestrationId, request.preset)
 		: undefined;
@@ -134,7 +141,8 @@ async function applyPreset(
 			invalid,
 		);
 	}
-	const fixed = withPresetValues(request.params, preset.values, declarations);
+	const secrets = presetSecretNames(preset, declarations);
+	const fixed = withPresetValues(request.params, preset.values, secrets);
 	if ("locked" in fixed) {
 		return reject(
 			400,
@@ -151,6 +159,7 @@ async function applyPreset(
 			presetName: preset.name,
 			presetParams: presetParamNames(preset.values, declarations),
 		},
+		presetSecrets: Object.keys(preset.values).filter((name) => secrets.has(name)),
 	};
 }
 
@@ -246,6 +255,7 @@ export function createTriggerAdmission(checks: {
 			plan,
 			params: filled.params,
 			runPreset: applied.runPreset,
+			presetSecrets: applied.presetSecrets,
 		};
 	};
 }

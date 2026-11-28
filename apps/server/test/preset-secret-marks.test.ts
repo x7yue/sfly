@@ -1,0 +1,211 @@
+// 运行预设里按 secret 存下的值带着标记（#893，ADR 0033）：之后声明怎么改（改成普通参数、删掉、删掉后以普通参数重新出现），复制预设、
+// 复制场景、在副本里改声明，这个值都按 secret 对待：预设列表和预检里是掩码，触发时请求里给它任何值都拒绝、报错不回显，运行里按值打码。
+// 人的凭据和会话令牌各跑一遍。值都是明显的假值。
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { echo, orchestration, param } from "./support/chains.js";
+import { TestAccounts } from "./support/credentials.js";
+import { FakeAgent } from "./support/fake-agent.js";
+import { publishPackage } from "./support/package-archive.js";
+import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
+
+const SECRET = "fake-preset-secret-5e2a9c";
+
+/** 入口参数 host（普通）和 token（`token` 给出它的声明；不给是删掉了它）；a 打印 token。 */
+const scenario = (token?: Record<string, unknown>) =>
+	orchestration(
+		[
+			[
+				{
+					id: "entry",
+					kind: "entry",
+					params: [param("host"), ...(token ? [param("token", token)] : [])],
+				},
+				echo("a", { text: "${{ params.host }}", other: token ? "${{ params.token }}" : "" }),
+			],
+		],
+		[],
+	);
+
+describe("预设里的 secret 值带着标记", () => {
+	let cp: TestControlPlane;
+	let accounts: TestAccounts;
+	let agent: FakeAgent;
+	let personal: string;
+	let sessionToken: string;
+
+	const send = (token: string, method: string, path: string, body?: unknown) =>
+		cp.fetch(path, {
+			method,
+			headers: {
+				authorization: `Bearer ${token}`,
+				...(body === undefined ? {} : { "content-type": "application/json" }),
+			},
+			...(body === undefined ? {} : { body: JSON.stringify(body) }),
+		});
+	const json = async <T>(res: Response, status: number): Promise<T> => {
+		expect(res.status, await res.clone().text()).toBe(status);
+		return (await res.json()) as T;
+	};
+	let version = 0;
+	const save = async (token: string, id: string, document: unknown) => {
+		const head = await json<{ version: number }>(
+			await send(token, "GET", `/orchestrations/${id}/preflight`),
+			200,
+		);
+		version = head.version;
+		await json(
+			await send(token, "POST", `/orchestrations/${id}/versions`, {
+				base_version: version,
+				document,
+			}),
+			201,
+		);
+	};
+	const presetsOf = async (token: string, id: string) =>
+		(
+			await json<{ presets: { id: string; name: string }[] }>(
+				await send(token, "GET", `/orchestrations/${id}/presets`),
+				200,
+			)
+		).presets;
+
+	/** 四个出口都不给原值：预设列表、预检、触发时请求里给相同的值（拒绝，报错不回显）、用预设触发之后的运行视图。 */
+	const expectHidden = async (token: string, id: string, what: string) => {
+		const list = await send(token, "GET", `/orchestrations/${id}/presets`);
+		expect(await list.text(), `${what}：预设列表`).not.toContain(SECRET);
+		const preflight = await send(token, "GET", `/orchestrations/${id}/preflight`);
+		expect(await preflight.text(), `${what}：预检`).not.toContain(SECRET);
+		const [preset] = await presetsOf(token, id);
+		if (!preset) throw new Error(`${what}：没有预设`);
+		for (const guess of [SECRET, "a-guess"]) {
+			const locked = await send(token, "POST", `/orchestrations/${id}/runs`, {
+				preset: preset.id,
+				params: { token: guess },
+			});
+			const text = await locked.text();
+			expect(locked.status, `${what}：请求里给 token（${guess}）`).toBe(400);
+			expect(text).toContain("preset_param_locked");
+			expect(text).not.toContain(SECRET);
+		}
+		const run = await json<{ id: string }>(
+			await send(token, "POST", `/orchestrations/${id}/runs`, { preset: preset.id, params: {} }),
+			201,
+		);
+		await agent.nextAssign();
+		const view = await send(token, "GET", `/runs/${run.id}`);
+		expect(await view.text(), `${what}：运行视图`).not.toContain(SECRET);
+	};
+
+	beforeEach(async () => {
+		cp = await startTestControlPlane();
+		accounts = new TestAccounts(cp.database.url);
+		const alice = await accounts.user("alice");
+		await accounts.member("default", alice, "editor");
+		personal = await accounts.personalToken(alice);
+		sessionToken = await accounts.sessionToken(alice, "default");
+		await publishPackage(cp, "stub", "1.0.0", { echo: ["out"] });
+		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 8 });
+	});
+	afterEach(async () => {
+		await agent.disconnect();
+		await accounts.close();
+		await cp.close();
+	});
+
+	for (const who of ["人的凭据", "会话令牌"] as const) {
+		it(`${who}：复制场景、副本里把 secret 参数改成普通 / 删掉 / 以普通参数重新出现、复制预设、再复制场景，每一步都读不到原值`, async () => {
+			const actor = who === "人的凭据" ? personal : sessionToken;
+			const { id: source } = await json<{ id: string }>(
+				await send(personal, "POST", "/projects/default/orchestrations", { name: "源场景" }),
+				201,
+			);
+			await save(personal, source, scenario({ secret: true }));
+			await json(
+				await send(personal, "POST", `/orchestrations/${source}/presets`, {
+					name: "存着 secret 值",
+					params: [
+						{ name: "host", value: "h-1" },
+						{ name: "token", value: SECRET },
+					],
+				}),
+				201,
+			);
+			const { id: copy } = await json<{ id: string }>(
+				await send(actor, "POST", `/orchestrations/${source}/copy`, { name: "副本" }),
+				201,
+			);
+			await expectHidden(actor, copy, "复制之后");
+
+			await save(actor, copy, scenario({}));
+			await expectHidden(actor, copy, "改成普通参数");
+
+			await save(actor, copy, scenario());
+			const removed = await send(actor, "GET", `/orchestrations/${copy}/presets`);
+			expect(await removed.text(), "删掉之后：预设列表").not.toContain(SECRET);
+
+			await save(actor, copy, scenario({}));
+			await expectHidden(actor, copy, "以普通参数重新出现");
+
+			const [preset] = await presetsOf(actor, copy);
+			await json(
+				await send(actor, "POST", `/orchestrations/${copy}/presets/${preset?.id}/copy`, {
+					name: "预设的副本",
+				}),
+				201,
+			);
+			const listed = await send(actor, "GET", `/orchestrations/${copy}/presets`);
+			expect(await listed.text(), "复制预设之后").not.toContain(SECRET);
+
+			const { id: again } = await json<{ id: string }>(
+				await send(actor, "POST", `/orchestrations/${copy}/copy`, { name: "副本的副本" }),
+				201,
+			);
+			await expectHidden(actor, again, "再复制场景");
+		});
+	}
+	it("标记跟着值：声明改成普通之后 keep 沿用原值、照样打码；给了新值按现在的声明定，新值是普通的就照常显示", async () => {
+		const { id } = await json<{ id: string }>(
+			await send(personal, "POST", "/projects/default/orchestrations", { name: "场景" }),
+			201,
+		);
+		await save(personal, id, scenario({ secret: true }));
+		const preset = await json<{ id: string }>(
+			await send(personal, "POST", `/orchestrations/${id}/presets`, {
+				name: "p",
+				params: [
+					{ name: "host", value: "h-1" },
+					{ name: "token", value: SECRET },
+				],
+			}),
+			201,
+		);
+		await save(personal, id, scenario({}));
+		const kept = await json<{ params: { name: string; secret: boolean; value: unknown }[] }>(
+			await send(personal, "PATCH", `/orchestrations/${id}/presets/${preset.id}`, {
+				params: [
+					{ name: "host", value: "h-1" },
+					{ name: "token", keep: true },
+				],
+			}),
+			200,
+		);
+		expect(kept.params).toEqual([
+			{ name: "host", secret: false, value: "h-1" },
+			{ name: "token", secret: true, value: "******" },
+		]);
+		const replaced = await json<{ params: { name: string; secret: boolean; value: unknown }[] }>(
+			await send(personal, "PATCH", `/orchestrations/${id}/presets/${preset.id}`, {
+				params: [
+					{ name: "host", value: "h-1" },
+					{ name: "token", value: "plain-now" },
+				],
+			}),
+			200,
+		);
+		expect(replaced.params).toEqual([
+			{ name: "host", secret: false, value: "h-1" },
+			{ name: "token", secret: false, value: "plain-now" },
+		]);
+	});
+});

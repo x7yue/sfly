@@ -46,7 +46,11 @@ export async function secretSizePreflight({ document, presets }: RawScenario): P
 		// 失效的预设不能用来触发。
 		if (presetProblems(preset.values, declarations).length > 0) continue;
 		const chains = knownParams(plan, { ...defaults, ...preset.values });
-		const values = secretValueList(chains);
+		// 预设里带 secret 标记、现在声明不是 secret 的值，触发时同样是这次运行的 secret 值（ADR 0033）。
+		const marked = preset.secretParams
+			.filter((name) => !declarations.some((d) => d.name === name && d.secret))
+			.flatMap((name) => (preset.values[name] == null ? [] : [preset.values[name]]));
+		const values = [...secretValueList(chains), ...marked];
 		if (isDeepStrictEqual(values, defaultValues)) {
 			sameAsDefaults.push(preset.id);
 			continue;

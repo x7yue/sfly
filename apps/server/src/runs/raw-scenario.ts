@@ -10,7 +10,13 @@ import { orchestrations, orchestrationVersions, runPresets } from "../db/schema.
  */
 export interface RawScenario {
 	document: StoredOrchestrationDocument;
-	presets: Array<{ id: string; name: string; values: Record<string, unknown> }>;
+	/** `secretParams` 是值存下时是 secret 的参数名（ADR 0033）。 */
+	presets: Array<{
+		id: string;
+		name: string;
+		values: Record<string, unknown>;
+		secretParams: string[];
+	}>;
 }
 
 export async function rawScenario(
@@ -30,7 +36,12 @@ export async function rawScenario(
 		.where(eq(orchestrations.id, orchestrationId));
 	if (!head) return undefined;
 	const presets = await db
-		.select({ id: runPresets.id, name: runPresets.name, values: runPresets.values })
+		.select({
+			id: runPresets.id,
+			name: runPresets.name,
+			values: runPresets.values,
+			secretParams: runPresets.secretParams,
+		})
 		.from(runPresets)
 		.where(eq(runPresets.orchestrationId, orchestrationId))
 		.orderBy(asc(runPresets.name));

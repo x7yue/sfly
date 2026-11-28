@@ -302,7 +302,7 @@ describe("secret 预设参数", () => {
 			expect(await inputsOf(id, preset.id)).toMatchObject({ host: "a.example", port: 9000 });
 		});
 
-		it("不再是 secret 的参数：按普通参数显示，keep 不再适用", async () => {
+		it("不再是 secret 的参数：存下时是 secret 的值带着标记，照样打码，keep 照样能用（ADR 0033）", async () => {
 			const { id, preset } = await sceneWithSecretPreset();
 			await api.saveVersion(
 				id,
@@ -311,13 +311,15 @@ describe("secret 预设参数", () => {
 			const [listed] = await listPresets(api, id);
 			expect(listed?.params).toEqual([
 				{ name: "host", secret: false, value: "a.example" },
-				{ name: "token", secret: false, value: SECRET },
+				{ name: "token", secret: true, value: MASK },
 			]);
-			expect(
-				await invalidPresetFields(
-					await updatePreset(api, id, preset.id, { params: [{ name: "token", keep: true }] }),
-				),
-			).toEqual(["body.params.0.keep"]);
+			const kept = await updatePresetOk(api, id, preset.id, {
+				params: [
+					{ name: "host", value: "a.example" },
+					{ name: "token", keep: true },
+				],
+			});
+			expect(kept.params[1]).toEqual({ name: "token", secret: true, value: MASK });
 		});
 
 		it("类型变了、保存的值对不上的 secret 参数不能沿用：keep 返回 invalid_preset，重新输入以后预设恢复可用", async () => {

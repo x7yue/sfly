@@ -21,16 +21,28 @@ export function presetParamNames(
 }
 
 /**
- * 一个预设参数的视图。所有接口返回的预设都经过这里：secret 参数的值在这里换成打码后的值，
- * 任何接口都不返回原值（ADR 0024「secret 预设参数」）。是不是 secret 以最新版本的声明为准，
- * 已经不在声明里的参数（预设失效了）原来是不是 secret 无从判断，同样打码。
+ * 这个预设里按 secret 对待的参数名（ADR 0033）：值存下时是 secret 的（预设上的标记 `secret_params`），或者最新版本里声明为
+ * secret 的，任一成立就是。预设的视图、触发时的锁定、`keep`、运行里的打码都用它，不各自再看声明。
+ */
+export function presetSecretNames(
+	row: Pick<PresetRow, "secretParams">,
+	declarations: readonly ParamDeclaration[],
+): Set<string> {
+	return new Set([...row.secretParams, ...declarations.filter((d) => d.secret).map((d) => d.name)]);
+}
+
+/**
+ * 一个预设参数的视图。所有接口返回的预设都经过这里：secret 的值在这里换成打码后的值，任何接口都不返回原值
+ * （ADR 0024「secret 预设参数」，是不是 secret 见 {@link presetSecretNames}）。已经不在声明里的参数（预设失效了）
+ * 原来是不是 secret 无从判断，同样打码。
  */
 function paramView(
 	name: string,
 	value: unknown,
-	decl: ParamDeclaration | undefined,
+	secrets: ReadonlySet<string>,
+	declared: boolean,
 ): PresetParamView {
-	const secret = decl === undefined || decl.secret === true;
+	const secret = !declared || secrets.has(name);
 	return { name, secret, value: secret ? SECRET_MASK : value };
 }
 
@@ -39,14 +51,15 @@ export function toPresetView(
 	row: PresetRow,
 	declarations: readonly ParamDeclaration[],
 ): PresetView {
-	const declared = new Map(declarations.map((d) => [d.name, d]));
+	const declared = new Set(declarations.map((d) => d.name));
+	const secrets = presetSecretNames(row, declarations);
 	const problems = presetProblems(row.values, declarations);
 	return {
 		id: row.id,
 		name: row.name,
 		description: row.description,
 		params: presetParamNames(row.values, declarations).map((name) =>
-			paramView(name, row.values[name], declared.get(name)),
+			paramView(name, row.values[name], secrets, declared.has(name)),
 		),
 		status: problems.length === 0 ? "ok" : "invalid",
 		problems: problems.map((p) => ({ ...p, message: describePresetProblem(p, declarations) })),

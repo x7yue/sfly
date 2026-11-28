@@ -31,7 +31,8 @@ export function secretLeafWarnings({ document, presets }: RawScenario): Prefligh
 	}
 	for (const preset of presets) {
 		for (const [name, value] of Object.entries(preset.values)) {
-			const count = mainSecrets.has(name) ? shortLeafCount(value) : 0;
+			const secret = mainSecrets.has(name) || preset.secretParams.includes(name);
+			const count = secret ? shortLeafCount(value) : 0;
 			if (count > 0) {
 				warnings.push({
 					code: "secret_short_leaf",
