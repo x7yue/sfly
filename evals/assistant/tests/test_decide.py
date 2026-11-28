@@ -184,3 +184,12 @@ def test_unclassified_sessions_are_void_and_make_the_verdict_a_reference_only() 
     assert "只作参考" in verdict and "平台臂有 1 次会话未归类" in verdict
     plain = render_decision(decide(records, "m", "p"))
     assert "只作参考" not in next(x for x in plain.splitlines() if "按事先定下的标准" in x)
+
+
+def test_the_three_tasks_both_arms_run_five_times_each_are_enough() -> None:
+    # 跨机器（#795）、常驻只在平台臂上跑：两臂的对照是写、修、编排三道题。
+    tasks = ("write", "fix", "orchestrate")
+    records = [session(arm, t, True, 10) for t in tasks for arm in ("a", "b") for _ in range(5)]
+    assert decide(records, "m")["enough_samples"]
+    two = [r for r in records if r["task"] != "orchestrate"]
+    assert not decide(two, "m")["enough_samples"]

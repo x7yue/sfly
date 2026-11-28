@@ -6,6 +6,7 @@
 | `sfly-aeval-<槽位>-pg` | PostgreSQL，数据在 tmpfs 里，重置时整库重建 |
 | `sfly-aeval-<槽位>-cp` | 控制面，网络别名 `sfly.internal`，HTTP 映射到宿主机 127.0.0.1 |
 | `sfly-aeval-<槽位>-dev` | 开发环境容器（工作台的雏形）：`--dev` 装的 Agent、uv、sfly、pi |
+| `sfly-aeval-<槽位>-fw` | `up --egress`：工作台的出网名单（#498），dev 的网络命名空间归它 |
 | `sfly-aeval-<槽位>-sut` | 被测机：普通的 Agent，上面跑着被测服务 |
 | `sfly-aeval-<槽位>-pi` | 臂 B 的 pi：本地没有工作区，工具经能力端口落到 `dev` 上 |
 | `sfly-aeval-<槽位>-assistant` | `up --assistant`：平台的助手服务，控制面把会话交给它 |
@@ -15,7 +16,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -28,6 +28,8 @@ from pathlib import Path
 from typing import Any
 
 from aeval import docker as d
+from aeval import firewall
+from aeval.images import SOURCE_LABEL, image_source, needs_build, source_hash
 
 EVALS_DIR = Path(__file__).resolve().parent.parent
 DATA_HOME = Path(os.environ.get("AEVAL_HOME", Path.home() / ".local/share/sfly/evals"))
@@ -79,48 +81,6 @@ ASSISTANT_SCRIPTS: dict[str, tuple[str, ...]] = {
 }
 
 
-SOURCE_LABEL = "sfly.aeval.source"
-
-
-def source_hash(paths: list[Path], *extra: str) -> str | None:
-    """构建一个镜像用到的源文件（目录取其中全部文件）的内容哈希；有文件不在（例如离线包里没有仓库的
-    生成代码）时是 None：这时不知道镜像是不是旧的，用现有的。"""
-    digest = hashlib.sha256()
-    for item in extra:
-        digest.update(item.encode())
-    for path in paths:
-        if not path.exists():
-            return None
-        files = sorted(f for f in path.rglob("*") if f.is_file()) if path.is_dir() else [path]
-        for file in files:
-            if "__pycache__" in file.parts:
-                continue
-            digest.update(file.name.encode())
-            digest.update(file.read_bytes())
-    return digest.hexdigest()[:16]
-
-
-def image_source(image: str) -> str | None:
-    result = d.docker(
-        "image",
-        "inspect",
-        "--format",
-        f'{{{{index .Config.Labels "{SOURCE_LABEL}"}}}}',
-        image,
-        check=False,
-    )
-    value = result.stdout.strip()
-    # 没有这个标签时 docker 打印 <no value>。
-    return value if result.returncode == 0 and value and value != "<no value>" else None
-
-
-def needs_build(image: str, wanted: str | None) -> bool:
-    """镜像不存在、或者它的源文件哈希和现在的不一样（改了 Dockerfile 或扩展）时要重新构建。"""
-    if not d.exists("image", image):
-        return True
-    return wanted is not None and image_source(image) != wanted
-
-
 def copy_scripts(container: str, role: str, evals_dir: Path = EVALS_DIR) -> None:
     d.sh(container, f"mkdir -p {OPT}")
     for name in ASSISTANT_SCRIPTS[role]:
@@ -150,6 +110,10 @@ class Stack:
     assistant_image: str = DEFAULT_ASSISTANT_IMAGE
     # 模型配置（aeval.models）里的模型名：fake 是假的模型端点，别的经宿主机的转发口。
     assistant_model: str = "fake"
+    # 出网名单（#498）：dev 的网络命名空间归一个出网名单容器（fw），和部署时一样只放行
+    # 控制面、镜像站、模型端点和被测服务的 HTTP 端口，不放行被测机的 Agent 端口。
+    egress: bool = False
+    firewall_image: str = firewall.DEFAULT_IMAGE
     # 控制面和助手服务共用的密钥：up 时随机生成，之后从助手容器读回来；不打印、不写文件。
     assistant_secret: str | None = field(default=None, repr=False)
     # 初始管理员的密码：控制面每次建库（up、reset）时随机生成，放在内存里，
@@ -325,6 +289,8 @@ class Stack:
 
     def up(self, log: Any = print) -> None:
         self.ensure_images(log)
+        if self.egress:
+            firewall.ensure_image(self, log)
         if self.assistant:
             self.check_assistant_model()
             if self.assistant_model == "fake":
@@ -359,7 +325,22 @@ class Stack:
             d.docker("rm", "-f", self.assistant_container, check=False)
         log(f"控制面 {self.server_image}")
         self._start_control_plane()
+        if self.egress:
+            log("出网名单（dev 的网络命名空间归它）")
+            firewall.start(self)
+        else:
+            d.docker("rm", "-f", self.name("fw"), check=False)
         for role, memory in (("dev", "4g"), ("sut", "1g")):
+            if role == "dev" and self.egress:
+                # 共用出网名单容器的网络命名空间：主机名、/etc/hosts、网络别名都是它的。
+                self._run(
+                    role,
+                    self.workbench_image,
+                    ["sleep", "infinity"],
+                    network=f"container:{self.name('fw')}",
+                    extra=["--memory", memory],
+                )
+                continue
             self._run(
                 role,
                 self.workbench_image,
@@ -412,6 +393,7 @@ class Stack:
             "pi",
             "assistant",
             "dev",
+            "fw",
             "sut",
             "cp",
             "pg",
@@ -436,12 +418,13 @@ class Stack:
         secret_env: dict[str, str] | None = None,
         ports: list[str] | None = None,
         extra: list[str] | None = None,
+        network: str | None = None,
     ) -> None:
         """`secret_env`：secret 环境变量，参数里只写名字（`-e 名字`），
-        值经 docker 命令行进程的环境带进去。"""
+        值经 docker 命令行进程的环境带进去。`network`：不给时是这个槽位的网络。"""
         name = self.name(role)
         d.docker("rm", "-f", name, check=False)
-        args = ["run", "-d", "--name", name, "--network", self.network, "--init"]
+        args = ["run", "-d", "--name", name, "--network", network or self.network, "--init"]
         args += ["--label", "sfly.aeval=1"]
         for alias in aliases or []:
             args += ["--network-alias", alias]
@@ -857,6 +840,8 @@ class Stack:
             # 助手服务也重建：上一次的会话、pi 进程和会话目录不留到下一次（库已经重建了）。
             self._start_assistant()
         self._start_control_plane()
+        if firewall.exists(self):
+            firewall.refresh(self)
         # 库重建了：登记和 Agent 凭据都没了，两台 Agent 的配置里还是旧凭据，
         # 重启后会被拒绝。重新签发并换上。
         self._renew_agent_credentials()

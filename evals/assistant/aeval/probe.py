@@ -27,17 +27,8 @@ from typing import Any
 
 from aeval import docker as d
 from aeval.classify import classify, read_events
-from aeval.env import (
-    EVALS_DIR,
-    OPT,
-    REPO_DIR,
-    SOURCE_LABEL,
-    Stack,
-    copy_scripts,
-    image_source,
-    needs_build,
-    source_hash,
-)
+from aeval.env import EVALS_DIR, OPT, REPO_DIR, Stack, copy_scripts
+from aeval.images import SOURCE_LABEL, image_source, needs_build, source_hash
 from aeval.models import Model
 
 PI_HOME = "/home/pi"
