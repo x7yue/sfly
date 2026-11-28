@@ -38,9 +38,9 @@ import {
 } from "./invalid-preset";
 import { useInvalidatePresets } from "./invalidate";
 import {
-	declsForPreset,
 	draftErrors,
 	emptyDraft,
+	fieldOf,
 	hasErrors,
 	type PresetDraft,
 	replaceSecret,
@@ -310,7 +310,7 @@ function PresetList({
  */
 function PresetForm({
 	orchestrationId,
-	decls: declared,
+	decls,
 	preset,
 	draft: initialDraft,
 	onCancel,
@@ -325,8 +325,6 @@ function PresetForm({
 	/** 保存成功以后回到列表；`receipt` 是写在列表上的结果。 */
 	onSaved: (receipt: string) => void;
 }) {
-	// 编辑时按预设视图标的 secret（ADR 0033）：存下时是 secret 的值，声明降成普通之后也显示掩码、默认沿用。
-	const decls = preset ? declsForPreset(declared, preset) : declared;
 	const invalidate = useInvalidatePresets();
 	const form = useRef<HTMLFormElement>(null);
 	const nameInput = useRef<HTMLInputElement>(null);
@@ -421,10 +419,13 @@ function PresetForm({
 					</div>
 					{decls.map((p) => {
 						const checked = Object.hasOwn(draft.values, p.name);
+						// 沿用存下的值时按预设视图显示掩码；新输入时按现在的声明（ADR 0033）。
+						const field = fieldOf(p, preset, draft.keptSecrets.includes(p.name));
 						return (
 							<ParamField
 								key={p.name}
-								param={p}
+								param={field.param}
+								help={field.help}
 								value={draft.values[p.name] ?? (p.type === "boolean" && !p.secret ? false : "")}
 								error={unrepaired.values[p.name] ?? errors.values[p.name]}
 								disabled={!checked}

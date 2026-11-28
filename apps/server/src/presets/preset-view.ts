@@ -69,9 +69,10 @@ function paramView(
 	value: unknown,
 	secrets: ReadonlySet<string>,
 	declared: boolean,
+	keepable: boolean,
 ): PresetParamView {
 	const secret = !declared || secrets.has(name);
-	return { name, secret, value: secret ? SECRET_MASK : value };
+	return { name, secret, keepable, value: secret ? SECRET_MASK : value };
 }
 
 /** 运行预设的视图（@sfly/schema 的 PresetView），对照最新版本入口参数的声明。 */
@@ -87,11 +88,51 @@ export function toPresetView(
 		name: row.name,
 		description: row.description,
 		params: presetParamNames(row.values, declarations).map((name) =>
-			paramView(name, row.values[name], secrets, declared.has(name)),
+			paramView(
+				name,
+				row.values[name],
+				secrets,
+				declared.has(name),
+				keepProblem(name, declarations, row) === undefined,
+			),
 		),
 		status: problems.length === 0 ? "ok" : "invalid",
 		problems: problems.map((p) => ({ ...p, message: describePresetProblem(p, declarations) })),
 		updated_by: row.updatedBy,
 		updated_at: row.updatedAt.toISOString(),
 	};
+}
+
+export const NOTHING_SAVED: Pick<PresetRow, "values" | "secretParams"> = {
+	values: {},
+	secretParams: [],
+};
+
+/**
+ * 能不能沿用（`keep`）这个预设里这个参数存下的值：不能时返回原因（修改时就报这一句），能时 undefined。参数还在声明里、按 secret 对待
+ * （{@link presetSecretNames}）、预设里有值、值不是空的、符合现在的类型，才能沿用。预设视图的 `keepable` 和修改时的检查都用它，
+ * 不各写一套。
+ */
+export function keepProblem(
+	name: string,
+	declarations: readonly ParamDeclaration[],
+	saved: Pick<PresetRow, "values" | "secretParams">,
+): string | undefined {
+	const decl = declarations.find((d) => d.name === name);
+	if (!decl) return `参数 ${name} 没有声明`;
+	if (!presetSecretNames(saved, declarations).has(name)) {
+		return `参数 ${name} 不是 secret 参数，不能沿用原值，要给一个值`;
+	}
+	if (!Object.hasOwn(saved.values, name)) {
+		return `参数 ${name} 在这个预设里还没有值，不能沿用原值，要给一个值`;
+	}
+	const value = saved.values[name];
+	if (value === undefined || value === null) return `参数 ${name} 要填一个值`;
+	if (presetProblems({ [name]: value }, declarations)[0]?.reason === "type_mismatch") {
+		return `参数 ${name} 原来的值不是 ${decl.type} 类型，要重新输入`;
+	}
+	if (typeof value === "string" && value.trim() === "") {
+		return `参数 ${name} 原来的值是空的，要重新输入`;
+	}
+	return undefined;
 }

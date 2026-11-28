@@ -39,34 +39,46 @@ export const emptyDraft = (): PresetDraft => ({
 });
 
 /**
- * 编辑或使用这个预设时的参数声明：预设视图里标成 secret 的值（控制面的判断：值存下时是 secret 的，或现在声明为 secret 的，
- * ADR 0033）按 secret 参数对待：显示掩码、编辑时默认沿用，明确替换才提交新值。页面不自己再推，只读这个结果。
+ * 运行抽屉里预设锁定的参数（存下的值，只看不改）的声明：预设视图里标成 secret 的值（控制面的判断，ADR 0033）按 secret 参数显示掩码。
+ * 只用在存下的值上；要输入新值的地方按入口参数现在的声明（{@link fieldOf}）。
  */
 export function declsForPreset(decls: ParamDeclView[], preset: PresetView): ParamDeclView[] {
 	const secret = new Set(preset.params.filter((q) => q.secret).map((q) => q.name));
 	return decls.map((d) => (!d.secret && secret.has(d.name) ? { ...d, secret: true } : d));
 }
 
+/** 原来存的值是 secret、参数现在声明为普通参数时，给新输入的值的提示：提交之前写明新值会明文保存。 */
+export const PLAIN_NEW_VALUE = "新值按普通参数保存，读取时明文显示（原来存的值是 secret 的）";
+
+/**
+ * 编辑预设时一个参数在表单里的样子（ADR 0033：`secret` 只说存下的值，新值看现在的声明）：沿用存下的值时按预设视图的 `secret`
+ * 显示掩码；新输入时（点了替换、取消再勾选、类型不对要重填、本来就没有可沿用的值）输入框、提示、校验全按入口参数现在的声明。
+ */
+export function fieldOf(
+	p: ParamDeclView,
+	preset: PresetView | undefined,
+	kept: boolean,
+): { param: ParamDeclView; help?: string } {
+	if (kept) return { param: { ...p, secret: true } };
+	const stored = preset?.params.find((q) => q.name === p.name);
+	return stored?.secret && !p.secret ? { param: p, help: PLAIN_NEW_VALUE } : { param: p };
+}
+
 /**
  * 编辑已有的预设：表单带着它现在的名称、说明和预设参数（值换成表单里的写法），没固定的参数不勾选。
- * secret 参数的原值看不到，沿用它（`keptSecrets`），点「替换」才重新输入（{@link replaceSecret}）；
- * 保存的值不符合现在类型的 secret 参数没有可沿用的值，表单里留空，要重新输入。
+ * 存下的 secret 值看不到：能沿用的（预设视图的 `keepable`）沿用（`keptSecrets`），点「替换」才重新输入（{@link replaceSecret}）；
+ * 不能沿用的（类型对不上等）表单里留空，要重新输入。
  */
-export function draftFromPreset(preset: PresetView, declared: ParamDeclView[]): PresetDraft {
-	const decls = declsForPreset(declared, preset);
-	const mismatched = new Set(
-		preset.problems.filter((q) => q.reason === "type_mismatch").map((q) => q.param),
-	);
+export function draftFromPreset(preset: PresetView, decls: ParamDeclView[]): PresetDraft {
 	const values: Record<string, FieldValue> = {};
 	const keptSecrets: string[] = [];
 	for (const p of decls) {
 		const fixed = preset.params.find((q) => q.name === p.name);
 		if (!fixed) continue;
-		if (!p.secret) values[p.name] = fieldValue(p, fixed.value);
-		else {
+		if (fixed.keepable) {
 			values[p.name] = "";
-			if (!mismatched.has(p.name)) keptSecrets.push(p.name);
-		}
+			keptSecrets.push(p.name);
+		} else values[p.name] = fixed.secret ? "" : fieldValue(p, fixed.value);
 	}
 	return { name: preset.name, description: preset.description, values, keptSecrets };
 }

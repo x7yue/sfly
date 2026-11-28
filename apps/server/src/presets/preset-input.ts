@@ -1,6 +1,6 @@
 import { type ParamDeclaration, type PresetParamInput, SECRET_MASK } from "@sfly/schema";
 import { presetProblems } from "./preset-validity.js";
-import { type PresetRow, presetSecretNames } from "./preset-view.js";
+import { keepProblem, NOTHING_SAVED, type PresetRow, presetSecretNames } from "./preset-view.js";
 
 /**
  * `invalid_preset` 的 details 里的一项：和请求校验失败时的 zod issue 同一种格式，
@@ -46,7 +46,6 @@ export function checkPresetParams(
 	params.forEach((param, i) => {
 		const { name } = param;
 		const kept = param.keep === true;
-		const field = kept ? "keep" : "value";
 		if (seen.has(name)) {
 			at([i, "name"], `参数 ${name} 重复了`);
 			return;
@@ -61,16 +60,18 @@ export function checkPresetParams(
 			at([i, "keep"], `参数 ${name} 不能同时给 value 和 keep`);
 			return;
 		}
-		if (kept && !secrets.has(name)) {
-			at([i, "keep"], `参数 ${name} 不是 secret 参数，不能沿用原值，要给一个值`);
+		if (kept) {
+			const problem = keepProblem(name, declarations, saved ?? NOTHING_SAVED);
+			if (problem !== undefined) {
+				at([i, "keep"], problem);
+				return;
+			}
+			values[name] = saved?.values[name];
+			if (marked.has(name)) secretParams.push(name);
 			return;
 		}
-		if (kept && !Object.hasOwn(saved?.values ?? {}, name)) {
-			at([i, "keep"], `参数 ${name} 在这个预设里还没有值，不能沿用原值，要给一个值`);
-			return;
-		}
-		const value = kept ? saved?.values[name] : param.value;
-		if (!kept && secrets.has(name) && value === SECRET_MASK) {
+		const value = param.value;
+		if (secrets.has(name) && value === SECRET_MASK) {
 			at(
 				[i, "value"],
 				`参数 ${name} 的值是 ${SECRET_MASK}：这是读取时给 secret 参数打的码，不是值。沿用预设里原来的值写 keep，要换就给真正的值`,
@@ -78,19 +79,15 @@ export function checkPresetParams(
 			return;
 		}
 		const [problem] = presetProblems({ [name]: value }, declarations);
-		if (value === undefined || value === null) at([i, field], `参数 ${name} 要填一个值`);
+		if (value === undefined || value === null) at([i, "value"], `参数 ${name} 要填一个值`);
 		else if (problem?.reason === "type_mismatch") {
-			at(
-				[i, field],
-				kept
-					? `参数 ${name} 原来的值不是 ${decl.type} 类型，要重新输入`
-					: `参数 ${name} 的值必须是 ${decl.type} 类型`,
-			);
+			at([i, "value"], `参数 ${name} 的值必须是 ${decl.type} 类型`);
 		} else if (typeof value === "string" && value.trim() === "") {
-			at([i, field], `参数 ${name} ${kept ? "原来的值是空的，要重新输入" : "不能为空"}`);
+			at([i, "value"], `参数 ${name} 不能为空`);
 		} else {
 			values[name] = value;
-			if (kept ? marked.has(name) : decl.secret === true) secretParams.push(name);
+			// 新给的值按现在的声明定标记（ADR 0033）。
+			if (decl.secret === true) secretParams.push(name);
 		}
 	});
 	return issues.length > 0 ? { issues } : { values, secretParams };

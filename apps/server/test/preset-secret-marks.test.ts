@@ -73,7 +73,7 @@ describe("预设里的 secret 值带着标记", () => {
 
 	/** 四个出口都不给原值：预设列表、预检、触发时请求里给相同的值（拒绝，报错不回显）、用预设触发之后的运行视图。 */
 	const expectHidden = async (token: string, id: string, what: string) => {
-		const masked = { name: "token", secret: true, value: "******" };
+		const masked = { name: "token", secret: true, keepable: true, value: "******" };
 		const list = await send(token, "GET", `/orchestrations/${id}/presets`);
 		const listed = await json<{ presets: { params: unknown[] }[] }>(list.clone(), 200);
 		expect(listed.presets[0]?.params, `${what}：预设列表`).toContainEqual(masked);
@@ -100,6 +100,8 @@ describe("预设里的 secret 值带着标记", () => {
 		);
 		await agent.nextAssign();
 		const view = await send(token, "GET", `/runs/${run.id}`);
+		const viewed = await json<{ params: Record<string, unknown> }>(view.clone(), 200);
+		expect(viewed.params.token, `${what}：运行视图`).toBe("******");
 		expect(await view.text(), `${what}：运行视图`).not.toContain(SECRET);
 	};
 
@@ -151,6 +153,13 @@ describe("预设里的 secret 值带着标记", () => {
 
 			await save(actor, copy, scenario());
 			const removed = await send(actor, "GET", `/orchestrations/${copy}/presets`);
+			const removedList = await json<{ presets: { params: unknown[] }[] }>(removed.clone(), 200);
+			expect(removedList.presets[0]?.params, "删掉之后：预设列表").toContainEqual({
+				name: "token",
+				secret: true,
+				keepable: false,
+				value: "******",
+			});
 			expect(await removed.text(), "删掉之后：预设列表").not.toContain(SECRET);
 
 			await save(actor, copy, scenario({}));
@@ -164,6 +173,15 @@ describe("预设里的 secret 值带着标记", () => {
 				201,
 			);
 			const listed = await send(actor, "GET", `/orchestrations/${copy}/presets`);
+			const copiedList = await json<{ presets: { name: string; params: unknown[] }[] }>(
+				listed.clone(),
+				200,
+			);
+			for (const p of copiedList.presets) {
+				expect(p.params, `复制预设之后：${p.name}`).toContainEqual(
+					expect.objectContaining({ name: "token", secret: true, value: "******" }),
+				);
+			}
 			expect(await listed.text(), "复制预设之后").not.toContain(SECRET);
 
 			const { id: again } = await json<{ id: string }>(
@@ -200,8 +218,8 @@ describe("预设里的 secret 值带着标记", () => {
 			200,
 		);
 		expect(kept.params).toEqual([
-			{ name: "host", secret: false, value: "h-1" },
-			{ name: "token", secret: true, value: "******" },
+			{ name: "host", secret: false, keepable: false, value: "h-1" },
+			{ name: "token", secret: true, keepable: true, value: "******" },
 		]);
 		const replaced = await json<{ params: { name: string; secret: boolean; value: unknown }[] }>(
 			await send(personal, "PATCH", `/orchestrations/${id}/presets/${preset.id}`, {
@@ -213,8 +231,8 @@ describe("预设里的 secret 值带着标记", () => {
 			200,
 		);
 		expect(replaced.params).toEqual([
-			{ name: "host", secret: false, value: "h-1" },
-			{ name: "token", secret: false, value: "plain-now" },
+			{ name: "host", secret: false, keepable: false, value: "h-1" },
+			{ name: "token", secret: false, keepable: false, value: "plain-now" },
 		]);
 	});
 	/** 场景：token 先是 secret 的、存进预设，之后的版本把它改成普通参数（`document` 是改完之后的文档）。 */
@@ -278,5 +296,69 @@ describe("预设里的 secret 值带着标记", () => {
 			expect(tooLarge[0]?.message).toContain("参数 token");
 			expect(JSON.stringify(preflight)).not.toContain(SECRET);
 		});
+	});
+	it("keepable 和修改时的检查是同一个判断：视图里每个参数，keepable 为真当且仅当提交 keep 被接受", async () => {
+		const entry = (params: Array<Record<string, unknown>>) =>
+			orchestration([[{ id: "entry", kind: "entry", params }, echo("a")]], []);
+		const { id } = await json<{ id: string }>(
+			await send(personal, "POST", "/projects/default/orchestrations", { name: "keepable" }),
+			201,
+		);
+		await save(
+			personal,
+			id,
+			entry([
+				param("token", { secret: true }),
+				param("marked", { secret: true }),
+				param("gone", { secret: true }),
+				param("mismatch", { secret: true }),
+				param("plain"),
+			]),
+		);
+		const preset = await json<{ id: string }>(
+			await send(personal, "POST", `/orchestrations/${id}/presets`, {
+				name: "全都有",
+				params: ["token", "marked", "gone", "mismatch", "plain"].map((name) => ({
+					name,
+					value: `${name}-v`,
+				})),
+			}),
+			201,
+		);
+		// 新版本：marked 改成普通参数，gone 删掉，mismatch 改成数字。
+		await save(
+			personal,
+			id,
+			entry([
+				param("token", { secret: true }),
+				param("marked"),
+				param("mismatch", { type: "number", secret: true }),
+				param("plain"),
+			]),
+		);
+		const views = (await presetsOf(personal, id)) as unknown as {
+			id: string;
+			params: { name: string; keepable: boolean }[];
+		}[];
+		const params = views.find((v) => v.id === preset.id)?.params ?? [];
+		expect(Object.fromEntries(params.map((p) => [p.name, p.keepable]))).toEqual({
+			token: true,
+			marked: true,
+			gone: false,
+			mismatch: false,
+			plain: false,
+		});
+		for (const p of params) {
+			const copy = await json<{ id: string }>(
+				await send(personal, "POST", `/orchestrations/${id}/presets/${preset.id}/copy`, {
+					name: `沿用 ${p.name}`,
+				}),
+				201,
+			);
+			const res = await send(personal, "PATCH", `/orchestrations/${id}/presets/${copy.id}`, {
+				params: [{ name: p.name, keep: true }],
+			});
+			expect(res.status === 200, `${p.name}：${await res.text()}`).toBe(p.keepable);
+		}
 	});
 });
