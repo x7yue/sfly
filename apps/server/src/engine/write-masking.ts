@@ -83,12 +83,22 @@ export class WriteMasking {
 		plan: RunPlan;
 		chainInstanceId: string;
 		params: Record<string, unknown>;
+		/** 预设里按 secret 对待、现在声明不一定是 secret 的参数名（ADR 0033）：它们的值同样是这次运行的 secret 值。 */
+		presetSecrets: readonly string[];
 	}): { params: Record<string, unknown>; oversize: boolean; vault: RunVault } {
 		const empty: RunVault = { values: [], params: {}, outputs: {} };
 		const raw = stored(at.params);
-		const vault = withValues(empty, valuesKnownAtTrigger(at.document, at.plan, raw));
+		const names = new Set([
+			...secretParamNames(at.document, at.plan.main.entry.id),
+			...at.presetSecrets,
+		]);
+		const fromPreset = at.presetSecrets.flatMap((name) => (raw[name] == null ? [] : [raw[name]]));
+		const vault = withValues(empty, [
+			...valuesKnownAtTrigger(at.document, at.plan, raw),
+			...fromPreset,
+		]);
 		const set = secretSetOf(vault.values);
-		const params = maskParams(raw, secretParamNames(at.document, at.plan.main.entry.id), set);
+		const params = maskParams(raw, names, set);
 		return {
 			params,
 			oversize: set.oversize,

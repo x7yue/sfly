@@ -25,7 +25,7 @@ import { INLINE_LINK } from "#/lib/inline-link";
 import { PROJECT } from "#/lib/project";
 import { writeRunView } from "#/monitor/live-run";
 import { unusablePresetNotice } from "#/presets/invalid-preset";
-import { draftFromFormValues } from "#/presets/preset-form";
+import { declsForPreset, draftFromFormValues } from "#/presets/preset-form";
 import {
 	initialPresetId,
 	type RerunSource,
@@ -170,6 +170,8 @@ function ParamsForm({
 	const lockedParams = (p: PresetView | undefined) =>
 		new Map(p?.params.map((q) => [q.name, q.value]));
 	const locked = lockedParams(preset);
+	// 预设锁定的参数按预设视图标的 secret 显示（ADR 0033）：值存下时是 secret 的，声明降成普通之后也是掩码。
+	const shown = preset ? declsForPreset(decls, preset) : decls;
 	const editable = decls.filter((p) => !locked.has(p.name));
 	const trigger = useMutation({
 		mutationFn: (body: { params: Record<string, unknown>; preset?: string }) =>
@@ -255,7 +257,7 @@ function ParamsForm({
 			{decls.length === 0 && <p className="m-0 mb-3 text-xs text-fg-3">入口节点没有声明参数。</p>}
 			{/* 标签列的宽度在这里定一次，所有参数共用：输入框的左右沿对齐 */}
 			<div className="mb-3 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] items-start gap-x-2.5 gap-y-3">
-				{decls.map((p) =>
+				{shown.map((p) =>
 					preset && locked.has(p.name) ? (
 						<ParamField
 							key={p.name}

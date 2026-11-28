@@ -9,7 +9,7 @@ import type { Readiness, SessionEvent } from "@sfly/schema";
 export const USAGE = { input: 1200, output: 80, cache_read: 900, cache_write: 0 };
 
 /** 助手可以用、工作台在线。 */
-export const READY: Readiness = { ready: true, problems: [], workbench: "bench-1" };
+export const READY: Readiness = { ready: true, problems: [], workbench: "bench-1", exposure: null };
 
 const json = (route: Route, status: number, body: unknown) =>
 	route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -47,6 +47,7 @@ export function sessionView(over: Record<string, unknown> = {}) {
 		last_activity_at: "2026-01-01T00:00:05.000Z",
 		queue_position: null,
 		last_turn_outcome: null,
+		use_project_secrets: false,
 		project: "default",
 		readiness: READY,
 		waiting_for: null,

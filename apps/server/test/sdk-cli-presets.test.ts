@@ -317,6 +317,37 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 		});
 	});
 
+	describe("预设里带 secret 标记、声明已经是普通参数的值（ADR 0033）", () => {
+		it("--param 给它传值：命令行按预设视图的 secret 先拒绝，只报参数名，不回显给的文字（类型转换失败也不回显）", async () => {
+			const marked = await scene("标记降级");
+			await api.saveVersion(
+				marked.id,
+				document(PRESET_PARAMS.map((p) => (p.name === "port" ? { ...p, secret: true } : p))),
+			);
+			await createPresetOk(api, marked.id, {
+				name: PRESET_A,
+				params: [{ name: "port", value: 9000 }],
+			});
+			await api.saveVersion(marked.id, document());
+			for (const given of ["not-a-number-guess", "9000"]) {
+				const result = await cli(
+					...["run", "start", marked.name, "--preset", PRESET_A, "--param", `port=${given}`],
+					"--json",
+				);
+				expect(result.code).toBe(2);
+				expect(result.stderr).not.toContain(given);
+				expect(JSON.parse(result.stderr)).toEqual({
+					error: {
+						code: "preset_param_locked",
+						message: `参数 port 由运行预设「${PRESET_A}」固定，请求里不要给它传值\n${LOCKED_HINT}`,
+						next: `sfly scenario show ${marked.id}`,
+					},
+				});
+			}
+			expect(await runsOf(marked.id)).toEqual([]);
+		});
+	});
+
 	describe("预检之后预设变了：控制面拒绝，错误和预检时一样写明原因，带下一步", () => {
 		/** 命令行预检、读到预设可用之后，触发请求发出之前，执行 `change`。 */
 		const startedAfter = async (name: string, change: () => Promise<unknown>) => {

@@ -38,8 +38,10 @@ import {
 } from "./invalid-preset";
 import { useInvalidatePresets } from "./invalidate";
 import {
+	blankFieldValue,
 	draftErrors,
 	emptyDraft,
+	fieldOf,
 	hasErrors,
 	type PresetDraft,
 	replaceSecret,
@@ -418,15 +420,18 @@ function PresetForm({
 					</div>
 					{decls.map((p) => {
 						const checked = Object.hasOwn(draft.values, p.name);
+						// 沿用存下的值时按预设视图显示掩码；新输入时按现在的声明（ADR 0033）。
+						const field = fieldOf(p, preset, draft.keptSecrets.includes(p.name));
 						return (
 							<ParamField
 								key={p.name}
-								param={p}
-								value={draft.values[p.name] ?? (p.type === "boolean" && !p.secret ? false : "")}
+								param={field.param}
+								help={field.help}
+								value={draft.values[p.name] ?? blankFieldValue(p)}
 								error={unrepaired.values[p.name] ?? errors.values[p.name]}
 								disabled={!checked}
 								kept={draft.keptSecrets.includes(p.name)}
-								onReplace={() => setDraft(replaceSecret(draft, p.name))}
+								onReplace={() => setDraft(replaceSecret(draft, p))}
 								onChange={(value) => {
 									setDraft({ ...draft, values: { ...draft.values, [p.name]: value } });
 									setRepair(refilled(repair, p.name));
