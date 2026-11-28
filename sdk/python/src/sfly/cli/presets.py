@@ -11,6 +11,7 @@ secret 预设参数的值由控制面打码（`******`），命令行原样显�
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from typing import Any
 
@@ -82,6 +83,34 @@ def with_next_step(error: ApiError, scenario_id: str) -> ApiError:
     if error.code in ("preset_not_found", "preset_invalid"):
         return error.replace(next=show)
     return error
+
+
+def locked_secret_given(
+    preset: Preset, pairs: Sequence[str], params_json: str | None, scenario_id: str
+) -> None:
+    """命令行上给了运行预设里标成 secret 的参数：不发请求、不转换类型就拒绝。
+
+    只报参数名，不回显给的文字。是不是 secret 读控制面在预设视图里给的 `secret`
+    （ADR 0033：值存下时是 secret 的，或现在声明为 secret 的）。"""
+    secret = {p["name"] for p in preset["params"] if p.get("secret")}
+    given = [pair.partition("=")[0] for pair in pairs]
+    if params_json is not None:
+        try:
+            parsed = json.loads(params_json)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict):
+            given += list(parsed)
+    name = next((n for n in given if n in secret), None)
+    if name is not None:
+        raise with_next_step(
+            ApiError(
+                400,
+                "preset_param_locked",
+                f"参数 {name} 由运行预设「{preset['name']}」固定，请求里不要给它传值",
+            ),
+            scenario_id,
+        )
 
 
 def preset_view(preset: Preset) -> dict[str, Any]:

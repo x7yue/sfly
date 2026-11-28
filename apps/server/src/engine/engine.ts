@@ -290,7 +290,7 @@ export class Engine implements AgentSessionHandler {
 				);
 				return admitted;
 			}
-			const { projectId, version, plan, params, runPreset } = admitted;
+			const { projectId, version, plan, params, runPreset, presetSecrets } = admitted;
 			this.#documents.set(version.id, version.document);
 			this.#plans.set(version.id, plan);
 			const runId = randomUUID();
@@ -300,6 +300,7 @@ export class Engine implements AgentSessionHandler {
 				plan,
 				chainInstanceId: mainId,
 				params,
+				presetSecrets,
 			});
 			const [run] = await step.tx
 				.insert(runs)
@@ -546,7 +547,9 @@ export class Engine implements AgentSessionHandler {
 				for (const t of held) if (t.started) await this.#started(step, conn.name, t);
 				return out;
 			});
-			const environment = await this.deps.agentEnvironment(conn.info);
+			const environment = await this.deps.agentEnvironment(conn.info, {
+				withCredentials: conn.auth.kind === "agent",
+			});
 			conn.welcome(
 				create(ServerMessageSchema, {
 					body: {
