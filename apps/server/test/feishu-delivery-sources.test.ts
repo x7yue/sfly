@@ -146,6 +146,30 @@ describe("不同来源的消息共用的投递行为", () => {
 			expect((await logOf(run.taskId)).filter((l) => l.level === "warn")).toEqual([]);
 		});
 
+		it("控制面关闭时还在路上的请求，飞书在几秒内响应了：记为送达，重启后不再发（#896）", async () => {
+			// 飞书收到请求 500 毫秒后才响应：关闭先等它回来，不中断它（中断的话不记结果，重启后再发一次，群里就是两条）。
+			feishu.reply({ delayMs: 500 });
+			const run = await source.run();
+			await run.text("n");
+			await eventually(() => expect(feishu.requests).toHaveLength(1));
+
+			await cp.restart();
+
+			const sql = new pg.Client({ connectionString: cp.database.url });
+			await sql.connect();
+			try {
+				const { rows } = await sql.query<{ status: string }>(
+					"select status from feishu_messages where run_id = $1",
+					[run.runId],
+				);
+				expect(rows.map((r) => r.status)).toEqual(["delivered"]);
+			} finally {
+				await sql.end();
+			}
+			await logLine(run.taskId, delivered);
+			expect(feishu.requests).toHaveLength(1);
+		});
+
 		it("一个机器人不响应时，不挡住别的机器人", async () => {
 			await api.createFeishuBot("other", feishu.webhookUrl("other-token"));
 			feishu.replyTo(TOKEN, { hang: true });
