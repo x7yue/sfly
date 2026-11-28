@@ -10,6 +10,7 @@ import { ApiClient } from "./support/api-client.js";
 import { describeWithAgent } from "./support/describe-with-agent.js";
 import { eventually } from "./support/eventually.js";
 import { createStubVenv, type RealAgent, startRealAgent } from "./support/real-agent.js";
+import { leakedFragments } from "./support/secret-fragments.js";
 import { publishStubPackage } from "./support/stub-package.js";
 import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -214,7 +215,6 @@ describeWithAgent("全栈：动作摘要", () => {
 	it("secret 值正好跨在名称、字段、失败原因的上限处（#583）：真实的 SDK 不把它切成两半，控制面读出来没有任何一段", async () => {
 		const { ACTION_LIMITS, SECRET_MASK } = await import("@sfly/schema");
 		const secret = "ZEBRA-secret-token-0123456789";
-		const fragments = Array.from({ length: secret.length - 3 }, (_, i) => secret.slice(i, i + 4));
 		const api = new ApiClient(cp);
 		const id = await api.orchestrationWith({
 			default_agent: "actions-agent",
@@ -241,10 +241,7 @@ describeWithAgent("全栈：动作摘要", () => {
 			["明细", page],
 			["摘要", summary],
 		] as const) {
-			expect(
-				fragments.filter((piece) => body.includes(piece)),
-				`${what}：不能留下 secret 值的任何一段`,
-			).toEqual([]);
+			expect(leakedFragments(body, [secret]), `${what}：不能留下 secret 值的任何一段`).toEqual([]);
 			expect(body, what).toContain(SECRET_MASK);
 		}
 		const parsed = actionsApi.page.response.parse(JSON.parse(page));
