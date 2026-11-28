@@ -62,8 +62,46 @@ describe("运行预设的编辑表单", () => {
 		expect(draftErrors(draft, [flag]).values).toEqual({});
 		expect(toPresetBody(draft, [flag]).params).toEqual([{ name: "flag", value: false }]);
 		// 沿用原值的 secret 布尔参数点「替换」后同样要选。
-		const replaced = replaceSecret({ ...draft, keptSecrets: ["flag"] }, "flag");
+		const replaced = replaceSecret({ ...draft, keptSecrets: ["flag"] }, flag);
 		expect(draftErrors(replaced, [flag]).values).toEqual({ flag: "必填" });
+	});
+
+	it("点替换后草稿就是控件显示的值，保存时校验的也是它：普通布尔是关（false，直接能存）；数字、字符串、JSON 是空的输入框，secret 布尔是「请选择」，都报必填", () => {
+		const flag: ParamDeclView = { name: "flag", type: "boolean", secret: true };
+		const all = [...decls, flag];
+		const kept = {
+			...emptyDraft(),
+			name: "p",
+			values: Object.fromEntries(all.map((p) => [p.name, ""])),
+			keptSecrets: all.map((p) => p.name),
+		};
+		const values: Record<string, unknown> = {};
+		const errors: Record<string, string | undefined> = {};
+		for (const p of all) {
+			const replaced = replaceSecret(kept, p);
+			values[p.name] = replaced.values[p.name];
+			errors[p.name] = draftErrors(replaced, all).values[p.name];
+		}
+		expect(values).toEqual({
+			host: "",
+			steps: "",
+			dry_run: false,
+			options: "",
+			name: "",
+			token: "",
+			pin: "",
+			flag: "",
+		});
+		expect(errors).toEqual({
+			host: "必填",
+			steps: "必填",
+			dry_run: undefined,
+			options: "必填",
+			name: "必填",
+			token: "必填",
+			pin: "必填",
+			flag: "必填",
+		});
 	});
 
 	it("名称必填且不超过 40 个字符，至少勾选一个参数，勾选的参数必须填值、格式正确", () => {
@@ -179,7 +217,7 @@ describe("运行预设的编辑表单", () => {
 					{ name: "token", keep: true },
 				]);
 
-				const replacing = replaceSecret(draft, "token");
+				const replacing = replaceSecret(draft, param("token"));
 				expect(replacing.keptSecrets).toEqual([]);
 				expect(replacing.values.token).toBe("");
 				expect(draftErrors(replacing, decls).values).toEqual({ token: "必填" });
@@ -341,7 +379,7 @@ describe("把运行抽屉里填的值存为预设", () => {
 		it("点替换、取消再勾选：按现在的声明（布尔开关、按布尔校验），提示写明新值明文保存，提交的是新值", () => {
 			const draft = draftFromPreset(preset, decls);
 			for (const fresh of [
-				replaceSecret(draft, "dry_run"),
+				replaceSecret(draft, param("dry_run")),
 				toggleParam(toggleParam(draft, param("dry_run"), false), param("dry_run"), true),
 			]) {
 				expect(field(fresh)).toEqual({ param: param("dry_run"), help: PLAIN_NEW_VALUE });
@@ -349,6 +387,19 @@ describe("把运行抽屉里填的值存为预设", () => {
 				expect(hasErrors(draftErrors(filled, decls))).toBe(false);
 				expect(toPresetBody(filled, decls).params).toContainEqual({ name: "dry_run", value: true });
 			}
+		});
+
+		it("点替换后不动开关直接保存：开关显示「关」，草稿就是 false，保存的是 false（第 4 轮审查）", () => {
+			const replaced = replaceSecret(
+				{ ...draftFromPreset(preset, decls), name: "关掉" },
+				param("dry_run"),
+			);
+			expect(replaced.values.dry_run).toBe(false);
+			expect(draftErrors(replaced, decls).values).toEqual({});
+			expect(toPresetBody(replaced, decls).params).toContainEqual({
+				name: "dry_run",
+				value: false,
+			});
 		});
 
 		it("类型对不上、要重填（不能沿用）：同样按现在的声明，提示写明新值明文保存", () => {
@@ -363,6 +414,12 @@ describe("把运行抽屉里填的值存为预设", () => {
 			};
 			const draft = draftFromPreset(stale, decls);
 			expect(draft.keptSecrets).toEqual([]);
+			// 开关显示「关」，草稿也是 false：不动开关直接保存，存的就是 false。
+			expect(draft.values.dry_run).toBe(false);
+			expect(toPresetBody({ ...draft, name: "重填" }, decls).params).toContainEqual({
+				name: "dry_run",
+				value: false,
+			});
 			expect(fieldOf(param("dry_run"), stale, false)).toEqual({
 				param: param("dry_run"),
 				help: PLAIN_NEW_VALUE,

@@ -38,6 +38,7 @@ import {
 } from "./invalid-preset";
 import { useInvalidatePresets } from "./invalidate";
 import {
+	blankFieldValue,
 	draftErrors,
 	emptyDraft,
 	fieldOf,
@@ -426,11 +427,11 @@ function PresetForm({
 								key={p.name}
 								param={field.param}
 								help={field.help}
-								value={draft.values[p.name] ?? (p.type === "boolean" && !p.secret ? false : "")}
+								value={draft.values[p.name] ?? blankFieldValue(p)}
 								error={unrepaired.values[p.name] ?? errors.values[p.name]}
 								disabled={!checked}
 								kept={draft.keptSecrets.includes(p.name)}
-								onReplace={() => setDraft(replaceSecret(draft, p.name))}
+								onReplace={() => setDraft(replaceSecret(draft, p))}
 								onChange={(value) => {
 									setDraft({ ...draft, values: { ...draft.values, [p.name]: value } });
 									setRepair(refilled(repair, p.name));

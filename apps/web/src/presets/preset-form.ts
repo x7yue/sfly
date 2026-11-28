@@ -78,7 +78,7 @@ export function draftFromPreset(preset: PresetView, decls: ParamDeclView[]): Pre
 		if (fixed.keepable) {
 			values[p.name] = "";
 			keptSecrets.push(p.name);
-		} else values[p.name] = fixed.secret ? "" : fieldValue(p, fixed.value);
+		} else values[p.name] = fixed.secret ? blankFieldValue(p) : fieldValue(p, fixed.value);
 	}
 	return { name: preset.name, description: preset.description, values, keptSecrets };
 }
@@ -98,12 +98,19 @@ export function draftFromFormValues(decls: ParamDeclView[], values: FormValues):
 	};
 }
 
-/** 点「替换」：不再沿用这个 secret 参数的原值，表单里重新输入。 */
-export function replaceSecret(draft: PresetDraft, name: string): PresetDraft {
+/**
+ * 要重新输入、还没有值的字段在草稿里的值，和控件按 `p`（入口参数现在的声明）显示的一致，保存时校验的也是这个值：
+ * 普通布尔参数是开关，显示「关」，草稿就是 false；secret 的布尔参数是「请选择」的下拉，草稿是空串（没选）；其余是空的输入框。
+ */
+export const blankFieldValue = (p: ParamDeclView): FieldValue =>
+	p.type === "boolean" && !p.secret ? false : "";
+
+/** 点「替换」：不再沿用这个 secret 参数的原值，按 `p`（入口参数现在的声明）重新输入（{@link blankFieldValue}）。 */
+export function replaceSecret(draft: PresetDraft, p: ParamDeclView): PresetDraft {
 	return {
 		...draft,
-		keptSecrets: draft.keptSecrets.filter((k) => k !== name),
-		values: { ...draft.values, [name]: "" },
+		keptSecrets: draft.keptSecrets.filter((k) => k !== p.name),
+		values: { ...draft.values, [p.name]: blankFieldValue(p) },
 	};
 }
 
