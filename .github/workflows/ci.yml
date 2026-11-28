@@ -219,6 +219,8 @@ jobs:
       - name: Skeleton acceptance
         run: bash evals/assistant/acceptance/accept.sh --images smoke --out "$RUNNER_TEMP/accept"
       # 助手评测集的平台臂（#552）：上面构建的控制面和助手镜像，假的模型端点，五道题各一次，经会话接口交给平台内的助手；
+      # 分两段（#795）：先不带名单跑别的四道；再开着出网名单（--egress，用上面构建的部署工作台镜像，同一个 firewall.py）只跑「跨机器」。
+      # 「编排」要在工作台上经 Agent 能力读被测机的日志，名单下必然被挡，所以不开着名单跑。
       # 评测用的工作台镜像由 up 按 evals/assistant/workbench/Dockerfile 构建。正式的一遍在不通外网的网络里只用镜像站的缓存
       # （up --offline --isolated）。缓存（uv、Python 和 PyPI 包，几十 MB）存在 Actions 缓存里，按决定下载什么的文件算键；
       # 没有完全命中时先联网跑一遍、把缺的录下来，只有 dev、main 上的提交写回缓存。
@@ -234,7 +236,10 @@ jobs:
         working-directory: evals/assistant
         run: |
           ./aeval.sh up --server-image sfly-server:smoke --assistant --assistant-image sfly-assistant:smoke
-          ./aeval.sh ci --results "$RUNNER_TEMP/aeval-record"
+          ./aeval.sh ci --results "$RUNNER_TEMP/aeval-record" --task write --task fix --task orchestrate --task daemon
+          ./aeval.sh down
+          ./aeval.sh up --server-image sfly-server:smoke --assistant --assistant-image sfly-assistant:smoke --egress --firewall-image sfly-workbench:smoke
+          ./aeval.sh ci --results "$RUNNER_TEMP/aeval-record" --task cross
           ./aeval.sh down
       - uses: actions/cache/save@v6
         if: ${{ steps.aeval-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
@@ -249,7 +254,13 @@ jobs:
         run: |
           ./aeval.sh up --offline --isolated --server-image sfly-server:smoke --assistant --assistant-image sfly-assistant:smoke
           code=0
-          ./aeval.sh ci --results "$RUNNER_TEMP/aeval" || code=$?
+          ./aeval.sh ci --results "$RUNNER_TEMP/aeval" --task write --task fix --task orchestrate --task daemon || code=$?
+          ./aeval.sh down
+          ./aeval.sh up --offline --isolated --server-image sfly-server:smoke --assistant --assistant-image sfly-assistant:smoke --egress --firewall-image sfly-workbench:smoke
+          cross=0
+          ./aeval.sh ci --results "$RUNNER_TEMP/aeval" --task cross || cross=$?
+          # 两段合起来：一段 0 取另一段；一段 4（有题没通过）时另一段的 5 或别的出错优先。
+          if [ "$code" = 0 ] || { [ "$code" = 4 ] && [ "$cross" != 0 ]; }; then code=$cross; fi
           echo "code=$code" >>"$GITHUB_OUTPUT"
           exit "$code"
       - uses: actions/upload-artifact@v7

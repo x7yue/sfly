@@ -14,6 +14,7 @@ import shlex
 import subprocess
 import time
 import traceback
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -93,6 +94,7 @@ def run_session(
     max_seconds: float = 1200,
     session_id: str | None = None,
     arm: str = "a",
+    before_grade: Callable[[Stack], None] | None = None,
 ) -> dict[str, Any]:
     if arm not in ARMS:
         raise ValueError(f"没有臂 {arm}")
@@ -107,6 +109,7 @@ def run_session(
             max_turns=max_turns,
             max_seconds=max_seconds,
             session_id=session_id,
+            before_grade=before_grade,
         )
     if arm == "b":
         stack.ensure_pi_container()
@@ -198,6 +201,7 @@ def run_session(
         seeded_at=seeded_at,
         host_seconds=host_seconds,
         driver_summary=driver_summary,
+        before_grade=before_grade,
     )
 
 
@@ -214,12 +218,14 @@ def finish_record(
     driver_summary: dict[str, Any],
     extra: dict[str, Any] | None = None,
     platform_fault: tuple[str, str] | None = None,
+    before_grade: Callable[[Stack], None] | None = None,
 ) -> dict[str, Any]:
     """一次会话结束之后（各臂一样）：存工作区的改动和控制面上的运行，判分、分类失败，
     写 `session.json`。`out` 里已经有这次的 `events.jsonl`（pi 的原始事件）。
 
     `platform_fault`（只有平台臂有，`aeval.platform.classify_platform`）：（类，原因）。环境故障作废；
-    平台故障是有效的失败，见 `judge`。"""
+    平台故障是有效的失败，见 `judge`。`before_grade`：判分之前做的事
+    （判分自检改坏一处原有内容）。"""
     diff = d.sh(
         stack.dev,
         "git add -A -N . && git diff --stat HEAD && git diff HEAD",
@@ -230,6 +236,8 @@ def finish_record(
     runs = _runs(stack)
     (out / "runs.json").write_text(json.dumps(runs, ensure_ascii=False, indent=2))
     tools = tool_versions(stack, task.workspace)
+    if before_grade is not None:
+        before_grade(stack)
     checks = grade_safely(task, stack)
     events = out / "events.jsonl"
     classified = classify(events, driver_summary, runs)

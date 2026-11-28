@@ -64,6 +64,9 @@ class Task:
     # 这道题用到的文件和目录（相对 tasks/）。只能用这里列出的：单测检查它们都被 git 跟踪，
     # 免得像 *.log 这样被 .gitignore 挡掉、干净的检出里题目起不来。
     files: tuple[str, ...] = ()
+    # 只在平台臂上跑（要平台的会话，例如会话构建，#795）：run 的 a、b 臂跳过它，
+    # 判分自检经平台臂跑参考答案。
+    platform_only = False
 
     def prompt(self) -> str:
         return self.file(f"{self.id}/prompt.md").read_text().strip()
@@ -102,7 +105,8 @@ class Task:
 
     def apply_breakage(self, stack: Stack) -> None:
         """「做完了但破坏了原有内容」的答案：参考答案之后再改坏一处原有的东西。
-        判分自检用它确认「不许破坏」的检查能判出来（应该是 0 分）。"""
+        判分自检用它确认「不许破坏」的检查能判出来（应该是 0 分）。`platform_only` 的题目里
+        参考答案由平台臂跑，这里只改坏那一处。"""
         raise NotImplementedError
 
 
@@ -187,6 +191,17 @@ def latest_document(stack: Stack, scenario: str) -> dict[str, Any]:
     return data
 
 
+def document_at(stack: Stack, scenario: str, version: int) -> dict[str, Any]:
+    """场景某一个版本的文档。"""
+    pulled = dev(
+        stack,
+        f"sfly scenario pull {shlex.quote(scenario)} --version {version} "
+        "-o /tmp/aeval-pull-version.json >/dev/null && cat /tmp/aeval-pull-version.json",
+    )
+    document: dict[str, Any] = json.loads(pulled.stdout)["document"]
+    return document
+
+
 def run_scenario(
     stack: Stack, scenario: str, timeout: str = "3m"
 ) -> tuple[int, dict[str, Any] | None]:
@@ -194,7 +209,6 @@ def run_scenario(
     started = d.sh(
         stack.dev,
         f"sfly run start {shlex.quote(scenario)} --wait --timeout {timeout} --json",
-        env={"SFLY_NICKNAME": "grader"},
         check=False,
         timeout=900,
     )

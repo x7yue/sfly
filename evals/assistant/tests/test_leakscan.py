@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 from aeval import ci, leakscan
+from aeval import docker as d
 from aeval.env import Stack
 
 REPO = Path(__file__).resolve().parents[3]
+SAVE_LOGS = ci.save_logs
 PASSWORD = "0f3a9c1d2b7e4f8a9c0d1e2f3a4b5c6d"
 SESSION_TOKEN = "sfly_ses_" + "ab12" * 12
 COOKIE = "sfly_login=" + "Qx9_" * 11
@@ -151,3 +154,25 @@ def test_the_shared_assistant_secret_is_scanned(
     scripted(monkeypatch, {t: record(True) for t in ci.TASK_IDS})
     put(tmp_path, "run-info.json", str(fake_stack.assistant_secret))
     assert ci.run(fake_stack, tmp_path, say=lambda _: None) == ci.LEAKED
+
+
+def test_both_segments_keep_their_own_container_logs(
+    fake_stack: Stack, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # CI 分两段跑进同一个结果目录，两段都没通过：第二段的日志不能覆盖第一段的。
+    first = ("write", "fix", "orchestrate", "daemon")
+    segment = {"name": "第一段"}
+
+    def logs(*args: str, **_: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args, 0, f"{segment['name']} {args[-1]}\n", "")
+
+    monkeypatch.setattr(ci, "save_logs", SAVE_LOGS)
+    monkeypatch.setattr(d, "docker", logs)
+    scripted(monkeypatch, {t: record(False) for t in ci.TASK_IDS})
+    assert ci.run(fake_stack, tmp_path, first, say=lambda _: None) == ci.FAILED
+    segment["name"] = "第二段"
+    assert ci.run(fake_stack, tmp_path, ("cross",), say=lambda _: None) == ci.FAILED
+    for tasks, name in ((first, "第一段"), (("cross",), "第二段")):
+        out = ci.logs_dir(tmp_path, tasks)
+        for role in ci.LOG_ROLES:
+            assert (out / f"{role}.log").read_text() == f"{name} {fake_stack.name(role)}\n"
