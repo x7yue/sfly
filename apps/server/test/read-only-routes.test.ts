@@ -14,10 +14,9 @@
 // 也没法区分是哪个请求出的错；请求前后比较的办法不改控制面，还看得见「写回同样的值」「取了序列号」和「写了文件」。
 // 覆盖范围和做不到的见 PR 说明。
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { httpContract, NON_GET_READS, type RouteDef } from "@sfly/schema";
+import { httpContract, NON_GET_READS, type RouteDef, sessionBuildTag } from "@sfly/schema";
 import Ajv2020 from "ajv/dist/2020.js";
 import { strToU8 } from "fflate";
 import pg from "pg";
@@ -35,6 +34,7 @@ import { createPresetOk } from "./support/presets.js";
 import { persistedBodies, seedSession } from "./support/sessions.js";
 import { SseClient, type SseEvent } from "./support/sse-client.js";
 import { publishIntoPublicProject } from "./support/std-package.js";
+import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 import {
 	diffFootprints,
@@ -163,7 +163,7 @@ describe("声明为只读的接口真的不写库", () => {
 	const arrays = new ArrayCoverage();
 
 	beforeAll(async () => {
-		dir = await mkdtemp(join(tmpdir(), "sfly-readonly-"));
+		dir = await makeTempDir("sfly-readonly-");
 		await writeFile(join(dir, WHEEL), "wheel");
 		await writeFile(join(dir, TARBALL), "tarball");
 		await writeFile(join(dir, "agent-x86"), "x86");
@@ -942,6 +942,17 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 	// 会话：有每种持久事件，上一轮结束了；再来一个在做的、一个空闲没有事件的（列表里状态不同的几种）。
 	const sessionId = await seedSession(cp.database.url, { events: persistedBodies() });
 	await seedSession(cp.database.url, { title: "没有事件的会话", status: "idle" });
+	// 这个会话的一个会话构建（#795）：会话构建的列表非空。
+	const build = `1.0.0+${sessionBuildTag(sessionId)}.1`;
+	const registered = await cp.fetch(
+		`/sessions/${sessionId}/builds`,
+		publishInit(
+			packageArchive(packageMetadata({ name: "probe-session", version: build }), {
+				[`probe_session-${build}-py3-none-any.whl`]: new TextEncoder().encode("wheel"),
+			}),
+		),
+	);
+	if (registered.status !== 201) throw new Error(`register build: ${await registered.text()}`);
 	const docs = await api.getJson<{ pages: Array<{ slug: string }> }>("/docs");
 	const fixture = async (
 		scenarioId: string,
