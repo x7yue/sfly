@@ -74,11 +74,14 @@ docker build -f apps/server/Dockerfile --build-arg NODE_MAJOR="$(cat .node-versi
 别的容器照旧连 `dev`）。名单只放行控制面（含网关 50051）、两个镜像（评测自带的镜像站，或 `--pypi-mirror`、`--github-mirror`
 给的）、模型端点（`fake-model.internal:8100`、宿主机的转发口 18900）和被测服务的 HTTP 端口（`sut:9000`），**不放行被测机的
 Agent 端口**：工作台上的节点连不到 `sut-01`，要在被测机上跑的节点经会话构建派过去（「跨机器」题，#795）。
+开着名单时，在工作台上直连别的机器的 Agent 端口的做法会被挡住，要改走会话构建。「编排」题要求新节点放在工作台的 Agent
+（`dev-root-dev`）上、经 Agent 能力读 `sut-01` 的日志，名单下必然连不上 `sut:50052`：这正是名单要挡的路，所以它不开着名单跑。
 
 - `reset` 只重启 `dev`，网络命名空间还是 `fw` 的，名单照旧；控制面在 `reset` 里重建、地址可能变，所以 `reset` 也重启 `fw`
   （按现在的地址重新写规则）、等它写好，再把 `dev` 重启进新的网络命名空间。
 - 起 `dev` 之前先等 `fw` 写好本次的规则（和工作台入口一样问它的 `127.0.0.1:47123`）。
-- 不带 `--egress` 时没有 `fw`，`dev` 和以前一样直接在评测网络里；CI 的平台臂开着名单跑。
+- 不带 `--egress` 时没有 `fw`，`dev` 和以前一样直接在评测网络里。
+- CI 的平台臂分两段：先不带名单 `up`，`ci` 跑写、修、编排、常驻四道；再 `up --egress`，`ci --task cross` 只跑「跨机器」。
 - 离线包里带着出网名单的镜像。
 
 评测目录不挂进 `dev` 和 `sut`（助手的命令够得着这两台）：里面有参考答案和看不到的断言。
@@ -228,6 +231,7 @@ docker build -f apps/assistant/Dockerfile --build-arg NODE_MAJOR="$(cat .node-ve
 
 ```sh
 ./aeval.sh ci --results <目录>     # 要先 up --assistant
+./aeval.sh ci --results <目录> --task cross     # 只跑这几道（可重复）
 ```
 
 平台臂、假的模型端点、五道题各一次（四道原有的题和「常驻」），全部通过才算过（`aeval/ci.py`）。最后不论结果如何都扫一遍结果目录里的凭据

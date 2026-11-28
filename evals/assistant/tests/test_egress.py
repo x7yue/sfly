@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from aeval import ci, cli
 from aeval import docker as d
 from aeval.cli import _stack
 from aeval.env import DEFAULT_FIREWALL_IMAGE, FIREWALL_DIR, Stack
@@ -174,3 +175,28 @@ def test_the_allowlist_is_accepted_by_the_deploy_firewall_and_leaves_out_the_age
     assert {("fake-model.internal", 8100), ("host.docker.internal", 18900)} <= entries
     assert pypi.split("/")[2].split(":")[0] in {host for host, _ in entries}
     assert not any(port == 50052 for _, port in entries)
+
+
+@pytest.mark.parametrize(
+    ("argv", "tasks"),
+    [
+        ([], ci.TASK_IDS),
+        (["--task", "cross"], ("cross",)),
+        (["--task", "write", "--task", "daemon"], ("write", "daemon")),
+    ],
+)
+def test_ci_runs_the_chosen_tasks(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], tasks: tuple[str, ...]
+) -> None:
+    # CI 分两段：先不带名单跑别的四道，再开着名单只跑「跨机器」。
+    stack = Stack(slot=9)
+    monkeypatch.setattr(cli, "_stack", lambda _args: stack)
+    seen: list[tuple[str, ...]] = []
+
+    def run(_stack: Stack, _results: Path, chosen: tuple[str, ...]) -> int:
+        seen.append(chosen)
+        return 0
+
+    monkeypatch.setattr(ci, "run", run)
+    assert cli.main(["ci", "--results", "/tmp/unused", *argv]) == 0
+    assert seen == [tasks]

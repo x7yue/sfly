@@ -235,6 +235,12 @@ def main(argv: list[str] | None = None) -> int:
         "（要 up --assistant；退出码 0 通过，4 没通过，5 扫到凭据）",
     )
     ci_cmd.add_argument("--results", type=Path, required=True, help="结果目录")
+    ci_cmd.add_argument(
+        "--task",
+        action="append",
+        choices=ci.TASK_IDS,
+        help="只跑这几道题（可重复，默认五道；CI 先不带名单跑别的四道，再 up --egress 只跑 cross）",
+    )
     report = sub.add_parser("report", help="把结果目录汇总成 Markdown 表格")
     report.add_argument("results", type=Path)
     args = parser.parse_args(argv)
@@ -306,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "selfcheck":
         return selfcheck(stack, args.tasks or list(TASKS))
     elif args.command == "ci":
-        return ci.run(stack, args.results)
+        return ci.run(stack, args.results, tuple(args.task or ci.TASK_IDS))
     elif args.command == "e2e":
         results = args.results or DATA_HOME / f"{date.today().isoformat()}-e2e"
         return e2e.run(stack, TASKS[args.task], results, args.max_seconds)
