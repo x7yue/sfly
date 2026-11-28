@@ -40,8 +40,11 @@ function describeFailure({ reason, nextStep, code }: FeishuFailure): string {
  *   从不修改节点、任务、链或运行的状态。运行通知的消息没有任务，不写日志。
  * - 每发一次请求，结果记在机器人上（管理页的「最近一次投递」）。
  * - 状态都在 PostgreSQL 里：{@link wake} 在消息入队、周期扫描和控制面启动时调用，已经入队的消息总会被看到，
- *   等着退避或限速的消息也靠周期扫描接着投递。控制面关闭时（{@link close}）被中断的请求不记结果，
- *   消息留在队列里，重启后接着投递。
+ *   等着退避或限速的消息也靠周期扫描接着投递。
+ * - 控制面关闭时（{@link close}）不再发新的请求，先等还在路上的请求一小段时间（{@link settle}，#896）：这段时间里
+ *   回来的结果照常记下，重启后不会再发（被中断的请求可能已经到了飞书，群里会出现两条一样的通知）。过了这段时间还没回来的
+ *   才被中断（`FeishuClient.close()`）：被关闭中断的请求不记结果，消息留在队列里，重启后接着投递；飞书没有响应，
+ *   不知道它收没收到，这种仍然可能重复。
  */
 export class FeishuDelivery {
 	#closed = false;
@@ -69,9 +72,25 @@ export class FeishuDelivery {
 		this.#track(this.#start());
 	}
 
-	/** 停止接受新的投递；正在进行的请求被中断后不记结果。先于 `FeishuClient.close()` 调用。 */
+	/** 停止接受新的投递：投递循环发完手上这一条就结束。先于 {@link settle} 和 `FeishuClient.close()` 调用。 */
 	close(): void {
 		this.#closed = true;
+	}
+
+	/**
+	 * 关闭时等还在路上的请求最多 `graceMs`（真实时间）：在这之内回来的结果照常记下。之后由 `FeishuClient.close()`
+	 * 中断剩下的，再 {@link idle}。
+	 */
+	async settle(graceMs: number): Promise<void> {
+		let timer: NodeJS.Timeout | undefined;
+		const expired = new Promise<void>((resolve) => {
+			timer = setTimeout(resolve, graceMs);
+		});
+		try {
+			await Promise.race([this.idle(), expired]);
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 
 	/** 等正在进行的投递结束（关闭控制面时在中断请求之后调用）。 */
@@ -172,11 +191,16 @@ export class FeishuDelivery {
 		const now = this.deps.clock.now().getTime();
 		if (!isRetryDue(message.nextAttemptAt, now)) return false;
 		if (this.#limiter.waitMs(bot.name, now) > 0) return false;
+		// 上面等查询的时候可能已经开始关闭：关了就不发，留在队列里重启后再发。宽限期只给关闭那一刻已经在路上的请求，
+		// 这时才发出的请求如果赶不上宽限期被中断，飞书可能已经收到，重启后又重复（#896）。
+		if (this.#closed) return false;
 
 		const result = await this.deps.client.send(bot.webhookUrl, message.body);
 		const at = this.deps.clock.now();
 		this.#limiter.record(bot.name, at.getTime());
-		if (this.#closed) return true;
+		// 被关闭中断的请求不记结果：不知道飞书收没收到，留在队列里，重启后接着投递。别的结果（包括关闭之后、中断之前回来的）
+		// 照常记下：送达了的再发一次，群里就是两条一样的通知（#896）。
+		if (!result.ok && this.deps.client.closed) return true;
 		const attempts = message.attempts + 1;
 		const name = `飞书机器人「${bot.name}」`;
 		if (result.ok) {

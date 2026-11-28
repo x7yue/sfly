@@ -302,11 +302,15 @@ describe("按项目找飞书机器人（保存、检查、预检、运行通知�
 						)
 					).rows[0].seq,
 				);
-			const stray = await enqueue(runId, "默认项目的运行发给别的项目的机器人");
-			const legit = await enqueue(alphaRun, "alpha 的运行发给 alpha 的机器人");
 			const before = feishu.requests.length;
-
-			await cp.restart();
+			// 控制面停着的时候入队：「升级前排上队的」消息由启动时的投递处理。控制面运行时入队的话，它每秒一次的周期扫描
+			// 可能在重启之前就把消息发出去，测的就不是启动时的处理了（#896）。
+			let stray = 0;
+			let legit = 0;
+			await cp.restart(async () => {
+				stray = await enqueue(runId, "默认项目的运行发给别的项目的机器人");
+				legit = await enqueue(alphaRun, "alpha 的运行发给 alpha 的机器人");
+			});
 
 			// 启动时队列里的消息被投递循环处理：别的项目的运行发来的丢弃，alpha 自己的送达。
 			await eventually(async () => {

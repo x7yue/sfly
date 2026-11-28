@@ -50,6 +50,11 @@ export class FeishuClient {
 		}
 	}
 
+	/** 调用过 {@link close} 了吗：之后以网络错误结束的请求，可能是被关闭中断的（不知道飞书收没收到）。 */
+	get closed(): boolean {
+		return this.#closing.signal.aborted;
+	}
+
 	/** 正在进行的请求立即以网络错误结束，之后发的请求也立即失败；控制面关闭时不用等还没响应的飞书。 */
 	async close(): Promise<void> {
 		this.#closing.abort(new Error("飞书客户端已关闭"));
