@@ -243,6 +243,7 @@ export const PAGE = {
 	feishuBots: "飞书机器人",
 	tokens: "令牌",
 	projectTokens: "项目令牌",
+	projectSecrets: "项目密钥",
 	editor: "编排画布",
 	monitor: "运行监控",
 	versions: "版本历史",

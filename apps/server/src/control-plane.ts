@@ -65,6 +65,7 @@ import { Retention } from "./retention/retention.js";
 import { createParamsCheck, createPreflight } from "./runs/preflight.js";
 import { createTriggerAdmission } from "./runs/trigger-admission.js";
 import { loadSdkWheels, sdkWheelUrl } from "./sdk/sdk-wheels.js";
+import { ProjectSecrets } from "./secrets/project-secrets.js";
 import { RunSecrets } from "./secrets/run-secrets.js";
 import { RunVaults } from "./secrets/run-vault.js";
 import { openVaultKey } from "./secrets/vault-key.js";
@@ -312,11 +313,14 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	);
 
 	let runSecrets: RunSecrets;
+	let projectSecrets: ProjectSecrets;
 	try {
 		await database.migrate();
 		// 钥匙文件对不上就拒绝启动：放在迁移之后、任何别的写库（共享令牌、引擎恢复）之前，失败的启动不改动运行和任务。
 		await mkdir(options.dataDir, { recursive: true });
-		runSecrets = new RunSecrets(new RunVaults(await openVaultKey(options.dataDir, database.db)));
+		const vaultKey = await openVaultKey(options.dataDir, database.db);
+		runSecrets = new RunSecrets(new RunVaults(vaultKey));
+		projectSecrets = new ProjectSecrets({ db: database.db, clock, key: vaultKey });
 		// 共享令牌登记成默认项目的旧式 Agent 凭据（ADR 0029）。
 		await registerSharedAgentToken(database.db, clock, options.agentToken);
 	} catch (error) {
@@ -641,6 +645,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		docs,
 		feishuBots,
 		feishu,
+		projectSecrets,
 		sseHeartbeatMs: options.sseHeartbeatMs,
 		logScanBytes: options.logScanBytes,
 		webApp,

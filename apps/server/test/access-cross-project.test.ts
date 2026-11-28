@@ -73,6 +73,12 @@ describe("项目甲的凭据请求项目乙的资源（每个属于项目的接�
 			await createPresetOk(api, scenario, { name: "预设", params: [{ name: "host", value: "h" }] })
 		).id;
 		await api.createFeishuBot("bot-victim", feishu.webhookUrl("victim"));
+		const secret = await cp.fetch("/projects/default/secrets/secret-victim", {
+			method: "PUT",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ value: "victim-value" }),
+		});
+		expect(secret.status, await secret.text()).toBe(201);
 		const run = "00000000-0000-4000-8000-0000000000a1";
 		const chain = "00000000-0000-4000-8000-0000000000a2";
 		const task = "00000000-0000-4000-8000-0000000000a3";
@@ -129,6 +135,7 @@ describe("项目甲的凭据请求项目乙的资源（每个属于项目的接�
 			token: await accounts.tokenId(
 				await accounts.projectToken("default", { name: "victim-token" }),
 			),
+			secret: "secret-victim",
 			credential: await accounts.agentCredentialId(
 				await accounts.agentCredential("default", "agent-victim"),
 			),
@@ -517,6 +524,7 @@ describe("新加接口自动覆盖", () => {
 			bot: "b",
 			project: "default",
 			token: "k",
+			secret: "q",
 			credential: "c",
 		};
 		const get = { ...fake, method: "GET", effect: "read" };
@@ -547,6 +555,7 @@ describe("新加接口自动覆盖", () => {
 				bot: "b",
 				project: "default",
 				token: "k",
+				secret: "q",
 				credential: "c",
 			}),
 		).toThrow(/请求样本/);
@@ -566,6 +575,7 @@ describe("生成的请求打的是那一类资源（资源类别穷举，#554）
 		bot: "sample-bot",
 		project: "sample-project",
 		token: "sample-token",
+		secret: "sample-secret",
 		credential: "sample-credential",
 	};
 

@@ -138,6 +138,29 @@ describe("控制面启动时检查钥匙文件", () => {
 		}
 	});
 
+	it("库里只有项目密钥（#503）、钥匙文件换了一把或不见了：重启失败，不把读不出的密钥当成空值", async () => {
+		const res = await cp.fetch("/projects/default/secrets/db-password", {
+			method: "PUT",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ value: "fake-secret-for-key-check" }),
+		});
+		expect(res.status, await res.text()).toBe(201);
+		const file = join(cp.dataDir, VAULT_KEY_FILE);
+		await expect(
+			cp.restart(() => writeFile(file, randomBytes(32), { mode: 0o600 })),
+		).rejects.toThrow(/secrets\.key 被换过.*项目密钥/);
+		// 指纹和钥匙文件都没了：库里还有加密的项目密钥，不当作第一次启动。
+		const opened = openDatabase(cp.database.url, () => {});
+		try {
+			await opened.db.delete(vaultKey);
+		} finally {
+			await opened.close();
+		}
+		await expect(cp.restart(() => rm(file))).rejects.toThrow(
+			/secrets\.key 不见了，库里也没有记下钥匙，却有加密的项目密钥/,
+		);
+	});
+
 	it("钥匙对不上时启动失败，在恢复运行之前：任务的租约和状态、Agent 的登记都没有被改", async () => {
 		await seedTask(cp, { agent: "agent-a", status: "running" });
 		const snapshot = () =>

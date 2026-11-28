@@ -1,12 +1,13 @@
 import { authApi, type CurrentUser } from "@sfly/schema";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { KeyRoundIcon, LogOutIcon, TicketIcon } from "lucide-react";
+import { KeyRoundIcon, LockKeyholeIcon, LogOutIcon, TicketIcon } from "lucide-react";
 import { useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { callApi } from "#/lib/api";
 import { PAGE } from "#/lib/copy";
 import { setCurrentUser } from "#/lib/identity";
+import { PROJECT } from "#/lib/project";
 import { Badge } from "@/components/ui/badge";
 import {
 	DropdownMenu,
@@ -73,6 +74,17 @@ export function AccountMenu({ user }: { user: CurrentUser }) {
 						<TicketIcon />
 						{PAGE.tokens}
 					</DropdownMenuItem>
+					{user.scopes.includes("manage") && (
+						// 项目密钥的列表和写都要「管理」（#503）：没有的人不显示这一项（服务端照样检查）。
+						<DropdownMenuItem
+							onClick={() =>
+								void navigate({ to: "/projects/$project/secrets", params: { project: PROJECT } })
+							}
+						>
+							<LockKeyholeIcon />
+							{PAGE.projectSecrets}
+						</DropdownMenuItem>
+					)}
 					<DropdownMenuItem onClick={() => setPasswordOpen(true)}>
 						<KeyRoundIcon />
 						修改密码…
