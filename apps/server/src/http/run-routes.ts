@@ -21,6 +21,7 @@ import { secretSizePreflight } from "../runs/secret-size-preflight.js";
 import {
 	SECRET_PARAM_WITHHELD,
 	SECRETS_WITHHELD,
+	triggerInputs,
 	withheldSubflowProblems,
 	withheldWarnings,
 	withholdsSecrets,
@@ -69,7 +70,10 @@ export function registerRunRoutes(
 		// 包和 Agent 都按场景所在的项目找：别的项目的当作不存在（预检响应里的 `agents` 也只有本项目的）。
 		const project = (await deps.orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
 		const declarations = entryParams(head.document);
-		const presets = await deps.presets.viewsFor(params.id, declarations);
+		// 会话（没勾选「联调时可以使用项目密钥」）读预检：它触发的运行不解析 secret 参数（#497），和触发时同一个判断。
+		const withholding = await withholdsSecrets(deps.db, sessionOf(request));
+		// 预设按这次触发实际用的值给出（不解析时去掉按 secret 对待的值，能不能用也按它）。
+		const presets = await deps.presets.viewsFor(params.id, declarations, withholding);
 		if (orchestration?.archived_at) {
 			return {
 				version: head.number,
@@ -92,15 +96,16 @@ export function registerRunRoutes(
 				presets,
 			};
 		}
-		// 默认值和运行预设的原始值，一次预检只读一次，传给要看它们的几项检查。
+		// 默认值和运行预设的原始值，一次预检只读一次；按这次触发实际用的计划和预设值（和触发准入同一个函数）给要看它们的几项检查。
+		// 结构有问题的场景，预检的阻断项已经指出，这几项不再另算。
 		const raw = await rawScenario(deps.db, params.id);
-		// 会话（没勾选「联调时可以使用项目密钥」）读预检：它触发的运行不解析 secret 参数（#497），和触发时同一个判断；
-		// 默认值和预设里的 secret 值不用，按它们算的大小也就不适用。
-		const withholding = await withholdsSecrets(deps.db, sessionOf(request));
-		const secretSize =
-			raw && !withholding ? await secretSizePreflight(raw) : { problems: [], warnings: [] };
-		const planned = withholding ? planRun(head.document) : undefined;
-		const withheld = planned && !("errors" in planned) ? planned : undefined;
+		const planned = raw ? planRun(raw.document) : undefined;
+		const inputs =
+			raw && planned && !("errors" in planned)
+				? triggerInputs(planned, raw.presets, withholding)
+				: undefined;
+		const secretSize = inputs ? await secretSizePreflight(inputs) : { problems: [], warnings: [] };
+		const withheld = withholding ? inputs?.plan : undefined;
 		return {
 			version: head.number,
 			params: declarations,
@@ -124,7 +129,7 @@ export function registerRunRoutes(
 				...(orchestration
 					? await runNotificationBotWarnings(deps.db, project, orchestration.run_notification.bot)
 					: []),
-				...(raw ? secretLeafWarnings(raw) : []),
+				...(inputs ? secretLeafWarnings(inputs) : []),
 				...secretSize.warnings,
 				...(withheld
 					? withheldWarnings(withheld).map((message) => ({ code: SECRET_PARAM_WITHHELD, message }))

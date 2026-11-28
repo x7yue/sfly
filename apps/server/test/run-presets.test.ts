@@ -62,9 +62,9 @@ describe("运行预设", () => {
 				name: "压测 B 集群",
 				description: "B 集群，端口 9000",
 				params: [
-					{ name: "host", secret: false, value: "b.example" },
-					{ name: "port", secret: false, value: 9000 },
-					{ name: "options", secret: false, value: { mode: "fast" } },
+					{ name: "host", secret: false, keepable: false, value: "b.example" },
+					{ name: "port", secret: false, keepable: false, value: 9000 },
+					{ name: "options", secret: false, keepable: false, value: { mode: "fast" } },
 				],
 				status: "ok",
 				problems: [],
@@ -160,7 +160,9 @@ describe("运行预设", () => {
 				name: "json",
 				params: [{ name: "options", value: "[1, 2]" }],
 			});
-			expect(json.params).toEqual([{ name: "options", secret: false, value: "[1, 2]" }]);
+			expect(json.params).toEqual([
+				{ name: "options", secret: false, keepable: false, value: "[1, 2]" },
+			]);
 			expect(await listPresets(api, id)).toHaveLength(1);
 		});
 

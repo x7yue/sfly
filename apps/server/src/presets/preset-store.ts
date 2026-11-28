@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { ParamDeclaration, PresetChanges, PresetParamInput, PresetView } from "@sfly/schema";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import type { Actor } from "../actor.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import { orchestrations, orchestrationVersions, runPresets } from "../db/schema.js";
+import { presetValuesFor } from "../runs/withheld-secrets.js";
 import { checkPresetParams, type PresetIssue } from "./preset-input.js";
 import { entryParams } from "./preset-validity.js";
 import { type PresetRow, toPresetView } from "./preset-view.js";
@@ -87,7 +88,10 @@ function isNameTaken(error: unknown): boolean {
 	return false;
 }
 
-type PresetFields = Pick<typeof runPresets.$inferInsert, "name" | "description" | "values">;
+type PresetFields = Pick<
+	typeof runPresets.$inferInsert,
+	"name" | "description" | "values" | "secretParams"
+>;
 
 /** 一个新预设的行：新的 ID，创建时间和最后修改时间是这一次写入，最后修改人是写入的人。新建、复制预设和复制场景共用。 */
 function newPresetRow(
@@ -102,6 +106,7 @@ function newPresetRow(
 		name: fields.name,
 		description: fields.description,
 		values: fields.values,
+		secretParams: fields.secretParams,
 		createdAt: now,
 		updatedAt: now,
 		updatedBy: actor.nickname,
@@ -139,42 +144,29 @@ export async function copyPresets(
 }
 
 /**
- * 新版本把入口的 secret 参数改成普通参数（或删掉了它）时，在同一个事务里去掉这个场景各个预设里这个参数的值（#497）：
- * 按 secret 存下的值不跟着声明降成普通的值（复制场景之后在副本里改声明也一样），预设从此不再固定这个参数。
- */
-export async function forgetDowngradedSecrets(
-	tx: Tx,
-	orchestrationId: string,
-	before: readonly ParamDeclaration[],
-	after: readonly ParamDeclaration[],
-): Promise<void> {
-	const stillSecret = new Set(after.filter((d) => d.secret).map((d) => d.name));
-	const downgraded = before.filter((d) => d.secret && !stillSecret.has(d.name)).map((d) => d.name);
-	if (downgraded.length === 0) return;
-	await tx
-		.update(runPresets)
-		.set({ values: sql`${runPresets.values} - ${sql.param(downgraded)}::text[]` })
-		.where(eq(runPresets.orchestrationId, orchestrationId));
-}
-
-/**
  * 运行预设的存取（ADR 0024）：预设是场景的设置，不属于版本；视图对照场景最新版本的入口参数。
  * 后保存的覆盖先保存的，不做乐观锁，只记下最后修改人和时间。
  */
 export class PresetStore {
 	constructor(private readonly deps: { db: Db; clock: Clock }) {}
 
-	/** 场景的运行预设，按名称排序，对照给出的入口参数声明（预检传入它这次检查用的最新版本）。 */
+	/**
+	 * 场景的运行预设，按名称排序，对照给出的入口参数声明（预检传入它这次检查用的最新版本）。`withheld`（预检替不解析 secret 参数的会话看）时
+	 * 按这次触发实际用的值给出（{@link presetValuesFor}，和触发准入同一个函数）：按 secret 对待的值不在里面，能不能用也按去掉之后的值。
+	 */
 	async viewsFor(
 		orchestrationId: string,
 		declarations: readonly ParamDeclaration[],
+		withheld = false,
 	): Promise<PresetView[]> {
 		const rows = await this.deps.db
 			.select()
 			.from(runPresets)
 			.where(eq(runPresets.orchestrationId, orchestrationId))
 			.orderBy(asc(runPresets.name));
-		return rows.map((row) => toPresetView(row, declarations));
+		return rows.map((row) =>
+			toPresetView({ ...row, values: presetValuesFor(row, declarations, withheld) }, declarations),
+		);
 	}
 
 	/** 场景的运行预设，对照最新版本；场景不存在时返回 undefined。 */
@@ -201,7 +193,12 @@ export class PresetStore {
 			if (!head) return { kind: "not_found" };
 			const checked = checkPresetParams(input.params, head.declarations);
 			if ("issues" in checked) return { kind: "invalid", issues: checked.issues };
-			const fields = { name: input.name, description: input.description, values: checked.values };
+			const fields = {
+				name: input.name,
+				description: input.description,
+				values: checked.values,
+				secretParams: checked.secretParams,
+			};
 			const row = await insertPreset(
 				tx,
 				newPresetRow(orchestrationId, fields, actor, this.deps.clock.now()),
@@ -227,18 +224,20 @@ export class PresetStore {
 				const head = await lockedHead(tx, orchestrationId);
 				const saved = head && (await findPreset(tx, orchestrationId, presetId, { lock: true }));
 				if (!head || !saved) return { kind: "not_found" };
-				let values: Record<string, unknown> | undefined;
+				let written: { values: Record<string, unknown>; secretParams: string[] } | undefined;
 				if (changes.params !== undefined) {
-					const checked = checkPresetParams(changes.params, head.declarations, saved.values);
+					const checked = checkPresetParams(changes.params, head.declarations, saved);
 					if ("issues" in checked) return { kind: "invalid", issues: checked.issues };
-					values = checked.values;
+					written = checked;
 				}
 				const [row] = await tx
 					.update(runPresets)
 					.set({
 						...(changes.name === undefined ? {} : { name: changes.name }),
 						...(changes.description === undefined ? {} : { description: changes.description }),
-						...(values === undefined ? {} : { values }),
+						...(written === undefined
+							? {}
+							: { values: written.values, secretParams: written.secretParams }),
 						updatedAt: this.deps.clock.now(),
 						updatedBy: actor.nickname,
 						updatedByUserId: actor.userId,
@@ -264,7 +263,12 @@ export class PresetStore {
 			const head = await lockedHead(tx, orchestrationId);
 			const source = head && (await findPreset(tx, orchestrationId, presetId));
 			if (!head || !source) return { kind: "not_found" };
-			const fields = { name, description: source.description, values: source.values };
+			const fields = {
+				name,
+				description: source.description,
+				values: source.values,
+				secretParams: source.secretParams,
+			};
 			const row = await insertPreset(
 				tx,
 				newPresetRow(orchestrationId, fields, actor, this.deps.clock.now()),

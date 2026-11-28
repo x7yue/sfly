@@ -1,12 +1,14 @@
 // 会话令牌触发、会话没勾选「联调时可以使用项目密钥」的运行不解析 secret 参数（#497，ADR 0029「助手会话」）：场景版本里内嵌的值
-// （入口和子流程入口的默认值、异步任务节点传给子流程 secret 参数的值里的常量部分）和运行预设里的值都当作没有提供，只用触发请求里给的值。
-// 「不解析」只在这里定义：触发准入、预检、加密副本和引擎都用 {@link planFor} 给出的计划。
-import { referencesIn, WHOLE_REFERENCE } from "@sfly/orchestration";
+// （入口和子流程入口的默认值、异步任务节点传给子流程 secret 参数的值，除非整个值就是一个引用）和运行预设里按 secret 对待的值
+// 都当作没有提供，只用触发请求里给的值。
+// 「不解析」只在这里定义：触发准入、预检、加密副本和引擎都用 {@link planFor} 给出的计划和 {@link presetValuesFor} 给出的预设值。
+import { referencesIn, wholeReference } from "@sfly/orchestration";
 import type { ParamDeclaration, StoredNode } from "@sfly/schema";
 import { eq } from "drizzle-orm";
 import type { Db, Tx } from "../db/database.js";
 import { sessions } from "../db/schema.js";
 import type { ChainPlan, RunPlan } from "../engine/chain.js";
+import { type PresetRow, presetSecretNames } from "../presets/preset-view.js";
 
 export const SECRETS_WITHHELD = "secret_params_withheld";
 
@@ -37,8 +39,8 @@ export function planFor(plan: RunPlan, withheld: boolean): RunPlan {
 }
 
 /**
- * 不解析 secret 参数的计划：每条链入口的 secret 参数去掉默认值，异步任务节点传给子流程 secret 参数的值只留引用的部分
- * （{@link referencedPart}）。返回新的对象，按版本缓存的原计划不变；主链在 `chains` 里也是同一个对象。
+ * 不解析 secret 参数的计划：每条链入口的 secret 参数去掉默认值，异步任务节点传给子流程 secret 参数的值只在整个值就是一个引用时保留
+ * （{@link isWholeReference}）。返回新的对象，按版本缓存的原计划不变；主链在 `chains` 里也是同一个对象。
  */
 export function withheldPlan(plan: RunPlan): RunPlan {
 	const converted = new Map<ChainPlan, ChainPlan>();
@@ -69,24 +71,12 @@ export function withheldPlan(plan: RunPlan): RunPlan {
 }
 
 /**
- * 值里引用的部分：整值引用的字符串原样；对象只留含引用的字段，数组里不含引用的元素换成 null（位置不变）；
- * 常量、引用和文字拼在一起的字符串、不含任何引用的对象和数组都是 undefined（当作没有提供）。
+ * 传给子流程 secret 参数的值保留不保留：整个值就是一个引用（解析器的判断，{@link wholeReference}）才保留。
+ * 其余一律当作常量（没有提供）：常量、引用和文字拼在一起的字符串、含引用的对象和数组都是。不逐层去找值里哪部分是引用：
+ * 那样节点收到的是被悄悄改了形状的值，比收到 null 更难查（#497 里写了这个决定）。
  */
-export function referencedPart(value: unknown): unknown {
-	if (typeof value === "string") return WHOLE_REFERENCE.test(value) ? value : undefined;
-	if (Array.isArray(value)) {
-		const parts = value.map(referencedPart);
-		return parts.some((p) => p !== undefined) ? parts.map((p) => p ?? null) : undefined;
-	}
-	if (value !== null && typeof value === "object") {
-		const fields = Object.entries(value).flatMap(([key, field]) => {
-			const part = referencedPart(field);
-			return part === undefined ? [] : [[key, part] as const];
-		});
-		return fields.length > 0 ? Object.fromEntries(fields) : undefined;
-	}
-	return undefined;
-}
+export const isWholeReference = (value: unknown): boolean =>
+	typeof value === "string" && wholeReference(value) !== undefined;
 
 /** 声明里去掉 secret 参数的默认值。 */
 export function withoutSecretDefaults(declarations: ParamDeclaration[]): ParamDeclaration[] {
@@ -97,27 +87,60 @@ export function withoutSecretDefaults(declarations: ParamDeclaration[]): ParamDe
 	});
 }
 
-/** 运行预设的值里去掉 secret 参数。 */
-export function withoutSecretValues(
-	values: Record<string, unknown>,
-	declarations: readonly ParamDeclaration[],
-): Record<string, unknown> {
-	const secrets = new Set(declarations.filter((d) => d.secret).map((d) => d.name));
-	return Object.fromEntries(Object.entries(values).filter(([name]) => !secrets.has(name)));
+/** 这次触发用的一个运行预设：实际用的值（{@link presetValuesFor}）和其中按 secret 对待的名字（{@link presetSecretNames}）。 */
+export interface TriggerPreset {
+	id: string;
+	name: string;
+	values: Record<string, unknown>;
+	secrets: ReadonlySet<string>;
 }
 
-/** 异步任务节点传给子流程的值里，传给 secret 参数的只留引用的部分（{@link referencedPart}），什么都不剩的去掉。 */
+/**
+ * 这次触发实际用的东西：计划（{@link planFor}）和预设实际用的值（{@link presetValuesFor}）。触发准入（一个预设）和预检（场景的全部预设）
+ * 都从这里取：大小检查、短值警告、预设能不能用都只看它，预检不另有「不解析」的分支。`plan` 是版本的原计划。
+ */
+export function triggerInputs(
+	plan: RunPlan,
+	presets: readonly Pick<PresetRow, "id" | "name" | "values" | "secretParams">[],
+	withheld: boolean,
+): { plan: RunPlan; presets: TriggerPreset[] } {
+	const effective = planFor(plan, withheld);
+	const declarations = effective.main.entry.params;
+	return {
+		plan: effective,
+		presets: presets.map((preset) => ({
+			id: preset.id,
+			name: preset.name,
+			values: presetValuesFor(preset, declarations, withheld),
+			secrets: presetSecretNames(preset, declarations),
+		})),
+	};
+}
+
+/**
+ * 这次触发用这个预设时实际用的值：不解析 secret 参数时去掉预设里按 secret 对待的值（{@link presetSecretNames}：带标记的，或者现在声明为
+ * secret 的，ADR 0033），否则原样。触发准入和预检都用它，预设能不能用、固定哪些参数、大小和短值警告都按它算。
+ */
+export function presetValuesFor(
+	preset: Pick<PresetRow, "values" | "secretParams">,
+	declarations: readonly ParamDeclaration[],
+	withheld: boolean,
+): Record<string, unknown> {
+	if (!withheld) return preset.values;
+	const secrets = presetSecretNames(preset, declarations);
+	return Object.fromEntries(Object.entries(preset.values).filter(([name]) => !secrets.has(name)));
+}
+
+/** 异步任务节点传给子流程的值里，传给 secret 参数的只在整个值就是一个引用时保留（{@link isWholeReference}），其余去掉。 */
 function withoutSecretConstants(
 	mapping: Record<string, unknown>,
 	declarations: readonly ParamDeclaration[],
 ): Record<string, unknown> {
 	const secrets = new Set(declarations.filter((d) => d.secret).map((d) => d.name));
 	return Object.fromEntries(
-		Object.entries(mapping).flatMap(([name, value]) => {
-			if (!secrets.has(name)) return [[name, value]];
-			const part = referencedPart(value);
-			return part === undefined ? [] : [[name, part]];
-		}),
+		Object.entries(mapping).filter(
+			([name, value]) => !secrets.has(name) || isWholeReference(value),
+		),
 	);
 }
 
@@ -141,7 +164,7 @@ export function withheldSubflowProblems(plan: RunPlan): string[] {
 		.filter(({ param }) => param.required)
 		.map(
 			({ subflow, param, source }) =>
-				`子流程 ${subflow} 的 secret 参数 ${param.name} 由${source}提供，${WITHHELD_REASON}：改成在触发请求里给值、经入口参数传进去，或者请发起人在会话页勾选「联调时可以使用项目密钥」`,
+				`子流程 ${subflow} 的 secret 参数 ${param.name} 由${source}提供，${WITHHELD_REASON}：改成整值引用（整个值就是一个引用）、经入口参数传进去并在触发请求里给值，或者请发起人在会话页勾选「联调时可以使用项目密钥」`,
 		);
 }
 
@@ -165,7 +188,7 @@ export function withheldWarnings(plan: RunPlan): string[] {
 	return [...main, ...sub];
 }
 
-/** 子流程入口的 secret 参数里，由场景里内嵌的值（默认值、异步任务节点传的常量）提供的。 */
+/** 子流程入口的 secret 参数里，由场景里内嵌的值（默认值、异步任务节点传的不是整值引用的值）提供的。 */
 function fixedSubflowSecrets(
 	plan: RunPlan,
 ): { subflow: string; param: ParamDeclaration; source: string }[] {
@@ -185,15 +208,15 @@ function fixedSubflowSecrets(
 	return found;
 }
 
-/** 子流程的这个 secret 参数由场景里内嵌的值提供时，说是哪一种；由引用提供或者没有值时 undefined。 */
+/** 子流程的这个 secret 参数由场景里内嵌的值提供时，说是哪一种；由整值引用提供或者没有值时 undefined。 */
 function fixedSource(
 	node: Extract<StoredNode, { kind: "async" }>,
 	d: ParamDeclaration,
 ): string | undefined {
 	const mapped = node.params[d.name];
 	if (mapped === undefined) return d.default == null ? undefined : "它自己的默认值";
-	if (mapped === null || referencedPart(mapped) !== undefined) return undefined;
-	return `异步任务节点 ${node.id} 传的常量`;
+	if (mapped === null || isWholeReference(mapped)) return undefined;
+	return `异步任务节点 ${node.id} 传的值（不是整值引用的都当作常量）`;
 }
 
 const subflowName = (entry: { id: string; name?: string | undefined }) =>
