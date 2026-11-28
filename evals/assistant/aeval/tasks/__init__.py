@@ -191,6 +191,17 @@ def latest_document(stack: Stack, scenario: str) -> dict[str, Any]:
     return data
 
 
+def document_at(stack: Stack, scenario: str, version: int) -> dict[str, Any]:
+    """场景某一个版本的文档。"""
+    pulled = dev(
+        stack,
+        f"sfly scenario pull {shlex.quote(scenario)} --version {version} "
+        "-o /tmp/aeval-pull-version.json >/dev/null && cat /tmp/aeval-pull-version.json",
+    )
+    document: dict[str, Any] = json.loads(pulled.stdout)["document"]
+    return document
+
+
 def run_scenario(
     stack: Stack, scenario: str, timeout: str = "3m"
 ) -> tuple[int, dict[str, Any] | None]:

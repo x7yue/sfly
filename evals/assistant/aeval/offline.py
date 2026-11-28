@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from aeval import docker as d
-from aeval import probe
+from aeval import firewall, probe
 from aeval.env import EVALS_DIR, POSTGRES_IMAGE, Stack
 
 
@@ -46,7 +46,7 @@ def pack(stack: Stack, out_dir: Path, say: Callable[[str], None] = print) -> Pat
     pi = d.docker("run", "--rm", stack.workbench_image, "pi", "--version").stdout.strip()
     stack.ensure_remote_image(say)
     probe.ensure_image(stack)
-    stack.ensure_firewall_image(say)
+    firewall.ensure_image(stack, say)
     images = [
         stack.server_image,
         POSTGRES_IMAGE,

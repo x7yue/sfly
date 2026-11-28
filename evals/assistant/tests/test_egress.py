@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from aeval import ci, cli
+from aeval import ci, cli, firewall
 from aeval import docker as d
 from aeval.cli import _stack
-from aeval.env import DEFAULT_FIREWALL_IMAGE, FIREWALL_DIR, Stack
+from aeval.env import Stack
 
 FW = "sfly-aeval-9-fw"
 DEV = "sfly-aeval-9-dev"
@@ -61,7 +61,6 @@ def quiet(monkeypatch: pytest.MonkeyPatch, containers: set[str]) -> Recorder:
     monkeypatch.setattr(d, "sh", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
     for name in (
         "ensure_images",
-        "ensure_firewall_image",
         "ensure_network",
         "_start_postgres",
         "_install_agents",
@@ -76,6 +75,7 @@ def quiet(monkeypatch: pytest.MonkeyPatch, containers: set[str]) -> Recorder:
         Stack, "_start_control_plane", lambda self: recorder.calls.append(("start-cp",))
     )
     monkeypatch.setattr("aeval.env.copy_scripts", lambda *a, **k: None)
+    monkeypatch.setattr(firewall, "ensure_image", lambda *a, **k: None)
     return recorder
 
 
@@ -87,7 +87,7 @@ def test_up_with_egress_puts_dev_in_the_firewalls_network_namespace(
     fw = recorder.run_args(FW)
     # 和 compose 一样：部署的工作台镜像、以 root 运行、只加 NET_ADMIN、入口是 firewall.py；
     # 别的容器照旧按 dev 连到这个网络命名空间（能力端口），主机名也是 dev。
-    assert DEFAULT_FIREWALL_IMAGE in fw
+    assert firewall.DEFAULT_IMAGE in fw
     assert fw[fw.index("--entrypoint") + 1] == "/usr/local/bin/sfly-workbench-firewall"
     assert ("--user", "root") == fw[fw.index("--user") : fw.index("--user") + 2]
     assert fw[fw.index("--cap-drop") + 1] == "ALL" and fw[fw.index("--cap-add") + 1] == "NET_ADMIN"
@@ -122,8 +122,9 @@ def test_reset_rewrites_the_rules_for_the_new_control_plane_and_puts_dev_back_in
     cp = recorder.index(("start-cp",))
     restart_fw = recorder.index(("restart", "-t", "2", FW))
     ready = next(i for i, c in enumerate(recorder.calls) if c[:2] == ("exec", FW))
-    restart_dev = max(i for i, c in enumerate(recorder.calls) if c[:1] == ("restart",) and DEV in c)
-    assert cp < restart_fw < ready < restart_dev
+    dev = [i for i, c in enumerate(recorder.calls) if c[:1] == ("restart",) and DEV in c]
+    # dev 先和不开名单时一样重启一次，最后再重启一次进到 fw 新的网络命名空间。
+    assert len(dev) == 2 and dev[0] < cp < restart_fw < ready < dev[1]
 
 
 def test_reset_without_a_firewall_does_not_touch_one(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -140,7 +141,7 @@ def test_down_removes_the_firewall_after_dev(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_the_flag_and_the_image_come_from_up() -> None:
     stack = _stack(argparse.Namespace(slot=9, command="up", egress=True, firewall_image=None))
-    assert stack.egress and stack.firewall_image == DEFAULT_FIREWALL_IMAGE
+    assert stack.egress and stack.firewall_image == firewall.DEFAULT_IMAGE
     stack = _stack(
         argparse.Namespace(slot=9, command="up", egress=True, firewall_image="sfly-workbench:smoke")
     )
@@ -148,7 +149,7 @@ def test_the_flag_and_the_image_come_from_up() -> None:
 
 
 def deploy_firewall() -> Any:
-    spec = importlib.util.spec_from_file_location("deploy_firewall", FIREWALL_DIR / "firewall.py")
+    spec = importlib.util.spec_from_file_location("deploy_firewall", firewall.DIR / "firewall.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules["deploy_firewall"] = module
@@ -168,9 +169,9 @@ def test_the_allowlist_is_accepted_by_the_deploy_firewall_and_leaves_out_the_age
 ) -> None:
     # 名单交给部署用的同一个 firewall.py 解析（写错了它会让容器起不来）：放行控制面和网关、镜像站、
     # 模型端点、被测服务的 HTTP 端口；被测机的 Agent 端口不放行。
-    firewall = deploy_firewall()
-    env = Stack(slot=9, pypi_mirror=pypi, github_mirror=github).firewall_env()
-    entries = {(e.host, e.port) for e in firewall.allowlist(env)}
+    deploy = deploy_firewall()
+    env = firewall.allowlist(Stack(slot=9, pypi_mirror=pypi, github_mirror=github))
+    entries = {(e.host, e.port) for e in deploy.allowlist(env)}
     assert {("sfly.internal", 8080), ("sfly.internal", 50051), ("sut", 9000)} <= entries
     assert {("fake-model.internal", 8100), ("host.docker.internal", 18900)} <= entries
     assert pypi.split("/")[2].split(":")[0] in {host for host, _ in entries}

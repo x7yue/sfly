@@ -62,7 +62,7 @@ def test_verify_isolated_passes_when_nothing_is_reachable(fake: FakeDocker) -> N
 
 
 def test_source_hash_changes_with_content_and_is_none_when_missing(tmp_path: Any) -> None:
-    from aeval.env import source_hash
+    from aeval.images import source_hash
 
     (tmp_path / "Dockerfile").write_text("FROM a\n")
     first = source_hash([tmp_path])

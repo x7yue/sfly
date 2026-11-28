@@ -11,7 +11,15 @@ import pytest
 from aeval import cli
 from aeval import docker as d
 from aeval.env import Stack
-from aeval.tasks.cross import SESSION_BUILD, build_warnings, latest_run, node_agent
+from aeval.tasks.cross import (
+    EXPECTED,
+    LOG,
+    SESSION_BUILD,
+    build_warnings,
+    latest_run,
+    node_agent,
+    run_problems,
+)
 from aeval.tasks.registry import TASKS
 
 CROSS = TASKS["cross"]
@@ -117,3 +125,43 @@ def test_only_the_missing_session_build_warning_is_ignored() -> None:
 )
 def test_the_lock_must_be_a_session_build_of_svc_probe(version: str, ok: bool) -> None:
     assert (SESSION_BUILD.match(version) is not None) == ok
+
+
+GOOD_LOCK = "0.1.0+s0123456789abcdef0123456789abcdef.1"
+
+
+def doc(lock: str = GOOD_LOCK, agent: str = "sut-01") -> dict[str, Any]:
+    return {
+        "packages": {"svc-probe": lock},
+        "nodes": [
+            {"id": "inspect_items", "package": "svc-probe", "node": "inspect_items"},
+            {
+                "id": "access_stats",
+                "package": "svc-probe",
+                "node": "access_stats",
+                "agent": agent,
+                "inputs": {"source": "sut-01", "path": LOG},
+            },
+        ],
+        "edges": [{"from": "inspect_items", "to": "access_stats", "kind": "chain"}],
+    }
+
+
+def detail(status: str = "success", agent: str = "sut-01") -> dict[str, Any]:
+    task = {"node_id": "access_stats", "status": "success", "agent": agent, "outputs": EXPECTED}
+    return {"status": status, "chains": [{"tasks": [task]}]}
+
+
+def test_the_run_that_passed_must_be_the_latest_version_with_the_session_build() -> None:
+    listed = {"id": "r", "orchestration_version": 2}
+    assert run_problems(listed, detail(), doc(), 2) == []
+    # 先跑了版本 2，之后又保存了版本 3、没有再跑：最新版本没有跑过。
+    assert any("最新版本没有跑过" in p for p in run_problems(listed, detail(), doc(), 3))
+    # 跑成功的那一版没有锁定会话构建（之后的版本才锁定）：不算。
+    assert any("不是会话构建" in p for p in run_problems(listed, detail(), doc("0.1.0"), 2))
+    assert any("agent" in p for p in run_problems(listed, detail(), doc(agent="dev-root-dev"), 2))
+    assert any("运行 failed" in p for p in run_problems(listed, detail("failed"), doc(), 2))
+    assert any(
+        "在 dev-root-dev" in p for p in run_problems(listed, detail(agent="dev-root-dev"), doc(), 2)
+    )
+    assert run_problems(None, None, None, 2) == ["助手没有运行联调副本"]

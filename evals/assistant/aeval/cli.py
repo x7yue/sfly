@@ -9,12 +9,11 @@ from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
 
-from aeval import bgcheck, ci, e2e, probe, rpcprobe, toolcheck, transcript
+from aeval import bgcheck, ci, e2e, firewall, probe, rpcprobe, toolcheck, transcript
 from aeval import docker as d
 from aeval.env import (
     DATA_HOME,
     DEFAULT_ASSISTANT_IMAGE,
-    DEFAULT_FIREWALL_IMAGE,
     DEFAULT_SERVER_IMAGE,
     DEFAULT_WORKBENCH_IMAGE,
     EVALS_DIR,
@@ -105,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     up.add_argument(
         "--firewall-image",
-        default=DEFAULT_FIREWALL_IMAGE,
+        default=firewall.DEFAULT_IMAGE,
         help="出网名单用的部署工作台镜像，默认按 deploy/workbench 构建",
     )
     up.add_argument(

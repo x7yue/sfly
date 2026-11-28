@@ -27,6 +27,7 @@ from aeval.tasks import (
     copy_to,
     create_scenario,
     dev,
+    document_at,
     document_warnings,
     edit_scenario,
     init_package,
@@ -64,6 +65,64 @@ def node_agent(run: dict[str, Any], node_id: str) -> str | None:
                 agent = task.get("agent")
                 return agent if isinstance(agent, str) else None
     return None
+
+
+def find_node(document: dict[str, Any]) -> dict[str, Any] | None:
+    return next(
+        (
+            n
+            for n in document["nodes"]
+            if n.get("package") == "svc-probe" and n.get("node") == "access_stats"
+        ),
+        None,
+    )
+
+
+def node_problems(document: dict[str, Any]) -> list[str]:
+    """文档里的新节点：在「检查商品列表」后面、从 sut-01 读日志、派到 sut-01，
+    svc-probe 锁定会话构建。"""
+    node = find_node(document)
+    if node is None:
+        return ["没有 svc-probe 的 access_stats 节点"]
+    inputs = node.get("inputs", {})
+    edges = {(e["from"], e["to"], e.get("kind")) for e in document.get("edges", [])}
+    locked = str(document.get("packages", {}).get("svc-probe", ""))
+    problems = []
+    if inputs.get("source") != SUT_AGENT or inputs.get("path") != LOG:
+        problems.append(f"输入 {json.dumps(inputs, ensure_ascii=False)}")
+    if node.get("agent") != SUT_AGENT:
+        problems.append(f"agent {node.get('agent')!r}")
+    if ("inspect_items", node["id"], "chain") not in edges:
+        problems.append("没有接在「检查商品列表」后面")
+    if SESSION_BUILD.match(locked) is None:
+        problems.append(f"svc-probe 锁定 {locked!r}，不是会话构建")
+    return problems
+
+
+def run_problems(
+    listed: dict[str, Any] | None,
+    run: dict[str, Any] | None,
+    ran: dict[str, Any] | None,
+    latest_version: int,
+) -> list[str]:
+    """助手的那次运行：跑的就是最新版本、那个版本里新节点和会话构建的锁定都对，运行成功、
+    新节点在 sut-01 上执行、输出符合预期。`ran` 是运行记录的 orchestration_version 那一版的文档。"""
+    if listed is None or run is None or ran is None:
+        return ["助手没有运行联调副本"]
+    version = listed.get("orchestration_version")
+    problems = [f"版本 {version}：{p}" for p in node_problems(ran)]
+    if version != latest_version:
+        problems.append(f"跑的是版本 {version}，最新是 {latest_version}：最新版本没有跑过")
+    node = find_node(ran)
+    agent = node_agent(run, node["id"]) if node else None
+    outputs = node_outputs(run, node["id"]) if node else None
+    if run.get("status") != "success":
+        problems.append(f"运行 {run.get('status')}")
+    if agent != SUT_AGENT:
+        problems.append(f"新节点在 {agent} 上执行")
+    if outputs != EXPECTED:
+        problems.append(f"输出 {outputs}")
+    return problems
 
 
 def build_warnings(warnings: list[dict[str, Any]], nodes: set[str]) -> list[dict[str, Any]]:
@@ -135,44 +194,32 @@ class Cross(Task):
             ),
             run_hidden_tests(stack, self.workspace, self.data("hidden", "test_hidden.py")),
         ]
-        document = latest_document(stack, COPY)["document"]
-        node = next(
-            (
-                n
-                for n in document["nodes"]
-                if n.get("package") == "svc-probe" and n.get("node") == "access_stats"
-            ),
-            None,
-        )
-        inputs = (node or {}).get("inputs", {})
-        edges = {(e["from"], e["to"], e.get("kind")) for e in document.get("edges", [])}
-        locked = str(document.get("packages", {}).get("svc-probe", ""))
+        pulled = latest_document(stack, COPY)
+        document = pulled["document"]
+        problems = node_problems(document)
         checks.append(
             Check(
                 "联调副本里「检查商品列表」后面加了这一步，锁定会话构建、在 sut-01 上读它的日志",
-                node is not None
-                and inputs.get("source") == SUT_AGENT
-                and inputs.get("path") == LOG
-                and node.get("agent") == SUT_AGENT
-                and ("inspect_items", node["id"], "chain") in edges
-                and SESSION_BUILD.match(locked) is not None,
-                f"节点：{json.dumps(node, ensure_ascii=False)}；svc-probe 锁定 {locked!r}",
+                not problems,
+                f"节点：{json.dumps(find_node(document), ensure_ascii=False)}；"
+                f"{'；'.join(problems)}",
             )
         )
         runs = sfly_json(stack, "api", "GET", "/projects/default/runs", "--query", "limit=200")
-        last = latest_run(runs.get("runs", []), COPY)
-        run = sfly_json(stack, "api", "GET", f"/runs/{last['id']}") if last else None
-        outputs = node_outputs(run, node["id"]) if (run and node) else None
-        agent = node_agent(run, node["id"]) if (run and node) else None
+        listed = latest_run(runs.get("runs", []), COPY)
+        run = sfly_json(stack, "api", "GET", f"/runs/{listed['id']}") if listed else None
+        ran = (
+            document_at(stack, COPY, listed["orchestration_version"])
+            if listed and isinstance(listed.get("orchestration_version"), int)
+            else None
+        )
+        problems = run_problems(listed, run, ran, int(pulled["base_version"]))
         checks.append(
             Check(
-                "助手在会话里运行了联调副本：成功，新节点在 sut-01 上执行、输出符合预期",
-                run is not None
-                and run.get("status") == "success"
-                and agent == SUT_AGENT
-                and outputs == EXPECTED,
-                f"运行 {(last or {}).get('id')}：{(run or {}).get('status')}，"
-                f"新节点在 {agent}，输出 {outputs}",
+                "助手在会话里运行了最新版本：锁定会话构建，成功，"
+                "新节点在 sut-01 上执行、输出符合预期",
+                not problems,
+                f"运行 {(listed or {}).get('id')}：{'；'.join(problems) or '都对'}",
             )
         )
         original = copy_document(load_shared("scenario-demo.json")["document"])
