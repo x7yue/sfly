@@ -41,16 +41,22 @@ export const PresetDescription = z
 export const PRESET_INVALIDATED_WARNING = "preset_invalidated";
 
 /**
- * 预设里的一个预设参数。secret 的值不会返回：`value` 是打码后的 `******`，要沿用它就在修改时写 `{name, keep: true}`
- * （{@link PresetParamInput}），要换掉它就重新给值。
+ * 预设里的一个预设参数。`secret`、`keepable` 都只说**已经存下的这个值**（控制面的判断，ADR 0033；页面、命令行读这两项，
+ * 不自己按声明推）。修改时重新给的值是不是 secret，看入口参数现在的声明，不看这两项。
  */
 export const PresetParamView = z.object({
 	name: z.string(),
 	/**
-	 * 值是不是打码的 secret：最新版本里这个参数声明为 secret，或者它已不在入口参数里
-	 * （原来是不是 secret 无从判断，按 secret 处理）。以最新版本的声明为准，保存之后才变成 secret 的参数同样打码。
+	 * 存下的值是不是 secret：这个值存下时是 secret 的（之后声明改成普通参数、删掉、删掉后以普通参数重新出现都还是），或者最新版本里
+	 * 声明为 secret 的，或者它已不在入口参数里。是 true 时 `value` 是 `******`；用这个预设触发时请求里给它任何值都被拒绝。
 	 */
 	secret: z.boolean(),
+	/**
+	 * 修改时能不能写 `{name, keep: true}` 沿用存下的值：参数还在声明里、按 secret 对待、预设里有值、值不是空的、符合现在的类型。
+	 * 和修改时的检查是同一个判断：是 true 时提交 keep 一定被接受，是 false 时一定被拒绝。为 false 时要么重新给值，
+	 * 要么（参数已不在入口参数里：重新给值也会被拒绝）把它从预设里去掉。
+	 */
+	keepable: z.boolean(),
 	/** 固定的值；secret 时是 `******`。 */
 	value: z.unknown(),
 });
@@ -89,8 +95,9 @@ export const PresetView = z.object({
 
 /**
  * 请求体里的一个预设参数：`{name, value}` 是参数名和固定的值；`{name, keep: true}` 沿用这个预设里这个 secret 参数原来的值
- * （接口不返回 secret 的原值，修改时不重新输入就写它），不能和 `value` 一起给。`keep` 只能用在最新版本里声明为 secret、
- * 并且这个预设里已经有值的参数上（所以新建时不能用）。两项都没有给时 400 `invalid_preset`，指出缺的是 `value`。
+ * （接口不返回 secret 的原值，修改时不重新输入就写它），不能和 `value` 一起给。`keep` 只能用在预设视图里 `keepable` 是 true
+ * 的参数上（所以新建时不能用），沿用的值带着原来的 secret 标记（ADR 0033）。重新给的 `value` 按入口参数现在的声明定是不是
+ * secret：声明是普通参数时，新值按普通参数保存、读取时明文。两项都没有给时 400 `invalid_preset`，指出缺的是 `value`。
  */
 export const PresetParamInput = z.strictObject({
 	/** 入口参数的名称。 */

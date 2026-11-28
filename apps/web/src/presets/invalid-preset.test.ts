@@ -21,11 +21,11 @@ const invalid: PresetView = {
 	name: "压测 A",
 	description: "",
 	params: [
-		{ name: "host", secret: false, value: "10.0.0.8" },
-		{ name: "steps", secret: false, value: "五十" },
-		{ name: "dry_run", secret: false, value: "yes" },
-		{ name: "region", secret: false, value: "cn" },
-		{ name: "zone", secret: false, value: { a: 1 } },
+		{ name: "host", secret: false, keepable: false, value: "10.0.0.8" },
+		{ name: "steps", secret: false, keepable: false, value: "五十" },
+		{ name: "dry_run", secret: false, keepable: false, value: "yes" },
+		{ name: "region", secret: false, keepable: false, value: "cn" },
+		{ name: "zone", secret: false, keepable: false, value: { a: 1 } },
 	],
 	status: "invalid",
 	problems: [
