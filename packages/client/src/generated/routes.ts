@@ -22,7 +22,9 @@ import type {
 	FeishuBotView,
 	FeishuTestResult,
 	FeishuWebhookUrl,
+	FocusEditView,
 	FocusItemInput,
+	FocusItemView,
 	ListOrchestrationsQuery,
 	LogChunk,
 	LogPage,
@@ -66,6 +68,7 @@ import type {
 	RunMetricCatalog,
 	RunMetricSummary,
 	RunNotificationChanges,
+	RunNotificationSettings,
 	RunReport,
 	RunSummary,
 	RunView,
@@ -73,6 +76,7 @@ import type {
 	SavedVersionView,
 	SendMessageBody,
 	SendMessageResult,
+	SessionBuildListResponse,
 	SessionDetailQuery,
 	SessionDetailResponse,
 	SessionEventsQuery,
@@ -93,6 +97,7 @@ import type {
 	TurnLimit,
 	TurnOutcome,
 	TurnQueuedEvent,
+	UpdateSessionBody,
 	VersionCheckView,
 	VersionSummaryView,
 } from "./types.js";
@@ -815,7 +820,40 @@ export interface Api {
 					focus_items?: FocusItemInput[];
 				};
 			},
-			OrchestrationView
+			{
+				id: string;
+				name: string;
+				description: string;
+				/** 最新版本号；0 表示还没有保存过版本。 */
+				head_version: number;
+				created_at: Timestamp;
+				/** 归档时间；没有归档时为 null。 */
+				archived_at: Timestamp | null;
+				/**
+				 * 建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；
+				 * 命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。
+				 */
+				session_id: string | null;
+				/** 运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。 */
+				run_notification: RunNotificationSettings;
+				/**
+				 * 正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。
+				 * 由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。
+				 */
+				editing_sessions: SessionRef[];
+				/** 关注项，按作者设定的顺序；每项带它在最新版本里的状态。场景列表不带这个字段。 */
+				focus_items: FocusItemView[];
+				/** 关注项最后一次修改；从没改过（也没有复制过关注项）时为 null。 */
+				focus_edit: FocusEditView | null;
+				/**
+				 * 修改以后的运行通知设置的问题，只提示、不阻止保存（#501）：要发给的机器人不是这个项目里登记的时，
+				 * 一条 `run_notification_bot_not_registered`。触发前的预检在 `warnings` 里给同一条，不阻断触发。
+				 */
+				warnings: {
+					code: string;
+					message: string;
+				}[];
+			}
 		>;
 		/**
 		 * `POST /orchestrations/:id/copy`
@@ -1113,7 +1151,11 @@ export interface Api {
 				packages: Record<string, string>;
 				/** 最新版本引用的 Agent、在线状态与是否在准备环境，默认 Agent 在前；没有版本时为空。 */
 				agents: PreflightAgent[];
-				/** 场景的运行预设，按名称排序（与 presetsApi.list 相同），`status` 对照这次检查用的最新版本。 */
+				/**
+				 * 场景的运行预设，按名称排序（与 presetsApi.list 相同），`status` 对照这次检查用的最新版本。
+				 * 读预检的是不解析 secret 参数的会话（没勾选「联调时可以使用项目密钥」）时，按它触发时实际用的值给出：预设里按 secret 对待的值
+				 * 不列出、不固定（请求里可以给它值），`status` 也按去掉之后的值。
+				 */
 				presets: PresetView[];
 			}
 		>;
@@ -1142,6 +1184,9 @@ export interface Api {
 		 * 之后修改预设不影响这次运行。`params` 里给 secret 预设参数传了任何值（即使和预设相同，以免调用方猜测原值），或给其他预设参数传了不同的值
 		 * （按 JSON 深比较）时 400 `preset_param_locked`（details 是 `{ param, preset }`：参数名和预设名），其他预设参数传相同的值照常触发。预设不存在或不属于这个场景时 404 `preset_not_found`；预设已失效（对照最新版本，见 PresetView 的 `status`）
 		 * 时 409 `preset_invalid`（details 是问题清单，每项 `{ param, reason }`），不产生运行。
+		 *
+		 * 会话令牌触发、会话没勾选「联调时可以使用项目密钥」时不解析 secret 参数（#497）：场景里的默认值、预设里的 secret 值、传给子流程 secret 参数的
+		 * 常量都当作没有提供（预设里的 secret 参数因此可以在 `params` 里给值），缺了必填的 400 `secret_params_withheld`（details 是每个参数一句说明）。
 		 */
 		trigger: Endpoint<
 			{
@@ -1263,6 +1308,21 @@ export interface Api {
 				query?: SessionDetailQuery;
 			},
 			SessionDetailResponse
+		>;
+		/**
+		 * `PATCH /sessions/:id`
+		 *
+		 * 改会话的「联调时可以使用项目密钥」（#497）：只影响之后触发的运行。会话的写要「凭据是人」（ADR 0032），会话令牌、项目令牌都是 403。
+		 * 已结束的会话也可以改（不影响任何东西）。
+		 */
+		update: Endpoint<
+			{
+				params: {
+					id: string;
+				};
+				body: UpdateSessionBody;
+			},
+			SessionView
 		>;
 		/**
 		 * `GET /sessions/:id/events`
@@ -1388,6 +1448,8 @@ export interface Api {
 					turn: number;
 					run_id: string;
 					scenario_name: string;
+					/** 这次运行不解析 secret 参数（会话没勾选「联调时可以使用项目密钥」，#497）；成果栏据此标出哪些运行用了密钥。#497 之前的记录没有。 */
+					secrets_withheld?: boolean;
 					seq: number;
 					at: Timestamp;
 				};
@@ -1469,6 +1531,21 @@ export interface Api {
 				};
 			},
 			SessionView
+		>;
+	};
+	sessionBuilds: {
+		/**
+		 * `GET /sessions/:id/builds`
+		 *
+		 * 这个会话登记的会话构建（已经回收的不在里面）。会话令牌只能列出自己的会话的。
+		 */
+		list: Endpoint<
+			{
+				params: {
+					id: string;
+				};
+			},
+			SessionBuildListResponse
 		>;
 	};
 	system: {
@@ -1577,11 +1654,15 @@ export const routes = {
 		list: { method: "GET", path: "/projects/:project/sessions", kind: "endpoint" },
 		create: { method: "POST", path: "/projects/:project/sessions", kind: "endpoint" },
 		get: { method: "GET", path: "/sessions/:id", kind: "endpoint" },
+		update: { method: "PATCH", path: "/sessions/:id", kind: "endpoint" },
 		events: { method: "GET", path: "/sessions/:id/events", kind: "stream" },
 		message: { method: "POST", path: "/sessions/:id/messages", kind: "endpoint" },
 		stop: { method: "POST", path: "/sessions/:id/stop", kind: "endpoint" },
 		grants: { method: "PUT", path: "/sessions/:id/grants", kind: "endpoint" },
 		end: { method: "POST", path: "/sessions/:id/end", kind: "endpoint" },
+	},
+	sessionBuilds: {
+		list: { method: "GET", path: "/sessions/:id/builds", kind: "endpoint" },
 	},
 	system: {
 		health: { method: "GET", path: "/health", kind: "endpoint" },

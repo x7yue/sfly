@@ -260,6 +260,30 @@ export const SESSION = {
 	ready: (workbench: string | null) =>
 		workbench === null ? "可以用" : `可以用 · 工作台 ${workbench} 在线`,
 	notReady: "现在不能用：",
+	/**
+	 * 工作台够得着项目外 Agent 的能力端口（#498，就绪状态的 `exposure`）：哪几台、什么地址，该找谁做什么，隔离做到哪一层
+	 * （ADR 0029「隔离做到哪一层」）。不挡着用助手。
+	 */
+	exposure: {
+		title: "工作台连得到项目外 Agent 的能力端口：",
+		agent: (agent: string, address: string) => `${agent}（${address}）`,
+		hint: "出网名单没有挡住它们，工作台上模型的命令能读写这些 Agent 的文件、执行命令。请部署者把它们从出网名单（SFLY_WORKBENCH_EGRESS）里去掉，或检查网络。",
+		isolation:
+			"机器层面的项目隔离还没有做到：Agent 的能力端口没有认证，现在靠工作台的出网名单挡住（部署文档「助手和工作台」）。",
+		/** 没测成的项目外 Agent 只给个数：名字和地址是别的项目的。 */
+		unmeasured: (count: number) => `另有 ${count} 台项目外的 Agent 没测成（不算连不通）。`,
+		/**
+		 * 最近一轮整个没测成：`noProbe` 是没有给这台工作台配置探测地址（SFLY_FIREWALL_PROBES），否则是探测服务连不上；
+		 * `last` 是上次测成的时间。
+		 */
+		failed: (at: string, noProbe: boolean, last: string | null) =>
+			`${at} 那一轮没测成工作台够不够得着项目外的 Agent（` +
+			(noProbe
+				? "没有给这台工作台配置出网名单的探测地址 SFLY_FIREWALL_PROBES"
+				: "出网名单容器上的探测服务连不上") +
+			"，请部署者检查）" +
+			(last === null ? "，之前也没有测成过。" : `，上面是 ${last} 测成的结果。`),
+	},
 	workbenchOffline: (workbench: string) => `工作台 ${workbench} 不在线`,
 	/**
 	 * 就绪状态里每一种问题后面写该找谁、做什么（和控制面给的「缺什么」那句分开写：「缺什么」带着具体的变量名、哪一台，由控制面写；
@@ -1026,6 +1050,9 @@ export const MESSAGE = {
 	noData: MESSAGE_NO_DATA,
 	/** 运行监控详情的图表：缩放到的时间段里没有点。 */
 	noDataInRange: "所选时间段内无数据",
+	/** 有点，但都不在这次尝试的时段里（#389）：`range` 是数据桶的范围。 */
+	clockOffset: (range: string) =>
+		`这台 Agent 的时间换算可能有偏差：数据桶范围 ${range}（控制面时间）`,
 	/** 尝试已经结束，一个点都没有上报。 */
 	noDataEnded: "这次尝试没有上报数据",
 	/** 没有节点处于执行中：运行监控的概览。 */
@@ -1037,6 +1064,9 @@ export const MESSAGE = {
 	/** secret 参数的值太多的运行（`RunView.secrets_oversize`）：为什么这次运行里看到的内容全是掩码（#657）。运行抽屉的摘要和运行监控页都写它。不含任何值。 */
 	secretsOversize:
 		"这次运行的 secret 参数的值太多或太长，控制面认不出每一处出现，这次运行里日志、动作、输入输出、错误信息的内容整段显示为 ******。缩短或减少 secret 参数的值之后重新运行。",
+	/** 运行清理之后才到达、被丢弃的上报（`RunView.late_reports_dropped`，#505）：运行抽屉的摘要和运行监控页都写它。 */
+	lateReportsDropped: (count: number) =>
+		`有 ${count} 条上报在运行清理后到达，已丢弃（运行结束、每次尝试都离开了 Agent 之后，迟到的日志、进度、动作、通知不再保存）。`,
 	/** 运行监控的详情（图表工作区）和概览：运行的指标已过保留期。 */
 	metricsExpired: "这次运行的指标数据已超过保留期，已被清理。",
 	/** 运行监控的日志页签和概览的「其他警告与错误」：运行的日志已过保留期。 */

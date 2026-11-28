@@ -1,4 +1,3 @@
-// biome-ignore-all lint/suspicious/noTemplateCurlyInString: 清单里的表达式是源码里的原文（含 `${…}` 的模板字符串），不是想写模板
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -146,7 +145,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 				wrapped: [
 					"logs.error",
 					'a.agent ?? "控制面"',
-					"ERROR_KIND_LABEL[a.error.kind] ?? a.error.kind",
+					"ERROR_KIND_LABEL[a.error.kind as ErrorKind] ?? a.error.kind",
 					"a.error.kind",
 					'error.message || "（没有错误信息）"',
 					"a.error.location",
@@ -344,6 +343,10 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			// 成果栏的场景名（版本链接的提示用 `untrustedPlain`）和提交里的文件路径；运行卡片里的场景名、失败的节点和原因（#551）。
 			"sessions/ResultsPanel.tsx": { wrapped: ["commit.diff", "scenario.name"], truncate: 2 },
 			"sessions/SessionRunCard.tsx": { wrapped: ["scenarioName", "failure"], truncate: 2 },
+			// 探测到的项目外 Agent 的名字和地址（Agent 自己上报的）。
+			"sessions/ExposureLine.tsx": {
+				wrapped: ["SESSION.exposure.agent(item.agent, item.address)"],
+			},
 			"sessions/ReadinessLine.tsx": {
 				wrapped: ["SESSION.ready(readiness.workbench)", "item.what"],
 			},

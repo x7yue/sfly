@@ -247,10 +247,17 @@ export interface AgentView {
 	/** 本次连接还没有安装过节点包时为 null。 */
 	install: InstallProgressView | null;
 	dev_packages: DevPackageView[];
-	/** 按派发顺序排列；长度即占用的槽位数。 */
+	/** 按派发顺序排列；只列读者项目里的，占用的槽位数是它的长度加上 `other_project_running`。 */
 	running_tasks: RunningTaskView[];
 	/** 在等这台 Agent 的任务，按排队顺序（也是派发顺序）。 */
 	queued_tasks: QueuedTaskView[];
+	/**
+	 * 别的项目的运行占着这台 Agent 的槽位数（#500）：`running_tasks` 只列读者项目里的，占用的槽位数是两者之和。
+	 * 不给别的项目的场景、运行、节点、任务。派发只用场景所在项目的 Agent，正常情况下是 0。
+	 */
+	other_project_running: number;
+	/** 别的项目的运行在等这台 Agent 的任务数（`queued_tasks` 只列读者项目里的）。 */
+	other_project_queued: number;
 	/**
 	 * Agent 版本与控制面版本（列表响应的 control_plane_version）不一致：控制面不给它派新任务（ADR 0014），
 	 * 它手上的任务照常跑完。按最近一次连接上报的版本判断。
@@ -582,11 +589,12 @@ export interface CountOnlyPeriod {
 
 /**
  * `POST /projects/:project/sessions`：新建会话，`text` 是它的第一句话，作为第一轮；`grants` 是勾选（`SessionGrantsInput`），
- * 和建会话在同一个事务里写下，核对不过时什么都不建。
+ * 和建会话在同一个事务里写下，核对不过时什么都不建；`use_project_secrets` 是「联调时可以使用项目密钥」（#497，不写是 false）。
  */
 export interface CreateSessionBody {
 	text: SessionMessageText;
 	grants?: SessionGrantsInput;
+	use_project_secrets?: boolean;
 }
 
 /**
@@ -983,6 +991,19 @@ export interface ErrorView {
 	location: string | null;
 }
 
+/**
+ * 工作台够得着的项目外 Agent（#498，ADR 0029「隔离做到哪一层」）：控制面定期请部署者为这台工作台配置的探测服务（出网名单容器上的，
+ * `SFLY_FIREWALL_PROBES`）只试连接别的项目里在线 Agent 的能力端口（不调用）。`agents` 是连得通的（出网名单没有挡住它：
+ * 工作台上模型的命令能读写那台 Agent 的文件、执行命令），`unmeasured` 是没测成的个数（不算连不通；不列名字和地址，
+ * 那是别的项目的 Agent），`checked_at` 是这些结果测成的时间（还没测成过为 null）。`failed_at` 不为 null 时最近一轮整个没测成，
+ * `failure` 是原因：`no_probe` 没有给这台工作台配置探测地址，`probe_failed` 探测服务连不上或回应不对；`agents`、`unmeasured`
+ * 仍是 `checked_at` 那一轮的。只是告警，不影响 `ready`。
+ */
+export interface ExposedAgent {
+	agent: string;
+	address: string;
+}
+
 /** 机器人名称：去掉首尾空白后 1 到 `FEISHU_BOT_NAME_MAX` 个字符。 */
 export type FeishuBotName = string;
 
@@ -1199,6 +1220,7 @@ export interface InstallProgressView {
 	package: string;
 	version: string;
 	state: "installing" | "installed" | "failed";
+	/** 为哪个任务安装的；不为任务装的为空字符串。确认不了是读者项目里的任务时它和 package、version 都是空字符串，只给 state（#500）。 */
 	task_id: string;
 }
 
@@ -1750,6 +1772,16 @@ export interface PackageNodeInput {
 
 export interface PackageSummary {
 	name: string;
+	/**
+	 * 在公共项目里（平台维护的标准节点包，任何项目都能用，只有平台管理员能发布，#501）；false 是本项目发布的。
+	 * 公共项目和别的项目之间不能同名，所以一个包的版本都在同一边。
+	 */
+	public: boolean;
+	/**
+	 * 最新版本（#434）：按版本号比较，不是发布时间（先发 1.10.0 再发 1.9.1，最新的是 1.10.0）；预发布版本排在同号正式版之前，
+	 * 版本号相等（`1.0` 和 `1.0.0`）时取字符串排在后面的。比较规则只在 `@sfly/orchestration` 的 `newestVersion`，画布和命令行读这个字段。
+	 */
+	latest_version: string;
 	/** 按发布时间从新到旧。 */
 	versions: PackageVersionSummary[];
 }
@@ -1936,6 +1968,8 @@ export type PersistedSessionEvent = {
 	turn: number;
 	run_id: string;
 	scenario_name: string;
+	/** 这次运行不解析 secret 参数（会话没勾选「联调时可以使用项目密钥」，#497）；成果栏据此标出哪些运行用了密钥。#497 之前的记录没有。 */
+	secrets_withheld?: boolean;
 	seq: number;
 	at: Timestamp;
 } | {
@@ -2047,8 +2081,9 @@ export type PresetName = string;
 
 /**
  * 请求体里的一个预设参数：`{name, value}` 是参数名和固定的值；`{name, keep: true}` 沿用这个预设里这个 secret 参数原来的值
- * （接口不返回 secret 的原值，修改时不重新输入就写它），不能和 `value` 一起给。`keep` 只能用在最新版本里声明为 secret、
- * 并且这个预设里已经有值的参数上（所以新建时不能用）。两项都没有给时 400 `invalid_preset`，指出缺的是 `value`。
+ * （接口不返回 secret 的原值，修改时不重新输入就写它），不能和 `value` 一起给。`keep` 只能用在预设视图里 `keepable` 是 true
+ * 的参数上（所以新建时不能用），沿用的值带着原来的 secret 标记（ADR 0033）。重新给的 `value` 按入口参数现在的声明定是不是
+ * secret：声明是普通参数时，新值按普通参数保存、读取时明文。两项都没有给时 400 `invalid_preset`，指出缺的是 `value`。
  */
 export interface PresetParamInput {
 	/** 入口参数的名称。 */
@@ -2060,16 +2095,22 @@ export interface PresetParamInput {
 }
 
 /**
- * 预设里的一个预设参数。secret 的值不会返回：`value` 是打码后的 `******`，要沿用它就在修改时写 `{name, keep: true}`
- * （`PresetParamInput`），要换掉它就重新给值。
+ * 预设里的一个预设参数。`secret`、`keepable` 都只说**已经存下的这个值**（控制面的判断，ADR 0033；页面、命令行读这两项，
+ * 不自己按声明推）。修改时重新给的值是不是 secret，看入口参数现在的声明，不看这两项。
  */
 export interface PresetParamView {
 	name: string;
 	/**
-	 * 值是不是打码的 secret：最新版本里这个参数声明为 secret，或者它已不在入口参数里
-	 * （原来是不是 secret 无从判断，按 secret 处理）。以最新版本的声明为准，保存之后才变成 secret 的参数同样打码。
+	 * 存下的值是不是 secret：这个值存下时是 secret 的（之后声明改成普通参数、删掉、删掉后以普通参数重新出现都还是），或者最新版本里
+	 * 声明为 secret 的，或者它已不在入口参数里。是 true 时 `value` 是 `******`；用这个预设触发时请求里给它任何值都被拒绝。
 	 */
 	secret: boolean;
+	/**
+	 * 修改时能不能写 `{name, keep: true}` 沿用存下的值：参数还在声明里、按 secret 对待、预设里有值、值不是空的、符合现在的类型。
+	 * 和修改时的检查是同一个判断：是 true 时提交 keep 一定被接受，是 false 时一定被拒绝。为 false 时要么重新给值，
+	 * 要么（参数已不在入口参数里：重新给值也会被拒绝）把它从预设里去掉。
+	 */
+	keepable: boolean;
 	/** 固定的值；secret 时是 `******`。 */
 	value: unknown;
 }
@@ -2186,6 +2227,8 @@ export interface Readiness {
 	ready: boolean;
 	problems: ReadinessProblem[];
 	workbench: string | null;
+	/** 当前连接上的工作台最近一次探测的结果；还没有（控制面刚启动、工作台不在线或刚换了连接、没有开助手）时为 null。 */
+	exposure: WorkbenchExposure | null;
 }
 
 /** 助手此刻不能用的一个原因：种类加一句给人看的话。 */
@@ -2704,6 +2747,8 @@ export interface RunReport {
 	 * 旧版本的控制面没有这个字段，读不到时当作 false。
 	 */
 	secrets_oversize?: boolean;
+	/** 运行清理之后到达、被丢弃的上报条数（#505）。和运行视图（`RunView`）的同名字段一样；读不到时当作 0。 */
+	late_reports_dropped?: number;
 }
 
 /** 有异常的关注项：关注项读数（`GET /runs/:id/focus`）里的一项，只留下认出它是哪一项、最新值和异常的字段。 */
@@ -2931,6 +2976,16 @@ export interface RunView {
 	 * 缩短或减少 secret 参数的值之后重新运行。旧版本的控制面没有这个字段，读不到时当作 false。
 	 */
 	secrets_oversize?: boolean;
+	/**
+	 * 会话令牌触发、会话没勾选「联调时可以使用项目密钥」的运行（#497）：secret 参数不解析，场景里的默认值、运行预设里的值都当作没有提供，
+	 * 只用触发请求里给的值。在触发时定下，之后改勾选不影响这次运行。旧版本的控制面没有这个字段，读不到时当作 false。
+	 */
+	secrets_withheld?: boolean;
+	/**
+	 * 运行的加密副本删除之后（运行结束、每次尝试都离开了 Agent 之手，#505）才到达、被丢弃的上报条数（日志、进度、动作、通知、指标、结果，
+	 * 每条消息算一条）。旧版本的控制面没有这个字段，读不到时当作 0。
+	 */
+	late_reports_dropped?: number;
 	/** 按深度、开始时间排序。 */
 	chains: ChainRunView[];
 }
@@ -3015,6 +3070,20 @@ export interface SendMessageResult {
 	seq: number;
 }
 
+export interface SessionBuildListResponse {
+	/** 按登记时间从新到旧。 */
+	builds: SessionBuildView[];
+}
+
+/** 一个会话构建。 */
+export interface SessionBuildView {
+	name: string;
+	version: string;
+	sha256: string;
+	size: number;
+	registered_at: Timestamp;
+}
+
 /** `GET /sessions/:id` 的 query：`before` 是序号，取比它小的事件（往前翻页）。 */
 export interface SessionDetailQuery {
 	before?: number;
@@ -3034,6 +3103,11 @@ export interface SessionDetailResponse {
 	last_activity_at: Timestamp;
 	queue_position: number | null;
 	last_turn_outcome: TurnOutcome | null;
+	/**
+	 * 「联调时可以使用项目密钥」（#497）：没勾选时，会话令牌触发的运行不解析 secret 参数（场景里的默认值、运行预设里的值当作没有提供）。
+	 * 人建会话时勾选、在会话页改；会话令牌改不了。
+	 */
+	use_project_secrets: boolean;
 	project: string;
 	readiness: Readiness;
 	waiting_for: WaitingFor | null;
@@ -3100,6 +3174,11 @@ export interface SessionListItem {
 	last_activity_at: Timestamp;
 	queue_position: number | null;
 	last_turn_outcome: TurnOutcome | null;
+	/**
+	 * 「联调时可以使用项目密钥」（#497）：没勾选时，会话令牌触发的运行不解析 secret 参数（场景里的默认值、运行预设里的值当作没有提供）。
+	 * 人建会话时勾选、在会话页改；会话令牌改不了。
+	 */
+	use_project_secrets: boolean;
 }
 
 /**
@@ -3153,6 +3232,11 @@ export interface SessionView {
 	last_activity_at: Timestamp;
 	queue_position: number | null;
 	last_turn_outcome: TurnOutcome | null;
+	/**
+	 * 「联调时可以使用项目密钥」（#497）：没勾选时，会话令牌触发的运行不解析 secret 参数（场景里的默认值、运行预设里的值当作没有提供）。
+	 * 人建会话时勾选、在会话页改；会话令牌改不了。
+	 */
+	use_project_secrets: boolean;
 	project: string;
 	readiness: Readiness;
 	waiting_for: WaitingFor | null;
@@ -3428,6 +3512,11 @@ export interface TurnQueuedEvent {
 	waiting_for: WaitingFor | null;
 }
 
+/** `PATCH /sessions/:id`：改「联调时可以使用项目密钥」（#497）。 */
+export interface UpdateSessionBody {
+	use_project_secrets: boolean;
+}
+
 /** 检查的结果：带标记的警告，和保存之后相对最新版本的差异。保存带 `strict` 被拒绝时，错误的 details 也是它。 */
 export interface VersionCheckView {
 	/** 和保存时相同的警告，每条带 `existing`。 */
@@ -3452,4 +3541,12 @@ export interface WaitingFor {
 	session_id: SessionId;
 	title: string;
 	created_by: string;
+}
+
+export interface WorkbenchExposure {
+	checked_at: Timestamp | null;
+	agents: ExposedAgent[];
+	unmeasured: number;
+	failed_at: Timestamp | null;
+	failure: "no_probe" | "probe_failed" | null;
 }

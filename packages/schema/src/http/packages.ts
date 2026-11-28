@@ -41,6 +41,16 @@ export const PackageVersionSummary = z.object({
 
 export const PackageSummary = z.object({
 	name: z.string(),
+	/**
+	 * 在公共项目里（平台维护的标准节点包，任何项目都能用，只有平台管理员能发布，#501）；false 是本项目发布的。
+	 * 公共项目和别的项目之间不能同名，所以一个包的版本都在同一边。
+	 */
+	public: z.boolean(),
+	/**
+	 * 最新版本（#434）：按版本号比较，不是发布时间（先发 1.10.0 再发 1.9.1，最新的是 1.10.0）；预发布版本排在同号正式版之前，
+	 * 版本号相等（`1.0` 和 `1.0.0`）时取字符串排在后面的。比较规则只在 `@sfly/orchestration` 的 `newestVersion`，画布和命令行读这个字段。
+	 */
+	latest_version: z.string(),
 	/** 按发布时间从新到旧。 */
 	versions: z.array(PackageVersionSummary),
 });
@@ -108,7 +118,8 @@ export const packagesApi = {
 	}),
 	/**
 	 * 发布：请求体是 .sflypkg 原始字节（application/octet-stream，不在契约里），返回 201；
-	 * 其他 content-type 返回 415，元信息不合法 400 `invalid_package`，`包名@版本` 已存在 409 `conflict`。
+	 * 其他 content-type 返回 415，元信息不合法 400 `invalid_package`，`包名@版本` 已存在 409 `conflict`，
+	 * 名字在公共项目和别的项目之间重了 409 `package_name_taken`（#501，要换名字，换版本号也不行）。
 	 * 发布到路径里的项目；发布到公共项目（`/projects/public/packages`）只有平台管理员能这样做，别的凭据 403、不带凭据 401。
 	 */
 	publish: endpoint({

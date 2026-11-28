@@ -79,6 +79,10 @@ const WRITE_ROUTES: Record<string, Scope | null> = {
 	"POST /sessions/:id/end": "edit",
 	// 改会话的勾选（#495）：同样是会话的写，只有人能做；勾的东西要的范围由处理函数另外核对（勾场景要编辑，勾 Agent、机器人要运行）
 	"PUT /sessions/:id/grants": "edit",
+	// 改会话的「联调时可以使用项目密钥」（会话，写）→ 编辑，凭据是人（#497）
+	"PATCH /sessions/:id": "edit",
+	// 登记会话构建（会话，写，creates: session_build）：会话只被读，新建的是会话构建 → 会话构建（ADR 0029 范围表，#795）
+	"POST /sessions/:id/builds": "session_build",
 };
 
 /**
@@ -185,7 +189,8 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 		}
 		// 只读不受影响。
 		expect(writeNeedsPerson({ effect: "read", resource: { kind: "session" } })).toBe(false);
-		// 契约里恰好是会话的写接口（建会话在 /projects/:project/sessions，改勾选 #495）、项目令牌的签发和吊销、登记工作台、开发 Agent 的注册和吊销。
+		// 契约里恰好是会话的写接口（建会话在 /projects/:project/sessions，改「联调时可以使用项目密钥」，改勾选 #495）、项目令牌的签发和吊销、
+		// 登记工作台、开发 Agent 的注册和吊销。
 		expect(
 			httpContract
 				.filter((def) => def.effect === "write" && writeNeedsPerson(def))
@@ -194,6 +199,7 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 		).toEqual([
 			"DELETE /projects/:project/dev-agents/:name",
 			"DELETE /projects/:project/tokens/:id",
+			"PATCH /sessions/:id",
 			"POST /projects/:project/dev-agents",
 			"POST /projects/:project/sessions",
 			"POST /projects/:project/tokens",
@@ -216,9 +222,11 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 		]);
 	});
 
-	it("作用在 humanOnly 的类别上、或新建出的是它，任何一个都算（不能靠写成别的 creates 绕过）", () => {
-		expect(writeNeedsPerson(writeOf("session", "scenario"))).toBe(true);
+	it("看写落在哪一类上（和范围同一个取法）：声明了 creates 的看 creates，定位到的那个只被读（#795，ADR 0029「一处检查」）", () => {
 		expect(writeNeedsPerson(writeOf("scenario", "session"))).toBe(true);
+		// 登记会话构建：定位到会话（只读它），新建的是会话构建，会话令牌能做。
+		expect(writeNeedsPerson(writeOf("session", "session_build"))).toBe(false);
+		expect(writeNeedsPerson(writeOf("session", "scenario"))).toBe(false);
 		expect(writeNeedsPerson(writeOf("scenario", "run"))).toBe(false);
 	});
 

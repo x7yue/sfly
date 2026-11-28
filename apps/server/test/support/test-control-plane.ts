@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { rm } from "node:fs/promises";
+import { resolve } from "node:path";
 import pg from "pg";
 import { Agent } from "undici";
 import packageJson from "../../package.json" with { type: "json" };
@@ -16,7 +15,9 @@ import { DEFAULT_PROJECT } from "../../src/projects/project-id.js";
 import { TestUsers } from "./credentials.js";
 import { registerCredentialIssuer } from "./fake-agent.js";
 import { ManualClock } from "./manual-clock.js";
+import { prepareVaultTables } from "./migrations.js";
 import { registerCliCredentials } from "./sfly-cli.js";
+import { makeTempDir } from "./temp-dir.js";
 import { createTestDatabase, type TestDatabase } from "./test-database.js";
 
 // 控制面的测试和端到端测试都经这里启动控制面。Node 低于 .node-version 时，undici 与 Node 自带的 fetch 不兼容，
@@ -127,6 +128,9 @@ export async function startTestControlPlane(
 		| "assistantEventsIdleMs"
 		| "assistantCommandTimeoutMs"
 		| "sessionSweepIntervalMs"
+		| "exposureSweepIntervalMs"
+		| "workbenchProbe"
+		| "workbenchProbes"
 		| "onSessionEnded"
 		| "initialAdmin"
 		| "loginIdleMs"
@@ -147,9 +151,10 @@ export async function startTestControlPlane(
 	let migrationsDir = options.migrationsDir;
 	const clock = options.clock ?? new ManualClock();
 	const database = await createTestDatabase("sfly_test", { template: options.template });
-	const dataDir = await mkdtemp(join(tmpdir(), "sfly-test-"));
-	const start = (ports = { http: 0, grpc: 0 }) =>
-		startControlPlane({
+	const dataDir = await makeTempDir("sfly-test-");
+	const start = async (ports = { http: 0, grpc: 0 }) => {
+		await prepareVaultTables(database.url, migrationsDir);
+		return startControlPlane({
 			databaseUrl: database.url,
 			dataDir,
 			clock,
@@ -187,6 +192,11 @@ export async function startTestControlPlane(
 			// 兜底收拾「一直在做」的会话（超过 30 分钟没有持久事件）：测试里默认不扫（用例里手动推进时钟、直接写库造会话，
 			// 不该被它收拾掉），要测它的用例自己传间隔。
 			sessionSweepIntervalMs: options.sessionSweepIntervalMs ?? 3_600_000,
+			exposureSweepIntervalMs: options.exposureSweepIntervalMs ?? 3_600_000,
+			// 测试里不去连真的探测服务：默认一台也连不通，要测探测的用例自己传。
+			workbenchProbes: options.workbenchProbes,
+			workbenchProbe:
+				options.workbenchProbe ?? (async (_host, targets) => targets.map(() => "closed" as const)),
 			onSessionEnded: options.onSessionEnded,
 			// 停止之后等助手服务带回结局的宽限：测试里短一点（要测它的用例自己传）。
 			sessionStopGraceMs:
@@ -214,6 +224,7 @@ export async function startTestControlPlane(
 			http: { host: "127.0.0.1", port: ports.http },
 			grpc: { host: "127.0.0.1", port: ports.grpc },
 		});
+	};
 
 	const users = new TestUsers(database.url);
 	// 用旧的迁移目录起的控制面（升级测试）：库里还没有用户和令牌的表，或者是旧的样子，默认凭据建不出来；换回源码里的迁移

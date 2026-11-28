@@ -1,7 +1,6 @@
 // 切入点 A：指标上报与存储（#29）。假 Agent 经 gRPC 上报 MetricBatch，
 // 通过运行的指标摘要接口 `GET /runs/:id/metrics/summary` 观察。
-import { cp as copy, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { cp as copy, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type MetricSummary, metricsApi, type RunMetricSummary } from "@sfly/schema";
 import pg from "pg";
@@ -14,6 +13,7 @@ import { type AssignedTask, agentClock, FakeAgent, type HelloInit } from "./supp
 import type { ManualClock } from "./support/manual-clock.js";
 import { appendStartupStubs, dropStartupStubs } from "./support/migrations.js";
 import { publishPackage } from "./support/package-archive.js";
+import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 /** 2026-01-01T00:00:00Z 之后第 s 秒（Unix 秒）。 */
@@ -57,6 +57,19 @@ describe("指标上报与存储", () => {
 
 	const connect = async (name = "agent-a", devPackages: HelloInit["devPackages"] = []) => {
 		const agent = await FakeAgent.connect(cp.grpcUrl, { name, devPackages }, { clock: cp.clock });
+		agents.push(agent);
+		return agent;
+	};
+	/** 控制面重启之后重连：Hello 里列出手上的任务（不列出就是离开了 Agent 之手，之后的上报丢弃，#505）。 */
+	const reconnect = async (task: AssignedTask) => {
+		const agent = await FakeAgent.connect(
+			cp.grpcUrl,
+			{
+				name: "agent-a",
+				runningTasks: [{ taskId: task.taskId, attempt: task.attempt, started: true }],
+			},
+			{ clock: cp.clock },
+		);
 		agents.push(agent);
 		return agent;
 	};
@@ -224,7 +237,7 @@ describe("指标上报与存储", () => {
 		await agent.disconnect();
 		agents.splice(0);
 		await cp.restart();
-		const again = await connect();
+		const again = await reconnect(task);
 		again.metrics(task, [conn("a", 2, 98), conn("b", 2, 6), conn("a", 3, 30)]);
 		await again.succeed(task);
 
@@ -284,7 +297,7 @@ describe("指标上报与存储", () => {
 			series_capped: true,
 			dropped_points: 2,
 		});
-		const again = await connect();
+		const again = await reconnect(task);
 		again.metrics(task, [conn("h0", 2, 20), conn("h999", 2, 1), ["requests", at(2), 5]]);
 		await again.succeed(task);
 
@@ -370,7 +383,7 @@ describe("指标上报与存储", () => {
 		await cp.restart();
 		expect((await metricsOf(runId)).tps).toMatchObject({ points: 2, last: 20 });
 
-		const again = await connect();
+		const again = await reconnect(task);
 		again.metrics(task, [
 			["tps", at(2), 99],
 			["tps", at(3), 30],
@@ -511,6 +524,8 @@ const STATEMENT_BREAKPOINT = "--> statement-breakpoint";
 
 /** 0012 之后的迁移加在当前代码会读写的表上的列：表名、列名、类型。 */
 const LATER_COLUMNS: [string, string, string][] = [
+	["runs", "secrets_withheld", "boolean DEFAULT false NOT NULL"],
+	["node_packages", "session_id", "uuid"],
 	["tasks", "metric_series_capped", "boolean DEFAULT false NOT NULL"],
 	["agents", "clock_offset_ms", "bigint"],
 	["agents", "clock_offset_measured_at", "timestamp with time zone"],
@@ -527,6 +542,12 @@ const LATER_COLUMNS: [string, string, string][] = [
 	["orchestrations", "run_notify_note", "text DEFAULT '' NOT NULL"],
 	["runs", "notification_bot", "text"],
 	["runs", "notification_not_sent", "text"],
+	["runs", "masked_on_write", "boolean DEFAULT false NOT NULL"],
+	["runs", "secrets_oversize", "boolean DEFAULT false NOT NULL"],
+	["runs", "vault_deleted_at", "timestamp with time zone"],
+	["runs", "late_reports_dropped", "integer DEFAULT 0 NOT NULL"],
+	["tasks", "abandoned_at", "timestamp with time zone"],
+	["tasks", "released_at", "timestamp with time zone"],
 	["tasks", "referenced_feishu_bots", "text[] DEFAULT '{}' NOT NULL"],
 	["tasks", "log_agent_seq", "bigint DEFAULT 0 NOT NULL"],
 	["runs", "triggered_via", "text"],
@@ -589,7 +610,7 @@ describe("迁移前的指标数据", () => {
 	 * 由真正的迁移重新加上。
 	 */
 	const migrationsBeforeLabels = async () => {
-		const dir = await mkdtemp(join(tmpdir(), "sfly-migrations-"));
+		const dir = await makeTempDir("sfly-migrations-");
 		await copy(defaultMigrationsDir, dir, { recursive: true });
 		const journalPath = join(dir, "meta", "_journal.json");
 		const journal = JSON.parse(await readFile(journalPath, "utf8")) as {

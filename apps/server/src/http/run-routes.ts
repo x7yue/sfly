@@ -3,12 +3,15 @@ import type { FastifyInstance } from "fastify";
 import type { AgentHub } from "../agents/agent-hub.js";
 import { agentWaits } from "../agents/queue-wait.js";
 import type { Db } from "../db/database.js";
+import { planRun } from "../engine/chain.js";
 import type { Engine } from "../engine/engine.js";
+import { runNotificationBotWarnings } from "../feishu/bot-checks.js";
 import type { ProgressEvent } from "../logs/task-logs.js";
 import { referencedAgentStatus } from "../orchestrations/orchestration-list.js";
 import type { OrchestrationStore } from "../orchestrations/orchestration-store.js";
 import type { PresetStore } from "../presets/preset-store.js";
 import { entryParams } from "../presets/preset-validity.js";
+import { toPresetView } from "../presets/preset-view.js";
 import { DEFAULT_PROJECT } from "../projects/project-id.js";
 import { type Preflight, preflightWarnings } from "../runs/preflight.js";
 import { rawScenario } from "../runs/raw-scenario.js";
@@ -16,10 +19,16 @@ import { listRuns } from "../runs/run-list.js";
 import { getRunView, readTaskIo } from "../runs/run-read.js";
 import { secretLeafWarnings } from "../runs/secret-leaf-warnings.js";
 import { secretSizePreflight } from "../runs/secret-size-preflight.js";
+import {
+	SECRET_PARAM_WITHHELD,
+	SECRETS_WITHHELD,
+	triggerInputs,
+	withholdsSecrets,
+} from "../runs/withheld-secrets.js";
 import type { Sse } from "../sse/sse.js";
 import type { Topics } from "../sse/topics.js";
 import { isUuid } from "../util/uuid.js";
-import { actorOf } from "./actor.js";
+import { actorOf, sessionOf } from "./actor.js";
 import { contractRoute, contractStream } from "./contract-route.js";
 import { sendError } from "./errors.js";
 
@@ -53,15 +62,16 @@ export function registerRunRoutes(
 
 	// 触发表单和预检结果：最新版本号、入口参数声明、不能触发的原因（空表示可以触发）、锁定的包版本与引用的 Agent，
 	// 以及场景的运行预设（对照这次检查用的最新版本）。
-	contractRoute(app, runsApi.preflight, async ({ params }, reply) => {
+	contractRoute(app, runsApi.preflight, async ({ params }, reply, request) => {
 		const head = isUuid(params.id) ? await deps.orchestrations.head(params.id) : undefined;
 		if (!head) return sendError(reply, 404, "not_found", "orchestration not found");
 		const orchestration = await deps.orchestrations.get(params.id);
 		// 包和 Agent 都按场景所在的项目找：别的项目的当作不存在（预检响应里的 `agents` 也只有本项目的）。
 		const project = (await deps.orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
 		const declarations = entryParams(head.document);
-		const presets = await deps.presets.viewsFor(params.id, declarations);
 		if (orchestration?.archived_at) {
+			// 不能触发：预设按存下的样子给出（和预设列表一样）。
+			const presets = await deps.presets.viewsFor(params.id, declarations);
 			return {
 				version: head.number,
 				params: [],
@@ -73,6 +83,7 @@ export function registerRunRoutes(
 			};
 		}
 		if (head.number === 0) {
+			const presets = await deps.presets.viewsFor(params.id, declarations);
 			return {
 				version: 0,
 				params: [],
@@ -83,20 +94,49 @@ export function registerRunRoutes(
 				presets,
 			};
 		}
-		// 默认值和运行预设的原始值，一次预检只读一次，传给要看它们的几项检查。
-		const raw = await rawScenario(deps.db, params.id);
-		const secretSize = raw ? await secretSizePreflight(raw) : { problems: [], warnings: [] };
+		// 会话（没勾选「联调时可以使用项目密钥」）读预检：它触发的运行不解析 secret 参数（#497），和触发时同一个判断。
+		const withholding = await withholdsSecrets(deps.db, sessionOf(request));
+		// 这个版本（响应标的版本号）的原始文档和运行预设的原始行，一次预检只读一次。这次触发实际用的东西（计划、预设值和其中的 secret、
+		// 不解析拿掉了什么）由触发准入用的同一个函数算出（`triggerInputs`），下面只展示它，不另外推。
+		// 结构有问题的场景，预检的阻断项已经指出，这几项不再另算，预设按存下的值对照。
+		const raw = await rawScenario(deps.db, params.id, head.number);
+		const planned = raw ? planRun(raw.document) : undefined;
+		const inputs =
+			raw && planned && !("errors" in planned)
+				? triggerInputs(planned, raw.presets, withholding)
+				: undefined;
+		const secretSize = inputs ? await secretSizePreflight(inputs) : { problems: [], warnings: [] };
+		// 预设按这次触发实际用的值给出（不解析时去掉按 secret 对待的值，能不能用也按它）。
+		const presets = (raw?.presets ?? []).map((row, i) =>
+			toPresetView({ ...row, values: inputs?.presets[i]?.values ?? row.values }, declarations),
+		);
 		return {
 			version: head.number,
 			params: declarations,
 			problems: [
-				...(await deps.preflight(deps.db, project, head.document)),
+				...(await deps.preflight(
+					deps.db,
+					project,
+					head.document,
+					await deps.orchestrations.versionSession(params.id, head.number),
+				)),
 				...secretSize.problems,
+				...(inputs?.withheld.problems ?? []).map((message) => ({
+					code: SECRETS_WITHHELD,
+					message,
+				})),
 			],
 			warnings: [
 				...preflightWarnings(head.document),
-				...(raw ? secretLeafWarnings(raw) : []),
+				...(orchestration
+					? await runNotificationBotWarnings(deps.db, project, orchestration.run_notification.bot)
+					: []),
+				...(inputs ? secretLeafWarnings(inputs) : []),
 				...secretSize.warnings,
+				...(inputs?.withheld.warnings ?? []).map((message) => ({
+					code: SECRET_PARAM_WITHHELD,
+					message,
+				})),
 			],
 			packages: head.document.packages,
 			agents: (await referencedAgentStatus(deps.db, project, head.document)).map((agent) => ({

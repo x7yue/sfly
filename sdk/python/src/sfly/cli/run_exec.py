@@ -14,7 +14,7 @@ from typing import Any
 
 from sfly.cli.client import ApiError, segment
 from sfly.cli.errors import EXIT_BY_STATUS, EXIT_INTERRUPTED, EXIT_TIMEOUT, CliError
-from sfly.cli.presets import find_preset, with_next_step
+from sfly.cli.presets import find_preset, locked_secret_given, with_next_step
 from sfly.cli.run_params import Declaration, build_params, describe_declared
 from sfly.cli.run_summary import (
     SummaryUnavailable,
@@ -150,6 +150,8 @@ def _start(session: Session, args: argparse.Namespace) -> int:
         if args.preset is not None
         else None
     )
+    if preset:
+        locked_secret_given(preset, args.param or [], args.params, scenario_id)
     body: dict[str, Any] = {
         "params": build_params(declared, args.param or [], args.params, next_command=show)
     }

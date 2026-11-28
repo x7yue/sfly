@@ -38,6 +38,9 @@ import { loadClientTarballs } from "./downloads/client-tarballs.js";
 import { createAssignContent } from "./engine/assign-content.js";
 import { Engine } from "./engine/engine.js";
 import { limitOutputs } from "./engine/output-limit.js";
+import { Releases } from "./engine/released.js";
+import { WriteMasking } from "./engine/write-masking.js";
+import { FEISHU_SHUTDOWN_GRACE_MS } from "./feishu/delivery-policy.js";
 import { EngineNotifications } from "./feishu/engine-notifications.js";
 import { FeishuBots } from "./feishu/feishu-bots.js";
 import { FeishuClient } from "./feishu/feishu-client.js";
@@ -53,6 +56,7 @@ import { MetricRetention } from "./metrics/metric-retention.js";
 import { TaskMetrics } from "./metrics/task-metrics.js";
 import { OrchestrationStore } from "./orchestrations/orchestration-store.js";
 import { createPackageRepository } from "./packages/package-repository.js";
+import { SessionBuildReclaim } from "./packages/session-builds.js";
 import { createStdIndex } from "./packages/std-index.js";
 import { PresetStore } from "./presets/preset-store.js";
 import { ProjectWorkbench } from "./projects/project-workbench.js";
@@ -61,12 +65,21 @@ import { Retention } from "./retention/retention.js";
 import { createParamsCheck, createPreflight } from "./runs/preflight.js";
 import { createTriggerAdmission } from "./runs/trigger-admission.js";
 import { loadSdkWheels, sdkWheelUrl } from "./sdk/sdk-wheels.js";
+import { RunSecrets } from "./secrets/run-secrets.js";
+import { RunVaults } from "./secrets/run-vault.js";
+import { openVaultKey } from "./secrets/vault-key.js";
 import { AssistantClient } from "./sessions/assistant-client.js";
 import { assistantSetup } from "./sessions/assistant-config.js";
 import { AssistantConnection } from "./sessions/assistant-connection.js";
+import { probeConfig } from "./sessions/probe-config.js";
 import { SessionService } from "./sessions/session-service.js";
 import type { SessionRow } from "./sessions/session-store.js";
 import { SessionStore } from "./sessions/session-store.js";
+import {
+	httpProbe,
+	WorkbenchExposure,
+	type WorkbenchProbe,
+} from "./sessions/workbench-exposure.js";
 import { listening } from "./util/listen-error.js";
 import { Mutex } from "./util/mutex.js";
 import { printError, printInfo, printWarning } from "./util/output.js";
@@ -182,6 +195,15 @@ export interface ControlPlaneOptions {
 	assistantSecret?: string;
 	/** 兜底收拾「一直在做」的会话的扫描间隔，默认 1 分钟；是否过期只按注入的时钟判断。 */
 	sessionSweepIntervalMs?: number;
+	/** 多久看一次哪些工作台该探测项目外 Agent 的能力端口（#498，默认 30 秒；到期才探，见 `WorkbenchExposure`）：测试改短。 */
+	exposureSweepIntervalMs?: number;
+	/**
+	 * 每台工作台的探测服务在哪（`SFLY_FIREWALL_PROBES`，#498）：「工作台的 Agent 名=主机:端口」，见 `probe-config.ts`。
+	 * 说的是部署者的出网名单容器在哪，不是哪台 Agent 是工作台（那个只在库里）。
+	 */
+	workbenchProbes?: string;
+	/** 怎么探测（#498）：默认请配置的探测服务（`httpProbe`）；测试换成假的。 */
+	workbenchProbe?: WorkbenchProbe;
 	/**
 	 * 会话结束之后调用（#544 留好的接口）：抛的错只进日志，不影响结束。会话令牌的吊销不在这里：它在会话结束的事务里
 	 * （`SessionStore.end`，#547），不靠一个事后的回调。主要给测试用。
@@ -289,8 +311,12 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		},
 	);
 
+	let runSecrets: RunSecrets;
 	try {
 		await database.migrate();
+		// 钥匙文件对不上就拒绝启动：放在迁移之后、任何别的写库（共享令牌、引擎恢复）之前，失败的启动不改动运行和任务。
+		await mkdir(options.dataDir, { recursive: true });
+		runSecrets = new RunSecrets(new RunVaults(await openVaultKey(options.dataDir, database.db)));
 		// 共享令牌登记成默认项目的旧式 Agent 凭据（ADR 0029）。
 		await registerSharedAgentToken(database.db, clock, options.agentToken);
 	} catch (error) {
@@ -362,11 +388,15 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	}
 	let publicGrpcUrl = "";
 	const packages = createPackageRepository({ db: database.db, clock, dataDir: options.dataDir });
-	const preflight = createPreflight({ version });
+	// 控制台里运行页的链接：配置了对外地址时是完整的地址，否则是路径（#449 的说明里用）。
+	const runLink = (runId: string) =>
+		`${options.publicHttpUrl?.replace(/\/+$/, "") ?? ""}/runs/${runId}`;
+	const preflight = createPreflight({ version, now: () => clock.now(), runLink });
 	const logs = new TaskLogs({
 		db: database.db,
 		clock,
 		dataDir: options.dataDir,
+		runSecrets,
 		limitBytes: options.logLimitBytes,
 	});
 	// 控制面直接向飞书机器人的 Webhook 地址发请求（ADR 0020），不经代理。
@@ -396,13 +426,23 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		retentionDays: options.metricRetentionDays,
 	});
 	const metrics = new TaskMetrics({
+		secrets: (runId, work) => logs.withRunSecrets(runId, work),
 		db: database.db,
 		clock,
 		retention: metricRetention,
 		limitBytes: options.metricLimitBytes,
 	});
 	const metricQueries = new MetricQueries({ db: database.db, clock, metrics });
+	const releases = new Releases({
+		db: database.db,
+		clock,
+		secrets: runSecrets,
+		onError: logError,
+	});
 	const engine = new Engine({
+		masking: new WriteMasking(runSecrets),
+		releases,
+		runLink,
 		db: database.db,
 		clock,
 		mutex,
@@ -472,6 +512,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		dataDir: options.dataDir,
 		retentionDays: options.retentionDays,
 		purgeWaitMs: options.purgeWaitMs,
+		deletingVault: (runId, work) => runSecrets.deleting(runId, work),
 	});
 	// 本地账号与登录（ADR 0029）：第一个管理员由初始管理员环境变量或一次性的初始化码建出。
 	const setupCode = new SetupCode(options.dataDir);
@@ -504,7 +545,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			.catch((error) => logError("sfly: 用户停用时断开他的开发 Agent 失败", error));
 	});
 	try {
-		await mkdir(options.dataDir, { recursive: true });
 		await bootstrapFirstAdmin({
 			accounts,
 			setupCode,
@@ -534,6 +574,17 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	// 助手服务的事件连接（下面、网关起来之后才建）：HTTP 在那之前就开始监听了，这几毫秒里进来的请求走就绪状态会问「连着没有」，
 	// 所以先声明；还没建好当作没连上（503，不是引用还没初始化的 ReferenceError → 500）。
 	let assistantConnection: AssistantConnection | undefined;
+	const probes = probeConfig(options.workbenchProbes);
+	if (probes.problem) printWarning(`sfly: ${probes.problem}`);
+	const exposure = new WorkbenchExposure({
+		db: database.db,
+		hub,
+		clock,
+		enabled: assistantClient !== undefined,
+		probes: probes.probes,
+		probe: options.workbenchProbe ?? httpProbe,
+		log: (message, error) => logError(`sfly: ${message}`, error),
+	});
 	const sessionService = new SessionService({
 		sessions,
 		db: database.db,
@@ -542,6 +593,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		setup: assistant,
 		client: assistantClient,
 		workbench,
+		exposure,
 		...(options.sessionStopGraceMs !== undefined && { stopGraceMs: options.sessionStopGraceMs }),
 		...(options.onSessionEnded && { onEnded: options.onSessionEnded }),
 		// 事件连接连不上时兜底不判中断、也不开始新的一轮；连接还没建好（只有配置了助手服务时才有这个函数）就是没连上。
@@ -717,6 +769,12 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		.startWaiting()
 		.catch((error) => logError("sfly: 开始排队中的会话失败：", error));
 
+	// 会话构建的回收（#795）：会话结束、没有没结束的运行用它之后删掉。
+	const sessionBuildReclaim = new SessionBuildReclaim({
+		db: database.db,
+		dataDir: options.dataDir,
+		onError: logError,
+	});
 	// 周期扫描（src/util/periodic.ts：上一次没结束时跳过本次）；是否到期都只按注入的时钟判断。
 	const fail = (what: string) => (error: unknown) => logError(`${what} failed:`, error);
 	const sweeps = [
@@ -729,6 +787,12 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			},
 			fail("session sweep"),
 		),
+		// 工作台够不够得着项目外 Agent 的能力端口（#498）：到期的才探。
+		periodic(
+			options.exposureSweepIntervalMs ?? 30_000,
+			() => exposure.sweep(),
+			fail("exposure sweep"),
+		),
 		// 任务租约过期与排队超时（#15）。
 		periodic(options.sweepIntervalMs ?? 250, () => engine.expireTasks(), fail("sweep")),
 		// 日志和产物的保留期清理（#18）；指标分区的提前创建与到期删除（#32）。
@@ -736,6 +800,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			options.retentionSweepIntervalMs ?? 60_000,
 			async () => {
 				await metricRetention.sweep().catch(fail("metric retention sweep"));
+				await sessionBuildReclaim.sweep().catch(fail("session build reclaim"));
 				await retention.sweep();
 			},
 			fail("retention sweep"),
@@ -762,6 +827,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		// 还是在做的：中止已经发出，助手服务带回结局就照常收下，带不回来由兜底结束（#545）。
 		await sessionService.close();
 		await retention.idle();
+		await releases.idle();
 		await metricRetention.idle();
 		hub.closeAll();
 		await gateway.close();
@@ -769,8 +835,10 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		await metrics.close().catch(fail("metric flush"));
 		// 等待已排队的状态变更（例如 Agent 下线）落库后再关闭连接池。
 		await mutex.run(async () => {});
-		// 先中断还在等飞书响应的请求（中断的消息不记结果，留在队列里），api.close() 才不会等它们。
+		// 飞书：不再发新的请求，等还在路上的请求几秒（回来的照常记下，重启后不再发，#896）；再中断剩下的（中断的消息
+		// 不记结果，留在队列里），api.close() 才不会等它们。
 		feishuDelivery.close();
+		await feishuDelivery.settle(FEISHU_SHUTDOWN_GRACE_MS);
 		await feishu.close();
 		await feishuDelivery.idle();
 		await api.close();

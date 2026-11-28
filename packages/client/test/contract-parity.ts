@@ -163,6 +163,9 @@ export type ContractParity = [
 	Expect<Within<NonNullable<Api["sessions"]["get"]["input"]["params"]>, NonNullable<z.input<Apis["sessions"]["get"]["params"]>>>>,
 	Expect<Within<NonNullable<Api["sessions"]["get"]["input"]["query"]>, NonNullable<z.input<Apis["sessions"]["get"]["query"]>>>>,
 	Expect<Equal<Api["sessions"]["get"]["output"], z.output<Apis["sessions"]["get"]["response"]>>>,
+	Expect<Within<NonNullable<Api["sessions"]["update"]["input"]["params"]>, NonNullable<z.input<Apis["sessions"]["update"]["params"]>>>>,
+	Expect<Within<NonNullable<Api["sessions"]["update"]["input"]["body"]>, NonNullable<z.input<Apis["sessions"]["update"]["body"]>>>>,
+	Expect<Equal<Api["sessions"]["update"]["output"], z.output<Apis["sessions"]["update"]["response"]>>>,
 	Expect<Within<NonNullable<Api["sessions"]["events"]["input"]["params"]>, NonNullable<z.input<Apis["sessions"]["events"]["params"]>>>>,
 	Expect<Within<NonNullable<Api["sessions"]["events"]["input"]["query"]>, NonNullable<z.input<Apis["sessions"]["events"]["query"]>>>>,
 	Expect<Equal<Api["sessions"]["events"]["events"]["user_message"], z.output<Apis["sessions"]["events"]["events"]["user_message"]>>>,
@@ -190,5 +193,7 @@ export type ContractParity = [
 	Expect<Equal<Api["sessions"]["grants"]["output"], z.output<Apis["sessions"]["grants"]["response"]>>>,
 	Expect<Within<NonNullable<Api["sessions"]["end"]["input"]["params"]>, NonNullable<z.input<Apis["sessions"]["end"]["params"]>>>>,
 	Expect<Equal<Api["sessions"]["end"]["output"], z.output<Apis["sessions"]["end"]["response"]>>>,
+	Expect<Within<NonNullable<Api["sessionBuilds"]["list"]["input"]["params"]>, NonNullable<z.input<Apis["sessionBuilds"]["list"]["params"]>>>>,
+	Expect<Equal<Api["sessionBuilds"]["list"]["output"], z.output<Apis["sessionBuilds"]["list"]["response"]>>>,
 	Expect<Equal<Api["system"]["health"]["output"], z.output<Apis["system"]["health"]["response"]>>>,
 ];

@@ -2,7 +2,6 @@
 // 保存时不把占位符当成新的默认值，引擎派发时仍然拿到原值。HTTP API + 假 Agent + 真实 PostgreSQL。
 //
 // 测试里的 secret 值都是明显的假值；断言「没有泄露」都是看响应的文本里没有它，不只看某个字段。
-// biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
 import {
 	ACTION_LIMITS,
 	httpContract,
@@ -764,6 +763,7 @@ describe("场景版本里 secret 参数的默认值", () => {
 		 */
 		const NOT_EXERCISED: Record<string, string> = {
 			"POST /projects/:project/agents/:name/update-now": "只让 Agent 自更新，响应是被终止的任务数",
+			"POST /sessions/:id/builds": "登记会话构建：请求体是节点包归档，不带场景和参数",
 			"POST /projects/:project/agents/:name/credentials":
 				"签发 Agent 凭据：原值只在响应里出现一次，另见 agent-credentials-http.test.ts",
 			"DELETE /projects/:project/agents/:name/credentials/:id": "同上",
@@ -975,6 +975,10 @@ describe("场景版本里 secret 参数的默认值", () => {
 			await record("会话：发话", tracked.post(`/sessions/${sessionId}/messages`, { text: "你好" }));
 			await record("会话：停止", tracked.postEmpty(`/sessions/${sessionId}/stop`));
 			await record("会话：结束", tracked.postEmpty(`/sessions/${sessionId}/end`));
+			await record(
+				"会话：改「联调时可以使用项目密钥」",
+				tracked.patch(`/sessions/${sessionId}`, { use_project_secrets: true }),
+			);
 
 			const statuses = new Set<number>();
 			for (const [what, res] of responses) {

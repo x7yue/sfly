@@ -496,6 +496,8 @@ export const PlatformRunEvent = z.object({
 	turn: z.int().min(1),
 	run_id: z.uuid(),
 	scenario_name: z.string(),
+	/** 这次运行不解析 secret 参数（会话没勾选「联调时可以使用项目密钥」，#497）；成果栏据此标出哪些运行用了密钥。#497 之前的记录没有。 */
+	secrets_withheld: z.boolean().optional(),
 });
 
 /** 平台在会话里留下的东西（按 `kind` 区分，见 {@link PlatformEventKind}）。持久。 */
@@ -690,13 +692,18 @@ export type SessionGrantsInput = z.infer<typeof SessionGrantsInput>;
 
 /**
  * `POST /projects/:project/sessions`：新建会话，`text` 是它的第一句话，作为第一轮；`grants` 是勾选（{@link SessionGrantsInput}），
- * 和建会话在同一个事务里写下，核对不过时什么都不建。
+ * 和建会话在同一个事务里写下，核对不过时什么都不建；`use_project_secrets` 是「联调时可以使用项目密钥」（#497，不写是 false）。
  */
 export const CreateSessionBody = z.object({
 	text: SessionMessageText,
 	grants: SessionGrantsInput.optional(),
+	use_project_secrets: z.boolean().optional(),
 });
 export type CreateSessionBody = z.infer<typeof CreateSessionBody>;
+
+/** `PATCH /sessions/:id`：改「联调时可以使用项目密钥」（#497）。 */
+export const UpdateSessionBody = z.object({ use_project_secrets: z.boolean() });
+export type UpdateSessionBody = z.infer<typeof UpdateSessionBody>;
 
 /** `POST /sessions/:id/messages`：对会话说一句话（空闲时开始新的一轮，在做时是插话）。 */
 export const SendMessageBody = z.object({ text: SessionMessageText });
@@ -714,6 +721,25 @@ export const ReadinessProblem = z.object({
 export type ReadinessProblem = z.infer<typeof ReadinessProblem>;
 
 /**
+ * 工作台够得着的项目外 Agent（#498，ADR 0029「隔离做到哪一层」）：控制面定期请部署者为这台工作台配置的探测服务（出网名单容器上的，
+ * `SFLY_FIREWALL_PROBES`）只试连接别的项目里在线 Agent 的能力端口（不调用）。`agents` 是连得通的（出网名单没有挡住它：
+ * 工作台上模型的命令能读写那台 Agent 的文件、执行命令），`unmeasured` 是没测成的个数（不算连不通；不列名字和地址，
+ * 那是别的项目的 Agent），`checked_at` 是这些结果测成的时间（还没测成过为 null）。`failed_at` 不为 null 时最近一轮整个没测成，
+ * `failure` 是原因：`no_probe` 没有给这台工作台配置探测地址，`probe_failed` 探测服务连不上或回应不对；`agents`、`unmeasured`
+ * 仍是 `checked_at` 那一轮的。只是告警，不影响 `ready`。
+ */
+export const ExposedAgent = z.object({ agent: z.string(), address: z.string() });
+export type ExposedAgent = z.infer<typeof ExposedAgent>;
+export const WorkbenchExposure = z.object({
+	checked_at: Timestamp.nullable(),
+	agents: z.array(ExposedAgent),
+	unmeasured: z.number().int().nonnegative(),
+	failed_at: Timestamp.nullable(),
+	failure: z.enum(["no_probe", "probe_failed"]).nullable(),
+});
+export type WorkbenchExposure = z.infer<typeof WorkbenchExposure>;
+
+/**
  * 助手此刻能不能用：`ready` 为 true 当且仅当 `problems` 为空，否则列出全部原因。`workbench` 是配置的工作台（Agent 的名字），
  * 没有设置时为 null：页面据此写「可以用 · 工作台 X 在线」，工作台不在线时也能写出是哪一台。
  */
@@ -722,6 +748,8 @@ export const Readiness = z
 		ready: z.boolean(),
 		problems: z.array(ReadinessProblem),
 		workbench: z.string().nullable(),
+		/** 当前连接上的工作台最近一次探测的结果；还没有（控制面刚启动、工作台不在线或刚换了连接、没有开助手）时为 null。 */
+		exposure: WorkbenchExposure.nullable(),
 	})
 	.refine((r) => r.ready === (r.problems.length === 0), "ready 为 true 当且仅当没有 problems");
 export type Readiness = z.infer<typeof Readiness>;
@@ -757,6 +785,11 @@ export const SessionListItem = z.object({
 	last_activity_at: Timestamp,
 	queue_position: z.int().min(1).nullable(),
 	last_turn_outcome: TurnOutcome.nullable(),
+	/**
+	 * 「联调时可以使用项目密钥」（#497）：没勾选时，会话令牌触发的运行不解析 secret 参数（场景里的默认值、运行预设里的值当作没有提供）。
+	 * 人建会话时勾选、在会话页改；会话令牌改不了。
+	 */
+	use_project_secrets: z.boolean(),
 });
 export type SessionListItem = z.infer<typeof SessionListItem>;
 

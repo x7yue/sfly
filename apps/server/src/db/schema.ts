@@ -1,3 +1,4 @@
+import type { ErrorKind } from "@sfly/orchestration";
 // Drizzle 表定义（唯一来源）。修改后运行 `pnpm --filter @sfly/server db:generate --name <描述>` 生成迁移。
 // 表随各票据加入，见 docs/ARCHITECTURE.md §6.2。
 import {
@@ -303,6 +304,11 @@ export const runPresets = pgTable(
 		name: text("name").notNull(),
 		description: text("description").notNull().default(""),
 		values: jsonb("values").$type<Record<string, unknown>>().notNull(),
+		/**
+		 * 值存下时是 secret 的参数名（#893，ADR 0033）：之后声明怎么改，这些值都按 secret 对待。写入新值时按当时的声明定，
+		 * `keep`、复制预设、复制场景原样带走。
+		 */
+		secretParams: text("secret_params").array().notNull().default([]),
 		createdAt: timestamptz("created_at").notNull(),
 		updatedAt: timestamptz("updated_at").notNull(),
 		/** 最后修改人的昵称。 */
@@ -396,7 +402,7 @@ export interface TaskLogIssues {
 	text: string;
 }
 
-export type ErrorKind = "node_error" | "timeout" | "agent_lost" | "env_error" | "config_error";
+export type { ErrorKind };
 
 /** 运行：绑定一个编排版本。params 是填充默认值并覆盖后的入口参数。 */
 export const runs = pgTable(
@@ -425,6 +431,8 @@ export const runs = pgTable(
 		 * 会话只能取消自己触发的运行，会话页的成果栏也只认它。不是会话触发的为空。会话删除时置空：运行不随会话删除。
 		 */
 		sessionId: uuid("session_id").references(() => sessions.id, { onDelete: "set null" }),
+		/** 会话令牌触发、会话没勾选「联调时可以使用项目密钥」：secret 参数不解析（#497），触发时定下。 */
+		secretsWithheld: boolean("secrets_withheld").notNull().default(false),
 		params: jsonb("params").$type<Record<string, unknown>>().notNull(),
 		/**
 		 * 触发时选用的运行预设：ID（不是外键，预设删除后仍保留）、触发时的名称、预设参数的名单。
@@ -459,6 +467,14 @@ export const runs = pgTable(
 		notificationBot: text("notification_bot"),
 		/** 运行结束时没有把消息写进队列的原因（机器人已不存在，或卡片超过 20 KB）；写进队列了为空。 */
 		notificationNotSent: text("notification_not_sent"),
+		/** 写进库的值在写入时就打了码（#505）：有加密副本，读取时不再打码；之前的运行照旧在读取时打码。 */
+		maskedOnWrite: boolean("masked_on_write").notNull().default(false),
+		/** 写入时打码的运行，secret 值合计太长、写进库的文字整段盖住了（`SecretSet.oversize`）：读取时不再有值集合，记在这里。 */
+		secretsOversize: boolean("secrets_oversize").notNull().default(false),
+		/** 加密副本删除的时刻（#505）：之后到达的上报一律丢弃，计在 `late_reports_dropped`。 */
+		vaultDeletedAt: timestamptz("vault_deleted_at"),
+		/** 加密副本删除之后到达、被丢弃的上报条数（日志、进度、动作、通知、指标、结果，每条消息算一条）。 */
+		lateReportsDropped: integer("late_reports_dropped").notNull().default(0),
 	},
 	(t) => [
 		// 运行的项目恒等于它的场景的项目，由这条组合外键保证；更新和删除都不级联（NO ACTION）：有运行的场景改项目
@@ -592,8 +608,16 @@ export const tasks = pgTable(
 		actionRev: bigint("action_rev", { mode: "number" }).notNull().default(0),
 		/** 控制面兜底丢弃过明细：任务日志里的警告已经写过（每个任务只写一次）。 */
 		actionCapped: boolean("action_capped").notNull().default(false),
+		/** 控制面在 Welcome 里告诉这台 Agent 放弃这次尝试的时刻（#505，`engine/released.ts`）。 */
+		abandonedAt: timestamptz("abandoned_at"),
+		/** 这次尝试离开 Agent 之手的时刻（#505，`engine/released.ts`）；从没派发出去的（`lease_expires_at` 为空）不用记。 */
+		releasedAt: timestamptz("released_at"),
 	},
 	(t) => [
+		// 还在（或可能还在）Agent 手上的尝试：重连、心跳时按 Agent 找它们。
+		index("tasks_unreleased")
+			.on(t.agentName)
+			.where(sql`${t.leaseExpiresAt} is not null and ${t.releasedAt} is null`),
 		index("tasks_lease").on(t.leaseExpiresAt).where(sql`${t.status} = 'running'`),
 		index("tasks_queue_timeout").on(t.queueExpiresAt).where(sql`${t.status} = 'queued'`),
 		unique("tasks_attempt").on(t.chainInstanceId, t.nodeId, t.attempt),
@@ -768,8 +792,23 @@ export const nodePackages = pgTable(
 		publishedBy: text("published_by"),
 		publishedByUserId: uuid("published_by_user_id").references(() => users.id),
 		publishedToken: text("published_token"),
+		/**
+		 * 会话构建（#795，`src/packages/session-builds.ts`）属于哪个会话；正式版本为空。会话构建只能被这个会话的场景版本锁定，
+		 * 不进包列表、最新和默认版本；会话结束、没有没结束的运行用它之后由周期清理删掉（行和归档文件）。
+		 */
+		sessionId: uuid("session_id"),
 	},
-	(t) => [primaryKey({ columns: [t.name, t.version] })],
+	(t) => [
+		primaryKey({ columns: [t.name, t.version] }),
+		// 会话构建和它的会话在同一个项目里。会话删不掉，除非它的会话构建已经回收：归档文件不会没人管。
+		foreignKey({
+			name: "node_packages_session_project_fk",
+			columns: [t.sessionId, t.projectId],
+			foreignColumns: [sessions.id, sessions.projectId],
+		}).onDelete("restrict"),
+		// 列出一个会话的会话构建、回收时按会话找。
+		index("node_packages_session").on(t.sessionId).where(sql`${t.sessionId} is not null`),
+	],
 );
 
 /**
@@ -925,6 +964,8 @@ export const sessions = pgTable(
 		 * 排队的会话按它先后轮流开始（最早的先开始，同一时刻的按 ID，按说话的时刻排，不插队），控制面记的时间，不是助手服务盖的。
 		 */
 		queuedAt: timestamptz("queued_at"),
+		/** 「联调时可以使用项目密钥」（#497）：人勾选；没勾选时会话令牌触发的运行不解析 secret 参数。 */
+		useProjectSecrets: boolean("use_project_secrets").notNull().default(false),
 	},
 	(t) => [
 		check("sessions_current_turn", sql`${t.currentTurn} >= 0`),
@@ -1270,3 +1311,6 @@ export const platformAdminActions = pgTable(
 		),
 	],
 );
+
+export * from "./vault-schema.js";
+export * from "./version-conflict-schema.js";

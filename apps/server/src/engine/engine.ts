@@ -62,6 +62,12 @@ import type {
 	TriggerRejection,
 	TriggerRequest,
 } from "../runs/trigger-admission.js";
+import {
+	planFor,
+	WITHHELD_REASON,
+	withheldNote,
+	withholdsSecrets,
+} from "../runs/withheld-secrets.js";
 import type { SessionStore } from "../sessions/session-store.js";
 import { Topics } from "../sse/topics.js";
 import type { Mutex } from "../util/mutex.js";
@@ -88,6 +94,7 @@ import {
 	renewHeld,
 } from "./leases.js";
 import { fillParams } from "./params.js";
+import type { Releases } from "./released.js";
 import { failRemovedWaits, removedNodeFailure } from "./removed-nodes.js";
 import {
 	type CancelOrder,
@@ -100,6 +107,12 @@ import {
 	type TaskRow,
 } from "./step.js";
 import { platformTimeoutHint } from "./timeout-hint.js";
+import {
+	otherVersionsInUse,
+	recordVersionConflicts,
+	versionInUseMessage,
+} from "./version-conflict.js";
+import type { WriteMasking } from "./write-masking.js";
 
 export { DEFAULT_LEASE_MS } from "./leases.js";
 
@@ -216,6 +229,8 @@ export class Engine implements AgentSessionHandler {
 	#documents = new Map<string, StoredOrchestrationDocument>();
 	/** 场景版本 ID → 执行计划。 */
 	#plans = new Map<string, RunPlan>();
+	/** 不解析 secret 参数的运行的计划，按版本（{@link Engine.#runPlan}）。 */
+	#withheldPlans = new Map<string, RunPlan>();
 
 	constructor(
 		private readonly deps: {
@@ -235,6 +250,12 @@ export class Engine implements AgentSessionHandler {
 			leaseMs?: number;
 			/** Welcome 里和调度无关的部分：目标版本、SDK wheel、镜像、Agent 二进制（src/agents/agent-environment.ts）。 */
 			agentEnvironment: AgentEnvironmentFor;
+			/** 写入时打码（write-masking.ts）。 */
+			masking: WriteMasking;
+			/** 尝试离开 Agent 之手、删除运行的加密副本（released.ts）。 */
+			releases: Releases;
+			/** 运行的链接（控制台里的运行页），派发时版本冲突的说明里用（version-conflict.ts）。 */
+			runLink: (runId: string) => string;
 		},
 	) {}
 
@@ -268,12 +289,32 @@ export class Engine implements AgentSessionHandler {
 		return this.#event(async (step) => {
 			// 会话令牌的触发：事务里等行锁有上限（超时回滚、HTTP 503），不让没想到的等待变成永远卡住。
 			if (actor.sessionId !== null) await this.deps.sessions.limitWriteLockWait(step.tx);
-			const admitted = await this.deps.admitTrigger(step.tx, orchestrationId, request);
-			if (!admitted.ok) return admitted;
-			const { projectId, version, plan, params, runPreset } = admitted;
+			// 会话没勾选「联调时可以使用项目密钥」时这次运行不解析 secret 参数（#497），按会话此刻的勾选定下、记在运行上。
+			const withholdSecrets = await withholdsSecrets(step.tx, actor.sessionId);
+			const admitted = await this.deps.admitTrigger(step.tx, orchestrationId, {
+				...request,
+				withholdSecrets,
+			});
+			if (!admitted.ok) {
+				// 版本冲突的拒绝要计数（#449）：这一步没有别的写入，提交的只有这几行。
+				await recordVersionConflicts(
+					step.tx,
+					(admitted.versionConflicts ?? []).map((c) => ({ ...c, at: step.now, stage: "trigger" })),
+				);
+				return admitted;
+			}
+			const { projectId, version, plan, params, runPreset, presetSecrets } = admitted;
 			this.#documents.set(version.id, version.document);
 			this.#plans.set(version.id, plan);
 			const runId = randomUUID();
+			const mainId = chainInstanceId(runId);
+			const masked = this.deps.masking.firstVault({
+				document: version.document,
+				plan: planFor(plan, withholdSecrets),
+				chainInstanceId: mainId,
+				params,
+				presetSecrets,
+			});
 			const [run] = await step.tx
 				.insert(runs)
 				.values({
@@ -288,20 +329,24 @@ export class Engine implements AgentSessionHandler {
 					triggeredToken: actor.token,
 					// 经哪个会话触发：依据是请求带的会话令牌（访问检查给出），不是模型在对话里怎么说。
 					sessionId: actor.sessionId,
-					params,
+					secretsWithheld: withholdSecrets,
+					params: masked.params,
 					...runPreset,
 					status: "running",
 					startedAt: step.now,
+					maskedOnWrite: true,
+					secretsOversize: masked.oversize,
 				})
 				.returning();
+			await this.deps.masking.saveVault(step, runId, masked.vault);
 			const [chain] = await step.tx
 				.insert(chainInstances)
 				.values({
-					id: chainInstanceId(runId),
+					id: mainId,
 					runId,
 					chainId: plan.main.entry.id,
 					depth: 0,
-					params,
+					params: masked.params,
 					status: "running",
 					startedAt: step.now,
 				})
@@ -315,6 +360,7 @@ export class Engine implements AgentSessionHandler {
 					kind: "run",
 					run_id: runId,
 					scenario_name: admitted.scenarioName,
+					secrets_withheld: withholdSecrets,
 				});
 				step.afterCommit.push(() => this.deps.sessions.announce(sessionId, event));
 			}
@@ -422,7 +468,7 @@ export class Engine implements AgentSessionHandler {
 				.orderBy(asc(tasks.seq))
 				.for("update");
 			// 返回给调用方的是锁住的这些任务，在失败之前取（失败后状态就变了）；
-			// 它们随即以 agent_lost 结束，不再有正在做的动作。
+			// 它们随即以 agent_lost 结束，不再有正在做的动作。只列调用方项目里的，别的项目的不给（#500）。
 			const terminated = (
 				await loadAgentTasks(
 					step.tx,
@@ -431,7 +477,9 @@ export class Engine implements AgentSessionHandler {
 						held.map((task) => task.id),
 					),
 				)
-			).running.map((t) => ({ ...t.view, current_action: null }));
+			).running
+				.filter((t) => t.project === project)
+				.map((t) => ({ ...t.view, current_action: null }));
 			for (const task of held) {
 				await this.#failTask(step, task, "agent_lost", "Agent 立即更新，终止了这个任务");
 			}
@@ -504,6 +552,12 @@ export class Engine implements AgentSessionHandler {
 					lease: this.#leaseFrom(step.now),
 					missing: "重新连接时没有上报这个任务",
 				});
+				await this.deps.releases.hello(
+					step,
+					conn.name,
+					held,
+					out.filter((d) => d.action === TaskAction.ABANDON),
+				);
 				// TaskStarted 可能随断开的连接丢失：Hello 里标记已启动的任务补记为 running。
 				for (const t of held) if (t.started) await this.#started(step, conn.name, t);
 				return out;
@@ -574,19 +628,23 @@ export class Engine implements AgentSessionHandler {
 			const result = message.body.value;
 			const offset = conn.clock.offsetAt(result);
 			try {
-				await this.#event((step) => this.#applyResult(step, conn.name, result, offset));
+				await this.#event(async (step) => {
+					await this.#applyResult(step, conn.name, result, offset);
+					await this.deps.releases.acked(step, conn.name, result);
+				});
 			} catch (error) {
 				// 结果写不进数据库（例如数据库拒绝其中的内容）：这次尝试以 node_error 结束（#207）。否则 Agent 收不到 Ack，
 				// 重连后重发同一条结果，任务一直停在运行中。连这一步也失败时（数据库不可用）照常抛出，由 Agent 重连后重发。
-				await this.#event((step) =>
-					this.#rejectResult(
+				await this.#event(async (step) => {
+					await this.#rejectResult(
 						step,
 						conn.name,
 						result,
 						`控制面无法保存任务结果：${rootMessage(error)}`,
 						offset,
-					),
-				);
+					);
+					await this.deps.releases.acked(step, conn.name, result);
+				});
 			}
 			conn.send(
 				create(ServerMessageSchema, {
@@ -602,6 +660,10 @@ export class Engine implements AgentSessionHandler {
 			const held = runningTasks.map(runningTaskRef);
 			await this.#event(async (step) => {
 				await this.#heartbeat(step, conn.name, held);
+				// 被放弃的尝试只看收到那次 Welcome 的连接的心跳（released.ts）。
+				if (this.deps.hub.connection(conn.name) === conn) {
+					await this.deps.releases.heartbeat(step, conn.name, held);
+				}
 				// Welcome 之后的第一次心跳：Agent 已准备好环境，提交后立即派发排队中的任务（#219）。
 				if (conn.heartbeat()) step.touchedAgents.add(conn.name);
 			});
@@ -656,6 +718,19 @@ export class Engine implements AgentSessionHandler {
 
 	/** 运行的执行计划；场景版本不可变，计划可以缓存。 */
 	async #runPlan(tx: Tx, run: RunRow): Promise<RunPlan> {
+		const plan = await this.#versionPlan(tx, run);
+		if (!run.secretsWithheld) return plan;
+		// 不解析 secret 参数的运行（#497）用去掉默认值和常量的计划，按版本另存一份，原计划不变。
+		let withheld = this.#withheldPlans.get(run.orchestrationVersionId);
+		if (!withheld) {
+			withheld = planFor(plan, true);
+			this.#withheldPlans.set(run.orchestrationVersionId, withheld);
+		}
+		return withheld;
+	}
+
+	/** 运行绑定的版本的执行计划（按版本缓存）。 */
+	async #versionPlan(tx: Tx, run: RunRow): Promise<RunPlan> {
 		const cached = this.#plans.get(run.orchestrationVersionId);
 		if (cached) return cached;
 		// 升级前开始、还没跑完的运行绑定的版本里可以有已移除种类的节点（ADR 0028）：照常排出计划，
@@ -835,10 +910,13 @@ export class Engine implements AgentSessionHandler {
 		let problem: string | undefined;
 		let params: Record<string, unknown> = {};
 		try {
-			const mapped = resolveInputs(node.params, await this.#scope(step.tx, chain, plan, index));
+			// 不解析 secret 参数的运行（#497）的计划里，子流程 secret 参数的默认值、传给它的常量已经去掉（`#runPlan`）。
+			const mapped = resolveInputs(node.params, await this.#scope(step, run, chain, plan, index));
 			const filled = fillParams(subflow.entry.params, mapped);
-			if ("errors" in filled) problem = `subflow ${subflow.entry.id}: ${filled.errors.join("; ")}`;
-			else params = filled.params;
+			if ("errors" in filled) {
+				const why = run.secretsWithheld ? `（${WITHHELD_REASON}）` : "";
+				problem = `subflow ${subflow.entry.id}: ${filled.errors.join("; ")}${why}`;
+			} else params = filled.params;
 		} catch (error) {
 			if (!(error instanceof InvalidReferenceError)) throw error;
 			problem = error.message;
@@ -854,6 +932,13 @@ export class Engine implements AgentSessionHandler {
 		}
 
 		const childId = chainInstanceId(run.id, chain.id, node.id);
+		params = await this.deps.masking.chainParams(step, run, {
+			document: await this.#document(step.tx, run.orchestrationVersionId),
+			chainId: subflow.entry.id,
+			chainInstanceId: childId,
+			declarations: subflow.entry.params,
+			params,
+		});
 		const [child] = await step.tx
 			.insert(chainInstances)
 			.values({
@@ -1039,11 +1124,17 @@ export class Engine implements AgentSessionHandler {
 	 * 本链的入口参数和前面已成功节点的输出。always 节点前面的节点可能失败或被跳过，
 	 * 引用缺失的输出得到 null（docs/SEMANTICS.md §2.4）。
 	 */
-	async #scope(tx: Tx, chain: ChainRow, plan: ChainPlan, index: number): Promise<ResolveScope> {
+	async #scope(
+		step: Step,
+		run: RunRow,
+		chain: ChainRow,
+		plan: ChainPlan,
+		index: number,
+	): Promise<ResolveScope> {
 		const earlierIds = plan.nodes.slice(0, index).map((n) => n.id);
 		const done = earlierIds.length
-			? await tx
-					.select({ nodeId: tasks.nodeId, outputs: tasks.outputs })
+			? await step.tx
+					.select({ id: tasks.id, nodeId: tasks.nodeId, outputs: tasks.outputs })
 					.from(tasks)
 					.where(
 						and(
@@ -1059,7 +1150,9 @@ export class Engine implements AgentSessionHandler {
 		if (missingAsNull) {
 			for (const id of earlierIds) if (!earlierOutputs.has(id)) earlierOutputs.set(id, {});
 		}
-		return { params: chain.params, earlierOutputs, missingAsNull };
+		const taskIds = new Map(done.map((d) => [d.nodeId, d.id]));
+		const scope = { params: chain.params, earlierOutputs, missingAsNull };
+		return this.deps.masking.rawScope(step, run, chain.id, scope, taskIds);
 	}
 
 	/** 链上是否已有节点最终失败（含 always 节点）。 */
@@ -1107,6 +1200,7 @@ export class Engine implements AgentSessionHandler {
 		if (!finished) return;
 		// 运行通知和运行的最终状态在同一个事务里（#232）。
 		await this.deps.notifications.runFinished(step, { run, status: runStatus });
+		await this.deps.releases.runEnded(step, run.id);
 	}
 
 	/**
@@ -1129,6 +1223,8 @@ export class Engine implements AgentSessionHandler {
 	): Promise<void> {
 		const ended = { endedAt: step.now, ...endClockOffset(endOffset) };
 		const { run, chain, index, node } = await this.#locate(step.tx, task);
+		message = await this.deps.masking.text(step, run, message);
+		location = await this.deps.masking.text(step, run, location);
 		step.touchedRuns.add(run.id);
 		if (cancelledFor(run, node)) {
 			await step.tx
@@ -1229,16 +1325,21 @@ export class Engine implements AgentSessionHandler {
 			});
 			return;
 		}
+		const { run, chain, index } = await this.#locate(step.tx, task);
 		await step.tx
 			.update(tasks)
 			.set({
 				status: "success",
-				outputs: outputs as Record<string, unknown>,
+				outputs: await this.deps.masking.outputs(
+					step,
+					run,
+					task.id,
+					outputs as Record<string, unknown>,
+				),
 				endedAt: step.now,
 				...endClockOffset(endOffset),
 			})
 			.where(eq(tasks.id, task.id));
-		const { run, chain, index } = await this.#locate(step.tx, task);
 		await this.#advance(step, run, chain, index + 1);
 	}
 
@@ -1414,19 +1515,48 @@ export class Engine implements AgentSessionHandler {
 			return undefined;
 		}
 		const document = await this.#document(step.tx, run.orchestrationVersionId);
+		const packageVersion = document.packages[node.package] ?? "";
+		// 这台 Agent 上同一个节点包的另一个版本正在执行：装上这个版本会换掉它的代码（#449）。预检拦过，这里是预检之后
+		// 别的运行先派发到这台 Agent 上的。任务以 env_error 失败、不重试，不发给 Agent。
+		const inUse = await otherVersionsInUse(step.tx, conn.name, node.package, packageVersion);
+		if (inUse.length > 0) {
+			const message = versionInUseMessage(node, packageVersion, conn.name, inUse, {
+				project: run.projectId,
+				now: step.now,
+				runLink: this.deps.runLink,
+			});
+			await recordVersionConflicts(step.tx, [
+				{
+					at: step.now,
+					stage: "dispatch",
+					projectId: run.projectId,
+					agentName: conn.name,
+					package: node.package,
+					version: packageVersion,
+					message,
+				},
+			]);
+			await this.#failTask(step, task, "env_error", message);
+			return undefined;
+		}
 		const content = await this.#assignContent(step, conn, task, {
 			run,
 			chain,
 			plan,
 			index,
 			node,
-			packageVersion: document.packages[node.package] ?? "",
+			packageVersion,
 		});
 		if (!content.ok) {
+			let message = content.message;
 			if (content.inputs) {
-				await step.tx.update(tasks).set({ inputs: content.inputs }).where(eq(tasks.id, task.id));
+				const inputs = await this.deps.masking.record(step, run, content.inputs);
+				await step.tx.update(tasks).set({ inputs }).where(eq(tasks.id, task.id));
+				if (run.secretsWithheld) {
+					message += withheldNote(node.inputs, content.inputs, chain.params, plan.entry.params);
+				}
 			}
-			await this.#failTask(step, task, content.kind, content.message);
+			await this.#failTask(step, task, content.kind, message);
 			return undefined;
 		}
 
@@ -1435,7 +1565,7 @@ export class Engine implements AgentSessionHandler {
 			.update(tasks)
 			.set({
 				status: "dispatched",
-				inputs: content.inputs,
+				inputs: await this.deps.masking.record(step, run, content.inputs),
 				referencedFeishuBots: content.referencedFeishuBots,
 				leaseExpiresAt: this.#leaseFrom(step.now),
 			})
@@ -1477,7 +1607,7 @@ export class Engine implements AgentSessionHandler {
 		},
 	): Promise<AssignContent> {
 		try {
-			const scope = await this.#scope(step.tx, at.chain, at.plan, at.index);
+			const scope = await this.#scope(step, at.run, at.chain, at.plan, at.index);
 			if (referencesRunState(at.node.inputs)) {
 				scope.runState = await this.#runState(step.tx, at.run.id, {
 					chain_instance_id: at.chain.id,

@@ -6,6 +6,12 @@
 /** 从入队算起超过这么久还没送达，就不再重试，记为失败。 */
 export const RETRY_DEADLINE_MS = 10 * 60_000;
 
+/**
+ * 控制面关闭时等还在路上的飞书请求最多这么久（真实时间），再中断剩下的（#896）。飞书平常不到 1 秒就响应；
+ * 关闭的总上限是 10 秒（`src/shutdown.ts`），前面还有别的部件要关，所以只留几秒。
+ */
+export const FEISHU_SHUTDOWN_GRACE_MS = 3000;
+
 /** 单个机器人排队的消息超过这么多条时，丢弃最旧的。 */
 export const BACKLOG_LIMIT = 1000;
 

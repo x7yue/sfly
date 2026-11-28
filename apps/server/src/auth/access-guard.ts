@@ -765,6 +765,19 @@ export class AccessGuard {
 				"这个接口只认有用户的人的凭据（登录、个人令牌）：会话令牌和项目令牌不能用它",
 			);
 		}
+		// 会话令牌只能访问自己的会话（ADR 0029 范围表的会话构建一行「定位到的会话：只能是令牌自己的会话」，#795）：定位到会话的接口
+		// （读会话、事件、登记和列出会话构建），路径里的会话不是令牌所属的会话时拒绝。读也拦：同一个项目里别的会话的对话和会话构建
+		// 不归这个会话管。
+		if (principal.kind === "session" && route.resource.kind === "session") {
+			const target = route.resource.target;
+			if (
+				typeof target === "object" &&
+				"params" in target &&
+				request.params[target.params] !== principal.sessionId
+			) {
+				return denied(403, "forbidden", "会话令牌只能访问它自己的会话");
+			}
+		}
 		if (principal.kind === "session" && route.effect === "write") {
 			// 会话令牌按勾选收窄（#495）：场景的写只限会话自己建的和勾选了的场景（下面）。可以用的 Agent、可以发消息的机器人的勾选
 			// 已经记下，触发准入和入队判断在 #495 的后续部分接上；在那之前，会话触发的运行还能往项目里任何 Agent 派任务。
