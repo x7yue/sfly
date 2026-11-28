@@ -65,6 +65,7 @@ def quiet(monkeypatch: pytest.MonkeyPatch, containers: set[str]) -> Recorder:
         "_start_postgres",
         "_install_agents",
         "_renew_agent_credentials",
+        "_login_cli",
         "start_agents",
         "stop_agents",
         "wait_agents",
