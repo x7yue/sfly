@@ -2,7 +2,8 @@
 带到不能联网的环境里，对那里的模型跑同样的评测、输出同样格式的结果。
 
 包里有：
-- `images.tar`：控制面、PostgreSQL、工作台、臂 B 的 pi、加固工作台（`probe` 用）五个镜像；
+- `images.tar`：控制面、PostgreSQL、工作台、臂 B 的 pi、加固工作台（`probe` 用）、
+  出网名单（`up --egress` 用，按 deploy/workbench 构建）六个镜像；
 - `evals/`：这个评测目录里被 git 跟踪的文件（命令、题目、判分），
   加上两份 skill 的副本（`vendor/skills/`）；
 - `mirror-cache/`：镜像站的缓存（uv、Python、`sfly init` 项目和节点包要的 PyPI 包）。
@@ -20,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from aeval import docker as d
-from aeval import probe
+from aeval import firewall, probe
 from aeval.env import EVALS_DIR, POSTGRES_IMAGE, Stack
 
 
@@ -45,12 +46,14 @@ def pack(stack: Stack, out_dir: Path, say: Callable[[str], None] = print) -> Pat
     pi = d.docker("run", "--rm", stack.workbench_image, "pi", "--version").stdout.strip()
     stack.ensure_remote_image(say)
     probe.ensure_image(stack)
+    firewall.ensure_image(stack, say)
     images = [
         stack.server_image,
         POSTGRES_IMAGE,
         stack.workbench_image,
         stack.remote_image,
         probe.image(stack),
+        stack.firewall_image,
     ]
     say(f"保存镜像：{'、'.join(images)}")
     d.docker("save", "-o", str(root / "images.tar"), *images, timeout=3600)
@@ -64,6 +67,7 @@ def pack(stack: Stack, out_dir: Path, say: Callable[[str], None] = print) -> Pat
         "server_image": stack.server_image,
         "postgres_image": POSTGRES_IMAGE,
         "workbench_image": stack.workbench_image,
+        "firewall_image": stack.firewall_image,
         "pi": pi,
     }
     (root / "MANIFEST.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
