@@ -31,7 +31,7 @@ const ORCHESTRATION = {
 };
 
 /**
- * 旧版阶段要建默认项目的项目管理员和他的个人令牌（#494 之后不带凭据的请求一律 401）：启动占位里的 `users` 只有 `id`、`projects` 只有 `id`，
+ * 旧版阶段要建默认项目的项目管理员和他的个人令牌（#494 之后不带凭据的请求一律 401）：启动占位里的 `users` 只有 `id`、`projects` 只有 `id` 和 `workbench_agent`，
  * 补上真表的列，再加成员表（`TestAccounts` 写它们）。升级前和启动占位一起删掉，由真正的迁移来建。
  */
 const SIGNING_STUB_SQL = `ALTER TABLE "users" ADD COLUMN "login_name" text NOT NULL, ADD COLUMN "display_name" text NOT NULL,
@@ -39,8 +39,7 @@ const SIGNING_STUB_SQL = `ALTER TABLE "users" ADD COLUMN "login_name" text NOT N
 	ADD COLUMN "is_platform_admin" boolean DEFAULT false NOT NULL, ADD COLUMN "external_identity" text,
 	ADD COLUMN "created_at" timestamp with time zone NOT NULL;
 --> statement-breakpoint
-ALTER TABLE "projects" ADD COLUMN "display_name" text, ADD COLUMN "created_at" timestamp with time zone,
-	ADD COLUMN "workbench_agent" text;
+ALTER TABLE "projects" ADD COLUMN "display_name" text, ADD COLUMN "created_at" timestamp with time zone;
 --> statement-breakpoint
 CREATE TABLE "project_members" (
 	"project_id" text NOT NULL,

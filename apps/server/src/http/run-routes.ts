@@ -25,6 +25,7 @@ import {
 	triggerInputs,
 	withholdsSecrets,
 } from "../runs/withheld-secrets.js";
+import { allowsSecretsOnWorkbench } from "../runs/workbench-secrets.js";
 import type { Sse } from "../sse/sse.js";
 import type { Topics } from "../sse/topics.js";
 import { isUuid } from "../util/uuid.js";
@@ -95,7 +96,8 @@ export function registerRunRoutes(
 			};
 		}
 		// 会话（没勾选「联调时可以使用项目密钥」）读预检：它触发的运行不解析 secret 参数（#497），和触发时同一个判断。
-		const withholding = await withholdsSecrets(deps.db, sessionOf(request));
+		const requester = sessionOf(request);
+		const withholding = await withholdsSecrets(deps.db, requester);
 		// 这个版本（响应标的版本号）的原始文档和运行预设的原始行，一次预检只读一次。这次触发实际用的东西（计划、预设值和其中的 secret、
 		// 不解析拿掉了什么）由触发准入用的同一个函数算出（`triggerInputs`），下面只展示它，不另外推。
 		// 结构有问题的场景，预检的阻断项已经指出，这几项不再另算，预设按存下的值对照。
@@ -119,6 +121,7 @@ export function registerRunRoutes(
 					project,
 					head.document,
 					await deps.orchestrations.versionSession(params.id, head.number),
+					allowsSecretsOnWorkbench({ sessionId: requester, secretsWithheld: withholding }),
 				)),
 				...secretSize.problems,
 				...(inputs?.withheld.problems ?? []).map((message) => ({
