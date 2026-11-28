@@ -880,6 +880,7 @@ describe("连不上助手服务的说明：只有原因的种类，不带地址�
 			db: undefined as never,
 			hub: undefined as never,
 			clock: new ManualClock(new Date("2026-01-01T00:00:00.000Z")),
+			peerTickets: { sign: () => "ticket" },
 			setup: { configured: true, config },
 			client,
 			workbench: { get: async () => undefined },
@@ -904,6 +905,7 @@ describe("连不上助手服务的说明：只有原因的种类，不带地址�
 			db: undefined as never,
 			hub: undefined as never,
 			clock: new ManualClock(new Date("2026-01-01T00:00:00.000Z")),
+			peerTickets: { sign: () => "ticket" },
 			setup: { configured: true, config },
 			client: {
 				health: async () => {

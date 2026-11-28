@@ -265,6 +265,11 @@ export class AgentHub {
 			.map((conn) => conn.name);
 	}
 
+	/** 已推送 Welcome 的全部连接（推送新的票据公钥用，#504）。 */
+	welcomed(): AgentConnection[] {
+		return [...this.#connections.values()].filter((conn) => !conn.closed && conn.welcomed);
+	}
+
 	/** 当前在线（已推送 Welcome，含准备环境中）的连接。 */
 	connection(name: string): AgentConnection | undefined {
 		const conn = this.#connections.get(name);

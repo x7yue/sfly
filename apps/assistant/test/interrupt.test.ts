@@ -723,6 +723,7 @@ describe("#677 审查补的", () => {
 				name: "fake-workbench",
 				address: harness.workbench.address,
 				workdir: harness.workdir,
+				ticket: "test-ticket",
 			},
 			env: {},
 			secret_env: {},

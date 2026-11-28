@@ -129,6 +129,7 @@ export async function startTestControlPlane(
 		| "assistantCommandTimeoutMs"
 		| "sessionSweepIntervalMs"
 		| "exposureSweepIntervalMs"
+		| "peerKeySweepIntervalMs"
 		| "workbenchProbe"
 		| "workbenchProbes"
 		| "onSessionEnded"
@@ -193,6 +194,7 @@ export async function startTestControlPlane(
 			// 不该被它收拾掉），要测它的用例自己传间隔。
 			sessionSweepIntervalMs: options.sessionSweepIntervalMs ?? 3_600_000,
 			exposureSweepIntervalMs: options.exposureSweepIntervalMs ?? 3_600_000,
+			peerKeySweepIntervalMs: options.peerKeySweepIntervalMs,
 			// 测试里不去连真的探测服务：默认一台也连不通，要测探测的用例自己传。
 			workbenchProbes: options.workbenchProbes,
 			workbenchProbe:

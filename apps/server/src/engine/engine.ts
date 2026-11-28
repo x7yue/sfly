@@ -34,6 +34,7 @@ import type { AgentEnvironmentFor } from "../agents/agent-environment.js";
 import type { AgentConnection, AgentHub } from "../agents/agent-hub.js";
 import { loadAgentTasks } from "../agents/agent-tasks.js";
 import { connectionBlock, freeSlots } from "../agents/dispatch-gate.js";
+import type { PeerWelcomeFor } from "../agents/peer-welcome.js";
 import { agentsInProject } from "../agents/project-agents.js";
 import { mintTaskCredential } from "../agents/task-credentials.js";
 import type { Clock } from "../clock.js";
@@ -253,6 +254,8 @@ export class Engine implements AgentSessionHandler {
 			leaseMs?: number;
 			/** Welcome 里和调度无关的部分：目标版本、SDK wheel、镜像、Agent 二进制（src/agents/agent-environment.ts）。 */
 			agentEnvironment: AgentEnvironmentFor;
+			/** Welcome 里校验能力端口票据要的：Agent 的项目、公钥、控制面时间（#504，src/agents/peer-welcome.ts）。 */
+			peerWelcome: PeerWelcomeFor;
 			/** 写入时打码（write-masking.ts）。 */
 			masking: WriteMasking;
 			/** 尝试离开 Agent 之手、删除运行的加密副本（released.ts）。 */
@@ -580,6 +583,7 @@ export class Engine implements AgentSessionHandler {
 							dispositions,
 							heartbeatIntervalMs: Math.min(Math.round(this.leaseMs / 3), 0xffff_ffff),
 							...environment,
+							...this.deps.peerWelcome(conn.project),
 						},
 					},
 				}),

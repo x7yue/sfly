@@ -462,6 +462,7 @@ Agent 的目标版本就是控制面的版本（Welcome 下发，高于或低于
 | `artifacts` | id, task_id, name, path, size, sha256, created_at（上传时间，控制面时间）, agent_modified_at（文件在 Agent 上的修改时间，Agent 时间，可为空） |
 | `run_vaults` | run_id（主键，外键，随运行删除）, sealed（运行的加密副本：AES-256-GCM，附加数据是运行 ID；`src/secrets/run-vault.ts`，迁移 `0044_run_vaults`，#505）；引擎在事务里读写（`src/secrets/run-secrets.ts`、`src/engine/write-masking.ts`），派发、重试、子流程的参数映射从它取原值解析 |
 | `vault_key` | id（只有一行）, fingerprint（数据目录里钥匙文件 `secrets.key` 的指纹；启动时对照，钥匙文件丢了、换了、别的用户读得到都拒绝启动，`src/secrets/vault-key.ts`） |
+| `peer_ticket_keys` | kid（主键，JWT 头里的 `kid`）, public_key（Ed25519 公钥，32 字节）, sealed_private_key（私钥的 PKCS#8，用从 `secrets.key` 派生的钥匙 AES-256-GCM 加密，附加数据是 kid）, created_at, activates_at（起用它签新票据）, retires_at（之后不再下发它的公钥；空表示一直下发）：能力端口票据的签名钥匙（#504，迁移 `0052_peer_ticket_keys`，`src/agents/peer-tickets.ts`）；管理命令 `rotate-peer-key` 轮换（`src/agents/peer-ticket-cli.ts`） |
 | `tasks` 的 `abandoned_at`、`released_at`；`runs` 的 `vault_deleted_at`、`late_reports_dropped` | 迁移 `0048_attempt_released`（#505）：在 Welcome 里被放弃的时刻、离开 Agent 之手的时刻（`src/engine/released.ts`，没派发过的不用记）；副本删除的时刻、之后被丢弃的上报条数。迁移把之前的运行（没有副本）的尝试记成已离手，索引 `tasks_unreleased` 只含还在（或可能还在）Agent 手上的尝试 |
 | `package_version_conflicts` | id, at, stage（trigger：触发前的预检阻断；dispatch：派发时任务失败）, project_id, agent_name, package, version（被拒的版本）, message（给用户的说明）；同一台 Agent 上同一个节点包的另一个版本正在执行而被拒的记录（#449），只增不改，没有外键 |
 
