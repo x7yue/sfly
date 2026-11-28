@@ -239,7 +239,7 @@ docker build -f apps/assistant/Dockerfile --build-arg NODE_MAJOR="$(cat .node-ve
 平台臂、假的模型端点、五道题各一次（四道原有的题和「常驻」），全部通过才算过（`aeval/ci.py`）。最后不论结果如何都扫一遍结果目录里的凭据
 （`aeval/leakscan.py`）：按值认评测知道原值的 secret（每次会话的初始管理员密码、控制面和助手服务共用的密钥），
 按格式认令牌（`sfly_ses_` 等前缀加一串令牌字符）和登录 Cookie（`sfly_login=` 加值），只认完整的出现，报文件和种类、不报原值。
-退出码：0 通过；4 有题没通过（没通过时 `containers/` 下有控制面、助手服务和镜像站的日志）；5 扫到凭据。
+退出码：0 通过；4 有题没通过（没通过时 `containers/<这一次跑的题目，用 - 连起来>/` 下有控制面、助手服务和镜像站的日志：CI 分两段跑进同一个结果目录，两段的日志分开放，两段都上传、都扫凭据）；5 扫到凭据。
 
 CI 的 `package` job 在构建好控制面和助手镜像之后跑它（`.github/workflows/ci.yml`）：正式的一遍是
 `up --offline --isolated`，镜像站只用 Actions 缓存里的数据；缓存没有完全命中时先联网跑一遍把缺的录下来
