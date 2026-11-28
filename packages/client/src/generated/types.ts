@@ -2032,8 +2032,9 @@ export type PresetName = string;
 
 /**
  * 请求体里的一个预设参数：`{name, value}` 是参数名和固定的值；`{name, keep: true}` 沿用这个预设里这个 secret 参数原来的值
- * （接口不返回 secret 的原值，修改时不重新输入就写它），不能和 `value` 一起给。`keep` 只能用在最新版本里声明为 secret、
- * 并且这个预设里已经有值的参数上（所以新建时不能用）。两项都没有给时 400 `invalid_preset`，指出缺的是 `value`。
+ * （接口不返回 secret 的原值，修改时不重新输入就写它），不能和 `value` 一起给。`keep` 只能用在预设视图里 `secret` 是 true、
+ * 并且这个预设里已经有值的参数上（所以新建时不能用），沿用的值带着原来的 secret 标记（ADR 0033）。两项都没有给时
+ * 400 `invalid_preset`，指出缺的是 `value`。
  */
 export interface PresetParamInput {
 	/** 入口参数的名称。 */
@@ -2051,8 +2052,9 @@ export interface PresetParamInput {
 export interface PresetParamView {
 	name: string;
 	/**
-	 * 值是不是打码的 secret：最新版本里这个参数声明为 secret，或者它已不在入口参数里
-	 * （原来是不是 secret 无从判断，按 secret 处理）。以最新版本的声明为准，保存之后才变成 secret 的参数同样打码。
+	 * 值是不是打码的 secret（控制面的判断，ADR 0033；页面、命令行读这一项，不自己按声明推）：这个值存下时是 secret 的
+	 * （之后声明改成普通参数、删掉、删掉后以普通参数重新出现都还是），或者最新版本里声明为 secret 的，或者它已不在入口参数里。
+	 * 是 true 时：显示掩码；修改时不重新输入就写 `{name, keep: true}`；用这个预设触发时请求里给它任何值都被拒绝。
 	 */
 	secret: boolean;
 	/** 固定的值；secret 时是 `******`。 */

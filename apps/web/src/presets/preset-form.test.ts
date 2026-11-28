@@ -1,6 +1,8 @@
 import type { ParamDeclView, PresetView } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
+import { lockedValue } from "#/run-drawer/trigger-form";
 import {
+	declsForPreset,
 	draftErrors,
 	draftFromFormValues,
 	draftFromPreset,
@@ -301,5 +303,35 @@ describe("把运行抽屉里填的值存为预设", () => {
 		expect(draftErrors(draft, decls).values).toEqual({ token: "必填" });
 		const retyped = { ...draft, name: "压测 A", values: { ...draft.values, token: "tok-again" } };
 		expect(hasErrors(draftErrors(retyped, decls))).toBe(false);
+	});
+	it("预设视图标成 secret、声明已经是普通参数的值（ADR 0033）：按 secret 对待，掩码不当成值，只改名称时沿用原值", () => {
+		const preset: PresetView = {
+			id: "p2",
+			name: "降级之后",
+			description: "",
+			params: [
+				{ name: "host", secret: false, value: "10.0.0.8" },
+				{ name: "dry_run", secret: true, value: "******" },
+			],
+			status: "ok",
+			problems: [],
+			updated_by: "小红",
+			updated_at: "2026-01-01T00:00:00.000Z",
+		};
+		expect(param("dry_run").secret).toBeUndefined();
+		const draft = draftFromPreset(preset, decls);
+		expect(draft.values).toEqual({ host: "10.0.0.8", dry_run: "" });
+		expect(draft.keptSecrets).toEqual(["dry_run"]);
+		const fields = declsForPreset(decls, preset);
+		expect(fields.find((p) => p.name === "dry_run")?.secret).toBe(true);
+		// 运行抽屉里预设锁定的这个参数：按 secret 显示掩码，不按布尔换算成「关」。
+		const flag = fields.find((p) => p.name === "dry_run") as ParamDeclView;
+		expect(lockedValue(flag, "******")).toBe("******");
+		expect(lockedValue(param("dry_run"), "******")).toBe(false);
+		expect(hasErrors(draftErrors({ ...draft, name: "改个名" }, fields))).toBe(false);
+		expect(toPresetBody({ ...draft, name: "改个名" }, fields).params).toEqual([
+			{ name: "host", value: "10.0.0.8" },
+			{ name: "dry_run", keep: true },
+		]);
 	});
 });

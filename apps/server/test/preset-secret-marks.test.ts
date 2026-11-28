@@ -7,6 +7,7 @@ import { echo, orchestration, param } from "./support/chains.js";
 import { TestAccounts } from "./support/credentials.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
+import { withSecretLimits } from "./support/secret-limits.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const SECRET = "fake-preset-secret-5e2a9c";
@@ -72,9 +73,14 @@ describe("预设里的 secret 值带着标记", () => {
 
 	/** 四个出口都不给原值：预设列表、预检、触发时请求里给相同的值（拒绝，报错不回显）、用预设触发之后的运行视图。 */
 	const expectHidden = async (token: string, id: string, what: string) => {
+		const masked = { name: "token", secret: true, value: "******" };
 		const list = await send(token, "GET", `/orchestrations/${id}/presets`);
+		const listed = await json<{ presets: { params: unknown[] }[] }>(list.clone(), 200);
+		expect(listed.presets[0]?.params, `${what}：预设列表`).toContainEqual(masked);
 		expect(await list.text(), `${what}：预设列表`).not.toContain(SECRET);
 		const preflight = await send(token, "GET", `/orchestrations/${id}/preflight`);
+		const checked = await json<{ presets: { params: unknown[] }[] }>(preflight.clone(), 200);
+		expect(checked.presets[0]?.params, `${what}：预检`).toContainEqual(masked);
 		expect(await preflight.text(), `${what}：预检`).not.toContain(SECRET);
 		const [preset] = await presetsOf(token, id);
 		if (!preset) throw new Error(`${what}：没有预设`);
@@ -104,7 +110,10 @@ describe("预设里的 secret 值带着标记", () => {
 		await accounts.member("default", alice, "editor");
 		personal = await accounts.personalToken(alice);
 		sessionToken = await accounts.sessionToken(alice, "default");
-		await publishPackage(cp, "stub", "1.0.0", { echo: ["out"] });
+		await publishPackage(cp, "stub", "1.0.0", {
+			echo: ["out"],
+			need: { outputs: [], inputs: { properties: { n: { type: "number" } }, required: ["n"] } },
+		});
 		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 8 });
 	});
 	afterEach(async () => {
@@ -207,5 +216,67 @@ describe("预设里的 secret 值带着标记", () => {
 			{ name: "host", secret: false, value: "h-1" },
 			{ name: "token", secret: false, value: "plain-now" },
 		]);
+	});
+	/** 场景：token 先是 secret 的、存进预设，之后的版本把它改成普通参数（`document` 是改完之后的文档）。 */
+	const downgraded = async (value: unknown, document: unknown) => {
+		const { id } = await json<{ id: string }>(
+			await send(personal, "POST", "/projects/default/orchestrations", {
+				name: `场景 ${Math.random()}`,
+			}),
+			201,
+		);
+		await save(personal, id, scenario({ secret: true, type: "json" }));
+		const preset = await json<{ id: string }>(
+			await send(personal, "POST", `/orchestrations/${id}/presets`, {
+				name: "存着 secret 值",
+				params: [{ name: "token", value }],
+			}),
+			201,
+		);
+		await save(personal, id, document);
+		return { id, preset: preset.id };
+	};
+
+	it("触发时的检查不回显带标记的值：输入类型对不上的说明里是掩码", async () => {
+		const { id, preset } = await downgraded(SECRET, {
+			...orchestration(
+				[
+					[
+						{ id: "entry", kind: "entry", params: [param("token", { type: "json" })] },
+						{
+							id: "c",
+							kind: "package",
+							package: "stub",
+							node: "need",
+							inputs: { n: "${{ params.token }}" },
+						},
+					],
+				],
+				[],
+			),
+		});
+		const refused = await send(personal, "POST", `/orchestrations/${id}/runs`, {
+			preset,
+			params: {},
+		});
+		const text = await refused.text();
+		expect(refused.status, text).toBe(400);
+		expect(text).toContain("param_input_type_mismatch");
+		expect(text).toContain("******");
+		expect(text).not.toContain(SECRET);
+	});
+
+	it("预检的大小检查算上带标记的值：场景里已经没有 secret 声明，预设里带标记的值超限照样警告，来源写明是哪个参数", async () => {
+		await withSecretLimits({ automatonChars: 64 }, async () => {
+			const { id } = await downgraded(`${SECRET}-${"x".repeat(200)}`, scenario({ type: "json" }));
+			const preflight = await json<{ warnings: { code: string; message: string }[] }>(
+				await send(personal, "GET", `/orchestrations/${id}/preflight`),
+				200,
+			);
+			const tooLarge = preflight.warnings.filter((w) => w.code === "secret_params_too_large");
+			expect(tooLarge).toHaveLength(1);
+			expect(tooLarge[0]?.message).toContain("参数 token");
+			expect(JSON.stringify(preflight)).not.toContain(SECRET);
+		});
 	});
 });

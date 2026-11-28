@@ -39,11 +39,21 @@ export const emptyDraft = (): PresetDraft => ({
 });
 
 /**
+ * 编辑或使用这个预设时的参数声明：预设视图里标成 secret 的值（控制面的判断：值存下时是 secret 的，或现在声明为 secret 的，
+ * ADR 0033）按 secret 参数对待：显示掩码、编辑时默认沿用，明确替换才提交新值。页面不自己再推，只读这个结果。
+ */
+export function declsForPreset(decls: ParamDeclView[], preset: PresetView): ParamDeclView[] {
+	const secret = new Set(preset.params.filter((q) => q.secret).map((q) => q.name));
+	return decls.map((d) => (!d.secret && secret.has(d.name) ? { ...d, secret: true } : d));
+}
+
+/**
  * 编辑已有的预设：表单带着它现在的名称、说明和预设参数（值换成表单里的写法），没固定的参数不勾选。
  * secret 参数的原值看不到，沿用它（`keptSecrets`），点「替换」才重新输入（{@link replaceSecret}）；
  * 保存的值不符合现在类型的 secret 参数没有可沿用的值，表单里留空，要重新输入。
  */
-export function draftFromPreset(preset: PresetView, decls: ParamDeclView[]): PresetDraft {
+export function draftFromPreset(preset: PresetView, declared: ParamDeclView[]): PresetDraft {
+	const decls = declsForPreset(declared, preset);
 	const mismatched = new Set(
 		preset.problems.filter((q) => q.reason === "type_mismatch").map((q) => q.param),
 	);

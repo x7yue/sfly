@@ -38,6 +38,7 @@ import {
 } from "./invalid-preset";
 import { useInvalidatePresets } from "./invalidate";
 import {
+	declsForPreset,
 	draftErrors,
 	emptyDraft,
 	hasErrors,
@@ -309,7 +310,7 @@ function PresetList({
  */
 function PresetForm({
 	orchestrationId,
-	decls,
+	decls: declared,
 	preset,
 	draft: initialDraft,
 	onCancel,
@@ -324,6 +325,8 @@ function PresetForm({
 	/** 保存成功以后回到列表；`receipt` 是写在列表上的结果。 */
 	onSaved: (receipt: string) => void;
 }) {
+	// 编辑时按预设视图标的 secret（ADR 0033）：存下时是 secret 的值，声明降成普通之后也显示掩码、默认沿用。
+	const decls = preset ? declsForPreset(declared, preset) : declared;
 	const invalidate = useInvalidatePresets();
 	const form = useRef<HTMLFormElement>(null);
 	const nameInput = useRef<HTMLInputElement>(null);

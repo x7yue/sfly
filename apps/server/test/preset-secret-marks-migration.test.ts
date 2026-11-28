@@ -30,7 +30,7 @@ describe("迁移：存量的预设打上 secret 标记（#893）", () => {
 		await rm(before, { recursive: true, force: true });
 	});
 
-	it("任何一个版本里声明过 secret 的名字都标上（最新版本里改成普通的、已经删掉的也算），普通参数和预设里没有值的不标", async () => {
+	it("任何一个版本里声明过 secret 的名字都标上（最新版本里改成普通的、已经删掉的也算）；没有任何版本声明过的名字（源场景删掉参数后才复制出来的）保守标上；普通参数和预设里没有值的不标", async () => {
 		const old = openDatabase(testDb.url, () => {}, before);
 		await old.migrate();
 		const scenario = randomUUID();
@@ -58,7 +58,12 @@ describe("迁移：存量的预设打上 secret 标记（#893）", () => {
 		await old.pool.query(
 			`insert into run_presets (id, orchestration_id, name, values, created_at, updated_at, updated_by)
 			values ($1, $2, '存量', $3, $4, $4, '测试')`,
-			[randomUUID(), scenario, JSON.stringify({ token: "t", gone: "g", key: "k", host: "h" }), AT],
+			[
+				randomUUID(),
+				scenario,
+				JSON.stringify({ token: "t", gone: "g", key: "k", host: "h", orphan: "o" }),
+				AT,
+			],
 		);
 		await old.close();
 
@@ -68,6 +73,6 @@ describe("迁移：存量的预设打上 secret 标记（#893）", () => {
 			"select secret_params from run_presets",
 		);
 		await current.close();
-		expect(rows).toEqual([{ secret_params: ["gone", "key", "token"] }]);
+		expect(rows).toEqual([{ secret_params: ["gone", "key", "orphan", "token"] }]);
 	});
 });

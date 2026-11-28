@@ -1,5 +1,6 @@
 import type { ParamDeclaration, PresetParamView, PresetView } from "@sfly/schema";
 import type { runPresets } from "../db/schema.js";
+import type { ChainPlan, RunPlan } from "../engine/chain.js";
 import { SECRET_MASK } from "../logs/secrets.js";
 import { describePresetProblem, presetProblems } from "./preset-validity.js";
 
@@ -29,6 +30,33 @@ export function presetSecretNames(
 	declarations: readonly ParamDeclaration[],
 ): Set<string> {
 	return new Set([...row.secretParams, ...declarations.filter((d) => d.secret).map((d) => d.name)]);
+}
+
+/**
+ * 用这个预设触发时的计划：主链入口里预设按 secret 对待的参数（{@link presetSecretNames}）在声明上也标成 secret，
+ * 触发时的值集合、说明里的打码、大小检查和它列出的来源都按它算，不各自再配预设的标记。返回新的对象，原计划不变。
+ */
+export function withPresetSecrets(plan: RunPlan, secrets: ReadonlySet<string>): RunPlan {
+	if (
+		![...secrets].some((name) => plan.main.entry.params.some((d) => d.name === name && !d.secret))
+	)
+		return plan;
+	const main: ChainPlan = {
+		...plan.main,
+		entry: {
+			...plan.main.entry,
+			params: plan.main.entry.params.map((d) =>
+				secrets.has(d.name) && !d.secret ? { ...d, secret: true } : d,
+			),
+		} as ChainPlan["entry"],
+	};
+	return {
+		main,
+		chains: new Map(
+			[...plan.chains].map(([id, chain]) => [id, chain === plan.main ? main : chain]),
+		),
+		dispatch: plan.dispatch,
+	};
 }
 
 /**

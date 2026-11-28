@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { planRun } from "../engine/chain.js";
 import { declaresSecrets, secretSetUncached } from "../logs/secrets.js";
 import { presetProblems } from "../presets/preset-validity.js";
+import { presetSecretNames, withPresetSecrets } from "../presets/preset-view.js";
 import { knownParams } from "./known-params.js";
 import type { PreflightProblem } from "./preflight.js";
 import type { RawScenario } from "./raw-scenario.js";
@@ -27,7 +28,7 @@ export async function secretSizePreflight({ document, presets }: RawScenario): P
 	warnings: PreflightProblem[];
 }> {
 	const none = { problems: [], warnings: [] };
-	if (!declaresSecrets(document)) return none;
+	if (!declaresSecrets(document) && presets.every((p) => p.secretParams.length === 0)) return none;
 	const plan = planRun(document);
 	// 结构有问题的场景，预检的阻断项已经指出，这里不再另算。
 	if ("errors" in plan) return none;
@@ -45,12 +46,10 @@ export async function secretSizePreflight({ document, presets }: RawScenario): P
 	for (const preset of presets) {
 		// 失效的预设不能用来触发。
 		if (presetProblems(preset.values, declarations).length > 0) continue;
-		const chains = knownParams(plan, { ...defaults, ...preset.values });
-		// 预设里带 secret 标记、现在声明不是 secret 的值，触发时同样是这次运行的 secret 值（ADR 0033）。
-		const marked = preset.secretParams
-			.filter((name) => !declarations.some((d) => d.name === name && d.secret))
-			.flatMap((name) => (preset.values[name] == null ? [] : [preset.values[name]]));
-		const values = [...secretValueList(chains), ...marked];
+		// 预设里按 secret 对待的参数（ADR 0033）在这里同样是 secret：值算进合计，也列进来源。
+		const marked = withPresetSecrets(plan, presetSecretNames(preset, declarations));
+		const chains = knownParams(marked, { ...defaults, ...preset.values });
+		const values = secretValueList(chains);
 		if (isDeepStrictEqual(values, defaultValues)) {
 			sameAsDefaults.push(preset.id);
 			continue;

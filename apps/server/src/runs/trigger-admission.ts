@@ -7,7 +7,7 @@ import { fillParams, placeholderParams, withPresetValues } from "../engine/param
 import type { RunRow } from "../engine/step.js";
 import { findPreset, PRESET_NOT_FOUND } from "../presets/preset-store.js";
 import { describePresetProblems, presetProblems } from "../presets/preset-validity.js";
-import { presetParamNames, presetSecretNames } from "../presets/preset-view.js";
+import { presetParamNames, presetSecretNames, withPresetSecrets } from "../presets/preset-view.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { isUuid } from "../util/uuid.js";
 import type { ParamsCheck, Preflight } from "./preflight.js";
@@ -231,7 +231,8 @@ export function createTriggerAdmission(checks: {
 			orchestration.projectId,
 			version.document,
 			version.sessionId,
-			plan,
+			// 预设里按 secret 对待的参数（ADR 0033）在检查里同样是 secret：说明不回显它们的值，大小也算上。
+			withPresetSecrets(plan, new Set(applied.presetSecrets)),
 			filled.params,
 			{
 				preset:

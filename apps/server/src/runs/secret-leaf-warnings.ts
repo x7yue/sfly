@@ -1,4 +1,6 @@
 import { MIN_LEAF_CHARS, shortLeafCount } from "../logs/secrets.js";
+import { entryParams } from "../presets/preset-validity.js";
+import { presetSecretNames } from "../presets/preset-view.js";
 import type { PreflightProblem } from "./preflight.js";
 import type { RawScenario } from "./raw-scenario.js";
 
@@ -13,12 +15,10 @@ import type { RawScenario } from "./raw-scenario.js";
  */
 export function secretLeafWarnings({ document, presets }: RawScenario): PreflightProblem[] {
 	const warnings: PreflightProblem[] = [];
-	const mainSecrets = new Set<string>();
 	for (const node of document.nodes) {
 		if (node.kind !== "entry" && node.kind !== "subflow_entry") continue;
 		for (const param of node.params) {
 			if (!param.secret) continue;
-			if (node.kind === "entry") mainSecrets.add(param.name);
 			const count = shortLeafCount(param.default);
 			if (count > 0) {
 				warnings.push({
@@ -29,10 +29,11 @@ export function secretLeafWarnings({ document, presets }: RawScenario): Prefligh
 			}
 		}
 	}
+	const declarations = entryParams(document);
 	for (const preset of presets) {
+		const secret = presetSecretNames(preset, declarations);
 		for (const [name, value] of Object.entries(preset.values)) {
-			const secret = mainSecrets.has(name) || preset.secretParams.includes(name);
-			const count = secret ? shortLeafCount(value) : 0;
+			const count = secret.has(name) ? shortLeafCount(value) : 0;
 			if (count > 0) {
 				warnings.push({
 					code: "secret_short_leaf",
