@@ -191,6 +191,9 @@ export class FeishuDelivery {
 		const now = this.deps.clock.now().getTime();
 		if (!isRetryDue(message.nextAttemptAt, now)) return false;
 		if (this.#limiter.waitMs(bot.name, now) > 0) return false;
+		// 上面等查询的时候可能已经开始关闭：关了就不发，留在队列里重启后再发。宽限期只给关闭那一刻已经在路上的请求，
+		// 这时才发出的请求如果赶不上宽限期被中断，飞书可能已经收到，重启后又重复（#896）。
+		if (this.#closed) return false;
 
 		const result = await this.deps.client.send(bot.webhookUrl, message.body);
 		const at = this.deps.clock.now();
