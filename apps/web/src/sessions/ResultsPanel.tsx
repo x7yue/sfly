@@ -32,10 +32,13 @@ import { commitTotals, shortHash } from "./session-text";
 export function ResultsPanel({
 	results,
 	partial,
+	secretsAllowed,
 }: {
 	results: SessionResults;
 	/** 更早的事件还没有读进来：它们里面的成果这里还没有。 */
 	partial: boolean;
+	/** 会话现在勾没勾选「联调时可以使用项目密钥」：有运行标着没有解析 secret 参数时，「运行」下面那一句怎么写。 */
+	secretsAllowed: boolean;
 }) {
 	const scenarios = resultScenarios(results);
 	const runs = newestFirst(results.runs);
@@ -62,10 +65,25 @@ export function ResultsPanel({
 					</Block>
 				)}
 				{runs.length > 0 && (
-					<Block testId="results-runs" title={SESSION.results.runs} count={runs.length}>
+					<Block
+						testId="results-runs"
+						title={SESSION.results.runs}
+						count={runs.length}
+						note={
+							runs.some((run) => run.secretsWithheld) && (
+								<p data-testid="results-withheld-note" className="m-0 mt-1.5 text-xs text-fg-3">
+									{SESSION.secrets.withheldNote(secretsAllowed)}
+								</p>
+							)
+						}
+					>
 						{runs.map((run) => (
 							<li key={run.seq} data-testid="result-run" data-run={run.runId} className="min-w-0">
-								<SessionRunCard runId={run.runId} scenarioName={run.scenarioName} />
+								<SessionRunCard
+									runId={run.runId}
+									scenarioName={run.scenarioName}
+									secretsWithheld={run.secretsWithheld}
+								/>
 							</li>
 						))}
 					</Block>
@@ -87,17 +105,19 @@ export function ResultsPanel({
 	);
 }
 
-/** 一块：标题、个数和清单（没有内容的块不画）。 */
+/** 一块：标题、个数和清单（没有内容的块不画），`note` 是清单下面的一句说明。 */
 function Block({
 	testId,
 	title,
 	count,
 	children,
+	note,
 }: {
 	testId: string;
 	title: string;
 	count: number;
 	children: ReactNode;
+	note?: ReactNode;
 }) {
 	const headingId = useId();
 	return (
@@ -110,6 +130,7 @@ function Block({
 				<span className="font-mono text-fg-3">{count}</span>
 			</h3>
 			<ul className="m-0 flex list-none flex-col gap-1.5 p-0">{children}</ul>
+			{note}
 		</section>
 	);
 }

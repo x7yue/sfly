@@ -284,6 +284,43 @@ describe("账号类接口的出口里没有密码、Cookie、初始化码、哈�
 			await workbenchAgent.disconnect();
 		}
 
+		// 项目密钥（#503，项目的管理面）：设置的值不出现在任何响应里（成功的、失败的都算）。
+		secrets.set("项目密钥的值", "Project-Secret-Value-3vv9");
+		const p2 = await issue("签发项目令牌（给项目密钥用）", "/projects/default/tokens", {
+			cookie: adminCookie,
+			body: { name: "ci-secrets", scopes: ["read", "run", "edit"] },
+		});
+		const secretBody = { value: "Project-Secret-Value-3vv9" };
+		await send(cp, "设置项目密钥：没有凭据", "PUT", "/projects/default/secrets/db", {
+			body: secretBody,
+		});
+		await send(cp, "设置项目密钥：项目令牌（不是人）", "PUT", "/projects/default/secrets/db", {
+			bearer: p2.token ?? "",
+			body: secretBody,
+		});
+		await send(cp, "设置项目密钥：名字不合规则", "PUT", "/projects/default/secrets/bad%20name", {
+			cookie: adminCookie,
+			body: secretBody,
+		});
+		await send(cp, "设置项目密钥", "PUT", "/projects/default/secrets/db", {
+			cookie: adminCookie,
+			body: secretBody,
+		});
+		await send(cp, "替换项目密钥", "PUT", "/projects/default/secrets/db", {
+			cookie: adminCookie,
+			body: secretBody,
+		});
+		await send(cp, "列出项目密钥", "GET", "/projects/default/secrets", { cookie: adminCookie });
+		await send(cp, "项目令牌列出项目密钥", "GET", "/projects/default/secrets", {
+			bearer: p2.token ?? "",
+		});
+		await send(cp, "删除项目密钥", "DELETE", "/projects/default/secrets/db", {
+			cookie: adminCookie,
+		});
+		await send(cp, "删除项目密钥：没有这个密钥", "DELETE", "/projects/default/secrets/db", {
+			cookie: adminCookie,
+		});
+
 		// 初始化：另起一个空库，初始化码、新管理员的密码。
 		setupCp = await startTestControlPlane({ defaultCredentials: false });
 		const code = (await readFile(join(setupCp.dataDir, SETUP_CODE_FILE), "utf8")).trim();
@@ -339,7 +376,7 @@ describe("账号类接口的出口里没有密码、Cookie、初始化码、哈�
 	});
 
 	it("令牌原值只出现在签发它的那一次响应里：列出、吊销、失败的请求、别的签发的响应里都没有；库里的哈希也不出现", () => {
-		expect(tokens.size).toBe(3);
+		expect(tokens.size).toBe(4);
 		for (const [issuedBy, token] of tokens) {
 			const found = bodies.filter(({ text }) => text.includes(token)).map(({ what }) => what);
 			expect(found, `令牌原值出现在了签发它的响应之外（${issuedBy}）`).toEqual([issuedBy]);

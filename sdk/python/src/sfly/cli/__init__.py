@@ -24,6 +24,7 @@ from sfly.cli import (
     run_query,
     run_results,
     scenario,
+    secret,
 )
 from sfly.cli.home import DEFAULT_SERVER, control_plane_url, dev_socket
 from sfly.cli.safe_text import printable
@@ -380,6 +381,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     login.register(sub)
     scenario.register(sub)
     agent.register(sub)
+    secret.register(sub)
     package.register(sub)
     api.register(sub)
 

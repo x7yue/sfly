@@ -2493,7 +2493,7 @@ test("会话页：会话已结束", async ({ page }) => {
 });
 
 /**
- * 三类成果都有的会话（场景：保存了两个版本、另一个场景一个版本；运行：成功、失败、运行中各一个；工作区的提交一个）：
+ * 三类成果都有的会话（场景：保存了两个版本、另一个场景一个版本；运行：成功、失败、运行中各一个，失败的那个没有解析 secret 参数；工作区的提交一个）：
  * 运行是真的（假 Agent 跑一个场景），状态取自运行；会话和事件是直接写库的固定内容。
  */
 async function seedResultsSession(
@@ -2551,7 +2551,15 @@ async function seedResultsSession(
 			version: 3,
 		},
 		{ type: "platform", kind: "run", turn: 1, run_id: done, scenario_name: "接口巡检" },
-		{ type: "platform", kind: "run", turn: 1, run_id: failed, scenario_name: "接口巡检" },
+		// 失败的那次触发时会话没勾选「联调时可以使用项目密钥」（#497）：卡片上多一行标记，「运行」下面写怎么放行。
+		{
+			type: "platform",
+			kind: "run",
+			turn: 1,
+			run_id: failed,
+			scenario_name: "接口巡检",
+			secrets_withheld: true,
+		},
 		{ type: "platform", kind: "run", turn: 1, run_id: running, scenario_name: "接口巡检" },
 		{
 			type: "platform",
@@ -2595,6 +2603,8 @@ test("会话页：右侧的成果（场景、运行卡片、工作区的提交�
 	controlPlane,
 	connectAgent,
 }) => {
+	// 右侧上面多了「联调时可以使用项目密钥」的开关（#497）：窗口加高，展开的提交和下面的放行说明都在截图里。
+	await page.setViewportSize({ width: 1440, height: 1100 });
 	const id = await seedResultsSession(controlPlane, connectAgent);
 	await page.goto(`/sessions/${id}`);
 	const side = page.getByTestId("session-results");
@@ -2606,7 +2616,8 @@ test("会话页：右侧的成果（场景、运行卡片、工作区的提交�
 });
 
 test("会话页：窄窗口里成果收到时间线和输入框下面", async ({ page, controlPlane, connectAgent }) => {
-	await page.setViewportSize({ width: 800, height: 1000 });
+	// 成果收到下面、自己最高占窗口高度的四成：窗口加高到放得下开关（#497）和三张运行卡片。
+	await page.setViewportSize({ width: 800, height: 1300 });
 	const id = await seedResultsSession(controlPlane, connectAgent);
 	await page.goto(`/sessions/${id}`);
 	const side = page.getByTestId("session-results");
@@ -2706,4 +2717,25 @@ test("助手页：会话列表（在做、排队中第几位、空闲、被打�
 		"上一轮已停止",
 	]);
 	await expect(page).toHaveScreenshot("assistant-session-list.png");
+});
+
+test("项目密钥页：列表只有名字、最后设置的时间和人（#503）", async ({
+	page,
+	controlPlane,
+	clock,
+}) => {
+	const set = async (name: string, value: unknown) => {
+		const res = await controlPlane.fetch(`/projects/default/secrets/${name}`, {
+			method: "PUT",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ value }),
+		});
+		expect(res.status).toBe(201);
+	};
+	await set("db-password", "fake-visual-secret");
+	clock.advance(60_000);
+	await set("api-token", { token: "fake-visual-token" });
+	await page.goto("/projects/default/secrets");
+	await expect(page.locator('[data-secret="db-password"]')).toBeVisible();
+	await expect(page).toHaveScreenshot("project-secrets.png");
 });

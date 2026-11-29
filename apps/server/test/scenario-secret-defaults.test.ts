@@ -799,6 +799,11 @@ describe("场景版本里 secret 参数的默认值", () => {
 			"DELETE /account/tokens/:id": "同上",
 			"POST /projects/:project/tokens": "同上",
 			"DELETE /projects/:project/tokens/:id": "同上",
+			// 项目密钥（#503）：和场景的默认值无关；设置的值不出现在任何响应里另有专门的测试（project-secrets.test.ts，
+			// read-only-routes.test.ts 遍历全部只读接口）。
+			"PUT /projects/:project/secrets/:name":
+				"项目密钥，值不出现在响应里另见 project-secrets.test.ts",
+			"DELETE /projects/:project/secrets/:name": "同上",
 		};
 		/** 一个请求（方法 + 路径）对上契约里的哪个接口（路径模板）。 */
 		const templateOf = (method: string, path: string): string | undefined => {

@@ -36,6 +36,8 @@ export interface Victim {
 	project: string;
 	/** 项目乙里一个项目令牌的 ID：项目令牌的接口（`/projects/:project/tokens/:id`）填它。 */
 	token: string;
+	/** 项目乙里一个项目密钥的名字：项目密钥的接口（`/projects/:project/secrets/:name`）填它。 */
+	secret: string;
 	/** 项目乙里 `agent` 这台 Agent 的一个 Agent 凭据的 ID：Agent 凭据的接口（`/projects/:project/agents/:name/credentials/:id`）填它。 */
 	credential: string;
 }
@@ -69,7 +71,8 @@ export const NAME_PARAM_VALUES = {
 	run: () => null,
 	task: () => null,
 	session: () => null,
-	project: () => null,
+	// 项目的管理面里按名字定位的只有项目密钥。
+	project: (v) => v.secret,
 	package: (v) => v.pkg,
 	agent: (v) => v.agent,
 	dev_agent: (v) => v.agent,
@@ -139,6 +142,7 @@ const JSON_BODIES: Record<string, unknown> = {
 	"POST /projects/:project/feishu-bots": { name: "bot-new", webhook_url: "http://127.0.0.1:9/new" },
 	"PATCH /projects/:project/feishu-bots/:name": { webhook_url: "http://127.0.0.1:9/changed" },
 	"POST /projects/:project/tokens": { name: "新令牌", scopes: ["read"] },
+	"PUT /projects/:project/secrets/:name": { value: "mallory-was-here" },
 	"POST /orchestrations/:id/presence": { session_id: "s1" },
 	"POST /orchestrations/:id/presence/leave": { session_id: "s1" },
 	"POST /projects/:project/sessions": { text: "你好" },
@@ -161,6 +165,7 @@ const NO_BODY = new Set([
 	"DELETE /projects/:project/feishu-bots/:name",
 	"POST /projects/:project/feishu-bots/:name/test",
 	"DELETE /projects/:project/tokens/:id",
+	"DELETE /projects/:project/secrets/:name",
 	"POST /projects/:project/agents/:name/credentials",
 	"DELETE /projects/:project/agents/:name/credentials/:id",
 	"POST /projects/:project/agents/:name/disable",

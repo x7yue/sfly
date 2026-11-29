@@ -36,7 +36,12 @@ describe.skipIf(agentUnavailableReason() !== undefined)("真的 Agent 当工作�
 			turn,
 			session: SESSION,
 			text,
-			workbench: { name: "commit-test-agent", address: agent.address, workdir: h.workdir },
+			workbench: {
+				name: "commit-test-agent",
+				address: agent.address,
+				workdir: h.workdir,
+				ticket: "test-ticket",
+			},
 		});
 	const commits = (id: string) =>
 		h.events

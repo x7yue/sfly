@@ -20,6 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ".sfly.agent.v1.AssignTask",
         ".sfly.agent.v1.Hello",
         ".sfly.agent.v1.Welcome",
+        ".sfly.agent.v1.ReferencedAgent",
     ]);
     tonic_prost_build::configure()
         .build_client(true)

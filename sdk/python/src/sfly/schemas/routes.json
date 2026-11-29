@@ -23658,6 +23658,193 @@
     },
     {
       "method": "GET",
+      "path": "/projects/:project/secrets",
+      "key": [
+        "secrets",
+        "list"
+      ],
+      "kind": "endpoint",
+      "summary": "列出项目密钥（只有名字和更新时间，没有值）",
+      "effect": "read",
+      "resource": {
+        "kind": "project",
+        "target": {
+          "params": "project"
+        }
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "secrets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "updated_by": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "created_at",
+                "updated_at",
+                "updated_by"
+              ]
+            }
+          }
+        },
+        "required": [
+          "secrets"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "PUT",
+      "path": "/projects/:project/secrets/:name",
+      "key": [
+        "secrets",
+        "set"
+      ],
+      "kind": "endpoint",
+      "summary": "设置或整个替换一个项目密钥（响应里没有值）",
+      "effect": "write",
+      "resource": {
+        "kind": "project",
+        "target": {
+          "params": "project"
+        }
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "密钥名。"
+          }
+        },
+        "required": [
+          "project",
+          "name"
+        ]
+      },
+      "body": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "description": "密钥的值：任何 JSON 值，不能是 null。"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "updated_by": {
+            "type": "string",
+            "description": "最后设置它的人（显示名）。"
+          }
+        },
+        "required": [
+          "name",
+          "created_at",
+          "updated_at",
+          "updated_by"
+        ]
+      },
+      "notes": [
+        {
+          "part": "body",
+          "path": "value",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：要给一个值（不能是 null）"
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/projects/:project/secrets/:name",
+      "key": [
+        "secrets",
+        "delete"
+      ],
+      "kind": "endpoint",
+      "summary": "删除一个项目密钥",
+      "effect": "write",
+      "resource": {
+        "kind": "project",
+        "target": {
+          "params": "project"
+        }
+      },
+      "removes": true,
+      "params": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "密钥名。"
+          }
+        },
+        "required": [
+          "project",
+          "name"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "GET",
       "path": "/projects/:project/sessions",
       "key": [
         "sessions",

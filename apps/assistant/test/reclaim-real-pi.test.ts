@@ -138,7 +138,12 @@ describe("真的 pi：恢复不了时换新的会话、放摘要", () => {
 				const workdir = c.workdir?.(h);
 				// 换了工作区的那种：之后的几轮都在新的工作区里（pi 按工作目录找会话，再换回去又是另一个工作目录）。
 				const where = workdir && {
-					workbench: { name: "fake-workbench", address: h.workbench.address, workdir },
+					workbench: {
+						name: "fake-workbench",
+						address: h.workbench.address,
+						workdir,
+						ticket: "test-ticket",
+					},
 				};
 				const second = "第二句话：接着做";
 				expect((await h.prompt(id, { turn: 2, text: second, ...where })).status).toBe(202);
@@ -184,7 +189,12 @@ describe("真的 pi：恢复不了时换新的会话、放摘要", () => {
 		const { h, id } = await reclaimed();
 		const other = join(h.root, "workbench", "other");
 		mkdirSync(other, { recursive: true });
-		const there = { name: "fake-workbench", address: h.workbench.address, workdir: other };
+		const there = {
+			name: "fake-workbench",
+			address: h.workbench.address,
+			workdir: other,
+			ticket: "test-ticket",
+		};
 		expect(
 			(await h.prompt(id, { turn: 2, text: "第二句话：在新的工作区", workbench: there })).status,
 		).toBe(202);

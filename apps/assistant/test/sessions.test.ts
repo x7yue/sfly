@@ -45,6 +45,7 @@ const promptBody = (harness: Harness, text: string): PromptCommandBody => ({
 		name: "fake-workbench",
 		address: harness.workbench.address,
 		workdir: harness.workdir,
+		ticket: "test-ticket",
 	},
 	env: {},
 	secret_env: {},
@@ -155,7 +156,12 @@ describe("一轮的结局", () => {
 			const other = crypto.randomUUID();
 			await harness.prompt(other, {
 				text: "settle",
-				workbench: { name: "silent", address: port.address, workdir: harness.workdir },
+				workbench: {
+					name: "silent",
+					address: port.address,
+					workdir: harness.workdir,
+					ticket: "test-ticket",
+				},
 			});
 			expect(await harness.turnEnd(other, 1, 40_000)).toMatchObject({ outcome: "failed" });
 			// 写 skill 就失败了：这一轮没有开始（没有整理工作区，也没有提交）。
@@ -571,7 +577,12 @@ describe("看管进程的边界", () => {
 		await harness.prompt(id, {
 			turn: 2,
 			text: "hang",
-			workbench: { name: "fake-workbench", address: harness.workbench.address, workdir: other },
+			workbench: {
+				name: "fake-workbench",
+				address: harness.workbench.address,
+				workdir: other,
+				ticket: "test-ticket",
+			},
 		});
 		await eventually(() =>
 			expect(rawEvents(harness, id).some((r) => r.type === "fake_stdin_closed")).toBe(true),
@@ -674,7 +685,12 @@ describe("审查补的守护", () => {
 		await harness.prompt(id, {
 			turn: 2,
 			text: "settle",
-			workbench: { name: "fake-workbench", address: harness.workbench.address, workdir: other },
+			workbench: {
+				name: "fake-workbench",
+				address: harness.workbench.address,
+				workdir: other,
+				ticket: "test-ticket",
+			},
 		});
 		expect(await harness.turnEnd(id, 2)).toMatchObject({ outcome: "completed" });
 		const raw = rawEvents(harness, id);
@@ -740,7 +756,12 @@ describe("审查补的守护", () => {
 			const id = crypto.randomUUID();
 			await harness.prompt(id, {
 				text: "settle",
-				workbench: { name: "silent", address: port.address, workdir: harness.workdir },
+				workbench: {
+					name: "silent",
+					address: port.address,
+					workdir: harness.workdir,
+					ticket: "test-ticket",
+				},
 			});
 			const end = await harness.turnEnd(id, 1, 40_000);
 			expect(end).toMatchObject({ outcome: "failed" });
@@ -770,7 +791,12 @@ describe("审查补的守护", () => {
 		const id = crypto.randomUUID();
 		await harness.prompt(id, {
 			text: "settle",
-			workbench: { name: "dev-root-dev", address: remote, workdir: harness.workdir },
+			workbench: {
+				name: "dev-root-dev",
+				address: remote,
+				workdir: harness.workdir,
+				ticket: "test-ticket",
+			},
 		});
 		const end = await harness.turnEnd(id);
 		expect(end).toMatchObject({
@@ -843,7 +869,12 @@ describe("审查补的守护", () => {
 		const missing = join(harness.root, "workbench", "not-yet");
 		await harness.prompt(id, {
 			text: "settle",
-			workbench: { name: "fake-workbench", address: harness.workbench.address, workdir: missing },
+			workbench: {
+				name: "fake-workbench",
+				address: harness.workbench.address,
+				workdir: missing,
+				ticket: "test-ticket",
+			},
 		});
 		expect(await harness.turnEnd(id)).toMatchObject({ outcome: "completed" });
 		expect(existsSync(join(missing, ".agents", "skills"))).toBe(true);
