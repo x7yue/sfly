@@ -341,12 +341,22 @@ describe.skipIf(!legacyDir || agentUnavailableReason() !== undefined)(
 				expect(res.status).toBe(200);
 				return res.text();
 			};
+			// 每个节点（包括升级之前跑完的上游 save）都只有一次尝试、成功：没有哪一步是因为 401 失败之后重试才成功的。
+			for (const [runId, nodeId] of [
+				[install, "fresh"],
+				[roundtrip, "save"],
+				[roundtrip, "use"],
+			] as const) {
+				const node = await api.node(runId, nodeId);
+				expect(
+					node.attempts.map((a) => [a.attempt, a.status]),
+					nodeId,
+				).toEqual([[1, "success"]]);
+			}
 			const fresh = await api.node(install, "fresh");
-			expect(fresh.attempts.map((a) => [a.attempt, a.status])).toEqual([[1, "success"]]);
 			const freshRefs = (fresh.outputs as { refs: Record<string, string> }).refs;
 			expect(await readBack(freshRefs["installed.txt"])).toBe("升级之后装的包保存的产物");
 			const use = await api.node(roundtrip, "use");
-			expect(use.attempts.map((a) => [a.attempt, a.status])).toEqual([[1, "success"]]);
 			const outputs = use.outputs as {
 				refs: Record<string, string>;
 				texts: Record<string, string>;
