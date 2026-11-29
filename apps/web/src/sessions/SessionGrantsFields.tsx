@@ -88,6 +88,7 @@ export function SessionGrantsFields({
 			<GrantPicker
 				testId="grants-agents"
 				label={SESSION.grants.agents}
+				hint={SESSION.grants.agentsHint}
 				options={options.agents}
 				error={options.errors.agents}
 				selected={value.agents}
