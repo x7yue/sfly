@@ -15,7 +15,7 @@ use tonic::service::InterceptorLayer;
 use tonic::{Request, Response, Status};
 
 use crate::capabilities;
-use crate::peer_auth::TICKET_METADATA;
+use crate::peer_auth::{Refusal, TICKET_METADATA};
 use crate::proto;
 use crate::proto::agent_peer_server::{AgentPeer, AgentPeerServer};
 
@@ -76,15 +76,10 @@ fn ticket_check(
             .metadata()
             .get(TICKET_METADATA)
             .and_then(|value| value.to_str().ok());
-        if !host.trust.ready() {
-            return Err(Status::unavailable(format!(
-                "Agent {} 还没连上控制面，暂时验不了票据：稍后重试",
-                host.name
-            )));
-        }
         match host.trust.check(ticket, &host.name) {
             Ok(_) => Ok(request),
-            Err(reason) => {
+            Err(Refusal::Later(reason)) => Err(Status::unavailable(reason)),
+            Err(Refusal::Denied(reason)) => {
                 eprintln!("rejected a capability call: {reason}");
                 Err(Status::unauthenticated(reason))
             }
