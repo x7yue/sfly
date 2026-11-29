@@ -30,7 +30,7 @@ describe("账号类接口的出口里没有密码、Cookie、初始化码、哈�
 		return httpContract
 			.filter((def) => def.method === method)
 			.find((def) =>
-				new RegExp(`^${def.path.replace(/:[A-Za-z]+/g, "[^/]+").replace(/\*$/, ".+")}$`).test(bare),
+				new RegExp(`^${def.path.replace(/:[A-Za-z_]+/g, "[^/]+").replace(/\*$/, ".+")}$`).test(bare),
 			)?.path;
 	};
 
@@ -318,6 +318,37 @@ describe("账号类接口的出口里没有密码、Cookie、初始化码、哈�
 			cookie: adminCookie,
 		});
 		await send(cp, "删除项目密钥：没有这个密钥", "DELETE", "/projects/default/secrets/db", {
+			cookie: adminCookie,
+		});
+
+		// 项目和成员（#499）：响应里只有项目、用户的名字和角色。
+		await send(cp, "列出我能进的项目", "GET", "/projects", { cookie: adminCookie });
+		await send(cp, "项目令牌列出项目", "GET", "/projects", { bearer: p2.token ?? "" });
+		await send(cp, "改项目显示名", "PATCH", "/projects/default", {
+			cookie: adminCookie,
+			body: { display_name: "默认项目" },
+		});
+		await send(cp, "改项目显示名：项目不存在", "PATCH", "/projects/no-such-project", {
+			cookie: adminCookie,
+			body: { display_name: "x" },
+		});
+		await send(cp, "加成员", "PUT", "/projects/default/members/xiaoming", {
+			cookie: adminCookie,
+			body: { role: "editor" },
+		});
+		await send(cp, "加成员：没有这个用户", "PUT", "/projects/default/members/nobody", {
+			cookie: adminCookie,
+			body: { role: "editor" },
+		});
+		await send(cp, "列出成员", "GET", "/projects/default/members", { cookie: adminCookie });
+		await send(cp, "项目令牌加成员", "PUT", "/projects/default/members/xiaoming", {
+			bearer: p2.token ?? "",
+			body: { role: "project_admin" },
+		});
+		await send(cp, "移除成员", "DELETE", "/projects/default/members/xiaoming", {
+			cookie: adminCookie,
+		});
+		await send(cp, "移除成员：不是成员", "DELETE", "/projects/default/members/xiaoming", {
 			cookie: adminCookie,
 		});
 
