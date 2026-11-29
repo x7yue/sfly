@@ -208,6 +208,8 @@ struct State {
     rejections: Mutex<Vec<tokio::time::Instant>>,
     /// Welcome 中 Agent 所在的项目（空串 = 默认的 [`tickets::PROJECT`]）。
     project: Mutex<String>,
+    /// Welcome 不带项目（#504 之前的控制面）。
+    omit_project: AtomicBool,
 }
 
 /// 假控制面：记录收到的全部 AgentMessage，对 Hello 回复 Welcome，对 TaskResult 回复 Ack；
@@ -444,6 +446,11 @@ impl FakeControlPlane {
         *self.state.project.lock().unwrap() = project.to_string();
     }
 
+    /// 之后的 Welcome 不带项目（#504 之前的控制面的样子）。
+    pub fn omit_project(&self) {
+        self.state.omit_project.store(true, Ordering::SeqCst);
+    }
+
     /// 之后的 Welcome 下发的镜像（PyPI 镜像, GitHub Release 镜像；空串表示未配置）。
     pub fn set_mirrors(&self, pypi: &str, github_release: &str) {
         *self.state.mirrors.lock().unwrap() = (pypi.to_string(), github_release.to_string());
@@ -649,6 +656,7 @@ impl AgentGateway for Gateway {
                             agent_binary_sha256,
                             package_index_url,
                             project: match state.project.lock().unwrap().clone() {
+                                _ if state.omit_project.load(Ordering::SeqCst) => String::new(),
                                 project if project.is_empty() => tickets::PROJECT.to_string(),
                                 project => project,
                             },

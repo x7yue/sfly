@@ -65,10 +65,21 @@ impl Trust {
     }
 }
 
-/// 校验票据要的东西；还没收到过带项目的 Welcome 时是空的，这时一张票据都验不过。断线期间沿用上一次的。
+/// 从控制面得知了什么。
+#[derive(Debug, Default)]
+enum State {
+    /// 还没收到任何 Welcome（刚启动）：稍后再试，不是票据不对。
+    #[default]
+    Waiting,
+    /// 收到的 Welcome 没有项目（#504 之前的控制面）：这台 Agent 验不了任何票据，重试也不会好。
+    NoProject,
+    Trusted(Trust),
+}
+
+/// 校验票据要的东西。断线期间沿用上一次的；每次 Welcome 整个替换（重连到别的版本的控制面也一样）。
 #[derive(Debug, Default)]
 pub struct PeerTrust {
-    trust: RwLock<Option<Trust>>,
+    state: RwLock<State>,
 }
 
 fn verifying_keys(keys: &[PeerKey]) -> HashMap<String, VerifyingKey> {
@@ -81,34 +92,45 @@ fn verifying_keys(keys: &[PeerKey]) -> HashMap<String, VerifyingKey> {
 }
 
 impl PeerTrust {
-    /// 收到 Welcome：记下项目、公钥和控制面此刻的时间。旧版本控制面不带项目：清空，验不过任何票据。
+    /// 收到 Welcome：记下项目、公钥和控制面此刻的时间。旧版本控制面不带项目：记成「不属于任何项目」，验不过任何票据；
+    /// 之后再收到带项目的 Welcome（连到新版本的控制面）就换成它。
     pub fn welcome(&self, welcome: &Welcome) {
-        let trust = (!welcome.project.is_empty()).then(|| Trust {
-            project: welcome.project.clone(),
-            keys: verifying_keys(&welcome.peer_keys),
-            server_ms: welcome.server_time_ms,
-            at: Instant::now(),
-        });
-        *self.trust.write().unwrap() = trust;
+        let state = if welcome.project.is_empty() {
+            State::NoProject
+        } else {
+            State::Trusted(Trust {
+                project: welcome.project.clone(),
+                keys: verifying_keys(&welcome.peer_keys),
+                server_ms: welcome.server_time_ms,
+                at: Instant::now(),
+            })
+        };
+        *self.state.write().unwrap() = state;
     }
 
     /// 收到 PeerKeys（轮换）：整份替换公钥。
     pub fn replace_keys(&self, keys: &[PeerKey]) {
-        if let Some(trust) = self.trust.write().unwrap().as_mut() {
+        if let State::Trusted(trust) = &mut *self.state.write().unwrap() {
             trust.keys = verifying_keys(keys);
         }
     }
 
-    /// 收到过带项目的 Welcome，能验票据了。刚启动、还没连上控制面时是 false：这时的调用是「稍后再试」，不是票据不对。
+    /// 收到过 Welcome。刚启动、还没连上控制面时是 false：这时的调用是「稍后再试」，不是票据不对。
     pub fn ready(&self) -> bool {
-        self.trust.read().unwrap().is_some()
+        !matches!(*self.state.read().unwrap(), State::Waiting)
     }
 
     /// 验一张票据：`own` 是这台 Agent 的名称。不过时的说明写明是哪一项（不带票据的原文）。
     pub fn check(&self, ticket: Option<&str>, own: &str) -> Result<Claims, String> {
-        let guard = self.trust.read().unwrap();
-        let Some(trust) = guard.as_ref() else {
-            return Err("还没连上控制面，不知道校验票据的公钥".to_string());
+        let guard = self.state.read().unwrap();
+        let trust = match &*guard {
+            State::Waiting => return Err("还没连上控制面，不知道校验票据的公钥".to_string()),
+            State::NoProject => {
+                return Err(format!(
+                    "Agent {own} 不属于任何项目：控制面的 Welcome 没有下发它的项目（#504 之前的控制面），验不了票据"
+                ));
+            }
+            State::Trusted(trust) => trust,
         };
         let Some(ticket) = ticket.filter(|t| !t.is_empty()) else {
             return Err(
@@ -330,7 +352,15 @@ pub(crate) mod tests {
                 .unwrap_err()
                 .contains("还没连上控制面")
         );
-        // 旧版本控制面的 Welcome 不带项目：同样验不过。
+        assert!(!trust.ready());
+        // 旧版本控制面的 Welcome 不带项目：已经握过手（不再是「稍后再试」），验不过，原因是不属于任何项目。
+        trust.welcome(&Welcome::default());
+        assert!(trust.ready());
+        let reason = trust.check(Some(&ticket), "b").unwrap_err();
+        assert!(reason.contains("Agent b 不属于任何项目"), "{reason}");
+        // 之后连到新版本的控制面（带项目的 Welcome）：换成它，验得过；再连回旧的，又验不过。
+        let trust = trusted(SEED, "proj");
+        assert!(trust.check(Some(&ticket), "b").is_ok());
         trust.welcome(&Welcome::default());
         assert!(trust.check(Some(&ticket), "b").is_err());
     }
