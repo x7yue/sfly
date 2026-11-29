@@ -195,8 +195,8 @@ export const agents = pgTable(
 export const feishuBots = pgTable(
 	"feishu_bots",
 	{
-		name: text("name").primaryKey(),
-		/** 所属项目（ADR 0029）；名字仍然全局唯一，第二步改成项目内唯一（#502）。 */
+		name: text("name").notNull(),
+		/** 所属项目（ADR 0029）；名字项目内唯一（#502）。 */
 		projectId: text("project_id")
 			.$type<ProjectId>()
 			.notNull()
@@ -208,6 +208,7 @@ export const feishuBots = pgTable(
 		lastDeliveryError: text("last_delivery_error"),
 	},
 	(t) => [
+		primaryKey({ columns: [t.projectId, t.name] }),
 		// 给会话的勾选（`session_feishu_bots`）的组合外键当目标：勾选的机器人和会话在同一个项目里（#495）。
 		unique("feishu_bots_name_project").on(t.name, t.projectId),
 	],
@@ -737,6 +738,11 @@ export const feishuMessages = pgTable(
 	{
 		/** 入队顺序。 */
 		seq: bigserial("seq", { mode: "number" }).primaryKey(),
+		/** 发给哪个项目的机器人（#502）：发起它的运行所在的项目；投递按「项目 + 名字」找机器人。 */
+		projectId: text("project_id")
+			.$type<ProjectId>()
+			.notNull()
+			.references(() => projects.id),
 		botName: text("bot_name").notNull(),
 		source: text("source").$type<FeishuMessageSource>().notNull(),
 		/** 发起这条消息的运行和任务（`ctx.notify`、运行通知的运行）；投递结果写进这个任务的日志。 */
@@ -755,7 +761,11 @@ export const feishuMessages = pgTable(
 		/** 送达、失败或丢弃的时间。 */
 		finishedAt: timestamptz("finished_at"),
 	},
-	(t) => [index("feishu_messages_queued").on(t.botName, t.seq).where(sql`${t.status} = 'queued'`)],
+	(t) => [
+		index("feishu_messages_queued")
+			.on(t.projectId, t.botName, t.seq)
+			.where(sql`${t.status} = 'queued'`),
+	],
 );
 
 /**
@@ -784,7 +794,7 @@ export const artifacts = pgTable(
 	(t) => [unique("artifacts_task_name").on(t.taskId, t.name), index("artifacts_run").on(t.runId)],
 );
 
-/** 已发布的节点包版本；`包名@版本` 唯一，发布后不可变。 */
+/** 已发布的节点包版本；项目内 `包名@版本` 唯一（#502），发布后不可变。 */
 export const nodePackages = pgTable(
 	"node_packages",
 	{
@@ -792,14 +802,14 @@ export const nodePackages = pgTable(
 		version: text("version").notNull(),
 		/**
 		 * 所属项目（ADR 0029）：发布到哪个项目就属于哪个；标准节点包（`sfly-std`）的已发布版本属于公共项目。
-		 * `名字@版本` 仍然全局唯一（主键不变），第二步改成「项目 + 名字 + 版本」（#502）；同一个名字的不同版本现在可以分属两个项目。
+		 * 两个项目可以各有一个同名同版本的包（#502）；公共项目和别的项目之间仍然不能同名（#501）。
 		 */
 		projectId: text("project_id")
 			.$type<ProjectId>()
 			.notNull()
 			.references(() => projects.id),
 		metadata: jsonb("metadata").$type<PackageMetadata>().notNull(),
-		/** 相对控制面数据目录的路径。 */
+		/** 相对控制面数据目录的路径：`packages/<项目>/<名>/<版本>.sflypkg`（`archivePath`）。 */
 		filePath: text("file_path").notNull(),
 		sha256: text("sha256").notNull(),
 		size: bigint("size", { mode: "number" }).notNull(),
@@ -815,7 +825,7 @@ export const nodePackages = pgTable(
 		sessionId: uuid("session_id"),
 	},
 	(t) => [
-		primaryKey({ columns: [t.name, t.version] }),
+		primaryKey({ columns: [t.projectId, t.name, t.version] }),
 		// 会话构建和它的会话在同一个项目里。会话删不掉，除非它的会话构建已经回收：归档文件不会没人管。
 		foreignKey({
 			name: "node_packages_session_project_fk",

@@ -142,6 +142,9 @@ describe("给还没连过的名字签发：名称的规则和控制面一样", (
 			"a\u200bb",
 			"a\nb",
 			"😀".repeat(64),
+			".",
+			"..",
+			"...",
 		]) {
 			expect(agentNameProblem(name) === undefined).toBe(
 				params.safeParse({ project: "default", name }).success,

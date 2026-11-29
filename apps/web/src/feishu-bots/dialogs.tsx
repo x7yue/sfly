@@ -1,9 +1,11 @@
 import {
 	domainKey,
+	dotSegmentMessage,
 	FEISHU_BOT_NAME_MAX,
 	type FeishuBotReference,
 	type FeishuBotView,
 	feishuBotsApi,
+	isDotSegment,
 	isHttpUrl,
 } from "@sfly/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -129,7 +131,12 @@ export function RegisterBotDialog({
 			register.reset();
 		}
 	}, [open, register.reset]);
-	const nameProblem = name.trim() === "" ? "填写机器人名称" : undefined;
+	const nameProblem =
+		name.trim() === ""
+			? "填写机器人名称"
+			: isDotSegment(name.trim())
+				? dotSegmentMessage("机器人名称")
+				: undefined;
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent

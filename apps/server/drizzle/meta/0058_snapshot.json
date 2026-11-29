@@ -1,6 +1,6 @@
 {
-  "id": "cd2053c2-6427-443b-8bc9-f01eb4ef9a19",
-  "prevId": "ff30806d-5c03-4a71-9ae8-82ec57780ee4",
+  "id": "6e25bb2c-eaca-41f3-b342-683f23fcfa1b",
+  "prevId": "03bcaf0e-d062-44e6-88f4-4e5fcc4e54b8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -150,7 +150,7 @@
         "name": {
           "name": "name",
           "type": "text",
-          "primaryKey": false,
+          "primaryKey": true,
           "notNull": true
         },
         "project_id": {
@@ -224,15 +224,7 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {
-        "agents_project_id_name_pk": {
-          "name": "agents_project_id_name_pk",
-          "columns": [
-            "project_id",
-            "name"
-          ]
-        }
-      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "agents_name_project": {
           "name": "agents_name_project",
@@ -1338,9 +1330,10 @@
         }
       },
       "compositePrimaryKeys": {
-        "node_packages_name_version_pk": {
-          "name": "node_packages_name_version_pk",
+        "node_packages_project_id_name_version_pk": {
+          "name": "node_packages_project_id_name_version_pk",
           "columns": [
+            "project_id",
             "name",
             "version"
           ]
