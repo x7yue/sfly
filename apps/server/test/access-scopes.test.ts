@@ -149,8 +149,12 @@ describe("范围表：接口 × 范围", () => {
 			.filter(([, row]) => (row.read ?? "read") !== "read")
 			.map(([kind]) => kind);
 		expect(managed).toEqual(["project"]);
-		// 例外只有成员的列表：项目里的人都能看同事和角色（#499），是 project 的读接口。
-		expect([...MEMBER_READS]).toEqual(["GET /projects/:project/members"]);
+		// 例外只有成员的列表和平台管理员的操作记录：项目里的人都能看同事和角色、看平台管理员在这里做了什么（#499），
+		// 都是 project 的读接口。
+		expect([...MEMBER_READS]).toEqual([
+			"GET /projects/:project/members",
+			"GET /projects/:project/admin-actions",
+		]);
 		for (const key of MEMBER_READS) {
 			const def = httpContract.find((d) => routeKey(d) === key);
 			expect([def?.resource.kind, def?.effect], key).toEqual(["project", "read"]);

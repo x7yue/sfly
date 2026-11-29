@@ -87,7 +87,7 @@ export const PATH_KINDS: Readonly<Record<string, PathKind>> = {
 		why: "自己的账号：个人令牌的签发、列出、吊销；定位在发起请求的用户自己，不属于任何项目（ADR 0029「凭据」）",
 	},
 	// 路径里的项目一律写成 `/projects/:project/…`：前缀里的 `:project` 就是路径模板里的 `:project`，按字面匹配。
-	// 每一类属于项目的资源（项目令牌、场景、运行、Agent、节点包、飞书机器人、成员、项目密钥）各写一项：
+	// 每一类属于项目的资源（项目令牌、场景、运行、Agent、节点包、飞书机器人、成员、平台管理员的操作记录、项目密钥）各写一项：
 	// 新增一类要改这张表，审查时看得见。
 	"/projects": {
 		kind: "account",
@@ -102,6 +102,11 @@ export const PATH_KINDS: Readonly<Record<string, PathKind>> = {
 	"/projects/:project/members": {
 		kind: "project",
 		why: "项目的成员（#499）：列出、加人或改角色、移除，路径里的 :login_name 是用户的登录名；列出要「读」，改要「管理」",
+	},
+	"/projects/:project/admin-actions": {
+		kind: "project",
+		exact: true,
+		why: "平台管理员在这个项目里的写操作记录（#499）：只读，项目里的人都能看（「读」），对项目透明",
 	},
 	"/projects/:project/tokens": {
 		kind: "project",

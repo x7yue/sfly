@@ -354,6 +354,18 @@ describe("账号类接口的出口里没有密码、Cookie、初始化码、哈�
 		await send(cp, "移除成员：不是成员", "DELETE", "/projects/default/members/xiaoming", {
 			cookie: adminCookie,
 		});
+		await send(cp, "平台管理员的操作记录", "GET", "/projects/default/admin-actions", {
+			cookie: adminCookie,
+		});
+		await send(
+			cp,
+			"平台管理员的操作记录：游标不对",
+			"GET",
+			"/projects/default/admin-actions?before=x",
+			{
+				cookie: adminCookie,
+			},
+		);
 
 		// 初始化：另起一个空库，初始化码、新管理员的密码。
 		setupCp = await startTestControlPlane({ defaultCredentials: false });

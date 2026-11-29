@@ -1,9 +1,15 @@
 // 项目和成员的接口（契约在 packages/schema/src/http/projects.ts，ADR 0029「用户、项目与角色」，#499）。
 // 走到这里的请求已经过了访问检查：列项目是账号类接口（登录或个人令牌，`access` 有用户）；其余定位到路径里的 `:project`
-// （项目存在、凭据属于它），范围够（列成员「读」，其余「管理」），写的凭据是人。规则（最后一位项目管理员）在 src/projects/project-members.ts。
-import { type ProjectMember, projectsApi } from "@sfly/schema";
+// （项目存在、凭据属于它），范围够（列成员和平台管理员的操作记录「读」，其余「管理」），写的凭据是人。规则（最后一位项目管理员）在 src/projects/project-members.ts。
+import { type AdminActionView, type ProjectMember, projectsApi } from "@sfly/schema";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { AccountService } from "../auth/accounts.js";
+import {
+	type AdminActionLog,
+	type AdminActionRecord,
+	decodeAdminActionCursor,
+	encodeAdminActionCursor,
+} from "../projects/admin-action-log.js";
 import { pathProject } from "../projects/project-id.js";
 import type { MemberRecord, ProjectMembership } from "../projects/project-members.js";
 import { contractRoute } from "./contract-route.js";
@@ -16,6 +22,18 @@ const memberView = (member: MemberRecord): ProjectMember => ({
 	role: member.role,
 	disabled: member.disabled,
 	joined_at: member.joinedAt.toISOString(),
+});
+
+const adminActionView = (record: AdminActionRecord): AdminActionView => ({
+	id: record.id,
+	at: record.at.toISOString(),
+	user: { login_name: record.loginName, display_name: record.displayName },
+	route: record.route,
+	resource_kind: record.resourceKind,
+	resource_id: record.resourceId,
+	token_name: record.tokenName,
+	member_role: record.memberRole,
+	status: record.status,
 });
 
 const LAST_ADMIN_MESSAGE =
@@ -38,7 +56,11 @@ function changeRefused(
 
 export function registerProjectRoutes(
 	app: Parameters<typeof contractRoute>[0],
-	{ membership, accounts }: { membership: ProjectMembership; accounts: AccountService },
+	{
+		membership,
+		accounts,
+		adminActions,
+	}: { membership: ProjectMembership; accounts: AccountService; adminActions: AdminActionLog },
 ): void {
 	contractRoute(app, projectsApi.list, async (_request, reply, raw) => {
 		const access = raw.access;
@@ -79,6 +101,19 @@ export function registerProjectRoutes(
 		const outcome = await membership.remove(pathProject(params), params.login_name);
 		if (!outcome.ok) return changeRefused(reply, outcome.reason, params.login_name);
 		return reply.code(204).send();
+	});
+
+	contractRoute(app, projectsApi.adminActions, async ({ params, query }, reply) => {
+		const before = query.before === undefined ? undefined : decodeAdminActionCursor(query.before);
+		if (query.before !== undefined && !before) {
+			return sendError(reply, 400, "invalid_request", "游标不是之前返回的 before");
+		}
+		const page = await adminActions.page(pathProject(params), { before, limit: query.limit });
+		const last = page.records.at(-1);
+		return {
+			actions: page.records.map(adminActionView),
+			before: page.more && last ? encodeAdminActionCursor(last) : null,
+		};
 	});
 }
 

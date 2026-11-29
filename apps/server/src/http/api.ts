@@ -37,6 +37,7 @@ import type { OrchestrationStore } from "../orchestrations/orchestration-store.j
 import type { PackageRepository } from "../packages/package-repository.js";
 import type { StdIndex } from "../packages/std-index.js";
 import type { PresetStore } from "../presets/preset-store.js";
+import { AdminActionLog } from "../projects/admin-action-log.js";
 import { ProjectMembership } from "../projects/project-members.js";
 import type { ProjectWorkbench } from "../projects/project-workbench.js";
 import type { PublicConfig } from "../public-config.js";
@@ -380,6 +381,7 @@ export function buildHttpApi({
 	});
 	registerProjectRoutes(app, {
 		membership: new ProjectMembership({ db: database.db, clock }),
+		adminActions: new AdminActionLog({ db: database.db }),
 		accounts,
 	});
 	registerProjectWorkbenchRoutes(app, { workbench });
