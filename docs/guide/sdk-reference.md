@@ -674,7 +674,7 @@ Agent 能力是 Agent 自身提供、节点在执行中调用的一组操作。`
 这一组接口从 SDK 0.2.0 起可用。用到它的节点包把 `requires-sdk` 和 `requires-agent` 都调到 `>=0.2.0`（见下文「版本」）。
 
 - 名称是「Agent」类型的参数的值（见上文「「Agent」类型的输入」）。节点只能访问这样拿到的 Agent 和自己所在的 Agent：访问其它名称时调用抛出 `sfly.AgentNotReferenced`，要把那台 Agent 声明成节点的 `AgentName` 参数。`ctx.agent(None)` 等于 `ctx.agent()`：可选的 `AgentName | None` 参数没有选时就是自己所在的 Agent。
-- 调用另一台 Agent 时，SDK 把调用交给自己所在的 Agent，由它直接连到那台 Agent（用控制面随任务下发的地址和端口，就是 Agent 页面上显示的），数据不经过控制面。两台 Agent 之间要能连通（防火墙放行那台 Agent 的端口，默认 50052）。这些接口没有认证，只应在内网使用。
+- 调用另一台 Agent 时，SDK 把调用交给自己所在的 Agent，由它直接连到那台 Agent（用控制面随任务下发的地址和端口，就是 Agent 页面上显示的），数据不经过控制面。两台 Agent 之间要能连通（防火墙放行那台 Agent 的端口，默认 50052）。所在的 Agent 每次调用都带上控制面随任务下发的票据，那台 Agent 只接受同一个项目的；没过时调用以 `sfly.AgentPermissionDenied`（`PermissionError`）失败，消息写明原因。接口不加密，只应在内网使用。
 - 路径都是那台 Agent 所在机器上的绝对路径，相对路径抛出 `ValueError`。权限就是那台 Agent 进程的权限，不做沙箱。
 - 调用另一台 Agent 比调用本机慢，而且会失败（连不通、对方版本太旧）：处理可能的异常，按需重试。
 - 完整的例子（在 B 上持续清洗 A 上轮转出来的日志：监听、下载、删除，场景怎么编排，怎样判断文件不再续写）见 [跨 Agent 处理文件](cross-agent-files.md)。

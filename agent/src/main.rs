@@ -62,7 +62,7 @@ struct Args {
     #[arg(long, env = "SFLY_REJECTED_RETRY_JITTER", default_value_t = true, value_parser = clap::builder::BoolishValueParser::new(), hide = true)]
     rejected_retry_jitter: bool,
     /// 供其它 Agent 连接的端口（ADR 0019，在所有网卡上监听）；0 由系统分配。被占用时 Agent 照常执行任务，
-    /// 只是它的能力不能被其它 Agent 调用。没有认证，只应在内网使用。
+    /// 只是它的能力不能被其它 Agent 调用。调用要带控制面签的票据；不加密，只应在内网使用。
     #[arg(long, env = "SFLY_LISTEN_PORT", default_value_t = peer::DEFAULT_LISTEN_PORT)]
     listen_port: u16,
     /// 其它 Agent 连接这台 Agent 用的对外地址（IP 地址或主机名，不带端口）；默认用控制面看到的连接来源地址。
