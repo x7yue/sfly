@@ -117,6 +117,7 @@ export default definePerfItem({
 			dataDir: ctx.tmpDir,
 			secrets,
 			logs: { exclusive: (_ids, work) => work(), forgetRun: () => {} },
+			metrics: { flushTask: async () => {} },
 			onMigrated: () => {},
 			onFailed: (runId, error) => {
 				throw new Error(`运行 ${runId} 迁移失败：${String(error)}`);

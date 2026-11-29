@@ -1,16 +1,19 @@
 // 历史运行的后台迁移（#503，ADR 0029「迁移与过渡」）：#505 之前的运行不在写入时打码，参数、链实例参数、任务的输入输出、错误、
-// 动作、进度、通知里存着 secret 参数的原值，读取时才打码。这里把它们按运行逐个改成「写入时打码」的样子：
-// 1. 用这个运行自己的原值（和读取时打码同一个集合，`secretValues`）把库里的内容打一遍码；
+// 动作、进度、通知、指标的标签里存着 secret 参数的原值，读取时才打码。这里把它们按运行逐个改成「写入时打码」的样子：
+// 1. 用这个运行自己的原值（和读取时打码同一个集合，`secretValues`）把库里的内容打一遍码。没有声明 secret 参数、值集合是空的
+//    运行也打：令牌的格式照样要盖（`maskTokens`）。内存里还没写进库的指标先写进去再打；
 // 2. 日志文件只重写一类运行的：版本里有子流程入口声明了 secret 参数、并且创建过子流程实例（在那个实例创建之前写下的行
-//    里可能有它的值，`logs/log-mask.ts`）；其余运行的日志在写入时已经按当时的链实例打过码；
+//    里可能有它的值，`logs/log-mask.ts`）；其余运行的日志在写入时已经按当时的链实例打过码。重写从同一份原文打码
+//    （`logs/log-rewrite.ts` 的 `.orig`），事务没提交就放回原文；
 // 3. 参数里声明为 secret 的换成占位符，打上 #505 的标记（`masked_on_write`），同时记下「副本已删除」（`vault_deleted_at`，
 //    这些运行本来就没有副本：之后迟到的上报按已删除丢弃、计数），读取时不再打码。
-// 只处理已结束、每次尝试都已离开 Agent 之手的运行（`engine/released.ts` 的 `runReleased`，和删除副本同一个判断）；还在跑的等它
-// 满足条件。周期任务分批做，不阻塞启动；标记打在运行行上，重启之后从没做完的接着做。
+// 只处理已结束、每次尝试都已离开 Agent 之手的运行（`engine/released.ts` 的 `runReleased`，和删除副本同一个判断；0048 一概记下的
+// 「已离手」由迁移 0059 撤回，等 Agent 重连时的 Hello、结果的 Ack 重新记下）；还在跑的等它满足条件。周期任务分批做，不阻塞启动；
+// 标记打在运行行上，重启之后从没做完的接着做。读的一方在同一个快照里读内容和标记（`db/database.ts` 的 `inSnapshot`）。
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { StoredOrchestrationDocument } from "@sfly/schema";
 import { and, asc, count, eq, inArray, notInArray, sql } from "drizzle-orm";
-import { maskedAction } from "../actions/action-text.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import {
@@ -18,15 +21,11 @@ import {
 	feishuMessages,
 	orchestrationVersions,
 	runs,
-	taskActionNames,
-	taskActionSummaries,
-	taskActions,
 	tasks,
 } from "../db/schema.js";
 import { runReleased } from "../engine/released.js";
-import { rewriteLogFile } from "../logs/log-rewrite.js";
+import { leftoverOriginals, type RewrittenLog, rewriteLogFile } from "../logs/log-rewrite.js";
 import {
-	declaresSecrets,
 	maskParams,
 	maskRecord,
 	maskValue,
@@ -35,7 +34,10 @@ import {
 	secretValues,
 } from "../logs/secrets.js";
 import type { TaskLogs } from "../logs/task-logs.js";
+import type { TaskMetrics } from "../metrics/task-metrics.js";
 import { describeError } from "../util/output.js";
+import { isUuid } from "../util/uuid.js";
+import { maskActions, maskMetrics, same, textOrNull } from "./history-content.js";
 import type { RunSecrets } from "./run-secrets.js";
 
 /** 一轮最多处理几个运行。 */
@@ -66,21 +68,16 @@ const released = sql`${runs.endedAt} is not null and not exists (
 	select 1 from ${tasks} join ${chainInstances} on ${chainInstances.id} = ${tasks.chainInstanceId}
 	where ${chainInstances.runId} = ${runs.id} and ${tasks.leaseExpiresAt} is not null and ${tasks.releasedAt} is null)`;
 
-const textOrNull = (value: string | null, secrets: SecretSet) =>
-	value === null ? null : secrets.mask(value);
-
-const maskedFields = (fields: Record<string, string> | null, secrets: SecretSet) =>
-	fields &&
-	Object.fromEntries(
-		Object.entries(fields).map(([key, value]) => [secrets.mask(key), secrets.mask(value)]),
-	);
-
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-
 export class HistoryRuns {
 	readonly #failures = new Map<string, Failure>();
 	#lastFailure: HistoryProgress["lastFailure"] = null;
 	#sweeping: Promise<void> | undefined;
+	/**
+	 * 有保留的原日志文件（`<文件>.orig`，`logs/log-rewrite.ts`）可能没删掉的运行：控制面启动之后第一轮把数据目录查一遍（上次在提交之后、
+	 * 删掉之前退出），之后只查提交之后没删成的。
+	 */
+	readonly #leftovers = new Set<string>();
+	#scanned = false;
 
 	constructor(
 		private readonly deps: {
@@ -89,6 +86,7 @@ export class HistoryRuns {
 			dataDir: string;
 			secrets: Pick<RunSecrets, "deleting">;
 			logs: Pick<TaskLogs, "exclusive" | "forgetRun">;
+			metrics: Pick<TaskMetrics, "flushTask">;
 			/** 一轮做完：这一轮迁移了几个运行（没有就不调用）。 */
 			onMigrated: (count: number) => void;
 			/** 一个运行处理失败：记下运行 ID 和原因，下一轮再试。 */
@@ -110,6 +108,7 @@ export class HistoryRuns {
 	}
 
 	async #sweep(): Promise<void> {
+		await this.#cleanLeftovers();
 		const failed = [...this.#failures.keys()];
 		// 新的一批不含失败过的；失败过的每轮也都再试一次，不会一直挡在前面。
 		const fresh = await this.deps.db
@@ -157,14 +156,35 @@ export class HistoryRuns {
 		).map((t) => t.id);
 		return this.deps.logs.exclusive(taskIds, () =>
 			this.deps.secrets.deleting(runId, async () => {
-				const done = await this.deps.db.transaction((tx) => this.#migrateIn(tx, runId));
-				if (done) this.deps.logs.forgetRun(runId, taskIds);
-				return done;
+				// 内存里已经准入、还没写进库的指标先写进去，下面一起打码；之后再到的点按副本已删除丢弃。
+				for (const id of taskIds) await this.deps.metrics.flushTask(id);
+				const files: RewrittenLog[] = [];
+				let done: boolean;
+				try {
+					done = await this.deps.db.transaction((tx) => this.#migrateIn(tx, runId, files));
+				} catch (error) {
+					await restore(files, error);
+					throw error;
+				}
+				if (!done) {
+					await restore(files, undefined);
+					return false;
+				}
+				this.deps.logs.forgetRun(runId, taskIds);
+				// 提交之后删掉保留的原文件（里面是原文）。删失败时这个运行记一次失败，下一轮先把它们删掉（`#cleanLeftovers`）。
+				const failures: unknown[] = [];
+				for (const file of files)
+					await file.commit().catch((error: unknown) => failures.push(error));
+				if (failures.length > 0) {
+					this.#leftovers.add(runId);
+					throw new AggregateError(failures, "迁移已提交，删掉保留的原日志文件失败，下一轮再删");
+				}
+				return true;
 			}),
 		);
 	}
 
-	async #migrateIn(tx: Tx, runId: string): Promise<boolean> {
+	async #migrateIn(tx: Tx, runId: string, files: RewrittenLog[]): Promise<boolean> {
 		const [run] = await tx
 			.select({
 				maskedOnWrite: runs.maskedOnWrite,
@@ -177,36 +197,32 @@ export class HistoryRuns {
 			.where(eq(runs.id, runId))
 			.for("update", { of: runs });
 		if (!run || run.maskedOnWrite || !(await runReleased(tx, runId))) return false;
-		let oversize = false;
-		if (declaresSecrets(run.document)) {
-			const chains = await tx
-				.select({
-					id: chainInstances.id,
-					chainId: chainInstances.chainId,
-					params: chainInstances.params,
-				})
-				.from(chainInstances)
-				.where(eq(chainInstances.runId, runId));
-			const secrets = secretValues(run.document, chains);
-			oversize = secrets.oversize;
-			if (!secrets.isEmpty) {
-				await this.#maskContent(tx, runId, run.document, run.purgedAt, chains, secrets);
+		// 没有声明 secret 参数、值集合是空的运行也打一遍：读取时打码照样按令牌的格式盖（`maskTokens`），打上标记之后读取不再打码，
+		// 不打这一遍，原来看不见的令牌就看得见了。
+		const chains = await tx
+			.select({
+				id: chainInstances.id,
+				chainId: chainInstances.chainId,
+				params: chainInstances.params,
+			})
+			.from(chainInstances)
+			.where(eq(chainInstances.runId, runId));
+		const secrets = secretValues(run.document, chains);
+		const oversize = secrets.oversize;
+		await this.#maskContent(tx, runId, run.document, run.purgedAt, chains, secrets, files);
+		for (const chain of chains) {
+			const params = maskParams(
+				chain.params,
+				secretParamNames(run.document, chain.chainId),
+				secrets,
+			);
+			if (!same(params, chain.params)) {
+				await tx.update(chainInstances).set({ params }).where(eq(chainInstances.id, chain.id));
 			}
-			for (const chain of chains) {
-				const params = maskParams(
-					chain.params,
-					secretParamNames(run.document, chain.chainId),
-					secrets,
-				);
-				if (!same(params, chain.params)) {
-					await tx.update(chainInstances).set({ params }).where(eq(chainInstances.id, chain.id));
-				}
-			}
-			const entry = run.document.nodes.find((n) => n.kind === "entry")?.id ?? "";
-			const params = maskParams(run.params, secretParamNames(run.document, entry), secrets);
-			if (!same(params, run.params))
-				await tx.update(runs).set({ params }).where(eq(runs.id, runId));
 		}
+		const entry = run.document.nodes.find((n) => n.kind === "entry")?.id ?? "";
+		const params = maskParams(run.params, secretParamNames(run.document, entry), secrets);
+		if (!same(params, run.params)) await tx.update(runs).set({ params }).where(eq(runs.id, runId));
 		await tx
 			.update(runs)
 			.set({
@@ -226,6 +242,7 @@ export class HistoryRuns {
 		purgedAt: Date | null,
 		chains: ReadonlyArray<{ chainId: string }>,
 		secrets: SecretSet,
+		files: RewrittenLog[],
 	): Promise<void> {
 		const rows = await tx
 			.select({
@@ -256,8 +273,10 @@ export class HistoryRuns {
 			const changed: Partial<typeof next> & { logBytes?: number } = same(next, before) ? {} : next;
 			if (rewriteLogs && logPath !== null) {
 				const rewritten = await rewriteLogFile(join(this.deps.dataDir, logPath), secrets);
-				// 上一次做到一半（文件已经重写、事务没提交）时这一次一行都不用改，字节数照样按文件改过来。
-				if (rewritten && rewritten.bytes !== logBytes) changed.logBytes = rewritten.bytes;
+				if (rewritten) {
+					files.push(rewritten);
+					if (rewritten.bytes !== logBytes) changed.logBytes = rewritten.bytes;
+				}
 			}
 			if (Object.keys(changed).length > 0)
 				await tx.update(tasks).set(changed).where(eq(tasks.id, id));
@@ -265,6 +284,7 @@ export class HistoryRuns {
 		const ids = rows.map((r) => r.id);
 		if (ids.length === 0) return;
 		await maskActions(tx, ids, secrets);
+		await maskMetrics(tx, ids, secrets);
 		const messages = await tx
 			.select({ seq: feishuMessages.seq, body: feishuMessages.body })
 			.from(feishuMessages)
@@ -274,6 +294,25 @@ export class HistoryRuns {
 			if (!same(body, m.body))
 				await tx.update(feishuMessages).set({ body }).where(eq(feishuMessages.seq, m.seq));
 		}
+	}
+
+	/** 已经迁移完的运行留下的原日志文件（`.orig`，里面是原文）删掉；没迁移完的留着，下一次迁移从它打码。 */
+	async #cleanLeftovers(): Promise<void> {
+		const found = await leftoverOriginals(this.deps.dataDir);
+		const relevant = this.#scanned ? found.filter((f) => this.#leftovers.has(f.runId)) : found;
+		this.#scanned = true;
+		this.#leftovers.clear();
+		const runIds = [...new Set(relevant.map((f) => f.runId))].filter(isUuid);
+		if (runIds.length === 0) return;
+		const masked = new Set(
+			(
+				await this.deps.db
+					.select({ id: runs.id })
+					.from(runs)
+					.where(and(inArray(runs.id, runIds), eq(runs.maskedOnWrite, true)))
+			).map((r) => r.id),
+		);
+		for (const file of relevant) if (masked.has(file.runId)) await rm(file.path, { force: true });
 	}
 
 	/** 迁移的进度（系统信息页）：按库里数出来，加上这个进程里失败过的运行。 */
@@ -309,87 +348,16 @@ function needsLogRewrite(
 	});
 }
 
-/** 这些任务的动作摘要、明细、按名称的计数打一遍码。名称打码之后重名的计数合在一起。 */
-async function maskActions(tx: Tx, taskIds: string[], secrets: SecretSet): Promise<void> {
-	const summaries = await tx
-		.select()
-		.from(taskActionSummaries)
-		.where(inArray(taskActionSummaries.taskId, taskIds));
-	for (const s of summaries) {
-		// 和读取时再打一遍码（`maskedSummary`）是同样的几处：名称、正在做的、最近结束的、最近失败的动作；计数不动。
-		const summary = {
-			...s.summary,
-			names: s.summary.names.map((n) => ({ ...n, name: secrets.mask(n.name) })),
-			running: s.summary.running.map((a) => maskedAction(a, secrets)),
-			recent: s.summary.recent.map((a) => maskedAction(a, secrets)),
-			recent_failed: s.summary.recent_failed.map((a) => maskedAction(a, secrets)),
-		};
-		const currentAction = s.currentAction && {
-			...s.currentAction,
-			name: secrets.mask(s.currentAction.name),
-		};
-		if (!same(summary, s.summary) || !same(currentAction, s.currentAction)) {
-			await tx
-				.update(taskActionSummaries)
-				.set({ summary, currentAction })
-				.where(eq(taskActionSummaries.taskId, s.taskId));
-		}
-	}
-	const actions = await tx
-		.select({
-			taskId: taskActions.taskId,
-			id: taskActions.id,
-			name: taskActions.name,
-			fields: taskActions.fields,
-			noted: taskActions.noted,
-			reason: taskActions.reason,
-		})
-		.from(taskActions)
-		.where(inArray(taskActions.taskId, taskIds));
-	for (const a of actions) {
-		const next = {
-			name: secrets.mask(a.name),
-			fields: maskedFields(a.fields, secrets) ?? {},
-			noted: maskedFields(a.noted, secrets),
-			reason: textOrNull(a.reason, secrets),
-		};
-		const { taskId, id, ...before } = a;
-		if (!same(next, before)) {
-			await tx
-				.update(taskActions)
-				.set(next)
-				.where(and(eq(taskActions.taskId, taskId), eq(taskActions.id, id)));
-		}
-	}
-	const names = await tx
-		.select()
-		.from(taskActionNames)
-		.where(inArray(taskActionNames.taskId, taskIds));
-	const touched = new Set(
-		names.filter((n) => secrets.mask(n.name) !== n.name).map((n) => n.taskId),
-	);
-	for (const taskId of touched) {
-		const merged = new Map<string, (typeof names)[number]>();
-		for (const n of names.filter((row) => row.taskId === taskId)) {
-			const name = secrets.mask(n.name);
-			const prev = merged.get(name);
-			merged.set(
-				name,
-				prev
-					? {
-							...prev,
-							stored: prev.stored + n.stored,
-							dropped: prev.dropped + n.dropped,
-							droppedFrom: earliest(prev.droppedFrom, n.droppedFrom),
-							agentDroppedFrom: earliest(prev.agentDroppedFrom, n.agentDroppedFrom),
-						}
-					: { ...n, name },
-			);
-		}
-		await tx.delete(taskActionNames).where(eq(taskActionNames.taskId, taskId));
-		await tx.insert(taskActionNames).values([...merged.values()]);
+/**
+ * 事务没提交（出错、或者不需要迁移了）：重写过的日志文件放回原文。放回也失败时把两个错误一起抛出（不吞掉）；`.orig` 还在，下一次迁移从它打码。
+ */
+async function restore(files: readonly RewrittenLog[], cause: unknown): Promise<void> {
+	const failures: unknown[] = [];
+	for (const file of files) await file.rollback().catch((error: unknown) => failures.push(error));
+	if (failures.length > 0) {
+		throw new AggregateError(
+			cause === undefined ? failures : [cause, ...failures],
+			"迁移没提交，放回原日志文件也失败了",
+		);
 	}
 }
-
-const earliest = (a: Date | null, b: Date | null) =>
-	a === null ? b : b === null ? a : a < b ? a : b;

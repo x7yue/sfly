@@ -629,6 +629,7 @@ export class TaskLogs {
 		// 之前的运行也拿着闸门（共享）做：后台迁移（`secrets/history-runs.ts`）独占闸门改写这个运行、打上标记，之后再到的上报在这里
 		// 重新读到「写入时打码、副本已删除」，丢弃、计数，不会拿着已经换成占位符的参数（值集合是空的）写下原文。
 		return this.deps.runSecrets.shared(runId, async () => {
+			// 闸门里从库里再读一遍标记（不是写入时打码的不缓存，{@link TaskLogs.#run}）。
 			const now = await this.#run(runId);
 			if (now?.maskedOnWrite) {
 				await this.deps.runSecrets.countDropped(this.deps.db, runId);
@@ -681,6 +682,21 @@ export class TaskLogs {
 		return this.#readTimeSecrets(runId, run.versionId);
 	}
 
+	/**
+	 * 在调用方的事务里取读取时打码用的值集合，不用缓存：和读内容的查询在同一个快照里（`db/database.ts` 的 `inSnapshot`），后台迁移
+	 * 在两次读之间提交，也不会把读到的原文当成已经打过码的（#503）。
+	 */
+	async readSecretsIn(tx: Db | Tx, runId: string): Promise<SecretSet> {
+		const [run] = await tx
+			.select({ versionId: runs.orchestrationVersionId, maskedOnWrite: runs.maskedOnWrite })
+			.from(runs)
+			.where(eq(runs.id, runId));
+		if (!run || run.maskedOnWrite) return NO_SECRETS;
+		const document = await this.#secretDocument(run.versionId);
+		if (!document) return NO_SECRETS;
+		return (await runSecretValues(tx, [{ runId, document }])).get(runId) ?? NO_SECRETS;
+	}
+
 	/** 读日志时用的打码（log-mask.ts）：没有要打码的值时读取方什么都不用做。 */
 	async logMask(runId: string): Promise<LogMask> {
 		return logMask(await this.readSecrets(runId));
@@ -699,7 +715,9 @@ export class TaskLogs {
 			.select({ versionId: runs.orchestrationVersionId, maskedOnWrite: runs.maskedOnWrite })
 			.from(runs)
 			.where(eq(runs.id, runId));
-		if (row) remember(this.#runVersions, runId, row);
+		// 只缓存「写入时打码」：之前的运行会被后台迁移改成写入时打码（`secrets/history-runs.ts`），缓存着的「不是」会过时
+		// （一次在迁移提交之前发出的查询，可能在提交、清掉缓存之后才把旧行填回来），所以它们每次都从库里读；这样的运行很少再有写入。
+		if (row?.maskedOnWrite) remember(this.#runVersions, runId, row);
 		return row;
 	}
 

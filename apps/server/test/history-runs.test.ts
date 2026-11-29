@@ -2,49 +2,21 @@
 // 在已结束、每次尝试都离开 Agent 之手之后，库里和日志文件里只剩掩码，参数里是占位符，打上「写入时打码」的标记；读出来和迁移之前
 // 读取时打码的结果一样。做到一半出错时下一轮再试、失败可见，重启之后接着做完；还在跑的运行不动，满足条件之后再做。值都是假值。
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { SecretMigrationView } from "@sfly/schema";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bearer, loginCookie, TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
-import { type AssignedTask, ErrorKind, FakeAgent } from "./support/fake-agent.js";
-import { publishBench } from "./support/focus-items.js";
+import { type AssignedTask, FakeAgent } from "./support/fake-agent.js";
+import {
+	finishedHistoryRun,
+	HISTORY_DOC,
+	LATE,
+	publishHistoryPackages,
+	storedText,
+} from "./support/history-runs.js";
 import { LegacyRunsApi } from "./support/legacy-run.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
-
-/** 后来才成为 secret 的值：入口参数 user 不是 secret，经参数映射传给子流程 subB 的 secret 参数 k 之后才是。 */
-const LATE = "fake-late-secret-8e41";
-const T0 = Date.UTC(2026, 0, 1);
-
-/** sa 在子流程 subA 里；b 结束之后 x2 才创建 subB，它的 secret 参数 k 取 user 的值。 */
-const DOC = {
-	default_agent: "agent-a",
-	nodes: [
-		{ id: "entry", kind: "entry", params: [{ name: "user", type: "string" }] },
-		{ id: "x1", kind: "async", params: {} },
-		{ id: "subA", kind: "subflow_entry", name: "A", params: [] },
-		{ id: "sa", kind: "package", package: "bench", node: "load" },
-		{ id: "b", kind: "package", package: "bench", node: "probe" },
-		{ id: "x2", kind: "async", params: { k: "${{ params.user }}" } },
-		{
-			id: "subB",
-			kind: "subflow_entry",
-			name: "B",
-			params: [{ name: "k", type: "string", secret: true }],
-		},
-	],
-	edges: [
-		{ from: "entry", to: "x1", kind: "chain" },
-		{ from: "x1", to: "b", kind: "chain" },
-		{ from: "b", to: "x2", kind: "chain" },
-		{ from: "x1", to: "subA", kind: "dispatch" },
-		{ from: "subA", to: "sa", kind: "chain" },
-		{ from: "x2", to: "subB", kind: "dispatch" },
-	],
-	packages: { bench: "1.0.0" },
-};
 
 describe("历史运行的后台迁移", () => {
 	let cp: TestControlPlane;
@@ -53,63 +25,13 @@ describe("历史运行的后台迁移", () => {
 	let sql: pg.Client;
 	/** 平台管理员登录的 Cookie：进度接口只认平台管理员的登录。 */
 	let adminCookie: string;
-	const query = async <T = Record<string, unknown>>(text: string, args: unknown[] = []) =>
-		(await sql.query(text, args)).rows as T[];
+	const query = async <T = Record<string, unknown>>(
+		text: string,
+		args: unknown[] = [],
+	): Promise<T[]> => (await sql.query(text, args)).rows as T[];
 
-	/** 库里所有表的文字，加上数据目录里所有日志文件。 */
-	async function storedText(): Promise<string> {
-		const parts: string[] = [];
-		for (const { name } of await query<{ name: string }>(
-			"select tablename as name from pg_tables where schemaname = 'public'",
-		)) {
-			parts.push(
-				...(await query<{ row: string }>(`select t::text as row from "${name}" t`)).map(
-					(r) => r.row,
-				),
-			);
-		}
-		const logs = join(cp.dataDir, "logs");
-		for (const run of await readdir(logs).catch(() => [])) {
-			for (const file of await readdir(join(logs, run))) {
-				parts.push(await readFile(join(logs, run, file), "utf8"));
-			}
-		}
-		return parts.join("\n");
-	}
-
-	/**
-	 * 一个已结束的之前的运行：sa 在 subB 创建之前写日志、报进度和动作（含 LATE，那时还不是 secret 值，写进去是原文），
-	 * b 成功之后 subB 创建，sa 以含 LATE 的错误失败。
-	 */
-	async function finishedRun(): Promise<{ runId: string; sa: AssignedTask }> {
-		const id = await api.orchestrationWith(DOC);
-		const runId = await api.triggerOk(id, { user: LATE });
-		const first = await agent.nextAssign();
-		const second = await agent.nextAssign();
-		const [sa, b] = first.nodeId === "sa" ? [first, second] : [second, first];
-		agent.logs(sa, [
-			[1, `user ${LATE} logged in`],
-			[2, `retry ${LATE}`],
-		]);
-		agent.progress(sa, 1, 2, `step for ${LATE}`);
-		agent.actions(sa, [
-			agent.actionStart(1, `call ${LATE}`, T0 + 1_000, { fields: { who: LATE } }),
-			agent.actionEnd(1, "failed", T0 + 2_000, { reason: `no ${LATE}` }),
-		]);
-		await eventually(async () => {
-			const page = await api.getJson<{ lines: unknown[] }>(`/tasks/${sa.taskId}/logs`);
-			expect(page.lines).toHaveLength(2);
-			const details = await api.getJson<{ actions: unknown[] }>(`/tasks/${sa.taskId}/actions`);
-			expect(details.actions).toHaveLength(1);
-		});
-		await agent.succeed(b);
-		await eventually(async () =>
-			expect((await api.run(runId)).chains.map((c) => c.chain_id)).toContain("subB"),
-		);
-		await agent.fail(sa, `failed for ${LATE}`, ErrorKind.NODE_ERROR, undefined, `at ${LATE}`);
-		await eventually(async () => expect((await api.run(runId)).ended_at).not.toBeNull());
-		return { runId, sa };
-	}
+	const stored = () => storedText(cp, query);
+	const finishedRun = () => finishedHistoryRun(api, agent);
 
 	/** 读出来的样子：运行视图、sa 的日志行、动作明细和摘要。 */
 	const reads = async (runId: string, sa: AssignedTask) => ({
@@ -137,7 +59,7 @@ describe("历史运行的后台迁移", () => {
 	beforeEach(async () => {
 		cp = await startTestControlPlane();
 		api = new LegacyRunsApi(cp);
-		await publishBench(cp);
+		await publishHistoryPackages(cp);
 		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 4 }, { clock: cp.clock });
 		const accounts = new TestAccounts(cp.database.url);
 		adminCookie = await accounts.login(await accounts.user("history_admin", { admin: true }));
@@ -153,15 +75,15 @@ describe("历史运行的后台迁移", () => {
 
 	it("已结束的运行：库里和日志文件里只剩掩码，参数是占位符，打上标记；读出来和迁移之前一样", async () => {
 		const { runId, sa } = await finishedRun();
-		const stored = await storedText();
-		// 迁移之前：库里（参数、输出、错误、动作、进度）和日志文件里是原文，读取时才打码。
-		expect(stored).toContain(`user ${LATE} logged in`);
-		expect(stored).toContain(`failed for ${LATE}`);
+		const raw = await stored();
+		// 迁移之前：库里（参数、输出、错误、动作、进度、指标）和日志文件里是原文，读取时才打码。
+		expect(raw).toContain(`user ${LATE} logged in`);
+		expect(raw).toContain(`failed for ${LATE}`);
 		const before = await reads(runId, sa);
 		expect(JSON.stringify(before)).not.toContain(LATE);
 
 		await cp.current.historyRuns.sweep();
-		expect(await storedText()).not.toContain(LATE);
+		expect(await stored()).not.toContain(LATE);
 		expect(await flags(runId)).toEqual({ masked: true, deleted: true });
 		const [chain] = await query<{ params: Record<string, unknown> }>(
 			"select params from chain_instances where run_id = $1 and chain_id = 'subB'",
@@ -198,13 +120,13 @@ describe("历史运行的后台迁移", () => {
 		await cp.restart();
 		await cp.current.historyRuns.sweep();
 		expect(await flags(bad.runId)).toEqual({ masked: true, deleted: true });
-		expect(await storedText()).not.toContain(LATE);
+		expect(await stored()).not.toContain(LATE);
 		expect(await reads(bad.runId, bad.sa)).toEqual(before);
 		expect(await progress()).toMatchObject({ pending: 0, failed_runs: 0, failures: 0 });
 	});
 
 	it("迁移开始时还在跑的运行不动；有尝试还没离开 Agent 之手的也不动；都满足之后才做", async () => {
-		const id = await api.orchestrationWith(DOC);
+		const id = await api.orchestrationWith(HISTORY_DOC);
 		const runId = await api.triggerOk(id, { user: LATE });
 		const first = await agent.nextAssign();
 		const second = await agent.nextAssign();
@@ -233,7 +155,7 @@ describe("历史运行的后台迁移", () => {
 		expect(await progress()).toMatchObject({ pending: 1, waiting: 0 });
 		await cp.current.historyRuns.sweep();
 		expect(await flags(runId)).toEqual({ masked: true, deleted: true });
-		expect(await storedText()).not.toContain(LATE);
+		expect(await stored()).not.toContain(LATE);
 	});
 
 	it("迁移之后迟到的上报按副本已删除丢弃、计数，不写下原文", async () => {
@@ -248,7 +170,7 @@ describe("历史运行的后台迁移", () => {
 			);
 			expect(row?.n).toBeGreaterThan(0);
 		});
-		expect(await storedText()).not.toContain(LATE);
+		expect(await stored()).not.toContain(LATE);
 	});
 
 	it("进度只有平台管理员能看：不带凭据 401，项目成员 403", async () => {

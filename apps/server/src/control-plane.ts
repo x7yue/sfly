@@ -574,6 +574,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		dataDir: options.dataDir,
 		secrets: runSecrets,
 		logs,
+		metrics,
 		onMigrated: (count) => {
 			if (logger) printInfo(`sfly: 历史运行迁移：这一轮把 ${count} 个运行改成了写入时打码（#503）`);
 		},
