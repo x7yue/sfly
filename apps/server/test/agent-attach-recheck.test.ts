@@ -3,11 +3,7 @@
 // （`closeByCredentials`、`setDisabled`），所以不论谁先，不会有一条已经没有资格的连接留在连接表里。
 // 存储层的入口直接用，不经 gRPC：空档只有几毫秒，用 gRPC 造不出确定的先后。
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-	type AgentAuth,
-	AgentAuthenticator,
-	nameRegisteredElsewhere,
-} from "../src/agents/agent-auth.js";
+import { type AgentAuth, AgentAuthenticator } from "../src/agents/agent-auth.js";
 import { AgentCredentialService } from "../src/agents/agent-credentials.js";
 import { AgentConnectionRefused, AgentHub } from "../src/agents/agent-hub.js";
 import { type Database, openDatabase } from "../src/db/database.js";
@@ -150,41 +146,25 @@ describe("认身份之后、登记之前凭据或 Agent 变了：登记时再确
 		expect(await registered()).toEqual([]);
 	});
 
-	it("认过身份之后别的项目先登记了这个名字：后到的连接在锁里被拒绝，不会有「登记在甲、活着的却是乙的连接」", async () => {
+	it("两个项目各为同一个名字签发凭据、都认过身份：两条都登记进来，各自登记在自己的项目里，后登记的不顶掉先登记的（#502）", async () => {
 		await database.pool.query(
 			"insert into projects (id, display_name, created_at) values ('alpha', 'alpha', now())",
 		);
 		const mine = await service.issue(DEFAULT_PROJECT, "worker-1");
 		const theirs = await service.issue("alpha" as ProjectId, "worker-1");
 		const first = await authenticated(mine.token, "worker-1");
-		const second = await authenticator.authenticate(theirs.token, "worker-1");
-		if (!second.ok) throw new Error("认身份应该通过：名字还没有登记");
-		// 默认项目的先登记；alpha 的在登记之前再确认时被拒绝。alpha 的带着有效的 Agent 凭据，看到具体原因（名字已被另一个项目登记，
-		// #492 的 E）；这是它唯一可能的拒绝原因，不透露是哪个项目、占着名字的 Agent 怎么连接的。
-		const conn = await attach("worker-1", first);
-		expect(conn.project).toBe("default");
-		await expect(attach("worker-1", second.auth, "alpha" as ProjectId)).rejects.toMatchObject({
-			code: "permission_denied",
-			message: nameRegisteredElsewhere("worker-1"),
-		});
-		expect(nameRegisteredElsewhere("worker-1")).not.toMatch(/alpha|default|共享令牌/);
-		expect(conn.closed).toBe(false);
+		const second = await authenticated(theirs.token, "worker-1");
+		const a = await attach("worker-1", first);
+		const b = await attach("worker-1", second, "alpha" as ProjectId);
+		expect([a.project, b.project]).toEqual(["default", "alpha"]);
+		expect([a.closed, b.closed]).toEqual([false, false]);
 		expect(
-			(await database.pool.query("select project_id from agents where name = 'worker-1'")).rows,
-		).toEqual([{ project_id: "default" }]);
-		// 登记表自己也守着这条不变式，不靠调用方的再确认：不带 verify 直接登记也被拒绝。
-		await expect(
-			hub.attach(
-				"alpha" as ProjectId,
-				"worker-1",
-				INFO,
-				new AsyncQueue(),
-				undefined,
-				clock.now(),
-				second.auth,
-			),
-		).rejects.toBeInstanceOf(AgentConnectionRefused);
-		expect(conn.closed).toBe(false);
+			(
+				await database.pool.query(
+					"select project_id from agents where name = 'worker-1' order by project_id",
+				)
+			).rows,
+		).toEqual([{ project_id: "alpha" }, { project_id: "default" }]);
 	});
 
 	it("认过身份（旧方式）之后这个名字签发了 Agent 凭据：登记前再确认拒绝（只认凭据），和还没有登记是同一句话", async () => {

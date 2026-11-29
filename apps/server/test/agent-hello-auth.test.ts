@@ -99,13 +99,18 @@ describe("Agent 连接时的身份", () => {
 			expect(await registered()).toEqual([]);
 		});
 
-		it("别的项目的凭据不能用来连默认项目里已经登记的名字（名字全局唯一）", async () => {
+		it("别的项目为同一个名字签发的凭据：连上的是那个项目里的另一台，默认项目里的这台照常连着（#502）", async () => {
 			await start();
-			await connect("worker-1", await issue("worker-1"));
-			const alien = (await alphaAgent("worker-1")).token;
-			// 不透露「在别的项目里」：和没有登记过是同一句话（见下面「三种情况同一个回应」）。
-			await expect(connect("worker-1", alien)).rejects.toThrow(/不能连接/);
-			expect((await row("worker-1")).project_id).toBe("default");
+			const mine = await connect("worker-1", await issue("worker-1"));
+			const theirs = await connect("worker-1", (await alphaAgent("worker-1")).token);
+			const { rows } = await db.query(
+				"select project_id, status from agents where name = 'worker-1' order by project_id",
+			);
+			expect(rows).toEqual([
+				{ project_id: "alpha", status: "online" },
+				{ project_id: "default", status: "online" },
+			]);
+			expect([mine.ended, theirs.ended]).toEqual([false, false]);
 		});
 
 		it("吊销的、不认识的 sfly_agt_ 凭据被拒绝，不登记", async () => {

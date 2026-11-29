@@ -1,6 +1,7 @@
 // 助手会话和助手服务的连接（ADR 0027，规格 #541 第二个 PR）：建会话、发话、停止把一轮交给助手服务，助手服务推回的事件落库并
 // 推给浏览器，断了重连，助手没有配置、连不上、拒绝时的 503 和 409，就绪状态。真实控制面 + 真实数据库 + 进程内的假助手服务
 // （support/fake-assistant.ts，说 @sfly/schema 的协议，记下收到的命令，测试往它的事件流里推事件）。
+
 import { randomUUID } from "node:crypto";
 import { Writable } from "node:stream";
 import { inspect } from "node:util";
@@ -17,6 +18,7 @@ import {
 } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ProjectId } from "../src/projects/project-id.js";
 import { ASSISTANT_REJECTION_TEXT, AssistantClient } from "../src/sessions/assistant-client.js";
 import { STOP_GRACE_MS } from "../src/sessions/session-service.js";
 import { ApiClient } from "./support/api-client.js";
@@ -1214,27 +1216,30 @@ describe("工作台的各种不能用", () => {
 		});
 	});
 
-	it("工作台是别的项目里的 Agent：workbench_not_set", async () => {
+	it("登记的工作台的名字只在别的项目里有一台在线的 Agent：那是另一台（#502），这个项目的工作台不在线", async () => {
 		await withControlPlane({ workbenchAgent: "elsewhere" }, async (cp, api) => {
-			const agent = await FakeAgent.connect(
-				cp.grpcUrl,
-				{ name: "elsewhere", peer: { port: 7002 } },
-				{ clock: cp.clock },
-			);
 			const client = new pg.Client({ connectionString: cp.database.url });
 			await client.connect();
+			await client.query(
+				"insert into projects (id, display_name, created_at) values ('other', 'other', now())",
+			);
+			await client.end();
+			const token = (await cp.current.agentCredentials.issue("other" as ProjectId, "elsewhere"))
+				.token;
+			const agent = await FakeAgent.connect(
+				cp.grpcUrl,
+				{ name: "elsewhere", token, peer: { port: 7002 } },
+				{ clock: cp.clock },
+			);
 			try {
-				await client.query(
-					"insert into projects (id, display_name, created_at) values ('other', 'other', now())",
-				);
-				await client.query("update agents set project_id = 'other' where name = 'elsewhere'");
 				const list = await json<SessionListResponse>(await api.get("/projects/default/sessions"));
 				expect(list.readiness.problems).toEqual([
-					expect.objectContaining({ kind: "workbench_not_set" }),
+					expect.objectContaining({
+						kind: "workbench_offline",
+						message: "工作台 elsewhere 不在线",
+					}),
 				]);
-				expect(list.readiness.problems[0]?.message).toContain("不属于这个项目");
 			} finally {
-				await client.end();
 				await agent.disconnect();
 			}
 		});

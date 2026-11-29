@@ -56,11 +56,8 @@ export async function agentWaits(
 		const ref: AgentRef = { project: projectId, name: agent };
 		const conn = hub.connection(ref);
 		const wait = (
-			partial: Omit<AgentWait, "agent" | "now" | "holders" | "other_project_holders"> & {
-				holders?: AgentWait["holders"];
-				other_project_holders?: number;
-			},
-		) => waits.set(agent, { agent, now, holders: [], other_project_holders: 0, ...partial });
+			partial: Omit<AgentWait, "agent" | "now" | "holders"> & { holders?: AgentWait["holders"] },
+		) => waits.set(agent, { agent, now, holders: [], ...partial });
 		const row = known.get(agent);
 		// 停用最先：停用的 Agent 不参与派发，不管它此刻连着没有。
 		if (row?.disabledAt) {
@@ -80,14 +77,13 @@ export async function agentWaits(
 		} else if (block === "version_mismatch") {
 			wait({ state: "version_mismatch", since: null, slots: conn.info.slots });
 		} else {
-			const { holders, elsewhere, occupied } = await slotHolders(db, agent, projectId);
+			const { holders, occupied } = await slotHolders(db, ref);
 			if (dispatchBlock(conn, false, occupied) === "slots_full") {
 				wait({
 					state: "slots_full",
 					since: null,
 					slots: conn.info.slots,
 					holders,
-					other_project_holders: elsewhere,
 				});
 			} else {
 				wait({ state: "dispatching", since: null, slots: conn.info.slots });

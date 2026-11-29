@@ -16,7 +16,7 @@ export async function registerAgents(
 			await client.query(
 				`insert into agents (name, project_id, info, status, registered_at, last_seen_at)
 				values ($1, $2, '{"agent_version":"1.0.0","os":"linux","arch":"x86_64","slots":1}', 'offline', $3, $3)
-				on conflict (name) do nothing`,
+				on conflict (project_id, name) do nothing`,
 				[name, project, "2026-01-01T00:00:00Z"],
 			);
 		}

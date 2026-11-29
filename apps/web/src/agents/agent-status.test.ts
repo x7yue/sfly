@@ -97,12 +97,12 @@ describe("在线和停用各有几台（#492）", () => {
 	});
 });
 
-describe("占用的槽位数和排队数算上别的项目的任务（#500）", () => {
-	it("别的项目的任务只有个数，也占槽位、也在排队", () => {
+describe("占用的槽位数和排队数", () => {
+	it("就是这台 Agent 的任务数", () => {
 		const running = [{}, {}] as AgentView["running_tasks"];
 		const queued = [{}] as AgentView["queued_tasks"];
-		expect(usedSlots({ running_tasks: running, other_project_running: 1 })).toBe(3);
-		expect(queuedCount({ queued_tasks: queued, other_project_queued: 2 })).toBe(3);
-		expect(usedSlots({ running_tasks: [], other_project_running: 0 })).toBe(0);
+		expect(usedSlots({ running_tasks: running })).toBe(2);
+		expect(queuedCount({ queued_tasks: queued })).toBe(1);
+		expect(usedSlots({ running_tasks: [] })).toBe(0);
 	});
 });

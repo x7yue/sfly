@@ -247,17 +247,10 @@ export interface AgentView {
 	/** 本次连接还没有安装过节点包时为 null。 */
 	install: InstallProgressView | null;
 	dev_packages: DevPackageView[];
-	/** 按派发顺序排列；只列读者项目里的，占用的槽位数是它的长度加上 `other_project_running`。 */
+	/** 占着槽位的任务，按派发顺序排列；占用的槽位数就是它的长度。 */
 	running_tasks: RunningTaskView[];
 	/** 在等这台 Agent 的任务，按排队顺序（也是派发顺序）。 */
 	queued_tasks: QueuedTaskView[];
-	/**
-	 * 别的项目的运行占着这台 Agent 的槽位数（#500）：`running_tasks` 只列读者项目里的，占用的槽位数是两者之和。
-	 * 不给别的项目的场景、运行、节点、任务。派发只用场景所在项目的 Agent，正常情况下是 0。
-	 */
-	other_project_running: number;
-	/** 别的项目的运行在等这台 Agent 的任务数（`queued_tasks` 只列读者项目里的）。 */
-	other_project_queued: number;
 	/**
 	 * Agent 版本与控制面版本（列表响应的 control_plane_version）不一致：控制面不给它派新任务（ADR 0014），
 	 * 它手上的任务照常跑完。按最近一次连接上报的版本判断。
@@ -2197,10 +2190,8 @@ export interface QueueWaitView {
 	expires_at: Timestamp | null;
 	/** Agent 的槽位总数；Agent 已停用或不在线时为 null。 */
 	slots: number | null;
-	/** slots_full：占着槽位的任务，按派发顺序；其余状态为空数组。只列读这个运行的人所在项目里的任务。 */
+	/** slots_full：占着槽位的任务，按派发顺序；其余状态为空数组（Agent 按项目 + 名字认，它的任务都在这个项目里，#502）。 */
 	holders: SlotHolderView[];
-	/** slots_full：同一台 Agent 上别的项目的任务占着多少个槽位（只有个数，不给场景、运行和节点）；其余状态为 0。 */
-	other_project_holders: number;
 }
 
 /**

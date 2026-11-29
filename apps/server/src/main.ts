@@ -63,7 +63,7 @@
 //                    没开时会话的写接口返回 503 assistant_not_configured，读接口照常（ADR 0027）
 //   SFLY_ASSISTANT_SECRET 和助手服务共用的密钥，至少 32 个字符（可选；太短当作没有配置，原因写进日志和就绪状态）
 //                    哪台 Agent 是项目的工作台不是环境变量：项目管理员用 PUT /projects/:project/workbench 登记（存在库里，#549）
-//   SFLY_FIREWALL_PROBES 每台工作台的出网名单容器上探测服务的地址（可选，#498）：「工作台的 Agent 名=主机:端口」，空格分隔，
+//   SFLY_FIREWALL_PROBES 每台工作台的出网名单容器上探测服务的地址（可选，#498）：「项目/工作台的 Agent 名=主机:端口」（默认项目可以不写项目），空格分隔，
 //                    compose 里是 workbench=sfly-workbench:47124。说的是出网名单容器在哪，不是哪台 Agent 是工作台；
 //                    没有配置的工作台，助手页写「没有测成」
 //   SFLY_WEB_DIR     前端构建产物目录（默认 apps/web/dist，由 `pnpm --filter @sfly/web build` 生成）；

@@ -94,7 +94,6 @@ describe("控制台运行块里排队中的节点在等什么", () => {
 			expires_at: new Date(queuedAt.getTime() + 5 * MINUTE).toISOString(),
 			slots: null,
 			holders: [],
-			other_project_holders: 0,
 		});
 		// 和运行视图里这次尝试的 queue_wait 是同一份。
 		const attempt = (await api.node(runId, "a")).attempts.at(-1);
@@ -178,8 +177,8 @@ describe("控制台运行块里排队中的节点在等什么", () => {
 		});
 	});
 
-	it("槽位占满：写明占着槽位的任务；别的项目的任务只给个数；派发之后不再有 queue_wait", async () => {
-		const agent = await connect({ name: "agent-a", slots: 2 });
+	it("槽位占满：写明占着槽位的任务；别的项目里派给同名 Agent 的任务不算（#502）；派发之后不再有 queue_wait", async () => {
+		const agent = await connect({ name: "agent-a", slots: 1 });
 		const id = await api.orchestrationWith(scenario("agent-a"));
 		const holderRun = await api.triggerOk(id);
 		const holding = await agent.nextAssign();
@@ -196,8 +195,7 @@ describe("控制台运行块里排队中的节点在等什么", () => {
 		expect(node?.queue_wait).toMatchObject({
 			agent: "agent-a",
 			state: "slots_full",
-			slots: 2,
-			other_project_holders: 1,
+			slots: 1,
 		});
 		expect(node?.queue_wait?.holders.map((h) => h.run_id)).toEqual([holderRun]);
 		// 别的项目的场景名、运行编号一个字都不在响应里。

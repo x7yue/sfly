@@ -159,7 +159,7 @@ export const ServerMessageSchema: GenMessage<ServerMessage> = /*@__PURE__*/
  */
 export type Hello = Message<"sfly.agent.v1.Hello"> & {
   /**
-   * Agent 名称，全局唯一。
+   * Agent 名称，在项目内唯一（项目从凭据来，以旧方式连接的是默认项目）。
    *
    * @generated from field: string name = 1;
    */
