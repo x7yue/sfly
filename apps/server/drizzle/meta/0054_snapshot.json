@@ -1,5 +1,5 @@
 {
-  "id": "bde33a57-896f-4cbb-994d-082a59637697",
+  "id": "09391903-58d7-4a46-8dfb-7483d2f86e4d",
   "prevId": "6e324c25-79fd-4f05-a9d3-d379f37eb8a0",
   "version": "7",
   "dialect": "postgresql",
@@ -225,7 +225,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "agents_name_project": {
+          "name": "agents_name_project",
+          "nullsNotDistinct": false,
+          "columns": [
+            "name",
+            "project_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "agents_last_auth_kind": {
@@ -794,7 +803,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "feishu_bots_name_project": {
+          "name": "feishu_bots_name_project",
+          "nullsNotDistinct": false,
+          "columns": [
+            "name",
+            "project_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -1551,9 +1569,32 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "orchestrations_session": {
+          "name": "orchestrations_session",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"orchestrations\".\"session_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "orchestrations_project_id_projects_id_fk": {
           "name": "orchestrations_project_id_projects_id_fk",
@@ -1566,6 +1607,19 @@
             "id"
           ],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "orchestrations_session_id_sessions_id_fk": {
+          "name": "orchestrations_session_id_sessions_id_fk",
+          "tableFrom": "orchestrations",
+          "tableTo": "sessions",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -2033,13 +2087,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "secret_refs": {
-          "name": "secret_refs",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
         "preset_id": {
           "name": "preset_id",
           "type": "uuid",
@@ -2326,6 +2373,92 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.session_agents": {
+      "name": "session_agents",
+      "schema": "",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_name": {
+          "name": "agent_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "session_agents_agent": {
+          "name": "session_agents_agent",
+          "columns": [
+            {
+              "expression": "agent_name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "session_agents_session_fk": {
+          "name": "session_agents_session_fk",
+          "tableFrom": "session_agents",
+          "tableTo": "sessions",
+          "columnsFrom": [
+            "session_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "id",
+            "project_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "session_agents_agent_fk": {
+          "name": "session_agents_agent_fk",
+          "tableFrom": "session_agents",
+          "tableTo": "agents",
+          "columnsFrom": [
+            "agent_name",
+            "project_id"
+          ],
+          "columnsTo": [
+            "name",
+            "project_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "session_agents_session_id_agent_name_pk": {
+          "name": "session_agents_session_id_agent_name_pk",
+          "columns": [
+            "session_id",
+            "agent_name"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.session_events": {
       "name": "session_events",
       "schema": "",
@@ -2477,6 +2610,178 @@
           "value": "(\"session_events\".\"assistant_epoch\" is null) = (\"session_events\".\"assistant_seq\" is null)"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.session_feishu_bots": {
+      "name": "session_feishu_bots",
+      "schema": "",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bot_name": {
+          "name": "bot_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "session_feishu_bots_bot": {
+          "name": "session_feishu_bots_bot",
+          "columns": [
+            {
+              "expression": "bot_name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "session_feishu_bots_session_fk": {
+          "name": "session_feishu_bots_session_fk",
+          "tableFrom": "session_feishu_bots",
+          "tableTo": "sessions",
+          "columnsFrom": [
+            "session_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "id",
+            "project_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "session_feishu_bots_bot_fk": {
+          "name": "session_feishu_bots_bot_fk",
+          "tableFrom": "session_feishu_bots",
+          "tableTo": "feishu_bots",
+          "columnsFrom": [
+            "bot_name",
+            "project_id"
+          ],
+          "columnsTo": [
+            "name",
+            "project_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "session_feishu_bots_session_id_bot_name_pk": {
+          "name": "session_feishu_bots_session_id_bot_name_pk",
+          "columns": [
+            "session_id",
+            "bot_name"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.session_scenarios": {
+      "name": "session_scenarios",
+      "schema": "",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "orchestration_id": {
+          "name": "orchestration_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "session_scenarios_orchestration": {
+          "name": "session_scenarios_orchestration",
+          "columns": [
+            {
+              "expression": "orchestration_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "session_scenarios_session_fk": {
+          "name": "session_scenarios_session_fk",
+          "tableFrom": "session_scenarios",
+          "tableTo": "sessions",
+          "columnsFrom": [
+            "session_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "id",
+            "project_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "session_scenarios_orchestration_fk": {
+          "name": "session_scenarios_orchestration_fk",
+          "tableFrom": "session_scenarios",
+          "tableTo": "orchestrations",
+          "columnsFrom": [
+            "orchestration_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "id",
+            "project_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "session_scenarios_session_id_orchestration_id_pk": {
+          "name": "session_scenarios_session_id_orchestration_id_pk",
+          "columns": [
+            "session_id",
+            "orchestration_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.sessions": {

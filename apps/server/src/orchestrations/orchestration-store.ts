@@ -12,11 +12,17 @@ import type {
 	VersionCheckView,
 } from "@sfly/schema";
 import { withoutRemovedFields } from "@sfly/schema";
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, inArray, ne, or } from "drizzle-orm";
 import type { Actor } from "../actor.js";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
-import { orchestrations, orchestrationVersions, runs } from "../db/schema.js";
+import {
+	orchestrations,
+	orchestrationVersions,
+	runs,
+	sessionScenarios,
+	sessions,
+} from "../db/schema.js";
 import type { FocusRejection } from "../focus/focus-list.js";
 import { copiedFocus, focusFields, replaceFocusItems } from "../focus/focus-settings.js";
 import { copyPresets } from "../presets/preset-store.js";
@@ -39,6 +45,8 @@ export interface OrchestrationVersionView {
 	author: string;
 	/** 经哪个 AI 编程助手保存；浏览器里保存的为 null。 */
 	author_via: string | null;
+	/** 经哪个会话保存；不是会话保存的没有。 */
+	session?: SessionRef;
 	created_at: string;
 	document: StoredOrchestrationDocument;
 }
@@ -49,6 +57,8 @@ export interface OrchestrationHeadView {
 	number: number;
 	author: string | null;
 	author_via: string | null;
+	/** 最新版本经哪个会话保存（#495）；没有版本、不是会话保存的没有。 */
+	session?: SessionRef;
 	created_at: string | null;
 	document: StoredOrchestrationDocument;
 }
@@ -58,6 +68,7 @@ export interface VersionSummary {
 	number: number;
 	author: string;
 	author_via: string | null;
+	session?: SessionRef;
 	created_at: string;
 }
 
@@ -169,6 +180,7 @@ export const toBase = (row: OrchestrationRow): OrchestrationBase => ({
 	head_version: row.headVersion,
 	created_at: row.createdAt.toISOString(),
 	archived_at: row.archivedAt ? row.archivedAt.toISOString() : null,
+	session_id: row.sessionId,
 	run_notification: {
 		bot: row.runNotifyBot,
 		trigger: row.runNotifyTrigger,
@@ -211,6 +223,29 @@ export const toVersionView = (row: VersionRow, session?: SessionRef): Orchestrat
 async function sessionOfVersion(db: Db | Tx, row: VersionRow): Promise<SessionRef | undefined> {
 	if (row.sessionId === null) return undefined;
 	return (await sessionRefs(db, [row.sessionId])).get(row.sessionId);
+}
+
+/**
+ * 正在改这个场景的会话（场景视图的 `editing_sessions`，#495）：没有结束、而且能写这个场景的会话——场景是它建的
+ * （`orchestrations.session_id`），或者在它的勾选里（`session_scenarios`）；最近活动在前。只看库，不看请求。
+ */
+async function editingSessions(db: Db | Tx, row: OrchestrationRow): Promise<SessionRef[]> {
+	const granted = db
+		.select({ id: sessionScenarios.sessionId })
+		.from(sessionScenarios)
+		.where(eq(sessionScenarios.orchestrationId, row.id));
+	return db
+		.select({ id: sessions.id, title: sessions.title })
+		.from(sessions)
+		.where(
+			and(
+				ne(sessions.status, "ended"),
+				row.sessionId === null
+					? inArray(sessions.id, granted)
+					: or(eq(sessions.id, row.sessionId), inArray(sessions.id, granted)),
+			),
+		)
+		.orderBy(desc(sessions.lastActivityAt), desc(sessions.id));
 }
 
 /**
@@ -263,10 +298,22 @@ export class OrchestrationStore {
 	 * `db` 必须传：在事务里是 `tx`（事务已经占着一个连接，不能再去连接池里另取一个），不在事务里是 `this.deps.db`。
 	 */
 	async #view(row: OrchestrationRow, db: Db | Tx): Promise<OrchestrationView> {
-		return { ...toBase(row), ...(await focusFields(db, row)) };
+		return {
+			...toBase(row),
+			editing_sessions: await editingSessions(db, row),
+			...(await focusFields(db, row)),
+		};
 	}
 
-	async create(project: ProjectId, name: string, description = ""): Promise<OrchestrationView> {
+	/**
+	 * 新建场景。会话令牌新建的记下属于这个会话（`actor.sessionId`，#495）：会话能改、能归档它，不用勾选。
+	 */
+	async create(
+		project: ProjectId,
+		name: string,
+		actor: Actor,
+		description = "",
+	): Promise<OrchestrationView> {
 		const [row] = await this.deps.db
 			.insert(orchestrations)
 			.values({
@@ -275,6 +322,7 @@ export class OrchestrationStore {
 				name,
 				description,
 				createdAt: this.deps.clock.now(),
+				sessionId: actor.sessionId,
 			})
 			.returning();
 		return this.#view(row as OrchestrationRow, this.deps.db);
@@ -382,6 +430,7 @@ export class OrchestrationStore {
 			number: version?.number ?? 0,
 			author: version?.author ?? null,
 			author_via: version?.author_via ?? null,
+			...withSession(version?.session),
 			created_at: version?.created_at ?? null,
 			document: version?.document ?? initialDocument(),
 		};
@@ -441,6 +490,8 @@ export class OrchestrationStore {
 					runNotifyTitle: source.runNotifyTitle,
 					runNotifyNote: source.runNotifyNote,
 					...copiedFocus(source, actor, now),
+					// 会话令牌复制出来的副本属于这个会话（#495）：会话能改、能归档它，不用勾选。
+					sessionId: actor.sessionId,
 				})
 				.returning();
 			if (head) {

@@ -396,7 +396,7 @@ export function buildHttpApi({
 	});
 	registerMetricRoutes(app, { metrics, queries: metricQueries });
 	registerActionRoutes(app, { actions, sse });
-	registerSessionRoutes(app, { sessions, service: sessionService, sse });
+	registerSessionRoutes(app, { db: database.db, sessions, service: sessionService, sse });
 	registerArtifactRoutes(app, { artifacts, publicHttpUrl: publicConfig.httpUrl });
 	registerPackageRoutes(app, { packages, orchestrations });
 	registerSessionBuildRoutes(app, { packages, sessions });
