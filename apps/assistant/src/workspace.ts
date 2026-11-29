@@ -7,7 +7,7 @@ import {
 	NESTED_REPOS_MAX,
 	SESSION_EVENT_LIMITS,
 } from "@sfly/schema";
-import { AgentAnswer, type AgentClient, WorkbenchError } from "./agent.js";
+import { AgentAnswer, type AgentClient } from "./agent.js";
 import type { Redactor } from "./redact.js";
 
 /**
@@ -578,9 +578,10 @@ export async function commitChanges(
  * 工作区里嵌套的 git 仓库和子模块（#786）：暂存之后的临时索引里模式是 `160000`（`gitlink`）的条目。只读平台自己的临时索引
  * （`ls-files --stage -z`，不看工作区的文件、不进嵌套仓库），和暂存同一个环境，不执行任何仓库里的东西。
  *
- * **边读边筛**：普通文件的条目读过就丢，只留 gitlink；留够 {@link NESTED_REPOS_MAX} 个之后再见到第 {@link NESTED_REPOS_MAX} + 1 个
- * 才算 `more`，并且不再往下读（结束这条命令）；否则读到索引结束。不按字节截断：大工作区里嵌套仓库排在后面时也找得到，
- * 只有一个时也不会多写「等」（#932 第 1 轮）。没有时 undefined。
+ * **边读边筛、读到结束**：普通文件的条目读过就丢，只留前 {@link NESTED_REPOS_MAX} 个 gitlink，之后再见到的只记 `more`。不按字节截断
+ * （大工作区里嵌套仓库排在后面时也找得到，只有一个时也不会多写「等」，#932 第 1 轮），也不提前结束命令：取消是有损的，取消和
+ * git 自己失败同时发生时分不清是哪一种（#932 第 3 轮）。所以结局只有三种：退出码 0 成功；非零报错；没拿到退出码（任何抛出）原样抛。
+ * 没有时 undefined。
  */
 export async function nestedRepositories(
 	agent: WorkspaceAgent,
@@ -590,54 +591,33 @@ export async function nestedRepositories(
 	let more = false;
 	let pending = Buffer.alloc(0);
 	let stderr = "";
-	const enough = new AbortController();
-	const signal = call.signal ? AbortSignal.any([call.signal, enough.signal]) : enough.signal;
 	/** 一条完整的记录（`<模式> <对象> <阶段>\t<路径>`，不含结尾的 NUL）。 */
 	const take = (record: Buffer) => {
-		if (more || record.subarray(0, 7).toString("latin1") !== "160000 ") return;
+		if (record.subarray(0, 7).toString("latin1") !== "160000 ") return;
 		const tab = record.indexOf(0x09);
 		if (tab < 0) return;
-		if (paths.length === NESTED_REPOS_MAX) {
-			more = true;
-			enough.abort();
-			return;
-		}
-		paths.push(record.subarray(tab + 1).toString("utf8"));
+		if (paths.length === NESTED_REPOS_MAX) more = true;
+		else paths.push(record.subarray(tab + 1).toString("utf8"));
 	};
-	let code: number;
-	try {
-		code = await agent.run(["git", ...GIT_FLAGS, ...call.args, "ls-files", "--stage", "-z"], {
-			cwd: call.cwd,
-			env: { ...GIT_ENV, ...call.env },
-			timeoutMs: STEP_TIMEOUT_MS,
-			signal,
-			onData: (data, stream) => {
-				if (stream === "stderr") {
-					if (stderr.length < STDERR_KEEP) stderr += Buffer.from(data).toString("utf8");
-					return;
-				}
-				if (more) return;
-				let chunk = pending.length > 0 ? Buffer.concat([pending, data]) : Buffer.from(data);
-				for (let end = chunk.indexOf(0); end >= 0 && !more; end = chunk.indexOf(0)) {
-					take(chunk.subarray(0, end));
-					chunk = chunk.subarray(end + 1);
-				}
-				// 一条记录还没读完：留到下一段。普通文件的记录也一样（不知道它是不是 gitlink 之前不能丢）。
-				pending = more ? Buffer.alloc(0) : Buffer.from(chunk);
-			},
-		});
-	} catch (error) {
-		// 找到第 NESTED_REPOS_MAX + 1 个之后自己结束的：只豁免这一种取消（调用方放弃、工作台出错照样抛）。
-		const stoppedByUs =
-			more &&
-			enough.signal.aborted &&
-			!call.signal?.aborted &&
-			error instanceof WorkbenchError &&
-			error.message === "aborted";
-		if (!stoppedByUs) throw error;
-		return { paths, more };
-	}
-	// 命令自己结束了（读到了退出码）：不管有没有凑够，git 失败（退出码非零）就是失败，不当成功（#932 第 3 轮）。
+	const code = await agent.run(["git", ...GIT_FLAGS, ...call.args, "ls-files", "--stage", "-z"], {
+		cwd: call.cwd,
+		env: { ...GIT_ENV, ...call.env },
+		timeoutMs: STEP_TIMEOUT_MS,
+		...(call.signal && { signal: call.signal }),
+		onData: (data, stream) => {
+			if (stream === "stderr") {
+				if (stderr.length < STDERR_KEEP) stderr += Buffer.from(data).toString("utf8");
+				return;
+			}
+			let chunk = pending.length > 0 ? Buffer.concat([pending, data]) : Buffer.from(data);
+			for (let end = chunk.indexOf(0); end >= 0; end = chunk.indexOf(0)) {
+				take(chunk.subarray(0, end));
+				chunk = chunk.subarray(end + 1);
+			}
+			// 一条记录还没读完：留到下一段（不知道它是不是 gitlink 之前不能丢）。
+			pending = Buffer.from(chunk);
+		},
+	});
 	must({ code, stdout: Buffer.alloc(0), stderr, cut: false }, "git ls-files");
 	if (paths.length === 0) return undefined;
 	return { paths, more };

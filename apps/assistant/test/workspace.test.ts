@@ -273,65 +273,48 @@ describe("提交", () => {
 			expect((await outcome()).nested).toEqual({ paths: ["00-probe"], more: false });
 		});
 
-		describe("凑够之后提前结束命令（照剧本回话的工作台）", () => {
-			/** 先交付 `count` 条 gitlink 的记录，再按 `then` 结束这条命令。 */
-			const scripted = (
-				count: number,
-				then: "exit-128" | "exit-0" | "wait-abort" | "throw",
-			): WorkspaceAgent => ({
+		describe("命令的结局（照剧本回话的工作台）", () => {
+			/** 交付 `count` 条 gitlink 的记录（每条分两段送，跨块拼接），再按 `then` 结束这条命令。 */
+			const scripted = (count: number, then: "exit-0" | "exit-128" | "throw"): WorkspaceAgent => ({
 				readFile: async () => Buffer.alloc(0),
 				writeFile: async () => {},
 				run: async (_argv, options) => {
 					for (let i = 0; i < count; i++) {
 						const record = `160000 ${"a".repeat(40)} 0\tp${String(i).padStart(2, "0")}\0`;
-						options.onData?.(Buffer.from(record), "stdout");
+						options.onData?.(Buffer.from(record.slice(0, 20)), "stdout");
+						options.onData?.(Buffer.from(record.slice(20)), "stdout");
 					}
-					if (then === "exit-128") return 128;
+					if (options.signal?.aborted) throw new WorkbenchError("aborted");
 					if (then === "exit-0") return 0;
-					if (then === "throw") throw new WorkbenchError("工作台没能完成这次命令：它回了一个错误");
-					// 和真的客户端一样：调用方取消时抛「aborted」。
-					await new Promise<void>((resolve) => {
-						if (options.signal?.aborted) resolve();
-						options.signal?.addEventListener("abort", () => resolve(), { once: true });
-					});
-					throw new WorkbenchError("aborted");
+					if (then === "exit-128") return 128;
+					throw new WorkbenchError("工作台没能完成这次命令：它回了一个错误");
 				},
 			});
-			const list = (agent: WorkspaceAgent, signal?: AbortSignal) =>
-				nestedRepositories(agent, { args: [], cwd: workdir, env: {}, ...(signal && { signal }) });
+			const list = (agent: WorkspaceAgent) =>
+				nestedRepositories(agent, { args: [], cwd: workdir, env: {} });
 
-			it("见到第 21 个之后主动结束、命令以取消结束：列前 20 个、more", async () => {
-				const listed = await list(scripted(NESTED_REPOS_MAX + 1, "wait-abort"));
-				expect(listed?.paths).toHaveLength(NESTED_REPOS_MAX);
-				expect(listed?.more).toBe(true);
-			});
-
-			it("凑够之后 git 自己失败（退出码 128）：照样报错，不当成功", async () => {
-				await expect(list(scripted(NESTED_REPOS_MAX + 1, "exit-128"))).rejects.toThrow(
-					/git ls-files失败（退出码 128）/,
-				);
-				await expect(list(scripted(3, "exit-128"))).rejects.toThrow(/退出码 128/);
-			});
-
-			it("凑够之后工作台回了别的错误、或者调用方放弃了：照样抛出", async () => {
-				await expect(list(scripted(NESTED_REPOS_MAX + 1, "throw"))).rejects.toThrow(
-					/它回了一个错误/,
-				);
-				const gone = new AbortController();
-				gone.abort();
-				await expect(
-					list(scripted(NESTED_REPOS_MAX + 1, "wait-abort"), gone.signal),
-				).rejects.toThrow("aborted");
-			});
-
-			it("凑够之后命令正常结束（退出码 0）：列前 20 个、more", async () => {
-				expect(await list(scripted(NESTED_REPOS_MAX + 1, "exit-0"))).toEqual({
+			it(`多于 ${NESTED_REPOS_MAX} 个：读到结束，返回前 ${NESTED_REPOS_MAX} 个和 more（不提前结束命令）`, async () => {
+				expect(await list(scripted(NESTED_REPOS_MAX + 5, "exit-0"))).toEqual({
 					paths: Array.from(
 						{ length: NESTED_REPOS_MAX },
 						(_, i) => `p${String(i).padStart(2, "0")}`,
 					),
 					more: true,
 				});
+			});
+
+			it("退出码非零：报错，不管已经读到了几个", async () => {
+				await expect(list(scripted(NESTED_REPOS_MAX + 1, "exit-128"))).rejects.toThrow(
+					/git ls-files失败（退出码 128）/,
+				);
+				await expect(list(scripted(3, "exit-128"))).rejects.toThrow(/退出码 128/);
+			});
+
+			it("没拿到退出码（工作台出错）：原样抛出，不管已经读到了几个", async () => {
+				await expect(list(scripted(NESTED_REPOS_MAX + 1, "throw"))).rejects.toThrow(
+					/它回了一个错误/,
+				);
+				await expect(list(scripted(1, "throw"))).rejects.toThrow(/它回了一个错误/);
 			});
 		});
 
