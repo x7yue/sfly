@@ -1,5 +1,10 @@
 import { nodeNameWithId, subflowLabel, subflowTree } from "@sfly/orchestration";
-import { ANNOTATION_TITLE_MAX, type Annotation, annotationColor } from "@sfly/schema";
+import {
+	ANNOTATION_TITLE_MAX,
+	type Annotation,
+	annotationColor,
+	withoutEdgeWhitespace,
+} from "@sfly/schema";
 import { Trash2Icon, XIcon } from "lucide-react";
 import { AnnotationColorPicker } from "#/components/canvas/AnnotationColorPicker";
 import { TERM } from "#/lib/copy";
@@ -69,7 +74,7 @@ export function AnnotationInspector({
 		<>
 			<Header
 				onCollapse={onCollapse}
-				title={annotation.title.trim() || id}
+				title={withoutEdgeWhitespace(annotation.title) || id}
 				row={
 					<>
 						<span>{TERM.annotation}</span>

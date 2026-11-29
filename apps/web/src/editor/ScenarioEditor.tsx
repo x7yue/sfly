@@ -31,6 +31,7 @@ import {
 	type OrchestrationView,
 	packagesApi,
 	type StoredNode,
+	withoutEdgeWhitespace,
 } from "@sfly/schema";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -597,7 +598,9 @@ function Editor({
 		setRenamingId(null);
 		const node = nodes.find((n) => n.id === id)?.data.node;
 		if (!node || !isNamedNode(node)) return;
-		const name = text.trim() || undefined;
+		// 首尾只去名字规则那份空白（和解码、显示同一份，#936）：不用 trim()，否则旧名字首尾的 U+FEFF 这类在不改文字时也被剥掉、
+		// 算成改名，新输入的则在到达控制面的名字检查之前就被静默改写。
+		const name = withoutEdgeWhitespace(text) || undefined;
 		if (name === nodeDisplayName(node)) return;
 		// 不带 key：不和前后的输入合并，一次改名是一步撤销。
 		history.checkpoint();
@@ -664,7 +667,8 @@ function Editor({
 		},
 		commitRename: (id, text) => {
 			setRenamingAnnotation(null);
-			const title = text.trim();
+			// 和节点改名一样只去名字规则那份空白（#936）。
+			const title = withoutEdgeWhitespace(text);
 			const current = meta.annotations.find((a) => a.id === id);
 			// 标题必填：清空等于不改。不带 key：一次改名是一步撤销。
 			if (!current || !title || title === current.title) return;

@@ -2,6 +2,7 @@ import {
 	ANNOTATION_DEFAULT_COLOR,
 	keepRemovedNodeConfig,
 	StoredOrchestrationDocument,
+	withoutEdgeWhitespace,
 	withoutRemovedFields,
 } from "@sfly/schema";
 import { subflowName } from "./chain-label.js";
@@ -215,7 +216,7 @@ const edgeKey = (e: DiffEdge) => `${e.kind}:${e.from}->${e.to}`;
 const nodeRef = (n: Node): NodeRef => {
 	// 草稿编辑到一半时字段可能不是字符串。
 	const raw = n.kind === "subflow_entry" ? n.name : n.display_name;
-	const name = typeof raw === "string" ? raw.trim() : "";
+	const name = typeof raw === "string" ? withoutEdgeWhitespace(raw) : "";
 	return name === "" || name === n.id
 		? { id: n.id, kind: n.kind }
 		: { id: n.id, kind: n.kind, display_name: name };

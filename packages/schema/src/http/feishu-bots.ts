@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { dotSegmentMessage, isDotSegment } from "../text-safety.js";
+import { dotSegmentMessage, isDotSegment, nameProblem, nameRefinement } from "../text-safety.js";
 import { endpoint, ProjectParams, Timestamp } from "./contract.js";
 
 /**
@@ -26,6 +26,15 @@ export const FeishuBotName = z
 	.min(1, "名称不能为空")
 	.max(FEISHU_BOT_NAME_MAX, `名称不能超过 ${FEISHU_BOT_NAME_MAX} 个字符`)
 	.refine((name) => !isDotSegment(name), dotSegmentMessage("名称"));
+
+/**
+ * 新登记的机器人名称：{@link FeishuBotName} 之外还要过名字的那张表（#714，和令牌的名称同一个判断）。只在登记时查：名称创建后不能改，
+ * 选运行通知的机器人等别处引用名字时用 {@link FeishuBotName}，升级前起的旧名字照样能选。
+ */
+export const NewFeishuBotName = FeishuBotName.refine(
+	(name) => nameProblem(name) === undefined,
+	nameRefinement("机器人的名称"),
+);
 
 /** Webhook 地址：必须是 http 或 https 地址，不含空白字符。 */
 export const FeishuWebhookUrl = z
@@ -122,7 +131,7 @@ export const feishuBotsApi = {
 		params: ProjectParams,
 		body: z.object({
 			/** 机器人名称：在项目内唯一（别的项目里可以有同名的），创建后不能改。 */
-			name: FeishuBotName,
+			name: NewFeishuBotName,
 			/** 飞书自定义机器人的 Webhook 地址（相当于一个凭据，响应里是打码的）。 */
 			webhook_url: FeishuWebhookUrl,
 		}),
