@@ -2088,6 +2088,36 @@ test("保存冲突弹窗", async ({ page, controlPlane, connectAgent, clock }) =
 	await expect(page).toHaveScreenshot("editor-conflict.png");
 });
 
+test("场景页：正在改它的会话（#495）", async ({ page, controlPlane, connectAgent }) => {
+	await twoAgents(connectAgent);
+	const id = await createEditorScenario(controlPlane);
+	const { id: me } = await controlPlane.users.user();
+	// 两个勾选了这个场景的会话（最近活动在前）；第二个标题很长，放不下的截断。
+	for (const [title, minutesAgo] of [
+		["给 http_check 加一个超时参数，超时之后按失败处理并在报告里写明是哪一台超时", 30],
+		["把巡检的告警阈值调低", 5],
+	] as const) {
+		const at = new Date(Date.parse("2026-01-01T00:00:00Z") - minutesAgo * 60_000);
+		const session = await seedSession(controlPlane.database.url, {
+			title,
+			status: "idle",
+			createdBy: "tester",
+			createdByUserId: me,
+			at,
+		});
+		const res = await controlPlane.fetch(`/sessions/${session}/grants`, {
+			method: "PUT",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ scenarios: [id], agents: [], feishu_bots: [] }),
+		});
+		expect(res.status, await res.clone().text()).toBe(200);
+	}
+	await page.goto(`/orchestrations/${id}`);
+	await expect(page.getByTestId("editing-sessions")).toContainText("把巡检的告警阈值调低");
+	await page.mouse.move(700, 880);
+	await expect(page).toHaveScreenshot("editor-editing-sessions.png");
+});
+
 test.describe("开发文档", () => {
 	// 固定的文档、地址和版本号：替换出来的内容不随端口和发版变化。
 	test.use({
