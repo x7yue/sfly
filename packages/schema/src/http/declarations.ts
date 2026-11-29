@@ -651,5 +651,19 @@ function checkApprovable(def: RouteDef): string[] {
 			'改一个已有场景的写，会话令牌越出勾选时变成待批准的操作：要声明 approvable: "scenario"',
 		);
 	}
+	// 写一个已有的运行（取消）：会话令牌取消不是它触发的运行时变成待批准的操作（访问检查按同一个条件拒绝）。
+	const onRun =
+		def.effect === "write" &&
+		def.resource?.kind === "run" &&
+		typeof target === "object" &&
+		target !== null &&
+		"params" in target &&
+		def.creates === undefined &&
+		def.removes !== true;
+	if (onRun && approvable !== "cancel_run") {
+		problems.push(
+			'写一个已有的运行（取消），会话令牌取消别人的运行时变成待批准的操作：要声明 approvable: "cancel_run"',
+		);
+	}
 	return problems;
 }
