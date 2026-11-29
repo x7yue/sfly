@@ -256,7 +256,7 @@ export class TaskLogs {
 			clock: Clock;
 			dataDir: string;
 			/** 写入时打码的运行的加密副本（#505）。 */
-			runSecrets: Pick<RunSecrets, "admitted" | "committedSet">;
+			runSecrets: Pick<RunSecrets, "admitted" | "committedSet" | "shared" | "countDropped">;
 			/** 单个任务日志的上限（字节），默认 {@link DEFAULT_LOG_LIMIT_BYTES}。 */
 			limitBytes?: number;
 		},
@@ -622,7 +622,43 @@ export class TaskLogs {
 		const run = await this.#run(runId);
 		if (!run) return write(NO_SECRETS);
 		if (run.maskedOnWrite) return this.deps.runSecrets.admitted(this.deps.db, runId, write);
-		return write(await this.#readTimeSecrets(runId, run.versionId));
+		// 之前的运行也拿着闸门（共享）做：后台迁移（`secrets/history-runs.ts`）独占闸门改写这个运行、打上标记，之后再到的上报在这里
+		// 重新读到「写入时打码、副本已删除」，丢弃、计数，不会拿着已经换成占位符的参数（值集合是空的）写下原文。
+		return this.deps.runSecrets.shared(runId, async () => {
+			const now = await this.#run(runId);
+			if (now?.maskedOnWrite) {
+				await this.deps.runSecrets.countDropped(this.deps.db, runId);
+				return undefined;
+			}
+			return write(await this.#readTimeSecrets(runId, run.versionId));
+		});
+	}
+
+	/**
+	 * 拿着这些任务的日志写入的顺序（{@link TaskLogs.#serial}，按 ID 排序依次拿）做 `work`：后台迁移重写日志文件时用，这期间
+	 * 这些任务不会追加日志。写日志一律先拿任务的顺序、再拿运行的闸门，`work` 里拿闸门也是这个先后，不会互相等死。
+	 */
+	async exclusive<T>(taskIds: readonly string[], work: () => Promise<T>): Promise<T> {
+		const ids = [...new Set(taskIds)].sort();
+		let result: T | undefined;
+		const hold = async (i: number): Promise<void> => {
+			if (i === ids.length) {
+				result = await work();
+				return;
+			}
+			await this.#serial(ids[i] as string, () => hold(i + 1));
+		};
+		await hold(0);
+		return result as T;
+	}
+
+	/**
+	 * 后台迁移改写了这个运行之后（在 {@link exclusive} 里、运行的闸门里调用）：丢掉缓存的「是不是写入时打码的」和这些任务的
+	 * 日志状态（文件重写过，字节数变了），之后从库里重新读。
+	 */
+	forgetRun(runId: string, taskIds: readonly string[]): void {
+		this.#runVersions.delete(runId);
+		for (const id of taskIds) this.#states.delete(id);
 	}
 
 	/** 控制面自己写的行用的值集合：副本已经删除时什么都不打（这些行不含原值），不算迟到的上报。 */

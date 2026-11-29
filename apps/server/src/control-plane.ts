@@ -68,6 +68,7 @@ import { Retention } from "./retention/retention.js";
 import { createParamsCheck, createPreflight } from "./runs/preflight.js";
 import { createTriggerAdmission } from "./runs/trigger-admission.js";
 import { loadSdkWheels, sdkWheelUrl } from "./sdk/sdk-wheels.js";
+import { HistoryRuns } from "./secrets/history-runs.js";
 import { movePresetSecrets } from "./secrets/preset-secret-move.js";
 import { ProjectSecrets } from "./secrets/project-secrets.js";
 import { RunSecrets } from "./secrets/run-secrets.js";
@@ -149,6 +150,8 @@ export interface ControlPlaneOptions {
 	metricRetentionDays?: number;
 	/** 保留期清理（含指标分区维护）的扫描间隔，默认 1 分钟；是否到期只按注入的时钟判断。 */
 	retentionSweepIntervalMs?: number;
+	/** 历史运行后台迁移（#503，`secrets/history-runs.ts`）的扫描间隔，默认 1 分钟。 */
+	historyRunsSweepIntervalMs?: number;
 	/** 飞书发送队列的周期扫描间隔（#229，兜底：消息入队时已经立即唤醒投递），默认 1 秒。 */
 	feishuSweepIntervalMs?: number;
 	/** SSE 心跳的间隔，默认 15 秒；每次心跳带上控制面时间。 */
@@ -268,6 +271,8 @@ export interface ControlPlane {
 	readonly assistantConnected: () => boolean;
 	/** Agent 凭据和开发 Agent（src/agents/agent-credentials.ts）：测试用它给假 Agent 签发凭据。 */
 	readonly agentCredentials: AgentCredentialService;
+	/** 历史运行的后台迁移（#503）：测试直接做一轮、读进度。 */
+	readonly historyRuns: Pick<HistoryRuns, "sweep" | "progress">;
 	/**
 	 * 关闭控制面。**可以重复调用，第二次起拿到的是同一个 promise**（和第一次同时落定，不会比它先完成）：只关一次，不再去关已经关了的东西
 	 * （第二次关连接池会拒绝）。调用方不止一个（停止信号、致命错误之后的有序退出），谁先谁后都是同一个结果，不会有一方在另一方还没关完时
@@ -555,6 +560,18 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		purgeWaitMs: options.purgeWaitMs,
 		deletingVault: (runId, work) => runSecrets.deleting(runId, work),
 	});
+	// 历史运行的后台迁移（#503）：分批做，不阻塞启动；成功的只记数量，失败的记运行 ID 和原因、下一轮再试。
+	const historyRuns = new HistoryRuns({
+		db: database.db,
+		clock,
+		dataDir: options.dataDir,
+		secrets: runSecrets,
+		logs,
+		onMigrated: (count) => {
+			if (logger) printInfo(`sfly: 历史运行迁移：这一轮把 ${count} 个运行改成了写入时打码（#503）`);
+		},
+		onFailed: (runId, error) => logError(`sfly: 历史运行 ${runId} 迁移失败，下一轮再试：`, error),
+	});
 	// 本地账号与登录（ADR 0029）：第一个管理员由初始管理员环境变量或一次性的初始化码建出。
 	const setupCode = new SetupCode(options.dataDir);
 	const accounts = new AccountService({
@@ -661,6 +678,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		metrics,
 		metricQueries,
 		retention,
+		historyRuns,
 		artifacts,
 		publicConfig: {
 			httpUrl: () => publicHttpUrl,
@@ -854,6 +872,12 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			},
 			fail("retention sweep"),
 		),
+		// 历史运行的后台迁移（#503）。
+		periodic(
+			options.historyRunsSweepIntervalMs ?? 60_000,
+			() => historyRuns.sweep(),
+			fail("history runs sweep"),
+		),
 		// 指标：写入攒了约 10 秒的当前段（#29）。
 		periodic(options.metricFlushIntervalMs ?? 1000, () => metrics.flushDue(), fail("metric flush")),
 		// 飞书发送队列（ADR 0020）：消息入队时已经立即唤醒投递，这里兜底（控制面重启前入队的、投递循环出错退出的）。
@@ -876,6 +900,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		// 还是在做的：中止已经发出，助手服务带回结局就照常收下，带不回来由兜底结束（#545）。
 		await sessionService.close();
 		await retention.idle();
+		await historyRuns.idle();
 		await releases.idle();
 		await metricRetention.idle();
 		hub.closeAll();
@@ -901,6 +926,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		sessionService,
 		assistantConnected: () => assistantConnection?.connected ?? false,
 		agentCredentials,
+		historyRuns,
 		close: () => {
 			closing ??= close();
 			return closing;
