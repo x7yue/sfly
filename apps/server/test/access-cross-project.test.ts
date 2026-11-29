@@ -105,13 +105,13 @@ describe("项目甲的凭据请求项目乙的资源（每个属于项目的接�
 				[chain, run, at],
 			);
 			await client.query(
-				`insert into tasks (id, run_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at, ended_at)
-				values ($1, $2, $3, 'a', 1, 'agent-victim', 'success', $4, $4, $4)`,
+				`insert into tasks (id, run_id, project_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at, ended_at)
+				values ($1, $2, (select project_id from runs where id = $2), $3, 'a', 1, 'agent-victim', 'success', $4, $4, $4)`,
 				[task, run, chain, at],
 			);
 			await client.query(
-				`insert into tasks (id, run_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at)
-				values ($1, $2, $3, 'b', 1, 'agent-victim', 'running', $4, $4)`,
+				`insert into tasks (id, run_id, project_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at)
+				values ($1, $2, (select project_id from runs where id = $2), $3, 'b', 1, 'agent-victim', 'running', $4, $4)`,
 				[runningTask, run, chain, at],
 			);
 			await client.query(

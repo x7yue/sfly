@@ -7,7 +7,7 @@ import { feishuBotsApi } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
-import { TestAccounts } from "./support/credentials.js";
+import { bearer, TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
 import { type AssignedTask, FakeAgent } from "./support/fake-agent.js";
 import { type FakeFeishu, startFakeFeishu } from "./support/fake-feishu.js";
@@ -64,14 +64,21 @@ describe("按项目找飞书机器人（保存、检查、预检、运行通知�
 		await sql.connect();
 		await accounts.project("alpha");
 		feishu = await startFakeFeishu();
-		for (const name of ["alerts", "alerts-alpha"]) {
-			const res = await cp.fetch(
-				"/projects/default/packages",
-				publishInit(packageArchive(scopeMetadata(name))),
-			);
+		// 项目 alpha 的包按正常路径发布到 alpha（项目管理员的令牌），不改库挪项目。
+		const boss = await accounts.user("boss_alpha");
+		await accounts.member("alpha", boss, "project_admin");
+		const alphaAdmin = bearer(await accounts.personalToken(boss));
+		for (const [project, name, headers] of [
+			["default", "alerts", {}],
+			["alpha", "alerts-alpha", alphaAdmin],
+		] as const) {
+			const init = publishInit(packageArchive(scopeMetadata(name)));
+			const res = await cp.fetch(`/projects/${project}/packages`, {
+				...init,
+				headers: { ...(init.headers as Record<string, string>), ...headers },
+			});
 			expect(res.status, name).toBe(201);
 		}
-		await sql.query("update node_packages set project_id = 'alpha' where name = 'alerts-alpha'");
 		await api.createFeishuBot("ops", feishu.webhookUrl(OWN));
 		await api.createFeishuBot("ops-alpha", feishu.webhookUrl(FOREIGN));
 		await move("feishu_bots", "ops-alpha", "alpha");

@@ -5,6 +5,7 @@ import type { AgentConnection } from "../agents/agent-hub.js";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
 import { runs, tasks } from "../db/schema.js";
+import { isTaskOf } from "../engine/step.js";
 import { maskValue } from "../logs/secrets.js";
 import type { TaskLogs } from "../logs/task-logs.js";
 import type { ProjectId } from "../projects/project-id.js";
@@ -66,13 +67,14 @@ export class TaskNotifications {
 			.select({
 				runId: tasks.runId,
 				project: runs.projectId,
+				projectId: tasks.projectId,
 				agentName: tasks.agentName,
 				bots: tasks.referencedFeishuBots,
 			})
 			.from(tasks)
 			.innerJoin(runs, eq(runs.id, tasks.runId))
 			.where(eq(tasks.id, notification.taskId));
-		if (task?.agentName !== conn.name) return;
+		if (!task || !isTaskOf(task, conn.ref)) return;
 		const problem = await this.#enqueue(notification, task.runId, task.project, task.bots);
 		if (problem === undefined) this.deps.delivery.wake();
 		else

@@ -62,8 +62,8 @@ describe("Agent 列表的任务名单按读者的项目过滤（#500）", () => 
 	}
 	const task = (id: string, run: string, chain: string, node: string, status: string) =>
 		database.pool.query(
-			`insert into tasks (id, run_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at)
-			values ($1, $2, $3, $4, 1, 'agent-b', $5, $6, $7)`,
+			`insert into tasks (id, run_id, project_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at)
+			values ($1, $2, (select project_id from runs where id = $2), $3, $4, 1, 'agent-b', $5, $6, $7)`,
 			[id, run, chain, node, status, AT, status === "queued" ? null : AT],
 		);
 
