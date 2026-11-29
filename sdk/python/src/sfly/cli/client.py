@@ -36,7 +36,7 @@ from http.client import HTTPException, HTTPResponse
 from typing import IO, Any
 
 from sfly import __version__
-from sfly.cli import credentials
+from sfly.cli import credentials, project_record
 from sfly.cli.errors import CliError
 from sfly.cli.home import control_plane_url
 from sfly.cli.safe_text import printable
@@ -275,7 +275,7 @@ class Client:
         if not project:
             project, source = environ.get(PROJECT_ENV, "").strip(), "env"
         if not project and resolved is not None and resolved.stored is not None:
-            project, source = resolved.stored.project or "", "login"
+            project, source = project_record.recorded(url, resolved.stored) or "", "login"
         if not project:
             project, source = DEFAULT_PROJECT, "default"
         return cls(

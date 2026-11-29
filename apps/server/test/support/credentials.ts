@@ -259,6 +259,17 @@ export class TestAccounts {
 		if (rowCount !== 1) throw new Error(`没有 Agent ${agentName}，勾选不了`);
 	}
 
+	/** 把飞书机器人勾选给会话（`session_feishu_bots`，#495）：会话触发的运行只往勾选了的机器人发消息。项目取机器人的项目。 */
+	async grantBot(sessionId: string, botName: string): Promise<void> {
+		const { rowCount } = await this.#pool.query(
+			`insert into session_feishu_bots (session_id, project_id, bot_name)
+			select $1, s.project_id, b.name from sessions s join feishu_bots b on b.project_id = s.project_id and b.name = $2
+			where s.id = $1`,
+			[sessionId, botName],
+		);
+		if (rowCount !== 1) throw new Error(`会话所在的项目里没有机器人 ${botName}，勾选不了`);
+	}
+
 	/** 一个已有会话的会话令牌（`api_tokens.session_id` 外键到 `sessions`）。 */
 	sessionTokenIn(
 		sessionId: string,

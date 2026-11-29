@@ -2,20 +2,26 @@
 
 - `sfly project list`：列出我能进的项目（我是成员的；平台管理员看到全部），带我的角色，
   标出命令现在用的是哪一个；
-- `sfly project use <项目>`：换掉登录时记下的项目（只改本机凭据文件里这台控制面的那一条）。
+- `sfly project use <项目>`：换掉登录时记下的项目（记在 `project_record.py` 的文件里，
+不改凭据文件）。
 
 命令用哪个项目：`--project` > `SFLY_PROJECT` > 登录时记下的 > `default`（`Client.from_options`）。
-`sfly login` 登录时记下一个项目（`choose_at_login`）：上次记的还能进就留着它，只能进一个就是它，
+`sfly login` 登录时记下一个项目（{@link record_at_login}）：上次记的还能进就留着它，
+只能进一个就是它，
 几个时在终端里问，不在终端里（脚本）时取 `default`（能进的话）或第一个。
+
+控制面回的项目列表在入口（{@link _projects}）一次解析成固定形状 {@link ProjectEntry}，
+后面只用它，不再碰原始的字典。
 """
 
 from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
-from sfly.cli import credentials
+from sfly.cli import credentials, project_record
 from sfly.cli.client import PROJECT_ENV, ApiError, Client
 from sfly.cli.errors import CliError
 from sfly.cli.output import add_limit_option, apply_limit, format_table, more_note
@@ -57,7 +63,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "use",
         parents=[common_options()],
         help="换掉登录时记下的项目（之后的命令默认用它）",
-        description="把 <项目> 记进本机凭据文件里这台控制面的那一条，之后的命令默认用它"
+        description="把 <项目> 记成本机登录的这台控制面默认用的项目，之后的命令默认用它"
         "（SFLY_PROJECT 设了时仍以它为准）。项目要在 sfly project list 里；要先 sfly login。",
     )
     # 不叫 project：平台命令的公共选项 --project 也落在 args.project 上。
@@ -67,46 +73,64 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     using.set_defaults(func=command(_use))
 
 
-def _projects(client: Client) -> list[dict[str, Any]]:
+@dataclass(frozen=True)
+class ProjectEntry:
+    """控制面列出的一个项目，只取命令行用到的三项，类型都验过。"""
+
+    id: str
+    display_name: str
+    role: str | None
+    """我在这个项目里的角色；平台管理员不是成员时为 None。"""
+
+    def as_json(self) -> dict[str, Any]:
+        return {"id": self.id, "display_name": self.display_name, "role": self.role}
+
+
+def _projects(client: Client) -> list[ProjectEntry]:
     """能进的项目（全部，不截断：判断能不能进某个项目要看全）。
-    响应不是约定的形状时抛 `CliError`。"""
+    响应不是约定的形状（三项任何一项类型不对）时抛 `CliError`。"""
     listing = client.get("/projects")
-    projects = listing.get("projects") if isinstance(listing, dict) else None
-    if not isinstance(projects, list) or not all(
-        isinstance(p, dict) and isinstance(p.get("id"), str) for p in projects
-    ):
+    raw = listing.get("projects") if isinstance(listing, dict) else None
+    if not isinstance(raw, list):
         raise CliError("bad_response", "控制面返回的项目列表不是约定的形状（GET /projects）")
-    return projects
+    entries = []
+    for item in raw:
+        fields = item if isinstance(item, dict) else {}
+        id_, name, role = fields.get("id"), fields.get("display_name"), fields.get("role")
+        if not (isinstance(id_, str) and id_ and isinstance(name, str)) or not (
+            role is None or isinstance(role, str)
+        ):
+            raise CliError(
+                "bad_response", "控制面返回的项目列表里有一项不是约定的形状（GET /projects）"
+            )
+        entries.append(ProjectEntry(id=id_, display_name=name, role=role))
+    return entries
 
 
-def role_label(project: dict[str, Any]) -> str:
-    role = project.get("role")
-    return ROLE_LABELS.get(role, str(role)) if role else "平台管理员（不是成员）"
+def role_label(project: ProjectEntry) -> str:
+    if project.role is None:
+        return "平台管理员（不是成员）"
+    return ROLE_LABELS.get(project.role, project.role)
 
 
 def _list(session: Session, args: argparse.Namespace) -> None:
     client = session.client
     projects = _projects(client)
     source = f"命令现在用的项目：{client.project}（{_SOURCES[client.project_source]}）"
-    if all(p["id"] != client.project for p in projects):
+    if all(p.id != client.project for p in projects):
         source += "，但你不在这个项目里：sfly project use <项目> 换一个"
     if not projects:
         session.out.emit([], NO_PROJECT, note=source)
         return
     shown, hidden = apply_limit(projects, args.limit)
-    rows = [{**p, "current": p["id"] == client.project} for p in shown]
     text = format_table(
         ["", "项目", "显示名", "我的角色"],
         [
-            [
-                "*" if p["current"] else "",
-                printable(p["id"]),
-                printable(str(p.get("display_name", ""))),
-                role_label(p),
-            ]
-            for p in rows
+            ["*" if p.id == client.project else "", p.id, p.display_name, role_label(p)]
+            for p in shown
         ],
     )
+    rows = [{**p.as_json(), "current": p.id == client.project} for p in shown]
     more = more_note(hidden, len(projects), "个项目")
     session.out.emit(rows, text, note=source if more is None else f"{more}\n{source}")
 
@@ -122,7 +146,7 @@ def _use(session: Session, args: argparse.Namespace) -> None:
         )
     # 用这次要改的那个登录自己的令牌去问它能进哪些项目：
     # 命令这次的身份可能是 SFLY_API_TOKEN，别人的。
-    ids = [p["id"] for p in _projects(Client(client.server, token=stored.token))]
+    ids = [p.id for p in _projects(Client(client.server, token=stored.token))]
     if args.target not in ids:
         known = "、".join(ids) if ids else "（没有）"
         raise CliError(
@@ -131,12 +155,7 @@ def _use(session: Session, args: argparse.Namespace) -> None:
             f"他能进的是 {known}",
             next="sfly project list",
         )
-    if not credentials.set_project(client.server, stored.token_id, args.target):
-        raise CliError(
-            "login_changed",
-            "本机这台控制面的登录在这期间变了（登出了或换了登录），没有记下项目",
-            next=f"sfly project use {args.target}",
-        )
+    project_record.record(client.server, stored.token_id, args.target)
     note = None
     if client.project_source == "env":
         note = f"环境变量 {PROJECT_ENV}={client.project} 仍然优先：去掉它之后才用 {args.target}"
@@ -147,27 +166,73 @@ def _use(session: Session, args: argparse.Namespace) -> None:
     )
 
 
-Ask = Callable[[list[dict[str, Any]], str], str]
+Ask = Callable[[list[ProjectEntry], str], str | None]
 
 
-def choose_at_login(
-    client: Client, previous: str | None, ask: Ask | None
-) -> tuple[str | None, list[dict[str, Any]] | None]:
-    """登录时记下哪个项目，和能进的项目（控制面没有列项目的接口时都是 None）。
-    `previous` 是上次登录记的；`ask(projects, default)` 在终端里让人选，不在终端里为 None。
-    别的失败（连不上、响应不对）抛出，由 `sfly login` 说明没记下项目。"""
+@dataclass(frozen=True)
+class LoginProject:
+    """登录时记项目这一步的结果（可选的一步，不往外抛）。
+
+    - `recorded`：记下了 `project`；
+    - `unsupported`：控制面没有列项目的接口（旧版本，404），什么都不说；
+    - `no_projects`：一个项目都不能进；
+    - `failed`：没记下，`message` 写原因（连不上、响应不对、写文件失败、选的时候中断……）。
+    """
+
+    outcome: Literal["recorded", "unsupported", "no_projects", "failed"]
+    project: str | None = None
+    message: str | None = None
+
+    def unrecorded(self) -> dict[str, str] | None:
+        """`sfly login --json` 的 `project_unrecorded`：没记下项目的原因；记下了、
+        旧控制面时为 None。"""
+        if self.outcome in ("recorded", "unsupported") or self.message is None:
+            return None
+        return {"code": self.outcome, "message": self.message}
+
+
+def record_at_login(
+    client: Client,
+    token_id: str,
+    previous: str | None,
+    ask: Ask | None,
+) -> LoginProject:
+    """登录时记下一个项目。`previous` 是上次那个登录记的项目（只当提示）；
+    `ask(projects, default)` 在终端里让人选，
+    不在终端里为 None。令牌已经存好、旧令牌已经吊销，
+    所以这一步的任何错误（含选的时候按 Ctrl-C）都只变成「没记下」。"""
+    try:
+        return _record_at_login(client, token_id, previous, ask)
+    except KeyboardInterrupt:
+        return LoginProject("failed", message="选项目时中断了")
+    except CliError as error:
+        return LoginProject("failed", message=error.message)
+    except OSError as error:
+        return LoginProject("failed", message=f"写不了本机的项目记录：{error}")
+    except Exception as error:
+        return LoginProject("failed", message=f"内部错误（{type(error).__name__}）")
+
+
+def _record_at_login(
+    client: Client, token_id: str, previous: str | None, ask: Ask | None
+) -> LoginProject:
     try:
         projects = _projects(client)
     except ApiError as error:
         if error.status == 404:
-            return None, None
+            return LoginProject("unsupported")
         raise
-    ids = [p["id"] for p in projects]
+    ids = [p.id for p in projects]
     if not ids:
-        return None, projects
-    if previous in ids:
-        return previous, projects
+        return LoginProject("no_projects", message=NO_PROJECT)
     default = "default" if "default" in ids else ids[0]
-    if len(ids) == 1 or ask is None:
-        return default, projects
-    return ask(projects, default), projects
+    if previous in ids:
+        chosen: str | None = previous
+    elif len(ids) == 1 or ask is None:
+        chosen = default
+    else:
+        chosen = ask(projects, default)
+    if chosen is None:
+        return LoginProject("failed", message="没有选项目")
+    project_record.record(client.server, token_id, chosen)
+    return LoginProject("recorded", project=chosen)
