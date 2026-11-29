@@ -37,7 +37,7 @@ import type { OrchestrationStore } from "../orchestrations/orchestration-store.j
 import type { PackageRepository } from "../packages/package-repository.js";
 import type { StdIndex } from "../packages/std-index.js";
 import type { PresetStore } from "../presets/preset-store.js";
-import { ProjectMembership } from "../projects/project-members.js";
+import type { ProjectMembership } from "../projects/project-members.js";
 import type { ProjectWorkbench } from "../projects/project-workbench.js";
 import type { PublicConfig } from "../public-config.js";
 import type { Retention } from "../retention/retention.js";
@@ -48,7 +48,7 @@ import type { ProjectSecrets } from "../secrets/project-secrets.js";
 import type { SessionService } from "../sessions/session-service.js";
 import { isLockTimeout, type SessionStore } from "../sessions/session-store.js";
 import { registerSse } from "../sse/sse.js";
-import { watchStreamCredentials } from "../sse/stream-recheck.js";
+import { streamAllowed, watchStreamCredentials } from "../sse/stream-recheck.js";
 import { sanitizeLogArgs, serializeError } from "../util/safe-error.js";
 import { installAccessGuard } from "./access.js";
 import { registerAccountRoutes } from "./account-routes.js";
@@ -137,6 +137,8 @@ export interface HttpApiDeps {
 	agentCredentials: AgentCredentialService;
 	/** 项目的工作台：登记（`PUT /projects/:project/workbench`，src/projects/project-workbench.ts，#549）。 */
 	workbench: ProjectWorkbench;
+	/** 项目和成员（src/projects/project-members.ts，#499）。 */
+	membership: ProjectMembership;
 	/** 登录的空闲期限（毫秒）；默认 12 小时，要和 `accounts` 里的一致（下发和续期 Cookie 用它）。 */
 	loginIdleMs?: number;
 	/** 哪些来源算同源（登录 Cookie 的跨站检查，src/auth/cross-site.ts）。 */
@@ -216,6 +218,7 @@ export function buildHttpApi({
 	tokens,
 	agentCredentials,
 	workbench,
+	membership,
 	loginIdleMs,
 	origins,
 	publicHttps,
@@ -295,13 +298,16 @@ export function buildHttpApi({
 		clock,
 		version: publicConfig.version,
 		heartbeatMs: sseHeartbeatMs,
+		// 流登记之后、开始订阅之前再按库核对一次：访问检查到登记之间的移出、吊销也算数（#499）。
+		verify: (identity) => streamAllowed({ store: accessStore, clock }, identity),
 	});
 
-	// 登录被注销、用户被停用、令牌被吊销时，关掉受影响的事件流（ADR 0029「SSE」）。
+	// 登录被注销、用户被停用、令牌被吊销、被移出项目时，关掉受影响的事件流（ADR 0029「SSE」）。
 	const stopWatching = accounts.onRevoked((revocation) => {
 		sse.closeWhere((stream) => {
 			if (revocation.type === "token") return stream.tokenId === revocation.tokenId;
 			if (stream.userId !== revocation.userId) return false;
+			if (revocation.type === "membership") return stream.project === revocation.project;
 			if (revocation.type === "user") return true;
 			if (stream.loginId === null) return false;
 			if (revocation.only !== undefined) return stream.loginId === revocation.only;
@@ -378,10 +384,7 @@ export function buildHttpApi({
 		credentials: agentCredentials,
 		accounts,
 	});
-	registerProjectRoutes(app, {
-		membership: new ProjectMembership({ db: database.db, clock }),
-		accounts,
-	});
+	registerProjectRoutes(app, { membership, accounts });
 	registerProjectWorkbenchRoutes(app, { workbench });
 	registerDashboardRoutes(app, { db: database.db, clock, hub, queries: metricQueries });
 	registerFeishuBotRoutes(app, { bots: feishuBots, client: feishu, db: database.db });

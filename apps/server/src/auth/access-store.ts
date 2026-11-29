@@ -92,6 +92,9 @@ export interface AdminWrite {
 	memberRole: ProjectRole | null;
 }
 
+/** 「项目 + 用户」的键（{@link AccessStore.liveMemberships}）。 */
+export const membershipKey = (project: string, userId: string): string => `${project}\n${userId}`;
+
 export interface AccessStore {
 	/** 按哈希找令牌（`hashCredential`）。 */
 	tokenByHash(hash: string): Promise<StoredToken | undefined>;
@@ -114,6 +117,11 @@ export interface AccessStore {
 		ids: { loginIds: readonly string[]; tokenIds: readonly string[] },
 		now: Date,
 	): Promise<{ loginIds: Set<string>; tokenIds: Set<string> }>;
+	/**
+	 * 这些「项目 + 用户」里，用户此刻还能读这个项目的（是成员，或者是平台管理员）：打开着的事件流定期重新检查用（#499）。
+	 * 返回 {@link membershipKey} 的集合。
+	 */
+	liveMemberships(pairs: readonly { project: ProjectId; userId: string }[]): Promise<Set<string>>;
 	/** 用户在项目里的角色；不是成员时为 undefined。 */
 	role(project: ProjectId, userId: string): Promise<ProjectRole | undefined>;
 	projectExists(project: ProjectId): Promise<boolean>;
@@ -319,6 +327,29 @@ export class DbAccessStore implements AccessStore {
 			loginIds: new Set(liveLogins.map((row) => row.id)),
 			tokenIds: new Set(liveTokens.map((row) => row.id)),
 		};
+	}
+
+	async liveMemberships(
+		pairs: readonly { project: ProjectId; userId: string }[],
+	): Promise<Set<string>> {
+		const userIds = [...new Set(pairs.map((pair) => pair.userId))];
+		if (userIds.length === 0) return new Set();
+		const [members, admins] = await Promise.all([
+			this.db
+				.select({ project: projectMembers.projectId, userId: projectMembers.userId })
+				.from(projectMembers)
+				.where(inArray(projectMembers.userId, userIds)),
+			this.db
+				.select({ id: users.id })
+				.from(users)
+				.where(and(inArray(users.id, userIds), eq(users.isPlatformAdmin, true))),
+		]);
+		const live = new Set(members.map((row) => membershipKey(row.project, row.userId)));
+		const adminIds = new Set(admins.map((row) => row.id));
+		for (const pair of pairs) {
+			if (adminIds.has(pair.userId)) live.add(membershipKey(pair.project, pair.userId));
+		}
+		return live;
 	}
 
 	async role(project: ProjectId, userId: string): Promise<ProjectRole | undefined> {
