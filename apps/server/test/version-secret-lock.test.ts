@@ -1,6 +1,6 @@
 // 保存场景版本和删除密钥同时进行（#503 第 3 个 PR）：保存（含局部编辑）、恢复、复制场景在追加版本的事务里给新的最新版本引用的密钥
 // 加共享锁，删除密钥先给这一行加排他锁、再看最新版本里的引用，两边总有一个等另一个提交：最新版本不会引用一个已被删掉、却通过了
-// 严格检查的密钥，被最新版本引用的密钥删不掉。两个方向各一条，等待只用来把先后定住（只看被测试自己的持锁连接挡住的会话，
+// 严格检查的密钥，被最新版本引用的密钥删不掉。删除在先：严格保存、恢复、复制各等删除提交；保存在先：删除等保存提交。等待只用来把先后定住（只看被测试自己的持锁连接挡住的会话，
 // `support/lock-waits.ts`），断言的是结果。产品代码里没有暂停点。
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
 import pg from "pg";
@@ -94,6 +94,36 @@ describe("保存场景版本和删除密钥同时进行", () => {
 		expect(error.code).toBe("strict_warnings");
 		expect(error.details.warnings.map((w) => w.code)).toContain("secret_ref_unknown");
 		expect(await api.headVersion(id)).toBe(1);
+	});
+
+	it("删除先拿到锁、恢复和复制场景等着：删除提交后才写下新版本，新版本里的引用指向已经没有的密钥，和先删后做一样，触发前的预检阻断", async () => {
+		const id = await api.orchestrationWith(document("db-password"));
+		await api.saveVersion(id, document());
+		const lockFirst = "select 1 from project_secrets where name = 'db-password' for update";
+		const drop = (holder: pg.Client) =>
+			holder.query("delete from project_secrets where name = 'db-password'");
+		const restored = await whileHolding(
+			lockFirst,
+			() => api.postEmpty(`/orchestrations/${id}/versions/1/restore`),
+			drop,
+		);
+		expect(restored.ok, await restored.clone().text()).toBe(true);
+		expect(await api.headVersion(id)).toBe(3);
+		await api.setSecret("db-password", "fake-version-lock-3c9e");
+		const copied = await whileHolding(
+			lockFirst,
+			() => api.post(`/orchestrations/${id}/copy`, { name: "副本" }),
+			drop,
+		);
+		const text = await copied.text();
+		expect(copied.ok, text).toBe(true);
+		const copy = (JSON.parse(text) as { id: string }).id;
+		for (const scenario of [id, copy]) {
+			const preflight = await api.getJson<{ problems: Array<{ code: string }> }>(
+				`/orchestrations/${scenario}/preflight`,
+			);
+			expect(preflight.problems.map((p) => p.code)).toContain("secret_ref_unknown");
+		}
 	});
 
 	it("保存先拿到锁、删除等着：新版本写下、提交之后，删除看得到最新版本里的引用，409 secret_in_use，密钥还在", async () => {
