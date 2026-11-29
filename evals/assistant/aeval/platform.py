@@ -426,7 +426,7 @@ def driver_argv(
 ) -> list[str]:
     """宿主机起会话驱动的命令（在镜像站容器里）。管理员密码**不在参数里**：`-e 名字` 只写名字，
     值在运行这条命令的进程的环境里（`driver_env`），`ps` 看得到的参数里没有它。
-    `grants` 是建会话时的勾选（`Task.session_grants`，场景 ID，不是秘密），
+    `grants` 是建会话时的勾选（`Task.session_grants`，场景 ID 和 Agent 名字，不是秘密），
     没有就不带 `--grants`。"""
     extra = ["--grants", json.dumps(grants, ensure_ascii=False)] if grants else []
     return [

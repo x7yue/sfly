@@ -1,5 +1,5 @@
 {
-  "id": "4c08e8ad-71ed-4046-8a5c-996fab700968",
+  "id": "78c49dc1-6bb9-4332-81de-35a98471db42",
   "prevId": "d5d6165d-e55c-477d-ac12-8f02e392718e",
   "version": "7",
   "dialect": "postgresql",
@@ -150,7 +150,7 @@
         "name": {
           "name": "name",
           "type": "text",
-          "primaryKey": false,
+          "primaryKey": true,
           "notNull": true
         },
         "project_id": {
@@ -224,15 +224,7 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {
-        "agents_project_id_name_pk": {
-          "name": "agents_project_id_name_pk",
-          "columns": [
-            "project_id",
-            "name"
-          ]
-        }
-      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "agents_name_project": {
           "name": "agents_name_project",
@@ -2129,6 +2121,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "granted_agents": {
+          "name": "granted_agents",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
         },
         "params": {
           "name": "params",

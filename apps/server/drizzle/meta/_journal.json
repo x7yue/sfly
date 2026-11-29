@@ -418,8 +418,15 @@
     {
       "idx": 60,
       "version": "7",
-      "when": 1795955183722,
-      "tag": "0060_agents_per_project",
+      "when": 1795955238577,
+      "tag": "0060_granted_agents",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1795959741487,
+      "tag": "0061_agents_per_project",
       "breakpoints": true
     }
   ]

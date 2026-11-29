@@ -34,6 +34,8 @@ const EDITOR = {
 	password: process.env.ACCEPT_EDITOR_PASSWORD ?? "",
 };
 const COPY = "demo 巡检-联调-验收";
+/** 被测机上的 Agent（sut.sh 起的）：「demo 巡检」和它的联调副本都派发到它。 */
+const SUT_AGENT = "sut-01";
 const SESSION_URL = /\/sessions\/[0-9a-f-]{36}$/;
 const TURN = 5 * 60_000;
 
@@ -112,8 +114,27 @@ async function waitReady(page: Page) {
 		.toBe("true");
 }
 
+const granting = new WeakSet<Page>();
+
+/**
+ * 建会话时勾选被测机的 Agent（#495）：会话触发的运行只能用勾选了的 Agent，主流程里助手要触发联调副本。
+ * 用户在新建会话的表单里勾选它；勾选的界面（#912）合入之前，这里在建会话的请求里补上同样的 `grants`。
+ */
+async function grantSutAgent(page: Page) {
+	if (granting.has(page)) return;
+	granting.add(page);
+	await page.route(`**/projects/${PROJECT}/sessions`, async (route) => {
+		const request = route.request();
+		if (request.method() !== "POST") return route.fallback();
+		const body = JSON.parse(request.postData() ?? "{}") as { grants?: Record<string, unknown> };
+		body.grants = { ...body.grants, agents: [SUT_AGENT] };
+		return route.fallback({ postData: JSON.stringify(body) });
+	});
+}
+
 /** 在助手页说一句话开始一个会话，回到会话页；返回从点「开始」到会话页出现的毫秒数。 */
 async function start(page: Page, text: string): Promise<number> {
+	await grantSutAgent(page);
 	await waitReady(page);
 	await page.getByRole("textbox", { name: "要做什么？" }).fill(text);
 	const clicked = Date.now();

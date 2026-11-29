@@ -107,6 +107,9 @@ describe("会话构建", () => {
 		tokenB = await accounts.sessionTokenIn(sessionB, alice, "default");
 		personal = await accounts.personalToken(alice);
 		agents.push(await FakeAgent.connect(cp.grpcUrl, { name: "agent-a" }));
+		// 会话触发的运行只能派发到勾选了的 Agent（#495）。
+		await accounts.grantAgent(sessionA, "agent-a");
+		await accounts.grantAgent(sessionB, "agent-a");
 	});
 	afterEach(async () => {
 		await Promise.all(agents.splice(0).map((a) => a.disconnect()));

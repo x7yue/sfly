@@ -432,6 +432,11 @@ export const runs = pgTable(
 		sessionId: uuid("session_id").references(() => sessions.id, { onDelete: "set null" }),
 		/** 会话令牌触发、会话没勾选「联调时可以使用项目密钥」：secret 参数不解析（#497），触发时定下。 */
 		secretsWithheld: boolean("secrets_withheld").notNull().default(false),
+		/**
+		 * 会话触发的运行可以用的 Agent（#495）：触发时会话勾选的 Agent 的快照，之后改勾选不影响这次运行。派发前核对节点的 Agent
+		 * 在不在里面（`engine.ts` 的 `#advance`），子流程和重试也按它。不是会话触发的为空，表示不限制。
+		 */
+		grantedAgents: text("granted_agents").array(),
 		params: jsonb("params").$type<Record<string, unknown>>().notNull(),
 		/**
 		 * 触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。`params` 里这些参数是打码后的值；派发时从项目密钥取当时的值

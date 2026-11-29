@@ -77,6 +77,8 @@ describe("会话令牌的写和助手事件：事务里不等进程里的锁", (
 			name: "会话：改巡检节点",
 			scopes: ["read", "run", "edit", "session_build"],
 		});
+		// 会话触发的运行只能派发到勾选了的 Agent（#495）。
+		await accounts.grantAgent(sessionId, "agent-a");
 	};
 	beforeEach(async () => {
 		await start();
@@ -245,6 +247,7 @@ describe("会话令牌的写和助手事件：事务里不等进程里的锁", (
 			});
 			const id = await scenario("巡检");
 			await accounts.grantScenario(other, id);
+			await accounts.grantAgent(other, "agent-a");
 			const credentials = [bearer(token), bearer(otherToken), { ...actAs("ren") }];
 			const jobs: Promise<number | string>[] = [];
 			for (let i = 0; i < 60; i++) {
