@@ -105,6 +105,7 @@ describe("账号类接口的出口里没有密码、Cookie、初始化码、哈�
 			body: { login_name: "xiaoming", display_name: "又一个", password: "DuplicateSecret-5ddd" },
 		});
 		const list = await send(cp, "用户列表", "GET", "/users", { cookie: adminCookie });
+		await send(cp, "历史运行迁移的进度", "GET", "/admin/secret-migration", { cookie: adminCookie });
 		const users = ((await list.clone().json()) as { users: { id: string; login_name: string }[] })
 			.users;
 		const xiaoming = users.find((u) => u.login_name === "xiaoming")?.id ?? "";

@@ -7,6 +7,7 @@ import { type Database, openDatabase } from "../src/db/database.js";
 import { vaultKey } from "../src/db/vault-schema.js";
 import { RunVaults } from "../src/secrets/run-vault.js";
 import { openVaultKey, VAULT_KEY_FILE, VaultKeyError } from "../src/secrets/vault-key.js";
+import { ApiClient } from "./support/api-client.js";
 import { seedTask } from "./support/seed-task.js";
 import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -121,6 +122,22 @@ describe("控制面启动时检查钥匙文件", () => {
 	it("库里有加密的副本、没记钥匙（数据库和数据目录不是同一套）：重启失败", async () => {
 		await sealOne((db) => db.delete(vaultKey));
 		await expect(cp.restart()).rejects.toThrow(/secrets\.key 和数据库对不上/);
+	});
+
+	it("库里只有加密的飞书 Webhook 地址、没记钥匙：重启失败，写明有加密的地址", async () => {
+		await new ApiClient(cp).createFeishuBot(
+			"ops",
+			"https://open.feishu.cn/open-apis/bot/v2/hook/fake-vault-4d2c",
+		);
+		const opened = openDatabase(cp.database.url, () => {});
+		try {
+			await opened.db.delete(vaultKey);
+		} finally {
+			await opened.close();
+		}
+		await expect(cp.restart()).rejects.toThrow(
+			/secrets\.key 和数据库对不上：库里有加密的飞书 Webhook 地址/,
+		);
 	});
 
 	it("库里有加密的副本、指纹和钥匙文件都没了：重启失败，不当作第一次启动生成新钥匙", async () => {
