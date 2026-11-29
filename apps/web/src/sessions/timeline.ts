@@ -132,6 +132,8 @@ export type TimelineItem =
 			durationMs: number;
 			limitKind: TurnLimit | undefined;
 			errorClass: ErrorClass | undefined;
+			/** 平台的提交没有记下改动、工作区里有嵌套仓库时它们的路径（#786，`turn_end.nested_repos`）；没有时 undefined。 */
+			nestedRepos: { paths: string[]; more: boolean } | undefined;
 	  }
 	| RecordItem
 	| CommitItem
@@ -730,6 +732,10 @@ function apply(state: TimelineState, event: SessionEvent): TimelineState {
 						durationMs: event.duration_ms,
 						limitKind: event.limit_kind,
 						errorClass: event.error_class,
+						nestedRepos: event.nested_repos && {
+							paths: event.nested_repos,
+							more: event.nested_repos_more ?? false,
+						},
 					},
 				],
 			};
