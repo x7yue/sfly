@@ -70,10 +70,12 @@ export function registerOrchestrationRoutes(
 		);
 	};
 
-	contractRoute(app, orchestrationsApi.create, async ({ params, body }, reply) => {
+	contractRoute(app, orchestrationsApi.create, async ({ params, body }, reply, raw) => {
 		return reply
 			.code(201)
-			.send(await orchestrations.create(pathProject(params), body.name, body.description));
+			.send(
+				await orchestrations.create(pathProject(params), body.name, actorOf(raw), body.description),
+			);
 	});
 
 	contractRoute(app, orchestrationsApi.list, ({ params, query }) =>

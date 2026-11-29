@@ -8,6 +8,7 @@ import {
 	type ReadinessProblem,
 	type SessionErrorCode,
 	type SessionEventBody,
+	type SessionGrants,
 	type SessionView,
 } from "@sfly/schema";
 import { eq } from "drizzle-orm";
@@ -494,11 +495,14 @@ export class SessionService {
 	 * 新建会话：第一句话作为第一轮。建会话、写 `user_message`、写 `turn_started` 在一个事务里
 	 * （{@link SessionStore.createWithTurn}），再把这一轮交给助手服务。项目里有别的会话在做（或在排队）时，这个会话排队
 	 * （`queued`）：这句话照常写 `user_message`，不交给助手服务，轮到它时才交（{@link SessionService.#promote}）。
+	 * `grants` 是会话的勾选（#495，路由已经去重、核对过范围），和建会话在同一个事务里写；勾选的东西不在项目里时抛
+	 * `GrantTargetsNotFoundError`（./session-grants.ts），什么都不建。
 	 */
 	async create(
 		project: ProjectId,
 		actor: Actor,
 		text: string,
+		grants?: SessionGrants,
 		useProjectSecrets = false,
 	): Promise<Outcome<SessionRow>> {
 		const { sessions } = this.deps;
@@ -515,6 +519,7 @@ export class SessionService {
 				title: titleOf(text),
 				createdBy: actor.name,
 				createdByUserId: actor.userId,
+				grants,
 				useProjectSecrets,
 			},
 			userMessage(messageId, actor, text),

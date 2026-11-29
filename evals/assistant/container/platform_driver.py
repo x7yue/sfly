@@ -377,7 +377,13 @@ def precheck(client: Client, project: str) -> str | None:
 
 
 def run(
-    client: Client, project: str, prompt: str, max_seconds: float, out: Path, say: Any
+    client: Client,
+    project: str,
+    prompt: str,
+    max_seconds: float,
+    out: Path,
+    say: Any,
+    grants: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """一次会话，见文件开头。`seconds` 是评测这一侧量的用时：
     从发出题目（建会话）到看到这一轮的结局，不含开始前的检查和结束会话；没等到结局时量到不再等为止。"""
@@ -416,7 +422,11 @@ def run(
             record["precheck"] = "ok" if failed is None else client.scrub(failed)
             if failed is None:
                 asked = time.monotonic()
-                session = client.request("POST", f"/projects/{project}/sessions", {"text": prompt})
+                # 题目要改事先建好的场景时带上勾选（#495）：会话令牌只能改会话建的和勾选了的场景。
+                body: dict[str, Any] = {"text": prompt}
+                if grants:
+                    body["grants"] = grants
+                session = client.request("POST", f"/projects/{project}/sessions", body)
                 created = session.get("id") if isinstance(session, dict) else None
                 if not isinstance(created, str) or not created:
                     text = client.clip(json.dumps(session, ensure_ascii=False), 200)
@@ -475,6 +485,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--prompt-file", required=True)
     parser.add_argument("--max-seconds", type=float, required=True)
     parser.add_argument("--out", required=True)
+    parser.add_argument(
+        "--grants",
+        help="建会话时的勾选（JSON，`POST /projects/:project/sessions` 的 grants），不给就不勾选",
+    )
     args = parser.parse_args(argv)
 
     def interrupt(signum: int, frame: Any) -> None:
@@ -493,6 +507,7 @@ def main(argv: list[str] | None = None) -> int:
         args.max_seconds,
         Path(args.out),
         say,
+        json.loads(args.grants) if args.grants else None,
     )
     return 0 if record["session"] else 1
 

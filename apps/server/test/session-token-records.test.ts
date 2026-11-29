@@ -116,8 +116,14 @@ describe("会话令牌的请求：运行和场景版本记着会话", () => {
 				[orchestrationId, number],
 			)
 		).rows[0];
-	/** 人（不带凭据）建好一个场景并保存第 1 版：会话令牌之外的起点。 */
-	const scenario = async (name = "接口巡检") => api.orchestrationWith(document(), name);
+	/**
+	 * 人（不带凭据）建好一个场景并保存第 1 版：会话令牌之外的起点。勾选给这个会话（#495：会话令牌只能改它建的和勾选了的场景）。
+	 */
+	const scenario = async (name = "接口巡检") => {
+		const id = await api.orchestrationWith(document(), name);
+		await accounts.grantScenario(sessionId, id);
+		return id;
+	};
 
 	describe("触发运行", () => {
 		it("运行上记着这个会话，会话里同一个事务写一条平台记录（运行 ID、场景名、第几轮）", async () => {
@@ -560,7 +566,7 @@ describe("会话令牌的请求：运行和场景版本记着会话", () => {
 			expect((await runSession(mine.id))?.session_id).toBe(sessionId);
 		});
 
-		it("归档场景、删除运行预设：403；发布节点包、管理类接口：403；建会话、发话、停止：403", async () => {
+		it("归档勾选了的（不是自己建的）场景、删除它的运行预设：403；发布节点包、管理类接口：403；建会话、发话、停止：403", async () => {
 			const id = await scenario();
 			for (const [method, path, body] of [
 				["POST", `/orchestrations/${id}/archive`, {}],

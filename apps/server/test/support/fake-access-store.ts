@@ -17,6 +17,10 @@ export class FakeAccessStore implements AccessStore {
 	readonly roles = new Map<string, ProjectRole>();
 	readonly projects = new Set<string>(["default", "public"]);
 	readonly scenarios = new Map<string, ProjectId>();
+	/** 场景是哪个会话建的（没有会话为 null）；没登记的场景视为不是会话建的。 */
+	readonly scenarioSessions = new Map<string, string | null>();
+	/** 会话的场景勾选：`会话 ID|场景 ID`。 */
+	readonly scenarioGrants = new Set<string>();
 	readonly runs = new Map<string, ProjectId>();
 	/** 运行是哪个会话触发的（没有会话为 null）；没登记的运行视为人触发的。 */
 	readonly runSessions = new Map<string, string | null>();
@@ -105,9 +109,16 @@ export class FakeAccessStore implements AccessStore {
 		this.reads++;
 		return this.projects.has(project);
 	}
-	async projectOfScenario(id: string) {
+	async scenarioOwner(id: string, grantedTo: string | null) {
 		this.reads++;
-		return this.scenarios.get(id);
+		const projectId = this.scenarios.get(id);
+		return projectId === undefined
+			? undefined
+			: {
+					projectId,
+					sessionId: this.scenarioSessions.get(id) ?? null,
+					granted: grantedTo !== null && this.scenarioGrants.has(`${grantedTo}|${id}`),
+				};
 	}
 	async projectOfRun(id: string) {
 		this.reads++;
