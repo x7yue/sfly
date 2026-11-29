@@ -52,11 +52,12 @@ export const SESSION = {
 		/** 会话已结束：只列出结束时勾选了什么。 */
 		ended: "勾选（会话已结束，不能再改）",
 		updateFailed: "勾选没有改成",
+		/** 页面开着时会话结束了：结束之后另读一次，读到之前不列清单。 */
+		endedLoading: "会话已结束，正在读取结束时的勾选…",
+		endedFailed: (reason: string) => `会话已结束，读不到结束时的勾选：${reason}`,
+		retry: "重试",
 		/** 候选清单读不到（不是「没有可以勾选的」）。 */
 		loadFailed: (what: string, reason: string) => `读不到${what}的清单：${reason}`,
-		/** 改之前勾选已经在别处（别的标签页、别的人）改过：这一项是在最新的勾选上改的。 */
-		changedElsewhere: (name: string, add: boolean) =>
-			`勾选刚在别处改过：已经按最新的勾选${add ? "勾上" : "去掉"}「${name}」，上面是现在的样子`,
 		/** 助手页新建会话时勾选下面的一句。 */
 		createHint: "只有发起人能改，之后可以在会话页增减。",
 	},

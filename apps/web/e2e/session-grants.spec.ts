@@ -6,7 +6,19 @@ import { registerAgents } from "../../server/test/support/registered-agents.js";
 import { grantSessionAgents, seedSession } from "../../server/test/support/sessions.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
 import { signInAs } from "./agent-admin-support";
-import { fulfillJson, READY, stubSessionList } from "./assistant-support";
+import {
+	eventAt,
+	fulfillJson,
+	installSessionStream,
+	pushEvent,
+	READY,
+	sessionView,
+	stubSessionDetail,
+	stubSessionList,
+	turnEnd,
+	turnStarted,
+	userMessage,
+} from "./assistant-support";
 import { expect, test } from "./fixtures";
 
 // 会话的勾选（#495，控制台的界面）：助手页新建会话时勾选可以改的场景、可以用的 Agent、可以发消息的机器人，会话页增减勾选
@@ -180,7 +192,8 @@ test("不是发起人：控制面 403，写明原因，勾选回到原来的样�
 	await signInAs(page.context(), controlPlane, { login: "other_editor", role: "editor" });
 	await page.goto(`/sessions/${id}`);
 	const refused = page.waitForResponse(
-		(res) => res.url().endsWith(`/sessions/${id}/grants`) && res.request().method() === "PUT",
+		(res) =>
+			res.url().includes(`/sessions/${id}/grants/agents/`) && res.request().method() === "POST",
 	);
 	await toggle(page, "agents", "agent-a");
 	expect((await refused).status()).toBe(403);
@@ -217,7 +230,7 @@ test("在清单里连着点两项：一次只有一个改动在路上，最后�
 	const id = await mySession(controlPlane, me);
 	// 第一个提交故意慢一点：保存期间清单不能点，第二下要等它回来才落下。
 	let first = true;
-	await page.route(`**/sessions/${id}/grants`, async (route) => {
+	await page.route(`**/sessions/${id}/grants/**`, async (route) => {
 		if (first) {
 			first = false;
 			await new Promise((resolve) => setTimeout(resolve, 500));
@@ -239,10 +252,7 @@ test("在清单里连着点两项：一次只有一个改动在路上，最后�
 	await expect(chosen(page, "agents")).toHaveText("agent-a、agent-b");
 });
 
-test("别处刚撤掉的不会被旧页面勾回来：按服务端此刻的勾选改，写明勾选刚在别处改过", async ({
-	page,
-	controlPlane,
-}) => {
+test("别处刚撤掉的不会被旧页面勾回来：点一项只改这一项", async ({ page, controlPlane }) => {
 	await registerAgents(controlPlane.database.url, ["agent-a", "agent-b"]);
 	const { id: me } = await controlPlane.users.user();
 	const id = await mySession(controlPlane, me);
@@ -250,13 +260,14 @@ test("别处刚撤掉的不会被旧页面勾回来：按服务端此刻的勾�
 	await page.goto(`/sessions/${id}`);
 	await expect(chosen(page, "agents")).toHaveText("agent-a");
 	// 另一个标签页撤掉了 agent-a；这个页面还显示着旧的。
-	await putGrants(controlPlane, id, NONE);
+	const removed = await controlPlane.fetch(`/sessions/${id}/grants/agents/agent-a/remove`, {
+		method: "POST",
+	});
+	expect(removed.status).toBe(200);
 	await toggle(page, "agents", "agent-b");
 	await expect.poll(async () => (await storedGrants(controlPlane, id)).agents).toEqual(["agent-b"]);
+	// 改成之后用返回的会话视图更新显示：别处撤掉的随之消失。
 	await expect(chosen(page, "agents")).toHaveText("agent-b");
-	await expect(page.getByTestId("session-grants-conflict")).toHaveText(
-		"勾选刚在别处改过：已经按最新的勾选勾上「agent-b」，上面是现在的样子",
-	);
 });
 
 test("候选取会话所属的项目；清单读不到时写出原因，不当作没有可以勾选的", async ({
@@ -304,4 +315,74 @@ test("会话已结束：不能再改，只列出结束时勾选了什么", async
 	await expect(grants).toContainText("可以用的 Agent：agent-a");
 	await expect(grants).toContainText("可以改的场景：没有勾选");
 	await expect(page.getByTestId("grants-agents-open")).toHaveCount(0);
+});
+
+test("页面开着时会话结束、随后的读取失败：写原因和重试，不列任何一项；重试成功后列出服务端的最终清单", async ({
+	page,
+}) => {
+	const view = sessionView({
+		status: "idle",
+		grants: { scenarios: [], agents: ["agent-old"], feishu_bots: [] },
+	});
+	await installSessionStream(page);
+	await stubSessionDetail(page, view, [userMessage(1), turnStarted(2), turnEnd(3, "completed")]);
+	await page.goto(`/sessions/${view.id}`);
+	await expect(chosen(page, "agents")).toHaveText("agent-old");
+	// 会话结束之后的读取先失败。
+	let fail = true;
+	await page.route(new RegExp(`/api/sessions/${view.id}(\\?.*)?$`), (route) => {
+		if (route.request().method() !== "GET") return route.fallback();
+		if (fail)
+			return fulfillJson(route, 500, { error: { code: "internal", message: "数据库连不上" } });
+		return fulfillJson(route, 200, {
+			...view,
+			status: "ended",
+			grants: { scenarios: [], agents: ["agent-final"], feishu_bots: [] },
+			events: [],
+			has_more: false,
+		});
+	});
+	await pushEvent(page, { type: "session_ended", seq: 4, at: eventAt(), by: "alice" });
+	const grants = page.getByTestId("session-grants");
+	await expect(grants).toContainText("会话已结束，读不到结束时的勾选：");
+	await expect(grants).toContainText("数据库连不上");
+	// 不列任何一项，旧的那份也不当结束摘要。
+	await expect(grants).not.toContainText("agent-old");
+	await expect(grants).not.toContainText("可以用的 Agent");
+	fail = false;
+	await grants.getByRole("button", { name: "重试" }).click();
+	await expect(grants).toContainText("勾选（会话已结束，不能再改）");
+	await expect(grants).toContainText("可以用的 Agent：agent-final");
+	await expect(grants).not.toContainText("agent-old");
+});
+
+test("页面开着时会话结束、读取还没回来：写正在读取，不列清单", async ({ page }) => {
+	const view = sessionView({
+		status: "idle",
+		grants: { scenarios: [], agents: ["agent-old"], feishu_bots: [] },
+	});
+	await installSessionStream(page);
+	await stubSessionDetail(page, view, [userMessage(1), turnStarted(2), turnEnd(3, "completed")]);
+	await page.goto(`/sessions/${view.id}`);
+	await expect(chosen(page, "agents")).toHaveText("agent-old");
+	let release: () => void = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route(new RegExp(`/api/sessions/${view.id}(\\?.*)?$`), async (route) => {
+		if (route.request().method() !== "GET") return route.fallback();
+		await gate;
+		return fulfillJson(route, 200, {
+			...view,
+			status: "ended",
+			grants: { scenarios: [], agents: ["agent-final"], feishu_bots: [] },
+			events: [],
+			has_more: false,
+		});
+	});
+	await pushEvent(page, { type: "session_ended", seq: 4, at: eventAt(), by: "alice" });
+	const grants = page.getByTestId("session-grants");
+	await expect(grants).toHaveText("会话已结束，正在读取结束时的勾选…");
+	release();
+	await expect(grants).toContainText("可以用的 Agent：agent-final");
 });
