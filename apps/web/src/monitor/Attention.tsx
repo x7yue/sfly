@@ -129,7 +129,7 @@ export function Attention({
 								</p>
 							</div>
 							<Button size="sm" onClick={() => onOpen(target)}>
-								{label}
+								<UntrustedText text={label} />
 							</Button>
 						</li>
 					);
@@ -237,7 +237,9 @@ export function OtherWarnings({
 							>
 								<span>{line.time === null ? "—" : formatClockMs(line.time)}</span>
 								<span className={LOG_LEVEL_STYLE[line.level]}>{LOG_LEVEL_LABEL[line.level]}</span>
-								<span className="max-w-80 truncate">{logOrigin(run, line)}</span>
+								<span className="max-w-80 truncate">
+									<UntrustedText text={logOrigin(run, line)} />
+								</span>
 								<span className="truncate">
 									<UntrustedText text={line.text} />
 								</span>

@@ -8,6 +8,7 @@ import { MESSAGE, PAGE, TERM } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
 import { STATUS_POLL_MS } from "#/lib/polling";
 import { PROJECT } from "#/lib/project";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Truncate } from "@/components/ui/truncate";
 import { DashboardPanel } from "./DashboardPanel";
@@ -48,7 +49,7 @@ export function ScenariosPanel() {
 					{shown.map((scenario) => (
 						<li key={scenario.id} className="border-b border-border-soft last:border-0">
 							<Truncate
-								label={scenario.name}
+								label={untrustedPlain(scenario.name)}
 								render={
 									<Link
 										to="/orchestrations/$id"
@@ -57,7 +58,9 @@ export function ScenariosPanel() {
 									/>
 								}
 							>
-								<Truncate className="flex-1 font-medium">{scenario.name}</Truncate>
+								<Truncate untrusted className="flex-1 font-medium">
+									{scenario.name}
+								</Truncate>
 								<LastRun scenario={scenario} />
 							</Truncate>
 						</li>

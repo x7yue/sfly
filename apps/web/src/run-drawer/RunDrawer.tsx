@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { PlayIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { PanelWidthHandle } from "#/components/PanelWidthHandle";
+import { UntrustedText } from "#/components/untrusted-text";
 import { ACTION } from "#/lib/copy";
 import { usePanelWidth } from "#/lib/panel-width";
 import { CancelRunButton } from "#/monitor/CancelRunDialog";
@@ -121,7 +122,7 @@ function DrawerBody({
 			<SheetHeader>
 				<div className="flex items-center gap-2">
 					<SheetTitle className="truncate">
-						{title} · {name}
+						{title} · <UntrustedText text={name} />
 					</SheetTitle>
 					{runId ? (
 						<SummaryVersion runId={runId} />
@@ -131,7 +132,13 @@ function DrawerBody({
 					)}
 				</div>
 				<SheetDescription className="text-sm">
-					{description || (runId ? "运行已触发，实时显示进度。" : "填写入口参数，检查通过后触发。")}
+					{description ? (
+						<UntrustedText text={description} />
+					) : runId ? (
+						"运行已触发，实时显示进度。"
+					) : (
+						"填写入口参数，检查通过后触发。"
+					)}
 				</SheetDescription>
 			</SheetHeader>
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: 正文只是打开时的初始焦点落点（tabIndex -1），onFocus 把焦点转交给第一个参数，不是交互控件 */}

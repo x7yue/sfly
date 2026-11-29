@@ -33,6 +33,7 @@ import {
 	spansOtherDay,
 	TIME_NOT_RECORDED,
 } from "#/lib/format";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
 import { NodePrimaryMetric } from "#/metrics/PrimaryMetric";
 import { catalogEntry } from "#/metrics/use-primary-metric";
@@ -190,8 +191,8 @@ function ChainRow({ chain }: { chain: ChainRunView }) {
 	const label = chainLabelParts(chain);
 	return (
 		<li className="flex items-center gap-2.5 text-xs">
-			<span className="w-36 truncate text-fg-2" title={chainLabel(chain)}>
-				{label.name}
+			<span className="w-36 truncate text-fg-2" title={untrustedPlain(chainLabel(chain))}>
+				<UntrustedText text={label.name} />
 				{label.id && (
 					<>
 						{" · "}
@@ -235,7 +236,11 @@ function ActiveNode({
 			<div className="flex items-center gap-2 text-sm">
 				<StatusPill kind={s.kind}>{s.label}</StatusPill>
 				<NodeName node={node} />
-				{chain.depth > 0 && <span className="truncate text-xs text-fg-3">{chainLabel(chain)}</span>}
+				{chain.depth > 0 && (
+					<span className="truncate text-xs text-fg-3">
+						<UntrustedText text={chainLabel(chain)} />
+					</span>
+				)}
 				<span className="ml-auto font-mono text-2xs text-fg-3">
 					<UntrustedText
 						text={[node.agent, since ? formatElapsed(now - Date.parse(since)) : null]
@@ -258,7 +263,7 @@ function ActiveNode({
 					{ratio !== null && (
 						<div
 							role="progressbar"
-							aria-label={`${runNodeName(node)} ${PROGRESS_LABEL}`}
+							aria-label={`${untrustedPlain(runNodeName(node))} ${PROGRESS_LABEL}`}
 							aria-valuemin={0}
 							aria-valuemax={progress.total ?? undefined}
 							aria-valuenow={progress.current}

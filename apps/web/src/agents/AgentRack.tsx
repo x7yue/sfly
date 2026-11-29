@@ -267,7 +267,9 @@ function QueuedTasks({ tasks }: { tasks: QueuedTaskView[] }) {
 						<StatusDot kind={nodeStatusView("queued").kind} />
 						<NodeName node={task} className="text-sm" />
 						<span className="flex min-w-0 flex-1 items-baseline gap-1.5 text-fg-3">
-							<Truncate>{`${task.orchestration_name} · ${taskChainLabel(task)} · ${attemptLabel(task.attempt)}`}</Truncate>
+							<Truncate
+								untrusted
+							>{`${task.orchestration_name} · ${taskChainLabel(task)} · ${attemptLabel(task.attempt)}`}</Truncate>
 							<span className="flex-none font-mono text-2xs">{shortId(task.run_id)}</span>
 						</span>
 						<span className="flex-none text-fg-2">{queueTiming(task, now)}</span>

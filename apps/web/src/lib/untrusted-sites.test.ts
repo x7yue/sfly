@@ -437,6 +437,116 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"versions/DocumentDiffView.tsx": { wrapped: ["a.title", "a.title", "a.title"] },
 		},
 	},
+	{
+		area: "成员写的名称（#714 第 2 部分，运行）：运行抽屉、运行监控、运行记录、控制台首页、Agent 页的任务格、关注项里的场景名、节点的显示名称、子流程的名称、运行预设的名称、参数说明",
+		files: {
+			"agents/AgentRack.tsx": { truncate: 1 },
+			"components/chain-progress.tsx": { wrapped: ["chainProgressName(label, nodes)"] },
+			"components/run-lines.tsx": {
+				wrapped: ["chainProgressName(chain.label, chain.nodes)"],
+				truncate: 2,
+			},
+			"components/slot-cell.tsx": {
+				wrapped: ["runNodeName(task)", "task.orchestration_name"],
+				truncate: 4,
+			},
+			"dashboard/EndedPanel.tsx": { wrapped: ["listChainLabel(failure)"], truncate: 1 },
+			"dashboard/RunBlock.tsx": {
+				wrapped: ["run.orchestration_name", "run.orchestration_name"],
+				truncate: 1,
+			},
+			"dashboard/ScenariosPanel.tsx": { wrapped: ["scenario.name"], truncate: 1 },
+			"focus/AnomalyNote.tsx": { wrapped: ["suffix"] },
+			"focus/FocusChart.tsx": {
+				wrapped: [
+					"readingFoot(item, generatedAt, runEnded)",
+					"viewInLabel(MONITOR_VIEW_LABEL.detail, sourceNodeName(item))",
+				],
+			},
+			"focus/FocusList.tsx": { wrapped: ["runNodeName(node)"], truncate: 1 },
+			"focus/FocusReadout.tsx": { wrapped: ["readingFoot(item, generatedAt, runEnded)"] },
+			"focus/focus-format.ts": { wrapped: ["sourceNodeName(item)"] },
+			"monitor/ActionTracks.tsx": { wrapped: ["tracksLabel(name, prepared.overview)"] },
+			"monitor/ActionsTab.tsx": {
+				wrapped: [
+					'`${runNodeName(node)} ${attempt.status === "running" ? "还没有" : "没有"}记录${TERM.action}`,',
+					"runNodeName(node)",
+				],
+			},
+			"monitor/Attention.tsx": { wrapped: ["label", "logOrigin(run, line)"] },
+			"monitor/BottomPanel.tsx": {
+				wrapped: [
+					"runNodeName(node)",
+					"runNodeName(node)",
+					"truncated",
+					"fileProblem",
+					"stoppedSubflowLabel(run, stopSubflowTarget(doc, n.node_id) as string)",
+					"runNodeName(n)",
+				],
+				truncate: 1,
+			},
+			"monitor/CancelRunDialog.tsx": { wrapped: ["nodes"] },
+			"monitor/ChartWorkspace.tsx": {
+				wrapped: [
+					"group.chainName",
+					'data.nodes .filter((n) => n.retries > 0) .map((n) => `${platformNodeName(run, n)} ×${n.retries}`) .join("、") || "没有重试"',
+					"runNodeName(node)",
+					"chainLabel(chain)",
+				],
+			},
+			"monitor/FailureArea.tsx": {
+				wrapped: [
+					"failure.chain",
+					"FAILURE_AREA.viewAttempts(node)",
+					"FAILURE_AREA.viewLogs(node)",
+					"FAILURE_AREA.viewAttempts(failureLabel(failure))",
+				],
+			},
+			"monitor/LogList.tsx": {
+				wrapped: ["origin(line)", "origin(line)", "origin(line)", "origin(menu.line)"],
+			},
+			"monitor/MonitorPage.tsx": { wrapped: ["name ?? shortId(run.id)"], truncate: 1 },
+			"monitor/MonitorTopBar.tsx": {
+				wrapped: ["chain.name || chain.chain_id", "chainLabel(chain)"],
+				truncate: 1,
+			},
+			"monitor/NodeFilter.tsx": { wrapped: ["label", "label", "label", "name"] },
+			"monitor/RunPresetInfo.tsx": {
+				wrapped: ["presetLabel(preset.name)", "presetLabel(preset.name)", "preset.name"],
+			},
+			"monitor/Timeline.tsx": {
+				wrapped: [
+					"label.name",
+					"runNodeName(dispatcher)",
+					"runNodeName(dispatcher)",
+					"shortTitle",
+					"runNodeName(selectedNode)",
+					"runNodeName(selectedNode)",
+					"name === node.node_id ? title : `${name} · ${title}`",
+					"`${name} ${title}`",
+					"name",
+					"from",
+				],
+			},
+			"presets/ScenarioWithPreset.tsx": { truncate: 3 },
+			"routes/_shell/runs/index.tsx": { wrapped: ["o.name", "o.name"] },
+			"run-drawer/ParamField.tsx": { wrapped: ["description", "helpText"] },
+			"run-drawer/PresetSelect.tsx": {
+				wrapped: [
+					'preset.status === "invalid" ? `${preset.name} · ${PRESET_INVALID_LABEL}：${problemsText(preset.problems)}` : preset.name,',
+				],
+			},
+			"run-drawer/RunDrawer.tsx": { wrapped: ["name", "description"] },
+			"run-drawer/RunSummary.tsx": {
+				wrapped: ["label.name", "chainLabel(chain)", "chainLabel(chain)", "runNodeName(node)"],
+			},
+			"run-drawer/TriggerForm.tsx": { wrapped: ["rerunNotice"] },
+			"run-records/RunCard.tsx": {
+				wrapped: ['failedSubflows.map(listChainLabel).join("、")', "listChainLabel(chain)"],
+			},
+			"run-records/RunHistoryTable.tsx": { wrapped: ["statusText(row.original)"] },
+		},
+	},
 ];
 
 const SRC = join(import.meta.dirname, "..");

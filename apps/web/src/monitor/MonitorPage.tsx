@@ -10,6 +10,7 @@ import { apiQuery } from "#/lib/api";
 import { DURATION_LABEL, MESSAGE, TERM } from "#/lib/copy";
 import { dialogOpen, isEditable } from "#/lib/focus";
 import { formatDuration, shortId } from "#/lib/format";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { useElementHeight } from "#/lib/use-element-height";
 import { useMediaQuery } from "#/lib/use-media-query";
 import { useNow } from "#/lib/use-now";
@@ -348,7 +349,8 @@ function useRunDocumentTitle(run: RunView, name: string | undefined) {
 			document.title = previous;
 		};
 	}, []);
-	const title = runDocumentTitle(run, name ?? shortId(run.id));
+	// 场景名是成员写的：标签页标题是纯文字，写成看得见的样子（#714）。
+	const title = runDocumentTitle(run, untrustedPlain(name ?? shortId(run.id)));
 	useEffect(() => {
 		document.title = title;
 	}, [title]);

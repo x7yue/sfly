@@ -50,7 +50,7 @@ export function SlotCell({
 						node={task}
 						className={cn("max-w-1/2 flex-none text-xs font-medium", STATUS[status.kind].text)}
 					/>
-					<Truncate className="text-xs text-fg-2">
+					<Truncate untrusted className="text-xs text-fg-2">
 						{task.chain_name === null
 							? task.orchestration_name
 							: `${task.orchestration_name} · ${taskChainLabel(task)}`}
@@ -77,11 +77,11 @@ export function SlotCell({
 				<span className="ml-auto flex-none font-mono text-xs text-fg-2">{elapsed}</span>
 			</div>
 			<div className="mt-0.5 flex min-w-0 items-baseline gap-1.5">
-				<Truncate>{task.orchestration_name}</Truncate>
+				<Truncate untrusted>{task.orchestration_name}</Truncate>
 				<span className="flex-none font-mono text-2xs text-fg-3">{shortId(task.run_id)}</span>
 			</div>
 			<div className="mt-0.5 flex min-w-0 text-xs text-fg-3">
-				<Truncate>{`${taskChainLabel(task)} · ${attemptLabel(task.attempt)}`}</Truncate>
+				<Truncate untrusted>{`${taskChainLabel(task)} · ${attemptLabel(task.attempt)}`}</Truncate>
 				<span className="flex-none whitespace-pre"> · </span>
 				<Truncate untrusted className="font-mono">
 					{task.node_type}
@@ -120,7 +120,7 @@ export const slotLabel = (
 	summary?: string,
 ): string =>
 	[
-		`${TERM.node} ${runNodeName(task)}`,
-		`${TERM.scenario} ${task.orchestration_name}`,
+		`${TERM.node} ${untrustedPlain(runNodeName(task))}`,
+		`${TERM.scenario} ${untrustedPlain(task.orchestration_name)}`,
 		...(summary ? [untrustedPlain(summary)] : []),
 	].join("，");

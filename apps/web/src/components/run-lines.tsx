@@ -249,7 +249,7 @@ export function RunLines({
 					<li key={row.chain.id} className="col-span-full grid grid-cols-subgrid">
 						{/* 第一列取链名的全宽（最宽 10rem）：站名那几列分余量时不和它抢。 */}
 						<span className="flex min-w-0 max-w-40 pr-3 text-xs text-fg-3">
-							<Truncate>{row.chain.label}</Truncate>
+							<Truncate untrusted>{row.chain.label}</Truncate>
 							{row.chain.instance && (
 								<span data-chain-id className="ml-1.5 flex-none font-mono">
 									{row.chain.instance}
@@ -358,7 +358,7 @@ function StationCell({
 								: "font-mono text-fg-2",
 				)}
 			>
-				<Truncate>
+				<Truncate untrusted>
 					{node ? runNodeName(node) : station.kind === "fold" ? foldLabel(station) : ""}
 				</Truncate>
 				{status && <span className="sr-only">（{status.label}）</span>}
@@ -381,7 +381,7 @@ function StationCell({
  */
 export function RunLineThumb({ chain }: { chain: LineChain }) {
 	const stations = foldStations(chain.nodes);
-	const text = chainProgressName(chain.label, chain.nodes);
+	const text = untrustedPlain(chainProgressName(chain.label, chain.nodes));
 	return (
 		<span
 			role="img"

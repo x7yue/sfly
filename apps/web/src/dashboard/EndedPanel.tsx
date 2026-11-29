@@ -65,6 +65,7 @@ function EndedRow({ run, generatedAt }: { run: DashboardEndedRun; generatedAt: s
 		<div className="flex min-w-0 items-center gap-2">
 			<StatusPill kind={status.kind}>{status.label}</StatusPill>
 			<Truncate
+				untrusted
 				className="font-medium"
 				render={
 					<Link
@@ -150,7 +151,7 @@ function FailureWhere({ failure }: { failure: DashboardRunFailure }) {
 				node={{ node_id: failure.node_id, display_name: failure.display_name }}
 				className="text-fg-2"
 			/>{" "}
-			· {listChainLabel(failure)} · {attemptLabel(failure.attempt)}
+			· <UntrustedText text={listChainLabel(failure)} /> · {attemptLabel(failure.attempt)}
 		</span>
 	);
 }

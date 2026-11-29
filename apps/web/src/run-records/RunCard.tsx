@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ChainBar, ChainProgressCount, listChainLabel } from "#/components/chain-progress";
 import { NodeName } from "#/components/node-name";
 import { nodeStatusView, runStatusView, StatusDot, StatusPill } from "#/components/status";
+import { UntrustedText } from "#/components/untrusted-text";
 import { TriggeredAt } from "#/components/via-tag";
 import { ACTION, ELAPSED_LABEL, moreLabel } from "#/lib/copy";
 import { formatElapsed, formatProgress, shortId } from "#/lib/format";
@@ -73,7 +74,7 @@ export function RunCard({ run, now }: { run: RunListItem; now: number }) {
 					<>
 						{" · "}
 						<span className="text-danger-fg">
-							{failedSubflows.map(listChainLabel).join("、")} 失败
+							<UntrustedText text={failedSubflows.map(listChainLabel).join("、")} /> 失败
 						</span>
 					</>
 				)}
@@ -84,7 +85,7 @@ export function RunCard({ run, now }: { run: RunListItem; now: number }) {
 					.map((chain) => (
 						<div key={chain.id} className="flex items-center gap-2.5 text-sm">
 							<span className="max-w-50 min-w-18 flex-none truncate text-fg-2">
-								{listChainLabel(chain)}
+								<UntrustedText text={listChainLabel(chain)} />
 							</span>
 							<ChainBar label={listChainLabel(chain)} nodes={chain.nodes} />
 							<ChainProgressCount nodes={chain.nodes} />

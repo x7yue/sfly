@@ -416,7 +416,7 @@ function ScopeLabel({
 		<span className="inline-flex h-6 max-w-96 min-w-0 items-center rounded-md border border-border bg-raised pl-2 text-xs text-fg-1">
 			<span data-testid="bp-scope" className="flex min-w-0 whitespace-nowrap">
 				范围：
-				{name && <Truncate>{name}</Truncate>}
+				{name && <Truncate untrusted>{name}</Truncate>}
 				<span className="flex-none">
 					{name ? `（${node.node_id}）` : node.node_id}
 					{suffix}
@@ -424,7 +424,7 @@ function ScopeLabel({
 			</span>
 			<button
 				type="button"
-				aria-label={`清除范围，不再只看 ${runNodeName(node)}`}
+				aria-label={`清除范围，不再只看 ${untrustedPlain(runNodeName(node))}`}
 				title={`清除范围（${shortcutText("monitor-deselect")}）`}
 				onClick={onClear}
 				className="grid size-5.5 place-items-center rounded-md text-fg-3 hover:bg-raised-2 hover:text-fg-1"
@@ -435,7 +435,12 @@ function ScopeLabel({
 	);
 }
 
-const noAttempt = (node: NodeRunView) => `${runNodeName(node)} ${NODE_STATUS[node.status].notRun}`;
+/** 「显示名称（节点 ID） 还没有执行」：显示名称是成员写的，经 `UntrustedText`。 */
+const noAttempt = (node: NodeRunView) => (
+	<>
+		<UntrustedText text={runNodeName(node)} /> {NODE_STATUS[node.status].notRun}
+	</>
+);
 
 function Segmented({
 	label,
@@ -556,8 +561,7 @@ function RunLogsTab({
 }) {
 	const origin = useCallback((line: RunLogLine) => logOrigin(run, line), [run]);
 	const truncated = logs.truncatedTasks.map((t) => logOrigin(run, t)).join("、");
-	// 节点名、子流程名是成员写的文字：和紧挨着的「输出太长」那一行（`truncated`）一样现在直接显示，没有经 `UntrustedText`——
-	// 两行不要一个经、一个不经；那一行连同这一行一起换，归 #714。
+	// 节点名、子流程名是成员写的文字：这一行和「输出太长」那一行（`truncated`）都经 `UntrustedText`（#714）。
 	const gone = logFileProblemsNote(run, logs.fileProblems, logs.fileProblemsTotal);
 	return (
 		<LogsView
@@ -651,7 +655,7 @@ function LogsView<L extends LogLineView>({
 		<div className="flex h-full flex-col">
 			{truncated && (
 				<p className="m-0 flex-none border-b border-border-soft px-3 py-1 text-xs text-warn-fg">
-					{truncated}
+					<UntrustedText text={truncated} />
 				</p>
 			)}
 			{fileProblem && (
@@ -660,7 +664,7 @@ function LogsView<L extends LogLineView>({
 					data-testid="logs-file-problem"
 					className="m-0 block flex-none border-b border-border-soft px-3 py-1 text-xs text-warn-fg"
 				>
-					{fileProblem}
+					<UntrustedText text={fileProblem} />
 				</output>
 			)}
 			{unlocatable > 0 && (
@@ -763,7 +767,7 @@ function AttemptsTab({
 				return (
 					<article
 						key={a.task_id}
-						aria-label={`${runNodeName(n)} ${attemptLabel(a.attempt)}`}
+						aria-label={`${untrustedPlain(runNodeName(n))} ${attemptLabel(a.attempt)}`}
 						className={cn(
 							"rounded-lg border bg-bg p-2.5 text-xs",
 							a.error ? "border-danger-line" : "border-border-soft",
@@ -811,7 +815,9 @@ function AttemptsTab({
 								<>
 									<dt>停止</dt>
 									<dd className="m-0 font-sans">
-										{stoppedSubflowLabel(run, stopSubflowTarget(doc, n.node_id) as string)}
+										<UntrustedText
+											text={stoppedSubflowLabel(run, stopSubflowTarget(doc, n.node_id) as string)}
+										/>
 									</dd>
 								</>
 							)}

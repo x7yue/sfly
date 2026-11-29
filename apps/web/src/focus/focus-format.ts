@@ -162,7 +162,7 @@ export function readingValue(item: Pick<RunFocusItem, "latest" | "metrics" | "un
  */
 export function readingLabel(item: RunFocusItem, generatedAt: string, runEnded = false): string {
 	const status = focusSourceStatus(item.source.status, runEnded);
-	const origin = `来自 ${sourceNodeName(item)}（${status}）`;
+	const origin = `来自 ${untrustedPlain(sourceNodeName(item))}（${status}）`;
 	const reason = anomalyText(item, generatedAt);
 	const attention = reason === null ? "" : `，${FOCUS.attention}：${reason}`;
 	// 名称、图表名、序列名和单位是别人写的：可访问名称是纯文字，先写出看不见的字符。

@@ -2,6 +2,7 @@ import type { ParamDeclView } from "@sfly/schema";
 import { cn } from "cn";
 import { EyeIcon, EyeOffIcon, LockIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { UntrustedText } from "#/components/untrusted-text";
 import { TERM } from "#/lib/copy";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -234,12 +235,12 @@ export function ParamField({
 				)}
 				{description && (
 					<p id={descriptionId} className="m-0 text-xs text-fg-3">
-						{description}
+						<UntrustedText text={description} />
 					</p>
 				)}
 				{helpText && (
 					<p id={helpId} className="m-0 text-xs text-fg-3">
-						{helpText}
+						{locked ? <UntrustedText text={helpText} /> : helpText}
 					</p>
 				)}
 			</div>

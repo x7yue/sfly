@@ -30,6 +30,7 @@ import {
 	TERM,
 } from "#/lib/copy";
 import { formatElapsed, shortId } from "#/lib/format";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { useElementWidth } from "#/lib/use-element-width";
 import { useNow } from "#/lib/use-now";
 import { CancelRunButton } from "#/monitor/CancelRunDialog";
@@ -89,7 +90,7 @@ export function RunBlock({
 							{status.label}
 						</StatusPill>
 						<h3 id={headingId} className="m-0 min-w-0 truncate text-base font-semibold">
-							{run.orchestration_name}
+							<UntrustedText text={run.orchestration_name} />
 						</h3>
 						<Badge className="font-mono">v{run.orchestration_version}</Badge>
 						<span data-slot="run-id" className="font-mono text-xs text-fg-3">
@@ -338,7 +339,7 @@ export function CompactRunRow({
 			className="rounded-lg border border-border bg-surface"
 		>
 			<Truncate
-				label={run.orchestration_name}
+				label={untrustedPlain(run.orchestration_name)}
 				render={
 					<button
 						ref={button}
@@ -353,7 +354,9 @@ export function CompactRunRow({
 					{status.label}
 				</StatusPill>
 				<span className="flex min-w-0 flex-1 items-baseline gap-2">
-					<Truncate className="font-semibold">{run.orchestration_name}</Truncate>
+					<Truncate untrusted className="font-semibold">
+						{run.orchestration_name}
+					</Truncate>
 					<span data-slot="run-id" className="flex-none font-mono text-xs text-fg-3">
 						{shortId(run.id)}
 					</span>

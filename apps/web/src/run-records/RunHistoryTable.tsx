@@ -5,6 +5,7 @@ import { ChainBars, listChainLabel } from "#/components/chain-progress";
 import { DataTable, dataColumns } from "#/components/data-table";
 import { runNodeName } from "#/components/node-name";
 import { runStatusView, StatusPill } from "#/components/status";
+import { UntrustedText } from "#/components/untrusted-text";
 import { ViaTag } from "#/components/via-tag";
 import { DURATION_LABEL } from "#/lib/copy";
 import { formatDateTime, formatSpan, shortId } from "#/lib/format";
@@ -46,7 +47,7 @@ const columns = dataColumns<RunListItem & { now: number }>((col) =>
 			meta: { width: "fit" },
 			cell: ({ row }) => (
 				<StatusPill kind={runStatusView(row.original.status).kind}>
-					{statusText(row.original)}
+					<UntrustedText text={statusText(row.original)} />
 				</StatusPill>
 			),
 		}),

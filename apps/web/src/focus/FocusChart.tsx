@@ -66,7 +66,7 @@ export function FocusChart({
 				<AnomalyNote item={item} generatedAt={generatedAt} suffix={` · ${sourceNodeName(item)}`} />
 			) : (
 				<p className="m-0 font-mono text-xs text-fg-3">
-					{readingFoot(item, generatedAt, runEnded)}
+					<UntrustedText text={readingFoot(item, generatedAt, runEnded)} />
 				</p>
 			)}
 			{item.unavailable ? (
@@ -90,7 +90,7 @@ export function FocusChart({
 			)}
 			<footer className="mt-auto flex justify-end pt-1">
 				<Button variant="link" onClick={onOpen} className="text-xs text-fg-2">
-					{viewInLabel(MONITOR_VIEW_LABEL.detail, sourceNodeName(item))}
+					<UntrustedText text={viewInLabel(MONITOR_VIEW_LABEL.detail, sourceNodeName(item))} />
 				</Button>
 			</footer>
 		</article>

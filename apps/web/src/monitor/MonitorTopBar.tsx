@@ -138,7 +138,11 @@ export function MonitorTopBar({
 			{/* 窄的时候先截断场景名和触发人、开始时间；耗时是盯运行的人要看的，不让出位置。 */}
 			<div className="flex min-w-44 shrink-[2] flex-col leading-tight">
 				<h1 className="m-0 flex items-center gap-1.5 truncate text-sm font-semibold">
-					<span className="truncate">{name ?? "场景"}</span>
+					{name === undefined ? (
+						<span className="truncate">场景</span>
+					) : (
+						<Truncate untrusted>{name}</Truncate>
+					)}
 					<Badge className="font-mono">v{run.orchestration_version}</Badge>
 				</h1>
 				<span className="flex min-w-0 text-xs text-fg-3">
@@ -185,12 +189,13 @@ export function MonitorTopBar({
 					const s = chainRunStatus(chain, run.cancel !== null);
 					return (
 						<li key={chain.id}>
-							<Badge title={`${chainLabel(chain)} · ${s.label}`}>
+							<Badge title={`${untrustedPlain(chainLabel(chain))} · ${s.label}`}>
 								{chain.depth === 0 ? (
 									"主链"
 								) : (
 									<span className="font-mono">
-										{chain.name || chain.chain_id} · {shortId(chain.id).slice(0, 4)}
+										<UntrustedText text={chain.name || chain.chain_id} /> ·{" "}
+										{shortId(chain.id).slice(0, 4)}
 									</span>
 								)}
 								<StatusDot kind={s.kind} />

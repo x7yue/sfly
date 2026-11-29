@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { nodeStatusView, STATUS } from "#/components/status";
 import { chainLabel, skippedCountLabel } from "#/lib/copy";
 import { nodeStatusDisplay } from "#/lib/node-status";
+import { untrustedPlain } from "#/lib/untrusted-text";
 
 /**
  * 各链进度条（原型 chainBars / chainBarsOne）：每个节点一段竖向短段，读屏读出「主链 2/3」。
@@ -58,7 +59,8 @@ export function ChainBar({
 	label: string;
 	nodes: readonly { node_id: string; status: string }[];
 }) {
-	const text = chainProgressName(label, nodes);
+	// 链名里有子流程的名称（成员写的）：只用在属性里，写成纯文字。
+	const text = untrustedPlain(chainProgressName(label, nodes));
 	return (
 		<span
 			role="img"

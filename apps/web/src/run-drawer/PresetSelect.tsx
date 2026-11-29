@@ -1,6 +1,7 @@
 import type { PresetView } from "@sfly/schema";
 import { useId } from "react";
 import { PRESET_INVALID_LABEL, TERM } from "#/lib/copy";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { problemsText } from "#/presets/invalid-preset";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -62,9 +63,11 @@ export function PresetSelect({
 						value={preset.id}
 						disabled={preset.status === "invalid"}
 					>
-						{preset.status === "invalid"
-							? `${preset.name} · ${PRESET_INVALID_LABEL}：${problemsText(preset.problems)}`
-							: preset.name}
+						{untrustedPlain(
+							preset.status === "invalid"
+								? `${preset.name} · ${PRESET_INVALID_LABEL}：${problemsText(preset.problems)}`
+								: preset.name,
+						)}
 					</NativeSelectOption>
 				))}
 				<NativeSelectOption value={MANAGE}>管理预设…</NativeSelectOption>

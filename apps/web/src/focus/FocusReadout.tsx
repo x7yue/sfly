@@ -64,7 +64,7 @@ export function FocusReadout({
 							<AnomalyNote item={item} generatedAt={generatedAt} />
 						) : (
 							<span className="font-mono text-xs wrap-anywhere text-fg-3">
-								{readingFoot(item, generatedAt, runEnded)}
+								<UntrustedText text={readingFoot(item, generatedAt, runEnded)} />
 							</span>
 						)}
 					</>

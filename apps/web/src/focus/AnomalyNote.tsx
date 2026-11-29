@@ -1,6 +1,7 @@
 import type { RunFocusItem } from "@sfly/schema";
 import { cn } from "cn";
 import { StatusDot } from "#/components/status";
+import { UntrustedText } from "#/components/untrusted-text";
 import { anomalyText } from "./focus-format";
 
 /**
@@ -36,7 +37,7 @@ export function AnomalyNote({
 			<AnomalyMark className="mt-1.25" />
 			<span className="min-w-0 wrap-anywhere">
 				{text}
-				{suffix}
+				{suffix && <UntrustedText text={suffix} />}
 			</span>
 		</span>
 	);

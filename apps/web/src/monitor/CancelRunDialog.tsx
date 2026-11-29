@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { type RunNodeName, runNodeName } from "#/components/node-name";
 import { useShortcut } from "#/components/shortcuts";
+import { UntrustedText } from "#/components/untrusted-text";
 import { callApi } from "#/lib/api";
 import { ACTION } from "#/lib/copy";
 import { shortId } from "#/lib/format";
@@ -235,7 +236,9 @@ function Impact({
 			<div className="min-w-0">
 				<div>{title}</div>
 				<div className="text-xs wrap-anywhere text-fg-3">
-					<span className="font-mono">{nodes}</span>
+					<span className="font-mono">
+						<UntrustedText text={nodes} />
+					</span>
 					{note && <> · {note}</>}
 				</div>
 			</div>

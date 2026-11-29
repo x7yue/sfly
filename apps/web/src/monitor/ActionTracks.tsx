@@ -73,7 +73,7 @@ export function ActionTracks({
 	return (
 		<div
 			role="img"
-			aria-label={tracksLabel(name, prepared.overview)}
+			aria-label={untrustedPlain(tracksLabel(name, prepared.overview))}
 			data-action-tracks={node.nodeId}
 		>
 			{TRACK_IDS.map((id) => (

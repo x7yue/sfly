@@ -2,6 +2,8 @@ import { ChevronDownIcon, ListFilterIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { NodeName, runNodeName } from "#/components/node-name";
 import { StatusDot } from "#/components/status";
+import { UntrustedText } from "#/components/untrusted-text";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -64,7 +66,10 @@ export function NodeFilter({
 			>
 				<ListFilterIcon aria-hidden />
 				<span>
-					节点：<b className="font-semibold">{label}</b>
+					节点：
+					<b className="font-semibold">
+						<UntrustedText text={label} />
+					</b>
 				</span>
 				<ChevronDownIcon aria-hidden />
 			</PopoverTrigger>
@@ -103,9 +108,15 @@ export function NodeFilter({
 						const keys = members.map((g) => g.key);
 						const label = chainLabel(chain);
 						return (
-							<fieldset key={chain.id} aria-label={label} className="m-0 border-0 p-0 py-0.5">
+							<fieldset
+								key={chain.id}
+								aria-label={untrustedPlain(label)}
+								className="m-0 border-0 p-0 py-0.5"
+							>
 								<Row name={label} checked={keys.every(checked)} onChange={(on) => toggle(keys, on)}>
-									<b className="font-semibold">{label}</b>
+									<b className="font-semibold">
+										<UntrustedText text={label} />
+									</b>
 									<span className="ml-auto text-xs text-fg-3">{members.length} 个节点</span>
 								</Row>
 								{members.map((g) => (
@@ -175,7 +186,7 @@ function Row({
 		>
 			<Checkbox
 				id={id}
-				aria-label={name}
+				aria-label={untrustedPlain(name)}
 				checked={checked}
 				onChange={(e) => onChange(e.target.checked)}
 			/>

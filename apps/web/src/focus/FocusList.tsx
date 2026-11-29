@@ -239,7 +239,7 @@ export function FocusListPage({
 									<div className="min-w-0 flex-1">
 										<NameField
 											item={item}
-											node={runNodeName(node)}
+											node={untrustedPlain(runNodeName(node))}
 											focusId={`${key}/name`}
 											onRename={(typed) => rename(index, typed)}
 										/>

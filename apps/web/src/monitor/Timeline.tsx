@@ -7,6 +7,7 @@ import { NodeName, type RunNodeName, runNodeName } from "#/components/node-name"
 import { ResizeHandle } from "#/components/ResizeHandle";
 import { useShortcut } from "#/components/shortcuts";
 import { nodeStatusView, STATUS, StatusDot, type StatusKind } from "#/components/status";
+import { UntrustedText } from "#/components/untrusted-text";
 import {
 	ACTION,
 	attemptLabel,
@@ -18,6 +19,7 @@ import {
 import { formatClock, formatDuration, formatSpan } from "#/lib/format";
 import { NODE_STATUS } from "#/lib/node-status";
 import { shortcutText } from "#/lib/shortcuts";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { useElementWidth } from "#/lib/use-element-width";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -298,8 +300,8 @@ export function Timeline({
 						<Button
 							variant="ghost"
 							size="icon-sm"
-							aria-label={`缩放到所选节点 ${runNodeName(selectedNode)}`}
-							title={`缩放到所选节点 ${runNodeName(selectedNode)}（${shortcutText("monitor-zoom-node")}）`}
+							aria-label={`缩放到所选节点 ${untrustedPlain(runNodeName(selectedNode))}`}
+							title={`缩放到所选节点 ${untrustedPlain(runNodeName(selectedNode))}（${shortcutText("monitor-zoom-node")}）`}
 							onClick={zoomToNode}
 						>
 							<CrosshairIcon />
@@ -719,7 +721,7 @@ function ChainRows({
 					type="button"
 					aria-expanded={open}
 					onClick={onToggle}
-					title={dispatcher ? `由 ${runNodeName(dispatcher)} 派发` : undefined}
+					title={dispatcher ? `由 ${untrustedPlain(runNodeName(dispatcher))} 派发` : undefined}
 					className="flex h-full min-w-0 items-center gap-1.5 pr-2.5 text-left text-xs whitespace-nowrap"
 					style={{ paddingLeft: 12 + indent }}
 				>
@@ -734,7 +736,7 @@ function ChainRows({
 					<StatusDot kind={status.kind} />
 					<span className="sr-only">{status.label}</span>
 					<b className="min-w-0 truncate font-semibold">
-						{label.name}
+						<UntrustedText text={label.name} />
 						{label.id && (
 							<>
 								{" · "}
@@ -744,7 +746,7 @@ function ChainRows({
 					</b>
 					{dispatcher && (
 						<span className="min-w-0 truncate font-mono text-2xs text-fg-3 @max-[1100px]:hidden">
-							← {runNodeName(dispatcher)}
+							← <UntrustedText text={runNodeName(dispatcher)} />
 						</span>
 					)}
 					<span className="ml-auto min-w-13 flex-none text-right font-mono text-2xs text-fg-3">
@@ -848,12 +850,12 @@ function NodeRow({
 			>
 				{/* 行上的节点名和说明被截断时，悬停或聚焦这个按钮就显示全文（按钮是唯一的停靠点，里面的 Truncate 只截断）。 */}
 				<Truncate
-					label={name === node.node_id ? title : `${name} · ${title}`}
+					label={untrustedPlain(name === node.node_id ? title : `${name} · ${title}`)}
 					render={
 						<button
 							type="button"
 							aria-pressed={selected}
-							aria-label={`${name} ${title} ${status.label}${progress ? ` ${PROGRESS_LABEL} ${progress}` : ""}`}
+							aria-label={`${untrustedPlain(`${name} ${title}`)} ${status.label}${progress ? ` ${PROGRESS_LABEL} ${progress}` : ""}`}
 							// 轨道上的区段只给鼠标（悬停看详情、点选节点），每次尝试写在这里：一行只有一个停靠点。
 							aria-description={
 								[
@@ -888,7 +890,9 @@ function NodeRow({
 					>
 						{/* 弹性布局里只有一项时不会换行：先放一个零宽、一行高的占位，节点类型放不下才会换到被裁掉的第二行。 */}
 						<span aria-hidden className="h-[1lh] w-0 flex-none" />
-						<span className="flex-none whitespace-nowrap">{shortTitle}</span>
+						<span className="flex-none whitespace-nowrap">
+							<UntrustedText text={shortTitle} />
+						</span>
 					</span>
 					{node.attempts.length > 1 && <Badge className="h-4 px-1">×{node.attempts.length}</Badge>}
 					{isAlways(decl) && (
@@ -971,7 +975,7 @@ function SegmentBar({
 			data-segment={seg.kind}
 			data-chain={node.chainInstanceId}
 			data-node={node.nodeId}
-			title={`${name} · ${attemptLabel(seg.attempt)} · ${SEGMENT_LABEL[seg.kind]} · ${formatDuration(seg.end - seg.start)}`}
+			title={`${untrustedPlain(name)} · ${attemptLabel(seg.attempt)} · ${SEGMENT_LABEL[seg.kind]} · ${formatDuration(seg.end - seg.start)}`}
 			className={cn("absolute h-3 min-w-0.5 cursor-pointer", chainRow ? "top-2.25" : "top-1.75")}
 			style={{ left: `${left}%`, width: `max(${Math.max(0.25, right - left)}%, 2px)` }}
 		>
@@ -1005,7 +1009,7 @@ function DispatchLine({ at, range, from }: { at: number; range: TimeRange; from:
 	return (
 		<span
 			data-dispatch-line
-			title={`由 ${from} 派发`}
+			title={`由 ${from === null ? from : untrustedPlain(from)} 派发`}
 			className="absolute top-0.5 bottom-0.5 w-0 border-l border-dashed border-signal-line"
 			style={{ left: `${fractionOf(at, range) * 100}%` }}
 		/>

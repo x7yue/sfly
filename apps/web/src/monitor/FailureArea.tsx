@@ -34,7 +34,12 @@ function FullNodeName({
 }) {
 	return (
 		<span className="wrap-anywhere">
-			{withChain && failure.chain && `${failure.chain} / `}
+			{withChain && failure.chain && (
+				<>
+					<UntrustedText text={failure.chain} />
+					{" / "}
+				</>
+			)}
 			<NodeNameInline node={failure.node} />
 		</span>
 	);
@@ -145,10 +150,10 @@ export function FailureArea({
 			)}
 			<div className="flex flex-wrap items-center gap-2">
 				<Button size="sm" onClick={() => onOpen(targetOf(first, "attempts"))}>
-					{FAILURE_AREA.viewAttempts(node)}
+					<UntrustedText text={FAILURE_AREA.viewAttempts(node)} />
 				</Button>
 				<Button size="sm" onClick={() => onOpen(targetOf(first, "logs"))}>
-					{FAILURE_AREA.viewLogs(node)}
+					<UntrustedText text={FAILURE_AREA.viewLogs(node)} />
 				</Button>
 				{expandable && (
 					<Button
@@ -215,7 +220,7 @@ function OtherFailures({
 						<Button
 							variant="link"
 							className="text-xs"
-							aria-label={FAILURE_AREA.viewAttempts(failureLabel(failure))}
+							aria-label={untrustedPlain(FAILURE_AREA.viewAttempts(failureLabel(failure)))}
 							onClick={() => onOpen(targetOf(failure, "attempts"))}
 						>
 							<FullNodeName failure={failure} withChain />

@@ -11,6 +11,7 @@ import {
 	spansOtherDay,
 	TIME_NOT_RECORDED,
 } from "#/lib/format";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { ContextMenu, type ContextMenuAnchor, ContextMenuItem } from "@/components/ui/context-menu";
 import { type LogTimeKind, logLineTime } from "./log-time-kind";
 
@@ -389,7 +390,11 @@ export function LogList<L extends LogLineView>({
 								// biome-ignore lint/a11y/useKeyWithClickEvents: 同上
 								<span
 									data-log-origin
-									title={onOrigin ? `${origin(line)}：只看这个节点的日志` : origin(line)}
+									title={
+										onOrigin
+											? `${untrustedPlain(origin(line))}：只看这个节点的日志`
+											: untrustedPlain(origin(line))
+									}
 									className={cn(
 										"truncate text-fg-2",
 										onOrigin && "cursor-pointer underline-offset-2 hover:text-fg-1 hover:underline",
@@ -400,7 +405,7 @@ export function LogList<L extends LogLineView>({
 										onOrigin(line);
 									}}
 								>
-									{origin(line)}
+									<UntrustedText text={origin(line)} />
 								</span>
 							)}
 							{/* Agent 自己写入的提示行（Agent 时间跳变）不是节点的输出：来源用正文色，与其余来源区分。 */}
@@ -436,7 +441,7 @@ export function LogList<L extends LogLineView>({
 				>
 					{menu && (
 						<ContextMenuItem onClick={() => onOrigin(menu.line)}>
-							只看 {origin(menu.line)} 的日志
+							只看 <UntrustedText text={origin(menu.line)} /> 的日志
 						</ContextMenuItem>
 					)}
 				</ContextMenu>

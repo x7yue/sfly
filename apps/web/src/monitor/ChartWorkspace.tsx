@@ -621,7 +621,8 @@ function NodeGroup({
 					? MESSAGE.loading
 					: noData;
 	const title = `${entry.package}/${entry.node}`;
-	const name = runNodeName(node);
+	// 只用在属性和纯文字里（读屏名称、悬停提示）：显示名称是成员写的，写成看得见的样子。
+	const name = untrustedPlain(runNodeName(node));
 	return (
 		<GroupShell
 			groupKey={group.key}
@@ -643,8 +644,8 @@ function NodeGroup({
 						<UntrustedText text={title} />
 					</span>
 					{group.chainName && (
-						<span className="flex-none text-xs text-fg-3" title={chainLabel(chain)}>
-							{group.chainName}
+						<span className="flex-none text-xs text-fg-3" title={untrustedPlain(chainLabel(chain))}>
+							<UntrustedText text={group.chainName} />
 						</span>
 					)}
 					{entry.primary_metric && (
@@ -971,12 +972,18 @@ function PlatformGroup({
 						<small className="ml-1 text-xs font-normal text-fg-3">次</small>
 					</div>
 					<div className="truncate text-xs text-fg-3">
-						{data
-							? data.nodes
-									.filter((n) => n.retries > 0)
-									.map((n) => `${platformNodeName(run, n)} ×${n.retries}`)
-									.join("、") || "没有重试"
-							: empty}
+						{data ? (
+							<UntrustedText
+								text={
+									data.nodes
+										.filter((n) => n.retries > 0)
+										.map((n) => `${platformNodeName(run, n)} ×${n.retries}`)
+										.join("、") || "没有重试"
+								}
+							/>
+						) : (
+							empty
+						)}
 					</div>
 				</figure>
 			</div>
