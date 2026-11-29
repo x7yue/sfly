@@ -30,7 +30,9 @@ describe("账号类接口的出口里没有密码、Cookie、初始化码、哈�
 		return httpContract
 			.filter((def) => def.method === method)
 			.find((def) =>
-				new RegExp(`^${def.path.replace(/:[A-Za-z_]+/g, "[^/]+").replace(/\*$/, ".+")}$`).test(bare),
+				new RegExp(`^${def.path.replace(/:[A-Za-z_]+/g, "[^/]+").replace(/\*$/, ".+")}$`).test(
+					bare,
+				),
 			)?.path;
 	};
 
