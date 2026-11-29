@@ -73,6 +73,7 @@ import {
 	withholdsSecrets,
 } from "../runs/withheld-secrets.js";
 import { allowsSecretsOnWorkbench, workbenchDispatchProblem } from "../runs/workbench-secrets.js";
+import { agentAllowed, grantedAgents } from "../sessions/session-grants.js";
 import type { SessionStore } from "../sessions/session-store.js";
 import { Topics } from "../sse/topics.js";
 import type { Mutex } from "../util/mutex.js";
@@ -301,8 +302,11 @@ export class Engine implements AgentSessionHandler {
 			if (actor.sessionId !== null) await this.deps.sessions.limitWriteLockWait(step.tx);
 			// 会话没勾选「联调时可以使用项目密钥」时这次运行不解析 secret 参数（#497），按会话此刻的勾选定下、记在运行上。
 			const withholdSecrets = await withholdsSecrets(step.tx, actor.sessionId);
+			// 会话触发的运行只能用会话此刻勾选的 Agent（#495）：快照记在运行上，派发时按它核对，之后改勾选不影响这次运行。
+			const granted = await grantedAgents(step.tx, actor.sessionId);
 			const admitted = await this.deps.admitTrigger(step.tx, orchestrationId, {
 				...request,
+				grantedAgents: granted,
 				withholdSecrets,
 				secretsOnWorkbench: allowsSecretsOnWorkbench({
 					sessionId: actor.sessionId,
@@ -344,6 +348,7 @@ export class Engine implements AgentSessionHandler {
 					// 经哪个会话触发：依据是请求带的会话令牌（访问检查给出），不是模型在对话里怎么说。
 					sessionId: actor.sessionId,
 					secretsWithheld: withholdSecrets,
+					grantedAgents: granted,
 					params: masked.params,
 					secretRefs,
 					...runPreset,
@@ -865,6 +870,25 @@ export class Engine implements AgentSessionHandler {
 				// 派发到的 Agent 必须注册在这次运行所在的项目里：别的项目的 Agent 和没有注册过一样，任务不入队，
 				// 按配置错误失败（不重试），说明和预检的「还没有注册过」是同一句。预检拦在前面，走到这里的是预检之后
 				// 才变了的（例如 Agent 被删除）。
+				// 会话触发的运行只能派发到触发时勾选的 Agent（#495，`runs.granted_agents`）：触发准入拦在前面，走到这里的是子流程、
+				// 运行中途才派发的节点里不在勾选里的。任务不入队，按配置错误失败（不重试）。
+				if (!agentAllowed(run.grantedAgents, agentName)) {
+					const [task] = await step.tx
+						.insert(tasks)
+						.values({ ...base, status: "running", startedAt: step.now })
+						.onConflictDoNothing()
+						.returning();
+					if (task) {
+						await this.#failTask(
+							step,
+							task,
+							"config_error",
+							`这次运行是会话触发的，节点 ${nodeNameWithId(node)} 派发到的 Agent ${agentName} 不在触发时会话的勾选里：` +
+								"请会话的发起人在会话页勾选它，再重新触发",
+						);
+					}
+					return;
+				}
 				if ((await agentsInProject(step.tx, run.projectId, [agentName])).length === 0) {
 					const [task] = await step.tx
 						.insert(tasks)
@@ -1653,6 +1677,7 @@ export class Engine implements AgentSessionHandler {
 				packageVersion: at.packageVersion,
 				scope,
 				target: conn,
+				grantedAgents: at.run.grantedAgents,
 			});
 		} catch (error) {
 			if (error instanceof RunStateError) {

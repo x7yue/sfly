@@ -292,6 +292,7 @@ describe("触发请求引用项目密钥", () => {
 		await setSecret("db-password", VALUE);
 		const session = await accounts.session(alice, "default");
 		const sessionToken = await accounts.sessionTokenIn(session, alice, "default");
+		await accounts.grantAgent(session, "agent-a");
 		const id = await scenario(document());
 		const refused = await json<{ error: Problem }>(
 			await trigger(id, { secret_refs: { token: "db-password" } }, sessionToken),

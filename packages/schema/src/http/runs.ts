@@ -438,6 +438,10 @@ export const runsApi = {
 	 *
 	 * 会话令牌触发、会话没勾选「联调时可以使用项目密钥」时不解析 secret 参数（#497）：场景里的默认值、预设里的 secret 值、传给子流程 secret 参数的
 	 * 常量都当作没有提供（预设里的 secret 参数因此可以在 `params` 里给值），缺了必填的 400 `secret_params_withheld`（details 是每个参数一句说明）。
+	 *
+	 * 会话令牌触发时，场景只能用会话勾选了的 Agent（#495）：节点派发到的、「Agent」类型的输入选的（写死的，和按这次参数值取到的）
+	 * 有不在勾选里的 403 `agent_not_granted`（details 是 `{ agents }`，没勾选的 Agent 按名字排，取自 secret 参数的打码），不产生运行；
+	 * 勾选的快照记在运行上，之后改勾选不影响这次运行。
 	 */
 	trigger: endpoint({
 		method: "POST",

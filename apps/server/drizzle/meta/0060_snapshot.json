@@ -1,5 +1,5 @@
 {
-  "id": "0ec7b63d-a626-4dfa-8728-9dee098b5b51",
+  "id": "78c49dc1-6bb9-4332-81de-35a98471db42",
   "prevId": "d5d6165d-e55c-477d-ac12-8f02e392718e",
   "version": "7",
   "dialect": "postgresql",
@@ -759,13 +759,7 @@
           "name": "webhook_url",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
-        },
-        "webhook_sealed": {
-          "name": "webhook_sealed",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "created_at": {
           "name": "created_at",
@@ -828,12 +822,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "feishu_bots_webhook_one": {
-          "name": "feishu_bots_webhook_one",
-          "value": "num_nonnulls(\"feishu_bots\".\"webhook_url\", \"feishu_bots\".\"webhook_sealed\") = 1"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.feishu_messages": {
@@ -2132,6 +2121,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "granted_agents": {
+          "name": "granted_agents",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
         },
         "params": {
           "name": "params",

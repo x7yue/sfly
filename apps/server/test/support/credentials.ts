@@ -246,6 +246,19 @@ export class TestAccounts {
 		);
 	}
 
+	/**
+	 * 把 Agent 勾选给会话（`session_agents`，#495）：会话触发的运行只能派发到勾选了的 Agent。项目取 Agent 的项目，
+	 * 所以 Agent 要先在库里（连上过一次，或者测试直接写了 `agents`）。
+	 */
+	async grantAgent(sessionId: string, agentName: string): Promise<void> {
+		const { rowCount } = await this.#pool.query(
+			`insert into session_agents (session_id, project_id, agent_name)
+			select $1, project_id, name from agents where name = $2`,
+			[sessionId, agentName],
+		);
+		if (rowCount !== 1) throw new Error(`没有 Agent ${agentName}，勾选不了`);
+	}
+
 	/** 一个已有会话的会话令牌（`api_tokens.session_id` 外键到 `sessions`）。 */
 	sessionTokenIn(
 		sessionId: string,

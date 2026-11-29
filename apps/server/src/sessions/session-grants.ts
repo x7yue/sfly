@@ -140,6 +140,28 @@ export async function writeGrants(
 	}
 }
 
+/**
+ * 会话触发的运行可以用的 Agent（#495，触发时读一次记在运行上）：会话此刻勾选的 Agent，按名字排；不是会话触发的（没有会话）
+ * 是 null，表示不限制。
+ */
+export async function grantedAgents(
+	db: Db | Tx,
+	sessionId: string | null,
+): Promise<string[] | null> {
+	if (sessionId === null) return null;
+	const rows = await db
+		.select({ name: sessionAgents.agentName })
+		.from(sessionAgents)
+		.where(eq(sessionAgents.sessionId, sessionId))
+		.orderBy(asc(sessionAgents.agentName));
+	return rows.map((row) => row.name);
+}
+
+/** 派发到这台 Agent 行不行（#495）：运行不限制（不是会话触发的），或者 Agent 在触发时的勾选里。预检和派发用同一个判断。 */
+export function agentAllowed(granted: readonly string[] | null, agent: string): boolean {
+	return granted === null || granted.includes(agent);
+}
+
 /** 单项增减（#495）：勾上或去掉哪一类里的哪一项（场景 ID，或 Agent、机器人的名字）。 */
 export interface GrantChange {
 	kind: keyof SessionGrants;
