@@ -150,11 +150,11 @@ export function wrongAccountCredential(rule: AccountCredential): string {
  * 令牌的范围是签发时收窄过的（只读的令牌、只给一个项目的令牌），不能借平台管理员的身份越过它；登录没有自己的范围，不受这条限制。
  */
 export function personalTokenMayAdminister(person: {
-	kind: "login" | "personal";
+	kind: string;
 	granted: readonly string[] | undefined;
 	limit: string | null;
 }): boolean {
-	if (person.kind === "login") return true;
+	if (person.kind !== "personal") return true;
 	return person.limit === null && (person.granted ?? []).includes("manage");
 }
 
