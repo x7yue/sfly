@@ -13,6 +13,7 @@ import type { PresetStore } from "../presets/preset-store.js";
 import { entryParams } from "../presets/preset-validity.js";
 import { toPresetView } from "../presets/preset-view.js";
 import { DEFAULT_PROJECT } from "../projects/project-id.js";
+import { defaultSecretNames, withRefDefaults } from "../runs/default-secret-refs.js";
 import { type Preflight, preflightWarnings } from "../runs/preflight.js";
 import { rawScenario } from "../runs/raw-scenario.js";
 import { listRuns } from "../runs/run-list.js";
@@ -20,6 +21,7 @@ import { getRunView, readTaskIo } from "../runs/run-read.js";
 import { secretLeafWarnings } from "../runs/secret-leaf-warnings.js";
 import { secretSizePreflight } from "../runs/secret-size-preflight.js";
 import {
+	planFor,
 	presetSecretsToResolve,
 	SECRET_PARAM_WITHHELD,
 	SECRETS_WITHHELD,
@@ -107,19 +109,20 @@ export function registerRunRoutes(
 		// 结构有问题的场景，预检的阻断项已经指出，这几项不再另算，预设按存下的值对照。
 		const raw = await rawScenario(deps.db, params.id, head.number);
 		const planned = raw ? planRun(raw.document) : undefined;
-		const inputs =
+		// 预设引用的密钥和默认值引用的密钥解出来的值只用来算大小和短值的警告（只给出个数和长度，#503）。
+		const secretValues =
 			raw && planned && !("errors" in planned)
-				? triggerInputs(
-						planned,
-						raw.presets,
-						withholding,
-						await deps.projectSecrets.values(
-							deps.db,
-							project,
-							presetSecretsToResolve(raw.presets, withholding),
-						),
-					)
+				? await deps.projectSecrets.values(deps.db, project, [
+						...presetSecretsToResolve(raw.presets, withholding),
+						...defaultSecretNames(planFor(planned, withholding)),
+					])
 				: undefined;
+		const triggered =
+			raw && planned && !("errors" in planned) && secretValues
+				? triggerInputs(planned, raw.presets, withholding, secretValues)
+				: undefined;
+		const inputs = triggered &&
+			secretValues && { ...triggered, plan: withRefDefaults(triggered.plan, secretValues) };
 		const secretSize = inputs ? await secretSizePreflight(inputs) : { problems: [], warnings: [] };
 		// 预设按这次触发用到的部分给出（不解析时去掉引用和现在声明为 secret 的值，能不能用也按它）：`stored` 里没有密钥的值。
 		const presets = (raw?.presets ?? []).map((row, i) =>

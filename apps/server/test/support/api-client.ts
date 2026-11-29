@@ -233,6 +233,8 @@ export interface RunView {
 	status: string;
 	triggered_by: string;
 	params: Record<string, unknown>;
+	/** 引用了项目密钥的入口参数（#503）：参数名 → 密钥名。 */
+	secret_refs?: Record<string, string>;
 	started_at: string;
 	ended_at: string | null;
 	cancel: { requested_by: string; requested_at: string; forced_at: string | null } | null;

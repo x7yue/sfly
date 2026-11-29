@@ -1,7 +1,8 @@
-import { isSecretDefaultPlaceholder, type OrchestrationNode, SECRET_MASK } from "@sfly/schema";
-import { EyeIcon, EyeOffIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import type { OrchestrationNode } from "@sfly/schema";
+import { PlusIcon, Trash2Icon } from "lucide-react";
+import { useId, useState } from "react";
 import { TERM } from "#/lib/copy";
+import { SECRET_NAME_HELP, SecretNameInput, useCanListSecrets } from "#/presets/SecretNameInput";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -22,15 +23,11 @@ import { ZoomEditor } from "./ZoomEditor";
 type Param = Extract<OrchestrationNode, { kind: "entry" }>["params"][number];
 type ParamType = Param["type"];
 
-/** secret 参数的默认值临时显示的时长（用户故事 31）。 */
-export const REVEAL_MS = 5000;
-
 /**
  * 入口节点 / 子流程入口节点的参数声明：名称、类型、说明、默认值、必填、secret。
  * 说明是一行文字，触发表单、子流程参数映射表单和命令行的参数表里显示；不影响执行。
- * secret 参数的默认值默认隐藏，可以临时显示 5 秒；取消「secret」需要二次确认。
- * 已保存的 secret 默认值读不回来：控制面给的是占位符（SECRET_MASK），这里显示成「已设置」，可以整个替换，和运行预设里的 secret 值一致；
- * 不动它保存，新版本沿用原来的值。
+ * secret 参数没有默认值输入框：默认值只能引用项目密钥，这里填密钥名（`secret_ref`），留空表示没有默认值。
+ * 普通参数改成 secret 时默认值会去掉；secret 改成普通参数时引用会去掉，取消「secret」都需要二次确认。
  * 名称不合法、重复（errors）与默认值解析失败（字段草稿）都会阻止保存。
  */
 export function ParamsEditor({
@@ -46,10 +43,19 @@ export function ParamsEditor({
 }) {
 	const update = (index: number, patch: Partial<Param>) =>
 		onChange(params.map((p, i) => (i === index ? { ...p, ...patch } : p)));
-	const [confirming, setConfirming] = useState<number | null>(null);
+	// 取消 secret 标记（unsecret）和把带默认值的普通参数改成 secret（secret）都要先确认。
+	const [confirming, setConfirming] = useState<{
+		index: number;
+		kind: "unsecret" | "secret";
+	} | null>(null);
 	const clearDrafts = useClearFieldDrafts();
 	const touch = useTouchFields();
-	const pending = confirming === null ? undefined : params[confirming];
+	const pending = confirming === null ? undefined : params[confirming.index];
+	const makeSecret = (index: number) => {
+		// 默认值字段换成了密钥名输入框，旧的默认值草稿一并清掉。
+		clearDrafts(draftKey(nodeId, `params.${index}.default`));
+		update(index, { secret: true, default: undefined });
+	};
 
 	return (
 		<div className="flex flex-col gap-2">
@@ -129,13 +135,21 @@ export function ParamsEditor({
 								{descriptionError}
 							</p>
 						)}
-						<DefaultValue
-							// 换类型时重建输入框（旧的文本和草稿不再适用）
-							key={param.type}
-							fieldKey={draftKey(nodeId, `params.${index}.default`)}
-							param={param}
-							onChange={(value) => update(index, { default: value })}
-						/>
+						{param.secret ? (
+							<SecretRefField
+								fieldKey={draftKey(nodeId, `params.${index}.secret_ref`)}
+								param={param}
+								onChange={(name) => update(index, { secret_ref: name })}
+							/>
+						) : (
+							<DefaultValue
+								// 换类型时重建输入框（旧的文本和草稿不再适用）
+								key={param.type}
+								fieldKey={draftKey(nodeId, `params.${index}.default`)}
+								param={param}
+								onChange={(value) => update(index, { default: value })}
+							/>
+						)}
 						<div className="flex items-center gap-4">
 							<Switch
 								label="必填"
@@ -145,9 +159,11 @@ export function ParamsEditor({
 							<Switch
 								label={TERM.secret}
 								checked={param.secret}
-								onCheckedChange={(secret) =>
-									secret ? update(index, { secret }) : setConfirming(index)
-								}
+								onCheckedChange={(secret) => {
+									if (!secret) setConfirming({ index, kind: "unsecret" });
+									else if (param.default !== undefined) setConfirming({ index, kind: "secret" });
+									else makeSecret(index);
+								}}
 							/>
 						</div>
 					</fieldset>
@@ -168,39 +184,62 @@ export function ParamsEditor({
 			</Button>
 			<Dialog open={pending !== undefined} onOpenChange={(open) => !open && setConfirming(null)}>
 				<DialogContent>
-					<DialogHeader>
-						<DialogTitle>
-							取消参数 {pending?.name} 的「{TERM.secret}」标记？
-						</DialogTitle>
-						<DialogDescription>
-							取消后，它的默认值和每次运行传入的值会在编辑器、触发表单、运行监控和日志里明文显示。
-							{pending &&
-								isSecretDefaultPlaceholder(pending) &&
-								"已设置的默认值读不回来，取消后会被清空，需要的话重新填写。"}
-						</DialogDescription>
-					</DialogHeader>
-					<DialogFooter>
-						<Button variant="ghost" onClick={() => setConfirming(null)}>
-							保留 {TERM.secret} 标记
-						</Button>
-						<Button
-							variant="danger"
-							onClick={() => {
-								// 已设置的默认值读不回来，不能带到普通参数上（占位符不是一个值）：清空，需要的话重新填写。
-								if (confirming !== null) {
-									update(confirming, {
-										secret: false,
-										...(pending && isSecretDefaultPlaceholder(pending)
-											? { default: undefined }
-											: {}),
-									});
-								}
-								setConfirming(null);
-							}}
-						>
-							取消 {TERM.secret} 标记
-						</Button>
-					</DialogFooter>
+					{confirming?.kind === "secret" ? (
+						<>
+							<DialogHeader>
+								<DialogTitle>
+									把参数 {pending?.name} 设为「{TERM.secret}」？
+								</DialogTitle>
+								<DialogDescription>
+									它现在的默认值会去掉：{TERM.secret} 参数的默认值只能引用项目密钥。
+									要用默认值的话，先在项目密钥里设好，再在这里填密钥名。
+								</DialogDescription>
+							</DialogHeader>
+							<DialogFooter>
+								<Button variant="ghost" onClick={() => setConfirming(null)}>
+									保持普通参数
+								</Button>
+								<Button
+									variant="danger"
+									onClick={() => {
+										if (confirming !== null) makeSecret(confirming.index);
+										setConfirming(null);
+									}}
+								>
+									设为 {TERM.secret}
+								</Button>
+							</DialogFooter>
+						</>
+					) : (
+						<>
+							<DialogHeader>
+								<DialogTitle>
+									取消参数 {pending?.name} 的「{TERM.secret}」标记？
+								</DialogTitle>
+								<DialogDescription>
+									取消后，每次运行传入的值会在编辑器、触发表单、运行监控和日志里明文显示。
+									{pending?.secret_ref !== undefined &&
+										`默认值引用的密钥 ${pending.secret_ref} 会去掉。`}
+								</DialogDescription>
+							</DialogHeader>
+							<DialogFooter>
+								<Button variant="ghost" onClick={() => setConfirming(null)}>
+									保留 {TERM.secret} 标记
+								</Button>
+								<Button
+									variant="danger"
+									onClick={() => {
+										if (confirming !== null) {
+											update(confirming.index, { secret: false, secret_ref: undefined });
+										}
+										setConfirming(null);
+									}}
+								>
+									取消 {TERM.secret} 标记
+								</Button>
+							</DialogFooter>
+						</>
+					)}
 				</DialogContent>
 			</Dialog>
 		</div>
@@ -218,34 +257,24 @@ const formatDefault = (type: ParamType) => (value: unknown) =>
 	value === undefined ? "" : type === "string" ? String(value) : JSON.stringify(value);
 
 const parseDefault =
-	(type: ParamType, secret: boolean) =>
+	(type: ParamType) =>
 	(raw: string): { value: unknown } | { error: string } => {
-		const parsed = parseDefaultText(type, raw);
-		// secret 参数的默认值写成 ****** 本身：它是「已设置」的占位符，保存时会被当成沿用原值。
-		if (secret && "value" in parsed && parsed.value === SECRET_MASK) {
-			return { error: `不能是 ${SECRET_MASK}：它表示已设置的默认值` };
+		if (raw === "") return { value: undefined };
+		if (type === "string") return { value: raw };
+		if (type === "number") {
+			const n = Number(raw);
+			return raw.trim() === "" || Number.isNaN(n) ? { error: "需要数字" } : { value: n };
 		}
-		return parsed;
+		try {
+			return { value: JSON.parse(raw) };
+		} catch {
+			return { error: "不是合法的 JSON" };
+		}
 	};
-
-const parseDefaultText = (type: ParamType, raw: string): { value: unknown } | { error: string } => {
-	if (raw === "") return { value: undefined };
-	if (type === "string") return { value: raw };
-	if (type === "number") {
-		const n = Number(raw);
-		return raw.trim() === "" || Number.isNaN(n) ? { error: "需要数字" } : { value: n };
-	}
-	try {
-		return { value: JSON.parse(raw) };
-	} catch {
-		return { error: "不是合法的 JSON" };
-	}
-};
 
 /**
  * 默认值：留空表示没有默认值。和参数输入用同一个输入框（ReferenceEditor），但默认值是字面量、不能写引用，
- * 所以没有补全和引用高亮；字符串和 JSON 可以放大编辑。
- * secret 参数仍然是密码输入框（ReferenceEditor 不能打码）：默认隐藏，点眼睛图标临时显示 5 秒。
+ * 所以没有补全和引用高亮；字符串和 JSON 可以放大编辑。secret 参数不走这里（{@link SecretRefField}）。
  */
 function DefaultValue({
 	fieldKey,
@@ -257,41 +286,14 @@ function DefaultValue({
 	onChange(value: unknown): void;
 }) {
 	const errorId = useId();
-	const [revealed, setRevealed] = useState(false);
-	useEffect(() => {
-		if (!revealed) return;
-		const timer = setTimeout(() => setRevealed(false), REVEAL_MS);
-		return () => clearTimeout(timer);
-	}, [revealed]);
 	const field = useParsedField({
 		key: fieldKey,
 		value: param.default,
 		format: formatDefault(param.type),
-		parse: parseDefault(param.type, param.secret),
+		parse: parseDefault(param.type),
 		onChange,
 	});
 
-	// 已保存的 secret 默认值：读不回来，只显示「已设置」，点「替换」才重新输入（清空后输入新值，留空就是去掉默认值）。
-	if (isSecretDefaultPlaceholder(param)) {
-		return (
-			<div className="flex gap-1.5">
-				<Input
-					aria-label="默认值"
-					value="已设置"
-					readOnly
-					className="border-border-soft bg-transparent text-fg-2"
-				/>
-				<Button
-					variant="ghost"
-					size="sm"
-					aria-label={`替换 ${param.name} 的默认值`}
-					onClick={() => onChange(undefined)}
-				>
-					替换
-				</Button>
-			</div>
-		);
-	}
 	if (param.type === "boolean") {
 		return (
 			<NativeSelect
@@ -315,56 +317,30 @@ function DefaultValue({
 	return (
 		<div className="flex flex-col gap-1.25">
 			<div className="flex gap-1.5">
-				{param.secret ? (
-					<Input
-						{...control}
-						aria-label="默认值"
-						type={revealed ? "text" : "password"}
-						autoComplete="off"
-						className={param.type === "string" ? undefined : "font-mono text-xs"}
-						placeholder={placeholder}
+				<div className="min-w-0 flex-1">
+					<ReferenceEditor
+						control={control}
+						label="默认值"
 						value={field.text}
-						spellCheck={false}
-						onChange={(e) => field.change(e.target.value)}
+						choices={null}
+						placeholder={placeholder}
+						minLines={param.type === "json" ? 3 : 1}
+						onChange={field.change}
 						onBlur={field.blur}
 					/>
-				) : (
-					<div className="min-w-0 flex-1">
-						<ReferenceEditor
-							control={control}
-							label="默认值"
-							value={field.text}
-							choices={null}
-							placeholder={placeholder}
-							minLines={param.type === "json" ? 3 : 1}
-							onChange={field.change}
-							onBlur={field.blur}
-						/>
-					</div>
-				)}
-				{param.secret ? (
-					<Button
-						variant="ghost"
-						size="icon"
-						aria-label={revealed ? "隐藏默认值" : "临时显示默认值"}
-						onClick={() => setRevealed((r) => !r)}
-					>
-						{revealed ? <EyeOffIcon /> : <EyeIcon />}
-					</Button>
-				) : (
-					param.type !== "number" && (
-						<ZoomEditor
-							name={param.name}
-							label={label}
-							value={field.text}
-							choices={null}
-							placeholder={placeholder}
-							invalid={field.error !== undefined}
-							error={field.error}
-							onChange={field.change}
-							onTouch={field.blur}
-						/>
-					)
+				</div>
+				{param.type !== "number" && (
+					<ZoomEditor
+						name={param.name}
+						label={label}
+						value={field.text}
+						choices={null}
+						placeholder={placeholder}
+						invalid={field.error !== undefined}
+						error={field.error}
+						onChange={field.change}
+						onTouch={field.blur}
+					/>
 				)}
 			</div>
 			{field.error && (
@@ -372,6 +348,41 @@ function DefaultValue({
 					{field.error}
 				</p>
 			)}
+		</div>
+	);
+}
+
+/**
+ * secret 参数的默认值：引用的项目密钥名，写进 `secret_ref`；留空表示没有默认值。
+ * 有「管理」范围的人可以从项目里已有的密钥里选，其他人照管理员告诉的名字填。密钥在不在项目里，保存时由控制面提醒。
+ */
+function SecretRefField({
+	fieldKey,
+	param,
+	onChange,
+}: {
+	fieldKey: string;
+	param: Param;
+	onChange(name: string | undefined): void;
+}) {
+	const helpId = useId();
+	const canList = useCanListSecrets();
+	return (
+		<div className="flex flex-col gap-1.25">
+			<SecretNameInput
+				aria={{
+					"aria-label": "默认值引用的项目密钥",
+					"aria-describedby": helpId,
+					"data-field-key": fieldKey,
+					placeholder: "默认值引用的项目密钥（可选）",
+				}}
+				value={param.secret_ref ?? ""}
+				canList={canList}
+				onChange={(name) => onChange(name === "" ? undefined : name)}
+			/>
+			<p id={helpId} className="m-0 text-xs text-fg-3">
+				{SECRET_NAME_HELP[canList ? "manage" : "other"]}
+			</p>
 		</div>
 	);
 }

@@ -913,135 +913,186 @@ describe("sfly scenario pull / push / create / copy / rename → 控制面", () 
 			expect((await detail(id)).name).toBe("改名-空名称");
 		});
 	});
-	describe("secret 参数的默认值（#467）", () => {
+	describe("secret 参数的默认值引用项目密钥（#503）", () => {
 		const SECRET = "test-secret-value";
-		const MASK = "******";
-		/** 入口有一个 secret 参数（带默认值）和一个普通参数的文档。 */
-		const withSecret = (secret: unknown = SECRET) => ({
+		/** 入口有一个 secret 参数（默认值引用项目密钥）和一个普通参数的文档。 */
+		const withSecret = (ref = "cli-token") => ({
 			...echoDocument(),
 			nodes: [
 				{
 					...entry,
 					params: [
-						{ name: "token", type: "string", secret: true, default: secret },
+						{ name: "token", type: "string", secret: true, secret_ref: ref },
 						{ name: "region", type: "string", default: "cn-east" },
 					],
 				},
 				...echoDocument().nodes.slice(1),
 			],
 		});
+		beforeAll(async () => {
+			await api.setSecret("cli-token", SECRET);
+			await api.setSecret("cli-token-b", "test-secret-other");
+		});
 
-		it("pull 得到的文件里 secret 默认值是占位符，普通参数的默认值照旧，并提示怎么处理", async () => {
+		it("pull 得到的文件里 secret 参数是 secret_ref，没有 default 和值；普通参数的默认值照旧", async () => {
 			const id = await createScenario("secret-拉取", withSecret());
 			const file = newFile();
 			const result = await cli("scenario", "pull", id, "-o", file);
 			expect(result.code, result.stderr).toBe(0);
-			expect(result.stdout).toContain("占位符 ******");
-			expect(result.stdout).toContain("沿用");
+			expect(result.stdout + result.stderr).not.toContain(SECRET);
 			const text = await readFile(file, "utf8");
 			expect(text).not.toContain(SECRET);
+			expect(text).not.toContain("******");
 			const content = await readScenarioFile(file);
-			expect(entryOf(content.document).params).toMatchObject([
-				{ name: "token", secret: true, default: MASK },
-				{ name: "region", secret: false, default: "cn-east" },
-			]);
-			// 不含 secret 的场景没有这条提示。
-			const plain = await createScenario("secret-拉取-没有", echoDocument());
-			expect((await cli("scenario", "pull", plain, "-o", newFile())).stdout).not.toContain(
-				"占位符",
-			);
+			const [token, region] = entryOf(content.document).params;
+			expect(token).toMatchObject({ name: "token", secret: true, secret_ref: "cli-token" });
+			expect(token).not.toHaveProperty("default");
+			expect(region).toMatchObject({ name: "region", secret: false, default: "cn-east" });
 		});
 
-		it("pull 之后不改动直接 push：新版本里的默认值仍是原值，文件里写回的还是占位符", async () => {
+		it("pull 之后不改动直接 push：照常保存，没有警告，版本里仍是 secret_ref", async () => {
 			const id = await createScenario("secret-原样推送", withSecret());
 			const file = await pull(id);
 			const result = await cli("scenario", "push", file);
 			expect(result.code, result.stderr).toBe(0);
-			expect(result.stdout).not.toContain(SECRET);
-			// secret 参数写了默认值：保存时提醒（默认值会留在这个版本里）。
-			expect(result.stdout).toContain("警告");
-			expect(result.stdout).toContain("token");
-			expect(paramsOf(await storedDocument(cp, id, 2))[0]?.default).toBe(SECRET);
+			expect(result.stdout + result.stderr).not.toContain(SECRET);
+			expect(result.stdout).not.toContain("警告");
+			expect(paramsOf(await storedDocument(cp, id, 2))[0]).toMatchObject({
+				secret_ref: "cli-token",
+			});
 			expect(await readFile(file, "utf8")).not.toContain(SECRET);
 			expect((await readScenarioFile(file)).base_version).toBe(2);
-			// 接着改别的字段再 push：仍然沿用。
+			// 接着改别的字段再 push：照常保存。
 			const edited = await readScenarioFile(file);
 			edited.document.default_agent = "another";
 			await writeScenarioFile(file, edited);
 			expect((await cli("scenario", "push", file)).code).toBe(0);
-			expect(paramsOf(await storedDocument(cp, id, 3))[0]?.default).toBe(SECRET);
+			expect(paramsOf(await storedDocument(cp, id, 3))[0]).toMatchObject({
+				secret_ref: "cli-token",
+			});
 		});
 
-		it("改成新的值再 push：存的是新值，文件里写回的是占位符", async () => {
-			const id = await createScenario("secret-新值", withSecret());
+		it("把 secret_ref 改成另一个密钥再 push：存的是新的密钥名", async () => {
+			const id = await createScenario("secret-换密钥", withSecret());
 			const file = await pull(id);
 			const edited = await readScenarioFile(file);
 			const [token] = entryOf(edited.document).params;
-			if (token) token.default = "test-secret-replaced";
+			if (token) token.secret_ref = "cli-token-b";
 			await writeScenarioFile(file, edited);
 			const result = await cli("scenario", "push", file);
 			expect(result.code, result.stderr).toBe(0);
-			expect(paramsOf(await storedDocument(cp, id, 2))[0]?.default).toBe("test-secret-replaced");
-			const after = await readFile(file, "utf8");
-			expect(after).not.toContain("test-secret-replaced");
-			expect(after).toContain(MASK);
+			expect(paramsOf(await storedDocument(cp, id, 2))[0]).toMatchObject({
+				secret_ref: "cli-token-b",
+			});
 		});
 
-		it("--version 拉旧版本再 push：占位符沿用的是最新版本的值，pull 时写明", async () => {
-			const id = await createScenario("secret-旧版本", withSecret("test-secret-old"));
-			await api.saveVersion(id, withSecret("test-secret-latest"));
-			const file = newFile();
-			const pulled = await cli("scenario", "pull", id, "-o", file, "--version", "1");
-			expect(pulled.code, pulled.stderr).toBe(0);
-			expect(pulled.stdout).toContain("最新版本 2");
+		it("--version 拉旧版本再 push：以旧版本里引用的密钥为起点保存", async () => {
+			const id = await createScenario("secret-旧版本", withSecret("cli-token"));
+			await api.saveVersion(id, withSecret("cli-token-b"));
+			const file = await pull(id, "--version", "1");
+			expect((await readScenarioFile(file)).base_version).toBe(2);
 			expect((await cli("scenario", "push", file)).code).toBe(0);
-			expect(paramsOf(await storedDocument(cp, id, 3))[0]?.default).toBe("test-secret-latest");
+			expect(paramsOf(await storedDocument(cp, id, 3))[0]).toMatchObject({
+				secret_ref: "cli-token",
+			});
 		});
 
-		it("参数改了名、占位符还在：控制面拒绝，写明哪个参数，没有产生版本，文件不变", async () => {
-			const id = await createScenario("secret-改名", withSecret());
+		it("引用项目里没有的密钥：照常保存，警告写明是哪个参数", async () => {
+			const id = await createScenario("secret-没有这个密钥", withSecret());
 			const file = await pull(id);
 			const edited = await readScenarioFile(file);
 			const [token] = entryOf(edited.document).params;
-			if (token) token.name = "access_token";
+			if (token) token.secret_ref = "cli-token-missing";
+			await writeScenarioFile(file, edited);
+			const result = await cli("scenario", "push", file, "--json");
+			expect(result.code, result.stderr).toBe(0);
+			const { warnings } = JSON.parse(result.stdout) as { warnings: Array<{ code: string }> };
+			expect(warnings).toMatchObject([{ code: "secret_ref_unknown", node_id: "entry" }]);
+		});
+
+		it("secret 参数写了 default：控制面拒绝，写明哪个参数、怎么改，没有产生版本，文件不变", async () => {
+			const id = await createScenario("secret-写了默认值", withSecret());
+			const file = await pull(id);
+			const edited = await readScenarioFile(file);
+			const [token] = entryOf(edited.document).params;
+			if (token) {
+				token.secret_ref = undefined;
+				token.default = SECRET;
+			}
 			await writeScenarioFile(file, edited);
 			const before = await readFile(file, "utf8");
 			const result = await cli("scenario", "push", file);
 			expect(result.code).toBe(2);
 			expect(result.stderr).toContain("没有保存");
-			expect(result.stderr).toContain("节点 entry 的参数 access_token");
+			expect(result.stderr).toContain("节点 entry 的参数 token");
+			expect(result.stderr).toContain("secret_ref");
 			expect(result.stderr).not.toContain(SECRET);
 			expect(await readFile(file, "utf8")).toBe(before);
 			expect((await detail(id)).head_version).toBe(1);
 			const json = await cli("scenario", "push", file, "--json");
-			expect(JSON.parse(json.stderr).error.code).toBe("secret_default_placeholder");
+			expect(JSON.parse(json.stderr).error.code).toBe("secret_param_default");
 		});
 
-		it("create --from 带着占位符的文件：新场景没有上一个版本可以沿用，报错，不新建场景", async () => {
+		it("普通参数写了 secret_ref：控制面拒绝，写明怎么改", async () => {
+			const id = await createScenario("secret-普通参数引用", withSecret());
+			const file = await pull(id);
+			const edited = await readScenarioFile(file);
+			const [, region] = entryOf(edited.document).params;
+			if (region) region.secret_ref = "cli-token";
+			await writeScenarioFile(file, edited);
+			const result = await cli("scenario", "push", file);
+			expect(result.code).toBe(2);
+			expect(result.stderr).toContain("节点 entry 的参数 region");
+			expect(result.stderr).toContain("普通参数不能写 secret_ref");
+			expect((await detail(id)).head_version).toBe(1);
+		});
+
+		it("check 也翻译同一条错误；create --from 带着 secret_ref 的文件可以新建", async () => {
 			const source = await createScenario("secret-新建来源", withSecret());
 			const file = await pull(source);
-			const result = await cli("scenario", "create", "--name", "secret-新建副本", "--from", file);
-			expect(result.code).toBe(2);
-			expect(result.stderr).toContain("没有新建场景");
-			expect(result.stderr).toContain("节点 entry 的参数 token");
-			expect(result.stderr).toContain(`sfly scenario copy ${source} --name <新名称>`);
-			const listing = await cli("scenario", "list", "--json", "--search", "secret-新建副本");
-			expect(JSON.parse(listing.stdout)).toEqual([]);
-			// 写上默认值（或删掉 default）就能新建。
-			const edited = await readScenarioFile(file);
-			const [token] = entryOf(edited.document).params;
-			if (token) token.default = "test-secret-fresh";
-			await writeScenarioFile(file, edited);
 			const created = await cli("scenario", "create", "--name", "secret-新建副本", "--from", file);
 			expect(created.code, created.stderr).toBe(0);
+
+			const bad = await pull(source);
+			const edited = await readScenarioFile(bad);
+			const [token] = entryOf(edited.document).params;
+			if (token) {
+				token.secret_ref = undefined;
+				token.default = SECRET;
+			}
+			await writeScenarioFile(bad, edited);
+			const checked = await cli("scenario", "check", bad);
+			expect(checked.code).toBe(2);
+			expect(checked.stderr).toContain("节点 entry 的参数 token");
+			expect(checked.stderr).toContain("secret_ref");
+			expect(checked.stderr).not.toContain(SECRET);
 		});
 
-		it("copy：secret 默认值跟着复制，读副本仍是占位符；show 和 versions 的输出里没有原值", async () => {
+		it("create --from 的文件里 secret 参数写了 default：保存第一个版本失败，写明怎么改", async () => {
+			const source = await createScenario("secret-新建默认值来源", withSecret());
+			const file = await pull(source);
+			const edited = await readScenarioFile(file);
+			const [token] = entryOf(edited.document).params;
+			if (token) {
+				token.secret_ref = undefined;
+				token.default = SECRET;
+			}
+			await writeScenarioFile(file, edited);
+			const result = await cli("scenario", "create", "--name", "secret-新建被拒", "--from", file);
+			expect(result.code).toBe(2);
+			expect(result.stderr).toContain("保存第一个版本失败");
+			expect(result.stderr).toContain("secret_ref");
+			expect(result.stderr).not.toContain(SECRET);
+		});
+
+		it("copy：secret_ref 跟着复制；show 和 versions 的输出里没有密钥的值", async () => {
 			const source = await createScenario("secret-复制来源", withSecret());
 			const copied = await cli("scenario", "copy", source, "--name", "secret-复制副本", "--json");
 			expect(copied.code, copied.stderr).toBe(0);
 			const { id } = JSON.parse(copied.stdout) as { id: string };
-			expect(paramsOf(await storedDocument(cp, id, 1))[0]?.default).toBe(SECRET);
+			expect(paramsOf(await storedDocument(cp, id, 1))[0]).toMatchObject({
+				secret_ref: "cli-token",
+			});
 			const copyFile = await pull(id);
 			expect(await readFile(copyFile, "utf8")).not.toContain(SECRET);
 
@@ -1055,6 +1106,8 @@ describe("sfly scenario pull / push / create / copy / rename → 控制面", () 
 				expect(result.code, result.stderr).toBe(0);
 				expect(result.stdout + result.stderr, args.join(" ")).not.toContain(SECRET);
 			}
+			const shown = await cli("scenario", "show", source);
+			expect(shown.stdout).toContain("密钥 cli-token");
 		});
 	});
 

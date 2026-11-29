@@ -23,14 +23,14 @@ import { copyPresets } from "../presets/preset-store.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { sessionRefs, withSession } from "../sessions/session-ref.js";
 import type { SessionStore } from "../sessions/session-store.js";
-import { maskSecretDefaults, restoreSecretDefaults } from "./secret-defaults.js";
+import { secretParamProblems } from "./secret-defaults.js";
 import { newWarnings, versionCheck } from "./version-check.js";
 
 export type { OrchestrationView };
 
 /**
- * 一个场景版本的视图：场景文档离开存储层的唯一一处（{@link toVersionView}），secret 参数的默认值在这里打码
- * （secret-defaults.ts），所以经它的接口默认就是打码的；需要原值的地方（引擎、触发准入、预检的实际值检查）在自己的事务里读库。
+ * 一个场景版本的视图：场景文档离开存储层的唯一一处（{@link toVersionView}）。版本里没有 secret 的原值（secret 参数的默认值只能引用
+ * 项目密钥，ADR 0034）；需要密钥的值的地方（引擎、触发准入、预检的实际值检查）自己解析引用。
  */
 export interface OrchestrationVersionView {
 	id: string;
@@ -66,7 +66,7 @@ export interface VersionSummary {
  * head 是当前最新版本（还没有版本时为 null）。
  */
 export type SaveVersionResult =
-	/** `previous` 是新版本的上一个版本的文档（打码的；第一个版本没有），算会失效的运行预设要用。 */
+	/** `previous` 是新版本的上一个版本的文档（第一个版本没有），算会失效的运行预设要用。 */
 	| {
 			kind: "saved";
 			version: OrchestrationVersionView;
@@ -74,15 +74,15 @@ export type SaveVersionResult =
 	  }
 	| { kind: "not_found" }
 	| { kind: "conflict"; head: VersionSummary | null }
-	/** 文档里 secret 参数的默认值是占位符，却没有可以沿用的上一个版本的值（见 {@link restoreSecretDefaults}）。 */
-	| { kind: "secret_default_unresolved"; problems: SecretDefaultProblem[] }
+	/** 文档里 secret 参数的写法不对（secret 参数写了默认值等，见 {@link secretParamProblems}）。 */
+	| { kind: "secret_param_rejected"; problems: SecretDefaultProblem[] }
 	/** 带 `strict` 保存，这次改动新带进来了警告：没有保存，`check` 和检查的结果一样。 */
 	| { kind: "strict_rejected"; check: VersionCheckView };
 
 /**
  * 检查一份文档的结果（{@link OrchestrationStore.checkVersion}）：和保存的结果一一对应，只是不追加版本。
  * `checked` 时 `check` 是带标记的警告和差异（契约的 VersionCheckView），`document` 是保存之后会存成的文档，
- * `previous` 是最新版本的文档（还没有版本时没有），都打码。
+ * `previous` 是最新版本的文档（还没有版本时没有）。
  */
 export type CheckVersionResult =
 	| {
@@ -95,16 +95,14 @@ export type CheckVersionResult =
 
 /**
  * 保存之前对上传的文档做的处理，保存和检查共用：收下的已移除字段（空的 `sticky_notes`，ADR 0028）不存进新版本；
- * secret 参数默认值的占位符换回 `previous`（编辑起点，也就是最新版本的原始文档）里的原值（{@link restoreSecretDefaults}，
- * 沿用不了时返回问题清单）；没有坐标的节点按整理布局补上（命令行和 API 上传的节点可以不写坐标）。
+ * secret 参数的写法不对（{@link secretParamProblems}）时返回问题清单；没有坐标的节点按整理布局补上（命令行和 API 上传的节点可以不写坐标）。
  */
 export function prepareDocument(
-	previous: StoredOrchestrationDocument | undefined,
 	document: OrchestrationDocument,
 ): { document: OrchestrationDocument } | { problems: SecretDefaultProblem[] } {
-	const restored = restoreSecretDefaults(previous, withoutRemovedFields(document));
-	if ("problems" in restored) return restored;
-	return { document: fillMissingPositions(restored.document) };
+	const problems = secretParamProblems(document);
+	if (problems.length > 0) return { problems };
+	return { document: fillMissingPositions(withoutRemovedFields(document)) };
 }
 
 /** 归档的结果。`running`：还有 count 个运行中的运行，不能归档。 */
@@ -204,7 +202,7 @@ export const toVersionView = (row: VersionRow, session?: SessionRef): Orchestrat
 	author_via: row.authorVia,
 	...withSession(session),
 	created_at: row.createdAt.toISOString(),
-	document: maskSecretDefaults(row.document),
+	document: row.document,
 });
 
 /** 一个版本上记的会话（会话令牌保存的版本）：会话的 ID 和标题；不是会话保存的为 undefined。 */
@@ -467,7 +465,7 @@ export class OrchestrationStore {
 	}
 
 	/**
-	 * 这个项目里每个已保存过版本的场景的最新版本文档（统计引用与锁定用）。**原始文档，secret 参数的默认值没有打码**（名字里的 raw）：
+	 * 这个项目里每个已保存过版本的场景的最新版本文档（统计引用与锁定用）。不经 {@link toVersionView}（名字里的 raw）：
 	 * 只在控制面内部统计用，不能原样交给调用方（biome-plugins/raw-version-document.grit）。
 	 */
 	async rawHeadDocuments(project: ProjectId): Promise<StoredOrchestrationDocument[]> {
@@ -519,8 +517,7 @@ export class OrchestrationStore {
 	 * baseVersion 是编辑起点的版本号（新编排的第一个版本为 0），它必须等于当前最新版本号，
 	 * 否则不保存并返回 conflict（docs/ARCHITECTURE.md §6.4）。检查与追加在同一个行锁内完成。
 	 * 没有位置的节点（命令行、API 上传的文档可以不写坐标）保存时用整理布局补上，已有位置的节点不动。
-	 * secret 参数的默认值是占位符（读出来的文档原样存回来）时沿用上一个版本里同名参数的值（{@link restoreSecretDefaults}）：
-	 * 上一个版本就是 base_version，在冲突检查通过之后、同一个行锁内读取。
+	 * secret 参数写法不对（写了默认值等）时不保存（{@link prepareDocument}）。
 	 * `strict`：这次改动新带进来了警告时不保存（{@link versionCheck}，同一个事务里判断），返回 `strict_rejected`。
 	 */
 	async saveVersion(
@@ -546,11 +543,11 @@ export class OrchestrationStore {
 				orchestration.headVersion > 0
 					? await versionRow(tx, orchestrationId, orchestration.headVersion)
 					: undefined;
-			const prepared = prepareDocument(previous?.document, document);
+			const prepared = prepareDocument(document);
 			if ("problems" in prepared) {
-				return { kind: "secret_default_unresolved", problems: prepared.problems };
+				return { kind: "secret_param_rejected", problems: prepared.problems };
 			}
-			const masked = previous && maskSecretDefaults(previous.document);
+			const before = previous?.document;
 			if (options.strict) {
 				// 在同一个事务（同一个行锁）里检查：检查和追加之间，别的请求改不了这次判断用到的东西。
 				const check = await versionCheck(
@@ -558,16 +555,16 @@ export class OrchestrationStore {
 					orchestration.projectId,
 					actor.sessionId,
 					orchestrationId,
-					maskSecretDefaults(prepared.document),
-					masked,
-					masked ?? initialDocument(),
+					prepared.document,
+					before,
+					before ?? initialDocument(),
 				);
 				if (newWarnings(check).length > 0) return { kind: "strict_rejected", check };
 			}
 			return {
 				kind: "saved",
 				version: await this.#append(tx, orchestration, prepared.document, actor, pending),
-				previous: masked,
+				previous: before,
 			};
 		});
 		for (const announce of pending.announce) announce();
@@ -594,12 +591,12 @@ export class OrchestrationStore {
 			orchestration.headVersion > 0
 				? await versionRow(this.deps.db, orchestrationId, orchestration.headVersion)
 				: undefined;
-		const prepared = prepareDocument(previous?.document, document);
+		const prepared = prepareDocument(document);
 		if ("problems" in prepared) {
-			return { kind: "secret_default_unresolved", problems: prepared.problems };
+			return { kind: "secret_param_rejected", problems: prepared.problems };
 		}
-		const checked = maskSecretDefaults(prepared.document);
-		const masked = previous && maskSecretDefaults(previous.document);
+		const checked = prepared.document;
+		const before = previous?.document;
 		return {
 			kind: "checked",
 			check: await versionCheck(
@@ -608,11 +605,11 @@ export class OrchestrationStore {
 				session,
 				orchestrationId,
 				checked,
-				masked,
-				masked ?? initialDocument(),
+				before,
+				before ?? initialDocument(),
 			),
 			document: checked,
-			previous: masked,
+			previous: before,
 		};
 	}
 
@@ -665,7 +662,7 @@ export class OrchestrationStore {
 			const previous = await versionRow(tx, orchestrationId, orchestration.headVersion);
 			return {
 				version: await this.#append(tx, orchestration, source.document, actor, pending),
-				previous: previous && maskSecretDefaults(previous.document),
+				previous: previous?.document,
 			};
 		});
 		for (const announce of pending.announce) announce();

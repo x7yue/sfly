@@ -3,7 +3,12 @@ import type { AssignedTask } from "../../server/test/support/fake-agent.js";
 import { annotationFrame } from "./annotation-support";
 import { dock, inspector, modes, nodeCard, switchMode, withoutFollow } from "./editor-support";
 import { expect, test } from "./fixtures";
-import { MONITOR_SCENARIO, openMonitor, runningScenario } from "./monitor-scenario";
+import {
+	MONITOR_SCENARIO,
+	openMonitor,
+	runningScenario,
+	setMonitorSecret,
+} from "./monitor-scenario";
 import {
 	box,
 	createScenario,
@@ -266,6 +271,7 @@ test("画布的运行状态与运行监控之间的入口有定向的页面过�
 
 test("场景还没有运行过：运行状态模式给出提示，节点不叠加状态", async ({ page, controlPlane }) => {
 	await publishPackage(controlPlane);
+	await setMonitorSecret(controlPlane);
 	const scenarioId = await createScenario(controlPlane, "空场景", MONITOR_SCENARIO);
 	await page.goto(`/orchestrations/${scenarioId}`);
 	await expect(nodeCard(page, "fetch")).toBeVisible();

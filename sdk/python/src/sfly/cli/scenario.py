@@ -203,9 +203,11 @@ def describe(
                 "required": p["required"],
                 "secret": p["secret"],
             }
-            # secret 参数的默认值不输出；说明照常输出。
+            # secret 参数的默认值是引用的项目密钥：输出密钥名；说明照常输出。
             if "default" in p and not p["secret"]:
                 item["default"] = p["default"]
+            if p.get("secret_ref"):
+                item["secret_ref"] = p["secret_ref"]
             if p.get("description"):
                 item["description"] = p["description"]
             result.append(item)
@@ -369,6 +371,8 @@ def _params_table(params: list[dict[str, Any]]) -> str:
             found.append(f"默认 {dump_json(p['default'])}")
         if p["secret"]:
             found.append("secret")
+        if p.get("secret_ref"):
+            found.append(f"密钥 {p['secret_ref']}")
         return "，".join(found)
 
     return format_table(

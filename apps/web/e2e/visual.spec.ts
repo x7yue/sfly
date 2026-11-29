@@ -1448,7 +1448,11 @@ test.describe("编排画布", () => {
 	test("入口参数与 secret 参数", async ({ page }) => {
 		await nodeCard(page, "entry").click();
 		await idle(page);
-		await expect(page.getByRole("group", { name: "参数 api_token" })).toBeVisible();
+		const token = page.getByRole("group", { name: "参数 api_token" });
+		await expect(token).toBeVisible();
+		// secret 参数没有默认值输入框，填的是默认值引用的项目密钥名。
+		await token.getByLabel("默认值引用的项目密钥").fill("api-token");
+		await idle(page);
 		await expect(page).toHaveScreenshot("editor-entry.png");
 	});
 

@@ -8137,6 +8137,10 @@
                                     "default": false,
                                     "type": "boolean"
                                   },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "description": {
                                     "type": "string"
                                   }
@@ -8217,6 +8221,10 @@
                                   "secret": {
                                     "default": false,
                                     "type": "boolean"
+                                  },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "description": {
                                     "type": "string"
@@ -8690,6 +8698,10 @@
                                 "default": false,
                                 "type": "boolean"
                               },
+                              "secret_ref": {
+                                "type": "string",
+                                "minLength": 1
+                              },
                               "description": {
                                 "type": "string",
                                 "maxLength": 200,
@@ -8771,6 +8783,10 @@
                               "secret": {
                                 "default": false,
                                 "type": "boolean"
+                              },
+                              "secret_ref": {
+                                "type": "string",
+                                "minLength": 1
                               },
                               "description": {
                                 "type": "string",
@@ -9225,6 +9241,10 @@
                                     "default": false,
                                     "type": "boolean"
                                   },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "description": {
                                     "type": "string"
                                   }
@@ -9305,6 +9325,10 @@
                                   "secret": {
                                     "default": false,
                                     "type": "boolean"
+                                  },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "description": {
                                     "type": "string"
@@ -9847,6 +9871,10 @@
                                 "default": false,
                                 "type": "boolean"
                               },
+                              "secret_ref": {
+                                "type": "string",
+                                "minLength": 1
+                              },
                               "description": {
                                 "type": "string",
                                 "maxLength": 200,
@@ -9928,6 +9956,10 @@
                               "secret": {
                                 "default": false,
                                 "type": "boolean"
+                              },
+                              "secret_ref": {
+                                "type": "string",
+                                "minLength": 1
                               },
                               "description": {
                                 "type": "string",
@@ -11259,6 +11291,10 @@
                                     "default": false,
                                     "type": "boolean"
                                   },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "description": {
                                     "type": "string"
                                   }
@@ -11339,6 +11375,10 @@
                                   "secret": {
                                     "default": false,
                                     "type": "boolean"
+                                  },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "description": {
                                     "type": "string"
@@ -12806,6 +12846,10 @@
                                     "default": false,
                                     "type": "boolean"
                                   },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "description": {
                                     "type": "string"
                                   }
@@ -12886,6 +12930,10 @@
                                   "secret": {
                                     "default": false,
                                     "type": "boolean"
+                                  },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "description": {
                                     "type": "string"
@@ -13407,6 +13455,10 @@
                                     "default": false,
                                     "type": "boolean"
                                   },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "description": {
                                     "type": "string"
                                   }
@@ -13487,6 +13539,10 @@
                                   "secret": {
                                     "default": false,
                                     "type": "boolean"
+                                  },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "description": {
                                     "type": "string"
@@ -19061,6 +19117,9 @@
                 "secret": {
                   "type": "boolean"
                 },
+                "secret_ref": {
+                  "type": "string"
+                },
                 "description": {
                   "type": "string"
                 }
@@ -23627,35 +23686,73 @@
                 "used_by": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "kind": {
-                        "type": "string",
-                        "const": "preset"
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "preset"
+                          },
+                          "scenario_id": {
+                            "type": "string"
+                          },
+                          "scenario": {
+                            "type": "string"
+                          },
+                          "preset_id": {
+                            "type": "string"
+                          },
+                          "preset": {
+                            "type": "string"
+                          },
+                          "param": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "scenario_id",
+                          "scenario",
+                          "preset_id",
+                          "preset",
+                          "param"
+                        ]
                       },
-                      "scenario_id": {
-                        "type": "string"
-                      },
-                      "scenario": {
-                        "type": "string"
-                      },
-                      "preset_id": {
-                        "type": "string"
-                      },
-                      "preset": {
-                        "type": "string"
-                      },
-                      "param": {
-                        "type": "string"
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "version"
+                          },
+                          "scenario_id": {
+                            "type": "string"
+                          },
+                          "scenario": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "node_id": {
+                            "type": "string"
+                          },
+                          "param": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "scenario_id",
+                          "scenario",
+                          "version",
+                          "node_id",
+                          "param"
+                        ]
                       }
-                    },
-                    "required": [
-                      "kind",
-                      "scenario_id",
-                      "scenario",
-                      "preset_id",
-                      "preset",
-                      "param"
                     ]
                   }
                 }
@@ -23745,38 +23842,76 @@
           "used_by": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "const": "preset"
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "preset"
+                    },
+                    "scenario_id": {
+                      "type": "string"
+                    },
+                    "scenario": {
+                      "type": "string"
+                    },
+                    "preset_id": {
+                      "type": "string"
+                    },
+                    "preset": {
+                      "type": "string"
+                    },
+                    "param": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "scenario_id",
+                    "scenario",
+                    "preset_id",
+                    "preset",
+                    "param"
+                  ]
                 },
-                "scenario_id": {
-                  "type": "string"
-                },
-                "scenario": {
-                  "type": "string"
-                },
-                "preset_id": {
-                  "type": "string"
-                },
-                "preset": {
-                  "type": "string"
-                },
-                "param": {
-                  "type": "string"
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "version"
+                    },
+                    "scenario_id": {
+                      "type": "string"
+                    },
+                    "scenario": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "node_id": {
+                      "type": "string"
+                    },
+                    "param": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "scenario_id",
+                    "scenario",
+                    "version",
+                    "node_id",
+                    "param"
+                  ]
                 }
-              },
-              "required": [
-                "kind",
-                "scenario_id",
-                "scenario",
-                "preset_id",
-                "preset",
-                "param"
               ]
             },
-            "description": "引用它的地方，按场景名、预设名、参数名排序；还被引用时不能删除。"
+            "description": "引用它的地方：场景最新版本里的在前，再是运行预设，各按场景名排序；还被引用时不能删除。"
           }
         },
         "required": [

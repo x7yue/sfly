@@ -1804,6 +1804,8 @@ export interface ParamDeclView {
 	default?: unknown;
 	required?: boolean;
 	secret?: boolean;
+	/** secret 参数的默认值引用的项目密钥名（#503）；没有默认值时没有这个字段。值读不到，只给名字。 */
+	secret_ref?: string;
 	/** 搭场景的人写的一行说明；secret 参数的说明照常给出，只有值打码。 */
 	description?: string;
 }
@@ -1814,6 +1816,11 @@ export interface ParamDeclaration {
 	default?: unknown;
 	required: boolean;
 	secret: boolean;
+	/**
+	 * secret 参数的默认值：引用的项目密钥的名字（#503，ADR 0034），按场景所在的项目找，派发时取密钥当时的值。只能写在 secret 参数上；
+	 * secret 参数不能写 `default`，默认值只能这样给（保存时 400 `secret_param_default`）。
+	 */
+	secret_ref?: string;
 	/**
 	 * 一行说明：触发表单、子流程参数映射表单和命令行的参数表里显示。属于版本内容，和 `position` 一样；
 	 * 只用于显示，不影响执行（docs/SEMANTICS.md §2.1）。
@@ -1827,6 +1834,11 @@ export interface ParamDeclarationInput {
 	default?: unknown;
 	required?: boolean;
 	secret?: boolean;
+	/**
+	 * secret 参数的默认值：引用的项目密钥的名字（#503，ADR 0034），按场景所在的项目找，派发时取密钥当时的值。只能写在 secret 参数上；
+	 * secret 参数不能写 `default`，默认值只能这样给（保存时 400 `secret_param_default`）。
+	 */
+	secret_ref?: string;
 	/**
 	 * 一行说明：触发表单、子流程参数映射表单和命令行的参数表里显示。属于版本内容，和 `position` 一样；
 	 * 只用于显示，不影响执行（docs/SEMANTICS.md §2.1）。
@@ -3035,8 +3047,11 @@ export interface SavedVersionView {
 	warnings: DocumentWarningView[];
 }
 
-/** 引用一个密钥的地方：哪个场景的哪个运行预设的哪个参数（#503）。 */
-export interface SecretUse {
+/**
+ * 引用一个密钥的地方（#503）：哪个场景的哪个运行预设的哪个参数（`preset`），或者哪个场景最新版本里哪个入口节点上 secret 参数的默认值
+ * （`version`；旧版本里的引用不算，触发只用最新版本）。
+ */
+export type SecretUse = {
 	kind: "preset";
 	scenario_id: string;
 	/** 场景现在的名称。 */
@@ -3046,7 +3061,18 @@ export interface SecretUse {
 	preset: string;
 	/** 预设里引用它的参数名。 */
 	param: string;
-}
+} | {
+	kind: "version";
+	scenario_id: string;
+	/** 场景现在的名称。 */
+	scenario: string;
+	/** 最新版本的版本号。 */
+	version: number;
+	/** 入口节点或子流程入口节点的 ID。 */
+	node_id: string;
+	/** 默认值引用它的参数名。 */
+	param: string;
+};
 
 /** 一个项目密钥：名字、最后一次设置的时间和人、引用它的地方；不含值。 */
 export interface SecretView {
@@ -3055,7 +3081,7 @@ export interface SecretView {
 	updated_at: Timestamp;
 	/** 最后设置它的人（显示名）。 */
 	updated_by: string;
-	/** 引用它的地方，按场景名、预设名、参数名排序；还被引用时不能删除。 */
+	/** 引用它的地方：场景最新版本里的在前，再是运行预设，各按场景名排序；还被引用时不能删除。 */
 	used_by: SecretUse[];
 }
 

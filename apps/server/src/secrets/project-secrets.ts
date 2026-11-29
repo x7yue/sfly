@@ -8,8 +8,9 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Actor } from "../actor.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
-import { orchestrations, runPresets } from "../db/schema.js";
+import { orchestrations, orchestrationVersions, runPresets } from "../db/schema.js";
 import { projectSecrets } from "../db/vault-schema.js";
+import { secretRefsIn } from "../orchestrations/secret-defaults.js";
 import { presetRefs } from "../presets/preset-validity.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { open, seal } from "./seal.js";
@@ -63,13 +64,50 @@ async function usesIn(
 		)
 		.orderBy(asc(orchestrations.name), asc(runPresets.name));
 	const uses = new Map<string, SecretUse[]>();
+	const add = (secret: string, use: SecretUse) =>
+		uses.set(secret, [...(uses.get(secret) ?? []), use]);
+	// 场景最新版本里 secret 参数的默认值引用的（旧版本里的不算：触发只用最新版本）。
+	const heads = await db
+		.select({
+			document: orchestrationVersions.document,
+			scenarioId: orchestrations.id,
+			scenario: orchestrations.name,
+			version: orchestrationVersions.number,
+		})
+		.from(orchestrations)
+		.innerJoin(
+			orchestrationVersions,
+			and(
+				eq(orchestrationVersions.orchestrationId, orchestrations.id),
+				eq(orchestrationVersions.number, orchestrations.headVersion),
+			),
+		)
+		.where(
+			and(
+				eq(orchestrations.projectId, project),
+				sql`${orchestrationVersions.document} @? '$.nodes[*].params[*].secret_ref'`,
+			),
+		)
+		.orderBy(asc(orchestrations.name));
+	for (const head of heads) {
+		for (const ref of secretRefsIn(head.document)) {
+			if (name !== undefined && ref.secret !== name) continue;
+			add(ref.secret, {
+				kind: "version",
+				scenario_id: head.scenarioId,
+				scenario: head.scenario,
+				version: head.version,
+				node_id: ref.node_id,
+				param: ref.param,
+			});
+		}
+	}
 	for (const row of rows) {
 		for (const [param, secret] of Object.entries(presetRefs({ secretRefs: row.refs })).sort(
 			([a], [b]) => (a < b ? -1 : 1),
 		)) {
 			if (name !== undefined && secret !== name) continue;
-			const list = uses.get(secret) ?? [];
-			list.push({
+			add(secret, {
 				kind: "preset",
 				scenario_id: row.scenarioId,
 				scenario: row.scenario,
@@ -77,10 +115,18 @@ async function usesIn(
 				preset: row.preset,
 				param,
 			});
-			uses.set(secret, list);
 		}
 	}
 	return uses;
+}
+
+/** 项目里有的密钥名（不解密）：保存场景版本时提醒引用了不存在的密钥、预检时阻断用。 */
+export async function secretNamesIn(db: Db | Tx, project: ProjectId): Promise<Set<string>> {
+	const rows = await db
+		.select({ name: projectSecrets.name })
+		.from(projectSecrets)
+		.where(eq(projectSecrets.projectId, project));
+	return new Set(rows.map((row) => row.name));
 }
 
 export class ProjectSecrets {

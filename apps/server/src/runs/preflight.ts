@@ -15,11 +15,13 @@ import { otherVersionsInUse, versionInUseMessage } from "../engine/version-confl
 import { type BotToCheck, checkFeishuBots } from "../feishu/bot-checks.js";
 import { devNodeTypes } from "../orchestrations/dev-node-types.js";
 import { checkDocument } from "../orchestrations/document-checks.js";
+import { secretRefUnknownWarnings } from "../orchestrations/secret-defaults.js";
 import { findPackageVersion } from "../packages/package-repository.js";
 import { controlPlaneAgentProblem } from "../packages/requires-agent.js";
 import { controlPlaneSdkProblem } from "../packages/requires-sdk.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { workbenchOf } from "../projects/project-workbench.js";
+import { secretNamesIn } from "../secrets/project-secrets.js";
 import { asStoredJson } from "../util/jsonb.js";
 import { checkDevPackagesLoaded } from "./dev-package-loaded.js";
 import { knownParams, resolved, secretTexts } from "./known-params.js";
@@ -116,6 +118,14 @@ export function createPreflight(deps: {
 				message: w.message,
 				...(w.node_id ? { node_id: w.node_id } : {}),
 			}));
+		// secret 参数的默认值引用了项目里没有的密钥（#503）：保存时只提醒，触发前阻断。
+		problems.push(
+			...secretRefUnknownWarnings(doc, await secretNamesIn(db, project)).map((w) => ({
+				code: w.code,
+				message: w.message,
+				node_id: w.node_id,
+			})),
+		);
 
 		const wanted = new Map<string, string>();
 		for (const node of doc.nodes) {

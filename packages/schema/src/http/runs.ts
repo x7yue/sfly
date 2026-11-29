@@ -340,6 +340,8 @@ export const ParamDeclView = z.object({
 	default: z.unknown().optional(),
 	required: z.boolean().optional(),
 	secret: z.boolean().optional(),
+	/** secret 参数的默认值引用的项目密钥名（#503）；没有默认值时没有这个字段。值读不到，只给名字。 */
+	secret_ref: z.string().optional(),
 	/** 搭场景的人写的一行说明；secret 参数的说明照常给出，只有值打码。 */
 	description: z.string().optional(),
 });

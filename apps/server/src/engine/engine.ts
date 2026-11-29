@@ -922,8 +922,14 @@ export class Engine implements AgentSessionHandler {
 		let problem: string | undefined;
 		let params: Record<string, unknown> = {};
 		try {
-			// 不解析 secret 参数的运行（#497）的计划里，子流程 secret 参数的默认值、传给它的常量已经去掉（`#runPlan`）。
-			const mapped = resolveInputs(node.params, await this.#scope(step, run, chain, plan, index));
+			// 不解析 secret 参数的运行（#497）的计划里，子流程 secret 参数的默认值（和对密钥的引用）、传给它的常量已经去掉（`#runPlan`）。
+			// 没有传值、默认值引用项目密钥的子流程 secret 参数，这时取密钥的值（#503）。
+			const mapped = await this.deps.masking.subflowRefDefaults(
+				step,
+				run,
+				subflow.entry.params,
+				resolveInputs(node.params, await this.#scope(step, run, chain, plan, index)),
+			);
 			const filled = fillParams(subflow.entry.params, mapped);
 			if ("errors" in filled) {
 				const why = run.secretsWithheld ? `（${WITHHELD_REASON}）` : "";

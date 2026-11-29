@@ -1,6 +1,7 @@
 import { actAs } from "../../server/test/support/credentials.js";
 import { expect, test } from "./fixtures";
 import { metricPackage, openMonitor } from "./monitor-scenario";
+import { setProjectSecret } from "./run-presets-support";
 import { createScenario, publishPackage } from "./support";
 
 // 「再次运行」不预填值里含有 secret 值的普通参数（#485）：运行视图给的是打码后的值，原样预填、不改就触发，节点拿到的是掩码。
@@ -14,7 +15,7 @@ const SCENARIO = {
 			params: [
 				{ name: "region", type: "string", default: "cn-east" },
 				{ name: "url", type: "string", default: "https://example.test/" },
-				{ name: "token", type: "string", default: "s3cr3t-token", secret: true },
+				{ name: "token", type: "string", secret: true, secret_ref: "token-secret" },
 			],
 		},
 		{
@@ -40,6 +41,7 @@ test("再次运行：值里含有 secret 值的参数不预填、写明原因，
 		installedPackages: [{ name: "demo-checks", version: "1.2.0" }],
 	});
 	await publishPackage(controlPlane, metricPackage());
+	await setProjectSecret(controlPlane, "token-secret", "s3cr3t-token");
 	const scenarioId = await createScenario(controlPlane, "带令牌的地址", SCENARIO);
 	const res = await controlPlane.fetch(`/orchestrations/${scenarioId}/runs`, {
 		method: "POST",

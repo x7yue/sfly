@@ -13,11 +13,7 @@ import { ViaTag } from "#/components/via-tag";
 import { apiQuery, callApi } from "#/lib/api";
 import { MESSAGE } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
-import {
-	notifyInvalidatedPresets,
-	notifySecretDefaults,
-	splitPresetWarnings,
-} from "#/presets/invalidated-toast";
+import { notifyInvalidatedPresets, splitPresetWarnings } from "#/presets/invalidated-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -341,9 +337,8 @@ function RestoreDialog({
 			});
 			void queryClient.invalidateQueries({ queryKey: domainKey(orchestrationsApi.get) });
 			onRestored(from, saved.number);
-			const { presets, secretDefaults } = splitPresetWarnings(saved.warnings);
+			const { presets } = splitPresetWarnings(saved.warnings);
 			notifyInvalidatedPresets(presets);
-			notifySecretDefaults(secretDefaults);
 		},
 	});
 	return (

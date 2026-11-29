@@ -1,7 +1,7 @@
 // 写入时打码（#505，ADR 0029「密钥」）：引擎写进库的参数、输入、输出、错误先按运行的原值集合打码，原值留在运行的加密副本里，
 // 解析引用时从副本取回。没有标记的运行（`runs.masked_on_write`）原样写，照旧在读取时打码。
 import { InvalidReferenceError, type ResolveScope, resolveInputs } from "@sfly/orchestration";
-import type { StoredOrchestrationDocument } from "@sfly/schema";
+import type { ParamDeclaration, StoredOrchestrationDocument } from "@sfly/schema";
 import { eq } from "drizzle-orm";
 import { runs } from "../db/schema.js";
 import {
@@ -117,6 +117,40 @@ export class WriteMasking {
 
 	saveVault(step: Step, runId: string, vault: RunVault): Promise<void> {
 		return this.secrets.write(step, runId, vault);
+	}
+
+	/**
+	 * 子流程入口的 secret 参数没有传值、默认值引用项目密钥的（#503，ADR 0034）：创建子流程实例时取密钥当时的值，补进传入的参数
+	 * （之后照常补默认值、检查类型，值经 {@link chainParams} 进原值集合和副本里这个链实例的参数原值，子流程里的重试用这一份）。
+	 * 密钥已经被删掉时抛出 {@link InvalidReferenceError}，子流程的创建以配置错误失败。
+	 */
+	async subflowRefDefaults(
+		step: Step,
+		run: RunRow,
+		declarations: readonly ParamDeclaration[],
+		mapped: Record<string, unknown>,
+	): Promise<Record<string, unknown>> {
+		const refs = declarations.flatMap((d) =>
+			d.secret_ref === undefined || Object.hasOwn(mapped, d.name)
+				? []
+				: [[d.name, d.secret_ref] as const],
+		);
+		if (refs.length === 0) return mapped;
+		const found = await this.projectSecrets.values(
+			step.tx,
+			run.projectId,
+			refs.map(([, name]) => name),
+		);
+		const missing = refs.find(([, name]) => !found.has(name));
+		if (missing) {
+			throw new InvalidReferenceError(
+				`子流程参数 ${missing[0]} 的默认值引用的项目密钥 ${missing[1]} 在这个项目里没有：设好这个密钥，或者给这个参数传值`,
+			);
+		}
+		return {
+			...mapped,
+			...Object.fromEntries(refs.map(([param, name]) => [param, found.get(name)])),
+		};
 	}
 
 	/** 子流程实例的参数：它的 secret 参数的值加进原值集合，返回打码后的参数（存进链实例和异步任务节点的输入）。 */

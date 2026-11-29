@@ -72,6 +72,7 @@ import { ProjectSecrets } from "./secrets/project-secrets.js";
 import { RunSecrets } from "./secrets/run-secrets.js";
 import { RunVaults } from "./secrets/run-vault.js";
 import { openVaultKey } from "./secrets/vault-key.js";
+import { moveVersionSecrets } from "./secrets/version-secret-move.js";
 import { AssistantClient } from "./sessions/assistant-client.js";
 import { assistantSetup } from "./sessions/assistant-config.js";
 import { AssistantConnection } from "./sessions/assistant-connection.js";
@@ -327,8 +328,9 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		const vault = await openVaultKey(options.dataDir, database.db);
 		runSecrets = new RunSecrets(new RunVaults(vault));
 		projectSecrets = new ProjectSecrets({ db: database.db, clock, key: vault });
-		// 升级时把运行预设里存的 secret 值搬成项目密钥（#503），做完才开始服务。
+		// 升级时把运行预设里存的 secret 值、场景版本里 secret 参数的默认值搬成项目密钥（#503），做完才开始服务。
 		await movePresetSecrets(database.db, projectSecrets);
+		await moveVersionSecrets(database.db, projectSecrets);
 		peerTickets = await PeerTickets.open(database.db, vault, clock.now());
 		// 共享令牌登记成默认项目的旧式 Agent 凭据（ADR 0029）。
 		await registerSharedAgentToken(database.db, clock, options.agentToken);

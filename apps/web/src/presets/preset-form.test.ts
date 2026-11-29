@@ -43,12 +43,12 @@ describe("运行预设的编辑表单", () => {
 		expect(toggleParam(draft, param("steps"), false).values).not.toHaveProperty("steps");
 	});
 
-	it("勾选 secret 参数：预设里不存 secret 的值，这一行填项目密钥的名字（不把默认值或占位符填进去）", () => {
+	it("勾选 secret 参数：预设里不存 secret 的值，这一行填项目密钥的名字（不把默认值引用填进去）", () => {
 		const secret: ParamDeclView = {
 			name: "token",
 			type: "string",
 			secret: true,
-			default: "******",
+			secret_ref: "default_secret",
 		};
 		const draft = toggleParam(emptyDraft(), secret, true);
 		expect(draft.values).toEqual({});
@@ -58,7 +58,12 @@ describe("运行预设的编辑表单", () => {
 	});
 
 	it("secret 的布尔参数也只能引用密钥：没有 true / false 可选，填了密钥名就能存", () => {
-		const flag: ParamDeclView = { name: "flag", type: "boolean", secret: true, default: "******" };
+		const flag: ParamDeclView = {
+			name: "flag",
+			type: "boolean",
+			secret: true,
+			secret_ref: "default_secret",
+		};
 		let draft = toggleParam({ ...emptyDraft(), name: "p" }, flag, true);
 		expect(draft.refs).toEqual({ flag: "" });
 		expect(draftErrors(draft, [flag]).values).toEqual({ flag: NEED_NAME });

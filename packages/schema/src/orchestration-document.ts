@@ -35,6 +35,11 @@ export const ParamDeclaration = z.strictObject({
 	required: z.boolean().default(false),
 	secret: z.boolean().default(false),
 	/**
+	 * secret 参数的默认值：引用的项目密钥的名字（#503，ADR 0034），按场景所在的项目找，派发时取密钥当时的值。只能写在 secret 参数上；
+	 * secret 参数不能写 `default`，默认值只能这样给（保存时 400 `secret_param_default`）。
+	 */
+	secret_ref: z.string().min(1).optional(),
+	/**
 	 * 一行说明：触发表单、子流程参数映射表单和命令行的参数表里显示。属于版本内容，和 `position` 一样；
 	 * 只用于显示，不影响执行（docs/SEMANTICS.md §2.1）。
 	 */

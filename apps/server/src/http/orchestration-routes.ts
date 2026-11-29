@@ -31,7 +31,7 @@ export function registerOrchestrationRoutes(
 	{ db, orchestrations }: { db: Db; orchestrations: OrchestrationStore },
 ): void {
 	/**
-	 * 保存和检查共有的拒绝：编辑起点过期（409）、secret 参数默认值的占位符沿用不了（400）。检查和保存走同一段，
+	 * 保存和检查共有的拒绝：编辑起点过期（409）、secret 参数的写法不对（400，写了默认值等）。检查和保存走同一段，
 	 * 同一份请求体得到同样的错误。带 `strict` 保存时新带进来了警告：400 `strict_warnings`，details 是检查的结果。
 	 */
 	const rejectVersion = (
@@ -64,7 +64,7 @@ export function registerOrchestrationRoutes(
 		return sendError(
 			reply,
 			400,
-			"secret_default_placeholder",
+			"secret_param_default",
 			result.problems.map(describeSecretDefaultProblem).join("；"),
 			result.problems,
 		);

@@ -32,14 +32,14 @@ const PARAMS = [
 
 describe("密钥名和要搬的参数", () => {
 	it("名字是「场景名-预设名-参数」，不合规则的字符换成 _，最长 64 个字符；重名时加 -2、-3，加了序号也不超过 64", () => {
-		expect(movedSecretName("压测 A", "生产/集群", "token", new Set())).toBe(
+		expect(movedSecretName(["压测 A", "生产/集群", "token"], new Set())).toBe(
 			"压测_A-生产_集群-token",
 		);
 		const long = "长".repeat(70);
-		const first = movedSecretName(long, "p", "x", new Set());
+		const first = movedSecretName([long, "p", "x"], new Set());
 		expect([...first]).toHaveLength(64);
-		expect(movedSecretName(long, "p", "x", new Set([first]))).toBe(`${"长".repeat(62)}-2`);
-		expect(movedSecretName("s", "p", "x", new Set(["s-p-x", "s-p-x-2"]))).toBe("s-p-x-3");
+		expect(movedSecretName([long, "p", "x"], new Set([first]))).toBe(`${"长".repeat(62)}-2`);
+		expect(movedSecretName(["s", "p", "x"], new Set(["s-p-x", "s-p-x-2"]))).toBe("s-p-x-3");
 	});
 
 	it("要搬的是带标记的、现在声明为 secret 的、已不在声明里的值，按名字排序；普通参数的值不搬", () => {
