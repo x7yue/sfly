@@ -99,6 +99,9 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 			need: { outputs: [], inputs: { properties: { n: { type: "string" } }, required: ["n"] } },
 		});
 		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 4 }, { clock: cp.clock });
+		// 场景里 secret 参数的默认值引用这两个项目密钥。
+		await setSecret("default-secret", DEFAULT);
+		await setSecret("default-cfg", { on: "y" });
 	});
 	afterEach(async () => {
 		await agent.disconnect();
@@ -132,7 +135,9 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 						{
 							id: "entry",
 							kind: "entry",
-							params: [param("token", { secret: true, required: true, default: DEFAULT })],
+							params: [
+								param("token", { secret: true, required: true, secret_ref: "default-secret" }),
+							],
 						},
 						echo("a", { text: "${{ params.token }}" }),
 					],
@@ -165,7 +170,9 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 						{
 							id: "entry",
 							kind: "entry",
-							params: [param("token", { secret: true, required: true, default: DEFAULT })],
+							params: [
+								param("token", { secret: true, required: true, secret_ref: "default-secret" }),
+							],
 						},
 						echo("a", { text: "${{ params.token }}" }),
 					],
@@ -202,8 +209,8 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 							id: "entry",
 							kind: "entry",
 							params: [
-								param("token", { secret: true, required: true, default: DEFAULT }),
-								param("extra", { secret: true, default: DEFAULT }),
+								param("token", { secret: true, required: true, secret_ref: "default-secret" }),
+								param("extra", { secret: true, secret_ref: "default-secret" }),
 							],
 						},
 						echo("a", { text: "${{ params.token }}" }),
@@ -263,7 +270,7 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 						{
 							id: "entry",
 							kind: "entry",
-							params: [param("opt", { secret: true, default: DEFAULT })],
+							params: [param("opt", { secret: true, secret_ref: "default-secret" })],
 						},
 						{
 							id: "c",
@@ -350,7 +357,7 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 							name: "S",
 							params: [
 								param("k", { secret: true }),
-								param("d", { secret: true, default: DEFAULT }),
+								param("d", { secret: true, secret_ref: "default-secret" }),
 							],
 						},
 						echo("s1", { text: "${{ params.k }}", other: "${{ params.d }}" }),
@@ -366,7 +373,9 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 			.map((w) => w.message);
 		expect(nulls).toEqual([
 			expect.stringContaining("子流程 S（sub） 的 secret 参数 k 由异步任务节点 x 传的值"),
-			expect.stringContaining("子流程 S（sub） 的 secret 参数 d 由它自己的默认值提供"),
+			expect.stringContaining(
+				"子流程 S（sub） 的 secret 参数 d 由它自己的默认值（引用项目密钥 default-secret）提供",
+			),
 		]);
 		for (const message of nulls) expect(message).toContain("节点拿到 null");
 		await json(await trigger(sessionToken, optional), 201);
@@ -383,7 +392,7 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 						{
 							id: "entry",
 							kind: "entry",
-							params: [param("token", { secret: true, default: DEFAULT })],
+							params: [param("token", { secret: true, secret_ref: "default-secret" })],
 						},
 						{ ...echo("a", { text: "${{ params.token }}" }), retries: 1 },
 						spawn("x", { k: CONSTANT }),
@@ -427,7 +436,9 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 						{
 							id: "entry",
 							kind: "entry",
-							params: [param("token", { secret: true, required: true, default: DEFAULT })],
+							params: [
+								param("token", { secret: true, required: true, secret_ref: "default-secret" }),
+							],
 						},
 						echo("a", { text: "${{ params.token }}" }),
 					],
@@ -811,7 +822,7 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 							id: "entry",
 							kind: "entry",
 							params: [
-								param("cfg", { type: "json", secret: true, default: { on: "y" } }),
+								param("cfg", { type: "json", secret: true, secret_ref: "default-cfg" }),
 								param("opts", { type: "json", secret: true }),
 							],
 						},

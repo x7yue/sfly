@@ -4,7 +4,7 @@ import { createScenario, publishPackage } from "./support";
 
 /**
  * 编排画布测试用的场景：主链 entry → fetch(http_check) → dispatch(异步任务) → ping，
- * dispatch 调度子流程 sub_entry → sub_ping。入口参数 biz_date（必填）、api_token（secret，有默认值）。
+ * dispatch 调度子流程 sub_entry → sub_ping。入口参数 biz_date（必填）、api_token（secret，没有默认值：默认值只能引用项目密钥，用到的用例自己先设密钥）。
  */
 export const editorDocument = {
 	default_agent: "agent-linux",
@@ -15,7 +15,7 @@ export const editorDocument = {
 			position: { x: 0, y: 0 },
 			params: [
 				{ name: "biz_date", type: "string", required: true },
-				{ name: "api_token", type: "string", secret: true, default: "s3cr3t" },
+				{ name: "api_token", type: "string", secret: true },
 			],
 		},
 		{

@@ -126,7 +126,7 @@ test("检查清单里 secret 参数太大的一行按当前的选择显示：没
 }) => {
 	await connectAgent({ name: "agent-a" });
 	await publishPackage(controlPlane);
-	// api_token 有默认值（超限）；三个预设：把 api_token 引用成超限的密钥、引用成不超限的密钥、只固定主机（secret 值和默认值一样）
+	// api_token 的默认值引用项目密钥 default-token（值超限）；三个预设：把 api_token 引用成超限的密钥、引用成不超限的密钥、只固定主机（secret 值和默认值一样）
 	const document = {
 		...PARAM_SCENARIO,
 		nodes: PARAM_SCENARIO.nodes.map((node) =>
@@ -134,12 +134,13 @@ test("检查清单里 secret 参数太大的一行按当前的选择显示：没
 				? {
 						...node,
 						params: (node.params as Array<Record<string, unknown>>).map((p) =>
-							p.name === "api_token" ? { ...p, required: false, default: "tok-default-value" } : p,
+							p.name === "api_token" ? { ...p, required: false, secret_ref: "default-token" } : p,
 						),
 					}
 				: node,
 		),
 	};
+	await setProjectSecret(controlPlane, "default-token", "tok-default-value");
 	const id = await createScenario(controlPlane, "巡检", document);
 	await setProjectSecret(controlPlane, "big-token", "tok-preset-value");
 	await setProjectSecret(controlPlane, "small-token", "ab");

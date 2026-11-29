@@ -51,7 +51,11 @@ export function registerSecretRoutes(
 			return sendError(reply, 404, "not_found", "这个项目里没有这个密钥");
 		}
 		const where = result.usedBy
-			.map((use) => `场景「${use.scenario}」的运行预设「${use.preset}」的参数 ${use.param}`)
+			.map((use) =>
+				use.kind === "preset"
+					? `场景「${use.scenario}」的运行预设「${use.preset}」的参数 ${use.param}`
+					: `场景「${use.scenario}」最新版本（第 ${use.version} 版）里节点 ${use.node_id} 的参数 ${use.param} 的默认值`,
+			)
 			.join("；");
 		return sendError(
 			reply,

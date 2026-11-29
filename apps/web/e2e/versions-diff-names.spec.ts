@@ -8,9 +8,23 @@ import { createScenario, publishPackage } from "./support";
 const named = (id: string, name: string) => (n: { id: string }) =>
 	n.id === id ? { ...n, display_name: name } : n;
 
+// 第一个版本里 api_token 的默认值引用项目密钥 api_token（项目里没有这个密钥也能保存，只是警告）。
 const first = {
 	...editorDocument,
-	nodes: editorDocument.nodes.map(named("fetch", "拉取快照")).map(named("sub_ping", "子流程探测")),
+	nodes: editorDocument.nodes
+		.map(named("fetch", "拉取快照"))
+		.map(named("sub_ping", "子流程探测"))
+		.map((n) =>
+			n.id === "entry"
+				? {
+						...n,
+						params: [
+							{ name: "biz_date", type: "string", required: true },
+							{ name: "api_token", type: "string", secret: true, secret_ref: "api_token" },
+						],
+					}
+				: n,
+		),
 };
 
 const second = {
@@ -67,8 +81,8 @@ test("版本对比：新增、删除、改动的节点写显示名称和节点 I
 	await expect(diff).toContainText("拉取快照 v2（fetch）（包节点）");
 	await expect(diff).toContainText("显示名称 拉取快照 → 拉取快照 v2");
 
-	// 只去掉了 secret 参数的默认值、只给另一个参数加了说明：各写一个字段，不把整条声明划掉再写一遍。
-	await expect(diff).toContainText("参数 api_token 的默认值 ******（删除）");
+	// 只去掉了 secret 参数默认值引用的密钥、只给另一个参数加了说明：各写一个字段，不把整条声明划掉再写一遍。
+	await expect(diff).toContainText("参数 api_token 的默认值引用的密钥 api_token（删除）");
 	await expect(diff).toContainText("参数 biz_date 的说明 业务日期（新增）");
 	await expect(diff).not.toContainText("string · 必填");
 	await expect(diff).not.toContainText("string · 可选");
