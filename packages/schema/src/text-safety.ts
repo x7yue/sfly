@@ -174,6 +174,16 @@ export function nameProblem(text: string): NameProblem | undefined {
 	return undefined;
 }
 
+/**
+ * 按名字放进请求路径的名字（Agent、飞书机器人、项目密钥，#791）不能是 `.` 或 `..`：路径里的这两段会被浏览器和 HTTP 客户端
+ * 规范化掉（`/agents/../credentials` 变成别的路径），按名字定位不到它。
+ */
+export const isDotSegment = (name: string): boolean => name === "." || name === "..";
+
+/** {@link isDotSegment} 的说明：`what` 是「Agent 的名称」这样的主语。 */
+export const dotSegmentMessage = (what: string): string =>
+	`${what}不能是 . 或 ..（放进请求路径会被改写成别的路径）`;
+
 /** 「第几个字符」怎么数，跟在每一条说出位置的报错后面（带零宽连接符的表情会算成好几个字符）。 */
 const POSITION_NOTE = "（第几个字符按码位数，从去掉首尾空白之后的第一个算起）";
 

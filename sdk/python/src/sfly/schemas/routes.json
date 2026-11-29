@@ -2667,6 +2667,11 @@
         {
           "part": "params",
           "path": "name",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Agent 的名称不能是 . 或 ..（放进请求路径会被改写成别的路径）"
+        },
+        {
+          "part": "params",
+          "path": "name",
           "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Agent 的名称不能超过 64 个字符"
         }
       ]
@@ -5027,6 +5032,11 @@
           "part": "body",
           "path": "webhook_url",
           "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Webhook 地址必须是 http 或 https 地址"
+        },
+        {
+          "part": "body",
+          "path": "name",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：名称不能是 . 或 ..（放进请求路径会被改写成别的路径）"
         }
       ]
     },
@@ -14684,6 +14694,11 @@
         },
         {
           "part": "body",
+          "path": "run_notification.bot",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：名称不能是 . 或 ..（放进请求路径会被改写成别的路径）"
+        },
+        {
+          "part": "body",
           "path": "run_notification",
           "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：没有要修改的运行通知设置"
         },
@@ -17502,6 +17517,11 @@
           "part": "body",
           "path": "agent",
           "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Agent 的名称里不能有控制字符（换行、转义序列等）、双向文字的控制字符和零宽空格这类看不见的字符；零宽连接符、零宽不连字符和变体选择符只能紧跟在一个看得见的字符后面；要有至少一个看得见的字符"
+        },
+        {
+          "part": "body",
+          "path": "agent",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Agent 的名称不能是 . 或 ..（放进请求路径会被改写成别的路径）"
         },
         {
           "part": "body",
