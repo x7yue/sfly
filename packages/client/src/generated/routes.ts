@@ -264,13 +264,13 @@ export interface Api {
 		/**
 		 * `POST /projects/:project/feishu-bots`
 		 *
-		 * 登记一个飞书机器人（201）。名称已被占用 409 `name_taken`。
+		 * 登记一个飞书机器人（201）。这个项目里已有同名的机器人时 409 `name_taken`（别的项目里有同名的不影响）。
 		 */
 		create: Endpoint<
 			{
 				params: ProjectParams;
 				body: {
-					/** 机器人名称：全局唯一，创建后不能改。 */
+					/** 机器人名称：在项目内唯一（别的项目里可以有同名的），创建后不能改。 */
 					name: FeishuBotName;
 					/** 飞书自定义机器人的 Webhook 地址（相当于一个凭据，响应里是打码的）。 */
 					webhook_url: FeishuWebhookUrl;

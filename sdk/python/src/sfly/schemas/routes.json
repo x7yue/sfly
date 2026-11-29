@@ -4941,7 +4941,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "机器人名称：全局唯一，创建后不能改。"
+            "description": "机器人名称：在项目内唯一（别的项目里可以有同名的），创建后不能改。"
           },
           "webhook_url": {
             "type": "string",
