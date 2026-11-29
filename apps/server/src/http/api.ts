@@ -63,7 +63,7 @@ import { sendError } from "./errors.js";
 import { registerFeishuBotRoutes } from "./feishu-bot-routes.js";
 import { registerLogRoutes } from "./log-routes.js";
 import { registerMetricRoutes } from "./metric-routes.js";
-import { createMovedRouteMatcher, movedRouteMessage } from "./moved-routes.js";
+import { registerMovedRoutes } from "./moved-routes.js";
 import { registerOrchestrationRoutes } from "./orchestration-routes.js";
 import { registerPackageRoutes } from "./packages-routes.js";
 import { registerPresetRoutes } from "./preset-routes.js";
@@ -157,7 +157,7 @@ export interface HttpApiDeps {
  * 路径参数（解码之后，UTF-16 码元数）的长度上限：Agent 名称最长 {@link AGENT_NAME_MAX_LENGTH} 个字符，补充平面的字符
  * （emoji）一个算两个码元，所以是它的两倍；Fastify 默认的 100 放不下 64 个 emoji 的名称。
  */
-export const MAX_PATH_PARAM_LENGTH = AGENT_NAME_MAX_LENGTH * 2;
+const MAX_PATH_PARAM_LENGTH = AGENT_NAME_MAX_LENGTH * 2;
 
 const FILE_RESPONSE_HEADERS = [
 	"content-type",
@@ -280,6 +280,9 @@ export function buildHttpApi({
 	});
 	if (webApp) registerWebApp(app, webApp);
 	registerCors(app, { origins: corsOrigins });
+	// #488 搬走的旧路径（上一版的命令行和 API 客户端还在用）：真实的路由，只回 404 route_moved，说明新路径和怎么升级。
+	// 注册在入口页回退和跨域的全局钩子之后、契约的守卫之后（守卫只对清单里带标记的这几条开例外）。
+	registerMovedRoutes(app, publicConfig.version);
 	// SSE 推送（docs/ARCHITECTURE.md：运行状态、日志），用法见 src/sse/sse.ts。
 	const sse = registerSse(app, {
 		clock,
@@ -312,21 +315,10 @@ export function buildHttpApi({
 		done();
 	});
 
-	// #488 搬走的旧路径（上一版的命令行和 API 客户端还在用）：说明新路径和怎么升级，不是一句没头没尾的 not found。
-	// 会不会命中旧路径按旧路由的结果算（`moved-routes.ts`），路由器的选项和这里一样。
-	const movedRoutes = createMovedRouteMatcher({ maxParamLength: MAX_PATH_PARAM_LENGTH });
-	app.addHook("onClose", () => movedRoutes.close());
 	// Fastify 自身产生的错误（未知路由、请求体过大、JSON 解析失败等）也用统一的错误格式。
-	app.setNotFoundHandler(async (request, reply) => {
-		const moved = await movedRoutes.match(request.method, request.url);
-		if (moved) {
-			return sendError(reply, 404, "route_moved", movedRouteMessage(moved, publicConfig.version), {
-				method: moved.method,
-				path: moved.template,
-			});
-		}
-		return sendError(reply, 404, "not_found", `route ${request.method} ${request.url} not found`);
-	});
+	app.setNotFoundHandler((request, reply) =>
+		sendError(reply, 404, "not_found", `route ${request.method} ${request.url} not found`),
+	);
 	app.setErrorHandler((error: FastifyError, request, reply) => {
 		// 路由在出错之前为文件设好的头不属于错误响应（流式下载时文件打开或读到一半出错：路由已经按那个文件设了头）：内容类型、长度、
 		// 下载文件名，和节点包归档的哈希（`x-sfly-sha256`，那个读不出来的文件的哈希）。错误是 JSON，不是那个文件；内容类型留着的话错误体
