@@ -667,7 +667,7 @@ test.describe("谁看得到这些按钮", () => {
 			await connectAgent({ name: "agent-a", agentVersion: "1.2.3" });
 			await page.goto("/agents");
 			await expect(page).toHaveURL(/\/login\?/);
-			expect(new URL(page.url()).searchParams.get("redirect")).toBe("/agents");
+			expect(new URL(page.url()).searchParams.get("redirect")).toBe("/p/default/agents");
 			await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
 			await expect(rack(page, "agent-a")).toHaveCount(0);
 			await expect(page.getByRole("button", { name: "为新 Agent 签发凭据" })).toHaveCount(0);

@@ -392,7 +392,10 @@ test("场景没设关注项：显示执行中节点的主指标，并给出「�
 	await expect(page.getByRole("heading", { name: "执行中节点的主指标", level: 2 })).toBeVisible();
 	await expect(page.getByText("场景没有设置关注项")).toBeVisible();
 	const setting = page.getByRole("link", { name: "设置关注项" });
-	await expect(setting).toHaveAttribute("href", `/orchestrations/${scenarioId}?settings=focus`);
+	await expect(setting).toHaveAttribute(
+		"href",
+		`/p/default/orchestrations/${scenarioId}?settings=focus`,
+	);
 
 	// 执行中的 verify（第 2 次尝试）和 probe 各一项；主指标 level 是瞬时值，写最近一个点。verify 的第 2 次尝试是第 9 秒
 	// （上海时间 08:00:09）开始的重试，10 分钟以内算异常（#351），读数写原因、排在前面。

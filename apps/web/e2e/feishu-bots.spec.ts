@@ -318,7 +318,7 @@ test("删除前列出引用这个机器人的场景：每个场景可以点开�
 	await expect(used.getByRole("listitem")).toHaveCount(1);
 	await expect(used.getByRole("link", { name: "订单压测" })).toHaveAttribute(
 		"href",
-		`/orchestrations/${scenario}`,
+		`/p/default/orchestrations/${scenario}`,
 	);
 	await expect(used).toContainText("节点 start 的输入 bot、节点 end 的输入 bot");
 	await expect(dialog).toContainText("删除后这些节点的输入选的机器人不存在");
