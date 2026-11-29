@@ -98,6 +98,7 @@ class FakeControlPlane:
         self.calls: list[tuple[str, str]] = []
         # 每个请求带的凭据：（方法、路径、cookie、sec-fetch-site）。
         self.seen: list[tuple[str, str, str | None, str | None]] = []
+        self.created: list[Any] = []
         self.stopped = threading.Event()
         self.closing = threading.Event()
         self.streams = 0
@@ -159,7 +160,8 @@ class FakeControlPlane:
                 if self._unauthorized():
                     return
                 if self.path == "/projects/default/sessions":
-                    assert json.loads(body or "{}") == {"text": "写一个节点"}
+                    owner.created.append(json.loads(body or "{}"))
+                    assert owner.created[-1]["text"] == "写一个节点"
                     if mode == "create-503":
                         return self._json(503, {"code": "assistant_unavailable"})
                     if mode == "create-500-model-unavailable":
@@ -350,6 +352,7 @@ def drive(
     tmp_path: Path,
     max_seconds: float = 10,
     client: Callable[[str], Client] | None = None,
+    grants: dict[str, Any] | None = None,
     **codes: Any,
 ) -> dict[str, Any]:
     cp = FakeControlPlane(mode, **codes)
@@ -363,12 +366,14 @@ def drive(
             max_seconds,
             tmp_path,
             said.append,
+            grants,
         )
         record["took"] = time.monotonic() - started
     finally:
         cp.close()
     record["calls"] = cp.calls
     record["seen"] = cp.seen
+    record["created"] = cp.created
     record["said"] = said
     # 不论怎么结束：都写了 platform.json、说了 done。
     assert json.loads((tmp_path / "platform.json").read_text())["problems"] == record["problems"]
@@ -423,6 +428,15 @@ def test_ok_checks_first_waits_for_turn_end_and_ends_the_session(tmp_path: Path)
         "turn_end",
     ]
     assert classify_platform(record) is None
+
+
+def test_the_session_is_created_with_the_grants_only_when_given(tmp_path: Path) -> None:
+    """题目要改事先建好的场景时，建会话带上勾选（#495）；没给就只有题目的那句话。"""
+    grants = {"scenarios": ["0c9d6b0a-2f4e-4a53-9e6b-7d1f3a5c8e22"]}
+    record = drive("ok", tmp_path / "granted", grants=grants)
+    assert record["created"] == [{"text": "写一个节点", "grants": grants}]
+    record = drive("ok", tmp_path / "plain")
+    assert record["created"] == [{"text": "写一个节点"}]
 
 
 def test_precheck_failure_is_an_environment_fault_and_creates_nothing(tmp_path: Path) -> None:

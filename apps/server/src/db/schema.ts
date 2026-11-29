@@ -179,7 +179,12 @@ export const agents = pgTable(
 		 */
 		lastAuthKind: text("last_auth_kind").$type<AgentAuthKind>(),
 	},
-	(t) => [check("agents_last_auth_kind", sql`${t.lastAuthKind} in ('none', 'shared', 'agent')`)],
+	(t) => [
+		check("agents_last_auth_kind", sql`${t.lastAuthKind} in ('none', 'shared', 'agent')`),
+		// 给会话的勾选（`session_agents`）的组合外键当目标：勾选的 Agent 和会话在同一个项目里（#495）。`name` 已经是主键，
+		// 这条约束只为了让外键有可引用的唯一组合。
+		unique("agents_name_project").on(t.name, t.projectId),
+	],
 );
 
 /**
@@ -188,19 +193,26 @@ export const agents = pgTable(
  * `last_delivery_*` 是最近一次投递（每发一次请求记一次，重试也算，丢弃不算）的控制面时间、是否送达和失败的原因（中文），
  * 管理页显示它；记在机器人上，不随投递记录的保留期清理。
  */
-export const feishuBots = pgTable("feishu_bots", {
-	name: text("name").primaryKey(),
-	/** 所属项目（ADR 0029）；名字仍然全局唯一，第二步改成项目内唯一（#502）。 */
-	projectId: text("project_id")
-		.$type<ProjectId>()
-		.notNull()
-		.references(() => projects.id),
-	webhookUrl: text("webhook_url").notNull(),
-	createdAt: timestamptz("created_at").notNull(),
-	lastDeliveryAt: timestamptz("last_delivery_at"),
-	lastDeliveryOk: boolean("last_delivery_ok"),
-	lastDeliveryError: text("last_delivery_error"),
-});
+export const feishuBots = pgTable(
+	"feishu_bots",
+	{
+		name: text("name").primaryKey(),
+		/** 所属项目（ADR 0029）；名字仍然全局唯一，第二步改成项目内唯一（#502）。 */
+		projectId: text("project_id")
+			.$type<ProjectId>()
+			.notNull()
+			.references(() => projects.id),
+		webhookUrl: text("webhook_url").notNull(),
+		createdAt: timestamptz("created_at").notNull(),
+		lastDeliveryAt: timestamptz("last_delivery_at"),
+		lastDeliveryOk: boolean("last_delivery_ok"),
+		lastDeliveryError: text("last_delivery_error"),
+	},
+	(t) => [
+		// 给会话的勾选（`session_feishu_bots`）的组合外键当目标：勾选的机器人和会话在同一个项目里（#495）。
+		unique("feishu_bots_name_project").on(t.name, t.projectId),
+	],
+);
 
 /**
  * 关注项最后一次修改的记录（`orchestrations.focus_edit`）：谁、什么时候（控制面时间，ISO 8601）、一句话说明，
@@ -259,10 +271,17 @@ export const orchestrations = pgTable(
 		focusItems: jsonb("focus_items").$type<FocusItemInput[]>().notNull().default([]),
 		/** 关注项最后一次修改；从没改过时为空。 */
 		focusEdit: jsonb("focus_edit").$type<StoredFocusEdit>(),
+		/**
+		 * 建这个场景的会话（#495）：会话令牌新建或复制出来的场景记下它，依据是请求带的会话令牌。会话能改、能归档自己建的场景
+		 * （不用勾选），场景列表按它筛选（技能找「这个会话的联调副本」）。不是会话建的为空；会话删除时置空。
+		 */
+		sessionId: uuid("session_id").references(() => sessions.id, { onDelete: "set null" }),
 	},
 	(t) => [
 		// 给 `runs` 的组合外键（运行的项目恒等于它的场景的项目）当目标；`id` 已经是主键，这条约束只为了让外键有可引用的唯一组合。
 		unique("orchestrations_id_project").on(t.id, t.projectId),
+		// 按会话找它建的场景（场景列表的 `session_id` 筛选），删会话时数据库也按它找要置空的行。
+		index("orchestrations_session").on(t.sessionId).where(sql`${t.sessionId} is not null`),
 		// 运行通知的触发条件只有这两个值（#446 去掉了 always）：库里不能有认不出的值，运行结束时就不会读到它。
 		check(
 			"orchestrations_run_notify_trigger",
@@ -1013,6 +1032,88 @@ export const sessionEvents = pgTable(
 		index("session_events_turn_end")
 			.on(t.sessionId, t.seq.desc())
 			.where(sql`${t.type} = 'turn_end'`),
+	],
+);
+
+/**
+ * 会话的勾选（#495）：这个会话可以改的场景、可以用的 Agent、可以发消息的飞书机器人，各一张小表。都带 `project_id`，
+ * 用组合外键保证勾选的东西和会话在同一个项目里（数据库这一层就挡住跨项目）；会话删除时一起删。发起人建会话时写、之后只有发起人能改
+ * （`PUT /sessions/:id/grants`，整份替换，会话结束后不能改：表里就是结束那一刻的勾选）。
+ * 不放进一张「种类 + 文字目标」的通用表：那样没有外键，跨项目和悬空的引用全靠代码。
+ *
+ * 场景的勾选：会话令牌能改这些场景（加上它自己建的，`orchestrations.session_id`），访问检查按它判断。场景不物理删除。
+ */
+export const sessionScenarios = pgTable(
+	"session_scenarios",
+	{
+		sessionId: uuid("session_id").notNull(),
+		projectId: text("project_id").$type<ProjectId>().notNull(),
+		orchestrationId: uuid("orchestration_id").notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.sessionId, t.orchestrationId] }),
+		foreignKey({
+			name: "session_scenarios_session_fk",
+			columns: [t.sessionId, t.projectId],
+			foreignColumns: [sessions.id, sessions.projectId],
+		}).onDelete("cascade"),
+		foreignKey({
+			name: "session_scenarios_orchestration_fk",
+			columns: [t.orchestrationId, t.projectId],
+			foreignColumns: [orchestrations.id, orchestrations.projectId],
+		}),
+		// 「谁正在改这个场景」（场景视图的 `editing_sessions`）按场景找勾选了它的会话。
+		index("session_scenarios_orchestration").on(t.orchestrationId),
+	],
+);
+
+/** 会话勾选的 Agent（#495）：触发准入只用这些（后续的任务接上）。Agent 删除时勾选跟着没。 */
+export const sessionAgents = pgTable(
+	"session_agents",
+	{
+		sessionId: uuid("session_id").notNull(),
+		projectId: text("project_id").$type<ProjectId>().notNull(),
+		agentName: text("agent_name").notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.sessionId, t.agentName] }),
+		foreignKey({
+			name: "session_agents_session_fk",
+			columns: [t.sessionId, t.projectId],
+			foreignColumns: [sessions.id, sessions.projectId],
+		}).onDelete("cascade"),
+		foreignKey({
+			name: "session_agents_agent_fk",
+			columns: [t.agentName, t.projectId],
+			foreignColumns: [agents.name, agents.projectId],
+		}).onDelete("cascade"),
+		// 删 Agent 时数据库按它找要一起删的勾选。
+		index("session_agents_agent").on(t.agentName),
+	],
+);
+
+/** 会话勾选的飞书机器人（#495）：会话触发的运行只往这些机器人发消息（后续的任务接上）。机器人删除时勾选跟着没。 */
+export const sessionFeishuBots = pgTable(
+	"session_feishu_bots",
+	{
+		sessionId: uuid("session_id").notNull(),
+		projectId: text("project_id").$type<ProjectId>().notNull(),
+		botName: text("bot_name").notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.sessionId, t.botName] }),
+		foreignKey({
+			name: "session_feishu_bots_session_fk",
+			columns: [t.sessionId, t.projectId],
+			foreignColumns: [sessions.id, sessions.projectId],
+		}).onDelete("cascade"),
+		foreignKey({
+			name: "session_feishu_bots_bot_fk",
+			columns: [t.botName, t.projectId],
+			foreignColumns: [feishuBots.name, feishuBots.projectId],
+		}).onDelete("cascade"),
+		// 删机器人时数据库按它找要一起删的勾选。
+		index("session_feishu_bots_bot").on(t.botName),
 	],
 );
 

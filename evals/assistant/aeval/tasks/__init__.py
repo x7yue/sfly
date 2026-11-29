@@ -67,6 +67,15 @@ class Task:
     # 只在平台臂上跑（要平台的会话，例如会话构建，#795）：run 的 a、b 臂跳过它，
     # 判分自检经平台臂跑参考答案。
     platform_only = False
+    # 建会话时勾选的场景（名字）：会话令牌只能改它自己建的和勾选了的场景（#495），
+    # 题目要助手改一个事先建好的场景时，平台臂建会话要把它勾上，和用户在会话页勾选一样。
+    granted_scenarios: tuple[str, ...] = ()
+
+    def session_grants(self, stack: Stack) -> dict[str, list[str]]:
+        """建会话时的勾选（`POST /projects/:project/sessions` 的 `grants`）；没有要勾的是空的。"""
+        if not self.granted_scenarios:
+            return {}
+        return {"scenarios": [scenario_id(stack, name) for name in self.granted_scenarios]}
 
     def prompt(self) -> str:
         return self.file(f"{self.id}/prompt.md").read_text().strip()
@@ -294,7 +303,7 @@ def document_warnings(stack: Stack, scenario: str) -> list[dict[str, Any]]:
     stack.sfly("scenario", "copy", scenario, "--name", probe)
     dev(stack, f"sfly scenario pull {shlex.quote(probe)} -o /tmp/aeval-warn.json >/dev/null")
     data = sfly_json(stack, "scenario", "push", "/tmp/aeval-warn.json")
-    stack.sfly("api", "POST", f"/orchestrations/{_scenario_id(stack, probe)}/archive")
+    stack.sfly("api", "POST", f"/orchestrations/{scenario_id(stack, probe)}/archive")
     # 直接取键：push --json 哪天不再带 warnings 时这里报错，而不是让这条检查永远通过。
     warnings = data["warnings"]
     if not isinstance(warnings, list):
@@ -302,7 +311,7 @@ def document_warnings(stack: Stack, scenario: str) -> list[dict[str, Any]]:
     return warnings
 
 
-def _scenario_id(stack: Stack, name: str) -> str:
+def scenario_id(stack: Stack, name: str) -> str:
     for item in sfly_json(stack, "scenario", "list", "--search", name):
         if item.get("name") == name:
             return str(item["id"])
