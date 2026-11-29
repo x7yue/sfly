@@ -1,8 +1,8 @@
 import type { FeishuBotView, FeishuTestResult } from "@sfly/schema";
-import { and, asc, count, eq, isNull, or } from "drizzle-orm";
+import { and, asc, count, eq } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
-import { feishuBots, feishuMessages, runs } from "../db/schema.js";
+import { feishuBots, feishuMessages } from "../db/schema.js";
 import type { TaskLogs } from "../logs/task-logs.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { discardNote, logDiscards } from "./discards.js";
@@ -73,8 +73,8 @@ const toBot = (key: Buffer, row: FeishuBotRow): FeishuBot => ({
 });
 
 /**
- * 飞书机器人的存取。名称是主键：全局唯一，不能修改（第二步改成项目内唯一，#502）。每个机器人属于一个项目（ADR 0029）：
- * 列表和按名字取、新建、改、删都要传项目，别的项目的机器人和不存在一样。
+ * 飞书机器人的存取。每个机器人属于一个项目（ADR 0029），名字项目内唯一、不能修改（#502）：列表和按名字取、新建、改、删
+ * 都要传项目，别的项目的机器人和不存在一样，两个项目可以各有一个同名的机器人。
  */
 export class FeishuBots {
 	constructor(
@@ -109,40 +109,12 @@ export class FeishuBots {
 		return row && toBot(this.deps.key, row);
 	}
 
-	/**
-	 * 投递用：发送队列里的消息只记机器人的名字，项目是发起它的运行所在的项目（`project`；没有运行的消息是机器人自己
-	 * 的项目发的，不给）。给了项目时别的项目的机器人和不存在一样，消息不会发给它的 Webhook。
-	 * 发送队列改成「项目 + 机器人名字」之后（#502）去掉按名字取。
-	 */
-	async getForDelivery(name: string, project?: ProjectId): Promise<FeishuBot | undefined> {
-		const [row] = await this.deps.db
-			.select()
-			.from(feishuBots)
-			.where(
-				and(
-					eq(feishuBots.name, name),
-					...(project === undefined ? [] : [eq(feishuBots.projectId, project)]),
-				),
-			);
-		return row && toBot(this.deps.key, row);
-	}
-
-	/**
-	 * 这个项目里每个机器人还在排队的消息条数（没有排队消息的机器人不在里面）。消息属于发起它的运行所在的项目（和投递时
-	 * 按哪个项目找机器人是同一个规则，`getForDelivery`）；没有运行的消息是机器人自己的项目发的，算在这个名字上。
-	 * 别的项目里同名的旧机器人留下的消息不算进来：投递时它们会被丢弃，不会发给这个机器人。
-	 */
+	/** 这个项目里每个机器人还在排队的消息条数（没有排队消息的机器人不在里面）；消息记着发给哪个项目的机器人（#502）。 */
 	async backlogs(project: ProjectId): Promise<Map<string, number>> {
 		const rows = await this.deps.db
 			.select({ bot: feishuMessages.botName, queued: count() })
 			.from(feishuMessages)
-			.leftJoin(runs, eq(runs.id, feishuMessages.runId))
-			.where(
-				and(
-					eq(feishuMessages.status, "queued"),
-					or(isNull(feishuMessages.runId), eq(runs.projectId, project)),
-				),
-			)
+			.where(and(eq(feishuMessages.projectId, project), eq(feishuMessages.status, "queued")))
 			.groupBy(feishuMessages.botName);
 		return new Map(rows.map((row) => [row.bot, row.queued]));
 	}
@@ -152,7 +124,7 @@ export class FeishuBots {
 		return (await this.backlogs(project)).get(name) ?? 0;
 	}
 
-	/** 在这个项目里登记机器人；名字已被占用（第一步：不论哪个项目里占用的）时返回 name_taken。 */
+	/** 在这个项目里登记机器人；这个项目里已有同名的机器人时返回 name_taken（别的项目里有同名的不影响，#502）。 */
 	async create(
 		project: ProjectId,
 		name: string,
@@ -207,7 +179,13 @@ export class FeishuBots {
 					nextAttemptAt: null,
 					finishedAt: this.deps.clock.now(),
 				})
-				.where(and(eq(feishuMessages.botName, name), eq(feishuMessages.status, "queued")))
+				.where(
+					and(
+						eq(feishuMessages.projectId, project),
+						eq(feishuMessages.botName, name),
+						eq(feishuMessages.status, "queued"),
+					),
+				)
 				.returning({ taskId: feishuMessages.taskId });
 		});
 		if (discarded === undefined) return false;

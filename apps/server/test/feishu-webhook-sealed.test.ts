@@ -158,7 +158,7 @@ describe("飞书机器人的 Webhook 地址加密存放", () => {
 		).toThrow(/飞书机器人 legacy 的 Webhook 地址还没有加密/);
 	});
 
-	it("项目甲的密文挪到项目乙的机器人上：列表和测试消息都报错，不发出请求；项目乙原来的地址不会被换成项目甲的", async () => {
+	it("两个项目各有一个同名的机器人：项目甲的密文挪到项目乙那一行上，列表和测试消息都报错，不发出请求；项目甲的照常", async () => {
 		const accounts = new TestAccounts(cp.database.url);
 		try {
 			await accounts.project("alpha");
@@ -167,20 +167,20 @@ describe("飞书机器人的 Webhook 地址加密存放", () => {
 		}
 		await api.createFeishuBot("ops", feishu.webhookUrl("fake-hook-default-41aa"));
 		const created = await api.post("/projects/alpha/feishu-bots", {
-			name: "ops-alpha",
+			name: "ops",
 			webhook_url: feishu.webhookUrl("fake-hook-alpha-6b0e"),
 		});
 		expect(created.status, await created.clone().text()).toBe(201);
 		await query(
-			`update feishu_bots set webhook_sealed = (select webhook_sealed from feishu_bots where name = 'ops')
-			where name = 'ops-alpha'`,
+			`update feishu_bots set webhook_sealed = (
+				select webhook_sealed from feishu_bots where name = 'ops' and project_id = 'default')
+			where name = 'ops' and project_id = 'alpha'`,
 		);
 		const sent = feishu.requests.length;
-		const test = await api.postEmpty("/projects/alpha/feishu-bots/ops-alpha/test");
+		const test = await api.postEmpty("/projects/alpha/feishu-bots/ops/test");
 		expect(test.status).toBe(500);
 		expect((await api.get("/projects/alpha/feishu-bots")).status).toBe(500);
 		expect(feishu.requests.length).toBe(sent);
-		// 项目甲的机器人照常。
 		await sendTest("ops");
 		expect(feishu.requests.at(-1)?.path).toContain("fake-hook-default-41aa");
 	});
