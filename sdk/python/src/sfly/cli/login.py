@@ -23,7 +23,6 @@
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import getpass
 import os
 import socket
@@ -124,8 +123,10 @@ def _interactive() -> bool:
 
 
 def _ask(prompt: str) -> str:
+    """在终端里问一句：提问写到 stderr（stdout 只放结果，`--json` 时是 JSON）。"""
+    print(prompt, end="", file=sys.stderr, flush=True)
     try:
-        return input(prompt).strip()
+        return input().strip()
     except EOFError:
         return ""
 
@@ -213,14 +214,21 @@ def _login(args: argparse.Namespace, out: Output) -> int:
             )
         except (CliError, OSError):
             pass
-    # 记下一个项目（新令牌已经存好、旧的已经吊销：这一步失败或者被打断不影响登录）。
-    project, projects = choose_at_login(
-        Client(url, token=issued["token"]),
-        previous.project if previous else None,
-        _ask_project if _interactive() and not args.password_stdin else None,
-    )
-    if project is not None:
-        credentials.save(url, dataclasses.replace(stored, project=project))
+    # 记下一个项目：可选的一步，新令牌已经存好、旧的已经吊销，这一步失败不影响登录，只说明没记下。
+    project: str | None = None
+    projects: list[dict[str, Any]] | None = None
+    unrecorded: str | None = None
+    try:
+        project, projects = choose_at_login(
+            Client(url, token=issued["token"]),
+            previous.project if previous else None,
+            _ask_project if _interactive() and not args.password_stdin else None,
+        )
+        # 只改项目这一项，而且只在本机这一条还是这次的登录时改（选的时候可能被登出、换了登录）。
+        if project is not None and not credentials.set_project(url, issued["id"], project):
+            project, unrecorded = None, "选项目期间本机这台控制面的登录变了（登出了或换了登录）"
+    except (CliError, OSError) as error:
+        project, unrecorded = None, str(error.message if isinstance(error, CliError) else error)
     summary["project"] = project
     expires = issued["expires_at"] or "不过期"
     text = (
@@ -232,6 +240,11 @@ def _login(args: argparse.Namespace, out: Output) -> int:
             f"\n命令默认用项目 {project}"
             "（sfly project list 看能进的项目，sfly project use <项目> 换）"
         )
+    elif unrecorded is not None:
+        text += (
+            f"\n没有记下项目（{unrecorded}）：登录照常有效，命令先用 default；"
+            "可以 sfly project use <项目> 记一个"
+        )
     elif projects == []:
         text += f"\n{NO_PROJECT}"
     out.emit(summary, text)
@@ -239,25 +252,23 @@ def _login(args: argparse.Namespace, out: Output) -> int:
 
 
 def _ask_project(projects: list[dict[str, Any]], default: str) -> str:
-    """在终端里问命令默认用哪个项目：输入序号或项目标识，直接回车是 `default`。"""
+    """在终端里问命令默认用哪个项目：输入项目标识（不收序号：标识本身可以是数字，序号会和它混），
+    直接回车是 `default`。列表和提问都写到 stderr，不混进 stdout（`--json` 的输出）。"""
     ids = [p["id"] for p in projects]
-    print("你能进几个项目：", file=sys.stderr)
-    for index, project in enumerate(projects, 1):
+    print("你能进这些项目：", file=sys.stderr)
+    for project in projects:
         print(
-            f"  {index}. {printable(project['id'])}  {printable(project['display_name'])}"
+            f"  {printable(project['id'])}  {printable(str(project.get('display_name', '')))}"
             f"（{role_label(project)}）",
             file=sys.stderr,
         )
     while True:
-        answer = _ask(f"命令默认用哪个项目？输入序号或项目标识 [{default}]：")
+        answer = _ask(f"命令默认用哪个项目？输入项目标识，直接回车是 {default}：")
         if not answer:
             return default
-        if answer.isdigit() and 1 <= int(answer) <= len(ids):
-            chosen: str = ids[int(answer) - 1]
-            return chosen
         if answer in ids:
             return answer
-        print(f"没有 {printable(answer)}：输入列表里的序号或项目标识", file=sys.stderr)
+        print(f"没有 {printable(answer)}：输入上面列出的项目标识", file=sys.stderr)
 
 
 def _issue(client: Client, body: dict[str, Any], *, retry_suffix: bool) -> dict[str, Any]:

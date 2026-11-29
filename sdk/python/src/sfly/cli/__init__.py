@@ -305,7 +305,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_publish.add_argument(
         "--project",
         help="发布到哪个项目：公共项目写 public（标准节点包放在这里，只有平台管理员能发布）；"
-        "不写时是 $SFLY_PROJECT，没设置时是默认项目 default",
+        "不写时是 $SFLY_PROJECT，其次 sfly login 时记下的项目，都没有时是默认项目 default",
     )
     p_publish.add_argument(
         "--session-build",

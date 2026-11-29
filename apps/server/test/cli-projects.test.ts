@@ -47,15 +47,12 @@ describe("命令行用哪个项目", () => {
 	it("sfly project list 列出我能进的项目和角色，标出现在用的", async () => {
 		const result = await run(["project", "list", "--json"], { SFLY_PROJECT: "alpha" });
 		expect(result.code, result.stderr).toBe(0);
-		const listed = JSON.parse(result.stdout) as {
-			projects: { id: string; role: string }[];
-			current: { project: string; from: string };
-		};
-		expect(listed.projects.map((p) => [p.id, p.role])).toEqual([
-			["alpha", "read_only"],
-			["default", "editor"],
+		const listed = JSON.parse(result.stdout) as { id: string; role: string; current: boolean }[];
+		expect(listed.map((p) => [p.id, p.role, p.current])).toEqual([
+			["alpha", "read_only", true],
+			["default", "editor", false],
 		]);
-		expect(listed.current).toEqual({ project: "alpha", from: "env" });
+		expect(result.stderr).toContain("环境变量 SFLY_PROJECT");
 		const text = await run(["project", "list"]);
 		expect(text.stdout).toMatch(/^\*\s+default/m);
 		expect(text.stdout).toContain("只读");
