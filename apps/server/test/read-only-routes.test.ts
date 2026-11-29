@@ -985,6 +985,27 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 		),
 	);
 	if (registered.status !== 201) throw new Error(`register build: ${await registered.text()}`);
+	// 会话的勾选（#495）：会话视图里的勾选、场景视图里「谁正在改它」都有内容。
+	const grants = new pg.Client({ connectionString: cp.database.url });
+	await grants.connect();
+	try {
+		for (const id of [checked, rich]) {
+			await grants.query(
+				"insert into session_scenarios (session_id, project_id, orchestration_id) values ($1, 'default', $2)",
+				[sessionId, id],
+			);
+		}
+		await grants.query(
+			"insert into session_agents (session_id, project_id, agent_name) values ($1, 'default', 'agent-a')",
+			[sessionId],
+		);
+		await grants.query(
+			"insert into session_feishu_bots (session_id, project_id, bot_name) values ($1, 'default', $2)",
+			[sessionId, bot.name],
+		);
+	} finally {
+		await grants.end();
+	}
 	const docs = await api.getJson<{ pages: Array<{ slug: string }> }>("/docs");
 	const fixture = async (
 		scenarioId: string,

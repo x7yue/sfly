@@ -417,9 +417,18 @@ def platform_record(platform: dict[str, Any], summary: dict[str, Any]) -> dict[s
     }
 
 
-def driver_argv(mirror: str, prompt: str, run_dir: str, budget: float) -> list[str]:
+def driver_argv(
+    mirror: str,
+    prompt: str,
+    run_dir: str,
+    budget: float,
+    grants: dict[str, list[str]] | None = None,
+) -> list[str]:
     """宿主机起会话驱动的命令（在镜像站容器里）。管理员密码**不在参数里**：`-e 名字` 只写名字，
-    值在运行这条命令的进程的环境里（`driver_env`），`ps` 看得到的参数里没有它。"""
+    值在运行这条命令的进程的环境里（`driver_env`），`ps` 看得到的参数里没有它。
+    `grants` 是建会话时的勾选（`Task.session_grants`，场景 ID，不是秘密），
+    没有就不带 `--grants`。"""
+    extra = ["--grants", json.dumps(grants, ensure_ascii=False)] if grants else []
     return [
         "docker",
         "exec",
@@ -436,6 +445,7 @@ def driver_argv(mirror: str, prompt: str, run_dir: str, budget: float) -> list[s
         str(budget),
         "--out",
         run_dir,
+        *extra,
     ]
 
 
@@ -490,13 +500,18 @@ def _popen_driver(argv: list[str], env: dict[str, str] | None = None) -> subproc
 
 
 def run_session_driver(
-    stack: Stack, mirror: str, prompt: str, run_dir: str, end_driver: Callable[[], None]
+    stack: Stack,
+    mirror: str,
+    prompt: str,
+    run_dir: str,
+    end_driver: Callable[[], None],
+    grants: dict[str, list[str]] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """在镜像站容器里跑这一次的会话驱动：命令（`driver_argv`，参数里没有密码）、管理员密码（`driver_env`，
     放在 `docker exec` 进程的环境里）、总时限都在这里定下来。"""
     budget = driver_budget()
     return run_driver(
-        driver_argv(mirror, prompt, run_dir, budget),
+        driver_argv(mirror, prompt, run_dir, budget, grants),
         budget + DRIVER_STOP_WAIT_SECONDS + HOST_SLACK_SECONDS,
         end_driver,
         env=driver_env(stack),
@@ -577,7 +592,9 @@ def run_platform_session(
     driver_env(stack)
     sampler = PeakSampler(stack.assistant_container)
     try:
-        platform, log = run_session_driver(stack, mirror, prompt, run_dir, end_driver)
+        platform, log = run_session_driver(
+            stack, mirror, prompt, run_dir, end_driver, task.session_grants(stack)
+        )
     finally:
         memory = sampler.stop()
     host_seconds = time.monotonic() - started

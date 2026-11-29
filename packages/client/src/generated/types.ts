@@ -547,8 +547,18 @@ export interface CopiedOrchestrationView {
 	created_at: Timestamp;
 	/** 归档时间；没有归档时为 null。 */
 	archived_at: Timestamp | null;
+	/**
+	 * 建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；
+	 * 命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。
+	 */
+	session_id: string | null;
 	/** 运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。 */
 	run_notification: RunNotificationSettings;
+	/**
+	 * 正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。
+	 * 由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。
+	 */
+	editing_sessions: SessionRef[];
 	/** 关注项，按作者设定的顺序；每项带它在最新版本里的状态。场景列表不带这个字段。 */
 	focus_items: FocusItemView[];
 	/** 关注项最后一次修改；从没改过（也没有复制过关注项）时为 null。 */
@@ -578,11 +588,12 @@ export interface CountOnlyPeriod {
 }
 
 /**
- * `POST /projects/:project/sessions`：新建会话，`text` 是它的第一句话，作为第一轮；`use_project_secrets` 是
- * 「联调时可以使用项目密钥」（#497，不写是 false）。
+ * `POST /projects/:project/sessions`：新建会话，`text` 是它的第一句话，作为第一轮；`grants` 是勾选（`SessionGrantsInput`），
+ * 和建会话在同一个事务里写下，核对不过时什么都不建；`use_project_secrets` 是「联调时可以使用项目密钥」（#497，不写是 false）。
  */
 export interface CreateSessionBody {
 	text: SessionMessageText;
+	grants?: SessionGrantsInput;
 	use_project_secrets?: boolean;
 }
 
@@ -1259,6 +1270,8 @@ export interface ListOrchestrationsQuery {
 	agent?: string;
 	/** true：只看已归档的场景；默认只列出没有归档的。 */
 	archived?: string;
+	/** 只列这个会话建的场景（会话令牌新建或复制出来的，#495）。 */
+	session_id?: string;
 }
 
 /** 实时推送的一批行（`GET /tasks/:id/logs/events` 的 `logs` 事件）；offset 是第一行的字节偏移。 */
@@ -1611,6 +1624,8 @@ export interface OrchestrationHeadView {
 	author: string | null;
 	/** 经哪个 AI 编程助手保存；没有版本或没有经助手时为 null。 */
 	author_via: string | null;
+	/** 最新版本经哪个会话保存（会话令牌保存的，#495）；没有版本、不是会话保存的没有这个字段。 */
+	session?: SessionRef;
 	created_at: Timestamp | null;
 	document: StoredOrchestrationDocument;
 }
@@ -1642,6 +1657,11 @@ export interface OrchestrationSummary {
 	created_at: Timestamp;
 	/** 归档时间；没有归档时为 null。 */
 	archived_at: Timestamp | null;
+	/**
+	 * 建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；
+	 * 命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。
+	 */
+	session_id: string | null;
 	/** 运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。 */
 	run_notification: RunNotificationSettings;
 	/** 最近一次保存版本的时间；没有版本时为新建时间。 */
@@ -1681,8 +1701,18 @@ export interface OrchestrationView {
 	created_at: Timestamp;
 	/** 归档时间；没有归档时为 null。 */
 	archived_at: Timestamp | null;
+	/**
+	 * 建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；
+	 * 命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。
+	 */
+	session_id: string | null;
 	/** 运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。 */
 	run_notification: RunNotificationSettings;
+	/**
+	 * 正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。
+	 * 由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。
+	 */
+	editing_sessions: SessionRef[];
 	/** 关注项，按作者设定的顺序；每项带它在最新版本里的状态。场景列表不带这个字段。 */
 	focus_items: FocusItemView[];
 	/** 关注项最后一次修改；从没改过（也没有复制过关注项）时为 null。 */
@@ -3136,6 +3166,8 @@ export interface SessionDetailResponse {
 	project: string;
 	readiness: Readiness;
 	waiting_for: WaitingFor | null;
+	/** 会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。 */
+	grants: SessionGrantsView;
 	events: PersistedSessionEvent[];
 	has_more: boolean;
 }
@@ -3146,6 +3178,37 @@ export interface SessionDetailResponse {
  */
 export interface SessionEventsQuery {
 	after?: number;
+}
+
+/**
+ * 会话的勾选（#495）：这个会话可以改的场景（ID）、可以用的 Agent、可以发消息的飞书机器人（名字）。`PUT /sessions/:id/grants`
+ * 的请求体：整份替换，三类都要给（空数组即不勾选这一类）。同一类里重复的只算一次。
+ *
+ * 写进勾选时核对：每一项都在会话的项目里（不在的和不存在一样，404 `not_found`，`details` 按类列出找不到的，不透露别的项目里
+ * 有没有）；改的人此刻有对应的范围（勾场景要「编辑」，勾 Agent、机器人要「运行」，没有 403 `forbidden`）。
+ * 这一步（#495 第 1 部分）按勾选收窄的是会话令牌对场景的写；Agent 和机器人的勾选先记下，触发准入和入队判断在后续的任务里接上。
+ */
+export interface SessionGrants {
+	scenarios: string[];
+	agents: string[];
+	feishu_bots: string[];
+}
+
+/** 新建会话时的勾选（`SessionGrants`）：每一类都可以不写，不写等于不勾选这一类。 */
+export interface SessionGrantsInput {
+	scenarios?: string[];
+	agents?: string[];
+	feishu_bots?: string[];
+}
+
+/** 会话视图里的勾选（`SessionGrants`）：场景带 ID 和名字。 */
+export interface SessionGrantsView {
+	scenarios: {
+		id: string;
+		name: string;
+	}[];
+	agents: string[];
+	feishu_bots: string[];
 }
 
 /** 会话 ID：UUID。助手服务拿它给 pi 的会话文件命名，所以协议里就限定成 UUID，不会带出路径。 */
@@ -3232,6 +3295,8 @@ export interface SessionView {
 	project: string;
 	readiness: Readiness;
 	waiting_for: WaitingFor | null;
+	/** 会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。 */
+	grants: SessionGrantsView;
 }
 
 /**

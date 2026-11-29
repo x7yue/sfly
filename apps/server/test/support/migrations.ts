@@ -157,7 +157,7 @@ const STARTUP_TABLES: StartupStub[] = [
 	{
 		// 运行预设引用的项目密钥：启动时找还没把 secret 值搬成项目密钥的预设（`secrets/preset-secret-move.ts`，#503）。
 		// 有 `run_presets` 的目录补一列（默认 `{}`：没有要搬的），更早的目录补一张只有这两列的表。
-		migration: "0055_preset_secret_refs",
+		migration: "0056_preset_secret_refs",
 		stubbed: `select coalesce(obj_description(to_regclass('public.run_presets'), 'pg_class') = '${STUB_MARK}'
 			or col_description(to_regclass('public.run_presets'),
 				(select attnum from pg_attribute where attrelid = to_regclass('public.run_presets') and attname = 'secret_refs'))

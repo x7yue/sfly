@@ -199,12 +199,22 @@ export const OrchestrationBase = z.object({
 	created_at: Timestamp,
 	/** 归档时间；没有归档时为 null。 */
 	archived_at: Timestamp.nullable(),
+	/**
+	 * 建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；
+	 * 命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。
+	 */
+	session_id: z.uuid().nullable(),
 	/** 运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。 */
 	run_notification: RunNotificationSettings,
 });
 
 export const OrchestrationView = z.object({
 	...OrchestrationBase.shape,
+	/**
+	 * 正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。
+	 * 由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。
+	 */
+	editing_sessions: z.array(SessionRef),
 	/** 关注项，按作者设定的顺序；每项带它在最新版本里的状态。场景列表不带这个字段。 */
 	focus_items: z.array(FocusItemView),
 	/** 关注项最后一次修改；从没改过（也没有复制过关注项）时为 null。 */
@@ -219,6 +229,8 @@ export const OrchestrationHeadView = z.object({
 	author: z.string().nullable(),
 	/** 经哪个 AI 编程助手保存；没有版本或没有经助手时为 null。 */
 	author_via: z.string().nullable(),
+	/** 最新版本经哪个会话保存（会话令牌保存的，#495）；没有版本、不是会话保存的没有这个字段。 */
+	session: SessionRef.optional(),
 	created_at: Timestamp.nullable(),
 	document: StoredOrchestrationDocument,
 });
@@ -470,14 +482,19 @@ export const ListOrchestrationsQuery = z.object({
 	agent: z.string().min(1).optional(),
 	/** true：只看已归档的场景；默认只列出没有归档的。 */
 	archived: z.stringbool().optional(),
+	/** 只列这个会话建的场景（会话令牌新建或复制出来的，#495）。 */
+	session_id: z.uuid().optional(),
 });
 
 export const orchestrationsApi = {
-	/** 场景列表，按新建时间从新到旧；archived_count 是已归档场景的总数（不受其他筛选影响）。 */
+	/**
+	 * 场景列表，按新建时间从新到旧；archived_count 是已归档场景的总数（不受其他筛选影响）。`session_id` 只列这个会话建的场景
+	 * （技能找「这个会话的联调副本」用）。
+	 */
 	list: endpoint({
 		method: "GET",
 		path: "/projects/:project/orchestrations",
-		summary: "列出场景，可按名称、状态、Agent 筛选",
+		summary: "列出场景，可按名称、状态、Agent、建它的会话筛选",
 		effect: "read",
 		resource: { kind: "scenario", target: "collection" },
 		client: true,
@@ -732,7 +749,10 @@ export const orchestrationsApi = {
 		params: VersionParams,
 		response: SavedVersionView,
 	}),
-	/** 新建场景（自带入口节点：还没有版本时编辑起点是只含入口节点的初始文档）。 */
+	/**
+	 * 新建场景（自带入口节点：还没有版本时编辑起点是只含入口节点的初始文档）。会话令牌新建的场景属于这个会话（#495）：
+	 * 会话能改它、能归档它，场景列表可以按 `session_id` 找到它。
+	 */
 	create: endpoint({
 		method: "POST",
 		path: "/projects/:project/orchestrations",
@@ -811,7 +831,7 @@ export const orchestrationsApi = {
 	 * 复制场景并取新名字：说明、运行通知设置、运行预设（包括 secret 的值）和关注项（包括已经失效的）一起复制，
 	 * 源场景最新版本的内容作为第 1 版。有关注项时，副本的关注项最后修改记为复制的人，说明写「复制自「源场景名」」。
 	 * 联调副本也走这个接口。第 1 版是原样复制，不过保存时的检查（升级前保存的版本里超限的超时、排队超时照样复制，#576），
-	 * 响应的 `warnings` 是第 1 版的警告，和保存、恢复版本的响应同一套。
+	 * 响应的 `warnings` 是第 1 版的警告，和保存、恢复版本的响应同一套。会话令牌复制出来的副本属于这个会话（#495），和新建的一样。
 	 */
 	copy: endpoint({
 		method: "POST",
