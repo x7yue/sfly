@@ -118,6 +118,7 @@ export const ACCOUNT_ROUTES = {
 	"POST /users/:id/disable": "platform_admin",
 	"POST /users/:id/enable": "platform_admin",
 	"POST /users/:id/password": "platform_admin",
+	"GET /admin/secret-migration": "platform_admin",
 	"GET /account/tokens": "login_or_personal",
 	// 列出我能进的项目（#499）：控制台的项目切换和命令行的 `sfly project list` 用。
 	"GET /projects": "login_or_personal",

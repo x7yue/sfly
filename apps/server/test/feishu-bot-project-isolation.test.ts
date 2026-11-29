@@ -8,9 +8,13 @@
 //   都不会发给别的项目的地址、不会回写到别的机器人上）；
 // - 管理接口按名字操作别的项目的机器人，和不存在的整份响应相同。
 // 真实控制面和数据库，假的飞书 Webhook 服务；请求都发在默认项目的路径下，别的项目的资源用库里的一条 `update` 造出来。
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { openWebhookUrl, sealWebhookUrl } from "../src/feishu/webhook-vault.js";
 import type { ProjectId } from "../src/projects/project-id.js";
+import { VAULT_KEY_FILE } from "../src/secrets/vault-key.js";
 import { ApiClient } from "./support/api-client.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
@@ -61,8 +65,31 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 	let entries = 0;
 	/** 每个跑任务的测试自己的 Agent：别的测试留在 runner 上没取走的任务不会混进来。 */
 	const entryAgent = () => connect(`iso-${++entries}`);
-	const moveBot = (name: string, project: string) =>
-		sql.query("update feishu_bots set project_id = $2 where name = $1", [name, project]);
+	/** 用接口在项目 alpha 里登记机器人。 */
+	const createInAlpha = async (name: string, url: string) => {
+		const res = await api.post("/projects/alpha/feishu-bots", { name, webhook_url: url });
+		expect(res.status, await res.clone().text()).toBe(201);
+	};
+	/**
+	 * 机器人换到别的项目：接口做不到，只有升级时的迁移（给已有的机器人记上项目，ADR 0029）会这样。那些迁移都在启动时把地址加密
+	 * 之前做完，所以这里照启动时的样子，按新的项目重新加密（附加数据是「项目 + 名字」，#503）。
+	 */
+	const moveBot = async (name: string, project: string) => {
+		const key = await readFile(join(cp.dataDir, VAULT_KEY_FILE));
+		const [row] = (
+			await sql.query("select project_id, webhook_sealed from feishu_bots where name = $1", [name])
+		).rows as Array<{ project_id: string; webhook_sealed: Buffer }>;
+		const url = openWebhookUrl(key, {
+			projectId: row?.project_id ?? "",
+			name,
+			webhookSealed: row?.webhook_sealed ?? null,
+		});
+		await sql.query("update feishu_bots set project_id = $2, webhook_sealed = $3 where name = $1", [
+			name,
+			project,
+			sealWebhookUrl(key, project, name, url),
+		]);
+	};
 	const requestsTo = (token: string) =>
 		feishu.requests.filter((r) => r.path === `/open-apis/bot/v2/hook/${token}`);
 	const clock = () => cp.clock as ManualClock;
@@ -161,8 +188,7 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 			expect(res.status, name).toBe(201);
 		}
 		await api.createFeishuBot("ops", feishu.webhookUrl(OWN));
-		await api.createFeishuBot(FOREIGN_BOT, feishu.webhookUrl(FOREIGN));
-		await moveBot(FOREIGN_BOT, "alpha");
+		await createInAlpha(FOREIGN_BOT, feishu.webhookUrl(FOREIGN));
 		await connect("runner");
 	});
 	afterAll(async () => {
@@ -246,8 +272,7 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 	});
 
 	it("队首是别的项目的运行发来的消息（记着退避到 30 秒以后、尝试过 2 次）：不挡住同名机器人自己项目的消息，丢弃不占限速的名额", async () => {
-		await api.createFeishuBot("ops-beta", feishu.webhookUrl(BETA));
-		await moveBot("ops-beta", "alpha");
+		await createInAlpha("ops-beta", feishu.webhookUrl(BETA));
 		const defaultRun = await fakeRun("default");
 		const alphaRun = await fakeRun("alpha");
 		// 30 秒：在退避上限（60 秒）以内。超过上限的 next_attempt_at 会被当作时钟往回跳过、立即到期（isRetryDue）。
@@ -335,8 +360,7 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 	it("机器人删除后同名的在别的项目重新登记，原项目的运行留下的消息（并发入队漏掉的）：只丢弃它，新机器人自己的消息照常发，原地址和新地址都收不到它", async () => {
 		await api.createFeishuBot("ops-re", feishu.webhookUrl(RE_OLD));
 		expect((await api.delete("/projects/default/feishu-bots/ops-re")).status).toBe(204);
-		await api.createFeishuBot("ops-re", feishu.webhookUrl(RE_NEW));
-		await moveBot("ops-re", "alpha");
+		await createInAlpha("ops-re", feishu.webhookUrl(RE_NEW));
 		const defaultRun = await fakeRun("default");
 		const alphaRun = await fakeRun("alpha");
 		const orphan = await enqueue("ops-re", defaultRun, "原项目留下的");
@@ -352,8 +376,7 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 	it("积压条数按消息所属的项目算：同名的旧机器人留在原项目的消息不算进新机器人的列表和单个响应；没有运行的消息算在回填的项目上", async () => {
 		await api.createFeishuBot("ops-count", feishu.webhookUrl("count-old"));
 		expect((await api.delete("/projects/default/feishu-bots/ops-count")).status).toBe(204);
-		await api.createFeishuBot("ops-count", feishu.webhookUrl("count-new"));
-		await moveBot("ops-count", "alpha");
+		await createInAlpha("ops-count", feishu.webhookUrl("count-new"));
 		// 消息都还在排队：下一次尝试排在 50 秒之后（控制面时钟是手动的，这个测试里不走），发送器不会动它们。
 		// 不能排得更远：超过最长的退避间隔（60 秒）会被当成时钟往回跳，马上重试（delivery-policy.ts 的 isRetryDue）。
 		const later = { nextAttemptAt: new Date(clock().now().getTime() + 50_000) };
@@ -385,8 +408,7 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 		const seq = await enqueue("ops-race", defaultRun, "在途的消息");
 		await eventually(async () => expect(requestsTo(RACE_OLD).length).toBe(1));
 		expect((await api.delete("/projects/default/feishu-bots/ops-race")).status).toBe(204);
-		await api.createFeishuBot("ops-race", feishu.webhookUrl(RACE_NEW));
-		await moveBot("ops-race", "alpha");
+		await createInAlpha("ops-race", feishu.webhookUrl(RACE_NEW));
 		await new Promise((r) => setTimeout(r, 3500));
 		const m = await message(seq);
 		const bot = await lastDelivery("ops-race");

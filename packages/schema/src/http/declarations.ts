@@ -78,6 +78,10 @@ export const PATH_KINDS: Readonly<Record<string, PathKind>> = {
 		kind: "account",
 		why: "平台管理员管理账号：列出、建用户、停用和恢复、重置密码；不属于任何项目，只认平台管理员的登录",
 	},
+	"/admin": {
+		kind: "account",
+		why: "平台管理员看整个部署的状态（历史运行迁移的进度，#503）：不属于任何项目，只认平台管理员的登录",
+	},
 	"/account": {
 		kind: "account",
 		why: "自己的账号：个人令牌的签发、列出、吊销；定位在发起请求的用户自己，不属于任何项目（ADR 0029「凭据」）",
