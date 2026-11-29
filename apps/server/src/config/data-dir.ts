@@ -23,7 +23,7 @@ import { isUnset } from "./decimal.js";
 /** 没设置时的数据目录。 */
 export const DEFAULT_DATA_DIR = "./data";
 
-/** 数据目录下控制面会写的子目录（`logs/<运行>`、`artifacts/<运行>`、`packages/<名>`）。 */
+/** 数据目录下控制面会写的子目录（`logs/<运行>`、`artifacts/<运行>`、`packages/<项目>/<名>`）。 */
 const SUBDIRS = ["logs", "artifacts", "packages"] as const;
 
 /** 看起来是个地址（`协议://…`），不是目录的路径。 */

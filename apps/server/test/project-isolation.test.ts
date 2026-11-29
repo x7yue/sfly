@@ -294,10 +294,16 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 		expect(other.agent).toMatchObject({ name: "agent-b" });
 	});
 
-	it("名字的唯一约束没变（第二步在 #502）：在另一个项目里重名被拒绝", async () => {
+	it("飞书机器人的名字仍然全局唯一（#502 的下一步）：在另一个项目里重名被拒绝；节点包可以在另一个项目里发布同名同版本（#502）", async () => {
 		expect(await bots.create(OTHER, "bot-a", "https://open.feishu.cn/hook/dup")).toEqual({
 			kind: "name_taken",
 		});
+		const published = await packages.publish(
+			OTHER,
+			packageArchive(packageMetadata({ name: "pkg-a", version: "1.0.0" })),
+			null,
+		);
+		expect(published).toMatchObject({ name: "pkg-a", version: "1.0.0" });
 		await expect(
 			packages.publish(
 				OTHER,

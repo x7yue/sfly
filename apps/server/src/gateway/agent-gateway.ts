@@ -16,7 +16,13 @@ import {
 	type ServerMessage,
 	ServerMessageSchema,
 } from "@sfly/proto";
-import { AGENT_NAME_MAX_LENGTH, describeNameProblem, nameProblem } from "@sfly/schema";
+import {
+	AGENT_NAME_MAX_LENGTH,
+	describeNameProblem,
+	dotSegmentMessage,
+	isDotSegment,
+	nameProblem,
+} from "@sfly/schema";
 import type { AgentAuthenticator } from "../agents/agent-auth.js";
 import { agentClockReading } from "../agents/agent-clock.js";
 import { sourceAddress } from "../agents/agent-endpoint.js";
@@ -178,6 +184,12 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 			if (nameIssue !== undefined) {
 				throw new ConnectError(
 					`Hello.name 不合格：${describeNameProblem("Agent 的名称", nameIssue)}`,
+					Code.InvalidArgument,
+				);
+			}
+			if (isDotSegment(hello.name)) {
+				throw new ConnectError(
+					`Hello.name 不合格：${dotSegmentMessage("Agent 的名称")}`,
 					Code.InvalidArgument,
 				);
 			}

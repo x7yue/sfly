@@ -1,5 +1,5 @@
 {
-  "id": "dcc2c30e-39ab-4186-a8b7-0f2fd2bad0e8",
+  "id": "03bcaf0e-d062-44e6-88f4-4e5fcc4e54b8",
   "prevId": "3ca7ebf5-d3e4-44ff-83fe-da22e4b0ba4b",
   "version": "7",
   "dialect": "postgresql",
@@ -759,13 +759,7 @@
           "name": "webhook_url",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
-        },
-        "webhook_sealed": {
-          "name": "webhook_sealed",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "created_at": {
           "name": "created_at",
@@ -820,12 +814,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "feishu_bots_webhook_one": {
-          "name": "feishu_bots_webhook_one",
-          "value": "num_nonnulls(\"feishu_bots\".\"webhook_url\", \"feishu_bots\".\"webhook_sealed\") = 1"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.feishu_messages": {
@@ -1341,9 +1330,10 @@
         }
       },
       "compositePrimaryKeys": {
-        "node_packages_name_version_pk": {
-          "name": "node_packages_name_version_pk",
+        "node_packages_project_id_name_version_pk": {
+          "name": "node_packages_project_id_name_version_pk",
           "columns": [
+            "project_id",
             "name",
             "version"
           ]

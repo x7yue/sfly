@@ -778,7 +778,7 @@ export const artifacts = pgTable(
 	(t) => [unique("artifacts_task_name").on(t.taskId, t.name), index("artifacts_run").on(t.runId)],
 );
 
-/** 已发布的节点包版本；`包名@版本` 唯一，发布后不可变。 */
+/** 已发布的节点包版本；项目内 `包名@版本` 唯一（#502），发布后不可变。 */
 export const nodePackages = pgTable(
 	"node_packages",
 	{
@@ -786,14 +786,14 @@ export const nodePackages = pgTable(
 		version: text("version").notNull(),
 		/**
 		 * 所属项目（ADR 0029）：发布到哪个项目就属于哪个；标准节点包（`sfly-std`）的已发布版本属于公共项目。
-		 * `名字@版本` 仍然全局唯一（主键不变），第二步改成「项目 + 名字 + 版本」（#502）；同一个名字的不同版本现在可以分属两个项目。
+		 * 两个项目可以各有一个同名同版本的包（#502）；公共项目和别的项目之间仍然不能同名（#501）。
 		 */
 		projectId: text("project_id")
 			.$type<ProjectId>()
 			.notNull()
 			.references(() => projects.id),
 		metadata: jsonb("metadata").$type<PackageMetadata>().notNull(),
-		/** 相对控制面数据目录的路径。 */
+		/** 相对控制面数据目录的路径：`packages/<项目>/<名>/<版本>.sflypkg`（`archivePath`）。 */
 		filePath: text("file_path").notNull(),
 		sha256: text("sha256").notNull(),
 		size: bigint("size", { mode: "number" }).notNull(),
@@ -809,7 +809,7 @@ export const nodePackages = pgTable(
 		sessionId: uuid("session_id"),
 	},
 	(t) => [
-		primaryKey({ columns: [t.name, t.version] }),
+		primaryKey({ columns: [t.projectId, t.name, t.version] }),
 		// 会话构建和它的会话在同一个项目里。会话删不掉，除非它的会话构建已经回收：归档文件不会没人管。
 		foreignKey({
 			name: "node_packages_session_project_fk",
