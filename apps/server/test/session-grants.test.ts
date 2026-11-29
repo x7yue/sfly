@@ -352,6 +352,109 @@ describe("会话的勾选和场景归属", () => {
 		});
 	});
 
+	describe("单项增减（POST /sessions/:id/grants/:kind/:item/add、/remove）", () => {
+		const item = (
+			action: "add" | "remove",
+			sessionId: string,
+			kind: string,
+			value: string,
+			credential = bearer(editorToken),
+		) =>
+			send(
+				"POST",
+				`/sessions/${sessionId}/grants/${kind}/${encodeURIComponent(value)}/${action}`,
+				credential,
+			);
+		const stored = async (sessionId: string) =>
+			(
+				await json<SessionView>(
+					await send("GET", `/sessions/${sessionId}`, bearer(editorToken)),
+					200,
+				)
+			).grants;
+
+		it("别处刚撤掉的不会被加回来：甲去掉 A，乙没刷新就勾上 B，最后只有 B", async () => {
+			const { sessionId } = await sessionWithToken();
+			await json(await putGrants(sessionId, grants([], [mine.agent])), 200);
+			// 乙的页面还显示着 A；甲把 A 去掉了。
+			await json(await item("remove", sessionId, "agents", mine.agent), 200);
+			// 乙勾上机器人：只改这一项，A 不会被乙旧的清单加回来。
+			const after = await json<SessionView>(
+				await item("add", sessionId, "feishu_bots", mine.bot),
+				200,
+			);
+			expect(after.grants).toEqual(grants([], [], [mine.bot]));
+			expect(await stored(sessionId)).toEqual(grants([], [], [mine.bot]));
+		});
+
+		it("各改各的：同时勾上两项，两项都在；三类都能增减；已经是那样的照样成功（幂等）", async () => {
+			const { sessionId } = await sessionWithToken();
+			await Promise.all([
+				json(await item("add", sessionId, "scenarios", mine.scenario), 200),
+				json(await item("add", sessionId, "agents", mine.agent), 200),
+			]);
+			expect(await stored(sessionId)).toEqual({
+				scenarios: [{ id: mine.scenario, name: "场景mine" }],
+				agents: [mine.agent],
+				feishu_bots: [],
+			});
+			const again = await json<SessionView>(
+				await item("add", sessionId, "agents", mine.agent),
+				200,
+			);
+			expect(again.grants.agents).toEqual([mine.agent]);
+			await json(await item("remove", sessionId, "scenarios", mine.scenario), 200);
+			await json(await item("remove", sessionId, "scenarios", mine.scenario), 200);
+			// 从来没勾过的、不存在的名字：去掉照样成功（撤销总是做得成）。
+			await json(await item("remove", sessionId, "feishu_bots", "no-such-bot"), 200);
+			expect(await stored(sessionId)).toEqual(grants([], [mine.agent]));
+		});
+
+		it("检查没有放松：不是发起人 403、缺范围 403、别的项目的 404、已结束 409、会话令牌 403、类别不对 400", async () => {
+			const { sessionId, token } = await sessionWithToken();
+			const notCreator = await json<ErrorBody>(
+				await item("add", sessionId, "agents", mine.agent, bearer(adminToken)),
+				403,
+			);
+			expect(notCreator.error.message).toBe(GRANTS_CREATOR_ONLY_MESSAGE);
+			await json(await item("remove", sessionId, "agents", mine.agent, bearer(adminToken)), 403);
+			// 勾 Agent、机器人要「运行」，勾场景要「编辑」。
+			const noRun = await accounts.personalToken(editor, { scopes: ["read", "edit"] });
+			await json(await item("add", sessionId, "agents", mine.agent, bearer(noRun)), 403);
+			await json(await item("add", sessionId, "feishu_bots", mine.bot, bearer(noRun)), 403);
+			const noEdit = await accounts.personalToken(editor, { scopes: ["read", "run"] });
+			await json(await item("add", sessionId, "scenarios", mine.scenario, bearer(noEdit)), 403);
+			// 别的项目的（和不存在的一样）：404，details 只列这一项。
+			const foreign = await json<ErrorBody>(
+				await item("add", sessionId, "agents", alpha.agent),
+				404,
+			);
+			expect(foreign.error.details).toEqual(grants([], [alpha.agent]));
+			await json(await item("add", sessionId, "scenarios", alpha.scenario), 404);
+			// 会话令牌不能改自己的勾选。
+			await json(await item("add", sessionId, "agents", mine.agent, bearer(token)), 403);
+			await json(await item("add", sessionId, "nodes", "x"), 400);
+			expect(await stored(sessionId)).toEqual(grants());
+			// 已结束：409，增减都不行。
+			await json(await item("add", sessionId, "agents", mine.agent), 200);
+			await endSession(sessionId);
+			const ended = await json<ErrorBody>(
+				await item("remove", sessionId, "agents", mine.agent),
+				409,
+			);
+			expect(ended.error.code).toBe("session_ended");
+			await json(await item("add", sessionId, "feishu_bots", mine.bot), 409);
+			expect(await stored(sessionId)).toEqual(grants([], [mine.agent]));
+		});
+
+		it("会话不存在：404", async () => {
+			await json(
+				await item("add", "00000000-0000-4000-8000-000000000999", "agents", mine.agent),
+				404,
+			);
+		});
+	});
+
 	describe("会话令牌改场景：只限它建的和勾选了的", () => {
 		const save = (token: string, id: string, base: number) =>
 			send("POST", `/orchestrations/${id}/versions`, bearer(token), {

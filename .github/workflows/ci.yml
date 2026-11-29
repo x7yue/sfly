@@ -201,6 +201,11 @@ jobs:
         run: pnpm fetch:previous-agent
         env:
           GH_TOKEN: ${{ github.token }}
+      # 过渡窗口的跨版本测试（#494）：固定用 v0.5.0 的 Agent（最后一个下载不带凭据的版本），同样从 Release 附件下载。
+      - name: Legacy agent (v0.5.0)
+        run: pnpm fetch:legacy-agent
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Bundle smoke test
         run: pnpm test:bundle
       - name: Image smoke test
