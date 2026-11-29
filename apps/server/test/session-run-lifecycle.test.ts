@@ -122,28 +122,40 @@ describe("会话令牌：复制、触发，发起人之后的变化不影响已�
 			}),
 			201,
 		);
-		// 触发副本、触发原场景（会话没勾选它）：都成功、都跑完。
-		for (const id of [copy.id, source]) {
+		// 触发副本、触发原场景（会话没勾选它）：都成功、都跑完。副本派下去的是改过的第 2 版（a 的 v 是「改过」），
+		// 原场景派下去的仍是原来的「1」。
+		for (const [id, v] of [
+			[copy.id, "改过"],
+			[source, "1"],
+		] as const) {
 			const run = await json<RunView>(await trigger(token, id), 201);
-			await agent.succeed(await agent.nextAssign());
+			const a = await agent.nextAssign();
+			expect(a.runId).toBe(run.id);
+			expect(a.nodeId).toBe("a");
+			expect(a.inputs).toEqual({ v });
+			await agent.succeed(a);
 			await agent.succeed(await agent.nextAssign());
 			await eventually(async () => expect(await statusOf(run.id)).toBe("success"));
 		}
 	});
 
-	for (const [label, change] of [
+	// 之后的触发按变化各自被拒：只读的 403（没有「run」）、移出项目的 404（不是成员，看不到项目里的资源）、停用的 401（令牌失效）。
+	for (const [label, change, refused] of [
 		[
 			"降为只读",
 			(user: string) =>
 				db.query("update project_members set role = 'read_only' where user_id = $1", [user]),
+			403,
 		],
 		[
 			"移出项目",
 			(user: string) => db.query("delete from project_members where user_id = $1", [user]),
+			404,
 		],
 		[
 			"停用",
 			(user: string) => db.query("update users set disabled_at = now() where id = $1", [user]),
+			401,
 		],
 	] as const) {
 		it(`发起人被${label}：之前触发的运行照常跑完（后面的节点照常派发），会话令牌之后的触发被拒`, async () => {
@@ -160,7 +172,8 @@ describe("会话令牌：复制、触发，发起人之后的变化不影响已�
 			expect(b.nodeId).toBe("b");
 			await agent.succeed(b);
 			await eventually(async () => expect(await statusOf(run.id)).toBe("success"));
-			expect((await trigger(token, id)).status).toBeGreaterThanOrEqual(401);
+			const again = await trigger(token, id);
+			expect(again.status, await again.text()).toBe(refused);
 			await agent.expectNoAssign();
 		});
 	}
