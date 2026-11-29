@@ -543,6 +543,10 @@ export const orchestrationsApi = {
 	 * 其余（文档不合法、base_version 不是非负整数）返回 400 `invalid_document`；文档里有已移除种类的节点（ADR 0028）时，
 	 * 错误信息写明哪些节点、怎么替换。
 	 *
+	 * **名字过名字的那张表**（#714）：节点的显示名称、子流程的名称、注释框的标题，这次新写的或改了的（和上一个版本里同一个节点、注释框的
+	 * 同一项不一样的）不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符，不合格时 400 `invalid_document`，写明是哪一项、第几个
+	 * 字符；和上一个版本一样的旧名字照样带过去。检查（`check`）和局部编辑（`edit`）同样。恢复旧版本、复制场景不查。
+	 *
 	 * **secret 参数不能写 `default`**（#503，ADR 0034）：默认值只能引用项目密钥（`secret_ref`）。secret 参数写了 `default`、普通参数写了
 	 * `secret_ref`、密钥名不合规则时返回 400 `secret_param_default`，什么都不保存，details 是 SecretDefaultProblem 的列表。
 	 * 先检查 base_version：编辑起点过期时照常返回 409。
@@ -758,6 +762,8 @@ export const orchestrationsApi = {
 	/**
 	 * 新建场景（自带入口节点：还没有版本时编辑起点是只含入口节点的初始文档）。会话令牌新建的场景属于这个会话（#495）：
 	 * 会话能改它、能归档它，场景列表可以按 `session_id` 找到它。
+	 * 名称要过名字的那张表（#714，和令牌的名称同一个判断：不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符）：
+	 * 不合格时 400 `invalid_request`，写明第几个字符、哪个码位。
 	 */
 	create: endpoint({
 		method: "POST",
@@ -790,6 +796,8 @@ export const orchestrationsApi = {
 	 *   也能撤销回去。撤销之后没有可以再撤销的列表。
 	 *
 	 * 控制面比较新旧列表，记下最后一次修改（响应里的 `focus_edit`）；写入和现在一样的列表不算修改。
+	 *
+	 * 新名称和新建时一样过名字的那张表（#714），只在改了名字时查：带着和现在一样的旧名字照样能改别的项。不合格时 400 `invalid_request`。
 	 */
 	update: endpoint({
 		method: "PATCH",
@@ -840,6 +848,7 @@ export const orchestrationsApi = {
 	 * 响应的 `warnings` 是第 1 版的警告，和保存、恢复版本的响应同一套。会话令牌复制出来的副本属于这个会话（#495），和新建的一样。
 	 * 运行预设引用的项目密钥在复制的同时被删掉时整个不复制：409 `secret_not_found`，details 是 `{ secrets }`（密钥名），重新复制即可。
 	 * 源场景的最新版本里有叫 `__proto__` 的入口参数（升级前保存的）时不复制：400 `invalid_document`（新版本不允许这个名字）。
+	 * 新名字和新建时一样过名字的那张表（#714），不合格时 400 `invalid_request`；第 1 版里的节点名字原样带过去，不查。
 	 */
 	copy: endpoint({
 		method: "POST",

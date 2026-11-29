@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { ARRANGE_STEP } from "@sfly/orchestration";
+import { editHeadDocument } from "../../server/test/support/legacy-artifacts.js";
 import {
 	annotated,
 	annotationBand,
@@ -245,4 +246,29 @@ test("按住 Alt 拖出：框不跟着走，提示「松手移出」，松手移
 	await expect(frame).toHaveCount(0);
 	await undo(page);
 	await expect(frame).toBeVisible();
+});
+
+test("旧标题首尾带 U+FEFF（升级前存下的）：原地改标题、不改直接 Enter，不算改名（#936）", async ({
+	page,
+	controlPlane,
+}) => {
+	const bom = String.fromCodePoint(0xfeff);
+	await publishPackage(controlPlane);
+	const id = await createScenario(
+		controlPlane,
+		"日终数据处理",
+		annotated(ANNOTATIONS, editorDocument),
+	);
+	await editHeadDocument(controlPlane.database.url, id, (doc) => {
+		const box = doc.annotations?.find((a) => a.id === "annotation_1");
+		if (box) box.title = `取数${bom}`;
+	});
+	await openEditor(page, id);
+
+	await annotationBand(page, "取数").dblclick();
+	await expect(titleEditor(page)).toHaveValue(`取数${bom}`);
+	await titleEditor(page).press("Enter");
+	await expect(titleEditor(page)).toHaveCount(0);
+	await expect(page.getByText("有未保存的修改")).toHaveCount(0);
+	await expect(dock(page).getByRole("button", { name: "撤销" })).toBeDisabled();
 });
