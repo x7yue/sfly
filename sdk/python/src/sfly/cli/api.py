@@ -292,7 +292,8 @@ def _not_in_manifest(
         where = (
             "项目取自旧写法的 ?project="
             if from_query
-            else "项目写在路径里，取 SFLY_PROJECT，默认是 default"
+            else "项目写在路径里，取 --project，其次 SFLY_PROJECT、sfly login 时记下的项目，"
+            "都没有时是 default"
         )
         return CliError(
             "route_moved",

@@ -250,7 +250,7 @@ def test_sfly_debug_and_sfly_dev_report_the_same_output_error_as_build(
 
     assert main(["build", str(project)]) == 1
     assert problem in capsys.readouterr().err
-    assert main(["debug", "ping", "--project", str(project), "--params", "{}"]) == 1
+    assert main(["debug", "ping", "--package-dir", str(project), "--params", "{}"]) == 1
     assert problem in capsys.readouterr().err
     assert main(["dev", str(project), "--socket", str(tmp_path / "no-agent.sock")]) == 1
     assert problem in capsys.readouterr().err

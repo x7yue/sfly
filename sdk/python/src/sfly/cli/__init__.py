@@ -18,6 +18,7 @@ from sfly.cli import (
     api,
     login,
     package,
+    project,
     run_artifacts,
     run_exec,
     run_logs,
@@ -179,10 +180,10 @@ def _skill_update(args: argparse.Namespace) -> int:
     return 1 if result.refused else 0
 
 
-class _DeprecatedProjectOption(argparse.Action):
-    """`--project` 是 `--package-dir` 的旧名：「项目」这个词留给多项目的租户（ADR 0029），
-    旧名保留一个版本，用到时在 stderr 提示一次（stdout 不受影响）。
-    之后 `--project` 用来选项目，所以这个版本里它不能表示别的意思。"""
+class _ProjectIsNotPackageDir(argparse.Action):
+    """`sfly debug`、`sfly skill update` 的 `--project` 曾是 `--package-dir` 的旧名
+    （#491 改名，保留了一个版本）；现在 `--project` 在平台命令里选项目（#499），
+    这两个本地命令不连任何项目，给了就报错，说清楚改成什么。"""
 
     def __call__(
         self,
@@ -191,14 +192,10 @@ class _DeprecatedProjectOption(argparse.Action):
         values: str | Sequence[str] | None,
         option_string: str | None = None,
     ) -> None:
-        if not getattr(namespace, "_warned_project_option", False):
-            print(
-                "提示：--project 已改名为 --package-dir（指节点包所在的目录）；"
-                "旧名这个版本还能用，下个版本起 --project 用来选多项目里的项目。",
-                file=sys.stderr,
-            )
-            namespace._warned_project_option = True
-        setattr(namespace, self.dest, values)
+        parser.error(
+            "--project 现在用来选平台上的项目，这个命令不连项目；"
+            f"节点包目录用 --package-dir（例如 --package-dir {values}）"
+        )
 
 
 def _add_package_dir_option(parser: argparse.ArgumentParser) -> None:
@@ -208,13 +205,7 @@ def _add_package_dir_option(parser: argparse.ArgumentParser) -> None:
         metavar="节点包目录",
         help="节点包目录（默认当前目录）",
     )
-    parser.add_argument(
-        "--project",
-        dest="package_dir",
-        action=_DeprecatedProjectOption,
-        metavar="节点包目录",
-        help="--package-dir 的旧名，这个版本还能用（会提示），下个版本起 --project 用来选项目",
-    )
+    parser.add_argument("--project", action=_ProjectIsNotPackageDir, help=argparse.SUPPRESS)
 
 
 def _run_group_hint(first: str) -> str:
@@ -279,7 +270,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_publish.add_argument(
         "--project",
         help="发布到哪个项目：公共项目写 public（标准节点包放在这里，只有平台管理员能发布）；"
-        "不写时是 $SFLY_PROJECT，没设置时是默认项目 default",
+        "不写时是 $SFLY_PROJECT，其次 sfly login 时记下的项目，都没有时是默认项目 default",
     )
     p_publish.add_argument(
         "--session-build",
@@ -379,6 +370,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_skill_update.set_defaults(func=_skill_update)
 
     login.register(sub)
+    project.register(sub)
     scenario.register(sub)
     agent.register(sub)
     secret.register(sub)

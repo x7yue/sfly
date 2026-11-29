@@ -16,6 +16,8 @@
 
 控制面上令牌的范围不超过登录人此刻的角色；这里不限定项目（选项目的 `--project`
 留给之后的多项目命令，不在同一个版本里换意思），要限定项目、范围用控制台的「令牌」页。
+登录之后记下一个项目，之后的命令默认用它（`SFLY_PROJECT` 优先）：怎么选见 `project.py` 的
+`record_at_login`，`sfly project use` 可以换（#499）。
 """
 
 from __future__ import annotations
@@ -26,13 +28,16 @@ import os
 import socket
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
-from sfly.cli import credentials
+from sfly.cli import credentials, project_record
 from sfly.cli.client import ApiError, Client, check_address, without_userinfo
 from sfly.cli.errors import EXIT_ERROR, CliError
 from sfly.cli.home import DEFAULT_SERVER, control_plane_url
 from sfly.cli.output import Output
+from sfly.cli.project import LoginProject, ProjectEntry, record_at_login, role_label
+from sfly.cli.safe_text import printable
 
 _NAME_MAX = 64
 
@@ -119,8 +124,10 @@ def _interactive() -> bool:
 
 
 def _ask(prompt: str) -> str:
+    """在终端里问一句：提问写到 stderr（stdout 只放结果，`--json` 时是 JSON）。"""
+    print(prompt, end="", file=sys.stderr, flush=True)
     try:
-        return input(prompt).strip()
+        return input().strip()
     except EOFError:
         return ""
 
@@ -181,24 +188,22 @@ def _login(args: argparse.Namespace, out: Output) -> int:
         issued = _issue(client, body, retry_suffix=previous is not None)
     except ApiError as error:
         raise _login_error(error) from None
-    path = credentials.save(
-        url,
-        credentials.StoredCredential(
-            token=issued["token"],
-            token_id=issued["id"],
-            login_name=login_name,
-            name=issued["name"],
-            saved_at=credentials.now_iso(),
-        ),
+    stored = credentials.StoredCredential(
+        token=issued.token,
+        token_id=issued.id,
+        login_name=login_name,
+        name=issued.name,
+        saved_at=credentials.now_iso(),
     )
+    path = credentials.save(url, stored)
     summary = {
         "server": url,
         "login_name": login_name,
-        "token_name": issued["name"],
-        "token_id": issued["id"],
-        "prefix": issued["prefix"],
-        "scopes": issued["scopes"],
-        "expires_at": issued["expires_at"],
+        "token_name": issued.name,
+        "token_id": issued.id,
+        "prefix": issued.prefix,
+        "scopes": issued.scopes,
+        "expires_at": issued.expires_at,
         "credentials_file": str(path),
     }
     # 新的已经存好了：吊销这台控制面上原来的那个（重新登录不会越攒越多）；
@@ -210,28 +215,110 @@ def _login(args: argparse.Namespace, out: Output) -> int:
             )
         except (CliError, OSError):
             pass
-    expires = issued["expires_at"] or "不过期"
-    out.emit(
-        summary,
-        f"已登录 {url}（{login_name}）：令牌 {issued['name']}（{issued['prefix']}…），"
-        f"范围 {'、'.join(issued['scopes'])}，过期时间 {expires}\n凭据存在 {path}（权限 0600）",
+    # 记下一个项目：可选的一步。新令牌已经存好、旧的已经吊销，这一步的结果只决定多说一句话，
+    # 不会让登录失败。
+    chosen = record_at_login(
+        Client(url, token=issued.token),
+        issued.id,
+        lambda: project_record.recorded(url, previous),
+        _ask_project if _interactive() and not args.password_stdin else None,
     )
+    summary["project"] = chosen.project
+    summary["project_unrecorded"] = chosen.unrecorded()
+    expires = issued.expires_at or "不过期"
+    text = (
+        f"已登录 {url}（{login_name}）：令牌 {issued.name}（{issued.prefix}…），"
+        f"范围 {'、'.join(issued.scopes)}，过期时间 {expires}\n凭据存在 {path}（权限 0600）"
+    )
+    out.emit(summary, text, note=_project_note(chosen))
     return 0
 
 
-def _issue(client: Client, body: dict[str, Any], *, retry_suffix: bool) -> dict[str, Any]:
+def _project_note(chosen: LoginProject) -> str | None:
+    """登录时记项目的结果给人看的那句话（文本接在最后，`--json` 时写到 stderr）；旧控制面不说。"""
+    if chosen.outcome == "recorded":
+        return (
+            f"命令默认用项目 {chosen.project}"
+            "（sfly project list 看能进的项目，sfly project use <项目> 换）"
+        )
+    if chosen.outcome == "no_projects":
+        return chosen.message
+    if chosen.outcome == "failed":
+        return (
+            f"没有记下项目（{chosen.message}）：登录照常有效，命令先用 default；"
+            "可以 sfly project use <项目> 记一个"
+        )
+    return None
+
+
+def _ask_project(projects: list[ProjectEntry], default: str) -> str | None:
+    """在终端里问命令默认用哪个项目：输入项目标识（不收序号：标识本身可以是数字，序号会和它混），
+    直接回车是 `default`。列表和提问都写到 stderr，不混进 stdout（`--json` 的输出）。"""
+    ids = [p.id for p in projects]
+    print("你能进这些项目：", file=sys.stderr)
+    for project in projects:
+        print(
+            f"  {printable(project.id)}  {printable(project.display_name)}"
+            f"（{role_label(project)}）",
+            file=sys.stderr,
+        )
+    while True:
+        answer = _ask(f"命令默认用哪个项目？输入项目标识，直接回车是 {default}：")
+        if not answer:
+            return default
+        if answer in ids:
+            return answer
+        print(f"没有 {printable(answer)}：输入上面列出的项目标识", file=sys.stderr)
+
+
+def _issue(client: Client, body: dict[str, Any], *, retry_suffix: bool) -> Issued:
     """用账号密码换一个令牌。已经有同名的有效令牌（`token_name_taken`）、而且本机原来存着一个（多半就是它占着默认名称）时，
     带一个后缀再换一次：旧的要等新的存好才吊销，这时两个同时存在。"""
     try:
-        issued: dict[str, Any] = client.request("POST", "/account/tokens", body=body)
-        return issued
+        return _checked_issued(client.request("POST", "/account/tokens", body=body))
     except ApiError as error:
         if not (retry_suffix and error.code == "token_name_taken"):
             raise
     suffix = "·新"
     renamed = {**body, "name": f"{str(body['name'])[: _NAME_MAX - len(suffix)]}{suffix}"}
-    issued = client.request("POST", "/account/tokens", body=renamed)
-    return issued
+    return _checked_issued(client.request("POST", "/account/tokens", body=renamed))
+
+
+@dataclass(frozen=True)
+class Issued:
+    """签发的令牌：存凭据和登录摘要用到的全部字段。"""
+
+    token: str
+    id: str
+    name: str
+    prefix: str
+    scopes: list[str]
+    expires_at: str | None
+
+
+def _checked_issued(raw: Any) -> Issued:
+    """签发的响应在存进凭据文件之前先验形状，验过的字段收进 `Issued`，之后只用它：
+    存好之后才用到的字段（名称、前缀、范围、过期时间）缺了或不对，要在存之前报错，
+    不能存好了、旧令牌也吊销了，再因为拼一句说明抛出去。`expires_at` 必须有，不过期是 null。"""
+    fields = raw if isinstance(raw, dict) else {}
+    strings = ("token", "id", "name", "prefix")
+    scopes = fields.get("scopes")
+    expires = fields.get("expires_at")
+    if (
+        not all(isinstance(fields.get(key), str) and fields.get(key) for key in strings)
+        or not (isinstance(scopes, list) and all(isinstance(scope, str) for scope in scopes))
+        or "expires_at" not in fields
+        or not (expires is None or isinstance(expires, str))
+    ):
+        raise CliError("bad_response", "控制面签发令牌的响应不是约定的形状（POST /account/tokens）")
+    return Issued(
+        token=fields["token"],
+        id=fields["id"],
+        name=fields["name"],
+        prefix=fields["prefix"],
+        scopes=list(scopes),
+        expires_at=expires,
+    )
 
 
 def _login_error(error: ApiError) -> CliError:
