@@ -490,7 +490,7 @@ Agent 的目标版本就是控制面的版本（Welcome 下发，高于或低于
 
 场景、Agent、节点包、飞书机器人和运行都属于一个项目（`project_id`）。存储层的列表、按名字取和新建都要传项目（类型上必填，`apps/server/src/projects/project-id.ts` 的 `ProjectId`）：
 别的项目的资源和不存在一样；按场景或运行的 ID 取、再确认它在某个项目里用 `getInProject`、`getRunViewInProject`。节点包例外地多读公共项目：任何项目都读得到公共项目里的包（`readableProjects`），
-升级后标准节点包 `sfly-std` 在公共项目里，接口和 Agent 下载归档仍然找得到它。列表、新建和按名字定位的接口都从路径取项目（#488）。Agent 下载归档的地址（`AssignTask.package_url`）是 `<对外地址>/projects/<包所在的项目>/packages/<名字>/versions/<版本>/archive`，公共项目里的 `sfly-std` 在 `/projects/public/…` 下。
+升级后标准节点包 `sfly-std` 在公共项目里，接口和 Agent 下载归档仍然找得到它。列表、新建和按名字定位的接口都从路径取项目（#488）。**搬走的旧路径**：#488 之前发布过的旧写法（v0.5.0 路由清单里只剩 `/projects/:project` 写法的 18 个，`src/http/moved-routes.ts`），上一版的命令行和 API 客户端还按它请求；没有路由的请求落在这些方法和路径上时回 404 `route_moved`，说明写新路径（`/projects/:project/…` 和默认项目里的路径）和「命令行或 API 客户端太旧，请升级」，`details` 里有方法和新路径。只认这 18 个（参数要有值、段数要对，HEAD 按 GET 算），不用通配，别的没有路由的请求照旧是 404 `not_found`。和命令行 `sfly api` 本地报的 `route_moved` 是同一个码。Agent 下载归档的地址（`AssignTask.package_url`）是 `<对外地址>/projects/<包所在的项目>/packages/<名字>/versions/<版本>/archive`，公共项目里的 `sfly-std` 在 `/projects/public/…` 下。
 
 **保存时的检查、局部编辑、预检、触发时的参数检查和派发按名字找 Agent 和节点包，都只看场景（运行）所在的项目**（#610）：Agent 只看本项目的（`agentsInProject`，所有按名字找 Agent 的地方都用它，没有第二份实现），节点包是本项目加公共项目（`findPackageVersion`）。别的项目的 Agent 和没有注册过一样，别的项目发布的节点包和没有发布过一样，说明是同一句话，不透露它在别的项目里存在；预检响应里引用到的 Agent，别的项目的状态是 `unknown`。派发时同样按项目判断：任务入队前核对派发到的 Agent 在运行所在的项目里，不在的任务不入队，以 `config_error` 失败；派发前再核对一次（升级前已经排上队的，和入队之后 Agent 才换了项目的）；「Agent」类型的输入在派发时才知道值的，解析时也只在运行所在的项目里找；控制面启动时（`Engine.recover`，`src/engine/foreign-agent-tasks.ts`），升级前排上队、已经派出去的任务，目标 Agent 注册在别的项目的，同样以 `config_error` 失败，不留在队里。核对只多读一次库、失败走已有的 `config_error` 路径，不改派发、结果、心跳、租约和重试的时序。立即更新（`updateNow`）、工作台的 Agent 按 `projectId` 加名字找，本来就看项目。
 

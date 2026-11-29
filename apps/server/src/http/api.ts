@@ -63,6 +63,7 @@ import { sendError } from "./errors.js";
 import { registerFeishuBotRoutes } from "./feishu-bot-routes.js";
 import { registerLogRoutes } from "./log-routes.js";
 import { registerMetricRoutes } from "./metric-routes.js";
+import { movedRoute, movedRouteMessage } from "./moved-routes.js";
 import { registerOrchestrationRoutes } from "./orchestration-routes.js";
 import { registerPackageRoutes } from "./packages-routes.js";
 import { registerPresetRoutes } from "./preset-routes.js";
@@ -312,9 +313,17 @@ export function buildHttpApi({
 	});
 
 	// Fastify 自身产生的错误（未知路由、请求体过大、JSON 解析失败等）也用统一的错误格式。
-	app.setNotFoundHandler((request, reply) =>
-		sendError(reply, 404, "not_found", `route ${request.method} ${request.url} not found`),
-	);
+	app.setNotFoundHandler((request, reply) => {
+		// #488 搬走的旧路径（上一版的命令行和 API 客户端还在用）：说明新路径和怎么升级，不是一句没头没尾的 not found。
+		const moved = movedRoute(request.method, request.url);
+		if (moved) {
+			return sendError(reply, 404, "route_moved", movedRouteMessage(moved, publicConfig.version), {
+				method: moved.method,
+				path: moved.template,
+			});
+		}
+		return sendError(reply, 404, "not_found", `route ${request.method} ${request.url} not found`);
+	});
 	app.setErrorHandler((error: FastifyError, request, reply) => {
 		// 路由在出错之前为文件设好的头不属于错误响应（流式下载时文件打开或读到一半出错：路由已经按那个文件设了头）：内容类型、长度、
 		// 下载文件名，和节点包归档的哈希（`x-sfly-sha256`，那个读不出来的文件的哈希）。错误是 JSON，不是那个文件；内容类型留着的话错误体
