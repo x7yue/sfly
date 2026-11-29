@@ -170,6 +170,65 @@ async fn serve_describe_only(name: &str) -> u16 {
     port
 }
 
+/// 记下每次 Describe 带的票据（gRPC 元数据 `sfly-peer-ticket`）。
+struct RecordingTickets {
+    tickets: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+#[tonic::async_trait]
+impl AgentPeer for RecordingTickets {
+    async fn describe(
+        &self,
+        request: tonic::Request<DescribeRequest>,
+    ) -> Result<tonic::Response<DescribeResponse>, tonic::Status> {
+        let ticket = request
+            .metadata()
+            .get("sfly-peer-ticket")
+            .map(|v| v.to_str().unwrap().to_string());
+        self.tickets
+            .lock()
+            .unwrap()
+            .push(ticket.unwrap_or_default());
+        Ok(tonic::Response::new(DescribeResponse {
+            name: "peer-with-ticket".into(),
+            agent_version: "0.1.9".into(),
+            capabilities: Vec::new(),
+        }))
+    }
+}
+
+/// 调用另一台 Agent 时带上任务给的这一台的票据（#504），放在 gRPC 元数据里；节点代码看不到它。
+#[tokio::test]
+async fn calls_to_another_agent_carry_the_tasks_ticket_for_it() {
+    let cp = FakeControlPlane::start().await;
+    let runner = spawn_agent(AgentOptions::new(&cp.url, "runner-ticket"));
+    cp.hello(0).await;
+    let tickets = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(
+        tonic::transport::Server::builder()
+            .add_service(AgentPeerServer::new(RecordingTickets {
+                tickets: tickets.clone(),
+            }))
+            .serve_with_incoming(TcpListenerStream::new(listener)),
+    );
+    let mut peer = referenced("peer-with-ticket", "127.0.0.1", port);
+    peer.ticket = "ticket-for-this-peer".into();
+    hold_task(&cp, "task-ticket", vec![peer]).await;
+    let (kind, _) = call(
+        &socket_of(&runner),
+        stat_of("task-ticket", "peer-with-ticket"),
+    )
+    .await
+    .error();
+    assert_eq!(kind, "unsupported");
+    assert_eq!(
+        *tickets.lock().unwrap(),
+        vec!["ticket-for-this-peer".to_string()]
+    );
+}
+
 #[tokio::test]
 async fn an_agent_without_the_capability_or_the_method_is_unsupported() {
     let cp = FakeControlPlane::start().await;

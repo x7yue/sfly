@@ -27,6 +27,7 @@ mod ledger;
 pub mod logs;
 pub mod metrics;
 pub mod peer;
+pub mod peer_auth;
 pub mod process_tree;
 pub mod retention;
 pub mod sdk;
@@ -844,6 +845,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         version: config.version.clone(),
         terminate_grace: config.terminate_grace,
         watch_queue_events: config.watch_queue_events,
+        trust: Arc::default(),
     };
     let (installs_tx, mut installs_rx) = mpsc::unbounded_channel();
     let (telemetry_tx, mut telemetry_rx) =
@@ -945,6 +947,8 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         }
         match connected {
             Ok(connection) => {
+                // 校验能力端口票据要的：项目、公钥、控制面此刻的时间（#504）。
+                runtime.host.trust.welcome(&connection.welcome);
                 // 握手成功不重置重连的等待：连得稳了才重置（[`STABLE_CONNECTION`]，见下面 serve 结束之后）。
                 if rejections.accepted() {
                     eprintln!("控制面接受了这台 Agent 的连接（之前被拒绝）");
@@ -1307,6 +1311,7 @@ async fn serve(
                         );
                     }
                     Some(server_message::Body::Ack(ack)) => runtime.acked(&ack.task_id, ack.attempt),
+                    Some(server_message::Body::PeerKeys(keys)) => runtime.host.trust.replace_keys(&keys.keys),
                     other => eprintln!("ignored message from control plane: {other:?}"),
                 }
             }

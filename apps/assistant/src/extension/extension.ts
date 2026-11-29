@@ -56,7 +56,7 @@ export interface ExtensionDeps {
 	/** 这一轮的配置（每次用到时读）。 */
 	config: () => TurnConfig;
 	/** 连到一台 Agent 的能力端口。 */
-	connect: (address: string) => AgentClient;
+	connect: (address: string, options: { ticket: string }) => AgentClient;
 	/** pi 的临时目录（默认系统的临时目录）。 */
 	tempDir?: string;
 	/** 建目录这类短命令的超时（默认 {@link SHORT_TIMEOUT_MS}，测试里改短）。 */
@@ -83,11 +83,13 @@ export function createRemoteTools(pi: ExtensionAPI, deps: ExtensionDeps): void {
 	const short = deps.shortTimeoutMs ?? SHORT_TIMEOUT_MS;
 	const clients = new Map<string, AgentClient>();
 	const agent = (): AgentClient => {
-		const { address } = deps.config();
-		let client = clients.get(address);
+		// 每一轮的票据不同（地址可能也不同）：按两者复用连接。
+		const { address, ticket } = deps.config();
+		const key = `${address} ${ticket}`;
+		let client = clients.get(key);
 		if (!client) {
-			client = deps.connect(address);
-			clients.set(address, client);
+			client = deps.connect(address, { ticket });
+			clients.set(key, client);
 		}
 		return client;
 	};

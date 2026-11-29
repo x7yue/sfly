@@ -47,6 +47,8 @@ pub struct Host {
     pub terminate_grace: Duration,
     /// 监听目录时队列里最多有多少个还没发出的事件（[`crate::Config::watch_queue_events`]）。
     pub watch_queue_events: usize,
+    /// 校验能力端口的票据（#504）：连上控制面后由 Welcome、PeerKeys 更新，端口上的每次调用都用它验。
+    pub trust: std::sync::Arc<crate::peer_auth::PeerTrust>,
 }
 
 /// 一项能力的全部组成部分。

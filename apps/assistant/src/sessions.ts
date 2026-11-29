@@ -144,7 +144,7 @@ export interface SessionManagerOptions {
 	 */
 	modelGate?: () => ModelGate | undefined;
 	/** 连到一台 Agent 的能力端口；`log` 是认不出的错误的原文的去处（带工作台的地址）。 */
-	connect: (address: string, log?: (line: string) => void) => AgentClient;
+	connect: (address: string, ticket: string, log?: (line: string) => void) => AgentClient;
 	/** 助手服务的日志。写进去的原文（上游的错误、连接上的报错）先经 `#forLog`。 */
 	log: (message: string) => void;
 	limits?: { modelCalls: number; durationMs: number };
@@ -653,6 +653,7 @@ export class SessionManager {
 	#writeTurnConfig(session: Session, body: PromptCommandBody): void {
 		const config: TurnConfig = {
 			address: body.workbench.address,
+			ticket: body.workbench.ticket,
 			workdir: body.workbench.workdir,
 			env: { ...body.env, ...body.secret_env },
 			defaultTimeoutSeconds: DEFAULT_COMMAND_TIMEOUT_SECONDS,
@@ -707,8 +708,8 @@ export class SessionManager {
 			// 回收到一半的进程（关了 stdin、还没退出）也一样：等它退出再起新的，不往关掉的 stdin 写。
 			if (!(await this.#waitClosed(session, turn))) return;
 			if (!session.process || session.process.exited) {
-				const { name, address } = body.workbench;
-				const agent = this.options.connect(address, (line) =>
+				const { name, address, ticket } = body.workbench;
+				const agent = this.options.connect(address, ticket, (line) =>
 					this.options.log(
 						`会话 ${session.id} 第 ${turn.number} 轮：${this.#forLog(session, line)}`,
 					),
@@ -1128,7 +1129,7 @@ export class SessionManager {
 			// 助手服务自己探一次这一轮的工作台：探不通才不等到上限、以失败结束这一轮；探得通就是普通的工具错误，照常往下走。
 			turn.probing = true;
 			const name = turn.workbenchName;
-			const probe = this.options.connect(turn.address);
+			const probe = this.options.connect(turn.address, turn.body.workbench.ticket);
 			void probe.reachable().then((ok) => {
 				// 探完就关：每探一次是一条新连接，留着它会空闲 15 分钟、其间一直 ping。
 				probe.close();
@@ -1453,11 +1454,11 @@ export class SessionManager {
 	 * 出了错只记日志，这一轮照常开始。这一轮被停止、结束时放弃。
 	 */
 	async #prepareWorkspace(session: Session, turn: Turn): Promise<void> {
-		const { name, address, workdir } = turn.body.workbench;
+		const { name, address, workdir, ticket } = turn.body.workbench;
 		const controller = new AbortController();
 		turn.prepare = controller;
 		const timer = this.#clock.setTimeout(() => controller.abort(), this.#prepareBudgetMs);
-		const agent = this.options.connect(address, (line) =>
+		const agent = this.options.connect(address, ticket, (line) =>
 			this.options.log(`会话 ${session.id} 第 ${turn.number} 轮：${this.#forLog(session, line)}`),
 		);
 		try {
@@ -1571,7 +1572,7 @@ export class SessionManager {
 		turn: Turn,
 		budget: number,
 	): Promise<CommitEvent | undefined> {
-		const { name, address, workdir } = turn.body.workbench;
+		const { name, address, workdir, ticket } = turn.body.workbench;
 		const controller = new AbortController();
 		const run: CommitRun = {
 			controller,
@@ -1579,7 +1580,7 @@ export class SessionManager {
 			timer: this.#clock.setTimeout(() => controller.abort(), budget),
 		};
 		turn.commit = run;
-		const agent = this.options.connect(address, (line) =>
+		const agent = this.options.connect(address, ticket, (line) =>
 			this.options.log(`会话 ${session.id} 第 ${turn.number} 轮：${this.#forLog(session, line)}`),
 		);
 		try {

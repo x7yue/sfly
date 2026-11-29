@@ -142,8 +142,8 @@ export class Harness {
 			hostEnv,
 			bus,
 			...(options.noModelGate ? {} : { modelGate: () => modelHealth.gate() }),
-			connect: (address, log) => {
-				const connected = connectAgent(address, { ...options.agentDeadlines, log });
+			connect: (address, ticket, log) => {
+				const connected = connectAgent(address, { ...options.agentDeadlines, ticket, log });
 				const client = options.wrapAgent ? options.wrapAgent(connected) : connected;
 				counts.opened += 1;
 				return {
