@@ -42,6 +42,14 @@ export class FakeAccessStore implements AccessStore {
 		else this.roles.set(key, role);
 	}
 
+	async liveMemberships(pairs: readonly { project: ProjectId; userId: string }[]) {
+		this.reads++;
+		return new Set(
+			pairs
+				.filter((pair) => this.roles.has(`${pair.project}|${pair.userId}`))
+				.map((pair) => `${pair.project}\n${pair.userId}`),
+		);
+	}
 	async tokenByHash(hash: string) {
 		this.reads++;
 		return this.tokens.get(hash);

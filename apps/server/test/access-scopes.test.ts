@@ -13,6 +13,7 @@ import {
 } from "../src/auth/access-rules.js";
 import {
 	effectiveScopes,
+	MEMBER_READS,
 	PLATFORM_ADMIN_SCOPES,
 	ROLE_SCOPES,
 	requiredScope,
@@ -72,6 +73,10 @@ const WRITE_ROUTES: Record<string, Scope | null> = {
 	"DELETE /projects/:project/tokens/:id": "manage",
 	// 设置、删除项目密钥（项目，写）→ 管理，只有人能做（#503）
 	"PUT /projects/:project/secrets/:name": "manage",
+	// 改项目的显示名、加人或改角色、移除成员（项目，写）→ 管理，只有人能做（#499）
+	"PATCH /projects/:project": "manage",
+	"PUT /projects/:project/members/:login_name": "manage",
+	"DELETE /projects/:project/members/:login_name": "manage",
 	"DELETE /projects/:project/secrets/:name": "manage",
 	// 上传产物（任务，写）→ 不给人和程序：只有 Agent 凭据，限派给这台 Agent 的任务
 	"PUT /tasks/:id/artifacts/*": null,
@@ -144,6 +149,13 @@ describe("范围表：接口 × 范围", () => {
 			.filter(([, row]) => (row.read ?? "read") !== "read")
 			.map(([kind]) => kind);
 		expect(managed).toEqual(["project"]);
+		// 例外只有成员的列表：项目里的人都能看同事和角色（#499），是 project 的读接口。
+		expect([...MEMBER_READS]).toEqual(["GET /projects/:project/members"]);
+		for (const key of MEMBER_READS) {
+			const def = httpContract.find((d) => routeKey(d) === key);
+			expect([def?.resource.kind, def?.effect], key).toEqual(["project", "read"]);
+			expect(def && requiredScope(def), key).toBe("read");
+		}
 		// MANAGED_READS 里的每一行都在契约里，且都是 project 的读接口。
 		for (const key of Object.keys(MANAGED_READS)) {
 			const def = httpContract.find((d) => routeKey(d) === key);
@@ -197,7 +209,7 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 		// 只读不受影响。
 		expect(writeNeedsPerson({ effect: "read", resource: { kind: "session" } })).toBe(false);
 		// 契约里恰好是会话的写接口（建会话在 /projects/:project/sessions，改「联调时可以使用项目密钥」，改勾选 #495）、项目令牌的签发和吊销、
-		// 项目密钥的设置和删除、登记工作台、开发 Agent 的注册和吊销。
+		// 项目密钥的设置和删除、登记工作台、改项目显示名、成员的增删改（#499）、开发 Agent 的注册和吊销。
 		expect(
 			httpContract
 				.filter((def) => def.effect === "write" && writeNeedsPerson(def))
@@ -205,8 +217,10 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 				.sort(),
 		).toEqual([
 			"DELETE /projects/:project/dev-agents/:name",
+			"DELETE /projects/:project/members/:login_name",
 			"DELETE /projects/:project/secrets/:name",
 			"DELETE /projects/:project/tokens/:id",
+			"PATCH /projects/:project",
 			"PATCH /sessions/:id",
 			"POST /projects/:project/dev-agents",
 			"POST /projects/:project/sessions",
@@ -216,6 +230,7 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 			"POST /sessions/:id/grants/remove",
 			"POST /sessions/:id/messages",
 			"POST /sessions/:id/stop",
+			"PUT /projects/:project/members/:login_name",
 			"PUT /projects/:project/secrets/:name",
 			"PUT /projects/:project/workbench",
 			"PUT /sessions/:id/grants",
@@ -359,10 +374,13 @@ describe("账号类接口（ADR 0029「凭据」的表：不属于项目，不�
 			"POST /users/:id/disable": "platform_admin",
 			"POST /users/:id/enable": "platform_admin",
 			"POST /users/:id/password": "platform_admin",
+			"GET /admin/secret-migration": "platform_admin",
 			// 个人令牌：列出认登录或个人令牌；签发认登录，或者账号密码（令牌不能签发令牌）；吊销认登录，个人令牌只能吊销它自己。
 			"GET /account/tokens": "login_or_personal",
 			"POST /account/tokens": "login_or_password",
 			"DELETE /account/tokens/:id": "login_or_personal",
+			// 列出我能进的项目（#499）：登录或个人令牌（命令行用）；别的令牌不是人，不列。
+			"GET /projects": "login_or_personal",
 		});
 	});
 

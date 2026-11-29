@@ -101,12 +101,13 @@ export class TaskNotifications {
 		const { id: runId, projectId: project } = run;
 		const event = parseEvent(notification.eventJson);
 		if (!event) return "通知的内容不完整或格式不对";
-		if (!referenced.includes(event.bot)) {
-			return `飞书机器人「${event.bot}」不是通过「飞书机器人」类型的参数传给这个节点的，把它声明成 sfly.FeishuBot 类型的参数`;
-		}
 		// 发到群里的就是存下的这份：先按这次运行的 secret 值打码（#505），再按长度上限组装。准入和入队拿着运行的闸门做
-		// （`TaskLogs.withRunSecrets`）：加密副本已经删除时迟到的通知丢弃、计数，不发。
+		// （`TaskLogs.withRunSecrets`）：加密副本已经删除时迟到的通知丢弃、计数，不发。不能发送的原因里有上报的内容（机器人的名字），
+		// 同样在准入之后、按这次运行的 secret 值打过码才写进任务日志（#503：迁移之后迟到的上报不会经这条路把原文写下来）。
 		const problem = await this.deps.logs.withRunSecrets(runId, async (secrets) => {
+			if (!referenced.includes(event.bot)) {
+				return `飞书机器人「${secrets.mask(event.bot)}」不是通过「飞书机器人」类型的参数传给这个节点的，把它声明成 sfly.FeishuBot 类型的参数`;
+			}
 			const message =
 				event.text === undefined
 					? rawMessage(maskValue(event.message, secrets))
@@ -115,7 +116,7 @@ export class TaskNotifications {
 			const { body } = message;
 			return this.deps.db.transaction(async (tx) => {
 				if (!(await registeredBots(tx, project, [event.bot])).has(event.bot)) {
-					return feishuBotGone(event.bot);
+					return feishuBotGone(secrets.mask(event.bot));
 				}
 				// 会话触发的运行只往会话此刻勾选了的机器人发，发起人此刻还要有「运行」范围（#495）。重试里的通知是新的一次入队，
 				// 按那时的勾选判断。

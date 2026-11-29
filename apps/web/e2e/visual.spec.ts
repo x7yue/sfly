@@ -2603,8 +2603,9 @@ test("会话页：右侧的成果（场景、运行卡片、工作区的提交�
 	controlPlane,
 	connectAgent,
 }) => {
-	// 右侧上面多了「联调时可以使用项目密钥」的开关（#497）：窗口加高，展开的提交和下面的放行说明都在截图里。
-	await page.setViewportSize({ width: 1440, height: 1100 });
+	// 右侧上面多了「联调时可以使用项目密钥」的开关（#497）、勾选和它们的说明（#495）：窗口加高，展开的提交（文件行和增删数）
+	// 和下面的放行说明都在截图里。
+	await page.setViewportSize({ width: 1440, height: 1300 });
 	const id = await seedResultsSession(controlPlane, connectAgent);
 	await page.goto(`/sessions/${id}`);
 	const side = page.getByTestId("session-results");
@@ -2612,6 +2613,10 @@ test("会话页：右侧的成果（场景、运行卡片、工作区的提交�
 	await expect(side.getByTestId("run-card-status")).toHaveText(["运行中", "失败", "成功"]);
 	await expect(side.getByTestId("run-card-failure")).toHaveCount(1);
 	await side.getByTestId("results-commits").getByRole("button", { name: "展开看差异" }).click();
+	// 这张截图要守的是展开之后的文件行和增删数：它们要在窗口里（上面多了说明时被挤出去过，#937 第 1 轮）。
+	const files = side.getByTestId("result-commit-files").getByRole("listitem");
+	await expect(files.first()).toContainText("nodes/http_check.py");
+	await expect(files.last()).toBeInViewport({ ratio: 1 });
 	await expect(page).toHaveScreenshot("session-results.png", { mask: resultsMasks(page) });
 });
 

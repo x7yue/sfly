@@ -1,0 +1,92 @@
+// 项目和成员的接口（契约在 packages/schema/src/http/projects.ts，ADR 0029「用户、项目与角色」，#499）。
+// 走到这里的请求已经过了访问检查：列项目是账号类接口（登录或个人令牌，`access` 有用户）；其余定位到路径里的 `:project`
+// （项目存在、凭据属于它），范围够（列成员「读」，其余「管理」），写的凭据是人。规则（最后一位项目管理员）在 src/projects/project-members.ts。
+import { type ProjectMember, projectsApi } from "@sfly/schema";
+import type { FastifyReply, FastifyRequest } from "fastify";
+import type { AccountService } from "../auth/accounts.js";
+import { pathProject } from "../projects/project-id.js";
+import type { MemberRecord, ProjectMembership } from "../projects/project-members.js";
+import { contractRoute } from "./contract-route.js";
+import { sendError } from "./errors.js";
+
+const memberView = (member: MemberRecord): ProjectMember => ({
+	user_id: member.userId,
+	login_name: member.loginName,
+	display_name: member.displayName,
+	role: member.role,
+	disabled: member.disabled,
+	joined_at: member.joinedAt.toISOString(),
+});
+
+const LAST_ADMIN_MESSAGE =
+	"这是项目里最后一位项目管理员：先让另一位成员当项目管理员，再移除或降级他";
+
+function changeRefused(
+	reply: FastifyReply,
+	reason: "user_not_found" | "member_not_found" | "last_project_admin",
+	loginName: string,
+): FastifyReply {
+	switch (reason) {
+		case "user_not_found":
+			return sendError(reply, 404, "user_not_found", `没有登录名是 ${loginName} 的用户`);
+		case "member_not_found":
+			return sendError(reply, 404, "member_not_found", `${loginName} 不是这个项目的成员`);
+		case "last_project_admin":
+			return sendError(reply, 409, "last_project_admin", LAST_ADMIN_MESSAGE);
+	}
+}
+
+export function registerProjectRoutes(
+	app: Parameters<typeof contractRoute>[0],
+	{ membership, accounts }: { membership: ProjectMembership; accounts: AccountService },
+): void {
+	contractRoute(app, projectsApi.list, async (_request, reply, raw) => {
+		const access = raw.access;
+		const user = access?.userId == null ? undefined : await accounts.findUser(access.userId);
+		if (access == null || user === undefined) {
+			return sendError(reply, 401, "unauthorized", "凭据无效、已过期或已吊销");
+		}
+		const entries = await membership.listFor({ user, tokenId: access.tokenId });
+		return {
+			projects: entries.map((entry) => ({
+				id: entry.id,
+				display_name: entry.displayName,
+				role: entry.role,
+				scopes: entry.scopes,
+			})),
+		};
+	});
+
+	contractRoute(app, projectsApi.rename, async ({ params, body }, reply, raw) => {
+		const project = pathProject(params);
+		const renamed = await membership.rename(project, body.display_name);
+		if (renamed === undefined) return sendError(reply, 404, "not_found", "没有这个项目");
+		const { role, scopes } = inProject(raw);
+		return { id: project, display_name: renamed.displayName, role, scopes: [...scopes] };
+	});
+
+	contractRoute(app, projectsApi.listMembers, async ({ params }) => ({
+		members: (await membership.members(pathProject(params))).map(memberView),
+	}));
+
+	contractRoute(app, projectsApi.putMember, async ({ params, body }, reply) => {
+		const outcome = await membership.put(pathProject(params), params.login_name, body.role);
+		if (!outcome.ok) return changeRefused(reply, outcome.reason, params.login_name);
+		return memberView(outcome.member);
+	});
+
+	contractRoute(app, projectsApi.removeMember, async ({ params }, reply) => {
+		const outcome = await membership.remove(pathProject(params), params.login_name);
+		if (!outcome.ok) return changeRefused(reply, outcome.reason, params.login_name);
+		return reply.code(204).send();
+	});
+}
+
+/** 项目内的接口走范围表：`access` 一定有项目。 */
+function inProject(request: FastifyRequest) {
+	const access = request.access;
+	if (access?.project == null) {
+		throw new Error("项目的接口没有拿到项目（访问检查应该已经拒绝）");
+	}
+	return access;
+}

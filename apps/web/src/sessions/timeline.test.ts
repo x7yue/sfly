@@ -229,6 +229,21 @@ describe("会话时间线：由事件序列算出", () => {
 		}
 	});
 
+	it("turn_end 带着嵌套仓库（#786）：条目上有路径和还有没有别的；不带时是 undefined", () => {
+		const nested = run([
+			started(1),
+			end(2, "completed", { nested_repos: ["probe", "pkgs/a"], nested_repos_more: true }),
+		]);
+		expect(nested.items.at(-1)).toMatchObject({
+			kind: "turn_end",
+			nestedRepos: { paths: ["probe", "pkgs/a"], more: true },
+		});
+		const only = run([started(1), end(2, "completed", { nested_repos: ["probe"] })]);
+		expect(only.items.at(-1)).toMatchObject({ nestedRepos: { paths: ["probe"], more: false } });
+		const plain = run([started(1), end(2, "completed")]);
+		expect(plain.items.at(-1)).toMatchObject({ kind: "turn_end", nestedRepos: undefined });
+	});
+
 	it("同一轮只有一个结局：第二个 turn_end 不再画一行，下一轮在做时也不把会话改回空闲", () => {
 		const twice = run([started(1), end(2, "completed"), end(3, "failed", { reason: "重复的" })]);
 		expect(twice.items.filter((i) => i.kind === "turn_end")).toHaveLength(1);
