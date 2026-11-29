@@ -569,8 +569,6 @@ const LATER_COLUMNS: [string, string, string][] = [
 	["agents", "disabled_at", "timestamp with time zone"],
 	["agents", "last_auth_kind", "text"],
 	["feishu_bots", "project_id", "text DEFAULT 'default' NOT NULL"],
-	// 0057（Webhook 地址加密存放，#503）：启动时看库里有没有加密过的地址、把明文搬成密文。
-	["feishu_bots", "webhook_sealed", "bytea"],
 	["node_packages", "project_id", "text DEFAULT 'default' NOT NULL"],
 	["node_packages", "published_by", "text"],
 	["node_packages", "published_by_user_id", "uuid"],

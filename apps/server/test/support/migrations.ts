@@ -179,6 +179,31 @@ const STARTUP_TABLES: StartupStub[] = [
 			END IF;
 		END $$`,
 	},
+	{
+		// 飞书机器人的 Webhook 地址密文：启动时看库里有没有加密过的地址、把明文搬成密文（`feishu/webhook-vault.ts`，#503）。
+		// 有 `feishu_bots` 的目录补一列，更早的目录补一张只有这几列的表。
+		migration: "0057_feishu_webhook_sealed",
+		stubbed: `select coalesce(obj_description(to_regclass('public.feishu_bots'), 'pg_class') = '${STUB_MARK}'
+			or col_description(to_regclass('public.feishu_bots'),
+				(select attnum from pg_attribute where attrelid = to_regclass('public.feishu_bots') and attname = 'webhook_sealed'))
+				= '${STUB_MARK}', false) as stub`,
+		create: `DO $$ BEGIN
+			IF to_regclass('public.feishu_bots') IS NULL THEN
+				CREATE TABLE "feishu_bots" ("name" text PRIMARY KEY, "webhook_url" text, "webhook_sealed" bytea);
+				COMMENT ON TABLE "feishu_bots" IS '${STUB_MARK}';
+			ELSE
+				ALTER TABLE "feishu_bots" ADD COLUMN "webhook_sealed" bytea;
+				COMMENT ON COLUMN "feishu_bots"."webhook_sealed" IS '${STUB_MARK}';
+			END IF;
+		END $$`,
+		drop: `DO $$ BEGIN
+			IF obj_description(to_regclass('public.feishu_bots'), 'pg_class') = '${STUB_MARK}' THEN
+				DROP TABLE "feishu_bots";
+			ELSE
+				ALTER TABLE "feishu_bots" DROP COLUMN "webhook_sealed";
+			END IF;
+		END $$`,
+	},
 ];
 
 /**
