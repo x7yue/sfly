@@ -51,6 +51,29 @@ export const REJECTED_NAME_CHARACTER =
 	/[\p{Cc}\u00AD\u034F\u061C\u115F-\u1160\u17B4-\u17B5\u180B-\u180F\u200B\u200E-\u200F\u2028-\u2029\u202A-\u202E\u2060-\u206F\u2800\u3164\uFEFF\uFFA0\uFFF0-\uFFFB\u{13430}-\u{1343F}\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}\uD800-\uDFFF]/u;
 
 /**
+ * 名字首尾可以忽略（场景文档里的名字）或要拒绝（产物的名称）的空白：Unicode 的 White_Space 里**不在拒绝表里**的那些，写明码位
+ * （#936 第 3 轮）。检查名字的代码不用运行时的 `trim()`：JS 的 `trim()` 会去掉制表符、换行、U+2028、U+2029、U+FEFF，这些都在拒绝表里，
+ * 先 trim 再过表就在首尾给它们开了口子；Python 的 `strip()` 又是另一组。Python 一端（`sdk/python/src/sfly/name_rule.py` 的
+ * `EDGE_WHITESPACE`）是同一份，测试从这里读出来对照。
+ */
+export const NAME_EDGE_WHITESPACE: readonly number[] = [
+	0x0020, 0x00a0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008,
+	0x2009, 0x200a, 0x202f, 0x205f, 0x3000,
+];
+
+const EDGE_WHITESPACE = new Set(NAME_EDGE_WHITESPACE);
+
+/** 去掉首尾 {@link NAME_EDGE_WHITESPACE} 里的空白（只去这些，拒绝表里的字符留着，交给 {@link nameProblem}）。 */
+export function withoutEdgeWhitespace(text: string): string {
+	const characters = Array.from(text);
+	let start = 0;
+	let end = characters.length;
+	while (start < end && EDGE_WHITESPACE.has(characters[start]?.codePointAt(0) as number)) start++;
+	while (end > start && EDGE_WHITESPACE.has(characters[end - 1]?.codePointAt(0) as number)) end--;
+	return characters.slice(start, end).join("");
+}
+
+/**
  * `x-sfly-client` 里 `agent/<名称>` 的名称（经哪个 AI 编程助手）：客户端自己报的、存下来、之后显示给别人（命令行、控制台）的标注，
  * 所以只留字母、数字和 `.` `_` `+` `-`，最多 64 个字符；别的不存（整段丢掉，不让请求失败）。库里已有的旧值显示时也按它判断。
  * 比名字的那张表更严：它是工具的名字，不是人写的话，不需要中日韩的文字。
@@ -231,10 +254,18 @@ export const nameRefinement = (what: string) => ({
 });
 
 /** {@link nameProblem} 找到的问题写成给调用方看的一句话（{@link unsafeNameProblem} 用它；要自己加说明的调用方先取问题再用它）。 */
-export function describeNameProblem(what: string, problem: NameProblem): string {
+export function describeNameProblem(
+	what: string,
+	problem: NameProblem,
+	/** 「第几个字符」从哪里数起的说明；不给时是「去掉首尾空白之后」。原样检查、不去首尾空白的（产物的名称）传 {@link POSITION_FROM_START}。 */
+	positionNote: string = POSITION_NOTE,
+): string {
 	if (problem.kind === "no_visible") return `${what}里没有看得见的字符`;
 	const where = `${what}的第 ${problem.position} 个字符是 ${codePointLabel(problem.codePoint)}`;
 	return problem.kind === "rejected"
-		? `${where}：名字里不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符${POSITION_NOTE}`
-		: `${where}：零宽连接符、零宽不连字符和变体选择符只能紧跟在一个看得见的字符后面（不能在名字开头，不能连着出现，不能接在空白后面；变体选择符后面只能接零宽连接符）${POSITION_NOTE}`;
+		? `${where}：名字里不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符${positionNote}`
+		: `${where}：零宽连接符、零宽不连字符和变体选择符只能紧跟在一个看得见的字符后面（不能在名字开头，不能连着出现，不能接在空白后面；变体选择符后面只能接零宽连接符）${positionNote}`;
 }
+
+/** 原样检查（不去首尾空白）的名字的「第几个字符」说明：从第一个字符数起。 */
+export const POSITION_FROM_START = "（第几个字符按码位数，从名称的第一个字符算起）";

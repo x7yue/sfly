@@ -92,6 +92,29 @@ def misplaced_exceptions(text: str) -> list[int]:
 
 # 「第几个字符」怎么数，跟在每一条说出位置的报错后面（和 TS 的 `POSITION_NOTE` 同一句）。
 _POSITION_NOTE = "（第几个字符按码位数，从去掉首尾空白之后的第一个算起）"
+# 原样检查、不去首尾空白的名字（产物的名称）的说法（和 TS 的 `POSITION_FROM_START` 同一句）。
+POSITION_FROM_START = "（第几个字符按码位数，从名称的第一个字符算起）"
+
+# 名字首尾的空白：Unicode 的 White_Space 里不在表里的那些，写明码位（#936 第 3 轮）。
+# 和 TS 的 `NAME_EDGE_WHITESPACE` 是同一份（测试从 TS 那边读出来对照）。不用 `str.strip()`：
+# 它去掉 U+001C–U+001F、U+0085 这些表里的字符（JS 的 `trim()` 又是另一组），
+# 先 strip 再过表就在首尾给它们开了口子。
+EDGE_WHITESPACE: frozenset[int] = frozenset(
+    (
+        0x0020, 0x00A0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007,
+        0x2008, 0x2009, 0x200A, 0x202F, 0x205F, 0x3000,
+    )
+)  # fmt: skip
+
+
+def without_edge_whitespace(text: str) -> str:
+    """去掉首尾 `EDGE_WHITESPACE` 里的空白（只去这些，表里的字符留着）。"""
+    start, end = 0, len(text)
+    while start < end and ord(text[start]) in EDGE_WHITESPACE:
+        start += 1
+    while end > start and ord(text[end - 1]) in EDGE_WHITESPACE:
+        end -= 1
+    return text[start:end]
 
 
 def first_problem(text: str) -> tuple[str, int] | None:
@@ -113,18 +136,19 @@ def first_problem(text: str) -> tuple[str, int] | None:
     return None
 
 
-def describe_problem(what: str, kind: str, position: int, char: str) -> str:
-    """不合格的字符写成一句话，`position` 从 1 起（和 TS 的 `describeNameProblem` 同样的说法）。"""
+def describe_problem(
+    what: str, kind: str, position: int, char: str, note: str = _POSITION_NOTE
+) -> str:
+    """不合格的字符写成一句话，`position` 从 1 起（和 TS 的 `describeNameProblem` 同样的说法）。
+
+    `note` 说「第几个字符」从哪里数起；原样检查的名字（产物的名称）传 `POSITION_FROM_START`。"""
     where = f"{what}的第 {position} 个字符是 U+{ord(char):04X}："
     if kind == "rejected":
-        return (
-            f"{where}名字里不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符"
-            f"{_POSITION_NOTE}"
-        )
+        return f"{where}名字里不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符{note}"
     return (
         f"{where}零宽连接符、零宽不连字符和变体选择符只能紧跟在一个看得见的字符后面"
         "（不能在名字开头，不能连着出现，不能接在空白后面；变体选择符后面只能接零宽连接符）"
-        f"{_POSITION_NOTE}"
+        f"{note}"
     )
 
 

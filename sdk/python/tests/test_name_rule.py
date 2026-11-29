@@ -11,11 +11,12 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from sfly.context import _artifact_parts
-from sfly.name_rule import name_problem
+from sfly.name_rule import EDGE_WHITESPACE, name_problem, without_edge_whitespace
 
 RLO = chr(0x202E)
 ZWSP = chr(0x200B)
@@ -77,6 +78,46 @@ def test_saving_an_artifact_rejects_names_the_control_plane_would_reject(
 def test_each_path_segment_follows_the_name_rule_on_its_own(name: str, reason: str) -> None:
     with pytest.raises(ValueError, match=re.escape(reason)):
         _artifact_parts(name)
+
+
+FROM_START = "（第几个字符按码位数，从名称的第一个字符算起）"
+
+
+@pytest.mark.parametrize(
+    ("name", "reason"),
+    [
+        # 先逐段过表、再看首尾空白：首、尾的制表符报位置和码位（不当成空白）。
+        ("\treport.html", "第 1 个字符是 U+0009"),
+        ("out/report.html\t", "第 16 个字符是 U+0009"),
+        # str.strip() 会去掉 U+0085、U+001C（在表里），JS 的 trim() 会去掉 U+FEFF：两端都按表报，
+        # 和控制面的结果一样（apps/server/test/name-checks.test.ts 同样几条）。
+        (chr(0x85) + "a.txt", "第 1 个字符是 U+0085"),
+        ("a.txt" + chr(0x1C), "第 6 个字符是 U+001C"),
+        ("a.txt" + chr(0xFEFF), "第 6 个字符是 U+FEFF"),
+        # 集合里的空白在首尾照旧按空白拒。
+        (chr(0x3000) + "a.txt", "首尾不能有空白"),
+    ],
+)
+def test_edges_are_checked_against_the_table_before_whitespace(name: str, reason: str) -> None:
+    with pytest.raises(ValueError, match=re.escape(reason)) as raised:
+        _artifact_parts(name)
+    if "U+" in reason:
+        assert FROM_START in str(raised.value)
+
+
+def test_edge_whitespace_is_the_same_set_as_the_control_plane() -> None:
+    """首尾空白的集合和 TS 的 `NAME_EDGE_WHITESPACE` 逐个码位相同，且都不在表里。"""
+    source = (Path(__file__).resolve().parents[3] / "packages/schema/src/text-safety.ts").read_text(
+        encoding="utf-8"
+    )
+    match = re.search(r"NAME_EDGE_WHITESPACE[^=]*=\s*\[([^\]]*)\]", source)
+    assert match, "text-safety.ts 里找不到 NAME_EDGE_WHITESPACE"
+    expected = {int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]+)", match.group(1))}
+    assert expected and expected == EDGE_WHITESPACE
+    for code in EDGE_WHITESPACE:
+        assert name_problem("名", "a" + chr(code) + "b") is None
+    assert without_edge_whitespace(" \u3000a b\u00a0") == "a b"
+    assert without_edge_whitespace("\ufeffa\t") == "\ufeffa\t"
 
 
 def test_ref_to_an_old_name_still_works() -> None:

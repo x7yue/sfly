@@ -697,12 +697,17 @@ def _artifact_name_problem(name: str, parts: list[str]) -> str | None:
     """和控制面一样过名字的那张表（#700）：不合格的上传会被控制面拒绝、任务失败，保存时提前说清楚为什么。
 
     名称不去掉首尾空白，首尾有空白直接拒绝（文件名首尾的空白看不出来）；每一段路径单独按名字的规则
-    判断（段首不能是零宽连接符这类，每一段都要有看得见的字符），位置按整个名称数。
+    判断（段首不能是零宽连接符这类，每一段都要有看得见的字符），位置按整个名称数。先逐段过表、
+    再看首尾空白：首尾的制表符这类按表报位置和码位；首尾空白只认 `EDGE_WHITESPACE`（不用 `strip()`，
+    和控制面同一份）。
     """
-    from sfly.name_rule import describe_problem, first_problem  # 只在写产物时用到
+    from sfly.name_rule import (  # 只在写产物时用到
+        POSITION_FROM_START,
+        describe_problem,
+        first_problem,
+        without_edge_whitespace,
+    )
 
-    if name.strip() != name:
-        return "产物的名称首尾不能有空白"
     offset = 0
     for i, part in enumerate(parts):
         found = first_problem(part)
@@ -710,8 +715,12 @@ def _artifact_name_problem(name: str, parts: list[str]) -> str | None:
             kind, index = found
             if kind == "no_visible":
                 return f"产物的名称的第 {i + 1} 段路径里没有看得见的字符"
-            return describe_problem("产物的名称", kind, offset + index + 1, part[index])
+            return describe_problem(
+                "产物的名称", kind, offset + index + 1, part[index], POSITION_FROM_START
+            )
         offset += len(part) + 1
+    if without_edge_whitespace(name) != name:
+        return "产物的名称首尾不能有空白"
     return None
 
 

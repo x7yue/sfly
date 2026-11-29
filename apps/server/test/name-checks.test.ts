@@ -304,6 +304,38 @@ describe("成员写的名称和产物的名称在写入时过名字的那张表"
 				"invalid_artifact_name",
 				/^产物的名称的第 2 个字符是 U\+0009：.*（名称是「a\\u0009b\.txt」）$/,
 			);
+			// 先逐段过表、再看首尾空白：首、尾的制表符（和 U+0085、U+001C、U+FEFF 这类 trim/strip 会去掉的）报位置和码位，
+			// 位置从名称的第一个字符数起；首尾的普通空格照旧按空白拒。
+			await rejected(
+				await upload("\treport.html"),
+				"invalid_artifact_name",
+				/^产物的名称的第 1 个字符是 U\+0009：.*（第几个字符按码位数，从名称的第一个字符算起）（名称是「\\u0009report\.html」）$/,
+			);
+			await rejected(
+				await upload("out/report.html\t"),
+				"invalid_artifact_name",
+				/^产物的名称的第 16 个字符是 U\+0009：/,
+			);
+			await rejected(
+				await upload(`${String.fromCodePoint(0x85)}a.txt`),
+				"invalid_artifact_name",
+				/^产物的名称的第 1 个字符是 U\+0085：/,
+			);
+			await rejected(
+				await upload(`a.txt${String.fromCodePoint(0x1c)}`),
+				"invalid_artifact_name",
+				/^产物的名称的第 6 个字符是 U\+001C：/,
+			);
+			await rejected(
+				await upload(`a.txt${String.fromCodePoint(0xfeff)}`),
+				"invalid_artifact_name",
+				/^产物的名称的第 6 个字符是 U\+FEFF：/,
+			);
+			await rejected(
+				await upload(`${String.fromCodePoint(0x3000)}a.txt`),
+				"invalid_artifact_name",
+				/首尾不能有空白/,
+			);
 			// 表情序列里合法位置的零宽连接符照常。
 			expect((await upload(`out/${FAMILY}.png`)).status).toBe(201);
 		});

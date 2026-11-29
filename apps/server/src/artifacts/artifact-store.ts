@@ -4,7 +4,13 @@ import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { describeNameProblem, escapeUnsafeCharacters, nameProblem } from "@sfly/schema";
+import {
+	describeNameProblem,
+	escapeUnsafeCharacters,
+	nameProblem,
+	POSITION_FROM_START,
+	withoutEdgeWhitespace,
+} from "@sfly/schema";
 import { and, eq, ne, sum } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import {
@@ -501,7 +507,8 @@ export { artifactBaseUrl, artifactUrl } from "@sfly/schema";
  */
 function artifactNameProblem(name: string): string | undefined {
 	const shown = `（名称是「${escapeUnsafeCharacters(name, "")}」）`;
-	if (name.trim() !== name) return `产物的名称首尾不能有空白${shown}`;
+	// 先逐段过表（说出相对整个名称的第几个字符），再看首尾空白：首尾的制表符、换行、U+FEFF 这类按表报位置和码位，
+	// 不被当成「空白」。首尾空白只认 NAME_EDGE_WHITESPACE 那份集合（不用 trim()，和 SDK 同一份，#936 第 3 轮）。
 	let offset = 0;
 	for (const [i, segment] of name.split("/").entries()) {
 		const problem = nameProblem(segment);
@@ -509,9 +516,15 @@ function artifactNameProblem(name: string): string | undefined {
 			return `产物的名称的第 ${i + 1} 段路径里没有看得见的字符${shown}`;
 		}
 		if (problem !== undefined) {
-			return `${describeNameProblem("产物的名称", { ...problem, position: offset + problem.position })}${shown}`;
+			const message = describeNameProblem(
+				"产物的名称",
+				{ ...problem, position: offset + problem.position },
+				POSITION_FROM_START,
+			);
+			return `${message}${shown}`;
 		}
 		offset += Array.from(segment).length + 1;
 	}
+	if (withoutEdgeWhitespace(name) !== name) return `产物的名称首尾不能有空白${shown}`;
 	return undefined;
 }

@@ -35,12 +35,46 @@ describe("场景文档里的名字", () => {
 		]);
 	});
 
-	it("注释框的标题、只有看不见的字符的名字也报；首尾空白不算（按去掉首尾空白之后判断）", () => {
+	it("注释框的标题、只有看不见的字符的名字也报；首尾的普通空白不算", () => {
 		expect(documentNameIssues(doc({ box: `收盘${RLO}报告` }), undefined)).toEqual([
 			{ path: ["annotations", 0, "title"], message: expect.stringContaining("注释框 box 的标题") },
 		]);
 		expect(documentNameIssues(doc({ a: ZWSP }), undefined)[0]?.message).toContain("U+200B");
 		expect(documentNameIssues(doc({ a: "  下单  ", sub: "" }), undefined)).toEqual([]);
+	});
+
+	it("查的是存下来的原样字符串：首尾的 U+FEFF、换行、制表符、U+2028、U+0085、U+001C 也拒（trim 会去掉它们）；只有那份空白集合在首尾不算", () => {
+		const cp = (c: number) => String.fromCodePoint(c);
+		for (const [name, position, label] of [
+			[`${cp(0xfeff)}下单`, 1, "U+FEFF"],
+			[`下单\n`, 3, "U+000A"],
+			[`下单\t`, 3, "U+0009"],
+			[`${cp(0x2028)}下单`, 1, "U+2028"],
+			[`${cp(0x85)}下单`, 1, "U+0085"],
+			[`下单${cp(0x1c)}`, 3, "U+001C"],
+			// 普通空白之后的表里字符：位置从去掉首尾空白之后数起。
+			[`  下单${cp(0xfeff)}`, 3, "U+FEFF"],
+		] as const) {
+			expect(documentNameIssues(doc({ a: name }), undefined)).toEqual([
+				{
+					path: ["nodes", 1, "display_name"],
+					message: expect.stringMatching(
+						new RegExp(
+							`^节点 a 的显示名称的第 ${position} 个字符是 ${label.replace("+", "\\+")}：`,
+						),
+					),
+				},
+			]);
+		}
+		expect(documentNameIssues(doc({ box: `运行${cp(0x2029)}` }), undefined)).toHaveLength(1);
+		expect(documentNameIssues(doc({ sub: `\t监控` }), undefined)).toHaveLength(1);
+		// 集合里的空白（空格、U+00A0、U+3000、U+2003……）在首尾不算。
+		expect(
+			documentNameIssues(
+				doc({ a: `${cp(0x3000)}下单${cp(0xa0)}`, sub: `${cp(0x2003)}监控 `, box: " 运行" }),
+				undefined,
+			),
+		).toEqual([]);
 	});
 
 	it("和上一个版本里同一项一样的旧名字不查：改了别的照样能保存；改了这一项（哪怕改成另一个不合格的）才查", () => {
@@ -68,6 +102,22 @@ describe("场景文档里的名字", () => {
 		expect(documentNameIssues(bare(`s${RLO}`), bare(`s${RLO}`, "监控"))).toHaveLength(1);
 		expect(documentNameIssues(bare(`s${RLO}`), bare(`s${RLO}`))).toEqual([]);
 		expect(documentNameIssues(bare("sub"), undefined)).toEqual([]);
+	});
+
+	it("没写名称的子流程按实际显示的名称（节点 ID 原样）查：ID 以 U+FEFF 开头、以换行结尾都拒", () => {
+		const bare = (id: string): Doc => ({ nodes: [{ id, kind: "subflow_entry" }] });
+		expect(documentNameIssues(bare(`${String.fromCodePoint(0xfeff)}sub`), undefined)).toEqual([
+			{
+				path: ["nodes", 0, "id"],
+				message: expect.stringMatching(/的名称（没写名称，用节点 ID）的第 1 个字符是 U\+FEFF：/),
+			},
+		]);
+		expect(documentNameIssues(bare("sub\n"), undefined)).toEqual([
+			{
+				path: ["nodes", 0, "id"],
+				message: expect.stringMatching(/的名称（没写名称，用节点 ID）的第 4 个字符是 U\+000A：/),
+			},
+		]);
 	});
 
 	it("同名的项按节点 ID 对：旧名字挪到另一个节点上算新写的", () => {
