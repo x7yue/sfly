@@ -15,6 +15,8 @@ export class FakeAccessStore implements AccessStore {
 	readonly logins = new Map<string, StoredLogin>();
 	readonly agentCredentials = new Map<string, StoredAgentCredential>();
 	readonly roles = new Map<string, ProjectRole>();
+	/** 按 ID 读得到的用户（批准执行的票据用）。 */
+	readonly users = new Map<string, StoredUser>();
 	readonly projects = new Set<string>(["default", "public"]);
 	readonly scenarios = new Map<string, ProjectId>();
 	/** 场景是哪个会话建的（没有会话为 null）；没登记的场景视为不是会话建的。 */
@@ -109,6 +111,10 @@ export class FakeAccessStore implements AccessStore {
 		this.reads++;
 		return this.agentCredentials.get(hash);
 	}
+	async user(id: string) {
+		return this.users.get(id);
+	}
+
 	async role(project: ProjectId, userId: string) {
 		this.reads++;
 		return this.roles.get(`${project}|${userId}`);

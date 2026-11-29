@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
+	type ApprovableKind,
 	PERSISTED_SESSION_EVENT_TYPES,
+	type PendingOperationStatus,
 	type PersistedSessionEvent,
 	SESSION_HISTORY_PAGE,
 	SESSION_LIST_LIMIT,
@@ -15,7 +17,7 @@ import {
 import { and, asc, desc, eq, gt, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
-import { projects, sessionEvents, sessions, users } from "../db/schema.js";
+import { pendingOperations, projects, sessionEvents, sessions, users } from "../db/schema.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { Topics } from "../sse/topics.js";
 import { isUuid } from "../util/uuid.js";
@@ -1160,18 +1162,51 @@ export class SessionStore {
 					.set({ status: "ended", queuedAt: null })
 					.where(eq(sessions.id, sessionId))
 					.returning();
+				// 还没处理的待批准的操作失效（#496）：结束之后不能再批准；每一条记一条 `operation` 事件（在 `session_ended` 之前），
+				// 订阅的一方和重连补发都看得到。已经在执行的照常做完。和批准、拒绝互斥：它们也先锁这一行。
+				const expired = await tx
+					.update(pendingOperations)
+					.set({ status: "expired", outcome: "会话结束时还没有人处理" })
+					.where(
+						and(
+							eq(pendingOperations.sessionId, sessionId),
+							eq(pendingOperations.status, "pending"),
+						),
+					)
+					.returning();
+				const events: PersistedSessionEvent[] = [];
+				for (const op of expired.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
+					const inserted = await this.#insert(
+						tx,
+						row as SessionRow,
+						parsePersistent({
+							type: "operation",
+							turn: effectiveTurn(row as SessionRow),
+							operation_id: op.id,
+							kind: op.kind,
+							status: op.status,
+							method: op.method,
+							path: op.path,
+							result_status: op.resultStatus,
+							outcome: op.outcome,
+						}),
+						now,
+					);
+					events.push(inserted.event);
+				}
 				const { event } = await this.#insert(
 					tx,
 					row as SessionRow,
 					parsePersistent({ type: "session_ended", by }),
 					now,
 				);
+				events.push(event);
 				// 会话结束：它的令牌同一个事务里吊销（一轮结束时已经吊销过的，这里没有有效的可吊销；重复无害）。
 				const revoked = await revokeSessionTokens(tx, sessionId, now);
-				return { ended: true as const, event, revoked };
+				return { ended: true as const, event, events, revoked };
 			});
 			if (result.ended) {
-				await this.#publishCommitted(sessionId, [result.event]);
+				await this.#publishCommitted(sessionId, result.events);
 				this.#tokensRevoked(result.revoked);
 			}
 			return result;
@@ -1553,6 +1588,29 @@ export class SessionStore {
 			turn: effectiveTurn(session),
 			...record,
 		});
+		return (await this.#insert(tx, session, parsed, this.deps.clock.now())).event;
+	}
+
+	/**
+	 * 在调用方的事务里给会话记一条待批准的操作的变化（#496）：新建了（`pending`），或者状态变了。和 {@link recordPlatform} 一样，
+	 * 这是调用方事务里最后一件事（锁会话那一行、分配序号）；提交之后交给 {@link announce}。会话已经结束的也记（执行中途会话结束了，
+	 * 执行照常做完，结果照样留在时间线上）。
+	 */
+	async recordOperation(
+		tx: Tx,
+		sessionId: string,
+		record: {
+			operation_id: string;
+			kind: ApprovableKind;
+			status: PendingOperationStatus;
+			method: string;
+			path: string;
+			result_status: number | null;
+			outcome: string | null;
+		},
+	): Promise<PersistedSessionEvent> {
+		const session = await lockSession(tx, sessionId);
+		const parsed = parsePersistent({ type: "operation", turn: effectiveTurn(session), ...record });
 		return (await this.#insert(tx, session, parsed, this.deps.clock.now())).event;
 	}
 
