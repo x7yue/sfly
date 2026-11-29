@@ -29,7 +29,7 @@ import type { AgentView } from "@sfly/schema";
 import { afterAll, describe, expect, it } from "vitest";
 import packageJson from "../package.json" with { type: "json" };
 import { type ControlPlane, startControlPlane } from "../src/control-plane.js";
-import { repoRoot } from "./support/agent-binary.js";
+import { agentUnavailableReason, repoRoot } from "./support/agent-binary.js";
 import { ApiClient } from "./support/api-client.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
@@ -126,7 +126,8 @@ async function buildStub(out: string, packageVersion: string): Promise<string> {
 	return join(dist, `sfly-stub-${packageVersion}.sflypkg`);
 }
 
-describe.skipIf(!legacyDir)(
+// 没有准备 v0.5.0 的 Agent，或者这台机器跑不了 Linux 的 Agent（macOS）时跳过。
+describe.skipIf(!legacyDir || agentUnavailableReason() !== undefined)(
 	"上一版的 Agent 排空手上的任务：升级控制面之后装包、上传产物、下载产物都照常",
 	() => {
 		const cleanups: Array<() => Promise<unknown>> = [];

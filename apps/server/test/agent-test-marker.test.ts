@@ -3,7 +3,9 @@ import { basename, join } from "node:path";
 import { expect, it } from "vitest";
 
 const usesAgent = /\b(agentBinary|startRealAgent|startAgentPair)\(/;
-const marked = /^describeWithAgent\(|describe\.skipIf\(!bundleDir\)/m;
+// 打包测试：没有打包结果（bundleDir）、没有准备 v0.5.0 的 Agent（legacyDir）时跳过，跟着 test:bundle 才跑。
+const marked =
+	/^describeWithAgent\(|describe\.skipIf\(!bundleDir\)|describe\.skipIf\(!legacyDir \|\| agentUnavailableReason\(\) !== undefined\)/m;
 
 it("启动真实 Agent 的测试文件都用 describeWithAgent，macOS 上才会跳过而不是失败", () => {
 	const unmarked = readdirSync(import.meta.dirname).filter((name) => {
