@@ -103,14 +103,34 @@ export async function dropStartupStubs(databaseUrl: string): Promise<void> {
 	}
 }
 
-const VAULT_MIGRATION = "0044_run_vaults";
-const VAULT_STUB = "sfly-test-stub";
+const STUB_MARK = "sfly-test-stub";
+
+/** 当前的控制面启动时就要读的表，和建它们的迁移：旧迁移目录里没有这条迁移时补占位表。 */
+const STARTUP_TABLES = [
+	{
+		// 加密副本的两张表（`secrets/vault-key.ts`）。
+		migration: "0044_run_vaults",
+		table: "vault_key",
+		create: `CREATE TABLE "vault_key" ("id" smallint PRIMARY KEY DEFAULT 1, "fingerprint" text NOT NULL);
+			CREATE TABLE "run_vaults" ("run_id" uuid PRIMARY KEY, "sealed" bytea NOT NULL)`,
+		drop: 'drop table "run_vaults"; drop table "vault_key"',
+	},
+	{
+		// 能力端口票据的签名钥匙（`agents/peer-tickets.ts`，#504）。
+		migration: "0052_peer_ticket_keys",
+		table: "peer_ticket_keys",
+		create: `CREATE TABLE "peer_ticket_keys" ("kid" text PRIMARY KEY, "public_key" bytea NOT NULL,
+			"sealed_private_key" bytea NOT NULL, "created_at" timestamptz NOT NULL,
+			"activates_at" timestamptz NOT NULL, "retires_at" timestamptz)`,
+		drop: 'drop table "peer_ticket_keys"',
+	},
+];
 
 /**
- * 当前的控制面启动时要读加密副本的两张表（`secrets/vault-key.ts`）。在没有这条迁移的旧迁移目录上启动时，先按这个目录迁移，
- * 再补两张带标记的占位表；换回有这条迁移的目录之前删掉占位，由真正的迁移来建。
+ * 当前的控制面启动时就要读的表（{@link STARTUP_TABLES}）。在没有建它们的迁移的旧迁移目录上启动时，先按这个目录迁移，
+ * 再补带标记的占位表；换回有这些迁移的目录之前删掉占位，由真正的迁移来建。
  */
-export async function prepareVaultTables(
+export async function prepareStartupTables(
 	databaseUrl: string,
 	dir: string | undefined,
 ): Promise<void> {
@@ -120,21 +140,27 @@ export async function prepareVaultTables(
 	const client = new pg.Client({ connectionString: databaseUrl });
 	await client.connect();
 	try {
-		const { rows } = await client.query<{ stub: boolean }>(
-			"select coalesce(obj_description(to_regclass('public.vault_key'), 'pg_class') = $1, false) as stub",
-			[VAULT_STUB],
-		);
-		if (rows[0]?.stub) await client.query('drop table "run_vaults"; drop table "vault_key"');
-		if (journal.entries.some((e) => e.tag === VAULT_MIGRATION) || dir === undefined) return;
+		for (const stub of STARTUP_TABLES) {
+			const { rows } = await client.query<{ stub: boolean }>(
+				"select coalesce(obj_description(to_regclass($1), 'pg_class') = $2, false) as stub",
+				[`public.${stub.table}`, STUB_MARK],
+			);
+			if (rows[0]?.stub) await client.query(stub.drop);
+		}
+		const missing =
+			dir === undefined
+				? []
+				: STARTUP_TABLES.filter((stub) => !journal.entries.some((e) => e.tag === stub.migration));
+		if (missing.length === 0) return;
 		const opened = openDatabase(databaseUrl, () => {}, dir);
 		try {
 			await opened.migrate();
 		} finally {
 			await opened.close();
 		}
-		await client.query(`CREATE TABLE "vault_key" ("id" smallint PRIMARY KEY DEFAULT 1, "fingerprint" text NOT NULL);
-			CREATE TABLE "run_vaults" ("run_id" uuid PRIMARY KEY, "sealed" bytea NOT NULL);
-			COMMENT ON TABLE "vault_key" IS '${VAULT_STUB}'`);
+		for (const stub of missing) {
+			await client.query(`${stub.create}; COMMENT ON TABLE "${stub.table}" IS '${STUB_MARK}'`);
+		}
 	} finally {
 		await client.end();
 	}

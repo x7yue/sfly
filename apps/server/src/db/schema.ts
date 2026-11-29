@@ -1211,5 +1211,6 @@ export const platformAdminActions = pgTable(
 	],
 );
 
+export * from "./peer-ticket-schema.js";
 export * from "./vault-schema.js";
 export * from "./version-conflict-schema.js";

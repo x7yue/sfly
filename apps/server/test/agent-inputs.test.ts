@@ -8,6 +8,7 @@ import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent, type HelloInit } from "./support/fake-agent.js";
 import { packageArchive, packageMetadata, publishInit } from "./support/package-archive.js";
+import { decodePeerTicket } from "./support/peer-ticket.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 /** clean(source: AgentName, backup: AgentName | None = None)：sfly build 生成的元信息。 */
@@ -141,6 +142,19 @@ describe("「Agent」类型的输入", () => {
 		expect(
 			assign.referencedAgents.map((a) => [a.name, a.address, a.port, a.unavailableReason]),
 		).toEqual([["source-a", "10.0.0.5", 50052, ""]]);
+		// 调用它用的票据（#504）：用 Welcome 里公布的公钥验得过，签给这个项目、这次尝试、从 runner 调 source-a。
+		const ticket = decodePeerTicket(
+			assign.referencedAgents[0]?.ticket ?? "",
+			runner.welcome.peerKeys,
+		);
+		expect(ticket.valid).toBe(true);
+		expect(ticket.payload).toMatchObject({
+			aud: "source-a",
+			sub: "agent:runner",
+			prj: "default",
+			tsk: assign.taskId,
+			att: assign.attempt,
+		});
 	});
 
 	it("引用入口参数时，触发时按实际值检查", async () => {

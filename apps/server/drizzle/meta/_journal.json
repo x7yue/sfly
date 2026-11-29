@@ -358,6 +358,13 @@
       "when": 1795892230818,
       "tag": "0051_withhold_secrets",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1795908076889,
+      "tag": "0052_peer_ticket_keys",
+      "breakpoints": true
     }
   ]
 }

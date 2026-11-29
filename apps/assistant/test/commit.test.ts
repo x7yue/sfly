@@ -889,6 +889,7 @@ function promptBody(harness: Harness, turn: number, text: string) {
 			name: "fake-workbench",
 			address: harness.workbench.address,
 			workdir: harness.workdir,
+			ticket: "test-ticket",
 		},
 		env: {},
 		secret_env: {},

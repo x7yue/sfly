@@ -105,12 +105,14 @@ async fn agents_whose_capabilities_cannot_be_called_fail_before_connecting() {
         address: "10.0.0.9".into(),
         port: 0,
         unavailable_reason: "Agent 版本过旧，不监听供其它 Agent 连接的端口".into(),
+        ticket: String::new(),
     };
     let taken = ReferencedAgent {
         name: "taken".into(),
         address: "10.0.0.8".into(),
         port: 50052,
         unavailable_reason: "端口 50052 已被占用".into(),
+        ticket: String::new(),
     };
     hold_task(&cp, "task-unavailable", vec![old, taken]).await;
     let socket = socket_of(&runner);

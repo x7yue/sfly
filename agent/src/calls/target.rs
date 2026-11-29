@@ -377,6 +377,7 @@ mod tests {
             address: "127.0.0.1".into(),
             port: 1,
             unavailable_reason: String::new(),
+            ticket: String::new(),
         };
         resolve("b", "a", &[peer], &Peers::default()).unwrap_or_else(|e| panic!("{e:?}"))
     }

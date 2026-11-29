@@ -12,7 +12,9 @@ import {
 import type { AssignTaskSchema } from "@sfly/proto";
 import { DEV_VERSION, type PackageMetadata } from "@sfly/schema";
 import { and, eq, inArray } from "drizzle-orm";
+import type { PeerTickets } from "../agents/peer-tickets.js";
 import { artifactLimitForWire } from "../artifacts/artifact-store.js";
+import type { Clock } from "../clock.js";
 import type { Tx } from "../db/database.js";
 import { type AgentInfo, nodePackages } from "../db/schema.js";
 import { agentRequirementProblem } from "../packages/requires-agent.js";
@@ -67,13 +69,19 @@ export type AssignContent =
  */
 export type AssignContentOf = (tx: Tx, request: AssignRequest) => Promise<AssignContent>;
 
-/** `urls` 是 Agent 下载节点包归档、上传任务产物的地址（Agent 通过 HTTP 访问），和每个任务的产物合计上限。 */
-export function createAssignContent(urls: {
-	packageArchiveUrl: (project: string, name: string, version: string) => string;
-	artifactUploadUrl: (taskId: string) => string;
-	/** 每个任务的产物合计上限（字节），随任务下发给 Agent（AssignTask.artifact_limit_bytes，#477）。 */
-	artifactLimitBytes: number;
-}): AssignContentOf {
+/**
+ * `urls` 是 Agent 下载节点包归档、上传任务产物的地址（Agent 通过 HTTP 访问），和每个任务的产物合计上限；
+ * `tickets` 给引用的每台 Agent 签这次尝试调用它用的票据（#504）。
+ */
+export function createAssignContent(
+	urls: {
+		packageArchiveUrl: (project: string, name: string, version: string) => string;
+		artifactUploadUrl: (taskId: string) => string;
+		/** 每个任务的产物合计上限（字节），随任务下发给 Agent（AssignTask.artifact_limit_bytes，#477）。 */
+		artifactLimitBytes: number;
+	},
+	tickets: { peers: Pick<PeerTickets, "forTask">; clock: Clock },
+): AssignContentOf {
 	// 造这个函数时就换算（不合格的值在这里抛出，不留到派发时）：每个任务下发同一个上限。
 	const artifactLimit = artifactLimitForWire(urls.artifactLimitBytes);
 	return async (tx, { task, project, node, packageVersion, scope, target }) => {
@@ -145,6 +153,13 @@ export function createAssignContent(urls: {
 		const bots = type
 			? [...new Set(referencedFeishuBots(type.inputs, inputs).map((r) => r.bot))]
 			: [];
+		const timeoutSeconds = effectiveTimeout(node, type).seconds;
+		const now = tickets.clock.now();
+		const attempt = { id: task.id, attempt: task.attempt, timeoutSeconds };
+		const referencedAgents = referenced.agents.map((agent) => ({
+			...agent,
+			ticket: tickets.peers.forTask(attempt, project, target.name, agent.name ?? "", now),
+		}));
 		return {
 			ok: true,
 			inputs,
@@ -157,7 +172,7 @@ export function createAssignContent(urls: {
 				node: node.node,
 				inputsJson: JSON.stringify(inputs),
 				// 场景里这个节点写的 → 节点类型声明的 → 平台默认的 1 小时（docs/SEMANTICS.md §3.3）。
-				timeoutSeconds: effectiveTimeout(node, type).seconds,
+				timeoutSeconds,
 				runId: task.runId,
 				nodeId: node.id,
 				packageSha256: archive?.sha256 ?? "",
@@ -166,7 +181,7 @@ export function createAssignContent(urls: {
 					: "",
 				artifactUploadUrl: urls.artifactUploadUrl(task.id),
 				artifactLimitBytes: artifactLimit,
-				referencedAgents: referenced.agents,
+				referencedAgents,
 				referencedFeishuBots: bots,
 			},
 		};
