@@ -6,6 +6,9 @@
 # 或者只有 skip：一行跳过原因（没有比当前版本旧的 Release）。Agent 是否支持自更新由测试自己探测。
 #
 #   previous-agent.sh                     从 GitHub Release 下载（需要 gh 已登录或设置 GH_TOKEN）
+#   previous-agent.sh --release X.Y.Z     下载指定的 Release（不和当前版本比较），放到 out/legacy-agent/：
+#                                         过渡窗口的跨版本测试（bundle-legacy-agent-drain.test.ts，#494）
+#                                         固定用最后一个下载不带凭据的版本，和「上一个 Release」是谁无关
 #   previous-agent.sh --simulate [版本]   用 out/server 里当前打包的 Agent 扮演上一版本（默认 0.0.0）：
 #                                         末尾追加几个字节（sha256 与当前版本不同，ELF 不在意），
 #                                         测试启动它时用隐藏的版本覆盖参数上报这个版本；先 `pnpm bundle:server`
@@ -17,6 +20,12 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 out=out/previous-agent
+pinned=
+if [[ ${1:-} == --release ]]; then
+	pinned=${2:?--release 后面要写版本号，例如 0.5.0}
+	pinned=${pinned#v}
+	out=out/legacy-agent
+fi
 arch=$(uname -m)
 case $arch in
 x86_64 | aarch64) ;;
@@ -49,14 +58,18 @@ if [[ ${1:-} == --simulate ]]; then
 	exit 0
 fi
 
-# 先取列表再选，gh 失败时脚本直接退出，不会当成「没有旧 Release」。
-released=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')
-previous=$(bash scripts/release/previous-tag.sh "v$current" <<<"$released")
-previous=${previous#v}
-if [[ -z $previous ]]; then
-	echo "没有比当前版本 $current 旧的 Release" >"$out/skip"
-	cat "$out/skip"
-	exit 0
+if [[ -n $pinned ]]; then
+	previous=$pinned
+else
+	# 先取列表再选，gh 失败时脚本直接退出，不会当成「没有旧 Release」。
+	released=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')
+	previous=$(bash scripts/release/previous-tag.sh "v$current" <<<"$released")
+	previous=${previous#v}
+	if [[ -z $previous ]]; then
+		echo "没有比当前版本 $current 旧的 Release" >"$out/skip"
+		cat "$out/skip"
+		exit 0
+	fi
 fi
 
 tarball=sfly-agent-$previous-$arch-unknown-linux-musl.tar.gz
