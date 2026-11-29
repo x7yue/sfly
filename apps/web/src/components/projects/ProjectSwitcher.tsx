@@ -1,15 +1,17 @@
 import type { ProjectView } from "@sfly/schema";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { ChevronsUpDownIcon, FolderIcon } from "lucide-react";
+import { ChevronsUpDownIcon, FolderIcon, SettingsIcon } from "lucide-react";
 import { PROJECTS } from "#/lib/copy";
 import { useProject, useProjects } from "#/lib/project";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuGroup,
+	DropdownMenuItem,
 	DropdownMenuLabel,
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
+	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
@@ -23,6 +25,7 @@ const SECTIONS = [
 	"feishu-bots",
 	"tokens",
 	"secrets",
+	"settings",
 ] as const;
 type Section = (typeof SECTIONS)[number];
 
@@ -37,7 +40,7 @@ const roleText = (project: ProjectView) =>
 
 /**
  * 顶栏左侧的项目切换（#499）：显示页面所在的项目，列出我能进的项目（`GET /projects`）。切到别的项目时留在同一个页面
- * （运行记录还是运行记录），按 ID 的页面回到列表。一个项目都没有时写明找谁。
+ * （运行记录还是运行记录），按 ID 的页面回到列表。一个项目都没有时写明找谁。最下面是当前项目的设置（成员、平台管理员的操作）。
  */
 export function ProjectSwitcher() {
 	const project = useProject();
@@ -84,6 +87,17 @@ export function ProjectSwitcher() {
 						))}
 					</DropdownMenuRadioGroup>
 				</DropdownMenuGroup>
+				{current && (
+					<>
+						<DropdownMenuSeparator />
+						<DropdownMenuItem
+							onClick={() => void navigate({ to: "/p/$project/settings", params: { project } })}
+						>
+							<SettingsIcon />
+							{PROJECTS.settings}
+						</DropdownMenuItem>
+					</>
+				)}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
