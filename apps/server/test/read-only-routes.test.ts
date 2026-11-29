@@ -964,7 +964,14 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 	});
 
 	// 会话：有每种持久事件，上一轮结束了；再来一个在做的、一个空闲没有事件的（列表里状态不同的几种）。
-	const sessionId = await seedSession(cp.database.url, { events: persistedBodies() });
+	// 一轮的结局带着嵌套仓库的路径（#786），结局里的数组字段对过数据。
+	const sessionId = await seedSession(cp.database.url, {
+		events: persistedBodies().map((body) =>
+			body.type === "turn_end"
+				? { ...body, nested_repos: ["probe"], nested_repos_more: true }
+				: body,
+		),
+	});
 	await seedSession(cp.database.url, { title: "没有事件的会话", status: "idle" });
 	// 这个会话的一条待批准的操作（#496），已经批准、执行完：列表和单条都有内容（直接写库：产品里要会话令牌越权再有人批准）。
 	const operationId = randomUUID();

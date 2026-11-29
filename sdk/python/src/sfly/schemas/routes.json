@@ -8017,6 +8017,10 @@
             ],
             "description": "运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。"
           },
+          "project": {
+            "type": "string",
+            "description": "场景所在的项目（标识，#499）：按场景 ID 打开的页面（编排画布、版本历史）据此知道它属于哪个项目，旧地址据此跳到它的项目。\n场景列表不带这个字段（列表本来就在项目下）。"
+          },
           "editing_sessions": {
             "type": "array",
             "items": {
@@ -8175,6 +8179,7 @@
           "archived_at",
           "session_id",
           "run_notification",
+          "project",
           "editing_sessions",
           "focus_items",
           "focus_edit"
@@ -14669,6 +14674,10 @@
             ],
             "description": "运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。"
           },
+          "project": {
+            "type": "string",
+            "description": "场景所在的项目（标识，#499）：按场景 ID 打开的页面（编排画布、版本历史）据此知道它属于哪个项目，旧地址据此跳到它的项目。\n场景列表不带这个字段（列表本来就在项目下）。"
+          },
           "editing_sessions": {
             "type": "array",
             "items": {
@@ -14827,6 +14836,7 @@
           "archived_at",
           "session_id",
           "run_notification",
+          "project",
           "editing_sessions",
           "focus_items",
           "focus_edit"
@@ -15027,6 +15037,10 @@
                 ],
                 "description": "运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。"
               },
+              "project": {
+                "type": "string",
+                "description": "场景所在的项目（标识，#499）：按场景 ID 打开的页面（编排画布、版本历史）据此知道它属于哪个项目，旧地址据此跳到它的项目。\n场景列表不带这个字段（列表本来就在项目下）。"
+              },
               "editing_sessions": {
                 "type": "array",
                 "items": {
@@ -15204,6 +15218,7 @@
               "archived_at",
               "session_id",
               "run_notification",
+              "project",
               "editing_sessions",
               "focus_items",
               "focus_edit",
@@ -15487,6 +15502,10 @@
             ],
             "description": "运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。"
           },
+          "project": {
+            "type": "string",
+            "description": "场景所在的项目（标识，#499）：按场景 ID 打开的页面（编排画布、版本历史）据此知道它属于哪个项目，旧地址据此跳到它的项目。\n场景列表不带这个字段（列表本来就在项目下）。"
+          },
           "editing_sessions": {
             "type": "array",
             "items": {
@@ -15675,6 +15694,7 @@
           "archived_at",
           "session_id",
           "run_notification",
+          "project",
           "editing_sessions",
           "focus_items",
           "focus_edit",
@@ -15791,6 +15811,10 @@
               "note"
             ],
             "description": "运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。"
+          },
+          "project": {
+            "type": "string",
+            "description": "场景所在的项目（标识，#499）：按场景 ID 打开的页面（编排画布、版本历史）据此知道它属于哪个项目，旧地址据此跳到它的项目。\n场景列表不带这个字段（列表本来就在项目下）。"
           },
           "editing_sessions": {
             "type": "array",
@@ -15950,6 +15974,7 @@
           "archived_at",
           "session_id",
           "run_notification",
+          "project",
           "editing_sessions",
           "focus_items",
           "focus_edit"
@@ -16066,6 +16091,10 @@
                   "note"
                 ],
                 "description": "运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。"
+              },
+              "project": {
+                "type": "string",
+                "description": "场景所在的项目（标识，#499）：按场景 ID 打开的页面（编排画布、版本历史）据此知道它属于哪个项目，旧地址据此跳到它的项目。\n场景列表不带这个字段（列表本来就在项目下）。"
               },
               "editing_sessions": {
                 "type": "array",
@@ -16225,6 +16254,7 @@
               "archived_at",
               "session_id",
               "run_notification",
+              "project",
               "editing_sessions",
               "focus_items",
               "focus_edit"
@@ -22293,6 +22323,10 @@
           "id": {
             "type": "string"
           },
+          "project": {
+            "type": "string",
+            "description": "运行所在的项目（标识，#499）：按运行 ID 打开的页面据此知道它属于哪个项目（控制台的地址带项目，`/p/<项目>/runs/<id>`），\n旧地址据此跳到它的项目。"
+          },
           "orchestration_id": {
             "type": "string"
           },
@@ -23140,6 +23174,7 @@
         },
         "required": [
           "id",
+          "project",
           "orchestration_id",
           "orchestration_version",
           "status",
@@ -23259,6 +23294,10 @@
           "id": {
             "type": "string"
           },
+          "project": {
+            "type": "string",
+            "description": "运行所在的项目（标识，#499）：按运行 ID 打开的页面据此知道它属于哪个项目（控制台的地址带项目，`/p/<项目>/runs/<id>`），\n旧地址据此跳到它的项目。"
+          },
           "orchestration_id": {
             "type": "string"
           },
@@ -24106,6 +24145,7 @@
         },
         "required": [
           "id",
+          "project",
           "orchestration_id",
           "orchestration_version",
           "status",
@@ -24155,6 +24195,10 @@
           "id": {
             "type": "string"
           },
+          "project": {
+            "type": "string",
+            "description": "运行所在的项目（标识，#499）：按运行 ID 打开的页面据此知道它属于哪个项目（控制台的地址带项目，`/p/<项目>/runs/<id>`），\n旧地址据此跳到它的项目。"
+          },
           "orchestration_id": {
             "type": "string"
           },
@@ -25002,6 +25046,7 @@
         },
         "required": [
           "id",
+          "project",
           "orchestration_id",
           "orchestration_version",
           "status",
@@ -25048,6 +25093,10 @@
           "properties": {
             "id": {
               "type": "string"
+            },
+            "project": {
+              "type": "string",
+              "description": "运行所在的项目（标识，#499）：按运行 ID 打开的页面据此知道它属于哪个项目（控制台的地址带项目，`/p/<项目>/runs/<id>`），\n旧地址据此跳到它的项目。"
             },
             "orchestration_id": {
               "type": "string"
@@ -25896,6 +25945,7 @@
           },
           "required": [
             "id",
+            "project",
             "orchestration_id",
             "orchestration_version",
             "status",
@@ -27930,6 +27980,18 @@
                         "other"
                       ]
                     },
+                    "nested_repos": {
+                      "minItems": 1,
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "nested_repos_more": {
+                      "type": "boolean"
+                    },
                     "seq": {
                       "type": "integer",
                       "minimum": 1,
@@ -29186,6 +29248,19 @@
                 "context_overflow",
                 "other"
               ]
+            },
+            "nested_repos": {
+              "minItems": 1,
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "这一轮结束时平台的提交没有记下任何改动、而工作区里有嵌套的 git 仓库或子模块（#786）：它们的路径（相对工作区，至多\n`NESTED_REPOS_MAX` 个，`nested_repos_more` 标出还有别的）。平台的提交不进到它们里面看（会执行它们自己的配置，#748），\n里面的改动不在平台的记录里，页面在这一轮的结局下面写一句。助手服务产生；没有嵌套仓库、或这一轮记下了改动时不给。"
+            },
+            "nested_repos_more": {
+              "type": "boolean"
             },
             "seq": {
               "type": "integer",

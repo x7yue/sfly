@@ -838,6 +838,11 @@ export interface Api {
 				/** 运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。 */
 				run_notification: RunNotificationSettings;
 				/**
+				 * 场景所在的项目（标识，#499）：按场景 ID 打开的页面（编排画布、版本历史）据此知道它属于哪个项目，旧地址据此跳到它的项目。
+				 * 场景列表不带这个字段（列表本来就在项目下）。
+				 */
+				project: string;
+				/**
 				 * 正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。
 				 * 由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。
 				 */
@@ -1571,6 +1576,13 @@ export interface Api {
 					usage?: TokenUsage;
 					limit_kind?: TurnLimit;
 					error_class?: ErrorClass;
+					/**
+					 * 这一轮结束时平台的提交没有记下任何改动、而工作区里有嵌套的 git 仓库或子模块（#786）：它们的路径（相对工作区，至多
+					 * `NESTED_REPOS_MAX` 个，`nested_repos_more` 标出还有别的）。平台的提交不进到它们里面看（会执行它们自己的配置，#748），
+					 * 里面的改动不在平台的记录里，页面在这一轮的结局下面写一句。助手服务产生；没有嵌套仓库、或这一轮记下了改动时不给。
+					 */
+					nested_repos?: string[];
+					nested_repos_more?: boolean;
 					seq: number;
 					at: Timestamp;
 				};

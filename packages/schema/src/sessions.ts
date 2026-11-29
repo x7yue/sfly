@@ -438,6 +438,9 @@ export const AssistantNoticeEvent = z
 	.object({ kind: AssistantNoticeKind, ...noticeFields })
 	.superRefine(checkNoticeMessageId);
 
+/** `turn_end.nested_repos` 至多列出几个路径（#786）。 */
+export const NESTED_REPOS_MAX = 20;
+
 /**
  * 一轮结束（对应 pi 的 `agent_settled`、pi 进程退出、到了上限、模型错误），结局见 {@link TurnOutcome}。
  * `reason` 是一句话；`steps` 是工具调用次数，`model_calls` 是模型调用次数，`usage` 是这一轮合计：
@@ -457,6 +460,13 @@ export const TurnEndEvent = z.object({
 	usage: TokenUsage.optional(),
 	limit_kind: TurnLimit.optional(),
 	error_class: ErrorClass.optional(),
+	/**
+	 * 这一轮结束时平台的提交没有记下任何改动、而工作区里有嵌套的 git 仓库或子模块（#786）：它们的路径（相对工作区，至多
+	 * {@link NESTED_REPOS_MAX} 个，`nested_repos_more` 标出还有别的）。平台的提交不进到它们里面看（会执行它们自己的配置，#748），
+	 * 里面的改动不在平台的记录里，页面在这一轮的结局下面写一句。助手服务产生；没有嵌套仓库、或这一轮记下了改动时不给。
+	 */
+	nested_repos: z.array(z.string().min(1)).min(1).max(NESTED_REPOS_MAX).optional(),
+	nested_repos_more: z.boolean().optional(),
 });
 
 /** 提交里一个文件的改动；`additions`、`deletions` 是增、删的行数，二进制文件为 null。 */

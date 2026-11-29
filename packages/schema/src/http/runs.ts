@@ -261,6 +261,11 @@ export const RunListPreset = RunPresetView.pick({ id: true, name: true });
 
 export const RunView = z.object({
 	id: z.string(),
+	/**
+	 * 运行所在的项目（标识，#499）：按运行 ID 打开的页面据此知道它属于哪个项目（控制台的地址带项目，`/p/<项目>/runs/<id>`），
+	 * 旧地址据此跳到它的项目。
+	 */
+	project: z.string(),
 	orchestration_id: z.string(),
 	orchestration_version: z.number().int(),
 	status: RunStatus,
