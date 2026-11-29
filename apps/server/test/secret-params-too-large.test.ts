@@ -263,8 +263,9 @@ describe("secret 参数的值合计太大：触发前拦下", () => {
 		it("默认值太大：不给值就拒绝，给了别的（小的）值就放行；预检接口有一条警告（origin 是默认值），不是阻断项，没有值的任何片段", async () => {
 			await withSecretLimits({ automatonChars: LIMIT }, async () => {
 				const bigDefault = fake("default", 40_001);
+				await api.setSecret("default-token", bigDefault);
 				const id = await scenario([
-					secret("token", { default: bigDefault }),
+					secret("token", { secret_ref: "default-token" }),
 					param("host", { default: "h" }),
 				]);
 				// 只固定普通参数的预设，用它触发的 secret 值和只用默认值是同一份：不另给一条警告
@@ -300,9 +301,11 @@ describe("secret 参数的值合计太大：触发前拦下", () => {
 
 		it("默认值不大、触发时给的值让合计超限：拒绝；预检接口没有警告", async () => {
 			await withSecretLimits({ automatonChars: LIMIT }, async () => {
+				await api.setSecret("default-a", fake("a", 10_000));
+				await api.setSecret("default-b", fake("b", 10_000));
 				const id = await scenario([
-					secret("a", { default: fake("a", 10_000) }),
-					secret("b", { default: fake("b", 10_000) }),
+					secret("a", { secret_ref: "default-a" }),
+					secret("b", { secret_ref: "default-b" }),
 				]);
 
 				expect((await preflightOf(id)).warnings.filter((w) => w.code === CODE)).toEqual([]);
@@ -312,7 +315,7 @@ describe("secret 参数的值合计太大：触发前拦下", () => {
 			});
 		}, 60_000);
 
-		it("运行预设固定的 secret 值太大：用它触发被拒绝，不用它触发照常；预检接口只给这个预设一条警告（origin 带预设的 ID），小的预设、没有改变 secret 值的预设不给", async () => {
+		it("运行预设引用的密钥的值太大：用它触发被拒绝，不用它触发照常；预检接口只给这个预设一条警告（origin 带预设的 ID），小的预设、没有改变 secret 值的预设不给", async () => {
 			await withSecretLimits({ automatonChars: LIMIT }, async () => {
 				const id = await scenario([
 					secret("token"),
@@ -320,11 +323,16 @@ describe("secret 参数的值合计太大：触发前拦下", () => {
 					param("gone", { default: "g" }),
 				]);
 				const bigValue = fake("preset", 40_001);
+				await api.setSecret("big-token", bigValue);
+				await api.setSecret("tiny-token", "tiny");
 				const big = await createPresetOk(api, id, {
 					name: "大的",
-					params: [{ name: "token", value: bigValue }],
+					params: [{ name: "token", secret_ref: "big-token" }],
 				});
-				await createPresetOk(api, id, { name: "小的", params: [{ name: "token", value: "tiny" }] });
+				await createPresetOk(api, id, {
+					name: "小的",
+					params: [{ name: "token", secret_ref: "tiny-token" }],
+				});
 				await createPresetOk(api, id, { name: "只有主机", params: [{ name: "host", value: "x" }] });
 
 				const viaPreset = await rejected(await triggerWithPreset(api, id, big.id));
@@ -379,15 +387,17 @@ describe("secret 参数的值合计太大：触发前拦下", () => {
 			});
 		}, 60_000);
 
-		it("预设固定的值加上其余 secret 参数的默认值合计超限，各自单独都不超：预检给警告，用预设触发被拒绝", async () => {
+		it("预设引用的密钥的值加上其余 secret 参数的默认值合计超限，各自单独都不超：预检给警告，用预设触发被拒绝", async () => {
 			await withSecretLimits({ automatonChars: LIMIT }, async () => {
+				await api.setSecret("default-base", fake("base", 20_000));
 				const id = await scenario([
 					secret("token"),
-					secret("base", { default: fake("base", 20_000) }),
+					secret("base", { secret_ref: "default-base" }),
 				]);
+				await api.setSecret("half-token", fake("preset", 15_000));
 				const preset = await createPresetOk(api, id, {
 					name: "合起来",
-					params: [{ name: "token", value: fake("preset", 15_000) }],
+					params: [{ name: "token", secret_ref: "half-token" }],
 				});
 
 				const preflight = await preflightOf(id);
@@ -400,16 +410,17 @@ describe("secret 参数的值合计太大：触发前拦下", () => {
 			});
 		}, 60_000);
 
-		it("失效的运行预设（它固定的参数在最新版本里改了类型）不能用来触发，预检不为它给警告", async () => {
+		it("失效的运行预设（它引用密钥的参数在最新版本里没有了）不能用来触发，预检不为它给警告", async () => {
 			await withSecretLimits({ automatonChars: LIMIT }, async () => {
 				const id = await scenario([secret("token"), secret("other")]);
+				await api.setSecret("big-token", fake("preset", 40_001));
 				await createPresetOk(api, id, {
 					name: "大的",
-					params: [{ name: "token", value: fake("preset", 40_001) }],
+					params: [{ name: "token", secret_ref: "big-token" }],
 				});
 				expect(codes((await preflightOf(id)).warnings)).toEqual([CODE]);
 
-				// 最新版本里 token 改成了数字（还是 secret 参数）：预设里的字符串不符合它的类型，预设失效
+				// 最新版本里不再声明 token：预设里的引用指向没有的参数（missing），预设失效
 				await api.saveVersion(
 					id,
 					orchestration(
@@ -418,7 +429,7 @@ describe("secret 参数的值合计太大：触发前拦下", () => {
 								{
 									id: "entry",
 									kind: "entry",
-									params: [secret("token", { type: "number" }), secret("other")],
+									params: [secret("other")],
 								},
 								echo("e1"),
 							],
@@ -434,14 +445,17 @@ describe("secret 参数的值合计太大：触发前拦下", () => {
 
 		it("预检不建打码用的自动机，也不往运行共用的值集合缓存里放东西（默认值和预设都超限、都不超限，都一样）", async () => {
 			await withSecretLimits({ automatonChars: LIMIT }, async () => {
+				await api.setSecret("default-token", fake("default", 40_001));
+				await api.setSecret("default-other", fake("other", 5_000));
 				const id = await scenario([
-					secret("token", { default: fake("default", 40_001) }),
-					secret("other", { default: fake("other", 5_000) }),
+					secret("token", { secret_ref: "default-token" }),
+					secret("other", { secret_ref: "default-other" }),
 				]);
 				for (let i = 0; i < 5; i++) {
+					await api.setSecret(`other-${i}`, fake(`p${i}`, 1_000 * (i + 1)));
 					await createPresetOk(api, id, {
 						name: `预设${i}`,
-						params: [{ name: "other", value: fake(`p${i}`, 1_000 * (i + 1)) }],
+						params: [{ name: "other", secret_ref: `other-${i}` }],
 					});
 				}
 				await preflightOf(id); // 先让预检用到的别的缓存（例如读预设的视图）就位
@@ -518,7 +532,8 @@ describe("secret 参数的值合计太大：触发前拦下", () => {
 
 		it("子流程入口节点自己的默认值太大（节点没有传这个参数）：同样是阻断项", async () => {
 			await withSecretLimits({ automatonChars: LIMIT }, async () => {
-				const id = await fixedScenario({ default: fake("sub-default", 40_001) }, {});
+				await api.setSecret("sub-default", fake("sub-default", 40_001));
+				const id = await fixedScenario({ secret_ref: "sub-default" }, {});
 				const preflight = await preflightOf(id);
 				expect(codes(preflight.problems)).toEqual([CODE]);
 				expect(preflight.problems[0]?.node_id).toBe("sub");

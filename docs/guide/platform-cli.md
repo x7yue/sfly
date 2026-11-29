@@ -20,7 +20,7 @@ uv run sfly api --list runs
 | `sfly scenario list [--search 文字] [--agent Agent] [--session 会话 ID]` | 列出没有归档的场景：名称、id、最新版本号、默认 Agent；`--search` 按名称、说明或引用的 Agent 搜索；`--session` 只列这个会话建的场景（会话令牌新建或复制出来的，例如它的联调副本），在工作台上（助手的会话里）写 `--session "$SFLY_SESSION_ID"` 就是这个会话自己建的 |
 | `sfly scenario show <场景>` | 最新版本是谁保存的（经会话保存的在作者后面写 `经 会话「<标题>」（<会话 ID>）`）、正在改它的会话（没有结束、能写这个场景的会话：场景是它建的或在它的勾选里，最近活动在前，写成 `正在改它的会话：「<标题>」（<会话 ID>）、…`，没有时不写这一行），场景最新版本的入口参数（含参数说明）、主链和子流程上的节点（显示名称、节点类型、锁定的节点包版本、Agent、生效的超时和它从哪来，节点表下面是这条链的备注）、默认 Agent、场景的运行预设（名称、说明、是否可用、预设参数和值，secret 参数的值打码，什么是 secret 参数见 [运行场景](run-scenario.md) 的「运行抽屉」），最后是注释框（标题、成员、备注）；`--json` 里包节点还带 `inputs`、异步任务节点带 `params`（原样），正在改它的会话在 `editing_sessions`、经会话保存的最新版本在 `version.session`（都是 `{id, title}`，没有时不出现这个字段） |
 | `sfly scenario versions <场景>` | 场景版本：版本号、作者、保存时间，经 AI 编程助手保存的写「经 …」 |
-| `sfly scenario pull <场景> [-o 文件] [--version N]` | 把最新版本（或第 N 版）下载成 JSON 文件，改完用 `push` 保存；secret 参数的默认值在文件里是占位符 `******` |
+| `sfly scenario pull <场景> [-o 文件] [--version N]` | 把最新版本（或第 N 版）下载成 JSON 文件，改完用 `push` 保存；secret 参数的默认值在文件里是 `secret_ref`（项目密钥的名字），没有值 |
 | `sfly scenario edit <场景> <操作> [--dry-run]` / `sfly scenario edit <场景> --file <文件>` | 局部编辑：加节点（`add 包/节点 [--after 节点]`）、删节点（`remove`）、连线（`connect`）、断开（`disconnect`）、改节点的字段（`set`），存成一个新版本；`--dry-run` 只检查 |
 | `sfly scenario check <文件>` | 检查改过的文件，不保存：列出 `push` 时会有的错误和警告（分成这次改动带进来的和改动之前就有的），以及保存之后相对最新版本的改动；这次改动带进来了警告时退出码 4 |
 | `sfly scenario push <文件> [--strict]` | 本地校验后保存成新的场景版本；`--strict` 这次改动带进来了警告时不保存（退出码 4） |
@@ -28,7 +28,7 @@ uv run sfly api --list runs
 | `sfly scenario create --name 名称 [--description 说明] [--from 文件]` | 新建场景；给了文件就用其中的场景文档保存第一个版本 |
 | `sfly scenario copy <场景> --name 新名称` | 复制场景，源场景最新版本的内容作为副本的第 1 版（secret 参数的默认值跟着复制，读副本仍打码）；副本的第 1 版和源场景一样，里面超限的超时、排队超时照样复制，输出里的警告写明是哪个节点的哪个字段，改成合格的值之后才能保存、触发 |
 | `sfly scenario rename <场景> [--name 名称] [--description 说明]` | 修改名称和说明；它们不属于场景版本，不产生新版本 |
-| `sfly run start <场景> [--preset 名称] [--param 名=值]… [--params JSON] [--wait] [--timeout 时长]` | 触发场景的最新版本；`--preset` 按运行预设触发；`--wait` 等到运行结束并输出摘要；节点排队时进度行写明在等什么（同 `run show`），等的情况变了再写一行 |
+| `sfly run start <场景> [--preset 名称] [--param 名=值]… [--params JSON] [--secret 参数=密钥名]… [--wait] [--timeout 时长]` | 触发场景的最新版本；`--preset` 按运行预设触发；`--secret` 让入口参数引用项目密钥（运行里只记引用，派发时取密钥当时的值，`run show` 写出「引用的项目密钥 参数 ← 密钥名」；会话没勾选「联调时可以使用项目密钥」时不能引用）；`--wait` 等到运行结束并输出摘要；节点排队时进度行写明在等什么（同 `run show`），等的情况变了再写一行 |
 | `sfly run wait <运行> [--timeout 时长]` | 等一次已经触发的运行结束，输出摘要；`运行` 可以只写 id 的前缀，或写 `latest`（见下文「运行的写法」） |
 | `sfly run cancel <运行>` | 取消运行；运行还没结束时再取消一次就是强制取消 |
 | `sfly run list [--scenario 场景] [--status 状态]` | 最近的运行，开始得晚的在前 |
@@ -157,7 +157,7 @@ sfly run start 回归 --param host=api.test --wait --timeout 5m
 sfly api POST /orchestrations/<场景 id>/presets --body '{"name": "压测 A 集群", "params": [{"name": "host", "value": "a.example"}]}'
 ```
 
-- **查看**：`sfly scenario show <场景>` 在默认 Agent 之后多一节「运行预设」，按名称排序，每个预设写名称、是否可用、说明和预设参数的值；secret 预设参数的值打码成 `******`，命令行读不到原值。场景没有运行预设时没有这一节。
+- **查看**：`sfly scenario show <场景>` 在默认 Agent 之后多一节「运行预设」，按名称排序，每个预设写名称、是否可用、说明和预设参数的值；引用项目密钥的参数写「密钥 名字」，命令行读不到密钥的值。场景没有运行预设时没有这一节。
 
   ```text
   运行预设：
@@ -167,7 +167,7 @@ sfly api POST /orchestrations/<场景 id>/presets --body '{"name": "压测 A 集
         参数   值
         host   "a.example"
         port   9000
-        token  ******
+        token  密钥 prod-token
     压测 B 集群  已失效：参数 verbose 已不存在
       预设参数：
         参数     值
@@ -175,10 +175,10 @@ sfly api POST /orchestrations/<场景 id>/presets --body '{"name": "压测 A 集
         verbose  ******
   ```
 
-  失效的运行预设（预设参数在最新版本里已不存在，或保存的值不符合它现在的类型）写明原因，不能用来触发；在控制台里改好之后恢复可用。`--json` 里是同样的内容：`presets` 数组，每项有 `id`、`name`、`description`、`status`（`ok` 或 `invalid`）、`problems`（每项 `{param, reason, message}`，`reason` 是 `missing` 或 `type_mismatch`，`message` 是写好的一句话）和 `params`（每项 `{name, secret, value}`）。
+  预设里 secret 参数引用项目密钥，写成「密钥 <名字>」；已不在最新版本里的参数的值打码成 `******`。失效的运行预设（预设参数在最新版本里已不存在、保存的值不符合它现在的类型，或者参数后来改成了 secret 而预设里存的是普通的值）写明原因，不能用来触发；在控制台里改好之后恢复可用。`--json` 里是同样的内容：`presets` 数组，每项有 `id`、`name`、`description`、`status`（`ok` 或 `invalid`）、`problems`（每项 `{param, reason, message}`，`reason` 是 `missing`、`type_mismatch` 或 `secret_value`，`message` 是写好的一句话）和 `params`（引用项目密钥的是 `{name, secret: true, secret_ref}`，其余是 `{name, secret, value}`）。
 - **触发**：`sfly run start <场景> --preset 压测 A 集群 --param duration=60`。预设按名称找，名称要和预设完全一致（区分大小写）。预设参数由控制面填入预设保存的值，`--param`、`--params` 只给其余的参数，转换规则不变；`--wait`、`--timeout` 照常。
   - 名称找不到时报错并列出这个场景的全部运行预设，预设已失效时报错并写明原因和怎么修；两种情况都是退出码 2，不触发运行。
-  - 预设参数不能改：给 secret 预设参数传了任何值（和预设里的相同也一样），给其他预设参数传了和预设不同的值，控制面都拒绝，错误里写明参数名和预设名，退出码 2，不触发运行。去掉这个 `--param` 或 `--params` 里的项，预设会填上保存的值。
+  - 预设参数不能改：给引用项目密钥的预设参数传了任何值（和密钥的值相同也一样），给其他预设参数传了和预设不同的值，控制面都拒绝，错误里写明参数名和预设名，退出码 2，不触发运行。去掉这个 `--param` 或 `--params` 里的项，预设会填上保存的值。
 - **回看**：`sfly run show <运行>` 在场景下面多一行「预设 <名称>」，是触发时预设的名称，之后预设改名、删除都不影响；`--json` 里的 `preset` 是 `{id, name, params}`（`params` 是预设参数的名单），没用预设时是 `null`。
 
 ## 读日志和产物
@@ -218,10 +218,10 @@ sfly scenario push 回归.json
 ```
 
 - pull 写出的文件是 `{"scenario": <场景 id>, "base_version": <版本号>, "document": {…}}`：`document` 就是场景文档（`default_agent`、`nodes`、`edges`、`packages`、`annotations`），和控制面保存的内容相同；`base_version` 是 pull 时的最新版本号。`--version N` 拉取旧版本时 `base_version` 仍是最新版本号，push 就相当于以旧版本为起点再保存一次。
-- **secret 参数的默认值读不回来**：控制面给的是占位符 `******`（和运行预设里的 secret 值同一个掩码），`pull` 写出的文件里是它，`scenario show` 不显示它，`pull` 的输出里有一行提示。不改它直接 `push`，新版本沿用上一个版本里同名参数的默认值；改成别的值就保存新的值，删掉 `default` 就是去掉默认值。沿用不了时 `push` 报错（错误码 `secret_default_placeholder`，退出码 2），逐个写明是哪个节点的哪个参数：新增或改了名的参数、类型变了、参数从 secret 改成了普通参数（占位符不能存成默认值，原来的值也不会带到普通参数上），给新的默认值或删掉 `default` 再 `push`。`--version N` 拉旧版本时，占位符沿用的是最新版本的值，不是第 N 版的（`pull` 的输出里写明）。`scenario create --from` 的文件里不能有占位符（新场景没有上一个版本可以沿用，命令在新建场景之前就报错）：要连同 secret 的默认值复制一个场景，用 `scenario copy`。secret 参数的默认值写不成 `******` 本身。保存带 secret 默认值的版本时，`push` 的输出里有一条提醒（`secret_param_default`）：版本不能修改，默认值会一直留在这个版本里，建议去掉默认值，改用运行预设或触发时再给出。
+- **secret 参数的默认值是对项目密钥的引用**：secret 参数不能写 `default`，默认值写成 `secret_ref`（项目密钥的名字，先用 `sfly secret set` 设好值；密钥按场景所在的项目找）。版本里只有密钥名，没有值：`pull` 写出的文件里是 `secret_ref`，原样 `push` 回去照常保存；`scenario show` 和 `run start` 的参数表写「密钥 名字」。引用的密钥项目里还没有时，`push` 照常保存，输出里有一条警告（`secret_ref_unknown`），触发运行前的预检会拦下。secret 参数写了 `default`、普通参数写了 `secret_ref`、密钥名不合规则时，`push`、`check` 和 `create --from` 报错（错误码 `secret_param_default`，退出码 2），逐个写明是哪个节点的哪个参数、怎么改：先在项目密钥里设好值，删掉 `default`，写 `secret_ref`。主链入口参数没给值时，运行取密钥当时的值（和触发请求的 `secret_refs` 一样记在运行上）。
 - push 先按场景文档的 JSON Schema 在本地校验，出错时列出出错的位置，不发请求。通过后带着 `base_version` 保存新版本，输出新版本号和控制面给出的警告（引用的 Agent 或节点包不存在、必填参数缺失、注释框引用了不存在的成员等）；`--json` 里每条警告是 `{code, message, node_id?, input?, annotation_id?}`，注释框的警告带 `annotation_id`；成功后文件里的 `base_version` 更新为新版本号、`document` 换成控制面实际保存的内容，可以接着改、接着 push。
-- **先 `check` 再 `push`**：`scenario check <文件>` 和 `push` 走同一段校验（本地按 JSON Schema 校验，再交给控制面），但不保存、不产生版本：警告和 `push` 时完全一样，分成两种：**这次改动带进来的**，和**改动之前就有的**（最新版本里已经有同一条：同一种警告、指向同一个节点、输入或注释框，不看文字；指向另一个节点就是新的；会失效的运行预设说的就是这次改动，总是新的；场景还没有版本时全部是新的）。退出码只看这次改动带进来的：没有时退出码 0，有时退出码 4（`push` 照常会保存）；改动之前就有的单独一段「改动之前就有的警告」，不影响退出码，也不是这次要改的东西。有错误时（文档不合法、secret 默认值的占位符沿用不了、文件基于的版本已经不是最新）和 `push` 一样报错，退出码 2。输出的最后是「保存之后相对版本 N 的改动」，写法和 `scenario diff` 一样，用来核对这次到底改了什么。`--json` 是 `{scenario, base_version, ok, warnings, diff}`，每条警告带 `existing`（`true` 是改动之前就有），`ok` 表示这次改动没有带进来警告。`push --strict` 先做同样的检查，这次改动带进来了警告时不保存、不改文件，两种警告分段列出，退出码 4（`--json` 是 `{scenario, saved: false, base_version, warnings, file}`）；没有时带着 `strict` 保存，控制面在保存的同一个事务里再判断一次（检查之后、保存之前有人改了节点包或运行预设、让这次改动带进来了警告，同样不保存、退出码 4），保存成功时剩下的警告写成「改动之前就有的警告」。控制面比命令行旧、不支持 `--strict`（没有检查接口）时报错，退出码 2，不保存。不加 `--strict` 时 `push` 的行为不变。
-- **对比版本**：`scenario diff <场景>` 对比最新的两个版本，`scenario diff <场景> 3 5` 对比第 3 版到第 5 版，只写一个版本时和最新版本比；`scenario diff <场景> --file <文件>` 对比最新版本和本地文件（保存这个文件之后会改变什么）。文件里的 `base_version` 不是最新版本时，输出的最后多一行提示：push 这个文件会报版本冲突，而且差异里混着「撤销别人在这之后的改动」的部分，先用 `scenario diff` 看别人改了什么（`--json` 时提示写在 stderr，对象里带 `file_base_version`）。输出分几节：「设置」（默认 Agent、锁定的节点包版本）；「节点」里 `+` 是新增、`-` 是删除，写「显示名称（节点 ID）」和节点类型，`~` 是改动，下面逐项写改动的字段和前后值（包节点的输入是 `inputs.<名>`，入口参数新增、删除时是 `params.<参数名>`（整条声明），两边都有时只写变了的字段 `params.<参数名>.<字段>`（例如只去掉了默认值是 `params.token.default`），值是 JSON，不存在时写「（无）」）；「连线」写 `起点 → 终点（种类）`；「只改了位置的节点」；「注释框」。两边相同时写明没有差异。`--json` 的 `diff` 是控制面返回的结构（`GET /orchestrations/:id/versions/:a/diff/:b`，和控制台的版本对比是同一个算法）。secret 参数的默认值两边都是占位符，改了值也看不出来。
+- **先 `check` 再 `push`**：`scenario check <文件>` 和 `push` 走同一段校验（本地按 JSON Schema 校验，再交给控制面），但不保存、不产生版本：警告和 `push` 时完全一样，分成两种：**这次改动带进来的**，和**改动之前就有的**（最新版本里已经有同一条：同一种警告、指向同一个节点、输入或注释框，不看文字；指向另一个节点就是新的；会失效的运行预设说的就是这次改动，总是新的；场景还没有版本时全部是新的）。退出码只看这次改动带进来的：没有时退出码 0，有时退出码 4（`push` 照常会保存）；改动之前就有的单独一段「改动之前就有的警告」，不影响退出码，也不是这次要改的东西。有错误时（文档不合法、secret 参数写了 default、文件基于的版本已经不是最新）和 `push` 一样报错，退出码 2。输出的最后是「保存之后相对版本 N 的改动」，写法和 `scenario diff` 一样，用来核对这次到底改了什么。`--json` 是 `{scenario, base_version, ok, warnings, diff}`，每条警告带 `existing`（`true` 是改动之前就有），`ok` 表示这次改动没有带进来警告。`push --strict` 先做同样的检查，这次改动带进来了警告时不保存、不改文件，两种警告分段列出，退出码 4（`--json` 是 `{scenario, saved: false, base_version, warnings, file}`）；没有时带着 `strict` 保存，控制面在保存的同一个事务里再判断一次（检查之后、保存之前有人改了节点包或运行预设、让这次改动带进来了警告，同样不保存、退出码 4），保存成功时剩下的警告写成「改动之前就有的警告」。控制面比命令行旧、不支持 `--strict`（没有检查接口）时报错，退出码 2，不保存。不加 `--strict` 时 `push` 的行为不变。
+- **对比版本**：`scenario diff <场景>` 对比最新的两个版本，`scenario diff <场景> 3 5` 对比第 3 版到第 5 版，只写一个版本时和最新版本比；`scenario diff <场景> --file <文件>` 对比最新版本和本地文件（保存这个文件之后会改变什么）。文件里的 `base_version` 不是最新版本时，输出的最后多一行提示：push 这个文件会报版本冲突，而且差异里混着「撤销别人在这之后的改动」的部分，先用 `scenario diff` 看别人改了什么（`--json` 时提示写在 stderr，对象里带 `file_base_version`）。输出分几节：「设置」（默认 Agent、锁定的节点包版本）；「节点」里 `+` 是新增、`-` 是删除，写「显示名称（节点 ID）」和节点类型，`~` 是改动，下面逐项写改动的字段和前后值（包节点的输入是 `inputs.<名>`，入口参数新增、删除时是 `params.<参数名>`（整条声明），两边都有时只写变了的字段 `params.<参数名>.<字段>`（例如只去掉了默认值是 `params.token.default`），值是 JSON，不存在时写「（无）」）；「连线」写 `起点 → 终点（种类）`；「只改了位置的节点」；「注释框」。两边相同时写明没有差异。`--json` 的 `diff` 是控制面返回的结构（`GET /orchestrations/:id/versions/:a/diff/:b`，和控制台的版本对比是同一个算法）。secret 参数的默认值是引用的密钥名，换了引用的密钥时差异里是 `params.<参数>.secret_ref`。
 - 入口节点和子流程入口节点的参数可以写 `description`：一行说明，最长 200 个 Unicode 字符（一个 emoji 算一个），不能换行，去掉首尾空白后为空就不保存。触发表单、异步任务节点的参数映射表单和命令行的参数表（`scenario show`、`run start` 参数出错时）都会显示它；它不影响执行。超长或带换行时 push 的本地校验报出位置，例如 `nodes/0/params/1/description`（节点 entry）。
 - 除子流程入口节点外，每个节点都可以写 `display_name`：一行显示名称（例如「创建测试用户」），最长 40 个 Unicode 字符（一个 emoji 算一个），不能换行，去掉首尾空白后为空就不保存，不要求唯一。控制台的节点卡片拿它当标题，`scenario show` 的节点表在「节点」后面有一列「显示名称」（没有写 `-`），`--json` 里节点的 `display_name` 就是它（没有时不出现这个字段）；入口节点不在节点表里，它的显示名称写在主链的标题上（`主链（入口 开始（entry））`，没有显示名称时标题还是 `主链`），`--json` 里是最外层的 `entry_display_name`（同时带上入口节点的 `entry`）；它不影响执行，引用和日志仍然以节点 ID 为准。子流程入口节点没有这个字段：子流程名称（`name`）就是它的显示名称。超长或带换行时 push 的本地校验报出位置，例如 `nodes/3/display_name`（节点 build）。
 - 每个节点（包括入口节点和子流程入口节点）都可以写 `note`：多行备注，说明这个节点在场景里做什么、为什么这样配置，最长 2000 个 Unicode 字符（一个 emoji 算一个，换行也算一个），去掉首尾空白后为空就不保存；它不影响执行。画布上节点卡片的头部有备注图标，版本对比和 `scenario show` 也会列出它。超长时 push 的本地校验报出位置，例如 `nodes/1/note`（节点 deploy）。

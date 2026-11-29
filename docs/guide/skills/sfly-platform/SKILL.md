@@ -88,7 +88,7 @@ description: 用 sfly 命令行操作 sfly 平台：联调节点包（在本机 
    - `uv run sfly scenario pull <场景> -o <文件>`，改文件里的 `document`（`scenario` 和 `base_version` 保持原样）；说明按「给场景留下说明」写。节点的 `agent` 字段指定执行它的 Agent，不写就用场景的 `default_agent`。
    - `uv run sfly scenario check <文件>`：和 push 同样的校验，但不保存、不产生版本。退出码 0 是这次改动没有带进来警告，4 是带进来了（按这些警告改完再 check），2 是有错误（按错误信息改）。只处理这次改动带进来的警告：「改动之前就有的警告」那一段是场景原来就有的，不要自己去改，要改先问用户。输出最后的「保存之后相对版本 N 的改动」要和你打算做的改动一致，多出来的改动先弄清楚再保存。
    - `uv run sfly scenario push --strict <文件>`（这次改动带进来了警告时不保存，退出码 4）。
-   文件里 secret 参数的 `default` 是占位符 `******`（控制面不返回原值）：不要改它、也不要自己填一个值，原样 push 就沿用原来的值；push 报 `secret_default_placeholder` 时按提示处理，不要把真实的密钥写进文件。
+   文件里 secret 参数没有 `default`，默认值是 `secret_ref`（项目密钥的名字）：原样 push 就行；不要给 secret 参数写 `default`、不要把真实的密钥写进文件（push 会报 `secret_param_default`），要换默认值，先用 `sfly secret set` 在项目密钥里设好值，再把 `secret_ref` 改成它的名字。
    完成：check 退出码 0，push 输出新版本号；给用户的总结按「给场景留下说明」列出补上和改动的说明。
 4. **版本冲突**：`scenario edit` 和 push 报版本冲突，说明有人在你读过之后保存了新版本：`uv run sfly scenario diff <场景>` 看那个版本改了什么，确认这次改动仍然要做再重做（push 要重新 pull，把改动合并进去），没有强制覆盖。
 

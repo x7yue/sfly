@@ -3,8 +3,8 @@ import pg from "pg";
 import type { TestControlPlane } from "./test-control-plane.js";
 
 /**
- * 场景版本在库里存的文档（原样，没有经过任何接口）。读取接口给 secret 参数的默认值打码之后，
- * 测试要确认「保存时沿用了原值」只能直接看库：接口读出来的永远是打码后的。`number` 不给时取最新版本。
+ * 场景版本在库里存的文档（原样，没有经过任何接口）：测试要确认保存下来的 secret 参数只有密钥名（`secret_ref`）、
+ * 没有 `default` 时直接看库。`number` 不给时取最新版本。
  */
 export async function storedDocument(
 	cp: TestControlPlane,

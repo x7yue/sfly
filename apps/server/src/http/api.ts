@@ -63,6 +63,7 @@ import { sendError } from "./errors.js";
 import { registerFeishuBotRoutes } from "./feishu-bot-routes.js";
 import { registerLogRoutes } from "./log-routes.js";
 import { registerMetricRoutes } from "./metric-routes.js";
+import { registerMovedRoutes } from "./moved-routes.js";
 import { registerOrchestrationRoutes } from "./orchestration-routes.js";
 import { registerPackageRoutes } from "./packages-routes.js";
 import { registerPresetRoutes } from "./preset-routes.js";
@@ -279,6 +280,9 @@ export function buildHttpApi({
 	});
 	if (webApp) registerWebApp(app, webApp);
 	registerCors(app, { origins: corsOrigins });
+	// #488 搬走的旧路径（上一版的命令行和 API 客户端还在用）：真实的路由，只回 404 route_moved，说明新路径和怎么升级。
+	// 注册在入口页回退和跨域的全局钩子之后、契约的守卫之后（守卫只对清单里带标记的这几条开例外）。
+	registerMovedRoutes(app, publicConfig.version);
 	// SSE 推送（docs/ARCHITECTURE.md：运行状态、日志），用法见 src/sse/sse.ts。
 	const sse = registerSse(app, {
 		clock,
@@ -379,6 +383,7 @@ export function buildHttpApi({
 		orchestrations,
 		presets,
 		preflight,
+		projectSecrets,
 		sse,
 		progress: logs.progress,
 		metrics: metrics.increments,

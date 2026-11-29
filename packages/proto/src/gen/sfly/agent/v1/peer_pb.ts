@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file sfly/agent/v1/peer.proto.
  */
 export const file_sfly_agent_v1_peer: GenFile = /*@__PURE__*/
-  fileDesc("ChhzZmx5L2FnZW50L3YxL3BlZXIucHJvdG8SDXNmbHkuYWdlbnQudjEiEQoPRGVzY3JpYmVSZXF1ZXN0ImgKEERlc2NyaWJlUmVzcG9uc2USDAoEbmFtZRgBIAEoCRIVCg1hZ2VudF92ZXJzaW9uGAIgASgJEi8KDGNhcGFiaWxpdGllcxgDIAMoCzIZLnNmbHkuYWdlbnQudjEuQ2FwYWJpbGl0eTJYCglBZ2VudFBlZXISSwoIRGVzY3JpYmUSHi5zZmx5LmFnZW50LnYxLkRlc2NyaWJlUmVxdWVzdBofLnNmbHkuYWdlbnQudjEuRGVzY3JpYmVSZXNwb25zZWIGcHJvdG8z", [file_sfly_agent_v1_agent]);
+  fileDesc("ChhzZmx5L2FnZW50L3YxL3BlZXIucHJvdG8SDXNmbHkuYWdlbnQudjEiEQoPRGVzY3JpYmVSZXF1ZXN0IoIBChBEZXNjcmliZVJlc3BvbnNlEgwKBG5hbWUYASABKAkSFQoNYWdlbnRfdmVyc2lvbhgCIAEoCRIvCgxjYXBhYmlsaXRpZXMYAyADKAsyGS5zZmx5LmFnZW50LnYxLkNhcGFiaWxpdHkSGAoQdmVyaWZpZXNfdGlja2V0cxgEIAEoCDJYCglBZ2VudFBlZXISSwoIRGVzY3JpYmUSHi5zZmx5LmFnZW50LnYxLkRlc2NyaWJlUmVxdWVzdBofLnNmbHkuYWdlbnQudjEuRGVzY3JpYmVSZXNwb25zZWIGcHJvdG8z", [file_sfly_agent_v1_agent]);
 
 /**
  * @generated from message sfly.agent.v1.DescribeRequest
@@ -51,6 +51,13 @@ export type DescribeResponse = Message<"sfly.agent.v1.DescribeResponse"> & {
    * @generated from field: repeated sfly.agent.v1.Capability capabilities = 3;
    */
   capabilities: Capability[];
+
+  /**
+   * 这台 Agent 校验能力端口的票据（#504）。旧版本 Agent 不带（false）：调用方不调用它，报版本过旧。
+   *
+   * @generated from field: bool verifies_tickets = 4;
+   */
+  verifiesTickets: boolean;
 };
 
 /**
@@ -62,7 +69,8 @@ export const DescribeResponseSchema: GenMessage<DescribeResponse> = /*@__PURE__*
 
 /**
  * Agent 之间的服务（ADR 0019）：每台 Agent 在自己的端口（默认 50052）上提供，供其它 Agent 直接连接，
- * 数据不经过控制面。没有认证，只应在内网使用。每项 Agent 能力是同一个端口上的另一个服务，各在自己的文件里
+ * 数据不经过控制面。每次调用要在 gRPC 元数据 `sfly-peer-ticket` 里带控制面签的票据（#504，agent/src/peer_auth.rs），
+ * 没有或不对的被拒绝（UNAUTHENTICATED）。每项 Agent 能力是同一个端口上的另一个服务，各在自己的文件里
  * （例如 files.proto 的 AgentFiles）；调用之前用 Describe 确认对方支持这项能力。
  *
  * @generated from service sfly.agent.v1.AgentPeer

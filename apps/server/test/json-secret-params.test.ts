@@ -8,7 +8,7 @@ import { ApiClient, type RunView } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
-import { createPresetOk } from "./support/presets.js";
+import { createRefPresetOk } from "./support/presets.js";
 import {
 	BEYOND_I64,
 	pythonJson,
@@ -95,6 +95,7 @@ interface ParamDecl {
 	type: "string" | "number" | "boolean" | "json";
 	secret?: boolean;
 	default?: unknown;
+	secret_ref?: string;
 }
 
 /** entry(params) → 节点 a、b、c…（依次相连，每个把入口参数都当输入）。 */
@@ -730,17 +731,23 @@ describe("值是对象或数组的 json 类型 secret 参数", () => {
 	it("规则 5：预检时，值为对象的 secret 参数里有短于 4 个字符的字符串或数字叶子：给一条警告，写明是哪个参数（入口节点还是子流程入口节点）、有几个，不写出值", async () => {
 		await withPlane(async ({ api }) => {
 			const main = chainScenario([
-				{
-					name: "cfg",
-					type: "json",
-					secret: true,
-					default: { env: "test-env-value", region: "a", n: 1, big: 123456, off: false },
-				},
-				{ name: "fine", type: "json", secret: true, default: { env: "test-env-value" } },
+				{ name: "cfg", type: "json", secret: true, secret_ref: "def-cfg" },
+				{ name: "fine", type: "json", secret: true, secret_ref: "def-fine" },
 				// 不是对象的 secret 参数，再短也按值打码，没有警告；没有声明 secret 的对象参数也没有。
-				{ name: "token", type: "string", secret: true, default: "ab" },
+				{ name: "token", type: "string", secret: true, secret_ref: "def-token" },
 				{ name: "plain", type: "json", default: { a: "x" } },
 			]);
+			// 默认值引用的密钥：预检按密钥的值检查，版本里只有密钥名。
+			await api.setSecret("def-cfg", {
+				env: "test-env-value",
+				region: "a",
+				n: 1,
+				big: 123456,
+				off: false,
+			});
+			await api.setSecret("def-fine", { env: "test-env-value" });
+			await api.setSecret("def-token", "ab");
+			await api.setSecret("def-deep", { k: "v", w: "test-wide-value" });
 			// 子流程入口节点上的 secret 参数同样检查，警告里写「子流程入口节点」，不写成「入口节点」。
 			const id = await api.orchestrationWith({
 				...main,
@@ -751,14 +758,7 @@ describe("值是对象或数组的 json 类型 secret 参数", () => {
 						id: "sub",
 						kind: "subflow_entry",
 						name: "inner",
-						params: [
-							{
-								name: "deep",
-								type: "json",
-								secret: true,
-								default: { k: "v", w: "test-wide-value" },
-							},
-						],
+						params: [{ name: "deep", type: "json", secret: true, secret_ref: "def-deep" }],
 					},
 					{ id: "s1", kind: "package", package: "stub", node: "echo" },
 				],
@@ -769,12 +769,9 @@ describe("值是对象或数组的 json 类型 secret 参数", () => {
 					{ from: "sub", to: "s1", kind: "chain" },
 				],
 			});
-			await createPresetOk(api, id, {
-				name: "预设一",
-				params: [
-					{ name: "cfg", value: { x: "y", "long-one": "test-leaf-one" } },
-					{ name: "fine", value: { env: "test-env-value" } },
-				],
+			await createRefPresetOk(api, id, "预设一", {
+				cfg: { x: "y", "long-one": "test-leaf-one" },
+				fine: { env: "test-env-value" },
 			});
 			const preflight = runsApi.preflight.response.parse(
 				await api.getJson(`/orchestrations/${id}/preflight`),

@@ -19,7 +19,7 @@ import { createScenario, publishPackage } from "./support";
 const entryParams = [
 	{ name: "biz_date", type: "string", required: true },
 	{ name: "steps", type: "number", default: 3 },
-	{ name: "api_token", type: "string", secret: true, default: "s3cr3t" },
+	{ name: "api_token", type: "string", secret: true },
 	{ name: "region", type: "string" },
 ];
 
@@ -98,8 +98,6 @@ test("在参数编辑器里写说明：撤销、重做；保存后触发表单�
 			name: "api_token",
 			type: "string",
 			secret: true,
-			// 读出来是占位符；库里存的还是原值（保存时沿用）。
-			default: "******",
 			required: false,
 			description: "访问令牌，向运维申请",
 		},
@@ -195,7 +193,7 @@ test("版本对比列出参数说明的变化", async ({ page, controlPlane }) =
 						...node,
 						params: [
 							{ name: "biz_date", type: "string", required: true, description: "业务日期" },
-							{ name: "api_token", type: "string", secret: true, default: "s3cr3t" },
+							{ name: "api_token", type: "string", secret: true },
 						],
 					}
 				: node,

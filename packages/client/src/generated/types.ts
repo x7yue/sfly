@@ -492,7 +492,7 @@ export interface CheckedWarningView {
 	code: string;
 	message: string;
 	node_id?: string;
-	/** 警告所指的字段：包节点的输入、子流程参数、入口参数（`secret_param_default` 是参数名）、节点配置的字段。 */
+	/** 警告所指的字段：包节点的输入、子流程参数、入口参数（`secret_ref_unknown` 是参数名）、节点配置的字段。 */
 	input?: string;
 	annotation_id?: string;
 	/**
@@ -834,7 +834,7 @@ export interface DisconnectOperation {
 /**
  * 两份场景文档的差异（@sfly/orchestration 的 diffDocuments，前端的版本对比用的是同一个函数）：只列出差异，不做合并。
  * 节点、注释框按 ID 对应，连线按（起点、终点、种类）对应。`moved` 是两边都有、只是位置变了的节点。
- * secret 参数的默认值两边都是占位符，它的值变了看不出来。
+ * secret 参数只有 `secret_ref`（密钥名），没有 `default`，读取不打码；它引用的密钥换了，差异里是 `params.<参数>.secret_ref`。
  */
 export interface DocumentDiffView {
 	/** 场景级设置：默认 Agent（`default_agent`）、锁定的节点包版本（`packages.<包名>`）。 */
@@ -888,7 +888,7 @@ export interface DocumentWarningView {
 	code: string;
 	message: string;
 	node_id?: string;
-	/** 警告所指的字段：包节点的输入、子流程参数、入口参数（`secret_param_default` 是参数名）、节点配置的字段。 */
+	/** 警告所指的字段：包节点的输入、子流程参数、入口参数（`secret_ref_unknown` 是参数名）、节点配置的字段。 */
 	input?: string;
 	annotation_id?: string;
 	/**
@@ -1834,6 +1834,8 @@ export interface ParamDeclView {
 	default?: unknown;
 	required?: boolean;
 	secret?: boolean;
+	/** secret 参数的默认值引用的项目密钥名（#503）；没有默认值时没有这个字段。值读不到，只给名字。 */
+	secret_ref?: string;
 	/** 搭场景的人写的一行说明；secret 参数的说明照常给出，只有值打码。 */
 	description?: string;
 }
@@ -1844,6 +1846,11 @@ export interface ParamDeclaration {
 	default?: unknown;
 	required: boolean;
 	secret: boolean;
+	/**
+	 * secret 参数的默认值：引用的项目密钥的名字（#503，ADR 0034），按场景所在的项目找，派发时取密钥当时的值。只能写在 secret 参数上；
+	 * secret 参数不能写 `default`，默认值只能这样给（保存时 400 `secret_param_default`）。
+	 */
+	secret_ref?: string;
 	/**
 	 * 一行说明：触发表单、子流程参数映射表单和命令行的参数表里显示。属于版本内容，和 `position` 一样；
 	 * 只用于显示，不影响执行（docs/SEMANTICS.md §2.1）。
@@ -1857,6 +1864,11 @@ export interface ParamDeclarationInput {
 	default?: unknown;
 	required?: boolean;
 	secret?: boolean;
+	/**
+	 * secret 参数的默认值：引用的项目密钥的名字（#503，ADR 0034），按场景所在的项目找，派发时取密钥当时的值。只能写在 secret 参数上；
+	 * secret 参数不能写 `default`，默认值只能这样给（保存时 400 `secret_param_default`）。
+	 */
+	secret_ref?: string;
 	/**
 	 * 一行说明：触发表单、子流程参数映射表单和命令行的参数表里显示。属于版本内容，和 `position` 一样；
 	 * 只用于显示，不影响执行（docs/SEMANTICS.md §2.1）。
@@ -2080,50 +2092,51 @@ export type PresetDescription = string;
 export type PresetName = string;
 
 /**
- * 请求体里的一个预设参数：`{name, value}` 是参数名和固定的值；`{name, keep: true}` 沿用这个预设里这个 secret 参数原来的值
- * （接口不返回 secret 的原值，修改时不重新输入就写它），不能和 `value` 一起给。`keep` 只能用在预设视图里 `keepable` 是 true
- * 的参数上（所以新建时不能用），沿用的值带着原来的 secret 标记（ADR 0033）。重新给的 `value` 按入口参数现在的声明定是不是
- * secret：声明是普通参数时，新值按普通参数保存、读取时明文。两项都没有给时 400 `invalid_preset`，指出缺的是 `value`。
+ * 请求体里的一个预设参数：`{name, value}` 固定一个普通的值，`{name, secret_ref}` 引用项目密钥（#503，ADR 0034），两者只能给一个。
+ * 参数现在声明为 secret 时只能引用密钥，给 `value` 被拒绝；声明是普通参数的也可以引用密钥，它的值同样按 secret 打码、触发时锁定。
+ * 引用的密钥要在场景所在的项目里存在。都没有给、两个都给时 400 `invalid_preset`。
  */
 export interface PresetParamInput {
 	/** 入口参数的名称。 */
 	name: string;
-	/** 固定的值（预设参数取它保存的值，触发时不能改）。和 `keep` 二选一。 */
+	/** 固定的值（预设参数取它保存的值，触发时不能改）。和 `secret_ref` 二选一。 */
 	value?: unknown;
-	/** 写 `true` 表示沿用这个预设里这个 secret 参数原来的值（接口不返回 secret 的原值）；只能用在已经有值的 secret 参数上。 */
-	keep?: true;
+	/** 引用的项目密钥的名字（规则见 `SecretName`，不合规则时 400 `invalid_preset`）。和 `value` 二选一。 */
+	secret_ref?: string;
 }
 
 /**
- * 预设里的一个预设参数。`secret`、`keepable` 都只说**已经存下的这个值**（控制面的判断，ADR 0033；页面、命令行读这两项，
- * 不自己按声明推）。修改时重新给的值是不是 secret，看入口参数现在的声明，不看这两项。
+ * 预设里的一个预设参数（#503，ADR 0034）：一个普通的值，或者对项目密钥的引用。预设里不存 secret 的值：按 secret 对待的参数只能引用密钥。
+ * - 引用：`{name, secret: true, secret_ref}`，`secret_ref` 是项目密钥的名字，没有 `value`。用这个预设触发时，派发时取密钥当时的值。
+ * - 值：`{name, secret, value}`。`secret` 为 true 时 `value` 是 `******`：参数现在声明为 secret 而预设里存的是普通的值（保存之后声明才
+ *   改成 secret 的，预设失效 `secret_value`，要改成引用），或者参数已不在最新版本里（预设失效 `missing`；它之前可能声明过 secret，
+ *   遮住过的值不因删掉声明露出来）。
+ *
+ * 用这个预设触发时，请求里给这些参数传值、引用密钥都被拒绝（预设固定了它们）。
  */
-export interface PresetParamView {
+export type PresetParamView = {
 	name: string;
-	/**
-	 * 存下的值是不是 secret：这个值存下时是 secret 的（之后声明改成普通参数、删掉、删掉后以普通参数重新出现都还是），或者最新版本里
-	 * 声明为 secret 的，或者它已不在入口参数里。是 true 时 `value` 是 `******`；用这个预设触发时请求里给它任何值都被拒绝。
-	 */
+	secret: true;
+	/** 引用的项目密钥的名字（按场景所在的项目找）。 */
+	secret_ref: string;
+} | {
+	name: string;
+	/** 参数现在声明为 secret、或已不在最新版本里：`value` 是 `******`，预设失效。 */
 	secret: boolean;
-	/**
-	 * 修改时能不能写 `{name, keep: true}` 沿用存下的值：参数还在声明里、按 secret 对待、预设里有值、值不是空的、符合现在的类型。
-	 * 和修改时的检查是同一个判断：是 true 时提交 keep 一定被接受，是 false 时一定被拒绝。为 false 时要么重新给值，
-	 * 要么（参数已不在入口参数里：重新给值也会被拒绝）把它从预设里去掉。
-	 */
-	keepable: boolean;
-	/** 固定的值；secret 时是 `******`。 */
+	/** 固定的值；`secret` 时是 `******`。 */
 	value: unknown;
-}
+};
 
 /**
  * 预设和最新版本对不上的一处（GLOSSARY「失效的运行预设」）：`missing` 是预设参数已不存在（被删除或改名），
- * `type_mismatch` 是保存的值不符合它现在的类型。
+ * `type_mismatch` 是保存的值不符合它现在的类型，`secret_value` 是参数现在声明为 secret、预设里存的却是普通的值（要改成引用项目密钥）。
+ * 引用的密钥的值类型对不对，预设里看不出来（不解密），触发时检查。
  */
 export interface PresetProblemView {
 	/** 有问题的预设参数的名称。 */
 	param: string;
 	/** 给代码按原因分支用；要显示给人看，用 `message`。 */
-	reason: "missing" | "type_mismatch";
+	reason: "missing" | "type_mismatch" | "secret_value";
 	/**
 	 * 写成一句话的原因：哪个参数、什么问题，类型不对时写明它现在的类型，例如「参数 host 已不存在」。
 	 * 控制台和命令行都直接显示它，409 `preset_invalid` 和 `preset_invalidated` 警告的消息里也是同样的写法。
@@ -2981,6 +2994,8 @@ export interface RunView {
 	 * 只用触发请求里给的值。在触发时定下，之后改勾选不影响这次运行。旧版本的控制面没有这个字段，读不到时当作 false。
 	 */
 	secrets_withheld?: boolean;
+	/** 引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。 */
+	secret_refs?: Record<string, string>;
 	/**
 	 * 运行的加密副本删除之后（运行结束、每次尝试都离开了 Agent 之手，#505）才到达、被丢弃的上报条数（日志、进度、动作、通知、指标、结果，
 	 * 每条消息算一条）。旧版本的控制面没有这个字段，读不到时当作 0。
@@ -3060,13 +3075,42 @@ export interface SavedVersionView {
 	warnings: DocumentWarningView[];
 }
 
-/** 一个项目密钥：名字和最后一次设置的时间、人；不含值。 */
+/**
+ * 引用一个密钥的地方（#503）：哪个场景的哪个运行预设的哪个参数（`preset`），或者哪个场景最新版本里哪个入口节点上 secret 参数的默认值
+ * （`version`；旧版本里的引用不算，触发只用最新版本）。
+ */
+export type SecretUse = {
+	kind: "preset";
+	scenario_id: string;
+	/** 场景现在的名称。 */
+	scenario: string;
+	preset_id: string;
+	/** 运行预设现在的名称。 */
+	preset: string;
+	/** 预设里引用它的参数名。 */
+	param: string;
+} | {
+	kind: "version";
+	scenario_id: string;
+	/** 场景现在的名称。 */
+	scenario: string;
+	/** 最新版本的版本号。 */
+	version: number;
+	/** 入口节点或子流程入口节点的 ID。 */
+	node_id: string;
+	/** 默认值引用它的参数名。 */
+	param: string;
+};
+
+/** 一个项目密钥：名字、最后一次设置的时间和人、引用它的地方；不含值。 */
 export interface SecretView {
 	name: string;
 	created_at: Timestamp;
 	updated_at: Timestamp;
 	/** 最后设置它的人（显示名）。 */
 	updated_by: string;
+	/** 引用它的地方：场景最新版本里的在前，再是运行预设，各按场景名排序；还被引用时不能删除。 */
+	used_by: SecretUse[];
 }
 
 /** `POST /sessions/:id/messages`：对会话说一句话（空闲时开始新的一轮，在做时是插话）。 */

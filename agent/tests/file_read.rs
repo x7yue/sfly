@@ -681,6 +681,7 @@ impl AgentPeer for FailingReads {
             name: "source-eio".into(),
             agent_version: "0.0.0".into(),
             capabilities: sfly_agent::capabilities::reported(),
+            verifies_tickets: true,
         }))
     }
 }

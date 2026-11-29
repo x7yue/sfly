@@ -10,6 +10,7 @@ import { packageMetadata } from "../../server/test/support/package-archive.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
 import type { PanelTab } from "../src/monitor/run-link";
 import { type E2eFixtures, expect } from "./fixtures";
+import { setProjectSecret } from "./run-presets-support";
 import { createScenario, publishPackage, scenarioUsing, triggerRun } from "./support";
 
 // 运行监控页端到端测试与视觉回归共用的场景。
@@ -18,6 +19,13 @@ import { createScenario, publishPackage, scenarioUsing, triggerRun } from "./sup
  * 场景：entry → fetch → spawn（派发子流程 sub → probe）→ verify（重试 1 次）→ cleanup（always）。
  * token 是 secret 参数，fetch 的输入引用了它。
  */
+/** token 参数的默认值引用的项目密钥；建场景之前先用 {@link setMonitorSecret} 设好。 */
+export const MONITOR_TOKEN_SECRET = "monitor-token";
+
+/** 设好 MONITOR_SCENARIO 引用的项目密钥（值是明显的假值）。 */
+export const setMonitorSecret = (cp: TestControlPlane) =>
+	setProjectSecret(cp, MONITOR_TOKEN_SECRET, "s3cr3t-token");
+
 export const MONITOR_SCENARIO = {
 	default_agent: "agent-a",
 	nodes: [
@@ -26,7 +34,7 @@ export const MONITOR_SCENARIO = {
 			kind: "entry",
 			params: [
 				{ name: "region", type: "string", default: "cn-east" },
-				{ name: "token", type: "string", default: "s3cr3t-token", secret: true },
+				{ name: "token", type: "string", secret: true, secret_ref: MONITOR_TOKEN_SECRET },
 			],
 		},
 		{
@@ -199,6 +207,7 @@ export async function runningScenario(
 		installedPackages: [{ name: "demo-checks", version: "1.2.0" }],
 	});
 	await publishPackage(controlPlane, metricPackage());
+	await setMonitorSecret(controlPlane);
 	const scenarioId = await createScenario(controlPlane, "日终数据处理", document);
 	const clock0 = clock.now().getTime();
 	const runId = await triggerRun(controlPlane, scenarioId);

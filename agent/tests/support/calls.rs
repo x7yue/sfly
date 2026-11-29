@@ -103,7 +103,7 @@ pub fn referenced(name: &str, address: &str, port: u16) -> ReferencedAgent {
         address: address.to_string(),
         port: port.into(),
         unavailable_reason: String::new(),
-        ticket: String::new(),
+        ticket: super::tickets::ticket(name),
     }
 }
 
@@ -155,6 +155,8 @@ impl AgentPair {
         let source_agent = spawn_agent(AgentOptions::new(&source_cp.url, source));
         let peer = source_cp.hello(0).await.peer.expect("Hello.peer");
         assert_eq!(peer.listen_error, "", "{source} is not listening");
+        // source 处理完 Welcome 才认得票据（#504）。
+        source_cp.ready().await;
         runner_cp.hello(0).await;
         let socket = socket_of(&runner_agent);
         wait_until("the runner's local socket", || socket.exists()).await;

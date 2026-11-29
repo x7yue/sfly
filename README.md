@@ -74,7 +74,7 @@ docker compose up -d
 - 助手和工作台是可选的，不带 `--profile assistant` 时只有控制面：设置和步骤见下面「助手和工作台」。
 - 控制面是单进程设计，**同一个数据库只能运行一个实例**；控制面与 Agent 要升级到同一版本（镜像只带同版本的 SDK wheel）。
 - **数据目录里的钥匙文件 `secrets.key`**（#505）：控制面第一次启动时生成，只有属主可读，加密运行的副本（secret 参数的原值）和项目密钥（#503）都用它，库里只记它的指纹。**它要和数据库分开备份**：丢了、被换了，控制面拒绝启动（说明里写明是哪个文件），要从备份放回原来的那一个；别的用户也读得到时同样拒绝启动，按说明 `chmod 600`。钥匙找不回来时，项目密钥和运行的加密副本都读不出来了：只能换一套新的数据库和数据目录，重新设置全部项目密钥。
-- **能力端口的票据**（#504）：Agent 之间、助手服务和工作台之间调用能力端口用控制面签名的短期票据（JWT，Ed25519）：派发任务时给它引用的每台 Agent 签一张（到任务超时之后再 10 分钟，最长 7 天），助手的每一轮给工作台签一张；公钥在 Agent 连上时随握手下发。签名钥匙存在数据库里，私钥用 `secrets.key` 加密：两者要是同一套部署的。两个管理命令，在控制面所在的主机或容器里执行（要读得到数据目录和 `DATABASE_URL`，不需要控制面停下）：
+- **能力端口的票据**（#504）：Agent 之间、助手服务和工作台之间调用能力端口要用控制面签名的短期票据（JWT，Ed25519），被调用的 Agent 验签名、目标、项目和过期时间，不过就拒绝：派发任务时给它引用的每台 Agent 签一张（到任务超时之后再 10 分钟，最长 7 天），助手的每一轮给工作台签一张；公钥在 Agent 连上时随握手下发。签名钥匙存在数据库里，私钥用 `secrets.key` 加密：两者要是同一套部署的。两个管理命令，在控制面所在的主机或容器里执行（要读得到数据目录和 `DATABASE_URL`，不需要控制面停下）：
   - `node main.mjs peer-ticket <项目> <Agent> [--minutes N]`：给这台 Agent 签一张票据（默认 10 分钟，最长 60），印在标准输出，排查和评测用；每次签发在数据目录的 `peer-tickets.log` 记一行（谁、给哪台、到期时间）。容器里：`docker exec <容器> node /app/main.mjs peer-ticket default workbench`。
   - `node main.mjs rotate-peer-key [--revoke-old]`：轮换签名钥匙。新钥匙 2 分钟后启用（控制面每 30 秒看一次库，先把新公钥推给在线的 Agent），旧钥匙签过的票据到期之前照样有效，7 天后旧公钥不再下发。钥匙泄露时加 `--revoke-old`：新钥匙立即启用、旧钥匙签的票据立即失效，在线的 Agent 最晚 30 秒后才收到新公钥，这期间的远端调用会失败。不定期自动轮换。
 - **升级时先停掉旧版控制面，再启动新版**，不要让两个版本同时连着同一个数据库：新版的迁移给场景、运行、Agent、节点包和飞书机器人加上了所属的项目（非空的列），迁移完成之后，旧版代码再插入运行或场景会因为缺这一列而失败。
@@ -161,7 +161,7 @@ Agent：从 Release 附件下载对应架构的 `sfly-agent-X.Y.Z-<arch>-unknown
 | 服务 | 镜像 | 卷 | 谁连得到它 |
 |---|---|---|---|
 | `sfly-assistant` | `ghcr.io/x7yue/sfly-assistant:<SFLY_VERSION>`：助手服务和 pi（Node） | `sfly-assistant-data`（会话目录）；模型文件只读挂载到 `/config/models.json`；内存上限 2 GiB | 同一个网络里的容器连得到它的端口（工作台连不到：出网名单不放行），每个请求要带共享密钥 `SFLY_ASSISTANT_SECRET`：只有控制面有它 |
-| `sfly-workbench` | `ghcr.io/x7yue/sfly-workbench:<SFLY_VERSION>`：Debian slim 加 git、ripgrep、fd、jq、curl、procps、python3、iptables；**没有 Node，没有 pi，没有 Agent**，非 root 用户（uid 1000） | `sfly-workbench-home`（家目录）、`sfly-workbench-work`（工作区 `/work`） | 同一个网络里的控制面和助手服务：Agent 的能力端口没有认证（`agent/src/peer.rs`），所以不映射 |
+| `sfly-workbench` | `ghcr.io/x7yue/sfly-workbench:<SFLY_VERSION>`：Debian slim 加 git、ripgrep、fd、jq、curl、procps、python3、iptables；**没有 Node，没有 pi，没有 Agent**，非 root 用户（uid 1000） | `sfly-workbench-home`（家目录）、`sfly-workbench-work`（工作区 `/work`） | 同一个网络里的控制面和助手服务：不映射（能力端口只认控制面签的票据，#504；也不让网络外够得着它） |
 | `sfly-workbench-firewall` | 同一个工作台镜像，以 root 运行出网名单（`deploy/workbench/firewall.py`），只加 `NET_ADMIN` | 无 | 工作台的网络命名空间归它（工作台是 `network_mode: service:sfly-workbench-firewall`），网络别名 `sfly-workbench` 挂在它上面；见下面「出网名单」 |
 
 **开助手，按顺序做：**
@@ -262,7 +262,7 @@ Agent：从 Release 附件下载对应架构的 `sfly-agent-X.Y.Z-<arch>-unknown
         memswap_limit: 8g
         pids_limit: 8192
     ```
-- **隔离做到哪一层**（ADR 0029）：数据和接口层做到了：每个请求都经契约路由的检查，Agent 只属于一个项目，派发前检查。机器层面还没做到：Agent 的能力端口没有认证（`agent/src/peer.rs`），网络上够得着它的进程（别的项目的节点代码、被测机上的程序）都能调用任何 Agent 的读文件、写文件和执行命令；能力端口的凭据是 #504。在那之前，工作台上模型的命令靠上面的出网名单挡住，**不宣称机器层面「项目之间互相读不到」**；同一个项目里的会话之间也不隔离。
+- **隔离做到哪一层**（ADR 0029）：数据和接口层：每个请求都经契约路由的检查，Agent 只属于一个项目，派发前检查。**机器层面按项目隔离**（#504）：Agent 的能力端口只接受控制面签的、给它的、它所在项目的票据，别的项目的节点代码、被测机上的程序、工作台上模型的命令都调用不了别的项目的 Agent（读文件、写文件、执行命令）。出网名单和它的探测保留，是另一层防护和诊断。仍不隔离的：同一个项目里的会话之间；被测机之间的网络；票据在任务结束后到过期之前仍然有效（控制面吊销不了单张票据），能拿到它的只有同一台 Agent 上同一个系统用户的进程，而那台 Agent 上跑的本来就都是这个项目的任务。
 
 **离线部署**：先加载三个镜像附件（`gunzip -c sfly-server-X.Y.Z-linux-amd64.tar.gz | docker load`，助手和工作台同样）。工作台装 Agent、uv、Python 包走控制面下发的镜像（上面「镜像」一条的 `SFLY_PYPI_MIRROR`、`SFLY_GITHUB_RELEASE_MIRROR`，内网用共享目录做镜像时写 `file://` 地址），Agent 本身来自控制面镜像，所以工作台容器不需要出网，只要连得到控制面和镜像（出网名单默认就只放行这些）；助手容器里的 pi 用 `--offline` 启动、只启用读、写、编辑、命令四个工具，不会去下载 `rg`、`fd`。只有助手容器要连得到模型端点（见下面「助手的模型」）。
 

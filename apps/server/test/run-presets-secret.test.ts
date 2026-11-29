@@ -1,8 +1,14 @@
-// secret 参数作为预设参数（#324，ADR 0024「secret 预设参数」）：打码、`keep`、随预设和场景复制、日志打码。
+// 运行预设引用项目密钥（#503，ADR 0034）：预设里不存 secret 的值，按 secret 对待的参数只能引用密钥。响应里只有密钥名；
+// 触发时节点拿到密钥当时的值，运行里参数是掩码、记下引用；请求里不能改；改声明、复制预设和场景、删除密钥各自的行为；
+// 运行结束、副本删除之后整个库里没有原值的明文。值都是明显的假值。
 // HTTP API + 假 Agent + 真实 PostgreSQL。
-import { runsApi } from "@sfly/schema";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { runsApi, secretsApi } from "@sfly/schema";
+import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
+import { TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
@@ -17,46 +23,73 @@ import {
 	type PresetParamBody,
 	presetScenario as scenario,
 	triggerWithPreset,
-	updatePreset,
 	updatePresetOk,
 } from "./support/presets.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const MASK = "******";
-const SECRET = "tok-s3cr3t-value";
+const SECRET = "fake-preset-ref-secret-3d7a91";
+const REPLACED = "fake-preset-ref-replaced-b04c2e";
 
-describe("secret 预设参数", () => {
+describe("运行预设引用项目密钥", () => {
 	let cp: TestControlPlane;
 	let api: ApiClient;
 	const agents: FakeAgent[] = [];
 	let live: FakeAgent | undefined;
 	const connect = async (name = "agent-a") => {
-		const agent = await FakeAgent.connect(cp.grpcUrl, { name });
+		const agent = await FakeAgent.connect(cp.grpcUrl, { name }, { clock: cp.clock });
 		agents.push(agent);
 		return agent;
 	};
 	/** 在线的 agent-a（第一次用到时才连接，之后复用）。 */
 	const agentA = async () => (live ??= await connect());
 
-	/** 场景和一个固定了 host 与 secret 参数 token 的预设。 */
-	async function sceneWithSecretPreset(params: Array<Record<string, unknown>> = PRESET_PARAMS) {
+	/** 场景和一个固定了 host、引用密钥 cluster-token 给 secret 参数 token 的预设。 */
+	async function sceneWithRefPreset(params: Array<Record<string, unknown>> = PRESET_PARAMS) {
 		const id = await api.orchestrationWith(scenario(params));
 		const preset = await createPresetOk(api, id, {
 			name: "压测 A 集群",
 			params: [
 				{ name: "host", value: "a.example" },
-				{ name: "token", value: SECRET },
+				{ name: "token", secret_ref: "cluster-token" },
 			],
 		});
 		return { id, preset };
 	}
 
-	/** 用预设触发，返回 Agent 收到的任务输入。 */
-	async function inputsOf(orchestrationId: string, presetId: string, params = {}) {
+	/** 用预设触发，返回运行 ID 和 Agent 收到的任务。 */
+	async function triggered(orchestrationId: string, presetId: string, params = {}) {
 		const res = await triggerWithPreset(api, orchestrationId, presetId, params);
 		expect(res.status, await res.clone().text()).toBe(201);
-		return (await (await agentA()).nextAssign()).inputs;
+		const runId = ((await res.json()) as { id: string }).id;
+		return { runId, task: await (await agentA()).nextAssign() };
 	}
+
+	const query = async <T = Record<string, unknown>>(sql: string, args: unknown[] = []) => {
+		const client = new pg.Client({ connectionString: cp.database.url });
+		await client.connect();
+		try {
+			return (await client.query(sql, args)).rows as T[];
+		} finally {
+			await client.end();
+		}
+	};
+	/** 整个库里（public 下每张表的每个文本、jsonb 列）含有这段文字的地方：`表.列`。 */
+	const plaintextIn = async (text: string) => {
+		const columns = await query<{ table_name: string; column_name: string }>(
+			`select table_name, column_name from information_schema.columns
+			where table_schema = 'public' and data_type in ('text', 'jsonb', 'json', 'character varying', 'ARRAY')`,
+		);
+		const found: string[] = [];
+		for (const { table_name, column_name } of columns) {
+			const rows = await query<{ n: number }>(
+				`select count(*)::int as n from "${table_name}" where "${column_name}"::text like $1`,
+				[`%${text}%`],
+			);
+			if ((rows[0]?.n ?? 0) > 0) found.push(`${table_name}.${column_name}`);
+		}
+		return found;
+	};
 
 	beforeEach(async () => {
 		cp = await startTestControlPlane();
@@ -65,408 +98,259 @@ describe("secret 预设参数", () => {
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["v"] });
 		// 触发前的预检只要求 Agent 已注册。
 		await (await connect()).disconnect();
+		await api.setSecret("cluster-token", SECRET);
 	});
 	afterEach(async () => {
 		await Promise.all(agents.splice(0).map((a) => a.disconnect()));
 		await cp.close();
 	});
 
-	describe("打码", () => {
-		it("新建、列表、修改、复制、触发前检查的响应里 secret 值都是掩码，触发后运行里照常用原值", async () => {
-			const { id, preset } = await sceneWithSecretPreset();
-			const expected = [
-				{ name: "host", secret: false, keepable: false, value: "a.example" },
-				{ name: "token", secret: true, keepable: true, value: MASK },
-			];
-			expect(preset.params).toEqual(expected);
+	it("新建、列表、修改、复制、预检的响应里只有密钥名；节点拿到密钥的值，运行里参数是掩码、记下引用，日志打码", async () => {
+		const id = await api.orchestrationWith(scenario());
+		const body = {
+			name: "压测 A 集群",
+			params: [
+				{ name: "host", value: "a.example" },
+				{ name: "token", secret_ref: "cluster-token" },
+			],
+		};
+		const created = await createPreset(api, id, body);
+		expect(created.status, await created.clone().text()).toBe(201);
+		const preset = (await created.clone().json()) as { id: string; params: unknown };
+		expect(preset.params).toEqual([
+			{ name: "host", secret: false, value: "a.example" },
+			{ name: "token", secret: true, secret_ref: "cluster-token" },
+		]);
+		const responses = [
+			created,
+			await api.get(`/orchestrations/${id}/presets`),
+			await api.patch(`/orchestrations/${id}/presets/${preset.id}`, { params: body.params }),
+			await api.post(`/orchestrations/${id}/presets/${preset.id}/copy`, { name: "副本" }),
+			await api.get(`/orchestrations/${id}/preflight`),
+		];
+		for (const res of responses) {
+			expect(res.status).toBeLessThan(300);
+			expect(await res.text()).not.toContain(SECRET);
+		}
 
-			const responses: Array<[string, Response]> = [
-				["列表", await api.get(`/orchestrations/${id}/presets`)],
-				["触发前检查", await api.get(`/orchestrations/${id}/preflight`)],
-				[
-					"修改",
-					await updatePreset(api, id, preset.id, {
-						description: "改说明",
-						params: [
-							{ name: "host", value: "a.example" },
-							{ name: "token", keep: true },
-						],
-					}),
-				],
-				[
-					"复制",
-					await api.post(`/orchestrations/${id}/presets/${preset.id}/copy`, { name: "副本" }),
-				],
-			];
-			for (const [what, res] of responses) {
-				expect(res.status, what).toBeLessThan(300);
-				const text = await res.text();
-				expect(text, what).not.toContain(SECRET);
-				expect(text, what).toContain(MASK);
-			}
+		const { runId, task } = await triggered(id, preset.id);
+		expect(task.inputs).toMatchObject({ host: "a.example", token: SECRET });
+		const run = runsApi.get.response.parse(await api.getJson(`/runs/${runId}`));
+		expect(run.params).toMatchObject({ host: "a.example", token: MASK });
+		expect(run.secret_refs).toEqual({ token: "cluster-token" });
+		expect(run.preset?.params).toEqual(["host", "token"]);
 
-			expect((await listPresets(api, id)).map((p) => p.params)).toEqual([expected, expected]);
-			const preflight = runsApi.preflight.response.parse(
-				await api.getJson(`/orchestrations/${id}/preflight`),
+		const agent = await agentA();
+		agent.logs(task, [[1, `login with ${SECRET} ok`]]);
+		await eventually(async () => {
+			const { lines } = await api.getJson<{ lines: Array<{ text: string }> }>(
+				`/tasks/${task.taskId}/logs`,
 			);
-			expect(preflight.presets.map((p) => p.params)).toEqual([expected, expected]);
-
-			const triggered = await triggerWithPreset(api, id, preset.id, {});
-			expect(triggered.status, await triggered.clone().text()).toBe(201);
-			const triggeredText = await triggered.text();
-			expect(triggeredText).not.toContain(SECRET);
-			const runId = (JSON.parse(triggeredText) as { id: string }).id;
-			const detail = await cp.fetch(`/runs/${runId}`);
-			expect(await detail.text()).not.toContain(SECRET);
-			expect((await api.run(runId)).params).toMatchObject({ host: "a.example", token: MASK });
-			expect((await (await agentA()).nextAssign()).inputs).toMatchObject({
-				host: "a.example",
-				token: SECRET,
-			});
+			expect(lines.map((l) => l.text)).toEqual([`login with ${MASK} ok`]);
 		});
+		await agent.succeed(task, { v: `echo ${SECRET}` });
+		await eventually(async () =>
+			expect(
+				(
+					await query<{ at: Date | null }>(
+						"select vault_deleted_at as at from runs where id = $1",
+						[runId],
+					)
+				)[0]?.at,
+			).not.toBeNull(),
+		);
+		const log = await readFile(join(cp.dataDir, "logs", runId, `${task.taskId}.jsonl`), "utf8");
+		expect(log).not.toContain(SECRET);
+		// 设值、触发、运行结束之后，整个库里没有原值的明文（密钥表里是密文）。
+		expect(await plaintextIn(SECRET)).toEqual([]);
+	});
 
-		it("非字符串的 secret 值同样打码，触发时仍是原来的类型", async () => {
-			const params = [
-				{ name: "host", type: "string", required: true },
-				{ name: "pin", type: "number", secret: true },
-				{ name: "flag", type: "boolean", secret: true },
-				{ name: "opts", type: "json", secret: true },
-			];
-			const id = await api.orchestrationWith(scenario(params));
-			const res = await createPreset(api, id, {
-				name: "p",
-				params: [
-					{ name: "pin", value: 4242 },
-					{ name: "flag", value: true },
-					{ name: "opts", value: { key: "v-secret" } },
-				],
+	it("secret 参数只能引用密钥：给值（包括 ******）、引用项目里没有的密钥、两个都给、写 keep，都是 400 invalid_preset 并指出字段", async () => {
+		const id = await api.orchestrationWith(scenario());
+		const fields = async (params: Array<PresetParamBody & { keep?: unknown }>) =>
+			invalidPresetFields(await createPreset(api, id, { name: "p", params }));
+		expect(await fields([{ name: "token", value: "tok-x" }])).toEqual(["body.params.0.value"]);
+		expect(await fields([{ name: "token", value: MASK }])).toEqual(["body.params.0.value"]);
+		expect(await fields([{ name: "token", secret_ref: "nowhere" }])).toEqual([
+			"body.params.0.secret_ref",
+		]);
+		expect(await fields([{ name: "token", secret_ref: "cluster-token", value: "tok-x" }])).toEqual([
+			"body.params.0.secret_ref",
+		]);
+		expect(await fields([{ name: "token", secret_ref: "has space" }])).toEqual([
+			"body.params.0.secret_ref",
+		]);
+		expect((await fields([{ name: "token", keep: true }])).length).toBeGreaterThan(0);
+		const refused = await createPreset(api, id, {
+			name: "p",
+			params: [{ name: "token", secret_ref: "nowhere" }],
+		});
+		expect((await errorOf(refused)).details).toEqual([
+			expect.objectContaining({ message: "这个项目里没有密钥 nowhere（参数 token 引用它）" }),
+		]);
+		expect(await listPresets(api, id)).toEqual([]);
+	});
+
+	it("别的项目里才有的密钥名：引用被拒，说法和没有这个密钥一样", async () => {
+		const accounts = new TestAccounts(cp.database.url);
+		try {
+			await accounts.project("alpha");
+		} finally {
+			await accounts.close();
+		}
+		await api.setSecret("only-in-alpha", SECRET, "alpha");
+		const id = await api.orchestrationWith(scenario());
+		const refused = await createPreset(api, id, {
+			name: "p",
+			params: [{ name: "token", secret_ref: "only-in-alpha" }],
+		});
+		expect((await errorOf(refused)).details).toEqual([
+			expect.objectContaining({ message: "这个项目里没有密钥 only-in-alpha（参数 token 引用它）" }),
+		]);
+	});
+
+	it("编辑者看不到密钥列表，也能在预设里按名字引用密钥", async () => {
+		const accounts = new TestAccounts(cp.database.url);
+		try {
+			const bob = await accounts.user("bob");
+			await accounts.member("default", bob, "editor");
+			const token = await accounts.personalToken(bob);
+			const auth = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+			expect((await cp.fetch("/projects/default/secrets", { headers: auth })).status).toBe(403);
+			const id = await api.orchestrationWith(scenario());
+			const res = await cp.fetch(`/orchestrations/${id}/presets`, {
+				method: "POST",
+				headers: auth,
+				body: JSON.stringify({
+					name: "p",
+					params: [{ name: "token", secret_ref: "cluster-token" }],
+				}),
 			});
 			expect(res.status, await res.clone().text()).toBe(201);
-			const text = await res.text();
-			for (const raw of ["4242", "v-secret"]) expect(text).not.toContain(raw);
-			const [preset] = await listPresets(api, id);
-			expect(preset?.params).toEqual([
-				{ name: "pin", secret: true, keepable: true, value: MASK },
-				{ name: "flag", secret: true, keepable: true, value: MASK },
-				{ name: "opts", secret: true, keepable: true, value: MASK },
-			]);
-			expect(await inputsOf(id, preset?.id ?? "", { host: "h" })).toEqual({
-				host: "h",
-				pin: 4242,
-				flag: true,
-				opts: { key: "v-secret" },
-			});
-		});
-
-		it("secret 值和其他预设参数一样要检查：类型要对，字符串不能为空", async () => {
-			const params = [
-				{ name: "pin", type: "number", secret: true },
-				{ name: "token", type: "string", secret: true },
-			];
-			const id = await api.orchestrationWith(scenario(params));
-			const fields = async (p: Array<{ name: string; value?: unknown }>) =>
-				invalidPresetFields(await createPreset(api, id, { name: "p", params: p }));
-			expect(await fields([{ name: "pin", value: "4242" }])).toEqual(["body.params.0.value"]);
-			expect(await fields([{ name: "token", value: "  " }])).toEqual(["body.params.0.value"]);
-			expect(await fields([{ name: "token" }])).toEqual(["body.params.0.value"]);
-			expect(await listPresets(api, id)).toEqual([]);
-		});
+		} finally {
+			await accounts.close();
+		}
 	});
 
-	describe("修改时沿用原值（keep）", () => {
-		it("不重新输入的 secret 参数写成 keep：按这个预设触发用的仍是原值；可以替换，也可以不带它", async () => {
-			const { id, preset } = await sceneWithSecretPreset();
-
-			const kept = await updatePresetOk(api, id, preset.id, {
-				params: [
-					{ name: "host", value: "b.example" },
-					{ name: "token", keep: true },
-				],
-			});
-			expect(kept.params).toEqual([
-				{ name: "host", secret: false, keepable: false, value: "b.example" },
-				{ name: "token", secret: true, keepable: true, value: MASK },
-			]);
-			expect(await inputsOf(id, preset.id)).toMatchObject({ host: "b.example", token: SECRET });
-
-			// 只改名称和说明时，secret 值也不动。
-			await updatePresetOk(api, id, preset.id, { name: "改名" });
-			expect(await inputsOf(id, preset.id)).toMatchObject({ token: SECRET });
-
-			// 重新输入：替换成新值。
-			await updatePresetOk(api, id, preset.id, {
-				params: [
-					{ name: "host", value: "b.example" },
-					{ name: "token", value: "tok-new" },
-				],
-			});
-			expect(await inputsOf(id, preset.id)).toMatchObject({ token: "tok-new" });
-
-			// 不带它：不再是预设参数，触发时照常填写。
-			const dropped = await updatePresetOk(api, id, preset.id, {
-				params: [{ name: "host", value: "b.example" }],
-			});
-			expect(dropped.params.map((p) => p.name)).toEqual(["host"]);
-			expect(await inputsOf(id, preset.id, { token: "tok-caller" })).toMatchObject({
-				host: "b.example",
-				token: "tok-caller",
-			});
+	it("声明是普通参数的也能引用密钥：节点拿到值，运行里参数打码，触发时锁定", async () => {
+		const id = await api.orchestrationWith(scenario());
+		await api.setSecret("cluster-host", "fake-host-9f1e.example");
+		const preset = await createPresetOk(api, id, {
+			name: "p",
+			params: [{ name: "host", secret_ref: "cluster-host" }],
 		});
-
-		it("keep 只能用在这个预设里已经有值的 secret 参数上，用错地方返回 400 invalid_preset，预设原样不动", async () => {
-			const { id, preset } = await sceneWithSecretPreset();
-			const only = await createPresetOk(api, id, {
-				name: "只有 host",
-				params: [{ name: "host", value: "h" }],
-			});
-			const fields = async (presetId: string, params: PresetParamBody[]) =>
-				invalidPresetFields(await updatePreset(api, id, presetId, { params }));
-
-			// 非 secret 参数。
-			expect(await fields(preset.id, [{ name: "host", keep: true }])).toEqual([
-				"body.params.0.keep",
-			]);
-			// 这个预设里原来没有值的 secret 参数。
-			expect(
-				await fields(only.id, [
-					{ name: "host", value: "h" },
-					{ name: "token", keep: true },
-				]),
-			).toEqual(["body.params.1.keep"]);
-			// 没有声明的参数。
-			expect(await fields(preset.id, [{ name: "nope", keep: true }])).toEqual([
-				"body.params.0.name",
-			]);
-			// 重复。
-			expect(
-				await fields(preset.id, [
-					{ name: "token", keep: true },
-					{ name: "token", value: "x" },
-				]),
-			).toEqual(["body.params.1.name"]);
-			// 新建时预设还不存在，没有什么可沿用的。
-			expect(
-				await invalidPresetFields(
-					await createPreset(api, id, { name: "新", params: [{ name: "token", keep: true }] }),
-				),
-			).toEqual(["body.params.0.keep"]);
-
-			// keep 只能是 true，也不能和 value 一起给。
-			const malformed = [
-				{ name: "token", keep: false },
-				{ name: "token", keep: "yes" },
-				{ name: "token", keep: true, value: "x" },
-			] as unknown as PresetParamBody[];
-			for (const bad of malformed) {
-				const res = await updatePreset(api, id, preset.id, { params: [bad] });
-				expect(res.status, JSON.stringify(bad)).toBe(400);
-				expect((await errorOf(res)).code).toBe("invalid_preset");
-			}
-
-			expect((await listPresets(api, id)).map((p) => p.name).sort()).toEqual(
-				["只有 host", "压测 A 集群"].sort(),
-			);
-			expect(await inputsOf(id, preset.id)).toMatchObject({ host: "a.example", token: SECRET });
-		});
+		expect(preset.params).toEqual([{ name: "host", secret: true, secret_ref: "cluster-host" }]);
+		const locked = await triggerWithPreset(api, id, preset.id, { host: "fake-host-9f1e.example" });
+		expect(locked.status).toBe(400);
+		expect(await locked.clone().text()).not.toContain("fake-host-9f1e");
+		expect((await errorOf(locked)).code).toBe("preset_param_locked");
+		const { runId, task } = await triggered(id, preset.id);
+		expect(task.inputs).toMatchObject({ host: "fake-host-9f1e.example" });
+		const run = runsApi.get.response.parse(await api.getJson(`/runs/${runId}`));
+		expect(run.params).toMatchObject({ host: MASK });
 	});
 
-	describe("是不是 secret 以最新版本的声明为准", () => {
-		it("保存之后才变成 secret 的参数：值换成掩码，也能 keep，触发时仍是原值", async () => {
-			const id = await api.orchestrationWith(scenario());
-			const preset = await createPresetOk(api, id, {
-				name: "p",
-				params: [
-					{ name: "host", value: "a.example" },
-					{ name: "port", value: 9000 },
-				],
-			});
-			expect(preset.params.map((p) => p.value)).toEqual(["a.example", 9000]);
-
-			await api.saveVersion(
-				id,
-				scenario(PRESET_PARAMS.map((p) => (p.name === "host" ? { ...p, secret: true } : p))),
-			);
-			const [listed] = await listPresets(api, id);
-			expect(listed?.params).toEqual([
-				{ name: "host", secret: true, keepable: true, value: MASK },
-				{ name: "port", secret: false, keepable: false, value: 9000 },
-			]);
-
-			const kept = await updatePresetOk(api, id, preset.id, {
-				params: [
-					{ name: "host", keep: true },
-					{ name: "port", value: 9000 },
-				],
-			});
-			expect(kept.params[0]).toEqual({ name: "host", secret: true, keepable: true, value: MASK });
-			expect(await inputsOf(id, preset.id)).toMatchObject({ host: "a.example", port: 9000 });
-		});
-
-		it("不再是 secret 的参数：存下时是 secret 的值带着标记，照样打码，keep 照样能用（ADR 0033）", async () => {
-			const { id, preset } = await sceneWithSecretPreset();
-			await api.saveVersion(
-				id,
-				scenario(PRESET_PARAMS.map((p) => (p.name === "token" ? { ...p, secret: false } : p))),
-			);
-			const [listed] = await listPresets(api, id);
-			expect(listed?.params).toEqual([
-				{ name: "host", secret: false, keepable: false, value: "a.example" },
-				{ name: "token", secret: true, keepable: true, value: MASK },
-			]);
-			const kept = await updatePresetOk(api, id, preset.id, {
-				params: [
-					{ name: "host", value: "a.example" },
-					{ name: "token", keep: true },
-				],
-			});
-			expect(kept.params[1]).toEqual({ name: "token", secret: true, keepable: true, value: MASK });
-		});
-
-		it("类型变了、保存的值对不上的 secret 参数不能沿用：keep 返回 invalid_preset，重新输入以后预设恢复可用", async () => {
-			const { id, preset } = await sceneWithSecretPreset();
-			await api.saveVersion(
-				id,
-				scenario(PRESET_PARAMS.map((p) => (p.name === "token" ? { ...p, type: "number" } : p))),
-			);
-			const [stale] = await listPresets(api, id);
-			expect(stale).toMatchObject({
-				status: "invalid",
-				problems: [
-					{
-						param: "token",
-						reason: "type_mismatch",
-						message: "参数 token 保存的值不符合现在的类型（number）",
-					},
-				],
-			});
-			expect(JSON.stringify(stale)).not.toContain(SECRET);
-
-			const keep = await updatePreset(api, id, preset.id, {
-				params: [
-					{ name: "host", value: "a.example" },
-					{ name: "token", keep: true },
-				],
-			});
-			expect(await invalidPresetFields(keep)).toEqual(["body.params.1.keep"]);
-
-			const fixed = await updatePresetOk(api, id, preset.id, {
-				params: [
-					{ name: "host", value: "a.example" },
-					{ name: "token", value: 4242 },
-				],
-			});
-			expect(fixed.status).toBe("ok");
-			expect(await inputsOf(id, preset.id)).toMatchObject({ token: 4242 });
-		});
-
-		it("已不在入口参数里的预设参数，值也不返回：原来是不是 secret 已经无从判断", async () => {
-			const { id } = await sceneWithSecretPreset();
-			await api.saveVersion(id, scenario(PRESET_PARAMS.filter((p) => p.name !== "token")));
-			const responses = [
-				await api.get(`/orchestrations/${id}/presets`),
-				await api.get(`/orchestrations/${id}/preflight`),
-			];
-			for (const res of responses) expect(await res.text()).not.toContain(SECRET);
-			const [listed] = await listPresets(api, id);
-			expect(listed?.params.map((p) => p.name)).toEqual(["host", "token"]);
-			expect(listed?.params[1]?.value).toBe(MASK);
-		});
-	});
-
-	describe("触发时锁定", () => {
-		it("secret 预设参数在 params 里给了值就 400 preset_param_locked、不创建运行，相同的值也一样；非 secret 的预设参数传相同的值照常触发", async () => {
-			const { id, preset } = await sceneWithSecretPreset();
-			const runs = async () =>
-				(await api.getJson<{ runs: unknown[] }>(`/orchestrations/${id}/runs`)).runs;
-
-			for (const token of [SECRET, "tok-guess"]) {
-				const res = await triggerWithPreset(api, id, preset.id, { token });
-				expect(res.status).toBe(400);
-				const body = await res.clone().text();
-				expect(await errorOf(res)).toMatchObject({
-					code: "preset_param_locked",
-					details: { param: "token", preset: "压测 A 集群" },
-				});
-				expect(body).not.toContain(SECRET);
-				expect(body).not.toContain("tok-guess");
-			}
-			expect(await runs()).toEqual([]);
-
-			expect(await inputsOf(id, preset.id, { host: "a.example" })).toMatchObject({
-				host: "a.example",
-				token: SECRET,
-			});
-			expect(await runs()).toHaveLength(1);
-		});
-
-		it("是不是 secret 以最新版本的声明为准：保存之后才变成 secret 的预设参数，传相同的值也被拒绝", async () => {
-			const id = await api.orchestrationWith(scenario());
-			const preset = await createPresetOk(api, id, {
-				name: "p",
-				params: [{ name: "host", value: "a.example" }],
-			});
-			expect((await triggerWithPreset(api, id, preset.id, { host: "a.example" })).status).toBe(201);
-
-			await api.saveVersion(
-				id,
-				scenario(PRESET_PARAMS.map((p) => (p.name === "host" ? { ...p, secret: true } : p))),
-			);
-			const res = await triggerWithPreset(api, id, preset.id, { host: "a.example" });
+	it("触发时锁定：请求里给引用的参数传值（相同的值也一样）、给它引用别的密钥，都拒绝，不创建运行", async () => {
+		const { id, preset } = await sceneWithRefPreset();
+		await api.setSecret("other-token", "fake-other-token-77aa");
+		for (const body of [
+			{ preset: preset.id, params: { token: SECRET } },
+			{ preset: preset.id, params: { token: "tok-guess" } },
+			{ preset: preset.id, params: {}, secret_refs: { token: "other-token" } },
+		]) {
+			const res = await api.post(`/orchestrations/${id}/runs`, body);
 			expect(res.status).toBe(400);
+			const text = await res.clone().text();
 			expect((await errorOf(res)).code).toBe("preset_param_locked");
+			expect(text).not.toContain(SECRET);
+			expect(text).not.toContain("tok-guess");
+		}
+		expect((await api.getJson<{ runs: unknown[] }>(`/orchestrations/${id}/runs`)).runs).toEqual([]);
+	});
+
+	it("替换密钥的值之后，用预设触发拿到新值，预设不用改", async () => {
+		const { id, preset } = await sceneWithRefPreset();
+		expect((await triggered(id, preset.id)).task.inputs).toMatchObject({ token: SECRET });
+		await api.setSecret("cluster-token", REPLACED);
+		expect((await triggered(id, preset.id)).task.inputs).toMatchObject({ token: REPLACED });
+	});
+
+	it("声明从 secret 改成普通参数：引用照样是引用，打码、锁定；参数删掉之后预设失效", async () => {
+		const { id, preset } = await sceneWithRefPreset();
+		await api.saveVersion(
+			id,
+			scenario(PRESET_PARAMS.map((p) => (p.name === "token" ? { ...p, secret: false } : p))),
+		);
+		const [listed] = await listPresets(api, id);
+		expect(listed?.params[1]).toEqual({ name: "token", secret: true, secret_ref: "cluster-token" });
+		expect(listed?.status).toBe("ok");
+		const locked = await triggerWithPreset(api, id, preset.id, { token: SECRET });
+		expect((await errorOf(locked)).code).toBe("preset_param_locked");
+		const { runId, task } = await triggered(id, preset.id);
+		expect(task.inputs).toMatchObject({ token: SECRET });
+		expect(runsApi.get.response.parse(await api.getJson(`/runs/${runId}`)).params).toMatchObject({
+			token: MASK,
+		});
+
+		await api.saveVersion(id, scenario(PRESET_PARAMS.filter((p) => p.name !== "token")));
+		const [gone] = await listPresets(api, id);
+		expect(gone?.status).toBe("invalid");
+		expect(gone?.problems).toEqual([
+			{ param: "token", reason: "missing", message: "参数 token 已不存在" },
+		]);
+		expect(gone?.params[1]).toEqual({ name: "token", secret: true, secret_ref: "cluster-token" });
+	});
+
+	it("复制预设、复制场景：引用一起复制，按副本触发用的是同一个密钥", async () => {
+		const { id, preset } = await sceneWithRefPreset();
+		const copy = await copyPresetOk(api, id, preset.id, "副本");
+		expect(copy.params).toEqual(preset.params);
+		expect((await triggered(id, copy.id)).task.inputs).toMatchObject({ token: SECRET });
+
+		const res = await api.post(`/orchestrations/${id}/copy`, { name: "场景副本" }, "小明");
+		expect(res.status, await res.clone().text()).toBe(201);
+		const copyId = ((await res.json()) as { id: string }).id;
+		const copied = (await listPresets(api, copyId)).find((p) => p.name === "压测 A 集群");
+		expect(copied?.params[1]).toEqual({ name: "token", secret: true, secret_ref: "cluster-token" });
+		expect((await triggered(copyId, copied?.id ?? "")).task.inputs).toMatchObject({
+			token: SECRET,
 		});
 	});
 
-	describe("复制", () => {
-		it("复制预设之后，按新预设触发用的是同一个 secret 值", async () => {
-			const { id, preset } = await sceneWithSecretPreset();
-			const copy = await copyPresetOk(api, id, preset.id, "副本");
-			expect(copy.params).toEqual(preset.params);
-			expect(await inputsOf(id, copy.id)).toMatchObject({ host: "a.example", token: SECRET });
-		});
+	it("被预设引用的密钥不能删：409 secret_in_use 写明引用处，密钥列表的 used_by 也写明；改掉引用以后能删", async () => {
+		const { id, preset } = await sceneWithRefPreset();
+		const listed = secretsApi.list.response.parse(await api.getJson("/projects/default/secrets"));
+		const use = {
+			kind: "preset",
+			scenario_id: id,
+			scenario: expect.any(String),
+			preset_id: preset.id,
+			preset: "压测 A 集群",
+			param: "token",
+		};
+		expect(listed.secrets.find((s) => s.name === "cluster-token")?.used_by).toEqual([use]);
 
-		it("复制场景之后，新场景的预设触发用的是同一个 secret 值，新场景的接口里也只有掩码", async () => {
-			const { id } = await sceneWithSecretPreset();
-			const res = await api.post(`/orchestrations/${id}/copy`, { name: "副本" }, "小明");
-			expect(res.status, await res.clone().text()).toBe(201);
-			const copyId = ((await res.json()) as { id: string }).id;
+		const refused = await api.delete("/projects/default/secrets/cluster-token");
+		expect(refused.status).toBe(409);
+		const error = await errorOf(refused);
+		expect(error.code).toBe("secret_in_use");
+		expect(error.message).toContain("的运行预设「压测 A 集群」的参数 token");
+		expect(error.details).toEqual([use]);
 
-			const list = await api.get(`/orchestrations/${copyId}/presets`);
-			expect(await list.text()).not.toContain(SECRET);
-			const [copied] = await listPresets(api, copyId);
-			expect(copied?.params[1]).toEqual({
-				name: "token",
-				secret: true,
-				keepable: true,
-				value: MASK,
-			});
-			expect(await inputsOf(copyId, copied?.id ?? "")).toMatchObject({
-				host: "a.example",
-				token: SECRET,
-			});
-		});
+		await updatePresetOk(api, id, preset.id, { params: [{ name: "host", value: "a.example" }] });
+		expect((await api.delete("/projects/default/secrets/cluster-token")).status).toBe(204);
 	});
 
-	describe("任务日志", () => {
-		it("按预设触发时，节点打印出的 secret 值在任务日志里是掩码，日志文件里也没有明文", async () => {
-			const { id, preset } = await sceneWithSecretPreset();
-			const res = await triggerWithPreset(api, id, preset.id, {});
-			expect(res.status, await res.clone().text()).toBe(201);
-			const agent = await agentA();
-			const task = await agent.nextAssign();
-			agent.logs(task, [
-				[1, `login with ${SECRET} ok`],
-				[2, "host a.example"],
-			]);
-
-			await eventually(async () => {
-				const { lines } = await api.getJson<{ lines: Array<{ text: string }> }>(
-					`/tasks/${task.taskId}/logs`,
-				);
-				expect(lines.map((l) => l.text)).toEqual([`login with ${MASK} ok`, "host a.example"]);
-			});
-			const download = await cp.fetch(`/tasks/${task.taskId}/logs/download`);
-			expect(await download.text()).not.toContain(SECRET);
-		});
+	it("引用的密钥不在了（绕过删除的检查，直接从库里删）：用预设触发 400 secret_not_found，写明预设和参数，不创建运行", async () => {
+		const { id, preset } = await sceneWithRefPreset();
+		await query("delete from project_secrets where name = 'cluster-token'");
+		const res = await triggerWithPreset(api, id, preset.id, {});
+		expect(res.status).toBe(400);
+		const error = await errorOf(res);
+		expect(error.code).toBe("secret_not_found");
+		expect(error.message).toBe(
+			"这个项目里没有密钥 cluster-token（运行预设「压测 A 集群」的参数 token 引用它）",
+		);
+		expect((await api.getJson<{ runs: unknown[] }>(`/orchestrations/${id}/runs`)).runs).toEqual([]);
 	});
 });
