@@ -1,7 +1,8 @@
 // 命令行的项目（#499 验收「命令行 SFLY_PROJECT」）：真实控制面和数据库，真实的 sfly 命令。用户是 default 和 alpha 的成员，
 // 两个项目各有一个场景：`sfly project list` 列出两个项目和角色；`SFLY_PROJECT` 选项目，`scenario list` 只看到那个项目的；
 // 凭据文件里记下的项目（`sfly login` 写的、`sfly project use` 换的）在没有 `SFLY_PROJECT` 时生效，`SFLY_PROJECT` 优先。
-import { writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bearer, TestAccounts } from "./support/credentials.js";
@@ -66,22 +67,33 @@ describe("命令行用哪个项目", () => {
 		expect(denied.code).not.toBe(0);
 	});
 
-	it("凭据文件里记下的项目在没有 SFLY_PROJECT 时生效，sfly project use 换它，SFLY_PROJECT 优先", async () => {
+	it("登录时记下的项目在没有 SFLY_PROJECT 时生效，sfly project use 换它，SFLY_PROJECT 优先", async () => {
 		const home = await makeTempDir("sfly-home-projects-");
+		const tokenId = "00000000-0000-4000-8000-000000000000";
 		const file = {
 			version: 1,
 			servers: {
 				[cp.httpUrl]: {
 					token,
-					token_id: "00000000-0000-4000-8000-000000000000",
+					token_id: tokenId,
 					login_name: "cli_alice",
 					name: "测试",
 					saved_at: "2026-01-01T00:00:00Z",
-					project: "alpha",
 				},
 			},
 		};
 		await writeFile(join(home, "credentials.json"), JSON.stringify(file), { mode: 0o600 });
+		// 记下的项目在凭据文件之外，每台控制面一个文件（文件名是地址的哈希），按 token_id 认登录。
+		const record = join(
+			home,
+			"projects",
+			`${createHash("sha256").update(cp.httpUrl).digest("hex").slice(0, 32)}.json`,
+		);
+		await mkdir(join(home, "projects"), { recursive: true });
+		await writeFile(
+			record,
+			JSON.stringify({ server: cp.httpUrl, token_id: tokenId, project: "alpha" }),
+		);
 		const fromFile = { SFLY_HOME: home, SFLY_API_TOKEN: undefined };
 		expect(await scenarios(fromFile)).toEqual(["alpha 的场景"]);
 		expect(await scenarios({ ...fromFile, SFLY_PROJECT: "default" })).toEqual(["default 的场景"]);
