@@ -7,7 +7,7 @@ import { apiQuery } from "#/lib/api";
 import { MESSAGE, PAGE, TERM } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
 import { STATUS_POLL_MS } from "#/lib/polling";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Truncate } from "@/components/ui/truncate";
 import { DashboardPanel } from "./DashboardPanel";
@@ -29,8 +29,9 @@ export function byLastRun(scenarios: readonly OrchestrationSummary[]): Orchestra
  * 点一行进入画布。和命令面板读的是同一份场景列表。
  */
 export function ScenariosPanel() {
+	const project = useProject();
 	const scenarios = useQuery({
-		...apiQuery(orchestrationsApi.list, { params: { project: PROJECT }, query: {} }),
+		...apiQuery(orchestrationsApi.list, { params: { project }, query: {} }),
 		refetchInterval: STATUS_POLL_MS,
 	});
 	const all = scenarios.data?.orchestrations ?? [];
@@ -39,7 +40,7 @@ export function ScenariosPanel() {
 		<DashboardPanel
 			title={TERM.scenario}
 			count={scenarios.data && all.length}
-			aside={<PanelLink to="/orchestrations">{PAGE.scenarios}</PanelLink>}
+			aside={<PanelLink to="/p/$project/orchestrations">{PAGE.scenarios}</PanelLink>}
 		>
 			{scenarios.data && shown.length === 0 ? (
 				<p className="m-0 px-3.5 py-3 text-xs text-fg-2">{MESSAGE.noScenariosListed}</p>
@@ -51,8 +52,8 @@ export function ScenariosPanel() {
 								label={scenario.name}
 								render={
 									<Link
-										to="/orchestrations/$id"
-										params={{ id: scenario.id }}
+										to="/p/$project/orchestrations/$id"
+										params={{ project, id: scenario.id }}
 										className="flex min-h-10 items-center gap-2.5 px-3.5 py-2.5 text-fg-1 no-underline hover:bg-raised"
 									/>
 								}

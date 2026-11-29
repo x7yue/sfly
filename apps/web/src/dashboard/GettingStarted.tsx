@@ -96,7 +96,7 @@ export function GettingStarted({ setup }: { setup: DashboardSetup }) {
 			doneWhen: `完成：${PAGE.agents}页出现一台${AGENT_STATUS_LABEL.online}的 ${TERM.agent}。`,
 			state: MESSAGE.noAgents,
 			action: setup.agent.done ? (
-				<PanelLink to="/agents">{PAGE.agents}</PanelLink>
+				<PanelLink to="/p/$project/agents">{PAGE.agents}</PanelLink>
 			) : (
 				<Button
 					variant={buttonVariant("agent")}
@@ -131,7 +131,7 @@ export function GettingStarted({ setup }: { setup: DashboardSetup }) {
 			doneWhen: `完成：${PAGE.packages}页出现至少一个版本。`,
 			state: MESSAGE.noPackages,
 			action: setup.package.done ? (
-				<PanelLink to="/packages">{PAGE.packages}</PanelLink>
+				<PanelLink to="/p/$project/packages">{PAGE.packages}</PanelLink>
 			) : (
 				<DocPageLink
 					page="publish"
@@ -152,7 +152,7 @@ export function GettingStarted({ setup }: { setup: DashboardSetup }) {
 			body: "在画布上从入口节点开始把节点连成链，选默认 Agent，保存版本。",
 			state: MESSAGE.noScenarios,
 			action: setup.scenario.done ? (
-				<PanelLink to="/orchestrations">{PAGE.scenarios}</PanelLink>
+				<PanelLink to="/p/$project/orchestrations">{PAGE.scenarios}</PanelLink>
 			) : (
 				<Button
 					variant={buttonVariant("scenario")}
@@ -171,7 +171,7 @@ export function GettingStarted({ setup }: { setup: DashboardSetup }) {
 			body: `在场景卡片或画布上点「${ACTION.run}」，填入口参数后触发。`,
 			state: MESSAGE.noRuns,
 			action: setup.run.done ? (
-				<PanelLink to="/runs">{PAGE.runs}</PanelLink>
+				<PanelLink to="/p/$project/runs">{PAGE.runs}</PanelLink>
 			) : setup.scenario.done ? (
 				<Button
 					variant={buttonVariant("run")}

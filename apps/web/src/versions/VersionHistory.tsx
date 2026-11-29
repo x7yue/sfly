@@ -13,6 +13,7 @@ import { ViaTag } from "#/components/via-tag";
 import { apiQuery, callApi } from "#/lib/api";
 import { MESSAGE } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
+import { useProject } from "#/lib/project";
 import { notifyInvalidatedPresets, splitPresetWarnings } from "#/presets/invalidated-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -50,6 +51,7 @@ export function VersionHistory({
 	b: number | undefined;
 	onPick: (next: { a?: number; b?: number }) => void;
 }) {
+	const project = useProject();
 	const orchestration = useQuery(
 		apiQuery(orchestrationsApi.get, { params: { id: orchestrationId } }),
 	);
@@ -75,8 +77,8 @@ export function VersionHistory({
 	const name = orchestration.data?.name ?? "…";
 	const editorLink = (
 		<Link
-			to="/orchestrations/$id"
-			params={{ id: orchestrationId }}
+			to="/p/$project/orchestrations/$id"
+			params={{ project, id: orchestrationId }}
 			className={buttonVariants({ variant: "default" })}
 		>
 			<PencilRulerIcon />

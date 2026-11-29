@@ -22,7 +22,7 @@ import { ApiError, apiQuery, callApi } from "#/lib/api";
 import { shortId } from "#/lib/format";
 import { useIdentity } from "#/lib/identity";
 import { INLINE_LINK } from "#/lib/inline-link";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { writeRunView } from "#/monitor/live-run";
 import { unusablePresetNotice } from "#/presets/invalid-preset";
 import { declsForPreset, draftFromFormValues, presetParamText } from "#/presets/preset-form";
@@ -322,9 +322,10 @@ function errorText(errors: unknown[]): string | undefined {
 
 /** 该场景已有运行中的运行：提示并给出查看入口。 */
 function RunningNotice({ orchestrationId }: { orchestrationId: string }) {
+	const project = useProject();
 	const running = useQuery(
 		apiQuery(runListApi.list, {
-			params: { project: PROJECT },
+			params: { project },
 			query: { status: "running", orchestration_id: orchestrationId, limit: 5 },
 		}),
 	);
@@ -340,7 +341,11 @@ function RunningNotice({ orchestrationId }: { orchestrationId: string }) {
 				该场景已有 {runs.length} 个运行中的运行{" "}
 				<span className="font-mono">{shortId(first.id)}</span>
 			</span>
-			<Link to="/runs/$id" params={{ id: first.id }} className={cn("ml-auto", INLINE_LINK)}>
+			<Link
+				to="/p/$project/runs/$id"
+				params={{ project, id: first.id }}
+				className={cn("ml-auto", INLINE_LINK)}
+			>
 				查看
 			</Link>
 		</output>

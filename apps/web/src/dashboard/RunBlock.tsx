@@ -30,6 +30,7 @@ import {
 	TERM,
 } from "#/lib/copy";
 import { formatElapsed, shortId } from "#/lib/format";
+import { useProject } from "#/lib/project";
 import { useElementWidth } from "#/lib/use-element-width";
 import { useNow } from "#/lib/use-now";
 import { CancelRunButton } from "#/monitor/CancelRunDialog";
@@ -73,6 +74,7 @@ export function RunBlock({
 	/** 刚展开：焦点放到「收起」上（展开按钮已经换成了这个运行块）。 */
 	focusCollapse?: boolean;
 }) {
+	const project = useProject();
 	const now = useNow(true);
 	const status = runStatusView("running", { cancelling: run.cancelling });
 	const headingId = useId();
@@ -133,8 +135,8 @@ export function RunBlock({
 					{ACTION.openRun}
 				</Link>
 				<Link
-					to="/orchestrations/$id"
-					params={{ id: run.orchestration_id }}
+					to="/p/$project/orchestrations/$id"
+					params={{ project, id: run.orchestration_id }}
 					search={{ run: run.id }}
 					className={buttonVariants({ variant: "ghost", size: "sm" })}
 				>

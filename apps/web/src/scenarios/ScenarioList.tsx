@@ -20,6 +20,7 @@ import { UntrustedText } from "#/components/untrusted-text";
 import { controlPlaneNow } from "#/lib/control-plane-time";
 import { ACTION, AGENT_STATUS_LABEL, MESSAGE, TERM } from "#/lib/copy";
 import { formatDateTime, formatSpan } from "#/lib/format";
+import { useProject } from "#/lib/project";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { RunPresetsDialog } from "#/presets/RunPresetsDialog";
 import { RunDrawer } from "#/run-drawer/RunDrawer";
@@ -101,6 +102,7 @@ function AgentChips({
 
 /** 最近一次运行：状态、开始时间、触发人、耗时；运行中时状态可以直接进入监控页。 */
 function LastRunInfo({ run, className }: { run: LastRun | null; className?: string }) {
+	const project = useProject();
 	if (!run) return <span className="text-fg-3">{MESSAGE.neverRun}</span>;
 	// 取消后等待清理的运行显示为「取消中」（故事 70）。
 	const status = runStatusView(run.status, { cancelling: run.cancelling });
@@ -113,7 +115,11 @@ function LastRunInfo({ run, className }: { run: LastRun | null; className?: stri
 	return (
 		<span className={cn("inline-flex flex-nowrap items-center gap-2 whitespace-nowrap", className)}>
 			{run.status === "running" ? (
-				<Link to="/runs/$id" params={{ id: run.id }} aria-label={`${status.label}，进入运行监控`}>
+				<Link
+					to="/p/$project/runs/$id"
+					params={{ project, id: run.id }}
+					aria-label={`${status.label}，进入运行监控`}
+				>
 					{pill}
 				</Link>
 			) : (
@@ -136,6 +142,7 @@ const RunDrawerContext = createContext<OpenRunDrawer>(() => {});
  * 预检问题的「前往」进入编排画布并选中该节点。
  */
 export function ScenarioRunDrawer({ children }: { children: ReactNode }) {
+	const project = useProject();
 	const navigate = useNavigate();
 	const [target, setTarget] = useState<OrchestrationSummary | null>(null);
 	const [open, setOpen] = useState(false);
@@ -157,7 +164,11 @@ export function ScenarioRunDrawer({ children }: { children: ReactNode }) {
 					name={target.name}
 					description={target.description}
 					onLocate={(node) =>
-						navigate({ to: "/orchestrations/$id", params: { id: target.id }, search: { node } })
+						navigate({
+							to: "/p/$project/orchestrations/$id",
+							params: { project, id: target.id },
+							search: { node },
+						})
 					}
 				/>
 			)}
@@ -172,6 +183,7 @@ export function ScenarioRunDrawer({ children }: { children: ReactNode }) {
  * 进入编排画布用场景名称的链接，这里不放去同一处的按钮。
  */
 function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
+	const project = useProject();
 	const navigate = useNavigate();
 	const more = useRef<HTMLButtonElement>(null);
 	const [dialog, setDialog] = useState<"copy" | "edit" | "notify" | "presets" | "archive" | null>(
@@ -216,7 +228,8 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 					恢复
 				</Button>
 				<Link
-					to="/runs"
+					to="/p/$project/runs"
+					params={{ project }}
 					search={{ scenario: scenario.id }}
 					className={buttonVariants({ size: "sm", variant: "ghost" })}
 				>
@@ -252,7 +265,10 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 				<DropdownMenuContent className="w-48">
 					<DropdownMenuItem
 						onClick={() =>
-							navigate({ to: "/orchestrations/$id/versions", params: { id: scenario.id } })
+							navigate({
+								to: "/p/$project/orchestrations/$id/versions",
+								params: { project, id: scenario.id },
+							})
 						}
 					>
 						<HistoryIcon />
@@ -312,6 +328,7 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 }
 
 function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
+	const project = useProject();
 	const run = scenario.last_run;
 	const live =
 		run?.status === "running" ? runStatusView(run.status, { cancelling: run.cancelling }) : null;
@@ -324,8 +341,8 @@ function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
 			<div className="relative h-37 border-b border-border-soft bg-sunk bg-[radial-gradient(var(--canvas-grid)_1px,transparent_1px)] bg-size-[14px_14px]">
 				{/* 缩略图只是鼠标的大点击区，与名称链接去同一处：不进 Tab 顺序，读屏不重复读。 */}
 				<Link
-					to="/orchestrations/$id"
-					params={{ id: scenario.id }}
+					to="/p/$project/orchestrations/$id"
+					params={{ project, id: scenario.id }}
 					title="打开编排画布"
 					tabIndex={-1}
 					aria-hidden
@@ -343,8 +360,8 @@ function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
 				{/* 与「最近运行」里的状态链接重复：键盘和读屏用那一个。 */}
 				{run && live && (
 					<Link
-						to="/runs/$id"
-						params={{ id: run.id }}
+						to="/p/$project/runs/$id"
+						params={{ project, id: run.id }}
 						tabIndex={-1}
 						aria-hidden
 						className={cn(
@@ -361,8 +378,8 @@ function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
 			<div className="flex flex-1 flex-col gap-2 px-3.5 pt-3 pb-2.5">
 				<h2 className="-m-1 line-clamp-2 p-1 text-base font-semibold">
 					<Link
-						to="/orchestrations/$id"
-						params={{ id: scenario.id }}
+						to="/p/$project/orchestrations/$id"
+						params={{ project, id: scenario.id }}
 						data-list-primary
 						className="hover:underline"
 					>
@@ -401,6 +418,19 @@ export function ScenarioCards({ scenarios }: { scenarios: OrchestrationSummary[]
 	);
 }
 
+/** 表格里场景名的链接（列定义在组件之外，项目在这里取页面所在的项目）。 */
+function ScenarioTableLink({ id, ...props }: { id: string } & React.ComponentProps<"a">) {
+	const project = useProject();
+	return (
+		<Link
+			{...props}
+			to="/p/$project/orchestrations/$id"
+			params={{ project, id }}
+			data-list-primary
+		/>
+	);
+}
+
 /** 表格视图的列（TanStack Table）。 */
 const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 	col.columns([
@@ -413,7 +443,7 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 					<span className="flex items-center gap-1.5">
 						<WorkflowIcon aria-hidden className="size-3.5 flex-none text-fg-3" />
 						<Truncate
-							render={<Link to="/orchestrations/$id" params={{ id: s.id }} data-list-primary />}
+							render={<ScenarioTableLink id={s.id} />}
 							className="font-semibold hover:underline"
 						>
 							{s.name}

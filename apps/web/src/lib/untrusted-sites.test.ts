@@ -43,7 +43,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"dashboard/AgentsPanel.tsx": { wrapped: ["agent.name", 'agent.info.agent_version || "—"'] },
 			"dashboard/GettingStarted.tsx": { wrapped: ["step.fact"] },
 			"editor/inspector/AgentSelect.tsx": { wrapped: ["a.name", "value"] },
-			"routes/_shell/orchestrations/index.tsx": { wrapped: ["a.name"] },
+			"routes/p/$project/_shell/orchestrations/index.tsx": { wrapped: ["a.name"] },
 			"scenarios/ScenarioList.tsx": { wrapped: ["a.name", "a.name"] },
 			"run-drawer/TriggerForm.tsx": { wrapped: ["row.title", "row.detail", "p.message"] },
 			"components/via-tag.tsx": { wrapped: ["viaLabel(via)"], truncate: 1 },
@@ -68,7 +68,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"dashboard/EndedPanel.tsx": {
 				wrapped: ["failure.error.kind", "errorHeadline(failure.error.message)"],
 			},
-			"routes/_shell/feishu-bots.tsx": {
+			"routes/p/$project/_shell/feishu-bots.tsx": {
 				wrapped: ["delivery.message", "result.message", "result.message", "result.next_step"],
 			},
 		},
@@ -162,7 +162,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 	{
 		area: "节点包和节点类型的元信息",
 		files: {
-			"routes/_shell/packages.tsx": {
+			"routes/p/$project/_shell/packages.tsx": {
 				wrapped: [
 					"pkg.name",
 					"latest.version",

@@ -8,6 +8,7 @@ import { runNodeName } from "#/components/node-name";
 import { StatusPill } from "#/components/status";
 import { MESSAGE, SESSION } from "#/lib/copy";
 import { formatDuration, shortId } from "#/lib/format";
+import { useProject } from "#/lib/project";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { useRunView } from "#/monitor/live-run";
 import { runStatus } from "#/monitor/run-model";
@@ -41,6 +42,7 @@ export function SessionRunCard({
 	secretsWithheld?: boolean;
 	className?: string;
 }) {
+	const project = useProject();
 	const stream = useContext(LiveRunsContext).has(runId);
 	const query = useRunView(runId, { stream });
 	const run = query.data;
@@ -63,8 +65,8 @@ export function SessionRunCard({
 			label={label}
 			render={
 				<Link
-					to="/runs/$id"
-					params={{ id: runId }}
+					to="/p/$project/runs/$id"
+					params={{ project, id: runId }}
 					data-testid="run-card"
 					data-run={runId}
 					data-status={run?.status}

@@ -252,6 +252,19 @@ export const PAGE = {
 	session: "会话",
 } as const;
 
+/** 项目（#499）：项目切换、进不了的项目、一个项目都没有。 */
+export const PROJECTS = {
+	switcher: "切换项目",
+	current: "当前项目",
+	noneTitle: "你还没有加入任何项目",
+	noneDescription: "请平台管理员或项目管理员把你加进项目，加进来之后刷新这一页就能看到。",
+	noAccessTitle: (project: string) => `进不了项目 ${project}`,
+	noAccessDescription:
+		"这个项目不存在，或者你不是它的成员。下面是你能进的项目；要进这个项目，请它的项目管理员把你加进来。",
+	role: { read_only: "只读", editor: "编辑者", project_admin: "项目管理员" },
+	platformAdmin: "平台管理员",
+} as const;
+
 /** 助手页和会话页的文案在 `lib/session-copy.ts`（#542），这里再导出。 */
 export { SESSION } from "./session-copy";
 

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { PanelWidthHandle } from "#/components/PanelWidthHandle";
 import { ACTION } from "#/lib/copy";
 import { usePanelWidth } from "#/lib/panel-width";
+import { useProject } from "#/lib/project";
 import { CancelRunButton } from "#/monitor/CancelRunDialog";
 import { useLiveRun } from "#/monitor/live-run";
 import { Badge } from "@/components/ui/badge";
@@ -185,6 +186,7 @@ function SummaryVersion({ runId }: { runId: string }) {
 
 /** 摘要阶段的底部：取消运行（运行中）、关闭、打开运行监控。 */
 function SummaryActions({ runId, orchestrationId }: { runId: string; orchestrationId: string }) {
+	const project = useProject();
 	const run = useLiveRun(runId).data;
 	return (
 		<>
@@ -199,8 +201,8 @@ function SummaryActions({ runId, orchestrationId }: { runId: string; orchestrati
 			<span className="flex-1" />
 			<SheetClose render={<Button />}>关闭</SheetClose>
 			<Link
-				to="/runs/$id"
-				params={{ id: runId }}
+				to="/p/$project/runs/$id"
+				params={{ project, id: runId }}
 				className={buttonVariants({ variant: "primary" })}
 			>
 				{ACTION.openRun}

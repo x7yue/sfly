@@ -12,7 +12,7 @@ import { UntrustedText } from "#/components/untrusted-text";
 import { apiQuery } from "#/lib/api";
 import { MESSAGE, queuedLabel, slotUsageLabel, TERM } from "#/lib/copy";
 import { STATUS_POLL_MS } from "#/lib/polling";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DashboardPanel } from "./DashboardPanel";
 import { PanelLink } from "./panel-link";
@@ -24,8 +24,9 @@ import { agentColumn, agentCountLabel } from "./wall-rules";
  * Agent 很多时只列需要看的，其余合并成「N 台空闲」（wall-rules）。
  */
 export function AgentsPanel() {
+	const project = useProject();
 	const agents = useQuery({
-		...apiQuery(agentsApi.list, { params: { project: PROJECT } }),
+		...apiQuery(agentsApi.list, { params: { project } }),
 		refetchInterval: STATUS_POLL_MS,
 	});
 	const list = agents.data?.agents ?? [];
@@ -34,12 +35,12 @@ export function AgentsPanel() {
 		<DashboardPanel
 			title={TERM.agent}
 			count={agents.data && agentCountLabel(list)}
-			aside={<PanelLink to="/agents">管理</PanelLink>}
+			aside={<PanelLink to="/p/$project/agents">管理</PanelLink>}
 		>
 			{agents.data && list.length === 0 ? (
 				<div className="flex flex-col gap-1 px-3.5 py-3 text-xs">
 					<p className="m-0 text-fg-2">{MESSAGE.noAgents}</p>
-					<Link to="/agents" className="text-fg-1">
+					<Link to="/p/$project/agents" params={{ project }} className="text-fg-1">
 						{MESSAGE.agentInstallLink}
 					</Link>
 				</div>

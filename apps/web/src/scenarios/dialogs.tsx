@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { callApi } from "#/lib/api";
 import { ACTION, scenarioCreatedLabel } from "#/lib/copy";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -142,16 +142,17 @@ export function NewScenarioDialog({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
+	const project = useProject();
 	const navigate = useNavigate();
 	const invalidate = useInvalidateScenarios();
 	const create = useMutation({
 		mutationFn: (body: { name: string; description: string }) =>
-			callApi(orchestrationsApi.create, { params: { project: PROJECT }, body }),
+			callApi(orchestrationsApi.create, { params: { project }, body }),
 		onSuccess: async (created) => {
 			onOpenChange(false);
 			notify.success(scenarioCreatedLabel(created.name));
 			await invalidate();
-			navigate({ to: "/orchestrations/$id", params: { id: created.id } });
+			navigate({ to: "/p/$project/orchestrations/$id", params: { project, id: created.id } });
 		},
 	});
 	return (

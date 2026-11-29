@@ -2,12 +2,13 @@ import { useNavigate } from "@tanstack/react-router";
 import { createContext, useContext, useMemo, useState } from "react";
 import { useFocusRecovery } from "#/components/focus-recovery";
 import { ShortcutListener, ShortcutsDialog, useShortcut } from "#/components/shortcuts";
+import { useProject } from "#/lib/project";
 import { RunDrawer } from "#/run-drawer/RunDrawer";
 import { NewScenarioDialog } from "#/scenarios/dialogs";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { CommandPalette } from "./CommandPalette";
-import { NAV_ITEMS, type NavItem } from "./navigation";
+import { NAV_ITEMS, type NavItem, navLink } from "./navigation";
 import { toggleSidebar } from "./sidebar-state";
 
 /**
@@ -43,6 +44,7 @@ export function useOverlays(): OverlayApi {
 }
 
 export function GlobalOverlays({ children }: { children: React.ReactNode }) {
+	const project = useProject();
 	const [current, setCurrent] = useState<Overlay | null>(null);
 	const [runTarget, setRunTarget] = useState<RunTarget | null>(null);
 	const [running, setRunning] = useState(false);
@@ -93,8 +95,8 @@ export function GlobalOverlays({ children }: { children: React.ReactNode }) {
 						description={runTarget.description}
 						onLocate={(node) =>
 							navigate({
-								to: "/orchestrations/$id",
-								params: { id: runTarget.id },
+								to: "/p/$project/orchestrations/$id",
+								params: { project, id: runTarget.id },
 								search: { node },
 							})
 						}
@@ -113,6 +115,7 @@ export function GlobalOverlays({ children }: { children: React.ReactNode }) {
 
 function NavShortcut({ item }: { item: NavItem }) {
 	const navigate = useNavigate();
-	useShortcut(item.shortcut, () => navigate({ to: item.to }));
+	const project = useProject();
+	useShortcut(item.shortcut, () => navigate(navLink(item, project)));
 	return null;
 }

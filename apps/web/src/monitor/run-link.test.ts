@@ -25,28 +25,23 @@ describe("运行监控页的地址参数", () => {
 	});
 
 	it("生成的链接指向这次运行；没给的参数不出现在地址里", () => {
-		expect(
-			runMonitorLink("run-1", {
-				view: "detail",
-				node: "probe",
-				tab: "logs",
-				at: "2026-01-01T00:00:06.250Z",
-			}),
-		).toEqual({
-			to: "/runs/$id",
-			params: { id: "run-1" },
-			search: { view: "detail", node: "probe", tab: "logs", at: "2026-01-01T00:00:06.250Z" },
+		const link = runMonitorLink("run-1", {
+			view: "detail",
+			node: "probe",
+			tab: "logs",
+			at: "2026-01-01T00:00:06.250Z",
 		});
-		expect(runMonitorLink("run-1", { node: "probe" })).toEqual({
-			to: "/runs/$id",
-			params: { id: "run-1" },
-			search: { node: "probe" },
+		expect(link.to).toBe("/p/$project/runs/$id");
+		expect(link.search).toEqual({
+			view: "detail",
+			node: "probe",
+			tab: "logs",
+			at: "2026-01-01T00:00:06.250Z",
 		});
-		expect(runMonitorLink("run-1", {})).toEqual({
-			to: "/runs/$id",
-			params: { id: "run-1" },
-			search: {},
-		});
+		// 项目沿用当前页面地址里的项目（#499）。
+		expect(link.params({ project: "alpha" })).toEqual({ project: "alpha", id: "run-1" });
+		expect(runMonitorLink("run-1", { node: "probe" }).search).toEqual({ node: "probe" });
+		expect(runMonitorLink("run-1", {}).search).toEqual({});
 	});
 
 	it("生成的参数能被路由读回来", () => {

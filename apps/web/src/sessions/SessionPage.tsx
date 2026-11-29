@@ -19,7 +19,7 @@ import { ApiError, apiQuery, callApi } from "#/lib/api";
 import { SESSION } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { BACKGROUND_POLL_MS, STATUS_POLL_MS } from "#/lib/polling";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { isShortcut, shortcutText } from "#/lib/shortcuts";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
@@ -92,8 +92,9 @@ function useSessionListing(
 	id: string,
 	initial: Readiness,
 ): { readiness: Readiness; listed: SessionListItem | undefined } {
+	const project = useProject();
 	const list = useQuery({
-		...apiQuery(sessionsApi.list, { params: { project: PROJECT } }),
+		...apiQuery(sessionsApi.list, { params: { project } }),
 		refetchOnWindowFocus: true,
 		refetchInterval: (query) =>
 			hasModelProblem(query.state.data?.readiness ?? initial) ? STATUS_POLL_MS : BACKGROUND_POLL_MS,
@@ -106,14 +107,15 @@ function useSessionListing(
 }
 
 function LiveSession({ detail }: { detail: SessionDetailResponse }) {
+	const project = useProject();
 	const { state, results, loadOlder, loadingOlder, olderError, gone, syncQueue } =
 		useSessionTimeline(detail);
 	const navigate = useNavigate();
 	/** 会话已经没有了（新建会话等第一轮结局期间点了停止，没有被碰过的会话被删掉）：回到列表。是这个错误就返回 true。 */
 	const goBack = useCallback(() => {
 		notify.info(SESSION.page.gone);
-		void navigate({ to: "/sessions" });
-	}, [navigate]);
+		void navigate({ to: "/p/$project/sessions", params: { project } });
+	}, [navigate, project]);
 	const onGone = useCallback(
 		(error: unknown) => {
 			if (!(error instanceof ApiError) || error.status !== 404) return false;
@@ -505,6 +507,7 @@ function QueuedNote({
 	position: number | null;
 	waitingFor: NonNullable<ComposerMode & { kind: "queued" }>["waitingFor"];
 }) {
+	const project = useProject();
 	return (
 		<>
 			{position === null ? "" : SESSION.page.queuedBefore(position)}
@@ -513,8 +516,8 @@ function QueuedNote({
 			) : (
 				<>
 					<Link
-						to="/sessions/$id"
-						params={{ id: waitingFor.session_id }}
+						to="/p/$project/sessions/$id"
+						params={{ project, id: waitingFor.session_id }}
 						className={INLINE_LINK}
 						title={SESSION.page.queuedOpen}
 					>

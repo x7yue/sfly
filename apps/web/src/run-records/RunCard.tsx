@@ -7,6 +7,7 @@ import { TriggeredAt } from "#/components/via-tag";
 import { ACTION, ELAPSED_LABEL, moreLabel } from "#/lib/copy";
 import { formatElapsed, formatProgress, shortId } from "#/lib/format";
 import { LIVE_POLL_MS } from "#/lib/polling";
+import { useProject } from "#/lib/project";
 import { NodePrimaryMetric } from "#/metrics/PrimaryMetric";
 import { catalogEntry } from "#/metrics/use-primary-metric";
 import { CancelRunButton } from "#/monitor/CancelRunDialog";
@@ -24,13 +25,14 @@ const MAX_ACTIVE = 3;
  * 点卡片空白处也进入运行监控。
  */
 export function RunCard({ run, now }: { run: RunListItem; now: number }) {
+	const project = useProject();
 	const navigate = useNavigate();
 	// 主指标：运行的指标目录在当前节点变化时重新获取，序列由各节点定时查询。
 	const shown = run.active_nodes.slice(0, MAX_ACTIVE);
 	const signature = shown.map((n) => `${n.chain_instance_id}/${n.node_id}:${n.status}`).join(",");
 	const catalog = useMetricCatalog(run.id, signature, shown.length > 0);
 	const failedSubflows = run.failures.filter((f) => f.subflow);
-	const open = () => void navigate({ to: "/runs/$id", params: { id: run.id } });
+	const open = () => void navigate({ to: "/p/$project/runs/$id", params: { project, id: run.id } });
 	const status = runStatusView(run.status, { cancelling: run.cancelling });
 	return (
 		// biome-ignore lint/a11y/useKeyWithClickEvents: 键盘用户用卡片里的「打开运行监控」链接
@@ -127,8 +129,8 @@ export function RunCard({ run, now }: { run: RunListItem; now: number }) {
 			)}
 			<div className="flex gap-1.5 pt-1">
 				<Link
-					to="/runs/$id"
-					params={{ id: run.id }}
+					to="/p/$project/runs/$id"
+					params={{ project, id: run.id }}
 					data-list-primary
 					className={buttonVariants({ size: "sm" })}
 				>

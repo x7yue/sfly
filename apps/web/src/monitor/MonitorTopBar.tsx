@@ -15,6 +15,7 @@ import { apiQuery } from "#/lib/api";
 import { ACTION, DURATION_LABEL, ELAPSED_LABEL, FOCUS, MESSAGE } from "#/lib/copy";
 import { formatClock, formatDateTime, formatSpan, shortId } from "#/lib/format";
 import { toggleMotionPaused, useMotionPaused } from "#/lib/motion-pause";
+import { useProject } from "#/lib/project";
 import { shortcutText } from "#/lib/shortcuts";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { runViewTransition } from "#/lib/view-transition";
@@ -100,6 +101,7 @@ export function MonitorTopBar({
 	view: MonitorView;
 	onViewChange: (view: MonitorView) => void;
 }) {
+	const project = useProject();
 	const { now, live } = useTimeAxis();
 	const paused = useMotionPaused();
 	const navigate = useNavigate();
@@ -128,7 +130,8 @@ export function MonitorTopBar({
 			className="flex flex-none items-center gap-2.5 border-b border-border-soft bg-surface px-3"
 		>
 			<Link
-				to="/runs"
+				to="/p/$project/runs"
+				params={{ project }}
 				aria-label="返回运行记录"
 				title="返回运行记录"
 				className={buttonVariants({ variant: "ghost", size: "icon" })}
@@ -223,8 +226,8 @@ export function MonitorTopBar({
 				</Button>
 			)}
 			<Link
-				to="/orchestrations/$id"
-				params={{ id: run.orchestration_id }}
+				to="/p/$project/orchestrations/$id"
+				params={{ project, id: run.orchestration_id }}
 				search={{ run: run.id }}
 				viewTransition={runViewTransition("to-canvas")}
 				title={ACTION.openInCanvas}
@@ -260,7 +263,9 @@ export function MonitorTopBar({
 				orchestrationId={run.orchestration_id}
 				name={name ?? "场景"}
 				rerunOf={run}
-				onTriggered={(next) => navigate({ to: "/runs/$id", params: { id: next.id } })}
+				onTriggered={(next) =>
+					navigate({ to: "/p/$project/runs/$id", params: { project, id: next.id } })
+				}
 			/>
 		</header>
 	);
@@ -306,6 +311,7 @@ function FailureSummary({ failure }: { failure: RunFailure }) {
 
 /** 运行切换：同一场景的其他运行（最近 200 条）。 */
 function RunSwitcher({ run }: { run: RunView }) {
+	const project = useProject();
 	const navigate = useNavigate();
 	const [open, setOpen] = useState(false);
 	const runs = useQuery({
@@ -340,7 +346,9 @@ function RunSwitcher({ run }: { run: RunView }) {
 							<DropdownMenuItem
 								key={r.id}
 								aria-current={r.id === run.id || undefined}
-								onClick={() => navigate({ to: "/runs/$id", params: { id: r.id } })}
+								onClick={() =>
+									navigate({ to: "/p/$project/runs/$id", params: { project, id: r.id } })
+								}
 								className="gap-2.5 aria-current:bg-raised-2"
 							>
 								<StatusPill kind={s.kind}>{s.label}</StatusPill>

@@ -57,6 +57,7 @@ import {
 import { formatDateTime, formatProgress, formatSpan, shortId } from "#/lib/format";
 import { NODE_STATUS } from "#/lib/node-status";
 import { ACTIONS_POLL_MS } from "#/lib/polling";
+import { useProject } from "#/lib/project";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
 import { runViewTransition } from "#/lib/view-transition";
@@ -293,12 +294,13 @@ export function RunStateBadge({ state }: { state: CanvasRun }) {
 
 /** 右上控件组（运行状态下替换保存 / 运行）：打开运行监控（主操作）；没有运行时不显示。 */
 export function RunTopRight({ run }: { run: RunView | undefined }) {
+	const project = useProject();
 	if (!run) return null;
 	return (
 		<div className={cn(floatGroupClass, "top-3 right-3")}>
 			<Link
-				to="/runs/$id"
-				params={{ id: run.id }}
+				to="/p/$project/runs/$id"
+				params={{ project, id: run.id }}
 				viewTransition={runViewTransition("to-monitor")}
 				className={buttonVariants({ variant: "primary" })}
 			>

@@ -7,6 +7,7 @@ import { StatusPill } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
 import { SESSION } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
+import { useProject } from "#/lib/project";
 import {
 	Table,
 	TableBody,
@@ -31,6 +32,7 @@ export function SessionList({
 	sessions: readonly SessionListItem[];
 	truncated: boolean;
 }) {
+	const project = useProject();
 	if (sessions.length === 0) {
 		return (
 			<Panel>
@@ -71,8 +73,8 @@ export function SessionList({
 											untrusted
 											render={
 												<Link
-													to="/sessions/$id"
-													params={{ id: session.id }}
+													to="/p/$project/sessions/$id"
+													params={{ project, id: session.id }}
 													data-list-primary
 													className="font-semibold text-fg-1 no-underline hover:underline"
 												/>

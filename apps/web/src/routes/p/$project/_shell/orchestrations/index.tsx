@@ -17,7 +17,7 @@ import { Page, PageHeader, Panel } from "#/components/page";
 import { apiQuery } from "#/lib/api";
 import { MESSAGE, PAGE, TERM } from "#/lib/copy";
 import { STATUS_POLL_MS } from "#/lib/polling";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { useSearchInput } from "#/lib/use-search-input";
 import { ScenarioCards, ScenarioRunDrawer, ScenarioTable } from "#/scenarios/ScenarioList";
@@ -36,7 +36,7 @@ const ScenariosSearch = z.object({
 });
 type ScenariosSearch = z.infer<typeof ScenariosSearch>;
 
-export const Route = createFileRoute("/_shell/orchestrations/")({
+export const Route = createFileRoute("/p/$project/_shell/orchestrations/")({
 	staticData: { crumb: PAGE.scenarios },
 	validateSearch: ScenariosSearch,
 	component: ScenariosPage,
@@ -50,6 +50,7 @@ const STATUS_OPTIONS = [
 ] as const;
 
 function ScenariosPage() {
+	const project = useProject();
 	const search = Route.useSearch();
 	const navigate = useNavigate({ from: Route.fullPath });
 	const overlays = useOverlays();
@@ -58,7 +59,7 @@ function ScenariosPage() {
 
 	const scenarios = useQuery({
 		...apiQuery(orchestrationsApi.list, {
-			params: { project: PROJECT },
+			params: { project },
 			query: {
 				q: search.q || undefined,
 				status: search.status,
@@ -70,7 +71,7 @@ function ScenariosPage() {
 		placeholderData: keepPreviousData,
 		refetchInterval: STATUS_POLL_MS,
 	});
-	const agents = useQuery(apiQuery(agentsApi.list, { params: { project: PROJECT } }));
+	const agents = useQuery(apiQuery(agentsApi.list, { params: { project } }));
 	const filtered = Boolean(search.q || search.status || search.agent);
 	const searchBox = useSearchInput(search.q, (q) => setSearch({ q }));
 	useListNavigation();
@@ -187,7 +188,11 @@ function ScenariosPage() {
 											<PlusIcon />
 											新建场景
 										</Button>
-										<Button variant="ghost" render={<Link to="/packages" />} nativeButton={false}>
+										<Button
+											variant="ghost"
+											render={<Link to="/p/$project/packages" params={{ project }} />}
+											nativeButton={false}
+										>
 											查看节点包
 										</Button>
 									</div>

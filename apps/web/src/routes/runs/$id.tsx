@@ -1,18 +1,12 @@
+import { runsApi } from "@sfly/schema";
 import { createFileRoute } from "@tanstack/react-router";
-import { MonitorPage } from "#/monitor/MonitorPage";
-import { MonitorSearch } from "#/monitor/run-link";
+import { callApi } from "#/lib/api";
+import { movedByIdToProject } from "#/lib/moved-route";
 
-/**
- * 运行监控页（全屏，不带外壳）：实时或回看某次运行。地址参数 `node`、`tab`、`at` 见 run-link.ts：
- * 打开时选中节点、切到底部页签、日志定位到某一刻；`runMonitorLink` 生成这样的链接。
- */
+/** 按 ID 的旧地址（#499）：读出这个运行所在的项目，跳到 `/p/<项目>/…` 的同一页。 */
 export const Route = createFileRoute("/runs/$id")({
-	validateSearch: MonitorSearch,
-	component: MonitorRoute,
+	beforeLoad: movedByIdToProject(
+		"/p/$project/runs/$id",
+		async (id) => (await callApi(runsApi.get, { params: { id } })).project,
+	),
 });
-
-function MonitorRoute() {
-	const { id } = Route.useParams();
-	const address = Route.useSearch();
-	return <MonitorPage key={id} runId={id} address={address} />;
-}

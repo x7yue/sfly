@@ -87,7 +87,7 @@ import { apiQuery } from "#/lib/api";
 import { ACTION } from "#/lib/copy";
 import { dialogOpen } from "#/lib/focus";
 import { BACKGROUND_POLL_MS } from "#/lib/polling";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { useNow } from "#/lib/use-now";
 import { notifyInvalidatedPresets, splitPresetWarnings } from "#/presets/invalidated-toast";
 import { RunDrawer } from "#/run-drawer/RunDrawer";
@@ -231,6 +231,7 @@ function Editor({
 	initialSettings?: ScenarioTab;
 	onReload: (head: OrchestrationHeadView) => void;
 }) {
+	const project = useProject();
 	const flow = useReactFlow<SfNode, SfEdge>();
 	const initial = useMemo(() => toFlow(start.document), [start.document]);
 	const [nodes, setNodes, onNodesChange] = useNodesState<SfNode>(initial.nodes);
@@ -259,15 +260,15 @@ function Editor({
 	useShortcut("canvas-mode-edit", () => setMode("edit"));
 	useShortcut("canvas-mode-run", () => setMode("run"));
 
-	const packages = useQuery(apiQuery(packagesApi.list, { params: { project: PROJECT } }));
+	const packages = useQuery(apiQuery(packagesApi.list, { params: { project } }));
 	// 开发版本的声明取自 Agent 上报的元信息：保存成功后再刷新一次（下面的 onSuccess），不等下一轮轮询（BACKGROUND_POLL_MS）。
 	const agents = useQuery({
-		...apiQuery(agentsApi.list, { params: { project: PROJECT } }),
+		...apiQuery(agentsApi.list, { params: { project } }),
 		refetchInterval: BACKGROUND_POLL_MS,
 	});
 	const agentList = agents.data?.agents ?? [];
 	const bots = useQuery({
-		...apiQuery(feishuBotsApi.list, { params: { project: PROJECT } }),
+		...apiQuery(feishuBotsApi.list, { params: { project } }),
 		refetchInterval: BACKGROUND_POLL_MS,
 	});
 	const botList = bots.data?.bots ?? [];
@@ -793,12 +794,14 @@ function Editor({
 			return;
 		}
 		const request = adding;
-		void withRunStateInputs(item, (it) => publishedNodeInputs(queryClient, it)).then((picked) => {
-			if (addingRef.current !== request) return;
-			// 同一个菜单只添加一次（等待期间连点两下）。
-			addingRef.current = null;
-			addNodeRef.current(picked);
-		});
+		void withRunStateInputs(item, (it) => publishedNodeInputs(queryClient, project, it)).then(
+			(picked) => {
+				if (addingRef.current !== request) return;
+				// 同一个菜单只添加一次（等待期间连点两下）。
+				addingRef.current = null;
+				addNodeRef.current(picked);
+			},
+		);
 	};
 	/**
 	 * 打开添加节点菜单；`after` 是来源节点，它不是链尾时新节点插在它和下一个节点之间。

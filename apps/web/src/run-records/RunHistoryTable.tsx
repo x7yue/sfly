@@ -8,10 +8,27 @@ import { runStatusView, StatusPill } from "#/components/status";
 import { ViaTag } from "#/components/via-tag";
 import { DURATION_LABEL } from "#/lib/copy";
 import { formatDateTime, formatSpan, shortId } from "#/lib/format";
+import { useProject } from "#/lib/project";
 import { ScenarioWithPreset } from "#/presets/ScenarioWithPreset";
 
 /** 表格里最多画几条链，其余只计数，保证行高一致。 */
 const MAX_TABLE_CHAINS = 2;
+
+/** 运行编号的链接（列定义在组件之外，项目在这里取页面所在的项目）。 */
+function RunIdLink({ id }: { id: string }) {
+	const project = useProject();
+	return (
+		<Link
+			to="/p/$project/runs/$id"
+			params={{ project, id }}
+			data-slot="run-id"
+			data-list-primary
+			className="text-fg-1 hover:underline"
+		>
+			{shortId(id)}
+		</Link>
+	);
+}
 
 /** 历史运行的列（原型 viewRuns 的表格）；now 是计算进行中耗时的当前时间。 */
 const columns = dataColumns<RunListItem & { now: number }>((col) =>
@@ -20,17 +37,7 @@ const columns = dataColumns<RunListItem & { now: number }>((col) =>
 			id: "id",
 			header: "运行",
 			meta: { width: "fit", className: "font-mono" },
-			cell: ({ row }) => (
-				<Link
-					to="/runs/$id"
-					params={{ id: row.original.id }}
-					data-slot="run-id"
-					data-list-primary
-					className="text-fg-1 hover:underline"
-				>
-					{shortId(row.original.id)}
-				</Link>
-			),
+			cell: ({ row }) => <RunIdLink id={row.original.id} />,
 		}),
 		col.display({
 			id: "scenario",
@@ -101,6 +108,7 @@ const columns = dataColumns<RunListItem & { now: number }>((col) =>
  * 触发人、开始时间、耗时。行高固定，点整行进入运行监控（编号是可聚焦的链接）。
  */
 export function RunHistoryTable({ runs, now }: { runs: RunListItem[]; now: number }) {
+	const project = useProject();
 	const navigate = useNavigate();
 	const data = useMemo(() => runs.map((run) => ({ ...run, now })), [runs, now]);
 	return (
@@ -114,7 +122,7 @@ export function RunHistoryTable({ runs, now }: { runs: RunListItem[]; now: numbe
 				className: "h-12 cursor-pointer whitespace-nowrap has-[:focus-visible]:bg-fg-1/3",
 				onClick: (event) => {
 					if ((event.target as HTMLElement).closest("a")) return;
-					void navigate({ to: "/runs/$id", params: { id: row.original.id } });
+					void navigate({ to: "/p/$project/runs/$id", params: { project, id: row.original.id } });
 				},
 			})}
 		/>

@@ -35,7 +35,7 @@ export function EndedPanel({
 		<DashboardPanel
 			title="最近结束"
 			count={runs.length}
-			aside={<PanelLink to="/runs">{PAGE.runs}</PanelLink>}
+			aside={<PanelLink to="/p/$project/runs">{PAGE.runs}</PanelLink>}
 		>
 			{runs.length === 0 ? (
 				<p className="m-0 px-3.5 py-6 text-center text-sm text-fg-3">最近 24 小时没有结束的运行</p>

@@ -9,6 +9,7 @@ import { ArrowLeftIcon, HistoryIcon, PlayIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { floatGroupClass, GroupDivider } from "#/components/canvas/CanvasDock";
 import { StatusPill } from "#/components/status";
+import { useProject } from "#/lib/project";
 import { shortcutKeys, shortcutText } from "#/lib/shortcuts";
 import { ConflictDialog } from "#/versions/ConflictDialog";
 import type { Versioning } from "#/versions/useVersionedDraft";
@@ -48,11 +49,13 @@ export function EditorTopLeft({
 	onMode(mode: EditorMode): void;
 	runState?: ReactNode;
 }) {
+	const project = useProject();
 	const summary = checkSummary(fieldErrors, warnings);
 	return (
 		<div className={cn(floatGroupClass, "top-3 left-3")}>
 			<Link
-				to="/orchestrations"
+				to="/p/$project/orchestrations"
+				params={{ project }}
 				aria-label="返回场景编排"
 				className={buttonVariants({ variant: "ghost", size: "icon" })}
 			>
@@ -133,6 +136,7 @@ export function EditorTopRight({
 	onRun(): void;
 	onReload(head: OrchestrationHeadView): void;
 }) {
+	const project = useProject();
 	const { base, dirty, save, conflict } = versioning;
 	const unsaved = dirty || base.version === 0;
 	const [showConflict, setShowConflict] = useState(false);
@@ -156,8 +160,8 @@ export function EditorTopRight({
 				<TooltipTrigger
 					render={
 						<Link
-							to="/orchestrations/$id/versions"
-							params={{ id: orchestration.id }}
+							to="/p/$project/orchestrations/$id/versions"
+							params={{ project, id: orchestration.id }}
 							aria-label="版本历史"
 							className={buttonVariants({ variant: "ghost", size: "icon" })}
 						/>

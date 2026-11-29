@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { PAGE } from "#/lib/copy";
 import { SessionPage } from "#/sessions/SessionPage";
 
-export const Route = createFileRoute("/_shell/sessions/$id")({
+export const Route = createFileRoute("/p/$project/_shell/sessions/$id")({
 	staticData: { crumb: [PAGE.assistant, PAGE.session] },
 	component: SessionRoute,
 });
