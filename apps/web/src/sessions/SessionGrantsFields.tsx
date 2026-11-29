@@ -98,6 +98,7 @@ export function SessionGrantsFields({
 			<GrantPicker
 				testId="grants-bots"
 				label={SESSION.grants.bots}
+				hint={SESSION.grants.botsHint}
 				options={options.bots}
 				error={options.errors.bots}
 				selected={value.feishu_bots}
