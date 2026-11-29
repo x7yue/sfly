@@ -63,6 +63,7 @@ import { createPackageRepository } from "./packages/package-repository.js";
 import { SessionBuildReclaim } from "./packages/session-builds.js";
 import { createStdIndex } from "./packages/std-index.js";
 import { PresetStore } from "./presets/preset-store.js";
+import { ProjectMembership } from "./projects/project-members.js";
 import { ProjectWorkbench } from "./projects/project-workbench.js";
 import { type Mirrors, publicMirrors } from "./public-config.js";
 import { Retention } from "./retention/retention.js";
@@ -578,6 +579,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	// 假哈希提前算好（不等第一个不存在的登录名）；算不出来不挡启动，用到时再算。
 	void accounts.warmUp().catch(() => {});
 	const tokens = new TokenService({ db: database.db, clock, revocations });
+	// 项目和成员：移出项目时广播，他在这个项目里打开的事件流跟着关（#499）。
+	const membership = new ProjectMembership({ db: database.db, clock, revocations });
 	// Agent 凭据吊销时，用它连着的 Agent 连接断开（#492）。
 	const agentCredentials = new AgentCredentialService({
 		db: database.db,
@@ -699,6 +702,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		tokens,
 		agentCredentials,
 		workbench,
+		membership,
 		loginIdleMs: options.loginIdleMs,
 		// 登录 Cookie 的跨站检查：配置的公开地址（反向代理后面是浏览器看到的地址），加上开发时 vite 的地址；
 		// 没有配置公开地址时用请求的 Host 兜底。

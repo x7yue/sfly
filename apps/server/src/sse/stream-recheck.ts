@@ -4,8 +4,11 @@
 // `reset-password` 命令是另一个进程，直接改库，空闲期限到了谁也没有通知。这里每隔一段时间（默认 30 秒，最迟这么久流被关）
 // 把打开着的流用的登录和令牌按凭据去重，一次查询查一批（每种一次），查不到有效记录的，关掉用它们的流。
 // 立即的通知保留，用来马上关；这里兜住其余所有的情形，以后新加的凭据（会话令牌、Agent 凭据）被吊销时也不用各写一套。
-import type { AccessStore } from "../auth/access-store.js";
+// 有用户、在某个项目里的流还要看用户此刻还能不能读这个项目（是成员或平台管理员，#499）：移出项目的广播够不着直接改库的情形。
+// 公共项目不查：任何凭据都能读它的节点包，不要求是成员。
+import { type AccessStore, membershipKey } from "../auth/access-store.js";
 import type { Clock } from "../clock.js";
+import { type ProjectId, PUBLIC_PROJECT } from "../projects/project-id.js";
 import type { Sse } from "./sse.js";
 
 /** 多久重新检查一次，默认 30 秒：文档里写「最迟这么久之后流被关」，所以不超过 60 秒。 */
@@ -31,19 +34,34 @@ export async function recheckStreams({ sse, store, clock }: StreamRecheckOptions
 	const identities = sse.identities();
 	const loginIds = [...new Set(identities.flatMap((i) => (i.loginId === null ? [] : [i.loginId])))];
 	const tokenIds = [...new Set(identities.flatMap((i) => (i.tokenId === null ? [] : [i.tokenId])))];
-	if (loginIds.length === 0 && tokenIds.length === 0) return 0;
-	const live = await store.liveCredentials({ loginIds, tokenIds }, clock.now());
+	const pairs = new Map<string, { project: ProjectId; userId: string }>();
+	for (const { project, userId } of identities) {
+		if (project !== null && userId !== null && project !== PUBLIC_PROJECT) {
+			pairs.set(membershipKey(project, userId), { project, userId });
+		}
+	}
+	if (loginIds.length === 0 && tokenIds.length === 0 && pairs.size === 0) return 0;
+	const [live, members] = await Promise.all([
+		store.liveCredentials({ loginIds, tokenIds }, clock.now()),
+		pairs.size === 0 ? new Set<string>() : store.liveMemberships([...pairs.values()]),
+	]);
 	const checkedLogins = new Set(loginIds);
 	const checkedTokens = new Set(tokenIds);
-	return sse.closeWhere(
-		(stream) =>
+	return sse.closeWhere((stream) => {
+		const member =
+			stream.project === null || stream.userId === null
+				? undefined
+				: membershipKey(stream.project, stream.userId);
+		return (
 			(stream.loginId !== null &&
 				checkedLogins.has(stream.loginId) &&
 				!live.loginIds.has(stream.loginId)) ||
 			(stream.tokenId !== null &&
 				checkedTokens.has(stream.tokenId) &&
-				!live.tokenIds.has(stream.tokenId)),
-	);
+				!live.tokenIds.has(stream.tokenId)) ||
+			(member !== undefined && pairs.has(member) && !members.has(member))
+		);
+	});
 }
 
 /** 开始定期检查；返回停止的函数（控制面关闭时调用）。 */

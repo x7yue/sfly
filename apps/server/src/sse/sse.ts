@@ -5,6 +5,7 @@ import {
 } from "@sfly/schema";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Clock } from "../clock.js";
+import type { ProjectId } from "../projects/project-id.js";
 
 /** 一条 SSE 消息。data 按 JSON 序列化；id 会成为浏览器重连时的 `Last-Event-ID`。 */
 export interface SseMessage {
@@ -38,6 +39,11 @@ export interface StreamIdentity {
 	loginId: string | null;
 	/** 令牌的 ID；登录没有。 */
 	tokenId: string | null;
+	/**
+	 * 流在哪个项目里（访问检查得出的，按 ID 定位的流是那个运行、会话、任务所在的项目）；不属于项目的流没有。
+	 * 用户被移出这个项目时按它关掉（#499）。
+	 */
+	project: ProjectId | null;
 }
 
 /** setup 里订阅数据源，返回的清理函数在流结束（客户端断开、服务端关闭）时调用一次。 */
@@ -65,7 +71,7 @@ export interface Sse {
 	open(request: FastifyRequest, reply: FastifyReply, setup: SseSetup): void;
 	/** 当前打开的流数量。 */
 	readonly size: number;
-	/** 关掉身份满足条件的流（登录被注销、用户被停用），返回关了几条。没有身份的流不会被关。 */
+	/** 关掉身份满足条件的流（登录被注销、用户被停用、被移出项目），返回关了几条。没有身份的流不会被关。 */
 	closeWhere(predicate: (identity: StreamIdentity) => boolean): number;
 	/** 现在打开着的、有身份的流的身份（不去重）：定期重新检查它们的凭据用。 */
 	identities(): StreamIdentity[];
@@ -165,7 +171,14 @@ export function registerSse(app: FastifyInstance, options: SseOptions): Sse {
 			const { access } = request;
 			open.set(
 				stream,
-				access ? { userId: access.userId, loginId: access.loginId, tokenId: access.tokenId } : null,
+				access
+					? {
+							userId: access.userId,
+							loginId: access.loginId,
+							tokenId: access.tokenId,
+							project: access.project,
+						}
+					: null,
 			);
 			res.on("close", finish);
 			try {
