@@ -253,6 +253,8 @@ describe("场景版本里 secret 参数的默认值引用项目密钥", () => {
 			await accounts.member("default", alice, "project_admin");
 			const session = await accounts.session(alice, "default");
 			const sessionToken = await accounts.sessionTokenIn(session, alice, "default");
+			// 会话触发的运行只能派发到勾选了的 Agent（#495）。
+			await accounts.grantAgent(session, "agent-a");
 			const id = await api.orchestrationWith(document("db-password", { required: true }));
 			const trigger = () =>
 				cp.fetch(`/orchestrations/${id}/runs`, {
@@ -309,6 +311,8 @@ describe("场景版本里 secret 参数的默认值引用项目密钥", () => {
 			await accounts.member("default", alice, "project_admin");
 			const session = await accounts.session(alice, "default");
 			const sessionToken = await accounts.sessionTokenIn(session, alice, "default");
+			// 会话触发的运行只能派发到勾选了的 Agent（#495）。
+			await accounts.grantAgent(session, "agent-a");
 			const id = await api.orchestrationWith(document("nowhere"));
 			const asSession = {
 				authorization: `Bearer ${sessionToken}`,

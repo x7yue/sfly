@@ -103,6 +103,8 @@ describeWithAgent("全栈：会话构建派到工作台以外的 Agent", () => {
 				packages: { "probe-demo": version },
 			},
 		});
+		// 会话触发的运行只能派发到勾选了的 Agent（#495）：Agent 第一次连上之后库里才有它，等到勾选得了。
+		await eventually(() => accounts.grantAgent(session, AGENT), 60_000);
 		const run = await call(`/orchestrations/${id}/runs`, { params: {} });
 		await eventually(
 			async () => expect((await call(`/runs/${run.id}`)).status).toBe("success"),

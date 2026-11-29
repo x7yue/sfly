@@ -104,6 +104,8 @@ class Fix(Task):
     )
     category = "修"
     workspace = "/work/svc-probe"
+    # 联调副本的节点都在开发 Agent 上：平台臂的助手触发它，建会话时勾上这台（#495）。
+    granted_agents = (DEV_AGENT,)
 
     def seed(self, stack: Stack) -> None:
         init_package(stack, "svc-probe", overlays=[self.data("package")])

@@ -59,6 +59,8 @@ describe("会话令牌的请求：运行和场景版本记着会话", () => {
 			name: "会话：改巡检节点",
 			scopes: ["read", "run", "edit", "session_build"],
 		});
+		// 会话触发的运行只能派发到勾选了的 Agent（#495）。
+		await accounts.grantAgent(sessionId, "agent-a");
 	});
 	afterEach(async () => {
 		await agent.disconnect();
@@ -549,6 +551,7 @@ describe("会话令牌的请求：运行和场景版本记着会话", () => {
 			const byPerson = await api.triggerOk(id, { host: "h" });
 			const otherSession = await accounts.session(editor, "default", { title: "别的会话" });
 			const otherToken = await accounts.sessionTokenIn(otherSession, editor, "default");
+			await accounts.grantAgent(otherSession, "agent-a");
 			const theirs = await json<{ id: string }>(
 				await send("POST", `/orchestrations/${id}/runs`, bearer(otherToken), {
 					params: { host: "h" },
@@ -807,6 +810,7 @@ describe("会话令牌的请求：运行和场景版本记着会话", () => {
 			const freshToken = await accounts.sessionTokenIn(fresh, editor, "default", {
 				scopes: ["read", "run", "edit", "session_build"],
 			});
+			await accounts.grantAgent(fresh, "agent-a");
 			await json(
 				await send("POST", `/orchestrations/${id}/runs`, bearer(freshToken), {
 					params: { host: "h" },
