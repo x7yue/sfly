@@ -805,6 +805,7 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			"DELETE /projects/:project/secrets/:name": "同上",
 			// 项目和成员（#499）：请求体只有显示名、角色，响应是项目和用户的名字，另见 project-members-http.test.ts。
 			"PATCH /projects/:project": "项目的显示名，不带场景和参数，另见 project-members-http.test.ts",
+			"POST /projects": "建项目：标识、显示名和第一位管理员，另见 project-create-http.test.ts",
 			"PUT /projects/:project/members/:login_name": "成员的角色，同上",
 			"DELETE /projects/:project/members/:login_name": "同上",
 		};

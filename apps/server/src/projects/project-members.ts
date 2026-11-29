@@ -1,4 +1,4 @@
-// 项目和成员（ADR 0029「用户、项目与角色」，#499）：列出一个人能进的项目、改显示名、成员的列出和增删改。
+// 项目和成员（ADR 0029「用户、项目与角色」，#499）：建项目、列出一个人能进的项目、改显示名、成员的列出和增删改。
 // 不依赖 Fastify：路由（src/http/project-routes.ts）已经过了访问检查（项目存在、范围够、凭据是人），这里只管数据和规则。
 //
 // **最后一位项目管理员**：移除或降级之后项目里没有项目管理员了就拒绝（项目没人能管理成员、令牌、Agent）。检查和修改在同一个事务里，
@@ -80,6 +80,40 @@ export class ProjectMembership {
 				role: row.role,
 				scopes: effectiveScopes(userScopes(user, row.role), granted),
 			}));
+	}
+
+	/**
+	 * 建项目，同时把 `admin`（登录名；不给是 `creatorId` 这个用户）加成它的项目管理员：项目从一开始就有人管。
+	 * 标识重复（含默认项目、公共项目）是 `project_exists`；没有这个登录名的用户是 `user_not_found`，项目不建。
+	 */
+	async create(input: {
+		id: ProjectId;
+		displayName: string;
+		admin: string | undefined;
+		creatorId: string;
+	}): Promise<{ ok: true } | { ok: false; reason: "project_exists" | "user_not_found" }> {
+		return this.#db.transaction(async (tx) => {
+			const [admin] = await tx
+				.select({ id: users.id })
+				.from(users)
+				.where(
+					input.admin === undefined
+						? eq(users.id, input.creatorId)
+						: eq(users.loginName, input.admin),
+				);
+			if (admin === undefined) return { ok: false, reason: "user_not_found" };
+			const now = this.#clock.now();
+			const [created] = await tx
+				.insert(projects)
+				.values({ id: input.id, displayName: input.displayName, createdAt: now })
+				.onConflictDoNothing()
+				.returning({ id: projects.id });
+			if (created === undefined) return { ok: false, reason: "project_exists" };
+			await tx
+				.insert(projectMembers)
+				.values({ projectId: input.id, userId: admin.id, role: "project_admin", createdAt: now });
+			return { ok: true };
+		});
 	}
 
 	/** 改显示名；项目不存在返回 undefined。 */

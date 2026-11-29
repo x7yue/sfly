@@ -380,6 +380,8 @@ describe("账号类接口（ADR 0029「凭据」的表：不属于项目，不�
 			"DELETE /account/tokens/:id": "login_or_personal",
 			// 列出我能进的项目（#499）：登录或个人令牌（命令行用）；别的令牌不是人，不列。
 			"GET /projects": "login_or_personal",
+			// 建项目（#499）：平台管理员本人的登录，或他不限定项目、带管理范围的个人令牌。
+			"POST /projects": "platform_admin_or_personal",
 		});
 	});
 

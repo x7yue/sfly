@@ -88,7 +88,7 @@ export const PATH_KINDS: Readonly<Record<string, PathKind>> = {
 	"/projects": {
 		kind: "account",
 		exact: true,
-		why: "列出我能进的项目（#499）：定位在发起请求的用户自己（他是成员的项目，平台管理员看到全部），路径不带项目",
+		why: "列出我能进的项目、建项目（#499）：不属于任何项目（列出的是发起请求的用户能进的；建项目只有平台管理员），路径不带项目",
 	},
 	"/projects/:project": {
 		kind: "project",

@@ -325,6 +325,14 @@ describe("账号类接口的出口里没有密码、Cookie、初始化码、哈�
 
 		// 项目和成员（#499）：响应里只有项目、用户的名字和角色。
 		await send(cp, "列出我能进的项目", "GET", "/projects", { cookie: adminCookie });
+		await send(cp, "建项目", "POST", "/projects", {
+			cookie: adminCookie,
+			body: { id: "secrets-check", display_name: "检查" },
+		});
+		await send(cp, "建项目：重复", "POST", "/projects", {
+			cookie: adminCookie,
+			body: { id: "secrets-check", display_name: "检查" },
+		});
 		await send(cp, "项目令牌列出项目", "GET", "/projects", { bearer: p2.token ?? "" });
 		await send(cp, "改项目显示名", "PATCH", "/projects/default", {
 			cookie: adminCookie,

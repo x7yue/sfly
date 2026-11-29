@@ -1,11 +1,11 @@
 // 项目和成员的接口（契约在 packages/schema/src/http/projects.ts，ADR 0029「用户、项目与角色」，#499）。
-// 走到这里的请求已经过了访问检查：列项目是账号类接口（登录或个人令牌，`access` 有用户）；其余定位到路径里的 `:project`
+// 走到这里的请求已经过了访问检查：列项目、建项目是账号类接口（登录或个人令牌，`access` 有用户；建项目只有平台管理员）；其余定位到路径里的 `:project`
 // （项目存在、凭据属于它），范围够（列成员「读」，其余「管理」），写的凭据是人。规则（最后一位项目管理员）在 src/projects/project-members.ts。
-import { type ProjectMember, projectsApi } from "@sfly/schema";
+import { type ProjectMember, type ProjectView, projectsApi } from "@sfly/schema";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { AccountService } from "../auth/accounts.js";
-import { pathProject } from "../projects/project-id.js";
-import type { MemberRecord, ProjectMembership } from "../projects/project-members.js";
+import { type ProjectId, pathProject } from "../projects/project-id.js";
+import type { MemberRecord, ProjectEntry, ProjectMembership } from "../projects/project-members.js";
 import { contractRoute } from "./contract-route.js";
 import { sendError } from "./errors.js";
 
@@ -40,21 +40,43 @@ export function registerProjectRoutes(
 	app: Parameters<typeof contractRoute>[0],
 	{ membership, accounts }: { membership: ProjectMembership; accounts: AccountService },
 ): void {
-	contractRoute(app, projectsApi.list, async (_request, reply, raw) => {
+	/** 账号类接口的身份：用户和他用的个人令牌（登录没有）。 */
+	const requester = async (raw: FastifyRequest) => {
 		const access = raw.access;
 		const user = access?.userId == null ? undefined : await accounts.findUser(access.userId);
-		if (access == null || user === undefined) {
-			return sendError(reply, 401, "unauthorized", "凭据无效、已过期或已吊销");
+		return access == null || user === undefined ? undefined : { user, tokenId: access.tokenId };
+	};
+	const projectView = (entry: ProjectEntry): ProjectView => ({
+		id: entry.id,
+		display_name: entry.displayName,
+		role: entry.role,
+		scopes: entry.scopes,
+	});
+
+	contractRoute(app, projectsApi.list, async (_request, reply, raw) => {
+		const who = await requester(raw);
+		if (who === undefined) return sendError(reply, 401, "unauthorized", "凭据无效、已过期或已吊销");
+		return { projects: (await membership.listFor(who)).map(projectView) };
+	});
+
+	contractRoute(app, projectsApi.create, async ({ body }, reply, raw) => {
+		const who = await requester(raw);
+		if (who === undefined) return sendError(reply, 401, "unauthorized", "凭据无效、已过期或已吊销");
+		const id = body.id as ProjectId;
+		const outcome = await membership.create({
+			id,
+			displayName: body.display_name,
+			admin: body.admin,
+			creatorId: who.user.id,
+		});
+		if (!outcome.ok) {
+			return outcome.reason === "project_exists"
+				? sendError(reply, 409, "project_exists", `已经有标识是 ${id} 的项目：换一个标识`)
+				: sendError(reply, 404, "user_not_found", `没有登录名是 ${body.admin} 的用户`);
 		}
-		const entries = await membership.listFor({ user, tokenId: access.tokenId });
-		return {
-			projects: entries.map((entry) => ({
-				id: entry.id,
-				display_name: entry.displayName,
-				role: entry.role,
-				scopes: entry.scopes,
-			})),
-		};
+		const created = (await membership.listFor(who)).find((entry) => entry.id === id);
+		if (created === undefined) throw new Error("建好的项目不在建项目的人的列表里");
+		return reply.code(201).send(projectView(created));
 	});
 
 	contractRoute(app, projectsApi.rename, async ({ params, body }, reply, raw) => {
