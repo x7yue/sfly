@@ -1,3 +1,4 @@
+import { ApiError } from "@sfly/client";
 import { orchestrationsApi, type ParamDeclView, type PresetView, presetsApi } from "@sfly/schema";
 import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { CheckIcon } from "lucide-react";
@@ -5,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { QueryView, TableSkeleton } from "#/components/feedback/states";
 import { apiQuery, callApi } from "#/lib/api";
 import { MESSAGE, PRESET_INVALID_LABEL, TERM } from "#/lib/copy";
-import { errorText, formatDateTime, valueText } from "#/lib/format";
+import { errorText, formatDateTime } from "#/lib/format";
 import { ParamField } from "#/run-drawer/ParamField";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,13 +42,17 @@ import {
 	blankFieldValue,
 	draftErrors,
 	emptyDraft,
-	fieldOf,
 	hasErrors,
+	isChecked,
+	isRef,
 	type PresetDraft,
-	replaceSecret,
+	paramIssues,
+	presetParamText,
+	setRefMode,
 	toggleParam,
 	toPresetBody,
 } from "./preset-form";
+import { RefToggle, SECRET_NAME_HELP, SecretNameInput, useCanListSecrets } from "./SecretNameInput";
 
 /**
  * 管理对话框里的一屏：列表（刚做完一次保存、复制或删除时带着 `receipt`，写在列表上方），
@@ -241,8 +246,16 @@ function PresetList({
 										{preset.description && (
 											<div className="text-xs wrap-anywhere text-fg-3">{preset.description}</div>
 										)}
-										<div className="mt-1 font-mono text-xs wrap-anywhere text-fg-2">
-											{preset.params.map((p) => `${p.name} = ${valueText(p.value)}`).join(" · ")}
+										<div className="mt-1 font-mono text-xs text-fg-2">
+											{/* 每个参数整体折行（「密钥 名字」不被拆开），太长的值在自己里面折。 */}
+											{preset.params.map((p, i) => (
+												<span key={p.name}>
+													{i > 0 && " · "}
+													<span className="inline-block max-w-full wrap-anywhere">
+														{`${p.name} = ${presetParamText(p)}`}
+													</span>
+												</span>
+											))}
 										</div>
 										{preset.status === "invalid" && (
 											<div className="mt-1 text-xs wrap-anywhere text-danger-fg">
@@ -335,6 +348,7 @@ function PresetForm({
 	// 编辑失效的预设时还没修好的地方：已不存在的参数要取消勾选，类型不对的值要重新填写。
 	const [repair, setRepair] = useState<Repair>(() => (preset ? repairOf(preset, decls) : noRepair));
 	const [submitted, setSubmitted] = useState(false);
+	const canListSecrets = useCanListSecrets();
 	useEffect(() => {
 		nameInput.current?.focus();
 	}, []);
@@ -345,11 +359,23 @@ function PresetForm({
 				? callApi(presetsApi.update, { params: { id: orchestrationId, presetId: preset.id }, body })
 				: callApi(presetsApi.create, { params: { id: orchestrationId }, body });
 		},
+		onError: (error, value) => {
+			const issues =
+				error instanceof ApiError && error.code === "invalid_preset"
+					? paramIssues(error.details, toPresetBody(value, decls).params)
+					: {};
+			setServerIssues(issues);
+			setRowIssue(Object.keys(issues).length > 0);
+		},
 		onSuccess: async (saved) => {
 			await invalidate();
 			onSaved(preset ? `已保存运行预设「${saved.name}」` : `已新建运行预设「${saved.name}」`);
 		},
 	});
+	// 控制面拒绝保存时指到某个预设参数的原因（例如引用的密钥不存在）：写在那一行；改过那一行之后去掉。
+	const [serverIssues, setServerIssues] = useState<Record<string, string>>({});
+	// 原因都指到了具体的参数：写在那几行，不再重复写在底部的提示里（改过那一行、原因去掉之后也不再冒出来）。
+	const [rowIssue, setRowIssue] = useState(false);
 	// 第一次提交之前不显示错误；之后随输入更新。
 	const errors = submitted ? draftErrors(draft, decls) : { values: {} };
 	// 要修的地方一打开就标出来，不等提交。
@@ -368,6 +394,8 @@ function PresetForm({
 					);
 					return;
 				}
+				setServerIssues({});
+				setRowIssue(false);
 				save.mutate(draft);
 			}}
 		>
@@ -377,7 +405,8 @@ function PresetForm({
 					{TERM.runPreset}
 				</DialogTitle>
 				<DialogDescription>
-					勾选「预设」的参数由预设固定，触发时不能修改；没勾选的参数触发时照常填写。
+					勾选「预设」的参数由预设固定，触发时不能修改；没勾选的参数触发时照常填写。secret
+					参数和引用项目密钥的参数，这里填密钥名，预设里不存 secret 的值。
 				</DialogDescription>
 			</DialogHeader>
 			<DialogBody>
@@ -419,23 +448,51 @@ function PresetForm({
 						<span>固定的值</span>
 					</div>
 					{decls.map((p) => {
-						const checked = Object.hasOwn(draft.values, p.name);
-						// 沿用存下的值时按预设视图显示掩码；新输入时按现在的声明（ADR 0033）。
-						const field = fieldOf(p, preset, draft.keptSecrets.includes(p.name));
+						const checked = isChecked(draft, p);
+						const ref = isRef(draft, p);
+						const edited = () => {
+							setRepair(refilled(repair, p.name));
+							setServerIssues(({ [p.name]: _, ...rest }) => rest);
+						};
 						return (
 							<ParamField
 								key={p.name}
-								param={field.param}
-								help={field.help}
+								param={p}
+								help={ref ? SECRET_NAME_HELP[canListSecrets ? "manage" : "other"] : undefined}
 								value={draft.values[p.name] ?? blankFieldValue(p)}
-								error={unrepaired.values[p.name] ?? errors.values[p.name]}
+								error={unrepaired.values[p.name] ?? errors.values[p.name] ?? serverIssues[p.name]}
 								disabled={!checked}
-								kept={draft.keptSecrets.includes(p.name)}
-								onReplace={() => setDraft(replaceSecret(draft, p))}
 								onChange={(value) => {
 									setDraft({ ...draft, values: { ...draft.values, [p.name]: value } });
-									setRepair(refilled(repair, p.name));
+									edited();
 								}}
+								refControl={
+									ref
+										? (aria) => (
+												<SecretNameInput
+													aria={{ ...aria, disabled: !checked }}
+													value={draft.refs[p.name] ?? ""}
+													canList={canListSecrets}
+													onChange={(name) => {
+														setDraft({ ...draft, refs: { ...draft.refs, [p.name]: name } });
+														edited();
+													}}
+												/>
+											)
+										: undefined
+								}
+								extra={
+									checked && !p.secret ? (
+										<RefToggle
+											name={p.name}
+											checked={ref}
+											onChange={(on) => {
+												setDraft(setRefMode(draft, p, on));
+												edited();
+											}}
+										/>
+									) : undefined
+								}
 								leading={
 									<span className="pt-2">
 										<Checkbox
@@ -443,7 +500,7 @@ function PresetForm({
 											checked={checked}
 											onChange={(e) => {
 												setDraft(toggleParam(draft, p, e.target.checked));
-												setRepair(refilled(repair, p.name));
+												edited();
 											}}
 										/>
 									</span>
@@ -457,7 +514,8 @@ function PresetForm({
 						{errors.params}
 					</p>
 				)}
-				{save.isError && <FormAlert>{errorText(save.error)}</FormAlert>}
+				<SecretRefHelp />
+				{save.isError && !rowIssue && <FormAlert>{errorText(save.error)}</FormAlert>}
 			</DialogBody>
 			<DialogFooter>
 				<Button variant="ghost" onClick={onCancel}>
@@ -468,5 +526,19 @@ function PresetForm({
 				</Button>
 			</DialogFooter>
 		</form>
+	);
+}
+
+/** 预设里引用项目密钥的改名、合并办法；收在一行里，要看再展开。 */
+function SecretRefHelp() {
+	return (
+		<details className="text-xs text-fg-3">
+			<summary className="cursor-pointer select-none">引用的密钥怎么改名、合并</summary>
+			<ul className="mt-1.5 mb-0 flex list-disc flex-col gap-1 pl-4">
+				<li>升级时，预设里原来的 secret 值搬成了项目密钥，名字是「场景名-预设名-参数」。</li>
+				<li>想改名：在项目密钥页设一个新名字的密钥，把这里的引用改成它，再删掉旧的。</li>
+				<li>几个预设的值相同：都改成引用同一个密钥，再删掉多余的。</li>
+			</ul>
+		</details>
 	);
 }

@@ -6,6 +6,7 @@ import {
 	deleteRunPreset,
 	listRunPresets,
 	saveScenarioVersion,
+	setProjectSecret,
 } from "./run-presets-support";
 import { createScenario, publishPackage, scenarioUsing } from "./support";
 
@@ -153,11 +154,12 @@ test("记住的是最近一次的选择：不使用预设触发以后，下次�
 	await expect(field(drawer, "host")).not.toHaveAttribute("readonly", "");
 });
 
-test("切换预设时，前后都能编辑的字段保留已经填的值，原来锁定的字段解锁后回到默认值，secret 预设参数的打码值不会变成可编辑的内容", async ({
+test("切换预设时，前后都能编辑的字段保留已经填的值，原来锁定的字段解锁后回到默认值，引用密钥的预设参数不会把「密钥 名字」变成可编辑的内容", async ({
 	page,
 	controlPlane,
 }) => {
 	await publishPackage(controlPlane);
+	await setProjectSecret(controlPlane, "prod-token", "fake-s3cr3t-1a2b3c");
 	const id = await createScenario(controlPlane, "巡检", PARAM_SCENARIO);
 	await createRunPreset(controlPlane, id, {
 		name: "压测 A 集群",
@@ -174,7 +176,7 @@ test("切换预设时，前后都能编辑的字段保留已经填的值，原�
 		name: "带密钥",
 		params: [
 			{ name: "host", value: "10.0.0.7" },
-			{ name: "api_token", value: "s3cr3t-value" },
+			{ name: "api_token", secret_ref: "prod-token" },
 		],
 	});
 	await page.goto("/orchestrations");
@@ -220,9 +222,9 @@ test("切换预设时，前后都能编辑的字段保留已经填的值，原�
 	await expect(dryRun).toBeChecked();
 	await expect(token).toHaveValue("tok-typed");
 
-	// secret 参数锁定时只显示打码；解锁以后是空的、可以填写，不会把打码的值当成内容。
+	// 引用锁定时只显示「密钥 名字」；解锁以后是空的、可以填写，不会把它当成内容。
 	await select.selectOption({ label: "带密钥" });
-	await expect(token).toHaveValue("******");
+	await expect(token).toHaveValue("密钥 prod-token");
 	await expect(token).toHaveAttribute("readonly", "");
 	await select.selectOption({ label: "不使用预设" });
 	await expect(token).toHaveValue("");
@@ -231,11 +233,12 @@ test("切换预设时，前后都能编辑的字段保留已经填的值，原�
 	await expect(token).toHaveValue("tok-new");
 });
 
-test("用「存为预设」保存抽屉里填的值：填了值的参数默认勾上，secret 参数要重新输入，保存后在选择框里能选到新预设", async ({
+test("用「存为预设」保存抽屉里填的值：填了值的参数默认勾上，secret 参数改填项目密钥的名字，保存后在选择框里能选到新预设", async ({
 	page,
 	controlPlane,
 }) => {
 	await publishPackage(controlPlane);
+	await setProjectSecret(controlPlane, "prod-token", "fake-s3cr3t-1a2b3c");
 	const id = await createScenario(controlPlane, "巡检", PARAM_SCENARIO);
 	await page.goto("/orchestrations");
 
@@ -246,7 +249,7 @@ test("用「存为预设」保存抽屉里填的值：填了值的参数默认�
 	await field(drawer, "api_token").fill("tok-typed");
 	await drawer.getByRole("button", { name: "存为预设" }).click();
 
-	// 管理对话框直接打开新建表单：填了值的参数勾上并带着值，没动过、还是默认值的 dry_run 也有值，同样勾上；secret 参数勾上但要重新输入。
+	// 管理对话框直接打开新建表单：填了值的参数勾上并带着值，没动过、还是默认值的 dry_run 也有值，同样勾上；secret 参数勾上，但预设里不存它的值：这一行填项目密钥的名字。
 	const form = page.getByRole("dialog", { name: "新建运行预设" });
 	await expect(form.getByRole("checkbox", { name: "预设 host" })).toBeChecked();
 	await expect(field(form, "host")).toHaveValue("10.0.0.8");
@@ -255,13 +258,16 @@ test("用「存为预设」保存抽屉里填的值：填了值的参数默认�
 	await expect(form.getByRole("checkbox", { name: "预设 dry_run" })).toBeChecked();
 	await expect(form.getByRole("switch", { name: "dry_run" })).not.toBeChecked();
 	await expect(form.getByRole("checkbox", { name: "预设 api_token" })).toBeChecked();
-	await expect(field(form, "api_token")).toHaveValue("");
+	await expect(form.getByRole("combobox", { name: /^api_token / })).toHaveValue("");
 
 	await form.getByLabel("名称").fill("压测 A 集群");
 	await form.getByRole("button", { name: "保存" }).click();
-	await expect(field(form, "api_token")).toHaveAttribute("aria-invalid", "true");
-	await expect(field(form, "api_token")).toBeFocused();
-	await field(form, "api_token").fill("tok-again");
+	await expect(form.getByRole("combobox", { name: /^api_token / })).toHaveAttribute(
+		"aria-invalid",
+		"true",
+	);
+	await expect(form.getByRole("combobox", { name: /^api_token / })).toBeFocused();
+	await form.getByRole("combobox", { name: /^api_token / }).fill("prod-token");
 	await form.getByRole("button", { name: "保存" }).click();
 	await expect(form).toBeHidden();
 
@@ -271,7 +277,7 @@ test("用「存为预设」保存抽屉里填的值：填了值的参数默认�
 	await dialog.getByRole("button", { name: "关闭" }).click();
 	await expect(dialog).toBeHidden();
 
-	// 抽屉还开着，选择框里能选到新预设：预设参数锁定，secret 只显示打码。
+	// 抽屉还开着，选择框里能选到新预设：预设参数锁定，引用显示「密钥 名字」。
 	await expect(presetSelect(drawer).getByRole("option")).toHaveText([
 		"不使用预设",
 		"压测 A 集群",
@@ -280,15 +286,15 @@ test("用「存为预设」保存抽屉里填的值：填了值的参数默认�
 	await presetSelect(drawer).selectOption({ label: "压测 A 集群" });
 	await expect(field(drawer, "host")).toHaveValue("10.0.0.8");
 	await expect(field(drawer, "steps")).toHaveValue("50");
-	await expect(field(drawer, "api_token")).toHaveValue("******");
+	await expect(field(drawer, "api_token")).toHaveValue("密钥 prod-token");
 	await expect(drawer.getByRole("button", { name: "存为预设" })).toBeHidden();
 
 	const [saved] = await listRunPresets(controlPlane, id);
-	expect(saved?.params.map((p) => [p.name, p.value])).toEqual([
-		["host", "10.0.0.8"],
-		["steps", 50],
-		["dry_run", false],
-		["api_token", "******"],
+	expect(saved?.params).toEqual([
+		{ name: "host", secret: false, value: "10.0.0.8" },
+		{ name: "steps", secret: false, value: 50 },
+		{ name: "dry_run", secret: false, value: false },
+		{ name: "api_token", secret: true, secret_ref: "prod-token" },
 	]);
 	// 保存预设只是保存，没有触发运行。
 	const runs = await (await controlPlane.fetch(`/orchestrations/${id}/runs`)).json();

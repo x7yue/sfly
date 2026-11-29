@@ -7,6 +7,7 @@ import { SECRET_MASK as MASK, runsApi, sessionsApi } from "@sfly/schema";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WITHHELD_REASON } from "../src/runs/withheld-secrets.js";
+import { ApiClient } from "./support/api-client.js";
 import { echo, orchestration, param, spawn } from "./support/chains.js";
 import { TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
@@ -44,6 +45,8 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 	});
 	const send = (token: string, method: string, path: string, body?: unknown) =>
 		cp.fetch(path, as(token, method, body));
+	/** 设项目密钥（人的「管理」凭据测试里没有，走测试用的 API 客户端）。 */
+	const setSecret = (name: string, value: unknown) => new ApiClient(cp).setSecret(name, value);
 	const json = async <T>(res: Response, status: number): Promise<T> => {
 		expect(res.status, await res.clone().text()).toBe(status);
 		return (await res.json()) as T;
@@ -191,7 +194,7 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 		expect(record?.payload).toMatchObject({ kind: "run", run_id: run.id, secrets_withheld: true });
 	});
 
-	it("复制带内嵌默认值和预设 secret 值的场景，会话触发副本：值都当作没有提供，必填的被拒，节点收不到原值", async () => {
+	it("复制带内嵌默认值和预设引用密钥的场景，会话触发副本：值和引用都当作没有提供，必填的被拒，节点收不到原值", async () => {
 		const source = await scenarioBy(
 			personal,
 			orchestration(
@@ -212,10 +215,11 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 				[],
 			),
 		);
+		await setSecret("preset-token", PRESET);
 		await json(
 			await send(personal, "POST", `/orchestrations/${source}/presets`, {
-				name: "存着 secret 值",
-				params: [{ name: "token", value: PRESET }],
+				name: "引用密钥",
+				params: [{ name: "token", secret_ref: "preset-token" }],
 			}),
 			201,
 		);
@@ -437,17 +441,18 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 		expect((await agent.nextAssign()).inputs.text).toBe(DEFAULT);
 		expect((await runView(run.id)).secrets_withheld).toBe(false);
 	});
-	it("副本里把 secret 参数改成普通参数、删掉、删掉后以普通参数重新出现：预设里的值带着标记（ADR 0033），会话用这个预设触发拿不到它，请求里给的值照常用", async () => {
+	it("副本里把 secret 参数改成普通参数、删掉、删掉后以普通参数重新出现：预设里的引用照样是引用，会话用这个预设触发拿不到它，请求里给的值照常用", async () => {
 		const entry = (params: unknown[]) =>
 			orchestration(
 				[[{ id: "entry", kind: "entry", params }, echo("a", { text: "${{ params.token }}" })]],
 				[],
 			);
 		const source = await scenarioBy(personal, entry([param("token", { secret: true })]));
+		await setSecret("preset-token", PRESET);
 		await json(
 			await send(personal, "POST", `/orchestrations/${source}/presets`, {
-				name: "存着 secret 值",
-				params: [{ name: "token", value: PRESET }],
+				name: "引用密钥",
+				params: [{ name: "token", secret_ref: "preset-token" }],
 			}),
 			201,
 		);
@@ -477,17 +482,17 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 			);
 			base += 1;
 			if (params.length === 0) continue;
-			// 值还在库里、带着标记：人读到的是掩码；会话的预检里这个预设不固定它（这次触发不用它）。
-			const [stored] = await query<{ values: unknown; secret_params: string[] }>(
-				"select values, secret_params from run_presets where id = $1",
+			// 引用还在库里：人读到的是引用；会话的预检里这个预设不固定它（这次触发不用它）。
+			const [stored] = await query<{ values: unknown; secret_refs: unknown }>(
+				"select values, secret_refs from run_presets where id = $1",
 				[preset.id],
 			);
-			expect(stored, what).toEqual({ values: { token: PRESET }, secret_params: ["token"] });
+			expect(stored, what).toEqual({ values: {}, secret_refs: { token: "preset-token" } });
 			const human = runsApi.preflight.response.parse(
 				await json(await send(personal, "GET", `/orchestrations/${copy}/preflight`), 200),
 			);
 			expect(human.presets[0]?.params, what).toEqual([
-				{ name: "token", secret: true, keepable: true, value: MASK },
+				{ name: "token", secret: true, secret_ref: "preset-token" },
 			]);
 			const mine = await send(sessionToken, "GET", `/orchestrations/${copy}/preflight`);
 			const own = runsApi.preflight.response.parse(await json(mine.clone(), 200));
@@ -505,7 +510,7 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 			const b = await agent.nextAssign();
 			expect(b.inputs.text, what).toBe(GIVEN);
 			await agent.succeed(b);
-			// 人用这个预设触发：值照常固定，请求里再给就拒绝。
+			// 人用这个预设触发：引用照常固定，请求里再给值就拒绝。
 			const locked = await json<{ error: Problem }>(
 				await trigger(personal, copy, { preset: preset.id, params: { token: GIVEN } }),
 				400,
@@ -641,13 +646,13 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 		});
 	});
 
-	it("预设里旧的 secret 值类型对不上：不解析时先去掉它，请求里给的新值照常触发", async () => {
+	it("预设里存的普通值，参数后来声明成 secret：不解析时先去掉它，请求里给的新值照常触发；人的预设失效", async () => {
 		const id = await scenarioBy(
 			personal,
 			orchestration(
 				[
 					[
-						{ id: "entry", kind: "entry", params: [param("token", { secret: true })] },
+						{ id: "entry", kind: "entry", params: [param("token")] },
 						echo("a", { text: "${{ params.token }}" }),
 					],
 				],
@@ -670,7 +675,7 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 							{
 								id: "entry",
 								kind: "entry",
-								params: [param("token", { type: "number", secret: true, required: true })],
+								params: [param("token", { secret: true, required: true })],
 							},
 							echo("a", { text: "${{ params.token }}" }),
 						],
@@ -680,7 +685,7 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 			}),
 			201,
 		);
-		// 预检和触发看同一份：会话的预检里这个预设能用、不固定 token；人的预检里它失效。
+		// 新版本把 token 声明成 secret：预设里存的是普通值。预检和触发看同一份：会话的预检里这个预设能用、不固定 token；人的预检里它失效。
 		const own = runsApi.preflight.response.parse(
 			await json(await send(sessionToken, "GET", `/orchestrations/${id}/preflight`), 200),
 		);
@@ -689,8 +694,17 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 			await json(await send(personal, "GET", `/orchestrations/${id}/preflight`), 200),
 		);
 		expect(human.presets[0]?.status).toBe("invalid");
-		await json(await trigger(sessionToken, id, { preset: preset.id, params: { token: 5 } }), 201);
-		expect((await agent.nextAssign()).inputs.text).toBe(5);
+		expect(human.presets[0]?.problems).toEqual([
+			expect.objectContaining({ reason: "secret_value" }),
+		]);
+		await json(
+			await send(sessionToken, "POST", `/orchestrations/${id}/runs`, {
+				preset: preset.id,
+				params: { token: GIVEN },
+			}),
+			201,
+		);
+		expect((await agent.nextAssign()).inputs.text).toBe(GIVEN);
 		const refused = await json<{ error: Problem }>(
 			await trigger(personal, id, { preset: preset.id }),
 			409,
@@ -741,7 +755,7 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 		});
 	});
 
-	it("去掉的预设值的标记不套到同名参数上：带标记的旧值不用之后，现在的普通默认值不算进 secret 的大小，预检不报、用这个预设触发照常", async () => {
+	it("预设里的引用不套到同名参数上：引用不用之后，现在的普通默认值不算进 secret 的大小，预检不报、用这个预设触发照常", async () => {
 		await withSecretLimits({ automatonChars: 64 }, async () => {
 			const big = `${CONSTANT}-${"x".repeat(200)}`;
 			const id = await scenarioBy(
@@ -756,10 +770,11 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 					[],
 				),
 			);
+			await setSecret("preset-token", PRESET);
 			const preset = await json<{ id: string }>(
 				await send(personal, "POST", `/orchestrations/${id}/presets`, {
-					name: "带标记的旧值",
-					params: [{ name: "token", value: PRESET }],
+					name: "引用密钥",
+					params: [{ name: "token", secret_ref: "preset-token" }],
 				}),
 				201,
 			);
@@ -788,7 +803,7 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 		});
 	});
 
-	it("预检的短值警告只看这次触发会用的值：会话不解析的 secret 默认值和预设里的值不报，人照常报", async () => {
+	it("预检的短值警告只看这次触发会用的值：会话不解析的 secret 默认值和预设引用的密钥的值不报，人照常报", async () => {
 		const id = await scenarioBy(
 			personal,
 			orchestration(
@@ -808,10 +823,11 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 				[],
 			),
 		);
+		await setSecret("short-opts", { mode: "a" });
 		await json(
 			await send(personal, "POST", `/orchestrations/${id}/presets`, {
 				name: "短值",
-				params: [{ name: "opts", value: { mode: "a" } }],
+				params: [{ name: "opts", secret_ref: "short-opts" }],
 			}),
 			201,
 		);

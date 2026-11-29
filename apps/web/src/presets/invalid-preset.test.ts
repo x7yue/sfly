@@ -21,11 +21,12 @@ const invalid: PresetView = {
 	name: "压测 A",
 	description: "",
 	params: [
-		{ name: "host", secret: false, keepable: false, value: "10.0.0.8" },
-		{ name: "steps", secret: false, keepable: false, value: "五十" },
-		{ name: "dry_run", secret: false, keepable: false, value: "yes" },
-		{ name: "region", secret: false, keepable: false, value: "cn" },
-		{ name: "zone", secret: false, keepable: false, value: { a: 1 } },
+		{ name: "host", secret: false, value: "10.0.0.8" },
+		{ name: "steps", secret: false, value: "五十" },
+		{ name: "dry_run", secret: false, value: "yes" },
+		// 已不在入口参数里的参数，控制面把值打码。
+		{ name: "region", secret: true, value: "******" },
+		{ name: "zone", secret: true, value: "******" },
 	],
 	status: "invalid",
 	problems: [
@@ -85,11 +86,11 @@ describe("再次运行时原来的预设用不了的提示", () => {
 });
 
 describe("修复失效的运行预设", () => {
-	it("已不存在的参数单独列出（名称和保存的值），值不符合类型的参数要求重新填写", () => {
+	it("已不存在的参数单独列出（名称和保存的内容），值不符合类型的参数要求重新填写", () => {
 		const repair = repairOf(invalid, decls);
 		expect(repair.gone).toEqual([
-			{ name: "region", value: "cn" },
-			{ name: "zone", value: { a: 1 } },
+			{ name: "region", text: "******" },
+			{ name: "zone", text: "******" },
 		]);
 		expect(repair.kept).toEqual(["region", "zone"]);
 		expect(Object.keys(repair.refill)).toEqual(["steps", "dry_run"]);
@@ -129,5 +130,64 @@ describe("修复失效的运行预设", () => {
 
 		const { dry_run: _, ...unchecked } = draft.values;
 		expect(repairErrors(repair, { ...draft, values: unchecked }).values).toEqual({});
+	});
+});
+
+describe("参数现在是 secret、预设里存的是普通值（secret_value）", () => {
+	const secretDecls: ParamDeclView[] = [
+		{ name: "host", type: "string", required: true },
+		{ name: "token", type: "string", secret: true },
+	];
+	const message = "参数 token 现在是 secret 参数，预设里存的是普通的值：要改成引用项目密钥";
+	const stale: PresetView = {
+		...invalid,
+		params: [
+			{ name: "host", secret: false, value: "10.0.0.8" },
+			{ name: "token", secret: true, value: "******" },
+		],
+		problems: [{ param: "token", reason: "secret_value", message }],
+	};
+
+	it("这一行要求改填密钥名，提示用控制面写好的原因；填了密钥名以后不再提示", () => {
+		let repair = repairOf(stale, secretDecls);
+		expect(repair.refill).toEqual({ token: message });
+		expect(repair.gone).toEqual([]);
+		const draft = repairDraft(stale, secretDecls);
+		// 值不带进表单（打码的 ****** 不是值）：勾选着，密钥名是空的。
+		expect(draft.values).toEqual({ host: "10.0.0.8" });
+		expect(draft.refs).toEqual({ token: "" });
+		expect(repairErrors(repair, draft).values).toEqual({ token: message });
+		repair = refilled(repair, "token");
+		expect(repairErrors(repair, draft).values).toEqual({});
+	});
+
+	it("原因照样显示在失效说明里", () => {
+		expect(problemsText(stale.problems)).toBe(message);
+	});
+});
+
+describe("引用项目密钥的预设参数", () => {
+	const refDecls: ParamDeclView[] = [
+		{ name: "host", type: "string", required: true },
+		{ name: "token", type: "string", secret: true },
+	];
+	const preset: PresetView = {
+		...invalid,
+		params: [
+			{ name: "host", secret: false, value: "10.0.0.8" },
+			{ name: "token", secret: true, secret_ref: "api_token" },
+			{ name: "old_key", secret: true, secret_ref: "legacy" },
+		],
+		problems: [{ param: "old_key", reason: "missing", message: "参数 old_key 已不存在" }],
+	};
+
+	it("已不存在的引用也能列出：内容写「密钥 名字」，没有值", () => {
+		expect(repairOf(preset, refDecls).gone).toEqual([{ name: "old_key", text: "密钥 legacy" }]);
+	});
+
+	it("表单里带着引用的密钥名，不当成要重新填写的值", () => {
+		const draft = repairDraft(preset, refDecls);
+		expect(draft.refs).toEqual({ token: "api_token" });
+		expect(repairOf(preset, refDecls).refill).toEqual({});
 	});
 });

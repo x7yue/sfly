@@ -1,4 +1,3 @@
-import { valueText } from "#/lib/format";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Repair } from "./invalid-preset";
 
@@ -25,7 +24,7 @@ export function GoneParams({
 				这些预设参数在入口参数里已经没有了（参数被删除或改名）。取消勾选，保存之后它们就不再属于这个预设。
 			</p>
 			<ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-				{repair.gone.map(({ name, value }) => {
+				{repair.gone.map(({ name, text }) => {
 					const kept = repair.kept.includes(name);
 					return (
 						<li key={name} className="flex items-center gap-2.5 text-sm">
@@ -36,9 +35,7 @@ export function GoneParams({
 								onChange={(e) => onKeep(name, e.target.checked)}
 							/>
 							<span className="font-mono text-fg-2">{name}</span>
-							<span className="min-w-0 font-mono text-xs wrap-anywhere text-fg-3">
-								= {valueText(value)}
-							</span>
+							<span className="min-w-0 font-mono text-xs wrap-anywhere text-fg-3">= {text}</span>
 						</li>
 					);
 				})}

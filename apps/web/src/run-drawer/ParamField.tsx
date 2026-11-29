@@ -1,7 +1,7 @@
 import type { ParamDeclView } from "@sfly/schema";
 import { cn } from "cn";
 import { EyeIcon, EyeOffIcon, LockIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { TERM } from "#/lib/copy";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,8 +49,9 @@ export function ParamField({
 	disabled = false,
 	help = defaultHelp(param),
 	leading,
-	kept = false,
-	onReplace,
+	refText,
+	refControl,
+	extra,
 	blankUsesDefault = false,
 }: {
 	param: ParamDeclView;
@@ -66,9 +67,12 @@ export function ParamField({
 	help?: string | null;
 	/** 标签前面的一格，例如预设编辑表单的「预设」勾选框。 */
 	leading?: React.ReactNode;
-	/** 沿用预设里原来的 secret 值（预设编辑表单）：控件显示「已填写」，点「替换」（`onReplace`）才重新输入。 */
-	kept?: boolean;
-	onReplace?: () => void;
+	/** 预设固定的是对项目密钥的引用（只读显示，和 `lockedBy` 一起给）：控件显示这段文字，例如「密钥 db_password」。 */
+	refText?: string | undefined;
+	/** 代替按类型渲染的控件：预设编辑表单里引用项目密钥的参数，控件是填密钥名的输入框。 */
+	refControl?: ((aria: Record<string, unknown>) => React.ReactNode) | undefined;
+	/** 控件下面、错误之前的一块：预设编辑表单的「引用项目密钥」开关。 */
+	extra?: React.ReactNode;
 	/**
 	 * 留空时由控制面按默认值填入（运行抽屉）：secret 参数的默认值读不回来，输入框里用占位文字说明已设置，
 	 * 布尔参数是三选一的下拉（使用默认值 / true / false），看得出「没动过」和「选了关」的区别。
@@ -87,12 +91,6 @@ export function ParamField({
 		const timer = setTimeout(() => setRevealed(false), REVEAL_MS);
 		return () => clearTimeout(timer);
 	}, [revealed]);
-	// 点「替换」之后控件换成输入框：焦点跟过去，直接输入新值。
-	const wasKept = useRef(kept);
-	useEffect(() => {
-		if (wasKept.current && !kept) document.getElementById(id)?.focus();
-		wasKept.current = kept;
-	}, [kept, id]);
 
 	const locked = lockedBy !== undefined;
 	const helpText = locked ? `由预设 ${lockedBy} 固定` : help;
@@ -127,25 +125,10 @@ export function ParamField({
 		!masked &&
 		(blankUsesDefault ? hasHiddenDefault(param) : true);
 	let control: React.ReactNode;
-	if (kept) {
-		control = (
-			<div className="flex gap-1.5">
-				<Input
-					{...aria}
-					value="已填写"
-					readOnly
-					className="border-border-soft bg-transparent text-fg-2"
-				/>
-				<Button
-					variant="ghost"
-					size="sm"
-					aria-label={`替换 ${param.name}`}
-					onClick={() => onReplace?.()}
-				>
-					替换
-				</Button>
-			</div>
-		);
+	if (refControl) {
+		control = refControl(aria);
+	} else if (refText !== undefined) {
+		control = <Input {...aria} value={refText} readOnly className={cn("font-mono", lockedLook)} />;
 	} else if (choice) {
 		control = (
 			<NativeSelect
@@ -241,6 +224,7 @@ export function ParamField({
 			</label>
 			<div className="flex min-w-0 flex-col gap-1.25">
 				{control}
+				{extra}
 				{error && (
 					<p id={errorId} className="m-0 text-xs text-danger-fg">
 						{error}

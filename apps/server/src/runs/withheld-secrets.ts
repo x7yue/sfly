@@ -1,13 +1,19 @@
 // 会话令牌触发、会话没勾选「联调时可以使用项目密钥」的运行不解析 secret 参数（#497，ADR 0029「助手会话」）：场景版本里内嵌的值
-// （入口和子流程入口的默认值、异步任务节点传给子流程 secret 参数的值，除非整个值就是一个引用）和运行预设里按 secret 对待的值
+// （入口和子流程入口的默认值、异步任务节点传给子流程 secret 参数的值，除非整个值就是一个引用）和运行预设里对项目密钥的引用
 // 都当作没有提供，只用触发请求里给的值。
-// 「不解析」只在这里定义：触发准入、预检、加密副本和引擎都用 {@link planFor} 给出的计划和 {@link presetValuesFor} 给出的预设值。
+// 「不解析」只在这里定义：触发准入、预检、加密副本和引擎都用 {@link planFor} 给出的计划和 {@link triggerInputs} 给出的预设值。
 import { referencesIn, wholeReference } from "@sfly/orchestration";
 import type { ParamDeclaration, StoredNode } from "@sfly/schema";
 import { eq } from "drizzle-orm";
 import type { Db, Tx } from "../db/database.js";
 import { sessions } from "../db/schema.js";
 import type { ChainPlan, RunPlan } from "../engine/chain.js";
+import {
+	type PresetProblem,
+	presetProblems,
+	presetRefs,
+	type StoredPreset,
+} from "../presets/preset-validity.js";
 import { type PresetRow, presetSecretNames } from "../presets/preset-view.js";
 
 export const SECRETS_WITHHELD = "secret_params_withheld";
@@ -88,14 +94,21 @@ export function withoutSecretDefaults(declarations: ParamDeclaration[]): ParamDe
 }
 
 /**
- * 这次触发用的一个运行预设：实际用的值（{@link presetValuesFor}），和其中按 secret 对待的名字（{@link presetSecretNames}，只算实际用的值里有的：
- * 不解析时去掉的值，它的标记也不再套到同名参数上）。
+ * 这次触发用的一个运行预设（{@link triggerInputs}）。`stored` 是预设里这次用到的部分（不解析时去掉了引用和现在声明为 secret 的值），
+ * 不含 secret 的原值，预设视图从它得出；`values` 是这次实际用的值：`stored` 的普通值加上引用的密钥解出来的值，只给检查和填参数用，
+ * 不能进任何响应。
  */
 export interface TriggerPreset {
 	id: string;
 	name: string;
+	stored: StoredPreset;
+	/** 对照这次的计划，预设失效的原因（{@link presetProblems}，按 `stored` 算）；空表示能用。 */
+	problems: PresetProblem[];
 	values: Record<string, unknown>;
+	/** 按 secret 对待的参数名：这次用到的引用。 */
 	secrets: ReadonlySet<string>;
+	/** 引用的密钥项目里已经没有了的（解不出值，不在 `values` 里）。 */
+	missing: { param: string; secret: string }[];
 }
 
 /** 这次触发实际用的东西（{@link triggerInputs}）。 */
@@ -112,26 +125,50 @@ export interface TriggerInputs {
 }
 
 /**
- * 这次触发实际用的东西：计划、预设实际用的值和其中按 secret 对待的名字、不解析拿掉了什么。触发准入（一个预设）先算它再判断；预检（场景的全部预设）
- * 调同一个函数，只把结果展示出来：大小检查、短值警告、预设能不能用、不解析的阻断和警告都只看它，不另外推。`plan` 是版本的原计划。
+ * 这些预设这次要解密的密钥名：不解析 secret 参数时一个都不要（引用都当作没有提供）。调用方用它从项目密钥取值，交给 {@link triggerInputs}。
+ */
+export function presetSecretsToResolve(
+	presets: readonly Pick<PresetRow, "secretRefs">[],
+	withheld: boolean,
+): string[] {
+	if (withheld) return [];
+	return [...new Set(presets.flatMap((preset) => Object.values(presetRefs(preset))))];
+}
+
+/**
+ * 这次触发实际用的东西：计划、预设这次用到的部分和实际的值、不解析拿掉了什么。触发准入（一个预设）先算它再判断；预检（场景的全部预设）
+ * 调同一个函数，只把结果展示出来：大小检查、短值警告、预设能不能用、不解析的阻断和警告都只看它，不另外推。`plan` 是版本的原计划；
+ * `secretValues` 是 {@link presetSecretsToResolve} 列出的密钥解出来的值（项目里没有的不在里面）。
  */
 export function triggerInputs(
 	plan: RunPlan,
-	presets: readonly Pick<PresetRow, "id" | "name" | "values" | "secretParams">[],
+	presets: readonly Pick<PresetRow, "id" | "name" | "values" | "secretRefs">[],
 	withheld: boolean,
+	secretValues: ReadonlyMap<string, unknown>,
 ): TriggerInputs {
 	const effective = planFor(plan, withheld);
 	const declarations = effective.main.entry.params;
 	return {
 		plan: effective,
 		presets: presets.map((preset) => {
-			const values = presetValuesFor(preset, declarations, withheld);
-			const marked = presetSecretNames(preset, declarations);
+			const stored = presetUsed(preset, declarations, withheld);
+			const refs = Object.entries(presetRefs(stored));
+			const resolved = refs.filter(([, secret]) => secretValues.has(secret));
 			return {
 				id: preset.id,
 				name: preset.name,
-				values,
-				secrets: new Set(Object.keys(values).filter((name) => marked.has(name))),
+				stored,
+				problems: presetProblems(stored, declarations),
+				values: {
+					...stored.values,
+					...Object.fromEntries(
+						resolved.map(([param, secret]) => [param, secretValues.get(secret)]),
+					),
+				},
+				secrets: new Set(refs.map(([param]) => param)),
+				missing: refs
+					.filter(([, secret]) => !secretValues.has(secret))
+					.map(([param, secret]) => ({ param, secret })),
 			};
 		}),
 		withheld: withheld
@@ -141,17 +178,22 @@ export function triggerInputs(
 }
 
 /**
- * 这次触发用这个预设时实际用的值：不解析 secret 参数时去掉预设里按 secret 对待的值（{@link presetSecretNames}：带标记的，或者现在声明为
- * secret 的，ADR 0033），否则原样。触发准入和预检都用它，预设能不能用、固定哪些参数、大小和短值警告都按它算。
+ * 这次触发用这个预设时用到的部分：不解析 secret 参数时去掉预设里按 secret 对待的（{@link presetSecretNames}：引用，和现在声明为 secret
+ * 的参数上存的普通值），否则原样。触发准入和预检都经 {@link triggerInputs} 用它，预设能不能用、固定哪些参数、大小和短值警告都按它算。
  */
-export function presetValuesFor(
-	preset: Pick<PresetRow, "values" | "secretParams">,
+function presetUsed(
+	preset: StoredPreset,
 	declarations: readonly ParamDeclaration[],
 	withheld: boolean,
-): Record<string, unknown> {
-	if (!withheld) return preset.values;
+): StoredPreset {
+	if (!withheld) return { values: preset.values, secretRefs: presetRefs(preset) };
 	const secrets = presetSecretNames(preset, declarations);
-	return Object.fromEntries(Object.entries(preset.values).filter(([name]) => !secrets.has(name)));
+	return {
+		values: Object.fromEntries(
+			Object.entries(preset.values).filter(([name]) => !secrets.has(name)),
+		),
+		secretRefs: {},
+	};
 }
 
 /** 异步任务节点传给子流程的值里，传给 secret 参数的只在整个值就是一个引用时保留（{@link isWholeReference}），其余去掉。 */

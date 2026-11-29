@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { setProjectSecret } from "./run-presets-support";
 import { createScenario, publishPackage } from "./support";
 
 // secret 参数有默认值时，从界面（运行抽屉、预设表单）触发（#467）：控制台读不到默认值，表单里不预填；
@@ -120,7 +121,7 @@ test("从运行抽屉触发，动过的 secret 参数才传：选「false」传 
 	});
 });
 
-test("运行预设的表单：勾选 secret 的布尔参数要选 true 或 false（没有「使用默认值」），选了才能保存", async ({
+test("运行预设的表单：secret 的布尔参数在预设里引用项目密钥，填好密钥名才能保存；用预设触发时节点拿到密钥的值", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -128,6 +129,8 @@ test("运行预设的表单：勾选 secret 的布尔参数要选 true 或 false
 	const agent = await connectAgent({ name: "agent-a" });
 	await publishPackage(controlPlane, { nodes: [ECHO_NODE] });
 	await createScenario(controlPlane, "巡检", SCENARIO);
+	// 预设里不存 secret 的值（#503）：布尔的 secret 参数也引用一个项目密钥。
+	await setProjectSecret(controlPlane, "flag-off", false);
 	await page.goto("/orchestrations");
 	await page
 		.getByRole("article", { name: "巡检" })
@@ -141,15 +144,14 @@ test("运行预设的表单：勾选 secret 的布尔参数要选 true 或 false
 	await form.getByRole("checkbox", { name: "预设 flag" }).check();
 	const flag = form.getByRole("combobox", { name: /^flag / });
 	await expect(flag).toHaveValue("");
-	await expect(flag.locator("option:checked")).toHaveText("请选择");
 	await form.getByRole("button", { name: "保存" }).click();
 	await expect(flag).toHaveAttribute("aria-invalid", "true");
-	await flag.selectOption("false");
+	await flag.fill("flag-off");
 	await form.getByRole("button", { name: "保存" }).click();
 	await expect(form).toBeHidden();
 	await dialog.getByRole("button", { name: "关闭", exact: true }).click();
 
-	// 用预设触发：预设固定的 flag 是 false，其余 secret 参数没动，用默认值。
+	// 用预设触发：预设引用的 flag 是 false，其余 secret 参数没动，用默认值。
 	await page
 		.getByRole("article", { name: "巡检" })
 		.getByRole("button", { name: "运行", exact: true })

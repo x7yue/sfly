@@ -141,7 +141,7 @@ describe("失效的运行预设", () => {
 			});
 		});
 
-		it("新增参数、改默认值、改是否必填、改是否 secret 以后，预设仍然可用", async () => {
+		it("新增参数、改默认值、改是否必填、预设没有固定的参数改是否 secret 以后，预设仍然可用", async () => {
 			const { id, preset } = await sceneWithPreset();
 			await api.saveVersion(
 				id,
@@ -149,12 +149,55 @@ describe("失效的运行预设", () => {
 					declared(
 						{
 							host: { default: "other.example", required: false },
-							port: { secret: true, required: true },
+							port: { required: true },
+							verbose: { secret: true },
+							token: { secret: false },
 						},
 						[{ name: "retries", type: "number", required: true }],
 					),
 				),
 			);
+			expect(await status(id, preset.id)).toEqual({ status: "ok", problems: [] });
+		});
+
+		it("预设固定了普通值的参数改成 secret：预设失效（secret_value），值打码；改成引用项目密钥以后恢复可用（ADR 0034）", async () => {
+			const { id, preset } = await sceneWithPreset();
+			await api.saveVersion(id, scenario(declared({ port: { secret: true } })));
+			const [listed] = await listPresets(api, id);
+			expect(listed?.params).toContainEqual({ name: "port", secret: true, value: "******" });
+			expect(await status(id, preset.id)).toEqual({
+				status: "invalid",
+				problems: [
+					{
+						param: "port",
+						reason: "secret_value",
+						message: "参数 port 现在是 secret 参数，预设里存的是普通的值：要改成引用项目密钥",
+					},
+				],
+			});
+			const refused = await triggerWithPreset(api, id, preset.id, {});
+			expect(refused.status).toBe(409);
+			expect((await errorOf(refused)).code).toBe("preset_invalid");
+
+			// 再删掉这个参数：预设仍失效，遮住过的值不因删掉声明露出来（列表和预检都一样）。
+			await api.saveVersion(id, scenario(declared({ port: null })));
+			for (const presets of [
+				await listPresets(api, id),
+				runsApi.preflight.response.parse(await api.getJson(`/orchestrations/${id}/preflight`))
+					.presets,
+			]) {
+				expect(presets[0]?.params).toContainEqual({ name: "port", secret: true, value: "******" });
+				expect(JSON.stringify(presets)).not.toContain("9000");
+			}
+			await api.saveVersion(id, scenario(declared({ port: { secret: true } })));
+			await api.setSecret("cluster-port", 9000);
+			await updatePresetOk(api, id, preset.id, {
+				params: [
+					{ name: "host", value: "a.example" },
+					{ name: "port", secret_ref: "cluster-port" },
+					{ name: "options", value: { mode: "fast" } },
+				],
+			});
 			expect(await status(id, preset.id)).toEqual({ status: "ok", problems: [] });
 		});
 
@@ -287,13 +330,20 @@ describe("失效的运行预设", () => {
 			expect(invalidated(await saveWarnings(id, declared({ verbose: null })))).toHaveLength(1);
 		});
 
-		it("没有让预设失效的改动没有这类警告：新增参数、改默认值、改是否必填、改是否 secret，没有预设的场景也一样", async () => {
+		it("没有让预设失效的改动没有这类警告：新增参数、改默认值、改是否必填、预设没有固定的参数改是否 secret，没有预设的场景也一样", async () => {
 			const { id } = await sceneWithPreset();
 			const warnings = await saveWarnings(
 				id,
-				declared({ host: { required: false, default: "x" }, port: { secret: true } }),
+				declared({ host: { required: false, default: "x" }, verbose: { secret: true } }),
 			);
 			expect(invalidated(warnings)).toEqual([]);
+			// 预设固定了普通值的参数改成 secret：预设失效，保存时警告。
+			expect(invalidated(await saveWarnings(id, declared({ port: { secret: true } })))).toEqual([
+				expect.objectContaining({
+					message:
+						"运行预设「压测 A 集群」已失效：参数 port 现在是 secret 参数，预设里存的是普通的值：要改成引用项目密钥",
+				}),
+			]);
 
 			const bare = await api.orchestrationWith(scenario(), "没有预设");
 			expect(invalidated(await saveWarnings(bare, declared({ host: null })))).toEqual([]);

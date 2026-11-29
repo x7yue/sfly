@@ -5,6 +5,7 @@
 import { runsApi } from "@sfly/schema";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ApiClient } from "./support/api-client.js";
 import { echo, orchestration, param, spawn } from "./support/chains.js";
 import { TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
@@ -223,16 +224,17 @@ describe("带 secret 值的任务不派到工作台", () => {
 		await workbench.expectNoAssign();
 	});
 
-	it("预设里带标记的值（ADR 0033）：声明已是普通参数，预检看不出，派到工作台时按这次运行的原值集合拒绝", async () => {
+	it("预设里引用项目密钥：声明已是普通参数，预检看不出，派到工作台时按这次运行的原值集合拒绝", async () => {
 		const id = await scenarioBy(personal, onWorkbench("${{ params.token }}"));
+		await new ApiClient(cp).setSecret("preset-token", TOKEN);
 		const preset = await json<{ id: string }>(
 			await send(personal, "POST", `/orchestrations/${id}/presets`, {
-				name: "存着 secret 值",
-				params: [{ name: "token", value: TOKEN }],
+				name: "引用密钥",
+				params: [{ name: "token", secret_ref: "preset-token" }],
 			}),
 			201,
 		);
-		// 新版本把 token 改成普通参数：预设里的值带着标记，照样是 secret 值。
+		// 新版本把 token 改成普通参数：预设里的引用照样是引用，值照样按 secret 值处理。
 		await json(
 			await send(personal, "POST", `/orchestrations/${id}/versions`, {
 				base_version: 1,
