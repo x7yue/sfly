@@ -200,6 +200,7 @@ function LiveSession({ detail }: { detail: SessionDetailResponse }) {
 							/>
 							<SessionGrants
 								id={detail.id}
+								project={detail.project}
 								value={detail.grants}
 								ended={state.status === "ended"}
 							/>

@@ -114,7 +114,7 @@ export function NewSession({ readiness }: { readiness: Readiness }) {
 				</p>
 			</div>
 			<div data-testid="new-session-grants" className="flex flex-col gap-1">
-				<SessionGrantsFields value={grants} onChange={setGrants} />
+				<SessionGrantsFields project={PROJECT} value={grants} onChange={setGrants} />
 				<p className="m-0 text-xs text-fg-3">{SESSION.grants.createHint}</p>
 			</div>
 			{/* 不能用时缺什么、该找谁写在输入框和「开始」之间；可以用时一行小字在「开始」旁边。 */}

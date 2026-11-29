@@ -32,6 +32,7 @@ export function GrantPicker({
 	selected,
 	onChange,
 	disabled = false,
+	error,
 	testId,
 }: {
 	label: string;
@@ -41,6 +42,8 @@ export function GrantPicker({
 	selected: readonly string[];
 	onChange: (next: string[]) => void;
 	disabled?: boolean;
+	/** 清单读不到时的原因：写在标题下面和弹出的清单里，不当作「没有可以勾选的」。 */
+	error?: string;
 	testId: string;
 }) {
 	const [open, setOpen] = useState(false);
@@ -49,6 +52,8 @@ export function GrantPicker({
 	const known = new Map(options.map((o) => [o.value, o.label]));
 	const shown = selected.map((value) => known.get(value) ?? value);
 	const toggle = (value: string) => {
+		// 保存期间整个清单都不能改：一次只有一个改动在路上，后发的不会被先发、晚到的冲掉。
+		if (disabled) return;
 		const next = new Set(chosen);
 		if (next.has(value)) next.delete(value);
 		else next.add(value);
@@ -82,7 +87,11 @@ export function GrantPicker({
 								aria-label={`${SESSION.grants.search}：${label}`}
 							/>
 							<CommandList className="max-h-[min(320px,var(--available-height))]">
-								<CommandEmpty>{SESSION.grants.empty}</CommandEmpty>
+								<CommandEmpty>
+									{error === undefined
+										? SESSION.grants.empty
+										: SESSION.grants.loadFailed(label, error)}
+								</CommandEmpty>
 								<CommandGroup>
 									{options.map((option) => (
 										<CommandItem
@@ -90,6 +99,7 @@ export function GrantPicker({
 											// cmdk 按 value 搜索：名字和 ID 都能搜到。
 											value={`${option.label} ${option.value}`}
 											onSelect={() => toggle(option.value)}
+											disabled={disabled}
 											// cmdk 把每一项定成 option（它的 aria-selected 是键盘停在哪一项）；勾没勾上用 aria-checked。
 											aria-checked={chosen.has(option.value)}
 											data-testid={`${testId}-option`}
@@ -122,6 +132,11 @@ export function GrantPicker({
 							</span>
 						))}
 			</p>
+			{error !== undefined && (
+				<p role="alert" data-testid={`${testId}-error`} className="m-0 text-xs text-danger-fg">
+					{SESSION.grants.loadFailed(label, error)}
+				</p>
+			)}
 			{hint !== undefined && <p className="m-0 text-xs text-fg-3">{hint}</p>}
 		</div>
 	);

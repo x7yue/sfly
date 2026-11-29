@@ -355,7 +355,12 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"sessions/GrantPicker.tsx": {
 				wrapped: ["option.label", "name", "name"],
 			},
-			"sessions/SessionGrants.tsx": { wrapped: ["name"] },
+			"sessions/SessionGrants.tsx": {
+				wrapped: [
+					"SESSION.grants.changedElsewhere(update.variables.name, update.variables.add)",
+					"name",
+				],
+			},
 			"sessions/SessionPage.tsx": {
 				wrapped: ["waitingFor.title", "waitingFor.created_by", "next"],
 			},

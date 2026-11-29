@@ -8,7 +8,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { apiQuery } from "#/lib/api";
 import { SESSION } from "#/lib/copy";
-import { PROJECT } from "#/lib/project";
+import { errorText } from "#/lib/format";
 import { type GrantOption, GrantPicker } from "./GrantPicker";
 
 /** 什么都没勾选。 */
@@ -29,22 +29,14 @@ export function grantsOf(view: SessionGrantsView): SessionGrants {
 }
 
 /**
- * 三类可以勾选的东西（项目里没有归档的场景、Agent、飞书机器人），`enabled` 为 false 时不读。
+ * 三类可以勾选的东西：`project` 里没有归档的场景、Agent、飞书机器人（已有的会话按它所属的项目，新建会话按当前项目）。
  * `named` 是会话视图里已勾选的场景的名字：清单还没读到、或者场景已经归档时，已勾选的照样显示名字。
+ * 读不到的那一类给出原因（`errors`），不当作空清单。
  */
-function useGrantOptions(enabled: boolean, named: readonly { id: string; name: string }[]) {
-	const scenarios = useQuery({
-		...apiQuery(orchestrationsApi.list, { params: { project: PROJECT }, query: {} }),
-		enabled,
-	});
-	const agents = useQuery({
-		...apiQuery(agentsApi.list, { params: { project: PROJECT } }),
-		enabled,
-	});
-	const bots = useQuery({
-		...apiQuery(feishuBotsApi.list, { params: { project: PROJECT } }),
-		enabled,
-	});
+function useGrantOptions(project: string, named: readonly { id: string; name: string }[]) {
+	const scenarios = useQuery(apiQuery(orchestrationsApi.list, { params: { project }, query: {} }));
+	const agents = useQuery(apiQuery(agentsApi.list, { params: { project } }));
+	const bots = useQuery(apiQuery(feishuBotsApi.list, { params: { project } }));
 	const listed: GrantOption[] = (scenarios.data?.orchestrations ?? []).map((s) => ({
 		value: s.id,
 		label: s.name,
@@ -52,10 +44,13 @@ function useGrantOptions(enabled: boolean, named: readonly { id: string; name: s
 	const missing = named
 		.filter((s) => !listed.some((o) => o.value === s.id))
 		.map((s) => ({ value: s.id, label: s.name }));
+	const failed = (query: { isError: boolean; error: unknown }) =>
+		query.isError ? errorText(query.error) : undefined;
 	return {
 		scenarios: [...listed, ...missing],
 		agents: (agents.data?.agents ?? []).map((a) => ({ value: a.name, label: a.name })),
 		bots: (bots.data?.bots ?? []).map((b) => ({ value: b.name, label: b.name })),
+		errors: { scenarios: failed(scenarios), agents: failed(agents), bots: failed(bots) },
 	};
 }
 
@@ -64,17 +59,20 @@ function useGrantOptions(enabled: boolean, named: readonly { id: string; name: s
  * 改了就调用 `onChange`（整份新的勾选），提交由调用方做。
  */
 export function SessionGrantsFields({
+	project,
 	value,
 	onChange,
 	named = [],
 	disabled = false,
 }: {
+	/** 候选从哪个项目里取：会话所属的项目。 */
+	project: string;
 	value: SessionGrants;
 	onChange: (next: SessionGrants) => void;
 	named?: readonly { id: string; name: string }[];
 	disabled?: boolean;
 }) {
-	const options = useGrantOptions(true, named);
+	const options = useGrantOptions(project, named);
 	return (
 		<div className="flex flex-col gap-2">
 			<GrantPicker
@@ -82,6 +80,7 @@ export function SessionGrantsFields({
 				label={SESSION.grants.scenarios}
 				hint={SESSION.grants.scenariosHint}
 				options={options.scenarios}
+				error={options.errors.scenarios}
 				selected={value.scenarios}
 				disabled={disabled}
 				onChange={(scenarios) => onChange({ ...value, scenarios })}
@@ -90,6 +89,7 @@ export function SessionGrantsFields({
 				testId="grants-agents"
 				label={SESSION.grants.agents}
 				options={options.agents}
+				error={options.errors.agents}
 				selected={value.agents}
 				disabled={disabled}
 				onChange={(agents) => onChange({ ...value, agents })}
@@ -98,6 +98,7 @@ export function SessionGrantsFields({
 				testId="grants-bots"
 				label={SESSION.grants.bots}
 				options={options.bots}
+				error={options.errors.bots}
 				selected={value.feishu_bots}
 				disabled={disabled}
 				onChange={(feishu_bots) => onChange({ ...value, feishu_bots })}

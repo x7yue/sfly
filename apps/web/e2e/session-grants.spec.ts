@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import type { SessionEventBody } from "@sfly/schema";
+import { GRANTS_CREATOR_ONLY_MESSAGE } from "../../server/src/http/session-routes.js";
 import { registerAgents } from "../../server/test/support/registered-agents.js";
 import { grantSessionAgents, seedSession } from "../../server/test/support/sessions.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
@@ -54,6 +55,43 @@ async function storedGrants(controlPlane: TestControlPlane, id: string) {
 		agents: view.grants.agents,
 		feishu_bots: view.grants.feishu_bots,
 	};
+}
+
+const NONE = { scenarios: [], agents: [], feishu_bots: [] };
+
+/** 发起人是 `me` 的一个空闲会话。 */
+function mySession(controlPlane: TestControlPlane, me: string): Promise<string> {
+	return seedSession(controlPlane.database.url, {
+		title: TITLE,
+		status: "idle",
+		createdBy: "tester",
+		createdByUserId: me,
+		events: [...opening, closing],
+	});
+}
+
+/** 以发起人（默认的测试用户）整份改勾选，相当于另一个标签页。 */
+async function putGrants(
+	controlPlane: TestControlPlane,
+	id: string,
+	grants: { scenarios: string[]; agents: string[]; feishu_bots: string[] },
+): Promise<void> {
+	const res = await controlPlane.fetch(`/sessions/${id}/grants`, {
+		method: "PUT",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify(grants),
+	});
+	expect(res.status, await res.clone().text()).toBe(200);
+}
+
+/** 默认项目里登记一个飞书机器人。 */
+async function bot(controlPlane: TestControlPlane, name: string): Promise<void> {
+	const res = await controlPlane.fetch("/projects/default/feishu-bots", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ name, webhook_url: "https://open.feishu.cn/open-apis/bot/v2/hook/x" }),
+	});
+	expect(res.status, await res.clone().text()).toBe(201);
 }
 
 /** 打开一类勾选的清单，点一项（勾上或去掉），再关上清单。 */
@@ -135,22 +173,120 @@ test("会话页：发起人增减勾选，控制面跟着变，刷新之后还�
 	await expect(chosen(page, "agents")).toHaveText("agent-b");
 });
 
-test("不是发起人：控制面拒绝，写明没有改成和原因，勾选回到原来的样子", async ({
+test("不是发起人：控制面 403，写明原因，勾选回到原来的样子", async ({ page, controlPlane }) => {
+	await registerAgents(controlPlane.database.url, ["agent-a"]);
+	const { id: me } = await controlPlane.users.user();
+	const id = await mySession(controlPlane, me);
+	await signInAs(page.context(), controlPlane, { login: "other_editor", role: "editor" });
+	await page.goto(`/sessions/${id}`);
+	const refused = page.waitForResponse(
+		(res) => res.url().endsWith(`/sessions/${id}/grants`) && res.request().method() === "PUT",
+	);
+	await toggle(page, "agents", "agent-a");
+	expect((await refused).status()).toBe(403);
+	await expect(page.getByRole("alert").filter({ hasText: "勾选没有改成" })).toHaveText(
+		`勾选没有改成：${GRANTS_CREATOR_ONLY_MESSAGE}`,
+	);
+	await expect(chosen(page, "agents")).toHaveText("没有勾选");
+	expect(await storedGrants(controlPlane, id)).toEqual(NONE);
+});
+
+test("整份替换：改 Agent 不动已勾选的场景和机器人", async ({ page, controlPlane }) => {
+	const inspect = await scenario(controlPlane, "巡检");
+	await registerAgents(controlPlane.database.url, ["agent-a"]);
+	await bot(controlPlane, "ops");
+	const { id: me } = await controlPlane.users.user();
+	const id = await mySession(controlPlane, me);
+	await putGrants(controlPlane, id, { scenarios: [inspect], agents: [], feishu_bots: ["ops"] });
+	await page.goto(`/sessions/${id}`);
+	await expect(chosen(page, "scenarios")).toHaveText("巡检");
+	await toggle(page, "agents", "agent-a");
+	await expect
+		.poll(() => storedGrants(controlPlane, id))
+		.toEqual({ scenarios: [inspect], agents: ["agent-a"], feishu_bots: ["ops"] });
+	await expect(chosen(page, "scenarios")).toHaveText("巡检");
+	await expect(chosen(page, "bots")).toHaveText("ops");
+});
+
+test("在清单里连着点两项：一次只有一个改动在路上，最后两项都勾上", async ({
 	page,
 	controlPlane,
 }) => {
-	await registerAgents(controlPlane.database.url, ["agent-a"]);
+	await registerAgents(controlPlane.database.url, ["agent-a", "agent-b"]);
+	const { id: me } = await controlPlane.users.user();
+	const id = await mySession(controlPlane, me);
+	// 第一个提交故意慢一点：保存期间清单不能点，第二下要等它回来才落下。
+	let first = true;
+	await page.route(`**/sessions/${id}/grants`, async (route) => {
+		if (first) {
+			first = false;
+			await new Promise((resolve) => setTimeout(resolve, 500));
+		}
+		await route.continue();
+	});
+	await page.goto(`/sessions/${id}`);
+	await page.getByTestId("grants-agents-open").click();
+	await page.getByRole("option", { name: "agent-a", exact: true }).click();
+	await expect(page.getByRole("option", { name: "agent-b", exact: true })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+	await page.getByRole("option", { name: "agent-b", exact: true }).click();
+	await page.keyboard.press("Escape");
+	await expect
+		.poll(async () => (await storedGrants(controlPlane, id)).agents)
+		.toEqual(["agent-a", "agent-b"]);
+	await expect(chosen(page, "agents")).toHaveText("agent-a、agent-b");
+});
+
+test("别处刚撤掉的不会被旧页面勾回来：按服务端此刻的勾选改，写明勾选刚在别处改过", async ({
+	page,
+	controlPlane,
+}) => {
+	await registerAgents(controlPlane.database.url, ["agent-a", "agent-b"]);
+	const { id: me } = await controlPlane.users.user();
+	const id = await mySession(controlPlane, me);
+	await putGrants(controlPlane, id, { scenarios: [], agents: ["agent-a"], feishu_bots: [] });
+	await page.goto(`/sessions/${id}`);
+	await expect(chosen(page, "agents")).toHaveText("agent-a");
+	// 另一个标签页撤掉了 agent-a；这个页面还显示着旧的。
+	await putGrants(controlPlane, id, NONE);
+	await toggle(page, "agents", "agent-b");
+	await expect.poll(async () => (await storedGrants(controlPlane, id)).agents).toEqual(["agent-b"]);
+	await expect(chosen(page, "agents")).toHaveText("agent-b");
+	await expect(page.getByTestId("session-grants-conflict")).toHaveText(
+		"勾选刚在别处改过：已经按最新的勾选勾上「agent-b」，上面是现在的样子",
+	);
+});
+
+test("候选取会话所属的项目；清单读不到时写出原因，不当作没有可以勾选的", async ({
+	page,
+	controlPlane,
+}) => {
+	await controlPlane.users.joinProject("tester", "alpha", "project_admin");
+	await registerAgents(controlPlane.database.url, ["agent-default"]);
+	await registerAgents(controlPlane.database.url, ["agent-alpha"], "alpha");
+	const { id: me } = await controlPlane.users.user();
 	const id = await seedSession(controlPlane.database.url, {
 		title: TITLE,
 		status: "idle",
+		project: "alpha",
+		createdBy: "tester",
+		createdByUserId: me,
 		events: [...opening, closing],
 	});
-	await signInAs(page.context(), controlPlane, { login: "other_editor", role: "editor" });
+	await page.route("**/projects/alpha/feishu-bots", (route) =>
+		fulfillJson(route, 500, { error: { code: "internal", message: "数据库连不上" } }),
+	);
 	await page.goto(`/sessions/${id}`);
-	await toggle(page, "agents", "agent-a");
-	await expect(page.getByRole("alert").filter({ hasText: "勾选没有改成：" })).toBeVisible();
-	await expect(chosen(page, "agents")).toHaveText("没有勾选");
-	expect((await storedGrants(controlPlane, id)).agents).toEqual([]);
+	await page.getByTestId("grants-agents-open").click();
+	await expect(page.getByRole("option", { name: "agent-alpha", exact: true })).toBeVisible();
+	await expect(page.getByRole("option", { name: "agent-default", exact: true })).toHaveCount(0);
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("grants-bots-error")).toContainText(
+		"读不到可以发消息的机器人的清单：",
+	);
+	await expect(page.getByTestId("grants-bots-error")).toContainText("数据库连不上");
 });
 
 test("会话已结束：不能再改，只列出结束时勾选了什么", async ({ page, controlPlane }) => {
