@@ -15,7 +15,7 @@ import { DEFAULT_PROJECT } from "../../src/projects/project-id.js";
 import { TestUsers } from "./credentials.js";
 import { registerCredentialIssuer } from "./fake-agent.js";
 import { ManualClock } from "./manual-clock.js";
-import { prepareVaultTables } from "./migrations.js";
+import { prepareStartupTables } from "./migrations.js";
 import { registerCliCredentials } from "./sfly-cli.js";
 import { makeTempDir } from "./temp-dir.js";
 import { createTestDatabase, type TestDatabase } from "./test-database.js";
@@ -154,7 +154,7 @@ export async function startTestControlPlane(
 	const database = await createTestDatabase("sfly_test", { template: options.template });
 	const dataDir = await makeTempDir("sfly-test-");
 	const start = async (ports = { http: 0, grpc: 0 }) => {
-		await prepareVaultTables(database.url, migrationsDir);
+		await prepareStartupTables(database.url, migrationsDir);
 		return startControlPlane({
 			databaseUrl: database.url,
 			dataDir,
