@@ -5,7 +5,12 @@ import {
 	type StructureDocument,
 	subflowName,
 } from "@sfly/orchestration";
-import { type AgentView, DEV_VERSION, type PackageSummary } from "@sfly/schema";
+import {
+	type AgentView,
+	DEV_VERSION,
+	type PackageSummary,
+	withoutEdgeWhitespace,
+} from "@sfly/schema";
 import type { DocNode } from "#/components/canvas/flow";
 import { latestVersion } from "#/lib/package-versions";
 import { devNodes } from "./catalog";
@@ -168,7 +173,7 @@ export function newSubflowNameProblem(
 	name: string,
 	doc: Pick<StructureDocument, "nodes">,
 ): string | null {
-	const wanted = name.trim();
+	const wanted = withoutEdgeWhitespace(name);
 	if (wanted === "") return "请填写子流程名称";
 	const taken = doc.nodes.find((n) => n.kind === "subflow_entry" && subflowName(n) === wanted);
 	return taken ? `子流程入口节点 ${taken.id} 已使用名称「${wanted}」` : null;
@@ -187,7 +192,7 @@ export function newDocNode(item: AddItem, id: string): DocNode {
 		case "async":
 			return { id, kind: "async", params: {} };
 		case "subflow_entry":
-			return { id, kind: "subflow_entry", name: item.name.trim(), params: [] };
+			return { id, kind: "subflow_entry", name: withoutEdgeWhitespace(item.name), params: [] };
 		case "stop_subflow":
 			// 要停止的子流程在检查器里按名称选择（只列出合法候选）。
 			return { id, kind: "stop_subflow", always: false };

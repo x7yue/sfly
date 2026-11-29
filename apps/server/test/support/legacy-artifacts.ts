@@ -22,3 +22,35 @@ export async function renameArtifact(
 		await client.end();
 	}
 }
+
+/**
+ * 把一个场景最新版本的文档在库里改掉（`change` 拿到文档、原地改）：造「升级前存下的旧名字」（#714/#936 之后保存时拒绝的显示名称、
+ * 注释框标题这类，库里已有的不动）。
+ */
+export async function editHeadDocument(
+	databaseUrl: string,
+	orchestrationId: string,
+	change: (document: {
+		nodes: Record<string, unknown>[];
+		annotations?: Record<string, unknown>[];
+	}) => void,
+): Promise<void> {
+	const client = new pg.Client({ connectionString: databaseUrl });
+	await client.connect();
+	try {
+		const { rows } = await client.query(
+			`select v.id, v.document from orchestration_versions v join orchestrations o
+			on o.id = v.orchestration_id and v.number = o.head_version where o.id = $1`,
+			[orchestrationId],
+		);
+		const [row] = rows as { id: string; document: Parameters<typeof change>[0] }[];
+		if (!row) throw new Error(`场景 ${orchestrationId} 没有版本`);
+		change(row.document);
+		await client.query("update orchestration_versions set document = $2 where id = $1", [
+			row.id,
+			JSON.stringify(row.document),
+		]);
+	} finally {
+		await client.end();
+	}
+}
