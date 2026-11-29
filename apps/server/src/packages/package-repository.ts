@@ -15,6 +15,7 @@ import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import { nodePackages, sessions } from "../db/schema.js";
 import { type ProjectId, PUBLIC_PROJECT, readableProjects } from "../projects/project-id.js";
+import { archivePath } from "./archive-layout.js";
 import { type NodeTypeView, packageWithDefaultCharts } from "./default-charts.js";
 import { sameVersion } from "./pep440.js";
 
@@ -214,7 +215,7 @@ export const publicPackageLockKey = (name: string) => `sfly:public-package:${nam
  * 公共项目里同一个名字的版本，按 PEP 440 规范化之后相同的（`0.9` 和 `0.9.0`）只能有一个：控制面的包索引（#556）对同一个
  * 版本只列最早发布的那个，后发布的归档会被悄悄丢在索引外，所以发布时就拒绝，报错写明已有的是哪个，索引里的去重只剩防御作用
  * （升级迁移、手工改库留下的数据）。同一个名字的并发发布排队（咨询锁，随事务释放），不会两个都通过检查。
- * 一模一样的版本（`名字@版本` 相同）由插入时的主键冲突拒绝，信息不同。
+ * 一模一样的版本（项目里 `名字@版本` 相同）由插入时的主键冲突拒绝，信息不同。
  */
 async function rejectEquivalentVersion(
 	tx: Tx,
@@ -237,7 +238,7 @@ async function rejectEquivalentVersion(
 }
 
 /**
- * 公共项目里的名字不和别的项目里的名字重（#501；名字这一步仍然全局唯一，第二步在 #502）：场景按名字引用节点包，同名时
+ * 公共项目里的名字不和别的项目里的名字重（#501；别的项目之间可以重名，#502）：场景按名字引用节点包，同名时
  * 先找本项目还是公共项目说不清。往别的项目发布公共项目里已有的名字、往公共项目发布别的项目里已有的名字都拒绝；
  * 后一种不说是哪个项目。同一个名字的发布排队（和 {@link rejectEquivalentVersion} 同一把咨询锁），不会两边同时通过。
  */
@@ -263,15 +264,14 @@ async function rejectNameAcrossPublic(tx: Tx, project: ProjectId, name: string):
 /**
  * 节点包仓库：元信息存 PostgreSQL，归档文件存控制面磁盘。每个节点包版本属于一个项目（ADR 0029）：
  * 发布、列表、按名字取、取归档都要传项目，别的项目的包和不存在一样；公共项目里的包（标准节点包）任何项目都读得到
- * （{@link readableProjects}）。`名字@版本` 仍然全局唯一（主键不变，第二步改成项目内唯一，#502），所以磁盘上的路径
- * （`packages/<名>/<版本>.sflypkg`）暂时不分项目。公共项目里的名字不能在别的项目里发布，反过来也一样
- * （{@link rejectNameAcrossPublic}，#501），所以一个名字要么在公共项目里，要么在别的项目里（同一个名字的不同版本可以分属
- * 别的几个项目）：按名字取时本项目和公共项目里的版本合在一起，不会两边都有。
+ * （{@link readableProjects}）。`名字@版本` 项目内唯一（#502），两个项目可以各有一个同名同版本的包，磁盘上的路径分项目
+ * （{@link archivePath}）。公共项目里的名字不能在别的项目里发布，反过来也一样（{@link rejectNameAcrossPublic}，#501），
+ * 所以一个名字要么在公共项目里，要么在别的项目里：按名字取时本项目和公共项目里的版本合在一起，不会两边都有。
  */
 export function createPackageRepository({ db, clock, dataDir }: PackageRepositoryDeps) {
 	return {
 		/**
-		 * 发布节点包到这个项目；`包名@版本` 已存在（第一步：不论哪个项目里已有）时抛出 conflict，已发布的文件不会被覆盖。
+		 * 发布节点包到这个项目；这个项目里 `包名@版本` 已存在时抛出 conflict，已发布的文件不会被覆盖。
 		 * 带 `session` 时是登记这个会话的会话构建（#795）：版本号要带这个会话的标签，会话已结束时抛出 session_ended；
 		 * 不带时版本号不能带会话构建的标签。
 		 */
@@ -285,8 +285,7 @@ export function createPackageRepository({ db, clock, dataDir }: PackageRepositor
 			const tagProblem = sessionTagProblem(metadata.version, session);
 			if (tagProblem) throw new PackageError("invalid_package", tagProblem);
 			const sha256 = createHash("sha256").update(archive).digest("hex");
-			// 版本格式由 schema 约束（不含路径分隔符），可以直接用作文件名。
-			const filePath = join("packages", metadata.name, `${metadata.version}.sflypkg`);
+			const filePath = archivePath(project, metadata.name, metadata.version);
 
 			return db.transaction(async (tx) => {
 				if (session) {
@@ -465,6 +464,10 @@ export async function findPackageMetadata(
 	return (await findRow(db, name, version, project, scope))?.metadata;
 }
 
+/** 本项目和公共项目里都有时先取本项目的（#502）；公共项目和别的项目之间不能同名（#501），这只是兜底的顺序。 */
+export const ownProjectFirst = (project: ProjectId): SQL =>
+	sql`${nodePackages.projectId} = ${project} desc`;
+
 async function findRow(
 	db: Db | Tx,
 	name: string,
@@ -482,6 +485,8 @@ async function findRow(
 				inArray(nodePackages.projectId, readableProjects(project)),
 				buildScopeCondition(scope),
 			),
-		);
+		)
+		.orderBy(ownProjectFirst(project))
+		.limit(1);
 	return row;
 }

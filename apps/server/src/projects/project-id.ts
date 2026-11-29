@@ -18,7 +18,7 @@ export const PUBLIC_PROJECT = "public" as ProjectId;
 /**
  * 一个项目能读到哪些项目里的节点包：自己的，加上公共项目的（任何项目都能读、引用公共项目里的包，ADR 0029）。
  * 升级时标准节点包（`sfly-std`）的已发布版本移进公共项目，接口和 Agent 下载归档仍然要找得到它们，所以按项目读节点包
- * 都按这个范围；「先找本项目、再找公共项目」的优先顺序和重名的规则在 #501、#502。
+ * 都按这个范围；两边都有时先取本项目的（`ownProjectFirst`），公共项目和别的项目之间不能同名（#501）。
  */
 export const readableProjects = (project: ProjectId): ProjectId[] =>
 	project === PUBLIC_PROJECT ? [PUBLIC_PROJECT] : [project, PUBLIC_PROJECT];
