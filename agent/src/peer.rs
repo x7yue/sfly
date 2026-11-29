@@ -66,7 +66,8 @@ pub async fn serve(
 }
 
 /// 端口上每次调用的票据检查（#504，[`crate::peer_auth`]）：没过的以 UNAUTHENTICATED 拒绝，原因写进状态的消息
-/// （调用方的错误里看得到），这台 Agent 的日志里也记一行。
+/// （调用方的错误里看得到），这台 Agent 的日志里也记一行。还没连上控制面（刚启动、重启之后）时以 UNAVAILABLE 拒绝：
+/// 调用方把它当成连不上、照常重连（下载续传、监听目录接着拉），等这台 Agent 收到 Welcome 之后就过了。
 fn ticket_check(
     host: capabilities::Host,
 ) -> impl FnMut(Request<()>) -> Result<Request<()>, Status> + Clone {
@@ -75,6 +76,12 @@ fn ticket_check(
             .metadata()
             .get(TICKET_METADATA)
             .and_then(|value| value.to_str().ok());
+        if !host.trust.ready() {
+            return Err(Status::unavailable(format!(
+                "Agent {} 还没连上控制面，暂时验不了票据：稍后重试",
+                host.name
+            )));
+        }
         match host.trust.check(ticket, &host.name) {
             Ok(_) => Ok(request),
             Err(reason) => {

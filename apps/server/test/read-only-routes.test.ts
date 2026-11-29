@@ -113,6 +113,12 @@ const ARTIFACT = "报告/结果 1.json";
  * 全部用例跑完，这些数组字段还是每次都是空的：它们的元素没有被响应 schema 对照过。键是「方法 路径 response（SSE 是事件名） 数组路径」，
  * 值是为什么做不到。新的数组字段出现时先在 seed 里补数据，补不了再来这里写。
  */
+/**
+ * 设进项目密钥的值（#503）：任何只读接口的响应、事件、下载里都不能出现它（控制面没有读回原值的接口；以后引用了密钥的运行、预设，
+ * 读出来的也只能是名字和掩码）。
+ */
+const PROJECT_SECRET_VALUE = "fake-read-only-routes-secret-6b1f";
+
 const UNVERIFIED_ARRAYS: Record<string, string> = {
 	"POST /orchestrations/:id/edits/check response diff.annotations.added[]":
 		"局部编辑没有加注释框的操作（#470 这一版不做），这组操作造成的差异里不会有新增的注释框",
@@ -206,6 +212,17 @@ describe("声明为只读的接口真的不写库", () => {
 			});
 			expect(issued.status, await issued.clone().text()).toBe(201);
 		}
+		// 密钥列表里也要有内容。
+		const secret = await cp.fetch("/projects/default/secrets/ci-token", {
+			method: "PUT",
+			headers: {
+				"content-type": "application/json",
+				cookie: `sfly_login=${adminCookie}`,
+				"sec-fetch-site": "same-origin",
+			},
+			body: JSON.stringify({ value: PROJECT_SECRET_VALUE }),
+		});
+		expect(secret.status, await secret.clone().text()).toBe(201);
 	}, 120_000);
 
 	afterAll(async () => {
@@ -343,6 +360,9 @@ describe("声明为只读的接口真的不写库", () => {
 					);
 				}
 				for (const event of events) {
+					expect(JSON.stringify(event.data), `${name} 事件 ${event.event}`).not.toContain(
+						PROJECT_SECRET_VALUE,
+					);
 					const schema = manifestEntry(def)?.events?.[event.event];
 					expect(schema, `${def.path} 的事件 ${event.event} 不在清单里`).toBeDefined();
 					expectValid(`${name} 事件 ${event.event}`, schema, event.data);
@@ -449,10 +469,12 @@ describe("声明为只读的接口真的不写库", () => {
 		if ("kind" in def && def.kind === "download") {
 			const body = await res.arrayBuffer();
 			expect(res.status, `${where}：${Buffer.from(body).toString().slice(0, 200)}`).toBe(200);
+			expect(Buffer.from(body).includes(PROJECT_SECRET_VALUE), where).toBe(false);
 			expect(res.headers.get("content-type")).toContain(def.contentType.split(";")[0]);
 			return [];
 		}
 		const text = await res.text();
+		expect(text, where).not.toContain(PROJECT_SECRET_VALUE);
 		if (manifestEntry(def)?.response === undefined) {
 			// 清单里没有 response：没有响应体（204）。
 			expect(res.status, `${where}：${text.slice(0, 200)}`).toBe(204);

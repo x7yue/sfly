@@ -1,7 +1,17 @@
-// 运行的加密副本和加密它的钥匙的指纹（#505，ADR 0029「密钥」）：钥匙本身在数据目录的文件里，不在库里。
+// 加密存放的东西和加密它们的钥匙的指纹（#505、#503，ADR 0029「密钥」）：运行的加密副本、项目密钥；钥匙本身在数据目录的文件里，不在库里。
 import { sql } from "drizzle-orm";
-import { check, customType, pgTable, smallint, text, uuid } from "drizzle-orm/pg-core";
-import { runs } from "./schema.js";
+import {
+	check,
+	customType,
+	pgTable,
+	smallint,
+	text,
+	timestamp,
+	unique,
+	uuid,
+} from "drizzle-orm/pg-core";
+import type { ProjectId } from "../projects/project-id.js";
+import { projects, runs, users } from "./schema.js";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
@@ -22,3 +32,28 @@ export const runVaults = pgTable("run_vaults", {
 		.references(() => runs.id, { onDelete: "cascade" }),
 	sealed: bytea("sealed").notNull(),
 });
+
+const timestamptz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+
+/**
+ * 项目密钥（#503，ADR 0029「密钥」）：长期存放的原值只在这里，加密存放（`secrets/project-secrets.ts`，附加数据是密钥 ID）。
+ * 名字在项目内唯一；没有任何接口读回原值，只能整个替换。
+ */
+export const projectSecrets = pgTable(
+	"project_secrets",
+	{
+		id: uuid("id").primaryKey(),
+		projectId: text("project_id")
+			.$type<ProjectId>()
+			.notNull()
+			.references(() => projects.id),
+		name: text("name").notNull(),
+		sealed: bytea("sealed").notNull(),
+		createdAt: timestamptz("created_at").notNull(),
+		updatedAt: timestamptz("updated_at").notNull(),
+		/** 最后设置它的人的昵称。 */
+		updatedBy: text("updated_by").notNull(),
+		updatedByUserId: uuid("updated_by_user_id").references(() => users.id),
+	},
+	(t) => [unique("project_secrets_name").on(t.projectId, t.name)],
+);

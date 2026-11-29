@@ -124,6 +124,15 @@ const STARTUP_TABLES = [
 			"activates_at" timestamptz NOT NULL, "retires_at" timestamptz)`,
 		drop: 'drop table "peer_ticket_keys"',
 	},
+	{
+		// 项目密钥（`secrets/vault-key.ts` 判断库里有没有加密过的东西时读它，#503）。
+		migration: "0053_project_secrets",
+		table: "project_secrets",
+		create: `CREATE TABLE "project_secrets" ("id" uuid PRIMARY KEY, "project_id" text NOT NULL,
+			"name" text NOT NULL, "sealed" bytea NOT NULL, "created_at" timestamptz NOT NULL,
+			"updated_at" timestamptz NOT NULL, "updated_by" text NOT NULL, "updated_by_user_id" uuid)`,
+		drop: 'drop table "project_secrets"',
+	},
 ];
 
 /**

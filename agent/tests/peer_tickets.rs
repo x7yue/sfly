@@ -230,3 +230,37 @@ async fn an_agent_too_old_to_check_tickets_is_not_called() {
         "Agent old-agent（版本 0.5.0）不校验能力端口的票据：升级这台 Agent（和控制面同一个版本）"
     );
 }
+
+/// 被调用的 Agent 还没连上控制面（刚启动、重启之后）：以 UNAVAILABLE 拒绝，调用方当成连不上、照常重连，
+/// 不当成票据不对（那样监听目录、续传会就此放弃）。连上之后同一张票据就过了。
+#[tokio::test]
+async fn before_it_reaches_the_control_plane_calls_are_unavailable_not_unauthenticated() {
+    let cp = FakeControlPlane::start().await;
+    cp.reject_every_connection(Code::Unauthenticated, "not yet");
+    let mut options = AgentOptions::new(&cp.url, "ticket-early");
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    options.args = vec!["--listen-port".into(), port.to_string()];
+    let _agent = spawn_agent(options);
+    let ticket = tickets::ticket("ticket-early");
+    support::wait_until("the capability port", || {
+        std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+    })
+    .await;
+    let status = attempts(port, Some(&ticket), Path::new("/tmp"))
+        .await
+        .remove(0)
+        .1;
+    assert_eq!(status.code(), Code::Unavailable, "{status:?}");
+    assert!(status.message().contains("还没连上控制面"), "{status:?}");
+    cp.stop_rejecting();
+    cp.ready().await;
+    let status = attempts(port, Some(&ticket), Path::new("/tmp"))
+        .await
+        .remove(0)
+        .1;
+    assert_ne!(status.code(), Code::Unauthenticated, "{status:?}");
+    assert_ne!(status.code(), Code::Unavailable, "{status:?}");
+}

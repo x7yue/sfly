@@ -3030,6 +3030,15 @@ export interface SavedVersionView {
 	warnings: DocumentWarningView[];
 }
 
+/** 一个项目密钥：名字和最后一次设置的时间、人；不含值。 */
+export interface SecretView {
+	name: string;
+	created_at: Timestamp;
+	updated_at: Timestamp;
+	/** 最后设置它的人（显示名）。 */
+	updated_by: string;
+}
+
 /** `POST /sessions/:id/messages`：对会话说一句话（空闲时开始新的一轮，在做时是插话）。 */
 export interface SendMessageBody {
 	text: SessionMessageText;

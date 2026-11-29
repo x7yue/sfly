@@ -74,6 +74,7 @@ import type {
 	RunView,
 	RunningTaskView,
 	SavedVersionView,
+	SecretView,
 	SendMessageBody,
 	SendMessageResult,
 	SessionBuildListResponse,
@@ -1249,6 +1250,56 @@ export interface Api {
 			}
 		>;
 	};
+	secrets: {
+		/**
+		 * `GET /projects/:project/secrets`
+		 *
+		 * 项目里的全部密钥，按名字排序；只有名字和设置的时间、人，不含值。
+		 */
+		list: Endpoint<
+			{
+				params: ProjectParams;
+			},
+			{
+				secrets: SecretView[];
+			}
+		>;
+		/**
+		 * `PUT /projects/:project/secrets/:name`
+		 *
+		 * 设置一个密钥：没有就新建（201），有就整个替换（200）。值是一个 JSON 值（字符串、数字、对象都行），JSON 文本不超过
+		 * `SECRET_VALUE_MAX_BYTES` 字节，超过 400 `secret_too_large`；名字不合规则 400 `invalid_secret_name`。响应里没有值。
+		 */
+		set: Endpoint<
+			{
+				params: {
+					project: string;
+					/** 密钥名。 */
+					name: string;
+				};
+				body: {
+					/** 密钥的值：任何 JSON 值，不能是 null。 */
+					value: unknown;
+				};
+			},
+			SecretView
+		>;
+		/**
+		 * `DELETE /projects/:project/secrets/:name`
+		 *
+		 * 删除一个密钥（204）。没有这个密钥 404 `not_found`。
+		 */
+		delete: Endpoint<
+			{
+				params: {
+					project: string;
+					/** 密钥名。 */
+					name: string;
+				};
+			},
+			void
+		>;
+	};
 	sessions: {
 		/**
 		 * `GET /projects/:project/sessions`
@@ -1617,6 +1668,11 @@ export const routes = {
 		get: { method: "GET", path: "/runs/:id", kind: "endpoint" },
 		cancel: { method: "POST", path: "/runs/:id/cancel", kind: "endpoint" },
 		events: { method: "GET", path: "/runs/:id/events", kind: "stream" },
+	},
+	secrets: {
+		list: { method: "GET", path: "/projects/:project/secrets", kind: "endpoint" },
+		set: { method: "PUT", path: "/projects/:project/secrets/:name", kind: "endpoint" },
+		delete: { method: "DELETE", path: "/projects/:project/secrets/:name", kind: "endpoint" },
 	},
 	sessions: {
 		list: { method: "GET", path: "/projects/:project/sessions", kind: "endpoint" },

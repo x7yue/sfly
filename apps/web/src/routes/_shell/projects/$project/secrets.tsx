@@ -1,0 +1,135 @@
+import { type SecretView, secretsApi } from "@sfly/schema";
+import { useQuery } from "@tanstack/react-query";
+import { createFileRoute } from "@tanstack/react-router";
+import { KeyRoundIcon } from "lucide-react";
+import { useState } from "react";
+import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
+import { Page, PageHeader, Panel } from "#/components/page";
+import { apiQuery } from "#/lib/api";
+import { PAGE } from "#/lib/copy";
+import { formatDateTime } from "#/lib/format";
+import { DeleteSecretDialog, SetSecretDialog } from "#/secrets/dialogs";
+import { Button } from "@/components/ui/button";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/ui/table";
+
+export const Route = createFileRoute("/_shell/projects/$project/secrets")({
+	staticData: { crumb: PAGE.projectSecrets },
+	component: ProjectSecretsRoute,
+});
+
+/**
+ * 项目设置里的「项目密钥」页（#503，ADR 0029「密钥」）：secret 参数的值以后引用它们。列表只有名字和最后设置的时间、人，没有值；
+ * 设置（新建或整个替换）和删除。列表和写都要这个项目的「管理」范围，写只认人。页面按路径里的项目显示。
+ */
+function ProjectSecretsRoute() {
+	const { project } = Route.useParams();
+	const secrets = useQuery(apiQuery(secretsApi.list, { params: { project } }));
+	const [creating, setCreating] = useState(false);
+	const intro =
+		"密钥的值加密存放在控制面上，设置之后页面、接口和命令行都读不回它，只能整个替换。查看和修改都需要这个项目的「管理」范围。";
+	return (
+		<Page>
+			<PageHeader
+				title={PAGE.projectSecrets}
+				count={secrets.data?.secrets.length}
+				description={<span className="font-mono text-fg-1">{project}</span>}
+				actions={
+					secrets.data &&
+					secrets.data.secrets.length > 0 && (
+						<Button variant="primary" onClick={() => setCreating(true)}>
+							设置密钥
+						</Button>
+					)
+				}
+			/>
+			<p className="m-0 mb-4 text-sm text-fg-2">{intro}</p>
+			<Panel>
+				<QueryView
+					query={secrets}
+					loading={<TableSkeleton columns={4} />}
+					errorTitle="无法加载项目密钥"
+					isEmpty={(d) => d.secrets.length === 0}
+					empty={
+						<EmptyState
+							icon={<KeyRoundIcon />}
+							title="还没有项目密钥"
+							description="把数据库密码、接口令牌这类值设成项目密钥，加密存放、读不回来。"
+						>
+							<Button variant="primary" onClick={() => setCreating(true)}>
+								设置密钥
+							</Button>
+						</EmptyState>
+					}
+				>
+					{(data) => <SecretTable project={project} secrets={data.secrets} />}
+				</QueryView>
+			</Panel>
+			<SetSecretDialog project={project} open={creating} onOpenChange={setCreating} />
+		</Page>
+	);
+}
+
+function SecretTable({ project, secrets }: { project: string; secrets: SecretView[] }) {
+	return (
+		<Table aria-label="项目密钥列表">
+			<TableHeader>
+				<TableRow>
+					<TableHead width="fit">名字</TableHead>
+					<TableHead width="fit">最后设置</TableHead>
+					<TableHead>设置的人</TableHead>
+					<TableHead width="fit">
+						<span className="sr-only">操作</span>
+					</TableHead>
+				</TableRow>
+			</TableHeader>
+			<TableBody>
+				{secrets.map((secret) => (
+					<SecretRow key={secret.name} project={project} secret={secret} />
+				))}
+			</TableBody>
+		</Table>
+	);
+}
+
+function SecretRow({ project, secret }: { project: string; secret: SecretView }) {
+	const [replacing, setReplacing] = useState(false);
+	const [deleting, setDeleting] = useState(false);
+	return (
+		<TableRow data-secret={secret.name}>
+			<TableCell className="font-mono whitespace-nowrap text-fg-1">{secret.name}</TableCell>
+			<TableCell className="font-mono whitespace-nowrap text-fg-2">
+				{formatDateTime(secret.updated_at)}
+			</TableCell>
+			<TableCell className="text-fg-2">{secret.updated_by}</TableCell>
+			<TableCell>
+				<div className="flex justify-end gap-1">
+					<Button size="sm" variant="ghost" onClick={() => setReplacing(true)}>
+						替换
+					</Button>
+					<Button size="sm" variant="ghost" onClick={() => setDeleting(true)}>
+						删除
+					</Button>
+				</div>
+				<SetSecretDialog
+					project={project}
+					secret={secret}
+					open={replacing}
+					onOpenChange={setReplacing}
+				/>
+				<DeleteSecretDialog
+					project={project}
+					secret={secret}
+					open={deleting}
+					onOpenChange={setDeleting}
+				/>
+			</TableCell>
+		</TableRow>
+	);
+}
