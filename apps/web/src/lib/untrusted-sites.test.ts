@@ -351,6 +351,11 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 				wrapped: ["SESSION.ready(readiness.workbench)", "item.what"],
 			},
 			"sessions/SessionList.tsx": { wrapped: ["session.created_by"], truncate: 1 },
+			// 会话的勾选（#495）：场景、Agent、机器人的名字是别人起的（场景名会话令牌能写，Agent 名是 Agent 自己报的）。
+			"sessions/GrantPicker.tsx": {
+				wrapped: ["option.label", "name", "name"],
+			},
+			"sessions/SessionGrants.tsx": { wrapped: ["name"] },
 			"sessions/SessionPage.tsx": {
 				wrapped: ["waitingFor.title", "waitingFor.created_by", "next"],
 			},

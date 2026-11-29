@@ -291,6 +291,22 @@ export const SESSION = {
 	 * 说法和控制面一致：没勾选时会话触发的运行「不解析 secret 参数」（`secret_params_withheld` 的说明），带 secret 值的任务不派到工作台
 	 * （`secret_task_on_workbench`）；放行办法也和控制面的报错写的一样：触发时给值，或者勾选它。只有人能改，会话令牌改不了（403）。
 	 */
+	/** 会话的勾选（#495）：建会话的表单和会话页共用。 */
+	grants: {
+		scenarios: "可以改的场景",
+		scenariosHint: "助手只能改这个会话自己建的和这里勾选了的场景（联调副本是会话自己建的）。",
+		agents: "可以用的 Agent",
+		bots: "可以发消息的机器人",
+		choose: "选择",
+		search: "搜索",
+		empty: "没有可以勾选的",
+		none: "没有勾选",
+		/** 会话已结束：只列出结束时勾选了什么。 */
+		ended: "勾选（会话已结束，不能再改）",
+		updateFailed: "勾选没有改成",
+		/** 助手页新建会话时勾选下面的一句。 */
+		createHint: "只有发起人能改，之后可以在会话页增减。",
+	},
 	secrets: {
 		label: "联调时可以使用项目密钥",
 		on: "助手触发的运行照常使用场景里的默认值和运行预设里的 secret 值，带 secret 值的任务也可以派到工作台。",
