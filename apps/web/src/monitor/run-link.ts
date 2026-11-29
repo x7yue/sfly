@@ -1,6 +1,6 @@
 import { Timestamp } from "@sfly/schema";
 import { z } from "zod";
-import { lastProject } from "#/lib/project";
+import { lastProject } from "../lib/last-project";
 import { MONITOR_VIEWS } from "./monitor-view";
 
 /** 底部面板的页签。 */
