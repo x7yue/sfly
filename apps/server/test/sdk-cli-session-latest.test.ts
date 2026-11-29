@@ -53,6 +53,8 @@ describe("会话令牌下的 sfly run … latest", { timeout: 60_000 }, () => {
 		scenario = await new ApiClient(cp).orchestrationWith(DOCUMENT, "巡检");
 		sessionId = await accounts.session(editor, "default");
 		sessionToken = await accounts.sessionTokenIn(sessionId, editor, "default");
+		// 会话触发的运行只能派发到勾选了的 Agent（#495）。
+		await accounts.grantAgent(sessionId, "agent-a");
 		personalToken = await accounts.personalToken(editor);
 	});
 	afterAll(async () => {
@@ -62,7 +64,9 @@ describe("会话令牌下的 sfly run … latest", { timeout: 60_000 }, () => {
 	});
 
 	it("找的是这个会话触发的最近一次：发起人自己后来触发的、别的会话触发的都不算；个人令牌照旧是用户触发的最近一次；控制面按会话筛", async () => {
-		const other = await accounts.sessionToken(editor, "default");
+		const otherSession = await accounts.session(editor, "default");
+		await accounts.grantAgent(otherSession, "agent-a");
+		const other = await accounts.sessionTokenIn(otherSession, editor, "default");
 		const mine = await trigger(sessionToken);
 		await trigger(other);
 		const byPerson = await trigger(personalToken);

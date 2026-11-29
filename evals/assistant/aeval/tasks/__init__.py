@@ -70,12 +70,18 @@ class Task:
     # 建会话时勾选的场景（名字）：会话令牌只能改它自己建的和勾选了的场景（#495），
     # 题目要助手改一个事先建好的场景时，平台臂建会话要把它勾上，和用户在会话页勾选一样。
     granted_scenarios: tuple[str, ...] = ()
+    # 建会话时勾选的 Agent（名字）：会话触发的运行只能派发到勾选了的 Agent（#495），
+    # 题目要助手触发运行时，平台臂建会话要把运行用到的 Agent 勾上。
+    granted_agents: tuple[str, ...] = ()
 
     def session_grants(self, stack: Stack) -> dict[str, list[str]]:
-        """建会话时的勾选（`POST /projects/:project/sessions` 的 `grants`）；没有要勾的是空的。"""
-        if not self.granted_scenarios:
-            return {}
-        return {"scenarios": [scenario_id(stack, name) for name in self.granted_scenarios]}
+        """建会话时的勾选（`POST /projects/:project/sessions` 的 `grants`）；没有要勾的类别不带。"""
+        grants: dict[str, list[str]] = {}
+        if self.granted_scenarios:
+            grants["scenarios"] = [scenario_id(stack, name) for name in self.granted_scenarios]
+        if self.granted_agents:
+            grants["agents"] = list(self.granted_agents)
+        return grants
 
     def prompt(self) -> str:
         return self.file(f"{self.id}/prompt.md").read_text().strip()

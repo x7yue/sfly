@@ -1,5 +1,6 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import {
+	referencedAgents as agentsInInputs,
 	effectiveTimeout,
 	InvalidReferenceError,
 	inputProblems,
@@ -21,6 +22,7 @@ import { ownProjectFirst } from "../packages/package-repository.js";
 import { agentRequirementProblem } from "../packages/requires-agent.js";
 import { sdkRequirementProblem } from "../packages/requires-sdk.js";
 import { type ProjectId, readableProjects } from "../projects/project-id.js";
+import { agentAllowed } from "../sessions/session-grants.js";
 import type { PackageNode } from "./chain.js";
 import { isAlways } from "./failures.js";
 import { resolveReferencedAgents } from "./referenced-agents.js";
@@ -42,6 +44,11 @@ export interface AssignRequest {
 	/** 解析这个节点输入里的引用用的作用域（本链的入口参数和前面已成功节点的输出）。 */
 	scope: ResolveScope;
 	target: AssignTarget;
+	/**
+	 * 会话触发的运行可以用的 Agent（`runs.granted_agents`，#495）：「Agent」类型的输入选的 Agent 不在里面时任务以 config_error 失败。
+	 * null 或不给时不限制。
+	 */
+	grantedAgents?: readonly string[] | null;
 }
 
 /**
@@ -85,7 +92,10 @@ export function createAssignContent(
 ): AssignContentOf {
 	// 造这个函数时就换算（不合格的值在这里抛出，不留到派发时）：每个任务下发同一个上限。
 	const artifactLimit = artifactLimitForWire(urls.artifactLimitBytes);
-	return async (tx, { task, project, node, packageVersion, scope, target }) => {
+	return async (
+		tx,
+		{ task, project, node, packageVersion, scope, target, grantedAgents = null },
+	) => {
 		let inputs: Record<string, unknown>;
 		try {
 			inputs = resolveInputs(node.inputs, scope);
@@ -139,6 +149,25 @@ export function createAssignContent(
 		// 拆掉这台 Agent 的连接，这个任务以配置错误失败（不重试），同一台 Agent 上的其他任务照常派发。
 		const timeoutProblem = nodeTimeoutProblem(nodeNameWithId(node), node.timeout);
 		if (timeoutProblem) return { ok: false, kind: "config_error", message: timeoutProblem, inputs };
+		// 会话触发的运行只能用触发时会话勾选的 Agent（#495）：「Agent」类型的输入选的（值来自前面节点的输出的，触发时查不到）
+		// 按运行上的快照查，不在里面的不下发它的地址和票据，任务以配置错误失败（不重试）。
+		const ungranted = type
+			? agentsInInputs(type.inputs, inputs).filter((r) => !agentAllowed(grantedAgents, r.agent))
+			: [];
+		if (ungranted.length > 0) {
+			const message = ungranted
+				.map(
+					(r) =>
+						`这次运行是会话触发的，节点 ${nodeNameWithId(node)} 的输入 ${r.input} 选择的 Agent ${r.agent} 不在触发时会话的勾选里`,
+				)
+				.join("; ");
+			return {
+				ok: false,
+				kind: "config_error",
+				message: `${message}：请会话的发起人在会话页勾选它，再重新触发`,
+				inputs,
+			};
+		}
 		// 「Agent」类型的输入引用的 Agent：必须已注册，地址和端口随任务下发（ADR 0019）。
 		// 在运行所在的项目里找这些 Agent：别的项目的 Agent 和没有注册过一样，它的地址不会下发给这个任务。
 		const referenced = type

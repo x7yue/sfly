@@ -558,8 +558,19 @@ def test_task_session_grants_look_up_the_scenarios_by_name(
     class Granting(FakeTask):
         granted_scenarios = ("demo 巡检",)
 
+    class GrantingAgents(FakeTask):
+        granted_agents = ("dev-root-dev",)
+
+    class GrantingBoth(Granting):
+        granted_agents = ("dev-root-dev", "sut-01")
+
     stack = Stack(slot=9, assistant=True, assistant_secret=SECRET)
     assert Granting().session_grants(stack) == {"scenarios": ["id-of-demo 巡检"]}
+    assert GrantingAgents().session_grants(stack) == {"agents": ["dev-root-dev"]}
+    assert GrantingBoth().session_grants(stack) == {
+        "scenarios": ["id-of-demo 巡检"],
+        "agents": ["dev-root-dev", "sut-01"],
+    }
     assert FakeTask().session_grants(stack) == {}
 
 
