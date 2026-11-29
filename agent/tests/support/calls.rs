@@ -103,6 +103,7 @@ pub fn referenced(name: &str, address: &str, port: u16) -> ReferencedAgent {
         address: address.to_string(),
         port: port.into(),
         unavailable_reason: String::new(),
+        ticket: String::new(),
     }
 }
 

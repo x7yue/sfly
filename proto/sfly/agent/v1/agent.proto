@@ -38,6 +38,7 @@ message ServerMessage {
     CancelTask cancel = 3;
     Ack ack = 4;
     UpdateNow update_now = 5;
+    PeerKeys peer_keys = 6;
   }
 }
 
@@ -207,6 +208,25 @@ message Welcome {
   // 同名的包即使出现在 PyPI 镜像上也不会被装上；其余依赖仍来自 PyPI 镜像。空串（旧版本控制面不带这个字段）时
   // Agent 只用 PyPI 镜像，行为和以前一样。
   string package_index_url = 10;
+  // 这台 Agent 所在项目的 id（#504）：其它 Agent 调用它的能力时，票据里的项目要和它一致。旧版本控制面不带。
+  string project = 11;
+  // 校验能力端口票据用的公钥（#504），可以有多把（轮换时新旧并存）；之后有变化时控制面推 PeerKeys。旧版本控制面不带。
+  repeated PeerKey peer_keys = 12;
+  // 推送这条 Welcome 时控制面的时间（Unix 毫秒）：Agent 记下它和本机单调时钟的对应，用控制面的时间判断票据是否过期
+  // （ADR 0018：Agent 的系统时间不参与过期判断）。旧版本控制面不带（0）。
+  int64 server_time_ms = 13;
+}
+
+// 能力端口票据（#504）的一把公钥。票据是 JWT（RFC 7519），头里的 kid 指明用哪一把验签。
+message PeerKey {
+  string kid = 1;
+  // Ed25519 公钥，32 字节。
+  bytes public_key = 2;
+}
+
+// 校验能力端口票据用的公钥变了（轮换，#504）：整份替换 Welcome 里的 peer_keys。
+message PeerKeys {
+  repeated PeerKey keys = 1;
 }
 
 // 控制面对 Agent 手上一个任务的处置。
@@ -278,6 +298,9 @@ message ReferencedAgent {
   uint32 port = 3;
   // 它的能力不能被其它 Agent 调用的原因（给人看的一句话，例如端口已被占用、版本过旧）；为空表示可以调用。
   string unavailable_reason = 4;
+  // 这个任务尝试调用它用的票据（#504）：控制面签名的 JWT，调用方 Agent 放在每次调用的 gRPC 元数据 `sfly-peer-ticket` 里，
+  // 被调用的 Agent 校验签名、过期时间、目标和项目。不交给节点代码。旧版本控制面不带：为空。
+  string ticket = 5;
 }
 
 // 取消一个正在执行的任务（docs/SEMANTICS.md §3.4）。Agent 先写入取消标记文件（SFLY_CANCEL），

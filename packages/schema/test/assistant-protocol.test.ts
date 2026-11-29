@@ -33,6 +33,7 @@ const prompt = {
 		name: "workbench-default",
 		address: "http://workbench:7000",
 		workdir: "/work/default",
+		ticket: "eyJhbGciOiJFZERTQSJ9.eyJhdWQiOiJ3b3JrYmVuY2gtZGVmYXVsdCJ9.c2ln",
 	},
 	env: { SFLY_NICKNAME: "alice", AI_AGENT: "pi" },
 	secret_env: { SFLY_API_TOKEN: "sfly_ses_0123456789abcdef" },

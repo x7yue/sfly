@@ -103,53 +103,72 @@ export async function dropStartupStubs(databaseUrl: string): Promise<void> {
 	}
 }
 
-const VAULT_MIGRATION = "0044_run_vaults";
-const PROJECT_SECRETS_MIGRATION = "0052_project_secrets";
-const VAULT_STUB = "sfly-test-stub";
+const STUB_MARK = "sfly-test-stub";
+
+/** 当前的控制面启动时就要读的表，和建它们的迁移：旧迁移目录里没有这条迁移时补占位表。 */
+const STARTUP_TABLES = [
+	{
+		// 加密副本的两张表（`secrets/vault-key.ts`）。
+		migration: "0044_run_vaults",
+		table: "vault_key",
+		create: `CREATE TABLE "vault_key" ("id" smallint PRIMARY KEY DEFAULT 1, "fingerprint" text NOT NULL);
+			CREATE TABLE "run_vaults" ("run_id" uuid PRIMARY KEY, "sealed" bytea NOT NULL)`,
+		drop: 'drop table "run_vaults"; drop table "vault_key"',
+	},
+	{
+		// 能力端口票据的签名钥匙（`agents/peer-tickets.ts`，#504）。
+		migration: "0052_peer_ticket_keys",
+		table: "peer_ticket_keys",
+		create: `CREATE TABLE "peer_ticket_keys" ("kid" text PRIMARY KEY, "public_key" bytea NOT NULL,
+			"sealed_private_key" bytea NOT NULL, "created_at" timestamptz NOT NULL,
+			"activates_at" timestamptz NOT NULL, "retires_at" timestamptz)`,
+		drop: 'drop table "peer_ticket_keys"',
+	},
+	{
+		// 项目密钥（`secrets/vault-key.ts` 判断库里有没有加密过的东西时读它，#503）。
+		migration: "0053_project_secrets",
+		table: "project_secrets",
+		create: `CREATE TABLE "project_secrets" ("id" uuid PRIMARY KEY, "project_id" text NOT NULL,
+			"name" text NOT NULL, "sealed" bytea NOT NULL, "created_at" timestamptz NOT NULL,
+			"updated_at" timestamptz NOT NULL, "updated_by" text NOT NULL, "updated_by_user_id" uuid)`,
+		drop: 'drop table "project_secrets"',
+	},
+];
 
 /**
- * 当前的控制面启动时要读加密存放的几张表（`secrets/vault-key.ts`：钥匙的指纹、运行的加密副本、项目密钥）。在没有这些迁移的旧迁移目录上
- * 启动时，先按这个目录迁移，再补带标记的占位表（运行副本两张从 0044 起才有，项目密钥从 0052 起才有）；换回有这些迁移的目录之前删掉占位，
- * 由真正的迁移来建。
+ * 当前的控制面启动时就要读的表（{@link STARTUP_TABLES}）。在没有建它们的迁移的旧迁移目录上启动时，先按这个目录迁移，
+ * 再补带标记的占位表；换回有这些迁移的目录之前删掉占位，由真正的迁移来建。
  */
-export async function prepareVaultTables(
+export async function prepareStartupTables(
 	databaseUrl: string,
 	dir: string | undefined,
 ): Promise<void> {
 	const journal = JSON.parse(
 		await readFile(join(dir ?? defaultMigrationsDir, "meta", "_journal.json"), "utf8"),
 	) as { entries: { tag: string }[] };
-	const has = (tag: string) => journal.entries.some((e) => e.tag === tag);
 	const client = new pg.Client({ connectionString: databaseUrl });
 	await client.connect();
 	try {
-		const stub = async (table: string) =>
-			(
-				await client.query<{ stub: boolean }>(
-					"select coalesce(obj_description(to_regclass($1), 'pg_class') = $2, false) as stub",
-					[`public.${table}`, VAULT_STUB],
-				)
-			).rows[0]?.stub === true;
-		if (await stub("vault_key"))
-			await client.query('drop table "run_vaults"; drop table "vault_key"');
-		if (await stub("project_secrets")) await client.query('drop table "project_secrets"');
-		if (dir === undefined || (has(VAULT_MIGRATION) && has(PROJECT_SECRETS_MIGRATION))) return;
+		for (const stub of STARTUP_TABLES) {
+			const { rows } = await client.query<{ stub: boolean }>(
+				"select coalesce(obj_description(to_regclass($1), 'pg_class') = $2, false) as stub",
+				[`public.${stub.table}`, STUB_MARK],
+			);
+			if (rows[0]?.stub) await client.query(stub.drop);
+		}
+		const missing =
+			dir === undefined
+				? []
+				: STARTUP_TABLES.filter((stub) => !journal.entries.some((e) => e.tag === stub.migration));
+		if (missing.length === 0) return;
 		const opened = openDatabase(databaseUrl, () => {}, dir);
 		try {
 			await opened.migrate();
 		} finally {
 			await opened.close();
 		}
-		if (!has(VAULT_MIGRATION)) {
-			await client.query(`CREATE TABLE "vault_key" ("id" smallint PRIMARY KEY DEFAULT 1, "fingerprint" text NOT NULL);
-				CREATE TABLE "run_vaults" ("run_id" uuid PRIMARY KEY, "sealed" bytea NOT NULL);
-				COMMENT ON TABLE "vault_key" IS '${VAULT_STUB}'`);
-		}
-		if (!has(PROJECT_SECRETS_MIGRATION)) {
-			await client.query(`CREATE TABLE "project_secrets" ("id" uuid PRIMARY KEY, "project_id" text NOT NULL,
-				"name" text NOT NULL, "sealed" bytea NOT NULL, "created_at" timestamp with time zone NOT NULL,
-				"updated_at" timestamp with time zone NOT NULL, "updated_by" text NOT NULL, "updated_by_user_id" uuid);
-				COMMENT ON TABLE "project_secrets" IS '${VAULT_STUB}'`);
+		for (const stub of missing) {
+			await client.query(`${stub.create}; COMMENT ON TABLE "${stub.table}" IS '${STUB_MARK}'`);
 		}
 	} finally {
 		await client.end();

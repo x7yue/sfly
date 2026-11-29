@@ -9,6 +9,7 @@ import type { ResolveScope } from "@sfly/orchestration";
 import { AssignTaskSchema } from "@sfly/proto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { systemClock } from "../src/clock.js";
 import { type Database, openDatabase } from "../src/db/database.js";
 import { type AssignRequest, createAssignContent } from "../src/engine/assign-content.js";
 import type { PackageNode } from "../src/engine/chain.js";
@@ -17,6 +18,14 @@ import { FakeAgent } from "./support/fake-agent.js";
 import { packageArchive, packageMetadata, publishInit } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
+/** 票据换成能看出签给谁的字符串（签名和格式在 peer-tickets.test.ts 里测）。 */
+const TICKETS = {
+	peers: {
+		forTask: (t: { attempt: number }, project: string, caller: string, target: string) =>
+			`ticket:${project}:${caller}->${target}:${t.attempt}`,
+	},
+	clock: systemClock,
+};
 const agentInput = { type: "string", "x-sfly-type": "agent" };
 const botInput = { type: "string", "x-sfly-type": "feishu_bot" };
 const nodeType = (name: string, properties: Record<string, unknown>, required: string[] = []) => ({
@@ -72,12 +81,15 @@ describe("派发内容", () => {
 		await cp.close();
 	});
 
-	const content = createAssignContent({
-		packageArchiveUrl: (project, name, version) =>
-			`http://sfly.test/${project}/${name}/${version}/archive`,
-		artifactUploadUrl: (taskId) => `http://sfly.test/artifacts/${taskId}`,
-		artifactLimitBytes: 5000,
-	});
+	const content = createAssignContent(
+		{
+			packageArchiveUrl: (project, name, version) =>
+				`http://sfly.test/${project}/${name}/${version}/archive`,
+			artifactUploadUrl: (taskId) => `http://sfly.test/artifacts/${taskId}`,
+			artifactLimitBytes: 5000,
+		},
+		TICKETS,
+	);
 	const scope = (
 		params: Record<string, unknown> = {},
 		earlier: Record<string, Record<string, unknown>> = {},
@@ -188,12 +200,15 @@ describe("派发内容", () => {
 
 	it("产物上限是 Infinity 或超过 uint64 时夹在 uint64 的最大值：派发内容能序列化（不让派发出错）", async () => {
 		for (const wild of [Number.POSITIVE_INFINITY, 1e30]) {
-			const wildContent = createAssignContent({
-				packageArchiveUrl: (project, name, version) =>
-					`http://sfly.test/${project}/${name}/${version}/archive`,
-				artifactUploadUrl: (taskId) => `http://sfly.test/artifacts/${taskId}`,
-				artifactLimitBytes: wild,
-			});
+			const wildContent = createAssignContent(
+				{
+					packageArchiveUrl: (project, name, version) =>
+						`http://sfly.test/${project}/${name}/${version}/archive`,
+					artifactUploadUrl: (taskId) => `http://sfly.test/artifacts/${taskId}`,
+					artifactLimitBytes: wild,
+				},
+				TICKETS,
+			);
 			const result = await database.db.transaction((tx) =>
 				wildContent(tx, request({ node: node({ inputs: { url: "u" } }) })),
 			);
@@ -210,11 +225,10 @@ describe("派发内容", () => {
 		for (const bad of [0, -1, Number.NaN]) {
 			expect(
 				() =>
-					createAssignContent({
-						packageArchiveUrl: () => "",
-						artifactUploadUrl: () => "",
-						artifactLimitBytes: bad,
-					}),
+					createAssignContent(
+						{ packageArchiveUrl: () => "", artifactUploadUrl: () => "", artifactLimitBytes: bad },
+						TICKETS,
+					),
 				String(bad),
 			).toThrow(/不合法/);
 		}
@@ -306,6 +320,10 @@ describe("派发内容", () => {
 		const result = await assign({ node: pick("new-agent") });
 		expect(result).toMatchObject({ ok: true });
 		expect(result.ok && result.assign.referencedAgents?.map((a) => a.name)).toEqual(["new-agent"]);
+		// 每台引用的 Agent 带一张这次尝试调用它用的票据（#504）：签给运行所在的项目、派给的 Agent、这一台。
+		expect(result.ok && result.assign.referencedAgents?.map((a) => a.ticket)).toEqual([
+			"ticket:default:runner->new-agent:2",
+		]);
 	});
 
 	it("「飞书机器人」类型的输入引用的机器人去重，记在任务上并随派发内容下发", async () => {

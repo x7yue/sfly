@@ -15,6 +15,8 @@ import { AgentAuthenticator } from "./agents/agent-auth.js";
 import { AgentCredentialService } from "./agents/agent-credentials.js";
 import { createAgentEnvironment } from "./agents/agent-environment.js";
 import { AgentHub } from "./agents/agent-hub.js";
+import { PeerTickets, REFRESH_MS } from "./agents/peer-tickets.js";
+import { createPeerWelcome, peerKeyPublisher } from "./agents/peer-welcome.js";
 import { registerSharedAgentToken } from "./agents/shared-agent-token.js";
 import {
 	ArtifactStore,
@@ -198,6 +200,8 @@ export interface ControlPlaneOptions {
 	sessionSweepIntervalMs?: number;
 	/** 多久看一次哪些工作台该探测项目外 Agent 的能力端口（#498，默认 30 秒；到期才探，见 `WorkbenchExposure`）：测试改短。 */
 	exposureSweepIntervalMs?: number;
+	/** 多久重新读一次能力端口票据的钥匙（#504），默认 REFRESH_MS；测试里调小。 */
+	peerKeySweepIntervalMs?: number;
 	/**
 	 * 每台工作台的探测服务在哪（`SFLY_FIREWALL_PROBES`，#498）：「工作台的 Agent 名=主机:端口」，见 `probe-config.ts`。
 	 * 说的是部署者的出网名单容器在哪，不是哪台 Agent 是工作台（那个只在库里）。
@@ -314,13 +318,15 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 
 	let runSecrets: RunSecrets;
 	let projectSecrets: ProjectSecrets;
+	let peerTickets: PeerTickets;
 	try {
 		await database.migrate();
 		// 钥匙文件对不上就拒绝启动：放在迁移之后、任何别的写库（共享令牌、引擎恢复）之前，失败的启动不改动运行和任务。
 		await mkdir(options.dataDir, { recursive: true });
-		const vaultKey = await openVaultKey(options.dataDir, database.db);
-		runSecrets = new RunSecrets(new RunVaults(vaultKey));
-		projectSecrets = new ProjectSecrets({ db: database.db, clock, key: vaultKey });
+		const vault = await openVaultKey(options.dataDir, database.db);
+		runSecrets = new RunSecrets(new RunVaults(vault));
+		projectSecrets = new ProjectSecrets({ db: database.db, clock, key: vault });
+		peerTickets = await PeerTickets.open(database.db, vault, clock.now());
 		// 共享令牌登记成默认项目的旧式 Agent 凭据（ADR 0029）。
 		await registerSharedAgentToken(database.db, clock, options.agentToken);
 	} catch (error) {
@@ -452,12 +458,15 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		mutex,
 		hub,
 		sessions,
-		assignContent: createAssignContent({
-			packageArchiveUrl: (project, name, version) =>
-				`${publicHttpUrl}/projects/${project}/packages/${encodeURIComponent(name)}/versions/${encodeURIComponent(version)}/archive`,
-			artifactUploadUrl: (taskId) => artifactBaseUrl(publicHttpUrl, taskId),
-			artifactLimitBytes: options.artifactLimitBytes ?? DEFAULT_ARTIFACT_LIMIT_BYTES,
-		}),
+		assignContent: createAssignContent(
+			{
+				packageArchiveUrl: (project, name, version) =>
+					`${publicHttpUrl}/projects/${project}/packages/${encodeURIComponent(name)}/versions/${encodeURIComponent(version)}/archive`,
+				artifactUploadUrl: (taskId) => artifactBaseUrl(publicHttpUrl, taskId),
+				artifactLimitBytes: options.artifactLimitBytes ?? DEFAULT_ARTIFACT_LIMIT_BYTES,
+			},
+			{ peers: peerTickets, clock },
+		),
 		admitTrigger: createTriggerAdmission({
 			preflight,
 			paramsCheck: createParamsCheck(),
@@ -471,6 +480,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			},
 		}),
 		leaseMs: options.leaseMs,
+		peerWelcome: createPeerWelcome(peerTickets, clock),
 		agentEnvironment: createAgentEnvironment({
 			version,
 			sdkWheel: (agentVersion) => {
@@ -598,6 +608,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		db: database.db,
 		hub,
 		clock,
+		peerTickets,
 		setup: assistant,
 		client: assistantClient,
 		workbench,
@@ -795,6 +806,12 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 				await sessionService.startWaiting();
 			},
 			fail("session sweep"),
+		),
+		// 能力端口票据的公钥（#504）：管理命令轮换过、旧钥匙到了停用时间，推给在线的 Agent。
+		periodic(
+			options.peerKeySweepIntervalMs ?? REFRESH_MS,
+			peerKeyPublisher(peerTickets, hub, clock),
+			fail("peer key refresh"),
 		),
 		// 工作台够不够得着项目外 Agent 的能力端口（#498）：到期的才探。
 		periodic(

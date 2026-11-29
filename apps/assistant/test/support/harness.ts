@@ -248,7 +248,12 @@ export class Harness {
 			message_id: crypto.randomUUID(),
 			text: "你好",
 			session: { title: "测试", created_by: "tester" },
-			workbench: { name: "fake-workbench", address: this.workbench.address, workdir: this.workdir },
+			workbench: {
+				name: "fake-workbench",
+				address: this.workbench.address,
+				workdir: this.workdir,
+				ticket: "test-ticket",
+			},
 			env: { SFLY_NICKNAME: "tester", AI_AGENT: "pi" },
 			secret_env: {},
 			...overrides,

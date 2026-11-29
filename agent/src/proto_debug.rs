@@ -1,6 +1,6 @@
 //! 带凭据的 proto 消息的 `Debug`：凭据的位置写 `<redacted>`，别的字段照常输出。
 //!
-//! `AssignTask.task_token`（任务凭据）和 `Hello.token`（Agent 凭据）是明文的字符串字段。prost 生成的 `Debug` 会把它们
+//! `AssignTask.task_token`（任务凭据）、`ReferencedAgent.ticket`（能力端口的票据，#504）和 `Hello.token`（Agent 凭据）是明文的字符串字段。prost 生成的 `Debug` 会把它们
 //! 原样打出来，而这两个消息会出现在 `{:?}` 里（`ServerMessage` 的报错、测试断言失败的输出、以后加的日志）。所以 build.rs 让 prost
 //! 不为它们生成 `Debug`（`skip_debug`），这里手写：**每个字段都列出来、不用 `..`**——proto 里加了字段，这里编译不过，
 //! 不会悄悄漏掉字段，也不会漏掉新加的凭据类字段。
@@ -10,7 +10,7 @@
 
 use std::fmt;
 
-use crate::proto::{AssignTask, Hello, Welcome};
+use crate::proto::{AssignTask, Hello, ReferencedAgent, Welcome};
 use crate::secret::Masked;
 
 /// 凭据字段的显示：有值写 `<redacted>`，空的写 `""`（看得出「没有」）。
@@ -67,6 +67,25 @@ impl fmt::Debug for AssignTask {
     }
 }
 
+impl fmt::Debug for ReferencedAgent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ReferencedAgent {
+            name,
+            address,
+            port,
+            unavailable_reason,
+            ticket,
+        } = self;
+        f.debug_struct("ReferencedAgent")
+            .field("name", name)
+            .field("address", address)
+            .field("port", port)
+            .field("unavailable_reason", unavailable_reason)
+            .field("ticket", &Redacted(ticket))
+            .finish()
+    }
+}
+
 impl fmt::Debug for Hello {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Hello {
@@ -115,6 +134,9 @@ impl fmt::Debug for Welcome {
             agent_binary_url,
             agent_binary_sha256,
             package_index_url,
+            project,
+            peer_keys,
+            server_time_ms,
         } = self;
         f.debug_struct("Welcome")
             .field("dispositions", dispositions)
@@ -127,6 +149,9 @@ impl fmt::Debug for Welcome {
             .field("agent_binary_url", &Masked(agent_binary_url))
             .field("agent_binary_sha256", agent_binary_sha256)
             .field("package_index_url", &Masked(package_index_url))
+            .field("project", project)
+            .field("peer_keys", peer_keys)
+            .field("server_time_ms", server_time_ms)
             .finish()
     }
 }
@@ -225,6 +250,22 @@ mod tests {
             assert!(!text.contains("sfly_tsk_"), "{text}");
             assert!(text.contains("<redacted>"), "{text}");
             assert!(text.contains("t1") && text.contains("echo"), "{text}");
+        }
+        // 引用的 Agent 的票据（#504）也不打出来。
+        let with_ticket = AssignTask {
+            referenced_agents: vec![ReferencedAgent {
+                name: "b".into(),
+                ticket: "eyJhbGciOiJFZERTQSJ9.eyJhdWQiOiJiIn0.c2ln".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        for text in [format!("{with_ticket:?}"), format!("{with_ticket:#?}")] {
+            assert!(!text.contains("eyJ"), "{text}");
+            assert!(
+                text.contains("ticket: <redacted>") || text.contains("ticket: <redacted>,"),
+                "{text}"
+            );
         }
         // 没有任务凭据的（旧版本控制面）写空串，看得出「没有」。
         assert!(format!("{:?}", AssignTask::default()).contains("task_token: \"\""));

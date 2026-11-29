@@ -15,7 +15,7 @@ import { DEFAULT_PROJECT } from "../../src/projects/project-id.js";
 import { TestUsers } from "./credentials.js";
 import { registerCredentialIssuer } from "./fake-agent.js";
 import { ManualClock } from "./manual-clock.js";
-import { prepareVaultTables } from "./migrations.js";
+import { prepareStartupTables } from "./migrations.js";
 import { registerCliCredentials } from "./sfly-cli.js";
 import { makeTempDir } from "./temp-dir.js";
 import { createTestDatabase, type TestDatabase } from "./test-database.js";
@@ -129,6 +129,7 @@ export async function startTestControlPlane(
 		| "assistantCommandTimeoutMs"
 		| "sessionSweepIntervalMs"
 		| "exposureSweepIntervalMs"
+		| "peerKeySweepIntervalMs"
 		| "workbenchProbe"
 		| "workbenchProbes"
 		| "onSessionEnded"
@@ -153,7 +154,7 @@ export async function startTestControlPlane(
 	const database = await createTestDatabase("sfly_test", { template: options.template });
 	const dataDir = await makeTempDir("sfly-test-");
 	const start = async (ports = { http: 0, grpc: 0 }) => {
-		await prepareVaultTables(database.url, migrationsDir);
+		await prepareStartupTables(database.url, migrationsDir);
 		return startControlPlane({
 			databaseUrl: database.url,
 			dataDir,
@@ -193,6 +194,7 @@ export async function startTestControlPlane(
 			// 不该被它收拾掉），要测它的用例自己传间隔。
 			sessionSweepIntervalMs: options.sessionSweepIntervalMs ?? 3_600_000,
 			exposureSweepIntervalMs: options.exposureSweepIntervalMs ?? 3_600_000,
+			peerKeySweepIntervalMs: options.peerKeySweepIntervalMs,
 			// 测试里不去连真的探测服务：默认一台也连不通，要测探测的用例自己传。
 			workbenchProbes: options.workbenchProbes,
 			workbenchProbe:

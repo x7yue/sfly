@@ -82,6 +82,7 @@ import { fileURLToPath } from "node:url";
 import type { AgentArch } from "@sfly/schema";
 import packageJson from "../package.json" with { type: "json" };
 import type { AgentBinaryFiles } from "./agent-binaries/agent-binaries.js";
+import { runPeerTicketCommand } from "./agents/peer-ticket-cli.js";
 import { runResetPassword } from "./auth/reset-password-cli.js";
 import { dataDirFromEnv, dataDirProblems } from "./config/data-dir.js";
 import { type EnvSettings, EnvSettingsError, readEnvSettings } from "./config/env-settings.js";
@@ -157,6 +158,26 @@ if (process.argv[2] === "reset-password") {
 		...terminalStreams(),
 	});
 	process.exit(code);
+}
+// 子命令：能力端口票据的签发和钥匙轮换（#504），见 src/agents/peer-ticket-cli.ts。不启动控制面。
+const subcommand = process.argv[2];
+if (subcommand === "peer-ticket" || subcommand === "rotate-peer-key") {
+	let paths: { databaseUrl: string; dataDir: string };
+	try {
+		paths = {
+			databaseUrl: databaseUrlFromEnv(env.DATABASE_URL),
+			dataDir: dataDirFromEnv(env.SFLY_DATA_DIR),
+		};
+	} catch (error) {
+		printError(`sfly: ${(error as Error).message}`);
+		process.exit(1);
+	}
+	process.exit(
+		await runPeerTicketCommand(subcommand, process.argv.slice(3), {
+			...paths,
+			...terminalStreams(),
+		}),
+	);
 }
 // 数值类的环境变量（端口、保留天数、各种上限、登录的空闲期限，#577）和字符串类的（代理信任、跨域来源、初始管理员、对外地址、
 // 数据库地址、镜像地址，#619；监听地址、数据目录，#651）在启动时就检查：不合法的写明变量名和要求，一次报完，不启动，不留到运行时才

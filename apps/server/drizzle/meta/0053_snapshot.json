@@ -1,6 +1,6 @@
 {
-  "id": "d2aa26f5-ab30-4555-acfd-3fa3783e59f0",
-  "prevId": "2a51e32e-00f1-4dbf-a3cd-b4d95b2c0529",
+  "id": "6e324c25-79fd-4f05-a9d3-d379f37eb8a0",
+  "prevId": "3ac81ac9-a314-4102-a365-ee5e0c67d927",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2033,13 +2033,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "secret_refs": {
-          "name": "secret_refs",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
         "preset_id": {
           "name": "preset_id",
           "type": "uuid",
@@ -3507,6 +3500,55 @@
           "value": "\"users\".\"password_hash\" is not null or \"users\".\"external_identity\" is not null"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.peer_ticket_keys": {
+      "name": "peer_ticket_keys",
+      "schema": "",
+      "columns": {
+        "kid": {
+          "name": "kid",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "public_key": {
+          "name": "public_key",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sealed_private_key": {
+          "name": "sealed_private_key",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "activates_at": {
+          "name": "activates_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "retires_at": {
+          "name": "retires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.project_secrets": {

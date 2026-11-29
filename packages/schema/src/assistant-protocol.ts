@@ -401,6 +401,11 @@ export const WorkbenchTarget = z.object({
 	name: z.string().min(1),
 	address: z.string().min(1),
 	workdir: z.string().min(1),
+	/**
+	 * 这一轮调用工作台能力端口用的票据（#504，控制面签名的 JWT）：连工作台时放在每次调用的 gRPC 元数据 `sfly-peer-ticket` 里。
+	 * 和 `secret_env` 一样是凭据：不进任何事件、日志。
+	 */
+	ticket: z.string().min(1),
 });
 export type WorkbenchTarget = z.infer<typeof WorkbenchTarget>;
 
