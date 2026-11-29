@@ -108,7 +108,7 @@ function newPresetRow(
 		secretParams: fields.secretParams,
 		createdAt: now,
 		updatedAt: now,
-		updatedBy: actor.nickname,
+		updatedBy: actor.name,
 		updatedByUserId: actor.userId,
 	};
 }
@@ -232,7 +232,7 @@ export class PresetStore {
 							? {}
 							: { values: written.values, secretParams: written.secretParams }),
 						updatedAt: this.deps.clock.now(),
-						updatedBy: actor.nickname,
+						updatedBy: actor.name,
 						updatedByUserId: actor.userId,
 					})
 					.where(eq(runPresets.id, presetId))

@@ -227,3 +227,83 @@ def test_upstream_errors_are_502_not_404_and_are_not_cached(
     finally:
         server.shutdown()
     assert list((tmp_path / "objects").rglob("*.meta")) == []
+
+
+@pytest.fixture
+def pypi(monkeypatch: pytest.MonkeyPatch) -> Iterator[Upstream]:
+    """PyPI 的两个来源都指到假的上游（#900）：
+    中科大是 /ustc，官方的索引是 /official，包文件是 /files。"""
+    fake = Upstream()
+    monkeypatch.setitem(mirror.UPSTREAMS, "pypi", f"{fake.url}/ustc")
+    monkeypatch.setattr(mirror, "PYPI_OFFICIAL", f"{fake.url}/official")
+    monkeypatch.setattr(mirror, "PYPI_FILES", f"{fake.url}/files")
+    yield fake
+    fake.server.shutdown()
+
+
+def test_pypi_index_refused_by_the_mirror_comes_from_pypi_org_and_is_cached(
+    pypi: Upstream, tmp_path: Path
+) -> None:
+    # 中科大对索引回 403：从官方取，文件链接改成和中科大一样的相对地址
+    # （下载照样经过镜像站），存进缓存。
+    wheel = "/packages/ab/cd/demo-1.0-py3-none-any.whl"
+    pypi.failing["/ustc/simple/demo/"] = 403
+    pypi.files["/official/simple/demo/"] = (
+        f'<a href="{pypi.url}/files{wheel}#sha256=00">demo-1.0-py3-none-any.whl</a>'.encode()
+    )
+    page = b'<a href="../../packages/ab/cd/demo-1.0-py3-none-any.whl#sha256=00">'
+    page += b"demo-1.0-py3-none-any.whl</a>"
+    pypi.failing[f"/ustc{wheel}"] = 403
+    pypi.files[f"/files{wheel}"] = b"wheel bytes"
+    base, server = start_mirror(tmp_path, record=True)
+    try:
+        assert get(base + "/pypi/simple/demo/") == (200, page)
+        assert get(base + "/pypi" + wheel) == (200, b"wheel bytes")
+    finally:
+        server.shutdown()
+    assert pypi.requests == [
+        "/ustc/simple/demo/",
+        "/official/simple/demo/",
+        f"/ustc{wheel}",
+        f"/files{wheel}",
+    ]
+
+    # 离线（只从缓存返回）时照样命中，不去上游。
+    base, server = start_mirror(tmp_path, record=False)
+    try:
+        assert get(base + "/pypi/simple/demo/") == (200, page)
+        assert get(base + "/pypi" + wheel) == (200, b"wheel bytes")
+    finally:
+        server.shutdown()
+    assert len(pypi.requests) == 4
+
+
+def test_pypi_index_from_the_mirror_is_kept_as_is_and_pypi_org_is_not_asked(
+    pypi: Upstream, tmp_path: Path
+) -> None:
+    pypi.files["/ustc/simple/demo/"] = b'<a href="../../packages/x/demo.whl">demo.whl</a>'
+    base, server = start_mirror(tmp_path, record=True)
+    try:
+        assert get(base + "/pypi/simple/demo/") == (
+            200,
+            b'<a href="../../packages/x/demo.whl">demo.whl</a>',
+        )
+    finally:
+        server.shutdown()
+    assert pypi.requests == ["/ustc/simple/demo/"]
+
+
+def test_pypi_org_page_cut_off_is_502_and_not_cached(pypi: Upstream, tmp_path: Path) -> None:
+    pypi.failing["/ustc/simple/demo/"] = 403
+    pypi.files["/official/simple/demo/"] = b"<a>partial"
+    pypi.truncated.add("/official/simple/demo/")
+    base, server = start_mirror(tmp_path, record=True)
+    try:
+        assert get(base + "/pypi/simple/demo/")[0] == 502
+    finally:
+        server.shutdown()
+    base, server = start_mirror(tmp_path, record=False)
+    try:
+        assert get(base + "/pypi/simple/demo/")[0] == 404
+    finally:
+        server.shutdown()

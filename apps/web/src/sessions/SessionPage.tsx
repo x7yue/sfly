@@ -3,6 +3,7 @@ import {
 	type Readiness,
 	SESSION_MESSAGE_MAX_CHARS,
 	type SessionDetailResponse,
+	type SessionListItem,
 	sessionsApi,
 } from "@sfly/schema";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -29,6 +30,7 @@ import { EndSession, endMutationKey } from "./EndSession";
 import { ExposureLine } from "./ExposureLine";
 import { READINESS_ID, ReadinessLine } from "./ReadinessLine";
 import { ResultsPanel } from "./ResultsPanel";
+import { SessionSecrets } from "./SessionSecrets";
 import { SessionTimeline } from "./SessionTimeline";
 import {
 	announcement,
@@ -44,7 +46,8 @@ import { useSessionTimeline } from "./use-session-timeline";
 
 /**
  * 会话页（#542、#544）：顶栏是标题、状态（排队中写排第几）和「停止」（在做、排队中时；排队中点它是移出队列）、「结束会话」，
- * 下面左边是时间线，底部是输入框（空闲时接着说，在做时发出去的是插话，排队中不能说），右边是「成果」（#547，`ResultsPanel`）。
+ * 下面左边是时间线，底部是输入框（空闲时接着说，在做时发出去的是插话，排队中不能说），右边是「联调时可以使用项目密钥」的开关（#497，
+ * `SessionSecrets`）和「成果」（#547，`ResultsPanel`）。
  * 每次打开都重新读历史（不用缓存里的旧数据）：事件流只补打开之后的。
  */
 export function SessionPage({ id }: { id: string }) {
@@ -82,8 +85,12 @@ export function SessionPage({ id }: { id: string }) {
  * 就绪状态：打开会话时随会话视图带来，之后用项目的会话列表里的那份（窗口重新获得焦点时也查）。模型有问题（没有配置、连不上，#548）
  * 时每 5 秒查一次，好了页面自己恢复，不用重新打开；没有问题时每 10 秒查一次：工作台探测项目外 Agent 的结果（#498）一直开着的页面
  * 也要看得到。之后才出的模型问题，说话时的 503 把原因写在输入框下面。助手和工作台的其余问题不在会话页管（助手页的就绪状态写）。
+ * 同一份列表里这个会话的那一项（`listed`）给「联调时可以使用项目密钥」用：别人在另一个页面改了，这里几秒内跟上。
  */
-function useReadiness(initial: Readiness): Readiness {
+function useSessionListing(
+	id: string,
+	initial: Readiness,
+): { readiness: Readiness; listed: SessionListItem | undefined } {
 	const list = useQuery({
 		...apiQuery(sessionsApi.list, { params: { project: PROJECT } }),
 		refetchOnWindowFocus: true,
@@ -91,7 +98,10 @@ function useReadiness(initial: Readiness): Readiness {
 			hasModelProblem(query.state.data?.readiness ?? initial) ? STATUS_POLL_MS : BACKGROUND_POLL_MS,
 		refetchIntervalInBackground: false,
 	});
-	return list.data?.readiness ?? initial;
+	return {
+		readiness: list.data?.readiness ?? initial,
+		listed: list.data?.sessions.find((session) => session.id === id),
+	};
 }
 
 function LiveSession({ detail }: { detail: SessionDetailResponse }) {
@@ -117,7 +127,9 @@ function LiveSession({ detail }: { detail: SessionDetailResponse }) {
 	const status = SESSION_STATUS[state.status];
 	const said = useAnnouncement(state);
 	const mode = composerMode(state);
-	const readiness = useReadiness(detail.readiness);
+	const { readiness, listed } = useSessionListing(detail.id, detail.readiness);
+	// 会话太多、这个不在列表里时用会话视图里的（改成之后两处的缓存都写，`SessionSecrets`）。
+	const secretsAllowed = listed?.use_project_secrets ?? detail.use_project_secrets;
 	// 空闲的会话此刻说不了话（模型没有配置或连不上）：输入框旁写缺什么、该找谁，「发送」不可用，输入框照常可以写（和助手页一样）。
 	const blocked = state.status === "idle" && hasModelProblem(readiness);
 	// 哪几个运行开着事件流（最近的 2 个在跑的）：时间线上的运行卡片和成果栏里的卡片读同一个结果，同一个运行最多一条连接。
@@ -180,7 +192,16 @@ function LiveSession({ detail }: { detail: SessionDetailResponse }) {
 							data-testid="session-results-scroll"
 							className="max-h-[40dvh] min-h-0 overflow-y-auto @min-[52rem]:max-h-none"
 						>
-							<ResultsPanel results={results} partial={state.hasMore} />
+							<SessionSecrets
+								id={detail.id}
+								value={secretsAllowed}
+								ended={state.status === "ended"}
+							/>
+							<ResultsPanel
+								results={results}
+								partial={state.hasMore}
+								secretsAllowed={secretsAllowed}
+							/>
 						</div>
 					</div>
 				</div>

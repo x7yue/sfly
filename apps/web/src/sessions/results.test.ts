@@ -47,7 +47,7 @@ const version = (seq: number, number: number, turn = 1): SessionEvent => ({
 	name: "接口巡检",
 	version: number,
 });
-const run = (seq: number, runId = RUN, turn = 1): SessionEvent => ({
+const run = (seq: number, runId = RUN, turn = 1, secretsWithheld?: boolean): SessionEvent => ({
 	type: "platform",
 	kind: "run",
 	seq,
@@ -55,6 +55,7 @@ const run = (seq: number, runId = RUN, turn = 1): SessionEvent => ({
 	turn,
 	run_id: runId,
 	scenario_name: "接口巡检",
+	...(secretsWithheld === undefined ? {} : { secrets_withheld: secretsWithheld }),
 });
 const said = (seq: number, text: string): SessionEvent => ({
 	type: "assistant_message",
@@ -80,7 +81,9 @@ describe("成果：只从 platform 事件生成", () => {
 		expect(results.versions).toEqual([
 			{ seq: 4, turn: 1, scenarioId: SCENARIO, name: "接口巡检", version: 3 },
 		]);
-		expect(results.runs).toEqual([{ seq: 5, turn: 2, runId: RUN, scenarioName: "接口巡检" }]);
+		expect(results.runs).toEqual([
+			{ seq: 5, turn: 2, runId: RUN, scenarioName: "接口巡检", secretsWithheld: false },
+		]);
 		expect(hasResults(results)).toBe(true);
 	});
 
@@ -141,10 +144,26 @@ describe("时间线上的平台记录：运行和场景版本各一行", () => {
 				turn: 1,
 				runId: RUN,
 				scenarioName: "接口巡检",
+				secretsWithheld: false,
 			},
 		]);
 		// 提交事件是另一种行（`CommitRow`），序号照常推进（重连时从它之后接）。
 		expect(state.lastSeq).toBe(5);
+	});
+
+	it("运行记着触发时没有解析 secret 参数（#497）：成果和时间线上都带着；之前的记录没有这个字段，当作没有", () => {
+		const events = [run(4, RUN, 1, true), run(5, RUN_2, 1, false), run(6, RUN, 2)];
+		expect(addResults(emptyResults, events).runs.map((r) => r.secretsWithheld)).toEqual([
+			true,
+			false,
+			false,
+		]);
+		const state = events.reduce(applyEvent, emptyTimeline("running"));
+		expect(state.items.map((i) => i.kind === "run" && i.secretsWithheld)).toEqual([
+			true,
+			false,
+			false,
+		]);
 	});
 
 	it("助手说「运行成功了」但没有触发：时间线上没有运行那一行；同一个序号来两次只一行", () => {
