@@ -10,7 +10,7 @@ const body = (turn: number) => ({
 	message_id: randomUUID(),
 	text: `第 ${turn} 轮`,
 	session: { title: "t", created_by: "alice" },
-	workbench: { name: "wb", address: "10.0.0.5:7001", workdir: "/work" },
+	workbench: { name: "wb", address: "10.0.0.5:7001", workdir: "/work", ticket: "t" },
 	env: {},
 	secret_env: {},
 });

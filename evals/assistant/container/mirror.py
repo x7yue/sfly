@@ -1,7 +1,8 @@
 """评测环境里的镜像站：PyPI 镜像和 GitHub Release 镜像，控制面把它们下发给 Agent 和 `sfly init`。
 
 两种模式：
-- `record`：缓存里没有的从上游（默认中科大镜像）取，存进缓存再返回；
+- `record`：缓存里没有的从上游取，存进缓存再返回。上游默认是中科大镜像；
+  PyPI 的索引和包文件中科大没取到时从官方取（#900）；
 - `serve`：只从缓存返回，没有就 404。离线包里用这个模式，断网的环境照样能装 uv、Python 和依赖。
 
 缓存按「路径 + 要的格式」存：PyPI 的 simple 页面按 Accept 有 HTML 和 JSON 两种。
@@ -14,6 +15,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import http.client
+import io
 import json
 import os
 import re
@@ -33,6 +35,13 @@ UPSTREAMS = {
 }
 
 JSON_SIMPLE = "application/vnd.pypi.simple.v1+json"
+
+# PyPI 的第二个来源（#900）：中科大对 CI 的机器回 403 时，
+# 索引从 pypi.org 取、包文件从 files.pythonhosted.org 取。
+# 官方的索引里文件链接是 files.pythonhosted.org 的绝对地址，
+# 存之前改成和中科大一样的相对地址（`../../packages/…`）：下载照样经过这里、进缓存，离线时命中。
+PYPI_OFFICIAL = "https://pypi.org"
+PYPI_FILES = "https://files.pythonhosted.org"
 
 # 录缓存时 uv 用的固定版本（#847）。Agent 和 install.sh 按产品的写法从
 # `astral-sh/uv/LatestRelease/` 取 uv；中科大镜像只留最新的一个版本，`LatestRelease` 跟着上游变。
@@ -60,11 +69,24 @@ def content_length(raw: str | None) -> tuple[bool, int | None]:
 
 
 def upstream_urls(path: str, prefix: str) -> list[str]:
-    """录缓存时这个路径依次去哪里取：前一个没取到才取下一个（uv 的固定版本有两个来源）。"""
+    """录缓存时这个路径依次去哪里取：前一个没取到才取下一个。
+    uv 的固定版本、PyPI 的索引和包文件都有两个来源。"""
     if path.startswith(UV_LATEST):
         name = path[len(UV_LATEST) :]
         return [f"{UPSTREAMS[prefix]}/astral-sh/uv/{UV_VERSION}/{name}", UV_GITHUB + name]
-    return [UPSTREAMS[prefix] + path[len(prefix) + 1 :]]
+    rest = path[len(prefix) + 1 :]
+    urls = [UPSTREAMS[prefix] + rest]
+    if prefix == "pypi" and rest.startswith("/simple/"):
+        urls.append(PYPI_OFFICIAL + rest)
+    elif prefix == "pypi" and rest.startswith("/packages/"):
+        urls.append(PYPI_FILES + rest)
+    return urls
+
+
+def relative_file_links(page: bytes) -> bytes:
+    """官方索引页（HTML 或 JSON）里文件的绝对地址改成相对 `/pypi/simple/<包>/` 的地址，
+    解析出来是 `/pypi/packages/…`。"""
+    return page.replace(f"{PYPI_FILES}/packages/".encode(), b"../../packages/")
 
 
 def cache_key(path: str, accept: str) -> str:
@@ -164,7 +186,15 @@ class Handler(BaseHTTPRequestHandler):
                         sys.stderr.write(f"上游 {url} 的 content-length 不合法（{raw!r}）\n")
                         code = 502
                         continue
-                    body = self.store.put(key, resp, meta, length)
+                    source: Any = resp
+                    if url.startswith(f"{PYPI_OFFICIAL}/simple/"):
+                        page = resp.read()
+                        if length is not None and len(page) != length:
+                            sys.stderr.write(f"上游 {url} 返回 200，但内容和长度对不上\n")
+                            code = 502
+                            continue
+                        source, length = io.BytesIO(relative_file_links(page)), None
+                    body = self.store.put(key, source, meta, length)
                     if body is not None:
                         return body, meta
                     sys.stderr.write(f"上游 {url} 返回 200，但内容是空的或和长度对不上\n")
