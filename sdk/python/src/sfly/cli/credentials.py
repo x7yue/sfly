@@ -6,7 +6,8 @@
 2. 凭据文件里这台控制面的那一条（`sfly login` 写的）。
 
 文件是 JSON：`{"version": 1, "servers": {"<控制面地址>": {...}}}`，每台控制面一条：
-`token`、`token_id`、`login_name`、`name`、`saved_at`。一台机器可以同时登录几个控制面，
+`token`、`token_id`、`login_name`、`name`、`saved_at`，以及 `project`（登录时记下的项目，
+`sfly project use` 可以换；没有时不写这一项，#499）。一台机器可以同时登录几个控制面，
 各存各的：`sfly login --server B` 不会覆盖 A 的令牌。`token_id` 是令牌在控制面上的 ID：
 `sfly logout` 靠它让令牌吊销它自己。
 
@@ -43,6 +44,8 @@ class StoredCredential:
     login_name: str
     name: str
     saved_at: str
+    project: str | None = None
+    """登录时记下的项目：没有设 `SFLY_PROJECT` 时命令用它（#499）；没有记时为 None。"""
 
 
 @dataclass(frozen=True)
@@ -76,7 +79,7 @@ def load(server: str, path: Path | None = None) -> StoredCredential | None:
     entry = servers.get(_normalize(server)) if isinstance(servers, dict) else None
     if not isinstance(entry, dict):
         return None
-    token, token_id = entry.get("token"), entry.get("token_id")
+    token, token_id, project = entry.get("token"), entry.get("token_id"), entry.get("project")
     if not isinstance(token, str) or not token or not isinstance(token_id, str):
         return None
     return StoredCredential(
@@ -85,6 +88,7 @@ def load(server: str, path: Path | None = None) -> StoredCredential | None:
         login_name=str(entry.get("login_name", "")),
         name=str(entry.get("name", "")),
         saved_at=str(entry.get("saved_at", "")),
+        project=project if isinstance(project, str) and project else None,
     )
 
 
@@ -105,6 +109,7 @@ def save(
         "login_name": credential.login_name,
         "name": credential.name,
         "saved_at": credential.saved_at,
+        **({"project": credential.project} if credential.project else {}),
     }
     _write(target, {"version": _VERSION, "servers": servers})
     return target

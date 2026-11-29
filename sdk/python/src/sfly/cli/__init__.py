@@ -19,6 +19,7 @@ from sfly.cli import (
     login,
     operation,
     package,
+    project,
     run_artifacts,
     run_exec,
     run_logs,
@@ -403,6 +404,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_skill_update.set_defaults(func=_skill_update)
 
     login.register(sub)
+    project.register(sub)
     scenario.register(sub)
     agent.register(sub)
     secret.register(sub)

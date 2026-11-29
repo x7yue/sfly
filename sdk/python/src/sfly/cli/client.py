@@ -5,6 +5,8 @@
   和 `sfly publish` 共用 `home.control_plane_url`；
 - 令牌：`SFLY_API_TOKEN` > 凭据文件里这台控制面的（`sfly login` 写的，见 `credentials.py`），
   放进 `Authorization: Bearer`，身份由令牌决定；没有令牌时照样发请求，控制面返回 401（见下）；
+- 项目（路径 `/projects/<项目>/…` 里的）：`SFLY_PROJECT` > 登录时记下的（只在令牌来自凭据文件时用：
+  `SFLY_API_TOKEN` 的令牌不是那次登录的）> `default`（#499）；
 - 每个请求都带 `x-sfly-client: sfly-cli/<版本>`；在 AI 编程助手里运行时再追加 ` agent/<名称>`；
 - 控制面在所有响应上带 `x-sfly-time`（控制面的当前时间，ADR 0018）；
   `Client.control_plane_time` 是最近一次响应带来的，命令里要算「已多久」时用它，不用本机时间；
@@ -319,6 +321,7 @@ class Client:
         sends_password: bool = False,
         session_id: str | None = None,
         project: str = DEFAULT_PROJECT,
+        project_source: str = "default",
         ai_agent: str | None = None,
         stderr: IO[str] | None = None,
         timeout: float = 30.0,
@@ -329,7 +332,9 @@ class Client:
         self.session_id = session_id
         """令牌所属的会话（`SFLY_SESSION_ID`，工作台上控制面设好）：会话令牌的 `latest` 按它找。"""
         self.project = project
-        """路径里的项目（`/projects/<项目>/…`）：默认 `default`，`SFLY_PROJECT` 可以改。"""
+        """路径里的项目（`/projects/<项目>/…`）：`SFLY_PROJECT` > 登录时记下的 > `default`。"""
+        self.project_source = project_source
+        """项目是从哪里来的：`env`（`SFLY_PROJECT`）、`login`（登录时记下的）或 `default`。"""
         self.sends_password = sends_password
         """要把账号密码发给控制面（`sfly login` 换令牌，不带令牌）：往明文地址发之前也提示。"""
         self.ai_agent = ai_agent
@@ -361,11 +366,17 @@ class Client:
                     "令牌可能已经泄露的话，sfly logout 后重新 sfly login",
                     sys.stderr,
                 )
+        project, source = environ.get(PROJECT_ENV, "").strip(), "env"
+        if not project and resolved is not None and resolved.stored is not None:
+            project, source = resolved.stored.project or "", "login"
+        if not project:
+            project, source = DEFAULT_PROJECT, "default"
         return cls(
             url,
             token=resolved.token if resolved else None,
             session_id=environ.get(SESSION_ID_ENV, "").strip() or None,
-            project=environ.get(PROJECT_ENV, "").strip() or DEFAULT_PROJECT,
+            project=project,
+            project_source=source,
             ai_agent=detect_ai_agent(environ),
         )
 
