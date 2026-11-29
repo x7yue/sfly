@@ -1,11 +1,12 @@
 import type { Page } from "@playwright/test";
 import { actAs } from "../../server/test/support/credentials.js";
-import { ErrorKind } from "../../server/test/support/fake-agent.js";
+import { AgentUpdateState, ErrorKind } from "../../server/test/support/fake-agent.js";
 import {
 	editHeadDocument,
 	renamePresetInDb,
 	renameScenarioInDb,
 } from "../../server/test/support/legacy-artifacts.js";
+import { stubSessionList } from "./assistant-support";
 import { expect, test } from "./fixtures";
 import { metricPackage, openMonitor } from "./monitor-scenario";
 import { createRunPreset } from "./run-presets-support";
@@ -149,4 +150,45 @@ test("运行抽屉、控制台、运行监控（概览、详情、取消的弹�
 	await expect(page.getByText("agent-a").first()).toBeVisible();
 	await expectNoUnsafeText(page, undefined, "Agent 页：");
 	await agent.succeed(tasks.get("sub_ping") as never);
+});
+
+test("#714 评论里另外两处不可信文字：「立即更新失败」的原因、助手页工作台不可用的原因（工作台的名字是 Agent 报的）", async ({
+	page,
+	connectAgent,
+}) => {
+	const agent = await connectAgent({ name: "agent-waiting", agentVersion: "1.2.2" });
+	agent.send({
+		case: "heartbeat",
+		value: {
+			runningTasks: [],
+			update: { state: AgentUpdateState.WAITING_FOR_TASKS, remainingTasks: 2 },
+		},
+	});
+	await agent.sync();
+	await page.route("**/api/projects/default/agents/agent-waiting/update-now", (route) =>
+		route.fulfill({
+			status: 503,
+			contentType: "application/json",
+			body: JSON.stringify({ error: { code: "unavailable", message: bad("Agent 没有应答") } }),
+		}),
+	);
+	await page.goto("/agents");
+	await page.getByRole("button", { name: "立即更新" }).click();
+	const dialog = page.getByRole("dialog", { name: /立即更新/ });
+	await dialog.getByRole("button", { name: "立即更新" }).click();
+	await expect(dialog.getByRole("alert")).toContainText("立即更新失败：");
+	await expectNoUnsafeText(page, dialog, "立即更新失败的确认框：");
+	expect(await writtenOutOn(page, dialog)).toContain(BIDI);
+
+	await stubSessionList(page, {
+		ready: false,
+		workbench: bad("bench"),
+		exposure: null,
+		problems: [{ kind: "workbench_offline", message: "工作台的 Agent 不在线" }],
+	});
+	await page.goto("/sessions");
+	const readiness = page.getByTestId("readiness");
+	await expect(readiness.getByTestId("readiness-problem")).toHaveCount(1);
+	await expectNoUnsafeText(page, readiness, "助手页的就绪状态：");
+	expect(await writtenOutOn(page, readiness)).toContain(BIDI);
 });
