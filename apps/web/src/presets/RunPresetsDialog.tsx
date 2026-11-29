@@ -514,6 +514,7 @@ function PresetForm({
 						{errors.params}
 					</p>
 				)}
+				<SecretRefHelp />
 				{save.isError && !rowIssue && <FormAlert>{errorText(save.error)}</FormAlert>}
 			</DialogBody>
 			<DialogFooter>
@@ -525,5 +526,19 @@ function PresetForm({
 				</Button>
 			</DialogFooter>
 		</form>
+	);
+}
+
+/** 预设里引用项目密钥的改名、合并办法；收在一行里，要看再展开。 */
+function SecretRefHelp() {
+	return (
+		<details className="text-xs text-fg-3">
+			<summary className="cursor-pointer select-none">引用的密钥怎么改名、合并</summary>
+			<ul className="mt-1.5 mb-0 flex list-disc flex-col gap-1 pl-4">
+				<li>升级时，预设里原来的 secret 值搬成了项目密钥，名字是「场景名-预设名-参数」。</li>
+				<li>想改名：在项目密钥页设一个新名字的密钥，把这里的引用改成它，再删掉旧的。</li>
+				<li>几个预设的值相同：都改成引用同一个密钥，再删掉多余的。</li>
+			</ul>
+		</details>
 	);
 }

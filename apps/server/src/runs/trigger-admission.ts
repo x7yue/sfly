@@ -11,7 +11,11 @@ import { type PresetRow, presetParamNames, withPresetSecrets } from "../presets/
 import type { ProjectId } from "../projects/project-id.js";
 import type { ProjectSecrets } from "../secrets/project-secrets.js";
 import { isUuid } from "../util/uuid.js";
-import { defaultSecretNames, withRefDefaults } from "./default-secret-refs.js";
+import {
+	defaultSecretNames,
+	secretRefUnknownProblems,
+	withRefDefaults,
+} from "./default-secret-refs.js";
 import type { ParamsCheck, Preflight } from "./preflight.js";
 import {
 	planFor,
@@ -292,13 +296,21 @@ export function createTriggerAdmission(checks: {
 			);
 		if (!version) return reject(400, "no_version", "orchestration has no saved version");
 
-		const problems = await checks.preflight(
-			tx,
-			orchestration.projectId,
-			version.document,
-			version.sessionId,
-			request.secretsOnWorkbench ?? false,
-		);
+		const problems = [
+			...(await checks.preflight(
+				tx,
+				orchestration.projectId,
+				version.document,
+				version.sessionId,
+				request.secretsOnWorkbench ?? false,
+			)),
+			...(await secretRefUnknownProblems(
+				tx,
+				orchestration.projectId,
+				version.document,
+				request.withholdSecrets ?? false,
+			)),
+		];
 		if (problems.length > 0) {
 			return {
 				...invalidOrchestration(problems),

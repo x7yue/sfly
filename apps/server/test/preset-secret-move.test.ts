@@ -195,6 +195,7 @@ describe("升级时搬运行预设里的 secret 值", () => {
 			clock: cp.clock,
 			key: await openVaultKey(cp.dataDir, database.db),
 		});
+		let counts: Array<{ presets: number; values: number }> = [];
 		const holder = new pg.Client({ connectionString: cp.database.url });
 		await holder.connect();
 		try {
@@ -215,7 +216,7 @@ describe("升级时搬运行预设里的 secret 值", () => {
 				})
 				.toBe(2);
 			await holder.query("commit");
-			await both;
+			counts = await both;
 		} finally {
 			await holder.end();
 			await database.close();
@@ -226,5 +227,7 @@ describe("升级时搬运行预设里的 secret 值", () => {
 		);
 		expect(row).toEqual({ values: { host: "h" }, secret_refs: { token: "压测-生产-token" } });
 		expect(await secretNames()).toEqual(["压测-生产-token"]);
+		// 启动日志用的数量：只有真正提交的那一次算（一个预设、一个值），后拿到锁的那次什么都没做。
+		expect(counts.map((c) => `${c.presets}/${c.values}`).sort()).toEqual(["0/0", "1/1"]);
 	});
 });

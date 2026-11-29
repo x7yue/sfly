@@ -406,7 +406,7 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 			return lines.slice(start, lines.indexOf("", start));
 		};
 
-		it("文本：「运行预设」一节写名称、说明、是否可用（失效时写原因）、预设参数和值，secret 参数写引用的密钥名；已不在声明里的值照常显示", async () => {
+		it("文本：「运行预设」一节写名称、说明、是否可用（失效时写原因）、预设参数和值，secret 参数写引用的密钥名；已不在声明里的值打码", async () => {
 			const { name } = await sceneWithAAndInvalidB("显示预设");
 			const result = await cli("scenario", "show", name);
 			expect(result.code, result.stderr).toBe(0);
@@ -424,7 +424,7 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 				"    预设参数：",
 				"      参数     值",
 				'      options  {"mode":"fast"}',
-				"      verbose  true",
+				"      verbose  ******",
 			]);
 			expect(result.stdout).not.toContain(SECRET);
 		});
@@ -455,7 +455,7 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 					problems: [{ param: "verbose", reason: "missing", message: "参数 verbose 已不存在" }],
 					params: [
 						{ name: "options", secret: false, value: { mode: "fast" } },
-						{ name: "verbose", secret: false, value: true },
+						{ name: "verbose", secret: true, value: "******" },
 					],
 				},
 			]);

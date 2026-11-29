@@ -302,4 +302,114 @@ describe("场景版本里 secret 参数的默认值引用项目密钥", () => {
 		await api.saveVersion(id, document(null));
 		expect((await api.delete("/projects/default/secrets/db-password")).status).toBe(204);
 	});
+	it("会话没勾选时，引用了项目里没有的密钥的默认值不挡触发：默认值的引用本来就不用，会话自己给的值照常用；人的预检照样阻断", async () => {
+		const accounts = new TestAccounts(cp.database.url);
+		try {
+			const alice = await accounts.user("alice");
+			await accounts.member("default", alice, "project_admin");
+			const session = await accounts.session(alice, "default");
+			const sessionToken = await accounts.sessionTokenIn(session, alice, "default");
+			const id = await api.orchestrationWith(document("nowhere"));
+			const asSession = {
+				authorization: `Bearer ${sessionToken}`,
+				"content-type": "application/json",
+			};
+			const preflight = runsApi.preflight.response.parse(
+				await json(await cp.fetch(`/orchestrations/${id}/preflight`, { headers: asSession }), 200),
+			);
+			expect(preflight.problems.map((p) => p.code)).not.toContain("secret_ref_unknown");
+			const humanPreflight = runsApi.preflight.response.parse(
+				await api.getJson(`/orchestrations/${id}/preflight`),
+			);
+			expect(humanPreflight.problems.map((p) => p.code)).toContain("secret_ref_unknown");
+			await json(
+				await cp.fetch(`/orchestrations/${id}/runs`, {
+					method: "POST",
+					headers: asSession,
+					body: JSON.stringify({ params: { token: "fake-session-given-5a" } }),
+				}),
+				201,
+			);
+			expect((await agent.nextAssign()).inputs.text).toBe("fake-session-given-5a");
+		} finally {
+			await accounts.close();
+		}
+	});
+
+	it("升级前开始、不在写入时打码的运行，升级后才创建子流程：不取密钥，异步任务节点以配置错误失败，两张表里都没有密钥的明文", async () => {
+		const id = await api.orchestrationWith(
+			orchestration(
+				[
+					[
+						{ id: "entry", kind: "entry", params: [] },
+						echo("a", { text: "before" }),
+						spawn("x", {}),
+					],
+					[
+						{
+							id: "sub",
+							kind: "subflow_entry",
+							name: "S",
+							params: [param("k", { secret: true, secret_ref: "db-password" })],
+						},
+						echo("s1", { text: "${{ params.k }}" }),
+					],
+				],
+				[["x", "sub"]],
+			),
+		);
+		const run = await json<{ id: string }>(await api.trigger(id), 201);
+		const first = await agent.nextAssign();
+		// 模拟升级前开始的运行：读取时才打码。
+		await query("update runs set masked_on_write = false where id = $1", [run.id]);
+		await agent.succeed(first, { out: "ok" });
+		await eventually(async () => {
+			const [task] = await query<{ error_kind: string; error_message: string }>(
+				"select error_kind, error_message from tasks where run_id = $1 and node_id = 'x'",
+				[run.id],
+			);
+			expect(task?.error_kind).toBe("config_error");
+			expect(task?.error_message).toContain("这次运行在升级之前开始，不能在里面取密钥");
+		});
+		const stored = await query(
+			"select c.params, t.inputs from chain_instances c join tasks t on t.run_id = c.run_id where c.run_id = $1",
+			[run.id],
+		);
+		expect(JSON.stringify(stored)).not.toContain(VALUE);
+	});
+
+	it("严格保存和删除密钥同时进行：删除先拿到锁时，严格保存等它提交之后看到引用了没有的密钥，不保存；最新版本不会引用没有的密钥", async () => {
+		const id = await api.orchestrationWith(document(null));
+		const holder = new pg.Client({ connectionString: cp.database.url });
+		await holder.connect();
+		try {
+			// 一个连接先拿住密钥行的排他锁（删除密钥拿到锁、数过引用），严格保存要引用它。
+			await holder.query("begin");
+			await holder.query("select 1 from project_secrets where name = 'db-password' for update");
+			const saving = api.post(`/orchestrations/${id}/versions`, {
+				base_version: 1,
+				document: document(),
+				strict: true,
+			});
+			await expect
+				.poll(async () => {
+					// 另开一个连接查：事务里的 pg_stat_activity 是事务开始时的快照，不会变。
+					const rows = await query<{ n: number }>(
+						"select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and query like '%project_secrets%for share%'",
+					);
+					return rows[0]?.n;
+				})
+				.toBe(1);
+			await holder.query("delete from project_secrets where name = 'db-password'");
+			await holder.query("commit");
+			const refused = await json<{
+				error: Problem & { details: { warnings: Array<{ code: string }> } };
+			}>(await saving, 400);
+			expect(refused.error.code).toBe("strict_warnings");
+			expect(refused.error.details.warnings.map((w) => w.code)).toContain("secret_ref_unknown");
+			expect(await api.headVersion(id)).toBe(1);
+		} finally {
+			await holder.end();
+		}
+	});
 });

@@ -6,9 +6,9 @@ import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import { orchestrations, orchestrationVersions, runPresets } from "../db/schema.js";
 import type { ProjectId } from "../projects/project-id.js";
-import type { ProjectSecrets } from "../secrets/project-secrets.js";
+import { lockSecrets, type ProjectSecrets } from "../secrets/project-secrets.js";
 import { checkPresetParams, type PresetIssue } from "./preset-input.js";
-import { entryParams } from "./preset-validity.js";
+import { entryParams, presetRefs } from "./preset-validity.js";
 import { type PresetRow, toPresetView } from "./preset-view.js";
 
 /** 404 `preset_not_found`：预设不存在，或者不属于这个场景。触发准入（runs/trigger-admission.ts）和预设的接口共用同一条。 */
@@ -139,6 +139,7 @@ async function insertPreset(
  */
 export async function copyPresets(
 	tx: Tx,
+	project: ProjectId,
 	sourceId: string,
 	targetId: string,
 	actor: Actor,
@@ -146,7 +147,21 @@ export async function copyPresets(
 ): Promise<void> {
 	const rows = await tx.select().from(runPresets).where(eq(runPresets.orchestrationId, sourceId));
 	if (rows.length === 0) return;
+	// 引用的密钥加共享锁，和删除密钥互斥（{@link lockSecrets}）：读到源预设之后密钥刚被删掉时不复制，免得副本里留下没有的密钥。
+	const gone = await lockSecrets(
+		tx,
+		project,
+		rows.flatMap((row) => Object.values(presetRefs(row))),
+	);
+	if (gone.length > 0) throw new SecretsGone(gone);
 	await tx.insert(runPresets).values(rows.map((row) => newPresetRow(targetId, row, actor, now)));
+}
+
+/** 复制场景时，源预设引用的项目密钥刚被删掉（{@link copyPresets}）：整个复制不做，重新复制就是复制源场景现在的预设。 */
+export class SecretsGone extends Error {
+	constructor(readonly names: string[]) {
+		super(`运行预设引用的项目密钥 ${names.join("、")} 刚被删除，没有复制：请重新复制`);
+	}
 }
 
 /**
@@ -298,6 +313,20 @@ export class PresetStore {
 			const head = await lockedHead(tx, orchestrationId);
 			const source = head && (await findPreset(tx, orchestrationId, presetId));
 			if (!head || !source) return { kind: "not_found" };
+			// 和保存一样给引用的密钥加共享锁（{@link lockSecrets}）：读到源预设之后密钥刚被删掉时不复制。
+			const gone = await lockSecrets(tx, head.project, Object.values(presetRefs(source)));
+			if (gone.length > 0) {
+				return {
+					kind: "invalid",
+					issues: [
+						{
+							code: "custom",
+							path: ["params"],
+							message: `运行预设引用的项目密钥 ${gone.join("、")} 刚被删除，没有复制：先改好这个预设`,
+						},
+					],
+				};
+			}
 			const fields = {
 				name,
 				description: source.description,

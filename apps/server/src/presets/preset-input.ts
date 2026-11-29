@@ -43,8 +43,10 @@ export function checkPresetParams(
 		return { issues };
 	}
 	const declared = new Map(declarations.map((d) => [d.name, d]));
-	const values: Record<string, unknown> = {};
-	const secretRefs: Record<string, string> = {};
+	// 参数名可以是 `__proto__`、`constructor` 这类名字（声明的规则允许）：只用条目收集，再一次建出对象，不往普通对象上按名字赋值
+	// （给 `__proto__` 赋值改的是原型，不产生自有属性）。
+	const values: [string, unknown][] = [];
+	const secretRefs: [string, string][] = [];
 	const seen = new Set<string>();
 	params.forEach((param, i) => {
 		const { name, value, secret_ref: ref } = param;
@@ -62,7 +64,7 @@ export function checkPresetParams(
 			if (value !== undefined) at([i, "secret_ref"], `参数 ${name} 不能同时给 value 和 secret_ref`);
 			else if (!SecretName.safeParse(ref).success) {
 				at([i, "secret_ref"], "密钥名是 1 到 64 个字母（任何文字）、数字、_、-、.");
-			} else secretRefs[name] = ref;
+			} else secretRefs.push([name, ref]);
 			return;
 		}
 		if (decl.secret) {
@@ -80,8 +82,10 @@ export function checkPresetParams(
 		} else if (typeof value === "string" && value.trim() === "") {
 			at([i, "value"], `参数 ${name} 不能为空`);
 		} else {
-			values[name] = value;
+			values.push([name, value]);
 		}
 	});
-	return issues.length > 0 ? { issues } : { values, secretRefs };
+	return issues.length > 0
+		? { issues }
+		: { values: Object.fromEntries(values), secretRefs: Object.fromEntries(secretRefs) };
 }

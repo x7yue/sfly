@@ -8,7 +8,7 @@ import { ApiClient, type RunView } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
-import { createPresetOk } from "./support/presets.js";
+import { createRefPresetOk } from "./support/presets.js";
 import {
 	BEYOND_I64,
 	pythonJson,
@@ -731,12 +731,7 @@ describe("值是对象或数组的 json 类型 secret 参数", () => {
 	it("规则 5：预检时，值为对象的 secret 参数里有短于 4 个字符的字符串或数字叶子：给一条警告，写明是哪个参数（入口节点还是子流程入口节点）、有几个，不写出值", async () => {
 		await withPlane(async ({ api }) => {
 			const main = chainScenario([
-				{
-					name: "cfg",
-					type: "json",
-					secret: true,
-					secret_ref: "def-cfg",
-				},
+				{ name: "cfg", type: "json", secret: true, secret_ref: "def-cfg" },
 				{ name: "fine", type: "json", secret: true, secret_ref: "def-fine" },
 				// 不是对象的 secret 参数，再短也按值打码，没有警告；没有声明 secret 的对象参数也没有。
 				{ name: "token", type: "string", secret: true, secret_ref: "def-token" },
@@ -763,14 +758,7 @@ describe("值是对象或数组的 json 类型 secret 参数", () => {
 						id: "sub",
 						kind: "subflow_entry",
 						name: "inner",
-						params: [
-							{
-								name: "deep",
-								type: "json",
-								secret: true,
-								secret_ref: "def-deep",
-							},
-						],
+						params: [{ name: "deep", type: "json", secret: true, secret_ref: "def-deep" }],
 					},
 					{ id: "s1", kind: "package", package: "stub", node: "echo" },
 				],
@@ -781,14 +769,9 @@ describe("值是对象或数组的 json 类型 secret 参数", () => {
 					{ from: "sub", to: "s1", kind: "chain" },
 				],
 			});
-			await api.setSecret("preset-cfg", { x: "y", "long-one": "test-leaf-one" });
-			await api.setSecret("preset-fine", { env: "test-env-value" });
-			await createPresetOk(api, id, {
-				name: "预设一",
-				params: [
-					{ name: "cfg", secret_ref: "preset-cfg" },
-					{ name: "fine", secret_ref: "preset-fine" },
-				],
+			await createRefPresetOk(api, id, "预设一", {
+				cfg: { x: "y", "long-one": "test-leaf-one" },
+				fine: { env: "test-env-value" },
 			});
 			const preflight = runsApi.preflight.response.parse(
 				await api.getJson(`/orchestrations/${id}/preflight`),

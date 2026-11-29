@@ -13,7 +13,11 @@ import type { PresetStore } from "../presets/preset-store.js";
 import { entryParams } from "../presets/preset-validity.js";
 import { toPresetView } from "../presets/preset-view.js";
 import { DEFAULT_PROJECT } from "../projects/project-id.js";
-import { defaultSecretNames, withRefDefaults } from "../runs/default-secret-refs.js";
+import {
+	defaultSecretNames,
+	secretRefUnknownProblems,
+	withRefDefaults,
+} from "../runs/default-secret-refs.js";
 import { type Preflight, preflightWarnings } from "../runs/preflight.js";
 import { rawScenario } from "../runs/raw-scenario.js";
 import { listRuns } from "../runs/run-list.js";
@@ -139,6 +143,7 @@ export function registerRunRoutes(
 					await deps.orchestrations.versionSession(params.id, head.number),
 					allowsSecretsOnWorkbench({ sessionId: requester, secretsWithheld: withholding }),
 				)),
+				...(await secretRefUnknownProblems(deps.db, project, head.document, withholding)),
 				...secretSize.problems,
 				...(inputs?.withheld.problems ?? []).map((message) => ({
 					code: SECRETS_WITHHELD,

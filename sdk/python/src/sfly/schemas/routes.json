@@ -20074,7 +20074,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
+            "description": "引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。"
           },
           "late_reports_dropped": {
             "type": "integer",
@@ -21046,7 +21046,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
+            "description": "引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。"
           },
           "late_reports_dropped": {
             "type": "integer",
@@ -21948,7 +21948,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
+            "description": "引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。"
           },
           "late_reports_dropped": {
             "type": "integer",
@@ -22848,7 +22848,7 @@
               "additionalProperties": {
                 "type": "string"
               },
-              "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
+              "description": "引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。"
             },
             "late_reports_dropped": {
               "type": "integer",

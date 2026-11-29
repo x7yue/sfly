@@ -120,11 +120,12 @@ export class WriteMasking {
 	}
 
 	/**
-	 * 子流程入口的 secret 参数没有传值、默认值引用项目密钥的（#503，ADR 0034）：创建子流程实例时取密钥当时的值，补进传入的参数
+	 * 子流程入口的 secret 参数没有传值、默认值引用项目密钥的（#503，ADR 0034）：创建子流程实例时（引擎的 `#spawn`）取密钥当时的值，补进传入的参数
+	 * （不解析 secret 参数的运行，计划里已经去掉了默认值的引用，#497）
 	 * （之后照常补默认值、检查类型，值经 {@link chainParams} 进原值集合和副本里这个链实例的参数原值，子流程里的重试用这一份）。
 	 * 密钥已经被删掉时抛出 {@link InvalidReferenceError}，子流程的创建以配置错误失败。
 	 */
-	async subflowRefDefaults(
+	async refDefaults(
 		step: Step,
 		run: RunRow,
 		declarations: readonly ParamDeclaration[],
@@ -136,6 +137,13 @@ export class WriteMasking {
 				: [[d.name, d.secret_ref] as const],
 		);
 		if (refs.length === 0) return mapped;
+		// 升级前开始、不在写入时打码的运行（`masked_on_write` 为假）：它的链实例参数和任务输入原样落库、读取时才按当时的值打码，
+		// 取出来的密钥值会以明文写进两张表，所以不取，子流程的创建以配置错误失败。
+		if (!run.maskedOnWrite) {
+			throw new InvalidReferenceError(
+				`子流程参数 ${refs.map(([param]) => param).join("、")} 的默认值已经改成引用项目密钥（升级时搬的），这次运行在升级之前开始，不能在里面取密钥：重新触发`,
+			);
+		}
 		const found = await this.projectSecrets.values(
 			step.tx,
 			run.projectId,

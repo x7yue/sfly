@@ -66,6 +66,25 @@ export async function createPresetOk(
 	return presetsApi.create.response.parse(await res.json());
 }
 
+/**
+ * 新建一个只引用项目密钥的运行预设并断言成功（#503）：`secrets` 是参数名 → 密钥的值，每个参数先设一个名为 `preset-<参数>` 的密钥，
+ * 预设引用它。
+ */
+export async function createRefPresetOk(
+	api: ApiClient,
+	orchestrationId: string,
+	name: string,
+	secrets: Record<string, unknown>,
+): Promise<PresetView> {
+	for (const [param, value] of Object.entries(secrets))
+		await api.setSecret(`preset-${param}`, value);
+	const params = Object.keys(secrets).map((param) => ({
+		name: param,
+		secret_ref: `preset-${param}`,
+	}));
+	return createPresetOk(api, orchestrationId, { name, params });
+}
+
 /** 修改运行预设的请求体（presetsApi.update）。 */
 export interface PresetChanges {
 	name?: string;

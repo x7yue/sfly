@@ -492,7 +492,7 @@ export interface CheckedWarningView {
 	code: string;
 	message: string;
 	node_id?: string;
-	/** 警告所指的字段：包节点的输入、子流程参数、入口参数（`secret_param_default` 是参数名）、节点配置的字段。 */
+	/** 警告所指的字段：包节点的输入、子流程参数、入口参数（`secret_ref_unknown` 是参数名）、节点配置的字段。 */
 	input?: string;
 	annotation_id?: string;
 	/**
@@ -834,7 +834,7 @@ export interface DisconnectOperation {
 /**
  * 两份场景文档的差异（@sfly/orchestration 的 diffDocuments，前端的版本对比用的是同一个函数）：只列出差异，不做合并。
  * 节点、注释框按 ID 对应，连线按（起点、终点、种类）对应。`moved` 是两边都有、只是位置变了的节点。
- * secret 参数的默认值两边都是占位符，它的值变了看不出来。
+ * secret 参数只有 `secret_ref`（密钥名），没有 `default`，读取不打码；它引用的密钥换了，差异里是 `params.<参数>.secret_ref`。
  */
 export interface DocumentDiffView {
 	/** 场景级设置：默认 Agent（`default_agent`）、锁定的节点包版本（`packages.<包名>`）。 */
@@ -888,7 +888,7 @@ export interface DocumentWarningView {
 	code: string;
 	message: string;
 	node_id?: string;
-	/** 警告所指的字段：包节点的输入、子流程参数、入口参数（`secret_param_default` 是参数名）、节点配置的字段。 */
+	/** 警告所指的字段：包节点的输入、子流程参数、入口参数（`secret_ref_unknown` 是参数名）、节点配置的字段。 */
 	input?: string;
 	annotation_id?: string;
 	/**
@@ -2108,8 +2108,9 @@ export interface PresetParamInput {
 /**
  * 预设里的一个预设参数（#503，ADR 0034）：一个普通的值，或者对项目密钥的引用。预设里不存 secret 的值：按 secret 对待的参数只能引用密钥。
  * - 引用：`{name, secret: true, secret_ref}`，`secret_ref` 是项目密钥的名字，没有 `value`。用这个预设触发时，派发时取密钥当时的值。
- * - 值：`{name, secret, value}`。`secret` 为 true 只有一种情况：参数现在声明为 secret，而预设里存的是普通的值（保存之后声明才改成
- *   secret 的）。这时 `value` 是 `******`，预设失效（`secret_value`），要改成引用。
+ * - 值：`{name, secret, value}`。`secret` 为 true 时 `value` 是 `******`：参数现在声明为 secret 而预设里存的是普通的值（保存之后声明才
+ *   改成 secret 的，预设失效 `secret_value`，要改成引用），或者参数已不在最新版本里（预设失效 `missing`；它之前可能声明过 secret，
+ *   遮住过的值不因删掉声明露出来）。
  *
  * 用这个预设触发时，请求里给这些参数传值、引用密钥都被拒绝（预设固定了它们）。
  */
@@ -2120,7 +2121,7 @@ export type PresetParamView = {
 	secret_ref: string;
 } | {
 	name: string;
-	/** 参数现在声明为 secret：`value` 是 `******`，预设失效，要改成引用。 */
+	/** 参数现在声明为 secret、或已不在最新版本里：`value` 是 `******`，预设失效。 */
 	secret: boolean;
 	/** 固定的值；`secret` 时是 `******`。 */
 	value: unknown;
@@ -2993,10 +2994,7 @@ export interface RunView {
 	 * 只用触发请求里给的值。在触发时定下，之后改勾选不影响这次运行。旧版本的控制面没有这个字段，读不到时当作 false。
 	 */
 	secrets_withheld?: boolean;
-	/**
-	 * 触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值
-	 * （重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。
-	 */
+	/** 引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。 */
 	secret_refs?: Record<string, string>;
 	/**
 	 * 运行的加密副本删除之后（运行结束、每次尝试都离开了 Agent 之手，#505）才到达、被丢弃的上报条数（日志、进度、动作、通知、指标、结果，

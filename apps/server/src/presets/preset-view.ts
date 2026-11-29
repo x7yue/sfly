@@ -67,24 +67,26 @@ export function withPresetSecrets(plan: RunPlan, secrets: ReadonlySet<string>): 
 }
 
 /**
- * 运行预设的视图（@sfly/schema 的 PresetView），对照最新版本入口参数的声明。所有接口返回的预设都经过这里：引用给出密钥名，
- * 现在声明为 secret 的参数上存的普通值打码（预设失效，`secret_value`），任何接口都不返回 secret 的原值。
+ * 运行预设的视图（@sfly/schema 的 PresetView），对照最新版本入口参数的声明。所有接口返回的预设都经过这里：引用给出密钥名；
+ * 普通值在参数现在声明为 secret（预设失效，`secret_value`）或已不在声明里（预设失效，`missing`）时打码：已不在声明里的参数之前可能
+ * 声明过 secret，值已经遮住过，不能因为删掉声明又露出来。任何接口都不返回 secret 的原值。
  */
 export function toPresetView(
 	row: PresetRow,
 	declarations: readonly ParamDeclaration[],
 ): PresetView {
 	const refs = presetRefs(row);
-	const secret = new Set(declarations.filter((d) => d.secret).map((d) => d.name));
+	const plain = new Set(declarations.filter((d) => !d.secret).map((d) => d.name));
 	const problems = presetProblems(row, declarations);
 	return {
 		id: row.id,
 		name: row.name,
 		description: row.description,
 		params: presetParamNames(row, declarations).map((name): PresetParamView => {
-			const ref = refs[name];
+			// 只认自有属性：参数名可以是 `constructor` 这类和继承属性同名的名字。
+			const ref = Object.hasOwn(refs, name) ? refs[name] : undefined;
 			if (ref !== undefined) return { name, secret: true, secret_ref: ref };
-			const masked = secret.has(name);
+			const masked = !plain.has(name);
 			return { name, secret: masked, value: masked ? SECRET_MASK : row.values[name] };
 		}),
 		status: problems.length === 0 ? "ok" : "invalid",

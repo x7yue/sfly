@@ -6,7 +6,10 @@ import type { StoredOrchestrationDocument } from "@sfly/schema";
 import { secretsApi } from "@sfly/schema";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { rewriteDocument } from "../src/secrets/version-secret-move.js";
+import { openDatabase } from "../src/db/database.js";
+import { ProjectSecrets } from "../src/secrets/project-secrets.js";
+import { openVaultKey } from "../src/secrets/vault-key.js";
+import { moveVersionSecrets, rewriteDocument } from "../src/secrets/version-secret-move.js";
 import { ApiClient } from "./support/api-client.js";
 import { echo, orchestration, param, spawn } from "./support/chains.js";
 import { FakeAgent } from "./support/fake-agent.js";
@@ -53,7 +56,7 @@ describe("改写一份文档", () => {
 							}
 						: n,
 				),
-			}) as unknown as StoredOrchestrationDocument;
+			}) as Parameters<typeof rewriteDocument>[0];
 		const adopted: Array<[string, unknown]> = [];
 		const adopt = async (param: string, value: unknown) => {
 			adopted.push([param, value]);
@@ -67,14 +70,15 @@ describe("改写一份文档", () => {
 			["token", V1],
 			["token", V2],
 		]);
-		const entryOf = (d: StoredOrchestrationDocument | undefined) =>
-			d?.nodes.find((n) => n.id === "entry") as { params: unknown[] } | undefined;
+		const entryOf = (d: Awaited<ReturnType<typeof rewriteDocument>>) =>
+			d?.document.nodes?.find((n) => n.id === "entry") as { params: unknown[] } | undefined;
 		expect(entryOf(first)?.params).toEqual([
 			{ name: "token", type: "string", secret: true, required: false, secret_ref: "token-1" },
 			{ name: "host", type: "string", secret: false, required: false, default: "h" },
 		]);
 		expect(entryOf(again)?.params[0]).toMatchObject({ secret_ref: "token-1" });
 		expect(entryOf(other)?.params[0]).toMatchObject({ secret_ref: "token-2" });
+		expect(first?.count).toBe(1);
 		expect(await rewriteDocument(scenario as never, [], adopt)).toBeUndefined();
 	});
 });
@@ -169,5 +173,100 @@ describe("升级时搬场景版本里的 secret 默认值", () => {
 		const before = await secretNames();
 		await cp.restart();
 		expect(await secretNames()).toEqual(before);
+	});
+	it("默认值是 [] 和 [null] 的也搬；只换掉目标参数的 default 和 secret_ref，文档里别的字段（包括历史版本里的便签）原样保留", async () => {
+		const doc = orchestration(
+			[
+				[
+					{ id: "entry", kind: "entry", params: [param("cfg", { type: "json", secret: true })] },
+					echo("a", { text: "${{ params.cfg }}" }),
+				],
+			],
+			[],
+		);
+		const id = await api.orchestrationWith(doc, "空值");
+		await api.saveVersion(id, doc);
+		// 升级前的版本：默认值分别是 [] 和 [null]，还带着已移除的便签字段（读文档时会去掉它）。
+		for (const [number, value] of [
+			[1, "[]"],
+			[2, "[null]"],
+		] as const) {
+			await query(
+				`update orchestration_versions set document = jsonb_set(document, '{nodes,0,params,0,default}', $3::jsonb)
+					|| '{"sticky_notes": [{"id": "n1", "text": "旧便签"}]}'::jsonb
+				where orchestration_id = $1 and number = $2`,
+				[id, number, value],
+			);
+		}
+		const raw = async () =>
+			(
+				await query<{ raw: string }>(
+					"select document::text as raw from orchestration_versions where orchestration_id = $1 order by number",
+					[id],
+				)
+			).map(
+				(r) => JSON.parse(r.raw) as { nodes: Array<{ params?: Array<Record<string, unknown>> }> },
+			);
+		const before = await raw();
+		await cp.restart();
+		const after = await raw();
+		const expected = before.map((d, i) => {
+			const copy = structuredClone(d);
+			const target = copy.nodes[0]?.params?.[0] as Record<string, unknown>;
+			delete target.default;
+			target.secret_ref = i === 0 ? "空值-cfg" : "空值-cfg-2";
+			return copy;
+		});
+		expect(after).toEqual(expected);
+		expect(after[0]).toHaveProperty("sticky_notes", [{ id: "n1", text: "旧便签" }]);
+	});
+
+	it("做到一半退出：已经提交的场景不再动，没搬的下次接着搬；返回的数量只算这一次提交的", async () => {
+		const first = await api.orchestrationWith(scenario, "甲");
+		const second = await api.orchestrationWith(scenario, "乙");
+		await oldDefaults(first, 1, V1);
+		await oldDefaults(second, 1, V2);
+		const database = openDatabase(cp.database.url, () => {});
+		try {
+			const secrets = new ProjectSecrets({
+				db: database.db,
+				clock: cp.clock,
+				key: await openVaultKey(cp.dataDir, database.db),
+			});
+			// 第一个场景搬完、提交之后，搬第二个场景时退出（adopt 抛错，这个场景的事务回滚）。哪个先搬不固定。
+			let firstScenario: string | undefined;
+			const crashing = {
+				adopt: async (...args: Parameters<ProjectSecrets["adopt"]>) => {
+					const scenarioName = args[2].split("-")[0];
+					firstScenario ??= scenarioName;
+					if (scenarioName !== firstScenario) throw new Error("模拟中途退出");
+					return secrets.adopt(...args);
+				},
+			};
+			await expect(moveVersionSecrets(database.db, crashing)).rejects.toThrow("模拟中途退出");
+			const names = async () =>
+				(await query<{ name: string }>("select name from project_secrets order by name")).map(
+					(r) => r.name,
+				);
+			expect(await names()).toEqual([`${firstScenario}-k`, `${firstScenario}-token`]);
+			const leftValue = firstScenario === "甲" ? V2 : V1;
+			expect(JSON.stringify(await query("select document from orchestration_versions"))).toContain(
+				leftValue,
+			);
+
+			expect(await moveVersionSecrets(database.db, secrets)).toEqual({
+				scenarios: 1,
+				versions: 1,
+				values: 2,
+			});
+			expect(await names()).toEqual(["乙-k", "乙-token", "甲-k", "甲-token"]);
+			expect(await moveVersionSecrets(database.db, secrets)).toEqual({
+				scenarios: 0,
+				versions: 0,
+				values: 0,
+			});
+		} finally {
+			await database.close();
+		}
 	});
 });

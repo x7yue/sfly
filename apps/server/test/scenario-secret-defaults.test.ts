@@ -18,40 +18,22 @@ import { echo, orchestration, param, spawn } from "./support/chains.js";
 import { eventually } from "./support/eventually.js";
 import { type AssignedTask, FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
-import { createPresetOk, listPresets, presetScenario } from "./support/presets.js";
+import { createRefPresetOk, listPresets, presetScenario } from "./support/presets.js";
+import {
+	DEFAULT_SECRETS,
+	MASK,
+	PARAMS,
+	PIN,
+	REFS,
+	SECRET,
+	SECRET_JSON,
+	type VersionBody,
+} from "./support/secret-default-refs.js";
 import { allForms, BEYOND_I64 } from "./support/secret-forms.js";
 import { persistedBodies, seedSession } from "./support/sessions.js";
 import { SseClient } from "./support/sse-client.js";
 import { paramsOf, storedDocument } from "./support/stored-document.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
-
-const MASK = "******";
-const SECRET = "test-secret-value";
-const SECRET_JSON = "test-secret-json";
-const PIN = 7345921;
-
-/** 默认值引用的项目密钥：名字和值（`start` 里先设好）。 */
-const DEFAULT_SECRETS: Record<string, unknown> = {
-	"token-default": SECRET,
-	"pin-default": PIN,
-	"opts-default": { key: SECRET_JSON },
-};
-
-/** 入口参数：字符串、数字、json 三种 secret 参数的默认值都引用项目密钥，另有一个带默认值的普通参数。 */
-const PARAMS = () => [
-	{ name: "token", type: "string", secret: true, secret_ref: "token-default" },
-	{ name: "region", type: "string", default: "cn-east" },
-	{ name: "pin", type: "number", secret: true, secret_ref: "pin-default" },
-	{ name: "opts", type: "json", secret: true, secret_ref: "opts-default" },
-];
-
-/** 读出来应该是这样：版本里 secret 参数只有密钥名，没有 default（补上了 schema 的默认值），读取不打码。 */
-const REFS = [
-	{ name: "token", type: "string", required: false, secret: true, secret_ref: "token-default" },
-	{ name: "region", type: "string", required: false, secret: false, default: "cn-east" },
-	{ name: "pin", type: "number", required: false, secret: true, secret_ref: "pin-default" },
-	{ name: "opts", type: "json", required: false, secret: true, secret_ref: "opts-default" },
-];
 
 /**
  * 「节点把 secret 值写成各种写法」的测试用的：四种 secret 参数（字符串、数字、对象——有短叶子、布尔叶子、嵌套、非 ASCII，
@@ -119,14 +101,6 @@ const WRITE_LEAKS = [
 	'"rate":1e-6',
 ];
 
-interface VersionBody {
-	number: number;
-	document: OrchestrationDocument;
-}
-interface ErrorBody {
-	error: { code: string; message: string; details?: unknown };
-}
-
 describe("场景版本里 secret 参数的默认值（引用项目密钥）", () => {
 	let cp: TestControlPlane;
 	let api: ApiClient;
@@ -177,12 +151,6 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 		if (!found) throw new Error(`${nodeId} 没有第 ${index} 个参数`);
 		return found;
 	};
-	const withoutFirstParam = (document: OrchestrationDocument) => {
-		const entry = document.nodes[0];
-		if (entry?.kind === "entry") entry.params = entry.params.slice(1);
-	};
-	const errorOf = async (res: Response): Promise<ErrorBody["error"]> =>
-		((await res.json()) as ErrorBody).error;
 	/** 响应文本里不能出现的原值：字符串、json 里的字符串、数字。 */
 	const RAW = [SECRET, SECRET_JSON, String(PIN), "test-secret-replaced"];
 	/** 断言一个响应的全部文本（成功的、失败的、message 和 details）里没有任何 secret 原值。 */
@@ -285,12 +253,7 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			const agent = await connect();
 			const runId = await api.triggerOk(id);
 			await agent.nextAssign();
-			// 预设里的 secret 参数引用项目密钥（#503），密钥的值就是这个原值。
-			await api.setSecret("token-secret", SECRET);
-			await createPresetOk(api, id, {
-				name: "预设",
-				params: [{ name: "token", secret_ref: "token-secret" }],
-			});
+			await createRefPresetOk(api, id, "预设", { token: SECRET });
 
 			const saved = await roundTrip(id);
 			expect(saved.status, await saved.clone().text()).toBe(201);
@@ -323,7 +286,6 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 				["运行视图", await api.get(`/runs/${runId}`), { shows: MASK }],
 				["运行列表", await api.get("/projects/default/runs"), {}],
 				["场景的运行", await api.get(`/orchestrations/${id}/runs`), {}],
-				// 预设里的 secret 参数引用项目密钥（#503）：响应里是密钥名，没有值也没有掩码。
 				["运行预设", await api.get(`/orchestrations/${id}/presets`), {}],
 				["首页", await api.get("/projects/default/dashboard"), {}],
 			];
@@ -481,11 +443,7 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			const agent = await connect();
 			const runId = await api.triggerOk(id);
 			const assign = await agent.nextAssign();
-			await api.setSecret("token-secret", SECRET);
-			const preset = await createPresetOk(api, id, {
-				name: "预设",
-				params: [{ name: "token", secret_ref: "token-secret" }],
-			});
+			const preset = await createRefPresetOk(api, id, "预设", { token: SECRET });
 			await sweepReads(
 				{
 					scenario: id,
@@ -970,18 +928,11 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			);
 			await record("复制", tracked.post(`/orchestrations/${id}/copy`, { name: "副本" }));
 			await record("复制：缺名称", tracked.post(`/orchestrations/${id}/copy`, {}));
-			// 预设：新建（引用项目密钥，#503）、重名、直接给 secret 值、占位符、类型不对、触发时给固定参数传值、修改、复制、删除。
+			// 预设：新建（引用项目密钥，#503）、重名、占位符、类型不对、触发时给固定参数传值、修改、复制、删除。
 			await api.setSecret("token-secret", SECRET);
 			const body = { name: "预设", params: [{ name: "token", secret_ref: "token-secret" }] };
 			await record("预设：新建", tracked.post(`/orchestrations/${id}/presets`, body));
 			await record("预设：重名", tracked.post(`/orchestrations/${id}/presets`, body));
-			await record(
-				"预设：直接给 secret 值",
-				tracked.post(`/orchestrations/${id}/presets`, {
-					name: "直接给值",
-					params: [{ name: "token", value: SECRET }],
-				}),
-			);
 			await record(
 				"预设：占位符",
 				tracked.post(`/orchestrations/${id}/presets`, {
@@ -1130,437 +1081,6 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 				pin: PIN,
 				opts: { key: SECRET_JSON },
 			});
-		});
-	});
-
-	describe("保存：secret 参数只能引用密钥，写 default 被拒绝", () => {
-		sharedControlPlane();
-
-		/** 保存被 400 `secret_param_default` 拒绝：details 是 `expected`，响应里没有写进去的值，什么都没有保存。 */
-		const expectRefused = async (
-			res: Response,
-			expected: Array<{ node_id: string; param: string; reason: string }>,
-			versionBefore: number | undefined,
-			id: string,
-		) => {
-			const text = await res.text();
-			expect(res.status, text).toBe(400);
-			expectNoRaw("被拒绝的保存", text);
-			const { error } = JSON.parse(text) as ErrorBody;
-			expect(error.code).toBe("secret_param_default");
-			expect(error.details).toEqual(expected);
-			if (versionBefore !== undefined) expect(await headVersionOf(id)).toBe(versionBefore);
-		};
-
-		it("读出来原样保存：新版本里的引用不变（库里的文档逐项相同），响应里没有密钥的值", async () => {
-			const id = await scenario();
-			const res = await roundTrip(id);
-			expect(res.status, await res.clone().text()).toBe(201);
-			const text = await res.text();
-			expectNoRaw("保存", text);
-			expect(paramsOf(JSON.parse(text).document)).toEqual(REFS);
-			const v1 = await storedDocument(cp, id, 1);
-			const v2 = await storedDocument(cp, id, 2);
-			expect(paramsOf(v2)).toEqual(paramsOf(v1));
-			expect(paramsOf(v2)[0]?.secret_ref).toBe("token-default");
-			expect(paramsOf(v2)[3]?.secret_ref).toBe("opts-default");
-		});
-
-		it("改了别的字段（默认 Agent、别的节点、参数说明）再保存：secret 参数的引用不变", async () => {
-			const id = await scenario();
-			const res = await roundTrip(id, (document) => {
-				document.default_agent = "agent-b";
-				paramAt(document, 1).description = "区域";
-				paramAt(document, 0).description = "访问令牌";
-			});
-			expect(res.status, await res.clone().text()).toBe(201);
-			const v2 = await storedDocument(cp, id, 2);
-			expect(v2.default_agent).toBe("agent-b");
-			expect(paramsOf(v2)[0]).toMatchObject({
-				secret_ref: "token-default",
-				description: "访问令牌",
-			});
-		});
-
-		it("局部编辑（#470）存出的新版本：secret 参数的引用不变（逐项相同）", async () => {
-			const id = await scenario();
-			const res = await api.post(`/orchestrations/${id}/edits`, {
-				base_version: 1,
-				operations: [
-					{ op: "set", node: "entry", field: "display_name", value: "开始" },
-					{ op: "set", node: "a", field: "inputs.token", value: "${{ params.token }}" },
-				],
-			});
-			expect(res.status, await res.clone().text()).toBe(201);
-			const [v1, v2] = [await storedDocument(cp, id, 1), await storedDocument(cp, id, 2)];
-			expect(paramsOf(v2)).toEqual(paramsOf(v1));
-			expect(paramsOf(v2)[0]?.secret_ref).toBe("token-default");
-		});
-
-		it("改成引用别的密钥再保存：存的是新的密钥名，读出来也是；去掉引用再保存：新版本没有默认值", async () => {
-			const id = await scenario();
-			await api.setSecret("token-other", "test-secret-replaced");
-			const changed = await roundTrip(id, (document) => {
-				paramAt(document, 0).secret_ref = "token-other";
-			});
-			expect(changed.status, await changed.clone().text()).toBe(201);
-			expectNoRaw("改引用", await changed.text());
-			expect(paramsOf(await storedDocument(cp, id, 2))[0]?.secret_ref).toBe("token-other");
-			expect(paramsOf((await head(id)).document)[0]?.secret_ref).toBe("token-other");
-
-			const removed = await roundTrip(id, (document) => {
-				delete paramAt(document, 0).secret_ref;
-			});
-			expect(removed.status, await removed.clone().text()).toBe(201);
-			const v3 = await storedDocument(cp, id, 3);
-			expect(paramsOf(v3)[0]).not.toHaveProperty("secret_ref");
-			expect(paramsOf(v3)[0]).not.toHaveProperty("default");
-			expect(paramsOf(v3)[2]?.secret_ref).toBe("pin-default");
-		});
-
-		it("子流程入口、主链入口各自按节点保存引用：同名参数互不串", async () => {
-			await api.setSecret("main-key", "test-secret-main");
-			await api.setSecret("sub-key", "test-secret-sub");
-			const document = orchestration(
-				[
-					[
-						{
-							id: "entry",
-							kind: "entry",
-							params: [param("key", { secret: true, secret_ref: "main-key" })],
-						},
-						spawn("s"),
-					],
-					[
-						{
-							id: "sub",
-							kind: "subflow_entry",
-							name: "inner",
-							params: [param("key", { secret: true, secret_ref: "sub-key" })],
-						},
-						echo("e"),
-					],
-				],
-				[["s", "sub"]],
-			);
-			const id = await api.orchestrationWith(document);
-			const res = await roundTrip(id);
-			expect(res.status, await res.clone().text()).toBe(201);
-			const v2 = await storedDocument(cp, id, 2);
-			expect(paramsOf(v2, "entry")[0]?.secret_ref).toBe("main-key");
-			expect(paramsOf(v2, "sub")[0]?.secret_ref).toBe("sub-key");
-		});
-
-		it("恢复历史版本：追加的新版本带着那个版本的引用", async () => {
-			const id = await scenario([
-				{ name: "token", type: "string", secret: true, secret_ref: "token-default" },
-			]);
-			await api.setSecret("token-v2", "test-secret-v2");
-			await saveOn(
-				id,
-				1,
-				presetScenario([{ name: "token", type: "string", secret: true, secret_ref: "token-v2" }]),
-			);
-			const res = await api.postEmpty(`/orchestrations/${id}/versions/1/restore`);
-			expect(res.status).toBe(201);
-			expect(paramsOf(await storedDocument(cp, id, 3))[0]?.secret_ref).toBe("token-default");
-		});
-
-		it("编辑起点过期：照常报版本冲突，不保存", async () => {
-			const id = await scenario();
-			const { number, document } = await head(id);
-			await roundTrip(id, (d) => {
-				d.default_agent = "agent-b";
-			});
-			const res = await saveOn(id, number, document);
-			expect(res.status).toBe(409);
-			expect((await errorOf(res)).code).toBe("version_conflict");
-			expect(await headVersionOf(id)).toBe(2);
-		});
-
-		it("参数改了名：引用跟着参数存下来，还是密钥名", async () => {
-			const id = await scenario();
-			const res = await roundTrip(id, (document) => {
-				paramAt(document, 0).name = "access_token";
-			});
-			expect(res.status, await res.clone().text()).toBe(201);
-			expect(paramsOf(await storedDocument(cp, id, 2))[0]).toMatchObject({
-				name: "access_token",
-				secret_ref: "token-default",
-			});
-		});
-
-		it("参数删了再加回来：加回来的参数不写引用就是一个新参数，没有默认值", async () => {
-			const id = await scenario();
-			const removed = await roundTrip(id, withoutFirstParam);
-			expect(removed.status).toBe(201);
-			const again = await roundTrip(id, (document) => {
-				const entry = document.nodes[0];
-				if (entry?.kind === "entry") {
-					entry.params = [
-						{ name: "token", type: "string", required: false, secret: true },
-						...entry.params,
-					];
-				}
-			});
-			expect(again.status).toBe(201);
-			const added = paramsOf(await storedDocument(cp, id, 3))[0];
-			expect(added).not.toHaveProperty("default");
-			expect(added).not.toHaveProperty("secret_ref");
-		});
-
-		it("secret 参数写了 default：400 secret_param_default，details 指出是哪个参数，响应里没有写进去的值，不产生版本", async () => {
-			const id = await api.createOrchestration("写了默认值");
-			const res = await saveOn(
-				id,
-				0,
-				presetScenario([
-					{ name: "token", type: "string", secret: true, default: SECRET },
-					{ name: "pin", type: "number", secret: true, default: PIN },
-					{ name: "region", type: "string", default: "cn-east" },
-				]),
-			);
-			await expectRefused(
-				res,
-				[
-					{ node_id: "entry", param: "token", reason: "secret_default" },
-					{ node_id: "entry", param: "pin", reason: "secret_default" },
-				],
-				0,
-				id,
-			);
-		});
-
-		it("读出来的文档里，secret 参数改成写 default（有引用也一样）：400，不保存", async () => {
-			const id = await scenario();
-			const res = await roundTrip(id, (document) => {
-				paramAt(document, 0).default = SECRET;
-			});
-			await expectRefused(
-				res,
-				[{ node_id: "entry", param: "token", reason: "secret_default" }],
-				1,
-				id,
-			);
-		});
-
-		it("子流程入口节点的 secret 参数写 default 同样是 400，details 里是子流程入口节点", async () => {
-			const id = await api.createOrchestration("子流程写了默认值");
-			const res = await saveOn(
-				id,
-				0,
-				orchestration(
-					[
-						[{ id: "entry", kind: "entry", params: [] }, spawn("s")],
-						[
-							{
-								id: "sub",
-								kind: "subflow_entry",
-								name: "inner",
-								params: [param("key", { secret: true, default: SECRET })],
-							},
-							echo("e", { key: "${{ params.key }}" }),
-						],
-					],
-					[["s", "sub"]],
-				),
-			);
-			await expectRefused(res, [{ node_id: "sub", param: "key", reason: "secret_default" }], 0, id);
-		});
-
-		it("占位符碰撞：普通参数的默认值可以是 ******；secret 参数的默认值写 ****** 也是 secret_default，不是什么特殊值", async () => {
-			const plain = await scenario([{ name: "mask", type: "string", default: MASK }]);
-			expect(paramsOf((await head(plain)).document)[0]?.default).toBe(MASK);
-			expect((await roundTrip(plain)).status).toBe(201);
-			expect(paramsOf(await storedDocument(cp, plain, 2))[0]?.default).toBe(MASK);
-
-			const fresh = await api.createOrchestration("secret 参数写掩码");
-			const res = await saveOn(
-				fresh,
-				0,
-				presetScenario([{ name: "token", type: "string", secret: true, default: MASK }]),
-			);
-			await expectRefused(
-				res,
-				[{ node_id: "entry", param: "token", reason: "secret_default" }],
-				0,
-				fresh,
-			);
-		});
-
-		it("检查接口和保存一样：secret 参数写了 default 是 400，不产生版本", async () => {
-			const id = await scenario();
-			const { number, document } = await head(id);
-			const bad = structuredClone(document);
-			paramAt(bad, 0).default = SECRET;
-			const res = await api.post(`/orchestrations/${id}/check`, {
-				base_version: number,
-				document: bad,
-			});
-			await expectRefused(
-				res,
-				[{ node_id: "entry", param: "token", reason: "secret_default" }],
-				1,
-				id,
-			);
-		});
-
-		it("从 secret 改成普通参数、引用还在：400 ref_not_secret，不保存", async () => {
-			const id = await scenario();
-			const res = await roundTrip(id, (document) => {
-				paramAt(document, 0).secret = false;
-			});
-			await expectRefused(
-				res,
-				[{ node_id: "entry", param: "token", reason: "ref_not_secret" }],
-				1,
-				id,
-			);
-		});
-
-		it("从 secret 改成普通参数：去掉引用，写一个普通的默认值或者不写，都可以；密钥的值不会被带过去", async () => {
-			const id = await scenario();
-			const given = await roundTrip(id, (document) => {
-				const token = paramAt(document, 0);
-				token.secret = false;
-				delete token.secret_ref;
-				token.default = "test-plain-new";
-			});
-			expect(given.status, await given.clone().text()).toBe(201);
-			const removed = await roundTrip(id, (document) => {
-				delete paramAt(document, 0).default;
-			});
-			expect(removed.status).toBe(201);
-			const v2 = await storedDocument(cp, id, 2);
-			expect(paramsOf(v2)[0]).toMatchObject({ secret: false, default: "test-plain-new" });
-			expect(paramsOf(v2)[0]).not.toHaveProperty("secret_ref");
-			const v3 = await storedDocument(cp, id, 3);
-			expect(paramsOf(v3)[0]).not.toHaveProperty("default");
-			expectNoRaw("版本", JSON.stringify([v2, v3]));
-		});
-
-		it("从普通参数改成 secret：原来明文的默认值不能留在版本里，400 secret_default；改成引用密钥之后可以保存", async () => {
-			const id = await scenario([{ name: "token", type: "string", default: "test-plain-value" }]);
-			const refused = await roundTrip(id, (document) => {
-				paramAt(document, 0).secret = true;
-			});
-			await expectRefused(
-				refused,
-				[{ node_id: "entry", param: "token", reason: "secret_default" }],
-				1,
-				id,
-			);
-			const ok = await roundTrip(id, (document) => {
-				const token = paramAt(document, 0);
-				token.secret = true;
-				delete token.default;
-				token.secret_ref = "token-default";
-			});
-			expect(ok.status, await ok.clone().text()).toBe(201);
-			expect(paramsOf(await storedDocument(cp, id, 2))[0]).toMatchObject({
-				secret: true,
-				secret_ref: "token-default",
-			});
-		});
-
-		it("普通参数写了 secret_ref、密钥名不合规则：400 ref_not_secret、ref_invalid_name，不保存", async () => {
-			const id = await api.createOrchestration("引用写法不对");
-			const res = await saveOn(
-				id,
-				0,
-				presetScenario([
-					{ name: "plain", type: "string", secret_ref: "token-default" },
-					{ name: "bad", type: "string", secret: true, secret_ref: "bad name!" },
-				]),
-			);
-			await expectRefused(
-				res,
-				[
-					{ node_id: "entry", param: "plain", reason: "ref_not_secret" },
-					{ node_id: "entry", param: "bad", reason: "ref_invalid_name" },
-				],
-				0,
-				id,
-			);
-		});
-
-		it("改了类型、引用还在：保存成功（引用的密钥的值是否符合类型，在预检和触发时按密钥的值检查）", async () => {
-			const id = await scenario();
-			const res = await roundTrip(id, (document) => {
-				paramAt(document, 0).type = "number";
-			});
-			expect(res.status, await res.clone().text()).toBe(201);
-			expect(paramsOf(await storedDocument(cp, id, 2))[0]).toMatchObject({
-				type: "number",
-				secret_ref: "token-default",
-			});
-			const preflight = runsApi.preflight.response.parse(
-				await api.getJson(`/orchestrations/${id}/preflight`),
-			);
-			expectNoRaw("预检", JSON.stringify(preflight));
-			const triggered = await api.trigger(id);
-			const text = await triggered.text();
-			expect(triggered.status, text).toBe(400);
-			expect(text).toContain("token");
-			expectNoRaw("触发", text);
-		});
-	});
-
-	describe("复制场景", () => {
-		controlPlanePerTest();
-
-		it("默认值引用跟着复制：副本的第 1 版和原来逐项相同，读副本也是密钥名；触发副本，节点收到密钥的值", async () => {
-			const id = await scenario();
-			const res = await api.post(`/orchestrations/${id}/copy`, { name: "联调副本" });
-			expect(res.status).toBe(201);
-			const { id: copyId } = (await res.json()) as { id: string };
-			expect(paramsOf(await storedDocument(cp, copyId, 1))).toEqual(
-				paramsOf(await storedDocument(cp, id, 1)),
-			);
-			expect(paramsOf((await head(copyId)).document)).toEqual(REFS);
-			const agent = await connect();
-			await api.triggerOk(copyId);
-			expect((await agent.nextAssign()).inputs).toMatchObject({ token: SECRET });
-		});
-	});
-
-	describe("保存时的警告", () => {
-		sharedControlPlane();
-
-		it("默认值引用的密钥项目里没有：警告 secret_ref_unknown 指着入口节点和参数，说明里有密钥名，仍然保存；引用的密钥有的不警告", async () => {
-			const id = await api.createOrchestration("警告");
-			const res = await saveOn(
-				id,
-				0,
-				presetScenario([
-					{ name: "token", type: "string", secret: true, secret_ref: "not-set-yet" },
-					{ name: "pin", type: "number", secret: true, secret_ref: "pin-default" },
-					{ name: "region", type: "string", default: "cn-east" },
-				]),
-			);
-			expect(res.status, await res.clone().text()).toBe(201);
-			const { warnings } = orchestrationsApi.saveVersion.response.parse(await res.json());
-			const found = warnings.filter((w) => w.code === "secret_ref_unknown");
-			expect(found).toHaveLength(1);
-			expect(found[0]).toMatchObject({ node_id: "entry", input: "token" });
-			expect(found[0]?.message).toContain("not-set-yet");
-			expect(warnings.some((w) => w.code === "secret_param_default")).toBe(false);
-			expectNoRaw("警告", JSON.stringify(found));
-		});
-
-		it("原样保存沿用下来的引用也提示（密钥还没有）；密钥设好之后不再提示", async () => {
-			const id = await scenario([
-				{ name: "token", type: "string", secret: true, secret_ref: "set-later" },
-			]);
-			const kept = await roundTrip(id);
-			const keptWarnings = orchestrationsApi.saveVersion.response.parse(await kept.json()).warnings;
-			expect(keptWarnings.some((w) => w.code === "secret_ref_unknown")).toBe(true);
-			await api.setSecret("set-later", SECRET);
-			const after = await roundTrip(id);
-			const afterWarnings = orchestrationsApi.saveVersion.response.parse(
-				await after.json(),
-			).warnings;
-			expect(afterWarnings.some((w) => w.code === "secret_ref_unknown")).toBe(false);
 		});
 	});
 });

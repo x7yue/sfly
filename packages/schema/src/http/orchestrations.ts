@@ -268,7 +268,7 @@ export const DocumentWarningView = z.object({
 	code: z.string(),
 	message: z.string(),
 	node_id: z.string().optional(),
-	/** 警告所指的字段：包节点的输入、子流程参数、入口参数（`secret_param_default` 是参数名）、节点配置的字段。 */
+	/** 警告所指的字段：包节点的输入、子流程参数、入口参数（`secret_ref_unknown` 是参数名）、节点配置的字段。 */
 	input: z.string().optional(),
 	annotation_id: z.string().optional(),
 	/**
@@ -330,7 +330,7 @@ const withChanges = <T extends z.ZodRawShape>(ref: z.ZodObject<T>) =>
 /**
  * 两份场景文档的差异（@sfly/orchestration 的 diffDocuments，前端的版本对比用的是同一个函数）：只列出差异，不做合并。
  * 节点、注释框按 ID 对应，连线按（起点、终点、种类）对应。`moved` 是两边都有、只是位置变了的节点。
- * secret 参数的默认值两边都是占位符，它的值变了看不出来。
+ * secret 参数只有 `secret_ref`（密钥名），没有 `default`，读取不打码；它引用的密钥换了，差异里是 `params.<参数>.secret_ref`。
  */
 export const DocumentDiffView = z.object({
 	/** 场景级设置：默认 Agent（`default_agent`）、锁定的节点包版本（`packages.<包名>`）。 */
@@ -519,7 +519,7 @@ export const orchestrationsApi = {
 		params: IdParams,
 		response: OrchestrationView,
 	}),
-	/** 编辑起点：最新版本的内容（secret 参数的默认值是占位符，见文件开头）。 */
+	/** 编辑起点：最新版本的内容（secret 参数的默认值是 `secret_ref`，读取不打码，见文件开头）。 */
 	head: endpoint({
 		method: "GET",
 		path: "/orchestrations/:id/head",
@@ -583,7 +583,7 @@ export const orchestrationsApi = {
 	 *   给了 `base_version` 而它不是最新版本时 409 `version_conflict`。没有给 `base_version` 时对照最新版本检查，不报冲突。
 	 * - 200 时 `warnings` 和保存的响应里的 `warnings` 相同（静态检查、会失效的运行预设、引用了不存在的项目密钥），
 	 *   每条多一个 `existing`：改动之前就有（见 CheckedWarningView）。
-	 * - `diff` 是最新版本（还没有版本时是初始文档）到「保存之后的文档」（占位符换回原值、补好坐标）的差异。
+	 * - `diff` 是最新版本（还没有版本时是初始文档）到「保存之后的文档」（补好坐标）的差异。
 	 *
 	 * 用 POST 是因为请求体是一整份文档；它是只读的。
 	 */
@@ -720,7 +720,7 @@ export const orchestrationsApi = {
 			versions: z.array(VersionSummaryView),
 		}),
 	}),
-	/** 某个版本的完整内容（版本不可变；secret 参数的默认值是占位符，见文件开头）。 */
+	/** 某个版本的完整内容（版本不可变；secret 参数的默认值是 `secret_ref`，读取不打码，见文件开头）。 */
 	version: endpoint({
 		method: "GET",
 		path: "/orchestrations/:id/versions/:number",
@@ -828,10 +828,11 @@ export const orchestrationsApi = {
 		}),
 	}),
 	/**
-	 * 复制场景并取新名字：说明、运行通知设置、运行预设（包括 secret 的值）和关注项（包括已经失效的）一起复制，
+	 * 复制场景并取新名字：说明、运行通知设置、运行预设（值和对项目密钥的引用）和关注项（包括已经失效的）一起复制，
 	 * 源场景最新版本的内容作为第 1 版。有关注项时，副本的关注项最后修改记为复制的人，说明写「复制自「源场景名」」。
 	 * 联调副本也走这个接口。第 1 版是原样复制，不过保存时的检查（升级前保存的版本里超限的超时、排队超时照样复制，#576），
 	 * 响应的 `warnings` 是第 1 版的警告，和保存、恢复版本的响应同一套。会话令牌复制出来的副本属于这个会话（#495），和新建的一样。
+	 * 运行预设引用的项目密钥在复制的同时被删掉时整个不复制：409 `secret_not_found`，details 是 `{ secrets }`（密钥名），重新复制即可。
 	 */
 	copy: endpoint({
 		method: "POST",

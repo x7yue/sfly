@@ -129,6 +129,26 @@ export async function secretNamesIn(db: Db | Tx, project: ProjectId): Promise<Se
 	return new Set(rows.map((row) => row.name));
 }
 
+/**
+ * 在调用方的事务里给这几个密钥行加共享锁，返回项目里没有的名字。写下引用的事务（保存、复制运行预设，复制场景）都先调它：
+ * 删除密钥先给这一行加排他锁、再看引用（{@link ProjectSecrets.delete}），所以两边总有一个等另一个提交——
+ * 引用先锁到，删除等它提交之后看得到这条引用，返回 409；删除先锁到，这里等它提交之后读不到这一行，写引用的一方就不写。
+ */
+export async function lockSecrets(
+	tx: Tx,
+	project: ProjectId,
+	names: readonly string[],
+): Promise<string[]> {
+	if (names.length === 0) return [];
+	const rows = await tx
+		.select({ name: projectSecrets.name })
+		.from(projectSecrets)
+		.where(and(eq(projectSecrets.projectId, project), inArray(projectSecrets.name, [...names])))
+		.for("share");
+	const found = new Set(rows.map((row) => row.name));
+	return [...new Set(names)].filter((name) => !found.has(name));
+}
+
 export class ProjectSecrets {
 	readonly #key: Buffer;
 
@@ -225,19 +245,9 @@ export class ProjectSecrets {
 		);
 	}
 
-	/**
-	 * 这几个名字里，项目里没有的。在调用方的事务里读，给有的那几行加共享锁：保存运行预设的事务用它检查引用，删除密钥（排他锁）
-	 * 要等这个事务结束，之后再看引用就看得到它写下的引用。
-	 */
-	async missing(tx: Tx, project: ProjectId, names: readonly string[]): Promise<string[]> {
-		if (names.length === 0) return [];
-		const rows = await tx
-			.select({ name: projectSecrets.name })
-			.from(projectSecrets)
-			.where(and(eq(projectSecrets.projectId, project), inArray(projectSecrets.name, [...names])))
-			.for("share");
-		const found = new Set(rows.map((row) => row.name));
-		return [...new Set(names)].filter((name) => !found.has(name));
+	/** 这几个名字里项目里没有的，有的加共享锁（{@link lockSecrets}）。保存运行预设时检查引用用。 */
+	missing(tx: Tx, project: ProjectId, names: readonly string[]): Promise<string[]> {
+		return lockSecrets(tx, project, names);
 	}
 
 	/**

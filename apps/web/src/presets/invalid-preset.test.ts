@@ -24,8 +24,9 @@ const invalid: PresetView = {
 		{ name: "host", secret: false, value: "10.0.0.8" },
 		{ name: "steps", secret: false, value: "五十" },
 		{ name: "dry_run", secret: false, value: "yes" },
-		{ name: "region", secret: false, value: "cn" },
-		{ name: "zone", secret: false, value: { a: 1 } },
+		// 已不在入口参数里的参数，控制面把值打码。
+		{ name: "region", secret: true, value: "******" },
+		{ name: "zone", secret: true, value: "******" },
 	],
 	status: "invalid",
 	problems: [
@@ -88,8 +89,8 @@ describe("修复失效的运行预设", () => {
 	it("已不存在的参数单独列出（名称和保存的内容），值不符合类型的参数要求重新填写", () => {
 		const repair = repairOf(invalid, decls);
 		expect(repair.gone).toEqual([
-			{ name: "region", text: "cn" },
-			{ name: "zone", text: '{"a":1}' },
+			{ name: "region", text: "******" },
+			{ name: "zone", text: "******" },
 		]);
 		expect(repair.kept).toEqual(["region", "zone"]);
 		expect(Object.keys(repair.refill)).toEqual(["steps", "dry_run"]);

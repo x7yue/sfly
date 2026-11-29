@@ -372,8 +372,11 @@ def _create(session: Session, args: argparse.Namespace) -> None:
         except CliError as error:
             raise CliError(
                 error.code,
-                f"已新建场景「{name}」（{created['id']}），但保存第一个版本失败：{error.message}",
-                next=f"sfly scenario push <文件>（文件里的 scenario 改成 {created['id']}）",
+                f"已新建场景「{name}」（{created['id']}），但保存第一个版本失败：{error.message}\n"
+                f"照上面改好文件后，再改两个字段：scenario 改成 {created['id']}，"
+                "base_version 改成 0（新场景还没有版本；文件里没有 base_version 就加上），"
+                "然后保存第一个版本",
+                next="sfly scenario push <文件>",
             ) from None
     warnings = saved["warnings"] if saved else []
     head_version = saved["number"] if saved else created["head_version"]

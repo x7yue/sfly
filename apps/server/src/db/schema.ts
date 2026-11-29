@@ -304,16 +304,9 @@ export const runPresets = pgTable(
 		name: text("name").notNull(),
 		description: text("description").notNull().default(""),
 		values: jsonb("values").$type<Record<string, unknown>>().notNull(),
-		/**
-		 * 引用项目密钥的预设参数（#503，ADR 0034）：参数名 → 密钥名。预设里不存 secret 的值，按 secret 对待的参数只能引用密钥。
-		 * 为空（null）是升级之前的行：还没把存下的 secret 值搬成项目密钥（`secrets/preset-secret-move.ts`，启动时做完，之后不再有 null；
-		 * 下一次升级加上 not null）。迁移先加列、再设默认值，所以只有升级之前的行是 null。读它用 `presetRefs`。
-		 */
+		/** 引用项目密钥的参数 → 密钥名（ADR 0034）；null 是升级前还没搬的行（`secrets/preset-secret-move.ts`），读它用 `presetRefs`。 */
 		secretRefs: jsonb("secret_refs").$type<Record<string, string>>().default({}),
-		/**
-		 * 升级之前预设里值存下时是 secret 的参数名（#893，ADR 0033）。只给启动时的搬迁用（哪些值要搬成项目密钥），搬完清空；
-		 * 下一次升级删掉这一列。
-		 */
+		/** 升级前值存下时是 secret 的参数名（ADR 0033）：只给启动时的搬迁用，搬完清空，下一次升级删掉。 */
 		secretParams: text("secret_params").array().notNull().default([]),
 		createdAt: timestamptz("created_at").notNull(),
 		updatedAt: timestamptz("updated_at").notNull(),
