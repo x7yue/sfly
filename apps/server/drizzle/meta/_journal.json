@@ -428,6 +428,20 @@
       "when": 1795959741487,
       "tag": "0061_agents_per_project",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1795963392887,
+      "tag": "0062_feishu_webhook_sealed",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1795967805777,
+      "tag": "0063_history_releases",
+      "breakpoints": true
     }
   ]
 }
