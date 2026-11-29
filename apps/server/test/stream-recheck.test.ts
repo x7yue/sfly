@@ -1,6 +1,7 @@
 // 打开着的事件流定期重新检查凭据（src/sse/stream-recheck.ts）的一处竞态（#596）：重新检查先拿「现在打开着的流」的凭据去查库，
 // 查询是异步的，等它回来的这段时间里新打开的流（凭据不在这次查的名单里）不能被当成「凭据已失效」关掉。
 // 不起 HTTP 服务、不连数据库：流和存储都是假的，查询的结果由测试放行，竞态的时机由测试定。
+import { httpContract } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import { type AccessStore, membershipKey } from "../src/auth/access-store.js";
 import type { ProjectId } from "../src/projects/project-id.js";
@@ -146,7 +147,7 @@ describe("重新检查打开着的流的凭据", () => {
 		expect(sse.closedNames).toContain("查询期间打开的，登录已经失效");
 	});
 
-	it("移出项目（直接改库）：他在这个项目里的流关掉，别的项目里的、别人的、公共项目的不动；查询期间新打开的不误关（#499）", async () => {
+	it("移出项目（直接改库）：他在这个项目里的流关掉（公共项目也一样），别的项目里的、别人的不动；查询期间新打开的不误关（#499）", async () => {
 		const sse = new FakeSse();
 		const { store, memberQueries, release } = gatedStore();
 		sse.open("移出的项目里", { userId: "u1", loginId: "l1", project: "p" as ProjectId });
@@ -156,11 +157,20 @@ describe("重新检查打开着的流的凭据", () => {
 		sse.open("项目令牌（没有用户）", { tokenId: "t3", project: "p" as ProjectId });
 		const checking = run(sse, store);
 		await settle();
-		expect(memberQueries).toEqual([["p/u1", "q/u1", "p/u2"]]);
+		// 公共项目不整个豁免：不要求是成员的读只有节点包，事件流里没有节点包的流（下一条用例），会话、运行的流要是成员。
+		expect(memberQueries).toEqual([["p/u1", "q/u1", "p/u2", "public/u1"]]);
 		sse.open("查询期间打开的", { userId: "u3", loginId: "l3", project: "p" as ProjectId });
 		release({ loginIds: ["l1", "l3"], tokenIds: ["t2", "t3"], members: ["q/u1", "p/u2"] });
-		expect(await checking).toBe(1);
-		expect(sse.closedNames).toEqual(["移出的项目里"]);
+		expect(await checking).toBe(2);
+		expect(sse.closedNames).toEqual(["移出的项目里", "公共项目"]);
+	});
+
+	it("事件流里没有节点包的流：不要求是成员的读（公共项目的节点包）不会落在事件流上，所以成员的复查对每条流都做", () => {
+		const streams = httpContract.filter((def) => "kind" in def && def.kind === "stream");
+		expect(streams.length).toBeGreaterThan(0);
+		expect(streams.filter((def) => def.resource.kind === "package").map((def) => def.path)).toEqual(
+			[],
+		);
 	});
 
 	it("没有带凭据的流：不查库", async () => {

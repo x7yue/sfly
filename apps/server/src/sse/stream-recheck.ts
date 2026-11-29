@@ -9,7 +9,7 @@
 // 公共项目里的会话、运行的流和别的项目一样要是成员。
 import { type AccessStore, membershipKey } from "../auth/access-store.js";
 import type { Clock } from "../clock.js";
-import { type ProjectId, PUBLIC_PROJECT } from "../projects/project-id.js";
+import type { ProjectId } from "../projects/project-id.js";
 import type { Sse, StreamIdentity } from "./sse.js";
 
 /** 多久重新检查一次，默认 30 秒：文档里写「最迟这么久之后流被关」，所以不超过 60 秒。 */

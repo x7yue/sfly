@@ -133,4 +133,31 @@ describe("移出项目立即生效，含已经打开的事件流", () => {
 		expect(carol.ended).toBe(false);
 		carol.close();
 	});
+	it("公共项目不整个豁免：公共项目里会话的流，用户被移出（直接改库）后同样在间隔内关掉；平台管理员不是成员也照常开着", async () => {
+		const { store, ids } = await setup({ streamRecheckMs: 100 });
+		await store.member("public", ids.bob as string, "editor");
+		const session = await store.session(ids.bob as string, "public");
+		const rootId = await store.user("root", { admin: true });
+		const open = async (headers: Headers) => {
+			const stream = await SseClient.open(
+				cp as TestControlPlane,
+				`/sessions/${session}/events`,
+				headers,
+			);
+			await stream.next("time");
+			return stream;
+		};
+		const bob = await open(bearer(await store.personalToken(ids.bob as string)));
+		const root = await open(bearer(await store.personalToken(rootId)));
+		const db = new pg.Client({ connectionString: (cp as TestControlPlane).database.url });
+		await db.connect();
+		await db.query("delete from project_members where project_id = 'public' and user_id = $1", [
+			ids.bob,
+		]);
+		await db.end();
+		await waitEnded(bob);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(root.ended).toBe(false);
+		root.close();
+	});
 });
