@@ -246,12 +246,12 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 			[runId],
 		);
 		await agent.disconnect();
-		// 升级：停机期间执行迁移 0061 的 SQL（测试库已经按全部迁移建好，这里单独再执行一遍它，等于从 0058 升级上来）。
-		const upgrade = await readFile(join(defaultMigrationsDir, "0061_history_releases.sql"), "utf8");
+		// 升级：停机期间执行迁移 0063 的 SQL（测试库已经按全部迁移建好，这里单独再执行一遍它，等于从 0058 升级上来）。
+		const upgrade = await readFile(join(defaultMigrationsDir, "0063_history_releases.sql"), "utf8");
 		await cp.restart(async () => {
 			await query(upgrade);
 		});
-		// 升级（0061）撤回了这些标记：Agent 还没重连，不知道它交没交还，不迁移。
+		// 升级（0063）撤回了这些标记：Agent 还没重连，不知道它交没交还，不迁移。
 		await cp.current.historyRuns.sweep();
 		expect(await masked(runId)).toBe(false);
 		// Agent 重连，Hello 里没有这些尝试：记下离手，下一轮迁移。
@@ -271,7 +271,7 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 	it("撤回的「已离手」只影响迁移的时机：不占 Agent 的槽位、不挡派发、不重发取消；进度里写明在等哪台 Agent", async () => {
 		await start(2);
 		const { runId } = await finishedHistoryRun(api, agent);
-		// 0061 撤回之后的样子：两次尝试都还没记下离手（Agent 没重连、结果也没再 Ack）。
+		// 0063 撤回之后的样子：两次尝试都还没记下离手（Agent 没重连、结果也没再 Ack）。
 		await query(
 			"update tasks set released_at = null where run_id = $1 and lease_expires_at is not null",
 			[runId],

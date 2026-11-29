@@ -3,16 +3,15 @@
 // 都用这里的判断：控制面自己的任务记录里，这台 Agent 上准备中、执行中的任务各用着哪个版本，不靠 Agent 上报。
 import { nodeNameWithId } from "@sfly/orchestration";
 import { sql } from "drizzle-orm";
+import type { AgentRef } from "../agents/agent-ref.js";
 import type { Db, Tx } from "../db/database.js";
 import { ON_AGENT, packageVersionConflicts } from "../db/schema.js";
-import type { ProjectId } from "../projects/project-id.js";
 import type { PackageNode } from "./chain.js";
 
 /** 一台 Agent 上正在用某个节点包的一个版本的运行（准备中、执行中的任务所属的）。 */
 export interface VersionInUse {
 	version: string;
 	runId: string;
-	projectId: ProjectId;
 	scenario: string;
 	runStartedAt: Date;
 }
@@ -27,20 +26,19 @@ const LISTED_RUNS = 3;
  */
 export async function otherVersionsInUse(
 	db: Db | Tx,
-	agentName: string,
+	agent: AgentRef,
 	pkg: string,
 	version: string,
 ): Promise<VersionInUse[]> {
 	const rows = await db.execute<{
 		version: string;
 		run_id: string;
-		project_id: string;
 		scenario: string;
 		run_started_at: Date | string;
 	}>(sql`
 		select distinct on (t.run_id)
 			v.document -> 'packages' ->> n.package as version,
-			t.run_id, r.project_id, o.name as scenario, r.started_at as run_started_at
+			t.run_id, o.name as scenario, r.started_at as run_started_at
 		from tasks t
 		join runs r on r.id = t.run_id
 		join orchestrations o on o.id = r.orchestration_id
@@ -51,7 +49,7 @@ export async function otherVersionsInUse(
 				jsonb_build_object('id', t.node_id)
 			) #>> '{}' as package
 		) n
-		where t.agent_name = ${agentName}
+		where t.project_id = ${agent.project} and t.agent_name = ${agent.name}
 			and t.status in (${sql.join(
 				ON_AGENT.map((s) => sql`${s}`),
 				sql`, `,
@@ -64,7 +62,6 @@ export async function otherVersionsInUse(
 		.map((r) => ({
 			version: r.version,
 			runId: r.run_id,
-			projectId: r.project_id as ProjectId,
 			scenario: r.scenario,
 			runStartedAt: new Date(r.run_started_at),
 		}))
@@ -82,22 +79,18 @@ export function ranFor(ms: number): string {
 
 /**
  * 不能用这个版本的说明：哪个节点、哪台 Agent、正在用的是哪个版本、属于哪次运行（链接和它已经跑了多久），以及下一步。
- * 读者所在的项目（`project`）之外的运行只说是别的项目里的，不给场景名和链接。
+ * 这台 Agent（项目 + 名字，#502）上的运行都在读者的项目里。
  */
 export function versionInUseMessage(
 	node: PackageNode,
 	version: string,
 	agent: string,
 	inUse: readonly VersionInUse[],
-	context: { project: ProjectId; now: Date; runLink: (runId: string) => string },
+	context: { now: Date; runLink: (runId: string) => string },
 ): string {
 	const runs = inUse.slice(0, LISTED_RUNS).map((r) => {
 		const elapsed = ranFor(context.now.getTime() - r.runStartedAt.getTime());
-		const what =
-			r.projectId === context.project
-				? `场景「${r.scenario}」的运行 ${context.runLink(r.runId)}，${elapsed}`
-				: `别的项目里的一个运行，${elapsed}`;
-		return `${node.package}@${r.version}（${what}）`;
+		return `${node.package}@${r.version}（场景「${r.scenario}」的运行 ${context.runLink(r.runId)}，${elapsed}）`;
 	});
 	const more = inUse.length > LISTED_RUNS ? ` 等 ${inUse.length} 个运行` : "";
 	return `节点 ${nodeNameWithId(node)} 用的是 ${node.package}@${version}，但它派发到的 Agent ${agent} 上正在执行 ${runs.join("、")}${more}：同一台 Agent 上一个节点包只能装一个版本，装上 ${version} 会换掉正在执行的代码。等那次运行结束再触发，或者把这个节点换到另一台 Agent`;

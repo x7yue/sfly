@@ -2190,16 +2190,6 @@
                     ]
                   }
                 },
-                "other_project_running": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "other_project_queued": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
                 "version_mismatch": {
                   "type": "boolean"
                 },
@@ -2365,8 +2355,6 @@
                 "dev_packages",
                 "running_tasks",
                 "queued_tasks",
-                "other_project_running",
-                "other_project_queued",
                 "version_mismatch",
                 "update",
                 "clock_offset",
@@ -3941,11 +3929,6 @@
                                     "started_at"
                                   ]
                                 }
-                              },
-                              "other_project_holders": {
-                                "type": "integer",
-                                "minimum": -9007199254740991,
-                                "maximum": 9007199254740991
                               }
                             },
                             "required": [
@@ -3955,8 +3938,7 @@
                               "since",
                               "expires_at",
                               "slots",
-                              "holders",
-                              "other_project_holders"
+                              "holders"
                             ]
                           },
                           {
@@ -20811,11 +20793,6 @@
                                           "started_at"
                                         ]
                                       }
-                                    },
-                                    "other_project_holders": {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": [
@@ -20825,8 +20802,7 @@
                                     "since",
                                     "expires_at",
                                     "slots",
-                                    "holders",
-                                    "other_project_holders"
+                                    "holders"
                                   ]
                                 },
                                 {
@@ -21783,11 +21759,6 @@
                                           "started_at"
                                         ]
                                       }
-                                    },
-                                    "other_project_holders": {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": [
@@ -21797,8 +21768,7 @@
                                     "since",
                                     "expires_at",
                                     "slots",
-                                    "holders",
-                                    "other_project_holders"
+                                    "holders"
                                   ]
                                 },
                                 {
@@ -22685,11 +22655,6 @@
                                           "started_at"
                                         ]
                                       }
-                                    },
-                                    "other_project_holders": {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": [
@@ -22699,8 +22664,7 @@
                                     "since",
                                     "expires_at",
                                     "slots",
-                                    "holders",
-                                    "other_project_holders"
+                                    "holders"
                                   ]
                                 },
                                 {
@@ -23585,11 +23549,6 @@
                                             "started_at"
                                           ]
                                         }
-                                      },
-                                      "other_project_holders": {
-                                        "type": "integer",
-                                        "minimum": -9007199254740991,
-                                        "maximum": 9007199254740991
                                       }
                                     },
                                     "required": [
@@ -23599,8 +23558,7 @@
                                       "since",
                                       "expires_at",
                                       "slots",
-                                      "holders",
-                                      "other_project_holders"
+                                      "holders"
                                     ]
                                   },
                                   {

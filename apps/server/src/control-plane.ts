@@ -48,6 +48,7 @@ import { FeishuBots } from "./feishu/feishu-bots.js";
 import { FeishuClient } from "./feishu/feishu-client.js";
 import { FeishuDelivery } from "./feishu/feishu-delivery.js";
 import { TaskNotifications } from "./feishu/task-notifications.js";
+import { sealWebhookUrls } from "./feishu/webhook-vault.js";
 import { startAgentGateway } from "./gateway/agent-gateway.js";
 import { SourceLogLimit } from "./gateway/source-log-limit.js";
 import { buildHttpApi } from "./http/api.js";
@@ -210,7 +211,7 @@ export interface ControlPlaneOptions {
 	/** 多久重新读一次能力端口票据的钥匙（#504），默认 REFRESH_MS；测试里调小。 */
 	peerKeySweepIntervalMs?: number;
 	/**
-	 * 每台工作台的探测服务在哪（`SFLY_FIREWALL_PROBES`，#498）：「工作台的 Agent 名=主机:端口」，见 `probe-config.ts`。
+	 * 每台工作台的探测服务在哪（`SFLY_FIREWALL_PROBES`，#498）：「项目/工作台的 Agent 名=主机:端口」，见 `probe-config.ts`。
 	 * 说的是部署者的出网名单容器在哪，不是哪台 Agent 是工作台（那个只在库里）。
 	 */
 	workbenchProbes?: string;
@@ -328,11 +329,13 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	let runSecrets: RunSecrets;
 	let projectSecrets: ProjectSecrets;
 	let peerTickets: PeerTickets;
+	let vaultKey: Buffer;
 	try {
 		await database.migrate();
 		// 钥匙文件对不上就拒绝启动：放在迁移之后、任何别的写库（共享令牌、引擎恢复）之前，失败的启动不改动运行和任务。
 		await mkdir(options.dataDir, { recursive: true });
 		const vault = await openVaultKey(options.dataDir, database.db);
+		vaultKey = vault;
 		// 迁移 packages_per_project 之后节点包归档按项目分路径（#502）：在钥匙核对之后（数据库和数据目录确认是一套）才动文件；
 		// 搬不成的让启动失败，不带着找不到归档的版本运行。
 		const archives = await moveArchivesToProjectLayout(database.db, options.dataDir);
@@ -341,7 +344,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		for (const line of archives.cleanup) if (logger) printWarning(`sfly: ${line}`);
 		runSecrets = new RunSecrets(new RunVaults(vault));
 		projectSecrets = new ProjectSecrets({ db: database.db, clock, key: vault });
-		// 升级时把运行预设里存的 secret 值、场景版本里 secret 参数的默认值搬成项目密钥（#503），做完才开始服务。日志里只有数量。
+		// 升级时把运行预设里存的 secret 值、场景版本里 secret 参数的默认值搬成项目密钥，飞书 Webhook 地址改成加密存放（#503），
+		// 做完才开始服务。日志里只有数量。
 		const moved = await movePresetSecrets(database.db, projectSecrets);
 		if (moved.presets > 0 && logger) {
 			printInfo(
@@ -353,6 +357,11 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			printInfo(
 				`sfly: 升级时改写了 ${rewritten.scenarios} 个场景的 ${rewritten.versions} 个版本，把 ${rewritten.values} 个 secret 默认值搬成了项目密钥（#503）`,
 			);
+		}
+		// 飞书机器人的 Webhook 地址搬成密文（#503）。
+		const sealedBots = await sealWebhookUrls(database.db, vault);
+		if (sealedBots > 0 && logger) {
+			printInfo(`sfly: 升级时把 ${sealedBots} 个飞书机器人的 Webhook 地址改成了加密存放（#503）`);
 		}
 		if (logger) {
 			for (const { scenario, version } of await reservedParamVersions(database.db)) {
@@ -447,7 +456,13 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	// 控制面直接向飞书机器人的 Webhook 地址发请求（ADR 0020），不经代理。
 	const feishu = new FeishuClient();
 	const feishuError = (error: unknown) => logError("feishu delivery failed:", error);
-	const feishuBots = new FeishuBots({ db: database.db, clock, logs, onError: feishuError });
+	const feishuBots = new FeishuBots({
+		db: database.db,
+		clock,
+		key: vaultKey,
+		logs,
+		onError: feishuError,
+	});
 	const feishuDelivery = new FeishuDelivery({
 		db: database.db,
 		clock,

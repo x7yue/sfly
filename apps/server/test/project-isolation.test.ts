@@ -3,11 +3,12 @@
 // 项目乙自己调用时只看得到自己的（对照：证明上面的断言不是因为什么都查不到）。
 // 入口的签名里项目是必填参数：漏传的调用过不了类型检查（文件末尾的 `@ts-expect-error`，`pnpm typecheck` 检查）。
 
+import { randomBytes } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { agentsApi } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AgentConnectionRefused, AgentHub } from "../src/agents/agent-hub.js";
+import { AgentHub } from "../src/agents/agent-hub.js";
 import { dashboardView } from "../src/dashboard/dashboard-stats.js";
 import { setupSummary } from "../src/dashboard/setup-summary.js";
 import { type Database, openDatabase } from "../src/db/database.js";
@@ -30,6 +31,7 @@ import { Mutex } from "../src/util/mutex.js";
 import { ApiClient } from "./support/api-client.js";
 import { ManualClock } from "./support/manual-clock.js";
 import { packageArchive, packageMetadata, publishPackage } from "./support/package-archive.js";
+import { sealedWebhook } from "./support/sealed-webhook.js";
 import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 import { createTestDatabase, type TestDatabase } from "./support/test-database.js";
@@ -109,6 +111,7 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 		bots = new FeishuBots({
 			db,
 			clock,
+			key: randomBytes(32),
 			logs: { appendSystem: async () => {} },
 			onError: (error) => {
 				throw error;
@@ -316,15 +319,14 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 		).rejects.toBeInstanceOf(PackageError);
 	});
 
-	it("名字已经登记在一个项目里：别的项目的连接登记不进来（拒绝，登记不变，不改它所属的项目）；本项目的重连只更新信息", async () => {
-		await expect(hub.attach(OTHER, "agent-a", AGENT_INFO, new AsyncQueue())).rejects.toBeInstanceOf(
-			AgentConnectionRefused,
-		);
+	it("名字已经登记在一个项目里：别的项目的连接登记成那个项目里的另一台（#502），本项目的登记不变；本项目的重连只更新信息", async () => {
+		const theirs = await hub.attach(OTHER, "agent-a", AGENT_INFO, new AsyncQueue());
 		const { rows } = await database.pool.query<{ project_id: string }>(
-			"select project_id from agents where name = 'agent-a'",
+			"select project_id from agents where name = 'agent-a' order by project_id",
 		);
-		expect(rows).toEqual([{ project_id: DEFAULT_PROJECT }]);
-		await hub.attach(DEFAULT_PROJECT, "agent-a", AGENT_INFO, new AsyncQueue());
+		expect(rows.map((r) => r.project_id).sort()).toEqual([DEFAULT_PROJECT, OTHER].sort());
+		const mine = await hub.attach(DEFAULT_PROJECT, "agent-a", AGENT_INFO, new AsyncQueue());
+		expect([theirs.closed, mine.closed]).toEqual([false, false]);
 	});
 });
 
@@ -350,8 +352,12 @@ describe("默认项目的列表和按名字定位的接口看不到项目乙的�
 				[OTHER, JSON.stringify(AGENT_INFO), AT],
 			);
 			await client.query(
-				"insert into feishu_bots (name, project_id, webhook_url, created_at) values ('bot-b', $1, 'https://open.feishu.cn/hook/b', $2)",
-				[OTHER, AT],
+				"insert into feishu_bots (name, project_id, webhook_sealed, created_at) values ('bot-b', $1, $3, $2)",
+				[
+					OTHER,
+					AT,
+					await sealedWebhook(cp.dataDir, OTHER, "bot-b", "https://open.feishu.cn/hook/b"),
+				],
 			);
 			await client.query(
 				`insert into node_packages (name, version, project_id, metadata, file_path, sha256, size, published_at)

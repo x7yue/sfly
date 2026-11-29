@@ -9,6 +9,7 @@ import { isTaskOf } from "../engine/step.js";
 import { maskValue } from "../logs/secrets.js";
 import type { TaskLogs } from "../logs/task-logs.js";
 import type { ProjectId } from "../projects/project-id.js";
+import { sessionNotifyProblem } from "../sessions/session-notify.js";
 import { isUuid } from "../util/uuid.js";
 import { feishuBotGone, registeredBots } from "./bot-checks.js";
 import type { FeishuDelivery } from "./feishu-delivery.js";
@@ -39,7 +40,8 @@ const NotifyEvent = z.union([
  *
  * - 只接受任务所在 Agent 发来的（与日志相同）；
  * - 机器人必须在任务派发时下发的名单里（`tasks.referenced_feishu_bots`，「飞书机器人」类型的输入引用的机器人），
- *   并且已登记，才写进发送队列；否则在这个任务的日志里写一条 warning，不发送。
+ *   并且已登记，才写进发送队列；会话触发的运行还要机器人在会话此刻的勾选里、发起人此刻有「运行」范围（#495，
+ *   `sessionNotifyProblem`）。否则在这个任务的日志里写一条 warning，不发送。
  *
  * 请求体由控制面组装（messages.ts）：文本按文本格式组装，原始消息校验后原样发出，
  * 不合格的（不是对象、msg_type 不对、超过 20 KB）在这个任务的日志里写 warning、不发送。投递结果由投递写进这个任务的日志；
@@ -67,6 +69,7 @@ export class TaskNotifications {
 			.select({
 				runId: tasks.runId,
 				project: runs.projectId,
+				sessionId: runs.sessionId,
 				projectId: tasks.projectId,
 				agentName: tasks.agentName,
 				bots: tasks.referencedFeishuBots,
@@ -75,7 +78,11 @@ export class TaskNotifications {
 			.innerJoin(runs, eq(runs.id, tasks.runId))
 			.where(eq(tasks.id, notification.taskId));
 		if (!task || !isTaskOf(task, conn.ref)) return;
-		const problem = await this.#enqueue(notification, task.runId, task.project, task.bots);
+		const problem = await this.#enqueue(
+			notification,
+			{ id: task.runId, projectId: task.project, sessionId: task.sessionId },
+			task.bots,
+		);
 		if (problem === undefined) this.deps.delivery.wake();
 		else
 			await this.deps.logs.appendSystem(
@@ -88,10 +95,10 @@ export class TaskNotifications {
 	/** 校验并写进发送队列；不能发送时返回原因。 */
 	async #enqueue(
 		notification: Notification,
-		runId: string,
-		project: ProjectId,
+		run: { id: string; projectId: ProjectId; sessionId: string | null },
 		referenced: readonly string[],
 	): Promise<string | undefined> {
+		const { id: runId, projectId: project } = run;
 		const event = parseEvent(notification.eventJson);
 		if (!event) return "通知的内容不完整或格式不对";
 		// 发到群里的就是存下的这份：先按这次运行的 secret 值打码（#505），再按长度上限组装。准入和入队拿着运行的闸门做
@@ -111,6 +118,10 @@ export class TaskNotifications {
 				if (!(await registeredBots(tx, project, [event.bot])).has(event.bot)) {
 					return feishuBotGone(secrets.mask(event.bot));
 				}
+				// 会话触发的运行只往会话此刻勾选了的机器人发，发起人此刻还要有「运行」范围（#495）。重试里的通知是新的一次入队，
+				// 按那时的勾选判断。
+				const refused = await sessionNotifyProblem(tx, run, event.bot);
+				if (refused) return refused.message;
 				await enqueueFeishuMessage(tx, {
 					project,
 					botName: event.bot,
