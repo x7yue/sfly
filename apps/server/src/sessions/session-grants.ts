@@ -1,4 +1,9 @@
-import type { SessionGrants, SessionGrantsInput, SessionGrantsView } from "@sfly/schema";
+import {
+	SESSION_GRANTS_MAX,
+	type SessionGrants,
+	type SessionGrantsInput,
+	type SessionGrantsView,
+} from "@sfly/schema";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { SCOPE_LABELS, type Scope } from "../auth/scopes.js";
 import type { Db, Tx } from "../db/database.js";
@@ -132,6 +137,93 @@ export async function writeGrants(
 		await tx
 			.insert(sessionFeishuBots)
 			.values(grants.feishu_bots.map((botName) => ({ ...base, botName })));
+	}
+}
+
+/** 单项增减（#495）：勾上或去掉哪一类里的哪一项（场景 ID，或 Agent、机器人的名字）。 */
+export interface GrantChange {
+	kind: keyof SessionGrants;
+	item: string;
+	add: boolean;
+}
+
+/** 只有这一项的勾选（核对、检查范围时用，和整份替换走同一段代码）。 */
+export function grantsWith(kind: keyof SessionGrants, item: string): SessionGrants {
+	return { scenarios: [], agents: [], feishu_bots: [], [kind]: [item] };
+}
+
+/**
+ * 勾上这一项会不会让这一类超过上限（{@link SESSION_GRANTS_MAX}，每个会话每一类）：这一项已经勾上了不算（幂等），
+ * 没勾上而这一类已经满了才算。调用方持有会话那一行的锁（数的时候不会有别的写插进来）。
+ */
+export async function grantWouldExceedLimit(
+	tx: Tx,
+	sessionId: string,
+	change: GrantChange,
+): Promise<boolean> {
+	const [table, column] =
+		change.kind === "scenarios"
+			? ([sessionScenarios, sessionScenarios.orchestrationId] as const)
+			: change.kind === "agents"
+				? ([sessionAgents, sessionAgents.agentName] as const)
+				: ([sessionFeishuBots, sessionFeishuBots.botName] as const);
+	const rows = await tx.select({ item: column }).from(table).where(eq(table.sessionId, sessionId));
+	if (rows.some((row) => row.item === change.item)) return false;
+	return rows.length >= SESSION_GRANTS_MAX;
+}
+
+/**
+ * 勾上或去掉一项。调用方持有会话那一行的锁；勾上的那样东西已经核对过（{@link lockGrantTargets}）。已经是那样的什么都不做。
+ */
+export async function writeGrantChange(
+	tx: Tx,
+	session: { id: string; projectId: ProjectId },
+	change: GrantChange,
+): Promise<void> {
+	const base = { sessionId: session.id, projectId: session.projectId };
+	if (change.kind === "scenarios") {
+		if (change.add) {
+			await tx
+				.insert(sessionScenarios)
+				.values({ ...base, orchestrationId: change.item })
+				.onConflictDoNothing();
+		} else {
+			await tx
+				.delete(sessionScenarios)
+				.where(
+					and(
+						eq(sessionScenarios.sessionId, session.id),
+						eq(sessionScenarios.orchestrationId, change.item),
+					),
+				);
+		}
+	} else if (change.kind === "agents") {
+		if (change.add) {
+			await tx
+				.insert(sessionAgents)
+				.values({ ...base, agentName: change.item })
+				.onConflictDoNothing();
+		} else {
+			await tx
+				.delete(sessionAgents)
+				.where(
+					and(eq(sessionAgents.sessionId, session.id), eq(sessionAgents.agentName, change.item)),
+				);
+		}
+	} else if (change.add) {
+		await tx
+			.insert(sessionFeishuBots)
+			.values({ ...base, botName: change.item })
+			.onConflictDoNothing();
+	} else {
+		await tx
+			.delete(sessionFeishuBots)
+			.where(
+				and(
+					eq(sessionFeishuBots.sessionId, session.id),
+					eq(sessionFeishuBots.botName, change.item),
+				),
+			);
 	}
 }
 
