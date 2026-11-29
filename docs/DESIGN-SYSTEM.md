@@ -14,7 +14,7 @@
 | `src/styles/app.css` | 样式入口：CSS layer 顺序、Tailwind 主题映射、元素基础样式 | 新样式不要加在这里，写在组件的 Tailwind 类里 |
 | `src/components/ui/*` | shadcn/ui（base-nova，Base UI 原语）拉取后按本规范改写的基础组件 | 归我们维护，不跟随上游；内部用 `@/` 别名（CLI 生成） |
 | `src/components/*` | 应用级组件：外壳、状态、页面版式、反馈、快捷键 | 应用代码用 `#/` 别名 |
-| `src/routes/_shell/*` | 带外壳（侧边栏 + 顶栏）的页面 | 全屏页（编排画布、运行监控）放在 `src/routes/` 下、不进 `_shell` |
+| `src/routes/p/$project/_shell/*` | 项目下带外壳（侧边栏 + 顶栏）的页面（地址 `/p/<项目>/…`，#499） | 全屏页（编排画布、运行监控）放在 `src/routes/p/$project/` 下、不进 `_shell`；不属于项目的页面（文档、个人令牌）在 `src/routes/_shell/*`；`src/routes/` 下其余的是不带项目的旧地址，只做跳转 |
 | `src/lib/api.ts` | 契约调用 `callApi` / `apiQuery` | 见 §8 |
 | `src/lib/shortcuts.ts` | 快捷键注册表（纯逻辑，有单测） | 见 §7 |
 
@@ -430,7 +430,7 @@ shadcn 组件用的 `background`、`foreground`、`popover`、`muted`、`accent`
 
 ## 10. 新页面检查清单
 
-1. 路由放在 `routes/_shell/`（或全屏页放 `routes/`），写 `staticData: { crumb }`；一级页面同时加到 `navigation.ts` 与快捷键注册表。
+1. 项目下的页面放在 `routes/p/$project/_shell/`（全屏页放 `routes/p/$project/`），项目取 `useProject()`，范围取 `useProjectScopes()`；写 `staticData: { crumb }`；一级页面同时加到 `navigation.ts` 与快捷键注册表。
 2. 数据走契约（先在 `@sfly/schema` 定义接口，再在控制面用 `contractRoute`），查询用 `apiQuery`。
 3. 版式用 `Page` / `PageHeader` / `Panel`；列表用 `QueryView` 接上空 / 加载 / 错误。
 4. 只用语义层与画布层 token、规定的字号与圆角；状态用 `StatusPill` + `runStatusView` / `nodeStatusView`；共用文案从 `lib/copy.ts` 取；每屏最多一个 `primary` 按钮。
