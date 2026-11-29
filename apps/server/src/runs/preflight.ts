@@ -89,6 +89,19 @@ async function withDevNodeTypes(
 }
 
 /**
+ * 文档里各节点包的节点类型：锁定版本的元信息，加上锁定开发版本的包由 Agent 上报的节点类型（不知道的不在里面）。
+ * 会话勾选的 Agent 的准入（`granted-agents.ts`）据此找「Agent」类型的输入。
+ */
+export async function nodeTypesOf(
+	db: Db | Tx,
+	project: ProjectId,
+	doc: StoredOrchestrationDocument,
+	session: string | null,
+): Promise<ReadonlyMap<string, Pick<PackageMetadata, "nodes">>> {
+	return withDevNodeTypes(db, project, doc, await lockedPackages(db, project, doc, session));
+}
+
+/**
  * 触发前的预检（docs/SEMANTICS.md §6）：结构、包版本锁定、引用、输入的静态检查全部通过
  * （「Agent」类型的输入的常量是已注册的 Agent，「飞书机器人」类型的输入的常量是已登记的机器人），
  * 包节点派发到的 Agent 都已注册、没有被停用（不要求在线），

@@ -10,9 +10,14 @@ import { describePresetProblems, presetProblems } from "../presets/preset-validi
 import { type PresetRow, presetParamNames, withPresetSecrets } from "../presets/preset-view.js";
 import type { ProjectId } from "../projects/project-id.js";
 import type { ProjectSecrets } from "../secrets/project-secrets.js";
-import { agentAllowed } from "../sessions/session-grants.js";
 import { isUuid } from "../util/uuid.js";
-import type { ParamsCheck, Preflight } from "./preflight.js";
+import {
+	AGENT_NOT_GRANTED,
+	notGranted,
+	paramAgentUses,
+	staticAgentUses,
+} from "./granted-agents.js";
+import { nodeTypesOf, type ParamsCheck, type Preflight } from "./preflight.js";
 import {
 	SECRETS_WITHHELD,
 	type TriggerPreset,
@@ -32,7 +37,7 @@ export interface TriggerRequest {
 	/** 入口参数引用的项目密钥（#503）：参数名 → 密钥名（请求体的同名字段）。 */
 	secret_refs?: Record<string, string> | undefined;
 	/**
-	 * 会话触发时会话勾选的 Agent（#495）：节点派发到的 Agent 不全在里面就拒绝（403 `agent_not_granted`）。
+	 * 会话触发时会话勾选的 Agent（#495）：场景用到的 Agent（派发到的、「Agent」类型的输入选的）不全在里面就拒绝（403 `agent_not_granted`）。
 	 * 不是会话触发的不给（null 或省略），不限制。
 	 */
 	grantedAgents?: readonly string[] | null;
@@ -253,30 +258,6 @@ async function resolveSecretRefs(
 	};
 }
 
-/** 会话触发时节点派发到的 Agent 不在会话的勾选里（#495）。 */
-export const AGENT_NOT_GRANTED = "agent_not_granted";
-
-/** 场景里包节点派发到的 Agent 中不在勾选里的，按名字排、不重复；不限制（`granted` 是 null）时是空的。 */
-function agentsNotGranted(
-	doc: StoredOrchestrationDocument,
-	granted: readonly string[] | null,
-): string[] {
-	const missing = new Set<string>();
-	for (const node of doc.nodes) {
-		if (node.kind !== "package") continue;
-		const agent = agentFor(doc, node);
-		if (agent && !agentAllowed(granted, agent)) missing.add(agent);
-	}
-	return [...missing].sort();
-}
-
-function agentsNotGrantedMessage(agents: readonly string[]): string {
-	return (
-		`这次运行是会话触发的，场景里的节点要派发到 Agent ${agents.join("、")}，它们不在会话的勾选里：` +
-		"请会话的发起人在会话页勾选它们（会话令牌只能用勾选了的 Agent）"
-	);
-}
-
 export function createTriggerAdmission(checks: {
 	preflight: Preflight;
 	paramsCheck: ParamsCheck;
@@ -304,12 +285,17 @@ export function createTriggerAdmission(checks: {
 			);
 		if (!version) return reject(400, "no_version", "orchestration has no saved version");
 
-		// 会话触发的运行只能用会话勾选了的 Agent（#495）：节点派发到的 Agent 有不在勾选里的就拒绝，这是权限，不是场景写错了，
-		// 先于预检判断。派发前还会按运行上记的快照再核对一次（子流程和运行中途才派发的节点）。
-		const notGranted = agentsNotGranted(version.document, request.grantedAgents ?? null);
-		if (notGranted.length > 0) {
-			return reject(403, AGENT_NOT_GRANTED, agentsNotGrantedMessage(notGranted), {
-				agents: notGranted,
+		// 会话触发的运行只能用会话勾选了的 Agent（#495，granted-agents.ts）：节点派发到的、「Agent」类型的输入里写死的有不在勾选里的
+		// 就拒绝。这是权限，不是场景写错了，先于预检判断；引用入口参数的等参数的值定下来再查（下面）。
+		const granted = request.grantedAgents ?? null;
+		const nodeTypes =
+			granted === null
+				? new Map()
+				: await nodeTypesOf(tx, orchestration.projectId, version.document, version.sessionId);
+		const staticRefusal = notGranted(staticAgentUses(version.document, nodeTypes), granted);
+		if (staticRefusal) {
+			return reject(403, AGENT_NOT_GRANTED, staticRefusal.message, {
+				agents: staticRefusal.agents,
 			});
 		}
 		const problems = await checks.preflight(
@@ -378,6 +364,17 @@ export function createTriggerAdmission(checks: {
 			return reject(400, "invalid_params", filled.errors.join("; "), filled.errors);
 		}
 		const { presetName, presetParams } = applied.runPreset;
+		// 「Agent」类型的输入引用入口参数的，按这次的实际值查勾选（值取自 secret 参数时说明里打码）；同样先于按参数值做的其它检查。
+		const checkedPlan = withPresetSecrets(
+			effective,
+			new Set([...applied.presetSecrets, ...refParams]),
+		);
+		const paramRefusal = notGranted(paramAgentUses(checkedPlan, filled.params, nodeTypes), granted);
+		if (paramRefusal) {
+			return reject(403, AGENT_NOT_GRANTED, paramRefusal.message, {
+				agents: paramRefusal.agents,
+			});
+		}
 		const paramProblems = await checks.paramsCheck(
 			tx,
 			orchestration.projectId,
@@ -385,7 +382,7 @@ export function createTriggerAdmission(checks: {
 			version.sessionId,
 			// 这次运行用的计划，预设里按 secret 对待的参数（ADR 0033）和引用了项目密钥的参数在检查里同样是 secret：说明不回显它们的值，
 			// 大小也算上。
-			withPresetSecrets(effective, new Set([...applied.presetSecrets, ...refParams])),
+			checkedPlan,
 			filled.params,
 			{
 				preset:

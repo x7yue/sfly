@@ -8,7 +8,12 @@ import { ApiClient } from "./support/api-client.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
-import { publishPackage } from "./support/package-archive.js";
+import {
+	packageArchive,
+	packageMetadata,
+	publishInit,
+	publishPackage,
+} from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const JSON_HEADERS = { "content-type": "application/json" };
@@ -35,6 +40,82 @@ const document = (agent: string, subAgent?: string) => ({
 	packages: { stub: "1.0.0" },
 });
 
+/** 入口 → a（`agent-a`）→ 异步任务节点 spawn；子流程 sub → c（`agent-b`）。 */
+const withSubflow = {
+	default_agent: "agent-a",
+	nodes: [
+		{ id: "entry", kind: "entry" },
+		{ id: "a", kind: "package", package: "stub", node: "echo", inputs: { v: "1" } },
+		{ id: "spawn", kind: "async", params: {} },
+		{ id: "sub", kind: "subflow_entry", params: [] },
+		{
+			id: "c",
+			kind: "package",
+			package: "stub",
+			node: "echo",
+			inputs: { v: "3" },
+			agent: "agent-b",
+		},
+	],
+	edges: [
+		{ from: "entry", to: "a", kind: "chain" },
+		{ from: "a", to: "spawn", kind: "chain" },
+		{ from: "spawn", to: "sub", kind: "dispatch" },
+		{ from: "sub", to: "c", kind: "chain" },
+	],
+	packages: { stub: "1.0.0" },
+};
+
+/** clean(source: AgentName)：节点会访问 `source` 这台 Agent（「Agent」类型的输入，ADR 0019）；pick 输出一个 Agent 名字。 */
+const logsMetadata = packageMetadata({
+	name: "logs",
+	version: "1.0.0",
+	nodes: [
+		{
+			name: "clean",
+			title: "清洗",
+			entry: "logs:clean",
+			inputs: {
+				type: "object",
+				properties: { source: { type: "string", "x-sfly-type": "agent" } },
+				required: ["source"],
+				order: ["source"],
+			},
+			outputs: { type: "object", properties: {} },
+		},
+		{
+			name: "pick",
+			title: "选择",
+			entry: "logs:pick",
+			inputs: { type: "object", properties: {} },
+			outputs: { type: "object", properties: { agent: { type: "string" } } },
+		},
+	],
+});
+
+/** 入口（参数 src，`secret` 时是 secret 参数）→ [pick →] c：c 在 `agent-a` 上，输入 source 选 `source` 写的 Agent。 */
+const withAgentInput = (source: string, options: { pick?: boolean; secret?: boolean } = {}) => ({
+	default_agent: "agent-a",
+	nodes: [
+		{
+			id: "entry",
+			kind: "entry",
+			params: [{ name: "src", type: "string", ...(options.secret ? { secret: true } : {}) }],
+		},
+		...(options.pick
+			? [{ id: "pick", kind: "package", package: "logs", node: "pick", inputs: {} }]
+			: []),
+		{ id: "c", kind: "package", package: "logs", node: "clean", inputs: { source } },
+	],
+	edges: options.pick
+		? [
+				{ from: "entry", to: "pick", kind: "chain" },
+				{ from: "pick", to: "c", kind: "chain" },
+			]
+		: [{ from: "entry", to: "c", kind: "chain" }],
+	packages: { logs: "1.0.0" },
+});
+
 interface ErrorBody {
 	error: { code: string; message: string; details?: unknown };
 }
@@ -54,6 +135,11 @@ describe("会话触发的运行只能用会话勾选了的 Agent", () => {
 		db = new pg.Client({ connectionString: cp.database.url });
 		await db.connect();
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["v"] });
+		const published = await cp.fetch(
+			"/projects/default/packages",
+			publishInit(packageArchive(logsMetadata)),
+		);
+		expect(published.status, await published.text()).toBe(201);
 		editor = await accounts.user("agent_grants_editor", { displayName: "小编" });
 		await accounts.member("default", editor, "editor");
 		editorToken = await accounts.personalToken(editor);
@@ -117,11 +203,11 @@ describe("会话触发的运行只能用会话勾选了的 Agent", () => {
 		});
 		return { sessionId, token };
 	};
-	const trigger = (id: string, token: string) =>
+	const trigger = (id: string, token: string, params: Record<string, unknown> = {}) =>
 		cp.fetch(`/orchestrations/${id}/runs`, {
 			method: "POST",
 			headers: { ...JSON_HEADERS, ...bearer(token) },
-			body: JSON.stringify({ params: {} }),
+			body: JSON.stringify({ params }),
 		});
 	const grantedOf = async (runId: string) =>
 		(
@@ -195,5 +281,128 @@ describe("会话触发的运行只能用会话勾选了的 Agent", () => {
 		expect(b.error?.message).toContain("Agent agent-a 不在触发时会话的勾选里");
 		// 没有派给 Agent：b 只有这一次失败的尝试，没有派发过。
 		expect(b.attempts.map((a) => a.status)).toEqual(["failed"]);
+	});
+	describe("子流程：在触发之后、子流程创建之前改", () => {
+		/** 触发，拿住 a 的派发（父任务还没完成，子流程还没创建），做 `change`，再让 a 成功：之后才创建子流程。 */
+		const runUntilSubflow = async (token: string, change: (runId: string) => Promise<void>) => {
+			const id = await scenario(withSubflow);
+			const run = await json<RunView>(await trigger(id, token), 201);
+			const a = await agentA.nextAssign();
+			expect(a.nodeId).toBe("a");
+			expect(
+				(
+					await db.query("select count(*)::int as n from chain_instances where run_id = $1", [
+						run.id,
+					])
+				).rows[0],
+			).toEqual({ n: 1 });
+			await change(run.id);
+			await agentA.succeed(a);
+			return run.id;
+		};
+
+		it("撤销会话的勾选：子流程按触发时的快照，照常派发到那台 Agent", async () => {
+			const { sessionId, token } = await session(["agent-a", "agent-b"]);
+			const runId = await runUntilSubflow(token, async () => {
+				await db.query(
+					"delete from session_agents where session_id = $1 and agent_name = 'agent-b'",
+					[sessionId],
+				);
+			});
+			const c = await agentB.nextAssign();
+			expect(c.nodeId).toBe("c");
+			await agentB.succeed(c);
+			expect(await grantedOf(runId)).toEqual(["agent-a", "agent-b"]);
+		});
+
+		it("快照里没有子流程节点的 Agent：子流程里的任务以 config_error 失败、不入队，那台 Agent 收不到", async () => {
+			const { token } = await session(["agent-a", "agent-b"]);
+			// 触发准入之后快照才变（准入查过子流程里的节点，正常触发到不了这一步）：子流程创建时走派发前的核对。
+			const runId = await runUntilSubflow(token, async (id) => {
+				await db.query("update runs set granted_agents = '{agent-a}' where id = $1", [id]);
+			});
+			await eventually(async () => {
+				const run = await new ApiClient(cp).run(runId);
+				const c = run.chains
+					.find((chain) => chain.chain_id === "sub")
+					?.nodes.find((node) => node.node_id === "c");
+				expect(c?.status).toBe("failed");
+				expect(c?.error?.kind).toBe("config_error");
+				expect(c?.error?.message).toContain("Agent agent-b 不在触发时会话的勾选里");
+				expect(c?.attempts.map((attempt) => attempt.status)).toEqual(["failed"]);
+			});
+			await agentB.expectNoAssign();
+		});
+
+		it("子流程节点的 Agent 没勾选：触发时就 403，不产生运行", async () => {
+			const id = await scenario(withSubflow);
+			const { sessionId, token } = await session(["agent-a"]);
+			const body = await json<ErrorBody>(await trigger(id, token), 403);
+			expect(body.error.details).toEqual({ agents: ["agent-b"] });
+			expect(await runsOf(sessionId)).toBe(0);
+		});
+	});
+
+	describe("「Agent」类型的输入选的 Agent", () => {
+		it("写死的名字没勾选：403 agent_not_granted，说明指出节点和输入；勾选了照常派发，引用的 Agent 随任务下发", async () => {
+			const id = await scenario(withAgentInput("agent-b"));
+			const { sessionId, token } = await session(["agent-a"]);
+			const body = await json<ErrorBody>(await trigger(id, token, { src: "x" }), 403);
+			expect(body.error.code).toBe("agent_not_granted");
+			expect(body.error.details).toEqual({ agents: ["agent-b"] });
+			expect(body.error.message).toContain("节点 c 的输入 source 选择了 Agent agent-b");
+			expect(await runsOf(sessionId)).toBe(0);
+			await agentA.expectNoAssign();
+
+			const both = await session(["agent-a", "agent-b"]);
+			await json<RunView>(await trigger(id, both.token, { src: "x" }), 201);
+			const c = await agentA.nextAssign();
+			expect(c.referencedAgents.map((agent) => agent.name)).toEqual(["agent-b"]);
+			await agentA.succeed(c);
+		});
+
+		it("引用入口参数：按触发时的值查；没勾选的 403，勾选了的照常", async () => {
+			const id = await scenario(withAgentInput("${{ params.src }}"));
+			const { sessionId, token } = await session(["agent-a"]);
+			const body = await json<ErrorBody>(await trigger(id, token, { src: "agent-b" }), 403);
+			expect(body.error.code).toBe("agent_not_granted");
+			expect(body.error.details).toEqual({ agents: ["agent-b"] });
+			expect(body.error.message).toContain(
+				"节点 c 的输入 source 选择了 Agent agent-b（取自入口参数）",
+			);
+			expect(await runsOf(sessionId)).toBe(0);
+
+			await json<RunView>(await trigger(id, token, { src: "agent-a" }), 201);
+			const c = await agentA.nextAssign();
+			expect(c.inputs).toMatchObject({ source: "agent-a" });
+			await agentA.succeed(c);
+		});
+
+		it("值取自 secret 参数：拒绝的说明和 details 里打码，不回显值", async () => {
+			const id = await scenario(withAgentInput("${{ params.src }}", { secret: true }));
+			const { token } = await session(["agent-a"]);
+			const res = await trigger(id, token, { src: "agent-b" });
+			const text = await res.clone().text();
+			const body = await json<ErrorBody>(res, 403);
+			expect(body.error.code).toBe("agent_not_granted");
+			expect(text).not.toContain("agent-b");
+		});
+
+		it("值来自前面节点的输出：派发前按快照查，没勾选的任务以 config_error 失败、不派发", async () => {
+			const id = await scenario(withAgentInput("${{ nodes.pick.outputs.agent }}", { pick: true }));
+			const { token } = await session(["agent-a"]);
+			const run = await json<RunView>(await trigger(id, token, { src: "x" }), 201);
+			await agentA.succeed(await agentA.nextAssign(), { agent: "agent-b" });
+			await eventually(async () => {
+				const c = await new ApiClient(cp).node(run.id, "c");
+				expect(c.status).toBe("failed");
+				expect(c.error?.kind).toBe("config_error");
+				expect(c.error?.message).toContain(
+					"节点 c 的输入 source 选择的 Agent agent-b 不在触发时会话的勾选里",
+				);
+				expect(c.attempts.map((attempt) => attempt.status)).toEqual(["failed"]);
+			});
+			await agentA.expectNoAssign();
+		});
 	});
 });

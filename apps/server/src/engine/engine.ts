@@ -1671,6 +1671,7 @@ export class Engine implements AgentSessionHandler {
 				packageVersion: at.packageVersion,
 				scope,
 				target: conn,
+				grantedAgents: at.run.grantedAgents,
 			});
 		} catch (error) {
 			if (error instanceof RunStateError) {
