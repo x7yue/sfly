@@ -98,26 +98,26 @@ describe("场景的检查接口和版本对比接口", () => {
 				name: "token",
 				type: "string",
 				secret: true,
-				default: "s3cr3t-default",
+				secret_ref: "missing-secret",
 			});
 			const renamedParam = baseDocument();
 			(renamedParam.nodes[0] as { params: unknown[] }).params = [
 				{ name: "stage", type: "string", default: "staging" },
 			];
-			const placeholder = baseDocument();
-			(placeholder.nodes[0] as { params: unknown[] }).params.push({
+			const withDefault = baseDocument();
+			(withDefault.nodes[0] as { params: unknown[] }).params.push({
 				name: "password",
 				type: "string",
 				secret: true,
-				default: "******",
+				default: "fake-default",
 			});
 			const cases: Array<[string, unknown]> = [
 				["没有问题", baseDocument()],
 				["只有警告：没发布过的包版本", { ...baseDocument(), packages: { http: "9.9.9" } }],
-				["只有警告：secret 参数写了默认值", withSecret],
+				["只有警告：secret 参数默认值引用的密钥项目里没有", withSecret],
 				["只有警告：改掉入口参数，预设失效", renamedParam],
 				["错误：文档不合法", { ...baseDocument(), nodes: "not-a-list" }],
-				["错误：secret 默认值的占位符沿用不了", placeholder],
+				["错误：secret 参数写了 default", withDefault],
 			];
 
 			const seen = new Set<string>();
@@ -154,8 +154,8 @@ describe("场景的检查接口和版本对比接口", () => {
 					"invalid_document",
 					"package_version_missing",
 					"preset_invalidated",
-					"secret_default_placeholder",
 					"secret_param_default",
+					"secret_ref_unknown",
 				].sort(),
 			);
 		});
@@ -213,14 +213,14 @@ describe("场景的检查接口和版本对比接口", () => {
 	});
 
 	describe("警告分成这次改动新带进来的和改动之前就有的", () => {
-		/** 入口带一个写了默认值的 secret 参数，probe 节点缺必填输入 host：最新版本里就有两条警告。 */
+		/** 入口带一个默认值引用了项目里没有的密钥的 secret 参数，probe 节点缺必填输入 host：最新版本里就有两条警告。 */
 		const withExisting = (): Doc => {
 			const doc = baseDocument();
 			(doc.nodes[0] as { params: unknown[] }).params.push({
 				name: "token",
 				type: "string",
 				secret: true,
-				default: "s3cr3t-default",
+				secret_ref: "missing-secret",
 			});
 			doc.nodes.push({
 				id: "probe_a",
@@ -263,7 +263,7 @@ describe("场景的检查接口和版本对比接口", () => {
 			doc.nodes[1] = { ...doc.nodes[1], display_name: "探测一下" };
 			const body = await check(id, doc);
 			expect(flags(body.warnings)).toEqual(
-				["已有 input_required probe_a host", "已有 secret_param_default entry token"].sort(),
+				["已有 input_required probe_a host", "已有 secret_ref_unknown entry token"].sort(),
 			);
 		});
 
@@ -282,7 +282,7 @@ describe("场景的检查接口和版本对比接口", () => {
 			expect(flags(body.warnings)).toEqual(
 				[
 					"已有 input_required probe_a host",
-					"已有 secret_param_default entry token",
+					"已有 secret_ref_unknown entry token",
 					"新的 input_required probe_b host",
 				].sort(),
 			);
@@ -302,15 +302,15 @@ describe("场景的检查接口和版本对比接口", () => {
 			doc.edges.push({ from: "probe_a", to: "probe_b", kind: "chain" });
 			const body = await check(id, doc);
 			expect(flags(body.warnings)).toEqual(
-				["已有 secret_param_default entry token", "新的 input_required probe_b host"].sort(),
+				["已有 secret_ref_unknown entry token", "新的 input_required probe_b host"].sort(),
 			);
 		});
 
-		/** 入口上两个 secret 参数：A 写了默认值（最新版本里有一条 secret_param_default），B 没有。 */
+		/** 入口上两个 secret 参数：A 的默认值引用了没有的密钥（最新版本里有一条 secret_ref_unknown），B 没有默认值。 */
 		const twoSecrets = (): Doc => {
 			const doc = baseDocument();
 			(doc.nodes[0] as { params: unknown[] }).params = [
-				{ name: "A", type: "string", secret: true, default: "s3cr3t-a" },
+				{ name: "A", type: "string", secret: true, secret_ref: "missing-a" },
 				{ name: "B", type: "string", secret: true },
 			];
 			return doc;
@@ -318,22 +318,22 @@ describe("场景的检查接口和版本对比接口", () => {
 		const paramsOf = (doc: Doc) =>
 			(doc.nodes[0] as { params: Array<Record<string, unknown>> }).params;
 
-		it("去掉 A 的默认值、给 B 写上默认值：B 那条是新的（同一个入口节点上的不同参数是不同的对象）", async () => {
+		it("去掉 A 的默认值引用、给 B 写上：B 那条是新的（同一个入口节点上的不同参数是不同的对象）", async () => {
 			const id = await api.orchestrationWith(twoSecrets(), "已有警告-换参数");
 			const doc = await head(id);
 			const [a, b] = paramsOf(doc);
-			const { default: _, ...withoutDefault } = a as Record<string, unknown>;
-			paramsOf(doc).splice(0, 2, withoutDefault, { ...b, default: "s3cr3t-b" });
-			expect(flags((await check(id, doc)).warnings)).toEqual(["新的 secret_param_default entry B"]);
+			const { secret_ref: _, ...withoutDefault } = a as Record<string, unknown>;
+			paramsOf(doc).splice(0, 2, withoutDefault, { ...b, secret_ref: "missing-b" });
+			expect(flags((await check(id, doc)).warnings)).toEqual(["新的 secret_ref_unknown entry B"]);
 		});
 
-		it("在 A 前面新加一个带默认值的 B：B 是新的，A 仍是原来就有的", async () => {
+		it("在 A 前面新加一个默认值引用了没有的密钥的 B：B 是新的，A 仍是原来就有的", async () => {
 			const id = await api.orchestrationWith(twoSecrets(), "已有警告-前面加参数");
 			const doc = await head(id);
 			paramsOf(doc).splice(1, 1);
-			paramsOf(doc).unshift({ name: "B", type: "string", secret: true, default: "s3cr3t-b" });
+			paramsOf(doc).unshift({ name: "B", type: "string", secret: true, secret_ref: "missing-b" });
 			expect(flags((await check(id, doc)).warnings)).toEqual(
-				["已有 secret_param_default entry A", "新的 secret_param_default entry B"].sort(),
+				["已有 secret_ref_unknown entry A", "新的 secret_ref_unknown entry B"].sort(),
 			);
 		});
 
@@ -443,7 +443,7 @@ describe("场景的检查接口和版本对比接口", () => {
 				name: "token",
 				type: "string",
 				secret: true,
-				default: "s3cr3t-default",
+				secret_ref: "missing-secret",
 			});
 			await api.saveVersion(id, withSecret);
 			const doc = await head(id);

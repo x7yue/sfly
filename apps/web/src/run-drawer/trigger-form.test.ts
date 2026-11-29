@@ -4,7 +4,7 @@ import {
 	containsMask,
 	defaultFieldValue,
 	fieldSchema,
-	hasHiddenDefault,
+	hasSecretRef,
 	initialValues,
 	lockedValue,
 	maskedRerunParams,
@@ -56,15 +56,15 @@ describe("入口参数表单", () => {
 		});
 	});
 
-	describe("secret 参数的默认值读不回来（控制面给的是占位符 ******）", () => {
+	describe("secret 参数的默认值引用了项目密钥（值读不到，只给密钥名）", () => {
 		const secrets: ParamDeclView[] = [
-			{ name: "token", type: "string", secret: true, default: "******" },
-			{ name: "pin", type: "number", secret: true, default: "******" },
-			{ name: "opts", type: "json", secret: true, default: "******" },
+			{ name: "token", type: "string", secret: true, secret_ref: "default_secret" },
+			{ name: "pin", type: "number", secret: true, secret_ref: "default_secret" },
+			{ name: "opts", type: "json", secret: true, secret_ref: "default_secret" },
 			{ name: "region", type: "string", default: "cn-east" },
 		];
 
-		it("表单里留空，不把占位符预填成值；普通参数的默认值照常预填", () => {
+		it("表单里留空，不预填；普通参数的默认值照常预填", () => {
 			expect(initialValues(secrets)).toEqual({ token: "", pin: "", opts: "", region: "cn-east" });
 			expect(defaultFieldValue(secrets[0] as ParamDeclView)).toBe("");
 			expect(defaultFieldValue(secrets[3] as ParamDeclView)).toBe("cn-east");
@@ -81,9 +81,12 @@ describe("入口参数表单", () => {
 			);
 		});
 
-		it("留空的 secret 参数不进触发参数，由控制面按默认值填入；有默认值时必填的也能留空", () => {
+		it("留空的 secret 参数不进触发参数，由控制面按默认值填入；引用了密钥的必填参数也能留空", () => {
 			const required = secrets.map((p) => ({ ...p, required: true }));
 			expect(paramsSchema(required).safeParse(initialValues(required)).success).toBe(true);
+			// 没有默认值的必填 secret 参数照常必填。
+			const bare: ParamDeclView = { name: "bare", type: "string", secret: true, required: true };
+			expect(paramsSchema([bare]).safeParse(initialValues([bare])).success).toBe(false);
 			expect(toParams(secrets, initialValues(secrets))).toEqual({ region: "cn-east" });
 			expect(toParams(secrets, { ...initialValues(secrets), token: "test-secret-typed" })).toEqual({
 				token: "test-secret-typed",
@@ -93,13 +96,18 @@ describe("入口参数表单", () => {
 	});
 
 	describe("secret 的布尔参数：「使用默认值」和「选了关」是两回事", () => {
-		const flag: ParamDeclView = { name: "flag", type: "boolean", secret: true, default: "******" };
+		const flag: ParamDeclView = {
+			name: "flag",
+			type: "boolean",
+			secret: true,
+			secret_ref: "default_secret",
+		};
 		const noDefault: ParamDeclView = { name: "quiet", type: "boolean", secret: true };
 
-		it("有默认值时初始是「没选」（空串），不是关；没有默认值的 secret 布尔参数还是关", () => {
-			expect(hasHiddenDefault(flag)).toBe(true);
-			expect(hasHiddenDefault({ ...flag, default: null })).toBe(false);
-			expect(hasHiddenDefault({ ...flag, secret: false })).toBe(false);
+		it("默认值引用了密钥时初始是「没选」（空串），不是关；没有默认值的 secret 布尔参数还是关", () => {
+			expect(hasSecretRef(flag)).toBe(true);
+			expect(hasSecretRef({ name: "x", type: "boolean", secret: true })).toBe(false);
+			expect(hasSecretRef({ ...flag, secret: false })).toBe(false);
 			expect(defaultFieldValue(flag)).toBe("");
 			expect(initialValues([flag, noDefault])).toEqual({ flag: "", quiet: false });
 		});
@@ -121,10 +129,10 @@ describe("入口参数表单", () => {
 
 	it("没动过的 secret 参数不放进触发参数，不论类型：字符串、数字、json、布尔都由控制面按默认值填入", () => {
 		const secrets: ParamDeclView[] = [
-			{ name: "token", type: "string", secret: true, default: "******" },
-			{ name: "pin", type: "number", secret: true, default: "******" },
-			{ name: "opts", type: "json", secret: true, default: "******" },
-			{ name: "flag", type: "boolean", secret: true, default: "******" },
+			{ name: "token", type: "string", secret: true, secret_ref: "default_secret" },
+			{ name: "pin", type: "number", secret: true, secret_ref: "default_secret" },
+			{ name: "opts", type: "json", secret: true, secret_ref: "default_secret" },
+			{ name: "flag", type: "boolean", secret: true, secret_ref: "default_secret" },
 			{ name: "region", type: "string", default: "cn-east" },
 		];
 		expect(toParams(secrets, initialValues(secrets))).toEqual({ region: "cn-east" });
@@ -179,7 +187,7 @@ describe("再次运行：值里含有掩码的普通参数不预填（#485）", 
 		{ name: "url", type: "string", default: "https://example.test/" },
 		{ name: "region", type: "string" },
 		{ name: "options", type: "json", default: { retries: 1 } },
-		{ name: "token", type: "string", secret: true, default: "******" },
+		{ name: "token", type: "string", secret: true, secret_ref: "default_secret" },
 	];
 	const previous = {
 		url: "https://example.test/?token=******",

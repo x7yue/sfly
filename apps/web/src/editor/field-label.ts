@@ -41,6 +41,7 @@ export const PARAM_ITEM: Record<string, string> = {
 	type: "类型",
 	description: "说明",
 	default: "默认值",
+	secret_ref: "默认值引用的密钥",
 	required: "必填",
 	secret: TERM.secret,
 };

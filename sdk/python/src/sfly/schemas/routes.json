@@ -8206,6 +8206,10 @@
                                     "default": false,
                                     "type": "boolean"
                                   },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "description": {
                                     "type": "string"
                                   }
@@ -8286,6 +8290,10 @@
                                   "secret": {
                                     "default": false,
                                     "type": "boolean"
+                                  },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "description": {
                                     "type": "string"
@@ -8759,6 +8767,10 @@
                                 "default": false,
                                 "type": "boolean"
                               },
+                              "secret_ref": {
+                                "type": "string",
+                                "minLength": 1
+                              },
                               "description": {
                                 "type": "string",
                                 "maxLength": 200,
@@ -8840,6 +8852,10 @@
                               "secret": {
                                 "default": false,
                                 "type": "boolean"
+                              },
+                              "secret_ref": {
+                                "type": "string",
+                                "minLength": 1
                               },
                               "description": {
                                 "type": "string",
@@ -9294,6 +9310,10 @@
                                     "default": false,
                                     "type": "boolean"
                                   },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "description": {
                                     "type": "string"
                                   }
@@ -9374,6 +9394,10 @@
                                   "secret": {
                                     "default": false,
                                     "type": "boolean"
+                                  },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "description": {
                                     "type": "string"
@@ -9916,6 +9940,10 @@
                                 "default": false,
                                 "type": "boolean"
                               },
+                              "secret_ref": {
+                                "type": "string",
+                                "minLength": 1
+                              },
                               "description": {
                                 "type": "string",
                                 "maxLength": 200,
@@ -9997,6 +10025,10 @@
                               "secret": {
                                 "default": false,
                                 "type": "boolean"
+                              },
+                              "secret_ref": {
+                                "type": "string",
+                                "minLength": 1
                               },
                               "description": {
                                 "type": "string",
@@ -11328,6 +11360,10 @@
                                     "default": false,
                                     "type": "boolean"
                                   },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "description": {
                                     "type": "string"
                                   }
@@ -11408,6 +11444,10 @@
                                   "secret": {
                                     "default": false,
                                     "type": "boolean"
+                                  },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "description": {
                                     "type": "string"
@@ -12875,6 +12915,10 @@
                                     "default": false,
                                     "type": "boolean"
                                   },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "description": {
                                     "type": "string"
                                   }
@@ -12955,6 +12999,10 @@
                                   "secret": {
                                     "default": false,
                                     "type": "boolean"
+                                  },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "description": {
                                     "type": "string"
@@ -13476,6 +13524,10 @@
                                     "default": false,
                                     "type": "boolean"
                                   },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "description": {
                                     "type": "string"
                                   }
@@ -13556,6 +13608,10 @@
                                   "secret": {
                                     "default": false,
                                     "type": "boolean"
+                                  },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "description": {
                                     "type": "string"
@@ -19300,6 +19356,9 @@
                 "secret": {
                   "type": "boolean"
                 },
+                "secret_ref": {
+                  "type": "string"
+                },
                 "description": {
                   "type": "string"
                 }
@@ -20015,7 +20074,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
+            "description": "引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。"
           },
           "late_reports_dropped": {
             "type": "integer",
@@ -20987,7 +21046,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
+            "description": "引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。"
           },
           "late_reports_dropped": {
             "type": "integer",
@@ -21889,7 +21948,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
+            "description": "引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。"
           },
           "late_reports_dropped": {
             "type": "integer",
@@ -22789,7 +22848,7 @@
               "additionalProperties": {
                 "type": "string"
               },
-              "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
+              "description": "引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。"
             },
             "late_reports_dropped": {
               "type": "integer",
@@ -23866,35 +23925,73 @@
                 "used_by": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "kind": {
-                        "type": "string",
-                        "const": "preset"
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "preset"
+                          },
+                          "scenario_id": {
+                            "type": "string"
+                          },
+                          "scenario": {
+                            "type": "string"
+                          },
+                          "preset_id": {
+                            "type": "string"
+                          },
+                          "preset": {
+                            "type": "string"
+                          },
+                          "param": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "scenario_id",
+                          "scenario",
+                          "preset_id",
+                          "preset",
+                          "param"
+                        ]
                       },
-                      "scenario_id": {
-                        "type": "string"
-                      },
-                      "scenario": {
-                        "type": "string"
-                      },
-                      "preset_id": {
-                        "type": "string"
-                      },
-                      "preset": {
-                        "type": "string"
-                      },
-                      "param": {
-                        "type": "string"
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "version"
+                          },
+                          "scenario_id": {
+                            "type": "string"
+                          },
+                          "scenario": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "node_id": {
+                            "type": "string"
+                          },
+                          "param": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "scenario_id",
+                          "scenario",
+                          "version",
+                          "node_id",
+                          "param"
+                        ]
                       }
-                    },
-                    "required": [
-                      "kind",
-                      "scenario_id",
-                      "scenario",
-                      "preset_id",
-                      "preset",
-                      "param"
                     ]
                   }
                 }
@@ -23984,38 +24081,76 @@
           "used_by": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "const": "preset"
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "preset"
+                    },
+                    "scenario_id": {
+                      "type": "string"
+                    },
+                    "scenario": {
+                      "type": "string"
+                    },
+                    "preset_id": {
+                      "type": "string"
+                    },
+                    "preset": {
+                      "type": "string"
+                    },
+                    "param": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "scenario_id",
+                    "scenario",
+                    "preset_id",
+                    "preset",
+                    "param"
+                  ]
                 },
-                "scenario_id": {
-                  "type": "string"
-                },
-                "scenario": {
-                  "type": "string"
-                },
-                "preset_id": {
-                  "type": "string"
-                },
-                "preset": {
-                  "type": "string"
-                },
-                "param": {
-                  "type": "string"
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "version"
+                    },
+                    "scenario_id": {
+                      "type": "string"
+                    },
+                    "scenario": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "node_id": {
+                      "type": "string"
+                    },
+                    "param": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "scenario_id",
+                    "scenario",
+                    "version",
+                    "node_id",
+                    "param"
+                  ]
                 }
-              },
-              "required": [
-                "kind",
-                "scenario_id",
-                "scenario",
-                "preset_id",
-                "preset",
-                "param"
               ]
             },
-            "description": "引用它的地方，按场景名、预设名、参数名排序；还被引用时不能删除。"
+            "description": "引用它的地方：场景最新版本里的在前，再是运行预设，各按场景名排序；还被引用时不能删除。"
           }
         },
         "required": [

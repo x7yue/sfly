@@ -272,12 +272,14 @@ function formatValue(value: unknown): string {
 			type: string;
 			required?: boolean;
 			secret?: boolean;
+			secret_ref?: string;
 			default?: unknown;
 			description?: string;
 		};
 		const flags = [p.type, p.required ? "必填" : "可选", ...(p.secret ? [TERM.secret] : [])];
 		if (p.description !== undefined) flags.push(`说明「${p.description}」`);
 		if (p.default !== undefined) flags.push(`默认 ${JSON.stringify(p.default)}`);
+		if (p.secret_ref !== undefined) flags.push(`默认引用密钥 ${p.secret_ref}`);
 		return flags.join(" · ");
 	}
 	return JSON.stringify(value);

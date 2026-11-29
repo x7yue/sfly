@@ -192,11 +192,11 @@ describe("sfly scenario check / push --strict / diff → 控制面", () => {
 	});
 
 	describe("改动之前就有的警告不挡住这次改动", () => {
-		/** 入口带一个写了默认值的 secret 参数：最新版本里就有一条 secret_param_default 警告。 */
+		/** 入口带一个 secret 参数，默认值引用了项目里没有的密钥：最新版本里就有一条 secret_ref_unknown 警告。 */
 		const withSecretDefault = (): Doc => {
 			const doc = cleanDocument();
 			(doc.nodes[0] as { params?: unknown[] }).params = [
-				{ name: "token", type: "string", secret: true, default: "s3cr3t-default" },
+				{ name: "token", type: "string", secret: true, secret_ref: "missing-token" },
 			];
 			return doc;
 		};
@@ -225,7 +225,7 @@ describe("sfly scenario check / push --strict / diff → 控制面", () => {
 			);
 			const json = JSON.parse((await cli("scenario", "check", file, "--json")).stdout);
 			expect(json.ok).toBe(true);
-			expect(json.warnings).toMatchObject([{ code: "secret_param_default", existing: true }]);
+			expect(json.warnings).toMatchObject([{ code: "secret_ref_unknown", existing: true }]);
 
 			const strict = await cli("scenario", "push", file, "--strict");
 			expect(strict.code, strict.stderr).toBe(0);

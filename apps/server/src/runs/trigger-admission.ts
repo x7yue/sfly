@@ -12,6 +12,11 @@ import type { ProjectId } from "../projects/project-id.js";
 import type { ProjectSecrets } from "../secrets/project-secrets.js";
 import { isUuid } from "../util/uuid.js";
 import {
+	defaultSecretNames,
+	secretRefUnknownProblems,
+	withRefDefaults,
+} from "./default-secret-refs.js";
+import {
 	AGENT_NOT_GRANTED,
 	notGranted,
 	paramAgentUses,
@@ -19,6 +24,7 @@ import {
 } from "./granted-agents.js";
 import { nodeTypesOf, type ParamsCheck, type Preflight } from "./preflight.js";
 import {
+	planFor,
 	presetSecretsToResolve,
 	SECRETS_WITHHELD,
 	type TriggerPreset,
@@ -314,13 +320,21 @@ export function createTriggerAdmission(checks: {
 				agents: staticRefusal.agents,
 			});
 		}
-		const problems = await checks.preflight(
-			tx,
-			orchestration.projectId,
-			version.document,
-			version.sessionId,
-			request.secretsOnWorkbench ?? false,
-		);
+		const problems = [
+			...(await checks.preflight(
+				tx,
+				orchestration.projectId,
+				version.document,
+				version.sessionId,
+				request.secretsOnWorkbench ?? false,
+			)),
+			...(await secretRefUnknownProblems(
+				tx,
+				orchestration.projectId,
+				version.document,
+				request.withholdSecrets ?? false,
+			)),
+		];
 		if (problems.length > 0) {
 			return {
 				...invalidOrchestration(problems),
@@ -340,13 +354,14 @@ export function createTriggerAdmission(checks: {
 		// 入口参数、预设、参数检查都按它。
 		const rows = preset.row ? [preset.row] : [];
 		const withheld = request.withholdSecrets ?? false;
-		const secretValues = await checks.secrets.values(
-			tx,
-			orchestration.projectId,
-			presetSecretsToResolve(rows, withheld),
-		);
+		// 预设引用的密钥和默认值引用的密钥一起解密（#503）：这一刻的值只用来检查和补参数，运行里记引用。
+		const secretValues = await checks.secrets.values(tx, orchestration.projectId, [
+			...presetSecretsToResolve(rows, withheld),
+			...defaultSecretNames(planFor(plan, withheld)),
+		]);
 		const inputs = triggerInputs(plan, rows, withheld, secretValues);
-		const effective = inputs.plan;
+		// 检查用的计划：默认值引用项目密钥的参数补上密钥的值（只在这里用，运行存的是原计划）。
+		const effective = withRefDefaults(inputs.plan, secretValues);
 		const declarations = effective.main.entry.params;
 		const applied = applyPreset(request, declarations, inputs.presets[0]);
 		if (!applied.ok) return applied;
@@ -360,7 +375,26 @@ export function createTriggerAdmission(checks: {
 		);
 		if (!referenced.ok) return referenced;
 		const provided = { ...applied.params, ...referenced.values };
-		const secretRefs = { ...applied.refs, ...(request.secret_refs ?? {}) };
+		// 没有给值、默认值引用项目密钥的主链参数：和触发请求里的引用一样记在运行上，派发时取密钥当时的值。
+		const defaultRefs = Object.fromEntries(
+			declarations.flatMap((d) =>
+				d.secret_ref === undefined || Object.hasOwn(provided, d.name)
+					? []
+					: [[d.name, d.secret_ref]],
+			),
+		) as Record<string, string>;
+		const lost = Object.entries(defaultRefs).filter(([, name]) => !secretValues.has(name));
+		if (lost.length > 0) {
+			return reject(
+				400,
+				"secret_not_found",
+				lost
+					.map(([param, name]) => `这个项目里没有密钥 ${name}（参数 ${param} 的默认值引用它）`)
+					.join("; "),
+				lost.map(([param, secret]) => ({ param, secret })),
+			);
+		}
+		const secretRefs = { ...defaultRefs, ...applied.refs, ...(request.secret_refs ?? {}) };
 		if (request.withholdSecrets) {
 			// 子流程的那部分是 `triggerInputs` 按原计划算好的（预检展示的就是它），主链入口的要看这次请求给了什么。
 			const withheld = [

@@ -23,7 +23,7 @@ const paymentDocument = {
 					name: "token",
 					type: "string",
 					secret: true,
-					default: "hunter2",
+					secret_ref: "pay-token",
 					description: "访问令牌",
 				},
 			],
@@ -110,6 +110,7 @@ describe("sfly scenario list / show → 控制面", () => {
 			long: { outputs: ["v"], timeout: 43_200 },
 			short: ["v"],
 		});
+		await api.setSecret("pay-token", "fake-pay-token-value");
 		ids.payment = await createScenario("支付回归", paymentDocument, "支付链路的回归场景");
 		ids.empty = await createScenario("空场景");
 		ids.twinA = await createScenario("重名", simpleDocument);
@@ -225,7 +226,7 @@ describe("sfly scenario list / show → 控制面", () => {
 				"    参数     类型    说明",
 				"    host     string  目标主机，不带端口，必填",
 				"    retries  number  默认 3",
-				"    token    string  访问令牌，secret",
+				"    token    string  访问令牌，secret，密钥 pay-token",
 				"  节点：",
 				"    节点    显示名称    节点类型                  包版本  Agent    超时",
 				"    deploy  部署服务    stub/echo                 1.0.0   agent-b  3600（平台默认，秒）",
@@ -253,10 +254,10 @@ describe("sfly scenario list / show → 控制面", () => {
 			expect(result.stdout).toBe(`${expectedText(ids.payment as string)}\n`);
 		});
 
-		it("--json 输出对象；secret 参数不输出默认值", async () => {
+		it("--json 输出对象；secret 参数只输出引用的密钥名，没有值", async () => {
 			const result = await cli("scenario", "show", ids.payment as string, "--json");
 			expect(result.code, result.stderr).toBe(0);
-			expect(result.stdout).not.toContain("hunter2");
+			expect(result.stdout).not.toContain("fake-pay-token-value");
 			expect(JSON.parse(result.stdout)).toEqual({
 				id: ids.payment,
 				name: "支付回归",
@@ -280,6 +281,7 @@ describe("sfly scenario list / show → 控制面", () => {
 						type: "string",
 						required: false,
 						secret: true,
+						secret_ref: "pay-token",
 						description: "访问令牌",
 					},
 				],
