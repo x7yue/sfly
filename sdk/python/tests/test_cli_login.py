@@ -312,10 +312,7 @@ class TestCredentialsFile:
             path,
         )
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
-        # 除了凭据文件只有读改写用的锁文件（0600，里面没有东西），没有留下临时文件。
-        lock = path.parent / ".credentials.lock"
-        assert not [p for p in path.parent.iterdir() if p not in (path, lock)], "没有留下临时文件"
-        assert stat.S_IMODE(lock.stat().st_mode) == 0o600
+        assert not [p for p in path.parent.iterdir() if p != path], "没有留下临时文件"
 
     def test_several_servers_each_keep_their_own_and_removing_the_last_deletes_the_file(
         self, tmp_path: Path

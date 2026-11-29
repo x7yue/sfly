@@ -6,8 +6,7 @@
 2. 凭据文件里这台控制面的那一条（`sfly login` 写的）。
 
 文件是 JSON：`{"version": 1, "servers": {"<控制面地址>": {...}}}`，每台控制面一条：
-`token`、`token_id`、`login_name`、`name`、`saved_at`，以及 `project`（登录时记下的项目，
-`sfly project use` 可以换；没有时不写这一项，#499）。一台机器可以同时登录几个控制面，
+`token`、`token_id`、`login_name`、`name`、`saved_at`。一台机器可以同时登录几个控制面，
 各存各的：`sfly login --server B` 不会覆盖 A 的令牌。`token_id` 是令牌在控制面上的 ID：
 `sfly logout` 靠它让令牌吊销它自己。
 
@@ -22,8 +21,7 @@ import json
 import os
 import stat
 import tempfile
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -45,8 +43,6 @@ class StoredCredential:
     login_name: str
     name: str
     saved_at: str
-    project: str | None = None
-    """登录时记下的项目：没有设 `SFLY_PROJECT` 时命令用它（#499）；没有记时为 None。"""
 
 
 @dataclass(frozen=True)
@@ -80,7 +76,7 @@ def load(server: str, path: Path | None = None) -> StoredCredential | None:
     entry = servers.get(_normalize(server)) if isinstance(servers, dict) else None
     if not isinstance(entry, dict):
         return None
-    token, token_id, project = entry.get("token"), entry.get("token_id"), entry.get("project")
+    token, token_id = entry.get("token"), entry.get("token_id")
     if not isinstance(token, str) or not token or not isinstance(token_id, str):
         return None
     return StoredCredential(
@@ -89,27 +85,7 @@ def load(server: str, path: Path | None = None) -> StoredCredential | None:
         login_name=str(entry.get("login_name", "")),
         name=str(entry.get("name", "")),
         saved_at=str(entry.get("saved_at", "")),
-        project=project if isinstance(project, str) and project else None,
     )
-
-
-@contextmanager
-def _locked(target: Path) -> Iterator[None]:
-    """读改写凭据文件时持有的锁（同目录下的 `.credentials.lock`，0600）：
-    两条命令同时改（登录选项目时另一个终端登出、
-    换了登录）不会互相覆盖。没有 `fcntl` 的系统（Windows）不加锁。"""
-    try:
-        import fcntl
-    except ImportError:
-        yield
-        return
-    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(target.parent / ".credentials.lock", os.O_CREAT | os.O_RDWR, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(fd)
 
 
 def save(
@@ -119,28 +95,6 @@ def save(
 ) -> Path:
     """把这台控制面的凭据写进文件（别的控制面的保留）：0600，先写临时文件再换名。返回文件路径。"""
     target = path or credentials_path()
-    with _locked(target):
-        _save(target, server, credential)
-    return target
-
-
-def set_project(server: str, token_id: str, project: str, path: Path | None = None) -> bool:
-    """只改这台控制面那一条凭据的 `project`，并且只在它还是 `token_id` 这个登录时改（#499）：
-    选项目、`sfly project use` 期间本机登出了、换了登录，就不写，返回 False。
-    核对和写在同一把锁里。"""
-    target = path or credentials_path()
-    with _locked(target):
-        data = _read_all(target)
-        servers = data.get("servers")
-        entry = servers.get(_normalize(server)) if isinstance(servers, dict) else None
-        if not isinstance(entry, dict) or entry.get("token_id") != token_id:
-            return False
-        entry["project"] = project
-        _write(target, {"version": _VERSION, "servers": servers})
-    return True
-
-
-def _save(target: Path, server: str, credential: StoredCredential) -> None:
     data = _read_all(target)
     servers = data.get("servers")
     if not isinstance(servers, dict):
@@ -151,35 +105,32 @@ def _save(target: Path, server: str, credential: StoredCredential) -> None:
         "login_name": credential.login_name,
         "name": credential.name,
         "saved_at": credential.saved_at,
-        **({"project": credential.project} if credential.project else {}),
     }
-    _write(target, {"version": _VERSION, "servers": servers})
+    write_private_json(target, {"version": _VERSION, "servers": servers})
+    return target
 
 
 def delete(server: str, path: Path | None = None) -> bool:
     """删掉这台控制面的凭据（别的保留，没有别的了就删文件）；原来有这一条返回 True。"""
     target = path or credentials_path()
-    with _locked(target):
-        return _delete(target, server)
-
-
-def _delete(target: Path, server: str) -> bool:
     data = _read_all(target)
     servers = data.get("servers")
     if not isinstance(servers, dict) or _normalize(server) not in servers:
         return False
     del servers[_normalize(server)]
     if servers:
-        _write(target, {"version": _VERSION, "servers": servers})
+        write_private_json(target, {"version": _VERSION, "servers": servers})
     else:
         target.unlink(missing_ok=True)
     return True
 
 
-def _write(target: Path, data: Mapping[str, Any]) -> None:
+def write_private_json(target: Path, data: Mapping[str, Any]) -> None:
+    """把 JSON 整份写进只有属主可读的文件（0600，所在目录不存在时建出来、0700），
+    先写临时文件再换名：读的人不会读到写了一半的。登录时记下的项目（`project_record.py`）也这样写。"""
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     # 临时文件在同一个目录里，mkstemp 用 0600 创建；写完再换名：任何时刻文件都不是别人可读的。
-    fd, tmp = tempfile.mkstemp(prefix=".credentials-", dir=target.parent)
+    fd, tmp = tempfile.mkstemp(prefix=f".{target.stem}-", dir=target.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(data, handle, ensure_ascii=False, indent=2)

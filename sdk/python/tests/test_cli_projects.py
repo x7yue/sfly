@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from sfly.cli import credentials, main
+from sfly.cli import credentials, main, project_record
 from sfly.cli.client import Client
 
 TOKEN = "sfly_pat_" + "0123456789abcdef" * 3
@@ -36,6 +36,8 @@ class FakeServer:
         # 按令牌给不同的回答（不在里面的令牌用 projects）；`raw` 非空时原样回这个响应体。
         self.projects_for: dict[str, list[dict[str, Any]]] = {}
         self.raw: Any = None
+        # 签发令牌的响应里的 scopes（测形状不对时改它）。
+        self.issued_scopes: Any = ["read"]
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -61,7 +63,7 @@ class FakeServer:
                         "kind": "personal",
                         "name": body["name"],
                         "prefix": TOKEN[:13],
-                        "scopes": ["read"],
+                        "scopes": outer.issued_scopes,
                         "project": None,
                         "created_at": "2026-01-01T00:00:00.000Z",
                         "expires_at": None,
@@ -147,24 +149,22 @@ def login(
 
 
 def stored_project(server: FakeServer) -> str | None:
+    """本机登录的这台控制面记下的项目（和命令读的是同一个函数）。"""
     stored = credentials.load(server.url)
     assert stored is not None
-    return stored.project
+    return project_record.recorded(server.url, stored)
 
 
 class TestWhichProject:
-    def save(self, server: FakeServer, project: str | None) -> None:
+    def save(self, server: FakeServer, project: str | None, token_id: str = "t1") -> None:
         credentials.save(
             server.url,
             credentials.StoredCredential(
-                token=TOKEN,
-                token_id="t1",
-                login_name="alice",
-                name="n",
-                saved_at="",
-                project=project,
+                token=TOKEN, token_id="t1", login_name="alice", name="n", saved_at=""
             ),
         )
+        if project is not None:
+            project_record.record(server.url, token_id, project)
 
     def test_sfly_project_beats_the_recorded_project_which_beats_default(
         self, server: FakeServer, home: Path, monkeypatch: pytest.MonkeyPatch
@@ -200,13 +200,24 @@ class TestWhichProject:
         assert run(capsys, monkeypatch, "secret", "list")[0] == 0
         assert server.secrets_paths() == ["/projects/alpha/secrets", "/projects/beta/secrets"]
 
-    def test_a_file_without_project_still_loads_and_saving_none_writes_no_key(
-        self, server: FakeServer, home: Path
+    def test_a_record_for_another_login_is_ignored(
+        self, server: FakeServer, home: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # 记录是上一个登录（另一个 token_id）记下的：现在的登录当没记，命令用 default。
+        self.save(server, "alpha", token_id="previous-login")
+        client = Client.from_options(None)
+        assert (client.project, client.project_source) == ("default", "default")
+        assert (
+            "project"
+            not in json.loads((home / "credentials.json").read_text())["servers"][server.url]
+        )
+
+    def test_a_broken_record_file_is_treated_as_none(self, server: FakeServer, home: Path) -> None:
         self.save(server, None)
-        raw = json.loads((home / "credentials.json").read_text())
-        assert "project" not in raw["servers"][server.url]
-        assert stored_project(server) is None
+        path = project_record.record_path(server.url)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{not json")
+        assert Client.from_options(None).project == "default"
 
 
 class TestLoginRecordsAProject:
@@ -300,7 +311,7 @@ class TestLoginRecordsAProject:
         assert "没有 1" in err
         assert stored_project(server) == "2"
 
-    def test_logging_out_or_switching_login_while_choosing_is_not_overwritten(
+    def test_logging_out_or_switching_login_while_choosing_never_touches_the_credentials(
         self,
         server: FakeServer,
         home: Path,
@@ -309,37 +320,50 @@ class TestLoginRecordsAProject:
     ) -> None:
         server.projects = [project("alpha"), project("default")]
         argv = ("login", "--server", server.url, "--login-name", "alice")
-        # 选的时候另一个终端 sfly logout --local：选完不能把登录写回来。
         monkeypatch.setattr("sfly.cli.login._interactive", lambda: True)
         monkeypatch.setattr("sfly.cli.login.getpass.getpass", lambda prompt: PASSWORD)
 
-        def logout_then(answer: str) -> Any:
-            def ask(prompt: str = "") -> str:
-                credentials.delete(server.url)
-                return answer
+        # 选的时候另一个终端 sfly logout --local：项目记在别的文件里，登录不会回来。
+        def logout(prompt: str = "") -> str:
+            credentials.delete(server.url)
+            return "alpha"
 
-            return ask
-
-        monkeypatch.setattr("builtins.input", logout_then("alpha"))
-        code, out, err = run(capsys, monkeypatch, *argv)
+        monkeypatch.setattr("builtins.input", logout)
+        code, _, err = run(capsys, monkeypatch, *argv)
         assert code == 0, err
         assert credentials.load(server.url) is None
-        assert "没有记下项目" in out and "登录变了" in out
-        # 选的时候换成了另一个登录：它原样留着，项目不写到它上面。
+        # 选的时候换成了另一个登录：凭据文件一个字节都不变，记下的项目也不算到它头上。
         other = credentials.StoredCredential(
             token="sfly_pat_" + "9" * 48, token_id="other", login_name="bob", name="n", saved_at=""
         )
+        saved: list[bytes] = []
 
         def switch(prompt: str = "") -> str:
             credentials.save(server.url, other)
+            saved.append((home / "credentials.json").read_bytes())
             return "alpha"
 
         monkeypatch.setattr("builtins.input", switch)
-        code, out, err = run(capsys, monkeypatch, *argv)
+        code, _, err = run(capsys, monkeypatch, *argv)
         assert code == 0, err
-        assert credentials.load(server.url) == other
+        assert (home / "credentials.json").read_bytes() == saved[0]
+        assert project_record.recorded(server.url, other) is None
 
-    def test_recording_the_project_failing_keeps_the_login_and_says_so(
+    def test_project_use_does_not_touch_the_credentials_file(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        server.projects = [project("alpha"), project("default")]
+        login(capsys, monkeypatch)
+        before = (home / "credentials.json").read_bytes()
+        assert run(capsys, monkeypatch, "project", "use", "alpha")[0] == 0
+        assert (home / "credentials.json").read_bytes() == before
+        assert stored_project(server) == "alpha"
+
+    def test_recording_the_project_failing_keeps_the_login_and_says_so_in_json_too(
         self,
         server: FakeServer,
         home: Path,
@@ -348,30 +372,104 @@ class TestLoginRecordsAProject:
     ) -> None:
         server.projects = [project("alpha")]
 
-        def broken(*args: Any, **kwargs: Any) -> bool:
+        def broken(*args: Any, **kwargs: Any) -> None:
             raise OSError("磁盘满了")
 
-        monkeypatch.setattr("sfly.cli.credentials.set_project", broken)
+        monkeypatch.setattr("sfly.cli.project_record.record", broken)
         code, out, err = login(capsys, monkeypatch)
         assert code == 0, err
-        assert "没有记下项目（磁盘满了）" in out
+        assert "已登录" in out and "没有记下项目（写不了本机的项目记录：磁盘满了）" in out
+        code, out, err = login(capsys, monkeypatch, "--json")
+        assert code == 0, err
+        summary = json.loads(out)
+        assert summary["project"] is None
+        assert summary["project_unrecorded"]["code"] == "failed"
+        assert "磁盘满了" in summary["project_unrecorded"]["message"]
+        assert "没有记下项目" in err
         stored = credentials.load(server.url)
-        assert stored is not None and stored.token == TOKEN and stored.project is None
-        monkeypatch.undo()
+        assert stored is not None and stored.token == TOKEN
 
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            {"items": []},
+            {"projects": [{"id": "alpha", "display_name": "甲", "role": {"x": 1}}]},
+            {"projects": [{"id": "alpha", "display_name": 7, "role": "editor"}]},
+            {"projects": [{"id": "", "display_name": "甲", "role": None}]},
+        ],
+    )
     def test_a_malformed_project_list_keeps_the_login_and_says_so(
+        self,
+        raw: Any,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        server.raw = raw
+        code, out, err = login(capsys, monkeypatch, "--json")
+        assert code == 0, err
+        summary = json.loads(out)
+        assert summary["project"] is None
+        assert summary["project_unrecorded"]["code"] == "failed"
+        assert "不是约定的形状" in err
+        stored = credentials.load(server.url)
+        assert stored is not None and stored.token == TOKEN
+        assert stored_project(server) is None
+
+    def test_a_malformed_role_while_asking_in_a_terminal_keeps_the_login(
         self,
         server: FakeServer,
         home: Path,
         capsys: pytest.CaptureFixture[str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        server.raw = {"items": []}
-        code, out, err = login(capsys, monkeypatch, "--json")
+        server.raw = {
+            "projects": [
+                {"id": "alpha", "display_name": "甲", "role": {"x": 1}},
+                {"id": "beta", "display_name": "乙", "role": "editor"},
+            ]
+        }
+        self.interactive(monkeypatch, ["alpha"])
+        code, out, err = run(
+            capsys, monkeypatch, "login", "--server", server.url, "--login-name", "a"
+        )
         assert code == 0, err
-        assert json.loads(out)["project"] is None
-        stored = credentials.load(server.url)
-        assert stored is not None and stored.token == TOKEN and stored.project is None
+        assert "已登录" in out and "没有记下项目" in out
+
+    def test_ctrl_c_while_choosing_keeps_the_login(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        server.projects = [project("alpha"), project("default")]
+        monkeypatch.setattr("sfly.cli.login._interactive", lambda: True)
+        monkeypatch.setattr("sfly.cli.login.getpass.getpass", lambda prompt: PASSWORD)
+
+        def interrupt(prompt: str = "") -> str:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr("builtins.input", interrupt)
+        code, out, err = run(
+            capsys, monkeypatch, "login", "--server", server.url, "--login-name", "a"
+        )
+        assert code == 0, err
+        assert "已登录" in out and "没有记下项目（选项目时中断了）" in out
+        assert credentials.load(server.url) is not None and stored_project(server) is None
+
+    def test_a_malformed_issued_token_fails_before_anything_is_saved(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        server.issued_scopes = "read"
+        code, _, err = login(capsys, monkeypatch)
+        assert code == 2 and "签发令牌的响应不是约定的形状" in err
+        assert credentials.load(server.url) is None
 
     def test_no_project_yet_says_whom_to_ask_and_the_login_still_works(
         self,
@@ -385,8 +483,11 @@ class TestLoginRecordsAProject:
         assert code == 0
         assert "还没有加入任何项目" in out
         assert stored_project(server) is None
+        code, out, err = login(capsys, monkeypatch, "--json")
+        assert json.loads(out)["project_unrecorded"]["code"] == "no_projects"
+        assert "还没有加入任何项目" in err
 
-    def test_an_older_control_plane_without_the_project_list_records_nothing(
+    def test_an_older_control_plane_without_the_project_list_records_nothing_quietly(
         self,
         server: FakeServer,
         home: Path,
@@ -394,9 +495,11 @@ class TestLoginRecordsAProject:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         server.projects = None
-        code, out, _ = login(capsys, monkeypatch, "--json")
+        code, out, err = login(capsys, monkeypatch, "--json")
         assert code == 0
-        assert json.loads(out)["project"] is None
+        summary = json.loads(out)
+        assert (summary["project"], summary["project_unrecorded"]) == (None, None)
+        assert "项目" not in err
         assert stored_project(server) is None
 
 
