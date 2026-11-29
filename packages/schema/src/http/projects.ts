@@ -80,7 +80,7 @@ export const projectsApi = {
 		path: "/projects",
 		summary: "列出我能进的项目（我是成员的；平台管理员看到全部），带我的角色和范围",
 		effect: "read",
-		resource: { kind: "account", target: "collection" },
+		resource: { kind: "account", target: "self" },
 		client: false,
 		key: ["projects", "list"],
 		response: ProjectList,

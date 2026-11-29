@@ -3,7 +3,7 @@
 // 平台管理员能在没有管理员的项目里加回一位；移出之后他的登录、个人令牌、会话令牌下一个请求起就进不了这个项目。
 import type { ProjectList, ProjectMember, ProjectView } from "@sfly/schema";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { bearer, TestAccounts } from "./support/credentials.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
@@ -143,18 +143,22 @@ describe("项目和成员的接口", () => {
 	});
 
 	describe("成员", () => {
-		it("只读成员能列成员（同事和角色）；不是成员 404", async () => {
+		it("只读成员、编辑者都能列成员（同事和角色，要「读」，不要「管理」）；不是成员 404", async () => {
 			const p = await fresh();
 			const reader = await person(`ma${n}`, { [p]: "read_only" });
 			await person(`mb${n}`, { [p]: "project_admin" });
-			const res = await call("GET", `/projects/${p}/members`, reader);
-			expect(res.status).toBe(200);
-			expect(
-				(res.body as { members: ProjectMember[] }).members.map((m) => [m.login_name, m.role]),
-			).toEqual([
-				[`ma${n}`, "read_only"],
-				[`mb${n}`, "project_admin"],
-			]);
+			const editor = await person(`md${n}`, { [p]: "editor" });
+			for (const headers of [reader, editor]) {
+				const res = await call("GET", `/projects/${p}/members`, headers);
+				expect(res.status).toBe(200);
+				expect(
+					(res.body as { members: ProjectMember[] }).members.map((m) => [m.login_name, m.role]),
+				).toEqual([
+					[`ma${n}`, "read_only"],
+					[`mb${n}`, "project_admin"],
+					[`md${n}`, "editor"],
+				]);
+			}
 			expect((await call("GET", `/projects/${p}/members`, await person(`mc${n}`))).status).toBe(
 				404,
 			);
@@ -290,18 +294,39 @@ describe("项目和成员的接口", () => {
 				(await call("PUT", `/projects/${p}/members/ra${n}x`, left, { role: "project_admin" }))
 					.status,
 			).toBe(403);
+			expect((await call("PATCH", `/projects/${p}`, left, { display_name: "改名" })).status).toBe(
+				403,
+			);
 			const res = await call("PUT", `/projects/${p}/members/ra${n}x`, root, {
 				role: "project_admin",
 			});
 			expect(res.status).toBe(200);
-			expect((await call("GET", `/projects/${p}/members`, left)).status).toBe(200);
-			const { rows } = await db.query(
-				"select route, member_role, status from platform_admin_actions where project_id = $1",
-				[p],
-			);
-			expect(rows).toEqual([
-				{ route: "PUT /projects/:project/members/:login_name", member_role: null, status: 200 },
+			// 角色真的变了：之后读成员列表是项目管理员，提升之前被拒的管理操作现在能做。
+			const members = (await call("GET", `/projects/${p}/members`, left)).body as {
+				members: ProjectMember[];
+			};
+			expect(members.members.map((m) => [m.login_name, m.role])).toEqual([
+				[`ra${n}x`, "project_admin"],
 			]);
+			expect((await call("PATCH", `/projects/${p}`, left, { display_name: "改名" })).status).toBe(
+				200,
+			);
+			// 状态码是响应发出之后才回填的：等回填完成再核对整条记录。
+			await vi.waitFor(async () => {
+				const { rows } = await db.query(
+					"select route, resource_kind, user_id, member_role, status from platform_admin_actions where project_id = $1",
+					[p],
+				);
+				expect(rows).toEqual([
+					{
+						route: "PUT /projects/:project/members/:login_name",
+						resource_kind: "project",
+						user_id: ids[`rr${n}`],
+						member_role: null,
+						status: 200,
+					},
+				]);
+			});
 		});
 	});
 
