@@ -1,8 +1,150 @@
 import { z } from "zod";
+import { nameProblem, nameRefinement } from "../text-safety.js";
+import { LoginName } from "./accounts.js";
 import { AgentNameText } from "./agents.js";
-import { endpoint } from "./contract.js";
+import { endpoint, Timestamp } from "./contract.js";
+import { SCOPES } from "./scopes.js";
 
-/** 项目本身的设置的接口契约（约定见 ./contract.ts）：现在只有「登记工作台」（ADR 0027、0029「迁移与过渡」，#549）。 */
+/**
+ * 项目本身和它的成员的接口契约（约定见 ./contract.ts，ADR 0029「用户、项目与角色」，#499）：列出我的项目、改显示名、
+ * 成员的列出和增删改，以及登记工作台（ADR 0027、#549）。建项目还没有开放。
+ */
+
+/** 成员的角色（ADR 0029）：只读、编辑者、项目管理员；每种是固定的一组范围。 */
+export const PROJECT_ROLES = ["read_only", "editor", "project_admin"] as const;
+export const ProjectRoleName = z.enum(PROJECT_ROLES);
+export type ProjectRoleName = z.infer<typeof ProjectRoleName>;
+
+/** 角色的中文名（GLOSSARY 的词），控制台和命令行显示用。 */
+export const PROJECT_ROLE_LABELS = {
+	read_only: "只读",
+	editor: "编辑者",
+	project_admin: "项目管理员",
+} as const satisfies Record<ProjectRoleName, string>;
+
+/** 项目的显示名：去掉首尾空白后 1 到 64 个字符，不含看不见的字符（和账号的显示名同一条规则）。 */
+export const ProjectDisplayName = z
+	.string()
+	.trim()
+	.min(1, "显示名不能为空")
+	.max(64, "显示名不能超过 64 个字符")
+	.refine((name) => nameProblem(name) === undefined, nameRefinement("显示名"));
+
+/** 一个项目，以及发起请求的人在里面的角色和范围。 */
+export const ProjectView = z.object({
+	/** 项目标识：不可修改，出现在路径里。 */
+	id: z.string(),
+	display_name: z.string(),
+	/** 我在这个项目里的角色；平台管理员不是成员时为 null（他仍然有项目管理员的范围）。 */
+	role: ProjectRoleName.nullable(),
+	/**
+	 * 我此刻在这个项目里有的范围（个人令牌是令牌的范围和角色的交集）。控制台据此决定显示哪些操作；它不是授权，每个请求服务端照样检查。
+	 */
+	scopes: z.array(z.enum(SCOPES)),
+});
+export type ProjectView = z.infer<typeof ProjectView>;
+
+export const ProjectList = z.object({ projects: z.array(ProjectView) });
+export type ProjectList = z.infer<typeof ProjectList>;
+
+/** 一个成员。 */
+export const ProjectMember = z.object({
+	user_id: z.string(),
+	login_name: z.string(),
+	display_name: z.string(),
+	role: ProjectRoleName,
+	/** 这个用户被停用了：他的凭据现在什么都做不了，成员关系还在，启用后照旧。 */
+	disabled: z.boolean(),
+	/** 加入项目的时间（改角色不变）。 */
+	joined_at: Timestamp,
+});
+export type ProjectMember = z.infer<typeof ProjectMember>;
+
+export const ProjectMemberList = z.object({ members: z.array(ProjectMember) });
+export type ProjectMemberList = z.infer<typeof ProjectMemberList>;
+
+const ProjectParams = z.object({ project: z.string().min(1) });
+const MemberParams = z.object({ project: z.string().min(1), login_name: LoginName });
+
+/** 成员接口里「项目里没有项目管理员了」的说明：移除或降级最后一位项目管理员时的 409。 */
+export const LAST_PROJECT_ADMIN = "last_project_admin";
+
+export const projectsApi = {
+	/**
+	 * 列出我能进的项目：我是成员的；平台管理员看到全部。每一项带我的角色和此刻的范围（控制台的项目切换据此显示）。
+	 * 认登录和个人令牌：限定了项目的个人令牌只列那一个项目。一个项目都不属于时是空列表（新建的用户默认不进任何项目，
+	 * 由平台管理员或项目管理员加进来）。
+	 */
+	list: endpoint({
+		method: "GET",
+		path: "/projects",
+		summary: "列出我能进的项目（我是成员的；平台管理员看到全部），带我的角色和范围",
+		effect: "read",
+		resource: { kind: "account", target: "self" },
+		client: false,
+		key: ["projects", "list"],
+		response: ProjectList,
+	}),
+	/** 改项目的显示名（标识不可修改）。要「管理」范围，只认人的凭据。 */
+	rename: endpoint({
+		method: "PATCH",
+		path: "/projects/:project",
+		summary: "改项目的显示名",
+		effect: "write",
+		resource: { kind: "project", target: { params: "project" } },
+		client: false,
+		key: ["projects", "rename"],
+		params: ProjectParams,
+		body: z.object({ display_name: ProjectDisplayName }).strict(),
+		response: ProjectView,
+	}),
+	/** 列出项目的成员（按登录名排序）。项目里的任何人都能看（「读」范围）：同事是谁、各自什么角色。 */
+	listMembers: endpoint({
+		method: "GET",
+		path: "/projects/:project/members",
+		summary: "列出项目的成员和各自的角色",
+		effect: "read",
+		resource: { kind: "project", target: { params: "project" } },
+		client: false,
+		key: ["projects", "members"],
+		params: ProjectParams,
+		response: ProjectMemberList,
+	}),
+	/**
+	 * 把一个用户加进项目，或改他的角色（按登录名；不是成员就加进来，是就改角色，幂等）。要「管理」范围，只认人的凭据。
+	 * 没有这个登录名的用户是 404 `user_not_found`。把最后一位项目管理员降级是 409 `last_project_admin`。
+	 * 停用的用户也能加：他启用之后就能用。
+	 */
+	putMember: endpoint({
+		method: "PUT",
+		path: "/projects/:project/members/:login_name",
+		summary: "把一个用户加进项目，或改他的角色",
+		effect: "write",
+		resource: { kind: "project", target: { params: "project" } },
+		client: false,
+		key: ["projects", "put-member"],
+		params: MemberParams,
+		body: z.object({ role: ProjectRoleName }).strict(),
+		response: ProjectMember,
+	}),
+	/**
+	 * 把一个成员移出项目，下一个请求起他在这个项目里什么都做不了（不是成员的项目是 404）。要「管理」范围，只认人的凭据。
+	 * 不是成员是 404 `member_not_found`；移除最后一位项目管理员是 409 `last_project_admin`（先让别人当项目管理员）。
+	 * 可以移除自己。
+	 */
+	removeMember: endpoint({
+		method: "DELETE",
+		path: "/projects/:project/members/:login_name",
+		summary: "把一个成员移出项目",
+		effect: "write",
+		resource: { kind: "project", target: { params: "project" } },
+		removes: true,
+		client: false,
+		key: ["projects", "remove-member"],
+		params: MemberParams,
+		response: z.undefined(),
+	}),
+};
 
 /** 登记的结果：登记了哪台 Agent，和它换下来的上一台（第一次登记、或登记的就是同一台时为 null）。 */
 export const WorkbenchRegistration = z.object({

@@ -76,8 +76,10 @@ export interface RawRequest {
  *   账号不属于任何项目，路径不带项目，不走项目的范围表：各接口认哪种凭据由访问检查里的一张表规定
  *   （apps/server/src/auth/access-rules.ts 的 `ACCOUNT_ROUTES`）。ADR 0029「凭据」。
  * - `project` 项目本身，以及属于项目的管理面：成员、项目令牌、项目密钥（它们是项目的一部分，和「运行预设是场景的一部分」同一条规则）。
- *   定位用路径里的 `:project`（`target: { params: "project" }`）；写要「管理」范围，读也要「管理」（令牌、成员、密钥的列表
- *   不给只读和编辑者看，见 apps/server/src/auth/scopes.ts 的 `SCOPE_TABLE`）。ADR 0029「项目从请求的哪里来」。
+ *   定位用路径里的 `:project`（`target: { params: "project" }`）；写要「管理」范围，读也要「管理」（令牌、密钥的列表
+ *   不给只读和编辑者看），例外是成员的列表要「读」（项目里的人看得到同事和角色，#499），见 apps/server/src/auth/scopes.ts 的
+ *   `SCOPE_TABLE`、`MEMBER_READS`。列出我能进的项目（`GET /projects`）不在其中：它定位在用户自己，是 `account`。
+ *   ADR 0029「项目从请求的哪里来」。
  */
 export const RESOURCE_KINDS = [
 	"scenario",
