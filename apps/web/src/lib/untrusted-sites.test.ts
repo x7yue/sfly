@@ -319,6 +319,8 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 					"item.message",
 					"turnEndText(item)",
 					"turnEndText(item)",
+					// 工作区里嵌套仓库的路径（#786）：模型能决定。
+					"SESSION.turnEnd.nestedRepos(nested.paths, nested.more)",
 					"item.author",
 					"item.text",
 				],

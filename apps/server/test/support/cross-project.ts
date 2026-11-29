@@ -149,6 +149,9 @@ const JSON_BODIES: Record<string, unknown> = {
 	"POST /projects/:project/dev-agents": { host: "laptop" },
 	// 登记项目的工作台（#549）：项目甲的凭据对项目乙的这个接口，和别的项目的管理面一样是 404（不透露有没有这个项目）。
 	"PUT /projects/:project/workbench": { agent: "workbench" },
+	// 项目和成员（#499）：项目甲的凭据对项目乙是 404，和别的项目的管理面一样。
+	"PATCH /projects/:project": { display_name: "改名" },
+	"PUT /projects/:project/members/:login_name": { role: "project_admin" },
 	"POST /sessions/:id/messages": { text: "你好" },
 	"PUT /sessions/:id/grants": { scenarios: [], agents: [], feishu_bots: [] },
 	"POST /sessions/:id/grants/add": { kind: "agents", item: "agent-victim" },
@@ -168,6 +171,7 @@ const NO_BODY = new Set([
 	"POST /projects/:project/feishu-bots/:name/test",
 	"DELETE /projects/:project/tokens/:id",
 	"DELETE /projects/:project/secrets/:name",
+	"DELETE /projects/:project/members/:login_name",
 	"POST /projects/:project/agents/:name/credentials",
 	"DELETE /projects/:project/agents/:name/credentials/:id",
 	"POST /projects/:project/agents/:name/disable",

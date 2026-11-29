@@ -803,6 +803,10 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			"PUT /projects/:project/secrets/:name":
 				"项目密钥，值不出现在响应里另见 project-secrets.test.ts",
 			"DELETE /projects/:project/secrets/:name": "同上",
+			// 项目和成员（#499）：请求体只有显示名、角色，响应是项目和用户的名字，另见 project-members-http.test.ts。
+			"PATCH /projects/:project": "项目的显示名，不带场景和参数，另见 project-members-http.test.ts",
+			"PUT /projects/:project/members/:login_name": "成员的角色，同上",
+			"DELETE /projects/:project/members/:login_name": "同上",
 		};
 		/** 一个请求（方法 + 路径）对上契约里的哪个接口（路径模板）。 */
 		const templateOf = (method: string, path: string): string | undefined => {
@@ -810,7 +814,7 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			return httpContract
 				.filter((def) => def.method === method)
 				.find((def) =>
-					new RegExp(`^${def.path.replace(/:[A-Za-z]+/g, "[^/]+").replace(/\*$/, ".+")}$`).test(
+					new RegExp(`^${def.path.replace(/:[A-Za-z_]+/g, "[^/]+").replace(/\*$/, ".+")}$`).test(
 						bare,
 					),
 				)?.path;
