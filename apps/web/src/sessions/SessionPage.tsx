@@ -30,6 +30,7 @@ import { EndSession, endMutationKey } from "./EndSession";
 import { ExposureLine } from "./ExposureLine";
 import { READINESS_ID, ReadinessLine } from "./ReadinessLine";
 import { ResultsPanel } from "./ResultsPanel";
+import { SessionGrants } from "./SessionGrants";
 import { SessionSecrets } from "./SessionSecrets";
 import { SessionTimeline } from "./SessionTimeline";
 import {
@@ -195,6 +196,12 @@ function LiveSession({ detail }: { detail: SessionDetailResponse }) {
 							<SessionSecrets
 								id={detail.id}
 								value={secretsAllowed}
+								ended={state.status === "ended"}
+							/>
+							<SessionGrants
+								id={detail.id}
+								project={detail.project}
+								value={detail.grants}
 								ended={state.status === "ended"}
 							/>
 							<ResultsPanel
