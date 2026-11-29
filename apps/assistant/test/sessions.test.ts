@@ -149,6 +149,9 @@ describe("一轮的结局", () => {
 		expect(first, first.reason).toMatchObject({ outcome: "completed" });
 		// 三个：写 skill、一轮开始前整理工作区、一轮结束时提交（#546），各自用完就关。
 		expect(harness.connections).toEqual({ opened: 3, closed: 3 });
+		// 三处对工作台的每次调用都带着这一轮的票据（#504）。
+		expect(harness.workbench.tickets.length).toBeGreaterThan(0);
+		expect(new Set(harness.workbench.tickets)).toEqual(new Set(["test-ticket"]));
 		// 不只数 close() 被调用的次数：假工作台上的连接真的关了（#618 审查）。
 		await eventually(() => expect(harness.workbench.openConnections).toBe(0));
 		const port = await silentPort();

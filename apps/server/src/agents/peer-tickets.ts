@@ -118,6 +118,28 @@ function signingKey(keys: readonly Key[], now: Date): Key | undefined {
 
 const segment = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
+/** 用 `privateKey`（编号 `kid`）签一张票据。到期时间不超过签发后 {@link TICKET_MAX_MS}。Ed25519 的签名是确定的：同样的输入得到同样的票据。 */
+export function signTicket(
+	privateKey: KeyObject,
+	kid: string,
+	claims: TicketClaims,
+	now: Date,
+): string {
+	const expires = Math.min(claims.expiresAt.getTime(), now.getTime() + TICKET_MAX_MS);
+	const header = { alg: "EdDSA", typ: PEER_TICKET_TYPE, kid };
+	const payload = {
+		iss: "sfly",
+		aud: claims.audience,
+		sub: claims.subject,
+		prj: claims.project,
+		...(claims.task ? { tsk: claims.task.id, att: claims.task.attempt } : {}),
+		iat: Math.floor(now.getTime() / 1000),
+		exp: Math.floor(expires / 1000),
+	};
+	const signed = `${segment(header)}.${segment(payload)}`;
+	return `${signed}.${sign(null, Buffer.from(signed), privateKey).toString("base64url")}`;
+}
+
 /** 控制面手上的签名钥匙：签票据、回答公布哪些公钥。库里的钥匙由 {@link rotatePeerKey}（管理命令）改，{@link refresh} 读回来。 */
 export class PeerTickets {
 	#keys: Key[];
@@ -171,19 +193,7 @@ export class PeerTickets {
 			privateKey = unseal(this.vaultKey, key);
 			this.#privateKeys.set(key.kid, privateKey);
 		}
-		const expires = Math.min(claims.expiresAt.getTime(), now.getTime() + TICKET_MAX_MS);
-		const header = { alg: "EdDSA", typ: PEER_TICKET_TYPE, kid: key.kid };
-		const payload = {
-			iss: "sfly",
-			aud: claims.audience,
-			sub: claims.subject,
-			prj: claims.project,
-			...(claims.task ? { tsk: claims.task.id, att: claims.task.attempt } : {}),
-			iat: Math.floor(now.getTime() / 1000),
-			exp: Math.floor(expires / 1000),
-		};
-		const signed = `${segment(header)}.${segment(payload)}`;
-		return `${signed}.${sign(null, Buffer.from(signed), privateKey).toString("base64url")}`;
+		return signTicket(privateKey, key.kid, claims, now);
 	}
 
 	/** 一个任务尝试调用它引用的一台 Agent 用的票据：到任务超时之后再留 {@link TASK_TICKET_GRACE_MS}。 */
