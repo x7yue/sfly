@@ -1,5 +1,5 @@
 {
-  "id": "85c8b4cc-e30c-4a73-84d6-c6df92dcb404",
+  "id": "3ca7ebf5-d3e4-44ff-83fe-da22e4b0ba4b",
   "prevId": "27050a5e-7002-464a-a293-e6c94d7bbe58",
   "version": "7",
   "dialect": "postgresql",
@@ -1330,10 +1330,9 @@
         }
       },
       "compositePrimaryKeys": {
-        "node_packages_project_id_name_version_pk": {
-          "name": "node_packages_project_id_name_version_pk",
+        "node_packages_name_version_pk": {
+          "name": "node_packages_name_version_pk",
           "columns": [
-            "project_id",
             "name",
             "version"
           ]
@@ -1940,6 +1939,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "secret_refs": {
+          "name": "secret_refs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "'{}'::jsonb"
         },
         "secret_params": {
           "name": "secret_params",

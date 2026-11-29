@@ -562,7 +562,7 @@ export interface Api {
 		/**
 		 * `GET /orchestrations/:id/head`
 		 *
-		 * 编辑起点：最新版本的内容（secret 参数的默认值是占位符，见文件开头）。
+		 * 编辑起点：最新版本的内容（secret 参数的默认值是 `secret_ref`，读取不打码，见文件开头）。
 		 */
 		head: Endpoint<
 			{
@@ -581,17 +581,13 @@ export interface Api {
 		 * 其余（文档不合法、base_version 不是非负整数）返回 400 `invalid_document`；文档里有已移除种类的节点（ADR 0028）时，
 		 * 错误信息写明哪些节点、怎么替换。
 		 *
-		 * **secret 参数的默认值是占位符 `******` 时**（读出来的文档原样存回去，命令行的 pull 再 push、画布保存都是这样），
-		 * 按「沿用上一个版本的值」处理：新版本里是 base_version（也就是当时的最新版本）里同名参数（按入口节点 ID 加参数名对应）
-		 * 的默认值，原值不会出现在响应里。沿用不了时返回 400 `secret_default_placeholder`，什么都不保存，
-		 * details 是 SecretDefaultProblem 的列表（新场景的第一个版本、参数改了名或新增的参数、类型变了、参数从 secret 改成了普通参数）。
-		 * 先检查 base_version：编辑起点过期时照常返回 409。想换默认值就给新的值，想去掉就删掉 `default`。
-		 * 所以 secret 参数的默认值写不成 `******` 本身；普通参数的默认值可以是任何字符串，包括 `******`。
+		 * **secret 参数不能写 `default`**（#503，ADR 0034）：默认值只能引用项目密钥（`secret_ref`）。secret 参数写了 `default`、普通参数写了
+		 * `secret_ref`、密钥名不合规则时返回 400 `secret_param_default`，什么都不保存，details 是 SecretDefaultProblem 的列表。
+		 * 先检查 base_version：编辑起点过期时照常返回 409。
 		 *
 		 * 响应里的 `warnings` 只提示，不阻止保存。除了文档本身的静态检查，原来可用、对照新版本会失效的运行预设
 		 * （GLOSSARY「失效的运行预设」）各有一条，`code` 是 `preset_invalidated`，没有 `node_id`，`message` 写明预设名和原因；
-		 * 原来就已失效的预设不重复警告。另有 `secret_param_default`：secret 参数写了默认值（版本不可修改，默认值会一直留在这个版本里，
-		 * 建议改用运行预设或触发时再给出），`node_id` 是入口节点。
+		 * 原来就已失效的预设不重复警告。另有 `secret_ref_unknown`：secret 参数的默认值引用了项目里没有的密钥（触发前的预检里是阻断项）。
 		 */
 		saveVersion: Endpoint<
 			{
@@ -618,11 +614,11 @@ export interface Api {
 		 * 检查一份场景文档，不保存（#424）：返回的错误和警告与用同样的请求体保存时完全一样（同一段校验），
 		 * 外加保存之后相对最新版本会改变什么（`diff`）。不产生版本，什么都不写。
 		 *
-		 * - 错误和保存相同：文档不合法 400 `invalid_document`；secret 参数默认值的占位符沿用不了 400 `secret_default_placeholder`；
+		 * - 错误和保存相同：文档不合法 400 `invalid_document`；secret 参数的写法不对 400 `secret_param_default`；
 		 *   给了 `base_version` 而它不是最新版本时 409 `version_conflict`。没有给 `base_version` 时对照最新版本检查，不报冲突。
-		 * - 200 时 `warnings` 和保存的响应里的 `warnings` 相同（静态检查、会失效的运行预设、secret 参数写了默认值），
+		 * - 200 时 `warnings` 和保存的响应里的 `warnings` 相同（静态检查、会失效的运行预设、引用了不存在的项目密钥），
 		 *   每条多一个 `existing`：改动之前就有（见 CheckedWarningView）。
-		 * - `diff` 是最新版本（还没有版本时是初始文档）到「保存之后的文档」（占位符换回原值、补好坐标）的差异。
+		 * - `diff` 是最新版本（还没有版本时是初始文档）到「保存之后的文档」（补好坐标）的差异。
 		 *
 		 * 用 POST 是因为请求体是一整份文档；它是只读的。
 		 */
@@ -738,7 +734,7 @@ export interface Api {
 		/**
 		 * `GET /orchestrations/:id/versions/:number`
 		 *
-		 * 某个版本的完整内容（版本不可变；secret 参数的默认值是占位符，见文件开头）。
+		 * 某个版本的完整内容（版本不可变；secret 参数的默认值是 `secret_ref`，读取不打码，见文件开头）。
 		 */
 		version: Endpoint<
 			{
@@ -758,6 +754,7 @@ export interface Api {
 		 * 恢复不检查编辑起点：恢复后其他人基于旧版本的保存会得到 409。
 		 * 恢复也不过保存时的检查：升级前保存的版本里超限的超时、排队超时照样恢复（#576），响应的 `warnings` 里每个这样的字段一条
 		 * （`timeout_out_of_range`、`queue_timeout_out_of_range`）；要保存任何改动之前先把它们改成合格的值。
+		 * 例外是入口参数叫 `__proto__` 的版本（升级前保存的）：新版本不允许这个名字，不恢复，400 `invalid_document`。
 		 */
 		restoreVersion: Endpoint<
 			{
@@ -859,10 +856,12 @@ export interface Api {
 		/**
 		 * `POST /orchestrations/:id/copy`
 		 *
-		 * 复制场景并取新名字：说明、运行通知设置、运行预设（包括 secret 的值）和关注项（包括已经失效的）一起复制，
+		 * 复制场景并取新名字：说明、运行通知设置、运行预设（值和对项目密钥的引用）和关注项（包括已经失效的）一起复制，
 		 * 源场景最新版本的内容作为第 1 版。有关注项时，副本的关注项最后修改记为复制的人，说明写「复制自「源场景名」」。
 		 * 联调副本也走这个接口。第 1 版是原样复制，不过保存时的检查（升级前保存的版本里超限的超时、排队超时照样复制，#576），
 		 * 响应的 `warnings` 是第 1 版的警告，和保存、恢复版本的响应同一套。会话令牌复制出来的副本属于这个会话（#495），和新建的一样。
+		 * 运行预设引用的项目密钥在复制的同时被删掉时整个不复制：409 `secret_not_found`，details 是 `{ secrets }`（密钥名），重新复制即可。
+		 * 源场景的最新版本里有叫 `__proto__` 的入口参数（升级前保存的）时不复制：400 `invalid_document`（新版本不允许这个名字）。
 		 */
 		copy: Endpoint<
 			{
@@ -989,9 +988,9 @@ export interface Api {
 		 *
 		 * 新建运行预设（201，写操作的身份记为最后修改人）。`params` 是预设参数的完整清单，
 		 * 对照最新版本检查：参数已声明、值符合类型（不做类型转换，`json` 接受任何值）、字符串不为空，
-		 * 至少一个参数，不能重复；secret 参数也能设为预设参数，值明文保存，所有响应里只返回打码后的值。
+		 * 至少一个参数，不能重复；secret 参数只能引用项目密钥（`PresetParamInput`），引用的密钥要存在。
 		 * 不通过时 400 `invalid_preset`，details 是 zod 格式的问题清单（`path` 指出字段，`message` 写明原因）；
-		 * 入口节点没有声明参数（包括场景还没有版本）时同样是 `invalid_preset`；新建时没有原值可沿用，用 `keep` 也是 `invalid_preset`。
+		 * 入口节点没有声明参数（包括场景还没有版本）时同样是 `invalid_preset`。
 		 * 名称在场景内已被占用时 409 `preset_name_taken`。场景不存在时 404 `not_found`。
 		 */
 		create: Endpoint<
@@ -1012,8 +1011,7 @@ export interface Api {
 		 *
 		 * 修改运行预设（写操作的身份和时间记为最后修改人）：立即生效，不产生新的场景版本；
 		 * 两个人同时改时后保存的覆盖先保存的，不做冲突检测。请求体见 `PresetChanges`：没有 `params` 时只改名称和说明；
-		 * 给了 `params` 时 400 `invalid_preset` 的规则同新建；其中 secret 参数不重新输入时写 `{name, keep: true}` 沿用原值，
-		 * `keep` 用在非 secret 参数上，或者这个预设里原来没有值的参数上，同样是 `invalid_preset`。
+		 * 给了 `params` 时 400 `invalid_preset` 的规则同新建（引用照原样写回去就是沿用）。
 		 * 请求体不符合要求（含没有任何要修改的字段）同样是 400 `invalid_preset`。
 		 * 新名称被场景里别的预设占用时 409 `preset_name_taken`。预设不存在或不属于这个场景时 404 `preset_not_found`。
 		 * 场景归档期间也能修改。
@@ -1033,9 +1031,10 @@ export interface Api {
 		/**
 		 * `POST /orchestrations/:id/presets/:presetId/copy`
 		 *
-		 * 复制运行预设（201）：在控制面复制，说明和预设参数（包括 secret 的值）不变，新的 ID，
+		 * 复制运行预设（201）：在控制面复制，说明和预设参数（值和对项目密钥的引用）不变，新的 ID，
 		 * 请求体里是新名称（规则同新建），最后修改人记为复制的人。新名称已被占用时 409 `preset_name_taken`，
-		 * 预设不存在或不属于这个场景时 404 `preset_not_found`。场景归档期间也能复制。
+		 * 预设不存在或不属于这个场景时 404 `preset_not_found`。场景归档期间也能复制。引用的项目密钥在复制的同时被删掉时不复制，
+		 * 400 `invalid_preset`，写明是哪个密钥。
 		 */
 		copy: Endpoint<
 			{
@@ -1306,7 +1305,8 @@ export interface Api {
 		/**
 		 * `DELETE /projects/:project/secrets/:name`
 		 *
-		 * 删除一个密钥（204）。没有这个密钥 404 `not_found`。
+		 * 删除一个密钥（204）。没有这个密钥 404 `not_found`。还被运行预设或场景的最新版本引用时 409 `secret_in_use`，details 是引用它的地方
+		 * （`SecretUse` 的数组），先改掉这些引用再删。
 		 */
 		delete: Endpoint<
 			{

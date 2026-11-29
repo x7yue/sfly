@@ -5,7 +5,7 @@
 
 预设是不是失效、为什么失效都是控制面算好的：`status`、`problems`（每个问题的 `message`
 是写好的一句话），命令行只转述，不重新判断、不重新拼。
-secret 预设参数的值由控制面打码（`******`），命令行原样显示，读不到原值。
+预设里 secret 参数只能引用项目密钥（#503），命令行写出引用的密钥名；读不到密钥的值。
 创建、修改、删除预设没有专门的命令，用 `sfly api`（`sfly api --list presets` 列出接口）。
 """
 
@@ -91,7 +91,7 @@ def locked_secret_given(
     """命令行上给了运行预设里标成 secret 的参数：不发请求、不转换类型就拒绝。
 
     只报参数名，不回显给的文字。是不是 secret 读控制面在预设视图里给的 `secret`
-    （ADR 0033：值存下时是 secret 的，或现在声明为 secret 的）。"""
+    （ADR 0034：引用项目密钥的，或现在声明为 secret 的）。"""
     secret = {p["name"] for p in preset["params"] if p.get("secret")}
     given = [pair.partition("=")[0] for pair in pairs]
     if params_json is not None:
@@ -115,17 +115,14 @@ def locked_secret_given(
 
 def preset_view(preset: Preset) -> dict[str, Any]:
     """`scenario show --json` 里的一个运行预设：控制面给的名称、说明、状态、失效原因和预设参数
-    （secret 的值已经打码）。"""
+    （引用项目密钥的给出密钥名 `secret_ref`，没有值；其余给出值，secret 的已经打码）。"""
     return {
         "id": preset["id"],
         "name": preset["name"],
         "description": preset["description"],
         "status": preset["status"],
         "problems": preset["problems"],
-        "params": [
-            {"name": p["name"], "secret": p["secret"], "value": p["value"]}
-            for p in preset["params"]
-        ],
+        "params": [_param_view(p) for p in preset["params"]],
     }
 
 
@@ -148,6 +145,15 @@ def render_presets(presets: Sequence[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def _param_view(param: dict[str, Any]) -> dict[str, Any]:
+    if "secret_ref" in param:
+        return {"name": param["name"], "secret": True, "secret_ref": param["secret_ref"]}
+    return {"name": param["name"], "secret": param["secret"], "value": param["value"]}
+
+
 def _value_text(param: dict[str, Any]) -> str:
-    """secret 参数控制面给的已经是打码的值，原样写；其他参数写 JSON，字符串和数字不会混淆。"""
+    """引用项目密钥的写「密钥 名字」；secret 参数控制面给的已经是打码的值，原样写；其他参数写 JSON，
+    字符串和数字不会混淆。"""
+    if "secret_ref" in param:
+        return f"密钥 {param['secret_ref']}"
     return str(param["value"]) if param["secret"] else dump_json(param["value"])

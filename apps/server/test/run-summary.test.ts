@@ -41,7 +41,7 @@ function flow(nodes: Node[]) {
 		{
 			id: "entry",
 			kind: "entry",
-			params: [{ name: "token", type: "string", default: "tk-secret", secret: true }],
+			params: [{ name: "token", type: "string", secret: true, secret_ref: "token" }],
 		},
 		...nodes,
 	];
@@ -65,6 +65,7 @@ describe("运行摘要", () => {
 	beforeEach(async () => {
 		cp = await startTestControlPlane({ leaseMs: 60 * 60_000 });
 		api = new ApiClient(cp);
+		await api.setSecret("token", "tk-secret");
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["text"] });
 		await publishBench(cp);
 		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 4 }, { clock: cp.clock });

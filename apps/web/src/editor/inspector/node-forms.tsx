@@ -453,7 +453,11 @@ function MappedParam({
 	});
 	const label = `子流程参数 ${param.name}`;
 	const placeholder =
-		param.default !== undefined ? `默认 ${mappedText(param.default)}` : param.type;
+		param.secret_ref !== undefined
+			? `默认 密钥 ${param.secret_ref}`
+			: param.default !== undefined
+				? `默认 ${mappedText(param.default)}`
+				: param.type;
 	const errors = useFieldErrors(fieldKey, problems);
 	const invalid = errors.length > 0;
 	return (

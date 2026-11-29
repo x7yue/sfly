@@ -2,6 +2,7 @@
 // 用项目甲（默认项目）调用按项目查询的入口，列表里没有项目乙的任何一行，按 ID 或名字取项目乙的资源得到「不存在」；
 // 项目乙自己调用时只看得到自己的（对照：证明上面的断言不是因为什么都查不到）。
 // 入口的签名里项目是必填参数：漏传的调用过不了类型检查（文件末尾的 `@ts-expect-error`，`pnpm typecheck` 检查）。
+
 import { rm } from "node:fs/promises";
 import { agentsApi } from "@sfly/schema";
 import pg from "pg";
@@ -14,8 +15,12 @@ import type { Engine } from "../src/engine/engine.js";
 import { scenariosReferencingBot } from "../src/feishu/bot-references.js";
 import { FeishuBots } from "../src/feishu/feishu-bots.js";
 import { listOrchestrationSummaries } from "../src/orchestrations/orchestration-list.js";
-import { OrchestrationStore } from "../src/orchestrations/orchestration-store.js";
+import {
+	OrchestrationStore,
+	ReservedParamName,
+} from "../src/orchestrations/orchestration-store.js";
 import { createPackageRepository, PackageError } from "../src/packages/package-repository.js";
+import { SecretsGone } from "../src/presets/preset-store.js";
 import { DEFAULT_PROJECT, type ProjectId, PUBLIC_PROJECT } from "../src/projects/project-id.js";
 import { getRunViewInProject } from "../src/runs/run-in-project.js";
 import { listAllRuns } from "../src/runs/run-list.js";
@@ -144,7 +149,8 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 
 	it("场景：新建的场景属于传入的项目，复制出的副本和源场景在同一个项目里", async () => {
 		const copied = await scenarios.copy(b.scenario, "场景b的副本", ACTOR);
-		expect(copied).toBeDefined();
+		if (!copied || copied instanceof SecretsGone || copied instanceof ReservedParamName)
+			throw new Error("复制场景没有成功");
 		expect(await scenarios.getInProject(OTHER, copied?.id ?? "")).toBeDefined();
 		expect(await scenarios.getInProject(DEFAULT_PROJECT, copied?.id ?? "")).toBeUndefined();
 		const { rows } = await database.pool.query(

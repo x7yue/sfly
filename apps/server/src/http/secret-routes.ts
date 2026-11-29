@@ -44,9 +44,25 @@ export function registerSecretRoutes(
 		return reply.code(result.created ? 201 : 200).send(result.view);
 	});
 
-	contractRoute(app, secretsApi.delete, async ({ params }, reply, raw) =>
-		(await secrets.delete(projectOf(raw), params.name))
-			? reply.code(204).send()
-			: sendError(reply, 404, "not_found", "这个项目里没有这个密钥"),
-	);
+	contractRoute(app, secretsApi.delete, async ({ params }, reply, raw) => {
+		const result = await secrets.delete(projectOf(raw), params.name);
+		if (result.ok) return reply.code(204).send();
+		if (result.reason === "not_found") {
+			return sendError(reply, 404, "not_found", "这个项目里没有这个密钥");
+		}
+		const where = result.usedBy
+			.map((use) =>
+				use.kind === "preset"
+					? `场景「${use.scenario}」的运行预设「${use.preset}」的参数 ${use.param}`
+					: `场景「${use.scenario}」最新版本（第 ${use.version} 版）里节点 ${use.node_id} 的参数 ${use.param} 的默认值`,
+			)
+			.join("；");
+		return sendError(
+			reply,
+			409,
+			"secret_in_use",
+			`密钥 ${params.name} 还被引用：${where}。先改掉这些引用再删除`,
+			result.usedBy,
+		);
+	});
 }
