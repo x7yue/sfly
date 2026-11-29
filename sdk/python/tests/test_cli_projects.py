@@ -150,6 +150,18 @@ def login(
     )
 
 
+def unreadable(monkeypatch: pytest.MonkeyPatch, target: Path) -> None:
+    """只让读这一个文件得到 PermissionError（父目录照样可写）：root 跑测试时 chmod 拦不住读。"""
+    original = Path.read_text
+
+    def read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == target:
+            raise PermissionError(13, "Permission denied", str(self))
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+
+
 def stored_project(server: FakeServer) -> str | None:
     """本机登录的这台控制面记下的项目（和命令读的是同一个函数）。"""
     stored = credentials.load(server.url)
@@ -214,12 +226,67 @@ class TestWhichProject:
             not in json.loads((home / "credentials.json").read_text())["servers"][server.url]
         )
 
-    def test_a_broken_record_file_is_treated_as_none(self, server: FakeServer, home: Path) -> None:
+    @pytest.mark.parametrize(
+        "content",
+        ["{not json", "[]", '{"token_id": "t1", "project": 7}', '{"project": "alpha"}'],
+    )
+    def test_a_broken_record_file_is_an_error_not_default(
+        self, content: str, server: FakeServer, home: Path
+    ) -> None:
+        # 文件在、内容坏了：不当成没记过（那样命令会悄悄用 default，作用到另一个项目上）。
         self.save(server, None)
         path = project_record.record_path(server.url)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("{not json")
+        path.write_text(content)
+        client = Client.from_options(None)
+        with pytest.raises(project_record.RecordUnreadable) as raised:
+            _ = client.project
+        assert (
+            raised.value.code == "project_record_unreadable" and str(path) in raised.value.message
+        )
+
+    def test_an_unreadable_record_fails_commands_that_need_the_project_and_project_use_repairs_it(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        server.projects = [project("alpha"), project("default")]
+        self.save(server, "alpha")
+        unreadable(monkeypatch, project_record.record_path(server.url))
+        code, out, err = run(capsys, monkeypatch, "project", "list", "--json")
+        assert code == 2 and out == ""
+        assert json.loads(err)["error"]["code"] == "project_record_unreadable"
+        assert "Permission denied" in json.loads(err)["error"]["message"]
+        # SFLY_PROJECT 指定了项目时不读记录。
+        monkeypatch.setenv("SFLY_PROJECT", "alpha")
+        assert Client.from_options(None).project == "alpha"
+        monkeypatch.delenv("SFLY_PROJECT")
+        # sfly project use 整份替换记录（不读旧的），之后照常。
+        code, out, err = run(capsys, monkeypatch, "project", "use", "default")
+        assert code == 0, err
+        monkeypatch.undo()
+        monkeypatch.setenv("SFLY_HOME", str(home))
+        monkeypatch.setenv("SFLY_SERVER", server.url)
         assert Client.from_options(None).project == "default"
+
+    def test_a_record_that_cannot_be_written_is_said_so(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        server.projects = [project("alpha")]
+        self.save(server, None)
+
+        def denied(*args: Any, **kwargs: Any) -> None:
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr("sfly.cli.credentials.write_private_json", denied)
+        code, _, err = run(capsys, monkeypatch, "project", "use", "alpha")
+        assert code == 2 and "写不了本机的项目记录" in err and "Permission denied" in err
 
 
 class TestLoginRecordsAProject:
@@ -490,6 +557,42 @@ class TestLoginRecordsAProject:
         # 原来的登录原封不动：凭据没换，旧令牌也没吊销。
         assert credentials.load(server.url) == before
         assert [m for m, _ in server.requests] == ["POST"]
+
+    def test_an_unreadable_previous_record_keeps_the_new_login_and_neither_picks_nor_rewrites(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # 第一次登录记下 alpha；之后记录文件读不了（目录照样可写），第二次登录签发另一个令牌。
+        server.projects = [project("alpha")]
+        code, _, err = login(capsys, monkeypatch)
+        assert code == 0, err
+        first = credentials.load(server.url)
+        assert first is not None and stored_project(server) == "alpha"
+        path = project_record.record_path(server.url)
+        before = path.read_bytes()
+        server.projects = [project("alpha"), project("default")]
+        new_token = "sfly_pat_" + "fedcba9876543210" * 3
+        new_id = "00000000-0000-4000-8000-000000000002"
+        server.issued_changes = {"token": new_token, "id": new_id}
+        server.requests.clear()
+        unreadable(monkeypatch, path)
+        code, out, err = login(capsys, monkeypatch, "--json")
+        assert code == 0, err
+        summary = json.loads(out)
+        assert summary["token_id"] == new_id
+        assert summary["project"] is None
+        assert summary["project_unrecorded"]["code"] == "failed"
+        assert "读不了本机记下的项目" in summary["project_unrecorded"]["message"]
+        assert "没有记下项目（读不了本机记下的项目" in err
+        # 新令牌存好了、旧的吊销了；没有去选项目，记录一个字节都没改。
+        stored = credentials.load(server.url)
+        assert stored is not None and (stored.token, stored.token_id) == (new_token, new_id)
+        assert ("DELETE", f"/account/tokens/{first.token_id}") in server.requests
+        assert ("GET", "/projects") not in server.requests
+        assert path.read_bytes() == before
 
     def test_ctrl_c_while_reading_the_previous_project_keeps_the_new_login(
         self,

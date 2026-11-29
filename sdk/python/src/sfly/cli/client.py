@@ -331,8 +331,9 @@ class Client:
         """身份由它决定：请求带 `Authorization: Bearer`；没有令牌时控制面返回 401。"""
         self.session_id = session_id
         """令牌所属的会话（`SFLY_SESSION_ID`，工作台上控制面设好）：会话令牌的 `latest` 按它找。"""
-        self.project = project
-        """路径里的项目（`/projects/<项目>/…`）：`SFLY_PROJECT` > 登录时记下的 > `default`。"""
+        self._project = project
+        self.project_problem: CliError | None = None
+        """登录时记下的项目读不了（权限、内容坏了）：用到项目时报这个错，不退回 `default`。"""
         self.project_source = project_source
         """项目是从哪里来的：`env`（`SFLY_PROJECT`）、`login`（登录时记下的）或 `default`。"""
         self.sends_password = sends_password
@@ -367,11 +368,15 @@ class Client:
                     sys.stderr,
                 )
         project, source = environ.get(PROJECT_ENV, "").strip(), "env"
+        problem: CliError | None = None
         if not project and resolved is not None and resolved.stored is not None:
-            project, source = project_record.recorded(url, resolved.stored) or "", "login"
-        if not project:
+            try:
+                project, source = project_record.recorded(url, resolved.stored) or "", "login"
+            except project_record.RecordUnreadable as error:
+                problem, source = error, "login"
+        if not project and problem is None:
             project, source = DEFAULT_PROJECT, "default"
-        return cls(
+        client = cls(
             url,
             token=resolved.token if resolved else None,
             session_id=environ.get(SESSION_ID_ENV, "").strip() or None,
@@ -379,6 +384,17 @@ class Client:
             project_source=source,
             ai_agent=detect_ai_agent(environ),
         )
+        client.project_problem = problem
+        return client
+
+    @property
+    def project(self) -> str:
+        """路径里的项目（`/projects/<项目>/…`）：`SFLY_PROJECT` > 登录时记下的 > `default`。
+        记下的项目读不了时报错（不悄悄换成 `default`，命令会作用到另一个项目上）；
+        用不到项目的命令不受影响。"""
+        if self.project_problem is not None:
+            raise self.project_problem
+        return self._project
 
     def headers(self) -> dict[str, str]:
         """每个请求都带的请求头：有令牌时是 `Authorization: Bearer`，身份由令牌决定。"""

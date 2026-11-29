@@ -21,6 +21,7 @@ import json
 from pathlib import Path
 
 from sfly.cli import credentials
+from sfly.cli.errors import CliError
 from sfly.cli.home import sfly_home
 
 PROJECTS_DIR = "projects"
@@ -31,24 +32,66 @@ def record_path(server: str) -> Path:
     return sfly_home() / PROJECTS_DIR / f"{digest}.json"
 
 
+class RecordUnreadable(CliError):
+    """记录文件在，却读不了（权限不够、不是文件、内容不是约定的形状）。不能当成「没记过」：
+    那样命令会悄悄换成 `default`，作用到另一个项目上；登录时还会把它覆盖掉。"""
+
+    def __init__(self, path: Path, reason: str) -> None:
+        super().__init__(
+            "project_record_unreadable",
+            f"读不了本机记下的项目（{path}：{reason}）",
+            next=f"修好这个文件的权限，或者删掉它（rm {path}）再 sfly project use <项目>；"
+            "这一次也可以用环境变量 SFLY_PROJECT 指定项目",
+        )
+
+
+class RecordUnwritable(CliError):
+    """记录文件写不了。"""
+
+    def __init__(self, path: Path, error: OSError) -> None:
+        super().__init__(
+            "project_record_unwritable",
+            f"写不了本机的项目记录（{path}：{error.strerror or error}）",
+            next="修好 $SFLY_HOME/projects 目录的权限后再 sfly project use <项目>",
+        )
+
+
 def recorded(server: str, stored: credentials.StoredCredential | None) -> str | None:
-    """这个登录（`stored`）记下的项目；没有登录、没记、记的是别的登录（`token_id` 不同）、
-    文件坏了时为 None。"""
+    """这个登录（`stored`）记下的项目；没有登录、没记过（文件不存在）、
+    记的是别的登录（`token_id` 不同）时为 None。
+    文件在却读不了、内容不对时抛 {@link RecordUnreadable}，不当成没记过。"""
     if stored is None:
         return None
+    path = record_path(server)
     try:
-        data = json.loads(record_path(server).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return None
-    if not isinstance(data, dict) or data.get("token_id") != stored.token_id:
+    except OSError as error:
+        raise RecordUnreadable(path, error.strerror or str(error)) from None
+    except UnicodeDecodeError:
+        raise RecordUnreadable(path, "不是 UTF-8 文本") from None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        raise RecordUnreadable(path, "不是合法的 JSON") from None
+    if not isinstance(data, dict) or not isinstance(data.get("token_id"), str):
+        raise RecordUnreadable(path, "内容不是约定的形状")
+    if data["token_id"] != stored.token_id:
         return None
     project = data.get("project")
-    return project if isinstance(project, str) and project else None
+    if not (isinstance(project, str) and project):
+        raise RecordUnreadable(path, "内容不是约定的形状")
+    return project
 
 
 def record(server: str, token_id: str, project: str) -> None:
-    """给 `token_id` 这个登录记下项目（整份替换这台控制面的记录）。"""
-    credentials.write_private_json(
-        record_path(server),
-        {"server": server.rstrip("/"), "token_id": token_id, "project": project},
-    )
+    """给 `token_id` 这个登录记下项目（整份替换这台控制面的记录）。
+    写不了时抛 {@link RecordUnwritable}。"""
+    path = record_path(server)
+    try:
+        credentials.write_private_json(
+            path, {"server": server.rstrip("/"), "token_id": token_id, "project": project}
+        )
+    except OSError as error:
+        raise RecordUnwritable(path, error) from None
