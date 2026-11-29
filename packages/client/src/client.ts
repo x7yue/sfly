@@ -19,6 +19,23 @@ import {
 } from "./route.js";
 import { subscribe } from "./subscribe.js";
 
+/**
+ * 客户端认出来的待批准的操作（#496）：只有客户端在收到响应时往里放，按 HTTP 状态码 202、并且接口在契约里标了 `approvable`。
+ * 不看响应体有什么字段：批准、拒绝的 200 也带着 `pending_operation`，按字段猜会认错。
+ */
+const pendingOperations = new WeakSet<object>();
+
+/**
+ * 这个响应是不是待批准的操作（#496）：会话令牌越权、可以批准的写请求，控制面回 202 `{ pending_operation, message }`，原请求没有执行。
+ * 判断的是客户端收到它时的 HTTP 状态码（202，并且接口标了 `approvable`），不是响应体的形状：别的响应恰好带着同名的字段也不会被认成它。
+ * 只认这个客户端（`createClient` 返回的）的 `request` 和生成的方法交出来的那个对象本身。
+ */
+export function isPendingOperation<T>(
+	response: T,
+): response is Extract<T, { pending_operation: unknown; message: string }> {
+	return typeof response === "object" && response !== null && pendingOperations.has(response);
+}
+
 export interface ClientOptions {
 	/**
 	 * 控制面地址，例如 `http://sfly.internal:8080`，直接调用控制面根路径上的接口。
@@ -97,8 +114,9 @@ export function createClient(options: ClientOptions): Client {
 		}
 		const res = await exchange.send(route, input, { ...call, accept: "application/json" });
 		if (res.status === 204) return undefined;
+		let body: unknown;
 		try {
-			return await res.json();
+			body = await res.json();
 		} catch (error) {
 			if (call.signal?.aborted) throw call.signal.reason;
 			throw new ApiError({
@@ -111,6 +129,16 @@ export function createClient(options: ClientOptions): Client {
 				path: requestPath(route, input),
 			});
 		}
+		// 待批准的操作按状态码认（#496）：202，并且接口标了 approvable。没标的接口回 202 不算。
+		if (
+			res.status === 202 &&
+			route.approvable !== undefined &&
+			typeof body === "object" &&
+			body !== null
+		) {
+			pendingOperations.add(body);
+		}
+		return body;
 	}
 	const low: LowLevel = {
 		request,

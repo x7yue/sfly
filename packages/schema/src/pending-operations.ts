@@ -105,10 +105,6 @@ export type PendingOperationDecision = z.infer<typeof PendingOperationDecision>;
 export const orPending = <T extends z.ZodType>(response: T) =>
 	z.union([response, PendingOperationAccepted]);
 
-/** 响应是不是 202 的待批准操作（自建脚本、控制台用它把两种响应分开）。 */
-export const isPendingOperation = (response: unknown): response is PendingOperationAccepted =>
-	typeof response === "object" && response !== null && "pending_operation" in response;
-
 /** `orPending(原来的响应)` 里原来的那个响应（测试和只用人的凭据的调用方按它解析）。 */
 export const settledSchema = <T extends z.ZodType>(
 	response: z.ZodUnion<readonly [T, typeof PendingOperationAccepted]>,

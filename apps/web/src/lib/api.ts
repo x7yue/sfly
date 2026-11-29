@@ -1,15 +1,22 @@
-import { ApiError, createClient, type FetchLike, type RouteInput } from "@sfly/client";
+import {
+	ApiError,
+	createClient,
+	type FetchLike,
+	isPendingOperation,
+	type RouteInput,
+} from "@sfly/client";
 import {
 	type DownloadDef,
 	type EndpointDef,
 	type EndpointInput,
 	type EndpointResponse,
-	isPendingOperation,
-	type PendingOperationAccepted,
+	PendingOperationAccepted,
 	queryKey,
 	type RouteDef,
+	settledSchema,
 } from "@sfly/schema";
 import { queryOptions } from "@tanstack/react-query";
+import type { z } from "zod";
 import { observeControlPlaneTime } from "./control-plane-time";
 import { noteUnauthorized } from "./identity";
 
@@ -58,8 +65,9 @@ export async function callApi<E extends EndpointDef>(
 ): Promise<Settled<EndpointResponse<E>>> {
 	const response = await send(def, input);
 	// 202 的待批准操作（#496）只发给会话令牌的越权请求：控制台用登录，不会收到；真收到了就当作出错，不当成原来的响应。
-	if (isPendingOperation(response)) {
-		throw new Error(`请求变成了待批准的操作，等人批准：${response.pending_operation.id}`);
+	// 按客户端收到时的状态码认（`isPendingOperation`），不看响应体的字段：批准、拒绝的 200 也带着 `pending_operation`。
+	if (isPendingOperation<unknown>(response)) {
+		throw new Error("请求变成了待批准的操作，等人批准");
 	}
 	return response as Settled<EndpointResponse<E>>;
 }
@@ -83,7 +91,13 @@ async function send<E extends EndpointDef>(
 ): Promise<EndpointResponse<E>> {
 	const data = await apiClient.request(def, routeInput(input));
 	if (import.meta.env.DEV) {
-		const parsed = def.response.safeParse(data);
+		// 按状态码分开两种响应（#496）：客户端认出的 202 按待批准操作的形状校验，别的按接口原来的响应校验。
+		const schema: z.ZodType = isPendingOperation(data)
+			? PendingOperationAccepted
+			: def.approvable !== undefined
+				? settledSchema(def.response as Parameters<typeof settledSchema>[0])
+				: def.response;
+		const parsed = schema.safeParse(data);
 		if (!parsed.success) {
 			throw new ApiError({
 				status: 200,
