@@ -1,5 +1,5 @@
 import { agentsApi, orchestrationsApi } from "@sfly/schema";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
 	ArchiveIcon,
@@ -17,7 +17,7 @@ import { Page, PageHeader, Panel } from "#/components/page";
 import { apiQuery } from "#/lib/api";
 import { MESSAGE, PAGE, TERM } from "#/lib/copy";
 import { STATUS_POLL_MS } from "#/lib/polling";
-import { useProject } from "#/lib/project";
+import { keepWithinProject, useProject } from "#/lib/project";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { useSearchInput } from "#/lib/use-search-input";
 import { ScenarioCards, ScenarioRunDrawer, ScenarioTable } from "#/scenarios/ScenarioList";
@@ -67,8 +67,8 @@ function ScenariosPage() {
 				archived: search.archived ? "true" : undefined,
 			},
 		}),
-		// 搜索、切换筛选时保留上一次的结果，不闪骨架；运行状态每 5 秒刷新。
-		placeholderData: keepPreviousData,
+		// 搜索、切换筛选时保留上一次的结果，不闪骨架（换了项目不保留）；运行状态每 5 秒刷新。
+		placeholderData: keepWithinProject(project),
 		refetchInterval: STATUS_POLL_MS,
 	});
 	const agents = useQuery(apiQuery(agentsApi.list, { params: { project } }));

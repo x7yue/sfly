@@ -1,5 +1,5 @@
 import { orchestrationsApi, type RunListItem, runListApi } from "@sfly/schema";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { PlayIcon, SearchIcon } from "lucide-react";
 import { z } from "zod";
@@ -9,7 +9,7 @@ import { Page, PageHeader, Panel, SectionHeading } from "#/components/page";
 import { apiQuery } from "#/lib/api";
 import { ACTIVE_LABEL, MESSAGE, PAGE, RUN_STATUS_LABEL, TERM } from "#/lib/copy";
 import { LIVE_POLL_MS } from "#/lib/polling";
-import { useProject } from "#/lib/project";
+import { keepWithinProject, useProject } from "#/lib/project";
 import { useNow } from "#/lib/use-now";
 import { useSearchInput } from "#/lib/use-search-input";
 import { RunCard } from "#/run-records/RunCard";
@@ -46,7 +46,7 @@ function RunsPage() {
 		}),
 		// 实时更新：进度、新运行、运行结束。
 		refetchInterval: LIVE_POLL_MS,
-		placeholderData: keepPreviousData,
+		placeholderData: keepWithinProject(project),
 	});
 	useListNavigation();
 	const counts = runs.data?.counts;

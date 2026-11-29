@@ -1,5 +1,5 @@
 import { projectsApi, type Scope } from "@sfly/schema";
-import { useQuery } from "@tanstack/react-query";
+import { type QueryKey, useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { apiQuery } from "./api";
 import { lastProject } from "./last-project";
@@ -31,4 +31,15 @@ export function useProjectScopes(): readonly Scope[] {
 	const project = useProject();
 	const projects = useProjects();
 	return projects.data?.projects.find((p) => p.id === project)?.scopes ?? [];
+}
+
+/**
+ * 列表的 `placeholderData`：同一个项目里换筛选、翻页时保留上一次的结果（不闪骨架），换了项目就不保留，等新项目的数据。
+ * 上一次的查询是哪个项目看它的 query key（`[...key, { params: { project } }]`）。
+ */
+export function keepWithinProject(project: string) {
+	return <T>(previous: T | undefined, previousQuery: { queryKey: QueryKey } | undefined) => {
+		const vars = previousQuery?.queryKey.at(-1) as { params?: { project?: unknown } } | undefined;
+		return vars?.params?.project === project ? previous : undefined;
+	};
 }

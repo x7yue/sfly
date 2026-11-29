@@ -1,4 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { inItsProject } from "#/lib/moved-route";
+import { runViewQuery } from "#/monitor/live-run";
 import { MonitorPage } from "#/monitor/MonitorPage";
 import { MonitorSearch } from "#/monitor/run-link";
 
@@ -7,6 +9,8 @@ import { MonitorSearch } from "#/monitor/run-link";
  * 打开时选中节点、切到底部页签、日志定位到某一刻；`runMonitorLink` 生成这样的链接。
  */
 export const Route = createFileRoute("/p/$project/runs/$id")({
+	// 资源不在地址里的项目时，跳到它所在的项目（#499）。
+	beforeLoad: inItsProject("/p/$project/runs/$id", runViewQuery),
 	validateSearch: MonitorSearch,
 	component: MonitorRoute,
 });

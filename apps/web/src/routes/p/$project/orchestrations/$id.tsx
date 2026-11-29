@@ -7,6 +7,7 @@ import { SCENARIO_TABS } from "#/editor/inspector/Inspector";
 import { ScenarioEditor } from "#/editor/ScenarioEditor";
 import { apiQuery } from "#/lib/api";
 import { MESSAGE, TERM } from "#/lib/copy";
+import { inItsProject } from "#/lib/moved-route";
 
 /**
  * 编排画布：全屏页，不带侧边栏和顶栏（原型 #/editor/:id）。
@@ -15,6 +16,10 @@ import { MESSAGE, TERM } from "#/lib/copy";
  * `?settings=focus` 打开时没选中节点，场景设置停在「关注项」页（运行监控概览的「设置关注项」）。
  */
 export const Route = createFileRoute("/p/$project/orchestrations/$id")({
+	// 资源不在地址里的项目时，跳到它所在的项目（#499）。
+	beforeLoad: inItsProject("/p/$project/orchestrations/$id", (id) =>
+		apiQuery(orchestrationsApi.get, { params: { id } }),
+	),
 	validateSearch: z.object({
 		run: z.string().optional(),
 		node: z.string().optional(),

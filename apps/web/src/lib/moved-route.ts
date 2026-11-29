@@ -1,3 +1,4 @@
+import type { EnsureQueryDataOptions, QueryClient, QueryKey } from "@tanstack/react-query";
 import { redirect } from "@tanstack/react-router";
 import { lastProject } from "./project";
 
@@ -43,6 +44,42 @@ export function movedByIdToProject(to: string, read: (id: string) => Promise<str
 		throw redirect({
 			to: to as never,
 			params: { id: params.id, project } as never,
+			search: location.search as never,
+			replace: true,
+		});
+	};
+}
+
+/**
+ * 按 ID 的新地址（`/p/<项目>/runs/<id>` 这类）：先读出资源所在的项目，和地址里的项目不一样就跳到它真正的项目下的同一页，
+ * 不在别的项目的外壳里显示它、提供操作（保存、触发都按 ID 落到资源自己的项目，页面上的项目却是另一个）。读用页面自己的那个查询
+ * （同一个 query key，跳不跳都不多一次请求）；读不到（不存在、看不到）就留下，由页面照常说明。
+ */
+export function inItsProject<O extends { queryKey: QueryKey }>(
+	to: string,
+	read: (id: string) => O,
+) {
+	return async ({
+		context,
+		location,
+		params,
+	}: {
+		context: { queryClient: QueryClient };
+		location: { search: unknown };
+		params: { id: string; project: string };
+	}) => {
+		let project: string;
+		try {
+			// 页面自己的查询选项（视图里都有 `project`）：类型上只取用得到的这一个字段。
+			const options = read(params.id) as unknown as EnsureQueryDataOptions<{ project: string }>;
+			project = (await context.queryClient.ensureQueryData(options)).project;
+		} catch {
+			return;
+		}
+		if (project === params.project) return;
+		throw redirect({
+			to: to as never,
+			params: { ...params, project } as never,
 			search: location.search as never,
 			replace: true,
 		});
