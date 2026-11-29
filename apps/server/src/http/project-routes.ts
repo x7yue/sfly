@@ -44,7 +44,9 @@ export function registerProjectRoutes(
 	const requester = async (raw: FastifyRequest) => {
 		const access = raw.access;
 		const user = access?.userId == null ? undefined : await accounts.findUser(access.userId);
-		return access == null || user === undefined ? undefined : { user, tokenId: access.tokenId };
+		return access == null || user === undefined
+			? undefined
+			: { user, tokenId: access.tokenId, tokenName: access.tokenName };
 	};
 	const projectView = (entry: ProjectEntry): ProjectView => ({
 		id: entry.id,
@@ -67,7 +69,7 @@ export function registerProjectRoutes(
 			id,
 			displayName: body.display_name,
 			admin: body.admin,
-			creatorId: who.user.id,
+			creator: { userId: who.user.id, tokenName: who.tokenName },
 		});
 		if (!outcome.ok) {
 			return outcome.reason === "project_exists"
