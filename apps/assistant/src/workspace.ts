@@ -1,7 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { posix } from "node:path";
 import { Code } from "@connectrpc/connect";
-import { type AssistantEvent, type CommitFile, SESSION_EVENT_LIMITS } from "@sfly/schema";
+import {
+	type AssistantEvent,
+	type CommitFile,
+	NESTED_REPOS_MAX,
+	SESSION_EVENT_LIMITS,
+} from "@sfly/schema";
 import { AgentAnswer, type AgentClient } from "./agent.js";
 import type { Redactor } from "./redact.js";
 
@@ -36,7 +41,8 @@ import type { Redactor } from "./redact.js";
  *    - 为什么不用模型的索引：索引里有子模块（`gitlink`）时，`add -A` 会进到子模块里看它改没改，子模块自己的 `.git/config` 和
  *      `.git/info/attributes` 里的过滤器、`fsmonitor` 就会执行（`diff.ignoreSubmodules`、`submodule.recurse` 都拦不住）；
  *      索引里的 `skip-worktree`、`assume-unchanged` 位会让改了的文件不进提交（记录少记）。空索引里什么都没有：工作区里的子仓库当作
- *      普通的嵌套仓库，记成一个 `gitlink`，不进去看。
+ *      普通的嵌套仓库，记成一个 `gitlink`，不进去看。所以嵌套仓库里面的改动不在平台的记录里：外层没有改动时把它们的路径交给调用方，
+ *      在这一轮的结局里写明（#786，{@link CommitOutcome.nested}）。
  *    - 代价：每一轮都把工作区里的文件全读一遍、哈希一遍（没有索引里的文件状态可省）：大工作区里 `add -A` 是主要耗时，30 秒的期限不够时
  *      这一轮的改动留给下一轮（sessions.ts）。
  *    - **提交成功之后把临时索引换到真的索引的位置**（见下面「提交之后换索引」）：模型在工作台上接着用 git 时，`git status`、`git commit`、
@@ -217,6 +223,12 @@ export interface CommitOutcome {
 	recorded: string | undefined;
 	/** 提交成功之后把临时索引换到真的索引的位置没做成：原因（给日志）。做成了、或者没有提交时 undefined。 */
 	indexError?: string;
+	/**
+	 * 没有改动、而工作区里有嵌套的 git 仓库或子模块时（#786）：它们的路径（相对工作区，至多 {@link NESTED_REPOS_MAX} 个，
+	 * `more` 是还有别的、或者没读全）。平台的提交只把它们记成一个指针（`gitlink`），不进去看，里面的改动不在记录里；
+	 * 调用方在这一轮的结局里写明。有改动、或者没有嵌套仓库时 undefined。
+	 */
+	nested?: { paths: string[]; more: boolean };
 }
 
 interface Repository {
@@ -461,7 +473,12 @@ export async function commitChanges(
 			: EMPTY_TREE;
 		const baseTree = recordedTree ?? headTree;
 		if (tree === baseTree) {
-			return { result: undefined, recorded: recordedTree ? input.recorded : parent };
+			const nested = await nestedRepositories(run, stage);
+			return {
+				result: undefined,
+				recorded: recordedTree ? input.recorded : parent,
+				...(nested && { nested }),
+			};
 		}
 		let note = recordedTree ? undefined : fallbackNote(input.recorded, parent);
 
@@ -550,6 +567,37 @@ export async function commitChanges(
 	} finally {
 		await removeScratch(agent, scratch, signal);
 	}
+}
+
+/** 读暂存后的索引找嵌套仓库时，`ls-files` 的输出最多读这么多字节（大工作区里不读全，结果标 `more`）。 */
+const LS_FILES_LIMIT_BYTES = 4 * 1024 * 1024;
+
+/**
+ * 工作区里嵌套的 git 仓库和子模块（#786）：暂存之后的临时索引里模式是 `160000`（`gitlink`）的条目。只读平台自己的临时索引
+ * （`ls-files --stage`，不看工作区的文件、不进嵌套仓库），和暂存同一个环境，不执行任何仓库里的东西。按索引的顺序取前
+ * {@link NESTED_REPOS_MAX} 个；读不全（输出超过 {@link LS_FILES_LIMIT_BYTES}）或者更多时 `more`。没有时 undefined。
+ */
+async function nestedRepositories(
+	run: (args: string[], env: Record<string, string>, keep?: number) => Promise<GitResult>,
+	stage: Record<string, string>,
+): Promise<{ paths: string[]; more: boolean } | undefined> {
+	const listed = await run(["ls-files", "--stage", "-z"], stage, LS_FILES_LIMIT_BYTES);
+	const records = must(listed, "git ls-files").toString("utf8").split("\0");
+	// 读不全时最后一条可能是半截：不要它。
+	if (listed.cut) records.pop();
+	const paths: string[] = [];
+	let more = listed.cut;
+	for (const record of records) {
+		const tab = record.indexOf("\t");
+		if (tab < 0 || !record.startsWith("160000 ")) continue;
+		if (paths.length === NESTED_REPOS_MAX) {
+			more = true;
+			break;
+		}
+		paths.push(record.slice(tab + 1));
+	}
+	if (paths.length === 0) return undefined;
+	return { paths, more };
 }
 
 /**

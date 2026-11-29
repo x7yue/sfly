@@ -1482,6 +1482,13 @@ export interface Api {
 					usage?: TokenUsage;
 					limit_kind?: TurnLimit;
 					error_class?: ErrorClass;
+					/**
+					 * 这一轮结束时平台的提交没有记下任何改动、而工作区里有嵌套的 git 仓库或子模块（#786）：它们的路径（相对工作区，至多
+					 * `NESTED_REPOS_MAX` 个，`nested_repos_more` 标出还有别的）。平台的提交不进到它们里面看（会执行它们自己的配置，#748），
+					 * 里面的改动不在平台的记录里，页面在这一轮的结局下面写一句。助手服务产生；没有嵌套仓库、或这一轮记下了改动时不给。
+					 */
+					nested_repos?: string[];
+					nested_repos_more?: boolean;
 					seq: number;
 					at: Timestamp;
 				};

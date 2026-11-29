@@ -354,7 +354,10 @@ describe("真正的契约：会话事件里联合成员各自的说明（#636 �
 		const member = memberOf("turn_end");
 		expect(member).toContain("error_class?: ErrorClass;");
 		expect(squash(member)).not.toContain(squash(noticeErrorClass as string));
-		expect(member).not.toContain("/**");
+		// `error_class` 上方没有注释（别的字段可以有自己的，例如 #786 的 `nested_repos`）。
+		const lines = member.split("\n");
+		const at = lines.findIndex((l) => /^\terror_class\?:/.test(l));
+		expect((lines[at - 1] ?? "").trimEnd().endsWith("*/")).toBe(false);
 	});
 
 	it("notice 自己的 message_id、error_class 的说明就是源码里它们自己的注释", () => {
