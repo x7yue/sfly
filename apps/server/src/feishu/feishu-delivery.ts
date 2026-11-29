@@ -1,7 +1,7 @@
-import { and, asc, count, eq, inArray, type SQLWrapper } from "drizzle-orm";
+import { and, asc, count, eq, inArray, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
-import { type FeishuMessageStatus, feishuBots, feishuMessages, runs } from "../db/schema.js";
+import { type FeishuMessageStatus, feishuBots, feishuMessages } from "../db/schema.js";
 import type { TaskLogs } from "../logs/task-logs.js";
 import type { ProjectId } from "../projects/project-id.js";
 import {
@@ -15,8 +15,15 @@ import { type DiscardReason, discardNote, logDiscards } from "./discards.js";
 import type { FeishuBots } from "./feishu-bots.js";
 import type { FeishuClient } from "./feishu-client.js";
 import type { FeishuFailure } from "./feishu-failure.js";
+import { botKey } from "./feishu-queue.js";
 
 type MessageRow = typeof feishuMessages.$inferSelect;
+
+/** 发送队列里的一个机器人：项目 + 名字。 */
+interface BotRef {
+	project: ProjectId;
+	name: string;
+}
 
 /** 失败的中文说明：原因、飞书的错误码（原因里没有时补上）和下一步。 */
 function describeFailure({ reason, nextStep, code }: FeishuFailure): string {
@@ -27,6 +34,7 @@ function describeFailure({ reason, nextStep, code }: FeishuFailure): string {
 /**
  * 投递（GLOSSARY「投递」，ADR 0020）：把发送队列里的消息发给飞书机器人的 Webhook 地址。
  *
+ * - 机器人按「项目 + 名字」区分（#502）：两个项目里同名的机器人各有各的队列、投递循环和限速。
  * - 每个机器人一个投递循环：按入队顺序（`seq`）一条一条发，上一条有了结果才发下一条；不同机器人互不影响，
  *   一个机器人不响应（单次请求最多 10 秒）不会挡住别的机器人。
  * - 可重试的失败（网络错误、超时、HTTP 429、5xx、飞书的限流错误码 11232）退避重试：间隔从 1 秒起逐次翻倍，最长 60 秒，
@@ -48,7 +56,7 @@ function describeFailure({ reason, nextStep, code }: FeishuFailure): string {
  */
 export class FeishuDelivery {
 	#closed = false;
-	/** 正在投递的机器人。 */
+	/** 正在投递的机器人（{@link botKey}）。 */
 	readonly #draining = new Set<string>();
 	/** 投递循环运行期间又有新消息入队的机器人：循环结束前要再看一遍。 */
 	readonly #again = new Set<string>();
@@ -107,97 +115,99 @@ export class FeishuDelivery {
 
 	async #start(): Promise<void> {
 		const queued = await this.deps.db
-			.selectDistinct({ bot: feishuMessages.botName })
+			.selectDistinct({ project: feishuMessages.projectId, name: feishuMessages.botName })
 			.from(feishuMessages)
 			.where(eq(feishuMessages.status, "queued"));
-		for (const { bot } of queued) {
-			if (this.#draining.has(bot)) this.#again.add(bot);
+		for (const bot of queued) {
+			const key = botKey(bot.project, bot.name);
+			if (this.#draining.has(key)) this.#again.add(key);
 			else {
-				this.#draining.add(bot);
-				this.#track(this.#drain(bot).finally(() => this.#draining.delete(bot)));
+				this.#draining.add(key);
+				this.#track(this.#drain(bot).finally(() => this.#draining.delete(key)));
 			}
 		}
 	}
 
+	/** 这个机器人还在排队的消息。 */
+	#queuedFor(bot: BotRef): SQL | undefined {
+		return and(
+			eq(feishuMessages.projectId, bot.project),
+			eq(feishuMessages.botName, bot.name),
+			eq(feishuMessages.status, "queued"),
+		);
+	}
+
 	/** 一个机器人的投递循环：队首发不出去（在等退避或限速）时结束，下一次唤醒再看。 */
-	async #drain(botName: string): Promise<void> {
+	async #drain(bot: BotRef): Promise<void> {
 		while (!this.#closed) {
-			await this.#discardOverflow(botName);
+			await this.#discardOverflow(bot);
 			const [head] = await this.deps.db
-				.select({ message: feishuMessages, project: runs.projectId })
+				.select()
 				.from(feishuMessages)
-				.leftJoin(runs, eq(runs.id, feishuMessages.runId))
-				.where(and(eq(feishuMessages.botName, botName), eq(feishuMessages.status, "queued")))
+				.where(this.#queuedFor(bot))
 				.orderBy(asc(feishuMessages.seq))
 				.limit(1);
 			if (!head) {
-				if (this.#again.delete(botName)) continue;
+				if (this.#again.delete(botKey(bot.project, bot.name))) continue;
 				return;
 			}
-			if (!(await this.#deliver(head.message, head.project ?? undefined))) return;
+			if (!(await this.#deliver(bot, head))) return;
 		}
 	}
 
 	/** 排队的消息超过上限时，丢弃最旧的。 */
-	async #discardOverflow(botName: string): Promise<void> {
+	async #discardOverflow(bot: BotRef): Promise<void> {
 		const [row] = await this.deps.db
 			.select({ queued: count() })
 			.from(feishuMessages)
-			.where(and(eq(feishuMessages.botName, botName), eq(feishuMessages.status, "queued")));
+			.where(this.#queuedFor(bot));
 		const excess = (row?.queued ?? 0) - BACKLOG_LIMIT;
 		if (excess <= 0) return;
 		const oldest = this.deps.db
 			.select({ seq: feishuMessages.seq })
 			.from(feishuMessages)
-			.where(and(eq(feishuMessages.botName, botName), eq(feishuMessages.status, "queued")))
+			.where(this.#queuedFor(bot))
 			.orderBy(asc(feishuMessages.seq))
 			.limit(excess);
-		await this.#discard(botName, "backlog", inArray(feishuMessages.seq, oldest));
+		await this.#discard(bot, "backlog", inArray(feishuMessages.seq, oldest));
 	}
 
 	/** 把这个机器人还在排队的消息（`only` 限定范围）记为已丢弃，并写进发起它们的任务的日志。 */
-	async #discard(botName: string, reason: DiscardReason, only?: SQLWrapper): Promise<void> {
+	async #discard(bot: BotRef, reason: DiscardReason, only?: SQLWrapper): Promise<void> {
 		const discarded = await this.deps.db
 			.update(feishuMessages)
 			.set({
 				status: "discarded",
-				lastError: discardNote(reason, botName),
+				lastError: discardNote(reason, bot.name),
 				nextAttemptAt: null,
 				finishedAt: this.deps.clock.now(),
 			})
-			.where(and(eq(feishuMessages.botName, botName), eq(feishuMessages.status, "queued"), only))
+			.where(and(this.#queuedFor(bot), only))
 			.returning({ taskId: feishuMessages.taskId });
-		await logDiscards(this.deps.logs, discarded, reason, botName);
+		await logDiscards(this.deps.logs, discarded, reason, bot.name);
 	}
 
 	/**
 	 * 投递队首的消息；返回 false 表示现在还不能发（在等退避或限速），投递循环先结束。
-	 * `project` 是发起这条消息的运行所在的项目：发给别的项目的机器人的消息（升级前排上队的，和入队之后机器人才换了项目的）
-	 * 和机器人不存在一样处理，只丢弃这一条（这个名字的机器人自己项目里的消息照常发）。
+	 * 这个项目里没有这个机器人（已删除；别的项目里同名的不算）时，它排队的消息都丢弃。
 	 */
-	async #deliver(message: MessageRow, project?: ProjectId): Promise<boolean> {
-		const bot = await this.deps.bots.getForDelivery(message.botName, project);
+	async #deliver(ref: BotRef, message: MessageRow): Promise<boolean> {
+		const bot = await this.deps.bots.get(ref.project, ref.name);
 		if (!bot) {
-			const own =
-				project === undefined ? undefined : await this.deps.bots.getForDelivery(message.botName);
-			// 机器人根本不存在：这个名字排队的消息都丢弃；只是别的项目的：只丢弃这一条。
-			await this.#discard(
-				message.botName,
-				"bot_removed",
-				own === undefined ? undefined : eq(feishuMessages.seq, message.seq),
-			);
+			await this.#discard(ref, "bot_removed");
 			return true;
 		}
+		const key = botKey(ref.project, ref.name);
 		const now = this.deps.clock.now().getTime();
 		if (!isRetryDue(message.nextAttemptAt, now)) return false;
-		if (this.#limiter.waitMs(bot.name, now) > 0) return false;
+		if (this.#limiter.waitMs(key, now) > 0) return false;
 		// 上面等查询的时候可能已经开始关闭：关了就不发，留在队列里重启后再发。宽限期只给关闭那一刻已经在路上的请求，
 		// 这时才发出的请求如果赶不上宽限期被中断，飞书可能已经收到，重启后又重复（#896）。
 		if (this.#closed) return false;
 
 		const result = await this.deps.client.send(bot.webhookUrl, message.body);
 		const at = this.deps.clock.now();
-		this.#limiter.record(bot.name, at.getTime());
+		this.#limiter.record(key, at.getTime());
 		// 被关闭中断的请求不记结果：不知道飞书收没收到，留在队列里，重启后接着投递。别的结果（包括关闭之后、中断之前回来的）
 		// 照常记下：送达了的再发一次，群里就是两条一样的通知（#896）。
 		if (!result.ok && this.deps.client.closed) return true;
@@ -273,10 +283,8 @@ export class FeishuDelivery {
 				.where(and(eq(feishuMessages.seq, message.seq), eq(feishuMessages.status, "queued")))
 				.returning({ seq: feishuMessages.seq });
 			if (!updated) return false;
-			// 按名字回写，不会写到别的机器人上，靠的是两件事：上面只在消息还在排队时才改（没改到行就返回）；
-			// `FeishuBots.remove()` 在同一个事务里把这个名字排队的消息记为已丢弃。机器人在请求在途时被删除、同名的在别的
-			// 项目重新登记之后，这条消息已经是已丢弃，回写不会落到新机器人上。不是靠「名字全局唯一」：名字唯一挡不住
-			// 删了再登记。改成项目内唯一时（#502）带上项目。
+			// 按项目 + 名字回写。机器人在请求在途时被删除、又在同一个项目里重新登记：`FeishuBots.remove()` 在同一个事务里
+			// 已经把这条消息记为已丢弃，上面没改到行就返回了，回写不会落到新机器人上。
 			await tx
 				.update(feishuBots)
 				.set({
@@ -284,7 +292,9 @@ export class FeishuDelivery {
 					lastDeliveryOk: request.ok,
 					lastDeliveryError: request.error,
 				})
-				.where(eq(feishuBots.name, message.botName));
+				.where(
+					and(eq(feishuBots.projectId, message.projectId), eq(feishuBots.name, message.botName)),
+				);
 			return true;
 		});
 	}

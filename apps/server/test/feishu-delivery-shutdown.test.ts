@@ -7,6 +7,7 @@ import { feishuMessages } from "../src/db/schema.js";
 import type { FeishuBot, FeishuBots } from "../src/feishu/feishu-bots.js";
 import type { FeishuClient, FeishuSendResult } from "../src/feishu/feishu-client.js";
 import { FeishuDelivery } from "../src/feishu/feishu-delivery.js";
+import { DEFAULT_PROJECT } from "../src/projects/project-id.js";
 import { eventually } from "./support/eventually.js";
 import { ManualClock } from "./support/manual-clock.js";
 import { createTestDatabase, type TestDatabase } from "./support/test-database.js";
@@ -26,6 +27,7 @@ afterAll(async () => {
 it("开始关闭时投递循环正停在查机器人上：查询回来之后不发，消息留在队列里", async () => {
 	const clock = new ManualClock(new Date("2026-11-29T00:00:00Z"));
 	await database.db.insert(feishuMessages).values({
+		projectId: DEFAULT_PROJECT,
 		botName: "ops",
 		source: "notify",
 		runId: null,
@@ -44,7 +46,7 @@ it("开始关闭时投递循环正停在查机器人上：查询回来之后不�
 		release = resolve;
 	});
 	const bots = {
-		getForDelivery: async () => {
+		get: async () => {
 			lookups += 1;
 			await paused;
 			return bot;

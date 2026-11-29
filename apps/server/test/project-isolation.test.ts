@@ -285,10 +285,16 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 		expect(other.agent).toMatchObject({ name: "agent-b" });
 	});
 
-	it("名字的唯一约束没变（第二步在 #502）：在另一个项目里重名被拒绝", async () => {
-		expect(await bots.create(OTHER, "bot-a", "https://open.feishu.cn/hook/dup")).toEqual({
+	it("节点包的名字仍然全局唯一（#502 的另一步）：在另一个项目里重名被拒绝；飞书机器人可以在另一个项目里登记同名的（#502），同一个项目里再登记被拒绝", async () => {
+		expect(await bots.create(OTHER, "bot-a", "https://open.feishu.cn/hook/dup")).toMatchObject({
+			kind: "created",
+		});
+		expect(await bots.create(OTHER, "bot-a", "https://open.feishu.cn/hook/dup2")).toEqual({
 			kind: "name_taken",
 		});
+		expect((await bots.get(DEFAULT_PROJECT, "bot-a"))?.webhookUrl).not.toBe(
+			"https://open.feishu.cn/hook/dup",
+		);
 		await expect(
 			packages.publish(
 				OTHER,

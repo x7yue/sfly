@@ -410,8 +410,8 @@ describe("投递的可靠性", () => {
 
 			await withDb((c) =>
 				c.query(
-					`insert into feishu_messages (bot_name, source, body, enqueued_at)
-					 select 'slow', 'notify',
+					`insert into feishu_messages (project_id, bot_name, source, body, enqueued_at)
+					 select 'default', 'slow', 'notify',
 					        jsonb_build_object('msg_type', 'text', 'content', jsonb_build_object('text', 'bulk-' || i)),
 					        $1
 					 from generate_series(0, 1099) i order by i`,

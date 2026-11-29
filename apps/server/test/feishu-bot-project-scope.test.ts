@@ -296,8 +296,8 @@ describe("按项目找飞书机器人（保存、检查、预检、运行通知�
 				Number(
 					(
 						await sql.query(
-							`insert into feishu_messages (bot_name, source, run_id, body, enqueued_at)
-							 values ('ops-alpha', 'notify', $1, $2, now()) returning seq`,
+							`insert into feishu_messages (project_id, bot_name, source, run_id, body, enqueued_at)
+							 values ((select project_id from runs where id = $1), 'ops-alpha', 'notify', $1, $2, now()) returning seq`,
 							[run, JSON.stringify({ msg_type: "text", content: { text } })],
 						)
 					).rows[0].seq,

@@ -386,6 +386,13 @@
       "when": 1795925059474,
       "tag": "0055_run_secret_refs",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1795934319628,
+      "tag": "0056_feishu_bots_per_project",
+      "breakpoints": true
     }
   ]
 }

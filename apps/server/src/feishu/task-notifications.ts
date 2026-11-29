@@ -109,6 +109,7 @@ export class TaskNotifications {
 					return feishuBotGone(event.bot);
 				}
 				await enqueueFeishuMessage(tx, {
+					project,
 					botName: event.bot,
 					source: "notify",
 					runId,

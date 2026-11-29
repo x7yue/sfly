@@ -8,6 +8,7 @@ import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Database, openDatabase } from "../src/db/database.js";
 import { enqueueFeishuMessage } from "../src/feishu/feishu-queue.js";
+import { DEFAULT_PROJECT } from "../src/projects/project-id.js";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
 import { type FakeFeishu, startFakeFeishu } from "./support/fake-feishu.js";
@@ -70,6 +71,7 @@ describe("同一个机器人的消息按提交的先后投递", () => {
 			).rows[0]?.n,
 		) > 0;
 	const message = (bot: string, text: string) => ({
+		project: DEFAULT_PROJECT,
 		botName: bot,
 		source: "notify" as const,
 		body: { msg_type: "text", content: { text } },
