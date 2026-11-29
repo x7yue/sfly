@@ -1,4 +1,9 @@
-import type { SessionGrants, SessionGrantsInput, SessionGrantsView } from "@sfly/schema";
+import {
+	SESSION_GRANTS_MAX,
+	type SessionGrants,
+	type SessionGrantsInput,
+	type SessionGrantsView,
+} from "@sfly/schema";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { SCOPE_LABELS, type Scope } from "../auth/scopes.js";
 import type { Db, Tx } from "../db/database.js";
@@ -145,6 +150,26 @@ export interface GrantChange {
 /** 只有这一项的勾选（核对、检查范围时用，和整份替换走同一段代码）。 */
 export function grantsWith(kind: keyof SessionGrants, item: string): SessionGrants {
 	return { scenarios: [], agents: [], feishu_bots: [], [kind]: [item] };
+}
+
+/**
+ * 勾上这一项会不会让这一类超过上限（{@link SESSION_GRANTS_MAX}，每个会话每一类）：这一项已经勾上了不算（幂等），
+ * 没勾上而这一类已经满了才算。调用方持有会话那一行的锁（数的时候不会有别的写插进来）。
+ */
+export async function grantWouldExceedLimit(
+	tx: Tx,
+	sessionId: string,
+	change: GrantChange,
+): Promise<boolean> {
+	const [table, column] =
+		change.kind === "scenarios"
+			? ([sessionScenarios, sessionScenarios.orchestrationId] as const)
+			: change.kind === "agents"
+				? ([sessionAgents, sessionAgents.agentName] as const)
+				: ([sessionFeishuBots, sessionFeishuBots.botName] as const);
+	const rows = await tx.select({ item: column }).from(table).where(eq(table.sessionId, sessionId));
+	if (rows.some((row) => row.item === change.item)) return false;
+	return rows.length >= SESSION_GRANTS_MAX;
 }
 
 /**

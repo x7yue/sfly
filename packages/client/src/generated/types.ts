@@ -3135,6 +3135,22 @@ export interface SessionEventsQuery {
 }
 
 /**
+ * 单项增减的请求体（`POST /sessions/:id/grants/add`、`/remove`，#495）：哪一类、这一项。一项放在请求体里、不放在路径里：
+ * 名字可以是 `.`、`..`（机器人名允许），放进路径的一段会被标准的客户端当成路径导航整理掉，那一项就撤不掉了。
+ * 每一类的一项和整份替换（`SessionGrants`）用同一份校验：场景是 UUID。
+ */
+export type SessionGrantItem = {
+	kind: "scenarios";
+	item: string;
+} | {
+	kind: "agents";
+	item: string;
+} | {
+	kind: "feishu_bots";
+	item: string;
+};
+
+/**
  * 会话的勾选（#495）：这个会话可以改的场景（ID）、可以用的 Agent、可以发消息的飞书机器人（名字）。`PUT /sessions/:id/grants`
  * 的请求体：整份替换，三类都要给（空数组即不勾选这一类）。同一类里重复的只算一次。
  *

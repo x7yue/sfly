@@ -107,11 +107,6 @@ function paramValue(def: RouteDef, name: string, victim: Victim): string {
 			return "1";
 		case "node":
 			return "echo";
-		case "kind":
-			// 会话勾选里的一类（#495 的单项增减）。
-			return "agents";
-		case "item":
-			return "agent-victim";
 		case "*":
 			return "a.txt";
 		default:
@@ -156,13 +151,13 @@ const JSON_BODIES: Record<string, unknown> = {
 	"PUT /projects/:project/workbench": { agent: "workbench" },
 	"POST /sessions/:id/messages": { text: "你好" },
 	"PUT /sessions/:id/grants": { scenarios: [], agents: [], feishu_bots: [] },
+	"POST /sessions/:id/grants/add": { kind: "agents", item: "agent-victim" },
+	"POST /sessions/:id/grants/remove": { kind: "agents", item: "agent-victim" },
 	"PATCH /sessions/:id": { use_project_secrets: true },
 };
 
 /** 没有请求体的写接口。 */
 const NO_BODY = new Set([
-	"POST /sessions/:id/grants/:kind/:item/add",
-	"POST /sessions/:id/grants/:kind/:item/remove",
 	"POST /orchestrations/:id/versions/:number/restore",
 	"POST /orchestrations/:id/archive",
 	"POST /orchestrations/:id/unarchive",
