@@ -89,22 +89,19 @@ export class WriteMasking {
 		plan: RunPlan;
 		chainInstanceId: string;
 		params: Record<string, unknown>;
-		/** 预设里按 secret 对待、现在声明不一定是 secret 的参数名（ADR 0033）：它们的值同样是这次运行的 secret 值。 */
-		presetSecrets: readonly string[];
 		/**
-		 * 引用了项目密钥的参数名（#503）：`params` 里是触发这一刻解出来的值，同样是这次运行的 secret 值；但不存进副本的参数原值，
-		 * 派发时按引用取当时的值（{@link rawScope}）。
+		 * 引用了项目密钥的参数名（#503，运行预设里的和触发请求里的）：`params` 里是触发这一刻解出来的值，同样是这次运行的 secret 值
+		 * （声明不是 secret 的也一样）；但不存进副本的参数原值，派发时按引用取当时的值（{@link rawScope}）。
 		 */
 		refs: readonly string[];
 	}): { params: Record<string, unknown>; oversize: boolean; vault: RunVault } {
 		const empty: RunVault = { values: [], params: {}, outputs: {} };
 		const raw = stored(at.params);
-		const extra = [...at.presetSecrets, ...at.refs];
-		const names = new Set([...secretParamNames(at.document, at.plan.main.entry.id), ...extra]);
-		const fromPreset = extra.flatMap((name) => (raw[name] == null ? [] : [raw[name]]));
+		const names = new Set([...secretParamNames(at.document, at.plan.main.entry.id), ...at.refs]);
+		const referenced = at.refs.flatMap((name) => (raw[name] == null ? [] : [raw[name]]));
 		const vault = withValues(empty, [
 			...valuesKnownAtTrigger(at.document, at.plan, raw),
-			...fromPreset,
+			...referenced,
 		]);
 		const set = secretSetOf(vault.values);
 		const params = maskParams(raw, names, set);

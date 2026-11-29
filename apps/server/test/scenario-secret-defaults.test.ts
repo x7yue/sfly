@@ -17,7 +17,7 @@ import { echo, orchestration, param, spawn } from "./support/chains.js";
 import { eventually } from "./support/eventually.js";
 import { type AssignedTask, FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
-import { createPresetOk, listPresets, presetScenario } from "./support/presets.js";
+import { createRefPresetOk, listPresets, presetScenario } from "./support/presets.js";
 import { allForms, BEYOND_I64 } from "./support/secret-forms.js";
 import { persistedBodies, seedSession } from "./support/sessions.js";
 import { SseClient } from "./support/sse-client.js";
@@ -265,10 +265,7 @@ describe("场景版本里 secret 参数的默认值", () => {
 			const agent = await connect();
 			const runId = await api.triggerOk(id);
 			await agent.nextAssign();
-			await createPresetOk(api, id, {
-				name: "预设",
-				params: [{ name: "token", value: SECRET }],
-			});
+			await createRefPresetOk(api, id, "预设", { token: SECRET });
 
 			const saved = await roundTrip(id);
 			expect(saved.status, await saved.clone().text()).toBe(201);
@@ -292,7 +289,7 @@ describe("场景版本里 secret 参数的默认值", () => {
 				["运行视图", await api.get(`/runs/${runId}`), { masked: false }],
 				["运行列表", await api.get("/projects/default/runs"), { masked: false }],
 				["场景的运行", await api.get(`/orchestrations/${id}/runs`), { masked: false }],
-				["运行预设", await api.get(`/orchestrations/${id}/presets`), { masked: true }],
+				["运行预设", await api.get(`/orchestrations/${id}/presets`), { masked: false }],
 				["首页", await api.get("/projects/default/dashboard"), { masked: false }],
 			];
 			for (const [what, res, { masked }] of responses) {
@@ -444,10 +441,7 @@ describe("场景版本里 secret 参数的默认值", () => {
 			const agent = await connect();
 			const runId = await api.triggerOk(id);
 			const assign = await agent.nextAssign();
-			const preset = await createPresetOk(api, id, {
-				name: "预设",
-				params: [{ name: "token", value: SECRET }],
-			});
+			const preset = await createRefPresetOk(api, id, "预设", { token: SECRET });
 			await sweepReads(
 				{
 					scenario: id,
@@ -931,8 +925,9 @@ describe("场景版本里 secret 参数的默认值", () => {
 			);
 			await record("复制", tracked.post(`/orchestrations/${id}/copy`, { name: "副本" }));
 			await record("复制：缺名称", tracked.post(`/orchestrations/${id}/copy`, {}));
-			// 预设：新建、重名、占位符、类型不对、触发时给固定参数传值、修改、复制、删除。
-			const body = { name: "预设", params: [{ name: "token", value: SECRET }] };
+			// 预设：新建（引用项目密钥，#503）、重名、占位符、类型不对、触发时给固定参数传值、修改、复制、删除。
+			await api.setSecret("token-secret", SECRET);
+			const body = { name: "预设", params: [{ name: "token", secret_ref: "token-secret" }] };
 			await record("预设：新建", tracked.post(`/orchestrations/${id}/presets`, body));
 			await record("预设：重名", tracked.post(`/orchestrations/${id}/presets`, body));
 			await record(

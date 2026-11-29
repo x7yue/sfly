@@ -3,7 +3,7 @@ import { asLegacyRun } from "../../server/test/support/legacy-run.js";
 import { withSecretLimits } from "../../server/test/support/secret-limits.js";
 import { type E2eFixtures, expect, test } from "./fixtures";
 import { PARAM_SCENARIO } from "./run-drawer-scenario";
-import { createRunPreset } from "./run-presets-support";
+import { createRunPreset, setProjectSecret } from "./run-presets-support";
 import { createScenario, publishPackage } from "./support";
 
 // secret 值太多的运行（#657）：运行抽屉的摘要里写明为什么这次运行里的内容全是掩码；正常的运行没有这句话。
@@ -126,7 +126,7 @@ test("检查清单里 secret 参数太大的一行按当前的选择显示：没
 }) => {
 	await connectAgent({ name: "agent-a" });
 	await publishPackage(controlPlane);
-	// api_token 有默认值（超限）；三个预设：把 api_token 固定成超限的值、固定成不超限的值、只固定主机（secret 值和默认值一样）
+	// api_token 有默认值（超限）；三个预设：把 api_token 引用成超限的密钥、引用成不超限的密钥、只固定主机（secret 值和默认值一样）
 	const document = {
 		...PARAM_SCENARIO,
 		nodes: PARAM_SCENARIO.nodes.map((node) =>
@@ -141,13 +141,15 @@ test("检查清单里 secret 参数太大的一行按当前的选择显示：没
 		),
 	};
 	const id = await createScenario(controlPlane, "巡检", document);
+	await setProjectSecret(controlPlane, "big-token", "tok-preset-value");
+	await setProjectSecret(controlPlane, "small-token", "ab");
 	await createRunPreset(controlPlane, id, {
 		name: "大预设",
-		params: [{ name: "api_token", value: "tok-preset-value" }],
+		params: [{ name: "api_token", secret_ref: "big-token" }],
 	});
 	await createRunPreset(controlPlane, id, {
 		name: "小预设",
-		params: [{ name: "api_token", value: "ab" }],
+		params: [{ name: "api_token", secret_ref: "small-token" }],
 	});
 	await createRunPreset(controlPlane, id, {
 		name: "只有主机",

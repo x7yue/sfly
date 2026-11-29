@@ -313,7 +313,7 @@ export class Engine implements AgentSessionHandler {
 				);
 				return admitted;
 			}
-			const { projectId, version, plan, params, runPreset, presetSecrets, secretRefs } = admitted;
+			const { projectId, version, plan, params, runPreset, secretRefs } = admitted;
 			this.#documents.set(version.id, version.document);
 			this.#plans.set(version.id, plan);
 			const runId = randomUUID();
@@ -323,7 +323,6 @@ export class Engine implements AgentSessionHandler {
 				plan: planFor(plan, withholdSecrets),
 				chainInstanceId: mainId,
 				params,
-				presetSecrets,
 				refs: Object.keys(secretRefs),
 			});
 			const [run] = await step.tx

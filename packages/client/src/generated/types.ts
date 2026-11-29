@@ -2080,50 +2080,51 @@ export type PresetDescription = string;
 export type PresetName = string;
 
 /**
- * 请求体里的一个预设参数：`{name, value}` 是参数名和固定的值；`{name, keep: true}` 沿用这个预设里这个 secret 参数原来的值
- * （接口不返回 secret 的原值，修改时不重新输入就写它），不能和 `value` 一起给。`keep` 只能用在预设视图里 `keepable` 是 true
- * 的参数上（所以新建时不能用），沿用的值带着原来的 secret 标记（ADR 0033）。重新给的 `value` 按入口参数现在的声明定是不是
- * secret：声明是普通参数时，新值按普通参数保存、读取时明文。两项都没有给时 400 `invalid_preset`，指出缺的是 `value`。
+ * 请求体里的一个预设参数：`{name, value}` 固定一个普通的值，`{name, secret_ref}` 引用项目密钥（#503，ADR 0034），两者只能给一个。
+ * 参数现在声明为 secret 时只能引用密钥，给 `value` 被拒绝；声明是普通参数的也可以引用密钥，它的值同样按 secret 打码、触发时锁定。
+ * 引用的密钥要在场景所在的项目里存在。都没有给、两个都给时 400 `invalid_preset`。
  */
 export interface PresetParamInput {
 	/** 入口参数的名称。 */
 	name: string;
-	/** 固定的值（预设参数取它保存的值，触发时不能改）。和 `keep` 二选一。 */
+	/** 固定的值（预设参数取它保存的值，触发时不能改）。和 `secret_ref` 二选一。 */
 	value?: unknown;
-	/** 写 `true` 表示沿用这个预设里这个 secret 参数原来的值（接口不返回 secret 的原值）；只能用在已经有值的 secret 参数上。 */
-	keep?: true;
+	/** 引用的项目密钥的名字（规则见 `SecretName`，不合规则时 400 `invalid_preset`）。和 `value` 二选一。 */
+	secret_ref?: string;
 }
 
 /**
- * 预设里的一个预设参数。`secret`、`keepable` 都只说**已经存下的这个值**（控制面的判断，ADR 0033；页面、命令行读这两项，
- * 不自己按声明推）。修改时重新给的值是不是 secret，看入口参数现在的声明，不看这两项。
+ * 预设里的一个预设参数（#503，ADR 0034）：一个普通的值，或者对项目密钥的引用。预设里不存 secret 的值：按 secret 对待的参数只能引用密钥。
+ * - 引用：`{name, secret: true, secret_ref}`，`secret_ref` 是项目密钥的名字，没有 `value`。用这个预设触发时，派发时取密钥当时的值。
+ * - 值：`{name, secret, value}`。`secret` 为 true 时 `value` 是 `******`：参数现在声明为 secret 而预设里存的是普通的值（保存之后声明才
+ *   改成 secret 的，预设失效 `secret_value`，要改成引用），或者参数已不在最新版本里（预设失效 `missing`；它之前可能声明过 secret，
+ *   遮住过的值不因删掉声明露出来）。
+ *
+ * 用这个预设触发时，请求里给这些参数传值、引用密钥都被拒绝（预设固定了它们）。
  */
-export interface PresetParamView {
+export type PresetParamView = {
 	name: string;
-	/**
-	 * 存下的值是不是 secret：这个值存下时是 secret 的（之后声明改成普通参数、删掉、删掉后以普通参数重新出现都还是），或者最新版本里
-	 * 声明为 secret 的，或者它已不在入口参数里。是 true 时 `value` 是 `******`；用这个预设触发时请求里给它任何值都被拒绝。
-	 */
+	secret: true;
+	/** 引用的项目密钥的名字（按场景所在的项目找）。 */
+	secret_ref: string;
+} | {
+	name: string;
+	/** 参数现在声明为 secret、或已不在最新版本里：`value` 是 `******`，预设失效。 */
 	secret: boolean;
-	/**
-	 * 修改时能不能写 `{name, keep: true}` 沿用存下的值：参数还在声明里、按 secret 对待、预设里有值、值不是空的、符合现在的类型。
-	 * 和修改时的检查是同一个判断：是 true 时提交 keep 一定被接受，是 false 时一定被拒绝。为 false 时要么重新给值，
-	 * 要么（参数已不在入口参数里：重新给值也会被拒绝）把它从预设里去掉。
-	 */
-	keepable: boolean;
-	/** 固定的值；secret 时是 `******`。 */
+	/** 固定的值；`secret` 时是 `******`。 */
 	value: unknown;
-}
+};
 
 /**
  * 预设和最新版本对不上的一处（GLOSSARY「失效的运行预设」）：`missing` 是预设参数已不存在（被删除或改名），
- * `type_mismatch` 是保存的值不符合它现在的类型。
+ * `type_mismatch` 是保存的值不符合它现在的类型，`secret_value` 是参数现在声明为 secret、预设里存的却是普通的值（要改成引用项目密钥）。
+ * 引用的密钥的值类型对不对，预设里看不出来（不解密），触发时检查。
  */
 export interface PresetProblemView {
 	/** 有问题的预设参数的名称。 */
 	param: string;
 	/** 给代码按原因分支用；要显示给人看，用 `message`。 */
-	reason: "missing" | "type_mismatch";
+	reason: "missing" | "type_mismatch" | "secret_value";
 	/**
 	 * 写成一句话的原因：哪个参数、什么问题，类型不对时写明它现在的类型，例如「参数 host 已不存在」。
 	 * 控制台和命令行都直接显示它，409 `preset_invalid` 和 `preset_invalidated` 警告的消息里也是同样的写法。
@@ -3065,13 +3066,28 @@ export interface SavedVersionView {
 	warnings: DocumentWarningView[];
 }
 
-/** 一个项目密钥：名字和最后一次设置的时间、人；不含值。 */
+/** 引用一个密钥的地方：哪个场景的哪个运行预设的哪个参数（#503）。 */
+export interface SecretUse {
+	kind: "preset";
+	scenario_id: string;
+	/** 场景现在的名称。 */
+	scenario: string;
+	preset_id: string;
+	/** 运行预设现在的名称。 */
+	preset: string;
+	/** 预设里引用它的参数名。 */
+	param: string;
+}
+
+/** 一个项目密钥：名字、最后一次设置的时间和人、引用它的地方；不含值。 */
 export interface SecretView {
 	name: string;
 	created_at: Timestamp;
 	updated_at: Timestamp;
 	/** 最后设置它的人（显示名）。 */
 	updated_by: string;
+	/** 引用它的地方，按场景名、预设名、参数名排序；还被引用时不能删除。 */
+	used_by: SecretUse[];
 }
 
 /** `POST /sessions/:id/messages`：对会话说一句话（空闲时开始新的一轮，在做时是插话）。 */
