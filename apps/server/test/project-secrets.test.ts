@@ -84,6 +84,7 @@ describe("项目密钥", () => {
 			created_at: clock.now().toISOString(),
 			updated_at: clock.now().toISOString(),
 			updated_by: "爱丽丝",
+			used_by: [],
 		});
 
 		clock.advance(60_000);
@@ -100,6 +101,7 @@ describe("项目密钥", () => {
 				created_at: "2026-01-01T00:00:00.000Z",
 				updated_at: "2026-01-01T00:01:00.000Z",
 				updated_by: "爱丽丝",
+				used_by: [],
 			},
 		]);
 		// 替换之后库里只有一行，ID 不变，存的是新的值。

@@ -20,8 +20,8 @@ import { startTestControlPlane, type TestControlPlane } from "./support/test-con
 
 const PRESET_A = "压测 A 集群";
 const PRESET_B = "压测 B 集群";
-const SECRET = "tok-from-preset";
-const UNMASKED = "******";
+const SECRET = "fake-tok-1a2b3c";
+const SECRET_NAME = "preset-token";
 const LOCKED_HINT =
 	"去掉 --param 或 --params 里的这个参数，预设会填上它保存的值；要用别的值就不要加 --preset。";
 
@@ -54,16 +54,17 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 		const name = `${label}-${++scenes}`;
 		return { name, id: await api.orchestrationWith(document(), name) };
 	};
-	/** 场景加预设 A：固定 host、port 和 secret 的 token。 */
+	/** 场景加预设 A：固定 host、port，token 引用项目密钥。 */
 	const sceneWithA = async (label: string) => {
 		const { name, id } = await scene(label);
+		await api.setSecret(SECRET_NAME, SECRET);
 		const preset = await createPresetOk(api, id, {
 			name: PRESET_A,
 			description: "A 集群的压测参数",
 			params: [
 				{ name: "host", value: "a.example" },
 				{ name: "port", value: 9000 },
-				{ name: "token", value: SECRET },
+				{ name: "token", secret_ref: SECRET_NAME },
 			],
 		});
 		return { name, id, preset };
@@ -317,16 +318,17 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 		});
 	});
 
-	describe("预设里带 secret 标记、声明已经是普通参数的值（ADR 0033）", () => {
+	describe("预设里引用项目密钥、声明已经是普通参数的值（ADR 0034）", () => {
 		it("--param 给它传值：命令行按预设视图的 secret 先拒绝，只报参数名，不回显给的文字（类型转换失败也不回显）", async () => {
-			const marked = await scene("标记降级");
+			const marked = await scene("引用降级");
 			await api.saveVersion(
 				marked.id,
 				document(PRESET_PARAMS.map((p) => (p.name === "port" ? { ...p, secret: true } : p))),
 			);
+			await api.setSecret("fake-port-secret", "fake-9000");
 			await createPresetOk(api, marked.id, {
 				name: PRESET_A,
-				params: [{ name: "port", value: 9000 }],
+				params: [{ name: "port", secret_ref: "fake-port-secret" }],
 			});
 			await api.saveVersion(marked.id, document());
 			for (const given of ["not-a-number-guess", "9000"]) {
@@ -399,7 +401,7 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 			return lines.slice(start, lines.indexOf("", start));
 		};
 
-		it("文本：「运行预设」一节写名称、说明、是否可用（失效时写原因）、预设参数和值，secret 打码", async () => {
+		it("文本：「运行预设」一节写名称、说明、是否可用（失效时写原因）、预设参数和值，secret 参数写引用的密钥名；已不在声明里的值照常显示", async () => {
 			const { name } = await sceneWithAAndInvalidB("显示预设");
 			const result = await cli("scenario", "show", name);
 			expect(result.code, result.stderr).toBe(0);
@@ -412,17 +414,17 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 				"      参数   值",
 				'      host   "a.example"',
 				"      port   9000",
-				`      token  ${UNMASKED}`,
+				`      token  密钥 ${SECRET_NAME}`,
 				`  ${PRESET_B}  已失效：参数 verbose 已不存在`,
 				"    预设参数：",
 				"      参数     值",
 				'      options  {"mode":"fast"}',
-				`      verbose  ${UNMASKED}`,
+				"      verbose  true",
 			]);
 			expect(result.stdout).not.toContain(SECRET);
 		});
 
-		it("--json：presets 里有同样的字段，secret 的值是 ******", async () => {
+		it("--json：presets 里有同样的字段，引用项目密钥的给 secret_ref、没有 value", async () => {
 			const { name, preset, b } = await sceneWithAAndInvalidB("预设的 JSON");
 			const result = await cli("scenario", "show", name, "--json");
 			expect(result.code, result.stderr).toBe(0);
@@ -437,7 +439,7 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 					params: [
 						{ name: "host", secret: false, value: "a.example" },
 						{ name: "port", secret: false, value: 9000 },
-						{ name: "token", secret: true, value: UNMASKED },
+						{ name: "token", secret: true, secret_ref: SECRET_NAME },
 					],
 				},
 				{
@@ -448,7 +450,7 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 					problems: [{ param: "verbose", reason: "missing", message: "参数 verbose 已不存在" }],
 					params: [
 						{ name: "options", secret: false, value: { mode: "fast" } },
-						{ name: "verbose", secret: true, value: UNMASKED },
+						{ name: "verbose", secret: false, value: true },
 					],
 				},
 			]);
@@ -476,7 +478,8 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 			const lines = text.stdout.split("\n");
 			expect(lines[1]).toMatch(/^场景 .+，场景版本 1$/);
 			expect(lines[2]).toBe(`预设 ${PRESET_A}`);
-			expect(lines[3]).toMatch(/^触发 tester，/);
+			expect(lines[3]).toBe(`引用的项目密钥 token ← ${SECRET_NAME}`);
+			expect(lines[4]).toMatch(/^触发 tester，/);
 			expect(text.stdout).not.toContain(SECRET);
 
 			await renamePresetInDb(cp, preset.id, "改过的名称");

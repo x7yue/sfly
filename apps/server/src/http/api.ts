@@ -379,6 +379,7 @@ export function buildHttpApi({
 		orchestrations,
 		presets,
 		preflight,
+		projectSecrets,
 		sse,
 		progress: logs.progress,
 		metrics: metrics.increments,

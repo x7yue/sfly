@@ -16417,24 +16417,44 @@
                 "params": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "name": {
-                        "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "secret": {
+                            "type": "boolean",
+                            "const": true
+                          },
+                          "secret_ref": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "secret",
+                          "secret_ref"
+                        ]
                       },
-                      "secret": {
-                        "type": "boolean"
-                      },
-                      "keepable": {
-                        "type": "boolean"
-                      },
-                      "value": {}
-                    },
-                    "required": [
-                      "name",
-                      "secret",
-                      "keepable",
-                      "value"
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "secret": {
+                            "type": "boolean"
+                          },
+                          "value": {}
+                        },
+                        "required": [
+                          "name",
+                          "secret",
+                          "value"
+                        ]
+                      }
                     ]
                   }
                 },
@@ -16457,7 +16477,8 @@
                         "type": "string",
                         "enum": [
                           "missing",
-                          "type_mismatch"
+                          "type_mismatch",
+                          "secret_value"
                         ]
                       },
                       "message": {
@@ -16548,12 +16569,12 @@
                   "description": "入口参数的名称。"
                 },
                 "value": {
-                  "description": "固定的值（预设参数取它保存的值，触发时不能改）。和 `keep` 二选一。"
+                  "description": "固定的值（预设参数取它保存的值，触发时不能改）。和 `secret_ref` 二选一。"
                 },
-                "keep": {
-                  "type": "boolean",
-                  "const": true,
-                  "description": "写 `true` 表示沿用这个预设里这个 secret 参数原来的值（接口不返回 secret 的原值）；只能用在已经有值的 secret 参数上。"
+                "secret_ref": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "引用的项目密钥的名字（规则见 `SecretName`，不合规则时 400 `invalid_preset`）。和 `value` 二选一。"
                 }
               },
               "required": [
@@ -16584,24 +16605,44 @@
           "params": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "secret": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "secret_ref": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "secret",
+                    "secret_ref"
+                  ]
                 },
-                "secret": {
-                  "type": "boolean"
-                },
-                "keepable": {
-                  "type": "boolean"
-                },
-                "value": {}
-              },
-              "required": [
-                "name",
-                "secret",
-                "keepable",
-                "value"
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "secret": {
+                      "type": "boolean"
+                    },
+                    "value": {}
+                  },
+                  "required": [
+                    "name",
+                    "secret",
+                    "value"
+                  ]
+                }
               ]
             },
             "description": "预设参数，按最新版本入口参数的声明顺序；已不在声明里的排在后面。"
@@ -16626,7 +16667,8 @@
                   "type": "string",
                   "enum": [
                     "missing",
-                    "type_mismatch"
+                    "type_mismatch",
+                    "secret_value"
                   ]
                 },
                 "message": {
@@ -16733,12 +16775,12 @@
                   "description": "入口参数的名称。"
                 },
                 "value": {
-                  "description": "固定的值（预设参数取它保存的值，触发时不能改）。和 `keep` 二选一。"
+                  "description": "固定的值（预设参数取它保存的值，触发时不能改）。和 `secret_ref` 二选一。"
                 },
-                "keep": {
-                  "type": "boolean",
-                  "const": true,
-                  "description": "写 `true` 表示沿用这个预设里这个 secret 参数原来的值（接口不返回 secret 的原值）；只能用在已经有值的 secret 参数上。"
+                "secret_ref": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "引用的项目密钥的名字（规则见 `SecretName`，不合规则时 400 `invalid_preset`）。和 `value` 二选一。"
                 }
               },
               "required": [
@@ -16766,24 +16808,44 @@
           "params": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "secret": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "secret_ref": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "secret",
+                    "secret_ref"
+                  ]
                 },
-                "secret": {
-                  "type": "boolean"
-                },
-                "keepable": {
-                  "type": "boolean"
-                },
-                "value": {}
-              },
-              "required": [
-                "name",
-                "secret",
-                "keepable",
-                "value"
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "secret": {
+                      "type": "boolean"
+                    },
+                    "value": {}
+                  },
+                  "required": [
+                    "name",
+                    "secret",
+                    "value"
+                  ]
+                }
               ]
             },
             "description": "预设参数，按最新版本入口参数的声明顺序；已不在声明里的排在后面。"
@@ -16808,7 +16870,8 @@
                   "type": "string",
                   "enum": [
                     "missing",
-                    "type_mismatch"
+                    "type_mismatch",
+                    "secret_value"
                   ]
                 },
                 "message": {
@@ -16926,24 +16989,44 @@
           "params": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "secret": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "secret_ref": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "secret",
+                    "secret_ref"
+                  ]
                 },
-                "secret": {
-                  "type": "boolean"
-                },
-                "keepable": {
-                  "type": "boolean"
-                },
-                "value": {}
-              },
-              "required": [
-                "name",
-                "secret",
-                "keepable",
-                "value"
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "secret": {
+                      "type": "boolean"
+                    },
+                    "value": {}
+                  },
+                  "required": [
+                    "name",
+                    "secret",
+                    "value"
+                  ]
+                }
               ]
             },
             "description": "预设参数，按最新版本入口参数的声明顺序；已不在声明里的排在后面。"
@@ -16968,7 +17051,8 @@
                   "type": "string",
                   "enum": [
                     "missing",
-                    "type_mismatch"
+                    "type_mismatch",
+                    "secret_value"
                   ]
                 },
                 "message": {
@@ -19178,24 +19262,44 @@
                 "params": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "name": {
-                        "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "secret": {
+                            "type": "boolean",
+                            "const": true
+                          },
+                          "secret_ref": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "secret",
+                          "secret_ref"
+                        ]
                       },
-                      "secret": {
-                        "type": "boolean"
-                      },
-                      "keepable": {
-                        "type": "boolean"
-                      },
-                      "value": {}
-                    },
-                    "required": [
-                      "name",
-                      "secret",
-                      "keepable",
-                      "value"
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "secret": {
+                            "type": "boolean"
+                          },
+                          "value": {}
+                        },
+                        "required": [
+                          "name",
+                          "secret",
+                          "value"
+                        ]
+                      }
                     ]
                   }
                 },
@@ -19218,7 +19322,8 @@
                         "type": "string",
                         "enum": [
                           "missing",
-                          "type_mismatch"
+                          "type_mismatch",
+                          "secret_value"
                         ]
                       },
                       "message": {
@@ -23518,13 +23623,49 @@
                 },
                 "updated_by": {
                   "type": "string"
+                },
+                "used_by": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "preset"
+                      },
+                      "scenario_id": {
+                        "type": "string"
+                      },
+                      "scenario": {
+                        "type": "string"
+                      },
+                      "preset_id": {
+                        "type": "string"
+                      },
+                      "preset": {
+                        "type": "string"
+                      },
+                      "param": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "scenario_id",
+                      "scenario",
+                      "preset_id",
+                      "preset",
+                      "param"
+                    ]
+                  }
                 }
               },
               "required": [
                 "name",
                 "created_at",
                 "updated_at",
-                "updated_by"
+                "updated_by",
+                "used_by"
               ]
             }
           }
@@ -23600,13 +23741,50 @@
           "updated_by": {
             "type": "string",
             "description": "最后设置它的人（显示名）。"
+          },
+          "used_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "preset"
+                },
+                "scenario_id": {
+                  "type": "string"
+                },
+                "scenario": {
+                  "type": "string"
+                },
+                "preset_id": {
+                  "type": "string"
+                },
+                "preset": {
+                  "type": "string"
+                },
+                "param": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "scenario_id",
+                "scenario",
+                "preset_id",
+                "preset",
+                "param"
+              ]
+            },
+            "description": "引用它的地方，按场景名、预设名、参数名排序；还被引用时不能删除。"
           }
         },
         "required": [
           "name",
           "created_at",
           "updated_at",
-          "updated_by"
+          "updated_by",
+          "used_by"
         ]
       },
       "notes": [

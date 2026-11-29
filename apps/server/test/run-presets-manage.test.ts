@@ -108,8 +108,8 @@ describe("运行预设的维护", () => {
 				],
 			});
 			expect(changed.params).toEqual([
-				{ name: "host", secret: false, keepable: false, value: "b.example" },
-				{ name: "verbose", secret: false, keepable: false, value: true },
+				{ name: "host", secret: false, value: "b.example" },
+				{ name: "verbose", secret: false, value: true },
 			]);
 			expect(changed).toMatchObject({ name: preset.name, description: preset.description });
 			expect(changed.updated_at).toBe("2026-01-01T00:00:01.000Z");
@@ -210,16 +210,16 @@ describe("运行预设的维护", () => {
 
 			const renamed = await updatePresetOk(api, id, preset.id, { name: "旧集群" });
 			expect(renamed.name).toBe("旧集群");
-			// 已删除的参数原来是不是 secret 无从判断，值照 secret 打码（#324）。
+			// 预设里不存 secret 的值（ADR 0034）：已删除的参数上存的是普通值，照常显示。
 			expect(renamed.params).toEqual([
-				{ name: "port", secret: false, keepable: false, value: 9000 },
-				{ name: "host", secret: true, keepable: false, value: "******" },
+				{ name: "port", secret: false, value: 9000 },
+				{ name: "host", secret: false, value: "a.example" },
 			]);
 
 			const fixed = await updatePresetOk(api, id, preset.id, {
 				params: [{ name: "port", value: 9000 }],
 			});
-			expect(fixed.params).toEqual([{ name: "port", secret: false, keepable: false, value: 9000 }]);
+			expect(fixed.params).toEqual([{ name: "port", secret: false, value: 9000 }]);
 			const res = await triggerWithPreset(api, id, preset.id, {});
 			expect(res.status, await res.clone().text()).toBe(201);
 			expect((await api.run(((await res.json()) as { id: string }).id)).params).toMatchObject({
@@ -279,7 +279,7 @@ describe("运行预设的维护", () => {
 			);
 			expect(second).toMatchObject({ updated_by: "乙", updated_at: "2026-01-01T00:00:02.000Z" });
 			expect((await listPresets(api, id))[0]?.params).toEqual([
-				{ name: "host", secret: false, keepable: false, value: "乙" },
+				{ name: "host", secret: false, value: "乙" },
 			]);
 		});
 	});
@@ -317,12 +317,13 @@ describe("运行预设的维护", () => {
 			expect(run.params).toMatchObject({ host: "a.example", port: 9000, verbose: true });
 		});
 
-		it("secret 参数的值也一起复制：按副本触发用的是同一个值，响应里只有掩码", async () => {
+		it("引用的项目密钥也一起复制：按副本触发用的是同一个值，响应里只有密钥名", async () => {
 			const { id, preset } = await sceneWithPreset();
+			await api.setSecret("cluster-token", "tok-secret");
 			const withSecret = await updatePresetOk(api, id, preset.id, {
 				params: [
 					{ name: "host", value: "a.example" },
-					{ name: "token", value: "tok-secret" },
+					{ name: "token", secret_ref: "cluster-token" },
 				],
 			});
 

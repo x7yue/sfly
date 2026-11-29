@@ -1,16 +1,17 @@
 import type { ParamDeclView, PresetView } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
-import { lockedValue } from "#/run-drawer/trigger-form";
 import {
 	declsForPreset,
 	draftErrors,
 	draftFromFormValues,
 	draftFromPreset,
 	emptyDraft,
-	fieldOf,
 	hasErrors,
-	PLAIN_NEW_VALUE,
-	replaceSecret,
+	isChecked,
+	isRef,
+	paramIssues,
+	presetParamText,
+	setRefMode,
 	toggleParam,
 	toPresetBody,
 } from "./preset-form";
@@ -25,6 +26,7 @@ const decls: ParamDeclView[] = [
 	{ name: "pin", type: "number", secret: true },
 ];
 const param = (name: string) => decls.find((p) => p.name === name) as ParamDeclView;
+const NEED_NAME = "请填项目密钥的名字";
 
 describe("运行预设的编辑表单", () => {
 	it("勾选参数时先填上默认值，取消勾选后不再是预设参数", () => {
@@ -41,7 +43,7 @@ describe("运行预设的编辑表单", () => {
 		expect(toggleParam(draft, param("steps"), false).values).not.toHaveProperty("steps");
 	});
 
-	it("勾选 secret 参数：它的默认值读不回来，表单里是空的，要重新输入（不把占位符填进去）", () => {
+	it("勾选 secret 参数：预设里不存 secret 的值，这一行填项目密钥的名字（不把默认值或占位符填进去）", () => {
 		const secret: ParamDeclView = {
 			name: "token",
 			type: "string",
@@ -49,59 +51,63 @@ describe("运行预设的编辑表单", () => {
 			default: "******",
 		};
 		const draft = toggleParam(emptyDraft(), secret, true);
-		expect(draft.values).toEqual({ token: "" });
-		expect(draftErrors(draft, [secret]).values).toEqual({ token: "必填" });
+		expect(draft.values).toEqual({});
+		expect(draft.refs).toEqual({ token: "" });
+		expect(isChecked(draft, secret) && isRef(draft, secret)).toBe(true);
+		expect(draftErrors(draft, [secret]).values).toEqual({ token: NEED_NAME });
 	});
 
-	it("勾选 secret 的布尔参数：没有可显示的值，是「没选」，要选 true 或 false；选了 false 也算选了", () => {
+	it("secret 的布尔参数也只能引用密钥：没有 true / false 可选，填了密钥名就能存", () => {
 		const flag: ParamDeclView = { name: "flag", type: "boolean", secret: true, default: "******" };
 		let draft = toggleParam({ ...emptyDraft(), name: "p" }, flag, true);
-		expect(draft.values).toEqual({ flag: "" });
-		expect(draftErrors(draft, [flag]).values).toEqual({ flag: "必填" });
-		draft = { ...draft, values: { flag: false } };
+		expect(draft.refs).toEqual({ flag: "" });
+		expect(draftErrors(draft, [flag]).values).toEqual({ flag: NEED_NAME });
+		draft = { ...draft, refs: { flag: "flag_secret" } };
 		expect(draftErrors(draft, [flag]).values).toEqual({});
-		expect(toPresetBody(draft, [flag]).params).toEqual([{ name: "flag", value: false }]);
-		// 沿用原值的 secret 布尔参数点「替换」后同样要选。
-		const replaced = replaceSecret({ ...draft, keptSecrets: ["flag"] }, flag);
-		expect(draftErrors(replaced, [flag]).values).toEqual({ flag: "必填" });
+		expect(toPresetBody(draft, [flag]).params).toEqual([
+			{ name: "flag", secret_ref: "flag_secret" },
+		]);
+		// 取消勾选后什么都不剩。
+		const unchecked = toggleParam(draft, flag, false);
+		expect(unchecked.refs).toEqual({});
+		expect(unchecked.values).toEqual({});
 	});
 
-	it("点替换后草稿就是控件显示的值，保存时校验的也是它：普通布尔是关（false，直接能存）；数字、字符串、JSON 是空的输入框，secret 布尔是「请选择」，都报必填", () => {
-		const flag: ParamDeclView = { name: "flag", type: "boolean", secret: true };
-		const all = [...decls, flag];
-		const kept = {
-			...emptyDraft(),
-			name: "p",
-			values: Object.fromEntries(all.map((p) => [p.name, ""])),
-			keptSecrets: all.map((p) => p.name),
-		};
-		const values: Record<string, unknown> = {};
-		const errors: Record<string, string | undefined> = {};
-		for (const p of all) {
-			const replaced = replaceSecret(kept, p);
-			values[p.name] = replaced.values[p.name];
-			errors[p.name] = draftErrors(replaced, all).values[p.name];
-		}
-		expect(values).toEqual({
-			host: "",
-			steps: "",
-			dry_run: false,
-			options: "",
-			name: "",
-			token: "",
-			pin: "",
-			flag: "",
-		});
-		expect(errors).toEqual({
-			host: "必填",
-			steps: "必填",
-			dry_run: undefined,
-			options: "必填",
-			name: "必填",
-			token: "必填",
-			pin: "必填",
-			flag: "必填",
-		});
+	it("普通参数可以打开「引用项目密钥」：这一行改填密钥名，值不再提交；关掉回到固定一个值，是参数的默认值", () => {
+		let draft = toggleParam({ ...emptyDraft(), name: "p" }, param("steps"), true);
+		expect(draft.values).toEqual({ steps: "3" });
+		draft = setRefMode(draft, param("steps"), true);
+		expect(draft.values).toEqual({});
+		expect(draft.refs).toEqual({ steps: "" });
+		expect(isRef(draft, param("steps"))).toBe(true);
+		expect(draftErrors(draft, decls).values).toEqual({ steps: NEED_NAME });
+		draft = { ...draft, refs: { steps: " step_count " } };
+		expect(toPresetBody(draft, decls).params).toEqual([
+			{ name: "steps", secret_ref: "step_count" },
+		]);
+
+		const back = setRefMode(draft, param("steps"), false);
+		expect(back.refs).toEqual({});
+		expect(back.values).toEqual({ steps: "3" });
+		expect(toPresetBody(back, decls).params).toEqual([{ name: "steps", value: 3 }]);
+		// 布尔参数关掉引用：开关显示默认值，草稿也是它（保存的就是开关显示的）。
+		const flag = setRefMode(
+			setRefMode(emptyDraft(), param("dry_run"), true),
+			param("dry_run"),
+			false,
+		);
+		expect(flag.values).toEqual({ dry_run: true });
+	});
+
+	it("密钥名要符合密钥名的规则；空的、含空格或太长的不能存", () => {
+		const base = { ...emptyDraft(), name: "p" };
+		const errorOf = (ref: string) =>
+			draftErrors({ ...base, refs: { token: ref } }, decls).values.token;
+		expect(errorOf("")).toBe(NEED_NAME);
+		expect(errorOf("   ")).toBe(NEED_NAME);
+		expect(errorOf("a b")).toContain("密钥名是 1 到 64 个字母");
+		expect(errorOf("a".repeat(65))).toContain("密钥名是 1 到 64 个字母");
+		expect(errorOf("db_password-1.x")).toBeUndefined();
 	});
 
 	it("名称必填且不超过 40 个字符，至少勾选一个参数，勾选的参数必须填值、格式正确", () => {
@@ -115,7 +121,7 @@ describe("运行预设的编辑表单", () => {
 				name: "名".repeat(41),
 				description: "",
 				values: { host: " ", steps: "三", options: "{", name: "" },
-				keptSecrets: [],
+				refs: {},
 			},
 			decls,
 		);
@@ -123,7 +129,7 @@ describe("运行预设的编辑表单", () => {
 			name: "名称不能超过 40 个字符",
 			values: { host: "必填", steps: "需要一个数字", options: "不是合法的 JSON", name: "必填" },
 		});
-		const ok = { name: " 压测 A ", description: "", values: { steps: "50" }, keptSecrets: [] };
+		const ok = { name: " 压测 A ", description: "", values: { steps: "50" }, refs: {} };
 		expect(hasErrors(draftErrors(ok, decls))).toBe(false);
 		const emoji = { ...ok, name: "🚀".repeat(40), description: "🚀".repeat(200) };
 		expect(hasErrors(draftErrors(emoji, decls))).toBe(false);
@@ -139,7 +145,7 @@ describe("运行预设的编辑表单", () => {
 					name: " 压测 A ",
 					description: " A 集群 ",
 					values: { options: '{"rounds":[1]}', host: "10.0.0.8", steps: "50", dry_run: false },
-					keptSecrets: [],
+					refs: {},
 				},
 				decls,
 			),
@@ -161,10 +167,10 @@ describe("运行预设的编辑表单", () => {
 			name: "压测 A",
 			description: "A 集群",
 			params: [
-				{ name: "host", secret: false, keepable: false, value: "10.0.0.8" },
-				{ name: "steps", secret: false, keepable: false, value: 50 },
-				{ name: "dry_run", secret: false, keepable: false, value: true },
-				{ name: "options", secret: false, keepable: false, value: { rounds: [1] } },
+				{ name: "host", secret: false, value: "10.0.0.8" },
+				{ name: "steps", secret: false, value: 50 },
+				{ name: "dry_run", secret: false, value: true },
+				{ name: "options", secret: false, value: { rounds: [1] } },
 			],
 			status: "ok",
 			problems: [],
@@ -183,103 +189,130 @@ describe("运行预设的编辑表单", () => {
 					dry_run: true,
 					options: '{"rounds":[1]}',
 				},
-				keptSecrets: [],
+				refs: {},
 			});
 			expect(hasErrors(draftErrors(draft, decls))).toBe(false);
 			// 原样保存：请求体和预设现在的内容一致。
 			expect(toPresetBody(draft, decls)).toEqual({
 				name: "压测 A",
 				description: "A 集群",
-				params: preset.params.map(({ name, value }) => ({ name, value })),
+				params: preset.params.map((q) => ({
+					name: q.name,
+					value: (q as { value: unknown }).value,
+				})),
 			});
 		});
 
-		describe("secret 参数", () => {
-			const secretPreset: PresetView = {
+		describe("引用项目密钥", () => {
+			const refPreset: PresetView = {
 				...preset,
 				params: [
-					{ name: "host", secret: false, keepable: false, value: "10.0.0.8" },
-					{ name: "token", secret: true, keepable: true, value: "******" },
+					{ name: "host", secret: false, value: "10.0.0.8" },
+					{ name: "token", secret: true, secret_ref: "api_token" },
 				],
 			};
 
-			it("预设里已有值的 secret 参数沿用原值：表单里是空的，勾选，不用重新输入就能通过校验", () => {
-				const draft = draftFromPreset(secretPreset, decls);
-				expect(draft.values).toEqual({ host: "10.0.0.8", token: "" });
-				expect(draft.keptSecrets).toEqual(["token"]);
+			it("表单里这一行带着引用的密钥名，勾选，不用重新输入就能通过校验", () => {
+				const draft = draftFromPreset(refPreset, decls);
+				expect(draft.values).toEqual({ host: "10.0.0.8" });
+				expect(draft.refs).toEqual({ token: "api_token" });
 				expect(hasErrors(draftErrors(draft, decls))).toBe(false);
 			});
 
-			it("沿用原值的 secret 参数提交 keep，不带值；点「替换」后要重新填，提交新值", () => {
-				const draft = draftFromPreset(secretPreset, decls);
+			it("照原样保存就是沿用：提交 secret_ref，没有 value 也没有 keep；改成别的密钥名就提交新名字", () => {
+				const draft = draftFromPreset(refPreset, decls);
 				expect(toPresetBody(draft, decls).params).toEqual([
 					{ name: "host", value: "10.0.0.8" },
-					{ name: "token", keep: true },
+					{ name: "token", secret_ref: "api_token" },
 				]);
-
-				const replacing = replaceSecret(draft, param("token"));
-				expect(replacing.keptSecrets).toEqual([]);
-				expect(replacing.values.token).toBe("");
-				expect(draftErrors(replacing, decls).values).toEqual({ token: "必填" });
-				const typed = { ...replacing, values: { ...replacing.values, token: "tok-new" } };
-				expect(hasErrors(draftErrors(typed, decls))).toBe(false);
-				expect(toPresetBody(typed, decls).params).toContainEqual({
+				const renamed = { ...draft, refs: { token: "other_token" } };
+				expect(toPresetBody(renamed, decls).params).toContainEqual({
 					name: "token",
-					value: "tok-new",
+					secret_ref: "other_token",
 				});
 			});
 
-			it("取消勾选再勾选，原值已经不在了：当作新勾选，要重新填；非字符串的 secret 参数按类型换算", () => {
-				const draft = draftFromPreset(secretPreset, decls);
+			it("取消勾选再勾选：当作新勾选，密钥名要重新填；非字符串的 secret 参数也是填密钥名", () => {
+				const draft = draftFromPreset(refPreset, decls);
 				const unchecked = toggleParam(draft, param("token"), false);
-				expect(unchecked.keptSecrets).toEqual([]);
-				expect(unchecked.values).not.toHaveProperty("token");
+				expect(unchecked.refs).toEqual({});
 				const rechecked = toggleParam(unchecked, param("token"), true);
-				expect(rechecked.keptSecrets).toEqual([]);
-				expect(draftErrors(rechecked, decls).values).toEqual({ token: "必填" });
+				expect(rechecked.refs).toEqual({ token: "" });
+				expect(draftErrors(rechecked, decls).values).toEqual({ token: NEED_NAME });
 
-				const pin = toggleParam(emptyDraft(), param("pin"), true);
-				const typed = { ...pin, values: { pin: "4242" } };
-				expect(toPresetBody(typed, decls).params).toEqual([{ name: "pin", value: 4242 }]);
+				const pin = { ...toggleParam(emptyDraft(), param("pin"), true) };
+				const typed = { ...pin, refs: { pin: "pin_secret" } };
+				expect(toPresetBody(typed, decls).params).toEqual([
+					{ name: "pin", secret_ref: "pin_secret" },
+				]);
 			});
 
-			it("保存的值不符合现在类型的 secret 参数没有可沿用的值：表单里留空，要重新输入", () => {
-				const invalid: PresetView = {
-					...secretPreset,
-					params: [
-						{ name: "token", secret: true, keepable: true, value: "******" },
-						{ name: "pin", secret: true, keepable: false, value: "******" },
-					],
+			it("普通参数上的引用（声明从 secret 改成了普通，或者保存时就是普通参数引用的）还是引用，带着密钥名", () => {
+				const plain = draftFromPreset(
+					{ ...preset, params: [{ name: "host", secret: true, secret_ref: "host_secret" }] },
+					decls,
+				);
+				expect(param("host").secret).toBeUndefined();
+				expect(plain.refs).toEqual({ host: "host_secret" });
+				expect(plain.values).toEqual({});
+				expect(isRef(plain, param("host"))).toBe(true);
+			});
+
+			it("参数现在是 secret、预设里存的是普通值（secret_value）：值不带进表单，这一行要改填密钥名", () => {
+				const stale: PresetView = {
+					...preset,
+					params: [{ name: "token", secret: true, value: "******" }],
 					status: "invalid",
 					problems: [
 						{
-							param: "pin",
-							reason: "type_mismatch",
-							message: "参数 pin 保存的值不符合现在的类型（number）",
+							param: "token",
+							reason: "secret_value",
+							message: "参数 token 现在是 secret 参数，预设里存的是普通的值：要改成引用项目密钥",
 						},
 					],
 				};
-				const draft = draftFromPreset(invalid, decls);
-				expect(draft.keptSecrets).toEqual(["token"]);
-				expect(draft.values).toEqual({ token: "", pin: "" });
-				expect(draftErrors(draft, decls).values).toEqual({ pin: "必填" });
+				const draft = draftFromPreset(stale, decls);
+				expect(draft.values).toEqual({});
+				expect(draft.refs).toEqual({ token: "" });
+				expect(draftErrors({ ...draft, name: "p" }, decls).values).toEqual({ token: NEED_NAME });
 			});
 
-			it("保存之后才变成 secret 的参数同样沿用原值；不再是 secret 的参数是普通参数，值带进表单", () => {
-				const turned = draftFromPreset(
-					{ ...preset, params: [{ name: "host", secret: true, keepable: true, value: "******" }] },
-					decls.map((p) => (p.name === "host" ? { ...p, secret: true } : p)),
-				);
-				expect(turned.keptSecrets).toEqual(["host"]);
-				const stopped = draftFromPreset(
-					{
-						...preset,
-						params: [{ name: "token", secret: false, keepable: false, value: "visible" }],
-					},
-					decls.map((p) => (p.name === "token" ? { ...p, secret: false } : p)),
-				);
-				expect(stopped.keptSecrets).toEqual([]);
-				expect(stopped.values).toEqual({ token: "visible" });
+			it("读到的是打码的 ****** 时不会当成值提交", () => {
+				const stale: PresetView = {
+					...preset,
+					params: [{ name: "token", secret: true, value: "******" }],
+				};
+				const draft = { ...draftFromPreset(stale, decls), refs: { token: "api_token" } };
+				expect(toPresetBody(draft, decls).params).toEqual([
+					{ name: "token", secret_ref: "api_token" },
+				]);
+			});
+		});
+
+		describe("控制面拒绝保存时的原因对回那一行", () => {
+			const params = [
+				{ name: "host", value: "h" },
+				{ name: "token", secret_ref: "nope" },
+			];
+			it("path 里的序号是请求体里预设参数的序号，原因写在对应的参数上", () => {
+				expect(
+					paramIssues(
+						[
+							{
+								code: "custom",
+								path: ["body", "params", 1, "secret_ref"],
+								message: "这个项目里没有密钥 nope（参数 token 引用它）",
+							},
+						],
+						params,
+					),
+				).toEqual({ token: "这个项目里没有密钥 nope（参数 token 引用它）" });
+			});
+			it("没有指到具体参数的问题不在里面", () => {
+				expect(
+					paramIssues([{ path: ["body", "params"], message: "至少要有一个预设参数" }], params),
+				).toEqual({});
+				expect(paramIssues("oops", params)).toEqual({});
 			});
 		});
 
@@ -287,9 +320,9 @@ describe("运行预设的编辑表单", () => {
 			const old: PresetView = {
 				...preset,
 				params: [
-					{ name: "gone", secret: false, keepable: false, value: 1 },
-					{ name: "host", secret: false, keepable: false, value: "h" },
-					{ name: "also_gone", secret: false, keepable: false, value: 2 },
+					{ name: "gone", secret: false, value: 1 },
+					{ name: "host", secret: false, value: "h" },
+					{ name: "also_gone", secret: false, value: 2 },
 				],
 			};
 			expect(Object.keys(draftFromPreset(old, decls).values)).toEqual(["host"]);
@@ -310,13 +343,8 @@ describe("把运行抽屉里填的值存为预设", () => {
 
 	it("填了值的参数默认勾上，包括还是默认值、没动过的；留空的参数不勾", () => {
 		const draft = draftFromFormValues(decls, filled);
-		expect(Object.keys(draft.values).sort()).toEqual([
-			"dry_run",
-			"host",
-			"options",
-			"steps",
-			"token",
-		]);
+		expect(Object.keys(draft.values).sort()).toEqual(["dry_run", "host", "options", "steps"]);
+		expect(Object.keys(draft.refs)).toEqual(["token"]);
 		expect(draft.values.host).toBe("10.0.0.8");
 		expect(draft.values.steps).toBe("3");
 		expect(draft.values.options).toBe('{"mode":"fast"}');
@@ -339,97 +367,57 @@ describe("把运行抽屉里填的值存为预设", () => {
 		expect(draft.values.options).toBe('{"mode":"slow"}');
 	});
 
-	it("secret 参数勾上但不带值，要重新输入", () => {
+	it("secret 参数勾上但不带值（预设里不存 secret 的值）：这一行改填密钥名，要填了才能存", () => {
 		const draft = draftFromFormValues(decls, filled);
-		expect(draft.values.token).toBe("");
-		expect(draft.keptSecrets).toEqual([]);
-		expect(draftErrors(draft, decls).values).toEqual({ token: "必填" });
-		const retyped = { ...draft, name: "压测 A", values: { ...draft.values, token: "tok-again" } };
-		expect(hasErrors(draftErrors(retyped, decls))).toBe(false);
+		expect(draft.values).not.toHaveProperty("token");
+		expect(draft.refs).toEqual({ token: "" });
+		expect(draftErrors(draft, decls).values).toEqual({ token: NEED_NAME });
+		const named = { ...draft, name: "压测 A", refs: { token: "api_token" } };
+		expect(hasErrors(draftErrors(named, decls))).toBe(false);
 	});
-	describe("存下时是 secret、声明已经是普通参数的值（ADR 0033：secret 只说存下的值，新值看现在的声明）", () => {
+	describe("声明从 secret 改成普通参数之后（ADR 0033「标记跟着值」：值是一个引用）", () => {
 		const preset: PresetView = {
 			id: "p2",
 			name: "降级之后",
 			description: "",
 			params: [
-				{ name: "host", secret: false, keepable: false, value: "10.0.0.8" },
-				{ name: "dry_run", secret: true, keepable: true, value: "******" },
+				{ name: "host", secret: false, value: "10.0.0.8" },
+				{ name: "dry_run", secret: true, secret_ref: "dry_run_secret" },
 			],
 			status: "ok",
 			problems: [],
 			updated_by: "小红",
 			updated_at: "2026-01-01T00:00:00.000Z",
 		};
-		const field = (draft: { keptSecrets: string[] }) =>
-			fieldOf(param("dry_run"), preset, draft.keptSecrets.includes("dry_run"));
 
-		it("沿用：显示掩码（按 secret 参数），只改名称时提交 keep", () => {
+		it("引用仍是引用：编辑时带着密钥名，只改名称时照原样提交 secret_ref", () => {
 			expect(param("dry_run").secret).toBeUndefined();
 			const draft = draftFromPreset(preset, decls);
-			expect(draft.values).toEqual({ host: "10.0.0.8", dry_run: "" });
-			expect(draft.keptSecrets).toEqual(["dry_run"]);
-			expect(field(draft)).toEqual({ param: { ...param("dry_run"), secret: true } });
+			expect(draft.values).toEqual({ host: "10.0.0.8" });
+			expect(draft.refs).toEqual({ dry_run: "dry_run_secret" });
 			expect(toPresetBody({ ...draft, name: "改个名" }, decls).params).toEqual([
 				{ name: "host", value: "10.0.0.8" },
-				{ name: "dry_run", keep: true },
+				{ name: "dry_run", secret_ref: "dry_run_secret" },
 			]);
 		});
 
-		it("点替换、取消再勾选：按现在的声明（布尔开关、按布尔校验），提示写明新值明文保存，提交的是新值", () => {
-			const draft = draftFromPreset(preset, decls);
-			for (const fresh of [
-				replaceSecret(draft, param("dry_run")),
-				toggleParam(toggleParam(draft, param("dry_run"), false), param("dry_run"), true),
-			]) {
-				expect(field(fresh)).toEqual({ param: param("dry_run"), help: PLAIN_NEW_VALUE });
-				const filled = { ...fresh, values: { ...fresh.values, dry_run: true } };
-				expect(hasErrors(draftErrors(filled, decls))).toBe(false);
-				expect(toPresetBody(filled, decls).params).toContainEqual({ name: "dry_run", value: true });
-			}
+		it("关掉引用：回到固定一个值，开关显示默认值，保存的就是它", () => {
+			const draft = setRefMode(draftFromPreset(preset, decls), param("dry_run"), false);
+			expect(draft.values.dry_run).toBe(true);
+			expect(toPresetBody({ ...draft, name: "固定值" }, decls).params).toContainEqual({
+				name: "dry_run",
+				value: true,
+			});
 		});
 
-		it("点替换后不动开关直接保存：开关显示「关」，草稿就是 false，保存的是 false（第 4 轮审查）", () => {
-			const replaced = replaceSecret(
-				{ ...draftFromPreset(preset, decls), name: "关掉" },
-				param("dry_run"),
+		it("只读显示：引用写「密钥 名字」，不是掩码；锁定的参数按 secret 显示", () => {
+			expect(presetParamText(preset.params[1] as PresetView["params"][number])).toBe(
+				"密钥 dry_run_secret",
 			);
-			expect(replaced.values.dry_run).toBe(false);
-			expect(draftErrors(replaced, decls).values).toEqual({});
-			expect(toPresetBody(replaced, decls).params).toContainEqual({
-				name: "dry_run",
-				value: false,
-			});
-		});
-
-		it("类型对不上、要重填（不能沿用）：同样按现在的声明，提示写明新值明文保存", () => {
-			const stale: PresetView = {
-				...preset,
-				params: [
-					preset.params[0] as PresetView["params"][number],
-					{ name: "dry_run", secret: true, keepable: false, value: "******" },
-				],
-				status: "invalid",
-				problems: [{ param: "dry_run", reason: "type_mismatch", message: "类型不对" }],
-			};
-			const draft = draftFromPreset(stale, decls);
-			expect(draft.keptSecrets).toEqual([]);
-			// 开关显示「关」，草稿也是 false：不动开关直接保存，存的就是 false。
-			expect(draft.values.dry_run).toBe(false);
-			expect(toPresetBody({ ...draft, name: "重填" }, decls).params).toContainEqual({
-				name: "dry_run",
-				value: false,
-			});
-			expect(fieldOf(param("dry_run"), stale, false)).toEqual({
-				param: param("dry_run"),
-				help: PLAIN_NEW_VALUE,
-			});
-		});
-
-		it("运行抽屉里预设锁定的这个参数：按 secret 显示掩码，不按布尔换算成「关」", () => {
+			expect(presetParamText(preset.params[0] as PresetView["params"][number])).toBe("10.0.0.8");
+			expect(presetParamText({ name: "token", secret: true, value: "******" })).toBe("******");
 			const flag = declsForPreset(decls, preset).find((p) => p.name === "dry_run") as ParamDeclView;
-			expect(lockedValue(flag, "******")).toBe("******");
-			expect(lockedValue(param("dry_run"), "******")).toBe(false);
+			expect(flag.secret).toBe(true);
 		});
 	});
 });

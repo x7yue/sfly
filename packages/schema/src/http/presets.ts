@@ -41,35 +41,39 @@ export const PresetDescription = z
 export const PRESET_INVALIDATED_WARNING = "preset_invalidated";
 
 /**
- * 预设里的一个预设参数。`secret`、`keepable` 都只说**已经存下的这个值**（控制面的判断，ADR 0033；页面、命令行读这两项，
- * 不自己按声明推）。修改时重新给的值是不是 secret，看入口参数现在的声明，不看这两项。
+ * 预设里的一个预设参数（#503，ADR 0034）：一个普通的值，或者对项目密钥的引用。预设里不存 secret 的值：按 secret 对待的参数只能引用密钥。
+ * - 引用：`{name, secret: true, secret_ref}`，`secret_ref` 是项目密钥的名字，没有 `value`。用这个预设触发时，派发时取密钥当时的值。
+ * - 值：`{name, secret, value}`。`secret` 为 true 只有一种情况：参数现在声明为 secret，而预设里存的是普通的值（保存之后声明才改成
+ *   secret 的）。这时 `value` 是 `******`，预设失效（`secret_value`），要改成引用。
+ *
+ * 用这个预设触发时，请求里给这些参数传值、引用密钥都被拒绝（预设固定了它们）。
  */
-export const PresetParamView = z.object({
-	name: z.string(),
-	/**
-	 * 存下的值是不是 secret：这个值存下时是 secret 的（之后声明改成普通参数、删掉、删掉后以普通参数重新出现都还是），或者最新版本里
-	 * 声明为 secret 的，或者它已不在入口参数里。是 true 时 `value` 是 `******`；用这个预设触发时请求里给它任何值都被拒绝。
-	 */
-	secret: z.boolean(),
-	/**
-	 * 修改时能不能写 `{name, keep: true}` 沿用存下的值：参数还在声明里、按 secret 对待、预设里有值、值不是空的、符合现在的类型。
-	 * 和修改时的检查是同一个判断：是 true 时提交 keep 一定被接受，是 false 时一定被拒绝。为 false 时要么重新给值，
-	 * 要么（参数已不在入口参数里：重新给值也会被拒绝）把它从预设里去掉。
-	 */
-	keepable: z.boolean(),
-	/** 固定的值；secret 时是 `******`。 */
-	value: z.unknown(),
-});
+export const PresetParamView = z.union([
+	z.object({
+		name: z.string(),
+		secret: z.literal(true),
+		/** 引用的项目密钥的名字（按场景所在的项目找）。 */
+		secret_ref: z.string(),
+	}),
+	z.object({
+		name: z.string(),
+		/** 参数现在声明为 secret：`value` 是 `******`，预设失效，要改成引用。 */
+		secret: z.boolean(),
+		/** 固定的值；`secret` 时是 `******`。 */
+		value: z.unknown(),
+	}),
+]);
 
 /**
  * 预设和最新版本对不上的一处（GLOSSARY「失效的运行预设」）：`missing` 是预设参数已不存在（被删除或改名），
- * `type_mismatch` 是保存的值不符合它现在的类型。
+ * `type_mismatch` 是保存的值不符合它现在的类型，`secret_value` 是参数现在声明为 secret、预设里存的却是普通的值（要改成引用项目密钥）。
+ * 引用的密钥的值类型对不对，预设里看不出来（不解密），触发时检查。
  */
 export const PresetProblemView = z.object({
 	/** 有问题的预设参数的名称。 */
 	param: z.string(),
 	/** 给代码按原因分支用；要显示给人看，用 `message`。 */
-	reason: z.enum(["missing", "type_mismatch"]),
+	reason: z.enum(["missing", "type_mismatch", "secret_value"]),
 	/**
 	 * 写成一句话的原因：哪个参数、什么问题，类型不对时写明它现在的类型，例如「参数 host 已不存在」。
 	 * 控制台和命令行都直接显示它，409 `preset_invalid` 和 `preset_invalidated` 警告的消息里也是同样的写法。
@@ -94,18 +98,17 @@ export const PresetView = z.object({
 });
 
 /**
- * 请求体里的一个预设参数：`{name, value}` 是参数名和固定的值；`{name, keep: true}` 沿用这个预设里这个 secret 参数原来的值
- * （接口不返回 secret 的原值，修改时不重新输入就写它），不能和 `value` 一起给。`keep` 只能用在预设视图里 `keepable` 是 true
- * 的参数上（所以新建时不能用），沿用的值带着原来的 secret 标记（ADR 0033）。重新给的 `value` 按入口参数现在的声明定是不是
- * secret：声明是普通参数时，新值按普通参数保存、读取时明文。两项都没有给时 400 `invalid_preset`，指出缺的是 `value`。
+ * 请求体里的一个预设参数：`{name, value}` 固定一个普通的值，`{name, secret_ref}` 引用项目密钥（#503，ADR 0034），两者只能给一个。
+ * 参数现在声明为 secret 时只能引用密钥，给 `value` 被拒绝；声明是普通参数的也可以引用密钥，它的值同样按 secret 打码、触发时锁定。
+ * 引用的密钥要在场景所在的项目里存在。都没有给、两个都给时 400 `invalid_preset`。
  */
 export const PresetParamInput = z.strictObject({
 	/** 入口参数的名称。 */
 	name: z.string(),
-	/** 固定的值（预设参数取它保存的值，触发时不能改）。和 `keep` 二选一。 */
+	/** 固定的值（预设参数取它保存的值，触发时不能改）。和 `secret_ref` 二选一。 */
 	value: z.unknown().optional(),
-	/** 写 `true` 表示沿用这个预设里这个 secret 参数原来的值（接口不返回 secret 的原值）；只能用在已经有值的 secret 参数上。 */
-	keep: z.literal(true).optional(),
+	/** 引用的项目密钥的名字（规则见 `SecretName`，不合规则时 400 `invalid_preset`）。和 `value` 二选一。 */
+	secret_ref: z.string().min(1).optional(),
 });
 
 /** 场景 id。 */
@@ -154,9 +157,9 @@ export const presetsApi = {
 	/**
 	 * 新建运行预设（201，写操作的身份记为最后修改人）。`params` 是预设参数的完整清单，
 	 * 对照最新版本检查：参数已声明、值符合类型（不做类型转换，`json` 接受任何值）、字符串不为空，
-	 * 至少一个参数，不能重复；secret 参数也能设为预设参数，值明文保存，所有响应里只返回打码后的值。
+	 * 至少一个参数，不能重复；secret 参数只能引用项目密钥（{@link PresetParamInput}），引用的密钥要存在。
 	 * 不通过时 400 `invalid_preset`，details 是 zod 格式的问题清单（`path` 指出字段，`message` 写明原因）；
-	 * 入口节点没有声明参数（包括场景还没有版本）时同样是 `invalid_preset`；新建时没有原值可沿用，用 `keep` 也是 `invalid_preset`。
+	 * 入口节点没有声明参数（包括场景还没有版本）时同样是 `invalid_preset`。
 	 * 名称在场景内已被占用时 409 `preset_name_taken`。场景不存在时 404 `not_found`。
 	 */
 	create: endpoint({
@@ -179,8 +182,7 @@ export const presetsApi = {
 	/**
 	 * 修改运行预设（写操作的身份和时间记为最后修改人）：立即生效，不产生新的场景版本；
 	 * 两个人同时改时后保存的覆盖先保存的，不做冲突检测。请求体见 {@link PresetChanges}：没有 `params` 时只改名称和说明；
-	 * 给了 `params` 时 400 `invalid_preset` 的规则同新建；其中 secret 参数不重新输入时写 `{name, keep: true}` 沿用原值，
-	 * `keep` 用在非 secret 参数上，或者这个预设里原来没有值的参数上，同样是 `invalid_preset`。
+	 * 给了 `params` 时 400 `invalid_preset` 的规则同新建（引用照原样写回去就是沿用）。
 	 * 请求体不符合要求（含没有任何要修改的字段）同样是 400 `invalid_preset`。
 	 * 新名称被场景里别的预设占用时 409 `preset_name_taken`。预设不存在或不属于这个场景时 404 `preset_not_found`。
 	 * 场景归档期间也能修改。
@@ -199,7 +201,7 @@ export const presetsApi = {
 		response: PresetView,
 	}),
 	/**
-	 * 复制运行预设（201）：在控制面复制，说明和预设参数（包括 secret 的值）不变，新的 ID，
+	 * 复制运行预设（201）：在控制面复制，说明和预设参数（值和对项目密钥的引用）不变，新的 ID，
 	 * 请求体里是新名称（规则同新建），最后修改人记为复制的人。新名称已被占用时 409 `preset_name_taken`，
 	 * 预设不存在或不属于这个场景时 404 `preset_not_found`。场景归档期间也能复制。
 	 */

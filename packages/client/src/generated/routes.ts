@@ -976,9 +976,9 @@ export interface Api {
 		 *
 		 * 新建运行预设（201，写操作的身份记为最后修改人）。`params` 是预设参数的完整清单，
 		 * 对照最新版本检查：参数已声明、值符合类型（不做类型转换，`json` 接受任何值）、字符串不为空，
-		 * 至少一个参数，不能重复；secret 参数也能设为预设参数，值明文保存，所有响应里只返回打码后的值。
+		 * 至少一个参数，不能重复；secret 参数只能引用项目密钥（`PresetParamInput`），引用的密钥要存在。
 		 * 不通过时 400 `invalid_preset`，details 是 zod 格式的问题清单（`path` 指出字段，`message` 写明原因）；
-		 * 入口节点没有声明参数（包括场景还没有版本）时同样是 `invalid_preset`；新建时没有原值可沿用，用 `keep` 也是 `invalid_preset`。
+		 * 入口节点没有声明参数（包括场景还没有版本）时同样是 `invalid_preset`。
 		 * 名称在场景内已被占用时 409 `preset_name_taken`。场景不存在时 404 `not_found`。
 		 */
 		create: Endpoint<
@@ -999,8 +999,7 @@ export interface Api {
 		 *
 		 * 修改运行预设（写操作的身份和时间记为最后修改人）：立即生效，不产生新的场景版本；
 		 * 两个人同时改时后保存的覆盖先保存的，不做冲突检测。请求体见 `PresetChanges`：没有 `params` 时只改名称和说明；
-		 * 给了 `params` 时 400 `invalid_preset` 的规则同新建；其中 secret 参数不重新输入时写 `{name, keep: true}` 沿用原值，
-		 * `keep` 用在非 secret 参数上，或者这个预设里原来没有值的参数上，同样是 `invalid_preset`。
+		 * 给了 `params` 时 400 `invalid_preset` 的规则同新建（引用照原样写回去就是沿用）。
 		 * 请求体不符合要求（含没有任何要修改的字段）同样是 400 `invalid_preset`。
 		 * 新名称被场景里别的预设占用时 409 `preset_name_taken`。预设不存在或不属于这个场景时 404 `preset_not_found`。
 		 * 场景归档期间也能修改。
@@ -1020,7 +1019,7 @@ export interface Api {
 		/**
 		 * `POST /orchestrations/:id/presets/:presetId/copy`
 		 *
-		 * 复制运行预设（201）：在控制面复制，说明和预设参数（包括 secret 的值）不变，新的 ID，
+		 * 复制运行预设（201）：在控制面复制，说明和预设参数（值和对项目密钥的引用）不变，新的 ID，
 		 * 请求体里是新名称（规则同新建），最后修改人记为复制的人。新名称已被占用时 409 `preset_name_taken`，
 		 * 预设不存在或不属于这个场景时 404 `preset_not_found`。场景归档期间也能复制。
 		 */
@@ -1293,7 +1292,8 @@ export interface Api {
 		/**
 		 * `DELETE /projects/:project/secrets/:name`
 		 *
-		 * 删除一个密钥（204）。没有这个密钥 404 `not_found`。
+		 * 删除一个密钥（204）。没有这个密钥 404 `not_found`。还被运行预设引用时 409 `secret_in_use`，details 是引用它的地方
+		 * （`SecretUse` 的数组），先改掉这些引用再删。
 		 */
 		delete: Endpoint<
 			{

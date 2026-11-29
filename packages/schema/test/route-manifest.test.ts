@@ -278,8 +278,8 @@ describe("字段说明和按用途找接口", () => {
 	it("契约里字段上的注释进了清单：请求的路径参数、查询参数、请求体字段，和响应的顶层字段", () => {
 		const update = entry("PATCH", "/orchestrations/:id/presets/:presetId");
 		expect(prop(update.params, "presetId").description).toBe("运行预设的 id。");
-		expect(prop(update.body, "params", "[]", "keep").description).toContain(
-			"沿用这个预设里这个 secret 参数原来的值",
+		expect(prop(update.body, "params", "[]", "secret_ref").description).toContain(
+			"引用的项目密钥的名字",
 		);
 		expect(prop(update.body, "params", "[]", "value").description).toContain("固定的值");
 		const logs = entry("GET", "/runs/:id/logs");

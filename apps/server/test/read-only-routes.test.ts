@@ -797,6 +797,12 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 		name: "生产",
 		params: [{ name: "env", value: "prod" }],
 	});
+	// 引用项目密钥的预设（#503）：密钥列表里的 `used_by` 非空，预设视图里有引用。
+	await api.setSecret("seed-env", PROJECT_SECRET_VALUE);
+	await createPresetOk(api, checked, {
+		name: "引用密钥",
+		params: [{ name: "env", secret_ref: "seed-env" }],
+	});
 	const bot = await api.createFeishuBot("运维群", "https://feishu.test/hook/ops");
 	await createPresetOk(api, rich, { name: "旧预设", params: [{ name: "env", value: "prod" }] });
 	expect(

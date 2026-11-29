@@ -769,11 +769,13 @@ describe("值是对象或数组的 json 类型 secret 参数", () => {
 					{ from: "sub", to: "s1", kind: "chain" },
 				],
 			});
+			await api.setSecret("preset-cfg", { x: "y", "long-one": "test-leaf-one" });
+			await api.setSecret("preset-fine", { env: "test-env-value" });
 			await createPresetOk(api, id, {
 				name: "预设一",
 				params: [
-					{ name: "cfg", value: { x: "y", "long-one": "test-leaf-one" } },
-					{ name: "fine", value: { env: "test-env-value" } },
+					{ name: "cfg", secret_ref: "preset-cfg" },
+					{ name: "fine", secret_ref: "preset-fine" },
 				],
 			});
 			const preflight = runsApi.preflight.response.parse(

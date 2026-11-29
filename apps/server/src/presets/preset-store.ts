@@ -5,6 +5,8 @@ import type { Actor } from "../actor.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import { orchestrations, orchestrationVersions, runPresets } from "../db/schema.js";
+import type { ProjectId } from "../projects/project-id.js";
+import type { ProjectSecrets } from "../secrets/project-secrets.js";
 import { checkPresetParams, type PresetIssue } from "./preset-input.js";
 import { entryParams } from "./preset-validity.js";
 import { type PresetRow, toPresetView } from "./preset-view.js";
@@ -27,7 +29,7 @@ export type UpdatePresetResult = { kind: "updated"; preset: PresetView } | Prese
 export type CopyPresetResult = { kind: "copied"; preset: PresetView } | PresetRejection;
 
 /** 场景最新版本入口节点的参数声明；还没有版本时为空。 */
-async function headDeclarations(
+export async function headDeclarations(
 	tx: Tx | Db,
 	orchestration: Pick<typeof orchestrations.$inferSelect, "id" | "headVersion">,
 ): Promise<ParamDeclaration[]> {
@@ -63,19 +65,24 @@ export async function findPreset(
 }
 
 /**
- * 加共享锁读场景和它最新版本的入口参数声明，与保存版本（加排他锁）互斥：预设对照的就是写入那一刻的最新版本。
+ * 加共享锁读场景（它所在的项目）和它最新版本的入口参数声明，与保存版本（加排他锁）互斥：预设对照的就是写入那一刻的最新版本。
  * 场景不存在时返回 undefined。
  */
 async function lockedHead(
 	tx: Tx,
 	orchestrationId: string,
-): Promise<{ declarations: ParamDeclaration[] } | undefined> {
+): Promise<{ project: ProjectId; declarations: ParamDeclaration[] } | undefined> {
 	const [orchestration] = await tx
 		.select()
 		.from(orchestrations)
 		.where(eq(orchestrations.id, orchestrationId))
 		.for("share");
-	return orchestration && { declarations: await headDeclarations(tx, orchestration) };
+	return (
+		orchestration && {
+			project: orchestration.projectId,
+			declarations: await headDeclarations(tx, orchestration),
+		}
+	);
 }
 
 /** 名称在场景内唯一（`run_presets_name`）：已有别的预设用了这个名称时，写入违反唯一约束。 */
@@ -89,7 +96,7 @@ function isNameTaken(error: unknown): boolean {
 
 type PresetFields = Pick<
 	typeof runPresets.$inferInsert,
-	"name" | "description" | "values" | "secretParams"
+	"name" | "description" | "values" | "secretRefs"
 >;
 
 /** 一个新预设的行：新的 ID，创建时间和最后修改时间是这一次写入，最后修改人是写入的人。新建、复制预设和复制场景共用。 */
@@ -105,7 +112,7 @@ function newPresetRow(
 		name: fields.name,
 		description: fields.description,
 		values: fields.values,
-		secretParams: fields.secretParams,
+		secretRefs: fields.secretRefs,
 		createdAt: now,
 		updatedAt: now,
 		updatedBy: actor.name,
@@ -127,7 +134,7 @@ async function insertPreset(
 }
 
 /**
- * 复制场景时在同一个事务里复制全部预设（ADR 0024）：新的 ID，名称、说明和值（包括 secret 的值）不变，
+ * 复制场景时在同一个事务里复制全部预设（ADR 0024）：新的 ID，名称、说明、值和对项目密钥的引用不变（副本和原场景在同一个项目），
  * 最后修改人记为复制的人。预设对照最新版本的入口参数，新场景的最新版本就是源场景的最新版本。
  */
 export async function copyPresets(
@@ -147,7 +154,41 @@ export async function copyPresets(
  * 后保存的覆盖先保存的，不做乐观锁，只记下最后修改人和时间。
  */
 export class PresetStore {
-	constructor(private readonly deps: { db: Db; clock: Clock }) {}
+	constructor(
+		private readonly deps: { db: Db; clock: Clock; secrets: Pick<ProjectSecrets, "missing"> },
+	) {}
+
+	/**
+	 * 检查预设参数（{@link checkPresetParams}），再查引用的项目密钥在不在场景所在的项目里（加共享锁，删除密钥要等这个事务结束）。
+	 * 没有的密钥指到请求里引用它的那一项。
+	 */
+	async #checked(
+		tx: Tx,
+		head: { project: ProjectId; declarations: ParamDeclaration[] },
+		params: readonly PresetParamInput[],
+		updating: boolean,
+	): Promise<
+		| { values: Record<string, unknown>; secretRefs: Record<string, string> }
+		| { issues: PresetIssue[] }
+	> {
+		const checked = checkPresetParams(params, head.declarations, updating);
+		if ("issues" in checked) return checked;
+		const missing = new Set(
+			await this.deps.secrets.missing(tx, head.project, Object.values(checked.secretRefs)),
+		);
+		const issues: PresetIssue[] = params.flatMap((param, i) =>
+			param.secret_ref !== undefined && missing.has(param.secret_ref)
+				? [
+						{
+							code: "custom" as const,
+							path: ["body", "params", i, "secret_ref"],
+							message: `这个项目里没有密钥 ${param.secret_ref}（参数 ${param.name} 引用它）`,
+						},
+					]
+				: [],
+		);
+		return issues.length > 0 ? { issues } : checked;
+	}
 
 	/** 场景的运行预设，按名称排序，对照给出的入口参数声明（预检传入它这次检查用的最新版本）。 */
 	async viewsFor(
@@ -184,13 +225,13 @@ export class PresetStore {
 		return this.deps.db.transaction(async (tx): Promise<CreatePresetResult> => {
 			const head = await lockedHead(tx, orchestrationId);
 			if (!head) return { kind: "not_found" };
-			const checked = checkPresetParams(input.params, head.declarations);
+			const checked = await this.#checked(tx, head, input.params, false);
 			if ("issues" in checked) return { kind: "invalid", issues: checked.issues };
 			const fields = {
 				name: input.name,
 				description: input.description,
 				values: checked.values,
-				secretParams: checked.secretParams,
+				secretRefs: checked.secretRefs,
 			};
 			const row = await insertPreset(
 				tx,
@@ -203,8 +244,7 @@ export class PresetStore {
 
 	/**
 	 * 修改运行预设：没有 `params` 时只改名称和说明（失效的预设也可以改名）；给了 `params` 时它是预设参数的完整清单，
-	 * 和新建时按同样的规则对照最新版本检查，secret 参数的 `keep` 沿用预设现在保存的值（它在预设行加锁之后才读，
-	 * 同时修改的请求依次执行）。后保存的覆盖先保存的，只记下最后修改人和时间（ADR 0024）。
+	 * 和新建时按同样的规则对照最新版本检查（预设行加锁，同时修改的请求依次执行）。后保存的覆盖先保存的，只记下最后修改人和时间（ADR 0024）。
 	 */
 	async update(
 		orchestrationId: string,
@@ -217,9 +257,11 @@ export class PresetStore {
 				const head = await lockedHead(tx, orchestrationId);
 				const saved = head && (await findPreset(tx, orchestrationId, presetId, { lock: true }));
 				if (!head || !saved) return { kind: "not_found" };
-				let written: { values: Record<string, unknown>; secretParams: string[] } | undefined;
+				let written:
+					| { values: Record<string, unknown>; secretRefs: Record<string, string> }
+					| undefined;
 				if (changes.params !== undefined) {
-					const checked = checkPresetParams(changes.params, head.declarations, saved);
+					const checked = await this.#checked(tx, head, changes.params, true);
 					if ("issues" in checked) return { kind: "invalid", issues: checked.issues };
 					written = checked;
 				}
@@ -230,7 +272,7 @@ export class PresetStore {
 						...(changes.description === undefined ? {} : { description: changes.description }),
 						...(written === undefined
 							? {}
-							: { values: written.values, secretParams: written.secretParams }),
+							: { values: written.values, secretRefs: written.secretRefs }),
 						updatedAt: this.deps.clock.now(),
 						updatedBy: actor.name,
 						updatedByUserId: actor.userId,
@@ -245,7 +287,7 @@ export class PresetStore {
 		}
 	}
 
-	/** 复制运行预设：新的 ID 和新名称，说明和值（包括 secret 的值）不变，最后修改人记为复制的人。 */
+	/** 复制运行预设：新的 ID 和新名称，说明、值和对项目密钥的引用不变，最后修改人记为复制的人。 */
 	copy(
 		orchestrationId: string,
 		presetId: string,
@@ -260,7 +302,7 @@ export class PresetStore {
 				name,
 				description: source.description,
 				values: source.values,
-				secretParams: source.secretParams,
+				secretRefs: source.secretRefs,
 			};
 			const row = await insertPreset(
 				tx,
