@@ -249,15 +249,8 @@ async fn send(call: &mut Call<'_>, path: String, mut source: Source) -> Result<V
         Target::Local { .. } => Box::pin(receive(ReceiverStream::new(rx).map(Ok))),
         Target::Remote(remote) => {
             let mut client = AgentFileWriteClient::new(remote.channel());
-            Box::pin(async move {
-                replied_file(
-                    client
-                        .write(ReceiverStream::new(rx))
-                        .await?
-                        .into_inner()
-                        .file,
-                )
-            })
+            let request = remote.request(ReceiverStream::new(rx));
+            Box::pin(async move { replied_file(client.write(request).await?.into_inner().file) })
         }
     };
     {

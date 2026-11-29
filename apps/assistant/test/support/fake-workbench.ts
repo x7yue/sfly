@@ -31,6 +31,8 @@ export class FakeWorkbench {
 		timeoutMs: number;
 	}> = [];
 	readonly reads: string[] = [];
+	/** 每次调用带的票据（gRPC 元数据 `sfly-peer-ticket`，#504），没带的记空串。 */
+	readonly tickets: string[] = [];
 	readonly writes: Array<{ path: string; content: Buffer }> = [];
 	hostile: Hostile | undefined;
 	/**
@@ -55,7 +57,11 @@ export class FakeWorkbench {
 		const handler = connectNodeAdapter({
 			routes: (router: ConnectRouter) => routes(router, () => self as FakeWorkbench),
 		});
-		const server = http2.createServer(handler);
+		const server = http2.createServer((request, response) => {
+			const ticket = request.headers["sfly-peer-ticket"];
+			self?.tickets.push(typeof ticket === "string" ? ticket : "");
+			handler(request, response);
+		});
 		const sessions = new Set<http2.ServerHttp2Session>();
 		server.on("session", (session) => {
 			sessions.add(session);
