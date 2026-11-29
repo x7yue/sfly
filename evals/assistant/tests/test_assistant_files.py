@@ -4,8 +4,8 @@
 import re
 
 import pytest
-from aeval.env import ASSISTANT_SCRIPTS, EVALS_DIR, OPT
-from aeval.session import ASSISTANT_ENV, SESSION_DIR
+from aeval.env import ASSISTANT_ENV, ASSISTANT_SCRIPTS, EVALS_DIR, OPT
+from aeval.session import SESSION_DIR
 
 # 出现在这些地方就等于给了提示：题目、答案、判分、看不到的断言、期望的输出。
 BANNED = re.compile(

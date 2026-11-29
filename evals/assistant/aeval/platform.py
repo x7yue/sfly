@@ -57,7 +57,8 @@ HOST_SLACK_SECONDS = 120.0
 # 驱动用初始管理员登录（建会话只认用户的凭据，#547）：请求的身份是登录用户的**显示名**，
 # 所以控制面起来时把初始管理员的显示名设成臂 A 的名字（`aeval.env.ASSISTANT_NICKNAME`，
 # `Stack._start_control_plane` 设 `SFLY_ADMIN_DISPLAY_NAME`）：会话和助手的命令
-# （`SFLY_NICKNAME`、`AI_AGENT=pi`）记在 `eval` 下，和臂 A 一致。
+# 记在 `eval` 下，和臂 A 一致；命令环境（`SFLY_LOGIN_NAME`、`AI_AGENT=pi`）由控制面给，
+# 和臂 A 的 `ASSISTANT_ENV` 一样。
 DRIVER = "/aeval/container/platform_driver.py"
 DRIVER_OUT = "/tmp/aeval-platform"
 ASSISTANT_DATA = "/data/sessions"

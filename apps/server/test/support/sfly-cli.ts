@@ -38,7 +38,7 @@ export function cleanEnv(): Record<string, string | undefined> {
 
 /**
  * 测试控制面的地址 → 按昵称给出个人令牌（#493，`TestControlPlane` 启动时登记）：命令行连这个地址时默认带上
- * `SFLY_API_TOKEN`，和 `TestControlPlane.fetch` 默认带凭据一样。昵称取 `SFLY_NICKNAME`，没有时是 `tester`；
+ * `SFLY_API_TOKEN`，和 `TestControlPlane.fetch` 默认带凭据一样。昵称取参数 `--as-user`，没有时是 `tester`；
  * 令牌是那个昵称的用户的（`TestUsers`），第一次用到时建出来。
  */
 export interface CliCredentials {
@@ -78,16 +78,13 @@ function serverOf(
 }
 
 /**
- * 测试用的「以谁的身份跑」：参数 `--as-user <名字>`（只在测试里有，发给命令行之前去掉）或环境变量 `SFLY_NICKNAME`
- * （会话的命令环境里本来就有它，值是发起人的显示名）；去掉它之后的参数。命令行本身没有昵称（#494）。
+ * 测试用的「以谁的身份跑」：参数 `--as-user <名字>`（只在测试里有，发给命令行之前去掉）；去掉它之后的参数。
+ * 命令行本身没有昵称（#494）。
  */
 /** 测试里选人的参数名（{@link nicknameOf}）。 */
 export const AS_USER = "--as-user";
 
-function nicknameOf(
-	args: readonly string[],
-	env: Record<string, string | undefined>,
-): { nickname: string | undefined; rest: string[] } {
+function nicknameOf(args: readonly string[]): { nickname: string | undefined; rest: string[] } {
 	const flag = args.indexOf(AS_USER);
 	if (flag >= 0) {
 		return { nickname: args[flag + 1], rest: [...args.slice(0, flag), ...args.slice(flag + 2)] };
@@ -99,7 +96,7 @@ function nicknameOf(
 			rest: args.filter((_, i) => i !== inline),
 		};
 	}
-	return { nickname: env.SFLY_NICKNAME, rest: [...args] };
+	return { nickname: undefined, rest: [...args] };
 }
 
 /**
@@ -134,11 +131,10 @@ function prepare(
 		const credentials =
 			server === undefined ? undefined : cliCredentials.get(server.replace(/\/+$/, ""));
 		if (credentials !== undefined) {
-			const { nickname, rest } = nicknameOf(args, env);
+			const { nickname, rest } = nicknameOf(args);
 			const found = token(credentials, nickname);
 			if (found) {
 				env.SFLY_API_TOKEN = found;
-				env.SFLY_NICKNAME = undefined;
 				finalArgs = rest;
 			}
 		}
@@ -156,7 +152,7 @@ async function cliCall(
 	const server = serverOf(args, env);
 	const credentials =
 		server === undefined ? undefined : cliCredentials.get(server.replace(/\/+$/, ""));
-	const nickname = nicknameOf(args, env).nickname;
+	const nickname = nicknameOf(args).nickname;
 	const token =
 		credentials === undefined ||
 		(options.env && "SFLY_API_TOKEN" in options.env) ||

@@ -105,7 +105,7 @@ const res = await fetch(`http://127.0.0.1:8090/sessions/${id}/prompt`, {
   body: JSON.stringify({ turn: 1, message_id: crypto.randomUUID(), text: "AEVAL-SCRIPT:demo 照剧本做。",
     session: { title: "联调", created_by: "me" },
     workbench: { name: "dev-root-dev", address: "dev:50052", workdir: "/work/proj" },
-    env: { SFLY_NICKNAME: "me", AI_AGENT: "pi" }, secret_env: {} }) });
+    env: { SFLY_LOGIN_NAME: "me", AI_AGENT: "pi" }, secret_env: {} }) });
 console.log("prompt", res.status);
 for (let buf = ""; ; ) {
   const { value, done } = await reader.read(); if (done) break;

@@ -26,6 +26,7 @@ from aeval.cli import _stack
 from aeval.e2e import check_sequence, sse_events
 from aeval.env import ADMIN_LOGIN, ASSISTANT_MODEL_LABEL, DEV_AGENT, Stack
 from aeval.tasks import Check, Task
+from aeval.tasks.registry import TASKS
 
 SECRET = "0123456789abcdef" * 3
 
@@ -124,29 +125,35 @@ def test_control_plane_gets_an_initial_admin_whose_password_is_passed_by_name(
 
 
 def test_the_platform_arms_identity_is_the_arm_as_nickname(recorder: Recorder) -> None:
-    """平台臂经控制面登录，会话和助手的命令记在登录用户的**显示名**下（服务端 `commandEnv` 的
-    `SFLY_NICKNAME` 取它；`session-assistant.test.ts` 钉着「命令环境的昵称就是用户的显示名」）。
-    不设显示名时它是登录名 `aeval_admin`，臂 A 是 `eval`：真实模型下联调副本的名字、
-    `run show latest` 找自己触发的运行都对不上。所以初始管理员的显示名设成臂 A 的昵称，
-    两处用同一个常量。"""
-    from aeval.env import ASSISTANT_NICKNAME
-    from aeval.session import ASSISTANT_ENV
+    """平台臂经控制面登录，会话、作者和触发人记在登录用户的**显示名**下：
+    初始管理员的显示名设成臂 A 的名字。命令环境的 `SFLY_LOGIN_NAME` 是会话发起人的登录名
+    （服务端 `commandEnv`；`session-assistant.test.ts` 钉着「命令环境的登录名是会话发起人的」），
+    平台臂是初始管理员，臂 A 带的也是它：联调副本的名字
+    （`<原名>-联调-<登录名>`）、`run show latest` 找自己触发的运行两臂才对得上。"""
+    from aeval.env import ASSISTANT_ENV, ASSISTANT_NICKNAME
 
     Stack(slot=9)._start_control_plane()
     [(args, _)] = recorder.runs("cp")
-    assert f"SFLY_ADMIN_DISPLAY_NAME={ASSISTANT_ENV['SFLY_NICKNAME']}" in args
-    assert ASSISTANT_ENV["SFLY_NICKNAME"] == ASSISTANT_NICKNAME == "eval"
-    assert ADMIN_LOGIN != ASSISTANT_NICKNAME
+    assert f"SFLY_ADMIN_DISPLAY_NAME={ASSISTANT_NICKNAME}" in args
+    assert f"SFLY_ADMIN_LOGIN={ASSISTANT_ENV['SFLY_LOGIN_NAME']}" in args
+    assert ASSISTANT_ENV == {"SFLY_LOGIN_NAME": ADMIN_LOGIN, "AI_AGENT": "pi"}
 
 
-def test_the_assistants_nickname_is_written_once() -> None:
-    """臂 A 的命令、参考答案、联调的上一次运行、平台臂的显示名都引用 `ASSISTANT_NICKNAME`，
-    评测集的代码里不再有 `"SFLY_NICKNAME": "eval"` 这样的第二份。"""
+def test_the_assistants_command_env_is_written_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """臂 A 的命令、参考答案、联调的上一次运行都引用 `ASSISTANT_ENV`：参考答案的命令实际带上了
+    `SFLY_LOGIN_NAME=aeval_admin`；评测集的代码里没有第二份 `"SFLY_LOGIN_NAME": "aeval_admin"`，
+    也不再有旧的 `SFLY_NICKNAME`。"""
+    commands: list[dict[str, Any]] = []
+    monkeypatch.setattr(tasks, "stage_reference", lambda *_a, **_k: None)
+    monkeypatch.setattr(d, "sh", lambda *_a, **k: commands.append(k))
+    TASKS["fix"].apply_reference(Stack(slot=9))
+    assert [c["env"] for c in commands] == [{"SFLY_LOGIN_NAME": ADMIN_LOGIN, "AI_AGENT": "pi"}]
+
     root = Path(__file__).resolve().parents[1] / "aeval"
     offenders = [
         str(path.relative_to(root))
         for path in root.rglob("*.py")
-        if re.search(r'"SFLY_NICKNAME":\s*"eval"', path.read_text())
+        if re.search(r'"SFLY_LOGIN_NAME":\s*"|SFLY_NICKNAME', path.read_text())
     ]
     assert offenders == []
 
@@ -902,3 +909,39 @@ class _Json:
 
     def read(self) -> bytes:
         return self._body
+
+
+def _seeded(
+    monkeypatch: pytest.MonkeyPatch, module: Any
+) -> tuple[list[tuple[str, str]], list[dict[str, Any]]]:
+    """跑一道题的 `seed`（不起整套评测）：记下交给 `create_scenario` 的名称和说明、
+    `d.sh` 带的参数。"""
+    created: list[tuple[str, str]] = []
+    commands: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        module,
+        "create_scenario",
+        lambda _stack, name, description, _doc: created.append((name, description)),
+    )
+    for name in ("init_package", "publish", "dev", "copy_to"):
+        if hasattr(module, name):
+            monkeypatch.setattr(module, name, lambda *_a, **_k: None)
+    monkeypatch.setattr(d, "sh", lambda *_a, **k: commands.append(k))
+    TASKS[module.__name__.rsplit(".", 1)[-1]].seed(Stack(slot=9))
+    return created, commands
+
+
+def test_copy_fixtures_are_named_by_login_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    """fix、cross 两道题建联调副本时实际交给 `create_scenario` 的名称和说明：副本按登录名起名、
+    说明首行写登录名（技能的完成条件）；fix 的「上一次联调」实际带的命令环境里是登录名。
+    显示名 `eval` 只用在作者、触发人上。"""
+    from aeval.tasks import cross, fix
+
+    for module in (cross, fix):
+        created, commands = _seeded(monkeypatch, module)
+        copies = [description for name, description in created if name == module.COPY]
+        assert module.COPY == f"demo 巡检-联调-{ADMIN_LOGIN}"
+        assert len(copies) == 1, created
+        assert copies[0].split("\n")[0] == f"联调 svc-probe，由 {ADMIN_LOGIN} 的 AI 编程助手创建"
+        if module is fix:
+            assert [c["env"] for c in commands if "env" in c] == [{"SFLY_LOGIN_NAME": ADMIN_LOGIN}]
