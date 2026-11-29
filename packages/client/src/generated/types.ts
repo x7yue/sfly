@@ -1004,7 +1004,7 @@ export interface ExposedAgent {
 	address: string;
 }
 
-/** 机器人名称：去掉首尾空白后 1 到 `FEISHU_BOT_NAME_MAX` 个字符。 */
+/** 机器人名称：去掉首尾空白后 1 到 `FEISHU_BOT_NAME_MAX` 个字符，不能是 `.`、`..`（#791）。 */
 export type FeishuBotName = string;
 
 /**

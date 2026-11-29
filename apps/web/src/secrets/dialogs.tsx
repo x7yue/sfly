@@ -1,4 +1,11 @@
-import { domainKey, SecretName, type SecretView, secretsApi } from "@sfly/schema";
+import {
+	domainKey,
+	dotSegmentMessage,
+	isDotSegment,
+	SecretName,
+	type SecretView,
+	secretsApi,
+} from "@sfly/schema";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
@@ -76,7 +83,9 @@ export function SetSecretDialog({
 			? undefined
 			: finalName === ""
 				? "填写名字"
-				: "名字是 1 到 64 个字母（任何文字）、数字、_、-、.";
+				: isDotSegment(finalName)
+					? dotSegmentMessage("名字")
+					: "名字是 1 到 64 个字母（任何文字）、数字、_、-、.";
 	const value = secretValueOf(text, asJson);
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dotSegmentMessage, isDotSegment } from "../text-safety.js";
 import { endpoint, ProjectParams, Timestamp } from "./contract.js";
 
 /**
@@ -10,10 +11,11 @@ import { endpoint, ProjectParams, Timestamp } from "./contract.js";
 /** 密钥值（JSON 文本）的上限：64 KiB。 */
 export const SECRET_VALUE_MAX_BYTES = 64 * 1024;
 
-/** 密钥名：1–64 个字母（任何文字）、数字、`_`、`-`、`.`，项目内唯一。 */
+/** 密钥名：1–64 个字母（任何文字）、数字、`_`、`-`、`.`，不能是 `.`、`..`（#791），项目内唯一。 */
 export const SecretName = z
 	.string()
-	.regex(/^[\p{L}\p{N}_.-]{1,64}$/u, "密钥名是 1 到 64 个字母、数字、_、-、.");
+	.regex(/^[\p{L}\p{N}_.-]{1,64}$/u, "密钥名是 1 到 64 个字母、数字、_、-、.")
+	.refine((name) => !isDotSegment(name), dotSegmentMessage("密钥名"));
 export type SecretName = z.infer<typeof SecretName>;
 
 /** 一个项目密钥：名字和最后一次设置的时间、人；不含值。 */

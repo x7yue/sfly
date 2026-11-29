@@ -83,6 +83,14 @@ describe("Agent 网关", () => {
 				expect(error?.message, label).not.toContain("没有登记");
 			}
 		}
+		// `.`、`..` 放进请求路径会被改写（#791）：同样在认证之前拒绝。
+		for (const dots of [".", ".."]) {
+			for (const token of [worker, ""]) {
+				await expect(FakeAgent.connect(cp.grpcUrl, { name: dots, token }), dots).rejects.toThrow(
+					"Hello.name 不合格：Agent 的名称不能是 . 或 ..",
+				);
+			}
+		}
 		// 合格的名字照旧走认证：凭据属于别的名字时认证拒绝。
 		await expect(
 			FakeAgent.connect(cp.grpcUrl, { name: "worker-2", token: worker }),

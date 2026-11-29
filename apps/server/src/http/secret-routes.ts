@@ -24,12 +24,13 @@ export function registerSecretRoutes(
 	}));
 
 	contractRoute(app, secretsApi.set, async ({ params, body }, reply, raw) => {
-		if (!SecretName.safeParse(params.name).success) {
+		const name = SecretName.safeParse(params.name);
+		if (!name.success) {
 			return sendError(
 				reply,
 				400,
 				"invalid_secret_name",
-				"密钥名是 1 到 64 个字母（任何文字）、数字、_、-、.",
+				name.error.issues[0]?.message ?? "密钥名不合格",
 			);
 		}
 		const result = await secrets.set(projectOf(raw), params.name, body.value, actorOf(raw));
