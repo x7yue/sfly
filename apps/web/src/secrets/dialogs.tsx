@@ -87,6 +87,8 @@ export function SetSecretDialog({
 					? dotSegmentMessage("名字")
 					: "名字是 1 到 64 个字母（任何文字）、数字、_、-、.";
 	const value = secretValueOf(text, asJson);
+	// 升级前存下的 . 或 .. 名字的密钥（#791）：设置接口不再收这个名字，不让填新值、不发请求。
+	const retired = secret !== undefined && isDotSegment(secret.name);
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
@@ -95,6 +97,7 @@ export function SetSecretDialog({
 					onSubmit={(e) => {
 						e.preventDefault();
 						setSubmitted(true);
+						if (retired) return;
 						if (nameProblem) nameInput.current?.focus();
 						else if (!value.ok) valueInput.current?.focus();
 						else save.mutate({ name: finalName, value: value.value });
@@ -107,57 +110,67 @@ export function SetSecretDialog({
 							<span className="font-mono"> sfly secret set 名字 --from-file 文件</span>。
 						</DialogDescription>
 					</DialogHeader>
-					<DialogBody>
-						{!secret && (
-							<FormField label="名字" required error={submitted ? nameProblem : undefined}>
+					{retired ? (
+						<DialogBody>
+							<FormAlert>
+								{`${dotSegmentMessage("这个名字")}，已不允许再设置：请换个名字新建这个密钥。`}
+							</FormAlert>
+						</DialogBody>
+					) : (
+						<DialogBody>
+							{!secret && (
+								<FormField label="名字" required error={submitted ? nameProblem : undefined}>
+									{(control) => (
+										<Input
+											{...control}
+											ref={nameInput}
+											autoFocus
+											value={name}
+											onChange={(e) => setName(e.target.value)}
+										/>
+									)}
+								</FormField>
+							)}
+							<FormField
+								label={secret ? "新的值" : "值"}
+								required
+								error={submitted && !value.ok ? value.problem : undefined}
+							>
 								{(control) => (
 									<Input
 										{...control}
-										ref={nameInput}
-										autoFocus
-										value={name}
-										onChange={(e) => setName(e.target.value)}
+										ref={valueInput}
+										type="password"
+										autoComplete="off"
+										autoFocus={secret !== undefined}
+										value={text}
+										onChange={(e) => setText(e.target.value)}
 									/>
 								)}
 							</FormField>
-						)}
-						<FormField
-							label={secret ? "新的值" : "值"}
-							required
-							error={submitted && !value.ok ? value.problem : undefined}
-						>
-							{(control) => (
-								<Input
-									{...control}
-									ref={valueInput}
-									type="password"
-									autoComplete="off"
-									autoFocus={secret !== undefined}
-									value={text}
-									onChange={(e) => setText(e.target.value)}
+							<label
+								htmlFor={jsonId}
+								className="flex cursor-pointer items-center gap-2 text-sm text-fg-2"
+							>
+								<Checkbox
+									id={jsonId}
+									checked={asJson}
+									onChange={(e) => setAsJson(e.target.checked)}
 								/>
-							)}
-						</FormField>
-						<label
-							htmlFor={jsonId}
-							className="flex cursor-pointer items-center gap-2 text-sm text-fg-2"
-						>
-							<Checkbox
-								id={jsonId}
-								checked={asJson}
-								onChange={(e) => setAsJson(e.target.checked)}
-							/>
-							按 JSON 解析（数字、对象这类 secret 参数用）
-						</label>
-						{save.isError && <FormAlert>{`没有保存：${errorText(save.error)}`}</FormAlert>}
-					</DialogBody>
+								按 JSON 解析（数字、对象这类 secret 参数用）
+							</label>
+							{save.isError && <FormAlert>{`没有保存：${errorText(save.error)}`}</FormAlert>}
+						</DialogBody>
+					)}
 					<DialogFooter>
 						<Button variant="ghost" onClick={() => onOpenChange(false)}>
-							取消
+							{retired ? "关闭" : "取消"}
 						</Button>
-						<Button type="submit" variant="primary" disabled={save.isPending}>
-							{secret ? "替换" : "设置"}
-						</Button>
+						{!retired && (
+							<Button type="submit" variant="primary" disabled={save.isPending}>
+								{secret ? "替换" : "设置"}
+							</Button>
+						)}
 					</DialogFooter>
 				</form>
 			</DialogContent>

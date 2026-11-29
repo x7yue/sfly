@@ -60,6 +60,37 @@ test("名字不合规则：不提交，写明规则", async ({ page }) => {
 	await expect(dialog).toBeVisible();
 });
 
+test("升级前存下的名字是 . 的密钥：替换时直接说明这个名字不能再用、请换名字新建，不让填新值，也不发请求（#791）", async ({
+	page,
+}) => {
+	// 接口已经建不出这样的密钥：列表的响应里放一条，模拟升级前存下的。
+	const at = "2026-11-01T00:00:00.000Z";
+	await page.route("**/api/projects/default/secrets", (route) =>
+		route.request().method() === "GET"
+			? route.fulfill({
+					json: { secrets: [{ name: ".", created_at: at, updated_at: at, updated_by: "旧人" }] },
+				})
+			: route.fallback(),
+	);
+	const writes: string[] = [];
+	page.on("request", (request) => {
+		if (request.url().includes("/secrets") && request.method() !== "GET") {
+			writes.push(`${request.method()} ${request.url()}`);
+		}
+	});
+	await page.goto("/projects/default/secrets");
+	await rows(page).nth(1).getByRole("button", { name: "替换" }).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog.getByRole("alert")).toHaveText(
+		"这个名字不能是 . 或 ..（放进请求路径会被改写成别的路径），已不允许再设置：请换个名字新建这个密钥。",
+	);
+	await expect(dialog.getByLabel("新的值")).toHaveCount(0);
+	await expect(dialog.getByRole("button", { name: "替换" })).toHaveCount(0);
+	await dialog.getByText("关闭", { exact: true }).click();
+	await expect(dialog).toBeHidden();
+	expect(writes).toEqual([]);
+});
+
 test("账号菜单里的「项目密钥」只给有「管理」范围的人；编辑者直接打开页面看到的是 403 的原因", async ({
 	page,
 	controlPlane,
