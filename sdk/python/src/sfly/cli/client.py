@@ -14,7 +14,10 @@
 - 在不是本机的 `http://` 地址上带令牌、或者（`sfly login`）要发账号密码时，
   发之前提示一次（令牌和密码在网络上是明文）；
 - 连不上控制面抛 `CliError("unreachable", …)`，控制面返回错误抛 `ApiError`（沿用控制面的错误码）；
-  401（没有登录、令牌失效或被吊销）的错误信息写明 `sfly login`，下一步也是它。
+  401（没有登录、令牌失效或被吊销）的错误信息写明 `sfly login`，下一步也是它；
+- 待批准的操作（#496）按 HTTP 状态码认：回 202、并且接口在路由清单里标了 `approvable` 时，
+  `request` 抛 `PendingApproval`（请求没有执行），由命令的外壳输出「等人批准」。不看响应体的字段：
+  批准、拒绝的 200 也带着 `pending_operation`；没标 `approvable` 的接口回 202 也不算。
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ import urllib.request
 from collections.abc import Mapping
 from datetime import datetime
 from email.message import Message
+from functools import cache
 from http.client import HTTPException, HTTPResponse
 from typing import IO, Any
 
@@ -37,6 +41,7 @@ from sfly import __version__
 from sfly.cli import credentials
 from sfly.cli.errors import CliError
 from sfly.cli.home import control_plane_url
+from sfly.cli.routes import Route, load_routes, resolve
 from sfly.cli.safe_text import printable
 
 CLIENT_HEADER = "x-sfly-client"
@@ -212,6 +217,66 @@ class ApiError(CliError):
         )
 
 
+class PendingApproval(Exception):
+    """控制面回了 HTTP 202，并且接口在路由清单里标了 `approvable`：会话令牌越权，请求没有执行，
+    存成了一条待批准的操作（#496），等有权限的人批准。`accepted` 是 202 的响应体
+    `{pending_operation, message}`。
+
+    不是 `CliError`：命令没有出错，只是要等人。命令的外壳（`session.command`）
+    把它输出成「等人批准」，退出码 `EXIT_PENDING_APPROVAL`；
+    handler 里 `except CliError` 的地方拦不住它。"""
+
+    def __init__(self, accepted: dict[str, Any]) -> None:
+        operation = accepted["pending_operation"]
+        super().__init__(f"待批准的操作 {operation['id']}")
+        self.accepted = accepted
+        self.operation: dict[str, Any] = operation
+
+    @property
+    def operation_id(self) -> str:
+        return str(self.operation["id"])
+
+    @property
+    def session_id(self) -> str:
+        return str(self.operation["session_id"])
+
+    @property
+    def wait_command(self) -> str:
+        """查结果的命令。"""
+        return f"sfly operation wait {self.session_id} {self.operation_id}"
+
+
+@cache
+def _routes() -> list[Route]:
+    return load_routes()
+
+
+def is_approvable(method: str, path: str) -> bool:
+    """`method path`（实际的路径，不含 `/api` 前缀）在路由清单里是不是标了 `approvable` 的接口。"""
+    route = resolve(_routes(), method.upper(), path.split("?", 1)[0]).route
+    return route is not None and route.approvable is not None
+
+
+def pending_approval(method: str, path: str, status: int, body: Any) -> PendingApproval | None:
+    """这个成功的响应是不是待批准的操作：只看 HTTP 状态码 202，并且接口标了 `approvable`；
+    别的状态码（包括批准、拒绝的 200，它们也带着 `pending_operation`）、没标的接口都不是，
+    返回 None。是的话响应体要有操作的 `id`、`session_id`，
+    没有时抛 `CliError("invalid_response")`。"""
+    if status != 202 or not is_approvable(method, path):
+        return None
+    operation = body.get("pending_operation") if isinstance(body, dict) else None
+    if not (
+        isinstance(operation, dict)
+        and isinstance(operation.get("id"), str)
+        and isinstance(operation.get("session_id"), str)
+    ):
+        raise CliError(
+            "invalid_response",
+            f"控制面回了 202（待批准的操作），响应体里却没有操作的 id 和会话 id（{method} {path}）",
+        )
+    return PendingApproval(body)
+
+
 class Client:
     def __init__(
         self,
@@ -354,24 +419,31 @@ class Client:
         headers: Mapping[str, str] | None = None,
         timeout: float | None = None,
     ) -> Any:
-        """发一个 JSON 请求（`raw` 给了就发原样的字节），返回解析后的响应体（没有时为 None）。"""
+        """发一个 JSON 请求（`raw` 给了就发原样的字节），返回解析后的响应体（没有时为 None）。
+        响应是待批准的操作（HTTP 202，并且接口标了 `approvable`）时抛 `PendingApproval`：
+        请求没有执行，没有原来的响应可以返回。"""
         with self.open(
             method, path, query=query, body=body, raw=raw, headers=headers, timeout=timeout
         ) as response:
+            status = response.status
             try:
                 raw = response.read()
             except (OSError, HTTPException) as error:
                 raise self._unreachable(error) from None
         if not raw:
-            return None
-        try:
-            return json.loads(raw)
-        except ValueError:
-            raise CliError(
-                "invalid_response",
-                f"控制面的响应不是 JSON（{method} {path}）",
-                next=f"curl {self.shown_url('/health')}",
-            ) from None
+            parsed = None
+        else:
+            try:
+                parsed = json.loads(raw)
+            except ValueError:
+                raise CliError(
+                    "invalid_response",
+                    f"控制面的响应不是 JSON（{method} {path}）",
+                    next=f"curl {self.shown_url('/health')}",
+                ) from None
+        if (pending := pending_approval(method, path, status, parsed)) is not None:
+            raise pending
+        return parsed
 
     def get(self, path: str, query: Mapping[str, Any] | None = None) -> Any:
         return self.request("GET", path, query=query)
