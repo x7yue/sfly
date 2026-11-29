@@ -1,5 +1,6 @@
 import type { AgentView, PackageSummary } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
+import { partsText } from "#/lib/untrusted-text";
 import {
 	type AddItem,
 	availableBuiltins,
@@ -18,6 +19,12 @@ import {
 	withRunStateInputs,
 } from "./add-node";
 
+/** 提示的原文（各段拼起来）。 */
+const problem = (name: string, doc: Parameters<typeof newSubflowNameProblem>[1]) => {
+	const parts = newSubflowNameProblem(name, doc);
+	return parts === null ? null : partsText(parts);
+};
+
 describe("新建子流程入口时填写的名称", () => {
 	const doc = {
 		nodes: [
@@ -29,17 +36,23 @@ describe("新建子流程入口时填写的名称", () => {
 	};
 
 	it("不能为空", () => {
-		expect(newSubflowNameProblem("", doc)).toBe("请填写子流程名称");
-		expect(newSubflowNameProblem("   ", doc)).toBe("请填写子流程名称");
+		expect(problem("", doc)).toBe("请填写子流程名称");
+		expect(problem("   ", doc)).toBe("请填写子流程名称");
 	});
 
 	it("不能与已有子流程重名（包括以节点 ID 作为名称的旧子流程）", () => {
-		expect(newSubflowNameProblem(" 监控 ", doc)).toBe("子流程入口节点 subflow 已使用名称「监控」");
-		expect(newSubflowNameProblem("legacy", doc)).toBe("子流程入口节点 legacy 已使用名称「legacy」");
+		expect(problem(" 监控 ", doc)).toBe("子流程入口节点 subflow 已使用名称「监控」");
+		expect(problem("legacy", doc)).toBe("子流程入口节点 legacy 已使用名称「legacy」");
 	});
 
 	it("唯一的名称可以使用，写入新节点时去掉首尾空白", () => {
-		expect(newSubflowNameProblem("压测", doc)).toBeNull();
+		expect(problem("压测", doc)).toBeNull();
+		// 名称是单独的一段（显示时在它自己的边界上处理）：开头的零宽连接符不会因为前面拼着「「」就算合法。
+		expect(newSubflowNameProblem(" 监控 ", doc)).toEqual([
+			"子流程入口节点 subflow 已使用名称「",
+			{ untrusted: "监控" },
+			"」",
+		]);
 		expect(newDocNode({ kind: "subflow_entry", name: " 压测 " }, "subflow_1")).toEqual({
 			id: "subflow_1",
 			kind: "subflow_entry",

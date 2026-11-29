@@ -13,6 +13,7 @@ import {
 } from "@sfly/schema";
 import type { DocNode } from "#/components/canvas/flow";
 import { latestVersion } from "#/lib/package-versions";
+import type { TextPart } from "#/lib/untrusted-text";
 import { devNodes } from "./catalog";
 
 /** 添加节点菜单里的一项：内置节点，或某个节点包版本里的节点类型。 */
@@ -167,16 +168,17 @@ export function packageGroups(
 
 /**
  * 新建子流程入口时填写的名称有什么问题：为空，或与已有子流程重名（按 subflowName 比较，
- * 没有名称字段的旧子流程以节点 ID 作为名称）。可以使用时返回 null。
+ * 没有名称字段的旧子流程以节点 ID 作为名称）。可以使用时返回 null。提示里的名称是成员写的，写成 {@link TextPart}
+ * （显示时在名称自己的边界上处理，#714）。
  */
 export function newSubflowNameProblem(
 	name: string,
 	doc: Pick<StructureDocument, "nodes">,
-): string | null {
+): TextPart[] | null {
 	const wanted = withoutEdgeWhitespace(name);
-	if (wanted === "") return "请填写子流程名称";
+	if (wanted === "") return ["请填写子流程名称"];
 	const taken = doc.nodes.find((n) => n.kind === "subflow_entry" && subflowName(n) === wanted);
-	return taken ? `子流程入口节点 ${taken.id} 已使用名称「${wanted}」` : null;
+	return taken ? [`子流程入口节点 ${taken.id} 已使用名称「`, { untrusted: wanted }, "」"] : null;
 }
 
 /** 新节点 ID 的前缀。 */

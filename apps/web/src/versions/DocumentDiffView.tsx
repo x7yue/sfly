@@ -3,9 +3,10 @@ import { isEmptyDiff } from "@sfly/orchestration";
 import { ANNOTATION_DEFAULT_COLOR, type AnnotationColor } from "@sfly/schema";
 import { KIND_META } from "#/components/canvas/node-display";
 import { NodeNameInline } from "#/components/node-name";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { DEFAULT_AGENT_LABEL, NODE_FIELD, PARAM_ITEM } from "#/editor/field-label";
 import { ANNOTATION_COLOR_LABEL, ANNOTATION_FIELD_LABEL, INSPECTOR_PAGE, TERM } from "#/lib/copy";
+import type { TextPart } from "#/lib/untrusted-text";
 
 /**
  * 两份场景文档的差异列表：场景设置、节点（新增 / 删除 / 修改的字段）、连线、注释框、布局。
@@ -170,11 +171,13 @@ function ChangeRow({
 	label?: string;
 }) {
 	// 值都是别人写的：节点和设置里有几项来自节点包和 Agent，其余是成员写的（显示名称、备注、子流程名称、注释框的标题和备注、
-	// 参数说明……，#714）。多行的备注保留换行。
+	// 参数说明……，#714）。按字段本身是单行还是多行处理：多行的（备注、节点输入的值）保留换行和制表符，单行的名字把它们也写出来。
 	const seconds = label === undefined && SECONDS_FIELDS.has(change.path);
+	const multiline = isMultilineField(change.path);
 	const value = (v: unknown) => {
-		const text = seconds && typeof v === "number" ? `${v} 秒` : formatValue(v);
-		return <UntrustedText text={text} mode="text" />;
+		if (seconds && typeof v === "number") return `${v} 秒`;
+		if (multiline && typeof v === "string") return <UntrustedText text={v} mode="text" />;
+		return <UntrustedParts parts={formatParts(v)} />;
 	};
 	return (
 		<Row indent={indent}>
@@ -204,6 +207,13 @@ const kindLabel = (kind: string) => KIND_META[kind as keyof typeof KIND_META]?.l
 
 /** 节点写成「显示名称（节点 ID）」，没有显示名称时只写节点 ID（#341，和运行监控一致）。 */
 const nodeName = (n: NodeRef) => ({ node_id: n.id, display_name: n.display_name });
+
+/**
+ * 可以多行的字段：备注（节点、注释框、运行通知的 `note`，场景文档里是多行的正文）和节点输入的值（场景里填的，字符串可以有换行）。
+ * 其余是单行的：显示名称、子流程名称、注释框的标题、参数说明、Agent、包名……
+ */
+const isMultilineField = (path: string): boolean =>
+	path === "note" || path.endsWith(".note") || path.startsWith("inputs.");
 
 /** 秒数的字段：前后值后面写上单位（字段名和检查器一样，不带单位）。 */
 const SECONDS_FIELDS = new Set(["timeout", "queue_timeout"]);
@@ -248,8 +258,12 @@ function FieldLabel({ path }: { path: string }) {
 	return NODE_FIELD[path] ?? path;
 }
 
-function formatValue(value: unknown): string {
-	if (typeof value === "string") return value;
+/**
+ * 一个值写成一句话的各段：别人写的部分（字符串本身、参数说明、默认值、引用的密钥名）是单独的 `{ untrusted }` 段，
+ * 显示时在各自的边界上按单行处理；固定文案（类型、「必填」……）原样。
+ */
+function formatParts(value: unknown): TextPart[] {
+	if (typeof value === "string") return [{ untrusted: value }];
 	if (
 		typeof value === "object" &&
 		value !== null &&
@@ -266,11 +280,15 @@ function formatValue(value: unknown): string {
 			default?: unknown;
 			description?: string;
 		};
-		const flags = [p.type, p.required ? "必填" : "可选", ...(p.secret ? [TERM.secret] : [])];
-		if (p.description !== undefined) flags.push(`说明「${p.description}」`);
-		if (p.default !== undefined) flags.push(`默认 ${JSON.stringify(p.default)}`);
-		if (p.secret_ref !== undefined) flags.push(`默认引用密钥 ${p.secret_ref}`);
-		return flags.join(" · ");
+		const flags: TextPart[][] = [
+			[p.type],
+			[p.required ? "必填" : "可选"],
+			...(p.secret ? [[TERM.secret]] : []),
+		];
+		if (p.description !== undefined) flags.push(["说明「", { untrusted: p.description }, "」"]);
+		if (p.default !== undefined) flags.push(["默认 ", { untrusted: JSON.stringify(p.default) }]);
+		if (p.secret_ref !== undefined) flags.push(["默认引用密钥 ", { untrusted: p.secret_ref }]);
+		return flags.flatMap((flag, i) => (i === 0 ? flag : [" · ", ...flag]));
 	}
-	return JSON.stringify(value);
+	return [{ untrusted: JSON.stringify(value) }];
 }

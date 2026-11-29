@@ -5,9 +5,12 @@ import { describe, expect, it } from "vitest";
 import { Truncate } from "../components/ui/truncate";
 import { UntrustedText } from "../components/untrusted-text";
 import {
+	foldTextLayout,
 	hasHidden,
 	isPlainText,
+	partsText,
 	type UntrustedMode,
+	untrustedPartsPlain,
 	untrustedPlain,
 	untrustedSegments,
 } from "./untrusted-text";
@@ -455,5 +458,19 @@ describe("Truncate 的 untrusted 选项", () => {
 	it("没传 untrusted 的 Truncate 不处理文字（只有别人写的文字才传）", () => {
 		const html = renderToStaticMarkup(createElement(Truncate, {} as never, "a\u200Bb"));
 		expect(html).toContain("\u200B");
+	});
+});
+
+describe("一句话里拼着别人写的名字（#714）", () => {
+	const ZWJ = String.fromCodePoint(0x200d);
+	it("名字在自己的边界上处理：开头的零宽连接符前面拼着「「」也照样写出来；整句处理会漏掉它", () => {
+		const parts = ["加入「", { untrusted: `${ZWJ}准备` }, "」"];
+		expect(untrustedPartsPlain(parts)).toBe("加入「⟨U+200D⟩准备」");
+		expect(untrustedPlain(partsText(parts))).toBe(`加入「${ZWJ}准备」`);
+	});
+
+	it("多行的正文放进单行：换行、制表符、换行前的回车折成空格，单独的回车照样写出来", () => {
+		expect(foldTextLayout("第一行\n第二行\t第三列\r\n第四行")).toBe("第一行 第二行 第三列 第四行");
+		expect(untrustedPlain(foldTextLayout("a\rb"))).toBe("a⟨U+000D⟩b");
 	});
 });

@@ -1,5 +1,10 @@
 import { Fragment } from "react";
-import { isPlainText, type UntrustedMode, untrustedSegments } from "#/lib/untrusted-text";
+import {
+	isPlainText,
+	type TextPart,
+	type UntrustedMode,
+	untrustedSegments,
+} from "#/lib/untrusted-text";
 
 /**
  * 显示「别人写的、平台不保证内容」的文字的公共组件（docs/DESIGN-SYSTEM.md「不可信的文字」，#699）：Agent 报的名称和版本、节点写的
@@ -59,5 +64,24 @@ function HiddenCharacter({ label, name }: { label: string; name: string }) {
 			{label}
 			<span className="sr-only">⟩</span>
 		</span>
+	);
+}
+
+/**
+ * 一句拼着别人写的名字的话（{@link TextPart}）：固定文案原样，别人写的各段各自经 {@link UntrustedText}，在名字自己的边界上判断。
+ */
+export function UntrustedParts({ parts }: { parts: readonly TextPart[] }) {
+	return (
+		<>
+			{parts.map((part, index) =>
+				typeof part === "string" ? (
+					// biome-ignore lint/suspicious/noArrayIndexKey: 一句话里的各段，顺序固定
+					<Fragment key={index}>{part}</Fragment>
+				) : (
+					// biome-ignore lint/suspicious/noArrayIndexKey: 同上
+					<UntrustedText key={index} text={part.untrusted} />
+				),
+			)}
+		</>
 	);
 }

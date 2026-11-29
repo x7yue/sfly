@@ -20,7 +20,7 @@ import { UntrustedText } from "#/components/untrusted-text";
 import { controlPlaneNow } from "#/lib/control-plane-time";
 import { ACTION, AGENT_STATUS_LABEL, MESSAGE, TERM } from "#/lib/copy";
 import { formatDateTime, formatSpan } from "#/lib/format";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { foldTextLayout, untrustedPlain } from "#/lib/untrusted-text";
 import { RunPresetsDialog } from "#/presets/RunPresetsDialog";
 import { RunDrawer } from "#/run-drawer/RunDrawer";
 import { Badge } from "@/components/ui/badge";
@@ -371,7 +371,8 @@ function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
 				</h2>
 				{scenario.description && (
 					<p className="m-0 line-clamp-2 text-sm text-fg-2">
-						<UntrustedText text={scenario.description} />
+						{/* 说明是多行的正文：换行、制表符是排版，不写成异常的字符。 */}
+						<UntrustedText text={scenario.description} mode="text" />
 					</p>
 				)}
 				<AgentChips scenario={scenario} />
@@ -423,8 +424,9 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 						</Truncate>
 					</span>
 					{s.description ? (
+						// 说明是多行的正文，这里只有一行：排版的字符折成空格再截断（和卡片同一个正文规则）。
 						<Truncate untrusted className="text-xs text-fg-3">
-							{s.description}
+							{foldTextLayout(s.description)}
 						</Truncate>
 					) : (
 						<Truncate className="text-xs text-fg-3">没有说明</Truncate>
