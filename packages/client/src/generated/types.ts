@@ -2096,8 +2096,9 @@ export interface PresetParamInput {
 /**
  * 预设里的一个预设参数（#503，ADR 0034）：一个普通的值，或者对项目密钥的引用。预设里不存 secret 的值：按 secret 对待的参数只能引用密钥。
  * - 引用：`{name, secret: true, secret_ref}`，`secret_ref` 是项目密钥的名字，没有 `value`。用这个预设触发时，派发时取密钥当时的值。
- * - 值：`{name, secret, value}`。`secret` 为 true 只有一种情况：参数现在声明为 secret，而预设里存的是普通的值（保存之后声明才改成
- *   secret 的）。这时 `value` 是 `******`，预设失效（`secret_value`），要改成引用。
+ * - 值：`{name, secret, value}`。`secret` 为 true 时 `value` 是 `******`：参数现在声明为 secret 而预设里存的是普通的值（保存之后声明才
+ *   改成 secret 的，预设失效 `secret_value`，要改成引用），或者参数已不在最新版本里（预设失效 `missing`；它之前可能声明过 secret，
+ *   遮住过的值不因删掉声明露出来）。
  *
  * 用这个预设触发时，请求里给这些参数传值、引用密钥都被拒绝（预设固定了它们）。
  */
@@ -2108,7 +2109,7 @@ export type PresetParamView = {
 	secret_ref: string;
 } | {
 	name: string;
-	/** 参数现在声明为 secret：`value` 是 `******`，预设失效，要改成引用。 */
+	/** 参数现在声明为 secret、或已不在最新版本里：`value` 是 `******`，预设失效。 */
 	secret: boolean;
 	/** 固定的值；`secret` 时是 `******`。 */
 	value: unknown;

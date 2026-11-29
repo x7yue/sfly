@@ -51,18 +51,18 @@ export function namesToMove(
 		.sort();
 }
 
-/** 搬一个预设；已经被搬过（`secret_refs` 不为空）或者不在了时什么也不做。 */
+/** 搬一个预设，返回搬了几个值；已经被搬过（`secret_refs` 不为空）或者不在了时什么也不做，返回 undefined。 */
 async function moveOne(
 	tx: Tx,
 	presetId: string,
 	secrets: Pick<ProjectSecrets, "adopt">,
-): Promise<void> {
+): Promise<number | undefined> {
 	const [preset] = await tx
 		.select()
 		.from(runPresets)
 		.where(and(eq(runPresets.id, presetId), isNull(runPresets.secretRefs)))
 		.for("update");
-	if (!preset) return;
+	if (!preset) return undefined;
 	const [scenario] = await tx
 		.select()
 		.from(orchestrations)
@@ -78,33 +78,45 @@ async function moveOne(
 				.where(eq(projectSecrets.projectId, project))
 		).map((row) => row.name),
 	);
-	const refs: Record<string, string> = {};
+	// 参数名可以是 `__proto__` 这类名字：按条目收集、一次建出对象，不往普通对象上按名字赋值（那样改的是原型，不产生自有属性）。
+	const original = new Map(Object.entries(preset.values));
+	const moved: [string, string][] = [];
 	for (const param of moving) {
 		const name = movedSecretName(scenario.name, preset.name, param, taken);
 		taken.add(name);
-		await secrets.adopt(tx, project, name, preset.values[param], {
+		await secrets.adopt(tx, project, name, original.get(param), {
 			name: preset.updatedBy,
 			userId: preset.updatedByUserId,
 		});
-		refs[param] = name;
+		moved.push([param, name]);
 	}
-	const values = Object.fromEntries(
-		Object.entries(preset.values).filter(([param]) => !Object.hasOwn(refs, param)),
-	);
+	const refs = Object.fromEntries(moved);
+	const values = Object.fromEntries([...original].filter(([param]) => !moving.includes(param)));
 	await tx
 		.update(runPresets)
 		.set({ values, secretRefs: refs, secretParams: [] })
 		.where(eq(runPresets.id, preset.id));
+	return moving.length;
 }
 
-/** 搬完所有还没搬的预设。 */
+/**
+ * 搬完所有还没搬的预设。返回这一次提交了几个预设（每个一个事务）、其中搬了几个值（给启动日志用；只有数量，没有值）。
+ */
 export async function movePresetSecrets(
 	db: Db,
 	secrets: Pick<ProjectSecrets, "adopt">,
-): Promise<void> {
+): Promise<{ presets: number; values: number }> {
 	const pending = await db
 		.select({ id: runPresets.id })
 		.from(runPresets)
 		.where(isNull(runPresets.secretRefs));
-	for (const { id } of pending) await db.transaction((tx) => moveOne(tx, id, secrets));
+	let presets = 0;
+	let values = 0;
+	for (const { id } of pending) {
+		const moved = await db.transaction((tx) => moveOne(tx, id, secrets));
+		if (moved === undefined) continue;
+		presets += 1;
+		values += moved;
+	}
+	return { presets, values };
 }

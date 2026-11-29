@@ -12,6 +12,7 @@ import type {
 import { type PreparedEdits, prepareEdits } from "../orchestrations/scenario-edits.js";
 import { describeSecretDefaultProblem } from "../orchestrations/secret-defaults.js";
 import { versionCheck, versionDiff, versionWarnings } from "../orchestrations/version-check.js";
+import { SecretsGone } from "../presets/preset-store.js";
 import { DEFAULT_PROJECT, pathProject } from "../projects/project-id.js";
 import { isUuid } from "../util/uuid.js";
 import { actorOf, sessionOf } from "./actor.js";
@@ -93,6 +94,9 @@ export function registerOrchestrationRoutes(
 			? await orchestrations.copy(params.id, body.name, actor)
 			: undefined;
 		if (!copied) return notFound(reply);
+		if (copied instanceof SecretsGone) {
+			return sendError(reply, 409, "secret_not_found", copied.message, { secrets: copied.names });
+		}
 		// 第 1 版是源场景最新版本的原样复制，不过保存时的检查：问题（升级前存下的超限的超时、排队超时……）在警告里带出来。
 		const first =
 			copied.head_version > 0 ? await orchestrations.getVersion(copied.id, 1) : undefined;

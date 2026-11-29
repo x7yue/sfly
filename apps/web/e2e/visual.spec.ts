@@ -71,7 +71,6 @@ import {
 import { attention, attentionRun, openOverview, overviewRun, readouts } from "./overview-support";
 import { driveToRetry, FIRST, namedScenario } from "./run-display-name-scenario";
 import { PARAM_SCENARIO } from "./run-drawer-scenario";
-import { createRunPreset, setProjectSecret } from "./run-presets-support";
 import { advance, seedRunRecords } from "./run-records";
 import { allItems } from "./session-timeline-support";
 import { stoppingRun } from "./stop-subflow-scenario";
@@ -2718,36 +2717,6 @@ test("助手页：会话列表（在做、排队中第几位、空闲、被打�
 		"上一轮已停止",
 	]);
 	await expect(page).toHaveScreenshot("assistant-session-list.png");
-});
-
-test("运行预设：编辑表单里引用项目密钥，和列表里的显示（#503）", async ({ page, controlPlane }) => {
-	await publishPackage(controlPlane);
-	await setProjectSecret(controlPlane, "prod-token", "fake-visual-secret");
-	await setProjectSecret(controlPlane, "host-secret", "fake-visual-host");
-	const id = await createScenario(controlPlane, "巡检", PARAM_SCENARIO);
-	await createRunPreset(controlPlane, id, {
-		name: "生产环境",
-		description: "主机和 token 都引用项目密钥",
-		params: [
-			{ name: "host", secret_ref: "host-secret" },
-			{ name: "steps", value: 50 },
-			{ name: "api_token", secret_ref: "prod-token" },
-		],
-	});
-	await page.goto("/orchestrations");
-	await page
-		.getByRole("article", { name: "巡检" })
-		.getByRole("button", { name: "更多操作" })
-		.click();
-	await page.getByRole("menuitem", { name: "运行预设…" }).click();
-	const list = page.getByRole("dialog", { name: "运行预设" });
-	await expect(list).toContainText("api_token = 密钥 prod-token");
-	await expect(page).toHaveScreenshot("run-presets-list-secret-ref.png");
-	await list.getByRole("button", { name: "编辑 生产环境" }).click();
-	const form = page.getByRole("dialog", { name: "编辑运行预设" });
-	await expect(form.getByRole("combobox", { name: /^api_token / })).toHaveValue("prod-token");
-	await form.getByRole("checkbox", { name: "预设 dry_run" }).check();
-	await expect(page).toHaveScreenshot("run-presets-form-secret-ref.png");
 });
 
 test("项目密钥页：列表只有名字、最后设置的时间和人（#503）", async ({

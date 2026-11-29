@@ -25,7 +25,7 @@ import {
 } from "../db/schema.js";
 import type { FocusRejection } from "../focus/focus-list.js";
 import { copiedFocus, focusFields, replaceFocusItems } from "../focus/focus-settings.js";
-import { copyPresets } from "../presets/preset-store.js";
+import { copyPresets, SecretsGone } from "../presets/preset-store.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { sessionRefs, withSession } from "../sessions/session-ref.js";
 import type { SessionStore } from "../sessions/session-store.js";
@@ -452,67 +452,79 @@ export class OrchestrationStore {
 
 	/**
 	 * 复制编排：新编排使用新名字，说明、运行通知设置、运行预设和关注项一起复制，源编排有版本时，以源编排最新版本的内容作为第 1 版（作者为复制的人）。
-	 * 关注项的最后修改记为复制的人（{@link copiedFocus}）。源编排不存在时返回 undefined。
+	 * 关注项的最后修改记为复制的人（{@link copiedFocus}）。源编排不存在时返回 undefined；源预设引用的项目密钥刚被删掉时什么都不复制，
+	 * 返回 {@link SecretsGone}。
 	 */
-	async copy(sourceId: string, name: string, actor: Actor): Promise<OrchestrationView | undefined> {
+	async copy(
+		sourceId: string,
+		name: string,
+		actor: Actor,
+	): Promise<OrchestrationView | SecretsGone | undefined> {
 		const pending: AfterCommit = { announce: [] };
-		const copied = await this.deps.db.transaction(async (tx) => {
-			await this.#limitLockWait(tx, actor);
-			const [source] = await tx
-				.select()
-				.from(orchestrations)
-				.where(eq(orchestrations.id, sourceId));
-			if (!source) return undefined;
-			const [head] = await tx
-				.select()
-				.from(orchestrationVersions)
-				.where(
-					and(
-						eq(orchestrationVersions.orchestrationId, sourceId),
-						eq(orchestrationVersions.number, source.headVersion),
-					),
-				);
-			const now = this.deps.clock.now();
-			const id = randomUUID();
-			const [row] = await tx
-				.insert(orchestrations)
-				.values({
-					id,
-					// 副本和源场景在同一个项目里。
-					projectId: source.projectId,
-					name,
-					description: source.description,
-					headVersion: head ? 1 : 0,
-					createdAt: now,
-					// 运行通知设置跟着场景走：复制到另一个环境后只需要改机器人、标题和说明。
-					runNotifyBot: source.runNotifyBot,
-					runNotifyTrigger: source.runNotifyTrigger,
-					runNotifyTitle: source.runNotifyTitle,
-					runNotifyNote: source.runNotifyNote,
-					...copiedFocus(source, actor, now),
-					// 会话令牌复制出来的副本属于这个会话（#495）：会话能改、能归档它，不用勾选。
-					sessionId: actor.sessionId,
-				})
-				.returning();
-			if (head) {
-				await tx.insert(orchestrationVersions).values({
-					id: randomUUID(),
-					orchestrationId: id,
-					number: 1,
-					document: head.document,
-					author: actor.name,
-					authorUserId: actor.userId,
-					authorVia: actor.via,
-					authorToken: actor.token,
-					sessionId: actor.sessionId,
-					createdAt: now,
-				});
-			}
-			await copyPresets(tx, sourceId, id, actor, now);
-			// 平台记录放在事务的最后（会话那一行的锁是最后拿的一把）。
-			if (head) await this.#recordForSession(tx, actor, { id, name }, 1, pending);
-			return row as OrchestrationRow;
-		});
+		const copied = await this.deps.db
+			.transaction(async (tx) => {
+				await this.#limitLockWait(tx, actor);
+				const [source] = await tx
+					.select()
+					.from(orchestrations)
+					.where(eq(orchestrations.id, sourceId));
+				if (!source) return undefined;
+				const [head] = await tx
+					.select()
+					.from(orchestrationVersions)
+					.where(
+						and(
+							eq(orchestrationVersions.orchestrationId, sourceId),
+							eq(orchestrationVersions.number, source.headVersion),
+						),
+					);
+				const now = this.deps.clock.now();
+				const id = randomUUID();
+				const [row] = await tx
+					.insert(orchestrations)
+					.values({
+						id,
+						// 副本和源场景在同一个项目里。
+						projectId: source.projectId,
+						name,
+						description: source.description,
+						headVersion: head ? 1 : 0,
+						createdAt: now,
+						// 运行通知设置跟着场景走：复制到另一个环境后只需要改机器人、标题和说明。
+						runNotifyBot: source.runNotifyBot,
+						runNotifyTrigger: source.runNotifyTrigger,
+						runNotifyTitle: source.runNotifyTitle,
+						runNotifyNote: source.runNotifyNote,
+						...copiedFocus(source, actor, now),
+						// 会话令牌复制出来的副本属于这个会话（#495）：会话能改、能归档它，不用勾选。
+						sessionId: actor.sessionId,
+					})
+					.returning();
+				if (head) {
+					await tx.insert(orchestrationVersions).values({
+						id: randomUUID(),
+						orchestrationId: id,
+						number: 1,
+						document: head.document,
+						author: actor.name,
+						authorUserId: actor.userId,
+						authorVia: actor.via,
+						authorToken: actor.token,
+						sessionId: actor.sessionId,
+						createdAt: now,
+					});
+				}
+				await copyPresets(tx, source.projectId, sourceId, id, actor, now);
+				// 平台记录放在事务的最后（会话那一行的锁是最后拿的一把）。
+				if (head) await this.#recordForSession(tx, actor, { id, name }, 1, pending);
+				return row as OrchestrationRow;
+			})
+			// 源预设引用的密钥刚被删掉（`copyPresets`）：事务已经回滚，什么都没复制。
+			.catch((error: unknown) => {
+				if (error instanceof SecretsGone) return error;
+				throw error;
+			});
+		if (copied instanceof SecretsGone) return copied;
 		for (const announce of pending.announce) announce();
 		return copied && this.#view(copied, this.deps.db);
 	}

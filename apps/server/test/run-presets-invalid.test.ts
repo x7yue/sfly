@@ -179,6 +179,17 @@ describe("失效的运行预设", () => {
 			expect(refused.status).toBe(409);
 			expect((await errorOf(refused)).code).toBe("preset_invalid");
 
+			// 再删掉这个参数：预设仍失效，遮住过的值不因删掉声明露出来（列表和预检都一样）。
+			await api.saveVersion(id, scenario(declared({ port: null })));
+			for (const presets of [
+				await listPresets(api, id),
+				runsApi.preflight.response.parse(await api.getJson(`/orchestrations/${id}/preflight`))
+					.presets,
+			]) {
+				expect(presets[0]?.params).toContainEqual({ name: "port", secret: true, value: "******" });
+				expect(JSON.stringify(presets)).not.toContain("9000");
+			}
+			await api.saveVersion(id, scenario(declared({ port: { secret: true } })));
 			await api.setSecret("cluster-port", 9000);
 			await updatePresetOk(api, id, preset.id, {
 				params: [

@@ -43,8 +43,9 @@ export const PRESET_INVALIDATED_WARNING = "preset_invalidated";
 /**
  * 预设里的一个预设参数（#503，ADR 0034）：一个普通的值，或者对项目密钥的引用。预设里不存 secret 的值：按 secret 对待的参数只能引用密钥。
  * - 引用：`{name, secret: true, secret_ref}`，`secret_ref` 是项目密钥的名字，没有 `value`。用这个预设触发时，派发时取密钥当时的值。
- * - 值：`{name, secret, value}`。`secret` 为 true 只有一种情况：参数现在声明为 secret，而预设里存的是普通的值（保存之后声明才改成
- *   secret 的）。这时 `value` 是 `******`，预设失效（`secret_value`），要改成引用。
+ * - 值：`{name, secret, value}`。`secret` 为 true 时 `value` 是 `******`：参数现在声明为 secret 而预设里存的是普通的值（保存之后声明才
+ *   改成 secret 的，预设失效 `secret_value`，要改成引用），或者参数已不在最新版本里（预设失效 `missing`；它之前可能声明过 secret，
+ *   遮住过的值不因删掉声明露出来）。
  *
  * 用这个预设触发时，请求里给这些参数传值、引用密钥都被拒绝（预设固定了它们）。
  */
@@ -57,7 +58,7 @@ export const PresetParamView = z.union([
 	}),
 	z.object({
 		name: z.string(),
-		/** 参数现在声明为 secret：`value` 是 `******`，预设失效，要改成引用。 */
+		/** 参数现在声明为 secret、或已不在最新版本里：`value` 是 `******`，预设失效。 */
 		secret: z.boolean(),
 		/** 固定的值；`secret` 时是 `******`。 */
 		value: z.unknown(),
@@ -203,7 +204,8 @@ export const presetsApi = {
 	/**
 	 * 复制运行预设（201）：在控制面复制，说明和预设参数（值和对项目密钥的引用）不变，新的 ID，
 	 * 请求体里是新名称（规则同新建），最后修改人记为复制的人。新名称已被占用时 409 `preset_name_taken`，
-	 * 预设不存在或不属于这个场景时 404 `preset_not_found`。场景归档期间也能复制。
+	 * 预设不存在或不属于这个场景时 404 `preset_not_found`。场景归档期间也能复制。引用的项目密钥在复制的同时被删掉时不复制，
+	 * 400 `invalid_preset`，写明是哪个密钥。
 	 */
 	copy: endpoint({
 		method: "POST",

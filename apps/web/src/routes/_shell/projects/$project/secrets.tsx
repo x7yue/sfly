@@ -9,6 +9,7 @@ import { apiQuery } from "#/lib/api";
 import { PAGE } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
 import { DeleteSecretDialog, SetSecretDialog } from "#/secrets/dialogs";
+import { SecretUses } from "#/secrets/SecretUses";
 import { Button } from "@/components/ui/button";
 import {
 	Table,
@@ -25,7 +26,7 @@ export const Route = createFileRoute("/_shell/projects/$project/secrets")({
 });
 
 /**
- * 项目设置里的「项目密钥」页（#503，ADR 0029「密钥」）：secret 参数的值以后引用它们。列表只有名字和最后设置的时间、人，没有值；
+ * 项目设置里的「项目密钥」页（#503，ADR 0029「密钥」）：secret 参数的值以后引用它们。列表有名字、引用它的预设、最后设置的时间和人，没有值；
  * 设置（新建或整个替换）和删除。列表和写都要这个项目的「管理」范围，写只认人。页面按路径里的项目显示。
  */
 function ProjectSecretsRoute() {
@@ -53,7 +54,7 @@ function ProjectSecretsRoute() {
 			<Panel>
 				<QueryView
 					query={secrets}
-					loading={<TableSkeleton columns={4} />}
+					loading={<TableSkeleton columns={5} />}
 					errorTitle="无法加载项目密钥"
 					isEmpty={(d) => d.secrets.length === 0}
 					empty={
@@ -82,8 +83,9 @@ function SecretTable({ project, secrets }: { project: string; secrets: SecretVie
 			<TableHeader>
 				<TableRow>
 					<TableHead width="fit">名字</TableHead>
+					<TableHead>引用</TableHead>
 					<TableHead width="fit">最后设置</TableHead>
-					<TableHead>设置的人</TableHead>
+					<TableHead width="fit">设置的人</TableHead>
 					<TableHead width="fit">
 						<span className="sr-only">操作</span>
 					</TableHead>
@@ -104,10 +106,17 @@ function SecretRow({ project, secret }: { project: string; secret: SecretView })
 	return (
 		<TableRow data-secret={secret.name}>
 			<TableCell className="font-mono whitespace-nowrap text-fg-1">{secret.name}</TableCell>
+			<TableCell className="text-fg-2">
+				{secret.used_by.length === 0 ? (
+					<span className="text-fg-3">没有引用</span>
+				) : (
+					<SecretUses uses={secret.used_by} />
+				)}
+			</TableCell>
 			<TableCell className="font-mono whitespace-nowrap text-fg-2">
 				{formatDateTime(secret.updated_at)}
 			</TableCell>
-			<TableCell className="text-fg-2">{secret.updated_by}</TableCell>
+			<TableCell className="whitespace-nowrap text-fg-2">{secret.updated_by}</TableCell>
 			<TableCell>
 				<div className="flex justify-end gap-1">
 					<Button size="sm" variant="ghost" onClick={() => setReplacing(true)}>

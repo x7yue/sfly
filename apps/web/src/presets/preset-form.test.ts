@@ -320,9 +320,9 @@ describe("运行预设的编辑表单", () => {
 			const old: PresetView = {
 				...preset,
 				params: [
-					{ name: "gone", secret: false, value: 1 },
+					{ name: "gone", secret: true, value: "******" },
 					{ name: "host", secret: false, value: "h" },
-					{ name: "also_gone", secret: false, value: 2 },
+					{ name: "also_gone", secret: true, value: "******" },
 				],
 			};
 			expect(Object.keys(draftFromPreset(old, decls).values)).toEqual(["host"]);

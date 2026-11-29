@@ -328,7 +328,12 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		runSecrets = new RunSecrets(new RunVaults(vault));
 		projectSecrets = new ProjectSecrets({ db: database.db, clock, key: vault });
 		// 升级时把运行预设里存的 secret 值搬成项目密钥（#503），做完才开始服务。
-		await movePresetSecrets(database.db, projectSecrets);
+		const moved = await movePresetSecrets(database.db, projectSecrets);
+		if (moved.presets > 0 && logger) {
+			printInfo(
+				`sfly: 升级时处理了 ${moved.presets} 个运行预设，把其中 ${moved.values} 个 secret 值搬成了项目密钥（#503）`,
+			);
+		}
 		peerTickets = await PeerTickets.open(database.db, vault, clock.now());
 		// 共享令牌登记成默认项目的旧式 Agent 凭据（ADR 0029）。
 		await registerSharedAgentToken(database.db, clock, options.agentToken);

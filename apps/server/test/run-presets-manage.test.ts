@@ -210,10 +210,10 @@ describe("运行预设的维护", () => {
 
 			const renamed = await updatePresetOk(api, id, preset.id, { name: "旧集群" });
 			expect(renamed.name).toBe("旧集群");
-			// 预设里不存 secret 的值（ADR 0034）：已删除的参数上存的是普通值，照常显示。
+			// 已删除的参数之前可能声明过 secret，值照 secret 打码（#324，ADR 0034）。
 			expect(renamed.params).toEqual([
 				{ name: "port", secret: false, value: 9000 },
-				{ name: "host", secret: false, value: "a.example" },
+				{ name: "host", secret: true, value: "******" },
 			]);
 
 			const fixed = await updatePresetOk(api, id, preset.id, {

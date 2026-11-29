@@ -8,7 +8,7 @@ import { ApiClient, type RunView } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
-import { createPresetOk } from "./support/presets.js";
+import { createRefPresetOk } from "./support/presets.js";
 import {
 	BEYOND_I64,
 	pythonJson,
@@ -769,14 +769,9 @@ describe("值是对象或数组的 json 类型 secret 参数", () => {
 					{ from: "sub", to: "s1", kind: "chain" },
 				],
 			});
-			await api.setSecret("preset-cfg", { x: "y", "long-one": "test-leaf-one" });
-			await api.setSecret("preset-fine", { env: "test-env-value" });
-			await createPresetOk(api, id, {
-				name: "预设一",
-				params: [
-					{ name: "cfg", secret_ref: "preset-cfg" },
-					{ name: "fine", secret_ref: "preset-fine" },
-				],
+			await createRefPresetOk(api, id, "预设一", {
+				cfg: { x: "y", "long-one": "test-leaf-one" },
+				fine: { env: "test-env-value" },
 			});
 			const preflight = runsApi.preflight.response.parse(
 				await api.getJson(`/orchestrations/${id}/preflight`),
