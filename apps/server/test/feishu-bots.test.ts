@@ -71,7 +71,7 @@ describe("飞书机器人的登记和测试消息", () => {
 			expect(res.status).toBe(409);
 			const { error } = (await res.json()) as { error: { code: string; message: string } };
 			expect(error.code).toBe("name_taken");
-			expect(error.message).toBe("飞书机器人「压测群」已存在，名称不能重复");
+			expect(error.message).toBe("这个项目里已有飞书机器人「压测群」，名称不能重复");
 			expect(await list()).toHaveLength(1);
 		});
 

@@ -212,6 +212,7 @@ export async function enqueueRunNotification(
 		return;
 	}
 	await enqueueFeishuMessage(step.tx, {
+		project: run.projectId,
 		botName: bot,
 		source: "run_notification",
 		runId: run.id,
