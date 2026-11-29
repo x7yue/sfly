@@ -27456,7 +27456,7 @@
     },
     {
       "method": "POST",
-      "path": "/sessions/:id/grants/:kind/:item/add",
+      "path": "/sessions/:id/grants/add",
       "key": [
         "sessions",
         "grants",
@@ -27476,24 +27476,66 @@
         "properties": {
           "id": {
             "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "scenarios",
-              "agents",
-              "feishu_bots"
-            ]
-          },
-          "item": {
-            "type": "string",
-            "minLength": 1
           }
         },
         "required": [
-          "id",
-          "kind",
-          "item"
+          "id"
+        ]
+      },
+      "body": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "scenarios"
+              },
+              "item": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "kind",
+              "item"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "agents"
+              },
+              "item": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "item"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "feishu_bots"
+              },
+              "item": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "item"
+            ]
+          }
         ]
       },
       "response": {
@@ -27783,7 +27825,7 @@
     },
     {
       "method": "POST",
-      "path": "/sessions/:id/grants/:kind/:item/remove",
+      "path": "/sessions/:id/grants/remove",
       "key": [
         "sessions",
         "grants",
@@ -27803,24 +27845,66 @@
         "properties": {
           "id": {
             "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "scenarios",
-              "agents",
-              "feishu_bots"
-            ]
-          },
-          "item": {
-            "type": "string",
-            "minLength": 1
           }
         },
         "required": [
-          "id",
-          "kind",
-          "item"
+          "id"
+        ]
+      },
+      "body": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "scenarios"
+              },
+              "item": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "kind",
+              "item"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "agents"
+              },
+              "item": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "item"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "feishu_bots"
+              },
+              "item": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "item"
+            ]
+          }
         ]
       },
       "response": {

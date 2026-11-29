@@ -1,4 +1,5 @@
 import {
+	grantLimitMessage,
 	SESSION_SEQ_MAX,
 	type SessionDetailResponse,
 	type SessionView,
@@ -248,6 +249,7 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 		params: { id: string; kind: GrantChange["kind"]; item: string },
 		add: boolean,
 	) => {
+		// 一项在请求体里（名字可以是 `.`、`..`，放进路径会被客户端整理掉），类别和格式已经过契约的校验（场景是 UUID）。
 		const actor = actorOf(request);
 		const row = await sessions.find(params.id);
 		if (!row) return sessionNotFound(reply);
@@ -263,6 +265,9 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 			if (result === "ended") {
 				return sendError(reply, 409, "session_ended", "这个会话已经结束，勾选不能再改");
 			}
+			if (result === "limit") {
+				return sendError(reply, 400, "grant_limit", grantLimitMessage(params.kind));
+			}
 		} catch (error) {
 			if (error instanceof GrantTargetsNotFoundError) return grantsNotFound(reply, error);
 			if (error instanceof SessionNotFoundError) return sessionNotFound(reply);
@@ -270,11 +275,11 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 		}
 		return view((await sessions.find(row.id)) ?? row);
 	};
-	contractRoute(app, sessionsApi.grantAdd, async ({ params }, reply, request) =>
-		changeGrant(request, reply, params, true),
+	contractRoute(app, sessionsApi.grantAdd, async ({ params, body }, reply, request) =>
+		changeGrant(request, reply, { id: params.id, kind: body.kind, item: body.item }, true),
 	);
-	contractRoute(app, sessionsApi.grantRemove, async ({ params }, reply, request) =>
-		changeGrant(request, reply, params, false),
+	contractRoute(app, sessionsApi.grantRemove, async ({ params, body }, reply, request) =>
+		changeGrant(request, reply, { id: params.id, kind: body.kind, item: body.item }, false),
 	);
 
 	contractRoute(app, sessionsApi.stop, async ({ params }, reply) => {

@@ -1,7 +1,14 @@
 // 会话的勾选和场景归属（#495 第 1 部分）：建会话时勾选、发起人改勾选、会话视图里的勾选；会话令牌改场景只限它建的和勾选了的，
 // 删除和归档只限它建的；场景视图里「谁正在改」；场景列表按会话筛选。
 // 真实控制面、真实 PostgreSQL、进程内的假助手服务（建会话要把第一轮交给它）；会话令牌直接写库造（签发在会话的写接口里，不在这里）。
-import type { OrchestrationHeadView, OrchestrationView, SessionView } from "@sfly/schema";
+import { createClient } from "@sfly/client";
+import {
+	grantLimitMessage,
+	type OrchestrationHeadView,
+	type OrchestrationView,
+	SESSION_GRANTS_MAX,
+	type SessionView,
+} from "@sfly/schema";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { GRANTS_CREATOR_ONLY_MESSAGE } from "../src/http/session-routes.js";
@@ -352,19 +359,14 @@ describe("会话的勾选和场景归属", () => {
 		});
 	});
 
-	describe("单项增减（POST /sessions/:id/grants/:kind/:item/add、/remove）", () => {
+	describe("单项增减（POST /sessions/:id/grants/add、/remove，一项在请求体里）", () => {
 		const item = (
 			action: "add" | "remove",
 			sessionId: string,
 			kind: string,
 			value: string,
 			credential = bearer(editorToken),
-		) =>
-			send(
-				"POST",
-				`/sessions/${sessionId}/grants/${kind}/${encodeURIComponent(value)}/${action}`,
-				credential,
-			);
+		) => send("POST", `/sessions/${sessionId}/grants/${action}`, credential, { kind, item: value });
 		const stored = async (sessionId: string) =>
 			(
 				await json<SessionView>(
@@ -434,6 +436,7 @@ describe("会话的勾选和场景归属", () => {
 			// 会话令牌不能改自己的勾选。
 			await json(await item("add", sessionId, "agents", mine.agent, bearer(token)), 403);
 			await json(await item("add", sessionId, "nodes", "x"), 400);
+			await json(await item("add", sessionId, "agents", ""), 400);
 			expect(await stored(sessionId)).toEqual(grants());
 			// 已结束：409，增减都不行。
 			await json(await item("add", sessionId, "agents", mine.agent), 200);
@@ -445,6 +448,83 @@ describe("会话的勾选和场景归属", () => {
 			expect(ended.error.code).toBe("session_ended");
 			await json(await item("add", sessionId, "feishu_bots", mine.bot), 409);
 			expect(await stored(sessionId)).toEqual(grants([], [mine.agent]));
+		});
+
+		it("上限和整份替换同一个：这一类已经 200 项时再加新的一项 400 grant_limit；已勾上的照样幂等成功，去掉照样成功", async () => {
+			const { sessionId } = await sessionWithToken();
+			const names = Array.from({ length: SESSION_GRANTS_MAX + 1 }, (_, i) => `limit-agent-${i}`);
+			await db.query(
+				`insert into agents (name, project_id, info, status, registered_at, last_seen_at)
+				select n, 'default', '{}'::jsonb, 'offline', now(), now() from unnest($1::text[]) n`,
+				[names],
+			);
+			try {
+				const full = names.slice(0, SESSION_GRANTS_MAX);
+				await json(await putGrants(sessionId, grants([], full)), 200);
+				const over = await json<ErrorBody>(
+					await item("add", sessionId, "agents", names[SESSION_GRANTS_MAX] as string),
+					400,
+				);
+				expect(over.error.code).toBe("grant_limit");
+				expect(over.error.message).toBe(grantLimitMessage("agents"));
+				// 整份替换超限时的说明是同一句。
+				const whole = await json<ErrorBody>(await putGrants(sessionId, grants([], names)), 400);
+				expect(JSON.stringify(whole)).toContain(grantLimitMessage("agents"));
+				// 已经勾上的：幂等成功；去掉一项之后又能加新的。
+				await json(await item("add", sessionId, "agents", full[0] as string), 200);
+				await json(await item("remove", sessionId, "agents", full[0] as string), 200);
+				await json(
+					await item("add", sessionId, "agents", names[SESSION_GRANTS_MAX] as string),
+					200,
+				);
+				expect((await stored(sessionId)).agents).toHaveLength(SESSION_GRANTS_MAX);
+			} finally {
+				await db.query("delete from agents where name like 'limit-agent-%'");
+			}
+		});
+
+		it("场景的一项和整份替换同一份校验：不是 UUID 的增减都是 400，不打到数据库", async () => {
+			const { sessionId } = await sessionWithToken();
+			for (const action of ["add", "remove"] as const) {
+				const res = await item(action, sessionId, "scenarios", "not-a-uuid");
+				const body = await json<ErrorBody>(res, 400);
+				expect(body.error.code, action).toBe("invalid_request");
+			}
+			// 格式对、不存在的场景：去掉照样成功（撤销总是做得成）。
+			await json(
+				await item("remove", sessionId, "scenarios", "00000000-0000-4000-8000-00000000abcd"),
+				200,
+			);
+		});
+
+		it("名字是 . 或 .. 的机器人：经官方 API 客户端真实发请求，勾上、去掉都做得成（一项在请求体里，不在路径里）", async () => {
+			const { sessionId } = await sessionWithToken();
+			for (const name of [".", ".."]) {
+				await db.query(
+					`insert into feishu_bots (name, project_id, webhook_url, created_at)
+					values ($1, 'default', 'https://open.feishu.cn/open-apis/bot/v2/hook/z', now())`,
+					[name],
+				);
+			}
+			try {
+				const client = createClient({ baseUrl: cp.httpUrl, token: editorToken });
+				for (const name of [".", ".."]) {
+					const added = await client.sessions.grantAdd({
+						params: { id: sessionId },
+						body: { kind: "feishu_bots", item: name },
+					});
+					expect(added.grants.feishu_bots).toContain(name);
+				}
+				for (const name of [".", ".."]) {
+					await client.sessions.grantRemove({
+						params: { id: sessionId },
+						body: { kind: "feishu_bots", item: name },
+					});
+				}
+				expect((await stored(sessionId)).feishu_bots).toEqual([]);
+			} finally {
+				await db.query("delete from feishu_bots where name in ('.', '..')");
+			}
 		});
 
 		it("会话不存在：404", async () => {

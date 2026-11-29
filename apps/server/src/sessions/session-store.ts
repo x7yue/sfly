@@ -24,6 +24,7 @@ import { LiveStates } from "./live-state.js";
 import {
 	type GrantChange,
 	grantsWith,
+	grantWouldExceedLimit,
 	lockGrantTargets,
 	writeGrantChange,
 	writeGrants,
@@ -1189,13 +1190,18 @@ export class SessionStore {
 	async changeGrant(
 		session: Pick<SessionRow, "id" | "projectId">,
 		change: GrantChange,
-	): Promise<"changed" | "ended"> {
+	): Promise<"changed" | "ended" | "limit"> {
 		return this.deps.db.transaction(async (tx) => {
 			if (change.add) {
 				await lockGrantTargets(tx, session.projectId, grantsWith(change.kind, change.item));
 			}
 			const locked = await lockSession(tx, session.id);
 			if (locked.status === "ended") return "ended" as const;
+			// 上限是每个会话每一类最多 SESSION_GRANTS_MAX 项（和整份替换的请求体校验同一个数）：在会话锁里数已存的条数，
+			// 已经勾上的这一项照样幂等成功，去掉总是成功。
+			if (change.add && (await grantWouldExceedLimit(tx, locked.id, change))) {
+				return "limit" as const;
+			}
 			await writeGrantChange(tx, locked, change);
 			return "changed" as const;
 		});
