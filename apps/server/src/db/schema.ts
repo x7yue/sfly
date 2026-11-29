@@ -5,11 +5,13 @@ import {
 	type ActionResult,
 	type ActionSummaryView,
 	type AgentUpdateState,
+	type ApprovableKind,
 	type CurrentAction,
 	type FocusItemInput,
 	keepRemovedNodeConfig,
 	ON_AGENT_STATUSES,
 	type PackageMetadata,
+	type PendingOperationStatus,
 	type RunNotificationTrigger,
 	type SessionStatus,
 	StoredOrchestrationDocument,
@@ -1345,6 +1347,71 @@ export const platformAdminActions = pgTable(
 		check(
 			"platform_admin_actions_member_role",
 			sql`${t.memberRole} in ('read_only', 'editor', 'project_admin')`,
+		),
+	],
+);
+
+/**
+ * 待批准的操作（#496，ADR 0029「助手会话」）：会话令牌越权、可以批准的写请求，存成一条等人批准；批准后控制面以批准人的身份把原请求
+ * 重新走一遍同一条路由（`src/pending-operations/`），结果记在这里。状态只往前走（`pending → executing → succeeded | failed`，
+ * `pending → rejected | expired | void`），每次转移都是带「前一个状态」条件的更新，两个人同时批准只有一个生效。
+ * 同一个会话里待批准的请求不重复（`request_hash` 的部分唯一索引）；每个会话待批准的不超过 `PENDING_OPERATIONS_PER_SESSION` 条。
+ */
+export const pendingOperations = pgTable(
+	"pending_operations",
+	{
+		id: uuid("id").primaryKey(),
+		projectId: text("project_id")
+			.$type<ProjectId>()
+			.notNull()
+			.references(() => projects.id),
+		sessionId: uuid("session_id").notNull(),
+		/** 发起人：会话的发起人（会话令牌的用户）。 */
+		requestedByUserId: uuid("requested_by_user_id")
+			.notNull()
+			.references(() => users.id),
+		/** 可以批准的哪一种（`APPROVABLE_KINDS`）。 */
+		kind: text("kind").$type<ApprovableKind>().notNull(),
+		/** 原请求：方法、实际的路径（含查询参数）、JSON 请求体（没有请求体为空）。 */
+		method: text("method").notNull(),
+		path: text("path").notNull(),
+		body: jsonb("body"),
+		/** 接口的路径模板（`POST /orchestrations/:id/versions`）和路径参数：批准执行的票据只认这个接口和这些参数。 */
+		route: text("route").notNull(),
+		params: jsonb("params").$type<Record<string, string>>().notNull(),
+		/** 方法、路径和请求体的哈希：同一个会话重复提交完全相同的请求认出来；执行前再核对一次。 */
+		requestHash: text("request_hash").notNull(),
+		/** 为什么越权（访问检查当时的说法）。 */
+		reason: text("reason").notNull(),
+		status: text("status").$type<PendingOperationStatus>().notNull(),
+		createdAt: timestamptz("created_at").notNull(),
+		/** 批准或拒绝的人；会话结束、作废的为空。 */
+		decidedByUserId: uuid("decided_by_user_id").references(() => users.id),
+		decidedAt: timestamptz("decided_at"),
+		/** 执行的结果：原请求的状态码和响应（JSON；不是 JSON 的存成字符串）。 */
+		resultStatus: integer("result_status"),
+		resultBody: jsonb("result_body"),
+		/** 失败、作废、失效的原因。 */
+		outcome: text("outcome"),
+	},
+	(t) => [
+		foreignKey({
+			name: "pending_operations_session_fk",
+			columns: [t.sessionId, t.projectId],
+			foreignColumns: [sessions.id, sessions.projectId],
+		}).onDelete("cascade"),
+		uniqueIndex("pending_operations_same_request")
+			.on(t.sessionId, t.requestHash)
+			.where(sql`${t.status} = 'pending'`),
+		index("pending_operations_session").on(t.sessionId, t.createdAt),
+		index("pending_operations_project").on(t.projectId, t.createdAt),
+		check(
+			"pending_operations_kind",
+			sql`${t.kind} in ('scenario', 'cancel_run', 'agent', 'publish')`,
+		),
+		check(
+			"pending_operations_status",
+			sql`${t.status} in ('pending', 'executing', 'succeeded', 'failed', 'rejected', 'expired', 'void')`,
 		),
 	],
 );

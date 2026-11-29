@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Timestamp } from "./http/contract.js";
+import { APPROVABLE_KINDS, PENDING_OPERATION_STATUSES } from "./pending-operations.js";
 
 /**
  * 助手会话的类型（GLOSSARY「助手」一节，ADR 0027）：平台的**会话事件**（控制面、助手服务、页面之间唯一的形状，
@@ -229,6 +230,7 @@ export const SESSION_EVENT_TYPES = [
 	"notice",
 	"turn_end",
 	"platform",
+	"operation",
 	"session_ended",
 	"snapshot",
 ] as const;
@@ -244,6 +246,7 @@ export const PERSISTED_SESSION_EVENT_TYPES = [
 	"notice",
 	"turn_end",
 	"platform",
+	"operation",
 	"session_ended",
 ] as const satisfies readonly SessionEventType[];
 export type PersistedSessionEventType = (typeof PERSISTED_SESSION_EVENT_TYPES)[number];
@@ -507,6 +510,25 @@ export const PlatformEvent = z.discriminatedUnion("kind", [
 	PlatformRunEvent,
 ]);
 
+/**
+ * 这个会话的一条待批准的操作新建了，或者状态变了（#496）：越权的请求存成了操作（`pending`），被批准之后执行完（`succeeded` /
+ * `failed`），被拒绝、作废。助手据此继续。控制面产生。持久。
+ */
+export const OperationEvent = z.object({
+	type: z.literal("operation"),
+	turn: z.int().min(1),
+	operation_id: z.uuid(),
+	kind: z.enum(APPROVABLE_KINDS),
+	status: z.enum(PENDING_OPERATION_STATUSES),
+	/** 原请求的方法和路径。 */
+	method: z.string(),
+	path: z.string(),
+	/** 执行的结果的状态码；没执行的为 null。 */
+	result_status: z.number().int().nullable(),
+	/** 失败、作废的原因；其余为 null。 */
+	outcome: z.string().nullable(),
+});
+
 /** 会话结束，`by` 是结束它的人的名字。控制面产生。持久。#544 起。 */
 export const SessionEndedEvent = z.object({
 	type: z.literal("session_ended"),
@@ -570,6 +592,7 @@ export const SessionEventBody = z.discriminatedUnion("type", [
 	NoticeEvent,
 	TurnEndEvent,
 	PlatformEvent,
+	OperationEvent,
 	SessionEndedEvent,
 	SnapshotEvent,
 ]);
@@ -610,6 +633,7 @@ export const sessionEventSchemas = {
 	notice: noticeObject.extend(persisted).superRefine(checkNoticeMessageId),
 	turn_end: TurnEndEvent.extend(persisted),
 	platform: PlatformEventItem,
+	operation: OperationEvent.extend(persisted),
 	session_ended: SessionEndedEvent.extend(persisted),
 	snapshot: SnapshotEvent,
 } as const satisfies Record<SessionEventType, z.ZodType>;
@@ -624,6 +648,7 @@ export const PersistedSessionEvent = z.discriminatedUnion("type", [
 	sessionEventSchemas.notice,
 	sessionEventSchemas.turn_end,
 	sessionEventSchemas.platform,
+	sessionEventSchemas.operation,
 	sessionEventSchemas.session_ended,
 ]);
 export type PersistedSessionEvent = z.infer<typeof PersistedSessionEvent>;
@@ -646,6 +671,7 @@ export const SessionEvent = z.discriminatedUnion("type", [
 	sessionEventSchemas.notice,
 	sessionEventSchemas.turn_end,
 	sessionEventSchemas.platform,
+	sessionEventSchemas.operation,
 	sessionEventSchemas.session_ended,
 	sessionEventSchemas.snapshot,
 ]);

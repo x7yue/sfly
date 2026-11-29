@@ -390,6 +390,8 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 				}
 				const others: Record<string, string> = {
 					presetId: ids.preset,
+					// 待批准的操作（#496）：没有这一条，读到 404。
+					operation: "00000000-0000-4000-8000-000000000000",
 					number: "1",
 					a: "1",
 					b: "1",
@@ -768,6 +770,9 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			"POST /projects/:project/dev-agents":
 				"注册开发 Agent：名字由控制面生成，凭据另见 agent-credentials-http.test.ts",
 			"DELETE /projects/:project/dev-agents/:name": "同上",
+			"POST /sessions/:id/operations/:operation/approve":
+				"批准待批准的操作：重放的是存下的原请求（这里的写接口各自被请求过），响应是操作，另见 pending-operations.test.ts",
+			"POST /sessions/:id/operations/:operation/reject": "拒绝：不执行，响应是操作",
 			"PUT /sessions/:id/grants":
 				"改会话的勾选：请求体只有场景 ID、Agent 和机器人的名字，响应里的场景只带名字，不带场景文档和参数，另见 session-grants.test.ts",
 			"POST /sessions/:id/grants/add":

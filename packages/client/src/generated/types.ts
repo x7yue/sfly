@@ -1875,6 +1875,42 @@ export interface ParamDeclarationInput {
  */
 export type ParamType = "string" | "number" | "boolean" | "json";
 
+/**
+ * 可能产生待批准操作的接口的 202 响应：操作，以及「等人批准」的说明。会话令牌的请求越权、可以批准时就是它；同一个会话重复提交
+ * 完全相同的请求，返回同一条操作。
+ */
+export interface PendingOperationAccepted {
+	pending_operation: PendingOperationView;
+	message: string;
+}
+
+/** 一条待批准的操作。请求体不在这里（可能很大、可能是上传的归档）：控制台和命令行看方法、路径和种类。 */
+export interface PendingOperationView {
+	id: string;
+	project: string;
+	session_id: string;
+	kind: "scenario" | "cancel_run" | "agent" | "publish";
+	/** 原请求的方法和路径（实际的路径，不是模板）。 */
+	method: string;
+	path: string;
+	/** 为什么越权（访问检查或触发准入当时的说法）。 */
+	reason: string;
+	status: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
+	/** 发起人（会话的发起人）的显示名。 */
+	requested_by: string;
+	created_at: Timestamp;
+	/** 批准或拒绝的人（显示名）和时间；还没有人处理时为 null。会话结束、作废的没有人。 */
+	decided_by: string | null;
+	decided_at: Timestamp | null;
+	/** 执行的结果：原请求的状态码和响应（JSON）；没执行的为 null。 */
+	result: {
+		status: number;
+		body: unknown;
+	} | null;
+	/** 失败、作废、失效的原因（给人看的一句话）；其余为 null。 */
+	outcome: string | null;
+}
+
 /** 一个持久的会话事件：`PERSISTED_SESSION_EVENT_TYPES` 里的类型，带 `seq` 和 `at`（历史接口返回它）。 */
 export type PersistedSessionEvent = {
 	type: "user_message";
@@ -1975,6 +2011,21 @@ export type PersistedSessionEvent = {
 	scenario_name: string;
 	/** 这次运行不解析 secret 参数（会话没勾选「联调时可以使用项目密钥」，#497）；成果栏据此标出哪些运行用了密钥。#497 之前的记录没有。 */
 	secrets_withheld?: boolean;
+	seq: number;
+	at: Timestamp;
+} | {
+	type: "operation";
+	turn: number;
+	operation_id: string;
+	kind: "scenario" | "cancel_run" | "agent" | "publish";
+	status: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
+	/** 原请求的方法和路径。 */
+	method: string;
+	path: string;
+	/** 执行的结果的状态码；没执行的为 null。 */
+	result_status: number | null;
+	/** 失败、作废的原因；其余为 null。 */
+	outcome: string | null;
 	seq: number;
 	at: Timestamp;
 } | {

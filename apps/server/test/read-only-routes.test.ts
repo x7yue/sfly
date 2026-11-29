@@ -13,6 +13,7 @@
 // 没有用「只有 SELECT 权限的数据库角色」：控制面启动时要迁移，运行时后台有周期扫描和清理，用只读角色它起不来、
 // 也没法区分是哪个请求出的错；请求前后比较的办法不改控制面，还看得见「写回同样的值」「取了序列号」和「写了文件」。
 // 覆盖范围和做不到的见 PR 说明。
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -101,6 +102,8 @@ interface Seeded {
 	fixtures: Record<FixtureKey, Fixture>;
 	/** 有每种持久事件的会话。 */
 	sessionId: string;
+	/** 这个会话的一条待批准的操作（#496）。 */
+	operationId: string;
 	presetId: string;
 	botName: string;
 	docSlug: string;
@@ -499,6 +502,7 @@ function sampleParam(def: RouteDef, name: string, s: Seeded, fixture?: Fixture):
 			session: s.sessionId,
 		}[kind as string],
 		presetId: s.presetId,
+		operation: s.operationId,
 		number: "1",
 		a: "1",
 		b: String(fixture?.latestVersion ?? 1),
@@ -962,6 +966,22 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 	// 会话：有每种持久事件，上一轮结束了；再来一个在做的、一个空闲没有事件的（列表里状态不同的几种）。
 	const sessionId = await seedSession(cp.database.url, { events: persistedBodies() });
 	await seedSession(cp.database.url, { title: "没有事件的会话", status: "idle" });
+	// 这个会话的一条待批准的操作（#496），已经批准、执行完：列表和单条都有内容（直接写库：产品里要会话令牌越权再有人批准）。
+	const operationId = randomUUID();
+	const db = new pg.Client({ connectionString: cp.database.url });
+	await db.connect();
+	try {
+		await db.query(
+			`insert into pending_operations (id, project_id, session_id, requested_by_user_id, kind, method, path, body, route,
+				params, request_hash, reason, status, created_at, decided_by_user_id, decided_at, result_status, result_body)
+			select $1, s.project_id, s.id, u.id, 'scenario', 'PATCH', '/orchestrations/x', '{"description": "改"}',
+				'PATCH /orchestrations/:id', '{"id": "x"}', 'h', '没勾选', 'succeeded', now(), u.id, now(), 200, '{}'
+			from sessions s, (select id from users order by created_at limit 1) u where s.id = $2`,
+			[operationId, sessionId],
+		);
+	} finally {
+		await db.end();
+	}
 	// 这个会话的一个会话构建（#795）：会话构建的列表非空。
 	const build = `1.0.0+${sessionBuildTag(sessionId)}.1`;
 	const registered = await cp.fetch(
@@ -1026,6 +1046,7 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 				diffed: await fixture(diffed),
 			},
 			sessionId,
+			operationId,
 			presetId: preset.id,
 			botName: bot.name,
 			docSlug: docs.pages[0]?.slug as string,

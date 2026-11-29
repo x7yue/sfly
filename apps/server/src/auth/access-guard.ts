@@ -5,7 +5,8 @@
 // HTTP 请求和不带凭据的走同一套（共享令牌不对应任何一台 Agent，也不是人）。过渡窗口里只放行以旧方式连接的 Agent 还要用的三条通道
 // （{@link LEGACY_AGENT_ROUTES}，判断在 {@link LegacyAgentAccess}）。带了凭据就一定检查：库里没有的、过期的、吊销的、用户停用的，
 // 一律 401。一处例外：吊销自己的凭据的三个接口，停用的用户的登录和个人令牌也认（{@link REVOKE_OWN_ROUTES}，#578），只能用来吊销自己的凭据。
-import { type RouteDef, TOKEN_PREFIXES } from "@sfly/schema";
+import { randomBytes } from "node:crypto";
+import { type ApprovableKind, type RouteDef, TOKEN_PREFIXES } from "@sfly/schema";
 import type { Clock } from "../clock.js";
 import type { ProjectRole } from "../db/schema.js";
 import {
@@ -65,7 +66,14 @@ export interface LegacyAgentAccess {
 export const LOGIN_COOKIE = "sfly_login";
 
 /** 凭据是什么种类（ADR 0029「凭据」）：登录 Cookie、个人令牌、项目令牌、会话令牌，以及 Agent 凭据、任务凭据。 */
-export type CredentialKind = "login" | "personal" | "project" | "session" | "agent" | "task";
+export type CredentialKind =
+	| "login"
+	| "personal"
+	| "project"
+	| "session"
+	| "agent"
+	| "task"
+	| "approval";
 
 /** 通过检查的凭据：谁、在哪个项目、有哪些范围。处理函数据此记下是谁做的，不再自己读请求头。 */
 export interface Access {
@@ -111,11 +119,23 @@ export type AccessResult =
 			code: string;
 			message: string;
 			setCookie?: string;
+			/**
+			 * 会话令牌越权、但可以批准（#496）：请求不拒绝，存成一条待批准的操作（`message` 是越权的原因）。`access` 是会话令牌的身份
+			 * （发起人此刻有这项权限才给）。只有声明了 `approvable` 的接口会带它。
+			 */
+			approvable?: { kind: ApprovableKind; access: Access };
 	  };
 
 /** 一个请求里和检查有关的部分。 */
 export interface AccessRequest {
-	route: Pick<RouteDef, "method" | "path" | "effect" | "resource" | "creates" | "removes">;
+	route: Pick<RouteDef, "method" | "path" | "effect" | "resource" | "creates" | "removes"> & {
+		approvable?: ApprovableKind | undefined;
+	};
+	/**
+	 * 批准执行的票据（#496）：待批准的操作被批准之后，控制面在进程内重放原请求时带上（{@link AccessGuard.issueApproval} 造的）。
+	 * 外面的请求带来的认不出，401。
+	 */
+	approval?: string | undefined;
 	/** 路径参数（解析前的字符串）。 */
 	params: Record<string, string | undefined>;
 	/** 查询参数（解析前）：项目写在查询参数里的接口（过渡，#565）要看它。 */
@@ -159,6 +179,20 @@ const denied = (status: 400 | 401 | 403 | 404, code: string, message: string): A
 	message,
 });
 const notFound = () => denied(404, "not_found", ACCESS_NOT_FOUND_MESSAGE);
+
+/**
+ * 会话令牌越权、属于可以批准的一种（#496）：接口声明了这一种（`approvable`）时，拒绝里带上「可以批准」和会话令牌的身份，
+ * 契约路由把请求存成待批准的操作（202）；没声明的照旧 403。说明是越权的原因。
+ */
+const approvable = (
+	route: AccessRequest["route"],
+	kind: ApprovableKind,
+	access: Access,
+	message: string,
+): AccessResult =>
+	route.approvable === kind
+		? { ok: false, status: 403, code: "forbidden", message, approvable: { kind, access } }
+		: denied(403, "forbidden", message);
 
 /**
  * 公共项目只有平台管理员能写（ADR 0029：平台维护的节点包放在公共项目）。项目管理员、项目令牌、会话令牌、Agent 凭据、
@@ -211,7 +245,8 @@ const MALFORMED_AUTHORIZATION_MESSAGE =
 /** 解析出的凭据：有用户的（登录、个人令牌、会话令牌）、项目令牌、Agent 凭据、任务凭据；共享令牌单独一种。 */
 type Principal =
 	| {
-			kind: "login" | "personal" | "session";
+			/** `approval`：批准执行（#496），用户是批准人，`sessionId` 是操作所在的会话，没有令牌的范围和限定（`limit` 是操作的项目）。 */
+			kind: "login" | "personal" | "session" | "approval";
 			user: StoredUser;
 			/** 登录的 ID（`logins.id`）；令牌没有。 */
 			loginId: string | null;
@@ -245,7 +280,29 @@ interface Resolved {
 	clear?: boolean;
 }
 
+/**
+ * 批准执行的票据（#496）：一条待批准的操作被批准之后，控制面以批准人的身份把原请求在进程内重新走一遍（Fastify 的 `inject`）时用的
+ * 凭据。只在进程内由 {@link AccessGuard.issueApproval} 造出、放在内存里：随机 256 位、只能用一次、只认造它时说好的那个接口和路径参数，
+ * 不进库、不发给任何人；外面的请求带来的票据认不出（401）。批准人此刻的角色在检查时照常读库（批准到执行之间被降级、移出的，
+ * 按新的权限）。
+ */
+export interface ApprovalGrant {
+	/** 批准人（执行之前刚从库里读的：被停用的不会走到这里）。 */
+	user: StoredUser;
+	/** 操作所在的会话和项目：记录里「经」记会话。 */
+	sessionId: string;
+	project: ProjectId;
+	/** 「经」记的名字：会话的说法（和会话令牌的令牌名一样）。 */
+	tokenName: string;
+	/** 只认这一个接口（`方法 路径模板`）和这些路径参数。 */
+	route: string;
+	params: Readonly<Record<string, string>>;
+}
+
 export class AccessGuard {
+	/** 还没用掉的批准执行票据（{@link issueApproval}）：票据 → 说好的身份和接口。 */
+	readonly #approvals = new Map<string, ApprovalGrant>();
+
 	constructor(
 		private readonly deps: {
 			store: AccessStore;
@@ -278,6 +335,7 @@ export class AccessGuard {
 		if (locator === undefined) {
 			throw new Error(`${routeKey(request.route)} 认不出项目从哪里得出（启动时应该已经拒绝）`);
 		}
+		if (request.approval !== undefined) return this.#checkApproval(request, locator);
 		// 不属于项目的接口不需要凭据，带了也不看（过期的 Cookie 不该让健康检查和下载安装脚本失败）。
 		if (locator.from === "none") return { ok: true, access: null };
 		// 写错了写法的令牌：401 并说明正确的写法（登录、初始化、状态、登出本来就不看凭据，照旧）。
@@ -305,6 +363,58 @@ export class AccessGuard {
 		const resolved = await this.#resolve(presented);
 		const result = await this.#decide(resolved, request, locator, named, publicWrite);
 		return withCookie(result, resolved, request, this.#idleMs);
+	}
+
+	/**
+	 * 造一张批准执行的票据（#496，{@link ApprovalGrant}）：控制面重放原请求时放进请求里（`x-sfly-approval` 请求头），检查时用掉。
+	 * 没用掉的（重放没走到访问检查）调用方用完之后 {@link revokeApproval}。
+	 */
+	issueApproval(grant: ApprovalGrant): string {
+		const ticket = randomBytes(32).toString("base64url");
+		this.#approvals.set(ticket, grant);
+		return ticket;
+	}
+
+	/** 去掉一张还没用掉的票据（重放结束了，不管用没用）。 */
+	revokeApproval(ticket: string): void {
+		this.#approvals.delete(ticket);
+	}
+
+	/**
+	 * 带着批准执行票据的请求：票据认得出、没用过、接口和路径参数和说好的一样，才以批准人的身份往下查（范围按批准人此刻在项目里的
+	 * 角色，和他自己发这个请求一样）；否则 401，不看别的凭据。票据查过就作废，不论结果。
+	 */
+	async #checkApproval(request: AccessRequest, locator: ProjectLocator): Promise<AccessResult> {
+		const grant = this.#approvals.get(request.approval ?? "");
+		if (grant === undefined) return denied(401, "unauthorized", "批准执行的凭据无效");
+		this.#approvals.delete(request.approval ?? "");
+		const sameParams =
+			Object.keys(grant.params).length ===
+				Object.values(request.params).filter((v) => v !== undefined).length &&
+			Object.entries(grant.params).every(([key, value]) => request.params[key] === value);
+		if (grant.route !== routeKey(request.route) || !sameParams || locator.from === "none") {
+			return denied(401, "unauthorized", "批准执行的凭据无效");
+		}
+		if (locator.from === "account") return denied(401, "unauthorized", "批准执行的凭据无效");
+		const principal: Principal = {
+			kind: "approval",
+			user: grant.user,
+			loginId: null,
+			tokenId: null,
+			tokenName: grant.tokenName,
+			sessionId: grant.sessionId,
+			granted: undefined,
+			limit: grant.project,
+		};
+		const named =
+			locator.from === "path" ? parseProjectId(request.params[locator.param] ?? "") : undefined;
+		return this.#decide(
+			{ principal },
+			request,
+			locator,
+			named,
+			writesPublicProject(named, request.route),
+		);
 	}
 
 	async #decide(
@@ -715,7 +825,9 @@ export class AccessGuard {
 						: principal.tokenName,
 			loginId: principal.kind === "login" ? principal.loginId : null,
 			tokenId: principal.kind === "login" ? null : principal.tokenId,
-			sessionId: principal.kind === "session" ? principal.sessionId : null,
+			// 批准执行（#496）也记会话：由此产生的记录「经」记会话，成果清单按它列。
+			sessionId:
+				principal.kind === "session" || principal.kind === "approval" ? principal.sessionId : null,
 			adminActionId: null,
 			project,
 			role,
@@ -812,9 +924,11 @@ export class AccessGuard {
 				const owned = await scenario();
 				if (owned === undefined) return notFound();
 				if (owned.session !== principal.sessionId && !owned.granted) {
-					return denied(
-						403,
-						"forbidden",
+					// 可以批准（#496）：发起人此刻有「编辑」（上面的范围检查已经是令牌和他的角色的交集），存成待批准的操作。
+					return approvable(
+						route,
+						"scenario",
+						access,
 						"会话令牌只能改它自己建的和勾选了的场景：请在会话页勾选这个场景",
 					);
 				}

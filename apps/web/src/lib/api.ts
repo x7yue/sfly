@@ -4,6 +4,8 @@ import {
 	type EndpointDef,
 	type EndpointInput,
 	type EndpointResponse,
+	isPendingOperation,
+	type PendingOperationAccepted,
 	queryKey,
 	type RouteDef,
 } from "@sfly/schema";
@@ -50,12 +52,20 @@ export const apiClient = createClient({
 const routeInput = (input: unknown) => input as RouteInput | undefined;
 
 /** 按契约调用接口（约定见 packages/schema/src/http/contract.ts）。 */
-export function callApi<E extends EndpointDef>(
+export async function callApi<E extends EndpointDef>(
 	def: E,
 	...[input]: InputArgs<E>
-): Promise<EndpointResponse<E>> {
-	return send(def, input);
+): Promise<Settled<EndpointResponse<E>>> {
+	const response = await send(def, input);
+	// 202 的待批准操作（#496）只发给会话令牌的越权请求：控制台用登录，不会收到；真收到了就当作出错，不当成原来的响应。
+	if (isPendingOperation(response)) {
+		throw new Error(`请求变成了待批准的操作，等人批准：${response.pending_operation.id}`);
+	}
+	return response as Settled<EndpointResponse<E>>;
 }
+
+/** 去掉 202 待批准操作的响应（#496）：控制台不会收到它，见 {@link callApi}。 */
+export type Settled<T> = Exclude<T, PendingOperationAccepted>;
 
 /** 没有 params / query / body 的接口不需要传第二个参数。 */
 export type InputArgs<E extends RouteDef> = keyof EndpointInput<E> extends never

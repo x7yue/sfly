@@ -36,6 +36,7 @@ import type { TaskMetrics } from "../metrics/task-metrics.js";
 import type { OrchestrationStore } from "../orchestrations/orchestration-store.js";
 import type { PackageRepository } from "../packages/package-repository.js";
 import type { StdIndex } from "../packages/std-index.js";
+import { PendingOperations } from "../pending-operations/pending-operations.js";
 import type { PresetStore } from "../presets/preset-store.js";
 import { ProjectMembership } from "../projects/project-members.js";
 import type { ProjectWorkbench } from "../projects/project-workbench.js";
@@ -69,6 +70,7 @@ import { registerMetricRoutes } from "./metric-routes.js";
 import { registerMovedRoutes } from "./moved-routes.js";
 import { registerOrchestrationRoutes } from "./orchestration-routes.js";
 import { registerPackageRoutes } from "./packages-routes.js";
+import { registerPendingOperationRoutes } from "./pending-operation-routes.js";
 import { registerPresetRoutes } from "./preset-routes.js";
 import { registerProjectRoutes } from "./project-routes.js";
 import { registerProjectWorkbenchRoutes } from "./project-workbench-routes.js";
@@ -271,11 +273,11 @@ export function buildHttpApi({
 		hub,
 		windowOpen: async () => !(await workbench.credentialRequired()),
 	});
-	installAccessGuard(
-		app,
-		new AccessGuard({ store: accessStore, clock, loginIdleMs, origins, legacy }),
-		{ publicHttps },
-	);
+	const guard = new AccessGuard({ store: accessStore, clock, loginIdleMs, origins, legacy });
+	installAccessGuard(app, guard, { publicHttps });
+	// 待批准的操作（#496）：会话令牌越权、可以批准的请求存成一条，批准后在进程内以批准人的身份重放（路由都注册好之后接上应用）。
+	const pendingOperations = new PendingOperations({ db: database.db, clock, sessions, guard });
+	app.pendingOperations = pendingOperations;
 	// 每个响应都带控制面时间，页面据此修正浏览器时间（ADR 0018）；SSE 另有心跳事件。
 	// 在发出响应时取时间（不是收到请求时），处理耗时不算进页面的误差里。
 	app.addHook("onSend", async (_request, reply) => {
@@ -413,6 +415,7 @@ export function buildHttpApi({
 	registerMetricRoutes(app, { metrics, queries: metricQueries });
 	registerActionRoutes(app, { actions, sse });
 	registerSessionRoutes(app, { db: database.db, sessions, service: sessionService, sse });
+	registerPendingOperationRoutes(app, { operations: pendingOperations });
 	registerArtifactRoutes(app, { artifacts, publicHttpUrl: publicConfig.httpUrl });
 	registerPackageRoutes(app, { packages, orchestrations });
 	registerSessionBuildRoutes(app, { packages, sessions });
@@ -424,5 +427,6 @@ export function buildHttpApi({
 		values: () => ({ SFLY_URL: publicConfig.httpUrl(), SFLY_VERSION: publicConfig.version }),
 	});
 
+	pendingOperations.attach(app);
 	return app;
 }

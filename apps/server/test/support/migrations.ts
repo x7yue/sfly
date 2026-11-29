@@ -145,6 +145,13 @@ const STARTUP_TABLES: StartupStub[] = [
 			"activates_at" timestamptz NOT NULL, "retires_at" timestamptz)`,
 		'drop table "peer_ticket_keys"',
 	),
+	// 待批准的操作（#496）：启动时把上次留在「执行中」的记成失败（`PendingOperations.recover`）。
+	tableStub(
+		"0064_pending_operations",
+		"pending_operations",
+		`CREATE TABLE "pending_operations" ("id" uuid PRIMARY KEY, "status" text NOT NULL, "outcome" text)`,
+		'drop table "pending_operations"',
+	),
 	// 项目密钥（`secrets/vault-key.ts` 判断库里有没有加密过的东西时读它，#503）。
 	tableStub(
 		"0053_project_secrets",

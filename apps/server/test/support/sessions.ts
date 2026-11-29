@@ -87,6 +87,18 @@ export const persistedBodies = (): SessionEventBody[] => [
 		duration_ms: 84_000,
 		usage: USAGE,
 	},
+	// 待批准的操作（#496）：会话令牌越权的保存存成了一条，批准之后执行成功。
+	{
+		type: "operation",
+		turn: 1,
+		operation_id: "5d2c6f0e-8b1a-4f3e-9c7d-2a6b4e8f1c30",
+		kind: "scenario",
+		status: "succeeded",
+		method: "POST",
+		path: "/orchestrations/8a1c/versions",
+		result_status: 201,
+		outcome: null,
+	},
 	{ type: "session_ended", by: "alice" },
 ];
 
