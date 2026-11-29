@@ -16,6 +16,7 @@ import { Route as ShellIndexRouteImport } from './routes/_shell/index'
 import { Route as ShellAgentsRouteImport } from './routes/_shell/agents'
 import { Route as ShellFeishuBotsRouteImport } from './routes/_shell/feishu-bots'
 import { Route as ShellPackagesRouteImport } from './routes/_shell/packages'
+import { Route as ShellSystemRouteImport } from './routes/_shell/system'
 import { Route as OrchestrationsIdRouteImport } from './routes/orchestrations/$id'
 import { Route as RunsIdRouteImport } from './routes/runs/$id'
 import { Route as ShellAccountTokensRouteImport } from './routes/_shell/account/tokens'
@@ -61,6 +62,11 @@ const ShellFeishuBotsRoute = ShellFeishuBotsRouteImport.update({
 const ShellPackagesRoute = ShellPackagesRouteImport.update({
   id: '/packages',
   path: '/packages',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellSystemRoute = ShellSystemRouteImport.update({
+  id: '/system',
+  path: '/system',
   getParentRoute: () => ShellRoute,
 } as any)
 const OrchestrationsIdRoute = OrchestrationsIdRouteImport.update({
@@ -135,6 +141,7 @@ export interface FileRoutesByFullPath {
   '/agents': typeof ShellAgentsRoute
   '/feishu-bots': typeof ShellFeishuBotsRoute
   '/packages': typeof ShellPackagesRoute
+  '/system': typeof ShellSystemRoute
   '/orchestrations/$id': typeof OrchestrationsIdRoute
   '/runs/$id': typeof RunsIdRoute
   '/account/tokens': typeof ShellAccountTokensRoute
@@ -154,6 +161,7 @@ export interface FileRoutesByTo {
   '/agents': typeof ShellAgentsRoute
   '/feishu-bots': typeof ShellFeishuBotsRoute
   '/packages': typeof ShellPackagesRoute
+  '/system': typeof ShellSystemRoute
   '/orchestrations/$id': typeof OrchestrationsIdRoute
   '/runs/$id': typeof RunsIdRoute
   '/': typeof ShellIndexRoute
@@ -176,6 +184,7 @@ export interface FileRoutesById {
   '/_shell/agents': typeof ShellAgentsRoute
   '/_shell/feishu-bots': typeof ShellFeishuBotsRoute
   '/_shell/packages': typeof ShellPackagesRoute
+  '/_shell/system': typeof ShellSystemRoute
   '/orchestrations/$id': typeof OrchestrationsIdRoute
   '/runs/$id': typeof RunsIdRoute
   '/_shell/': typeof ShellIndexRoute
@@ -199,6 +208,7 @@ export interface FileRouteTypes {
     | '/agents'
     | '/feishu-bots'
     | '/packages'
+    | '/system'
     | '/orchestrations/$id'
     | '/runs/$id'
     | '/account/tokens'
@@ -218,6 +228,7 @@ export interface FileRouteTypes {
     | '/agents'
     | '/feishu-bots'
     | '/packages'
+    | '/system'
     | '/orchestrations/$id'
     | '/runs/$id'
     | '/'
@@ -239,6 +250,7 @@ export interface FileRouteTypes {
     | '/_shell/agents'
     | '/_shell/feishu-bots'
     | '/_shell/packages'
+    | '/_shell/system'
     | '/orchestrations/$id'
     | '/runs/$id'
     | '/_shell/'
@@ -311,6 +323,13 @@ declare module '@tanstack/react-router' {
       path: '/packages'
       fullPath: '/packages'
       preLoaderRoute: typeof ShellPackagesRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/system': {
+      id: '/_shell/system'
+      path: '/system'
+      fullPath: '/system'
+      preLoaderRoute: typeof ShellSystemRouteImport
       parentRoute: typeof ShellRoute
     }
     '/orchestrations/$id': {
@@ -404,6 +423,7 @@ interface ShellRouteChildren {
   ShellAgentsRoute: typeof ShellAgentsRoute
   ShellFeishuBotsRoute: typeof ShellFeishuBotsRoute
   ShellPackagesRoute: typeof ShellPackagesRoute
+  ShellSystemRoute: typeof ShellSystemRoute
   ShellIndexRoute: typeof ShellIndexRoute
   ShellAccountTokensRoute: typeof ShellAccountTokensRoute
   ShellDocsPageRoute: typeof ShellDocsPageRoute
@@ -421,6 +441,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellAgentsRoute: ShellAgentsRoute,
   ShellFeishuBotsRoute: ShellFeishuBotsRoute,
   ShellPackagesRoute: ShellPackagesRoute,
+  ShellSystemRoute: ShellSystemRoute,
   ShellIndexRoute: ShellIndexRoute,
   ShellAccountTokensRoute: ShellAccountTokensRoute,
   ShellDocsPageRoute: ShellDocsPageRoute,

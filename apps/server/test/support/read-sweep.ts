@@ -1,0 +1,119 @@
+// 按契约遍历只读接口（#464、#503）：契约里每个声明为只读的 GET 接口读一遍、每个 SSE 接口连一次，响应交给调用方检查。
+// 不自己维护清单：新增的接口自动在里面；路径参数没见过的组合直接报错，要在 {@link fillPath} 里补上取值。
+import { httpContract } from "@sfly/schema";
+import { expect } from "vitest";
+import { eventually } from "./eventually.js";
+import { SseClient } from "./sse-client.js";
+import type { TestControlPlane } from "./test-control-plane.js";
+
+/** 路径参数用的 ID：场景、运行、任务、会话、预设。 */
+export interface SweepIds {
+	scenario: string;
+	run: string;
+	task: string;
+	session: string;
+	preset: string;
+}
+
+/** 路径参数填什么：看路径的前缀和参数名；没见过的组合直接报错，新接口要在这里补上取值。 */
+export const fillPath = (path: string, ids: SweepIds) =>
+	path.replace(/:([A-Za-z]+)|\*$/g, (_, name?: string) => {
+		if (name === undefined) return "x";
+		if (name === "id") {
+			if (path.startsWith("/orchestrations/")) return ids.scenario;
+			if (path.startsWith("/runs/")) return ids.run;
+			if (path.startsWith("/tasks/")) return ids.task;
+			if (path.startsWith("/sessions/")) return ids.session;
+		}
+		const others: Record<string, string> = {
+			presetId: ids.preset,
+			number: "1",
+			a: "1",
+			b: "1",
+			version: "1.0.0",
+			name: "stub",
+			node: "echo",
+			arch: "x86_64",
+			filename: "x",
+			page: "x",
+			skill: "x",
+			file: "x",
+			// 简单索引里的包（PEP 503）；路径里的项目（`/projects/:project/…`，会话的列表在 /projects/:project/sessions）。
+			package: "stub",
+			project: "default",
+		};
+		const found = others[name];
+		if (found === undefined) {
+			throw new Error(
+				`${path} 的路径参数 :${name} 没有取值：到 test/support/read-sweep.ts 的 fillPath 里补上`,
+			);
+		}
+		return found;
+	});
+
+/**
+ * 按契约声明的 effect 遍历（#464）：GET 一定是只读；非 GET 的只读接口（登记在 NON_GET_READS）要请求体，不在这里。
+ * 每个 GET 接口（SSE 除外）读一遍，响应交给 `check`（`what`、响应文本）。`headers` 给了就用它当凭据（不给是测试控制面默认的凭据）。
+ * 返回读到 200 的个数（读不到的是路径随便填的、没有权限的，只验证没有泄露）。
+ */
+export async function sweepReads(
+	cp: TestControlPlane,
+	ids: SweepIds,
+	check: (what: string, text: string) => void,
+	headers?: Record<string, string>,
+): Promise<number> {
+	const reads = httpContract.filter(
+		(def) =>
+			def.effect === "read" && def.method === "GET" && !("kind" in def && def.kind === "stream"),
+	);
+	expect(reads.length).toBeGreaterThan(30);
+	let read = 0;
+	for (const def of reads) {
+		const path = fillPath(def.path, ids);
+		const res = await cp.fetch(path, headers ? { headers } : undefined);
+		check(`GET ${path}`, await res.text());
+		if (res.status === 200) read += 1;
+	}
+	return read;
+}
+
+/**
+ * 契约里的每个 SSE 接口各连一次：连上之后收到的消息交给 `check`（`what`、消息的全部文本）。
+ * 路径随便填、没有权限的接口不是 200（不是 SSE），这里只看连上的；那些响应在 {@link sweepReads} 里查过。返回连上了几个。
+ */
+export async function sweepStreams(
+	cp: TestControlPlane,
+	ids: SweepIds,
+	check: (what: string, text: string) => void,
+	options: {
+		waitFor?: (path: string) => string | undefined;
+		headers?: Record<string, string>;
+	} = {},
+): Promise<number> {
+	const streams = httpContract.filter(
+		(def) => def.effect === "read" && "kind" in def && def.kind === "stream",
+	);
+	// 下限只是防「按契约遍历」遍历到空：在线编辑者的 SSE 删掉之后契约里还有 4 条（运行的状态、运行和任务的日志、任务的动作）。
+	expect(streams.length).toBeGreaterThanOrEqual(4);
+	let opened = 0;
+	for (const def of streams) {
+		const path = fillPath(def.path, ids);
+		const sse = await SseClient.open(cp, path, options.headers).catch(() => undefined);
+		if (!sse) continue;
+		opened += 1;
+		try {
+			// 每条流连上时先发一条控制面时间，运行和任务的流接着发当前状态。
+			await eventually(() => expect(sse.received.length).toBeGreaterThan(0));
+			// 带内容的事件（日志的行、动作、运行视图）在第一条之后才到：要检查这些内容时，等到流里出现 `waitFor` 给出的标记
+			// （节点写出的、已经打码的文字），不能只看到第一条消息就过。
+			const marker = options.waitFor?.(path);
+			if (marker) {
+				await eventually(() => expect(JSON.stringify(sse.received)).toContain(marker));
+			}
+			check(`SSE ${path}`, JSON.stringify(sse.received));
+		} finally {
+			sse.close();
+		}
+	}
+	return opened;
+}

@@ -20,6 +20,11 @@ import { type AssignedTask, FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
 import { createRefPresetOk, listPresets, presetScenario } from "./support/presets.js";
 import {
+	type SweepIds,
+	sweepReads as sweepReadsOf,
+	sweepStreams as sweepStreamsOf,
+} from "./support/read-sweep.js";
+import {
 	DEFAULT_SECRETS,
 	MASK,
 	PARAMS,
@@ -29,77 +34,12 @@ import {
 	SECRET_JSON,
 	type VersionBody,
 } from "./support/secret-default-refs.js";
-import { allForms, BEYOND_I64 } from "./support/secret-forms.js";
+import { allForms } from "./support/secret-forms.js";
+import { WRITE_LEAKS, WRITE_PARAMS, WRITE_VALUES } from "./support/secret-write-values.js";
 import { persistedBodies, seedSession } from "./support/sessions.js";
 import { SseClient } from "./support/sse-client.js";
 import { paramsOf, storedDocument } from "./support/stored-document.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
-
-/**
- * 「节点把 secret 值写成各种写法」的测试用的：四种 secret 参数（字符串、数字、对象——有短叶子、布尔叶子、嵌套、非 ASCII，
- * 多行的字符串）。叶子的挑选：不会碰巧出现在时间戳、ID、固定文案里。
- */
-const WRITE_PARAMS = [
-	{ name: "token", type: "string", secret: true },
-	{ name: "pin", type: "number", secret: true },
-	{ name: "opts", type: "json", secret: true },
-	{ name: "numbers", type: "json", secret: true },
-	{ name: "tiny", type: "json", secret: true },
-	{ name: "pem", type: "string", secret: true },
-];
-const WRITE_VALUES = {
-	token: SECRET,
-	pin: PIN,
-	opts: {
-		env: "test-env-leaf",
-		user: SECRET_JSON,
-		port: 8260413,
-		region: "a",
-		tls: true,
-		zhShort: "好",
-		nested: { list: ["test-leaf-deep", "x"], zh: "口令一二三" },
-	},
-	// 节点（Python）打印数字的写法和控制面写的不一样的两类：小数（0.00001 打印成 1e-05）和超出 64 位的整数。
-	numbers: { rateLeaf: 0.00001, idLeaf: BEYOND_I64, tag: "12" },
-	// 区间 [1e-6, 1e-5) 的小数：控制面写 0.000001，Python 写 1e-06，Agent 写进 task.json 的是 1e-6
-	tiny: { rate: 0.000001, pin: "12", region: "a" },
-	pem: "-----BEGIN TEST KEY-----\ntest-pem-line-one\n-----END TEST KEY-----",
-};
-/** 任何出口的文本里都不能出现的：字符串和数字叶子，PEM 的每一行，非 ASCII 叶子的 `\uXXXX` 写法，整段打印时的短叶子。 */
-const WRITE_LEAKS = [
-	SECRET,
-	String(PIN),
-	SECRET_JSON,
-	"test-env-leaf",
-	"8260413",
-	"test-leaf-deep",
-	"口令一二三",
-	"\\u53e3\\u4ee4\\u4e00\\u4e8c\\u4e09",
-	"BEGIN TEST KEY",
-	"test-pem-line-one",
-	"END TEST KEY",
-	// 整个对象被原样打印时盖在整段里的短叶子：整段没盖住的话，这几处键值对会原样留在输出里（紧凑写法、json.dumps 默认写法、
-	// ensure_ascii 的写法）。
-	'"region": "a"',
-	'"region":"a"',
-	'"tls": true',
-	'"tls":true',
-	'"zhShort": "好"',
-	'"zhShort":"好"',
-	'"zhShort": "\\u597d"',
-	// 数字的两种写法（控制面写的和节点打印的），以及整段里的数字叶子和短叶子 "12"
-	"1e-05",
-	"9.876543210987654e+19",
-	"98765432109876540000",
-	'"rateLeaf": 1e-05',
-	'"idLeaf": 9.876543210987654e+19',
-	'"tag": "12"',
-	// 节点原样打印 task.json 里的文本（serde 的写法：同一个对象里小数在 serde 里的写法和控制面相同，整数是科学计数法）
-	'"idLeaf":9.876543210987654e+19',
-	'"rateLeaf":0.00001',
-	'"tag":"12"',
-	'"rate":1e-6',
-];
 
 describe("场景版本里 secret 参数的默认值（引用项目密钥）", () => {
 	let cp: TestControlPlane;
@@ -338,105 +278,15 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			);
 		});
 
-		/**
-		 * 契约里的每个 SSE 接口各连一次：连上之后收到的消息交给 `check`（`what`、消息的全部文本）。
-		 * 路径随便填的接口返回 404（不是 SSE），这里只看连上的；404 的响应在「所有 GET 接口」里查过。
-		 */
+		/** 契约里的每个 SSE 接口各连一次（`support/read-sweep.ts`），至少连上 3 个。 */
 		const sweepStreams = async (
-			ids: { scenario: string; run: string; task: string; session: string; preset: string },
+			ids: SweepIds,
 			check: (what: string, text: string) => void,
 			options: { waitFor?: (path: string) => string | undefined } = {},
-		) => {
-			const streams = httpContract.filter(
-				(def) => def.effect === "read" && "kind" in def && def.kind === "stream",
-			);
-			// 下限只是防「按契约遍历」遍历到空：在线编辑者的 SSE 删掉之后契约里还有 4 条（运行的状态、运行和任务的日志、任务的动作）。
-			expect(streams.length).toBeGreaterThanOrEqual(4);
-			let opened = 0;
-			for (const def of streams) {
-				const path = fill(def.path, ids);
-				const sse = await SseClient.open(cp, path).catch(() => undefined);
-				if (!sse) continue;
-				opened += 1;
-				try {
-					// 每条流连上时先发一条控制面时间，运行和任务的流接着发当前状态。
-					await eventually(() => expect(sse.received.length).toBeGreaterThan(0));
-					// 带内容的事件（日志的行、动作、运行视图）在第一条之后才到：要检查这些内容时，等到流里出现 `waitFor` 给出的标记
-					// （节点写出的、已经打码的文字），不能只看到第一条消息就过。
-					const marker = options.waitFor?.(path);
-					if (marker) {
-						await eventually(() => expect(JSON.stringify(sse.received)).toContain(marker));
-					}
-					check(`SSE ${path}`, JSON.stringify(sse.received));
-				} finally {
-					sse.close();
-				}
-			}
-			expect(opened).toBeGreaterThanOrEqual(3);
-		};
-
-		/** 路径参数填什么：看路径的前缀和参数名；没见过的组合直接报错，新接口要在这里补上取值。 */
-		const fill = (
-			path: string,
-			ids: { scenario: string; run: string; task: string; session: string; preset: string },
-		) =>
-			path.replace(/:([A-Za-z]+)|\*$/g, (_, name?: string) => {
-				if (name === undefined) return "x";
-				if (name === "id") {
-					if (path.startsWith("/orchestrations/")) return ids.scenario;
-					if (path.startsWith("/runs/")) return ids.run;
-					if (path.startsWith("/tasks/")) return ids.task;
-					if (path.startsWith("/sessions/")) return ids.session;
-				}
-				const others: Record<string, string> = {
-					presetId: ids.preset,
-					number: "1",
-					a: "1",
-					b: "1",
-					version: "1.0.0",
-					name: "stub",
-					node: "echo",
-					arch: "x86_64",
-					filename: "x",
-					page: "x",
-					skill: "x",
-					file: "x",
-					// 简单索引里的包（PEP 503）；路径里的项目（`/projects/:project/…`，会话的列表在 /projects/:project/sessions）。
-					package: "stub",
-					project: "default",
-				};
-				const found = others[name];
-				if (found === undefined) {
-					throw new Error(`${path} 的路径参数 :${name} 没有取值：到「所有 GET 接口」的测试里补上`);
-				}
-				return found;
-			});
-
-		/**
-		 * 按契约声明的 effect 遍历，不自己维护清单（#464）：GET 一定是只读；非 GET 的只读接口（登记在 NON_GET_READS）要请求体，
-		 * 不在这里（下面的写接口用例会要求请求过它们）。每个 GET 接口（SSE 除外）读一遍，响应交给 `check`（`what`、响应文本）。
-		 */
-		const sweepReads = async (
-			ids: { scenario: string; run: string; task: string; session: string; preset: string },
-			check: (what: string, text: string) => void,
-		) => {
-			const reads = httpContract.filter(
-				(def) =>
-					def.effect === "read" &&
-					def.method === "GET" &&
-					!("kind" in def && def.kind === "stream"),
-			);
-			expect(reads.length).toBeGreaterThan(30);
-			let read = 0;
-			for (const def of reads) {
-				const path = fill(def.path, ids);
-				const res = await api.get(path);
-				check(`GET ${path}`, await res.text());
-				if (res.status === 200) read += 1;
-			}
-			// 大部分接口读得到（读不到的是路径随便填的、只验证没有泄露）。
-			expect(read).toBeGreaterThan(20);
-		};
+		) => expect(await sweepStreamsOf(cp, ids, check, options)).toBeGreaterThanOrEqual(3);
+		/** 契约里每个只读的 GET 接口读一遍（`support/read-sweep.ts`）：大部分读得到。 */
+		const sweepReads = async (ids: SweepIds, check: (what: string, text: string) => void) =>
+			expect(await sweepReadsOf(cp, ids, check)).toBeGreaterThan(20);
 
 		it("契约里每个声明为只读的 GET 接口（SSE 除外）：读一遍，响应里都没有原值——新增的出口默认也是打码的", async () => {
 			const id = await scenario();
