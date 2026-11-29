@@ -8,14 +8,8 @@
 //   不带令牌照旧被拒绝。
 // - **名字有没被吊销的 Agent 凭据，就只认凭据**：共享令牌和没有凭据的连接不能再用这个名字（真的那台离线时，冒用它的名字就拿得到
 //   它的任务、入参和任务凭据）；这个名字的凭据全部吊销之后才又接受旧方式（吊销要凭据，是管理员明确的选择）。
-// - **三种情况同一句话**：连接的一方对这个名字所在的项目没有有效凭据时，「还没有登记」「登记在别的项目」「这个名字有 Agent 凭据」
-//   的回应是同一个、同一句话（{@link notRegisteredHere}），不能用 Hello 的回应探别的项目里有没有这个名字、有没有凭据；
-//   **先比项目、后看停用**（别的项目里被停用的，和不存在一样）。
-// - **例外：带着有效 Agent 凭据的调用方看得到具体原因**（#492 的 E）：Hello 带的是这个名字的、没有吊销的 Agent 凭据（它已经证明
-//   自己是管理员为这个项目、这个名字签发的那一台），名字却登记在别的项目里时，说「这个名字已经被另一个项目登记」
-//   （{@link nameRegisteredElsewhere}）。对它这是**唯一可能的**一种拒绝：有效的凭据能登记一个新名字，所以「还没有登记」不会是原因，
-//   没有凭据而来的情况又不在这里；它本来就看得到「连上了」还是「被拒绝了」，说出原因没有多告诉它任何东西。不说另一个项目的名字、
-//   项目标识、占着名字的 Agent 怎么连接的，别的项目里被停用的也是同一句话。凭据无效、吊销、不带凭据、共享令牌的，说法照旧笼统。
+// - **Agent 按项目 + 名字认**（#502）：只看连接的项目里有没有这个名字，别的项目里同名的 Agent 是另一台，不影响这次连接。
+//   「还没有登记」「这个名字有 Agent 凭据」的回应是同一句话（{@link notRegisteredHere}），不能用 Hello 的回应探有没有凭据。
 // 登记工作台之后（#549，`requireAgentCredential` 由 `ProjectWorkbench.credentialRequired` 给，从库里得出）只接受 Agent 凭据：
 // 共享令牌和没有凭据的连接都拒绝；登记之前先要没有还没换成 Agent 凭据的 Agent（{@link agentsNotOnCredentials}，登记在
 // `src/projects/project-workbench.ts`，和连接的登记在同一把锁里）。
@@ -56,28 +50,11 @@ const OWNER_DISABLED =
 const agentDisabled = (name: string) => `Agent「${name}」已被停用：让项目管理员恢复它`;
 
 /**
- * 这个名字不能这样连接，说法不透露原因：还没有登记、登记在别的项目、这个名字有 Agent 凭据而来的是旧方式，都是这一句
- * （连接的一方对这个名字所在的项目没有有效凭据）。#610 对别的项目的 Agent 的口径一样：和没有登记过一样。
+ * 这个名字不能这样连接，说法不透露原因：还没有登记、这个名字有 Agent 凭据而来的是旧方式，都是这一句
+ * （连接的一方对这个项目里的这个名字没有有效凭据）。
  */
 export const notRegisteredHere = (name: string): string =>
 	`Agent「${name}」不能连接：它还没有登记，或者这次带的凭据不能登记它——让项目管理员在这个项目里为这台 Agent 签发 Agent 凭据，并用它连接`;
-
-/**
- * 带着有效 Agent 凭据的调用方，名字登记在别的项目里时的拒绝说明（文件头「例外」）：写明原因和怎么办。名字在整个部署里唯一
- * （ADR 0029 第一步：名字仍然全局唯一，第二步改成项目内唯一之后这条拒绝不再存在，随之删掉），过渡期里以共享令牌或没有凭据连上来的
- * Agent 都登记在默认项目里，所以最常见的情形是：这个名字被一台旧方式连接的 Agent 先占了（见用户文档「安装 Agent」的
- * 「Agent 凭据」一节）。说明里不带占着名字的 Agent 在哪个项目、怎么连接的。
- */
-export const nameRegisteredElsewhere = (name: string): string =>
-	`Agent「${name}」不能连接：这个名字已经被这个部署里另一个项目的 Agent 登记了，一个名字只能属于一个项目。换一个名字：` +
-	"为这台 Agent 用新名字签发 Agent 凭据，把 agent.env 里的 SFLY_AGENT_NAME 和 SFLY_TOKEN 换成新的，再重启 Agent" +
-	"（用户文档「安装 Agent」的「Agent 凭据」一节：名字被占用）";
-
-/** 名字登记在别的项目里时，这次连接（`auth`）该看到哪一句：带 Agent 凭据的看具体原因，别的是笼统的那一句。 */
-export const registeredElsewhere = (name: string, auth: AgentAuth): Refusal =>
-	auth.kind === "agent"
-		? { code: "permission_denied", message: nameRegisteredElsewhere(name) }
-		: { code: "unauthenticated", message: notRegisteredHere(name) };
 
 /**
  * 还没换成 Agent 凭据的 Agent（没有停用的，最近一次连接用的不是 Agent 凭据，或者记下之前连接的）：登记工作台之前必须是空的
@@ -210,26 +187,19 @@ export class AgentAuthenticator {
 	}
 
 	/**
-	 * 这个名字对这次连接的资格（认身份和登记前再确认共用）。**先比项目，后看停用**：
-	 * 1. 名字已经登记在别的项目里：和没有登记过一样（{@link notRegisteredHere}），**带着有效 Agent 凭据的除外**，它看到具体原因
-	 *    （{@link nameRegisteredElsewhere}）；
-	 * 2. 以旧方式连接（共享令牌、没有凭据），而这个项目里这个名字有没被吊销的 Agent 凭据：只认凭据，同一句话
+	 * 这个项目里这个名字对这次连接的资格（认身份和登记前再确认共用；别的项目里的同名 Agent 是另一台，不看，#502）：
+	 * 1. 以旧方式连接（共享令牌、没有凭据），而这个项目里这个名字有没被吊销的 Agent 凭据：只认凭据，同一句话
 	 *    （只看连接的项目里的凭据：别的项目为同一个名字签发的凭据，不能让这个项目里用旧方式连着的那台连不上）；
-	 * 3. 登记在这个项目里、被停用：已被停用；
-	 * 4. 没有凭据的连接，名字还没有登记：同一句话（过渡版本只接受已登记过的名字）。
+	 * 2. 登记在这个项目里、被停用：已被停用；
+	 * 3. 没有凭据的连接，名字还没有登记：同一句话（过渡版本只接受已登记过的名字）。
 	 * 通过返回 undefined。
 	 */
 	async #standing(auth: AgentAuth, name: string, project: ProjectId): Promise<Refusal | undefined> {
 		const { db } = this.deps;
 		const [existing] = await db
-			.select({ projectId: agents.projectId, disabledAt: agents.disabledAt })
+			.select({ disabledAt: agents.disabledAt })
 			.from(agents)
-			.where(eq(agents.name, name));
-		if (existing && existing.projectId !== project) {
-			// 名字全局唯一：别的项目已经登记了这个名字。带着有效 Agent 凭据的（它已经证明属于这个项目）看到具体原因，
-			// 别的连接对这个名字所在的项目没有有效凭据，同一句话。
-			return registeredElsewhere(name, auth);
-		}
+			.where(and(eq(agents.projectId, project), eq(agents.name, name)));
 		if (auth.kind !== "agent") {
 			const [credential] = await db
 				.select({ id: agentCredentials.id })

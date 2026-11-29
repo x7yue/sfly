@@ -400,6 +400,13 @@
       "when": 1795938051563,
       "tag": "0057_task_project",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1795943712634,
+      "tag": "0058_agents_per_project",
+      "breakpoints": true
     }
   ]
 }

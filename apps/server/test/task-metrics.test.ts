@@ -621,9 +621,13 @@ describe("迁移前的指标数据", () => {
 		await writeFile(journalPath, JSON.stringify(journal));
 		const last = join(dir, `${journal.entries.at(-1)?.tag}.sql`);
 		// 先建表、再加列：LATER_COLUMNS 里有加在 LATER_TABLES 的表上的列（feishu_bots.project_id）。
-		const added = LATER_COLUMNS.map(
-			([table, column, type]) => `ALTER TABLE "${table}" ADD COLUMN "${column}" ${type};`,
-		);
+		const added = [
+			...LATER_COLUMNS.map(
+				([table, column, type]) => `ALTER TABLE "${table}" ADD COLUMN "${column}" ${type};`,
+			),
+			// 当前代码按项目 + 名字登记 Agent（#502，`on conflict (project_id, name)`）：给它一个唯一索引，删 project_id 列时跟着删掉。
+			'CREATE UNIQUE INDEX "agents_project_name_stub" ON "agents" ("project_id", "name");',
+		];
 		const created = await Promise.all(
 			LATER_TABLES.map(async ([table, file]) =>
 				(await readFile(join(defaultMigrationsDir, file), "utf8"))

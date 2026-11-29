@@ -1484,9 +1484,7 @@ export class Engine implements AgentSessionHandler {
 			const [running] = await step.tx
 				.select({ n: count() })
 				.from(tasks)
-				// 槽位按名字数：名字还是全局唯一，别的项目里留下的、派给同一个名字的任务（升级前排上的）也占着这台的槽位（#500）。
-				// 主键改成项目 + 名字时（#502 的下一步）改成只数这个项目的。
-				.where(and(eq(tasks.agentName, agent.name), inArray(tasks.status, ON_AGENT)));
+				.where(and(tasksOf(agent), inArray(tasks.status, ON_AGENT)));
 			let free = freeSlots(conn.info.slots, running?.n ?? 0);
 			if (free <= 0) return;
 			const queued = await step.tx

@@ -11,7 +11,7 @@ import {
 	type SessionGrants,
 	type SessionView,
 } from "@sfly/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Actor } from "../actor.js";
 import { agentEndpoint } from "../agents/agent-endpoint.js";
 import type { AgentHub } from "../agents/agent-hub.js";
@@ -378,14 +378,15 @@ export class SessionService {
 			};
 		}
 		const [row] = await db
-			.select({ projectId: agents.projectId, disabledAt: agents.disabledAt })
+			.select({ disabledAt: agents.disabledAt })
 			.from(agents)
-			.where(eq(agents.name, name));
-		if (row && row.projectId !== project) {
+			.where(and(eq(agents.projectId, project), eq(agents.name, name)));
+		// 登记时要求是这个项目里的 Agent：这个项目里没有这个名字，是库里直接改过（别的项目里同名的是另一台，#502）。
+		if (row === undefined) {
 			return {
 				problem: {
 					kind: "workbench_not_set",
-					message: `登记的工作台 ${name} 不属于这个项目：工作台要是这个项目里的 Agent`,
+					message: `登记的工作台 ${name} 不是这个项目里的 Agent：工作台要是这个项目里的 Agent`,
 				},
 			};
 		}

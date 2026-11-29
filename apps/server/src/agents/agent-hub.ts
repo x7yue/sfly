@@ -32,7 +32,7 @@ import { DEFAULT_PROJECT, type ProjectId } from "../projects/project-id.js";
 import type { AsyncQueue } from "../util/async-queue.js";
 import type { Mutex } from "../util/mutex.js";
 import { printInfo } from "../util/output.js";
-import { type AgentAuth, registeredElsewhere } from "./agent-auth.js";
+import type { AgentAuth } from "./agent-auth.js";
 import {
 	type AgentClockReading,
 	CLOCK_OFFSET_THRESHOLD_MS,
@@ -299,8 +299,8 @@ export class AgentHub {
 	/**
 	 * 注册一个新连接：替换同名旧连接，记录为在线。`helloClock` 是 Hello 里的时钟读数（旧版本 Agent 没有），
 	 * `receivedAt` 是收到 Hello 的控制面时间：据此建立这次连接的折算关系并测一次时钟偏差；
-	 * 没有读数时时钟偏差记为未知。第一次连上时 Agent 登记在 `project` 里（ADR 0029）；之后重连只更新信息，
-	 * 不改它所属的项目：名字全局唯一，另一个项目已经登记了这个名字时拒绝这条连接（在锁里核对，见下面），连接记下它的项目。
+	 * 没有读数时时钟偏差记为未知。Agent 按项目 + 名字认（#502）：第一次连上时登记在 `project` 里，之后重连只更新信息；
+	 * 别的项目里同名的 Agent 是另一台，不受影响（不顶掉它的连接，也不改它的登记）。
 	 */
 	attach(
 		project: ProjectId,
@@ -318,17 +318,6 @@ export class AgentHub {
 		return this.deps.mutex.run(async () => {
 			const refusal = await verify?.();
 			if (refusal !== undefined) throw new AgentConnectionRefused(refusal.message, refusal.code);
-			// 连接的项目必须等于这个名字登记的项目（名字全局唯一，登记只在第一次连上时写、之后不改）：认身份时名字还没有登记，
-			// 两个项目的凭据可以同时通过，登记留在先到的那个，后到的在这里被拒绝，连接表里不会有「登记在甲、活着的却是乙的连接」。
-			// 这条不变式在登记表自己这里守着，不靠调用方的 `verify`。
-			const [registered] = await this.deps.db
-				.select({ projectId: agents.projectId })
-				.from(agents)
-				.where(eq(agents.name, name));
-			if (registered !== undefined && registered.projectId !== project) {
-				const refusal = registeredElsewhere(name, auth);
-				throw new AgentConnectionRefused(refusal.message, refusal.code);
-			}
 			const clock = new ConnectionClock(this.deps.clock, helloClock, receivedAt);
 			const conn = new AgentConnection(name, info, outbox, clock, auth, project);
 			const old = this.#connections.get(agentKey(conn.ref));
@@ -358,7 +347,7 @@ export class AgentHub {
 					...clockOffset,
 				})
 				.onConflictDoUpdate({
-					target: agents.name,
+					target: [agents.projectId, agents.name],
 					set: {
 						info,
 						status: "online",

@@ -1232,7 +1232,7 @@ describe("工作台的各种不能用", () => {
 				expect(list.readiness.problems).toEqual([
 					expect.objectContaining({ kind: "workbench_not_set" }),
 				]);
-				expect(list.readiness.problems[0]?.message).toContain("不属于这个项目");
+				expect(list.readiness.problems[0]?.message).toContain("不是这个项目里的 Agent");
 			} finally {
 				await client.end();
 				await agent.disconnect();
