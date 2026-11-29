@@ -311,8 +311,9 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 		},
 	},
 	{
-		area: "助手会话（模型和工具写的话、会话标题、就绪状态、成果里的文件路径、差异和场景名、「经 会话」的标题）",
+		area: "助手会话（模型和工具写的话、会话标题、就绪状态、成果里的文件路径、差异和场景名、「经 会话」的标题、场景页上正在改它的会话的标题）",
 		files: {
+			"editor/EditingSessionsBanner.tsx": { truncate: 1 },
 			"sessions/SessionTimeline.tsx": {
 				wrapped: [
 					"item.by",
