@@ -693,6 +693,23 @@ def _data_size(data: bytes | str | os.PathLike[str]) -> int:
     return os.path.getsize(data)
 
 
+def _artifact_name_problem(name: str, parts: list[str]) -> str | None:
+    """和控制面一样过名字的那张表（#700）：不合格的上传会被控制面拒绝、任务失败，保存时提前说清楚为什么。
+
+    名称不去掉首尾空白，首尾有空白直接拒绝（文件名首尾的空白看不出来）；每一段路径都要有看得见的字符。
+    """
+    from sfly.name_rule import name_problem  # 只在保存产物时用到，不放在导入 sfly 的路径上
+
+    if name.strip() != name:
+        return "产物的名称首尾不能有空白"
+    problem = name_problem("产物的名称", name, require_visible=False)
+    if problem is not None:
+        return problem
+    if any(name_problem("路径", part) is not None for part in parts):
+        return "产物的名称里有一段路径没有看得见的字符"
+    return None
+
+
 def _artifact_parts(name: str) -> list[str]:
     """校验产物名称（与控制面一致），返回路径段。"""
     parts = name.split("/")
@@ -707,6 +724,9 @@ def _artifact_parts(name: str) -> list[str]:
             "产物名称必须是产物目录内的相对路径（用 / 分隔，不含空段、. 或 ..、反斜杠），"
             f"实际为 {name!r}"
         )
+    problem = _artifact_name_problem(name, parts)
+    if problem is not None:
+        raise ValueError(f"{problem}（名称是 {name!r}）")
     return parts
 
 

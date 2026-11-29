@@ -4,6 +4,7 @@ import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { describeNameProblem, escapeUnsafeCharacters, nameProblem } from "@sfly/schema";
 import { and, eq, ne, sum } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import {
@@ -180,7 +181,7 @@ export class ArtifactStore {
 			if (segment === "" || segment === "." || segment === "..")
 				return "name must be a relative path without empty, '.' or '..' segments";
 		}
-		return undefined;
+		return artifactNameProblem(name);
 	}
 
 	/** 每个任务的产物合计上限（字节）：随任务下发给 Agent，上传时按它拒绝。 */
@@ -492,3 +493,21 @@ export class ArtifactStore {
 
 /** 产物的地址：拼和认在 `@sfly/schema` 的同一个模块里（运行监控用它认出输出里的产物引用）。 */
 export { artifactBaseUrl, artifactUrl } from "@sfly/schema";
+
+/**
+ * 产物名称过名字的那张表（#700，和令牌的名称同一个判断；控制台的产物列表显示它，下载时它是文件名）：不能有双向文字的控制字符、零宽空格
+ * 这类看不见的字符，说出第几个字符、哪个码位。名称不去掉首尾空白，首尾有空白直接拒绝（文件名首尾的空白看不出来）；每一段路径都要有
+ * 看得见的字符。库里已有的名称不动，下载时的文件名另做处理（`content-disposition.ts`）。
+ */
+function artifactNameProblem(name: string): string | undefined {
+	if (name.trim() !== name) return `产物的名称「${escapeUnsafeCharacters(name)}」首尾不能有空白`;
+	const problem = nameProblem(name);
+	if (problem !== undefined && problem.kind !== "no_visible") {
+		return `${describeNameProblem("产物的名称", problem)}（名称是「${escapeUnsafeCharacters(name)}」）`;
+	}
+	const blank = name.split("/").find((segment) => nameProblem(segment)?.kind === "no_visible");
+	if (blank !== undefined) {
+		return `产物的名称「${escapeUnsafeCharacters(name)}」里有一段路径没有看得见的字符`;
+	}
+	return undefined;
+}
