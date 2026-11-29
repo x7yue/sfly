@@ -180,8 +180,8 @@ const STARTUP_TABLES: StartupStub[] = [
 		END $$`,
 	},
 	{
-		// 飞书机器人的 Webhook 地址密文：启动时看库里有没有加密过的地址、把明文搬成密文（`feishu/webhook-vault.ts`，#503）。
-		// 有 `feishu_bots` 的目录补一列，更早的目录补一张只有这几列的表。
+		// 飞书机器人的 Webhook 地址密文：启动时看库里有没有加密过的地址、把明文搬成密文（`feishu/webhook-vault.ts`，#503；
+		// 搬的时候读项目和名字）。有 `feishu_bots` 的目录补一列（0032 之前的目录还补上项目这一列），更早的目录补一张只有这几列的表。
 		migration: "0057_feishu_webhook_sealed",
 		stubbed: `select coalesce(obj_description(to_regclass('public.feishu_bots'), 'pg_class') = '${STUB_MARK}'
 			or col_description(to_regclass('public.feishu_bots'),
@@ -189,11 +189,17 @@ const STARTUP_TABLES: StartupStub[] = [
 				= '${STUB_MARK}', false) as stub`,
 		create: `DO $$ BEGIN
 			IF to_regclass('public.feishu_bots') IS NULL THEN
-				CREATE TABLE "feishu_bots" ("name" text PRIMARY KEY, "webhook_url" text, "webhook_sealed" bytea);
+				CREATE TABLE "feishu_bots" ("name" text PRIMARY KEY, "project_id" text NOT NULL DEFAULT 'default',
+					"webhook_url" text, "webhook_sealed" bytea);
 				COMMENT ON TABLE "feishu_bots" IS '${STUB_MARK}';
 			ELSE
 				ALTER TABLE "feishu_bots" ADD COLUMN "webhook_sealed" bytea;
 				COMMENT ON COLUMN "feishu_bots"."webhook_sealed" IS '${STUB_MARK}';
+				IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.feishu_bots')
+					AND attname = 'project_id' AND NOT attisdropped) THEN
+					ALTER TABLE "feishu_bots" ADD COLUMN "project_id" text NOT NULL DEFAULT 'default';
+					COMMENT ON COLUMN "feishu_bots"."project_id" IS '${STUB_MARK}';
+				END IF;
 			END IF;
 		END $$`,
 		drop: `DO $$ BEGIN
@@ -201,6 +207,11 @@ const STARTUP_TABLES: StartupStub[] = [
 				DROP TABLE "feishu_bots";
 			ELSE
 				ALTER TABLE "feishu_bots" DROP COLUMN "webhook_sealed";
+				IF col_description(to_regclass('public.feishu_bots'), (SELECT attnum FROM pg_attribute
+					WHERE attrelid = to_regclass('public.feishu_bots') AND attname = 'project_id' AND NOT attisdropped))
+					= '${STUB_MARK}' THEN
+					ALTER TABLE "feishu_bots" DROP COLUMN "project_id";
+				END IF;
 			END IF;
 		END $$`,
 	},

@@ -163,7 +163,7 @@ export class FeishuBots {
 			.values({
 				name,
 				projectId: project,
-				webhookSealed: sealWebhookUrl(this.deps.key, name, webhookUrl),
+				webhookSealed: sealWebhookUrl(this.deps.key, project, name, webhookUrl),
 				createdAt: this.deps.clock.now(),
 			})
 			.onConflictDoNothing()
@@ -179,7 +179,10 @@ export class FeishuBots {
 	): Promise<FeishuBot | undefined> {
 		const [row] = await this.deps.db
 			.update(feishuBots)
-			.set({ webhookSealed: sealWebhookUrl(this.deps.key, name, webhookUrl), webhookUrl: null })
+			.set({
+				webhookSealed: sealWebhookUrl(this.deps.key, project, name, webhookUrl),
+				webhookUrl: null,
+			})
 			.where(and(eq(feishuBots.projectId, project), eq(feishuBots.name, name)))
 			.returning();
 		return row && toBot(this.deps.key, row);

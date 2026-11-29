@@ -342,7 +342,11 @@ describe("默认项目的列表和按名字定位的接口看不到项目乙的�
 			);
 			await client.query(
 				"insert into feishu_bots (name, project_id, webhook_sealed, created_at) values ('bot-b', $1, $3, $2)",
-				[OTHER, AT, await sealedWebhook(cp.dataDir, "bot-b", "https://open.feishu.cn/hook/b")],
+				[
+					OTHER,
+					AT,
+					await sealedWebhook(cp.dataDir, OTHER, "bot-b", "https://open.feishu.cn/hook/b"),
+				],
 			);
 			await client.query(
 				`insert into node_packages (name, version, project_id, metadata, file_path, sha256, size, published_at)

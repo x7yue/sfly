@@ -36,8 +36,6 @@ describe("按项目找飞书机器人（保存、检查、预检、运行通知�
 	/** 每个跑任务的测试自己的 Agent：别的测试留在 runner 上没取走的任务不会混进来。 */
 	let entries = 0;
 	const entryAgent = () => connect(`entry-${++entries}`);
-	const move = (table: string, name: string, project: string) =>
-		sql.query(`update ${table} set project_id = $2 where name = $1`, [name, project]);
 	const saveWarnings = async (id: string, doc: unknown): Promise<Problem[]> => {
 		const res = await api.post(`/orchestrations/${id}/versions`, {
 			base_version: await api.headVersion(id),
@@ -73,8 +71,11 @@ describe("按项目找飞书机器人（保存、检查、预检、运行通知�
 		}
 		await sql.query("update node_packages set project_id = 'alpha' where name = 'alerts-alpha'");
 		await api.createFeishuBot("ops", feishu.webhookUrl(OWN));
-		await api.createFeishuBot("ops-alpha", feishu.webhookUrl(FOREIGN));
-		await move("feishu_bots", "ops-alpha", "alpha");
+		const alphaBot = await api.post("/projects/alpha/feishu-bots", {
+			name: "ops-alpha",
+			webhook_url: feishu.webhookUrl(FOREIGN),
+		});
+		expect(alphaBot.status, await alphaBot.clone().text()).toBe(201);
 		await connect("runner");
 	});
 	afterAll(async () => {

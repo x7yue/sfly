@@ -89,7 +89,12 @@ describe("会话的勾选和场景归属", () => {
 				[
 					bot,
 					project,
-					await sealedWebhook(cp.dataDir, bot, "https://open.feishu.cn/open-apis/bot/v2/hook/x"),
+					await sealedWebhook(
+						cp.dataDir,
+						project,
+						bot,
+						"https://open.feishu.cn/open-apis/bot/v2/hook/x",
+					),
 				],
 			);
 			return { scenario, agent, bot };
@@ -346,6 +351,7 @@ describe("会话的勾选和场景归属", () => {
 				[
 					await sealedWebhook(
 						cp.dataDir,
+						"default",
 						"bot-gone",
 						"https://open.feishu.cn/open-apis/bot/v2/hook/y",
 					),
