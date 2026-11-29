@@ -10022,12 +10022,10 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
-                          },
-                          "body": {}
+                          }
                         },
                         "required": [
-                          "status",
-                          "body"
+                          "status"
                         ]
                       },
                       {
@@ -12475,12 +12473,10 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
-                          },
-                          "body": {}
+                          }
                         },
                         "required": [
-                          "status",
-                          "body"
+                          "status"
                         ]
                       },
                       {
@@ -14504,12 +14500,10 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
-                          },
-                          "body": {}
+                          }
                         },
                         "required": [
-                          "status",
-                          "body"
+                          "status"
                         ]
                       },
                       {
@@ -15314,12 +15308,10 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
-                          },
-                          "body": {}
+                          }
                         },
                         "required": [
-                          "status",
-                          "body"
+                          "status"
                         ]
                       },
                       {
@@ -16349,12 +16341,10 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
-                          },
-                          "body": {}
+                          }
                         },
                         "required": [
-                          "status",
-                          "body"
+                          "status"
                         ]
                       },
                       {
@@ -17635,12 +17625,10 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
-                        },
-                        "body": {}
+                        }
                       },
                       "required": [
-                        "status",
-                        "body"
+                        "status"
                       ]
                     },
                     {
@@ -17809,12 +17797,10 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
-                        },
-                        "body": {}
+                        }
                       },
                       "required": [
-                        "status",
-                        "body"
+                        "status"
                       ]
                     },
                     {
@@ -17878,7 +17864,9 @@
           },
           "operation": {
             "type": "string",
-            "description": "待批准的操作的 ID。"
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。"
           }
         },
         "required": [
@@ -17971,19 +17959,17 @@
                     "type": "integer",
                     "minimum": -9007199254740991,
                     "maximum": 9007199254740991
-                  },
-                  "body": {}
+                  }
                 },
                 "required": [
-                  "status",
-                  "body"
+                  "status"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "执行的结果：原请求的状态码和响应（JSON）；没执行的为 null。"
+            "description": "执行的结果：原请求的状态码；没执行的为 null。原请求的响应只在批准的响应里返回一次（`PendingOperationDecision`），\n不存：存下的是批准那一刻的打码，之后规则变了也不会再打。要看做成了什么，读原请求作用的资源（场景、预设……）。"
           },
           "outcome": {
             "type": [
@@ -18036,7 +18022,9 @@
           },
           "operation": {
             "type": "string",
-            "description": "待批准的操作的 ID。"
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。"
           }
         },
         "required": [
@@ -18047,125 +18035,134 @@
       "response": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "project": {
-            "type": "string"
-          },
-          "session_id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "scenario",
-              "cancel_run",
-              "agent",
-              "publish"
-            ]
-          },
-          "method": {
-            "type": "string",
-            "description": "原请求的方法和路径（实际的路径，不是模板）。"
-          },
-          "path": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string",
-            "description": "为什么越权（访问检查或触发准入当时的说法）。"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "executing",
-              "succeeded",
-              "failed",
-              "rejected",
-              "expired",
-              "void"
-            ]
-          },
-          "requested_by": {
-            "type": "string",
-            "description": "发起人（会话的发起人）的显示名。"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-          },
-          "decided_by": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "批准或拒绝的人（显示名）和时间；还没有人处理时为 null。会话结束、作废的没有人。"
-          },
-          "decided_at": {
-            "anyOf": [
-              {
+          "pending_operation": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "project": {
+                "type": "string"
+              },
+              "session_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "scenario",
+                  "cancel_run",
+                  "agent",
+                  "publish"
+                ]
+              },
+              "method": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "executing",
+                  "succeeded",
+                  "failed",
+                  "rejected",
+                  "expired",
+                  "void"
+                ]
+              },
+              "requested_by": {
+                "type": "string"
+              },
+              "created_at": {
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
               },
+              "decided_by": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "decided_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "result": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "status"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outcome": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "project",
+              "session_id",
+              "kind",
+              "method",
+              "path",
+              "reason",
+              "status",
+              "requested_by",
+              "created_at",
+              "decided_by",
+              "decided_at",
+              "result",
+              "outcome"
+            ]
+          },
+          "response": {
+            "anyOf": [
+              {},
               {
                 "type": "null"
               }
             ]
-          },
-          "result": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "status": {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  "body": {}
-                },
-                "required": [
-                  "status",
-                  "body"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "执行的结果：原请求的状态码和响应（JSON）；没执行的为 null。"
-          },
-          "outcome": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "失败、作废、失效的原因（给人看的一句话）；其余为 null。"
           }
         },
         "required": [
-          "id",
-          "project",
-          "session_id",
-          "kind",
-          "method",
-          "path",
-          "reason",
-          "status",
-          "requested_by",
-          "created_at",
-          "decided_by",
-          "decided_at",
-          "result",
-          "outcome"
+          "pending_operation",
+          "response"
         ]
       },
       "notes": []
@@ -18194,7 +18191,9 @@
           },
           "operation": {
             "type": "string",
-            "description": "待批准的操作的 ID。"
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。"
           }
         },
         "required": [
@@ -18205,125 +18204,134 @@
       "response": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "project": {
-            "type": "string"
-          },
-          "session_id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "scenario",
-              "cancel_run",
-              "agent",
-              "publish"
-            ]
-          },
-          "method": {
-            "type": "string",
-            "description": "原请求的方法和路径（实际的路径，不是模板）。"
-          },
-          "path": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string",
-            "description": "为什么越权（访问检查或触发准入当时的说法）。"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "executing",
-              "succeeded",
-              "failed",
-              "rejected",
-              "expired",
-              "void"
-            ]
-          },
-          "requested_by": {
-            "type": "string",
-            "description": "发起人（会话的发起人）的显示名。"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-          },
-          "decided_by": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "批准或拒绝的人（显示名）和时间；还没有人处理时为 null。会话结束、作废的没有人。"
-          },
-          "decided_at": {
-            "anyOf": [
-              {
+          "pending_operation": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "project": {
+                "type": "string"
+              },
+              "session_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "scenario",
+                  "cancel_run",
+                  "agent",
+                  "publish"
+                ]
+              },
+              "method": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "executing",
+                  "succeeded",
+                  "failed",
+                  "rejected",
+                  "expired",
+                  "void"
+                ]
+              },
+              "requested_by": {
+                "type": "string"
+              },
+              "created_at": {
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
               },
+              "decided_by": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "decided_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "result": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "status"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outcome": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "project",
+              "session_id",
+              "kind",
+              "method",
+              "path",
+              "reason",
+              "status",
+              "requested_by",
+              "created_at",
+              "decided_by",
+              "decided_at",
+              "result",
+              "outcome"
+            ]
+          },
+          "response": {
+            "anyOf": [
+              {},
               {
                 "type": "null"
               }
             ]
-          },
-          "result": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "status": {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  "body": {}
-                },
-                "required": [
-                  "status",
-                  "body"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "执行的结果：原请求的状态码和响应（JSON）；没执行的为 null。"
-          },
-          "outcome": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "失败、作废、失效的原因（给人看的一句话）；其余为 null。"
           }
         },
         "required": [
-          "id",
-          "project",
-          "session_id",
-          "kind",
-          "method",
-          "path",
-          "reason",
-          "status",
-          "requested_by",
-          "created_at",
-          "decided_by",
-          "decided_at",
-          "result",
-          "outcome"
+          "pending_operation",
+          "response"
         ]
       },
       "notes": []
@@ -18750,12 +18758,10 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
-                          },
-                          "body": {}
+                          }
                         },
                         "required": [
-                          "status",
-                          "body"
+                          "status"
                         ]
                       },
                       {
@@ -19087,12 +19093,10 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
-                          },
-                          "body": {}
+                          }
                         },
                         "required": [
-                          "status",
-                          "body"
+                          "status"
                         ]
                       },
                       {
@@ -19402,12 +19406,10 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
-                          },
-                          "body": {}
+                          }
                         },
                         "required": [
-                          "status",
-                          "body"
+                          "status"
                         ]
                       },
                       {

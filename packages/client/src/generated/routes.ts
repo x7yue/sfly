@@ -45,6 +45,7 @@ import type {
 	PackageVersionView,
 	ParamDeclView,
 	PendingOperationAccepted,
+	PendingOperationDecision,
 	PendingOperationView,
 	PlatformMetrics,
 	PlatformMetricsQuery,
@@ -1006,7 +1007,7 @@ export interface Api {
 		/**
 		 * `GET /projects/:project/pending-operations`
 		 *
-		 * 一个项目里各个会话的待批准的操作，新的在前，最多 200 条。
+		 * 一个项目里各个会话的待批准的操作，新的在前，最多 200 条。会话令牌只列得到自己的会话的。
 		 */
 		listProject: Endpoint<
 			{
@@ -1031,7 +1032,7 @@ export interface Api {
 			{
 				params: {
 					id: string;
-					/** 待批准的操作的 ID。 */
+					/** 待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。 */
 					operation: string;
 				};
 			},
@@ -1048,11 +1049,11 @@ export interface Api {
 			{
 				params: {
 					id: string;
-					/** 待批准的操作的 ID。 */
+					/** 待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。 */
 					operation: string;
 				};
 			},
-			PendingOperationView
+			PendingOperationDecision
 		>;
 		/**
 		 * `POST /sessions/:id/operations/:operation/reject`
@@ -1063,11 +1064,11 @@ export interface Api {
 			{
 				params: {
 					id: string;
-					/** 待批准的操作的 ID。 */
+					/** 待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。 */
 					operation: string;
 				};
 			},
-			PendingOperationView
+			PendingOperationDecision
 		>;
 	};
 	presets: {

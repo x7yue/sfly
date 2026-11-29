@@ -1,4 +1,4 @@
--- 待批准的操作（#496）：会话令牌越权、可以批准的写请求存成一条，人批准后由控制面以批准人的身份重新执行（src/pending-operations/）。
+-- 待批准的操作（#496）：会话令牌越权、可以批准的写请求存成一条（请求体加密），人批准后由控制面以批准人的身份重新执行（src/pending-operations/）。
 CREATE TABLE "pending_operations" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"project_id" text NOT NULL,
@@ -7,7 +7,7 @@ CREATE TABLE "pending_operations" (
 	"kind" text NOT NULL,
 	"method" text NOT NULL,
 	"path" text NOT NULL,
-	"body" jsonb,
+	"body_sealed" "bytea",
 	"route" text NOT NULL,
 	"params" jsonb NOT NULL,
 	"request_hash" text NOT NULL,
@@ -17,7 +17,6 @@ CREATE TABLE "pending_operations" (
 	"decided_by_user_id" uuid,
 	"decided_at" timestamp with time zone,
 	"result_status" integer,
-	"result_body" jsonb,
 	"outcome" text,
 	CONSTRAINT "pending_operations_kind" CHECK ("pending_operations"."kind" in ('scenario', 'cancel_run', 'agent', 'publish')),
 	CONSTRAINT "pending_operations_status" CHECK ("pending_operations"."status" in ('pending', 'executing', 'succeeded', 'failed', 'rejected', 'expired', 'void'))

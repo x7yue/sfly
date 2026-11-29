@@ -292,8 +292,8 @@ interface Resolved {
  * 按新的权限）。
  */
 export interface ApprovalGrant {
-	/** 批准人（执行之前刚从库里读的：被停用的不会走到这里）。 */
-	user: StoredUser;
+	/** 批准人的用户 ID：票据用掉时（访问检查里）从库里重新读他此刻的样子，停用了的 401，平台管理员标记按此刻的。 */
+	userId: string;
 	/** 操作所在的会话和项目：记录里「经」记会话。 */
 	sessionId: string;
 	project: ProjectId;
@@ -401,9 +401,14 @@ export class AccessGuard {
 			return denied(401, "unauthorized", "批准执行的凭据无效");
 		}
 		if (locator.from === "account") return denied(401, "unauthorized", "批准执行的凭据无效");
+		// 批准人此刻的样子（签票之后被停用、平台管理员标记变了，都按现在的）：项目里的角色下面照常读库。
+		const user = await this.deps.store.user(grant.userId);
+		if (user === undefined || user.disabledAt !== null) {
+			return denied(401, "unauthorized", "批准人已经被停用，批准执行的凭据无效");
+		}
 		const principal: Principal = {
 			kind: "approval",
-			user: grant.user,
+			user,
 			loginId: null,
 			tokenId: null,
 			tokenName: grant.tokenName,

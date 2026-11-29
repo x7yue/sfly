@@ -708,6 +708,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		metricQueries,
 		retention,
 		historyRuns,
+		vaultKey,
 		artifacts,
 		publicConfig: {
 			httpUrl: () => publicHttpUrl,

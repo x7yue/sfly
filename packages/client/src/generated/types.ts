@@ -1900,6 +1900,15 @@ export interface PendingOperationAccepted {
 	message: string;
 }
 
+/**
+ * 批准、拒绝的响应：处理之后的操作；批准的还有原请求这一次的响应（和批准人自己发这个请求得到的一样，按此刻的规则打码），
+ * 拒绝的为 null。
+ */
+export interface PendingOperationDecision {
+	pending_operation: PendingOperationView;
+	response: unknown;
+}
+
 /** 一条待批准的操作。请求体不在这里（可能很大、可能是上传的归档）：控制台和命令行看方法、路径和种类。 */
 export interface PendingOperationView {
 	id: string;
@@ -1918,10 +1927,12 @@ export interface PendingOperationView {
 	/** 批准或拒绝的人（显示名）和时间；还没有人处理时为 null。会话结束、作废的没有人。 */
 	decided_by: string | null;
 	decided_at: Timestamp | null;
-	/** 执行的结果：原请求的状态码和响应（JSON）；没执行的为 null。 */
+	/**
+	 * 执行的结果：原请求的状态码；没执行的为 null。原请求的响应只在批准的响应里返回一次（`PendingOperationDecision`），
+	 * 不存：存下的是批准那一刻的打码，之后规则变了也不会再打。要看做成了什么，读原请求作用的资源（场景、预设……）。
+	 */
 	result: {
 		status: number;
-		body: unknown;
 	} | null;
 	/** 失败、作废、失效的原因（给人看的一句话）；其余为 null。 */
 	outcome: string | null;

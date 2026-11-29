@@ -1147,16 +1147,9 @@ export class SessionStore {
 					.set({ status: "ended", queuedAt: null })
 					.where(eq(sessions.id, sessionId))
 					.returning();
-				const { event } = await this.#insert(
-					tx,
-					row as SessionRow,
-					parsePersistent({ type: "session_ended", by }),
-					now,
-				);
-				// 会话结束：它的令牌同一个事务里吊销（一轮结束时已经吊销过的，这里没有有效的可吊销；重复无害）。
-				const revoked = await revokeSessionTokens(tx, sessionId, now);
-				// 还没处理的待批准的操作失效（#496）：结束之后不能再批准。已经在执行的照常做完。和批准互斥：批准时锁这一行（共享）。
-				await tx
+				// 还没处理的待批准的操作失效（#496）：结束之后不能再批准；每一条记一条 `operation` 事件（在 `session_ended` 之前），
+				// 订阅的一方和重连补发都看得到。已经在执行的照常做完。和批准、拒绝互斥：它们也先锁这一行。
+				const expired = await tx
 					.update(pendingOperations)
 					.set({ status: "expired", outcome: "会话结束时还没有人处理" })
 					.where(
@@ -1164,11 +1157,41 @@ export class SessionStore {
 							eq(pendingOperations.sessionId, sessionId),
 							eq(pendingOperations.status, "pending"),
 						),
+					)
+					.returning();
+				const events: PersistedSessionEvent[] = [];
+				for (const op of expired.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
+					const inserted = await this.#insert(
+						tx,
+						row as SessionRow,
+						parsePersistent({
+							type: "operation",
+							turn: effectiveTurn(row as SessionRow),
+							operation_id: op.id,
+							kind: op.kind,
+							status: op.status,
+							method: op.method,
+							path: op.path,
+							result_status: op.resultStatus,
+							outcome: op.outcome,
+						}),
+						now,
 					);
-				return { ended: true as const, event, revoked };
+					events.push(inserted.event);
+				}
+				const { event } = await this.#insert(
+					tx,
+					row as SessionRow,
+					parsePersistent({ type: "session_ended", by }),
+					now,
+				);
+				events.push(event);
+				// 会话结束：它的令牌同一个事务里吊销（一轮结束时已经吊销过的，这里没有有效的可吊销；重复无害）。
+				const revoked = await revokeSessionTokens(tx, sessionId, now);
+				return { ended: true as const, event, events, revoked };
 			});
 			if (result.ended) {
-				await this.#publishCommitted(sessionId, [result.event]);
+				await this.#publishCommitted(sessionId, result.events);
 				this.#tokensRevoked(result.revoked);
 			}
 			return result;

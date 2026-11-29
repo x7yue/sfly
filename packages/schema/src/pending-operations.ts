@@ -71,8 +71,11 @@ export const PendingOperationView = z.object({
 	/** 批准或拒绝的人（显示名）和时间；还没有人处理时为 null。会话结束、作废的没有人。 */
 	decided_by: z.string().nullable(),
 	decided_at: Timestamp.nullable(),
-	/** 执行的结果：原请求的状态码和响应（JSON）；没执行的为 null。 */
-	result: z.object({ status: z.number().int(), body: z.unknown() }).nullable(),
+	/**
+	 * 执行的结果：原请求的状态码；没执行的为 null。原请求的响应只在批准的响应里返回一次（{@link PendingOperationDecision}），
+	 * 不存：存下的是批准那一刻的打码，之后规则变了也不会再打。要看做成了什么，读原请求作用的资源（场景、预设……）。
+	 */
+	result: z.object({ status: z.number().int() }).nullable(),
 	/** 失败、作废、失效的原因（给人看的一句话）；其余为 null。 */
 	outcome: z.string().nullable(),
 });
@@ -87,6 +90,16 @@ export const PendingOperationAccepted = z.object({
 	message: z.string(),
 });
 export type PendingOperationAccepted = z.infer<typeof PendingOperationAccepted>;
+
+/**
+ * 批准、拒绝的响应：处理之后的操作；批准的还有原请求这一次的响应（和批准人自己发这个请求得到的一样，按此刻的规则打码），
+ * 拒绝的为 null。
+ */
+export const PendingOperationDecision = z.object({
+	pending_operation: PendingOperationView,
+	response: z.unknown().nullable(),
+});
+export type PendingOperationDecision = z.infer<typeof PendingOperationDecision>;
 
 /** 可能产生待批准操作的接口的响应：原来的响应，或者 202 {@link PendingOperationAccepted}。 */
 export const orPending = <T extends z.ZodType>(response: T) =>

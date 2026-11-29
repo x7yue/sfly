@@ -109,6 +109,8 @@ export interface HttpApiDeps {
 	retention: Retention;
 	/** 历史运行的后台迁移（#503）：系统信息里的进度。 */
 	historyRuns: Pick<HistoryRuns, "progress">;
+	/** 钥匙文件里的钥匙：待批准的操作的请求体加密、请求的 HMAC（#496）。 */
+	vaultKey: Buffer;
 	artifacts: ArtifactStore;
 	/** 对外公开的地址、版本号和镜像（产物引用、Agent 下载与 install.sh、sfly 索引、文档占位符用）。 */
 	publicConfig: PublicConfig;
@@ -203,6 +205,7 @@ export function buildHttpApi({
 	metricQueries,
 	retention,
 	historyRuns,
+	vaultKey,
 	artifacts,
 	publicConfig,
 	sdkWheels,
@@ -279,7 +282,13 @@ export function buildHttpApi({
 	const guard = new AccessGuard({ store: accessStore, clock, loginIdleMs, origins, legacy });
 	installAccessGuard(app, guard, { publicHttps });
 	// 待批准的操作（#496）：会话令牌越权、可以批准的请求存成一条，批准后在进程内以批准人的身份重放（路由都注册好之后接上应用）。
-	const pendingOperations = new PendingOperations({ db: database.db, clock, sessions, guard });
+	const pendingOperations = new PendingOperations({
+		db: database.db,
+		clock,
+		sessions,
+		guard,
+		key: vaultKey,
+	});
 	app.pendingOperations = pendingOperations;
 	// 每个响应都带控制面时间，页面据此修正浏览器时间（ADR 0018）；SSE 另有心跳事件。
 	// 在发出响应时取时间（不是收到请求时），处理耗时不算进页面的误差里。

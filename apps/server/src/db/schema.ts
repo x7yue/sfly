@@ -1373,14 +1373,21 @@ export const pendingOperations = pgTable(
 			.references(() => users.id),
 		/** 可以批准的哪一种（`APPROVABLE_KINDS`）。 */
 		kind: text("kind").$type<ApprovableKind>().notNull(),
-		/** 原请求：方法、实际的路径（含查询参数）、JSON 请求体（没有请求体为空）。 */
+		/** 原请求：方法、实际的路径（含查询参数）。 */
 		method: text("method").notNull(),
 		path: text("path").notNull(),
-		body: jsonb("body"),
+		/**
+		 * JSON 请求体的密文（没有请求体为空）：请求里可能带着 secret 的原值（业务层还没检查），所以和项目密钥一样用钥匙文件加密
+		 * （`secrets/seal.ts`，附加数据是 `pending_operations:<id>`），库里没有明文。
+		 */
+		bodySealed: bytea("body_sealed"),
 		/** 接口的路径模板（`POST /orchestrations/:id/versions`）和路径参数：批准执行的票据只认这个接口和这些参数。 */
 		route: text("route").notNull(),
 		params: jsonb("params").$type<Record<string, string>>().notNull(),
-		/** 方法、路径和请求体的哈希：同一个会话重复提交完全相同的请求认出来；执行前再核对一次。 */
+		/**
+		 * 方法、路径和请求体的 HMAC（钥匙文件派生的钥匙）：同一个会话重复提交完全相同的请求认出来；执行前再核对一次。
+		 * 用 HMAC 不用普通哈希：请求体里可能有短的 secret 值，普通哈希可以拿候选值去试。
+		 */
 		requestHash: text("request_hash").notNull(),
 		/** 为什么越权（访问检查当时的说法）。 */
 		reason: text("reason").notNull(),
@@ -1389,9 +1396,11 @@ export const pendingOperations = pgTable(
 		/** 批准或拒绝的人；会话结束、作废的为空。 */
 		decidedByUserId: uuid("decided_by_user_id").references(() => users.id),
 		decidedAt: timestamptz("decided_at"),
-		/** 执行的结果：原请求的状态码和响应（JSON；不是 JSON 的存成字符串）。 */
+		/**
+		 * 执行的结果：原请求的状态码。响应本身不存（批准的响应里原样返回一次）：存下的响应是批准那一刻的打码，之后规则变了
+		 * （参数改成 secret……）也不会再打，成了绕过此刻打码的旧副本。失败的说明在 `outcome`。
+		 */
 		resultStatus: integer("result_status"),
-		resultBody: jsonb("result_body"),
 		/** 失败、作废、失效的原因。 */
 		outcome: text("outcome"),
 	},

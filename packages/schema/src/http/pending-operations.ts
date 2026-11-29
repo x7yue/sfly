@@ -1,17 +1,29 @@
 import { z } from "zod";
-import { PENDING_OPERATION_STATUSES, PendingOperationView } from "../pending-operations.js";
+import {
+	PENDING_OPERATION_STATUSES,
+	PendingOperationDecision,
+	PendingOperationView,
+} from "../pending-operations.js";
 import { endpoint } from "./contract.js";
 
 /**
- * 待批准的操作的接口（#496，ADR 0029「助手会话」）：挂在会话下（资源类别 `session`），项目归属、「另一个项目读不到」和会话一样。
+ * 待批准的操作的接口（#496，ADR 0029「助手会话」）：挂在会话下（资源类别 `session`），项目归属、「另一个项目读不到」、会话令牌只能
+ * 看自己的会话，都和会话一样（一处检查，不另写一套）。所以定位一条操作要会话 ID 和操作 ID：202 的 `pending_operation` 里两个都有
+ * （`session_id`、`id`），命令行和自建脚本按它们拼路径。
  * 批准和拒绝是会话的写：只有人能做（登录、个人令牌），会话令牌不能批准自己的操作；处理的人还要有这一种操作要的范围
  * （`APPROVABLE_SCOPES`）。批准之后控制面以批准人的身份执行原请求，执行完才返回。
+ *
+ * 错误：
+ * - 会话不存在、在别的项目里：404 `not_found`；会话令牌访问别的会话：403；
+ * - 操作 ID 不是 UUID：400 `invalid_request`；会话里没有这条操作：404 `not_found`；
+ * - 批准、拒绝：不是待批准的 409 `operation_not_pending`（`details` 是这条操作）；处理的人没有这一种要的范围 403 `forbidden`；
+ *   批准时发起人已经没有这项权限，操作作废 409 `operation_void`（`details` 是这条操作）。
  */
 
 const SessionParams = z.object({ id: z.string() });
 const OperationParams = SessionParams.extend({
-	/** 待批准的操作的 ID。 */
-	operation: z.string(),
+	/** 待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。 */
+	operation: z.uuid(),
 });
 const StatusQuery = z.object({
 	/** 只列这一种状态的（例如 `pending`）。 */
@@ -33,7 +45,7 @@ export const pendingOperationsApi = {
 		query: StatusQuery,
 		response: OperationList,
 	}),
-	/** 一个项目里各个会话的待批准的操作，新的在前，最多 200 条。 */
+	/** 一个项目里各个会话的待批准的操作，新的在前，最多 200 条。会话令牌只列得到自己的会话的。 */
 	listProject: endpoint({
 		method: "GET",
 		path: "/projects/:project/pending-operations",
@@ -72,7 +84,7 @@ export const pendingOperationsApi = {
 		client: true,
 		key: ["pending-operations", "approve"],
 		params: OperationParams,
-		response: PendingOperationView,
+		response: PendingOperationDecision,
 	}),
 	/** 拒绝：不执行。不是待批准的 409 `operation_not_pending`；处理的人没有这一种要的范围 403。 */
 	reject: endpoint({
@@ -84,6 +96,6 @@ export const pendingOperationsApi = {
 		client: true,
 		key: ["pending-operations", "reject"],
 		params: OperationParams,
-		response: PendingOperationView,
+		response: PendingOperationDecision,
 	}),
 };

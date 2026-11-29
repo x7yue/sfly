@@ -151,12 +151,25 @@ describe("#503 验收：另一个项目看不到密钥名；任何接口、任�
 		const sessionId = await accounts.session(editor, "default");
 		// 会话里一条带 secret 值的业务内容（助手读回运行的输出，已经是掩码）：会话的流和会话的读要读到它。
 		for (const body of maskedOutputEvents()) await cp.current.sessions.append(sessionId, body);
+		// 这个会话的一条待批准的操作（#496），已经批准、执行完：会话令牌改没勾选的场景的说明，平台管理员批准。遍历读到它的成功响应。
+		const sessionToken = await accounts.sessionTokenIn(sessionId, editor, "default");
+		const pending = await cp.fetch(`/orchestrations/${id}`, {
+			method: "PATCH",
+			headers: { "content-type": "application/json", authorization: `Bearer ${sessionToken}` },
+			body: JSON.stringify({ description: "会话改的说明" }),
+		});
+		expect(pending.status, await pending.clone().text()).toBe(202);
+		const operation = ((await pending.json()) as { pending_operation: { id: string } })
+			.pending_operation.id;
+		const approved = await api.post(`/sessions/${sessionId}/operations/${operation}/approve`, {});
+		expect(approved.status, await approved.clone().text()).toBe(200);
 		const set = (scenarioId: string, run: { runId: string; taskId: string }): SweepIds => ({
 			scenario: scenarioId,
 			run: run.runId,
 			task: run.taskId,
 			session: sessionId,
 			preset: preset.id,
+			operation,
 		});
 		idSets = [
 			["默认值引用的运行", set(id, byDefault)],
@@ -192,7 +205,7 @@ describe("#503 验收：另一个项目看不到密钥名；任何接口、任�
 			["项目令牌", bearer(await accounts.projectToken("default"))],
 			["另一个项目的项目管理员的个人令牌", betaOwnerToken],
 			["只读成员的个人令牌", bearer(await accounts.personalToken(reader))],
-			["会话令牌", bearer(await accounts.sessionTokenIn(sessionId, editor, "default"))],
+			["会话令牌", bearer(sessionToken)],
 			["任务凭据", bearer(await accounts.taskCredential("default", byDefault.taskId))],
 			["Agent 凭据", bearer(await accounts.agentCredential("default", "agent-a"))],
 			["Agent 共享令牌", bearer(SHARED)],
@@ -274,6 +287,9 @@ describe("#503 验收：另一个项目看不到密钥名；任何接口、任�
 				[`GET /tasks/${ids.task}/logs`, "token is ******"],
 				[`GET /tasks/${ids.task}/actions`, "login ******"],
 				[`GET /sessions/${ids.session}`, SESSION_MASKED_OUTPUT],
+				// 待批准的操作（#496）：读到的是真实的、已经执行完的那一条。
+				[`GET /sessions/${ids.session}/operations/${ids.operation}`, '"status":"succeeded"'],
+				[`GET /sessions/${ids.session}/operations`, ids.operation ?? ""],
 				[`POST /orchestrations/${ids.scenario}/check`, '"warnings"'],
 				[`POST /orchestrations/${ids.scenario}/edits/check`, '"warnings"'],
 			] as const) {

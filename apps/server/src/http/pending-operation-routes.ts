@@ -32,9 +32,15 @@ export function registerPendingOperationRoutes(
 		operations: await operations.listSession(params.id, query.status),
 	}));
 
-	contractRoute(app, pendingOperationsApi.listProject, async ({ query }, _reply, raw) => ({
-		operations: await operations.listProject(accessOf(raw).project, query.status),
-	}));
+	contractRoute(app, pendingOperationsApi.listProject, async ({ query }, _reply, raw) => {
+		const access = accessOf(raw);
+		// 会话令牌只看得到自己的会话的（和按会话定位的接口一样，访问检查对集合接口不查是哪个会话，这里收窄）。
+		const onlySession =
+			access.credential === "session" ? (access.sessionId ?? undefined) : undefined;
+		return {
+			operations: await operations.listProject(access.project, query.status, onlySession),
+		};
+	});
 
 	contractRoute(app, pendingOperationsApi.get, async ({ params }, reply) => {
 		const view = await operations.get(params.id, params.operation);

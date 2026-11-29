@@ -1,9 +1,19 @@
 // 待批准的操作（#496，ADR 0029「助手会话」）：会话令牌改勾选以外的场景时不执行，存成一条待批准的操作（202）；有权限的人批准之后，
 // 控制面以批准人的身份把原请求重新走一遍同一条路由，结果记在操作上；拒绝不执行；会话结束失效。值都是假值。
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
-import type { PendingOperationAccepted, PendingOperationView } from "@sfly/schema";
+
+import { randomBytes } from "node:crypto";
+import type {
+	PendingOperationAccepted,
+	PendingOperationDecision,
+	PendingOperationView,
+	Scope,
+} from "@sfly/schema";
+import Fastify from "fastify";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { openDatabase } from "../src/db/database.js";
+import { PendingOperations } from "../src/pending-operations/pending-operations.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
 import { publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -124,6 +134,9 @@ describe("待批准的操作（#496）", () => {
 	const submitSave = async (token: Record<string, string>, id: string, base = 1, host = "b") =>
 		(await json<PendingOperationAccepted>(await save(token, id, base, host), 202))
 			.pending_operation;
+	/** 批准、拒绝的响应里处理之后的操作。 */
+	const decided = async (res: Response, status: number) =>
+		(await json<PendingOperationDecision>(res, status)).pending_operation;
 	const decide = (
 		verb: "approve" | "reject",
 		sessionId: string,
@@ -164,7 +177,7 @@ describe("待批准的操作（#496）", () => {
 		expect(await operationRows()).toEqual([{ status: "pending" }]);
 		expect(await head(id)).toBe(1);
 
-		const done = await json<PendingOperationView>(
+		const done = await decided(
 			await decide("approve", sessionId, first.id, bearer(approverToken)),
 			200,
 		);
@@ -191,6 +204,7 @@ describe("待批准的操作（#496）", () => {
 				.map((e) => [e.payload.status, e.payload.operation_id]),
 		).toEqual([
 			["pending", first.id],
+			["executing", first.id],
 			["succeeded", first.id],
 		]);
 		// 成果清单（会话的平台记录）里有这个版本。
@@ -218,7 +232,7 @@ describe("待批准的操作（#496）", () => {
 			}),
 			202,
 		);
-		const rejected = await json<PendingOperationView>(
+		const rejected = await decided(
 			await decide("reject", sessionId, patched.pending_operation.id, bearer(approverToken)),
 			200,
 		);
@@ -232,7 +246,7 @@ describe("待批准的操作（#496）", () => {
 			id,
 		]);
 		expect(description.rows).toEqual([{ description: "" }]);
-		const created = await json<PendingOperationView>(
+		const created = await decided(
 			await decide("approve", sessionId, preset.pending_operation.id, bearer(approverToken)),
 			200,
 		);
@@ -265,7 +279,7 @@ describe("待批准的操作（#496）", () => {
 		const id = await scenarioIn();
 		const op = await submitSave(token, id, 1, "会话的改动");
 		await json(await save({}, id, 1, "别人的改动"), 201);
-		const done = await json<PendingOperationView>(
+		const done = await decided(
 			await decide("approve", sessionId, op.id, bearer(approverToken)),
 			200,
 		);
@@ -299,7 +313,7 @@ describe("待批准的操作（#496）", () => {
 		);
 		expect(stuck.status).toBe("failed");
 		expect(stuck.outcome).toContain("结果未知");
-		const done = await json<PendingOperationView>(
+		const done = await decided(
 			await decide("approve", sessionId, op.id, bearer(approverToken)),
 			200,
 		);
@@ -382,12 +396,14 @@ describe("待批准的操作（#496）", () => {
 	it("存下的请求在批准之前被改过：哈希对不上，不执行", async () => {
 		const { sessionId, token } = await sessionWithToken();
 		const id = await scenarioIn();
+		const other = await scenarioIn("default", "另一个");
 		const op = await submitSave(token, id);
-		await db.query(
-			`update pending_operations set body = jsonb_set(body, '{base_version}', '7') where id = $1`,
-			[op.id],
-		);
-		const done = await json<PendingOperationView>(
+		// 存下的路径换成另一个场景的：HMAC 对不上（请求体是密文，改了它解不开，那是另一种失败）。
+		await db.query("update pending_operations set path = $2 where id = $1", [
+			op.id,
+			`/orchestrations/${other}/versions`,
+		]);
+		const done = await decided(
 			await decide("approve", sessionId, op.id, bearer(approverToken)),
 			200,
 		);
@@ -395,26 +411,229 @@ describe("待批准的操作（#496）", () => {
 		expect(done.outcome).toContain("不一致");
 		expect(done.result).toBeNull();
 		expect(await head(id)).toBe(1);
+		expect(await head(other)).toBe(1);
+	});
+
+	it("同一个项目里两个会话：会话令牌按项目列出也只看得到自己的会话的，读别的会话的 403", async () => {
+		const a = await sessionWithToken("会话甲");
+		const b = await sessionWithToken("会话乙");
+		const id = await scenarioIn();
+		const mine = await submitSave(a.token, id, 1, "甲");
+		const theirs = await submitSave(b.token, id, 1, "乙");
+		const listed = await json<{ operations: PendingOperationView[] }>(
+			await send("GET", "/projects/default/pending-operations", a.token),
+			200,
+		);
+		expect(listed.operations.map((o) => o.id)).toEqual([mine.id]);
+		await json(await send("GET", `/sessions/${b.sessionId}/operations`, a.token), 403);
+		await json(await send("GET", `/sessions/${b.sessionId}/operations/${theirs.id}`, a.token), 403);
+		// 人看得到项目里全部的。
+		const all = await json<{ operations: PendingOperationView[] }>(
+			await send("GET", "/projects/default/pending-operations", bearer(approverToken)),
+			200,
+		);
+		expect(all.operations.map((o) => o.id).sort()).toEqual([mine.id, theirs.id].sort());
+	});
+
+	it("请求里带着 secret 的原值（业务层会拒绝的预设）：库里（含 bytea）、操作的视图、会话事件、批准的响应里都没有原值", async () => {
+		const RAW = "fake-pending-secret-71d0a4";
+		const created = await json<{ id: string }>(
+			await cp.fetch("/projects/default/orchestrations", {
+				method: "POST",
+				headers: JSON_HEADERS,
+				body: JSON.stringify({ name: "带 secret 参数" }),
+			}),
+			201,
+		);
+		const secretDocument = {
+			...document(),
+			nodes: [
+				{ id: "entry", kind: "entry", params: [{ name: "token", type: "string", secret: true }] },
+				{
+					id: "a",
+					kind: "package",
+					package: "stub",
+					node: "echo",
+					inputs: { v: "${{ params.token }}" },
+				},
+			],
+		};
+		await json(
+			await cp.fetch(`/orchestrations/${created.id}/versions`, {
+				method: "POST",
+				headers: JSON_HEADERS,
+				body: JSON.stringify({ document: secretDocument, base_version: 0 }),
+			}),
+			201,
+		);
+		const { sessionId, token } = await sessionWithToken();
+		const accepted = await json<PendingOperationAccepted>(
+			await send("POST", `/orchestrations/${created.id}/presets`, token, {
+				name: "带原值",
+				params: [{ name: "token", value: RAW }],
+			}),
+			202,
+		);
+		expect(JSON.stringify(accepted)).not.toContain(RAW);
+		const stored = async () => {
+			const parts: string[] = [];
+			const bytes: Buffer[] = [];
+			for (const { name } of (
+				await db.query<{ name: string }>(
+					"select tablename as name from pg_tables where schemaname = 'public'",
+				)
+			).rows) {
+				for (const row of (await db.query(`select * from "${name}"`)).rows) {
+					parts.push(JSON.stringify(row));
+					for (const value of Object.values(row)) if (Buffer.isBuffer(value)) bytes.push(value);
+				}
+			}
+			return { text: parts.join("\n"), bytes };
+		};
+		const before = await stored();
+		expect(before.text).toContain(accepted.pending_operation.id);
+		expect(before.text).not.toContain(RAW);
+		expect(before.bytes.some((b) => b.includes(Buffer.from(RAW)))).toBe(false);
+		const res = await decide(
+			"approve",
+			sessionId,
+			accepted.pending_operation.id,
+			bearer(approverToken),
+		);
+		const text = await res.clone().text();
+		const done = await decided(res, 200);
+		expect(done.status).toBe("failed");
+		expect(done.result?.status).toBe(400);
+		expect(text).not.toContain(RAW);
+		for (const path of [
+			`/sessions/${sessionId}/operations`,
+			`/sessions/${sessionId}/operations/${done.id}`,
+			"/projects/default/pending-operations",
+		]) {
+			expect(await (await send("GET", path, bearer(approverToken))).text()).not.toContain(RAW);
+		}
+		const after = await stored();
+		expect(after.text).not.toContain(RAW);
+		expect(after.bytes.some((b) => b.includes(Buffer.from(RAW)))).toBe(false);
+	});
+
+	it("每次状态变化都记一条会话事件：新建、执行中、做完；会话结束时失效的；重启时收拾的", async () => {
+		const { sessionId, token } = await sessionWithToken();
+		const id = await scenarioIn();
+		const approved = await submitSave(token, id, 1, "批准");
+		await decided(await decide("approve", sessionId, approved.id, bearer(approverToken)), 200);
+		const left = await submitSave(token, id, 2, "留着");
+		const stuck = await submitSave(token, id, 2, "执行到一半");
+		await db.query("update pending_operations set status = 'executing' where id = $1", [stuck.id]);
+		await cp.restart();
+		expect(await cp.current.sessions.end(sessionId, "小审")).toMatchObject({ ended: true });
+		const events = (await sessionEvents(sessionId)).filter(
+			(e) => e.type === "operation" || e.type === "session_ended",
+		);
+		expect(
+			events.map((e) => [e.type, e.payload.operation_id ?? null, e.payload.status ?? null]),
+		).toEqual([
+			["operation", approved.id, "pending"],
+			["operation", approved.id, "executing"],
+			["operation", approved.id, "succeeded"],
+			["operation", left.id, "pending"],
+			["operation", stuck.id, "pending"],
+			["operation", stuck.id, "failed"],
+			["operation", left.id, "expired"],
+			["session_ended", null, null],
+		]);
+	});
+
+	it("同一个会话里的操作同时批准、拒绝：都处理完，没有死锁", async () => {
+		const { sessionId, token } = await sessionWithToken();
+		const id = await scenarioIn();
+		const ops: PendingOperationView[] = [];
+		for (let i = 0; i < 8; i++) ops.push(await submitSave(token, id, 1, `并发${i}`));
+		const results = await Promise.all(
+			ops.map((op, i) =>
+				decide(i % 2 === 0 ? "approve" : "reject", sessionId, op.id, bearer(approverToken)),
+			),
+		);
+		expect(results.map((r) => r.status)).toEqual(ops.map(() => 200));
+		const statuses = (await operationRows()).map((r) => r.status).sort();
+		// 同时批准的保存都以版本 1 为起点：一个做成，别的版本冲突、失败；拒绝的四条不执行。
+		expect(statuses).toEqual([
+			"failed",
+			"failed",
+			"failed",
+			"rejected",
+			"rejected",
+			"rejected",
+			"rejected",
+			"succeeded",
+		]);
+	});
+
+	it("准备执行时出错（批准之后、发请求之前）：记失败「没有执行」，不留在执行中", async () => {
+		const opened = openDatabase(cp.database.url, () => {});
+		try {
+			const { sessionId } = await sessionWithToken();
+			const id = await scenarioIn();
+			const broken = new PendingOperations({
+				db: opened.db,
+				clock: cp.clock,
+				sessions: cp.current.sessions,
+				guard: {
+					issueApproval: () => {
+						throw new Error("造票据失败");
+					},
+					revokeApproval: () => {},
+				},
+				key: randomBytes(32),
+			});
+			broken.attach(Fastify());
+			const access = (userId: string, scopes: Scope[], session: string | null) => ({
+				credential: "session" as const,
+				userId,
+				name: "x",
+				tokenName: null,
+				loginId: null,
+				tokenId: null,
+				sessionId: session,
+				adminActionId: null,
+				project: "default" as never,
+				role: null,
+				scopes,
+			});
+			const accepted = await broken.submit(access(editor, ["read", "run", "edit"], sessionId), {
+				kind: "scenario",
+				reason: "没勾选",
+				method: "POST",
+				path: `/orchestrations/${id}/versions`,
+				route: "POST /orchestrations/:id/versions",
+				params: { id },
+				body: { document: document("x"), base_version: 1 },
+			});
+			const done = await broken.approve(
+				sessionId,
+				accepted.pending_operation.id,
+				access(approver, ["read", "run", "edit"], null),
+			);
+			expect(done.pending_operation).toMatchObject({
+				status: "failed",
+				outcome: "准备执行时出错，没有执行",
+				result: null,
+			});
+			expect(await head(id)).toBe(1);
+		} finally {
+			await opened.close();
+		}
 	});
 
 	describe("批准执行的票据：只能在控制面里造出来", () => {
-		const grantFor = async (userId: string, sessionId: string, scenarioId: string) => {
-			const [user] = (
-				await db.query<{ id: string; displayName: string; isPlatformAdmin: boolean }>(
-					`select id, display_name as "displayName", is_platform_admin as "isPlatformAdmin" from users where id = $1`,
-					[userId],
-				)
-			).rows;
-			if (!user) throw new Error("没有这个用户");
-			return {
-				user: { ...user, disabledAt: null },
-				sessionId,
-				project: "default" as never,
-				tokenName: "会话：票据",
-				route: "POST /orchestrations/:id/versions",
-				params: { id: scenarioId },
-			};
-		};
+		const grantFor = (userId: string, sessionId: string, scenarioId: string) => ({
+			userId,
+			sessionId,
+			project: "default" as never,
+			tokenName: "会话：票据",
+			route: "POST /orchestrations/:id/versions",
+			params: { id: scenarioId },
+		});
 
 		it("外面带来的票据认不出（401），什么也不写；没有别的凭据时也一样", async () => {
 			const id = await scenarioIn();
@@ -439,15 +658,36 @@ describe("待批准的操作（#496）", () => {
 					headers: { ...JSON_HEADERS, "x-sfly-approval": ticket },
 					body: JSON.stringify({ document: document("票据"), base_version: 1 }),
 				});
-			const ticket = cp.current.approvals.issue(await grantFor(approver, sessionId, id));
+			const ticket = cp.current.approvals.issue(grantFor(approver, sessionId, id));
 			// 用在别的场景上：401，票据也作废了。
 			expect((await post(ticket, otherScenario)).status).toBe(401);
 			expect((await post(ticket, id)).status).toBe(401);
-			const fresh = cp.current.approvals.issue(await grantFor(approver, sessionId, id));
+			const fresh = cp.current.approvals.issue(grantFor(approver, sessionId, id));
 			expect((await post(fresh, id)).status).toBe(201);
 			expect((await post(fresh, id)).status).toBe(401);
 			expect(await head(otherScenario)).toBe(1);
 			expect(await head(id)).toBe(2);
+		});
+
+		it("票据用掉时重读批准人：签票之后被停用的 401；签票之后去掉平台管理员标记的，按不是成员处理（404）", async () => {
+			const { sessionId } = await sessionWithToken();
+			const id = await scenarioIn();
+			const post = (ticket: string) =>
+				cp.fetch(`/orchestrations/${id}/versions`, {
+					method: "POST",
+					headers: { ...JSON_HEADERS, "x-sfly-approval": ticket },
+					body: JSON.stringify({ document: document("重读"), base_version: 1 }),
+				});
+			const gone = await accounts.user("ops_gone", { displayName: "要停用的" });
+			await accounts.member("default", gone, "editor");
+			const ticket = cp.current.approvals.issue(grantFor(gone, sessionId, id));
+			await accounts.disable(gone);
+			expect((await post(ticket)).status).toBe(401);
+			const admin = await accounts.user("ops_admin", { displayName: "前管理员", admin: true });
+			const adminTicket = cp.current.approvals.issue(grantFor(admin, sessionId, id));
+			await db.query("update users set is_platform_admin = false where id = $1", [admin]);
+			expect((await post(adminTicket)).status).toBe(404);
+			expect(await head(id)).toBe(1);
 		});
 
 		it("按批准人此刻的范围：被降为只读、移出项目之后，票据也做不了写", async () => {
@@ -462,11 +702,11 @@ describe("待批准的操作（#496）", () => {
 			try {
 				await accounts.member("default", approver, "read_only");
 				expect(
-					(await post(cp.current.approvals.issue(await grantFor(approver, sessionId, id)))).status,
+					(await post(cp.current.approvals.issue(grantFor(approver, sessionId, id)))).status,
 				).toBe(403);
 				await accounts.removeMember("default", approver);
 				expect(
-					(await post(cp.current.approvals.issue(await grantFor(approver, sessionId, id)))).status,
+					(await post(cp.current.approvals.issue(grantFor(approver, sessionId, id)))).status,
 				).toBe(404);
 			} finally {
 				await accounts.member("default", approver, "editor");
