@@ -184,7 +184,10 @@ export class DbAccessStore implements AccessStore {
 			.from(apiTokens)
 			.leftJoin(users, eq(users.id, apiTokens.userId))
 			.leftJoin(tasks, eq(tasks.id, apiTokens.taskId))
-			.leftJoin(agents, eq(agents.name, tasks.agentName))
+			.leftJoin(
+				agents,
+				and(eq(agents.projectId, tasks.projectId), eq(agents.name, tasks.agentName)),
+			)
 			.leftJoin(agentCredentials, eq(agentCredentials.id, apiTokens.agentCredentialId))
 			.leftJoin(sessions, eq(sessions.id, apiTokens.sessionId))
 			.where(eq(apiTokens.tokenHash, hash));

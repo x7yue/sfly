@@ -626,6 +626,8 @@ export class MetricQueries {
 						.from(tasks)
 						.where(
 							and(
+								// 运行所在的项目里的这几台 Agent（项目 + 名字，#502）：别的项目里同名的是另一台。
+								eq(tasks.projectId, run.projectId),
 								inArray(tasks.agentName, agentNames),
 								lt(tasks.startedAt, new Date(to * 1000)),
 								or(isNull(tasks.endedAt), gt(tasks.endedAt, new Date(from * 1000))),

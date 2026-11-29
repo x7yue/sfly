@@ -57,7 +57,7 @@ usage() {
 安装 sfly Agent ${SFLY_VERSION}，连接控制面 ${SFLY_URL}（Agent 网关 ${SFLY_GRPC_URL}）。
 
 选项：
-  --name <名称>      Agent 名称，全局唯一（必填；--dev 不给 --name 时由控制面生成：dev-<你的登录名>-<主机>）
+  --name <名称>      Agent 名称，在项目内唯一（必填；--dev 不给 --name 时由控制面生成：dev-<你的登录名>-<主机>）
   --token <凭据>     这台 Agent 的 Agent 凭据（sfly_agt_ 开头，管理员用 sfly agent credentials issue <名称> 签发，
                      只对签发时指定的名字有效）；推荐用环境变量 SFLY_TOKEN 传，不会出现在 shell 历史和进程列表里。
                      过渡期里控制面还接受共享注册令牌，或不带凭据的已登记的 Agent（下一个版本起拒绝）

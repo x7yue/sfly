@@ -25,7 +25,7 @@ export function QueueWaitNote({
 }) {
 	const parts = queueWaitParts(wait, queuedAt, now);
 	const { situation, timing, holders } = parts;
-	const rest = holdersRest(parts, holders.length > 0);
+	const rest = holdersRest(parts);
 	return (
 		<span data-testid="queue-wait" data-state={wait.state} className={className}>
 			{QUEUE_WAIT.waitingFor}{" "}
