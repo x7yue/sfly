@@ -35,7 +35,8 @@ async fn spawn_on_a_free_port(name: &str) -> (FakeControlPlane, AgentProcess, He
 
 #[tokio::test]
 async fn listens_on_the_configured_port_and_reports_it_with_the_capabilities() {
-    let (_cp, _agent, hello, port) = spawn_on_a_free_port("agent-peer").await;
+    let (cp, _agent, hello, port) = spawn_on_a_free_port("agent-peer").await;
+    cp.ready().await;
     let peer = hello.peer.clone().expect("Hello.peer");
     assert_eq!(peer.port, u32::from(port));
     // 没有显式配置对外地址：由控制面取连接来源地址。
@@ -45,14 +46,21 @@ async fn listens_on_the_configured_port_and_reports_it_with_the_capabilities() {
     let mut client = AgentPeerClient::connect(format!("http://127.0.0.1:{port}"))
         .await
         .expect("connect to the peer port");
+    // 带控制面给这台签的票据（#504；不带的被拒，见 peer_tickets.rs）。
+    let mut request = tonic::Request::new(DescribeRequest {});
+    request.metadata_mut().insert(
+        "sfly-peer-ticket",
+        support::tickets::ticket("agent-peer").parse().unwrap(),
+    );
     let described = client
-        .describe(DescribeRequest {})
+        .describe(request)
         .await
         .expect("describe")
         .into_inner();
     assert_eq!(described.name, "agent-peer");
     assert_eq!(described.agent_version, hello.agent_version);
     assert_eq!(described.capabilities, hello.capabilities);
+    assert!(described.verifies_tickets);
 }
 
 /// 不配置端口时监听 50052：看命令行参数的默认值，不去真的占用本机的 50052（测试只碰自己建的东西）。

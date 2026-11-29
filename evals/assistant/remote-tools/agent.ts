@@ -31,8 +31,19 @@ export interface ExecOptions {
 	onData?: (data: Uint8Array, stream: "stdout" | "stderr") => void;
 }
 
-export function connectAgent(address: string) {
-	const transport = createGrpcTransport({ baseUrl: `http://${address}` });
+export function connectAgent(address: string, ticket: string) {
+	// 能力端口的票据（#504）放在每次调用的 gRPC 元数据里。
+	const transport = createGrpcTransport({
+		baseUrl: `http://${address}`,
+		interceptors: ticket
+			? [
+					(next) => (request) => {
+						request.header.set("sfly-peer-ticket", ticket);
+						return next(request);
+					},
+				]
+			: [],
+	});
 	const exec = createClient(AgentExec, transport);
 	const read = createClient(AgentFileRead, transport);
 	const write = createClient(AgentFileWrite, transport);

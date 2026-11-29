@@ -151,6 +151,7 @@ impl AgentPeer for DescribeOnly {
             name: self.name.clone(),
             agent_version: "0.1.9".into(),
             capabilities: self.capabilities.clone(),
+            verifies_tickets: true,
         }))
     }
 }
@@ -193,6 +194,7 @@ impl AgentPeer for RecordingTickets {
             name: "peer-with-ticket".into(),
             agent_version: "0.1.9".into(),
             capabilities: Vec::new(),
+            verifies_tickets: true,
         }))
     }
 }

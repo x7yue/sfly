@@ -4,6 +4,7 @@
 //
 // 配置（环境变量）：
 // - AEVAL_AGENT_ADDR：开发环境 Agent 的能力端口，例如 dev:50052；
+// - AEVAL_PEER_TICKET：调用它用的票据（#504，评测用控制面的 peer-ticket 命令签的）；
 // - AEVAL_REMOTE_ENV：命令额外带上的环境变量（JSON 对象）。本地执行时命令继承 pi 的环境，
 //   远程执行时继承的是 Agent 的环境，评测要的 SFLY_NICKNAME、AI_AGENT 经它补上；
 // - AEVAL_DEFAULT_TIMEOUT：模型没给超时时用的秒数（能力端口要求必须有超时），默认 600；
@@ -28,6 +29,7 @@ import {
 import { type AgentClient, asFsError, connectAgent, TimeoutError } from "./agent";
 
 const address = process.env.AEVAL_AGENT_ADDR ?? "dev:50052";
+const ticket = process.env.AEVAL_PEER_TICKET ?? "";
 const remoteEnv: Record<string, string> = JSON.parse(process.env.AEVAL_REMOTE_ENV ?? "{}");
 const defaultTimeout = Number(process.env.AEVAL_DEFAULT_TIMEOUT ?? "600");
 const logPath = process.env.AEVAL_REMOTE_LOG;
@@ -205,7 +207,7 @@ async function remoteContextFiles(agent: AgentClient, cwd: string) {
 
 export default async function (pi: ExtensionAPI) {
 	const cwd = process.cwd();
-	const agent = connectAgent(address);
+	const agent = connectAgent(address, ticket);
 	const described = await agent.describe();
 	note("connected", { agent: described.name, version: described.agentVersion });
 	const skillPaths = await mirrorSkills(agent, cwd);
