@@ -435,6 +435,11 @@ export const runs = pgTable(
 		secretsWithheld: boolean("secrets_withheld").notNull().default(false),
 		params: jsonb("params").$type<Record<string, unknown>>().notNull(),
 		/**
+		 * 触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。`params` 里这些参数是打码后的值；派发时从项目密钥取当时的值
+		 * （`engine/write-masking.ts` 的 `rawScope`），不存在运行的加密副本的参数原值里。
+		 */
+		secretRefs: jsonb("secret_refs").$type<Record<string, string>>().notNull().default({}),
+		/**
 		 * 触发时选用的运行预设：ID（不是外键，预设删除后仍保留）、触发时的名称、预设参数的名单。
 		 * 不用预设时三列都为空。
 		 */

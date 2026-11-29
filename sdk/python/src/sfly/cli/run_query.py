@@ -263,6 +263,7 @@ def describe(run: Mapping[str, Any], scenario_name: str | None) -> dict[str, Any
         "triggered_by": run["triggered_by"],
         "triggered_via": run["triggered_via"],
         "preset": run["preset"],
+        "secret_refs": run.get("secret_refs") or {},
         "params": run["params"],
         "started_at": run["started_at"],
         "ended_at": run["ended_at"],
@@ -320,6 +321,11 @@ def render(view: Mapping[str, Any]) -> str:
     lines = [head, f"场景 {scenario}，场景版本 {view['scenario_version']}"]
     if view["preset"]:
         lines.append(f"预设 {view['preset']['name']}")
+    # 引用了项目密钥的入口参数（#503）：参数 ← 密钥名；旧控制面没有这个字段。
+    refs = view.get("secret_refs") or {}
+    if refs:
+        listed = "、".join(f"{param} ← {name}" for param, name in refs.items())
+        lines.append(f"引用的项目密钥 {listed}")
     lines.append(
         f"触发 {actor_label(view['triggered_by'], view['triggered_via'])}，"
         f"{view['started_at']} 开始" + (f"，{view['ended_at']} 结束" if view["ended_at"] else "")

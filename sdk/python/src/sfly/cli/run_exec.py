@@ -48,6 +48,8 @@ def register(run_sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
         "入口参数用 --param 名=值 或 "
         "--params JSON 给出，值按入口节点声明的类型转换（string 原样，number 按数字，"
         "boolean 写 true 或 false，json 按 JSON）。总是触发场景的最新版本。"
+        "--secret 参数=密钥名 让入口参数引用项目密钥（sfly secret list 列出名字）：运行里只记引用，"
+        "派发时取密钥当时的值；会话令牌触发、会话没勾选「联调时可以使用项目密钥」时不能引用。"
         "--preset 按运行预设触发：预设参数取预设保存的值，不用再给；给了不同的值"
         "（secret 预设参数给任何值）控制面拒绝，名称不存在或预设已失效时也报错，都不触发。"
         "不加 --wait 时输出运行 id 和控制台里的运行链接；加 --wait 时一直等到运行结束，"
@@ -66,6 +68,12 @@ def register(run_sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
     )
     p_start.add_argument(
         "--params", metavar="JSON", help="入口参数的 JSON 对象，json 类型的参数用它传"
+    )
+    p_start.add_argument(
+        "--secret",
+        action="append",
+        metavar="参数=密钥名",
+        help="入口参数引用项目密钥，可以重复给出；同一个参数不能同时用 --param、--params 给值",
     )
     p_start.add_argument(
         "--preset",
@@ -122,6 +130,19 @@ def _duration(text: str) -> float:
     return seconds
 
 
+def _secret_refs(pairs: list[str]) -> dict[str, str]:
+    """`--secret 参数=密钥名`：参数名 → 密钥名；写法不对、同一个参数写了两次时报错。"""
+    refs: dict[str, str] = {}
+    for pair in pairs:
+        name, sep, secret = pair.partition("=")
+        if not sep or not name.strip() or not secret.strip():
+            raise CliError("invalid_arguments", f"--secret {pair}：要写成 参数=密钥名")
+        if name.strip() in refs:
+            raise CliError("invalid_arguments", f"--secret：参数 {name.strip()} 写了两次")
+        refs[name.strip()] = secret.strip()
+    return refs
+
+
 def _start(session: Session, args: argparse.Namespace) -> int:
     if args.timeout is not None and not args.wait:
         raise CliError(
@@ -157,6 +178,9 @@ def _start(session: Session, args: argparse.Namespace) -> int:
     }
     if preset:
         body["preset"] = preset["id"]
+    refs = _secret_refs(args.secret or [])
+    if refs:
+        body["secret_refs"] = refs
     try:
         run = client.request("POST", f"/orchestrations/{segment(scenario_id)}/runs", body=body)
     except ApiError as error:

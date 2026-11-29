@@ -783,6 +783,7 @@ function runView(read: RunReadFull, waits: ReadonlyMap<string, AgentWait>): RunV
 		run_notification: read.runNotification,
 		secrets_oversize: read.secretsOversize,
 		secrets_withheld: run.secretsWithheld,
+		secret_refs: run.secretRefs,
 		late_reports_dropped: read.run.lateReportsDropped,
 		cancel: run.cancelRequestedAt
 			? {
