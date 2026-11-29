@@ -666,6 +666,8 @@ describe("契约路由的访问检查", () => {
 
 			it("读、触发运行、新建和保存场景（编辑）放行；限定在一个项目里，也和发起人此刻的角色取交集", async () => {
 				const mine = session(USERS.editor);
+				// 保存、恢复版本是改已有的场景：要是这个会话建的或勾选了的（#495，下一组）。这里用会话自己建的场景。
+				store.scenarioSessions.set(RES.scenario.default, MY_SESSION);
 				for (const key of [
 					"GET /projects/:project/orchestrations",
 					"POST /orchestrations/:id/runs",
@@ -707,7 +709,7 @@ describe("契约路由的访问检查", () => {
 				).toBe("ok");
 			});
 
-			it("声明了 removes 的接口（删除、归档）：一律 403，说明是会话令牌不能删除或归档；同一个发起人的个人令牌可以", async () => {
+			it("声明了 removes 的接口（删除、归档）：不是这个会话自己建的场景一律 403；同一个发起人的个人令牌可以", async () => {
 				const mine = session(USERS.editor);
 				const removing = httpContract.filter(
 					(def) => def.removes === true && locatorOf(def)?.from !== "account",
@@ -730,12 +732,75 @@ describe("契约路由的访问检查", () => {
 					expect(await run(route(key), mine), key).toMatchObject({
 						ok: false,
 						status: 403,
-						message: expect.stringContaining("会话令牌不能删除或归档"),
+						message: expect.stringContaining("只能删除或归档这个会话自己建的场景"),
 					});
 					expect(outcome(await run(route(key), personal(USERS.editor))), `个人令牌 ${key}`).toBe(
 						"ok",
 					);
 				}
+			});
+
+			it("场景的写按勾选收窄（#495）：只限这个会话建的和勾选了的场景；删除、归档只放开自己建的", async () => {
+				const mine = session(USERS.editor);
+				const scenario = RES.scenario.default;
+				// 改场景、运行预设、关注项……：定位到场景、没有声明 creates 的写。
+				const editing = httpContract.filter(
+					(def) =>
+						def.effect === "write" &&
+						def.resource.kind === "scenario" &&
+						typeof def.resource.target === "object" &&
+						def.creates === undefined &&
+						def.removes !== true,
+				);
+				expect(editing.map(routeKey)).toEqual(
+					expect.arrayContaining([
+						"POST /orchestrations/:id/versions",
+						"PATCH /orchestrations/:id",
+						"POST /orchestrations/:id/presets",
+						"PATCH /orchestrations/:id/presets/:presetId",
+					]),
+				);
+				const archive = route("POST /orchestrations/:id/archive");
+				const deletePreset = route("DELETE /orchestrations/:id/presets/:presetId");
+				// 不是自己建的、也没勾选：403，说明写去会话页勾选；删除、归档也是 403。
+				for (const def of editing) {
+					expect(await run(def, mine), routeKey(def)).toMatchObject({
+						ok: false,
+						status: 403,
+						message: expect.stringContaining("请在会话页勾选这个场景"),
+					});
+				}
+				for (const def of [archive, deletePreset]) {
+					expect(outcome(await run(def, mine)), routeKey(def)).toBe(403);
+				}
+				// 别的会话建的：同样 403。
+				store.scenarioSessions.set(scenario, "session-other");
+				expect(outcome(await run(route("POST /orchestrations/:id/versions"), mine))).toBe(403);
+				// 勾选了：能改，但不能删除、归档（勾选的不是它建的）。
+				store.scenarioGrants.add(`${MY_SESSION}|${scenario}`);
+				for (const def of editing) expect(outcome(await run(def, mine)), routeKey(def)).toBe("ok");
+				for (const def of [archive, deletePreset]) {
+					expect(outcome(await run(def, mine)), routeKey(def)).toBe(403);
+				}
+				// 别的会话的勾选不算。
+				store.scenarioGrants.clear();
+				store.scenarioGrants.add(`session-other|${scenario}`);
+				expect(outcome(await run(route("POST /orchestrations/:id/versions"), mine))).toBe(403);
+				// 自己建的：能改，也能删除、归档。
+				store.scenarioSessions.set(scenario, MY_SESSION);
+				for (const def of [...editing, archive, deletePreset]) {
+					expect(outcome(await run(def, mine)), routeKey(def)).toBe("ok");
+				}
+				// 复制、触发（声明了 creates：只读定位到的场景）不查勾选。
+				store.scenarioSessions.set(scenario, null);
+				store.scenarioGrants.clear();
+				for (const key of ["POST /orchestrations/:id/copy", "POST /orchestrations/:id/runs"]) {
+					expect(outcome(await run(route(key), mine)), key).toBe("ok");
+				}
+				// 个人令牌不受勾选限制。
+				expect(
+					outcome(await run(route("POST /orchestrations/:id/versions"), personal(USERS.editor))),
+				).toBe("ok");
 			});
 
 			it("取消运行：只放行这个会话自己触发的；别的会话、人触发的是 403；运行不存在或在别的项目里是 404", async () => {

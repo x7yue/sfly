@@ -66,7 +66,7 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 
 	/** 用存储层的入口在 `project` 里建一整套资源。 */
 	async function populate(project: ProjectId, tag: string): Promise<Resources> {
-		const scenario = await scenarios.create(project, `场景${tag}`);
+		const scenario = await scenarios.create(project, `场景${tag}`, ACTOR);
 		await scenarios.saveVersion(scenario.id, DOCUMENT, ACTOR, 0);
 		const version = (await scenarios.getVersion(scenario.id, 1))?.id;
 		const run = crypto.randomUUID();

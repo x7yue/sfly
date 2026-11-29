@@ -201,6 +201,17 @@ describe("项目甲的凭据请求项目乙的资源（每个属于项目的接�
 		// 项目乙自己的凭据。
 		const boss = await accounts.user("boss");
 		await accounts.member("default", boss, "project_admin");
+		// 项目乙的会话的发起人是这位项目管理员：改勾选只有发起人能做（#495），对照的请求要走到处理函数。
+		const owner = new pg.Client({ connectionString: cp.database.url });
+		await owner.connect();
+		try {
+			await owner.query("update sessions set created_by_user_id = $1 where id = $2", [
+				boss,
+				victim.session,
+			]);
+		} finally {
+			await owner.end();
+		}
 		insiders = [
 			{ name: "项目乙的项目管理员（登录）", headers: loginCookie(await accounts.login(boss)) },
 			{ name: "项目乙的项目令牌", headers: bearer(await accounts.projectToken("default")) },
@@ -472,7 +483,14 @@ describe("不属于项目的接口：不需要凭据，带什么凭据都不影�
 				loginCookie("expired"),
 				{ authorization: "Bearer sfly_pat_unknown", cookie: "sfly_login=expired" },
 			]) {
-				const res = await cp.fetch(path, { method: def.method, headers });
+				// 一个凭据也没有的那一组要明说不带：cp.fetch 默认给请求签上测试用户的个人令牌（#830），
+				// 不写 omit 的话这一组实际是带着有效令牌发的，测不到「不带凭据」（#494）。
+				const anonymous = Object.keys(headers).length === 0;
+				const res = await cp.fetch(path, {
+					method: def.method,
+					headers,
+					...(anonymous ? { credentials: "omit" as const } : {}),
+				});
 				await res.arrayBuffer();
 				expect([401, 403], `${def.method} ${path} ${JSON.stringify(headers)}`).not.toContain(
 					res.status,

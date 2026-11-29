@@ -7412,7 +7412,7 @@
         "list"
       ],
       "kind": "endpoint",
-      "summary": "列出场景，可按名称、状态、Agent 筛选",
+      "summary": "列出场景，可按名称、状态、Agent、建它的会话筛选",
       "effect": "read",
       "resource": {
         "kind": "scenario",
@@ -7455,6 +7455,12 @@
           "archived": {
             "type": "string",
             "description": "true：只看已归档的场景；默认只列出没有归档的。"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "只列这个会话建的场景（会话令牌新建或复制出来的，#495）。"
           }
         }
       },
@@ -7491,6 +7497,18 @@
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "session_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
                     {
                       "type": "null"
@@ -7729,6 +7747,7 @@
                 "head_version",
                 "created_at",
                 "archived_at",
+                "session_id",
                 "run_notification",
                 "updated_at",
                 "node_count",
@@ -7824,6 +7843,19 @@
             ],
             "description": "归档时间；没有归档时为 null。"
           },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；\n命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。"
+          },
           "run_notification": {
             "type": "object",
             "properties": {
@@ -7854,6 +7886,25 @@
               "note"
             ],
             "description": "运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。"
+          },
+          "editing_sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title"
+              ]
+            },
+            "description": "正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。\n由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。"
           },
           "focus_items": {
             "type": "array",
@@ -7992,7 +8043,9 @@
           "head_version",
           "created_at",
           "archived_at",
+          "session_id",
           "run_notification",
+          "editing_sessions",
           "focus_items",
           "focus_edit"
         ]
@@ -8051,6 +8104,22 @@
               "null"
             ],
             "description": "经哪个 AI 编程助手保存；没有版本或没有经助手时为 null。"
+          },
+          "session": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "最新版本经哪个会话保存（会话令牌保存的，#495）；没有版本、不是会话保存的没有这个字段。"
           },
           "created_at": {
             "anyOf": [
@@ -13968,6 +14037,19 @@
             ],
             "description": "归档时间；没有归档时为 null。"
           },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；\n命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。"
+          },
           "run_notification": {
             "type": "object",
             "properties": {
@@ -13998,6 +14080,25 @@
               "note"
             ],
             "description": "运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。"
+          },
+          "editing_sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title"
+              ]
+            },
+            "description": "正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。\n由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。"
           },
           "focus_items": {
             "type": "array",
@@ -14136,7 +14237,9 @@
           "head_version",
           "created_at",
           "archived_at",
+          "session_id",
           "run_notification",
+          "editing_sessions",
           "focus_items",
           "focus_edit"
         ]
@@ -14290,6 +14393,19 @@
             ],
             "description": "归档时间；没有归档时为 null。"
           },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；\n命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。"
+          },
           "run_notification": {
             "type": "object",
             "properties": {
@@ -14320,6 +14436,25 @@
               "note"
             ],
             "description": "运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。"
+          },
+          "editing_sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title"
+              ]
+            },
+            "description": "正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。\n由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。"
           },
           "focus_items": {
             "type": "array",
@@ -14477,7 +14612,9 @@
           "head_version",
           "created_at",
           "archived_at",
+          "session_id",
           "run_notification",
+          "editing_sessions",
           "focus_items",
           "focus_edit",
           "warnings"
@@ -14579,6 +14716,19 @@
             ],
             "description": "归档时间；没有归档时为 null。"
           },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；\n命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。"
+          },
           "run_notification": {
             "type": "object",
             "properties": {
@@ -14609,6 +14759,25 @@
               "note"
             ],
             "description": "运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。"
+          },
+          "editing_sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title"
+              ]
+            },
+            "description": "正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。\n由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。"
           },
           "focus_items": {
             "type": "array",
@@ -14777,7 +14946,9 @@
           "head_version",
           "created_at",
           "archived_at",
+          "session_id",
           "run_notification",
+          "editing_sessions",
           "focus_items",
           "focus_edit",
           "warnings"
@@ -14850,6 +15021,19 @@
             ],
             "description": "归档时间；没有归档时为 null。"
           },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；\n命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。"
+          },
           "run_notification": {
             "type": "object",
             "properties": {
@@ -14880,6 +15064,25 @@
               "note"
             ],
             "description": "运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。"
+          },
+          "editing_sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title"
+              ]
+            },
+            "description": "正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。\n由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。"
           },
           "focus_items": {
             "type": "array",
@@ -15018,7 +15221,9 @@
           "head_version",
           "created_at",
           "archived_at",
+          "session_id",
           "run_notification",
+          "editing_sessions",
           "focus_items",
           "focus_edit"
         ]
@@ -15089,6 +15294,19 @@
             ],
             "description": "归档时间；没有归档时为 null。"
           },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；\n命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。"
+          },
           "run_notification": {
             "type": "object",
             "properties": {
@@ -15119,6 +15337,25 @@
               "note"
             ],
             "description": "运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。"
+          },
+          "editing_sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title"
+              ]
+            },
+            "description": "正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。\n由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。"
           },
           "focus_items": {
             "type": "array",
@@ -15257,7 +15494,9 @@
           "head_version",
           "created_at",
           "archived_at",
+          "session_id",
           "run_notification",
+          "editing_sessions",
           "focus_items",
           "focus_edit"
         ]
@@ -23887,6 +24126,36 @@
             "minLength": 1,
             "maxLength": 20000
           },
+          "grants": {
+            "type": "object",
+            "properties": {
+              "scenarios": {
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              },
+              "agents": {
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "feishu_bots": {
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          },
           "use_project_secrets": {
             "type": "boolean"
           }
@@ -24119,6 +24388,47 @@
                 "type": "null"
               }
             ]
+          },
+          "grants": {
+            "type": "object",
+            "properties": {
+              "scenarios": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              },
+              "agents": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "feishu_bots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "scenarios",
+              "agents",
+              "feishu_bots"
+            ],
+            "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
           }
         },
         "required": [
@@ -24133,7 +24443,8 @@
           "use_project_secrets",
           "project",
           "readiness",
-          "waiting_for"
+          "waiting_for",
+          "grants"
         ]
       },
       "notes": [
@@ -24415,6 +24726,47 @@
                 "type": "null"
               }
             ]
+          },
+          "grants": {
+            "type": "object",
+            "properties": {
+              "scenarios": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              },
+              "agents": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "feishu_bots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "scenarios",
+              "agents",
+              "feishu_bots"
+            ],
+            "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
           },
           "events": {
             "maxItems": 200,
@@ -25085,6 +25437,7 @@
           "project",
           "readiness",
           "waiting_for",
+          "grants",
           "events",
           "has_more"
         ]
@@ -25359,6 +25712,47 @@
                 "type": "null"
               }
             ]
+          },
+          "grants": {
+            "type": "object",
+            "properties": {
+              "scenarios": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              },
+              "agents": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "feishu_bots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "scenarios",
+              "agents",
+              "feishu_bots"
+            ],
+            "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
           }
         },
         "required": [
@@ -25373,7 +25767,8 @@
           "use_project_secrets",
           "project",
           "readiness",
-          "waiting_for"
+          "waiting_for",
+          "grants"
         ]
       },
       "notes": []
@@ -26651,6 +27046,47 @@
                 "type": "null"
               }
             ]
+          },
+          "grants": {
+            "type": "object",
+            "properties": {
+              "scenarios": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              },
+              "agents": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "feishu_bots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "scenarios",
+              "agents",
+              "feishu_bots"
+            ],
+            "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
           }
         },
         "required": [
@@ -26665,7 +27101,355 @@
           "use_project_secrets",
           "project",
           "readiness",
-          "waiting_for"
+          "waiting_for",
+          "grants"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "PUT",
+      "path": "/sessions/:id/grants",
+      "key": [
+        "sessions",
+        "grants"
+      ],
+      "kind": "endpoint",
+      "summary": "改会话的勾选：可以改的场景、可以用的 Agent、可以发消息的机器人（整份替换）",
+      "effect": "write",
+      "resource": {
+        "kind": "session",
+        "target": {
+          "params": "id"
+        }
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "body": {
+        "type": "object",
+        "properties": {
+          "scenarios": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "agents": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "feishu_bots": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "scenarios",
+          "agents",
+          "feishu_bots"
+        ]
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "running",
+              "queued",
+              "ended"
+            ]
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "last_activity_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "description": "最近一次活动（新建、发话、事件落库）的时间。"
+          },
+          "queue_position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_turn_outcome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "completed",
+                  "stopped",
+                  "limit",
+                  "model_unavailable",
+                  "interrupted",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "use_project_secrets": {
+            "type": "boolean",
+            "description": "「联调时可以使用项目密钥」（#497）：没勾选时，会话令牌触发的运行不解析 secret 参数（场景里的默认值、运行预设里的值当作没有提供）。\n人建会话时勾选、在会话页改；会话令牌改不了。"
+          },
+          "project": {
+            "type": "string"
+          },
+          "readiness": {
+            "type": "object",
+            "properties": {
+              "ready": {
+                "type": "boolean"
+              },
+              "problems": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "assistant_not_configured",
+                        "assistant_unreachable",
+                        "workbench_not_set",
+                        "workbench_offline",
+                        "model_not_configured",
+                        "model_unreachable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "message"
+                  ]
+                }
+              },
+              "workbench": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exposure": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "checked_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "agents": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "agent": {
+                              "type": "string"
+                            },
+                            "address": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "agent",
+                            "address"
+                          ]
+                        }
+                      },
+                      "unmeasured": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "failed_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "failure": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "no_probe",
+                              "probe_failed"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "checked_at",
+                      "agents",
+                      "unmeasured",
+                      "failed_at",
+                      "failure"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "ready",
+              "problems",
+              "workbench",
+              "exposure"
+            ]
+          },
+          "waiting_for": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "created_by": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session_id",
+                  "title",
+                  "created_by"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "grants": {
+            "type": "object",
+            "properties": {
+              "scenarios": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              },
+              "agents": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "feishu_bots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "scenarios",
+              "agents",
+              "feishu_bots"
+            ],
+            "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "created_by",
+          "created_at",
+          "last_activity_at",
+          "queue_position",
+          "last_turn_outcome",
+          "use_project_secrets",
+          "project",
+          "readiness",
+          "waiting_for",
+          "grants"
         ]
       },
       "notes": []
@@ -26921,6 +27705,47 @@
                 "type": "null"
               }
             ]
+          },
+          "grants": {
+            "type": "object",
+            "properties": {
+              "scenarios": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              },
+              "agents": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "feishu_bots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "scenarios",
+              "agents",
+              "feishu_bots"
+            ],
+            "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
           }
         },
         "required": [
@@ -26935,7 +27760,8 @@
           "use_project_secrets",
           "project",
           "readiness",
-          "waiting_for"
+          "waiting_for",
+          "grants"
         ]
       },
       "notes": []

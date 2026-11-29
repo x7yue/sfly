@@ -206,9 +206,16 @@ describe("会话令牌：每一轮开始时签发，这一轮以任何结局结�
 		});
 
 		it("签发的令牌就是会话令牌该有的范围：保存场景版本、触发运行放行；发布节点包、管理、建会话、说话、停止、归档、取消别人的运行都拒绝（403）", async () => {
-			const view = await created();
-			const token = issued();
+			// 建会话时勾选这个场景（#495：会话令牌只能改它建的和勾选了的场景）。
 			const scenario = await api.createOrchestration("巡检");
+			const view = await json<SessionView>(
+				await api.post(
+					"/projects/default/sessions",
+					{ text: "给 http_check 加一个超时参数", grants: { scenarios: [scenario] } },
+					"alice",
+				),
+			);
+			const token = issued();
 			const as = (method: string, path: string, body?: unknown) =>
 				cp.fetch(path, {
 					method,
