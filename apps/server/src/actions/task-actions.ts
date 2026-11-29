@@ -12,7 +12,7 @@ import { and, asc, desc, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import type { AgentConnection } from "../agents/agent-hub.js";
 import type { AgentRef } from "../agents/agent-ref.js";
 import type { Clock } from "../clock.js";
-import type { Db } from "../db/database.js";
+import { type Db, inSnapshot, type Tx } from "../db/database.js";
 import {
 	runs,
 	type StoredActionSummary,
@@ -22,6 +22,7 @@ import {
 	tasks,
 } from "../db/schema.js";
 import { isTaskOf } from "../engine/step.js";
+import type { SecretSet } from "../logs/secrets.js";
 import type { TaskLogs } from "../logs/task-logs.js";
 import { Topics } from "../sse/topics.js";
 import { isUuid } from "../util/uuid.js";
@@ -102,7 +103,7 @@ export class TaskActions {
 		private readonly deps: {
 			db: Db;
 			clock: Clock;
-			logs: Pick<TaskLogs, "withRunSecrets" | "readSecrets" | "appendSystem">;
+			logs: Pick<TaskLogs, "withRunSecrets" | "readSecrets" | "readSecretsIn" | "appendSystem">;
 			/** 运行的变化（主题 = 运行 ID）：运行的事件流订阅它，这里发布此刻在做的动作的变化、订阅任务的结束。 */
 			runChanges: Topics<string>;
 		},
@@ -280,7 +281,12 @@ export class TaskActions {
 	/** 一个任务的动作摘要（任务结束后正在做的动作为空）；任务不存在时为 undefined。 */
 	async summary(taskId: string): Promise<ActionSummaryView | undefined> {
 		if (!isUuid(taskId)) return undefined;
-		const [row] = await this.deps.db
+		// 摘要和打码用的值在同一个快照里读（#503：后台迁移在两次读之间提交，不会把读到的原文当成已打码的）。
+		return inSnapshot(this.deps.db, (db) => this.#summaryIn(db, taskId));
+	}
+
+	async #summaryIn(db: Db | Tx, taskId: string): Promise<ActionSummaryView | undefined> {
+		const [row] = await db
 			.select({
 				runId: tasks.runId,
 				status: tasks.status,
@@ -295,7 +301,7 @@ export class TaskActions {
 		// 这一次读取共用一份打码的预算（完整的出现的段数，{@link SecretSet.withBudget}）。
 		return maskedSummary(
 			summaryOfTask(row, row.summary),
-			(await this.deps.logs.readSecrets(row.runId)).withBudget(),
+			(await this.deps.logs.readSecretsIn(db, row.runId)).withBudget(),
 		);
 	}
 
@@ -306,7 +312,15 @@ export class TaskActions {
 	 */
 	async page(taskId: string, request: ActionPageRequest): Promise<ActionPage | undefined> {
 		if (!isUuid(taskId)) return undefined;
-		const { db } = this.deps;
+		// 明细和打码用的值在同一个快照里读（#503，同 {@link summary}）。
+		return inSnapshot(this.deps.db, (db) => this.#pageIn(db, taskId, request));
+	}
+
+	async #pageIn(
+		db: Db | Tx,
+		taskId: string,
+		request: ActionPageRequest,
+	): Promise<ActionPage | undefined> {
 		const [task] = await db
 			.select({
 				...TASK_END_COLUMNS,
@@ -360,7 +374,7 @@ export class TaskActions {
 		const end = taskEndOf(task);
 		// 明细是写入时打过码的；读取时再按此刻的 secret 值打一遍。
 		// 这一页共用一份打码的预算（完整的出现的段数，{@link SecretSet.withBudget}）。
-		const secrets = (await this.deps.logs.readSecrets(task.runId)).withBudget();
+		const secrets = (await this.deps.logs.readSecretsIn(db, task.runId)).withBudget();
 		return {
 			...empty,
 			actions: shown.map((row) => maskedAction(detailView(row, end), secrets)),
@@ -427,17 +441,23 @@ export class TaskActions {
 		// secret 值也要算）：每个事件发出前取一次此刻的值，没有 secret 参数的运行不查库（TaskLogs.runSecrets 按版本缓存）。
 		// 每次取一个新的带预算的视图：一个事件、一批明细共用一份预算，不同的事件之间不连着算。
 		const secretsNow = async () => (await this.deps.logs.readSecrets(runId)).withBudget();
-		const sendSummary = async (status: TaskStatus) =>
+		const sendSummary = async (status: TaskStatus, secrets?: SecretSet) =>
 			emit({
 				kind: "summary",
 				summary: maskedSummary(
 					summaryOfTask({ status, actionCapped }, summary),
-					await secretsNow(),
+					secrets ?? (await secretsNow()),
 				),
 				rev: sent,
 			});
-		const sendRows = async (rows: StoredDetail[], rev: number, end: TaskEnd | null) => {
-			const secrets = await secretsNow();
+		// 先取打码用的值、再读要发的明细（#503）：后台迁移在中间提交时，读到的已经是打过码的，拿着迁移前的值再打一遍，不会把原文当成
+		// 已打码的发出去。
+		const sendRows = async (
+			rows: StoredDetail[],
+			rev: number,
+			end: TaskEnd | null,
+			secrets: SecretSet,
+		) => {
 			emit({
 				kind: "actions",
 				actions: rows.map((row) => maskedAction(detailView(row, end), secrets)),
@@ -445,10 +465,14 @@ export class TaskActions {
 			});
 		};
 		const sendUnfinished = async (upTo: number, end: TaskEnd) => {
-			for await (const rows of this.#unfinished(taskId, upTo)) await sendRows(rows, sent, end);
+			const secrets = await secretsNow();
+			for await (const rows of this.#unfinished(taskId, upTo))
+				await sendRows(rows, sent, end, secrets);
 		};
 
 		serial(async () => {
+			// 先取打码用的值、再读存下的摘要（#503，同 `sendRows`）。
+			const first = await secretsNow();
 			const read = await this.#followState(taskId);
 			if (!read) return;
 			state = read;
@@ -456,11 +480,12 @@ export class TaskActions {
 			actionCapped = read.actionCapped;
 			expired = read.expired;
 			if (!isActiveStatus(read.status)) unsubscribeRun();
-			await sendSummary(read.status);
+			await sendSummary(read.status, first);
 			if (expired) return;
+			const secrets = await secretsNow();
 			for await (const { rev, rows } of this.#changedSince(taskId, sent)) {
 				sent = rev;
-				await sendRows(rows, rev, read.end);
+				await sendRows(rows, rev, read.end, secrets);
 			}
 			if (read.end) await sendUnfinished(after, read.end);
 		});
@@ -475,7 +500,7 @@ export class TaskActions {
 					await sendSummary(state.status);
 				} else if (!expired && event.rev > sent) {
 					sent = event.rev;
-					await sendRows(event.rows, event.rev, state.end);
+					await sendRows(event.rows, event.rev, state.end, await secretsNow());
 				}
 			}),
 		);
@@ -614,8 +639,6 @@ const TASK_END_COLUMNS = {
 	startClockOffsetMs: tasks.startClockOffsetMs,
 	endClockOffsetMs: tasks.endClockOffsetMs,
 };
-
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 const iso = (d: Date | null) => d?.toISOString() ?? null;
 const json = (v: Record<string, string> | null) => (v === null ? null : JSON.stringify(v));

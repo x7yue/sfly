@@ -88,7 +88,7 @@ export function exhaustive(value: never): never {
  *   清了、库里的登录却还有效，拿到这个 Cookie 的人还能继续用）；没带 Cookie、Cookie 已经失效，就只清 Cookie：
  *   不然页面说「已登出」，Cookie 还在，刷新又是登录着；
  * - `platform_admin`：只认平台管理员的登录 Cookie（管理账号）；不是平台管理员是 403；
- * - `login_or_personal`：登录 Cookie 或个人令牌（列出自己的令牌；吊销自己的令牌：个人令牌只能吊销它自己，由处理函数核对）；
+ * - `login_or_personal`：登录 Cookie 或个人令牌（列出自己的令牌、我能进的项目；吊销自己的令牌：个人令牌只能吊销它自己，由处理函数核对）；
  *   不带凭据是 401，别的凭据（项目令牌、会话令牌…）是 403；
  * - `login_or_password`：签发个人令牌：登录 Cookie，或者请求体里的账号密码（`sfly login` 换令牌，由处理函数验证）；
  *   带了令牌（任何一种）是 403：令牌不能签发令牌。
@@ -116,7 +116,10 @@ export const ACCOUNT_ROUTES = {
 	"POST /users/:id/disable": "platform_admin",
 	"POST /users/:id/enable": "platform_admin",
 	"POST /users/:id/password": "platform_admin",
+	"GET /admin/secret-migration": "platform_admin",
 	"GET /account/tokens": "login_or_personal",
+	// 列出我能进的项目（#499）：控制台的项目切换和命令行的 `sfly project list` 用。
+	"GET /projects": "login_or_personal",
 	"POST /account/tokens": "login_or_password",
 	"DELETE /account/tokens/:id": "login_or_personal",
 } as const satisfies Record<string, AccountCredential>;

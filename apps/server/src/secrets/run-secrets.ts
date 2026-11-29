@@ -142,6 +142,14 @@ export class RunSecrets {
 		});
 	}
 
+	/**
+	 * 之前的运行（不是写入时打码的）的上报拿着闸门（共享）做 `work`：后台迁移改写这个运行时独占闸门（{@link deleting}），
+	 * 改写之前已经开始的上报先做完，之后来的等它做完。
+	 */
+	shared<T>(runId: string, work: () => Promise<T>): Promise<T> {
+		return this.#gated(runId, false, work);
+	}
+
 	async #gated<T>(runId: string, write: boolean, work: () => Promise<T>): Promise<T> {
 		let gate = this.#gates.get(runId);
 		if (!gate) {
