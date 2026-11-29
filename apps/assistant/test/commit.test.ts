@@ -230,14 +230,14 @@ describe("提交不执行模型能改的任何东西", () => {
 		await harness.prompt(id, {
 			session: SESSION,
 			secret_env: { SFLY_API_TOKEN: "tok-0123456789abcdef" },
-			env: { SFLY_NICKNAME: "alice" },
+			env: { SFLY_LOGIN_NAME: "alice" },
 			text: "run:echo a > a.txt;;settle",
 		});
 		await harness.turnEnd(id);
 		expect(harness.workbench.runs.length).toBeGreaterThan(5);
 		const all = JSON.stringify(harness.workbench.runs);
 		expect(all).not.toContain("tok-0123456789abcdef");
-		expect(all).not.toContain("SFLY_NICKNAME");
+		expect(all).not.toContain("SFLY_LOGIN_NAME");
 		expect(commitsOf(harness, id)).toHaveLength(1);
 	});
 });

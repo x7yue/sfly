@@ -18,7 +18,7 @@ import type { AgentHub } from "../agents/agent-hub.js";
 import { type PeerTickets, sessionTicket } from "../agents/peer-tickets.js";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
-import { agents } from "../db/schema.js";
+import { agents, users } from "../db/schema.js";
 import type { ProjectId } from "../projects/project-id.js";
 import type { ProjectWorkbench } from "../projects/project-workbench.js";
 import {
@@ -845,6 +845,18 @@ export class SessionService {
 	 * 这一轮的结局写下之后调用 `afterFailure`（新建的会话在这里删掉）。这个窗口里助手服务发来的事件：这一轮还在做时照常记，
 	 * 已经不在做时连接那边按「不是此刻在做的那一轮」丢掉。
 	 */
+	/** 会话发起人的登录名（命令环境的 `SFLY_LOGIN_NAME`）：这一轮签发了会话令牌，会话就一定有发起人的用户（{@link turnToken}）。 */
+	async #loginName(session: SessionRow): Promise<string> {
+		const userId = session.createdByUserId;
+		if (userId === null) throw new Error("这一轮开始时会话没有发起人的用户");
+		const [row] = await this.deps.db
+			.select({ loginName: users.loginName })
+			.from(users)
+			.where(eq(users.id, userId));
+		if (!row) throw new Error(`会话的发起人 ${userId} 不存在`);
+		return row.loginName;
+	}
+
 	async #handOver(
 		session: SessionRow,
 		turn: number,
@@ -896,7 +908,7 @@ export class SessionService {
 						this.deps.clock.now(),
 					),
 				},
-				...commandEnv(message.actor, session.id, message.token),
+				...commandEnv(await this.#loginName(session), session.id, message.token),
 			});
 		} catch (error) {
 			// 下面三步是同步的，中间没有别的请求插进来：摘下留着插话的地方（之后新来的插话直接转发）、取走已经留着的、结果未知的标成正在停止。

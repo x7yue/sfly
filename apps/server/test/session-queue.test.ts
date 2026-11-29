@@ -1238,7 +1238,7 @@ describe("停止、插话、结束会话、排队", () => {
 				expect(second?.body).toMatchObject({
 					turn: 1,
 					text: "乙的事",
-					env: { SFLY_NICKNAME: "bob", AI_AGENT: "pi" },
+					env: { SFLY_LOGIN_NAME: "bob", AI_AGENT: "pi" },
 					session: { title: b.title, created_by: "bob" },
 				});
 				await sse.next("turn_started");

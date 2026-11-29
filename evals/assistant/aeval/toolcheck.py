@@ -77,7 +77,7 @@ EXPECT_B: dict[str, tuple[bool, str]] = {
     "read_back": (False, "hello"),
     "edit": (False, "Successfully replaced"),
     "edit_no_match": (True, "Could not find"),
-    "bash_cwd_env": (False, "agent=pi nick=eval"),
+    "bash_cwd_env": (False, "agent=pi login=aeval_admin"),
     "bash_exit_code": (True, "Command exited with code 3"),
     "bash_timeout": (True, "timed out after 1 seconds"),
     "bash_no_timeout": (False, "no-timeout-given"),

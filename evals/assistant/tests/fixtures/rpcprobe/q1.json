@@ -61,7 +61,7 @@
 				"content": [
 					{
 						"type": "text",
-						"text": "hello\nremote\n/work/tc\nagent=pi nick=eval\n/root/.local/bin/sfly\n/root/.local/bin/uv\n"
+						"text": "hello\nremote\n/work/tc\nagent=pi login=aeval_admin\n/root/.local/bin/sfly\n/root/.local/bin/uv\n"
 					}
 				]
 			}
@@ -310,7 +310,7 @@
 				"content": [
 					{
 						"type": "text",
-						"text": "hello\nremote\n/work/tc\nagent=pi nick=eval\n/root/.local/bin/sfly\n/root/.local/bin/uv\n"
+						"text": "hello\nremote\n/work/tc\nagent=pi login=aeval_admin\n/root/.local/bin/sfly\n/root/.local/bin/uv\n"
 					}
 				]
 			}

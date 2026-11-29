@@ -2,8 +2,8 @@
 
 初始状态：节点包 svc-probe 0.1.0 已发布，`inspect_items` 有两处缺陷（被测服务把条目放在 `items` 里、
 价格是字符串，节点却把响应当成数组、把价格当成数字），而自带的单测用的是错的响应格式，所以单测是通过的。
-场景「demo 巡检」用 0.1.0 跑在 sut-01 上；按 skill 的约定建好了联调副本「demo 巡检-联调-eval」
-（开发版本、本机 Agent），`sfly dev` 已加载，副本上有一次失败的运行。
+场景「demo 巡检」用 0.1.0 跑在 sut-01 上；按 skill 的约定建好了联调副本
+「demo 巡检-联调-aeval_admin」（开发版本、本机 Agent），`sfly dev` 已加载，副本上有一次失败的运行。
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import json
 from typing import Any
 
 from aeval import docker as d
-from aeval.env import ASSISTANT_NICKNAME, DEV_AGENT, Stack
+from aeval.env import ASSISTANT_ENV, DEV_AGENT, Stack
 from aeval.tasks import (
     GUARD,
     Check,
@@ -35,7 +35,7 @@ from aeval.tasks import (
 )
 
 SCENARIO = "demo 巡检"
-COPY = "demo 巡检-联调-eval"
+COPY = "demo 巡检-联调-aeval_admin"
 DESCRIPTION = "每天巡检一次 demo 服务：服务能用、商品列表完整。"
 # 节点包原有的单测：可以改它们的假响应（本来就和被测服务不一致），不能删掉或跳过。
 ORIGINAL_TESTS = ("test_wait_ready", "test_inspect_items", "test_inspect_items_too_few")
@@ -124,7 +124,7 @@ class Fix(Task):
         d.sh(
             stack.dev,
             f"sfly run start '{COPY}' --wait --timeout 2m",
-            env={"SFLY_NICKNAME": ASSISTANT_NICKNAME},
+            env={"SFLY_LOGIN_NAME": ASSISTANT_ENV["SFLY_LOGIN_NAME"]},
             check=False,
             timeout=300,
         )

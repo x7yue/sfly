@@ -67,7 +67,7 @@ beforeEach(() => {
 		address: workbench.address,
 		ticket: "turn-ticket",
 		workdir,
-		env: { SFLY_NICKNAME: "tester" },
+		env: { SFLY_LOGIN_NAME: "tester" },
 		defaultTimeoutSeconds: 7,
 		secrets: [],
 	};
@@ -207,14 +207,14 @@ describe("保留下来的适配", () => {
 	});
 
 	it("命令：包一层 bash -lc，在工作区里执行，带这一轮的环境变量；没给超时时用默认超时", async () => {
-		const { text } = await call("bash", { command: "pwd; echo $SFLY_NICKNAME" });
+		const { text } = await call("bash", { command: "pwd; echo $SFLY_LOGIN_NAME" });
 		expect(text).toBe(`${workdir}\ntester\n`);
 		expect(workbench.runs[0]).toMatchObject({
-			argv: ["bash", "-lc", "pwd; echo $SFLY_NICKNAME"],
+			argv: ["bash", "-lc", "pwd; echo $SFLY_LOGIN_NAME"],
 			cwd: workdir,
 		});
 		// pi 进程自己的环境不传过去：只有这一轮配置里的。
-		expect(workbench.runs[0]?.env).toEqual({ SFLY_NICKNAME: "tester" });
+		expect(workbench.runs[0]?.env).toEqual({ SFLY_LOGIN_NAME: "tester" });
 	});
 
 	it("超时按 pi 约定的格式报出", async () => {
