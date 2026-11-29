@@ -3,7 +3,8 @@
 import { httpContract } from "@sfly/schema";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import packageJson from "../package.json" with { type: "json" };
-import { MOVED_ROUTES, movedRoute } from "../src/http/moved-routes.js";
+import { MAX_PATH_PARAM_LENGTH } from "../src/http/api.js";
+import { createMovedRouteMatcher, MOVED_ROUTES } from "../src/http/moved-routes.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const routes = new Set(httpContract.map((def) => `${def.method} ${def.path}`));
@@ -21,25 +22,42 @@ describe("搬走的旧路径的清单", () => {
 		}
 	});
 
-	it("只认清单里的方法和路径：参数要有值，段数要对，查询参数不影响，HEAD 按 GET 算", () => {
-		expect(movedRoute("GET", "/orchestrations?search=x")?.template).toBe(
-			"/projects/:project/orchestrations",
-		);
-		expect(movedRoute("HEAD", "/agents")?.template).toBe("/projects/:project/agents");
-		expect(movedRoute("GET", "/packages/sfly-stub/versions/0.1.0")).toEqual({
-			method: "GET",
-			template: "/projects/:project/packages/:name/versions/:version",
-			inDefault: "/projects/default/packages/sfly-stub/versions/0.1.0",
-		});
-		for (const [method, url] of [
-			["PUT", "/orchestrations"],
-			["GET", "/orchestration"],
-			["GET", "/packages//versions/1"],
-			["GET", "/packages/x/versions/1/extra"],
-			["GET", "/no-such-route"],
-			["DELETE", "/agents"],
-		] as const) {
-			expect(movedRoute(method, url), `${method} ${url}`).toBeUndefined();
+	it("会不会命中按旧路由的结果算：查询参数不影响，HEAD 按 GET 算，百分号编码解码之后比，参数为空也命中，多斜杠和末尾斜杠不算", async () => {
+		const matcher = createMovedRouteMatcher({ maxParamLength: MAX_PATH_PARAM_LENGTH });
+		try {
+			expect((await matcher.match("GET", "/orchestrations?search=x"))?.template).toBe(
+				"/projects/:project/orchestrations",
+			);
+			expect((await matcher.match("HEAD", "/agents"))?.template).toBe("/projects/:project/agents");
+			expect(await matcher.match("GET", "/packages/sfly-stub/versions/0.1.0")).toEqual({
+				method: "GET",
+				template: "/projects/:project/packages/:name/versions/:version",
+				inDefault: "/projects/default/packages/sfly-stub/versions/0.1.0",
+			});
+			// 参数为空：Fastify 的路由器照样命中（旧路由上 :name 是空字符串），所以也是搬走的旧路径。
+			expect((await matcher.match("GET", "/packages//versions/1"))?.inDefault).toBe(
+				"/projects/default/packages//versions/1",
+			);
+			// 百分号编码：旧路由解码之后命中（/%61gents 就是 /agents）。
+			expect((await matcher.match("GET", "/%61gents"))?.template).toBe("/projects/:project/agents");
+			expect((await matcher.match("GET", "/packages/p/versions/v/%61rchive"))?.template).toBe(
+				"/projects/:project/packages/:name/versions/:version/archive",
+			);
+			for (const [method, url] of [
+				["PUT", "/orchestrations"],
+				["GET", "/orchestration"],
+				["GET", "/packages/x/versions/1/extra"],
+				["GET", "/no-such-route"],
+				["DELETE", "/agents"],
+				// 多斜杠、末尾斜杠：旧路由上不命中。
+				["GET", "/agents/"],
+				["GET", "/agents///"],
+				["GET", "/packages/p/versions/v/archive//"],
+			] as const) {
+				expect(await matcher.match(method, url), `${method} ${url}`).toBeUndefined();
+			}
+		} finally {
+			await matcher.close();
 		}
 	});
 });
@@ -83,11 +101,27 @@ describe("经 HTTP", () => {
 		expect(res.status).toBe(404);
 	});
 
-	it("从没有过的路径、旧路径换了方法：照旧是普通的 404 not_found", async () => {
+	it("百分号编码的旧路径：旧路由解码之后命中，也是 route_moved", async () => {
+		for (const [url, path] of [
+			["/%61gents", "/agents"],
+			["/packages/p/versions/v/%61rchive", "/packages/:name/versions/:version/archive"],
+		] as const) {
+			const res = await cp.fetch(url, { credentials: "omit" });
+			expect(res.status, url).toBe(404);
+			const { error } = (await res.json()) as { error: { code: string; details: unknown } };
+			expect(error.code, url).toBe("route_moved");
+			expect(error.details).toEqual({ method: "GET", path: `/projects/:project${path}` });
+		}
+	});
+
+	it("从没有过的路径、旧路径换了方法、多斜杠和末尾斜杠：照旧是普通的 404 not_found", async () => {
 		for (const [method, url] of [
 			["GET", "/no-such-route"],
 			["PUT", "/orchestrations"],
 			["GET", "/orchestrations/x/y/z/w"],
+			["GET", "/agents/"],
+			["GET", "/agents///"],
+			["GET", "/packages/p/versions/v/archive//"],
 		] as const) {
 			const res = await cp.fetch(url, { method, credentials: "omit" });
 			expect(res.status, `${method} ${url}`).toBe(404);

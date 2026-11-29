@@ -1,3 +1,5 @@
+import Fastify, { type HTTPMethods } from "fastify";
+
 /**
  * #488 把属于项目的接口搬到 `/projects/:project/…` 下之后，旧路径不再有路由。上一版（0.5.0）的命令行和 API 客户端还按旧路径请求，
  * 原来拿到的是没有任何说明的 404「route … not found」（最常用的 `sfly scenario list`、`run list`、`agent list`、`package list`
@@ -36,28 +38,54 @@ export interface MovedRoute {
 	readonly method: string;
 }
 
-/** 这个请求（方法 + 不带查询参数的路径）是不是落在一个被搬走的旧路径上；HEAD 按 GET 算。 */
-export function movedRoute(method: string, url: string): MovedRoute | undefined {
-	const path = url.split("?")[0] ?? "";
-	const segments = path.replace(/\/+$/, "").split("/").slice(1);
-	const asked = method === "HEAD" ? "GET" : method;
-	for (const [routeMethod, template] of MOVED_ROUTES) {
-		if (routeMethod !== asked) continue;
-		const parts = template.split("/").slice(1);
-		if (parts.length !== segments.length) continue;
-		const matches = parts.every((part, i) => {
-			const given = segments[i] ?? "";
-			return part.startsWith(":") ? given !== "" : part === given;
+export interface MovedRouteMatcher {
+	/** 这个请求（方法 + 地址）在旧路由上会不会命中一个被搬走的旧路径；HEAD 按 GET 算。 */
+	match(method: string, url: string): Promise<MovedRoute | undefined>;
+	close(): Promise<void>;
+}
+
+/**
+ * 判断「在旧路由上会不会命中」交给 Fastify 自己：单独起一个只登记这 18 个旧路径的 Fastify 实例（路由器的选项和控制面相同），
+ * 没有路由的请求用 `inject` 问它一次。多个斜杠、末尾斜杠、百分号编码（`/%61gents` 解码后是 `/agents`）、空的参数、参数的长度上限都和
+ * 旧路由的结果一样：旧路由上不命中的照旧是普通的 404，命中的才回 `route_moved`。只在没有路由的请求上问，正常的请求不经过它。
+ */
+export function createMovedRouteMatcher(routerOptions: {
+	maxParamLength: number;
+}): MovedRouteMatcher {
+	const inner = Fastify({ logger: false, routerOptions });
+	MOVED_ROUTES.forEach(([method, path], index) => {
+		inner.route({
+			method: method as HTTPMethods,
+			url: path,
+			handler: async (request) => ({ index, params: request.params }),
 		});
-		if (matches) {
+	});
+	// 不在这里等它就绪：第一次 `inject` 时 Fastify 自己等。
+	return {
+		async match(method, url) {
+			const asked = method === "HEAD" ? "GET" : method;
+			if (!MOVED_ROUTES.some(([routeMethod]) => routeMethod === asked)) return undefined;
+			let res: Awaited<ReturnType<typeof inner.inject>>;
+			try {
+				res = await inner.inject({ method: asked as HTTPMethods, url });
+			} catch {
+				return undefined;
+			}
+			if (res.statusCode !== 200) return undefined;
+			const { index, params } = res.json() as { index: number; params: Record<string, string> };
+			const [routeMethod, template] = MOVED_ROUTES[index] ?? [];
+			if (routeMethod === undefined || template === undefined) return undefined;
+			const filled = template.replace(/:([A-Za-z_]+)/g, (_, name: string) =>
+				encodeURIComponent(params[name] ?? ""),
+			);
 			return {
 				method: routeMethod,
 				template: `/projects/:project${template}`,
-				inDefault: `/projects/default/${segments.join("/")}`,
+				inDefault: `/projects/default${filled}`,
 			};
-		}
-	}
-	return undefined;
+		},
+		close: () => inner.close(),
+	};
 }
 
 /** `route_moved` 的说明：新路径和怎么升级（`version` 是控制面的版本）。 */
