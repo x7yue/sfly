@@ -116,6 +116,7 @@ export const ACCOUNT_ROUTES = {
 	"POST /users/:id/disable": "platform_admin",
 	"POST /users/:id/enable": "platform_admin",
 	"POST /users/:id/password": "platform_admin",
+	"GET /admin/secret-migration": "platform_admin",
 	"GET /account/tokens": "login_or_personal",
 	"POST /account/tokens": "login_or_password",
 	"DELETE /account/tokens/:id": "login_or_personal",
