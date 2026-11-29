@@ -2718,3 +2718,24 @@ test("助手页：会话列表（在做、排队中第几位、空闲、被打�
 	]);
 	await expect(page).toHaveScreenshot("assistant-session-list.png");
 });
+
+test("项目密钥页：列表只有名字、最后设置的时间和人（#503）", async ({
+	page,
+	controlPlane,
+	clock,
+}) => {
+	const set = async (name: string, value: unknown) => {
+		const res = await controlPlane.fetch(`/projects/default/secrets/${name}`, {
+			method: "PUT",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ value }),
+		});
+		expect(res.status).toBe(201);
+	};
+	await set("db-password", "fake-visual-secret");
+	clock.advance(60_000);
+	await set("api-token", { token: "fake-visual-token" });
+	await page.goto("/projects/default/secrets");
+	await expect(page.locator('[data-secret="db-password"]')).toBeVisible();
+	await expect(page).toHaveScreenshot("project-secrets.png");
+});
