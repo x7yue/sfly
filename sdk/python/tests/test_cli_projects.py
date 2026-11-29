@@ -37,8 +37,9 @@ class FakeServer:
         # 按令牌给不同的回答（不在里面的令牌用 projects）；`raw` 非空时原样回这个响应体。
         self.projects_for: dict[str, list[dict[str, Any]]] = {}
         self.raw: Any = None
-        # 签发令牌的响应里的 scopes（测形状不对时改它）。
-        self.issued_scopes: Any = ["read"]
+        # 签发令牌的响应里改掉或去掉的字段（测形状不对时用）。
+        self.issued_changes: dict[str, Any] = {}
+        self.issued_without: tuple[str, ...] = ()
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -57,23 +58,24 @@ class FakeServer:
                 length = int(self.headers.get("content-length") or 0)
                 body = json.loads(self.rfile.read(length))
                 outer.requests.append(("POST", self.path))
-                self._send(
-                    201,
-                    {
-                        "id": "00000000-0000-4000-8000-000000000001",
-                        "kind": "personal",
-                        "name": body["name"],
-                        "prefix": TOKEN[:13],
-                        "scopes": outer.issued_scopes,
-                        "project": None,
-                        "created_at": "2026-01-01T00:00:00.000Z",
-                        "expires_at": None,
-                        "revoked_at": None,
-                        "last_used_at": None,
-                        "current": False,
-                        "token": TOKEN,
-                    },
-                )
+                issued = {
+                    "id": "00000000-0000-4000-8000-000000000001",
+                    "kind": "personal",
+                    "name": body["name"],
+                    "prefix": TOKEN[:13],
+                    "scopes": ["read"],
+                    "project": None,
+                    "created_at": "2026-01-01T00:00:00.000Z",
+                    "expires_at": None,
+                    "revoked_at": None,
+                    "last_used_at": None,
+                    "current": False,
+                    "token": TOKEN,
+                    **outer.issued_changes,
+                }
+                for key in outer.issued_without:
+                    issued.pop(key)
+                self._send(201, issued)
 
             def do_DELETE(self) -> None:
                 outer.requests.append(("DELETE", self.path))
@@ -474,20 +476,63 @@ class TestLoginRecordsAProject:
             capsys, monkeypatch, "login", "--server", server.url, "--login-name", "a"
         )
         assert code == 0, err
-        assert "已登录" in out and "没有记下项目（选项目时中断了）" in out
+        assert "已登录" in out and "没有记下项目（记项目时中断了）" in out
         assert credentials.load(server.url) is not None and stored_project(server) is None
 
+    @pytest.mark.parametrize(
+        ("changes", "without"),
+        [
+            ({"scopes": "read"}, ()),
+            ({}, ("expires_at",)),
+            ({"expires_at": 7}, ()),
+            ({}, ("prefix",)),
+        ],
+        ids=["scopes-not-a-list", "no-expires_at", "expires_at-not-a-string", "no-prefix"],
+    )
     def test_a_malformed_issued_token_fails_before_anything_is_saved(
+        self,
+        changes: dict[str, Any],
+        without: tuple[str, ...],
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        code, _, err = login(capsys, monkeypatch)
+        assert code == 0, err
+        before = credentials.load(server.url)
+        server.requests.clear()
+        server.issued_changes, server.issued_without = changes, without
+        code, out, err = login(capsys, monkeypatch)
+        assert code == 2 and "签发令牌的响应不是约定的形状" in err and out == ""
+        # 原来的登录原封不动：凭据没换，旧令牌也没吊销。
+        assert credentials.load(server.url) == before
+        assert [m for m, _ in server.requests] == ["POST"]
+
+    def test_ctrl_c_while_reading_the_previous_project_keeps_the_new_login(
         self,
         server: FakeServer,
         home: Path,
         capsys: pytest.CaptureFixture[str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        server.issued_scopes = "read"
+        server.projects = [project("alpha"), project("default")]
         code, _, err = login(capsys, monkeypatch)
-        assert code == 2 and "签发令牌的响应不是约定的形状" in err
-        assert credentials.load(server.url) is None
+        assert code == 0, err
+
+        def interrupt(*args: Any) -> str | None:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr("sfly.cli.project_record.recorded", interrupt)
+        code, out, err = login(capsys, monkeypatch, "--json")
+        assert code == 0, err
+        summary = json.loads(out)
+        assert summary["token_id"] == "00000000-0000-4000-8000-000000000001"
+        assert summary["project"] is None
+        assert summary["project_unrecorded"]["code"] == "failed"
+        assert "没有记下项目（记项目时中断了）" in err
+        stored = credentials.load(server.url)
+        assert stored is not None and stored.token == TOKEN
 
     def test_no_project_yet_says_whom_to_ask_and_the_login_still_works(
         self,

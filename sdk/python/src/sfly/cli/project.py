@@ -194,17 +194,17 @@ class LoginProject:
 def record_at_login(
     client: Client,
     token_id: str,
-    previous: str | None,
+    previous: Callable[[], str | None],
     ask: Ask | None,
 ) -> LoginProject:
-    """登录时记下一个项目。`previous` 是上次那个登录记的项目（只当提示）；
+    """登录时记下一个项目。`previous()` 读上次那个登录记的项目（只当提示，读也在兜底里）；
     `ask(projects, default)` 在终端里让人选，
     不在终端里为 None。令牌已经存好、旧令牌已经吊销，
     所以这一步的任何错误（含选的时候按 Ctrl-C）都只变成「没记下」。"""
     try:
-        return _record_at_login(client, token_id, previous, ask)
+        return _record_at_login(client, token_id, previous(), ask)
     except KeyboardInterrupt:
-        return LoginProject("failed", message="选项目时中断了")
+        return LoginProject("failed", message="记项目时中断了")
     except CliError as error:
         return LoginProject("failed", message=error.message)
     except OSError as error:
