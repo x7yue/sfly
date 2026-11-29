@@ -1,7 +1,8 @@
 // 保存场景版本和删除密钥同时进行（#503 第 3 个 PR）：保存（含局部编辑）、恢复、复制场景在追加版本的事务里给新的最新版本引用的密钥
-// 加共享锁，删除密钥先给这一行加排他锁、再看最新版本里的引用，两边总有一个等另一个提交：最新版本不会引用一个已被删掉、却通过了
-// 严格检查的密钥，被最新版本引用的密钥删不掉。删除在先：严格保存、恢复、复制各等删除提交；保存在先：删除等保存提交。等待只用来把先后定住（只看被测试自己的持锁连接挡住的会话，
-// `support/lock-waits.ts`），断言的是结果。产品代码里没有暂停点。
+// 加共享锁，删除密钥先给这一行加排他锁、再看最新版本里的引用，两边总有一个等另一个提交。保存的事务里「密钥在不在」只认加锁的结果。
+// 要守住的两句：严格保存成功的版本，提交时引用的密钥都在；最新版本引用着的密钥删不掉。非严格保存引用了没有的密钥（带提醒）是允许的。
+// 删除在先：严格保存、恢复、复制各等删除提交；加锁时没有、之后才建好的密钥按没有算；保存在先：删除等保存提交。
+// 等待只用来把先后定住（只看被测试自己的持锁连接挡住的会话，`support/lock-waits.ts`），断言的是结果。产品代码里没有暂停点。
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -94,6 +95,44 @@ describe("保存场景版本和删除密钥同时进行", () => {
 		expect(error.code).toBe("strict_warnings");
 		expect(error.details.warnings.map((w) => w.code)).toContain("secret_ref_unknown");
 		expect(await api.headVersion(id)).toBe(1);
+	});
+
+	it("加锁时没有、之后才建好的密钥不算有：严格保存的加锁停在另一个密钥上时建好 api-key，严格保存照样看到引用了没有的 api-key，不保存", async () => {
+		const id = await api.orchestrationWith(document());
+		// token 引用已有的 db-password，key 引用还没有的 api-key。
+		const both = document("db-password");
+		both.nodes[0] = {
+			...both.nodes[0],
+			params: [
+				param("token", { secret: true, secret_ref: "db-password" }),
+				param("key", { secret: true, secret_ref: "api-key" }),
+			],
+		} as (typeof both.nodes)[number];
+		const res = await whileHolding(
+			"select 1 from project_secrets where name = 'db-password' for update",
+			() =>
+				api.post(`/orchestrations/${id}/versions`, {
+					base_version: 1,
+					document: both,
+					strict: true,
+				}),
+			// 严格保存的加锁语句停在 db-password 上，开始时看不到 api-key；这时建好它（另一个连接，已提交），再放开 db-password。
+			() => api.setSecret("api-key", "fake-version-lock-late-71d2"),
+		);
+		const text = await res.text();
+		expect(res.status, text).toBe(400);
+		const error = (
+			JSON.parse(text) as {
+				error: { code: string; details: { warnings: Array<{ code: string; input: string }> } };
+			}
+		).error;
+		expect(error.code).toBe("strict_warnings");
+		expect(error.details.warnings).toEqual([
+			expect.objectContaining({ code: "secret_ref_unknown", input: "key" }),
+		]);
+		expect(await api.headVersion(id)).toBe(1);
+		// 没保存，所以 api-key 没被引用，删得掉。
+		expect((await api.delete("/projects/default/secrets/api-key")).status).toBe(204);
 	});
 
 	it("删除先拿到锁、恢复和复制场景等着：删除提交后才写下新版本，新版本里的引用指向已经没有的密钥，和先删后做一样，触发前的预检阻断", async () => {

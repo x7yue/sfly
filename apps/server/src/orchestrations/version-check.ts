@@ -10,7 +10,6 @@ import {
 import type { Db, Tx } from "../db/database.js";
 import { presetInvalidatedWarnings } from "../presets/preset-invalidation.js";
 import type { ProjectId } from "../projects/project-id.js";
-import { secretNamesIn } from "../secrets/project-secrets.js";
 import { checkDocument } from "./document-checks.js";
 import { secretRefUnknownWarnings } from "./secret-defaults.js";
 
@@ -20,6 +19,8 @@ import { secretRefUnknownWarnings } from "./secret-defaults.js";
  * `document` 是新版本的文档、`previous` 是它的上一个版本（第一个版本没有）。
  * `project` 是场景所在的项目：检查里的包、Agent 都只在它的范围里找。`session` 是新版本属于的会话（`checkDocument`）。
  * `db` 由调用方传：在保存的事务里检查（`strict`）时传事务对象。
+ * `secrets` 是项目里有的密钥名，由调用方给：保存的事务里是加锁的结果（`lockRefs`），这个事务里「密钥在不在」只认它；只提示的地方
+ * （检查接口、保存之后响应里的警告）用 `secretNamesIn`。
  */
 export async function versionWarnings(
 	db: Db | Tx,
@@ -28,11 +29,12 @@ export async function versionWarnings(
 	orchestrationId: string,
 	document: StoredOrchestrationDocument,
 	previous: StoredOrchestrationDocument | undefined,
+	secrets: ReadonlySet<string>,
 ): Promise<DocumentWarningView[]> {
 	return [
 		...(await checkDocument(db, project, document, session)),
 		...(await presetInvalidatedWarnings(db, orchestrationId, previous, document)),
-		...secretRefUnknownWarnings(document, await secretNamesIn(db, project)),
+		...secretRefUnknownWarnings(document, secrets),
 	];
 }
 
@@ -49,6 +51,7 @@ export function versionDiff(
 /**
  * 给新文档的警告加上 `existing`：最新版本（`previous`）里有没有同一条。最新版本的警告对着它自己跑同样的静态检查和
  * 引用了不存在的密钥的提醒（会失效的运行预设说的就是这次改动，不算已有）；同一个对象上同一种警告有几条，最新版本里有几条就有几条算已有。
+ * `secrets` 和新文档用的是同一份（{@link versionWarnings}）。
  */
 export async function flagExistingWarnings(
 	db: Db | Tx,
@@ -56,11 +59,12 @@ export async function flagExistingWarnings(
 	session: string | null,
 	warnings: readonly DocumentWarningView[],
 	previous: StoredOrchestrationDocument | undefined,
+	secrets: ReadonlySet<string>,
 ): Promise<CheckedWarningView[]> {
 	const before = previous
 		? [
 				...(await checkDocument(db, project, previous, session)),
-				...secretRefUnknownWarnings(previous, await secretNamesIn(db, project)),
+				...secretRefUnknownWarnings(previous, secrets),
 			]
 		: [];
 	const remaining = new Map<string, number>();
@@ -77,7 +81,7 @@ export async function flagExistingWarnings(
 /**
  * 检查一份即将成为新版本的文档（#424）：检查接口、保存的 `strict`、局部编辑（#470）共用。
  * 返回和保存时相同的警告（每条带 `existing`）和相对 `diffBase` 的差异。`previous` 是最新版本（还没有版本时没有），
- * `diffBase` 是差异的起点（还没有版本时是初始文档）。
+ * `diffBase` 是差异的起点（还没有版本时是初始文档）。`secrets` 是项目里有的密钥名（{@link versionWarnings}）。
  */
 export async function versionCheck(
 	db: Db | Tx,
@@ -87,10 +91,19 @@ export async function versionCheck(
 	document: StoredOrchestrationDocument,
 	previous: StoredOrchestrationDocument | undefined,
 	diffBase: StoredOrchestrationDocument,
+	secrets: ReadonlySet<string>,
 ): Promise<VersionCheckView> {
-	const warnings = await versionWarnings(db, project, session, orchestrationId, document, previous);
+	const warnings = await versionWarnings(
+		db,
+		project,
+		session,
+		orchestrationId,
+		document,
+		previous,
+		secrets,
+	);
 	return {
-		warnings: await flagExistingWarnings(db, project, session, warnings, previous),
+		warnings: await flagExistingWarnings(db, project, session, warnings, previous, secrets),
 		diff: versionDiff(diffBase, document),
 	};
 }

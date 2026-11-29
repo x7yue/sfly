@@ -27,7 +27,7 @@ import type { FocusRejection } from "../focus/focus-list.js";
 import { copiedFocus, focusFields, replaceFocusItems } from "../focus/focus-settings.js";
 import { copyPresets, SecretsGone } from "../presets/preset-store.js";
 import type { ProjectId } from "../projects/project-id.js";
-import { lockSecrets } from "../secrets/project-secrets.js";
+import { lockSecrets, secretNamesIn } from "../secrets/project-secrets.js";
 import { sessionRefs, withSession } from "../sessions/session-ref.js";
 import type { SessionStore } from "../sessions/session-store.js";
 import { secretParamProblems, secretRefsIn } from "./secret-defaults.js";
@@ -120,15 +120,21 @@ export function prepareDocument(
 }
 
 /**
- * 成为最新版本的文档里引用的密钥加共享锁（{@link lockSecrets}），保存、恢复、复制场景都在追加版本的事务里调。删除密钥先给这一行加
- * 排他锁、再看最新版本里的引用，两边总有一个等另一个提交。引用了项目里没有的密钥照常保存（保存时只提醒，严格保存不保存）。
+ * 给这几份文档里引用的密钥加共享锁（{@link lockSecrets}），返回其中项目里有的（锁住了的）名字。保存、恢复、复制场景都在追加版本的事务里调，
+ * 第一份是要成为最新版本的文档。删除密钥先给这一行加排他锁、再看最新版本里的引用，两边总有一个等另一个提交。
+ * 在写下引用的事务里，「密钥在不在」只认这里的结果：加锁那一刻没有、之后才建好的密钥没被锁住，按没有算，不再另查一遍。
+ * 引用了项目里没有的密钥照常保存（保存时只提醒，严格保存不保存）。
  */
-async function lockRefs(tx: Tx, project: ProjectId, document: Parameters<typeof secretRefsIn>[0]) {
-	await lockSecrets(
-		tx,
-		project,
-		secretRefsIn(document).map((ref) => ref.secret),
-	);
+async function lockRefs(
+	tx: Tx,
+	project: ProjectId,
+	...documents: Array<Parameters<typeof secretRefsIn>[0] | undefined>
+): Promise<Set<string>> {
+	const names = [
+		...new Set(documents.flatMap((doc) => (doc ? secretRefsIn(doc).map((ref) => ref.secret) : []))),
+	];
+	const missing = new Set(await lockSecrets(tx, project, names));
+	return new Set(names.filter((name) => !missing.has(name)));
 }
 
 /** 文档不能成为新版本：入口参数叫 `__proto__`（`reservedParamIssues`）。`issues` 指出位置和原因。 */
@@ -646,9 +652,10 @@ export class OrchestrationStore {
 					return { kind: "secret_param_rejected", problems: prepared.problems };
 				}
 				const before = previous?.document;
-				// 新版本引用的密钥加共享锁，和删除密钥互斥（{@link lockSecrets}）：删除先锁到，这里等它提交之后才查（严格保存这时看到
-				// 引用了没有的密钥，不保存）；这里先锁到，删除等这个版本提交之后看得到它的引用，返回 409。
-				await lockRefs(tx, orchestration.projectId, prepared.document);
+				// 新版本引用的密钥加共享锁，和删除密钥互斥（{@link lockRefs}）：删除先锁到，这里等它提交之后才查（严格保存这时看到
+				// 引用了没有的密钥，不保存）；这里先锁到，删除等这个版本提交之后看得到它的引用，返回 409。上一个版本的引用一起锁，
+				// 严格检查判断新旧两份警告用的是同一份「项目里有的密钥」：就是锁的结果，不再另查。
+				const secrets = await lockRefs(tx, orchestration.projectId, prepared.document, before);
 				if (options.strict) {
 					// 在同一个事务（同一个行锁）里检查：检查和追加之间，别的请求改不了这次判断用到的东西。
 					const check = await versionCheck(
@@ -659,6 +666,7 @@ export class OrchestrationStore {
 						prepared.document,
 						before,
 						before ?? initialDocument(),
+						secrets,
 					);
 					if (newWarnings(check).length > 0) return { kind: "strict_rejected", check };
 				}
@@ -716,6 +724,8 @@ export class OrchestrationStore {
 				checked,
 				before,
 				before ?? initialDocument(),
+				// 只检查、不保存：只是提示，不加锁。
+				await secretNamesIn(this.deps.db, orchestration.projectId),
 			),
 			document: checked,
 			previous: before,
