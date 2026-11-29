@@ -427,30 +427,26 @@ describe("带凭据的请求", () => {
 			);
 		});
 
-		it("同名同版本在一个无关的项目里：409 的说明不写那个项目的名字，也不说它在哪里", async () => {
+		it("同名同版本在一个无关的项目里：往公共项目发 409，说明不写那个项目的名字；往默认项目发成功（名字项目内唯一，#502），不说名字被占了", async () => {
 			const admin = await accounts.user("root", { admin: true });
 			const token = bearer(await accounts.personalToken(admin));
 			await accounts.project("secret-team");
 			await db.query(
 				`insert into node_packages (name, version, project_id, metadata, file_path, sha256, size, published_at)
-				 values ('hidden', '4.0', 'secret-team', '{}'::jsonb, 'packages/hidden/4.0.sflypkg', 'x', 1, now())`,
+				 values ('hidden', '4.0', 'secret-team', '{}'::jsonb, 'packages/secret-team/hidden/4.0.sflypkg', 'x', 1, now())`,
 			);
 
-			for (const [where, query, expected] of [
-				[
-					"往公共项目发",
-					"public",
-					"已经有项目发布了名为 hidden 的节点包：公共项目里不能发布和别的项目同名的包，换一个名字",
-				],
-				["往默认项目发", "default", "节点包 hidden@4.0 已存在，不能覆盖已发布的版本"],
-			] as const) {
-				const res = await publish(token, "hidden", query, "4.0");
-				expect(res.status, where).toBe(409);
-				const { message } = await error(res);
-				expect(message, where).toBe(expected);
-				expect(message, where).not.toContain("secret-team");
-			}
-			expect(await projectOf("hidden")).toEqual(["secret-team"]);
+			const toPublic = await publish(token, "hidden", "public", "4.0");
+			expect(toPublic.status).toBe(409);
+			const { message } = await error(toPublic);
+			expect(message).toBe(
+				"已经有项目发布了名为 hidden 的节点包：公共项目里不能发布和别的项目同名的包，换一个名字",
+			);
+			expect(message).not.toContain("secret-team");
+
+			const toDefault = await publish(token, "hidden", "default", "4.0");
+			expect(toDefault.status, await toDefault.clone().text()).toBe(201);
+			expect((await projectOf("hidden")).sort()).toEqual(["default", "secret-team"]);
 		});
 
 		it("发布时先取这个名字的咨询锁：另一条连接正在发布同名的包时，等它提交了再比较，看到它写的版本（没有锁两个都会通过检查）", async () => {

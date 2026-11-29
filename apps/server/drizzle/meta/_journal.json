@@ -397,8 +397,15 @@
     {
       "idx": 57,
       "version": "7",
-      "when": 1795938051563,
-      "tag": "0057_task_project",
+      "when": 1795940844047,
+      "tag": "0057_packages_per_project",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1795950668304,
+      "tag": "0058_task_project",
       "breakpoints": true
     }
   ]

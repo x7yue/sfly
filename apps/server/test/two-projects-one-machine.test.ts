@@ -1,6 +1,9 @@
 // 同一台机器上两个项目各有一台 Agent（#500 验收第 2 条）：凭据经 `/projects/<项目>/agents/<名字>/credentials` 签发，
-// 两台同时在线、各做各的；两边都能下载公共项目里的包（#501），别的项目的私有包下载不到。
+// 两台同时在线、各做各的；两边都能下载公共项目里的包（#501），别的项目的私有包下载不到；两边可以各发布一个同名同版本的包，
+// 各自的运行装的是自己项目里的那个（#502）。
 // 真实控制面和数据库，假的 Agent；场景的列表和新建还在默认项目（#488），项目乙的场景和包用库里的一条 `update` 挪过去。
+import { createHash } from "node:crypto";
+import { strToU8 } from "fflate";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
@@ -155,6 +158,61 @@ describe("一台机器给两个项目用：两台 Agent 同时在线、各做各
 			[theirs, archiveUrl(ALPHA, "tools-default")],
 		] as const) {
 			expect((await download(agent, other)).status, other).toBe(404);
+		}
+	});
+
+	it("两个项目各发布一个同名同版本、内容不同的节点包：都成功，不说名字被占了；各自的运行下载、校验到的是自己项目里的那个（#502）", async () => {
+		const archives: Record<string, Uint8Array> = {};
+		for (const project of ["default", ALPHA]) {
+			archives[project] = packageArchive(
+				packageMetadata({
+					name: "same-tools",
+					version: "1.0.0",
+					nodes: [
+						{
+							name: "run",
+							title: "run",
+							entry: "same_tools.nodes:run",
+							inputs: { type: "object", properties: {}, additionalProperties: true },
+							outputs: { type: "object", properties: {} },
+						},
+					],
+				}),
+				{ "same_tools-1.0.0-py3-none-any.whl": strToU8(`${project} 的内容`) },
+			);
+			const res = await cp.fetch(`/projects/${project}/packages`, {
+				method: "POST",
+				headers: { "content-type": "application/octet-stream", ...admins[project] },
+				body: archives[project] as Uint8Array<ArrayBuffer>,
+			});
+			expect(res.status, await res.clone().text()).toBe(201);
+		}
+		const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+		expect(sha(archives.default as Uint8Array)).not.toBe(sha(archives[ALPHA] as Uint8Array));
+
+		const steps: [FakeAgent, string][] = [
+			[await connectIn("default", "same-default"), "default"],
+			[await connectIn(ALPHA, "same-alpha"), ALPHA],
+		];
+		for (const [agent, project] of steps) {
+			const runId = await api.triggerOk(
+				await scenarioIn(project, {
+					default_agent: agent.name,
+					nodes: [{ id: "entry", kind: "entry", params: [] }, node("same", "same-tools")],
+					edges: [{ from: "entry", to: "same", kind: "chain" }],
+					packages: { "same-tools": "1.0.0" },
+				}),
+			);
+			const task = await agent.nextAssign();
+			expect(task.packageUrl).toBe(archiveUrl(project, "same-tools"));
+			expect(task.packageSha256, project).toBe(sha(archives[project] as Uint8Array));
+			const res = await download(agent, task.packageUrl);
+			expect(res.status, project).toBe(200);
+			expect(sha(new Uint8Array(await res.arrayBuffer())), project).toBe(
+				sha(archives[project] as Uint8Array),
+			);
+			await agent.succeed(task, {});
+			await eventually(async () => expect((await api.run(runId)).status).toBe("success"));
 		}
 	});
 });
