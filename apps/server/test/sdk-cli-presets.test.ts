@@ -323,7 +323,12 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 			const marked = await scene("引用降级");
 			await api.saveVersion(
 				marked.id,
-				document(PRESET_PARAMS.map((p) => (p.name === "port" ? { ...p, secret: true } : p))),
+				document(
+					PRESET_PARAMS.map((p) =>
+						// secret 参数不能写默认值。
+						p.name === "port" ? { ...p, secret: true, default: undefined } : p,
+					),
+				),
 			);
 			await api.setSecret("fake-port-secret", "fake-9000");
 			await createPresetOk(api, marked.id, {

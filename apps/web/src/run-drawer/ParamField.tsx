@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { type FieldValue, hasHiddenDefault } from "./trigger-form";
+import { type FieldValue, hasSecretRef } from "./trigger-form";
 
 /** secret 参数临时显示的时长。 */
 const REVEAL_MS = 5000;
@@ -74,7 +74,7 @@ export function ParamField({
 	/** 控件下面、错误之前的一块：预设编辑表单的「引用项目密钥」开关。 */
 	extra?: React.ReactNode;
 	/**
-	 * 留空时由控制面按默认值填入（运行抽屉）：secret 参数的默认值读不回来，输入框里用占位文字说明已设置，
+	 * 留空时由控制面按默认值填入（运行抽屉）：secret 参数的默认值引用了项目密钥时，输入框里用占位文字写明密钥名，
 	 * 布尔参数是三选一的下拉（使用默认值 / true / false），看得出「没动过」和「选了关」的区别。
 	 * 运行预设的编辑表单不是这样：预设固定一个值，secret 的布尔参数要选 true 或 false。
 	 */
@@ -113,9 +113,11 @@ export function ParamField({
 	const change = (next: FieldValue) => onChange?.(next);
 	const blur = () => onBlur?.();
 	const hidden = param.secret && !revealed;
-	// secret 参数的默认值读不回来（控制面给的是占位符），表单里留空：留空就由控制面按默认值填入。
+	// secret 参数的默认值引用了项目密钥，表单里留空：留空就由控制面取密钥当时的值。
 	const keptDefault =
-		blankUsesDefault && hasHiddenDefault(param) && !locked ? "已设置默认值，留空使用" : undefined;
+		blankUsesDefault && hasSecretRef(param) && !locked
+			? `留空使用密钥 ${param.secret_ref}`
+			: undefined;
 	// 锁定的 secret 参数拿到的已经是打码后的值，不论类型都显示成一个只读的密码框。
 	const masked = locked && param.secret;
 	// secret 的布尔参数没有可显示的值：开关只有开和关，没有「没选」，所以用下拉（见 blankUsesDefault）。
@@ -123,7 +125,7 @@ export function ParamField({
 		param.type === "boolean" &&
 		param.secret &&
 		!masked &&
-		(blankUsesDefault ? hasHiddenDefault(param) : true);
+		(blankUsesDefault ? hasSecretRef(param) : true);
 	let control: React.ReactNode;
 	if (refControl) {
 		control = refControl(aria);
@@ -139,7 +141,7 @@ export function ParamField({
 				onBlur={blur}
 			>
 				<NativeSelectOption value="">
-					{blankUsesDefault ? "使用默认值" : "请选择"}
+					{blankUsesDefault ? `使用默认值（密钥 ${param.secret_ref}）` : "请选择"}
 				</NativeSelectOption>
 				<NativeSelectOption value="true">true</NativeSelectOption>
 				<NativeSelectOption value="false">false</NativeSelectOption>

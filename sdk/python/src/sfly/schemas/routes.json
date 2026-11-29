@@ -8216,6 +8216,10 @@
                                     "default": false,
                                     "type": "boolean"
                                   },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "description": {
                                     "type": "string"
                                   }
@@ -8296,6 +8300,10 @@
                                   "secret": {
                                     "default": false,
                                     "type": "boolean"
+                                  },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "description": {
                                     "type": "string"
@@ -8769,6 +8777,10 @@
                                 "default": false,
                                 "type": "boolean"
                               },
+                              "secret_ref": {
+                                "type": "string",
+                                "minLength": 1
+                              },
                               "description": {
                                 "type": "string",
                                 "maxLength": 200,
@@ -8850,6 +8862,10 @@
                               "secret": {
                                 "default": false,
                                 "type": "boolean"
+                              },
+                              "secret_ref": {
+                                "type": "string",
+                                "minLength": 1
                               },
                               "description": {
                                 "type": "string",
@@ -9304,6 +9320,10 @@
                                     "default": false,
                                     "type": "boolean"
                                   },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "description": {
                                     "type": "string"
                                   }
@@ -9384,6 +9404,10 @@
                                   "secret": {
                                     "default": false,
                                     "type": "boolean"
+                                  },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "description": {
                                     "type": "string"
@@ -9926,6 +9950,10 @@
                                 "default": false,
                                 "type": "boolean"
                               },
+                              "secret_ref": {
+                                "type": "string",
+                                "minLength": 1
+                              },
                               "description": {
                                 "type": "string",
                                 "maxLength": 200,
@@ -10007,6 +10035,10 @@
                               "secret": {
                                 "default": false,
                                 "type": "boolean"
+                              },
+                              "secret_ref": {
+                                "type": "string",
+                                "minLength": 1
                               },
                               "description": {
                                 "type": "string",
@@ -11338,6 +11370,10 @@
                                     "default": false,
                                     "type": "boolean"
                                   },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "description": {
                                     "type": "string"
                                   }
@@ -11418,6 +11454,10 @@
                                   "secret": {
                                     "default": false,
                                     "type": "boolean"
+                                  },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "description": {
                                     "type": "string"
@@ -12885,6 +12925,10 @@
                                     "default": false,
                                     "type": "boolean"
                                   },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "description": {
                                     "type": "string"
                                   }
@@ -12965,6 +13009,10 @@
                                   "secret": {
                                     "default": false,
                                     "type": "boolean"
+                                  },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "description": {
                                     "type": "string"
@@ -13486,6 +13534,10 @@
                                     "default": false,
                                     "type": "boolean"
                                   },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "description": {
                                     "type": "string"
                                   }
@@ -13566,6 +13618,10 @@
                                   "secret": {
                                     "default": false,
                                     "type": "boolean"
+                                  },
+                                  "secret_ref": {
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "description": {
                                     "type": "string"
@@ -19320,6 +19376,9 @@
                 "secret": {
                   "type": "boolean"
                 },
+                "secret_ref": {
+                  "type": "string"
+                },
                 "description": {
                   "type": "string"
                 }
@@ -20035,7 +20094,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
+            "description": "引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。"
           },
           "late_reports_dropped": {
             "type": "integer",
@@ -21007,7 +21066,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
+            "description": "引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。"
           },
           "late_reports_dropped": {
             "type": "integer",
@@ -21909,7 +21968,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
+            "description": "引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。"
           },
           "late_reports_dropped": {
             "type": "integer",
@@ -22809,7 +22868,7 @@
               "additionalProperties": {
                 "type": "string"
               },
-              "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
+              "description": "引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。"
             },
             "late_reports_dropped": {
               "type": "integer",
@@ -23886,35 +23945,73 @@
                 "used_by": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "kind": {
-                        "type": "string",
-                        "const": "preset"
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "preset"
+                          },
+                          "scenario_id": {
+                            "type": "string"
+                          },
+                          "scenario": {
+                            "type": "string"
+                          },
+                          "preset_id": {
+                            "type": "string"
+                          },
+                          "preset": {
+                            "type": "string"
+                          },
+                          "param": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "scenario_id",
+                          "scenario",
+                          "preset_id",
+                          "preset",
+                          "param"
+                        ]
                       },
-                      "scenario_id": {
-                        "type": "string"
-                      },
-                      "scenario": {
-                        "type": "string"
-                      },
-                      "preset_id": {
-                        "type": "string"
-                      },
-                      "preset": {
-                        "type": "string"
-                      },
-                      "param": {
-                        "type": "string"
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "version"
+                          },
+                          "scenario_id": {
+                            "type": "string"
+                          },
+                          "scenario": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "node_id": {
+                            "type": "string"
+                          },
+                          "param": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "scenario_id",
+                          "scenario",
+                          "version",
+                          "node_id",
+                          "param"
+                        ]
                       }
-                    },
-                    "required": [
-                      "kind",
-                      "scenario_id",
-                      "scenario",
-                      "preset_id",
-                      "preset",
-                      "param"
                     ]
                   }
                 }
@@ -24004,38 +24101,76 @@
           "used_by": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "const": "preset"
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "preset"
+                    },
+                    "scenario_id": {
+                      "type": "string"
+                    },
+                    "scenario": {
+                      "type": "string"
+                    },
+                    "preset_id": {
+                      "type": "string"
+                    },
+                    "preset": {
+                      "type": "string"
+                    },
+                    "param": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "scenario_id",
+                    "scenario",
+                    "preset_id",
+                    "preset",
+                    "param"
+                  ]
                 },
-                "scenario_id": {
-                  "type": "string"
-                },
-                "scenario": {
-                  "type": "string"
-                },
-                "preset_id": {
-                  "type": "string"
-                },
-                "preset": {
-                  "type": "string"
-                },
-                "param": {
-                  "type": "string"
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "version"
+                    },
+                    "scenario_id": {
+                      "type": "string"
+                    },
+                    "scenario": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "node_id": {
+                      "type": "string"
+                    },
+                    "param": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "scenario_id",
+                    "scenario",
+                    "version",
+                    "node_id",
+                    "param"
+                  ]
                 }
-              },
-              "required": [
-                "kind",
-                "scenario_id",
-                "scenario",
-                "preset_id",
-                "preset",
-                "param"
               ]
             },
-            "description": "引用它的地方，按场景名、预设名、参数名排序；还被引用时不能删除。"
+            "description": "引用它的地方：场景最新版本里的在前，再是运行预设，各按场景名排序；还被引用时不能删除。"
           }
         },
         "required": [
@@ -27415,6 +27550,744 @@
           "scenarios",
           "agents",
           "feishu_bots"
+        ]
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "running",
+              "queued",
+              "ended"
+            ]
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "last_activity_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "description": "最近一次活动（新建、发话、事件落库）的时间。"
+          },
+          "queue_position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_turn_outcome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "completed",
+                  "stopped",
+                  "limit",
+                  "model_unavailable",
+                  "interrupted",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "use_project_secrets": {
+            "type": "boolean",
+            "description": "「联调时可以使用项目密钥」（#497）：没勾选时，会话令牌触发的运行不解析 secret 参数（场景里的默认值、运行预设里的值当作没有提供）。\n人建会话时勾选、在会话页改；会话令牌改不了。"
+          },
+          "project": {
+            "type": "string"
+          },
+          "readiness": {
+            "type": "object",
+            "properties": {
+              "ready": {
+                "type": "boolean"
+              },
+              "problems": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "assistant_not_configured",
+                        "assistant_unreachable",
+                        "workbench_not_set",
+                        "workbench_offline",
+                        "model_not_configured",
+                        "model_unreachable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "message"
+                  ]
+                }
+              },
+              "workbench": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exposure": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "checked_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "agents": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "agent": {
+                              "type": "string"
+                            },
+                            "address": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "agent",
+                            "address"
+                          ]
+                        }
+                      },
+                      "unmeasured": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "failed_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "failure": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "no_probe",
+                              "probe_failed"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "checked_at",
+                      "agents",
+                      "unmeasured",
+                      "failed_at",
+                      "failure"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "ready",
+              "problems",
+              "workbench",
+              "exposure"
+            ]
+          },
+          "waiting_for": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "created_by": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session_id",
+                  "title",
+                  "created_by"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "grants": {
+            "type": "object",
+            "properties": {
+              "scenarios": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              },
+              "agents": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "feishu_bots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "scenarios",
+              "agents",
+              "feishu_bots"
+            ],
+            "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "created_by",
+          "created_at",
+          "last_activity_at",
+          "queue_position",
+          "last_turn_outcome",
+          "use_project_secrets",
+          "project",
+          "readiness",
+          "waiting_for",
+          "grants"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "POST",
+      "path": "/sessions/:id/grants/add",
+      "key": [
+        "sessions",
+        "grants",
+        "add"
+      ],
+      "kind": "endpoint",
+      "summary": "勾上会话勾选里的一项（场景、Agent 或机器人）",
+      "effect": "write",
+      "resource": {
+        "kind": "session",
+        "target": {
+          "params": "id"
+        }
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "body": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "scenarios"
+              },
+              "item": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "kind",
+              "item"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "agents"
+              },
+              "item": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "item"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "feishu_bots"
+              },
+              "item": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "item"
+            ]
+          }
+        ]
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "running",
+              "queued",
+              "ended"
+            ]
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "last_activity_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "description": "最近一次活动（新建、发话、事件落库）的时间。"
+          },
+          "queue_position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_turn_outcome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "completed",
+                  "stopped",
+                  "limit",
+                  "model_unavailable",
+                  "interrupted",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "use_project_secrets": {
+            "type": "boolean",
+            "description": "「联调时可以使用项目密钥」（#497）：没勾选时，会话令牌触发的运行不解析 secret 参数（场景里的默认值、运行预设里的值当作没有提供）。\n人建会话时勾选、在会话页改；会话令牌改不了。"
+          },
+          "project": {
+            "type": "string"
+          },
+          "readiness": {
+            "type": "object",
+            "properties": {
+              "ready": {
+                "type": "boolean"
+              },
+              "problems": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "assistant_not_configured",
+                        "assistant_unreachable",
+                        "workbench_not_set",
+                        "workbench_offline",
+                        "model_not_configured",
+                        "model_unreachable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "message"
+                  ]
+                }
+              },
+              "workbench": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exposure": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "checked_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "agents": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "agent": {
+                              "type": "string"
+                            },
+                            "address": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "agent",
+                            "address"
+                          ]
+                        }
+                      },
+                      "unmeasured": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "failed_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "failure": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "no_probe",
+                              "probe_failed"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "checked_at",
+                      "agents",
+                      "unmeasured",
+                      "failed_at",
+                      "failure"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "ready",
+              "problems",
+              "workbench",
+              "exposure"
+            ]
+          },
+          "waiting_for": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "created_by": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session_id",
+                  "title",
+                  "created_by"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "grants": {
+            "type": "object",
+            "properties": {
+              "scenarios": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              },
+              "agents": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "feishu_bots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "scenarios",
+              "agents",
+              "feishu_bots"
+            ],
+            "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "created_by",
+          "created_at",
+          "last_activity_at",
+          "queue_position",
+          "last_turn_outcome",
+          "use_project_secrets",
+          "project",
+          "readiness",
+          "waiting_for",
+          "grants"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "POST",
+      "path": "/sessions/:id/grants/remove",
+      "key": [
+        "sessions",
+        "grants",
+        "remove"
+      ],
+      "kind": "endpoint",
+      "summary": "去掉会话勾选里的一项（场景、Agent 或机器人）",
+      "effect": "write",
+      "resource": {
+        "kind": "session",
+        "target": {
+          "params": "id"
+        }
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "body": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "scenarios"
+              },
+              "item": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "kind",
+              "item"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "agents"
+              },
+              "item": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "item"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "feishu_bots"
+              },
+              "item": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "item"
+            ]
+          }
         ]
       },
       "response": {

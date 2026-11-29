@@ -81,6 +81,7 @@ import type {
 	SessionDetailQuery,
 	SessionDetailResponse,
 	SessionEventsQuery,
+	SessionGrantItem,
 	SessionGrants,
 	SessionListResponse,
 	SessionRef,
@@ -562,7 +563,7 @@ export interface Api {
 		/**
 		 * `GET /orchestrations/:id/head`
 		 *
-		 * 编辑起点：最新版本的内容（secret 参数的默认值是占位符，见文件开头）。
+		 * 编辑起点：最新版本的内容（secret 参数的默认值是 `secret_ref`，读取不打码，见文件开头）。
 		 */
 		head: Endpoint<
 			{
@@ -581,17 +582,13 @@ export interface Api {
 		 * 其余（文档不合法、base_version 不是非负整数）返回 400 `invalid_document`；文档里有已移除种类的节点（ADR 0028）时，
 		 * 错误信息写明哪些节点、怎么替换。
 		 *
-		 * **secret 参数的默认值是占位符 `******` 时**（读出来的文档原样存回去，命令行的 pull 再 push、画布保存都是这样），
-		 * 按「沿用上一个版本的值」处理：新版本里是 base_version（也就是当时的最新版本）里同名参数（按入口节点 ID 加参数名对应）
-		 * 的默认值，原值不会出现在响应里。沿用不了时返回 400 `secret_default_placeholder`，什么都不保存，
-		 * details 是 SecretDefaultProblem 的列表（新场景的第一个版本、参数改了名或新增的参数、类型变了、参数从 secret 改成了普通参数）。
-		 * 先检查 base_version：编辑起点过期时照常返回 409。想换默认值就给新的值，想去掉就删掉 `default`。
-		 * 所以 secret 参数的默认值写不成 `******` 本身；普通参数的默认值可以是任何字符串，包括 `******`。
+		 * **secret 参数不能写 `default`**（#503，ADR 0034）：默认值只能引用项目密钥（`secret_ref`）。secret 参数写了 `default`、普通参数写了
+		 * `secret_ref`、密钥名不合规则时返回 400 `secret_param_default`，什么都不保存，details 是 SecretDefaultProblem 的列表。
+		 * 先检查 base_version：编辑起点过期时照常返回 409。
 		 *
 		 * 响应里的 `warnings` 只提示，不阻止保存。除了文档本身的静态检查，原来可用、对照新版本会失效的运行预设
 		 * （GLOSSARY「失效的运行预设」）各有一条，`code` 是 `preset_invalidated`，没有 `node_id`，`message` 写明预设名和原因；
-		 * 原来就已失效的预设不重复警告。另有 `secret_param_default`：secret 参数写了默认值（版本不可修改，默认值会一直留在这个版本里，
-		 * 建议改用运行预设或触发时再给出），`node_id` 是入口节点。
+		 * 原来就已失效的预设不重复警告。另有 `secret_ref_unknown`：secret 参数的默认值引用了项目里没有的密钥（触发前的预检里是阻断项）。
 		 */
 		saveVersion: Endpoint<
 			{
@@ -618,11 +615,11 @@ export interface Api {
 		 * 检查一份场景文档，不保存（#424）：返回的错误和警告与用同样的请求体保存时完全一样（同一段校验），
 		 * 外加保存之后相对最新版本会改变什么（`diff`）。不产生版本，什么都不写。
 		 *
-		 * - 错误和保存相同：文档不合法 400 `invalid_document`；secret 参数默认值的占位符沿用不了 400 `secret_default_placeholder`；
+		 * - 错误和保存相同：文档不合法 400 `invalid_document`；secret 参数的写法不对 400 `secret_param_default`；
 		 *   给了 `base_version` 而它不是最新版本时 409 `version_conflict`。没有给 `base_version` 时对照最新版本检查，不报冲突。
-		 * - 200 时 `warnings` 和保存的响应里的 `warnings` 相同（静态检查、会失效的运行预设、secret 参数写了默认值），
+		 * - 200 时 `warnings` 和保存的响应里的 `warnings` 相同（静态检查、会失效的运行预设、引用了不存在的项目密钥），
 		 *   每条多一个 `existing`：改动之前就有（见 CheckedWarningView）。
-		 * - `diff` 是最新版本（还没有版本时是初始文档）到「保存之后的文档」（占位符换回原值、补好坐标）的差异。
+		 * - `diff` 是最新版本（还没有版本时是初始文档）到「保存之后的文档」（补好坐标）的差异。
 		 *
 		 * 用 POST 是因为请求体是一整份文档；它是只读的。
 		 */
@@ -738,7 +735,7 @@ export interface Api {
 		/**
 		 * `GET /orchestrations/:id/versions/:number`
 		 *
-		 * 某个版本的完整内容（版本不可变；secret 参数的默认值是占位符，见文件开头）。
+		 * 某个版本的完整内容（版本不可变；secret 参数的默认值是 `secret_ref`，读取不打码，见文件开头）。
 		 */
 		version: Endpoint<
 			{
@@ -1309,7 +1306,7 @@ export interface Api {
 		/**
 		 * `DELETE /projects/:project/secrets/:name`
 		 *
-		 * 删除一个密钥（204）。没有这个密钥 404 `not_found`。还被运行预设引用时 409 `secret_in_use`，details 是引用它的地方
+		 * 删除一个密钥（204）。没有这个密钥 404 `not_found`。还被运行预设或场景的最新版本引用时 409 `secret_in_use`，details 是引用它的地方
 		 * （`SecretUse` 的数组），先改掉这些引用再删。
 		 */
 		delete: Endpoint<
@@ -1566,6 +1563,8 @@ export interface Api {
 		 * （项目管理员、平台管理员也不行：要收回，就停止或结束这个会话）；改的人此刻要有对应的范围（勾场景要「编辑」，勾 Agent、
 		 * 机器人要「运行」），没有 403 `forbidden`。勾选的东西不在会话的项目里（或不存在）404 `not_found`，`details` 按类列出找不到的，
 		 * 什么都不改。不用助手服务：助手没有配置时照常能改。会话已结束 409 `session_ended`：结束之后勾选就是结束那一刻的样子，不再变（和结束会话锁同一行，互斥）。
+		 *
+		 * 整份替换会覆盖别处刚做的改动（另一个标签页刚撤掉的会被这里旧的清单加回来）：要改一项，用 `grantAdd` / `grantRemove`。
 		 */
 		grants: Endpoint<
 			{
@@ -1573,6 +1572,40 @@ export interface Api {
 					id: string;
 				};
 				body: SessionGrants;
+			},
+			SessionView
+		>;
+		/**
+		 * `POST /sessions/:id/grants/add`
+		 *
+		 * 勾上会话勾选里的一项（#495）：请求体是 `SessionGrantItem`（`kind` 是 `scenarios` 时 `item` 是场景 ID，`agents`、
+		 * `feishu_bots` 时是名字），返回会话。只改这一项，别的不动：两处同时各改各的不会互相覆盖。已经勾上的照样成功（幂等）；
+		 * 这一类已经有 200 项、要加的是新的一项时 400 `grant_limit`（和整份替换的上限同一个数、同一句话）。检查和整份替换（`grants`）同一段：
+		 * 只有发起人能改（别人 403 `forbidden`）；改的人此刻要有对应的范围（场景要「编辑」，Agent、机器人要「运行」，没有 403）；
+		 * 这一项要在会话的项目里（不在或不存在 404 `not_found`）；会话已结束 409 `session_ended`；会话令牌不能改（403）。
+		 */
+		grantAdd: Endpoint<
+			{
+				params: {
+					id: string;
+				};
+				body: SessionGrantItem;
+			},
+			SessionView
+		>;
+		/**
+		 * `POST /sessions/:id/grants/remove`
+		 *
+		 * 去掉会话勾选里的一项（#495，请求体同 `grantAdd`），返回会话。只改这一项；本来就没有的照样成功（幂等），那样东西已经删掉、不在项目里了也一样
+		 * （撤销总是做得成）。只有发起人能改（别人 403）；会话已结束 409 `session_ended`；会话令牌不能改（403）。去掉不看范围：
+		 * 和整份替换一样，只核对留下来的、新加的。
+		 */
+		grantRemove: Endpoint<
+			{
+				params: {
+					id: string;
+				};
+				body: SessionGrantItem;
 			},
 			SessionView
 		>;
@@ -1725,6 +1758,8 @@ export const routes = {
 		message: { method: "POST", path: "/sessions/:id/messages", kind: "endpoint" },
 		stop: { method: "POST", path: "/sessions/:id/stop", kind: "endpoint" },
 		grants: { method: "PUT", path: "/sessions/:id/grants", kind: "endpoint" },
+		grantAdd: { method: "POST", path: "/sessions/:id/grants/add", kind: "endpoint" },
+		grantRemove: { method: "POST", path: "/sessions/:id/grants/remove", kind: "endpoint" },
 		end: { method: "POST", path: "/sessions/:id/end", kind: "endpoint" },
 	},
 	sessionBuilds: {

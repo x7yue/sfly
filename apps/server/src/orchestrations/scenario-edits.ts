@@ -28,9 +28,9 @@ import { type ProjectId, readableProjects } from "../projects/project-id.js";
 import type { OrchestrationStore, VersionSummary } from "./orchestration-store.js";
 
 /**
- * 场景的局部编辑（#470）在控制面这一侧：读最新版本（打码的，secret 参数的默认值是占位符），把操作作用上去
+ * 场景的局部编辑（#470）在控制面这一侧：读最新版本，把操作作用上去
  * （@sfly/orchestration 的 applyEditOperations），再按场景文档的 schema 解析。之后交给保存（saveVersion）或检查（checkVersion），
- * 和整份文档保存走同一条路：占位符换回原值、补坐标、同一组警告。
+ * 和整份文档保存走同一条路：检查 secret 参数的写法、补坐标、同一组警告。
  */
 
 export type PreparedEdits =
@@ -38,7 +38,7 @@ export type PreparedEdits =
 			kind: "edited";
 			/** 作用了操作之后的文档：交给保存或检查。 */
 			document: OrchestrationDocument;
-			/** 作用操作之前的最新版本（打码的），算差异用。 */
+			/** 作用操作之前的最新版本，算差异用。 */
 			before: StoredOrchestrationDocument;
 			/** 最新版本号：保存时的 base_version。 */
 			base: number;

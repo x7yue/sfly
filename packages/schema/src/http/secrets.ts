@@ -18,18 +18,35 @@ export const SecretName = z
 	.refine((name) => !isDotSegment(name), dotSegmentMessage("密钥名"));
 export type SecretName = z.infer<typeof SecretName>;
 
-/** 引用一个密钥的地方：哪个场景的哪个运行预设的哪个参数（#503）。 */
-export const SecretUse = z.object({
-	kind: z.literal("preset"),
-	scenario_id: z.string(),
-	/** 场景现在的名称。 */
-	scenario: z.string(),
-	preset_id: z.string(),
-	/** 运行预设现在的名称。 */
-	preset: z.string(),
-	/** 预设里引用它的参数名。 */
-	param: z.string(),
-});
+/**
+ * 引用一个密钥的地方（#503）：哪个场景的哪个运行预设的哪个参数（`preset`），或者哪个场景最新版本里哪个入口节点上 secret 参数的默认值
+ * （`version`；旧版本里的引用不算，触发只用最新版本）。
+ */
+export const SecretUse = z.discriminatedUnion("kind", [
+	z.object({
+		kind: z.literal("preset"),
+		scenario_id: z.string(),
+		/** 场景现在的名称。 */
+		scenario: z.string(),
+		preset_id: z.string(),
+		/** 运行预设现在的名称。 */
+		preset: z.string(),
+		/** 预设里引用它的参数名。 */
+		param: z.string(),
+	}),
+	z.object({
+		kind: z.literal("version"),
+		scenario_id: z.string(),
+		/** 场景现在的名称。 */
+		scenario: z.string(),
+		/** 最新版本的版本号。 */
+		version: z.number().int(),
+		/** 入口节点或子流程入口节点的 ID。 */
+		node_id: z.string(),
+		/** 默认值引用它的参数名。 */
+		param: z.string(),
+	}),
+]);
 export type SecretUse = z.infer<typeof SecretUse>;
 
 /** 一个项目密钥：名字、最后一次设置的时间和人、引用它的地方；不含值。 */
@@ -39,7 +56,7 @@ export const SecretView = z.object({
 	updated_at: Timestamp,
 	/** 最后设置它的人（显示名）。 */
 	updated_by: z.string(),
-	/** 引用它的地方，按场景名、预设名、参数名排序；还被引用时不能删除。 */
+	/** 引用它的地方：场景最新版本里的在前，再是运行预设，各按场景名排序；还被引用时不能删除。 */
 	used_by: z.array(SecretUse),
 });
 export type SecretView = z.infer<typeof SecretView>;
@@ -84,7 +101,7 @@ export const secretsApi = {
 		response: SecretView,
 	}),
 	/**
-	 * 删除一个密钥（204）。没有这个密钥 404 `not_found`。还被运行预设引用时 409 `secret_in_use`，details 是引用它的地方
+	 * 删除一个密钥（204）。没有这个密钥 404 `not_found`。还被运行预设或场景的最新版本引用时 409 `secret_in_use`，details 是引用它的地方
 	 * （{@link SecretUse} 的数组），先改掉这些引用再删。
 	 */
 	delete: endpoint({

@@ -66,6 +66,7 @@ describeWithAgent("全栈：运行汇总节点用 ${{ run.state }} 读整个运�
 		]);
 		api = new ApiClient(cp);
 		await publishStubPackage(cp);
+		await api.setSecret("password", SECRET);
 		await api.createFeishuBot("ops", feishu.webhookUrl(TOKEN));
 		agent = await startRealAgent({
 			grpcUrl: cp.grpcUrl,
@@ -91,7 +92,7 @@ describeWithAgent("全栈：运行汇总节点用 ${{ run.state }} 读整个运�
 				kind: "entry",
 				params: [
 					{ name: "bot", type: "string", required: true },
-					{ name: "password", type: "string", default: SECRET, secret: true },
+					{ name: "password", type: "string", secret: true, secret_ref: "password" },
 				],
 			},
 			...nodes,

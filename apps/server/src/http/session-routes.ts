@@ -1,4 +1,5 @@
 import {
+	grantLimitMessage,
 	SESSION_SEQ_MAX,
 	type SessionDetailResponse,
 	type SessionView,
@@ -11,8 +12,10 @@ import type { Db } from "../db/database.js";
 import { parseProjectId } from "../projects/project-id.js";
 import { FollowOverflowError } from "../sessions/follow.js";
 import {
+	type GrantChange,
 	GrantTargetsNotFoundError,
 	grantScopeProblem,
+	grantsWith,
 	normalizeGrants,
 	readGrants,
 } from "../sessions/session-grants.js";
@@ -235,6 +238,49 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 		}
 		return view((await sessions.find(row.id)) ?? row);
 	});
+
+	/**
+	 * 单项增减（#495）：检查和整份替换同一段（发起人、勾上时的范围、项目内、已结束 409）；会话令牌在访问检查那一步就是 403
+	 * （会话类的写只有人能做）。去掉不看范围、不要求那样东西还存在。
+	 */
+	const changeGrant = async (
+		request: FastifyRequest,
+		reply: FastifyReply,
+		params: { id: string; kind: GrantChange["kind"]; item: string },
+		add: boolean,
+	) => {
+		// 一项在请求体里（名字可以是 `.`、`..`，放进路径会被客户端整理掉），类别和格式已经过契约的校验（场景是 UUID）。
+		const actor = actorOf(request);
+		const row = await sessions.find(params.id);
+		if (!row) return sessionNotFound(reply);
+		if (row.createdByUserId === null || row.createdByUserId !== actor.userId) {
+			return sendError(reply, 403, "forbidden", GRANTS_CREATOR_ONLY_MESSAGE);
+		}
+		if (add) {
+			const lacking = grantScopeProblem(scopesOf(request), grantsWith(params.kind, params.item));
+			if (lacking !== undefined) return sendError(reply, 403, "forbidden", lacking);
+		}
+		try {
+			const result = await sessions.changeGrant(row, { kind: params.kind, item: params.item, add });
+			if (result === "ended") {
+				return sendError(reply, 409, "session_ended", "这个会话已经结束，勾选不能再改");
+			}
+			if (result === "limit") {
+				return sendError(reply, 400, "grant_limit", grantLimitMessage(params.kind));
+			}
+		} catch (error) {
+			if (error instanceof GrantTargetsNotFoundError) return grantsNotFound(reply, error);
+			if (error instanceof SessionNotFoundError) return sessionNotFound(reply);
+			throw error;
+		}
+		return view((await sessions.find(row.id)) ?? row);
+	};
+	contractRoute(app, sessionsApi.grantAdd, async ({ params, body }, reply, request) =>
+		changeGrant(request, reply, { id: params.id, kind: body.kind, item: body.item }, true),
+	);
+	contractRoute(app, sessionsApi.grantRemove, async ({ params, body }, reply, request) =>
+		changeGrant(request, reply, { id: params.id, kind: body.kind, item: body.item }, false),
+	);
 
 	contractRoute(app, sessionsApi.stop, async ({ params }, reply) => {
 		const row = await sessions.find(params.id);

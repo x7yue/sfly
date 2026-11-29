@@ -84,11 +84,11 @@ export function withheldPlan(plan: RunPlan): RunPlan {
 export const isWholeReference = (value: unknown): boolean =>
 	typeof value === "string" && wholeReference(value) !== undefined;
 
-/** 声明里去掉 secret 参数的默认值。 */
+/** 声明里去掉 secret 参数的默认值（和默认值引用的项目密钥，#503）。 */
 export function withoutSecretDefaults(declarations: ParamDeclaration[]): ParamDeclaration[] {
 	return declarations.map((d) => {
-		if (!d.secret || d.default === undefined) return d;
-		const { default: _, ...rest } = d;
+		if (!d.secret || (d.default === undefined && d.secret_ref === undefined)) return d;
+		const { default: _, secret_ref: __, ...rest } = d;
 		return rest;
 	});
 }
@@ -281,7 +281,10 @@ function fixedSource(
 	d: ParamDeclaration,
 ): string | undefined {
 	const mapped = node.params[d.name];
-	if (mapped === undefined) return d.default == null ? undefined : "它自己的默认值";
+	if (mapped === undefined) {
+		if (d.secret_ref !== undefined) return `它自己的默认值（引用项目密钥 ${d.secret_ref}）`;
+		return d.default == null ? undefined : "它自己的默认值";
+	}
 	if (mapped === null || isWholeReference(mapped)) return undefined;
 	return `异步任务节点 ${node.id} 传的值（不是整值引用的都当作常量）`;
 }
