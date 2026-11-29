@@ -196,8 +196,8 @@ export const agents = pgTable(
 export const feishuBots = pgTable(
 	"feishu_bots",
 	{
-		name: text("name").primaryKey(),
-		/** 所属项目（ADR 0029）；名字仍然全局唯一，第二步改成项目内唯一（#502）。 */
+		name: text("name").notNull(),
+		/** 所属项目（ADR 0029）；名字项目内唯一（#502）。 */
 		projectId: text("project_id")
 			.$type<ProjectId>()
 			.notNull()
@@ -209,6 +209,7 @@ export const feishuBots = pgTable(
 		lastDeliveryError: text("last_delivery_error"),
 	},
 	(t) => [
+		primaryKey({ columns: [t.projectId, t.name] }),
 		// 给会话的勾选（`session_feishu_bots`）的组合外键当目标：勾选的机器人和会话在同一个项目里（#495）。
 		unique("feishu_bots_name_project").on(t.name, t.projectId),
 	],
@@ -738,6 +739,11 @@ export const feishuMessages = pgTable(
 	{
 		/** 入队顺序。 */
 		seq: bigserial("seq", { mode: "number" }).primaryKey(),
+		/** 发给哪个项目的机器人（#502）：发起它的运行所在的项目；投递按「项目 + 名字」找机器人。 */
+		projectId: text("project_id")
+			.$type<ProjectId>()
+			.notNull()
+			.references(() => projects.id),
 		botName: text("bot_name").notNull(),
 		source: text("source").$type<FeishuMessageSource>().notNull(),
 		/** 发起这条消息的运行和任务（`ctx.notify`、运行通知的运行）；投递结果写进这个任务的日志。 */
@@ -756,7 +762,11 @@ export const feishuMessages = pgTable(
 		/** 送达、失败或丢弃的时间。 */
 		finishedAt: timestamptz("finished_at"),
 	},
-	(t) => [index("feishu_messages_queued").on(t.botName, t.seq).where(sql`${t.status} = 'queued'`)],
+	(t) => [
+		index("feishu_messages_queued")
+			.on(t.projectId, t.botName, t.seq)
+			.where(sql`${t.status} = 'queued'`),
+	],
 );
 
 /**

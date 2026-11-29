@@ -116,7 +116,9 @@ test("登记：输入过程中不报错，离开输入框才提示；提交按�
 
 	await webhook.fill(feishu.webhookUrl("b"));
 	await submit.click();
-	await expect(dialog.getByRole("alert")).toHaveText("飞书机器人「压测群」已存在，名称不能重复");
+	await expect(dialog.getByRole("alert")).toHaveText(
+		"这个项目里已有飞书机器人「压测群」，名称不能重复",
+	);
 	await expect(dialog).toBeVisible();
 	await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
 

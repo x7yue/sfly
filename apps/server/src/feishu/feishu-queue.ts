@@ -1,10 +1,15 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "../db/database.js";
 import { type FeishuMessageSource, feishuMessages } from "../db/schema.js";
+import type { ProjectId } from "../projects/project-id.js";
+
+/** 一个机器人在投递循环、限速和入队的锁里的键：项目 + 名字（#502）。项目标识里没有 `/`，拼起来不会混。 */
+export const botKey = (project: ProjectId, name: string): string => `${project}/${name}`;
 
 /** 要写进发送队列的一条消息。 */
 export interface NewFeishuMessage {
-	/** 发给哪个飞书机器人（名称）。 */
+	/** 发给哪个项目里的哪个飞书机器人（名称）：项目是发起它的运行所在的项目（#502）。 */
+	project: ProjectId;
 	botName: string;
 	source: FeishuMessageSource;
 	/** 发起这条消息的运行和任务；投递结果写进这个任务的日志。 */
@@ -23,7 +28,7 @@ export interface NewFeishuMessage {
  *
  * 同一个机器人的消息按提交的先后投递：`seq` 在 INSERT 时分配，投递取最小的可见 `seq`，所以后分配 `seq` 的消息
  * 不能比先分配的先提交。引擎在 step 的事务里入队（持有引擎的互斥锁），`ctx.notify` 在自己的事务里入队（不经过引擎），
- * 两者会并发。入队前先拿这个机器人的事务级咨询锁，到事务结束才释放：同一个机器人的入队事务一个接一个，
+ * 两者会并发。入队前先拿这个机器人（项目 + 名字）的事务级咨询锁，到事务结束才释放：同一个机器人的入队事务一个接一个，
  * `seq` 的顺序就是提交的顺序；不同机器人的锁不同，互不等待。
  *
  * 一个事务可以给几个机器人入队（引擎的 step 里有几个运行同时结束，运行通知各发给各的机器人），锁按遇到的顺序拿，没法事先排序。
@@ -32,9 +37,10 @@ export interface NewFeishuMessage {
  */
 export async function enqueueFeishuMessage(tx: Tx, message: NewFeishuMessage): Promise<void> {
 	await tx.execute(
-		sql`select pg_advisory_xact_lock(hashtextextended(${`sfly:feishu_messages:${message.botName}`}, 0))`,
+		sql`select pg_advisory_xact_lock(hashtextextended(${`sfly:feishu_messages:${botKey(message.project, message.botName)}`}, 0))`,
 	);
 	await tx.insert(feishuMessages).values({
+		projectId: message.project,
 		botName: message.botName,
 		source: message.source,
 		runId: message.runId ?? null,

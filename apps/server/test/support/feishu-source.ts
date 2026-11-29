@@ -9,6 +9,7 @@
 import { type Database, openDatabase } from "../../src/db/database.js";
 import { enqueueFeishuMessage } from "../../src/feishu/feishu-queue.js";
 import { rawMessage, textMessage } from "../../src/feishu/messages.js";
+import { DEFAULT_PROJECT } from "../../src/projects/project-id.js";
 import type { ApiClient } from "./api-client.js";
 import type { TestControlPlane } from "./test-control-plane.js";
 
@@ -64,6 +65,7 @@ export async function startFeishuSource(
 		database.db.transaction(async (tx) => {
 			for (const body of bodies) {
 				await enqueueFeishuMessage(tx, {
+					project: DEFAULT_PROJECT,
 					botName: bot,
 					source: "notify",
 					runId: run.runId,

@@ -37,7 +37,12 @@ export function registerFeishuBotRoutes(
 	contractRoute(app, feishuBotsApi.create, async ({ params, body }, reply) => {
 		const result = await bots.create(pathProject(params), body.name, body.webhook_url);
 		if (result.kind === "name_taken") {
-			return sendError(reply, 409, "name_taken", `飞书机器人「${body.name}」已存在，名称不能重复`);
+			return sendError(
+				reply,
+				409,
+				"name_taken",
+				`这个项目里已有飞书机器人「${body.name}」，名称不能重复`,
+			);
 		}
 		return reply
 			.code(201)
