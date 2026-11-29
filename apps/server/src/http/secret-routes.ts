@@ -1,0 +1,52 @@
+// 项目密钥的接口（#503，ADR 0029「密钥」）：契约在 packages/schema/src/http/secrets.ts。走范围表（资源类别 `project`）：列表和写都要
+// 「管理」，写只认人的凭据；走到这里的请求已经过了检查。值只进不出：这个文件不记日志，错误说明里也不带值。
+import { SECRET_VALUE_MAX_BYTES, SecretName, secretsApi } from "@sfly/schema";
+import type { FastifyRequest } from "fastify";
+import type { Access } from "../auth/access-guard.js";
+import type { ProjectSecrets } from "../secrets/project-secrets.js";
+import { actorOf } from "./actor.js";
+import { contractRoute } from "./contract-route.js";
+import { sendError } from "./errors.js";
+
+/** 范围表的接口：`access` 一定有项目（不带凭据的请求在检查里就是 401）。 */
+function projectOf(request: FastifyRequest): NonNullable<Access["project"]> {
+	const project = request.access?.project;
+	if (project == null) throw new Error("项目密钥的接口没有拿到项目（访问检查应该已经拒绝）");
+	return project;
+}
+
+export function registerSecretRoutes(
+	app: Parameters<typeof contractRoute>[0],
+	{ secrets }: { secrets: ProjectSecrets },
+): void {
+	contractRoute(app, secretsApi.list, async (_request, _reply, raw) => ({
+		secrets: await secrets.list(projectOf(raw)),
+	}));
+
+	contractRoute(app, secretsApi.set, async ({ params, body }, reply, raw) => {
+		if (!SecretName.safeParse(params.name).success) {
+			return sendError(
+				reply,
+				400,
+				"invalid_secret_name",
+				"密钥名是 1 到 64 个字母（任何文字）、数字、_、-、.",
+			);
+		}
+		const result = await secrets.set(projectOf(raw), params.name, body.value, actorOf(raw));
+		if (!result.ok) {
+			return sendError(
+				reply,
+				400,
+				"secret_too_large",
+				`密钥的值（JSON 文本）有 ${result.bytes} 字节，超过上限 ${SECRET_VALUE_MAX_BYTES} 字节`,
+			);
+		}
+		return reply.code(result.created ? 201 : 200).send(result.view);
+	});
+
+	contractRoute(app, secretsApi.delete, async ({ params }, reply, raw) =>
+		(await secrets.delete(projectOf(raw), params.name))
+			? reply.code(204).send()
+			: sendError(reply, 404, "not_found", "这个项目里没有这个密钥"),
+	);
+}

@@ -67,6 +67,7 @@ import { Retention } from "./retention/retention.js";
 import { createParamsCheck, createPreflight } from "./runs/preflight.js";
 import { createTriggerAdmission } from "./runs/trigger-admission.js";
 import { loadSdkWheels, sdkWheelUrl } from "./sdk/sdk-wheels.js";
+import { ProjectSecrets } from "./secrets/project-secrets.js";
 import { RunSecrets } from "./secrets/run-secrets.js";
 import { RunVaults } from "./secrets/run-vault.js";
 import { openVaultKey } from "./secrets/vault-key.js";
@@ -316,6 +317,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	);
 
 	let runSecrets: RunSecrets;
+	let projectSecrets: ProjectSecrets;
 	let peerTickets: PeerTickets;
 	try {
 		await database.migrate();
@@ -323,6 +325,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		await mkdir(options.dataDir, { recursive: true });
 		const vault = await openVaultKey(options.dataDir, database.db);
 		runSecrets = new RunSecrets(new RunVaults(vault));
+		projectSecrets = new ProjectSecrets({ db: database.db, clock, key: vault });
 		peerTickets = await PeerTickets.open(database.db, vault, clock.now());
 		// 共享令牌登记成默认项目的旧式 Agent 凭据（ADR 0029）。
 		await registerSharedAgentToken(database.db, clock, options.agentToken);
@@ -653,6 +656,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		docs,
 		feishuBots,
 		feishu,
+		projectSecrets,
 		sseHeartbeatMs: options.sseHeartbeatMs,
 		logScanBytes: options.logScanBytes,
 		webApp,
