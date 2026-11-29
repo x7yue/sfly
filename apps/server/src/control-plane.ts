@@ -324,11 +324,13 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		await database.migrate();
 		// 钥匙文件对不上就拒绝启动：放在迁移之后、任何别的写库（共享令牌、引擎恢复）之前，失败的启动不改动运行和任务。
 		await mkdir(options.dataDir, { recursive: true });
-		// 迁移 packages_per_project 之后节点包归档按项目分路径（#502）：搬不成的让启动失败，不带着找不到归档的版本运行。
+		const vault = await openVaultKey(options.dataDir, database.db);
+		// 迁移 packages_per_project 之后节点包归档按项目分路径（#502）：在钥匙核对之后（数据库和数据目录确认是一套）才动文件；
+		// 搬不成的让启动失败，不带着找不到归档的版本运行。
 		const archives = await moveArchivesToProjectLayout(database.db, options.dataDir);
 		if (archives.failed.length > 0) throw new Error(describeArchiveMove(archives));
 		if (archives.moved > 0 && logger) printInfo(describeArchiveMove(archives));
-		const vault = await openVaultKey(options.dataDir, database.db);
+		for (const line of archives.cleanup) if (logger) printWarning(`sfly: ${line}`);
 		runSecrets = new RunSecrets(new RunVaults(vault));
 		projectSecrets = new ProjectSecrets({ db: database.db, clock, key: vault });
 		peerTickets = await PeerTickets.open(database.db, vault, clock.now());

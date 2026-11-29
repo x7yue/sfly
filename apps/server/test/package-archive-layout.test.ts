@@ -1,13 +1,14 @@
 // 迁移 packages_per_project（#502）：节点包的主键改成「项目 + 名字 + 版本」，启动时把旧位置 `packages/<名>/<版本>.sflypkg` 的归档搬到
 // `packages/<项目>/<名>/<版本>.sflypkg`。模拟旧库（只含这条迁移之前的迁移），按旧布局写入几个项目的归档，再用全部迁移重新启动：
 // 每个版本都能下载、sha256 和记录一致；中途停下留下的半成品能接着做完；搬不成的让启动失败，说明写明是哪个版本、为什么。
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { cp as copy, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { strToU8 } from "fflate";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { defaultMigrationsDir } from "../src/db/database.js";
+import { VAULT_KEY_FILE } from "../src/secrets/vault-key.js";
 import { packageArchive, packageMetadata } from "./support/package-archive.js";
 import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -108,6 +109,16 @@ describe("升级：节点包按项目分（主键和磁盘路径，#502）", () 
 		await expect(
 			seed({ project: "alpha", name: "web-checks", version: "1.0" }, archiveOf(SEEDS[0]), null),
 		).rejects.toThrow(/node_packages_name_version_pk/);
+		// 别的 schema 里有一个和新主键同名的约束，当前的 node_packages 还是旧主键：不能当作已经迁移、开始搬文件。
+		await query(
+			"create schema decoy; create table decoy.t (a int constraint node_packages_project_id_name_version_pk primary key)",
+		);
+		await cp.restart();
+		for (const s of SEEDS) {
+			expect(await filePathOf(s.project, s.name, s.version)).toBe(oldPath(s.name, s.version));
+			expect(await present(join(cp.dataDir, oldPath(s.name, s.version)))).toBe(true);
+		}
+		await query("drop schema decoy cascade");
 		await cp.restart(undefined, { migrationsDir: defaultMigrationsDir });
 	});
 	afterAll(async () => {
@@ -201,5 +212,84 @@ describe("升级：节点包按项目分（主键和磁盘路径，#502）", () 
 		expect(sha256(await download("default", "lost-file", "1.0"))).toBe(sha256(archive));
 		expect(sha256(await download("alpha", "wrong-sum", "1.0"))).toBe(sha256(wrongArchive));
 		expect(sha256(await download("alpha", "fine", "1.0"))).toBe(sha256(movedArchive));
+	});
+
+	/** 启动失败的说明；启动成功时是 undefined。 */
+	const restartFailure = () =>
+		cp.restart().then(
+			() => undefined,
+			(error: Error) => error.message,
+		);
+	const removeRow = (s: { project: string; name: string; version: string }) =>
+		query("delete from node_packages where project_id = $1 and name = $2 and version = $3", [
+			s.project,
+			s.name,
+			s.version,
+		]);
+
+	it("旧位置的文件内容和记录的 sha256 对不上（备份不完整）：不搬，启动失败写明是哪个版本；文件和行都不动", async () => {
+		const s = { project: "alpha", name: "torn-copy", version: "1.0" };
+		const archive = packageArchive(packageMetadata({ name: s.name, version: s.version }));
+		await seed(s, archive, null);
+		await mkdir(join(cp.dataDir, "packages", s.name), { recursive: true });
+		await writeFile(join(cp.dataDir, oldPath(s.name, s.version)), archive.subarray(0, 10));
+
+		const failure = await restartFailure();
+		expect(failure).toContain(
+			`alpha/torn-copy@1.0：旧位置 ${oldPath(s.name, s.version)} 的文件 sha256 是`,
+		);
+		expect(failure).toContain(`和记录的 ${sha256(archive)} 不一致`);
+		expect(await filePathOf(s.project, s.name, s.version)).toBe(oldPath(s.name, s.version));
+		expect(await present(join(cp.dataDir, oldPath(s.name, s.version)))).toBe(true);
+		expect(await present(join(cp.dataDir, newPath(s.project, s.name, s.version)))).toBe(false);
+
+		await writeFile(join(cp.dataDir, oldPath(s.name, s.version)), archive);
+		await cp.restart();
+		expect(sha256(await download(s.project, s.name, s.version))).toBe(sha256(archive));
+	});
+
+	it("钥匙文件和数据库不是一套（配错数据目录）：启动在搬归档之前就失败，旧位置的文件和行都不动", async () => {
+		const s = { project: "default", name: "wrong-pair", version: "1.0" };
+		const archive = packageArchive(packageMetadata({ name: s.name, version: s.version }));
+		await seed(s, archive, oldPath(s.name, s.version));
+		const keyFile = join(cp.dataDir, VAULT_KEY_FILE);
+		const key = await readFile(keyFile);
+		await writeFile(keyFile, randomBytes(key.byteLength), { mode: 0o600 });
+
+		expect(await restartFailure()).toContain("被换过");
+		expect(await filePathOf(s.project, s.name, s.version)).toBe(oldPath(s.name, s.version));
+		expect(await present(join(cp.dataDir, oldPath(s.name, s.version)))).toBe(true);
+		expect(await present(join(cp.dataDir, newPath(s.project, s.name, s.version)))).toBe(false);
+
+		await writeFile(keyFile, key, { mode: 0o600 });
+		await cp.restart();
+		expect(sha256(await download(s.project, s.name, s.version))).toBe(sha256(archive));
+	});
+
+	it("file_path 不是这个版本旧布局的路径（异常记录）：不碰那个文件，算没搬成并写明原因", async () => {
+		const elsewhere = { project: "default", name: "odd-path", version: "1.0" };
+		const archive = packageArchive(
+			packageMetadata({ name: elsewhere.name, version: elsewhere.version }),
+		);
+		const other = join("packages", "someone-else", "2.0.sflypkg");
+		await seed(elsewhere, archive, other, other);
+		const outside = { project: "default", name: "escape-path", version: "1.0" };
+		const escaping = join("..", "outside.sflypkg");
+		await seed(outside, archive, null, escaping);
+
+		const failure = await restartFailure();
+		expect(failure).toContain(
+			`default/odd-path@1.0：记录的路径 ${other} 不是这个版本旧布局的路径 ${oldPath("odd-path", "1.0")}，没有动它`,
+		);
+		expect(failure).toContain(
+			`default/escape-path@1.0：记录的路径 ${escaping} 不是这个版本旧布局的路径 ${oldPath("escape-path", "1.0")}，没有动它`,
+		);
+		expect(await present(join(cp.dataDir, other))).toBe(true);
+		expect(await filePathOf(elsewhere.project, elsewhere.name, elsewhere.version)).toBe(other);
+		expect(await present(join(cp.dataDir, newPath("default", "odd-path", "1.0")))).toBe(false);
+
+		await removeRow(elsewhere);
+		await removeRow(outside);
+		await cp.restart();
 	});
 });
