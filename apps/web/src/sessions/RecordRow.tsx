@@ -39,6 +39,7 @@ export function RecordRow({ item }: { item: RecordItem }) {
 					<SessionRunCard
 						runId={item.runId}
 						scenarioName={item.scenarioName}
+						secretsWithheld={item.secretsWithheld}
 						className="mx-3 mb-2 w-auto max-w-md"
 					/>
 				) : undefined

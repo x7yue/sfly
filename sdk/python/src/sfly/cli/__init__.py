@@ -69,7 +69,7 @@ def _publish(args: argparse.Namespace) -> int:
         return _session_build(path, args)
     try:
         archive = build(path) if path.is_dir() else path
-        result = publish(archive, Client.from_options(args.server, None), args.project)
+        result = publish(archive, Client.from_options(args.server), args.project)
     except BuildError as error:
         print(f"构建失败：{error}", file=sys.stderr)
         return 1
@@ -96,7 +96,7 @@ def _session_build(path: Path, args: argparse.Namespace) -> int:
         print("--session-build 要给节点包目录（命令按会话加上版本号的标签再构建）", file=sys.stderr)
         return 1
     try:
-        result = register_session_build(path, Client.from_options(args.server, None))
+        result = register_session_build(path, Client.from_options(args.server))
     except BuildError as error:
         print(f"构建失败：{error}", file=sys.stderr)
         return 1
