@@ -20,6 +20,7 @@ import { type AssignedTask, FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
 import { createRefPresetOk, listPresets, presetScenario } from "./support/presets.js";
 import {
+	type StreamContent,
 	type SweepIds,
 	sweepReads as sweepReadsOf,
 	sweepStreams as sweepStreamsOf,
@@ -36,7 +37,12 @@ import {
 } from "./support/secret-default-refs.js";
 import { allForms } from "./support/secret-forms.js";
 import { WRITE_LEAKS, WRITE_PARAMS, WRITE_VALUES } from "./support/secret-write-values.js";
-import { persistedBodies, seedSession } from "./support/sessions.js";
+import {
+	maskedOutputEvents,
+	persistedBodies,
+	SESSION_MASKED_OUTPUT,
+	seedSession,
+} from "./support/sessions.js";
 import { SseClient } from "./support/sse-client.js";
 import { paramsOf, storedDocument } from "./support/stored-document.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -51,7 +57,9 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 		return agent;
 	};
 	/** 库里的一个会话，带每种持久事件：按会话 ID 定位的接口读它。 */
-	const session = () => seedSession(cp.database.url, { events: persistedBodies() });
+	/** 一个有每种持久事件的会话，外加一条带掩码的业务内容（会话的流等到它才检查）。 */
+	const session = () =>
+		seedSession(cp.database.url, { events: [...persistedBodies(), ...maskedOutputEvents()] });
 	/** 起一个控制面：发布 stub 包，设好默认值引用的项目密钥，注册 agent-a（触发前的预检只要求 Agent 已注册）。 */
 	const start = async () => {
 		cp = await startTestControlPlane();
@@ -275,6 +283,10 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			await sweepStreams(
 				{ scenario: id, run: runId, task: assign.taskId, session: await session(), preset: "x" },
 				expectNoRaw,
+				{
+					contentNotChecked:
+						"运行刚派发、节点还没写任何内容：这里只查连上之后的消息里没有原值；读到内容的见「节点把 secret 值用各种写法写进……」",
+				},
 			);
 		});
 
@@ -282,7 +294,7 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 		const sweepStreams = async (
 			ids: SweepIds,
 			check: (what: string, text: string) => void,
-			options: { waitFor?: (path: string) => string | undefined } = {},
+			options: StreamContent,
 		) => expect(await sweepStreamsOf(cp, ids, check, options)).toBeGreaterThanOrEqual(3);
 		/** 契约里每个只读的 GET 接口读一遍（`support/read-sweep.ts`）：大部分读得到。 */
 		const sweepReads = async (ids: SweepIds, check: (what: string, text: string) => void) =>
@@ -425,7 +437,8 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 				if (path.includes("/logs/events")) return `form: ${MASK}`;
 				if (path.includes("/actions/events")) return `act ${MASK}`;
 				if (/^\/runs\/[^/]+\/events/.test(path)) return MASK;
-				return undefined;
+				if (path.startsWith("/sessions/")) return SESSION_MASKED_OUTPUT;
+				return "";
 			};
 			await sweepStreams(ids, noLeaks("运行中"), { waitFor });
 			// 读到的不是空的：运行视图里有掩码，日志里每一行都在（打码之后）。
@@ -569,7 +582,12 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 							? "logged in"
 							: path.includes("/actions/events")
 								? "child"
-								: undefined,
+								: /^\/runs\/[^/]+\/events/.test(path)
+									? // 运行视图里子流程 subB 的 secret 参数（就是后来才成为 secret 的那个值）是掩码。
+										MASK
+									: path.startsWith("/sessions/")
+										? SESSION_MASKED_OUTPUT
+										: "",
 				},
 			);
 		});

@@ -176,3 +176,23 @@ export async function grantSessionAgents(
 		await client.end();
 	}
 }
+
+/**
+ * 会话里带 secret 值的业务内容（#503 的遍历用）：助手读回一个运行的输出，读到的已经是掩码。会话的流和会话的读要等到、读到它，
+ * 证明读的是这个会话的内容，不是只看到了控制面时间。
+ */
+export const SESSION_MASKED_OUTPUT = "会话读到的运行输出：token is ******";
+
+/** 一次命令调用和它的结果，结果里是 {@link SESSION_MASKED_OUTPUT}。 */
+export const maskedOutputEvents = (): SessionEventBody[] => [
+	{ type: "tool_call", call_id: "call_masked", tool: "command", title: "sfly run show" },
+	{
+		type: "tool_result",
+		call_id: "call_masked",
+		is_error: false,
+		text: SESSION_MASKED_OUTPUT,
+		truncated: false,
+		exit_code: 0,
+		duration_ms: 12,
+	},
+];
