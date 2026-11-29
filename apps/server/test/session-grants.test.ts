@@ -9,6 +9,7 @@ import { bearer, TestAccounts } from "./support/credentials.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { FakeAssistant } from "./support/fake-assistant.js";
 import { publishPackage } from "./support/package-archive.js";
+import { sealedWebhook } from "./support/sealed-webhook.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const JSON_HEADERS = { "content-type": "application/json" };
@@ -84,9 +85,12 @@ describe("会话的勾选和场景归属", () => {
 				[agent, project],
 			);
 			await db.query(
-				`insert into feishu_bots (name, project_id, webhook_url, created_at)
-				values ($1, $2, 'https://open.feishu.cn/open-apis/bot/v2/hook/x', now())`,
-				[bot, project],
+				`insert into feishu_bots (name, project_id, webhook_sealed, created_at) values ($1, $2, $3, now())`,
+				[
+					bot,
+					project,
+					await sealedWebhook(cp.dataDir, bot, "https://open.feishu.cn/open-apis/bot/v2/hook/x"),
+				],
 			);
 			return { scenario, agent, bot };
 		};
@@ -338,8 +342,14 @@ describe("会话的勾选和场景归属", () => {
 				values ('agent-gone', 'default', '{}'::jsonb, 'offline', now(), now())`,
 			);
 			await db.query(
-				`insert into feishu_bots (name, project_id, webhook_url, created_at)
-				values ('bot-gone', 'default', 'https://open.feishu.cn/open-apis/bot/v2/hook/y', now())`,
+				`insert into feishu_bots (name, project_id, webhook_sealed, created_at) values ('bot-gone', 'default', $1, now())`,
+				[
+					await sealedWebhook(
+						cp.dataDir,
+						"bot-gone",
+						"https://open.feishu.cn/open-apis/bot/v2/hook/y",
+					),
+				],
 			);
 			await json(await putGrants(sessionId, grants([], ["agent-gone"], ["bot-gone"])), 200);
 			await db.query("delete from agents where name = 'agent-gone'");

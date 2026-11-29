@@ -3,6 +3,7 @@
 // 项目乙自己调用时只看得到自己的（对照：证明上面的断言不是因为什么都查不到）。
 // 入口的签名里项目是必填参数：漏传的调用过不了类型检查（文件末尾的 `@ts-expect-error`，`pnpm typecheck` 检查）。
 
+import { randomBytes } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { agentsApi } from "@sfly/schema";
 import pg from "pg";
@@ -30,6 +31,7 @@ import { Mutex } from "../src/util/mutex.js";
 import { ApiClient } from "./support/api-client.js";
 import { ManualClock } from "./support/manual-clock.js";
 import { packageArchive, packageMetadata, publishPackage } from "./support/package-archive.js";
+import { sealedWebhook } from "./support/sealed-webhook.js";
 import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 import { createTestDatabase, type TestDatabase } from "./support/test-database.js";
@@ -109,6 +111,7 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 		bots = new FeishuBots({
 			db,
 			clock,
+			key: randomBytes(32),
 			logs: { appendSystem: async () => {} },
 			onError: (error) => {
 				throw error;
@@ -338,8 +341,8 @@ describe("默认项目的列表和按名字定位的接口看不到项目乙的�
 				[OTHER, JSON.stringify(AGENT_INFO), AT],
 			);
 			await client.query(
-				"insert into feishu_bots (name, project_id, webhook_url, created_at) values ('bot-b', $1, 'https://open.feishu.cn/hook/b', $2)",
-				[OTHER, AT],
+				"insert into feishu_bots (name, project_id, webhook_sealed, created_at) values ('bot-b', $1, $3, $2)",
+				[OTHER, AT, await sealedWebhook(cp.dataDir, "bot-b", "https://open.feishu.cn/hook/b")],
 			);
 			await client.query(
 				`insert into node_packages (name, version, project_id, metadata, file_path, sha256, size, published_at)

@@ -8,10 +8,11 @@ import type { ProjectId } from "../projects/project-id.js";
 import { discardNote, logDiscards } from "./discards.js";
 import type { FeishuSendResult } from "./feishu-client.js";
 import { maskWebhookUrl } from "./webhook-url.js";
+import { openWebhookUrl, sealWebhookUrl } from "./webhook-vault.js";
 
 /**
- * 一个飞书机器人（ADR 0020）。`webhookUrl` 是完整地址（相当于凭据），只在控制面内部用来发请求；
- * 对外一律用 {@link toFeishuBotView} 打码。
+ * 一个飞书机器人（ADR 0020）。`webhookUrl` 是解开的完整地址（相当于凭据，库里加密存放，`webhook-vault.ts`），只在控制面内部
+ * 用来发请求；对外一律用 {@link toFeishuBotView} 打码。
  */
 export interface FeishuBot {
 	name: string;
@@ -61,9 +62,9 @@ export const toTestResult = (result: FeishuSendResult): FeishuTestResult =>
 			};
 
 type FeishuBotRow = typeof feishuBots.$inferSelect;
-const toBot = (row: FeishuBotRow): FeishuBot => ({
+const toBot = (key: Buffer, row: FeishuBotRow): FeishuBot => ({
 	name: row.name,
-	webhookUrl: row.webhookUrl,
+	webhookUrl: openWebhookUrl(key, row),
 	createdAt: row.createdAt,
 	lastDelivery:
 		row.lastDeliveryAt === null || row.lastDeliveryOk === null
@@ -80,6 +81,8 @@ export class FeishuBots {
 		private readonly deps: {
 			db: Db;
 			clock: Clock;
+			/** 加密 Webhook 地址的钥匙（数据目录里的钥匙文件，`secrets/vault-key.ts`）。 */
+			key: Buffer;
 			/** 删除机器人时，丢弃的消息的结果写进发起它们的任务的日志。 */
 			logs: Pick<TaskLogs, "appendSystem">;
 			/** 写日志失败时调用：删除已经完成，不能因此让请求失败。 */
@@ -94,7 +97,7 @@ export class FeishuBots {
 			.from(feishuBots)
 			.where(eq(feishuBots.projectId, project))
 			.orderBy(asc(feishuBots.name));
-		return rows.map(toBot);
+		return rows.map((row) => toBot(this.deps.key, row));
 	}
 
 	/** 这个项目里按名字取机器人；不存在或属于别的项目时返回 undefined。 */
@@ -103,7 +106,7 @@ export class FeishuBots {
 			.select()
 			.from(feishuBots)
 			.where(and(eq(feishuBots.projectId, project), eq(feishuBots.name, name)));
-		return row && toBot(row);
+		return row && toBot(this.deps.key, row);
 	}
 
 	/**
@@ -121,7 +124,7 @@ export class FeishuBots {
 					...(project === undefined ? [] : [eq(feishuBots.projectId, project)]),
 				),
 			);
-		return row && toBot(row);
+		return row && toBot(this.deps.key, row);
 	}
 
 	/**
@@ -157,10 +160,15 @@ export class FeishuBots {
 	): Promise<CreateFeishuBotResult> {
 		const [row] = await this.deps.db
 			.insert(feishuBots)
-			.values({ name, projectId: project, webhookUrl, createdAt: this.deps.clock.now() })
+			.values({
+				name,
+				projectId: project,
+				webhookSealed: sealWebhookUrl(this.deps.key, name, webhookUrl),
+				createdAt: this.deps.clock.now(),
+			})
 			.onConflictDoNothing()
 			.returning();
-		return row ? { kind: "created", bot: toBot(row) } : { kind: "name_taken" };
+		return row ? { kind: "created", bot: toBot(this.deps.key, row) } : { kind: "name_taken" };
 	}
 
 	/** 整个替换 Webhook 地址；机器人不存在或属于别的项目时返回 undefined。 */
@@ -171,10 +179,10 @@ export class FeishuBots {
 	): Promise<FeishuBot | undefined> {
 		const [row] = await this.deps.db
 			.update(feishuBots)
-			.set({ webhookUrl })
+			.set({ webhookSealed: sealWebhookUrl(this.deps.key, name, webhookUrl), webhookUrl: null })
 			.where(and(eq(feishuBots.projectId, project), eq(feishuBots.name, name)))
 			.returning();
-		return row && toBot(row);
+		return row && toBot(this.deps.key, row);
 	}
 
 	/**
