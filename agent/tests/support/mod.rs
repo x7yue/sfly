@@ -5,6 +5,7 @@
 pub mod calls;
 pub mod mirror;
 pub mod packages;
+pub mod tickets;
 
 use std::collections::HashSet;
 use std::net::SocketAddr;
@@ -205,6 +206,8 @@ struct State {
     reject_status: Mutex<Option<(tonic::Code, String)>>,
     /// 被拒绝的每次连接的时间（[`FakeControlPlane::rejection_times`]）。
     rejections: Mutex<Vec<tokio::time::Instant>>,
+    /// Welcome 中 Agent 所在的项目（空串 = 默认的 [`tickets::PROJECT`]）。
+    project: Mutex<String>,
 }
 
 /// 假控制面：记录收到的全部 AgentMessage，对 Hello 回复 Welcome，对 TaskResult 回复 Ack；
@@ -436,6 +439,11 @@ impl FakeControlPlane {
         *self.state.sdk_wheel.lock().unwrap() = (url.to_string(), sha256.to_string());
     }
 
+    /// 之后的 Welcome 里 Agent 所在的项目（能力端口的票据要是这个项目的，#504）。
+    pub fn set_project(&self, project: &str) {
+        *self.state.project.lock().unwrap() = project.to_string();
+    }
+
     /// 之后的 Welcome 下发的镜像（PyPI 镜像, GitHub Release 镜像；空串表示未配置）。
     pub fn set_mirrors(&self, pypi: &str, github_release: &str) {
         *self.state.mirrors.lock().unwrap() = (pypi.to_string(), github_release.to_string());
@@ -504,6 +512,16 @@ impl FakeControlPlane {
             })
         })
         .await
+    }
+
+    /// 等 Agent 发来第一次心跳：它已经处理完 Welcome（记下了校验能力端口票据的公钥和项目，#504）、准备好了环境。
+    pub async fn ready(&self) {
+        self.wait_for("the first heartbeat", |all| {
+            all.iter()
+                .any(|r| matches!(r.message.body, Some(agent_message::Body::Heartbeat(_))))
+                .then_some(())
+        })
+        .await;
     }
 
     /// 已收到的 Heartbeat（会话序号与到达时间）。
@@ -630,7 +648,12 @@ impl AgentGateway for Gateway {
                             agent_binary_url,
                             agent_binary_sha256,
                             package_index_url,
-                            ..Default::default()
+                            project: match state.project.lock().unwrap().clone() {
+                                project if project.is_empty() => tickets::PROJECT.to_string(),
+                                project => project,
+                            },
+                            peer_keys: vec![tickets::peer_key()],
+                            server_time_ms: tickets::now_ms(),
                         }))
                     }
                     Some(agent_message::Body::Result(r))

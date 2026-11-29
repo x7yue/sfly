@@ -1,0 +1,232 @@
+//! 能力端口的票据（#504）：被调用的 Agent 只接受控制面签的、给它的、它所在项目的、没过期的票据。
+//! 别的项目的节点代码（直接连能力端口，带着它自己项目的票据）和不带票据的普通进程，读文件、写文件、执行命令都被拒绝；
+//! 同一个项目的任务经它所在的 Agent 照常调用。
+
+mod support;
+
+use std::path::Path;
+
+use serde_json::json;
+use sfly_agent::proto::agent_exec_client::AgentExecClient;
+use sfly_agent::proto::agent_file_read_client::AgentFileReadClient;
+use sfly_agent::proto::agent_file_write_client::AgentFileWriteClient;
+use sfly_agent::proto::agent_files_client::AgentFilesClient;
+use sfly_agent::proto::agent_peer_server::{AgentPeer, AgentPeerServer};
+use sfly_agent::proto::{
+    DescribeRequest, DescribeResponse, ReadFileRequest, RunCommandRequest, StatFileRequest,
+    WriteFileRequest, WriteFileStart, write_file_request,
+};
+use support::calls::{AgentPair, call, hold_task, referenced, request};
+use support::tickets::{self, PROJECT, SEED, header, payload, sign};
+use support::{AgentOptions, FakeControlPlane, spawn_agent};
+use tokio::net::TcpListener;
+use tokio_stream::wrappers::TcpListenerStream;
+use tonic::transport::Channel;
+use tonic::{Code, Request, Status};
+
+/// 只起一台 Agent（`name`，项目 [`PROJECT`]），返回它的能力端口。
+async fn one_agent(name: &str) -> (FakeControlPlane, support::AgentProcess, u16) {
+    let cp = FakeControlPlane::start().await;
+    let agent = spawn_agent(AgentOptions::new(&cp.url, name));
+    let peer = cp.hello(0).await.peer.expect("Hello.peer");
+    cp.ready().await;
+    (cp, agent, u16::try_from(peer.port).unwrap())
+}
+
+fn with_ticket<T>(message: T, ticket: Option<&str>) -> Request<T> {
+    let mut request = Request::new(message);
+    if let Some(ticket) = ticket {
+        request
+            .metadata_mut()
+            .insert("sfly-peer-ticket", ticket.parse().unwrap());
+    }
+    request
+}
+
+/// 像别的项目的节点代码那样直接连能力端口：查文件属性、读文件、写文件、执行命令，各自的结果（只看是否被拒）。
+async fn attempts(port: u16, ticket: Option<&str>, dir: &Path) -> Vec<(&'static str, Status)> {
+    let channel = Channel::from_shared(format!("http://127.0.0.1:{port}"))
+        .unwrap()
+        .connect()
+        .await
+        .unwrap();
+    let file = dir.join("secret.txt").display().to_string();
+    let mut out = Vec::new();
+    let stat = AgentFilesClient::new(channel.clone())
+        .stat(with_ticket(StatFileRequest { path: file.clone() }, ticket))
+        .await;
+    out.push(("stat", stat.err().unwrap_or_else(|| Status::ok(""))));
+    let read = AgentFileReadClient::new(channel.clone())
+        .read(with_ticket(
+            ReadFileRequest {
+                path: file.clone(),
+                ..Default::default()
+            },
+            ticket,
+        ))
+        .await;
+    out.push(("read", read.err().unwrap_or_else(|| Status::ok(""))));
+    let start = WriteFileRequest {
+        part: Some(write_file_request::Part::Start(WriteFileStart {
+            path: dir.join("planted.txt").display().to_string(),
+        })),
+    };
+    let write = AgentFileWriteClient::new(channel.clone())
+        .write(with_ticket(tokio_stream::iter(vec![start]), ticket))
+        .await;
+    out.push(("write", write.err().unwrap_or_else(|| Status::ok(""))));
+    let exec = AgentExecClient::new(channel)
+        .run(with_ticket(
+            RunCommandRequest {
+                argv: vec!["touch".into(), dir.join("ran.txt").display().to_string()],
+                cwd: "/".into(),
+                env: Default::default(),
+                timeout_ms: 5_000,
+            },
+            ticket,
+        ))
+        .await;
+    match exec {
+        // 命令跑完（读完回复）再看结果：不读完就断开，远端的命令会随之结束。
+        Ok(response) => {
+            let mut stream = response.into_inner();
+            while let Ok(Some(_)) = stream.message().await {}
+            out.push(("exec", Status::ok("")));
+        }
+        Err(status) => out.push(("exec", status)),
+    }
+    out
+}
+
+#[tokio::test]
+async fn another_projects_ticket_and_no_ticket_cannot_read_write_or_run() {
+    let (_cp, _agent, port) = one_agent("ticket-target").await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("secret.txt"), "secret").unwrap();
+
+    // 项目 other 的票据（控制面签的、给这台的，只是项目不对）：别的项目的节点代码手上能有的就是这种。
+    let other = sign(SEED, &header(), &payload("ticket-target", "other"));
+    for (op, status) in attempts(port, Some(&other), dir.path()).await {
+        assert_eq!(status.code(), Code::Unauthenticated, "{op}: {status:?}");
+        assert!(status.message().contains("项目 other"), "{op}: {status:?}");
+    }
+    // 不带票据的普通进程。
+    for (op, status) in attempts(port, None, dir.path()).await {
+        assert_eq!(status.code(), Code::Unauthenticated, "{op}: {status:?}");
+        assert!(status.message().contains("没有带票据"), "{op}: {status:?}");
+    }
+    assert!(!dir.path().join("planted.txt").exists());
+    assert!(!dir.path().join("ran.txt").exists());
+
+    // 同一个项目的票据：同样的请求都执行了（被拒的确实是因为票据）。
+    let own = tickets::ticket("ticket-target");
+    for (op, status) in attempts(port, Some(&own), dir.path()).await {
+        assert_ne!(status.code(), Code::Unauthenticated, "{op}: {status:?}");
+    }
+    assert!(dir.path().join("ran.txt").exists());
+}
+
+#[tokio::test]
+async fn expired_wrong_target_and_bad_signature_are_each_rejected() {
+    let (_cp, _agent, port) = one_agent("ticket-checks").await;
+    let first = |ticket: String| async move {
+        let mut all = attempts(port, Some(&ticket), Path::new("/tmp")).await;
+        all.remove(0).1
+    };
+    let mut expired = payload("ticket-checks", PROJECT);
+    expired["exp"] = json!(tickets::now_ms() / 1000 - 1);
+    let cases = [
+        (sign(SEED, &header(), &expired), "过期"),
+        (
+            sign(SEED, &header(), &payload("another-agent", PROJECT)),
+            "不是这台",
+        ),
+        (
+            sign([7; 32], &header(), &payload("ticket-checks", PROJECT)),
+            "签名不对",
+        ),
+    ];
+    for (ticket, reason) in cases {
+        let status = first(ticket).await;
+        assert_eq!(status.code(), Code::Unauthenticated, "{reason}: {status:?}");
+        assert!(status.message().contains(reason), "{reason}: {status:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_task_of_the_same_project_calls_through_its_agent_and_a_wrong_ticket_is_refused() {
+    let pair = AgentPair::start("runner-tickets", "source-tickets").await;
+    let mut wrong = pair.source_ref("source-tickets");
+    wrong.ticket = sign(SEED, &header(), &payload("source-tickets", "other"));
+    hold_task(
+        &pair.runner_cp,
+        "task-good",
+        vec![pair.source_ref("source-tickets")],
+    )
+    .await;
+    let stat = |task: &str| request(task, "source-tickets", "files.stat", json!({ "path": "/" }));
+    call(&pair.socket(), stat("task-good")).await.result();
+
+    hold_task(&pair.runner_cp, "task-wrong", vec![wrong]).await;
+    let (kind, message) = call(&pair.socket(), stat("task-wrong")).await.error();
+    assert_eq!(kind, "permission_denied");
+    assert_eq!(
+        message,
+        "Agent source-tickets 拒绝了这次调用：票据是项目 other 的，这台 Agent 属于项目 default"
+    );
+}
+
+/// 不校验票据的旧版本 Agent：Describe 不带 `verifies_tickets`。
+struct OldAgent;
+
+#[tonic::async_trait]
+impl AgentPeer for OldAgent {
+    async fn describe(
+        &self,
+        _request: Request<DescribeRequest>,
+    ) -> Result<tonic::Response<DescribeResponse>, Status> {
+        Ok(tonic::Response::new(DescribeResponse {
+            name: "old-agent".into(),
+            agent_version: "0.5.0".into(),
+            capabilities: sfly_agent::capabilities::reported(),
+            verifies_tickets: false,
+        }))
+    }
+}
+
+#[tokio::test]
+async fn an_agent_too_old_to_check_tickets_is_not_called() {
+    let cp = FakeControlPlane::start().await;
+    let runner = spawn_agent(AgentOptions::new(&cp.url, "runner-old-peer"));
+    cp.hello(0).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(
+        tonic::transport::Server::builder()
+            .add_service(AgentPeerServer::new(OldAgent))
+            .serve_with_incoming(TcpListenerStream::new(listener)),
+    );
+    hold_task(
+        &cp,
+        "task-old-peer",
+        vec![referenced("old-agent", "127.0.0.1", port)],
+    )
+    .await;
+    let socket = support::calls::socket_of(&runner);
+    let (kind, message) = call(
+        &socket,
+        request(
+            "task-old-peer",
+            "old-agent",
+            "files.stat",
+            json!({ "path": "/" }),
+        ),
+    )
+    .await
+    .error();
+    assert_eq!(kind, "unsupported");
+    assert_eq!(
+        message,
+        "Agent old-agent（版本 0.5.0）不校验能力端口的票据：升级这台 Agent（和控制面同一个版本）"
+    );
+}
