@@ -64,6 +64,9 @@ function turnToken(token: string | undefined): string {
 	return token;
 }
 
+/** 这一轮没有交到助手服务手上时，留着的插话的说明。 */
+const NOT_HANDED_OVER_STEER = "这句插话没有送到（这一轮没有交到助手服务手上），需要的话再说一次";
+
 /** 工作区在工作台上的路径。 */
 const WORKDIR = "/work";
 
@@ -845,6 +848,32 @@ export class SessionService {
 	 * 这一轮的结局写下之后调用 `afterFailure`（新建的会话在这里删掉）。这个窗口里助手服务发来的事件：这一轮还在做时照常记，
 	 * 已经不在做时连接那边按「不是此刻在做的那一轮」丢掉。
 	 */
+	/**
+	 * 这一轮一定没有开始（`prompt` 没发出去，或者助手服务明确拒绝了）的收尾：摘下留着插话的地方（之后新来的插话直接转发）、
+	 * 留着的插话各补一条 `steer_dropped`、写这一轮的结局 `end`、调 `afterFailure`。前两步是同步的（调用之后第一个 `await` 之前就做完），
+	 * 中间没有别的请求插进来。控制面在关闭时连接池已经关了，什么也不写（重启之后由兜底结束，#545）。
+	 */
+	async #notStarted(
+		session: SessionRow,
+		turn: number,
+		gate: HandOver,
+		done: {
+			end: SessionEventBody;
+			steerReason: string;
+			afterFailure?: (info: { endedByAssistant: boolean }) => Promise<void>;
+		},
+	): Promise<void> {
+		if (this.#handOvers.get(session.id) === gate) this.#handOvers.delete(session.id);
+		const held = gate.held.splice(0);
+		if (this.#closing) return;
+		const { sessions } = this.deps;
+		for (const item of held) {
+			await sessions.appendSteerDropped(session.id, turn, item.messageId, done.steerReason);
+		}
+		await sessions.appendTurnEnd(session.id, done.end);
+		await done.afterFailure?.({ endedByAssistant: false });
+	}
+
 	async #handOver(
 		session: SessionRow,
 		turn: number,
@@ -862,9 +891,32 @@ export class SessionService {
 		const opened = this.#handOvers.get(session.id);
 		const gate: HandOver =
 			opened && opened.turn === turn ? opened : this.#openGate(session.id, turn);
-		// 命令环境要的发起人登录名先读出来：读要等库，放在下面「正在结束」的最后一次判断之前，判断和发出 `prompt` 之间没有等待
-		// （否则读的这段时间里进来的 `/end` 拦不住这一轮，#944）。
-		const loginName = await sessions.creatorLoginName(session);
+		// 三段，顺序固定（#944）：
+		// 1. 准备：所有要等的事都在这里（现在只有读命令环境要的发起人登录名）。失败时这一轮一定没有开始，按 `#notStarted` 收尾。
+		// 2. 最终检查：同步地看会话是不是正在结束。
+		// 3. 交接：发 `prompt`。
+		// 第 2、3 段之间不能有 `await`：等待期间进来的 `/end` 就拦不住这一轮了。以后要加准备步骤，放进第 1 段。
+		let loginName: string;
+		try {
+			loginName = await sessions.creatorLoginName(session);
+		} catch (error) {
+			// 不是助手服务的问题：不用助手服务的说法、不暂停项目、也没有「结果未知」（`prompt` 没发）。原文只进日志。
+			this.deps.log?.(`准备交给助手服务时出错，会话 ${session.id} 的第 ${turn} 轮没有开始`, error);
+			await this.#notStarted(session, turn, gate, {
+				end: {
+					type: "turn_end",
+					turn,
+					outcome: "failed",
+					reason: "控制面内部出错，这一轮没有交给助手服务，需要的话再说一次",
+					steps: 0,
+					model_calls: 0,
+					duration_ms: 0,
+				},
+				steerReason: NOT_HANDED_OVER_STEER,
+				...(options.afterFailure && { afterFailure: options.afterFailure }),
+			});
+			throw error;
+		}
 		// 发 `prompt` 之前再看一眼：会话正在结束（这一轮刚开始、`prompt` 还没发出去时 `/end` 进来了）就不发：这一轮没有交给助手服务，
 		// 照停止结束它（留着的插话各补一条 `steer_dropped`，随这条结局写下），不留下一个在「正在结束」之后才发出的 `prompt`。
 		if (this.#endings.has(session.id)) {
@@ -902,13 +954,23 @@ export class SessionService {
 				...commandEnv(loginName, session.id, message.token),
 			});
 		} catch (error) {
-			// 下面三步是同步的，中间没有别的请求插进来：摘下留着插话的地方（之后新来的插话直接转发）、取走已经留着的、结果未知的标成正在停止。
-			if (this.#handOvers.get(session.id) === gate) this.#handOvers.delete(session.id);
-			const held = gate.held.splice(0);
 			const unknown = promptMayHaveStarted(error);
-			if (unknown) this.#markStopping(session.id, turn);
 			this.deps.log?.(`助手服务没有接住会话 ${session.id} 的第 ${turn} 轮`, error);
 			const failure = describeFailure(error);
+			if (!unknown) {
+				// 先记下再写结局：这条结局触发的下一次开始（`onTurnEnd`）看到的就是「先不接着开始」。
+				if (options.fromQueue && assistantCannotStart(error)) this.#paused.add(session.projectId);
+				await this.#notStarted(session, turn, gate, {
+					end: failureEnd(turn, failure),
+					steerReason: NOT_HANDED_OVER_STEER,
+					...(options.afterFailure && { afterFailure: options.afterFailure }),
+				});
+				return rejected(failure.status, failure.code, failure.message);
+			}
+			// 下面两步是同步的，中间没有别的请求插进来：摘下留着插话的地方（之后新来的插话直接转发）、取走已经留着的，结果未知的标成正在停止。
+			if (this.#handOvers.get(session.id) === gate) this.#handOvers.delete(session.id);
+			const held = gate.held.splice(0);
+			this.#markStopping(session.id, turn);
 			// 控制面在关闭：连接池已经关了，不再写结局、不再删会话（重启之后这一轮由助手服务带回结局，带不回来由兜底结束，#545）。
 			if (this.#closing) return rejected(failure.status, failure.code, failure.message);
 			for (const item of held) {
@@ -916,17 +978,8 @@ export class SessionService {
 					session.id,
 					turn,
 					item.messageId,
-					unknown
-						? "这句插话没有确认送到助手（这一轮交给助手服务时没有得到确认），需要的话再说一次"
-						: "这句插话没有送到（这一轮没有交到助手服务手上），需要的话再说一次",
+					"这句插话没有确认送到助手（这一轮交给助手服务时没有得到确认），需要的话再说一次",
 				);
-			}
-			if (!unknown) {
-				// 先记下再写结局：这条结局触发的下一次开始（`onTurnEnd`）看到的就是「先不接着开始」。
-				if (options.fromQueue && assistantCannotStart(error)) this.#paused.add(session.projectId);
-				await sessions.appendTurnEnd(session.id, failureEnd(turn, failure));
-				await options.afterFailure?.({ endedByAssistant: false });
-				return rejected(failure.status, failure.code, failure.message);
 			}
 			this.#later(async () => {
 				const endedByAssistant = await this.#abortAndSettle(session.id, turn, ready.client, () =>

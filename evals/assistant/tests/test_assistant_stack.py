@@ -26,6 +26,7 @@ from aeval.cli import _stack
 from aeval.e2e import check_sequence, sse_events
 from aeval.env import ADMIN_LOGIN, ASSISTANT_MODEL_LABEL, DEV_AGENT, Stack
 from aeval.tasks import Check, Task
+from aeval.tasks.registry import TASKS
 
 SECRET = "0123456789abcdef" * 3
 
@@ -138,9 +139,16 @@ def test_the_platform_arms_identity_is_the_arm_as_nickname(recorder: Recorder) -
     assert ASSISTANT_ENV == {"SFLY_LOGIN_NAME": ADMIN_LOGIN, "AI_AGENT": "pi"}
 
 
-def test_the_assistants_command_env_is_written_once() -> None:
-    """臂 A 的命令、参考答案、联调的上一次运行都引用 `ASSISTANT_ENV`，评测集的代码里没有第二份
-    `"SFLY_LOGIN_NAME": "aeval_admin"`，也不再有旧的 `SFLY_NICKNAME`。"""
+def test_the_assistants_command_env_is_written_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """臂 A 的命令、参考答案、联调的上一次运行都引用 `ASSISTANT_ENV`：参考答案的命令实际带上了
+    `SFLY_LOGIN_NAME=aeval_admin`；评测集的代码里没有第二份 `"SFLY_LOGIN_NAME": "aeval_admin"`，
+    也不再有旧的 `SFLY_NICKNAME`。"""
+    commands: list[dict[str, Any]] = []
+    monkeypatch.setattr(tasks, "stage_reference", lambda *_a, **_k: None)
+    monkeypatch.setattr(d, "sh", lambda *_a, **k: commands.append(k))
+    TASKS["fix"].apply_reference(Stack(slot=9))
+    assert [c["env"] for c in commands] == [{"SFLY_LOGIN_NAME": ADMIN_LOGIN, "AI_AGENT": "pi"}]
+
     root = Path(__file__).resolve().parents[1] / "aeval"
     offenders = [
         str(path.relative_to(root))
@@ -903,17 +911,37 @@ class _Json:
         return self._body
 
 
-def test_copy_fixtures_are_named_by_login_name() -> None:
-    """联调副本的夹具按登录名起名、说明首行写登录名（技能的完成条件）；
+def _seeded(
+    monkeypatch: pytest.MonkeyPatch, module: Any
+) -> tuple[list[tuple[str, str]], list[dict[str, Any]]]:
+    """跑一道题的 `seed`（不起整套评测）：记下交给 `create_scenario` 的名称和说明、
+    `d.sh` 带的参数。"""
+    created: list[tuple[str, str]] = []
+    commands: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        module,
+        "create_scenario",
+        lambda _stack, name, description, _doc: created.append((name, description)),
+    )
+    for name in ("init_package", "publish", "dev", "copy_to"):
+        if hasattr(module, name):
+            monkeypatch.setattr(module, name, lambda *_a, **_k: None)
+    monkeypatch.setattr(d, "sh", lambda *_a, **k: commands.append(k))
+    TASKS[module.__name__.rsplit(".", 1)[-1]].seed(Stack(slot=9))
+    return created, commands
+
+
+def test_copy_fixtures_are_named_by_login_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    """fix、cross 两道题建联调副本时实际交给 `create_scenario` 的名称和说明：副本按登录名起名、
+    说明首行写登录名（技能的完成条件）；fix 的「上一次联调」实际带的命令环境里是登录名。
     显示名 `eval` 只用在作者、触发人上。"""
     from aeval.tasks import cross, fix
 
     for module in (cross, fix):
+        created, commands = _seeded(monkeypatch, module)
+        copies = [description for name, description in created if name == module.COPY]
         assert module.COPY == f"demo 巡检-联调-{ADMIN_LOGIN}"
-    root = Path(__file__).resolve().parents[1] / "aeval"
-    offenders = [
-        str(path.relative_to(root))
-        for path in root.rglob("*.py")
-        if "由 eval 的 AI 编程助手创建" in path.read_text()
-    ]
-    assert offenders == []
+        assert len(copies) == 1, created
+        assert copies[0].split("\n")[0] == f"联调 svc-probe，由 {ADMIN_LOGIN} 的 AI 编程助手创建"
+        if module is fix:
+            assert [c["env"] for c in commands if "env" in c] == [{"SFLY_LOGIN_NAME": ADMIN_LOGIN}]

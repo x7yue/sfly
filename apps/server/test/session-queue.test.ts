@@ -1765,6 +1765,58 @@ describe("停止、插话、结束会话、排队", () => {
 				spy.mockRestore();
 			}
 		});
+		it("读发起人登录名（准备交接）出错：这一轮没有开始——留着的插话各写 steer_dropped、写失败的结局（控制面内部出错，不带原文）、会话回到空闲，同项目排队的下一个照常开始，助手服务没收到这一轮的 prompt（#944）", async () => {
+			const a = await json<SessionView>(await create("甲", "alice"));
+			const b = await json<SessionView>(await create("乙", "bob"));
+			const c = await json<SessionView>(await create("丙", "carol"));
+			const store = cp.current.sessions;
+			const real = store.creatorLoginName.bind(store);
+			let reading = false;
+			let fail: () => void = () => {};
+			const failed = new Promise<void>((resolve) => {
+				fail = resolve;
+			});
+			// 只有乙这一轮读登录名出错，而且等插话进来之后才出错（插话这时先留着）。
+			const spy = vi.spyOn(store, "creatorLoginName").mockImplementation(async (row) => {
+				if (row.id !== b.id) return real(row);
+				reading = true;
+				await failed;
+				throw new Error("连接池里的库连接断了：password=xyz");
+			});
+			try {
+				assistant.emit(a.id, 1, turnEnd(1));
+				await eventually(() => expect(reading).toBe(true));
+				expect((await say(b.id, "插话", "bob")).status).toBe(200);
+				fail();
+				await eventually(async () => expect(await statusOf(cp, b.id)).toBe("idle"));
+				// 同项目排队的下一个照常开始（不是因为助手服务的问题，项目不暂停）。
+				await eventually(() =>
+					expect(assistant.prompts.map((p) => p.sessionId)).toEqual([a.id, c.id]),
+				);
+			} finally {
+				spy.mockRestore();
+			}
+			expect(assistant.log.filter((entry) => entry.endsWith(b.id))).toEqual([]);
+			const events = (await detail(b.id)).events;
+			const steer = events.find((e) => e.type === "user_message" && e.steer) as {
+				message_id: string;
+			};
+			const dropped = events.filter((e) => e.type === "notice" && e.kind === "steer_dropped");
+			expect(dropped).toMatchObject([
+				{
+					message_id: steer.message_id,
+					message: expect.stringContaining("这一轮没有交到助手服务手上"),
+				},
+			]);
+			expect(events.at(-1)).toMatchObject({
+				type: "turn_end",
+				turn: 1,
+				outcome: "failed",
+				reason: expect.stringContaining("控制面内部出错"),
+			});
+			expect(JSON.stringify(events)).not.toContain("password=xyz");
+			expect(assistant.abortAttempts).toBe(0);
+		});
 	});
 
 	describe("停止：旧的一轮过一会儿才结束", () => {
