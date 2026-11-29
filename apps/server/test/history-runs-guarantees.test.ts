@@ -13,6 +13,7 @@ import { FakeAgent } from "./support/fake-agent.js";
 import {
 	finishedHistoryRun,
 	LATE,
+	pairPoint,
 	publishHistoryPackages,
 	storedText,
 } from "./support/history-runs.js";
@@ -36,6 +37,19 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 	const masked = async (runId: string) =>
 		(await query<{ m: boolean }>("select masked_on_write as m from runs where id = $1", [runId]))[0]
 			?.m;
+	/** 这个任务在这张表里的标签组合，按文字排序。 */
+	const labelsIn = async (table: string, taskId: string) =>
+		(
+			await query<{ l: string }>(
+				`select distinct labels::text as l from ${table} where task_id = $1 order by 1`,
+				[taskId],
+			)
+		).map((r) => r.l);
+	const seriesCount = (taskId: string, n: number) =>
+		eventually(async () => {
+			const rows = await query("select 1 from metric_series where task_id = $1", [taskId]);
+			expect(rows).toHaveLength(n);
+		});
 	const start = async (slots = 4) => {
 		cp = await startTestControlPlane();
 		api = new LegacyRunsApi(cp);
@@ -74,6 +88,69 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 				[sa.taskId],
 			);
 			expect(segments.map((s) => s.user)).toEqual(["x-******", "x-******#2"]);
+		});
+
+		it('同一组里已有标签是 {"sfly-migrating":"0"} 的序列：临时标签对着这一组算出来，不撞主键，迁移完成', async () => {
+			const { runId, sa } = await finishedHistoryRun(api, agent);
+			await seriesCount(sa.taskId, 2);
+			// 写入时只收标识符做标签键，产品今天报不出这个标签；临时标签不靠这一点。把那个不用改的序列（摘要和原始段）各复制一行、
+			// 标签换成它，是第 1 个要改的序列以前用的临时标签。
+			for (const table of ["metric_series", "metric_segments"]) {
+				await query(
+					`insert into ${table} select (jsonb_populate_record(null::${table},
+						to_jsonb(t) || '{"labels": {"sfly-migrating": "0"}}'::jsonb)).*
+					from ${table} t where task_id = $1 and labels->>'user' = 'x-******'`,
+					[sa.taskId],
+				);
+			}
+			await cp.current.historyRuns.sweep();
+			expect(await masked(runId)).toBe(true);
+			const expected = [
+				'{"sfly-migrating": "0"}',
+				'{"user": "x-******"}',
+				'{"user": "x-******#2"}',
+			];
+			expect(await labelsIn("metric_series", sa.taskId)).toEqual(expected);
+			expect(await labelsIn("metric_segments", sa.taskId)).toEqual(expected);
+		});
+
+		it("序号只加在打码改过的值上，没改的值不动；打码之后超过标签值的 128 个字符上限的，截掉多出的再加序号", async () => {
+			const long = "q".repeat(128);
+			const { runId, sa } = await finishedHistoryRun(api, agent, "q", () => [
+				pairPoint("a", "x-q", 1),
+				pairPoint("a", "x-******", 2),
+				pairPoint("a", long, 3),
+				pairPoint("a", `${"q".repeat(127)}*`, 4),
+			]);
+			await seriesCount(sa.taskId, 6);
+			await cp.current.historyRuns.sweep();
+			expect(await masked(runId)).toBe(true);
+			for (const table of ["metric_series", "metric_segments"]) {
+				const rows = await query<{ host: string; user: string }>(
+					`select distinct labels->>'host' as host, labels->>'user' as user from ${table}
+					where task_id = $1 and metric = 'pair' order by 2`,
+					[sa.taskId],
+				);
+				expect(rows.map((r) => r.host)).toEqual(["a", "a", "a", "a"]);
+				expect(rows.map((r) => r.user).sort()).toEqual(
+					["*".repeat(128), `${"*".repeat(126)}#2`, "x-******", "x-******#2"].sort(),
+				);
+			}
+		});
+
+		it("原始段没有摘要行（保留期按运行删了摘要，段要等分区过期）：段里的标签照样打码", async () => {
+			const { runId, sa } = await finishedHistoryRun(api, agent);
+			await seriesCount(sa.taskId, 2);
+			// 和 `purgeRunMetrics` 一样：标记指标已过保留期、删掉摘要，原始段留着。
+			await query("update runs set metrics_purged_at = now() where id = $1", [runId]);
+			await query("delete from metric_series where run_id = $1", [runId]);
+			await cp.current.historyRuns.sweep();
+			expect(await masked(runId)).toBe(true);
+			expect(await labelsIn("metric_segments", sa.taskId)).toEqual([
+				'{"user": "x-******"}',
+				'{"user": "x-******#2"}',
+			]);
+			expect(await stored()).not.toContain(LATE);
 		});
 
 		it("没有声明 secret 参数的运行：输出里的令牌迁移之前读不到，迁移之后库里也没有了，/tasks/:id/io 照样读不到", async () => {
@@ -185,8 +262,9 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 			expect(await stored()).not.toContain(LATE);
 		});
 
-		it("值是一个星号：重写日志失败、放回原文之后重做，从同一份原文打码，不会越打越长", async () => {
+		it("值是一个星号：写库失败、放回原文之后重做，日志从同一份原文打码、不会越打越长；指标的标签一个改成另一个现在的标签，结果和一次做完一样", async () => {
 			const { runId, sa } = await finishedHistoryRun(api, agent, "*");
+			await seriesCount(sa.taskId, 2);
 			const [row] = await query<{ log_path: string }>("select log_path from tasks where id = $1", [
 				sa.taskId,
 			]);
@@ -199,6 +277,10 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 			await cp.current.historyRuns.sweep();
 			await cp.current.historyRuns.sweep();
 			expect(await masked(runId)).toBe(false);
+			expect(await labelsIn("metric_series", sa.taskId)).toEqual([
+				'{"user": "x-*"}',
+				'{"user": "x-******"}',
+			]);
 			// 失败之后放回了原文，没有留下 `.orig`。
 			expect(await readFile(file, "utf8")).toContain("retry x*y");
 			expect((await readdir(join(file, ".."))).filter((f) => f.endsWith(".orig"))).toEqual([]);
@@ -208,6 +290,10 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 			const text = await readFile(file, "utf8");
 			expect(text).toContain("retry x******y");
 			expect(text).not.toContain("*******");
+			// 「x-*」打码之后是「x-******」，正是另一个序列现在的标签，而那个序列自己也要改（每个星号变成六个）：两步改名不撞。
+			const after = [`{"user": "x-******"}`, `{"user": "x-${"*".repeat(36)}"}`];
+			expect(await labelsIn("metric_series", sa.taskId)).toEqual(after);
+			expect(await labelsIn("metric_segments", sa.taskId)).toEqual(after);
 		});
 
 		it("日志文件最后有一截残行（控制面写到一半崩溃）：照样打码，不卡住，迁移完成", async () => {

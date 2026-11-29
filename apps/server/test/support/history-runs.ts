@@ -42,11 +42,17 @@ export const HISTORY_DOC = {
 	packages: { bench: "1.0.0", meter: "1.0.0" },
 };
 
-/** 场景要的节点包：bench（关注项测试的那个）和 meter（指标 conn 带标签 user）。 */
+/** 场景要的节点包：bench（关注项测试的那个）和 meter（指标 conn 带标签 user，pair 带标签 host、user）。 */
 export async function publishHistoryPackages(cp: TestControlPlane): Promise<void> {
 	await publishBench(cp);
 	await publishPackage(cp, "meter", "1.0.0", {
-		load: { outputs: [], metrics: [{ name: "conn", unit: "", kind: "gauge", labels: ["user"] }] },
+		load: {
+			outputs: [],
+			metrics: [
+				{ name: "conn", unit: "", kind: "gauge", labels: ["user"] },
+				{ name: "pair", unit: "", kind: "gauge", labels: ["host", "user"] },
+			],
+		},
 	});
 }
 
@@ -60,14 +66,24 @@ export const connPoint = (user: string, second: number, value: number) => ({
 	max: value,
 });
 
+/** 一个指标点：pair，标签 host 和 user。 */
+export const pairPoint = (host: string, user: string, value: number) => ({
+	...connPoint(user, 1, value),
+	name: "pair",
+	labels: { host, user },
+});
+
+type Point = ReturnType<typeof connPoint>;
+
 /**
  * 跑完一个之前的运行（`api` 是 `LegacyRunsApi`）：sa 在 subB 创建之前写日志、报进度、动作和指标（含 `value`，那时还不是 secret 值，
- * 写进去是原文；指标里另有一个打码之后会和它重名的序列），b 成功之后 subB 创建，sa 以含 `value` 的错误失败。
+ * 写进去是原文；指标里另有一个打码之后会和它重名的序列，`extraPoints` 再加几个点），b 成功之后 subB 创建，sa 以含 `value` 的错误失败。
  */
 export async function finishedHistoryRun(
 	api: ApiClient,
 	agent: FakeAgent,
 	value = LATE,
+	extraPoints: (value: string) => Point[] = () => [],
 ): Promise<{ runId: string; sa: AssignedTask }> {
 	const id = await api.orchestrationWith(HISTORY_DOC);
 	const runId = await api.triggerOk(id, { user: value });
@@ -83,7 +99,11 @@ export async function finishedHistoryRun(
 		agent.actionStart(1, `call ${value}`, T0 + 1_000, { fields: { who: value } }),
 		agent.actionEnd(1, "failed", T0 + 2_000, { reason: `no ${value}` }),
 	]);
-	agent.metrics(sa, [connPoint(`x-${value}`, 1, 1), connPoint("x-******", 1, 2)]);
+	agent.metrics(sa, [
+		connPoint(`x-${value}`, 1, 1),
+		connPoint("x-******", 1, 2),
+		...extraPoints(value),
+	]);
 	await eventually(async () => {
 		const page = await api.getJson<{ lines: unknown[] }>(`/tasks/${sa.taskId}/logs`);
 		expect(page.lines).toHaveLength(2);

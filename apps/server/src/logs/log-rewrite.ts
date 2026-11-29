@@ -3,6 +3,7 @@
 // 打码不是幂等的（掩码可能和相邻的文字拼成另一个 secret 值，值里有 `*` 时掩码还会越打越长），所以**每次都从同一份原文打**：
 // 第一次先把原文件硬链接成 `<文件>.orig`，之后读的都是它；事务提交之后（{@link RewrittenLog.commit}）才删掉它，没提交就把它放回原处
 // （{@link RewrittenLog.rollback}）。控制面在提交之后、删掉之前崩溃，留下的 `.orig` 由 {@link leftoverOriginals} 找出来，迁移完的运行的删掉。
+// `.orig`、`.masking` 是控制面自己起的名字，不会和日志文件撞：任务日志的路径只有一种写法 `logs/<运行>/<任务>.jsonl`（`TaskLogs`）。
 // 读写出错都是这次重写的 promise 拒绝（落到调用方逐个运行的失败处理里），说明里不带日志的内容。
 import { createReadStream } from "node:fs";
 import { link, open, readdir, rename, rm, stat } from "node:fs/promises";

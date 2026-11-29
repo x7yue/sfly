@@ -1,8 +1,9 @@
 // 历史运行的后台迁移（`history-runs.ts`）里改写库内容的几块：动作和指标。名称、标签打码之后可能和同一个任务里另一个重名，
 // 各自处理：动作按名称的计数合在一起，指标的序列在标签值后面加序号区分开（两个序列的数据点不合并）。
 
+import { MAX_LABEL_VALUE_CHARS } from "@sfly/schema";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { maskedAction } from "../actions/action-text.js";
+import { maskedAction, maskedFields as maskedActionFields } from "../actions/action-text.js";
 import type { Tx } from "../db/database.js";
 import { metricSeries, taskActionNames, taskActionSummaries, taskActions } from "../db/schema.js";
 import type { SecretSet } from "../logs/secrets.js";
@@ -10,11 +11,9 @@ import type { SecretSet } from "../logs/secrets.js";
 export const textOrNull = (value: string | null, secrets: SecretSet) =>
 	value === null ? null : secrets.mask(value);
 
+// 动作的字段连键一起打码，和读取时（`maskedFields`）是同一个函数：两个键打码之后相同时留后写的那个值，和写入时（`mergeFields`）一样。
 const maskedFields = (fields: Record<string, string> | null, secrets: SecretSet) =>
-	fields &&
-	Object.fromEntries(
-		Object.entries(fields).map(([key, value]) => [secrets.mask(key), secrets.mask(value)]),
-	);
+	fields && maskedActionFields(fields, secrets);
 
 export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -111,48 +110,79 @@ const labelKey = (labels: Record<string, string>) =>
 			.map((k) => [k, labels[k]]),
 	);
 
+/** 标签值的上限按码点数（和写入时的检查 `metrics/labels.ts` 一样）：超过的截掉前面的内容，`tail` 一定留下。 */
+const fitLabel = (value: string, tail: string) => {
+	const chars = [...value];
+	const room = MAX_LABEL_VALUE_CHARS - [...tail].length;
+	return chars.length > room ? chars.slice(0, room).join("") + tail : value + tail;
+};
+
 /**
- * 这些任务的指标序列：标签的值打一遍码，摘要（`metric_series`）和原始段（`metric_segments`）一起改。打码之后和同一个任务、同一个指标的
- * 另一个序列标签相同时，在这个序列的每个标签值后面加「#2」「#3」……区分开（不合并两个序列的数据点）。先改成带临时键的标签再改成最终的，
- * 中途不会撞上还没改的序列的主键。
+ * 这些任务的指标序列：标签的值打一遍码，摘要（`metric_series`）和原始段（`metric_segments`）一起改。标签组合两张表都读：保留期按运行
+ * 删摘要（`purgeRunMetrics`）之后，原始段要等所在的分区过期才删，这期间有段没有摘要行。
+ *
+ * 打码改过的值不超过标签值的上限（{@link MAX_LABEL_VALUE_CHARS}），超了截掉多出的。打码之后（含截断）和同一个任务、同一个指标的另一个
+ * 序列标签相同时，在这个序列**打码改过的**标签值后面加「#2」「#3」……区分开（没改的值不动，按它筛选照样筛得到；不合并两个序列的数据点，
+ * 和写入路径合并不同：历史的原始段时间可能重叠，合并要解码重排）。后缀会透露同一组里原来有几个不同的 secret 值，不透露值本身。
+ *
+ * 改名分两步：打码不是幂等的，一个序列打码之后的标签可能正好是另一个序列现在的标签、而那个序列自己也要改，一步改会撞上还没挪走的
+ * 主键。先挪到临时标签，再挪到最终的。临时标签和最终标签一样是对着这一组算出来的：不在这一组现有的标签里，也不在任何最终标签里；
+ * 不靠「某个键没人用」的假设。读的时候按标签排序，谁拿到哪个序号是确定的。整个在调用方的事务里：失败就回滚，下次从原文重新算。
  */
 export async function maskMetrics(tx: Tx, taskIds: string[], secrets: SecretSet): Promise<void> {
-	const series = await tx
-		.select({
-			taskId: metricSeries.taskId,
-			metric: metricSeries.metric,
-			labels: metricSeries.labels,
-		})
-		.from(metricSeries)
-		.where(inArray(metricSeries.taskId, taskIds));
+	const { rows: series } = await tx.execute<{
+		task_id: string;
+		metric: string;
+		labels: Record<string, string>;
+	}>(sql`select task_id, metric, labels from (
+			select task_id, metric, labels from metric_series where task_id = any(${sql.param(taskIds)}::uuid[])
+			union
+			select task_id, metric, labels from metric_segments where task_id = any(${sql.param(taskIds)}::uuid[])
+		) s order by task_id, metric, labels::text`);
 	const groups = new Map<string, typeof series>();
 	for (const s of series) {
-		const key = `${s.taskId}/${s.metric}`;
+		const key = `${s.task_id}/${s.metric}`;
 		groups.set(key, [...(groups.get(key) ?? []), s]);
 	}
 	const renames: Array<{
 		taskId: string;
 		metric: string;
 		from: Record<string, string>;
+		temp: Record<string, string>;
 		to: Record<string, string>;
 	}> = [];
 	for (const group of groups.values()) {
-		const masked = group.map((s) => ({
-			...s,
-			to: Object.fromEntries(Object.entries(s.labels).map(([k, v]) => [k, secrets.mask(v)])),
-		}));
+		const masked = group.map((s) => {
+			const at = (n: number) =>
+				Object.fromEntries(
+					Object.entries(s.labels).map(([k, v]) => {
+						const m = secrets.mask(v);
+						return [k, m === v ? v : fitLabel(m, n === 1 ? "" : `#${n}`)];
+					}),
+				);
+			return { ...s, at, to: at(1) };
+		});
 		if (masked.every((m) => same(m.to, m.labels))) continue;
+		const occupied = new Set(group.map((s) => labelKey(s.labels)));
 		const taken = new Set<string>();
 		// 没变的序列先占住自己的标签，变了的往后排。
 		for (const m of masked) if (same(m.to, m.labels)) taken.add(labelKey(m.to));
+		const moving: Array<Omit<(typeof renames)[number], "temp">> = [];
 		for (const m of masked) {
 			if (same(m.to, m.labels)) continue;
 			let to = m.to;
-			for (let n = 2; taken.has(labelKey(to)); n++) {
-				to = Object.fromEntries(Object.entries(m.to).map(([k, v]) => [k, `${v}#${n}`]));
-			}
+			for (let n = 2; taken.has(labelKey(to)); n++) to = m.at(n);
 			taken.add(labelKey(to));
-			renames.push({ taskId: m.taskId, metric: m.metric, from: m.labels, to });
+			occupied.add(labelKey(to));
+			moving.push({ taskId: m.task_id, metric: m.metric, from: m.labels, to });
+		}
+		let c = 0;
+		for (const r of moving) {
+			let temp: Record<string, string>;
+			do temp = { "sfly-migrating": String(c++) };
+			while (occupied.has(labelKey(temp)));
+			occupied.add(labelKey(temp));
+			renames.push({ ...r, temp });
 		}
 	}
 	const move = async (
@@ -175,8 +205,6 @@ export async function maskMetrics(tx: Tx, taskIds: string[], secrets: SecretSet)
 				where task_id = ${r.taskId} and metric = ${r.metric} and labels = ${JSON.stringify(from)}::jsonb`,
 		);
 	};
-	// 两步：先挪到带临时键的标签（不会和任何现有的序列撞），再挪到最终的。
-	const temp = (i: number) => ({ "sfly-migrating": String(i) });
-	for (const [i, r] of renames.entries()) await move(r.from, temp(i), r);
-	for (const [i, r] of renames.entries()) await move(temp(i), r.to, r);
+	for (const r of renames) await move(r.from, r.temp, r);
+	for (const r of renames) await move(r.temp, r.to, r);
 }

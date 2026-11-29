@@ -159,7 +159,7 @@ export class HistoryRuns {
 	/**
 	 * 迁移一个运行；不需要（已经打过标记、还不满足条件、不存在）时返回 false。先拿这个运行所有任务的日志写入顺序、再独占运行的
 	 * 闸门（`RunSecrets.deleting`），在一个事务里改库、打标记：这期间日志、进度、动作、通知、指标的上报都等着，之后再到的按副本
-	 * 已删除丢弃。日志文件在事务提交之前重写好；提交失败时文件已经打过码（打码是幂等的），下一轮重做。
+	 * 已删除丢弃。日志文件在事务提交之前重写好；提交失败时放回原文（打码不是幂等的，见 `logs/log-rewrite.ts`），下一轮从原文重做。
 	 */
 	async migrate(runId: string): Promise<boolean> {
 		const taskIds = (
