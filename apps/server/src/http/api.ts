@@ -37,6 +37,7 @@ import type { OrchestrationStore } from "../orchestrations/orchestration-store.j
 import type { PackageRepository } from "../packages/package-repository.js";
 import type { StdIndex } from "../packages/std-index.js";
 import type { PresetStore } from "../presets/preset-store.js";
+import { ProjectMembership } from "../projects/project-members.js";
 import type { ProjectWorkbench } from "../projects/project-workbench.js";
 import type { PublicConfig } from "../public-config.js";
 import type { Retention } from "../retention/retention.js";
@@ -69,6 +70,7 @@ import { registerMovedRoutes } from "./moved-routes.js";
 import { registerOrchestrationRoutes } from "./orchestration-routes.js";
 import { registerPackageRoutes } from "./packages-routes.js";
 import { registerPresetRoutes } from "./preset-routes.js";
+import { registerProjectRoutes } from "./project-routes.js";
 import { registerProjectWorkbenchRoutes } from "./project-workbench-routes.js";
 import { serializeRequest } from "./request-log.js";
 import { registerRunFocusRoutes } from "./run-focus-routes.js";
@@ -374,6 +376,10 @@ export function buildHttpApi({
 		engine,
 		orchestrations,
 		credentials: agentCredentials,
+		accounts,
+	});
+	registerProjectRoutes(app, {
+		membership: new ProjectMembership({ db: database.db, clock }),
 		accounts,
 	});
 	registerProjectWorkbenchRoutes(app, { workbench });
