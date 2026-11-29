@@ -151,7 +151,7 @@ _Avoid_: 时差、时间漂移、skew（中文语境下）
 _Avoid_: AI agent、智能体、Agent（指 AI 时）
 
 **节点包目录**:
-开发者机器上存放一个节点包源码的目录，有 `pyproject.toml`，`sfly init` 建出来，`sfly build`、`sfly debug` 在它里面执行。命令行里指定它的参数现在叫 `--project`，按 ADR 0029 改名 `--package-dir`，旧名保留一个版本并提示，之后 `--project` 用来选项目。
+开发者机器上存放一个节点包源码的目录，有 `pyproject.toml`，`sfly init` 建出来，`sfly build`、`sfly debug` 在它里面执行。命令行里指定它的参数是 `--package-dir`（ADR 0029 从 `--project` 改名，旧名保留过一个版本）；`--project` 现在用来选项目。
 _Avoid_: 项目、工程（指这个目录时）
 
 **本地调试**:

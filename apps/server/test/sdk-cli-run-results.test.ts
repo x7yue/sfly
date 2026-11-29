@@ -481,7 +481,7 @@ describe("sfly run show --outputs / --state、run actions、run metrics → 控�
 				const result = await sfly([
 					"debug",
 					"run_summary",
-					"--project",
+					"--package-dir",
 					project,
 					"--params",
 					`@${file}`,
