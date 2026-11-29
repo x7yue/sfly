@@ -122,7 +122,7 @@ export class WorkbenchExposure {
 		for (const row of rows) {
 			const project = row.id as ProjectId;
 			const name = row.workbench as string;
-			const conn = hub.connection(name);
+			const conn = hub.connection({ project, name });
 			if (!conn) {
 				this.#results.delete(project);
 				continue;
@@ -137,7 +137,7 @@ export class WorkbenchExposure {
 				.select({ workbench: projects.workbenchAgent })
 				.from(projects)
 				.where(eq(projects.id, project));
-			if (current?.workbench !== name || hub.connection(name) !== conn) continue;
+			if (current?.workbench !== name || hub.connection({ project, name }) !== conn) continue;
 			this.#results.set(project, { name, conn, at: now.getTime(), exposure });
 		}
 	}
@@ -178,12 +178,12 @@ export class WorkbenchExposure {
 	/** 别的项目里在线、上报了能力端口的 Agent。 */
 	async #targets(project: ProjectId): Promise<ExposedAgent[]> {
 		const rows = await this.deps.db
-			.select({ name: agents.name })
+			.select({ name: agents.name, project: agents.projectId })
 			.from(agents)
 			.where(and(ne(agents.projectId, project), eq(agents.status, "online")));
 		const targets: ExposedAgent[] = [];
-		for (const { name } of rows) {
-			const conn = this.deps.hub.connection(name);
+		for (const { name, project: elsewhere } of rows) {
+			const conn = this.deps.hub.connection({ project: elsewhere, name });
 			const address = conn && capabilityAddress(conn);
 			if (address) targets.push({ agent: name, address });
 		}

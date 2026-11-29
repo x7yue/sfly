@@ -500,6 +500,8 @@ export const runs = pgTable(
 		index("runs_project_started").on(t.projectId, t.startedAt, t.id),
 		// 删会话时数据库按它找引用它的运行（置空）：没有索引就要顺序扫整张表。
 		index("runs_session").on(t.sessionId).where(sql`${t.sessionId} is not null`),
+		// 给任务的组合外键当目标（`tasks_run_project_fk`）：任务记的项目恒等于它的运行的项目（#502）。
+		unique("runs_id_project").on(t.id, t.projectId),
 	],
 );
 
@@ -544,6 +546,12 @@ export const tasks = pgTable(
 			.references(() => chainInstances.id),
 		nodeId: text("node_id").notNull(),
 		attempt: integer("attempt").notNull(),
+		/**
+		 * 运行所在的项目（#502）：和 `agent_name` 一起是任务派给的那台 Agent（项目 + 名字），派发、租约、心跳、结果和上报的归属
+		 * 都按它们找任务。写任务行时（引擎的 `firstAttempt` 和重试）取运行的项目；组合外键 `tasks_run_project_fk` 保证它恒等于
+		 * 运行的项目。升级前的任务按运行回填。
+		 */
+		projectId: text("project_id").$type<ProjectId>().notNull(),
 		agentName: text("agent_name"),
 		status: text("status").$type<TaskStatus>().notNull(),
 		/** 派发时解析过引用的输入；排队时为空。 */
@@ -619,14 +627,19 @@ export const tasks = pgTable(
 		releasedAt: timestamptz("released_at"),
 	},
 	(t) => [
-		// 还在（或可能还在）Agent 手上的尝试：重连、心跳时按 Agent 找它们。
+		foreignKey({
+			name: "tasks_run_project_fk",
+			columns: [t.runId, t.projectId],
+			foreignColumns: [runs.id, runs.projectId],
+		}),
+		// 还在（或可能还在）Agent 手上的尝试：重连、心跳时按 Agent（项目 + 名字）找它们。
 		index("tasks_unreleased")
-			.on(t.agentName)
+			.on(t.projectId, t.agentName)
 			.where(sql`${t.leaseExpiresAt} is not null and ${t.releasedAt} is null`),
 		index("tasks_lease").on(t.leaseExpiresAt).where(sql`${t.status} = 'running'`),
 		index("tasks_queue_timeout").on(t.queueExpiresAt).where(sql`${t.status} = 'queued'`),
 		unique("tasks_attempt").on(t.chainInstanceId, t.nodeId, t.attempt),
-		index("tasks_agent_status").on(t.agentName, t.status),
+		index("tasks_agent_status").on(t.projectId, t.agentName, t.status),
 		index("tasks_chain_instance").on(t.chainInstanceId),
 	],
 );
@@ -782,7 +795,7 @@ export const artifacts = pgTable(
 	(t) => [unique("artifacts_task_name").on(t.taskId, t.name), index("artifacts_run").on(t.runId)],
 );
 
-/** 已发布的节点包版本；`包名@版本` 唯一，发布后不可变。 */
+/** 已发布的节点包版本；项目内 `包名@版本` 唯一（#502），发布后不可变。 */
 export const nodePackages = pgTable(
 	"node_packages",
 	{
@@ -790,14 +803,14 @@ export const nodePackages = pgTable(
 		version: text("version").notNull(),
 		/**
 		 * 所属项目（ADR 0029）：发布到哪个项目就属于哪个；标准节点包（`sfly-std`）的已发布版本属于公共项目。
-		 * `名字@版本` 仍然全局唯一（主键不变），第二步改成「项目 + 名字 + 版本」（#502）；同一个名字的不同版本现在可以分属两个项目。
+		 * 两个项目可以各有一个同名同版本的包（#502）；公共项目和别的项目之间仍然不能同名（#501）。
 		 */
 		projectId: text("project_id")
 			.$type<ProjectId>()
 			.notNull()
 			.references(() => projects.id),
 		metadata: jsonb("metadata").$type<PackageMetadata>().notNull(),
-		/** 相对控制面数据目录的路径。 */
+		/** 相对控制面数据目录的路径：`packages/<项目>/<名>/<版本>.sflypkg`（`archivePath`）。 */
 		filePath: text("file_path").notNull(),
 		sha256: text("sha256").notNull(),
 		size: bigint("size", { mode: "number" }).notNull(),
@@ -813,7 +826,7 @@ export const nodePackages = pgTable(
 		sessionId: uuid("session_id"),
 	},
 	(t) => [
-		primaryKey({ columns: [t.name, t.version] }),
+		primaryKey({ columns: [t.projectId, t.name, t.version] }),
 		// 会话构建和它的会话在同一个项目里。会话删不掉，除非它的会话构建已经回收：归档文件不会没人管。
 		foreignKey({
 			name: "node_packages_session_project_fk",

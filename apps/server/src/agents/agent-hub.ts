@@ -42,6 +42,7 @@ import {
 	type RecalibrationNote,
 } from "./agent-clock.js";
 import { agentEndpoint } from "./agent-endpoint.js";
+import { type AgentRef, agentKey } from "./agent-ref.js";
 import { loadAgentTasks, tasksInProject } from "./agent-tasks.js";
 
 /** proto 的 DevPackage 转成存储形式：metadata_json 解析为对象（不是 JSON 对象时为 null）。 */
@@ -100,6 +101,10 @@ export class AgentConnectionRefused extends Error {
 	}
 }
 
+/** agents 表里的这台 Agent。 */
+const agentIs = ({ project, name }: AgentRef) =>
+	and(eq(agents.projectId, project), eq(agents.name, name));
+
 export class AgentConnection {
 	constructor(
 		readonly name: string,
@@ -119,6 +124,11 @@ export class AgentConnection {
 		 */
 		readonly project: ProjectId = DEFAULT_PROJECT,
 	) {}
+
+	/** 这条连接是哪台 Agent：项目 + 名字（#502）。 */
+	get ref(): AgentRef {
+		return { project: this.project, name: this.name };
+	}
 
 	/** 这条连接用的 Agent 凭据（`agent_credentials.id`）；以旧方式连接的为 null。 */
 	get credentialId(): string | null {
@@ -222,7 +232,7 @@ export interface AgentView {
  */
 export class AgentHub {
 	/**
-	 * 每个名字的当前连接。表项只在对应的写库成功之后才删除或替换：写离线失败时，已关闭的连接留在表里，
+	 * 每台 Agent（{@link agentKey}：项目 + 名字）的当前连接。表项只在对应的写库成功之后才删除或替换：写离线失败时，已关闭的连接留在表里，
 	 * 表示还欠一次离线（下一次碰到这个名字的 detach、吊销、停用重试，同名新连接登记成功时替换它）。
 	 * 在线的判断看 {@link connection}，它不认已关闭的。
 	 */
@@ -252,17 +262,17 @@ export class AgentHub {
 	}
 
 	/**
-	 * 此刻还要过渡放行的 Agent 的名字（#494）：连接还开着的都算，不管推没推 Welcome。两种：
+	 * 此刻还要过渡放行的 Agent（#494）：连接还开着的都算，不管推没推 Welcome。两种：
 	 * - 以旧方式连接的（共享令牌、没有凭据）；
 	 * - 版本和控制面不一致的（ADR 0014：不派新任务，只等手上的任务做完再自更新）。升级控制面之后，上一版的 Agent 即使用
 	 *   Agent 凭据连接，下载归档也不带凭据，它手上的旧 SDK 不认识任务凭据（#719 之前），手上的任务要能照常做完。
 	 */
-	legacyConnected(): string[] {
+	legacyConnected(): AgentRef[] {
 		return [...this.#connections.values()]
 			.filter(
 				(conn) => !conn.closed && (conn.auth.kind !== "agent" || this.versionMismatch(conn.info)),
 			)
-			.map((conn) => conn.name);
+			.map((conn) => conn.ref);
 	}
 
 	/** 已推送 Welcome 的全部连接（推送新的票据公钥用，#504）。 */
@@ -271,14 +281,14 @@ export class AgentHub {
 	}
 
 	/** 当前在线（已推送 Welcome，含准备环境中）的连接。 */
-	connection(name: string): AgentConnection | undefined {
-		const conn = this.#connections.get(name);
+	connection(agent: AgentRef): AgentConnection | undefined {
+		const conn = this.#connections.get(agentKey(agent));
 		return conn && !conn.closed && conn.welcomed ? conn : undefined;
 	}
 
 	/** 在线 Agent 开始准备环境的控制面时间（这次连接推送 Welcome 的时刻）；已准备好或离线时为 undefined。 */
-	preparingSince(name: string): Date | undefined {
-		return this.connection(name)?.preparingSince;
+	preparingSince(agent: AgentRef): Date | undefined {
+		return this.connection(agent)?.preparingSince;
 	}
 
 	/** 现在的控制面时间：网关在收到消息时取它，作为这条消息的收到时刻。 */
@@ -321,7 +331,7 @@ export class AgentHub {
 			}
 			const clock = new ConnectionClock(this.deps.clock, helloClock, receivedAt);
 			const conn = new AgentConnection(name, info, outbox, clock, auth, project);
-			const old = this.#connections.get(name);
+			const old = this.#connections.get(agentKey(conn.ref));
 			// 同名的新连接顶掉旧连接（让断电、断网后重启的 Agent 马上连得上，旧连接要等传输层发现才结束）。例外：
 			// 以旧方式连接（共享令牌、没有凭据）的，不能顶掉还活着的带 Agent 凭据的连接（ADR 0029「迁移与过渡」）。
 			if (old && !old.closed && old.credentialId !== null && auth.kind !== "agent") {
@@ -358,7 +368,7 @@ export class AgentHub {
 					},
 				});
 			// 上线写进库之后才登记、顶掉旧连接：写库失败时表不变，旧表项（活着的或欠着离线的）原样留着。
-			this.#connections.set(name, conn);
+			this.#connections.set(agentKey(conn.ref), conn);
 			old?.close();
 			return conn;
 		});
@@ -370,14 +380,14 @@ export class AgentHub {
 	 */
 	recordClock(conn: AgentConnection, reading: AgentClockReading, receivedAt: Date): Promise<void> {
 		return this.deps.mutex.run(async () => {
-			if (this.#connections.get(conn.name) !== conn) return;
+			if (!this.#current(conn)) return;
 			const note = conn.clock.recalibrate(reading.monotonicMs, receivedAt);
 			if (note) printInfo(recalibrationLine(conn.name, note));
 			const offset = measureClockOffset(reading, receivedAt);
 			await this.deps.db
 				.update(agents)
 				.set({ clockOffsetMs: offset.offsetMs, clockOffsetMeasuredAt: offset.measuredAt })
-				.where(eq(agents.name, conn.name));
+				.where(agentIs(conn.ref));
 		});
 	}
 
@@ -389,7 +399,7 @@ export class AgentHub {
 		const state = INSTALL_STATES[status.state];
 		if (!state) return;
 		await this.deps.mutex.run(async () => {
-			if (this.#connections.get(conn.name) !== conn) return;
+			if (!this.#current(conn)) return;
 			conn.info = {
 				...conn.info,
 				installed_packages: status.installedPackages.map((p) => ({
@@ -407,7 +417,7 @@ export class AgentHub {
 			await this.deps.db
 				.update(agents)
 				.set({ info: conn.info, lastSeenAt: this.deps.clock.now() })
-				.where(eq(agents.name, conn.name));
+				.where(agentIs(conn.ref));
 		});
 	}
 
@@ -421,7 +431,7 @@ export class AgentHub {
 			reason: report.reason,
 		};
 		await this.deps.mutex.run(async () => {
-			if (this.#connections.get(conn.name) !== conn) return;
+			if (!this.#current(conn)) return;
 			const old = conn.info.update ?? NO_UPDATE;
 			if (
 				old.state === update.state &&
@@ -433,11 +443,16 @@ export class AgentHub {
 			await this.deps.db
 				.update(agents)
 				.set({ info: conn.info, lastSeenAt: this.deps.clock.now() })
-				.where(eq(agents.name, conn.name));
+				.where(agentIs(conn.ref));
 		});
 	}
 
-	/** 连接结束：如果它仍是该名称的当前连接，记录为离线。 */
+	/** 它还是这台 Agent 的当前连接（没有被同名新连接替换）。 */
+	#current(conn: AgentConnection): boolean {
+		return this.#connections.get(agentKey(conn.ref)) === conn;
+	}
+
+	/** 连接结束：如果它仍是这台 Agent 的当前连接，记录为离线。 */
 	detach(conn: AgentConnection): Promise<void> {
 		return this.deps.mutex.run(() => this.#drop(conn));
 	}
@@ -448,12 +463,12 @@ export class AgentHub {
 	 */
 	async #drop(conn: AgentConnection): Promise<void> {
 		conn.close();
-		if (this.#connections.get(conn.name) !== conn) return;
+		if (!this.#current(conn)) return;
 		await this.deps.db
 			.update(agents)
 			.set({ status: "offline", lastSeenAt: this.deps.clock.now() })
-			.where(eq(agents.name, conn.name));
-		this.#connections.delete(conn.name);
+			.where(agentIs(conn.ref));
+		this.#connections.delete(agentKey(conn.ref));
 	}
 
 	/** 这个项目里注册过的 Agent（不论是否在线）。 */
@@ -509,7 +524,7 @@ export class AgentHub {
 				// 早于 #5 注册的记录没有 installed_packages。
 				info: { ...info, installed_packages: info.installed_packages ?? [] },
 				last_seen_at: row.lastSeenAt.toISOString(),
-				preparing_since: this.preparingSince(row.name)?.toISOString() ?? null,
+				preparing_since: this.preparingSince({ project, name: row.name })?.toISOString() ?? null,
 				clock_offset: clockOffsetView(row.clockOffsetMs, row.clockOffsetMeasuredAt),
 				installed_packages: info.installed_packages ?? [],
 				install:
@@ -583,10 +598,10 @@ export class AgentHub {
 				await this.deps.db
 					.update(agents)
 					.set({ disabledAt: disabled ? this.deps.clock.now() : null })
-					.where(eq(agents.name, name));
+					.where(agentIs({ project, name }));
 			}
-			// 表里有这个名字就断开、记离线；重复停用碰到上次没记上的（已关闭的表项）就是重试。
-			const conn = this.#connections.get(name);
+			// 表里有这台就断开、记离线；重复停用碰到上次没记上的（已关闭的表项）就是重试。
+			const conn = this.#connections.get(agentKey({ project, name }));
 			if (disabled && conn) await this.#drop(conn);
 			return unchanged ? "unchanged" : "ok";
 		});

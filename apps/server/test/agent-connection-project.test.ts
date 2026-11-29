@@ -100,7 +100,7 @@ describe("连接的项目", () => {
 		expect(new Set(outcomes).size, outcomes.join(",")).toBeGreaterThanOrEqual(1);
 	}, 60_000);
 
-	it("派发以连接的项目为准：登记记录被改成默认项目、连接却是项目 alpha 的凭据连的，默认项目的运行不派给它（任务按配置错误失败）", async () => {
+	it("派发以连接的项目为准：登记记录被改成默认项目、连接却是项目 alpha 的凭据连的，默认项目的运行不派给它（任务等默认项目里的这台，#502）", async () => {
 		await start();
 		await publishPackage(cp, "stub", "1.0.0", { echo: [] });
 		const api = new ApiClient(cp);
@@ -118,15 +118,10 @@ describe("连接的项目", () => {
 			packages: { stub: "1.0.0" },
 		});
 		const runId = await api.triggerOk(id);
-		await eventually(async () => {
-			const node = await api.node(runId, "a");
-			expect(node.status).toBe("failed");
-			expect(node.error).toMatchObject({
-				kind: "config_error",
-				message: expect.stringMatching(/agent-a.*还没有注册过/),
-			});
-		});
+		// 任务派给默认项目里的 agent-a（项目 + 名字）：alpha 的连接不是它，派发找不到在线的那台，任务留在队里
+		// （排队超时按环境错误失败；控制面重启时按配置错误失败，`foreign-agent-tasks.ts`）。
 		await agent.expectNoAssign(300);
+		expect((await api.node(runId, "a")).status).toBe("queued");
 	});
 
 	/** 没有有效凭据时统一的回应（说明里的名字换成了 NAME）。 */

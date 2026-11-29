@@ -4,6 +4,7 @@ import type { Db, Tx } from "../db/database.js";
 import { agents } from "../db/schema.js";
 import type { ProjectId } from "../projects/project-id.js";
 import type { AgentConnection } from "./agent-hub.js";
+import type { AgentRef } from "./agent-ref.js";
 import { connectionBlock, dispatchBlock } from "./dispatch-gate.js";
 import { slotHolders } from "./slot-holders.js";
 
@@ -17,8 +18,8 @@ export type AgentWait = Omit<QueueWaitView, "expires_at">;
 
 /** 判断要用到的连接状态：Agent 注册表（`AgentHub`）的一部分。 */
 export interface QueueWaitHub {
-	connection(name: string): Pick<AgentConnection, "ready" | "info"> | undefined;
-	preparingSince(name: string): Date | undefined;
+	connection(agent: AgentRef): Pick<AgentConnection, "ready" | "info"> | undefined;
+	preparingSince(agent: AgentRef): Date | undefined;
 	versionMismatch(info: { agent_version: string }): boolean;
 	/** 现在的控制面时间（读取这一刻）。 */
 	now(): Date;
@@ -52,7 +53,8 @@ export async function agentWaits(
 	const waits = new Map<string, AgentWait>();
 	const now = hub.now().toISOString();
 	for (const agent of unique) {
-		const conn = hub.connection(agent);
+		const ref: AgentRef = { project: projectId, name: agent };
+		const conn = hub.connection(ref);
 		const wait = (
 			partial: Omit<AgentWait, "agent" | "now" | "holders" | "other_project_holders"> & {
 				holders?: AgentWait["holders"];
@@ -72,7 +74,7 @@ export async function agentWaits(
 		} else if (block === "preparing") {
 			wait({
 				state: "preparing",
-				since: hub.preparingSince(agent)?.toISOString() ?? null,
+				since: hub.preparingSince(ref)?.toISOString() ?? null,
 				slots: conn.info.slots,
 			});
 		} else if (block === "version_mismatch") {

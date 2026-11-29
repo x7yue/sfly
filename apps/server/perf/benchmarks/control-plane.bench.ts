@@ -23,6 +23,7 @@
 // - focus_c8_* / focus_c32_*：同样的两种读法，8 个、32 个并发读同一个任务（几个人同时开着概览，每 2 秒各读一次），
 //   带与不带 `recent`；一次迭代 = 一批并发读，吞吐 = 并发数 / 平均耗时。延迟之外，同一个测试再用 pg_stat_database
 //   在每种情况前后取差，打印每次读的库访问量（`[focus-db]` 开头的几行），看带 `recent` 多给数据库添了多少负载。
+
 import { create } from "@bufbuild/protobuf";
 import { MetricBatchSchema } from "@sfly/proto";
 import { eq, sql } from "drizzle-orm";
@@ -35,6 +36,7 @@ import { TaskLogs } from "../../src/logs/task-logs.js";
 import { MetricQueries } from "../../src/metrics/metric-queries.js";
 import { MetricRetention } from "../../src/metrics/metric-retention.js";
 import { type MetricSource, SEGMENT_POINTS, TaskMetrics } from "../../src/metrics/task-metrics.js";
+import { DEFAULT_PROJECT } from "../../src/projects/project-id.js";
 import { ApiClient } from "../../test/support/api-client.js";
 import { FakeAgent } from "../../test/support/fake-agent.js";
 import { publishPackage } from "../../test/support/package-archive.js";
@@ -182,7 +184,10 @@ beforeAll(async () => {
 	const startedAt = cp.clock.now();
 	now = Math.floor(startedAt.getTime() / 1000);
 	const reading = { agentTimeMs: startedAt.getTime(), monotonicMs: startedAt.getTime() };
-	source = { name: AGENT, clock: new ConnectionClock(cp.clock, reading, startedAt) };
+	source = {
+		ref: { project: DEFAULT_PROJECT, name: AGENT },
+		clock: new ConnectionClock(cp.clock, reading, startedAt),
+	};
 
 	writeTask = await startTask(api, plain, plainSeries);
 	queryTask = await startTask(api, plain, plainSeries);
