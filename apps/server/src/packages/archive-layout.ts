@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/database.js";
 import { nodePackages } from "../db/schema.js";
-import { type ProjectId, parseProjectId } from "../projects/project-id.js";
+import type { ProjectId } from "../projects/project-id.js";
 
 /** 归档相对数据目录的路径。名字和版本由 schema 约束（不含路径分隔符），项目 ID 也一样，可以直接拼进路径。 */
 export const archivePath = (project: ProjectId, name: string, version: string): string =>
@@ -15,19 +15,6 @@ export const archivePath = (project: ProjectId, name: string, version: string): 
 /** 迁移 packages_per_project 之前的路径：`packages/<名>/<版本>.sflypkg`。 */
 const legacyArchivePath = (name: string, version: string): string =>
 	join("packages", name, `${version}.sflypkg`);
-
-/**
- * 这一行记录的路径能不能当作这个版本的归档来搬：旧布局的路径，或者别的项目下的新布局路径（行的项目被直接改过库，文件还在原项目下）。
- * 别的值（异常记录）可能指向不是归档的文件，返回 undefined，不动它。
- */
-function knownArchivePath(filePath: string, name: string, version: string): string | undefined {
-	if (filePath === legacyArchivePath(name, version)) return filePath;
-	const parts = filePath.split("/");
-	const project = parts.length === 4 ? parseProjectId(parts[1] ?? "") : undefined;
-	return project !== undefined && filePath === archivePath(project, name, version)
-		? filePath
-		: undefined;
-}
 
 /** 一个没搬成的版本和原因。 */
 export interface ArchiveMoveFailure {
@@ -86,14 +73,13 @@ export async function moveArchivesToProjectLayout(
 	for (const row of rows) {
 		const target = archivePath(row.project, row.name, row.version);
 		if (row.filePath === target) continue;
-		const legacy = knownArchivePath(row.filePath, row.name, row.version) ?? "";
+		const legacy = legacyArchivePath(row.name, row.version);
 		const from = join(dataDir, legacy);
 		const to = join(dataDir, target);
 		try {
-			if (legacy === "") {
-				throw new Error(
-					`记录的路径 ${row.filePath} 不是这个版本的归档路径（${legacyArchivePath(row.name, row.version)}，或某个项目下的 packages/<项目>/${row.name}/${row.version}.sflypkg），没有动它`,
-				);
+			// 只认这个版本旧布局的路径：别的值（异常记录）可能指向不是归档的文件，不动它。
+			if (row.filePath !== legacy) {
+				throw new Error(`记录的路径 ${row.filePath} 不是这个版本旧布局的路径 ${legacy}，没有动它`);
 			}
 			if (await exists(to)) {
 				if (await exists(from))

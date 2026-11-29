@@ -266,7 +266,7 @@ describe("升级：节点包按项目分（主键和磁盘路径，#502）", () 
 		expect(sha256(await download(s.project, s.name, s.version))).toBe(sha256(archive));
 	});
 
-	it("file_path 不是这个版本的归档路径（异常记录：别的包的文件、带 .. 的、别的项目下另一个名字的）：不碰那个文件，算没搬成并写明原因", async () => {
+	it("file_path 不是这个版本旧布局的路径（异常记录）：不碰那个文件，算没搬成并写明原因", async () => {
 		const elsewhere = { project: "default", name: "odd-path", version: "1.0" };
 		const archive = packageArchive(
 			packageMetadata({ name: elsewhere.name, version: elsewhere.version }),
@@ -276,37 +276,20 @@ describe("升级：节点包按项目分（主键和磁盘路径，#502）", () 
 		const outside = { project: "default", name: "escape-path", version: "1.0" };
 		const escaping = join("..", "outside.sflypkg");
 		await seed(outside, archive, null, escaping);
-		const renamed = { project: "default", name: "renamed", version: "1.0" };
-		const wrongName = newPath("alpha", "not-renamed", "1.0");
-		await seed(renamed, archive, wrongName, wrongName);
-		const why = (p: string, name: string) =>
-			`记录的路径 ${p} 不是这个版本的归档路径（${oldPath(name, "1.0")}，或某个项目下的 packages/<项目>/${name}/1.0.sflypkg），没有动它`;
 
 		const failure = await restartFailure();
-		expect(failure).toContain(`default/odd-path@1.0：${why(other, "odd-path")}`);
-		expect(failure).toContain(`default/escape-path@1.0：${why(escaping, "escape-path")}`);
-		expect(failure).toContain(`default/renamed@1.0：${why(wrongName, "renamed")}`);
-		expect(await present(join(cp.dataDir, wrongName))).toBe(true);
+		expect(failure).toContain(
+			`default/odd-path@1.0：记录的路径 ${other} 不是这个版本旧布局的路径 ${oldPath("odd-path", "1.0")}，没有动它`,
+		);
+		expect(failure).toContain(
+			`default/escape-path@1.0：记录的路径 ${escaping} 不是这个版本旧布局的路径 ${oldPath("escape-path", "1.0")}，没有动它`,
+		);
 		expect(await present(join(cp.dataDir, other))).toBe(true);
 		expect(await filePathOf(elsewhere.project, elsewhere.name, elsewhere.version)).toBe(other);
 		expect(await present(join(cp.dataDir, newPath("default", "odd-path", "1.0")))).toBe(false);
 
 		await removeRow(elsewhere);
 		await removeRow(outside);
-		await removeRow(renamed);
 		await cp.restart();
-	});
-
-	it("行的项目被直接改过库（文件还在原项目的新布局下）：核对 sha256 之后搬到它现在的项目下，能下载", async () => {
-		const s = { project: "alpha", name: "moved-row", version: "1.0" };
-		const archive = packageArchive(packageMetadata({ name: s.name, version: s.version }));
-		const before = newPath("default", s.name, s.version);
-		await seed(s, archive, before, before);
-		await cp.restart();
-		expect(await filePathOf(s.project, s.name, s.version)).toBe(
-			newPath("alpha", s.name, s.version),
-		);
-		expect(await present(join(cp.dataDir, before))).toBe(false);
-		expect(sha256(await download(s.project, s.name, s.version))).toBe(sha256(archive));
 	});
 });
