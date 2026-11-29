@@ -48,7 +48,7 @@ function changeBetween(before: Grants, after: Grants): GrantChange | undefined {
 /**
  * 会话页的勾选（#495）：可以改的场景、可以用的 Agent、可以发消息的飞书机器人，候选取会话所属的项目。
  *
- * - **点一项就是改这一项**：勾上用 `POST /sessions/:id/grants/:kind/:item/add`，去掉用 `…/remove`，服务端只改这一项，
+ * - **点一项就是改这一项**：勾上用 `POST /sessions/:id/grants/add`，去掉用 `…/remove`（这一项在请求体里），服务端只改这一项，
  *   别的不动。页面不替别的项表态，别处（另一个标签页、另一个人）刚撤掉的不会被这里旧的清单加回来。改成之后用返回的会话视图更新
  *   显示，别处的改动随之出现。保存期间整个清单不能点（界面整洁，正确性在服务端）。
  * - 会话在做时显示的勾选：首次加载的会话详情里的那份（服务端读出来的），之后每次改成用返回的那份，回到这个标签页时重新读。
@@ -99,7 +99,8 @@ function ActiveGrants({
 	const update = useMutation({
 		mutationFn: (change: GrantChange) =>
 			callApi(change.add ? sessionsApi.grantAdd : sessionsApi.grantRemove, {
-				params: { id, kind: change.kind, item: change.item },
+				params: { id },
+				body: { kind: change.kind, item: change.item },
 			}),
 		onSuccess: (session) => {
 			client.setQueryData(queryKey, session.grants);

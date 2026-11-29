@@ -192,8 +192,7 @@ test("不是发起人：控制面 403，写明原因，勾选回到原来的样�
 	await signInAs(page.context(), controlPlane, { login: "other_editor", role: "editor" });
 	await page.goto(`/sessions/${id}`);
 	const refused = page.waitForResponse(
-		(res) =>
-			res.url().includes(`/sessions/${id}/grants/agents/`) && res.request().method() === "POST",
+		(res) => res.url().endsWith(`/sessions/${id}/grants/add`) && res.request().method() === "POST",
 	);
 	await toggle(page, "agents", "agent-a");
 	expect((await refused).status()).toBe(403);
@@ -260,8 +259,10 @@ test("别处刚撤掉的不会被旧页面勾回来：点一项只改这一项",
 	await page.goto(`/sessions/${id}`);
 	await expect(chosen(page, "agents")).toHaveText("agent-a");
 	// 另一个标签页撤掉了 agent-a；这个页面还显示着旧的。
-	const removed = await controlPlane.fetch(`/sessions/${id}/grants/agents/agent-a/remove`, {
+	const removed = await controlPlane.fetch(`/sessions/${id}/grants/remove`, {
 		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ kind: "agents", item: "agent-a" }),
 	});
 	expect(removed.status).toBe(200);
 	await toggle(page, "agents", "agent-b");
