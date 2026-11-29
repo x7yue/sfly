@@ -230,15 +230,10 @@ def queue_wait_text(wait: Mapping[str, Any], queued_at: str) -> str:
     # 全角括号后面的分隔不再加空格（和界面一致）。
     text = f"等 {wait['agent']}（{situation}）· " + " · ".join(timing)
     holders = wait["holders"]
-    elsewhere = wait.get("other_project_holders", 0)
-    if holders or elsewhere:
+    if holders:
         shown = "、".join(_holder_label(h) for h in holders[:_MAX_SLOT_HOLDERS])
         more = len(holders) - _MAX_SLOT_HOLDERS
-        rest = [f"还有 {more} 个"] if more > 0 else []
-        # 同一台 Agent 上别的项目的任务只有个数，看不到它们的场景和运行（和界面一致）。
-        if elsewhere:
-            rest.append(f"{'另有' if shown else ''}别的项目的任务 {elsewhere} 个")
-        text += "；占着槽位的任务：" + shown + ("，" if shown and rest else "") + "，".join(rest)
+        text += "；占着槽位的任务：" + shown + (f"，还有 {more} 个" if more > 0 else "")
     return text
 
 

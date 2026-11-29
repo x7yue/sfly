@@ -207,7 +207,7 @@ export interface ControlPlaneOptions {
 	/** 多久重新读一次能力端口票据的钥匙（#504），默认 REFRESH_MS；测试里调小。 */
 	peerKeySweepIntervalMs?: number;
 	/**
-	 * 每台工作台的探测服务在哪（`SFLY_FIREWALL_PROBES`，#498）：「工作台的 Agent 名=主机:端口」，见 `probe-config.ts`。
+	 * 每台工作台的探测服务在哪（`SFLY_FIREWALL_PROBES`，#498）：「项目/工作台的 Agent 名=主机:端口」，见 `probe-config.ts`。
 	 * 说的是部署者的出网名单容器在哪，不是哪台 Agent 是工作台（那个只在库里）。
 	 */
 	workbenchProbes?: string;

@@ -84,7 +84,7 @@ export async function seedRunIo(
 		await client.query(
 			`insert into agents (name, project_id, info, status, registered_at, last_seen_at)
 			values ('agent-a', 'default', '{"agent_version":"0.5.0","os":"linux","arch":"x86_64","slots":2}', 'offline', $1, $1)
-			on conflict (name) do nothing`,
+			on conflict (project_id, name) do nothing`,
 			[at],
 		);
 		await client.query(

@@ -13,7 +13,6 @@ const wait = (over: Partial<QueueWaitView>): QueueWaitView => ({
 	expires_at: null,
 	slots: null,
 	holders: [],
-	other_project_holders: 0,
 	...over,
 });
 
@@ -104,31 +103,6 @@ describe("排队中的节点在等什么", () => {
 			"等 agent-a（槽位占满，5 / 5）· 排队 3m 05s；占着槽位的任务：" +
 				"撮合压测（运行 5e2d1c7a）的 浸泡（soak）、撮合压测（运行 5e2d1c7a）的 监控 / probe、" +
 				"撮合压测（运行 5e2d1c7a）的 report，还有 2 个",
-		);
-	});
-
-	it("槽位被别的项目的任务占着：只写个数，不写它们的场景和运行", () => {
-		const own = queueWaitText(
-			wait({
-				state: "slots_full",
-				slots: 3,
-				holders: [holder("soak", { display_name: "浸泡" })],
-				other_project_holders: 2,
-			}),
-			QUEUED_AT,
-			NOW,
-		);
-		expect(own).toBe(
-			"等 agent-a（槽位占满，3 / 3）· 排队 3m 05s；占着槽位的任务：" +
-				"撮合压测（运行 5e2d1c7a）的 浸泡（soak），另有别的项目的任务 2 个",
-		);
-		const onlyOthers = queueWaitText(
-			wait({ state: "slots_full", slots: 2, other_project_holders: 2 }),
-			QUEUED_AT,
-			NOW,
-		);
-		expect(onlyOthers).toBe(
-			"等 agent-a（槽位占满，2 / 2）· 排队 3m 05s；占着槽位的任务：别的项目的任务 2 个",
 		);
 	});
 });

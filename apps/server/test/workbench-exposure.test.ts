@@ -1,10 +1,12 @@
 // 工作台够得着的项目外 Agent（#498）：控制面定期请部署者为工作台配置的探测服务（出网名单容器上的，SFLY_FIREWALL_PROBES）只试连接
 // 别的项目里在线 Agent 的能力端口，结果带进就绪状态（助手页、会话页告警）。真实控制面和数据库，进程内的假助手服务，假 Agent 当工作台和
 // 别的项目的 Agent，探测换成假的（真的探测服务在 deploy/workbench/firewall.py，scripts/tests 和 compose 冒烟里测）。
+
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { sessionsApi } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_PROJECT, type ProjectId } from "../src/projects/project-id.js";
 import { probeConfig } from "../src/sessions/probe-config.js";
 import {
 	EXPOSURE_RECHECK_MS,
@@ -275,19 +277,24 @@ describe("探测地址的配置（SFLY_FIREWALL_PROBES）", () => {
 			`wb-1=${marker}:0`,
 			`=${marker}:1`,
 			`a=b=${marker}:1`,
+			`Bad_Project/wb-1=${marker}:1`,
+			`/wb-1=${marker}:1`,
 		]) {
 			const { probes, problem } = probeConfig(`ok=host:1 ${text}`);
 			expect(probes.size).toBe(0);
 			expect(problem).toBe(
-				"SFLY_FIREWALL_PROBES 第 2 条要写成「工作台的 Agent 名=主机:端口」，所有工作台都按没有配置探测处理",
+				"SFLY_FIREWALL_PROBES 第 2 条要写成「项目/工作台的 Agent 名=主机:端口」（默认项目可以不写项目），所有工作台都按没有配置探测处理",
 			);
 		}
-		expect(probeConfig("wb-1=sfly-workbench:47124, wb-2=10.0.0.5:47124").probes).toEqual(
-			new Map([
-				["wb-1", "sfly-workbench:47124"],
-				["wb-2", "10.0.0.5:47124"],
-			]),
+		// 不写项目的是默认项目里的；写了项目的只对那个项目里的这台（两个项目各有一台同名的工作台，#502）。
+		const { probes } = probeConfig(
+			"wb-1=sfly-workbench:47124, alpha/wb-1=10.0.0.5:47124 alpha/team/wb=10.0.0.6:1",
 		);
+		expect(probes.size).toBe(3);
+		expect(probes.get({ project: DEFAULT_PROJECT, name: "wb-1" })).toBe("sfly-workbench:47124");
+		expect(probes.get({ project: "alpha" as ProjectId, name: "wb-1" })).toBe("10.0.0.5:47124");
+		expect(probes.get({ project: "alpha" as ProjectId, name: "team/wb" })).toBe("10.0.0.6:1");
+		expect(probes.get({ project: "beta" as ProjectId, name: "wb-1" })).toBeUndefined();
 	});
 });
 

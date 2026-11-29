@@ -24,7 +24,7 @@
 // 再登记一次（工作台本身的条件照旧，部署里的 Agent 都换成凭据这一条在开关已经开着时不再查），换下来的那台只是不再是工作台；
 // 在做的一轮在原来的工作台上做完（这一轮开始时交给助手服务的是当时的工作台），下一轮才交给新的。确实要回退到登记之前（例如退回旧版本控制面之前），停掉控制面，
 // 在库里把 `projects.workbench_agent` 置空。
-import { eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { agentsNotOnCredentials } from "../agents/agent-auth.js";
 import type { Db, Tx } from "../db/database.js";
 import { agents, projects, users } from "../db/schema.js";
@@ -98,16 +98,11 @@ export class ProjectWorkbench {
 		return this.deps.mutex.run(async () => {
 			const { db } = this.deps;
 			const [row] = await db
-				.select({
-					projectId: agents.projectId,
-					disabledAt: agents.disabledAt,
-					lastAuthKind: agents.lastAuthKind,
-				})
+				.select({ disabledAt: agents.disabledAt, lastAuthKind: agents.lastAuthKind })
 				.from(agents)
-				.where(eq(agents.name, agent));
-			// 别的项目里的名字和不存在一样：不透露那边有没有这台 Agent。
-			if (row === undefined || row.projectId !== project)
-				return { ok: false, reason: "agent_unknown" };
+				.where(and(eq(agents.projectId, project), eq(agents.name, agent)));
+			// 只看这个项目里的：别的项目里同名的是另一台 Agent。
+			if (row === undefined) return { ok: false, reason: "agent_unknown" };
 			if (row.disabledAt !== null) return { ok: false, reason: "agent_disabled" };
 			if (row.lastAuthKind !== "agent") return { ok: false, reason: "agent_not_on_credential" };
 			// 开关已经开着（有项目登记过）时不再要求「整个部署都换成 Agent 凭据」：旧方式的连接反正连不上，换工作台只看工作台本身。

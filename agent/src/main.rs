@@ -43,7 +43,7 @@ struct Args {
         hide_env_values = true
     )]
     server: String,
-    /// Agent 名称，全局唯一。
+    /// Agent 名称，在项目内唯一（项目由凭据决定）。
     #[arg(long, env = "SFLY_AGENT_NAME")]
     name: String,
     /// Agent 凭据（`sfly_agt_` 开头，管理员在控制台或用 `sfly agent credentials issue` 为这台 Agent 签发；
