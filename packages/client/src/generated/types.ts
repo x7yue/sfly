@@ -2648,7 +2648,8 @@ export interface RunNotificationSettings {
 
 /**
  * 运行通知的状态（GLOSSARY「运行通知」）：队列里的消息是排队中、已送达、失败、已丢弃（机器人被删除）；
- * 运行结束时机器人已不存在的，没有进队列，是未发送。只有场景设置里选了机器人、而且满足触发条件的运行才有。
+ * 运行结束时机器人已不存在的，没有进队列，是未发送；会话触发的运行里机器人不在会话的勾选里、或会话的发起人此刻没有「运行」范围（#495），
+ * 同样没有进队列，是未发送。只有场景设置里选了机器人、而且满足触发条件的运行才有。
  */
 export interface RunNotificationState {
 	status: "queued" | "delivered" | "failed" | "discarded" | "not_sent";
@@ -3201,7 +3202,8 @@ export type SessionGrantItem = {
  * 写进勾选时核对：每一项都在会话的项目里（不在的和不存在一样，404 `not_found`，`details` 按类列出找不到的，不透露别的项目里
  * 有没有）；改的人此刻有对应的范围（勾场景要「编辑」，勾 Agent、机器人要「运行」，没有 403 `forbidden`）。
  * 按勾选收窄：会话令牌对场景的写（#495 第 1 部分）；会话令牌触发的运行只能用勾选了的 Agent（第 2 部分：派发到的和「Agent」类型的输入选的，
- * 触发时 403 `agent_not_granted`，派发前按触发时的快照再核对）。机器人的勾选先记下，入队判断在后续的任务里接上。
+ * 触发时 403 `agent_not_granted`，派发前按触发时的快照再核对）；会话触发的运行只往勾选了的机器人发消息（第 3 部分，
+ * 运行通知和 `ctx.notify` 入队时按会话此刻的勾选，没勾选的不入队、留说明）。
  */
 export interface SessionGrants {
 	scenarios: string[];
