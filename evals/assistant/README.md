@@ -56,7 +56,7 @@ docker build -f apps/server/Dockerfile --build-arg NODE_MAJOR="$(cat .node-versi
 
 | 容器 | 作用 |
 |---|---|
-| `mirror` | 镜像站：PyPI 和 GitHub Release，缺的文件从中科大镜像取并缓存在 `~/.local/share/sfly/evals/mirror-cache/`，控制面把它下发给 Agent 和 `sfly init` |
+| `mirror` | 镜像站：PyPI 和 GitHub Release，缺的文件从中科大镜像取（PyPI 的索引和包文件中科大没取到时从官方的 pypi.org、files.pythonhosted.org 取，#900）并缓存在 `~/.local/share/sfly/evals/mirror-cache/`，控制面把它下发给 Agent 和 `sfly init` |
 | `pg` | PostgreSQL，数据在内存里 |
 | `cp` | 控制面，HTTP 映射到宿主机 `127.0.0.1:<18100 + 槽位>`，可以在浏览器里看 |
 | `dev` | 开发环境容器（以后的工作台的雏形）：按用户文档 `install.sh --dev` 装的 Agent（`dev-root-dev`，`--dev --name` 起的名字：评测里不走注册，凭据是给这个名字签发的 Agent 凭据）、uv、`sfly` 命令行，加上 git、ripgrep、Node 和锁定版本的 pi。`sfly` 命令行用初始管理员登录过（`sfly login`，令牌在 `/root/.sfly/credentials.json`，`up`、`reset` 重新登录）：控制面对不带凭据的请求一律 401（#494），评分、参考答案、臂 A 的助手在 `dev` 上的命令都用这份登录 |

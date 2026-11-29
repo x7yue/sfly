@@ -19,6 +19,7 @@ import { FakeAgent } from "./support/fake-agent.js";
 import { LegacyRunsApi } from "./support/legacy-run.js";
 import { publishPackage } from "./support/package-archive.js";
 import { createPresetOk, triggerWithPreset } from "./support/presets.js";
+import { leakedFragments } from "./support/secret-fragments.js";
 import { withSecretLimits, withSecretLimitsSync } from "./support/secret-limits.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
@@ -39,16 +40,6 @@ function fake(tag: string, length: number): string {
 		out += ALPHABET[(state >>> 16) % ALPHABET.length];
 	}
 	return out;
-}
-/** 值的任何 4 个字符的片段出现在 `text` 里的有哪些（空表示一个都没有）。 */
-function leakedFragments(text: string, values: string[]): string[] {
-	const leaked: string[] = [];
-	for (const value of values) {
-		const fragments = new Set<string>();
-		for (let i = 0; i + 4 <= value.length; i++) fragments.add(value.slice(i, i + 4));
-		for (const fragment of fragments) if (text.includes(fragment)) leaked.push(fragment);
-	}
-	return leaked;
 }
 const secret = (name: string, extra: Record<string, unknown> = {}) =>
 	param(name, { secret: true, ...extra });

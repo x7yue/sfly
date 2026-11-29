@@ -10,13 +10,13 @@ import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
+import { leakedFragments } from "./support/secret-fragments.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const { nameChars, valueChars, reasonChars, transportMargin } = ACTION_LIMITS;
 const SECRET = "ZEBRA-secret-token-0123456789";
-/** secret 值里每一段 4 个字符：任何一段留在输出里都说明值被切成了两半。 */
-const FRAGMENTS = Array.from({ length: SECRET.length - 3 }, (_, i) => SECRET.slice(i, i + 4));
-const leaks = (text: string) => FRAGMENTS.filter((piece) => text.includes(piece));
+/** secret 值里任何一段 4 个字符留在输出里，都说明值被切成了两半。 */
+const leaks = (text: string) => leakedFragments(text, [SECRET]);
 
 describe("名称、字段值、失败原因：先打码再截到上限", () => {
 	const set = secretSetOf([SECRET]);
@@ -68,14 +68,13 @@ const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const fakeValue = (n: number): string =>
 	Array.from({ length: n }, () => ALPHABET[rand(32)]).join("");
 /** 6 个字符以上的任何一段留在输出里都说明值被切成了两半。 */
-const pieces = (value: string, n = 6) =>
-	Array.from({ length: value.length - n + 1 }, (_, i) => value.slice(i, i + n));
+const pieces = (text: string, value: string) => leakedFragments(text, [value], 6);
 
 describe("上限按原文的位置算：打码让文字变短，不会把原文上限之后的内容拉进上限以内", () => {
 	const BIG = fakeValue(4096);
 	const SMALL = fakeValue(40);
 	const set = secretSetOf([BIG, SMALL]);
-	const leaksOf = (text: string) => pieces(SMALL).filter((piece) => text.includes(piece));
+	const leaksOf = (text: string) => pieces(text, SMALL);
 	/** SDK 发出的样子：BIG 在开头，SMALL 跨在传输上限（上限加余量）处，只剩前 20 个字符。 */
 	const sent = (limit: number, fill: string) =>
 		`${BIG}${fill.repeat(limit + transportMargin - BIG.length - 20)}${SMALL.slice(0, 20)}`;
@@ -112,7 +111,7 @@ describe("上限按原文的位置算：打码让文字变短，不会把原文�
 		while (text.length < valueChars + transportMargin - 20) text += `${value}ab`;
 		text = `${text.slice(0, valueChars + transportMargin - 20)}${small.slice(0, 20)}`;
 		const shown = actionField("k", text, many)[1];
-		expect(pieces(small).filter((piece) => shown.includes(piece))).toEqual([]);
+		expect(pieces(shown, small)).toEqual([]);
 		expect(Array.from(shown).length).toBeLessThanOrEqual(valueChars);
 	});
 
@@ -320,7 +319,7 @@ describe("假 Agent 按 SDK 的样子上报超过上限的文字", () => {
 	it("SDK 在传输上限处截断后上报的文字（名称、字段值、失败原因）：明细、摘要、运行视图里此刻在做的动作，都没有另一个值的前半截", async () => {
 		const big = fakeValue(4096);
 		const small = fakeValue(40);
-		const leaksOf = (text: string) => pieces(small).filter((piece) => text.includes(piece));
+		const leaksOf = (text: string) => pieces(text, small);
 		const sent = (limit: number, fill: string) =>
 			`${big}${fill.repeat(limit + transportMargin - big.length - 20)}${small.slice(0, 20)}`;
 		const id = await api.orchestrationWith({
