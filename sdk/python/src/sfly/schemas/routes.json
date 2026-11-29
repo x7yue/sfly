@@ -17534,7 +17534,7 @@
       "effect": "read",
       "resource": {
         "kind": "account",
-        "target": "collection"
+        "target": "self"
       },
       "response": {
         "type": "object",
