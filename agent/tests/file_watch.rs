@@ -473,6 +473,8 @@ async fn when_the_event_queue_overflows_a_new_snapshot_marks_possible_gaps() {
     options.args = vec!["--watch-queue-events".into(), "4".into()];
     let _source = spawn_agent(options);
     let peer = source_cp.hello(0).await.peer.expect("Hello.peer");
+    // source 处理完 Welcome 才认得票据（#504），之前的调用以「稍后再试」被拒。
+    source_cp.ready().await;
     runner_cp.hello(0).await;
     let socket = socket_of(&runner);
     wait_until("the runner's local socket", || socket.exists()).await;
