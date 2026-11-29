@@ -129,9 +129,11 @@ async fn another_projects_ticket_and_no_ticket_cannot_read_write_or_run() {
 #[tokio::test]
 async fn expired_wrong_target_and_bad_signature_are_each_rejected() {
     let (_cp, _agent, port) = one_agent("ticket-checks").await;
-    let first = |ticket: String| async move {
-        let mut all = attempts(port, Some(&ticket), Path::new("/tmp")).await;
-        all.remove(0).1
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_path_buf();
+    let first = |ticket: String| {
+        let path = path.clone();
+        async move { stat(port, &ticket, &path).await.unwrap_err() }
     };
     let mut expired = payload("ticket-checks", PROJECT);
     expired["exp"] = json!(tickets::now_ms() / 1000 - 1);
@@ -231,36 +233,90 @@ async fn an_agent_too_old_to_check_tickets_is_not_called() {
     );
 }
 
+/// 只查一个文件的属性（不写、不执行）：被拒时的状态，或者放行之后的回复。
+async fn stat(
+    port: u16,
+    ticket: &str,
+    path: &Path,
+) -> Result<sfly_agent::proto::StatFileResponse, Status> {
+    let channel = Channel::from_shared(format!("http://127.0.0.1:{port}"))
+        .unwrap()
+        .connect()
+        .await
+        .unwrap();
+    AgentFilesClient::new(channel)
+        .stat(with_ticket(
+            StatFileRequest {
+                path: path.display().to_string(),
+            },
+            Some(ticket),
+        ))
+        .await
+        .map(tonic::Response::into_inner)
+}
+
+/// 起一台 Agent 监听一个空闲端口，返回它和端口；不等它连上控制面。
+fn agent_on_a_free_port(cp: &FakeControlPlane, name: &str) -> (support::AgentProcess, u16) {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut options = AgentOptions::new(&cp.url, name);
+    options.args = vec!["--listen-port".into(), port.to_string()];
+    // 被控制面拒绝之后很快重试：放行之后不用等默认的退避。
+    options.env = vec![
+        ("SFLY_REJECTED_RETRY_MIN_MS", "100"),
+        ("SFLY_REJECTED_RETRY_MAX_MS", "200"),
+    ];
+    (spawn_agent(options), port)
+}
+
 /// 被调用的 Agent 还没连上控制面（刚启动、重启之后）：以 UNAVAILABLE 拒绝，调用方当成连不上、照常重连，
-/// 不当成票据不对（那样监听目录、续传会就此放弃）。连上之后同一张票据就过了。
+/// 不当成票据不对（那样监听目录、续传会就此放弃）。连上之后同一张票据、同一个请求就过了。
 #[tokio::test]
-async fn before_it_reaches_the_control_plane_calls_are_unavailable_not_unauthenticated() {
+async fn before_it_reaches_the_control_plane_calls_are_unavailable_then_pass() {
     let cp = FakeControlPlane::start().await;
     cp.reject_every_connection(Code::Unauthenticated, "not yet");
-    let mut options = AgentOptions::new(&cp.url, "ticket-early");
-    let port = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
-    options.args = vec!["--listen-port".into(), port.to_string()];
-    let _agent = spawn_agent(options);
+    let (_agent, port) = agent_on_a_free_port(&cp, "ticket-early");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("known.txt");
+    std::fs::write(&file, "hello").unwrap();
     let ticket = tickets::ticket("ticket-early");
     support::wait_until("the capability port", || {
         std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
     })
     .await;
-    let status = attempts(port, Some(&ticket), Path::new("/tmp"))
-        .await
-        .remove(0)
-        .1;
+    let status = stat(port, &ticket, &file).await.unwrap_err();
     assert_eq!(status.code(), Code::Unavailable, "{status:?}");
-    assert!(status.message().contains("还没连上控制面"), "{status:?}");
+    assert_eq!(
+        status.message(),
+        "Agent ticket-early 还没连上控制面，暂时验不了票据：稍后重试"
+    );
     cp.stop_rejecting();
     cp.ready().await;
-    let status = attempts(port, Some(&ticket), Path::new("/tmp"))
-        .await
-        .remove(0)
-        .1;
-    assert_ne!(status.code(), Code::Unauthenticated, "{status:?}");
-    assert_ne!(status.code(), Code::Unavailable, "{status:?}");
+    let info = stat(port, &ticket, &file).await.unwrap().file.unwrap();
+    assert_eq!(info.path, file.display().to_string());
+    assert_eq!(info.size, 5);
+}
+
+/// 控制面的 Welcome 没有下发项目（#504 之前的控制面）：握过手了，不是「稍后再试」：以 UNAUTHENTICATED 拒绝，
+/// 写明这台 Agent 不属于任何项目，调用方不重试。
+#[tokio::test]
+async fn an_agent_whose_welcome_has_no_project_refuses_without_asking_to_retry() {
+    let cp = FakeControlPlane::start().await;
+    cp.omit_project();
+    let (_agent, port) = agent_on_a_free_port(&cp, "ticket-no-project");
+    cp.hello(0).await;
+    cp.ready().await;
+    let dir = tempfile::tempdir().unwrap();
+    let ticket = tickets::ticket("ticket-no-project");
+    let status = stat(port, &ticket, dir.path()).await.unwrap_err();
+    assert_eq!(status.code(), Code::Unauthenticated, "{status:?}");
+    assert!(
+        status
+            .message()
+            .starts_with("Agent ticket-no-project 不属于任何项目"),
+        "{status:?}"
+    );
 }
