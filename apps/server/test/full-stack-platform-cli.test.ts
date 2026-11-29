@@ -31,7 +31,7 @@ const LOCAL_AGENT = "dev-tester-box";
 const PROD_AGENT = "prod-agent";
 /** 跑命令的用户的显示名（作者、触发人记它）。 */
 const NICKNAME = "测试员";
-/** 它的登录名：联调副本按登录名起名（skill：`<原名>-联调-<登录名>`，开发机上从 `sfly api GET /auth/me` 取）。 */
+/** 它的登录名：联调副本按登录名起名（skill：`<原名>-联调-<登录名>`，开发机上从 `sfly api GET /account/tokens` 的 `user.login_name` 取）。 */
 const LOGIN = loginNameOf(NICKNAME);
 /** skill 模板里「<说明节点做什么的显示名称>」处写的名称。 */
 const DISPLAY_NAME = "探测服务";
@@ -196,9 +196,9 @@ describeWithAgent("全栈：AI 编程助手只用 sfly 命令行走完联调闭�
 		}, 30_000);
 	}, 120_000);
 
-	it("scenario copy：副本名称是 <原名>-联调-<登录名>（登录名从 sfly api GET /auth/me 取），原场景不变", async () => {
-		const me = await ok(["api", "GET", "/auth/me"]);
-		expect(JSON.parse(me.stdout)).toMatchObject({ login_name: LOGIN });
+	it("scenario copy：副本名称是 <原名>-联调-<登录名>（登录名从 sfly api GET /account/tokens 取），原场景不变", async () => {
+		const me = await ok(["api", "GET", "/account/tokens"]);
+		expect(JSON.parse(me.stdout)).toMatchObject({ user: { login_name: LOGIN } });
 		const copied = await ok(["scenario", "copy", ORIGINAL, "--name", COPY]);
 		expect(copied.stdout).toContain(`「${COPY}」`);
 
