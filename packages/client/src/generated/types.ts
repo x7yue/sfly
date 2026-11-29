@@ -3145,7 +3145,8 @@ export interface SessionEventsQuery {
  *
  * 写进勾选时核对：每一项都在会话的项目里（不在的和不存在一样，404 `not_found`，`details` 按类列出找不到的，不透露别的项目里
  * 有没有）；改的人此刻有对应的范围（勾场景要「编辑」，勾 Agent、机器人要「运行」，没有 403 `forbidden`）。
- * 这一步（#495 第 1 部分）按勾选收窄的是会话令牌对场景的写；Agent 和机器人的勾选先记下，触发准入和入队判断在后续的任务里接上。
+ * 按勾选收窄：会话令牌对场景的写（#495 第 1 部分）；会话令牌触发的运行只能派发到勾选了的 Agent（第 2 部分，触发时 403
+ * `agent_not_granted`，派发前按触发时的快照再核对）。机器人的勾选先记下，入队判断在后续的任务里接上。
  */
 export interface SessionGrants {
 	scenarios: string[];
