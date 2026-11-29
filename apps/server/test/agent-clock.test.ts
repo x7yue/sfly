@@ -173,7 +173,7 @@ describe("单调时钟读数折算成控制面时间（#172）", () => {
 	});
 
 	const connection = (name: string) => {
-		const conn = hub.connection(name);
+		const conn = hub.connection({ project: DEFAULT_PROJECT, name });
 		if (!conn) throw new Error(`agent ${name} is not connected`);
 		return conn;
 	};

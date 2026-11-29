@@ -2,12 +2,13 @@
 // 告诉 Agent 放弃它、之后这条连接的心跳里不再列出它。租约过期不算。运行结束、每次尝试都离手之后删除运行的加密副本：
 // 在那一步提交之后另起一个事务，拿着这个运行的闸门做（`RunSecrets.deleting`），不插在一条上报的准入和写入之间。
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import type { AgentRef } from "../agents/agent-ref.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import { chainInstances, runs, tasks } from "../db/schema.js";
 import type { RunSecrets } from "../secrets/run-secrets.js";
 import { isUuid } from "../util/uuid.js";
-import type { Step, TaskRow } from "./step.js";
+import { type Step, type TaskRow, tasksOf } from "./step.js";
 
 interface AttemptRef {
 	taskId: string;
@@ -61,7 +62,7 @@ export class Releases {
 	}
 
 	/** 结果已被 Ack（被接受的，和被忽略、照样 Ack 的旧尝试）：副本已经删除时，这条结果算一条迟到的上报。 */
-	async acked(step: Step, agentName: string, ref: AttemptRef): Promise<void> {
+	async acked(step: Step, agent: AgentRef, ref: AttemptRef): Promise<void> {
 		if (!isUuid(ref.taskId)) return;
 		const released = await step.tx
 			.update(tasks)
@@ -70,7 +71,7 @@ export class Releases {
 				and(
 					eq(tasks.id, ref.taskId),
 					eq(tasks.attempt, ref.attempt),
-					eq(tasks.agentName, agentName),
+					tasksOf(agent),
 					isNull(tasks.releasedAt),
 				),
 			)
@@ -92,7 +93,7 @@ export class Releases {
 	/** 重连（Hello）：列出的、被放弃的尝试记下放弃的时刻；这台 Agent 名下没列出的尝试已经不在它手上。 */
 	async hello(
 		step: Step,
-		agentName: string,
+		agent: AgentRef,
 		held: readonly AttemptRef[],
 		abandoned: readonly AttemptRef[],
 	): Promise<void> {
@@ -104,17 +105,17 @@ export class Releases {
 					and(
 						eq(tasks.id, ref.taskId),
 						eq(tasks.attempt, ref.attempt),
-						eq(tasks.agentName, agentName),
+						tasksOf(agent),
 						isNull(tasks.releasedAt),
 					),
 				);
 		}
-		await this.#releaseUnlisted(step, agentName, held, false);
+		await this.#releaseUnlisted(step, agent, held, false);
 	}
 
 	/** 心跳：被放弃、这条连接的心跳里不再列出的尝试离手了。 */
-	heartbeat(step: Step, agentName: string, held: readonly AttemptRef[]): Promise<void> {
-		return this.#releaseUnlisted(step, agentName, held, true);
+	heartbeat(step: Step, agent: AgentRef, held: readonly AttemptRef[]): Promise<void> {
+		return this.#releaseUnlisted(step, agent, held, true);
 	}
 
 	/** 运行刚结束：每次尝试都已离手就删除副本。 */
@@ -124,7 +125,7 @@ export class Releases {
 
 	async #releaseUnlisted(
 		step: Step,
-		agentName: string,
+		agent: AgentRef,
 		held: readonly AttemptRef[],
 		onlyAbandoned: boolean,
 	): Promise<void> {
@@ -134,7 +135,7 @@ export class Releases {
 			.from(tasks)
 			.where(
 				and(
-					eq(tasks.agentName, agentName),
+					tasksOf(agent),
 					isNotNull(tasks.leaseExpiresAt),
 					isNull(tasks.releasedAt),
 					onlyAbandoned ? isNotNull(tasks.abandonedAt) : undefined,

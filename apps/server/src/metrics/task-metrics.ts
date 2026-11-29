@@ -17,9 +17,11 @@ import {
 import { and, asc, eq, gt, or, sql } from "drizzle-orm";
 import { type ConnectionClock, recordableAgentTimeMs } from "../agents/agent-clock.js";
 import type { AgentConnection } from "../agents/agent-hub.js";
+import { type AgentRef, sameAgent } from "../agents/agent-ref.js";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
 import { metricSeries, orchestrationVersions, runs, tasks } from "../db/schema.js";
+import { taskAgent } from "../engine/step.js";
 import type { SecretSet } from "../logs/secrets.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { Topics } from "../sse/topics.js";
@@ -104,7 +106,7 @@ const agentSeconds = (timeUnixS: bigint): number =>
 
 /** 一批指标的来源：上报它的 Agent，以及这次连接的「单调时钟读数 → 控制面时间」对应关系。 */
 export interface MetricSource {
-	name: string;
+	ref: AgentRef;
 	clock: ConnectionClock;
 }
 
@@ -174,7 +176,8 @@ interface TaskState {
 	chainInstanceId: string;
 	nodeId: string;
 	attempt: number;
-	agentName: string | null;
+	/** 任务派给的 Agent（项目 + 名字，#502）；还没指定 Agent 的是 undefined。 */
+	agent: AgentRef | undefined;
 	/** 节点类型声明的指标名 → 声明的标签键（已排序，没有时为空）。 */
 	declared: Map<string, string[]>;
 	/** 已接受的点数（所有序列合计，含尚未写入的）。 */
@@ -244,7 +247,7 @@ export class TaskMetrics {
 	ingest(source: MetricSource, batch: MetricBatch): Promise<void> {
 		if (!isUuid(batch.taskId)) return Promise.resolve();
 		return this.#serial(batch.taskId, async () => {
-			const state = await this.#stateFor(batch.taskId, source.name);
+			const state = await this.#stateFor(batch.taskId, source.ref);
 			if (!state || state.attempt !== batch.attempt || state.expired) return;
 			const now = this.deps.clock.now().getTime();
 			state.lastSeen = now;
@@ -602,14 +605,15 @@ export class TaskMetrics {
 		return next;
 	}
 
-	/** 任务所在 Agent 是 agentName 时的状态；缓存里的可能是派发之前读到的，不一致时重新读取一次。 */
-	async #stateFor(taskId: string, agentName: string): Promise<TaskState | undefined> {
+	/** 任务派给的是 `agent` 时的状态；缓存里的可能是派发之前读到的，不一致时重新读取一次。 */
+	async #stateFor(taskId: string, agent: AgentRef): Promise<TaskState | undefined> {
+		const mine = (s: TaskState | undefined) => s?.agent !== undefined && sameAgent(s.agent, agent);
 		let state = await this.#state(taskId);
-		if (state && state.agentName !== agentName && state.points === 0) {
+		if (state && !mine(state) && state.points === 0) {
 			this.#states.delete(taskId);
 			state = await this.#state(taskId);
 		}
-		return state?.agentName === agentName ? state : undefined;
+		return mine(state) ? state : undefined;
 	}
 
 	#state(taskId: string): Promise<TaskState | undefined> {
@@ -693,7 +697,7 @@ export class TaskMetrics {
 			chainInstanceId: task.chainInstanceId,
 			nodeId: task.nodeId,
 			attempt: task.attempt,
-			agentName: task.agentName,
+			agent: taskAgent(task),
 			declared: new Map(metrics.map((m) => [m.name, [...(m.labels ?? [])].sort()])),
 			points: task.metricPoints,
 			truncated: task.metricTruncated,

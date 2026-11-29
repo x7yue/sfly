@@ -550,6 +550,7 @@ const LATER_COLUMNS: [string, string, string][] = [
 	["tasks", "released_at", "timestamp with time zone"],
 	["tasks", "referenced_feishu_bots", "text[] DEFAULT '{}' NOT NULL"],
 	["tasks", "log_agent_seq", "bigint DEFAULT 0 NOT NULL"],
+	["tasks", "project_id", "text"],
 	["runs", "triggered_via", "text"],
 	["runs", "cancel_requested_via", "text"],
 	["orchestration_versions", "author_via", "text"],
@@ -585,7 +586,7 @@ const LATER_COLUMNS: [string, string, string][] = [
 	["orchestration_versions", "session_id", "uuid"],
 	// 0044（会话的勾选和场景归属，#495）：当前代码新建、复制场景时写 session_id。
 	["orchestrations", "session_id", "uuid"],
-	// 0058（会话勾选的 Agent，#495）：当前代码触发运行时写 granted_agents，派发时读它。
+	// 0059（会话勾选的 Agent，#495）：当前代码触发运行时写 granted_agents，派发时读它。
 	["runs", "granted_agents", "text[]"],
 ];
 

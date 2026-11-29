@@ -385,8 +385,8 @@ describe("已移除的节点种类留在历史数据里", () => {
 					[broken.chain, broken.run],
 				);
 				await client.query(
-					`insert into tasks (id, run_id, chain_instance_id, node_id, attempt, status, inputs, queued_at, started_at, seq)
-					values ($1, $2, $3, 'ghost', 1, 'waiting', '{}', now(), now(), 0)`,
+					`insert into tasks (id, run_id, project_id, chain_instance_id, node_id, attempt, status, inputs, queued_at, started_at, seq)
+					values ($1, $2, (select project_id from runs where id = $2), $3, 'ghost', 1, 'waiting', '{}', now(), now(), 0)`,
 					[broken.task, broken.run, broken.chain],
 				);
 			} finally {

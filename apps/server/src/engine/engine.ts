@@ -32,6 +32,7 @@ import type { Actor } from "../actor.js";
 import type { ClockOffset } from "../agents/agent-clock.js";
 import type { AgentEnvironmentFor } from "../agents/agent-environment.js";
 import type { AgentConnection, AgentHub } from "../agents/agent-hub.js";
+import type { AgentRef } from "../agents/agent-ref.js";
 import { loadAgentTasks } from "../agents/agent-tasks.js";
 import { connectionBlock, freeSlots } from "../agents/dispatch-gate.js";
 import type { PeerWelcomeFor } from "../agents/peer-welcome.js";
@@ -102,6 +103,7 @@ import { fillParams } from "./params.js";
 import type { Releases } from "./released.js";
 import { failRemovedWaits, removedNodeFailure } from "./removed-nodes.js";
 import {
+	AgentSet,
 	type CancelOrder,
 	type ChainDriver,
 	type ChainRow,
@@ -110,6 +112,8 @@ import {
 	type RunRow,
 	type Step,
 	type TaskRow,
+	taskAgent,
+	tasksOf,
 } from "./step.js";
 import { platformTimeoutHint } from "./timeout-hint.js";
 import {
@@ -441,7 +445,8 @@ export class Engine implements AgentSessionHandler {
 				.from(agents)
 				.where(and(eq(agents.projectId, project), eq(agents.name, agentName)));
 			if (!known) return { ok: false, status: 404, code: "not_found", message: "agent not found" };
-			const conn = this.deps.hub.connection(agentName);
+			const agent: AgentRef = { project, name: agentName };
+			const conn = this.deps.hub.connection(agent);
 			if (!conn) {
 				return {
 					ok: false,
@@ -480,7 +485,7 @@ export class Engine implements AgentSessionHandler {
 			const held = await step.tx
 				.select()
 				.from(tasks)
-				.where(and(eq(tasks.agentName, agentName), inArray(tasks.status, ON_AGENT)))
+				.where(and(tasksOf(agent), inArray(tasks.status, ON_AGENT)))
 				.orderBy(asc(tasks.seq))
 				.for("update");
 			// 返回给调用方的是锁住的这些任务，在失败之前取（失败后状态就变了）；
@@ -521,10 +526,11 @@ export class Engine implements AgentSessionHandler {
 		for (const task of active) {
 			const index = plan.nodes.findIndex((n) => n.id === task.nodeId);
 			if (!cancelledFor(run, plan.nodes[index])) continue;
-			if (onAgent(task) && task.agentName) {
+			const agent = taskAgent(task);
+			if (onAgent(task) && agent) {
 				const force = forced(run);
 				step.cancels.push({
-					agentName: task.agentName,
+					agent,
 					taskId: task.id,
 					attempt: task.attempt,
 					force,
@@ -536,7 +542,7 @@ export class Engine implements AgentSessionHandler {
 				.update(tasks)
 				.set({ status: "cancelled", endedAt: step.now })
 				.where(eq(tasks.id, task.id));
-			if (task.agentName) step.touchedAgents.add(task.agentName);
+			if (agent) step.touchedAgents.add(agent);
 			resumeAt = Math.max(resumeAt ?? 0, index + 1);
 		}
 		if (resumeAt !== undefined) await this.#advance(step, run, chain, resumeAt);
@@ -553,7 +559,7 @@ export class Engine implements AgentSessionHandler {
 				const running = await step.tx
 					.select()
 					.from(tasks)
-					.where(and(eq(tasks.agentName, conn.name), inArray(tasks.status, ON_AGENT)))
+					.where(and(tasksOf(conn.ref), inArray(tasks.status, ON_AGENT)))
 					.orderBy(asc(tasks.seq))
 					.for("update");
 				const kept = (t: RunningTaskRef) =>
@@ -563,19 +569,19 @@ export class Engine implements AgentSessionHandler {
 					attempt: t.attempt,
 					action: kept(t) ? TaskAction.CONTINUE : TaskAction.ABANDON,
 				}));
-				this.#heartbeats.reset(conn.name);
-				await renewHeld(this.#driver, step, conn.name, running, held, {
+				this.#heartbeats.reset(conn.ref);
+				await renewHeld(this.#driver, step, conn.ref, running, held, {
 					lease: this.#leaseFrom(step.now),
 					missing: "重新连接时没有上报这个任务",
 				});
 				await this.deps.releases.hello(
 					step,
-					conn.name,
+					conn.ref,
 					held,
 					out.filter((d) => d.action === TaskAction.ABANDON),
 				);
 				// TaskStarted 可能随断开的连接丢失：Hello 里标记已启动的任务补记为 running。
-				for (const t of held) if (t.started) await this.#started(step, conn.name, t);
+				for (const t of held) if (t.started) await this.#started(step, conn.ref, t);
 				return out;
 			});
 			const environment = await this.deps.agentEnvironment(conn.info, {
@@ -610,7 +616,7 @@ export class Engine implements AgentSessionHandler {
 			.innerJoin(chainInstances, eq(chainInstances.id, tasks.chainInstanceId))
 			.where(
 				and(
-					eq(tasks.agentName, conn.name),
+					tasksOf(conn.ref),
 					inArray(tasks.status, ON_AGENT),
 					or(isNotNull(runs.cancelRequestedAt), isNotNull(chainInstances.stopTaskId)),
 				),
@@ -621,7 +627,7 @@ export class Engine implements AgentSessionHandler {
 			const cancelled = cancelledFor(run, node);
 			if (!cancelled && !stoppedFor(chain, node)) continue;
 			this.#sendCancel({
-				agentName: conn.name,
+				agent: conn.ref,
 				taskId: task.id,
 				attempt: task.attempt,
 				force: cancelled && forced(run),
@@ -630,7 +636,7 @@ export class Engine implements AgentSessionHandler {
 	}
 
 	#sendCancel(order: CancelOrder): void {
-		this.deps.hub.connection(order.agentName)?.send(
+		this.deps.hub.connection(order.agent)?.send(
 			create(ServerMessageSchema, {
 				body: {
 					case: "cancel",
@@ -646,8 +652,8 @@ export class Engine implements AgentSessionHandler {
 			const offset = conn.clock.offsetAt(result);
 			try {
 				await this.#event(async (step) => {
-					await this.#applyResult(step, conn.name, result, offset);
-					await this.deps.releases.acked(step, conn.name, result);
+					await this.#applyResult(step, conn.ref, result, offset);
+					await this.deps.releases.acked(step, conn.ref, result);
 				});
 			} catch (error) {
 				// 结果写不进数据库（例如数据库拒绝其中的内容）：这次尝试以 node_error 结束（#207）。否则 Agent 收不到 Ack，
@@ -655,12 +661,12 @@ export class Engine implements AgentSessionHandler {
 				await this.#event(async (step) => {
 					await this.#rejectResult(
 						step,
-						conn.name,
+						conn.ref,
 						result,
 						`控制面无法保存任务结果：${rootMessage(error)}`,
 						offset,
 					);
-					await this.deps.releases.acked(step, conn.name, result);
+					await this.deps.releases.acked(step, conn.ref, result);
 				});
 			}
 			conn.send(
@@ -671,18 +677,18 @@ export class Engine implements AgentSessionHandler {
 		} else if (message.body.case === "started") {
 			const started = message.body.value;
 			const offset = conn.clock.offsetAt(started);
-			await this.#event((step) => this.#started(step, conn.name, started, offset));
+			await this.#event((step) => this.#started(step, conn.ref, started, offset));
 		} else if (message.body.case === "heartbeat") {
 			const { runningTasks, update } = message.body.value;
 			const held = runningTasks.map(runningTaskRef);
 			await this.#event(async (step) => {
-				await this.#heartbeat(step, conn.name, held);
+				await this.#heartbeat(step, conn.ref, held);
 				// 被放弃的尝试只看收到那次 Welcome 的连接的心跳（released.ts）。
-				if (this.deps.hub.connection(conn.name) === conn) {
-					await this.deps.releases.heartbeat(step, conn.name, held);
+				if (this.deps.hub.connection(conn.ref) === conn) {
+					await this.deps.releases.heartbeat(step, conn.ref, held);
 				}
 				// Welcome 之后的第一次心跳：Agent 已准备好环境，提交后立即派发排队中的任务（#219）。
-				if (conn.heartbeat()) step.touchedAgents.add(conn.name);
+				if (conn.heartbeat()) step.touchedAgents.add(conn.ref);
 			});
 			// 不带更新状态的心跳（旧版本 Agent）不改变已保存的状态。
 			if (update) await this.deps.hub.recordUpdate(conn, update);
@@ -698,7 +704,7 @@ export class Engine implements AgentSessionHandler {
 	async #step<T>(handle: (step: Step) => Promise<T>): Promise<T> {
 		const step: Omit<Step, "tx"> = {
 			now: this.deps.clock.now(),
-			touchedAgents: new Set(),
+			touchedAgents: new AgentSet(),
 			touchedRuns: new Set(),
 			cancels: [],
 			assigns: [],
@@ -908,7 +914,7 @@ export class Engine implements AgentSessionHandler {
 						queueExpiresAt: new Date(step.now.getTime() + queueTimeoutMs(node)),
 					})
 					.onConflictDoNothing();
-				step.touchedAgents.add(agentName);
+				step.touchedAgents.add({ project: run.projectId, name: agentName });
 				return;
 			}
 			// 入口节点 / 子流程入口节点：链实例创建时立即完成。
@@ -1089,9 +1095,10 @@ export class Engine implements AgentSessionHandler {
 		for (const task of active) {
 			const index = plan.nodes.findIndex((n) => n.id === task.nodeId);
 			if (!stoppedFor(chain, plan.nodes[index])) continue;
-			if (onAgent(task) && task.agentName) {
+			const agent = taskAgent(task);
+			if (onAgent(task) && agent) {
 				step.cancels.push({
-					agentName: task.agentName,
+					agent,
 					taskId: task.id,
 					attempt: task.attempt,
 					force: false,
@@ -1102,7 +1109,7 @@ export class Engine implements AgentSessionHandler {
 				.update(tasks)
 				.set({ status: "stopped", endedAt: step.now })
 				.where(eq(tasks.id, task.id));
-			if (task.agentName) step.touchedAgents.add(task.agentName);
+			if (agent) step.touchedAgents.add(agent);
 			resumeAt = Math.max(resumeAt ?? 0, index + 1);
 		}
 		if (resumeAt !== undefined) await this.#advance(step, run, chain, resumeAt);
@@ -1304,6 +1311,7 @@ export class Engine implements AgentSessionHandler {
 				.values({
 					id: taskId(chain.id, task.nodeId, attempt),
 					runId: run.id,
+					projectId: run.projectId,
 					chainInstanceId: chain.id,
 					nodeId: task.nodeId,
 					attempt,
@@ -1314,7 +1322,7 @@ export class Engine implements AgentSessionHandler {
 						node.kind === "package" ? new Date(step.now.getTime() + queueTimeoutMs(node)) : null,
 				})
 				.onConflictDoNothing();
-			step.touchedAgents.add(task.agentName);
+			step.touchedAgents.add({ project: run.projectId, name: task.agentName });
 			return;
 		}
 		await this.#advance(step, run, chain, index + 1);
@@ -1326,11 +1334,11 @@ export class Engine implements AgentSessionHandler {
 	 */
 	async #applyResult(
 		step: Step,
-		agentName: string,
+		agent: AgentRef,
 		result: TaskResult,
 		endOffset?: ClockOffset,
 	): Promise<void> {
-		const task = await this.#resultTask(step, agentName, result);
+		const task = await this.#resultTask(step, agent, result);
 		if (!task) return;
 
 		if (result.status !== ProtoTaskStatus.SUCCESS) {
@@ -1397,11 +1405,7 @@ export class Engine implements AgentSessionHandler {
 	/**
 	 * 结果对应的任务：只接受当前正在运行、且派发给该 Agent 的那次尝试（锁住这一行），否则为 undefined。
 	 */
-	async #resultTask(
-		step: Step,
-		agentName: string,
-		result: TaskResult,
-	): Promise<TaskRow | undefined> {
+	async #resultTask(step: Step, agent: AgentRef, result: TaskResult): Promise<TaskRow | undefined> {
 		if (!isUuid(result.taskId)) return undefined;
 		const [task] = await step.tx
 			.select()
@@ -1412,23 +1416,24 @@ export class Engine implements AgentSessionHandler {
 			!task ||
 			task.attempt !== result.attempt ||
 			!onAgent(task) ||
-			task.agentName !== agentName
+			task.projectId !== agent.project ||
+			task.agentName !== agent.name
 		) {
 			return undefined;
 		}
-		step.touchedAgents.add(agentName);
+		step.touchedAgents.add(agent);
 		return task;
 	}
 
 	/** 结果写不进数据库时（{@link Engine.onMessage}）：这次尝试以 node_error 失败，错误信息写明原因。 */
 	async #rejectResult(
 		step: Step,
-		agentName: string,
+		agent: AgentRef,
 		result: TaskResult,
 		message: string,
 		endOffset?: ClockOffset,
 	): Promise<void> {
-		const task = await this.#resultTask(step, agentName, result);
+		const task = await this.#resultTask(step, agent, result);
 		if (!task) return;
 		await this.#failTask(step, task, "node_error", message, {
 			cancelled: result.status === ProtoTaskStatus.CANCELLED,
@@ -1443,7 +1448,7 @@ export class Engine implements AgentSessionHandler {
 	 */
 	async #started(
 		step: Step,
-		agentName: string,
+		agent: AgentRef,
 		ref: { taskId: string; attempt: number },
 		startOffset?: ClockOffset,
 	) {
@@ -1461,7 +1466,7 @@ export class Engine implements AgentSessionHandler {
 				and(
 					eq(tasks.id, ref.taskId),
 					eq(tasks.attempt, ref.attempt),
-					eq(tasks.agentName, agentName),
+					tasksOf(agent),
 					eq(tasks.status, "dispatched"),
 				),
 			)
@@ -1473,20 +1478,20 @@ export class Engine implements AgentSessionHandler {
 	 * Agent 心跳（#15，#1 评审）：只为 Agent 上报的手上任务续约；控制面认为派发给它、
 	 * 但连续两次心跳都没有上报的任务以 agent_lost 失败（第一次可能是心跳与派发消息在路上交错）。
 	 */
-	async #heartbeat(step: Step, agentName: string, held: RunningTaskRef[]): Promise<void> {
+	async #heartbeat(step: Step, agent: AgentRef, held: RunningTaskRef[]): Promise<void> {
 		const mine = await step.tx
 			.select()
 			.from(tasks)
-			.where(and(eq(tasks.agentName, agentName), inArray(tasks.status, ON_AGENT)))
+			.where(and(tasksOf(agent), inArray(tasks.status, ON_AGENT)))
 			.orderBy(asc(tasks.seq))
 			.for("update");
-		await renewHeld(this.#driver, step, agentName, mine, held, {
+		await renewHeld(this.#driver, step, agent, mine, held, {
 			lease: this.#leaseFrom(step.now),
 			missing: "连续两次心跳都没有上报这个任务",
 			suspects: this.#heartbeats,
 		});
 		for (const t of held) {
-			if (t.started) await this.#started(step, agentName, t);
+			if (t.started) await this.#started(step, agent, t);
 		}
 	}
 
@@ -1495,21 +1500,23 @@ export class Engine implements AgentSessionHandler {
 	 * 准备环境期间（Welcome 之后、第一次心跳之前）不派发，任务留在队列里、不计租约（#219）。
 	 * 版本与控制面不一致的 Agent 不派新任务（ADR 0014），任务留在队列里，等它更新后重新连上再派。
 	 */
-	async #dispatch(agentName: string): Promise<void> {
-		const conn = this.deps.hub.connection(agentName);
+	async #dispatch(agent: AgentRef): Promise<void> {
+		const conn = this.deps.hub.connection(agent);
 		// 能不能派发由 agents/dispatch-gate.ts 判断（页面上「排队中的任务在等什么」用的是同一段判断）。
 		if (!conn || connectionBlock(conn, this.deps.hub.versionMismatch(conn.info)) !== null) return;
 		await this.#step(async (step) => {
 			const [running] = await step.tx
 				.select({ n: count() })
 				.from(tasks)
-				.where(and(eq(tasks.agentName, agentName), inArray(tasks.status, ON_AGENT)));
+				// 槽位按名字数：名字还是全局唯一，别的项目里留下的、派给同一个名字的任务（升级前排上的）也占着这台的槽位（#500）。
+				// 主键改成项目 + 名字时（#502 的下一步）改成只数这个项目的。
+				.where(and(eq(tasks.agentName, agent.name), inArray(tasks.status, ON_AGENT)));
 			let free = freeSlots(conn.info.slots, running?.n ?? 0);
 			if (free <= 0) return;
 			const queued = await step.tx
 				.select()
 				.from(tasks)
-				.where(and(eq(tasks.agentName, agentName), eq(tasks.status, "queued")))
+				.where(and(tasksOf(agent), eq(tasks.status, "queued")))
 				.orderBy(asc(tasks.queuedAt), asc(tasks.seq))
 				.for("update");
 			if (queued.length === 0) return;
@@ -1716,7 +1723,7 @@ export class Engine implements AgentSessionHandler {
 			this.#driver,
 			this.deps.db,
 			this.deps.clock.now(),
-			(agentName) => this.deps.hub.preparingSince(agentName) !== undefined,
+			(agent) => this.deps.hub.preparingSince(agent) !== undefined,
 		);
 	}
 }

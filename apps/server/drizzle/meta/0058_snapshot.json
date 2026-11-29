@@ -1,5 +1,5 @@
 {
-  "id": "3d643321-8ede-4881-96ba-f41f9352d892",
+  "id": "6e25bb2c-eaca-41f3-b342-683f23fcfa1b",
   "prevId": "03bcaf0e-d062-44e6-88f4-4e5fcc4e54b8",
   "version": "7",
   "dialect": "postgresql",
@@ -2089,12 +2089,6 @@
           "notNull": true,
           "default": false
         },
-        "granted_agents": {
-          "name": "granted_agents",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
-        },
         "params": {
           "name": "params",
           "type": "jsonb",
@@ -2389,7 +2383,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "runs_id_project": {
+          "name": "runs_id_project",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "project_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -3392,6 +3395,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "agent_name": {
           "name": "agent_name",
           "type": "text",
@@ -3614,6 +3623,12 @@
           "name": "tasks_unreleased",
           "columns": [
             {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
               "expression": "agent_name",
               "isExpression": false,
               "asc": true,
@@ -3661,6 +3676,12 @@
         "tasks_agent_status": {
           "name": "tasks_agent_status",
           "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
             {
               "expression": "agent_name",
               "isExpression": false,
@@ -3718,6 +3739,21 @@
           ],
           "columnsTo": [
             "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tasks_run_project_fk": {
+          "name": "tasks_run_project_fk",
+          "tableFrom": "tasks",
+          "tableTo": "runs",
+          "columnsFrom": [
+            "run_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "id",
+            "project_id"
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
