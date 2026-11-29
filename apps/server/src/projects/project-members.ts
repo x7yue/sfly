@@ -4,9 +4,13 @@
 // **最后一位项目管理员**：移除或降级之后项目里没有项目管理员了就拒绝（项目没人能管理成员、令牌、Agent）。检查和修改在同一个事务里，
 // 先锁项目的行（`FOR UPDATE`）：同一个项目的成员修改一个一个来，两位管理员同时把对方降级不会都成功，数到的人数就是修改时的人数。
 // 平台管理员不算进去（他不是成员时不在成员表里），项目已经没有管理员时（例如库里改过）他照常能加回一位：加人和升级不受这条限制。
+//
+// **移出立即生效**：请求每次重读角色；已经打开的事件流靠移出时的广播（`RevocationBus` 的 `membership`）马上关，
+// 库被直接改了（收不到广播）时由定期重新检查（src/sse/stream-recheck.ts）在间隔内关。降级不关流：每种角色都能读。
 
 import { randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
+import type { RevocationBus } from "../auth/revocations.js";
 import { effectiveScopes, type Scope, userScopes } from "../auth/scopes.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
@@ -50,10 +54,12 @@ export interface Requester {
 export class ProjectMembership {
 	readonly #db: Db;
 	readonly #clock: Clock;
+	readonly #revocations: RevocationBus | undefined;
 
-	constructor(deps: { db: Db; clock: Clock }) {
+	constructor(deps: { db: Db; clock: Clock; revocations?: RevocationBus }) {
 		this.#db = deps.db;
 		this.#clock = deps.clock;
+		this.#revocations = deps.revocations;
 	}
 
 	/**
@@ -187,8 +193,25 @@ export class ProjectMembership {
 		});
 	}
 
-	/** 把成员移出项目。移除最后一位项目管理员拒绝。 */
+	/**
+	 * 把成员移出项目。移除最后一位项目管理员拒绝。移除之后广播（他不是平台管理员时：平台管理员在每个项目里都能读）：
+	 * 他在这个项目里打开的事件流关掉（#499）。请求本来就每次重读角色，下一个请求起就是 404。
+	 */
 	async remove(project: ProjectId, loginName: string): Promise<MemberChange> {
+		const outcome = await this.#remove(project, loginName);
+		if (outcome.ok && this.#revocations !== undefined) {
+			const [user] = await this.#db
+				.select({ admin: users.isPlatformAdmin })
+				.from(users)
+				.where(eq(users.id, outcome.member.userId));
+			if (user?.admin !== true) {
+				this.#revocations.emit({ type: "membership", project, userId: outcome.member.userId });
+			}
+		}
+		return outcome;
+	}
+
+	async #remove(project: ProjectId, loginName: string): Promise<MemberChange> {
 		return this.#db.transaction(async (tx) => {
 			await lockProject(tx, project);
 			const [member] = (await memberRows(tx, project)).filter((m) => m.loginName === loginName);
