@@ -154,4 +154,38 @@ describe("和对象原型同名的参数名", () => {
 		const secrets = await query<{ name: string }>("select name from project_secrets order by name");
 		expect(secrets.map((s) => s.name)).toEqual(["ctor-token", "原型-旧-__proto__"]);
 	});
+	it("存量版本里有 __proto__ 参数：照常能读；恢复它、复制这个场景、在它上面做局部编辑、检查它，都是 400 invalid_document，不产生新版本、不产生副本", async () => {
+		const id = await api.orchestrationWith(
+			scenario(INHERITED, ["constructor", "toString"]),
+			"原型",
+		);
+		await api.saveVersion(id, scenario(INHERITED, ["constructor", "toString"]));
+		// 升级前保存的第 1、2 版：入口多一个叫 __proto__ 的参数（新版本保存不进去，直接改库）。
+		await query(
+			`update orchestration_versions set document = jsonb_insert(document, '{nodes,0,params,0}',
+				'{"name": "__proto__", "type": "string"}') where orchestration_id = $1`,
+			[id],
+		);
+		const read = await api.get(`/orchestrations/${id}/versions/1`);
+		expect(read.status).toBe(200);
+		expect(await read.text()).toContain('"name":"__proto__"');
+		const refused = async (res: Response) => {
+			const text = await res.text();
+			expect(res.status, text).toBe(400);
+			expect((JSON.parse(text) as { error: { code: string } }).error.code).toBe("invalid_document");
+			expect(text).toContain("参数名 __proto__ 不能用");
+		};
+		await refused(await api.postEmpty(`/orchestrations/${id}/versions/1/restore`));
+		await refused(await api.post(`/orchestrations/${id}/copy`, { name: "副本" }));
+		await refused(
+			await api.post(`/orchestrations/${id}/edits`, {
+				base_version: 2,
+				operations: [{ op: "set", node: "a", field: "note", value: "看一眼" }],
+			}),
+		);
+		const head = await api.getJson<{ document: unknown }>(`/orchestrations/${id}/head`);
+		await refused(await api.post(`/orchestrations/${id}/check`, { document: head.document }));
+		expect(await api.headVersion(id)).toBe(2);
+		expect(await query("select id from orchestrations where name = '副本'")).toEqual([]);
+	});
 });

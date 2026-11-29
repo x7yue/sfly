@@ -28,8 +28,32 @@ export const ANNOTATION_TITLE_MAX = 40;
 export const ANNOTATION_COLORS = ["gray", "blue", "green", "yellow", "orange", "pink"] as const;
 export const AnnotationColor = z.enum(ANNOTATION_COLORS);
 
-/** 保存新版本时不能用的入口参数名（{@link OrchestrationDocument}）：JavaScript 里对象原型的名字。 */
+/** 新版本里不能用的入口参数名（{@link reservedParamIssues}）：JavaScript 里对象原型的名字。 */
 export const RESERVED_PARAM_NAME = "__proto__";
+
+/**
+ * 一份即将成为新版本的文档里叫 `__proto__` 的入口参数（#503，ADR 0034）：它在 JS 里是对象原型的名字，按参数名往普通对象上赋值时
+ * 不产生自有属性，值会悄悄丢掉。控制面写新版本的唯一出口（保存、局部编辑、恢复旧版本、复制场景都经过它）和检查接口都用这一个函数；
+ * 读版本不检查（存量里有的照常能读，启动时记一行警告）。返回的每一项指出位置和原因，空表示没有。
+ */
+export function reservedParamIssues(document: {
+	nodes: ReadonlyArray<{ id: string; kind: string; params?: unknown }>;
+}): { path: Array<string | number>; message: string }[] {
+	return document.nodes.flatMap((node, i) => {
+		if ((node.kind !== "entry" && node.kind !== "subflow_entry") || !Array.isArray(node.params))
+			return [];
+		return node.params.flatMap((param: { name?: unknown }, j: number) =>
+			param.name === RESERVED_PARAM_NAME
+				? [
+						{
+							path: ["nodes", i, "params", j, "name"],
+							message: `参数名 ${RESERVED_PARAM_NAME} 不能用（节点 ${node.id}）：它是 JavaScript 里对象原型的名字，按名字取值、赋值都会出错。换一个名字`,
+						},
+					]
+				: [],
+		);
+	});
+}
 
 export const ParamDeclaration = z.strictObject({
 	name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
@@ -273,18 +297,6 @@ export const OrchestrationDocument = z
 					path: ["nodes", i, "queue_timeout"],
 					message: queueTimeoutMessage(label, node.queue_timeout),
 				});
-			}
-			// 入口参数不能叫 `__proto__`（#503，ADR 0034）：它在 JS 里是对象原型的名字，按参数名往普通对象上赋值时不产生自有属性，
-			// 值会悄悄丢掉。只在保存时拦（读版本的 schema 不拦，存量里有的启动时记一行警告）。
-			if (node.kind === "entry" || node.kind === "subflow_entry") {
-				for (const [j, param] of node.params.entries()) {
-					if (param.name !== RESERVED_PARAM_NAME) continue;
-					ctx.addIssue({
-						code: "custom",
-						path: ["nodes", i, "params", j, "name"],
-						message: `参数名 ${RESERVED_PARAM_NAME} 不能用（节点 ${node.id}）：它是 JavaScript 里对象原型的名字，按名字取值、赋值都会出错。换一个名字`,
-					});
-				}
 			}
 		}
 	})
