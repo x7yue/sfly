@@ -57,8 +57,8 @@ services:
     stop_grace_period: 30s
 
   # ---- 助手和工作台（assistant profile；不带这个 profile 时下面两个服务不存在）----
-  # 都不映射端口：助手服务只让控制面连（共享密钥），工作台 Agent 的能力端口没有认证（agent/src/peer.rs），
-  # 只让同一个网络里的控制面和助手服务连得到。工作台出网只放行名单（sfly-workbench-firewall）。
+  # 都不映射端口：助手服务只让控制面连（共享密钥），工作台 Agent 的能力端口只认控制面签的票据（agent/src/peer_auth.rs），
+  # 也只让同一个网络里的控制面和助手服务连得到。工作台出网只放行名单（sfly-workbench-firewall）。
 
   # 助手服务：拉起和看管 pi，把 pi 的事件翻成会话事件（apps/assistant）。模型和它的密钥只在这个容器里。
   sfly-assistant:
