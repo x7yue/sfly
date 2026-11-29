@@ -165,7 +165,8 @@ export function registerRunRoutes(
 			packages: head.document.packages,
 			agents: (await referencedAgentStatus(deps.db, project, head.document)).map((agent) => ({
 				...agent,
-				preparing_since: deps.hub.preparingSince(agent.name)?.toISOString() ?? null,
+				preparing_since:
+					deps.hub.preparingSince({ project, name: agent.name })?.toISOString() ?? null,
 			})),
 			presets,
 		};

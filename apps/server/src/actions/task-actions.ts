@@ -10,6 +10,7 @@ import {
 } from "@sfly/schema";
 import { and, asc, desc, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import type { AgentConnection } from "../agents/agent-hub.js";
+import type { AgentRef } from "../agents/agent-ref.js";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
 import {
@@ -20,6 +21,7 @@ import {
 	taskActions,
 	tasks,
 } from "../db/schema.js";
+import { isTaskOf } from "../engine/step.js";
 import type { TaskLogs } from "../logs/task-logs.js";
 import { Topics } from "../sse/topics.js";
 import { isUuid } from "../util/uuid.js";
@@ -119,12 +121,12 @@ export class TaskActions {
 		const { body } = message;
 		if (body.case === "actionSummary") {
 			return this.#serial(body.value.taskId, () =>
-				this.#storeSummary(conn.name, body.value, controlPlaneTime),
+				this.#storeSummary(conn.ref, body.value, controlPlaneTime),
 			);
 		}
 		if (body.case === "actions") {
 			return this.#serial(body.value.taskId, () =>
-				this.#storeBatch(conn.name, body.value, controlPlaneTime),
+				this.#storeBatch(conn.ref, body.value, controlPlaneTime),
 			);
 		}
 		return Promise.resolve();
@@ -134,7 +136,7 @@ export class TaskActions {
 	 * 存下一份摘要。不是合法的摘要时丢弃：同版本的 SDK 写的总是合法的（ADR 0014），这里不再写日志。
 	 */
 	async #storeSummary(
-		agentName: string,
+		agent: AgentRef,
 		{ taskId, eventJson }: ActionSummary,
 		controlPlaneTime: (monotonicMs: number) => Date,
 	): Promise<void> {
@@ -143,6 +145,7 @@ export class TaskActions {
 		const [task] = await this.deps.db
 			.select({
 				runId: tasks.runId,
+				projectId: tasks.projectId,
 				agentName: tasks.agentName,
 				status: tasks.status,
 				purgedAt: runs.purgedAt,
@@ -154,8 +157,7 @@ export class TaskActions {
 			.where(eq(tasks.id, taskId));
 		// 任务已经不在执行时不再更新（和明细一样，之后才到的只可能是断线补发）：摘要停在任务结束前的最后一份。
 		// 这里先看一眼省掉打码，写入前在事务里再确认一次。
-		if (!task || task.agentName !== agentName || task.purgedAt !== null || !isDoing(task.status))
-			return;
+		if (!task || !isTaskOf(task, agent) || task.purgedAt !== null || !isDoing(task.status)) return;
 		// 准入和写入拿着运行的闸门做（`TaskLogs.withRunSecrets`）：加密副本已经删除时丢弃、计数。
 		const stored = await this.deps.logs.withRunSecrets(task.runId, async (secrets) => {
 			const { summary, current } = actionSummaryView(event, controlPlaneTime, secrets);
@@ -192,7 +194,7 @@ export class TaskActions {
 	 * 第一次因为兜底上限丢弃明细时在任务日志里写一行警告。任务已经不在执行时整批丢弃（规格 #345：未结束定格在任务结束的那一刻）。
 	 */
 	async #storeBatch(
-		agentName: string,
+		agent: AgentRef,
 		{ taskId, events }: ActionBatch,
 		controlPlaneTime: (monotonicMs: bigint) => Date,
 	): Promise<void> {
@@ -201,6 +203,7 @@ export class TaskActions {
 		const [task] = await db
 			.select({
 				runId: tasks.runId,
+				projectId: tasks.projectId,
 				agentName: tasks.agentName,
 				purgedAt: runs.purgedAt,
 				details: tasks.actionDetails,
@@ -210,7 +213,7 @@ export class TaskActions {
 			.from(tasks)
 			.innerJoin(runs, eq(runs.id, tasks.runId))
 			.where(eq(tasks.id, taskId));
-		if (!task || task.agentName !== agentName || task.purgedAt !== null) return;
+		if (!task || !isTaskOf(task, agent) || task.purgedAt !== null) return;
 		// 准入和写入拿着运行的闸门做（`TaskLogs.withRunSecrets`）：加密副本已经删除时丢弃、计数。
 		const batch = await this.deps.logs.withRunSecrets(task.runId, async (secrets) => {
 			const prepared = prepareEvents(events, controlPlaneTime, secrets);
