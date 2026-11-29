@@ -48,6 +48,8 @@ const timestamptz = (name: string) => timestamp(name, { withTimezone: true, mode
  * 每个移除之前保存的版本都带着）先去掉再解析，读到的文档里没有它们，库里的版本不改；按更早的规则保存、
  * 现在已经解析不了的文档原样返回（历史版本照旧能看），返回的也是去掉了已移除字段的那一份。
  */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
 const orchestrationDocument = customType<{
 	data: StoredOrchestrationDocument;
 	driverData: unknown;
@@ -152,13 +154,12 @@ export type AgentStatus = "online" | "offline";
 export type AgentAuthKind = "none" | "shared" | "agent";
 
 /**
- * Agent：按名称唯一；第一次 Hello 时注册，之后每次连接更新信息。属于一个项目（ADR 0029）；
- * 第一步名字仍然全局唯一（主键不变），第二步改成「项目 + 名字」（#502）。
+ * Agent：属于一个项目（ADR 0029），按项目 + 名字唯一（#502），两个项目可以各有一台同名的；第一次 Hello 时注册，之后每次连接更新信息。
  */
 export const agents = pgTable(
 	"agents",
 	{
-		name: text("name").primaryKey(),
+		name: text("name").notNull(),
 		projectId: text("project_id")
 			.$type<ProjectId>()
 			.notNull()
@@ -180,16 +181,17 @@ export const agents = pgTable(
 		lastAuthKind: text("last_auth_kind").$type<AgentAuthKind>(),
 	},
 	(t) => [
+		primaryKey({ columns: [t.projectId, t.name] }),
 		check("agents_last_auth_kind", sql`${t.lastAuthKind} in ('none', 'shared', 'agent')`),
-		// 给会话的勾选（`session_agents`）的组合外键当目标：勾选的 Agent 和会话在同一个项目里（#495）。`name` 已经是主键，
-		// 这条约束只为了让外键有可引用的唯一组合。
+		// 给会话的勾选（`session_agents`）的组合外键当目标：勾选的 Agent 和会话在同一个项目里（#495）。
 		unique("agents_name_project").on(t.name, t.projectId),
 	],
 );
 
 /**
- * 飞书机器人（ADR 0020）：按名称唯一，创建后不能改名。webhook_url 明文保存（相当于一个凭据，和 secret 参数一样），
- * 只在界面和日志里打码（src/feishu/webhook-url.ts）；接口不返回完整地址。
+ * 飞书机器人（ADR 0020）：按名称唯一，创建后不能改名。Webhook 地址相当于一个凭据，加密存放在 `webhook_sealed`（#503，和项目密钥
+ * 同一把钥匙，src/feishu/webhook-vault.ts）；`webhook_url` 是升级前存的明文，启动时搬成密文后置空，两列恰好有一列有值。
+ * 接口不返回完整地址，界面和日志里只有打码的形式（src/feishu/webhook-url.ts）。
  * `last_delivery_*` 是最近一次投递（每发一次请求记一次，重试也算，丢弃不算）的控制面时间、是否送达和失败的原因（中文），
  * 管理页显示它；记在机器人上，不随投递记录的保留期清理。
  */
@@ -202,7 +204,8 @@ export const feishuBots = pgTable(
 			.$type<ProjectId>()
 			.notNull()
 			.references(() => projects.id),
-		webhookUrl: text("webhook_url").notNull(),
+		webhookUrl: text("webhook_url"),
+		webhookSealed: bytea("webhook_sealed"),
 		createdAt: timestamptz("created_at").notNull(),
 		lastDeliveryAt: timestamptz("last_delivery_at"),
 		lastDeliveryOk: boolean("last_delivery_ok"),
@@ -212,6 +215,8 @@ export const feishuBots = pgTable(
 		primaryKey({ columns: [t.projectId, t.name] }),
 		// 给会话的勾选（`session_feishu_bots`）的组合外键当目标：勾选的机器人和会话在同一个项目里（#495）。
 		unique("feishu_bots_name_project").on(t.name, t.projectId),
+		// 明文和密文恰好有一列：搬成密文的同一条语句置空明文，不会两列都有。
+		check("feishu_bots_webhook_one", sql`num_nonnulls(${t.webhookUrl}, ${t.webhookSealed}) = 1`),
 	],
 );
 

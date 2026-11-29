@@ -126,6 +126,9 @@ const UNVERIFIED_ARRAYS: Record<string, string> = {
 		"控制台汇总只要关注项的最新值：读数用 points=0，序列按设计就是空的（序列的元素由 GET /runs/:id/focus 对照）",
 	"GET /projects/:project/dashboard response recent_ended[].focus[].series[].points[]":
 		"同上：控制台汇总的关注项读数不带序列",
+	"GET /admin/secret-migration response held_by[]":
+		"要有不是写入时打码、已结束、但尝试还没离手的运行（#505 之前的运行）才非空，这里的 seed 都是现在的运行；" +
+		"元素由 history-runs.test.ts、history-runs-guarantees.test.ts 用契约的 schema 解析（`SecretMigrationView.parse`）",
 	"GET /runs/:id/logs response file_problems[]":
 		"seed 里没有日志文件不在了、变短了的任务：只读接口里读日志文件的（下载）在这样的任务上是 410、不是成功的路径，所以不造它；" +
 		"元素由 log-page-file-problems.test.ts 用契约的 schema 对照",

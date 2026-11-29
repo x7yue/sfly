@@ -6,7 +6,7 @@ import { useId } from "react";
 import { acceptsTasks, agentStatusView, queuedCount, usedSlots } from "#/agents/agent-status";
 import { PreparingBadge } from "#/agents/PreparingBadge";
 import { ErrorState } from "#/components/feedback/states";
-import { IdleSlots, idleSlotCount, OtherProjectSlots, SlotCell } from "#/components/slot-cell";
+import { IdleSlots, idleSlotCount, SlotCell } from "#/components/slot-cell";
 import { STATUS, StatusDot } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
 import { apiQuery } from "#/lib/api";
@@ -109,9 +109,6 @@ function AgentSlots({ agent }: { agent: AgentView }) {
 					{agent.running_tasks.map((task) => (
 						<SlotCell key={task.task_id} task={task} compact />
 					))}
-					{agent.other_project_running > 0 && (
-						<OtherProjectSlots count={agent.other_project_running} compact />
-					)}
 					{accepts && idle > 0 && <IdleSlots count={idle} compact />}
 				</ul>
 			)}

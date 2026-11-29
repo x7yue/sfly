@@ -1524,6 +1524,144 @@
     },
     {
       "method": "GET",
+      "path": "/admin/secret-migration",
+      "key": [
+        "admin",
+        "secret-migration"
+      ],
+      "kind": "endpoint",
+      "summary": "历史运行改成写入时打码的进度（平台管理员）",
+      "effect": "read",
+      "resource": {
+        "kind": "account",
+        "target": "collection"
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "migrated": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "已经是写入时打码的运行：#505 之后的新运行和已经迁移过的。"
+          },
+          "pending": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "还没迁移、已经满足条件的运行（已结束、每次尝试都离开了 Agent 之手）：后台会接着做。"
+          },
+          "running": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "还没迁移、还在跑的运行：结束、每次尝试都离手之后才做。"
+          },
+          "held": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "还没迁移、已结束、但有尝试还在 Agent 手上的运行：等那台 Agent 重连（Hello 里没再列出这次尝试）或结果被确认。"
+          },
+          "held_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "project": {
+                  "type": "string"
+                },
+                "agent": {
+                  "type": "string"
+                },
+                "runs": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "online": {
+                  "type": "boolean"
+                },
+                "last_seen_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "project",
+                "agent",
+                "runs",
+                "online",
+                "last_seen_at"
+              ]
+            },
+            "description": "`held` 在等哪些 Agent：每台挡住了几个运行、此刻在不在线、最后一次连着的时间（没有这台 Agent 的记录时为空）。一直不重连的 Agent\n挡住的运行永远等不到：停用、吊销凭据都不能证明它交还了尝试（恢复之后它会接着上报），所以只列出来。"
+          },
+          "failed_runs": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "控制面这次启动以来迁移失败过、还没成功的运行数（每轮都会再试）。"
+          },
+          "failures": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "这些运行合计失败了几次。"
+          },
+          "last_failure": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "run_id": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": [
+                  "run_id",
+                  "reason",
+                  "at"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次失败：哪个运行、什么原因（不含参数的值）、什么时候。"
+          }
+        },
+        "required": [
+          "migrated",
+          "pending",
+          "running",
+          "held",
+          "held_by",
+          "failed_runs",
+          "failures",
+          "last_failure"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "GET",
       "path": "/agent/binaries",
       "key": [
         "agent-binaries",
@@ -2052,16 +2190,6 @@
                     ]
                   }
                 },
-                "other_project_running": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "other_project_queued": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
                 "version_mismatch": {
                   "type": "boolean"
                 },
@@ -2227,8 +2355,6 @@
                 "dev_packages",
                 "running_tasks",
                 "queued_tasks",
-                "other_project_running",
-                "other_project_queued",
                 "version_mismatch",
                 "update",
                 "clock_offset",
@@ -3803,11 +3929,6 @@
                                     "started_at"
                                   ]
                                 }
-                              },
-                              "other_project_holders": {
-                                "type": "integer",
-                                "minimum": -9007199254740991,
-                                "maximum": 9007199254740991
                               }
                             },
                             "required": [
@@ -3817,8 +3938,7 @@
                               "since",
                               "expires_at",
                               "slots",
-                              "holders",
-                              "other_project_holders"
+                              "holders"
                             ]
                           },
                           {
@@ -17446,6 +17566,385 @@
       "notes": []
     },
     {
+      "method": "GET",
+      "path": "/projects",
+      "key": [
+        "projects",
+        "list"
+      ],
+      "kind": "endpoint",
+      "summary": "列出我能进的项目（我是成员的；平台管理员看到全部），带我的角色和范围",
+      "effect": "read",
+      "resource": {
+        "kind": "account",
+        "target": "self"
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "role": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "read_only",
+                        "editor",
+                        "project_admin"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scopes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "read",
+                      "run",
+                      "edit",
+                      "session_build",
+                      "publish",
+                      "manage"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "display_name",
+                "role",
+                "scopes"
+              ]
+            }
+          }
+        },
+        "required": [
+          "projects"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "PATCH",
+      "path": "/projects/:project",
+      "key": [
+        "projects",
+        "rename"
+      ],
+      "kind": "endpoint",
+      "summary": "改项目的显示名",
+      "effect": "write",
+      "resource": {
+        "kind": "project",
+        "target": {
+          "params": "project"
+        }
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "body": {
+        "type": "object",
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "display_name"
+        ],
+        "additionalProperties": false
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "项目标识：不可修改，出现在路径里。"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "read_only",
+                  "editor",
+                  "project_admin"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "我在这个项目里的角色；平台管理员不是成员时为 null（他仍然有项目管理员的范围）。"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "read",
+                "run",
+                "edit",
+                "session_build",
+                "publish",
+                "manage"
+              ]
+            },
+            "description": "我此刻在这个项目里有的范围（个人令牌是令牌的范围和角色的交集）。控制台据此决定显示哪些操作；它不是授权，每个请求服务端照样检查。"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "role",
+          "scopes"
+        ]
+      },
+      "notes": [
+        {
+          "part": "body",
+          "path": "display_name",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：显示名里不能有控制字符（换行、转义序列等）、双向文字的控制字符和零宽空格这类看不见的字符；零宽连接符、零宽不连字符和变体选择符只能紧跟在一个看得见的字符后面；要有至少一个看得见的字符"
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/projects/:project/members",
+      "key": [
+        "projects",
+        "members"
+      ],
+      "kind": "endpoint",
+      "summary": "列出项目的成员和各自的角色",
+      "effect": "read",
+      "resource": {
+        "kind": "project",
+        "target": {
+          "params": "project"
+        }
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "user_id": {
+                  "type": "string"
+                },
+                "login_name": {
+                  "type": "string"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "read_only",
+                    "editor",
+                    "project_admin"
+                  ]
+                },
+                "disabled": {
+                  "type": "boolean"
+                },
+                "joined_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": [
+                "user_id",
+                "login_name",
+                "display_name",
+                "role",
+                "disabled",
+                "joined_at"
+              ]
+            }
+          }
+        },
+        "required": [
+          "members"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "PUT",
+      "path": "/projects/:project/members/:login_name",
+      "key": [
+        "projects",
+        "put-member"
+      ],
+      "kind": "endpoint",
+      "summary": "把一个用户加进项目，或改他的角色",
+      "effect": "write",
+      "resource": {
+        "kind": "project",
+        "target": {
+          "params": "project"
+        }
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1
+          },
+          "login_name": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]{1,32}$"
+          }
+        },
+        "required": [
+          "project",
+          "login_name"
+        ]
+      },
+      "body": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "read_only",
+              "editor",
+              "project_admin"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "additionalProperties": false
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string"
+          },
+          "login_name": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "read_only",
+              "editor",
+              "project_admin"
+            ]
+          },
+          "disabled": {
+            "type": "boolean",
+            "description": "这个用户被停用了：他的凭据现在什么都做不了，成员关系还在，启用后照旧。"
+          },
+          "joined_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "description": "加入项目的时间（改角色不变）。"
+          }
+        },
+        "required": [
+          "user_id",
+          "login_name",
+          "display_name",
+          "role",
+          "disabled",
+          "joined_at"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "method": "DELETE",
+      "path": "/projects/:project/members/:login_name",
+      "key": [
+        "projects",
+        "remove-member"
+      ],
+      "kind": "endpoint",
+      "summary": "把一个成员移出项目",
+      "effect": "write",
+      "resource": {
+        "kind": "project",
+        "target": {
+          "params": "project"
+        }
+      },
+      "removes": true,
+      "params": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1
+          },
+          "login_name": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]{1,32}$"
+          }
+        },
+        "required": [
+          "project",
+          "login_name"
+        ]
+      },
+      "notes": []
+    },
+    {
       "method": "PUT",
       "path": "/projects/:project/workbench",
       "key": [
@@ -20673,11 +21172,6 @@
                                           "started_at"
                                         ]
                                       }
-                                    },
-                                    "other_project_holders": {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": [
@@ -20687,8 +21181,7 @@
                                     "since",
                                     "expires_at",
                                     "slots",
-                                    "holders",
-                                    "other_project_holders"
+                                    "holders"
                                   ]
                                 },
                                 {
@@ -21645,11 +22138,6 @@
                                           "started_at"
                                         ]
                                       }
-                                    },
-                                    "other_project_holders": {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": [
@@ -21659,8 +22147,7 @@
                                     "since",
                                     "expires_at",
                                     "slots",
-                                    "holders",
-                                    "other_project_holders"
+                                    "holders"
                                   ]
                                 },
                                 {
@@ -22547,11 +23034,6 @@
                                           "started_at"
                                         ]
                                       }
-                                    },
-                                    "other_project_holders": {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": [
@@ -22561,8 +23043,7 @@
                                     "since",
                                     "expires_at",
                                     "slots",
-                                    "holders",
-                                    "other_project_holders"
+                                    "holders"
                                   ]
                                 },
                                 {
@@ -23447,11 +23928,6 @@
                                             "started_at"
                                           ]
                                         }
-                                      },
-                                      "other_project_holders": {
-                                        "type": "integer",
-                                        "minimum": -9007199254740991,
-                                        "maximum": 9007199254740991
                                       }
                                     },
                                     "required": [
@@ -23461,8 +23937,7 @@
                                       "since",
                                       "expires_at",
                                       "slots",
-                                      "holders",
-                                      "other_project_holders"
+                                      "holders"
                                     ]
                                   },
                                   {

@@ -130,10 +130,8 @@ export const QueueWaitView = z.object({
 	expires_at: Timestamp.nullable(),
 	/** Agent 的槽位总数；Agent 已停用或不在线时为 null。 */
 	slots: z.number().int().nullable(),
-	/** slots_full：占着槽位的任务，按派发顺序；其余状态为空数组。只列读这个运行的人所在项目里的任务。 */
+	/** slots_full：占着槽位的任务，按派发顺序；其余状态为空数组（Agent 按项目 + 名字认，它的任务都在这个项目里，#502）。 */
 	holders: z.array(SlotHolderView),
-	/** slots_full：同一台 Agent 上别的项目的任务占着多少个槽位（只有个数，不给场景、运行和节点）；其余状态为 0。 */
-	other_project_holders: z.number().int(),
 });
 
 /**
@@ -237,7 +235,8 @@ export const ChainRunView = z.object({
 
 /**
  * 运行通知的状态（GLOSSARY「运行通知」）：队列里的消息是排队中、已送达、失败、已丢弃（机器人被删除）；
- * 运行结束时机器人已不存在的，没有进队列，是未发送。只有场景设置里选了机器人、而且满足触发条件的运行才有。
+ * 运行结束时机器人已不存在的，没有进队列，是未发送；会话触发的运行里机器人不在会话的勾选里、或会话的发起人此刻没有「运行」范围（#495），
+ * 同样没有进队列，是未发送。只有场景设置里选了机器人、而且满足触发条件的运行才有。
  */
 export const RunNotificationState = z.object({
 	status: z.enum(["queued", "delivered", "failed", "discarded", "not_sent"]),

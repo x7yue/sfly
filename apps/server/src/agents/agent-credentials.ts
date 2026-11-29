@@ -165,7 +165,9 @@ export class AgentCredentialService {
 		const token = newSecret();
 		return this.deps.db.transaction(async (tx) => {
 			// 同名的并发注册串行：检查和插入之间，别的注册不能插进来。
-			await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dev-agent:${name}`}))`);
+			await tx.execute(
+				sql`select pg_advisory_xact_lock(hashtext(${`dev-agent:${project}/${name}`}))`,
+			);
 			const [active] = await tx
 				.select({ id: agentCredentials.id })
 				.from(agentCredentials)
@@ -182,9 +184,9 @@ export class AgentCredentialService {
 			const [existing] = await tx
 				.select({ name: agents.name })
 				.from(agents)
-				.where(eq(agents.name, name));
+				.where(and(eq(agents.projectId, project), eq(agents.name, name)));
 			if (existing) {
-				// 这个名字已经有一台 Agent：只有当初是这个人注册的（他名下有过这个名字的凭据），才算重新注册。
+				// 这个项目里这个名字已经有一台 Agent：只有当初是这个人注册的（他名下有过这个名字的凭据），才算重新注册。
 				const [mine] = await tx
 					.select({ id: agentCredentials.id })
 					.from(agentCredentials)

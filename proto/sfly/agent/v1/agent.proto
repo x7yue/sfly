@@ -44,7 +44,7 @@ message ServerMessage {
 
 // 连接建立后 Agent 发送的第一条消息。
 message Hello {
-  // Agent 名称，全局唯一。
+  // Agent 名称，在项目内唯一（项目从凭据来，以旧方式连接的是默认项目）。
   string name = 1;
   // 可选的共享注册令牌。
   string token = 2;

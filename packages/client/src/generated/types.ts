@@ -247,17 +247,10 @@ export interface AgentView {
 	/** 本次连接还没有安装过节点包时为 null。 */
 	install: InstallProgressView | null;
 	dev_packages: DevPackageView[];
-	/** 按派发顺序排列；只列读者项目里的，占用的槽位数是它的长度加上 `other_project_running`。 */
+	/** 占着槽位的任务，按派发顺序排列；占用的槽位数就是它的长度。 */
 	running_tasks: RunningTaskView[];
 	/** 在等这台 Agent 的任务，按排队顺序（也是派发顺序）。 */
 	queued_tasks: QueuedTaskView[];
-	/**
-	 * 别的项目的运行占着这台 Agent 的槽位数（#500）：`running_tasks` 只列读者项目里的，占用的槽位数是两者之和。
-	 * 不给别的项目的场景、运行、节点、任务。派发只用场景所在项目的 Agent，正常情况下是 0。
-	 */
-	other_project_running: number;
-	/** 别的项目的运行在等这台 Agent 的任务数（`queued_tasks` 只列读者项目里的）。 */
-	other_project_queued: number;
 	/**
 	 * Agent 版本与控制面版本（列表响应的 control_plane_version）不一致：控制面不给它派新任务（ADR 0014），
 	 * 它手上的任务照常跑完。按最近一次连接上报的版本判断。
@@ -2204,10 +2197,8 @@ export interface QueueWaitView {
 	expires_at: Timestamp | null;
 	/** Agent 的槽位总数；Agent 已停用或不在线时为 null。 */
 	slots: number | null;
-	/** slots_full：占着槽位的任务，按派发顺序；其余状态为空数组。只列读这个运行的人所在项目里的任务。 */
+	/** slots_full：占着槽位的任务，按派发顺序；其余状态为空数组（Agent 按项目 + 名字认，它的任务都在这个项目里，#502）。 */
 	holders: SlotHolderView[];
-	/** slots_full：同一台 Agent 上别的项目的任务占着多少个槽位（只有个数，不给场景、运行和节点）；其余状态为 0。 */
-	other_project_holders: number;
 }
 
 /**
@@ -2655,7 +2646,8 @@ export interface RunNotificationSettings {
 
 /**
  * 运行通知的状态（GLOSSARY「运行通知」）：队列里的消息是排队中、已送达、失败、已丢弃（机器人被删除）；
- * 运行结束时机器人已不存在的，没有进队列，是未发送。只有场景设置里选了机器人、而且满足触发条件的运行才有。
+ * 运行结束时机器人已不存在的，没有进队列，是未发送；会话触发的运行里机器人不在会话的勾选里、或会话的发起人此刻没有「运行」范围（#495），
+ * 同样没有进队列，是未发送。只有场景设置里选了机器人、而且满足触发条件的运行才有。
  */
 export interface RunNotificationState {
 	status: "queued" | "delivered" | "failed" | "discarded" | "not_sent";
@@ -3208,7 +3200,8 @@ export type SessionGrantItem = {
  * 写进勾选时核对：每一项都在会话的项目里（不在的和不存在一样，404 `not_found`，`details` 按类列出找不到的，不透露别的项目里
  * 有没有）；改的人此刻有对应的范围（勾场景要「编辑」，勾 Agent、机器人要「运行」，没有 403 `forbidden`）。
  * 按勾选收窄：会话令牌对场景的写（#495 第 1 部分）；会话令牌触发的运行只能用勾选了的 Agent（第 2 部分：派发到的和「Agent」类型的输入选的，
- * 触发时 403 `agent_not_granted`，派发前按触发时的快照再核对）。机器人的勾选先记下，入队判断在后续的任务里接上。
+ * 触发时 403 `agent_not_granted`，派发前按触发时的快照再核对）；会话触发的运行只往勾选了的机器人发消息（第 3 部分，
+ * 运行通知和 `ctx.notify` 入队时按会话此刻的勾选，没勾选的不入队、留说明）。
  */
 export interface SessionGrants {
 	scenarios: string[];

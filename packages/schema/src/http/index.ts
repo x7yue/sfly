@@ -1,5 +1,6 @@
 import { authApi, usersApi } from "./accounts.js";
 import { actionsApi } from "./actions.js";
+import { adminApi } from "./admin.js";
 import { agentBinariesApi } from "./agent-binaries.js";
 import { agentsApi, devAgentsApi } from "./agents.js";
 import { clientPackageApi } from "./client-package.js";
@@ -11,7 +12,7 @@ import { metricsApi } from "./metrics.js";
 import { orchestrationsApi } from "./orchestrations.js";
 import { packagesApi } from "./packages.js";
 import { presetsApi } from "./presets.js";
-import { projectWorkbenchApi } from "./projects.js";
+import { projectsApi, projectWorkbenchApi } from "./projects.js";
 import { runFocusApi } from "./run-focus.js";
 import { runListApi } from "./run-list.js";
 import { runSummaryApi } from "./run-summary.js";
@@ -24,6 +25,7 @@ import { tokensApi } from "./tokens.js";
 
 export * from "./accounts.js";
 export * from "./actions.js";
+export * from "./admin.js";
 export * from "./agent-binaries.js";
 export * from "./agents.js";
 export * from "./client-package.js";
@@ -50,6 +52,7 @@ export * from "./tokens.js";
 
 export const httpApis = {
 	actions: actionsApi,
+	admin: adminApi,
 	agentBinaries: agentBinariesApi,
 	agents: agentsApi,
 	artifacts: artifactsApi,
@@ -64,7 +67,7 @@ export const httpApis = {
 	orchestrations: orchestrationsApi,
 	packages: packagesApi,
 	presets: presetsApi,
-	projects: projectWorkbenchApi,
+	projects: { ...projectsApi, ...projectWorkbenchApi },
 	runs: { ...runListApi, ...runFocusApi, ...runSummaryApi, ...runsApi },
 	sdk: sdkApi,
 	secrets: secretsApi,
