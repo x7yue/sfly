@@ -1,6 +1,7 @@
 import { annotationBoxes, type LayoutDocument, NODE_SIZE } from "@sfly/orchestration";
 import type { Annotation } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
+import { partsText } from "#/lib/untrusted-text";
 import {
 	annotationDrop,
 	cardCenter,
@@ -8,6 +9,12 @@ import {
 	dropHint,
 	hasDropEffect,
 } from "./annotation-drop";
+
+/** 提示的原文（各段拼起来）。 */
+const hintText = (drop: Parameters<typeof dropHint>[0]) => {
+	const parts = dropHint(drop);
+	return parts === null ? null : partsText(parts);
+};
 
 // 拖动节点进出注释框：松手时卡片中心落在哪个框里（取最里面的）就加入它；按住 Alt 拖动是从原来的框里拖出。
 
@@ -55,7 +62,9 @@ describe("拖动节点进出注释框", () => {
 		const result = drop(["d"], { x: 100, y: 10 });
 		expect(result.join).toEqual({ id: "prep", title: "准备", nodes: ["d"] });
 		expect(result.leave).toEqual([]);
-		expect(dropHint(result)).toBe("松手加入「准备」");
+		expect(hintText(result)).toBe("松手加入「准备」");
+		// 注释框的标题是单独的一段（显示时在它自己的边界上处理）。
+		expect(dropHint(result)).toEqual(["松手", "加入", "「", { untrusted: "准备" }, "」"]);
 	});
 
 	it("中心没进框（只压住框的边）不加入", () => {
@@ -63,7 +72,7 @@ describe("拖动节点进出注释框", () => {
 		if (!prep) throw new Error("没有画出「准备」");
 		const result = drop(["d"], { x: prep.x + prep.w - NODE_SIZE.width / 2 + 10, y: 0 });
 		expect(hasDropEffect(result)).toBe(false);
-		expect(dropHint(result)).toBeNull();
+		expect(hintText(result)).toBeNull();
 	});
 
 	it("几个框叠着时加入最里面的那个", () => {
@@ -90,12 +99,12 @@ describe("拖动节点进出注释框", () => {
 		const out = drop(["a"], { x: 900, y: 900 }, true);
 		expect(out.join).toBeNull();
 		expect(out.leave).toEqual([{ id: "prep", title: "准备", emptied: false }]);
-		expect(dropHint(out)).toBe("松手移出「准备」");
+		expect(hintText(out)).toBe("松手移出「准备」");
 
 		const moved = drop(["a"], { x: 10, y: 410 }, true);
 		expect(moved.leave).toEqual([{ id: "prep", title: "准备", emptied: false }]);
 		expect(moved.join).toEqual({ id: "detail", title: "细节", nodes: ["a"] });
-		expect(dropHint(moved)).toBe("松手移出「准备」，加入「细节」");
+		expect(hintText(moved)).toBe("松手移出「准备」，加入「细节」");
 	});
 
 	it("按住 Alt 拖回原来的框里（框现在只框着没被拖动的 b）：留在里面，不移出也不重复加入", () => {
@@ -112,7 +121,7 @@ describe("拖动节点进出注释框", () => {
 			{ id: "tail", title: "收尾", emptied: false },
 			{ id: "detail", title: "细节", emptied: true },
 		]);
-		expect(dropHint(result)).toBe("松手移出「收尾」「细节」；「细节」没有别的成员，会一起删除");
+		expect(hintText(result)).toBe("松手移出「收尾」「细节」；「细节」没有别的成员，会一起删除");
 	});
 
 	it("在嵌着的小框里挪动：小框还有别的成员时按画出来的样子算，不会落进外面的大框", () => {

@@ -375,7 +375,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"editor/inspector/ReferencePicker.tsx": { wrapped: ["value", "value"] },
 			"editor/inspector/ZoomEditor.tsx": { wrapped: ["name"] },
 			"feishu-bots/dialogs.tsx": { wrapped: ["reference.input"] },
-			"versions/DocumentDiffView.tsx": { wrapped: ["text", "tail", "tail"] },
+			"versions/DocumentDiffView.tsx": { wrapped: ["formatParts(v)", "tail", "tail"] },
 		},
 	},
 	{
@@ -434,7 +434,10 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 				truncate: 2,
 			},
 			"scenarios/dialogs.tsx": { wrapped: ["scenario.name", "scenario.name"] },
-			"versions/DocumentDiffView.tsx": { wrapped: ["a.title", "a.title", "a.title"] },
+			"versions/DocumentDiffView.tsx": {
+				wrapped: ["a.title", "a.title", "a.title", "v", "formatParts(v)"],
+			},
+			"versions/VersionHistory.tsx": { wrapped: ["name", "name", "name"] },
 		},
 	},
 ];
@@ -481,6 +484,26 @@ function sitesIn(source: string): { wrapped: string[]; truncate: number } {
 	}
 	for (const m of source.matchAll(/untrustedPlain\(/g)) {
 		wrapped.push(squash(balanced(source, m.index + m[0].length, "(", ")")));
+	}
+	// 拼着别人写的名字的一句话（`<UntrustedParts parts={…} />`，名字在自己的边界上处理），记 `parts`。
+	for (const m of source.matchAll(/<UntrustedParts\b/g)) {
+		const end = source.indexOf("/>", m.index + m[0].length);
+		const tag = source.slice(m.index + m[0].length, end);
+		const prop = /\bparts=\{/.exec(tag);
+		if (prop)
+			wrapped.push(
+				squash(balanced(source, m.index + m[0].length + prop.index + prop[0].length, "{", "}")),
+			);
+	}
+	// 页头的标题是别人写的（`<PageHeader untrustedTitle title={…}>`），记 `title`。
+	for (const m of source.matchAll(/<PageHeader\b/g)) {
+		const end = source.indexOf(">", m.index + m[0].length);
+		const tag = source.slice(m.index + m[0].length, end);
+		const prop = /\btitle=\{/.exec(tag);
+		if (/\buntrustedTitle\b/.test(tag) && prop)
+			wrapped.push(
+				squash(balanced(source, m.index + m[0].length + prop.index + prop[0].length, "{", "}")),
+			);
 	}
 	const truncate = [...source.matchAll(/<Truncate\b[^>]*?\buntrusted\b/gs)].length;
 	return { wrapped, truncate };
