@@ -1,4 +1,4 @@
-// 命令行的项目（#499 验收「命令行 SFLY_PROJECT」）：真实控制面和数据库，真实的 sfly 命令。用户是 default 和 alpha 的成员，
+// 命令行的项目（#499 验收「命令行 --project、SFLY_PROJECT」）：真实控制面和数据库，真实的 sfly 命令。用户是 default 和 alpha 的成员，
 // 两个项目各有一个场景：`sfly project list` 列出两个项目和角色；`SFLY_PROJECT` 选项目，`scenario list` 只看到那个项目的；
 // 凭据文件里记下的项目（`sfly login` 写的、`sfly project use` 换的）在没有 `SFLY_PROJECT` 时生效，`SFLY_PROJECT` 优先。
 import { writeFile } from "node:fs/promises";
@@ -59,6 +59,16 @@ describe("命令行用哪个项目", () => {
 		const text = await run(["project", "list"]);
 		expect(text.stdout).toMatch(/^\*\s+default/m);
 		expect(text.stdout).toContain("只读");
+	});
+
+	it("--project 选项目，优先于 SFLY_PROJECT", async () => {
+		const result = await run(["scenario", "list", "--json", "--project", "alpha"], {
+			SFLY_PROJECT: "default",
+		});
+		expect(result.code, result.stderr).toBe(0);
+		expect((JSON.parse(result.stdout) as { name: string }[]).map((s) => s.name)).toEqual([
+			"alpha 的场景",
+		]);
 	});
 
 	it("SFLY_PROJECT 选项目：场景列表只有那个项目的；不设时是 default", async () => {

@@ -1,4 +1,5 @@
-"""命令用哪个项目（#499）：`SFLY_PROJECT` > 登录时记下的 > `default`；`sfly login` 记下一个项目，
+"""命令用哪个项目（#499）：`--project` > `SFLY_PROJECT` > 登录时记下的 > `default`；
+`sfly login` 记下一个项目，
 `sfly project list` 列出我能进的项目、标出现在用的，`sfly project use` 换掉记下的。
 
 假控制面（http.server）回答换令牌、吊销、`GET /projects` 和 `GET /projects/<项目>/secrets`
@@ -191,6 +192,23 @@ class TestWhichProject:
         monkeypatch.setenv("SFLY_PROJECT", "beta")
         assert run(capsys, monkeypatch, "secret", "list")[0] == 0
         assert server.secrets_paths() == ["/projects/alpha/secrets", "/projects/beta/secrets"]
+
+    def test_the_project_option_beats_everything_else(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        self.save(server, "alpha")
+        monkeypatch.setenv("SFLY_PROJECT", "beta")
+        client = Client.from_options(None, project="gamma")
+        assert (client.project, client.project_source) == ("gamma", "option")
+        assert run(capsys, monkeypatch, "secret", "list", "--project", "gamma")[0] == 0
+        assert server.secrets_paths() == ["/projects/gamma/secrets"]
+        server.projects = [project("gamma")]
+        code, out, _ = run(capsys, monkeypatch, "project", "list", "--project", "gamma")
+        assert code == 0 and "命令行的 --project" in out
 
     def test_a_file_without_project_still_loads_and_saving_none_writes_no_key(
         self, server: FakeServer, home: Path

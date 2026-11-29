@@ -4,7 +4,7 @@
   标出命令现在用的是哪一个；
 - `sfly project use <项目>`：换掉登录时记下的项目（只改本机凭据文件里这台控制面的那一条）。
 
-命令用哪个项目：`SFLY_PROJECT` > 登录时记下的 > `default`（`Client.from_options`）。
+命令用哪个项目：`--project` > `SFLY_PROJECT` > 登录时记下的 > `default`（`Client.from_options`）。
 `sfly login` 登录时记下一个项目（`choose_at_login`）：上次记的还能进就留着它，只能进一个就是它，
 几个时在终端里问，不在终端里（脚本）时取 `default`（能进的话）或第一个。
 """
@@ -25,7 +25,12 @@ from sfly.cli.session import Session, command, common_options
 
 ROLE_LABELS = {"read_only": "只读", "editor": "编辑者", "project_admin": "项目管理员"}
 NO_PROJECT = "你还没有加入任何项目：请平台管理员或项目管理员把你加进项目"
-_SOURCES = {"env": f"环境变量 {PROJECT_ENV}", "login": "登录时记下的", "default": "默认"}
+_SOURCES = {
+    "option": "命令行的 --project",
+    "env": f"环境变量 {PROJECT_ENV}",
+    "login": "登录时记下的",
+    "default": "默认",
+}
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -53,7 +58,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         description="把 <项目> 记进本机凭据文件里这台控制面的那一条，之后的命令默认用它"
         "（SFLY_PROJECT 设了时仍以它为准）。项目要在 sfly project list 里；要先 sfly login。",
     )
-    using.add_argument("project", metavar="项目", help="项目标识（sfly project list 的第一列）")
+    # 不叫 project：平台命令的公共选项 --project 也落在 args.project 上。
+    using.add_argument("target", metavar="项目", help="项目标识（sfly project list 的第一列）")
     using.set_defaults(func=command(_use))
 
 
@@ -100,20 +106,20 @@ def _use(session: Session, args: argparse.Namespace) -> None:
             next="sfly login",
         )
     ids = [p["id"] for p in _projects(client)]
-    if args.project not in ids:
+    if args.target not in ids:
         known = "、".join(ids) if ids else "（没有）"
         raise CliError(
             "project_not_found",
-            f"你不能进项目 {printable(args.project)}：你能进的是 {known}",
+            f"你不能进项目 {printable(args.target)}：你能进的是 {known}",
             next="sfly project list",
         )
-    credentials.save(client.server, dataclasses.replace(stored, project=args.project))
+    credentials.save(client.server, dataclasses.replace(stored, project=args.target))
     note = None
     if client.project_source == "env":
-        note = f"环境变量 {PROJECT_ENV}={client.project} 仍然优先：去掉它之后才用 {args.project}"
+        note = f"环境变量 {PROJECT_ENV}={client.project} 仍然优先：去掉它之后才用 {args.target}"
     session.out.emit(
-        {"project": args.project},
-        f"之后的命令默认用项目 {args.project}",
+        {"project": args.target},
+        f"之后的命令默认用项目 {args.target}",
         note=note,
     )
 
