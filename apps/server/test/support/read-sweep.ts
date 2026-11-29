@@ -1,6 +1,7 @@
-// 按契约遍历只读接口（#464、#503）：契约里每个声明为只读的 GET 接口读一遍、每个 SSE 接口连一次，响应交给调用方检查。
+// 按契约遍历只读接口（#464、#503）：契约里每个声明为只读的 GET 接口读一遍、每个 SSE 接口连一次、每个非 GET 的只读接口调一次，
+// 响应（包括拒绝的）交给调用方检查。
 // 不自己维护清单：新增的接口自动在里面；路径参数没见过的组合直接报错，要在 {@link fillPath} 里补上取值。
-import { httpContract } from "@sfly/schema";
+import { httpContract, NON_GET_READS } from "@sfly/schema";
 import { expect } from "vitest";
 import { eventually } from "./eventually.js";
 import { SseClient } from "./sse-client.js";
@@ -51,15 +52,18 @@ export const fillPath = (path: string, ids: SweepIds) =>
 		return found;
 	});
 
+/** 检查一个出口的响应：`what` 是哪个接口，`text` 是响应的全文（流是收到的全部消息），`status` 是状态码。 */
+export type SweepCheck = (what: string, text: string, status: number) => void;
+
 /**
- * 按契约声明的 effect 遍历（#464）：GET 一定是只读；非 GET 的只读接口（登记在 NON_GET_READS）要请求体，不在这里。
- * 每个 GET 接口（SSE 除外）读一遍，响应交给 `check`（`what`、响应文本）。`headers` 给了就用它当凭据（不给是测试控制面默认的凭据）。
- * 返回读到 200 的个数（读不到的是路径随便填的、没有权限的，只验证没有泄露）。
+ * 按契约声明的 effect 遍历（#464）：GET 一定是只读；非 GET 的只读接口（登记在 NON_GET_READS）要请求体，见 {@link sweepNonGetReads}。
+ * 每个 GET 接口（SSE 除外）读一遍，响应交给 `check`（拒绝的响应也查）。`headers` 给了就用它当凭据（不给是测试控制面默认的凭据）。
+ * 返回读到 200 的个数（读不到的是路径随便填的、没有权限的）。
  */
 export async function sweepReads(
 	cp: TestControlPlane,
 	ids: SweepIds,
-	check: (what: string, text: string) => void,
+	check: SweepCheck,
 	headers?: Record<string, string>,
 ): Promise<number> {
 	const reads = httpContract.filter(
@@ -71,20 +75,51 @@ export async function sweepReads(
 	for (const def of reads) {
 		const path = fillPath(def.path, ids);
 		const res = await cp.fetch(path, headers ? { headers } : undefined);
-		check(`GET ${path}`, await res.text());
+		check(`GET ${path}`, await res.text(), res.status);
 		if (res.status === 200) read += 1;
 	}
 	return read;
 }
 
 /**
- * 契约里的每个 SSE 接口各连一次：连上之后收到的消息交给 `check`（`what`、消息的全部文本）。
- * 路径随便填、没有权限的接口不是 200（不是 SSE），这里只看连上的；那些响应在 {@link sweepReads} 里查过。返回连上了几个。
+ * 契约里方法不是 GET 的只读接口（NON_GET_READS，例如检查场景文档）各调一遍：请求体由 `bodies` 按「方法 路径模板」给出，表里新登记的
+ * 接口在这里没有请求体时直接报错（要补上）。响应交给 `check`。返回 200 的个数。
+ */
+export async function sweepNonGetReads(
+	cp: TestControlPlane,
+	ids: SweepIds,
+	bodies: Record<string, unknown>,
+	check: SweepCheck,
+	headers?: Record<string, string>,
+): Promise<number> {
+	const reads = httpContract.filter((def) => def.effect === "read" && def.method !== "GET");
+	expect(reads.map((def) => `${def.method} ${def.path}`).sort()).toEqual(
+		Object.keys(NON_GET_READS).sort(),
+	);
+	let read = 0;
+	for (const def of reads) {
+		const key = `${def.method} ${def.path}`;
+		if (!(key in bodies)) throw new Error(`${key} 没有请求体：在调用 sweepNonGetReads 的地方补上`);
+		const path = fillPath(def.path, ids);
+		const res = await cp.fetch(path, {
+			method: def.method,
+			headers: { "content-type": "application/json", ...headers },
+			body: JSON.stringify(bodies[key]),
+		});
+		check(`${def.method} ${path}`, await res.text(), res.status);
+		if (res.status === 200) read += 1;
+	}
+	return read;
+}
+
+/**
+ * 契约里的每个 SSE 接口各连一次：连上之后收到的消息交给 `check`；没连上（不是 200 的 SSE：路径随便填的、没有权限的）的响应全文
+ * 同样交给 `check`，不跳过。连不上（网络错误）照常抛出。返回连上了几个。
  */
 export async function sweepStreams(
 	cp: TestControlPlane,
 	ids: SweepIds,
-	check: (what: string, text: string) => void,
+	check: SweepCheck,
 	options: {
 		waitFor?: (path: string) => string | undefined;
 		headers?: Record<string, string>;
@@ -98,8 +133,12 @@ export async function sweepStreams(
 	let opened = 0;
 	for (const def of streams) {
 		const path = fillPath(def.path, ids);
-		const sse = await SseClient.open(cp, path, options.headers).catch(() => undefined);
-		if (!sse) continue;
+		const result = await SseClient.tryOpen(cp, path, options.headers);
+		if (!("stream" in result)) {
+			check(`SSE ${path}`, result.text, result.status);
+			continue;
+		}
+		const sse = result.stream;
 		opened += 1;
 		try {
 			// 每条流连上时先发一条控制面时间，运行和任务的流接着发当前状态。
@@ -110,7 +149,7 @@ export async function sweepStreams(
 			if (marker) {
 				await eventually(() => expect(JSON.stringify(sse.received)).toContain(marker));
 			}
-			check(`SSE ${path}`, JSON.stringify(sse.received));
+			check(`SSE ${path}`, JSON.stringify(sse.received), 200);
 		} finally {
 			sse.close();
 		}

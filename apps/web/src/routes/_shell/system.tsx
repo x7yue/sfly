@@ -1,12 +1,14 @@
 import { adminApi, type SecretMigrationView } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { LockKeyholeIcon } from "lucide-react";
 import { DataTable, dataColumns } from "#/components/data-table";
-import { QueryView } from "#/components/feedback/states";
+import { EmptyState, QueryView } from "#/components/feedback/states";
 import { Page, PageHeader, Panel, SectionHeading } from "#/components/page";
 import { apiQuery } from "#/lib/api";
 import { PAGE } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
+import { useIdentity } from "#/lib/identity";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { runMonitorLink } from "#/monitor/run-link";
 
@@ -19,17 +21,38 @@ export const Route = createFileRoute("/_shell/system")({
 const REFRESH_MS = 10_000;
 
 /**
- * 账号菜单里的「系统信息」页（只给平台管理员，接口同样只认平台管理员的登录）：整个部署的状态，不属于任何项目。
+ * 账号菜单里的「系统信息」页（只给平台管理员：别人直接打开地址只看到「没有权限」、不请求接口；接口同样只认平台管理员的登录）：整个部署的状态，不属于任何项目。
  * 现在只有一块：之前的运行改成写入时打码的进度（#503，后台迁移，`GET /admin/secret-migration`）。
  */
 function SystemInfoPage() {
+	const identity = useIdentity();
+	// 和账号菜单里的入口同一个判断：不是平台管理员（或还不知道是谁）时不渲染进度、不请求接口（接口同样只认平台管理员）。
+	const admin = identity.status === "user" && identity.user.is_platform_admin;
+	return (
+		<Page>
+			<PageHeader title={PAGE.system} description="整个部署的状态，只有平台管理员能看" />
+			{admin ? (
+				<MigrationSection />
+			) : identity.status === "unknown" ? null : (
+				<Panel>
+					<EmptyState
+						icon={<LockKeyholeIcon />}
+						title="没有权限"
+						description="系统信息只有平台管理员能看。需要的话请平台管理员查看。"
+					/>
+				</Panel>
+			)}
+		</Page>
+	);
+}
+
+function MigrationSection() {
 	const progress = useQuery({
 		...apiQuery(adminApi.secretMigration),
 		refetchInterval: REFRESH_MS,
 	});
 	return (
-		<Page>
-			<PageHeader title={PAGE.system} description="整个部署的状态，只有平台管理员能看" />
+		<>
 			<SectionHeading level={2}>历史运行的 secret 值改成写入时打码</SectionHeading>
 			<p className="m-0 mb-4 text-sm text-fg-2">
 				升级之前的运行在库里和日志文件里留着 secret
@@ -45,7 +68,7 @@ function SystemInfoPage() {
 					{(data) => <MigrationProgress data={data} />}
 				</QueryView>
 			</Panel>
-		</Page>
+		</>
 	);
 }
 

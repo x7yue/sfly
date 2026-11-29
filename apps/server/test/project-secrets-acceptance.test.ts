@@ -1,12 +1,15 @@
-// #503 验收第 2、3 条：设一个特殊的密钥值，经预设、场景版本的默认值引用、触发请求引用它跑完运行（节点把它写进日志、进度、动作、
-// 输出和错误）；再放一个飞书机器人（Webhook 地址也是特殊值）和一个迁移过的历史运行（参数是第三个特殊值）。
-// - 第 2 条：契约里每个只读的 GET 接口和每个 SSE 接口（按路由清单生成，`support/read-sweep.ts`），用每一种凭据各读一遍，
-//   响应里都没有这几个值；
-// - 第 3 条：对整个库（每张表的每一行）和数据目录里的日志文件做一次全文搜索，找不到这几个值。
+// #503 验收第 1、2、3 条：设一个特殊的密钥值，经预设、场景版本的默认值引用、触发请求引用它跑完运行（节点把它写进日志、进度、动作、
+// 输出和错误）；再放一个飞书机器人（Webhook 地址也是特殊值）、一个迁移过的历史运行（参数是第三个特殊值），另一个项目里放一个密钥。
+// - 第 1 条：每个项目列密钥只列出自己的，看不到另一个项目的名字；
+// - 第 2 条：契约里每个只读的 GET 接口、每个非 GET 的只读接口（NON_GET_READS）、每个 SSE 接口（按路由清单生成，`support/read-sweep.ts`），
+//   对四个运行（默认值、预设、请求引用、历史运行）各定位一遍，用每一种凭据各读一遍：响应里（包括拒绝的响应）都没有这几个值；
+//   平台管理员读到了真实内容（掩码），流里等到了节点写的内容；
+// - 第 3 条：对整个库（每张表的每一行；bytea 列按字节）和数据目录里的日志文件做一次全文搜索，找不到这几个值。
 // 值都是明显的假值。
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { SECRET_MASK } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
@@ -17,7 +20,7 @@ import { type FakeFeishu, startFakeFeishu } from "./support/fake-feishu.js";
 import { LegacyRunsApi } from "./support/legacy-run.js";
 import { publishPackage } from "./support/package-archive.js";
 import { createPresetOk } from "./support/presets.js";
-import { type SweepIds, sweepReads, sweepStreams } from "./support/read-sweep.js";
+import { type SweepIds, sweepNonGetReads, sweepReads, sweepStreams } from "./support/read-sweep.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 /** 项目密钥的值。 */
@@ -26,7 +29,11 @@ const VALUE = "fake-acceptance-secret-4f2b9d";
 const HOOK = "fake-acceptance-hook-71c3a8";
 /** 历史运行（#505 之前的样子）的 secret 参数的值。 */
 const LEGACY = "fake-acceptance-legacy-a90e55";
-const RAW = [VALUE, HOOK, LEGACY];
+/** 另一个项目（beta）里的密钥的值。 */
+const BETA = "fake-acceptance-beta-6d18c0";
+const RAW = [VALUE, HOOK, LEGACY, BETA];
+/** 旧式 Agent 共享令牌（`SFLY_AGENT_TOKEN`）：带它的 HTTP 请求和不带凭据的一样处理。 */
+const SHARED = "fake-acceptance-shared-agent-token";
 const T0 = Date.UTC(2026, 0, 1);
 
 /** 入口参数 token 是 secret，默认值引用项目密钥 `ref`（不给就没有默认值）；节点 a 原样拿到它。 */
@@ -52,15 +59,20 @@ const scenario = (ref?: string) => ({
 	packages: { stub: "1.0.0" },
 });
 
-describe("#503 验收：任何接口、任何凭据都读不到原值；库里和日志文件里没有原值", () => {
+describe("#503 验收：另一个项目看不到密钥名；任何接口、任何凭据都读不到原值；库里和日志文件里没有原值", () => {
 	let cp: TestControlPlane;
 	let api: ApiClient;
 	let agent: FakeAgent;
 	let feishu: FakeFeishu;
 	let accounts: TestAccounts;
-	let ids: SweepIds;
+	/** 四个运行各一组路径参数：默认值引用、预设引用、请求引用触发的，和迁移过的历史运行。 */
+	let idSets: Array<[string, SweepIds]>;
+	/** 非 GET 的只读接口的请求体（检查场景文档、检查局部编辑），按场景。 */
+	const bodies = new Map<string, Record<string, unknown>>();
 	/** 每一种凭据的请求头；`undefined` 是测试控制面默认的凭据（平台管理员的个人令牌）。 */
 	let credentials: Array<[string, Record<string, string> | undefined]>;
+	let ownerToken: Record<string, string>;
+	let betaOwnerToken: Record<string, string>;
 
 	/** 跑完一个运行：节点拿到 `expected`，把它写进日志、进度、动作、输出。返回运行和任务 ID。 */
 	async function runToEnd(start: () => Promise<string>, expected: string) {
@@ -83,12 +95,16 @@ describe("#503 验收：任何接口、任何凭据都读不到原值；库里�
 	}
 
 	beforeAll(async () => {
-		cp = await startTestControlPlane();
+		cp = await startTestControlPlane({ agentToken: SHARED });
 		api = new ApiClient(cp);
 		accounts = new TestAccounts(cp.database.url);
 		feishu = await startFakeFeishu();
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["v"] });
-		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a" }, { clock: cp.clock });
+		agent = await FakeAgent.connect(
+			cp.grpcUrl,
+			{ name: "agent-a", token: SHARED },
+			{ clock: cp.clock },
+		);
 		await api.setSecret("db-password", VALUE);
 		await api.createFeishuBot("ops", feishu.webhookUrl(HOOK));
 
@@ -99,12 +115,12 @@ describe("#503 验收：任何接口、任何凭据都读不到原值；库里�
 			params: [{ name: "token", secret_ref: "db-password" }],
 		});
 		const byDefault = await runToEnd(() => api.triggerOk(id), VALUE);
-		await runToEnd(async () => {
+		const byPreset = await runToEnd(async () => {
 			const res = await api.post(`/orchestrations/${id}/runs`, { preset: preset.id });
 			expect(res.status, await res.clone().text()).toBe(201);
 			return ((await res.json()) as { id: string }).id;
 		}, VALUE);
-		await runToEnd(async () => {
+		const byRef = await runToEnd(async () => {
 			const res = await api.post(`/orchestrations/${id}/runs`, {
 				secret_refs: { token: "db-password" },
 			});
@@ -115,7 +131,7 @@ describe("#503 验收：任何接口、任何凭据都读不到原值；库里�
 		// 历史运行：#505 之前的样子（参数、输出里是原值），跑完之后由后台迁移改成写入时打码。
 		const legacy = new LegacyRunsApi(cp);
 		const old = await legacy.orchestrationWith(scenario(), "历史场景");
-		await runToEnd(() => legacy.triggerOk(old, { token: LEGACY }), LEGACY);
+		const history = await runToEnd(() => legacy.triggerOk(old, { token: LEGACY }), LEGACY);
 		await cp.current.historyRuns.sweep();
 
 		const admin = await accounts.user("acceptance_admin", { admin: true });
@@ -126,21 +142,51 @@ describe("#503 验收：任何接口、任何凭据都读不到原值；库里�
 		const editor = await accounts.user("acceptance_editor");
 		await accounts.member("default", editor, "editor");
 		const sessionId = await accounts.session(editor, "default");
-		ids = {
-			scenario: id,
-			run: byDefault.runId,
-			task: byDefault.taskId,
+		const set = (scenarioId: string, run: { runId: string; taskId: string }): SweepIds => ({
+			scenario: scenarioId,
+			run: run.runId,
+			task: run.taskId,
 			session: sessionId,
 			preset: preset.id,
-		};
+		});
+		idSets = [
+			["默认值引用的运行", set(id, byDefault)],
+			["预设引用的运行", set(id, byPreset)],
+			["请求引用的运行", set(id, byRef)],
+			["迁移过的历史运行", set(old, history)],
+		];
+		for (const scenarioId of [id, old]) {
+			const head = await api.getJson<{ number: number; document: unknown }>(
+				`/orchestrations/${scenarioId}/head`,
+			);
+			bodies.set(scenarioId, {
+				"POST /orchestrations/:id/check": { document: head.document, base_version: head.number },
+				"POST /orchestrations/:id/edits/check": {
+					base_version: head.number,
+					operations: [{ op: "set", node: "a", field: "timeout", value: 30 }],
+				},
+			});
+		}
+
+		// 另一个项目 beta：它的项目管理员只是 beta 的成员；beta 里有自己的密钥。
+		await accounts.project("beta");
+		const betaOwner = await accounts.user("acceptance_beta_owner");
+		await accounts.member("beta", betaOwner, "project_admin");
+		await api.setSecret("beta-only", BETA, "beta");
+		betaOwnerToken = bearer(await accounts.personalToken(betaOwner));
+		ownerToken = bearer(await accounts.personalToken(owner));
+
 		credentials = [
 			["平台管理员的个人令牌", undefined],
 			["平台管理员的登录", loginCookie(await accounts.login(admin))],
-			["项目管理员的个人令牌", bearer(await accounts.personalToken(owner))],
+			["项目管理员的个人令牌", ownerToken],
+			["项目令牌", bearer(await accounts.projectToken("default"))],
+			["另一个项目的项目管理员的个人令牌", betaOwnerToken],
 			["只读成员的个人令牌", bearer(await accounts.personalToken(reader))],
 			["会话令牌", bearer(await accounts.sessionTokenIn(sessionId, editor, "default"))],
 			["任务凭据", bearer(await accounts.taskCredential("default", byDefault.taskId))],
 			["Agent 凭据", bearer(await accounts.agentCredential("default", "agent-a"))],
+			["Agent 共享令牌", bearer(SHARED)],
 			["没有凭据", {}],
 		];
 	}, 120_000);
@@ -155,24 +201,75 @@ describe("#503 验收：任何接口、任何凭据都读不到原值；库里�
 		for (const raw of RAW) expect(text, `${who} ${what}：不能出现 ${raw}`).not.toContain(raw);
 	};
 
-	it("第 2 条：契约里每个只读的 GET 接口和 SSE 接口，用每一种凭据各读一遍，响应里都没有原值", async () => {
-		const counts: Record<string, number> = {};
-		for (const [who, headers] of credentials) {
-			// 没有凭据时 cp.fetch 会自己带上默认的凭据：显式写一个不认识的 Cookie 头盖住它。
-			const sent = headers && Object.keys(headers).length === 0 ? { cookie: "none=1" } : headers;
-			counts[who] = await sweepReads(cp, ids, noRaw(who), sent);
-			await sweepStreams(cp, ids, noRaw(who), { headers: sent });
-		}
-		// 大部分接口平台管理员读得到（读不到的是路径随便填的）；只读成员也读得到运行、日志、动作这些。
-		expect(counts["平台管理员的个人令牌"]).toBeGreaterThan(20);
-		expect(counts["平台管理员的登录"]).toBeGreaterThan(20);
-		expect(counts["只读成员的个人令牌"]).toBeGreaterThan(10);
-	}, 120_000);
+	it("第 1 条：列密钥只列出这个项目的，看不到另一个项目的名字；另一个项目的成员列不了这个项目的", async () => {
+		const names = async (project: string, headers?: Record<string, string>) => {
+			const res = await cp.fetch(`/projects/${project}/secrets`, headers ? { headers } : undefined);
+			expect(res.status, await res.clone().text()).toBe(200);
+			return ((await res.json()) as { secrets: Array<{ name: string }> }).secrets.map(
+				(s) => s.name,
+			);
+		};
+		// 平台管理员两个项目都能列：各列各的。
+		expect(await names("default")).toEqual(["db-password"]);
+		expect(await names("beta")).toEqual(["beta-only"]);
+		// 各自的项目管理员：只列得到自己的项目，列另一个项目是 404。
+		expect(await names("beta", betaOwnerToken)).toEqual(["beta-only"]);
+		expect(await names("default", ownerToken)).toEqual(["db-password"]);
+		expect((await cp.fetch("/projects/default/secrets", { headers: betaOwnerToken })).status).toBe(
+			404,
+		);
+		expect((await cp.fetch("/projects/beta/secrets", { headers: ownerToken })).status).toBe(404);
+	});
 
-	it("第 3 条：对整个库和数据目录里的日志文件做一次全文搜索，找不到原值", async () => {
+	it("第 2 条：契约里每个只读接口（GET、非 GET、SSE），对四个运行各一遍，用每一种凭据各读一遍，响应里都没有原值", async () => {
+		const streams = (path: string) =>
+			path.endsWith("/logs/events")
+				? "token is ******"
+				: path.startsWith("/sessions/")
+					? undefined
+					: SECRET_MASK;
+		for (const [label, ids] of idSets) {
+			const counts: Record<string, number> = {};
+			/** 平台管理员读到的：接口 → 状态码和全文（下面检查真的读到了内容）。 */
+			const seen = new Map<string, { status: number; text: string }>();
+			for (const [who, headers] of credentials) {
+				// 没有凭据时 cp.fetch 会自己带上默认的凭据：显式写一个不认识的 Cookie 头盖住它。
+				const sent = headers && Object.keys(headers).length === 0 ? { cookie: "none=1" } : headers;
+				const check = (what: string, text: string, status: number) => {
+					noRaw(`${label} ${who}`)(what, text);
+					if (headers === undefined) seen.set(what, { status, text });
+				};
+				counts[who] = await sweepReads(cp, ids, check, sent);
+				counts[who] += await sweepNonGetReads(cp, ids, bodies.get(ids.scenario) ?? {}, check, sent);
+				const opened = await sweepStreams(cp, ids, check, { headers: sent, waitFor: streams });
+				// 平台管理员每条流都连得上（等到了节点写的内容）。
+				if (headers === undefined) expect(opened, `${label} 平台管理员连上的流`).toBe(5);
+			}
+			// 大部分接口平台管理员读得到（读不到的是路径随便填的）；只读成员也读得到运行、日志、动作这些。
+			expect(counts["平台管理员的个人令牌"], label).toBeGreaterThan(20);
+			expect(counts["平台管理员的登录"], label).toBeGreaterThan(20);
+			expect(counts["只读成员的个人令牌"], label).toBeGreaterThan(10);
+			// 真的读到了这个运行的内容：运行视图、任务的输入输出、日志、动作都是 200，原值的位置是掩码；两个检查接口都是 200。
+			for (const [what, marker] of [
+				[`GET /runs/${ids.run}`, SECRET_MASK],
+				[`GET /tasks/${ids.task}/io`, SECRET_MASK],
+				[`GET /tasks/${ids.task}/logs`, "token is ******"],
+				[`GET /tasks/${ids.task}/actions`, "login ******"],
+				[`POST /orchestrations/${ids.scenario}/check`, '"warnings"'],
+				[`POST /orchestrations/${ids.scenario}/edits/check`, '"warnings"'],
+			] as const) {
+				const got = seen.get(what);
+				expect(got?.status, `${label} ${what}：${got?.text}`).toBe(200);
+				expect(got?.text, `${label} ${what}`).toContain(marker);
+			}
+		}
+	}, 600_000);
+
+	it("第 3 条：对整个库（bytea 列按字节）和数据目录里的日志文件做一次全文搜索，找不到原值", async () => {
 		const sql = new pg.Client({ connectionString: cp.database.url });
 		await sql.connect();
 		const parts: string[] = [];
+		const bytes: Buffer[] = [];
 		try {
 			const tables = (
 				await sql.query<{ name: string }>(
@@ -181,10 +278,14 @@ describe("#503 验收：任何接口、任何凭据都读不到原值；库里�
 			).rows;
 			expect(tables.length).toBeGreaterThan(30);
 			for (const { name } of tables) {
-				// 整行转成文字（jsonb、数组、bytea 的十六进制都在里面）。
+				// 整行转成文字（jsonb、数组都在里面）。
 				const rows = (await sql.query<{ row: string }>(`select t::text as row from "${name}" t`))
 					.rows;
 				parts.push(...rows.map((r) => r.row));
+				// bytea 列在整行的文字里是十六进制，按原样的字节另外搜：明文的字节存进 bytea 列，文字里搜不到。
+				for (const row of (await sql.query(`select * from "${name}"`)).rows) {
+					for (const value of Object.values(row)) if (Buffer.isBuffer(value)) bytes.push(value);
+				}
 			}
 		} finally {
 			await sql.end();
@@ -204,5 +305,14 @@ describe("#503 验收：任何接口、任何凭据都读不到原值；库里�
 		expect(text).toContain("db-password");
 		expect(text).toContain("历史场景");
 		for (const raw of RAW) expect(text, `库里或日志文件里有 ${raw}`).not.toContain(raw);
+		// 搜了 bytea 列：项目密钥（两个项目各一个）和飞书机器人的 Webhook 地址都是密文。
+		expect(bytes.length).toBeGreaterThanOrEqual(3);
+		for (const raw of RAW) {
+			const needle = Buffer.from(raw, "utf8");
+			expect(
+				bytes.some((b) => b.includes(needle)),
+				`bytea 列里有 ${raw} 的字节`,
+			).toBe(false);
+		}
 	});
 });

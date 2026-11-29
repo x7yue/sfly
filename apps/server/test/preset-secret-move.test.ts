@@ -166,6 +166,24 @@ describe("升级时搬运行预设里的 secret 值", () => {
 		expect(await secretNames()).toEqual(before);
 	});
 
+	it("升级前能用的预设：搬完之后不用改，直接用它触发，节点拿到的值和升级前一样", async () => {
+		const id = await api.orchestrationWith(presetScenario(PARAMS), "压测");
+		const presetId = await oldPreset(id, "生产", { host: "a.example", token: TOKEN, pin: PIN }, [
+			"pin",
+		]);
+		await cp.restart();
+		const [view] = await listPresets(api, id);
+		expect(view?.problems).toEqual([]);
+		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a" });
+		const res = await triggerWithPreset(api, id, presetId, {});
+		expect(res.status, await res.clone().text()).toBe(201);
+		expect((await agent.nextAssign()).inputs).toMatchObject({
+			host: "a.example",
+			token: TOKEN,
+			pin: PIN,
+		});
+	});
+
 	it("做到一半退出：已经搬过的预设不再搬，没搬的接着搬；没有 secret 值的预设只写上空的引用", async () => {
 		const id = await api.orchestrationWith(presetScenario(PARAMS), "压测");
 		const moved = await oldPreset(id, "已搬", { host: "h" }, []);

@@ -59,7 +59,7 @@ test("有运行在等 Agent 交还：列出在等哪些 Agent、各挡住几个�
 	await expect(table.getByRole("row", { name: /lab-02/ })).toContainText("在线");
 });
 
-test("不是平台管理员：账号菜单里没有入口，直接打开页面看到没有权限", async ({
+test("不是平台管理员：账号菜单里没有入口，直接打开页面写明没有权限、不请求进度接口", async ({
 	page,
 	controlPlane,
 }) => {
@@ -69,6 +69,16 @@ test("不是平台管理员：账号菜单里没有入口，直接打开页面�
 	await expect(page.getByRole("menuitem", { name: "修改密码…" })).toBeVisible();
 	await expect(page.getByRole("menuitem", { name: "系统信息" })).toHaveCount(0);
 	await page.keyboard.press("Escape");
+	// 直接打开地址：和菜单同一个判断，页面写明没有权限，不渲染进度、不请求进度接口（不靠接口拒绝）。
+	const requested: string[] = [];
+	page.on("request", (request) => {
+		if (request.url().includes("/api/admin/secret-migration")) requested.push(request.url());
+	});
 	await page.goto("/system");
-	await expect(page.getByText("无法加载迁移进度")).toBeVisible();
+	await expect(page.getByRole("region", { name: "没有权限" })).toBeVisible();
+	await expect(page.getByText("系统信息只有平台管理员能看")).toBeVisible();
+	await expect(page.getByText("历史运行的 secret 值改成写入时打码")).toHaveCount(0);
+	// 渲染了进度就会在挂上时立刻请求：页面的请求都结束之后，仍然没有请求过。
+	await page.waitForLoadState("networkidle");
+	expect(requested).toEqual([]);
 });
