@@ -6,7 +6,7 @@ import { NodeNameInline } from "#/components/node-name";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { DEFAULT_AGENT_LABEL, NODE_FIELD, PARAM_ITEM } from "#/editor/field-label";
 import { ANNOTATION_COLOR_LABEL, ANNOTATION_FIELD_LABEL, INSPECTOR_PAGE, TERM } from "#/lib/copy";
-import { fixed, joinUntrusted, type TextPart, untrusted } from "#/lib/untrusted-text";
+import { fixed, joinParts, joinUntrusted, type TextPart, untrusted } from "#/lib/untrusted-text";
 
 /**
  * 两份场景文档的差异列表：场景设置、节点（新增 / 删除 / 修改的字段）、连线、注释框、布局。
@@ -208,12 +208,40 @@ function ChangeRow({
 	);
 }
 
-/** 原样的值写成一行字：字符串原样，别的写成 JSON。 */
+/** 原样的值写成一行字：字符串原样，别的写成 JSON（只给不显示的地方用，例如 React 的 key）。 */
 const valueText = (value: unknown): string =>
-	typeof value === "string" ? value : JSON.stringify(value);
+	typeof value === "string" ? value : (JSON.stringify(value) ?? String(value));
+
+/**
+ * 一个值写成一句话的各段：字符串本身是不可信的一段；别的写成 JSON，**每个字符串（键和值）在它自己的边界上**是不可信的一段，
+ * 引号、括号、逗号、冒号是固定文案。先整段 `JSON.stringify` 再处理的话，字符串开头的零宽连接符前面多了一个引号，位置规则就判断不到了。
+ */
+function valueParts(value: unknown): TextPart[] {
+	return typeof value === "string" ? [untrusted(value)] : jsonParts(value);
+}
+
+function jsonParts(value: unknown): TextPart[] {
+	if (typeof value === "string") return [fixed`"`, untrusted(value), fixed`"`];
+	if (Array.isArray(value)) {
+		return [fixed`[`, ...joinParts(value.map(jsonParts), fixed`,`), fixed`]`];
+	}
+	if (isRecord(value)) {
+		const entries = Object.entries(value).filter(([, v]) => v !== undefined);
+		return [
+			fixed`{`,
+			...joinParts(
+				entries.map(([key, v]) => [fixed`"`, untrusted(key), fixed`":`, ...jsonParts(v)]),
+				fixed`,`,
+			),
+			fixed`}`,
+		];
+	}
+	// 数字、布尔、null：没有可以藏东西的地方，照样当不可信的一段。
+	return [untrusted(JSON.stringify(value) ?? String(value))];
+}
 
 /** 单行、不可信：认不出来的值都按这个最严的写法。 */
-const Line = ({ value }: { value: unknown }) => <UntrustedText text={valueText(value)} />;
+const Line = ({ value }: { value: unknown }) => <UntrustedParts parts={valueParts(value)} />;
 
 /**
  * 一个值怎么写，按字段种类穷尽地分支（加了新种类没处理，类型检查不过）。值都是别人写的（成员写的，或者节点包、Agent 报的）：
@@ -245,7 +273,7 @@ function FieldValue({ change, value }: { change: FieldChange; value: unknown }):
 			return value.length === 0 ? (
 				"（无）"
 			) : (
-				<UntrustedParts parts={joinUntrusted(value.map(valueText), fixed`、`)} />
+				<UntrustedParts parts={joinParts(value.map(valueParts), fixed`、`)} />
 			);
 		case "color":
 			return typeof value === "string" && Object.hasOwn(ANNOTATION_COLOR_LABEL, value) ? (
@@ -260,13 +288,14 @@ function FieldValue({ change, value }: { change: FieldChange; value: unknown }):
 		case "other":
 			return <Line value={value} />;
 		default:
-			return unhandled(change.kind);
+			// 编译期穷尽（加了新种类没处理，这里类型检查不过）；运行时认不出来的种类（旧客户端、不完整的数据）按单行、不可信写，不中止整个视图。
+			unhandled(change.kind);
+			return <Line value={value} />;
 	}
 }
 
-const unhandled = (kind: never): never => {
-	throw new Error(`没有处理的字段种类：${String(kind)}`);
-};
+/** 编译期的穷尽检查：参数类型是 never，所有种类都处理了才编译得过。运行时什么也不做。 */
+const unhandled = (_kind: never): void => {};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
@@ -277,16 +306,16 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  */
 function paramDeclParts(p: Record<string, unknown>): TextPart[] {
 	const flags: TextPart[][] = [
-		[untrusted(valueText(p.type))],
+		valueParts(p.type),
 		[p.required === true ? fixed`必填` : fixed`可选`],
 		...(p.secret === true ? [[fixed`secret`]] : []),
 	];
 	if (p.description !== undefined)
-		flags.push([fixed`说明「`, untrusted(valueText(p.description)), fixed`」`]);
-	if (p.default !== undefined) flags.push([fixed`默认 `, untrusted(JSON.stringify(p.default))]);
-	if (p.secret_ref !== undefined)
-		flags.push([fixed`默认引用密钥 `, untrusted(valueText(p.secret_ref))]);
-	return flags.flatMap((flag, i) => (i === 0 ? flag : [fixed` · `, ...flag]));
+		flags.push([fixed`说明「`, ...valueParts(p.description), fixed`」`]);
+	// 默认值写成 JSON（字符串带引号），每个字符串在自己的边界上处理。
+	if (p.default !== undefined) flags.push([fixed`默认 `, ...jsonParts(p.default)]);
+	if (p.secret_ref !== undefined) flags.push([fixed`默认引用密钥 `, ...valueParts(p.secret_ref)]);
+	return joinParts(flags, fixed` · `);
 }
 
 /** 文案表里有就用表里的叫法，没有（旧文档、不完全合法的草稿里的键）就把键当别人写的文字。 */
@@ -305,7 +334,7 @@ function KindLabel({ kind }: { kind: string }) {
 
 /** 字段名：动态的键（包名、输入键、参数名）是起的名字，各自经 `UntrustedText`；结构上的键查文案表。 */
 function FieldLabel({ change, scope }: { change: FieldChange; scope: Scope }) {
-	const key = <UntrustedText text={change.key ?? change.path} />;
+	const key = <UntrustedText text={valueText(change.key ?? change.path)} />;
 	switch (change.kind) {
 		case "package_version":
 			return <>包 {key} 的锁定版本</>;
@@ -329,7 +358,9 @@ function FieldLabel({ change, scope }: { change: FieldChange; scope: Scope }) {
 		case "other":
 			return tableLabel(scope === "annotation" ? ANNOTATION_FIELD_LABEL : NODE_FIELD, change.path);
 		default:
-			return unhandled(change.kind);
+			// 同 FieldValue：运行时认不出来的种类，字段名按路径写成不可信的一行。
+			unhandled(change.kind);
+			return <UntrustedText text={valueText(change.path)} />;
 	}
 }
 

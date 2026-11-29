@@ -196,9 +196,15 @@ export const untrustedPartsPlain = (parts: readonly TextPart[]): string =>
 
 /** 把几段别人写的值用固定的分隔符连起来（节点 ID 的列表……）：每一个值各自是一段，在自己的边界上处理。 */
 export function joinUntrusted(values: readonly string[], separator: FixedPart): TextPart[] {
-	return values.flatMap((value, i) =>
-		i === 0 ? [untrusted(value)] : [separator, untrusted(value)],
+	return joinParts(
+		values.map((value) => [untrusted(value)]),
+		separator,
 	);
+}
+
+/** 几段已经按边界分好的文字用固定的分隔符连起来：每段的边界不变。 */
+export function joinParts(groups: readonly TextPart[][], separator: FixedPart): TextPart[] {
+	return groups.flatMap((group, i) => (i === 0 ? group : [separator, ...group]));
 }
 
 /**

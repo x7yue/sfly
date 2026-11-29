@@ -239,7 +239,7 @@ test("编辑器和画布：顶栏、卡片、子流程区域、注释框和它�
 	coverage.verify();
 });
 
-test("版本历史的页头和对比、保存冲突的弹窗：差异行的改前、改后的值各自定位（显示名称、备注、参数说明、注释框的标题）", async ({
+test("版本历史的页头和对比、保存冲突的弹窗：差异行的改前、改后的值各自定位（显示名称、备注、参数说明、注释框的标题、新增参数的默认值）", async ({
 	page,
 	controlPlane,
 	clock,
@@ -250,6 +250,8 @@ test("版本历史的页头和对比、保存冲突的弹窗：差异行的改�
 	const PARAM = lineField("参数说明", "参数说明");
 	const OLD_TITLE = lineField("旧注释框标题", "旧框标题");
 	const LATEST_TITLE = lineField("最新注释框标题", "最新框标题");
+	// 第 2 版新增的字符串参数的默认值：写成 JSON（带引号），开头的零宽连接符在值自己的边界上判断。
+	const DEFAULT = lineField("新参数的默认值", "默认值");
 	const coverage = new Coverage([
 		[SCENARIO, "版本历史的页头"],
 		[OLD_DISPLAY, "节点的显示名称（改前）"],
@@ -260,6 +262,7 @@ test("版本历史的页头和对比、保存冲突的弹窗：差异行的改�
 		[PARAM, "节点的参数 biz_date 的说明（改后）"],
 		[OLD_TITLE, "注释框的标题（改前）"],
 		[TITLE, "注释框的标题（改后）"],
+		[DEFAULT, "新增的参数 extra 的默认值"],
 		[TITLE, "保存冲突的注释框的标题（改前）"],
 		[LATEST_TITLE, "保存冲突的注释框的标题（改后）"],
 	]);
@@ -306,6 +309,11 @@ test("版本历史的页头和对比、保存冲突的弹窗：差异行的改�
 	});
 	expect(second.status, await second.clone().text()).toBe(201);
 	await write(DISPLAY, NODE_NOTE, PARAM, TITLE);
+	await editHeadDocument(controlPlane.database.url, id, (doc) => {
+		const entry = doc.nodes.find((n) => n.id === "entry");
+		if (entry)
+			(entry.params as unknown[]).push({ name: "extra", type: "string", default: DEFAULT.value });
+	});
 	await renameScenarioInDb(controlPlane.database.url, id, SCENARIO.value);
 
 	await page.goto(`/orchestrations/${id}/versions`);
@@ -322,6 +330,15 @@ test("版本历史的页头和对比、保存冲突的弹窗：差异行的改�
 		before: OLD_PARAM,
 		after: PARAM,
 	});
+	await expectField(
+		page,
+		coverage,
+		region(
+			"新增的参数 extra 的默认值",
+			nodes.locator.getByText("参数 extra", { exact: true }).locator("xpath=..").locator("ins"),
+		),
+		DEFAULT,
+	);
 	const boxes = region("注释框", page.getByRole("region", { name: "注释框", exact: true }));
 	await expectDiffRow(page, coverage, boxes, "标题", { before: OLD_TITLE, after: TITLE });
 

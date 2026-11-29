@@ -238,7 +238,12 @@ function nodeChanges(before: Node, after: Node): FieldChange[] {
 		} else if (key === "params") {
 			changes.push(...paramChanges(paramsByName(b), paramsByName(a)));
 		} else {
-			changes.push({ path: key, kind: NODE_FIELD_KIND[key] ?? "other", before: b, after: a });
+			changes.push({
+				path: key,
+				kind: Object.hasOwn(NODE_FIELD_KIND, key) ? (NODE_FIELD_KIND[key] as FieldKind) : "other",
+				before: b,
+				after: a,
+			});
 		}
 	}
 	return changes;
@@ -253,7 +258,10 @@ function annotationChanges(before: NormalAnnotation, after: NormalAnnotation): F
 		.filter((k) => !equal(before[k], after[k]))
 		.map((k) => ({
 			path: k,
-			kind: ANNOTATION_FIELD_KIND[k] ?? "other",
+			// 只认表里自己的键：`toString`、`constructor` 这样和对象原型同名的字段（旧版本、草稿里多出来的）也是 `other`。
+			kind: Object.hasOwn(ANNOTATION_FIELD_KIND, k)
+				? (ANNOTATION_FIELD_KIND[k] as FieldKind)
+				: "other",
 			before: before[k],
 			after: after[k],
 		}));
