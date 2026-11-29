@@ -71,10 +71,12 @@ describe("API 客户端的写操作", () => {
 	describe("运行", () => {
 		it("带参数触发场景并拿到运行 id，运行记录里的触发人是令牌的用户", async () => {
 			const { client } = await through();
-			const run = await client.runs.trigger({
-				params: { id: seeded.scenarioId },
-				body: { params: { env: "prod" } },
-			});
+			const run = settled(
+				await client.runs.trigger({
+					params: { id: seeded.scenarioId },
+					body: { params: { env: "prod" } },
+				}),
+			);
 			expect(run).toMatchObject({
 				orchestration_id: seeded.scenarioId,
 				status: "running",
@@ -92,14 +94,14 @@ describe("API 客户端的写操作", () => {
 
 		it("不带请求体触发等于没有参数", async () => {
 			const { client } = await through();
-			const run = await client.runs.trigger({ params: { id: seeded.scenarioId } });
+			const run = settled(await client.runs.trigger({ params: { id: seeded.scenarioId } }));
 			expect(run.triggered_by).toBe(USER);
 			expect(run.params).toEqual({ env: "staging" });
 		});
 
 		it("取消运行：返回取消后的视图，取消人是令牌的用户，运行最终 cancelled", async () => {
 			const { client } = await through();
-			const run = await client.runs.trigger({ params: { id: seeded.scenarioId } });
+			const run = settled(await client.runs.trigger({ params: { id: seeded.scenarioId } }));
 
 			const cancelled = await client.runs.cancel({ params: { id: run.id } });
 			expect(cancelled.cancel).toMatchObject({ requested_by: USER });

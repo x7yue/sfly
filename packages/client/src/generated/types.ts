@@ -1920,6 +1920,8 @@ export interface PendingOperationView {
 	path: string;
 	/** 为什么越权（访问检查或触发准入当时的说法）。 */
 	reason: string;
+	/** 「用没勾选的 Agent」（`agent`）批准后放开的 Agent（按名字排）；其余种类为 null。 */
+	agents: string[] | null;
 	status: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
 	/** 发起人（会话的发起人）的显示名。 */
 	requested_by: string;

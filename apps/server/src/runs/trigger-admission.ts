@@ -1,7 +1,7 @@
 import { type ParamDeclaration, SECRET_MASK, type StoredOrchestrationDocument } from "@sfly/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Tx } from "../db/database.js";
-import { orchestrations, orchestrationVersions } from "../db/schema.js";
+import { agents, orchestrations, orchestrationVersions } from "../db/schema.js";
 import { agentFor, planRun, type RunPlan } from "../engine/chain.js";
 import { fillParams, placeholderParams, withPresetValues } from "../engine/params.js";
 import type { RunRow } from "../engine/step.js";
@@ -57,6 +57,11 @@ export interface TriggerRejection {
 	code: string;
 	message: string;
 	details?: unknown;
+	/**
+	 * 会话令牌用了没勾选的 Agent（`agent_not_granted`）、可以批准时（#496）：要放开的 Agent 的名字。路由据此把请求存成待批准的操作；
+	 * 名字取自 secret 参数的值时没有（不能批准）。
+	 */
+	approvableAgents?: string[];
 	/** 预检因为版本冲突（`package_version_in_use`）阻断时，要记下的拒绝（不进响应，`engine.ts` 的 trigger 写进库）。 */
 	versionConflicts?: VersionConflict[];
 }
@@ -108,6 +113,25 @@ const NO_PRESET: AdmittedTrigger["runPreset"] = {
 	presetName: null,
 	presetParams: null,
 };
+
+/**
+ * 用了没勾选的 Agent：403 `agent_not_granted`，可以批准时带上要放开的 Agent（#496）。可以批准的还要都是项目里的 Agent：
+ * 会话能勾选的只有这些（`lockGrantTargets`），批准放开的不超出能勾选的范围；别的项目的、不存在的照旧 403。
+ */
+async function notGrantedRejection(
+	tx: Tx,
+	project: ProjectId,
+	refusal: { message: string; agents: string[]; approvable?: string[] },
+): Promise<TriggerRejection> {
+	const rejection = reject(403, AGENT_NOT_GRANTED, refusal.message, { agents: refusal.agents });
+	if (refusal.approvable === undefined) return rejection;
+	const known = await tx
+		.select({ name: agents.name })
+		.from(agents)
+		.where(and(eq(agents.projectId, project), inArray(agents.name, refusal.approvable)));
+	if (known.length !== refusal.approvable.length) return rejection;
+	return { ...rejection, approvableAgents: refusal.approvable };
+}
 
 function reject(
 	status: TriggerRejection["status"],
@@ -316,9 +340,7 @@ export function createTriggerAdmission(checks: {
 				: await nodeTypesOf(tx, orchestration.projectId, version.document, version.sessionId);
 		const staticRefusal = notGranted(staticAgentUses(version.document, nodeTypes), granted);
 		if (staticRefusal) {
-			return reject(403, AGENT_NOT_GRANTED, staticRefusal.message, {
-				agents: staticRefusal.agents,
-			});
+			return notGrantedRejection(tx, orchestration.projectId, staticRefusal);
 		}
 		const problems = [
 			...(await checks.preflight(
@@ -421,9 +443,7 @@ export function createTriggerAdmission(checks: {
 		const checkedPlan = withPresetSecrets(effective, new Set(Object.keys(secretRefs)));
 		const paramRefusal = notGranted(paramAgentUses(checkedPlan, filled.params, nodeTypes), granted);
 		if (paramRefusal) {
-			return reject(403, AGENT_NOT_GRANTED, paramRefusal.message, {
-				agents: paramRefusal.agents,
-			});
+			return notGrantedRejection(tx, orchestration.projectId, paramRefusal);
 		}
 		const paramProblems = await checks.paramsCheck(
 			tx,
