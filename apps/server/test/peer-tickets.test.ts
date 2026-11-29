@@ -1,5 +1,5 @@
 // 能力端口的票据（#504）：签名钥匙的生成、加密保存、签发、轮换；签发和轮换的管理命令；Welcome 和 PeerKeys 里的公钥。
-import { randomBytes } from "node:crypto";
+import { createPrivateKey, randomBytes } from "node:crypto";
 import { readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Writable } from "node:stream";
@@ -12,6 +12,7 @@ import {
 	PUBLISH_LEAD_MS,
 	rotatePeerKey,
 	sessionTicket,
+	signTicket,
 	TASK_TICKET_GRACE_MS,
 	TICKET_MAX_MS,
 } from "../src/agents/peer-tickets.js";
@@ -82,6 +83,32 @@ describe("签名钥匙和票据", () => {
 		// 再打开（控制面重启）用同一把，不另生成。
 		const again = await PeerTickets.open(database.db, vault, at(1000));
 		expect(again.published(at(1000)).map((k) => k.kid)).toEqual([keys[0]?.kid]);
+	});
+
+	it("和 Agent 共用的样例（testdata/peer-ticket-case.json）：同一把钥匙签出同一张票据（Agent 那边的测试验它）", async () => {
+		const sample = JSON.parse(
+			await readFile(new URL("../../../testdata/peer-ticket-case.json", import.meta.url), "utf8"),
+		) as Record<string, string | number>;
+		const seed = Buffer.from(String(sample.seed_hex), "hex");
+		const key = createPrivateKey({
+			key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]),
+			format: "der",
+			type: "pkcs8",
+		});
+		const now = new Date(Number(sample.now_ms));
+		const ticket = signTicket(
+			key,
+			String(sample.kid),
+			{
+				project: String(sample.project),
+				audience: String(sample.audience),
+				subject: "agent:runner",
+				task: { id: "t-1", attempt: 3 },
+				expiresAt: new Date(now.getTime() + 600_000),
+			},
+			now,
+		);
+		expect(ticket).toBe(sample.ticket);
 	});
 
 	it("任务的超时再长，票据最多 7 天", async () => {

@@ -1,0 +1,9 @@
+{
+	"seed_hex": "0707070707070707070707070707070707070707070707070707070707070707",
+	"kid": "k-vector",
+	"public_key_hex": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+	"now_ms": 1795910400000,
+	"project": "default",
+	"audience": "workbench",
+	"ticket": "eyJhbGciOiJFZERTQSIsInR5cCI6InNmbHktcGVlcitqd3QiLCJraWQiOiJrLXZlY3RvciJ9.eyJpc3MiOiJzZmx5IiwiYXVkIjoid29ya2JlbmNoIiwic3ViIjoiYWdlbnQ6cnVubmVyIiwicHJqIjoiZGVmYXVsdCIsInRzayI6InQtMSIsImF0dCI6MywiaWF0IjoxNzk1OTEwNDAwLCJleHAiOjE3OTU5MTEwMDB9.jHS6CF2K5Lx4tfLqa0idAEe_79nbT4xqyCNoMejDrBsOiq7X3QDujp709DGwp-F1gGct5k8tqY9T6G4bc3jSAQ"
+}

@@ -1,0 +1,353 @@
+//! 能力端口的票据（#504）：控制面签名的 JWT（RFC 7519，Ed25519 签名即 RFC 8037 的 EdDSA）。
+//!
+//! - 调用方：任务的票据随 `AssignTask.referenced_agents` 下发（[`crate::calls`] 带在每次调用的元数据 [`TICKET_METADATA`] 里），
+//!   节点代码看不到它。
+//! - 被调用方：[`PeerTrust::check`] 用 Welcome、PeerKeys 里的公钥离线验签，核对 `typ`、`kid`、目标（`aud` 是自己）、
+//!   项目（`prj` 是自己的项目）和过期时间（RFC 8725：只认 EdDSA，必查 aud、exp）。过期按控制面的时间判断：Welcome 带着控制面
+//!   当时的时间，之后加上本机单调时钟走过的时间（ADR 0018：Agent 的系统时间不参与过期判断）。
+
+use std::collections::HashMap;
+use std::sync::RwLock;
+use std::time::Instant;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use ed25519_dalek::{Signature, VerifyingKey};
+use serde::Deserialize;
+
+use crate::proto::{PeerKey, Welcome};
+
+/// 票据放在 gRPC 元数据里的键。
+pub const TICKET_METADATA: &str = "sfly-peer-ticket";
+/// 票据头里 `typ` 的值（和控制面 `PEER_TICKET_TYPE` 一致）。
+const TICKET_TYPE: &str = "sfly-peer+jwt";
+
+/// 票据说的事（验过之后）。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Claims {
+    pub sub: String,
+    pub prj: String,
+    pub aud: String,
+    pub exp: i64,
+    #[serde(default)]
+    pub tsk: Option<String>,
+    #[serde(default)]
+    pub att: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct Header {
+    alg: String,
+    typ: String,
+    kid: String,
+}
+
+#[derive(Deserialize)]
+struct Payload {
+    iss: String,
+    #[serde(flatten)]
+    claims: Claims,
+}
+
+/// 从控制面得知的：这台 Agent 的项目、在用的公钥、控制面的时间。
+#[derive(Debug)]
+struct Trust {
+    project: String,
+    keys: HashMap<String, VerifyingKey>,
+    server_ms: i64,
+    at: Instant,
+}
+
+impl Trust {
+    fn now_ms(&self) -> i64 {
+        let elapsed = i64::try_from(self.at.elapsed().as_millis()).unwrap_or(i64::MAX);
+        self.server_ms.saturating_add(elapsed)
+    }
+}
+
+/// 校验票据要的东西；还没收到过带项目的 Welcome 时是空的，这时一张票据都验不过。断线期间沿用上一次的。
+#[derive(Debug, Default)]
+pub struct PeerTrust {
+    trust: RwLock<Option<Trust>>,
+}
+
+fn verifying_keys(keys: &[PeerKey]) -> HashMap<String, VerifyingKey> {
+    keys.iter()
+        .filter_map(|key| {
+            let bytes: [u8; 32] = key.public_key.as_slice().try_into().ok()?;
+            Some((key.kid.clone(), VerifyingKey::from_bytes(&bytes).ok()?))
+        })
+        .collect()
+}
+
+impl PeerTrust {
+    /// 收到 Welcome：记下项目、公钥和控制面此刻的时间。旧版本控制面不带项目：清空，验不过任何票据。
+    pub fn welcome(&self, welcome: &Welcome) {
+        let trust = (!welcome.project.is_empty()).then(|| Trust {
+            project: welcome.project.clone(),
+            keys: verifying_keys(&welcome.peer_keys),
+            server_ms: welcome.server_time_ms,
+            at: Instant::now(),
+        });
+        *self.trust.write().unwrap() = trust;
+    }
+
+    /// 收到 PeerKeys（轮换）：整份替换公钥。
+    pub fn replace_keys(&self, keys: &[PeerKey]) {
+        if let Some(trust) = self.trust.write().unwrap().as_mut() {
+            trust.keys = verifying_keys(keys);
+        }
+    }
+
+    /// 验一张票据：`own` 是这台 Agent 的名称。不过时的说明写明是哪一项（不带票据的原文）。
+    pub fn check(&self, ticket: Option<&str>, own: &str) -> Result<Claims, String> {
+        let guard = self.trust.read().unwrap();
+        let Some(trust) = guard.as_ref() else {
+            return Err("还没连上控制面，不知道校验票据的公钥".to_string());
+        };
+        let Some(ticket) = ticket.filter(|t| !t.is_empty()) else {
+            return Err(
+                "没有带票据（调用方的 Agent 版本过旧，或者不是经平台发起的调用）".to_string(),
+            );
+        };
+        let mut parts = ticket.split('.');
+        let (Some(head), Some(body), Some(signature), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err("票据的格式不对".to_string());
+        };
+        let decode = |part: &str| URL_SAFE_NO_PAD.decode(part).map_err(|_| "票据的格式不对");
+        let header: Header = serde_json::from_slice(&decode(head)?).map_err(|_| "票据的头不对")?;
+        if header.alg != "EdDSA" || header.typ != TICKET_TYPE {
+            return Err(format!(
+                "票据的算法或类型不对（{}、{}）",
+                header.alg, header.typ
+            ));
+        }
+        let Some(key) = trust.keys.get(&header.kid) else {
+            return Err(format!("不认识签票据的钥匙 {}", header.kid));
+        };
+        let signature = Signature::from_slice(&decode(signature)?).map_err(|_| "票据的签名不对")?;
+        key.verify_strict(format!("{head}.{body}").as_bytes(), &signature)
+            .map_err(|_| "票据的签名不对")?;
+        let payload: Payload =
+            serde_json::from_slice(&decode(body)?).map_err(|_| "票据的内容不对")?;
+        let claims = payload.claims;
+        if payload.iss != "sfly" {
+            return Err("票据不是控制面签的".to_string());
+        }
+        if claims.aud != own {
+            return Err(format!(
+                "票据是给 Agent {} 的，不是这台（{own}）",
+                claims.aud
+            ));
+        }
+        if claims.prj != trust.project {
+            return Err(format!(
+                "票据是项目 {} 的，这台 Agent 属于项目 {}",
+                claims.prj, trust.project
+            ));
+        }
+        if claims.exp.saturating_mul(1000) <= trust.now_ms() {
+            return Err("票据已过期".to_string());
+        }
+        Ok(claims)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use ed25519_dalek::{Signer, SigningKey};
+    use serde_json::json;
+
+    use super::*;
+
+    pub const SEED: [u8; 32] = [7; 32];
+    const NOW_MS: i64 = 1_800_000_000_000;
+
+    fn segment(value: &serde_json::Value) -> String {
+        URL_SAFE_NO_PAD.encode(value.to_string())
+    }
+
+    /// 用 `seed` 签一张票据（测试用，和控制面同样的格式）。
+    pub fn sign(seed: [u8; 32], header: serde_json::Value, payload: serde_json::Value) -> String {
+        let signed = format!("{}.{}", segment(&header), segment(&payload));
+        let signature = SigningKey::from_bytes(&seed).sign(signed.as_bytes());
+        format!("{signed}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
+    }
+
+    pub fn header() -> serde_json::Value {
+        json!({ "alg": "EdDSA", "typ": TICKET_TYPE, "kid": "k1" })
+    }
+
+    pub fn payload() -> serde_json::Value {
+        json!({ "iss": "sfly", "aud": "b", "sub": "agent:a", "prj": "proj", "tsk": "t1", "att": 1,
+                "iat": NOW_MS / 1000, "exp": NOW_MS / 1000 + 600 })
+    }
+
+    pub fn trusted(seed: [u8; 32], project: &str) -> PeerTrust {
+        let trust = PeerTrust::default();
+        trust.welcome(&Welcome {
+            project: project.into(),
+            peer_keys: vec![PeerKey {
+                kid: "k1".into(),
+                public_key: SigningKey::from_bytes(&seed)
+                    .verifying_key()
+                    .to_bytes()
+                    .to_vec(),
+            }],
+            server_time_ms: NOW_MS,
+            ..Default::default()
+        });
+        trust
+    }
+
+    #[test]
+    fn a_ticket_for_this_agent_and_project_passes() {
+        let ticket = sign(SEED, header(), payload());
+        let claims = trusted(SEED, "proj").check(Some(&ticket), "b").unwrap();
+        assert_eq!(claims.sub, "agent:a");
+        assert_eq!(claims.tsk.as_deref(), Some("t1"));
+        assert_eq!(claims.att, Some(1));
+    }
+
+    #[test]
+    fn each_wrong_part_is_rejected_with_its_reason() {
+        let trust = trusted(SEED, "proj");
+        let with = |change: &dyn Fn(&mut serde_json::Value)| {
+            let mut body = payload();
+            change(&mut body);
+            trust.check(Some(&sign(SEED, header(), body)), "b")
+        };
+        assert!(with(&|_| {}).is_ok());
+        assert!(
+            with(&|p| p["aud"] = json!("c"))
+                .unwrap_err()
+                .contains("不是这台")
+        );
+        assert!(
+            with(&|p| p["prj"] = json!("other"))
+                .unwrap_err()
+                .contains("项目 other")
+        );
+        assert!(
+            with(&|p| p["exp"] = json!(NOW_MS / 1000))
+                .unwrap_err()
+                .contains("过期")
+        );
+        assert!(
+            with(&|p| p["iss"] = json!("x"))
+                .unwrap_err()
+                .contains("不是控制面签的")
+        );
+        // 别的钥匙签的、签名被改的、算法不对的、不认识的钥匙。
+        let other = sign([8; 32], header(), payload());
+        assert!(
+            trust
+                .check(Some(&other), "b")
+                .unwrap_err()
+                .contains("签名不对")
+        );
+        let mut forged = sign(SEED, header(), payload());
+        forged.replace_range(forged.len() - 4.., "AAAA");
+        assert!(
+            trust
+                .check(Some(&forged), "b")
+                .unwrap_err()
+                .contains("签名不对")
+        );
+        let none = sign(
+            SEED,
+            json!({ "alg": "none", "typ": TICKET_TYPE, "kid": "k1" }),
+            payload(),
+        );
+        assert!(
+            trust
+                .check(Some(&none), "b")
+                .unwrap_err()
+                .contains("算法或类型")
+        );
+        let unknown = sign(
+            SEED,
+            json!({ "alg": "EdDSA", "typ": TICKET_TYPE, "kid": "k9" }),
+            payload(),
+        );
+        assert!(
+            trust
+                .check(Some(&unknown), "b")
+                .unwrap_err()
+                .contains("不认识")
+        );
+        assert!(trust.check(None, "b").unwrap_err().contains("没有带票据"));
+        assert!(
+            trust
+                .check(Some("a.b"), "b")
+                .unwrap_err()
+                .contains("格式不对")
+        );
+    }
+
+    /// 控制面签的样例（testdata/peer-ticket-case.json，控制面的测试从同一把钥匙签出同一张）：这边验得过，内容一致。
+    #[test]
+    fn the_control_planes_sample_ticket_passes() {
+        let sample: serde_json::Value =
+            serde_json::from_str(include_str!("../../testdata/peer-ticket-case.json")).unwrap();
+        let text = |key: &str| sample[key].as_str().unwrap().to_string();
+        let public = (0..64)
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text("public_key_hex")[i..i + 2], 16).unwrap())
+            .collect();
+        let trust = PeerTrust::default();
+        trust.welcome(&Welcome {
+            project: text("project"),
+            peer_keys: vec![PeerKey {
+                kid: text("kid"),
+                public_key: public,
+            }],
+            server_time_ms: sample["now_ms"].as_i64().unwrap(),
+            ..Default::default()
+        });
+        let claims = trust
+            .check(Some(&text("ticket")), &text("audience"))
+            .unwrap();
+        assert_eq!(claims.sub, "agent:runner");
+        assert_eq!(claims.prj, "default");
+        assert_eq!((claims.tsk.as_deref(), claims.att), (Some("t-1"), Some(3)));
+    }
+
+    #[test]
+    fn before_any_welcome_nothing_passes() {
+        let ticket = sign(SEED, header(), payload());
+        let trust = PeerTrust::default();
+        assert!(
+            trust
+                .check(Some(&ticket), "b")
+                .unwrap_err()
+                .contains("还没连上控制面")
+        );
+        // 旧版本控制面的 Welcome 不带项目：同样验不过。
+        trust.welcome(&Welcome::default());
+        assert!(trust.check(Some(&ticket), "b").is_err());
+    }
+
+    #[test]
+    fn after_a_rotation_only_the_announced_keys_are_trusted() {
+        let trust = trusted(SEED, "proj");
+        let new = SigningKey::from_bytes(&[9; 32])
+            .verifying_key()
+            .to_bytes()
+            .to_vec();
+        trust.replace_keys(&[PeerKey {
+            kid: "k2".into(),
+            public_key: new,
+        }]);
+        let old = sign(SEED, header(), payload());
+        assert!(trust.check(Some(&old), "b").unwrap_err().contains("不认识"));
+        let fresh = sign(
+            [9; 32],
+            json!({ "alg": "EdDSA", "typ": TICKET_TYPE, "kid": "k2" }),
+            payload(),
+        );
+        assert!(trust.check(Some(&fresh), "b").is_ok());
+    }
+}

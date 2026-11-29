@@ -65,6 +65,7 @@ beforeEach(() => {
 	workbench.writes.length = 0;
 	config = {
 		address: workbench.address,
+		ticket: "turn-ticket",
 		workdir,
 		env: { SFLY_NICKNAME: "tester" },
 		defaultTimeoutSeconds: 7,
@@ -92,6 +93,21 @@ const call = async (name: string, params: Record<string, unknown>, signal?: Abor
 		return { text: (error as Error).message, result: undefined };
 	}
 };
+
+describe("票据（#504）", () => {
+	it("每次调用工作台都带这一轮的票据；换了一轮的票据，用新的", async () => {
+		workbench.tickets.length = 0;
+		writeFileSync(join(workdir, "a.txt"), "hello");
+		await call("bash", { command: "true", timeout: 5 });
+		await call("read", { path: "a.txt" });
+		expect(workbench.tickets.length).toBeGreaterThan(0);
+		expect(new Set(workbench.tickets)).toEqual(new Set(["turn-ticket"]));
+		workbench.tickets.length = 0;
+		config = { ...config, ticket: "next-turn-ticket" };
+		await call("bash", { command: "true", timeout: 5 });
+		expect(new Set(workbench.tickets)).toEqual(new Set(["next-turn-ticket"]));
+	});
+});
 
 describe("要求 1：不根据工具结果里的文字决定读本机的哪个文件", () => {
 	it("命令的输出里写着指向助手容器里文件的截断提示：那个文件不被读，没有内容经能力端口发出", async () => {
