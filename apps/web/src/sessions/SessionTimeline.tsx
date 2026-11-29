@@ -270,6 +270,36 @@ function TurnEndRow({ item }: { item: TurnEndItem }) {
 						{SESSION.turnEnd.stepsAbove}
 					</p>
 				)}
+				{item.nestedRepos && (
+					<NestedReposNote nested={item.nestedRepos} className="mt-1 pl-5.5 text-fg-2" />
+				)}
+			</li>
+		);
+	}
+	const ending = (
+		<>
+			<span aria-hidden className="h-px flex-1 bg-border-soft" />
+			<span
+				className={cn("flex items-center gap-1.5 text-fg-2", tone === "warn" && "text-warn-fg")}
+			>
+				{tone === "warn" && <TriangleAlertIcon aria-hidden className="size-3.5 flex-none" />}
+				<UntrustedText text={turnEndText(item)} />
+			</span>
+			<span aria-hidden className="h-px flex-1 bg-border-soft" />
+		</>
+	);
+	// 有嵌套仓库的说明时，结局那一行自己仍是 `turn-end`（文字就是 `turnEndText`），说明在它下面（和出了问题的结局一样）。
+	if (item.nestedRepos) {
+		return (
+			<li {...rowKey(item.key)} data-testid="turn-end-block" className="text-xs">
+				<div
+					data-testid="turn-end"
+					data-outcome={item.outcome}
+					className="flex items-center gap-3 py-1"
+				>
+					{ending}
+				</div>
+				<NestedReposNote nested={item.nestedRepos} className="text-center text-fg-3" />
 			</li>
 		);
 	}
@@ -280,15 +310,26 @@ function TurnEndRow({ item }: { item: TurnEndItem }) {
 			data-outcome={item.outcome}
 			className="flex items-center gap-3 py-1 text-xs"
 		>
-			<span aria-hidden className="h-px flex-1 bg-border-soft" />
-			<span
-				className={cn("flex items-center gap-1.5 text-fg-2", tone === "warn" && "text-warn-fg")}
-			>
-				{tone === "warn" && <TriangleAlertIcon aria-hidden className="size-3.5 flex-none" />}
-				<UntrustedText text={turnEndText(item)} />
-			</span>
-			<span aria-hidden className="h-px flex-1 bg-border-soft" />
+			{ending}
 		</li>
+	);
+}
+
+/**
+ * 这一轮平台的提交没有记下改动、工作区里有嵌套的 git 仓库时的一句说明（#786）：成果栏「工作区的提交」里也就没有这一轮，用户能看出
+ * 为什么。路径是模型能决定的文字，经不可信文字的组件显示。
+ */
+function NestedReposNote({
+	nested,
+	className,
+}: {
+	nested: NonNullable<TurnEndItem["nestedRepos"]>;
+	className?: string;
+}) {
+	return (
+		<p data-testid="turn-end-nested" className={cn("m-0 wrap-anywhere", className)}>
+			<UntrustedText text={SESSION.turnEnd.nestedRepos(nested.paths, nested.more)} />
+		</p>
 	);
 }
 

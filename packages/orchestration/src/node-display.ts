@@ -3,6 +3,7 @@ import {
 	type OrchestrationNode,
 	removedKindLabel,
 	type StoredNode,
+	withoutEdgeWhitespace,
 } from "@sfly/schema";
 import { subflowLabel } from "./chain-label.js";
 
@@ -82,11 +83,15 @@ function cardCaption(kind: StoredNodeKind, title: string): string | undefined {
 	return title.includes(label) ? undefined : label;
 }
 
-/** 节点的显示名称（去掉首尾空白）；没写、只有空白、子流程入口节点（没有这个字段）时为 undefined。 */
+/**
+ * 节点的显示名称；没写、只有空白、子流程入口节点（没有这个字段）时为 undefined。首尾只去名字规则那份空白（`withoutEdgeWhitespace`），
+ * 不用 `trim()`：显示的就是存下、检查过的那个值（#936）。保存时已经去过了，这里只为草稿和只有空白的情形。
+ */
 export const nodeDisplayName = (
 	node: StoredNode | { display_name?: string | undefined },
 ): string | undefined =>
-	("display_name" in node ? node.display_name?.trim() : undefined) || undefined;
+	("display_name" in node ? withoutEdgeWhitespace(node.display_name ?? "") : undefined) ||
+	undefined;
 
 /**
  * 卡片上的写法：`title` 是卡片标题，`caption` 是头部 ID 旁的种类名（不需要时为 undefined）。
@@ -103,10 +108,10 @@ export function nodeCardText(
 }
 
 /**
- * 卡片以外写在节点 ID 前面的名字：去掉首尾空白的显示名称；没有、只有空白或者就是节点 ID 时为 undefined。
+ * 卡片以外写在节点 ID 前面的名字：显示名称（首尾只去名字规则那份空白，见 {@link nodeDisplayName}）；没有、只有空白或者就是节点 ID 时为 undefined。
  */
 export function nameBeforeId(id: string, displayName: string | undefined): string | undefined {
-	const name = displayName?.trim();
+	const name = withoutEdgeWhitespace(displayName ?? "");
 	return name && name !== id ? name : undefined;
 }
 
