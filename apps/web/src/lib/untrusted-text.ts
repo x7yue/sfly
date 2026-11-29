@@ -151,20 +151,55 @@ export function untrustedPlain(text: string, mode: UntrustedMode = "line"): stri
 		.join("");
 }
 
+declare const FIXED: unique symbol;
+
+/** 控制台自己的一段固定文案（只能由 {@link fixed} 用不带插值的字面量造出来）。 */
+export interface FixedPart {
+	readonly fixed: string;
+	readonly [FIXED]: true;
+}
+
+/** 别人写的一段：显示时**在它自己的边界上**处理（位置规则从这一段的开头算）。 */
+export interface UntrustedPart {
+	readonly untrusted: string;
+}
+
 /**
- * 一句话里的一段：控制台自己的文案原样（字符串）；别人写的那一段写成 `{ untrusted }`，显示时**在它自己的边界上**处理
- * （位置规则从这一段的开头算：名字开头的零宽连接符这类，前面就算拼着「「」这样看得见的字，也照样标成位置不对，#714）。
- * 先把名字拼进整句再整句处理，名字开头的这类字符就漏掉了。页面上用 `UntrustedParts`，纯文字出口用 {@link untrustedPartsPlain}。
+ * 一句话里的一段（#714）。**默认不可信**：只有 {@link fixed} 造出来的才是固定文案，别的值都要写成 {@link untrusted}。
+ * 先把名字拼进整句再整句处理，名字开头的零宽连接符这类（前面拼着「「」这样看得见的字）就漏掉了；模板串里插进去的值也会被当成固定文案。
+ * 页面上用 `UntrustedParts`，纯文字出口用 {@link untrustedPartsPlain}。
  */
-export type TextPart = string | { untrusted: string };
+export type TextPart = FixedPart | UntrustedPart;
+
+/**
+ * 固定文案，写成带标签的模板串：fixed`松手`。里面不能插值（插了值类型检查不过，运行时也会抛错）：要放进句子里的值一律用 {@link untrusted}。
+ */
+export function fixed(strings: TemplateStringsArray, ...values: never[]): FixedPart {
+	if (values.length > 0 || strings.length !== 1)
+		throw new Error("固定文案里不能插值，值要写成 untrusted(…)");
+	return { fixed: strings[0] } as unknown as FixedPart;
+}
+
+/** 别人写的一段。 */
+export const untrusted = (text: string): UntrustedPart => ({ untrusted: text });
+
+/** 一段是不是固定文案。 */
+export const isFixed = (part: TextPart): part is FixedPart => "fixed" in part;
 
 /** 拼成原文（比较、测试用；不用来显示）。 */
 export const partsText = (parts: readonly TextPart[]): string =>
-	parts.map((part) => (typeof part === "string" ? part : part.untrusted)).join("");
+	parts.map((part) => (isFixed(part) ? part.fixed : part.untrusted)).join("");
 
 /** 纯文字出口（`title`、`aria-label`）：别人写的各段分别过 {@link untrustedPlain}，再和固定文案拼起来。 */
 export const untrustedPartsPlain = (parts: readonly TextPart[]): string =>
-	parts.map((part) => (typeof part === "string" ? part : untrustedPlain(part.untrusted))).join("");
+	parts.map((part) => (isFixed(part) ? part.fixed : untrustedPlain(part.untrusted))).join("");
+
+/** 把几段别人写的值用固定的分隔符连起来（节点 ID 的列表……）：每一个值各自是一段，在自己的边界上处理。 */
+export function joinUntrusted(values: readonly string[], separator: FixedPart): TextPart[] {
+	return values.flatMap((value, i) =>
+		i === 0 ? [untrusted(value)] : [separator, untrusted(value)],
+	);
+}
 
 /**
  * 多行的正文放进单行的地方（列表里截断的说明）：先把 `mode="text"` 当作排版的那几个字符（换行、制表符、换行前的回车）折成空格，

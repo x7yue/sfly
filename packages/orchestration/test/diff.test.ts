@@ -1,5 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { diffDocuments, isEmptyDiff } from "../src/index.js";
+import {
+	type DocumentDiff,
+	type FieldChange,
+	isEmptyDiff,
+	diffDocuments as realDiff,
+} from "../src/index.js";
+
+/** 这个文件里大部分用例只看路径和前后值：去掉字段种类（`kind`、`key`、`item`，另有一组用例专门查它们）。 */
+const plain = ({ kind: _kind, key: _key, item: _item, ...rest }: FieldChange) => rest;
+const diffDocuments = (...args: Parameters<typeof realDiff>): DocumentDiff => {
+	const diff = realDiff(...args);
+	const strip = <T extends { changes: FieldChange[] }>(x: T) => ({
+		...x,
+		changes: x.changes.map(plain),
+	});
+	return {
+		...diff,
+		settings: diff.settings.map(plain),
+		nodes: { ...diff.nodes, changed: diff.nodes.changed.map(strip) },
+		annotations: { ...diff.annotations, changed: diff.annotations.changed.map(strip) },
+	} as unknown as DocumentDiff;
+};
 
 const base = {
 	default_agent: "agent-a",
@@ -381,5 +402,68 @@ describe("入口参数按字段比较（#341）", () => {
 				after: { name: "new", type: "boolean", required: false, secret: false },
 			},
 		]);
+	});
+});
+
+describe("每项变化带着字段种类（#714）：显示层按它选单行还是多行，不从路径或值的形状猜", () => {
+	const doc = (
+		input: Record<string, unknown>,
+		packages: Record<string, string>,
+		note?: string,
+	) => ({
+		default_agent: "agent-a",
+		nodes: [
+			{
+				id: "entry",
+				kind: "entry",
+				params: [{ name: "url", type: "string", description: "地址" }],
+			},
+			{
+				id: "check",
+				kind: "package",
+				package: "http",
+				node: "check",
+				inputs: input,
+				display_name: note ? "检查2" : "检查",
+				...(note === undefined ? {} : { note }),
+				timeout: note ? 20 : 10,
+			},
+		],
+		edges: [{ from: "entry", to: "check", kind: "chain" }],
+		packages,
+		annotations: [{ id: "box", title: note ? "框2" : "框", nodes: note ? ["check"] : [] }],
+	});
+	it("包名叫 note、输入值是带 name 和 type 的对象：按包的锁定版本、输入的值，不当成备注、入口参数声明", () => {
+		const before = doc({ cfg: { name: "a", type: "x" } }, { note: "1.0.0" });
+		const after = {
+			...doc({ cfg: { name: "a", type: "y" } }, { note: "1.0.1" }, "第一行\n第二行"),
+		};
+		(after.nodes[0] as { params: unknown[] }).params = [
+			{ name: "url", type: "string", description: "地址2" },
+		];
+		const diff = realDiff(before, after);
+		expect(diff.settings).toEqual([
+			{
+				path: "packages.note",
+				kind: "package_version",
+				key: "note",
+				before: "1.0.0",
+				after: "1.0.1",
+			},
+		]);
+		const kinds = (id: string) =>
+			diff.nodes.changed
+				.find((n) => n.id === id)
+				?.changes.map(({ kind, key, item }) => ({ kind, key, item }));
+		expect(kinds("entry")).toEqual([{ kind: "param_item", key: "url", item: "description" }]);
+		expect(kinds("check")).toEqual(
+			expect.arrayContaining([
+				{ kind: "input", key: "cfg", item: undefined },
+				{ kind: "name", key: undefined, item: undefined },
+				{ kind: "text", key: undefined, item: undefined },
+				{ kind: "seconds", key: undefined, item: undefined },
+			]),
+		);
+		expect(diff.annotations.changed[0]?.changes.map((c) => c.kind)).toEqual(["name", "members"]);
 	});
 });

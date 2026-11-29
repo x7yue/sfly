@@ -375,7 +375,9 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"editor/inspector/ReferencePicker.tsx": { wrapped: ["value", "value"] },
 			"editor/inspector/ZoomEditor.tsx": { wrapped: ["name"] },
 			"feishu-bots/dialogs.tsx": { wrapped: ["reference.input"] },
-			"versions/DocumentDiffView.tsx": { wrapped: ["formatParts(v)", "tail", "tail"] },
+			"versions/DocumentDiffView.tsx": {
+				wrapped: ["valueText(value)", "change.key ?? change.path"],
+			},
 		},
 	},
 	{
@@ -385,7 +387,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 		},
 	},
 	{
-		area: "成员写的名称和正文：场景的名称和说明、节点的显示名称、子流程的名称、注释框的标题、备注（#714 第 1 部分：共用的出口、编辑器和画布、版本历史和对比、场景列表、命令面板）",
+		area: "成员写的名称和正文：场景的名称和说明、节点的显示名称和节点 ID、子流程的名称、注释框的标题、备注（#714 第 1 部分：共用的出口、编辑器和画布、版本历史和对比、场景列表、命令面板）",
 		files: {
 			"components/app-shell/CommandPalette.tsx": {
 				wrapped: ["o.name", "o.name", "r.orchestration_name"],
@@ -404,7 +406,17 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"components/canvas/FlowCanvas.tsx": { wrapped: ["hint"] },
 			"components/canvas/NodeCard.tsx": { wrapped: ["title"] },
 			"components/canvas/SubflowRegions.tsx": { wrapped: ["name", "r.name", "r.name"] },
-			"components/node-name.tsx": { wrapped: ["name"], truncate: 2 },
+			"components/node-name.tsx": {
+				wrapped: [
+					"node.node_id",
+					"node.node_id",
+					"node.node_id",
+					"node.node_id",
+					"node.node_id",
+					"name",
+				],
+				truncate: 2,
+			},
 			"components/note-icon.tsx": { wrapped: ["note", "note"] },
 			"editor/EditorChrome.tsx": { truncate: 1 },
 			"editor/OutlinePanel.tsx": { wrapped: ["annotation.title", "annotation.title"], truncate: 2 },
@@ -435,7 +447,26 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			},
 			"scenarios/dialogs.tsx": { wrapped: ["scenario.name", "scenario.name"] },
 			"versions/DocumentDiffView.tsx": {
-				wrapped: ["a.title", "a.title", "a.title", "v", "formatParts(v)"],
+				wrapped: [
+					"e.from",
+					"e.from",
+					"e.to",
+					"e.to",
+					"a.title",
+					"a.title",
+					"a.title",
+					"a.id",
+					"a.id",
+					"a.id",
+					"valueText(value)",
+					"value",
+					"key",
+					"kind",
+					"change.key ?? change.path",
+					"joinUntrusted(diff.moved, fixed`, `)",
+					"paramDeclParts(value)",
+					"joinUntrusted(value.map(valueText), fixed`、`)",
+				],
 			},
 			"versions/VersionHistory.tsx": { wrapped: ["name", "name", "name"] },
 		},

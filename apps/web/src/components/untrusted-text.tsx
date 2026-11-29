@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import {
+	isFixed,
 	isPlainText,
 	type TextPart,
 	type UntrustedMode,
@@ -74,9 +75,9 @@ export function UntrustedParts({ parts }: { parts: readonly TextPart[] }) {
 	return (
 		<>
 			{parts.map((part, index) =>
-				typeof part === "string" ? (
+				isFixed(part) ? (
 					// biome-ignore lint/suspicious/noArrayIndexKey: 一句话里的各段，顺序固定
-					<Fragment key={index}>{part}</Fragment>
+					<Fragment key={index}>{part.fixed}</Fragment>
 				) : (
 					// biome-ignore lint/suspicious/noArrayIndexKey: 同上
 					<UntrustedText key={index} text={part.untrusted} />

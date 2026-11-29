@@ -5,11 +5,13 @@ import { describe, expect, it } from "vitest";
 import { Truncate } from "../components/ui/truncate";
 import { UntrustedText } from "../components/untrusted-text";
 import {
+	fixed,
 	foldTextLayout,
 	hasHidden,
 	isPlainText,
 	partsText,
 	type UntrustedMode,
+	untrusted,
 	untrustedPartsPlain,
 	untrustedPlain,
 	untrustedSegments,
@@ -464,9 +466,16 @@ describe("Truncate 的 untrusted 选项", () => {
 describe("一句话里拼着别人写的名字（#714）", () => {
 	const ZWJ = String.fromCodePoint(0x200d);
 	it("名字在自己的边界上处理：开头的零宽连接符前面拼着「「」也照样写出来；整句处理会漏掉它", () => {
-		const parts = ["加入「", { untrusted: `${ZWJ}准备` }, "」"];
+		const parts = [fixed`加入「`, untrusted(`${ZWJ}准备`), fixed`」`];
 		expect(untrustedPartsPlain(parts)).toBe("加入「⟨U+200D⟩准备」");
 		expect(untrustedPlain(partsText(parts))).toBe(`加入「${ZWJ}准备」`);
+	});
+
+	it("固定文案里不能插值：插了值类型检查不过、运行时抛错（默认不可信）", () => {
+		const id = String(Date.now());
+		// @ts-expect-error 插了值：值要写成 untrusted(…)
+		expect(() => fixed`子流程入口节点 ${id}`).toThrow("不能插值");
+		expect(partsText([fixed`松手`, untrusted(id)])).toBe(`松手${id}`);
 	});
 
 	it("多行的正文放进单行：换行、制表符、换行前的回车折成空格，单独的回车照样写出来", () => {

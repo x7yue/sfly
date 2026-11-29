@@ -186,7 +186,9 @@ describe("场景的局部编辑", () => {
 				position: expect.any(Object),
 			});
 			expect(saved.document.packages).toEqual({ http: "1.0.0", svc: "1.2.0" });
-			expect(saved.diff.settings).toEqual([{ path: "packages.svc", after: "1.2.0" }]);
+			expect(saved.diff.settings).toEqual([
+				{ path: "packages.svc", kind: "package_version", key: "svc", after: "1.2.0" },
+			]);
 			// 孤立的节点：保存时的警告照常给出
 			expect(saved.warnings.map((w) => w.code)).toContain("orphan_node");
 		});

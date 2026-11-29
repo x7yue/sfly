@@ -6,7 +6,7 @@ import {
 	type Position,
 } from "@sfly/orchestration";
 import type { Annotation } from "@sfly/schema";
-import type { TextPart } from "#/lib/untrusted-text";
+import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
 
 /**
  * 拖动节点时和注释框的关系（单测见 annotation-drop.test.ts）：
@@ -121,14 +121,15 @@ export function annotationDrop({
  * 显示时在标题自己的边界上处理（`UntrustedParts`）。
  */
 export function dropHint(drop: AnnotationDrop): TextPart[] | null {
-	const quote = (title: string): TextPart[] => ["「", { untrusted: title }, "」"];
+	const quote = (title: string): TextPart[] => [fixed`「`, untrusted(title), fixed`」`];
 	const leaving = drop.leave.flatMap((l) => quote(l.title));
 	const emptied = drop.leave.filter((l) => l.emptied).flatMap((l) => quote(l.title));
 	const parts: TextPart[][] = [
-		...(leaving.length > 0 ? [["移出", ...leaving]] : []),
-		...(drop.join ? [["加入", ...quote(drop.join.title)]] : []),
+		...(leaving.length > 0 ? [[fixed`移出`, ...leaving]] : []),
+		...(drop.join ? [[fixed`加入`, ...quote(drop.join.title)]] : []),
 	];
 	if (parts.length === 0) return null;
-	const tail: TextPart[] = emptied.length > 0 ? ["；", ...emptied, "没有别的成员，会一起删除"] : [];
-	return ["松手", ...parts.flatMap((p, i) => (i === 0 ? p : ["，", ...p])), ...tail];
+	const tail: TextPart[] =
+		emptied.length > 0 ? [fixed`；`, ...emptied, fixed`没有别的成员，会一起删除`] : [];
+	return [fixed`松手`, ...parts.flatMap((p, i) => (i === 0 ? p : [fixed`，`, ...p])), ...tail];
 }

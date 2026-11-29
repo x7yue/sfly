@@ -24,13 +24,66 @@ export interface DiffableDocument {
 	annotations?: readonly ({ readonly id: string; readonly title: string } & object)[];
 }
 
+/**
+ * 一项变化是哪一种字段（#714）：差异这一层知道自己在比哪个结构字段，在这里定下来，显示层按它选单行还是多行、怎么写，
+ * 不再从 `path` 字符串或值的形状猜（包名、输入键是成员或节点包起的名字，可以就叫 `note`、`type`）。
+ *
+ * - `name`：单行的名字——节点的显示名称、子流程的名称、注释框的标题；
+ * - `text`：多行的正文——节点、注释框的备注；
+ * - `input`：包节点一个输入的值（`key` 是输入键，节点包声明的）；值是任意 JSON，字符串可以多行；
+ * - `param_mapping`：异步任务节点传给子流程的一个参数（`key` 是子流程的参数名），值是表达式；
+ * - `package_version`：锁定的节点包版本（`key` 是包名）；
+ * - `param`：整条入口参数声明新增或删除（`key` 是参数名）；`param_item`：两边都有的入口参数改了的一项（`key` 参数名，`item` 哪一项）；
+ * - `agent`：默认 Agent、节点的 Agent；`seconds`：超时、排队超时（秒数）；
+ * - `members`：注释框的成员节点、成员子流程（节点 ID 的列表）；`color`：注释框的颜色；
+ * - `other`：其余的字段（节点包、节点类型、always、要停止的子流程……），显示时按最严的处理（单行、不可信）。
+ */
+export type FieldKind =
+	| "name"
+	| "text"
+	| "input"
+	| "param_mapping"
+	| "package_version"
+	| "param"
+	| "param_item"
+	| "agent"
+	| "seconds"
+	| "members"
+	| "color"
+	| "other";
+
 /** 一项字段的变化；before/after 为 undefined 表示该项不存在。 */
 export interface FieldChange {
-	/** 例如 `default_agent`、`packages.http`、`agent`、`inputs.url`、`params.url`（新增、删除的入口参数）、`params.url.default`（两边都有的入口参数改了的字段）。 */
+	/** 例如 `default_agent`、`packages.http`、`agent`、`inputs.url`、`params.url`（新增、删除的入口参数）、`params.url.default`（两边都有的入口参数改了的字段）。只是给人看、给命令行用的写法：显示时按 {@link kind}。 */
 	path: string;
+	/** 哪一种字段，见 {@link FieldKind}。 */
+	kind: FieldKind;
+	/** 动态的键（输入键、包名、参数名），不拼进路径去猜：`input`、`param_mapping`、`package_version`、`param`、`param_item` 有。 */
+	key?: string;
+	/** `param_item` 改的是入口参数声明的哪一项（`description`、`default`……）。 */
+	item?: string;
 	before: unknown;
 	after: unknown;
 }
+
+/** 节点上直接的字段（不是 `inputs`、`params`）是哪一种。 */
+const NODE_FIELD_KIND: Readonly<Record<string, FieldKind>> = {
+	display_name: "name",
+	name: "name",
+	note: "text",
+	agent: "agent",
+	timeout: "seconds",
+	queue_timeout: "seconds",
+};
+
+/** 注释框的字段是哪一种。 */
+const ANNOTATION_FIELD_KIND: Readonly<Record<string, FieldKind>> = {
+	title: "name",
+	note: "text",
+	nodes: "members",
+	subflows: "members",
+	color: "color",
+};
 
 export interface NodeRef {
 	id: string;
@@ -119,16 +172,17 @@ function equal(a: unknown, b: unknown): boolean {
 	);
 }
 
-/** 按键比较两个记录，键的顺序：先 before 中的，再 after 新增的。 */
+/** 按键比较两个记录，键的顺序：先 before 中的，再 after 新增的；`kind` 是这些键的值是哪一种字段，键记在 `key`。 */
 function recordChanges(
 	prefix: string,
+	kind: FieldKind,
 	before: Record<string, unknown>,
 	after: Record<string, unknown>,
 ): FieldChange[] {
 	const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])];
 	return keys
 		.filter((k) => !equal(before[k], after[k]))
-		.map((k) => ({ path: `${prefix}${k}`, before: before[k], after: after[k] }));
+		.map((k) => ({ path: `${prefix}${k}`, kind, key: k, before: before[k], after: after[k] }));
 }
 
 const asRecord = (value: unknown): Record<string, unknown> =>
@@ -155,9 +209,13 @@ function paramChanges(
 	before: Record<string, unknown>,
 	after: Record<string, unknown>,
 ): FieldChange[] {
-	return recordChanges("params.", before, after).flatMap((change) =>
+	return recordChanges("params.", "param", before, after).flatMap((change) =>
 		isRecord(change.before) && isRecord(change.after)
-			? recordChanges(`${change.path}.`, change.before, change.after)
+			? recordChanges(`${change.path}.`, "param_item", change.before, change.after).map((item) => ({
+					...item,
+					key: change.key as string,
+					item: item.key as string,
+				}))
 			: [change],
 	);
 }
@@ -171,13 +229,16 @@ function nodeChanges(before: Node, after: Node): FieldChange[] {
 	for (const key of keys) {
 		const [b, a] = [before[key], after[key]];
 		if (equal(b, a)) continue;
-		if (key === "inputs" || (key === "params" && !Array.isArray(b) && !Array.isArray(a))) {
-			// 包节点的输入、异步任务节点的子流程参数映射：逐项列出。
-			changes.push(...recordChanges(`${key}.`, asRecord(b), asRecord(a)));
+		if (key === "inputs") {
+			// 包节点的输入：逐项列出。
+			changes.push(...recordChanges("inputs.", "input", asRecord(b), asRecord(a)));
+		} else if (key === "params" && !Array.isArray(b) && !Array.isArray(a)) {
+			// 异步任务节点的子流程参数映射：逐项列出。
+			changes.push(...recordChanges("params.", "param_mapping", asRecord(b), asRecord(a)));
 		} else if (key === "params") {
 			changes.push(...paramChanges(paramsByName(b), paramsByName(a)));
 		} else {
-			changes.push({ path: key, before: b, after: a });
+			changes.push({ path: key, kind: NODE_FIELD_KIND[key] ?? "other", before: b, after: a });
 		}
 	}
 	return changes;
@@ -190,7 +251,12 @@ function annotationChanges(before: NormalAnnotation, after: NormalAnnotation): F
 	);
 	return keys
 		.filter((k) => !equal(before[k], after[k]))
-		.map((k) => ({ path: k, before: before[k], after: after[k] }));
+		.map((k) => ({
+			path: k,
+			kind: ANNOTATION_FIELD_KIND[k] ?? "other",
+			before: before[k],
+			after: after[k],
+		}));
 }
 
 const annotationRef = (a: NormalAnnotation): AnnotationRef => ({ id: a.id, title: a.title });
@@ -229,8 +295,15 @@ export function diffDocuments(before: DiffableDocument, after: DiffableDocument)
 	const settings = [
 		...(equal(b.default_agent, a.default_agent)
 			? []
-			: [{ path: "default_agent", before: b.default_agent, after: a.default_agent }]),
-		...recordChanges("packages.", b.packages, a.packages),
+			: [
+					{
+						path: "default_agent",
+						kind: "agent" as const,
+						before: b.default_agent,
+						after: a.default_agent,
+					},
+				]),
+		...recordChanges("packages.", "package_version", b.packages, a.packages),
 	];
 
 	const beforeNodes = new Map(b.nodes.map((n) => [n.id, n]));
