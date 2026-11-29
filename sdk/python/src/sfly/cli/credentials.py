@@ -22,7 +22,8 @@ import json
 import os
 import stat
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -92,6 +93,25 @@ def load(server: str, path: Path | None = None) -> StoredCredential | None:
     )
 
 
+@contextmanager
+def _locked(target: Path) -> Iterator[None]:
+    """读改写凭据文件时持有的锁（同目录下的 `.credentials.lock`，0600）：
+    两条命令同时改（登录选项目时另一个终端登出、
+    换了登录）不会互相覆盖。没有 `fcntl` 的系统（Windows）不加锁。"""
+    try:
+        import fcntl
+    except ImportError:
+        yield
+        return
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(target.parent / ".credentials.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def save(
     server: str,
     credential: StoredCredential,
@@ -99,6 +119,28 @@ def save(
 ) -> Path:
     """把这台控制面的凭据写进文件（别的控制面的保留）：0600，先写临时文件再换名。返回文件路径。"""
     target = path or credentials_path()
+    with _locked(target):
+        _save(target, server, credential)
+    return target
+
+
+def set_project(server: str, token_id: str, project: str, path: Path | None = None) -> bool:
+    """只改这台控制面那一条凭据的 `project`，并且只在它还是 `token_id` 这个登录时改（#499）：
+    选项目、`sfly project use` 期间本机登出了、换了登录，就不写，返回 False。
+    核对和写在同一把锁里。"""
+    target = path or credentials_path()
+    with _locked(target):
+        data = _read_all(target)
+        servers = data.get("servers")
+        entry = servers.get(_normalize(server)) if isinstance(servers, dict) else None
+        if not isinstance(entry, dict) or entry.get("token_id") != token_id:
+            return False
+        entry["project"] = project
+        _write(target, {"version": _VERSION, "servers": servers})
+    return True
+
+
+def _save(target: Path, server: str, credential: StoredCredential) -> None:
     data = _read_all(target)
     servers = data.get("servers")
     if not isinstance(servers, dict):
@@ -112,12 +154,16 @@ def save(
         **({"project": credential.project} if credential.project else {}),
     }
     _write(target, {"version": _VERSION, "servers": servers})
-    return target
 
 
 def delete(server: str, path: Path | None = None) -> bool:
     """删掉这台控制面的凭据（别的保留，没有别的了就删文件）；原来有这一条返回 True。"""
     target = path or credentials_path()
+    with _locked(target):
+        return _delete(target, server)
+
+
+def _delete(target: Path, server: str) -> bool:
     data = _read_all(target)
     servers = data.get("servers")
     if not isinstance(servers, dict) or _normalize(server) not in servers:

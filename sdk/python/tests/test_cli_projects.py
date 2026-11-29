@@ -34,6 +34,9 @@ class FakeServer:
         self.requests: list[tuple[str, str]] = []
         # GET /projects 的回答；None 表示没有这个接口（旧版控制面）。
         self.projects: list[dict[str, Any]] | None = [project("default")]
+        # 按令牌给不同的回答（不在里面的令牌用 projects）；`raw` 非空时原样回这个响应体。
+        self.projects_for: dict[str, list[dict[str, Any]]] = {}
+        self.raw: Any = None
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -76,6 +79,11 @@ class FakeServer:
 
             def do_GET(self) -> None:
                 outer.requests.append(("GET", self.path))
+                if self.path == "/projects" and outer.raw is not None:
+                    return self._send(200, outer.raw)
+                token = (self.headers.get("authorization") or "").removeprefix("Bearer ")
+                if self.path == "/projects" and token in outer.projects_for:
+                    return self._send(200, {"projects": outer.projects_for[token]})
                 if self.path == "/projects" and outer.projects is not None:
                     return self._send(200, {"projects": outer.projects})
                 if self.path.endswith("/secrets"):
@@ -266,7 +274,14 @@ class TestLoginRecordsAProject:
         login(capsys, monkeypatch)
         assert stored_project(server) == "default"
 
-    def test_in_a_terminal_several_projects_are_asked_for(
+    def interactive(self, monkeypatch: pytest.MonkeyPatch, answers: list[str]) -> Iterator[str]:
+        it = iter(answers)
+        monkeypatch.setattr("sfly.cli.login._interactive", lambda: True)
+        monkeypatch.setattr("sfly.cli.login.getpass.getpass", lambda prompt: PASSWORD)
+        monkeypatch.setattr("builtins.input", lambda prompt="": next(it))
+        return it
+
+    def test_in_a_terminal_several_projects_are_asked_for_by_id_on_stderr(
         self,
         server: FakeServer,
         home: Path,
@@ -274,20 +289,107 @@ class TestLoginRecordsAProject:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         server.projects = [project("alpha"), project("default")]
-        answers = iter(["9", "", "alpha"])
-        monkeypatch.setattr("sfly.cli.login._interactive", lambda: True)
-        monkeypatch.setattr("sfly.cli.login.getpass.getpass", lambda prompt: PASSWORD)
-        monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
-        # 第一次：输错的序号重问，回车取默认的 default。
-        argv = ("login", "--server", server.url, "--login-name", "alice")
-        code, _, err = run(capsys, monkeypatch, *argv)
+        answers = self.interactive(monkeypatch, ["nope", "", "alpha"])
+        # 输错的标识重问，回车取提示里的 default；
+        # 列表和提问都在 stderr，--json 的 stdout 只有 JSON。
+        argv = ("login", "--server", server.url, "--login-name", "alice", "--json")
+        code, out, err = run(capsys, monkeypatch, *argv)
         assert code == 0, err
-        assert "1. alpha" in err and "没有 9" in err
+        assert json.loads(out)["project"] == "default"
+        assert "alpha" in err and "没有 nope" in err and "命令默认用哪个项目" in err
         assert stored_project(server) == "default"
         # 再登录一次，上次记的还能进，不问（答案还剩 alpha 没用）。
         run(capsys, monkeypatch, *argv)
         assert stored_project(server) == "default"
         assert next(answers) == "alpha"
+
+    def test_a_numeric_project_id_is_taken_as_the_id_not_a_position(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        server.projects = [project("2"), project("alpha")]
+        self.interactive(monkeypatch, ["1", "2"])
+        argv = ("login", "--server", server.url, "--login-name", "alice")
+        code, _, err = run(capsys, monkeypatch, *argv)
+        assert code == 0, err
+        assert "没有 1" in err
+        assert stored_project(server) == "2"
+
+    def test_logging_out_or_switching_login_while_choosing_is_not_overwritten(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        server.projects = [project("alpha"), project("default")]
+        argv = ("login", "--server", server.url, "--login-name", "alice")
+        # 选的时候另一个终端 sfly logout --local：选完不能把登录写回来。
+        monkeypatch.setattr("sfly.cli.login._interactive", lambda: True)
+        monkeypatch.setattr("sfly.cli.login.getpass.getpass", lambda prompt: PASSWORD)
+
+        def logout_then(answer: str) -> Any:
+            def ask(prompt: str = "") -> str:
+                credentials.delete(server.url)
+                return answer
+
+            return ask
+
+        monkeypatch.setattr("builtins.input", logout_then("alpha"))
+        code, out, err = run(capsys, monkeypatch, *argv)
+        assert code == 0, err
+        assert credentials.load(server.url) is None
+        assert "没有记下项目" in out and "登录变了" in out
+        # 选的时候换成了另一个登录：它原样留着，项目不写到它上面。
+        other = credentials.StoredCredential(
+            token="sfly_pat_" + "9" * 48, token_id="other", login_name="bob", name="n", saved_at=""
+        )
+
+        def switch(prompt: str = "") -> str:
+            credentials.save(server.url, other)
+            return "alpha"
+
+        monkeypatch.setattr("builtins.input", switch)
+        code, out, err = run(capsys, monkeypatch, *argv)
+        assert code == 0, err
+        assert credentials.load(server.url) == other
+
+    def test_recording_the_project_failing_keeps_the_login_and_says_so(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        server.projects = [project("alpha")]
+
+        def broken(*args: Any, **kwargs: Any) -> bool:
+            raise OSError("磁盘满了")
+
+        monkeypatch.setattr("sfly.cli.credentials.set_project", broken)
+        code, out, err = login(capsys, monkeypatch)
+        assert code == 0, err
+        assert "没有记下项目（磁盘满了）" in out
+        stored = credentials.load(server.url)
+        assert stored is not None and stored.token == TOKEN and stored.project is None
+        monkeypatch.undo()
+
+    def test_a_malformed_project_list_keeps_the_login_and_says_so(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        server.raw = {"items": []}
+        code, out, err = login(capsys, monkeypatch, "--json")
+        assert code == 0, err
+        assert json.loads(out)["project"] is None
+        stored = credentials.load(server.url)
+        assert stored is not None and stored.token == TOKEN and stored.project is None
 
     def test_no_project_yet_says_whom_to_ask_and_the_login_still_works(
         self,
@@ -332,13 +434,35 @@ class TestProjectCommands:
         assert any(line.startswith("*") and "default" in line for line in lines)
         assert "项目管理员" in out and "平台管理员（不是成员）" in out
         assert "登录时记下的" in out
-        monkeypatch.setenv("SFLY_PROJECT", "gone")
-        code, out, _ = run(capsys, monkeypatch, "project", "list", "--json")
+        code, out, err = run(capsys, monkeypatch, "project", "list", "--json")
         listed = json.loads(out)
-        assert listed["current"] == {"project": "gone", "from": "env"}
-        assert [p["id"] for p in listed["projects"]] == ["alpha", "default"]
+        assert [(p["id"], p["current"]) for p in listed] == [("alpha", False), ("default", True)]
+        assert "登录时记下的" in err
+        monkeypatch.setenv("SFLY_PROJECT", "gone")
         code, out, _ = run(capsys, monkeypatch, "project", "list")
         assert "你不在这个项目里" in out
+
+    def test_list_follows_the_list_convention_but_judges_with_every_project(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        server.projects = [project(f"p{i:02d}") for i in range(60)]
+        login(capsys, monkeypatch)
+        monkeypatch.setenv("SFLY_PROJECT", "p55")
+        code, out, _ = run(capsys, monkeypatch, "project", "list")
+        assert code == 0
+        assert "p49" in out and "p50" not in out
+        assert "还有 10 个项目没有显示（共 60 个项目），加 --limit 60 查看全部" in out
+        # 现在用的 p55 没显示出来，但在能进的项目里：不说「你不在这个项目里」。
+        assert "你不在这个项目里" not in out
+        code, out, _ = run(capsys, monkeypatch, "project", "list", "--limit", "60", "--json")
+        assert len(json.loads(out)) == 60
+        # use 也看全部：第 60 个照样能选。
+        assert run(capsys, monkeypatch, "project", "use", "p59")[0] == 0
+        assert stored_project(server) == "p59"
 
     def test_list_with_no_project(
         self,
@@ -367,6 +491,23 @@ class TestProjectCommands:
         monkeypatch.setenv("SFLY_PROJECT", "beta")
         code, out, err = run(capsys, monkeypatch, "project", "use", "alpha")
         assert code == 0 and "alpha" in out and "SFLY_PROJECT=beta 仍然优先" in out
+        assert stored_project(server) == "alpha"
+
+    def test_use_checks_with_the_stored_logins_own_token_not_sfly_api_token(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # 文件里的登录只能进 alpha，环境变量里别人的个人令牌只能进 beta。
+        env_token = "sfly_pat_" + "e" * 48
+        server.projects_for = {TOKEN: [project("alpha")], env_token: [project("beta")]}
+        login(capsys, monkeypatch)
+        assert stored_project(server) == "alpha"
+        monkeypatch.setenv("SFLY_API_TOKEN", env_token)
+        code, _, err = run(capsys, monkeypatch, "project", "use", "beta")
+        assert code == 2 and "不能进项目 beta" in err and "alpha" in err
         assert stored_project(server) == "alpha"
 
     def test_use_needs_a_login(
