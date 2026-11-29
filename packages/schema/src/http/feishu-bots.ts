@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dotSegmentMessage, isDotSegment } from "../text-safety.js";
 import { endpoint, ProjectParams, Timestamp } from "./contract.js";
 
 /**
@@ -18,12 +19,13 @@ const HttpUrl = z.url({ protocol: /^https?$/ });
 /** 是不是 http 或 https 地址（带主机）。 */
 export const isHttpUrl = (value: string): boolean => HttpUrl.safeParse(value).success;
 
-/** 机器人名称：去掉首尾空白后 1 到 {@link FEISHU_BOT_NAME_MAX} 个字符。 */
+/** 机器人名称：去掉首尾空白后 1 到 {@link FEISHU_BOT_NAME_MAX} 个字符，不能是 `.`、`..`（#791）。 */
 export const FeishuBotName = z
 	.string()
 	.trim()
 	.min(1, "名称不能为空")
-	.max(FEISHU_BOT_NAME_MAX, `名称不能超过 ${FEISHU_BOT_NAME_MAX} 个字符`);
+	.max(FEISHU_BOT_NAME_MAX, `名称不能超过 ${FEISHU_BOT_NAME_MAX} 个字符`)
+	.refine((name) => !isDotSegment(name), dotSegmentMessage("名称"));
 
 /** Webhook 地址：必须是 http 或 https 地址，不含空白字符。 */
 export const FeishuWebhookUrl = z

@@ -21,7 +21,14 @@ import { Topics } from "../sse/topics.js";
 import { isUuid } from "../util/uuid.js";
 import { type FollowSink, follow, REPLAY_BATCH } from "./follow.js";
 import { LiveStates } from "./live-state.js";
-import { lockGrantTargets, writeGrants } from "./session-grants.js";
+import {
+	type GrantChange,
+	grantsWith,
+	grantWouldExceedLimit,
+	lockGrantTargets,
+	writeGrantChange,
+	writeGrants,
+} from "./session-grants.js";
 import { issueSessionToken, maskSessionTokens, revokeSessionTokens } from "./session-tokens.js";
 
 /**
@@ -1171,6 +1178,32 @@ export class SessionStore {
 			if (locked.status === "ended") return "ended" as const;
 			await writeGrants(tx, locked, grants);
 			return "replaced" as const;
+		});
+	}
+
+	/**
+	 * 勾上或去掉会话勾选里的一项（#495，单项增减）：只改这一项，别的不动，两处同时各改各的不会互相覆盖。锁的先后和整份替换
+	 * （{@link replaceGrants}）一样：勾上时先核对并锁住那样东西（{@link lockGrantTargets}，找不到的抛 `GrantTargetsNotFoundError`），
+	 * 最后锁会话那一行（和结束会话互斥）；去掉时不核对那样东西（它可能已经删掉了，撤销总是做得成），只锁会话那一行。
+	 * 已经是那样的照样成功（幂等）。已结束的返回 `ended`，什么都不改。会话不存在抛 {@link SessionNotFoundError}。
+	 */
+	async changeGrant(
+		session: Pick<SessionRow, "id" | "projectId">,
+		change: GrantChange,
+	): Promise<"changed" | "ended" | "limit"> {
+		return this.deps.db.transaction(async (tx) => {
+			if (change.add) {
+				await lockGrantTargets(tx, session.projectId, grantsWith(change.kind, change.item));
+			}
+			const locked = await lockSession(tx, session.id);
+			if (locked.status === "ended") return "ended" as const;
+			// 上限是每个会话每一类最多 SESSION_GRANTS_MAX 项（和整份替换的请求体校验同一个数）：在会话锁里数已存的条数，
+			// 已经勾上的这一项照样幂等成功，去掉总是成功。
+			if (change.add && (await grantWouldExceedLimit(tx, locked.id, change))) {
+				return "limit" as const;
+			}
+			await writeGrantChange(tx, locked, change);
+			return "changed" as const;
 		});
 	}
 
