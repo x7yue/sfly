@@ -11,7 +11,12 @@ import type {
 	StoredOrchestrationDocument,
 	VersionCheckView,
 } from "@sfly/schema";
-import { reservedParamIssues, withoutRemovedFields } from "@sfly/schema";
+import {
+	documentNameIssues,
+	reservedParamIssues,
+	unsafeNameProblem,
+	withoutRemovedFields,
+} from "@sfly/schema";
 import { and, count, desc, eq, inArray, ne, or } from "drizzle-orm";
 import type { Actor } from "../actor.js";
 import type { Clock } from "../clock.js";
@@ -161,11 +166,17 @@ export type ArchiveResult =
 	| { kind: "not_found" }
 	| { kind: "running"; count: number };
 
-/** 修改场景设置的结果。`rejected`：关注项不合格（{@link FocusRejection}），什么都没有改。 */
+/**
+ * 修改场景设置的结果。`rejected`：关注项不合格（{@link FocusRejection}），或者改了名字、新名字过不了名字的那张表（#714，
+ * `invalid_request`），什么都没有改。
+ */
 export type UpdateResult =
 	| { kind: "updated"; orchestration: OrchestrationView }
 	| { kind: "not_found" }
-	| { kind: "rejected"; rejection: FocusRejection };
+	| {
+			kind: "rejected";
+			rejection: FocusRejection | { code: "invalid_request"; message: string; details?: undefined };
+	  };
 
 /** 新建场景的初始文档：只有一个入口节点，位置由整理布局算法给出（与画布的「整理布局」相同）。 */
 export const initialDocument = (): OrchestrationDocument =>
@@ -391,6 +402,14 @@ export class OrchestrationStore {
 					.where(eq(orchestrations.id, id))
 					.for("update");
 				if (!row) return { kind: "not_found" };
+				// 改了名字才查（#714）：请求里带着和现在一样的旧名字（升级前起的）照样能改别的项。
+				const nameIssue =
+					changes.name === undefined || changes.name === row.name
+						? undefined
+						: unsafeNameProblem("场景的名称", changes.name);
+				if (nameIssue) {
+					return { kind: "rejected", rejection: { code: "invalid_request", message: nameIssue } };
+				}
 				const focus =
 					changes.focus_items === undefined
 						? undefined
@@ -653,6 +672,9 @@ export class OrchestrationStore {
 					return { kind: "secret_param_rejected", problems: prepared.problems };
 				}
 				const before = previous?.document;
+				// 新写的或改了的名字过名字的那张表（#714）：和上一个版本一样的旧名字照样带过去。
+				const nameIssues = documentNameIssues(prepared.document, before);
+				if (nameIssues.length > 0) return { kind: "invalid_document", issues: nameIssues };
 				// 新版本引用的密钥加共享锁，和删除密钥互斥（{@link lockRefs}）：删除先锁到，这里等它提交之后才查（严格保存这时看到
 				// 引用了没有的密钥，不保存）；这里先锁到，删除等这个版本提交之后看得到它的引用，返回 409。上一个版本的引用一起锁，
 				// 严格检查判断新旧两份警告用的是同一份「项目里有的密钥」：就是锁的结果，不再另查。
@@ -710,11 +732,11 @@ export class OrchestrationStore {
 		if ("problems" in prepared) {
 			return { kind: "secret_param_rejected", problems: prepared.problems };
 		}
-		// 和保存同一个判断（保存时在 `insertVersion` 里）：检查和保存同一份请求体得到同样的错误。
-		const issues = reservedParamIssues(prepared.document);
-		if (issues.length > 0) return { kind: "invalid_document", issues };
 		const checked = prepared.document;
 		const before = previous?.document;
+		// 和保存同一个判断（保存时在 `insertVersion` 里，名字在保存的事务里）：检查和保存同一份请求体得到同样的错误。
+		const issues = [...documentNameIssues(checked, before), ...reservedParamIssues(checked)];
+		if (issues.length > 0) return { kind: "invalid_document", issues };
 		return {
 			kind: "checked",
 			check: await versionCheck(

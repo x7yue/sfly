@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { ParamDeclaration, PresetChanges, PresetParamInput, PresetView } from "@sfly/schema";
+import {
+	type ParamDeclaration,
+	type PresetChanges,
+	type PresetParamInput,
+	type PresetView,
+	unsafeNameProblem,
+} from "@sfly/schema";
 import { and, asc, eq } from "drizzle-orm";
 import type { Actor } from "../actor.js";
 import type { Clock } from "../clock.js";
@@ -23,6 +29,18 @@ export type PresetRejection =
 	| { kind: "not_found" }
 	| { kind: "invalid"; issues: PresetIssue[] }
 	| { kind: "name_taken" };
+
+/**
+ * 新起的预设名称过名字的那张表（#714，和令牌的名称同一个判断）：不合格时是 `invalid`，问题指着 `name`。修改时只在名字改了才查
+ * （调用方传 `current`）：带着和现在一样的旧名字照样能改别的项。
+ */
+function nameRejection(name: string, current?: string): PresetRejection | undefined {
+	if (name === current) return undefined;
+	const message = unsafeNameProblem("运行预设的名称", name);
+	return message === undefined
+		? undefined
+		: { kind: "invalid", issues: [{ code: "custom", path: ["name"], message }] };
+}
 
 export type CreatePresetResult = { kind: "created"; preset: PresetView } | PresetRejection;
 export type UpdatePresetResult = { kind: "updated"; preset: PresetView } | PresetRejection;
@@ -240,6 +258,8 @@ export class PresetStore {
 		return this.deps.db.transaction(async (tx): Promise<CreatePresetResult> => {
 			const head = await lockedHead(tx, orchestrationId);
 			if (!head) return { kind: "not_found" };
+			const badName = nameRejection(input.name);
+			if (badName) return badName;
 			const checked = await this.#checked(tx, head, input.params, false);
 			if ("issues" in checked) return { kind: "invalid", issues: checked.issues };
 			const fields = {
@@ -272,6 +292,9 @@ export class PresetStore {
 				const head = await lockedHead(tx, orchestrationId);
 				const saved = head && (await findPreset(tx, orchestrationId, presetId, { lock: true }));
 				if (!head || !saved) return { kind: "not_found" };
+				const badName =
+					changes.name === undefined ? undefined : nameRejection(changes.name, saved.name);
+				if (badName) return badName;
 				let written:
 					| { values: Record<string, unknown>; secretRefs: Record<string, string> }
 					| undefined;
@@ -313,6 +336,8 @@ export class PresetStore {
 			const head = await lockedHead(tx, orchestrationId);
 			const source = head && (await findPreset(tx, orchestrationId, presetId));
 			if (!head || !source) return { kind: "not_found" };
+			const badName = nameRejection(name);
+			if (badName) return badName;
 			// 和保存一样给引用的密钥加共享锁（{@link lockSecrets}）：读到源预设之后密钥刚被删掉时不复制。
 			const gone = await lockSecrets(tx, head.project, Object.values(presetRefs(source)));
 			if (gone.length > 0) {

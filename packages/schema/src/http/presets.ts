@@ -162,6 +162,8 @@ export const presetsApi = {
 	 * 至少一个参数，不能重复；secret 参数只能引用项目密钥（{@link PresetParamInput}），引用的密钥要存在。
 	 * 不通过时 400 `invalid_preset`，details 是 zod 格式的问题清单（`path` 指出字段，`message` 写明原因）；
 	 * 入口节点没有声明参数（包括场景还没有版本）时同样是 `invalid_preset`。
+	 * 名称要过名字的那张表（#714，和令牌的名称同一个判断），不合格时同样是 `invalid_preset`，问题指着 `name`、写明第几个字符；复制时的新名称
+	 * 同样，修改时只在改了名字时查（带着和现在一样的旧名字照样能改别的项）。
 	 * 名称在场景内已被占用时 409 `preset_name_taken`。场景不存在时 404 `not_found`。
 	 */
 	create: endpoint({

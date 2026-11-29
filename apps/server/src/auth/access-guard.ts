@@ -20,16 +20,21 @@ import {
 	ACCOUNT_ROUTES,
 	type AccountCredential,
 	AGENT_CREDENTIAL_ROUTES,
+	acceptsPersonal,
 	credentialRequiredMessage,
 	exhaustive,
 	LEGACY_AGENT_ROUTES,
 	type LegacyAgentRoute,
 	LOGIN_ONLY_ROUTES,
 	locatorOf,
+	needsPlatformAdmin,
+	PERSONAL_TOKEN_NOT_ADMIN,
 	type ProjectLocator,
+	personalTokenMayAdminister,
 	REVOKE_OWN_ROUTES,
 	routeKey,
 	TASK_CREDENTIAL_ROUTES,
+	wrongAccountCredential,
 } from "./access-rules.js";
 import type {
 	AccessStore,
@@ -493,24 +498,19 @@ export class AccessGuard {
 			const own = key === "DELETE /account/tokens/:id" && request.params.id === principal.tokenId;
 			if (!own) return refused(401, "unauthorized", "凭据无效、已过期或已吊销");
 		}
-		// 登录一直可以；个人令牌只有 `login_or_personal` 认。
+		// 登录一直可以；个人令牌只有带 `personal` 的规则认。
 		const person =
-			principal.kind === "login" || (rule === "login_or_personal" && principal.kind === "personal")
+			principal.kind === "login" || (acceptsPersonal(rule) && principal.kind === "personal")
 				? principal
 				: undefined;
 		if (person === undefined || (person.kind !== "login" && person.kind !== "personal")) {
-			return refused(
-				403,
-				"forbidden",
-				rule === "login_or_password"
-					? "令牌不能签发令牌：用登录（Cookie）签发，或者用账号密码换（sfly login）"
-					: rule === "login_or_personal"
-						? "这个接口只认登录（Cookie）和个人令牌，别的凭据不能用它"
-						: "这个接口只认登录（Cookie），令牌和别的凭据不能用它",
-			);
+			return refused(403, "forbidden", wrongAccountCredential(rule));
 		}
-		if (rule === "platform_admin" && !person.user.isPlatformAdmin) {
+		if (needsPlatformAdmin(rule) && !person.user.isPlatformAdmin) {
 			return refused(403, "forbidden", "只有平台管理员能这样做");
+		}
+		if (rule === "platform_admin_or_personal" && !personalTokenMayAdminister(person)) {
+			return refused(403, "forbidden", PERSONAL_TOKEN_NOT_ADMIN);
 		}
 		return withCookie(
 			{

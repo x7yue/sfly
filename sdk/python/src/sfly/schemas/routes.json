@@ -5157,6 +5157,11 @@
           "part": "body",
           "path": "name",
           "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：名称不能是 . 或 ..（放进请求路径会被改写成别的路径）"
+        },
+        {
+          "part": "body",
+          "path": "name",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：机器人的名称里不能有控制字符（换行、转义序列等）、双向文字的控制字符和零宽空格这类看不见的字符；零宽连接符、零宽不连字符和变体选择符只能紧跟在一个看得见的字符后面；要有至少一个看得见的字符"
         }
       ]
     },
@@ -19490,6 +19495,101 @@
         ]
       },
       "notes": []
+    },
+    {
+      "method": "POST",
+      "path": "/projects",
+      "key": [
+        "projects",
+        "create"
+      ],
+      "kind": "endpoint",
+      "summary": "建一个项目（平台管理员），并指定它的第一位项目管理员",
+      "effect": "write",
+      "resource": {
+        "kind": "account",
+        "target": "collection"
+      },
+      "body": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+          },
+          "display_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "admin": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]{1,32}$",
+            "description": "第一位项目管理员的登录名；不给就是建项目的人自己。"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "additionalProperties": false
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "项目标识：不可修改，出现在路径里。"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "read_only",
+                  "editor",
+                  "project_admin"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "我在这个项目里的角色；平台管理员不是成员时为 null（他仍然有项目管理员的范围）。"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "read",
+                "run",
+                "edit",
+                "session_build",
+                "publish",
+                "manage"
+              ]
+            },
+            "description": "我此刻在这个项目里有的范围（个人令牌是令牌的范围和角色的交集）。控制台据此决定显示哪些操作；它不是授权，每个请求服务端照样检查。"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "role",
+          "scopes"
+        ]
+      },
+      "notes": [
+        {
+          "part": "body",
+          "path": "display_name",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：显示名里不能有控制字符（换行、转义序列等）、双向文字的控制字符和零宽空格这类看不见的字符；零宽连接符、零宽不连字符和变体选择符只能紧跟在一个看得见的字符后面；要有至少一个看得见的字符"
+        }
+      ]
     },
     {
       "method": "GET",

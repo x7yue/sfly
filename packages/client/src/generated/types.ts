@@ -1529,6 +1529,12 @@ export interface MetricSummary {
 	last_agent_time: Timestamp;
 }
 
+/**
+ * 新登记的机器人名称：`FeishuBotName` 之外还要过名字的那张表（#714，和令牌的名称同一个判断）。只在登记时查：名称创建后不能改，
+ * 选运行通知的机器人等别处引用名字时用 `FeishuBotName`，升级前起的旧名字照样能选。
+ */
+export type NewFeishuBotName = FeishuBotName;
+
 /** 节点名：Python 标识符（节点类型引用形式为 `包名/节点名`）。 */
 export type NodeName = string;
 

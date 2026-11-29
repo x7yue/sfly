@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { LogLevel } from "../../server/test/support/fake-agent.js";
+import { renameArtifact } from "../../server/test/support/legacy-artifacts.js";
 import { seedSession } from "../../server/test/support/sessions.js";
 import { addMenu, dock, editorDocument, inspector, nodeCard, openEditor } from "./editor-support";
 import { expect, test } from "./fixtures";
@@ -131,11 +132,18 @@ test("任务的进度说明、动作的名称和字段和原因、日志、输�
 		logLine(clock, 2, `${hostileText("第一段")}\t制表符`, LogLevel.INFO),
 	]);
 	await agent.sync();
-	// 产物：名字里带零宽字符和方向控制字符（控制面不拦的话）。
-	const artifactName = `report${HOSTILE.zeroWidth}${HOSTILE.bidi}.html`;
-	const put = await controlPlane.fetch(
-		`/tasks/${probe.taskId}/artifacts/${encodeURIComponent(artifactName)}`,
-		{ method: "PUT", headers: agent.auth, body: "<html>x</html>" },
+	// 产物：名字里带零宽字符和方向控制字符。上传时控制面拒绝这样的名字（#700），所以先用合格的名字上传，再在库里改成升级前存下的那种旧名字。
+	const put = await controlPlane.fetch(`/tasks/${probe.taskId}/artifacts/report.html`, {
+		method: "PUT",
+		headers: agent.auth,
+		body: "<html>x</html>",
+	});
+	expect(put.status).toBe(201);
+	await renameArtifact(
+		controlPlane.database.url,
+		probe.taskId,
+		"report.html",
+		`report${HOSTILE.zeroWidth}${HOSTILE.bidi}.html`,
 	);
 	clock.advance(1000);
 
@@ -159,11 +167,9 @@ test("任务的进度说明、动作的名称和字段和原因、日志、输�
 	await openMonitor(page, clock, runId, "probe", "actions");
 	await expect(page.getByTestId("action-table")).toBeVisible();
 	await expectWrittenOut(page, BIDI, ZERO_WIDTH);
-	if (put.status === 201) {
-		await openMonitor(page, clock, runId, "probe", "artifacts");
-		await expect(page.getByRole("list", { name: "产物" })).toBeVisible();
-		await expectWrittenOut(page, ZERO_WIDTH);
-	}
+	await openMonitor(page, clock, runId, "probe", "artifacts");
+	await expect(page.getByRole("list", { name: "产物" })).toBeVisible();
+	await expectWrittenOut(page, ZERO_WIDTH);
 
 	// 任务成功：输出里的字符串带着控制字符（JSON 不会转义它们）。
 	await agent.succeed(probe, {

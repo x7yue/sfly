@@ -7,6 +7,7 @@ export * from "./artifact-url.js";
 export * from "./assistant-protocol.js";
 export * from "./count-only-periods.js";
 export * from "./display-text.js";
+export * from "./document-names.js";
 export * from "./focus-list.js";
 export * from "./focus-reading.js";
 export * from "./http/index.js";
