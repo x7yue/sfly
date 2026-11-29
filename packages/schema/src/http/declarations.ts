@@ -87,8 +87,22 @@ export const PATH_KINDS: Readonly<Record<string, PathKind>> = {
 		why: "自己的账号：个人令牌的签发、列出、吊销；定位在发起请求的用户自己，不属于任何项目（ADR 0029「凭据」）",
 	},
 	// 路径里的项目一律写成 `/projects/:project/…`：前缀里的 `:project` 就是路径模板里的 `:project`，按字面匹配。
-	// 每一类属于项目的资源（项目令牌、场景、运行、Agent、节点包、飞书机器人，以后的成员、项目密钥）各写一项：
+	// 每一类属于项目的资源（项目令牌、场景、运行、Agent、节点包、飞书机器人、成员、项目密钥）各写一项：
 	// 新增一类要改这张表，审查时看得见。
+	"/projects": {
+		kind: "account",
+		exact: true,
+		why: "列出我能进的项目、建项目（#499）：不属于任何项目（列出的是发起请求的用户能进的；建项目只有平台管理员），路径不带项目",
+	},
+	"/projects/:project": {
+		kind: "project",
+		exact: true,
+		why: "项目本身：改显示名，定位用路径里的 :project，要「管理」范围",
+	},
+	"/projects/:project/members": {
+		kind: "project",
+		why: "项目的成员（#499）：列出、加人或改角色、移除，路径里的 :login_name 是用户的登录名；列出要「读」，改要「管理」",
+	},
 	"/projects/:project/tokens": {
 		kind: "project",
 		why: "项目令牌的签发、列出、吊销：项目令牌是项目的一部分（服务账号），定位用路径里的 :project，要「管理」范围",
@@ -241,8 +255,9 @@ function paramsBesidesProject(path: string): string[] {
 	return isProjectScoped(path) ? names.slice(1) : names;
 }
 
-/** 路径是不是 `/projects/:project/…`（项目写在路径里：列表、新建，以及按名字定位的资源）。 */
-const isProjectScoped = (path: string): boolean => path.startsWith(`/projects/:${PROJECT_PARAM}/`);
+/** 路径是不是 `/projects/:project` 或 `/projects/:project/…`（项目写在路径里：项目本身、列表、新建，以及按名字定位的资源）。 */
+const isProjectScoped = (path: string): boolean =>
+	path === `/projects/:${PROJECT_PARAM}` || path.startsWith(`/projects/:${PROJECT_PARAM}/`);
 
 /**
  * 用 ID 定位的资源类别（ADR 0029「项目从请求的哪里来」）：项目从那个资源所在的项目得出，路径里不带 `:project`——
@@ -315,7 +330,7 @@ function checkTarget(def: RouteDef, kind: ResourceKind, target: ResourceTarget):
 			);
 		} else if (isProjectScoped(def.path) && located.length > 0) {
 			if (kind === "project") {
-				// 项目本身和它的管理面（项目令牌，以后的成员、项目密钥）：定位的就是路径里的 :project（要的范围、检查的项目都是它），
+				// 项目本身和它的管理面（成员、项目令牌、项目密钥）：定位的就是路径里的 :project（要的范围、检查的项目都是它），
 				// 它之后的参数（令牌 ID…）是项目名下的子项，不算在定位。
 				if (target.params !== PROJECT_PARAM) {
 					problems.push(

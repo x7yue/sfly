@@ -4,6 +4,13 @@ import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import {
+	describeNameProblem,
+	escapeUnsafeCharacters,
+	nameProblem,
+	POSITION_FROM_START,
+	withoutEdgeWhitespace,
+} from "@sfly/schema";
 import { and, eq, ne, sum } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import {
@@ -173,14 +180,13 @@ export class ArtifactStore {
 	static invalidName(name: string): string | undefined {
 		if (name.length === 0 || name.length > MAX_NAME_LENGTH)
 			return `name must be 1-${MAX_NAME_LENGTH} characters`;
-		// biome-ignore lint/suspicious/noControlCharactersInRegex: 名称里不允许控制字符
-		if (/[\\\u0000-\u001f\u007f]/.test(name))
-			return "name must not contain \\ or control characters";
+		// 控制字符由下面名字的那张表拒绝（说出第几个字符）；反斜杠不是路径分隔符，单独拒绝。
+		if (name.includes("\\")) return "name must not contain \\";
 		for (const segment of name.split("/")) {
 			if (segment === "" || segment === "." || segment === "..")
 				return "name must be a relative path without empty, '.' or '..' segments";
 		}
-		return undefined;
+		return artifactNameProblem(name);
 	}
 
 	/** 每个任务的产物合计上限（字节）：随任务下发给 Agent，上传时按它拒绝。 */
@@ -492,3 +498,33 @@ export class ArtifactStore {
 
 /** 产物的地址：拼和认在 `@sfly/schema` 的同一个模块里（运行监控用它认出输出里的产物引用）。 */
 export { artifactBaseUrl, artifactUrl } from "@sfly/schema";
+
+/**
+ * 产物名称过名字的那张表（#700，和令牌的名称同一个判断；控制台的产物列表显示它，下载时它是文件名）：不能有控制字符、双向文字的控制字符、
+ * 零宽空格这类看不见的字符，零宽连接符这类只能紧跟在看得见的字符后面。**每一段路径单独按这条规则判断**（段首不能是零宽连接符这类，
+ * 每一段都要有看得见的字符），说出相对整个名称的第几个字符、哪个码位。名称不去掉首尾空白，首尾有空白直接拒绝（文件名首尾的空白看不出来）。
+ * 库里已有的名称不动，下载时的文件名另做处理（`content-disposition.ts`）。
+ */
+function artifactNameProblem(name: string): string | undefined {
+	const shown = `（名称是「${escapeUnsafeCharacters(name, "")}」）`;
+	// 先逐段过表（说出相对整个名称的第几个字符），再看首尾空白：首尾的制表符、换行、U+FEFF 这类按表报位置和码位，
+	// 不被当成「空白」。首尾空白只认 NAME_EDGE_WHITESPACE 那份集合（不用 trim()，和 SDK 同一份，#936 第 3 轮）。
+	let offset = 0;
+	for (const [i, segment] of name.split("/").entries()) {
+		const problem = nameProblem(segment);
+		if (problem?.kind === "no_visible") {
+			return `产物的名称的第 ${i + 1} 段路径里没有看得见的字符${shown}`;
+		}
+		if (problem !== undefined) {
+			const message = describeNameProblem(
+				"产物的名称",
+				{ ...problem, position: offset + problem.position },
+				POSITION_FROM_START,
+			);
+			return `${message}${shown}`;
+		}
+		offset += Array.from(segment).length + 1;
+	}
+	if (withoutEdgeWhitespace(name) !== name) return `产物的名称首尾不能有空白${shown}`;
+	return undefined;
+}

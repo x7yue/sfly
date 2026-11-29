@@ -156,6 +156,19 @@ export async function deleteSession(databaseUrl: string, id: string): Promise<vo
 	}
 }
 
+/** 直接写库把会话改成已结束（结束会话的接口要先叫助手服务收尾，没有助手服务的测试用这个）。 */
+export async function endSessionInDb(databaseUrl: string, id: string): Promise<void> {
+	const client = new pg.Client({ connectionString: databaseUrl });
+	await client.connect();
+	try {
+		await client.query("update sessions set status = 'ended', queued_at = null where id = $1", [
+			id,
+		]);
+	} finally {
+		await client.end();
+	}
+}
+
 /** 直接写库给会话勾选 Agent（#495）：会话结束之后接口改不了勾选，测「结束时勾选了什么」时用。 */
 export async function grantSessionAgents(
 	databaseUrl: string,
