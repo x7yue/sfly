@@ -223,7 +223,10 @@ def run(stack: Stack, task: Task, results: Path, max_seconds: float = 900) -> in
     persisted: list[dict[str, Any]] = []
     problems: list[str] = []
     try:
-        session = _request(stack, "POST", f"/projects/{PROJECT}/sessions", {"text": task.prompt()})
+        body: dict[str, Any] = {"text": task.prompt()}
+        if grants := task.session_grants(stack):
+            body["grants"] = grants
+        session = _request(stack, "POST", f"/projects/{PROJECT}/sessions", body)
         record["session"] = session_id = str(session["id"])
         print(f"会话 {session_id}：等这一轮结束", flush=True)
         events, waited = follow(stack, session_id, started + max_seconds)

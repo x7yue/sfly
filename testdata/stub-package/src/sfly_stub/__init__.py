@@ -120,6 +120,39 @@ def download(ctx: Context, urls: dict[str, str]) -> dict[str, Any]:
     return {"texts": texts}
 
 
+@node(title="存产物再下载", outputs=["refs", "texts"])
+def artifact_roundtrip(
+    ctx: Context,
+    files: dict[str, str] | None = None,
+    urls: dict[str, str] | None = None,
+    ready_file: str | None = None,
+    release_file: str | None = None,
+    seconds: float = 120,
+) -> dict[str, Any]:
+    """在一个任务里既保存产物，又下载已有的产物。
+
+    files 是名称 → 文本（任务结束后由 Agent 上传），urls 是名称 → 产物引用。
+    给了 ready_file、release_file 时先像「闸门」一样等：写出 ready_file，
+    等 release_file 出现再保存和下载。
+    跨版本测试用：上一版的 Agent 排空手上的这个任务时，上传和下载都要照常（#494）。
+    只用 0.5.0 的 SDK 就有的接口。
+    """
+    if ready_file is not None and release_file is not None:
+        with open(ready_file, "a") as f:
+            f.write("ready\n")
+        deadline = time.monotonic() + seconds
+        while not os.path.exists(release_file):
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"{release_file} 没有出现")
+            time.sleep(0.05)
+    refs = {name: ctx.artifacts.save(name, content) for name, content in (files or {}).items()}
+    texts = {}
+    for index, (name, url) in enumerate((urls or {}).items()):
+        path = ctx.artifacts.download(url, f"roundtrip-{index}")
+        texts[name] = path.read_text(encoding="utf-8")
+    return {"refs": refs, "texts": texts}
+
+
 @node(title="闸门", outputs=["attempt"])
 def gate(ctx: Context, ready_file: str, release_file: str, seconds: float = 120) -> dict[str, Any]:
     """写出 ready_file（追加一行本次尝试序号）后等待 release_file 出现再成功；超过 seconds 则失败。

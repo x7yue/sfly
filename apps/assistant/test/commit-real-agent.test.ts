@@ -40,7 +40,7 @@ describe.skipIf(agentUnavailableReason() !== undefined)("真的 Agent 当工作�
 				name: "commit-test-agent",
 				address: agent.address,
 				workdir: h.workdir,
-				ticket: "test-ticket",
+				ticket: agent.ticket,
 			},
 		});
 	const commits = (id: string) =>

@@ -372,6 +372,20 @@
       "when": 1795916321997,
       "tag": "0053_project_secrets",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1795918040411,
+      "tag": "0054_session_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1795925059474,
+      "tag": "0055_run_secret_refs",
+      "breakpoints": true
     }
   ]
 }

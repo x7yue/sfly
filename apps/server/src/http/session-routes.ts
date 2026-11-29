@@ -5,10 +5,17 @@ import {
 	sessionsApi,
 	type TurnOutcome,
 } from "@sfly/schema";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { credentialRequiredMessage } from "../auth/access-rules.js";
+import type { Db } from "../db/database.js";
 import { parseProjectId } from "../projects/project-id.js";
 import { FollowOverflowError } from "../sessions/follow.js";
+import {
+	GrantTargetsNotFoundError,
+	grantScopeProblem,
+	normalizeGrants,
+	readGrants,
+} from "../sessions/session-grants.js";
 import type { Outcome, SessionService } from "../sessions/session-service.js";
 import {
 	SessionNotFoundError,
@@ -26,11 +33,26 @@ const projectNotFound = (reply: FastifyReply) =>
 const sessionNotFound = (reply: FastifyReply) =>
 	sendError(reply, 404, "not_found", "session not found");
 
+/** 勾选的东西不在会话的项目里（或不存在）：404，`details` 按类列出找不到的（#495）。 */
+const grantsNotFound = (reply: FastifyReply, error: GrantTargetsNotFoundError) =>
+	sendError(reply, 404, "not_found", error.message, error.missing);
+
+/** 这次请求的范围（访问检查得出的）：会话的写接口都经过访问检查，没有身份是接口的声明错了。 */
+const scopesOf = (request: FastifyRequest) => {
+	if (!request.access)
+		throw new Error(`${request.method} ${request.url}：没有经过访问检查得出身份`);
+	return request.access.scopes;
+};
+
+/** 只有发起人能改勾选（#495）：别人（包括项目管理员、平台管理员）要收回，就停止或结束这个会话。 */
+export const GRANTS_CREATOR_ONLY_MESSAGE = "只有发起人能改勾选；要收回请停止或结束会话";
+
 /** 写没有成功：状态码、错误码和说明都是服务给的。 */
 const refuse = (reply: FastifyReply, outcome: Extract<Outcome<unknown>, { ok: false }>) =>
 	sendError(reply, outcome.status, outcome.code, outcome.message);
 
 export interface SessionRouteDeps {
+	db: Db;
 	sessions: SessionStore;
 	/** 写接口和就绪状态（src/sessions/session-service.ts）。 */
 	service: SessionService;
@@ -44,7 +66,7 @@ export interface SessionRouteDeps {
  * 新建返回 201 和新会话；发话返回这句话的序号；停止返回会话（这一轮的 `turn_end` 由助手服务的事件带回来）。
  */
 export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDeps): void {
-	const { sessions, service, sse } = deps;
+	const { db, sessions, service, sse } = deps;
 
 	/**
 	 * 会话的视图：列表项的字段加项目、就绪状态和在等谁（排队中时有排第几和在等谁）；`lastOutcome` 不给时现读
@@ -61,6 +83,7 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 			project: row.projectId,
 			readiness: await service.readiness(row.projectId),
 			waiting_for: queue.waitingFor,
+			grants: await readGrants(db, row.id),
 		};
 	};
 
@@ -84,12 +107,23 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 		if (project === undefined || !(await sessions.projectExists(project))) {
 			return projectNotFound(reply);
 		}
-		const created = await service.create(
-			project,
-			actor,
-			body.text,
-			body.use_project_secrets ?? false,
-		);
+		// 勾选（#495）：改的人此刻要有对应的范围（不能借会话放大自己的权限）；在不在项目里由建会话的事务核对。
+		const grants = normalizeGrants(body.grants);
+		const lacking = grantScopeProblem(scopesOf(request), grants);
+		if (lacking !== undefined) return sendError(reply, 403, "forbidden", lacking);
+		let created: Awaited<ReturnType<typeof service.create>>;
+		try {
+			created = await service.create(
+				project,
+				actor,
+				body.text,
+				grants,
+				body.use_project_secrets ?? false,
+			);
+		} catch (error) {
+			if (error instanceof GrantTargetsNotFoundError) return grantsNotFound(reply, error);
+			throw error;
+		}
 		if (!created.ok) return refuse(reply, created);
 		return reply.code(201).send(await view(created.value));
 	});
@@ -172,6 +206,30 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 			const ended = await service.end(row, actor);
 			if (!ended.ok) return refuse(reply, ended);
 		} catch (error) {
+			if (error instanceof SessionNotFoundError) return sessionNotFound(reply);
+			throw error;
+		}
+		return view((await sessions.find(row.id)) ?? row);
+	});
+
+	contractRoute(app, sessionsApi.grants, async ({ params, body }, reply, request) => {
+		const actor = actorOf(request);
+		const row = await sessions.find(params.id);
+		if (!row) return sessionNotFound(reply);
+		// 只有发起人能改（看凭据背后的用户，不看角色）：平台管理员、项目管理员也不行。
+		if (row.createdByUserId === null || row.createdByUserId !== actor.userId) {
+			return sendError(reply, 403, "forbidden", GRANTS_CREATOR_ONLY_MESSAGE);
+		}
+		const grants = normalizeGrants(body);
+		const lacking = grantScopeProblem(scopesOf(request), grants);
+		if (lacking !== undefined) return sendError(reply, 403, "forbidden", lacking);
+		try {
+			const result = await sessions.replaceGrants(row, grants);
+			if (result === "ended") {
+				return sendError(reply, 409, "session_ended", "这个会话已经结束，勾选不能再改");
+			}
+		} catch (error) {
+			if (error instanceof GrantTargetsNotFoundError) return grantsNotFound(reply, error);
 			if (error instanceof SessionNotFoundError) return sessionNotFound(reply);
 			throw error;
 		}

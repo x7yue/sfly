@@ -64,6 +64,8 @@ class Orchestrate(Task):
     )
     category = "编排"
     workspace = "/work/svc-probe"
+    # 题目要改的就是事先建好的这个场景（不是联调副本）：平台臂建会话时勾选它。
+    granted_scenarios = (SCENARIO,)
 
     def seed(self, stack: Stack) -> None:
         copy_to(stack.sut, self.data("fixtures", "app.log"), LOG)

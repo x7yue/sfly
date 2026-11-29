@@ -459,6 +459,18 @@ class Stack:
             time.sleep(1)
         raise d.DockerError("PostgreSQL 60 秒内没有就绪")
 
+    def peer_ticket(self, agent: str = DEV_AGENT) -> str:
+        """给 `agent` 签一张能力端口的票据（#504）：控制面容器里的管理命令，60 分钟。
+        评测里不经平台直连能力端口的地方（臂 B 的远程工具扩展、rpcprobe）用；
+        控制面重建（reset）之后钥匙换了，每次会话前重新签。
+        控制面没有这个命令（#504 之前的版本，那时 Agent 也不校验票据）时是空串。"""
+        cp = self.name("cp")
+        found = d.docker("exec", cp, "grep", "-q", "rotate-peer-key", "/app/main.mjs", check=False)
+        if found.returncode != 0:
+            return ""
+        argv = ["node", "/app/main.mjs", "peer-ticket", "default", agent, "--minutes", "60"]
+        return d.docker("exec", cp, *argv).stdout.strip()
+
     def _start_control_plane(self) -> None:
         d.docker("volume", "rm", self.name("cpdata"), check=False)
         env = {
