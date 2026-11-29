@@ -337,6 +337,7 @@ export class OrchestrationStore {
 	async #view(row: OrchestrationRow, db: Db | Tx): Promise<OrchestrationView> {
 		return {
 			...toBase(row),
+			project: row.projectId,
 			editing_sessions: await editingSessions(db, row),
 			...(await focusFields(db, row)),
 		};

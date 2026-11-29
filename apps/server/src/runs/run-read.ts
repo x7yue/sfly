@@ -770,6 +770,7 @@ function runView(read: RunReadFull, waits: ReadonlyMap<string, AgentWait>): RunV
 	const budget = new IoBudget();
 	return {
 		id: run.id,
+		project: run.projectId,
 		orchestration_id: run.orchestrationId,
 		orchestration_version: version.number,
 		status: run.status,
