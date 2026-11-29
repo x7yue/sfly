@@ -11,7 +11,7 @@ import {
 	type SessionGrants,
 	type SessionView,
 } from "@sfly/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Actor } from "../actor.js";
 import { agentEndpoint } from "../agents/agent-endpoint.js";
 import type { AgentHub } from "../agents/agent-hub.js";
@@ -378,17 +378,9 @@ export class SessionService {
 			};
 		}
 		const [row] = await db
-			.select({ projectId: agents.projectId, disabledAt: agents.disabledAt })
+			.select({ disabledAt: agents.disabledAt })
 			.from(agents)
-			.where(eq(agents.name, name));
-		if (row && row.projectId !== project) {
-			return {
-				problem: {
-					kind: "workbench_not_set",
-					message: `登记的工作台 ${name} 不属于这个项目：工作台要是这个项目里的 Agent`,
-				},
-			};
-		}
+			.where(and(eq(agents.projectId, project), eq(agents.name, name)));
 		// 登记的工作台被停用了：停用的 Agent 连不上也不派发，写「已被停用」，不是「不在线」（项目管理员恢复它，或者换一台登记）。
 		if (row?.disabledAt) {
 			return {

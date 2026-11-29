@@ -1,5 +1,5 @@
-// Agent 列表里每台 Agent 的「正在做的任务」「排队的任务」只列读者项目里的，别的项目的只给个数（#500）：
-// 派发只用场景所在项目的 Agent，正常情况下不会有别的项目的任务在一台 Agent 上（升级之前派发的、库里手工改的），这里直接写库造出来。
+// Agent 列表里每台 Agent 的「正在做的任务」「排队的任务」只是这台 Agent（项目 + 名字，#502）的：别的项目里派给同名 Agent 的任务
+// 是另一台的，不列、不计数（#500 的「别的项目的只给个数」随之删掉）。这里直接写库造出别的项目里同名的任务。
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHub } from "../src/agents/agent-hub.js";
 import { type Database, openDatabase } from "../src/db/database.js";
@@ -19,7 +19,7 @@ const DOCUMENT = {
 };
 const INFO = { agent_version: "1.0.0", os: "linux", arch: "x86_64", slots: 4 };
 
-describe("Agent 列表的任务名单按读者的项目过滤（#500）", () => {
+describe("Agent 列表的任务名单只是这台 Agent（项目 + 名字）的（#500、#502）", () => {
 	let testDb: TestDatabase;
 	let database: Database;
 	let hub: AgentHub;
@@ -94,12 +94,11 @@ describe("Agent 列表的任务名单按读者的项目过滤（#500）", () => 
 		await testDb.drop();
 	});
 
-	it("项目乙读到自己的任务，项目甲的只有个数；响应里没有项目甲的场景名、运行编号、节点名、任务编号", async () => {
+	it("项目乙读到自己的任务，项目甲里派给同名 Agent 的任务不列、不计数；响应里没有项目甲的场景名、运行编号、节点名、任务编号", async () => {
 		const [agent] = await hub.list(BETA);
 		expect(agent?.running_tasks.map((t) => t.task_id)).toEqual([own.task]);
 		expect(agent?.queued_tasks).toEqual([]);
-		expect(agent?.other_project_running).toBe(1);
-		expect(agent?.other_project_queued).toBe(1);
+		expect(Object.keys(agent ?? {})).not.toContain("other_project_running");
 		const text = JSON.stringify(await hub.list(BETA));
 		for (const value of Object.values(secret)) expect(text).not.toContain(value);
 		// 按名字取一台 Agent 同样过滤。

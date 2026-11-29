@@ -6,6 +6,7 @@ import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
 import { agents, projects } from "../db/schema.js";
 import type { ProjectId } from "../projects/project-id.js";
+import type { WorkbenchProbes } from "./probe-config.js";
 
 /** 同一台工作台多久重探一次（换了连接、换了登记的工作台时下一轮就探）。 */
 export const EXPOSURE_RECHECK_MS = 10 * 60 * 1000;
@@ -94,8 +95,8 @@ export class WorkbenchExposure {
 			clock: Clock;
 			/** 没有开助手时不探（工作台只给助手用）。 */
 			enabled: boolean;
-			/** 工作台的 Agent 名 → 探测服务的地址（`SFLY_FIREWALL_PROBES`）。 */
-			probes: ReadonlyMap<string, string>;
+			/** 工作台的 Agent（项目 + 名字）→ 探测服务的地址（`SFLY_FIREWALL_PROBES`）。 */
+			probes: Pick<WorkbenchProbes, "get">;
 			probe: WorkbenchProbe;
 			log: (message: string, error: unknown) => void;
 		},
@@ -153,7 +154,7 @@ export class WorkbenchExposure {
 			failed_at: now.toISOString(),
 			failure,
 		});
-		const address = this.deps.probes.get(name);
+		const address = this.deps.probes.get({ project, name });
 		if (address === undefined) return failed("no_probe");
 		const targets = await this.#targets(project);
 		try {

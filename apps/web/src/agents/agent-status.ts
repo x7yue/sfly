@@ -20,13 +20,11 @@ export function agentStatusView(agent: AgentView): StatusView {
 	return { kind: "ok", label: AGENT_STATUS_LABEL.online };
 }
 
-/** 占用的槽位数：读者项目里的任务（`running_tasks`）加上别的项目的（只有个数，#500）。 */
-export const usedSlots = (agent: Pick<AgentView, "running_tasks" | "other_project_running">) =>
-	agent.running_tasks.length + agent.other_project_running;
+/** 占用的槽位数：派给这台 Agent、还没结束的任务数。 */
+export const usedSlots = (agent: Pick<AgentView, "running_tasks">) => agent.running_tasks.length;
 
-/** 在等这台 Agent 的任务数：读者项目里的加上别的项目的。 */
-export const queuedCount = (agent: Pick<AgentView, "queued_tasks" | "other_project_queued">) =>
-	agent.queued_tasks.length + agent.other_project_queued;
+/** 在等这台 Agent 的任务数。 */
+export const queuedCount = (agent: Pick<AgentView, "queued_tasks">) => agent.queued_tasks.length;
 
 /**
  * 这台 Agent 此刻能不能接新任务（与控制面派发的条件一致）：没有停用、在线、已准备好环境、版本与控制面一致
