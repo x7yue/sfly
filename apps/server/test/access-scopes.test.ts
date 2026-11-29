@@ -374,6 +374,7 @@ describe("账号类接口（ADR 0029「凭据」的表：不属于项目，不�
 			"POST /users/:id/disable": "platform_admin",
 			"POST /users/:id/enable": "platform_admin",
 			"POST /users/:id/password": "platform_admin",
+			"GET /admin/secret-migration": "platform_admin",
 			// 个人令牌：列出认登录或个人令牌；签发认登录，或者账号密码（令牌不能签发令牌）；吊销认登录，个人令牌只能吊销它自己。
 			"GET /account/tokens": "login_or_personal",
 			"POST /account/tokens": "login_or_password",
