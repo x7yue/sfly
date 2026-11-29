@@ -304,7 +304,7 @@ describe("运行通知", () => {
 								tag: "button",
 								text: { tag: "plain_text", content: "查看运行" },
 								type: "primary",
-								behaviors: [{ type: "open_url", default_url: `${PUBLIC_URL}/runs/${runId}` }],
+								behaviors: [{ type: "open_url", default_url: `${PUBLIC_URL}/p/default/runs/${runId}` }],
 							},
 						],
 					},
