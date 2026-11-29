@@ -40,7 +40,7 @@ function flow(nodes: Node[]) {
 		{
 			id: "entry",
 			kind: "entry",
-			params: [{ name: "token", type: "string", default: TOKEN, secret: true }],
+			params: [{ name: "token", type: "string", secret: true, secret_ref: "token" }],
 		},
 		...nodes,
 	];
@@ -61,6 +61,7 @@ describe("节点输入里的运行状态 ${{ run.state }}", () => {
 	beforeEach(async () => {
 		cp = await startTestControlPlane({ leaseMs: 60 * 60_000 });
 		api = new ApiClient(cp);
+		await api.setSecret("token", TOKEN);
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["v"] });
 		await publishPackage(cp, "report", "1.0.0", {
 			run_summary: {
@@ -298,7 +299,7 @@ describe("节点输入里的运行状态 ${{ run.state }}", () => {
 						{
 							id: "entry",
 							kind: "entry",
-							params: [{ name: "token", type: "string", default: TOKEN, secret: true }],
+							params: [{ name: "token", type: "string", secret: true, secret_ref: "token" }],
 						},
 						echo("a"),
 						spawn("x", {}),

@@ -302,6 +302,8 @@ export const RunView = z.object({
 	 * 只用触发请求里给的值。在触发时定下，之后改勾选不影响这次运行。旧版本的控制面没有这个字段，读不到时当作 false。
 	 */
 	secrets_withheld: z.boolean().optional(),
+	/** 引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。 */
+	secret_refs: z.record(z.string(), z.string()).optional(),
 	/**
 	 * 运行的加密副本删除之后（运行结束、每次尝试都离开了 Agent 之手，#505）才到达、被丢弃的上报条数（日志、进度、动作、通知、指标、结果，
 	 * 每条消息算一条）。旧版本的控制面没有这个字段，读不到时当作 0。
@@ -335,6 +337,8 @@ export const ParamDeclView = z.object({
 	default: z.unknown().optional(),
 	required: z.boolean().optional(),
 	secret: z.boolean().optional(),
+	/** secret 参数的默认值引用的项目密钥名（#503）；没有默认值时没有这个字段。值读不到，只给名字。 */
+	secret_ref: z.string().optional(),
 	/** 搭场景的人写的一行说明；secret 参数的说明照常给出，只有值打码。 */
 	description: z.string().optional(),
 });
@@ -451,6 +455,12 @@ export const runsApi = {
 				params: z.record(z.string(), z.unknown()).default({}),
 				/** 运行预设的 ID；不给就是不用预设。 */
 				preset: z.string().optional(),
+				/**
+				 * 入口参数引用的项目密钥（#503）：参数名 → 密钥名（`/projects/:project/secrets` 里的名字，按场景所在的项目找）。这次运行用密钥
+				 * 的值，运行里只记引用，派发时取当时的值。同一个参数不能同时出现在 `params` 里；运行预设固定了的参数不能引用（`preset_param_locked`）；
+				 * 没有这个密钥 400 `secret_not_found`；会话没勾选「联调时可以使用项目密钥」时 400 `secret_params_withheld`。
+				 */
+				secret_refs: z.record(z.string(), z.string()).optional(),
 			})
 			.default({ params: {} }),
 		response: RunView,

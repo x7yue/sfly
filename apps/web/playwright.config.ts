@@ -14,7 +14,8 @@ export default defineConfig({
 	testDir: "e2e",
 	// 整个运行开始前建一个已迁移的模板库，每个用例的测试库从它复制，迁移只跑一次（#613）。
 	globalSetup: "./e2e/global-setup.ts",
-	testIgnore: visual ? [] : ["**/visual.spec.ts"],
+	// 视觉用例按命名约定认：以 visual 开头的 spec（`visual.spec.ts` 和拆出来的 `visual-*.spec.ts`），普通模式都跳过。
+	testIgnore: visual ? [] : ["**/visual*.spec.ts"],
 	outputDir: "test-results",
 	snapshotPathTemplate: "{testDir}/__screenshots__/{testFilePath}/{arg}{ext}",
 	fullyParallel: true,

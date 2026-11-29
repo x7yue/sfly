@@ -3,7 +3,8 @@
 // ctx.notify 在自己的事务里入队（不经过引擎）。后分配 seq 的消息先提交时，投递按「最小的可见 seq」取队首，
 // 会把它投在先分配 seq、后提交的消息前面。这里直接开两个事务，把「谁先提交」固定下来：
 // 第一个事务入队后一直不提交，第二个事务入队；假飞书那一端收到的顺序必须是第一条在前。
-// 这是并发的缺陷，用 pg_locks 判断第二个事务「已经提交，或者在等第一个事务」，不靠睡眠。
+// 这是并发的缺陷，用 pg_blocking_pids 判断第二个事务「已经提交，或者在等第一个事务」，不靠睡眠（`support/lock-waits.ts`）。
+import { sql } from "drizzle-orm";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Database, openDatabase } from "../src/db/database.js";
@@ -11,6 +12,7 @@ import { enqueueFeishuMessage } from "../src/feishu/feishu-queue.js";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
 import { type FakeFeishu, startFakeFeishu } from "./support/fake-feishu.js";
+import { blockedBy } from "./support/lock-waits.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const deferred = () => {
@@ -58,17 +60,8 @@ describe("同一个机器人的消息按提交的先后投递", () => {
 				"select body->'content'->>'text' as text from feishu_messages order by seq",
 			)
 		).rows.map((r) => r.text);
-	/** 有没有事务在等咨询锁（入队在等同一个机器人上一条还没提交的消息）。 */
-	const waitingForLock = async () =>
-		Number(
-			(
-				await admin.query<{ n: string }>(
-					`select count(*) as n from pg_locks
-					 where locktype = 'advisory' and not granted
-					   and database = (select oid from pg_database where datname = current_database())`,
-				)
-			).rows[0]?.n,
-		) > 0;
+	/** 有没有事务在等这个还没提交的入队事务（入队在等同一个机器人上一条还没提交的消息）。 */
+	const waitingFor = async (hold: { pid: number }) => (await blockedBy(admin, hold.pid)) > 0;
 	const message = (bot: string, text: string) => ({
 		botName: bot,
 		source: "notify" as const,
@@ -80,13 +73,16 @@ describe("同一个机器人的消息按提交的先后投递", () => {
 	async function openEnqueue(bot: string, text: string) {
 		const inserted = deferred();
 		const release = deferred();
+		let pid = 0;
 		const done = database.db.transaction(async (tx) => {
 			await enqueueFeishuMessage(tx, message(bot, text));
+			pid =
+				(await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`)).rows[0]?.pid ?? 0;
 			inserted.resolve();
 			await release.promise;
 		});
 		await inserted.promise;
-		const hold = { commit: () => release.resolve(), done };
+		const hold = { commit: () => release.resolve(), done, pid };
 		holds.push(hold);
 		return hold;
 	}
@@ -101,7 +97,7 @@ describe("同一个机器人的消息按提交的先后投递", () => {
 				secondCommitted = true;
 			});
 		// 第二个事务要么已经提交（没有保证顺序），要么在等第一个事务（保证了顺序）。
-		await eventually(async () => expect(secondCommitted || (await waitingForLock())).toBe(true));
+		await eventually(async () => expect(secondCommitted || (await waitingFor(first))).toBe(true));
 
 		// 第一条还没有提交：别的连接看不到任何消息，投递也就没有东西可发。
 		expect(await committed()).toEqual([]);

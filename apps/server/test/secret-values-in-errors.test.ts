@@ -1,4 +1,4 @@
-// 触发时的报错里不回显 secret 参数的值（#467）：按实际值（默认值、调用方传的值、预设固定的值）做的检查，
+// 触发时的报错里不回显 secret 参数的值（#467）：按实际值（默认值、调用方传的值、预设引用的密钥的值）做的检查，
 // 问题的说明和 details 里写出的值要打码，写成 ******。
 // 另外：触发时 secret 参数的值恰好是读取接口打的码 ******，拒绝；运行预设保存时同理。
 // 测试里的值都是明显的假值；断言整个响应的文本（message 和 details 都在里面）里没有它。
@@ -94,6 +94,10 @@ describe("触发时的报错不回显 secret 参数的值", () => {
 			(await cp.fetch("/projects/default/packages", publishInit(packageArchive(metadata)))).status,
 		).toBe(201);
 		await connect("runner", "1.1.0");
+		await api.setSecret("bot-ref", BOT);
+		await api.setSecret("agent-ref", AGENT);
+		await api.setSecret("pin-ref", PIN);
+		await api.setSecret("number-ref", 8.5);
 	});
 	afterEach(async () => {
 		await Promise.all(agents.splice(0).map((a) => a.disconnect()));
@@ -108,10 +112,10 @@ describe("触发时的报错不回显 secret 参数的值", () => {
 		return { text, error: (JSON.parse(text) as Rejected).error };
 	}
 
-	it("机器人输入：默认值是 secret，没有登记时报错里是掩码（读最新版本、预检也都打了码）", async () => {
+	it("机器人输入：默认值引用的密钥是 secret，没有登记时报错里是掩码（读最新版本、预检里都只有密钥名）", async () => {
 		const id = await api.orchestrationWith(
 			scenario(
-				[{ name: "b", type: "string", secret: true, default: BOT }],
+				[{ name: "b", type: "string", secret: true, secret_ref: "bot-ref" }],
 				node("n", "bot_in", { bot: "${{ params.b }}" }),
 			),
 		);
@@ -153,7 +157,7 @@ describe("触发时的报错不回显 secret 参数的值", () => {
 	it("机器人输入：引用夹在文字里（前缀-${{ params.b }}）时，解析出来的值里的 secret 部分也打码", async () => {
 		const id = await api.orchestrationWith(
 			scenario(
-				[{ name: "b", type: "string", secret: true, default: BOT }],
+				[{ name: "b", type: "string", secret: true, secret_ref: "bot-ref" }],
 				node("n", "bot_in", { bot: "ops-${{ params.b }}" }),
 			),
 		);
@@ -165,7 +169,7 @@ describe("触发时的报错不回显 secret 参数的值", () => {
 	it("Agent 输入：没有注册过时报错里是掩码", async () => {
 		const id = await api.orchestrationWith(
 			scenario(
-				[{ name: "a", type: "string", secret: true, default: AGENT }],
+				[{ name: "a", type: "string", secret: true, secret_ref: "agent-ref" }],
 				node("n", "agent_in", { source: "${{ params.a }}" }),
 			),
 		);
@@ -181,7 +185,7 @@ describe("触发时的报错不回显 secret 参数的值", () => {
 		await (await connect(AGENT, "1.0.0")).close();
 		const id = await api.orchestrationWith(
 			scenario(
-				[{ name: "a", type: "string", secret: true, default: AGENT }],
+				[{ name: "a", type: "string", secret: true, secret_ref: "agent-ref" }],
 				node("n", "agent_in", { source: "${{ params.a }}" }),
 			),
 		);
@@ -195,7 +199,7 @@ describe("触发时的报错不回显 secret 参数的值", () => {
 	it("类型不符的值（整数输入接到 secret 的小数）：说明里是掩码，不管值来自默认值还是调用方", async () => {
 		const id = await api.orchestrationWith(
 			scenario(
-				[{ name: "n", type: "number", secret: true, default: 8.5 }],
+				[{ name: "n", type: "number", secret: true, secret_ref: "number-ref" }],
 				node("c", "count", { n: "${{ params.n }}" }),
 			),
 		);
@@ -207,16 +211,17 @@ describe("触发时的报错不回显 secret 参数的值", () => {
 		expect(byCaller.text).not.toContain("9.25");
 	});
 
-	it("预设固定的 secret 值同样打码", async () => {
+	it("预设引用的密钥的值同样打码", async () => {
 		const id = await api.orchestrationWith(
 			scenario(
 				[{ name: "b", type: "string", secret: true }],
 				node("n", "bot_in", { bot: "${{ params.b }}" }),
 			),
 		);
+		await api.setSecret("bot-secret", BOT);
 		const preset = await createPresetOk(api, id, {
 			name: "p",
-			params: [{ name: "b", value: BOT }],
+			params: [{ name: "b", secret_ref: "bot-secret" }],
 		});
 		const res = await triggerWithPreset(api, id, preset.id, {});
 		const text = await res.text();
@@ -232,7 +237,7 @@ describe("触发时的报错不回显 secret 参数的值", () => {
 				{
 					id: "entry",
 					kind: "entry",
-					params: [{ name: "b", type: "string", secret: true, default: BOT }],
+					params: [{ name: "b", type: "string", secret: true, secret_ref: "bot-ref" }],
 				},
 				{ id: "s", kind: "async", params: { who: "${{ params.b }}" } },
 				{
@@ -255,15 +260,15 @@ describe("触发时的报错不回显 secret 参数的值", () => {
 		expect(error.message).toContain(MASK);
 	});
 
-	/** 主链入口参数 b（secret，默认值 `value`）经异步任务节点的映射 `mapped` 传进子流程参数 who，子流程里整值引用 who 接到整数输入。 */
-	const subflowToInteger = (mapped: unknown, whoType: string, value: string = BOT) =>
+	/** 主链入口参数 b（secret，默认值引用密钥 `ref`）经异步任务节点的映射 `mapped` 传进子流程参数 who，子流程里整值引用 who 接到整数输入。 */
+	const subflowToInteger = (mapped: unknown, whoType: string, ref = "bot-ref") =>
 		api.orchestrationWith({
 			default_agent: "runner",
 			nodes: [
 				{
 					id: "entry",
 					kind: "entry",
-					params: [{ name: "b", type: "string", secret: true, default: value }],
+					params: [{ name: "b", type: "string", secret: true, secret_ref: ref }],
 				},
 				{ id: "s", kind: "async", params: { who: mapped } },
 				{
@@ -306,7 +311,8 @@ describe("触发时的报错不回显 secret 参数的值", () => {
 
 	it("类型不符：secret 值里有引号、反斜杠、换行时（说明里是 JSON 转义后的写法）同样打码", async () => {
 		const tricky = 'test-"quoted"\\-line\nend';
-		const id = await subflowToInteger("x-${{ params.b }}", "string", tricky);
+		await api.setSecret("tricky-ref", tricky);
+		const id = await subflowToInteger("x-${{ params.b }}", "string", "tricky-ref");
 		const { text, error } = await rejectedText(id);
 		expect(error.message).toContain("输入 n 应为 integer");
 		expect(text).not.toContain("quoted");
@@ -314,12 +320,12 @@ describe("触发时的报错不回显 secret 参数的值", () => {
 		expect(error.message).toContain(MASK);
 	});
 
-	it("预检（GET）的问题和警告里没有 secret 默认值", async () => {
+	it("预检（GET）的问题和警告里没有默认值引用的密钥的值", async () => {
 		const id = await api.orchestrationWith(
 			scenario(
 				[
-					{ name: "b", type: "string", secret: true, default: BOT },
-					{ name: "p", type: "number", secret: true, default: PIN },
+					{ name: "b", type: "string", secret: true, secret_ref: "bot-ref" },
+					{ name: "p", type: "number", secret: true, secret_ref: "pin-ref" },
 				],
 				node("n", "bot_in", { bot: "${{ params.b }}" }),
 			),
@@ -330,10 +336,10 @@ describe("触发时的报错不回显 secret 参数的值", () => {
 		runsApi.preflight.response.parse(JSON.parse(text));
 	});
 
-	it("保存时的警告和错误里没有 secret 默认值（静态检查只看常量，不看默认值）", async () => {
+	it("保存时的警告和错误里没有默认值引用的密钥的值", async () => {
 		const id = await api.createOrchestration("保存");
 		const document = scenario(
-			[{ name: "b", type: "string", secret: true, default: BOT }],
+			[{ name: "b", type: "string", secret: true, secret_ref: "bot-ref" }],
 			node("n", "bot_in", { bot: "${{ params.b }}" }),
 		);
 		const saved = await api.post(`/orchestrations/${id}/versions`, { base_version: 0, document });
@@ -356,13 +362,33 @@ describe("触发时的报错不回显 secret 参数的值", () => {
 					{
 						id: "entry",
 						kind: "entry",
-						params: [{ name: "b", type: "string", secret: true, default: BOT, bogus: BOT }],
+						params: [
+							{ name: "b", type: "string", secret: true, secret_ref: "bot-ref", bogus: BOT },
+						],
 					},
 				],
 			},
 		});
 		expect(invalid.status).toBe(400);
 		expect(await invalid.text()).not.toContain(BOT);
+	});
+
+	it("secret 参数写了 default：400 secret_param_default，响应里没有写进去的值，什么都不保存", async () => {
+		const id = await api.createOrchestration("写了默认值");
+		const res = await api.post(`/orchestrations/${id}/versions`, {
+			base_version: 0,
+			document: scenario(
+				[{ name: "b", type: "string", secret: true, default: BOT }],
+				node("n", "bot_in", { bot: "${{ params.b }}" }),
+			),
+		});
+		const text = await res.text();
+		expect(res.status, text).toBe(400);
+		expect(text).not.toContain(BOT);
+		const { error } = JSON.parse(text) as Rejected;
+		expect(error.code).toBe("secret_param_default");
+		expect(error.details).toEqual([{ node_id: "entry", param: "b", reason: "secret_default" }]);
+		expect(await api.headVersion(id)).toBe(0);
 	});
 });
 
@@ -384,16 +410,18 @@ describe("secret 参数的值是读取接口打的码 ******", () => {
 		await cp.close();
 	});
 
-	const withToken = () =>
-		api.orchestrationWith(
+	const withToken = async () => {
+		await api.setSecret("default-token", "test-secret-value");
+		return api.orchestrationWith(
 			scenario(
 				[
-					{ name: "token", type: "string", secret: true, default: "test-secret-value" },
+					{ name: "token", type: "string", secret: true, secret_ref: "default-token" },
 					{ name: "label", type: "string", default: "plain" },
 				],
 				node("n", "count", { n: 1 }),
 			),
 		);
+	};
 
 	it("触发时把占位符当成 secret 参数的值传回来：400，写明原因，不产生运行，节点不会收到 ******", async () => {
 		const id = await withToken();
@@ -409,7 +437,7 @@ describe("secret 参数的值是读取接口打的码 ******", () => {
 		expect((await api.getJson<{ runs: unknown[] }>(`/orchestrations/${id}/runs`)).runs).toEqual([]);
 	});
 
-	it("不传这个参数用默认值、传真正的值都照常触发；普通参数的值可以是 ******", async () => {
+	it("不传这个参数用默认值（引用的密钥）、传真正的值都照常触发；普通参数的值可以是 ******", async () => {
 		const id = await withToken();
 		await api.triggerOk(id, { label: MASK });
 		expect((await runner.nextAssign()).inputs).toEqual({ n: 1 });
@@ -417,7 +445,7 @@ describe("secret 参数的值是读取接口打的码 ******", () => {
 		expect(run.params).toMatchObject({ token: MASK, label: "plain" });
 	});
 
-	it("预设里的 secret 值写成 ******：拒绝；沿用原值（keep）照旧；普通参数的值可以是 ******", async () => {
+	it("预设里的 secret 参数给值（包括 ******）：拒绝；引用密钥照原样写回即沿用；普通参数的值可以是 ******", async () => {
 		const id = await withToken();
 		const refused = await createPreset(api, id, {
 			name: "p",
@@ -426,21 +454,25 @@ describe("secret 参数的值是读取接口打的码 ******", () => {
 		expect(refused.status).toBe(400);
 		const error = await errorOf(refused);
 		expect(error).toMatchObject({ code: "invalid_preset" });
-		expect(JSON.stringify(error)).toContain("读取时给 secret 参数打的码");
+		expect(JSON.stringify(error)).toContain("预设里要引用项目密钥");
 
+		await api.setSecret("fixed-token", "test-secret-fixed");
 		const preset = await createPresetOk(api, id, {
 			name: "ok",
 			params: [
-				{ name: "token", value: "test-secret-fixed" },
+				{ name: "token", secret_ref: "fixed-token" },
 				{ name: "label", value: MASK },
 			],
 		});
 		expect(preset.params).toEqual([
-			{ name: "token", secret: true, keepable: true, value: MASK },
-			{ name: "label", secret: false, keepable: false, value: MASK },
+			{ name: "token", secret: true, secret_ref: "fixed-token" },
+			{ name: "label", secret: false, value: MASK },
 		]);
 		const kept = await api.patch(`/orchestrations/${id}/presets/${preset.id}`, {
-			params: [{ name: "token", keep: true }],
+			params: [
+				{ name: "token", secret_ref: "fixed-token" },
+				{ name: "label", value: MASK },
+			],
 		});
 		expect(kept.status, await kept.clone().text()).toBe(200);
 	});

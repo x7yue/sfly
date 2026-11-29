@@ -130,6 +130,8 @@ def run_session(
         d.sh(runner, f"mkdir -p {shlex.quote(task.workspace)}")
         extra_env = {
             "AEVAL_AGENT_ADDR": "dev:50052",
+            # 能力端口只接受控制面签的票据（#504）；票据 60 分钟，会话默认最长 20 分钟。
+            "AEVAL_PEER_TICKET": stack.peer_ticket(),
             "AEVAL_REMOTE_ENV": json.dumps(ASSISTANT_ENV),
             "AEVAL_REMOTE_LOG": f"{SESSION_DIR}/remote-tools.jsonl",
             # 模型没给超时的命令：臂 A 的会一直等到会话被结束，臂 B 的默认超时就设成会话的时间上限，

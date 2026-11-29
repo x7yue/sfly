@@ -57,6 +57,7 @@ import { MetricQueries } from "./metrics/metric-queries.js";
 import { MetricRetention } from "./metrics/metric-retention.js";
 import { TaskMetrics } from "./metrics/task-metrics.js";
 import { OrchestrationStore } from "./orchestrations/orchestration-store.js";
+import { reservedParamVersions } from "./orchestrations/reserved-param-names.js";
 import { createPackageRepository } from "./packages/package-repository.js";
 import { SessionBuildReclaim } from "./packages/session-builds.js";
 import { createStdIndex } from "./packages/std-index.js";
@@ -67,10 +68,12 @@ import { Retention } from "./retention/retention.js";
 import { createParamsCheck, createPreflight } from "./runs/preflight.js";
 import { createTriggerAdmission } from "./runs/trigger-admission.js";
 import { loadSdkWheels, sdkWheelUrl } from "./sdk/sdk-wheels.js";
+import { movePresetSecrets } from "./secrets/preset-secret-move.js";
 import { ProjectSecrets } from "./secrets/project-secrets.js";
 import { RunSecrets } from "./secrets/run-secrets.js";
 import { RunVaults } from "./secrets/run-vault.js";
 import { openVaultKey } from "./secrets/vault-key.js";
+import { moveVersionSecrets } from "./secrets/version-secret-move.js";
 import { AssistantClient } from "./sessions/assistant-client.js";
 import { assistantSetup } from "./sessions/assistant-config.js";
 import { AssistantConnection } from "./sessions/assistant-connection.js";
@@ -326,6 +329,26 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		const vault = await openVaultKey(options.dataDir, database.db);
 		runSecrets = new RunSecrets(new RunVaults(vault));
 		projectSecrets = new ProjectSecrets({ db: database.db, clock, key: vault });
+		// 升级时把运行预设里存的 secret 值、场景版本里 secret 参数的默认值搬成项目密钥（#503），做完才开始服务。日志里只有数量。
+		const moved = await movePresetSecrets(database.db, projectSecrets);
+		if (moved.presets > 0 && logger) {
+			printInfo(
+				`sfly: 升级时处理了 ${moved.presets} 个运行预设，把其中 ${moved.values} 个 secret 值搬成了项目密钥（#503）`,
+			);
+		}
+		const rewritten = await moveVersionSecrets(database.db, projectSecrets);
+		if (rewritten.scenarios > 0 && logger) {
+			printInfo(
+				`sfly: 升级时改写了 ${rewritten.scenarios} 个场景的 ${rewritten.versions} 个版本，把 ${rewritten.values} 个 secret 默认值搬成了项目密钥（#503）`,
+			);
+		}
+		if (logger) {
+			for (const { scenario, version } of await reservedParamVersions(database.db)) {
+				printWarning(
+					`sfly: 场景「${scenario}」第 ${version} 版有叫 __proto__ 的参数：新版本不允许这个名字，用到它的预设和触发可能出错，请改名后保存新版本`,
+				);
+			}
+		}
 		peerTickets = await PeerTickets.open(database.db, vault, clock.now());
 		// 共享令牌登记成默认项目的旧式 Agent 凭据（ADR 0029）。
 		await registerSharedAgentToken(database.db, clock, options.agentToken);
@@ -450,7 +473,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		onError: logError,
 	});
 	const engine = new Engine({
-		masking: new WriteMasking(runSecrets),
+		masking: new WriteMasking(runSecrets, projectSecrets),
 		releases,
 		runLink,
 		db: database.db,
@@ -467,7 +490,11 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			},
 			{ peers: peerTickets, clock },
 		),
-		admitTrigger: createTriggerAdmission({ preflight, paramsCheck: createParamsCheck() }),
+		admitTrigger: createTriggerAdmission({
+			preflight,
+			paramsCheck: createParamsCheck(),
+			secrets: projectSecrets,
+		}),
 		notifications: new EngineNotifications({
 			delivery: feishuDelivery,
 			runUrl: (runId) => (configuredUrl ? `${configuredUrl}/runs/${runId}` : undefined),
@@ -623,7 +650,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		logger,
 		hub,
 		orchestrations,
-		presets: new PresetStore({ db: database.db, clock }),
+		presets: new PresetStore({ db: database.db, clock, secrets: projectSecrets }),
 		engine,
 		packages,
 		preflight,

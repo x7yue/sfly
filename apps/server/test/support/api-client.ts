@@ -39,6 +39,23 @@ export class ApiClient {
 		});
 	}
 
+	put(path: string, body: unknown, nickname = "tester"): Promise<Response> {
+		return this.cp.fetch(path, {
+			method: "PUT",
+			headers: {
+				"content-type": "application/json",
+				...actAs(nickname),
+			},
+			body: JSON.stringify(body),
+		});
+	}
+
+	/** 设置一个项目密钥（#503）并断言成功；运行预设引用它（`secret_ref`）。 */
+	async setSecret(name: string, value: unknown, project = "default"): Promise<void> {
+		const res = await this.put(`/projects/${project}/secrets/${name}`, { value });
+		expect(res.status, await res.clone().text()).toBeLessThan(300);
+	}
+
 	delete(path: string, nickname = "tester"): Promise<Response> {
 		return this.cp.fetch(path, {
 			method: "DELETE",
@@ -216,6 +233,8 @@ export interface RunView {
 	status: string;
 	triggered_by: string;
 	params: Record<string, unknown>;
+	/** 引用了项目密钥的入口参数（#503）：参数名 → 密钥名。 */
+	secret_refs?: Record<string, string>;
 	started_at: string;
 	ended_at: string | null;
 	cancel: { requested_by: string; requested_at: string; forced_at: string | null } | null;

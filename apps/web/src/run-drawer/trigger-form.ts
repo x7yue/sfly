@@ -11,8 +11,16 @@ import { z } from "zod";
 export type FieldValue = string | boolean;
 export type FormValues = Record<string, FieldValue>;
 
-/** 必填且没有默认值：留空时不能触发。 */
-const mustFill = (p: ParamDeclView) => p.required === true && p.default === undefined;
+/**
+ * secret 参数的默认值引用了项目密钥（`secret_ref`）：值读不到，表单里留空，触发时由控制面取密钥当时的值。
+ * 没有动过这个字段（留空，布尔参数是「使用默认值」）时它不放进触发的参数（{@link toParams}）。
+ */
+export const hasSecretRef = (p: ParamDeclView): boolean =>
+	p.secret === true && p.secret_ref !== undefined;
+
+/** 必填且没有默认值（也没有引用密钥）：留空时不能触发。 */
+const mustFill = (p: ParamDeclView) =>
+	p.required === true && p.default === undefined && !hasSecretRef(p);
 
 /** 参数值 → 表单里的值；没有值时布尔参数是关，其余为空。 */
 export function fieldValue(p: ParamDeclView, value: unknown): FieldValue {
@@ -29,18 +37,11 @@ export function lockedValue(p: ParamDeclView, value: unknown): FieldValue {
 }
 
 /**
- * secret 参数有默认值：控制面不返回它，给的是占位符（SECRET_MASK），表单里读不到、也不预填。
- * 没有动过这个字段（留空，布尔参数是「使用默认值」）时它不放进触发的参数，由控制面按默认值填入（{@link toParams}）。
- */
-export const hasHiddenDefault = (p: ParamDeclView): boolean =>
-	p.secret === true && p.default !== undefined && p.default !== null;
-
-/**
- * 参数的默认值在表单里的值。secret 参数的默认值读不回来，表单里是空的（{@link hasHiddenDefault}）：布尔参数是空串，
+ * 参数的默认值在表单里的值。secret 参数的默认值是对密钥的引用，读不到值，表单里是空的（{@link hasSecretRef}）：布尔参数是空串，
  * 表示「没选」，和「选了关」（false）区分开，触发时前者用默认值、后者传 false。
  */
 export function defaultFieldValue(p: ParamDeclView): FieldValue {
-	if (p.type === "boolean" && hasHiddenDefault(p)) return "";
+	if (p.type === "boolean" && hasSecretRef(p)) return "";
 	return fieldValue(p, p.secret ? undefined : p.default);
 }
 
@@ -142,7 +143,7 @@ export function toParamValue(p: ParamDeclView, value: FieldValue | undefined): u
 
 /**
  * 已通过校验的表单值 → 触发参数；留空的参数不传（控制面按默认值填充）：没有动过的 secret 参数（任何类型，
- * 布尔参数是「使用默认值」）不放进触发的参数里，不会拿读不到的默认值（占位符）去覆盖它。
+ * 布尔参数是「使用默认值」）不放进触发的参数里，控制面按引用的密钥填入。
  */
 export function toParams(decls: ParamDeclView[], values: FormValues): Record<string, unknown> {
 	const params: Record<string, unknown> = {};

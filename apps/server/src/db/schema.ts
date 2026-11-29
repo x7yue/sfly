@@ -304,10 +304,9 @@ export const runPresets = pgTable(
 		name: text("name").notNull(),
 		description: text("description").notNull().default(""),
 		values: jsonb("values").$type<Record<string, unknown>>().notNull(),
-		/**
-		 * 值存下时是 secret 的参数名（#893，ADR 0033）：之后声明怎么改，这些值都按 secret 对待。写入新值时按当时的声明定，
-		 * `keep`、复制预设、复制场景原样带走。
-		 */
+		/** 引用项目密钥的参数 → 密钥名（ADR 0034）；null 是升级前还没搬的行（`secrets/preset-secret-move.ts`），读它用 `presetRefs`。 */
+		secretRefs: jsonb("secret_refs").$type<Record<string, string>>().default({}),
+		/** 升级前值存下时是 secret 的参数名（ADR 0033）：只给启动时的搬迁用，搬完清空，下一次升级删掉。 */
 		secretParams: text("secret_params").array().notNull().default([]),
 		createdAt: timestamptz("created_at").notNull(),
 		updatedAt: timestamptz("updated_at").notNull(),
@@ -434,6 +433,11 @@ export const runs = pgTable(
 		/** 会话令牌触发、会话没勾选「联调时可以使用项目密钥」：secret 参数不解析（#497），触发时定下。 */
 		secretsWithheld: boolean("secrets_withheld").notNull().default(false),
 		params: jsonb("params").$type<Record<string, unknown>>().notNull(),
+		/**
+		 * 触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。`params` 里这些参数是打码后的值；派发时从项目密钥取当时的值
+		 * （`engine/write-masking.ts` 的 `rawScope`），不存在运行的加密副本的参数原值里。
+		 */
+		secretRefs: jsonb("secret_refs").$type<Record<string, string>>().notNull().default({}),
 		/**
 		 * 触发时选用的运行预设：ID（不是外键，预设删除后仍保留）、触发时的名称、预设参数的名单。
 		 * 不用预设时三列都为空。

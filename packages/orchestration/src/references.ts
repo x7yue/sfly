@@ -406,7 +406,13 @@ export function subflowParamWarnings(doc: StoredOrchestrationDocument): Referenc
 			});
 		}
 		for (const param of subflow.params) {
-			if (!param.required || param.default !== undefined || Object.hasOwn(node.params, param.name))
+			// 默认值引用项目密钥（`secret_ref`，#503）的也算有默认值。
+			if (
+				!param.required ||
+				param.default !== undefined ||
+				param.secret_ref !== undefined ||
+				Object.hasOwn(node.params, param.name)
+			)
 				continue;
 			warnings.push({
 				code: "subflow_param_missing",

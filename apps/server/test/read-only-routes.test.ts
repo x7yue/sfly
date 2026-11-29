@@ -30,7 +30,7 @@ import { eventually } from "./support/eventually.js";
 import { type AssignedTask, FakeAgent, LogLevel, LogSource } from "./support/fake-agent.js";
 import { putFocusItemsOk } from "./support/focus-items.js";
 import { packageArchive, packageMetadata, publishInit } from "./support/package-archive.js";
-import { createPresetOk } from "./support/presets.js";
+import { createPresetOk, createRefPresetOk } from "./support/presets.js";
 import { persistedBodies, seedSession } from "./support/sessions.js";
 import { SseClient, type SseEvent } from "./support/sse-client.js";
 import { publishIntoPublicProject } from "./support/std-package.js";
@@ -212,17 +212,6 @@ describe("声明为只读的接口真的不写库", () => {
 			});
 			expect(issued.status, await issued.clone().text()).toBe(201);
 		}
-		// 密钥列表里也要有内容。
-		const secret = await cp.fetch("/projects/default/secrets/ci-token", {
-			method: "PUT",
-			headers: {
-				"content-type": "application/json",
-				cookie: `sfly_login=${adminCookie}`,
-				"sec-fetch-site": "same-origin",
-			},
-			body: JSON.stringify({ value: PROJECT_SECRET_VALUE }),
-		});
-		expect(secret.status, await secret.clone().text()).toBe(201);
 	}, 120_000);
 
 	afterAll(async () => {
@@ -797,6 +786,8 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 		name: "生产",
 		params: [{ name: "env", value: "prod" }],
 	});
+	// 引用项目密钥的预设（#503）：密钥列表非空、`used_by` 非空，预设视图里有引用。
+	await createRefPresetOk(api, checked, "引用密钥", { env: PROJECT_SECRET_VALUE });
 	const bot = await api.createFeishuBot("运维群", "https://feishu.test/hook/ops");
 	await createPresetOk(api, rich, { name: "旧预设", params: [{ name: "env", value: "prod" }] });
 	expect(

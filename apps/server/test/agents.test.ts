@@ -157,6 +157,7 @@ describe("Agent 注册", () => {
 		cp = own;
 		const api = new ApiClient(own);
 		const agent = await FakeAgent.connect(own.grpcUrl, { name: "agent-a" }, { clock: own.clock });
+		await api.setSecret("token", "tk-secret");
 		agents.push(agent);
 		await publishPackage(own, "stub", "1.0.0", { echo: [] });
 		await api.triggerOk(
@@ -166,7 +167,7 @@ describe("Agent 注册", () => {
 					{
 						id: "entry",
 						kind: "entry",
-						params: [{ name: "token", type: "string", default: "tk-secret", secret: true }],
+						params: [{ name: "token", type: "string", secret: true, secret_ref: "token" }],
 					},
 					{ id: "a", kind: "package", package: "stub", node: "echo" },
 				],
