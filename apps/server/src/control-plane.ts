@@ -57,6 +57,7 @@ import { MetricQueries } from "./metrics/metric-queries.js";
 import { MetricRetention } from "./metrics/metric-retention.js";
 import { TaskMetrics } from "./metrics/task-metrics.js";
 import { OrchestrationStore } from "./orchestrations/orchestration-store.js";
+import { describeArchiveMove, moveArchivesToProjectLayout } from "./packages/archive-layout.js";
 import { createPackageRepository } from "./packages/package-repository.js";
 import { SessionBuildReclaim } from "./packages/session-builds.js";
 import { createStdIndex } from "./packages/std-index.js";
@@ -323,6 +324,10 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		await database.migrate();
 		// 钥匙文件对不上就拒绝启动：放在迁移之后、任何别的写库（共享令牌、引擎恢复）之前，失败的启动不改动运行和任务。
 		await mkdir(options.dataDir, { recursive: true });
+		// 迁移 packages_per_project 之后节点包归档按项目分路径（#502）：搬不成的让启动失败，不带着找不到归档的版本运行。
+		const archives = await moveArchivesToProjectLayout(database.db, options.dataDir);
+		if (archives.failed.length > 0) throw new Error(describeArchiveMove(archives));
+		if (archives.moved > 0 && logger) printInfo(describeArchiveMove(archives));
 		const vault = await openVaultKey(options.dataDir, database.db);
 		runSecrets = new RunSecrets(new RunVaults(vault));
 		projectSecrets = new ProjectSecrets({ db: database.db, clock, key: vault });
