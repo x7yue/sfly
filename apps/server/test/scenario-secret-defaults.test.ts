@@ -12,7 +12,7 @@ import {
 	SECRET_MASK,
 } from "@sfly/schema";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { writeActions } from "./support/action-texts.js";
+import { ACTION_T0, writeActions } from "./support/action-texts.js";
 import { ApiClient } from "./support/api-client.js";
 import { echo, orchestration, param, spawn } from "./support/chains.js";
 import { eventually } from "./support/eventually.js";
@@ -275,19 +275,51 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			}
 		});
 
-		it("契约里的每个 SSE 接口：连上之后收到的消息里都没有原值", async () => {
+		/** 契约里每条流在这个用例里的业务内容（都已打码）：日志的行、动作的名称、运行视图里打码的参数、会话里助手读回的输出。 */
+		const streamContent = (path: string) =>
+			path.endsWith("/logs/events")
+				? `token is ${MASK}`
+				: path.endsWith("/actions/events")
+					? `login ${MASK}`
+					: /^\/runs\/[^/]+\/events$/.test(path)
+						? MASK
+						: path.startsWith("/sessions/")
+							? SESSION_MASKED_OUTPUT
+							: "";
+		/** 触发一个运行，节点把 secret 值写进日志和动作（每条流都有自己的业务内容），返回遍历用的 ID。 */
+		const runWithContent = async () => {
 			const id = await scenario();
-			const agent = await connect();
+			// 写动作要单调时钟读数：用控制面的时钟连接。
+			const agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a" }, { clock: cp.clock });
+			agents.push(agent);
 			const runId = await api.triggerOk(id);
 			const assign = await agent.nextAssign();
-			await sweepStreams(
-				{ scenario: id, run: runId, task: assign.taskId, session: await session(), preset: "x" },
-				expectNoRaw,
-				{
-					contentNotChecked:
-						"运行刚派发、节点还没写任何内容：这里只查连上之后的消息里没有原值；读到内容的见「节点把 secret 值用各种写法写进……」",
-				},
-			);
+			agent.logs(assign, [[1, `token is ${SECRET}`]]);
+			agent.actions(assign, [agent.actionStart(1, `login ${SECRET}`, ACTION_T0 + 1_000)]);
+			await eventually(async () => {
+				const page = await api.getJson<{ lines: unknown[] }>(`/tasks/${assign.taskId}/logs`);
+				expect(page.lines).toHaveLength(1);
+			});
+			return {
+				scenario: id,
+				run: runId,
+				task: assign.taskId,
+				session: await session(),
+				preset: "x",
+			};
+		};
+
+		it("契约里的每个 SSE 接口：每条流等到它自己的业务内容（已打码），收到的消息里都没有原值", async () => {
+			await sweepStreams(await runWithContent(), expectNoRaw, { waitFor: streamContent });
+		});
+
+		it("反例：一条流只收到连上时的第一条（控制面时间）、没有业务内容，这个遍历失败", async () => {
+			const ids = await runWithContent();
+			// 一个没有任何事件的会话：会话的流连上之后只有控制面时间，等不到业务内容。
+			const empty = await seedSession(cp.database.url, { title: "没有事件的会话", status: "idle" });
+			await expect(
+				sweepStreamsOf(cp, { ...ids, session: empty }, expectNoRaw, { waitFor: streamContent }),
+			).rejects.toThrow(SESSION_MASKED_OUTPUT);
 		});
 
 		/** 契约里的每个 SSE 接口各连一次（`support/read-sweep.ts`），至少连上 3 个。 */

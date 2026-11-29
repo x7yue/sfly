@@ -113,14 +113,13 @@ export async function sweepNonGetReads(
 }
 
 /**
- * 连上的流怎么证明读到了内容：
- * - `waitFor`：每条连上的流给一个等待标记——**这条流自己的业务内容**（节点写出的、已经打码的文字，会话里的事件……），等到它出现才检查。
- *   标记是空的直接报错：每条流第一条都是控制面时间，不等内容就等于什么都没查。
- * - `contentNotChecked`：确实只查「没有原值」、不查内容时写明为什么（比如运行刚开始、节点还没写东西），不能靠省略。
+ * 连上的流怎么证明读到了内容：`waitFor` 给每条连上的流一个等待标记——**这条流自己的业务内容**（节点写出的、已经打码的文字，
+ * 运行视图里打码的参数，会话里的事件……），等到它出现才检查。没有出口：标记是空的直接报错（每条流第一条都是控制面时间，
+ * 不等内容就等于什么都没查），流里没有内容的，先给它造内容。
  */
-export type StreamContent =
-	| { waitFor: (path: string) => string; contentNotChecked?: never }
-	| { contentNotChecked: string; waitFor?: never };
+export interface StreamContent {
+	waitFor: (path: string) => string;
+}
 
 /** 契约里的 SSE 接口有几条。 */
 export const contractStreams = () =>
@@ -152,16 +151,14 @@ export async function sweepStreams(
 		try {
 			// 每条流连上时先发一条控制面时间，运行和任务的流接着发当前状态。
 			await eventually(() => expect(sse.received.length).toBeGreaterThan(0));
-			if (options.waitFor) {
-				// 带内容的事件（日志的行、动作、运行视图、会话的事件）在第一条之后才到：等到这条流自己的业务内容出现才检查。
-				const marker = options.waitFor(path);
-				if (marker === "") {
-					throw new Error(
-						`SSE ${path} 连上了，但 waitFor 没有给它等待标记：给这条流一个它自己的业务内容（打码之后的文字），没有就先准备数据`,
-					);
-				}
-				await eventually(() => expect(JSON.stringify(sse.received)).toContain(marker));
+			// 带内容的事件（日志的行、动作、运行视图、会话的事件）在第一条之后才到：等到这条流自己的业务内容出现才检查。
+			const marker = options.waitFor(path);
+			if (marker === "") {
+				throw new Error(
+					`SSE ${path} 连上了，但 waitFor 没有给它等待标记：给这条流一个它自己的业务内容（打码之后的文字），没有就先准备数据`,
+				);
 			}
+			await eventually(() => expect(JSON.stringify(sse.received)).toContain(marker));
 			check(`SSE ${path}`, JSON.stringify(sse.received), 200);
 		} finally {
 			sse.close();
