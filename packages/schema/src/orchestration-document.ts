@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { optionalLine, optionalMultiline, requiredLine } from "./display-text.js";
+import {
+	optionalLine,
+	optionalMultiline,
+	optionalNameLine,
+	requiredNameLine,
+} from "./display-text.js";
 import { NODE_TIMEOUT_MAX_SECONDS, nodeTimeoutMessage } from "./node-timeout.js";
 import { NodeName, PackageName } from "./package-metadata.js";
 import { QUEUE_TIMEOUT_MAX_SECONDS, queueTimeoutMessage } from "./queue-timeout.js";
@@ -93,7 +98,7 @@ const nodeBase = {
  * 显示名称：一行短名字，卡片标题和其他显示节点的地方优先显示它。属于版本内容，和 `position` 一样（ADR 0023）；
  * 只用于显示，不参与引用、派发和校验（docs/SEMANTICS.md §1.4）。子流程入口节点没有它：子流程名称（`name`）就是显示名称。
  */
-const displayName = { display_name: optionalLine(DISPLAY_NAME_MAX) };
+const displayName = { display_name: optionalNameLine(DISPLAY_NAME_MAX) };
 
 /**
  * 参数声明列表，没写时是空列表。用 `prefault` 而不是 `default`：参数声明里有「去掉首尾空白」的转换，
@@ -218,7 +223,7 @@ export const Edge = z.strictObject({
 export const Annotation = z.strictObject({
 	/** 注释框之间唯一（重复时文档不合法）；画布新建时自动生成，例如 `annotation_1`。 */
 	id: z.string().min(1),
-	title: requiredLine(ANNOTATION_TITLE_MAX),
+	title: requiredNameLine(ANNOTATION_TITLE_MAX),
 	note: optionalMultiline(NODE_NOTE_MAX),
 	/** 颜色，不写就是灰色；画布新建的注释框不写，选灰色时也去掉这一项。 */
 	color: AnnotationColor.optional(),

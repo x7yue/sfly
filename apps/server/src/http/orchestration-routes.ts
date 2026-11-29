@@ -1,5 +1,5 @@
 import { isEmptyDiff } from "@sfly/orchestration";
-import { orchestrationsApi } from "@sfly/schema";
+import { orchestrationsApi, unsafeNameProblem } from "@sfly/schema";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Db } from "../db/database.js";
 import { runNotificationBotWarnings } from "../feishu/bot-checks.js";
@@ -85,6 +85,8 @@ export function registerOrchestrationRoutes(
 		);
 
 	contractRoute(app, orchestrationsApi.create, async ({ params, body }, reply, raw) => {
+		const nameIssue = unsafeNameProblem("场景的名称", body.name);
+		if (nameIssue) return sendError(reply, 400, "invalid_request", nameIssue);
 		return reply
 			.code(201)
 			.send(
@@ -102,6 +104,8 @@ export function registerOrchestrationRoutes(
 	});
 
 	contractRoute(app, orchestrationsApi.copy, async ({ params, body }, reply, raw) => {
+		const nameIssue = unsafeNameProblem("场景的名称", body.name);
+		if (nameIssue) return sendError(reply, 400, "invalid_request", nameIssue);
 		const actor = actorOf(raw);
 		const copied = isUuid(params.id)
 			? await orchestrations.copy(params.id, body.name, actor)

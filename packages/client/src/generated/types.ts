@@ -548,6 +548,11 @@ export interface CopiedOrchestrationView {
 	/** 运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。 */
 	run_notification: RunNotificationSettings;
 	/**
+	 * 场景所在的项目（标识，#499）：按场景 ID 打开的页面（编排画布、版本历史）据此知道它属于哪个项目，旧地址据此跳到它的项目。
+	 * 场景列表不带这个字段（列表本来就在项目下）。
+	 */
+	project: string;
+	/**
 	 * 正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。
 	 * 由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。
 	 */
@@ -1524,6 +1529,12 @@ export interface MetricSummary {
 	last_agent_time: Timestamp;
 }
 
+/**
+ * 新登记的机器人名称：`FeishuBotName` 之外还要过名字的那张表（#714，和令牌的名称同一个判断）。只在登记时查：名称创建后不能改，
+ * 选运行通知的机器人等别处引用名字时用 `FeishuBotName`，升级前起的旧名字照样能选。
+ */
+export type NewFeishuBotName = FeishuBotName;
+
 /** 节点名：Python 标识符（节点类型引用形式为 `包名/节点名`）。 */
 export type NodeName = string;
 
@@ -1701,6 +1712,11 @@ export interface OrchestrationView {
 	session_id: string | null;
 	/** 运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。 */
 	run_notification: RunNotificationSettings;
+	/**
+	 * 场景所在的项目（标识，#499）：按场景 ID 打开的页面（编排画布、版本历史）据此知道它属于哪个项目，旧地址据此跳到它的项目。
+	 * 场景列表不带这个字段（列表本来就在项目下）。
+	 */
+	project: string;
 	/**
 	 * 正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。
 	 * 由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。
@@ -2955,6 +2971,11 @@ export interface RunSummary {
 
 export interface RunView {
 	id: string;
+	/**
+	 * 运行所在的项目（标识，#499）：按运行 ID 打开的页面据此知道它属于哪个项目（控制台的地址带项目，`/p/<项目>/runs/<id>`），
+	 * 旧地址据此跳到它的项目。
+	 */
+	project: string;
 	orchestration_id: string;
 	orchestration_version: number;
 	status: RunStatus;
