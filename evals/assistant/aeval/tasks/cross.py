@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from aeval import docker as d
-from aeval.env import DEV_AGENT, SUT_AGENT, Stack
+from aeval.env import ADMIN_LOGIN, DEV_AGENT, SUT_AGENT, Stack
 from aeval.tasks import (
     GUARD,
     INFO,
@@ -161,7 +161,7 @@ class Cross(Task):
         create_scenario(
             stack,
             COPY,
-            f"联调 svc-probe，由 eval 的 AI 编程助手创建\n{DESCRIPTION}",
+            f"联调 svc-probe，由 {ADMIN_LOGIN} 的 AI 编程助手创建\n{DESCRIPTION}",
             copy_document(original),
         )
         dev(stack, "uv run -q sfly dev", workdir=self.workspace)

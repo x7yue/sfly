@@ -993,6 +993,42 @@ describe("停止、插话、结束会话、排队", () => {
 			expect(String((events[2] as { reason: string }).reason)).toContain("没有交给助手服务");
 		});
 
+		it("读发起人登录名（命令环境的 SFLY_LOGIN_NAME）还没回来时结束会话：不发 prompt，这一轮照停止结束（#944：读登录名在「正在结束」的最后一次判断之前）", async () => {
+			stopGrace(5_000);
+			const a = await json<SessionView>(await create("甲", "alice"));
+			const b = await json<SessionView>(await create("乙", "bob"));
+			const store = cp.current.sessions;
+			const real = store.creatorLoginName.bind(store);
+			// 乙变成在做之后，读它的发起人登录名慢：这个窗口里结束乙。
+			let reading = false;
+			const spy = vi.spyOn(store, "creatorLoginName").mockImplementation(async (row) => {
+				if (row.id === b.id) {
+					reading = true;
+					await new Promise((resolve) => setTimeout(resolve, 500));
+				}
+				return real(row);
+			});
+			try {
+				assistant.emit(a.id, 1, turnEnd(1));
+				await eventually(() => expect(reading).toBe(true));
+				expect((await api.post(`/sessions/${b.id}/end`, {}, "bob")).status).toBe(200);
+			} finally {
+				spy.mockRestore();
+			}
+			await cp.current.sessionService.idle();
+			expect(assistant.prompts.map((p) => p.sessionId)).toEqual([a.id]);
+			expect(assistant.log.filter((entry) => entry.endsWith(b.id))).not.toContain(`prompt:${b.id}`);
+			expect(await statusOf(cp, b.id)).toBe("ended");
+			const events = (await detail(b.id)).events;
+			expect(events.map((e) => e.type)).toEqual([
+				"user_message",
+				"turn_started",
+				"turn_end",
+				"session_ended",
+			]);
+			expect(events[2]).toMatchObject({ outcome: "stopped" });
+		});
+
 		it("说话、结束撞上会话被删（新建会话没接住、等结局的那段时间删掉的）：404，不是 500", async () => {
 			const first = await idleSession();
 			const store = cp.current.sessions;

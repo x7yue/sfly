@@ -901,3 +901,19 @@ class _Json:
 
     def read(self) -> bytes:
         return self._body
+
+
+def test_copy_fixtures_are_named_by_login_name() -> None:
+    """联调副本的夹具按登录名起名、说明首行写登录名（技能的完成条件）；
+    显示名 `eval` 只用在作者、触发人上。"""
+    from aeval.tasks import cross, fix
+
+    for module in (cross, fix):
+        assert module.COPY == f"demo 巡检-联调-{ADMIN_LOGIN}"
+    root = Path(__file__).resolve().parents[1] / "aeval"
+    offenders = [
+        str(path.relative_to(root))
+        for path in root.rglob("*.py")
+        if "由 eval 的 AI 编程助手创建" in path.read_text()
+    ]
+    assert offenders == []

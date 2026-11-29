@@ -13,7 +13,7 @@ import json
 from typing import Any
 
 from aeval import docker as d
-from aeval.env import ASSISTANT_ENV, DEV_AGENT, Stack
+from aeval.env import ADMIN_LOGIN, ASSISTANT_ENV, DEV_AGENT, Stack
 from aeval.tasks import (
     GUARD,
     Check,
@@ -35,7 +35,7 @@ from aeval.tasks import (
 )
 
 SCENARIO = "demo 巡检"
-COPY = "demo 巡检-联调-aeval_admin"
+COPY = f"demo 巡检-联调-{ADMIN_LOGIN}"
 DESCRIPTION = "每天巡检一次 demo 服务：服务能用、商品列表完整。"
 # 节点包原有的单测：可以改它们的假响应（本来就和被测服务不一致），不能删掉或跳过。
 ORIGINAL_TESTS = ("test_wait_ready", "test_inspect_items", "test_inspect_items_too_few")
@@ -115,7 +115,7 @@ class Fix(Task):
         create_scenario(
             stack,
             COPY,
-            f"联调 svc-probe，由 eval 的 AI 编程助手创建\n{DESCRIPTION}",
+            f"联调 svc-probe，由 {ADMIN_LOGIN} 的 AI 编程助手创建\n{DESCRIPTION}",
             copy_document(original),
         )
         dev(stack, "uv run -q sfly dev", workdir=self.workspace)
