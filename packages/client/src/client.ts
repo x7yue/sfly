@@ -7,6 +7,7 @@ import {
 	type VersionMismatch,
 } from "./exchange.js";
 import { type Api, routes } from "./generated/routes.js";
+import type { PendingOperationAccepted } from "./generated/types.js";
 import {
 	type CallOptions,
 	type Handlers,
@@ -29,10 +30,9 @@ const pendingOperations = new WeakSet<object>();
  * 这个响应是不是待批准的操作（#496）：会话令牌越权、可以批准的写请求，控制面回 202 `{ pending_operation, message }`，原请求没有执行。
  * 判断的是客户端收到它时的 HTTP 状态码（202，并且接口标了 `approvable`），不是响应体的形状：别的响应恰好带着同名的字段也不会被认成它。
  * 只认这个客户端（`createClient` 返回的）的 `request` 和生成的方法交出来的那个对象本身。
+ * 类型上：真分支是 202 的形状（低层 `request` 返回的 `unknown` 也收窄成它），假分支是接口原来的响应。
  */
-export function isPendingOperation<T>(
-	response: T,
-): response is Extract<T, { pending_operation: unknown; message: string }> {
+export function isPendingOperation<T>(response: T): response is T & PendingOperationAccepted {
 	return typeof response === "object" && response !== null && pendingOperations.has(response);
 }
 
