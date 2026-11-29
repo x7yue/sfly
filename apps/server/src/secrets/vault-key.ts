@@ -1,9 +1,11 @@
-// 加密存放用的钥匙（#505、#503，ADR 0029「密钥」）：运行的加密副本和项目密钥都用它。数据目录里只有属主可读的文件，库里只记指纹，
+// 加密存放用的钥匙（#505、#503，ADR 0029「密钥」）：运行的加密副本、项目密钥和飞书 Webhook 地址都用它。数据目录里只有属主可读的文件，库里只记指纹，
 // 对不上就拒绝启动：不会把读不出的密钥当成空值。
 import { createHash, randomBytes } from "node:crypto";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isNotNull } from "drizzle-orm";
 import type { Db } from "../db/database.js";
+import { feishuBots } from "../db/schema.js";
 import { projectSecrets, runVaults, vaultKey } from "../db/vault-schema.js";
 
 export const VAULT_KEY_FILE = "secrets.key";
@@ -18,12 +20,18 @@ const fingerprintOf = (key: Buffer) => createHash("sha256").update(key).digest("
 
 const RESTORE = "从备份放回原来的钥匙文件（它要和数据库分开备份）后再启动";
 
-/** 库里有没有用钥匙加密过的东西（运行的加密副本、项目密钥），有的话写明是哪一种。 */
+/** 库里有没有用钥匙加密过的东西（运行的加密副本、项目密钥、飞书 Webhook 地址），有的话写明是哪一种。 */
 async function sealedSomething(db: Db): Promise<string | undefined> {
 	const [vault] = await db.select({ runId: runVaults.runId }).from(runVaults).limit(1);
 	if (vault !== undefined) return "加密的运行副本";
 	const [secret] = await db.select({ id: projectSecrets.id }).from(projectSecrets).limit(1);
 	if (secret !== undefined) return "加密的项目密钥";
+	const [bot] = await db
+		.select({ name: feishuBots.name })
+		.from(feishuBots)
+		.where(isNotNull(feishuBots.webhookSealed))
+		.limit(1);
+	if (bot !== undefined) return "加密的飞书 Webhook 地址";
 	return undefined;
 }
 
