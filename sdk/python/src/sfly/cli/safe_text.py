@@ -29,38 +29,23 @@ from __future__ import annotations
 import json
 import re
 
+from sfly.name_rule import (
+    _EXCEPTION,
+    _UNSAFE,
+    UNSAFE_RANGES,
+    misplaced_exceptions,
+)
+
+# 表和位置规则在 `sfly.name_rule`（节点运行时也用），这里照旧能导入。
+__all__ = ["UNSAFE_RANGES", "dump_json_safe", "json_text_safe", "misplaced_exceptions", "printable"]
+
 # 和 text-safety.ts 同一张表的码位范围：C0、DEL、C1，行分隔符和段分隔符，默认可忽略的码位
 # （去掉零宽连接符、零宽不连字符、变体选择符），盲文空白，行间注释的锚点和埃及象形文字的格式控制，
 # 孤立的代理码元。
-UNSAFE_RANGES: tuple[tuple[int, int], ...] = (
-    (0x00, 0x1F),
-    (0x7F, 0x9F),
-    (0xAD, 0xAD),
-    (0x34F, 0x34F),
-    (0x61C, 0x61C),
-    (0x115F, 0x1160),
-    (0x17B4, 0x17B5),
-    (0x180B, 0x180F),
-    (0x200B, 0x200B),
-    (0x200E, 0x200F),
-    (0x2028, 0x202E),
-    (0x2060, 0x206F),
-    (0x2800, 0x2800),
-    (0x3164, 0x3164),
-    (0xFEFF, 0xFEFF),
-    (0xFFA0, 0xFFA0),
-    (0xFFF0, 0xFFFB),
-    (0x13430, 0x1343F),
-    (0x1BCA0, 0x1BCA3),
-    (0x1D173, 0x1D17A),
-    (0xE0000, 0xE0FFF),
-    (0xD800, 0xDFFF),
-)
 
 # 多行的文字（日志、摘要）要保留的两个控制字符。
 _KEEP = frozenset("\t\n")
 
-_UNSAFE = re.compile("[" + "".join(f"\\U{lo:08x}-\\U{hi:08x}" for lo, hi in UNSAFE_RANGES) + "]")
 
 # 整段去掉的转义序列，7 位（ESC 开头）和 8 位（U+009B）的写法都认，只有两种（#691 复审）：
 # 串序列（OSC、DCS、SOS、PM、APC）的正文可以是任意文字，整段去掉能删别人的记录，不在这里，
@@ -78,58 +63,6 @@ _ESCAPE_SEQUENCE = re.compile(
         ]
     )
 )
-
-# 零宽连接符、零宽不连字符、变体选择符：不在表里（表情和波斯文、印地文要用），但名字的规则要求
-# 它们紧跟在一个看得见的字符后面（`packages/schema/src/text-safety.ts` 的 `nameProblem`），
-# 这里照同一条规则：不合位置的写成 `\\uXXXX`。
-_EXCEPTION = re.compile("[\u200c\u200d\ufe00-\ufe0f]")
-_ZERO_WIDTH_JOINER = "\u200d"
-
-
-def _is_white_space(char: str) -> bool:
-    """Unicode 的 White_Space 属性：`str.isspace()` 另外还认 U+001C–U+001F（在表里，单独处理）。"""
-    return char.isspace() and not "\x1c" <= char <= "\x1f"
-
-
-def _is_exception(char: str) -> bool:
-    return _EXCEPTION.fullmatch(char) is not None
-
-
-def _is_visible_base(char: str) -> bool:
-    """看得见的字符：不在表里、不是三个例外、不是空白。
-
-    空白之后的状态和开头一样，例外不能挂在空白上。"""
-    return (
-        char != ""
-        and _UNSAFE.fullmatch(char) is None
-        and not _is_exception(char)
-        and not _is_white_space(char)
-    )
-
-
-def misplaced_exceptions(text: str) -> list[int]:
-    """文字里位置不对的零宽连接符、零宽不连字符、变体选择符的下标（从 0 起）。
-
-    和 `nameProblem` 同一条规则（`packages/schema/test/name-position-cases.json` 两头对照）：
-    它们必须紧跟在一个看得见的字符后面；零宽连接符前面也可以是紧跟在看得见的字符后面的那一个
-    变体选择符（表情序列）；不能在开头、不能连着出现、不能接在空白后面；变体选择符一个字符后面
-    最多一个，它后面只能接零宽连接符。结尾的例外照旧放行。
-    """
-    found: list[int] = []
-    for match in _EXCEPTION.finditer(text):
-        index = match.start()
-        previous = text[index - 1] if index > 0 else ""
-        if _is_visible_base(previous):
-            continue
-        after_variation = (
-            match.group() == _ZERO_WIDTH_JOINER
-            and "\ufe00" <= previous <= "\ufe0f"
-            and index > 1
-            and _is_visible_base(text[index - 2])
-        )
-        if not after_variation:
-            found.append(index)
-    return found
 
 
 def _hex_escape(char: str) -> str:

@@ -310,6 +310,15 @@ export const SESSION = {
 	 */
 	via: { prefix: "经 会话「", suffix: "」", open: "打开这个会话" },
 	/**
+	 * 场景页的「谁正在改这个场景」（场景视图的 `editing_sessions`，#495）：没结束、能写这个场景的会话（场景是它建的或在它的勾选里），
+	 * 控制面从库里算。「会话「A」、「B」可以改这个场景」，标题链到会话页。
+	 */
+	editing: {
+		prefix: "会话",
+		separator: "、",
+		suffix: "可以改这个场景，它保存的新版本会出现在版本历史里",
+	},
+	/**
 	 * 时间线上平台留下的记录（`platform` 的 `run`、`scenario_version`，#547）：助手用会话令牌触发了运行、保存了场景的版本。
 	 * 只有控制面写，助手在对话里说的不进来。统一的样式在 #550。
 	 */
@@ -386,5 +395,11 @@ export const SESSION = {
 		failed: (reason: string) => `出错：${reason}`,
 		/** 出了问题的几种结局（中断、出错）在原因后面写明这一轮做过的步骤还在；模型不可用的原因句里已经有了。 */
 		stepsAbove: "这一轮做过的步骤都在上面",
+		/**
+		 * 这一轮平台的提交没有记下改动、工作区里有嵌套的 git 仓库或子模块（#786，`turn_end.nested_repos`）：路径是模型能决定的文字，
+		 * 经不可信文字的组件显示。`more` 是还有没列出的。
+		 */
+		nestedRepos: (paths: readonly string[], more: boolean) =>
+			`工作区里有嵌套的 git 仓库（${paths.join("、")}${more ? " 等" : ""}），平台的提交不记录它们里面的改动`,
 	},
 } as const;

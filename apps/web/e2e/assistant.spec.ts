@@ -697,6 +697,46 @@ test("一轮的六种结局：各一行；到了上限按 limit_kind 写是哪�
 	]);
 });
 
+test("工作区里有嵌套的 git 仓库、平台的提交没记下改动（#786）：结局下面写一句，列出路径；结局那一行照旧；出了问题的结局里也写", async ({
+	page,
+	controlPlane,
+}) => {
+	const base = { reason: "原因", duration_ms: 84_000 } as const;
+	const events: SessionEventBody[] = [
+		{
+			type: "turn_end",
+			...base,
+			turn: 1,
+			outcome: "completed",
+			steps: 3,
+			model_calls: 2,
+			nested_repos: ["probe", "pkgs/svc-probe"],
+		},
+		{
+			type: "turn_end",
+			...base,
+			turn: 2,
+			outcome: "failed",
+			reason: "出了点问题",
+			steps: 1,
+			nested_repos: ["probe"],
+			nested_repos_more: true,
+		},
+		{ type: "turn_end", ...base, turn: 3, outcome: "completed", steps: 1, model_calls: 1 },
+	];
+	const id = await seedSession(controlPlane.database.url, { events });
+	await page.goto(`/sessions/${id}`);
+	await expect(page.getByTestId("turn-end")).toHaveText([
+		"这一轮完成 · 3 步 · 用时 1m 24s",
+		"出错：出了点问题",
+		"这一轮完成 · 1 步 · 用时 1m 24s",
+	]);
+	await expect(page.getByTestId("turn-end-nested")).toHaveText([
+		"工作区里有嵌套的 git 仓库（probe、pkgs/svc-probe），平台的提交不记录它们里面的改动",
+		"工作区里有嵌套的 git 仓库（probe 等），平台的提交不记录它们里面的改动",
+	]);
+});
+
 test("历史：工具行默认折叠，展开看结果；命令写 $、读写改写路径；出错标红、被截断写明只显示了一部分", async ({
 	page,
 	controlPlane,
