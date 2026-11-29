@@ -219,6 +219,8 @@ export async function startTestControlPlane(
 			agentMessageMaxBytes: options.agentMessageMaxBytes,
 			// 保留期清理也调快（只按注入的时钟判断是否到期）。
 			retentionSweepIntervalMs: 20,
+			// 历史运行的后台迁移默认不自己跑（很多测试直接写库造「之前的运行」，看读取时打码）：要它的测试直接调 `historyRuns.sweep()`。
+			historyRunsSweepIntervalMs: 2_000_000_000,
 			// 飞书发送队列的周期扫描同样调快。
 			feishuSweepIntervalMs: 20,
 			// 周期扫描调快：测试推进手动时钟后很快就能观察到效果，不用真实等待。

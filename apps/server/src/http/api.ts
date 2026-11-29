@@ -42,6 +42,7 @@ import type { PublicConfig } from "../public-config.js";
 import type { Retention } from "../retention/retention.js";
 import type { Preflight } from "../runs/preflight.js";
 import type { SdkWheel } from "../sdk/sdk-wheels.js";
+import type { HistoryRuns } from "../secrets/history-runs.js";
 import type { ProjectSecrets } from "../secrets/project-secrets.js";
 import type { SessionService } from "../sessions/session-service.js";
 import { isLockTimeout, type SessionStore } from "../sessions/session-store.js";
@@ -51,6 +52,7 @@ import { sanitizeLogArgs, serializeError } from "../util/safe-error.js";
 import { installAccessGuard } from "./access.js";
 import { registerAccountRoutes } from "./account-routes.js";
 import { registerActionRoutes } from "./action-routes.js";
+import { registerAdminRoutes } from "./admin-routes.js";
 import { registerAgentBinaryRoutes } from "./agent-binary-routes.js";
 import { registerAgentRoutes } from "./agent-routes.js";
 import { registerArtifactRoutes } from "./artifact-routes.js";
@@ -101,6 +103,8 @@ export interface HttpApiDeps {
 	metrics: TaskMetrics;
 	metricQueries: MetricQueries;
 	retention: Retention;
+	/** 历史运行的后台迁移（#503）：系统信息里的进度。 */
+	historyRuns: Pick<HistoryRuns, "progress">;
 	artifacts: ArtifactStore;
 	/** 对外公开的地址、版本号和镜像（产物引用、Agent 下载与 install.sh、sfly 索引、文档占位符用）。 */
 	publicConfig: PublicConfig;
@@ -192,6 +196,7 @@ export function buildHttpApi({
 	metrics,
 	metricQueries,
 	retention,
+	historyRuns,
 	artifacts,
 	publicConfig,
 	sdkWheels,
@@ -362,6 +367,7 @@ export function buildHttpApi({
 	});
 
 	registerAccountRoutes(app, { accounts, publicHttps, publicUrl });
+	registerAdminRoutes(app, { historyRuns });
 	registerTokenRoutes(app, { tokens, accounts });
 	registerAgentRoutes(app, {
 		hub,

@@ -28,7 +28,7 @@ import {
 import { currentActionOfTask } from "../actions/action-summary.js";
 import { clockOffsetView } from "../agents/agent-clock.js";
 import type { AgentWait } from "../agents/queue-wait.js";
-import type { Db, Tx } from "../db/database.js";
+import { type Db, inSnapshot, type Tx } from "../db/database.js";
 import {
 	type ChainStatus,
 	chainInstances,
@@ -213,7 +213,10 @@ export async function readRuns(
 ): Promise<Map<string, RunRead | RunRead<RunAttemptState> | RunReadFull>> {
 	const asked = runIds.filter(isUuid);
 	// 数据库里的 UUID 是小写：按小写读，再按传入的写法作键，调用方用原来的 ID 就取得到。
-	const reads = await readByIds(db, [...new Set(asked.map((id) => id.toLowerCase()))], detail);
+	// 运行、链实例、任务分几条查询读：放在同一个快照里，后台迁移（#503）在两次读之间提交时不会混用旧内容和新的占位符。
+	const reads = await inSnapshot(db, (snapshot) =>
+		readByIds(snapshot, [...new Set(asked.map((id) => id.toLowerCase()))], detail),
+	);
 	return new Map(
 		asked.flatMap((id) => {
 			const read = reads.get(id.toLowerCase());
@@ -348,6 +351,11 @@ async function readByIds(
  */
 export async function readTaskIo(db: Db | Tx, taskId: string): Promise<TaskIoView | undefined> {
 	if (!isUuid(taskId)) return undefined;
+	// 内容、标记、链实例参数在同一个快照里读（#503 的后台迁移在中间提交时，不会把读到的原文当成已打码的返回）。
+	return inSnapshot(db, (snapshot) => readTaskIoIn(snapshot, taskId));
+}
+
+async function readTaskIoIn(db: Db | Tx, taskId: string): Promise<TaskIoView | undefined> {
 	const [row] = await db
 		.select({ id: tasks.id, runId: tasks.runId, inputs: tasks.inputs, outputs: tasks.outputs })
 		.from(tasks)

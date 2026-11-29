@@ -9,6 +9,19 @@ export type Db = NodePgDatabase<typeof schema>;
 /** 一个事务（`db.transaction` 回调收到的对象）：和 {@link Db} 一样可以查询，也可以开保存点。 */
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
+/**
+ * 在一个只读、可重复读的事务里做 `work`：里面的每条查询看到同一个快照。读一个运行的内容、标记和打码用的值分好几条查询时用它
+ * （#503：后台迁移在两次读之间提交，不会把前一条读到的原文当成后一条看到的「已经打过码」）。`db` 已经是事务时直接用它
+ * （调用方的事务自己负责看到什么）。
+ */
+export function inSnapshot<T>(db: Db | Tx, work: (tx: Db | Tx) => Promise<T>): Promise<T> {
+	if ("rollback" in db) return work(db);
+	return db.transaction((tx) => work(tx), {
+		isolationLevel: "repeatable read",
+		accessMode: "read only",
+	});
+}
+
 export interface Database {
 	readonly db: Db;
 	readonly pool: pg.Pool;
