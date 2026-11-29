@@ -131,13 +131,13 @@ def test_every_route_in_the_manifest_has_a_one_line_summary_and_documented_reque
     for route in routes:
         assert route.summary == route.summary.strip() and "\n" not in route.summary, route.path
         assert len(route.summary) <= 80, f"{route.method} {route.path}：说明超过 80 字"
-    # 请求参数和请求体的字段说明进了清单：keep 是审查举的「含义不明显」的例子
+    # 请求参数和请求体的字段说明进了清单：secret_ref 是审查举的「含义不明显」的例子
     update = next(
         r for r in routes if r.method == "PATCH" and r.path.endswith("/presets/:presetId")
     )
     assert update.body is not None
-    keep = update.body["properties"]["params"]["items"]["properties"]["keep"]
-    assert "沿用" in keep["description"]
+    secret_ref = update.body["properties"]["params"]["items"]["properties"]["secret_ref"]
+    assert "项目密钥" in secret_ref["description"]
     # 按用途找：没见过这个平台的人会用的词
     wanted = {"输出", "日志", "产物", "指标", "关注项", "预设", "取消", "失败原因"}
     for word in wanted:

@@ -100,7 +100,7 @@ def _parse_object(text: str, invalid: Callable[[str], CliError]) -> dict[str, An
 
 
 def describe_declared(declared: Sequence[Declaration]) -> str:
-    """声明的参数；「说明」列依次是参数说明、必填、默认值、secret，secret 参数的默认值不输出。"""
+    """声明的参数；「说明」列：说明、必填、默认值、secret、引用的密钥（「密钥 名字」）。"""
     if not declared:
         return "场景的入口节点没有声明参数"
 
@@ -112,6 +112,8 @@ def describe_declared(declared: Sequence[Declaration]) -> str:
             found.append(f"默认 {dump_json(decl['default'])}")
         if decl.get("secret"):
             found.append("secret")
+        if decl.get("secret_ref"):
+            found.append(f"密钥 {decl['secret_ref']}")
         return "，".join(found)
 
     table = format_table(

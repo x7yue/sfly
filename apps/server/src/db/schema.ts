@@ -305,10 +305,9 @@ export const runPresets = pgTable(
 		name: text("name").notNull(),
 		description: text("description").notNull().default(""),
 		values: jsonb("values").$type<Record<string, unknown>>().notNull(),
-		/**
-		 * 值存下时是 secret 的参数名（#893，ADR 0033）：之后声明怎么改，这些值都按 secret 对待。写入新值时按当时的声明定，
-		 * `keep`、复制预设、复制场景原样带走。
-		 */
+		/** 引用项目密钥的参数 → 密钥名（ADR 0034）；null 是升级前还没搬的行（`secrets/preset-secret-move.ts`），读它用 `presetRefs`。 */
+		secretRefs: jsonb("secret_refs").$type<Record<string, string>>().default({}),
+		/** 升级前值存下时是 secret 的参数名（ADR 0033）：只给启动时的搬迁用，搬完清空，下一次升级删掉。 */
 		secretParams: text("secret_params").array().notNull().default([]),
 		createdAt: timestamptz("created_at").notNull(),
 		updatedAt: timestamptz("updated_at").notNull(),

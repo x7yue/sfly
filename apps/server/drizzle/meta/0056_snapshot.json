@@ -1,5 +1,5 @@
 {
-  "id": "506168b9-fc9c-4835-ae8e-cf4113a57438",
+  "id": "3ca7ebf5-d3e4-44ff-83fe-da22e4b0ba4b",
   "prevId": "27050a5e-7002-464a-a293-e6c94d7bbe58",
   "version": "7",
   "dialect": "postgresql",
@@ -746,7 +746,7 @@
         "name": {
           "name": "name",
           "type": "text",
-          "primaryKey": false,
+          "primaryKey": true,
           "notNull": true
         },
         "project_id": {
@@ -802,15 +802,7 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {
-        "feishu_bots_project_id_name_pk": {
-          "name": "feishu_bots_project_id_name_pk",
-          "columns": [
-            "project_id",
-            "name"
-          ]
-        }
-      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "feishu_bots_name_project": {
           "name": "feishu_bots_name_project",
@@ -833,12 +825,6 @@
           "name": "seq",
           "type": "bigserial",
           "primaryKey": true,
-          "notNull": true
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
           "notNull": true
         },
         "bot_name": {
@@ -915,12 +901,6 @@
           "name": "feishu_messages_queued",
           "columns": [
             {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
               "expression": "bot_name",
               "isExpression": false,
               "asc": true,
@@ -941,19 +921,6 @@
         }
       },
       "foreignKeys": {
-        "feishu_messages_project_id_projects_id_fk": {
-          "name": "feishu_messages_project_id_projects_id_fk",
-          "tableFrom": "feishu_messages",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "feishu_messages_run_id_runs_id_fk": {
           "name": "feishu_messages_run_id_runs_id_fk",
           "tableFrom": "feishu_messages",
@@ -1972,6 +1939,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "secret_refs": {
+          "name": "secret_refs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "'{}'::jsonb"
         },
         "secret_params": {
           "name": "secret_params",

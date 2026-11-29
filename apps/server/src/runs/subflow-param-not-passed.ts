@@ -32,8 +32,13 @@ export function subflowParamNotPassedWarnings(
 		const subflow = plan.chains.get(plan.dispatch.get(node.id) ?? "");
 		if (!subflow) continue;
 		for (const decl of subflow.entry.params) {
-			// `default: null` 和没有默认值一样：取到的是 null（fillParams）。
-			if (decl.required || (decl.default ?? null) !== null || Object.hasOwn(node.params, decl.name))
+			// `default: null` 和没有默认值一样：取到的是 null（fillParams）。默认值引用项目密钥的有值（#503）。
+			if (
+				decl.required ||
+				(decl.default ?? null) !== null ||
+				decl.secret_ref !== undefined ||
+				Object.hasOwn(node.params, decl.name)
+			)
 				continue;
 			const users = subflow.nodes.filter((n) => usesParam(n, decl.name)).map(nodeNameWithId);
 			if (users.length === 0) continue;

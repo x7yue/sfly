@@ -4,11 +4,32 @@ import type { TestControlPlane } from "../../server/test/support/test-control-pl
 
 /** 运行预设端到端测试共用：通过 HTTP API 准备预设（根路径 API，与 CLI 一样不经过 /api 前缀）。 */
 
+/** 预设请求体里的一个预设参数：固定的值，或者对项目密钥的引用。 */
+export type PresetParamBody =
+	| { name: string; value: unknown }
+	| { name: string; secret_ref: string };
+
+/** 设置一个项目密钥（默认项目；预设里引用它之前要先有）。 */
+export async function setProjectSecret(
+	cp: TestControlPlane,
+	name: string,
+	value: unknown,
+): Promise<void> {
+	const res = await cp.fetch(`/projects/default/secrets/${name}`, {
+		method: "PUT",
+		headers: { "content-type": "application/json", ...actAs("tester") },
+		body: JSON.stringify({ value }),
+	});
+	if (res.status !== 201 && res.status !== 200) {
+		throw new Error(`设置项目密钥：HTTP ${res.status} ${await res.text()}`);
+	}
+}
+
 /** 新建运行预设并返回它的 ID；`user` 是最后修改人（`actAs` 换成他的个人令牌）。 */
 export async function createRunPreset(
 	cp: TestControlPlane,
 	scenarioId: string,
-	body: { name: string; description?: string; params: Array<{ name: string; value: unknown }> },
+	body: { name: string; description?: string; params: PresetParamBody[] },
 	user = "tester",
 ): Promise<string> {
 	const res = await cp.fetch(`/orchestrations/${scenarioId}/presets`, {
@@ -39,7 +60,7 @@ export async function updateRunPreset(
 	cp: TestControlPlane,
 	scenarioId: string,
 	presetId: string,
-	changes: { name?: string; params?: Array<{ name: string; value: unknown }> },
+	changes: { name?: string; params?: PresetParamBody[] },
 ): Promise<void> {
 	const res = await cp.fetch(`/orchestrations/${scenarioId}/presets/${presetId}`, {
 		method: "PATCH",

@@ -25,7 +25,7 @@ import { INLINE_LINK } from "#/lib/inline-link";
 import { PROJECT } from "#/lib/project";
 import { writeRunView } from "#/monitor/live-run";
 import { unusablePresetNotice } from "#/presets/invalid-preset";
-import { declsForPreset, draftFromFormValues } from "#/presets/preset-form";
+import { declsForPreset, draftFromFormValues, presetParamText } from "#/presets/preset-form";
 import {
 	initialPresetId,
 	type RerunSource,
@@ -167,10 +167,10 @@ function ParamsForm({
 	// 检查清单按现在的选择显示（默认值或选中的预设有没有 secret 参数太大的问题）。
 	const checks = preflightChecks(preflight, options, { presetId: preset?.id ?? null });
 	// 选中预设时，预设参数取预设的值、不能修改，只提交其余参数和预设（控制面填入预设的值）。
-	const lockedParams = (p: PresetView | undefined) =>
-		new Map(p?.params.map((q) => [q.name, q.value]));
+	const lockedParams = (p: PresetView | undefined) => new Map(p?.params.map((q) => [q.name, q]));
 	const locked = lockedParams(preset);
-	// 预设锁定的参数按预设视图标的 secret 显示（ADR 0033）：值存下时是 secret 的，声明降成普通之后也是掩码。
+	// 预设锁定的参数按预设视图标的 secret 显示（ADR 0033）：引用、参数现在是 secret 而存的是普通值的，都按 secret 显示；
+	// 引用写成「密钥 名字」，普通值是 ******。
 	const shown = preset ? declsForPreset(decls, preset) : decls;
 	const editable = decls.filter((p) => !locked.has(p.name));
 	const trigger = useMutation({
@@ -262,7 +262,8 @@ function ParamsForm({
 						<ParamField
 							key={p.name}
 							param={p}
-							value={lockedValue(p, locked.get(p.name))}
+							value={lockedValue(p, fixedValue(locked.get(p.name)))}
+							refText={fixedRefText(locked.get(p.name))}
 							lockedBy={preset.name}
 						/>
 					) : (
@@ -300,6 +301,14 @@ function ParamsForm({
 		</form>
 	);
 }
+
+/** 预设固定的值（引用没有值）；锁定的普通 secret 值是 `******`。 */
+const fixedValue = (q: PresetView["params"][number] | undefined): unknown =>
+	q && "value" in q ? q.value : undefined;
+
+/** 预设固定的是引用时的只读文字「密钥 名字」；固定的是值时没有。 */
+const fixedRefText = (q: PresetView["params"][number] | undefined): string | undefined =>
+	q && "secret_ref" in q ? presetParamText(q) : undefined;
 
 const MASKED_RERUN_HELP = "上一次的值里含有 secret 值，读不回来，请重新填写";
 

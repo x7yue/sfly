@@ -6,13 +6,20 @@ import { agentFor, planRun, type RunPlan } from "../engine/chain.js";
 import { fillParams, placeholderParams, withPresetValues } from "../engine/params.js";
 import type { RunRow } from "../engine/step.js";
 import { findPreset, PRESET_NOT_FOUND } from "../presets/preset-store.js";
-import { describePresetProblems, presetProblems } from "../presets/preset-validity.js";
+import { describePresetProblems, presetRefs } from "../presets/preset-validity.js";
 import { type PresetRow, presetParamNames, withPresetSecrets } from "../presets/preset-view.js";
 import type { ProjectId } from "../projects/project-id.js";
 import type { ProjectSecrets } from "../secrets/project-secrets.js";
 import { isUuid } from "../util/uuid.js";
+import {
+	defaultSecretNames,
+	secretRefUnknownProblems,
+	withRefDefaults,
+} from "./default-secret-refs.js";
 import type { ParamsCheck, Preflight } from "./preflight.js";
 import {
+	planFor,
+	presetSecretsToResolve,
 	SECRETS_WITHHELD,
 	type TriggerPreset,
 	triggerInputs,
@@ -66,11 +73,10 @@ export interface AdmittedTrigger {
 	params: Record<string, unknown>;
 	/** `runs` 里记运行预设的三列（预设的 ID、名称和预设参数的名单）；没有用预设时都是 null。 */
 	runPreset: Pick<RunRow, "presetId" | "presetName" | "presetParams">;
-	/** 用了预设时，预设里按 secret 对待的参数名（ADR 0033）：它们的值在运行里按 secret 打码，现在的声明不是 secret 也一样。 */
-	presetSecrets: string[];
 	/**
-	 * 引用了项目密钥的入口参数（#503）：参数名 → 密钥名，记在运行上（`runs.secret_refs`）。`params` 里它们是这一刻解出来的值
-	 * （检查用、算原值集合用），运行里按 secret 打码，派发时再从项目密钥取当时的值。
+	 * 引用了项目密钥的入口参数（#503）：参数名 → 密钥名，运行预设里的引用和触发请求里的引用合在一起，记在运行上（`runs.secret_refs`）。
+	 * `params` 里它们是这一刻解出来的值（检查用、算原值集合用），运行里按 secret 打码（声明不是 secret 的也一样），派发时再从项目密钥
+	 * 取当时的值。
 	 */
 	secretRefs: Record<string, string>;
 }
@@ -142,7 +148,8 @@ async function requestedPreset(
 
 /**
  * 请求带了运行预设时用它这次实际用的值（{@link triggerInputs}）填入预设参数（docs/SEMANTICS.md §6「运行预设」）：
- * 已失效返回 409 `preset_invalid`，请求里给预设参数传了值返回 400 `preset_param_locked`。没带预设时原样返回请求的参数。
+ * 已失效返回 409 `preset_invalid`，引用的密钥项目里没有了返回 400 `secret_not_found`，请求里给预设参数传了值返回 400
+ * `preset_param_locked`。没带预设时原样返回请求的参数。
  */
 function applyPreset(
 	request: TriggerRequest,
@@ -153,12 +160,13 @@ function applyPreset(
 			ok: true;
 			params: Record<string, unknown>;
 			runPreset: AdmittedTrigger["runPreset"];
-			presetSecrets: string[];
+			/** 预设里这次用到的引用：参数名 → 密钥名。 */
+			refs: Record<string, string>;
 	  }
 	| TriggerRejection {
-	if (!preset) return { ok: true, params: request.params, runPreset: NO_PRESET, presetSecrets: [] };
-	// 不解析 secret 参数时这里的值已经去掉按 secret 对待的值（和预检同一个函数）：旧的 secret 值类型不对不挡住不用它的这次触发。
-	const invalid = presetProblems(preset.values, declarations);
+	if (!preset) return { ok: true, params: request.params, runPreset: NO_PRESET, refs: {} };
+	// 不解析 secret 参数时这里已经去掉引用和现在声明为 secret 的值（和预检同一个函数），不挡住不用它们的这次触发。
+	const invalid = preset.problems;
 	if (invalid.length > 0) {
 		return reject(
 			409,
@@ -167,6 +175,20 @@ function applyPreset(
 			invalid,
 		);
 	}
+	if (preset.missing.length > 0) {
+		return reject(
+			400,
+			"secret_not_found",
+			preset.missing
+				.map(
+					({ param, secret }) =>
+						`这个项目里没有密钥 ${secret}（运行预设「${preset.name}」的参数 ${param} 引用它）`,
+				)
+				.join("; "),
+			preset.missing,
+		);
+	}
+	// 引用的参数按 secret 锁定：请求里给它任何值都拒绝（值是密钥解出来的，不能让调用方猜）。
 	const fixed = withPresetValues(request.params, preset.values, preset.secrets);
 	if ("locked" in fixed) {
 		return reject(
@@ -182,9 +204,9 @@ function applyPreset(
 		runPreset: {
 			presetId: preset.id,
 			presetName: preset.name,
-			presetParams: presetParamNames(preset.values, declarations),
+			presetParams: presetParamNames(preset.stored, declarations),
 		},
-		presetSecrets: Object.keys(preset.values).filter((name) => preset.secrets.has(name)),
+		refs: presetRefs(preset.stored),
 	};
 }
 
@@ -274,13 +296,21 @@ export function createTriggerAdmission(checks: {
 			);
 		if (!version) return reject(400, "no_version", "orchestration has no saved version");
 
-		const problems = await checks.preflight(
-			tx,
-			orchestration.projectId,
-			version.document,
-			version.sessionId,
-			request.secretsOnWorkbench ?? false,
-		);
+		const problems = [
+			...(await checks.preflight(
+				tx,
+				orchestration.projectId,
+				version.document,
+				version.sessionId,
+				request.secretsOnWorkbench ?? false,
+			)),
+			...(await secretRefUnknownProblems(
+				tx,
+				orchestration.projectId,
+				version.document,
+				request.withholdSecrets ?? false,
+			)),
+		];
 		if (problems.length > 0) {
 			return {
 				...invalidOrchestration(problems),
@@ -298,12 +328,16 @@ export function createTriggerAdmission(checks: {
 		if (!preset.ok) return preset;
 		// 这次运行实际用的计划和预设值（不解析 secret 参数时去掉了默认值、常量和预设里按 secret 对待的值，和预检同一个函数）：
 		// 入口参数、预设、参数检查都按它。
-		const inputs = triggerInputs(
-			plan,
-			preset.row ? [preset.row] : [],
-			request.withholdSecrets ?? false,
-		);
-		const effective = inputs.plan;
+		const rows = preset.row ? [preset.row] : [];
+		const withheld = request.withholdSecrets ?? false;
+		// 预设引用的密钥和默认值引用的密钥一起解密（#503）：这一刻的值只用来检查和补参数，运行里记引用。
+		const secretValues = await checks.secrets.values(tx, orchestration.projectId, [
+			...presetSecretsToResolve(rows, withheld),
+			...defaultSecretNames(planFor(plan, withheld)),
+		]);
+		const inputs = triggerInputs(plan, rows, withheld, secretValues);
+		// 检查用的计划：默认值引用项目密钥的参数补上密钥的值（只在这里用，运行存的是原计划）。
+		const effective = withRefDefaults(inputs.plan, secretValues);
 		const declarations = effective.main.entry.params;
 		const applied = applyPreset(request, declarations, inputs.presets[0]);
 		if (!applied.ok) return applied;
@@ -317,7 +351,26 @@ export function createTriggerAdmission(checks: {
 		);
 		if (!referenced.ok) return referenced;
 		const provided = { ...applied.params, ...referenced.values };
-		const refParams = Object.keys(referenced.values);
+		// 没有给值、默认值引用项目密钥的主链参数：和触发请求里的引用一样记在运行上，派发时取密钥当时的值。
+		const defaultRefs = Object.fromEntries(
+			declarations.flatMap((d) =>
+				d.secret_ref === undefined || Object.hasOwn(provided, d.name)
+					? []
+					: [[d.name, d.secret_ref]],
+			),
+		) as Record<string, string>;
+		const lost = Object.entries(defaultRefs).filter(([, name]) => !secretValues.has(name));
+		if (lost.length > 0) {
+			return reject(
+				400,
+				"secret_not_found",
+				lost
+					.map(([param, name]) => `这个项目里没有密钥 ${name}（参数 ${param} 的默认值引用它）`)
+					.join("; "),
+				lost.map(([param, secret]) => ({ param, secret })),
+			);
+		}
+		const secretRefs = { ...defaultRefs, ...applied.refs, ...(request.secret_refs ?? {}) };
 		if (request.withholdSecrets) {
 			// 子流程的那部分是 `triggerInputs` 按原计划算好的（预检展示的就是它），主链入口的要看这次请求给了什么。
 			const withheld = [
@@ -345,14 +398,13 @@ export function createTriggerAdmission(checks: {
 			orchestration.projectId,
 			version.document,
 			version.sessionId,
-			// 这次运行用的计划，预设里按 secret 对待的参数（ADR 0033）和引用了项目密钥的参数在检查里同样是 secret：说明不回显它们的值，
-			// 大小也算上。
-			withPresetSecrets(effective, new Set([...applied.presetSecrets, ...refParams])),
+			// 这次运行用的计划，引用了项目密钥的参数（预设里的和请求里的）在检查里同样是 secret：说明不回显它们的值，大小也算上。
+			withPresetSecrets(effective, new Set(Object.keys(secretRefs))),
 			filled.params,
 			{
 				preset:
 					presetName === null ? null : { name: presetName, params: new Set(presetParams ?? []) },
-				given: new Set([...Object.keys(request.params), ...refParams]),
+				given: new Set([...Object.keys(request.params), ...Object.keys(request.secret_refs ?? {})]),
 			},
 		);
 		if (paramProblems.length > 0) {
@@ -371,8 +423,7 @@ export function createTriggerAdmission(checks: {
 			plan,
 			params: filled.params,
 			runPreset: applied.runPreset,
-			presetSecrets: applied.presetSecrets,
-			secretRefs: request.secret_refs ?? {},
+			secretRefs,
 		};
 	};
 }

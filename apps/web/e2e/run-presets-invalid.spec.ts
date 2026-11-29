@@ -181,7 +181,7 @@ test("管理对话框里已不存在的预设参数单独列出，取消勾选�
 	const form = page.getByRole("dialog", { name: "编辑运行预设" });
 	const gone = form.getByRole("region", { name: "已不存在的预设参数" });
 	await expect(gone).toContainText("dry_run");
-	// 已不存在的参数原来是不是 secret 无从判断，值照 secret 打码（#324）。
+	// 已不在入口参数里的参数，值打码（控制面不再给出它的值）。
 	await expect(gone).toContainText("= ******");
 	await expect(gone).not.toContainText("= true");
 	await expect(gone.getByRole("checkbox", { name: "预设 dry_run" })).toBeChecked();

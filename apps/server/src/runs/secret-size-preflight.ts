@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { RunPlan } from "../engine/chain.js";
 import { secretSetUncached } from "../logs/secrets.js";
-import { presetProblems } from "../presets/preset-validity.js";
 import { withPresetSecrets } from "../presets/preset-view.js";
 import { knownParams } from "./known-params.js";
 import type { PreflightProblem } from "./preflight.js";
@@ -49,9 +48,9 @@ export async function secretSizePreflight({
 	const sameAsDefaults: string[] = [];
 	const fromPresets: PreflightProblem[] = [];
 	for (const preset of presets) {
-		// 失效的预设不能用来触发。
-		if (presetProblems(preset.values, declarations).length > 0) continue;
-		// 预设里按 secret 对待的参数（ADR 0033）在这里同样是 secret：值算进合计，也列进来源。
+		// 失效的预设、引用的密钥没有了的预设不能用来触发。
+		if (preset.problems.length > 0 || preset.missing.length > 0) continue;
+		// 预设里引用了项目密钥的参数在这里同样是 secret：密钥的值算进合计，也列进来源。
 		const marked = withPresetSecrets(plan, preset.secrets);
 		const chains = knownParams(marked, { ...defaults, ...preset.values });
 		const values = secretValueList(chains);

@@ -1,7 +1,6 @@
 import type { ParamDeclView, PresetProblemView, PresetView } from "@sfly/schema";
 import { PRESET_INVALID_LABEL } from "#/lib/copy";
-import { valueText } from "#/lib/format";
-import { draftFromPreset, type PresetDraft } from "./preset-form";
+import { draftFromPreset, type PresetDraft, presetParamText } from "./preset-form";
 import { usablePreset } from "./preset-selection";
 
 /**
@@ -38,11 +37,14 @@ export function unusablePresetNotice(
 
 /** 编辑预设时还没修好的地方；新建、或者预设可用时是空的。 */
 export interface Repair {
-	/** 已不存在的预设参数（参数被删除或改名）：名称和保存的值，按预设里的顺序。 */
-	gone: Array<{ name: string; value: unknown }>;
+	/** 已不存在的预设参数（参数被删除或改名）：名称和保存的内容（值，或「密钥 名字」），按预设里的顺序。 */
+	gone: Array<{ name: string; text: string }>;
 	/** `gone` 里还勾选着的名称：保存之前要取消勾选。 */
 	kept: string[];
-	/** 保存的值不符合现在的类型的预设参数 → 要求重新填写的提示；重新填写以后去掉。 */
+	/**
+	 * 要求重新填写的预设参数 → 提示；重新填写以后去掉。两种：保存的值不符合现在的类型；
+	 * 参数现在是 secret、预设里存的却是普通值（`secret_value`，要改成填项目密钥的名字）。
+	 */
 	refill: Record<string, string>;
 }
 
@@ -54,31 +56,34 @@ const reasonOf = (preset: PresetView, reason: PresetProblemView["reason"]) =>
 export function repairOf(preset: PresetView, decls: ParamDeclView[]): Repair {
 	const missing = reasonOf(preset, "missing");
 	const mismatched = reasonOf(preset, "type_mismatch");
-	const gone = preset.params.filter((p) => missing.has(p.name)).map((p) => ({ ...p }));
-	const refill = Object.fromEntries(
-		preset.params
-			.filter((p) => mismatched.has(p.name))
-			.map((p) => [
-				p.name,
-				`保存的值 ${valueText(p.value)} ${mismatchText(p.name, decls)}，请重新填写`,
-			]),
-	);
+	const gone = preset.params.filter((p) => missing.has(p.name));
+	const mismatchRefill = preset.params
+		.filter((p) => mismatched.has(p.name) && "value" in p)
+		.map((p) => [
+			p.name,
+			`保存的值 ${presetParamText(p)} ${mismatchText(p.name, decls)}，请重新填写`,
+		]);
+	const secretRefill = preset.problems
+		.filter((q) => q.reason === "secret_value")
+		.map((q) => [q.param, q.message]);
 	return {
-		gone: gone.map(({ name, value }) => ({ name, value })),
+		gone: gone.map((p) => ({ name: p.name, text: presetParamText(p) })),
 		kept: gone.map((p) => p.name),
-		refill,
+		refill: Object.fromEntries([...mismatchRefill, ...secretRefill]),
 	};
 }
 
 /**
  * 编辑预设时表单的初始内容：和 {@link draftFromPreset} 一样，已不存在的参数不进表单；
- * 保存的值不符合现在类型的参数不带进表单，输入框留空要求重新填写（开关没有「空」，显示关）。
+ * 保存的值不符合现在类型的参数不带进表单，输入框留空要求重新填写（开关没有「空」，显示关）；
+ * 参数现在是 secret 的，这一行已经是填密钥名（{@link draftFromPreset}），提示写明原因。
  */
 export function repairDraft(preset: PresetView, decls: ParamDeclView[]): PresetDraft {
 	const draft = draftFromPreset(preset, decls);
 	const mismatched = reasonOf(preset, "type_mismatch");
 	for (const p of decls) {
-		if (mismatched.has(p.name) && p.type !== "boolean") draft.values[p.name] = "";
+		if (mismatched.has(p.name) && p.type !== "boolean" && Object.hasOwn(draft.values, p.name))
+			draft.values[p.name] = "";
 	}
 	return draft;
 }
@@ -105,7 +110,9 @@ export function repairErrors(
 			gone: `${repair.kept.join("、")} 已不在入口参数里，取消勾选之后才能保存`,
 		}),
 		values: Object.fromEntries(
-			Object.entries(repair.refill).filter(([name]) => Object.hasOwn(draft.values, name)),
+			Object.entries(repair.refill).filter(
+				([name]) => Object.hasOwn(draft.values, name) || Object.hasOwn(draft.refs, name),
+			),
 		),
 	};
 }

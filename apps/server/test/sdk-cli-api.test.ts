@@ -387,7 +387,7 @@ describe("sfly api → 控制面", () => {
 			expect(preset.code, preset.stderr).toBe(0);
 			expect(preset.stdout).toContain("  presetId*: string — 运行预设的 id。");
 			expect(preset.stdout).toMatch(
-				/keep: true — 写 `true` 表示沿用这个预设里这个 secret 参数原来的值/,
+				/secret_ref: string — 引用的项目密钥的名字（规则见 `SecretName`，不合规则时 400 `invalid_preset`）。和 `value` 二选一。/,
 			);
 			expect(preset.stdout).toContain("  name: string — 新名称（场景内唯一）。");
 			const logs = await cli("--describe", "GET", "/runs/:id/logs");
