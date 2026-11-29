@@ -27,7 +27,6 @@ export function queueWaitParts(wait: QueueWaitView, queuedAt: string, now: numbe
 		timing: queueTiming({ queued_at: queuedAt, queue_expires_at: wait.expires_at }, now),
 		holders: wait.holders.slice(0, MAX_SLOT_HOLDERS),
 		moreHolders: Math.max(wait.holders.length - MAX_SLOT_HOLDERS, 0),
-		otherProjects: wait.other_project_holders,
 	};
 }
 
@@ -45,27 +44,16 @@ export function holderNodeLabel(holder: SlotHolderView): string {
 export const holderLabel = (holder: SlotHolderView): string =>
 	`${holderRunLabel(holder)}的 ${holderNodeLabel(holder)}`;
 
-/**
- * 占着槽位的任务之后的说明：列不下的「还有 N 个」，和别的项目的任务个数（「另有别的项目的任务 2 个」）。
- * 没有要说的时候是空串。
- */
-export function holdersRest(
-	parts: { moreHolders: number; otherProjects: number },
-	afterOwn: boolean,
-) {
-	const rest = [
-		parts.moreHolders > 0 ? moreLabel(parts.moreHolders) : "",
-		parts.otherProjects > 0 ? QUEUE_WAIT.otherProjects(parts.otherProjects, afterOwn) : "",
-	].filter(Boolean);
-	return rest.join("，");
-}
+/** 占着槽位的任务之后的说明：列不下的「还有 N 个」；没有要说的时候是空串。 */
+export const holdersRest = (parts: { moreHolders: number }) =>
+	parts.moreHolders > 0 ? moreLabel(parts.moreHolders) : "";
 
 /** 只放得下一句话的地方（读屏名称、空状态里的一行）：整句话写成一段文字。 */
 export function queueWaitText(wait: QueueWaitView, queuedAt: string, now: number): string {
 	const parts = queueWaitParts(wait, queuedAt, now);
 	const base = `${QUEUE_WAIT.waitingFor} ${wait.agent}（${parts.situation}）· ${parts.timing}`;
 	const own = parts.holders.map(holderLabel).join("、");
-	const rest = holdersRest(parts, own !== "");
+	const rest = holdersRest(parts);
 	if (own === "" && rest === "") return base;
 	return `${base}；${QUEUE_WAIT.holders}：${own}${own && rest ? "，" : ""}${rest}`;
 }

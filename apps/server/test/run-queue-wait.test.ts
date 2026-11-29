@@ -108,7 +108,6 @@ describe("排队中的尝试在等什么", () => {
 			expires_at: new Date(queuedAt.getTime() + 5 * MINUTE).toISOString(),
 			slots: null,
 			holders: [],
-			other_project_holders: 0,
 		});
 	});
 
@@ -133,7 +132,6 @@ describe("排队中的尝试在等什么", () => {
 			expires_at: expect.any(String),
 			slots: null,
 			holders: [],
-			other_project_holders: 0,
 		});
 
 		// 恢复之后照常：Agent 重新连上就会接这个排着的任务。
@@ -245,7 +243,6 @@ describe("排队中的尝试在等什么", () => {
 				started_at: expect.any(String),
 			},
 		]);
-		expect(waiting?.queue_wait?.other_project_holders).toBe(0);
 		// 占着槽位的那个尝试不是排队中的，没有 queue_wait。
 		expect((await attemptOf(holderRun))?.queue_wait).toBeNull();
 
@@ -260,29 +257,26 @@ describe("排队中的尝试在等什么", () => {
 		});
 	});
 
-	it("槽位被别的项目的任务占着：只给个数，不给那个项目的场景名、运行编号和节点名", async () => {
+	it("别的项目里派给同名 Agent 的任务不占这台的槽位（那是另一台 Agent，#502）：派发照常，响应里没有那个项目的场景名、运行编号和节点名", async () => {
 		const agent = await connect({ name: "agent-a", slots: 2 });
 		const id = await api.orchestrationWith(scenario("agent-a"));
-		const mine = await api.triggerOk(id);
+		await api.triggerOk(id);
 		await agent.nextAssign();
-		// 另一个项目的任务占着第二个槽位（直接写库：Agent 归属项目之前，同一台 Agent 上本来不会有别的项目的任务）。
+		// 另一个项目里一个派给同名 Agent、正占着槽位的任务（直接写库）。
 		const foreign = await seedForeignTask(cp, {
 			project: "jia",
 			agent: "agent-a",
 			scenarioName: "甲的秘密场景",
 		});
 		clock.advance(10 * SECOND);
-		const waitingRun = await api.triggerOk(id);
-
-		const wait = (await attemptOf(waitingRun))?.queue_wait;
-		expect(wait).toMatchObject({ state: "slots_full", slots: 2, other_project_holders: 1 });
-		// 读者的项目里占着槽位的只有自己的那一个。
-		expect(wait?.holders.map((h) => h.run_id)).toEqual([mine]);
-		// 别的项目的场景名、运行编号、节点名一个字都不在响应里。
-		const body = JSON.stringify(await (await cp.fetch(`/runs/${waitingRun}`)).json());
+		const second = await api.triggerOk(id);
+		// 这台 Agent 只占着自己的一个槽位：第二个运行直接派发，不排队。
+		expect((await agent.nextAssign()).runId).toBe(second);
+		const body = JSON.stringify(await (await cp.fetch(`/runs/${second}`)).json());
 		expect(body).not.toContain("甲的秘密场景");
 		expect(body).not.toContain(foreign.run);
 		expect(body).not.toContain("别人的节点");
+		expect(body).not.toContain("other_project_holders");
 	});
 
 	it("运行视图的推送（SSE）也带 queue_wait", async () => {

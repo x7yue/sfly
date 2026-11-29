@@ -154,13 +154,12 @@ export type AgentStatus = "online" | "offline";
 export type AgentAuthKind = "none" | "shared" | "agent";
 
 /**
- * Agent：按名称唯一；第一次 Hello 时注册，之后每次连接更新信息。属于一个项目（ADR 0029）；
- * 第一步名字仍然全局唯一（主键不变），第二步改成「项目 + 名字」（#502）。
+ * Agent：属于一个项目（ADR 0029），按项目 + 名字唯一（#502），两个项目可以各有一台同名的；第一次 Hello 时注册，之后每次连接更新信息。
  */
 export const agents = pgTable(
 	"agents",
 	{
-		name: text("name").primaryKey(),
+		name: text("name").notNull(),
 		projectId: text("project_id")
 			.$type<ProjectId>()
 			.notNull()
@@ -182,9 +181,9 @@ export const agents = pgTable(
 		lastAuthKind: text("last_auth_kind").$type<AgentAuthKind>(),
 	},
 	(t) => [
+		primaryKey({ columns: [t.projectId, t.name] }),
 		check("agents_last_auth_kind", sql`${t.lastAuthKind} in ('none', 'shared', 'agent')`),
-		// 给会话的勾选（`session_agents`）的组合外键当目标：勾选的 Agent 和会话在同一个项目里（#495）。`name` 已经是主键，
-		// 这条约束只为了让外键有可引用的唯一组合。
+		// 给会话的勾选（`session_agents`）的组合外键当目标：勾选的 Agent 和会话在同一个项目里（#495）。
 		unique("agents_name_project").on(t.name, t.projectId),
 	],
 );
