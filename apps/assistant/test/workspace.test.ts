@@ -16,16 +16,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SECRET_MASK, SESSION_EVENT_LIMITS } from "@sfly/schema";
+import { NESTED_REPOS_MAX, SECRET_MASK, SESSION_EVENT_LIMITS } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type AgentClient, connectAgent } from "../src/agent.js";
+import { type AgentClient, connectAgent, WorkbenchError } from "../src/agent.js";
 import { Redactor } from "../src/redact.js";
 import {
 	type CommitResult,
 	commitChanges,
 	commitEventBody,
 	ensureRepository,
+	nestedRepositories,
 	PLATFORM_IDENTITY,
+	type WorkspaceAgent,
 } from "../src/workspace.js";
 import { FakeWorkbench } from "./support/fake-workbench.js";
 import { git, log, plantLazyFetch, plantSubmodule, plantTraps, safeGit } from "./support/git.js";
@@ -191,6 +193,139 @@ describe("提交", () => {
 		expect(await commit()).toBeUndefined();
 		expect(safeGit(workdir, "rev-parse", "HEAD")).toBe(before);
 		expect(log(workdir)).toHaveLength(1);
+	});
+
+	describe("嵌套的 git 仓库（#786）", () => {
+		/** 在工作区里 `path` 下建一个嵌套仓库，里面有一个提交。 */
+		const nestedRepo = (path: string) => {
+			write(`${path}/node.py`, "print(1)\n");
+			git(join(workdir, path), "init", "-q", "-b", "main");
+			git(join(workdir, path), "-c", "user.name=m", "-c", "user.email=m@m.invalid", "add", "-A");
+			git(
+				join(workdir, path),
+				"-c",
+				"user.name=m",
+				"-c",
+				"user.email=m@m.invalid",
+				"commit",
+				"-q",
+				"-m",
+				"init",
+			);
+		};
+		const outcome = () =>
+			commitChanges(agent, workdir, { message: MESSAGE, author: ALICE, recorded });
+
+		it("外层没有改动、工作区里有嵌套仓库：不提交，结果里列出它们的路径（按路径排）", async () => {
+			nestedRepo("probe-b");
+			nestedRepo("pkgs/probe-a");
+			// 嵌套仓库第一次出现时外层多了它的指针（gitlink）：这一轮照常提交。
+			const first = await commitChanges(agent, workdir, {
+				message: MESSAGE,
+				author: ALICE,
+				recorded,
+			});
+			expect(first.result?.files.map((f) => f.path).sort()).toEqual(["pkgs/probe-a", "probe-b"]);
+			expect(first.nested).toBeUndefined();
+			recorded = first.recorded;
+			// 之后只改嵌套仓库里面的文件：外层的树不变，平台的提交记不下，结果里写明有哪些嵌套仓库。
+			write("probe-b/node.py", "print(2)\n");
+			const second = await outcome();
+			expect(second.result).toBeUndefined();
+			expect(second.nested).toEqual({ paths: ["pkgs/probe-a", "probe-b"], more: false });
+		});
+
+		it("外层有改动时不列（这一轮有提交，结局里不写这一句）；没有嵌套仓库时也不列", async () => {
+			expect((await outcome()).nested).toBeUndefined();
+			nestedRepo("probe");
+			await commit();
+			write("a.txt", "changed\n");
+			const changed = await outcome();
+			expect(changed.result).toBeDefined();
+			expect(changed.nested).toBeUndefined();
+		});
+
+		/**
+		 * 索引很大（`ls-files --stage -z` 的输出超过 4 MiB，#932 第 1 轮按这个上限截断过）：长目录下放几千个长名字的文件，
+		 * 每条记录将近 1 KB（macOS 的路径上限是 1024 字节）。嵌套仓库按路径排在这些文件前面或后面（索引按路径的字节排序）。
+		 */
+		const bulkFiles = () => {
+			const deep = Array.from({ length: 3 }, (_, i) => `${"d".repeat(240)}${i}`).join("/");
+			mkdirSync(join(workdir, "m", deep), { recursive: true });
+			for (let i = 0; i < 4800; i++) {
+				writeFileSync(join(workdir, "m", deep, `${"f".repeat(100)}${i}.txt`), "x\n");
+			}
+		};
+
+		it("索引很大、唯一的嵌套仓库排在最后：照样找到（不按字节截断），不写「等」", async () => {
+			bulkFiles();
+			nestedRepo("zz-probe");
+			await commit();
+			write("zz-probe/node.py", "print(2)\n");
+			expect((await outcome()).nested).toEqual({ paths: ["zz-probe"], more: false });
+		});
+
+		it("索引很大、唯一的嵌套仓库排在最前：只有一个，不写「等」", async () => {
+			bulkFiles();
+			nestedRepo("00-probe");
+			await commit();
+			write("00-probe/node.py", "print(2)\n");
+			expect((await outcome()).nested).toEqual({ paths: ["00-probe"], more: false });
+		});
+
+		describe("命令的结局（照剧本回话的工作台）", () => {
+			/** 交付 `count` 条 gitlink 的记录（每条分两段送，跨块拼接），再按 `then` 结束这条命令。 */
+			const scripted = (count: number, then: "exit-0" | "exit-128" | "throw"): WorkspaceAgent => ({
+				readFile: async () => Buffer.alloc(0),
+				writeFile: async () => {},
+				run: async (_argv, options) => {
+					for (let i = 0; i < count; i++) {
+						const record = `160000 ${"a".repeat(40)} 0\tp${String(i).padStart(2, "0")}\0`;
+						options.onData?.(Buffer.from(record.slice(0, 20)), "stdout");
+						options.onData?.(Buffer.from(record.slice(20)), "stdout");
+					}
+					if (options.signal?.aborted) throw new WorkbenchError("aborted");
+					if (then === "exit-0") return 0;
+					if (then === "exit-128") return 128;
+					throw new WorkbenchError("工作台没能完成这次命令：它回了一个错误");
+				},
+			});
+			const list = (agent: WorkspaceAgent) =>
+				nestedRepositories(agent, { args: [], cwd: workdir, env: {} });
+
+			it(`多于 ${NESTED_REPOS_MAX} 个：读到结束，返回前 ${NESTED_REPOS_MAX} 个和 more（不提前结束命令）`, async () => {
+				expect(await list(scripted(NESTED_REPOS_MAX + 5, "exit-0"))).toEqual({
+					paths: Array.from(
+						{ length: NESTED_REPOS_MAX },
+						(_, i) => `p${String(i).padStart(2, "0")}`,
+					),
+					more: true,
+				});
+			});
+
+			it("退出码非零：报错，不管已经读到了几个", async () => {
+				await expect(list(scripted(NESTED_REPOS_MAX + 1, "exit-128"))).rejects.toThrow(
+					/git ls-files失败（退出码 128）/,
+				);
+				await expect(list(scripted(3, "exit-128"))).rejects.toThrow(/退出码 128/);
+			});
+
+			it("没拿到退出码（工作台出错）：原样抛出，不管已经读到了几个", async () => {
+				await expect(list(scripted(NESTED_REPOS_MAX + 1, "throw"))).rejects.toThrow(
+					/它回了一个错误/,
+				);
+				await expect(list(scripted(1, "throw"))).rejects.toThrow(/它回了一个错误/);
+			});
+		});
+
+		it(`多于 ${NESTED_REPOS_MAX} 个：列前 ${NESTED_REPOS_MAX} 个，more 为 true`, async () => {
+			for (let i = 0; i <= NESTED_REPOS_MAX; i++) nestedRepo(`p${String(i).padStart(2, "0")}`);
+			await commit();
+			const listed = await outcome();
+			expect(listed.nested?.paths).toHaveLength(NESTED_REPOS_MAX);
+			expect(listed.nested?.paths[0]).toBe("p00");
+			expect(listed.nested?.more).toBe(true);
+		});
 	});
 
 	it("差异很大：只取上限加 diffExtraBytes 那么多字节，diffComplete 为 false；文件统计是完整的", async () => {
