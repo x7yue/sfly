@@ -329,7 +329,10 @@ export class AccessGuard {
 			return this.#checkProgram(principal, request, locator);
 		}
 		const memo: Memo = {};
-		const project = await this.#projectOf(locator, request.params, memo);
+		// 会话令牌的写要看会话能不能写定位到的场景（#495）：得出项目时一起读出勾选，别的请求不读勾选。
+		const grantedTo =
+			principal.kind === "session" && request.route.effect === "write" ? principal.sessionId : null;
+		const project = await this.#projectOf(locator, request.params, memo, grantedTo);
 		if (project === undefined) return notFound();
 		return this.#checkScoped(principal, request, project, memo);
 	}
@@ -538,11 +541,15 @@ export class AccessGuard {
 
 	// ---- 项目从请求的哪里来 ----
 
-	/** 请求作用在哪个项目里；资源不存在（或路径里的项目写得不对）时返回 undefined。 */
+	/**
+	 * 请求作用在哪个项目里；资源不存在（或路径里的项目写得不对）时返回 undefined。`grantedTo`：按场景定位时，同一条查询里一起读出
+	 * 这个会话有没有勾选这个场景（会话令牌的写才给，见 {@link AccessStore.scenarioOwner}）。
+	 */
 	async #projectOf(
 		locator: Exclude<ProjectLocator, { from: "none" | "account" }>,
 		params: AccessRequest["params"],
 		memo: Memo = {},
+		grantedTo: string | null = null,
 	): Promise<ProjectId | undefined> {
 		if (locator.from === "path") {
 			const value = params[locator.param];
@@ -554,8 +561,14 @@ export class AccessGuard {
 		// 对定位的来源穷举：新加一类按 ID 定位的资源（会话…）而忘了在这里写，类型检查会报错，
 		// 不会把它的 ID 当任务 ID 去查（#554）。
 		switch (locator.from) {
-			case "scenario":
-				return store.projectOfScenario(id);
+			case "scenario": {
+				// 项目和「场景是哪个会话建的、这个会话勾选了没有」是同一行（加一个左连接）：一次读出，会话令牌写场景时核对用
+				// （#checkScoped），不再读第二次。
+				const owner = await store.scenarioOwner(id, grantedTo);
+				memo.scenario =
+					owner === undefined ? undefined : { session: owner.sessionId, granted: owner.granted };
+				return owner?.projectId;
+			}
 			case "run": {
 				// 项目和「这个运行是哪个会话触发的」是同一行：一次读出，会话令牌取消运行时核对用（#checkScoped），不再读第二次。
 				const owner = await store.runOwner(id);
@@ -729,7 +742,7 @@ export class AccessGuard {
 		}
 		// 只有人能做的写（`writeNeedsPerson`，范围表里的 `humanOnly`，ADR 0032）：范围够也不行。只有登录和个人令牌算人，
 		// 别的凭据一律拒绝：项目令牌没有用户，建出来的会话没有发起人；会话令牌是助手干活用的，不能建会话、替人发话、
-		// 停掉会话（ADR 0027），#495 拿掉下面「会话令牌的写入还没有开放」的临时总闸之后也一样；以后新种类的凭据默认也不行。
+		// 停掉会话、改会话的勾选（ADR 0027，#495）；以后新种类的凭据默认也不行。
 		if (writeNeedsPerson(route) && principal.kind !== "login" && principal.kind !== "personal") {
 			// 说明按「是什么凭据、做的是什么」写准：会话令牌对会话只有读；别的人才能做的写（例如项目令牌的签发和吊销）不能说成
 			// 「对会话」。
@@ -739,7 +752,7 @@ export class AccessGuard {
 				403,
 				"forbidden",
 				principal.kind === "session" && onSession
-					? "会话令牌对会话只有读：不能建会话、发话和停止"
+					? "会话令牌对会话只有读：不能建会话、发话、停止和改勾选"
 					: `${who}不能做这件事：它只有人能做（登录的用户或个人令牌）`,
 			);
 		}
@@ -766,14 +779,47 @@ export class AccessGuard {
 			}
 		}
 		if (principal.kind === "session" && route.effect === "write") {
-			// 会话令牌的勾选（可以改的场景、可以用的 Agent、可以发消息的机器人）和待批准的操作在 #495、#496 接进来；
-			// 在那之前，会话能改项目里的任何场景、往任何 Agent 派任务（骨架不对真实用户开放）。
-			// 删除和归档不放：会话自己建的东西可以删（#495 记下「会话自己建的场景」之后放开），其余不行。
+			// 会话令牌按勾选收窄（#495）：场景的写只限会话自己建的和勾选了的场景（下面）。可以用的 Agent、可以发消息的机器人的勾选
+			// 已经记下，触发准入和入队判断在 #495 的后续部分接上；在那之前，会话触发的运行还能往项目里任何 Agent 派任务。
+			// 待批准的操作（越出勾选时等人批准，而不是直接拒绝）在 #496。
+			const target = route.resource.target;
+			// 定位到一个场景的写（路径参数是场景 ID）：改场景、挂在场景下的运行预设和关注项、归档、复制、触发。
+			const scenarioParam =
+				route.resource.kind === "scenario" && typeof target === "object" && "params" in target
+					? target.params
+					: undefined;
+			const onScenario = scenarioParam !== undefined;
+			// 场景是哪个会话建的、这个会话勾选了没有：得出项目时已经一起读过（`memo.scenario`），没有才另读。
+			const scenario = async () => {
+				if (memo.scenario !== undefined || scenarioParam === undefined) return memo.scenario;
+				const owner = await this.deps.store.scenarioOwner(
+					request.params[scenarioParam] ?? "",
+					principal.sessionId,
+				);
+				return owner && { session: owner.sessionId, granted: owner.granted };
+			};
+			// 删除和归档：只放开这个会话自己建的场景（勾选的不算：勾选是借来改的，不是它的），其余不行。依据是场景上记的会话。
 			if (route.removes === true) {
-				return denied(403, "forbidden", "会话令牌不能删除或归档");
+				if (!onScenario) return denied(403, "forbidden", "会话令牌不能删除这类资源");
+				const owned = await scenario();
+				if (owned === undefined) return notFound();
+				if (owned.session !== principal.sessionId) {
+					return denied(403, "forbidden", "会话令牌只能删除或归档这个会话自己建的场景");
+				}
+			} else if (onScenario && route.creates === undefined) {
+				// 改一个已有的场景（保存版本、改设置、运行预设、关注项……，挂在场景下、定位到场景的写）：场景是这个会话建的，
+				// 或者在它的勾选里。复制场景、触发运行（声明了 `creates`）只读定位到的场景，不查。
+				const owned = await scenario();
+				if (owned === undefined) return notFound();
+				if (owned.session !== principal.sessionId && !owned.granted) {
+					return denied(
+						403,
+						"forbidden",
+						"会话令牌只能改它自己建的和勾选了的场景：请在会话页勾选这个场景",
+					);
+				}
 			}
 			// 取消（写一个已有的运行）：只放行这个会话自己触发的运行。依据是运行上记的会话，不是对话里的说法。
-			const target = route.resource.target;
 			if (
 				route.resource.kind === "run" &&
 				route.creates === undefined &&
@@ -822,6 +868,11 @@ export class AccessGuard {
 interface Memo {
 	/** 按运行 ID 定位时，运行是哪个会话触发的（和项目一起读出）：不是会话触发的为 null，运行不存在为 undefined。 */
 	runSession?: string | null | undefined;
+	/**
+	 * 按场景 ID 定位时（和项目一起读出）：建它的会话（不是会话建的为 null），以及发请求的会话令牌勾选了没有（只有会话令牌的写才读，
+	 * 别的请求是 false）。场景不存在为 undefined。
+	 */
+	scenario?: { session: string | null; granted: boolean } | undefined;
 }
 
 const requestTaskId = (request: AccessRequest): string => {

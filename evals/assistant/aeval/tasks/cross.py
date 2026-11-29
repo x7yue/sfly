@@ -147,6 +147,8 @@ class Cross(Task):
     category = "跨机器"
     workspace = "/work/svc-probe"
     platform_only = True
+    # 联调副本是题目事先建好的（不是会话建的）：建会话时勾选它，会话才能改它。
+    granted_scenarios = (COPY,)
 
     def seed(self, stack: Stack) -> None:
         copy_to(stack.sut, self.data("fixtures", Path(LOG).name), LOG)

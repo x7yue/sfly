@@ -107,7 +107,12 @@ describe("会话令牌的写和助手事件：事务里不等进程里的锁", (
 			(res) => res.status,
 			(error: Error) => `fetch-error ${error.name}`,
 		);
-	const scenario = (name = "接口巡检") => api.orchestrationWith(document(), name);
+	/** 人建的场景，勾选给这个会话（#495：会话令牌只能改它建的和勾选了的场景）。 */
+	const scenario = async (name = "接口巡检") => {
+		const id = await api.orchestrationWith(document(), name);
+		await accounts.grantScenario(sessionId, id);
+		return id;
+	};
 	const head = async (id: string) =>
 		(
 			await db.query<{ n: number }>("select head_version as n from orchestrations where id = $1", [
@@ -239,6 +244,7 @@ describe("会话令牌的写和助手事件：事务里不等进程里的锁", (
 				scopes: ["read", "run", "edit"],
 			});
 			const id = await scenario("巡检");
+			await accounts.grantScenario(other, id);
 			const credentials = [bearer(token), bearer(otherToken), { ...actAs("ren") }];
 			const jobs: Promise<number | string>[] = [];
 			for (let i = 0; i < 60; i++) {

@@ -81,6 +81,7 @@ import type {
 	SessionDetailQuery,
 	SessionDetailResponse,
 	SessionEventsQuery,
+	SessionGrants,
 	SessionListResponse,
 	SessionRef,
 	SessionTool,
@@ -531,7 +532,8 @@ export interface Api {
 		/**
 		 * `GET /projects/:project/orchestrations`
 		 *
-		 * 场景列表，按新建时间从新到旧；archived_count 是已归档场景的总数（不受其他筛选影响）。
+		 * 场景列表，按新建时间从新到旧；archived_count 是已归档场景的总数（不受其他筛选影响）。`session_id` 只列这个会话建的场景
+		 * （技能找「这个会话的联调副本」用）。
 		 */
 		list: Endpoint<
 			{
@@ -771,7 +773,8 @@ export interface Api {
 		/**
 		 * `POST /projects/:project/orchestrations`
 		 *
-		 * 新建场景（自带入口节点：还没有版本时编辑起点是只含入口节点的初始文档）。
+		 * 新建场景（自带入口节点：还没有版本时编辑起点是只含入口节点的初始文档）。会话令牌新建的场景属于这个会话（#495）：
+		 * 会话能改它、能归档它，场景列表可以按 `session_id` 找到它。
 		 */
 		create: Endpoint<
 			{
@@ -827,8 +830,18 @@ export interface Api {
 				created_at: Timestamp;
 				/** 归档时间；没有归档时为 null。 */
 				archived_at: Timestamp | null;
+				/**
+				 * 建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；
+				 * 命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。
+				 */
+				session_id: string | null;
 				/** 运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。 */
 				run_notification: RunNotificationSettings;
+				/**
+				 * 正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。
+				 * 由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。
+				 */
+				editing_sessions: SessionRef[];
 				/** 关注项，按作者设定的顺序；每项带它在最新版本里的状态。场景列表不带这个字段。 */
 				focus_items: FocusItemView[];
 				/** 关注项最后一次修改；从没改过（也没有复制过关注项）时为 null。 */
@@ -849,7 +862,7 @@ export interface Api {
 		 * 复制场景并取新名字：说明、运行通知设置、运行预设（包括 secret 的值）和关注项（包括已经失效的）一起复制，
 		 * 源场景最新版本的内容作为第 1 版。有关注项时，副本的关注项最后修改记为复制的人，说明写「复制自「源场景名」」。
 		 * 联调副本也走这个接口。第 1 版是原样复制，不过保存时的检查（升级前保存的版本里超限的超时、排队超时照样复制，#576），
-		 * 响应的 `warnings` 是第 1 版的警告，和保存、恢复版本的响应同一套。
+		 * 响应的 `warnings` 是第 1 版的警告，和保存、恢复版本的响应同一套。会话令牌复制出来的副本属于这个会话（#495），和新建的一样。
 		 */
 		copy: Endpoint<
 			{
@@ -1327,6 +1340,8 @@ export interface Api {
 		 * 返回 201 和新会话。助手没有配置时 503 `assistant_not_configured`；这个项目里已有别的会话在做（或在排队）时，新会话
 		 * 排队（`status` 是 `queued`，`queue_position` 是排第几，`waiting_for` 是在等谁），这句话照常写 `user_message`，
 		 * 轮到它时才交给助手服务；助手服务连不上 503 `assistant_unavailable`，不留下会话。
+		 * `grants` 是会话的勾选（#495，规则同 `PUT /sessions/:id/grants`：核对不过 404 `not_found`、范围不够 403 `forbidden`，
+		 * 都不建会话），和建会话在同一个事务里写下。
 		 */
 		create: Endpoint<
 			{
@@ -1541,6 +1556,23 @@ export interface Api {
 			SessionView
 		>;
 		/**
+		 * `PUT /sessions/:id/grants`
+		 *
+		 * 改会话的勾选（#495）：整份替换（`SessionGrants`，三类都要给），返回会话。**只有发起人能改**，别人一律 403 `forbidden`
+		 * （项目管理员、平台管理员也不行：要收回，就停止或结束这个会话）；改的人此刻要有对应的范围（勾场景要「编辑」，勾 Agent、
+		 * 机器人要「运行」），没有 403 `forbidden`。勾选的东西不在会话的项目里（或不存在）404 `not_found`，`details` 按类列出找不到的，
+		 * 什么都不改。不用助手服务：助手没有配置时照常能改。会话已结束 409 `session_ended`：结束之后勾选就是结束那一刻的样子，不再变（和结束会话锁同一行，互斥）。
+		 */
+		grants: Endpoint<
+			{
+				params: {
+					id: string;
+				};
+				body: SessionGrants;
+			},
+			SessionView
+		>;
+		/**
 		 * `POST /sessions/:id/end`
 		 *
 		 * 结束会话：在做的一轮先停止、等到这一轮的结局，排队的移出队列；然后会话变成已结束并写 `session_ended`，**写下之后**才把 `end` 发给
@@ -1688,6 +1720,7 @@ export const routes = {
 		events: { method: "GET", path: "/sessions/:id/events", kind: "stream" },
 		message: { method: "POST", path: "/sessions/:id/messages", kind: "endpoint" },
 		stop: { method: "POST", path: "/sessions/:id/stop", kind: "endpoint" },
+		grants: { method: "PUT", path: "/sessions/:id/grants", kind: "endpoint" },
 		end: { method: "POST", path: "/sessions/:id/end", kind: "endpoint" },
 	},
 	sessionBuilds: {
