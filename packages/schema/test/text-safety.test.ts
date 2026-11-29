@@ -4,7 +4,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { AccountDisplayName } from "../src/http/accounts.js";
-import { agentsApi } from "../src/http/agents.js";
+import { AgentNameText, agentsApi } from "../src/http/agents.js";
+import { FeishuBotName } from "../src/http/feishu-bots.js";
+import { SecretName } from "../src/http/secrets.js";
 import { TokenName } from "../src/http/tokens.js";
 import {
 	codePointLabel,
@@ -434,5 +436,28 @@ describe("签发 Agent 凭据的名称（agentsApi.issueCredential 的路径参�
 			expect(messageOf(long)).toContain("Agent 的名称不能超过 64 个字符");
 			expect(messageOf(long)).not.toContain(long.slice(0, 20));
 		}
+	});
+});
+
+describe("按名字放进请求路径的名字不能是 . 或 ..（#791）", () => {
+	it("Agent 的名称、飞书机器人名称、密钥名拒掉 . 和 ..，别的带点的名字照常", () => {
+		for (const [what, schema] of [
+			["Agent", AgentNameText],
+			["机器人", FeishuBotName],
+			["密钥", SecretName],
+		] as const) {
+			for (const bad of [".", ".."]) {
+				const result = schema.safeParse(bad);
+				expect(result.success, `${what} ${bad}`).toBe(false);
+				expect(result.error?.issues.map((i) => i.message).join(""), what).toContain(
+					"不能是 . 或 ..",
+				);
+			}
+			for (const ok of ["...", ".a", "a.", "a.b"]) {
+				expect(schema.safeParse(ok).success, `${what} ${ok}`).toBe(true);
+			}
+		}
+		// 机器人名称先去掉首尾空白再判断。
+		expect(FeishuBotName.safeParse(" .. ").success).toBe(false);
 	});
 });

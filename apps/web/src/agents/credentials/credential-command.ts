@@ -1,4 +1,9 @@
-import { AGENT_NAME_MAX_LENGTH, unsafeNameProblem } from "@sfly/schema";
+import {
+	AGENT_NAME_MAX_LENGTH,
+	dotSegmentMessage,
+	isDotSegment,
+	unsafeNameProblem,
+} from "@sfly/schema";
 
 /**
  * 装到测试机上的命令（签发凭据之后的弹窗、「接入 Agent」弹窗、空状态、开始使用共用）：**一行，放在子 shell 里**：
@@ -50,6 +55,7 @@ export function agentNameProblem(name: string): string | undefined {
 	if (name === "") return "填写 Agent 的名称";
 	const unsafe = unsafeNameProblem("Agent 的名称", name);
 	if (unsafe !== undefined) return unsafe;
+	if (isDotSegment(name)) return dotSegmentMessage("Agent 的名称");
 	if (/^\s|\s$/u.test(name)) return NAME_EDGE_WHITESPACE;
 	if ([...name].length > AGENT_NAME_MAX_LENGTH) {
 		return `Agent 的名称不能超过 ${AGENT_NAME_MAX_LENGTH} 个字符`;
