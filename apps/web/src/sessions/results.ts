@@ -35,6 +35,8 @@ export interface ResultRun {
 	runId: string;
 	/** 触发那一刻的场景名。 */
 	scenarioName: string;
+	/** 触发时会话没勾选「联调时可以使用项目密钥」，这次运行不解析 secret 参数（#497；之前的记录没有这个字段，当作 false）。 */
+	secretsWithheld: boolean;
 }
 
 export interface SessionResults {
@@ -82,6 +84,7 @@ export function addResult(results: SessionResults, event: SessionEvent): Session
 				turn: event.turn,
 				runId: event.run_id,
 				scenarioName: event.scenario_name,
+				secretsWithheld: event.secrets_withheld === true,
 			});
 			return runs === results.runs ? results : { ...results, runs };
 		}
