@@ -81,7 +81,7 @@ def plane(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeContr
     monkeypatch.setenv("SFLY_HOME", str(tmp_path / "sfly-home"))
     monkeypatch.setenv("SFLY_SERVER", fake.url)
     monkeypatch.setenv("SFLY_API_TOKEN", PERSONAL)
-    for name in ("SFLY_NICKNAME", "SFLY_CONTROL_PLANE_URL", "SFLY_PROJECT"):
+    for name in ("SFLY_CONTROL_PLANE_URL", "SFLY_PROJECT"):
         monkeypatch.delenv(name, raising=False)
     yield fake
     fake.close()

@@ -46,7 +46,7 @@
 			"id": "bash_cwd_env",
 			"tool": "bash",
 			"args": {
-				"command": "cat new/dir/a.txt; pwd; echo \"agent=$AI_AGENT nick=$SFLY_NICKNAME\"; command -v sfly uv",
+				"command": "cat new/dir/a.txt; pwd; echo \"agent=$AI_AGENT login=$SFLY_LOGIN_NAME\"; command -v sfly uv",
 				"timeout": 30
 			}
 		},

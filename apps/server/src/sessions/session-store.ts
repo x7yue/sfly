@@ -17,7 +17,7 @@ import {
 import { and, asc, desc, eq, gt, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
-import { pendingOperations, projects, sessionEvents, sessions } from "../db/schema.js";
+import { pendingOperations, projects, sessionEvents, sessions, users } from "../db/schema.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { Topics } from "../sse/topics.js";
 import { isUuid } from "../util/uuid.js";
@@ -706,6 +706,21 @@ export class SessionStore {
 			.from(sessions)
 			.where(and(eq(sessions.projectId, project), sql`${sessions.queuedAt} is not null`))
 			.orderBy(asc(sessions.queuedAt), asc(sessions.id));
+	}
+
+	/**
+	 * 会话发起人的登录名（命令环境的 `SFLY_LOGIN_NAME`，#495、#868）。开始了一轮、签发了会话令牌的会话一定有发起人的用户；
+	 * 没有（建于登录之前的会话）是调用方先该拦住的，到这里没有是代码错了。
+	 */
+	async creatorLoginName(row: SessionRow): Promise<string> {
+		const userId = row.createdByUserId;
+		if (userId === null) throw new Error(`会话 ${row.id} 没有发起人的用户`);
+		const [user] = await this.deps.db
+			.select({ loginName: users.loginName })
+			.from(users)
+			.where(eq(users.id, userId));
+		if (!user) throw new Error(`会话 ${row.id} 的发起人 ${userId} 不存在`);
+		return user.loginName;
 	}
 
 	/** 排队的会话排第几（从 1 起，见 {@link queueOrder}）；没有排队时间时为 null。 */

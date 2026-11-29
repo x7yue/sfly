@@ -26,25 +26,25 @@ uv run sfly dev
 
 不打开浏览器也能联调：复制场景、改成开发版本、运行并读结果都是命令。AI 编程助手按节点包目录里的 `sfly-platform` skill 自己做完这些，不用你去浏览器里点；你自己也可以照着做。各命令的用法、输出和退出码见 [用命令行操作平台](platform-cli.md)。
 
-1. 复制一份场景作为**联调副本**，名称写成 `<原名>-联调-<昵称>`，改动都在这份副本上，不影响别人在用的原场景；以后联调沿用这一份。昵称取环境变量 `SFLY_NICKNAME`（平台的工作台上是发起人的显示名），没有时取系统用户名；它只用来给副本起名，命令行的身份只由令牌决定。没有现成的场景可以复制时，用 `sfly scenario create --name <名称> --description <说明> --from <文件>` 新建一个。
+1. 复制一份场景作为**联调副本**，名称写成 `<原名>-联调-<登录名>`，改动都在这份副本上，不影响别人在用的原场景；以后联调沿用这一份。登录名是你登录用的名字（唯一、不会改，`sfly api GET /account/tokens` 输出里的 `user.login_name`）；在平台的工作台上，助手从环境变量 `SFLY_LOGIN_NAME` 取会话发起人的登录名。它只用来给副本起名，命令行的身份只由令牌决定。在平台的工作台上，会话复制出来的副本属于这个会话，助手用 `sfly scenario list --session "$SFLY_SESSION_ID"` 找它，不靠名字；名称已被别的场景用了时，后面加会话 ID 的前 8 位。没有现成的场景可以复制时，用 `sfly scenario create --name <名称> --description <说明> --from <文件>` 新建一个。
 
-   联调副本的场景说明第一行写明用途：「联调 <包名>，由 <昵称> 的 AI 编程助手创建」，搭场景的人在场景列表里看到它，就知道它做什么、能不能删。`scenario copy` 会把原场景的说明一起复制过来，复制后用 `sfly scenario rename <副本> --description …` 改说明：第一行写这句用途，后面接原场景的说明。
+   联调副本的场景说明第一行写明用途：「联调 <包名>，由 <登录名> 的 AI 编程助手创建」，搭场景的人在场景列表里看到它，就知道它做什么、能不能删。`scenario copy` 会把原场景的说明一起复制过来，复制后用 `sfly scenario rename <副本> --description …` 改说明：第一行写这句用途，后面接原场景的说明。
 
    ```text
-   uv run sfly scenario copy 回归 --name 回归-联调-小王
+   uv run sfly scenario copy 回归 --name 回归-联调-wang
    ```
 
 2. 下载副本，在文件的 `document` 里把 `packages` 中这个节点包的版本改成 `"dev"`，把 `default_agent`（以及节点上单独选了的 `agent`）改成本机 Agent，再保存成新的场景版本：
 
    ```text
-   uv run sfly scenario pull 回归-联调-小王 -o 联调.json
+   uv run sfly scenario pull 回归-联调-wang -o 联调.json
    uv run sfly scenario push 联调.json
    ```
 
 3. 运行并等它结束，进度在 stderr，结束后 stdout 是摘要：
 
    ```text
-   uv run sfly run start 回归-联调-小王 --wait
+   uv run sfly run start 回归-联调-wang --wait
    ```
 
 退出码说明结果：0 运行成功；1 运行失败，摘要里写出失败节点的错误和它最后 50 行日志；2 命令本身出错（参数、预检问题、连不上控制面）；3 运行被取消；124 等待超时，运行仍在继续，用 `sfly run wait <运行>` 接着等，不要重新触发。失败后改完代码再运行同一条命令；运行成功后核对节点输出、日志和指标是否符合预期，联调才算完成。

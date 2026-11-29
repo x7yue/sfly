@@ -254,7 +254,7 @@ export class Harness {
 				workdir: this.workdir,
 				ticket: "test-ticket",
 			},
-			env: { SFLY_NICKNAME: "tester", AI_AGENT: "pi" },
+			env: { SFLY_LOGIN_NAME: "tester", AI_AGENT: "pi" },
 			secret_env: {},
 			...overrides,
 		};

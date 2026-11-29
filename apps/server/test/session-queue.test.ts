@@ -993,6 +993,42 @@ describe("停止、插话、结束会话、排队", () => {
 			expect(String((events[2] as { reason: string }).reason)).toContain("没有交给助手服务");
 		});
 
+		it("读发起人登录名（命令环境的 SFLY_LOGIN_NAME）还没回来时结束会话：不发 prompt，这一轮照停止结束（#944：读登录名在「正在结束」的最后一次判断之前）", async () => {
+			stopGrace(5_000);
+			const a = await json<SessionView>(await create("甲", "alice"));
+			const b = await json<SessionView>(await create("乙", "bob"));
+			const store = cp.current.sessions;
+			const real = store.creatorLoginName.bind(store);
+			// 乙变成在做之后，读它的发起人登录名慢：这个窗口里结束乙。
+			let reading = false;
+			const spy = vi.spyOn(store, "creatorLoginName").mockImplementation(async (row) => {
+				if (row.id === b.id) {
+					reading = true;
+					await new Promise((resolve) => setTimeout(resolve, 500));
+				}
+				return real(row);
+			});
+			try {
+				assistant.emit(a.id, 1, turnEnd(1));
+				await eventually(() => expect(reading).toBe(true));
+				expect((await api.post(`/sessions/${b.id}/end`, {}, "bob")).status).toBe(200);
+			} finally {
+				spy.mockRestore();
+			}
+			await cp.current.sessionService.idle();
+			expect(assistant.prompts.map((p) => p.sessionId)).toEqual([a.id]);
+			expect(assistant.log.filter((entry) => entry.endsWith(b.id))).not.toContain(`prompt:${b.id}`);
+			expect(await statusOf(cp, b.id)).toBe("ended");
+			const events = (await detail(b.id)).events;
+			expect(events.map((e) => e.type)).toEqual([
+				"user_message",
+				"turn_started",
+				"turn_end",
+				"session_ended",
+			]);
+			expect(events[2]).toMatchObject({ outcome: "stopped" });
+		});
+
 		it("说话、结束撞上会话被删（新建会话没接住、等结局的那段时间删掉的）：404，不是 500", async () => {
 			const first = await idleSession();
 			const store = cp.current.sessions;
@@ -1238,7 +1274,7 @@ describe("停止、插话、结束会话、排队", () => {
 				expect(second?.body).toMatchObject({
 					turn: 1,
 					text: "乙的事",
-					env: { SFLY_NICKNAME: "bob", AI_AGENT: "pi" },
+					env: { SFLY_LOGIN_NAME: "bob", AI_AGENT: "pi" },
 					session: { title: b.title, created_by: "bob" },
 				});
 				await sse.next("turn_started");
@@ -1728,6 +1764,58 @@ describe("停止、插话、结束会话、排队", () => {
 			} finally {
 				spy.mockRestore();
 			}
+		});
+		it("读发起人登录名（准备交接）出错：这一轮没有开始——留着的插话各写 steer_dropped、写失败的结局（控制面内部出错，不带原文）、会话回到空闲，同项目排队的下一个照常开始，助手服务没收到这一轮的 prompt（#944）", async () => {
+			const a = await json<SessionView>(await create("甲", "alice"));
+			const b = await json<SessionView>(await create("乙", "bob"));
+			const c = await json<SessionView>(await create("丙", "carol"));
+			const store = cp.current.sessions;
+			const real = store.creatorLoginName.bind(store);
+			let reading = false;
+			let fail: () => void = () => {};
+			const failed = new Promise<void>((resolve) => {
+				fail = resolve;
+			});
+			// 只有乙这一轮读登录名出错，而且等插话进来之后才出错（插话这时先留着）。
+			const spy = vi.spyOn(store, "creatorLoginName").mockImplementation(async (row) => {
+				if (row.id !== b.id) return real(row);
+				reading = true;
+				await failed;
+				throw new Error("连接池里的库连接断了：password=xyz");
+			});
+			try {
+				assistant.emit(a.id, 1, turnEnd(1));
+				await eventually(() => expect(reading).toBe(true));
+				expect((await say(b.id, "插话", "bob")).status).toBe(200);
+				fail();
+				await eventually(async () => expect(await statusOf(cp, b.id)).toBe("idle"));
+				// 同项目排队的下一个照常开始（不是因为助手服务的问题，项目不暂停）。
+				await eventually(() =>
+					expect(assistant.prompts.map((p) => p.sessionId)).toEqual([a.id, c.id]),
+				);
+			} finally {
+				spy.mockRestore();
+			}
+			expect(assistant.log.filter((entry) => entry.endsWith(b.id))).toEqual([]);
+			const events = (await detail(b.id)).events;
+			const steer = events.find((e) => e.type === "user_message" && e.steer) as {
+				message_id: string;
+			};
+			const dropped = events.filter((e) => e.type === "notice" && e.kind === "steer_dropped");
+			expect(dropped).toMatchObject([
+				{
+					message_id: steer.message_id,
+					message: expect.stringContaining("这一轮没有交到助手服务手上"),
+				},
+			]);
+			expect(events.at(-1)).toMatchObject({
+				type: "turn_end",
+				turn: 1,
+				outcome: "failed",
+				reason: expect.stringContaining("控制面内部出错"),
+			});
+			expect(JSON.stringify(events)).not.toContain("password=xyz");
+			expect(assistant.abortAttempts).toBe(0);
 		});
 	});
 

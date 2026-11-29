@@ -17,10 +17,16 @@ description: 用 sfly 命令行操作 sfly 平台：联调节点包（在本机 
    完成：本机 Agent 在线，「与控制面一致」是「是」。本机 Agent 叫什么：平台给了说明时（你在平台的工作台上，平台说明里写着工作台上的 sfly Agent 叫什么）以说明为准；没有说明的开发机上，默认是 `dev-<登录名>-<主机>`（装 Agent 时由控制面按登录生成），名字不一定以 `dev-` 开头（用 `--dev --name` 装的可以叫别的），拿不准就问用户。状态写「在线（准备环境中，已 N 分 N 秒）」说明它刚连上、还在准备环境，这期间触发的运行会排队，等状态变成「在线」再继续（`sfly agent list --json` 里 `preparing_since` 为 null）。没有这台 Agent 时：开发机上请用户按开发文档「安装 Agent」的 `--dev` 方式装好，令牌向用户索取；平台的工作台上它是平台部署好的，不在线就停下，把情况告诉用户，不要自己安装。
 2. **加载开发版本**：在节点包目录里 `uv run sfly dev`。
    完成：输出里有 `<包名>@dev`，`sfly agent list` 的「开发包」列里有这个包。
-3. **准备联调副本**：名称是 `<原名>-联调-<昵称>`（昵称取 `$SFLY_NICKNAME`，没设置时取系统用户名；它只用来给副本起名），改动都落在它上面，以后每次联调沿用同一份。先 `uv run sfly scenario list --search <原名>-联调`：
-   - 已有这份副本：沿用。说明第一行不是「联调 <包名>，由 <昵称> 的 AI 编程助手创建」时，照下一条复制之后的做法改：取出现有的 `description` 全文，用 `uv run sfly scenario rename <副本> --description` 把用途写在第一行、原来的说明全文接在后面。
-   - 没有，用户指定了原场景：`uv run sfly scenario copy <原名> --name <原名>-联调-<昵称>`。`copy` 会把原场景的说明一起复制过来，副本的说明讲的是原场景：复制后先 `uv run sfly scenario show <副本> --json`，取 `description` 字段（多行说明要完整取到），再 `uv run sfly scenario rename <副本> --description $'联调 <包名>，由 <昵称> 的 AI 编程助手创建\n<原场景的说明>'`。第一行写用途，`description` 的全文原样接在后面；原场景没有说明就只写第一行。
-   - 没有可复制的场景（节点包第一次联调）：把下面的文档存成文件，`uv run sfly scenario create --name <包名>-联调-<昵称> --description "联调 <包名>，由 <昵称> 的 AI 编程助手创建" --from <文件>`；它已经是开发版本和本机 Agent，直接做第 5 步。
+3. **准备联调副本**：名称是 `<原名>-联调-<登录名>`，改动都落在它上面，以后每次联调沿用同一份。登录名取 `$SFLY_LOGIN_NAME`（平台的工作台上是会话发起人的登录名）；没设置时（自己的开发机）取 `uv run sfly api GET /account/tokens` 输出里的 `user.login_name`。它只用来给副本起名，身份只看令牌。先找已有的副本，**只认名称完全对得上的**：
+   - 在平台的工作台上（设置了 `$SFLY_SESSION_ID`）：`uv run sfly scenario list --session "$SFLY_SESSION_ID"` 列出这个会话建的场景（会话复制、新建的场景属于会话）。名称正好是 `<原名>-联调-<登录名>`，或者是它后面再跟 `-<$SFLY_SESSION_ID 的前 8 个字符>` 的，就是这个会话的联调副本。只是以 `<原名>-联调-` 开头的不算：「回归-联调-支付」的副本「回归-联调-支付-联调-<登录名>」也以「回归-联调-」开头，它是另一个原场景的副本。
+   - 自己的开发机上：`uv run sfly scenario list --search <原名>-联调-<登录名>`，名称正好是它的就是。
+   - 输出最后写着「还有 N 个…没有显示」时，按提示加大 `--limit` 再列一遍，看全了再判断有没有，不要因为没列出来就再复制一份。
+   - 名称对不上、但看起来像这个原场景的旧副本（例如以前按昵称起名的 `<原名>-联调-<昵称>`）：确认不了它是从这个原场景复制来的，就先问用户要不要沿用，不要自己改它。
+
+   然后：
+   - 已有这份副本：沿用。说明第一行不是「联调 <包名>，由 <登录名> 的 AI 编程助手创建」时，照下一条复制之后的做法改：取出现有的 `description` 全文，用 `uv run sfly scenario rename <副本> --description` 把用途写在第一行、原来的说明全文接在后面。
+   - 没有，用户指定了原场景：`uv run sfly scenario copy <原名> --name <副本名>`，副本名是 `<原名>-联调-<登录名>`。在平台的工作台上，先 `uv run sfly scenario list --search <原名>-联调-<登录名>` 看这个名称有没有被别的场景用了（别的会话、或者自己开发机上的副本）：用了就在后面加会话 ID 的前 8 位，`<原名>-联调-<登录名>-<$SFLY_SESSION_ID 的前 8 个字符>`。`copy` 会把原场景的说明一起复制过来，副本的说明讲的是原场景：复制后先 `uv run sfly scenario show <副本> --json`，取 `description` 字段（多行说明要完整取到），再 `uv run sfly scenario rename <副本> --description $'联调 <包名>，由 <登录名> 的 AI 编程助手创建\n<原场景的说明>'`。第一行写用途，`description` 的全文原样接在后面；原场景没有说明就只写第一行。
+   - 没有可复制的场景（节点包第一次联调）：把下面的文档存成文件，`uv run sfly scenario create --name <包名>-联调-<登录名> --description "联调 <包名>，由 <登录名> 的 AI 编程助手创建" --from <文件>`（名称被别的场景用了时同样加会话 ID 的前 8 位）；它已经是开发版本和本机 Agent，直接做第 5 步。
 
    ```json
    {"document": {
@@ -34,7 +40,7 @@ description: 用 sfly 命令行操作 sfly 平台：联调节点包（在本机 
    }}
    ```
 
-   完成：联调副本存在，`uv run sfly scenario show <联调副本>` 列出了要联调的节点，「说明：」第一行是「联调 <包名>，由 <昵称> 的 AI 编程助手创建」。
+   完成：联调副本存在，`uv run sfly scenario show <联调副本>` 列出了要联调的节点，「说明：」第一行是「联调 <包名>，由 <登录名> 的 AI 编程助手创建」。
 4. **读说明，改成开发版本和本机 Agent**（复制来的副本）：先 `uv run sfly scenario show <副本>`，读显示名称、备注和注释框，弄清每一步的意图；要做的改动和它们矛盾时，先问用户。再 `uv run sfly scenario pull <副本> -o <文件>`，在文件的 `document` 里把 `packages["<包名>"]` 改成 `"dev"`，`default_agent` 和节点上单独写了的 `agent` 改成本机 Agent；说明按「给场景留下说明」写。先 `uv run sfly scenario check <文件>`，再 `uv run sfly scenario push --strict <文件>`。要新增节点时，push 之后用 `uv run sfly scenario edit <副本> add …`（见「编辑场景」）。
    完成：check 退出码 0（退出码 4 是这次改动带进来了警告，按警告改完再 check；「改动之前就有的警告」不是这次要改的，不要自己改，要改先问用户），列出的改动就是你要做的；push 输出新版本号。新增和改动的节点都有显示名称。
 5. **运行**：`uv run sfly run start <联调副本> --wait --timeout 90s`，入口参数用 `--param 名=值`；场景有运行预设时（`uv run sfly scenario show <联调副本>` 列出），`--preset 名称` 选用用户维护好的运行预设，预设参数不用再给。进度写在 stderr，运行结束后 stdout 是摘要。`--timeout` 取比你的命令工具的超时更短的值。
