@@ -58,6 +58,12 @@ export interface SseOptions {
 	heartbeatMs?: number;
 	/** 建议浏览器断线后多久重连，默认 3 秒。 */
 	retryMs?: number;
+	/**
+	 * 有身份的流登记之后、调用 `setup`（订阅数据源、补发历史）之前，按库里此刻的状态再核对一次它还能不能开（#499）：
+	 * 访问检查在请求一开始，到流登记之间还有异步的读库（会话、运行），这段时间里的移出、吊销广播找不到这条流。
+	 * 先登记再核对：核对之后的广播能关掉它，核对之前已经提交的修改由核对读到。核对不过或出错都关流，不发任何业务事件。
+	 */
+	verify?: (identity: StreamIdentity) => Promise<boolean>;
 }
 
 /**
@@ -181,14 +187,36 @@ export function registerSse(app: FastifyInstance, options: SseOptions): Sse {
 					: null,
 			);
 			res.on("close", finish);
-			try {
-				cleanup = setup(stream) ?? undefined;
-			} catch (error) {
-				stream.close();
-				throw error;
+			const identity = open.get(stream) ?? null;
+			if (identity === null || options.verify === undefined) {
+				try {
+					cleanup = setup(stream) ?? undefined;
+				} catch (error) {
+					stream.close();
+					throw error;
+				}
+				// setup 期间流可能已经结束（客户端立即断开）。
+				if (closed) cleanup?.();
+				return;
 			}
-			// setup 期间流可能已经结束（客户端立即断开）。
-			if (closed) cleanup?.();
+			options.verify(identity).then(
+				(allowed) => {
+					if (closed) return;
+					if (!allowed) return stream.close();
+					try {
+						cleanup = setup(stream) ?? undefined;
+					} catch (error) {
+						stream.close();
+						request.log.error(error, "事件流的 setup 出错");
+						return;
+					}
+					if (closed) cleanup?.();
+				},
+				(error: unknown) => {
+					request.log.error(error, "打开事件流时核对凭据和成员失败，关掉这条流");
+					stream.close();
+				},
+			);
 		},
 	};
 }

@@ -47,7 +47,7 @@ import type { ProjectSecrets } from "../secrets/project-secrets.js";
 import type { SessionService } from "../sessions/session-service.js";
 import { isLockTimeout, type SessionStore } from "../sessions/session-store.js";
 import { registerSse } from "../sse/sse.js";
-import { watchStreamCredentials } from "../sse/stream-recheck.js";
+import { streamAllowed, watchStreamCredentials } from "../sse/stream-recheck.js";
 import { sanitizeLogArgs, serializeError } from "../util/safe-error.js";
 import { installAccessGuard } from "./access.js";
 import { registerAccountRoutes } from "./account-routes.js";
@@ -293,6 +293,8 @@ export function buildHttpApi({
 		clock,
 		version: publicConfig.version,
 		heartbeatMs: sseHeartbeatMs,
+		// 流登记之后、开始订阅之前再按库核对一次：访问检查到登记之间的移出、吊销也算数（#499）。
+		verify: (identity) => streamAllowed({ store: accessStore, clock }, identity),
 	});
 
 	// 登录被注销、用户被停用、令牌被吊销、被移出项目时，关掉受影响的事件流（ADR 0029「SSE」）。

@@ -5,11 +5,12 @@
 // 把打开着的流用的登录和令牌按凭据去重，一次查询查一批（每种一次），查不到有效记录的，关掉用它们的流。
 // 立即的通知保留，用来马上关；这里兜住其余所有的情形，以后新加的凭据（会话令牌、Agent 凭据）被吊销时也不用各写一套。
 // 有用户、在某个项目里的流还要看用户此刻还能不能读这个项目（是成员或平台管理员，#499）：移出项目的广播够不着直接改库的情形。
-// 公共项目不查：任何凭据都能读它的节点包，不要求是成员。
+// 公共项目也查：不要求是成员的读只有节点包（访问检查的 `publicRead`），事件流里没有节点包的流（契约测试守着），
+// 公共项目里的会话、运行的流和别的项目一样要是成员。
 import { type AccessStore, membershipKey } from "../auth/access-store.js";
 import type { Clock } from "../clock.js";
 import { type ProjectId, PUBLIC_PROJECT } from "../projects/project-id.js";
-import type { Sse } from "./sse.js";
+import type { Sse, StreamIdentity } from "./sse.js";
 
 /** 多久重新检查一次，默认 30 秒：文档里写「最迟这么久之后流被关」，所以不超过 60 秒。 */
 export const DEFAULT_STREAM_RECHECK_MS = 30_000;
@@ -36,7 +37,7 @@ export async function recheckStreams({ sse, store, clock }: StreamRecheckOptions
 	const tokenIds = [...new Set(identities.flatMap((i) => (i.tokenId === null ? [] : [i.tokenId])))];
 	const pairs = new Map<string, { project: ProjectId; userId: string }>();
 	for (const { project, userId } of identities) {
-		if (project !== null && userId !== null && project !== PUBLIC_PROJECT) {
+		if (project !== null && userId !== null) {
 			pairs.set(membershipKey(project, userId), { project, userId });
 		}
 	}
@@ -62,6 +63,35 @@ export async function recheckStreams({ sse, store, clock }: StreamRecheckOptions
 			(member !== undefined && pairs.has(member) && !members.has(member))
 		);
 	});
+}
+
+/**
+ * 一条流此刻还能不能开（刚登记、还没开始订阅时核对一次，`SseOptions.verify`）：和定期检查同一个判断——
+ * 登录和令牌还有效，有用户、在项目里的还能读这个项目。
+ */
+export async function streamAllowed(
+	{ store, clock }: Pick<StreamRecheckOptions, "store" | "clock">,
+	identity: StreamIdentity,
+): Promise<boolean> {
+	const { loginId, tokenId, project, userId } = identity;
+	const member = project !== null && userId !== null ? { project, userId } : undefined;
+	const [live, members] = await Promise.all([
+		loginId === null && tokenId === null
+			? undefined
+			: store.liveCredentials(
+					{
+						loginIds: loginId === null ? [] : [loginId],
+						tokenIds: tokenId === null ? [] : [tokenId],
+					},
+					clock.now(),
+				),
+		member === undefined ? undefined : store.liveMemberships([member]),
+	]);
+	if (loginId !== null && !live?.loginIds.has(loginId)) return false;
+	if (tokenId !== null && !live?.tokenIds.has(tokenId)) return false;
+	return (
+		member === undefined || members?.has(membershipKey(member.project, member.userId)) === true
+	);
 }
 
 /** 开始定期检查；返回停止的函数（控制面关闭时调用）。 */
