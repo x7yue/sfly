@@ -175,6 +175,10 @@ Agent 只跟随控制面的版本（ADR 0014）：升级控制面后，旧 Agent
   原因写在输出里。第一个带自更新的版本没有可比较的旧版本，从它的下一个版本起生效。
 - 本地验证全流程：`pnpm bundle:server && pnpm fetch:previous-agent --simulate && pnpm test:bundle`（用当前打包的 Agent
   加隐藏的版本覆盖参数扮演版本 0.0.0）。
+- `pnpm test:bundle` 的 `bundle-legacy-agent-drain.test.ts`（过渡窗口，#494）：固定用 v0.5.0 的 Agent 和 SDK
+  （`pnpm fetch:legacy-agent`，CI 的 Legacy agent 步骤），不跟着「上一个 Release」走。0.5.0 下载归档不带凭据、SDK 不认识任务凭据，
+  在当前控制面上只靠过渡放行。它以共享令牌连接，任务在装包途中控制面换成另一个版本号（测试的转发代理先扣住归档的下载），
+  验证排空这个任务时装包、上传产物、在任务里下载产物都照常。过渡窗口关上（不带凭据的 Agent 一律拒绝）时连同这个步骤一起删掉。
 
 失败时：先看卡在哪一步——旧 Agent 重连不上或报错、更新状态没有到「等待任务结束」、任务没有成功（例如被当成 `agent_lost`）、
 替换后没有以当前版本握手。这说明当前控制面与已经部署出去的上一个版本的 Agent 不兼容，升级后那些 Agent 会掉线或丢任务：
