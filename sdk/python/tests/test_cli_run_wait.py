@@ -19,7 +19,6 @@ def _wait(state: str = "offline", holders: list[dict[str, Any]] | None = None) -
         "expires_at": "2026-01-01T00:09:55.000Z",
         "slots": None if state == "offline" else 1,
         "holders": holders or [],
-        "other_project_holders": 0,
     }
 
 

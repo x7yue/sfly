@@ -222,12 +222,11 @@ async function versionsInUseProblems(
 	for (const { node, agent } of first.values()) {
 		const version = doc.packages[node.package];
 		if (version === undefined) continue;
-		const inUse = await otherVersionsInUse(db, agent, node.package, version);
+		const inUse = await otherVersionsInUse(db, { project, name: agent }, node.package, version);
 		if (inUse.length === 0) continue;
 		problems.push({
 			code: "package_version_in_use",
 			message: versionInUseMessage(node, version, agent, inUse, {
-				project,
 				now: deps.now(),
 				runLink: deps.runLink,
 			}),

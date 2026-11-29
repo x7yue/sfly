@@ -18,12 +18,7 @@ import { canUpdateNow, UpdateNowButton } from "#/agents/UpdateNowButton";
 import type { FocusByRun } from "#/agents/use-slot-focus";
 import { NodeName } from "#/components/node-name";
 import { Panel } from "#/components/page";
-import {
-	IdleSlots,
-	idleSlotCount,
-	OtherProjectSlots,
-	taskChainLabel,
-} from "#/components/slot-cell";
+import { IdleSlots, idleSlotCount, taskChainLabel } from "#/components/slot-cell";
 import { nodeStatusView, StatusDot, StatusPill } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
 import { attemptLabel, queuedLabel, slotUsageLabel, TERM } from "#/lib/copy";
@@ -105,9 +100,6 @@ export function AgentRack({
 								{agent.running_tasks.map((task) => (
 									<TaskSlot key={task.task_id} task={task} runFocus={runFocus.get(task.run_id)} />
 								))}
-								{agent.other_project_running > 0 && (
-									<OtherProjectSlots count={agent.other_project_running} />
-								)}
 								{accepts && idle > 0 && <IdleSlots count={idle} />}
 							</ul>
 						</div>

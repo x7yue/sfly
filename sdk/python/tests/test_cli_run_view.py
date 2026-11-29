@@ -105,7 +105,6 @@ def _wait(**fields: object) -> dict[str, object]:
         "expires_at": None,
         "slots": None,
         "holders": [],
-        "other_project_holders": 0,
         **fields,
     }
 
@@ -189,20 +188,6 @@ def test_full_slots_name_the_tasks_holding_them_at_most_three() -> None:
         "撮合压测（运行 5e2d1c7a）的 main:soak「浸泡」、撮合压测（运行 5e2d1c7a）的 监控:probe、"
         "撮合压测（运行 5e2d1c7a）的 main:report，还有 2 个"
     )
-
-
-def test_slots_held_by_other_projects_are_only_a_count() -> None:
-    own = _wait(
-        state="slots_full",
-        slots=3,
-        holders=[_holder("soak", display_name="浸泡")],
-        other_project_holders=2,
-    )
-    assert queue_wait_text(own, QUEUED_AT).endswith(
-        "；占着槽位的任务：撮合压测（运行 5e2d1c7a）的 main:soak「浸泡」，另有别的项目的任务 2 个"
-    )
-    only_others = _wait(state="slots_full", slots=2, other_project_holders=2)
-    assert queue_wait_text(only_others, QUEUED_AT).endswith("；占着槽位的任务：别的项目的任务 2 个")
 
 
 def test_waiting_words_are_the_ones_the_console_shows() -> None:
