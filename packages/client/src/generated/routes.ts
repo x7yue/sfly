@@ -1185,6 +1185,12 @@ export interface Api {
 					params?: Record<string, unknown>;
 					/** 运行预设的 ID；不给就是不用预设。 */
 					preset?: string;
+					/**
+					 * 入口参数引用的项目密钥（#503）：参数名 → 密钥名（`/projects/:project/secrets` 里的名字，按场景所在的项目找）。这次运行用密钥
+					 * 的值，运行里只记引用，派发时取当时的值。同一个参数不能同时出现在 `params` 里；运行预设固定了的参数不能引用（`preset_param_locked`）；
+					 * 没有这个密钥 400 `secret_not_found`；会话没勾选「联调时可以使用项目密钥」时 400 `secret_params_withheld`。
+					 */
+					secret_refs?: Record<string, string>;
 				};
 			},
 			RunView

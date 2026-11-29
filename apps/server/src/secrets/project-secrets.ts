@@ -1,14 +1,15 @@
 // 项目密钥（#503，ADR 0029「密钥」）：长期存放的 secret 原值只在这里，按 `seal.ts` 加密存放，附加数据是密钥 ID
-// （一条密钥的密文挪到别的行上解不开）。这里只有设置、替换、删除和列名字：没有读回原值的方法，原值不出这个文件。
+// （一条密钥的密文挪到别的行上解不开）。接口能做的只有设置、替换、删除和列名字；解出原值的只有 {@link ProjectSecrets.values}，
+// 给触发准入（检查引用）和引擎（派发时解析引用）用，它的结果只进运行的加密副本和派发给 Agent 的内容，不进任何接口的响应。
 import { randomUUID } from "node:crypto";
 import { SECRET_VALUE_MAX_BYTES, type SecretView } from "@sfly/schema";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Actor } from "../actor.js";
 import type { Clock } from "../clock.js";
-import type { Db } from "../db/database.js";
+import type { Db, Tx } from "../db/database.js";
 import { projectSecrets } from "../db/vault-schema.js";
 import type { ProjectId } from "../projects/project-id.js";
-import { seal } from "./seal.js";
+import { open, seal } from "./seal.js";
 
 /** 密文的附加数据：这条密钥的 ID。 */
 const aadOf = (id: string) => `project_secret:${id}`;
@@ -92,6 +93,30 @@ export class ProjectSecrets {
 			.select({ id: projectSecrets.id })
 			.from(projectSecrets)
 			.where(and(eq(projectSecrets.projectId, project), eq(projectSecrets.name, name)));
+	}
+
+	/**
+	 * 这几个密钥现在的值（解密之后），按名字；项目里没有的名字不在结果里。在调用方的事务里读（触发准入、派发）。
+	 * 只给触发准入和引擎用：结果不能进任何接口的响应。
+	 */
+	async values(
+		db: Db | Tx,
+		project: ProjectId,
+		names: readonly string[],
+	): Promise<Map<string, unknown>> {
+		if (names.length === 0) return new Map();
+		const rows = await db
+			.select({ id: projectSecrets.id, name: projectSecrets.name, sealed: projectSecrets.sealed })
+			.from(projectSecrets)
+			.where(and(eq(projectSecrets.projectId, project), inArray(projectSecrets.name, [...names])));
+		return new Map(
+			rows.map((row) => [
+				row.name,
+				JSON.parse(
+					open(this.#key, aadOf(row.id), row.sealed, `项目密钥 ${row.name}`).toString("utf8"),
+				) as unknown,
+			]),
+		);
 	}
 
 	/** 删除一个密钥；没有这个密钥时返回 false。 */
