@@ -65,7 +65,8 @@ function main(): void {
 		bus,
 		modelGate: () => model.gate(),
 		// 会话以外用到的工作台客户端（探一下工作台）没有会话可以按值打码：按形状打码、截到上限。
-		connect: (address, agentLog = writeRawLog) => connectAgent(address, { log: agentLog }),
+		connect: (address, ticket, agentLog = writeRawLog) =>
+			connectAgent(address, { ticket, log: agentLog }),
 		log,
 	});
 	const version = (

@@ -124,7 +124,12 @@ export interface AgentOptions {
 	log?: (line: string) => void;
 	/** 建 HTTP/2 连接的选项（测试里换掉建连接的办法，造主机不可达这类连接层的失败）。 */
 	http2?: ClientSessionOptions;
+	/** 调用工作台用的票据（#504，控制面每一轮签的）：每次调用放在 gRPC 元数据 {@link PEER_TICKET_HEADER} 里。 */
+	ticket?: string;
 }
+
+/** 能力端口的票据放在哪个元数据里（和 Agent 的 `peer_auth::TICKET_METADATA` 一致）。 */
+export const PEER_TICKET_HEADER = "sfly-peer-ticket";
 
 export function connectAgent(address: string, options: AgentOptions = {}) {
 	const replySlack = options.replySlackMs ?? REPLY_SLACK_MS;
@@ -142,9 +147,18 @@ export function connectAgent(address: string, options: AgentOptions = {}) {
 		},
 		options.http2,
 	);
+	const ticket = options.ticket;
 	const transport = createGrpcTransport({
 		baseUrl: `http://${address}`,
 		sessionManager: connection,
+		interceptors: ticket
+			? [
+					(next) => (request) => {
+						request.header.set(PEER_TICKET_HEADER, ticket);
+						return next(request);
+					},
+				]
+			: [],
 	});
 	const exec = createClient(AgentExec, transport);
 	const read = createClient(AgentFileRead, transport);
