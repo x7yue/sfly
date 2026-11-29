@@ -559,7 +559,7 @@ describe("按项目找 Agent 和节点包（保存、检查、局部编辑、预
 			await eventually(async () => expect((await api.run(runId)).status).toBe("success"));
 		});
 
-		it("已经在排队的任务：目标 Agent 之后换了项目，它上线派发时任务按配置错误失败，不卡在队里，Agent 没有收到任务", async () => {
+		it("已经在排队的任务：目标 Agent 之后换了项目，它用新项目的凭据上线也收不到这个任务（任务等原项目里的这台，#502）", async () => {
 			await registerOffline("late");
 			const { id } = await scenario(chain("late", [node("a", "logs", "pick")], { logs: "1.0.0" }));
 			const runId = await api.triggerOk(id);
@@ -567,8 +567,8 @@ describe("按项目找 Agent 和节点包（保存、检查、局部编辑、预
 			await moveAgent("late", "alpha");
 
 			const late = await connect({ name: "late" }, "alpha");
-			await failed(runId, "a", "late");
 			await late.expectNoAssign();
+			expect((await api.node(runId, "a")).status).toBe("queued");
 		});
 
 		it("「Agent」类型的输入的值取自前面节点的输出、指向别的项目的 Agent：派发时按配置错误失败，注册信息不下发；指向本项目的 Agent 照常下发", async () => {

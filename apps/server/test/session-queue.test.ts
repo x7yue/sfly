@@ -1,6 +1,7 @@
 // 助手会话的打断、插话和排队（#544 控制面那一半）：停止排队中的会话、在做时说话是插话、结束会话、同一个项目一次只跑一轮
 // 其余排队（按排队的先后轮流开始）、旧的一轮过一会儿才结束时新的一轮不回 409、重启之后接着开始排队的。
 // 真实控制面 + 真实数据库 + 进程内的假助手服务（support/fake-assistant.ts，`strictTurns` 开着时按协议「一轮的状态」回应）。
+
 import { randomUUID } from "node:crypto";
 import type {
 	AssistantEvent,
@@ -11,6 +12,7 @@ import type {
 } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ProjectId } from "../src/projects/project-id.js";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
@@ -1628,18 +1630,20 @@ describe("停止、插话、结束会话、排队", () => {
 					cp,
 					"insert into projects (id, display_name, created_at) values ('proj-b', 'proj-b', now()) on conflict do nothing",
 				);
-				// 项目乙也登记同一台工作台（直接写库：登记接口要求这台 Agent 已经在乙里，而这里是把它在两个项目之间挪来挪去）。
+				// 项目乙有它自己的工作台：用乙签发的 Agent 凭据连上来（Agent 按项目 + 名字认，#502），登记直接写库。
+				const ownWorkbench = "workbench-b";
+				const token = (await cp.current.agentCredentials.issue("proj-b" as ProjectId, ownWorkbench))
+					.token;
+				const workbenchB = await FakeAgent.connect(
+					cp.grpcUrl,
+					{ name: ownWorkbench, token, peer: { port: 7002, publicAddress: "10.0.0.6" } },
+					{ clock: cp.clock },
+				);
 				await database_query(cp, "update projects set workbench_agent = $1 where id = 'proj-b'", [
-					WORKBENCH,
+					ownWorkbench,
 				]);
-				const move = (project: string) =>
-					database_query(cp, "update agents set project_id = $1 where name = $2", [
-						project,
-						WORKBENCH,
-					]);
 				try {
-					// 工作台在哪个项目里，那个项目才能开始一轮（骨架期间）：先在乙项目里建两个会话（x 在做、y 排队），再回默认项目。
-					await move("proj-b");
+					// 先在乙项目里建两个会话（x 在做、y 排队），再在默认项目里建三个。
 					const x = await json<SessionView>(
 						await api.post("/projects/proj-b/sessions", { text: "项目乙：甲" }, "xavier"),
 					);
@@ -1648,7 +1652,6 @@ describe("停止、插话、结束会话、排队", () => {
 						await api.post("/projects/proj-b/sessions", { text: "项目乙：乙" }, "yara"),
 					);
 					tick();
-					await move("default");
 					const a = await json<SessionView>(await create("甲", "alice"));
 					const b = await json<SessionView>(await create("乙", "bob"));
 					const c = await json<SessionView>(await create("丙", "carol"));
@@ -1663,12 +1666,11 @@ describe("停止、插话、结束会话、排队", () => {
 					await cp.current.sessionService.idle();
 					expect(await statusOf(cp, c.id)).toBe("queued");
 					// 乙项目：x 结束，y 照常开始（默认项目的暂停不挡它）。
-					await move("proj-b");
 					assistant.emit(x.id, 1, turnEnd(1));
 					await eventually(async () => expect(await statusOf(cp, y.id)).toBe("running"));
 					expect(await statusOf(cp, c.id)).toBe("queued");
 				} finally {
-					await move("default");
+					await workbenchB.disconnect();
 				}
 			});
 

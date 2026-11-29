@@ -1,8 +1,9 @@
 import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, or } from "drizzle-orm";
+import { type AgentRef, agentKey } from "../agents/agent-ref.js";
 import type { Db } from "../db/database.js";
 import { ON_AGENT, tasks } from "../db/schema.js";
 import type { RunningTaskRef } from "../gateway/agent-gateway.js";
-import { anyTask, type ChainDriver, type Step, type TaskRow } from "./step.js";
+import { anyTask, type ChainDriver, type Step, type TaskRow, taskAgent } from "./step.js";
 
 /**
  * 租约与恢复（#15，docs/SEMANTICS.md §3.3）：
@@ -40,19 +41,19 @@ export async function extendForRecovery(db: Db, grace: Date): Promise<void> {
 	});
 }
 
-/** 每个 Agent 上一次心跳没有上报的任务（`task_id:attempt`）；只在内存里，重连时清空。 */
+/** 每个 Agent（项目 + 名字）上一次心跳没有上报的任务（`task_id:attempt`）；只在内存里，重连时清空。 */
 export class MissedHeartbeats {
 	#missed = new Map<string, Set<string>>();
 
 	/** 记下这次没有上报的任务，返回上一次也没有上报的那些。 */
-	record(agentName: string, missing: string[]): Set<string> {
-		const before = this.#missed.get(agentName) ?? new Set();
-		this.#missed.set(agentName, new Set(missing));
+	record(agent: AgentRef, missing: string[]): Set<string> {
+		const before = this.#missed.get(agentKey(agent)) ?? new Set();
+		this.#missed.set(agentKey(agent), new Set(missing));
 		return new Set(missing.filter((key) => before.has(key)));
 	}
 
-	reset(agentName: string): void {
-		this.#missed.delete(agentName);
+	reset(agent: AgentRef): void {
+		this.#missed.delete(agentKey(agent));
 	}
 }
 
@@ -67,7 +68,7 @@ const keyOf = (t: { id?: string; taskId?: string; attempt: number }) =>
 export async function renewHeld(
 	driver: ChainDriver,
 	step: Step,
-	agentName: string,
+	agent: AgentRef,
 	mine: TaskRow[],
 	held: RunningTaskRef[],
 	options: { lease: Date; missing: string; suspects?: MissedHeartbeats },
@@ -87,7 +88,7 @@ export async function renewHeld(
 	}
 	const missing = mine.filter((t) => !reported.has(keyOf(t)));
 	const lost = options.suspects
-		? options.suspects.record(agentName, missing.map(keyOf))
+		? options.suspects.record(agent, missing.map(keyOf))
 		: new Set(missing.map(keyOf));
 	for (const task of missing) {
 		if (lost.has(keyOf(task))) await agentLost(driver, step, task, options.missing);
@@ -102,7 +103,7 @@ export async function expireTasks(
 	driver: ChainDriver,
 	db: Db,
 	now: Date,
-	isPreparing: (agentName: string) => boolean,
+	isPreparing: (agent: AgentRef) => boolean,
 ): Promise<number> {
 	const expired = (n: Date) =>
 		or(
@@ -119,7 +120,8 @@ export async function expireTasks(
 			.for("update");
 		for (const task of due) {
 			if (task.status === "queued") {
-				const preparing = task.agentName !== null && isPreparing(task.agentName);
+				const agent = taskAgent(task);
+				const preparing = agent !== undefined && isPreparing(agent);
 				await queueTimedOut(driver, step, task, preparing ? "preparing" : "unavailable");
 			} else await agentLost(driver, step, task, "任务租约已过期");
 		}
@@ -138,11 +140,12 @@ export async function agentLost(
 	task: TaskRow,
 	reason: string,
 ): Promise<void> {
-	if (task.agentName) {
+	const agent = taskAgent(task);
+	if (agent) {
 		// 槽位释放了：Agent 在线时可以派发它的其他排队任务。
-		step.touchedAgents.add(task.agentName);
+		step.touchedAgents.add(agent);
 		step.cancels.push({
-			agentName: task.agentName,
+			agent,
 			taskId: task.id,
 			attempt: task.attempt,
 			force: true,

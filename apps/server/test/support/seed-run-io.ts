@@ -118,8 +118,8 @@ export async function seedRunIo(
 				const id = randomUUID();
 				taskIds[node.id]?.push(id);
 				await client.query(
-					`insert into tasks (id, run_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at, ended_at, inputs, outputs)
-					values ($1, $2, $3, $4, $5, 'agent-a', 'success', $6, $6, $6, $7::jsonb, $8::jsonb)`,
+					`insert into tasks (id, run_id, project_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at, ended_at, inputs, outputs)
+					values ($1, $2, (select project_id from runs where id = $2), $3, $4, $5, 'agent-a', 'success', $6, $6, $6, $7::jsonb, $8::jsonb)`,
 					[
 						id,
 						run,
