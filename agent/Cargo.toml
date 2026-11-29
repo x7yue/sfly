@@ -11,8 +11,11 @@ workspace = true
 
 [dependencies]
 anyhow = "1"
+base64 = "0.22"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["derive", "env"] }
+# 校验能力端口的票据（#504，peer_auth.rs）：Ed25519 验签。
+ed25519-dalek = "2"
 pep440_rs = "0.7.3"
 prost = "0.14"
 reqwest = { version = "0.13", default-features = false, features = ["stream"] }

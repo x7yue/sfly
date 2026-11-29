@@ -8,12 +8,14 @@ import {
 	type ReadinessProblem,
 	type SessionErrorCode,
 	type SessionEventBody,
+	type SessionGrants,
 	type SessionView,
 } from "@sfly/schema";
 import { eq } from "drizzle-orm";
 import type { Actor } from "../actor.js";
 import { agentEndpoint } from "../agents/agent-endpoint.js";
 import type { AgentHub } from "../agents/agent-hub.js";
+import { type PeerTickets, sessionTicket } from "../agents/peer-tickets.js";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
 import { agents } from "../db/schema.js";
@@ -27,6 +29,7 @@ import {
 import type { AssistantSetup } from "./assistant-config.js";
 import { commandEnv } from "./command-env.js";
 import { effectiveTurn, type SessionRow, type SessionStore } from "./session-store.js";
+import { SESSION_TOKEN_TTL_MS } from "./session-tokens.js";
 import { capabilityAddress, type WorkbenchExposure } from "./workbench-exposure.js";
 
 /** 请求没有成功的原因：状态码、错误码（`SessionErrorCode`）和给人看的一句话。 */
@@ -172,6 +175,8 @@ export interface SessionServiceDeps {
 	db: Db;
 	hub: AgentHub;
 	clock: Clock;
+	/** 给每一轮签调用工作台用的票据（#504）。 */
+	peerTickets: Pick<PeerTickets, "sign">;
 	setup: AssistantSetup;
 	/** 助手配置好了才有。 */
 	client: AssistantClient | undefined;
@@ -200,7 +205,7 @@ export interface SessionServiceDeps {
 	log?: (message: string, error?: unknown) => void;
 }
 
-type WorkbenchTarget = PromptCommandBody["workbench"];
+type WorkbenchTarget = Omit<PromptCommandBody["workbench"], "ticket">;
 
 /** 一轮的 `prompt` 还没有得到 202 时，这一轮留着的插话（按说的先后）。 */
 interface HandOver {
@@ -490,11 +495,14 @@ export class SessionService {
 	 * 新建会话：第一句话作为第一轮。建会话、写 `user_message`、写 `turn_started` 在一个事务里
 	 * （{@link SessionStore.createWithTurn}），再把这一轮交给助手服务。项目里有别的会话在做（或在排队）时，这个会话排队
 	 * （`queued`）：这句话照常写 `user_message`，不交给助手服务，轮到它时才交（{@link SessionService.#promote}）。
+	 * `grants` 是会话的勾选（#495，路由已经去重、核对过范围），和建会话在同一个事务里写；勾选的东西不在项目里时抛
+	 * `GrantTargetsNotFoundError`（./session-grants.ts），什么都不建。
 	 */
 	async create(
 		project: ProjectId,
 		actor: Actor,
 		text: string,
+		grants?: SessionGrants,
 		useProjectSecrets = false,
 	): Promise<Outcome<SessionRow>> {
 		const { sessions } = this.deps;
@@ -511,6 +519,7 @@ export class SessionService {
 				title: titleOf(text),
 				createdBy: actor.name,
 				createdByUserId: actor.userId,
+				grants,
 				useProjectSecrets,
 			},
 			userMessage(messageId, actor, text),
@@ -883,7 +892,16 @@ export class SessionService {
 				message_id: message.messageId,
 				text: message.text,
 				session: { title: session.title, created_by: session.createdBy },
-				workbench: ready.target,
+				workbench: {
+					...ready.target,
+					ticket: sessionTicket(
+						this.deps.peerTickets,
+						session,
+						ready.target.name,
+						SESSION_TOKEN_TTL_MS,
+						this.deps.clock.now(),
+					),
+				},
 				...commandEnv(message.actor, session.id, message.token),
 			});
 		} catch (error) {

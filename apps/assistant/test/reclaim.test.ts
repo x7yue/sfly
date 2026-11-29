@@ -411,7 +411,12 @@ describe("恢复", () => {
 			message_id: crypto.randomUUID(),
 			text: "x",
 			session: { title: "t", created_by: "u" },
-			workbench: { name: "w", address: h.workbench.address, workdir: h.workdir },
+			workbench: {
+				name: "w",
+				address: h.workbench.address,
+				workdir: h.workdir,
+				ticket: "test-ticket",
+			},
 			env: {},
 			secret_env: {},
 		});

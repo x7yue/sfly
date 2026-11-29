@@ -630,6 +630,7 @@ impl AgentGateway for Gateway {
                             agent_binary_url,
                             agent_binary_sha256,
                             package_index_url,
+                            ..Default::default()
                         }))
                     }
                     Some(agent_message::Body::Result(r))

@@ -7,11 +7,13 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tokio_stream::Stream;
+use tonic::metadata::MetadataValue;
 use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Status};
 
 use super::{CallError, ErrorKind};
 use crate::capabilities::Capability;
+use crate::peer_auth::TICKET_METADATA;
 use crate::proto::agent_peer_client::AgentPeerClient;
 use crate::proto::{DescribeRequest, DescribeResponse, ReferencedAgent};
 
@@ -39,7 +41,7 @@ macro_rules! on_target {
                 .await
                 .map(::tonic::Response::into_inner),
             $crate::calls::Target::Remote(remote) => $client::new(remote.channel())
-                .$method(::tonic::Request::new($request))
+                .$method(remote.request($request))
                 .await
                 .map(::tonic::Response::into_inner),
         }
@@ -51,7 +53,7 @@ macro_rules! on_target {
                 .await
                 .map(::tonic::Response::into_inner),
             $crate::calls::Target::Remote(remote) => $client::new(remote.channel())
-                .$method(::tonic::Request::new($request))
+                .$method(remote.request($request))
                 .await
                 .map(|response| Box::pin(response.into_inner()) as $crate::calls::BoxStream<_>),
         }
@@ -75,6 +77,8 @@ pub struct Remote {
     pub address: String,
     pub port: u16,
     channel: Channel,
+    /// 这次任务尝试调用它用的票据（#504，控制面随任务下发）；旧版本控制面不带时为空。
+    ticket: String,
 }
 
 /// 另一台 Agent 的地址和端口：到它的连接和它的 Describe 结果按这个复用。
@@ -84,6 +88,15 @@ impl Remote {
     /// 到它的 gRPC 连接（按需建立、断开后自动重连）。
     pub fn channel(&self) -> Channel {
         self.channel.clone()
+    }
+
+    /// 发给它的一次请求：带上票据（gRPC 元数据 [`TICKET_METADATA`]）。
+    pub fn request<T>(&self, message: T) -> tonic::Request<T> {
+        let mut request = tonic::Request::new(message);
+        if let Ok(value) = MetadataValue::try_from(self.ticket.as_str()) {
+            request.metadata_mut().insert(TICKET_METADATA, value);
+        }
+        request
     }
 
     fn address(&self) -> PeerAddress {
@@ -265,6 +278,7 @@ pub(super) fn resolve(
         address: peer.address.clone(),
         port,
         channel,
+        ticket: peer.ticket.clone(),
     }))
 }
 
@@ -313,7 +327,7 @@ impl Peers {
             Some(described) => described,
             None => {
                 let mut client = AgentPeerClient::new(remote.channel());
-                let call = client.describe(DescribeRequest {});
+                let call = client.describe(remote.request(DescribeRequest {}));
                 let response = match timeout {
                     Some(limit) => tokio::time::timeout(limit, call).await.map_err(|_| {
                         CallError::new(
@@ -377,6 +391,7 @@ mod tests {
             address: "127.0.0.1".into(),
             port: 1,
             unavailable_reason: String::new(),
+            ticket: String::new(),
         };
         resolve("b", "a", &[peer], &Peers::default()).unwrap_or_else(|e| panic!("{e:?}"))
     }

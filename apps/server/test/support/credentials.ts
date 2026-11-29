@@ -237,6 +237,15 @@ export class TestAccounts {
 		return sessionId;
 	}
 
+	/** 把场景勾选给会话（`session_scenarios`，#495）：会话令牌只能改它建的和勾选了的场景。项目取场景的项目。 */
+	async grantScenario(sessionId: string, scenarioId: string): Promise<void> {
+		await this.#pool.query(
+			`insert into session_scenarios (session_id, project_id, orchestration_id)
+			select $1, project_id, id from orchestrations where id = $2`,
+			[sessionId, scenarioId],
+		);
+	}
+
 	/** 一个已有会话的会话令牌（`api_tokens.session_id` 外键到 `sessions`）。 */
 	sessionTokenIn(
 		sessionId: string,

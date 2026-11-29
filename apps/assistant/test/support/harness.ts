@@ -142,8 +142,8 @@ export class Harness {
 			hostEnv,
 			bus,
 			...(options.noModelGate ? {} : { modelGate: () => modelHealth.gate() }),
-			connect: (address, log) => {
-				const connected = connectAgent(address, { ...options.agentDeadlines, log });
+			connect: (address, ticket, log) => {
+				const connected = connectAgent(address, { ...options.agentDeadlines, ticket, log });
 				const client = options.wrapAgent ? options.wrapAgent(connected) : connected;
 				counts.opened += 1;
 				return {
@@ -248,7 +248,12 @@ export class Harness {
 			message_id: crypto.randomUUID(),
 			text: "你好",
 			session: { title: "测试", created_by: "tester" },
-			workbench: { name: "fake-workbench", address: this.workbench.address, workdir: this.workdir },
+			workbench: {
+				name: "fake-workbench",
+				address: this.workbench.address,
+				workdir: this.workdir,
+				ticket: "test-ticket",
+			},
 			env: { SFLY_NICKNAME: "tester", AI_AGENT: "pi" },
 			secret_env: {},
 			...overrides,

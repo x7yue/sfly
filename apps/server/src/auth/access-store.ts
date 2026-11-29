@@ -16,6 +16,7 @@ import {
 	projectMembers,
 	projects,
 	runs,
+	sessionScenarios,
 	sessions,
 	tasks,
 	users,
@@ -116,8 +117,16 @@ export interface AccessStore {
 	/** 用户在项目里的角色；不是成员时为 undefined。 */
 	role(project: ProjectId, userId: string): Promise<ProjectRole | undefined>;
 	projectExists(project: ProjectId): Promise<boolean>;
-	/** 场景、运行、任务所在的项目；不存在时为 undefined（任务经它所属的运行）。 */
-	projectOfScenario(id: string): Promise<ProjectId | undefined>;
+	/**
+	 * 场景所在的项目和建它的会话（`orchestrations.session_id`，不是会话建的为 null，#495）：一次读出（访问检查得出项目和核对
+	 * 「会话能不能写这个场景」是同一行）。`grantedTo` 是会话 ID 时同一条查询里一起读出这个会话有没有勾选它（`session_scenarios`），
+	 * 为 null 时不读勾选、`granted` 是 false（只有会话令牌的写才要它）。场景不存在为 undefined。
+	 */
+	scenarioOwner(
+		id: string,
+		grantedTo: string | null,
+	): Promise<{ projectId: ProjectId; sessionId: string | null; granted: boolean } | undefined>;
+	/** 运行、任务所在的项目；不存在时为 undefined（任务经它所属的运行）。 */
 	projectOfRun(id: string): Promise<ProjectId | undefined>;
 	projectOfTask(id: string): Promise<ProjectId | undefined>;
 	/** 会话所在的项目；不存在时为 undefined。 */
@@ -327,13 +336,36 @@ export class DbAccessStore implements AccessStore {
 
 	// 下面按 ID 查的几个方法自己也先判断格式（调用方已经判断过一次）：PostgreSQL 对不是 UUID 的字符串报错，
 	// 一处漏判就是 500，所以不指望每个调用方都记得。
-	async projectOfScenario(id: string): Promise<ProjectId | undefined> {
+	async scenarioOwner(
+		id: string,
+		grantedTo: string | null,
+	): Promise<{ projectId: ProjectId; sessionId: string | null; granted: boolean } | undefined> {
 		if (!isUuid(id)) return undefined;
+		if (grantedTo === null || !isUuid(grantedTo)) {
+			const [row] = await this.db
+				.select({ projectId: orchestrations.projectId, sessionId: orchestrations.sessionId })
+				.from(orchestrations)
+				.where(eq(orchestrations.id, id));
+			return row && { ...row, granted: false };
+		}
 		const [row] = await this.db
-			.select({ projectId: orchestrations.projectId })
+			.select({
+				projectId: orchestrations.projectId,
+				sessionId: orchestrations.sessionId,
+				grant: sessionScenarios.sessionId,
+			})
 			.from(orchestrations)
+			.leftJoin(
+				sessionScenarios,
+				and(
+					eq(sessionScenarios.orchestrationId, orchestrations.id),
+					eq(sessionScenarios.sessionId, grantedTo),
+				),
+			)
 			.where(eq(orchestrations.id, id));
-		return row?.projectId;
+		return (
+			row && { projectId: row.projectId, sessionId: row.sessionId, granted: row.grant !== null }
+		);
 	}
 
 	async projectOfRun(id: string): Promise<ProjectId | undefined> {

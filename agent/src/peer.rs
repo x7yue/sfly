@@ -10,9 +10,11 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use tokio::net::TcpListener;
 use tokio_stream::wrappers::TcpListenerStream;
+use tonic::service::InterceptorLayer;
 use tonic::{Request, Response, Status};
 
 use crate::capabilities;
+use crate::peer_auth::TICKET_METADATA;
 use crate::proto;
 use crate::proto::agent_peer_server::{AgentPeer, AgentPeerServer};
 
@@ -44,12 +46,14 @@ pub async fn serve(
         Err(error) => return endpoint(port, listen_error(port, &error)),
     };
     eprintln!("listening for other agents on port {port}");
+    let check = ticket_check(host.clone());
     tokio::spawn(async move {
         let result = tonic::transport::Server::builder()
             // 定期探测调用方还在不在：两台机器之间的网络断了（连接没有正常关闭）时，最迟这么久之后放弃
             // 进行中的调用（例如结束正在执行的命令，[`capabilities::exec`]）。
             .http2_keepalive_interval(Some(KEEPALIVE_INTERVAL))
             .http2_keepalive_timeout(Some(KEEPALIVE_TIMEOUT))
+            .layer(InterceptorLayer::new(check))
             .add_routes(routes(host))
             .serve_with_incoming(TcpListenerStream::new(listener))
             .await;
@@ -58,6 +62,23 @@ pub async fn serve(
         }
     });
     endpoint(port, String::new())
+}
+
+/// 端口上每次调用的票据检查（#504，[`crate::peer_auth`]）：现在只记下没过的原因，照常放行；
+/// 调用方都带上票据之后改成拒绝。
+fn ticket_check(
+    host: capabilities::Host,
+) -> impl FnMut(Request<()>) -> Result<Request<()>, Status> + Clone {
+    move |request: Request<()>| {
+        let ticket = request
+            .metadata()
+            .get(TICKET_METADATA)
+            .and_then(|value| value.to_str().ok());
+        if let Err(reason) = host.trust.check(ticket, &host.name) {
+            eprintln!("capability call without a valid ticket (allowed for now): {reason}");
+        }
+        Ok(request)
+    }
 }
 
 /// 每隔多久探测一次连过来的 Agent（HTTP/2 PING）。

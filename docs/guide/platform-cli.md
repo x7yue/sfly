@@ -17,8 +17,8 @@ uv run sfly api --list runs
 
 | 命令 | 作用 |
 |---|---|
-| `sfly scenario list [--search 文字] [--agent Agent]` | 列出没有归档的场景：名称、id、最新版本号、默认 Agent；`--search` 按名称、说明或引用的 Agent 搜索 |
-| `sfly scenario show <场景>` | 场景最新版本的入口参数（含参数说明）、主链和子流程上的节点（显示名称、节点类型、锁定的节点包版本、Agent、生效的超时和它从哪来，节点表下面是这条链的备注）、默认 Agent、场景的运行预设（名称、说明、是否可用、预设参数和值，secret 参数的值打码，什么是 secret 参数见 [运行场景](run-scenario.md) 的「运行抽屉」），最后是注释框（标题、成员、备注）；`--json` 里包节点还带 `inputs`、异步任务节点带 `params`（原样） |
+| `sfly scenario list [--search 文字] [--agent Agent] [--session 会话 ID]` | 列出没有归档的场景：名称、id、最新版本号、默认 Agent；`--search` 按名称、说明或引用的 Agent 搜索；`--session` 只列这个会话建的场景（会话令牌新建或复制出来的，例如它的联调副本），在工作台上（助手的会话里）写 `--session "$SFLY_SESSION_ID"` 就是这个会话自己建的 |
+| `sfly scenario show <场景>` | 最新版本是谁保存的（经会话保存的在作者后面写 `经 会话「<标题>」（<会话 ID>）`）、正在改它的会话（没有结束、能写这个场景的会话：场景是它建的或在它的勾选里，最近活动在前，写成 `正在改它的会话：「<标题>」（<会话 ID>）、…`，没有时不写这一行），场景最新版本的入口参数（含参数说明）、主链和子流程上的节点（显示名称、节点类型、锁定的节点包版本、Agent、生效的超时和它从哪来，节点表下面是这条链的备注）、默认 Agent、场景的运行预设（名称、说明、是否可用、预设参数和值，secret 参数的值打码，什么是 secret 参数见 [运行场景](run-scenario.md) 的「运行抽屉」），最后是注释框（标题、成员、备注）；`--json` 里包节点还带 `inputs`、异步任务节点带 `params`（原样），正在改它的会话在 `editing_sessions`、经会话保存的最新版本在 `version.session`（都是 `{id, title}`，没有时不出现这个字段） |
 | `sfly scenario versions <场景>` | 场景版本：版本号、作者、保存时间，经 AI 编程助手保存的写「经 …」 |
 | `sfly scenario pull <场景> [-o 文件] [--version N]` | 把最新版本（或第 N 版）下载成 JSON 文件，改完用 `push` 保存；secret 参数的默认值在文件里是占位符 `******` |
 | `sfly scenario edit <场景> <操作> [--dry-run]` / `sfly scenario edit <场景> --file <文件>` | 局部编辑：加节点（`add 包/节点 [--after 节点]`）、删节点（`remove`）、连线（`connect`）、断开（`disconnect`）、改节点的字段（`set`），存成一个新版本；`--dry-run` 只检查 |
@@ -40,6 +40,7 @@ uv run sfly api --list runs
 | `sfly agent list` | 每台 Agent 是否在线（刚连上、还在准备环境的写「在线（准备环境中，已 2 分 10 秒）」，这期间任务排队等它）、版本是否与控制面一致、运行中的任务数、对外地址、用 `sfly dev` 加载的开发包；`--json` 里的 `preparing_since` 是开始准备环境的时间，准备好或离线时为 null |
 | `sfly agent credentials issue <名称> [--token-only]` / `list <名称>` / `revoke <名称> <凭据 id>` | 给一台 Agent 签发、列出、吊销 Agent 凭据（`sfly_agt_` 开头，只对这个名字有效；要管理员，项目的「管理」范围）。签发的原值只显示这一次：文本输出里单独一行，`--token-only` 只往 stdout 写原值一行（给管道用，交给远程机器上的 `read`，不经过命令行参数和 shell 历史），`--json` 带 `token`；`list` 只有前缀、状态和最后使用时间，没有原值；吊销立即生效，用它连着的连接断开。安装和轮换见 [安装 Agent](install-agent.md) 的「Agent 凭据」 |
 | `sfly agent register-dev [--host 主机名] [--env]` / `sfly agent revoke-dev <名称>` | 在开发机上注册、吊销**我的开发 Agent**：名字由控制面按你的登录生成（`dev-<登录名>-<主机>`），请求里不能给名字，凭据记在你名下；没有登录凭据（没有 `SFLY_API_TOKEN`、没有 `sfly login`）退出码是 5，不发请求；同一个人用同一个主机名只能注册一次，名字被占用时退出码是 6，换 `--host`（经 `install.sh` 是 `--dev-host`），名字是你自己以前注册的先 `sfly agent revoke-dev`。`--env` 往 stdout 写 `SFLY_AGENT_NAME=…`、`SFLY_TOKEN=…` 两行（`install.sh --dev` 用它）。装开发机直接用 `install.sh --dev`，它替你调用这条命令 |
+| `sfly secret list` / `sfly secret set <名字> [--from-file 文件] [--json-value]` / `sfly secret delete <名字>` | 项目密钥（加密存放在控制面上，要管理员，项目的「管理」范围；设置和删除只认人的凭据）：`list` 只有名字和设置的时间、人，没有值；`set` 新建或整个替换，值从标准输入读（末尾的一个换行去掉；终端里不回显地读一行），或 `--from-file` 读文件，不能写在命令行参数里；`--json-value` 把读到的内容按 JSON 解析（数字、对象这类 secret 参数用）。没有任何命令和接口能读回原值 |
 | `sfly package list` / `sfly package show <包>[@版本] [--agent Agent]` | 节点包和它们的版本；一个版本里每个节点类型的标题、声明了默认超时的写出默认超时、输入（类型、默认值、是否必填）和输出。`<包>@dev` 看用 `sfly dev` 加载在 Agent 上的开发版本的节点定义（它不在已发布的节点包列表里）；只算在线的 Agent（和触发运行时的检查一致，离线的 Agent 上次上报的定义不算）；同一个开发包加载在不止一台在线的 Agent 上时用 `--agent` 指定看哪一台的，没有加载在任何在线的 Agent 上时报错并提示 `sfly dev` |
 | `sfly api <METHOD> <路径> [--query 名=值]… [--body JSON 或 @文件]` / `sfly api --list` / `sfly api --describe <METHOD> <路径>` | 直接调用上面没有覆盖的接口；`--list` 列出全部接口；`--describe` 说明一个接口：它做什么、会不会改东西、请求和响应的字段 |
 | `sfly login [--server 地址] [--login-name 登录名] [--password-stdin] [--name 令牌名称] [--scope 范围]… [--expires-in-days 天数]` | 登录：问控制面地址、登录名和密码（终端里不回显；脚本里用 `--password-stdin` 从标准输入读一行，密码不能写在命令行参数里），换一个个人令牌，存进 `$SFLY_HOME/credentials.json`（权限 0600）；之后平台命令都带着它。令牌的原值不打印；这台控制面已经存过令牌时，先换到新的、存好，再吊销旧的（密码输错时原来的登录不受影响） |

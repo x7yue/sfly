@@ -772,6 +772,8 @@ describe("场景版本里 secret 参数的默认值", () => {
 			"POST /projects/:project/dev-agents":
 				"注册开发 Agent：名字由控制面生成，凭据另见 agent-credentials-http.test.ts",
 			"DELETE /projects/:project/dev-agents/:name": "同上",
+			"PUT /sessions/:id/grants":
+				"改会话的勾选：请求体只有场景 ID、Agent 和机器人的名字，响应里的场景只带名字，不带场景文档和参数，另见 session-grants.test.ts",
 			"PUT /projects/:project/workbench":
 				"登记项目的工作台：请求体只有 Agent 的名字，不带场景和参数，另见 project-workbench-http.test.ts",
 			"PUT /tasks/:id/artifacts/*": "上传产物的字节，不带场景和参数",
@@ -797,6 +799,11 @@ describe("场景版本里 secret 参数的默认值", () => {
 			"DELETE /account/tokens/:id": "同上",
 			"POST /projects/:project/tokens": "同上",
 			"DELETE /projects/:project/tokens/:id": "同上",
+			// 项目密钥（#503）：和场景的默认值无关；设置的值不出现在任何响应里另有专门的测试（project-secrets.test.ts，
+			// read-only-routes.test.ts 遍历全部只读接口）。
+			"PUT /projects/:project/secrets/:name":
+				"项目密钥，值不出现在响应里另见 project-secrets.test.ts",
+			"DELETE /projects/:project/secrets/:name": "同上",
 		};
 		/** 一个请求（方法 + 路径）对上契约里的哪个接口（路径模板）。 */
 		const templateOf = (method: string, path: string): string | undefined => {

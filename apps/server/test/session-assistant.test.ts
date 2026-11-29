@@ -187,9 +187,23 @@ describe("助手服务接上了：建会话、发话、停止、收回事件", (
 			turn: 1,
 			text: "  给 http_check\n加一个超时参数  ",
 			session: { title: view.title, created_by: "alice" },
-			workbench: { name: WORKBENCH, address: "10.0.0.5:7001", workdir: "/work" },
+			workbench: {
+				name: WORKBENCH,
+				address: "10.0.0.5:7001",
+				workdir: "/work",
+				ticket: expect.any(String),
+			},
 			env: { SFLY_NICKNAME: "alice", AI_AGENT: "pi" },
 			secret_env: {},
+		});
+		// 这一轮调用工作台用的票据（#504）：签给这个项目的工作台、这个会话（签名在 peer-tickets.test.ts 里验）。
+		const ticket = (prompt?.body as { workbench: { ticket: string } }).workbench.ticket;
+		expect(
+			JSON.parse(Buffer.from(ticket.split(".")[1] ?? "", "base64url").toString()),
+		).toMatchObject({
+			aud: WORKBENCH,
+			sub: `session:${view.id}`,
+			prj: "default",
 		});
 
 		const detail = await json<SessionDetailResponse>(await api.get(`/sessions/${view.id}`));

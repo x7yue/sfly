@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 from aeval import docker as d
-from aeval import e2e
+from aeval import e2e, tasks
 from aeval.cli import _stack
 from aeval.e2e import check_sequence, sse_events
 from aeval.env import ADMIN_LOGIN, ASSISTANT_MODEL_LABEL, DEV_AGENT, Stack
@@ -489,6 +489,7 @@ class FakeControlPlane:
         create_error: str | None = None,
     ) -> None:
         self.calls: list[tuple[str, str]] = []
+        self.bodies: list[Any] = []
         self.persisted = persisted
         self.create_error = create_error
         monkeypatch.setattr(e2e, "_request", self.request)
@@ -497,6 +498,7 @@ class FakeControlPlane:
 
     def request(self, stack: Stack, method: str, path: str, body: Any = None) -> Any:
         self.calls.append((method, path))
+        self.bodies.append(body)
         if path == "/projects/default/sessions":
             if self.create_error:
                 raise e2e.ControlPlaneError(self.create_error)
@@ -528,6 +530,37 @@ def test_e2e_passes_only_with_the_right_sequence_and_a_full_score(
     assert record["problems"] == [] and record["session"] == "s1"
     assert json.loads((out / "persisted.json").read_text()) == GOOD
     assert len((out / "events.jsonl").read_text().splitlines()) == len(GOOD)
+
+
+def test_e2e_creates_the_session_with_the_task_grants(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """题目要改事先建好的场景时，建会话带上勾选（#495）；没有要勾的不带 grants。"""
+    control = FakeControlPlane(monkeypatch, (GOOD, None), GOOD)
+    task = FakeTask()
+    monkeypatch.setattr(task, "session_grants", lambda stack: {"scenarios": ["sc-1"]})
+    code, record, _ = _run(tmp_path, task)
+    assert code == 0, record["problems"]
+    assert control.bodies[0]["grants"] == {"scenarios": ["sc-1"]}
+
+    control = FakeControlPlane(monkeypatch, (GOOD, None), GOOD)
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    _run(plain, FakeTask())
+    assert "grants" not in control.bodies[0]
+
+
+def test_task_session_grants_look_up_the_scenarios_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tasks, "scenario_id", lambda stack, name: f"id-of-{name}")
+
+    class Granting(FakeTask):
+        granted_scenarios = ("demo 巡检",)
+
+    stack = Stack(slot=9, assistant=True, assistant_secret=SECRET)
+    assert Granting().session_grants(stack) == {"scenarios": ["id-of-demo 巡检"]}
+    assert FakeTask().session_grants(stack) == {}
 
 
 def test_e2e_reads_every_page_of_the_persisted_events(

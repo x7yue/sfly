@@ -8,6 +8,8 @@ import { readFileSync } from "node:fs";
 export interface TurnConfig {
 	/** 工作台 Agent 的能力端口：`主机:端口`。 */
 	address: string;
+	/** 这一轮调用工作台用的票据（#504）：扩展每次调用都带上。 */
+	ticket: string;
 	/** 工作区在工作台上的路径：工具在这里解析相对路径；pi 在助手容器里同一个路径下运行（两边路径相同）。 */
 	workdir: string;
 	/** 命令要加的环境变量（普通的和 secret 的合在一起）。 */

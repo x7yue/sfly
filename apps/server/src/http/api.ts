@@ -42,6 +42,7 @@ import type { PublicConfig } from "../public-config.js";
 import type { Retention } from "../retention/retention.js";
 import type { Preflight } from "../runs/preflight.js";
 import type { SdkWheel } from "../sdk/sdk-wheels.js";
+import type { ProjectSecrets } from "../secrets/project-secrets.js";
 import type { SessionService } from "../sessions/session-service.js";
 import { isLockTimeout, type SessionStore } from "../sessions/session-store.js";
 import { registerSse } from "../sse/sse.js";
@@ -72,6 +73,7 @@ import { registerRunListRoutes } from "./run-list-routes.js";
 import { registerRunRoutes } from "./run-routes.js";
 import { registerRunSummaryRoutes } from "./run-summary-routes.js";
 import { registerSdkRoutes } from "./sdk-routes.js";
+import { registerSecretRoutes } from "./secret-routes.js";
 import { registerSessionBuildRoutes } from "./session-build-routes.js";
 import { registerSessionRoutes } from "./session-routes.js";
 import { registerTokenRoutes } from "./token-routes.js";
@@ -114,6 +116,8 @@ export interface HttpApiDeps {
 	/** 飞书机器人与向飞书发请求的客户端（src/feishu/，ADR 0020）。 */
 	feishuBots: FeishuBots;
 	feishu: FeishuClient;
+	/** 项目密钥（src/secrets/project-secrets.ts，#503）。 */
+	projectSecrets: ProjectSecrets;
 	/** 前端构建产物（src/http/web-app.ts）；不设置时不提供页面。 */
 	webApp?: WebApp;
 	/** 允许跨域调用的来源名单（src/http/cors.ts）；不设置时允许所有来源。 */
@@ -197,6 +201,7 @@ export function buildHttpApi({
 	docs,
 	feishuBots,
 	feishu,
+	projectSecrets,
 	webApp,
 	corsOrigins,
 	accounts,
@@ -364,6 +369,7 @@ export function buildHttpApi({
 	registerProjectWorkbenchRoutes(app, { workbench });
 	registerDashboardRoutes(app, { db: database.db, clock, hub, queries: metricQueries });
 	registerFeishuBotRoutes(app, { bots: feishuBots, client: feishu, db: database.db });
+	registerSecretRoutes(app, { secrets: projectSecrets });
 	registerOrchestrationRoutes(app, { db: database.db, orchestrations });
 	registerPresetRoutes(app, { presets });
 	registerRunRoutes(app, {
@@ -389,7 +395,7 @@ export function buildHttpApi({
 	});
 	registerMetricRoutes(app, { metrics, queries: metricQueries });
 	registerActionRoutes(app, { actions, sse });
-	registerSessionRoutes(app, { sessions, service: sessionService, sse });
+	registerSessionRoutes(app, { db: database.db, sessions, service: sessionService, sse });
 	registerArtifactRoutes(app, { artifacts, publicHttpUrl: publicConfig.httpUrl });
 	registerPackageRoutes(app, { packages, orchestrations });
 	registerSessionBuildRoutes(app, { packages, sessions });

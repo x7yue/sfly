@@ -108,6 +108,7 @@ describe("契约里全部接口的声明", () => {
 			"DELETE /projects/:project/agents/:name/credentials/:id",
 			"DELETE /projects/:project/dev-agents/:name",
 			"DELETE /projects/:project/feishu-bots/:name",
+			"DELETE /projects/:project/secrets/:name",
 			"DELETE /projects/:project/tokens/:id",
 			"POST /orchestrations/:id/archive",
 		]);

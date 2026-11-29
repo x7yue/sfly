@@ -358,6 +358,27 @@
       "when": 1795892230818,
       "tag": "0051_withhold_secrets",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1795908076889,
+      "tag": "0052_peer_ticket_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1795916321997,
+      "tag": "0053_project_secrets",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1795918040411,
+      "tag": "0054_session_grants",
+      "breakpoints": true
     }
   ]
 }

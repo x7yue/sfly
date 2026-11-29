@@ -4,6 +4,8 @@
 // 没配凭据的地址原样。凭据只写在本文件的常量里，断言逐个检查用户名和密码都没有出现。
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { toJsonString } from "@bufbuild/protobuf";
+import { WelcomeSchema } from "@sfly/proto";
 import pg from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readEnvSettings } from "../src/config/env-settings.js";
@@ -61,7 +63,7 @@ describe("公开的地方不带镜像地址里的用户名和密码", () => {
 			pypiMirror: PYPI_PUBLIC,
 			githubReleaseMirror: GITHUB_PUBLIC,
 		});
-		expectNoCredentials(JSON.stringify(shared.welcome), "共享令牌连接的 Welcome");
+		expectNoCredentials(toJsonString(WelcomeSchema, shared.welcome), "共享令牌连接的 Welcome");
 		// 没有凭据的旧方式（没配共享令牌、名字已经登记在默认项目里）：同样拿不到。
 		const plain = await startTestControlPlane({
 			pypiMirror: PYPI_WITH,
@@ -79,7 +81,7 @@ describe("公开的地方不带镜像地址里的用户名和密码", () => {
 				pypiMirror: PYPI_PUBLIC,
 				githubReleaseMirror: GITHUB_PUBLIC,
 			});
-			expectNoCredentials(JSON.stringify(none.welcome), "不带凭据连接的 Welcome");
+			expectNoCredentials(toJsonString(WelcomeSchema, none.welcome), "不带凭据连接的 Welcome");
 			await none.disconnect();
 		} finally {
 			await plain.close();
