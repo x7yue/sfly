@@ -16,6 +16,7 @@ import { checkAccessRules } from "../auth/access-rules.js";
 import type { Sse } from "../sse/sse.js";
 import { accessGuardOf, isSecureRequest } from "./access.js";
 import { sendError } from "./errors.js";
+import { isMovedRoute, MOVED_ROUTE_MARKER } from "./moved-routes.js";
 
 declare module "fastify" {
 	interface FastifyContextConfig {
@@ -24,6 +25,8 @@ declare module "fastify" {
 		 * 启动守卫（`guardHttpContract`）要求每条路由都有它，手写的 `app.get(契约里的路径, …)` 会绕过访问检查，启动就失败。
 		 */
 		sflyContractRoute?: true;
+		/** #488 搬走的旧路径（`moved-routes.ts`）：守卫只对清单里带着它的路由开例外。 */
+		sflyMovedRoute?: true;
 	}
 }
 
@@ -254,6 +257,19 @@ export function guardHttpContract(
 	const expected = new Set(contract.map((def) => routeKey(def.method, def.path)));
 	const registered = new Set<string>();
 	app.addHook("onRoute", (route) => {
+		// 写明的窄例外：#488 搬走的旧路径（`moved-routes.ts`），只认清单里的「方法 + 路径」并且带着「已搬走」的标记，
+		// 自动生成的 HEAD 也要带（它带着 GET 的配置）。它们不在契约里、不做访问检查：什么都不读、不查资源，只回 404 route_moved。
+		// 清单之外的路由带了这个标记也照旧拒绝（`test/moved-routes.test.ts`）。
+		if (route.config?.[MOVED_ROUTE_MARKER] === true) {
+			for (const method of [route.method].flat()) {
+				if (!isMovedRoute(method, route.url)) {
+					throw new Error(
+						`路由 ${routeKey(method, route.url)} 带着「已搬走」的标记，但不在搬走的旧路径清单里（src/http/moved-routes.ts）`,
+					);
+				}
+			}
+			return;
+		}
 		for (const method of [route.method].flat()) {
 			// HEAD 也要求标记：Fastify 为 GET 自动生成的 HEAD 路由带着 GET 的配置（有标记）；手写的 HEAD 没有。
 			// 不能一律跳过：先于契约里的 GET 注册的手写 HEAD 会顶掉自动生成的那个，那样 HEAD 请求没有访问检查。
