@@ -30,8 +30,8 @@ export async function presetInvalidatedWarnings(
 	if (presets.length === 0) return [];
 	const [wasDeclared, nowDeclared] = [entryParams(before), entryParams(after)];
 	return presets.flatMap((preset) => {
-		if (presetProblems(preset.values, wasDeclared).length > 0) return [];
-		const problems = presetProblems(preset.values, nowDeclared);
+		if (presetProblems(preset, wasDeclared).length > 0) return [];
+		const problems = presetProblems(preset, nowDeclared);
 		if (problems.length === 0) return [];
 		return [
 			{

@@ -20,12 +20,14 @@ import { getRunView, readTaskIo } from "../runs/run-read.js";
 import { secretLeafWarnings } from "../runs/secret-leaf-warnings.js";
 import { secretSizePreflight } from "../runs/secret-size-preflight.js";
 import {
+	presetSecretsToResolve,
 	SECRET_PARAM_WITHHELD,
 	SECRETS_WITHHELD,
 	triggerInputs,
 	withholdsSecrets,
 } from "../runs/withheld-secrets.js";
 import { allowsSecretsOnWorkbench } from "../runs/workbench-secrets.js";
+import type { ProjectSecrets } from "../secrets/project-secrets.js";
 import type { Sse } from "../sse/sse.js";
 import type { Topics } from "../sse/topics.js";
 import { isUuid } from "../util/uuid.js";
@@ -43,6 +45,8 @@ export function registerRunRoutes(
 		orchestrations: OrchestrationStore;
 		presets: PresetStore;
 		preflight: Preflight;
+		/** 预检里算大小、短值的警告要看运行预设引用的密钥的值（只给出个数和长度，不写出值）。 */
+		projectSecrets: Pick<ProjectSecrets, "values">;
 		sse: Sse;
 		/** 任务进度（#10），在运行的 SSE 上以 `progress` 事件推送。 */
 		progress: Topics<ProgressEvent>;
@@ -105,12 +109,21 @@ export function registerRunRoutes(
 		const planned = raw ? planRun(raw.document) : undefined;
 		const inputs =
 			raw && planned && !("errors" in planned)
-				? triggerInputs(planned, raw.presets, withholding)
+				? triggerInputs(
+						planned,
+						raw.presets,
+						withholding,
+						await deps.projectSecrets.values(
+							deps.db,
+							project,
+							presetSecretsToResolve(raw.presets, withholding),
+						),
+					)
 				: undefined;
 		const secretSize = inputs ? await secretSizePreflight(inputs) : { problems: [], warnings: [] };
-		// 预设按这次触发实际用的值给出（不解析时去掉按 secret 对待的值，能不能用也按它）。
+		// 预设按这次触发用到的部分给出（不解析时去掉引用和现在声明为 secret 的值，能不能用也按它）：`stored` 里没有密钥的值。
 		const presets = (raw?.presets ?? []).map((row, i) =>
-			toPresetView({ ...row, values: inputs?.presets[i]?.values ?? row.values }, declarations),
+			toPresetView({ ...row, ...(inputs?.presets[i]?.stored ?? {}) }, declarations),
 		);
 		return {
 			version: head.number,

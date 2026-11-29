@@ -1,6 +1,9 @@
 import type { Page } from "@playwright/test";
 import { signInAs } from "./agent-admin-support";
 import { expect, test } from "./fixtures";
+import { PARAM_SCENARIO } from "./run-drawer-scenario";
+import { createRunPreset, setProjectSecret } from "./run-presets-support";
+import { createScenario, publishPackage } from "./support";
 
 // 项目设置里的「项目密钥」页（#503 的第 1 个 PR）：设置、替换、删除；值只进不出，页面上任何时候都看不到它；
 // 账号菜单里的入口只给有「管理」范围的人。
@@ -109,4 +112,55 @@ test("账号菜单里的「项目密钥」只给有「管理」范围的人；�
 	await page.goto("/projects/default/secrets");
 	await expect(page.getByText("无法加载项目密钥")).toBeVisible();
 	await expect(page.getByText(/管理/).first()).toBeVisible();
+});
+
+test("被预设引用的密钥：列表写出场景、预设、参数，场景名可点；删除对话框先写明引用，服务端拒绝时显示原因", async ({
+	page,
+	controlPlane,
+}) => {
+	await publishPackage(controlPlane);
+	await setProjectSecret(controlPlane, "prod-token", "fake-ref-token-1a2b3c");
+	await setProjectSecret(controlPlane, "spare-secret", "fake-ref-spare-1a2b3c");
+	const id = await createScenario(controlPlane, "巡检", PARAM_SCENARIO);
+	await createRunPreset(controlPlane, id, {
+		name: "生产环境",
+		params: [{ name: "api_token", secret_ref: "prod-token" }],
+	});
+	await createRunPreset(controlPlane, id, {
+		name: "预发环境",
+		params: [
+			{ name: "api_token", secret_ref: "prod-token" },
+			{ name: "host", secret_ref: "prod-token" },
+		],
+	});
+	await page.goto("/projects/default/secrets");
+
+	const used = page.locator('[data-secret="prod-token"]');
+	const uses = used.locator("[data-secret-use]");
+	await expect(uses).toHaveText([
+		"巡检 · 生产环境 · api_token",
+		"巡检 · 预发环境 · api_token",
+		"巡检 · 预发环境 · host",
+	]);
+	await expect(page.locator('[data-secret="spare-secret"]')).toContainText("没有引用");
+	await expect(uses.first().getByRole("link", { name: "巡检" })).toHaveAttribute(
+		"href",
+		`/orchestrations/${id}`,
+	);
+
+	// 还被引用：对话框里先列出引用；服务端仍会拒绝，原因显示在对话框里。
+	await used.getByRole("button", { name: "删除" }).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("还被这些地方引用，删除会被拒绝");
+	await expect(dialog).toContainText("巡检 · 预发环境 · host");
+	await dialog.getByRole("button", { name: "删除" }).click();
+	await expect(dialog.getByRole("alert")).toContainText("删除失败");
+	await expect(dialog).toBeVisible();
+	await dialog.getByRole("button", { name: "取消" }).click();
+
+	// 没有引用的：对话框里没有这段提示，可以删。
+	await page.locator('[data-secret="spare-secret"]').getByRole("button", { name: "删除" }).click();
+	await expect(dialog).not.toContainText("还被这些地方引用");
+	await dialog.getByRole("button", { name: "删除" }).click();
+	await expect(page.locator('[data-secret="spare-secret"]')).toHaveCount(0);
 });

@@ -97,7 +97,7 @@ def test_neither_the_assistant_nor_the_workbench_publishes_a_port(tmp_path: Path
     services = render(tmp_path, {**REQUIRED, **ASSISTANT}, "assistant")["services"]
 
     # 控制面映射 HTTP 和 Agent 网关两个端口；助手服务只让控制面连，
-    # 工作台的能力端口没有认证：这两个都不映射。
+    # 工作台的能力端口只认控制面签的票据，也不让网络外够得着：这两个都不映射。
     assert len(services["sfly"]["ports"]) == 2
     assert "ports" not in services["sfly-assistant"]
     assert "ports" not in services["sfly-workbench"]

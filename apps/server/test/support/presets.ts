@@ -34,8 +34,8 @@ export function presetScenario(params: Array<Record<string, unknown>> = PRESET_P
 	};
 }
 
-/** 请求体里的一个预设参数：`{name, value}`；secret 参数沿用原值时写成 `{name, keep: true}`。`value` 可以省略，用来测缺值。 */
-export type PresetParamBody = { name: string; value?: unknown; keep?: true };
+/** 请求体里的一个预设参数：`{name, value}`，或者引用项目密钥 `{name, secret_ref}`。`value` 可以省略，用来测缺值。 */
+export type PresetParamBody = { name: string; value?: unknown; secret_ref?: string };
 
 /** 新建运行预设的请求体（presetsApi.create）。 */
 export interface PresetBody {
@@ -64,6 +64,25 @@ export async function createPresetOk(
 	const res = await createPreset(api, orchestrationId, body, nickname);
 	expect(res.status, await res.clone().text()).toBe(201);
 	return presetsApi.create.response.parse(await res.json());
+}
+
+/**
+ * 新建一个只引用项目密钥的运行预设并断言成功（#503）：`secrets` 是参数名 → 密钥的值，每个参数先设一个名为 `preset-<参数>` 的密钥，
+ * 预设引用它。
+ */
+export async function createRefPresetOk(
+	api: ApiClient,
+	orchestrationId: string,
+	name: string,
+	secrets: Record<string, unknown>,
+): Promise<PresetView> {
+	for (const [param, value] of Object.entries(secrets))
+		await api.setSecret(`preset-${param}`, value);
+	const params = Object.keys(secrets).map((param) => ({
+		name: param,
+		secret_ref: `preset-${param}`,
+	}));
+	return createPresetOk(api, orchestrationId, { name, params });
 }
 
 /** 修改运行预设的请求体（presetsApi.update）。 */
@@ -153,8 +172,11 @@ export function triggerWithPreset(
 }
 
 /** 错误响应的 code 与 details。 */
-export async function errorOf(res: Response): Promise<{ code: string; details?: unknown }> {
-	return ((await res.json()) as { error: { code: string; details?: unknown } }).error;
+export async function errorOf(
+	res: Response,
+): Promise<{ code: string; message: string; details?: unknown }> {
+	return ((await res.json()) as { error: { code: string; message: string; details?: unknown } })
+		.error;
 }
 
 /** `invalid_preset` 的 details（zod 格式的问题清单）里每一项指向的字段，如 `body.params.0.value`。 */

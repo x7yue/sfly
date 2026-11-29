@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormAlert, FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
+import { SecretUses } from "./SecretUses";
 import { secretValueOf } from "./secret-value";
 
 /**
@@ -212,6 +213,12 @@ export function DeleteSecretDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<DialogBody>
+					{secret.used_by.length > 0 && (
+						<div role="note" className="flex flex-col gap-1.5 text-sm text-fg-2">
+							<p className="m-0 text-warn-fg">还被这些地方引用，删除会被拒绝：</p>
+							<SecretUses uses={secret.used_by} />
+						</div>
+					)}
 					{remove.isError && <FormAlert>{`删除失败：${errorText(remove.error)}`}</FormAlert>}
 				</DialogBody>
 				<DialogFooter>

@@ -18,13 +18,29 @@ export const SecretName = z
 	.refine((name) => !isDotSegment(name), dotSegmentMessage("密钥名"));
 export type SecretName = z.infer<typeof SecretName>;
 
-/** 一个项目密钥：名字和最后一次设置的时间、人；不含值。 */
+/** 引用一个密钥的地方：哪个场景的哪个运行预设的哪个参数（#503）。 */
+export const SecretUse = z.object({
+	kind: z.literal("preset"),
+	scenario_id: z.string(),
+	/** 场景现在的名称。 */
+	scenario: z.string(),
+	preset_id: z.string(),
+	/** 运行预设现在的名称。 */
+	preset: z.string(),
+	/** 预设里引用它的参数名。 */
+	param: z.string(),
+});
+export type SecretUse = z.infer<typeof SecretUse>;
+
+/** 一个项目密钥：名字、最后一次设置的时间和人、引用它的地方；不含值。 */
 export const SecretView = z.object({
 	name: z.string(),
 	created_at: Timestamp,
 	updated_at: Timestamp,
 	/** 最后设置它的人（显示名）。 */
 	updated_by: z.string(),
+	/** 引用它的地方，按场景名、预设名、参数名排序；还被引用时不能删除。 */
+	used_by: z.array(SecretUse),
 });
 export type SecretView = z.infer<typeof SecretView>;
 
@@ -67,7 +83,10 @@ export const secretsApi = {
 		}),
 		response: SecretView,
 	}),
-	/** 删除一个密钥（204）。没有这个密钥 404 `not_found`。 */
+	/**
+	 * 删除一个密钥（204）。没有这个密钥 404 `not_found`。还被运行预设引用时 409 `secret_in_use`，details 是引用它的地方
+	 * （{@link SecretUse} 的数组），先改掉这些引用再删。
+	 */
 	delete: endpoint({
 		method: "DELETE",
 		path: "/projects/:project/secrets/:name",

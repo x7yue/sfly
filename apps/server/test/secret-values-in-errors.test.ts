@@ -1,4 +1,4 @@
-// 触发时的报错里不回显 secret 参数的值（#467）：按实际值（默认值、调用方传的值、预设固定的值）做的检查，
+// 触发时的报错里不回显 secret 参数的值（#467）：按实际值（默认值、调用方传的值、预设引用的密钥的值）做的检查，
 // 问题的说明和 details 里写出的值要打码，写成 ******。
 // 另外：触发时 secret 参数的值恰好是读取接口打的码 ******，拒绝；运行预设保存时同理。
 // 测试里的值都是明显的假值；断言整个响应的文本（message 和 details 都在里面）里没有它。
@@ -207,16 +207,17 @@ describe("触发时的报错不回显 secret 参数的值", () => {
 		expect(byCaller.text).not.toContain("9.25");
 	});
 
-	it("预设固定的 secret 值同样打码", async () => {
+	it("预设引用的密钥的值同样打码", async () => {
 		const id = await api.orchestrationWith(
 			scenario(
 				[{ name: "b", type: "string", secret: true }],
 				node("n", "bot_in", { bot: "${{ params.b }}" }),
 			),
 		);
+		await api.setSecret("bot-secret", BOT);
 		const preset = await createPresetOk(api, id, {
 			name: "p",
-			params: [{ name: "b", value: BOT }],
+			params: [{ name: "b", secret_ref: "bot-secret" }],
 		});
 		const res = await triggerWithPreset(api, id, preset.id, {});
 		const text = await res.text();
@@ -417,7 +418,7 @@ describe("secret 参数的值是读取接口打的码 ******", () => {
 		expect(run.params).toMatchObject({ token: MASK, label: "plain" });
 	});
 
-	it("预设里的 secret 值写成 ******：拒绝；沿用原值（keep）照旧；普通参数的值可以是 ******", async () => {
+	it("预设里的 secret 参数给值（包括 ******）：拒绝；引用密钥照原样写回即沿用；普通参数的值可以是 ******", async () => {
 		const id = await withToken();
 		const refused = await createPreset(api, id, {
 			name: "p",
@@ -426,21 +427,25 @@ describe("secret 参数的值是读取接口打的码 ******", () => {
 		expect(refused.status).toBe(400);
 		const error = await errorOf(refused);
 		expect(error).toMatchObject({ code: "invalid_preset" });
-		expect(JSON.stringify(error)).toContain("读取时给 secret 参数打的码");
+		expect(JSON.stringify(error)).toContain("预设里要引用项目密钥");
 
+		await api.setSecret("fixed-token", "test-secret-fixed");
 		const preset = await createPresetOk(api, id, {
 			name: "ok",
 			params: [
-				{ name: "token", value: "test-secret-fixed" },
+				{ name: "token", secret_ref: "fixed-token" },
 				{ name: "label", value: MASK },
 			],
 		});
 		expect(preset.params).toEqual([
-			{ name: "token", secret: true, keepable: true, value: MASK },
-			{ name: "label", secret: false, keepable: false, value: MASK },
+			{ name: "token", secret: true, secret_ref: "fixed-token" },
+			{ name: "label", secret: false, value: MASK },
 		]);
 		const kept = await api.patch(`/orchestrations/${id}/presets/${preset.id}`, {
-			params: [{ name: "token", keep: true }],
+			params: [
+				{ name: "token", secret_ref: "fixed-token" },
+				{ name: "label", value: MASK },
+			],
 		});
 		expect(kept.status, await kept.clone().text()).toBe(200);
 	});

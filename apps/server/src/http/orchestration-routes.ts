@@ -4,14 +4,16 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Db } from "../db/database.js";
 import { runNotificationBotWarnings } from "../feishu/bot-checks.js";
 import { listOrchestrationSummaries } from "../orchestrations/orchestration-list.js";
-import type {
-	CheckVersionResult,
-	OrchestrationStore,
-	SaveVersionResult,
+import {
+	type CheckVersionResult,
+	type OrchestrationStore,
+	ReservedParamName,
+	type SaveVersionResult,
 } from "../orchestrations/orchestration-store.js";
 import { type PreparedEdits, prepareEdits } from "../orchestrations/scenario-edits.js";
 import { describeSecretDefaultProblem } from "../orchestrations/secret-defaults.js";
 import { versionCheck, versionDiff, versionWarnings } from "../orchestrations/version-check.js";
+import { SecretsGone } from "../presets/preset-store.js";
 import { DEFAULT_PROJECT, pathProject } from "../projects/project-id.js";
 import { isUuid } from "../util/uuid.js";
 import { actorOf, sessionOf } from "./actor.js";
@@ -61,6 +63,7 @@ export function registerOrchestrationRoutes(
 				{ base_version: baseVersion, head: result.head },
 			);
 		}
+		if (result.kind === "invalid_document") return rejectReserved(reply, result.issues);
 		return sendError(
 			reply,
 			400,
@@ -69,6 +72,16 @@ export function registerOrchestrationRoutes(
 			result.problems,
 		);
 	};
+
+	/** 文档不能成为新版本（入口参数叫 `__proto__`，`insertVersion`）：400 `invalid_document`，details 和请求校验失败时同一种格式。 */
+	const rejectReserved = (reply: FastifyReply, issues: ReservedParamName["issues"]) =>
+		sendError(
+			reply,
+			400,
+			"invalid_document",
+			issues.map((issue) => issue.message).join("；"),
+			issues.map((issue) => ({ code: "custom", ...issue })),
+		);
 
 	contractRoute(app, orchestrationsApi.create, async ({ params, body }, reply, raw) => {
 		return reply
@@ -93,6 +106,10 @@ export function registerOrchestrationRoutes(
 			? await orchestrations.copy(params.id, body.name, actor)
 			: undefined;
 		if (!copied) return notFound(reply);
+		if (copied instanceof SecretsGone) {
+			return sendError(reply, 409, "secret_not_found", copied.message, { secrets: copied.names });
+		}
+		if (copied instanceof ReservedParamName) return rejectReserved(reply, copied.issues);
 		// 第 1 版是源场景最新版本的原样复制，不过保存时的检查：问题（升级前存下的超限的超时、排队超时……）在警告里带出来。
 		const first =
 			copied.head_version > 0 ? await orchestrations.getVersion(copied.id, 1) : undefined;
@@ -288,6 +305,7 @@ export function registerOrchestrationRoutes(
 				? await orchestrations.restoreVersion(params.id, number, actor)
 				: undefined;
 		if (!restored) return versionNotFound(reply);
+		if (restored instanceof ReservedParamName) return rejectReserved(reply, restored.issues);
 		const { version, previous } = restored;
 		const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
 		const warnings = await versionWarnings(
