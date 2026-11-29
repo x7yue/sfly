@@ -45,6 +45,7 @@ export const ProjectView = z.object({
 export type ProjectView = z.infer<typeof ProjectView>;
 
 export const ProjectList = z.object({ projects: z.array(ProjectView) });
+export type ProjectList = z.infer<typeof ProjectList>;
 
 /** 一个成员。 */
 export const ProjectMember = z.object({
@@ -60,6 +61,7 @@ export const ProjectMember = z.object({
 export type ProjectMember = z.infer<typeof ProjectMember>;
 
 export const ProjectMemberList = z.object({ members: z.array(ProjectMember) });
+export type ProjectMemberList = z.infer<typeof ProjectMemberList>;
 
 const ProjectParams = z.object({ project: z.string().min(1) });
 const MemberParams = z.object({ project: z.string().min(1), login_name: LoginName });
