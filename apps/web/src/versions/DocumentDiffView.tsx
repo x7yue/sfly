@@ -178,24 +178,32 @@ function ChangeRow({
 	scope: Scope;
 	indent?: boolean;
 }) {
+	// 注释框不写颜色就是灰色（ADR 0025）：改前、改后没有颜色时写「灰」，不算新增、删除。
+	const { before, after } =
+		change.kind === "color"
+			? {
+					before: change.before ?? ANNOTATION_DEFAULT_COLOR,
+					after: change.after ?? ANNOTATION_DEFAULT_COLOR,
+				}
+			: change;
 	return (
 		<Row indent={indent}>
 			<span className="text-fg-2">
 				<FieldLabel change={change} scope={scope} />
 			</span>{" "}
-			{change.before !== undefined && (
+			{before !== undefined && (
 				<Del>
-					<FieldValue change={change} value={change.before} />
+					<FieldValue change={change} value={before} />
 				</Del>
 			)}
-			{change.before !== undefined && change.after !== undefined && " → "}
-			{change.after !== undefined && (
+			{before !== undefined && after !== undefined && " → "}
+			{after !== undefined && (
 				<Ins>
-					<FieldValue change={change} value={change.after} />
+					<FieldValue change={change} value={after} />
 				</Ins>
 			)}
-			{change.after === undefined && <span className="text-fg-3">（删除）</span>}
-			{change.before === undefined && <span className="text-fg-3">（新增）</span>}
+			{after === undefined && <span className="text-fg-3">（删除）</span>}
+			{before === undefined && <span className="text-fg-3">（新增）</span>}
 		</Row>
 	);
 }
@@ -239,14 +247,12 @@ function FieldValue({ change, value }: { change: FieldChange; value: unknown }):
 			) : (
 				<UntrustedParts parts={joinUntrusted(value.map(valueText), fixed`、`)} />
 			);
-		case "color": {
-			const color = value ?? ANNOTATION_DEFAULT_COLOR;
-			return typeof color === "string" && Object.hasOwn(ANNOTATION_COLOR_LABEL, color) ? (
-				ANNOTATION_COLOR_LABEL[color as AnnotationColor]
+		case "color":
+			return typeof value === "string" && Object.hasOwn(ANNOTATION_COLOR_LABEL, value) ? (
+				ANNOTATION_COLOR_LABEL[value as AnnotationColor]
 			) : (
 				<Line value={value} />
 			);
-		}
 		case "name":
 		case "package_version":
 		case "agent":
