@@ -668,8 +668,26 @@ export const SessionMessageText = z
 /** 会话的勾选里每一类（场景、Agent、机器人）最多几项（#495）。 */
 export const SESSION_GRANTS_MAX = 200;
 
-const grantList = <S extends z.ZodType>(item: S, what: string) =>
-	z.array(item).max(SESSION_GRANTS_MAX, `${what}最多勾选 ${SESSION_GRANTS_MAX} 个`);
+/** 每一类勾选的一项怎么写：场景是 ID（UUID），Agent、机器人是名字。整份替换和单项增减用同一份。 */
+const GRANT_ITEM = {
+	scenarios: z.uuid(),
+	agents: z.string().min(1),
+	feishu_bots: z.string().min(1),
+} as const;
+
+/** 每一类勾选在说明里的叫法。 */
+const GRANT_KIND_LABEL = { scenarios: "场景", agents: "Agent ", feishu_bots: "机器人" } as const;
+
+/**
+ * 一类勾选超过上限时的说明（{@link SESSION_GRANTS_MAX}）。整份替换的请求体校验和单项增减（控制面在会话锁里数已存的条数）
+ * 用同一个数、同一句话。
+ */
+export function grantLimitMessage(kind: keyof typeof GRANT_ITEM): string {
+	return `${GRANT_KIND_LABEL[kind]}最多勾选 ${SESSION_GRANTS_MAX} 个`;
+}
+
+const grantList = <K extends keyof typeof GRANT_ITEM>(kind: K) =>
+	z.array(GRANT_ITEM[kind]).max(SESSION_GRANTS_MAX, grantLimitMessage(kind));
 
 /**
  * 会话的勾选（#495）：这个会话可以改的场景（ID）、可以用的 Agent、可以发消息的飞书机器人（名字）。`PUT /sessions/:id/grants`
@@ -681,11 +699,23 @@ const grantList = <S extends z.ZodType>(item: S, what: string) =>
  * 触发时 403 `agent_not_granted`，派发前按触发时的快照再核对）。机器人的勾选先记下，入队判断在后续的任务里接上。
  */
 export const SessionGrants = z.object({
-	scenarios: grantList(z.uuid(), "场景"),
-	agents: grantList(z.string().min(1), "Agent "),
-	feishu_bots: grantList(z.string().min(1), "机器人"),
+	scenarios: grantList("scenarios"),
+	agents: grantList("agents"),
+	feishu_bots: grantList("feishu_bots"),
 });
 export type SessionGrants = z.infer<typeof SessionGrants>;
+
+/**
+ * 单项增减的请求体（`POST /sessions/:id/grants/add`、`/remove`，#495）：哪一类、这一项。一项放在请求体里、不放在路径里：
+ * 名字可以是 `.`、`..`（机器人名允许），放进路径的一段会被标准的客户端当成路径导航整理掉，那一项就撤不掉了。
+ * 每一类的一项和整份替换（{@link SessionGrants}）用同一份校验：场景是 UUID。
+ */
+export const SessionGrantItem = z.discriminatedUnion("kind", [
+	z.object({ kind: z.literal("scenarios"), item: GRANT_ITEM.scenarios }),
+	z.object({ kind: z.literal("agents"), item: GRANT_ITEM.agents }),
+	z.object({ kind: z.literal("feishu_bots"), item: GRANT_ITEM.feishu_bots }),
+]);
+export type SessionGrantItem = z.infer<typeof SessionGrantItem>;
 
 /** 新建会话时的勾选（{@link SessionGrants}）：每一类都可以不写，不写等于不勾选这一类。 */
 export const SessionGrantsInput = SessionGrants.partial();

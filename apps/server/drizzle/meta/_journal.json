@@ -397,8 +397,15 @@
     {
       "idx": 57,
       "version": "7",
-      "when": 1795925425623,
-      "tag": "0057_granted_agents",
+      "when": 1795940844047,
+      "tag": "0057_packages_per_project",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1795950680646,
+      "tag": "0058_granted_agents",
       "breakpoints": true
     }
   ]

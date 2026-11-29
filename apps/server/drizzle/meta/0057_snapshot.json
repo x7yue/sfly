@@ -1,5 +1,5 @@
 {
-  "id": "80e44bdb-3c4a-480c-9126-2a70985d9c73",
+  "id": "03bcaf0e-d062-44e6-88f4-4e5fcc4e54b8",
   "prevId": "3ca7ebf5-d3e4-44ff-83fe-da22e4b0ba4b",
   "version": "7",
   "dialect": "postgresql",
@@ -1330,9 +1330,10 @@
         }
       },
       "compositePrimaryKeys": {
-        "node_packages_name_version_pk": {
-          "name": "node_packages_name_version_pk",
+        "node_packages_project_id_name_version_pk": {
+          "name": "node_packages_project_id_name_version_pk",
           "columns": [
+            "project_id",
             "name",
             "version"
           ]
@@ -2087,12 +2088,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "granted_agents": {
-          "name": "granted_agents",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
         },
         "params": {
           "name": "params",

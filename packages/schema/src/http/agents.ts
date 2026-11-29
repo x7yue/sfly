@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { AGENT_NAME_MAX_LENGTH, nameProblem, nameRefinement } from "../text-safety.js";
+import {
+	AGENT_NAME_MAX_LENGTH,
+	dotSegmentMessage,
+	isDotSegment,
+	nameProblem,
+	nameRefinement,
+} from "../text-safety.js";
 import { CurrentAction } from "./actions.js";
 import { ClockOffsetView } from "./clock-offset.js";
 import { endpoint, ProjectParams, Timestamp } from "./contract.js";
@@ -213,6 +219,7 @@ export const AgentNameText = z
 	.string()
 	.min(1)
 	.refine((name) => nameProblem(name) === undefined, nameRefinement("Agent 的名称"))
+	.refine((name) => !isDotSegment(name), dotSegmentMessage("Agent 的名称"))
 	.refine(
 		(name) => [...name].length <= AGENT_NAME_MAX_LENGTH,
 		`Agent 的名称不能超过 ${AGENT_NAME_MAX_LENGTH} 个字符`,

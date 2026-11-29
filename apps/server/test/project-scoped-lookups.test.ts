@@ -8,16 +8,18 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
-import { TestAccounts } from "./support/credentials.js";
+import { bearer, TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent, type HelloInit } from "./support/fake-agent.js";
 import { putFocusItems } from "./support/focus-items.js";
 import {
+	nodePackageArchive,
 	packageArchive,
 	packageMetadata,
 	publishInit,
 	publishPackage,
 } from "./support/package-archive.js";
+import { publishIntoPublicProject } from "./support/std-package.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 /** 节点包里「Agent」类型的输入：和 agent-inputs.test.ts 一样的 `logs` 包。 */
@@ -137,8 +139,27 @@ describe("按项目找 Agent 和节点包（保存、检查、局部编辑、预
 	};
 	const moveAgent = (name: string, project: string) =>
 		sql.query("update agents set project_id = $2 where name = $1", [name, project]);
-	const movePackage = (name: string, project: string) =>
-		sql.query("update node_packages set project_id = $2 where name = $1", [name, project]);
+	let alphaAdmin: Record<string, string> = {};
+	/** 按正常路径把归档发布到这个项目（alpha 用项目管理员的令牌，公共项目用平台管理员的），不改库挪项目。 */
+	const publishIn = async (
+		project: "default" | "alpha" | "public",
+		archive: Uint8Array,
+		name: string,
+	) => {
+		if (project === "public") {
+			await publishIntoPublicProject(cp, archive, { name, version: "1.0.0" });
+			return;
+		}
+		const init = publishInit(archive);
+		const res = await cp.fetch(`/projects/${project}/packages`, {
+			...init,
+			headers: {
+				...(init.headers as Record<string, string>),
+				...(project === "alpha" ? alphaAdmin : {}),
+			},
+		});
+		expect(res.status, `${project}/${name} ${await res.clone().text()}`).toBe(201);
+	};
 
 	/** 新建一个场景（在默认项目里或 `alpha` 里）、存下文档，返回场景 ID 和保存时的警告。 */
 	const scenario = async (doc: unknown, project = "default") => {
@@ -178,29 +199,38 @@ describe("按项目找 Agent 和节点包（保存、检查、局部编辑、预
 		await accounts.project("alpha");
 		await accounts.project("public");
 
+		const boss = await accounts.user("boss_alpha");
+		await accounts.member("alpha", boss, "project_admin");
+		alphaAdmin = bearer(await accounts.personalToken(boss));
 		// 节点包：默认项目里的 logs，只在项目 alpha 里的 alpha-only，在公共项目里的 public-only。
-		for (const name of ["logs", "logs-alpha"]) {
-			const published = await cp.fetch(
-				"/projects/default/packages",
-				publishInit(packageArchive(logsMetadata(name))),
-			);
-			expect(published.status, name).toBe(201);
-		}
-		await publishPackage(cp, "alpha-only", "1.0.0", { scan: ["found"] });
-		await publishPackage(cp, "public-only", "1.0.0", { scan: ["found"] });
+		await publishIn("default", packageArchive(logsMetadata("logs")), "logs");
+		await publishIn("alpha", packageArchive(logsMetadata("logs-alpha")), "logs-alpha");
+		await publishIn(
+			"alpha",
+			nodePackageArchive("alpha-only", "1.0.0", { scan: ["found"] }),
+			"alpha-only",
+		);
+		await publishIn(
+			"public",
+			nodePackageArchive("public-only", "1.0.0", { scan: ["found"] }),
+			"public-only",
+		);
 		const gauge = (title: string) => ({
 			outputs: [],
 			metrics: [{ name: "load", unit: "x", kind: "gauge" as const }],
 			charts: [{ title, type: "line" as const, metrics: ["load"] }],
 		});
 		await publishPackage(cp, "charts-default", "1.0.0", { scan: gauge("负载") });
-		await publishPackage(cp, "charts-alpha", "1.0.0", { scan: gauge("负载") });
-		await publishPackage(cp, "charts-public", "1.0.0", { scan: gauge("负载") });
-		await movePackage("alpha-only", "alpha");
-		await movePackage("charts-alpha", "alpha");
-		await movePackage("charts-public", "public");
-		await movePackage("logs-alpha", "alpha");
-		await movePackage("public-only", "public");
+		await publishIn(
+			"alpha",
+			nodePackageArchive("charts-alpha", "1.0.0", { scan: gauge("负载") }),
+			"charts-alpha",
+		);
+		await publishIn(
+			"public",
+			nodePackageArchive("charts-public", "1.0.0", { scan: gauge("负载") }),
+			"charts-public",
+		);
 
 		// Agent：默认项目里的 runner、peer；项目 alpha 里的 foreign（在线）和 foreign-off（离线）。
 		await connect({ name: "runner" });
@@ -395,14 +425,17 @@ describe("按项目找 Agent 和节点包（保存、检查、局部编辑、预
 		});
 	});
 
-	it("预检：引用别的项目私有的节点包，和没有发布过一样阻断，触发被拒绝；同一个包挪进公共项目后不拦（#501）", async () => {
+	it("预检：引用别的项目私有的节点包，和没有发布过一样阻断，触发被拒绝；公共项目里的包不拦（#501）", async () => {
 		const using = (pkg: string) => chain("runner", [node("a", pkg, "scan")], { [pkg]: "1.0.0" });
 		const ghost = await scenario(using("never-published"));
 		const ghostProblems = (await preflight(ghost.id)).problems;
 		expect(ghostProblems.length).toBeGreaterThan(0);
 
-		await publishPackage(cp, "alpha-private", "1.0.0", { scan: ["found"] });
-		await movePackage("alpha-private", "alpha");
+		await publishIn(
+			"alpha",
+			nodePackageArchive("alpha-private", "1.0.0", { scan: ["found"] }),
+			"alpha-private",
+		);
 		const { id, warnings } = await scenario(using("alpha-private"));
 		const sameAsGhost = ghostProblems.map((p) => ({
 			...p,
@@ -418,9 +451,10 @@ describe("按项目找 Agent 和节点包（保存、检查、局部编辑、预
 		const { runs } = await api.getJson<{ runs: unknown[] }>(`/orchestrations/${id}/runs`);
 		expect(runs).toEqual([]);
 
-		// 对照：同一个包、同一份场景，包在公共项目里时预检不拦。
-		await movePackage("alpha-private", "public");
-		expect((await preflight(id)).problems).toEqual([]);
+		// 对照：同样写法的场景，引用的是公共项目里的包时预检不拦。
+		const shared = await scenario(using("public-only"));
+		expect(shared.warnings).toEqual([]);
+		expect((await preflight(shared.id)).problems).toEqual([]);
 	});
 
 	it("预检和保存：开发版本的节点类型只取本项目的 Agent 上报的元信息，别的项目的 Agent 上报的当作不知道", async () => {

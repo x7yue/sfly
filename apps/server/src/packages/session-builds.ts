@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/database.js";
 import { nodePackages } from "../db/schema.js";
+import type { ProjectId } from "../projects/project-id.js";
 
 /** 一次最多回收几个，多的下一轮再收。 */
 const RECLAIM_BATCH = 100;
@@ -27,8 +28,8 @@ export class SessionBuildReclaim {
 	async sweep(): Promise<number> {
 		const { db } = this.deps;
 		const reclaimed = await db.transaction(async (tx) => {
-			const due = await tx.execute<{ name: string; version: string }>(sql`
-				select np.name, np.version
+			const due = await tx.execute<{ project_id: string; name: string; version: string }>(sql`
+				select np.project_id, np.name, np.version
 				from node_packages np
 				join sessions s on s.id = np.session_id
 				where np.session_id is not null and s.status = 'ended'
@@ -45,10 +46,16 @@ export class SessionBuildReclaim {
 				for update of np skip locked
 			`);
 			const rows = [];
-			for (const { name, version } of due.rows) {
+			for (const { project_id, name, version } of due.rows) {
 				const [row] = await tx
 					.delete(nodePackages)
-					.where(and(eq(nodePackages.name, name), eq(nodePackages.version, version)))
+					.where(
+						and(
+							eq(nodePackages.projectId, project_id as ProjectId),
+							eq(nodePackages.name, name),
+							eq(nodePackages.version, version),
+						),
+					)
 					.returning({ filePath: nodePackages.filePath });
 				if (row) rows.push(row);
 			}

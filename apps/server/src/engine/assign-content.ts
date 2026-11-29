@@ -18,6 +18,7 @@ import { artifactLimitForWire } from "../artifacts/artifact-store.js";
 import type { Clock } from "../clock.js";
 import type { Tx } from "../db/database.js";
 import { type AgentInfo, nodePackages } from "../db/schema.js";
+import { ownProjectFirst } from "../packages/package-repository.js";
 import { agentRequirementProblem } from "../packages/requires-agent.js";
 import { sdkRequirementProblem } from "../packages/requires-sdk.js";
 import { type ProjectId, readableProjects } from "../projects/project-id.js";
@@ -119,7 +120,9 @@ export function createAssignContent(
 					eq(nodePackages.version, packageVersion),
 					inArray(nodePackages.projectId, readableProjects(project)),
 				),
-			);
+			)
+			.orderBy(ownProjectFirst(project))
+			.limit(1);
 		// 开发版本的元信息由加载它的 Agent 上报；不知道节点类型时不校验（Agent 会以 env_error 失败）。
 		const metadata =
 			archive?.metadata ??

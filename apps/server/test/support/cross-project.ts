@@ -151,6 +151,8 @@ const JSON_BODIES: Record<string, unknown> = {
 	"PUT /projects/:project/workbench": { agent: "workbench" },
 	"POST /sessions/:id/messages": { text: "你好" },
 	"PUT /sessions/:id/grants": { scenarios: [], agents: [], feishu_bots: [] },
+	"POST /sessions/:id/grants/add": { kind: "agents", item: "agent-victim" },
+	"POST /sessions/:id/grants/remove": { kind: "agents", item: "agent-victim" },
 	"PATCH /sessions/:id": { use_project_secrets: true },
 };
 
