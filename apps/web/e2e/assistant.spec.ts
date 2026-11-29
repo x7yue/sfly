@@ -242,7 +242,7 @@ test("工作台连得到项目外 Agent 的能力端口（#498）：助手页和
 		"beta-agent（[fd00::7]:50052）",
 	]);
 	await expect(warning).toContainText("SFLY_WORKBENCH_EGRESS");
-	await expect(warning).toContainText("机器层面的项目隔离还没有做到");
+	await expect(warning).toContainText("机器层面按项目隔离");
 	await expect(page.getByTestId("readiness")).toHaveText("可以用 · 工作台 bench-1 在线");
 
 	const session = sessionView({ status: "idle", readiness: exposed });

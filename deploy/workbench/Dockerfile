@@ -47,8 +47,8 @@ ENV PATH="${PATH}:/home/workbench/.local/bin"
 WORKDIR /work
 VOLUME ["/home/workbench", "/work"]
 
-# 不 EXPOSE、也不在 compose 里映射端口：Agent 的能力端口（默认 50052）没有认证（agent/src/peer.rs），
-# 只让同一个网络里的控制面和助手服务连得到。
+# 不 EXPOSE、也不在 compose 里映射端口：Agent 的能力端口（默认 50052）只认控制面签的票据（agent/src/peer_auth.rs），
+# 也只让同一个网络里的控制面和助手服务连得到。
 # 入口脚本结束（Agent 在前台运行）之前、第一次安装还在下载 uv 和 sfly 时，健康检查是 starting。
 HEALTHCHECK --interval=30s --timeout=5s --start-period=600s --start-interval=5s --retries=3 \
     CMD ["pgrep", "-x", "sfly-agent"]
