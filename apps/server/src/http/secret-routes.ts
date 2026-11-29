@@ -4,7 +4,7 @@ import { SECRET_VALUE_MAX_BYTES, SecretName, secretsApi } from "@sfly/schema";
 import type { FastifyRequest } from "fastify";
 import type { Access } from "../auth/access-guard.js";
 import type { ProjectSecrets } from "../secrets/project-secrets.js";
-import { requireActor } from "./actor.js";
+import { actorOf } from "./actor.js";
 import { contractRoute } from "./contract-route.js";
 import { sendError } from "./errors.js";
 
@@ -32,9 +32,7 @@ export function registerSecretRoutes(
 				"密钥名是 1 到 64 个字母（任何文字）、数字、_、-、.",
 			);
 		}
-		const actor = requireActor(raw, reply);
-		if (!actor) return reply;
-		const result = await secrets.set(projectOf(raw), params.name, body.value, actor);
+		const result = await secrets.set(projectOf(raw), params.name, body.value, actorOf(raw));
 		if (!result.ok) {
 			return sendError(
 				reply,

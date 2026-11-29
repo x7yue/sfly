@@ -57,7 +57,7 @@ export class ProjectSecrets {
 			return { ok: false, reason: "too_large", bytes: plain.length };
 		}
 		const now = this.deps.clock.now();
-		const by = { updatedAt: now, updatedBy: actor.nickname, updatedByUserId: actor.userId };
+		const by = { updatedAt: now, updatedBy: actor.name, updatedByUserId: actor.userId };
 		const [existing] = await this.#find(project, name);
 		if (existing === undefined) {
 			const id = randomUUID();
