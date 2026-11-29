@@ -114,28 +114,21 @@ async function waitReady(page: Page) {
 		.toBe("true");
 }
 
-const granting = new WeakSet<Page>();
-
 /**
- * 建会话时勾选被测机的 Agent（#495）：会话触发的运行只能用勾选了的 Agent，主流程里助手要触发联调副本。
- * 用户在新建会话的表单里勾选它；勾选的界面（#912）合入之前，这里在建会话的请求里补上同样的 `grants`。
+ * 在新建会话的表单里勾选被测机的 Agent（#495）：会话触发的运行只能用勾选了的 Agent，主流程里助手要触发联调副本。
+ * 和用户一样在「可以用的 Agent」里选它。
  */
 async function grantSutAgent(page: Page) {
-	if (granting.has(page)) return;
-	granting.add(page);
-	await page.route(`**/projects/${PROJECT}/sessions`, async (route) => {
-		const request = route.request();
-		if (request.method() !== "POST") return route.fallback();
-		const body = JSON.parse(request.postData() ?? "{}") as { grants?: Record<string, unknown> };
-		body.grants = { ...body.grants, agents: [SUT_AGENT] };
-		return route.fallback({ postData: JSON.stringify(body) });
-	});
+	await page.getByTestId("grants-agents-open").click();
+	await page.getByRole("option", { name: SUT_AGENT, exact: true }).click();
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("grants-agents-chosen")).toHaveText(SUT_AGENT);
 }
 
 /** 在助手页说一句话开始一个会话，回到会话页；返回从点「开始」到会话页出现的毫秒数。 */
 async function start(page: Page, text: string): Promise<number> {
-	await grantSutAgent(page);
 	await waitReady(page);
+	await grantSutAgent(page);
 	await page.getByRole("textbox", { name: "要做什么？" }).fill(text);
 	const clicked = Date.now();
 	await page.getByRole("button", { name: "开始" }).click();

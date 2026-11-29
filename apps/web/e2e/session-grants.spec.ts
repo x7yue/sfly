@@ -116,7 +116,7 @@ async function toggle(page: Page, kind: "scenarios" | "agents" | "bots", name: s
 const chosen = (page: Page, kind: "scenarios" | "agents" | "bots") =>
 	page.getByTestId(`grants-${kind}-chosen`);
 
-test("新建会话时勾选：请求里带着勾选（场景是 ID），没勾的类是空的；什么都不勾时不带", async ({
+test("新建会话时勾选：请求里带着勾选（场景是 ID），没勾的类是空的；什么都不勾时不带；Agent 旁写明限制", async ({
 	page,
 	controlPlane,
 }) => {
@@ -139,6 +139,10 @@ test("新建会话时勾选：请求里带着勾选（场景是 ID），没勾�
 	});
 	await page.goto("/sessions");
 	await expect(chosen(page, "scenarios")).toHaveText("没有勾选");
+	// Agent 的勾选旁写明限制（#495）：会话触发的运行只能用勾选了的 Agent。
+	await expect(page.getByTestId("grants-agents")).toContainText(
+		"助手触发的运行只能用这里勾选了的 Agent",
+	);
 	await toggle(page, "scenarios", "巡检");
 	await toggle(page, "agents", "agent-b");
 	await expect(chosen(page, "scenarios")).toHaveText("巡检");
