@@ -9,6 +9,7 @@ import {
 import { eq, inArray } from "drizzle-orm";
 import { recordableAgentTimeMs } from "../agents/agent-clock.js";
 import type { AgentConnection } from "../agents/agent-hub.js";
+import { type AgentRef, sameAgent } from "../agents/agent-ref.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import {
@@ -19,6 +20,7 @@ import {
 	type TaskProgress,
 	tasks,
 } from "../db/schema.js";
+import { taskAgent } from "../engine/step.js";
 import type { RunSecrets } from "../secrets/run-secrets.js";
 import { Topics } from "../sse/topics.js";
 import { clipChars } from "../util/text.js";
@@ -183,7 +185,8 @@ interface TaskState {
 	nodeId: string;
 	attempt: number;
 	order: number;
-	agentName: string | null;
+	/** 任务派给的 Agent（项目 + 名字，#502）；还没指定 Agent 的是 undefined。 */
+	agent: AgentRef | undefined;
 	/** 相对数据目录。 */
 	path: string;
 	bytes: number;
@@ -277,9 +280,9 @@ export class TaskLogs {
 		const controlPlaneTime: ControlPlaneTimeOf = (monotonicMs) =>
 			conn.clock.controlPlaneTime(monotonicMs, receivedAt);
 		if (message.body.case === "logs")
-			await this.append(conn.name, message.body.value, controlPlaneTime);
+			await this.append(conn.ref, message.body.value, controlPlaneTime);
 		else if (message.body.case === "progress")
-			await this.recordProgress(conn.name, message.body.value, controlPlaneTime);
+			await this.recordProgress(conn.ref, message.body.value, controlPlaneTime);
 	}
 
 	/** 任务是否存在。 */
@@ -323,9 +326,9 @@ export class TaskLogs {
 	 * 追加一批日志（只接受任务所在 Agent 上报的）；同一任务的追加串行执行。
 	 * `controlPlaneTime` 把一行的单调时钟读数折算成控制面时间。
 	 */
-	append(agentName: string, batch: LogBatch, controlPlaneTime: ControlPlaneTimeOf): Promise<void> {
+	append(agent: AgentRef, batch: LogBatch, controlPlaneTime: ControlPlaneTimeOf): Promise<void> {
 		return this.#serial(batch.taskId, async () => {
-			const state = await this.#stateFor(batch.taskId, agentName);
+			const state = await this.#stateFor(batch.taskId, agent);
 			if (!state || state.truncated) return;
 			await this.#write(
 				batch.taskId,
@@ -497,12 +500,12 @@ export class TaskLogs {
 
 	/** 记录最新进度（只接受任务所在 Agent 上报的）；与同一任务的日志追加串行执行。 */
 	recordProgress(
-		agentName: string,
+		agent: AgentRef,
 		progress: Progress,
 		controlPlaneTime: ControlPlaneTimeOf,
 	): Promise<void> {
 		return this.#serial(progress.taskId, async () => {
-			const state = await this.#stateFor(progress.taskId, agentName);
+			const state = await this.#stateFor(progress.taskId, agent);
 			if (!state) return;
 			const value = await this.withRunSecrets(state.runId, async (secrets) => {
 				const value: TaskProgressView = {
@@ -579,14 +582,15 @@ export class TaskLogs {
 		return next;
 	}
 
-	/** 任务所在 Agent 是 agentName 时的状态；缓存里的可能是派发之前读到的，不一致时重新读取一次。 */
-	async #stateFor(taskId: string, agentName: string): Promise<TaskState | undefined> {
+	/** 任务派给的是 `agent` 时的状态；缓存里的可能是派发之前读到的，不一致时重新读取一次。 */
+	async #stateFor(taskId: string, agent: AgentRef): Promise<TaskState | undefined> {
+		const mine = (s: TaskState | undefined) => s?.agent !== undefined && sameAgent(s.agent, agent);
 		let state = await this.#state(taskId);
-		if (state && state.agentName !== agentName) {
+		if (state && !mine(state)) {
 			this.#states.delete(taskId);
 			state = await this.#state(taskId);
 		}
-		return state?.agentName === agentName ? state : undefined;
+		return mine(state) ? state : undefined;
 	}
 
 	#state(taskId: string): Promise<TaskState | undefined> {
@@ -696,7 +700,7 @@ export class TaskLogs {
 			nodeId: task.nodeId,
 			attempt: task.attempt,
 			order: task.seq,
-			agentName: task.agentName,
+			agent: taskAgent(task),
 			path,
 			bytes,
 			recordedBytes: task.logBytes,

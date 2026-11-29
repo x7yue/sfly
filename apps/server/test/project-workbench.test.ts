@@ -233,7 +233,7 @@ describe("项目的工作台", () => {
 			await expect(authenticator.authenticate(undefined, "legacy")).rejects.toThrow();
 			// 登记连接之前的再确认也一样：抛出来，`attach` 没有把这条连接放进连接表。
 			await expect(attach("legacy-2", { kind: "shared" })).rejects.toThrow();
-			expect(hub.connection("legacy-2")).toBeUndefined();
+			expect(hub.connection({ project: DEFAULT_PROJECT, name: "legacy-2" })).toBeUndefined();
 			expect(await agentRow("legacy-2")).toBeUndefined();
 			await restore();
 			expect((await authenticator.authenticate("s3cret", "legacy")).ok).toBe(true);
@@ -435,7 +435,7 @@ describe("项目的工作台", () => {
 			await held;
 			expect(await registering).toMatchObject({ ok: true });
 			await refused;
-			expect(hub.connection("legacy")).toBeUndefined();
+			expect(hub.connection({ project: DEFAULT_PROJECT, name: "legacy" })).toBeUndefined();
 			expect(await agentRow("legacy")).toBeUndefined();
 			// 没带凭据的连接也一样。
 			await expect(attach("legacy-2", { kind: "none" })).rejects.toBeInstanceOf(
@@ -454,7 +454,7 @@ describe("项目的工作台", () => {
 			await expect(attach("legacy", outcome.auth, outcome.project)).rejects.toBeInstanceOf(
 				AgentConnectionRefused,
 			);
-			expect(hub.connection("legacy")).toBeUndefined();
+			expect(hub.connection({ project: DEFAULT_PROJECT, name: "legacy" })).toBeUndefined();
 		});
 
 		it("反复同时做（先后交替）：登记和旧方式的连接同时来，结果总是二选一——登记成功时旧方式的连接进不来，旧方式的连接进来时登记被拒绝并列出它", async () => {

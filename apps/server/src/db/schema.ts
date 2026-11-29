@@ -505,6 +505,8 @@ export const runs = pgTable(
 		index("runs_project_started").on(t.projectId, t.startedAt, t.id),
 		// 删会话时数据库按它找引用它的运行（置空）：没有索引就要顺序扫整张表。
 		index("runs_session").on(t.sessionId).where(sql`${t.sessionId} is not null`),
+		// 给任务的组合外键当目标（`tasks_run_project_fk`）：任务记的项目恒等于它的运行的项目（#502）。
+		unique("runs_id_project").on(t.id, t.projectId),
 	],
 );
 
@@ -549,6 +551,12 @@ export const tasks = pgTable(
 			.references(() => chainInstances.id),
 		nodeId: text("node_id").notNull(),
 		attempt: integer("attempt").notNull(),
+		/**
+		 * 运行所在的项目（#502）：和 `agent_name` 一起是任务派给的那台 Agent（项目 + 名字），派发、租约、心跳、结果和上报的归属
+		 * 都按它们找任务。写任务行时（引擎的 `firstAttempt` 和重试）取运行的项目；组合外键 `tasks_run_project_fk` 保证它恒等于
+		 * 运行的项目。升级前的任务按运行回填。
+		 */
+		projectId: text("project_id").$type<ProjectId>().notNull(),
 		agentName: text("agent_name"),
 		status: text("status").$type<TaskStatus>().notNull(),
 		/** 派发时解析过引用的输入；排队时为空。 */
@@ -624,14 +632,19 @@ export const tasks = pgTable(
 		releasedAt: timestamptz("released_at"),
 	},
 	(t) => [
-		// 还在（或可能还在）Agent 手上的尝试：重连、心跳时按 Agent 找它们。
+		foreignKey({
+			name: "tasks_run_project_fk",
+			columns: [t.runId, t.projectId],
+			foreignColumns: [runs.id, runs.projectId],
+		}),
+		// 还在（或可能还在）Agent 手上的尝试：重连、心跳时按 Agent（项目 + 名字）找它们。
 		index("tasks_unreleased")
-			.on(t.agentName)
+			.on(t.projectId, t.agentName)
 			.where(sql`${t.leaseExpiresAt} is not null and ${t.releasedAt} is null`),
 		index("tasks_lease").on(t.leaseExpiresAt).where(sql`${t.status} = 'running'`),
 		index("tasks_queue_timeout").on(t.queueExpiresAt).where(sql`${t.status} = 'queued'`),
 		unique("tasks_attempt").on(t.chainInstanceId, t.nodeId, t.attempt),
-		index("tasks_agent_status").on(t.agentName, t.status),
+		index("tasks_agent_status").on(t.projectId, t.agentName, t.status),
 		index("tasks_chain_instance").on(t.chainInstanceId),
 	],
 );

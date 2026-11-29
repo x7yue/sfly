@@ -110,8 +110,8 @@ export async function seedRemovedKindScenario(cp: TestControlPlane): Promise<typ
 		);
 		const task = (id: string, node: string, inputs: unknown, outputs: unknown) =>
 			client.query(
-				`insert into tasks (id, run_id, chain_instance_id, node_id, attempt, status, inputs, outputs, queued_at, started_at, ended_at)
-				values ($1, $2, $3, $4, 1, 'success', $5, $6, $7, $7, $7)`,
+				`insert into tasks (id, run_id, project_id, chain_instance_id, node_id, attempt, status, inputs, outputs, queued_at, started_at, ended_at)
+				values ($1, $2, (select project_id from runs where id = $2), $3, $4, 1, 'success', $5, $6, $7, $7, $7)`,
 				[id, IDS.run, IDS.chain, node, JSON.stringify(inputs), JSON.stringify(outputs), AT],
 			);
 		await task(IDS.tasks.entry, "entry", null, {});
@@ -191,13 +191,13 @@ export async function seedWaitingSleepRun(cp: TestControlPlane): Promise<typeof 
 			[WAITING.chain, WAITING.run, AT],
 		);
 		await client.query(
-			`insert into tasks (id, run_id, chain_instance_id, node_id, attempt, status, inputs, outputs, queued_at, started_at, ended_at)
-			values ($1, $2, $3, 'entry', 1, 'success', null, '{}', $4, $4, $4)`,
+			`insert into tasks (id, run_id, project_id, chain_instance_id, node_id, attempt, status, inputs, outputs, queued_at, started_at, ended_at)
+			values ($1, $2, (select project_id from runs where id = $2), $3, 'entry', 1, 'success', null, '{}', $4, $4, $4)`,
 			[WAITING.tasks.entry, WAITING.run, WAITING.chain, AT],
 		);
 		await client.query(
-			`insert into tasks (id, run_id, chain_instance_id, node_id, attempt, status, inputs, queued_at, started_at)
-			values ($1, $2, $3, 'wait', 1, 'waiting', '{"duration":"5s"}', $4, $4)`,
+			`insert into tasks (id, run_id, project_id, chain_instance_id, node_id, attempt, status, inputs, queued_at, started_at)
+			values ($1, $2, (select project_id from runs where id = $2), $3, 'wait', 1, 'waiting', '{"duration":"5s"}', $4, $4)`,
 			[WAITING.tasks.wait, WAITING.run, WAITING.chain, AT],
 		);
 		return WAITING;
@@ -289,8 +289,8 @@ export async function seedWaitingRaceRun(cp: TestControlPlane): Promise<typeof R
 		);
 		const task = (id: string, chain: string, node: string, status: string, inputs: unknown) =>
 			client.query(
-				`insert into tasks (id, run_id, chain_instance_id, node_id, attempt, status, inputs, outputs, queued_at, started_at, ended_at)
-				values ($1, $2, $3, $4, 1, $5, $6, $7, $8, $8, $9)`,
+				`insert into tasks (id, run_id, project_id, chain_instance_id, node_id, attempt, status, inputs, outputs, queued_at, started_at, ended_at)
+				values ($1, $2, (select project_id from runs where id = $2), $3, $4, 1, $5, $6, $7, $8, $8, $9)`,
 				[
 					id,
 					RACE.run,

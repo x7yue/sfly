@@ -398,7 +398,7 @@ export class SessionService {
 				},
 			};
 		}
-		const connection = hub.connection(name);
+		const connection = hub.connection({ project, name });
 		if (!connection) {
 			return { problem: { kind: "workbench_offline", message: `工作台 ${name} 不在线` } };
 		}
@@ -446,7 +446,9 @@ export class SessionService {
 			exposure: this.deps.exposure.get(
 				project,
 				registered,
-				registered === undefined ? undefined : this.deps.hub.connection(registered),
+				registered === undefined
+					? undefined
+					: this.deps.hub.connection({ project, name: registered }),
 			),
 		};
 	}

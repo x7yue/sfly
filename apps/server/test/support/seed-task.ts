@@ -41,8 +41,8 @@ export async function seedTask(
 			[chain, run, at],
 		);
 		await client.query(
-			`insert into tasks (id, run_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at)
-			values ($1, $2, $3, 'a', 1, $4, $5, $6, $6)`,
+			`insert into tasks (id, run_id, project_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at)
+			values ($1, $2, (select project_id from runs where id = $2), $3, 'a', 1, $4, $5, $6, $6)`,
 			[task, run, chain, options.agent, options.status, at],
 		);
 	} finally {

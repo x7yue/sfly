@@ -550,6 +550,7 @@ const LATER_COLUMNS: [string, string, string][] = [
 	["tasks", "released_at", "timestamp with time zone"],
 	["tasks", "referenced_feishu_bots", "text[] DEFAULT '{}' NOT NULL"],
 	["tasks", "log_agent_seq", "bigint DEFAULT 0 NOT NULL"],
+	["tasks", "project_id", "text"],
 	["runs", "triggered_via", "text"],
 	["runs", "cancel_requested_via", "text"],
 	["orchestration_versions", "author_via", "text"],

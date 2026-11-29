@@ -23,12 +23,12 @@ export function createLegacyAgentAccess(deps: {
 		ON_AGENT.map((status) => sql`${status}`),
 		sql`, `,
 	);
-	/** 此刻以旧方式连接着的 Agent 的名字；窗口关上了或者一台都没有时为 undefined（不用查库）。 */
+	/** 此刻以旧方式连接着的 Agent（项目 + 名字，#502）；窗口关上了或者一台都没有时为 undefined（不用查库）。 */
 	const legacyNames = async () => {
-		const names = deps.hub.legacyConnected();
-		if (names.length === 0 || !(await deps.windowOpen())) return undefined;
+		const agents = deps.hub.legacyConnected();
+		if (agents.length === 0 || !(await deps.windowOpen())) return undefined;
 		return sql.join(
-			names.map((name) => sql`${name}`),
+			agents.map(({ project, name }) => sql`(${project}, ${name})`),
 			sql`, `,
 		);
 	};
@@ -46,7 +46,7 @@ export function createLegacyAgentAccess(deps: {
 				select 1 from tasks t
 				join runs r on r.id = t.run_id
 				join orchestration_versions v on v.id = r.orchestration_version_id
-				where t.agent_name in (${names})
+				where (t.project_id, t.agent_name) in (${names})
 					and t.status in (${onAgent})
 					and (r.project_id = ${project} or ${project} = ${PUBLIC_PROJECT})
 					and v.document -> 'packages' ->> ${name} = ${version}
@@ -62,7 +62,7 @@ export function createLegacyAgentAccess(deps: {
 			return exists(sql`
 				select 1 from tasks t
 				where t.id = ${taskId}
-					and t.agent_name in (${names})
+					and (t.project_id, t.agent_name) in (${names})
 					and (t.status in ('dispatched', 'running') or (t.status = 'cancelled' and t.started_at is not null))`);
 		},
 		async taskArtifacts(taskId: string) {
@@ -73,7 +73,7 @@ export function createLegacyAgentAccess(deps: {
 				select 1 from tasks t
 				join tasks other on other.run_id = t.run_id
 				where t.id = ${taskId}
-					and other.agent_name in (${names})
+					and (other.project_id, other.agent_name) in (${names})
 					and other.status in (${onAgent})`);
 		},
 	};
