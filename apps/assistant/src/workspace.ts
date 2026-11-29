@@ -7,7 +7,7 @@ import {
 	NESTED_REPOS_MAX,
 	SESSION_EVENT_LIMITS,
 } from "@sfly/schema";
-import { AgentAnswer, type AgentClient } from "./agent.js";
+import { AgentAnswer, type AgentClient, WorkbenchError } from "./agent.js";
 import type { Redactor } from "./redact.js";
 
 /**
@@ -582,7 +582,7 @@ export async function commitChanges(
  * 才算 `more`，并且不再往下读（结束这条命令）；否则读到索引结束。不按字节截断：大工作区里嵌套仓库排在后面时也找得到，
  * 只有一个时也不会多写「等」（#932 第 1 轮）。没有时 undefined。
  */
-async function nestedRepositories(
+export async function nestedRepositories(
 	agent: WorkspaceAgent,
 	call: { args: string[]; cwd: string; env: Record<string, string>; signal?: AbortSignal },
 ): Promise<{ paths: string[]; more: boolean } | undefined> {
@@ -627,11 +627,18 @@ async function nestedRepositories(
 			},
 		});
 	} catch (error) {
-		// 找到第 NESTED_REPOS_MAX + 1 个之后自己结束的：不是出错（调用方放弃了才是）。
-		if (more && enough.signal.aborted && !call.signal?.aborted) code = 0;
-		else throw error;
+		// 找到第 NESTED_REPOS_MAX + 1 个之后自己结束的：只豁免这一种取消（调用方放弃、工作台出错照样抛）。
+		const stoppedByUs =
+			more &&
+			enough.signal.aborted &&
+			!call.signal?.aborted &&
+			error instanceof WorkbenchError &&
+			error.message === "aborted";
+		if (!stoppedByUs) throw error;
+		return { paths, more };
 	}
-	if (!more) must({ code, stdout: Buffer.alloc(0), stderr, cut: false }, "git ls-files");
+	// 命令自己结束了（读到了退出码）：不管有没有凑够，git 失败（退出码非零）就是失败，不当成功（#932 第 3 轮）。
+	must({ code, stdout: Buffer.alloc(0), stderr, cut: false }, "git ls-files");
 	if (paths.length === 0) return undefined;
 	return { paths, more };
 }
