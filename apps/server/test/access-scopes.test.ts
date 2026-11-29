@@ -82,6 +82,9 @@ const WRITE_ROUTES: Record<string, Scope | null> = {
 	"POST /sessions/:id/end": "edit",
 	// 改会话的勾选（#495）：同样是会话的写，只有人能做；勾的东西要的范围由处理函数另外核对（勾场景要编辑，勾 Agent、机器人要运行）
 	"PUT /sessions/:id/grants": "edit",
+	// 勾上、去掉会话勾选里的一项（#495）：和整份替换一样
+	"POST /sessions/:id/grants/:kind/:item/add": "edit",
+	"POST /sessions/:id/grants/:kind/:item/remove": "edit",
 	// 改会话的「联调时可以使用项目密钥」（会话，写）→ 编辑，凭据是人（#497）
 	"PATCH /sessions/:id": "edit",
 	// 登记会话构建（会话，写，creates: session_build）：会话只被读，新建的是会话构建 → 会话构建（ADR 0029 范围表，#795）
@@ -209,6 +212,8 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 			"POST /projects/:project/sessions",
 			"POST /projects/:project/tokens",
 			"POST /sessions/:id/end",
+			"POST /sessions/:id/grants/:kind/:item/add",
+			"POST /sessions/:id/grants/:kind/:item/remove",
 			"POST /sessions/:id/messages",
 			"POST /sessions/:id/stop",
 			"PUT /projects/:project/secrets/:name",

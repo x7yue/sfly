@@ -1556,6 +1556,8 @@ export interface Api {
 		 * （项目管理员、平台管理员也不行：要收回，就停止或结束这个会话）；改的人此刻要有对应的范围（勾场景要「编辑」，勾 Agent、
 		 * 机器人要「运行」），没有 403 `forbidden`。勾选的东西不在会话的项目里（或不存在）404 `not_found`，`details` 按类列出找不到的，
 		 * 什么都不改。不用助手服务：助手没有配置时照常能改。会话已结束 409 `session_ended`：结束之后勾选就是结束那一刻的样子，不再变（和结束会话锁同一行，互斥）。
+		 *
+		 * 整份替换会覆盖别处刚做的改动（另一个标签页刚撤掉的会被这里旧的清单加回来）：要改一项，用 `grantAdd` / `grantRemove`。
 		 */
 		grants: Endpoint<
 			{
@@ -1563,6 +1565,41 @@ export interface Api {
 					id: string;
 				};
 				body: SessionGrants;
+			},
+			SessionView
+		>;
+		/**
+		 * `POST /sessions/:id/grants/:kind/:item/add`
+		 *
+		 * 勾上会话勾选里的一项（#495）：`kind` 是 `scenarios`（`item` 是场景 ID）、`agents` 或 `feishu_bots`（`item` 是名字），返回会话。
+		 * 只改这一项，别的不动：两处同时各改各的不会互相覆盖。已经勾上的照样成功（幂等）。检查和整份替换（`grants`）同一段：
+		 * 只有发起人能改（别人 403 `forbidden`）；改的人此刻要有对应的范围（场景要「编辑」，Agent、机器人要「运行」，没有 403）；
+		 * 这一项要在会话的项目里（不在或不存在 404 `not_found`）；会话已结束 409 `session_ended`；会话令牌不能改（403）。
+		 */
+		grantAdd: Endpoint<
+			{
+				params: {
+					id: string;
+					kind: "scenarios" | "agents" | "feishu_bots";
+					item: string;
+				};
+			},
+			SessionView
+		>;
+		/**
+		 * `POST /sessions/:id/grants/:kind/:item/remove`
+		 *
+		 * 去掉会话勾选里的一项（#495），返回会话。只改这一项；本来就没有的照样成功（幂等），那样东西已经删掉、不在项目里了也一样
+		 * （撤销总是做得成）。只有发起人能改（别人 403）；会话已结束 409 `session_ended`；会话令牌不能改（403）。去掉不看范围：
+		 * 和整份替换一样，只核对留下来的、新加的。
+		 */
+		grantRemove: Endpoint<
+			{
+				params: {
+					id: string;
+					kind: "scenarios" | "agents" | "feishu_bots";
+					item: string;
+				};
 			},
 			SessionView
 		>;
@@ -1715,6 +1752,8 @@ export const routes = {
 		message: { method: "POST", path: "/sessions/:id/messages", kind: "endpoint" },
 		stop: { method: "POST", path: "/sessions/:id/stop", kind: "endpoint" },
 		grants: { method: "PUT", path: "/sessions/:id/grants", kind: "endpoint" },
+		grantAdd: { method: "POST", path: "/sessions/:id/grants/:kind/:item/add", kind: "endpoint" },
+		grantRemove: { method: "POST", path: "/sessions/:id/grants/:kind/:item/remove", kind: "endpoint" },
 		end: { method: "POST", path: "/sessions/:id/end", kind: "endpoint" },
 	},
 	sessionBuilds: {

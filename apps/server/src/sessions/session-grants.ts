@@ -135,6 +135,73 @@ export async function writeGrants(
 	}
 }
 
+/** 单项增减（#495）：勾上或去掉哪一类里的哪一项（场景 ID，或 Agent、机器人的名字）。 */
+export interface GrantChange {
+	kind: keyof SessionGrants;
+	item: string;
+	add: boolean;
+}
+
+/** 只有这一项的勾选（核对、检查范围时用，和整份替换走同一段代码）。 */
+export function grantsWith(kind: keyof SessionGrants, item: string): SessionGrants {
+	return { scenarios: [], agents: [], feishu_bots: [], [kind]: [item] };
+}
+
+/**
+ * 勾上或去掉一项。调用方持有会话那一行的锁；勾上的那样东西已经核对过（{@link lockGrantTargets}）。已经是那样的什么都不做。
+ */
+export async function writeGrantChange(
+	tx: Tx,
+	session: { id: string; projectId: ProjectId },
+	change: GrantChange,
+): Promise<void> {
+	const base = { sessionId: session.id, projectId: session.projectId };
+	if (change.kind === "scenarios") {
+		if (change.add) {
+			await tx
+				.insert(sessionScenarios)
+				.values({ ...base, orchestrationId: change.item })
+				.onConflictDoNothing();
+		} else {
+			await tx
+				.delete(sessionScenarios)
+				.where(
+					and(
+						eq(sessionScenarios.sessionId, session.id),
+						eq(sessionScenarios.orchestrationId, change.item),
+					),
+				);
+		}
+	} else if (change.kind === "agents") {
+		if (change.add) {
+			await tx
+				.insert(sessionAgents)
+				.values({ ...base, agentName: change.item })
+				.onConflictDoNothing();
+		} else {
+			await tx
+				.delete(sessionAgents)
+				.where(
+					and(eq(sessionAgents.sessionId, session.id), eq(sessionAgents.agentName, change.item)),
+				);
+		}
+	} else if (change.add) {
+		await tx
+			.insert(sessionFeishuBots)
+			.values({ ...base, botName: change.item })
+			.onConflictDoNothing();
+	} else {
+		await tx
+			.delete(sessionFeishuBots)
+			.where(
+				and(
+					eq(sessionFeishuBots.sessionId, session.id),
+					eq(sessionFeishuBots.botName, change.item),
+				),
+			);
+	}
+}
+
 /** 会话的勾选（会话视图用）：场景带此刻的名字，按名字排；Agent、机器人按名字排。 */
 export async function readGrants(db: Db | Tx, sessionId: string): Promise<SessionGrantsView> {
 	const scenarios = await db

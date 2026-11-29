@@ -31,6 +31,11 @@ const ProjectParams = z.object({ project: z.string() });
 
 /** 路径里的会话 ID：不是 UUID 时控制面返回 404（与找不到相同），所以这里只要求是字符串。 */
 const IdParams = z.object({ id: z.string() });
+/** 会话勾选里的一项：会话、哪一类、这一项（场景 ID，或 Agent、机器人的名字）。 */
+const GrantItemParams = IdParams.extend({
+	kind: z.enum(["scenarios", "agents", "feishu_bots"]),
+	item: z.string().min(1),
+});
 
 export const sessionsApi = {
 	/** 项目里的会话（最近活动在前），以及助手此刻能不能用。 */
@@ -154,6 +159,8 @@ export const sessionsApi = {
 	 * （项目管理员、平台管理员也不行：要收回，就停止或结束这个会话）；改的人此刻要有对应的范围（勾场景要「编辑」，勾 Agent、
 	 * 机器人要「运行」），没有 403 `forbidden`。勾选的东西不在会话的项目里（或不存在）404 `not_found`，`details` 按类列出找不到的，
 	 * 什么都不改。不用助手服务：助手没有配置时照常能改。会话已结束 409 `session_ended`：结束之后勾选就是结束那一刻的样子，不再变（和结束会话锁同一行，互斥）。
+	 *
+	 * 整份替换会覆盖别处刚做的改动（另一个标签页刚撤掉的会被这里旧的清单加回来）：要改一项，用 `grantAdd` / `grantRemove`。
 	 */
 	grants: endpoint({
 		method: "PUT",
@@ -165,6 +172,39 @@ export const sessionsApi = {
 		key: ["sessions", "grants"],
 		params: IdParams,
 		body: SessionGrants,
+		response: SessionView,
+	}),
+	/**
+	 * 勾上会话勾选里的一项（#495）：`kind` 是 `scenarios`（`item` 是场景 ID）、`agents` 或 `feishu_bots`（`item` 是名字），返回会话。
+	 * 只改这一项，别的不动：两处同时各改各的不会互相覆盖。已经勾上的照样成功（幂等）。检查和整份替换（`grants`）同一段：
+	 * 只有发起人能改（别人 403 `forbidden`）；改的人此刻要有对应的范围（场景要「编辑」，Agent、机器人要「运行」，没有 403）；
+	 * 这一项要在会话的项目里（不在或不存在 404 `not_found`）；会话已结束 409 `session_ended`；会话令牌不能改（403）。
+	 */
+	grantAdd: endpoint({
+		method: "POST",
+		path: "/sessions/:id/grants/:kind/:item/add",
+		summary: "勾上会话勾选里的一项（场景、Agent 或机器人）",
+		effect: "write",
+		resource: { kind: "session", target: { params: "id" } },
+		client: true,
+		key: ["sessions", "grants", "add"],
+		params: GrantItemParams,
+		response: SessionView,
+	}),
+	/**
+	 * 去掉会话勾选里的一项（#495），返回会话。只改这一项；本来就没有的照样成功（幂等），那样东西已经删掉、不在项目里了也一样
+	 * （撤销总是做得成）。只有发起人能改（别人 403）；会话已结束 409 `session_ended`；会话令牌不能改（403）。去掉不看范围：
+	 * 和整份替换一样，只核对留下来的、新加的。
+	 */
+	grantRemove: endpoint({
+		method: "POST",
+		path: "/sessions/:id/grants/:kind/:item/remove",
+		summary: "去掉会话勾选里的一项（场景、Agent 或机器人）",
+		effect: "write",
+		resource: { kind: "session", target: { params: "id" } },
+		client: true,
+		key: ["sessions", "grants", "remove"],
+		params: GrantItemParams,
 		response: SessionView,
 	}),
 	/**
