@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import type { SecretView } from "@sfly/schema";
 import { signInAs } from "./agent-admin-support";
 import { expect, test } from "./fixtures";
 import { PARAM_SCENARIO } from "./run-drawer-scenario";
@@ -68,10 +69,18 @@ test("升级前存下的名字是 . 的密钥：替换时直接说明这个名�
 }) => {
 	// 接口已经建不出这样的密钥：列表的响应里放一条，模拟升级前存下的。
 	const at = "2026-11-01T00:00:00.000Z";
+	// 按接口的类型写：响应的形状变了（比如加字段）编译就过不了，不会让页面拿到缺字段的数据而崩掉。
+	const legacy: SecretView = {
+		name: ".",
+		created_at: at,
+		updated_at: at,
+		updated_by: "旧人",
+		used_by: [],
+	};
 	await page.route("**/api/projects/default/secrets", (route) =>
 		route.request().method() === "GET"
 			? route.fulfill({
-					json: { secrets: [{ name: ".", created_at: at, updated_at: at, updated_by: "旧人" }] },
+					json: { secrets: [legacy] },
 				})
 			: route.fallback(),
 	);
