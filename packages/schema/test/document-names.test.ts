@@ -52,6 +52,24 @@ describe("场景文档里的名字", () => {
 		]);
 	});
 
+	it("没写名称的子流程用节点 ID 作名称：新出现的、删掉了名称的都按 ID 查；上一个版本里就这样的不查", () => {
+		const bare = (id: string, name?: string): Doc => ({
+			nodes: [{ id, kind: "subflow_entry", ...(name === undefined ? {} : { name }) }],
+		});
+		expect(documentNameIssues(bare(`s${RLO}`), undefined)).toEqual([
+			{
+				path: ["nodes", 0, "id"],
+				message: expect.stringMatching(
+					/^子流程 s.* 的名称（没写名称，用节点 ID）的第 2 个字符是 U\+202E：/,
+				),
+			},
+		]);
+		// 原来写了名称、这次删掉：实际显示的名称变成 ID，算改了。
+		expect(documentNameIssues(bare(`s${RLO}`), bare(`s${RLO}`, "监控"))).toHaveLength(1);
+		expect(documentNameIssues(bare(`s${RLO}`), bare(`s${RLO}`))).toEqual([]);
+		expect(documentNameIssues(bare("sub"), undefined)).toEqual([]);
+	});
+
 	it("同名的项按节点 ID 对：旧名字挪到另一个节点上算新写的", () => {
 		const before: Doc = { nodes: [{ id: "a", kind: "package", display_name: `x${RLO}` }] };
 		const moved: Doc = { nodes: [{ id: "b", kind: "package", display_name: `x${RLO}` }] };

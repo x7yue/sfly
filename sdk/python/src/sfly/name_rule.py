@@ -94,28 +94,51 @@ def misplaced_exceptions(text: str) -> list[int]:
 _POSITION_NOTE = "（第几个字符按码位数，从去掉首尾空白之后的第一个算起）"
 
 
-def name_problem(what: str, text: str, *, require_visible: bool = True) -> str | None:
-    """名字里第一个不合格的地方写成一句话，没有时是 None。
+def first_problem(text: str) -> tuple[str, int] | None:
+    """名字里第一个不合格的地方，没有时是 None。
 
-    说法和 TS 的 `describeNameProblem` 一样。`what` 是「产物的名称」这样的主语。
-    表里的字符和位置不对的零宽连接符、零宽不连字符、变体选择符按位置先后取第一个；
-    `require_visible` 时整段要有至少一个看得见的字符（空串不算问题，「不能为空」
-    由调用方说）。
+    返回 (`"rejected"` 或 `"misplaced"`, 下标从 0 起)，或 (`"no_visible"`, -1)。
+
+    和 TS 的 `nameProblem` 同一个判断：表里的字符和位置不对的零宽连接符、零宽不连字符、变体选择符
+    按位置先后取第一个；都没有时整段要有至少一个看得见的字符（空串不算问题）。
     """
     rejected = next((i for i, char in enumerate(text) if _UNSAFE.fullmatch(char)), None)
     misplaced = next(iter(misplaced_exceptions(text)), None)
     if rejected is not None and (misplaced is None or rejected <= misplaced):
-        return (
-            f"{what}的第 {rejected + 1} 个字符是 U+{ord(text[rejected]):04X}："
-            f"名字里不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符{_POSITION_NOTE}"
-        )
+        return ("rejected", rejected)
     if misplaced is not None:
+        return ("misplaced", misplaced)
+    if text and not any(_is_visible_base(char) for char in text):
+        return ("no_visible", -1)
+    return None
+
+
+def describe_problem(what: str, kind: str, position: int, char: str) -> str:
+    """不合格的字符写成一句话，`position` 从 1 起（和 TS 的 `describeNameProblem` 同样的说法）。"""
+    where = f"{what}的第 {position} 个字符是 U+{ord(char):04X}："
+    if kind == "rejected":
         return (
-            f"{what}的第 {misplaced + 1} 个字符是 U+{ord(text[misplaced]):04X}："
-            "零宽连接符、零宽不连字符和变体选择符只能紧跟在一个看得见的字符后面"
-            "（不能在名字开头，不能连着出现，不能接在空白后面；变体选择符后面只能接零宽连接符）"
+            f"{where}名字里不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符"
             f"{_POSITION_NOTE}"
         )
-    if require_visible and text and not any(_is_visible_base(char) for char in text):
+    return (
+        f"{where}零宽连接符、零宽不连字符和变体选择符只能紧跟在一个看得见的字符后面"
+        "（不能在名字开头，不能连着出现，不能接在空白后面；变体选择符后面只能接零宽连接符）"
+        f"{_POSITION_NOTE}"
+    )
+
+
+def name_problem(what: str, text: str) -> str | None:
+    """名字里第一个不合格的地方写成一句话，没有时是 None。
+
+    说法和 TS 的 `describeNameProblem` 一样。
+
+    `what` 是「产物的名称」这样的主语。
+    """
+    found = first_problem(text)
+    if found is None:
+        return None
+    kind, index = found
+    if kind == "no_visible":
         return f"{what}里没有看得见的字符"
-    return None
+    return describe_problem(what, kind, index + 1, text[index])

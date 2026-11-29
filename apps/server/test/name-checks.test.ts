@@ -11,6 +11,11 @@ import { startTestControlPlane, type TestControlPlane } from "./support/test-con
 
 const RLO = String.fromCodePoint(0x202e);
 const ZWSP = String.fromCodePoint(0x200b);
+const ZWJ = String.fromCodePoint(0x200d);
+/** 带零宽连接符的表情（一家人）：连接符在合法的位置。 */
+const FAMILY = [0x1f468, 0x200d, 0x1f469, 0x200d, 0x1f467]
+	.map((c) => String.fromCodePoint(c))
+	.join("");
 
 interface ErrorBody {
 	error: { code: string; message: string; details?: unknown };
@@ -279,8 +284,28 @@ describe("成员写的名称和产物的名称在写入时过名字的那张表"
 			await rejected(
 				await upload("out/ /a.txt"),
 				"invalid_artifact_name",
-				/有一段路径没有看得见的字符/,
+				/^产物的名称的第 2 段路径里没有看得见的字符/,
 			);
+		});
+
+		it("每一段路径单独按名字的规则：段首的零宽连接符（整段只有它，或后面还有字）说出相对整个名称的位置；控制字符也说出位置", async () => {
+			await rejected(
+				await upload(`out/${ZWJ}/a.txt`),
+				"invalid_artifact_name",
+				/^产物的名称的第 5 个字符是 U\+200D：零宽连接符/,
+			);
+			await rejected(
+				await upload(`out/${ZWJ}b.txt`),
+				"invalid_artifact_name",
+				/^产物的名称的第 5 个字符是 U\+200D：零宽连接符/,
+			);
+			await rejected(
+				await upload("a\tb.txt"),
+				"invalid_artifact_name",
+				/^产物的名称的第 2 个字符是 U\+0009：.*（名称是「a\\u0009b\.txt」）$/,
+			);
+			// 表情序列里合法位置的零宽连接符照常。
+			expect((await upload(`out/${FAMILY}.png`)).status).toBe(201);
 		});
 
 		it("正常的中文、带空格和点的名称照常；旧名称下载时看不见的字符换成 _", async () => {
@@ -295,6 +320,17 @@ describe("成员写的名称和产物的名称在写入时过名字的那张表"
 			expect(res.headers.get("content-disposition")).toBe(
 				"attachment; filename=\"leg_acy_.txt\"; filename*=UTF-8''leg_acy_.txt",
 			);
+			// 位置不对的零宽连接符（段首）也换成 _；表情序列里合法位置的留着（只改响应头，不改存下的名字和下载地址）。
+			expect((await upload("legacy2.txt", "old2")).status).toBe(201);
+			const oldName = `${ZWJ}x${FAMILY}.txt`;
+			await renameArtifact(cp.database.url, task.taskId, "legacy2.txt", oldName);
+			const second = await cp.fetch(
+				`/tasks/${task.taskId}/artifacts/${encodeURIComponent(oldName)}`,
+			);
+			expect(second.status).toBe(200);
+			const disposition = second.headers.get("content-disposition") ?? "";
+			const utf8 = decodeURIComponent(disposition.split("filename*=UTF-8''")[1] ?? "");
+			expect(utf8).toBe(`_x${FAMILY}.txt`);
 		});
 	});
 });

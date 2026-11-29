@@ -35,7 +35,6 @@ def test_name_problem_says_the_same_as_the_control_plane() -> None:
         f"{NOTE}"
     )
     assert name_problem("产物的名称", " ") == "产物的名称里没有看得见的字符"
-    assert name_problem("产物的名称", " ", require_visible=False) is None
     assert name_problem("产物的名称", "") is None
 
 
@@ -53,7 +52,7 @@ def test_the_first_problem_by_position_wins() -> None:
         (f"out/{ZWSP}/a.txt", "第 5 个字符是 U+200B"),
         (" report.html", "首尾不能有空白"),
         ("report.html ", "首尾不能有空白"),
-        ("out/ /a.txt", "有一段路径没有看得见的字符"),
+        ("out/ /a.txt", "第 2 段路径里没有看得见的字符"),
     ],
 )
 def test_saving_an_artifact_rejects_names_the_control_plane_would_reject(
@@ -62,6 +61,29 @@ def test_saving_an_artifact_rejects_names_the_control_plane_would_reject(
     with pytest.raises(ValueError, match=re.escape(reason)) as raised:
         _artifact_parts(name)
     assert repr(name) in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("name", "reason"),
+    [
+        # 只有一个零宽连接符的一段：段首的位置不对（整个名字里它前面是看得见的 /，也不放过）。
+        (f"out/{ZWJ}/a.txt", "第 5 个字符是 U+200D：零宽连接符"),
+        # 段首位置不对、后面还有看得见的字：说的是位置不对，不是「没有看得见的字符」。
+        (f"out/{ZWJ}b.txt", "第 5 个字符是 U+200D：零宽连接符"),
+        ("a\tb.txt", "第 2 个字符是 U+0009"),
+        ("out/ /a.txt", "第 2 段路径里没有看得见的字符"),
+    ],
+)
+def test_each_path_segment_follows_the_name_rule_on_its_own(name: str, reason: str) -> None:
+    with pytest.raises(ValueError, match=re.escape(reason)):
+        _artifact_parts(name)
+
+
+def test_ref_to_an_old_name_still_works() -> None:
+    """`ref` 只拼地址、不写：升级前存下的旧名字（含零宽空格）照样能引用；路径安全的检查照旧。"""
+    assert _artifact_parts(f"old{ZWSP}.txt", writing=False) == [f"old{ZWSP}.txt"]
+    with pytest.raises(ValueError, match="相对路径"):
+        _artifact_parts("../x", writing=False)
 
 
 @pytest.mark.parametrize(

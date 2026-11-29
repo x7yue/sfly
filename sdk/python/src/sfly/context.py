@@ -674,7 +674,7 @@ class Artifacts:
 
     def ref(self, name: str) -> str:
         """产物引用：下载地址（没有 SFLY_ARTIFACTS_URL 时为本地文件路径）。"""
-        parts = _artifact_parts(name)
+        parts = _artifact_parts(name, writing=False)
         if self._url is not None:
             from urllib.parse import quote
 
@@ -696,27 +696,38 @@ def _data_size(data: bytes | str | os.PathLike[str]) -> int:
 def _artifact_name_problem(name: str, parts: list[str]) -> str | None:
     """和控制面一样过名字的那张表（#700）：不合格的上传会被控制面拒绝、任务失败，保存时提前说清楚为什么。
 
-    名称不去掉首尾空白，首尾有空白直接拒绝（文件名首尾的空白看不出来）；每一段路径都要有看得见的字符。
+    名称不去掉首尾空白，首尾有空白直接拒绝（文件名首尾的空白看不出来）；每一段路径单独按名字的规则
+    判断（段首不能是零宽连接符这类，每一段都要有看得见的字符），位置按整个名称数。
     """
-    from sfly.name_rule import name_problem  # 只在保存产物时用到，不放在导入 sfly 的路径上
+    from sfly.name_rule import describe_problem, first_problem  # 只在写产物时用到
 
     if name.strip() != name:
         return "产物的名称首尾不能有空白"
-    problem = name_problem("产物的名称", name, require_visible=False)
-    if problem is not None:
-        return problem
-    if any(name_problem("路径", part) is not None for part in parts):
-        return "产物的名称里有一段路径没有看得见的字符"
+    offset = 0
+    for i, part in enumerate(parts):
+        found = first_problem(part)
+        if found is not None:
+            kind, index = found
+            if kind == "no_visible":
+                return f"产物的名称的第 {i + 1} 段路径里没有看得见的字符"
+            return describe_problem("产物的名称", kind, offset + index + 1, part[index])
+        offset += len(part) + 1
     return None
 
 
-def _artifact_parts(name: str) -> list[str]:
-    """校验产物名称（与控制面一致），返回路径段。"""
+def _artifact_parts(name: str, *, writing: bool = True) -> list[str]:
+    """校验产物名称（与控制面一致），返回路径段。
+
+    `writing` 为 False（`ref`：只拼下载地址或本地路径，不写也不上传）时只做路径安全的检查，
+    不查名字的表：库里升级前存下的旧名字（#700 之前只拒控制字符）照样能引用。
+    """
     parts = name.split("/")
     bad = (
         not name
         or len(name) > 1024
-        or any(c == "\\" or ord(c) < 0x20 or ord(c) == 0x7F for c in name)
+        or "\\" in name
+        # 写入时控制字符由名字的表拒绝（说出第几个字符），引用时照旧在这里拒绝。
+        or (not writing and any(ord(c) < 0x20 or ord(c) == 0x7F for c in name))
         or any(p in ("", ".", "..") for p in parts)
     )
     if bad:
@@ -724,7 +735,7 @@ def _artifact_parts(name: str) -> list[str]:
             "产物名称必须是产物目录内的相对路径（用 / 分隔，不含空段、. 或 ..、反斜杠），"
             f"实际为 {name!r}"
         )
-    problem = _artifact_name_problem(name, parts)
+    problem = _artifact_name_problem(name, parts) if writing else None
     if problem is not None:
         raise ValueError(f"{problem}（名称是 {name!r}）")
     return parts

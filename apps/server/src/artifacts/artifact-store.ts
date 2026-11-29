@@ -174,9 +174,8 @@ export class ArtifactStore {
 	static invalidName(name: string): string | undefined {
 		if (name.length === 0 || name.length > MAX_NAME_LENGTH)
 			return `name must be 1-${MAX_NAME_LENGTH} characters`;
-		// biome-ignore lint/suspicious/noControlCharactersInRegex: 名称里不允许控制字符
-		if (/[\\\u0000-\u001f\u007f]/.test(name))
-			return "name must not contain \\ or control characters";
+		// 控制字符由下面名字的那张表拒绝（说出第几个字符）；反斜杠不是路径分隔符，单独拒绝。
+		if (name.includes("\\")) return "name must not contain \\";
 		for (const segment of name.split("/")) {
 			if (segment === "" || segment === "." || segment === "..")
 				return "name must be a relative path without empty, '.' or '..' segments";
@@ -495,19 +494,24 @@ export class ArtifactStore {
 export { artifactBaseUrl, artifactUrl } from "@sfly/schema";
 
 /**
- * 产物名称过名字的那张表（#700，和令牌的名称同一个判断；控制台的产物列表显示它，下载时它是文件名）：不能有双向文字的控制字符、零宽空格
- * 这类看不见的字符，说出第几个字符、哪个码位。名称不去掉首尾空白，首尾有空白直接拒绝（文件名首尾的空白看不出来）；每一段路径都要有
- * 看得见的字符。库里已有的名称不动，下载时的文件名另做处理（`content-disposition.ts`）。
+ * 产物名称过名字的那张表（#700，和令牌的名称同一个判断；控制台的产物列表显示它，下载时它是文件名）：不能有控制字符、双向文字的控制字符、
+ * 零宽空格这类看不见的字符，零宽连接符这类只能紧跟在看得见的字符后面。**每一段路径单独按这条规则判断**（段首不能是零宽连接符这类，
+ * 每一段都要有看得见的字符），说出相对整个名称的第几个字符、哪个码位。名称不去掉首尾空白，首尾有空白直接拒绝（文件名首尾的空白看不出来）。
+ * 库里已有的名称不动，下载时的文件名另做处理（`content-disposition.ts`）。
  */
 function artifactNameProblem(name: string): string | undefined {
-	if (name.trim() !== name) return `产物的名称「${escapeUnsafeCharacters(name)}」首尾不能有空白`;
-	const problem = nameProblem(name);
-	if (problem !== undefined && problem.kind !== "no_visible") {
-		return `${describeNameProblem("产物的名称", problem)}（名称是「${escapeUnsafeCharacters(name)}」）`;
-	}
-	const blank = name.split("/").find((segment) => nameProblem(segment)?.kind === "no_visible");
-	if (blank !== undefined) {
-		return `产物的名称「${escapeUnsafeCharacters(name)}」里有一段路径没有看得见的字符`;
+	const shown = `（名称是「${escapeUnsafeCharacters(name, "")}」）`;
+	if (name.trim() !== name) return `产物的名称首尾不能有空白${shown}`;
+	let offset = 0;
+	for (const [i, segment] of name.split("/").entries()) {
+		const problem = nameProblem(segment);
+		if (problem?.kind === "no_visible") {
+			return `产物的名称的第 ${i + 1} 段路径里没有看得见的字符${shown}`;
+		}
+		if (problem !== undefined) {
+			return `${describeNameProblem("产物的名称", { ...problem, position: offset + problem.position })}${shown}`;
+		}
+		offset += Array.from(segment).length + 1;
 	}
 	return undefined;
 }
