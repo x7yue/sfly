@@ -381,15 +381,6 @@ export class SessionService {
 			.select({ disabledAt: agents.disabledAt })
 			.from(agents)
 			.where(and(eq(agents.projectId, project), eq(agents.name, name)));
-		// 登记时要求是这个项目里的 Agent：这个项目里没有这个名字，是库里直接改过（别的项目里同名的是另一台，#502）。
-		if (row === undefined) {
-			return {
-				problem: {
-					kind: "workbench_not_set",
-					message: `登记的工作台 ${name} 不是这个项目里的 Agent：工作台要是这个项目里的 Agent`,
-				},
-			};
-		}
 		// 登记的工作台被停用了：停用的 Agent 连不上也不派发，写「已被停用」，不是「不在线」（项目管理员恢复它，或者换一台登记）。
 		if (row?.disabledAt) {
 			return {
