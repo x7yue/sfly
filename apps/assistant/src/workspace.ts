@@ -224,8 +224,8 @@ export interface CommitOutcome {
 	/** 提交成功之后把临时索引换到真的索引的位置没做成：原因（给日志）。做成了、或者没有提交时 undefined。 */
 	indexError?: string;
 	/**
-	 * 没有改动、而工作区里有嵌套的 git 仓库或子模块时（#786）：它们的路径（相对工作区，至多 {@link NESTED_REPOS_MAX} 个，
-	 * `more` 是还有别的、或者没读全）。平台的提交只把它们记成一个指针（`gitlink`），不进去看，里面的改动不在记录里；
+	 * 没有改动、而工作区里有嵌套的 git 仓库或子模块时（#786）：它们的路径（相对工作区，按索引的顺序至多 {@link NESTED_REPOS_MAX} 个，
+	 * `more` 是还有别的）。平台的提交只把它们记成一个指针（`gitlink`），不进去看，里面的改动不在记录里；
 	 * 调用方在这一轮的结局里写明。有改动、或者没有嵌套仓库时 undefined。
 	 */
 	nested?: { paths: string[]; more: boolean };
@@ -473,7 +473,12 @@ export async function commitChanges(
 			: EMPTY_TREE;
 		const baseTree = recordedTree ?? headTree;
 		if (tree === baseTree) {
-			const nested = await nestedRepositories(run, stage);
+			const nested = await nestedRepositories(agent, {
+				args: stageFlags,
+				cwd: workdir,
+				env: stage,
+				signal,
+			});
 			return {
 				result: undefined,
 				recorded: recordedTree ? input.recorded : parent,
@@ -569,33 +574,64 @@ export async function commitChanges(
 	}
 }
 
-/** 读暂存后的索引找嵌套仓库时，`ls-files` 的输出最多读这么多字节（大工作区里不读全，结果标 `more`）。 */
-const LS_FILES_LIMIT_BYTES = 4 * 1024 * 1024;
-
 /**
  * 工作区里嵌套的 git 仓库和子模块（#786）：暂存之后的临时索引里模式是 `160000`（`gitlink`）的条目。只读平台自己的临时索引
- * （`ls-files --stage`，不看工作区的文件、不进嵌套仓库），和暂存同一个环境，不执行任何仓库里的东西。按索引的顺序取前
- * {@link NESTED_REPOS_MAX} 个；读不全（输出超过 {@link LS_FILES_LIMIT_BYTES}）或者更多时 `more`。没有时 undefined。
+ * （`ls-files --stage -z`，不看工作区的文件、不进嵌套仓库），和暂存同一个环境，不执行任何仓库里的东西。
+ *
+ * **边读边筛**：普通文件的条目读过就丢，只留 gitlink；留够 {@link NESTED_REPOS_MAX} 个之后再见到第 {@link NESTED_REPOS_MAX} + 1 个
+ * 才算 `more`，并且不再往下读（结束这条命令）；否则读到索引结束。不按字节截断：大工作区里嵌套仓库排在后面时也找得到，
+ * 只有一个时也不会多写「等」（#932 第 1 轮）。没有时 undefined。
  */
 async function nestedRepositories(
-	run: (args: string[], env: Record<string, string>, keep?: number) => Promise<GitResult>,
-	stage: Record<string, string>,
+	agent: WorkspaceAgent,
+	call: { args: string[]; cwd: string; env: Record<string, string>; signal?: AbortSignal },
 ): Promise<{ paths: string[]; more: boolean } | undefined> {
-	const listed = await run(["ls-files", "--stage", "-z"], stage, LS_FILES_LIMIT_BYTES);
-	const records = must(listed, "git ls-files").toString("utf8").split("\0");
-	// 读不全时最后一条可能是半截：不要它。
-	if (listed.cut) records.pop();
 	const paths: string[] = [];
-	let more = listed.cut;
-	for (const record of records) {
-		const tab = record.indexOf("\t");
-		if (tab < 0 || !record.startsWith("160000 ")) continue;
+	let more = false;
+	let pending = Buffer.alloc(0);
+	let stderr = "";
+	const enough = new AbortController();
+	const signal = call.signal ? AbortSignal.any([call.signal, enough.signal]) : enough.signal;
+	/** 一条完整的记录（`<模式> <对象> <阶段>\t<路径>`，不含结尾的 NUL）。 */
+	const take = (record: Buffer) => {
+		if (more || record.subarray(0, 7).toString("latin1") !== "160000 ") return;
+		const tab = record.indexOf(0x09);
+		if (tab < 0) return;
 		if (paths.length === NESTED_REPOS_MAX) {
 			more = true;
-			break;
+			enough.abort();
+			return;
 		}
-		paths.push(record.slice(tab + 1));
+		paths.push(record.subarray(tab + 1).toString("utf8"));
+	};
+	let code: number;
+	try {
+		code = await agent.run(["git", ...GIT_FLAGS, ...call.args, "ls-files", "--stage", "-z"], {
+			cwd: call.cwd,
+			env: { ...GIT_ENV, ...call.env },
+			timeoutMs: STEP_TIMEOUT_MS,
+			signal,
+			onData: (data, stream) => {
+				if (stream === "stderr") {
+					if (stderr.length < STDERR_KEEP) stderr += Buffer.from(data).toString("utf8");
+					return;
+				}
+				if (more) return;
+				let chunk = pending.length > 0 ? Buffer.concat([pending, data]) : Buffer.from(data);
+				for (let end = chunk.indexOf(0); end >= 0 && !more; end = chunk.indexOf(0)) {
+					take(chunk.subarray(0, end));
+					chunk = chunk.subarray(end + 1);
+				}
+				// 一条记录还没读完：留到下一段。普通文件的记录也一样（不知道它是不是 gitlink 之前不能丢）。
+				pending = more ? Buffer.alloc(0) : Buffer.from(chunk);
+			},
+		});
+	} catch (error) {
+		// 找到第 NESTED_REPOS_MAX + 1 个之后自己结束的：不是出错（调用方放弃了才是）。
+		if (more && enough.signal.aborted && !call.signal?.aborted) code = 0;
+		else throw error;
 	}
+	if (!more) must({ code, stdout: Buffer.alloc(0), stderr, cut: false }, "git ls-files");
 	if (paths.length === 0) return undefined;
 	return { paths, more };
 }

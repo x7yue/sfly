@@ -243,6 +243,34 @@ describe("提交", () => {
 			expect(changed.nested).toBeUndefined();
 		});
 
+		/**
+		 * 索引很大（`ls-files --stage -z` 的输出超过 4 MiB，#932 第 1 轮按这个上限截断过）：长目录下放几千个长名字的文件，
+		 * 每条记录将近 1 KB（macOS 的路径上限是 1024 字节）。嵌套仓库按路径排在这些文件前面或后面（索引按路径的字节排序）。
+		 */
+		const bulkFiles = () => {
+			const deep = Array.from({ length: 3 }, (_, i) => `${"d".repeat(240)}${i}`).join("/");
+			mkdirSync(join(workdir, "m", deep), { recursive: true });
+			for (let i = 0; i < 4800; i++) {
+				writeFileSync(join(workdir, "m", deep, `${"f".repeat(100)}${i}.txt`), "x\n");
+			}
+		};
+
+		it("索引很大、唯一的嵌套仓库排在最后：照样找到（不按字节截断），不写「等」", async () => {
+			bulkFiles();
+			nestedRepo("zz-probe");
+			await commit();
+			write("zz-probe/node.py", "print(2)\n");
+			expect((await outcome()).nested).toEqual({ paths: ["zz-probe"], more: false });
+		});
+
+		it("索引很大、唯一的嵌套仓库排在最前：只有一个，不写「等」", async () => {
+			bulkFiles();
+			nestedRepo("00-probe");
+			await commit();
+			write("00-probe/node.py", "print(2)\n");
+			expect((await outcome()).nested).toEqual({ paths: ["00-probe"], more: false });
+		});
+
 		it(`多于 ${NESTED_REPOS_MAX} 个：列前 ${NESTED_REPOS_MAX} 个，more 为 true`, async () => {
 			for (let i = 0; i <= NESTED_REPOS_MAX; i++) nestedRepo(`p${String(i).padStart(2, "0")}`);
 			await commit();
