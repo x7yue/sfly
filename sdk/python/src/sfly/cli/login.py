@@ -16,11 +16,14 @@
 
 控制面上令牌的范围不超过登录人此刻的角色；这里不限定项目（选项目的 `--project`
 留给之后的多项目命令，不在同一个版本里换意思），要限定项目、范围用控制台的「令牌」页。
+登录之后记下一个项目，之后的命令默认用它（`SFLY_PROJECT` 优先）：怎么选见 `project.py` 的
+`choose_at_login`，`sfly project use` 可以换（#499）。
 """
 
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import getpass
 import os
 import socket
@@ -33,6 +36,8 @@ from sfly.cli.client import ApiError, Client, check_address, without_userinfo
 from sfly.cli.errors import EXIT_ERROR, CliError
 from sfly.cli.home import DEFAULT_SERVER, control_plane_url
 from sfly.cli.output import Output
+from sfly.cli.project import NO_PROJECT, choose_at_login, role_label
+from sfly.cli.safe_text import printable
 
 _NAME_MAX = 64
 
@@ -181,16 +186,14 @@ def _login(args: argparse.Namespace, out: Output) -> int:
         issued = _issue(client, body, retry_suffix=previous is not None)
     except ApiError as error:
         raise _login_error(error) from None
-    path = credentials.save(
-        url,
-        credentials.StoredCredential(
-            token=issued["token"],
-            token_id=issued["id"],
-            login_name=login_name,
-            name=issued["name"],
-            saved_at=credentials.now_iso(),
-        ),
+    stored = credentials.StoredCredential(
+        token=issued["token"],
+        token_id=issued["id"],
+        login_name=login_name,
+        name=issued["name"],
+        saved_at=credentials.now_iso(),
     )
+    path = credentials.save(url, stored)
     summary = {
         "server": url,
         "login_name": login_name,
@@ -210,13 +213,51 @@ def _login(args: argparse.Namespace, out: Output) -> int:
             )
         except (CliError, OSError):
             pass
-    expires = issued["expires_at"] or "不过期"
-    out.emit(
-        summary,
-        f"已登录 {url}（{login_name}）：令牌 {issued['name']}（{issued['prefix']}…），"
-        f"范围 {'、'.join(issued['scopes'])}，过期时间 {expires}\n凭据存在 {path}（权限 0600）",
+    # 记下一个项目（新令牌已经存好、旧的已经吊销：这一步失败或者被打断不影响登录）。
+    project, projects = choose_at_login(
+        Client(url, token=issued["token"]),
+        previous.project if previous else None,
+        _ask_project if _interactive() and not args.password_stdin else None,
     )
+    if project is not None:
+        credentials.save(url, dataclasses.replace(stored, project=project))
+    summary["project"] = project
+    expires = issued["expires_at"] or "不过期"
+    text = (
+        f"已登录 {url}（{login_name}）：令牌 {issued['name']}（{issued['prefix']}…），"
+        f"范围 {'、'.join(issued['scopes'])}，过期时间 {expires}\n凭据存在 {path}（权限 0600）"
+    )
+    if project is not None:
+        text += (
+            f"\n命令默认用项目 {project}"
+            "（sfly project list 看能进的项目，sfly project use <项目> 换）"
+        )
+    elif projects == []:
+        text += f"\n{NO_PROJECT}"
+    out.emit(summary, text)
     return 0
+
+
+def _ask_project(projects: list[dict[str, Any]], default: str) -> str:
+    """在终端里问命令默认用哪个项目：输入序号或项目标识，直接回车是 `default`。"""
+    ids = [p["id"] for p in projects]
+    print("你能进几个项目：", file=sys.stderr)
+    for index, project in enumerate(projects, 1):
+        print(
+            f"  {index}. {printable(project['id'])}  {printable(project['display_name'])}"
+            f"（{role_label(project)}）",
+            file=sys.stderr,
+        )
+    while True:
+        answer = _ask(f"命令默认用哪个项目？输入序号或项目标识 [{default}]：")
+        if not answer:
+            return default
+        if answer.isdigit() and 1 <= int(answer) <= len(ids):
+            chosen: str = ids[int(answer) - 1]
+            return chosen
+        if answer in ids:
+            return answer
+        print(f"没有 {printable(answer)}：输入列表里的序号或项目标识", file=sys.stderr)
 
 
 def _issue(client: Client, body: dict[str, Any], *, retry_suffix: bool) -> dict[str, Any]:
