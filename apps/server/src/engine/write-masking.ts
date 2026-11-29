@@ -1,6 +1,6 @@
 // 写入时打码（#505，ADR 0029「密钥」）：引擎写进库的参数、输入、输出、错误先按运行的原值集合打码，原值留在运行的加密副本里，
 // 解析引用时从副本取回。没有标记的运行（`runs.masked_on_write`）原样写，照旧在读取时打码。
-import { type ResolveScope, resolveInputs } from "@sfly/orchestration";
+import { InvalidReferenceError, type ResolveScope, resolveInputs } from "@sfly/orchestration";
 import type { StoredOrchestrationDocument } from "@sfly/schema";
 import { eq } from "drizzle-orm";
 import { runs } from "../db/schema.js";
@@ -12,10 +12,12 @@ import {
 	secretParamValues,
 	secretSetOf,
 } from "../logs/secrets.js";
+import type { ProjectSecrets } from "../secrets/project-secrets.js";
 import type { RunSecrets } from "../secrets/run-secrets.js";
 import type { RunVault } from "../secrets/run-vault.js";
 import { asStoredJson } from "../util/jsonb.js";
 import type { RunPlan } from "./chain.js";
+import { chainInstanceId } from "./ids.js";
 import type { RunRow, Step } from "./step.js";
 
 /** 写进 jsonb 再读回来的样子（键序，`util/jsonb.ts`）：副本里的原值和以前从库里读回来的原值一样，打码认的写法也一样。 */
@@ -72,7 +74,11 @@ export function valuesKnownAtTrigger(
 
 /** 引擎写进库之前打码；不在写入时打码的运行原样返回。 */
 export class WriteMasking {
-	constructor(private readonly secrets: RunSecrets) {}
+	constructor(
+		private readonly secrets: RunSecrets,
+		/** 项目密钥（#503）：主链参数里引用了密钥的，派发时从这里取当时的值（{@link rawScope}）。 */
+		private readonly projectSecrets: Pick<ProjectSecrets, "values">,
+	) {}
 
 	/**
 	 * 新运行：打码后的参数（存进 `runs.params` 和主链实例），和它的副本（原值集合、主链参数里打码后不一样的原值）。
@@ -85,24 +91,30 @@ export class WriteMasking {
 		params: Record<string, unknown>;
 		/** 预设里按 secret 对待、现在声明不一定是 secret 的参数名（ADR 0033）：它们的值同样是这次运行的 secret 值。 */
 		presetSecrets: readonly string[];
+		/**
+		 * 引用了项目密钥的参数名（#503）：`params` 里是触发这一刻解出来的值，同样是这次运行的 secret 值；但不存进副本的参数原值，
+		 * 派发时按引用取当时的值（{@link rawScope}）。
+		 */
+		refs: readonly string[];
 	}): { params: Record<string, unknown>; oversize: boolean; vault: RunVault } {
 		const empty: RunVault = { values: [], params: {}, outputs: {} };
 		const raw = stored(at.params);
-		const names = new Set([
-			...secretParamNames(at.document, at.plan.main.entry.id),
-			...at.presetSecrets,
-		]);
-		const fromPreset = at.presetSecrets.flatMap((name) => (raw[name] == null ? [] : [raw[name]]));
+		const extra = [...at.presetSecrets, ...at.refs];
+		const names = new Set([...secretParamNames(at.document, at.plan.main.entry.id), ...extra]);
+		const fromPreset = extra.flatMap((name) => (raw[name] == null ? [] : [raw[name]]));
 		const vault = withValues(empty, [
 			...valuesKnownAtTrigger(at.document, at.plan, raw),
 			...fromPreset,
 		]);
 		const set = secretSetOf(vault.values);
 		const params = maskParams(raw, names, set);
+		const kept = Object.fromEntries(
+			Object.entries(changed(raw, params)).filter(([name]) => !at.refs.includes(name)),
+		);
 		return {
 			params,
 			oversize: set.oversize,
-			vault: { ...vault, params: { [at.chainInstanceId]: changed(raw, params) } },
+			vault: { ...vault, params: { [at.chainInstanceId]: kept } },
 		};
 	}
 
@@ -180,7 +192,11 @@ export class WriteMasking {
 		return (set ? set.mask(text) : text) as T;
 	}
 
-	/** 解析引用的作用域换成原值：参数、前面节点的输出里打码过的，从副本取回。 */
+	/**
+	 * 解析引用的作用域换成原值：参数、前面节点的输出里打码过的，从副本取回。主链实例的参数里引用了项目密钥的（#503，`runs.secret_refs`），
+	 * 每次都从项目密钥取当时的值（ADR 0029：重试按引用重新解析，密钥中途被替换时拿到新值），新出现的值加进原值集合；
+	 * 密钥已经被删掉时抛出 {@link InvalidReferenceError}，这次派发（或子流程的创建）以配置错误失败。
+	 */
 	async rawScope(
 		step: Step,
 		run: RunRow,
@@ -195,10 +211,42 @@ export class WriteMasking {
 			const raw = vault.outputs[taskId];
 			if (raw) earlierOutputs.set(nodeId, raw);
 		}
+		const fromSecrets = await this.#referenced(step, run, chainInstanceId, vault);
 		return {
 			...scope,
-			params: { ...scope.params, ...vault.params[chainInstanceId] },
+			params: { ...scope.params, ...vault.params[chainInstanceId], ...fromSecrets },
 			earlierOutputs,
 		};
+	}
+
+	/** 主链实例的参数里引用了项目密钥的：取当时的值，新的值写进副本的原值集合（同一个事务）。别的链实例没有引用。 */
+	async #referenced(
+		step: Step,
+		run: RunRow,
+		instance: string,
+		vault: RunVault,
+	): Promise<Record<string, unknown>> {
+		const refs = Object.entries(run.secretRefs);
+		if (refs.length === 0 || instance !== chainInstanceId(run.id)) return {};
+		const found = await this.projectSecrets.values(
+			step.tx,
+			run.projectId,
+			refs.map(([, name]) => name),
+		);
+		const missing = refs.find(([, name]) => !found.has(name));
+		if (missing) {
+			throw new InvalidReferenceError(
+				`参数 ${missing[0]} 引用的项目密钥 ${missing[1]} 已经删除：重新设置这个密钥，或者重新触发`,
+			);
+		}
+		const values = Object.fromEntries(refs.map(([param, name]) => [param, found.get(name)]));
+		const grown = withValues(vault, Object.values(values));
+		if (grown !== vault) {
+			await this.secrets.write(step, run.id, grown);
+			if (secretSetOf(grown.values).oversize && !run.secretsOversize) {
+				await step.tx.update(runs).set({ secretsOversize: true }).where(eq(runs.id, run.id));
+			}
+		}
+		return values;
 	}
 }

@@ -450,7 +450,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		onError: logError,
 	});
 	const engine = new Engine({
-		masking: new WriteMasking(runSecrets),
+		masking: new WriteMasking(runSecrets, projectSecrets),
 		releases,
 		runLink,
 		db: database.db,
@@ -467,7 +467,11 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			},
 			{ peers: peerTickets, clock },
 		),
-		admitTrigger: createTriggerAdmission({ preflight, paramsCheck: createParamsCheck() }),
+		admitTrigger: createTriggerAdmission({
+			preflight,
+			paramsCheck: createParamsCheck(),
+			secrets: projectSecrets,
+		}),
 		notifications: new EngineNotifications({
 			delivery: feishuDelivery,
 			runUrl: (runId) => (configuredUrl ? `${configuredUrl}/runs/${runId}` : undefined),
