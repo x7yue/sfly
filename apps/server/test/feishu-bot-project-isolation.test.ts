@@ -93,8 +93,10 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 		Number(
 			(
 				await sql.query(
-					`insert into feishu_messages (bot_name, source, run_id, body, enqueued_at, attempts, next_attempt_at)
-					 values ($1, 'notify', $2, $3, $4, $5, $6) returning seq`,
+					// 消息的项目和入队时一样取运行的项目；没有运行的取机器人现在的项目（和迁移的回填一样，#502）。
+					`insert into feishu_messages (project_id, bot_name, source, run_id, body, enqueued_at, attempts, next_attempt_at)
+					 values (coalesce((select project_id from runs where id = $2), (select project_id from feishu_bots where name = $1)),
+					         $1, 'notify', $2, $3, $4, $5, $6) returning seq`,
 					[
 						bot,
 						run,
@@ -347,7 +349,7 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 		]);
 	});
 
-	it("积压条数按消息所属的项目算：同名的旧机器人留在原项目的消息不算进新机器人的列表和单个响应；没有运行的消息照旧算在这个名字上", async () => {
+	it("积压条数按消息所属的项目算：同名的旧机器人留在原项目的消息不算进新机器人的列表和单个响应；没有运行的消息算在回填的项目上", async () => {
 		await api.createFeishuBot("ops-count", feishu.webhookUrl("count-old"));
 		expect((await api.delete("/projects/default/feishu-bots/ops-count")).status).toBe(204);
 		await api.createFeishuBot("ops-count", feishu.webhookUrl("count-new"));
@@ -364,7 +366,7 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 				}
 			).bots.find((b) => b.name === "ops-count")?.backlog;
 		expect(await listed()).toBe(1);
-		// 没有运行的消息是机器人自己的项目发的：算在这个名字上（和改之前一样）。
+		// 没有运行的消息（升级前留下的）回填成机器人的项目：算在这个机器人上。
 		await enqueue("ops-count", null, "没有运行的", later);
 		expect(await listed()).toBe(2);
 		// 单个响应：换地址的响应里的条数同样只算这个项目的（换地址不动排队的消息）。

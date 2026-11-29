@@ -5,7 +5,7 @@ import { endpoint, ProjectParams, Timestamp } from "./contract.js";
 /**
  * 飞书机器人（GLOSSARY、ADR 0020）相关接口的契约（约定见 ./contract.ts）。
  *
- * 每个机器人有名称和 Webhook 地址：名称全局唯一、创建后不能修改；Webhook 地址相当于一个凭据，
+ * 每个机器人属于一个项目，有名称和 Webhook 地址：名称在项目内唯一（两个项目可以各有一个同名的，#502）、创建后不能修改；Webhook 地址相当于一个凭据，
  * 只存在控制面的数据库里，接口返回的一律是打码后的形式（只露出开头和结尾），修改时只能整个替换。
  */
 
@@ -109,7 +109,7 @@ export const feishuBotsApi = {
 		response: z.object({ bots: z.array(FeishuBotView) }),
 	}),
 	/**
-	 * 登记一个飞书机器人（201）。名称已被占用 409 `name_taken`。
+	 * 登记一个飞书机器人（201）。这个项目里已有同名的机器人时 409 `name_taken`（别的项目里有同名的不影响）。
 	 */
 	create: endpoint({
 		method: "POST",
@@ -121,7 +121,7 @@ export const feishuBotsApi = {
 		key: ["feishu-bots", "create"],
 		params: ProjectParams,
 		body: z.object({
-			/** 机器人名称：全局唯一，创建后不能改。 */
+			/** 机器人名称：在项目内唯一（别的项目里可以有同名的），创建后不能改。 */
 			name: FeishuBotName,
 			/** 飞书自定义机器人的 Webhook 地址（相当于一个凭据，响应里是打码的）。 */
 			webhook_url: FeishuWebhookUrl,
