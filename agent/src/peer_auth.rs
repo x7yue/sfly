@@ -99,6 +99,11 @@ impl PeerTrust {
         }
     }
 
+    /// 收到过带项目的 Welcome，能验票据了。刚启动、还没连上控制面时是 false：这时的调用是「稍后再试」，不是票据不对。
+    pub fn ready(&self) -> bool {
+        self.trust.read().unwrap().is_some()
+    }
+
     /// 验一张票据：`own` 是这台 Agent 的名称。不过时的说明写明是哪一项（不带票据的原文）。
     pub fn check(&self, ticket: Option<&str>, own: &str) -> Result<Claims, String> {
         let guard = self.trust.read().unwrap();
