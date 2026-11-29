@@ -19694,6 +19694,16 @@
           "preset": {
             "type": "string",
             "description": "运行预设的 ID；不给就是不用预设。"
+          },
+          "secret_refs": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "入口参数引用的项目密钥（#503）：参数名 → 密钥名（`/projects/:project/secrets` 里的名字，按场景所在的项目找）。这次运行用密钥\n的值，运行里只记引用，派发时取当时的值。同一个参数不能同时出现在 `params` 里；运行预设固定了的参数不能引用（`preset_param_locked`）；\n没有这个密钥 400 `secret_not_found`；会话没勾选「联调时可以使用项目密钥」时 400 `secret_params_withheld`。"
           }
         },
         "additionalProperties": false
@@ -19891,6 +19901,16 @@
           "secrets_withheld": {
             "type": "boolean",
             "description": "会话令牌触发、会话没勾选「联调时可以使用项目密钥」的运行（#497）：secret 参数不解析，场景里的默认值、运行预设里的值都当作没有提供，\n只用触发请求里给的值。在触发时定下，之后改勾选不影响这次运行。旧版本的控制面没有这个字段，读不到时当作 false。"
+          },
+          "secret_refs": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
           },
           "late_reports_dropped": {
             "type": "integer",
@@ -20854,6 +20874,16 @@
             "type": "boolean",
             "description": "会话令牌触发、会话没勾选「联调时可以使用项目密钥」的运行（#497）：secret 参数不解析，场景里的默认值、运行预设里的值都当作没有提供，\n只用触发请求里给的值。在触发时定下，之后改勾选不影响这次运行。旧版本的控制面没有这个字段，读不到时当作 false。"
           },
+          "secret_refs": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
+          },
           "late_reports_dropped": {
             "type": "integer",
             "minimum": 0,
@@ -21746,6 +21776,16 @@
             "type": "boolean",
             "description": "会话令牌触发、会话没勾选「联调时可以使用项目密钥」的运行（#497）：secret 参数不解析，场景里的默认值、运行预设里的值都当作没有提供，\n只用触发请求里给的值。在触发时定下，之后改勾选不影响这次运行。旧版本的控制面没有这个字段，读不到时当作 false。"
           },
+          "secret_refs": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
+          },
           "late_reports_dropped": {
             "type": "integer",
             "minimum": 0,
@@ -22635,6 +22675,16 @@
             "secrets_withheld": {
               "type": "boolean",
               "description": "会话令牌触发、会话没勾选「联调时可以使用项目密钥」的运行（#497）：secret 参数不解析，场景里的默认值、运行预设里的值都当作没有提供，\n只用触发请求里给的值。在触发时定下，之后改勾选不影响这次运行。旧版本的控制面没有这个字段，读不到时当作 false。"
+            },
+            "secret_refs": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值\n（重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。"
             },
             "late_reports_dropped": {
               "type": "integer",

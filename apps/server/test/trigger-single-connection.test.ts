@@ -80,6 +80,8 @@ describe("触发准入的读库", () => {
 				runLink: (runId) => `/runs/${runId}`,
 			}),
 			paramsCheck: createParamsCheck(),
+			// 这里的请求都不引用项目密钥，准入不会去读它。
+			secrets: { values: async () => new Map() },
 		});
 		return single.db.transaction((tx) => admission(tx, id, request));
 	}

@@ -1,5 +1,6 @@
 //! 供其它 Agent 连接的端口（ADR 0019）：Agent 在这个端口上提供 gRPC 服务 `AgentPeer`（`proto/sfly/agent/v1/peer.proto`），
-//! 别的 Agent 直接连过来调用它的能力（[`crate::capabilities`]），数据不经过控制面。没有认证，只应在内网使用。
+//! 别的 Agent 直接连过来调用它的能力（[`crate::capabilities`]），数据不经过控制面。每次调用要带控制面签的票据
+//! （#504，[`crate::peer_auth`]）：只接受这台 Agent 所在项目的、给它的、没过期的票据。
 //!
 //! - [`serve`] 在所有网卡上监听（默认端口 [`DEFAULT_LISTEN_PORT`]），返回随 Hello 上报的 [`proto::PeerEndpoint`]。
 //!   端口被占用等原因监听不了时不退出：Agent 照常执行任务，只是能力不能被其它 Agent 调用，原因随 Hello 上报。
@@ -14,7 +15,7 @@ use tonic::service::InterceptorLayer;
 use tonic::{Request, Response, Status};
 
 use crate::capabilities;
-use crate::peer_auth::TICKET_METADATA;
+use crate::peer_auth::{Refusal, TICKET_METADATA};
 use crate::proto;
 use crate::proto::agent_peer_server::{AgentPeer, AgentPeerServer};
 
@@ -64,8 +65,9 @@ pub async fn serve(
     endpoint(port, String::new())
 }
 
-/// 端口上每次调用的票据检查（#504，[`crate::peer_auth`]）：现在只记下没过的原因，照常放行；
-/// 调用方都带上票据之后改成拒绝。
+/// 端口上每次调用的票据检查（#504，[`crate::peer_auth`]）：没过的以 UNAUTHENTICATED 拒绝，原因写进状态的消息
+/// （调用方的错误里看得到），这台 Agent 的日志里也记一行。还没连上控制面（刚启动、重启之后）时以 UNAVAILABLE 拒绝：
+/// 调用方把它当成连不上、照常重连（下载续传、监听目录接着拉），等这台 Agent 收到 Welcome 之后就过了。
 fn ticket_check(
     host: capabilities::Host,
 ) -> impl FnMut(Request<()>) -> Result<Request<()>, Status> + Clone {
@@ -74,10 +76,14 @@ fn ticket_check(
             .metadata()
             .get(TICKET_METADATA)
             .and_then(|value| value.to_str().ok());
-        if let Err(reason) = host.trust.check(ticket, &host.name) {
-            eprintln!("capability call without a valid ticket (allowed for now): {reason}");
+        match host.trust.check(ticket, &host.name) {
+            Ok(_) => Ok(request),
+            Err(Refusal::Later(reason)) => Err(Status::unavailable(reason)),
+            Err(Refusal::Denied(reason)) => {
+                eprintln!("rejected a capability call: {reason}");
+                Err(Status::unauthenticated(reason))
+            }
         }
-        Ok(request)
     }
 }
 
@@ -148,6 +154,7 @@ impl AgentPeer for Peer {
             name: self.host.name.clone(),
             agent_version: self.host.version.clone(),
             capabilities: capabilities::reported(),
+            verifies_tickets: true,
         }))
     }
 }

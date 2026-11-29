@@ -1255,7 +1255,8 @@ def prepare(stack: Stack, evals_dir: Path, results: Path) -> tuple[str, dict[str
     )
     d.docker(
         "exec", "-i", container, "sh", "-c", f"cat > {ROOT}/turn.json",
-        input_text=json.dumps(TURN_CONFIG),
+        # 能力端口只接受控制面签的票据（#504）：reset 之后签。
+        input_text=json.dumps({**TURN_CONFIG, "ticket": stack.peer_ticket()}),
     )  # fmt: skip
     d.detach(
         container,
