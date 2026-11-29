@@ -9,8 +9,23 @@ export const SecretMigrationView = z.object({
 	migrated: z.number().int(),
 	/** 还没迁移、已经满足条件的运行（已结束、每次尝试都离开了 Agent 之手）：后台会接着做。 */
 	pending: z.number().int(),
-	/** 还没迁移、还不满足条件的运行（在跑，或者有尝试还在 Agent 手上）：满足之后才做。 */
-	waiting: z.number().int(),
+	/** 还没迁移、还在跑的运行：结束、每次尝试都离手之后才做。 */
+	running: z.number().int(),
+	/** 还没迁移、已结束、但有尝试还在 Agent 手上的运行：等那台 Agent 重连（Hello 里没再列出这次尝试）或结果被确认。 */
+	held: z.number().int(),
+	/**
+	 * `held` 在等哪些 Agent：每台挡住了几个运行、此刻在不在线、最后一次连着的时间（没有这台 Agent 的记录时为空）。一直不重连的 Agent
+	 * 挡住的运行永远等不到：停用、吊销凭据都不能证明它交还了尝试（恢复之后它会接着上报），所以只列出来。
+	 */
+	held_by: z.array(
+		z.object({
+			project: z.string(),
+			agent: z.string(),
+			runs: z.number().int(),
+			online: z.boolean(),
+			last_seen_at: Timestamp.nullable(),
+		}),
+	),
 	/** 控制面这次启动以来迁移失败过、还没成功的运行数（每轮都会再试）。 */
 	failed_runs: z.number().int(),
 	/** 这些运行合计失败了几次。 */

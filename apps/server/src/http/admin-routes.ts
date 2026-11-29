@@ -14,7 +14,15 @@ export function registerAdminRoutes(
 		return {
 			migrated: p.migrated,
 			pending: p.pending,
-			waiting: p.waiting,
+			running: p.running,
+			held: p.held,
+			held_by: p.heldBy.map((h) => ({
+				project: h.project,
+				agent: h.agent,
+				runs: h.runs,
+				online: h.online,
+				last_seen_at: h.lastSeenAt?.toISOString() ?? null,
+			})),
 			failed_runs: p.failedRuns,
 			failures: p.failures,
 			last_failure: p.lastFailure && {

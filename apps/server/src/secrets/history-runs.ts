@@ -8,7 +8,7 @@
 // 3. 参数里声明为 secret 的换成占位符，打上 #505 的标记（`masked_on_write`），同时记下「副本已删除」（`vault_deleted_at`，
 //    这些运行本来就没有副本：之后迟到的上报按已删除丢弃、计数），读取时不再打码。
 // 只处理已结束、每次尝试都已离开 Agent 之手的运行（`engine/released.ts` 的 `runReleased`，和删除副本同一个判断；0048 一概记下的
-// 「已离手」由迁移 0059 撤回，等 Agent 重连时的 Hello、结果的 Ack 重新记下）；还在跑的等它满足条件。周期任务分批做，不阻塞启动；
+// 「已离手」由迁移 0060 撤回，等 Agent 重连时的 Hello、结果的 Ack 重新记下）；还在跑的等它满足条件。周期任务分批做，不阻塞启动；
 // 标记打在运行行上，重启之后从没做完的接着做。读的一方在同一个快照里读内容和标记（`db/database.ts` 的 `inSnapshot`）。
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -17,6 +17,7 @@ import { and, asc, count, eq, inArray, notInArray, sql } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import {
+	agents,
 	chainInstances,
 	feishuMessages,
 	orchestrationVersions,
@@ -55,8 +56,22 @@ export interface HistoryProgress {
 	migrated: number;
 	/** 还没迁移、已经满足条件的（已结束、每次尝试都离手）。 */
 	pending: number;
-	/** 还没迁移、还不满足条件的（在跑，或者有尝试没离手）。 */
-	waiting: number;
+	/** 还没迁移、还在跑的。 */
+	running: number;
+	/** 还没迁移、已结束、但有尝试还没离开 Agent 之手的（等那台 Agent 重连时的 Hello 或结果的 Ack）。 */
+	held: number;
+	/**
+	 * {@link held} 在等哪些 Agent：每台 Agent 挡住了几个运行、此刻在不在线、最后一次连着的时间。一直不重连的 Agent（下线了、不用了）
+	 * 挡住的运行永远等不到离手：没有别的办法证明它交还了（停用、吊销凭据之后都还能恢复，恢复之后它会接着上报手上的尝试），
+	 * 列在这里让管理员看见。
+	 */
+	heldBy: Array<{
+		project: string;
+		agent: string;
+		runs: number;
+		online: boolean;
+		lastSeenAt: Date | null;
+	}>;
 	/** 这个控制面进程启动以来处理失败过、还没成功的运行，和最近一次失败。 */
 	failedRuns: number;
 	failures: number;
@@ -321,15 +336,40 @@ export class HistoryRuns {
 			.select({
 				migrated: sql<number>`count(*) filter (where ${runs.maskedOnWrite})::int`,
 				pending: sql<number>`count(*) filter (where not ${runs.maskedOnWrite} and ${released})::int`,
+				running: sql<number>`count(*) filter (where not ${runs.maskedOnWrite} and ${runs.endedAt} is null)::int`,
 				total: count(),
 			})
 			.from(runs);
 		const migrated = row?.migrated ?? 0;
 		const pending = row?.pending ?? 0;
+		const running = row?.running ?? 0;
+		const heldBy = await this.deps.db.execute<{
+			project: string;
+			agent: string;
+			runs: number;
+			online: boolean;
+			last_seen_at: Date | null;
+		}>(sql`select t.project_id as project, t.agent_name as agent, count(distinct r.id)::int as runs,
+				coalesce(a.status = 'online', false) as online, a.last_seen_at
+			from ${runs} r
+			join ${tasks} t on t.run_id = r.id
+			left join ${agents} a on a.name = t.agent_name and a.project_id = t.project_id
+			where not r.masked_on_write and r.ended_at is not null
+				and t.lease_expires_at is not null and t.released_at is null
+			group by t.project_id, t.agent_name, a.status, a.last_seen_at
+			order by runs desc, agent`);
 		return {
 			migrated,
 			pending,
-			waiting: (row?.total ?? 0) - migrated - pending,
+			running,
+			held: (row?.total ?? 0) - migrated - pending - running,
+			heldBy: heldBy.rows.map((h) => ({
+				project: h.project,
+				agent: h.agent,
+				runs: h.runs,
+				online: h.online,
+				lastSeenAt: h.last_seen_at === null ? null : new Date(h.last_seen_at),
+			})),
 			failedRuns: this.#failures.size,
 			failures: [...this.#failures.values()].reduce((n, f) => n + f.count, 0),
 			lastFailure: this.#lastFailure,

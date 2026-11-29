@@ -3,9 +3,11 @@
 // 打码（值是一个星号也不会越打越长），残行照样打码，留下的原文件会被删掉；0048 记下的「已离手」不算数，等 Agent 真正交还。值都是假值。
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { SecretMigrationView } from "@sfly/schema";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultMigrationsDir } from "../src/db/database.js";
+import { loginCookie, TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import {
@@ -34,11 +36,11 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 	const masked = async (runId: string) =>
 		(await query<{ m: boolean }>("select masked_on_write as m from runs where id = $1", [runId]))[0]
 			?.m;
-	const start = async (migrationsDir?: string) => {
-		cp = await startTestControlPlane(migrationsDir ? { migrationsDir } : {});
+	const start = async (slots = 4) => {
+		cp = await startTestControlPlane();
 		api = new LegacyRunsApi(cp);
 		await publishHistoryPackages(cp);
-		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 4 }, { clock: cp.clock });
+		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots }, { clock: cp.clock });
 		sql = new pg.Client({ connectionString: cp.database.url });
 		await sql.connect();
 	};
@@ -244,12 +246,12 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 			[runId],
 		);
 		await agent.disconnect();
-		// 升级：停机期间执行迁移 0059 的 SQL（测试库已经按全部迁移建好，这里单独再执行一遍它，等于从 0058 升级上来）。
-		const upgrade = await readFile(join(defaultMigrationsDir, "0059_history_releases.sql"), "utf8");
+		// 升级：停机期间执行迁移 0060 的 SQL（测试库已经按全部迁移建好，这里单独再执行一遍它，等于从 0058 升级上来）。
+		const upgrade = await readFile(join(defaultMigrationsDir, "0060_history_releases.sql"), "utf8");
 		await cp.restart(async () => {
 			await query(upgrade);
 		});
-		// 升级（0059）撤回了这些标记：Agent 还没重连，不知道它交没交还，不迁移。
+		// 升级（0060）撤回了这些标记：Agent 还没重连，不知道它交没交还，不迁移。
 		await cp.current.historyRuns.sweep();
 		expect(await masked(runId)).toBe(false);
 		// Agent 重连，Hello 里没有这些尝试：记下离手，下一轮迁移。
@@ -264,5 +266,55 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 		await cp.current.historyRuns.sweep();
 		expect(await masked(runId)).toBe(true);
 		expect(await stored()).not.toContain(LATE);
+	});
+
+	it("撤回的「已离手」只影响迁移的时机：不占 Agent 的槽位、不挡派发、不重发取消；进度里写明在等哪台 Agent", async () => {
+		await start(2);
+		const { runId } = await finishedHistoryRun(api, agent);
+		// 0060 撤回之后的样子：两次尝试都还没记下离手（Agent 没重连、结果也没再 Ack）。
+		await query(
+			"update tasks set released_at = null where run_id = $1 and lease_expires_at is not null",
+			[runId],
+		);
+		const id = await api.orchestrationWith({
+			default_agent: "agent-a",
+			nodes: [
+				{ id: "entry", kind: "entry", params: [] },
+				{ id: "p", kind: "package", package: "bench", node: "probe" },
+			],
+			edges: [{ from: "entry", to: "p", kind: "chain" }],
+			packages: { bench: "1.0.0" },
+		});
+		// 两个新运行，各一个任务：两个槽位都要用上。
+		await api.triggerOk(id);
+		await api.triggerOk(id);
+		// 两个槽位都派得出去：旧运行那两次尝试不算占着槽位；也没有给它们重发取消。
+		const tasks = [await agent.nextAssign(), await agent.nextAssign()];
+		expect(tasks.map((t) => t.nodeId)).toEqual(["p", "p"]);
+		await agent.expectNoCancel();
+		await cp.current.historyRuns.sweep();
+		expect(await masked(runId)).toBe(false);
+		const accounts = new TestAccounts(cp.database.url);
+		const cookie = await accounts.login(await accounts.user("guarantee_admin", { admin: true }));
+		await accounts.close();
+		const res = await cp.fetch("/admin/secret-migration", { headers: loginCookie(cookie) });
+		expect(SecretMigrationView.parse(await res.json())).toMatchObject({
+			pending: 0,
+			held: 1,
+			held_by: [{ project: "default", agent: "agent-a", runs: 1, online: true }],
+		});
+		for (const t of tasks) await agent.succeed(t);
+		// Agent 重连，Hello 里没有旧运行的尝试：记下离手，下一轮迁移。
+		await agent.disconnect();
+		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 2 }, { clock: cp.clock });
+		await eventually(async () => {
+			const [row] = await query<{ n: number }>(
+				"select count(*)::int as n from tasks where run_id = $1 and released_at is null and lease_expires_at is not null",
+				[runId],
+			);
+			expect(row?.n).toBe(0);
+		});
+		await cp.current.historyRuns.sweep();
+		expect(await masked(runId)).toBe(true);
 	});
 });

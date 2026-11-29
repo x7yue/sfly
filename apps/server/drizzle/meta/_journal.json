@@ -414,6 +414,13 @@
       "when": 1795953041855,
       "tag": "0059_feishu_bots_per_project",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1795957187291,
+      "tag": "0060_history_releases",
+      "breakpoints": true
     }
   ]
 }

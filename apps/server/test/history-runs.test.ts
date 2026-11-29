@@ -2,7 +2,7 @@
 // 在已结束、每次尝试都离开 Agent 之手之后，库里和日志文件里只剩掩码，参数里是占位符，打上「写入时打码」的标记；读出来和迁移之前
 // 读取时打码的结果一样。做到一半出错时下一轮再试、失败可见，重启之后接着做完；还在跑的运行不动，满足条件之后再做。值都是假值。
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
-import type { SecretMigrationView } from "@sfly/schema";
+import { SecretMigrationView } from "@sfly/schema";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bearer, loginCookie, TestAccounts } from "./support/credentials.js";
@@ -53,7 +53,8 @@ describe("历史运行的后台迁移", () => {
 	const progress = async () => {
 		const res = await cp.fetch("/admin/secret-migration", { headers: loginCookie(adminCookie) });
 		expect(res.status, await res.clone().text()).toBe(200);
-		return (await res.json()) as SecretMigrationView;
+		// 按契约的 schema 解析：held_by 的元素也对过（只读接口的测试里 seed 造不出非空的 held_by）。
+		return SecretMigrationView.parse(await res.json());
 	};
 
 	beforeEach(async () => {
@@ -132,7 +133,7 @@ describe("历史运行的后台迁移", () => {
 		const second = await agent.nextAssign();
 		await cp.current.historyRuns.sweep();
 		expect(await flags(runId)).toEqual({ masked: false, deleted: false });
-		expect(await progress()).toMatchObject({ pending: 0, waiting: 1 });
+		expect(await progress()).toMatchObject({ pending: 0, running: 1, held: 0 });
 
 		await agent.succeed(second.nodeId === "b" ? second : first);
 		await agent.succeed(second.nodeId === "b" ? first : second);
@@ -140,19 +141,26 @@ describe("历史运行的后台迁移", () => {
 		// 运行结束了，但有一次尝试还没记下离手（模拟 Agent 还没确认）：照样不动。
 		await query(
 			`update tasks set lease_expires_at = now(), released_at = null where id = (
-				select t.id from tasks t join chain_instances c on c.id = t.chain_instance_id where c.run_id = $1 limit 1)`,
+				select t.id from tasks t join chain_instances c on c.id = t.chain_instance_id
+				where c.run_id = $1 and t.agent_name is not null limit 1)`,
 			[runId],
 		);
 		await cp.current.historyRuns.sweep();
 		expect(await flags(runId)).toEqual({ masked: false, deleted: false });
-		expect(await progress()).toMatchObject({ pending: 0, waiting: 1 });
+		// 进度里单独数出来，写明在等哪台 Agent。
+		expect(await progress()).toMatchObject({
+			pending: 0,
+			running: 0,
+			held: 1,
+			held_by: [{ project: "default", agent: "agent-a", runs: 1, online: true }],
+		});
 
 		await query(
 			`update tasks set released_at = now() from chain_instances c
 			where c.id = tasks.chain_instance_id and c.run_id = $1 and tasks.lease_expires_at is not null`,
 			[runId],
 		);
-		expect(await progress()).toMatchObject({ pending: 1, waiting: 0 });
+		expect(await progress()).toMatchObject({ pending: 1, running: 0, held: 0, held_by: [] });
 		await cp.current.historyRuns.sweep();
 		expect(await flags(runId)).toEqual({ masked: true, deleted: true });
 		expect(await stored()).not.toContain(LATE);
