@@ -492,7 +492,7 @@ export interface CheckedWarningView {
 	code: string;
 	message: string;
 	node_id?: string;
-	/** 警告所指的字段：包节点的输入、子流程参数、入口参数（`secret_param_default` 是参数名）、节点配置的字段。 */
+	/** 警告所指的字段：包节点的输入、子流程参数、入口参数（`secret_ref_unknown` 是参数名）、节点配置的字段。 */
 	input?: string;
 	annotation_id?: string;
 	/**
@@ -834,7 +834,7 @@ export interface DisconnectOperation {
 /**
  * 两份场景文档的差异（@sfly/orchestration 的 diffDocuments，前端的版本对比用的是同一个函数）：只列出差异，不做合并。
  * 节点、注释框按 ID 对应，连线按（起点、终点、种类）对应。`moved` 是两边都有、只是位置变了的节点。
- * secret 参数的默认值两边都是占位符，它的值变了看不出来。
+ * secret 参数只有 `secret_ref`（密钥名），没有 `default`，读取不打码；它引用的密钥换了，差异里是 `params.<参数>.secret_ref`。
  */
 export interface DocumentDiffView {
 	/** 场景级设置：默认 Agent（`default_agent`）、锁定的节点包版本（`packages.<包名>`）。 */
@@ -888,7 +888,7 @@ export interface DocumentWarningView {
 	code: string;
 	message: string;
 	node_id?: string;
-	/** 警告所指的字段：包节点的输入、子流程参数、入口参数（`secret_param_default` 是参数名）、节点配置的字段。 */
+	/** 警告所指的字段：包节点的输入、子流程参数、入口参数（`secret_ref_unknown` 是参数名）、节点配置的字段。 */
 	input?: string;
 	annotation_id?: string;
 	/**
@@ -1834,6 +1834,8 @@ export interface ParamDeclView {
 	default?: unknown;
 	required?: boolean;
 	secret?: boolean;
+	/** secret 参数的默认值引用的项目密钥名（#503）；没有默认值时没有这个字段。值读不到，只给名字。 */
+	secret_ref?: string;
 	/** 搭场景的人写的一行说明；secret 参数的说明照常给出，只有值打码。 */
 	description?: string;
 }
@@ -1844,6 +1846,11 @@ export interface ParamDeclaration {
 	default?: unknown;
 	required: boolean;
 	secret: boolean;
+	/**
+	 * secret 参数的默认值：引用的项目密钥的名字（#503，ADR 0034），按场景所在的项目找，派发时取密钥当时的值。只能写在 secret 参数上；
+	 * secret 参数不能写 `default`，默认值只能这样给（保存时 400 `secret_param_default`）。
+	 */
+	secret_ref?: string;
 	/**
 	 * 一行说明：触发表单、子流程参数映射表单和命令行的参数表里显示。属于版本内容，和 `position` 一样；
 	 * 只用于显示，不影响执行（docs/SEMANTICS.md §2.1）。
@@ -1857,6 +1864,11 @@ export interface ParamDeclarationInput {
 	default?: unknown;
 	required?: boolean;
 	secret?: boolean;
+	/**
+	 * secret 参数的默认值：引用的项目密钥的名字（#503，ADR 0034），按场景所在的项目找，派发时取密钥当时的值。只能写在 secret 参数上；
+	 * secret 参数不能写 `default`，默认值只能这样给（保存时 400 `secret_param_default`）。
+	 */
+	secret_ref?: string;
 	/**
 	 * 一行说明：触发表单、子流程参数映射表单和命令行的参数表里显示。属于版本内容，和 `position` 一样；
 	 * 只用于显示，不影响执行（docs/SEMANTICS.md §2.1）。
@@ -2982,10 +2994,7 @@ export interface RunView {
 	 * 只用触发请求里给的值。在触发时定下，之后改勾选不影响这次运行。旧版本的控制面没有这个字段，读不到时当作 false。
 	 */
 	secrets_withheld?: boolean;
-	/**
-	 * 触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。这些参数在 `params` 里是 `******`；值在派发时从项目密钥取当时的值
-	 * （重试时密钥已被替换，拿到的是新值）。没有引用时是空对象；旧版本的控制面没有这个字段。
-	 */
+	/** 引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。 */
 	secret_refs?: Record<string, string>;
 	/**
 	 * 运行的加密副本删除之后（运行结束、每次尝试都离开了 Agent 之手，#505）才到达、被丢弃的上报条数（日志、进度、动作、通知、指标、结果，
@@ -3066,8 +3075,11 @@ export interface SavedVersionView {
 	warnings: DocumentWarningView[];
 }
 
-/** 引用一个密钥的地方：哪个场景的哪个运行预设的哪个参数（#503）。 */
-export interface SecretUse {
+/**
+ * 引用一个密钥的地方（#503）：哪个场景的哪个运行预设的哪个参数（`preset`），或者哪个场景最新版本里哪个入口节点上 secret 参数的默认值
+ * （`version`；旧版本里的引用不算，触发只用最新版本）。
+ */
+export type SecretUse = {
 	kind: "preset";
 	scenario_id: string;
 	/** 场景现在的名称。 */
@@ -3077,7 +3089,18 @@ export interface SecretUse {
 	preset: string;
 	/** 预设里引用它的参数名。 */
 	param: string;
-}
+} | {
+	kind: "version";
+	scenario_id: string;
+	/** 场景现在的名称。 */
+	scenario: string;
+	/** 最新版本的版本号。 */
+	version: number;
+	/** 入口节点或子流程入口节点的 ID。 */
+	node_id: string;
+	/** 默认值引用它的参数名。 */
+	param: string;
+};
 
 /** 一个项目密钥：名字、最后一次设置的时间和人、引用它的地方；不含值。 */
 export interface SecretView {
@@ -3086,7 +3109,7 @@ export interface SecretView {
 	updated_at: Timestamp;
 	/** 最后设置它的人（显示名）。 */
 	updated_by: string;
-	/** 引用它的地方，按场景名、预设名、参数名排序；还被引用时不能删除。 */
+	/** 引用它的地方：场景最新版本里的在前，再是运行预设，各按场景名排序；还被引用时不能删除。 */
 	used_by: SecretUse[];
 }
 

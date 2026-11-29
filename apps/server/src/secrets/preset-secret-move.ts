@@ -15,16 +15,11 @@ import type { ProjectSecrets } from "./project-secrets.js";
 const NAME_MAX = 64;
 
 /**
- * 搬出来的密钥的名字：「场景名-预设名-参数」，不合密钥名规则的字符换成 `_`，最长 64 个字符；项目里已经有这个名字时加 `-2`、`-3`……
- * （加了序号也不超过 64 个字符，截掉的是前面的部分的末尾）。
+ * 搬出来的密钥的名字：几段用 `-` 连起来（预设是「场景名-预设名-参数」，场景版本是「场景名-参数」），不合密钥名规则的字符换成 `_`，
+ * 最长 64 个字符；项目里已经有这个名字时加 `-2`、`-3`……（加了序号也不超过 64 个字符，截掉的是前面的部分的末尾）。
  */
-export function movedSecretName(
-	scenario: string,
-	preset: string,
-	param: string,
-	taken: ReadonlySet<string>,
-): string {
-	const base = [...`${scenario}-${preset}-${param}`.replace(/[^\p{L}\p{N}_.-]/gu, "_")];
+export function movedSecretName(parts: readonly string[], taken: ReadonlySet<string>): string {
+	const base = [...parts.join("-").replace(/[^\p{L}\p{N}_.-]/gu, "_")];
 	const first = base.slice(0, NAME_MAX).join("");
 	if (!taken.has(first)) return first;
 	for (let n = 2; ; n++) {
@@ -82,7 +77,7 @@ async function moveOne(
 	const original = new Map(Object.entries(preset.values));
 	const moved: [string, string][] = [];
 	for (const param of moving) {
-		const name = movedSecretName(scenario.name, preset.name, param, taken);
+		const name = movedSecretName([scenario.name, preset.name, param], taken);
 		taken.add(name);
 		await secrets.adopt(tx, project, name, original.get(param), {
 			name: preset.updatedBy,

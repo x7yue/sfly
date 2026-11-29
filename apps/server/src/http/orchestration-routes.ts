@@ -15,6 +15,7 @@ import { describeSecretDefaultProblem } from "../orchestrations/secret-defaults.
 import { versionCheck, versionDiff, versionWarnings } from "../orchestrations/version-check.js";
 import { SecretsGone } from "../presets/preset-store.js";
 import { DEFAULT_PROJECT, pathProject } from "../projects/project-id.js";
+import { secretNamesIn } from "../secrets/project-secrets.js";
 import { isUuid } from "../util/uuid.js";
 import { actorOf, sessionOf } from "./actor.js";
 import { contractRoute } from "./contract-route.js";
@@ -33,7 +34,7 @@ export function registerOrchestrationRoutes(
 	{ db, orchestrations }: { db: Db; orchestrations: OrchestrationStore },
 ): void {
 	/**
-	 * 保存和检查共有的拒绝：编辑起点过期（409）、secret 参数默认值的占位符沿用不了（400）。检查和保存走同一段，
+	 * 保存和检查共有的拒绝：编辑起点过期（409）、secret 参数的写法不对（400，写了默认值等）。检查和保存走同一段，
 	 * 同一份请求体得到同样的错误。带 `strict` 保存时新带进来了警告：400 `strict_warnings`，details 是检查的结果。
 	 */
 	const rejectVersion = (
@@ -67,7 +68,7 @@ export function registerOrchestrationRoutes(
 		return sendError(
 			reply,
 			400,
-			"secret_default_placeholder",
+			"secret_param_default",
 			result.problems.map(describeSecretDefaultProblem).join("；"),
 			result.problems,
 		);
@@ -115,7 +116,15 @@ export function registerOrchestrationRoutes(
 			copied.head_version > 0 ? await orchestrations.getVersion(copied.id, 1) : undefined;
 		const project = (await orchestrations.projectOf(copied.id)) ?? DEFAULT_PROJECT;
 		const warnings = first
-			? await versionWarnings(db, project, actor.sessionId, copied.id, first.document, undefined)
+			? await versionWarnings(
+					db,
+					project,
+					actor.sessionId,
+					copied.id,
+					first.document,
+					undefined,
+					await secretNamesIn(db, project),
+				)
 			: [];
 		return reply.code(201).send({ ...copied, warnings });
 	});
@@ -186,6 +195,7 @@ export function registerOrchestrationRoutes(
 			params.id,
 			saved.document,
 			result.previous,
+			await secretNamesIn(db, project),
 		);
 		return { ...saved, warnings };
 	});
@@ -262,14 +272,16 @@ export function registerOrchestrationRoutes(
 		if (result.kind !== "saved") return rejectVersion(reply, result, prepared.base);
 		const saved = result.version;
 		reply.code(201);
+		const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
 		const check = await versionCheck(
 			db,
-			(await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT,
+			project,
 			actor.sessionId,
 			params.id,
 			saved.document,
 			result.previous,
 			prepared.before,
+			await secretNamesIn(db, project),
 		);
 		return { ...saved, ...check };
 	});
@@ -315,6 +327,7 @@ export function registerOrchestrationRoutes(
 			params.id,
 			version.document,
 			previous,
+			await secretNamesIn(db, project),
 		);
 		return reply.code(201).send({ ...version, warnings });
 	});

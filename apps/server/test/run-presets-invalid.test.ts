@@ -16,7 +16,7 @@ import {
 } from "./support/presets.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
-/** PRESET_PARAMS 的改法：按名称给某几个参数改字段，`null` 表示删除这个参数；`extra` 是新增的参数。 */
+/** PRESET_PARAMS 的改法：按名称给某几个参数改字段，`null` 表示删除这个参数；`extra` 是新增的参数。改成 secret 的参数不带默认值。 */
 function declared(
 	changes: Record<string, Record<string, unknown> | null> = {},
 	extra: Array<Record<string, unknown>> = [],
@@ -25,7 +25,10 @@ function declared(
 		...PRESET_PARAMS.flatMap((p) => {
 			const change = changes[p.name as string];
 			if (change === null) return [];
-			return [{ ...p, ...change }];
+			const next = { ...p, ...change };
+			// secret 参数不能写默认值（#503）：改成 secret 时去掉原来的默认值。
+			if (next.secret === true) next.default = undefined;
+			return [next];
 		}),
 		...extra,
 	];

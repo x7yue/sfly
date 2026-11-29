@@ -13,6 +13,7 @@ import {
 	openMonitor,
 	pingPoints,
 	runningScenario,
+	setMonitorSecret,
 	unixAt,
 } from "./monitor-scenario";
 import {
@@ -619,6 +620,7 @@ test("子流程还没触发的节点也在概览里：写明还没有开始执�
 		installedPackages: [{ name: "demo-checks", version: "1.2.0" }],
 	});
 	await publishPackage(controlPlane, metricPackage());
+	await setMonitorSecret(controlPlane);
 	const scenarioId = await createScenario(controlPlane, "日终数据处理", MONITOR_SCENARIO);
 	await setFocusItems(controlPlane, scenarioId, [
 		{ node_id: "probe", chart: "level", title: "探活 level" },
@@ -647,6 +649,7 @@ test("运行已经结束、子流程没有触发：节点写「这次运行没�
 		installedPackages: [{ name: "demo-checks", version: "1.2.0" }],
 	});
 	await publishPackage(controlPlane, metricPackage());
+	await setMonitorSecret(controlPlane);
 	const scenarioId = await createScenario(controlPlane, "日终数据处理", MONITOR_SCENARIO);
 	await setFocusItems(controlPlane, scenarioId, [
 		{ node_id: "probe", chart: "level", title: "探活 level" },
