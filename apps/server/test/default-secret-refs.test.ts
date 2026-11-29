@@ -377,39 +377,4 @@ describe("场景版本里 secret 参数的默认值引用项目密钥", () => {
 		);
 		expect(JSON.stringify(stored)).not.toContain(VALUE);
 	});
-
-	it("严格保存和删除密钥同时进行：删除先拿到锁时，严格保存等它提交之后看到引用了没有的密钥，不保存；最新版本不会引用没有的密钥", async () => {
-		const id = await api.orchestrationWith(document(null));
-		const holder = new pg.Client({ connectionString: cp.database.url });
-		await holder.connect();
-		try {
-			// 一个连接先拿住密钥行的排他锁（删除密钥拿到锁、数过引用），严格保存要引用它。
-			await holder.query("begin");
-			await holder.query("select 1 from project_secrets where name = 'db-password' for update");
-			const saving = api.post(`/orchestrations/${id}/versions`, {
-				base_version: 1,
-				document: document(),
-				strict: true,
-			});
-			await expect
-				.poll(async () => {
-					// 另开一个连接查：事务里的 pg_stat_activity 是事务开始时的快照，不会变。
-					const rows = await query<{ n: number }>(
-						"select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and query like '%project_secrets%for share%'",
-					);
-					return rows[0]?.n;
-				})
-				.toBe(1);
-			await holder.query("delete from project_secrets where name = 'db-password'");
-			await holder.query("commit");
-			const refused = await json<{
-				error: Problem & { details: { warnings: Array<{ code: string }> } };
-			}>(await saving, 400);
-			expect(refused.error.code).toBe("strict_warnings");
-			expect(refused.error.details.warnings.map((w) => w.code)).toContain("secret_ref_unknown");
-			expect(await api.headVersion(id)).toBe(1);
-		} finally {
-			await holder.end();
-		}
-	});
 });

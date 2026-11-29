@@ -429,6 +429,9 @@ HTTPS_PROXY=http://127.0.0.1:7890 python3 -m aeval.model_proxy --port 18900   # 
 
 - **臂 A**：pi 在开发环境容器里，工具在本地执行（上面的做法，`--arm a`，默认）；
 - **臂 B**：pi 在单独的 `pi` 容器里，本地没有工作区，读、写、编辑、命令四个工具经扩展落到开发环境里 Agent 的能力端口（`--arm b`）。
+  能力端口只接受控制面签的票据（#504）：每次会话前 `reset` 之后，评测在控制面容器里用管理命令 `peer-ticket` 给开发环境的
+  Agent 签一张 60 分钟的票据（`Stack.peer_ticket`），经环境变量 `AEVAL_PEER_TICKET` 交给扩展；`rpcprobe` 写给产品扩展的
+  `turn.json` 也带上它。控制面没有这个命令（#504 之前的版本，Agent 也不校验）时不带。
   扩展和本地、远程的语义差别见 [remote-tools/README.md](remote-tools/README.md)。
 
 ```sh

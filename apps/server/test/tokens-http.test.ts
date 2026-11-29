@@ -677,8 +677,19 @@ describe("令牌", () => {
 	// ---- 吊销时关掉打开的事件流
 
 	describe("吊销令牌：打开的事件流关掉", () => {
-		const waitEnded = (stream: SseClient) =>
-			vi.waitFor(() => expect(stream.ended).toBe(true), { timeout: 3000 });
+		/**
+		 * 吊销之后一秒内流就关掉（#494 的验收）：从发出吊销请求起计时，到客户端读到流结束。吊销在进程内立即通知
+		 * （`Accounts.onRevoked` → `sse.closeWhere`），不靠定期重新检查（那个 30 秒一次，给进程内收不到通知的失效用）。
+		 */
+		const revokeClosesWithinASecond = async (
+			stream: SseClient,
+			revoke: () => Promise<Response>,
+		) => {
+			const started = performance.now();
+			expect((await revoke()).status).toBe(204);
+			await vi.waitFor(() => expect(stream.ended).toBe(true), { timeout: 1000, interval: 5 });
+			expect(performance.now() - started).toBeLessThan(1000);
+		};
 		const open = async (token: string) => {
 			const { run } = await seedTask(cp.asTester(), { agent: "agent-a", status: "running" });
 			return SseClient.open(cp, `/runs/${run}/events`, bearer(token));
@@ -694,14 +705,14 @@ describe("令牌", () => {
 			const streamB = await open(b.token);
 			await streamA.next("time");
 			await streamB.next("time");
-			expect((await call(withCookie(cookie), "DELETE", `/account/tokens/${a.id}`)).status).toBe(
-				204,
+			await revokeClosesWithinASecond(streamA, () =>
+				call(withCookie(cookie), "DELETE", `/account/tokens/${a.id}`),
 			);
-			await waitEnded(streamA);
 			expect(streamB.ended).toBe(false);
 			// 令牌吊销它自己（sfly logout）：同样关掉。
-			expect((await call(bearer(b.token), "DELETE", `/account/tokens/${b.id}`)).status).toBe(204);
-			await waitEnded(streamB);
+			await revokeClosesWithinASecond(streamB, () =>
+				call(bearer(b.token), "DELETE", `/account/tokens/${b.id}`),
+			);
 		});
 
 		it("项目令牌被吊销：用它打开的流关掉", async () => {
@@ -711,10 +722,9 @@ describe("令牌", () => {
 			const token = await projectOk(cookie, "default", { name: "ci", scopes: ["read"] });
 			const stream = await open(token.token);
 			await stream.next("time");
-			expect(
-				(await call(withCookie(cookie), "DELETE", `/projects/default/tokens/${token.id}`)).status,
-			).toBe(204);
-			await waitEnded(stream);
+			await revokeClosesWithinASecond(stream, () =>
+				call(withCookie(cookie), "DELETE", `/projects/default/tokens/${token.id}`),
+			);
 		});
 	});
 

@@ -57,6 +57,7 @@ import { MetricQueries } from "./metrics/metric-queries.js";
 import { MetricRetention } from "./metrics/metric-retention.js";
 import { TaskMetrics } from "./metrics/task-metrics.js";
 import { OrchestrationStore } from "./orchestrations/orchestration-store.js";
+import { reservedParamVersions } from "./orchestrations/reserved-param-names.js";
 import { createPackageRepository } from "./packages/package-repository.js";
 import { SessionBuildReclaim } from "./packages/session-builds.js";
 import { createStdIndex } from "./packages/std-index.js";
@@ -340,6 +341,13 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			printInfo(
 				`sfly: 升级时改写了 ${rewritten.scenarios} 个场景的 ${rewritten.versions} 个版本，把 ${rewritten.values} 个 secret 默认值搬成了项目密钥（#503）`,
 			);
+		}
+		if (logger) {
+			for (const { scenario, version } of await reservedParamVersions(database.db)) {
+				printWarning(
+					`sfly: 场景「${scenario}」第 ${version} 版有叫 __proto__ 的参数：新版本不允许这个名字，用到它的预设和触发可能出错，请改名后保存新版本`,
+				);
+			}
 		}
 		peerTickets = await PeerTickets.open(database.db, vault, clock.now());
 		// 共享令牌登记成默认项目的旧式 Agent 凭据（ADR 0029）。

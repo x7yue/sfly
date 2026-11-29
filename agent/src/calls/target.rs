@@ -169,6 +169,8 @@ fn status_error(agent: &str, status: &Status) -> CallError {
         Code::InvalidArgument | Code::FailedPrecondition | Code::OutOfRange => ErrorKind::Invalid,
         Code::DeadlineExceeded => ErrorKind::Timeout,
         Code::Unimplemented => ErrorKind::Unsupported,
+        // 能力端口的票据没过（#504）：对方拒绝了这次调用。
+        Code::Unauthenticated => ErrorKind::PermissionDenied,
         _ => ErrorKind::Failed,
     };
     let message = match kind {
@@ -176,6 +178,9 @@ fn status_error(agent: &str, status: &Status) -> CallError {
             "Agent {agent} 不支持这个调用（{}）：升级这台 Agent",
             status.message()
         ),
+        _ if status.code() == Code::Unauthenticated => {
+            format!("Agent {agent} 拒绝了这次调用：{}", status.message())
+        }
         _ => format!("Agent {agent}：{}", status.message()),
     };
     CallError::new(kind, message)
@@ -344,7 +349,10 @@ impl Peers {
                     None => call.await,
                 };
                 let described = response
-                    .map_err(|status| remote.unreachable(&describe_status(&status)))?
+                    .map_err(|status| match status.code() {
+                        Code::Unauthenticated => status_error(&remote.name, &status),
+                        _ => remote.unreachable(&describe_status(&status)),
+                    })?
                     .into_inner();
                 self.described
                     .lock()
@@ -370,6 +378,16 @@ impl Peers {
                 format!(
                     "Agent {}（版本 {}）不支持能力 {}（需要版本 {}）：升级这台 Agent",
                     remote.name, described.agent_version, capability.name, capability.version
+                ),
+            ));
+        }
+        // 对方是不校验票据的旧版本（#504）：它的能力端口谁都能调用，不调用它。
+        if !described.verifies_tickets {
+            return Err(CallError::new(
+                ErrorKind::Unsupported,
+                format!(
+                    "Agent {}（版本 {}）不校验能力端口的票据：升级这台 Agent（和控制面同一个版本）",
+                    remote.name, described.agent_version
                 ),
             ));
         }

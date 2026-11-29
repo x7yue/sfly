@@ -130,3 +130,41 @@ def test_commands_after_up_isolated_follow_the_network(
     assert _stack(argparse.Namespace(command="up", slot=3, isolated=False)).internal is False
     monkeypatch.setattr(Stack, "network_internal", lambda self: None)
     assert _stack(argparse.Namespace(command="rpcprobe", slot=3)).internal is False
+
+
+def test_peer_ticket_comes_from_the_control_planes_command_or_is_empty_on_old_ones(
+    monkeypatch: Any,
+) -> None:
+    # 能力端口的票据（#504）：控制面容器里的管理命令签，给开发环境的 Agent、60 分钟；
+    # 没有这个命令的旧控制面（Agent 也不校验票据）时是空串，不去执行它。
+    import subprocess
+
+    from aeval import docker as d
+    from aeval.env import DEV_AGENT, Stack
+
+    calls: list[tuple[str, ...]] = []
+
+    def docker(*args: str, check: bool = True, **_: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        if "grep" in args:
+            return subprocess.CompletedProcess(args, 0 if supported else 1, "", "")
+        return subprocess.CompletedProcess(args, 0, "eyJ.t.s\n", "")
+
+    monkeypatch.setattr(d, "docker", docker)
+    supported = True
+    assert Stack(slot=9).peer_ticket() == "eyJ.t.s"
+    assert calls[-1] == (
+        "exec",
+        "sfly-aeval-9-cp",
+        "node",
+        "/app/main.mjs",
+        "peer-ticket",
+        "default",
+        DEV_AGENT,
+        "--minutes",
+        "60",
+    )
+    supported = False
+    calls.clear()
+    assert Stack(slot=9).peer_ticket() == ""
+    assert len(calls) == 1

@@ -15,6 +15,7 @@ import { ProjectSecrets } from "../src/secrets/project-secrets.js";
 import { openVaultKey } from "../src/secrets/vault-key.js";
 import { ApiClient } from "./support/api-client.js";
 import { FakeAgent } from "./support/fake-agent.js";
+import { backendPid, blockedBy } from "./support/lock-waits.js";
 import { publishPackage } from "./support/package-archive.js";
 import { listPresets, presetScenario, triggerWithPreset } from "./support/presets.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -200,19 +201,23 @@ describe("升级时搬运行预设里的 secret 值", () => {
 		await holder.connect();
 		try {
 			// 先锁住这一行，让两次搬迁都已经把它列进待搬、停在它的锁上，再放开。
+			const pid = await backendPid(holder);
 			await holder.query("begin");
 			await holder.query("select 1 from run_presets where id = $1 for update", [presetId]);
 			const both = Promise.all([
 				movePresetSecrets(database.db, secrets),
 				movePresetSecrets(database.db, secrets),
 			]);
+			// 两次搬迁都停在这个连接的锁上（只看被它挡住的会话，`support/lock-waits.ts`）。
 			await expect
 				.poll(async () => {
-					// 另开一个连接查：事务里的 pg_stat_activity 是事务开始时的快照，不会变。
-					const rows = await query<{ n: number }>(
-						"select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and query like 'select%run_presets%for update'",
-					);
-					return rows[0]?.n;
+					const observer = new pg.Client({ connectionString: cp.database.url });
+					await observer.connect();
+					try {
+						return await blockedBy(observer, pid);
+					} finally {
+						await observer.end();
+					}
 				})
 				.toBe(2);
 			await holder.query("commit");
