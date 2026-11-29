@@ -249,6 +249,9 @@ export function useRunDecorations(
 	}, [run, overlay, metrics, focus, now]);
 }
 
+/** 地址带进来的运行（`?run=`）不是这个场景的（#499）。 */
+const RUN_NOT_OF_SCENARIO = "这次运行不属于这个场景";
+
 /** 左上控件组里替换检查状态的部分：运行状态、运行编号、耗时。 */
 export function RunStateBadge({ state }: { state: CanvasRun }) {
 	const running = state.status === "ready" && state.run.status === "running";
@@ -263,6 +266,9 @@ export function RunStateBadge({ state }: { state: CanvasRun }) {
 			break;
 		case "error":
 			body = <StatusPill kind="failed">{MESSAGE.loadFailed(TERM.run)}</StatusPill>;
+			break;
+		case "foreign":
+			body = <StatusPill kind="failed">{RUN_NOT_OF_SCENARIO}</StatusPill>;
 			break;
 		case "ready": {
 			const { run } = state;
@@ -657,6 +663,13 @@ function RunOverview({
 			body = (
 				<p role="alert" className="m-0 text-xs text-danger-fg">
 					{MESSAGE.loadFailed(TERM.run)}：<ErrorMessage error={state.error} />
+				</p>
+			);
+			break;
+		case "foreign":
+			body = (
+				<p role="alert" className="m-0 text-xs text-danger-fg">
+					{`${RUN_NOT_OF_SCENARIO}：地址里带的运行是别的场景的，画布不叠加它的状态。`}
 				</p>
 			);
 			break;

@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { Fragment, useEffect } from "react";
 import { AppShell } from "#/components/app-shell/AppShell";
+import { ProjectOverlays } from "#/components/app-shell/overlays";
 import { NoProject } from "#/components/projects/NoProject";
 import { rememberProject, useProjects } from "#/lib/project";
 
@@ -27,7 +28,12 @@ function ProjectScope() {
 			</AppShell>
 		);
 	}
-	// 以项目为键：换了项目（切换、浏览器后退）整棵页面重新挂载，上一个项目的弹窗、表单草稿、一次性结果（刚签发的令牌原值）、
-	// 列表的旧数据都丢掉，不会拿着这个项目的输入提交到另一个项目。
-	return <Outlet key={project} />;
+	// 以项目为键：换了项目（切换、浏览器后退）整棵页面和项目里的浮层（新建场景、运行抽屉）重新挂载，上一个项目的弹窗、
+	// 表单草稿、一次性结果（刚签发的令牌原值）、列表的旧数据都丢掉，不会拿着这个项目的输入提交到另一个项目。
+	return (
+		<Fragment key={project}>
+			<Outlet />
+			<ProjectOverlays />
+		</Fragment>
+	);
 }

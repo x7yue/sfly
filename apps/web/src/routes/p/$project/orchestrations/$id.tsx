@@ -1,4 +1,4 @@
-import { orchestrationsApi } from "@sfly/schema";
+import { type OrchestrationView, orchestrationsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
@@ -7,6 +7,7 @@ import { SCENARIO_TABS } from "#/editor/inspector/Inspector";
 import { ScenarioEditor } from "#/editor/ScenarioEditor";
 import { apiQuery } from "#/lib/api";
 import { MESSAGE, TERM } from "#/lib/copy";
+import { InProject } from "#/lib/in-project";
 import { inItsProject } from "#/lib/moved-route";
 
 /**
@@ -30,44 +31,57 @@ export const Route = createFileRoute("/p/$project/orchestrations/$id")({
 
 function EditorPage() {
 	const { id } = Route.useParams();
-	const { run, node, settings } = Route.useSearch();
 	const orchestration = useQuery(apiQuery(orchestrationsApi.get, { params: { id } }));
+	return (
+		<InProject
+			query={orchestration}
+			to="/p/$project/orchestrations/$id"
+			errorTitle={MESSAGE.loadFailed(TERM.scenario)}
+			pending={<Loading />}
+			frame={(node) => <div className="fixed inset-0 overflow-auto bg-bg p-6">{node}</div>}
+		>
+			{(scenario) => <Editor scenario={scenario} />}
+		</InProject>
+	);
+}
+
+function Loading() {
+	return (
+		<output
+			aria-label={MESSAGE.loading}
+			className="fixed inset-0 grid place-items-center bg-canvas-bg text-sm text-fg-3"
+		>
+			加载场景…
+		</output>
+	);
+}
+
+/** 场景已经核对过属于地址里的项目（`InProject`）：再读编辑起点。 */
+function Editor({ scenario }: { scenario: OrchestrationView }) {
+	const { id } = Route.useParams();
+	const { run, node, settings } = Route.useSearch();
 	// 编辑起点只在进入页面时读取一次，避免后台刷新覆盖正在编辑的内容。
 	const head = useQuery({
 		...apiQuery(orchestrationsApi.head, { params: { id } }),
 		staleTime: Number.POSITIVE_INFINITY,
 		refetchOnWindowFocus: false,
 	});
-
-	const failed = orchestration.error ?? head.error;
-	if (failed && (!orchestration.data || !head.data)) {
+	if (head.error && !head.data) {
 		return (
 			<div className="fixed inset-0 overflow-auto bg-bg p-6">
 				<ErrorState
 					title={MESSAGE.loadFailed(TERM.scenario)}
-					error={failed}
-					onRetry={() => {
-						void orchestration.refetch();
-						void head.refetch();
-					}}
+					error={head.error}
+					onRetry={() => void head.refetch()}
 				/>
 			</div>
 		);
 	}
-	if (!orchestration.data || !head.data) {
-		return (
-			<output
-				aria-label={MESSAGE.loading}
-				className="fixed inset-0 grid place-items-center bg-canvas-bg text-sm text-fg-3"
-			>
-				加载场景…
-			</output>
-		);
-	}
+	if (!head.data) return <Loading />;
 	return (
 		<ScenarioEditor
 			key={`${id}:${run ?? ""}`}
-			orchestration={orchestration.data}
+			orchestration={scenario}
 			head={head.data}
 			initialRun={run}
 			initialNode={node}

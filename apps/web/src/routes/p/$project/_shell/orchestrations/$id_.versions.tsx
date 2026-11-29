@@ -1,7 +1,10 @@
 import { orchestrationsApi } from "@sfly/schema";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { PageLoading } from "#/components/feedback/states";
 import { apiQuery } from "#/lib/api";
-import { PAGE } from "#/lib/copy";
+import { MESSAGE, PAGE, TERM } from "#/lib/copy";
+import { InProject } from "#/lib/in-project";
 import { inItsProject } from "#/lib/moved-route";
 import { VersionHistory } from "#/versions/VersionHistory";
 
@@ -26,12 +29,22 @@ function VersionsPage() {
 	const { id } = Route.useParams();
 	const search = Route.useSearch();
 	const navigate = Route.useNavigate();
+	const scenario = useQuery(apiQuery(orchestrationsApi.get, { params: { id } }));
 	return (
-		<VersionHistory
-			orchestrationId={id}
-			a={search.a}
-			b={search.b}
-			onPick={(next) => navigate({ search: (prev) => ({ ...prev, ...next }), replace: true })}
-		/>
+		<InProject
+			query={scenario}
+			to="/p/$project/orchestrations/$id/versions"
+			errorTitle={MESSAGE.loadFailed(TERM.scenario)}
+			pending={<PageLoading />}
+		>
+			{() => (
+				<VersionHistory
+					orchestrationId={id}
+					a={search.a}
+					b={search.b}
+					onPick={(next) => navigate({ search: (prev) => ({ ...prev, ...next }), replace: true })}
+				/>
+			)}
+		</InProject>
 	);
 }

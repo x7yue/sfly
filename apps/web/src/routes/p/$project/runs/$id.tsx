@@ -1,4 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { MESSAGE, TERM } from "#/lib/copy";
+import { InProject } from "#/lib/in-project";
 import { inItsProject } from "#/lib/moved-route";
 import { runViewQuery } from "#/monitor/live-run";
 import { MonitorPage } from "#/monitor/MonitorPage";
@@ -18,5 +21,24 @@ export const Route = createFileRoute("/p/$project/runs/$id")({
 function MonitorRoute() {
 	const { id } = Route.useParams();
 	const address = Route.useSearch();
-	return <MonitorPage key={id} runId={id} address={address} />;
+	// 运行属于地址里的项目才挂运行监控（它再开事件流）；这里只读运行视图，不订阅。
+	const run = useQuery(runViewQuery(id));
+	return (
+		<InProject
+			query={run}
+			to="/p/$project/runs/$id"
+			errorTitle={MESSAGE.loadFailed(TERM.run)}
+			pending={
+				<output
+					aria-label={MESSAGE.loading}
+					className="fixed inset-0 grid place-items-center bg-bg text-sm text-fg-3"
+				>
+					{MESSAGE.loading}
+				</output>
+			}
+			frame={(node) => <div className="fixed inset-0 overflow-auto bg-bg p-6">{node}</div>}
+		>
+			{() => <MonitorPage key={id} runId={id} address={address} />}
+		</InProject>
+	);
 }

@@ -40,7 +40,7 @@ import {
 	CommandShortcut,
 } from "@/components/ui/command";
 import { NAV_ITEMS, navLink } from "./navigation";
-import type { Overlay, RunTarget } from "./overlays";
+import type { Overlay, ProjectOverlayApi } from "./overlays";
 import { toggleSidebar } from "./sidebar-state";
 
 /**
@@ -57,14 +57,15 @@ export function CommandPalette({
 	onOpenChange,
 	scope,
 	openOverlay,
-	runScenario,
+	projectOverlays,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	/** 只列出哪一组；null 是完整的命令面板。 */
 	scope: "run-scenario" | null;
 	openOverlay: (overlay: Overlay) => void;
-	runScenario: (target: RunTarget) => void;
+	/** 新建场景、运行场景的入口：只在项目下的页面有（项目里的浮层登记的），不在项目下时没有这两项。 */
+	projectOverlays: ProjectOverlayApi | null;
 }) {
 	const project = useProject();
 	const all = scope === null;
@@ -89,13 +90,17 @@ export function CommandPalette({
 	};
 
 	const commands = [
-		{
-			id: "new-scenario",
-			label: "新建场景",
-			icon: PlusIcon,
-			shortcut: "new-scenario" as const,
-			perform: () => openOverlay("new-scenario"),
-		},
+		...(projectOverlays
+			? [
+					{
+						id: "new-scenario",
+						label: "新建场景",
+						icon: PlusIcon,
+						shortcut: "new-scenario" as const,
+						perform: projectOverlays.newScenario,
+					},
+				]
+			: []),
 		{
 			id: "shortcuts",
 			label: "打开快捷键面板",
@@ -215,7 +220,7 @@ export function CommandPalette({
 							})}
 						</CommandGroup>
 					)}
-					{scenarios.length > 0 && (
+					{projectOverlays && scenarios.length > 0 && (
 						<CommandGroup heading={ACTION.runScenario}>
 							{scenarios.map((o) => (
 								<CommandItem
@@ -223,7 +228,13 @@ export function CommandPalette({
 									value={`run-scenario:${o.id}`}
 									keywords={[ACTION.run, o.name]}
 									onSelect={() =>
-										run(() => runScenario({ id: o.id, name: o.name, description: o.description }))
+										run(() =>
+											projectOverlays.runScenario({
+												id: o.id,
+												name: o.name,
+												description: o.description,
+											}),
+										)
 									}
 								>
 									<PlayIcon />

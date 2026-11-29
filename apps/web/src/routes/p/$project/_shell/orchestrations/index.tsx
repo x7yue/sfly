@@ -83,7 +83,7 @@ function ScenariosPage() {
 				title={search.archived ? PAGE.archivedScenarios : PAGE.scenarios}
 				count={scenarios.data?.orchestrations.length}
 				actions={
-					<Button variant="primary" onClick={() => overlays.open("new-scenario")}>
+					<Button variant="primary" onClick={() => overlays.project?.newScenario()}>
 						<PlusIcon />
 						新建场景
 					</Button>
@@ -184,7 +184,7 @@ function ScenariosPage() {
 									description="场景把节点串成一条测试链路。新建后自带一个入口节点；需要先发布至少一个节点包。"
 								>
 									<div className="flex justify-center gap-2">
-										<Button onClick={() => overlays.open("new-scenario")}>
+										<Button onClick={() => overlays.project?.newScenario()}>
 											<PlusIcon />
 											新建场景
 										</Button>

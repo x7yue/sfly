@@ -1,7 +1,10 @@
 import { sessionsApi } from "@sfly/schema";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { PageLoading } from "#/components/feedback/states";
 import { apiQuery } from "#/lib/api";
-import { PAGE } from "#/lib/copy";
+import { MESSAGE, PAGE } from "#/lib/copy";
+import { InProject } from "#/lib/in-project";
 import { inItsProject } from "#/lib/moved-route";
 import { SessionPage } from "#/sessions/SessionPage";
 
@@ -17,5 +20,15 @@ export const Route = createFileRoute("/p/$project/_shell/sessions/$id")({
 /** 会话页（#542）：带外壳（侧边栏和顶栏）。 */
 function SessionRoute() {
 	const { id } = Route.useParams();
-	return <SessionPage id={id} />;
+	const session = useQuery(apiQuery(sessionsApi.get, { params: { id }, query: {} }));
+	return (
+		<InProject
+			query={session}
+			to="/p/$project/sessions/$id"
+			errorTitle={MESSAGE.loadFailed(PAGE.session)}
+			pending={<PageLoading />}
+		>
+			{() => <SessionPage id={id} />}
+		</InProject>
+	);
 }
