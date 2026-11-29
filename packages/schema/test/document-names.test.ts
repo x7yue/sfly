@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { documentNameIssues } from "../src/document-names.js";
 import { NewFeishuBotName } from "../src/http/feishu-bots.js";
+import { OrchestrationDocument } from "../src/orchestration-document.js";
 
 const RLO = String.fromCodePoint(0x202e);
 const ZWSP = String.fromCodePoint(0x200b);
@@ -102,6 +103,36 @@ describe("场景文档里的名字", () => {
 		expect(documentNameIssues(bare(`s${RLO}`), bare(`s${RLO}`, "监控"))).toHaveLength(1);
 		expect(documentNameIssues(bare(`s${RLO}`), bare(`s${RLO}`))).toEqual([]);
 		expect(documentNameIssues(bare("sub"), undefined)).toEqual([]);
+	});
+
+	it("先经过请求解码（OrchestrationDocument）再查：显示名称、注释框标题首尾的 U+FEFF、制表符不被去掉，照样报；集合里的空白去掉", () => {
+		const raw = {
+			default_agent: "agent-a",
+			nodes: [
+				{ id: "entry", kind: "entry", display_name: `${String.fromCodePoint(0xfeff)}入口` },
+				{
+					id: "a",
+					kind: "package",
+					package: "stub",
+					node: "echo",
+					inputs: {},
+					display_name: `${String.fromCodePoint(0x3000)}等一下 `,
+				},
+			],
+			edges: [{ from: "entry", to: "a", kind: "chain" }],
+			annotations: [{ id: "box", title: "标题\t", nodes: ["a"] }],
+			packages: { stub: "1.0.0" },
+		};
+		const parsed = OrchestrationDocument.parse(raw);
+		expect(parsed.nodes.map((n) => ("display_name" in n ? n.display_name : undefined))).toEqual([
+			`${String.fromCodePoint(0xfeff)}入口`,
+			"等一下",
+		]);
+		expect(parsed.annotations?.[0]?.title).toBe("标题\t");
+		expect(documentNameIssues(parsed, undefined).map((i) => i.message)).toEqual([
+			expect.stringMatching(/^节点 entry 的显示名称的第 1 个字符是 U\+FEFF：/),
+			expect.stringMatching(/^注释框 box 的标题的第 3 个字符是 U\+0009：/),
+		]);
 	});
 
 	it("没写名称的子流程按实际显示的名称（节点 ID 原样）查：ID 以 U+FEFF 开头、以换行结尾都拒", () => {

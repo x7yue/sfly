@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MIRRORED_IN_JSON_SCHEMA } from "./route-manifest.js";
+import { withoutEdgeWhitespace } from "./text-safety.js";
 
 /**
  * 显示用的文字字段（显示名称、备注、注释框标题、参数说明……）：只用于显示，不参与执行，属于场景版本的内容。
@@ -18,6 +19,10 @@ import { MIRRORED_IN_JSON_SCHEMA } from "./route-manifest.js";
  * - 长度、换行、是否为空都按提交的原文判断，不是去掉空白之后：JSON Schema 描述不了「先去掉空白」，
  *   这样两边才不会在带首尾空白的值上分歧。
  * - 一行的字段不能含换行（CR、LF）。
+ * - **名字**（节点的显示名称、注释框的标题：{@link optionalNameLine}、{@link requiredNameLine}）不用 `trim()` 去首尾：
+ *   只去名字规则那份写明码位的首尾空白（`withoutEdgeWhitespace`，都不在名字的拒绝表里），首尾的制表符、U+FEFF、U+2028 这类
+ *   原样留着，交给保存时的名字检查（`documentNameIssues`）拒绝新写的（#936）。`trim()` 会把它们静默去掉，应该拒绝的输入就被改写了。
+ *   存下的、检查的、显示的是同一个值。
  */
 
 /** 按 Unicode 字符（码点）计的长度。 */
@@ -69,6 +74,32 @@ export const optionalMultiline = (max: number) =>
 			encode: (text) => text ?? "",
 		})
 		.optional();
+
+/**
+ * 可选的一行名字（节点的显示名称）：和 {@link optionalLine} 同样的校验，只是去首尾时只去 `withoutEdgeWhitespace` 那份空白，
+ * 去掉之后为空就不保存。
+ */
+export const optionalNameLine = (max: number) =>
+	z
+		.codec(
+			limited(max)
+				.refine((text) => noLineBreak.test(text), rule("只能写一行"))
+				.meta({ maxLength: max, pattern: ONE_LINE_PATTERN }),
+			z.string().optional(),
+			{ decode: (text) => withoutEdgeWhitespace(text) || undefined, encode: (text) => text ?? "" },
+		)
+		.optional();
+
+/** 必填的一行名字（注释框的标题）：和 {@link requiredLine} 同样的校验，去首尾时只去 `withoutEdgeWhitespace` 那份空白。 */
+export const requiredNameLine = (max: number) =>
+	z.codec(
+		limited(max)
+			.refine((text) => hasContent.test(text), rule("不能为空"))
+			.refine((text) => noLineBreak.test(text), rule("只能写一行"))
+			.meta({ maxLength: max, pattern: REQUIRED_LINE_PATTERN }),
+		z.string(),
+		{ decode: (text) => withoutEdgeWhitespace(text), encode: (text) => text },
+	);
 
 /** 必填的一行文字，去掉首尾空白后 1 到 `max` 个字符。 */
 export const requiredLine = (max: number) =>

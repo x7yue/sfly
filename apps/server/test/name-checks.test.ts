@@ -146,6 +146,64 @@ describe("成员写的名称和产物的名称在写入时过名字的那张表"
 			await json(await save(id, 0, document({ a: "下单", sub: "监控", box: "收盘" })), 201);
 		});
 
+		it("经过请求解码（保存、检查、局部编辑接口）：显示名称、注释框标题首尾的 U+FEFF、制表符、U+2028 不会被去掉，照样拒；名字规则那份空白去掉之后存", async () => {
+			const cp_ = (c: number) => String.fromCodePoint(c);
+			const id = await api.createOrchestration("解码不去首尾");
+			const bad = document({ a: `${cp_(0xfeff)}入口`, box: "标题\t" });
+			const body = await rejected(
+				await save(id, 0, bad),
+				"invalid_document",
+				/节点 a 的显示名称的第 1 个字符是 U\+FEFF/,
+			);
+			expect(body.error.message).toContain("注释框 box 的标题的第 3 个字符是 U+0009");
+			const checked = await rejected(
+				await api.post(`/orchestrations/${id}/check`, { document: bad }),
+				"invalid_document",
+				/节点 a 的显示名称的第 1 个字符是 U\+FEFF/,
+			);
+			expect(checked.error.message).toContain("注释框 box 的标题的第 3 个字符是 U+0009");
+			// 名字规则那份空白（全角空格、空格、U+00A0）在首尾：去掉之后存，存下的就是检查过的值。
+			await json(
+				await save(id, 0, document({ a: `${cp_(0x3000)}下单 `, box: ` 收盘${cp_(0xa0)}` })),
+				201,
+			);
+			const stored = async () =>
+				(
+					await db.query(
+						`select v.document->'nodes'->1->>'display_name' as name, v.document->'annotations'->0->>'title' as title
+						from orchestration_versions v join orchestrations o on o.id = v.orchestration_id and v.number = o.head_version
+						where o.id = $1`,
+						[id],
+					)
+				).rows[0];
+			expect(await stored()).toEqual({ name: "下单", title: "收盘" });
+			// 局部编辑同样：解码之后才检查，首尾的 U+2028 留着、被拒。
+			await rejected(
+				await api.post(`/orchestrations/${id}/edits`, {
+					base_version: 1,
+					operations: [
+						{ op: "set", node: "a", field: "display_name", value: `下单${cp_(0x2028)}` },
+					],
+				}),
+				"invalid_document",
+				/节点 a 的显示名称的第 3 个字符是 U\+2028/,
+			);
+			// 库里的旧名字（首尾带 U+FEFF，升级之前存下的）读出来原样，没碰它的保存照常。
+			await legacyDisplayName(id, `${cp_(0xfeff)}下单`);
+			const head = await json<{ document: { nodes: { display_name?: string }[] } }>(
+				await api.get(`/orchestrations/${id}/head`),
+				200,
+			);
+			expect(head.document.nodes[1]?.display_name).toBe(`${cp_(0xfeff)}下单`);
+			await json(
+				await save(id, 1, {
+					...head.document,
+					annotations: [{ id: "box", title: "改了", nodes: ["a"] }],
+				}),
+				201,
+			);
+		});
+
 		it("上一个版本里就有的旧名字照样带过去：改别的节点能保存，局部编辑没碰到它也能保存；改了这一项才查", async () => {
 			const id = await api.createOrchestration("旧名字");
 			await json(await save(id, 0, document({ a: "下单" })), 201);

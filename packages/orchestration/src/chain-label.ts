@@ -1,3 +1,5 @@
+import { withoutEdgeWhitespace } from "@sfly/schema";
+
 /** 链和子流程的显示名称（GLOSSARY「主链」「子流程」）：画布、运行监控和运行通知的卡片共用，不各写一份。 */
 
 /** 主链的名称。 */
@@ -8,11 +10,11 @@ export const SUBFLOW_LABEL = "子流程";
 export const UNNAMED_SUBFLOW_LABEL = "未命名子流程";
 
 /**
- * 子流程的名称（GLOSSARY「子流程」）：子流程入口节点上填写的名称，去掉首尾空白；
- * 没有名称字段的旧版本以节点 ID 作为名称（ADR 0016）。填了空名称时为空字符串。
+ * 子流程的名称（GLOSSARY「子流程」）：子流程入口节点上填写的名称，首尾只去名字规则那份空白（`withoutEdgeWhitespace`，
+ * 不用 `trim()`：显示的就是保存时检查过的那个值，#936）；没有名称字段的旧版本以节点 ID 作为名称（ADR 0016）。填了空名称时为空字符串。
  */
 export const subflowName = (node: { id: string; name?: string | undefined }): string =>
-	node.name === undefined ? node.id : node.name.trim();
+	node.name === undefined ? node.id : withoutEdgeWhitespace(node.name);
 
 /** 运行、链实例等 ID 的短形式（前 8 位）。 */
 export const shortId = (id: string): string => id.slice(0, 8);
