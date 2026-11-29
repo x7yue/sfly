@@ -182,6 +182,8 @@ export type RecordItem =
 			runId: string;
 			/** 触发那一刻的场景名。 */
 			scenarioName: string;
+			/** 触发时会话没勾选「联调时可以使用项目密钥」（#497，`results.ts` 的同名字段）。 */
+			secretsWithheld: boolean;
 	  }
 	| {
 			kind: "version";
@@ -790,6 +792,7 @@ function apply(state: TimelineState, event: SessionEvent): TimelineState {
 							turn: event.turn,
 							runId: event.run_id,
 							scenarioName: event.scenario_name,
+							secretsWithheld: event.secrets_withheld === true,
 						},
 					],
 				};

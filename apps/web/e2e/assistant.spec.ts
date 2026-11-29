@@ -617,7 +617,7 @@ test("开始：成功后跳到会话页；请求里是写好的话", async ({ pa
 	await assistantInput(page).fill("给 http_check 加一个超时参数");
 	await page.getByRole("button", { name: "开始" }).click();
 	await expect(page).toHaveURL(new RegExp(`/sessions/${id}$`));
-	expect(posted).toEqual({ text: "给 http_check 加一个超时参数" });
+	expect(posted).toEqual({ text: "给 http_check 加一个超时参数", use_project_secrets: false });
 	await expect(timeline(page).getByTestId("message-author")).toHaveText("tester");
 	await expect(timeline(page).getByTestId("message-text")).toHaveText(
 		"给 http_check 加一个超时参数",
@@ -2264,7 +2264,7 @@ test("Ctrl/⌘+Enter 只在输入框里发送：焦点在页面上别的地方�
 	await assistantInput(page).focus();
 	await page.keyboard.press("ControlOrMeta+Enter");
 	await expect(page).toHaveURL(new RegExp(`/sessions/${id}$`));
-	expect(posted).toEqual([{ text: "还没写完的话" }]);
+	expect(posted).toEqual([{ text: "还没写完的话", use_project_secrets: false }]);
 });
 
 // 发出一句话之后焦点留在输入框（#628）：「发送」随即不可用，浏览器会让被禁用的按钮失去焦点、落到 body 上，
@@ -2465,7 +2465,7 @@ test("输入法选字时的 Ctrl/⌘+Enter 不发送（isComposing，或 Safari 
 	await page.waitForTimeout(300);
 	expect(posted).toEqual([]);
 	await assistantInput(page).press("ControlOrMeta+Enter");
-	await expect.poll(() => posted).toEqual([{ text: "选字中的话" }]);
+	await expect.poll(() => posted).toEqual([{ text: "选字中的话", use_project_secrets: false }]);
 });
 
 test("助手页：Ctrl/⌘+Enter 开始会话（和「开始」按钮一样的请求）", async ({
@@ -2487,5 +2487,5 @@ test("助手页：Ctrl/⌘+Enter 开始会话（和「开始」按钮一样的�
 	await assistantInput(page).fill("给 http_check 加一个超时参数");
 	await assistantInput(page).press("Control+Enter");
 	await expect(page).toHaveURL(new RegExp(`/sessions/${id}$`));
-	expect(posted).toEqual({ text: "给 http_check 加一个超时参数" });
+	expect(posted).toEqual({ text: "给 http_check 加一个超时参数", use_project_secrets: false });
 });
