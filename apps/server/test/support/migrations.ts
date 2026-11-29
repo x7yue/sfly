@@ -104,11 +104,13 @@ export async function dropStartupStubs(databaseUrl: string): Promise<void> {
 }
 
 const VAULT_MIGRATION = "0044_run_vaults";
+const PROJECT_SECRETS_MIGRATION = "0052_project_secrets";
 const VAULT_STUB = "sfly-test-stub";
 
 /**
- * 当前的控制面启动时要读加密副本的两张表（`secrets/vault-key.ts`）。在没有这条迁移的旧迁移目录上启动时，先按这个目录迁移，
- * 再补两张带标记的占位表；换回有这条迁移的目录之前删掉占位，由真正的迁移来建。
+ * 当前的控制面启动时要读加密存放的几张表（`secrets/vault-key.ts`：钥匙的指纹、运行的加密副本、项目密钥）。在没有这些迁移的旧迁移目录上
+ * 启动时，先按这个目录迁移，再补带标记的占位表（运行副本两张从 0044 起才有，项目密钥从 0052 起才有）；换回有这些迁移的目录之前删掉占位，
+ * 由真正的迁移来建。
  */
 export async function prepareVaultTables(
 	databaseUrl: string,
@@ -117,24 +119,38 @@ export async function prepareVaultTables(
 	const journal = JSON.parse(
 		await readFile(join(dir ?? defaultMigrationsDir, "meta", "_journal.json"), "utf8"),
 	) as { entries: { tag: string }[] };
+	const has = (tag: string) => journal.entries.some((e) => e.tag === tag);
 	const client = new pg.Client({ connectionString: databaseUrl });
 	await client.connect();
 	try {
-		const { rows } = await client.query<{ stub: boolean }>(
-			"select coalesce(obj_description(to_regclass('public.vault_key'), 'pg_class') = $1, false) as stub",
-			[VAULT_STUB],
-		);
-		if (rows[0]?.stub) await client.query('drop table "run_vaults"; drop table "vault_key"');
-		if (journal.entries.some((e) => e.tag === VAULT_MIGRATION) || dir === undefined) return;
+		const stub = async (table: string) =>
+			(
+				await client.query<{ stub: boolean }>(
+					"select coalesce(obj_description(to_regclass($1), 'pg_class') = $2, false) as stub",
+					[`public.${table}`, VAULT_STUB],
+				)
+			).rows[0]?.stub === true;
+		if (await stub("vault_key"))
+			await client.query('drop table "run_vaults"; drop table "vault_key"');
+		if (await stub("project_secrets")) await client.query('drop table "project_secrets"');
+		if (dir === undefined || (has(VAULT_MIGRATION) && has(PROJECT_SECRETS_MIGRATION))) return;
 		const opened = openDatabase(databaseUrl, () => {}, dir);
 		try {
 			await opened.migrate();
 		} finally {
 			await opened.close();
 		}
-		await client.query(`CREATE TABLE "vault_key" ("id" smallint PRIMARY KEY DEFAULT 1, "fingerprint" text NOT NULL);
-			CREATE TABLE "run_vaults" ("run_id" uuid PRIMARY KEY, "sealed" bytea NOT NULL);
-			COMMENT ON TABLE "vault_key" IS '${VAULT_STUB}'`);
+		if (!has(VAULT_MIGRATION)) {
+			await client.query(`CREATE TABLE "vault_key" ("id" smallint PRIMARY KEY DEFAULT 1, "fingerprint" text NOT NULL);
+				CREATE TABLE "run_vaults" ("run_id" uuid PRIMARY KEY, "sealed" bytea NOT NULL);
+				COMMENT ON TABLE "vault_key" IS '${VAULT_STUB}'`);
+		}
+		if (!has(PROJECT_SECRETS_MIGRATION)) {
+			await client.query(`CREATE TABLE "project_secrets" ("id" uuid PRIMARY KEY, "project_id" text NOT NULL,
+				"name" text NOT NULL, "sealed" bytea NOT NULL, "created_at" timestamp with time zone NOT NULL,
+				"updated_at" timestamp with time zone NOT NULL, "updated_by" text NOT NULL, "updated_by_user_id" uuid);
+				COMMENT ON TABLE "project_secrets" IS '${VAULT_STUB}'`);
+		}
 	} finally {
 		await client.end();
 	}
