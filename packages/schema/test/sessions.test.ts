@@ -50,6 +50,8 @@ function typesOf(union: { options: readonly unknown[] }): string[] {
 
 const sessionId = "0c9d6b0a-2f4e-4a53-9e6b-7d1f3a5c8e21";
 const readyNow = { ready: true, problems: [], workbench: "workbench-default", exposure: null };
+/** 会话视图里的勾选（#495）：没有勾选时三类都是空数组，字段不能缺。 */
+const noGrants = { scenarios: [], agents: [], feishu_bots: [] };
 const listItem = {
 	id: sessionId,
 	title: "给 http_check 加超时",
@@ -341,7 +343,13 @@ describe("会话接口的类型", () => {
 	});
 
 	it("会话视图：列表项加项目和就绪状态；状态、排队位置、上一轮的结局", () => {
-		const view = { ...listItem, project: "default", readiness: readyNow, waiting_for: null };
+		const view = {
+			...listItem,
+			project: "default",
+			readiness: readyNow,
+			waiting_for: null,
+			grants: noGrants,
+		};
 		expect(SessionView.parse(view)).toEqual(view);
 		for (const status of SessionStatus.options) {
 			expect(SessionView.safeParse({ ...view, status }).success).toBe(true);
@@ -360,10 +368,23 @@ describe("会话接口的类型", () => {
 		expect(SessionView.safeParse(withoutProject).success).toBe(false);
 		const { readiness: _readiness, ...withoutReadiness } = view;
 		expect(SessionView.safeParse(withoutReadiness).success).toBe(false);
+		const { grants: _grants, ...withoutGrants } = view;
+		expect(SessionView.safeParse(withoutGrants).success).toBe(false);
+		const granted = {
+			...view,
+			grants: { scenarios: [{ id: sessionId, name: "demo" }], agents: ["a"], feishu_bots: ["ops"] },
+		};
+		expect(SessionView.parse(granted)).toEqual(granted);
 	});
 
 	it("排队中在等谁：会话、标题、发起人；不在排队时是 null，不能缺", () => {
-		const view = { ...listItem, project: "default", readiness: readyNow, waiting_for: null };
+		const view = {
+			...listItem,
+			project: "default",
+			readiness: readyNow,
+			waiting_for: null,
+			grants: noGrants,
+		};
 		const waiting = {
 			session_id: "0c9d6b0a-2f4e-4a53-9e6b-7d1f3a5c8e22",
 			title: "修复登录页",
@@ -512,7 +533,13 @@ describe("会话接口的类型", () => {
 	});
 
 	it("会话详情：最多一页持久事件，不存的事件放不进去", () => {
-		const view = { ...listItem, project: "default", readiness: readyNow, waiting_for: null };
+		const view = {
+			...listItem,
+			project: "default",
+			readiness: readyNow,
+			waiting_for: null,
+			grants: noGrants,
+		};
 		const event = { ...eventSamples[0]?.body, ...persistedStamp };
 		expect(
 			SessionDetailResponse.safeParse({ ...view, events: [event], has_more: false }).success,
