@@ -443,7 +443,8 @@ function NodeInspector({
 								className="m-0 mt-2 text-xs text-danger-fg outline-offset-2"
 							>
 								{/* 位置里拼着输入键、包名（别人写的），整句按别人写的文字显示。 */}
-								<UntrustedText text={fieldLabel(node, e.field)} />：{e.message}
+								<UntrustedText text={fieldLabel(node, e.field)} />：
+								<UntrustedText text={e.message} />
 							</p>
 						))}
 				</TabsContent>
@@ -687,16 +688,22 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 							>
 								<span className="min-w-0 flex-1">
 									{nodeId && (
-										<code className="font-mono">{node ? nodeNameWithId(node) : nodeId}</code>
+										<code className="font-mono">
+											<UntrustedText text={node ? nodeNameWithId(node) : nodeId} />
+										</code>
 									)}
-									{annotationId && <>注释框 {nameWithId(annotationId, annotation?.title)}</>}{" "}
+									{annotationId && (
+										<>
+											注释框 <UntrustedText text={nameWithId(annotationId, annotation?.title)} />
+										</>
+									)}{" "}
 									{annotationId ? (
 										(ANNOTATION_FIELD_LABEL[e.field] ?? e.field)
 									) : (
 										// 位置里拼着输入键、包名（别人写的），整句按别人写的文字显示。
 										<UntrustedText text={fieldLabel(node, e.field)} />
 									)}
-									：{e.message}
+									：<UntrustedText text={e.message} />
 								</span>
 								{(nodeId || annotationId) && (
 									<button

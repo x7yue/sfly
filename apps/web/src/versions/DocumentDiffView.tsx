@@ -93,21 +93,23 @@ export function DocumentDiffView({
 					{annotations.added.map((a) => (
 						<Row key={`+${a.id}`}>
 							<Ins>
-								+ {a.title}（{a.id}）
+								+ <UntrustedText text={a.title} />（{a.id}）
 							</Ins>
 						</Row>
 					))}
 					{annotations.removed.map((a) => (
 						<Row key={`-${a.id}`}>
 							<Del>
-								− {a.title}（{a.id}）
+								− <UntrustedText text={a.title} />（{a.id}）
 							</Del>
 						</Row>
 					))}
 					{annotations.changed.map((a) => (
 						<div key={`~${a.id}`}>
 							<Row>
-								<span className="text-fg-1">{a.title}</span>
+								<span className="text-fg-1">
+									<UntrustedText text={a.title} />
+								</span>
 								<span className="font-mono text-fg-3">（{a.id}）</span>
 							</Row>
 							{a.changes.map((c) => (
@@ -167,12 +169,12 @@ function ChangeRow({
 	indent?: boolean;
 	label?: string;
 }) {
-	// 注释框的字段（传了 `label`）是场景里自己写的；节点和设置里这几项的值来自节点包和 Agent。
-	const foreign = label === undefined && isForeignValue(change.path);
+	// 值都是别人写的：节点和设置里有几项来自节点包和 Agent，其余是成员写的（显示名称、备注、子流程名称、注释框的标题和备注、
+	// 参数说明……，#714）。多行的备注保留换行。
 	const seconds = label === undefined && SECONDS_FIELDS.has(change.path);
 	const value = (v: unknown) => {
 		const text = seconds && typeof v === "number" ? `${v} 秒` : formatValue(v);
-		return foreign ? <UntrustedText text={text} /> : text;
+		return <UntrustedText text={text} mode="text" />;
 	};
 	return (
 		<Row indent={indent}>
@@ -218,18 +220,6 @@ function paramField(path: string): string | undefined {
 	const [head, , field, ...rest] = path.split(".");
 	return head === "params" && field !== undefined && rest.length === 0 ? field : undefined;
 }
-
-/**
- * 值是节点包或 Agent 报的、不保证内容的字段：默认 Agent 和节点的 Agent、节点的包和节点类型、锁定的包版本。
- * 前后值并排对比时，版本号前后看起来互换、两个名字看起来一样，都会让人看错改了什么，所以前后两边都经 `UntrustedText`。
- * 输入的值是场景里自己填的，不在这里。
- */
-const isForeignValue = (path: string): boolean =>
-	path === "default_agent" ||
-	path === "agent" ||
-	path === "package" ||
-	path === "node" ||
-	path.startsWith("packages.");
 
 /** 字段名：包名（锁定版本）和输入键是节点包声明的，不限字符，单独过 `UntrustedText`；参数名是场景自己声明的。 */
 function FieldLabel({ path }: { path: string }) {

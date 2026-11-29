@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { UntrustedText } from "#/components/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -52,7 +53,12 @@ function SubflowNameField({
 				aria-invalid={field.shown !== null || undefined}
 				onChange={(e) => field.setName(e.target.value)}
 			/>
-			{field.shown && <p className="m-0 text-xs text-danger-fg">{field.shown}</p>}
+			{field.shown && (
+				// 重名的提示里带着已有子流程的名称（成员写的）：整句当别人写的文字。
+				<p className="m-0 text-xs text-danger-fg">
+					<UntrustedText text={field.shown} />
+				</p>
+			)}
 			<p className="m-0 text-xs text-fg-3">场景内唯一；停止子流程节点按名称选择子流程。</p>
 		</>
 	);

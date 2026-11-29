@@ -383,6 +383,59 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"components/run-lines.tsx": { wrapped: ["runNodeName(station.node)"] },
 		},
 	},
+	{
+		area: "成员写的名称和正文：场景的名称和说明、节点的显示名称、子流程的名称、注释框的标题、备注（#714 第 1 部分：共用的出口、编辑器和画布、版本历史和对比、场景列表、命令面板）",
+		files: {
+			"components/app-shell/CommandPalette.tsx": {
+				wrapped: ["o.name", "o.name", "r.orchestration_name"],
+			},
+			"components/canvas/AnnotationBoxes.tsx": {
+				wrapped: [
+					"annotation.title",
+					"annotation.title",
+					"annotation.title",
+					"annotation.title",
+					"note",
+					"note",
+				],
+			},
+			"components/canvas/CanvasToolbar.tsx": { wrapped: ["annotation.title"] },
+			"components/canvas/FlowCanvas.tsx": { wrapped: ["hint"] },
+			"components/canvas/NodeCard.tsx": { wrapped: ["title"] },
+			"components/canvas/SubflowRegions.tsx": { wrapped: ["name", "r.name", "r.name"] },
+			"components/node-name.tsx": { wrapped: ["name"], truncate: 2 },
+			"components/note-icon.tsx": { wrapped: ["note", "note"] },
+			"editor/EditorChrome.tsx": { truncate: 1 },
+			"editor/OutlinePanel.tsx": { wrapped: ["annotation.title", "annotation.title"], truncate: 2 },
+			"editor/ScenarioEditor.tsx": { wrapped: ["orchestration.name"] },
+			"editor/annotation-menu.tsx": { wrapped: ["annotation.title"] },
+			"editor/inspector/AnnotationInspector.tsx": {
+				wrapped: ["annotation.title.trim() || id", "m.label", "m.label"],
+				truncate: 1,
+			},
+			"editor/inspector/Inspector.tsx": {
+				wrapped: [
+					"e.message",
+					"e.message",
+					"node ? nodeNameWithId(node) : nodeId",
+					"nameWithId(annotationId, annotation?.title)",
+				],
+			},
+			"editor/inspector/node-forms.tsx": {
+				wrapped: ["subflowLabel(subflow)", "subflowLabel(c)", "label(current)"],
+			},
+			"editor/run-state/RunState.tsx": {
+				wrapped: ["openInLabel(MONITOR_DETAIL_LABEL, runNodeName(view))"],
+			},
+			"editor/subflow-forms.tsx": { wrapped: ["field.shown"] },
+			"scenarios/ScenarioList.tsx": {
+				wrapped: ["scenario.name", "scenario.name", "scenario.description"],
+				truncate: 2,
+			},
+			"scenarios/dialogs.tsx": { wrapped: ["scenario.name", "scenario.name"] },
+			"versions/DocumentDiffView.tsx": { wrapped: ["a.title", "a.title", "a.title"] },
+		},
+	},
 ];
 
 const SRC = join(import.meta.dirname, "..");

@@ -88,6 +88,7 @@ import { ACTION } from "#/lib/copy";
 import { dialogOpen } from "#/lib/focus";
 import { BACKGROUND_POLL_MS } from "#/lib/polling";
 import { PROJECT } from "#/lib/project";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
 import { notifyInvalidatedPresets, splitPresetWarnings } from "#/presets/invalidated-toast";
 import { RunDrawer } from "#/run-drawer/RunDrawer";
@@ -1093,7 +1094,7 @@ function Editor({
 					</>
 				)}
 				<FlowCanvas
-					label={`编排画布：${orchestration.name}`}
+					label={`编排画布：${untrustedPlain(orchestration.name)}`}
 					editable={!running}
 					tidied={tidied}
 					nodes={shownNodes}

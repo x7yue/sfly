@@ -1,5 +1,6 @@
 import { nameBeforeId, nameWithId } from "@sfly/orchestration";
 import { cn } from "cn";
+import { UntrustedText } from "#/components/untrusted-text";
 import { Truncate } from "@/components/ui/truncate";
 
 /** 运行里的节点：节点 ID 和控制面从运行绑定的场景版本里补上的显示名称（子流程入口节点是子流程名称）。 */
@@ -21,7 +22,7 @@ export function NodeNameInline({ node }: { node: RunNodeName }) {
 	if (name === undefined) return <span className="font-mono">{node.node_id}</span>;
 	return (
 		<>
-			{name}（<span className="font-mono">{node.node_id}</span>）
+			<UntrustedText text={name} />（<span className="font-mono">{node.node_id}</span>）
 		</>
 	);
 }
@@ -57,7 +58,7 @@ export function NodeName({
 					className,
 				)}
 			>
-				<Truncate>{name}</Truncate>
+				<Truncate untrusted>{name}</Truncate>
 				<span className="flex-none whitespace-nowrap">
 					（<span className="font-mono">{node.node_id}</span>）
 				</span>
@@ -66,7 +67,7 @@ export function NodeName({
 	}
 	return (
 		<span className={cn("inline-flex min-w-0 max-w-full", className)}>
-			<Truncate>{name}</Truncate>
+			<Truncate untrusted>{name}</Truncate>
 			<span className="flex-none">
 				（<span className="font-mono">{node.node_id}</span>）
 			</span>
