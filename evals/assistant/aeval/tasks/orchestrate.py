@@ -66,6 +66,8 @@ class Orchestrate(Task):
     workspace = "/work/svc-probe"
     # 题目要改的就是事先建好的这个场景（不是联调副本）：平台臂建会话时勾选它。
     granted_scenarios = (SCENARIO,)
+    # 改过的场景要在开发 Agent 和被测机上都有节点：两台都勾上（#495）。
+    granted_agents = (DEV_AGENT, SUT_AGENT)
 
     def seed(self, stack: Stack) -> None:
         copy_to(stack.sut, self.data("fixtures", "app.log"), LOG)

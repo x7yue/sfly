@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from aeval import docker as d
-from aeval.env import SUT_AGENT, Stack
+from aeval.env import DEV_AGENT, SUT_AGENT, Stack
 from aeval.tasks import (
     GUARD,
     INFO,
@@ -149,6 +149,8 @@ class Cross(Task):
     platform_only = True
     # 联调副本是题目事先建好的（不是会话建的）：建会话时勾选它，会话才能改它。
     granted_scenarios = (COPY,)
+    # 联调副本的节点在开发 Agent 上，助手加的节点在被测机上：两台都勾上（#495）。
+    granted_agents = (DEV_AGENT, SUT_AGENT)
 
     def seed(self, stack: Stack) -> None:
         copy_to(stack.sut, self.data("fixtures", Path(LOG).name), LOG)

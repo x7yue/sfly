@@ -118,6 +118,9 @@ describe("带 secret 值的任务不派到工作台", () => {
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["url"] });
 		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 4 });
 		workbench = await FakeAgent.connect(cp.grpcUrl, { name: WORKBENCH, slots: 4 });
+		// 会话触发的运行只能派发到勾选了的 Agent（#495）。
+		await accounts.grantAgent(session, "agent-a");
+		await accounts.grantAgent(session, WORKBENCH);
 		await query("update projects set workbench_agent = $1 where id = 'default'", [WORKBENCH]);
 	});
 	afterEach(async () => {
@@ -282,11 +285,13 @@ describe("带 secret 值的任务不派到工作台", () => {
 				),
 			};
 			const id = await scenarioBy(sessionToken, document);
-			const refused = await json<{ error: Problem & { details: Problem[] } }>(
+			// 别的项目的 Agent 勾选不了（#495），会话触发在勾选这一步就被拒绝，到不了预检。
+			const refused = await json<{ error: Problem & { details: { agents: string[] } } }>(
 				await trigger(sessionToken, id, { token: TOKEN }),
-				400,
+				403,
 			);
-			expect(refused.error.details.map((p) => p.code)).toContain("agent_not_registered");
+			expect(refused.error.code).toBe("agent_not_granted");
+			expect(refused.error.details.agents).toEqual(["workbench-b"]);
 			expect(await query("select id from tasks where agent_name = 'workbench-b'")).toEqual([]);
 			await other.expectNoAssign();
 		} finally {

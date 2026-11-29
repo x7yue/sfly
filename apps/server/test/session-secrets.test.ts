@@ -96,6 +96,8 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 			need: { outputs: [], inputs: { properties: { n: { type: "string" } }, required: ["n"] } },
 		});
 		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 4 }, { clock: cp.clock });
+		// 会话触发的运行只能派发到勾选了的 Agent（#495）。
+		await accounts.grantAgent(session, "agent-a");
 	});
 	afterEach(async () => {
 		await agent.disconnect();
