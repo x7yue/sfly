@@ -26,6 +26,7 @@ import { Route as ShellRunsIndexRouteImport } from './routes/_shell/runs/index'
 import { Route as ShellSessionsIndexRouteImport } from './routes/_shell/sessions/index'
 import { Route as ShellSessionsIdRouteImport } from './routes/_shell/sessions/$id'
 import { Route as ShellOrchestrationsIdVersionsRouteImport } from './routes/_shell/orchestrations/$id_.versions'
+import { Route as ShellProjectsProjectSecretsRouteImport } from './routes/_shell/projects/$project/secrets'
 import { Route as ShellProjectsProjectTokensRouteImport } from './routes/_shell/projects/$project/tokens'
 
 const ShellRoute = ShellRouteImport.update({
@@ -114,6 +115,12 @@ const ShellOrchestrationsIdVersionsRoute =
     path: '/orchestrations/$id/versions',
     getParentRoute: () => ShellRoute,
   } as any)
+const ShellProjectsProjectSecretsRoute =
+  ShellProjectsProjectSecretsRouteImport.update({
+    id: '/projects/$project/secrets',
+    path: '/projects/$project/secrets',
+    getParentRoute: () => ShellRoute,
+  } as any)
 const ShellProjectsProjectTokensRoute =
   ShellProjectsProjectTokensRouteImport.update({
     id: '/projects/$project/tokens',
@@ -138,6 +145,7 @@ export interface FileRoutesByFullPath {
   '/runs/': typeof ShellRunsIndexRoute
   '/sessions/': typeof ShellSessionsIndexRoute
   '/orchestrations/$id/versions': typeof ShellOrchestrationsIdVersionsRoute
+  '/projects/$project/secrets': typeof ShellProjectsProjectSecretsRoute
   '/projects/$project/tokens': typeof ShellProjectsProjectTokensRoute
 }
 export interface FileRoutesByTo {
@@ -157,6 +165,7 @@ export interface FileRoutesByTo {
   '/runs': typeof ShellRunsIndexRoute
   '/sessions': typeof ShellSessionsIndexRoute
   '/orchestrations/$id/versions': typeof ShellOrchestrationsIdVersionsRoute
+  '/projects/$project/secrets': typeof ShellProjectsProjectSecretsRoute
   '/projects/$project/tokens': typeof ShellProjectsProjectTokensRoute
 }
 export interface FileRoutesById {
@@ -178,6 +187,7 @@ export interface FileRoutesById {
   '/_shell/runs/': typeof ShellRunsIndexRoute
   '/_shell/sessions/': typeof ShellSessionsIndexRoute
   '/_shell/orchestrations/$id_/versions': typeof ShellOrchestrationsIdVersionsRoute
+  '/_shell/projects/$project/secrets': typeof ShellProjectsProjectSecretsRoute
   '/_shell/projects/$project/tokens': typeof ShellProjectsProjectTokensRoute
 }
 export interface FileRouteTypes {
@@ -199,6 +209,7 @@ export interface FileRouteTypes {
     | '/runs/'
     | '/sessions/'
     | '/orchestrations/$id/versions'
+    | '/projects/$project/secrets'
     | '/projects/$project/tokens'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -218,6 +229,7 @@ export interface FileRouteTypes {
     | '/runs'
     | '/sessions'
     | '/orchestrations/$id/versions'
+    | '/projects/$project/secrets'
     | '/projects/$project/tokens'
   id:
     | '__root__'
@@ -238,6 +250,7 @@ export interface FileRouteTypes {
     | '/_shell/runs/'
     | '/_shell/sessions/'
     | '/_shell/orchestrations/$id_/versions'
+    | '/_shell/projects/$project/secrets'
     | '/_shell/projects/$project/tokens'
   fileRoutesById: FileRoutesById
 }
@@ -370,6 +383,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellOrchestrationsIdVersionsRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/_shell/projects/$project/secrets': {
+      id: '/_shell/projects/$project/secrets'
+      path: '/projects/$project/secrets'
+      fullPath: '/projects/$project/secrets'
+      preLoaderRoute: typeof ShellProjectsProjectSecretsRouteImport
+      parentRoute: typeof ShellRoute
+    }
     '/_shell/projects/$project/tokens': {
       id: '/_shell/projects/$project/tokens'
       path: '/projects/$project/tokens'
@@ -393,6 +413,7 @@ interface ShellRouteChildren {
   ShellRunsIndexRoute: typeof ShellRunsIndexRoute
   ShellSessionsIndexRoute: typeof ShellSessionsIndexRoute
   ShellOrchestrationsIdVersionsRoute: typeof ShellOrchestrationsIdVersionsRoute
+  ShellProjectsProjectSecretsRoute: typeof ShellProjectsProjectSecretsRoute
   ShellProjectsProjectTokensRoute: typeof ShellProjectsProjectTokensRoute
 }
 
@@ -409,6 +430,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellRunsIndexRoute: ShellRunsIndexRoute,
   ShellSessionsIndexRoute: ShellSessionsIndexRoute,
   ShellOrchestrationsIdVersionsRoute: ShellOrchestrationsIdVersionsRoute,
+  ShellProjectsProjectSecretsRoute: ShellProjectsProjectSecretsRoute,
   ShellProjectsProjectTokensRoute: ShellProjectsProjectTokensRoute,
 }
 
