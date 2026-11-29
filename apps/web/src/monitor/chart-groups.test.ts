@@ -7,6 +7,7 @@ const TASK = "6f1c2d3e-0000-4000-8000-0000000000a1";
 
 const run: RunView = {
 	id: "6f1c2d3e-0000-4000-8000-0000000000f0",
+	project: "default",
 	orchestration_id: "6f1c2d3e-0000-4000-8000-0000000000f1",
 	orchestration_version: 1,
 	status: "failed",

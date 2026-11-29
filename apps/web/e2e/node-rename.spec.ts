@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { editHeadDocument } from "../../server/test/support/legacy-artifacts.js";
 import {
 	createEditorScenario,
 	dock,
@@ -462,4 +463,33 @@ test("快捷键面板列出 F2「重命名节点或注释框」", async ({ page,
 		.getByRole("dialog", { name: "快捷键" })
 		.getByRole("region", { name: "编排画布" });
 	await expect(group.locator("div").filter({ hasText: /^重命名节点或注释框F2$/ })).toBeVisible();
+});
+
+test("旧名字首尾带 U+FEFF（升级前存下的）：打开原地改名、不改直接 Enter 或失焦，不算改名（#936）", async ({
+	page,
+	controlPlane,
+}) => {
+	const bom = String.fromCodePoint(0xfeff);
+	const id = await namedScenario(controlPlane);
+	await editHeadDocument(controlPlane.database.url, id, (doc) => {
+		const fetch = doc.nodes.find((n) => n.id === "fetch");
+		if (fetch) fetch.display_name = `${bom}${NAME}`;
+	});
+	await openEditor(page, id);
+	const fetch = nodeCard(page, "fetch");
+
+	await titleOf(fetch).dblclick();
+	await expect(renameBox(fetch)).toHaveValue(`${bom}${NAME}`);
+	await renameBox(fetch).press("Enter");
+	await expect(renameBox(fetch)).toHaveCount(0);
+	await expect(unsaved(page)).toHaveCount(0);
+	await expect(undo(page)).toBeDisabled();
+
+	await titleOf(fetch).dblclick();
+	await expect(renameBox(fetch)).toBeFocused();
+	await renameBox(fetch).blur();
+	await expect(renameBox(fetch)).toHaveCount(0);
+	await expect(unsaved(page)).toHaveCount(0);
+	await expect(undo(page)).toBeDisabled();
+	expect((await headOf(controlPlane, id)).number).toBe(1);
 });

@@ -22,6 +22,7 @@ vi.hoisted(() => {
 const RUN = "00000000-0000-4000-8000-000000000001";
 const view = (status: RunView["status"]): RunView => ({
 	id: RUN,
+	project: "default",
 	orchestration_id: "00000000-0000-4000-8000-0000000000f1",
 	orchestration_version: 1,
 	status,

@@ -229,6 +229,12 @@ interface Turn {
 	concluding: Promise<void> | undefined;
 }
 
+/** 一轮结束时的提交（{@link SessionManager.#commitTurn}）：要发的 `platform`（`commit`）事件，和没有改动时工作区里的嵌套仓库（#786）。 */
+interface TurnCommit {
+	event?: CommitEvent;
+	nested?: { paths: string[]; more: boolean };
+}
+
 /** 一轮结束时在进行的提交：到了期限（`deadline`，时钟上的时刻）就取消；收到停止时期限可以缩短（{@link SessionManager.#shortenCommit}）。 */
 interface CommitRun {
 	controller: AbortController;
@@ -1394,15 +1400,19 @@ export class SessionManager {
 		);
 	}
 
-	/** 发 `platform`（`commit`）事件（有的话）和 `turn_end`，收尾，执行 `after`。 */
+	/**
+	 * 发 `platform`（`commit`）事件（有的话）和 `turn_end`，收尾，执行 `after`。没有改动、工作区里有嵌套仓库时 `turn_end` 带上它们的路径
+	 * （#786）。
+	 */
 	#conclude(
 		session: Session,
 		turn: Turn,
 		end: Ending,
-		commit: CommitEvent | undefined,
+		commit: TurnCommit | undefined,
 		after: (() => void) | undefined,
 	): void {
-		if (commit) this.#emit(session, turn, commit);
+		if (commit?.event) this.#emit(session, turn, commit.event);
+		const nested = commit?.nested;
 		const t = turn.translator;
 		this.#emit(session, turn, {
 			type: "turn_end",
@@ -1416,6 +1426,10 @@ export class SessionManager {
 			usage: t.usage,
 			...(end.limit && { limit_kind: end.limit }),
 			...(end.errorClass && { error_class: end.errorClass }),
+			...(nested && {
+				nested_repos: nested.paths,
+				...(nested.more && { nested_repos_more: true }),
+			}),
 		});
 		turn.concluding = undefined;
 		if (session.turn === turn) session.turn = undefined;
@@ -1564,14 +1578,10 @@ export class SessionManager {
 	}
 
 	/**
-	 * 一轮结束时提交工作区，返回要发的 `platform`（`commit`）事件（没有改动、提交不成时 undefined）。**不抛错**：连不上工作台、
-	 * git 出错、到了期限都只记日志，这一轮照常结束，改动留给下一轮开始前提交。
+	 * 一轮结束时提交工作区，返回要发的 `platform`（`commit`）事件（没有改动、提交不成时没有），和没有改动时工作区里的嵌套仓库（#786）。
+	 * **不抛错**：连不上工作台、git 出错、到了期限都只记日志，这一轮照常结束，改动留给下一轮开始前提交。
 	 */
-	async #commitTurn(
-		session: Session,
-		turn: Turn,
-		budget: number,
-	): Promise<CommitEvent | undefined> {
+	async #commitTurn(session: Session, turn: Turn, budget: number): Promise<TurnCommit | undefined> {
 		const { name, address, workdir, ticket } = turn.body.workbench;
 		const controller = new AbortController();
 		const run: CommitRun = {
@@ -1598,7 +1608,12 @@ export class SessionManager {
 			this.#remember(session, address, workdir, outcome.recorded);
 			this.#logIndex(session, turn, outcome.indexError);
 			this.#setClean(turn, true);
-			return outcome.result && commitEventBody(turn.number, outcome.result, session.redactor);
+			return {
+				...(outcome.result && {
+					event: commitEventBody(turn.number, outcome.result, session.redactor),
+				}),
+				...(outcome.nested && { nested: outcome.nested }),
+			};
 		} catch (error) {
 			this.#setClean(turn, false);
 			this.options.log(

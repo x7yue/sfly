@@ -63,6 +63,7 @@ const chain = (
 
 const run = (chains: ChainRunView[]): RunView => ({
 	id: "run-1",
+	project: "default",
 	orchestration_id: "o",
 	orchestration_version: 3,
 	status: "running",

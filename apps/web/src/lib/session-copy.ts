@@ -395,5 +395,11 @@ export const SESSION = {
 		failed: (reason: string) => `出错：${reason}`,
 		/** 出了问题的几种结局（中断、出错）在原因后面写明这一轮做过的步骤还在；模型不可用的原因句里已经有了。 */
 		stepsAbove: "这一轮做过的步骤都在上面",
+		/**
+		 * 这一轮平台的提交没有记下改动、工作区里有嵌套的 git 仓库或子模块（#786，`turn_end.nested_repos`）：路径是模型能决定的文字，
+		 * 经不可信文字的组件显示。`more` 是还有没列出的。
+		 */
+		nestedRepos: (paths: readonly string[], more: boolean) =>
+			`工作区里有嵌套的 git 仓库（${paths.join("、")}${more ? " 等" : ""}），平台的提交不记录它们里面的改动`,
 	},
 } as const;

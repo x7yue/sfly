@@ -358,7 +358,8 @@ impl Uploader {
             match self.put(&url, path).await {
                 Ok(()) => return Ok(()),
                 Err((retry, error)) if !retry || attempt >= ATTEMPTS => {
-                    return Err(format!("{name}：{error}"));
+                    // 名字可能带看不见的字符（控制面因此拒绝它，#700）：写成看得见的转义，失败原因和终端上都不原样出现。
+                    return Err(format!("{}：{error}", name.escape_debug()));
                 }
                 Err(_) => {
                     attempt += 1;
