@@ -155,3 +155,24 @@ export async function deleteSession(databaseUrl: string, id: string): Promise<vo
 		await client.end();
 	}
 }
+
+/** 直接写库给会话勾选 Agent（#495）：会话结束之后接口改不了勾选，测「结束时勾选了什么」时用。 */
+export async function grantSessionAgents(
+	databaseUrl: string,
+	sessionId: string,
+	agents: readonly string[],
+	project = "default",
+): Promise<void> {
+	const client = new pg.Client({ connectionString: databaseUrl });
+	await client.connect();
+	try {
+		for (const agent of agents) {
+			await client.query(
+				"insert into session_agents (session_id, project_id, agent_name) values ($1, $2, $3)",
+				[sessionId, project, agent],
+			);
+		}
+	} finally {
+		await client.end();
+	}
+}
