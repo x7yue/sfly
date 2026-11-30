@@ -14,6 +14,7 @@ from typing import Any
 
 from sfly.cli.client import ApiError, segment
 from sfly.cli.errors import EXIT_BY_STATUS, EXIT_INTERRUPTED, EXIT_TIMEOUT, CliError
+from sfly.cli.output import write
 from sfly.cli.presets import find_preset, locked_secret_given, with_next_step
 from sfly.cli.run_params import Declaration, build_params, describe_declared
 from sfly.cli.run_summary import (
@@ -353,7 +354,7 @@ def _finish(session: Session, run: dict[str, Any]) -> int:
 
 
 def _progress(session: Session, line: str) -> None:
-    print(printable(line), file=session.out.stderr, flush=True)
+    write(printable(line), session.out.stderr, flush=True)
 
 
 def _run_error(error: ApiError, run_id: str) -> CliError:

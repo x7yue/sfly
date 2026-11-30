@@ -28,6 +28,7 @@ from sfly.cli import (
     secret,
 )
 from sfly.cli.home import DEFAULT_SERVER, control_plane_url, dev_socket
+from sfly.cli.output import write
 from sfly.cli.safe_text import printable
 
 
@@ -39,10 +40,10 @@ def _init(args: argparse.Namespace) -> int:
             Path(args.directory), args.name, control_plane_url(args.server, DEFAULT_SERVER)
         )
     except InitError as error:
-        print(f"初始化失败：{error}", file=sys.stderr)
+        write(f"初始化失败：{error}", sys.stderr)
         return 2 if error.usage else 1
-    print(f"已创建节点包目录 {project}")
-    print(f"下一步：cd {project} && uv sync && uv run pytest")
+    write(f"已创建节点包目录 {project}")
+    write(f"下一步：cd {project} && uv sync && uv run pytest")
     return 0
 
 
@@ -54,9 +55,9 @@ def _build(args: argparse.Namespace) -> int:
             Path(args.package_dir).resolve(), Path(args.out).resolve() if args.out else None
         )
     except BuildError as error:
-        print(f"构建失败：{error}", file=sys.stderr)
+        write(f"构建失败：{error}", sys.stderr)
         return 1
-    print(f"已生成节点包 {archive}")
+    write(f"已生成节点包 {archive}")
     return 0
 
 
@@ -74,21 +75,21 @@ def _publish(args: argparse.Namespace) -> int:
         archive = build(path) if path.is_dir() else path
         result = publish(archive, Client.from_options(args.server), args.project)
     except BuildError as error:
-        print(f"构建失败：{error}", file=sys.stderr)
+        write(f"构建失败：{error}", sys.stderr)
         return 1
     except PendingApproval as pending:
         # 会话令牌发布正式版本（#496）：控制面回 202，归档存在控制面，
         # 等有「发布」范围的人批准，没有发布。
         # 和走 `command()` 的命令一样输出「等人批准」、操作 ID 和查结果的命令，退出码 7。
-        print(printable("\n".join(pending_lines(pending))))
+        write(printable("\n".join(pending_lines(pending))))
         return EXIT_PENDING_APPROVAL
     except (PublishError, OSError) as error:
         # 控制面的错误信息是服务端的文字，打到终端之前过一遍（#670）。
-        print(printable(f"发布失败：{error}"), file=sys.stderr)
+        write(printable(f"发布失败：{error}"), sys.stderr)
         return 1
     where = f" 到项目 {args.project}" if args.project else ""
     # 包名、版本是控制面回的（服务端的文字）：同样过一遍。
-    print(
+    write(
         printable(
             f"已发布 {result['name']}@{result['version']}{where}（sha256 {result['sha256']}）"
         )
@@ -102,22 +103,22 @@ def _session_build(path: Path, args: argparse.Namespace) -> int:
     from sfly.cli.publish import PublishError, register_session_build
 
     if not path.is_dir():
-        print("--session-build 要给节点包目录（命令按会话加上版本号的标签再构建）", file=sys.stderr)
+        write("--session-build 要给节点包目录（命令按会话加上版本号的标签再构建）", sys.stderr)
         return 1
     try:
         result = register_session_build(path, Client.from_options(args.server))
     except BuildError as error:
-        print(f"构建失败：{error}", file=sys.stderr)
+        write(f"构建失败：{error}", sys.stderr)
         return 1
     except (PublishError, OSError) as error:
-        print(printable(f"登记会话构建失败：{error}"), file=sys.stderr)
+        write(printable(f"登记会话构建失败：{error}"), sys.stderr)
         return 1
-    print(
+    write(
         printable(
             f"已登记会话构建 {result['name']}@{result['version']}（sha256 {result['sha256']}）"
         )
     )
-    print(
+    write(
         printable(
             f"在这个会话的场景里把 {result['name']} 锁定到 {result['version']}，"
             "节点的 Agent 换成要跑它的那台；会话结束后这个版本回收"
@@ -133,15 +134,15 @@ def _dev(args: argparse.Namespace) -> int:
     try:
         reply = dev(Path(args.package_dir).resolve(), dev_socket(args.socket))
     except BuildError as error:
-        print(f"构建失败：{error}", file=sys.stderr)
+        write(f"构建失败：{error}", sys.stderr)
         return 1
     except (DevError, OSError) as error:
         output = getattr(error, "output", "")
         if output:
-            print(output.rstrip(), file=sys.stderr)
-        print(f"加载开发版本失败：{error}", file=sys.stderr)
+            write(output.rstrip(), sys.stderr)
+        write(f"加载开发版本失败：{error}", sys.stderr)
         return 1
-    print(reply.get("message", "已加载开发版本"))
+    write(reply.get("message", "已加载开发版本"))
     return 0
 
 
@@ -166,10 +167,10 @@ def _debug(args: argparse.Namespace) -> int:
             agents=agents,
         )
     except DebugError as error:
-        print(error, file=sys.stderr)
+        write(error, sys.stderr)
         return EXIT_INVALID
     except BuildError as error:
-        print(f"扫描节点失败：{error}", file=sys.stderr)
+        write(f"扫描节点失败：{error}", sys.stderr)
         return 1
 
 
@@ -179,12 +180,12 @@ def _skill_update(args: argparse.Namespace) -> int:
     try:
         result = update(Path(args.package_dir).resolve(), force=args.force)
     except SkillError as error:
-        print(error, file=sys.stderr)
+        write(error, sys.stderr)
         return 2 if error.usage else 1
     for target in result.updated:
-        print(f"已更新 skill {target.name}（sfly {__version__}）：{target}")
+        write(f"已更新 skill {target.name}（sfly {__version__}）：{target}")
     for message in result.refused:
-        print(message, file=sys.stderr)
+        write(message, sys.stderr)
     return 1 if result.refused else 0
 
 
@@ -201,10 +202,10 @@ class _DeprecatedProjectOption(argparse.Action):
         option_string: str | None = None,
     ) -> None:
         if not getattr(namespace, "_warned_project_option", False):
-            print(
+            write(
                 "提示：--project 已改名为 --package-dir（指节点包所在的目录）；"
                 "旧名这个版本还能用，下个版本起 --project 用来选多项目里的项目。",
-                file=sys.stderr,
+                sys.stderr,
             )
             namespace._warned_project_option = True
         setattr(namespace, self.dest, values)
@@ -405,7 +406,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments[:1] == ["run"] and len(arguments) > 1:
         known = {*run_commands, "-h", "--help"}
         if arguments[1] not in known:
-            print(_run_group_hint(arguments[1]), file=sys.stderr)
+            write(_run_group_hint(arguments[1]), sys.stderr)
             return 2
 
     args = parser.parse_args(arguments)

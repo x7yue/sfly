@@ -33,7 +33,8 @@ export function cleanEnv(): Record<string, string | undefined> {
 		if (key === "AI_AGENT" || key === "CLAUDECODE") continue;
 		env[key] = value;
 	}
-	return { ...env, SFLY_HOME: emptyHome };
+	// 输出里还有被切开的不可信内容记号时命令行直接报错（#425）。
+	return { ...env, SFLY_HOME: emptyHome, SFLY_CLI_MARKER_CHECK: "1" };
 }
 
 /**
