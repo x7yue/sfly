@@ -3,6 +3,7 @@ import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useId, useState } from "react";
 import { MemberText } from "#/components/untrusted-text";
 import { TERM } from "#/lib/copy";
+import { memberPlain } from "#/lib/member-fields";
 import { SECRET_NAME_HELP, SecretNameInput, useCanListSecrets } from "#/presets/SecretNameInput";
 import { Button } from "@/components/ui/button";
 import {
@@ -72,7 +73,7 @@ export function ParamsEditor({
 					<fieldset
 						// biome-ignore lint/suspicious/noArrayIndexKey: 参数名可以编辑，没有稳定的键
 						key={index}
-						aria-label={`参数 ${param.name}`}
+						aria-label={`参数 ${memberPlain("param.name", param.name)}`}
 						className="m-0 flex flex-col gap-2 rounded-lg border border-border-soft bg-surface p-2.5"
 					>
 						<div className="flex gap-1.5">
@@ -105,7 +106,7 @@ export function ParamsEditor({
 							<Button
 								variant="ghost"
 								size="icon"
-								aria-label={`删除参数 ${param.name}`}
+								aria-label={`删除参数 ${memberPlain("param.name", param.name)}`}
 								onClick={() => {
 									// 草稿按参数序号记录，删除后序号变了，一并清掉。
 									clearDrafts(draftKey(nodeId, "params."));
@@ -221,8 +222,12 @@ export function ParamsEditor({
 								</DialogTitle>
 								<DialogDescription>
 									取消后，每次运行传入的值会在编辑器、触发表单、运行监控和日志里明文显示。
-									{pending?.secret_ref !== undefined &&
-										`默认值引用的密钥 ${pending.secret_ref} 会去掉。`}
+									{pending?.secret_ref !== undefined && (
+										<>
+											默认值引用的密钥 <MemberText field="secret.name" text={pending.secret_ref} />{" "}
+											会去掉。
+										</>
+									)}
 								</DialogDescription>
 							</DialogHeader>
 							<DialogFooter>
@@ -311,7 +316,7 @@ function DefaultValue({
 		);
 	}
 	const placeholder = param.type === "json" ? "默认值（JSON，可选）" : "默认值（可选）";
-	const label = `参数 ${param.name} 的默认值`;
+	const label = `参数 ${memberPlain("param.name", param.name)} 的默认值`;
 	const control = {
 		"aria-invalid": field.error ? true : undefined,
 		"aria-describedby": field.error ? errorId : undefined,

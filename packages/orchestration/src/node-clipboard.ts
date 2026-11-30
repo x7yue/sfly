@@ -1,6 +1,7 @@
-import { isRemovedNodeKind, OrchestrationNode, type StoredNode } from "@sfly/schema";
+import { isRemovedNodeKind, lockedVersion, OrchestrationNode, type StoredNode } from "@sfly/schema";
 import { type DocumentEdit, type Rejected, rejected } from "./edit-result.js";
 import type { Position } from "./layout.js";
+import { named, say } from "./message-parts.js";
 import { uniqueNodeId } from "./node-id.js";
 
 /**
@@ -50,11 +51,11 @@ export function copiedNodeText(
 	id: string,
 ): { ok: true; text: string } | Rejected {
 	const found = doc.nodes.find((n) => n.id === id);
-	if (!found) return rejected(`节点 ${id} 不存在`);
+	if (!found) return rejected(say`节点 ${named("node.id", id)} 不存在`);
 	const problem = copyProblem(found);
 	if (problem) return rejected(problem);
 	const { position: _, ...node } = found;
-	const version = node.kind === "package" ? doc.packages[node.package] : undefined;
+	const version = node.kind === "package" ? lockedVersion(doc.packages, node.package) : undefined;
 	const content = {
 		type: NODE_CLIPBOARD_TYPE,
 		node,
@@ -113,7 +114,7 @@ export function placeCopy<D extends CopyDocument>(
 	const node = { ...copied.node, id, position } as StoredNode;
 	const pkg = node.kind === "package" ? node.package : undefined;
 	const packages =
-		pkg && copied.packageVersion && doc.packages[pkg] === undefined
+		pkg && copied.packageVersion && lockedVersion(doc.packages, pkg) === undefined
 			? { ...doc.packages, [pkg]: copied.packageVersion }
 			: doc.packages;
 	return { ok: true, id, doc: { ...doc, nodes: [...doc.nodes, node], packages } };
@@ -126,7 +127,7 @@ export function duplicateNode<D extends CopyDocument>(
 	position: Position,
 ): DocumentEdit<D, { id: string }> {
 	const found = doc.nodes.find((n) => n.id === id);
-	if (!found) return rejected(`节点 ${id} 不存在`);
+	if (!found) return rejected(say`节点 ${named("node.id", id)} 不存在`);
 	const problem = copyProblem(found);
 	if (problem) return rejected(problem);
 	const { position: _, ...node } = found;

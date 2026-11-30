@@ -3,10 +3,12 @@
 // HTTP API + 假 Agent + 真实 PostgreSQL + 手动时钟 + 假飞书 Webhook 服务（support/fake-feishu.ts）。
 
 import { inspect } from "node:util";
+import { feishuBotParts, messageText, named } from "@sfly/orchestration";
 import { errorHeadline, runsApi, runViewFailures } from "@sfly/schema";
 import { sql } from "drizzle-orm";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { discardNote } from "../src/feishu/discards.js";
 import { resolveRunFocus } from "../src/focus/run-focus.js";
 import { readNodeError } from "../src/runs/run-read.js";
 import { ApiClient, type RunView } from "./support/api-client.js";
@@ -81,6 +83,17 @@ interface Card {
 		};
 		body: { elements: Array<{ tag: string; content?: string } & Record<string, unknown>> };
 	};
+}
+
+/**
+ * 控制台按已知的机器人（`bot`）从原因、警告里拆出机器人名称（`feishuBotParts`，#714）：控制面写句子的模板改了、拆不出来时
+ * 这里先红，不会悄悄退回整句。
+ */
+function expectBotSplit(text: string | null | undefined, bot: string) {
+	const parts = feishuBotParts(text ?? "", bot);
+	expect(parts, `原因里拆不出机器人名称：${text}`).toHaveLength(3);
+	expect(parts[1]).toEqual(named("feishu_bot.name", bot));
+	expect(messageText(parts)).toBe(text);
 }
 
 describe("运行通知", () => {
@@ -955,6 +968,12 @@ describe("运行通知", () => {
 		const settled = async (runId: string): Promise<RunView["run_notification"]> =>
 			(await api.run(runId)).run_notification;
 
+		it("丢弃的两种原因（机器人已删除、积压过多）都拆得出机器人名称", () => {
+			const bot = "甲」飞书机器人「乙";
+			expectBotSplit(discardNote("bot_removed", bot), bot);
+			expectBotSplit(discardNote("backlog", bot), bot);
+		});
+
 		it("运行结束时消息已经在队列里：飞书不响应时是排队中", async () => {
 			feishu.reply({ hang: true });
 			const id = await scenario(single());
@@ -973,6 +992,7 @@ describe("运行通知", () => {
 			const state = await settled(runId);
 			expect(state?.reason).toContain("关键词");
 			expect(state?.reason).not.toContain(TOKEN);
+			expectBotSplit(state?.reason, "ops");
 			expect((await api.run(runId)).status).toBe("failed");
 		});
 
@@ -991,6 +1011,7 @@ describe("运行通知", () => {
 
 			await eventually(async () => expect((await settled(runId))?.status).toBe("discarded"));
 			expect((await settled(runId))?.reason).toContain("已被删除");
+			expectBotSplit((await settled(runId))?.reason, "ops");
 		});
 
 		it("投递记录跟随运行的保留期：清理之后运行详情里不再有运行通知，运行本身还在", async () => {
@@ -1065,6 +1086,7 @@ describe("运行通知", () => {
 			};
 			expect(preflight.problems).toEqual([]);
 			expect(preflight.warnings).toEqual(warn("ghost"));
+			expectBotSplit((preflight.warnings as { message: string }[])[0]?.message, "ghost");
 
 			const runId = await runEnding(id, "failed");
 			expect((await api.run(runId)).run_notification).toEqual({

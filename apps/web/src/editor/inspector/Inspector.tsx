@@ -13,6 +13,7 @@ import {
 	type AgentView,
 	type Annotation,
 	type FeishuBotView,
+	lockedVersion,
 	type PackageSummary,
 	REMOVED_NODE_KIND_NAMES,
 	type RemovedNodeKind,
@@ -37,6 +38,7 @@ import { isSavedNodeType } from "#/focus/saved-node";
 import { useFocusItems } from "#/focus/use-focus-items";
 import { ACTION, ANNOTATION_FIELD_LABEL, INSPECTOR_PAGE } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { MessagePartsProvider, messageParts, partsByMessage } from "#/lib/message-parts";
 import { descriptionParagraphs } from "#/lib/node-description";
 import { nameWithIdParts, packageNodeParts } from "#/lib/run-names";
 import { untrustedPlain } from "#/lib/untrusted-text";
@@ -152,41 +154,45 @@ export const Inspector = forwardRef<
 	const annotation = context.doc.annotations.find((a) => a.id === annotationId);
 	// 场景设置停在哪一页：选中节点再回来时还是原来的那一页。
 	const [scenarioTab, setScenarioTab] = useState<ScenarioTab>(initialScenarioTab);
+	// 字段下面的问题只拿到句子：按句子找回这一轮警告的各段（#714）。
+	const parts = useMemo(() => partsByMessage(context.warnings), [context.warnings]);
 	return (
-		<aside
-			ref={ref}
-			aria-label="检查器"
-			tabIndex={-1}
-			onKeyDown={(e) => {
-				if (e.key === "Escape" && !e.defaultPrevented) {
-					e.preventDefault();
-					onEscape();
-				}
-			}}
-			className="absolute top-15.5 right-3 bottom-3.5 z-10 flex flex-col overflow-hidden rounded-xl border border-border-soft bg-surface shadow-float"
-			style={{ width }}
-		>
-			{annotation ? (
-				<AnnotationInspector
-					key={annotation.id}
-					annotation={annotation}
-					context={context}
-					onCollapse={onCollapse}
-				/>
-			) : id !== null && node ? (
-				<NodeInspector key={id} id={id} node={node} context={context} onCollapse={onCollapse} />
-			) : group ? (
-				<GroupInspector ids={group} context={context} onCollapse={onCollapse} />
-			) : (
-				<ScenarioInspector
-					context={context}
-					tab={scenarioTab}
-					onTab={setScenarioTab}
-					onCollapse={onCollapse}
-				/>
-			)}
-			<InspectorWidthHandle />
-		</aside>
+		<MessagePartsProvider value={parts}>
+			<aside
+				ref={ref}
+				aria-label="检查器"
+				tabIndex={-1}
+				onKeyDown={(e) => {
+					if (e.key === "Escape" && !e.defaultPrevented) {
+						e.preventDefault();
+						onEscape();
+					}
+				}}
+				className="absolute top-15.5 right-3 bottom-3.5 z-10 flex flex-col overflow-hidden rounded-xl border border-border-soft bg-surface shadow-float"
+				style={{ width }}
+			>
+				{annotation ? (
+					<AnnotationInspector
+						key={annotation.id}
+						annotation={annotation}
+						context={context}
+						onCollapse={onCollapse}
+					/>
+				) : id !== null && node ? (
+					<NodeInspector key={id} id={id} node={node} context={context} onCollapse={onCollapse} />
+				) : group ? (
+					<GroupInspector ids={group} context={context} onCollapse={onCollapse} />
+				) : (
+					<ScenarioInspector
+						context={context}
+						tab={scenarioTab}
+						onTab={setScenarioTab}
+						onCollapse={onCollapse}
+					/>
+				)}
+				<InspectorWidthHandle />
+			</aside>
+		</MessagePartsProvider>
 	);
 });
 
@@ -215,9 +221,9 @@ function WarningList({
 						key={`${annotationId ?? ""}:${nodeId ?? ""}:${w.message}`}
 						className="flex items-start gap-2 rounded-md border border-warn-line bg-warn-soft px-2.5 py-1.5 text-xs text-warn-fg"
 					>
-						{/* 整句是控制面拼好的（里面有输入键、Agent 名、包名），拆不开：整句按别人写的文字显示。 */}
+						{/* 共用包给出各段：成员写的名字按字段表、节点包和 Agent 写的值当作别人写的文字（#714）。 */}
 						<span className="min-w-0 flex-1">
-							<UntrustedText text={w.message} />
+							<UntrustedParts parts={messageParts(w)} />
 						</span>
 						{locate && (
 							<button
@@ -284,7 +290,7 @@ function NodeInspector({
 	const displayNameError = fieldErrors.find((e) => e.field === "display_name")?.message;
 	const hasExec = node.kind === "package" || node.kind === "stop_subflow";
 	const paramErrors = fieldErrors.length;
-	const version = node.kind === "package" ? doc.packages[node.package] : undefined;
+	const version = node.kind === "package" ? lockedVersion(doc.packages, node.package) : undefined;
 
 	return (
 		<>
@@ -518,7 +524,7 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 						<dd className="m-0 min-w-0">
 							<PackageVersionField
 								name={node.package}
-								locked={doc.packages[node.package]}
+								locked={lockedVersion(doc.packages, node.package)}
 								packages={context.packages}
 								agents={context.agents}
 								onLock={context.onLock}
@@ -667,7 +673,7 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 				<Field key={name} label={name} mono>
 					<PackageVersionField
 						name={name}
-						locked={doc.packages[name]}
+						locked={lockedVersion(doc.packages, name)}
 						packages={context.packages}
 						agents={context.agents}
 						onLock={context.onLock}
