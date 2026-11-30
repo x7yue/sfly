@@ -13,7 +13,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { apiQuery, callApi } from "#/lib/api";
 import { formatDateTime } from "#/lib/format";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -54,6 +54,7 @@ export function ConflictDialog({
 	/** 用最新版本重新开始编辑（放弃本地修改之后）。 */
 	onReload(head: OrchestrationHeadView): void;
 }) {
+	const project = useProject();
 	const nameId = useId();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
@@ -88,7 +89,7 @@ export function ConflictDialog({
 	const saveAsNew = useMutation({
 		mutationFn: async (name: string) => {
 			const created = await callApi(orchestrationsApi.create, {
-				params: { project: PROJECT },
+				params: { project },
 				body: { name },
 			});
 			await callApi(orchestrationsApi.saveVersion, {
@@ -101,7 +102,7 @@ export function ConflictDialog({
 			versioning.dropDraft();
 			void queryClient.invalidateQueries({ queryKey: domainKey(orchestrationsApi.list) });
 			onOpenChange(false);
-			void navigate({ to: "/orchestrations/$id", params: { id: created.id } });
+			void navigate({ to: "/p/$project/orchestrations/$id", params: { project, id: created.id } });
 		},
 	});
 

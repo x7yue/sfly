@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useProject } from "#/lib/project";
 import { buttonVariants } from "@/components/ui/button";
 
 /**
@@ -9,11 +10,16 @@ export function PanelLink({
 	to,
 	children,
 }: {
-	to: "/runs" | "/agents" | "/orchestrations" | "/packages";
+	to:
+		| "/p/$project/runs"
+		| "/p/$project/agents"
+		| "/p/$project/orchestrations"
+		| "/p/$project/packages";
 	children: string;
 }) {
+	const project = useProject();
 	return (
-		<Link to={to} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+		<Link to={to} params={{ project }} className={buttonVariants({ variant: "ghost", size: "sm" })}>
 			{children}
 		</Link>
 	);

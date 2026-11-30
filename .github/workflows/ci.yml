@@ -226,6 +226,10 @@ jobs:
       # deploy/docker-compose.yml 本身：--profile assistant 起三个服务，工作台在线，假的模型端点做完一个会话，删掉工作台容器再建。
       - name: Compose smoke test
         run: pnpm test:compose
+      # 两个项目的会话同时工作（#796）：deploy/docker-compose.workbench-b.yml 起第二台工作台、登记给第二个项目，两个项目各开一个会话
+      # 同时做一轮；会话令牌读不到、改不了对方项目的场景、运行、会话事件，工作区互相看不到。
+      - name: Two-project smoke test
+        run: pnpm test:compose:two-projects
       # 骨架验收（#553）：同一套 :smoke 镜像按 compose 起正式部署形态，假的模型端点照剧本回复，浏览器逐行核对会话页。
       - name: Skeleton acceptance
         run: bash evals/assistant/acceptance/accept.sh --images smoke --out "$RUNNER_TEMP/accept"

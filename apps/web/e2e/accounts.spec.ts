@@ -75,7 +75,7 @@ test.describe("初始化页（没有任何用户）", () => {
 
 		await page.getByLabel("初始化码").fill(code);
 		await page.getByRole("button", { name: "创建并登录" }).click();
-		await expect(page).toHaveURL(/\/$/);
+		await expect(page).toHaveURL(/\/p\/default$/);
 		await expect(accountMenu(page)).toBeVisible();
 
 		// 用过的码失效：初始化页只剩一句指路。
@@ -109,7 +109,7 @@ test.describe("登录与账号菜单", () => {
 
 		await page.getByLabel("密码").fill(ADMIN.password);
 		await page.getByRole("button", { name: "登录" }).click();
-		await expect(page).toHaveURL(/\/$/);
+		await expect(page).toHaveURL(/\/p\/default$/);
 		await expect(accountMenu(page)).toBeVisible();
 
 		await page.reload();
@@ -127,7 +127,7 @@ test.describe("登录与账号菜单", () => {
 
 		await page.goto("/login?redirect=%2F%2Fevil.example%2Fx");
 		await login(page);
-		await expect(page).toHaveURL(/\/$/);
+		await expect(page).toHaveURL(/\/p\/default$/);
 	});
 
 	test("账号菜单：显示名、登录名、平台管理员标记；登出回到登录页，之后打开首页又被带回登录页", async ({
@@ -146,7 +146,7 @@ test.describe("登录与账号菜单", () => {
 		// 登出之后：没有登录，打开首页被带回登录页（redirect 指回首页）。
 		await page.goto("/");
 		await expect(page).toHaveURL(/\/login\?/);
-		expect(new URL(page.url()).searchParams.get("redirect")).toBe("/");
+		expect(new URL(page.url()).searchParams.get("redirect")).toBe("/p/default");
 		await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
 		await expect(accountMenu(page)).toBeHidden();
 	});
@@ -188,7 +188,7 @@ test.describe("登录与账号菜单", () => {
 		await expect(page.getByRole("alert")).toContainText("登录名或密码不对");
 		await page.getByLabel("密码").fill(NEW_PASSWORD);
 		await page.getByRole("button", { name: "登录" }).click();
-		await expect(page).toHaveURL(/\/$/);
+		await expect(page).toHaveURL(/\/p\/default$/);
 	});
 
 	test("登录之后触发运行：页面上的触发人是登录的显示名，库里记下用户 ID（身份来自登录）", async ({
@@ -202,7 +202,7 @@ test.describe("登录与账号菜单", () => {
 
 		await page.goto("/login");
 		await login(page);
-		await expect(page).toHaveURL(/\/$/);
+		await expect(page).toHaveURL(/\/p\/default$/);
 		await page.goto("/orchestrations");
 		await page.getByRole("article", { name: "巡检" }).getByRole("button", { name: "运行" }).click();
 		const drawer = page.getByRole("dialog", { name: "运行 · 巡检" });
@@ -243,7 +243,7 @@ test.describe("登录与账号菜单", () => {
 		await page.getByRole("menuitem", { name: "登出" }).click();
 		await expect(page.getByText(/登出失败/)).toBeVisible();
 		await expect(page.getByText("已登出")).toBeHidden();
-		await expect(page).toHaveURL(/\/$/);
+		await expect(page).toHaveURL(/\/p\/default$/);
 		await expect(accountMenu(page)).toBeVisible();
 
 		await page.unroute("**/api/auth/logout");
@@ -261,11 +261,11 @@ test.describe("登录与账号菜单", () => {
 	test("没有登录打开首页：换到登录页，没有弹窗；登录之后回到首页", async ({ page }) => {
 		await page.goto("/");
 		await expect(page).toHaveURL(/\/login\?/);
-		expect(new URL(page.url()).searchParams.get("redirect")).toBe("/");
+		expect(new URL(page.url()).searchParams.get("redirect")).toBe("/p/default");
 		await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
 		await expect(page.getByRole("dialog")).toBeHidden();
 		await login(page);
-		await expect(page).toHaveURL(/\/$/);
+		await expect(page).toHaveURL(/\/p\/default$/);
 		await expect(accountMenu(page)).toBeVisible();
 	});
 });
@@ -308,7 +308,7 @@ test.describe("登录失效之后回到登录页", () => {
 		await expect(page).toHaveURL(/\/login\?/, { timeout: 15_000 });
 		const url = new URL(page.url());
 		// 监控页自己在地址后面带上 ?view=overview：原样带回去。
-		expect(url.searchParams.get("redirect")).toBe(`/runs/${runId}?view=overview`);
+		expect(url.searchParams.get("redirect")).toBe(`/p/default/runs/${runId}?view=overview`);
 		await expect(page.getByText("登录已失效")).toBeVisible();
 		await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
 
@@ -330,7 +330,7 @@ test.describe("登录失效之后回到登录页", () => {
 		await revokeLogins(controlPlane);
 
 		await expect(page).toHaveURL(/\/login\?/, { timeout: 20_000 });
-		expect(new URL(page.url()).searchParams.get("redirect")).toBe("/runs?status=failed");
+		expect(new URL(page.url()).searchParams.get("redirect")).toBe("/p/default/runs?status=failed");
 		await expect(page.getByText("登录已失效")).toBeVisible();
 
 		await login(page);
@@ -423,7 +423,7 @@ test.describe("公开地址和浏览器打开的地址不一致", () => {
 
 		// 浏览器自己发的同源请求带 Sec-Fetch-Site，登录照常；提示在控制台的顶部也在。
 		await login(page);
-		await expect(page).toHaveURL(/\/$/);
+		await expect(page).toHaveURL(/\/p\/default$/);
 		await expect(page.locator('[data-slot="origin-notice"]')).toContainText(
 			"请用 http://sfly.example.test:8080 打开",
 		);
@@ -436,7 +436,7 @@ test.describe("公开地址和浏览器打开的地址不一致", () => {
 		await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
 		await expect(page.locator('[data-slot="origin-notice"]')).toBeHidden();
 		await login(page);
-		await expect(page).toHaveURL(/\/$/);
+		await expect(page).toHaveURL(/\/p\/default$/);
 		await expect(accountMenu(page)).toBeVisible();
 		await expect(page.locator('[data-slot="origin-notice"]')).toBeHidden();
 		// 写请求、登出都照常（同源请求不看公开地址）。

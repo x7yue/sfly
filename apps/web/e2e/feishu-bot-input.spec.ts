@@ -115,7 +115,7 @@ test("删除飞书机器人之前列出的引用包含飞书机器人类型的�
 	const used = dialog.getByRole("list", { name: "引用这个机器人的场景" });
 	await expect(used.getByRole("link", { name: "订单压测" })).toHaveAttribute(
 		"href",
-		`/orchestrations/${id}`,
+		`/p/default/orchestrations/${id}`,
 	);
 	await expect(used).toContainText("节点 alert 的输入 bot");
 });

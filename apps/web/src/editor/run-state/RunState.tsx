@@ -56,6 +56,7 @@ import {
 import { formatDateTime, formatProgress, formatSpan, shortId } from "#/lib/format";
 import { NODE_STATUS } from "#/lib/node-status";
 import { ACTIONS_POLL_MS } from "#/lib/polling";
+import { useProject } from "#/lib/project";
 import { nodeNameParts } from "#/lib/run-names";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
@@ -248,6 +249,9 @@ export function useRunDecorations(
 	}, [run, overlay, metrics, focus, now]);
 }
 
+/** 地址带进来的运行（`?run=`）不是这个场景的（#499）。 */
+const RUN_NOT_OF_SCENARIO = "这次运行不属于这个场景";
+
 /** 左上控件组里替换检查状态的部分：运行状态、运行编号、耗时。 */
 export function RunStateBadge({ state }: { state: CanvasRun }) {
 	const running = state.status === "ready" && state.run.status === "running";
@@ -262,6 +266,9 @@ export function RunStateBadge({ state }: { state: CanvasRun }) {
 			break;
 		case "error":
 			body = <StatusPill kind="failed">{MESSAGE.loadFailed(TERM.run)}</StatusPill>;
+			break;
+		case "foreign":
+			body = <StatusPill kind="failed">{RUN_NOT_OF_SCENARIO}</StatusPill>;
 			break;
 		case "ready": {
 			const { run } = state;
@@ -293,12 +300,13 @@ export function RunStateBadge({ state }: { state: CanvasRun }) {
 
 /** 右上控件组（运行状态下替换保存 / 运行）：打开运行监控（主操作）；没有运行时不显示。 */
 export function RunTopRight({ run }: { run: RunView | undefined }) {
+	const project = useProject();
 	if (!run) return null;
 	return (
 		<div className={cn(floatGroupClass, "top-3 right-3")}>
 			<Link
-				to="/runs/$id"
-				params={{ id: run.id }}
+				to="/p/$project/runs/$id"
+				params={{ project, id: run.id }}
 				viewTransition={runViewTransition("to-monitor")}
 				className={buttonVariants({ variant: "primary" })}
 			>
@@ -655,6 +663,13 @@ function RunOverview({
 			body = (
 				<p role="alert" className="m-0 text-xs text-danger-fg">
 					{MESSAGE.loadFailed(TERM.run)}：<ErrorMessage error={state.error} />
+				</p>
+			);
+			break;
+		case "foreign":
+			body = (
+				<p role="alert" className="m-0 text-xs text-danger-fg">
+					{`${RUN_NOT_OF_SCENARIO}：地址里带的运行是别的场景的，画布不叠加它的状态。`}
 				</p>
 			);
 			break;

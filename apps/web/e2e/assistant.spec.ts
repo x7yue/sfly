@@ -1414,7 +1414,7 @@ test("排队中：顶栏写排第几，输入框不可用并写「排在第 N �
 	await expect(note).toHaveText("排在第 2 位：别人在做的事（bob）正在做");
 	await expect(note.getByRole("link", { name: "别人在做的事" })).toHaveAttribute(
 		"href",
-		`/sessions/${WAITING_FOR.session_id}`,
+		`/p/default/sessions/${WAITING_FOR.session_id}`,
 	);
 	// 前面的会话做完一轮，位置前进。
 	await pushEvent(page, turnQueued(1));

@@ -4,7 +4,7 @@ import { useId } from "react";
 import { apiQuery, callApi } from "#/lib/api";
 import { SESSION } from "#/lib/copy";
 import { errorText } from "#/lib/format";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { FormAlert } from "@/components/ui/form-field";
 import { Switch } from "@/components/ui/switch";
 
@@ -23,6 +23,7 @@ export function SessionSecrets({
 	value: boolean;
 	ended: boolean;
 }) {
+	const project = useProject();
 	const client = useQueryClient();
 	const describedBy = useId();
 	const update = useMutation({
@@ -31,7 +32,7 @@ export function SessionSecrets({
 		onSuccess: (session) => {
 			const next = session.use_project_secrets;
 			client.setQueryData(
-				apiQuery(sessionsApi.list, { params: { project: PROJECT } }).queryKey,
+				apiQuery(sessionsApi.list, { params: { project } }).queryKey,
 				(old) =>
 					old && {
 						...old,

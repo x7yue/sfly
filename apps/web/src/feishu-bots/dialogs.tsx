@@ -18,7 +18,7 @@ import { UntrustedText } from "#/components/untrusted-text";
 import { apiQuery, callApi } from "#/lib/api";
 import { FEISHU_BOT_SETUP, INSPECTOR_PAGE, TERM } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -105,6 +105,7 @@ export function RegisterBotDialog({
 	onOpenChange: (open: boolean) => void;
 	focusAfter: (name: string) => HTMLElement | null;
 }) {
+	const project = useProject();
 	const [name, setName] = useState("");
 	const [url, setUrl] = useState("");
 	const [submitted, setSubmitted] = useState(false);
@@ -114,7 +115,7 @@ export function RegisterBotDialog({
 	const invalidate = useInvalidateBots();
 	const register = useMutation({
 		mutationFn: (body: { name: string; webhook_url: string }) =>
-			callApi(feishuBotsApi.create, { params: { project: PROJECT }, body }),
+			callApi(feishuBotsApi.create, { params: { project }, body }),
 		onSuccess: async (created) => {
 			registered.current = created.name;
 			await invalidate();
@@ -206,6 +207,7 @@ export function ReplaceWebhookDialog({
 	/** 替换成功后（旧的测试结果已经不适用）。 */
 	onReplaced: () => void;
 }) {
+	const project = useProject();
 	const [url, setUrl] = useState("");
 	const [submitted, setSubmitted] = useState(false);
 	const urlInput = useRef<HTMLInputElement>(null);
@@ -213,7 +215,7 @@ export function ReplaceWebhookDialog({
 	const replace = useMutation({
 		mutationFn: (webhook_url: string) =>
 			callApi(feishuBotsApi.replaceWebhook, {
-				params: { project: PROJECT, name: bot.name },
+				params: { project, name: bot.name },
 				body: { webhook_url },
 			}),
 		onSuccess: async () => {
@@ -290,8 +292,9 @@ function ReferenceText({ reference }: { reference: FeishuBotReference }) {
 
 /** 引用这个机器人的场景：删除之前列出，让人知道删除会影响哪些场景。 */
 function BotReferences({ bot, enabled }: { bot: FeishuBotView; enabled: boolean }) {
+	const project = useProject();
 	const references = useQuery({
-		...apiQuery(feishuBotsApi.references, { params: { project: PROJECT, name: bot.name } }),
+		...apiQuery(feishuBotsApi.references, { params: { project, name: bot.name } }),
 		enabled,
 	});
 	if (references.isPending)
@@ -322,8 +325,8 @@ function BotReferences({ bot, enabled }: { bot: FeishuBotView; enabled: boolean 
 				{scenarios.map((s) => (
 					<li key={s.orchestration_id} className="flex flex-col text-xs">
 						<Link
-							to="/orchestrations/$id"
-							params={{ id: s.orchestration_id }}
+							to="/p/$project/orchestrations/$id"
+							params={{ project, id: s.orchestration_id }}
 							className={cn("w-fit", INLINE_LINK)}
 						>
 							{s.name}
@@ -355,10 +358,10 @@ export function DeleteBotDialog({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
+	const project = useProject();
 	const invalidate = useInvalidateBots();
 	const remove = useMutation({
-		mutationFn: () =>
-			callApi(feishuBotsApi.remove, { params: { project: PROJECT, name: bot.name } }),
+		mutationFn: () => callApi(feishuBotsApi.remove, { params: { project, name: bot.name } }),
 		onSuccess: async () => {
 			onOpenChange(false);
 			notify.success(`已删除飞书机器人「${bot.name}」`);

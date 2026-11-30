@@ -52,6 +52,7 @@
 		"test:image:assistant": "bash scripts/release/assistant-image-smoke.sh",
 		"test:image:workbench": "bash scripts/release/workbench-image-smoke.sh",
 		"test:compose": "bash scripts/release/compose-smoke.sh",
+		"test:compose:two-projects": "bash scripts/release/two-projects.sh",
 		"test:offline-stack": "bash scripts/release/offline-stack.sh",
 		"pack:agent": "bash scripts/release/pack-agent.sh",
 		"pack:agents": "bash scripts/release/pack-agent.sh x86_64-unknown-linux-musl && bash scripts/release/pack-agent.sh aarch64-unknown-linux-musl",

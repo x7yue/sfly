@@ -4,6 +4,7 @@ import { agentAnchor } from "#/agents/agent-anchor";
 import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { QUEUE_WAIT } from "#/lib/copy";
 import { shortId } from "#/lib/format";
+import { useProject } from "#/lib/project";
 import { holderNodeLabel, holdersRest, queueWaitParts } from "./queue-wait";
 import { runMonitorLink } from "./run-link";
 
@@ -23,6 +24,7 @@ export function QueueWaitNote({
 	now: number;
 	className?: string;
 }) {
+	const project = useProject();
 	const parts = queueWaitParts(wait, queuedAt, now);
 	const { situation, timing, holders } = parts;
 	const rest = holdersRest(parts);
@@ -30,7 +32,8 @@ export function QueueWaitNote({
 		<span data-testid="queue-wait" data-state={wait.state} className={className}>
 			{QUEUE_WAIT.waitingFor}{" "}
 			<Link
-				to="/agents"
+				to="/p/$project/agents"
+				params={{ project }}
 				hash={agentAnchor(wait.agent)}
 				className="font-mono text-fg-1 underline decoration-border-strong underline-offset-2 hover:decoration-fg-2"
 			>

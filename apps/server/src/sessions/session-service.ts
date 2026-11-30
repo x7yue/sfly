@@ -951,7 +951,7 @@ export class SessionService {
 						this.deps.clock.now(),
 					),
 				},
-				...commandEnv(loginName, session.id, message.token),
+				...commandEnv(loginName, session.id, session.projectId, message.token),
 			});
 		} catch (error) {
 			const unknown = promptMayHaveStarted(error);
