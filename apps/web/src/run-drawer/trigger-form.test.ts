@@ -4,11 +4,14 @@ import {
 	containsMask,
 	defaultFieldValue,
 	fieldSchema,
+	fromParamFields,
 	hasSecretRef,
 	initialValues,
 	lockedValue,
 	maskedRerunParams,
+	paramField,
 	paramsSchema,
+	toParamFields,
 	toParams,
 } from "./trigger-form";
 
@@ -219,5 +222,34 @@ describe("再次运行：值里含有掩码的普通参数不预填（#485）", 
 	it("没有上一次的参数、上一次没有这个参数时，没有要提示的", () => {
 		expect(maskedRerunParams(rerun)).toEqual(new Set());
 		expect(maskedRerunParams(rerun, { region: "x" })).toEqual(new Set());
+	});
+});
+
+describe("参数名叫 constructor、toString（#917）", () => {
+	const proto: ParamDeclView[] = [
+		{ name: "constructor", type: "string", required: true },
+		{ name: "toString", type: "string", default: "t" },
+	];
+
+	it("表单里的字段名加前缀，进出表单时换回参数名；不是参数字段的去掉", () => {
+		const values = initialValues(proto);
+		const fields = toParamFields(values);
+		expect(Object.keys(fields)).toEqual(["param:constructor", "param:toString"]);
+		expect(paramField("constructor")).toBe("param:constructor");
+		expect(fromParamFields({ ...fields, other: "x" })).toEqual(values);
+	});
+
+	it("按字段名校验：错误挂在加了前缀的字段上", () => {
+		const result = paramsSchema(proto, paramField).safeParse(
+			toParamFields({ constructor: "", toString: "t" }),
+		);
+		expect(result.success).toBe(false);
+		expect(result.error?.issues.map((i) => [i.path[0], i.message])).toEqual([
+			["param:constructor", "必填"],
+		]);
+	});
+
+	it("触发参数只取表单里自己有的值：没有 toString 这一项时不传，不会把原型上的函数当成值", () => {
+		expect(toParams(proto, { constructor: "c" })).toEqual({ constructor: "c" });
 	});
 });

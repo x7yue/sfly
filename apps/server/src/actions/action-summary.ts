@@ -37,12 +37,25 @@ import {
  */
 export const SUMMARY_NAMES_LIMIT = ACTION_LIMITS.summaryNames;
 
+/**
+ * 动作的字段：字段名 → 值，都是字符串。字段名是节点代码起的，可以叫 `__proto__`（#917）：`z.record` 解析时会悄悄去掉这个键，
+ * 摘要里就少了这个字段，所以这里只检查、不重建，原样留下解析 JSON 得到的对象（键都是它自己的）。
+ */
+const Fields = z.custom<Record<string, string>>(
+	(value) =>
+		typeof value === "object" &&
+		value !== null &&
+		!Array.isArray(value) &&
+		Object.values(value).every((v) => typeof v === "string"),
+	"字段要是字段名到字符串的对象",
+);
+
 const Running = z.object({
 	id: z.number().int(),
 	parent: z.number().int().nullable(),
 	depth: z.number().int().nonnegative(),
 	name: z.string(),
-	fields: z.record(z.string(), z.string()),
+	fields: Fields,
 	ts: z.number(),
 	mono: z.number(),
 });

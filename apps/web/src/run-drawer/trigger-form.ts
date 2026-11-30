@@ -126,10 +126,35 @@ export function fieldSchema(
 	});
 }
 
-/** 表单值的校验规则：错误信息挂在对应参数名上（TanStack Form 按 path 分发到字段）。 */
-export function paramsSchema(decls: ParamDeclView[]): z.ZodType<FormValues, FormValues> {
-	return z.object(Object.fromEntries(decls.map((p) => [p.name, fieldSchema(p)])));
+/**
+ * 表单值的校验规则：错误信息挂在对应字段上（TanStack Form 按 path 分发到字段）。`key` 是参数名对应的字段名，
+ * 触发表单里是 {@link paramField}。
+ */
+export function paramsSchema(
+	decls: ParamDeclView[],
+	key: (name: string) => string = (name) => name,
+): z.ZodType<FormValues, FormValues> {
+	return z.object(Object.fromEntries(decls.map((p) => [key(p.name), fieldSchema(p)])));
 }
+
+/**
+ * 触发表单里参数对应的字段名（#917）：TanStack Form 按字段名在普通对象上记字段的状态（`fieldMeta[name]`），参数名是
+ * `constructor`、`toString` 这类原型上的名字时读到原型上的函数，抽屉渲染出错、触发不了。字段名统一加上前缀，
+ * 进出表单时换回参数名（{@link toParamFields}、{@link fromParamFields}）。
+ */
+export const paramField = (name: string): string => `param:${name}`;
+
+/** 按参数名的表单值 → 按字段名的。 */
+export const toParamFields = (values: FormValues): FormValues =>
+	Object.fromEntries(Object.entries(values).map(([name, value]) => [paramField(name), value]));
+
+/** 按字段名的表单值 → 按参数名的（不是参数字段的去掉）。 */
+export const fromParamFields = (values: FormValues): FormValues =>
+	Object.fromEntries(
+		Object.entries(values).flatMap(([field, value]) =>
+			field.startsWith(paramField("")) ? [[field.slice(paramField("").length), value]] : [],
+		),
+	);
 
 /** 已通过校验的一个表单值 → 参数值：数字与 JSON 按类型解析；留空时为 undefined。 */
 export function toParamValue(p: ParamDeclView, value: FieldValue | undefined): unknown {
@@ -148,7 +173,7 @@ export function toParamValue(p: ParamDeclView, value: FieldValue | undefined): u
 export function toParams(decls: ParamDeclView[], values: FormValues): Record<string, unknown> {
 	const params: Record<string, unknown> = {};
 	for (const p of decls) {
-		const value = toParamValue(p, values[p.name]);
+		const value = toParamValue(p, Object.hasOwn(values, p.name) ? values[p.name] : undefined);
 		if (value !== undefined) params[p.name] = value;
 	}
 	return params;
