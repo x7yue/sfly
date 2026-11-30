@@ -4,15 +4,17 @@
 
 import { randomBytes } from "node:crypto";
 import type {
+	OperationSummary,
 	PendingOperationAccepted,
 	PendingOperationDecision,
 	PendingOperationView,
 	Scope,
 } from "@sfly/schema";
+import { sql } from "drizzle-orm";
 import Fastify from "fastify";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { openDatabase } from "../src/db/database.js";
+import { type Db, openDatabase } from "../src/db/database.js";
 import { OrchestrationStore } from "../src/orchestrations/orchestration-store.js";
 import { PendingOperations } from "../src/pending-operations/pending-operations.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
@@ -37,6 +39,14 @@ const document = (host = "a") => ({
 	edges: [{ from: "entry", to: "a", kind: "chain" }],
 	packages: { stub: "1.0.0" },
 });
+
+/** 摘要逐行写成文字，成员写的段用 ‹› 括起来（证明它们是单独的段）；没有、算不出来的写状态。 */
+const rendered = (summary: OperationSummary) =>
+	summary.state === "computed"
+		? summary.lines.map((line) =>
+				line.map((segment) => ("text" in segment ? segment.text : `‹${segment.member}›`)).join(""),
+			)
+		: summary.state;
 
 interface ErrorBody {
 	error: { code: string; message: string; details?: unknown };
@@ -652,8 +662,22 @@ describe("待批准的操作（#496）", () => {
 					await send("GET", "/projects/default/pending-operations", bearer(approverToken))
 				).text(),
 			].join("\n");
+		const accepted = async (res: Response) =>
+			(await json<PendingOperationAccepted>(res, 202)).pending_operation;
+		/** 平台管理员建一个还没有版本的场景（第 0 版是新建场景的初始文档）。 */
+		const emptyScenario = async () =>
+			(
+				await json<{ id: string }>(
+					await cp.fetch("/projects/default/orchestrations", {
+						method: "POST",
+						headers: JSON_HEADERS,
+						body: JSON.stringify({ name: "空场景" }),
+					}),
+					201,
+				)
+			).id;
 
-		it("同一个场景的两次保存：一条改了入口参数的默认值，一条加了节点，摘要不同，都不含提交的值", async () => {
+		it("同一个场景的两次保存：一条改了入口参数的默认值，一条加了节点，摘要不同，都不含提交的值；编辑起点不是最新时写做不成", async () => {
 			const { sessionId, token } = await sessionWithToken();
 			const id = await scenarioIn();
 			const first = await submitSave(token, id, 1, "值-甲-4f9a");
@@ -666,68 +690,120 @@ describe("待批准的操作（#496）", () => {
 				inputs: { v: "值-乙-7c2e" },
 			});
 			withNode.edges.push({ from: "a", to: "z", kind: "chain" });
-			const second = (
-				await json<PendingOperationAccepted>(
-					await send("POST", `/orchestrations/${id}/versions`, token, {
-						document: withNode,
-						base_version: 1,
-					}),
-					202,
-				)
-			).pending_operation;
-			expect(first.summary).toEqual([
-				"保存场景「巡检」的新版本（基于第 1 版）",
-				"改节点 entry：params.host.default",
+			const second = await accepted(
+				await send("POST", `/orchestrations/${id}/versions`, token, {
+					document: withNode,
+					base_version: 1,
+				}),
+			);
+			expect(rendered(first.summary)).toEqual([
+				"保存场景「‹巡检›」的新版本",
+				"改节点 ‹entry›：改 ‹params.host.default›",
 			]);
-			expect(second.summary).toEqual([
-				"保存场景「巡检」的新版本（基于第 1 版）",
-				"新增节点 z",
-				"新增连线 a → z",
+			expect(rendered(second.summary)).toEqual([
+				"保存场景「‹巡检›」的新版本",
+				"新增节点 ‹z›",
+				"新增连线 ‹a› → ‹z›",
 			]);
 			const text = await everywhere(sessionId, first.id, token);
 			expect(text).toContain("params.host.default");
 			expect(text).not.toContain("值-甲-4f9a");
 			expect(text).not.toContain("值-乙-7c2e");
-			// 编辑起点写请求里的 base_version；不是最新版本时一并写出现在是第几版。
 			const stale = await submitSave(token, id, 0, "值-己");
-			expect(stale.summary[0]).toBe("保存场景「巡检」的新版本（基于第 0 版，现在是第 1 版）");
+			expect(rendered(stale.summary)).toEqual([
+				"保存场景「‹巡检›」的新版本",
+				"按现在的版本这个请求做不成：编辑起点不是最新版本（请求基于第 0 版，现在是第 1 版）",
+			]);
 		});
 
-		it("局部编辑、改设置、运行预设：写改了哪个节点的哪个字段、哪些设置、预设的名称和参数名，不写值", async () => {
+		it("还没有版本的场景，第一次保存只改入口参数：对着新建场景的初始文档比，写改了入口的哪个字段，不说新增入口", async () => {
+			const { token } = await sessionWithToken();
+			const id = await emptyScenario();
+			const op = await accepted(
+				await send("POST", `/orchestrations/${id}/versions`, token, {
+					base_version: 0,
+					document: {
+						nodes: [
+							{
+								id: "entry",
+								kind: "entry",
+								params: [{ name: "host", type: "string", default: "值-庚-5d1c" }],
+							},
+						],
+						edges: [],
+						packages: {},
+					},
+				}),
+			);
+			expect(rendered(op.summary)).toEqual([
+				"保存场景「‹空场景›」的新版本",
+				"改节点 ‹entry›：加上 ‹params.host›",
+			]);
+			expect(JSON.stringify(op)).not.toContain("值-庚-5d1c");
+		});
+
+		it("新文档没写坐标：摘要和保存之后实际存下的布局一致（原来的坐标被整理布局换掉就写移动了）", async () => {
 			const { sessionId, token } = await sessionWithToken();
 			const id = await scenarioIn();
-			const edit = await json<PendingOperationAccepted>(
-				await send("POST", `/orchestrations/${id}/edits`, token, {
-					base_version: 1,
-					operations: [{ op: "set", node: "a", field: "inputs.v", value: "值-丙-81d0" }],
+			const placed = document("a") as ReturnType<typeof document> & {
+				nodes: Array<{ position?: { x: number; y: number } }>;
+			};
+			for (const node of placed.nodes) node.position = { x: 981, y: 653 };
+			await json(
+				await cp.fetch(`/orchestrations/${id}/versions`, {
+					method: "POST",
+					headers: JSON_HEADERS,
+					body: JSON.stringify({ document: placed, base_version: 1 }),
 				}),
-				202,
+				201,
 			);
-			expect(edit.pending_operation.summary).toEqual([
-				"局部编辑场景「巡检」（基于第 1 版）",
-				"改节点 a：inputs.v",
+			const op = await submitSave(token, id, 2, "a");
+			expect(rendered(op.summary)).toEqual(["保存场景「‹巡检›」的新版本", "移动了 2 个节点的位置"]);
+			await decided(await decide("approve", sessionId, op.id, bearer(approverToken)), 200);
+			const saved = await db.query<{ document: { nodes: { position: { x: number } }[] } }>(
+				"select document from orchestration_versions where orchestration_id = $1 and number = 3",
+				[id],
+			);
+			expect(saved.rows[0]?.document.nodes.map((n) => n.position.x)).not.toContain(981);
+		});
+
+		it("局部编辑：同一个输入去掉和改成 null 的摘要不同，都不带值；改设置、运行预设写改了哪几项、预设的名称和参数名", async () => {
+			const { sessionId, token } = await sessionWithToken();
+			const id = await scenarioIn();
+			const edit = (operation: Record<string, unknown>) =>
+				send("POST", `/orchestrations/${id}/edits`, token, {
+					base_version: 1,
+					operations: [{ op: "set", node: "a", field: "inputs.v", ...operation }],
+				});
+			const cleared = await accepted(await edit({}));
+			const nulled = await accepted(await edit({ value: null }));
+			const valued = await accepted(await edit({ value: "值-丙-81d0" }));
+			expect(rendered(cleared.summary)).toEqual([
+				"局部编辑场景「‹巡检›」",
+				"改节点 ‹a›：去掉 ‹inputs.v›",
 			]);
-			const patched = await json<PendingOperationAccepted>(
+			expect(rendered(nulled.summary)).toEqual([
+				"局部编辑场景「‹巡检›」",
+				"改节点 ‹a›：改 ‹inputs.v›",
+			]);
+			expect(rendered(valued.summary)).toEqual(rendered(nulled.summary));
+			const patched = await accepted(
 				await send("PATCH", `/orchestrations/${id}`, token, { description: "值-丁-2b6e" }),
-				202,
 			);
-			expect(patched.pending_operation.summary).toEqual(["改场景「巡检」的设置：说明"]);
-			const preset = await json<PendingOperationAccepted>(
+			expect(rendered(patched.summary)).toEqual(["改场景「‹巡检›」的设置：说明"]);
+			const preset = await accepted(
 				await send("POST", `/orchestrations/${id}/presets`, token, {
 					name: "测试环境",
 					params: [{ name: "host", value: "值-戊-93fa" }],
 				}),
-				202,
 			);
-			expect(preset.pending_operation.summary).toEqual([
-				"在场景「巡检」新建运行预设「测试环境」",
-				"预设参数：host",
+			expect(rendered(preset.summary)).toEqual([
+				"在场景「‹巡检›」新建运行预设「‹测试环境›」",
+				"预设参数：‹host›",
 			]);
 			const text = [
-				await everywhere(sessionId, edit.pending_operation.id, token),
-				JSON.stringify(edit),
-				JSON.stringify(patched),
-				JSON.stringify(preset),
+				await everywhere(sessionId, valued.id, token),
+				JSON.stringify([patched, preset]),
 			].join("\n");
 			for (const value of ["值-丙-81d0", "值-丁-2b6e", "值-戊-93fa"]) {
 				expect(text).not.toContain(value);
@@ -745,20 +821,110 @@ describe("待批准的操作（#496）", () => {
 				}),
 				201,
 			);
-			const restored = await json<PendingOperationAccepted>(
+			const restored = await accepted(
 				await send("POST", `/orchestrations/${id}/versions/1/restore`, token, { base_version: 2 }),
-				202,
 			);
-			expect(restored.pending_operation.summary).toEqual([
-				"把场景「巡检」恢复到第 1 版（现在是第 2 版）",
-				"改节点 entry：params.host.default",
+			expect(rendered(restored.summary)).toEqual([
+				"把场景「‹巡检›」恢复到第 1 版（现在是第 2 版）",
+				"改节点 ‹entry›：改 ‹params.host.default›",
 			]);
 			await json(await cp.fetch(`/orchestrations/${id}/archive`, { method: "POST" }), 200);
-			const unarchived = await json<PendingOperationAccepted>(
+			const unarchived = await accepted(
 				await send("POST", `/orchestrations/${id}/unarchive`, token),
-				202,
 			);
-			expect(unarchived.pending_operation.summary).toEqual(["取消归档场景「巡检」"]);
+			expect(rendered(unarchived.summary)).toEqual(["取消归档场景「‹巡检›」"]);
+		});
+
+		describe("算的时候出错", () => {
+			/** 一个摘要换成 `summarize` 的待批准的操作（直接调 submit，不经路由）。 */
+			let opened: ReturnType<typeof openDatabase>;
+			beforeAll(() => {
+				opened = openDatabase(cp.database.url, () => {});
+			});
+			afterAll(async () => {
+				await opened?.close();
+			});
+			const withSummarize = (summarizeWith: (db: Db) => Promise<never>) => {
+				const logged: Array<{ message: string; fields: Record<string, unknown> }> = [];
+				const operations = new PendingOperations({
+					db: opened.db,
+					clock: cp.clock,
+					sessions: cp.current.sessions,
+					guard: { issueApproval: () => "", revokeApproval: () => {} },
+					key: randomBytes(32),
+					orchestrations: new OrchestrationStore({
+						db: opened.db,
+						clock: cp.clock,
+						sessions: cp.current.sessions,
+					}),
+					summarize: ({ db }) => summarizeWith(db),
+					logError: (message, fields) => logged.push({ message, fields }),
+				});
+				return { operations, logged };
+			};
+			const submitWith = async (operations: PendingOperations, sessionId: string, id: string) =>
+				operations.submit(
+					{
+						credential: "session",
+						userId: editor,
+						name: "小编",
+						tokenName: null,
+						loginId: null,
+						tokenId: null,
+						sessionId,
+						adminActionId: null,
+						project: "default" as never,
+						role: null,
+						scopes: ["read", "run", "edit"],
+					},
+					{
+						kind: "scenario",
+						reason: "没勾选",
+						method: "POST",
+						path: `/orchestrations/${id}/versions`,
+						route: "POST /orchestrations/:id/versions",
+						params: { id },
+						body: { document: document("值-辛-0e7a"), base_version: 1 },
+					},
+				);
+
+			it("计算本身出错：照样存下操作，摘要标「算不出来」；日志带操作 ID，不带请求体", async () => {
+				const { sessionId } = await sessionWithToken();
+				const id = await scenarioIn();
+				const { operations, logged } = withSummarize(async () => {
+					throw new TypeError("没想到的文档形状");
+				});
+				const op = (await submitWith(operations, sessionId, id)).pending_operation;
+				expect(op.summary).toEqual({ state: "unavailable", reason: "calculation_failed" });
+				expect(await operationRows()).toEqual([{ status: "pending" }]);
+				const listed = await json<{ operations: PendingOperationView[] }>(
+					await send("GET", `/sessions/${sessionId}/operations`, bearer(approverToken)),
+					200,
+				);
+				expect(listed.operations[0]?.summary).toEqual({
+					state: "unavailable",
+					reason: "calculation_failed",
+				});
+				expect(logged).toEqual([
+					{
+						message: "待批准的操作的摘要算不出来",
+						fields: expect.objectContaining({ operationId: op.id, error: "TypeError" }),
+					},
+				]);
+				expect(JSON.stringify(logged)).not.toContain("值-辛-0e7a");
+			});
+
+			it("读库出错：不接住，提交失败，没有存下操作", async () => {
+				const { sessionId } = await sessionWithToken();
+				const id = await scenarioIn();
+				const { operations, logged } = withSummarize(async (db) => {
+					await db.execute(sql`select 1 / 0`);
+					throw new Error("走不到这里");
+				});
+				await expect(submitWith(operations, sessionId, id)).rejects.toThrow();
+				expect(await operationRows()).toEqual([]);
+				expect(logged).toEqual([]);
+			});
 		});
 	});
 
@@ -798,7 +964,9 @@ describe("待批准的操作（#496）", () => {
 			expect(accepted.pending_operation).toMatchObject({ kind: "cancel_run", status: "pending" });
 			expect(accepted.pending_operation.reason).toContain("只能取消这个会话自己触发的运行");
 			// 请求的摘要写取消哪个场景的哪一版的运行。
-			expect(accepted.pending_operation.summary).toEqual(["取消场景「巡检」第 1 版的一次运行"]);
+			expect(rendered(accepted.pending_operation.summary)).toEqual([
+				"取消场景「‹巡检›」第 1 版的一次运行",
+			]);
 			expect(await cancelOf(runId)).toMatchObject({ cancel_requested_by: null });
 			const done = await decided(
 				await decide("approve", sessionId, accepted.pending_operation.id, bearer(approverToken)),

@@ -982,7 +982,7 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 			`insert into pending_operations (id, project_id, session_id, requested_by_user_id, kind, method, path, route,
 				params, request_hash, reason, summary, status, created_at, decided_by_user_id, decided_at, result_status)
 			select $1, s.project_id, s.id, u.id, 'scenario', 'PATCH', '/orchestrations/x',
-				'PATCH /orchestrations/:id', '{"id": "x"}', 'h', '没勾选', '{改场景「x」的设置：说明}', 'succeeded', now(), u.id, now(), 200
+				'PATCH /orchestrations/:id', '{"id": "x"}', 'h', '没勾选', '{"state": "computed", "lines": [[{"text": "改场景「"}, {"member": "x"}, {"text": "」的设置：说明"}]]}', 'succeeded', now(), u.id, now(), 200
 			from sessions s, (select id from users order by created_at limit 1) u where s.id = $2`,
 			[operationId, sessionId],
 		);

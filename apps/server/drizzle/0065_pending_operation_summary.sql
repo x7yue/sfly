@@ -1,1 +1,1 @@
-ALTER TABLE "pending_operations" ADD COLUMN "summary" text[] DEFAULT '{}' NOT NULL;
+ALTER TABLE "pending_operations" ADD COLUMN "summary" jsonb;

@@ -1,5 +1,5 @@
 {
-  "id": "226f693d-3f57-41c8-8b62-85d1e8a47844",
+  "id": "411d6aeb-dd9a-47e5-9ff7-d51e133d7b99",
   "prevId": "66ea73fa-c234-4dda-af7a-1232b6ffb790",
   "version": "7",
   "dialect": "postgresql",
@@ -1762,10 +1762,9 @@
         },
         "summary": {
           "name": "summary",
-          "type": "text[]",
+          "type": "jsonb",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
+          "notNull": false
         },
         "request_hash": {
           "name": "request_hash",
