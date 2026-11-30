@@ -797,7 +797,12 @@ describe("sfly run show --outputs / --state、run actions、run metrics → 控�
 			await agent.succeed(await assign());
 			const result = await cli("run", "wait", runId);
 			expect(result.stdout).toBe(
-				[`运行 ${runId}：成功`, "耗时：0ms", `链接：${cp.httpUrl}/p/default/runs/${runId}`, ""].join("\n"),
+				[
+					`运行 ${runId}：成功`,
+					"耗时：0ms",
+					`链接：${cp.httpUrl}/p/default/runs/${runId}`,
+					"",
+				].join("\n"),
 			);
 		});
 

@@ -130,7 +130,12 @@ describe("sfly run start / wait / cancel → 控制面", { timeout: 60_000 }, ()
 			expect(result.code, result.stderr).toBe(0);
 			const runId = await runOf(id);
 			expect(result.stdout).toBe(
-				[`运行 ${runId}：成功`, "耗时：14s", `链接：${cp.httpUrl}/p/default/runs/${runId}`, ""].join("\n"),
+				[
+					`运行 ${runId}：成功`,
+					"耗时：14s",
+					`链接：${cp.httpUrl}/p/default/runs/${runId}`,
+					"",
+				].join("\n"),
 			);
 			expect(result.stderr).toContain(`已触发运行 ${runId}`);
 			expect(result.stderr.split("\n")).toEqual(
