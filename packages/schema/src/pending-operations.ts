@@ -64,6 +64,8 @@ export const PendingOperationView = z.object({
 	path: z.string(),
 	/** 为什么越权（访问检查或触发准入当时的说法）。 */
 	reason: z.string(),
+	/** 「用没勾选的 Agent」（`agent`）批准后放开的 Agent（按名字排）；其余种类为 null。 */
+	agents: z.array(z.string()).nullable(),
 	status: z.enum(PENDING_OPERATION_STATUSES),
 	/** 发起人（会话的发起人）的显示名。 */
 	requested_by: z.string(),

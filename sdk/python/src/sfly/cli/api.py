@@ -25,7 +25,7 @@ from http.client import HTTPException
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-from sfly.cli.client import READ_CHUNK, ApiError, pending_approval, segment
+from sfly.cli.client import READ_CHUNK, ApiError, PendingApproval, accept_pending, segment
 from sfly.cli.errors import EXIT_INTERRUPTED, EXIT_PENDING_APPROVAL, CliError
 from sfly.cli.input_source import read_source
 from sfly.cli.output import dump_json, format_table
@@ -521,8 +521,9 @@ def _send(
         ) as response:
             if route.kind == "stream":
                 return _copy_stream(session, response, timeout)
-            if response.status == 202:
-                return _copy_accepted(session, method, path, response)
+            # 待批准的操作和普通命令同一处判断（`accept_pending`：只看状态码和接口）。
+            if (pending := accept_pending(method, path, response)) is not None:
+                return _copy_accepted(session, pending, response)
             return _copy_body(session, response)
     except ApiError as error:
         raise _with_details(error) from None
@@ -631,21 +632,10 @@ class _Replay:
         return self._body.read(size)
 
 
-def _copy_accepted(session: Session, method: str, path: str, response: Any) -> int:
-    """202：响应体照样写到 stdout。它是待批准的操作（按状态码和接口的 `approvable` 认，
-    `client.pending_approval`）时，再往 stderr 写「等人批准」和查结果的命令，退出码 7。"""
-    data = bytearray()
-    while chunk := response.read(READ_CHUNK):
-        data += chunk
-    _require_complete(response)
-    try:
-        body = json.loads(data) if data else None
-    except ValueError:
-        body = None
-    pending = pending_approval(method, path, response.status, body)
-    code = _copy_body(session, _Replay(bytes(data), response.headers))
-    if pending is None:
-        return code
+def _copy_accepted(session: Session, pending: PendingApproval, response: Any) -> int:
+    """待批准的操作：读到的正文照样写到 stdout（读不完、不是 JSON 也照样写读到的那些），
+    再往 stderr 写「等人批准」和查结果的命令（正文不合契约时写明查不了），退出码 7。"""
+    _copy_body(session, _Replay(pending.raw, response.headers))
     for line in pending_lines(pending):
         print(printable(line), file=session.out.stderr)
     return EXIT_PENDING_APPROVAL

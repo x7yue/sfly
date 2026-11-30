@@ -1,0 +1,1 @@
+ALTER TABLE "pending_operations" ADD COLUMN "approved_agents" text[];

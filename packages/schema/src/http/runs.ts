@@ -472,7 +472,8 @@ export const runsApi = {
 				secret_refs: z.record(z.string(), z.string()).optional(),
 			})
 			.default({ params: {} }),
-		response: RunView,
+		approvable: "agent",
+		response: orPending(RunView),
 	}),
 	/**
 	 * 一次尝试的输入和输出的全文（打码之后）：运行视图里被省略的那些在这里取（每一次尝试的，不只是最后一次；节点层被省略的

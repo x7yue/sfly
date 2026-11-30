@@ -40,6 +40,7 @@ import {
 	useState,
 } from "react";
 import { useShortcut } from "#/components/shortcuts";
+import { UntrustedParts } from "#/components/untrusted-text";
 import { ACTION } from "#/lib/copy";
 import { dialogOpen, isEditable, onCanvasFocus } from "#/lib/focus";
 import { shortcutText } from "#/lib/shortcuts";
@@ -1024,7 +1025,8 @@ export function FlowCanvas({
 									top: grabbedAt.y + NODE_SIZE.height + DROP_HINT_GAP,
 								}}
 							>
-								{hint}
+								{/* 句子里拼着注释框的标题（成员写的）：标题在自己的边界上处理。 */}
+								<UntrustedParts parts={hint} />
 							</output>
 						</ViewportPortal>
 					)}

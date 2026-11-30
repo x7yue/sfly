@@ -74,6 +74,8 @@ export interface SubmittedRequest {
 	 * 存成操作时改名成 `<操作 ID>.sflypkg`；重复提交、没存上时删掉。
 	 */
 	archive?: SpooledArchive;
+	/** 「用没勾选的 Agent」要放开的 Agent（`kind = 'agent'` 才有）。 */
+	approvedAgents?: readonly string[];
 }
 
 /** 请求的 HMAC 里请求体的那一部分：上传的归档按 sha256 算（同一份归档是同一个请求），别的是 JSON 请求体。 */
@@ -267,6 +269,7 @@ export class PendingOperations {
 							: seal(this.deps.key, bodyAad(id), Buffer.from(JSON.stringify(request.body))),
 					route: request.route,
 					params: request.params,
+					approvedAgents: request.approvedAgents === undefined ? null : [...request.approvedAgents],
 					requestHash: hash,
 					reason: request.reason,
 					status: "pending",
@@ -519,6 +522,7 @@ export class PendingOperations {
 				tokenName: sessionTokenName({ id: row.sessionId, title }),
 				route: row.route,
 				params: row.params,
+				...(row.approvedAgents === null ? {} : { approvedAgents: row.approvedAgents }),
 			});
 		} catch {
 			// 说明里不带原因的细节（可能是请求体里的东西）。
@@ -664,6 +668,7 @@ function viewOf(row: Row, names: ReadonlyMap<string, string>): PendingOperationV
 		method: row.method,
 		path: row.path,
 		reason: row.reason,
+		agents: row.approvedAgents,
 		status: row.status,
 		requested_by: names.get(row.requestedByUserId) ?? "",
 		created_at: row.createdAt.toISOString(),

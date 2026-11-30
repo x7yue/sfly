@@ -1068,6 +1068,17 @@ export type FeishuWebhookUrl = string;
 /** 一项字段的变化：`path` 例如 `default_agent`、`packages.http`、`inputs.url`、`params.env`；前后值不存在时没有这个字段。 */
 export interface FieldChangeView {
 	path: string;
+	/**
+	 * 哪一种字段（@sfly/orchestration 的 `FieldKind`，#714）：`name` 单行的名字（显示名称、子流程名称、注释框标题）、`text` 多行的正文
+	 * （备注）、`input` 包节点的输入值、`param_mapping` 传给子流程的参数、`package_version` 锁定的节点包版本、`param` 整条入口参数声明、
+	 * `param_item` 入口参数声明的一项、`agent`、`seconds`（超时）、`members`（注释框的成员）、`color`、`other`。按它决定怎么显示，
+	 * 不从 `path` 猜：包名、输入键是起的名字，可以和结构上的键同名。
+	 */
+	kind: "name" | "text" | "input" | "param_mapping" | "package_version" | "param" | "param_item" | "agent" | "seconds" | "members" | "color" | "other";
+	/** 动态的键：输入键、子流程的参数名、包名、入口参数名（`input`、`param_mapping`、`package_version`、`param`、`param_item` 有）。 */
+	key?: string;
+	/** `param_item` 改的是入口参数声明的哪一项（`description`、`default`……）。 */
+	item?: string;
 	/** 改之前的值；之前没有这一项（新加的输入、参数、包）时没有这个字段。 */
 	before?: unknown;
 	/** 改之后的值；之后没有这一项（删掉的输入、参数、包）时没有这个字段。 */
@@ -1927,6 +1938,8 @@ export interface PendingOperationView {
 	path: string;
 	/** 为什么越权（访问检查或触发准入当时的说法）。 */
 	reason: string;
+	/** 「用没勾选的 Agent」（`agent`）批准后放开的 Agent（按名字排）；其余种类为 null。 */
+	agents: string[] | null;
 	status: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
 	/** 发起人（会话的发起人）的显示名。 */
 	requested_by: string;

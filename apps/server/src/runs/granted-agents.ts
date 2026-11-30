@@ -85,14 +85,18 @@ export function paramAgentUses(
 export function notGranted(
 	uses: readonly AgentUse[],
 	granted: readonly string[] | null,
-): { message: string; agents: string[] } | undefined {
+): { message: string; agents: string[]; approvable?: string[] } | undefined {
 	const missing = uses.filter((u) => !agentAllowed(granted, u.agent));
 	if (missing.length === 0) return undefined;
 	const lines = [...new Set(missing.map((u) => u.use))];
+	// 可以批准（#496）的前提：没勾选的 Agent 的名字都不是取自 secret 参数的值（那样名字本身就是 secret，不能明文存进待批准的操作、
+	// 写进运行的勾选快照）。是的话照旧 403，写成边界。
+	const fromSecret = missing.some((u) => u.shown !== u.agent);
 	return {
 		message:
 			`这次运行是会话触发的，用到了不在会话勾选里的 Agent：${lines.join("；")}。` +
 			"请会话的发起人在会话页勾选它们（会话令牌只能用勾选了的 Agent）",
 		agents: [...new Set(missing.map((u) => u.shown))].sort(),
+		...(fromSecret ? {} : { approvable: [...new Set(missing.map((u) => u.agent))].sort() }),
 	};
 }

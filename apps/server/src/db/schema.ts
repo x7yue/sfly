@@ -1395,6 +1395,11 @@ export const pendingOperations = pgTable(
 		 */
 		archiveSize: bigint("archive_size", { mode: "number" }),
 		/**
+		 * 「用没勾选的 Agent」（`kind = 'agent'`）要放开的 Agent 的名字：批准后重放的触发在会话的勾选之外只多用这几台。名字不是取自
+		 * secret 参数的值（那样的不能批准），可以明文存。其余种类为空。
+		 */
+		approvedAgents: text("approved_agents").array(),
+		/**
 		 * 方法、路径和请求体的 HMAC（钥匙文件派生的钥匙）：同一个会话重复提交完全相同的请求认出来；执行前再核对一次。
 		 * 用 HMAC 不用普通哈希：请求体里可能有短的 secret 值，普通哈希可以拿候选值去试。
 		 */

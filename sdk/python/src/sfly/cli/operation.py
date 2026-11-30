@@ -7,13 +7,16 @@
 
 `wait` 的退出码：执行成功 0；执行失败、被拒绝、会话结束失效、作废 1
 （做了或等了，但没成，和「运行失败」一样）；
-命令出错 2；等待超时 124（结果在 --timeout 之后才到也算超时）；Ctrl-C 130。
+命令出错 2；等待超时 124（到点就走，不等那一次读回来；结果在 --timeout 之后才到也算超时）；Ctrl-C
+130。
 超时和 Ctrl-C 只停止本地的等待，不改变操作（还在等人批准，或已经批准、正在执行）。
 """
 
 from __future__ import annotations
 
 import argparse
+import queue
+import threading
 import time
 from typing import Any
 
@@ -95,12 +98,9 @@ def _add_ids(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("operation", metavar="操作 ID", help="待批准的操作的 ID（202 的 id）")
 
 
-def _fetch(
-    session: Session, args: argparse.Namespace, timeout: float | None = None
-) -> dict[str, Any]:
-    """读一次操作；`timeout` 给了时这一次请求最多等这么久（`wait` 传剩下的时间）。"""
+def _fetch(session: Session, args: argparse.Namespace) -> dict[str, Any]:
     path = f"/sessions/{segment(args.session)}/operations/{segment(args.operation)}"
-    operation: dict[str, Any] = session.client.request("GET", path, timeout=timeout)
+    operation: dict[str, Any] = session.client.get(path)
     return operation
 
 
@@ -137,43 +137,66 @@ def _stopped(operation: dict[str, Any] | None) -> str:
     return "只停止本地的等待，操作不受影响"
 
 
+class _Poll(threading.Thread):
+    """在后台线程里读操作：每读到一次放进 `events`（`("operation", 视图)`），出错放 `("error", 异
+    常)` 后停下；
+    还没有结果时隔 `POLL_SECONDS` 再读。网络只在这个线程里，主线程等它的时候带着剩下的时间（`_wait
+    `），
+    控制面怎么慢、慢在哪一步（连接、发送、读正文）都不会让主线程等过 `--timeout`。和 `run wait`（`
+    run_wait.py`）同一个结构。
+    守护线程：主线程超时、按了 Ctrl-C 先走时它不拦着进程退出。"""
+
+    def __init__(
+        self, session: Session, args: argparse.Namespace, events: queue.Queue[tuple[str, Any]]
+    ) -> None:
+        super().__init__(daemon=True)
+        self._session = session
+        self._args = args
+        self._events = events
+
+    def run(self) -> None:
+        while True:
+            try:
+                operation = _fetch(self._session, self._args)
+            except BaseException as error:  # 交给主线程按原样抛出
+                self._events.put(("error", error))
+                return
+            self._events.put(("operation", operation))
+            if operation["status"] not in ACTIVE:
+                return
+            time.sleep(POLL_SECONDS)
+
+
+def _next(events: queue.Queue[tuple[str, Any]], timeout: float | None) -> tuple[str, Any]:
+    """主线程等下一次读到的结果，最多 `timeout` 秒（None 是一直等）；等不到抛 `queue.Empty`。"""
+    return events.get(timeout=timeout)
+
+
 def _wait(session: Session, args: argparse.Namespace) -> int:
     out = session.out
     again = f"sfly operation wait {args.session} {args.operation}"
     deadline = None if args.timeout is None else time.monotonic() + args.timeout
     operation: dict[str, Any] | None = None
     announced = False
-
-    def timed_out() -> int:
-        spent = format_duration(round((args.timeout or 0) * 1000))
-        out.error(
-            CliError(
-                "wait_timeout",
-                f"等待超时（{spent}），没有等到操作 {args.operation} 的结果；{_stopped(operation)}",
-                next=again,
-            )
-        )
-        return EXIT_TIMEOUT
-
+    events: queue.Queue[tuple[str, Any]] = queue.Queue()
+    _Poll(session, args, events).start()
     try:
         while True:
-            left = None if deadline is None else deadline - time.monotonic()
-            if left is not None and left <= 0:
-                return timed_out()
+            remaining = None
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
             try:
-                # 请求本身也不超过剩下的时间：控制面慢的时候不会等过 --timeout 才看截止时间。
-                current = _fetch(session, args, timeout=left)
-            except CliError:
-                if deadline is not None and time.monotonic() >= deadline:
-                    return timed_out()
-                raise
-            # 结果在截止之后才到，也按超时报（--timeout 是等多久的上限）。
-            if deadline is not None and time.monotonic() >= deadline:
-                operation = current
-                return timed_out()
-            operation = current
-            if operation["status"] not in ACTIVE:
+                kind, value = _next(events, remaining)
+            except queue.Empty:
                 break
+            if kind == "error":
+                raise value
+            operation = value
+            if operation["status"] not in ACTIVE:
+                out.emit(operation, render(operation))
+                return EXIT_SUCCEEDED if operation["status"] == "succeeded" else EXIT_NOT_DONE
             if not announced:
                 announced = True
                 print(
@@ -185,10 +208,16 @@ def _wait(session: Session, args: argparse.Namespace) -> int:
                     file=out.stderr,
                     flush=True,
                 )
-            left = None if deadline is None else deadline - time.monotonic()
-            time.sleep(POLL_SECONDS if left is None else max(0.0, min(POLL_SECONDS, left)))
     except KeyboardInterrupt:
         out.error(CliError("interrupted", f"已停止等待：{_stopped(operation)}", next=again))
         return EXIT_INTERRUPTED
-    out.emit(operation, render(operation))
-    return EXIT_SUCCEEDED if operation["status"] == "succeeded" else EXIT_NOT_DONE
+    # 到了 --timeout：不等后台那次读回来（结果在这之后才到也算超时）。
+    spent = format_duration(round((args.timeout or 0) * 1000))
+    out.error(
+        CliError(
+            "wait_timeout",
+            f"等待超时（{spent}），没有等到操作 {args.operation} 的结果；{_stopped(operation)}",
+            next=again,
+        )
+    )
+    return EXIT_TIMEOUT

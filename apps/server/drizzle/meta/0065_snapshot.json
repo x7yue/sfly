@@ -1,5 +1,5 @@
 {
-  "id": "53907593-0427-40ee-86b0-347f6711ad6f",
+  "id": "7163b973-ca8a-4ca4-aafe-fce03e914776",
   "prevId": "66ea73fa-c234-4dda-af7a-1232b6ffb790",
   "version": "7",
   "dialect": "postgresql",
@@ -1313,12 +1313,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "published_session_id": {
-          "name": "published_session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "session_id": {
           "name": "session_id",
           "type": "uuid",
@@ -1766,9 +1760,9 @@
           "primaryKey": false,
           "notNull": true
         },
-        "archive_size": {
-          "name": "archive_size",
-          "type": "bigint",
+        "approved_agents": {
+          "name": "approved_agents",
+          "type": "text[]",
           "primaryKey": false,
           "notNull": false
         },

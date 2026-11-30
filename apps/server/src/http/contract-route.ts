@@ -1,4 +1,5 @@
 import {
+	type ApprovableKind,
 	checkRouteDeclarations,
 	DECLARATION_RULES,
 	type DeclarationRules,
@@ -244,23 +245,26 @@ function register<D extends RouteDef>(
 				);
 			}
 			if (req.pendingApproval !== null && req.access !== null && app.pendingOperations !== null) {
-				return submitPending(app.pendingOperations, def, req, reply);
+				return submitPending(app.pendingOperations, def, req, reply, req.pendingApproval);
 			}
 			return handler(request, reply, req);
 		},
 	});
 }
 
-/** 把越权、可以批准的请求存成待批准的操作（#496）：202 和操作；会话已结束、待批准的太多了是 409。 */
-async function submitPending(
+/**
+ * 把越权、可以批准的请求存成待批准的操作（#496）：202 和操作；会话已结束、待批准的太多了是 409。访问检查说「可以批准」的在这里
+ * 自动调；在处理函数里才知道越权的（用没勾选的 Agent，触发准入里查）由处理函数调。
+ */
+export async function submitPending(
 	operations: PendingOperations,
 	def: RouteDef,
 	req: FastifyRequest,
 	reply: FastifyReply,
+	pending: { kind: ApprovableKind; reason: string; approvedAgents?: readonly string[] },
 ): Promise<FastifyReply> {
-	const pending = req.pendingApproval;
 	const access = req.access;
-	if (pending === null || access === null) throw new Error("没有待批准的请求");
+	if (access === null) throw new Error("没有待批准的请求");
 	// 上传的接口（发布正式版本）：请求体是解析器按流写好的归档（`SpooledArchive`），不是 JSON；别的形状（例如发来的是 JSON）不存。
 	const upload = "upload" in def && def.upload === true;
 	const archive = req.body instanceof SpooledArchive ? req.body : undefined;
@@ -286,6 +290,7 @@ async function submitPending(
 			),
 			body: archive === undefined ? (req.body ?? null) : null,
 			...(archive === undefined ? {} : { archive }),
+			...(pending.approvedAgents === undefined ? {} : { approvedAgents: pending.approvedAgents }),
 		});
 		return reply.code(202).send(accepted);
 	} catch (error) {

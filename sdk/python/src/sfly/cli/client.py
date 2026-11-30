@@ -219,25 +219,33 @@ class ApiError(CliError):
 
 class PendingApproval(Exception):
     """控制面回了 HTTP 202，并且接口在路由清单里标了 `approvable`：会话令牌越权，请求没有执行，
-    存成了一条待批准的操作（#496），等有权限的人批准。`accepted` 是 202 的响应体
-    （按契约是 `{pending_operation, message}`；不合契约时原样保留，`problem` 写哪里不对）。
+    存成了一条待批准的操作（#496），等有权限的人批准。
 
-    认不认只看状态码和接口，响应体缺字段也还是待批准的操作（退出码 7），只是给不出查结果的命令。
+    **是不是待批准的操作只由状态码和接口决定**（`accept_pending`），之后读正文、解析、取 ID 都只是
+    补信息：
+    读不完、不是 JSON、缺 ID 各自写成一句诊断（`problem`），仍然是待批准的操作（退出码 7），只是给
+    不出查结果的命令。
+    `raw` 是读到的正文的字节（`sfly api` 原样输出它），`accepted` 是解析出来的 JSON（解析不了时为
+    None）。
 
     不是 `CliError`：命令没有出错，只是要等人。命令的外壳（`session.command`）
     把它输出成「等人批准」，退出码 `EXIT_PENDING_APPROVAL`；
     handler 里 `except CliError` 的地方拦不住它。"""
 
-    def __init__(self, accepted: Any, method: str, path: str) -> None:
+    def __init__(
+        self, method: str, path: str, raw: bytes, accepted: Any, problem: str | None
+    ) -> None:
+        self.raw = raw
         self.accepted = accepted
         operation = accepted.get("pending_operation") if isinstance(accepted, dict) else None
         self.operation: dict[str, Any] = operation if isinstance(operation, dict) else {}
-        ids = (self.operation.get("id"), self.operation.get("session_id"))
+        if problem is None and not (self.operation_id and self.session_id):
+            problem = "响应体里没有操作 ID 和会话 ID"
         self.problem: str | None = (
             None
-            if all(isinstance(value, str) and value for value in ids)
-            else "控制面回了 202（待批准的操作），响应体里却没有操作 ID 和会话 ID"
-            f"（{method} {path}），查不了结果：请到控制台的会话页看"
+            if problem is None
+            else f"控制面回了 202（待批准的操作），但{problem}（{method} {path}），"
+            "查不了结果：请到控制台的会话页看"
         )
         super().__init__(f"待批准的操作 {self.operation_id or '（没有 ID）'}")
 
@@ -270,13 +278,35 @@ def is_approvable(method: str, path: str) -> bool:
     return route is not None and route.approvable is not None
 
 
-def pending_approval(method: str, path: str, status: int, body: Any) -> PendingApproval | None:
-    """这个成功的响应是不是待批准的操作：只看 HTTP 状态码 202，并且接口标了 `approvable`；
-    别的状态码（包括批准、拒绝的 200，它们也带着 `pending_operation`）、没标的接口都不是，
-    返回 None。是的话不看响应体合不合契约（不合契约的写在 `PendingApproval.problem`）。"""
-    if status != 202 or not is_approvable(method, path):
+def accept_pending(method: str, path: str, response: HTTPResponse) -> PendingApproval | None:
+    """这个成功的响应是不是待批准的操作：**只看** HTTP 状态码 202 和接口有没有标 `approvable`，拿
+    到状态码就定了；
+    别的状态码（包括批准、拒绝的 200，它们也带着 `pending_operation`）、没标的接口都不是，返回 Non
+    e，正文一个字节也不读。
+    是的话再读正文补信息：读不完（连接断了）、不是 JSON、缺 ID 都写进 `PendingApproval.problem`，
+    不抛错。
+    普通命令（`Client.request`）和 `sfly api` 都经这一处判断。"""
+    if response.status != 202 or not is_approvable(method, path):
         return None
-    return PendingApproval(body, method, path)
+    chunks: list[bytes] = []
+    problem: str | None = None
+    try:
+        while chunk := response.read(READ_CHUNK):
+            chunks.append(chunk)
+    except (OSError, HTTPException):
+        problem = "读响应体时连接断了"
+    # 带长度的响应读到的比声明的少：`read` 不报错、返回空，看还差多少（和 `sfly api` 的 `_require_
+    # complete` 一样）。
+    if problem is None and getattr(response, "length", None):
+        problem = "读响应体时连接断了"
+    raw = b"".join(chunks)
+    accepted: Any = None
+    if problem is None:
+        try:
+            accepted = json.loads(raw) if raw else None
+        except ValueError:
+            problem = "响应体不是 JSON"
+    return PendingApproval(method, path, raw, accepted, problem)
 
 
 class Client:
@@ -427,25 +457,24 @@ class Client:
         with self.open(
             method, path, query=query, body=body, raw=raw, headers=headers, timeout=timeout
         ) as response:
-            status = response.status
+            # 先按状态码和接口判断待批准的操作（`accept_pending`），再碰正文：正文怎么坏都不影响退
+            # 出码 7。
+            if (pending := accept_pending(method, path, response)) is not None:
+                raise pending
             try:
                 raw = response.read()
             except (OSError, HTTPException) as error:
                 raise self._unreachable(error) from None
         if not raw:
-            parsed = None
-        else:
-            try:
-                parsed = json.loads(raw)
-            except ValueError:
-                raise CliError(
-                    "invalid_response",
-                    f"控制面的响应不是 JSON（{method} {path}）",
-                    next=f"curl {self.shown_url('/health')}",
-                ) from None
-        if (pending := pending_approval(method, path, status, parsed)) is not None:
-            raise pending
-        return parsed
+            return None
+        try:
+            return json.loads(raw)
+        except ValueError:
+            raise CliError(
+                "invalid_response",
+                f"控制面的响应不是 JSON（{method} {path}）",
+                next=f"curl {self.shown_url('/health')}",
+            ) from None
 
     def get(self, path: str, query: Mapping[str, Any] | None = None) -> Any:
         return self.request("GET", path, query=query)

@@ -126,7 +126,7 @@ function Group({
 	children: React.ReactNode;
 }) {
 	return (
-		<section aria-label={`注释框 ${annotation.title}`} className="mt-1">
+		<section aria-label={`注释框 ${untrustedPlain(annotation.title)}`} className="mt-1">
 			<div
 				className={cn(
 					"flex items-center gap-0.5 rounded-md hover:bg-raised",
@@ -135,7 +135,7 @@ function Group({
 			>
 				<button
 					type="button"
-					aria-label={open ? `收起 ${annotation.title}` : `展开 ${annotation.title}`}
+					aria-label={`${open ? "收起" : "展开"} ${untrustedPlain(annotation.title)}`}
 					aria-expanded={open}
 					onClick={onToggle}
 					className="grid size-6 flex-none cursor-pointer place-items-center rounded-sm text-fg-3 hover:text-fg-1"
@@ -153,7 +153,9 @@ function Group({
 						aria-hidden
 						className="size-2.5 flex-none rounded-full bg-canvas-annotation-swatch forced-color-adjust-none"
 					/>
-					<Truncate className="flex-1">{annotation.title}</Truncate>
+					<Truncate untrusted className="flex-1">
+						{annotation.title}
+					</Truncate>
 					<span className="flex-none font-mono text-xs font-normal text-fg-3">{count}</span>
 				</button>
 			</div>
