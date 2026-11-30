@@ -148,7 +148,7 @@ sfly run start 回归 --param host=api.test --wait --timeout 5m
 - 一次失败的运行，stderr 里的进度和 stdout 里的摘要（节选）是这样的：
 
   ```text
-  已触发运行 331168f8-611c-46a6-9259-6830dbd7412b，链接：http://<控制面地址>/runs/331168f8-611c-46a6-9259-6830dbd7412b
+  已触发运行 331168f8-611c-46a6-9259-6830dbd7412b，链接：http://<控制面地址>/p/default/runs/331168f8-611c-46a6-9259-6830dbd7412b
   main:probe「探测接口」 执行中
   main:probe「探测接口」 失败 120ms
   ```
@@ -156,7 +156,7 @@ sfly run start 回归 --param host=api.test --wait --timeout 5m
   ```text
   运行 331168f8-611c-46a6-9259-6830dbd7412b：失败
   耗时：120ms
-  链接：http://<控制面地址>/runs/331168f8-611c-46a6-9259-6830dbd7412b
+  链接：http://<控制面地址>/p/default/runs/331168f8-611c-46a6-9259-6830dbd7412b
 
   失败的任务（1 个）：
     main:probe「探测接口」（loop-demo/probe，第 1 次尝试）

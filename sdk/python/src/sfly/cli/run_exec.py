@@ -196,7 +196,7 @@ def _start(session: Session, args: argparse.Namespace) -> int:
         raise with_next_step(error, scenario_id) from None
 
     run_id: str = run["id"]
-    url = run_url(client, run_id)
+    url = run_url(client, run_id, run.get("project"))
     if not args.wait:
         started = {
             "id": run_id,

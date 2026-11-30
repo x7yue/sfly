@@ -1,7 +1,9 @@
 // sfly scenario versions / agent list / package list、show / run list、show：
 // 真实的 sfly 进程查询测试控制面；运行的状态、失败和重试由假 Agent 产生。
+
 import { strToU8 } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { MIN_AGENT_VERSION } from "../src/agents/min-agent-version.js";
 import { ApiClient } from "./support/api-client.js";
 import { echo, orchestration, spawn } from "./support/chains.js";
 import { actAs } from "./support/credentials.js";
@@ -165,7 +167,7 @@ describe("sfly 只读命令 → 控制面", () => {
 				},
 			],
 		});
-		await connect({ name: "agent-b", agentVersion: "0.0.1" });
+		await connect({ name: "agent-b", agentVersion: MIN_AGENT_VERSION });
 		const c = await connect({ name: "agent-c" });
 		await c.disconnect();
 
@@ -207,7 +209,13 @@ describe("sfly 只读命令 → 控制面", () => {
 		clock.advance(1000);
 		ids.r2 = await trigger(ids.smoke, undefined, "小红");
 		const smoke = await a.nextAssign();
-		clock.advance(65_000);
+		// 跑 65 秒：Agent 像真的一样每 10 秒心跳一次续约（租约 30 秒）。原来一次把时钟拨过 65 秒再报成功（#832）：租约的扫描
+		// 每 250 毫秒（真实时间）跑一次，CI 负载高时成功的结果还没处理完，扫描先看到租约过期，任务以 agent_lost 失败，R2 成了失败。
+		for (let elapsed = 0; elapsed < 60_000; elapsed += 10_000) {
+			clock.advance(10_000);
+			await a.heartbeat();
+		}
+		clock.advance(5_000);
 		await a.succeed(smoke, { text: "ok" });
 
 		// R3：回归场景，运行中（z 和 s 都在 Agent 上）。
@@ -301,7 +309,15 @@ describe("sfly 只读命令 → 控制面", () => {
 			]);
 			expect(rows.slice(1)).toEqual([
 				["agent-a", "在线", cp.version, "是", "2/4", "10.0.0.5:9100", "demo-dev"],
-				["agent-b", "在线", "0.0.1", `否（控制面 ${cp.version}）`, "0/4", "127.0.0.1", "-"],
+				[
+					"agent-b",
+					"在线",
+					MIN_AGENT_VERSION,
+					`否（控制面 ${cp.version}）`,
+					"0/4",
+					"127.0.0.1",
+					"-",
+				],
 				["agent-c", "离线", cp.version, "是", "0/4", "127.0.0.1", "-"],
 			]);
 		});
@@ -325,7 +341,7 @@ describe("sfly 只读命令 → 控制面", () => {
 			});
 			expect(agentRows[1]).toMatchObject({
 				name: "agent-b",
-				agent_version: "0.0.1",
+				agent_version: MIN_AGENT_VERSION,
 				version_matches: false,
 				running_tasks: 0,
 			});

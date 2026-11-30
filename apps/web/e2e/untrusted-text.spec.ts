@@ -29,11 +29,15 @@ const ESCAPE = "U+001B";
 const hostileText = (label: string) =>
 	`${label}${HOSTILE.bidi}gpj.exe ${HOSTILE.zeroWidth}隐藏${HOSTILE.escape}[31m`;
 
-/** 写出来的字符里有这几个（按出现的顺序不限）。 */
+/**
+ * 写出来的字符里有这几个（按出现的顺序不限）。等到它们出现为止（#832：原来只读一次，页面的数据还没加载回来时读到的是空的）；
+ * 同一页的 `expectNoUnsafeText` 放在它后面，查的是数据已经显示出来的页面，不是还没加载的空页面。
+ */
 async function expectWrittenOut(page: Page, ...labels: string[]) {
-	const written = await writtenOutOn(page);
 	for (const label of labels) {
-		expect(written, `页面上写出来的字符：${written.join(" ")}`).toContain(label);
+		await expect
+			.poll(() => writtenOutOn(page), { message: `页面上写出来的字符里没有 ${label}` })
+			.toContain(label);
 	}
 }
 
@@ -57,8 +61,8 @@ test("失败原因、出错位置、日志里的警告：概览、详情的各�
 	await page.clock.setFixedTime(clock.now());
 	await page.goto(`/runs/${runId}?view=overview`);
 	await expect(page.getByRole("heading", { name: "链路", level: 2, exact: true })).toBeVisible();
-	await expectNoUnsafeText(page, undefined, "概览：");
 	await expectWrittenOut(page, BIDI, ZERO_WIDTH, ESCAPE);
+	await expectNoUnsafeText(page, undefined, "概览：");
 
 	// 详情：选中失败的节点，逐个页签（尝试里有失败原因和位置、日志里有 ERROR 和 WARN 行）。
 	for (const tab of ["attempts", "logs", "actions", "io", "artifacts"] as const) {
@@ -179,8 +183,8 @@ test("任务的进度说明、动作的名称和字段和原因、日志、输�
 	clock.advance(1000);
 	await openMonitor(page, clock, runId, "probe", "io");
 	await expect(page.getByRole("region", { name: "底部面板" })).toContainText("note");
-	await expectNoUnsafeText(page, undefined, "输入输出：");
 	await expectWrittenOut(page, BIDI, ZERO_WIDTH);
+	await expectNoUnsafeText(page, undefined, "输入输出：");
 });
 
 test("正常的中文、表情、从右到左的文字显示不变，只多一层方向隔离", async ({
@@ -269,8 +273,8 @@ test("Agent 的名称、版本、系统：控制台的 Agent 列、Agent 管理�
 	}
 	await page.goto("/agents");
 	await expect(page.getByRole("heading", { level: 2 }).first()).toBeVisible();
-	await expectNoUnsafeText(page, undefined, "Agent 管理页：");
 	await expectWrittenOut(page, BIDI);
+	await expectNoUnsafeText(page, undefined, "Agent 管理页：");
 	await page.goto("/");
 	await expect(page.getByRole("heading", { name: "Agent", exact: false }).first()).toBeVisible();
 	await expectNoUnsafeText(page, undefined, "控制台：");
@@ -294,15 +298,15 @@ test("节点包的元信息：节点包页、添加节点的菜单、检查器�
 	// 节点包页。
 	await page.goto("/packages");
 	await expect(page.getByRole("heading", { name: "节点包", level: 1 })).toBeVisible();
-	await expectNoUnsafeText(page, undefined, "节点包页：");
 	await expectWrittenOut(page, BIDI);
+	await expectNoUnsafeText(page, undefined, "节点包页：");
 
 	// 编辑器：添加节点的菜单、选中一个节点之后的检查器。
 	await openEditor(page, id);
 	await dock(page).getByRole("button", { name: "添加节点" }).click();
 	await expect(addMenu(page)).toBeVisible();
-	await expectNoUnsafeText(page, addMenu(page), "添加节点的菜单：");
 	await expectWrittenOut(page, BIDI);
+	await expectNoUnsafeText(page, addMenu(page), "添加节点的菜单：");
 	await page.keyboard.press("Escape");
 	await nodeCard(page, "fetch").click();
 	await expect(inspector(page)).toBeVisible();
@@ -627,8 +631,8 @@ test("会话页的运行卡片：场景名（会话令牌能写）、失败的�
 	// 时间线上一张、成果栏里一张，状态读到、失败的一行出来之后查整页。
 	const failures = page.getByTestId("run-card-failure");
 	await expect(failures).toHaveCount(2);
-	await expectNoUnsafeText(page, undefined, "会话页：");
 	await expectWrittenOut(page, BIDI, ZERO_WIDTH, ESCAPE);
+	await expectNoUnsafeText(page, undefined, "会话页：");
 	// 悬停提示里的全文（场景名、失败的一行）：看不见的字符写成纯文字的 ⟨U+202E⟩。
 	const tooltip = page.locator('[data-slot="tooltip-content"]');
 	await page.getByTestId("session-results").getByTestId("run-card").hover();

@@ -1071,8 +1071,9 @@ impl Sweep {
     }
 }
 
-/// 控制面明确拒绝了这条连接（握手时回 `Unauthenticated` 或 `PermissionDenied`）：凭据无效、被吊销、名字和凭据不一致、
-/// Agent 被停用、旧方式的连接顶不掉带凭据的同名连接……返回控制面的状态（里面是它写的原因）。
+/// 控制面明确拒绝了这条连接（握手时回 `Unauthenticated`、`PermissionDenied` 或 `FailedPrecondition`）：凭据无效、被吊销、
+/// 名字和凭据不一致、Agent 被停用、旧方式的连接顶不掉带凭据的同名连接、版本低于控制面最低支持的版本（#436，要手动升级）……
+/// 返回控制面的状态（里面是它写的原因）。
 fn rejection(error: &anyhow::Error) -> Option<&tonic::Status> {
     error
         .chain()
@@ -1080,7 +1081,9 @@ fn rejection(error: &anyhow::Error) -> Option<&tonic::Status> {
         .filter(|status| {
             matches!(
                 status.code(),
-                tonic::Code::Unauthenticated | tonic::Code::PermissionDenied
+                tonic::Code::Unauthenticated
+                    | tonic::Code::PermissionDenied
+                    | tonic::Code::FailedPrecondition
             )
         })
 }
@@ -1502,8 +1505,12 @@ mod tests {
     }
 
     #[test]
-    fn only_unauthenticated_and_permission_denied_are_rejections() {
-        for code in [tonic::Code::Unauthenticated, tonic::Code::PermissionDenied] {
+    fn only_unauthenticated_permission_denied_and_failed_precondition_are_rejections() {
+        for code in [
+            tonic::Code::Unauthenticated,
+            tonic::Code::PermissionDenied,
+            tonic::Code::FailedPrecondition,
+        ] {
             let error = anyhow::Error::new(status(code, "no")).context("wait for welcome");
             assert!(rejection(&error).is_some(), "{code:?}");
         }

@@ -3,7 +3,8 @@
 // 数据来自控制面的任务记录；每次拒绝记一行（package_version_conflicts）。真实 Agent 上换掉代码的复现见 full-stack-version-conflict。
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ranFor } from "../src/engine/version-conflict.js";
+import { ranFor, versionInUseMessage } from "../src/engine/version-conflict.js";
+import { runPagePath } from "../src/runs/run-page.js";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent, type HelloInit } from "./support/fake-agent.js";
@@ -46,6 +47,32 @@ describe("ranFor", () => {
 		expect(ranFor(5 * 60_000)).toBe("已经跑了 5 分钟");
 		expect(ranFor(60 * 60_000)).toBe("已经跑了 1 小时");
 		expect(ranFor(125 * 60_000)).toBe("已经跑了 2 小时 5 分钟");
+	});
+});
+
+describe("versionInUseMessage", () => {
+	it("运行的链接带它所在的项目（#499）：别的项目的 Agent 上的运行链到那个项目下的运行页", () => {
+		const message = versionInUseMessage(
+			{ id: "a", kind: "package", package: "pkg", node: "echo", always: false, inputs: {} },
+			"1.1",
+			"agent-a",
+			[
+				{
+					version: "1.0",
+					runId: "r1",
+					project: "alpha",
+					scenario: "长跑",
+					runStartedAt: new Date("2026-01-01T00:00:00Z"),
+				},
+			],
+			{
+				now: new Date("2026-01-01T00:03:00Z"),
+				runLink: (project, runId) => `http://sfly.example${runPagePath(project, runId)}`,
+			},
+		);
+		expect(message).toContain(
+			"（场景「长跑」的运行 http://sfly.example/p/alpha/runs/r1，已经跑了 3 分钟）",
+		);
 	});
 });
 
@@ -116,7 +143,7 @@ describe("同一台 Agent 上同一个节点包的另一个版本正在执行", 
 		const expected = {
 			code: "package_version_in_use",
 			node_id: "a",
-			message: `节点 a 用的是 pkg@1.1，但它派发到的 Agent agent-a 上正在执行 pkg@1.0（场景「长跑」的运行 /runs/${runId}，已经跑了 12 分钟）：同一台 Agent 上一个节点包只能装一个版本，装上 1.1 会换掉正在执行的代码。等那次运行结束再触发，或者把这个节点换到另一台 Agent`,
+			message: `节点 a 用的是 pkg@1.1，但它派发到的 Agent agent-a 上正在执行 pkg@1.0（场景「长跑」的运行 /p/default/runs/${runId}，已经跑了 12 分钟）：同一台 Agent 上一个节点包只能装一个版本，装上 1.1 会换掉正在执行的代码。等那次运行结束再触发，或者把这个节点换到另一台 Agent`,
 		};
 		expect(await rejected(newer)).toEqual([expected]);
 		expect(
@@ -193,7 +220,7 @@ describe("同一台 Agent 上同一个节点包的另一个版本正在执行", 
 		expect(node.attempts).toHaveLength(1);
 		expect(node.attempts[0]?.error).toMatchObject({
 			kind: "env_error",
-			message: `节点 a 用的是 pkg@1.1，但它派发到的 Agent agent-a 上正在执行 pkg@1.0（场景「先到」的运行 /runs/${older}，已经跑了不到 1 分钟）：同一台 Agent 上一个节点包只能装一个版本，装上 1.1 会换掉正在执行的代码。等那次运行结束再触发，或者把这个节点换到另一台 Agent`,
+			message: `节点 a 用的是 pkg@1.1，但它派发到的 Agent agent-a 上正在执行 pkg@1.0（场景「先到」的运行 /p/default/runs/${older}，已经跑了不到 1 分钟）：同一台 Agent 上一个节点包只能装一个版本，装上 1.1 会换掉正在执行的代码。等那次运行结束再触发，或者把这个节点换到另一台 Agent`,
 		});
 		expect((await conflicts()).map((c) => [c.stage, c.version])).toEqual([["dispatch", "1.1"]]);
 

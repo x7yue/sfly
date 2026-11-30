@@ -130,7 +130,12 @@ describe("sfly run start / wait / cancel → 控制面", { timeout: 60_000 }, ()
 			expect(result.code, result.stderr).toBe(0);
 			const runId = await runOf(id);
 			expect(result.stdout).toBe(
-				[`运行 ${runId}：成功`, "耗时：14s", `链接：${cp.httpUrl}/runs/${runId}`, ""].join("\n"),
+				[
+					`运行 ${runId}：成功`,
+					"耗时：14s",
+					`链接：${cp.httpUrl}/p/default/runs/${runId}`,
+					"",
+				].join("\n"),
 			);
 			expect(result.stderr).toContain(`已触发运行 ${runId}`);
 			expect(result.stderr.split("\n")).toEqual(
@@ -163,7 +168,7 @@ describe("sfly run start / wait / cancel → 控制面", { timeout: 60_000 }, ()
 			expect(lines.slice(0, 4)).toEqual([
 				`运行 ${runId}：失败`,
 				"耗时：3.0s",
-				`链接：${cp.httpUrl}/runs/${runId}`,
+				`链接：${cp.httpUrl}/p/default/runs/${runId}`,
 				"",
 			]);
 			expect(result.stdout).toContain("失败的任务（2 个）：");
@@ -197,7 +202,7 @@ describe("sfly run start / wait / cancel → 控制面", { timeout: 60_000 }, ()
 				scenario_id: id,
 				scenario_version: 1,
 				duration_seconds: 3,
-				url: `${cp.httpUrl}/runs/${runId}`,
+				url: `${cp.httpUrl}/p/default/runs/${runId}`,
 				cancelled_by: null,
 			});
 			expect(summary.failed).toHaveLength(2);
@@ -597,7 +602,7 @@ describe("sfly run start / wait / cancel → 控制面", { timeout: 60_000 }, ()
 			expect(result.stdout).toBe(
 				[
 					`已触发运行 ${run.id}`,
-					`链接：${cp.httpUrl}/runs/${run.id}`,
+					`链接：${cp.httpUrl}/p/default/runs/${run.id}`,
 					`等它结束：sfly run wait ${run.id}`,
 					"",
 				].join("\n"),
@@ -625,7 +630,7 @@ describe("sfly run start / wait / cancel → 控制面", { timeout: 60_000 }, ()
 				status: "running",
 				scenario_id: scenarioId,
 				scenario_version: 1,
-				url: `${cp.httpUrl}/runs/${run.id}`,
+				url: `${cp.httpUrl}/p/default/runs/${run.id}`,
 			});
 			expect(result.stderr).toBe(`等它结束：sfly run wait ${run.id}\n`);
 			expect(run.params).toMatchObject({ host: "007", retries: 3, options: [1] });

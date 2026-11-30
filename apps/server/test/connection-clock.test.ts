@@ -72,12 +72,6 @@ describe("心跳时重新估算时间换算（#389）", () => {
 		expect(worst).toBeLessThanOrEqual(18_000);
 	});
 
-	it("没有对应关系的连接（旧版本 Agent）不处理", () => {
-		const clock = new ConnectionClock(new ManualClock(iso(T0)), undefined, new Date(T0));
-		expect(clock.recalibrate(61_000, new Date(T0))).toBeUndefined();
-		expect(clock.occurredAt(61_000)).toBeUndefined();
-	});
-
 	it("控制面的日志写一行：同一次心跳在调整前后的偏差；两次心跳晚到 3 秒和 8 秒时，调整后仍有 −5000 ms", () => {
 		const clock = connection();
 		expect(clock.recalibrate(11_000, new Date(T0 + 13_000))).toBeUndefined();
