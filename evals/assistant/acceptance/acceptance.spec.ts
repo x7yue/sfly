@@ -25,6 +25,11 @@ const OUT = process.env.ACCEPT_OUT ?? "/out";
 const CTL = process.env.ACCEPT_CTL ?? "/ctl";
 const PROJECT = process.env.ACCEPT_PROJECT ?? "default";
 const WORKBENCH = process.env.ACCEPT_WORKBENCH ?? "workbench";
+/**
+ * 助手页（会话列表）：默认项目是 `/sessions`；别的项目在带项目的地址下（`/p/<项目>/sessions`，控制台的项目切换 #499 / #945 加的）。
+ * 第二个项目在浏览器里跑要等控制台有带项目的地址（#796）。
+ */
+const SESSIONS = PROJECT === "default" ? "/sessions" : `/p/${PROJECT}/sessions`;
 const ADMIN = {
 	login: process.env.ACCEPT_ADMIN_LOGIN ?? "",
 	password: process.env.ACCEPT_ADMIN_PASSWORD ?? "",
@@ -106,7 +111,7 @@ async function waitReady(page: Page) {
 	await expect
 		.poll(
 			async () => {
-				await page.goto("/sessions");
+				await page.goto(SESSIONS);
 				return await readiness(page).getAttribute("data-ready", { timeout: 15_000 });
 			},
 			{ timeout: 5 * 60_000, intervals: [3000] },
@@ -275,7 +280,7 @@ test("提交前：就绪状态，和缺东西时写明缺什么", async () => {
 			await expect
 				.poll(
 					async () => {
-						await page.goto("/sessions");
+						await page.goto(SESSIONS);
 						kinds = await page
 							.getByTestId("readiness-problem")
 							.evaluateAll((items) => items.map((item) => item.getAttribute("data-kind") ?? ""));
@@ -701,7 +706,7 @@ test("两个账号交替说话：排队提示和等待时间", async ({ browser 
 			await expect(toolRow(a, "seq 1 20")).toHaveAttribute("data-state", "running", {
 				timeout: TURN,
 			});
-			await b.page.goto("/sessions");
+			await b.page.goto(SESSIONS);
 			await b.page
 				.getByRole("textbox", { name: "要做什么？" })
 				.fill("AEVAL-SCRIPT:accept-queue 乙的事");
