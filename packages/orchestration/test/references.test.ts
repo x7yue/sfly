@@ -1,4 +1,4 @@
-import { OrchestrationDocument, type StoredNode } from "@sfly/schema";
+import { OrchestrationDocument, PackageName, type StoredNode } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import {
 	declaredOutputs,
@@ -6,6 +6,7 @@ import {
 	type NodeTypeIo,
 	type NodeTypeLookup,
 	nodeTypeLookup,
+	nodeTypeOf,
 	type PackageCatalog,
 	packageKey,
 	referenceOptions,
@@ -298,6 +299,30 @@ describe("节点包版本锁定", () => {
 		expect(documentWarnings(lockDoc({}), catalog)).toEqual([
 			{ code: "package_not_locked", node_id: "a", message: "节点 a 的节点包 demo 没有锁定版本" },
 		]);
+	});
+
+	it("包名叫 constructor、没有锁定版本：照样警告没锁定，查不到节点类型（#917）", () => {
+		const ctor = OrchestrationDocument.parse({
+			default_agent: "a",
+			packages: {},
+			nodes: [
+				{ id: "entry", kind: "entry" },
+				{ id: "a", kind: "package", package: "constructor", node: "fetch" },
+			],
+			edges: chain("entry", "a"),
+		});
+		expect(documentWarnings(ctor, catalog)).toEqual([
+			{
+				code: "package_not_locked",
+				node_id: "a",
+				message: "节点 a 的节点包 constructor 没有锁定版本",
+			},
+		]);
+		expect(nodeTypeOf(ctor, { package: "constructor", node: "fetch" }, catalog)).toBeNull();
+		// 包名规则只放过了 constructor：__proto__、toString 不是合法的包名。
+		for (const name of ["__proto__", "toString"]) {
+			expect(PackageName.safeParse(name).success, name).toBe(false);
+		}
 	});
 
 	it("锁定的版本不存在，或版本里没有这个节点类型", () => {

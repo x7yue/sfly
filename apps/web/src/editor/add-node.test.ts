@@ -1,4 +1,4 @@
-import type { AgentView, PackageSummary } from "@sfly/schema";
+import { type AgentView, PackageName, type PackageSummary } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import { fixed, partsText, untrusted } from "#/lib/untrusted-text";
 import {
@@ -112,6 +112,19 @@ describe("添加节点菜单的分组与「最近使用」", () => {
 			"zeta",
 			"alpha-tools",
 		]);
+	});
+
+	it("包名叫 constructor：没锁定时按最新版本列出节点，锁定了按锁定的版本（#917）；__proto__、toString 不合包名规则", () => {
+		const ctor = [pkg("constructor", "1.0.0", ["ping"])];
+		expect(packageGroups(ctor, [], {}).map((g) => [g.name, g.version])).toEqual([
+			["constructor", "1.0.0"],
+		]);
+		expect(
+			packageGroups(ctor, [], { constructor: "1.0.0" }).map((g) => [g.name, g.version]),
+		).toEqual([["constructor", "1.0.0"]]);
+		expect(PackageName.safeParse("constructor").success).toBe(true);
+		expect(PackageName.safeParse("__proto__").success).toBe(false);
+		expect(PackageName.safeParse("toString").success).toBe(false);
 	});
 
 	it("最近使用：新的在最前，重复的移到最前不重复出现，最多保留 5 项", () => {

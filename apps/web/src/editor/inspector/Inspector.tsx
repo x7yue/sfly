@@ -13,6 +13,7 @@ import {
 	type AgentView,
 	type Annotation,
 	type FeishuBotView,
+	lockedVersion,
 	type PackageSummary,
 	REMOVED_NODE_KIND_NAMES,
 	type RemovedNodeKind,
@@ -289,7 +290,7 @@ function NodeInspector({
 	const displayNameError = fieldErrors.find((e) => e.field === "display_name")?.message;
 	const hasExec = node.kind === "package" || node.kind === "stop_subflow";
 	const paramErrors = fieldErrors.length;
-	const version = node.kind === "package" ? doc.packages[node.package] : undefined;
+	const version = node.kind === "package" ? lockedVersion(doc.packages, node.package) : undefined;
 
 	return (
 		<>
@@ -518,7 +519,7 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 						<dd className="m-0 min-w-0">
 							<PackageVersionField
 								name={node.package}
-								locked={doc.packages[node.package]}
+								locked={lockedVersion(doc.packages, node.package)}
 								packages={context.packages}
 								agents={context.agents}
 								onLock={context.onLock}
@@ -667,7 +668,7 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 				<Field key={name} label={name} mono>
 					<PackageVersionField
 						name={name}
-						locked={doc.packages[name]}
+						locked={lockedVersion(doc.packages, name)}
 						packages={context.packages}
 						agents={context.agents}
 						onLock={context.onLock}
