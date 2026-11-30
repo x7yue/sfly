@@ -8,6 +8,7 @@
 #   SFLY_WORKBENCH_NAME            这台 Agent 的名字（管理员按这个名字签发凭据，也登记它作项目的工作台：README「登记工作台」）
 #   SFLY_WORKBENCH_PUBLIC_ADDRESS  控制面和助手服务连这台 Agent 的能力端口用的地址（compose 里是服务名 sfly-workbench）
 #   SFLY_WORKBENCH_TOKEN           这台 Agent 的 Agent 凭据（sfly_agt_ 开头，只对上面的名字有效，管理员按名字签发）
+#   SFLY_WORKBENCH_PROJECT         这台 Agent 在哪个项目（只用在没有凭据时的提示里：在哪个项目签发；compose 里给，没有时提示里写占位）
 #   SFLY_WORKBENCH_WORK            工作区目录，默认 /work（只检查它写得了，不在这里建 git 仓库：那是助手服务的事）
 #   SFLY_WORKBENCH_REQUIRE_FIREWALL  1：先等出网名单的规则写好（compose 里设，见下面「出网名单」）
 #   SFLY_WORKBENCH_BASE_PATH       只给测试用，部署不要设：入口脚本自己运行命令时的 PATH，默认是下面的系统目录；
@@ -79,12 +80,14 @@ control_plane=${SFLY_WORKBENCH_URL:-}
 name=${SFLY_WORKBENCH_NAME:-}
 public_address=${SFLY_WORKBENCH_PUBLIC_ADDRESS:-}
 token=${SFLY_WORKBENCH_TOKEN:-}
+project=${SFLY_WORKBENCH_PROJECT:-<这台工作台所在的项目>}
 unset SFLY_WORKBENCH_TOKEN
 
 [ -n "$control_plane" ] || fail "没有设置 SFLY_WORKBENCH_URL（控制面的地址，容器里连得到的，例如 http://sfly:8080）"
 [ -n "$name" ] || fail "没有设置 SFLY_WORKBENCH_NAME（这台 Agent 的名字，compose 里在 .env 设置）"
 [ -n "$public_address" ] || fail "没有设置 SFLY_WORKBENCH_PUBLIC_ADDRESS（控制面和助手服务连这台 Agent 用的地址，例如 compose 的服务名）"
-[ -n "$token" ] || fail "没有设置 SFLY_WORKBENCH_TOKEN（这台 Agent 的 Agent 凭据）：管理员给「${name}」签发：sfly api POST /projects/default/agents/$name/credentials，填进 .env 的 SFLY_WORKBENCH_TOKEN"
+# 提示里不写死项目和 .env 的变量名：compose 里有两台工作台（第二台见 docker-compose.workbench-b.yml），各在各的项目、各用各的变量。
+[ -n "$token" ] || fail "没有设置 SFLY_WORKBENCH_TOKEN（这台 Agent 的 Agent 凭据）：管理员在项目「${project}」里给「${name}」签发：sfly api POST /projects/$project/agents/$name/credentials，填进 .env 里这台工作台的凭据变量（docker-compose.yml 的工作台是 SFLY_WORKBENCH_TOKEN，docker-compose.workbench-b.yml 的第二台是 SFLY_WORKBENCH_B_TOKEN）"
 
 # 两个卷要归当前用户。命名卷首次挂载时沿用镜像里的属主；挂宿主机目录或别人建的卷时可能是 root 的：写不了就说清楚怎么改。
 for dir in "$home" "$work"; do
