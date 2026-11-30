@@ -53,6 +53,36 @@ export type PendingOperationStatus = (typeof PENDING_OPERATION_STATUSES)[number]
 /** 每个会话同时待批准的操作的上限：超过时新的越权请求 409 `pending_operations_full`。 */
 export const PENDING_OPERATIONS_PER_SESSION = 20;
 
+/**
+ * 摘要的一段：固定文案（`text`，控制面写的），或者成员写的东西（`member`：场景名、节点 ID、字段路径、预设名这类，不是值），
+ * 控制台按不可信的文字逐段显示，每段在自己的边界上处理（不先拼成句子）。
+ */
+export const SummarySegment = z.union([
+	z.strictObject({ text: z.string() }),
+	z.strictObject({ member: z.string() }),
+]);
+
+/**
+ * 待批准的操作的请求摘要（#496）：存操作时控制面按接口算好，批准人据此分开两条同一类的操作；请求体本身不返回。三种情况：
+ * - `computed`：算出来了，若干行，每行若干段（{@link SummarySegment}）。场景的保存、局部编辑、恢复和保存走同一条路，
+ *   对「做完之后会存成的文档」和最新版本算差异，只写改了哪里、是加上去掉还是改，不写任何值（值可能带着 secret，还没经过业务检查）；
+ *   按现在的版本做不成时写「按现在的版本这个请求做不成」和原因的种类。
+ * - `unavailable`：这类操作该有摘要，但这一次算不出来（`reason` 是种类，不带错误的原文）：控制台要写出来，不能和没有摘要一样藏掉。
+ * - `none`：这类操作没有摘要，或者是有摘要之前存下的操作。
+ */
+export const OperationSummary = z.discriminatedUnion("state", [
+	z.strictObject({
+		state: z.literal("computed"),
+		lines: z.array(z.array(SummarySegment)),
+	}),
+	z.strictObject({
+		state: z.literal("unavailable"),
+		/** `calculation_failed`：算的时候出错了（服务端日志里有这条操作的 ID）。 */
+		reason: z.enum(["calculation_failed"]),
+	}),
+	z.strictObject({ state: z.literal("none") }),
+]);
+
 /** 一条待批准的操作。请求体不在这里（可能很大、可能是上传的归档）：控制台和命令行看方法、路径和种类。 */
 export const PendingOperationView = z.object({
 	id: z.uuid(),
@@ -64,11 +94,8 @@ export const PendingOperationView = z.object({
 	path: z.string(),
 	/** 为什么越权（访问检查或触发准入当时的说法）。 */
 	reason: z.string(),
-	/**
-	 * 这个请求要做什么（#496）：控制面存操作时按接口算好的几行，例如改了哪些节点的哪些字段、预设的名称和参数名。不含参数、输入的值，
-	 * 不含 secret：批准人据此分开两条同一类的操作，请求体本身不返回。算不出时为空。
-	 */
-	summary: z.array(z.string()),
+	/** 这个请求要做什么（{@link OperationSummary}）。 */
+	summary: OperationSummary,
 	status: z.enum(PENDING_OPERATION_STATUSES),
 	/** 发起人（会话的发起人）的显示名。 */
 	requested_by: z.string(),
@@ -114,3 +141,5 @@ export const orPending = <T extends z.ZodType>(response: T) =>
 export const settledSchema = <T extends z.ZodType>(
 	response: z.ZodUnion<readonly [T, typeof PendingOperationAccepted]>,
 ): T => response.options[0];
+export type SummarySegment = z.infer<typeof SummarySegment>;
+export type OperationSummary = z.infer<typeof OperationSummary>;

@@ -20,12 +20,14 @@ import type { Access, AccessGuard } from "../auth/access-guard.js";
 import { userScopes } from "../auth/scopes.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
+import { isStorageError } from "../db/errors.js";
 import { pendingOperations, projectMembers, sessions, users } from "../db/schema.js";
+import type { OrchestrationStore } from "../orchestrations/orchestration-store.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { open, seal } from "../secrets/seal.js";
 import type { SessionStore } from "../sessions/session-store.js";
 import { sessionTokenName } from "../sessions/session-tokens.js";
-import { summarize } from "./summary.js";
+import { type StoredSummary, summarize } from "./summary.js";
 
 /** 批准执行的票据放在这个请求头里（只在进程内的重放上有；外面带来的认不出，见 `AccessGuard`）。 */
 export const APPROVAL_HEADER = "x-sfly-approval";
@@ -113,6 +115,12 @@ export class PendingOperations {
 			guard: Pick<AccessGuard, "issueApproval" | "revokeApproval">;
 			/** 钥匙文件里的钥匙（`secrets/vault-key.ts`）：请求体加密、请求的 HMAC。 */
 			key: Buffer;
+			/** 场景的存储：请求的摘要按保存的路走（`summary.ts`）。 */
+			orchestrations: OrchestrationStore;
+			/** 算请求的摘要（`summary.ts` 的 `summarize`；测试换成会出错的）。 */
+			summarize?: typeof summarize;
+			/** 摘要算不出来时记一条（带操作 ID，不带请求体）。 */
+			logError?: (message: string, fields: Record<string, unknown>) => void;
 		},
 	) {}
 
@@ -156,7 +164,20 @@ export class PendingOperations {
 		}
 		const hash = requestHash(this.deps.key, request.method, request.path, request.body);
 		// 摘要在事务外算（只读）：读的是提交这一刻的场景、预设，批准时它们可能又变了，摘要说的是提交时要做什么。
-		const summary = await summarize(this.deps.db, request);
+		// 读库、连接出错不接住：这次提交 500（存操作也要用同一个库）。计算本身出错：照样存操作，摘要记「算不出来」，
+		// 卡片上写出来，存下之后记一条日志。
+		let summary: StoredSummary | null;
+		let failure: unknown;
+		try {
+			summary = await (this.deps.summarize ?? summarize)(
+				{ db: this.deps.db, orchestrations: this.deps.orchestrations },
+				{ route: request.route, params: request.params, body: request.body, sessionId },
+			);
+		} catch (error) {
+			if (isStorageError(error)) throw error;
+			failure = error;
+			summary = { state: "unavailable", reason: "calculation_failed" };
+		}
 		const result = await this.deps.db.transaction(async (tx) => {
 			const [session] = await tx
 				.select({ status: sessions.status })
@@ -223,6 +244,14 @@ export class PendingOperations {
 			return { row, event };
 		});
 		if (result.event) this.deps.sessions.announce(sessionId, result.event);
+		if (failure !== undefined && result.event) {
+			// 只记这条操作和出错的种类、说明，不带请求体（可能带着 secret 的原值）。
+			this.deps.logError?.("待批准的操作的摘要算不出来", {
+				operationId: result.row.id,
+				route: request.route,
+				error: failure instanceof Error ? failure.name : typeof failure,
+			});
+		}
 		return { pending_operation: await this.#view(result.row), message: ACCEPTED_MESSAGE };
 	}
 
@@ -566,7 +595,7 @@ function viewOf(row: Row, names: ReadonlyMap<string, string>): PendingOperationV
 		method: row.method,
 		path: row.path,
 		reason: row.reason,
-		summary: row.summary,
+		summary: row.summary ?? { state: "none" },
 		status: row.status,
 		requested_by: names.get(row.requestedByUserId) ?? "",
 		created_at: row.createdAt.toISOString(),

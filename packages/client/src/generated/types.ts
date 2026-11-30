@@ -1604,6 +1604,25 @@ export interface NodeTypeView {
  */
 export type NoticeKind = "retry" | "retry_end" | "compaction" | "steer_dropped" | "queue_cancelled" | "events_lost" | "context_reset";
 
+/**
+ * 待批准的操作的请求摘要（#496）：存操作时控制面按接口算好，批准人据此分开两条同一类的操作；请求体本身不返回。三种情况：
+ * - `computed`：算出来了，若干行，每行若干段（`SummarySegment`）。场景的保存、局部编辑、恢复和保存走同一条路，
+ *   对「做完之后会存成的文档」和最新版本算差异，只写改了哪里、是加上去掉还是改，不写任何值（值可能带着 secret，还没经过业务检查）；
+ *   按现在的版本做不成时写「按现在的版本这个请求做不成」和原因的种类。
+ * - `unavailable`：这类操作该有摘要，但这一次算不出来（`reason` 是种类，不带错误的原文）：控制台要写出来，不能和没有摘要一样藏掉。
+ * - `none`：这类操作没有摘要，或者是有摘要之前存下的操作。
+ */
+export type OperationSummary = {
+	state: "computed";
+	lines: SummarySegment[][];
+} | {
+	state: "unavailable";
+	/** `calculation_failed`：算的时候出错了（服务端日志里有这条操作的 ID）。 */
+	reason: "calculation_failed";
+} | {
+	state: "none";
+};
+
 /** 可以保存的场景文档：节点都是现在支持的种类（保存、命令行的本地检查、导出给 Python 的 JSON Schema 用它）。 */
 export interface OrchestrationDocument {
 	default_agent?: string;
@@ -1920,11 +1939,8 @@ export interface PendingOperationView {
 	path: string;
 	/** 为什么越权（访问检查或触发准入当时的说法）。 */
 	reason: string;
-	/**
-	 * 这个请求要做什么（#496）：控制面存操作时按接口算好的几行，例如改了哪些节点的哪些字段、预设的名称和参数名。不含参数、输入的值，
-	 * 不含 secret：批准人据此分开两条同一类的操作，请求体本身不返回。算不出时为空。
-	 */
-	summary: string[];
+	/** 这个请求要做什么（`OperationSummary`）。 */
+	summary: OperationSummary;
 	status: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
 	/** 发起人（会话的发起人）的显示名。 */
 	requested_by: string;
@@ -3566,6 +3582,16 @@ export interface SubflowEntryNodeInput {
 	name?: string;
 	params?: ParamDeclarationInput[];
 }
+
+/**
+ * 摘要的一段：固定文案（`text`，控制面写的），或者成员写的东西（`member`：场景名、节点 ID、字段路径、预设名这类，不是值），
+ * 控制台按不可信的文字逐段显示，每段在自己的边界上处理（不先拼成句子）。
+ */
+export type SummarySegment = {
+	text: string;
+} | {
+	member: string;
+};
 
 /** 一次尝试的输入和输出的全文（`GET /tasks/:id/io`）：同运行视图里的 `inputs`、`outputs`，不省略；没有的为 null。 */
 export interface TaskIoView {

@@ -10,6 +10,7 @@ import {
 	type FocusItemInput,
 	keepRemovedNodeConfig,
 	ON_AGENT_STATUSES,
+	type OperationSummary,
 	type PackageMetadata,
 	type PendingOperationStatus,
 	type RunNotificationTrigger,
@@ -1385,10 +1386,10 @@ export const pendingOperations = pgTable(
 		route: text("route").notNull(),
 		params: jsonb("params").$type<Record<string, string>>().notNull(),
 		/**
-		 * 请求的摘要（`pending-operations/summary.ts`）：存的时候按接口算好的几行，改了哪些节点的哪些字段、预设的名称和参数名；
-		 * 不含参数、输入、设置的值，可以明文存、原样返回。
+		 * 请求的摘要（`pending-operations/summary.ts`，契约的 `OperationSummary` 去掉 `none`）：存的时候按接口算好；只写改了哪里，
+		 * 不含参数、输入、设置的值，可以明文存、原样返回。为空是这类操作没有摘要，或者是有摘要之前存下的。
 		 */
-		summary: text("summary").array().notNull().default([]),
+		summary: jsonb("summary").$type<Exclude<OperationSummary, { state: "none" }>>(),
 		/**
 		 * 方法、路径和请求体的 HMAC（钥匙文件派生的钥匙）：同一个会话重复提交完全相同的请求认出来；执行前再核对一次。
 		 * 用 HMAC 不用普通哈希：请求体里可能有短的 secret 值，普通哈希可以拿候选值去试。

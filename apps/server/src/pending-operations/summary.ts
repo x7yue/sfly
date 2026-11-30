@@ -1,109 +1,189 @@
-// 待批准的操作的请求摘要（#496）：存操作时按接口算好几行「这个请求要做什么」，批准人据此分开两条同一类的操作。
-// 请求体加密存放、不返回；摘要只写结构（改了哪些节点的哪些字段、预设的名称和参数名），一律不写参数、输入、设置的值：
-// 值里可能有 secret（请求体还没经过业务层的检查），字段名、节点 ID、名称不是值。
-import { type DiffableDocument, type DocumentDiff, diffDocuments } from "@sfly/orchestration";
+// 待批准的操作的请求摘要（#496）：存操作时按接口算好「这个请求要做什么」，批准人据此分开两条同一类的操作；请求体加密存放、不返回。
+//
+// 场景的保存、局部编辑、恢复不另算一套：和保存走同一条路（`prepareEdits`、`prepareVersion`、没有版本时的 `initialDocument`），
+// 得到「做完之后会存成的文档」，再和最新版本用 `diffDocuments`（`versionDiff`）算差异。差异只写改了哪里、是加上去掉还是改，
+// 不写任何值：值可能带着 secret（请求体还没经过业务层的检查）。按现在的版本做不成时如实写一句和原因的种类。
+//
+// 输出是分段的（契约的 `OperationSummary`）：固定文案和成员写的东西（场景名、节点 ID、字段路径、预设名）分开，控制台逐段显示。
+import {
+	type DocumentDiffView,
+	type OperationSummary,
+	reservedParamIssues,
+	type SummarySegment,
+} from "@sfly/schema";
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/database.js";
 import { orchestrations, orchestrationVersions, runPresets, runs } from "../db/schema.js";
+import {
+	initialDocument,
+	type OrchestrationStore,
+	prepareVersion,
+} from "../orchestrations/orchestration-store.js";
+import { prepareEdits } from "../orchestrations/scenario-edits.js";
+import { versionDiff } from "../orchestrations/version-check.js";
 
 /** 摘要最多几行：改动很多时后面合成一行「还有 N 处」。 */
 export const SUMMARY_MAX_LINES = 20;
 
-/** 要算摘要的请求：接口的路径模板（`方法 路径`）、路径参数、请求体（已经过契约校验，这里仍按不可信的数据读）。 */
+type Line = SummarySegment[];
+
+/** 存下的摘要：算出来的，或者算不出来的；没有摘要的不存（`null`）。 */
+export type StoredSummary = Exclude<OperationSummary, { state: "none" }>;
+
+/** 要算摘要的请求：接口的路径模板（`方法 路径`）、路径参数、请求体（已经过契约校验，这里仍按不可信的数据读）、发起的会话。 */
 export interface SummaryRequest {
 	route: string;
 	params: Record<string, string>;
 	body: unknown;
+	sessionId: string | null;
 }
 
-/** 算这个请求的摘要；算不出（接口不认识、读库出错）时为空，不挡住提交。 */
-export async function summarize(db: Db, request: SummaryRequest): Promise<string[]> {
-	try {
-		return cap(await lines(db, request));
-	} catch {
-		return [];
-	}
+export interface SummaryDeps {
+	db: Db;
+	orchestrations: OrchestrationStore;
 }
 
-async function lines(db: Db, { route, params, body }: SummaryRequest): Promise<string[]> {
+const text = (value: string): SummarySegment => ({ text: value });
+const member = (value: string): SummarySegment => ({ member: value });
+
+/**
+ * 算这个请求的摘要；这类请求不算摘要时为 null。读库、连接出错照常抛出（这次提交就做不成，调用方不接住）；
+ * 计算本身出错也抛出，由调用方记成「算不出来」（`PendingOperations.submit`）。
+ */
+export async function summarize(
+	deps: SummaryDeps,
+	request: SummaryRequest,
+): Promise<StoredSummary | null> {
+	const lines = await linesOf(deps, request);
+	return lines === null ? null : { state: "computed", lines: cap(lines) };
+}
+
+async function linesOf(deps: SummaryDeps, request: SummaryRequest): Promise<Line[] | null> {
+	const { db } = deps;
+	const { route, params, body } = request;
 	const id = params.id ?? "";
 	switch (route) {
 		case "POST /orchestrations/:id/versions": {
 			const scenario = await scenarioHead(db, id);
-			const document = field(body, "document");
-			if (scenario === undefined || !isDocument(document)) return [];
-			return [
-				`保存场景「${scenario.name}」的新版本（${basedOn(body, scenario.head)}）`,
-				...diffLines(scenario.document, document),
-			];
+			if (scenario === undefined) return cannot(["场景不存在"]);
+			const header = [text("保存场景「"), member(scenario.name), text("」的新版本")];
+			const base = numberField(body, "base_version");
+			if (base !== scenario.head) return [header, ...conflict(base, scenario.head)];
+			const prepared = prepareVersion(field(body, "document") as never, scenario.document);
+			if (prepared.kind !== "prepared") return [header, ...rejected(prepared.kind)];
+			return [header, ...diffLines(versionDiff(scenario.baseline, prepared.document))];
 		}
 		case "POST /orchestrations/:id/edits": {
 			const scenario = await scenarioHead(db, id);
-			const operations = field(body, "operations");
-			if (scenario === undefined || !Array.isArray(operations)) return [];
-			return [
-				`局部编辑场景「${scenario.name}」（${basedOn(body, scenario.head)}）`,
-				...operations.map(editLine),
-			];
+			if (scenario === undefined) return cannot(["场景不存在"]);
+			const header = [text("局部编辑场景「"), member(scenario.name), text("」")];
+			const edits = await prepareEdits(
+				db,
+				deps.orchestrations,
+				id,
+				field(body, "operations") as never,
+				request.sessionId,
+				numberField(body, "base_version"),
+			);
+			switch (edits.kind) {
+				case "edited": {
+					const prepared = prepareVersion(
+						edits.document,
+						edits.base > 0 ? edits.before : undefined,
+					);
+					if (prepared.kind !== "prepared") return [header, ...rejected(prepared.kind)];
+					return [header, ...diffLines(versionDiff(edits.before, prepared.document))];
+				}
+				case "conflict":
+					return [header, ...conflict(numberField(body, "base_version"), scenario.head)];
+				default:
+					return [header, ...rejected(edits.kind)];
+			}
 		}
 		case "POST /orchestrations/:id/versions/:number/restore": {
 			const scenario = await scenarioHead(db, id);
+			if (scenario === undefined) return cannot(["场景不存在"]);
 			const number = Number(params.number);
-			if (scenario === undefined || !Number.isInteger(number)) return [];
-			const [version] = await db
-				.select({ document: orchestrationVersions.document })
-				.from(orchestrationVersions)
-				.where(
-					and(
-						eq(orchestrationVersions.orchestrationId, id),
-						eq(orchestrationVersions.number, number),
-					),
-				);
-			return [
-				`把场景「${scenario.name}」恢复到第 ${number} 版（现在是第 ${scenario.head} 版）`,
-				...(version ? diffLines(scenario.document, version.document) : []),
+			const header = [
+				text("把场景「"),
+				member(scenario.name),
+				text(
+					`」恢复到第 ${Number.isInteger(number) ? number : "？"} 版（现在是第 ${scenario.head} 版）`,
+				),
 			];
+			const [source] = Number.isInteger(number)
+				? await db
+						.select({ document: orchestrationVersions.document })
+						.from(orchestrationVersions)
+						.where(
+							and(
+								eq(orchestrationVersions.orchestrationId, id),
+								eq(orchestrationVersions.number, number),
+							),
+						)
+				: [];
+			if (source === undefined) return [header, ...cannot(["没有这个版本"])];
+			// 恢复把那个版本的文档原样追加成新版本（`restoreVersion`）：只核对叫 `__proto__` 的参数（`insertVersion`），不补坐标。
+			if (reservedParamIssues(source.document).length > 0) {
+				return [header, ...rejected("invalid_document")];
+			}
+			return [header, ...diffLines(versionDiff(scenario.baseline, source.document))];
 		}
 		case "PATCH /orchestrations/:id": {
 			const scenario = await scenarioHead(db, id);
-			if (scenario === undefined) return [];
-			const changed = presentKeys(body).map((key) => SCENARIO_SETTINGS[key] ?? key);
-			return [`改场景「${scenario.name}」的设置：${changed.join("、")}`];
+			if (scenario === undefined) return cannot(["场景不存在"]);
+			const changed = presentKeys(body).map((key) => SCENARIO_SETTINGS[key] ?? "其他设置");
+			return [
+				[text("改场景「"), member(scenario.name), text(`」的设置：${unique(changed).join("、")}`)],
+			];
 		}
 		case "POST /orchestrations/:id/unarchive": {
 			const scenario = await scenarioHead(db, id);
-			return scenario === undefined ? [] : [`取消归档场景「${scenario.name}」`];
+			if (scenario === undefined) return cannot(["场景不存在"]);
+			return [[text("取消归档场景「"), member(scenario.name), text("」")]];
 		}
 		case "POST /orchestrations/:id/presets": {
 			const scenario = await scenarioHead(db, id);
-			if (scenario === undefined) return [];
+			if (scenario === undefined) return cannot(["场景不存在"]);
 			return [
-				`在场景「${scenario.name}」新建运行预设「${text(field(body, "name"))}」`,
+				[
+					text("在场景「"),
+					member(scenario.name),
+					text("」新建运行预设「"),
+					member(stringField(body, "name")),
+					text("」"),
+				],
 				...presetParamLines(field(body, "params")),
 			];
 		}
 		case "PATCH /orchestrations/:id/presets/:presetId": {
-			const [preset] = await db
-				.select({ name: runPresets.name, scenario: orchestrations.name })
-				.from(runPresets)
-				.innerJoin(orchestrations, eq(orchestrations.id, runPresets.orchestrationId))
-				.where(and(eq(runPresets.id, params.presetId ?? ""), eq(runPresets.orchestrationId, id)));
-			if (preset === undefined) return [];
-			const changed = presentKeys(body).map((key) => PRESET_FIELDS[key] ?? key);
+			const preset = await presetOf(db, id, params.presetId ?? "");
+			if (preset === undefined) return cannot(["运行预设不存在"]);
+			const changed = presentKeys(body).map((key) => PRESET_FIELDS[key] ?? "其他");
 			return [
-				`改场景「${preset.scenario}」的运行预设「${preset.name}」：${changed.join("、")}`,
+				[
+					text("改场景「"),
+					member(preset.scenario),
+					text("」的运行预设「"),
+					member(preset.name),
+					text(`」：${unique(changed).join("、")}`),
+				],
 				...presetParamLines(field(body, "params")),
 			];
 		}
 		case "POST /orchestrations/:id/presets/:presetId/copy": {
-			const [preset] = await db
-				.select({ name: runPresets.name, scenario: orchestrations.name })
-				.from(runPresets)
-				.innerJoin(orchestrations, eq(orchestrations.id, runPresets.orchestrationId))
-				.where(and(eq(runPresets.id, params.presetId ?? ""), eq(runPresets.orchestrationId, id)));
-			if (preset === undefined) return [];
+			const preset = await presetOf(db, id, params.presetId ?? "");
+			if (preset === undefined) return cannot(["运行预设不存在"]);
 			return [
-				`复制场景「${preset.scenario}」的运行预设「${preset.name}」，新名称「${text(field(body, "name"))}」`,
+				[
+					text("复制场景「"),
+					member(preset.scenario),
+					text("」的运行预设「"),
+					member(preset.name),
+					text("」，新名称「"),
+					member(stringField(body, "name")),
+					text("」"),
+				],
 			];
 		}
 		case "POST /runs/:id/cancel": {
@@ -113,24 +193,26 @@ async function lines(db: Db, { route, params, body }: SummaryRequest): Promise<s
 				.innerJoin(orchestrations, eq(orchestrations.id, runs.orchestrationId))
 				.innerJoin(orchestrationVersions, eq(orchestrationVersions.id, runs.orchestrationVersionId))
 				.where(eq(runs.id, id));
-			return run === undefined ? [] : [`取消场景「${run.scenario}」第 ${run.version} 版的一次运行`];
+			if (run === undefined) return cannot(["运行不存在"]);
+			return [[text("取消场景「"), member(run.scenario), text(`」第 ${run.version} 版的一次运行`)]];
 		}
 		case "POST /orchestrations/:id/runs": {
 			const scenario = await scenarioHead(db, id);
-			if (scenario === undefined) return [];
-			const given = [
+			if (scenario === undefined) return cannot(["场景不存在"]);
+			const given = unique([
 				...presentKeys(field(body, "params")),
 				...presentKeys(field(body, "secret_refs")),
-			];
-			const preset = field(body, "preset");
+			]);
 			return [
-				`触发场景「${scenario.name}」的最新版本（第 ${scenario.head} 版）`,
-				...(typeof preset === "string" ? [`用运行预设 ${preset}`] : []),
-				...(given.length > 0 ? [`给了参数：${[...new Set(given)].join("、")}`] : []),
+				[text("触发场景「"), member(scenario.name), text(`」的最新版本（第 ${scenario.head} 版）`)],
+				...(typeof field(body, "preset") === "string" ? [[text("用一个运行预设")]] : []),
+				...(given.length > 0
+					? [[text("给了参数："), ...joinedItems(given.map((g) => [member(g)]))]]
+					: []),
 			];
 		}
 		default:
-			return [];
+			return null;
 	}
 }
 
@@ -147,10 +229,33 @@ const PRESET_FIELDS: Record<string, string> = {
 	params: "预设参数",
 };
 
-async function scenarioHead(
-	db: Db,
-	id: string,
-): Promise<{ name: string; head: number; document: DiffableDocument } | undefined> {
+/** 按现在的版本做不成的原因的种类（`prepareVersion`、`prepareEdits` 的拒绝）：固定文案，不带请求里的值。 */
+const REJECTED: Record<string, string> = {
+	not_found: "场景不存在",
+	conflict: "编辑起点不是最新版本",
+	invalid_operation: "编辑操作不合法",
+	invalid_document: "文档不合法",
+	secret_param_rejected: "secret 参数的写法不对",
+};
+
+function cannot(reasons: string[]): Line[] {
+	return [[text(`按现在的版本这个请求做不成：${reasons.join("；")}`)]];
+}
+
+function rejected(kind: string): Line[] {
+	return cannot([REJECTED[kind] ?? "检查没有通过"]);
+}
+
+function conflict(base: number | undefined, head: number): Line[] {
+	return cannot([
+		base === undefined
+			? `${REJECTED.conflict}（现在是第 ${head} 版）`
+			: `${REJECTED.conflict}（请求基于第 ${base} 版，现在是第 ${head} 版）`,
+	]);
+}
+
+/** 场景此刻的名字、最新版本号和文档；`baseline` 是差异的起点：还没有版本时是新建场景的初始文档（和保存、检查一样）。 */
+async function scenarioHead(db: Db, id: string) {
 	const [row] = await db
 		.select({
 			name: orchestrations.name,
@@ -167,89 +272,90 @@ async function scenarioHead(
 		)
 		.where(eq(orchestrations.id, id));
 	if (row === undefined) return undefined;
-	return { name: row.name, head: row.head, document: row.document ?? { nodes: [] } };
+	const document = row.document ?? undefined;
+	return { name: row.name, head: row.head, document, baseline: document ?? initialDocument() };
 }
 
-/** 两份文档的差异写成几行：只写哪里变了（节点、字段的路径、连线），不写前后的值。 */
-export function diffLines(before: DiffableDocument, after: DiffableDocument): string[] {
-	const diff: DocumentDiff = diffDocuments(before, after);
-	const out: string[] = [];
-	if (diff.settings.length > 0) {
-		out.push(`改场景的设置：${diff.settings.map((c) => c.path).join("、")}`);
-	}
-	for (const node of diff.nodes.added) out.push(`新增节点 ${nodeName(node)}`);
-	for (const node of diff.nodes.removed) out.push(`删除节点 ${nodeName(node)}`);
+async function presetOf(db: Db, scenario: string, preset: string) {
+	const [row] = await db
+		.select({ name: runPresets.name, scenario: orchestrations.name })
+		.from(runPresets)
+		.innerJoin(orchestrations, eq(orchestrations.id, runPresets.orchestrationId))
+		.where(and(eq(runPresets.id, preset), eq(runPresets.orchestrationId, scenario)));
+	return row;
+}
+
+/** 差异写成几行：只写哪里变了（节点、字段的路径、连线），每个字段是加上、去掉还是改；不写前后的值。 */
+export function diffLines(diff: DocumentDiffView): Line[] {
+	const out: Line[] = [];
+	if (diff.settings.length > 0) out.push([text("场景的设置："), ...changes(diff.settings)]);
+	for (const node of diff.nodes.added) out.push([text("新增节点 "), ...nodeName(node)]);
+	for (const node of diff.nodes.removed) out.push([text("删除节点 "), ...nodeName(node)]);
 	for (const node of diff.nodes.changed) {
-		out.push(`改节点 ${nodeName(node)}：${node.changes.map((c) => c.path).join("、")}`);
+		out.push([text("改节点 "), ...nodeName(node), text("："), ...changes(node.changes)]);
 	}
-	for (const edge of diff.edges.added) out.push(`新增连线 ${edge.from} → ${edge.to}`);
-	for (const edge of diff.edges.removed) out.push(`删除连线 ${edge.from} → ${edge.to}`);
-	// 新文档里没写位置的节点不算移动：保存时按布局补上，不是这次要改的。
-	const placed = new Set(
-		after.nodes.filter((n) => field(n, "position") !== undefined).map((n) => n.id),
-	);
-	const moved = diff.moved.filter((id) => placed.has(id));
-	if (moved.length > 0) out.push(`移动了 ${moved.length} 个节点的位置`);
+	for (const edge of diff.edges.added) {
+		out.push([text("新增连线 "), member(edge.from), text(" → "), member(edge.to)]);
+	}
+	for (const edge of diff.edges.removed) {
+		out.push([text("删除连线 "), member(edge.from), text(" → "), member(edge.to)]);
+	}
+	if (diff.moved.length > 0) out.push([text(`移动了 ${diff.moved.length} 个节点的位置`)]);
 	const notes = diff.annotations;
 	const noteCount = notes.added.length + notes.removed.length + notes.changed.length;
-	if (noteCount > 0) out.push(`改了 ${noteCount} 个注释框`);
-	if (out.length === 0) out.push("和现在的版本没有差别");
+	if (noteCount > 0) out.push([text(`改了 ${noteCount} 个注释框`)]);
+	if (out.length === 0) out.push([text("和现在的版本没有差别")]);
 	return out;
 }
 
-/**
- * 请求的编辑起点：写请求体里的 `base_version`（请求要基于哪一版）；和场景现在的最新版本不同时一并写出（批准时会因为版本冲突做不成）。
- * 差异总是对着现在的最新版本算。
- */
-function basedOn(body: unknown, head: number): string {
-	const base = field(body, "base_version");
-	if (typeof base !== "number" || !Number.isInteger(base)) return `现在是第 ${head} 版`;
-	return base === head ? `基于第 ${base} 版` : `基于第 ${base} 版，现在是第 ${head} 版`;
+/** 字段的变化：加上（之前没有）、去掉（之后没有）、改（两边都有，包括改成 null）；只写路径。 */
+function changes(
+	list: readonly { path: string; before?: unknown; after?: unknown }[],
+): SummarySegment[] {
+	return joinedItems(
+		list.map((change) => [
+			text(change.before === undefined ? "加上 " : change.after === undefined ? "去掉 " : "改 "),
+			member(change.path),
+		]),
+	);
 }
 
-function nodeName(node: { id: string; display_name?: string }): string {
-	return node.display_name === undefined ? node.id : `${node.id}（${node.display_name}）`;
+function nodeName(node: { id: string; display_name?: string }): SummarySegment[] {
+	return node.display_name === undefined
+		? [member(node.id)]
+		: [member(node.id), text("（"), member(node.display_name), text("）")];
 }
 
-/** 局部编辑的一个操作写成一行：改哪个节点的哪个字段、加删哪个节点和连线；不写值（输入、Agent 名都不写）。 */
-function editLine(operation: unknown): string {
-	const op = field(operation, "op");
-	switch (op) {
-		case "add_node": {
-			const node = `${text(field(operation, "package"))}:${text(field(operation, "node"))}`;
-			const id = field(operation, "id");
-			const after = field(operation, "after");
-			return `新增节点${typeof id === "string" ? ` ${id}` : ""}（${node}）${
-				typeof after === "string" ? `，接在 ${after} 后面` : ""
-			}`;
-		}
-		case "remove_node":
-			return `删除节点 ${text(field(operation, "node"))}`;
-		case "connect":
-			return `新增连线 ${text(field(operation, "from"))} → ${text(field(operation, "to"))}`;
-		case "disconnect":
-			return `删除连线 ${text(field(operation, "from"))} → ${text(field(operation, "to"))}`;
-		case "set":
-			return `改节点 ${text(field(operation, "node"))}：${text(field(operation, "field"))}`;
-		default:
-			return "一个不认识的编辑操作";
-	}
-}
-
-/** 预设参数的清单写成一行：只写参数名，引用密钥的标出来（密钥名不是值），值不写。 */
-function presetParamLines(params: unknown): string[] {
+/** 预设参数的清单：只写参数名，引用密钥的标出来（密钥名不是值），值不写。 */
+function presetParamLines(params: unknown): Line[] {
 	if (!Array.isArray(params)) return [];
-	const names = params.map((param) => {
-		const name = text(field(param, "name"));
-		return field(param, "secret_ref") === undefined ? name : `${name}（引用密钥）`;
-	});
-	return [`预设参数：${names.length > 0 ? names.join("、") : "（无）"}`];
+	if (params.length === 0) return [[text("预设参数：（无）")]];
+	return [
+		[
+			text("预设参数："),
+			...joinedItems(
+				params.map((param) => [
+					member(stringField(param, "name")),
+					...(field(param, "secret_ref") === undefined ? [] : [text("（引用密钥）")]),
+				]),
+			),
+		],
+	];
 }
 
-function cap(all: string[]): string[] {
+/** 几项（每项若干段）之间插入「、」。 */
+function joinedItems(items: SummarySegment[][]): SummarySegment[] {
+	return items.flatMap((item, index) => (index === 0 ? item : [text("、"), ...item]));
+}
+
+function cap(all: Line[]): Line[] {
 	if (all.length <= SUMMARY_MAX_LINES) return all;
 	const kept = all.slice(0, SUMMARY_MAX_LINES - 1);
-	return [...kept, `还有 ${all.length - kept.length} 处`];
+	return [...kept, [text(`还有 ${all.length - kept.length} 处`)]];
+}
+
+function unique<T>(values: T[]): T[] {
+	return [...new Set(values)];
 }
 
 function field(value: unknown, key: string): unknown {
@@ -258,19 +364,21 @@ function field(value: unknown, key: string): unknown {
 		: undefined;
 }
 
+function numberField(value: unknown, key: string): number | undefined {
+	const found = field(value, key);
+	return typeof found === "number" && Number.isInteger(found) ? found : undefined;
+}
+
+/** 名称这类字段：是字符串就照写（成员写的），不是就写「？」（不把对象、数组这类可能装着值的东西转成文字）。 */
+function stringField(value: unknown, key: string): string {
+	const found = field(value, key);
+	return typeof found === "string" ? found : "？";
+}
+
 /** 请求体里给了的键（值不是 undefined 的）。 */
 function presentKeys(value: unknown): string[] {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
 	return Object.entries(value)
 		.filter(([, v]) => v !== undefined)
 		.map(([k]) => k);
-}
-
-/** 名称、ID 这类字段：是字符串就照写，不是就写成「？」（不把对象、数组这类可能装着值的东西转成文字）。 */
-function text(value: unknown): string {
-	return typeof value === "string" ? value : "？";
-}
-
-function isDocument(value: unknown): value is DiffableDocument {
-	return Array.isArray(field(value, "nodes"));
 }
