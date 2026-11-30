@@ -81,8 +81,18 @@ jobs:
         run: pnpm lint:py
       - name: Typecheck
         run: pnpm typecheck:py
+      # JUnit 报告给最后的 budget job 算每个测试文件跑了多久（#961，只提示）；xunit1 才带 file。
       - name: Test
         run: pnpm test:py
+        env:
+          PYTEST_ADDOPTS: -o junit_family=xunit1 --junitxml=${{ runner.temp }}/junit/pytest.xml
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: junit-py
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
+          retention-days: 3
 
   # 版本号、生成代码、协议兼容性，以及 TypeScript 的 lint、类型检查与测试。
   # 控制面的测试含验收场景 S1–S3（apps/server/test/acceptance-s*.test.ts，真实控制面 + Agent + SDK），
@@ -198,15 +208,33 @@ jobs:
       - name: Install
         run: pnpm bootstrap
       # packages：除控制面以外的各包（`pnpm -r test` 去掉 @sfly/server）；server i/3：控制面的第 i 片。合起来就是 `pnpm test:ts`。
+      # 每个包另写一份 JUnit 报告（junit-results.xml），给最后的 budget job 算每个测试文件跑了多久（#961，只提示）。
       - name: Test
         env:
           PART: ${{ matrix.part }}
         run: |
+          reports=(--reporter=default --reporter=junit --outputFile.junit=junit-results.xml)
           if [[ $PART == packages ]]; then
-            pnpm -r --filter '!@sfly/server' test
+            pnpm -r --filter '!@sfly/server' test "${reports[@]}"
           else
-            pnpm --filter @sfly/server test --shard="${PART#server }"
+            pnpm --filter @sfly/server test --shard="${PART#server }" "${reports[@]}"
           fi
+      - name: Collect test reports
+        if: ${{ always() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/junit"
+          for report in apps/*/junit-results.xml packages/*/junit-results.xml; do
+            [[ -f $report ]] || continue
+            dir=${report%/junit-results.xml}
+            cp "$report" "$RUNNER_TEMP/junit/vitest@${dir//\//@}@${{ strategy.job-index }}.xml"
+          done
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: junit-ts-test-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
+          retention-days: 3
 
   # 发布用的单文件控制面和镜像（ADR 0010、0011）：用打包后的控制面提供的 install.sh 安装 Agent 并跑通一条链，
   # 上一个 Release 的 Agent 在它上面跑完任务后自更新，镜像能启动、通过健康检查并带着两个架构的 Agent；
@@ -463,3 +491,48 @@ jobs:
         run: |
           echo "e2e shards: $RESULT"
           [[ $RESULT == success ]]
+
+  # 时间预算（#961）：只提示，不挡合入，不在 check、e2e 的 needs 里，结果不影响这两个必过检查。
+  # 每个 job 的用时和整次的墙钟对照 .github/workflows/ci-budgets.json，超出的在运行摘要里标出来、打 warning；
+  # PR 新加的测试文件（vitest、pytest）跑了超过 30 秒的也标出来，要在 PR 正文写明原因（scripts/ci_budget.py）。
+  # e2e 的 spec 和 Rust 的测试不按文件看：一个 e2e spec 本来就是几十秒的页面流程，Rust 一个集成测试二进制起真实的进程。
+  budget:
+    name: CI 时间预算
+    if: ${{ always() }}
+    needs: [rust, py, ts, ts-test, package, e2e-shard, check, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: junit-*
+          path: ${{ runner.temp }}/junit
+      - name: Job times
+        continue-on-error: true # 只提示：读不了接口、报告时不让这个 job 变红
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: |
+          gh api "$RUN" >"$RUNNER_TEMP/run.json"
+          gh api "$RUN/jobs?per_page=100" >"$RUNNER_TEMP/jobs.json"
+          python3 scripts/ci_budget.py jobs --budgets .github/workflows/ci-budgets.json \
+            --jobs "$RUNNER_TEMP/jobs.json" --run "$RUNNER_TEMP/run.json" --self "CI 时间预算" >>"$GITHUB_STEP_SUMMARY"
+      - name: New slow test files
+        continue-on-error: true # 只提示：读不了接口、报告时不让这个 job 变红
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files?per_page=100" \
+            -q '.[] | select(.status == "added") | .filename' >"$RUNNER_TEMP/added.txt"
+          printf '%s' "$BODY" >"$RUNNER_TEMP/body.txt"
+          mkdir -p "$RUNNER_TEMP/junit"
+          python3 scripts/ci_budget.py files --junit "$RUNNER_TEMP/junit" --added "$RUNNER_TEMP/added.txt" \
+            --body "$RUNNER_TEMP/body.txt" >>"$GITHUB_STEP_SUMMARY"
