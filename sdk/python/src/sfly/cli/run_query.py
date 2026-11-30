@@ -48,6 +48,7 @@ from sfly.cli.run_view import (
     run_status_label,
     with_display_name,
 )
+from sfly.cli.safe_text import plain, plain_json
 from sfly.cli.scenario_lookup import find_scenario
 from sfly.cli.session import Session, command, common_options
 from sfly.schemas import load_schema
@@ -316,15 +317,17 @@ def render(view: Mapping[str, Any]) -> str:
     if view["ended_at"]:
         head += f"，耗时 {format_duration(view['duration_ms'])}"
     scenario = (
-        f"{view['scenario']}（{view['scenario_id']}）" if view["scenario"] else view["scenario_id"]
+        f"{plain(view['scenario'])}（{view['scenario_id']}）"
+        if view["scenario"]
+        else view["scenario_id"]
     )
     lines = [head, f"场景 {scenario}，场景版本 {view['scenario_version']}"]
     if view["preset"]:
-        lines.append(f"预设 {view['preset']['name']}")
+        lines.append(f"预设 {plain(view['preset']['name'])}")
     # 引用了项目密钥的入口参数（#503）：参数 ← 密钥名；旧控制面没有这个字段。
     refs = view.get("secret_refs") or {}
     if refs:
-        listed = "、".join(f"{param} ← {name}" for param, name in refs.items())
+        listed = "、".join(f"{plain(param)} ← {plain(name)}" for param, name in refs.items())
         lines.append(f"引用的项目密钥 {listed}")
     lines.append(
         f"触发 {actor_label(view['triggered_by'], view['triggered_via'])}，"
@@ -336,7 +339,8 @@ def render(view: Mapping[str, Any]) -> str:
             f"取消 {actor_label(cancel['requested_by'], cancel['requested_via'])}，"
             f"{cancel['requested_at']} 请求取消{forced_at}"
         )
-    params = dump_json(view["params"])
+    # 入口参数的值不加标记，字符串里的保留字符写成 JSON 的转义（#425）。
+    params = plain_json(view["params"])
     if view["params"]:
         if len(params) > _MAX_PARAMS_CHARS:
             params = params[:_MAX_PARAMS_CHARS] + "…"
@@ -346,14 +350,14 @@ def render(view: Mapping[str, Any]) -> str:
     waiting: list[tuple[str, str]] = []
     for chain in view["chains"]:
         state = run_status_label(chain["status"], cancelling=cancelling, forced=forced)
-        lines.extend(["", f"链 {chain['chain']}  {state}"])
+        lines.extend(["", f"链 {plain(chain['chain'])}  {state}"])
         if chain["nodes"]:
             rows = [
                 [
                     with_display_name(n["id"], n.get("display_name")),
                     node_status_label(n["status"]),
                     str(len(n["attempts"])),
-                    n["agent"] or "-",
+                    plain(n["agent"]) if n["agent"] else "-",
                     format_duration(_last_duration(n)),
                 ]
                 for n in chain["nodes"]
@@ -397,7 +401,8 @@ def _render_attention(label: str, node: Mapping[str, Any]) -> list[str]:
         began = attempt["started_at"] or attempt["queued_at"]
         lines.append(
             f"    #{attempt['attempt']} {node_status_label(attempt['status'])}  "
-            f"{attempt['agent'] or '-'}  {began}  {format_duration(attempt['duration_ms'])}"
+            f"{plain(attempt['agent']) if attempt['agent'] else '-'}  {began}  "
+            f"{format_duration(attempt['duration_ms'])}"
         )
         error = attempt["error"]
         if error:

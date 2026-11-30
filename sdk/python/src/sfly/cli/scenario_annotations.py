@@ -9,7 +9,7 @@ from typing import Any
 
 from sfly.cli.output import display_width
 from sfly.cli.run_view import name_with_id, subflow_label
-from sfly.cli.safe_text import untrusted
+from sfly.cli.safe_text import plain, untrusted
 
 _NOTE_LABEL = "备注："
 
@@ -43,13 +43,14 @@ def render_annotations(annotations: list[dict[str, Any]], document: dict[str, An
     node_names, subflow_names = _member_names(document)
     lines = ["", "注释框："]
     for annotation in annotations:
-        lines.append(f"  {annotation['title']}（{annotation['id']}）")
+        # 标题、ID、成员的名称不加标记，但和 CLI 生成的标记不能同形（`plain`，#425）。
+        lines.append(f"  {plain(annotation['title'])}（{plain(annotation['id'])}）")
         members = []
         if annotation["nodes"]:
-            names = (node_names.get(i, i) for i in annotation["nodes"])
+            names = (node_names.get(i, plain(i)) for i in annotation["nodes"])
             members.append("节点：" + "、".join(names))
         if annotation["subflows"]:
-            names = (subflow_names.get(i, i) for i in annotation["subflows"])
+            names = (plain(subflow_names.get(i, i)) for i in annotation["subflows"])
             members.append("子流程：" + "、".join(names))
         lines.append("    " + ("；".join(members) or "成员：无"))
         if "note" in annotation:

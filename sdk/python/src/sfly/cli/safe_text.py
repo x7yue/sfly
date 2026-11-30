@@ -44,8 +44,11 @@ __all__ = [
     "dump_json_safe",
     "json_text_safe",
     "misplaced_exceptions",
+    "plain",
+    "plain_json",
     "printable",
     "untrusted",
+    "untrusted_json",
 ]
 
 # 和 text-safety.ts 同一张表的码位范围：C0、DEL、C1，行分隔符和段分隔符，默认可忽略的码位
@@ -116,23 +119,72 @@ UNTRUSTED_CLOSE = "\u27e7"
 _MARKER = re.compile("[\u27e6\u27e7]")
 
 
+def _escape_markers(text: str) -> str:
+    return _MARKER.sub(lambda m: _hex_escape(m.group()), text)
+
+
+def plain(text: str) -> str:
+    """来自数据、但在文本输出里不加标记的文字（名称、ID、普通参数的值……）的写法（#425）：
+    在**自己的边界上**过 `printable`，再把 `⟦`、`⟧` 写成 `\\u27e6`、`\\u27e7`。名称可以不包，
+    但不能和 CLI 生成的标记同形：一个叫 `a⟧` 的场景名原样拼进标题，读的人（和 AI 助手）
+    分不出哪个 `⟧` 是真的结束。
+
+    只能用在一个字段上，不能用在拼好的整段输出上：整段里真的标记和数据里的分不开。"""
+    return _escape_markers(printable(text))
+
+
+def plain_json(value: object) -> str:
+    """来自数据、不加标记的 JSON 值（入口参数、预设参数的值）：精简 JSON（`dump_json_safe`），
+    字符串里的 `⟦`、`⟧` 写成 JSON 的转义 `\\u27e6`、`\\u27e7`（解析回来不变）。这两个字符在 JSON
+    的语法里不出现，只能在字符串里。"""
+    return _escape_markers(dump_json_safe(value))
+
+
 def untrusted(text: str, *, indent: str = "") -> str:
     """来自运行和场景、平台不能担保内容的文字（日志、节点输出、错误信息、动作的字段、说明和备注……）
     在文本输出里的唯一写法（#425）：`⟦内容⟧`。所有命令都经这个函数输出这类文字，标记只在这里生成。
 
     - 内容先在**自己的边界上**过 `printable`（转义序列、看不见的字符写成 `\\uXXXX`；位置不对的
       零宽连接符从内容自己的开头算，不受前面拼着的 `⟦` 影响）；
-    - 再把内容里的 `⟦`、`⟧` 写成 `\\u27e6`、`\\u27e7`：内容里出现结束标记的字面量，也不会让后面的
-      内容落到标记之外，标记以内再出现的 `⟧` 一定是真的结束；
+    - 再把内容里的 `⟦`、`⟧` 写成 `\\u27e6`、`\\u27e7`（`plain`）：内容里出现结束标记的字面量，
+      也不会让后面的内容落到标记之外，标记以内再出现的 `⟧` 一定是真的结束；
     - 内容有多行时，后面的行前面加上 `indent`（和周围的缩进对齐），行尾的空白去掉；标记包住整段，
       结束标记接在最后一行的末尾。
 
     `--json` 不经这里：JSON 的字段本身就是边界（`docs/guide/platform-cli.md`「输出约定」）。"""
-    body = _MARKER.sub(lambda m: _hex_escape(m.group()), printable(text))
+    body = plain(text)
     if "\n" in body:
         first, *rest = body.split("\n")
         body = "\n".join([first.rstrip(), *(f"{indent}{line}".rstrip() for line in rest)])
     return f"{UNTRUSTED_OPEN}{body}{UNTRUSTED_CLOSE}"
+
+
+def _indented_json(value: object, level: int) -> str:
+    pad = "  " * (level + 1)
+    if isinstance(value, str):
+        return _json_string(value)
+    if isinstance(value, dict):
+        if not value:
+            return "{}"
+        items = [
+            f"{pad}{_json_string(_json_key(k))}: {_indented_json(v, level + 1)}"
+            for k, v in value.items()
+        ]
+        return "{\n" + ",\n".join(items) + "\n" + "  " * level + "}"
+    if isinstance(value, (list, tuple)):
+        if not value:
+            return "[]"
+        items = [f"{pad}{_indented_json(v, level + 1)}" for v in value]
+        return "[\n" + ",\n".join(items) + "\n" + "  " * level + "]"
+    return json.dumps(value)
+
+
+def untrusted_json(value: object) -> str:
+    """一个别人写的 JSON 值（节点输出）写成缩进两格的 JSON 文本，给 `untrusted` 整块包住（#425）：
+    排版和 `json.dumps(indent=2, ensure_ascii=False)` 一样，但**每个字符串（键和值）在它自己的
+    边界上**处理：表里的字符和位置不对的零宽连接符写成 JSON 的转义（`_json_string`）。先整段
+    `json.dumps` 再处理的话，字符串开头的零宽连接符前面已经是引号，位置规则就判断不到了。"""
+    return _indented_json(value, 0)
 
 
 def _json_escaped(match: re.Match[str]) -> str:

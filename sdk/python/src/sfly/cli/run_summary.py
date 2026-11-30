@@ -37,7 +37,7 @@ from sfly.cli.run_view import (
     run_status_label,
     with_display_name,
 )
-from sfly.cli.safe_text import untrusted
+from sfly.cli.safe_text import plain, untrusted
 
 # 摘要里异常的原因。
 _LOG_LEVELS = "WARN / ERROR"
@@ -266,7 +266,7 @@ def render_summary(summary: Mapping[str, Any]) -> str:
     cancelled = summary["cancelled_by"]
     if cancelled:
         how = "强制取消" if cancelled["forced"] else "取消"
-        lines.append(f"由 {cancelled['nickname']} {how}（{cancelled['at']}）")
+        lines.append(f"由 {plain(cancelled['nickname'])} {how}（{cancelled['at']}）")
     if summary["duration_seconds"] is not None:
         lines.append(f"耗时：{format_duration(round(summary['duration_seconds'] * 1000))}")
     lines.append(f"链接：{summary['url']}")
@@ -372,7 +372,7 @@ def _render_failed(item: Mapping[str, Any]) -> list[str]:
         tries = f"，第 {item['attempt']} 次尝试"
     ref = NodeRef(item["chain"], item["node"], item["attempt"])
     node = with_display_name(ref.format(retried=item["attempts"] > 1), item.get("display_name"))
-    lines = [f"  {node}（{item['type']}{tries}）"]
+    lines = [f"  {node}（{plain(item['type'])}{tries}）"]
     error = item["error"]
     if error:
         # 「错误：」那一行是失败原因的一行（去掉异常的模块路径，第一行以冒号结尾时接上下一行，
@@ -427,9 +427,9 @@ def _render_attention(item: Mapping[str, Any]) -> list[str]:
     latest = item["latest"]
     value = ""
     if latest is not None:
-        unit = f" {item['unit']}" if item["unit"] else ""
+        unit = f" {plain(item['unit'])}" if item["unit"] else ""
         value = f"，最新值 {format_number(latest['value'])}{unit}"
-    lines = [f"  {item['position']}. {item['title']}  {node}{value}"]
+    lines = [f"  {item['position']}. {plain(item['title'])}  {node}{value}"]
     lines.append(f"     异常：{_anomaly_text(item['anomaly'], item)}")
     return lines
 

@@ -34,7 +34,7 @@ from sfly.cli.run_view import (
     format_log_line,
     resolve_run,
 )
-from sfly.cli.safe_text import printable
+from sfly.cli.safe_text import plain, printable
 from sfly.cli.session import Session, command, common_options
 
 DEFAULT_TAIL = 200
@@ -355,7 +355,7 @@ def _continue_hint(args: argparse.Namespace, direction: str, cursor: str) -> str
 def _truncated_note(index: RunIndex, tasks: Sequence[Mapping[str, Any]]) -> str | None:
     if not tasks:
         return None
-    labels = [index.ref_of(task).format(retried=True) for task in tasks]
+    labels = [plain(index.ref_of(task).format(retried=True)) for task in tasks]
     return f"这些任务的日志超过大小上限，被截断了：{', '.join(labels)}"
 
 
@@ -365,7 +365,7 @@ _FILE_PROBLEM_TEXT = {"missing": "文件不在了", "short": "文件比记录的
 def _file_problems_note(index: RunIndex, problems: Sequence[Mapping[str, Any]], total: int) -> str:
     """日志文件不在了、变短了的任务（#721）：哪几个、各是什么情况，和可能的来路。"""
     labels = [
-        index.ref_of(p).format(retried=True)
+        plain(index.ref_of(p).format(retried=True))
         + f"（{_FILE_PROBLEM_TEXT.get(p['problem'], p['problem'])}）"
         for p in problems
     ]

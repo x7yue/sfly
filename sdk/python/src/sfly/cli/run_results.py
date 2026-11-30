@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -27,7 +26,7 @@ from sfly.cli.run_view import (
     resolve_run,
     with_display_name,
 )
-from sfly.cli.safe_text import untrusted
+from sfly.cli.safe_text import untrusted, untrusted_json
 from sfly.cli.session import Session, command, common_options
 
 # 文本里每个节点的输出最多写多少个字符（`--json` 给完整的输出）。
@@ -173,7 +172,8 @@ def render_outputs(
     for row in rows:
         ref = NodeRef(row["chain"], row["node"], row["attempt"])
         head = with_display_name(ref.format(retried=row["attempts"] > 1), row.get("display_name"))
-        body = json.dumps(row["outputs"], ensure_ascii=False, indent=2)
+        # 每个键和字符串在自己的边界上处理（位置不对的零宽连接符这类），整块再在一对标记以内。
+        body = untrusted_json(row["outputs"])
         lines = [f"{head}  {node_status_label(row['status'])}"]
         more = None
         if len(body) > MAX_OUTPUT_CHARS:
