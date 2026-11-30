@@ -124,6 +124,8 @@ export function registerAgentRoutes(
 				referencing_orchestrations: references.get(agent.name) ?? 0,
 			})),
 			control_plane_version: hub.version,
+			min_agent_version: hub.minAgentVersion,
+			rejected_agents: hub.belowMinimum(project),
 		};
 	});
 }

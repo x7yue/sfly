@@ -889,15 +889,12 @@ describe("指标的控制面时间与 Agent 时间（#174，ADR 0018）", () => 
 	const MONO = 50_000;
 	const DAY_S = 86_400;
 
-	/**
-	 * 连接一台 Agent 时间与控制面相差 offsetS 秒的新版本 Agent（连接时单调时钟读数为 {@link MONO}）；
-	 * `clock: false` 时是不带时钟读数的旧版本 Agent。
-	 */
-	const connect = async (offsetS = 0, options: { clock?: boolean } = {}) => {
+	/** 连接一台 Agent 时间与控制面相差 offsetS 秒的 Agent（连接时单调时钟读数为 {@link MONO}）。 */
+	const connect = async (offsetS = 0) => {
 		const agentTime = cp.clock.now().getTime() + offsetS * 1000;
 		const agent = await FakeAgent.connect(cp.grpcUrl, {
 			name: "agent-a",
-			...(options.clock === false ? {} : agentClock(agentTime, MONO)),
+			...agentClock(agentTime, MONO),
 		});
 		agents.push(agent);
 		return agent;
@@ -1107,110 +1104,14 @@ describe("指标的控制面时间与 Agent 时间（#174，ADR 0018）", () => 
 		expect(await tpsBuckets(runId)).toEqual([[iso(1), iso(1), 2]]);
 	});
 
-	describe("旧版本 Agent（不带单调时钟读数）", () => {
-		it("控制面时间取收到的时刻；Agent 时间快 613 天也照常接收", async () => {
-			const fast = 613 * DAY_S;
-			const agent = await connect(0, { clock: false });
-			const { runId, task } = await start(agent);
-			clock().advance(5000);
-			agent.metrics(task, [point(at(100) + fast, 1)]);
-			await agent.sync();
-			clock().advance(1000);
-			agent.metrics(task, [point(at(101) + fast, 2)]);
-			await agent.sync();
-			// Agent 时间倒退之后的点也按收到的时刻接着排。
-			clock().advance(1000);
-			agent.metrics(task, [point(at(50), 3)]);
-			await agent.succeed(task);
+	it("没带读数（0）的点控制面时间取收到的时刻", async () => {
+		const agent = await connect();
+		const { runId, task } = await start(agent);
+		clock().advance(3000);
+		agent.metrics(task, [point(at(500), 1, 0)]);
+		await agent.succeed(task);
 
-			expect(await tpsBuckets(runId)).toEqual([
-				[iso(5), isoS(at(100) + fast), 1],
-				[iso(6), isoS(at(101) + fast), 2],
-				[iso(7), iso(50), 3],
-			]);
-		});
-
-		it("一批里有同一序列的多个点（断线后补发）：最新的点取收到的时刻，其余的按 Agent 时间的间隔往前排", async () => {
-			const agent = await connect(0, { clock: false });
-			const { runId, task } = await start(agent);
-			clock().advance(60_000);
-			agent.metrics(task, [point(at(1000), 1), point(at(1010), 2), point(at(1020), 3)]);
-			await agent.succeed(task);
-
-			expect(await tpsBuckets(runId)).toEqual([
-				[iso(40), iso(1000), 1],
-				[iso(50), iso(1010), 2],
-				[iso(60), iso(1020), 3],
-			]);
-		});
-
-		it("同一秒收到的几批按到达顺序逐秒排开：没有读数的点无从判断重复，Agent 时间往回跳也不丢", async () => {
-			const agent = await connect(0, { clock: false });
-			const { runId, task } = await start(agent);
-			agent.metrics(task, [point(at(1000), 1)]);
-			agent.metrics(task, [point(at(1001), 2)]);
-			// Agent 时间往回拨了：比序列最后一个点早，收到的时刻也不更晚。
-			agent.metrics(task, [point(at(500), 3)]);
-			await agent.succeed(task);
-
-			expect(await tpsBuckets(runId)).toEqual([
-				[iso(0), iso(1000), 1],
-				[iso(1), iso(1001), 2],
-				[iso(2), iso(500), 3],
-			]);
-		});
-
-		it("补发的一批中途 Agent 时间往前跳 613 天：间隔不可信，按到达顺序逐秒排开，跳变前的点不丢", async () => {
-			const fast = 613 * DAY_S;
-			const agent = await connect(0, { clock: false });
-			const { runId, task } = await start(agent);
-			clock().advance(60_000);
-			agent.metrics(task, [
-				point(at(1000), 1),
-				point(at(1001), 2),
-				point(at(1002) + fast, 3),
-				point(at(1003) + fast, 4),
-			]);
-			await agent.succeed(task);
-
-			expect(await tpsBuckets(runId)).toEqual([
-				[iso(57), iso(1000), 1],
-				[iso(58), iso(1001), 2],
-				[iso(59), isoS(at(1002) + fast), 3],
-				[iso(60), isoS(at(1003) + fast), 4],
-			]);
-		});
-
-		it("补发的一批中途 Agent 时间往回跳：跳变后的点不当作重复，顺序不变", async () => {
-			const agent = await connect(0, { clock: false });
-			const { runId, task } = await start(agent);
-			clock().advance(60_000);
-			agent.metrics(task, [
-				point(at(1000), 1),
-				point(at(1001), 2),
-				point(at(1002) - 3600, 3),
-				point(at(1003) - 3600, 4),
-			]);
-			await agent.succeed(task);
-
-			expect(await tpsBuckets(runId)).toEqual([
-				[iso(57), iso(1000), 1],
-				[iso(58), iso(1001), 2],
-				[iso(59), isoS(at(1002) - 3600), 3],
-				[iso(60), isoS(at(1003) - 3600), 4],
-			]);
-			expect(await tpsSummary(runId)).toMatchObject({ points: 4, last: 4 });
-		});
-
-		it("新版本 Agent 的连接上不带读数的点同样取收到的时刻", async () => {
-			const agent = await connect();
-			const { runId, task } = await start(agent);
-			clock().advance(3000);
-			agent.metrics(task, [point(at(500), 1)]);
-			await agent.succeed(task);
-
-			expect(await tpsBuckets(runId)).toEqual([[iso(3), iso(500), 1]]);
-		});
+		expect(await tpsBuckets(runId)).toEqual([[iso(3), iso(500), 1]]);
 	});
 
 	it("序列查询的时间范围按控制面时间筛选", async () => {

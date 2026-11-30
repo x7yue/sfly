@@ -234,22 +234,21 @@ export type Hello = Message<"sfly.agent.v1.Hello"> & {
   /**
    * 发送这条消息时 Agent 的单调时钟读数（毫秒）：不受系统时间修改影响，同一次开机内连续。
    * 控制面用收到 Hello 的控制面时间和它建立这次连接的固定对应关系（控制面时间 = 单调时钟读数 + 常量），
-   * 并据 agent_time_unix_ms 计算时钟偏差。0 表示没有上报（旧版本 Agent）：不建立对应关系，时钟偏差未知。
+   * 并据 agent_time_unix_ms 计算时钟偏差。必须大于 0：控制面拒绝没带读数的 Hello（最低支持的 Agent 版本起都带，#436）。
    *
    * @generated from field: int64 monotonic_ms = 11;
    */
   monotonicMs: bigint;
 
   /**
-   * 这台 Agent 支持的 Agent 能力及各自的版本（ADR 0019）。旧版本 Agent 不带：控制面按没有任何能力处理。
+   * 这台 Agent 支持的 Agent 能力及各自的版本（ADR 0019）。
    *
    * @generated from field: repeated sfly.agent.v1.Capability capabilities = 12;
    */
   capabilities: Capability[];
 
   /**
-   * 供其它 Agent 连接的端口与显式配置的对外地址（ADR 0019，服务见 peer.proto）。
-   * 旧版本 Agent 不带：它不监听端口，能力不能被其它 Agent 调用。
+   * 供其它 Agent 连接的端口与显式配置的对外地址（ADR 0019，服务见 peer.proto）；监听不了时 listen_error 写原因。
    *
    * @generated from field: sfly.agent.v1.PeerEndpoint peer = 13;
    */
@@ -377,7 +376,7 @@ export type Heartbeat = Message<"sfly.agent.v1.Heartbeat"> & {
   runningTasks: RunningTask[];
 
   /**
-   * Agent 的更新状态（ADR 0014）；不带这个字段的心跳（旧版本 Agent）不改变控制面保存的状态。
+   * Agent 的更新状态（ADR 0014）；不带这个字段的心跳不改变控制面保存的状态。
    *
    * @generated from field: sfly.agent.v1.AgentUpdate update = 2;
    */
@@ -385,7 +384,7 @@ export type Heartbeat = Message<"sfly.agent.v1.Heartbeat"> & {
 
   /**
    * 发送这条消息时的 Agent 时间（Unix 毫秒）与单调时钟读数（毫秒），含义同 Hello 的同名字段：
-   * 控制面据此更新时钟偏差。monotonic_ms 为 0 的心跳（旧版本 Agent）不改变控制面保存的时钟偏差。
+   * 控制面据此更新时钟偏差。monotonic_ms 为 0（没带读数）的心跳不改变控制面保存的时钟偏差。
    *
    * @generated from field: int64 agent_time_unix_ms = 3;
    */
@@ -458,7 +457,7 @@ export type TaskStarted = Message<"sfly.agent.v1.TaskStarted"> & {
   /**
    * 执行器启动时的 Agent 时间（Unix 毫秒）与单调时钟读数（毫秒），含义同 Hello 的同名字段（ADR 0018）：
    * 控制面据此记下任务开始时的时钟偏差；任务的开始时间仍按收到这条消息的时刻记。
-   * monotonic_ms 为 0（旧版本 Agent）时不记偏差。
+   * monotonic_ms 为 0（没带读数）时不记偏差。
    *
    * @generated from field: int64 agent_time_unix_ms = 3;
    */
@@ -878,7 +877,7 @@ export type ReferencedAgent = Message<"sfly.agent.v1.ReferencedAgent"> & {
   address: string;
 
   /**
-   * 它监听的端口；0 表示不知道（旧版本 Agent 不监听端口）。
+   * 它监听的端口；0 表示不知道（控制面没有这台的端口：它最近一次连接的版本低于最低支持版本，#436）。
    *
    * @generated from field: uint32 port = 3;
    */
@@ -1088,7 +1087,7 @@ export type LogLine = Message<"sfly.agent.v1.LogLine"> & {
   /**
    * Agent 读到这一行（标准输出 / 标准错误的一次读取、事件管道的一次读取）时的单调时钟读数（毫秒），含义同
    * Hello.monotonic_ms。控制面按这次连接的对应关系把它折算成这一行的控制面时间（ADR 0018）；time_unix_ms
-   * 仍是 Agent 时间。0 表示没有上报（旧版本 Agent）：控制面时间取收到这一批的时刻。
+   * 仍是 Agent 时间。0 表示没带读数：控制面时间取收到这一批的时刻。
    *
    * @generated from field: int64 monotonic_ms = 6;
    */
@@ -1162,7 +1161,7 @@ export type Progress = Message<"sfly.agent.v1.Progress"> & {
 
   /**
    * Agent 从事件管道读到这次进度时的单调时钟读数（毫秒），含义同 LogLine.monotonic_ms：控制面据此折算出
-   * 这次进度的控制面时间。0 表示没有上报（旧版本 Agent）：控制面时间取收到的时刻。
+   * 这次进度的控制面时间。0 表示没带读数：控制面时间取收到的时刻。
    *
    * @generated from field: int64 monotonic_ms = 7;
    */
@@ -1266,7 +1265,7 @@ export type MetricPoint = Message<"sfly.agent.v1.MetricPoint"> & {
   /**
    * 这一秒的起点的单调时钟读数（毫秒，整秒）：Agent 从事件管道读到上报时打点，按「任务 × 序列 × 单调时钟秒」合并。
    * 控制面按连接时建立的对应关系把它折算成控制面时间，序列内的顺序、去重、分区和保留期都按折算后的时间。
-   * 0 表示没有上报（旧版本 Agent）：控制面时间取收到这一批的时刻。
+   * 0 表示没带读数：控制面时间取收到这一批的时刻。
    *
    * @generated from field: int64 monotonic_ms = 7;
    */
@@ -1625,7 +1624,7 @@ export type TaskResult = Message<"sfly.agent.v1.TaskResult"> & {
   /**
    * 任务结束（得到结果）时的 Agent 时间（Unix 毫秒）与单调时钟读数（毫秒），含义同 Hello 的同名字段（ADR 0018）：
    * 控制面据此记下任务结束时的时钟偏差；任务的结束时间仍按收到这条消息的时刻记。
-   * 结果在断线期间排队、重连后重发时，这两个值仍是结束那一刻的。monotonic_ms 为 0（旧版本 Agent）时不记偏差。
+   * 结果在断线期间排队、重连后重发时，这两个值仍是结束那一刻的。monotonic_ms 为 0（没带读数）时不记偏差。
    *
    * @generated from field: int64 agent_time_unix_ms = 6;
    */

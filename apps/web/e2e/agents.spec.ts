@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { MIN_AGENT_VERSION } from "../../server/src/agents/min-agent-version.js";
 import {
 	AgentUpdateState,
 	type AssignedTask,
@@ -102,6 +103,28 @@ test("机架头部：状态、名称、版本、系统、对外地址、最后�
 	await expect(rack(page, "agent-gone").getByRole("heading", { name: "槽位" })).toHaveCount(0);
 	await expect(rack(page, "agent-gone")).not.toContainText("占用");
 	await expect(rack(page, "agent-gone")).not.toContainText("空闲");
+});
+
+test("版本低于最低支持版本的 Agent 连接被拒绝：页顶列出它的名字、版本和手动升级的下一步，升级之后不再列出", async ({
+	page,
+	connectAgent,
+}) => {
+	await connectAgent({ name: "agent-a" });
+	await expect(connectAgent({ name: "old-box", agentVersion: "0.3.9" })).rejects.toThrow(
+		/低于控制面支持的最低版本/,
+	);
+	await page.goto("/agents");
+	const banner = page.getByRole("region", { name: "1 台 Agent 版本太旧，连接被拒绝" });
+	await expect(banner).toContainText(`old-box：版本 0.3.9 低于最低支持的 ${MIN_AGENT_VERSION}`);
+	await expect(banner).toContainText("手动升级：重新运行安装命令，名称和凭据不变");
+	await expect(banner.getByRole("link", { name: "安装 Agent" })).toBeVisible();
+	// 被拒的那台没有登记，不在下面的机架里。
+	await expect(rack(page, "old-box")).toHaveCount(0);
+	await expect(rack(page, "agent-a")).toBeVisible();
+
+	await connectAgent({ name: "old-box", agentVersion: "1.2.3" });
+	await expect(banner).toHaveCount(0);
+	await expect(rack(page, "old-box")).toBeVisible();
 });
 
 test("槽位格：占用的格子写节点、场景、运行编号、所在链、尝试号、节点类型和已执行时长；空闲的槽位合并成一行矮条，没有槽位编号", async ({

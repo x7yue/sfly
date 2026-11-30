@@ -83,7 +83,10 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 			[run, scenario.id, version, project, AT],
 		);
 		const agent = `agent-${tag}`;
-		await hub.attach(project, agent, AGENT_INFO, new AsyncQueue());
+		await hub.attach(project, agent, AGENT_INFO, new AsyncQueue(), {
+			agentTimeMs: clock.now().getTime(),
+			monotonicMs: 1,
+		});
 		const pkg = `pkg-${tag}`;
 		await packages.publish(
 			project,
@@ -320,12 +323,18 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 	});
 
 	it("名字已经登记在一个项目里：别的项目的连接登记成那个项目里的另一台（#502），本项目的登记不变；本项目的重连只更新信息", async () => {
-		const theirs = await hub.attach(OTHER, "agent-a", AGENT_INFO, new AsyncQueue());
+		const theirs = await hub.attach(OTHER, "agent-a", AGENT_INFO, new AsyncQueue(), {
+			agentTimeMs: clock.now().getTime(),
+			monotonicMs: 1,
+		});
 		const { rows } = await database.pool.query<{ project_id: string }>(
 			"select project_id from agents where name = 'agent-a' order by project_id",
 		);
 		expect(rows.map((r) => r.project_id).sort()).toEqual([DEFAULT_PROJECT, OTHER].sort());
-		const mine = await hub.attach(DEFAULT_PROJECT, "agent-a", AGENT_INFO, new AsyncQueue());
+		const mine = await hub.attach(DEFAULT_PROJECT, "agent-a", AGENT_INFO, new AsyncQueue(), {
+			agentTimeMs: clock.now().getTime(),
+			monotonicMs: 1,
+		});
 		expect([theirs.closed, mine.closed]).toEqual([false, false]);
 	});
 });

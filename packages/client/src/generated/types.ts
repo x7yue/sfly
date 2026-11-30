@@ -201,10 +201,10 @@ export interface AgentEndpointView {
 	address: string;
 	/** configured：安装时显式配置的；connection：控制面看到的连接来源地址。 */
 	address_source: "configured" | "connection";
-	/** 监听的端口；不监听端口的旧版本 Agent 为 null。 */
+	/** 监听的端口；没有上报过的为 null：最近一次连接的版本低于最低支持版本（#436），升级后重新连接才有。 */
 	port: number | null;
 	/**
-	 * 这台 Agent 的能力不能被其它 Agent 调用的原因（例如端口被占用、旧版本 Agent 不监听端口）；可以调用时为 null。
+	 * 这台 Agent 的能力不能被其它 Agent 调用的原因（例如端口被占用、没有上报过端口）；可以调用时为 null。
 	 * 不影响它执行任务。
 	 */
 	unavailable_reason: string | null;
@@ -256,16 +256,16 @@ export interface AgentView {
 	 * 它手上的任务照常跑完。按最近一次连接上报的版本判断。
 	 */
 	version_mismatch: boolean;
-	/** 最近一次 Heartbeat 上报的更新状态；本次连接还没上报过（或旧版本 Agent 不上报）时为 none。 */
+	/** 最近一次 Heartbeat 上报的更新状态；本次连接还没上报过时为 none。 */
 	update: AgentUpdateView;
 	/**
 	 * 最近一次 Hello 或 Heartbeat 测得的时钟偏差（ADR 0018）；离线时是断开前最后一次测得的。
-	 * 未知时为 null：本次（或最近一次）连接的 Agent 是不上报时间的旧版本。
+	 * 没有时为 null：最近一次连接的版本低于最低支持版本（#436），升级后重新连接才有。
 	 */
 	clock_offset: ClockOffsetView | null;
 	/** 有多少个场景引用这个 Agent（最新版本里的默认 Agent 或节点另选的 Agent）。 */
 	referencing_orchestrations: number;
-	/** 支持的 Agent 能力及版本，按上报的顺序；不上报能力的旧版本 Agent 为空。 */
+	/** 支持的 Agent 能力及版本，按上报的顺序；最近一次连接的版本低于最低支持版本（#436）的为空。 */
 	capabilities: CapabilityView[];
 	endpoint: AgentEndpointView;
 	/**
@@ -2381,6 +2381,22 @@ export interface ReferencedAgent {
 	/** 场景的默认 Agent。 */
 	default: boolean;
 	status: "online" | "offline" | "unknown";
+}
+
+/**
+ * 版本低于控制面最低支持版本、握手被拒绝的 Agent（#436）：最近一次被拒的那次连接。只记在控制面内存里（重启后它下一次重连时再记上），
+ * 这台 Agent 之后连接成功（升级了）就不再列出。没有登记过的 Agent（第一次连接就被拒）也在这里。
+ */
+export interface RejectedAgentView {
+	name: string;
+	/** 它上报的版本。 */
+	agent_version: string;
+	/** 控制面最低支持的 Agent 版本（上一个 Release）。 */
+	min_version: string;
+	/** 最近一次被拒的控制面时间。 */
+	rejected_at: Timestamp;
+	/** 拒绝的原因和下一步（手动升级），和回给 Agent 的报错是同一段话。 */
+	message: string;
 }
 
 /** 删一个节点，连同它的连线；它恰好一进一出时前后接上（和画布上删除一样），注释框里的成员一起去掉。入口节点不能删。 */

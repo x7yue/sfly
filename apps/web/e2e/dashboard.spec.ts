@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { MIN_AGENT_VERSION } from "../../server/src/agents/min-agent-version.js";
 import { actAs } from "../../server/test/support/credentials.js";
 import type { FakeAgent } from "../../server/test/support/fake-agent.js";
 import { setAgentDisabled } from "./agent-admin-support";
@@ -760,7 +761,7 @@ test("Agent 列：准备环境中、版本不一致的 Agent 接不了新任务�
 	const agent = await connectAgent({ name: "agent-a", slots: 2 });
 	await runOnce(controlPlane, agent);
 	await connectAgent({ name: "agent-prep", slots: 2 }, { preparing: true });
-	await connectAgent({ name: "agent-old", slots: 2, agentVersion: "0.0.1" });
+	await connectAgent({ name: "agent-old", slots: 2, agentVersion: MIN_AGENT_VERSION });
 	await page.goto("/");
 	const agents = region(page, "Agent");
 	await expect(agents.getByRole("region", { name: "agent-a" })).toContainText("2 个槽位空闲");

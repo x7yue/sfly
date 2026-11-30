@@ -33,6 +33,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 				],
 			},
 			"agents/UpdateNowButton.tsx": { wrapped: ["agent.name", "agent.name"] },
+			"agents/RejectedAgents.tsx": { wrapped: ["agent.name", "agent.agent_version"] },
 			"agents/AgentAdminActions.tsx": {
 				wrapped: ["agent.name", "agent.name", "agent.name", "agent.name"],
 			},
