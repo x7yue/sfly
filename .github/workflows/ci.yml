@@ -314,8 +314,14 @@ jobs:
           ./aeval.sh up --server-image sfly-server:smoke --assistant --assistant-image sfly-assistant:smoke --egress --firewall-image sfly-workbench:smoke
           ./aeval.sh ci --results "$RUNNER_TEMP/aeval-record" --task cross
           ./aeval.sh down
+      # 镜像站的文件由容器里的 root 写成，runner 读不了：存缓存时 tar 以 exit 2 失败，之前一次也没存进去，每次都重录（#961）。
+      # 存之前把属主改回 runner。
+      # 临时：这个分支的 PR 也写，用来在合入之前证明第二次运行命中；合入前去掉 head_ref 这一项。
+      - name: Make the mirror cache readable
+        if: ${{ steps.aeval-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || github.head_ref == 'impl/961-mirror-cache') }}
+        run: sudo chown -R "$(id -u):$(id -g)" ~/.local/share/sfly/evals/mirror-cache
       - uses: actions/cache/save@v6
-        if: ${{ steps.aeval-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
+        if: ${{ steps.aeval-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || github.head_ref == 'impl/961-mirror-cache') }}
         with:
           path: ~/.local/share/sfly/evals/mirror-cache
           key: ${{ steps.aeval-cache.outputs.cache-primary-key }}
