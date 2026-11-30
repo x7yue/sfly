@@ -9975,6 +9975,12 @@
                   "reason": {
                     "type": "string"
                   },
+                  "summary": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -10048,6 +10054,7 @@
                   "method",
                   "path",
                   "reason",
+                  "summary",
                   "status",
                   "requested_by",
                   "created_at",
@@ -12426,6 +12433,12 @@
                   "reason": {
                     "type": "string"
                   },
+                  "summary": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -12499,6 +12512,7 @@
                   "method",
                   "path",
                   "reason",
+                  "summary",
                   "status",
                   "requested_by",
                   "created_at",
@@ -14453,6 +14467,12 @@
                   "reason": {
                     "type": "string"
                   },
+                  "summary": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -14526,6 +14546,7 @@
                   "method",
                   "path",
                   "reason",
+                  "summary",
                   "status",
                   "requested_by",
                   "created_at",
@@ -15261,6 +15282,12 @@
                   "reason": {
                     "type": "string"
                   },
+                  "summary": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -15334,6 +15361,7 @@
                   "method",
                   "path",
                   "reason",
+                  "summary",
                   "status",
                   "requested_by",
                   "created_at",
@@ -16294,6 +16322,12 @@
                   "reason": {
                     "type": "string"
                   },
+                  "summary": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -16367,6 +16401,7 @@
                   "method",
                   "path",
                   "reason",
+                  "summary",
                   "status",
                   "requested_by",
                   "created_at",
@@ -17578,6 +17613,12 @@
                 "reason": {
                   "type": "string"
                 },
+                "summary": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "status": {
                   "type": "string",
                   "enum": [
@@ -17651,6 +17692,7 @@
                 "method",
                 "path",
                 "reason",
+                "summary",
                 "status",
                 "requested_by",
                 "created_at",
@@ -17750,6 +17792,12 @@
                 "reason": {
                   "type": "string"
                 },
+                "summary": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "status": {
                   "type": "string",
                   "enum": [
@@ -17823,6 +17871,7 @@
                 "method",
                 "path",
                 "reason",
+                "summary",
                 "status",
                 "requested_by",
                 "created_at",
@@ -17910,6 +17959,13 @@
             "type": "string",
             "description": "为什么越权（访问检查或触发准入当时的说法）。"
           },
+          "summary": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "这个请求要做什么（#496）：控制面存操作时按接口算好的几行，例如改了哪些节点的哪些字段、预设的名称和参数名。不含参数、输入的值，\n不含 secret：批准人据此分开两条同一类的操作，请求体本身不返回。算不出时为空。"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -17987,6 +18043,7 @@
           "method",
           "path",
           "reason",
+          "summary",
           "status",
           "requested_by",
           "created_at",
@@ -18069,6 +18126,12 @@
               "reason": {
                 "type": "string"
               },
+              "summary": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "status": {
                 "type": "string",
                 "enum": [
@@ -18142,6 +18205,7 @@
               "method",
               "path",
               "reason",
+              "summary",
               "status",
               "requested_by",
               "created_at",
@@ -18238,6 +18302,12 @@
               "reason": {
                 "type": "string"
               },
+              "summary": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "status": {
                 "type": "string",
                 "enum": [
@@ -18311,6 +18381,7 @@
               "method",
               "path",
               "reason",
+              "summary",
               "status",
               "requested_by",
               "created_at",
@@ -18711,6 +18782,12 @@
                   "reason": {
                     "type": "string"
                   },
+                  "summary": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -18784,6 +18861,7 @@
                   "method",
                   "path",
                   "reason",
+                  "summary",
                   "status",
                   "requested_by",
                   "created_at",
@@ -19046,6 +19124,12 @@
                   "reason": {
                     "type": "string"
                   },
+                  "summary": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -19119,6 +19203,7 @@
                   "method",
                   "path",
                   "reason",
+                  "summary",
                   "status",
                   "requested_by",
                   "created_at",
@@ -19359,6 +19444,12 @@
                   "reason": {
                     "type": "string"
                   },
+                  "summary": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -19432,6 +19523,7 @@
                   "method",
                   "path",
                   "reason",
+                  "summary",
                   "status",
                   "requested_by",
                   "created_at",

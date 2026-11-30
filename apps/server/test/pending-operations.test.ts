@@ -625,6 +625,130 @@ describe("待批准的操作（#496）", () => {
 		}
 	});
 
+	describe("请求的摘要：批准人分得开两条同一类的操作，看不到值", () => {
+		/** 一条操作视图的全文：断言值不在里面（列表、单条都查）。 */
+		const everywhere = async (
+			sessionId: string,
+			operationId: string,
+			token: Record<string, string>,
+		) =>
+			[
+				await (await send("GET", `/sessions/${sessionId}/operations/${operationId}`, token)).text(),
+				await (await send("GET", `/sessions/${sessionId}/operations`, token)).text(),
+				await (
+					await send("GET", "/projects/default/pending-operations", bearer(approverToken))
+				).text(),
+			].join("\n");
+
+		it("同一个场景的两次保存：一条改了入口参数的默认值，一条加了节点，摘要不同，都不含提交的值", async () => {
+			const { sessionId, token } = await sessionWithToken();
+			const id = await scenarioIn();
+			const first = await submitSave(token, id, 1, "值-甲-4f9a");
+			const withNode = document("a");
+			withNode.nodes.push({
+				id: "z",
+				kind: "package",
+				package: "stub",
+				node: "echo",
+				inputs: { v: "值-乙-7c2e" },
+			});
+			withNode.edges.push({ from: "a", to: "z", kind: "chain" });
+			const second = (
+				await json<PendingOperationAccepted>(
+					await send("POST", `/orchestrations/${id}/versions`, token, {
+						document: withNode,
+						base_version: 1,
+					}),
+					202,
+				)
+			).pending_operation;
+			expect(first.summary).toEqual([
+				"保存场景「巡检」的新版本（基于第 1 版）",
+				"改节点 entry：params.host.default",
+			]);
+			expect(second.summary).toEqual([
+				"保存场景「巡检」的新版本（基于第 1 版）",
+				"新增节点 z",
+				"新增连线 a → z",
+			]);
+			const text = await everywhere(sessionId, first.id, token);
+			expect(text).toContain("params.host.default");
+			expect(text).not.toContain("值-甲-4f9a");
+			expect(text).not.toContain("值-乙-7c2e");
+			// 编辑起点写请求里的 base_version；不是最新版本时一并写出现在是第几版。
+			const stale = await submitSave(token, id, 0, "值-己");
+			expect(stale.summary[0]).toBe("保存场景「巡检」的新版本（基于第 0 版，现在是第 1 版）");
+		});
+
+		it("局部编辑、改设置、运行预设：写改了哪个节点的哪个字段、哪些设置、预设的名称和参数名，不写值", async () => {
+			const { sessionId, token } = await sessionWithToken();
+			const id = await scenarioIn();
+			const edit = await json<PendingOperationAccepted>(
+				await send("POST", `/orchestrations/${id}/edits`, token, {
+					base_version: 1,
+					operations: [{ op: "set", node: "a", field: "inputs.v", value: "值-丙-81d0" }],
+				}),
+				202,
+			);
+			expect(edit.pending_operation.summary).toEqual([
+				"局部编辑场景「巡检」（基于第 1 版）",
+				"改节点 a：inputs.v",
+			]);
+			const patched = await json<PendingOperationAccepted>(
+				await send("PATCH", `/orchestrations/${id}`, token, { description: "值-丁-2b6e" }),
+				202,
+			);
+			expect(patched.pending_operation.summary).toEqual(["改场景「巡检」的设置：说明"]);
+			const preset = await json<PendingOperationAccepted>(
+				await send("POST", `/orchestrations/${id}/presets`, token, {
+					name: "测试环境",
+					params: [{ name: "host", value: "值-戊-93fa" }],
+				}),
+				202,
+			);
+			expect(preset.pending_operation.summary).toEqual([
+				"在场景「巡检」新建运行预设「测试环境」",
+				"预设参数：host",
+			]);
+			const text = [
+				await everywhere(sessionId, edit.pending_operation.id, token),
+				JSON.stringify(edit),
+				JSON.stringify(patched),
+				JSON.stringify(preset),
+			].join("\n");
+			for (const value of ["值-丙-81d0", "值-丁-2b6e", "值-戊-93fa"]) {
+				expect(text).not.toContain(value);
+			}
+		});
+
+		it("恢复版本写恢复到第几版和差在哪里；取消归档写场景名", async () => {
+			const { token } = await sessionWithToken();
+			const id = await scenarioIn();
+			await json(
+				await cp.fetch(`/orchestrations/${id}/versions`, {
+					method: "POST",
+					headers: JSON_HEADERS,
+					body: JSON.stringify({ document: document("新"), base_version: 1 }),
+				}),
+				201,
+			);
+			const restored = await json<PendingOperationAccepted>(
+				await send("POST", `/orchestrations/${id}/versions/1/restore`, token, { base_version: 2 }),
+				202,
+			);
+			expect(restored.pending_operation.summary).toEqual([
+				"把场景「巡检」恢复到第 1 版（现在是第 2 版）",
+				"改节点 entry：params.host.default",
+			]);
+			await json(await cp.fetch(`/orchestrations/${id}/archive`, { method: "POST" }), 200);
+			const unarchived = await json<PendingOperationAccepted>(
+				await send("POST", `/orchestrations/${id}/unarchive`, token),
+				202,
+			);
+			expect(unarchived.pending_operation.summary).toEqual(["取消归档场景「巡检」"]);
+		});
+	});
+
 	describe("批准执行的票据：只能在控制面里造出来", () => {
 		const grantFor = (userId: string, sessionId: string, scenarioId: string) => ({
 			userId,

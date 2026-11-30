@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import type { PendingOperationView } from "@sfly/schema";
 import { TestAccounts } from "../../server/test/support/credentials.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
 import { signInAs } from "./agent-admin-support";
@@ -8,6 +9,7 @@ import { decide, setupPendingOperations as setup, submitSave } from "./pending-o
 // 会话页的待批准的操作（#496）：会话令牌对没勾选的场景保存版本，控制面不执行、存成待批准的操作（202）。会话页右栏最上面的卡片写出
 // 种类、原请求、越权的原因、谁发起；有权限的人点「批准」，控制面以他的身份执行，卡片变成执行成功；点「拒绝」变成已拒绝；没有范围的人
 // 按钮不可用、写明缺什么；发起人已经没有权限时批准被拒（409），卡片写出控制面的说明。都是真的控制面，事件流推来的 `operation` 事件刷新卡片。
+// 第 2 轮：按钮按会话所属项目里的范围判断（别的项目里的会话也是），不知道时不可用；卡片写这一条要做的几行（不含值）；查询参数只写名字。
 
 /** 场景此刻的最新版本号。 */
 async function headVersion(controlPlane: TestControlPlane, scenario: string): Promise<number> {
@@ -19,6 +21,32 @@ const panel = (page: Page) => page.getByTestId("pending-operations");
 const card = (page: Page, id: string) => page.locator(`[data-operation-card="${id}"]`);
 const records = (page: Page) =>
 	page.getByRole("list", { name: "会话的时间线" }).getByTestId("record-operation");
+
+/** 数页面发出的批准、拒绝请求：按钮不可用时点了不该发。 */
+function countDecisions(page: Page): () => number {
+	let count = 0;
+	page.on("request", (request) => {
+		if (/\/operations\/[^/]+\/(approve|reject)$/.test(new URL(request.url()).pathname)) count++;
+	});
+	return () => count;
+}
+
+/** 两个按钮都不可用、读屏读得到 `reason`；强点一下也不发请求（数到的批准、拒绝请求是 0，不只是状态还是待批准）。 */
+async function expectBlocked(page: Page, id: string, reason: string, decisions: () => number) {
+	const one = card(page, id);
+	for (const verb of ["approve", "reject"]) {
+		const button = one.getByTestId(`pending-operation-${verb}`);
+		await expect(button).toHaveAttribute("aria-disabled", "true");
+		await expect(button).toHaveAccessibleDescription(reason);
+	}
+	await expect(one.getByTestId("pending-operation-no-scope")).toHaveText(reason);
+	await one.getByTestId("pending-operation-approve").click({ force: true });
+	await one.getByTestId("pending-operation-reject").click({ force: true });
+	// biome-ignore lint/plugin/e2e-fixed-wait: 确认请求没有发出：点击的处理函数里同步发起，真要发早就发了，等一小会儿只为让「没有」站得住。
+	await page.waitForTimeout(300);
+	expect(decisions()).toBe(0);
+	await expect(one.getByTestId("pending-operation-status")).toHaveText("待批准");
+}
 
 test("看到待批准的操作：种类、原请求（场景 ID 链到场景页）、原因、谁发起；批准之后执行成功，时间线上有两行记录", async ({
 	page,
@@ -100,18 +128,140 @@ test("没有「编辑」范围的人：卡片照样看得到，按钮不可用�
 	const operation = await submitSave(controlPlane, token, scenario);
 	await page.context().clearCookies();
 	await signInAs(page.context(), controlPlane, { login: "ops_reader", role: "read_only" });
+	const decisions = countDecisions(page);
+	await page.goto(`/sessions/${session}`);
+	await expect(card(page, operation.id).getByTestId("pending-operation-status")).toHaveText(
+		"待批准",
+	);
+	await expectBlocked(page, operation.id, "你没有「编辑」范围，不能批准或拒绝这一条", decisions);
+});
+
+test("别的项目里的会话：按当前用户在那个项目里的范围——在默认项目里是编辑者、在会话的项目里只读，按钮不可用，点了不发请求", async ({
+	page,
+	controlPlane,
+}) => {
+	const { scenario, session, token } = await setup(controlPlane, "beta");
+	const operation = await submitSave(controlPlane, token, scenario);
+	// 先看有范围的人（测试控制面默认的用户是平台管理员，在每个项目里都有全部范围）：别的项目里的会话照样能批准，不是一律不可用。
+	await page.goto(`/sessions/${session}`);
+	await expect(
+		card(page, operation.id).getByTestId("pending-operation-approve"),
+	).not.toHaveAttribute("aria-disabled", "true");
+	await expect(card(page, operation.id).getByTestId("pending-operation-no-scope")).toHaveCount(0);
+
+	await page.context().clearCookies();
+	// 默认项目里是编辑者（`CurrentUser.scopes` 里有「编辑」），会话所在的 beta 里只读。
+	await signInAs(page.context(), controlPlane, { login: "beta_reader", role: "editor" });
+	const accounts = new TestAccounts(controlPlane.database.url);
+	try {
+		await accounts.member("beta", await accounts.userNamed("beta_reader"), "read_only");
+	} finally {
+		await accounts.close();
+	}
+	const decisions = countDecisions(page);
+	await page.goto(`/sessions/${session}`);
+	await expect(card(page, operation.id).getByTestId("pending-operation-status")).toHaveText(
+		"待批准",
+	);
+	await expectBlocked(page, operation.id, "你没有「编辑」范围，不能批准或拒绝这一条", decisions);
+});
+
+test("读不到我能进的项目（不知道当前用户在会话的项目里的范围）：按钮不可用，写「还不知道」，点了不发请求", async ({
+	page,
+	controlPlane,
+}) => {
+	const { scenario, session, token } = await setup(controlPlane);
+	const operation = await submitSave(controlPlane, token, scenario);
+	await page.route("**/api/projects", (route) =>
+		route.fulfill({
+			status: 500,
+			contentType: "application/json",
+			body: JSON.stringify({ error: { code: "internal", message: "控制面出错了" } }),
+		}),
+	);
+	const decisions = countDecisions(page);
+	await page.goto(`/sessions/${session}`);
+	await expect(card(page, operation.id).getByTestId("pending-operation-status")).toHaveText(
+		"待批准",
+	);
+	await expectBlocked(
+		page,
+		operation.id,
+		"还不知道你在这个项目里的权限，暂时不能批准或拒绝",
+		decisions,
+	);
+});
+
+test("原请求的查询参数只写名字，正文和悬停提示里都没有值；这一条要做的几行写在原请求下面，按别人写的文字显示", async ({
+	page,
+	controlPlane,
+}) => {
+	const { scenario, session, token } = await setup(controlPlane);
+	const operation = await submitSave(controlPlane, token, scenario);
+	// 控制面存的路径没有查询参数、要做的几行由控制面算：在清单的响应里换上带查询参数的路径和几行，看卡片怎么写。
+	const secret = "s3cret-value";
+	await page.route(`**/api/sessions/${session}/operations*`, async (route) => {
+		const response = await route.fetch();
+		const body = (await response.json()) as { operations: PendingOperationView[] };
+		for (const item of body.operations) {
+			item.path = `/orchestrations/${scenario}/versions?dry_run=1&token=${secret}&note=a%26b=${secret}`;
+			item.summary = ["改动节点 ping：inputs.host", "运行预设：测试环境\u202e（参数 host）"];
+		}
+		await route.fulfill({ response, json: body });
+	});
 	await page.goto(`/sessions/${session}`);
 	const one = card(page, operation.id);
-	await expect(one.getByTestId("pending-operation-status")).toHaveText("待批准");
-	for (const verb of ["approve", "reject"]) {
-		const button = one.getByTestId(`pending-operation-${verb}`);
-		await expect(button).toHaveAttribute("aria-disabled", "true");
-		await expect(button).toHaveAccessibleDescription("你没有「编辑」范围，不能批准或拒绝这一条");
+	const request = one.getByTestId("pending-operation-request");
+	await expect(request).toContainText(
+		`POST /orchestrations/${scenario.slice(0, 8)}…/versions?dry_run&token&note`,
+	);
+	await expect(request).toHaveAttribute(
+		"title",
+		`POST /orchestrations/${scenario}/versions?dry_run&token&note`,
+	);
+	await expect(request).not.toContainText(secret);
+	await expect(request.getByRole("link")).toHaveAttribute("href", `/orchestrations/${scenario}`);
+	const summary = one.getByRole("list", { name: "这一条要做的" });
+	await expect(summary.getByRole("listitem")).toHaveText([
+		"改动节点 ping：inputs.host",
+		// 方向控制字符不原样留下（不可信文字的组件换成看得见的记号）。
+		/^运行预设：测试环境.+（参数 host）$/,
+	]);
+	expect(await summary.getByRole("listitem").nth(1).textContent()).not.toContain("\u202e");
+	// 在原请求下面、越权的原因上面。
+	const order = await one.evaluate((li) =>
+		[...li.querySelectorAll("[data-testid]")].map((el) => el.getAttribute("data-testid")),
+	);
+	expect(order.indexOf("pending-operation-summary")).toBe(
+		order.indexOf("pending-operation-request") + 1,
+	);
+	expect(order.indexOf("pending-operation-reason")).toBe(
+		order.indexOf("pending-operation-summary") + 1,
+	);
+	await expect(one).not.toContainText(secret);
+});
+
+test("这一条要做的：同一个场景两次改的地方不同，两张卡片的几行不同，都不含提交的值", async ({
+	page,
+	controlPlane,
+}) => {
+	const { scenario, session, token } = await setup(controlPlane);
+	// 一条只换默认 Agent，一条只改 ping 节点的 inputs.host。
+	const agent = await submitSave(controlPlane, token, scenario, "agent-zeta");
+	const host = await submitSave(controlPlane, token, scenario, "agent-a", "host-omega.example");
+	await page.goto(`/sessions/${session}`);
+	const lines = async (id: string) => {
+		const summary = card(page, id).getByTestId("pending-operation-summary");
+		await expect(summary).toBeVisible();
+		return (await summary.getByRole("listitem").allTextContents()).join("\n");
+	};
+	const first = await lines(agent.id);
+	const second = await lines(host.id);
+	expect(first).not.toBe(second);
+	for (const value of ["agent-zeta", "host-omega.example"]) {
+		expect(first).not.toContain(value);
+		expect(second).not.toContain(value);
 	}
-	await expect(one.getByTestId("pending-operation-no-scope")).toBeVisible();
-	// 点了也不发请求。
-	await one.getByTestId("pending-operation-approve").click({ force: true });
-	await expect(one.getByTestId("pending-operation-status")).toHaveText("待批准");
 });
 
 test("发起人已经没有权限：批准被拒（409），卡片写出控制面的说明，变成已作废", async ({

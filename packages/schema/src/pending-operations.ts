@@ -64,6 +64,11 @@ export const PendingOperationView = z.object({
 	path: z.string(),
 	/** 为什么越权（访问检查或触发准入当时的说法）。 */
 	reason: z.string(),
+	/**
+	 * 这个请求要做什么（#496）：控制面存操作时按接口算好的几行，例如改了哪些节点的哪些字段、预设的名称和参数名。不含参数、输入的值，
+	 * 不含 secret：批准人据此分开两条同一类的操作，请求体本身不返回。算不出时为空。
+	 */
+	summary: z.array(z.string()),
 	status: z.enum(PENDING_OPERATION_STATUSES),
 	/** 发起人（会话的发起人）的显示名。 */
 	requested_by: z.string(),

@@ -25,6 +25,7 @@ import type { ProjectId } from "../projects/project-id.js";
 import { open, seal } from "../secrets/seal.js";
 import type { SessionStore } from "../sessions/session-store.js";
 import { sessionTokenName } from "../sessions/session-tokens.js";
+import { summarize } from "./summary.js";
 
 /** 批准执行的票据放在这个请求头里（只在进程内的重放上有；外面带来的认不出，见 `AccessGuard`）。 */
 export const APPROVAL_HEADER = "x-sfly-approval";
@@ -154,6 +155,8 @@ export class PendingOperations {
 			throw new Error("待批准的操作只给会话令牌的请求");
 		}
 		const hash = requestHash(this.deps.key, request.method, request.path, request.body);
+		// 摘要在事务外算（只读）：读的是提交这一刻的场景、预设，批准时它们可能又变了，摘要说的是提交时要做什么。
+		const summary = await summarize(this.deps.db, request);
 		const result = await this.deps.db.transaction(async (tx) => {
 			const [session] = await tx
 				.select({ status: sessions.status })
@@ -207,6 +210,7 @@ export class PendingOperations {
 							? null
 							: seal(this.deps.key, bodyAad(id), Buffer.from(JSON.stringify(request.body))),
 					route: request.route,
+					summary,
 					params: request.params,
 					requestHash: hash,
 					reason: request.reason,
@@ -562,6 +566,7 @@ function viewOf(row: Row, names: ReadonlyMap<string, string>): PendingOperationV
 		method: row.method,
 		path: row.path,
 		reason: row.reason,
+		summary: row.summary,
 		status: row.status,
 		requested_by: names.get(row.requestedByUserId) ?? "",
 		created_at: row.createdAt.toISOString(),

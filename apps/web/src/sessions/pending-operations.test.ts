@@ -13,12 +13,15 @@ import {
 	OPERATION_STATUS,
 	orderOperations,
 	pathTarget,
+	projectScopes,
+	requestPath,
 	requiredScopes,
 } from "./pending-operations";
 import { applyEvent, emptyTimeline } from "./timeline";
 import { initialSession, reduceSession } from "./use-session-timeline";
 
-// 会话页的待批准的操作（#496）：按钮可不可用、状态和结果怎么写、路径里哪一段链到页面、卡片的顺序，时间线上的那一行，
+// 会话页的待批准的操作（#496）：按钮可不可用（按会话所属项目的范围，不知道时不可用）、状态和结果怎么写、原请求怎么写
+// （查询参数只写名字）、路径里哪一段链到页面、卡片的顺序，时间线上的那一行，
 // 以及事件流推来 `operation` 事件时右栏重新读清单的信号。
 
 const SCENARIO = "6a1e4f3c-9b7d-4e58-a2c1-5d0f8e7b3a96";
@@ -34,6 +37,7 @@ const view = (over: Partial<PendingOperationView> = {}): PendingOperationView =>
 	method: "POST",
 	path: `/orchestrations/${SCENARIO}/versions`,
 	reason: "会话令牌只能改这个会话建的和勾选了的场景",
+	summary: ["改动节点 ping：inputs.host"],
 	status: "pending",
 	requested_by: "小编",
 	created_at: "2026-01-01T00:00:05.000Z",
@@ -74,8 +78,34 @@ describe("批准、拒绝的按钮可不可用", () => {
 		);
 	});
 
-	it("不知道范围（会话不在默认项目里）：不预先拦，由服务端判断", () => {
-		expect(decisionState(view(), null)).toEqual({ show: true, enabled: true });
+	it("不知道范围（项目清单还没读到、读不到、会话的项目不在清单里）：按钮不可用，写「还不知道」，不当作有权限", () => {
+		expect(decisionState(view(), null)).toEqual({
+			show: true,
+			enabled: false,
+			reason: "还不知道你在这个项目里的权限，暂时不能批准或拒绝",
+		});
+		// 处理过的照样没有按钮。
+		expect(decisionState(view({ status: "succeeded" }), null)).toEqual({ show: false });
+	});
+
+	it("范围取会话所属项目的那一项；清单没读到、项目不在清单里时是不知道", () => {
+		const projects = [
+			{ id: "default", scopes: [...EDITOR] },
+			{ id: "beta", scopes: [...READER] },
+		];
+		expect(projectScopes(projects, "beta")).toEqual(READER);
+		expect(projectScopes(projects, "default")).toEqual(EDITOR);
+		expect(projectScopes(projects, "gamma")).toBeNull();
+		expect(projectScopes(undefined, "default")).toBeNull();
+		expect(projectScopes([], "default")).toBeNull();
+		// 在默认项目里是编辑者、在会话的项目里只读：按会话的项目，不可用。
+		expect(decisionState(view({ project: "beta" }), projectScopes(projects, "beta"))).toMatchObject(
+			{ show: true, enabled: false },
+		);
+		// 在项目里但一个范围都没有（空数组）是知道了、缺范围，不是不知道。
+		expect(
+			decisionState(view(), projectScopes([{ id: "default", scopes: [] }], "default")),
+		).toEqual({ show: true, enabled: false, reason: "你没有「编辑」范围，不能批准或拒绝这一条" });
 	});
 
 	it("不是待批准的（正在执行、处理过、失效、作废）：没有按钮", () => {
@@ -126,6 +156,49 @@ describe("状态和结果的写法", () => {
 		expect(decider(view())).toBeNull();
 		expect(decider(view({ status: "expired" }))).toBeNull();
 		expect(decider(view({ status: "void" }))).toBeNull();
+	});
+});
+
+describe("原请求怎么写：查询参数只写名字，值一律不写", () => {
+	it("没有查询参数：原样", () => {
+		expect(requestPath(`/orchestrations/${SCENARIO}/versions`)).toBe(
+			`/orchestrations/${SCENARIO}/versions`,
+		);
+		expect(requestPath("/")).toBe("/");
+	});
+
+	it("有查询参数：只写名字，按原来的先后，重复的写一次", () => {
+		expect(requestPath(`/runs/${RUN}/cancel?dry_run=1&force=yes`)).toBe(
+			`/runs/${RUN}/cancel?dry_run&force`,
+		);
+		expect(requestPath("/x?force")).toBe("/x?force");
+		expect(requestPath("/x?a=1&b=2&a=3")).toBe("/x?a&b");
+	});
+
+	it("值里有特殊字符（=、?、&、#、编码过的、空白、换行）：都不出现", () => {
+		const secret = "s3cr%26et=x?y#z w\n";
+		const shown = requestPath(`/x?token=${secret}&q=a=b=c&next=/y?z=1`);
+		expect(shown).toBe("/x?token&q&next");
+		for (const part of ["s3cr", "%26", "a=b", "/y", "z=1", "#z"]) {
+			expect(shown).not.toContain(part);
+		}
+		// 名字不解码：编码过的名字原样写。
+		expect(requestPath("/x?dry%5Frun=1")).toBe("/x?dry%5Frun");
+	});
+
+	it("没有名字的（只有问号、只有值、空的一段）：不写", () => {
+		expect(requestPath("/x?")).toBe("/x");
+		expect(requestPath("/x?=secret")).toBe("/x");
+		expect(requestPath("/x?&&a=1&")).toBe("/x?a");
+	});
+
+	it("查询参数里的值不影响链到页面的那一段", () => {
+		expect(pathTarget(requestPath(`/runs/${RUN}?reason=${SCENARIO}`))).toEqual({
+			kind: "run",
+			id: RUN,
+			before: "/runs/",
+			after: "?reason",
+		});
 	});
 });
 

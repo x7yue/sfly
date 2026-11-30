@@ -2,6 +2,7 @@ import {
 	APPROVABLE_KIND_LABELS,
 	type PendingOperationView,
 	pendingOperationsApi,
+	projectsApi,
 	type Scope,
 } from "@sfly/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,9 +14,7 @@ import { UntrustedText } from "#/components/untrusted-text";
 import { ApiError, apiQuery, callApi } from "#/lib/api";
 import { SESSION } from "#/lib/copy";
 import { errorText, formatClock, formatFullDateTime, shortId } from "#/lib/format";
-import { useIdentity } from "#/lib/identity";
 import { INLINE_LINK } from "#/lib/inline-link";
-import { PROJECT } from "#/lib/project";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { FormAlert } from "@/components/ui/form-field";
@@ -25,13 +24,15 @@ import {
 	OPERATION_STATUS,
 	orderOperations,
 	pathTarget,
+	projectScopes,
+	requestPath,
 } from "./pending-operations";
 
 const COPY = SESSION.operations;
 
 /**
  * 会话页右栏最上面的「待批准的操作」（#496）：这个会话的会话令牌越权、存成待批准的操作的请求，一条一张卡片——种类、原请求（方法和路径，
- * 路径里的场景、运行 ID 链到场景页、运行监控）、越权的原因、谁发起、什么时候；待批准的有「批准」「拒绝」，处理过的写结果（谁处理的、
+ * 路径里的场景、运行 ID 链到场景页、运行监控；查询参数只写名字）、这一条要做的（控制面算好的几行，不含值）、越权的原因、谁发起、什么时候；待批准的有「批准」「拒绝」，处理过的写结果（谁处理的、
  * 执行的状态码、失败作废失效的原因）。待批准的排在前面。一条都没有时整块不画（不为它占位）。
  *
  * - **为什么在右栏最上面、不在成果里**：成果是这个会话已经做成的事；待批准的操作还没做，要人处理，是右栏里唯一要人动手的东西。
@@ -39,10 +40,12 @@ const COPY = SESSION.operations;
  * - **数据**：`GET /sessions/:id/operations`（全部状态，新的在前）。打开时读一次；会话事件流推来 `operation` 事件（`signal` 变了）时
  *   重新读：卡片要的发起人、原因、处理的人不在事件里。批准、拒绝之后也重新读。读不到时写原因和「重试」；404（会话没有了）不写，
  *   页面自己会回到列表。
- * - **按钮**：当前用户没有这一种要的范围（`decisionState`）时不可用（仍可聚焦，读屏读得到原因），下面写缺什么；范围取 `CurrentUser.scopes`，
- *   只是默认项目里的，会话不在默认项目时不预先判断，由服务端说（403）。批准、拒绝出错（403、409 已经处理过、409 发起人已经没有权限）
+ * - **按钮**：当前用户没有这一种要的范围（`decisionState`）时不可用（仍可聚焦，读屏读得到原因），下面写缺什么。范围是当前用户在
+ *   **会话所属项目**里的（`GET /projects` 里那一项，`projectScopes`），不是 `CurrentUser.scopes`（只是默认项目里的）；还没读到、
+ *   读不到、项目不在清单里时不知道，按钮也不可用、写「还不知道」，不当作有权限等服务端拒绝。批准、拒绝出错（403、409 已经处理过、409 发起人已经没有权限）
  *   时把服务端的说明写在卡片上，并重新读一次（状态可能已经变了）。按钮随处理消失时焦点交给这张卡片。
- * - 发起人、处理的人的名字、路径、原因和结果的原因都当作别人写的文字：路径是会话令牌发的请求，原因里拼着场景名和原请求的响应里的说明。
+ * - 发起人、处理的人的名字、路径、要做的几行、原因和结果的原因都当作别人写的文字：路径是会话令牌发的请求，要做的几行里有节点 ID、
+ *   预设名，原因里拼着场景名和原请求的响应里的说明。
  */
 export function PendingOperations({
 	sessionId,
@@ -68,10 +71,9 @@ export function PendingOperations({
 	useEffect(() => {
 		if (signal > 0) void client.invalidateQueries({ queryKey });
 	}, [signal, client, queryKey]);
-	const identity = useIdentity();
-	// `CurrentUser.scopes` 只是默认项目里的范围：别的项目里的会话不预先判断。
-	const scopes: readonly Scope[] | null =
-		project === PROJECT && identity.status === "user" ? identity.user.scopes : null;
+	// 当前用户在会话所属项目里的范围；没读到（加载中、出错、不在清单里）时为 null，按钮不可用。
+	const projects = useQuery(apiQuery(projectsApi.list));
+	const scopes = projectScopes(projects.data?.projects, project);
 	const headingId = useId();
 
 	if (list.isPending) return null;
@@ -171,6 +173,20 @@ function OperationCard({
 				{APPROVABLE_KIND_LABELS[operation.kind]}
 			</p>
 			<RequestLine method={operation.method} path={operation.path} />
+			{operation.summary.length > 0 && (
+				<ul
+					data-testid="pending-operation-summary"
+					aria-label={COPY.summary}
+					className="m-0 flex list-none flex-col gap-0.5 border-l border-border-soft py-0.5 pl-2 text-fg-2"
+				>
+					{operation.summary.map((line, index) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: 几行是控制面按接口算的，可能重复，顺序不变，用位置做 key。
+						<li key={index} className="wrap-anywhere">
+							<UntrustedText text={line} />
+						</li>
+					))}
+				</ul>
+			)}
 			<p data-testid="pending-operation-reason" className="m-0 wrap-anywhere text-fg-2">
 				{COPY.reason}
 				<UntrustedText text={operation.reason} />
@@ -259,11 +275,12 @@ function OperationCard({
 }
 
 /**
- * 原请求：方法和路径（等宽）。路径以 `/orchestrations/<ID>` 或 `/runs/<ID>` 开头时这段 ID 写前 8 位加「…」、链到场景页、运行监控
- * （整个 UUID 在 18rem 的一栏里要占两行多）；完整的路径在悬停提示里。路径是会话令牌发的请求的实际路径（助手决定得了），ID 之后的部分、
- * 认不出的路径和提示里的全文按别人写的文字显示。
+ * 原请求：方法和路径（等宽）。查询参数只写名字、不写值（`requestPath`），正文和悬停提示都是。路径以 `/orchestrations/<ID>` 或
+ * `/runs/<ID>` 开头时这段 ID 写前 8 位加「…」、链到场景页、运行监控（整个 UUID 在 18rem 的一栏里要占两行多）；完整的路径在悬停提示里。
+ * 路径是会话令牌发的请求的实际路径（助手决定得了），ID 之后的部分、认不出的路径和提示里的全文按别人写的文字显示。
  */
-function RequestLine({ method, path }: { method: string; path: string }) {
+function RequestLine({ method, path: raw }: { method: string; path: string }) {
+	const path = requestPath(raw);
 	const target = pathTarget(path);
 	return (
 		<p

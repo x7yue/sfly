@@ -3,6 +3,7 @@ import {
 	type ApprovableKind,
 	type PendingOperationStatus,
 	type PendingOperationView,
+	type ProjectView,
 	SCOPE_LABELS,
 	type Scope,
 } from "@sfly/schema";
@@ -11,7 +12,7 @@ import { SESSION } from "#/lib/copy";
 
 /**
  * 会话页的待批准的操作（#496）：卡片要的几件事都在这里算，组件只管画（`PendingOperations.tsx`）。
- * 数据是 `GET /sessions/:id/operations` 的清单（请求体不在里面）；什么时候重新读由会话的 `operation` 事件定（`use-session-timeline.ts`）。
+ * 数据是 `GET /sessions/:id/operations` 的清单（请求体不在里面，`summary` 是控制面按接口算好的几行、不含值）；什么时候重新读由会话的 `operation` 事件定（`use-session-timeline.ts`）。
  */
 
 /** 每种状态的样子：状态形状（`STATUS` 的种类）和一句话。只有待批准的要人处理，用提醒的形状。 */
@@ -47,16 +48,26 @@ export function requiredScopes(kind: ApprovableKind): Scope[] {
 	return own === "edit" ? ["edit"] : [own, "edit"];
 }
 
-/**
- * 当前用户处理这一种操作还缺哪些范围；`scopes` 为 null 是不知道（会话不在默认项目里：`CurrentUser.scopes` 只是默认项目里的范围），
- * 不知道时不拦，由服务端判断（没有范围是 403，原因写在卡片上）。
- */
-export function missingScopes(kind: ApprovableKind, scopes: readonly Scope[] | null): Scope[] {
-	if (scopes === null) return [];
+/** 当前用户处理这一种操作还缺哪些范围。 */
+export function missingScopes(kind: ApprovableKind, scopes: readonly Scope[]): Scope[] {
 	return requiredScopes(kind).filter((scope) => !scopes.includes(scope));
 }
 
-/** 能不能批准、拒绝：只有待批准的、并且当前用户不缺范围时能；不能时 `reason` 写为什么（待批准却缺范围时）。 */
+/**
+ * 当前用户在会话所属项目里的范围：取「列出我能进的项目」（`GET /projects`）里这个项目的那一项。清单还没读到、读不到、
+ * 项目不在清单里时为 null（不知道）。不用 `CurrentUser.scopes`：它只是默认项目里的。
+ */
+export function projectScopes(
+	projects: readonly Pick<ProjectView, "id" | "scopes">[] | undefined,
+	project: string,
+): readonly Scope[] | null {
+	return projects?.find((item) => item.id === project)?.scopes ?? null;
+}
+
+/**
+ * 能不能批准、拒绝：只有待批准的、并且当前用户不缺范围时能；不能时 `reason` 写为什么（待批准却缺范围时）。
+ * `scopes` 为 null 是不知道当前用户在这个项目里的范围：不当作有，按钮不可用、写「还不知道」，不等服务端拒绝（403）才知道。
+ */
 export function decisionState(
 	operation: Pick<PendingOperationView, "kind" | "status">,
 	scopes: readonly Scope[] | null,
@@ -65,6 +76,9 @@ export function decisionState(
 	| { show: true; enabled: true }
 	| { show: true; enabled: false; reason: string } {
 	if (operation.status !== "pending") return { show: false };
+	if (scopes === null) {
+		return { show: true, enabled: false, reason: SESSION.operations.unknownScopes };
+	}
 	const missing = missingScopes(operation.kind, scopes);
 	if (missing.length === 0) return { show: true, enabled: true };
 	return {
@@ -114,6 +128,24 @@ export function pathTarget(
 		before,
 		after: path.slice(whole.length),
 	};
+}
+
+/**
+ * 原请求在卡片上的写法：路径部分照原样，查询参数只写名字（`/x?dry_run=1&force=yes` 写成 `/x?dry_run&force`），值一律不写——
+ * 卡片的正文和悬停提示都用它。值可能是助手放进去的任何东西（包括 secret），批准人要看的是改哪里、带了哪些开关；
+ * 请求体本来就不返回。名字照原样（不解码），重复的只写一次；没有名字的（`?`、`?=1`、`&&`）不写。
+ */
+export function requestPath(path: string): string {
+	const mark = path.indexOf("?");
+	if (mark === -1) return path;
+	const names = new Set<string>();
+	for (const pair of path.slice(mark + 1).split("&")) {
+		const equals = pair.indexOf("=");
+		const name = equals === -1 ? pair : pair.slice(0, equals);
+		if (name !== "") names.add(name);
+	}
+	const base = path.slice(0, mark);
+	return names.size === 0 ? base : `${base}?${[...names].join("&")}`;
 }
 
 /** 卡片的顺序：待批准的在前（要人处理），其余按新建的时间，新的在前（清单本来就是新的在前，同一时间的保持原来的先后）。 */

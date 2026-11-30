@@ -2666,12 +2666,16 @@ test("会话页：窄窗口里成果收到时间线和输入框下面", async ({
 test("会话页：待批准的操作（右栏最上面的卡片：待批准的带批准和拒绝，执行成功、已拒绝的写谁处理的；时间线上每次变化一行）", async ({
 	page,
 	controlPlane,
+	clock,
 }) => {
 	const { scenario, session, token } = await setupPendingOperations(controlPlane);
+	// 每条之间推进手动时钟：清单按新建的时间排，同一时刻建的几条先后不定，截图里的顺序就不定。
 	const approved = await submitSave(controlPlane, token, scenario, "agent-b");
 	await decide(controlPlane, session, approved.id, "approve");
+	clock.advance(60_000);
 	const rejected = await submitSave(controlPlane, token, scenario, "agent-c");
 	await decide(controlPlane, session, rejected.id, "reject");
+	clock.advance(60_000);
 	await submitSave(controlPlane, token, scenario, "agent-d");
 	await page.goto(`/sessions/${session}`);
 	const cards = page.getByTestId("pending-operation");
