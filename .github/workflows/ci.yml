@@ -27,8 +27,11 @@ env:
 # 按语言拆成并行的 job：总时长由最长的一个决定，而不是各项相加。
 # 只用 GitHub 托管的 runner：仓库公开后任何人都能提 PR，PR 里的代码不能跑在自己的机器上。
 #
-# Rust 缓存（Swatinem/rust-cache）只有 main 写：GitHub 的缓存按分支隔离，PR 和其他分支只能读 main 的缓存，
-# 各自写的只有自己用得上，会把仓库 10GB 的缓存额度占满、挤掉 main 的缓存。每个 job 编译的东西不同，各用一个 shared-key。
+# Rust 缓存（Swatinem/rust-cache）只有 main 和 dev 写（#961）：GitHub 的缓存按分支隔离，PR 只能读自己的、目标分支的和默认分支（main）的，
+# 所以合向 dev 的路线图 PR 读 dev 的，合向 main 的读 main 的；PR 和其他分支各自写的只有自己用得上，会把仓库 10GB 的缓存额度占满、
+# 挤掉这两份，所以不写。缓存键里的 Rust 环境哈希按 rust-toolchain.toml 钉住的版本算，升级工具链时换一份。
+# （只有 main 写的时候，main 从 11-20 起没合入过、之后又钉了工具链，dev 和合向它的 PR 一直是空缓存。）
+# 每个 job 编译的东西不同，各用一个 shared-key。
 jobs:
   # Agent：格式、clippy 与测试。
   rust:
@@ -46,7 +49,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: sfly-test
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
       - uses: ./.github/actions/setup-protoc # agent/build.rs 需要 protoc
       - uses: astral-sh/setup-uv@v7 # Agent 的测试用 uv 建节点包环境；Python 版本取自 .python-version
         with:
@@ -243,7 +246,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: sfly
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
       - uses: ./.github/actions/setup-protoc
       - uses: astral-sh/setup-uv@v7
         with:
