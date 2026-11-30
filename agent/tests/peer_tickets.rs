@@ -257,7 +257,7 @@ async fn stat(
 
 /// 起一台 Agent，返回它和它的能力端口；不等它连上控制面。端口由它自己向系统要（端口 0），从它监听上之后打印的那一行
 /// 得知（有的测试里控制面不读 Hello）。先找空闲端口再交给它的话，中间这个端口可能被别人拿走：Agent 监听不了，
-/// 调用连到别人那里（#832）。
+/// 调用连到别人那里（#832）。没等到这一行就直接失败，写明原因（退出状态、读标准错误出错、超时）和已读到的标准错误。
 async fn agent_on_a_free_port(cp: &FakeControlPlane, name: &str) -> (support::AgentProcess, u16) {
     const LISTENING: &str = "listening for other agents on port ";
     let mut options = AgentOptions::new(&cp.url, name);
@@ -269,20 +269,41 @@ async fn agent_on_a_free_port(cp: &FakeControlPlane, name: &str) -> (support::Ag
         ("SFLY_REJECTED_RETRY_MAX_MS", "200"),
     ];
     let mut agent = spawn_agent(options);
-    let lines = support::capture_stderr(&mut agent);
-    let port = || {
-        lines
-            .lock()
-            .unwrap()
+    let stderr = support::capture_stderr(&mut agent);
+    let deadline = tokio::time::Instant::now() + support::WAIT;
+    loop {
+        // 先看读到哪里为止，再看行：结束之前读到的行都已经在列表里，不会漏掉最后那一行。
+        let end = stderr.end();
+        let lines = stderr.lock().unwrap().clone();
+        if let Some(port) = lines
             .iter()
             .find_map(|line| line.strip_prefix(LISTENING)?.parse::<u16>().ok())
-    };
-    support::wait_until("the agent to listen on its capability port", || {
-        port().is_some()
-    })
-    .await;
-    let port = port().unwrap();
-    (agent, port)
+        {
+            return (agent, port);
+        }
+        let problem = match end {
+            Some(Err(error)) => Some(error),
+            Some(Ok(())) => Some(
+                match tokio::time::timeout(support::WAIT, agent.child.wait()).await {
+                    Ok(Ok(status)) => format!("它退出了（{status}）"),
+                    Ok(Err(error)) => format!("它关掉了标准错误，取退出状态出错：{error}"),
+                    Err(_) => format!("它关掉了标准错误，但 {:?} 内没有退出", support::WAIT),
+                },
+            ),
+            None if tokio::time::Instant::now() >= deadline => {
+                Some(format!("{:?} 内没有打印「{LISTENING}…」", support::WAIT))
+            }
+            None => None,
+        };
+        if let Some(problem) = problem {
+            panic!(
+                "Agent {name} 没有报出能力端口：{problem}\n已读到的标准错误：\n{}",
+                lines.join("\n")
+            );
+        }
+        #[allow(clippy::disallowed_methods)] // 等 Agent 打印监听上的那一行，同时看它有没有退出
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }
 
 /// 被调用的 Agent 还没连上控制面（刚启动、重启之后）：以 UNAVAILABLE 拒绝，调用方当成连不上、照常重连，

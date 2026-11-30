@@ -941,19 +941,51 @@ pub fn spawn_agent(options: AgentOptions<'_>) -> AgentProcess {
     }
 }
 
+/// [`capture_stderr`] 收到的 Agent 标准错误：`lock()` 是已读到的行，[`CapturedStderr::end`] 是读到哪里为止。
+#[derive(Clone)]
+pub struct CapturedStderr {
+    lines: Arc<Mutex<Vec<String>>>,
+    end: Arc<Mutex<Option<Result<(), String>>>>,
+}
+
+impl CapturedStderr {
+    pub fn lock(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, Vec<String>>> {
+        self.lines.lock()
+    }
+
+    /// 还在读是 `None`；读到头（Agent 关掉了标准错误，一般是退出了）是 `Ok`；读出错是 `Err`（原因）。
+    /// 结束之前读到的行都已经在列表里。
+    pub fn end(&self) -> Option<Result<(), String>> {
+        self.end.lock().unwrap().clone()
+    }
+}
+
 /// 把 Agent 的标准错误（[`AgentOptions::pipe_stderr`]）一行一行收进一个列表，一直读到 Agent 退出：
-/// 不读的话管道写满会让 Agent 卡住。
-pub fn capture_stderr(agent: &mut AgentProcess) -> Arc<Mutex<Vec<String>>> {
+/// 不读的话管道写满会让 Agent 卡住。读出错时不吞：打印出来、记成列表里的一行，并记进 [`CapturedStderr::end`]。
+pub fn capture_stderr(agent: &mut AgentProcess) -> CapturedStderr {
     use tokio::io::{AsyncBufReadExt, BufReader};
-    let lines = Arc::new(Mutex::new(Vec::new()));
-    let sink = Arc::clone(&lines);
+    let captured = CapturedStderr {
+        lines: Arc::default(),
+        end: Arc::default(),
+    };
+    let sink = captured.clone();
     let mut reader = BufReader::new(agent.child.stderr.take().expect("pipe_stderr")).lines();
     tokio::spawn(async move {
-        while let Ok(Some(line)) = reader.next_line().await {
-            sink.lock().unwrap().push(line);
-        }
+        let end = loop {
+            match reader.next_line().await {
+                Ok(Some(line)) => sink.lines.lock().unwrap().push(line),
+                Ok(None) => break Ok(()),
+                Err(error) => {
+                    let error = format!("读 Agent 的标准错误出错：{error}");
+                    eprintln!("{error}");
+                    sink.lines.lock().unwrap().push(error.clone());
+                    break Err(error);
+                }
+            }
+        };
+        *sink.end.lock().unwrap() = Some(end);
     });
-    lines
+    captured
 }
 
 /// 派发给桩节点包的任务。
