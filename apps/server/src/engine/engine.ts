@@ -40,6 +40,7 @@ import { agentsInProject } from "../agents/project-agents.js";
 import { mintTaskCredential } from "../agents/task-credentials.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
+import { isDatabaseError } from "../db/errors.js";
 import {
 	agents,
 	chainInstances,
@@ -168,17 +169,6 @@ function rootMessage(error: unknown): string {
 	return cause instanceof Error ? cause.message : String(cause);
 }
 
-/**
- * 是不是数据库报的错（pg 的 DatabaseError，drizzle 会再包一层，原因在 `cause` 里）：带 5 位的 SQLSTATE `code`。
- * 事务里的语句出了这种错，整个事务就中止了，再写什么都会失败。
- */
-function isDatabaseError(error: unknown): boolean {
-	for (let e: unknown = error; e instanceof Error; e = e.cause) {
-		if (/^[0-9A-Z]{5}$/.test(String((e as { code?: unknown }).code ?? ""))) return true;
-	}
-	return false;
-}
-
 /** 运行是否已被取消；强制取消时 always 节点也不再执行（docs/SEMANTICS.md §3.4）。 */
 const cancelling = (run: RunRow) => run.cancelRequestedAt !== null;
 const forced = (run: RunRow) => run.cancelForcedAt !== null;
@@ -303,7 +293,12 @@ export class Engine implements AgentSessionHandler {
 			// 会话没勾选「联调时可以使用项目密钥」时这次运行不解析 secret 参数（#497），按会话此刻的勾选定下、记在运行上。
 			const withholdSecrets = await withholdsSecrets(step.tx, actor.sessionId);
 			// 会话触发的运行只能用会话此刻勾选的 Agent（#495）：快照记在运行上，派发时按它核对，之后改勾选不影响这次运行。
-			const granted = await grantedAgents(step.tx, actor.sessionId);
+			// 批准了「用没勾选的 Agent」的（#496）：在会话的勾选之外只多放开批准的那几台，secret、机器人仍按会话。
+			const sessionGranted = await grantedAgents(step.tx, actor.sessionId);
+			const granted =
+				sessionGranted === null || actor.approvedAgents === undefined
+					? sessionGranted
+					: [...new Set([...sessionGranted, ...actor.approvedAgents])].sort();
 			const admitted = await this.deps.admitTrigger(step.tx, orchestrationId, {
 				...request,
 				grantedAgents: granted,

@@ -69,6 +69,7 @@ import {
 	unixAt,
 } from "./monitor-scenario";
 import { attention, attentionRun, openOverview, overviewRun, readouts } from "./overview-support";
+import { decide, setupPendingOperations, submitSave } from "./pending-operations-support";
 import { driveToRetry, FIRST, namedScenario } from "./run-display-name-scenario";
 import { PARAM_SCENARIO } from "./run-drawer-scenario";
 import { advance, seedRunRecords } from "./run-records";
@@ -2088,6 +2089,36 @@ test("保存冲突弹窗", async ({ page, controlPlane, connectAgent, clock }) =
 	await expect(page).toHaveScreenshot("editor-conflict.png");
 });
 
+test("场景页：正在改它的会话（#495）", async ({ page, controlPlane, connectAgent }) => {
+	await twoAgents(connectAgent);
+	const id = await createEditorScenario(controlPlane);
+	const { id: me } = await controlPlane.users.user();
+	// 两个勾选了这个场景的会话（最近活动在前）；第二个标题很长，放不下的截断。
+	for (const [title, minutesAgo] of [
+		["给 http_check 加一个超时参数，超时之后按失败处理并在报告里写明是哪一台超时", 30],
+		["把巡检的告警阈值调低", 5],
+	] as const) {
+		const at = new Date(Date.parse("2026-01-01T00:00:00Z") - minutesAgo * 60_000);
+		const session = await seedSession(controlPlane.database.url, {
+			title,
+			status: "idle",
+			createdBy: "tester",
+			createdByUserId: me,
+			at,
+		});
+		const res = await controlPlane.fetch(`/sessions/${session}/grants`, {
+			method: "PUT",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ scenarios: [id], agents: [], feishu_bots: [] }),
+		});
+		expect(res.status, await res.clone().text()).toBe(200);
+	}
+	await page.goto(`/orchestrations/${id}`);
+	await expect(page.getByTestId("editing-sessions")).toContainText("把巡检的告警阈值调低");
+	await page.mouse.move(700, 880);
+	await expect(page).toHaveScreenshot("editor-editing-sessions.png");
+});
+
 test.describe("开发文档", () => {
 	// 固定的文档、地址和版本号：替换出来的内容不随端口和发版变化。
 	test.use({
@@ -2631,6 +2662,34 @@ test("会话页：窄窗口里成果收到时间线和输入框下面", async ({
 	await expect(side.getByTestId("run-card-status")).toHaveText(["运行中", "失败", "成功"]);
 	await expect(page).toHaveScreenshot("session-results-narrow.png", {
 		mask: resultsMasks(page),
+	});
+});
+
+test("会话页：待批准的操作（右栏最上面的卡片：待批准的带批准和拒绝，执行成功、已拒绝的写谁处理的；时间线上每次变化一行）", async ({
+	page,
+	controlPlane,
+	clock,
+}) => {
+	const { scenario, session, token } = await setupPendingOperations(controlPlane);
+	// 每条之间推进手动时钟：清单按新建的时间排，同一时刻建的几条先后不定，截图里的顺序就不定。
+	const approved = await submitSave(controlPlane, token, scenario, "agent-b");
+	await decide(controlPlane, session, approved.id, "approve");
+	clock.advance(60_000);
+	const rejected = await submitSave(controlPlane, token, scenario, "agent-c");
+	await decide(controlPlane, session, rejected.id, "reject");
+	clock.advance(60_000);
+	await submitSave(controlPlane, token, scenario, "agent-d");
+	await page.goto(`/sessions/${session}`);
+	const cards = page.getByTestId("pending-operation");
+	await expect(cards.getByTestId("pending-operation-status")).toHaveText([
+		"待批准",
+		"已拒绝",
+		"已批准，执行成功",
+	]);
+	await expect(page.getByTestId("record-operation")).toHaveCount(5);
+	// 路径里的场景 ID 每次不同：遮住（只写前 8 位，长度固定）。
+	await expect(page).toHaveScreenshot("session-pending-operations.png", {
+		mask: [page.locator('[data-slot="operation-target"]')],
 	});
 });
 

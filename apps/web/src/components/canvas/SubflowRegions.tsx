@@ -2,7 +2,9 @@ import { type LayoutDocument, type SubflowRegion, subflowRegions } from "@sfly/o
 import { useStore, ViewportPortal } from "@xyflow/react";
 import { cn } from "cn";
 import { useMemo } from "react";
+import { UntrustedText } from "#/components/untrusted-text";
 import { subflowLabel } from "#/lib/copy";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { useFlowCanvas } from "./context";
 import type { SfEdge, SfNode } from "./flow";
 import { ZOOM_TEXT_12 } from "./zoom-text";
@@ -83,7 +85,7 @@ export function SubflowRegions({
 				return (
 					<section
 						key={r.entry}
-						aria-label={`子流程 ${r.name}`}
+						aria-label={`子流程 ${untrustedPlain(r.name)}`}
 						data-annotation-color={framed}
 						className="pointer-events-none absolute -z-10 rounded-xl border border-dashed border-canvas-subflow-line bg-canvas-subflow-soft"
 						style={{ left: r.box.x, top: r.box.y, width: r.box.w, height: r.box.h }}
@@ -100,7 +102,7 @@ export function SubflowRegions({
 								<button
 									type="button"
 									tabIndex={-1}
-									aria-label={`选中子流程 ${r.name} 的全部节点`}
+									aria-label={`选中子流程 ${untrustedPlain(r.name)} 的全部节点`}
 									className="pointer-events-auto flex min-w-0 cursor-pointer items-center gap-2"
 									onClick={() => onSelect(r.members)}
 								>
@@ -134,7 +136,9 @@ function RegionTitle({ name }: { name: string }) {
 	return (
 		<>
 			<span className="flex-none">子流程</span>
-			<span className="min-w-0 truncate font-semibold text-canvas-subflow">{name}</span>
+			<span className="min-w-0 truncate font-semibold text-canvas-subflow">
+				<UntrustedText text={name} />
+			</span>
 		</>
 	);
 }

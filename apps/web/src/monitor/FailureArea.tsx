@@ -1,12 +1,13 @@
 import type { RunView } from "@sfly/schema";
 import { ChevronRightIcon, OctagonXIcon } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { NodeNameInline, runNodeName } from "#/components/node-name";
+import { NodeNameInline } from "#/components/node-name";
 import { StatusDot } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { attemptLabel, ERROR_LOCATION_LABEL, FAILURE_AREA, moreLabel } from "#/lib/copy";
 import { formatClock } from "#/lib/format";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { nodeNameParts } from "#/lib/run-names";
+import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import type { OverviewTarget } from "./Overview";
 import { allRunFailures, failureSummary, type RunFailure } from "./run-model";
@@ -15,8 +16,10 @@ import { allRunFailures, failureSummary, type RunFailure } from "./run-model";
 export const MAX_OTHER_FAILURES = 3;
 
 /** 一个失败的节点写成一段文字：别的子流程实例里的节点前面写子流程实例（同一个节点在几个实例里都失败时分得开）。 */
-const failureLabel = (failure: RunFailure): string =>
-	`${failure.chain ? `${failure.chain} / ` : ""}${runNodeName(failure.node)}`;
+const failureLabel = (failure: RunFailure): TextPart[] => [
+	...(failure.chain ? [...failure.chain, fixed` / `] : []),
+	...nodeNameParts(failure.node),
+];
 
 const targetOf = (failure: RunFailure, tab?: OverviewTarget["tab"]): OverviewTarget => ({
 	chainInstanceId: failure.ref.chainInstanceId,
@@ -34,7 +37,12 @@ function FullNodeName({
 }) {
 	return (
 		<span className="wrap-anywhere">
-			{withChain && failure.chain && `${failure.chain} / `}
+			{withChain && failure.chain && (
+				<>
+					<UntrustedParts parts={failure.chain} />
+					{" / "}
+				</>
+			)}
 			<NodeNameInline node={failure.node} />
 		</span>
 	);
@@ -92,7 +100,7 @@ export function FailureArea({
 			: run.status === "running"
 				? FAILURE_AREA.title.running
 				: FAILURE_AREA.title.ended;
-	const node = runNodeName(first.node);
+	const node = nodeNameParts(first.node);
 	const hasFull = first.detail !== "" && first.detail !== first.message;
 	// 展开看的全文：有堆栈等更多内容时是错误信息的全文，只是原因一行太长时就是这一行。
 	const expandable = hasFull || clamped;
@@ -125,7 +133,11 @@ export function FailureArea({
 				{first.attempt !== null && (
 					<span className="text-sm font-normal text-fg-2">{attemptLabel(first.attempt)}</span>
 				)}
-				{first.chain && <span className="text-sm font-normal text-fg-3">{first.chain}</span>}
+				{first.chain && (
+					<span className="text-sm font-normal text-fg-3">
+						<UntrustedParts parts={first.chain} />
+					</span>
+				)}
 			</p>
 			{first.message && (
 				<p
@@ -145,10 +157,10 @@ export function FailureArea({
 			)}
 			<div className="flex flex-wrap items-center gap-2">
 				<Button size="sm" onClick={() => onOpen(targetOf(first, "attempts"))}>
-					{FAILURE_AREA.viewAttempts(node)}
+					<UntrustedParts parts={FAILURE_AREA.viewAttempts(node)} />
 				</Button>
 				<Button size="sm" onClick={() => onOpen(targetOf(first, "logs"))}>
-					{FAILURE_AREA.viewLogs(node)}
+					<UntrustedParts parts={FAILURE_AREA.viewLogs(node)} />
 				</Button>
 				{expandable && (
 					<Button
@@ -188,7 +200,11 @@ export function FailureAnnouncer({ run }: { run: RunView }) {
 	const [first] = allRunFailures(run);
 	const text =
 		run.status === "running" && first
-			? untrustedPlain(`${FAILURE_AREA.title.running}：${failureSummary(first)}`)
+			? untrustedPartsPlain([
+					untrusted(FAILURE_AREA.title.running),
+					fixed`：`,
+					...failureSummary(first),
+				])
 			: "";
 	return (
 		<output aria-live="polite" className="sr-only">
@@ -215,7 +231,7 @@ function OtherFailures({
 						<Button
 							variant="link"
 							className="text-xs"
-							aria-label={FAILURE_AREA.viewAttempts(failureLabel(failure))}
+							aria-label={untrustedPartsPlain(FAILURE_AREA.viewAttempts(failureLabel(failure)))}
 							onClick={() => onOpen(targetOf(failure, "attempts"))}
 						>
 							<FullNodeName failure={failure} withChain />

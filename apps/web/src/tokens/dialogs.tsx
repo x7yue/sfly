@@ -13,6 +13,7 @@ import { CopyIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { writeClipboard } from "#/components/feedback/clipboard";
 import { notify } from "#/components/feedback/notify";
+import { MemberText } from "#/components/untrusted-text";
 import { callApi } from "#/lib/api";
 import {
 	MESSAGE,
@@ -22,6 +23,7 @@ import {
 	TOKEN_SCOPE_HELP,
 } from "#/lib/copy";
 import { errorText } from "#/lib/format";
+import { memberPlain } from "#/lib/member-fields";
 import { useProjects } from "#/lib/project";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -408,7 +410,7 @@ export function RevokeTokenDialog({
 				: callApi(tokensApi.revokeProject, { params: { project: owner.project, id: token.id } }),
 		onSuccess: async () => {
 			onOpenChange(false);
-			notify.success(`已吊销令牌「${token.name}」`);
+			notify.success(`已吊销令牌「${memberPlain("token.name", token.name)}」`);
 			await invalidate();
 		},
 	});
@@ -419,7 +421,11 @@ export function RevokeTokenDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>吊销令牌「{token.name}」？</DialogTitle>
+					<DialogTitle>
+						吊销令牌「
+						<MemberText field="token.name" text={token.name} />
+						」？
+					</DialogTitle>
 					<DialogDescription>
 						吊销后令牌立即失效，用它打开的事件流也会关闭；不能撤销，要再用只能重新签发。
 					</DialogDescription>

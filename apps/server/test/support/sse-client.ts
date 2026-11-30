@@ -42,6 +42,27 @@ export class SseClient {
 		return new SseClient(abort, res.body);
 	}
 
+	/**
+	 * 试着打开 SSE 流：是 200 + text/event-stream 时返回流；不是时返回状态码和响应的全文（拒绝的响应体也要能检查）。
+	 * 连不上（网络错误）照常抛出。
+	 */
+	static async tryOpen(
+		cp: TestControlPlane,
+		path: string,
+		headers: Record<string, string> = {},
+	): Promise<{ stream: SseClient } | { status: number; text: string }> {
+		const abort = new AbortController();
+		const res = await cp.fetch(path, {
+			headers: { accept: "text/event-stream", ...headers },
+			signal: abort.signal,
+		});
+		if (res.status === 200 && /^text\/event-stream/.test(res.headers.get("content-type") ?? "")) {
+			if (!res.body) throw new Error("SSE response has no body");
+			return { stream: new SseClient(abort, res.body) };
+		}
+		return { status: res.status, text: await res.text() };
+	}
+
 	get ended(): boolean {
 		return this.#ended;
 	}

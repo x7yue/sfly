@@ -8,16 +8,17 @@ import { ErrorMessage } from "#/components/feedback/error-message";
 import { NodeNameInline } from "#/components/node-name";
 import { useShortcut } from "#/components/shortcuts";
 import { runStatusView, StatusDot, StatusPill } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedText } from "#/components/untrusted-text";
 import { TriggeredAt } from "#/components/via-tag";
 import { useRunFocus } from "#/focus/use-run-focus";
 import { apiQuery } from "#/lib/api";
 import { ACTION, DURATION_LABEL, ELAPSED_LABEL, FOCUS, MESSAGE } from "#/lib/copy";
 import { formatClock, formatDateTime, formatSpan, shortId } from "#/lib/format";
+import { member } from "#/lib/member-fields";
 import { toggleMotionPaused, useMotionPaused } from "#/lib/motion-pause";
 import { useProject } from "#/lib/project";
 import { shortcutText } from "#/lib/shortcuts";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { fixed, partsText, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { runViewTransition } from "#/lib/view-transition";
 import { RunDrawer } from "#/run-drawer/RunDrawer";
 import { Badge } from "@/components/ui/badge";
@@ -37,7 +38,7 @@ import { useMonitorActions, useTimeAxis } from "./monitor-state";
 import type { MonitorView } from "./monitor-view";
 import { RunPresetInfo } from "./RunPresetInfo";
 import {
-	chainLabel,
+	chainParts,
 	chainRunStatus,
 	failureAttempt,
 	failureMessageSeparator,
@@ -120,7 +121,7 @@ export function MonitorTopBar({
 	const chainsFit = useChainsFit(
 		bar,
 		summaryShown,
-		`${chains.map((c) => c.id).join()}|${failure ? failureSummary(failure) : ""}`,
+		`${chains.map((c) => c.id).join()}|${failure ? partsText(failureSummary(failure)) : ""}`,
 	);
 
 	return (
@@ -141,7 +142,11 @@ export function MonitorTopBar({
 			{/* 窄的时候先截断场景名和触发人、开始时间；耗时是盯运行的人要看的，不让出位置。 */}
 			<div className="flex min-w-44 shrink-[2] flex-col leading-tight">
 				<h1 className="m-0 flex items-center gap-1.5 truncate text-sm font-semibold">
-					<span className="truncate">{name ?? "场景"}</span>
+					{name === undefined ? (
+						<span className="truncate">场景</span>
+					) : (
+						<Truncate parts={[member("scenario.name", name)]} />
+					)}
 					<Badge className="font-mono">v{run.orchestration_version}</Badge>
 				</h1>
 				<span className="flex min-w-0 text-xs text-fg-3">
@@ -188,12 +193,19 @@ export function MonitorTopBar({
 					const s = chainRunStatus(chain, run.cancel !== null);
 					return (
 						<li key={chain.id}>
-							<Badge title={`${chainLabel(chain)} · ${s.label}`}>
+							<Badge
+								title={untrustedPartsPlain([...chainParts(chain), fixed` · `, untrusted(s.label)])}
+							>
 								{chain.depth === 0 ? (
 									"主链"
 								) : (
 									<span className="font-mono">
-										{chain.name || chain.chain_id} · {shortId(chain.id).slice(0, 4)}
+										{chain.name ? (
+											<MemberText field="subflow.name" text={chain.name} />
+										) : (
+											<MemberText field="node.id" text={chain.chain_id} />
+										)}{" "}
+										· {shortId(chain.id).slice(0, 4)}
 									</span>
 								)}
 								<StatusDot kind={s.kind} />
@@ -279,7 +291,7 @@ function FailureSummary({ failure }: { failure: RunFailure }) {
 	const actions = useMonitorActions();
 	return (
 		<Truncate
-			label={`${untrustedPlain(failureSummary(failure))}\n点击查看这个节点的尝试`}
+			label={untrustedPartsPlain([...failureSummary(failure), fixed`\n点击查看这个节点的尝试`])}
 			render={
 				<button
 					type="button"

@@ -2,14 +2,22 @@ import type { RunFocusItem } from "@sfly/schema";
 import { cn } from "cn";
 import { useMemo } from "react";
 import { nodeStatusView, StatusDot } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
-import { FOCUS, hiddenSeriesLabel, MONITOR_VIEW_LABEL, viewInLabel } from "#/lib/copy";
+import { MemberText, UntrustedParts } from "#/components/untrusted-text";
+import { hiddenSeriesLabel, MONITOR_VIEW_LABEL, viewInParts } from "#/lib/copy";
+import { fixed } from "#/lib/untrusted-text";
 import { attemptWindow } from "#/monitor/charts";
 import { Button } from "@/components/ui/button";
 import { AnomalyNote } from "./AnomalyNote";
 import { FocusPlot } from "./FocusPlot";
 import { FocusValue } from "./FocusValue";
-import { readingFoot, readingLabel, readingState, sourceNodeName, staleText } from "./focus-format";
+import {
+	chartMissingParts,
+	readingFoot,
+	readingLabel,
+	readingState,
+	sourceNodeName,
+	staleText,
+} from "./focus-format";
 
 /** 绘图区的高度（px）；宽度取容器的实际宽度。 */
 const PLOT_HEIGHT = 156;
@@ -58,20 +66,24 @@ export function FocusChart({
 			<header className="flex items-baseline gap-2">
 				<StatusDot kind={nodeStatusView(item.source.status).kind} className="self-center" />
 				<h3 id={titleId} className="m-0 min-w-0 text-sm font-semibold wrap-anywhere text-fg-1">
-					<UntrustedText text={item.title} />
+					<MemberText field="focus_item.title" text={item.title} />
 				</h3>
 				{!item.unavailable && <FocusValue item={item} className="ml-auto flex-none truncate" />}
 			</header>
 			{item.anomaly ? (
-				<AnomalyNote item={item} generatedAt={generatedAt} suffix={` · ${sourceNodeName(item)}`} />
+				<AnomalyNote
+					item={item}
+					generatedAt={generatedAt}
+					suffix={[fixed` · `, ...sourceNodeName(item)]}
+				/>
 			) : (
 				<p className="m-0 font-mono text-xs text-fg-3">
-					{readingFoot(item, generatedAt, runEnded)}
+					<UntrustedParts parts={readingFoot(item, generatedAt, runEnded)} />
 				</p>
 			)}
 			{item.unavailable ? (
 				<p className="m-0 grid h-24 place-items-center text-xs text-fg-3">
-					<UntrustedText text={FOCUS.chartMissing(item.chart)} />
+					<UntrustedParts parts={chartMissingParts(item.chart)} />
 				</p>
 			) : (
 				<FocusPlot
@@ -90,7 +102,7 @@ export function FocusChart({
 			)}
 			<footer className="mt-auto flex justify-end pt-1">
 				<Button variant="link" onClick={onOpen} className="text-xs text-fg-2">
-					{viewInLabel(MONITOR_VIEW_LABEL.detail, sourceNodeName(item))}
+					<UntrustedParts parts={viewInParts(MONITOR_VIEW_LABEL.detail, sourceNodeName(item))} />
 				</Button>
 			</footer>
 		</article>

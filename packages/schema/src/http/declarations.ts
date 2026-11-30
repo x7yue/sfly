@@ -1,4 +1,5 @@
-import type { z } from "zod";
+import { z } from "zod";
+import { PendingOperationAccepted } from "../pending-operations.js";
 import {
 	EFFECTS,
 	RESOURCE_KINDS,
@@ -92,7 +93,7 @@ export const PATH_KINDS: Readonly<Record<string, PathKind>> = {
 	"/projects": {
 		kind: "account",
 		exact: true,
-		why: "列出我能进的项目（#499）：定位在发起请求的用户自己（他是成员的项目，平台管理员看到全部），路径不带项目",
+		why: "列出我能进的项目、建项目（#499）：不属于任何项目（列出的是发起请求的用户能进的；建项目只有平台管理员），路径不带项目",
 	},
 	"/projects/:project": {
 		kind: "project",
@@ -126,6 +127,10 @@ export const PATH_KINDS: Readonly<Record<string, PathKind>> = {
 	"/projects/:project/sessions": {
 		kind: "session",
 		why: "项目里的会话：列出和新建，路径里的 :project 是项目标识（会话的集合属于项目）",
+	},
+	"/projects/:project/pending-operations": {
+		kind: "session",
+		why: "项目里各个会话的待批准的操作（#496）：挂在会话下，路径里的 :project 是项目标识",
 	},
 	"/sessions": {
 		kind: "session",
@@ -610,6 +615,55 @@ export function checkRouteDeclarations(
 		for (const problem of checkProjectPath(def)) add(def, problem);
 		for (const problem of checkProjectInPath(def, kind, target)) add(def, problem);
 		for (const problem of checkPathKind(def, kind, rules)) add(def, problem);
+		for (const problem of checkApprovable(def)) add(def, problem);
+	}
+	return problems;
+}
+
+/**
+ * 待批准的操作（#496）的声明站得住：
+ * - 声明了 `approvable` 的是写接口，响应写成 `orPending(...)`（可能返回 202 `PendingOperationAccepted`）；
+ * - 会话令牌按勾选拒绝、又可以批准的接口都声明了：定位到一个已有场景的写（不新建、不删除归档）是 `scenario`。
+ *   访问检查按同一个条件拒绝（`apps/server/src/auth/access-guard.ts`）：漏声明的接口会话令牌越权时只能得到 403。
+ */
+function checkApprovable(def: RouteDef): string[] {
+	const approvable = "approvable" in def ? def.approvable : undefined;
+	const problems: string[] = [];
+	if (approvable !== undefined) {
+		if (def.effect !== "write") problems.push("approvable 只能写在写接口上");
+		const response = "response" in def ? def.response : undefined;
+		const options = response instanceof z.ZodUnion ? (response.options as readonly unknown[]) : [];
+		if (!options.includes(PendingOperationAccepted)) {
+			problems.push("声明了 approvable 的接口可能返回 202：response 要写成 orPending(原来的响应)");
+		}
+	}
+	const target = def.resource?.target;
+	const onScenario =
+		def.effect === "write" &&
+		def.resource?.kind === "scenario" &&
+		typeof target === "object" &&
+		target !== null &&
+		"params" in target &&
+		def.creates === undefined &&
+		def.removes !== true;
+	if (onScenario && approvable !== "scenario") {
+		problems.push(
+			'改一个已有场景的写，会话令牌越出勾选时变成待批准的操作：要声明 approvable: "scenario"',
+		);
+	}
+	// 写一个已有的运行（取消）：会话令牌取消不是它触发的运行时变成待批准的操作（访问检查按同一个条件拒绝）。
+	const onRun =
+		def.effect === "write" &&
+		def.resource?.kind === "run" &&
+		typeof target === "object" &&
+		target !== null &&
+		"params" in target &&
+		def.creates === undefined &&
+		def.removes !== true;
+	if (onRun && approvable !== "cancel_run") {
+		problems.push(
+			'写一个已有的运行（取消），会话令牌取消别人的运行时变成待批准的操作：要声明 approvable: "cancel_run"',
+		);
 	}
 	return problems;
 }

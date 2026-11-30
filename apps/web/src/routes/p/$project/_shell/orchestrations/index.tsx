@@ -1,5 +1,5 @@
 import { agentsApi, orchestrationsApi } from "@sfly/schema";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
 	ArchiveIcon,
@@ -17,7 +17,7 @@ import { Page, PageHeader, Panel } from "#/components/page";
 import { apiQuery } from "#/lib/api";
 import { MESSAGE, PAGE, TERM } from "#/lib/copy";
 import { STATUS_POLL_MS } from "#/lib/polling";
-import { useProject } from "#/lib/project";
+import { keepWithinProject, useProject } from "#/lib/project";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { useSearchInput } from "#/lib/use-search-input";
 import { ScenarioCards, ScenarioRunDrawer, ScenarioTable } from "#/scenarios/ScenarioList";
@@ -67,8 +67,8 @@ function ScenariosPage() {
 				archived: search.archived ? "true" : undefined,
 			},
 		}),
-		// 搜索、切换筛选时保留上一次的结果，不闪骨架；运行状态每 5 秒刷新。
-		placeholderData: keepPreviousData,
+		// 搜索、切换筛选时保留上一次的结果，不闪骨架（换了项目不保留）；运行状态每 5 秒刷新。
+		placeholderData: keepWithinProject(project),
 		refetchInterval: STATUS_POLL_MS,
 	});
 	const agents = useQuery(apiQuery(agentsApi.list, { params: { project } }));
@@ -83,7 +83,7 @@ function ScenariosPage() {
 				title={search.archived ? PAGE.archivedScenarios : PAGE.scenarios}
 				count={scenarios.data?.orchestrations.length}
 				actions={
-					<Button variant="primary" onClick={() => overlays.open("new-scenario")}>
+					<Button variant="primary" onClick={() => overlays.project?.newScenario()}>
 						<PlusIcon />
 						新建场景
 					</Button>
@@ -184,7 +184,7 @@ function ScenariosPage() {
 									description="场景把节点串成一条测试链路。新建后自带一个入口节点；需要先发布至少一个节点包。"
 								>
 									<div className="flex justify-center gap-2">
-										<Button onClick={() => overlays.open("new-scenario")}>
+										<Button onClick={() => overlays.project?.newScenario()}>
 											<PlusIcon />
 											新建场景
 										</Button>

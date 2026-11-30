@@ -84,6 +84,32 @@ describe("一轮结束时提交", () => {
 		expect(log(harness.workdir)).toHaveLength(1);
 	});
 
+	it("只改了嵌套仓库里面的一轮（#786）：没有 platform 事件，turn_end 列出嵌套仓库；外层有改动的一轮不列", async () => {
+		const harness = await start();
+		const id = crypto.randomUUID();
+		const nested =
+			"mkdir -p probe && cd probe && git init -q -b main && echo 1 > node.py && " +
+			"git -c user.name=m -c user.email=m@m.invalid add -A && " +
+			"git -c user.name=m -c user.email=m@m.invalid commit -q -m init";
+		// 第一轮建了嵌套仓库：外层多了它的指针，照常提交，结局里不列。
+		await harness.prompt(id, { session: SESSION, text: `run:${nested};;settle` });
+		await harness.turnEnd(id);
+		const turnEnd = (turn: number) =>
+			eventsOf(harness, id).find((e) => e.type === "turn_end" && e.turn === turn);
+		expect(commitsOf(harness, id)).toHaveLength(1);
+		expect(turnEnd(1)).not.toHaveProperty("nested_repos");
+		// 第二轮只改嵌套仓库里面：平台的提交记不下，结局里写明有哪些嵌套仓库。
+		await harness.prompt(id, {
+			turn: 2,
+			session: SESSION,
+			text: "run:echo 2 > probe/node.py;;settle",
+		});
+		await harness.turnEnd(id, 2);
+		expect(commitsOf(harness, id)).toHaveLength(1);
+		expect(turnEnd(2)).toMatchObject({ type: "turn_end", nested_repos: ["probe"] });
+		expect(turnEnd(2)).not.toHaveProperty("nested_repos_more");
+	});
+
 	it("两轮：各一个提交，说明里是各自的轮次；第二轮的差异只有第二轮改的", async () => {
 		const harness = await start();
 		const id = crypto.randomUUID();
@@ -230,14 +256,16 @@ describe("提交不执行模型能改的任何东西", () => {
 		await harness.prompt(id, {
 			session: SESSION,
 			secret_env: { SFLY_API_TOKEN: "tok-0123456789abcdef" },
-			env: { SFLY_NICKNAME: "alice" },
+			env: { SFLY_LOGIN_NAME: "alice" },
 			text: "run:echo a > a.txt;;settle",
 		});
 		await harness.turnEnd(id);
 		expect(harness.workbench.runs.length).toBeGreaterThan(5);
 		const all = JSON.stringify(harness.workbench.runs);
 		expect(all).not.toContain("tok-0123456789abcdef");
-		expect(all).not.toContain("SFLY_NICKNAME");
+		// 平台自己的命令（提交、看改动）不带这一轮的环境；助手跑的命令确实带：extension.test.ts 的命令工具那条
+		// （`workbench.runs[0].env` 是 `{ SFLY_LOGIN_NAME: "tester" }`）、integration.test.ts（命令输出里有 `login=tester`）。
+		expect(all).not.toContain("SFLY_LOGIN_NAME");
 		expect(commitsOf(harness, id)).toHaveLength(1);
 	});
 });

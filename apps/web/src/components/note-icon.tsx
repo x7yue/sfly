@@ -5,6 +5,7 @@ import { StickyNoteIcon } from "lucide-react";
 export const NoteGlyph = StickyNoteIcon;
 
 import { useEffect, useId, useRef, useState } from "react";
+import { UntrustedText } from "#/components/untrusted-text";
 import { TERM } from "#/lib/copy";
 import { useHostKeyboardFocus } from "#/lib/host-focus";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -108,12 +109,12 @@ export function NoteIcon({
 						// 提示本身没有 overflow（箭头画在它外面）；滚动区的最大高度是浮层算出来的可用高度，扣掉 1px 的上下描边。
 						className="max-h-[calc(var(--available-height)-2px)] w-max max-w-[min(36rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain px-2.5 py-1.5 text-left wrap-anywhere whitespace-pre-wrap"
 					>
-						{note}
+						<UntrustedText text={note} mode="text" />
 					</div>
 				</TooltipContent>
 			</Tooltip>
 			<span id={noteId} className="sr-only">
-				{note}
+				<UntrustedText text={note} mode="text" />
 			</span>
 		</>
 	);

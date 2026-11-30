@@ -9,6 +9,8 @@ import { type NodeChange, ViewportPortal } from "@xyflow/react";
 import { cn } from "cn";
 import { type CSSProperties, type ReactNode, useEffect, useId, useMemo, useRef } from "react";
 import { NoteGlyph } from "#/components/note-icon";
+import { UntrustedText } from "#/components/untrusted-text";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { AnnotationTitleEditor } from "./AnnotationTitleEditor";
 import { type BandDrag, useBandDrag } from "./annotation-drag";
 import { AnnotationToolbar } from "./CanvasToolbar";
@@ -71,7 +73,7 @@ export function AnnotationBoxes({
 						data-annotation-color={annotationColor(annotation)}
 						data-selected={selected === id || undefined}
 						data-drop-target={dropTarget === id || undefined}
-						aria-label={`注释框 ${annotation.title}`}
+						aria-label={`注释框 ${untrustedPlain(annotation.title)}`}
 						className={cn(
 							"pointer-events-none absolute -z-20 rounded-2xl border border-canvas-annotation-line bg-canvas-annotation-panel data-selected:border-canvas-node-selected data-selected:shadow-[0_0_0_0.5px_var(--canvas-node-selected),0_0_0_5px_var(--canvas-node-selected-ring)]",
 							"data-drop-target:bg-canvas-annotation-panel-drop data-drop-target:outline-[1.5px] data-drop-target:outline-offset-4 data-drop-target:outline-canvas-node-selected data-drop-target:outline-dashed",
@@ -198,7 +200,7 @@ function Heading({
 						tabIndex={-1}
 						data-annotation-band=""
 						data-selected={selected || undefined}
-						aria-label={`选中注释框 ${annotation.title}`}
+						aria-label={`选中注释框 ${untrustedPlain(annotation.title)}`}
 						aria-pressed={selected}
 						aria-describedby={note ? noteId : undefined}
 						className={titleClass}
@@ -207,7 +209,7 @@ function Heading({
 						{...interactive}
 						onDoubleClick={rename?.start}
 					>
-						{annotation.title}
+						<UntrustedText text={annotation.title} />
 					</button>
 				) : (
 					<div
@@ -217,7 +219,7 @@ function Heading({
 						style={titleStyle}
 						{...hover}
 					>
-						{annotation.title}
+						<UntrustedText text={annotation.title} />
 					</div>
 				)}
 				{toolbar}
@@ -250,13 +252,13 @@ function Heading({
 						)}
 					>
 						<NoteGlyph className="mr-[0.45em] inline-block size-[1.1em] align-[-0.2em] text-canvas-annotation-swatch" />
-						{note}
+						<UntrustedText text={note} mode="text" />
 					</p>
 				</div>
 			)}
 			{note && (
 				<span id={noteId} hidden>
-					{note}
+					<UntrustedText text={note} mode="text" />
 				</span>
 			)}
 		</>

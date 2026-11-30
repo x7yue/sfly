@@ -7,4 +7,4 @@ cp -r "$here/src/." src/
 cp -r "$here/tests/." tests/
 uv run -q ruff format
 uv run -q pytest -q
-sfly run start 'demo 巡检-联调-eval' --wait --timeout 2m
+sfly run start 'demo 巡检-联调-aeval_admin' --wait --timeout 2m

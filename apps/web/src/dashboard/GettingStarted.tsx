@@ -157,7 +157,7 @@ export function GettingStarted({ setup }: { setup: DashboardSetup }) {
 				<Button
 					variant={buttonVariant("scenario")}
 					size={buttonSize("scenario")}
-					onClick={() => overlays.open("new-scenario")}
+					onClick={() => overlays.project?.newScenario()}
 				>
 					{ACTION.newScenario}
 				</Button>

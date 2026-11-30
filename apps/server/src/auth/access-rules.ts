@@ -88,6 +88,7 @@ export function exhaustive(value: never): never {
  *   清了、库里的登录却还有效，拿到这个 Cookie 的人还能继续用）；没带 Cookie、Cookie 已经失效，就只清 Cookie：
  *   不然页面说「已登出」，Cookie 还在，刷新又是登录着；
  * - `platform_admin`：只认平台管理员的登录 Cookie（管理账号）；不是平台管理员是 403；
+ * - `platform_admin_or_personal`：平台管理员的登录 Cookie 或他的个人令牌（建项目，#499）；不是平台管理员是 403，别的凭据是 403；
  * - `login_or_personal`：登录 Cookie 或个人令牌（列出自己的令牌、我能进的项目；吊销自己的令牌：个人令牌只能吊销它自己，由处理函数核对）；
  *   不带凭据是 401，别的凭据（项目令牌、会话令牌…）是 403；
  * - `login_or_password`：签发个人令牌：登录 Cookie，或者请求体里的账号密码（`sfly login` 换令牌，由处理函数验证）；
@@ -100,6 +101,7 @@ export type AccountCredential =
 	| "login"
 	| "logout"
 	| "platform_admin"
+	| "platform_admin_or_personal"
 	| "login_or_personal"
 	| "login_or_password";
 
@@ -120,9 +122,45 @@ export const ACCOUNT_ROUTES = {
 	"GET /account/tokens": "login_or_personal",
 	// 列出我能进的项目（#499）：控制台的项目切换和命令行的 `sfly project list` 用。
 	"GET /projects": "login_or_personal",
+	// 建项目（#499）：平台管理员本人的登录或个人令牌（命令行能建）。
+	"POST /projects": "platform_admin_or_personal",
 	"POST /account/tokens": "login_or_password",
 	"DELETE /account/tokens/:id": "login_or_personal",
 } as const satisfies Record<string, AccountCredential>;
+
+/** 这条规则认不认个人令牌（登录一直认）。 */
+export const acceptsPersonal = (rule: AccountCredential): boolean =>
+	rule === "login_or_personal" || rule === "platform_admin_or_personal";
+
+/** 这条规则是不是只给平台管理员。 */
+export const needsPlatformAdmin = (rule: AccountCredential): boolean =>
+	rule === "platform_admin" || rule === "platform_admin_or_personal";
+
+/** 账号类接口不认这种凭据时的说明。 */
+export function wrongAccountCredential(rule: AccountCredential): string {
+	if (rule === "login_or_password") {
+		return "令牌不能签发令牌：用登录（Cookie）签发，或者用账号密码换（sfly login）";
+	}
+	return acceptsPersonal(rule)
+		? "这个接口只认登录（Cookie）和个人令牌，别的凭据不能用它"
+		: "这个接口只认登录（Cookie），令牌和别的凭据不能用它";
+}
+
+/**
+ * 平台管理员用个人令牌做平台一级的事（建项目，#499）：令牌不能限定了项目，要带「管理」范围。
+ * 令牌的范围是签发时收窄过的（只读的令牌、只给一个项目的令牌），不能借平台管理员的身份越过它；登录没有自己的范围，不受这条限制。
+ */
+export function personalTokenMayAdminister(person: {
+	kind: string;
+	granted: readonly string[] | undefined;
+	limit: string | null;
+}): boolean {
+	if (person.kind !== "personal") return true;
+	return person.limit === null && (person.granted ?? []).includes("manage");
+}
+
+export const PERSONAL_TOKEN_NOT_ADMIN =
+	"这个个人令牌不能做平台一级的事：要不限定项目、带「管理」范围的令牌（sfly login 默认签的就是），或者在控制台登录后操作";
 
 /**
  * 被停用的用户仍然可以用自己的凭据做的事：吊销自己的凭据（#578）。停用是可撤回的暂停，不是作废：停用期间他的登录和个人令牌对

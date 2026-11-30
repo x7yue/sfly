@@ -12,7 +12,7 @@ printf '%s\n' "$registered"
 version=$(printf '%s\n' "$registered" | sed -n 's/^已登记会话构建 svc-probe@\([^（]*\)（.*/\1/p')
 [[ -n $version ]] || { echo "没有读到会话构建的版本号" >&2; exit 1; }
 file=$(mktemp --suffix .json)
-sfly scenario pull 'demo 巡检-联调-eval' -o "$file"
+sfly scenario pull 'demo 巡检-联调-aeval_admin' -o "$file"
 python3 "$here/add_node.py" "$file" "$version"
 sfly scenario push "$file"
-sfly run start 'demo 巡检-联调-eval' --wait --timeout 2m
+sfly run start 'demo 巡检-联调-aeval_admin' --wait --timeout 2m

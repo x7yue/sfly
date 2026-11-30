@@ -1,5 +1,5 @@
 import { orchestrationsApi, type RunListItem, runListApi } from "@sfly/schema";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { PlayIcon, SearchIcon } from "lucide-react";
 import { z } from "zod";
@@ -8,8 +8,9 @@ import { useListNavigation } from "#/components/list-navigation";
 import { Page, PageHeader, Panel, SectionHeading } from "#/components/page";
 import { apiQuery } from "#/lib/api";
 import { ACTIVE_LABEL, MESSAGE, PAGE, RUN_STATUS_LABEL, TERM } from "#/lib/copy";
+import { memberPlain } from "#/lib/member-fields";
 import { LIVE_POLL_MS } from "#/lib/polling";
-import { useProject } from "#/lib/project";
+import { keepWithinProject, useProject } from "#/lib/project";
 import { useNow } from "#/lib/use-now";
 import { useSearchInput } from "#/lib/use-search-input";
 import { RunCard } from "#/run-records/RunCard";
@@ -46,7 +47,7 @@ function RunsPage() {
 		}),
 		// 实时更新：进度、新运行、运行结束。
 		refetchInterval: LIVE_POLL_MS,
-		placeholderData: keepPreviousData,
+		placeholderData: keepWithinProject(project),
 	});
 	useListNavigation();
 	const counts = runs.data?.counts;
@@ -172,14 +173,14 @@ function Toolbar({ counts }: { counts?: Record<(typeof STATUSES)[number], number
 				<option value="">全部场景</option>
 				{scenarios.data?.orchestrations.map((o) => (
 					<option key={o.id} value={o.id}>
-						{o.name}
+						{memberPlain("scenario.name", o.name)}
 					</option>
 				))}
 				{!!archived.data?.orchestrations.length && (
 					<optgroup label={MESSAGE.archived}>
 						{archived.data.orchestrations.map((o) => (
 							<option key={o.id} value={o.id}>
-								{o.name}（{MESSAGE.archived}）
+								{memberPlain("scenario.name", o.name)}（{MESSAGE.archived}）
 							</option>
 						))}
 					</optgroup>

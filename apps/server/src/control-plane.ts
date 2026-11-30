@@ -23,6 +23,7 @@ import {
 	artifactBaseUrl,
 	DEFAULT_ARTIFACT_LIMIT_BYTES,
 } from "./artifacts/artifact-store.js";
+import type { ApprovalGrant } from "./auth/access-guard.js";
 import { AccountService } from "./auth/accounts.js";
 import { bootstrapFirstAdmin, type InitialAdmin } from "./auth/bootstrap.js";
 import { LoginThrottle, type LoginThrottleOptions } from "./auth/login-throttle.js";
@@ -64,6 +65,7 @@ import { createPackageRepository } from "./packages/package-repository.js";
 import { SessionBuildReclaim } from "./packages/session-builds.js";
 import { createStdIndex } from "./packages/std-index.js";
 import { PresetStore } from "./presets/preset-store.js";
+import { ProjectMembership } from "./projects/project-members.js";
 import { ProjectWorkbench } from "./projects/project-workbench.js";
 import { type Mirrors, publicMirrors } from "./public-config.js";
 import { Retention } from "./retention/retention.js";
@@ -276,6 +278,8 @@ export interface ControlPlane {
 	readonly agentCredentials: AgentCredentialService;
 	/** 历史运行的后台迁移（#503）：测试直接做一轮、读进度。 */
 	readonly historyRuns: Pick<HistoryRuns, "sweep" | "progress">;
+	/** 造批准执行的票据（#496，测试用：证明票据只能用一次、只认说好的接口，外面伪造不出来）。 */
+	readonly approvals: { issue(grant: ApprovalGrant): string };
 	/**
 	 * 关闭控制面。**可以重复调用，第二次起拿到的是同一个 promise**（和第一次同时落定，不会比它先完成）：只关一次，不再去关已经关了的东西
 	 * （第二次关连接池会拒绝）。调用方不止一个（停止信号、致命错误之后的有序退出），谁先谁后都是同一个结果，不会有一方在另一方还没关完时
@@ -613,6 +617,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	// 假哈希提前算好（不等第一个不存在的登录名）；算不出来不挡启动，用到时再算。
 	void accounts.warmUp().catch(() => {});
 	const tokens = new TokenService({ db: database.db, clock, revocations });
+	// 项目和成员：移出项目时广播，他在这个项目里打开的事件流跟着关（#499）。
+	const membership = new ProjectMembership({ db: database.db, clock, revocations });
 	// Agent 凭据吊销时，用它连着的 Agent 连接断开（#492）。
 	const agentCredentials = new AgentCredentialService({
 		db: database.db,
@@ -704,6 +710,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		metricQueries,
 		retention,
 		historyRuns,
+		vaultKey,
 		artifacts,
 		publicConfig: {
 			httpUrl: () => publicHttpUrl,
@@ -735,6 +742,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		tokens,
 		agentCredentials,
 		workbench,
+		membership,
 		loginIdleMs: options.loginIdleMs,
 		// 登录 Cookie 的跨站检查：配置的公开地址（反向代理后面是浏览器看到的地址），加上开发时 vite 的地址；
 		// 没有配置公开地址时用请求的 Host 兜底。
@@ -755,6 +763,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	// 下面把 `listen` 的错误都换成「监听失败」会盖掉真正的原因（哪条路由、哪里不对），还把人指到 SFLY_HTTP_HOST。`ready` 在监听之前做，
 	// 登记的错误照原样出来；之后 `listen` 抛出的才都是监听失败。
 	await api.ready();
+	// 上次在执行中途退出、留在「执行中」的待批准的操作（#496）记成失败、结果未知：开始服务之前做完，不自动重做。
+	await api.pendingOperations?.recover();
 	// 监听不了时的说明只有变量名、端口和错误码（util/listen-error.ts）：Node 的报错会把监听地址原样带出来。
 	await listening("http", options.http?.port ?? 0, () =>
 		api.listen({ host: httpHost, port: options.http?.port ?? 0 }),
@@ -952,6 +962,13 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		assistantConnected: () => assistantConnection?.connected ?? false,
 		agentCredentials,
 		historyRuns,
+		approvals: {
+			issue: (grant) => {
+				const guard = api.accessGuard;
+				if (guard === null) throw new Error("没有访问检查");
+				return guard.issueApproval(grant);
+			},
+		},
 		close: () => {
 			closing ??= close();
 			return closing;

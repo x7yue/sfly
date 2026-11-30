@@ -2,7 +2,9 @@ import { secretsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { apiQuery } from "#/lib/api";
+import { member } from "#/lib/member-fields";
 import { useProject, useProjectScopes } from "#/lib/project";
+import { fixed, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 
@@ -75,7 +77,7 @@ export function RefToggle({
 		<div className="flex items-center gap-1.5 text-xs text-fg-2">
 			<Checkbox
 				id={id}
-				aria-label={`引用项目密钥 ${name}`}
+				aria-label={untrustedPartsPlain([fixed`引用项目密钥 `, member("param.name", name)])}
 				checked={checked}
 				onChange={(e) => onChange(e.target.checked)}
 			/>

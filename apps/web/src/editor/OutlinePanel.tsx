@@ -4,6 +4,7 @@ import { ChevronRightIcon, PanelLeftCloseIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
 import { idParts, KIND_META } from "#/components/canvas/node-display";
 import { MESSAGE, TERM } from "#/lib/copy";
+import { memberPlain } from "#/lib/member-fields";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -126,7 +127,7 @@ function Group({
 	children: React.ReactNode;
 }) {
 	return (
-		<section aria-label={`注释框 ${annotation.title}`} className="mt-1">
+		<section aria-label={`注释框 ${untrustedPlain(annotation.title)}`} className="mt-1">
 			<div
 				className={cn(
 					"flex items-center gap-0.5 rounded-md hover:bg-raised",
@@ -135,7 +136,7 @@ function Group({
 			>
 				<button
 					type="button"
-					aria-label={open ? `收起 ${annotation.title}` : `展开 ${annotation.title}`}
+					aria-label={`${open ? "收起" : "展开"} ${untrustedPlain(annotation.title)}`}
 					aria-expanded={open}
 					onClick={onToggle}
 					className="grid size-6 flex-none cursor-pointer place-items-center rounded-sm text-fg-3 hover:text-fg-1"
@@ -153,7 +154,9 @@ function Group({
 						aria-hidden
 						className="size-2.5 flex-none rounded-full bg-canvas-annotation-swatch forced-color-adjust-none"
 					/>
-					<Truncate className="flex-1">{annotation.title}</Truncate>
+					<Truncate untrusted className="flex-1">
+						{annotation.title}
+					</Truncate>
 					<span className="flex-none font-mono text-xs font-normal text-fg-3">{count}</span>
 				</button>
 			</div>
@@ -192,7 +195,8 @@ function NodeList({
 									)}
 								/>
 							}
-							label={n.title === n.id ? title : `${title}\n${n.id}`}
+							// 节点 ID 先单独转写再拼进悬停的全文；点击定位用原值（上面的 onLocate）。
+							label={n.title === n.id ? title : `${title}\n${memberPlain("node.id", n.id)}`}
 						>
 							{Icon && <Icon aria-hidden className="size-3.5 flex-none text-fg-3" />}
 							<Truncate untrusted className="flex-1">
@@ -200,6 +204,7 @@ function NodeList({
 							</Truncate>
 							{n.title !== n.id && (
 								<Truncate
+									untrusted
 									keepEnd={idParts(n.id).tail.length}
 									className="max-w-[40%] flex-none font-mono text-xs text-fg-3"
 								>

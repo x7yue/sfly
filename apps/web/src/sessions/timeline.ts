@@ -1,7 +1,9 @@
 import {
+	type ApprovableKind,
 	type CommitFile,
 	type ErrorClass,
 	type NoticeKind,
+	type PendingOperationStatus,
 	SESSION_EVENT_LIMITS,
 	type SessionEvent,
 	type SessionStatus,
@@ -38,6 +40,8 @@ import {
  *   开始前补提交（`beforeSession`），事件的 `turn` 就是这一轮，靠位置认：它出现在这一轮的模型说话、调工具之前；
  * - `platform`（平台在会话里留下的记录，只有控制面写，助手说的话不进来）：`run`（助手触发了一次运行）和 `scenario_version`（保存了场景的一个版本）
  *   各一行（{@link RecordItem}，#547）；右侧的「成果」也从这些事件生成（`results.ts`）；
+ * - `operation`（待批准的操作新建了、状态变了，#496）：每次一行平台记录（{@link OperationItem}），写种类和状态；「已批准，正在执行」
+ *   不单独一行（批准之后马上就是执行的结果，那一行才是要看的），卡片在右栏（`PendingOperations`）；
  * - **正在跑的命令的输出**（#545）：`tool_output` 追加到同一个调用那一行的 {@link ToolItem.output}（只留最后
  *   `SESSION_EVENT_LIMITS.runningToolOutputBytes` 个 UTF-8 字节，不切开字符），结果到了之后清空、以 `result.text` 为准；
  * - **快照**（`snapshot`，#545）：控制面在补发读完、切到实时的那一刻发一条（重连的、刚打开的页面都收到）。它是控制面内存里的状态，页面按
@@ -132,9 +136,12 @@ export type TimelineItem =
 			durationMs: number;
 			limitKind: TurnLimit | undefined;
 			errorClass: ErrorClass | undefined;
+			/** 平台的提交没有记下改动、工作区里有嵌套仓库时它们的路径（#786，`turn_end.nested_repos`）；没有时 undefined。 */
+			nestedRepos: { paths: string[]; more: boolean } | undefined;
 	  }
 	| RecordItem
 	| CommitItem
+	| OperationItem
 	| {
 			kind: "session_ended";
 			key: string;
@@ -198,6 +205,23 @@ export type RecordItem =
 	  };
 
 /**
+ * 待批准的操作的一次变化（`operation` 事件，#496）：会话令牌越权的请求存成了操作（`pending`），被批准之后执行完（`succeeded`、
+ * `failed`），被拒绝、失效、作废。控制面写的，和运行、场景版本一样是平台记录。
+ */
+export interface OperationItem {
+	kind: "operation";
+	key: string;
+	seq: number;
+	at: string;
+	turn: number;
+	operationId: string;
+	operationKind: ApprovableKind;
+	status: PendingOperationStatus;
+	/** 失败、作废、失效的原因（控制面写的）；其余为 null。 */
+	outcome: string | null;
+}
+
+/**
  * 用户的一句话是什么：`turn` 开一轮的话；`steer` 插话（在做时说的）；`behind` 排在这一轮后面的话（停止途中说的，这一轮的结局写下之后
  * 开始它）；`cancelled` 排着的话被撤掉了（`queue_cancelled`）。
  */
@@ -254,9 +278,9 @@ function beforeSession(state: TimelineState, turn: number): boolean {
 	if (state.currentTurn !== 1 || turn !== 1) return false;
 	for (let i = state.items.length - 1; i >= 0; i -= 1) {
 		const item = state.items[i] as TimelineItem;
-		// 运行和场景版本那一行（#547）是模型做的事留下的，和说话、调工具一样：在它们后面的提交不是补提交。
+		// 运行、场景版本（#547）和待批准的操作（#496）那一行是模型做的事留下的，和说话、调工具一样：在它们后面的提交不是补提交。
 		if (item.kind === "assistant" || item.kind === "tool") return false;
-		if (item.kind === "run" || item.kind === "version") return false;
+		if (item.kind === "run" || item.kind === "version" || item.kind === "operation") return false;
 		if (item.kind === "commit" && item.beforeSession) return false;
 		if (item.kind === "turn_end" || (item.kind === "user" && item.role === "turn")) return true;
 	}
@@ -730,6 +754,10 @@ function apply(state: TimelineState, event: SessionEvent): TimelineState {
 						durationMs: event.duration_ms,
 						limitKind: event.limit_kind,
 						errorClass: event.error_class,
+						nestedRepos: event.nested_repos && {
+							paths: event.nested_repos,
+							more: event.nested_repos_more ?? false,
+						},
 					},
 				],
 			};
@@ -816,6 +844,26 @@ function apply(state: TimelineState, event: SessionEvent): TimelineState {
 				};
 			}
 			return state;
+		case "operation":
+			// 批准之后、执行出结果之前的「正在执行」不单独一行：紧接着就是执行的结果。
+			if (event.status === "executing") return state;
+			return {
+				...state,
+				items: [
+					...state.items,
+					{
+						kind: "operation",
+						key: `e${event.seq}`,
+						seq: event.seq,
+						at: event.at,
+						turn: event.turn,
+						operationId: event.operation_id,
+						operationKind: event.kind,
+						status: event.status,
+						outcome: event.outcome,
+					},
+				],
+			};
 		case "tool_output": {
 			// 追加到同一个调用那一行的 `output`（只留最后一段）。没有这一行（调用在更早的一页里、控制面重启后才连上）、
 			// 已经有结果或被中止的：不认，快照会带上现场。

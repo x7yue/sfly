@@ -4,11 +4,11 @@ import type { RunFocusItem } from "@sfly/schema";
 import { cn } from "cn";
 import type { ReactElement, ReactNode } from "react";
 import { nodeStatusView, StatusDot } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
-import { FOCUS, TERM } from "#/lib/copy";
+import { MemberText, UntrustedParts } from "#/components/untrusted-text";
+import { TERM } from "#/lib/copy";
 import { AnomalyNote } from "./AnomalyNote";
 import { FocusValue } from "./FocusValue";
-import { readingFoot, readingLabel } from "./focus-format";
+import { chartMissingParts, readingFoot, readingLabel } from "./focus-format";
 
 /**
  * 关注项读数：一个关注项（或主指标）的一格读数，读数之间只用 1px 分隔，不套卡片。
@@ -50,12 +50,12 @@ export function FocusReadout({
 						<span className="flex items-start gap-1.5 text-xs text-fg-2">
 							<StatusDot kind={nodeStatusView(item.source.status).kind} className="mt-1.25" />
 							<span className="line-clamp-2 wrap-anywhere">
-								<UntrustedText text={item.title} />
+								<MemberText field="focus_item.title" text={item.title} />
 							</span>
 						</span>
 						{item.unavailable ? (
 							<span className="text-xs text-fg-3">
-								<UntrustedText text={FOCUS.chartMissing(item.chart)} />
+								<UntrustedParts parts={chartMissingParts(item.chart)} />
 							</span>
 						) : (
 							<FocusValue item={item} className="truncate" />
@@ -64,7 +64,7 @@ export function FocusReadout({
 							<AnomalyNote item={item} generatedAt={generatedAt} />
 						) : (
 							<span className="font-mono text-xs wrap-anywhere text-fg-3">
-								{readingFoot(item, generatedAt, runEnded)}
+								<UntrustedParts parts={readingFoot(item, generatedAt, runEnded)} />
 							</span>
 						)}
 					</>

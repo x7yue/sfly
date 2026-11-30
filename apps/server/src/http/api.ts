@@ -36,8 +36,9 @@ import type { TaskMetrics } from "../metrics/task-metrics.js";
 import type { OrchestrationStore } from "../orchestrations/orchestration-store.js";
 import type { PackageRepository } from "../packages/package-repository.js";
 import type { StdIndex } from "../packages/std-index.js";
+import { PendingOperations } from "../pending-operations/pending-operations.js";
 import type { PresetStore } from "../presets/preset-store.js";
-import { ProjectMembership } from "../projects/project-members.js";
+import type { ProjectMembership } from "../projects/project-members.js";
 import type { ProjectWorkbench } from "../projects/project-workbench.js";
 import type { PublicConfig } from "../public-config.js";
 import type { Retention } from "../retention/retention.js";
@@ -48,7 +49,7 @@ import type { ProjectSecrets } from "../secrets/project-secrets.js";
 import type { SessionService } from "../sessions/session-service.js";
 import { isLockTimeout, type SessionStore } from "../sessions/session-store.js";
 import { registerSse } from "../sse/sse.js";
-import { watchStreamCredentials } from "../sse/stream-recheck.js";
+import { streamAllowed, watchStreamCredentials } from "../sse/stream-recheck.js";
 import { sanitizeLogArgs, serializeError } from "../util/safe-error.js";
 import { installAccessGuard } from "./access.js";
 import { registerAccountRoutes } from "./account-routes.js";
@@ -69,6 +70,7 @@ import { registerMetricRoutes } from "./metric-routes.js";
 import { registerMovedRoutes } from "./moved-routes.js";
 import { registerOrchestrationRoutes } from "./orchestration-routes.js";
 import { registerPackageRoutes } from "./packages-routes.js";
+import { registerPendingOperationRoutes } from "./pending-operation-routes.js";
 import { registerPresetRoutes } from "./preset-routes.js";
 import { registerProjectRoutes } from "./project-routes.js";
 import { registerProjectWorkbenchRoutes } from "./project-workbench-routes.js";
@@ -107,6 +109,8 @@ export interface HttpApiDeps {
 	retention: Retention;
 	/** 历史运行的后台迁移（#503）：系统信息里的进度。 */
 	historyRuns: Pick<HistoryRuns, "progress">;
+	/** 钥匙文件里的钥匙：待批准的操作的请求体加密、请求的 HMAC（#496）。 */
+	vaultKey: Buffer;
 	artifacts: ArtifactStore;
 	/** 对外公开的地址、版本号和镜像（产物引用、Agent 下载与 install.sh、sfly 索引、文档占位符用）。 */
 	publicConfig: PublicConfig;
@@ -137,6 +141,8 @@ export interface HttpApiDeps {
 	agentCredentials: AgentCredentialService;
 	/** 项目的工作台：登记（`PUT /projects/:project/workbench`，src/projects/project-workbench.ts，#549）。 */
 	workbench: ProjectWorkbench;
+	/** 项目和成员（src/projects/project-members.ts，#499）。 */
+	membership: ProjectMembership;
 	/** 登录的空闲期限（毫秒）；默认 12 小时，要和 `accounts` 里的一致（下发和续期 Cookie 用它）。 */
 	loginIdleMs?: number;
 	/** 哪些来源算同源（登录 Cookie 的跨站检查，src/auth/cross-site.ts）。 */
@@ -199,6 +205,7 @@ export function buildHttpApi({
 	metricQueries,
 	retention,
 	historyRuns,
+	vaultKey,
 	artifacts,
 	publicConfig,
 	sdkWheels,
@@ -216,6 +223,7 @@ export function buildHttpApi({
 	tokens,
 	agentCredentials,
 	workbench,
+	membership,
 	loginIdleMs,
 	origins,
 	publicHttps,
@@ -271,11 +279,19 @@ export function buildHttpApi({
 		hub,
 		windowOpen: async () => !(await workbench.credentialRequired()),
 	});
-	installAccessGuard(
-		app,
-		new AccessGuard({ store: accessStore, clock, loginIdleMs, origins, legacy }),
-		{ publicHttps },
-	);
+	const guard = new AccessGuard({ store: accessStore, clock, loginIdleMs, origins, legacy });
+	installAccessGuard(app, guard, { publicHttps });
+	// 待批准的操作（#496）：会话令牌越权、可以批准的请求存成一条，批准后在进程内以批准人的身份重放（路由都注册好之后接上应用）。
+	const pendingOperations = new PendingOperations({
+		db: database.db,
+		clock,
+		sessions,
+		guard,
+		key: vaultKey,
+		orchestrations,
+		logError: (message, fields) => app.log.error(fields, message),
+	});
+	app.pendingOperations = pendingOperations;
 	// 每个响应都带控制面时间，页面据此修正浏览器时间（ADR 0018）；SSE 另有心跳事件。
 	// 在发出响应时取时间（不是收到请求时），处理耗时不算进页面的误差里。
 	app.addHook("onSend", async (_request, reply) => {
@@ -295,13 +311,16 @@ export function buildHttpApi({
 		clock,
 		version: publicConfig.version,
 		heartbeatMs: sseHeartbeatMs,
+		// 流登记之后、开始订阅之前再按库核对一次：访问检查到登记之间的移出、吊销也算数（#499）。
+		verify: (identity) => streamAllowed({ store: accessStore, clock }, identity),
 	});
 
-	// 登录被注销、用户被停用、令牌被吊销时，关掉受影响的事件流（ADR 0029「SSE」）。
+	// 登录被注销、用户被停用、令牌被吊销、被移出项目时，关掉受影响的事件流（ADR 0029「SSE」）。
 	const stopWatching = accounts.onRevoked((revocation) => {
 		sse.closeWhere((stream) => {
 			if (revocation.type === "token") return stream.tokenId === revocation.tokenId;
 			if (stream.userId !== revocation.userId) return false;
+			if (revocation.type === "membership") return stream.project === revocation.project;
 			if (revocation.type === "user") return true;
 			if (stream.loginId === null) return false;
 			if (revocation.only !== undefined) return stream.loginId === revocation.only;
@@ -378,10 +397,7 @@ export function buildHttpApi({
 		credentials: agentCredentials,
 		accounts,
 	});
-	registerProjectRoutes(app, {
-		membership: new ProjectMembership({ db: database.db, clock }),
-		accounts,
-	});
+	registerProjectRoutes(app, { membership, accounts });
 	registerProjectWorkbenchRoutes(app, { workbench });
 	registerDashboardRoutes(app, { db: database.db, clock, hub, queries: metricQueries });
 	registerFeishuBotRoutes(app, { bots: feishuBots, client: feishu, db: database.db });
@@ -413,6 +429,7 @@ export function buildHttpApi({
 	registerMetricRoutes(app, { metrics, queries: metricQueries });
 	registerActionRoutes(app, { actions, sse });
 	registerSessionRoutes(app, { db: database.db, sessions, service: sessionService, sse });
+	registerPendingOperationRoutes(app, { operations: pendingOperations });
 	registerArtifactRoutes(app, { artifacts, publicHttpUrl: publicConfig.httpUrl });
 	registerPackageRoutes(app, { packages, orchestrations });
 	registerSessionBuildRoutes(app, { packages, sessions });
@@ -424,5 +441,6 @@ export function buildHttpApi({
 		values: () => ({ SFLY_URL: publicConfig.httpUrl(), SFLY_VERSION: publicConfig.version }),
 	});
 
+	pendingOperations.attach(app);
 	return app;
 }

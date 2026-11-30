@@ -62,7 +62,7 @@ export function EditorTopLeft({
 				<ArrowLeftIcon />
 			</Link>
 			<h1 className="m-0 max-w-80 min-w-0 px-1 text-sm font-semibold">
-				<Truncate>{orchestration.name}</Truncate>
+				<Truncate untrusted>{orchestration.name}</Truncate>
 			</h1>
 			<span className="font-mono text-xs text-fg-3">
 				{version === 0 ? "未保存过" : `v${version}`}

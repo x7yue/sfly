@@ -14,12 +14,14 @@ import { memo } from "react";
 import { Elapsed } from "#/components/elapsed";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { StatusDot } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { SESSION } from "#/lib/copy";
 import { formatClock, formatFullDateTime } from "#/lib/format";
+import { fixed, joinUntrusted } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { CommitRow } from "./CommitRow";
+import { OperationRow } from "./OperationRow";
 import { RecordRow } from "./RecordRow";
 import { steerDeliveryLabel, turnEndText, turnEndTone, userRoleLabel } from "./session-text";
 import { ToolRow } from "./ToolRow";
@@ -182,6 +184,8 @@ const TimelineRow = memo(function TimelineRow({
 		case "run":
 		case "version":
 			return <RecordRow item={item} />;
+		case "operation":
+			return <OperationRow item={item} />;
 		case "notice":
 			return <NoticeRow item={item} />;
 		case "session_ended":
@@ -270,6 +274,36 @@ function TurnEndRow({ item }: { item: TurnEndItem }) {
 						{SESSION.turnEnd.stepsAbove}
 					</p>
 				)}
+				{item.nestedRepos && (
+					<NestedReposNote nested={item.nestedRepos} className="mt-1 pl-5.5 text-fg-2" />
+				)}
+			</li>
+		);
+	}
+	const ending = (
+		<>
+			<span aria-hidden className="h-px flex-1 bg-border-soft" />
+			<span
+				className={cn("flex items-center gap-1.5 text-fg-2", tone === "warn" && "text-warn-fg")}
+			>
+				{tone === "warn" && <TriangleAlertIcon aria-hidden className="size-3.5 flex-none" />}
+				<UntrustedText text={turnEndText(item)} />
+			</span>
+			<span aria-hidden className="h-px flex-1 bg-border-soft" />
+		</>
+	);
+	// 有嵌套仓库的说明时，结局那一行自己仍是 `turn-end`（文字就是 `turnEndText`），说明在它下面（和出了问题的结局一样）。
+	if (item.nestedRepos) {
+		return (
+			<li {...rowKey(item.key)} data-testid="turn-end-block" className="text-xs">
+				<div
+					data-testid="turn-end"
+					data-outcome={item.outcome}
+					className="flex items-center gap-3 py-1"
+				>
+					{ending}
+				</div>
+				<NestedReposNote nested={item.nestedRepos} className="text-center text-fg-3" />
 			</li>
 		);
 	}
@@ -280,15 +314,35 @@ function TurnEndRow({ item }: { item: TurnEndItem }) {
 			data-outcome={item.outcome}
 			className="flex items-center gap-3 py-1 text-xs"
 		>
-			<span aria-hidden className="h-px flex-1 bg-border-soft" />
-			<span
-				className={cn("flex items-center gap-1.5 text-fg-2", tone === "warn" && "text-warn-fg")}
-			>
-				{tone === "warn" && <TriangleAlertIcon aria-hidden className="size-3.5 flex-none" />}
-				<UntrustedText text={turnEndText(item)} />
-			</span>
-			<span aria-hidden className="h-px flex-1 bg-border-soft" />
+			{ending}
 		</li>
+	);
+}
+
+/**
+ * 这一轮平台的提交没有记下改动、工作区里有嵌套的 git 仓库时的一句说明（#786）：成果栏「工作区的提交」里也就没有这一轮，用户能看出
+ * 为什么。路径是模型能决定的文字，经不可信文字的组件显示。
+ */
+function NestedReposNote({
+	nested,
+	className,
+}: {
+	nested: NonNullable<TurnEndItem["nestedRepos"]>;
+	className?: string;
+}) {
+	return (
+		<p data-testid="turn-end-nested" className={cn("m-0 wrap-anywhere", className)}>
+			{/* 仓库的路径是工作区里的（别人写的）：每个各自是一段，用「、」连起来。 */}
+			<UntrustedParts
+				parts={[
+					fixed`工作区里有嵌套的 git 仓库（`,
+					...joinUntrusted(nested.paths, fixed`、`),
+					nested.more
+						? fixed` 等），平台的提交不记录它们里面的改动`
+						: fixed`），平台的提交不记录它们里面的改动`,
+				]}
+			/>
+		</p>
 	);
 }
 

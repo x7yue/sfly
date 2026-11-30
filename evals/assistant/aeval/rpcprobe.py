@@ -23,7 +23,7 @@ from typing import Any
 
 from aeval import docker as d
 from aeval.classify import read_events, tool_result_text
-from aeval.env import ASSISTANT_NICKNAME, Stack
+from aeval.env import ASSISTANT_ENV, Stack
 from aeval.models import FAKE, Model, load_models
 from aeval.session import run_session
 from aeval.toolcheck import EXPECT_B, ToolCheck
@@ -1166,7 +1166,7 @@ def models_json() -> str:
 TURN_CONFIG = {
     "address": "dev:50052",
     "workdir": ToolCheck.workspace,
-    "env": {"SFLY_NICKNAME": ASSISTANT_NICKNAME, "AI_AGENT": "pi"},
+    "env": dict(ASSISTANT_ENV),
     "defaultTimeoutSeconds": 1200,
     "secrets": [],
 }

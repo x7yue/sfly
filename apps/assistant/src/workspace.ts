@@ -1,7 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { posix } from "node:path";
 import { Code } from "@connectrpc/connect";
-import { type AssistantEvent, type CommitFile, SESSION_EVENT_LIMITS } from "@sfly/schema";
+import {
+	type AssistantEvent,
+	type CommitFile,
+	NESTED_REPOS_MAX,
+	SESSION_EVENT_LIMITS,
+} from "@sfly/schema";
 import { AgentAnswer, type AgentClient } from "./agent.js";
 import type { Redactor } from "./redact.js";
 
@@ -36,7 +41,8 @@ import type { Redactor } from "./redact.js";
  *    - 为什么不用模型的索引：索引里有子模块（`gitlink`）时，`add -A` 会进到子模块里看它改没改，子模块自己的 `.git/config` 和
  *      `.git/info/attributes` 里的过滤器、`fsmonitor` 就会执行（`diff.ignoreSubmodules`、`submodule.recurse` 都拦不住）；
  *      索引里的 `skip-worktree`、`assume-unchanged` 位会让改了的文件不进提交（记录少记）。空索引里什么都没有：工作区里的子仓库当作
- *      普通的嵌套仓库，记成一个 `gitlink`，不进去看。
+ *      普通的嵌套仓库，记成一个 `gitlink`，不进去看。所以嵌套仓库里面的改动不在平台的记录里：外层没有改动时把它们的路径交给调用方，
+ *      在这一轮的结局里写明（#786，{@link CommitOutcome.nested}）。
  *    - 代价：每一轮都把工作区里的文件全读一遍、哈希一遍（没有索引里的文件状态可省）：大工作区里 `add -A` 是主要耗时，30 秒的期限不够时
  *      这一轮的改动留给下一轮（sessions.ts）。
  *    - **提交成功之后把临时索引换到真的索引的位置**（见下面「提交之后换索引」）：模型在工作台上接着用 git 时，`git status`、`git commit`、
@@ -217,6 +223,12 @@ export interface CommitOutcome {
 	recorded: string | undefined;
 	/** 提交成功之后把临时索引换到真的索引的位置没做成：原因（给日志）。做成了、或者没有提交时 undefined。 */
 	indexError?: string;
+	/**
+	 * 没有改动、而工作区里有嵌套的 git 仓库或子模块时（#786）：它们的路径（相对工作区，按索引的顺序至多 {@link NESTED_REPOS_MAX} 个，
+	 * `more` 是还有别的）。平台的提交只把它们记成一个指针（`gitlink`），不进去看，里面的改动不在记录里；
+	 * 调用方在这一轮的结局里写明。有改动、或者没有嵌套仓库时 undefined。
+	 */
+	nested?: { paths: string[]; more: boolean };
 }
 
 interface Repository {
@@ -461,7 +473,17 @@ export async function commitChanges(
 			: EMPTY_TREE;
 		const baseTree = recordedTree ?? headTree;
 		if (tree === baseTree) {
-			return { result: undefined, recorded: recordedTree ? input.recorded : parent };
+			const nested = await nestedRepositories(agent, {
+				args: stageFlags,
+				cwd: workdir,
+				env: stage,
+				signal,
+			});
+			return {
+				result: undefined,
+				recorded: recordedTree ? input.recorded : parent,
+				...(nested && { nested }),
+			};
 		}
 		let note = recordedTree ? undefined : fallbackNote(input.recorded, parent);
 
@@ -550,6 +572,55 @@ export async function commitChanges(
 	} finally {
 		await removeScratch(agent, scratch, signal);
 	}
+}
+
+/**
+ * 工作区里嵌套的 git 仓库和子模块（#786）：暂存之后的临时索引里模式是 `160000`（`gitlink`）的条目。只读平台自己的临时索引
+ * （`ls-files --stage -z`，不看工作区的文件、不进嵌套仓库），和暂存同一个环境，不执行任何仓库里的东西。
+ *
+ * **边读边筛、读到结束**：普通文件的条目读过就丢，只留前 {@link NESTED_REPOS_MAX} 个 gitlink，之后再见到的只记 `more`。不按字节截断
+ * （大工作区里嵌套仓库排在后面时也找得到，只有一个时也不会多写「等」，#932 第 1 轮），也不提前结束命令：取消是有损的，取消和
+ * git 自己失败同时发生时分不清是哪一种（#932 第 3 轮）。所以结局只有三种：退出码 0 成功；非零报错；没拿到退出码（任何抛出）原样抛。
+ * 没有时 undefined。
+ */
+export async function nestedRepositories(
+	agent: WorkspaceAgent,
+	call: { args: string[]; cwd: string; env: Record<string, string>; signal?: AbortSignal },
+): Promise<{ paths: string[]; more: boolean } | undefined> {
+	const paths: string[] = [];
+	let more = false;
+	let pending = Buffer.alloc(0);
+	let stderr = "";
+	/** 一条完整的记录（`<模式> <对象> <阶段>\t<路径>`，不含结尾的 NUL）。 */
+	const take = (record: Buffer) => {
+		if (record.subarray(0, 7).toString("latin1") !== "160000 ") return;
+		const tab = record.indexOf(0x09);
+		if (tab < 0) return;
+		if (paths.length === NESTED_REPOS_MAX) more = true;
+		else paths.push(record.subarray(tab + 1).toString("utf8"));
+	};
+	const code = await agent.run(["git", ...GIT_FLAGS, ...call.args, "ls-files", "--stage", "-z"], {
+		cwd: call.cwd,
+		env: { ...GIT_ENV, ...call.env },
+		timeoutMs: STEP_TIMEOUT_MS,
+		...(call.signal && { signal: call.signal }),
+		onData: (data, stream) => {
+			if (stream === "stderr") {
+				if (stderr.length < STDERR_KEEP) stderr += Buffer.from(data).toString("utf8");
+				return;
+			}
+			let chunk = pending.length > 0 ? Buffer.concat([pending, data]) : Buffer.from(data);
+			for (let end = chunk.indexOf(0); end >= 0; end = chunk.indexOf(0)) {
+				take(chunk.subarray(0, end));
+				chunk = chunk.subarray(end + 1);
+			}
+			// 一条记录还没读完：留到下一段（不知道它是不是 gitlink 之前不能丢）。
+			pending = Buffer.from(chunk);
+		},
+	});
+	must({ code, stdout: Buffer.alloc(0), stderr, cut: false }, "git ls-files");
+	if (paths.length === 0) return undefined;
+	return { paths, more };
 }
 
 /**

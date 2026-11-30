@@ -17,7 +17,6 @@ import type {
 	DocumentDiffView,
 	EditOperations,
 	ErrorClass,
-	FeishuBotName,
 	FeishuBotScenario,
 	FeishuBotView,
 	FeishuTestResult,
@@ -32,6 +31,7 @@ import type {
 	MetricIncrement,
 	MetricSeries,
 	MetricSeriesQuery,
+	NewFeishuBotName,
 	NodeName,
 	NodeTypeView,
 	NoticeKind,
@@ -44,6 +44,9 @@ import type {
 	PackageSummary,
 	PackageVersionView,
 	ParamDeclView,
+	PendingOperationAccepted,
+	PendingOperationDecision,
+	PendingOperationView,
 	PlatformMetrics,
 	PlatformMetricsQuery,
 	PreflightAgent,
@@ -272,7 +275,7 @@ export interface Api {
 				params: ProjectParams;
 				body: {
 					/** 机器人名称：在项目内唯一（别的项目里可以有同名的），创建后不能改。 */
-					name: FeishuBotName;
+					name: NewFeishuBotName;
 					/** 飞书自定义机器人的 Webhook 地址（相当于一个凭据，响应里是打码的）。 */
 					webhook_url: FeishuWebhookUrl;
 				};
@@ -582,6 +585,10 @@ export interface Api {
 		 * 其余（文档不合法、base_version 不是非负整数）返回 400 `invalid_document`；文档里有已移除种类的节点（ADR 0028）时，
 		 * 错误信息写明哪些节点、怎么替换。
 		 *
+		 * **名字过名字的那张表**（#714）：节点的显示名称、子流程的名称、注释框的标题，这次新写的或改了的（和上一个版本里同一个节点、注释框的
+		 * 同一项不一样的）不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符，不合格时 400 `invalid_document`，写明是哪一项、第几个
+		 * 字符；和上一个版本一样的旧名字照样带过去。检查（`check`）和局部编辑（`edit`）同样。恢复旧版本、复制场景不查。
+		 *
 		 * **secret 参数不能写 `default`**（#503，ADR 0034）：默认值只能引用项目密钥（`secret_ref`）。secret 参数写了 `default`、普通参数写了
 		 * `secret_ref`、密钥名不合规则时返回 400 `secret_param_default`，什么都不保存，details 是 SecretDefaultProblem 的列表。
 		 * 先检查 base_version：编辑起点过期时照常返回 409。
@@ -607,7 +614,7 @@ export interface Api {
 					strict?: boolean;
 				};
 			},
-			SavedVersionView
+			SavedVersionView | PendingOperationAccepted
 		>;
 		/**
 		 * `POST /orchestrations/:id/check`
@@ -693,7 +700,7 @@ export interface Api {
 				diff: DocumentDiffView;
 				/** true：这组操作没有改动，没有存出新版本，返回的是当前版本（状态码 200）；存出了新版本时没有这个字段。 */
 				unchanged?: true;
-			}
+			} | PendingOperationAccepted
 		>;
 		/**
 		 * `POST /orchestrations/:id/edits/check`
@@ -766,13 +773,15 @@ export interface Api {
 					number: string;
 				};
 			},
-			SavedVersionView
+			SavedVersionView | PendingOperationAccepted
 		>;
 		/**
 		 * `POST /projects/:project/orchestrations`
 		 *
 		 * 新建场景（自带入口节点：还没有版本时编辑起点是只含入口节点的初始文档）。会话令牌新建的场景属于这个会话（#495）：
 		 * 会话能改它、能归档它，场景列表可以按 `session_id` 找到它。
+		 * 名称要过名字的那张表（#714，和令牌的名称同一个判断：不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符）：
+		 * 不合格时 400 `invalid_request`，写明第几个字符、哪个码位。
 		 */
 		create: Endpoint<
 			{
@@ -802,6 +811,8 @@ export interface Api {
 		 *   也能撤销回去。撤销之后没有可以再撤销的列表。
 		 *
 		 * 控制面比较新旧列表，记下最后一次修改（响应里的 `focus_edit`）；写入和现在一样的列表不算修改。
+		 *
+		 * 新名称和新建时一样过名字的那张表（#714），只在改了名字时查：带着和现在一样的旧名字照样能改别的项。不合格时 400 `invalid_request`。
 		 */
 		update: Endpoint<
 			{
@@ -857,7 +868,7 @@ export interface Api {
 					code: string;
 					message: string;
 				}[];
-			}
+			} | PendingOperationAccepted
 		>;
 		/**
 		 * `POST /orchestrations/:id/copy`
@@ -868,6 +879,7 @@ export interface Api {
 		 * 响应的 `warnings` 是第 1 版的警告，和保存、恢复版本的响应同一套。会话令牌复制出来的副本属于这个会话（#495），和新建的一样。
 		 * 运行预设引用的项目密钥在复制的同时被删掉时整个不复制：409 `secret_not_found`，details 是 `{ secrets }`（密钥名），重新复制即可。
 		 * 源场景的最新版本里有叫 `__proto__` 的入口参数（升级前保存的）时不复制：400 `invalid_document`（新版本不允许这个名字）。
+		 * 新名字和新建时一样过名字的那张表（#714），不合格时 400 `invalid_request`；第 1 版里的节点名字原样带过去，不查。
 		 */
 		copy: Endpoint<
 			{
@@ -904,7 +916,7 @@ export interface Api {
 					id: string;
 				};
 			},
-			OrchestrationView
+			OrchestrationView | PendingOperationAccepted
 		>;
 	};
 	packages: {
@@ -972,6 +984,93 @@ export interface Api {
 			NodeTypeView
 		>;
 	};
+	pendingOperations: {
+		/**
+		 * `GET /sessions/:id/operations`
+		 *
+		 * 一个会话的待批准的操作，新的在前。会话令牌只能列自己的会话的。
+		 */
+		listSession: Endpoint<
+			{
+				params: {
+					id: string;
+				};
+				query?: {
+					/** 只列这一种状态的（例如 `pending`）。 */
+					status?: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
+				};
+			},
+			{
+				operations: PendingOperationView[];
+			}
+		>;
+		/**
+		 * `GET /projects/:project/pending-operations`
+		 *
+		 * 一个项目里各个会话的待批准的操作，新的在前，最多 200 条。会话令牌只列得到自己的会话的。
+		 */
+		listProject: Endpoint<
+			{
+				params: {
+					project: string;
+				};
+				query?: {
+					/** 只列这一种状态的（例如 `pending`）。 */
+					status?: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
+				};
+			},
+			{
+				operations: PendingOperationView[];
+			}
+		>;
+		/**
+		 * `GET /sessions/:id/operations/:operation`
+		 *
+		 * 一条待批准的操作（命令行等它的结果时查）。
+		 */
+		get: Endpoint<
+			{
+				params: {
+					id: string;
+					/** 待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。 */
+					operation: string;
+				};
+			},
+			PendingOperationView
+		>;
+		/**
+		 * `POST /sessions/:id/operations/:operation/approve`
+		 *
+		 * 批准并执行：控制面以批准人的身份把原请求重新走一遍同一条路由，执行完返回操作（`status` 是 `succeeded` 或 `failed`，
+		 * `result` 是原请求的状态码和响应）。不是待批准的 409 `operation_not_pending`；批准人没有这一种要的范围 403；
+		 * 发起人此刻已经没有这项权限时作废，409 `operation_void`。
+		 */
+		approve: Endpoint<
+			{
+				params: {
+					id: string;
+					/** 待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。 */
+					operation: string;
+				};
+			},
+			PendingOperationDecision
+		>;
+		/**
+		 * `POST /sessions/:id/operations/:operation/reject`
+		 *
+		 * 拒绝：不执行。不是待批准的 409 `operation_not_pending`；处理的人没有这一种要的范围 403。
+		 */
+		reject: Endpoint<
+			{
+				params: {
+					id: string;
+					/** 待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。 */
+					operation: string;
+				};
+			},
+			PendingOperationDecision
+		>;
+	};
 	presets: {
 		/**
 		 * `GET /orchestrations/:id/presets`
@@ -997,6 +1096,8 @@ export interface Api {
 		 * 至少一个参数，不能重复；secret 参数只能引用项目密钥（`PresetParamInput`），引用的密钥要存在。
 		 * 不通过时 400 `invalid_preset`，details 是 zod 格式的问题清单（`path` 指出字段，`message` 写明原因）；
 		 * 入口节点没有声明参数（包括场景还没有版本）时同样是 `invalid_preset`。
+		 * 名称要过名字的那张表（#714，和令牌的名称同一个判断），不合格时同样是 `invalid_preset`，问题指着 `name`、写明第几个字符；复制时的新名称
+		 * 同样，修改时只在改了名字时查（带着和现在一样的旧名字照样能改别的项）。
 		 * 名称在场景内已被占用时 409 `preset_name_taken`。场景不存在时 404 `not_found`。
 		 */
 		create: Endpoint<
@@ -1010,7 +1111,7 @@ export interface Api {
 					params: PresetParamInput[];
 				};
 			},
-			PresetView
+			PresetView | PendingOperationAccepted
 		>;
 		/**
 		 * `PATCH /orchestrations/:id/presets/:presetId`
@@ -1032,7 +1133,7 @@ export interface Api {
 				};
 				body: PresetChanges;
 			},
-			PresetView
+			PresetView | PendingOperationAccepted
 		>;
 		/**
 		 * `POST /orchestrations/:id/presets/:presetId/copy`
@@ -1054,7 +1155,7 @@ export interface Api {
 					name: PresetName;
 				};
 			},
-			PresetView
+			PresetView | PendingOperationAccepted
 		>;
 		/**
 		 * `DELETE /orchestrations/:id/presets/:presetId`
@@ -1215,7 +1316,7 @@ export interface Api {
 					secret_refs?: Record<string, string>;
 				};
 			},
-			RunView
+			RunView | PendingOperationAccepted
 		>;
 		/**
 		 * `GET /tasks/:id/io`
@@ -1256,7 +1357,7 @@ export interface Api {
 					id: string;
 				};
 			},
-			RunView
+			RunView | PendingOperationAccepted
 		>;
 		/**
 		 * `GET /runs/:id/events`
@@ -1487,6 +1588,13 @@ export interface Api {
 					usage?: TokenUsage;
 					limit_kind?: TurnLimit;
 					error_class?: ErrorClass;
+					/**
+					 * 这一轮结束时平台的提交没有记下任何改动、而工作区里有嵌套的 git 仓库或子模块（#786）：它们的路径（相对工作区，至多
+					 * `NESTED_REPOS_MAX` 个，`nested_repos_more` 标出还有别的）。平台的提交不进到它们里面看（会执行它们自己的配置，#748），
+					 * 里面的改动不在平台的记录里，页面在这一轮的结局下面写一句。助手服务产生；没有嵌套仓库、或这一轮记下了改动时不给。
+					 */
+					nested_repos?: string[];
+					nested_repos_more?: boolean;
 					seq: number;
 					at: Timestamp;
 				};
@@ -1517,6 +1625,22 @@ export interface Api {
 					scenario_name: string;
 					/** 这次运行不解析 secret 参数（会话没勾选「联调时可以使用项目密钥」，#497）；成果栏据此标出哪些运行用了密钥。#497 之前的记录没有。 */
 					secrets_withheld?: boolean;
+					seq: number;
+					at: Timestamp;
+				};
+				operation: {
+					type: "operation";
+					turn: number;
+					operation_id: string;
+					kind: "scenario" | "cancel_run" | "agent" | "publish";
+					status: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
+					/** 原请求的方法和路径。 */
+					method: string;
+					path: string;
+					/** 执行的结果的状态码；没执行的为 null。 */
+					result_status: number | null;
+					/** 失败、作废的原因；其余为 null。 */
+					outcome: string | null;
 					seq: number;
 					at: Timestamp;
 				};
@@ -1714,19 +1838,19 @@ export const routes = {
 		list: { method: "GET", path: "/projects/:project/orchestrations", kind: "endpoint" },
 		get: { method: "GET", path: "/orchestrations/:id", kind: "endpoint" },
 		head: { method: "GET", path: "/orchestrations/:id/head", kind: "endpoint" },
-		saveVersion: { method: "POST", path: "/orchestrations/:id/versions", kind: "endpoint" },
+		saveVersion: { method: "POST", path: "/orchestrations/:id/versions", kind: "endpoint", approvable: "scenario" },
 		check: { method: "POST", path: "/orchestrations/:id/check", kind: "endpoint" },
 		versionDiff: { method: "GET", path: "/orchestrations/:id/versions/:a/diff/:b", kind: "endpoint" },
-		edit: { method: "POST", path: "/orchestrations/:id/edits", kind: "endpoint" },
+		edit: { method: "POST", path: "/orchestrations/:id/edits", kind: "endpoint", approvable: "scenario" },
 		checkEdits: { method: "POST", path: "/orchestrations/:id/edits/check", kind: "endpoint" },
 		versions: { method: "GET", path: "/orchestrations/:id/versions", kind: "endpoint" },
 		version: { method: "GET", path: "/orchestrations/:id/versions/:number", kind: "endpoint" },
-		restoreVersion: { method: "POST", path: "/orchestrations/:id/versions/:number/restore", kind: "endpoint" },
+		restoreVersion: { method: "POST", path: "/orchestrations/:id/versions/:number/restore", kind: "endpoint", approvable: "scenario" },
 		create: { method: "POST", path: "/projects/:project/orchestrations", kind: "endpoint" },
-		update: { method: "PATCH", path: "/orchestrations/:id", kind: "endpoint" },
+		update: { method: "PATCH", path: "/orchestrations/:id", kind: "endpoint", approvable: "scenario" },
 		copy: { method: "POST", path: "/orchestrations/:id/copy", kind: "endpoint" },
 		archive: { method: "POST", path: "/orchestrations/:id/archive", kind: "endpoint" },
-		unarchive: { method: "POST", path: "/orchestrations/:id/unarchive", kind: "endpoint" },
+		unarchive: { method: "POST", path: "/orchestrations/:id/unarchive", kind: "endpoint", approvable: "scenario" },
 	},
 	packages: {
 		list: { method: "GET", path: "/projects/:project/packages", kind: "endpoint" },
@@ -1734,11 +1858,18 @@ export const routes = {
 		version: { method: "GET", path: "/projects/:project/packages/:name/versions/:version", kind: "endpoint" },
 		nodeType: { method: "GET", path: "/projects/:project/packages/:name/versions/:version/nodes/:node", kind: "endpoint" },
 	},
+	pendingOperations: {
+		listSession: { method: "GET", path: "/sessions/:id/operations", kind: "endpoint" },
+		listProject: { method: "GET", path: "/projects/:project/pending-operations", kind: "endpoint" },
+		get: { method: "GET", path: "/sessions/:id/operations/:operation", kind: "endpoint" },
+		approve: { method: "POST", path: "/sessions/:id/operations/:operation/approve", kind: "endpoint" },
+		reject: { method: "POST", path: "/sessions/:id/operations/:operation/reject", kind: "endpoint" },
+	},
 	presets: {
 		list: { method: "GET", path: "/orchestrations/:id/presets", kind: "endpoint" },
-		create: { method: "POST", path: "/orchestrations/:id/presets", kind: "endpoint" },
-		update: { method: "PATCH", path: "/orchestrations/:id/presets/:presetId", kind: "endpoint" },
-		copy: { method: "POST", path: "/orchestrations/:id/presets/:presetId/copy", kind: "endpoint" },
+		create: { method: "POST", path: "/orchestrations/:id/presets", kind: "endpoint", approvable: "scenario" },
+		update: { method: "PATCH", path: "/orchestrations/:id/presets/:presetId", kind: "endpoint", approvable: "scenario" },
+		copy: { method: "POST", path: "/orchestrations/:id/presets/:presetId/copy", kind: "endpoint", approvable: "scenario" },
 		remove: { method: "DELETE", path: "/orchestrations/:id/presets/:presetId", kind: "endpoint" },
 	},
 	runs: {
@@ -1747,10 +1878,10 @@ export const routes = {
 		summary: { method: "GET", path: "/runs/:id/summary", kind: "endpoint" },
 		preflight: { method: "GET", path: "/orchestrations/:id/preflight", kind: "endpoint" },
 		listForOrchestration: { method: "GET", path: "/orchestrations/:id/runs", kind: "endpoint" },
-		trigger: { method: "POST", path: "/orchestrations/:id/runs", kind: "endpoint" },
+		trigger: { method: "POST", path: "/orchestrations/:id/runs", kind: "endpoint", approvable: "agent" },
 		taskIo: { method: "GET", path: "/tasks/:id/io", kind: "endpoint" },
 		get: { method: "GET", path: "/runs/:id", kind: "endpoint" },
-		cancel: { method: "POST", path: "/runs/:id/cancel", kind: "endpoint" },
+		cancel: { method: "POST", path: "/runs/:id/cancel", kind: "endpoint", approvable: "cancel_run" },
 		events: { method: "GET", path: "/runs/:id/events", kind: "stream" },
 	},
 	secrets: {
