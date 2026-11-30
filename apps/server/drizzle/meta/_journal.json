@@ -449,13 +449,6 @@
       "when": 1795989251721,
       "tag": "0064_pending_operations",
       "breakpoints": true
-    },
-    {
-      "idx": 65,
-      "version": "7",
-      "when": 1796004506077,
-      "tag": "0065_pending_operation_summary",
-      "breakpoints": true
     }
   ]
 }
