@@ -11,7 +11,7 @@ import type {
 } from "@sfly/schema";
 import Fastify from "fastify";
 import pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../src/db/database.js";
 import { PendingOperations } from "../src/pending-operations/pending-operations.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
@@ -73,6 +73,12 @@ describe("待批准的操作（#496）", () => {
 		await accounts.member("beta", beta, "project_admin");
 		betaToken = await accounts.personalToken(beta);
 	}, 60_000);
+
+	/** 测试里连上的假 Agent，每个用例之后断开。 */
+	const agents: FakeAgent[] = [];
+	afterEach(async () => {
+		for (const agent of agents.splice(0)) await agent.disconnect();
+	});
 
 	afterAll(async () => {
 		await db?.end();
@@ -635,19 +641,22 @@ describe("待批准的操作（#496）", () => {
 			agentB = await FakeAgent.connect(cp.grpcUrl, { name: "agent-b" });
 			agentC = await FakeAgent.connect(cp.grpcUrl, { name: "agent-c" });
 		});
-		afterAll(async () => {
-			await agentA?.disconnect();
-			await agentB?.disconnect();
-			await agentC?.disconnect();
-		});
-		beforeEach(async () => {
+		/** 收掉留下的运行和任务：别的用例里同名的假 Agent 不会收到这里的任务。 */
+		const settle = async () => {
 			await db.query(
 				"update runs set status = 'cancelled', ended_at = now() where status = 'running'",
 			);
 			await db.query(
 				"update tasks set status = 'cancelled', ended_at = now() where status in ('queued', 'dispatched', 'running')",
 			);
+		};
+		afterAll(async () => {
+			await settle();
+			await agentA?.disconnect();
+			await agentB?.disconnect();
+			await agentC?.disconnect();
 		});
+		beforeEach(settle);
 
 		/** 入口 → a（默认 Agent agent-a）→ b（派发到 `second`）。 */
 		const twoAgents = (second: string) => ({
@@ -795,6 +804,86 @@ describe("待批准的操作（#496）", () => {
 			);
 			expect((await trigger(token, id)).status).toBe(201);
 			expect(await operationRows()).toEqual([]);
+		});
+	});
+
+	describe("取消不是这个会话触发的运行（cancel_run）", () => {
+		/** 人触发一个运行（节点派给假的 Agent、一直在跑），返回运行 ID。 */
+		const runningByPerson = async () => {
+			const agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a" }, { clock: cp.clock });
+			agents.push(agent);
+			const id = await scenarioIn();
+			const run = await json<{ id: string }>(
+				await cp.fetch(`/orchestrations/${id}/runs`, {
+					method: "POST",
+					headers: JSON_HEADERS,
+					body: JSON.stringify({}),
+				}),
+				201,
+			);
+			await agent.nextAssign();
+			return run.id;
+		};
+		const cancelOf = async (runId: string) =>
+			(
+				await db.query(
+					`select cancel_requested_by, cancel_requested_by_user_id, cancel_requested_token
+					from runs where id = $1`,
+					[runId],
+				)
+			).rows[0];
+
+		it("会话令牌取消人触发的运行：202、不取消；批准之后以批准人的身份取消，「谁」是批准人、「经」是会话", async () => {
+			const { sessionId, token } = await sessionWithToken();
+			const runId = await runningByPerson();
+			const accepted = await json<PendingOperationAccepted>(
+				await send("POST", `/runs/${runId}/cancel`, token, {}),
+				202,
+			);
+			expect(accepted.pending_operation).toMatchObject({ kind: "cancel_run", status: "pending" });
+			expect(accepted.pending_operation.reason).toContain("只能取消这个会话自己触发的运行");
+			expect(await cancelOf(runId)).toMatchObject({ cancel_requested_by: null });
+			const done = await decided(
+				await decide("approve", sessionId, accepted.pending_operation.id, bearer(approverToken)),
+				200,
+			);
+			expect(done).toMatchObject({ status: "succeeded", result: { status: 200 } });
+			expect(await cancelOf(runId)).toEqual({
+				cancel_requested_by: "小审",
+				cancel_requested_by_user_id: approver,
+				cancel_requested_token: "会话：改巡检节点",
+			});
+		});
+
+		it("拒绝：不取消", async () => {
+			const { sessionId, token } = await sessionWithToken();
+			const runId = await runningByPerson();
+			const accepted = await json<PendingOperationAccepted>(
+				await send("POST", `/runs/${runId}/cancel`, token, {}),
+				202,
+			);
+			await decided(
+				await decide("reject", sessionId, accepted.pending_operation.id, bearer(approverToken)),
+				200,
+			);
+			expect(await cancelOf(runId)).toMatchObject({ cancel_requested_by: null });
+		});
+
+		it("批准人的令牌有「编辑」、没有「运行」：不能批准取消（403），操作不变", async () => {
+			const { sessionId, token } = await sessionWithToken();
+			const runId = await runningByPerson();
+			const accepted = await json<PendingOperationAccepted>(
+				await send("POST", `/runs/${runId}/cancel`, token, {}),
+				202,
+			);
+			const editOnly = bearer(await accounts.personalToken(approver, { scopes: ["read", "edit"] }));
+			const refused = await json<ErrorBody>(
+				await decide("approve", sessionId, accepted.pending_operation.id, editOnly),
+				403,
+			);
+			expect(refused.error.message).toContain("运行");
+			expect(await operationRows()).toEqual([{ status: "pending" }]);
+			expect(await cancelOf(runId)).toMatchObject({ cancel_requested_by: null });
 		});
 	});
 

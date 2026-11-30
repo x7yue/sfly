@@ -1357,7 +1357,7 @@ export interface Api {
 					id: string;
 				};
 			},
-			RunView
+			RunView | PendingOperationAccepted
 		>;
 		/**
 		 * `GET /runs/:id/events`
@@ -1881,7 +1881,7 @@ export const routes = {
 		trigger: { method: "POST", path: "/orchestrations/:id/runs", kind: "endpoint", approvable: "agent" },
 		taskIo: { method: "GET", path: "/tasks/:id/io", kind: "endpoint" },
 		get: { method: "GET", path: "/runs/:id", kind: "endpoint" },
-		cancel: { method: "POST", path: "/runs/:id/cancel", kind: "endpoint" },
+		cancel: { method: "POST", path: "/runs/:id/cancel", kind: "endpoint", approvable: "cancel_run" },
 		events: { method: "GET", path: "/runs/:id/events", kind: "stream" },
 	},
 	secrets: {

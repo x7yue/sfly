@@ -103,7 +103,7 @@ describe("API 客户端的写操作", () => {
 			const { client } = await through();
 			const run = settled(await client.runs.trigger({ params: { id: seeded.scenarioId } }));
 
-			const cancelled = await client.runs.cancel({ params: { id: run.id } });
+			const cancelled = settled(await client.runs.cancel({ params: { id: run.id } }));
 			expect(cancelled.cancel).toMatchObject({ requested_by: USER });
 			await eventually(async () => {
 				expect((await client.runs.get({ params: { id: run.id } })).status).toBe("cancelled");

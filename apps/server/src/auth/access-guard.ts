@@ -962,7 +962,8 @@ export class AccessGuard {
 						: await this.deps.store.sessionOfRun(request.params[target.params] ?? "");
 				if (owner === undefined) return notFound();
 				if (owner !== principal.sessionId) {
-					return denied(403, "forbidden", "会话令牌只能取消这个会话自己触发的运行");
+					// 可以批准（#496）：发起人此刻有「运行」（上面的范围检查已经是令牌和他的角色的交集），存成待批准的操作。
+					return approvable(route, "cancel_run", access, "会话令牌只能取消这个会话自己触发的运行");
 				}
 			}
 		}
