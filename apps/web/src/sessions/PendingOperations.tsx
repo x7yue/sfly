@@ -14,7 +14,7 @@ import { ApiError, apiQuery, callApi } from "#/lib/api";
 import { SESSION } from "#/lib/copy";
 import { errorText, formatClock, formatFullDateTime, shortId } from "#/lib/format";
 import { INLINE_LINK } from "#/lib/inline-link";
-import { type ProjectScopes, useProjectScopes } from "#/lib/project-scopes";
+import { type ProjectScopes, useProjectScopes } from "#/lib/project";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { FormAlert } from "@/components/ui/form-field";

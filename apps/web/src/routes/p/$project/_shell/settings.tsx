@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Page, PageHeader } from "#/components/page";
 import { PAGE, PROJECTS } from "#/lib/copy";
-import { useProjectScopes, useProjects } from "#/lib/project";
+import { hasScope, useProjectScopes, useProjects } from "#/lib/project";
 import { AdminActionsPanel } from "#/projects/admin-actions";
 import { MembersPanel } from "#/projects/members";
 import { RenameProjectDialog } from "#/projects/RenameProjectDialog";
@@ -19,7 +19,7 @@ export const Route = createFileRoute("/p/$project/_shell/settings")({
  */
 function ProjectSettingsRoute() {
 	const { project } = Route.useParams();
-	const manage = useProjectScopes().includes("manage");
+	const manage = hasScope(useProjectScopes(), "manage");
 	const current = useProjects().data?.projects.find((p) => p.id === project);
 	const [renaming, setRenaming] = useState(false);
 	return (

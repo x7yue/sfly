@@ -1,4 +1,4 @@
-import { projectsApi, type Scope } from "@sfly/schema";
+import { type ProjectView, projectsApi, type Scope } from "@sfly/schema";
 import { type QueryKey, useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { apiQuery } from "./api";
@@ -24,14 +24,42 @@ export function useProjects() {
 }
 
 /**
- * 我此刻在页面所在的项目里有的范围（`GET /projects` 每项带的）：页面据此决定显示哪些操作。它只是少显示点不了的按钮，
- * 不是授权，每个请求服务端照样检查。还没取到时是空的（先不显示，取到了再显示）。
+ * 当前用户在一个项目里的范围（`GET /projects` 每项带的）：知道，或者不知道（和为什么不知道）。页面据此决定显示哪些操作、
+ * 按钮能不能点；它不是授权，每个请求服务端照样检查。不知道时按没有处理（不显示、不可用并写原因），不当作有、等服务端拒绝才知道：
+ * - `loading`：「列出我能进的项目」还没读到；
+ * - `failed`：读失败了。**查询处于失败状态时一律是这个**，不管缓存里有没有上次读到的：先读成功、后台刷新失败时旧的范围
+ *   可能已经不对了（被降级、移出）；
+ * - `missing`：项目不在清单里（不是成员）。
  */
-export function useProjectScopes(): readonly Scope[] {
-	const project = useProject();
-	const projects = useProjects();
-	return projects.data?.projects.find((p) => p.id === project)?.scopes ?? [];
+export type ProjectScopes =
+	| { known: true; scopes: readonly Scope[] }
+	| { known: false; why: "loading" | "failed" | "missing" };
+
+/** 从查询的状态和数据得出（纯函数，hook 和测试共用）。 */
+export function projectScopesFrom(
+	query: {
+		status: "pending" | "error" | "success";
+		data?: { projects: readonly Pick<ProjectView, "id" | "scopes">[] } | undefined;
+	},
+	project: string,
+): ProjectScopes {
+	if (query.status === "error") return { known: false, why: "failed" };
+	if (query.data === undefined) return { known: false, why: "loading" };
+	const found = query.data.projects.find((item) => item.id === project);
+	return found === undefined
+		? { known: false, why: "missing" }
+		: { known: true, scopes: found.scopes };
 }
+
+/** 当前用户在 `project` 里的范围（{@link ProjectScopes}）；不给是页面所在的项目。 */
+export function useProjectScopes(project?: string): ProjectScopes {
+	const here = useProject();
+	return projectScopesFrom(useProjects(), project ?? here);
+}
+
+/** 知道有这个范围：不知道（还没读到、读失败了、不在项目里）按没有。 */
+export const hasScope = (scopes: ProjectScopes, scope: Scope): boolean =>
+	scopes.known && scopes.scopes.includes(scope);
 
 /**
  * 列表的 `placeholderData`：同一个项目里换筛选、翻页时保留上一次的结果（不闪骨架），换了项目就不保留，等新项目的数据。
