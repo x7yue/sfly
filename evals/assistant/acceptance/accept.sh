@@ -13,7 +13,10 @@
 # - 结果在 --out（默认 ~/.local/share/sfly/evals/<日期>-accept/<时间>/）：results.jsonl（每行 通过/失败、说明、证据路径）、
 #   shots/、samples/、summary.md、日志。写完之后按值搜管理员和编辑者的密码、Agent 凭据，按格式搜会话令牌、个人令牌、
 #   登录 Cookie 的名字加值，搜到就删掉这次的结果、以失败退出（结果要上传或贴出去）。
-# - --project：所有项目内的接口（登记工作台、就绪、建会话）都用它；现在只有默认项目跑得通，第二个项目等 #499、#796。
+# - --project：在哪个项目里验收（终验在两个项目上各跑一遍，#796）。不是 default 时先建这个项目（POST /projects），工作台和被测机的
+#   Agent 凭据签发在它里面，工作台登记给它（compose 的 SFLY_WORKBENCH_PROJECT 让探测对上），编辑者加进它，节点包和场景发布在它里面
+#   （工作台上的 sfly 命令行带 SFLY_PROJECT）；所有项目内的接口和页面地址都用它。页面地址在别的项目里是 /p/<项目>/sessions，
+#   要控制台有带项目的地址（#945）才打得开。
 # 前提：本机有镜像 sfly-server、sfly-assistant、sfly-workbench 的 <标签>（默认 accept；构建见 README「骨架验收」）、postgres:18、
 # Playwright 镜像；apps/web 装好了依赖；联网（工作台、被测机装 Agent 和依赖）。退出码：全部通过 0，有行没过 1，环境问题 2。
 set -euo pipefail
@@ -33,7 +36,7 @@ while [[ $# -gt 0 ]]; do
 	--out) out=$2; shift 2 ;;
 	--keep) keep=true; shift ;;
 	*)
-		sed -n '2,17p' "$0" >&2
+		sed -n '2,21p' "$0" >&2
 		exit 2
 		;;
 	esac
@@ -118,7 +121,7 @@ compose() {
 	SFLY_VERSION=$tag SFLY_HTTP_PORT=$http_port SFLY_GRPC_PORT=$grpc_port \
 		DATABASE_URL=postgres://sfly:sfly@db:5432/sfly SFLY_PUBLIC_URL=http://sfly.example.com:8080 \
 		SFLY_ADMIN_PASSWORD=$admin_password SFLY_ASSISTANT_SECRET=$secret SFLY_ASSISTANT_URL=$assistant_url \
-		SFLY_WORKBENCH_NAME=$agent SFLY_WORKBENCH_TOKEN=$token SFLY_SUT_TOKEN=$sut_token \
+		SFLY_WORKBENCH_NAME=$agent SFLY_WORKBENCH_PROJECT=$project_name SFLY_WORKBENCH_TOKEN=$token SFLY_SUT_TOKEN=$sut_token \
 		SFLY_ASSISTANT_MODEL=$assistant_model MODEL_API_KEY=k SFLY_ASSISTANT_MODELS_FILE=$work_dir/models.json \
 		SFLY_PYPI_MIRROR=${SFLY_PYPI_MIRROR:-} SFLY_GITHUB_RELEASE_MIRROR=${SFLY_GITHUB_RELEASE_MIRROR:-} \
 		SFLY_WORKBENCH_EGRESS=sut:9000 \
@@ -157,6 +160,9 @@ client() {
 # ---- 环境 ----
 log "起控制面（${project}）"
 compose up -d --wait --wait-timeout 180 >/dev/null || fail "控制面没有起来"
+if [[ $project_name != default ]]; then
+	client stack_e2e.py project "$project_name" "验收（${project_name}）" >/dev/null || fail "建项目 ${project_name}"
+fi
 token=$(client stack_e2e.py credential "$agent") || fail "给工作台签发 Agent 凭据"
 sut_token=$(client stack_e2e.py credential sut-01) || fail "给被测机签发 Agent 凭据"
 # 先起助手和假的模型端点、等它健康，再起带助手地址的控制面和工作台（compose-smoke.sh 写了原因）。
@@ -185,6 +191,7 @@ description=$(python3 -c "import sys; sys.path.insert(0, '$evals'); from aeval.t
 # 不带凭据的请求一律 401（#494）：工作台上的 sfly 命令行先用初始管理员登录（密码经环境变量名交给 docker exec、
 # 经管道交给 --password-stdin，不进命令行参数），准备完就登出（吊销这枚令牌，不留在工作台的卷上：助手的命令读得到它）。
 ADMIN_PASSWORD=$admin_password docker exec -i -e ADMIN_LOGIN="$admin_login" -e ADMIN_PASSWORD -e DESCRIPTION="$description" \
+	-e SFLY_PROJECT="$project_name" \
 	-w /tmp/seed "$workbench" bash -e <<'EOF' >"$out/seed.log" 2>&1 ||
 trap 'sfly logout >/dev/null 2>&1 || rm -f ~/.sfly/credentials.json' EXIT
 printf '%s\n' "$ADMIN_PASSWORD" | sfly login --login-name "$ADMIN_LOGIN" --password-stdin >/dev/null
