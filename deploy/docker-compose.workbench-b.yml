@@ -10,9 +10,8 @@ services:
   sfly:
     environment:
       # 两台工作台的出网名单容器各自的探测服务（重写 docker-compose.yml 里的这一项，第一台照旧）。
-      SFLY_FIREWALL_PROBES: >-
-        ${SFLY_WORKBENCH_PROJECT:-default}/${SFLY_WORKBENCH_NAME:-workbench}=sfly-workbench:47124
-        ${SFLY_WORKBENCH_B_PROJECT:?叠了 docker-compose.workbench-b.yml 时在 .env 里设置 SFLY_WORKBENCH_B_PROJECT}/${SFLY_WORKBENCH_B_NAME:-workbench}=sfly-workbench-b:47124
+      # 写在一行里（空格分隔）：apps/server/test/deploy-compose-env.test.ts 按行认 environment 里的项。
+      SFLY_FIREWALL_PROBES: ${SFLY_WORKBENCH_PROJECT:-default}/${SFLY_WORKBENCH_NAME:-workbench}=sfly-workbench:47124 ${SFLY_WORKBENCH_B_PROJECT:?叠了 docker-compose.workbench-b.yml 时在 .env 里设置 SFLY_WORKBENCH_B_PROJECT}/${SFLY_WORKBENCH_B_NAME:-workbench}=sfly-workbench-b:47124
 
   sfly-workbench-b-firewall:
     profiles: [assistant]
@@ -62,6 +61,7 @@ services:
       SFLY_WORKBENCH_NAME: ${SFLY_WORKBENCH_B_NAME:-workbench}
       SFLY_WORKBENCH_PUBLIC_ADDRESS: sfly-workbench-b
       SFLY_WORKBENCH_TOKEN: ${SFLY_WORKBENCH_B_TOKEN:-}
+      SFLY_WORKBENCH_PROJECT: ${SFLY_WORKBENCH_B_PROJECT:?叠了 docker-compose.workbench-b.yml 时在 .env 里设置 SFLY_WORKBENCH_B_PROJECT}
       SFLY_PYTHON_INSTALL_MIRROR: ${SFLY_PYTHON_INSTALL_MIRROR:-}
       SFLY_WORKBENCH_REQUIRE_FIREWALL: "1"
     volumes:

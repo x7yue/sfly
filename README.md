@@ -245,7 +245,7 @@ Agent：从 Release 附件下载对应架构的 `sfly-agent-X.Y.Z-<arch>-unknown
   - **怎么生效**：只管出站，能力端口的入站照旧（控制面和助手服务连 `sfly-workbench`）。每个放行的地址都有到期时间，只有成功的 DNS 解析能加入或续期。主机名每 60 秒解析一次，整套规则原子替换：控制面和 `SFLY_WORKBENCH_EGRESS` 里的，这次结果里没有的地址马上撤销，有的续 3 分钟，名字不存在了全部撤销；包镜像只续这次见到的，一小时（CDN 每次给的地址不一样），名字不存在了也全部撤销。期限从每次解析成功返回的时刻算，解析失败什么都不续。只放行 TCP；IPv6 不允许主动新建非回环连接。
   - **先有规则、再有工作台**：出网名单的容器先写只放行回环的 IPv4、IPv6 规则，再写完整的名单，然后才在本网络命名空间的 `127.0.0.1:47123` 上应答；工作台的入口脚本等到它应答才下载、安装、启动 Agent（`SFLY_WORKBENCH_REQUIRE_FIREWALL=1`）。compose 起、宿主机重启时 Docker 直接恢复容器（不经过 compose 的健康等待）、手工 `docker start` 都一样。只重启了 `sfly-workbench-firewall`（它自己崩了、`docker restart`）时，工作台还留在旧的网络命名空间里，只剩回环、连不出去，助手页显示工作台不在线：`docker compose --profile assistant up -d` 或重启工作台容器即可。
   - **探测项目外 Agent 的能力端口**：控制面每 10 分钟（工作台换了连接时下一轮）请部署者为这台工作台配置的探测服务，在出网名单容器的网络命名空间里、同一套规则下只试连接别的项目里在线 Agent 的能力端口（不调用，按 1000 个一批）。连得通的在助手页和会话页上告警，写明是哪台、什么地址：说明名单没有挡住它（多半是 `SFLY_WORKBENCH_EGRESS` 写得太宽）。没测成的只写个数（不列别的项目的 Agent）；一轮整个没测成时写明时间和原因，上次测成的结果留着；工作台换了连接之后旧结果作废。两个页面开着时每 10 秒刷新一次。结果只在控制面的内存里，重启后下一轮重探；没有开助手时不探。
-    - **探测服务在哪**：控制面的 `SFLY_FIREWALL_PROBES`，写「项目/工作台的 Agent 名=主机:端口」（默认项目里的可以不写项目），compose 里已经写好（`<SFLY_WORKBENCH_NAME>=sfly-workbench:47124`，默认项目）；别的项目的工作台写上项目，例如 `beta/workbench=10.0.0.6:47124`。它说的是「出网名单容器在哪」，不是「哪台 Agent 是工作台」（那个由项目管理员登记，存在库里）。控制面只把项目外 Agent 的地址发到这里，不发到 Agent 自报的地址，也不跟随重定向（遇到重定向算没测成）；没有项目外的 Agent 时也请求一次，连不上就是没测成。
+    - **探测服务在哪**：控制面的 `SFLY_FIREWALL_PROBES`，写「项目/工作台的 Agent 名=主机:端口」（默认项目里的可以不写项目），compose 里已经写好（`<SFLY_WORKBENCH_PROJECT>/<SFLY_WORKBENCH_NAME>=sfly-workbench:47124`，`SFLY_WORKBENCH_PROJECT` 不写时是 `default`；叠了第二台工作台的文件时再加上第二台的一项，见下面「第二个项目的工作台」）；自己写的时候，别的项目的工作台写上项目，例如 `beta/workbench=10.0.0.6:47124`。它说的是「出网名单容器在哪」，不是「哪台 Agent 是工作台」（那个由项目管理员登记，存在库里）。控制面只把项目外 Agent 的地址发到这里，不发到 Agent 自报的地址，也不跟随重定向（遇到重定向算没测成）；没有项目外的 Agent 时也请求一次，连不上就是没测成。
     - **测量方**：出网名单容器里的进程（`firewall.py`），工作台上的模型改不了、停不了它，也抢不了它的端口（工作台不是 root，端口在规则写好、应答就绪之前就被占住）。它只接受控制面的连接（来源要是 `http://sfly:8080` 的主机此刻在名单里的地址），别的连接不读就关。别的项目的 Agent 自报的地址先按名单的规则判断，写法不对的、IPv6 的、回环段的数字地址记作没测成，不去连。
     - **边界**：量的是部署者指定的那个出网名单容器的网络命名空间，不证明登记的那台 Agent 就在里面（工作台的凭据被拿到别处用的情况不在这里防）；没有出网名单容器、或者没有给这台工作台配置探测地址的部署，显示没测成，不显示干净；结果只是告警，不参与授权和就绪判定。别的项目的 Agent 自报的主机名解析到回环地址时（比如 `localhost`），会连到工作台自己，报出一条假的告警。
   - **已知边界**：按 IP 放行，名单里的主机和别的服务共用一个 IP（CDN、同一台机器）时，那些服务也一并放行；DNS 查询本身不限（经 Docker 内置的 DNS 出去，可能被当成隐蔽通道）；被测机之间不隔离，被测机上的节点代码仍然够得着别的 Agent 的能力端口。**撤销不是即时的**：成功解析到新地址时，旧地址最迟一轮（60 秒）后撤销；解析一直失败时，最迟 3 分钟（包镜像一小时）后撤销。**已经建立的连接不会被切断**：规则放行已建立连接的回包，名单项撤销之后，旧连接照样能用到它自己结束。**名单里不能写 IPv6 地址**（工作台只放行 IPv4）。
@@ -282,14 +282,20 @@ Agent：从 Release 附件下载对应架构的 `sfly-agent-X.Y.Z-<arch>-unknown
    ```
 
    第一台登记的不是默认项目时，还要设 `SFLY_WORKBENCH_PROJECT=<它的项目>`：控制面按「项目/Agent 名」找出网名单容器上的探测服务（`SFLY_FIREWALL_PROBES`，两个文件里都已经按这几个变量写好）。
-5. 起来：以后所有 `docker compose` 命令都带上这两个文件（或在 `.env` 里写 `COMPOSE_FILE=docker-compose.yml:docker-compose.workbench-b.yml`）：
+5. 起来：以后所有 `docker compose` 命令都带上这些文件。**用了 `-f`（或 `COMPOSE_FILE`）之后，compose 不再自动读 `docker-compose.override.yml`**，所以已经有 override 的（反向代理的网络别名、`extra_hosts`、`.netrc`、资源上限……）要把它写在最后，顺序是：`docker-compose.yml`、`docker-compose.workbench-b.yml`、`docker-compose.override.yml`（后面的盖前面的，override 里也可以改第二台）：
 
    ```sh
+   # 没有 docker-compose.override.yml 时
    docker compose -f docker-compose.yml -f docker-compose.workbench-b.yml --profile assistant up -d
+   # 有 docker-compose.override.yml 时
+   docker compose -f docker-compose.yml -f docker-compose.workbench-b.yml -f docker-compose.override.yml --profile assistant up -d
    ```
 
+   或者在 `.env` 里写一次，之后的 `docker compose` 命令不用再带 `-f`：`COMPOSE_FILE=docker-compose.yml:docker-compose.workbench-b.yml`，有 override 的写 `COMPOSE_FILE=docker-compose.yml:docker-compose.workbench-b.yml:docker-compose.override.yml`。
+
    控制面因为探测的配置变了会重建一次（几秒），第二台第一次启动要装 Agent（一两分钟）。
-6. **登记第二台**（那个项目的项目管理员，或平台管理员）：`sfly api PUT /projects/beta/workbench --body '{"agent": "workbench"}'`。之后那个项目的「助手」页顶上是可以用。
+6. **等第二台的 Agent 上线**：`sfly api GET /projects/beta/agents` 里 `workbench` 的 `status` 是 `online`（或控制台那个项目的 Agent 页显示在线）。还没上线时看 `docker compose … logs sfly-workbench-b`（同样带上第 5 步的文件）：缺凭据、出网名单没写好都写在这里。
+7. **登记第二台**（上线之后；那个项目的项目管理员，或平台管理员）：`sfly api PUT /projects/beta/workbench --body '{"agent": "workbench"}'`。之后那个项目的「助手」页顶上是可以用。
 
 给第二台加 `extra_hosts`、`.netrc`、更大的资源上限，写法和第一台一样，服务名换成 `sfly-workbench-b-firewall`、`sfly-workbench-b`。第一台的设置（资源上限、安全选项）以后改了，`docker-compose.workbench-b.yml` 照着改。CI 的 `package` job 用这两个文件起两台工作台、两个项目各开一个会话同时做一轮，检查上面说的这些（`scripts/release/two-projects.sh`）。
 
