@@ -77,7 +77,7 @@ describe("触发准入的读库", () => {
 			preflight: createPreflight({
 				version: VERSION,
 				now: () => new Date(),
-				runLink: (runId) => `/runs/${runId}`,
+				runLink: (project, runId) => `/p/${project}/runs/${runId}`,
 			}),
 			paramsCheck: createParamsCheck(),
 			// 这里的请求都不引用项目密钥，准入不会去读它。

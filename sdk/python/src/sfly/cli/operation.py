@@ -22,6 +22,7 @@ from typing import Any
 
 from sfly.cli.client import segment
 from sfly.cli.errors import EXIT_INTERRUPTED, EXIT_TIMEOUT, CliError
+from sfly.cli.output import write
 from sfly.cli.run_exec import parse_duration
 from sfly.cli.run_view import format_duration
 from sfly.cli.safe_text import printable
@@ -199,13 +200,13 @@ def _wait(session: Session, args: argparse.Namespace) -> int:
                 return EXIT_SUCCEEDED if operation["status"] == "succeeded" else EXIT_NOT_DONE
             if not announced:
                 announced = True
-                print(
+                write(
                     printable(
                         f"待批准的操作 {operation['id']}："
                         f"{STATUS_LABELS.get(operation['status'], operation['status'])}，"
                         f"每 {POLL_SECONDS:g} 秒查一次"
                     ),
-                    file=out.stderr,
+                    out.stderr,
                     flush=True,
                 )
     except KeyboardInterrupt:

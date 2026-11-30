@@ -243,6 +243,11 @@ export const RUN_REPORT_LIMITS = {
  */
 export const RunReport = RunState.extend({
 	/**
+	 * 运行所在的项目（标识，#499）：命令行据此给出控制台里这次运行的链接（`/p/<项目>/runs/<id>`）。只在运行摘要里，`RunState` 不带它。
+	 * 旧版本的控制面没有这个字段。
+	 */
+	project: z.string(),
+	/**
 	 * 经哪个会话触发（会话令牌的请求，#547）：会话的 ID 和此刻的标题；不是会话触发的没有这个字段（和运行视图的 `session` 相同）。
 	 * 只在运行摘要里：`RunState` 也是节点里 `${{ run.state }}` 看到的东西，不带它。
 	 */
