@@ -208,6 +208,7 @@ def report(**overrides: Any) -> dict[str, Any]:
     """摘要接口（`RunReport`）的一份返回：一个失败的任务、一个失败的动作、一个有异常的关注项。"""
     base: dict[str, Any] = {
         "run_id": "run-1",
+        "project": "alpha",
         "scenario": {"id": "s-1", "name": "巡检", "version": 3},
         "status": "failed",
         "result_so_far": "failed",
@@ -340,7 +341,7 @@ def test_the_summary_keeps_the_keys_the_json_output_always_had() -> None:
         "started_at": "2026-01-01T00:00:00.000Z",
         "ended_at": "2026-01-01T00:00:03.000Z",
         "duration_seconds": 3.0,
-        "url": "http://cp/runs/run-1",
+        "url": "http://cp/p/alpha/runs/run-1",
         "cancelled_by": None,
     }
     assert summary["failed"] == [
@@ -370,6 +371,13 @@ def test_the_summary_keeps_the_keys_the_json_output_always_had() -> None:
     ]
 
 
+def test_the_run_link_has_its_project_and_old_control_planes_keep_the_old_path() -> None:
+    # 运行所在的项目来自摘要（#499）；旧版本的控制面没有这个字段，它的控制台也还是 /runs/<id>。
+    assert summary_of(CLIENT, report())["url"] == "http://cp/p/alpha/runs/run-1"
+    old = {key: value for key, value in report().items() if key != "project"}
+    assert summary_of(CLIENT, old)["url"] == "http://cp/runs/run-1"
+
+
 def test_the_text_gains_only_the_two_new_sections_after_the_failed_tasks() -> None:
     with_sections = render_summary(summary_of(CLIENT, report())).split("\n")
     bare = render_summary(summary_of(CLIENT, report(failed_actions=[], attention_items=[]))).split(
@@ -393,7 +401,7 @@ def test_the_text_gains_only_the_two_new_sections_after_the_failed_tasks() -> No
     assert bare[:7] == [
         "运行 run-1：失败",
         "耗时：3.0s",
-        "链接：http://cp/runs/run-1",
+        "链接：http://cp/p/alpha/runs/run-1",
         "",
         "失败的任务（1 个）：",
         "  main:a「下单」（shop/place_order，第 1 次尝试）",

@@ -5,6 +5,7 @@ import { UsersIcon } from "lucide-react";
 import { Fragment } from "react";
 import { SESSION } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { useProject } from "#/lib/project";
 import { Banner } from "#/versions/DraftBanner";
 import { Truncate } from "@/components/ui/truncate";
 
@@ -15,6 +16,8 @@ import { Truncate } from "@/components/ui/truncate";
  * 会话的标题是第一句话，别人写的文字：每个最宽 14rem，放不下的截断，悬停给全文（和「经 会话「…」」同样处理）。
  */
 export function EditingSessionsBanner({ sessions }: { sessions: readonly SessionRef[] }) {
+	// 能改这个场景的会话都在场景所在的项目里（页面所在的项目，编辑器已经核对过）。
+	const project = useProject();
 	if (sessions.length === 0) return null;
 	return (
 		<Banner>
@@ -28,8 +31,8 @@ export function EditingSessionsBanner({ sessions }: { sessions: readonly Session
 							untrusted
 							render={
 								<Link
-									to="/sessions/$id"
-									params={{ id: session.id }}
+									to="/p/$project/sessions/$id"
+									params={{ project, id: session.id }}
 									aria-description={SESSION.via.open}
 									className={cn(INLINE_LINK, "inline-block max-w-56 align-bottom")}
 								/>

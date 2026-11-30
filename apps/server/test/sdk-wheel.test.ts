@@ -1,9 +1,11 @@
 // 切入点 A：控制面提供 SDK 运行时 wheel（#1 评审：Agent 只依赖 uv，共享 venv 里的 SDK 由 Agent 从控制面下载安装）。
+
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { MIN_AGENT_VERSION } from "../src/agents/min-agent-version.js";
 import { repoRoot } from "./support/agent-binary.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { makeTempDir } from "./support/temp-dir.js";
@@ -60,8 +62,11 @@ describe("SDK 运行时 wheel", () => {
 			sdkWheelSha256: wheel.sha256,
 		});
 
-		// 0.0.0 不会是发布版本（首个发布版本是 0.0.1），控制面里不会有这个版本的 wheel。
-		const other = await FakeAgent.connect(cp.grpcUrl, { name: "agent-old", agentVersion: "0.0.0" });
+		// 测试的控制面只有当前版本的 wheel：最低支持的版本（上一个 Release）没有。
+		const other = await FakeAgent.connect(cp.grpcUrl, {
+			name: "agent-old",
+			agentVersion: MIN_AGENT_VERSION,
+		});
 		agents.push(other);
 		expect(other.welcome).toMatchObject({ sdkWheelUrl: "", sdkWheelSha256: "" });
 	});

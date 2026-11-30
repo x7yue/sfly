@@ -47,11 +47,7 @@ import { nodeTypeOf } from "./node-types.js";
  *   这时折算出的时间不晚于最后一个点的视为重复。去重不看 Agent 时间。
  * - 不是重复、控制面时间却不晚于序列最后一个点时（重连后对应关系重新建立，误差是一次网络延迟；或者没有读数的点
  *   在同一秒收到），紧接着排在它后一秒，不丢弃。
- * - 旧版本 Agent 的点不带读数（{@link ArrivalTimes}），控制面时间按收到这一批的时刻排，没法判断重复，全部接收。
- *   一批通常每个序列一个点，就是收到的时刻。断线后补发的一大批里同一序列有多个点：Agent 时间最新的点取收到的
- *   时刻，其余的按与它的 Agent 时间间隔往前排，不挤在同一秒；间隔不可信时（同一序列里 Agent 时间没有递增，或往前
- *   排会超出可接收范围：Agent 时间中途跳变过）整批改按到达顺序排，每个序列的最后一个点取收到的时刻，前面的每秒
- *   一个往前排。Agent 时间取什么值都不会让点被丢弃或排错顺序。
+ * - 没带读数的点（协议里的 0；最低支持的 Agent 版本起不会出现，#436）控制面时间取收到这一批的时刻，没法判断重复。
  * - 序列里已有的点是升级之前写入的（只有 Agent 时间）时，新点不与它们比较：不去重，也不往后排；只避开旧段的
  *   起始时间（段按起始时间区分）。摘要的首尾时间这时取能包住新旧数据的范围。
  * - 控制面时间超出可接收范围（保留期内到最后一个提前创建的分区为止，见 src/metrics/metric-retention.ts）的点被丢弃。
@@ -160,7 +156,7 @@ interface Series {
 	/** 首尾的 Agent 时间（Unix 秒）。 */
 	firstAgentAt: number;
 	lastAgentAt: number;
-	/** 已收到的最后一个点的单调时钟读数（去重用）；重启后、或最后一个点来自旧版本 Agent 时为 undefined。 */
+	/** 已收到的最后一个点的单调时钟读数（去重用）；重启后、或最后一个点没带读数时为 undefined。 */
 	lastMono: number | undefined;
 	/** 当前（未关闭的）段的全部点，包括已经写入过的。 */
 	segment: Point[];
@@ -251,7 +247,7 @@ export class TaskMetrics {
 			if (!state || state.attempt !== batch.attempt || state.expired) return;
 			const now = this.deps.clock.now().getTime();
 			state.lastSeen = now;
-			const arrival = new ArrivalTimes(source.clock, batch, now, this.deps.retention);
+			const receivedS = Math.floor(now / 1000);
 			if (batch.droppedPoints > 0n) {
 				state.dropped += Number(batch.droppedPoints);
 				state.countersDirty = true;
@@ -273,10 +269,10 @@ export class TaskMetrics {
 					}
 					if (![p.value, p.min, p.max].every(Number.isFinite)) continue;
 					const agentT = agentSeconds(p.timeUnixS);
-					// 能折算的读数（去重用）和控制面时间；没有读数的点（旧版本 Agent）按收到的时刻排。
+					// 能折算的读数（去重用）和控制面时间；没带读数的点按收到的时刻。
 					const occurredAt = source.clock.occurredAt(p.monotonicMs);
 					const mono = occurredAt && Number(p.monotonicMs);
-					let t = occurredAt ? Math.floor(occurredAt.getTime() / 1000) : arrival.of(i);
+					let t = occurredAt ? Math.floor(occurredAt.getTime() / 1000) : receivedS;
 					const key = seriesKey(p.name, p.labels);
 					let series = state.series.get(key);
 					if (series && series.points > 0) {
@@ -812,7 +808,7 @@ function addPoint(series: Series, p: Point): void {
 
 /**
  * 这个点是不是序列里已经收到过的（见文件头「两种时间」）：`t` 是它的控制面时间（Unix 秒），`mono` 是单调时钟读数。
- * 没有读数的点（旧版本 Agent）没法判断，一律不算重复；Agent 时间不参与判断。
+ * 没带读数的点没法判断，一律不算重复；Agent 时间不参与判断。
  */
 function isDuplicate(series: Series, t: number, mono: number | undefined): boolean {
 	if (mono === undefined) return false;
@@ -853,61 +849,6 @@ export function summaryTimes(
 		first_agent_time: row.firstAgentAt.toISOString(),
 		last_agent_time: row.lastAgentAt.toISOString(),
 	};
-}
-
-/**
- * 一批里不带读数的点（旧版本 Agent，或连接没有对应关系）的控制面时间（Unix 秒）：按收到这一批的时刻排，
- * 规则见文件头「两种时间」。用到时才算，带读数的批次没有这份开销。
- */
-class ArrivalTimes {
-	/** `batch.points` 的下标 → 控制面时间。 */
-	#times: Map<number, number> | undefined;
-
-	constructor(
-		private readonly clock: ConnectionClock,
-		private readonly batch: MetricBatch,
-		private readonly receivedAtMs: number,
-		private readonly range: { accepts(t: number): boolean },
-	) {}
-
-	/** `batch.points[index]`（不带读数的点）的控制面时间。 */
-	of(index: number): number {
-		this.#times ??= this.#arrange();
-		return this.#times.get(index) as number;
-	}
-
-	#arrange(): Map<number, number> {
-		const receivedS = Math.floor(this.receivedAtMs / 1000);
-		/** 序列 → 它在这一批里不带读数的点（到达顺序）：下标和 Agent 时间。 */
-		const bySeries = new Map<string, { index: number; agentT: number }[]>();
-		let oldest = Number.POSITIVE_INFINITY;
-		let newest = Number.NEGATIVE_INFINITY;
-		for (const [index, p] of this.batch.points.entries()) {
-			if (this.clock.occurredAt(p.monotonicMs)) continue;
-			const agentT = agentSeconds(p.timeUnixS);
-			oldest = Math.min(oldest, agentT);
-			newest = Math.max(newest, agentT);
-			const key = seriesKey(p.name, p.labels);
-			const list = bySeries.get(key) ?? [];
-			list.push({ index, agentT });
-			bySeries.set(key, list);
-		}
-		const groups = [...bySeries.values()];
-		// Agent 时间的间隔可信：每个序列里都严格递增，并且照它往前排的最早的点还在可接收范围内。
-		const trusted =
-			this.range.accepts(receivedS - (newest - oldest)) &&
-			groups.every((points) =>
-				points.every((p, i) => i === 0 || p.agentT > (points[i - 1]?.agentT ?? p.agentT)),
-			);
-		const times = new Map<number, number>();
-		for (const points of groups) {
-			for (const [i, p] of points.entries()) {
-				const before = trusted ? newest - p.agentT : points.length - 1 - i;
-				times.set(p.index, receivedS - before);
-			}
-		}
-		return times;
-	}
 }
 
 /** 标签的值打码之后；没有变化时是原来的对象。 */

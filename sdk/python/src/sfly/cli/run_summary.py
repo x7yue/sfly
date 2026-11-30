@@ -43,8 +43,11 @@ from sfly.cli.safe_text import untrusted
 _LOG_LEVELS = "WARN / ERROR"
 
 
-def run_url(client: Client, run_id: str) -> str:
-    """控制台里这次运行的页面。"""
+def run_url(client: Client, run_id: str, project: object) -> str:
+    """控制台里这次运行的页面：`/p/<项目>/runs/<id>`，项目是运行所在的（控制面的响应里带着，#499）。
+    旧版本的控制面不给项目，它的控制台也还是 `/runs/<id>`。"""
+    if isinstance(project, str) and project:
+        return f"{client.shown_server}/p/{segment(project)}/runs/{segment(run_id)}"
     return f"{client.shown_server}/runs/{segment(run_id)}"
 
 
@@ -81,6 +84,7 @@ def _base_summary(
     client: Client,
     *,
     run_id: str,
+    project: object,
     status: str,
     scenario_id: str,
     scenario_version: int,
@@ -98,7 +102,7 @@ def _base_summary(
         "started_at": started_at,
         "ended_at": ended_at,
         "duration_seconds": None if elapsed_ms is None else elapsed_ms / 1000,
-        "url": run_url(client, run_id),
+        "url": run_url(client, run_id, project),
         "cancelled_by": (
             {
                 "nickname": cancel["requested_by"],
@@ -123,6 +127,7 @@ def summary_of(client: Client, report: Mapping[str, Any]) -> dict[str, Any]:
         **_base_summary(
             client,
             run_id=run_id,
+            project=report.get("project"),
             status=report["status"],
             scenario_id=report["scenario"]["id"],
             scenario_version=report["scenario"]["version"],
@@ -147,6 +152,7 @@ def minimal_summary(client: Client, run: Mapping[str, Any]) -> dict[str, Any]:
     return _base_summary(
         client,
         run_id=run["id"],
+        project=run.get("project"),
         status=run["status"],
         scenario_id=run["orchestration_id"],
         scenario_version=run["orchestration_version"],

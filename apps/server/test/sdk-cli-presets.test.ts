@@ -122,7 +122,7 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 				status: "running",
 				scenario_id: id,
 				scenario_version: 1,
-				url: `${cp.httpUrl}/runs/${run.id}`,
+				url: `${cp.httpUrl}/p/default/runs/${run.id}`,
 			});
 			expect(run.params).toMatchObject({ host: "a.example", port: 9000, verbose: true });
 			expect(run.preset).toEqual({

@@ -53,7 +53,7 @@ export type DescribeResponse = Message<"sfly.agent.v1.DescribeResponse"> & {
   capabilities: Capability[];
 
   /**
-   * 这台 Agent 校验能力端口的票据（#504）。旧版本 Agent 不带（false）：调用方不调用它，报版本过旧。
+   * 这台 Agent 校验能力端口的票据（#504）。0.5.0 及更早的 Agent 不带（false）：调用方不调用它，报版本过旧。
    *
    * @generated from field: bool verifies_tickets = 4;
    */

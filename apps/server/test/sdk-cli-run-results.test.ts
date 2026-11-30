@@ -396,7 +396,7 @@ describe("sfly run show --outputs / --state、run actions、run metrics → 控�
 			expect(text.stdout.split("\n").slice(0, 3)).toEqual([
 				`运行 ${runId}：失败`,
 				"耗时：0ms",
-				`链接：${old.url}/runs/${runId}`,
+				`链接：${old.url}/p/default/runs/${runId}`,
 			]);
 			expect(text.stdout).toContain(
 				`${NOTE}用 sfly run show ${runId}、sfly run logs ${runId} --failed 看。`,
@@ -761,7 +761,7 @@ describe("sfly run show --outputs / --state、run actions、run metrics → 控�
 			expect(lines.slice(0, at)).toEqual([
 				`运行 ${runId}：失败`,
 				"耗时：2.0s",
-				`链接：${cp.httpUrl}/runs/${runId}`,
+				`链接：${cp.httpUrl}/p/default/runs/${runId}`,
 				"",
 				"失败的任务（1 个）：",
 				"  main:load（bench/load，第 1 次尝试）",
@@ -797,7 +797,12 @@ describe("sfly run show --outputs / --state、run actions、run metrics → 控�
 			await agent.succeed(await assign());
 			const result = await cli("run", "wait", runId);
 			expect(result.stdout).toBe(
-				[`运行 ${runId}：成功`, "耗时：0ms", `链接：${cp.httpUrl}/runs/${runId}`, ""].join("\n"),
+				[
+					`运行 ${runId}：成功`,
+					"耗时：0ms",
+					`链接：${cp.httpUrl}/p/default/runs/${runId}`,
+					"",
+				].join("\n"),
 			);
 		});
 
