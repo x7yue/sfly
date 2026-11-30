@@ -50,7 +50,15 @@ describe("登记工作台：还没换成 Agent 凭据的 Agent，和登记之后
 	});
 
 	const connectAs = (name: string, auth: AgentAuth) =>
-		hub.attach(DEFAULT_PROJECT, name, INFO, new AsyncQueue(), undefined, clock.now(), auth);
+		hub.attach(
+			DEFAULT_PROJECT,
+			name,
+			INFO,
+			new AsyncQueue(),
+			{ agentTimeMs: clock.now().getTime(), monotonicMs: 1 },
+			clock.now(),
+			auth,
+		);
 
 	describe("agentsNotOnCredentials", () => {
 		it("没有 Agent 时为空；没带凭据、用共享令牌、记下之前连接的（没有记录）都算没换；用 Agent 凭据连上的算换了", async () => {

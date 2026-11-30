@@ -58,6 +58,7 @@ import type {
 	PresetView,
 	ProgressEvent,
 	ProjectParams,
+	RejectedAgentView,
 	RunFocus,
 	RunFocusQuery,
 	RunListItem,
@@ -178,6 +179,10 @@ export interface Api {
 				agents: AgentView[];
 				/** 控制面版本，也就是 Agent 的目标版本。 */
 				control_plane_version: string;
+				/** 控制面最低支持的 Agent 版本（上一个 Release，#436）：更旧的 Agent 握手时被拒绝。 */
+				min_agent_version: string;
+				/** 版本太旧、握手被拒绝的 Agent，按名称排序。 */
+				rejected_agents: RejectedAgentView[];
 			}
 		>;
 		/**
