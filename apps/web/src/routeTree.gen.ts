@@ -16,6 +16,7 @@ import { Route as FeishuBotsRouteImport } from './routes/feishu-bots'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PackagesRouteImport } from './routes/packages'
 import { Route as SetupRouteImport } from './routes/setup'
+import { Route as ShellSystemRouteImport } from './routes/_shell/system'
 import { Route as OrchestrationsIndexRouteImport } from './routes/orchestrations/index'
 import { Route as OrchestrationsIdRouteImport } from './routes/orchestrations/$id'
 import { Route as PProjectRouteImport } from './routes/p/$project'
@@ -78,6 +79,11 @@ const SetupRoute = SetupRouteImport.update({
   id: '/setup',
   path: '/setup',
   getParentRoute: () => rootRouteImport,
+} as any)
+const ShellSystemRoute = ShellSystemRouteImport.update({
+  id: '/system',
+  path: '/system',
+  getParentRoute: () => ShellRoute,
 } as any)
 const OrchestrationsIndexRoute = OrchestrationsIndexRouteImport.update({
   id: '/orchestrations/',
@@ -231,6 +237,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/packages': typeof PackagesRoute
   '/setup': typeof SetupRoute
+  '/system': typeof ShellSystemRoute
   '/orchestrations/$id': typeof OrchestrationsIdRoute
   '/p/$project': typeof PProjectRouteWithChildren
   '/runs/$id': typeof RunsIdRoute
@@ -266,6 +273,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/packages': typeof PackagesRoute
   '/setup': typeof SetupRoute
+  '/system': typeof ShellSystemRoute
   '/orchestrations/$id': typeof OrchestrationsIdRoute
   '/p/$project': typeof PProjectShellIndexRoute
   '/runs/$id': typeof RunsIdRoute
@@ -302,6 +310,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/packages': typeof PackagesRoute
   '/setup': typeof SetupRoute
+  '/_shell/system': typeof ShellSystemRoute
   '/orchestrations/$id': typeof OrchestrationsIdRoute
   '/p/$project': typeof PProjectRouteWithChildren
   '/runs/$id': typeof RunsIdRoute
@@ -340,6 +349,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/packages'
     | '/setup'
+    | '/system'
     | '/orchestrations/$id'
     | '/p/$project'
     | '/runs/$id'
@@ -375,6 +385,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/packages'
     | '/setup'
+    | '/system'
     | '/orchestrations/$id'
     | '/p/$project'
     | '/runs/$id'
@@ -410,6 +421,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/packages'
     | '/setup'
+    | '/_shell/system'
     | '/orchestrations/$id'
     | '/p/$project'
     | '/runs/$id'
@@ -510,6 +522,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/setup'
       preLoaderRoute: typeof SetupRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_shell/system': {
+      id: '/_shell/system'
+      path: '/system'
+      fullPath: '/system'
+      preLoaderRoute: typeof ShellSystemRouteImport
+      parentRoute: typeof ShellRoute
     }
     '/orchestrations/': {
       id: '/orchestrations/'
@@ -711,12 +730,14 @@ declare module '@tanstack/react-router' {
 }
 
 interface ShellRouteChildren {
+  ShellSystemRoute: typeof ShellSystemRoute
   ShellAccountTokensRoute: typeof ShellAccountTokensRoute
   ShellDocsPageRoute: typeof ShellDocsPageRoute
   ShellDocsIndexRoute: typeof ShellDocsIndexRoute
 }
 
 const ShellRouteChildren: ShellRouteChildren = {
+  ShellSystemRoute: ShellSystemRoute,
   ShellAccountTokensRoute: ShellAccountTokensRoute,
   ShellDocsPageRoute: ShellDocsPageRoute,
   ShellDocsIndexRoute: ShellDocsIndexRoute,

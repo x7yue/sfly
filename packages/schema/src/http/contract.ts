@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ApprovableKind } from "../pending-operations.js";
 
 /**
  * HTTP API 契约（ADR 0007）：每个接口在这里用 zod 定义一份请求与响应 schema，
@@ -221,6 +222,11 @@ export interface EndpointDef extends RouteDefBase {
 	body?: z.ZodType;
 	/** 请求体是原始字节的上传（不定义 body）：路由清单里种类写 `upload`，`sfly api` 不能直接调用。 */
 	upload?: true;
+	/**
+	 * 会话令牌越权时可以变成待批准的操作（#496，ADR 0029「助手会话」）：是哪一种。这样的接口还可能返回 202
+	 * （`PendingOperationAccepted`），响应要写成 `orPending(原来的响应)`（检查）。
+	 */
+	approvable?: ApprovableKind;
 	response: z.ZodType;
 }
 

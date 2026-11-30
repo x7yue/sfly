@@ -1,7 +1,10 @@
 import { type PresetView, presetsApi } from "@sfly/schema";
 import { useMutation } from "@tanstack/react-query";
+import { MemberText } from "#/components/untrusted-text";
 import { callApi } from "#/lib/api";
 import { errorText } from "#/lib/format";
+import { member } from "#/lib/member-fields";
+import { fixed, type TextPart } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import {
 	DialogBody,
@@ -24,7 +27,7 @@ export function DeletePresetConfirm({
 	preset: PresetView;
 	onCancel: () => void;
 	/** 删除成功以后回到列表；`receipt` 是写在列表上的结果。 */
-	onDeleted: (receipt: string) => void;
+	onDeleted: (receipt: TextPart[]) => void;
 }) {
 	const invalidate = useInvalidatePresets();
 	const remove = useMutation({
@@ -32,13 +35,17 @@ export function DeletePresetConfirm({
 			callApi(presetsApi.remove, { params: { id: orchestrationId, presetId: preset.id } }),
 		onSuccess: async () => {
 			await invalidate();
-			onDeleted(`已删除运行预设「${preset.name}」`);
+			onDeleted([fixed`已删除运行预设「`, member("preset.name", preset.name), fixed`」`]);
 		},
 	});
 	return (
 		<>
 			<DialogHeader>
-				<DialogTitle>删除运行预设「{preset.name}」？</DialogTitle>
+				<DialogTitle>
+					删除运行预设「
+					<MemberText field="preset.name" text={preset.name} />
+					」？
+				</DialogTitle>
 				<DialogDescription>
 					删除后不能恢复，触发运行时也选不到它。已有运行上记下的预设名不受影响。
 				</DialogDescription>

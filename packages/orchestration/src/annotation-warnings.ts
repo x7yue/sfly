@@ -1,3 +1,4 @@
+import { withoutEdgeWhitespace } from "@sfly/schema";
 import type { AnnotationMembers } from "./annotations.js";
 import { nodeNameWithId } from "./node-display.js";
 import type { StructureDocument } from "./structure.js";
@@ -62,7 +63,7 @@ export function annotationWarnings(doc: AnnotationWarningDocument): AnnotationWa
 	const byId = new Map(doc.nodes.map((n) => [n.id, n]));
 	const warnings: AnnotationWarning[] = [];
 	for (const annotation of doc.annotations ?? []) {
-		const title = annotation.title.trim();
+		const title = withoutEdgeWhitespace(annotation.title);
 		const label = title ? `注释框「${title}」（${annotation.id}）` : `注释框 ${annotation.id} `;
 		const warn = (code: AnnotationWarningCode, message: string, target?: string) =>
 			warnings.push({

@@ -1,4 +1,5 @@
 import type { Annotation } from "@sfly/schema";
+import { MemberText, UntrustedText } from "#/components/untrusted-text";
 import { ACTION } from "#/lib/copy";
 import {
 	ContextMenuItem,
@@ -20,8 +21,12 @@ export interface AnnotationMenuActions {
 function AnnotationLabel({ annotation }: { annotation: Annotation }) {
 	return (
 		<>
-			<span className="min-w-0 truncate">{annotation.title}</span>
-			<span className="ml-auto flex-none pl-4 font-mono text-xs text-fg-3">{annotation.id}</span>
+			<span className="min-w-0 truncate">
+				<UntrustedText text={annotation.title} />
+			</span>
+			<span className="ml-auto flex-none pl-4 font-mono text-xs text-fg-3">
+				<MemberText field="annotation.id" text={annotation.id} />
+			</span>
 		</>
 	);
 }

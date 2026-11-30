@@ -1,5 +1,14 @@
 import { Fragment } from "react";
-import { isPlainText, type UntrustedMode, untrustedSegments } from "#/lib/untrusted-text";
+import { MEMBER_FIELD, type MemberField } from "#/lib/member-fields";
+import {
+	isFixed,
+	isPlainText,
+	type TextPart,
+	type UntrustedEscape,
+	type UntrustedMode,
+	untrustedPlain,
+	untrustedSegments,
+} from "#/lib/untrusted-text";
 
 /**
  * 显示「别人写的、平台不保证内容」的文字的公共组件（docs/DESIGN-SYSTEM.md「不可信的文字」，#699）：Agent 报的名称和版本、节点写的
@@ -18,14 +27,18 @@ export function UntrustedText({
 	text,
 	mode = "line",
 	isolated = false,
+	jsonString = false,
 }: {
 	text: string;
 	mode?: UntrustedMode;
+	/** JSON 里的一个字符串：原样显示的部分按 JSON 转义（见 `UntrustedEscape`）。 */
+	jsonString?: UntrustedEscape["jsonString"];
 	/** 外面已经是一个从左到右、隔离的元素（`Truncate untrusted` 的截断层：`dir="ltr"` 加 `unicode-bidi: isolate`）：不再包 `<bdi>`。 */
 	isolated?: boolean;
 }) {
-	if (isPlainText(text, mode)) return text;
-	const parts = untrustedSegments(text, mode).map((segment, index) =>
+	if (isPlainText(text, mode))
+		return jsonString ? untrustedPlain(text, mode, { jsonString }) : text;
+	const parts = untrustedSegments(text, mode, { jsonString }).map((segment, index) =>
 		segment.kind === "text" ? (
 			// biome-ignore lint/suspicious/noArrayIndexKey: 段按顺序切出来，文字变了整个重排
 			<Fragment key={index}>{segment.text}</Fragment>
@@ -60,4 +73,33 @@ function HiddenCharacter({ label, name }: { label: string; name: string }) {
 			<span className="sr-only">⟩</span>
 		</span>
 	);
+}
+
+/**
+ * 一句拼着别人写的名字的话（{@link TextPart}）：固定文案原样，别人写的各段各自经 {@link UntrustedText}，在名字自己的边界上判断。
+ */
+export function UntrustedParts({ parts }: { parts: readonly TextPart[] }) {
+	return (
+		<>
+			{parts.map((part, index) =>
+				isFixed(part) ? (
+					// biome-ignore lint/suspicious/noArrayIndexKey: 一句话里的各段，顺序固定
+					<Fragment key={index}>{part.fixed}</Fragment>
+				) : (
+					<UntrustedText
+						// biome-ignore lint/suspicious/noArrayIndexKey: 同上
+						key={index}
+						text={part.untrusted}
+						mode={part.mode}
+						jsonString={part.jsonString}
+					/>
+				),
+			)}
+		</>
+	);
+}
+
+/** 成员写的一个字段（场景名、显示名称、说明……）：单行还是多行按字段表（`lib/member-fields`），调用处不写 `mode`。 */
+export function MemberText({ field, text }: { field: MemberField; text: string }) {
+	return <UntrustedText text={text} mode={MEMBER_FIELD[field]} />;
 }

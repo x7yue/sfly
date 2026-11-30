@@ -89,7 +89,7 @@ export function VersionHistory({
 	if (versions.data === undefined) {
 		return (
 			<Page>
-				<PageHeader title={name} description="版本历史" actions={editorLink} />
+				<PageHeader untrustedTitle title={name} description="版本历史" actions={editorLink} />
 				{versions.isError ? (
 					<ErrorState
 						title="无法加载版本历史"
@@ -108,7 +108,7 @@ export function VersionHistory({
 	if (list.length === 0) {
 		return (
 			<Page>
-				<PageHeader title={name} description="版本历史" actions={editorLink} />
+				<PageHeader untrustedTitle title={name} description="版本历史" actions={editorLink} />
 				<Panel>
 					<EmptyState
 						icon={<HistoryIcon />}
@@ -132,7 +132,13 @@ export function VersionHistory({
 
 	return (
 		<Page className="flex min-h-full flex-col">
-			<PageHeader title={name} count={list.length} description="版本历史" actions={editorLink} />
+			<PageHeader
+				untrustedTitle
+				title={name}
+				count={list.length}
+				description="版本历史"
+				actions={editorLink}
+			/>
 			<div className="grid flex-none grid-cols-[300px_minmax(0,1fr)] gap-3">
 				<Panel className="max-h-60 overflow-y-auto">
 					<ul aria-label="版本" className="m-0 list-none p-1">

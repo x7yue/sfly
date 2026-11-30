@@ -254,7 +254,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 							ref={titleRef}
 							aria-hidden
 							// 显示名称放不下时截断：悬停给出全文（读屏用的全文在 aria-label 里）。
-							title={named ? title : undefined}
+							title={named ? untrustedPlain(title) : undefined}
 							className={cn(
 								"min-w-0 flex-1 leading-[1.45] tracking-[0.01em]",
 								// 运行时右边有数字：名称按自身宽度占位，放不下时先收数字。

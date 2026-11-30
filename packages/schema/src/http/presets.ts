@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { codePointLength } from "../display-text.js";
+import { orPending } from "../pending-operations.js";
 import { endpoint, Timestamp } from "./contract.js";
 
 /**
@@ -161,6 +162,8 @@ export const presetsApi = {
 	 * 至少一个参数，不能重复；secret 参数只能引用项目密钥（{@link PresetParamInput}），引用的密钥要存在。
 	 * 不通过时 400 `invalid_preset`，details 是 zod 格式的问题清单（`path` 指出字段，`message` 写明原因）；
 	 * 入口节点没有声明参数（包括场景还没有版本）时同样是 `invalid_preset`。
+	 * 名称要过名字的那张表（#714，和令牌的名称同一个判断），不合格时同样是 `invalid_preset`，问题指着 `name`、写明第几个字符；复制时的新名称
+	 * 同样，修改时只在改了名字时查（带着和现在一样的旧名字照样能改别的项）。
 	 * 名称在场景内已被占用时 409 `preset_name_taken`。场景不存在时 404 `not_found`。
 	 */
 	create: endpoint({
@@ -178,7 +181,8 @@ export const presetsApi = {
 			params: z.array(PresetParamInput),
 		}),
 		requestError: () => ({ code: "invalid_preset" }),
-		response: PresetView,
+		approvable: "scenario",
+		response: orPending(PresetView),
 	}),
 	/**
 	 * 修改运行预设（写操作的身份和时间记为最后修改人）：立即生效，不产生新的场景版本；
@@ -199,7 +203,8 @@ export const presetsApi = {
 		params: PresetIdParams,
 		body: PresetChanges,
 		requestError: () => ({ code: "invalid_preset" }),
-		response: PresetView,
+		approvable: "scenario",
+		response: orPending(PresetView),
 	}),
 	/**
 	 * 复制运行预设（201）：在控制面复制，说明和预设参数（值和对项目密钥的引用）不变，新的 ID，
@@ -218,7 +223,8 @@ export const presetsApi = {
 		params: PresetIdParams,
 		body: z.strictObject({ name: PresetName }),
 		requestError: () => ({ code: "invalid_preset" }),
-		response: PresetView,
+		approvable: "scenario",
+		response: orPending(PresetView),
 	}),
 	/**
 	 * 删除运行预设（204）。已有运行上记下的预设 ID、名称和预设参数的名单不受影响。

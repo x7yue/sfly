@@ -2,7 +2,6 @@ import {
 	dispatchTarget,
 	isAnnotationWarning,
 	type NodeTypeIo,
-	nameWithId,
 	nodeCardText,
 	nodeDefaultTitle,
 	nodeNameWithId,
@@ -32,13 +31,14 @@ import {
 	soleNode,
 } from "#/components/canvas/selection";
 import { StatusPill } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { FocusListPage } from "#/focus/FocusList";
 import { isSavedNodeType } from "#/focus/saved-node";
 import { useFocusItems } from "#/focus/use-focus-items";
 import { ACTION, ANNOTATION_FIELD_LABEL, INSPECTOR_PAGE } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { descriptionParagraphs } from "#/lib/node-description";
+import { nameWithIdParts, packageNodeParts } from "#/lib/run-names";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { MetricDeclarations, type NodeMetricsInfo } from "#/metrics/MetricDeclarations";
 import { Button } from "@/components/ui/button";
@@ -293,20 +293,22 @@ function NodeInspector({
 				title={<UntrustedText text={nodeCardText(node, info).title} />}
 				row={
 					<>
-						<span className="font-mono text-fg-2">{id}</span>
+						<span className="font-mono text-fg-2">
+							<MemberText field="node.id" text={id} />
+						</span>
 						<span className="flex min-w-0">
 							<span className="truncate">
 								· {meta.label}
 								{node.kind === "package" && (
 									<span className="font-mono">
 										{" "}
-										· <UntrustedText text={`${node.package}/${node.node}`} />
+										· <UntrustedParts parts={packageNodeParts(node.package, node.node)} />
 									</span>
 								)}
 							</span>
 							{node.kind === "package" && (
 								<span className="flex-none font-mono">
-									<UntrustedText text={`@${version ?? "未锁定"}`} />
+									@<UntrustedText text={version ?? "未锁定"} />
 								</span>
 							)}
 						</span>
@@ -443,7 +445,8 @@ function NodeInspector({
 								className="m-0 mt-2 text-xs text-danger-fg outline-offset-2"
 							>
 								{/* 位置里拼着输入键、包名（别人写的），整句按别人写的文字显示。 */}
-								<UntrustedText text={fieldLabel(node, e.field)} />：{e.message}
+								<UntrustedText text={fieldLabel(node, e.field)} />：
+								<UntrustedText text={e.message} />
 							</p>
 						))}
 				</TabsContent>
@@ -502,12 +505,14 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 			</div>
 			<dl className="m-0 grid grid-cols-[88px_1fr] gap-x-3 gap-y-1.75 text-sm">
 				<dt className="text-fg-3">节点 ID</dt>
-				<dd className="m-0 min-w-0 truncate font-mono">{id}</dd>
+				<dd className="m-0 min-w-0 truncate font-mono">
+					<MemberText field="node.id" text={id} />
+				</dd>
 				{node.kind === "package" && (
 					<>
 						<dt className="text-fg-3">节点类型</dt>
 						<dd className="m-0 min-w-0 truncate font-mono">
-							<UntrustedText text={`${node.package}/${node.node}`} />
+							<UntrustedParts parts={packageNodeParts(node.package, node.node)} />
 						</dd>
 						<dt className="pt-1.5 text-fg-3">版本</dt>
 						<dd className="m-0 min-w-0">
@@ -687,16 +692,28 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 							>
 								<span className="min-w-0 flex-1">
 									{nodeId && (
-										<code className="font-mono">{node ? nodeNameWithId(node) : nodeId}</code>
+										<code className="font-mono">
+											<UntrustedText text={node ? nodeNameWithId(node) : nodeId} />
+										</code>
 									)}
-									{annotationId && <>注释框 {nameWithId(annotationId, annotation?.title)}</>}{" "}
+									{annotationId && (
+										<>
+											注释框{" "}
+											<UntrustedParts
+												parts={nameWithIdParts(
+													{ field: "annotation.id", text: annotationId },
+													{ field: "annotation.title", text: annotation?.title },
+												)}
+											/>
+										</>
+									)}{" "}
 									{annotationId ? (
 										(ANNOTATION_FIELD_LABEL[e.field] ?? e.field)
 									) : (
 										// 位置里拼着输入键、包名（别人写的），整句按别人写的文字显示。
 										<UntrustedText text={fieldLabel(node, e.field)} />
 									)}
-									：{e.message}
+									：<UntrustedText text={e.message} />
 								</span>
 								{(nodeId || annotationId) && (
 									<button

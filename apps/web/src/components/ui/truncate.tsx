@@ -9,8 +9,8 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { UntrustedText } from "#/components/untrusted-text";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { type TextPart, untrustedPartsPlain, untrustedPlain } from "#/lib/untrusted-text";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 /**
@@ -21,6 +21,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
  *   <Truncate render={<Link to=… data-list-primary />}>{name}</Truncate>   // 链接、按钮本身截断：聚焦它就弹出
  *   <Truncate keepEnd={6}>{"sfly-stub/metric_rate@0.1.0"}</Truncate>       // 结尾 6 个字符始终可见（版本号）
  *   <Truncate untrusted>{agent.name}</Truncate>                            // 别人写的、不保证内容的文字：见下面
+ *   <Truncate parts={[member("scenario.name", name), fixed` · `, …]} />    // 一行里拼着几段别人写的文字：每段在自己的边界上处理
  *
  * **别人写的文字（Agent 报的名称和版本、节点的元信息、产物的名称……）传 `untrusted`**：和 `UntrustedText` 一样，文字方向隔离在自己的范围里，
  * 看不见的字符和控制字符写成看得见的样子（提示里的全文也是）；没传 `untrusted` 的 `Truncate` 不处理文字（docs/DESIGN-SYSTEM.md「不可信的文字」）。
@@ -40,6 +41,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 type TruncateProps = { className?: string } & (
 	| {
 			children: string;
+			parts?: undefined;
 			/** 结尾始终显示的字符数：版本号、扩展名这类最有区分度的部分。 */
 			keepEnd?: number;
 			/** 别人写的、不保证内容的文字：方向隔离，看不见的字符和控制字符写出来（见上）。 */
@@ -49,7 +51,20 @@ type TruncateProps = { className?: string } & (
 			label?: undefined;
 	  }
 	| {
+			/**
+			 * 一行里拼着几段文字（`TextPart`）：别人写的各段在自己的边界上处理（和 `untrusted` 一样方向隔离、写出看不见的字符），
+			 * 固定文案原样。不能和 `keepEnd` 一起用。
+			 */
+			parts: readonly TextPart[];
+			children?: undefined;
+			keepEnd?: undefined;
+			untrusted?: undefined;
+			render?: ReactElement<Record<string, unknown>>;
+			label?: undefined;
+	  }
+	| {
 			children: ReactNode;
+			parts?: undefined;
 			keepEnd?: undefined;
 			untrusted?: undefined;
 			/** 交互元素本身：里面有别的内容，被截断的文字用嵌套的 `Truncate`。 */
@@ -119,12 +134,14 @@ function Clipped({
 
 function TextTruncate({
 	children,
+	parts,
 	keepEnd = 0,
 	render,
 	className,
 	untrusted = false,
 }: {
-	children: string;
+	children?: string | undefined;
+	parts?: readonly TextPart[] | undefined;
 	keepEnd?: number;
 	render?: ReactElement<Record<string, unknown>> | undefined;
 	className?: string | undefined;
@@ -132,8 +149,15 @@ function TextTruncate({
 }) {
 	const clipped = useRef<HTMLSpanElement>(null);
 	const [truncated, setTruncated] = useState(false);
-	// 别人写的文字：带 keepEnd（按字符数拆开）时先把看不见的字符换成纯文字，不带时用组件。
-	const shown = untrusted ? untrustedShown(children, keepEnd) : children;
+	// 别人写的文字：带 keepEnd（按字符数拆开）时先把看不见的字符换成纯文字，不带时用组件。几段拼成的一行各段分别处理。
+	const shown = parts ? (
+		<UntrustedParts parts={parts} />
+	) : untrusted ? (
+		untrustedShown(children ?? "", keepEnd)
+	) : (
+		children
+	);
+	const text = parts ? untrustedPartsPlain(parts) : children;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: ResizeObserver 只在尺寸变化时回调，文字变了要重新量
 	useLayoutEffect(() => {
 		const element = clipped.current;
@@ -143,7 +167,7 @@ function TextTruncate({
 		const observer = new ResizeObserver(check);
 		observer.observe(element);
 		return () => observer.disconnect();
-	}, [children, keepEnd]);
+	}, [text, keepEnd]);
 
 	return (
 		<Tooltip disabled={!truncated}>
@@ -153,12 +177,18 @@ function TextTruncate({
 				render={render ?? <span tabIndex={truncated ? 0 : undefined} className="block min-w-0" />}
 				className={cn("min-w-0", className)}
 			>
-				<Clipped keepEnd={keepEnd} clipRef={clipped} untrusted={untrusted}>
+				<Clipped keepEnd={keepEnd} clipRef={clipped} untrusted={untrusted || parts !== undefined}>
 					{shown}
 				</Clipped>
 			</TooltipTrigger>
 			<TooltipContent className="max-w-md wrap-anywhere">
-				{untrusted ? <UntrustedText text={children} /> : children}
+				{parts ? (
+					<UntrustedParts parts={parts} />
+				) : untrusted ? (
+					<UntrustedText text={children ?? ""} />
+				) : (
+					children
+				)}
 			</TooltipContent>
 		</Tooltip>
 	);
@@ -174,11 +204,13 @@ function untrustedShown(text: string, keepEnd: number): ReactNode {
 /** 在交互元素里面：只截断，和单独的 Truncate 一样的版面，没有提示、不能聚焦。 */
 function PlainTruncate({
 	children,
+	parts,
 	keepEnd = 0,
 	className,
 	untrusted = false,
 }: {
-	children: string;
+	children?: string | undefined;
+	parts?: readonly TextPart[] | undefined;
 	keepEnd?: number;
 	render?: unknown;
 	className?: string | undefined;
@@ -186,8 +218,14 @@ function PlainTruncate({
 }) {
 	return (
 		<span className={cn("block min-w-0", className)}>
-			<Clipped keepEnd={keepEnd} untrusted={untrusted}>
-				{untrusted ? untrustedShown(children, keepEnd) : children}
+			<Clipped keepEnd={keepEnd} untrusted={untrusted || parts !== undefined}>
+				{parts ? (
+					<UntrustedParts parts={parts} />
+				) : untrusted ? (
+					untrustedShown(children ?? "", keepEnd)
+				) : (
+					children
+				)}
 			</Clipped>
 		</span>
 	);

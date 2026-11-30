@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Timestamp } from "./http/contract.js";
+import { APPROVABLE_KINDS, PENDING_OPERATION_STATUSES } from "./pending-operations.js";
 
 /**
  * 助手会话的类型（GLOSSARY「助手」一节，ADR 0027）：平台的**会话事件**（控制面、助手服务、页面之间唯一的形状，
@@ -229,6 +230,7 @@ export const SESSION_EVENT_TYPES = [
 	"notice",
 	"turn_end",
 	"platform",
+	"operation",
 	"session_ended",
 	"snapshot",
 ] as const;
@@ -244,6 +246,7 @@ export const PERSISTED_SESSION_EVENT_TYPES = [
 	"notice",
 	"turn_end",
 	"platform",
+	"operation",
 	"session_ended",
 ] as const satisfies readonly SessionEventType[];
 export type PersistedSessionEventType = (typeof PERSISTED_SESSION_EVENT_TYPES)[number];
@@ -435,6 +438,9 @@ export const AssistantNoticeEvent = z
 	.object({ kind: AssistantNoticeKind, ...noticeFields })
 	.superRefine(checkNoticeMessageId);
 
+/** `turn_end.nested_repos` 至多列出几个路径（#786）。 */
+export const NESTED_REPOS_MAX = 20;
+
 /**
  * 一轮结束（对应 pi 的 `agent_settled`、pi 进程退出、到了上限、模型错误），结局见 {@link TurnOutcome}。
  * `reason` 是一句话；`steps` 是工具调用次数，`model_calls` 是模型调用次数，`usage` 是这一轮合计：
@@ -454,6 +460,13 @@ export const TurnEndEvent = z.object({
 	usage: TokenUsage.optional(),
 	limit_kind: TurnLimit.optional(),
 	error_class: ErrorClass.optional(),
+	/**
+	 * 这一轮结束时平台的提交没有记下任何改动、而工作区里有嵌套的 git 仓库或子模块（#786）：它们的路径（相对工作区，至多
+	 * {@link NESTED_REPOS_MAX} 个，`nested_repos_more` 标出还有别的）。平台的提交不进到它们里面看（会执行它们自己的配置，#748），
+	 * 里面的改动不在平台的记录里，页面在这一轮的结局下面写一句。助手服务产生；没有嵌套仓库、或这一轮记下了改动时不给。
+	 */
+	nested_repos: z.array(z.string().min(1)).min(1).max(NESTED_REPOS_MAX).optional(),
+	nested_repos_more: z.boolean().optional(),
 });
 
 /** 提交里一个文件的改动；`additions`、`deletions` 是增、删的行数，二进制文件为 null。 */
@@ -506,6 +519,25 @@ export const PlatformEvent = z.discriminatedUnion("kind", [
 	PlatformScenarioVersionEvent,
 	PlatformRunEvent,
 ]);
+
+/**
+ * 这个会话的一条待批准的操作新建了，或者状态变了（#496）：越权的请求存成了操作（`pending`），被批准之后执行完（`succeeded` /
+ * `failed`），被拒绝、作废。助手据此继续。控制面产生。持久。
+ */
+export const OperationEvent = z.object({
+	type: z.literal("operation"),
+	turn: z.int().min(1),
+	operation_id: z.uuid(),
+	kind: z.enum(APPROVABLE_KINDS),
+	status: z.enum(PENDING_OPERATION_STATUSES),
+	/** 原请求的方法和路径。 */
+	method: z.string(),
+	path: z.string(),
+	/** 执行的结果的状态码；没执行的为 null。 */
+	result_status: z.number().int().nullable(),
+	/** 失败、作废的原因；其余为 null。 */
+	outcome: z.string().nullable(),
+});
 
 /** 会话结束，`by` 是结束它的人的名字。控制面产生。持久。#544 起。 */
 export const SessionEndedEvent = z.object({
@@ -570,6 +602,7 @@ export const SessionEventBody = z.discriminatedUnion("type", [
 	NoticeEvent,
 	TurnEndEvent,
 	PlatformEvent,
+	OperationEvent,
 	SessionEndedEvent,
 	SnapshotEvent,
 ]);
@@ -610,6 +643,7 @@ export const sessionEventSchemas = {
 	notice: noticeObject.extend(persisted).superRefine(checkNoticeMessageId),
 	turn_end: TurnEndEvent.extend(persisted),
 	platform: PlatformEventItem,
+	operation: OperationEvent.extend(persisted),
 	session_ended: SessionEndedEvent.extend(persisted),
 	snapshot: SnapshotEvent,
 } as const satisfies Record<SessionEventType, z.ZodType>;
@@ -624,6 +658,7 @@ export const PersistedSessionEvent = z.discriminatedUnion("type", [
 	sessionEventSchemas.notice,
 	sessionEventSchemas.turn_end,
 	sessionEventSchemas.platform,
+	sessionEventSchemas.operation,
 	sessionEventSchemas.session_ended,
 ]);
 export type PersistedSessionEvent = z.infer<typeof PersistedSessionEvent>;
@@ -646,6 +681,7 @@ export const SessionEvent = z.discriminatedUnion("type", [
 	sessionEventSchemas.notice,
 	sessionEventSchemas.turn_end,
 	sessionEventSchemas.platform,
+	sessionEventSchemas.operation,
 	sessionEventSchemas.session_ended,
 	sessionEventSchemas.snapshot,
 ]);

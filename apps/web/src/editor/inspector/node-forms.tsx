@@ -19,7 +19,7 @@ import {
 } from "@sfly/schema";
 import { useRef } from "react";
 import type { DocNode } from "#/components/canvas/flow";
-import { UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedText } from "#/components/untrusted-text";
 import { MESSAGE, subflowLabel } from "#/lib/copy";
 import { latestVersion } from "#/lib/package-versions";
 import { untrustedPlain } from "#/lib/untrusted-text";
@@ -375,9 +375,13 @@ export function AsyncMapping({
 		<>
 			<Field label="调度到">
 				<div className="flex h-7.5 items-center gap-2">
-					<Badge>◆ {subflowLabel(subflow)}</Badge>
+					<Badge>
+						◆ <UntrustedText text={subflowLabel(subflow)} />
+					</Badge>
 					{subflowLabel(subflow) !== subflow.id && (
-						<span className="font-mono text-2xs text-fg-3">{subflow.id}</span>
+						<span className="font-mono text-2xs text-fg-3">
+							<MemberText field="node.id" text={subflow.id} />
+						</span>
 					)}
 					<Button size="sm" variant="ghost" onClick={() => onLocate(subflow.id)}>
 						定位
@@ -386,7 +390,9 @@ export function AsyncMapping({
 			</Field>
 			<SectionTitle>参数映射（按值传入）</SectionTitle>
 			{subflow.params.length === 0 && (
-				<p className="m-0 text-xs text-fg-3">子流程入口 {subflow.id} 没有声明参数。</p>
+				<p className="m-0 text-xs text-fg-3">
+					子流程入口 <MemberText field="node.id" text={subflow.id} /> 没有声明参数。
+				</p>
 			)}
 			{subflow.params.map((p) => (
 				<MappedParam
@@ -588,12 +594,12 @@ export function StopSubflowField({
 							</NativeSelectOption>
 							{candidates.map((c) => (
 								<NativeSelectOption key={c.id} value={c.id}>
-									{subflowLabel(c)}
+									{untrustedPlain(subflowLabel(c))}
 								</NativeSelectOption>
 							))}
 							{stale && (
 								<NativeSelectOption value={current}>
-									{label(current)}（不能停止）
+									{untrustedPlain(label(current))}（不能停止）
 								</NativeSelectOption>
 							)}
 						</NativeSelect>

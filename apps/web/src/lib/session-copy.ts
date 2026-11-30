@@ -15,7 +15,6 @@ export const SESSION = {
 	 */
 	exposure: {
 		title: "工作台连得到项目外 Agent 的能力端口：",
-		agent: (agent: string, address: string) => `${agent}（${address}）`,
 		hint: "出网名单没有挡住它们：端口连得上，只是调用要票据。请部署者把它们从出网名单（SFLY_WORKBENCH_EGRESS）里去掉，或检查网络。",
 		isolation:
 			"机器层面按项目隔离：Agent 的能力端口只接受同一个项目的票据，出网名单是另一层防护（部署文档「助手和工作台」）。",
@@ -310,6 +309,15 @@ export const SESSION = {
 	 */
 	via: { prefix: "经 会话「", suffix: "」", open: "打开这个会话" },
 	/**
+	 * 场景页的「谁正在改这个场景」（场景视图的 `editing_sessions`，#495）：没结束、能写这个场景的会话（场景是它建的或在它的勾选里），
+	 * 控制面从库里算。「会话「A」、「B」可以改这个场景」，标题链到会话页。
+	 */
+	editing: {
+		prefix: "会话",
+		separator: "、",
+		suffix: "可以改这个场景，它保存的新版本会出现在版本历史里",
+	},
+	/**
 	 * 时间线上平台留下的记录（`platform` 的 `run`、`scenario_version`，#547）：助手用会话令牌触发了运行、保存了场景的版本。
 	 * 只有控制面写，助手在对话里说的不进来。统一的样式在 #550。
 	 */
@@ -349,6 +357,65 @@ export const SESSION = {
 		noDiff: "（没有差异）",
 	},
 	/**
+	 * 会话页的待批准的操作（#496，GLOSSARY「待批准的操作」）：会话令牌越权、可以批准的写请求存成的操作。右栏最上面一块卡片（种类、原请求、
+	 * 越权的原因、谁发起、什么时候、「批准」「拒绝」、处理过的结果），时间线上每次状态变化一行平台记录。种类的说法取 `APPROVABLE_KIND_LABELS`。
+	 */
+	operations: {
+		title: "待批准的操作",
+		/** 标题旁的数：还在等人处理的有几条（读屏名称）。 */
+		pendingCount: (n: number) => `${n} 条待批准`,
+		status: {
+			pending: "待批准",
+			executing: "已批准，正在执行",
+			succeeded: "已批准，执行成功",
+			failed: "已批准，执行失败",
+			rejected: "已拒绝",
+			expired: "已失效",
+			void: "已作废",
+		},
+		/** 原请求的读屏名称（方法和路径；查询参数只写名字）。 */
+		request: "原请求",
+		/** 原请求下面那几行（控制面按接口算好的，改了哪些节点的哪些字段、哪个预设……，不含值）的读屏名称。 */
+		summary: "这一条要做的",
+		reason: "越权的原因：",
+		/** 「<发起人> 发起」：名字是别人写的，拆开写。 */
+		requested: " 发起",
+		/** 「<处理的人> 批准」「<处理的人> 拒绝」。 */
+		approvedBy: " 批准",
+		rejectedBy: " 拒绝",
+		/** 原请求执行的结果的状态码。 */
+		resultStatus: (status: number) => `HTTP ${status}`,
+		/** 失败、作废、失效的原因（控制面写的，里面可能拼着原请求的响应里的说明）。 */
+		outcome: "原因：",
+		openScenario: "打开场景",
+		openRun: "打开运行监控",
+		approve: "批准",
+		reject: "拒绝",
+		approving: "正在批准…",
+		rejecting: "正在拒绝…",
+		approveTitle: "批准：控制面以你的身份执行原请求，结果记在这条操作上",
+		rejectTitle: "拒绝：不执行原请求",
+		/** 当前用户没有这一种要的范围：按钮不可用，写缺什么。 */
+		noScope: (labels: readonly string[]) =>
+			`你没有「${labels.join("」「")}」范围，不能批准或拒绝这一条`,
+		/** 不知道当前用户在会话所属项目里的范围（`ProjectScopes`）：按钮不可用，写为什么，不当作有权限。 */
+		unknownScopes: {
+			loading: "还不知道你在这个项目里的权限，暂时不能批准或拒绝",
+			failed: "读不到你在这个项目里的权限，暂时不能批准或拒绝：刷新页面重试",
+			missing: "你不在这个会话所属的项目里，不能批准或拒绝",
+		},
+		/** 摘要算不出来（`OperationSummary` 的 `unavailable`）：醒目写出来，按钮照常可用。 */
+		summaryUnavailable: "这一条要做什么算不出来：请先看原请求和越权的原因，拿不准就拒绝或问发起人",
+		approveFailed: "没有批准成：",
+		rejectFailed: "没有拒绝成：",
+		loadFailed: "读不到待批准的操作：",
+		retry: "重试",
+		/** 时间线上新建的那一行的状态（时间线是经过：这条操作之后可能已经处理过了）。 */
+		recordPending: "等人批准",
+		/** 时间线上的一行：「待批准的操作：改动勾选范围以外的场景」，后面是状态。 */
+		record: (label: string) => `待批准的操作：${label}`,
+	},
+	/**
 	 * 运行卡片（时间线上平台记录下面内嵌的和成果栏里的是同一个组件，#551）：场景名、运行 ID 前几位、状态（实时）、用时，失败时第一个失败的
 	 * 节点和原因一行；点开进运行监控。
 	 */
@@ -386,5 +453,9 @@ export const SESSION = {
 		failed: (reason: string) => `出错：${reason}`,
 		/** 出了问题的几种结局（中断、出错）在原因后面写明这一轮做过的步骤还在；模型不可用的原因句里已经有了。 */
 		stepsAbove: "这一轮做过的步骤都在上面",
+		/**
+		 * 这一轮平台的提交没有记下改动、工作区里有嵌套的 git 仓库或子模块（#786，`turn_end.nested_repos`）：路径是模型能决定的文字，
+		 * 经不可信文字的组件显示。`more` 是还有没列出的。
+		 */
 	},
 } as const;

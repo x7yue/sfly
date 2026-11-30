@@ -5,11 +5,14 @@ import {
 	type ActionResult,
 	type ActionSummaryView,
 	type AgentUpdateState,
+	type ApprovableKind,
 	type CurrentAction,
 	type FocusItemInput,
 	keepRemovedNodeConfig,
 	ON_AGENT_STATUSES,
+	type OperationSummary,
 	type PackageMetadata,
+	type PendingOperationStatus,
 	type RunNotificationTrigger,
 	type SessionStatus,
 	StoredOrchestrationDocument,
@@ -1305,7 +1308,8 @@ export const agentCredentials = pgTable(
 /**
  * 平台管理员在自己不是成员的项目里做的写操作（ADR 0029「用户、项目与角色」）：谁、什么时候、调用了什么、作用在哪个资源上。
  * 平台管理员在每个项目里都有项目管理员的权限，这是「另一个项目读不到」的例外，拦不住，所以对项目透明：项目的成员看得到
- * （`GET /projects/:project/admin-actions`，项目设置页）。记录由契约路由的访问检查一处写（src/auth/access-guard.ts），不靠各接口自己记；先于处理函数写下，
+ * （`GET /projects/:project/admin-actions`，项目设置页）。记录由契约路由的访问检查一处写（src/auth/access-guard.ts），不靠各接口自己记；唯一的例外是建项目时把别人设成
+ * 第一位项目管理员（src/projects/project-members.ts 的 `create`，那时项目还不存在，访问检查记不了）。先于处理函数写下，
  * 请求没做成（400、404、409…）也留着，靠 `status` 区分：请求结束时回填响应的状态码，进程在两者之间退出的留空，
  * 表示结果未知。只记写操作：他不是成员的项目里的写，以及他是成员、但这次写要靠平台管理员的权限才通过（他的角色没有这个范围）
  * 的写；角色本来就够的写、所有读操作都不记。`member_role` 区分这两种：不是成员为空，是成员记当时的角色
@@ -1345,6 +1349,90 @@ export const platformAdminActions = pgTable(
 		check(
 			"platform_admin_actions_member_role",
 			sql`${t.memberRole} in ('read_only', 'editor', 'project_admin')`,
+		),
+	],
+);
+
+/**
+ * 待批准的操作（#496，ADR 0029「助手会话」）：会话令牌越权、可以批准的写请求，存成一条等人批准；批准后控制面以批准人的身份把原请求
+ * 重新走一遍同一条路由（`src/pending-operations/`），结果记在这里。状态只往前走（`pending → executing → succeeded | failed`，
+ * `pending → rejected | expired | void`），每次转移都是带「前一个状态」条件的更新，两个人同时批准只有一个生效。
+ * 同一个会话里待批准的请求不重复（`request_hash` 的部分唯一索引）；每个会话待批准的不超过 `PENDING_OPERATIONS_PER_SESSION` 条。
+ */
+export const pendingOperations = pgTable(
+	"pending_operations",
+	{
+		id: uuid("id").primaryKey(),
+		projectId: text("project_id")
+			.$type<ProjectId>()
+			.notNull()
+			.references(() => projects.id),
+		sessionId: uuid("session_id").notNull(),
+		/** 发起人：会话的发起人（会话令牌的用户）。 */
+		requestedByUserId: uuid("requested_by_user_id")
+			.notNull()
+			.references(() => users.id),
+		/** 可以批准的哪一种（`APPROVABLE_KINDS`）。 */
+		kind: text("kind").$type<ApprovableKind>().notNull(),
+		/** 原请求：方法、实际的路径（含查询参数）。 */
+		method: text("method").notNull(),
+		path: text("path").notNull(),
+		/**
+		 * JSON 请求体的密文（没有请求体为空）：请求里可能带着 secret 的原值（业务层还没检查），所以和项目密钥一样用钥匙文件加密
+		 * （`secrets/seal.ts`，附加数据是 `pending_operations:<id>`），库里没有明文。
+		 */
+		bodySealed: bytea("body_sealed"),
+		/** 接口的路径模板（`POST /orchestrations/:id/versions`）和路径参数：批准执行的票据只认这个接口和这些参数。 */
+		route: text("route").notNull(),
+		params: jsonb("params").$type<Record<string, string>>().notNull(),
+		/**
+		 * 请求的摘要（`pending-operations/summary.ts`，契约的 `OperationSummary` 去掉 `none`）：存的时候按接口算好；只写改了哪里，
+		 * 不含参数、输入、设置的值，可以明文存、原样返回。为空是这类操作没有摘要，或者是有摘要之前存下的。
+		 */
+		summary: jsonb("summary").$type<Exclude<OperationSummary, { state: "none" }>>(),
+		/**
+		 * 「用没勾选的 Agent」（`kind = 'agent'`）要放开的 Agent 的名字：批准后重放的触发在会话的勾选之外只多用这几台。名字不是取自
+		 * secret 参数的值（那样的不能批准），可以明文存。其余种类为空。
+		 */
+		approvedAgents: text("approved_agents").array(),
+		/**
+		 * 方法、路径和请求体的 HMAC（钥匙文件派生的钥匙）：同一个会话重复提交完全相同的请求认出来；执行前再核对一次。
+		 * 用 HMAC 不用普通哈希：请求体里可能有短的 secret 值，普通哈希可以拿候选值去试。
+		 */
+		requestHash: text("request_hash").notNull(),
+		/** 为什么越权（访问检查当时的说法）。 */
+		reason: text("reason").notNull(),
+		status: text("status").$type<PendingOperationStatus>().notNull(),
+		createdAt: timestamptz("created_at").notNull(),
+		/** 批准或拒绝的人；会话结束、作废的为空。 */
+		decidedByUserId: uuid("decided_by_user_id").references(() => users.id),
+		decidedAt: timestamptz("decided_at"),
+		/**
+		 * 执行的结果：原请求的状态码。响应本身不存（批准的响应里原样返回一次）：存下的响应是批准那一刻的打码，之后规则变了
+		 * （参数改成 secret……）也不会再打，成了绕过此刻打码的旧副本。失败的说明在 `outcome`。
+		 */
+		resultStatus: integer("result_status"),
+		/** 失败、作废、失效的原因。 */
+		outcome: text("outcome"),
+	},
+	(t) => [
+		foreignKey({
+			name: "pending_operations_session_fk",
+			columns: [t.sessionId, t.projectId],
+			foreignColumns: [sessions.id, sessions.projectId],
+		}).onDelete("cascade"),
+		uniqueIndex("pending_operations_same_request")
+			.on(t.sessionId, t.requestHash)
+			.where(sql`${t.status} = 'pending'`),
+		index("pending_operations_session").on(t.sessionId, t.createdAt),
+		index("pending_operations_project").on(t.projectId, t.createdAt),
+		check(
+			"pending_operations_kind",
+			sql`${t.kind} in ('scenario', 'cancel_run', 'agent', 'publish')`,
+		),
+		check(
+			"pending_operations_status",
+			sql`${t.status} in ('pending', 'executing', 'succeeded', 'failed', 'rejected', 'expired', 'void')`,
 		),
 	],
 );

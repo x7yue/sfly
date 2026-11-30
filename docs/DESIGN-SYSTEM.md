@@ -176,7 +176,7 @@ shadcn 组件用的 `background`、`foreground`、`popover`、`muted`、`accent`
 | 组件 | 说明 |
 |---|---|
 | `app-shell/AppShell` | 外壳：侧边栏（导航来自 `navigation.ts`，可折叠，状态存 localStorage；项右侧平时是计数，悬停或键盘聚焦时在同一位置换成跳转快捷键 `Keys`，折叠后不显示）、顶栏（面包屑来自路由 `staticData.crumb`、Ctrl K 搜索入口、昵称） |
-| `app-shell/overlays` | 全局浮层：命令面板、快捷键面板、新建场景弹窗、运行抽屉、通知；`useOverlays().open("shortcuts")`、`useOverlays().open("run-scenario")`（只列「运行场景」一组的命令面板，控制台的「运行场景」按钮用它）、`useOverlays().runScenario(场景)` |
+| `app-shell/overlays` | 全局浮层。和项目无关的挂在根上（`GlobalOverlays`）：命令面板、快捷键面板、通知；`useOverlays().open("shortcuts")`、`useOverlays().open("run-scenario")`（只列「运行场景」一组的命令面板，控制台的「运行场景」按钮用它）。持有项目数据的挂在 `/p/<项目>` 以项目为键的边界里（`ProjectOverlays`）：新建场景弹窗、运行抽屉，经 `useOverlays().project?.newScenario()`、`useOverlays().project?.runScenario(场景)` 打开，不在项目下为 null。新加的浮层先判断：提交时用不用 `useProject()`、存的 ID 属不属于某个项目，是就放进 `ProjectOverlays` |
 | `app-shell/CommandPalette` | 「当前页面」「跳转」「场景」「运行」（最近的运行）「运行场景」（打开运行抽屉）「命令」六组。「当前页面」是当前页面已绑定、并在注册表里带 `palette` 的快捷键（取消运行、保存……），名称与按键取自注册表，页面状态变了（运行结束、没有失败节点）就自动出现或消失，为空时整组不渲染；其余命令加在 `commands` 里。`scope="run-scenario"` 时只列「运行场景」一组，在里面按 Ctrl K 切成完整的命令面板 |
 | `page`：`Page`、`PageHeader`、`Panel`、`SectionHeading`、`Keys`、`CodeBlock` | 页面版式；`PageHeader` 固定一个控件高（有没有右侧按钮标题都在同一位置；标题旁的数量缺省是三级文字，是页面要读的信息时用 `countClassName` 亮一档，令牌页的数量和项目名这样做），标题 h1 可以被程序聚焦（焦点去向的兜底，见 §7）；`Panel` 用 `overflow: clip` 裁圆角，不是滚动容器（里面的表头才能吸顶）；`Keys keys="Ctrl+K"` 显示按键；`CodeBlock` 带复制 |
 | `doc-page-link`：`DocPageLink` | 指向开发文档某一页的链接，界面里去开发文档都用它：`page` 是 `DOC_PAGE` 里的 slug，链接文字缺省是页名；`look` 是 `inline`（正文里的行内链接，缺省，样式是 2.4 的 `INLINE_LINK`）或 `button`（ghost 小按钮，同 `PanelLink`：控制台「开始使用」的标题行和步骤） |
@@ -352,13 +352,14 @@ shadcn 组件用的 `background`、`foreground`、`popover`、`muted`、`accent`
 
 会话页（`apps/web/src/sessions/`）的时间线有七种条目，样式的分工是：**平台自己记下的和助手说的要一眼分得开**。条目、状态和滚动的逐项说明在 `docs/ARCHITECTURE.md` 的「会话页」一节，这里只记设计上的规则：
 
-- **平台记录**（提交、场景版本、运行，`PlatformRecord`）：左边一条 2px 的竖线（`fg-3`）、一个「平台记录」的标签（`raised` 底的小块）、右边第几轮和时间；整块带 `surface` 底和 `border-soft` 描边。助手的话没有外框、没有标签；工具行是另一种外框（`border-soft`，出错时 `danger-line`，在做时 `signal-line`）。**这个标签只给控制面写的东西**，不给助手的话和命令的输出。
+- **平台记录**（提交、场景版本、运行、待批准的操作的变化，`PlatformRecord`）：左边一条 2px 的竖线（`fg-3`）、一个「平台记录」的标签（`raised` 底的小块）、右边第几轮和时间；整块带 `surface` 底和 `border-soft` 描边。助手的话没有外框、没有标签；工具行是另一种外框（`border-soft`，出错时 `danger-line`，在做时 `signal-line`）。**这个标签只给控制面写的东西**，不给助手的话和命令的输出。
 - **出了问题的一轮结束**（中断、出错、模型不可用）是醒目的一块：`danger-line` 描边加 `danger-soft` 淡底、`OctagonAlertIcon`，写明原因；到了上限是 `warn-fg` 的分隔行带三角；完成和已停止是 `border-soft` 的细线分隔。颜色之外靠图标形状和文字分，不只靠颜色。
 - **差异**（`DiffBlock`）：增的行 `ok`、删的行 `danger-fg`、头和行号范围 `fg-3`、没动的行 `fg-2`；增删同时靠行首原文里的 `+`、`-` 分，色觉缺陷和强制颜色下读起来一样。
 - **命令的输出**在显示之前先过 `lib/terminal-text.ts`（去掉整段的终端序列、压连续的空行；只对命令用，读、写、改文件的结果显示原文；只改显示，页面上选中复制得到的是整理后的文字），再过不可信文字组件（其余的控制字符写成占位）；**助手的话是 Markdown**，但每个文字节点也经不可信文字组件（rehype 插件统一换成 `span`，块级 HTML 变成的文字也在内），不渲染原始 HTML 和图片，链接只认 http(s)，嵌套太深的（行首的层数和 `![`、`[` 的个数、解析出来的树的深度三道；括号数个数不看闭合，带很多方括号的大数组显示成纯文字）退回纯文字、渲染出错的也退回纯文字（`AssistantMarkdown`）。
 - **滚动**：会话页是固定版面（页头、输入框固定，时间线自己滚），不整页滚；人在底部时跟随新内容，往上翻看之后不抢滚动，给「有新内容」（时间线）或「回到最新输出」（命令的实时输出）。
 - **运行卡片**（`SessionRunCard`，#551）：时间线上运行记录下面和成果栏里同一个组件，`surface` 底、`border-soft` 描边的小圆角块，整张是链接（悬停 `raised` 底）；第一行是状态（`StatusPill`，在跑的脉冲）、场景名（`font-medium`，放不下截断）、运行 ID（等宽）、用时（等宽、`fg-3`），触发时没有解析 secret 参数的运行（#497）多一行 `fg-3` 的小字：钥匙图标加「没有解析 secret 参数」，悬停写明是什么意思；失败时再一行红字（`danger-fg`）写第一个失败的节点和原因，单行截断；时间线里最宽 28rem（不撑满整行），成果栏里占满那一栏。
-- **成果栏**（`ResultsPanel`）：三块（场景、运行、工作区的提交）各一个 `h3` 加个数，最近的在前；没有内容的块不画；整栏没有内容时一句 `fg-3` 的说明；「运行」里有没有解析 secret 参数的运行时，清单下面一句 `fg-3` 写怎么放行。上面是「联调时可以使用项目密钥」的开关（`Switch` 带文字，下面一段 `fg-3` 小字说明，开关用 `aria-describedby` 指向它）。宽度够（会话页这一块有 52rem 以上）时在右边，是 18rem 的一栏；窄了收到时间线和输入框下面（`@container` 容器查询，不按窗口宽度），自己最高 40% 窗口高度、超出的在里面滚。
+- **成果栏**（`ResultsPanel`）：三块（场景、运行、工作区的提交）各一个 `h3` 加个数，最近的在前；没有内容的块不画；整栏没有内容时一句 `fg-3` 的说明；「运行」里有没有解析 secret 参数的运行时，清单下面一句 `fg-3` 写怎么放行。上面是待批准的操作（见下）和「联调时可以使用项目密钥」的开关（`Switch` 带文字，下面一段 `fg-3` 小字说明，开关用 `aria-describedby` 指向它）。宽度够（会话页这一块有 52rem 以上）时在右边，是 18rem 的一栏；窄了收到时间线和输入框下面（`@container` 容器查询，不按窗口宽度），自己最高 40% 窗口高度、超出的在里面滚。
+- **待批准的操作**（`PendingOperations`，#496）：右栏最上面一块（有的时候才画），`h2` 标题旁一个琥珀色（`warn-fg`）等宽的数字是还在等人处理的条数。一条一张卡片，样子和成果栏的块一样（`surface` 底、`border-soft` 描边、小圆角、`text-xs`）：第一行是状态（`StatusPill`：待批准是提醒的三角，执行成功、失败、已拒绝（灰方块）、已失效（灰虚线圈）、已作废（灰斜杠圈）各用状态表里的形状）和时间（等宽、`fg-3`）；下面种类（`font-medium`、`fg-1`）、原请求（等宽、`fg-2`，路径里的 ID 写前 8 位加「…」，是行内链接）、越权的原因（`fg-2`）、谁发起和谁处理（`fg-3`）、原因（`fg-2`）。待批准的下面两个 `sm` 按钮：「批准」中性、「拒绝」`ghost`（不用白色主按钮：一屏只用一次，输入框的「发送」占着；也不用红色：拒绝不是危险操作）；没有范围时按钮 40% 不透明、仍可聚焦，下面一句 `fg-3` 写缺什么。出错是卡片里的 `FormAlert`。时间线上对应的那一行是平台记录，新建的那一行用中性的「等人批准」（灰色空心圈），不用卡片上提醒的三角：时间线是经过，要不要人处理只看卡片。
 - **就绪状态**（`ReadinessLine`）：可以用时是输入框旁一行小字（`text-xs`、`fg-3`、绿点）；不能用时在输入框和按钮之间，「现在不能用：」（提醒的形状）下面逐条两句：缺什么（正文色）、该找谁做什么（`text-xs`、`fg-3`）。
 - **会话列表**：状态下面一行标出上一轮的结局（`StatusPill` 小字，被打断、出错、模型不可用是失败的形状，到了上限是提醒的形状，已停止是中性的方块）；完成的不标。
 
@@ -430,7 +431,7 @@ shadcn 组件用的 `background`、`foreground`、`popover`、`muted`、`accent`
 
 ## 10. 新页面检查清单
 
-1. 项目下的页面放在 `routes/p/$project/_shell/`（全屏页放 `routes/p/$project/`），项目取 `useProject()`，范围取 `useProjectScopes()`；写 `staticData: { crumb }`；一级页面同时加到 `navigation.ts` 与快捷键注册表。
+1. 项目下的页面放在 `routes/p/$project/_shell/`（全屏页放 `routes/p/$project/`），项目取 `useProject()`，范围取 `useProjectScopes()`；按 ID 打开资源的页面只经 `InProject`（`lib/in-project.tsx`）拿资源，查询参数带进来的第二个 ID 用同一个 `ownership` 对着路径里的资源核对；写 `staticData: { crumb }`；一级页面同时加到 `navigation.ts` 与快捷键注册表。
 2. 数据走契约（先在 `@sfly/schema` 定义接口，再在控制面用 `contractRoute`），查询用 `apiQuery`。
 3. 版式用 `Page` / `PageHeader` / `Panel`；列表用 `QueryView` 接上空 / 加载 / 错误。
 4. 只用语义层与画布层 token、规定的字号与圆角；状态用 `StatusPill` + `runStatusView` / `nodeStatusView`；共用文案从 `lib/copy.ts` 取；每屏最多一个 `primary` 按钮。

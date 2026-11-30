@@ -21,7 +21,7 @@ import { controlPlaneNow } from "#/lib/control-plane-time";
 import { ACTION, AGENT_STATUS_LABEL, MESSAGE, TERM } from "#/lib/copy";
 import { formatDateTime, formatSpan } from "#/lib/format";
 import { useProject } from "#/lib/project";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { foldTextLayout, untrustedPlain } from "#/lib/untrusted-text";
 import { RunPresetsDialog } from "#/presets/RunPresetsDialog";
 import { RunDrawer } from "#/run-drawer/RunDrawer";
 import { Badge } from "@/components/ui/badge";
@@ -334,7 +334,7 @@ function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
 		run?.status === "running" ? runStatusView(run.status, { cancelling: run.cancelling }) : null;
 	return (
 		<article
-			aria-label={scenario.name}
+			aria-label={untrustedPlain(scenario.name)}
 			data-list-item
 			className="@container/scenario flex flex-col overflow-hidden rounded-xl border border-border-soft bg-surface transition-colors hover:border-border-strong has-[:focus-visible]:border-border-strong"
 		>
@@ -383,11 +383,14 @@ function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
 						data-list-primary
 						className="hover:underline"
 					>
-						{scenario.name}
+						<UntrustedText text={scenario.name} />
 					</Link>
 				</h2>
 				{scenario.description && (
-					<p className="m-0 line-clamp-2 text-sm text-fg-2">{scenario.description}</p>
+					<p className="m-0 line-clamp-2 text-sm text-fg-2">
+						{/* 说明是多行的正文：换行、制表符是排版，不写成异常的字符。 */}
+						<UntrustedText text={scenario.description} mode="text" />
+					</p>
 				)}
 				<AgentChips scenario={scenario} />
 				<div className="mt-auto flex flex-nowrap items-center gap-2 text-xs whitespace-nowrap text-fg-3">
@@ -443,13 +446,21 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 					<span className="flex items-center gap-1.5">
 						<WorkflowIcon aria-hidden className="size-3.5 flex-none text-fg-3" />
 						<Truncate
+							untrusted
 							render={<ScenarioTableLink id={s.id} />}
 							className="font-semibold hover:underline"
 						>
 							{s.name}
 						</Truncate>
 					</span>
-					<Truncate className="text-xs text-fg-3">{s.description || "没有说明"}</Truncate>
+					{s.description ? (
+						// 说明是多行的正文，这里只有一行：排版的字符折成空格再截断（和卡片同一个正文规则）。
+						<Truncate untrusted className="text-xs text-fg-3">
+							{foldTextLayout(s.description)}
+						</Truncate>
+					) : (
+						<Truncate className="text-xs text-fg-3">没有说明</Truncate>
+					)}
 				</>
 			),
 		}),

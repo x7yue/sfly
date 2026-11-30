@@ -19,7 +19,7 @@ import { ErrorState } from "#/components/feedback/states";
 import { NodeName, runNodeName } from "#/components/node-name";
 import { NoteIcon } from "#/components/note-icon";
 import { STATUS, StatusPill } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import {
 	attemptLabel,
 	ERROR_LOCATION_LABEL,
@@ -28,7 +28,15 @@ import {
 	PROGRESS_LABEL,
 } from "#/lib/copy";
 import { formatDuration, formatProgress } from "#/lib/format";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { nodeNameParts, packageNodeParts } from "#/lib/run-names";
+import {
+	fixed,
+	joinParts,
+	type TextPart,
+	untrusted,
+	untrustedPartsPlain,
+	untrustedPlain,
+} from "#/lib/untrusted-text";
 import { useElementWidth } from "#/lib/use-element-width";
 import { PrimaryMetric } from "#/metrics/PrimaryMetric";
 import { primaryMetricData } from "#/metrics/use-primary-metric";
@@ -60,7 +68,7 @@ import { PLATFORM_KEY, useMonitor, useMonitorActions, useTimeAxis } from "./moni
 import { NodeFilter } from "./NodeFilter";
 import { nodeKey } from "./node-ref";
 import { NODE_TOTAL_HINT, NODE_TOTAL_LABEL, timingTitle } from "./node-timing";
-import { chainLabel, documentNodes, findNode } from "./run-model";
+import { chainParts, documentNodes, findNode } from "./run-model";
 import { nodeSegments, type TimeRange, timingOf } from "./timeline-model";
 import { useRevealGroup } from "./use-reveal-group";
 import {
@@ -307,13 +315,13 @@ export function ChartWorkspace({
 
 	const nodes = filter ? [...filter].filter((k) => k !== PLATFORM_KEY) : [];
 	const only = groups.find((g) => g.key === nodes[0])?.node;
-	const filterLabel = !filter
-		? "全部节点"
+	const filterLabel: TextPart[] = !filter
+		? [fixed`全部节点`]
 		: nodes.length === 1 && !filter.has(PLATFORM_KEY)
 			? only
-				? runNodeName(only)
-				: "已选 1 个节点"
-			: `已选 ${nodes.length} 个节点`;
+				? nodeNameParts(only)
+				: [fixed`已选 1 个节点`]
+			: [fixed`已选 `, untrusted(String(nodes.length)), fixed` 个节点`];
 	const minColumn = MIN_COLUMN[density];
 	const dense = density === "compact";
 
@@ -620,8 +628,10 @@ function NodeGroup({
 				: loading
 					? MESSAGE.loading
 					: noData;
-	const title = `${entry.package}/${entry.node}`;
-	const name = runNodeName(node);
+	// 包名、节点类型各自是一段（`包/节点类型`）。
+	const title = packageNodeParts(entry.package, entry.node);
+	// 只用在属性和纯文字里（读屏名称、悬停提示）：显示名称、节点 ID 是成员写的，各自写成看得见的样子。
+	const name = untrustedPartsPlain(nodeNameParts(node));
 	return (
 		<GroupShell
 			groupKey={group.key}
@@ -640,11 +650,14 @@ function NodeGroup({
 			header={
 				<>
 					<span className="min-w-0 truncate font-mono text-fg-2">
-						<UntrustedText text={title} />
+						<UntrustedParts parts={title} />
 					</span>
 					{group.chainName && (
-						<span className="flex-none text-xs text-fg-3" title={chainLabel(chain)}>
-							{group.chainName}
+						<span
+							className="flex-none text-xs text-fg-3"
+							title={untrustedPartsPlain(chainParts(chain))}
+						>
+							<UntrustedParts parts={group.chainName} />
 						</span>
 					)}
 					{entry.primary_metric && (
@@ -813,7 +826,10 @@ function NodeSummary({ group, now }: { group: ChartGroup; now: number }) {
 	return (
 		<div data-testid="node-summary" className="flex flex-wrap items-center gap-6 px-1 py-1">
 			<StatusPill kind={status.kind}>{status.label}</StatusPill>
-			{item("节点类型", <UntrustedText text={`${entry.package}/${entry.node}@${entry.version}`} />)}
+			{item(
+				"节点类型",
+				<UntrustedParts parts={packageNodeParts(entry.package, entry.node, entry.version)} />,
+			)}
 			{item("Agent", <UntrustedText text={node.agent ?? "—"} />)}
 			{item(
 				NODE_TOTAL_LABEL,
@@ -971,12 +987,24 @@ function PlatformGroup({
 						<small className="ml-1 text-xs font-normal text-fg-3">次</small>
 					</div>
 					<div className="truncate text-xs text-fg-3">
-						{data
-							? data.nodes
-									.filter((n) => n.retries > 0)
-									.map((n) => `${platformNodeName(run, n)} ×${n.retries}`)
-									.join("、") || "没有重试"
-							: empty}
+						{!data ? (
+							empty
+						) : data.nodes.some((n) => n.retries > 0) ? (
+							<UntrustedParts
+								parts={joinParts(
+									data.nodes
+										.filter((n) => n.retries > 0)
+										.map((n) => [
+											...nodeNameParts(platformNode(run, n)),
+											fixed` ×`,
+											untrusted(String(n.retries)),
+										]),
+									fixed`、`,
+								)}
+							/>
+						) : (
+							"没有重试"
+						)}
 					</div>
 				</figure>
 			</div>
@@ -987,8 +1015,6 @@ function PlatformGroup({
 /** 平台自带图表里的一个节点在运行视图里的样子（带显示名称）；运行视图里还没有时只有节点 ID。 */
 const platformNode = (run: RunView, n: { chain_instance_id: string; node_id: string }) =>
 	findNode(run, { chainInstanceId: n.chain_instance_id, nodeId: n.node_id }) ?? n;
-const platformNodeName = (run: RunView, n: { chain_instance_id: string; node_id: string }) =>
-	runNodeName(platformNode(run, n));
 
 /** 节点耗时 Top 10：条长为总耗时（各次尝试从排队到结束的合计，含排队与等待；和时间线的节点行、选中节点的摘要是同一个口径）。 */
 function NodeDurations({ run, data }: { run: RunView; data: PlatformMetrics | undefined }) {

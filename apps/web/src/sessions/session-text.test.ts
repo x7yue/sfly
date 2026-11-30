@@ -45,6 +45,7 @@ const turnEnd = (over: Partial<TurnEnd> = {}): TurnEnd => ({
 	durationMs: 84_000,
 	limitKind: undefined,
 	errorClass: undefined,
+	nestedRepos: undefined,
 	...over,
 });
 

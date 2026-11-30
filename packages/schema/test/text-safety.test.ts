@@ -11,11 +11,13 @@ import { TokenName } from "../src/http/tokens.js";
 import {
 	codePointLabel,
 	escapeUnsafeCharacters,
+	NAME_EDGE_WHITESPACE,
 	nameProblem,
 	nameRefinement,
 	nameRule,
 	REJECTED_NAME_CHARACTER,
 	unsafeNameProblem,
+	withoutEdgeWhitespace,
 } from "../src/text-safety.js";
 
 /** 用码位造字符串。 */
@@ -459,5 +461,25 @@ describe("按名字放进请求路径的名字不能是 . 或 ..（#791）", () 
 		}
 		// 机器人名称先去掉首尾空白再判断。
 		expect(FeishuBotName.safeParse(" .. ").success).toBe(false);
+	});
+});
+
+describe("名字首尾的空白（NAME_EDGE_WHITESPACE，#936 第 3 轮）", () => {
+	it("就是 Unicode 的 White_Space 里不在拒绝表里的那些：表里的字符一个都不在集合里", () => {
+		const expected: number[] = [];
+		for (let c = 0; c <= 0x10ffff; c++) {
+			if (c >= 0xd800 && c <= 0xdfff) continue;
+			const ch = String.fromCodePoint(c);
+			if (/\p{White_Space}/u.test(ch) && !REJECTED_NAME_CHARACTER.test(ch)) expected.push(c);
+		}
+		expect([...NAME_EDGE_WHITESPACE]).toEqual(expected);
+	});
+
+	it("只去集合里的空白：trim() 会去掉的制表符、换行、U+FEFF、U+2028 留着交给表", () => {
+		const cp = (c: number) => String.fromCodePoint(c);
+		expect(withoutEdgeWhitespace(` ${cp(0x3000)}a b${cp(0xa0)}`)).toBe("a b");
+		for (const c of [0x09, 0x0a, 0x0d, 0x1c, 0x85, 0x2028, 0x2029, 0xfeff]) {
+			expect(withoutEdgeWhitespace(`${cp(c)}a${cp(c)}`)).toBe(`${cp(c)}a${cp(c)}`);
+		}
 	});
 });

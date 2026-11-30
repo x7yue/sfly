@@ -1,4 +1,9 @@
 import type { Page } from "@playwright/test";
+import {
+	packageArchive,
+	packageMetadata,
+	publishInit,
+} from "../../server/test/support/package-archive.js";
 import { signInAs } from "./agent-admin-support";
 import { expect, test } from "./fixtures";
 
@@ -7,6 +12,8 @@ import { expect, test } from "./fixtures";
 // 真实控制面：default 和 alpha 各有一个场景、一次运行。
 
 const SCENARIO = { default: "默认项目的场景", alpha: "甲项目的场景" } as const;
+/** 页面上显示的运行编号（前 8 位）。 */
+const shortRunId = (id: string) => id.slice(0, 8);
 type Project = keyof typeof SCENARIO;
 
 test.describe("项目", () => {
@@ -80,6 +87,218 @@ test.describe("项目", () => {
 		await expect(page).toHaveURL(/\/p\/alpha\/orchestrations\?q=x$/);
 		await page.goto("/");
 		await expect(page).toHaveURL(/\/p\/alpha$/);
+	});
+
+	test("控制台的计数、节点包、飞书机器人也只显示当前项目的（验收第 4 条）", async ({
+		page,
+		controlPlane,
+		feishu,
+	}) => {
+		const ok = async (res: Response, what: string) => {
+			expect(res.status, `${what}: ${res.status === 201 ? "" : await res.text()}`).toBeLessThan(
+				300,
+			);
+		};
+		// alpha 多一次运行：两个项目的计数不同。
+		await ok(
+			await controlPlane.fetch(`/orchestrations/${ids.alpha.scenario}/runs`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ params: {} }),
+			}),
+			"alpha 的第二次运行",
+		);
+		const PACKAGE = { default: "default-checks", alpha: "alpha-checks" } as const;
+		const BOT = { default: "默认群", alpha: "甲群" } as const;
+		for (const project of ["default", "alpha"] as const) {
+			await ok(
+				await controlPlane.fetch(
+					`/projects/${project}/packages`,
+					publishInit(packageArchive(packageMetadata({ name: PACKAGE[project] }))),
+				),
+				`发布 ${PACKAGE[project]}`,
+			);
+			await ok(
+				await controlPlane.fetch(`/projects/${project}/feishu-bots`, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ name: BOT[project], webhook_url: feishu.webhookUrl(project) }),
+				}),
+				`登记 ${BOT[project]}`,
+			);
+		}
+		const counts = page.getByRole("list", { name: "运行计数" });
+		const other = (project: "default" | "alpha") => (project === "default" ? "alpha" : "default");
+
+		await page.goto("/p/default");
+		await expect(counts).toContainText("成功 1 ·");
+		await switchTo(page, "alpha");
+		await expect(page).toHaveURL(/\/p\/alpha$/);
+		await expect(counts).toContainText("成功 2 ·");
+
+		for (const project of ["alpha", "default"] as const) {
+			if (project === "default") await switchTo(page, "default");
+			await page.getByRole("link", { name: "节点包管理" }).first().click();
+			await expect(page).toHaveURL(new RegExp(`/p/${project}/packages$`));
+			const packages = page.getByRole("navigation", { name: "节点包" });
+			await expect(packages.getByText(PACKAGE[project])).toBeVisible();
+			await expect(packages.getByText(PACKAGE[other(project)])).toHaveCount(0);
+
+			await page.getByRole("link", { name: "飞书机器人" }).first().click();
+			await expect(page).toHaveURL(new RegExp(`/p/${project}/feishu-bots$`));
+			const bots = page.getByRole("table", { name: "飞书机器人列表" });
+			await expect(bots.getByText(BOT[project])).toBeVisible();
+			await expect(bots.getByText(BOT[other(project)])).toHaveCount(0);
+		}
+	});
+
+	test("按 ID 的页面打开的资源不在地址里的项目时，跳到它所在的项目，不在别的项目下显示", async ({
+		page,
+	}) => {
+		await page.goto(`/p/default/orchestrations/${ids.alpha.scenario}`);
+		await expect(page).toHaveURL(new RegExp(`/p/alpha/orchestrations/${ids.alpha.scenario}$`));
+		await page.goto(`/p/default/orchestrations/${ids.alpha.scenario}/versions`);
+		await expect(page).toHaveURL(
+			new RegExp(`/p/alpha/orchestrations/${ids.alpha.scenario}/versions$`),
+		);
+		await page.goto(`/p/alpha/runs/${ids.default.run}?view=detail`);
+		await expect(page).toHaveURL(new RegExp(`/p/default/runs/${ids.default.run}\\?view=detail$`));
+	});
+
+	test("切换项目时列表不显示上一个项目的行，等新项目的数据", async ({ page }) => {
+		await page.goto("/p/default/orchestrations");
+		await expect(page.getByText(SCENARIO.default)).toBeVisible();
+		// 扣住 alpha 的场景列表：响应到之前，页面上不能还是 default 的场景。
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await page.route("**/api/projects/alpha/orchestrations?**", async (route) => {
+			await held;
+			await route.continue();
+		});
+		await page.route("**/api/projects/alpha/orchestrations", async (route) => {
+			await held;
+			await route.continue();
+		});
+		await switchTo(page, "alpha");
+		await expect(page).toHaveURL(/\/p\/alpha\/orchestrations$/);
+		await expect(page.getByText(SCENARIO.default)).toHaveCount(0);
+		release();
+		await expect(page.getByText(SCENARIO.alpha)).toBeVisible();
+	});
+
+	test("换了项目（含浏览器后退），上一个项目里开着的弹窗和填了一半的表单都丢掉", async ({
+		page,
+	}) => {
+		await page.goto("/p/default/secrets");
+		await switchTo(page, "alpha");
+		await expect(page).toHaveURL(/\/p\/alpha\/secrets$/);
+		await page.getByRole("button", { name: "设置密钥" }).first().click();
+		const dialog = page.getByRole("dialog", { name: "设置项目密钥" });
+		await dialog.getByLabel("名字").fill("给-alpha-的");
+		await page.goBack();
+		await expect(page).toHaveURL(/\/p\/default\/secrets$/);
+		await expect(dialog).toHaveCount(0);
+		await page.getByRole("button", { name: "设置密钥" }).first().click();
+		await expect(page.getByRole("dialog", { name: "设置项目密钥" }).getByLabel("名字")).toHaveValue(
+			"",
+		);
+	});
+
+	test("核对归属的读取先失败后成功、资源在别的项目：不在地址里的项目下显示编辑器，跳到资源所在的项目", async ({
+		page,
+	}) => {
+		// 前 3 次（路由提前核对的那一次读取连重试）都是 503，之后放行：页面自己读到时才知道它在 alpha。
+		let failures = 0;
+		await page.route(`**/api/orchestrations/${ids.alpha.scenario}`, async (route) => {
+			if (failures < 3) {
+				failures += 1;
+				return route.fulfill({
+					status: 503,
+					contentType: "application/json",
+					body: JSON.stringify({ error: { code: "unavailable", message: "暂时不可用" } }),
+				});
+			}
+			return route.continue();
+		});
+		await page.goto(`/p/default/orchestrations/${ids.alpha.scenario}`);
+		await expect(page).toHaveURL(new RegExp(`/p/alpha/orchestrations/${ids.alpha.scenario}$`), {
+			timeout: 15_000,
+		});
+		expect(failures).toBe(3);
+		await expect(page.getByRole("button", { name: /保存/ })).toBeVisible();
+	});
+
+	test("核对归属的读取一直失败：停在可以重试的错误页，没有保存、运行的按钮", async ({ page }) => {
+		await page.route(`**/api/orchestrations/${ids.default.scenario}`, (route) =>
+			route.fulfill({
+				status: 503,
+				contentType: "application/json",
+				body: JSON.stringify({ error: { code: "unavailable", message: "暂时不可用" } }),
+			}),
+		);
+		await page.goto(`/p/default/orchestrations/${ids.default.scenario}`);
+		await expect(page.getByRole("alert")).toContainText("暂时不可用", { timeout: 15_000 });
+		await expect(page.getByRole("button", { name: "重试" })).toBeVisible();
+		await expect(page.getByRole("button", { name: /保存/ })).toHaveCount(0);
+		await expect(page.getByRole("button", { name: /运行/ })).toHaveCount(0);
+		await expect(page).toHaveURL(new RegExp(`/p/default/orchestrations/${ids.default.scenario}$`));
+	});
+
+	test("画布带进来的运行（?run=）不是这个场景的：别的项目的、同一个项目里别的场景的，都不叠加，写明原因", async ({
+		page,
+		controlPlane,
+	}) => {
+		const post = async (path: string, body: unknown) => {
+			const res = await controlPlane.fetch(path, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(body),
+			});
+			expect(res.status, path).toBeLessThan(300);
+			return (await res.json()) as { id: string };
+		};
+		const other = await post("/projects/default/orchestrations", { name: "默认项目的另一个场景" });
+		await post(`/orchestrations/${other.id}/versions`, {
+			base_version: 0,
+			document: { nodes: [{ id: "entry", kind: "entry", params: [] }], edges: [], packages: {} },
+		});
+		const otherRun = await post(`/orchestrations/${other.id}/runs`, { params: {} });
+		for (const runId of [ids.alpha.run, otherRun.id]) {
+			await page.goto(`/p/default/orchestrations/${ids.default.scenario}?run=${runId}`);
+			await expect(page.getByTestId("canvas-run")).toContainText("这次运行不属于这个场景");
+			await expect(page.getByText(shortRunId(runId))).toHaveCount(0);
+		}
+		// 是这个场景的运行照常叠加。
+		await page.goto(`/p/default/orchestrations/${ids.default.scenario}?run=${ids.default.run}`);
+		await expect(page.getByTestId("canvas-run")).toContainText(shortRunId(ids.default.run));
+	});
+
+	test("浏览器后退换了项目：新建场景弹窗、运行抽屉都关了，重新打开是空的", async ({ page }) => {
+		await page.goto("/p/alpha/orchestrations");
+		await switchTo(page, "default");
+		await expect(page).toHaveURL(/\/p\/default\/orchestrations$/);
+		await page.keyboard.press("n");
+		const create = page.getByRole("dialog", { name: "新建场景" });
+		await create.getByLabel("名称").fill("填给 default 的");
+		await page.goBack();
+		await expect(page).toHaveURL(/\/p\/alpha\/orchestrations$/);
+		await expect(page.getByRole("dialog")).toHaveCount(0);
+		await page.getByRole("button", { name: "新建场景" }).first().click();
+		await expect(page.getByRole("dialog", { name: "新建场景" }).getByLabel("名称")).toHaveValue("");
+		await page.keyboard.press("Escape");
+
+		// 运行抽屉：在 default 的控制台用「运行场景」打开 default 的场景，后退回 alpha，抽屉没了。
+		await page.goto("/p/alpha");
+		await switchTo(page, "default");
+		await expect(page).toHaveURL(/\/p\/default$/);
+		await page.getByRole("button", { name: "运行场景" }).first().click();
+		await page.getByRole("option", { name: new RegExp(SCENARIO.default) }).click();
+		await expect(page.getByRole("dialog", { name: `运行 · ${SCENARIO.default}` })).toBeVisible();
+		await page.goBack();
+		await expect(page).toHaveURL(/\/p\/alpha$/);
+		await expect(page.getByRole("dialog")).toHaveCount(0);
 	});
 
 	test("Agent 页按当前项目：alpha 的 Agent 只在 alpha 的页面上，在那里签发的凭据发给 alpha 的 Agent", async ({

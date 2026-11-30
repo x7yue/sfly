@@ -51,12 +51,16 @@ SUT_AGENT = "sut-01"
 # 不能含连字符；不合规矩控制面起不来。
 ADMIN_LOGIN = "aeval_admin"
 ADMIN_PASSWORD_ENV = "SFLY_ADMIN_PASSWORD"
-# 助手在评测里的身份（命令环境里的 `SFLY_NICKNAME`）：臂 A 的命令直接带它；平台臂经控制面登录，
-# 会话和助手的命令记在登录的用户的**显示名**下（带凭据的请求取显示名，没配时是登录名
-# `aeval_admin`），所以初始管理员的显示名设成它（`SFLY_ADMIN_DISPLAY_NAME`）：两臂的助手是同一个
-# 身份，联调副本的名字（「demo 巡检-联调-eval」）、`run show latest` 找「自己触发的运行」才对得上。
+# 助手在评测里的显示名：平台臂经控制面登录，会话、版本的作者和运行的触发人
+# 记在登录的用户的**显示名**下（没配时是登录名 `aeval_admin`），所以初始管理员的显示名设成它
+# （`SFLY_ADMIN_DISPLAY_NAME`），臂 A 的命令带的也是初始管理员的令牌：两臂记下的是同一个名字。
 # **只写这一份**，各处引用它，不另写 `"eval"`。
 ASSISTANT_NICKNAME = "eval"
+# 助手的命令环境（臂 A 的命令、参考答案、联调的上一次运行直接带它；平台臂由控制面给，#495、#868）：
+# `SFLY_LOGIN_NAME` 是会话发起人的登录名（平台臂是初始管理员，所以这里也是 `ADMIN_LOGIN`），
+# 技能拿它给联调副本起名（「demo 巡检-联调-aeval_admin」）；
+# `AI_AGENT=pi` 让命令行把操作记成「经 pi」。**只写这一份**。
+ASSISTANT_ENV = {"SFLY_LOGIN_NAME": ADMIN_LOGIN, "AI_AGENT": "pi"}
 # 两台 Agent 的配置文件（install.sh 写的）：凭据换了要改这里的 SFLY_TOKEN。
 AGENT_ENV_FILE = "/root/.sfly/agent.env"
 # 开发环境容器里 sfly 命令行的登录（`sfly login` 写的个人令牌，见 `Stack._login_cli`）。

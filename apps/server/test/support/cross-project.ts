@@ -179,6 +179,8 @@ const NO_BODY = new Set([
 	"DELETE /projects/:project/dev-agents/:name",
 	"POST /sessions/:id/stop",
 	"POST /sessions/:id/end",
+	"POST /sessions/:id/operations/:operation/approve",
+	"POST /sessions/:id/operations/:operation/reject",
 ]);
 
 /** 上传：请求体是原始字节。 */
