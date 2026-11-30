@@ -163,7 +163,7 @@ const LEVELS: Record<LogLevel, LogLineView["level"]> = {
 const TAIL_BYTES = 256 * 1024;
 const TAIL_LINES = 500;
 /** 单个任务日志的默认上限：200 MB。 */
-export const DEFAULT_LOG_LIMIT_BYTES = 200 * 1024 * 1024;
+const DEFAULT_LOG_LIMIT_BYTES = 200 * 1024 * 1024;
 /** `tasks.log_issues` 里最近一条 WARN / ERROR 的正文最多记多少个字符（Unicode 码点）。 */
 export const LOG_ISSUE_TEXT_CHARS = 500;
 

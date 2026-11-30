@@ -17,7 +17,7 @@ const legacyArchivePath = (name: string, version: string): string =>
 	join("packages", name, `${version}.sflypkg`);
 
 /** 一个没搬成的版本和原因。 */
-export interface ArchiveMoveFailure {
+interface ArchiveMoveFailure {
 	project: ProjectId;
 	name: string;
 	version: string;

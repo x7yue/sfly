@@ -73,7 +73,7 @@ export interface TriggerRejection {
 }
 
 /** 预检阻断的一次版本冲突：哪个项目、哪台 Agent、哪个节点包的哪个版本，和给用户的说明。 */
-export interface VersionConflict {
+interface VersionConflict {
 	projectId: ProjectId;
 	agentName: string;
 	package: string;
@@ -82,7 +82,7 @@ export interface VersionConflict {
 }
 
 /** 可以触发：运行用什么版本、什么计划、什么入口参数，以及运行上记下的预设。 */
-export interface AdmittedTrigger {
+interface AdmittedTrigger {
 	ok: true;
 	/** 场景所在的项目：运行属于它（`runs.project_id` 冗余存这一份）。 */
 	projectId: ProjectId;

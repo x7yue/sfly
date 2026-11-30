@@ -1,5 +1,5 @@
 /** 会话令牌放进哪个环境变量：工作台上 `sfly` 命令行读它，带上 `Authorization: Bearer <它>`（`sdk/python/src/sfly/cli/client.py`）。 */
-export const SESSION_TOKEN_ENV = "SFLY_API_TOKEN";
+const SESSION_TOKEN_ENV = "SFLY_API_TOKEN";
 
 /**
  * 一轮在工作台上执行命令时要加的环境变量（协议里 `PromptCommandBody` 的 `env` 和 `secret_env`）。**只在这一个函数里生成**，

@@ -10,7 +10,7 @@ import { pipeline } from "node:stream/promises";
 import { errorCodes } from "fastify";
 
 /** 数据目录下放待批准的归档的子目录。 */
-export const PENDING_ARCHIVE_DIR = "pending-operations";
+const PENDING_ARCHIVE_DIR = "pending-operations";
 
 /**
  * 写好、还没登记到操作上的归档。是一个类：只有 `PendingArchives.spool` 造得出来，契约路由按 `instanceof` 认它，
@@ -26,7 +26,7 @@ export class SpooledArchive {
 }
 
 /** 清理时不动多新的文件：正在写、刚写完还没登记的不能删。 */
-export const PENDING_ARCHIVE_GRACE_MS = 60 * 60 * 1000;
+const PENDING_ARCHIVE_GRACE_MS = 60 * 60 * 1000;
 
 const ARCHIVE_NAME = /^([0-9a-f-]{36})\.sflypkg$/;
 
