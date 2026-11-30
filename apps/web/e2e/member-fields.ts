@@ -8,7 +8,7 @@ import { expectNoUnsafeText } from "./untrusted-support";
 // 再查这个区域有没有原样留下的有害字符。只扫描、不先定位的写法不允许出现在用例里：字段没有显示出来时，查不到有害字符也不算通过。
 
 /** 字段的值：单行的名字，还是多行的正文（换行、制表符是排版，不写出来）。 */
-export type FieldMode = UntrustedMode;
+type FieldMode = UntrustedMode;
 
 /**
  * 夹具里的一个字段：名字（用来核对「字段 × 区域」表）、字段表里的哪个字段、值、单行还是多行。单行还是多行不在用例里写，
@@ -53,7 +53,7 @@ export interface ShownAs {
 }
 
 /** 页面上显示出来的样子（看不见的字符写成 `⟨U+200B⟩`，复制出去也是这样）。 */
-export const shown = (field: Field, options: ShownAs = {}): string =>
+const shown = (field: Field, options: ShownAs = {}): string =>
 	options.fold
 		? untrustedPlain(foldTextLayout(field.value))
 		: untrustedPlain(field.value, options.line ? "line" : field.mode);

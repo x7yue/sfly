@@ -11,7 +11,7 @@ import type { PrimaryMetricData } from "./PrimaryMetric";
  */
 
 /** 迷你趋势的目标点数。 */
-export const TREND_POINTS = 60;
+const TREND_POINTS = 60;
 
 /** 目录里这个节点（链实例 × 节点）的条目；没有开始执行过、不是包节点时为 undefined。 */
 export const catalogEntry = (

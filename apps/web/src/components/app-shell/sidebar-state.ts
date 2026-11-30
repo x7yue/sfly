@@ -6,7 +6,7 @@ const listeners = new Set<() => void>();
 
 const read = () => window.localStorage.getItem(STORAGE_KEY) === "1";
 
-export function setSidebarCollapsed(collapsed: boolean) {
+function setSidebarCollapsed(collapsed: boolean) {
 	window.localStorage.setItem(STORAGE_KEY, collapsed ? "1" : "0");
 	for (const l of listeners) l();
 }

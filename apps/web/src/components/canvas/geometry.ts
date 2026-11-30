@@ -1,4 +1,4 @@
-import { NODE_SIZE, REGION_PADDING } from "@sfly/orchestration";
+import { NODE_SIZE } from "@sfly/orchestration";
 
 /**
  * 画布的几何常量——唯一来源（#35）。节点卡片的尺寸、端口位置、连线端点、子流程区域的留白、
@@ -28,9 +28,6 @@ export const PORTS = {
 	/** 调度出口：异步任务节点底边中点。 */
 	dispatch: { x: NODE_WIDTH / 2, y: NODE_HEIGHT },
 } as const;
-
-/** 子流程区域在成员节点外接框之外的留白；上方留出标题行。 */
-export { REGION_PADDING };
 
 /**
  * 缩放范围。下限 0.3：卡片高 60，再小时语义缩放后的标题（屏幕上 12px、行高 1.45）在卡片里放不下；
@@ -68,7 +65,7 @@ export const DOCK_SPACE = 72;
 export const MINIMAP_SIZE = { width: 188, height: 118 } as const;
 
 /** 底部工具条在编辑模式下的宽度（量出来的），e2e（panel-resize.spec.ts）检查它不会超过这个值。 */
-export const DOCK_WIDTH = 542;
+const DOCK_WIDTH = 542;
 
 export const INSPECTOR_MARGIN = 12;
 

@@ -10,7 +10,7 @@ import { NODE_STATUS } from "#/lib/node-status";
 
 export const THUMB_WIDTH = 300;
 
-export interface ThumbNode {
+interface ThumbNode {
 	id: string;
 	x: number;
 	y: number;
@@ -20,14 +20,14 @@ export interface ThumbNode {
 	state: StatusKind;
 }
 
-export interface ThumbLine {
+interface ThumbLine {
 	x1: number;
 	y1: number;
 	x2: number;
 	y2: number;
 }
 
-export interface ThumbRect {
+interface ThumbRect {
 	x: number;
 	y: number;
 	w: number;

@@ -1,7 +1,7 @@
 import type { RunFocus, RunFocusItem } from "@sfly/schema";
 
 /** 节点卡片、Agent 槽位格最多显示属于一个节点的几个关注项（方案 4.2 第 4 条）。 */
-export const FOCUS_PREVIEW_LIMIT = 2;
+const FOCUS_PREVIEW_LIMIT = 2;
 
 /** 只放得下几项的地方显示哪几项（{@link focusPreview}）。 */
 export interface FocusPreview<T> {
