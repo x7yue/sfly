@@ -36,7 +36,9 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         description="查看和编辑控制面上的场景。场景用 id 或准确名称指定，"
         "名称对应多个场景时报错并列出候选。默认输出精简文本，--json 输出 JSON。"
         "退出码：成功 0，命令出错（参数不对、连不上控制面、场景不存在……）2，"
-        "场景文档只有警告（check、push --strict）4。",
+        "场景文档只有警告（check、push --strict）4，"
+        "用会话令牌改勾选以外的场景、请求变成了待批准的操作（控制面回 HTTP 202，没有执行）7："
+        "输出操作 ID 和会话 ID，等人批准后用 sfly operation wait 查结果。",
     )
     group = parser.add_subparsers(dest="scenario_command", required=True)
 
