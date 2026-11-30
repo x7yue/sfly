@@ -14,6 +14,7 @@ import { ApiError, apiQuery, callApi } from "#/lib/api";
 import { SESSION } from "#/lib/copy";
 import { errorText, formatClock, formatFullDateTime, shortId } from "#/lib/format";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { useProject } from "#/lib/project";
 import { type ProjectScopes, useProjectScopes } from "#/lib/project-scopes";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
@@ -311,6 +312,8 @@ function Summary({ summary }: { summary: OperationSummary }) {
 function RequestLine({ method, path: raw }: { method: string; path: string }) {
 	const path = requestPath(raw);
 	const target = pathTarget(path);
+	// 链到会话所在的项目（页面所在的项目，会话页已经核对过）：会话令牌只能写自己项目里的场景和运行。
+	const project = useProject();
 	return (
 		<p
 			data-testid="pending-operation-request"
@@ -326,9 +329,9 @@ function RequestLine({ method, path: raw }: { method: string; path: string }) {
 					{target.before}
 					<Link
 						{...(target.kind === "scenario"
-							? { to: "/orchestrations/$id", title: COPY.openScenario }
-							: { to: "/runs/$id", title: COPY.openRun })}
-						params={{ id: target.id }}
+							? { to: "/p/$project/orchestrations/$id", title: COPY.openScenario }
+							: { to: "/p/$project/runs/$id", title: COPY.openRun })}
+						params={{ project, id: target.id }}
 						data-slot="operation-target"
 						className={INLINE_LINK}
 					>

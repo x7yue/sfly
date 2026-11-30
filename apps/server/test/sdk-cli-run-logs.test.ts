@@ -46,8 +46,9 @@ type AgentName = keyof typeof AGENTS;
 const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 
 /** 文本输出的一行：时间 级别 链:节点[#尝试] 内容。 */
+/** 一行日志的文本输出：内容是节点写的，在不可信内容的标记以内（#425）。 */
 const row = (atMs: number, level: string, label: string, text: string) =>
-	`${iso(T0 + atMs)} ${level.padEnd(5)} ${label} ${text}`;
+	`${iso(T0 + atMs)} ${level.padEnd(5)} ${label} ⟦${text}⟧`;
 
 describe("sfly run logs / artifacts → 控制面", () => {
 	let cp: TestControlPlane;
@@ -512,7 +513,7 @@ describe("sfly run logs / artifacts → 控制面", () => {
 
 			const result = await cli("run", "logs", runId);
 			expect(result.code, result.stderr).toBe(0);
-			expect(result.stdout).toContain("main:z 日志超过 600 字节 上限，之后的内容已被截断");
+			expect(result.stdout).toContain("main:z ⟦日志超过 600 字节 上限，之后的内容已被截断⟧");
 			expect(result.stdout.trimEnd().split("\n").at(-1)).toBe(
 				"这些任务的日志超过大小上限，被截断了：main:z#1",
 			);
