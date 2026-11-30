@@ -28,9 +28,10 @@ _PATH_LIKE = re.compile(r"/[A-Za-z]")
 _CLIENT_CALLS = {"get": 0, "request": 1, "open": 1}
 
 # 命令行源码里长得像路径、其实不是控制面路径的：整个文件（压缩包里的成员名），
-# 或某个路径（GitHub 发布地址的后缀）。
+# 或某个路径（GitHub 发布地址的后缀；控制台运行监控页的地址 `/p/<项目>/runs/<id>`，
+# 打印给人点的链接，#499）。
 NOT_CONTROL_PLANE_FILES = {"wheel.py"}
-NOT_CONTROL_PLANE_PATHS = {"/astral-sh/python-build-standalone/"}
+NOT_CONTROL_PLANE_PATHS = {"/astral-sh/python-build-standalone/", "/p/x/runs/x"}
 # 赋值给这些名字的字符串是已经不存在的旧路径（`sfly api` 据此提示新写法，#488），
 # 不是命令行要请求的路径。
 NOT_CONTROL_PLANE_NAMES = {"_MOVED_ROUTES", "_PROJECT_QUERY_ROUTES"}

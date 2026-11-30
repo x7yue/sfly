@@ -215,7 +215,9 @@ def test_the_install_command_printed_by_credentials_issue_does_not_show_the_pass
 
 def test_the_run_link_does_not_show_the_password() -> None:
     client = Client(f"https://user:{PASSWORD}@plane.example")
-    assert run_url(client, "run-1") == "https://plane.example/runs/run-1"
+    assert run_url(client, "run-1", "alpha") == "https://plane.example/p/alpha/runs/run-1"
+    # 旧版本的控制面不给运行所在的项目，它的控制台也还是 /runs/<id>。
+    assert run_url(client, "run-1", None) == "https://plane.example/runs/run-1"
 
 
 def test_init_refuses_an_address_with_a_user_name_without_a_traceback(

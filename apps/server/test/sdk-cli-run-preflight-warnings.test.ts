@@ -89,7 +89,7 @@ describe("sfly run start 的预检警告 → 控制面", { timeout: 60_000 }, ()
 		expect(result.stdout).toBe(
 			[
 				`已触发运行 ${runId}`,
-				`链接：${cp.httpUrl}/runs/${runId}`,
+				`链接：${cp.httpUrl}/p/default/runs/${runId}`,
 				...WARNING_LINES,
 				`等它结束：sfly run wait ${runId}`,
 				"",
@@ -110,7 +110,7 @@ describe("sfly run start 的预检警告 → 控制面", { timeout: 60_000 }, ()
 			status: "running",
 			scenario_id: id,
 			scenario_version: 1,
-			url: `${cp.httpUrl}/runs/${runId}`,
+			url: `${cp.httpUrl}/p/default/runs/${runId}`,
 			warnings: [
 				{
 					code: WARNING_CODE,
@@ -136,7 +136,7 @@ describe("sfly run start 的预检警告 → 控制面", { timeout: 60_000 }, ()
 		expect(result.stdout).toContain(`运行 ${runId}：成功`);
 		expect(result.stdout).not.toContain("警告");
 		expect(result.stderr.split("\n").slice(0, 3)).toEqual([
-			`已触发运行 ${runId}，链接：${cp.httpUrl}/runs/${runId}`,
+			`已触发运行 ${runId}，链接：${cp.httpUrl}/p/default/runs/${runId}`,
 			...WARNING_LINES,
 		]);
 	});
@@ -150,7 +150,7 @@ describe("sfly run start 的预检警告 → 控制面", { timeout: 60_000 }, ()
 		expect(result.stdout).toBe(
 			[
 				`已触发运行 ${runId}`,
-				`链接：${cp.httpUrl}/runs/${runId}`,
+				`链接：${cp.httpUrl}/p/default/runs/${runId}`,
 				`等它结束：sfly run wait ${runId}`,
 				"",
 			].join("\n"),

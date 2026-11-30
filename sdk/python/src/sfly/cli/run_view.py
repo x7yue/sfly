@@ -21,6 +21,7 @@ from typing import Any
 from sfly.cli.client import SESSION_ID_ENV, ApiError, Client, segment
 from sfly.cli.errors import CliError
 from sfly.cli.removed_nodes import REMOVED_NODE_KINDS, removed_kind_label
+from sfly.cli.safe_text import untrusted
 
 # ---------------------------------------------------------------- 状态
 
@@ -246,11 +247,19 @@ def line_time(line: Mapping[str, Any]) -> str:
 
 
 def format_log_line(line: Mapping[str, Any], label: str | None = None, *, indent: str = "") -> str:
-    """`时间 级别 [链:节点] 内容`；内容有多行时，后面的行比第一行多缩进四格。
-    `indent` 是整段日志缩进的格数（摘要里的日志缩在失败的任务下面）。"""
-    first, *rest = str(line["text"]).rstrip("\n").split("\n")
-    parts = [line_time(line), f"{line['level']:<5}", *([label] if label else []), first]
-    return "\n".join([indent + " ".join(parts), *(f"{indent}    {more}".rstrip() for more in rest)])
+    """`时间 级别 [链:节点] ⟦内容⟧`；内容是节点写的，在不可信内容的标记以内（`untrusted`，#425）；
+    有多行时，后面的行比第一行多缩进四格。`indent` 是整段日志缩进的格数（摘要里的日志缩在
+    失败的任务下面）。"""
+    text = untrusted(str(line["text"]).rstrip("\n"), indent=f"{indent}    ")
+    parts = [line_time(line), f"{line['level']:<5}", *([label] if label else []), text]
+    return indent + " ".join(parts)
+
+
+def action_fields_text(fields: Mapping[str, Any]) -> str:
+    """动作的字段：`键=值，键=值`；键和值都是节点写的，各自在不可信内容的标记以内（#425）。"""
+    return "，".join(
+        f"{untrusted(str(key))}={untrusted(str(value))}" for key, value in fields.items()
+    )
 
 
 # ---------------------------------------------------------------- 节点类型
