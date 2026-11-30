@@ -10,9 +10,9 @@ for ((i = 1; ; i++)); do
 	"$@" && exit 0
 	status=$?
 	if ((i >= attempts)); then
-		echo "::error::试了 $i 次都失败（最后一次退出码 $status）：$*"
-		exit "$status"
+		echo "::error::试了 $i 次都失败（最后一次退出码 ${status}）：$*"
+		exit "${status}"
 	fi
-	echo "::warning::第 $i 次失败（退出码 $status），$delay 秒后再试：$*"
-	sleep "$delay"
+	echo "::warning::第 $i 次失败（退出码 ${status}），$delay 秒后再试：$*"
+	sleep "${delay}"
 done

@@ -22,11 +22,11 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # 从外部下载依赖时，502 这类服务端错误、DNS 解析失败多试几次（#961、#832）：外部服务的中断常常持续几十秒。
-  # 两个默认都是 3 次，前后只等 10 秒左右；改成 8 次，cargo 按 1、3.5、6.5、9.5 秒、之后每次 10 秒等，合起来约 60 秒；
-  # uv 指数退避加随机抖动，本地试了三次，合起来 59 到 62 秒。成功时不等。pnpm 默认就重试两次、分别等 10 秒和 60 秒，不用改。
+  # cargo 从 crates.io 下载时，502 这类服务端错误、DNS 解析失败多试几次（#961、#832）：外部服务的中断常常持续几十秒。默认 3 次，
+  # 前后只等 11 秒左右；改成 8 次，按 1、3.5、6.5、9.5 秒、之后每次 10 秒等，合起来约 60 秒。成功时不等。测试不经 cargo 联网，不受影响。
+  # uv 的重试次数（UV_HTTP_RETRIES）只加在装依赖的步骤上：Agent 的测试里有「索引连不上」的用例，整个 job 都加会让 uv 等一分钟、用例超时。
+  # pnpm 默认就重试两次、分别等 10 秒和 60 秒，不用改。
   CARGO_NET_RETRY: 8
-  UV_HTTP_RETRIES: 8
 
 # 每一步都只调用仓库根目录的统一命令（与本地完全一致，见 package.json scripts）；全部步骤合起来就是 `pnpm check`。
 # 按语言拆成并行的 job：总时长由最长的一个决定，而不是各项相加。
@@ -78,6 +78,8 @@ jobs:
 
       - name: Install
         run: uv sync --locked --all-packages
+        env:
+          UV_HTTP_RETRIES: 8 # 默认 3 次、前后约 6 秒；8 次指数退避加随机抖动，合起来约 60 秒（#961）
       - name: Lint
         run: pnpm lint:py
       - name: Typecheck
@@ -136,6 +138,8 @@ jobs:
 
       - name: Install
         run: pnpm bootstrap
+        env:
+          UV_HTTP_RETRIES: 8 # 里面的 uv sync：默认 3 次、前后约 6 秒；8 次合起来约 60 秒（#961）
       - name: Versions are consistent
         run: pnpm release:version check
       - name: Generated code is up to date
@@ -206,6 +210,8 @@ jobs:
 
       - name: Install
         run: pnpm bootstrap
+        env:
+          UV_HTTP_RETRIES: 8 # 里面的 uv sync：默认 3 次、前后约 6 秒；8 次合起来约 60 秒（#961）
       # 测试用的 PostgreSQL 的数据目录在内存里（服务的 --tmpfs，#961、#832）：每个用例收尾都 DROP DATABASE … WITH (FORCE)，
       # 每次删库要做一次立即检查点，提交要等 WAL 落盘；runner 的磁盘偶尔停几秒，删库、登出这类提交就跟着卡住（e2e 一片约 284 次）。
       # 数据在内存里，检查点和 fsync 不碰磁盘。这一步只是在日志里打出生效的设置和挂载，作为证据。
@@ -315,6 +321,8 @@ jobs:
 
       - name: Install
         run: pnpm bootstrap
+        env:
+          UV_HTTP_RETRIES: 8 # 里面的 uv sync：默认 3 次、前后约 6 秒；8 次合起来约 60 秒（#961）
       # 测试用的 PostgreSQL 的数据目录在内存里（服务的 --tmpfs，#961、#832）：每个用例收尾都 DROP DATABASE … WITH (FORCE)，
       # 每次删库要做一次立即检查点，提交要等 WAL 落盘；runner 的磁盘偶尔停几秒，删库、登出这类提交就跟着卡住（e2e 一片约 284 次）。
       # 数据在内存里，检查点和 fsync 不碰磁盘。这一步只是在日志里打出生效的设置和挂载，作为证据。
