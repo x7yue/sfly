@@ -665,5 +665,16 @@ function checkApprovable(def: RouteDef): string[] {
 			'写一个已有的运行（取消），会话令牌取消别人的运行时变成待批准的操作：要声明 approvable: "cancel_run"',
 		);
 	}
+	// 发布正式版本（上传节点包归档）：会话令牌没有「发布」范围，发起人有时变成待批准的操作（访问检查按同一个条件放行）。
+	const publishesPackage =
+		def.effect === "write" &&
+		def.resource?.kind === "package" &&
+		"upload" in def &&
+		def.upload === true;
+	if (publishesPackage && approvable !== "publish") {
+		problems.push(
+			'发布正式版本（上传节点包归档），会话令牌的发起人有「发布」时变成待批准的操作：要声明 approvable: "publish"',
+		);
+	}
 	return problems;
 }

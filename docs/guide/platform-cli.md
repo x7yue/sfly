@@ -401,6 +401,7 @@ sfly scenario edit 回归 --file 改动.json
 ```
 
 - `--json` 时 stdout 是 `{"pending_operation": <操作>, "message": …, "next": "sfly operation wait <会话 ID> <操作 ID>"}`。`sfly api` 照旧把 202 的响应体原样写到 stdout，上面几行写到 stderr，退出码也是 7。
+- `sfly publish` 用会话令牌发布正式版本（不带 `--session-build`）时也一样：会话令牌没有「发布」范围，发起人本人有的话控制面把归档存下来、回 202，退出码 7，有「发布」范围的人批准后才发布（发布记录里写经哪个会话，节点包视图的 `published_session_id`）；发起人自己也没有「发布」时照旧失败（403）。会话构建（`--session-build`）不受影响。
 - 命令行**只按 HTTP 状态码认**：控制面回 202，并且接口在路由清单里标了 `approvable`（`sfly api --list --json` 里能看到）。拿到状态码就定了，之后才读正文：正文不合契约（不是 JSON、没有操作 ID）或者读到一半连接断了，也还是退出码 7，只是给不出查结果的命令，输出里写明（`--json` 时 `next` 是 null，另有 `problem`；`sfly api` 照样输出读到的正文）。别的接口回 202 不算；批准、拒绝的 200 响应里也有 `pending_operation`，不算。用人的凭据（`sfly login`、个人令牌）不会收到 202。
 - 有权限的人用自己的凭据（登录或个人令牌，会话令牌不能批准）批准或拒绝：`sfly api POST /sessions/<会话 ID>/operations/<操作 ID>/approve`（拒绝是 `…/reject`）。批准后控制面以批准人的身份执行原请求，执行完才返回，结果记在操作上；会话结束时还没处理的失效。
 - `sfly operation show <会话 ID> <操作 ID>` 读一次：状态（等人批准、执行中、执行成功、执行失败、已拒绝、已失效、已作废）、原请求、越权的原因、谁在什么时候处理的、执行结果的 HTTP 状态码、失败或作废的原因；`--json` 是控制面给的操作原样。退出码 0，不看操作的状态。
