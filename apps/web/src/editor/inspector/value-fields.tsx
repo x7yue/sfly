@@ -2,7 +2,8 @@
 import { describeSchema, isWholeRunState, RUN_STATE_REFERENCE } from "@sfly/orchestration";
 import type { AgentView, FeishuBotView } from "@sfly/schema";
 import { useEffect, useId, useRef } from "react";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts } from "#/components/untrusted-text";
+import { useProblemParts } from "#/lib/message-parts";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -342,18 +343,25 @@ function TypedValue({
 	);
 }
 
-/** 字段下面的问题：静态检查的警告整句是控制面拼好的（里面有输入键、Agent 名、包名），拆不开，整句按别人写的文字显示。 */
+/**
+ * 字段下面的问题：静态检查的警告按共用包给出的各段显示（成员写的名字按字段表、节点包和 Agent 写的值当作别人写的文字，#714）；
+ * 字段自己的草稿错误整句是一段。
+ */
 export function Problems({ problems }: { problems: string[] }) {
 	if (problems.length === 0) return null;
 	return (
 		<>
 			{problems.map((m) => (
 				<span key={m} className="block">
-					<UntrustedText text={m} />
+					<ProblemText message={m} />
 				</span>
 			))}
 		</>
 	);
+}
+
+function ProblemText({ message }: { message: string }) {
+	return <UntrustedParts parts={useProblemParts(message)} />;
 }
 
 /**

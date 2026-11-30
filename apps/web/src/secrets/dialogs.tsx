@@ -3,14 +3,18 @@ import {
 	dotSegmentMessage,
 	isDotSegment,
 	SecretName,
+	type SecretUse,
 	type SecretView,
 	secretsApi,
 } from "@sfly/schema";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
-import { callApi } from "#/lib/api";
+import { MemberText } from "#/components/untrusted-text";
+import { ApiError, callApi } from "#/lib/api";
 import { errorText } from "#/lib/format";
+import { member } from "#/lib/member-fields";
+import { fixed } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -65,7 +69,11 @@ export function SetSecretDialog({
 			}),
 		onSuccess: async (saved) => {
 			onOpenChange(false);
-			notify.success(secret ? `已替换密钥「${saved.name}」` : `已设置密钥「${saved.name}」`);
+			notify.success([
+				secret ? fixed`已替换密钥「` : fixed`已设置密钥「`,
+				member("secret.name", saved.name),
+				fixed`」`,
+			]);
 			await invalidate();
 		},
 	});
@@ -105,7 +113,16 @@ export function SetSecretDialog({
 					}}
 				>
 					<DialogHeader>
-						<DialogTitle>{secret ? `替换密钥「${secret.name}」` : "设置项目密钥"}</DialogTitle>
+						<DialogTitle>
+							{secret ? (
+								<>
+									替换密钥「
+									<MemberText field="secret.name" text={secret.name} />」
+								</>
+							) : (
+								"设置项目密钥"
+							)}
+						</DialogTitle>
 						<DialogDescription>
 							值加密存放在控制面上，设置之后页面、接口和命令行都读不回它，只能整个替换。多行的值（证书、私钥）用命令行
 							<span className="font-mono"> sfly secret set 名字 --from-file 文件</span>。
@@ -196,7 +213,7 @@ export function DeleteSecretDialog({
 		mutationFn: () => callApi(secretsApi.delete, { params: { project, name: secret.name } }),
 		onSuccess: async () => {
 			onOpenChange(false);
-			notify.success(`已删除密钥「${secret.name}」`);
+			notify.success([fixed`已删除密钥「`, member("secret.name", secret.name), fixed`」`]);
 			await invalidate();
 		},
 	});
@@ -207,7 +224,11 @@ export function DeleteSecretDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>删除密钥「{secret.name}」？</DialogTitle>
+					<DialogTitle>
+						删除密钥「
+						<MemberText field="secret.name" text={secret.name} />
+						」？
+					</DialogTitle>
 					<DialogDescription>
 						删除后它的值就没有了，读不回来；之后可以用同一个名字重新设置。
 					</DialogDescription>
@@ -219,7 +240,7 @@ export function DeleteSecretDialog({
 							<SecretUses uses={secret.used_by} />
 						</div>
 					)}
-					{remove.isError && <FormAlert>{`删除失败：${errorText(remove.error)}`}</FormAlert>}
+					{remove.isError && <DeleteError error={remove.error} />}
 				</DialogBody>
 				<DialogFooter>
 					<Button variant="ghost" onClick={() => onOpenChange(false)}>
@@ -232,4 +253,20 @@ export function DeleteSecretDialog({
 			</DialogContent>
 		</Dialog>
 	);
+}
+
+/**
+ * 删除失败的原因。还被引用（409 `secret_in_use`）时，控制面的句子里拼着场景名、预设名、参数名这些成员写的名字：不整句显示，
+ * 按 `details`（引用它的地方）逐条列出，名字各自按字段表显示（#714）。
+ */
+function DeleteError({ error }: { error: Error }) {
+	if (error instanceof ApiError && error.code === "secret_in_use" && Array.isArray(error.details)) {
+		return (
+			<div role="alert" className="flex flex-col gap-1.5 text-sm text-danger-fg">
+				<p className="m-0">删除失败：还被这些地方引用，先改掉这些引用再删除：</p>
+				<SecretUses uses={error.details as SecretUse[]} />
+			</div>
+		);
+	}
+	return <FormAlert>{`删除失败：${errorText(error)}`}</FormAlert>;
 }

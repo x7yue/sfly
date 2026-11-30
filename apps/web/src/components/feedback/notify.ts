@@ -1,6 +1,7 @@
 import { createElement, type ReactNode } from "react";
 import { type ExternalToast, toast } from "sonner";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import type { TextPart } from "#/lib/untrusted-text";
 
 /**
  * 操作结果通知（原型 toast）：成功、警告、失败三种，另有中性的 info。
@@ -8,7 +9,7 @@ import { UntrustedText } from "#/components/untrusted-text";
  *
  *   notify.success("已保存第 3 版");
  *   notify.error("保存失败", { description: error.message });
- *   notify.success("已归档「压测」", { action: { label: "撤销", onClick: restore } });
+ *   notify.success([fixed`已归档「`, member("scenario.name", name), fixed`」`], { action: … });
  *
  * 通知只回执刚做完的操作，信息在别处也看得到（docs/DESIGN-SYSTEM.md「通知与横幅」）：
  * 页面状态里需要立刻注意的（运行失败、连接断开）用 `Banner`；弹窗里的错误写在弹窗里，不发通知。
@@ -19,20 +20,29 @@ const DURATION = 2600;
 
 const persistent = { duration: Number.POSITIVE_INFINITY, closeButton: true } as const;
 
-/** 对外的选项不含 `duration`：时长由通知的种类决定，带操作的通知一律等用户关闭。 */
-export type NotifyOptions = Omit<ExternalToast, "duration">;
+/** 对外的选项不含 `duration`：时长由通知的种类决定，带操作的通知一律等用户关闭。说明也可以是各段。 */
+export type NotifyOptions = Omit<ExternalToast, "duration" | "description"> & {
+	description?: ExternalToast["description"] | readonly TextPart[];
+};
 
 /**
  * 通知里的文字（标题、说明）一律经 `UntrustedText`（#699）：说明常是 `error.message`，里面可能有 Agent 报的原文（名称、原因），
- * 控制字符不能在读屏立刻读出来的通知里生效。普通的文字不包一层，和原来一样是文字节点。
+ * 控制字符不能在读屏立刻读出来的通知里生效。拼着成员写的名字的一句话（回执：「已删除密钥「…」」）传各段（`TextPart[]`，#714）：
+ * 名字在自己的边界上按字段表处理，不先拼成一整串。
  */
-const shown = (text: ReactNode): ReactNode =>
-	typeof text === "string" ? createElement(UntrustedText, { text, mode: "text" }) : text;
+export type NotifyText = string | readonly TextPart[];
 
-const prepare = (options?: NotifyOptions): NotifyOptions | undefined =>
+const shown = (text: ReactNode | readonly TextPart[]): ReactNode =>
+	typeof text === "string"
+		? createElement(UntrustedText, { text, mode: "text" })
+		: Array.isArray(text)
+			? createElement(UntrustedParts, { parts: text as readonly TextPart[] })
+			: (text as ReactNode);
+
+const prepare = (options?: NotifyOptions): ExternalToast | undefined =>
 	options?.description === undefined
-		? options
-		: { ...options, description: shown(options.description as ReactNode) };
+		? (options as ExternalToast | undefined)
+		: { ...options, description: shown(options.description as ReactNode | readonly TextPart[]) };
 
 const withDefaults = (duration: number, options?: NotifyOptions): ExternalToast => ({
 	...prepare(options),
@@ -41,13 +51,13 @@ const withDefaults = (duration: number, options?: NotifyOptions): ExternalToast 
 });
 
 export const notify = {
-	success: (message: string, options?: NotifyOptions) =>
+	success: (message: NotifyText, options?: NotifyOptions) =>
 		toast.success(shown(message), withDefaults(DURATION, options)),
-	info: (message: string, options?: NotifyOptions) =>
+	info: (message: NotifyText, options?: NotifyOptions) =>
 		toast.info(shown(message), withDefaults(DURATION, options)),
-	warning: (message: string, options?: NotifyOptions) =>
+	warning: (message: NotifyText, options?: NotifyOptions) =>
 		toast.warning(shown(message), withDefaults(DURATION * 2, options)),
-	error: (message: string, options?: NotifyOptions) =>
+	error: (message: NotifyText, options?: NotifyOptions) =>
 		toast.error(shown(message), { ...prepare(options), ...persistent }),
 	/** 收起一条通知（它说的操作已经过时，例如「还原」之后又做了别的修改）。 */
 	dismiss: (id: string | number) => toast.dismiss(id),

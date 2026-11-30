@@ -1,6 +1,7 @@
 import { type DocumentEdit, rejected } from "./edit-result.js";
 import { LAYOUT_COLUMN, type LayoutDocument, NODE_SIZE, type Position } from "./layout.js";
-import { checkConnection, type StructureDocument } from "./structure.js";
+import { type MessagePart, messageText, named, say } from "./message-parts.js";
+import { checkConnectionParts, type StructureDocument } from "./structure.js";
 
 /**
  * 画布上改动链的文档操作：插入到连线上、在节点后面添加、删除并接上前后、断开入线 / 出线、改接与断开连线。
@@ -74,15 +75,17 @@ export function insertOnEdge<D extends LayoutDocument>(
 	node: D["nodes"][number],
 ): DocumentEdit<D> {
 	const index = doc.edges.findIndex((e) => isChain(e, edge.from, edge.to));
-	if (index < 0) return rejected(`连线 ${edge.from} → ${edge.to} 不存在`);
-	if (doc.nodes.some((n) => n.id === node.id)) return rejected(`节点 ID ${node.id} 已存在`);
+	if (index < 0)
+		return rejected(say`连线 ${named("node.id", edge.from)} → ${named("node.id", edge.to)} 不存在`);
+	if (doc.nodes.some((n) => n.id === node.id))
+		return rejected(say`节点 ID ${named("node.id", node.id)} 已存在`);
 	const nodes = withNode(doc, edge.from, node, true);
 	const head: EditEdge = { from: edge.from, to: node.id, kind: "chain" };
 	const tail: EditEdge = { from: node.id, to: edge.to, kind: "chain" };
 	const rest = doc.edges.filter((_, i) => i !== index);
 	const problem =
-		checkConnection({ ...doc, nodes, edges: rest }, head) ??
-		checkConnection({ ...doc, nodes, edges: [...rest, head] }, tail);
+		checkConnectionParts({ ...doc, nodes, edges: rest }, head) ??
+		checkConnectionParts({ ...doc, nodes, edges: [...rest, head] }, tail);
 	if (problem) return rejected(problem);
 	const edges = [...doc.edges.slice(0, index), head, tail, ...doc.edges.slice(index + 1)];
 	return { ok: true, doc: { ...doc, nodes, edges } };
@@ -97,15 +100,18 @@ export function insertAfter<D extends LayoutDocument>(
 	afterId: string,
 	node: D["nodes"][number],
 ): DocumentEdit<D> {
-	if (!doc.nodes.some((n) => n.id === afterId)) return rejected(`节点 ${afterId} 不存在`);
+	if (!doc.nodes.some((n) => n.id === afterId))
+		return rejected(say`节点 ${named("node.id", afterId)} 不存在`);
 	const next = doc.edges.filter((e) => e.kind === "chain" && e.from === afterId);
-	if (next.length > 1) return rejected(`节点 ${afterId} 有多条出线，链不能分叉`);
+	if (next.length > 1)
+		return rejected(say`节点 ${named("node.id", afterId)} 有多条出线，链不能分叉`);
 	const [following] = next;
 	if (following) return insertOnEdge(doc, following, node);
-	if (doc.nodes.some((n) => n.id === node.id)) return rejected(`节点 ID ${node.id} 已存在`);
+	if (doc.nodes.some((n) => n.id === node.id))
+		return rejected(say`节点 ID ${named("node.id", node.id)} 已存在`);
 	const nodes = withNode(doc, afterId, node, false);
 	const edge: EditEdge = { from: afterId, to: node.id, kind: "chain" };
-	const problem = checkConnection({ ...doc, nodes }, edge);
+	const problem = checkConnectionParts({ ...doc, nodes }, edge);
 	if (problem) return rejected(problem);
 	return { ok: true, doc: { ...doc, nodes, edges: [...doc.edges, edge] } };
 }
@@ -116,7 +122,7 @@ export function insertAfter<D extends LayoutDocument>(
  */
 export function removeNode<D extends LayoutDocument>(doc: D, id: string): DocumentEdit<D> {
 	const node = doc.nodes.find((n) => n.id === id);
-	if (!node) return rejected(`节点 ${id} 不存在`);
+	if (!node) return rejected(say`节点 ${named("node.id", id)} 不存在`);
 	if (node.kind === "entry") return rejected("入口节点不能删除");
 	const before = doc.edges.filter((e) => e.kind === "chain" && e.to === id);
 	const after = doc.edges.filter((e) => e.kind === "chain" && e.from === id);
@@ -127,7 +133,7 @@ export function removeNode<D extends LayoutDocument>(doc: D, id: string): Docume
 	let edges: EditEdge[] = kept;
 	if (incoming && outgoing && before.length === 1 && after.length === 1) {
 		const bridge: EditEdge = { from: incoming.from, to: outgoing.to, kind: "chain" };
-		if (checkConnection({ ...doc, nodes, edges: kept }, bridge) === null) {
+		if (checkConnectionParts({ ...doc, nodes, edges: kept }, bridge) === null) {
 			// 接上的连线放在原来入线的位置，文档里连线的顺序不乱。
 			edges = doc.edges.flatMap((e) =>
 				e === incoming ? [bridge] : e.from === id || e.to === id ? [] : [e],
@@ -165,11 +171,12 @@ export function reconnectEdge<D extends LayoutDocument>(
 	next: EdgeEnds,
 ): DocumentEdit<D> {
 	const index = doc.edges.findIndex((e) => sameEdge(e, edge));
-	if (index < 0) return rejected(`连线 ${edge.from} → ${edge.to} 不存在`);
+	if (index < 0)
+		return rejected(say`连线 ${named("node.id", edge.from)} → ${named("node.id", edge.to)} 不存在`);
 	if (next.from === edge.from && next.to === edge.to) return { ok: true, doc };
 	const moved: EditEdge = { ...next, kind: edge.kind };
 	const rest = doc.edges.filter((_, i) => i !== index);
-	const problem = checkConnection({ ...doc, edges: rest }, moved);
+	const problem = checkConnectionParts({ ...doc, edges: rest }, moved);
 	if (problem) return rejected(problem);
 	return { ok: true, doc: { ...doc, edges: doc.edges.map((e, i) => (i === index ? moved : e)) } };
 }
@@ -197,13 +204,23 @@ export function disconnectNode<D extends LayoutDocument>(
  * 调度端口已有调度连线时不行（一个异步任务节点只调度一个子流程）。
  * 链尾、游离节点、只有调度连线的异步任务节点都可以从链端口接出。可以时返回 null，否则返回原因。
  */
+export function outgoingProblemParts(
+	doc: Pick<StructureDocument, "edges">,
+	id: string,
+	kind: EditEdge["kind"],
+): MessagePart[] | null {
+	if (!doc.edges.some((e) => e.kind === kind && e.from === id)) return null;
+	return kind === "dispatch"
+		? say`异步任务节点 ${named("node.id", id)} 已有调度连线`
+		: say`节点 ${named("node.id", id)} 已有出线，链不能分叉`;
+}
+
+/** {@link outgoingProblemParts} 拼成的句子。 */
 export function outgoingProblem(
 	doc: Pick<StructureDocument, "edges">,
 	id: string,
 	kind: EditEdge["kind"],
 ): string | null {
-	if (!doc.edges.some((e) => e.kind === kind && e.from === id)) return null;
-	return kind === "dispatch"
-		? `异步任务节点 ${id} 已有调度连线`
-		: `节点 ${id} 已有出线，链不能分叉`;
+	const parts = outgoingProblemParts(doc, id, kind);
+	return parts === null ? null : messageText(parts);
 }
