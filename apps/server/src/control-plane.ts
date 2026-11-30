@@ -64,6 +64,7 @@ import { describeArchiveMove, moveArchivesToProjectLayout } from "./packages/arc
 import { createPackageRepository } from "./packages/package-repository.js";
 import { SessionBuildReclaim } from "./packages/session-builds.js";
 import { createStdIndex } from "./packages/std-index.js";
+import { PendingArchives } from "./pending-operations/archives.js";
 import { PresetStore } from "./presets/preset-store.js";
 import { ProjectMembership } from "./projects/project-members.js";
 import { ProjectWorkbench } from "./projects/project-workbench.js";
@@ -709,6 +710,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		retention,
 		historyRuns,
 		vaultKey,
+		pendingArchives: new PendingArchives(options.dataDir),
 		artifacts,
 		publicConfig: {
 			httpUrl: () => publicHttpUrl,
@@ -763,6 +765,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	await api.ready();
 	// 上次在执行中途退出、留在「执行中」的待批准的操作（#496）记成失败、结果未知：开始服务之前做完，不自动重做。
 	await api.pendingOperations?.recover();
+	// 没有对应的待批准、执行中的操作的归档（失效、作废的，上次在写完和登记之间退出留下的）：开始服务之前删掉。
+	await api.pendingOperations?.sweepArchives();
 	// 监听不了时的说明只有变量名、端口和错误码（util/listen-error.ts）：Node 的报错会把监听地址原样带出来。
 	await listening("http", options.http?.port ?? 0, () =>
 		api.listen({ host: httpHost, port: options.http?.port ?? 0 }),
@@ -901,6 +905,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			async () => {
 				await metricRetention.sweep().catch(fail("metric retention sweep"));
 				await sessionBuildReclaim.sweep().catch(fail("session build reclaim"));
+				await api.pendingOperations?.sweepArchives().catch(fail("pending archive sweep"));
 				await retention.sweep();
 			},
 			fail("retention sweep"),

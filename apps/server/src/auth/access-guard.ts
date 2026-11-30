@@ -851,6 +851,20 @@ export class AccessGuard {
 			);
 		}
 		if (!scopes.includes(needed)) {
+			// 会话令牌的范围里没有「发布」（SESSION_TOKEN_SCOPES）：发起人本人此刻有「发布」、接口可以批准（上传正式版本）时，
+			// 不拒绝，存成待批准的操作（#496），等有「发布」的人批准。发起人自己也没有「发布」的照旧 403。
+			if (
+				principal.kind === "session" &&
+				needed === "publish" &&
+				userScopes(principal.user, role).includes("publish")
+			) {
+				return approvable(
+					route,
+					"publish",
+					access,
+					"会话令牌不能直接发布正式版本：要有「发布」范围的人批准",
+				);
+			}
 			return denied(
 				403,
 				"forbidden",

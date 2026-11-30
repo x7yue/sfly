@@ -13,6 +13,7 @@ import Fastify from "fastify";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../src/db/database.js";
+import { PendingArchives } from "../src/pending-operations/archives.js";
 import { PendingOperations } from "../src/pending-operations/pending-operations.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
 import { FakeAgent } from "./support/fake-agent.js";
@@ -592,6 +593,7 @@ describe("待批准的操作（#496）", () => {
 					revokeApproval: () => {},
 				},
 				key: randomBytes(32),
+				archives: new PendingArchives(cp.dataDir),
 			});
 			broken.attach(Fastify());
 			const access = (userId: string, scopes: Scope[], session: string | null) => ({
