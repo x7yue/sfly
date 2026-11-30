@@ -1,10 +1,14 @@
 // 待批准的操作的请求摘要（#496）：存操作时按接口算好「这个请求要做什么」，批准人据此分开两条同一类的操作；请求体加密存放、不返回。
 //
-// 场景的保存、局部编辑、恢复不另算一套：和保存走同一条路（`prepareEdits`、`prepareVersion`、没有版本时的 `initialDocument`），
-// 得到「做完之后会存成的文档」，再和最新版本用 `diffDocuments`（`versionDiff`）算差异。差异只写改了哪里、是加上去掉还是改，
-// 不写任何值：值可能带着 secret（请求体还没经过业务层的检查）。按现在的版本做不成时如实写一句和原因的种类。
+// 场景的保存、局部编辑不另算一套：用保存的检查（`OrchestrationStore.checkVersion`：和保存同样的步骤，只读、不加锁、不追加版本、
+// 只读密钥的名字不读值；局部编辑先经 `prepareEdits`，和路由一样），从检查的结果里拿「实际会存成的文档」和「最新版本的文档」
+// （还没有版本时是新建场景的初始文档），交给 `diffDocuments` 算差异。检查过不了的（编辑起点不是最新、文档不合法、secret 参数写法不对，
+// 严格保存时这次改动带进来了新的警告），和保存一样做不成：如实写「按现在的版本这个请求做不成」和原因的种类。恢复版本没有检查这一步
+// （保存路径原样追加那个版本的文档，只核对 `__proto__` 参数），照它做。差异只写改了哪里、是加上去掉还是改，不写任何值：
+// 值可能带着 secret（请求体还没经过业务层的检查）。
 //
 // 输出是分段的（契约的 `OperationSummary`）：固定文案和成员写的东西（场景名、节点 ID、字段路径、预设名）分开，控制台逐段显示。
+import { diffDocuments } from "@sfly/orchestration";
 import {
 	type DocumentDiffView,
 	type OperationSummary,
@@ -15,12 +19,12 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/database.js";
 import { orchestrations, orchestrationVersions, runPresets, runs } from "../db/schema.js";
 import {
+	type CheckVersionResult,
 	initialDocument,
 	type OrchestrationStore,
-	prepareVersion,
 } from "../orchestrations/orchestration-store.js";
 import { prepareEdits } from "../orchestrations/scenario-edits.js";
-import { versionDiff } from "../orchestrations/version-check.js";
+import { newWarnings } from "../orchestrations/version-check.js";
 
 /** 摘要最多几行：改动很多时后面合成一行「还有 N 处」。 */
 export const SUMMARY_MAX_LINES = 20;
@@ -68,10 +72,15 @@ async function linesOf(deps: SummaryDeps, request: SummaryRequest): Promise<Line
 			if (scenario === undefined) return cannot(["场景不存在"]);
 			const header = [text("保存场景「"), member(scenario.name), text("」的新版本")];
 			const base = numberField(body, "base_version");
-			if (base !== scenario.head) return [header, ...conflict(base, scenario.head)];
-			const prepared = prepareVersion(field(body, "document") as never, scenario.document);
-			if (prepared.kind !== "prepared") return [header, ...rejected(prepared.kind)];
-			return [header, ...diffLines(versionDiff(scenario.baseline, prepared.document))];
+			const checked = await deps.orchestrations.checkVersion(
+				id,
+				field(body, "document") as never,
+				base,
+				request.sessionId,
+			);
+			// 严格保存：这次改动带进来了新的警告时保存不保存（`saveVersion` 的 `strict`，同一个判断）。
+			const strict = field(body, "strict") === true;
+			return [header, ...checkedLines(checked, base, scenario.head, strict)];
 		}
 		case "POST /orchestrations/:id/edits": {
 			const scenario = await scenarioHead(db, id);
@@ -87,12 +96,14 @@ async function linesOf(deps: SummaryDeps, request: SummaryRequest): Promise<Line
 			);
 			switch (edits.kind) {
 				case "edited": {
-					const prepared = prepareVersion(
+					// 和局部编辑的路由一样：作用了操作之后的文档按保存的检查走（局部编辑没有严格保存）。
+					const checked = await deps.orchestrations.checkVersion(
+						id,
 						edits.document,
-						edits.base > 0 ? edits.before : undefined,
+						edits.base,
+						request.sessionId,
 					);
-					if (prepared.kind !== "prepared") return [header, ...rejected(prepared.kind)];
-					return [header, ...diffLines(versionDiff(edits.before, prepared.document))];
+					return [header, ...checkedLines(checked, edits.base, scenario.head, false)];
 				}
 				case "conflict":
 					return [header, ...conflict(numberField(body, "base_version"), scenario.head)];
@@ -127,7 +138,7 @@ async function linesOf(deps: SummaryDeps, request: SummaryRequest): Promise<Line
 			if (reservedParamIssues(source.document).length > 0) {
 				return [header, ...rejected("invalid_document")];
 			}
-			return [header, ...diffLines(versionDiff(scenario.baseline, source.document))];
+			return [header, ...diffLines(diffDocuments(scenario.baseline, source.document))];
 		}
 		case "PATCH /orchestrations/:id": {
 			const scenario = await scenarioHead(db, id);
@@ -236,7 +247,29 @@ const REJECTED: Record<string, string> = {
 	invalid_operation: "编辑操作不合法",
 	invalid_document: "文档不合法",
 	secret_param_rejected: "secret 参数的写法不对",
+	strict_rejected: "严格保存，这次改动带进来了新的警告",
 };
+
+/**
+ * 检查的结果写成几行：过不了的写做不成和原因的种类；过了的对「实际会存成的文档」和「最新版本的文档」（还没有版本时是初始文档）
+ * 算差异。`strict` 时这次改动带进来了新的警告也是做不成（严格保存不保存）。
+ */
+function checkedLines(
+	checked: CheckVersionResult,
+	base: number | undefined,
+	head: number,
+	strict: boolean,
+): Line[] {
+	switch (checked.kind) {
+		case "checked":
+			if (strict && newWarnings(checked.check).length > 0) return rejected("strict_rejected");
+			return diffLines(diffDocuments(checked.previous ?? initialDocument(), checked.document));
+		case "conflict":
+			return conflict(base, checked.head?.number ?? head);
+		default:
+			return rejected(checked.kind);
+	}
+}
 
 function cannot(reasons: string[]): Line[] {
 	return [[text(`按现在的版本这个请求做不成：${reasons.join("；")}`)]];

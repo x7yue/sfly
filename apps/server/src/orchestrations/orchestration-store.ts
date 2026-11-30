@@ -124,34 +124,6 @@ export function prepareDocument(
 	return { document: fillMissingPositions(withoutRemovedFields(document)) };
 }
 
-/** {@link prepareVersion} 的结果：能成为新版本的文档，或者和保存一样的拒绝。 */
-export type PreparedVersion =
-	| { kind: "prepared"; document: OrchestrationDocument }
-	| Extract<SaveVersionResult, { kind: "secret_param_rejected" | "invalid_document" }>;
-
-/**
- * 一份文档要成为 `before`（最新版本，还没有版本时没有）之后的新版本，保存会把它处理成什么样、会不会因为文档本身被拒绝：
- * {@link prepareDocument}（补坐标、去掉已移除的字段、secret 参数的写法），再加上名字（#714）和叫 `__proto__` 的参数
- * （保存时在 `insertVersion` 里）。纯计算，不读库、不加锁：检查（{@link OrchestrationStore.checkVersion}）和待批准的操作的
- * 摘要（`pending-operations/summary.ts`）都用它，和保存得到同样的文档、同样的错误。
- */
-export function prepareVersion(
-	document: OrchestrationDocument,
-	before: StoredOrchestrationDocument | undefined,
-): PreparedVersion {
-	const prepared = prepareDocument(document);
-	if ("problems" in prepared) {
-		return { kind: "secret_param_rejected", problems: prepared.problems };
-	}
-	// 和保存同一个判断（保存时在 `insertVersion` 里，名字在保存的事务里）：检查和保存同一份请求体得到同样的错误。
-	const issues = [
-		...documentNameIssues(prepared.document, before),
-		...reservedParamIssues(prepared.document),
-	];
-	if (issues.length > 0) return { kind: "invalid_document", issues };
-	return { kind: "prepared", document: prepared.document };
-}
-
 /**
  * 给这几份文档里引用的密钥加共享锁（{@link lockSecrets}），返回其中项目里有的（锁住了的）名字。保存、恢复、复制场景都在追加版本的事务里调，
  * 第一份是要成为最新版本的文档。删除密钥先给这一行加排他锁、再看最新版本里的引用，两边总有一个等另一个提交。
@@ -756,10 +728,15 @@ export class OrchestrationStore {
 			orchestration.headVersion > 0
 				? await versionRow(this.deps.db, orchestrationId, orchestration.headVersion)
 				: undefined;
-		const before = previous?.document;
-		const prepared = prepareVersion(document, before);
-		if (prepared.kind !== "prepared") return prepared;
+		const prepared = prepareDocument(document);
+		if ("problems" in prepared) {
+			return { kind: "secret_param_rejected", problems: prepared.problems };
+		}
 		const checked = prepared.document;
+		const before = previous?.document;
+		// 和保存同一个判断（保存时在 `insertVersion` 里，名字在保存的事务里）：检查和保存同一份请求体得到同样的错误。
+		const issues = [...documentNameIssues(checked, before), ...reservedParamIssues(checked)];
+		if (issues.length > 0) return { kind: "invalid_document", issues };
 		return {
 			kind: "checked",
 			check: await versionCheck(

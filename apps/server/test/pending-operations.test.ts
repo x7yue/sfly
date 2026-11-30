@@ -716,6 +716,45 @@ describe("待批准的操作（#496）", () => {
 			]);
 		});
 
+		it("严格保存、这次改动带进来了新的警告：摘要写做不成（和保存一样），批准执行也是 400；不严格的同一份照常写差异", async () => {
+			const { sessionId, token } = await sessionWithToken();
+			const id = await scenarioIn();
+			// 加一个节点 z（派发到还没注册过的默认 Agent）：保存时它带来一条新的警告（agent_not_registered，指向 z），严格保存不保存。
+			const warned = document("a");
+			warned.nodes.push({
+				id: "z",
+				kind: "package",
+				package: "stub",
+				node: "echo",
+				inputs: { v: "值-壬-6a3f" },
+			});
+			warned.edges.push({ from: "a", to: "z", kind: "chain" });
+			const save = (strict: boolean) =>
+				send("POST", `/orchestrations/${id}/versions`, token, {
+					document: warned,
+					base_version: 1,
+					...(strict ? { strict: true } : {}),
+				});
+			const strict = await accepted(await save(true));
+			expect(rendered(strict.summary)).toEqual([
+				"保存场景「‹巡检›」的新版本",
+				"按现在的版本这个请求做不成：严格保存，这次改动带进来了新的警告",
+			]);
+			const loose = await accepted(await save(false));
+			expect(rendered(loose.summary)).toEqual([
+				"保存场景「‹巡检›」的新版本",
+				"新增节点 ‹z›",
+				"新增连线 ‹a› → ‹z›",
+			]);
+			expect(JSON.stringify([strict, loose])).not.toContain("值-壬-6a3f");
+			const done = await decided(
+				await decide("approve", sessionId, strict.id, bearer(approverToken)),
+				200,
+			);
+			expect(done).toMatchObject({ status: "failed", result: { status: 400 } });
+			expect(await head(id)).toBe(1);
+		});
+
 		it("还没有版本的场景，第一次保存只改入口参数：对着新建场景的初始文档比，写改了入口的哪个字段，不说新增入口", async () => {
 			const { token } = await sessionWithToken();
 			const id = await emptyScenario();
