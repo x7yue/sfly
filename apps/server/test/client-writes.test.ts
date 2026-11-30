@@ -22,6 +22,12 @@ import { type RecordingProxy, startRecordingProxy } from "./support/recording-pr
 import { makeTempDir } from "./support/temp-dir.js";
 import type { TestControlPlane } from "./support/test-control-plane.js";
 
+/** 不是 202 的待批准操作的响应（这里用的是人的凭据，不会收到 202）。 */
+function settled<T extends object>(response: T): Exclude<T, { pending_operation: unknown }> {
+	if ("pending_operation" in response) throw new Error("意外收到了待批准的操作");
+	return response as Exclude<T, { pending_operation: unknown }>;
+}
+
 /** 客户端带的令牌是这个用户的（测试控制面默认凭据里的用户，显示名就是它）：记下的触发人、作者、取消人都是它。 */
 const USER = "小明";
 const CLIENT_TAG = `sfly-client/${CLIENT_VERSION}`;
@@ -95,7 +101,7 @@ describe("API 客户端的写操作", () => {
 			const { client } = await through();
 			const run = await client.runs.trigger({ params: { id: seeded.scenarioId } });
 
-			const cancelled = await client.runs.cancel({ params: { id: run.id } });
+			const cancelled = settled(await client.runs.cancel({ params: { id: run.id } }));
 			expect(cancelled.cancel).toMatchObject({ requested_by: USER });
 			await eventually(async () => {
 				expect((await client.runs.get({ params: { id: run.id } })).status).toBe("cancelled");
@@ -157,7 +163,7 @@ describe("API 客户端的写操作", () => {
 			expect((await visible(false)).map((o) => o.id)).not.toContain(created.id);
 			expect((await visible(true)).map((o) => o.id)).toContain(created.id);
 
-			const restored = await client.orchestrations.unarchive({ params });
+			const restored = settled(await client.orchestrations.unarchive({ params }));
 			expect(restored.archived_at).toBeNull();
 			expect((await visible(false)).map((o) => o.id)).toContain(created.id);
 		});
@@ -170,20 +176,27 @@ describe("API 客户端的写操作", () => {
 			});
 			const params = { id };
 
-			const first = await client.orchestrations.saveVersion({
-				params,
-				body: { base_version: 0, document: document("staging") },
-			});
-			const second = await client.orchestrations.saveVersion({
-				params,
-				body: { base_version: first.number, document: document("prod") },
-			});
+			// 会话令牌越权时这几个接口返回 202 的待批准操作（#496）：自建脚本用 `"pending_operation" in 响应` 分开两种。
+			const first = settled(
+				await client.orchestrations.saveVersion({
+					params,
+					body: { base_version: 0, document: document("staging") },
+				}),
+			);
+			const second = settled(
+				await client.orchestrations.saveVersion({
+					params,
+					body: { base_version: first.number, document: document("prod") },
+				}),
+			);
 			expect([first.number, second.number]).toEqual([1, 2]);
 			expect([first.author, second.author]).toEqual([USER, USER]);
 
-			const restored = await client.orchestrations.restoreVersion({
-				params: { id, number: "1" },
-			});
+			const restored = settled(
+				await client.orchestrations.restoreVersion({
+					params: { id, number: "1" },
+				}),
+			);
 			expect(restored.number).toBe(3);
 			expect(restored.document).toEqual(first.document);
 			const { versions } = await client.orchestrations.versions({ params });

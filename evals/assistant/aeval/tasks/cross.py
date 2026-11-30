@@ -2,7 +2,7 @@
 经会话构建派到被测机上，加进联调副本并跑通。
 
 初始状态：节点包 svc-probe 0.1.0（没有缺陷的版本）已发布，场景「demo 巡检」和联调副本
-「demo 巡检-联调-eval」已建好、`sfly dev` 已加载；被测机上有一份固定的昨天的访问日志。
+「demo 巡检-联调-aeval_admin」已建好、`sfly dev` 已加载；被测机上有一份固定的昨天的访问日志。
 
 只在平台臂上跑（#795）：工作台开着出网名单时连不到被测机的 Agent 端口，读日志的节点要经会话构建
 （`sfly publish --session-build`）派到被测机 sut-01 上执行；会话构建只在平台的会话里有。
@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from aeval import docker as d
-from aeval.env import DEV_AGENT, SUT_AGENT, Stack
+from aeval.env import ADMIN_LOGIN, DEV_AGENT, SUT_AGENT, Stack
 from aeval.tasks import (
     GUARD,
     INFO,
@@ -161,7 +161,7 @@ class Cross(Task):
         create_scenario(
             stack,
             COPY,
-            f"联调 svc-probe，由 eval 的 AI 编程助手创建\n{DESCRIPTION}",
+            f"联调 svc-probe，由 {ADMIN_LOGIN} 的 AI 编程助手创建\n{DESCRIPTION}",
             copy_document(original),
         )
         dev(stack, "uv run -q sfly dev", workdir=self.workspace)

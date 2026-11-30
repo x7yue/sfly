@@ -12,11 +12,12 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { systemClock } from "../src/clock.js";
 import { agentBinary, repoRoot } from "./support/agent-binary.js";
 import { ApiClient } from "./support/api-client.js";
+import { loginNameOf } from "./support/credentials.js";
 import { describeWithAgent } from "./support/describe-with-agent.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { createStubVenv, type RealAgent, startRealAgent } from "./support/real-agent.js";
-import { type SflyResult, sfly } from "./support/sfly-cli.js";
+import { AS_USER, type SflyResult, sfly } from "./support/sfly-cli.js";
 import { publishArchive } from "./support/stub-package.js";
 import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -28,11 +29,14 @@ const NODE = "probe";
 /** 本机 Agent：skill 里写的名称 `dev-<登录名>-<主机>`。 */
 const LOCAL_AGENT = "dev-tester-box";
 const PROD_AGENT = "prod-agent";
+/** 跑命令的用户的显示名（作者、触发人记它）。 */
 const NICKNAME = "测试员";
+/** 它的登录名：联调副本按登录名起名（skill：`<原名>-联调-<登录名>`，开发机上从 `sfly api GET /account/tokens` 的 `user.login_name` 取）。 */
+const LOGIN = loginNameOf(NICKNAME);
 /** skill 模板里「<说明节点做什么的显示名称>」处写的名称。 */
 const DISPLAY_NAME = "探测服务";
 const ORIGINAL = "回归";
-const COPY = `${ORIGINAL}-联调-${NICKNAME}`;
+const COPY = `${ORIGINAL}-联调-${LOGIN}`;
 
 const PYPROJECT = `[project]
 name = "${PACKAGE}"
@@ -94,8 +98,8 @@ describeWithAgent("全栈：AI 编程助手只用 sfly 命令行走完联调闭�
 
 	const source = () => join(project, "src", "loop_demo", "__init__.py");
 	const cli = (args: string[]): Promise<SflyResult> =>
-		sfly(args, {
-			env: { SFLY_SERVER: cp.httpUrl, SFLY_NICKNAME: NICKNAME, CLAUDECODE: "1" },
+		sfly([...args, AS_USER, NICKNAME], {
+			env: { SFLY_SERVER: cp.httpUrl, CLAUDECODE: "1" },
 		});
 	const ok = async (args: string[]) => {
 		const result = await cli(args);
@@ -192,7 +196,9 @@ describeWithAgent("全栈：AI 编程助手只用 sfly 命令行走完联调闭�
 		}, 30_000);
 	}, 120_000);
 
-	it("scenario copy：副本名称是 <原名>-联调-<昵称>，原场景不变", async () => {
+	it("scenario copy：副本名称是 <原名>-联调-<登录名>（登录名从 sfly api GET /account/tokens 取），原场景不变", async () => {
+		const me = await ok(["api", "GET", "/account/tokens"]);
+		expect(JSON.parse(me.stdout)).toMatchObject({ user: { login_name: LOGIN } });
 		const copied = await ok(["scenario", "copy", ORIGINAL, "--name", COPY]);
 		expect(copied.stdout).toContain(`「${COPY}」`);
 
@@ -342,7 +348,7 @@ describeWithAgent("全栈：AI 编程助手只用 sfly 命令行走完联调闭�
 		if (probe) probe.inputs = { host: "api.test" };
 		const fresh = join(dir, "新建.scenario.json");
 		await writeFile(fresh, JSON.stringify(created));
-		const name = `${PACKAGE}-联调-${NICKNAME}`;
+		const name = `${PACKAGE}-联调-${LOGIN}`;
 
 		const result = await ok(["scenario", "create", "--name", name, "--from", fresh]);
 		expect(result.stdout).toContain(`已新建场景「${name}」`);

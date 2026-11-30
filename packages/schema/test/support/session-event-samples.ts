@@ -379,6 +379,23 @@ export const eventSamples: readonly EventSample[] = [
 		inAssistantStream: false,
 	},
 	{
+		// 待批准的操作（#496）：新建了或者状态变了。没执行的 result_status、outcome 是 null（必填，不能缺）。
+		name: "operation",
+		body: {
+			type: "operation",
+			turn: 2,
+			operation_id: "7b0f3a52-6f0e-4c1a-9a51-2d8e6c4b1f90",
+			kind: "scenario",
+			status: "succeeded",
+			method: "POST",
+			path: "/orchestrations/8a1c/versions",
+			result_status: 201,
+			outcome: null,
+		},
+		optional: [],
+		inAssistantStream: false,
+	},
+	{
 		name: "session_ended",
 		body: { type: "session_ended", by: "alice" },
 		optional: [],

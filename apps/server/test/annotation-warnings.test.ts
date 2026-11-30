@@ -1,6 +1,6 @@
 // 注释框的警告（#316，docs/SEMANTICS.md §1.6）：保存时返回、带 annotation_id，只警告，不阻断触发。
 // HTTP API + 真实 PostgreSQL。
-import { orchestrationsApi } from "@sfly/schema";
+import { orchestrationsApi, settledSchema } from "@sfly/schema";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { echo } from "./support/chains.js";
@@ -82,7 +82,10 @@ describe("注释框的警告", () => {
 		const id = await api.createOrchestration("有注释框");
 		const res = await api.post(`/orchestrations/${id}/versions`, { base_version: 0, document });
 		expect(res.status, await res.clone().text()).toBe(201);
-		return { id, saved: orchestrationsApi.saveVersion.response.parse(await res.json()) };
+		return {
+			id,
+			saved: settledSchema(orchestrationsApi.saveVersion.response).parse(await res.json()),
+		};
 	};
 
 	it("保存成功，返回三种警告：指出注释框和成员，带 annotation_id，没有 node_id", async () => {
@@ -94,9 +97,9 @@ describe("注释框的警告", () => {
 		const { id } = await save({ ...baseDocument, annotations });
 		const res = await api.postEmpty(`/orchestrations/${id}/versions/1/restore`);
 		expect(res.status).toBe(201);
-		expect(orchestrationsApi.restoreVersion.response.parse(await res.json()).warnings).toEqual(
-			EXPECTED,
-		);
+		expect(
+			settledSchema(orchestrationsApi.restoreVersion.response).parse(await res.json()).warnings,
+		).toEqual(EXPECTED);
 	});
 
 	it("没有这些问题的注释框没有警告", async () => {

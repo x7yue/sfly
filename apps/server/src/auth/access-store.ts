@@ -124,6 +124,8 @@ export interface AccessStore {
 	liveMemberships(pairs: readonly { project: ProjectId; userId: string }[]): Promise<Set<string>>;
 	/** 用户在项目里的角色；不是成员时为 undefined。 */
 	role(project: ProjectId, userId: string): Promise<ProjectRole | undefined>;
+	/** 按 ID 读用户（批准执行的票据用掉时，读批准人此刻的样子：停用、平台管理员标记，#496）；没有这个用户为 undefined。 */
+	user(id: string): Promise<StoredUser | undefined>;
 	projectExists(project: ProjectId): Promise<boolean>;
 	/**
 	 * 场景所在的项目和建它的会话（`orchestrations.session_id`，不是会话建的为 null，#495）：一次读出（访问检查得出项目和核对
@@ -350,6 +352,19 @@ export class DbAccessStore implements AccessStore {
 			if (adminIds.has(pair.userId)) live.add(membershipKey(pair.project, pair.userId));
 		}
 		return live;
+	}
+
+	async user(id: string): Promise<StoredUser | undefined> {
+		const [row] = await this.db
+			.select({
+				id: users.id,
+				displayName: users.displayName,
+				disabledAt: users.disabledAt,
+				isPlatformAdmin: users.isPlatformAdmin,
+			})
+			.from(users)
+			.where(eq(users.id, id));
+		return row;
 	}
 
 	async role(project: ProjectId, userId: string): Promise<ProjectRole | undefined> {
