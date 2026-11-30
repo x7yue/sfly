@@ -308,7 +308,12 @@ function ParamsForm({
 			<p className="m-0 text-xs text-fg-3">
 				运行使用最新保存的版本 <span className="font-mono">v{preflight.version}</span>。
 				{/* 触发人是登录的用户（显示名）；页面刚打开、还没问到身份时不写。 */}
-				{identity.status === "user" && `触发人：${identity.user.display_name}`}
+				{identity.status === "user" && (
+					<>
+						触发人：
+						<MemberText field="account.name" text={identity.user.display_name} />
+					</>
+				)}
 			</p>
 		</form>
 	);
