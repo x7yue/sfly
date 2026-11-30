@@ -26,8 +26,6 @@ from sfly.cli.build import METADATA_FILE, load_project, package_metadata, valida
 from sfly.cli.dev_version import DEV_VERSION
 from sfly.cli.wheel import build_wheel
 
-SOCKET_FILE = "agent.sock"
-
 
 class DevError(Exception):
     def __init__(self, message: str, output: str = "") -> None:

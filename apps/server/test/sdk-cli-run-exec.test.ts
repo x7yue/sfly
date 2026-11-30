@@ -173,12 +173,12 @@ describe("sfly run start / wait / cancel → 控制面", { timeout: 60_000 }, ()
 			]);
 			expect(result.stdout).toContain("失败的任务（2 个）：");
 			expect(result.stdout).toContain("  main:b#1（stub/echo，第 1 次尝试）");
-			expect(result.stdout).toContain("    错误：node_error：第一次失败");
+			expect(result.stdout).toContain("    错误：node_error：⟦第一次失败⟧");
 			expect(result.stdout).toContain("    没有日志");
 			expect(result.stdout).toContain("  main:b#2（stub/echo，第 2 次尝试）");
-			expect(result.stdout).toContain("    错误：node_error：boom: 配置不对");
+			expect(result.stdout).toContain("    错误：node_error：⟦boom: 配置不对⟧");
 			expect(result.stdout).toContain(
-				"    错误：node_error：boom: 配置不对\n\n      Traceback: x.py line 3",
+				"    错误：node_error：⟦boom: 配置不对⟧\n\n      ⟦Traceback: x.py line 3⟧",
 			);
 			expect(result.stdout).toContain("    最后 50 行日志：");
 			expect(result.stdout).toContain("日志第 11 行");
@@ -244,7 +244,7 @@ describe("sfly run start / wait / cancel → 控制面", { timeout: 60_000 }, ()
 			expect(result.code, result.stderr).toBe(1);
 			// 并进第一行的那一行不再重复；没有并进的各行（堆栈）原样接在下面。
 			expect(result.stdout).toContain(
-				"    错误：node_error：AssertionFailed: 1 条断言中 1 条不通过：第 1 条：$ 应 eq true，实际是 false\n\n      Traceback (most recent call last):\n",
+				"    错误：node_error：⟦AssertionFailed: 1 条断言中 1 条不通过：第 1 条：$ 应 eq true，实际是 false⟧\n\n      ⟦Traceback (most recent call last):\n",
 			);
 			expect(result.stdout.match(/第 1 条/g)).toHaveLength(1);
 			const runId = await runOf(id);
@@ -263,7 +263,7 @@ describe("sfly run start / wait / cancel → 控制面", { timeout: 60_000 }, ()
 			const result = await waiting.exited;
 			expect(result.code, result.stderr).toBe(1);
 			expect(result.stdout).toContain(
-				"    错误：node_error：ValueError: 余额不足\n    出错位置：shop.orders.place 第 42 行\n\n      Traceback (most recent call last):\n",
+				"    错误：node_error：⟦ValueError: 余额不足⟧\n    出错位置：⟦shop.orders.place 第 42 行⟧\n\n      ⟦Traceback (most recent call last):\n",
 			);
 			expect(result.stdout.match(/出错位置/g)).toHaveLength(1);
 
@@ -286,7 +286,7 @@ describe("sfly run start / wait / cancel → 控制面", { timeout: 60_000 }, ()
 
 			const result = await waiting.exited;
 			expect(result.code, result.stderr).toBe(1);
-			expect(result.stdout).toContain("    错误：timeout：节点超过 30 秒没有结束");
+			expect(result.stdout).toContain("    错误：timeout：⟦节点超过 30 秒没有结束⟧");
 			expect(result.stdout).not.toContain("出错位置");
 
 			const json = await cli("run", "wait", await runOf(id), "--json");
@@ -321,7 +321,7 @@ describe("sfly run start / wait / cancel → 控制面", { timeout: 60_000 }, ()
 				"  main:a#3（stub/echo，第 3 次尝试）",
 			]);
 			for (const attempt of [1, 2, 3]) {
-				expect(out).toContain(`    错误：node_error：第 ${attempt} 次失败`);
+				expect(out).toContain(`    错误：node_error：⟦第 ${attempt} 次失败⟧`);
 				expect(result.stdout).toContain(`第 ${attempt} 次的日志`);
 			}
 			expect(result.stdout.indexOf("第 1 次失败")).toBeLessThan(
@@ -380,7 +380,7 @@ describe("sfly run start / wait / cancel → 控制面", { timeout: 60_000 }, ()
 			expect((await api.run(runId)).status).toBe("failed");
 			expect(result.code, result.stderr).toBe(1);
 			expect(result.stdout).toContain("  report:send（stub/echo，第 1 次尝试）");
-			expect(result.stdout).toContain("错误：node_error：子流程里失败");
+			expect(result.stdout).toContain("错误：node_error：⟦子流程里失败⟧");
 			expect(result.stderr).toContain("report:send 失败");
 			expect(result.stderr).toContain("main:a 成功");
 		});
