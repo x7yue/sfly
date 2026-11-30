@@ -65,15 +65,16 @@ def test_the_error_line_has_no_module_path_and_carries_the_second_line_after_a_c
     lines = render_summary(summary(ASSERTION)).split("\n")
 
     headline = "AssertionFailed: 1 条断言中 1 条不通过：第 1 条：$ 应 eq true，实际是 false"
-    at = lines.index(f"    错误：node_error：{headline}")
+    at = lines.index(f"    错误：node_error：⟦{headline}⟧")
     # 并进第一行的那一行不再重复；堆栈和末尾完整的异常行（带模块路径）照旧显示在下面。
+    # 失败原因、下面的各行各自在不可信内容的标记以内（#425）。
     assert lines[at + 1 : at + 5] == [
         "",
-        "      Traceback (most recent call last):",
+        "      ⟦Traceback (most recent call last):",
         '        File "assert_.py", line 40, in assert_',
         "      sfly_std.assert_.AssertionFailed: 1 条断言中 1 条不通过：",
     ]
-    assert lines[at + 5] == "      第 1 条：$ 应 eq true，实际是 false"
+    assert lines[at + 5] == "      第 1 条：$ 应 eq true，实际是 false⟧"
 
 
 def test_a_single_line_error_is_unchanged() -> None:
@@ -82,8 +83,8 @@ def test_a_single_line_error_is_unchanged() -> None:
     )
 
     assert (
-        "    错误：node_error：RuntimeError: 桩节点失败\n\n      Traceback (most recent call last):"
-        in text
+        "    错误：node_error：⟦RuntimeError: 桩节点失败⟧\n\n"
+        "      ⟦Traceback (most recent call last):" in text
     )
 
 
@@ -373,14 +374,14 @@ def test_the_text_gains_only_the_two_new_sections_after_the_failed_tasks() -> No
     assert with_sections[len(bare) :] == [
         "",
         "失败的动作（1 个，最近结束的在前）：",
-        "  main:a「下单」（第 1 次尝试）  扣库存（耗时 1.2s，2026-01-01T00:00:02.250Z 结束）",
-        "    订单=1002，数量=3",
-        "    原因：库存不足",
-        "      剩余 0",
+        "  main:a「下单」（第 1 次尝试）  ⟦扣库存⟧（耗时 1.2s，2026-01-01T00:00:02.250Z 结束）",
+        "    ⟦订单⟧=⟦1002⟧，⟦数量⟧=⟦3⟧",
+        "    原因：⟦库存不足",
+        "      剩余 0⟧",
         "",
         "有异常的关注项（1 个）：",
         "  2. 下单 TPS  a「下单」，最新值 1500000 req/s",
-        "     异常：来源节点失败（2026-01-01T00:00:03.000Z）：ValueError: 库存不足",
+        "     异常：来源节点失败（2026-01-01T00:00:03.000Z）：⟦ValueError: 库存不足⟧",
     ]
     assert bare[:7] == [
         "运行 run-1：失败",
@@ -389,7 +390,7 @@ def test_the_text_gains_only_the_two_new_sections_after_the_failed_tasks() -> No
         "",
         "失败的任务（1 个）：",
         "  main:a「下单」（shop/place_order，第 1 次尝试）",
-        "    错误：node_error：ValueError: 库存不足",
+        "    错误：node_error：⟦ValueError: 库存不足⟧",
     ]
 
 
@@ -399,7 +400,7 @@ def test_the_error_location_is_written_under_the_reason_when_there_is_one() -> N
     text = render_summary(summary_of(CLIENT, report(failed_tasks=[task])))
 
     assert (
-        "    错误：node_error：ValueError: 库存不足\n    出错位置：shop.orders.place 第 42 行\n"
+        "    错误：node_error：⟦ValueError: 库存不足⟧\n    出错位置：⟦shop.orders.place 第 42 行⟧\n"
         in text
     )
     # `--json` 里 `error.location` 总是在：有位置是字符串，没有是 null（和运行视图的 error 一样）。
@@ -493,11 +494,11 @@ def test_a_failed_action_is_written_with_the_chain_so_the_node_can_be_passed_to_
     ]
     # `链:节点` 和 `--node` 要的写法一样：sfly run actions <运行> --node main:a
     assert (
-        "  main:a「下单」（第 1 次尝试）  扣库存（耗时 1.2s，2026-01-01T00:00:02.250Z 结束）"
+        "  main:a「下单」（第 1 次尝试）  ⟦扣库存⟧（耗时 1.2s，2026-01-01T00:00:02.250Z 结束）"
         in lines
     )
     assert (
-        "  回放:probe（第 1 次尝试）  扣库存（耗时 1.2s，2026-01-01T00:00:02.250Z 结束）" in lines
+        "  回放:probe（第 1 次尝试）  ⟦扣库存⟧（耗时 1.2s，2026-01-01T00:00:02.250Z 结束）" in lines
     )
 
 
@@ -600,9 +601,9 @@ def test_the_place_the_node_failed_follows_the_reason_line_before_the_traceback(
     )
 
     assert (
-        "    错误：node_error：RuntimeError: 桩节点失败\n"
-        "    出错位置：demo.work 第 12 行\n"
-        "\n      Traceback (most recent call last):"
+        "    错误：node_error：⟦RuntimeError: 桩节点失败⟧\n"
+        "    出错位置：⟦demo.work 第 12 行⟧\n"
+        "\n      ⟦Traceback (most recent call last):"
     ) in text
 
 

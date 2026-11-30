@@ -77,7 +77,10 @@ def test_the_place_goes_after_the_reason_lines_and_before_the_traceback() -> Non
 
 
 def test_a_message_without_a_traceback_gets_the_place_at_the_end() -> None:
-    assert error_text(["boom"], "demo.work 第 3 行", indent="") == "⟦boom⟧\n出错位置：⟦demo.work 第 3 行⟧"
+    assert (
+        error_text(["boom"], "demo.work 第 3 行", indent="")
+        == "⟦boom⟧\n出错位置：⟦demo.work 第 3 行⟧"
+    )
     assert error_text([], "demo.work 第 3 行", indent="") == "出错位置：⟦demo.work 第 3 行⟧"
 
 
