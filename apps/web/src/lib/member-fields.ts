@@ -39,6 +39,8 @@ export const MEMBER_FIELD = {
 
 export type MemberField = keyof typeof MEMBER_FIELD;
 
+// 标识既是显示的文字又是回调的参数（节点 ID：「前往」「定位」）时，显示用 `MemberText`/`member` 转写，回调用原值，两处不共用一个变量。
+
 /** 纯文字出口（`title`、`aria-label`、读屏播报、下拉选项）里成员写的一个字段：按字段表的模式写出看不见的字符。 */
 export const memberPlain = (field: MemberField, text: string): string =>
 	untrustedPlain(text, MEMBER_FIELD[field]);

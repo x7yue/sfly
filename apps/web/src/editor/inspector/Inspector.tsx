@@ -31,7 +31,7 @@ import {
 	soleNode,
 } from "#/components/canvas/selection";
 import { StatusPill } from "#/components/status";
-import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { FocusListPage } from "#/focus/FocusList";
 import { isSavedNodeType } from "#/focus/saved-node";
 import { useFocusItems } from "#/focus/use-focus-items";
@@ -293,7 +293,9 @@ function NodeInspector({
 				title={<UntrustedText text={nodeCardText(node, info).title} />}
 				row={
 					<>
-						<span className="font-mono text-fg-2">{id}</span>
+						<span className="font-mono text-fg-2">
+							<MemberText field="node.id" text={id} />
+						</span>
 						<span className="flex min-w-0">
 							<span className="truncate">
 								· {meta.label}
@@ -503,7 +505,9 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 			</div>
 			<dl className="m-0 grid grid-cols-[88px_1fr] gap-x-3 gap-y-1.75 text-sm">
 				<dt className="text-fg-3">节点 ID</dt>
-				<dd className="m-0 min-w-0 truncate font-mono">{id}</dd>
+				<dd className="m-0 min-w-0 truncate font-mono">
+					<MemberText field="node.id" text={id} />
+				</dd>
 				{node.kind === "package" && (
 					<>
 						<dt className="text-fg-3">节点类型</dt>

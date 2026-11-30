@@ -145,9 +145,6 @@ export function formatProgress(current: number, total: number | null, separator 
 export const formatInteger = (n: number): string => Math.round(n).toLocaleString("en-US");
 
 /** 一个值在界面上怎么写：字符串原样，其余按 JSON（预设参数的值、保存的值）。 */
-export const valueText = (value: unknown): string =>
-	typeof value === "string" ? value : JSON.stringify(value);
-
 /** 错误写成一句话，放进弹窗里的 `FormAlert`。 */
 export const errorText = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error);

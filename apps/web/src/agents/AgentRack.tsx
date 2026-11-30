@@ -24,7 +24,8 @@ import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { attemptLabel, queuedLabel, slotUsageLabel, TERM } from "#/lib/copy";
 import { formatClockOffset, formatDateTime, formatFullDateTime, shortId } from "#/lib/format";
 import { member } from "#/lib/member-fields";
-import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
+import { packageVersionParts } from "#/lib/run-names";
+import { fixed, partsText, type TextPart, untrusted } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
 import { Truncate } from "@/components/ui/truncate";
 
@@ -53,9 +54,10 @@ export function AgentRack({
 	// 接不了新任务的 Agent 槽位不算空闲：不画空闲矮条、不写占用数；没有任务还占着槽位时槽位一栏整个不画。
 	const showSlots = accepts || used > 0;
 	const hasBody = showSlots || queued > 0;
+	// 已安装、开发版本的节点包：包名和版本各自是一段（`packageVersionParts`）。
 	const packages = [
-		...agent.installed_packages.map((p) => `${p.name}@${p.version}`),
-		...agent.dev_packages.map((p) => `${p.name}@dev`),
+		...agent.installed_packages.map((p) => packageVersionParts(p.name, p.version)),
+		...agent.dev_packages.map((p) => [member("package.name", p.name), fixed`@dev`]),
 	];
 	return (
 		<Panel
@@ -117,11 +119,17 @@ export function AgentRack({
 			>
 				<dt className="text-fg-3">{TERM.nodePackage}</dt>
 				<dd className="m-0 text-fg-2">
-					<IdentifierList items={packages} />
+					<PartsList items={packages} />
 				</dd>
 				<dt className="text-fg-3">能力</dt>
 				<dd className="m-0 text-fg-2">
-					<IdentifierList items={agent.capabilities.map((c) => `${c.name} v${c.version}`)} />
+					<PartsList
+						items={agent.capabilities.map((c) => [
+							untrusted(c.name),
+							fixed` v`,
+							untrusted(String(c.version)),
+						])}
+					/>
 				</dd>
 			</dl>
 		</Panel>
@@ -290,14 +298,14 @@ function QueuedTasks({ tasks }: { tasks: QueuedTaskView[] }) {
 	);
 }
 
-/** 每项 `nowrap`：浏览器会在连字符处折行，`sfly-stub@0.1.0` 会被拆成两行。 */
-function IdentifierList({ items }: { items: readonly string[] }) {
+/** 每项 `nowrap`（浏览器会在连字符处折行，`sfly-stub@0.1.0` 会被拆成两行）；每项是分段的文字（包名@版本、能力 v版本）。 */
+function PartsList({ items }: { items: readonly TextPart[][] }) {
 	if (items.length === 0) return <span className="text-fg-3">无</span>;
 	return (
 		<span className="font-mono">
 			{items.map((item, i) => (
-				<span key={item} className="whitespace-nowrap">
-					<UntrustedText text={item} />
+				<span key={partsText(item)} className="whitespace-nowrap">
+					<UntrustedParts parts={item} />
 					{i < items.length - 1 && "、"}
 				</span>
 			))}
@@ -312,8 +320,5 @@ function endpointLabel({ address, port }: AgentView["endpoint"]): string {
 }
 
 /** 正在装、装失败的节点包：「包名@版本」，包名、版本各自是一段（Agent 报的）。 */
-const installParts = (install: { package: string; version: string }): TextPart[] => [
-	member("package.name", install.package),
-	fixed`@`,
-	untrusted(install.version),
-];
+const installParts = (install: { package: string; version: string }): TextPart[] =>
+	packageVersionParts(install.package, install.version);

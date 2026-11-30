@@ -6,9 +6,9 @@ import {
 	type PresetView,
 	SecretName,
 } from "@sfly/schema";
-import { valueText } from "#/lib/format";
 import { member } from "#/lib/member-fields";
-import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
+import { copyTable, own, setOwn, table, withOwn } from "#/lib/own";
+import { fixed, type TextPart, untrusted, valueParts } from "#/lib/untrusted-text";
 import {
 	defaultFieldValue,
 	type FieldValue,
@@ -35,7 +35,13 @@ export interface PresetDraft {
 	refs: Record<string, string>;
 }
 
-export const emptyDraft = (): PresetDraft => ({ name: "", description: "", values: {}, refs: {} });
+/** 草稿的值和引用按参数名存：没有原型的表，读写都按自有键（`lib/own`）。 */
+export const emptyDraft = (): PresetDraft => ({
+	name: "",
+	description: "",
+	values: table(),
+	refs: table(),
+});
 
 /** 这个参数勾选为预设参数了（固定值或引用密钥）。 */
 export const isChecked = (draft: PresetDraft, p: ParamDeclView): boolean =>
@@ -50,9 +56,7 @@ export const isRef = (draft: PresetDraft, p: ParamDeclView): boolean =>
  * 各自是一段（#714）；只能放纯文字的地方（只读的输入框）用 `untrustedPartsPlain`。
  */
 export const presetParamParts = (p: PresetView["params"][number]): TextPart[] =>
-	"secret_ref" in p
-		? [fixed`密钥 `, member("secret.name", p.secret_ref)]
-		: [member("param.value", valueText(p.value))];
+	"secret_ref" in p ? [fixed`密钥 `, member("secret.name", p.secret_ref)] : valueParts(p.value);
 
 /**
  * 运行抽屉里预设锁定的参数（只看不改）的声明：预设视图里标成 secret 的参数（引用，或参数现在是 secret 而存的是普通值，ADR 0033）
@@ -74,9 +78,9 @@ export function draftFromPreset(preset: PresetView, decls: ParamDeclView[]): Pre
 	for (const p of decls) {
 		const fixed = preset.params.find((q) => q.name === p.name);
 		if (!fixed) continue;
-		if ("secret_ref" in fixed) draft.refs[p.name] = fixed.secret_ref;
-		else if (fixed.secret || p.secret) draft.refs[p.name] = "";
-		else draft.values[p.name] = fieldValue(p, fixed.value);
+		if ("secret_ref" in fixed) setOwn(draft.refs, p.name, fixed.secret_ref);
+		else if (fixed.secret || p.secret) setOwn(draft.refs, p.name, "");
+		else setOwn(draft.values, p.name, fieldValue(p, fixed.value));
 	}
 	return draft;
 }
@@ -87,11 +91,11 @@ export function draftFromPreset(preset: PresetView, decls: ParamDeclView[]): Pre
  * 这一行改成填项目密钥的名字（留空，不填保存不了）。名称和说明由用户来写。
  */
 export function draftFromFormValues(decls: ParamDeclView[], values: FormValues): PresetDraft {
-	const filled = decls.filter((p) => toParamValue(p, values[p.name]) !== undefined);
+	const filled = decls.filter((p) => toParamValue(p, own(values, p.name)) !== undefined);
 	const draft = emptyDraft();
 	for (const p of filled) {
-		if (p.secret) draft.refs[p.name] = "";
-		else draft.values[p.name] = values[p.name] ?? fieldValue(p, undefined);
+		if (p.secret) setOwn(draft.refs, p.name, "");
+		else setOwn(draft.values, p.name, own(values, p.name) ?? fieldValue(p, undefined));
 	}
 	return draft;
 }
@@ -107,12 +111,12 @@ export const blankFieldValue = (p: ParamDeclView): FieldValue =>
  * 勾选或取消一个参数：勾选时普通参数先填上它的默认值；声明为 secret 的参数只能引用项目密钥，勾选后等着填密钥名。
  */
 export function toggleParam(draft: PresetDraft, p: ParamDeclView, checked: boolean): PresetDraft {
-	const { [p.name]: _v, ...values } = draft.values;
-	const { [p.name]: _r, ...refs } = draft.refs;
+	const values = copyTable(draft.values, p.name);
+	const refs = copyTable(draft.refs, p.name);
 	if (!checked) return { ...draft, values, refs };
 	return p.secret
-		? { ...draft, values, refs: { ...refs, [p.name]: "" } }
-		: { ...draft, values: { ...values, [p.name]: defaultFieldValue(p) }, refs };
+		? { ...draft, values, refs: withOwn(refs, p.name, "") }
+		: { ...draft, values: withOwn(values, p.name, defaultFieldValue(p)), refs };
 }
 
 /**
@@ -120,11 +124,11 @@ export function toggleParam(draft: PresetDraft, p: ParamDeclView, checked: boole
  * 声明为 secret 的参数没有这个开关（总是引用）。
  */
 export function setRefMode(draft: PresetDraft, p: ParamDeclView, on: boolean): PresetDraft {
-	const { [p.name]: _v, ...values } = draft.values;
-	const { [p.name]: _r, ...refs } = draft.refs;
+	const values = copyTable(draft.values, p.name);
+	const refs = copyTable(draft.refs, p.name);
 	return on
-		? { ...draft, values, refs: { ...refs, [p.name]: "" } }
-		: { ...draft, values: { ...values, [p.name]: defaultFieldValue(p) }, refs };
+		? { ...draft, values, refs: withOwn(refs, p.name, "") }
+		: { ...draft, values: withOwn(values, p.name, defaultFieldValue(p)), refs };
 }
 
 /** 校验错误：名称、说明、一个参数都没勾选，以及勾选的参数各自的错误（参数名 → 错误信息）。 */
@@ -143,7 +147,7 @@ export const hasErrors = (errors: DraftErrors) =>
 
 /** 校验表单内容：勾选的参数必须填值（字符串不能为空），数字与 JSON 要格式正确；引用项目密钥的参数要填合格的密钥名。 */
 export function draftErrors(draft: PresetDraft, decls: ParamDeclView[]): DraftErrors {
-	const errors: DraftErrors = { values: {} };
+	const errors: DraftErrors = { values: table() };
 	const name = PresetName.safeParse(draft.name);
 	if (!name.success) errors.name = name.error.issues[0]?.message;
 	const description = PresetDescription.safeParse(draft.description);
@@ -152,9 +156,9 @@ export function draftErrors(draft: PresetDraft, decls: ParamDeclView[]): DraftEr
 	if (checked.length === 0) errors.params = "至少勾选一个参数";
 	for (const p of checked) {
 		const message = isRef(draft, p)
-			? refError(draft.refs[p.name] ?? "")
-			: fieldSchema(p, true).safeParse(draft.values[p.name]).error?.issues[0]?.message;
-		if (message) errors.values[p.name] = message;
+			? refError(own(draft.refs, p.name) ?? "")
+			: fieldSchema(p, true).safeParse(own(draft.values, p.name)).error?.issues[0]?.message;
+		if (message) setOwn(errors.values, p.name, message);
 	}
 	return errors;
 }
@@ -177,8 +181,8 @@ export function toPresetBody(
 			.filter((p) => isChecked(draft, p))
 			.map((p) =>
 				isRef(draft, p)
-					? { name: p.name, secret_ref: (draft.refs[p.name] ?? "").trim() }
-					: { name: p.name, value: toParamValue(p, draft.values[p.name]) },
+					? { name: p.name, secret_ref: (own(draft.refs, p.name) ?? "").trim() }
+					: { name: p.name, value: toParamValue(p, own(draft.values, p.name)) },
 			),
 	};
 }
@@ -192,15 +196,16 @@ export function paramIssues(
 	params: readonly PresetParamInput[],
 ): Record<string, TextPart[]> {
 	// 控制面写的原因（里面可能拼着参数名）：整句是别人写的一段。
-	const result: Record<string, TextPart[]> = {};
+	// 按参数名存（没有原型的表，`constructor` 这样的参数名也是普通的键）。
+	const result = table<TextPart[]>();
 	if (!Array.isArray(details)) return result;
 	for (const issue of details as Array<{ path?: unknown; message?: unknown }>) {
 		const path = issue.path;
 		if (!Array.isArray(path) || path[0] !== "body" || path[1] !== "params") continue;
 		const index = path[2];
 		const name = typeof index === "number" ? params[index]?.name : undefined;
-		if (name !== undefined && typeof issue.message === "string")
-			result[name] ??= [untrusted(issue.message)];
+		if (name !== undefined && typeof issue.message === "string" && own(result, name) === undefined)
+			setOwn(result, name, [untrusted(issue.message)]);
 	}
 	return result;
 }

@@ -465,6 +465,11 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 	{
 		area: "成员写的名称和正文（#714 第 2 部分，运行）：运行抽屉（含预设管理对话框和触发前检查）、运行监控、运行记录、控制台首页、Agent 页的任务格、关注项里的场景名和说明、节点的显示名称和节点 ID、子流程的名称、运行预设的名称和说明、参数名和说明、预设参数的值、关注项的名称、包名和节点类型、编辑人。一句话里的名字用 TextPart 分段（UntrustedParts、Truncate parts、untrustedPartsPlain），单个字段按字段表（MemberText、memberPlain）",
 		files: {
+			"editor/inspector/ParamsEditor.tsx": {
+				wrapped: ['pending?.name ?? ""', 'pending?.name ?? ""'],
+			},
+			"editor/annotation-menu.tsx": { wrapped: ["annotation.id"] },
+			"editor/inspector/node-forms.tsx": { wrapped: ["subflow.id", "subflow.id"] },
 			"agents/AgentRack.tsx": {
 				wrapped: [
 					'[ member("scenario.name", task.orchestration_name), fixed` · `, ...taskChainLabel(task), fixed` · `, untrusted(attemptLabel(task.attempt)), ]',
@@ -509,6 +514,8 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"editor/inspector/Inspector.tsx": {
 				wrapped: [
 					'nameWithIdParts( { field: "annotation.id", text: annotationId }, { field: "annotation.title", text: annotation?.title }, )',
+					"id",
+					"id",
 				],
 			},
 			"editor/run-state/NodeCharts.tsx": { wrapped: ["chartMissingParts(row.title)"] },
@@ -684,7 +691,9 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 					"[ ...nodeNameParts(node), fixed` `, untrusted(PROGRESS_LABEL), ]",
 				],
 			},
-			"run-drawer/TriggerForm.tsx": { wrapped: ["rerunNotice", "presetParamParts(q)"] },
+			"run-drawer/TriggerForm.tsx": {
+				wrapped: ["rerunNotice", "presetParamParts(q)", "p.node_id"],
+			},
 			"run-records/RunCard.tsx": {
 				wrapped: [
 					"joinParts(failedSubflows.map(listChainLabel), fixed`、`)",
@@ -695,6 +704,45 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 		},
 	},
 ];
+
+/**
+ * 裸写进 JSX 也没关系的字段（不是成员或别人写的，或者不在 #714 这一部分的范围里、已有 issue）：`文件: 表达式` → 为什么。
+ */
+const BARE_ALLOWED = new Map<string, string>([
+	["run-drawer/RunSummary.tsx: label.id", "链实例的短 ID，平台生成"],
+	["monitor/Timeline.tsx: label.id", "链实例的短 ID，平台生成"],
+	["versions/ConflictDialog.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
+	["versions/DraftBanner.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
+	["docs/DocsPage.tsx: p.title", "随控制面发布的用户文档的标题"],
+	["dashboard/GettingStarted.tsx: step.title", "控制台自己的上手步骤"],
+	["feishu-bots/dialogs.tsx: bot.name", "飞书机器人的名称：#714 第 3 部分"],
+	["feishu-bots/dialogs.tsx: reference.node_id", "飞书机器人被引用的节点：#714 第 3 部分"],
+	["feishu-bots/dialogs.tsx: s.name", "飞书机器人：#714 第 3 部分"],
+	["routes/_shell/feishu-bots.tsx: bot.name", "飞书机器人的名称：#714 第 3 部分"],
+	["editor/inspector/FeishuBotSelect.tsx: b.name", "飞书机器人的名称：#714 第 3 部分"],
+	["secrets/dialogs.tsx: secret.name", "密钥的名称：#714 第 3 部分"],
+	["routes/_shell/projects/$project/secrets.tsx: secret.name", "密钥的名称：#714 第 3 部分"],
+	[
+		"routes/_shell/projects/$project/secrets.tsx: secret.updated_by",
+		"密钥的编辑人：#714 第 3 部分",
+	],
+	["tokens/TokensPanel.tsx: token.name", "令牌的名称是本人起的，只给本人看"],
+	["tokens/dialogs.tsx: issued.name", "令牌的名称是本人起的，只给本人看"],
+	["tokens/dialogs.tsx: token.name", "令牌的名称是本人起的，只给本人看"],
+	["components/account/AccountMenu.tsx: user.display_name", "当前登录的本人的显示名称"],
+	["components/via-tag.tsx: session.title", "助手页的会话标题：#699 的范围"],
+	["sessions/SessionList.tsx: session.title", "助手页的会话标题：#699 的范围"],
+	["sessions/ResultsPanel.tsx: scenario.name", "助手页的会话结果：#699 的范围"],
+	["sessions/RecordRow.tsx: item.name", "助手页的会话记录：#699 的范围"],
+	["editor/EditingSessionsBanner.tsx: session.title", "编辑会话的标题：#699 的范围"],
+	["actions/ActionTable.tsx: item.note", "动作表的说明是控制台自己写的"],
+	["editor/run-state/NodeCharts.tsx: row.title", "ChartTitle 里面经 UntrustedText"],
+	[
+		"scenarios/ScenarioList.tsx: s.name",
+		"Truncate untrusted 的内容（标签里带 render，扫描认不出）",
+	],
+	["editor/run-state/NodeCharts.tsx: chart.title", "ChartTitle 里面经 UntrustedText"],
+]);
 
 const SRC = join(import.meta.dirname, "..");
 // 这几个文件本身是这套办法的实现，不在清单里。
@@ -852,6 +900,36 @@ describe("别人写的文字经 UntrustedText 显示：清单", () => {
 					),
 			);
 		expect(offenders, "页面上显示的错误信息请用 <ErrorMessage error={…} />").toEqual([]);
+	});
+
+	it("字段表里的成员字段没有直接写进 JSX（该包没包的那一头，#714）", () => {
+		// `{x.name}`、`{x.node_id}` 这样把成员（或别人）写的字段裸写成 JSX 的子节点：组件不会处理它。字段表（lib/member-fields）里的
+		// 字段要经 `MemberText`、`member(…)` 或 `Truncate untrusted` 显示。根是全大写的常量（`TERM.title`）、`Truncate untrusted` 的
+		// 内容不算；剩下的每一处要么改掉，要么在豁免表里写明为什么不是成员写的。
+		const bare =
+			/(^|[^=\w$])\{\s*([a-zA-Z_][\w?.]*\.(?:name|display_name|description|note|title|node_id|id|orchestration_name|updated_by|version|chain_name|subflow_name))\s*\}/g;
+		const found = sourceFiles(SRC)
+			.filter((path) => path.endsWith(".tsx"))
+			.map((path) => relative(SRC, path))
+			.filter((file) => !IMPLEMENTATION.has(file))
+			.flatMap((file) => {
+				const source = readFileSync(join(SRC, file), "utf8");
+				return [...source.matchAll(bare)].flatMap((m) => {
+					const expression = m[2] as string;
+					if (/^[A-Z][A-Z_]*\./.test(expression)) return [];
+					const before = source.slice(0, m.index + (m[1] as string).length);
+					const tag = before.slice(before.lastIndexOf("<"));
+					if (/^<Truncate\b[^>]*\buntrusted\b[^>]*>\s*$/s.test(tag)) return [];
+					// 注释里的例子不算。
+					const line = before.slice(before.lastIndexOf("\n") + 1);
+					if (/^\s*(?:\*|\/\/)/.test(line)) return [];
+					return [`${file}: ${expression}`];
+				});
+			});
+		expect(
+			found.filter((site) => !BARE_ALLOWED.has(site)),
+			"这些成员字段直接写进了 JSX：改用 MemberText / member(…) / Truncate untrusted，或者在 BARE_ALLOWED 里写明为什么不是成员写的",
+		).toEqual([]);
 	});
 
 	it("清单里的文件都存在", () => {

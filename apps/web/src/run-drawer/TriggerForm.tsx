@@ -1,6 +1,7 @@
 import {
 	domainKey,
 	orchestrationsApi,
+	type ParamDeclView,
 	type PreflightProblem,
 	type PresetView,
 	type RunView,
@@ -17,11 +18,12 @@ import { Banner } from "#/components/feedback/banner";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { ErrorState } from "#/components/feedback/states";
 import { StatusPill } from "#/components/status";
-import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { ApiError, apiQuery, callApi } from "#/lib/api";
 import { shortId } from "#/lib/format";
 import { useIdentity } from "#/lib/identity";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { own } from "#/lib/own";
 import { PROJECT } from "#/lib/project";
 import { partsText, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { writeRunView } from "#/monitor/live-run";
@@ -211,8 +213,8 @@ function ParamsForm({
 		const next = usablePreset(preflight.presets, id);
 		const values = switchPreset(decls, form.state.values, locked, lockedParams(next));
 		for (const p of decls) {
-			const value = values[p.name];
-			if (value !== undefined && value !== form.state.values[p.name]) {
+			const value = own(values, p.name);
+			if (value !== undefined && value !== own(form.state.values, p.name)) {
 				form.setFieldValue(p.name, value);
 			}
 		}
@@ -267,7 +269,7 @@ function ParamsForm({
 							key={p.name}
 							param={p}
 							value={lockedValue(p, fixedValue(locked.get(p.name)))}
-							refText={fixedRefText(locked.get(p.name))}
+							refText={fixedRefText(locked.get(p.name), p)}
 							lockedBy={preset.name}
 						/>
 					) : (
@@ -314,9 +316,20 @@ function ParamsForm({
 const fixedValue = (q: PresetView["params"][number] | undefined): unknown =>
 	q && "value" in q ? q.value : undefined;
 
-/** 预设固定的是引用时的只读文字「密钥 名字」；固定的是值时没有。 */
-const fixedRefText = (q: PresetView["params"][number] | undefined): string | undefined =>
-	q && "secret_ref" in q ? untrustedPartsPlain(presetParamParts(q)) : undefined;
+/**
+ * 预设固定的值的只读文字（只能放纯文字的输入框）：引用写「密钥 名字」，字符串和 JSON 的值经 `valueParts`（别人写的值只有这一个入口），
+ * 看不见的字符写出来；数字和开关照常用自己的控件（没有可以藏东西的地方）。可编辑的值和触发的数据不经这里。
+ */
+const fixedRefText = (
+	q: PresetView["params"][number] | undefined,
+	p: ParamDeclView,
+): string | undefined => {
+	if (!q) return undefined;
+	if ("secret_ref" in q) return untrustedPartsPlain(presetParamParts(q));
+	return p.type === "string" || p.type === "json"
+		? untrustedPartsPlain(presetParamParts(q))
+		: undefined;
+};
 
 const MASKED_RERUN_HELP = "上一次的值里含有 secret 值，读不回来，请重新填写";
 
@@ -416,7 +429,11 @@ function ProblemList({
 							className="flex-none text-xs"
 							onClick={() => onLocate(p.node_id as string)}
 						>
-							前往 <span className="font-mono">{p.node_id}</span>
+							{/* 显示用转写后的节点 ID，定位用原值（onLocate 的参数）。 */}
+							前往{" "}
+							<span className="font-mono">
+								<MemberText field="node.id" text={p.node_id} />
+							</span>
 						</Button>
 					)}
 				</li>

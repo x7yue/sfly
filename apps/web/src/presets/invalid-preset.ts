@@ -1,6 +1,7 @@
 import type { ParamDeclView, PresetProblemView, PresetView } from "@sfly/schema";
 import { PRESET_INVALID_LABEL } from "#/lib/copy";
 import { member } from "#/lib/member-fields";
+import { copyTable, setOwn, tableFrom } from "#/lib/own";
 import { fixed, joinParts, type TextPart, untrusted } from "#/lib/untrusted-text";
 import { draftFromPreset, type PresetDraft, presetParamParts } from "./preset-form";
 import { usablePreset } from "./preset-selection";
@@ -95,7 +96,7 @@ export function repairOf(preset: PresetView, decls: ParamDeclView[]): Repair {
 	return {
 		gone: gone.map((p) => ({ name: p.name, text: presetParamParts(p) })),
 		kept: gone.map((p) => p.name),
-		refill: Object.fromEntries([...mismatchRefill, ...secretRefill]),
+		refill: tableFrom([...mismatchRefill, ...secretRefill]),
 	};
 }
 
@@ -109,7 +110,7 @@ export function repairDraft(preset: PresetView, decls: ParamDeclView[]): PresetD
 	const mismatched = reasonOf(preset, "type_mismatch");
 	for (const p of decls) {
 		if (mismatched.has(p.name) && p.type !== "boolean" && Object.hasOwn(draft.values, p.name))
-			draft.values[p.name] = "";
+			setOwn(draft.values, p.name, "");
 	}
 	return draft;
 }
@@ -122,8 +123,7 @@ export function keepGone(repair: Repair, name: string, keep: boolean): Repair {
 
 /** 一个预设参数重新填写了（或取消、重新勾选了），不再要求重新填写。 */
 export function refilled(repair: Repair, name: string): Repair {
-	const { [name]: _, ...rest } = repair.refill;
-	return { ...repair, refill: rest };
+	return { ...repair, refill: copyTable(repair.refill, name) };
 }
 
 /** 现在还没修好的地方：没取消勾选的已不存在的参数，以及仍然勾选着、还没重新填写的参数（参数名 → 提示）。 */
@@ -141,7 +141,7 @@ export function repairErrors(
 				fixed` 已不在入口参数里，取消勾选之后才能保存`,
 			],
 		}),
-		values: Object.fromEntries(
+		values: tableFrom(
 			Object.entries(repair.refill).filter(
 				([name]) => Object.hasOwn(draft.values, name) || Object.hasOwn(draft.refs, name),
 			),

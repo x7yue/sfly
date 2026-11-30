@@ -9,6 +9,7 @@ import { apiQuery, callApi } from "#/lib/api";
 import { MESSAGE, PRESET_INVALID_LABEL, TERM } from "#/lib/copy";
 import { errorText, formatDateTime } from "#/lib/format";
 import { member } from "#/lib/member-fields";
+import { copyTable, own, table, withOwn } from "#/lib/own";
 import { fixed, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { ParamField } from "#/run-drawer/ParamField";
 import { Badge } from "@/components/ui/badge";
@@ -340,7 +341,7 @@ function PresetList({
  * 新建或编辑预设的表单：名称、说明，最新版本的每个入口参数一行，勾选「预设」的参数要填上固定的值。
  * 给了 `preset` 是编辑：带着它现在的内容，保存时预设参数的完整清单就是勾选的参数。
  */
-function PresetForm({
+export function PresetForm({
 	orchestrationId,
 	decls,
 	preset,
@@ -395,7 +396,7 @@ function PresetForm({
 		},
 	});
 	// 控制面拒绝保存时指到某个预设参数的原因（例如引用的密钥不存在）：写在那一行；改过那一行之后去掉。
-	const [serverIssues, setServerIssues] = useState<Record<string, TextPart[]>>({});
+	const [serverIssues, setServerIssues] = useState<Record<string, TextPart[]>>(table);
 	// 原因都指到了具体的参数：写在那几行，不再重复写在底部的提示里（改过那一行、原因去掉之后也不再冒出来）。
 	const [rowIssue, setRowIssue] = useState(false);
 	// 第一次提交之前不显示错误；之后随输入更新。
@@ -416,7 +417,7 @@ function PresetForm({
 					);
 					return;
 				}
-				setServerIssues({});
+				setServerIssues(table());
 				setRowIssue(false);
 				save.mutate(draft);
 			}}
@@ -475,18 +476,23 @@ function PresetForm({
 						const ref = isRef(draft, p);
 						const edited = () => {
 							setRepair(refilled(repair, p.name));
-							setServerIssues(({ [p.name]: _, ...rest }) => rest);
+							setServerIssues((issues) => copyTable(issues, p.name));
 						};
 						return (
 							<ParamField
 								key={p.name}
 								param={p}
 								help={ref ? SECRET_NAME_HELP[canListSecrets ? "manage" : "other"] : undefined}
-								value={draft.values[p.name] ?? blankFieldValue(p)}
-								error={unrepaired.values[p.name] ?? errors.values[p.name] ?? serverIssues[p.name]}
+								value={own(draft.values, p.name) ?? blankFieldValue(p)}
+								// 错误表按参数名存：只认自有键（参数名可以是 constructor、toString、__proto__）。
+								error={
+									own(unrepaired.values, p.name) ??
+									own(errors.values, p.name) ??
+									own(serverIssues, p.name)
+								}
 								disabled={!checked}
 								onChange={(value) => {
-									setDraft({ ...draft, values: { ...draft.values, [p.name]: value } });
+									setDraft({ ...draft, values: withOwn(draft.values, p.name, value) });
 									edited();
 								}}
 								refControl={
@@ -494,10 +500,10 @@ function PresetForm({
 										? (aria) => (
 												<SecretNameInput
 													aria={{ ...aria, disabled: !checked }}
-													value={draft.refs[p.name] ?? ""}
+													value={own(draft.refs, p.name) ?? ""}
 													canList={canListSecrets}
 													onChange={(name) => {
-														setDraft({ ...draft, refs: { ...draft.refs, [p.name]: name } });
+														setDraft({ ...draft, refs: withOwn(draft.refs, p.name, name) });
 														edited();
 													}}
 												/>

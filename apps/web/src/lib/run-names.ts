@@ -40,6 +40,13 @@ export const packageNodeParts = (pkg: string, node: string, version?: string): T
 	...(version === undefined ? [] : [fixed`@`, untrusted(version)]),
 ];
 
+/** 节点包和版本：「包名@版本」，包名、版本各自是一段（版本是 Agent 报的或成员锁定的，跟在 `@` 后面也在自己的边界上处理）。 */
+export const packageVersionParts = (pkg: string, version: string): TextPart[] => [
+	member("package.name", pkg),
+	fixed`@`,
+	untrusted(version),
+];
+
 /** 子流程的名称（`subflowLabel` 的分段写法）：填了空名称时是「未命名子流程」。 */
 export const subflowNameParts = (name: string): TextPart[] =>
 	name === "" ? [fixed`未命名子流程`] : [member("subflow.name", name)];

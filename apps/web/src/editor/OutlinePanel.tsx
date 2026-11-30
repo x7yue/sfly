@@ -202,6 +202,7 @@ function NodeList({
 							</Truncate>
 							{n.title !== n.id && (
 								<Truncate
+									untrusted
 									keepEnd={idParts(n.id).tail.length}
 									className="max-w-[40%] flex-none font-mono text-xs text-fg-3"
 								>
