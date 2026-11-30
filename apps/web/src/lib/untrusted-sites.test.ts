@@ -528,8 +528,6 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 					"edit.updated_by",
 					'"focus_item.title", focusName(item)',
 					'"focus_item.title", focusName(item)',
-					'"focus_item.title", focusName(item)',
-					'"focus_item.title", removed.name',
 					"nodeNameParts(node)",
 				],
 			},
@@ -539,6 +537,8 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"focus/FocusRows.tsx": { wrapped: ["parts", "parts"] },
 			"focus/focus-format.ts": {
 				wrapped: [
+					'[fixed`已移除「`, member("focus_item.title", name), fixed`」，可以撤销`]',
+					'[fixed`已恢复「`, member("focus_item.title", name), fixed`」`]',
 					"[ fixed`来自 `, ...sourceNodeName(item), fixed`（`, untrusted(status), fixed`）`, ]",
 				],
 			},
