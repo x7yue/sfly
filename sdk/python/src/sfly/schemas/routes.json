@@ -24288,6 +24288,7 @@
           "params": "id"
         }
       },
+      "approvable": "cancel_run",
       "params": {
         "type": "object",
         "properties": {
