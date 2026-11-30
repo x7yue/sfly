@@ -1,9 +1,10 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { cn } from "cn";
 import { CopyIcon, RotateCwIcon } from "lucide-react";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { ApiError } from "#/lib/api";
 import { ACTION, MESSAGE } from "#/lib/copy";
+import { type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
@@ -28,7 +29,8 @@ export function EmptyState({
 	className,
 }: {
 	icon?: React.ReactNode;
-	title: string;
+	/** 标题；拼着别人写的文字时传各段（地址里的项目标识，#714）。 */
+	title: string | readonly TextPart[];
 	description?: React.ReactNode;
 	/** 下一步操作：按钮、命令示例等。 */
 	children?: React.ReactNode;
@@ -36,7 +38,7 @@ export function EmptyState({
 }) {
 	return (
 		<section
-			aria-label={title}
+			aria-label={typeof title === "string" ? title : untrustedPartsPlain(title)}
 			className={cn("px-5 py-14 text-center text-fg-2 [&_svg]:size-4", className)}
 		>
 			{icon && (
@@ -44,7 +46,9 @@ export function EmptyState({
 					{icon}
 				</div>
 			)}
-			<h3 className="m-0 mb-1.5 text-base font-semibold text-fg-1">{title}</h3>
+			<h3 className="m-0 mb-1.5 text-base font-semibold text-fg-1">
+				{typeof title === "string" ? title : <UntrustedParts parts={title} />}
+			</h3>
 			{description && (
 				<p className="mx-auto mt-0 mb-4 max-w-[40em] text-sm text-balance">{description}</p>
 			)}

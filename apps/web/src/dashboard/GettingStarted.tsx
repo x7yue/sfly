@@ -7,7 +7,7 @@ import { useOverlays } from "#/components/app-shell/overlays";
 import { DocPageLink } from "#/components/doc-page-link";
 import { writeClipboard } from "#/components/feedback/clipboard";
 import { notify } from "#/components/feedback/notify";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts } from "#/components/untrusted-text";
 import { DashboardPanel } from "#/dashboard/DashboardPanel";
 import { PanelLink } from "#/dashboard/panel-link";
 import {
@@ -20,6 +20,9 @@ import {
 	scenarioCreatedLabel,
 	TERM,
 } from "#/lib/copy";
+import { member } from "#/lib/member-fields";
+import { packageVersionParts } from "#/lib/run-names";
+import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 
 type StepId = keyof DashboardSetup;
@@ -37,7 +40,8 @@ interface Step {
 	title: string;
 	done: boolean;
 	/** 完成后写在标题下面的事实。 */
-	fact: string;
+	/** 完成之后的一句话；里面的名字（Agent 名、包名和版本、场景名）各自是一段（#699、#714）。 */
+	fact: TextPart[];
 	/** 没完成时的说明。 */
 	body: React.ReactNode;
 	/** 没完成时的完成条件。 */
@@ -71,9 +75,16 @@ export function GettingStarted({ setup }: { setup: DashboardSetup }) {
 			title: "接入一台 Agent",
 			done: setup.agent.done,
 			fact:
-				setup.agent.online > 1
-					? `${setup.agent.name} 等 ${setup.agent.online} 台${AGENT_STATUS_LABEL.online}`
-					: `${setup.agent.name} ${AGENT_STATUS_LABEL.online}`,
+				setup.agent.name === null
+					? []
+					: setup.agent.online > 1
+						? [
+								untrusted(setup.agent.name),
+								fixed` 等 `,
+								untrusted(String(setup.agent.online)),
+								untrusted(` 台${AGENT_STATUS_LABEL.online}`),
+							]
+						: [untrusted(setup.agent.name), untrusted(` ${AGENT_STATUS_LABEL.online}`)],
 			body: (
 				<>
 					{/* 中文标点后面不能靠 JSX 换行拼接：JSX 会把换行变成一个空格，所以整句写成字符串。 */}
@@ -119,9 +130,17 @@ export function GettingStarted({ setup }: { setup: DashboardSetup }) {
 			done: setup.package.done,
 			fact: setup.package.latest
 				? setup.package.count > 1
-					? `已发布 ${setup.package.count} 个节点包，最近是 ${setup.package.latest.name}@${setup.package.latest.version}`
-					: `已发布 ${setup.package.latest.name}@${setup.package.latest.version}`
-				: "",
+					? [
+							fixed`已发布 `,
+							untrusted(String(setup.package.count)),
+							fixed` 个节点包，最近是 `,
+							...packageVersionParts(setup.package.latest.name, setup.package.latest.version),
+						]
+					: [
+							fixed`已发布 `,
+							...packageVersionParts(setup.package.latest.name, setup.package.latest.version),
+						]
+				: [],
 			body: (
 				<>
 					在节点包目录里运行 <Mono>sfly publish</Mono>；只用标准节点时，上传 <Mono>sfly-std</Mono>{" "}
@@ -145,9 +164,15 @@ export function GettingStarted({ setup }: { setup: DashboardSetup }) {
 			done: setup.scenario.done,
 			fact:
 				setup.scenario.name === null
-					? ""
+					? []
 					: setup.scenario.count > 1
-						? `已有 ${setup.scenario.count} 个场景，最近新建的是「${setup.scenario.name}」`
+						? [
+								fixed`已有 `,
+								untrusted(String(setup.scenario.count)),
+								fixed` 个场景，最近新建的是「`,
+								member("scenario.name", setup.scenario.name),
+								fixed`」`,
+							]
 						: scenarioCreatedLabel(setup.scenario.name),
 			body: "在画布上从入口节点开始把节点连成链，选默认 Agent，保存版本。",
 			state: MESSAGE.noScenarios,
@@ -167,7 +192,7 @@ export function GettingStarted({ setup }: { setup: DashboardSetup }) {
 			id: "run",
 			title: "触发第一次运行",
 			done: setup.run.done,
-			fact: "已有运行",
+			fact: [fixed`已有运行`],
 			body: `在场景卡片或画布上点「${ACTION.run}」，填入口参数后触发。`,
 			state: MESSAGE.noRuns,
 			action: setup.run.done ? (
@@ -243,7 +268,7 @@ function StepRow({ step, index, next }: { step: Step; index: number; next: boole
 				<h3 className={cn("m-0 text-base font-semibold", !next && "text-fg-2")}>{step.title}</h3>
 				{step.done ? (
 					<p className="m-0 mt-0.5 text-fg-1">
-						<UntrustedText text={step.fact} />
+						<UntrustedParts parts={step.fact} />
 					</p>
 				) : (
 					<>

@@ -1,9 +1,10 @@
 import type { SecretUse } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
+import { MemberText } from "#/components/untrusted-text";
 import { useProject } from "#/lib/project";
 
 /**
- * 项目密钥被引用的地方：每条一行「场景 · 预设 · 参数」，场景名链到场景。
+ * 项目密钥被引用的地方：每条一行「场景 · 预设 · 参数」，场景名链到场景。三段都是成员写的，各自按字段表显示（#714）。
  * 按引用的 `kind` 分支写（现在只有运行预设，之后还有场景版本）；不认识的 kind 只写出 kind，不报错。
  */
 export function SecretUses({ uses }: { uses: readonly SecretUse[] }) {
@@ -31,12 +32,14 @@ function SecretUseText({ use }: { use: SecretUse }) {
 						params={{ project, id: use.scenario_id }}
 						className="text-fg-1 hover:underline"
 					>
-						{use.scenario}
+						<MemberText field="scenario.name" text={use.scenario} />
 					</Link>
 					<span className="text-fg-3"> · </span>
-					{use.preset}
+					<MemberText field="preset.name" text={use.preset} />
 					<span className="text-fg-3"> · </span>
-					<span className="font-mono text-xs">{use.param}</span>
+					<span className="font-mono text-xs">
+						<MemberText field="param.name" text={use.param} />
+					</span>
 				</>
 			);
 		default:

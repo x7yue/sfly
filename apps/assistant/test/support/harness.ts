@@ -57,6 +57,8 @@ export interface HarnessOptions {
 	/** 一轮结束时的提交、开始前整理工作区的期限（测试里改短）。 */
 	commitBudgetMs?: number;
 	prepareBudgetMs?: number;
+	/** 一轮开头在工作台上建 skill 目录的命令的超时（测试里改短）。 */
+	skillSetupTimeoutMs?: number;
 	/** 计时（手动推进的时钟，见 manual-clock.ts）。 */
 	clock?: Clock;
 	hostEnv?: NodeJS.ProcessEnv;
@@ -162,6 +164,7 @@ export class Harness {
 			stopWaitMs: options.stopWaitMs,
 			commitBudgetMs: options.commitBudgetMs,
 			prepareBudgetMs: options.prepareBudgetMs,
+			skillSetupTimeoutMs: options.skillSetupTimeoutMs,
 			clock: options.clock,
 			tmpRoot: join(root, "tmp"),
 		};
