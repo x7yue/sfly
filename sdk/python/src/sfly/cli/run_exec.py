@@ -116,13 +116,13 @@ def register(run_sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
 def _add_timeout_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--timeout",
-        type=_duration,
+        type=parse_duration,
         metavar="时长",
         help="最多等多久，例如 90、90s、5m、1h（默认一直等）；超时后运行继续执行，不会被取消",
     )
 
 
-def _duration(text: str) -> float:
+def parse_duration(text: str) -> float:
     found = re.fullmatch(r"(\d+(?:\.\d+)?)([smh]?)", text.strip())
     seconds = float(found[1]) * {"": 1, "s": 1, "m": 60, "h": 3600}[found[2]] if found else 0.0
     if seconds <= 0:
