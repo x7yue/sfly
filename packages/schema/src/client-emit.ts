@@ -118,7 +118,7 @@ export function unionMembers(
 	}));
 }
 
-export class UnsupportedSchema extends Error {
+class UnsupportedSchema extends Error {
 	constructor(where: string, reason: string) {
 		super(`${where}: ${reason}`);
 		this.name = "UnsupportedSchema";

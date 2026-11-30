@@ -1,0 +1,30 @@
+# 装 .tool-versions 里写的 uv（astral-sh/setup-uv），下载失败时等一会儿再试（#961、#832）。
+# setup-uv 先从 raw.githubusercontent.com 取版本数据（只请求一次，失败就报错），再从 releases.astral.sh 下载（失败时换 GitHub Release），
+# 502、DNS 解析失败这类持续几十秒的中断挡不住。所以失败了等 30 秒再装一次，最多三次，合起来能扛住约 1 分钟的中断；
+# 第一次成功时后面的步骤都跳过，和直接用 setup-uv 一样快。
+name: 安装 uv
+description: 用 astral-sh/setup-uv 安装 .tool-versions 里的 uv，失败时等 30 秒再试，最多三次
+runs:
+  using: composite
+  steps:
+    - id: first
+      uses: astral-sh/setup-uv@v7
+      continue-on-error: true
+      with:
+        version-file: .tool-versions # uv 的版本只写在这里
+    - if: steps.first.outcome == 'failure'
+      shell: bash
+      run: echo "::warning::安装 uv 失败，30 秒后再试" && sleep 30
+    - id: second
+      if: steps.first.outcome == 'failure'
+      uses: astral-sh/setup-uv@v7
+      continue-on-error: true
+      with:
+        version-file: .tool-versions
+    - if: steps.second.outcome == 'failure'
+      shell: bash
+      run: echo "::warning::安装 uv 又失败了，30 秒后最后再试一次" && sleep 30
+    - if: steps.second.outcome == 'failure'
+      uses: astral-sh/setup-uv@v7
+      with:
+        version-file: .tool-versions

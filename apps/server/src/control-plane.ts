@@ -47,7 +47,7 @@ import { WriteMasking } from "./engine/write-masking.js";
 import { FEISHU_SHUTDOWN_GRACE_MS } from "./feishu/delivery-policy.js";
 import { EngineNotifications } from "./feishu/engine-notifications.js";
 import { FeishuBots } from "./feishu/feishu-bots.js";
-import { FeishuClient } from "./feishu/feishu-client.js";
+import { FeishuClient, type FeishuClientOptions } from "./feishu/feishu-client.js";
 import { FeishuDelivery } from "./feishu/feishu-delivery.js";
 import { TaskNotifications } from "./feishu/task-notifications.js";
 import { sealWebhookUrls } from "./feishu/webhook-vault.js";
@@ -106,7 +106,7 @@ export interface ListenOptions {
 	port?: number;
 }
 
-export interface ControlPlaneOptions {
+export interface ControlPlaneOptions extends FeishuClientOptions {
 	databaseUrl: string;
 	/** 数据目录：节点包文件等存放在这里。 */
 	dataDir: string;
@@ -476,7 +476,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		limitBytes: options.logLimitBytes,
 	});
 	// 控制面直接向飞书机器人的 Webhook 地址发请求（ADR 0020），不经代理。
-	const feishu = new FeishuClient();
+	const feishu = new FeishuClient(options);
 	const feishuError = (error: unknown) => logError("feishu delivery failed:", error);
 	const feishuBots = new FeishuBots({
 		db: database.db,

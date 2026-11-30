@@ -1,9 +1,11 @@
 // 模型出故障时的时间线（#548 验收标准）：重试提示写明第几次、什么类别，最后因为什么停下、这一轮已经做了几步。
 // 真的 pi 接假的模型端点：429、503、成功；一直 503；402；连接被拒绝。每一类的类别和说法用假 pi 一次测完（不等重试的间隔）。
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ErrorClass } from "@sfly/schema";
 import { AssistantHealth } from "@sfly/schema";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Redactor } from "../src/redact.js";
 import { modelsJson } from "./support/fake-model.js";
 import { Harness, type HarnessOptions, SECRET } from "./support/harness.js";
 import { closedPort } from "./support/ports.js";
@@ -195,6 +197,60 @@ describe("模型的密钥不外传", () => {
 			JSON.stringify(h.modelHealth.snapshot()),
 		].join("\n");
 		expect(everything).not.toContain(KEY);
+	}, 90_000);
+
+	it("模型文件里另一个提供方引用了没设的 toString、constructor、__proto__：上游回显的密钥照样在日志里打码（#917）", async () => {
+		const env = { PATH: process.env.PATH, FAKE_MODEL_KEY: KEY, SFLY_ASSISTANT_SECRET: SECRET };
+		h = await Harness.start({ hostEnv: env });
+		// 选中的提供方不引用这几个名字（模型照样配好了），打码时收集的是整个文件引用的变量。
+		const path = h.managerOptions.modelsFile;
+		const file = JSON.parse(readFileSync(path, "utf8")) as { providers: Record<string, unknown> };
+		file.providers.other = {
+			baseUrl: "http://127.0.0.1:9/v1",
+			api: "openai-completions",
+			apiKey: "$toString",
+			headers: { "X-A": "$constructor", "X-B": "$__proto__" },
+			models: [{ id: "other" }],
+		};
+		writeFileSync(path, JSON.stringify(file));
+		h.model.failures = [
+			{ status: 402, body: JSON.stringify({ error: { message: `bad key ${KEY}` } }) },
+		];
+		const id = crypto.randomUUID();
+		await h.prompt(id, { text: "说一句话" });
+		expect(await h.turnEnd(id)).toMatchObject({ outcome: "model_unavailable" });
+		expect(h.logs.join("\n")).toContain("bad key");
+		expect(h.logs.join("\n")).not.toContain(KEY);
+	}, 90_000);
+
+	it("准备按模型密钥的值打码时出错（Redactor.add 抛错）：记一行，之后的原文不写进日志，不会悄悄变成只按形状打码（#917 复审）", async () => {
+		const add = Redactor.prototype.add;
+		// 只让收模型密钥的那一次抛错（会话的 secret 环境变量照常加）。
+		const spy = vi.spyOn(Redactor.prototype, "add").mockImplementation(function (
+			this: Redactor,
+			values: Iterable<string>,
+		) {
+			const list = [...values];
+			if (list.includes(KEY)) throw new TypeError("打码器坏了");
+			add.call(this, list);
+		});
+		try {
+			const env = { PATH: process.env.PATH, FAKE_MODEL_KEY: KEY, SFLY_ASSISTANT_SECRET: SECRET };
+			h = await Harness.start({ hostEnv: env });
+			h.model.failures = [
+				{ status: 402, body: JSON.stringify({ error: { message: `bad key ${KEY}` } }) },
+			];
+			const id = crypto.randomUUID();
+			await h.prompt(id, { text: "说一句话" });
+			expect(await h.turnEnd(id)).toMatchObject({ outcome: "model_unavailable" });
+			const logs = h.logs.join("\n");
+			expect(logs).not.toContain(KEY);
+			expect(logs).toContain("按模型密钥的值打码准备失败（TypeError）");
+			expect(logs).toContain("原文没有写进日志");
+			expect(logs).not.toContain("bad key");
+		} finally {
+			spy.mockRestore();
+		}
 	}, 90_000);
 
 	it("没有配置时的 503 和 /health 也没有密钥（别的变量缺了、这个变量有值）", async () => {

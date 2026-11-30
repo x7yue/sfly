@@ -22,6 +22,11 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # cargo 从 crates.io 下载时，502 这类服务端错误、DNS 解析失败多试几次（#961、#832）：外部服务的中断常常持续几十秒。默认 3 次，
+  # 前后只等 11 秒左右；改成 8 次，按 1、3.5、6.5、9.5 秒、之后每次 10 秒等，合起来约 60 秒。成功时不等。测试不经 cargo 联网，不受影响。
+  # uv 的重试次数（UV_HTTP_RETRIES）只加在装依赖的步骤上：Agent 的测试里有「索引连不上」的用例，整个 job 都加会让 uv 等一分钟、用例超时。
+  # pnpm 默认就重试两次、分别等 10 秒和 60 秒，不用改。
+  CARGO_NET_RETRY: 8
 
 # 每一步都只调用仓库根目录的统一命令（与本地完全一致，见 package.json scripts）；全部步骤合起来就是 `pnpm check`。
 # 按语言拆成并行的 job：总时长由最长的一个决定，而不是各项相加。
@@ -45,15 +50,13 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false # 这个 job 不装依赖：不要按 package.json 的 packageManager 自动缓存
       - name: Rust toolchain
-        run: rustup toolchain install # 版本和组件取自 rust-toolchain.toml
+        run: bash .github/retry.sh rustup toolchain install # 版本和组件取自 rust-toolchain.toml；下载失败时等 20 秒再试
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: sfly-test
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
       - uses: ./.github/actions/setup-protoc # agent/build.rs 需要 protoc
-      - uses: astral-sh/setup-uv@v7 # Agent 的测试用 uv 建节点包环境；Python 版本取自 .python-version
-        with:
-          version-file: .tool-versions # uv 的版本只写在这里
+      - uses: ./.github/actions/setup-uv # Agent 的测试用 uv 建节点包环境；Python 版本取自 .python-version
 
       - name: Lint
         run: pnpm lint:rust
@@ -71,18 +74,28 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false # 这个 job 不装依赖：不要按 package.json 的 packageManager 自动缓存
-      - uses: astral-sh/setup-uv@v7
-        with:
-          version-file: .tool-versions # uv 的版本只写在这里
+      - uses: ./.github/actions/setup-uv # uv 的版本取自 .tool-versions；下载失败时等一会儿再试
 
       - name: Install
         run: uv sync --locked --all-packages
+        env:
+          UV_HTTP_RETRIES: 8 # 默认 3 次、前后约 6 秒；8 次指数退避加随机抖动，合起来约 60 秒（#961）
       - name: Lint
         run: pnpm lint:py
       - name: Typecheck
         run: pnpm typecheck:py
+      # JUnit 报告给最后的 budget job 算每个测试文件跑了多久（#961，只提示）；xunit1 才带 file。
       - name: Test
         run: pnpm test:py
+        env:
+          PYTEST_ADDOPTS: -o junit_family=xunit1 --junitxml=${{ runner.temp }}/junit/pytest.xml
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: junit-py
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
+          retention-days: 3
 
   # 版本号、生成代码、协议兼容性，以及 TypeScript 的 lint、类型检查与测试。
   # 控制面的测试含验收场景 S1–S3（apps/server/test/acceptance-s*.test.ts，真实控制面 + Agent + SDK），
@@ -105,6 +118,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+          --tmpfs /var/lib/postgresql
     env:
       DATABASE_URL: postgres://sfly:sfly@127.0.0.1:5432/sfly
     steps:
@@ -118,14 +132,14 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - name: Rust toolchain
-        run: rustup toolchain install # 版本和组件取自 rust-toolchain.toml；pnpm bootstrap 里的 cargo fetch 要它
+        run: bash .github/retry.sh rustup toolchain install # 版本和组件取自 rust-toolchain.toml；pnpm bootstrap 里的 cargo fetch 要它
       - uses: ./.github/actions/setup-protoc
-      - uses: astral-sh/setup-uv@v7
-        with:
-          version-file: .tool-versions # uv 的版本只写在这里
+      - uses: ./.github/actions/setup-uv # uv 的版本取自 .tool-versions；下载失败时等一会儿再试
 
       - name: Install
         run: pnpm bootstrap
+        env:
+          UV_HTTP_RETRIES: 8 # 里面的 uv sync：默认 3 次、前后约 6 秒；8 次合起来约 60 秒（#961）
       - name: Versions are consistent
         run: pnpm release:version check
       - name: Generated code is up to date
@@ -174,6 +188,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+          --tmpfs /var/lib/postgresql
     env:
       DATABASE_URL: postgres://sfly:sfly@127.0.0.1:5432/sfly
     steps:
@@ -184,29 +199,71 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - name: Rust toolchain
-        run: rustup toolchain install # 版本和组件取自 rust-toolchain.toml
+        run: bash .github/retry.sh rustup toolchain install # 版本和组件取自 rust-toolchain.toml；下载失败时等 20 秒再试
       - uses: Swatinem/rust-cache@v2
         if: ${{ matrix.part != 'packages' }}
         with:
           shared-key: sfly-server
           save-if: ${{ matrix.part == 'server 1/3' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
       - uses: ./.github/actions/setup-protoc
-      - uses: astral-sh/setup-uv@v7
-        with:
-          version-file: .tool-versions # uv 的版本只写在这里
+      - uses: ./.github/actions/setup-uv # uv 的版本取自 .tool-versions；下载失败时等一会儿再试
 
       - name: Install
         run: pnpm bootstrap
+        env:
+          UV_HTTP_RETRIES: 8 # 里面的 uv sync：默认 3 次、前后约 6 秒；8 次合起来约 60 秒（#961）
+      # 测试用的 PostgreSQL 的数据目录在内存里（服务的 --tmpfs，#961、#832）：每个用例收尾都 DROP DATABASE … WITH (FORCE)，
+      # 每次删库要做一次立即检查点，提交要等 WAL 落盘；runner 的磁盘偶尔停几秒，删库、登出这类提交就跟着卡住（e2e 一片约 284 次）。
+      # 数据在内存里，检查点和 fsync 不碰磁盘。这一步只是在日志里打出生效的设置和挂载，作为证据。
+      - name: Test database settings
+        working-directory: apps/server
+        run: |
+          node - <<'EOF'
+            const { Client } = require("pg");
+            const client = new Client({ connectionString: process.env.DATABASE_URL });
+            (async () => {
+            	await client.connect();
+            	const settings = await client.query(
+            		"select name, setting from pg_settings where name in ('data_directory', 'fsync', 'full_page_writes', 'synchronous_commit') order by name",
+            	);
+            	for (const row of settings.rows) console.log(row.name + " = " + row.setting);
+            	const mounts = (await client.query("select pg_read_file('/proc/self/mounts') as text")).rows[0].text;
+            	const line = mounts.split("\n").find((l) => l.split(" ")[1] === "/var/lib/postgresql");
+            	console.log("/var/lib/postgresql 挂载：" + (line ?? "（不是单独挂载的）"));
+            	await client.end();
+            })().catch((error) => {
+            	console.error(error.message);
+            	process.exit(1);
+            });
+          EOF
       # packages：除控制面以外的各包（`pnpm -r test` 去掉 @sfly/server）；server i/3：控制面的第 i 片。合起来就是 `pnpm test:ts`。
+      # 每个包另写一份 JUnit 报告（junit-results.xml），给最后的 budget job 算每个测试文件跑了多久（#961，只提示）。
       - name: Test
         env:
           PART: ${{ matrix.part }}
         run: |
+          reports=(--reporter=default --reporter=junit --outputFile.junit=junit-results.xml)
           if [[ $PART == packages ]]; then
-            pnpm -r --filter '!@sfly/server' test
+            pnpm -r --filter '!@sfly/server' test "${reports[@]}"
           else
-            pnpm --filter @sfly/server test --shard="${PART#server }"
+            pnpm --filter @sfly/server test --shard="${PART#server }" "${reports[@]}"
           fi
+      - name: Collect test reports
+        if: ${{ always() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/junit"
+          for report in apps/*/junit-results.xml packages/*/junit-results.xml; do
+            [[ -f $report ]] || continue
+            dir=${report%/junit-results.xml}
+            cp "$report" "$RUNNER_TEMP/junit/vitest@${dir//\//@}@${{ strategy.job-index }}.xml"
+          done
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: junit-ts-test-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
+          retention-days: 3
 
   # 发布用的单文件控制面和镜像（ADR 0010、0011）：用打包后的控制面提供的 install.sh 安装 Agent 并跑通一条链，
   # 上一个 Release 的 Agent 在它上面跑完任务后自更新，镜像能启动、通过健康检查并带着两个架构的 Agent；
@@ -238,6 +295,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+          --tmpfs /var/lib/postgresql
     env:
       DATABASE_URL: postgres://sfly:sfly@127.0.0.1:5432/sfly
     steps:
@@ -250,8 +308,8 @@ jobs:
       # 版本取自 rust-toolchain.toml。打包后的控制面带两个架构的 musl Agent（ADR 0011）；aarch64 用 rust-lld 交叉编译。
       - name: Rust toolchain
         run: |
-          rustup toolchain install
-          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+          bash .github/retry.sh rustup toolchain install
+          bash .github/retry.sh rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
       # Release 的 agent job 用同一个 shared-key 读这份缓存。
       - uses: Swatinem/rust-cache@v2
         with:
@@ -259,12 +317,36 @@ jobs:
           # 三片编的一样，只让 smoke 那一片写，不互相覆盖。
           save-if: ${{ matrix.part == 'smoke' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
       - uses: ./.github/actions/setup-protoc
-      - uses: astral-sh/setup-uv@v7
-        with:
-          version-file: .tool-versions # uv 的版本只写在这里
+      - uses: ./.github/actions/setup-uv # uv 的版本取自 .tool-versions；下载失败时等一会儿再试
 
       - name: Install
         run: pnpm bootstrap
+        env:
+          UV_HTTP_RETRIES: 8 # 里面的 uv sync：默认 3 次、前后约 6 秒；8 次合起来约 60 秒（#961）
+      # 测试用的 PostgreSQL 的数据目录在内存里（服务的 --tmpfs，#961、#832）：每个用例收尾都 DROP DATABASE … WITH (FORCE)，
+      # 每次删库要做一次立即检查点，提交要等 WAL 落盘；runner 的磁盘偶尔停几秒，删库、登出这类提交就跟着卡住（e2e 一片约 284 次）。
+      # 数据在内存里，检查点和 fsync 不碰磁盘。这一步只是在日志里打出生效的设置和挂载，作为证据。
+      - name: Test database settings
+        working-directory: apps/server
+        run: |
+          node - <<'EOF'
+            const { Client } = require("pg");
+            const client = new Client({ connectionString: process.env.DATABASE_URL });
+            (async () => {
+            	await client.connect();
+            	const settings = await client.query(
+            		"select name, setting from pg_settings where name in ('data_directory', 'fsync', 'full_page_writes', 'synchronous_commit') order by name",
+            	);
+            	for (const row of settings.rows) console.log(row.name + " = " + row.setting);
+            	const mounts = (await client.query("select pg_read_file('/proc/self/mounts') as text")).rows[0].text;
+            	const line = mounts.split("\n").find((l) => l.split(" ")[1] === "/var/lib/postgresql");
+            	console.log("/var/lib/postgresql 挂载：" + (line ?? "（不是单独挂载的）"));
+            	await client.end();
+            })().catch((error) => {
+            	console.error(error.message);
+            	process.exit(1);
+            });
+          EOF
       - name: Build
         run: pnpm build
       - name: Pack agents
@@ -274,13 +356,13 @@ jobs:
       # 跨版本自更新（ADR 0014）：上一个 Release 的 Agent 从 Release 附件下载，不用 Actions Artifacts（ADR 0010）。
       - name: Previous release agent
         if: ${{ matrix.part == 'smoke' }}
-        run: pnpm fetch:previous-agent
+        run: bash .github/retry.sh pnpm fetch:previous-agent # 从 GitHub Release 下载：失败时等 20 秒再试
         env:
           GH_TOKEN: ${{ github.token }}
       # 过渡窗口的跨版本测试（#494）：固定用 v0.5.0 的 Agent（最后一个下载不带凭据的版本），同样从 Release 附件下载。
       - name: Legacy agent (v0.5.0)
         if: ${{ matrix.part == 'smoke' }}
-        run: pnpm fetch:legacy-agent
+        run: bash .github/retry.sh pnpm fetch:legacy-agent # 从 GitHub Release 下载：失败时等 20 秒再试
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Bundle smoke test
@@ -416,6 +498,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+          --tmpfs /var/lib/postgresql
     env:
       DATABASE_URL: postgres://sfly:sfly@postgres:5432/sfly
       SFLY_VISUAL: "1"
@@ -431,6 +514,30 @@ jobs:
           cache: pnpm
       - name: Install
         run: pnpm install --frozen-lockfile
+      # 测试用的 PostgreSQL 的数据目录在内存里（服务的 --tmpfs，#961、#832）：每个用例收尾都 DROP DATABASE … WITH (FORCE)，
+      # 每次删库要做一次立即检查点，提交要等 WAL 落盘；runner 的磁盘偶尔停几秒，删库、登出这类提交就跟着卡住（e2e 一片约 284 次）。
+      # 数据在内存里，检查点和 fsync 不碰磁盘。这一步只是在日志里打出生效的设置和挂载，作为证据。
+      - name: Test database settings
+        working-directory: apps/server
+        run: |
+          node - <<'EOF'
+            const { Client } = require("pg");
+            const client = new Client({ connectionString: process.env.DATABASE_URL });
+            (async () => {
+            	await client.connect();
+            	const settings = await client.query(
+            		"select name, setting from pg_settings where name in ('data_directory', 'fsync', 'full_page_writes', 'synchronous_commit') order by name",
+            	);
+            	for (const row of settings.rows) console.log(row.name + " = " + row.setting);
+            	const mounts = (await client.query("select pg_read_file('/proc/self/mounts') as text")).rows[0].text;
+            	const line = mounts.split("\n").find((l) => l.split(" ")[1] === "/var/lib/postgresql");
+            	console.log("/var/lib/postgresql 挂载：" + (line ?? "（不是单独挂载的）"));
+            	await client.end();
+            })().catch((error) => {
+            	console.error(error.message);
+            	process.exit(1);
+            });
+          EOF
       - name: End-to-end tests
         run: pnpm test:e2e --shard=${{ matrix.shard }}/4
       - name: Repeat changed specs
@@ -463,3 +570,48 @@ jobs:
         run: |
           echo "e2e shards: $RESULT"
           [[ $RESULT == success ]]
+
+  # 时间预算（#961）：只提示，不挡合入，不在 check、e2e 的 needs 里，结果不影响这两个必过检查。
+  # 每个 job 的用时和整次的墙钟对照 .github/workflows/ci-budgets.json，超出的在运行摘要里标出来、打 warning；
+  # PR 新加的测试文件（vitest、pytest）跑了超过 30 秒的也标出来，要在 PR 正文写明原因（scripts/ci_budget.py）。
+  # e2e 的 spec 和 Rust 的测试不按文件看：一个 e2e spec 本来就是几十秒的页面流程，Rust 一个集成测试二进制起真实的进程。
+  budget:
+    name: CI 时间预算
+    if: ${{ always() }}
+    needs: [rust, py, ts, ts-test, package, e2e-shard, check, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: junit-*
+          path: ${{ runner.temp }}/junit
+      - name: Job times
+        continue-on-error: true # 只提示：读不了接口、报告时不让这个 job 变红
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: |
+          gh api "$RUN" >"$RUNNER_TEMP/run.json"
+          gh api "$RUN/jobs?per_page=100" >"$RUNNER_TEMP/jobs.json"
+          python3 scripts/ci_budget.py jobs --budgets .github/workflows/ci-budgets.json \
+            --jobs "$RUNNER_TEMP/jobs.json" --run "$RUNNER_TEMP/run.json" --self "CI 时间预算" >>"$GITHUB_STEP_SUMMARY"
+      - name: New slow test files
+        continue-on-error: true # 只提示：读不了接口、报告时不让这个 job 变红
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files?per_page=100" \
+            -q '.[] | select(.status == "added") | .filename' >"$RUNNER_TEMP/added.txt"
+          printf '%s' "$BODY" >"$RUNNER_TEMP/body.txt"
+          mkdir -p "$RUNNER_TEMP/junit"
+          python3 scripts/ci_budget.py files --junit "$RUNNER_TEMP/junit" --added "$RUNNER_TEMP/added.txt" \
+            --body "$RUNNER_TEMP/body.txt" >>"$GITHUB_STEP_SUMMARY"

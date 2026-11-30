@@ -11,7 +11,7 @@ import { orderedInputs } from "./inputs.js";
 
 type Io = NodeTypeMetadata["inputs"];
 
-export { INPUT_TYPE_KEY, isInputOfType } from "./input-marker.js";
+export { isInputOfType } from "./input-marker.js";
 
 /** 节点类型里某个扩展类型的输入名（按参数顺序）。 */
 export function inputsOfType(io: Io, type: string): string[] {
