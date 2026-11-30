@@ -1,5 +1,6 @@
 import { Timestamp } from "@sfly/schema";
 import { z } from "zod";
+import { lastProject } from "../lib/last-project";
 import { MONITOR_VIEWS } from "./monitor-view";
 
 /** 底部面板的页签。 */
@@ -26,12 +27,19 @@ export const MonitorSearch = z.object({
 });
 export type MonitorSearch = z.infer<typeof MonitorSearch>;
 
-/** 通往运行监控页某个位置的链接：`<Link {...runMonitorLink(id, target)}>`，或 `navigate(runMonitorLink(id, target))`。 */
+/**
+ * 通往运行监控页某个位置的链接：`<Link {...runMonitorLink(id, target)}>`，或 `navigate(runMonitorLink(id, target))`。
+ * 项目沿用当前页面地址里的项目（`/p/<项目>/…`，#499）：运行和链到它的页面在同一个项目里；不在项目下的页面用上次用的项目。
+ */
 export function runMonitorLink(runId: string, target: MonitorSearch) {
 	const search: MonitorSearch = {};
 	if (target.view !== undefined) search.view = target.view;
 	if (target.node !== undefined) search.node = target.node;
 	if (target.tab !== undefined) search.tab = target.tab;
 	if (target.at !== undefined) search.at = target.at;
-	return { to: "/runs/$id" as const, params: { id: runId }, search };
+	return {
+		to: "/p/$project/runs/$id" as const,
+		params: (prev: { project?: string }) => ({ project: prev.project ?? lastProject(), id: runId }),
+		search,
+	};
 }

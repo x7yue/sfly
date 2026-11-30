@@ -239,7 +239,7 @@ test("成果：真的触发了运行（控制面记下的 platform 事件）：�
 	// 点卡片进运行监控。
 	await sideCard(page, runId).click();
 	// 运行监控会把地址再补上 `?view=…`：只比路径。
-	await expect.poll(() => new URL(page.url()).pathname).toBe(`/runs/${runId}`);
+	await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/default/runs/${runId}`);
 });
 
 test("运行卡片：同一次运行从运行中到失败，时间线上的、成果栏里的卡片和运行监控同时变；这次运行在会话页上只有一条事件流连接，状态是推来的不是重新读的", async ({
@@ -588,13 +588,17 @@ test("成果：场景块（场景名链到场景页；这个会话保存过的�
 
 	// 点只保存过一个版本的：版本历史里选中那个版本。
 	await items.nth(1).getByTestId("result-version").click();
-	await expect.poll(() => new URL(page.url()).pathname).toBe(`/orchestrations/${disk}/versions`);
+	await expect
+		.poll(() => new URL(page.url()).pathname)
+		.toBe(`/p/default/orchestrations/${disk}/versions`);
 	expect(new URL(page.url()).searchParams.get("b")).toBe("1");
 
 	// 点对比：版本历史里选中这几个版本（最早保存的在 A，最近保存的在 B）。
 	await page.goBack();
 	await items.nth(0).getByTestId("result-compare").click();
-	await expect.poll(() => new URL(page.url()).pathname).toBe(`/orchestrations/${patrol}/versions`);
+	await expect
+		.poll(() => new URL(page.url()).pathname)
+		.toBe(`/p/default/orchestrations/${patrol}/versions`);
 	const search = new URL(page.url()).searchParams;
 	expect([search.get("a"), search.get("b")]).toEqual(["2", "3"]);
 	await expect(page.getByRole("button", { name: "把版本 2 放在左侧（A）" })).toHaveAttribute(
@@ -609,7 +613,7 @@ test("成果：场景块（场景名链到场景页；这个会话保存过的�
 	// 点场景名：场景页。
 	await page.goBack();
 	await items.nth(0).getByRole("link", { name: "接口巡检" }).click();
-	await expect.poll(() => new URL(page.url()).pathname).toBe(`/orchestrations/${patrol}`);
+	await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/default/orchestrations/${patrol}`);
 });
 
 test("成果：工作区的提交块（最近的在前；第几轮、提交号前 7 位、几个文件、增删行数、展开看差异）；只有这一块有内容时别的块不显示", async ({
@@ -1011,7 +1015,7 @@ test("经 会话：会话触发的运行、保存的版本，运行记录、运�
 	);
 	await longLink.hover();
 	await expect(page.locator('[data-slot="tooltip-content"]')).toHaveText(longTitle);
-	await expect(longLink).toHaveAttribute("href", `/sessions/${longSessionId}`);
+	await expect(longLink).toHaveAttribute("href", `/p/default/sessions/${longSessionId}`);
 
 	await page.goto("/");
 	const block = page
@@ -1039,7 +1043,7 @@ test("经 会话：会话触发的运行、保存的版本，运行记录、运�
 	await expect(summary).toContainText(`tester ${via} 触发`);
 	await expect(summary.locator('[data-via="session"] a')).toHaveAttribute(
 		"href",
-		`/sessions/${sessionId}`,
+		`/p/default/sessions/${sessionId}`,
 	);
 
 	await page.goto(`/runs/${viaSession}`);
@@ -1066,11 +1070,11 @@ test("经 会话：会话触发的运行、保存的版本，运行记录、运�
 	await expect(pane).toContainText(`bob ${via} ·`);
 	await expect(pane.locator('[data-via="session"] a')).toHaveAttribute(
 		"href",
-		`/sessions/${sessionId}`,
+		`/p/default/sessions/${sessionId}`,
 	);
 
 	// 点标题进会话页。
 	await row(2).getByRole("link", { name: TITLE }).click();
-	await expect.poll(() => new URL(page.url()).pathname).toBe(`/sessions/${sessionId}`);
+	await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/default/sessions/${sessionId}`);
 	await expect(page.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
 });

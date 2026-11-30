@@ -435,7 +435,9 @@ test("一句话之后的十分钟（主流程）", async ({ browser }) => {
 			for (const record of runRecords) {
 				expect(record.text).toContain("触发了运行");
 				expect(record.text).toContain(`场景「${COPY}」`);
-				expect(record.link, "记录里的运行编号链到卡片的那次运行").toBe(`/runs/${record.run}`);
+				expect(record.link, "记录里的运行编号链到卡片的那次运行").toBe(
+					`/p/${PROJECT}/runs/${record.run}`,
+				);
 				expect(record.status, `运行 ${record.run} 的状态`).toBe(
 					runs.find((run) => run.id === record.run)?.status,
 				);

@@ -21,7 +21,7 @@ import { MESSAGE, PAGE } from "#/lib/copy";
 import { formatBytes, formatDateTime } from "#/lib/format";
 import { firstParagraph } from "#/lib/node-description";
 import { compareVersions } from "#/lib/package-versions";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import {
 	ChartsCell,
@@ -46,7 +46,7 @@ const PackagesSearch = z.object({
 	version: z.string().optional(),
 });
 
-export const Route = createFileRoute("/_shell/packages")({
+export const Route = createFileRoute("/p/$project/_shell/packages")({
 	staticData: { crumb: PAGE.packages },
 	validateSearch: PackagesSearch,
 	component: PackagesPage,
@@ -57,7 +57,8 @@ const byVersionDesc = (versions: PackageVersionSummary[]) =>
 	[...versions].sort((a, b) => compareVersions(b.version, a.version));
 
 function PackagesPage() {
-	const packages = useQuery(apiQuery(packagesApi.list, { params: { project: PROJECT } }));
+	const project = useProject();
+	const packages = useQuery(apiQuery(packagesApi.list, { params: { project } }));
 	useListNavigation();
 	return (
 		<Page>
@@ -142,12 +143,14 @@ function PackagesView({ packages }: { packages: PackageSummary[] }) {
 }
 
 function PackageListItem({ pkg, selected }: { pkg: PackageSummary; selected: boolean }) {
+	const project = useProject();
 	const [latest] = byVersionDesc(pkg.versions);
 	// 一个场景只锁定一个包的一个版本，各版本的锁定数相加就是锁定这个包的场景数。
 	const locked = pkg.versions.reduce((n, v) => n + v.locked_orchestrations, 0);
 	return (
 		<Link
-			to="/packages"
+			to="/p/$project/packages"
+			params={{ project }}
 			search={{ name: pkg.name }}
 			aria-current={selected ? "true" : undefined}
 			data-list-primary
@@ -175,12 +178,13 @@ function PackageListItem({ pkg, selected }: { pkg: PackageSummary; selected: boo
 }
 
 function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string | undefined }) {
+	const project = useProject();
 	const versions = byVersionDesc(pkg.versions);
 	const latest = versions[0];
 	const current = versions.find((v) => v.version === version) ?? latest;
 	const detail = useQuery({
 		...apiQuery(packagesApi.version, {
-			params: { project: PROJECT, name: pkg.name, version: current?.version ?? "" },
+			params: { project, name: pkg.name, version: current?.version ?? "" },
 		}),
 		enabled: current !== undefined,
 		staleTime: Number.POSITIVE_INFINITY, // 已发布的版本不可变
@@ -255,7 +259,8 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 						<TableRow key={v.version} data-state={v === current ? "selected" : undefined}>
 							<TableCell width="fit" className="font-mono">
 								<Link
-									to="/packages"
+									to="/p/$project/packages"
+									params={{ project }}
 									search={{ name: pkg.name, version: v.version }}
 									aria-current={v === current ? "true" : undefined}
 									className="text-fg-1 underline-offset-2 hover:underline"

@@ -11,7 +11,8 @@ import { useCallback, useMemo, useState } from "react";
 import { type SfNode, toFlow } from "#/components/canvas/flow";
 import { useRunFocus } from "#/focus/use-run-focus";
 import { apiQuery } from "#/lib/api";
-import { useLiveRun } from "#/monitor/live-run";
+import { ownership } from "#/lib/in-project";
+import { runViewQuery, useLiveRun } from "#/monitor/live-run";
 import { attemptsSignature, useMetricCatalog } from "#/monitor/use-run-metrics";
 import { versionQuery } from "#/versions/queries";
 import { type RunOverlay, runOverlay } from "./run-overlay";
@@ -20,6 +21,8 @@ export type CanvasRun =
 	| { status: "loading" }
 	| { status: "none" }
 	| { status: "error"; error: Error }
+	/** 带进来的运行（`?run=`）不是这个场景的：不叠加、不订阅，说明原因。 */
+	| { status: "foreign" }
 	| {
 			status: "ready";
 			run: RunView;
@@ -37,6 +40,10 @@ export type CanvasRun =
  * 运行中通过 SSE 实时更新（run 事件与指标增量）；指标目录供节点卡片的主指标槽和检查器的图表使用；
  * 关注项读数（`useRunFocus`，运行中每 2 秒重新读取）供节点卡片和检查器使用。
  * enabled 为 false（编辑模式）时不请求。
+ *
+ * 地址带进来的运行（`?run=`）不在路径里，要先对着路径里的场景核对（`lib/in-project.tsx` 的 `ownership`）：
+ * 运行视图读到、`orchestration_id` 是这个场景才开事件流、读指标和版本文档；场景已经核对过属于地址里的项目，运行跟着就对了。
+ * 不是这个场景的运行（同一个项目里别的场景的，或者别的项目的）是 `foreign`，什么都不叠加。
  */
 export function useCanvasRun(
 	orchestrationId: string,
@@ -48,9 +55,12 @@ export function useCanvasRun(
 		enabled: enabled && !runId,
 	});
 	const id = runId ?? latest.data?.runs[0]?.id;
-	// 运行中实时更新（运行视图、进度、主指标的序列缓存），与监控页、运行抽屉共用连接（live-run.ts）。
-	const runQuery = useLiveRun(id, { enabled });
-	const run = runQuery.data;
+	// 先只读运行视图（不开事件流），核对它是这个场景的。
+	const view = useQuery({ ...runViewQuery(id ?? ""), enabled: enabled && !!id });
+	const owned = ownership(view, (r) => r.orchestration_id === orchestrationId);
+	// 核对过才实时更新（运行视图、进度、主指标的序列缓存），与监控页、运行抽屉共用连接（live-run.ts）。
+	const runQuery = useLiveRun(owned.status === "ok" ? id : undefined, { enabled });
+	const run = owned.status === "ok" ? (runQuery.data ?? owned.data) : undefined;
 	const signature = useMemo(() => (run ? attemptsSignature(run) : ""), [run]);
 	const metrics = useMetricCatalog(run?.id ?? "", signature, enabled && !!run);
 	// 与运行监控页共用同一个缓存键。
@@ -75,7 +85,8 @@ export function useCanvasRun(
 			focus: focus.data,
 		};
 	}
-	const error = runId ? runQuery.error : (latest.error ?? runQuery.error);
+	if (owned.status === "elsewhere") return { status: "foreign" };
+	const error = runId ? view.error : (latest.error ?? view.error);
 	if (error) return { status: "error", error };
 	if (!runId && latest.data && latest.data.runs.length === 0) return { status: "none" };
 	return { status: "loading" };

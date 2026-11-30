@@ -222,7 +222,7 @@ test("选中节点：检查器按「有异常的关注项、其余关注项、�
 	// 「在运行监控详情里打开」落到详情里的这个节点。
 	await expect(panel.getByRole("link", { name: "在运行监控详情里打开 fetch" })).toHaveAttribute(
 		"href",
-		`/runs/${running.runId}?view=detail&node=fetch`,
+		`/p/default/runs/${running.runId}?view=detail&node=fetch`,
 	);
 
 	// 检查器的概况（Esc 回到画布上的节点，再按一次取消选中）和运行监控的概览里都有了这一项。

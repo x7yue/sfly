@@ -186,7 +186,7 @@ test("删除机器人前的引用列表里有运行通知的设置", async ({ pa
 	const used = dialog.getByRole("list", { name: "引用这个机器人的场景" });
 	await expect(used.getByRole("link", { name: "订单压测" })).toHaveAttribute(
 		"href",
-		`/orchestrations/${scenario}`,
+		`/p/default/orchestrations/${scenario}`,
 	);
 	await expect(used).toContainText("运行通知（场景设置）");
 	await expect(dialog).toContainText("记为「未发送：机器人已删除」");

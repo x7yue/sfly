@@ -6,7 +6,7 @@ import { PAGE } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { TokensPage } from "#/tokens/TokensPanel";
 
-export const Route = createFileRoute("/_shell/projects/$project/tokens")({
+export const Route = createFileRoute("/p/$project/_shell/tokens")({
 	staticData: { crumb: PAGE.projectTokens },
 	component: ProjectTokensRoute,
 });

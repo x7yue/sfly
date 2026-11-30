@@ -7,11 +7,11 @@ import { Page, PageHeader, Panel, SectionHeading } from "#/components/page";
 import { apiQuery } from "#/lib/api";
 import { PAGE, SESSION } from "#/lib/copy";
 import { BACKGROUND_POLL_MS, STATUS_POLL_MS } from "#/lib/polling";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { NewSession } from "#/sessions/NewSession";
 import { SessionList } from "#/sessions/SessionList";
 
-export const Route = createFileRoute("/_shell/sessions/")({
+export const Route = createFileRoute("/p/$project/_shell/sessions/")({
 	staticData: { crumb: PAGE.assistant },
 	component: AssistantPage,
 });
@@ -22,8 +22,9 @@ export const Route = createFileRoute("/_shell/sessions/")({
  * 才看得到（#544）；别的时候每 10 秒（就绪状态里的探测结果，#498）。
  */
 function AssistantPage() {
+	const project = useProject();
 	const sessions = useQuery({
-		...apiQuery(sessionsApi.list, { params: { project: PROJECT } }),
+		...apiQuery(sessionsApi.list, { params: { project } }),
 		refetchOnWindowFocus: true,
 		// 有会话在做或排队时每 5 秒重新查询；标签页在后台时不查（`refetchIntervalInBackground` 默认就是 false，写明白）；
 		// 没有在做或排队的会话时每 10 秒：就绪状态里工作台探测项目外 Agent 的结果（#498）一直开着的页面也要看得到。

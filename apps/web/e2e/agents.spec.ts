@@ -4,7 +4,7 @@ import {
 	type AssignedTask,
 	agentClock,
 } from "../../server/test/support/fake-agent.js";
-import { setAgentDisabled, setAuthKind } from "./agent-admin-support";
+import { setAgentDisabled, setAuthKind, signInAs } from "./agent-admin-support";
 import { expect, test } from "./fixtures";
 import { createFocusScenario, saveVersion, setFocusItems } from "./focus-support";
 import {
@@ -618,6 +618,30 @@ test.describe("版本不一致", () => {
 				}),
 			);
 		expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(8);
+	});
+
+	test("立即更新是管理操作：只读成员看不到（按页面所在项目的范围，#499）", async ({
+		page,
+		context,
+		controlPlane,
+		connectAgent,
+	}) => {
+		const agent = await connectAgent({ name: "agent-waiting", agentVersion: "1.0.0" });
+		agent.send({
+			case: "heartbeat",
+			value: {
+				runningTasks: [],
+				update: { state: AgentUpdateState.WAITING_FOR_TASKS, remainingTasks: 1 },
+			},
+		});
+		await agent.sync();
+		await context.clearCookies();
+		await signInAs(context, controlPlane, { login: "viewer", role: "read_only" });
+		await page.goto("/p/default/agents");
+		await expect(header(page, "agent-waiting").locator("[data-status]")).toHaveText("更新中");
+		await expect(
+			header(page, "agent-waiting").getByRole("button", { name: "立即更新" }),
+		).toHaveCount(0);
 	});
 
 	test("立即更新：确认框列出会被终止的任务；取消不产生影响，确认后状态变为替换中", async ({

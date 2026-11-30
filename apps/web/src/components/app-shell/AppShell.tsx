@@ -13,12 +13,13 @@ import { agentCounts } from "#/agents/agent-status";
 import { AccountMenu } from "#/components/account/AccountMenu";
 import { OriginNotice } from "#/components/account/OriginNotice";
 import { Keys } from "#/components/page";
+import { ProjectSwitcher } from "#/components/projects/ProjectSwitcher";
 import { apiQuery } from "#/lib/api";
 import { useIdentity } from "#/lib/identity";
 import { BACKGROUND_POLL_MS } from "#/lib/polling";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { NAV_ITEMS, type NavItem } from "./navigation";
+import { NAV_ITEMS, type NavItem, navLink } from "./navigation";
 import { useOverlays } from "./overlays";
 import { toggleSidebar, useSidebarCollapsed } from "./sidebar-state";
 
@@ -53,15 +54,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 function Sidebar({ collapsed }: { collapsed: boolean }) {
+	const project = useProject();
 	const { open } = useOverlays();
 	const agents = useQuery({
-		...apiQuery(agentsApi.list, { params: { project: PROJECT } }),
+		...apiQuery(agentsApi.list, { params: { project } }),
 		refetchInterval: BACKGROUND_POLL_MS,
 	});
 	// 在线 / 总数，口径和控制台 Agent 面板的标题一样：已停用的不算在总数里（`agentCounts`）。
 	const { online, enabled } = agentCounts(agents.data?.agents ?? []);
 	const counts: Partial<Record<NavItem["to"], string>> = {
-		"/agents": agents.data && agents.data.agents.length > 0 ? `${online}/${enabled}` : undefined,
+		"/p/$project/agents":
+			agents.data && agents.data.agents.length > 0 ? `${online}/${enabled}` : undefined,
 	};
 
 	return (
@@ -85,8 +88,8 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 				{NAV_ITEMS.map((item) => (
 					<SidebarItem key={item.to} collapsed={collapsed} label={item.label}>
 						<Link
-							to={item.to}
-							activeOptions={{ exact: item.to === "/" }}
+							{...navLink(item, project)}
+							activeOptions={{ exact: item.to === "/p/$project" }}
 							className={cn("group", navItemClass(collapsed))}
 							activeProps={{ "aria-current": "page" }}
 						>
@@ -170,6 +173,7 @@ function Topbar() {
 
 	return (
 		<header className="flex h-(--topbar-height) flex-none items-center gap-2.5 border-b border-border-soft bg-bg pr-4 pl-5">
+			{identity.status === "user" && <ProjectSwitcher />}
 			<nav aria-label="面包屑">
 				<ol className="m-0 flex list-none items-center gap-1.5 p-0 text-sm text-fg-3">
 					<li>sfly</li>

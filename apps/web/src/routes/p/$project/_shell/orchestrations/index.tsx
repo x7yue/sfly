@@ -1,5 +1,5 @@
 import { agentsApi, orchestrationsApi } from "@sfly/schema";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
 	ArchiveIcon,
@@ -17,7 +17,7 @@ import { Page, PageHeader, Panel } from "#/components/page";
 import { apiQuery } from "#/lib/api";
 import { MESSAGE, PAGE, TERM } from "#/lib/copy";
 import { STATUS_POLL_MS } from "#/lib/polling";
-import { PROJECT } from "#/lib/project";
+import { keepWithinProject, useProject } from "#/lib/project";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { useSearchInput } from "#/lib/use-search-input";
 import { ScenarioCards, ScenarioRunDrawer, ScenarioTable } from "#/scenarios/ScenarioList";
@@ -36,7 +36,7 @@ const ScenariosSearch = z.object({
 });
 type ScenariosSearch = z.infer<typeof ScenariosSearch>;
 
-export const Route = createFileRoute("/_shell/orchestrations/")({
+export const Route = createFileRoute("/p/$project/_shell/orchestrations/")({
 	staticData: { crumb: PAGE.scenarios },
 	validateSearch: ScenariosSearch,
 	component: ScenariosPage,
@@ -50,6 +50,7 @@ const STATUS_OPTIONS = [
 ] as const;
 
 function ScenariosPage() {
+	const project = useProject();
 	const search = Route.useSearch();
 	const navigate = useNavigate({ from: Route.fullPath });
 	const overlays = useOverlays();
@@ -58,7 +59,7 @@ function ScenariosPage() {
 
 	const scenarios = useQuery({
 		...apiQuery(orchestrationsApi.list, {
-			params: { project: PROJECT },
+			params: { project },
 			query: {
 				q: search.q || undefined,
 				status: search.status,
@@ -66,11 +67,11 @@ function ScenariosPage() {
 				archived: search.archived ? "true" : undefined,
 			},
 		}),
-		// 搜索、切换筛选时保留上一次的结果，不闪骨架；运行状态每 5 秒刷新。
-		placeholderData: keepPreviousData,
+		// 搜索、切换筛选时保留上一次的结果，不闪骨架（换了项目不保留）；运行状态每 5 秒刷新。
+		placeholderData: keepWithinProject(project),
 		refetchInterval: STATUS_POLL_MS,
 	});
-	const agents = useQuery(apiQuery(agentsApi.list, { params: { project: PROJECT } }));
+	const agents = useQuery(apiQuery(agentsApi.list, { params: { project } }));
 	const filtered = Boolean(search.q || search.status || search.agent);
 	const searchBox = useSearchInput(search.q, (q) => setSearch({ q }));
 	useListNavigation();
@@ -82,7 +83,7 @@ function ScenariosPage() {
 				title={search.archived ? PAGE.archivedScenarios : PAGE.scenarios}
 				count={scenarios.data?.orchestrations.length}
 				actions={
-					<Button variant="primary" onClick={() => overlays.open("new-scenario")}>
+					<Button variant="primary" onClick={() => overlays.project?.newScenario()}>
 						<PlusIcon />
 						新建场景
 					</Button>
@@ -183,11 +184,15 @@ function ScenariosPage() {
 									description="场景把节点串成一条测试链路。新建后自带一个入口节点；需要先发布至少一个节点包。"
 								>
 									<div className="flex justify-center gap-2">
-										<Button onClick={() => overlays.open("new-scenario")}>
+										<Button onClick={() => overlays.project?.newScenario()}>
 											<PlusIcon />
 											新建场景
 										</Button>
-										<Button variant="ghost" render={<Link to="/packages" />} nativeButton={false}>
+										<Button
+											variant="ghost"
+											render={<Link to="/p/$project/packages" params={{ project }} />}
+											nativeButton={false}
+										>
 											查看节点包
 										</Button>
 									</div>

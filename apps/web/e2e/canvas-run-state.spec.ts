@@ -70,7 +70,7 @@ test("切换到运行状态：叠加最近一次运行的节点状态，进入�
 	await expect(page.getByRole("button", { name: /保存/ })).toHaveCount(0);
 	await expect(page.getByRole("link", { name: "打开运行监控" })).toHaveAttribute(
 		"href",
-		`/runs/${runId}`,
+		`/p/default/runs/${runId}`,
 	);
 
 	await nodeCard(page, "fetch").click();
@@ -212,7 +212,7 @@ test("从监控页「在画布中打开」带入该运行（不是最近一次�
 	await openMonitor(page, clock, runId);
 
 	await page.getByRole("banner").getByRole("link", { name: "在画布中打开" }).click();
-	await expect(page).toHaveURL(`/orchestrations/${scenarioId}?run=${runId}`);
+	await expect(page).toHaveURL(`/p/default/orchestrations/${scenarioId}?run=${runId}`);
 	await expect(modes(page).getByRole("button", { name: /运行状态/ })).toHaveAttribute(
 		"aria-pressed",
 		"true",
@@ -223,7 +223,7 @@ test("从监控页「在画布中打开」带入该运行（不是最近一次�
 
 	await nodeCard(page, "fetch").click();
 	await inspector(page).getByRole("link", { name: "在运行监控详情里打开 fetch" }).click();
-	await expect(page).toHaveURL(`/runs/${runId}?view=detail&node=fetch`);
+	await expect(page).toHaveURL(`/p/default/runs/${runId}?view=detail&node=fetch`);
 	await expect(page.locator('[data-node-row="fetch"] button')).toHaveAttribute(
 		"aria-pressed",
 		"true",
@@ -254,18 +254,18 @@ test("画布的运行状态与运行监控之间的入口有定向的页面过�
 	});
 
 	await page.getByRole("link", { name: "打开运行监控" }).click();
-	await expect(page).toHaveURL(`/runs/${runId}?view=overview`);
+	await expect(page).toHaveURL(`/p/default/runs/${runId}?view=overview`);
 	await expect(pill("run-status")).toHaveCSS("view-transition-name", "run-state");
 	expect(await transitions()).toEqual([["to-monitor"]]);
 
 	await page.getByRole("banner").getByRole("link", { name: "在画布中打开" }).click();
-	await expect(page).toHaveURL(`/orchestrations/${scenarioId}?run=${runId}`);
+	await expect(page).toHaveURL(`/p/default/orchestrations/${scenarioId}?run=${runId}`);
 	await expect(page.getByTestId("canvas-run")).toContainText(runId.slice(0, 8));
 	expect(await transitions()).toEqual([["to-canvas"]]);
 
 	await page.emulateMedia({ reducedMotion: "reduce" });
 	await page.getByRole("link", { name: "打开运行监控" }).click();
-	await expect(page).toHaveURL(`/runs/${runId}?view=overview`);
+	await expect(page).toHaveURL(`/p/default/runs/${runId}?view=overview`);
 	expect(await transitions()).toEqual([]);
 });
 
