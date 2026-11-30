@@ -69,7 +69,10 @@ export interface SubmittedRequest {
 	path: string;
 	route: string;
 	params: Record<string, string>;
+	/** 原样的请求体：加密存下，批准后原样重放。 */
 	body: unknown;
+	/** 按契约解析之后的请求体（补上默认值，和处理函数拿到的一样）：算摘要用，不存。没给时用 `body`。 */
+	parsedBody?: unknown;
 }
 
 /** 规范化的 JSON（对象的键排序）：同一个请求得到同一个 HMAC。 */
@@ -171,7 +174,12 @@ export class PendingOperations {
 		try {
 			summary = await (this.deps.summarize ?? summarize)(
 				{ db: this.deps.db, orchestrations: this.deps.orchestrations },
-				{ route: request.route, params: request.params, body: request.body, sessionId },
+				{
+					route: request.route,
+					params: request.params,
+					body: "parsedBody" in request ? request.parsedBody : request.body,
+					sessionId,
+				},
 			);
 		} catch (error) {
 			if (isStorageError(error)) throw error;

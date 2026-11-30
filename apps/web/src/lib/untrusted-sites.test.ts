@@ -351,7 +351,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			// 原请求的响应里的说明）。时间线上那一行只写原因。
 			"sessions/PendingOperations.tsx": {
 				wrapped: [
-					"line",
+					"segment.member",
 					"operation.reason",
 					"operation.requested_by",
 					"who.by",

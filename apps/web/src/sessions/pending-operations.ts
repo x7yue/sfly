@@ -3,12 +3,12 @@ import {
 	type ApprovableKind,
 	type PendingOperationStatus,
 	type PendingOperationView,
-	type ProjectView,
 	SCOPE_LABELS,
 	type Scope,
 } from "@sfly/schema";
 import type { StatusKind } from "#/components/status";
 import { SESSION } from "#/lib/copy";
+import type { ProjectScopes } from "#/lib/project-scopes";
 
 /**
  * 会话页的待批准的操作（#496）：卡片要的几件事都在这里算，组件只管画（`PendingOperations.tsx`）。
@@ -54,32 +54,21 @@ export function missingScopes(kind: ApprovableKind, scopes: readonly Scope[]): S
 }
 
 /**
- * 当前用户在会话所属项目里的范围：取「列出我能进的项目」（`GET /projects`）里这个项目的那一项。清单还没读到、读不到、
- * 项目不在清单里时为 null（不知道）。不用 `CurrentUser.scopes`：它只是默认项目里的。
- */
-export function projectScopes(
-	projects: readonly Pick<ProjectView, "id" | "scopes">[] | undefined,
-	project: string,
-): readonly Scope[] | null {
-	return projects?.find((item) => item.id === project)?.scopes ?? null;
-}
-
-/**
- * 能不能批准、拒绝：只有待批准的、并且当前用户不缺范围时能；不能时 `reason` 写为什么（待批准却缺范围时）。
- * `scopes` 为 null 是不知道当前用户在这个项目里的范围：不当作有，按钮不可用、写「还不知道」，不等服务端拒绝（403）才知道。
+ * 能不能批准、拒绝：只有待批准的、并且知道当前用户在会话所属项目里的范围（{@link ProjectScopes}）、不缺这一种要的范围时能；
+ * 不能时 `reason` 写为什么。不知道范围（还没读到、读失败了、不在项目里）时按钮不可用、写原因，不等服务端拒绝（403）才知道。
  */
 export function decisionState(
 	operation: Pick<PendingOperationView, "kind" | "status">,
-	scopes: readonly Scope[] | null,
+	scopes: ProjectScopes,
 ):
 	| { show: false }
 	| { show: true; enabled: true }
 	| { show: true; enabled: false; reason: string } {
 	if (operation.status !== "pending") return { show: false };
-	if (scopes === null) {
-		return { show: true, enabled: false, reason: SESSION.operations.unknownScopes };
+	if (!scopes.known) {
+		return { show: true, enabled: false, reason: SESSION.operations.unknownScopes[scopes.why] };
 	}
-	const missing = missingScopes(operation.kind, scopes);
+	const missing = missingScopes(operation.kind, scopes.scopes);
 	if (missing.length === 0) return { show: true, enabled: true };
 	return {
 		show: true,

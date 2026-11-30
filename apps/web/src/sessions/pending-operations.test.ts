@@ -5,6 +5,7 @@ import type {
 	SessionEvent,
 } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
+import { projectScopesFrom } from "#/lib/project-scopes";
 import {
 	decider,
 	decisionState,
@@ -13,7 +14,6 @@ import {
 	OPERATION_STATUS,
 	orderOperations,
 	pathTarget,
-	projectScopes,
 	requestPath,
 	requiredScopes,
 } from "./pending-operations";
@@ -37,7 +37,12 @@ const view = (over: Partial<PendingOperationView> = {}): PendingOperationView =>
 	method: "POST",
 	path: `/orchestrations/${SCENARIO}/versions`,
 	reason: "会话令牌只能改这个会话建的和勾选了的场景",
-	summary: ["改动节点 ping：inputs.host"],
+	summary: {
+		state: "computed",
+		lines: [
+			[{ text: "改节点 " }, { member: "ping" }, { text: "：改 " }, { member: "inputs.host" }],
+		],
+	},
 	status: "pending",
 	requested_by: "小编",
 	created_at: "2026-01-01T00:00:05.000Z",
@@ -48,8 +53,11 @@ const view = (over: Partial<PendingOperationView> = {}): PendingOperationView =>
 	...over,
 });
 
-const EDITOR = ["read", "run", "edit", "session_build", "publish"] as const;
-const READER = ["read"] as const;
+const EDITOR = {
+	known: true,
+	scopes: ["read", "run", "edit", "session_build", "publish"],
+} as const;
+const READER = { known: true, scopes: ["read"] } as const;
 
 describe("批准、拒绝的按钮可不可用", () => {
 	it("待批准、当前用户有这一种要的范围：两个按钮都可用", () => {
@@ -78,33 +86,61 @@ describe("批准、拒绝的按钮可不可用", () => {
 		);
 	});
 
-	it("不知道范围（项目清单还没读到、读不到、会话的项目不在清单里）：按钮不可用，写「还不知道」，不当作有权限", () => {
-		expect(decisionState(view(), null)).toEqual({
+	it("不知道范围（项目清单还没读到、读失败了、会话的项目不在清单里）：按钮不可用，写为什么，不当作有权限", () => {
+		expect(decisionState(view(), { known: false, why: "loading" })).toEqual({
 			show: true,
 			enabled: false,
 			reason: "还不知道你在这个项目里的权限，暂时不能批准或拒绝",
 		});
+		expect(decisionState(view(), { known: false, why: "failed" })).toEqual({
+			show: true,
+			enabled: false,
+			reason: "读不到你在这个项目里的权限，暂时不能批准或拒绝：刷新页面重试",
+		});
+		expect(decisionState(view(), { known: false, why: "missing" })).toMatchObject({
+			show: true,
+			enabled: false,
+		});
 		// 处理过的照样没有按钮。
-		expect(decisionState(view({ status: "succeeded" }), null)).toEqual({ show: false });
+		expect(decisionState(view({ status: "succeeded" }), { known: false, why: "failed" })).toEqual({
+			show: false,
+		});
 	});
 
-	it("范围取会话所属项目的那一项；清单没读到、项目不在清单里时是不知道", () => {
-		const projects = [
-			{ id: "default", scopes: [...EDITOR] },
-			{ id: "beta", scopes: [...READER] },
-		];
-		expect(projectScopes(projects, "beta")).toEqual(READER);
-		expect(projectScopes(projects, "default")).toEqual(EDITOR);
-		expect(projectScopes(projects, "gamma")).toBeNull();
-		expect(projectScopes(undefined, "default")).toBeNull();
-		expect(projectScopes([], "default")).toBeNull();
+	it("范围取会话所属项目的那一项；清单没读到、读失败了、项目不在清单里时是不知道", () => {
+		const data = {
+			projects: [
+				{ id: "default", scopes: [...EDITOR.scopes] },
+				{ id: "beta", scopes: [...READER.scopes] },
+			],
+		};
+		const ok = { status: "success" as const, data };
+		expect(projectScopesFrom(ok, "beta")).toEqual(READER);
+		expect(projectScopesFrom(ok, "default")).toEqual(EDITOR);
+		expect(projectScopesFrom(ok, "gamma")).toEqual({ known: false, why: "missing" });
+		expect(projectScopesFrom({ status: "pending" }, "default")).toEqual({
+			known: false,
+			why: "loading",
+		});
+		// 先读成功、后台刷新失败：缓存里还有上次的数据，也算不知道（旧的范围可能已经不对了）。
+		expect(projectScopesFrom({ status: "error", data }, "default")).toEqual({
+			known: false,
+			why: "failed",
+		});
 		// 在默认项目里是编辑者、在会话的项目里只读：按会话的项目，不可用。
-		expect(decisionState(view({ project: "beta" }), projectScopes(projects, "beta"))).toMatchObject(
-			{ show: true, enabled: false },
-		);
+		expect(decisionState(view({ project: "beta" }), projectScopesFrom(ok, "beta"))).toMatchObject({
+			show: true,
+			enabled: false,
+		});
 		// 在项目里但一个范围都没有（空数组）是知道了、缺范围，不是不知道。
 		expect(
-			decisionState(view(), projectScopes([{ id: "default", scopes: [] }], "default")),
+			decisionState(
+				view(),
+				projectScopesFrom(
+					{ status: "success", data: { projects: [{ id: "default", scopes: [] }] } },
+					"default",
+				),
+			),
 		).toEqual({ show: true, enabled: false, reason: "你没有「编辑」范围，不能批准或拒绝这一条" });
 	});
 

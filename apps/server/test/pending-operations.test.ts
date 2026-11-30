@@ -742,6 +742,27 @@ describe("待批准的操作（#496）", () => {
 			expect(JSON.stringify(op)).not.toContain("值-庚-5d1c");
 		});
 
+		it("请求体省略了契约有默认值的字段（入口没写 params）：按解析之后的请求体算，和保存看到的一样，算得出来", async () => {
+			const { token } = await sessionWithToken();
+			const id = await scenarioIn();
+			const op = await accepted(
+				await send("POST", `/orchestrations/${id}/versions`, token, {
+					base_version: 1,
+					document: {
+						default_agent: "agent-z",
+						nodes: [
+							{ id: "entry", kind: "entry" },
+							{ id: "a", kind: "package", package: "stub", node: "echo", inputs: {} },
+						],
+						edges: [{ from: "entry", to: "a", kind: "chain" }],
+						packages: { stub: "1.0.0" },
+					},
+				}),
+			);
+			expect(op.summary.state).toBe("computed");
+			expect(rendered(op.summary)).toContain("场景的设置：改 ‹default_agent›");
+		});
+
 		it("新文档没写坐标：摘要和保存之后实际存下的布局一致（原来的坐标被整理布局换掉就写移动了）", async () => {
 			const { sessionId, token } = await sessionWithToken();
 			const id = await scenarioIn();

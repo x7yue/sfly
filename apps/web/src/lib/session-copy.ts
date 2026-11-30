@@ -399,8 +399,14 @@ export const SESSION = {
 		/** 当前用户没有这一种要的范围：按钮不可用，写缺什么。 */
 		noScope: (labels: readonly string[]) =>
 			`你没有「${labels.join("」「")}」范围，不能批准或拒绝这一条`,
-		/** 还不知道当前用户在会话所属项目里的范围（项目清单还没读到、读不到、项目不在清单里）：按钮不可用，不当作有权限。 */
-		unknownScopes: "还不知道你在这个项目里的权限，暂时不能批准或拒绝",
+		/** 不知道当前用户在会话所属项目里的范围（`ProjectScopes`）：按钮不可用，写为什么，不当作有权限。 */
+		unknownScopes: {
+			loading: "还不知道你在这个项目里的权限，暂时不能批准或拒绝",
+			failed: "读不到你在这个项目里的权限，暂时不能批准或拒绝：刷新页面重试",
+			missing: "你不在这个会话所属的项目里，不能批准或拒绝",
+		},
+		/** 摘要算不出来（`OperationSummary` 的 `unavailable`）：醒目写出来，按钮照常可用。 */
+		summaryUnavailable: "这一条要做什么算不出来：请先看原请求和越权的原因，拿不准就拒绝或问发起人",
 		approveFailed: "没有批准成：",
 		rejectFailed: "没有拒绝成：",
 		loadFailed: "读不到待批准的操作：",

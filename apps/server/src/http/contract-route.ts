@@ -243,7 +243,7 @@ function register<D extends RouteDef>(
 				);
 			}
 			if (req.pendingApproval !== null && req.access !== null && app.pendingOperations !== null) {
-				return submitPending(app.pendingOperations, def, req, reply);
+				return submitPending(app.pendingOperations, def, req, reply, request.body);
 			}
 			return handler(request, reply, req);
 		},
@@ -256,6 +256,8 @@ async function submitPending(
 	def: RouteDef,
 	req: FastifyRequest,
 	reply: FastifyReply,
+	/** 按契约解析之后的请求体（算摘要用；存下、重放的是原样的 `req.body`）。 */
+	parsedBody: unknown,
 ): Promise<FastifyReply> {
 	const pending = req.pendingApproval;
 	const access = req.access;
@@ -273,6 +275,7 @@ async function submitPending(
 				),
 			),
 			body: req.body ?? null,
+			parsedBody,
 		});
 		return reply.code(202).send(accepted);
 	} catch (error) {

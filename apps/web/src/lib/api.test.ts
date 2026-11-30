@@ -151,7 +151,7 @@ describe("待批准的操作（#496）：按状态码认，不按字段", () => 
 		method: "POST",
 		path: "/orchestrations/x/versions",
 		reason: "没勾选",
-		summary: [],
+		summary: { state: "none" },
 		status: "succeeded",
 		requested_by: "小编",
 		created_at: "2026-11-30T00:00:00.000Z",

@@ -5,6 +5,7 @@ import type { TestControlPlane } from "../../server/test/support/test-control-pl
 import { signInAs } from "./agent-admin-support";
 import { expect, test } from "./fixtures";
 import { decide, setupPendingOperations as setup, submitSave } from "./pending-operations-support";
+import { unsafeTextOn } from "./untrusted-support";
 
 // 会话页的待批准的操作（#496）：会话令牌对没勾选的场景保存版本，控制面不执行、存成待批准的操作（202）。会话页右栏最上面的卡片写出
 // 种类、原请求、越权的原因、谁发起；有权限的人点「批准」，控制面以他的身份执行，卡片变成执行成功；点「拒绝」变成已拒绝；没有范围的人
@@ -16,6 +17,9 @@ async function headVersion(controlPlane: TestControlPlane, scenario: string): Pr
 	const res = await controlPlane.fetch(`/orchestrations/${scenario}`);
 	return ((await res.json()) as { head_version: number }).head_version;
 }
+
+/** 读不到我能进的项目时按钮下面写的。 */
+const PROJECTS_FAILED = "读不到你在这个项目里的权限，暂时不能批准或拒绝：刷新页面重试";
 
 const panel = (page: Page) => page.getByTestId("pending-operations");
 const card = (page: Page, id: string) => page.locator(`[data-operation-card="${id}"]`);
@@ -184,12 +188,29 @@ test("读不到我能进的项目（不知道当前用户在会话的项目里�
 	await expect(card(page, operation.id).getByTestId("pending-operation-status")).toHaveText(
 		"待批准",
 	);
-	await expectBlocked(
-		page,
-		operation.id,
-		"还不知道你在这个项目里的权限，暂时不能批准或拒绝",
-		decisions,
+	await expectBlocked(page, operation.id, PROJECTS_FAILED, decisions);
+});
+
+test("我能进的项目先读成功、之后刷新失败（缓存里还有上次的范围）：按钮不可用，写读不到，点了不发请求", async ({
+	page,
+	controlPlane,
+}) => {
+	const { scenario, session, token } = await setup(controlPlane);
+	const operation = await submitSave(controlPlane, token, scenario);
+	const decisions = countDecisions(page);
+	await page.goto(`/sessions/${session}`);
+	const approve = card(page, operation.id).getByTestId("pending-operation-approve");
+	await expect(approve).not.toHaveAttribute("aria-disabled", "true");
+	await page.route("**/api/projects", (route) =>
+		route.fulfill({
+			status: 500,
+			contentType: "application/json",
+			body: JSON.stringify({ error: { code: "internal", message: "控制面出错了" } }),
+		}),
 	);
+	// 页面重新可见时 react-query 重新读：这一次（连同重试）都失败。
+	await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+	await expectBlocked(page, operation.id, PROJECTS_FAILED, decisions);
 });
 
 test("原请求的查询参数只写名字，正文和悬停提示里都没有值；这一条要做的几行写在原请求下面，按别人写的文字显示", async ({
@@ -205,7 +226,14 @@ test("原请求的查询参数只写名字，正文和悬停提示里都没有�
 		const body = (await response.json()) as { operations: PendingOperationView[] };
 		for (const item of body.operations) {
 			item.path = `/orchestrations/${scenario}/versions?dry_run=1&token=${secret}&note=a%26b=${secret}`;
-			item.summary = ["改动节点 ping：inputs.host", "运行预设：测试环境\u202e（参数 host）"];
+			item.summary = {
+				state: "computed",
+				lines: [
+					[{ text: "改节点 " }, { member: "ping" }, { text: "：改 " }, { member: "inputs.host" }],
+					// 成员写的名字开头是零宽连接符：单独一段经不可信文字的组件，标得出来（拼在「「」后面再检查就标不出来了）。
+					[{ text: "运行预设「" }, { member: "\u200d测试环境\u202e" }, { text: "」" }],
+				],
+			};
 		}
 		await route.fulfill({ response, json: body });
 	});
@@ -223,11 +251,13 @@ test("原请求的查询参数只写名字，正文和悬停提示里都没有�
 	await expect(request.getByRole("link")).toHaveAttribute("href", `/orchestrations/${scenario}`);
 	const summary = one.getByRole("list", { name: "这一条要做的" });
 	await expect(summary.getByRole("listitem")).toHaveText([
-		"改动节点 ping：inputs.host",
-		// 方向控制字符不原样留下（不可信文字的组件换成看得见的记号）。
-		/^运行预设：测试环境.+（参数 host）$/,
+		"改节点 ping：改 inputs.host",
+		// 零宽连接符、方向控制字符不原样留下（不可信文字的组件换成看得见的记号）。
+		/^运行预设「.+测试环境.+」$/,
 	]);
-	expect(await summary.getByRole("listitem").nth(1).textContent()).not.toContain("\u202e");
+	const second = summary.getByRole("listitem").nth(1);
+	await expect(second.getByRole("img", { name: "零宽连接符" })).toHaveCount(1);
+	expect(await unsafeTextOn(page, summary)).toEqual([]);
 	// 在原请求下面、越权的原因上面。
 	const order = await one.evaluate((li) =>
 		[...li.querySelectorAll("[data-testid]")].map((el) => el.getAttribute("data-testid")),
@@ -262,6 +292,40 @@ test("这一条要做的：同一个场景两次改的地方不同，两张卡�
 		expect(first).not.toContain(value);
 		expect(second).not.toContain(value);
 	}
+});
+
+test("这一条要做的算不出来：卡片醒目写出来，按钮照常可用；没有摘要的不画这一块", async ({
+	page,
+	controlPlane,
+}) => {
+	const { scenario, session, token } = await setup(controlPlane);
+	const unavailable = await submitSave(controlPlane, token, scenario, "agent-a", "h-1.example");
+	const none = await submitSave(controlPlane, token, scenario, "agent-a", "h-2.example");
+	// 控制面算得出这两条：在清单的响应里换成算不出来、没有。
+	await page.route(`**/api/sessions/${session}/operations*`, async (route) => {
+		const response = await route.fetch();
+		const body = (await response.json()) as { operations: PendingOperationView[] };
+		for (const item of body.operations) {
+			if (item.id === unavailable.id) {
+				item.summary = { state: "unavailable", reason: "calculation_failed" };
+			}
+			if (item.id === none.id) item.summary = { state: "none" };
+		}
+		await route.fulfill({ response, json: body });
+	});
+	await page.goto(`/sessions/${session}`);
+	const failed = card(page, unavailable.id);
+	await expect(failed.getByTestId("pending-operation-summary-unavailable")).toHaveText(
+		"这一条要做什么算不出来：请先看原请求和越权的原因，拿不准就拒绝或问发起人",
+	);
+	await expect(failed.getByTestId("pending-operation-approve")).not.toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+	const empty = card(page, none.id);
+	await expect(empty.getByTestId("pending-operation-status")).toHaveText("待批准");
+	await expect(empty.getByTestId("pending-operation-summary")).toHaveCount(0);
+	await expect(empty.getByTestId("pending-operation-summary-unavailable")).toHaveCount(0);
 });
 
 test("发起人已经没有权限：批准被拒（409），卡片写出控制面的说明，变成已作废", async ({

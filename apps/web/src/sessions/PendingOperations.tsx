@@ -1,13 +1,12 @@
 import {
 	APPROVABLE_KIND_LABELS,
+	type OperationSummary,
 	type PendingOperationView,
 	pendingOperationsApi,
-	projectsApi,
-	type Scope,
 } from "@sfly/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useId, useMemo } from "react";
+import { Fragment, useEffect, useId, useMemo } from "react";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { StatusPill } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
@@ -15,6 +14,7 @@ import { ApiError, apiQuery, callApi } from "#/lib/api";
 import { SESSION } from "#/lib/copy";
 import { errorText, formatClock, formatFullDateTime, shortId } from "#/lib/format";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { type ProjectScopes, useProjectScopes } from "#/lib/project-scopes";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { FormAlert } from "@/components/ui/form-field";
@@ -24,7 +24,6 @@ import {
 	OPERATION_STATUS,
 	orderOperations,
 	pathTarget,
-	projectScopes,
 	requestPath,
 } from "./pending-operations";
 
@@ -41,8 +40,8 @@ const COPY = SESSION.operations;
  *   重新读：卡片要的发起人、原因、处理的人不在事件里。批准、拒绝之后也重新读。读不到时写原因和「重试」；404（会话没有了）不写，
  *   页面自己会回到列表。
  * - **按钮**：当前用户没有这一种要的范围（`decisionState`）时不可用（仍可聚焦，读屏读得到原因），下面写缺什么。范围是当前用户在
- *   **会话所属项目**里的（`GET /projects` 里那一项，`projectScopes`），不是 `CurrentUser.scopes`（只是默认项目里的）；还没读到、
- *   读不到、项目不在清单里时不知道，按钮也不可用、写「还不知道」，不当作有权限等服务端拒绝。批准、拒绝出错（403、409 已经处理过、409 发起人已经没有权限）
+ *   **会话所属项目**里的（`useProjectScopes`：`GET /projects` 里那一项），不是 `CurrentUser.scopes`（只是默认项目里的）；还没读到、
+ *   读失败了（哪怕缓存里有上次读到的）、项目不在清单里时不知道，按钮也不可用、写原因，不当作有权限等服务端拒绝。批准、拒绝出错（403、409 已经处理过、409 发起人已经没有权限）
  *   时把服务端的说明写在卡片上，并重新读一次（状态可能已经变了）。按钮随处理消失时焦点交给这张卡片。
  * - 发起人、处理的人的名字、路径、要做的几行、原因和结果的原因都当作别人写的文字：路径是会话令牌发的请求，要做的几行里有节点 ID、
  *   预设名，原因里拼着场景名和原请求的响应里的说明。
@@ -71,9 +70,8 @@ export function PendingOperations({
 	useEffect(() => {
 		if (signal > 0) void client.invalidateQueries({ queryKey });
 	}, [signal, client, queryKey]);
-	// 当前用户在会话所属项目里的范围；没读到（加载中、出错、不在清单里）时为 null，按钮不可用。
-	const projects = useQuery(apiQuery(projectsApi.list));
-	const scopes = projectScopes(projects.data?.projects, project);
+	// 当前用户在会话所属项目里的范围；不知道（还没读到、读失败了，哪怕缓存里有上次的、不在项目里）时按钮不可用。
+	const scopes = useProjectScopes(project);
 	const headingId = useId();
 
 	if (list.isPending) return null;
@@ -132,7 +130,7 @@ function OperationCard({
 	onSettled,
 }: {
 	operation: PendingOperationView;
-	scopes: readonly Scope[] | null;
+	scopes: ProjectScopes;
 	/** 批准、拒绝之后（成没成都）：重新读清单。 */
 	onSettled: () => void;
 }) {
@@ -173,20 +171,7 @@ function OperationCard({
 				{APPROVABLE_KIND_LABELS[operation.kind]}
 			</p>
 			<RequestLine method={operation.method} path={operation.path} />
-			{operation.summary.length > 0 && (
-				<ul
-					data-testid="pending-operation-summary"
-					aria-label={COPY.summary}
-					className="m-0 flex list-none flex-col gap-0.5 border-l border-border-soft py-0.5 pl-2 text-fg-2"
-				>
-					{operation.summary.map((line, index) => (
-						// biome-ignore lint/suspicious/noArrayIndexKey: 几行是控制面按接口算的，可能重复，顺序不变，用位置做 key。
-						<li key={index} className="wrap-anywhere">
-							<UntrustedText text={line} />
-						</li>
-					))}
-				</ul>
-			)}
+			<Summary summary={operation.summary} />
 			<p data-testid="pending-operation-reason" className="m-0 wrap-anywhere text-fg-2">
 				{COPY.reason}
 				<UntrustedText text={operation.reason} />
@@ -271,6 +256,50 @@ function OperationCard({
 				</FormAlert>
 			)}
 		</li>
+	);
+}
+
+/**
+ * 这一条要做的（控制面存操作时算好的，`OperationSummary`）：
+ * - 算出来了：逐行、逐段画。固定文案照写；成员写的段（场景名、节点 ID、字段路径、预设名）每一段单独经不可信文字的组件，
+ *   在自己的边界上处理（拼成句子再检查的话，名字开头的不可见字符跟在「「」后面就认不出来了）。
+ * - 算不出来：醒目写一句，不藏掉；按钮照常可用（批准执行时保存路径自己会检查）。
+ * - 没有摘要：不画。
+ */
+function Summary({ summary }: { summary: OperationSummary }) {
+	if (summary.state === "none") return null;
+	if (summary.state === "unavailable") {
+		return (
+			<p
+				data-testid="pending-operation-summary-unavailable"
+				role="note"
+				className="m-0 border-l-2 border-warn-line py-0.5 pl-2 font-medium text-warn-fg"
+			>
+				{COPY.summaryUnavailable}
+			</p>
+		);
+	}
+	return (
+		<ul
+			data-testid="pending-operation-summary"
+			aria-label={COPY.summary}
+			className="m-0 flex list-none flex-col gap-0.5 border-l border-border-soft py-0.5 pl-2 text-fg-2"
+		>
+			{summary.lines.map((line, index) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: 几行是控制面按接口算的，可能重复，顺序不变，用位置做 key。
+				<li key={index} className="wrap-anywhere">
+					{line.map((segment, at) =>
+						"text" in segment ? (
+							// biome-ignore lint/suspicious/noArrayIndexKey: 一行里的段顺序不变。
+							<Fragment key={at}>{segment.text}</Fragment>
+						) : (
+							// biome-ignore lint/suspicious/noArrayIndexKey: 一行里的段顺序不变。
+							<UntrustedText key={at} text={segment.member} />
+						),
+					)}
+				</li>
+			))}
+		</ul>
 	);
 }
 
