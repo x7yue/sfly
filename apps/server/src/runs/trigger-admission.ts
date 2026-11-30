@@ -18,6 +18,7 @@ import {
 } from "./default-secret-refs.js";
 import {
 	AGENT_NOT_GRANTED,
+	type AgentUse,
 	notGranted,
 	paramAgentUses,
 	staticAgentUses,
@@ -338,10 +339,44 @@ export function createTriggerAdmission(checks: {
 			granted === null
 				? new Map()
 				: await nodeTypesOf(tx, orchestration.projectId, version.document, version.sessionId);
-		const staticRefusal = notGranted(staticAgentUses(version.document, nodeTypes), granted);
+		const staticUses = staticAgentUses(version.document, nodeTypes);
+		const staticRefusal = notGranted(staticUses, granted);
 		if (staticRefusal) {
-			return notGrantedRejection(tx, orchestration.projectId, staticRefusal);
+			const rejection = await notGrantedRejection(tx, orchestration.projectId, staticRefusal);
+			if (rejection.approvableAgents === undefined) return rejection;
 		}
+		// 静态的缺项可以批准时（#496）先不返回：同一次触发里引用入口参数选出的 Agent 要等参数定下来才知道，两部分合在一起才是
+		// 要批准放开的完整名单（下面按参数值查勾选时合并）。中间别的原因拒绝时（预检、参数……）照旧报静态的缺项，权限先于这些，
+		// 也不存成待批准的操作：请求批准了也做不成。
+		const admitted = await admitAfterStatic(
+			tx,
+			orchestrationId,
+			request,
+			orchestration,
+			version,
+			nodeTypes,
+			granted,
+			staticUses,
+		);
+		if (staticRefusal && !admitted.ok && admitted.code !== AGENT_NOT_GRANTED) {
+			return reject(403, AGENT_NOT_GRANTED, staticRefusal.message, {
+				agents: staticRefusal.agents,
+			});
+		}
+		return admitted;
+	};
+
+	/** 静态的 Agent 检查之后的准入；`staticUses` 和按参数值选出的 Agent 合在一起查勾选。 */
+	async function admitAfterStatic(
+		tx: Tx,
+		orchestrationId: string,
+		request: TriggerRequest,
+		orchestration: typeof orchestrations.$inferSelect,
+		version: typeof orchestrationVersions.$inferSelect,
+		nodeTypes: Parameters<typeof staticAgentUses>[1],
+		granted: readonly string[] | null,
+		staticUses: readonly AgentUse[],
+	): Promise<AdmittedTrigger | TriggerRejection> {
 		const problems = [
 			...(await checks.preflight(
 				tx,
@@ -441,7 +476,10 @@ export function createTriggerAdmission(checks: {
 		const { presetName, presetParams } = applied.runPreset;
 		// 「Agent」类型的输入引用入口参数的，按这次的实际值查勾选（值取自 secret 参数时说明里打码）；同样先于按参数值做的其它检查。
 		const checkedPlan = withPresetSecrets(effective, new Set(Object.keys(secretRefs)));
-		const paramRefusal = notGranted(paramAgentUses(checkedPlan, filled.params, nodeTypes), granted);
+		const paramRefusal = notGranted(
+			[...staticUses, ...paramAgentUses(checkedPlan, filled.params, nodeTypes)],
+			granted,
+		);
 		if (paramRefusal) {
 			return notGrantedRejection(tx, orchestration.projectId, paramRefusal);
 		}
@@ -477,5 +515,5 @@ export function createTriggerAdmission(checks: {
 			runPreset: applied.runPreset,
 			secretRefs,
 		};
-	};
+	}
 }

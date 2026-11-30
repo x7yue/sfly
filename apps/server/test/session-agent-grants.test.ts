@@ -396,6 +396,49 @@ describe("会话触发的运行只能用会话勾选了的 Agent", () => {
 			await agentA.succeed(c);
 		});
 
+		it("静态用到的和入口参数选出的都没勾选：一次列全（202 的 agents 两台都有）；不改场景、不改勾选直接批准，运行照常触发、两台都放开", async () => {
+			const id = await scenario(withAgentInput("${{ params.src }}"));
+			const { sessionId, token } = await session([]);
+			const op = await pending(await trigger(id, token, { src: "agent-b" }));
+			expect(op.agents).toEqual(["agent-a", "agent-b"]);
+			expect(op.reason).toContain("节点 c 派发到 Agent agent-a");
+			expect(op.reason).toContain("选择了 Agent agent-b（取自入口参数）");
+			expect(await runsOf(sessionId)).toBe(0);
+
+			// 发起人自己（人的凭据）批准：以他的身份重放，勾选快照是会话的勾选（空）加上这两台。
+			const decided = await json<{
+				pending_operation: { status: string; result: { status: number } | null };
+			}>(
+				await cp.fetch(`/sessions/${sessionId}/operations/${op.id}/approve`, {
+					method: "POST",
+					headers: bearer(editorToken),
+				}),
+				200,
+			);
+			expect(decided.pending_operation).toMatchObject({
+				status: "succeeded",
+				result: { status: 201 },
+			});
+			const runs = await db.query<{ id: string; granted_agents: string[] }>(
+				"select id, granted_agents from runs where session_id = $1",
+				[sessionId],
+			);
+			expect(runs.rows.map((r) => r.granted_agents)).toEqual([["agent-a", "agent-b"]]);
+			const c = await agentA.nextAssign();
+			expect(c.inputs).toMatchObject({ source: "agent-b" });
+			await agentA.succeed(c);
+		});
+
+		it("静态的缺项可以批准、但请求别处不合法（参数的类型不对）：照旧 403 列出静态的缺项，不存成待批准的操作（批准了也做不成）", async () => {
+			const id = await scenario(withAgentInput("${{ params.src }}"));
+			const { sessionId, token } = await session([]);
+			const body = await json<ErrorBody>(await trigger(id, token, { src: 42 }), 403);
+			expect(body.error.code).toBe("agent_not_granted");
+			expect(body.error.details).toEqual({ agents: ["agent-a"] });
+			expect(await operationsOf(sessionId)).toBe(0);
+			expect(await runsOf(sessionId)).toBe(0);
+		});
+
 		it("值取自 secret 参数：403、不能批准（名字本身是 secret，不存进待批准的操作），说明和 details 里打码，不回显值", async () => {
 			const id = await scenario(withAgentInput("${{ params.src }}", { secret: true }));
 			const { sessionId, token } = await session(["agent-a"]);
