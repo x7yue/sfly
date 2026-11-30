@@ -220,29 +220,42 @@ class ApiError(CliError):
 class PendingApproval(Exception):
     """控制面回了 HTTP 202，并且接口在路由清单里标了 `approvable`：会话令牌越权，请求没有执行，
     存成了一条待批准的操作（#496），等有权限的人批准。`accepted` 是 202 的响应体
-    `{pending_operation, message}`。
+    （按契约是 `{pending_operation, message}`；不合契约时原样保留，`problem` 写哪里不对）。
+
+    认不认只看状态码和接口，响应体缺字段也还是待批准的操作（退出码 7），只是给不出查结果的命令。
 
     不是 `CliError`：命令没有出错，只是要等人。命令的外壳（`session.command`）
     把它输出成「等人批准」，退出码 `EXIT_PENDING_APPROVAL`；
     handler 里 `except CliError` 的地方拦不住它。"""
 
-    def __init__(self, accepted: dict[str, Any]) -> None:
-        operation = accepted["pending_operation"]
-        super().__init__(f"待批准的操作 {operation['id']}")
+    def __init__(self, accepted: Any, method: str, path: str) -> None:
         self.accepted = accepted
-        self.operation: dict[str, Any] = operation
+        operation = accepted.get("pending_operation") if isinstance(accepted, dict) else None
+        self.operation: dict[str, Any] = operation if isinstance(operation, dict) else {}
+        ids = (self.operation.get("id"), self.operation.get("session_id"))
+        self.problem: str | None = (
+            None
+            if all(isinstance(value, str) and value for value in ids)
+            else "控制面回了 202（待批准的操作），响应体里却没有操作 ID 和会话 ID"
+            f"（{method} {path}），查不了结果：请到控制台的会话页看"
+        )
+        super().__init__(f"待批准的操作 {self.operation_id or '（没有 ID）'}")
 
     @property
-    def operation_id(self) -> str:
-        return str(self.operation["id"])
+    def operation_id(self) -> str | None:
+        value = self.operation.get("id")
+        return value if isinstance(value, str) and value else None
 
     @property
-    def session_id(self) -> str:
-        return str(self.operation["session_id"])
+    def session_id(self) -> str | None:
+        value = self.operation.get("session_id")
+        return value if isinstance(value, str) and value else None
 
     @property
-    def wait_command(self) -> str:
-        """查结果的命令。"""
+    def wait_command(self) -> str | None:
+        """查结果的命令；响应体里没有 ID 时为 None。"""
+        if self.problem is not None:
+            return None
         return f"sfly operation wait {self.session_id} {self.operation_id}"
 
 
@@ -260,21 +273,10 @@ def is_approvable(method: str, path: str) -> bool:
 def pending_approval(method: str, path: str, status: int, body: Any) -> PendingApproval | None:
     """这个成功的响应是不是待批准的操作：只看 HTTP 状态码 202，并且接口标了 `approvable`；
     别的状态码（包括批准、拒绝的 200，它们也带着 `pending_operation`）、没标的接口都不是，
-    返回 None。是的话响应体要有操作的 `id`、`session_id`，
-    没有时抛 `CliError("invalid_response")`。"""
+    返回 None。是的话不看响应体合不合契约（不合契约的写在 `PendingApproval.problem`）。"""
     if status != 202 or not is_approvable(method, path):
         return None
-    operation = body.get("pending_operation") if isinstance(body, dict) else None
-    if not (
-        isinstance(operation, dict)
-        and isinstance(operation.get("id"), str)
-        and isinstance(operation.get("session_id"), str)
-    ):
-        raise CliError(
-            "invalid_response",
-            f"控制面回了 202（待批准的操作），响应体里却没有操作的 id 和会话 id（{method} {path}）",
-        )
-    return PendingApproval(body)
+    return PendingApproval(body, method, path)
 
 
 class Client:

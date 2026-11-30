@@ -61,14 +61,19 @@ def command(handler: Handler) -> Callable[[argparse.Namespace], int]:
 
 
 def pending_lines(pending: PendingApproval) -> list[str]:
-    """待批准的操作给人看的几行：等人批准、操作 ID、会话 ID、原因和查结果的命令。"""
+    """待批准的操作给人看的几行：等人批准、操作 ID、会话 ID、原因和查结果的命令。
+    响应体不合契约（没有 ID）时写明查不了，不给查结果的命令。"""
     operation = pending.operation
-    lines = [
-        f"等人批准：{pending.accepted.get('message') or '请求已经存成待批准的操作，没有执行'}",
-        f"待批准的操作：{pending.operation_id}",
-        f"会话：{pending.session_id}",
-    ]
-    if reason := operation.get("reason"):
+    accepted = pending.accepted if isinstance(pending.accepted, dict) else {}
+    message = accepted.get("message")
+    if not (isinstance(message, str) and message):
+        message = "请求已经存成待批准的操作，没有执行"
+    lines = [f"等人批准：{message}"]
+    if pending.problem is not None:
+        lines.append(pending.problem)
+        return lines
+    lines += [f"待批准的操作：{pending.operation_id}", f"会话：{pending.session_id}"]
+    if isinstance(reason := operation.get("reason"), str) and reason:
         lines.append(f"原因：{reason}")
     lines.append(f"查结果：{pending.wait_command}")
     return lines
@@ -76,5 +81,12 @@ def pending_lines(pending: PendingApproval) -> list[str]:
 
 def report_pending(out: Output, pending: PendingApproval) -> None:
     """输出待批准的操作（写到 stdout）：文本是 `pending_lines`；`--json` 时是 202 的响应体
-    `{pending_operation, message}` 加上查结果的命令 `next`。"""
-    out.emit({**pending.accepted, "next": pending.wait_command}, "\n".join(pending_lines(pending)))
+    `{pending_operation, message}` 加上查结果的命令 `next`（没有 ID 时是 null，另有 `problem`）。
+    响应体不是对象时原样放在 `accepted` 里。"""
+    accepted = (
+        pending.accepted if isinstance(pending.accepted, dict) else {"accepted": pending.accepted}
+    )
+    data: dict[str, object] = {**accepted, "next": pending.wait_command}
+    if pending.problem is not None:
+        data["problem"] = pending.problem
+    out.emit(data, "\n".join(pending_lines(pending)))
