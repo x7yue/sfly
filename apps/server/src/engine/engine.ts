@@ -40,6 +40,7 @@ import { agentsInProject } from "../agents/project-agents.js";
 import { mintTaskCredential } from "../agents/task-credentials.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
+import { isDatabaseError } from "../db/errors.js";
 import {
 	agents,
 	chainInstances,
@@ -166,17 +167,6 @@ function rootMessage(error: unknown): string {
 	let cause = error;
 	while (cause instanceof Error && cause.cause !== undefined) cause = cause.cause;
 	return cause instanceof Error ? cause.message : String(cause);
-}
-
-/**
- * 是不是数据库报的错（pg 的 DatabaseError，drizzle 会再包一层，原因在 `cause` 里）：带 5 位的 SQLSTATE `code`。
- * 事务里的语句出了这种错，整个事务就中止了，再写什么都会失败。
- */
-function isDatabaseError(error: unknown): boolean {
-	for (let e: unknown = error; e instanceof Error; e = e.cause) {
-		if (/^[0-9A-Z]{5}$/.test(String((e as { code?: unknown }).code ?? ""))) return true;
-	}
-	return false;
 }
 
 /** 运行是否已被取消；强制取消时 always 节点也不再执行（docs/SEMANTICS.md §3.4）。 */
