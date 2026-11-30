@@ -672,9 +672,14 @@ export class OrchestrationStore {
 					return { kind: "secret_param_rejected", problems: prepared.problems };
 				}
 				const before = previous?.document;
-				// 新写的或改了的名字过名字的那张表（#714）：和上一个版本一样的旧名字照样带过去。
-				const nameIssues = documentNameIssues(prepared.document, before);
-				if (nameIssues.length > 0) return { kind: "invalid_document", issues: nameIssues };
+				// 新写的或改了的名字过名字的那张表（#714）：和上一个版本一样的旧名字照样带过去。参数名 `__proto__` 也在这里先查
+				// （`insertVersion` 里还会再挡一次，那一道给恢复、复制）：文档不能成为新版本时先报 `invalid_document`，再看严格保存的警告，
+				// 和单独检查的先后一样（#921）。
+				const issues = [
+					...documentNameIssues(prepared.document, before),
+					...reservedParamIssues(prepared.document),
+				];
+				if (issues.length > 0) return { kind: "invalid_document", issues };
 				// 新版本引用的密钥加共享锁，和删除密钥互斥（{@link lockRefs}）：删除先锁到，这里等它提交之后才查（严格保存这时看到
 				// 引用了没有的密钥，不保存）；这里先锁到，删除等这个版本提交之后看得到它的引用，返回 409。上一个版本的引用一起锁，
 				// 严格检查判断新旧两份警告用的是同一份「项目里有的密钥」：就是锁的结果，不再另查。
