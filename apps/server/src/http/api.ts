@@ -36,6 +36,7 @@ import type { TaskMetrics } from "../metrics/task-metrics.js";
 import type { OrchestrationStore } from "../orchestrations/orchestration-store.js";
 import type { PackageRepository } from "../packages/package-repository.js";
 import type { StdIndex } from "../packages/std-index.js";
+import type { PendingArchives } from "../pending-operations/archives.js";
 import { PendingOperations } from "../pending-operations/pending-operations.js";
 import type { PresetStore } from "../presets/preset-store.js";
 import { AdminActionLog } from "../projects/admin-action-log.js";
@@ -112,6 +113,8 @@ export interface HttpApiDeps {
 	historyRuns: Pick<HistoryRuns, "progress">;
 	/** 钥匙文件里的钥匙：待批准的操作的请求体加密、请求的 HMAC（#496）。 */
 	vaultKey: Buffer;
+	/** 待批准的「发布正式版本」的归档（#496）：数据目录的 `pending-operations/` 下。 */
+	pendingArchives: PendingArchives;
 	artifacts: ArtifactStore;
 	/** 对外公开的地址、版本号和镜像（产物引用、Agent 下载与 install.sh、sfly 索引、文档占位符用）。 */
 	publicConfig: PublicConfig;
@@ -207,6 +210,7 @@ export function buildHttpApi({
 	retention,
 	historyRuns,
 	vaultKey,
+	pendingArchives,
 	artifacts,
 	publicConfig,
 	sdkWheels,
@@ -289,6 +293,7 @@ export function buildHttpApi({
 		sessions,
 		guard,
 		key: vaultKey,
+		archives: pendingArchives,
 		orchestrations,
 		logError: (message, fields) => app.log.error(fields, message),
 	});

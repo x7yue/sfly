@@ -47,6 +47,7 @@ export interface PackageVersion {
 	sha256: string;
 	size: number;
 	published_at: string;
+	published_session_id: string | null;
 	/** 元信息；节点类型的图表含为未被引用的指标生成的默认图表。 */
 	metadata: Omit<PackageMetadata, "nodes"> & { nodes: NodeTypeView[] };
 }
@@ -56,6 +57,7 @@ export interface PackageVersionSummary {
 	sha256: string;
 	size: number;
 	published_at: string;
+	published_session_id: string | null;
 	nodes: { name: string; title: string; description?: string }[];
 }
 
@@ -85,6 +87,8 @@ export interface Publisher {
 	name: string;
 	userId: string | null;
 	token: string | null;
+	/** 经哪个会话发布（会话令牌上传、人批准之后发布的，#496）；别的为 null 或省略。 */
+	sessionId?: string | null;
 }
 
 /**
@@ -141,6 +145,7 @@ const toVersion = (row: Row): PackageVersion => ({
 	sha256: row.sha256,
 	size: row.size,
 	published_at: row.publishedAt.toISOString(),
+	published_session_id: row.publishedSessionId,
 	metadata: packageWithDefaultCharts(row.metadata),
 });
 
@@ -149,6 +154,7 @@ const toSummary = (row: Row): PackageVersionSummary => ({
 	sha256: row.sha256,
 	size: row.size,
 	published_at: row.publishedAt.toISOString(),
+	published_session_id: row.publishedSessionId,
 	nodes: row.metadata.nodes.map((n) => ({
 		name: n.name,
 		title: n.title,
@@ -313,6 +319,7 @@ export function createPackageRepository({ db, clock, dataDir }: PackageRepositor
 						publishedBy: publisher?.name ?? null,
 						publishedByUserId: publisher?.userId ?? null,
 						publishedToken: publisher?.token ?? null,
+						publishedSessionId: publisher?.sessionId ?? null,
 						sessionId: session?.id ?? null,
 					})
 					.onConflictDoNothing()

@@ -7,7 +7,7 @@ import type { PendingOperationView } from "@sfly/schema";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
-import { publishPackage } from "./support/package-archive.js";
+import { nodePackageArchive, publishPackage } from "./support/package-archive.js";
 import { sfly } from "./support/sfly-cli.js";
 import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -124,6 +124,31 @@ describe("命令行里的待批准的操作（#496）", { timeout: 60_000 }, () 
 		expect(waited.stdout).toContain("执行成功");
 		expect(waited.stdout).toContain("执行结果：HTTP 201");
 		expect(await head()).toBe(2);
+	});
+
+	it("会话令牌 sfly publish 正式版本：退出码 7、输出操作 ID，没有发布；人批准之后 operation wait 退出码 0，发布记录写经哪个会话", async () => {
+		const archive = join(dir, "pub-demo-1.0.0.sflypkg");
+		await writeFile(archive, nodePackageArchive("pub-demo", "1.0.0", { echo: ["v"] }));
+		const published = await cli(sessionEnv, "publish", archive);
+		expect(published.code, `${published.stdout}\n${published.stderr}`).toBe(7);
+		expect(published.stdout).toContain("等人批准");
+		expect(published.stdout).not.toContain("已发布");
+		const operationId = /待批准的操作：(\S+)/.exec(published.stdout)?.[1];
+		expect(operationId).toMatch(/^[0-9a-f-]{36}$/);
+		const versions = () => cp.fetch("/projects/default/packages/pub-demo/versions/1.0.0");
+		expect((await versions()).status).toBe(404);
+
+		const approved = await cp.fetch(`/sessions/${sessionId}/operations/${operationId}/approve`, {
+			method: "POST",
+			headers: bearer(approverToken),
+		});
+		expect(approved.status, await approved.clone().text()).toBe(200);
+		const waited = await cli(sessionEnv, "operation", "wait", sessionId, String(operationId));
+		expect(waited.code, waited.stderr).toBe(0);
+		expect(waited.stdout).toContain("执行结果：HTTP 201");
+		const view = await versions();
+		expect(view.status).toBe(200);
+		expect(await view.json()).toMatchObject({ published_session_id: sessionId });
 	});
 
 	it("人自己的凭据 push 同一个场景照常保存，退出码 0（不会收到 202）", async () => {

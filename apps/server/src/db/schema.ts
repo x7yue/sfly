@@ -833,6 +833,11 @@ export const nodePackages = pgTable(
 		publishedByUserId: uuid("published_by_user_id").references(() => users.id),
 		publishedToken: text("published_token"),
 		/**
+		 * 经哪个会话发布的正式版本（#501、#496）：会话令牌上传、人批准之后发布的，记那个会话（批准执行身份上的会话）。别的发布为空。
+		 * 不是外键：正式版本一直留着，会话之后可以删掉；和 `session_id`（会话构建属于哪个会话）不是一回事。
+		 */
+		publishedSessionId: uuid("published_session_id"),
+		/**
 		 * 会话构建（#795，`src/packages/session-builds.ts`）属于哪个会话；正式版本为空。会话构建只能被这个会话的场景版本锁定，
 		 * 不进包列表、最新和默认版本；会话结束、没有没结束的运行用它之后由周期清理删掉（行和归档文件）。
 		 */
@@ -1385,6 +1390,11 @@ export const pendingOperations = pgTable(
 		/** 接口的路径模板（`POST /orchestrations/:id/versions`）和路径参数：批准执行的票据只认这个接口和这些参数。 */
 		route: text("route").notNull(),
 		params: jsonb("params").$type<Record<string, string>>().notNull(),
+		/**
+		 * 上传的归档的大小（字节）：发布正式版本（`publish`）的请求体不进库，按流写在数据目录的 `pending-operations/<id>.sflypkg`
+		 * （`pending-operations/archives.ts`），批准后原样当请求体重放；其余种类为空。
+		 */
+		archiveSize: bigint("archive_size", { mode: "number" }),
 		/**
 		 * 请求的摘要（`pending-operations/summary.ts`，契约的 `OperationSummary` 去掉 `none`）：存的时候按接口算好；只写改了哪里，
 		 * 不含参数、输入、设置的值，可以明文存、原样返回。为空是这类操作没有摘要，或者是有摘要之前存下的。
