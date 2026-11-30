@@ -306,10 +306,17 @@ describe("借出去的连接（事务里）出错：有序退出，由重启恢�
 				database.url,
 				"select node_id, status, error_kind from tasks order by seq",
 			);
-		const finishRemaining = async (target: SourceServer, agent: FakeAgent, runId: string) => {
-			for (let i = 0; i < 2; i++) {
-				const assigned = await agent.nextAssign({ timeoutMs: 15_000 }).catch(() => undefined);
-				if (assigned) await agent.succeed(assigned, { v: i });
+		/** 剩下的 `nodes` 个节点依次派发到 `agent`（每一个都必须派发出来）、报成功，运行成功。 */
+		const finishRemaining = async (
+			target: SourceServer,
+			agent: FakeAgent,
+			runId: string,
+			nodes: string[],
+		) => {
+			for (const [i, node] of nodes.entries()) {
+				const assigned = await agent.nextAssign({ timeoutMs: 15_000 });
+				expect(assigned.nodeId).toBe(node);
+				await agent.succeed(assigned, { v: i });
 			}
 			await eventually(async () => expect(await runStatus(target, runId)).toBe("success"), 30_000);
 		};
@@ -333,7 +340,7 @@ describe("借出去的连接（事务里）出错：有序退出，由重启恢�
 			const reconnected = await connectAgent(second, [task]);
 			expect(reconnected.dispositions[task.taskId]).toBe("continue");
 			await reconnected.succeed(task, { v: 1 });
-			await finishRemaining(second, reconnected, runId);
+			await finishRemaining(second, reconnected, runId, ["b"]);
 		}, 150_000);
 
 		// 数据库先发一条致命错误消息、再关连接，而这条消息落在写结果的事务的 BEGIN 上：事务立刻被拒绝，引擎的失败处理（把这次尝试
@@ -362,7 +369,7 @@ describe("借出去的连接（事务里）出错：有序退出，由重启恢�
 			const reconnected = await connectAgent(second, [task]);
 			expect(reconnected.dispositions[task.taskId]).toBe("continue");
 			await reconnected.succeed(task, { v: 1 });
-			await finishRemaining(second, reconnected, runId);
+			await finishRemaining(second, reconnected, runId, ["b"]);
 			// 没有第二次执行：每个节点只有第 1 次尝试。
 			expect(
 				await sql<{ node_id: string; attempt: number }>(
@@ -385,7 +392,7 @@ describe("借出去的连接（事务里）出错：有序退出，由重启恢�
 			const second = await restart();
 			await agent.disconnect();
 			const reconnected = await connectAgent(second);
-			await finishRemaining(second, reconnected, runId);
+			await finishRemaining(second, reconnected, runId, ["b"]);
 		}, 150_000);
 
 		it("提交之后的派发那一步断开：触发的请求没有成功的响应，进程有序退出；重启、Agent 重连之后排着队的任务派发出去，运行成功", async () => {
@@ -410,7 +417,7 @@ describe("借出去的连接（事务里）出错：有序退出，由重启恢�
 			const reconnected = await connectAgent(second);
 			const runs = await sql<{ id: string }>(database.url, "select id from runs");
 			expect(runs).toHaveLength(1);
-			await finishRemaining(second, reconnected, (runs[0] as { id: string }).id);
+			await finishRemaining(second, reconnected, (runs[0] as { id: string }).id, ["a", "b"]);
 		}, 150_000);
 	});
 
