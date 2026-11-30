@@ -293,6 +293,8 @@ export function buildHttpApi({
 		guard,
 		key: vaultKey,
 		archives: pendingArchives,
+		orchestrations,
+		logError: (message, fields) => app.log.error(fields, message),
 	});
 	app.pendingOperations = pendingOperations;
 	// 每个响应都带控制面时间，页面据此修正浏览器时间（ADR 0018）；SSE 另有心跳事件。

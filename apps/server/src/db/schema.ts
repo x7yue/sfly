@@ -10,6 +10,7 @@ import {
 	type FocusItemInput,
 	keepRemovedNodeConfig,
 	ON_AGENT_STATUSES,
+	type OperationSummary,
 	type PackageMetadata,
 	type PendingOperationStatus,
 	type RunNotificationTrigger,
@@ -1394,6 +1395,11 @@ export const pendingOperations = pgTable(
 		 * （`pending-operations/archives.ts`），批准后原样当请求体重放；其余种类为空。
 		 */
 		archiveSize: bigint("archive_size", { mode: "number" }),
+		/**
+		 * 请求的摘要（`pending-operations/summary.ts`，契约的 `OperationSummary` 去掉 `none`）：存的时候按接口算好；只写改了哪里，
+		 * 不含参数、输入、设置的值，可以明文存、原样返回。为空是这类操作没有摘要，或者是有摘要之前存下的。
+		 */
+		summary: jsonb("summary").$type<Exclude<OperationSummary, { state: "none" }>>(),
 		/**
 		 * 「用没勾选的 Agent」（`kind = 'agent'`）要放开的 Agent 的名字：批准后重放的触发在会话的勾选之外只多用这几台。名字不是取自
 		 * secret 参数的值（那样的不能批准），可以明文存。其余种类为空。

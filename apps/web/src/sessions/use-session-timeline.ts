@@ -30,6 +30,12 @@ export type SessionAction =
 export interface SessionState {
 	timeline: TimelineState;
 	results: SessionResults;
+	/**
+	 * 事件流推来的最近一条 `operation` 事件的序号（#496，还没有时为 0）：待批准的操作新建了、状态变了。右栏的卡片
+	 * （`PendingOperations`）在它变了时重新读清单：卡片要的发起人、原因、处理的人不在事件里。打开页面时读到的历史、往前翻页读到的
+	 * 不算（卡片打开时自己读一次）；断线重连时补发的算（错过的变化补上）。
+	 */
+	operationsSeq: number;
 }
 
 /** 打开页面时的状态：读到的最近一页事件（历史）。 */
@@ -42,6 +48,7 @@ export function initialSession(d: SessionDetailResponse): SessionState {
 			queueOf(d.queue_position, d.waiting_for),
 		),
 		results: addResults(emptyResults, d.events),
+		operationsSeq: 0,
 	};
 }
 
@@ -52,9 +59,14 @@ export function reduceSession(state: SessionState, action: SessionAction): Sessi
 			return {
 				timeline: applyEvent(state.timeline, action.event),
 				results: addResult(state.results, action.event),
+				operationsSeq:
+					action.event.type === "operation"
+						? Math.max(state.operationsSeq, action.event.seq)
+						: state.operationsSeq,
 			};
 		case "older":
 			return {
+				...state,
 				timeline: prependHistory(state.timeline, action.events, action.hasMore),
 				results: addResults(state.results, action.events),
 			};
@@ -82,6 +94,7 @@ const RENDERED: ReadonlySet<string> = new Set([
 	"turn_queued",
 	"steer_queue",
 	"platform",
+	"operation",
 	"snapshot",
 ]);
 
@@ -93,7 +106,7 @@ const RENDERED: ReadonlySet<string> = new Set([
  */
 export function useSessionTimeline(detail: SessionDetailResponse) {
 	const id = detail.id;
-	const [{ timeline: state, results }, dispatch] = useReducer(
+	const [{ timeline: state, results, operationsSeq }, dispatch] = useReducer(
 		reduceSession,
 		detail,
 		initialSession,
@@ -161,5 +174,5 @@ export function useSessionTimeline(detail: SessionDetailResponse) {
 		[id],
 	);
 
-	return { state, results, loadOlder, loadingOlder, olderError, gone, syncQueue };
+	return { state, results, operationsSeq, loadOlder, loadingOlder, olderError, gone, syncQueue };
 }

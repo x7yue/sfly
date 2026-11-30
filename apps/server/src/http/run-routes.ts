@@ -190,11 +190,14 @@ export function registerRunRoutes(
 			request.access?.credential === "session" &&
 			request.server.pendingOperations !== null
 		) {
-			return submitPending(request.server.pendingOperations, runsApi.trigger, request, reply, {
-				kind: "agent",
-				reason: outcome.message,
-				approvedAgents: outcome.approvableAgents,
-			});
+			return submitPending(
+				request.server.pendingOperations,
+				runsApi.trigger,
+				request,
+				reply,
+				{ kind: "agent", reason: outcome.message, approvedAgents: outcome.approvableAgents },
+				body,
+			);
 		}
 		if (!outcome.ok) {
 			return sendError(reply, outcome.status, outcome.code, outcome.message, outcome.details);

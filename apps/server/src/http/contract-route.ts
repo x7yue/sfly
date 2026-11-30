@@ -245,7 +245,14 @@ function register<D extends RouteDef>(
 				);
 			}
 			if (req.pendingApproval !== null && req.access !== null && app.pendingOperations !== null) {
-				return submitPending(app.pendingOperations, def, req, reply, req.pendingApproval);
+				return submitPending(
+					app.pendingOperations,
+					def,
+					req,
+					reply,
+					req.pendingApproval,
+					request.body,
+				);
 			}
 			return handler(request, reply, req);
 		},
@@ -262,6 +269,8 @@ export async function submitPending(
 	req: FastifyRequest,
 	reply: FastifyReply,
 	pending: { kind: ApprovableKind; reason: string; approvedAgents?: readonly string[] },
+	/** 按契约解析之后的请求体（算摘要用；存下、重放的是原样的 `req.body`）。 */
+	parsedBody: unknown,
 ): Promise<FastifyReply> {
 	const access = req.access;
 	if (access === null) throw new Error("没有待批准的请求");
@@ -290,6 +299,7 @@ export async function submitPending(
 			),
 			body: archive === undefined ? (req.body ?? null) : null,
 			...(archive === undefined ? {} : { archive }),
+			parsedBody,
 			...(pending.approvedAgents === undefined ? {} : { approvedAgents: pending.approvedAgents }),
 		});
 		return reply.code(202).send(accepted);
