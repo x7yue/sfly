@@ -22,9 +22,7 @@ export interface OrchestrationFilter {
 }
 
 /** 场景引用的 Agent 名：默认 Agent 在前，其余（节点另选的）按名称排序。 */
-export function referencedAgents(
-	doc: StoredOrchestrationDocument,
-): { name: string; default: boolean }[] {
+function referencedAgents(doc: StoredOrchestrationDocument): { name: string; default: boolean }[] {
 	const others = new Set<string>();
 	for (const node of doc.nodes) {
 		if (node.kind === "package" && node.agent && node.agent !== doc.default_agent) {

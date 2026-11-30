@@ -8,7 +8,7 @@ import type { Clock } from "../clock.js";
 import type { ProjectId } from "../projects/project-id.js";
 
 /** 一条 SSE 消息。data 按 JSON 序列化；id 会成为浏览器重连时的 `Last-Event-ID`。 */
-export interface SseMessage {
+interface SseMessage {
 	event: string;
 	data: unknown;
 	id?: string | number;
@@ -47,7 +47,7 @@ export interface StreamIdentity {
 }
 
 /** setup 里订阅数据源，返回的清理函数在流结束（客户端断开、服务端关闭）时调用一次。 */
-export type SseSetup = (stream: SseStream) => (() => void) | undefined;
+type SseSetup = (stream: SseStream) => (() => void) | undefined;
 
 export interface SseOptions {
 	/** 控制面时间的来源：每条流在连上时和每次心跳都把它发给页面。 */

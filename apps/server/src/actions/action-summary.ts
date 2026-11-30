@@ -35,7 +35,7 @@ import {
  * 名称里带订单号这样的写法不会让每秒一份的摘要越来越大；这里是兜底（被改过的 SDK 列得更多时也只存前这么多种），
  * 合计和其余字段照常。
  */
-export const SUMMARY_NAMES_LIMIT = ACTION_LIMITS.summaryNames;
+const SUMMARY_NAMES_LIMIT = ACTION_LIMITS.summaryNames;
 
 const Running = z.object({
 	id: z.number().int(),

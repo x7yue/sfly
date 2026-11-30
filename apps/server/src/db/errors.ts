@@ -23,7 +23,7 @@ const CONNECTION_MESSAGES = [
  * 是不是连不上、连接断了：系统的网络错误（`ECONNREFUSED`、`ECONNRESET`、`ETIMEDOUT`……，`code` 以 E 开头），或者 pg 连接池、连接的报错。
  * 和 {@link isDatabaseError} 一样顺着 `cause` 找。
  */
-export function isConnectionError(error: unknown): boolean {
+function isConnectionError(error: unknown): boolean {
 	for (let e: unknown = error; e instanceof Error; e = e.cause) {
 		if (/^E[A-Z]+$/.test(String((e as { code?: unknown }).code ?? ""))) return true;
 		if (CONNECTION_MESSAGES.some((message) => e instanceof Error && e.message.includes(message))) {

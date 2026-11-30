@@ -71,14 +71,7 @@ export interface LegacyAgentAccess {
 export const LOGIN_COOKIE = "sfly_login";
 
 /** 凭据是什么种类（ADR 0029「凭据」）：登录 Cookie、个人令牌、项目令牌、会话令牌，以及 Agent 凭据、任务凭据。 */
-export type CredentialKind =
-	| "login"
-	| "personal"
-	| "project"
-	| "session"
-	| "agent"
-	| "task"
-	| "approval";
+type CredentialKind = "login" | "personal" | "project" | "session" | "agent" | "task" | "approval";
 
 /** 通过检查的凭据：谁、在哪个项目、有哪些范围。处理函数据此记下是谁做的，不再自己读请求头。 */
 export interface Access {
@@ -171,7 +164,7 @@ export const LOGIN_TOUCH_INTERVAL_MS = 60_000;
  * 「到没到时间」放在更新语句的条件里（`AccessStore.touchToken`），并发的请求只有一个写成功，不靠进程里的表：
  * 控制面重启之后也不会多写，将来有多个进程也不会各写各的。
  */
-export const TOKEN_TOUCH_INTERVAL_MS = 60_000;
+const TOKEN_TOUCH_INTERVAL_MS = 60_000;
 /** 登录的空闲期限，默认 12 小时（`SFLY_LOGIN_IDLE_HOURS`）。 */
 export const DEFAULT_LOGIN_IDLE_MS = 12 * 3_600_000;
 

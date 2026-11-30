@@ -124,8 +124,6 @@ import {
 } from "./version-conflict.js";
 import type { WriteMasking } from "./write-masking.js";
 
-export { DEFAULT_LEASE_MS } from "./leases.js";
-
 /**
  * 节点进入 queued 后最多排队多久（docs/SEMANTICS.md §3.3 queue_timeout，默认 10 分钟）。
  * 场景里写的值不合格时（升级前保存的版本里可能有，#559）用默认值：调用方先用 {@link queueTimeoutProblem} 拦下，

@@ -33,7 +33,7 @@ import { SESSION_TOKEN_TTL_MS } from "./session-tokens.js";
 import { capabilityAddress, type WorkbenchExposure } from "./workbench-exposure.js";
 
 /** 请求没有成功的原因：状态码、错误码（`SessionErrorCode`）和给人看的一句话。 */
-export interface Rejection {
+interface Rejection {
 	status: 409 | 503;
 	code: SessionErrorCode;
 	message: string;
@@ -130,7 +130,7 @@ export function titleOf(text: string): string {
  * 这个项目就再也开不了新的一轮（同一个项目同一时刻只跑一轮）：这是兜底。断线之后的续传和助手服务重启之后的中断由事件连接的
  * `hello` 处理（#545，{@link SessionService.assistantRestarted}）；**事件连接连不上的时候兜底不动**：连不上不等于这一轮没在做。
  */
-export const STALE_TURN_MS = 30 * 60 * 1000;
+const STALE_TURN_MS = 30 * 60 * 1000;
 
 /**
  * 停止一轮：从**第一次发出中止的那一刻**起，最多等多久助手服务把这一轮的结局（`turn_end`）带回来（毫秒）；到点还没有，
@@ -143,18 +143,18 @@ export const STALE_TURN_MS = 30 * 60 * 1000;
 export const STOP_GRACE_MS = ASSISTANT_STOP_WAIT_MS;
 
 /** 助手服务重启了，在做的会话补的 `interrupted` 的原因（协议和 #545 写定的这一句）。 */
-export const ASSISTANT_RESTARTED_REASON =
+const ASSISTANT_RESTARTED_REASON =
 	"助手服务重启了；工作区和已经触发的运行不受影响，说一句话可以接着做";
 
 /** 控制面和助手服务断开太久、错过的事件已经补不回来时，在做的会话里写的 `events_lost` 提示。 */
-export const EVENTS_LOST_MESSAGE = "控制面和助手服务断开太久，这一段过程没有记下";
+const EVENTS_LOST_MESSAGE = "控制面和助手服务断开太久，这一段过程没有记下";
 
 /**
  * 控制面和助手服务的事件流还没连上（刚启动、或断了正在退避重连，间隔 1 到 30 秒）时，就绪状态和新的一轮写的说明（#545）：这时开始一轮的话，
  * 助手服务发出的事件到不了控制面（持久的事件之后靠续传补回，但增量、工具输出这些不持久的就丢了），时间线上这一轮会缺东西
  * （#760 审查在离线整套里碰到过：这一轮没有工具调用）。所以事件流连上之前不开始新的一轮，就绪状态写助手服务连不上。
  */
-export const EVENTS_NOT_CONNECTED_MESSAGE =
+const EVENTS_NOT_CONNECTED_MESSAGE =
 	"助手服务的事件流还没有连上（控制面刚启动或正在重新连接），过几秒再试";
 
 /**
@@ -162,16 +162,16 @@ export const EVENTS_NOT_CONNECTED_MESSAGE =
  * （`apps/web/src/lib/copy.ts` 的 `SESSION.readinessHint.workbench_not_set`：请项目管理员登记，见部署文档「登记工作台」），
  * 这里不重复一遍。
  */
-export const NO_WORKBENCH_MESSAGE = "没有登记工作台";
+const NO_WORKBENCH_MESSAGE = "没有登记工作台";
 
 /** 关闭时最多等后台的事收尾多久（毫秒）：它们在放弃等待，只有正在发出去的命令要等它回来或超时。 */
-export const CLOSE_DRAIN_MS = 500;
+const CLOSE_DRAIN_MS = 500;
 
 /** 助手服务的 `/health` 结果缓存多久（毫秒）：每次列出会话都问一遍太频繁；同时来的请求共用一次（见 `#assistantHealth`）。 */
-export const HEALTH_TTL_MS = 5_000;
+const HEALTH_TTL_MS = 5_000;
 
 /** `/health` 最多等多久（毫秒）：助手服务接了连接却不回话时，列出会话不能跟着卡 10 秒。 */
-export const HEALTH_TIMEOUT_MS = 2_000;
+const HEALTH_TIMEOUT_MS = 2_000;
 
 export interface SessionServiceDeps {
 	sessions: SessionStore;

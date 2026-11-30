@@ -20,7 +20,7 @@ import { type NodeTypeView, packageWithDefaultCharts } from "./default-charts.js
 import { sameVersion } from "./pep440.js";
 
 /** 节点包归档内的元信息文件名（与 sfly CLI 一致）。 */
-export const METADATA_FILE = "sfly-package.json";
+const METADATA_FILE = "sfly-package.json";
 
 /**
  * 发布被拒的原因：`conflict` 是 `包名@版本` 已经有了（换一个版本号能过，会话构建的命令行据此换序号重试）；
@@ -52,7 +52,7 @@ export interface PackageVersion {
 	metadata: Omit<PackageMetadata, "nodes"> & { nodes: NodeTypeView[] };
 }
 
-export interface PackageVersionSummary {
+interface PackageVersionSummary {
 	version: string;
 	sha256: string;
 	size: number;
@@ -163,7 +163,7 @@ const toSummary = (row: Row): PackageVersionSummary => ({
 });
 
 /** 解析并校验节点包归档：根目录下恰好一个 sfly-package.json 和一个 wheel。 */
-export function readPackageArchive(archive: Uint8Array): PackageMetadata {
+function readPackageArchive(archive: Uint8Array): PackageMetadata {
 	const wheels: string[] = [];
 	let entries: Record<string, Uint8Array>;
 	try {

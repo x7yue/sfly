@@ -9,11 +9,11 @@ import { clipChars } from "../util/text.js";
  */
 
 /** 「最近」的窗口：这么久以内的 WARN / ERROR、开始的重试算异常。 */
-export const ANOMALY_WINDOW_MS = 10 * 60_000;
+const ANOMALY_WINDOW_MS = 10 * 60_000;
 /** 无新数据的下限：距离最后一个点至少这么久才算。 */
-export const STALE_FLOOR_MS = 30_000;
+const STALE_FLOOR_MS = 30_000;
 /** 无新数据：超过采样间隔的这么多倍（且不少于 {@link STALE_FLOOR_MS}）。 */
-export const STALE_INTERVALS = 6;
+const STALE_INTERVALS = 6;
 /** 估算采样间隔用最近多少个点。 */
 export const SAMPLE_POINTS = 10;
 

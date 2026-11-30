@@ -110,7 +110,7 @@ function toEvent(row: EventRow): PersistedSessionEvent {
 }
 
 /** 同一个项目里已经有一个在做（`running`）的会话：同一时刻只跑一轮（`sessions_one_running_per_project`）。 */
-export class ProjectBusyError extends Error {
+class ProjectBusyError extends Error {
 	constructor(readonly project: string) {
 		super(`项目 ${project} 里已经有一个会话在做`);
 	}
@@ -204,7 +204,7 @@ async function lockSession(tx: Tx, sessionId: string): Promise<SessionRow> {
  * 会话令牌的写（触发、保存、恢复、复制）的事务里，等行锁最多等多久（毫秒）：超时这一次请求以明确的错误结束、事务回滚
  * （{@link isLockTimeout}，HTTP 503），不让任何一种没想到的等待变成永远卡住。正常时这些路径只等别的事务提交，毫秒级。
  */
-export const DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS = 5_000;
+const DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS = 5_000;
 
 /** 这个错误是不是「等锁超时」（PostgreSQL 的 `lock_not_available`，沿着 `cause` 找：drizzle 把数据库错误包了一层）。 */
 export function isLockTimeout(error: unknown): boolean {

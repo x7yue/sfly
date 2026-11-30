@@ -10,7 +10,7 @@ import { type FeishuFailure, failureFromError, failureFromResponse } from "./fei
  *   （{@link FeishuFailure}）；
  * - 只发一次，不重试：「发送测试消息」直接用它，发送队列（#229）在它外面做退避重试。
  */
-export const FEISHU_REQUEST_TIMEOUT_MS = 10_000;
+const FEISHU_REQUEST_TIMEOUT_MS = 10_000;
 
 /** 响应体最多读这么多字节（飞书的响应只有几十字节，防止对端回一个巨大的响应）。 */
 const MAX_RESPONSE_BYTES = 64 * 1024;
