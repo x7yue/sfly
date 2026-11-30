@@ -6,8 +6,10 @@ import { describe, expect, it } from "vitest";
 import { LOGIN_TOUCH_INTERVAL_MS } from "../src/auth/access-guard.js";
 import {
 	EnvSettingsError,
+	MAX_BACKGROUND_INTERVAL_MS,
 	MAX_LOGIN_IDLE_HOURS,
 	MAX_RETENTION_DAYS,
+	MIN_BACKGROUND_INTERVAL_MS,
 	MIN_LOGIN_IDLE_MS,
 	numericOptionProblems,
 	readEnvSettings,
@@ -438,5 +440,36 @@ describe("程序里直接给 startControlPlane 的数值选项：同一个范围
 		expect(problem).toContain("2 分钟到 876000 小时");
 		expect(problem).toContain("实际是 500");
 		expect(problem).not.toContain("（小时）");
+	});
+});
+
+describe("后台定期任务的最短间隔（秒）：SFLY_BACKGROUND_MIN_INTERVAL_SECONDS", () => {
+	const name = "SFLY_BACKGROUND_MIN_INTERVAL_SECONDS";
+
+	it("没设置、空串：各个任务按自己的默认间隔（undefined）", () => {
+		expect(one(name, undefined).backgroundMinIntervalMs).toBeUndefined();
+		expect(one(name, "").backgroundMinIntervalMs).toBeUndefined();
+	});
+
+	it.each([
+		["0.25", MIN_BACKGROUND_INTERVAL_MS],
+		["2", 2000],
+		["1.5", 1500],
+		["0.29", 290], // 浮点数乘出来是 289.99999999999994：按最近的毫秒算
+		["3600", MAX_BACKGROUND_INTERVAL_MS],
+	])("%s 合法", (raw, ms) => {
+		expect(one(name, raw).backgroundMinIntervalMs).toBe(ms);
+	});
+
+	it.each([
+		["0"],
+		["-1"],
+		["0.2"],
+		["3600.001"],
+		["Infinity"],
+		["abc"],
+		["2s"],
+	])("%s 不合法：说明写明范围和单位", (raw) => {
+		expect(() => one(name, raw)).toThrow("0.25 到 3600 之间的数（单位是秒");
 	});
 });

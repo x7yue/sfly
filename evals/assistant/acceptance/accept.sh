@@ -9,7 +9,8 @@
 #   项目名、端口、卷都是这一次随机的。
 # - 准备：建一个编辑者账号（两人交替用），以评测集「编排」那道题的初始状态发布节点包 svc-probe、建场景「demo 巡检」。
 # - 浏览器：Playwright 官方镜像（版本取 apps/web 的 @playwright/test，和 e2e 同一个）在这套环境的网络里跑 acceptance.spec.ts。
-#   用例要重启、停掉容器时在控制目录里写请求，这个脚本在后台照做（compose stop、start、restart，或换助手的模型设置）。
+#   用例要重启、停掉容器时在控制目录里写请求，这个脚本在后台照做（compose stop、start、restart，换助手的模型设置，
+#   或放行剧本里等着放行的长命令）。
 # - 结果在 --out（默认 ~/.local/share/sfly/evals/<日期>-accept/<时间>/）：results.jsonl（每行 通过/失败、说明、证据路径）、
 #   shots/、samples/、summary.md、日志。写完之后按值搜管理员和编辑者的密码、Agent 凭据，按格式搜会话令牌、个人令牌、
 #   登录 Cookie 的名字加值，搜到就删掉这次的结果、以失败退出（结果要上传或贴出去）。
@@ -36,7 +37,7 @@ while [[ $# -gt 0 ]]; do
 	--out) out=$2; shift 2 ;;
 	--keep) keep=true; shift ;;
 	*)
-		sed -n '2,21p' "$0" >&2
+		sed -n '2,22p' "$0" >&2
 		exit 2
 		;;
 	esac
@@ -219,6 +220,8 @@ log "环境准备好了，用时 $(($(date +%s) - started)) 秒"
 			esac
 			case $action in
 			stop | start | restart) compose --profile assistant "$action" "$service" ;;
+			# 放行剧本里的长命令：它们一秒打一行，直到工作台上有这个文件才结束（见 acceptance.spec.ts 的 release）。
+			release) docker exec "$(compose --profile assistant ps -q sfly-workbench)" touch "/tmp/accept-release-$service" ;;
 			no-model | model) compose --profile assistant up -d --wait --wait-timeout 180 "$service" ;;
 			*) false ;;
 			esac >>"$out/ctl.log" 2>&1

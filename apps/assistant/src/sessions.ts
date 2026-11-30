@@ -34,7 +34,8 @@ import { describeError } from "./output.js";
 import { KILL_GRACE_MS, PiProcess } from "./pi-process.js";
 import { RecordedCommits } from "./recorded-commits.js";
 import { forLog, Redactor } from "./redact.js";
-import { mirrorSkillsLocally, workbenchSkillsDir, writeSkillsToWorkbench } from "./skills.js";
+import { mirrorSkillsLocally, workbenchSkillsDir, writeTurnSkills } from "./skills.js";
+import { StartError } from "./start-error.js";
 import { quote, type Steer, SteerBook } from "./steers.js";
 import { summarize, Transcript } from "./transcript.js";
 import { TurnTranslator } from "./translate.js";
@@ -136,6 +137,8 @@ export interface SessionManagerOptions {
 	piArgv: string[];
 	extension: string;
 	skillsDir: string;
+	/** 一轮开头在工作台上建 skill 目录的命令的超时，默认 10 秒（skills.ts，测试里改短）。 */
+	skillSetupTimeoutMs?: number;
 	hostEnv: NodeJS.ProcessEnv;
 	bus: EventBus;
 	/**
@@ -312,8 +315,11 @@ export class SessionManager {
 	/** 助手服务在退出：结束的一轮不再提交。 */
 	#shuttingDown = false;
 
-	/** 模型文件引用的环境变量的值（模型的密钥）：写日志时也打码。第一次用到时读。 */
-	#modelSecrets: Redactor | undefined;
+	/**
+	 * 模型文件引用的环境变量的值（模型的密钥）：写日志时也打码。第一次用到时准备（{@link #modelSecretsRedactor}）；
+	 * `null`：准备的时候出错了，之后日志里不写原文。
+	 */
+	#modelSecrets: Redactor | null | undefined;
 
 	constructor(private readonly options: SessionManagerOptions) {
 		this.#limits = options.limits ?? TURN_LIMITS;
@@ -344,18 +350,49 @@ export class SessionManager {
 	/**
 	 * 一段原文（上游的错误、工作台连接上的报错）写进日志之前：按这个会话的 secret 环境变量的值和模型文件引用的环境变量的值打码，
 	 * 再按形状打码（`Authorization`、`Bearer`、地址里的用户名密码），截到上限（redact.ts 的 `forLog`）。
+	 * 按模型密钥的值打码没准备好时（{@link #modelSecretsRedactor} 出错）不写原文，只写一句说明。
 	 */
 	#forLog(session: Session, text: string): string {
-		if (!this.#modelSecrets) {
-			this.#modelSecrets = new Redactor();
-			try {
-				const { names } = modelEnvRefs(readFileSync(this.options.modelsFile, "utf8"));
-				this.#modelSecrets.add(names.map((name) => this.options.hostEnv[name] ?? ""));
-			} catch {
-				// 读不了模型文件（模型没有配置时助手服务也照常启动，#548，所以会发生）：没有密钥可以按值打码，只按形状打码。
-			}
+		const modelSecrets = this.#modelSecretsRedactor();
+		if (modelSecrets === null)
+			return "（原文没有写进日志：按模型密钥的值打码没有准备好，见前面的记录）";
+		return forLog(text, [session.redactor, modelSecrets]);
+	}
+
+	/**
+	 * 按模型文件引用的环境变量的值打码的 Redactor，第一次用到时准备（#917 复审）：
+	 * - 读不了模型文件是预料之中的（模型没有配置时助手服务也照常启动，#548）：没有密钥可以按值打码，只按形状打码。
+	 * - 准备打码器本身出错（找引用的变量、取值、`Redactor.add`）不吞：记一行（只写错误的类型：说明里可能带着值），返回 `null`，
+	 *   之后写进日志的原文一律换成一句说明（{@link #forLog}）。不往上抛：调用方都在写日志（连接的日志回调、一轮开始失败的 catch），
+	 *   抛出去会打断这一轮的收尾；也不在按值打码失效的状态下照常写原文。
+	 */
+	#modelSecretsRedactor(): Redactor | null {
+		if (this.#modelSecrets !== undefined) return this.#modelSecrets;
+		let models: string | undefined;
+		try {
+			models = readFileSync(this.options.modelsFile, "utf8");
+		} catch {
+			// 读不了模型文件：见上。
 		}
-		return forLog(text, [session.redactor, this.#modelSecrets]);
+		try {
+			const redactor = new Redactor();
+			if (models !== undefined) {
+				const { names } = modelEnvRefs(models);
+				// 只取自有的键（#917）：没设的 `toString` 这类名字读到的是原型上的函数。
+				const { hostEnv } = this.options;
+				redactor.add(
+					names.map((name) => (Object.hasOwn(hostEnv, name) ? (hostEnv[name] ?? "") : "")),
+				);
+			}
+			this.#modelSecrets = redactor;
+		} catch (error) {
+			this.#modelSecrets = null;
+			const kind = error instanceof Error ? error.name : typeof error;
+			this.options.log(
+				`按模型密钥的值打码准备失败（${kind}）：之后日志里上游的错误、工作台连接上的报错都不写原文。这是助手服务的缺陷，请报告`,
+			);
+		}
+		return this.#modelSecrets;
 	}
 
 	/** pi 进程的临时目录都在这下面（每个进程一个，`TMPDIR`）；见 {@link SessionManagerOptions.tmpRoot}。 */
@@ -720,16 +757,7 @@ export class SessionManager {
 						`会话 ${session.id} 第 ${turn.number} 轮：${this.#forLog(session, line)}`,
 					),
 				);
-				try {
-					await writeSkillsToWorkbench(agent, this.options.skillsDir, body.workbench.workdir);
-				} catch (error) {
-					// 原因里写工作台的名字（#640）；工作台这条连接上的错误已经换成能给人看的（agent.ts），别的不放行原文。
-					const why =
-						error instanceof WorkbenchError ? error.message : "助手服务内部出错（原文记在日志里）";
-					throw new StartError(`往工作台 ${name} 上写 skill 失败：${why}`, error);
-				} finally {
-					agent.close();
-				}
+				await writeTurnSkills(agent, this.options, { name, workdir: body.workbench.workdir });
 				if (turn.ended || turn.stop) return;
 				this.#spawn(session, wanted);
 				spawned = true;
@@ -1699,16 +1727,6 @@ function workbenchUnreachable(record: Record<string, unknown>): string | undefin
 		: "";
 	const at = text.indexOf(WORKBENCH_UNREACHABLE);
 	return at === -1 ? undefined : text.slice(at).split("\n")[0];
-}
-
-/** 一轮开头出错：消息能给人看，`cause` 是原来的错误（原文只进日志）。 */
-class StartError extends Error {
-	constructor(
-		message: string,
-		readonly cause: unknown,
-	) {
-		super(message);
-	}
 }
 
 /** 清空一个目录（目录本身留着）。 */

@@ -136,6 +136,8 @@ export async function startTestControlPlane(
 		| "onSessionEnded"
 		| "initialAdmin"
 		| "loginIdleMs"
+		| "feishuRequestTimeoutMs"
+		| "backgroundMinIntervalMs"
 		| "sameOrigins"
 		| "scrypt"
 		| "dummyHash"
@@ -171,6 +173,7 @@ export async function startTestControlPlane(
 			retentionDays: options.retentionDays,
 			purgeWaitMs: options.purgeWaitMs,
 			metricRetentionDays: options.metricRetentionDays,
+			backgroundMinIntervalMs: options.backgroundMinIntervalMs,
 			leaseMs: options.leaseMs,
 			sseHeartbeatMs: options.sseHeartbeatMs,
 			sdkWheelDir: options.sdkWheelDir,
@@ -209,6 +212,7 @@ export async function startTestControlPlane(
 					: (options.sessionStopGraceMs ?? 300),
 			initialAdmin: options.initialAdmin,
 			loginIdleMs: options.loginIdleMs,
+			feishuRequestTimeoutMs: options.feishuRequestTimeoutMs,
 			sameOrigins: options.sameOrigins,
 			// 密码哈希用小参数：测试里每次登录都要算，默认参数一次约 0.2 秒、占 64 MiB（要测真实代价的测试自己传）。
 			scrypt: options.scrypt ?? { logN: 10, r: 8, p: 1 },

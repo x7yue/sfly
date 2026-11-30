@@ -17,7 +17,13 @@ import { join } from "node:path";
 import { Code } from "@connectrpc/connect";
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { type AgentOptions, asFsError, connectAgent, WORKBENCH_UNREACHABLE } from "../src/agent.js";
+import {
+	type AgentOptions,
+	asFsError,
+	connectAgent,
+	REPLY_SLACK_MS,
+	WORKBENCH_UNREACHABLE,
+} from "../src/agent.js";
 import {
 	createRemoteTools,
 	isPiTempFile,
@@ -222,11 +228,28 @@ describe("保留下来的适配", () => {
 		expect(text).toContain("Command timed out after 1 seconds");
 	});
 
-	it("Agent 超时之后要等宽限和管道（约 12 秒）才回复：期限盖得过，模型看到的仍是命令超时", async () => {
-		workbench.timeoutReplyDelayMs = 12_000;
-		const { text } = await call("bash", { command: "sleep 30", timeout: 1 });
+	it("Agent 超时之后要等宽限和管道才回复：默认的余量（20 秒）盖得过 Agent 默认的宽限加管道（10 + 2 秒，从 Agent 的源码读）", () => {
+		const agentSrc = join(import.meta.dirname, "..", "..", "..", "agent", "src");
+		const seconds = (file: string, name: string) =>
+			Number(
+				new RegExp(`const ${name}: Duration = Duration::from_secs\\((\\d+)\\)`).exec(
+					readFileSync(join(agentSrc, file), "utf8"),
+				)?.[1],
+			);
+		const grace = seconds("lib.rs", "DEFAULT_TERMINATE_GRACE");
+		const drain = seconds("capabilities/exec.rs", "DRAIN_TIMEOUT");
+		expect([grace, drain]).toEqual([10, 2]);
+		expect(REPLY_SLACK_MS).toBe(20_000);
+		expect(REPLY_SLACK_MS).toBeGreaterThan((grace + drain) * 1000);
+	});
+
+	it("Agent 超时之后要等一段才回复：期限（超时加余量）盖得过，模型看到的仍是命令超时", async () => {
+		// 和真的一样的比例：回复比超时晚的时间不到余量（真的是晚 12 秒、余量 20 秒），按真的计时器走，只是都缩短了。
+		workbench.timeoutReplyDelayMs = 1_200;
+		const { tools: set } = toolsWith(workbench.address, { replySlackMs: 2_000 });
+		const text = await run(set, "bash", { command: "sleep 30", timeout: 1 });
 		expect(text).toContain("Command timed out after 1 seconds");
-	}, 30_000);
+	});
 
 	it("模型给的超时特别大：夹到这一轮的默认超时（用时上限）以内，期限的定时器不溢出", async () => {
 		const { text } = await call("bash", { command: "sleep 0.2; echo ok", timeout: 2_200_000 });

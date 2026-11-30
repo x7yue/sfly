@@ -4,6 +4,8 @@ import type { Connection } from "@xyflow/react";
 import { type RefObject, useMemo, useRef } from "react";
 import { type DocEdge, docEdgeOf, type SfEdge } from "#/components/canvas/flow";
 import { notify } from "#/components/feedback/notify";
+import { messageParts } from "#/lib/message-parts";
+import type { TextPart } from "#/lib/untrusted-text";
 
 /**
  * 拖动连线的端点改接（#185）：React Flow 的重连手势 → @sfly/orchestration 的 reconnectEdge（一次改接一步撤销）。
@@ -24,11 +26,11 @@ export function useReconnect(
 	return useMemo(
 		() => ({
 			active,
-			problem(next: DocEdge): string | null | undefined {
+			problem(next: DocEdge): TextPart[] | null | undefined {
 				const edge = active.current;
 				if (!edge) return undefined;
 				const edit = reconnectEdge(docRef.current, edge, next);
-				return edit.ok ? null : edit.reason;
+				return edit.ok ? null : messageParts(edit);
 			},
 			handlers: {
 				onReconnectStart: (_event: unknown, edge: SfEdge) => {
@@ -40,7 +42,7 @@ export function useReconnect(
 						from: connection.source,
 						to: connection.target,
 					});
-					if (!edit.ok) notify.warning(edit.reason);
+					if (!edit.ok) notify.warning(messageParts(edit));
 					else if (edit.doc !== doc) applyRef.current(edit.doc);
 				},
 				onReconnectEnd: () => {

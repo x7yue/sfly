@@ -1,3 +1,4 @@
+import { feishuBotParts } from "@sfly/orchestration";
 import {
 	type CatalogNode,
 	type ChainRunView,
@@ -32,8 +33,10 @@ import {
 	spansOtherDay,
 	TIME_NOT_RECORDED,
 } from "#/lib/format";
+import { member } from "#/lib/member-fields";
+import { shownParts } from "#/lib/message-parts";
 import { chainNameParts, nodeNameParts } from "#/lib/run-names";
-import { fixed, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
+import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
 import { NodePrimaryMetric } from "#/metrics/PrimaryMetric";
 import { catalogEntry } from "#/metrics/use-primary-metric";
@@ -160,17 +163,19 @@ export function RunSummary({ runId }: { runId: string }) {
 }
 
 /**
- * 运行通知的状态（一行）：排队中、已送达、投递失败、已丢弃、未发送。失败、已丢弃时写原因（里面已有机器人名称），
+ * 运行通知的状态（一行）：排队中、已送达、投递失败、已丢弃、未发送。失败、已丢弃时写控制面记下的原因（句子里写着机器人名称），
  * 未发送时写机器人和原因，其余写发给了哪个机器人。投递不改变运行的状态，所以这一行只是提示。
  */
 function RunNotificationLine({ state }: { state: RunNotificationState }) {
 	const view = runNotificationView(state.status);
-	const text =
+	// 机器人名称是成员写的单行字段，自己一段（#714）；原因另作一段。失败、已丢弃的原因是控制面写好的整句，里面的机器人名称
+	// 按已知的机器人（`state.bot`）拆出来（`feishuBotParts`），对不上时整句一段。
+	const parts: TextPart[] =
 		state.reason === null
-			? `发给「${state.bot}」`
+			? [fixed`发给「`, member("feishu_bot.name", state.bot), fixed`」`]
 			: state.status === "not_sent"
-				? `「${state.bot}」${state.reason}`
-				: state.reason;
+				? [fixed`「`, member("feishu_bot.name", state.bot), fixed`」`, untrusted(state.reason)]
+				: shownParts(feishuBotParts(state.reason, state.bot));
 	return (
 		<fieldset
 			aria-label={TERM.runNotification}
@@ -181,7 +186,7 @@ function RunNotificationLine({ state }: { state: RunNotificationState }) {
 				{view.label}
 			</StatusPill>
 			<span className="min-w-48 flex-1 text-fg-2">
-				<UntrustedText text={text} />
+				<UntrustedParts parts={parts} />
 			</span>
 		</fieldset>
 	);

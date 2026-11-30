@@ -2,7 +2,7 @@
 import type { NodeTypeMetadata, StoredOrchestrationDocument } from "@sfly/schema";
 import { isInputOfType } from "./input-marker.js";
 import { inputsOfType } from "./input-types.js";
-import { nodeNameWithId } from "./node-display.js";
+import { described, named, nodeNameParts, say } from "./message-parts.js";
 import { REFERENCE, RUN_STATE_PATH, WHOLE_REFERENCE } from "./reference-syntax.js";
 import { nodeTypeOf, type PackageCatalog, referableValues } from "./references.js";
 
@@ -83,7 +83,7 @@ export function runStateWarnings(
 ): RunStateWarning[] {
 	const warnings: RunStateWarning[] = [];
 	for (const node of doc.nodes) {
-		const name = nodeNameWithId(node);
+		const name = nodeNameParts(node);
 		const typed = new Set<string>();
 		if (node.kind === "package") {
 			const type = nodeTypeOf(doc, node, catalog);
@@ -96,20 +96,30 @@ export function runStateWarnings(
 				if (!given) {
 					// 可选的（`RunState | None`）不接是作者允许的；必填的没接才警告。
 					if (!required.has(input)) continue;
-					warnings.push({
-						code: "input_run_state_missing",
-						message: `节点 ${name} 的输入 ${input} 要接这次运行的状态，填 ${RUN_STATE_REFERENCE}`,
-						node_id: node.id,
-						input,
-					});
+					warnings.push(
+						described(
+							{
+								code: "input_run_state_missing",
+
+								node_id: node.id,
+								input,
+							},
+							say`节点 ${name} 的输入 ${named("input.name", input)} 要接这次运行的状态，填 ${RUN_STATE_REFERENCE}`,
+						),
+					);
 					continue;
 				}
-				warnings.push({
-					code: "input_run_state_value",
-					message: `节点 ${name} 的输入 ${input} 要接这次运行的状态，只能写 ${RUN_STATE_REFERENCE}，不能是别的值`,
-					node_id: node.id,
-					input,
-				});
+				warnings.push(
+					described(
+						{
+							code: "input_run_state_value",
+
+							node_id: node.id,
+							input,
+						},
+						say`节点 ${name} 的输入 ${named("input.name", input)} 要接这次运行的状态，只能写 ${RUN_STATE_REFERENCE}，不能是别的值`,
+					),
+				);
 			}
 		}
 		for (const [input, value] of referableValues(node)) {
@@ -118,21 +128,32 @@ export function runStateWarnings(
 			if (uses.length === 0) continue;
 			if (node.kind !== "package") {
 				// `referableValues` 只给出包节点的输入和异步任务节点的参数，这里是异步任务节点的参数映射。
-				warnings.push({
-					code: "reference_run_state_misplaced",
-					message:
-						`节点 ${name} 的参数 ${input} 里不能引用 ${RUN_STATE_REFERENCE}：参数映射在子流程创建时解析并按值复制，子流程里的节点拿到的会是一份过时的状态；` +
-						"需要运行状态的节点（子流程里的也一样）在自己的输入里引用它",
-					node_id: node.id,
-					input,
-				});
+				warnings.push(
+					described(
+						{
+							code: "reference_run_state_misplaced",
+
+							node_id: node.id,
+							input,
+						},
+						[
+							...say`节点 ${name} 的参数 ${named("param.name", input)} 里不能引用 ${RUN_STATE_REFERENCE}：参数映射在子流程创建时解析并按值复制，子流程里的节点拿到的会是一份过时的状态；`,
+							"需要运行状态的节点（子流程里的也一样）在自己的输入里引用它",
+						],
+					),
+				);
 			} else if (uses.some((u) => !u.whole)) {
-				warnings.push({
-					code: "reference_run_state_embedded",
-					message: `节点 ${name} 的输入 ${input} 把 ${RUN_STATE_REFERENCE} 写在了文字里：运行状态是一个对象，只能整值引用，把这个输入的值整个写成 ${RUN_STATE_REFERENCE}`,
-					node_id: node.id,
-					input,
-				});
+				warnings.push(
+					described(
+						{
+							code: "reference_run_state_embedded",
+
+							node_id: node.id,
+							input,
+						},
+						say`节点 ${name} 的输入 ${named("input.name", input)} 把 ${RUN_STATE_REFERENCE} 写在了文字里：运行状态是一个对象，只能整值引用，把这个输入的值整个写成 ${RUN_STATE_REFERENCE}`,
+					),
+				);
 			}
 		}
 	}

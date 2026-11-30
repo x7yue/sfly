@@ -41,7 +41,7 @@ export function compareSeries(
 /**
  * 序列在图例和读数里的名字（#78）：不带标签时是指标名；带标签时是标签值以「 · 」连接（按声明的标签键的顺序，
  * 没有声明时按键名），图表引用多个指标时前面再加上指标名（例如 `read_bytes · sda`）。
- * 运行监控的图例和关注项读数共用。
+ * 运行监控的图例和关注项读数共用。标签键可以叫 `constructor`、`toString`、`__proto__`（#917）：序列上没有的键不取原型上的同名属性。
  */
 export function seriesName(
 	name: string,
@@ -50,7 +50,7 @@ export function seriesName(
 	multiMetric: boolean,
 ): string {
 	const order = keys?.length ? keys : Object.keys(labels).sort();
-	const values = order.flatMap((k) => labels[k] ?? []);
+	const values = order.flatMap((k) => (Object.hasOwn(labels, k) ? [labels[k] as string] : []));
 	if (values.length === 0) return name;
 	return (multiMetric ? [name, ...values] : values).join(" · ");
 }

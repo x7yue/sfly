@@ -19,14 +19,25 @@ export type FeishuSendResult =
 	| { ok: true; httpStatus: number }
 	| { ok: false; failure: FeishuFailure };
 
+/** 控制面的选项里给飞书客户端的（`ControlPlaneOptions` 继承它）。 */
+export interface FeishuClientOptions {
+	/** 单次请求的超时（毫秒），默认 {@link FEISHU_REQUEST_TIMEOUT_MS}：不是部署者的配置，只有测试和嵌入时给。 */
+	feishuRequestTimeoutMs?: number;
+}
+
 export class FeishuClient {
 	readonly #closing = new AbortController();
+	readonly #timeoutMs: number;
+
+	constructor(options: FeishuClientOptions = {}) {
+		this.#timeoutMs = options.feishuRequestTimeoutMs ?? FEISHU_REQUEST_TIMEOUT_MS;
+	}
 
 	/** `body` 是完整的飞书请求体（`msg_type` 和 `content`），原样序列化成 JSON 发出。 */
 	async send(
 		webhookUrl: string,
 		body: object,
-		{ timeoutMs = FEISHU_REQUEST_TIMEOUT_MS }: { timeoutMs?: number } = {},
+		{ timeoutMs = this.#timeoutMs }: { timeoutMs?: number } = {},
 	): Promise<FeishuSendResult> {
 		const timeout = AbortSignal.timeout(timeoutMs);
 		try {

@@ -14,11 +14,13 @@ import { cn } from "cn";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { notify } from "#/components/feedback/notify";
-import { UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedText } from "#/components/untrusted-text";
 import { apiQuery, callApi } from "#/lib/api";
 import { FEISHU_BOT_SETUP, INSPECTOR_PAGE, TERM } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { member } from "#/lib/member-fields";
 import { useProject } from "#/lib/project";
+import { fixed } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -120,7 +122,11 @@ export function RegisterBotDialog({
 			registered.current = created.name;
 			await invalidate();
 			onOpenChange(false);
-			notify.success(`已登记飞书机器人「${created.name}」`);
+			notify.success([
+				fixed`已登记飞书机器人「`,
+				member("feishu_bot.name", created.name),
+				fixed`」`,
+			]);
 		},
 	});
 	useEffect(() => {
@@ -221,7 +227,11 @@ export function ReplaceWebhookDialog({
 		onSuccess: async () => {
 			onOpenChange(false);
 			onReplaced();
-			notify.success(`已替换「${bot.name}」的 Webhook 地址`);
+			notify.success([
+				fixed`已替换「`,
+				member("feishu_bot.name", bot.name),
+				fixed`」的 Webhook 地址`,
+			]);
 			await invalidate();
 		},
 	});
@@ -245,7 +255,11 @@ export function ReplaceWebhookDialog({
 					}}
 				>
 					<DialogHeader>
-						<DialogTitle>替换「{bot.name}」的 Webhook 地址</DialogTitle>
+						<DialogTitle>
+							替换「
+							<MemberText field="feishu_bot.name" text={bot.name} />
+							」的 Webhook 地址
+						</DialogTitle>
 						<DialogDescription>
 							Webhook 地址相当于一个凭据，页面不显示原来的地址，只能整个替换。当前地址{" "}
 							<span className="font-mono">{bot.webhook_url}</span>
@@ -276,13 +290,14 @@ export function ReplaceWebhookDialog({
 	);
 }
 
-/** 一处引用的说明（场景里的哪个地方）。输入键是节点包声明的、不限字符，所以单独过 `UntrustedText`；节点 ID 是场景里自己写的。 */
+/** 一处引用的说明（场景里的哪个地方）。输入键是节点包声明的、不限字符，所以单独过 `UntrustedText`；节点 ID 是成员写的，按字段表。 */
 function ReferenceText({ reference }: { reference: FeishuBotReference }) {
 	switch (reference.kind) {
 		case "feishu_bot_input":
 			return (
 				<>
-					节点 {reference.node_id} 的输入 <UntrustedText text={reference.input} />
+					节点 <MemberText field="node.id" text={reference.node_id} /> 的输入{" "}
+					<UntrustedText text={reference.input} />
 				</>
 			);
 		case "run_notification":
@@ -329,7 +344,7 @@ function BotReferences({ bot, enabled }: { bot: FeishuBotView; enabled: boolean 
 							params={{ project, id: s.orchestration_id }}
 							className={cn("w-fit", INLINE_LINK)}
 						>
-							{s.name}
+							<MemberText field="scenario.name" text={s.name} />
 						</Link>
 						<span className="text-fg-3">
 							{s.references.map((reference, index) => (
@@ -364,7 +379,7 @@ export function DeleteBotDialog({
 		mutationFn: () => callApi(feishuBotsApi.remove, { params: { project, name: bot.name } }),
 		onSuccess: async () => {
 			onOpenChange(false);
-			notify.success(`已删除飞书机器人「${bot.name}」`);
+			notify.success([fixed`已删除飞书机器人「`, member("feishu_bot.name", bot.name), fixed`」`]);
 			await invalidate();
 		},
 	});
@@ -375,7 +390,11 @@ export function DeleteBotDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>删除飞书机器人「{bot.name}」？</DialogTitle>
+					<DialogTitle>
+						删除飞书机器人「
+						<MemberText field="feishu_bot.name" text={bot.name} />
+						」？
+					</DialogTitle>
 					<DialogDescription>
 						删除后，这个名称不再对应任何机器人，之后可以用同一个名称重新登记。飞书群里的机器人不受影响。
 					</DialogDescription>
