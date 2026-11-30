@@ -1,5 +1,5 @@
 import { orchestrationsApi, type RunListItem, runListApi } from "@sfly/schema";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { PlayIcon, SearchIcon } from "lucide-react";
 import { z } from "zod";
@@ -10,7 +10,7 @@ import { apiQuery } from "#/lib/api";
 import { ACTIVE_LABEL, MESSAGE, PAGE, RUN_STATUS_LABEL, TERM } from "#/lib/copy";
 import { memberPlain } from "#/lib/member-fields";
 import { LIVE_POLL_MS } from "#/lib/polling";
-import { PROJECT } from "#/lib/project";
+import { keepWithinProject, useProject } from "#/lib/project";
 import { useNow } from "#/lib/use-now";
 import { useSearchInput } from "#/lib/use-search-input";
 import { RunCard } from "#/run-records/RunCard";
@@ -30,7 +30,7 @@ const RunsSearch = z.object({
 	q: z.string().optional().catch(undefined),
 });
 
-export const Route = createFileRoute("/_shell/runs/")({
+export const Route = createFileRoute("/p/$project/_shell/runs/")({
 	staticData: { crumb: PAGE.runs },
 	validateSearch: RunsSearch,
 	component: RunsPage,
@@ -38,15 +38,16 @@ export const Route = createFileRoute("/_shell/runs/")({
 
 /** 运行记录（原型 #/runs）：进行中的运行是卡片，其余是历史表格。 */
 function RunsPage() {
+	const project = useProject();
 	const search = Route.useSearch();
 	const runs = useQuery({
 		...apiQuery(runListApi.list, {
-			params: { project: PROJECT },
+			params: { project },
 			query: { status: search.status, orchestration_id: search.scenario, q: search.q },
 		}),
 		// 实时更新：进度、新运行、运行结束。
 		refetchInterval: LIVE_POLL_MS,
-		placeholderData: keepPreviousData,
+		placeholderData: keepWithinProject(project),
 	});
 	useListNavigation();
 	const counts = runs.data?.counts;
@@ -83,7 +84,11 @@ function RunsPage() {
 								title={MESSAGE.noRuns}
 								description="在场景卡片上点「运行」，记录会出现在这里。"
 							>
-								<Link to="/orchestrations" className={buttonVariants()}>
+								<Link
+									to="/p/$project/orchestrations"
+									params={{ project }}
+									className={buttonVariants()}
+								>
 									去场景编排
 								</Link>
 							</EmptyState>
@@ -130,17 +135,16 @@ function RunsBody({ runs }: { runs: RunListItem[] }) {
 }
 
 function Toolbar({ counts }: { counts?: Record<(typeof STATUSES)[number], number> }) {
+	const project = useProject();
 	const search = Route.useSearch();
 	const navigate = useNavigate({ from: Route.fullPath });
 	const update = (patch: Partial<z.infer<typeof RunsSearch>>) =>
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 
 	// 与命令面板共用同一个缓存（默认列表：没有归档的场景）；已归档的场景单独列出，历史运行仍可回看。
-	const scenarios = useQuery(
-		apiQuery(orchestrationsApi.list, { params: { project: PROJECT }, query: {} }),
-	);
+	const scenarios = useQuery(apiQuery(orchestrationsApi.list, { params: { project }, query: {} }));
 	const archived = useQuery(
-		apiQuery(orchestrationsApi.list, { params: { project: PROJECT }, query: { archived: "true" } }),
+		apiQuery(orchestrationsApi.list, { params: { project }, query: { archived: "true" } }),
 	);
 
 	const searchBox = useSearchInput(search.q, (q) => update({ q }));

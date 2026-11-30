@@ -16,7 +16,7 @@ import { Keys } from "./page";
 /**
  * 快捷键绑定（注册表见 #/lib/shortcuts）：
  *
- *   useShortcut("go-agents", () => navigate({ to: "/agents" }));
+ *   useShortcut("go-agents", () => navigate({ to: "/p/$project/agents", params: { project } }));
  *
  * 同一个快捷键被多处绑定时，最后挂载的生效（例如全屏页覆盖全局行为），卸载后恢复上一个。
  * `enabled` 为 false（或 id 传 null）时不绑定：键不被拦截，登记了 `palette` 的快捷键也不出现在命令面板里。

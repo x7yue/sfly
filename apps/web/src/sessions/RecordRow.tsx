@@ -3,6 +3,7 @@ import { GitBranchIcon, PlayIcon } from "lucide-react";
 import { SESSION } from "#/lib/copy";
 import { shortId } from "#/lib/format";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { useProject } from "#/lib/project";
 import { Truncate } from "@/components/ui/truncate";
 import { PlatformRecord } from "./PlatformRecord";
 import { SessionRunCard } from "./SessionRunCard";
@@ -26,6 +27,7 @@ function Name({ children }: { children: string }) {
  * 看不见的字符和文字方向要处理，太长的要截断（docs/DESIGN-SYSTEM.md「不可信的文字」）。
  */
 export function RecordRow({ item }: { item: RecordItem }) {
+	const project = useProject();
 	return (
 		<PlatformRecord
 			rowKey={item.key}
@@ -55,8 +57,8 @@ export function RecordRow({ item }: { item: RecordItem }) {
 					<>
 						{SESSION.record.run}{" "}
 						<Link
-							to="/runs/$id"
-							params={{ id: item.runId }}
+							to="/p/$project/runs/$id"
+							params={{ project, id: item.runId }}
 							title={SESSION.record.openRun}
 							data-slot="run-id"
 							className={`${INLINE_LINK} font-mono`}
@@ -73,8 +75,8 @@ export function RecordRow({ item }: { item: RecordItem }) {
 						<Name>{item.name}</Name>
 						{SESSION.record.version.suffix}
 						<Link
-							to="/orchestrations/$id/versions"
-							params={{ id: item.scenarioId }}
+							to="/p/$project/orchestrations/$id/versions"
+							params={{ project, id: item.scenarioId }}
 							search={{ b: item.version }}
 							title={SESSION.record.openVersion}
 							className={INLINE_LINK}

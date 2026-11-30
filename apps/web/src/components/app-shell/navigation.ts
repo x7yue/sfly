@@ -17,14 +17,15 @@ import type { ShortcutId } from "#/lib/shortcuts";
  * 新增一级页面时在这里加一项（并在 #/lib/shortcuts 登记跳转快捷键）。
  */
 export interface NavItem {
+	/** 项目下的页面都在 `/p/<项目>/…`（#499），去的是当前页面所在的项目（`navLink`）；文档不属于项目。 */
 	to:
-		| "/"
-		| "/sessions"
-		| "/orchestrations"
-		| "/runs"
-		| "/agents"
-		| "/packages"
-		| "/feishu-bots"
+		| "/p/$project"
+		| "/p/$project/sessions"
+		| "/p/$project/orchestrations"
+		| "/p/$project/runs"
+		| "/p/$project/agents"
+		| "/p/$project/packages"
+		| "/p/$project/feishu-bots"
 		| "/docs";
 	label: string;
 	icon: LucideIcon;
@@ -32,12 +33,32 @@ export interface NavItem {
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
-	{ to: "/", label: PAGE.dashboard, icon: LayoutDashboardIcon, shortcut: "go-dashboard" },
-	{ to: "/sessions", label: PAGE.assistant, icon: MessageSquareIcon, shortcut: "go-assistant" },
-	{ to: "/orchestrations", label: PAGE.scenarios, icon: WorkflowIcon, shortcut: "go-scenarios" },
-	{ to: "/runs", label: PAGE.runs, icon: PlayIcon, shortcut: "go-runs" },
-	{ to: "/agents", label: PAGE.agents, icon: ServerIcon, shortcut: "go-agents" },
-	{ to: "/packages", label: PAGE.packages, icon: BoxIcon, shortcut: "go-packages" },
-	{ to: "/feishu-bots", label: PAGE.feishuBots, icon: BotIcon, shortcut: "go-feishu-bots" },
+	{ to: "/p/$project", label: PAGE.dashboard, icon: LayoutDashboardIcon, shortcut: "go-dashboard" },
+	{
+		to: "/p/$project/sessions",
+		label: PAGE.assistant,
+		icon: MessageSquareIcon,
+		shortcut: "go-assistant",
+	},
+	{
+		to: "/p/$project/orchestrations",
+		label: PAGE.scenarios,
+		icon: WorkflowIcon,
+		shortcut: "go-scenarios",
+	},
+	{ to: "/p/$project/runs", label: PAGE.runs, icon: PlayIcon, shortcut: "go-runs" },
+	{ to: "/p/$project/agents", label: PAGE.agents, icon: ServerIcon, shortcut: "go-agents" },
+	{ to: "/p/$project/packages", label: PAGE.packages, icon: BoxIcon, shortcut: "go-packages" },
+	{
+		to: "/p/$project/feishu-bots",
+		label: PAGE.feishuBots,
+		icon: BotIcon,
+		shortcut: "go-feishu-bots",
+	},
 	{ to: "/docs", label: PAGE.docs, icon: BookOpenIcon, shortcut: "go-docs" },
 ];
+
+/** 导航项的链接：项目下的页面带上项目（侧边栏、命令面板、跳转快捷键共用）。 */
+export function navLink(item: NavItem, project: string) {
+	return item.to === "/docs" ? { to: item.to } : { to: item.to, params: { project } };
+}

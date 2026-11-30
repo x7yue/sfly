@@ -44,7 +44,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"dashboard/AgentsPanel.tsx": { wrapped: ["agent.name", 'agent.info.agent_version || "—"'] },
 			"dashboard/GettingStarted.tsx": { wrapped: ["step.fact"] },
 			"editor/inspector/AgentSelect.tsx": { wrapped: ["a.name", "value"] },
-			"routes/_shell/orchestrations/index.tsx": { wrapped: ["a.name"] },
+			"routes/p/$project/_shell/orchestrations/index.tsx": { wrapped: ["a.name"] },
 			"scenarios/ScenarioList.tsx": { wrapped: ["a.name", "a.name"] },
 			"run-drawer/TriggerForm.tsx": { wrapped: ["row.title", "row.detail", "p.message"] },
 			"components/via-tag.tsx": { wrapped: ["viaLabel(via)"], truncate: 1 },
@@ -64,7 +64,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"dashboard/EndedPanel.tsx": {
 				wrapped: ["failure.error.kind", "errorHeadline(failure.error.message)"],
 			},
-			"routes/_shell/feishu-bots.tsx": {
+			"routes/p/$project/_shell/feishu-bots.tsx": {
 				wrapped: ["delivery.message", "result.message", "result.message", "result.next_step"],
 			},
 		},
@@ -155,7 +155,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 	{
 		area: "节点包和节点类型的元信息",
 		files: {
-			"routes/_shell/packages.tsx": {
+			"routes/p/$project/_shell/packages.tsx": {
 				wrapped: [
 					"pkg.name",
 					"latest.version",
@@ -682,7 +682,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"presets/SecretNameInput.tsx": {
 				wrapped: ['[fixed`引用项目密钥 `, member("param.name", name)]'],
 			},
-			"routes/_shell/runs/index.tsx": {
+			"routes/p/$project/_shell/runs/index.tsx": {
 				wrapped: ['"scenario.name", o.name', '"scenario.name", o.name'],
 			},
 			"run-drawer/ParamField.tsx": {
@@ -738,15 +738,18 @@ const BARE_ALLOWED = new Map<string, string>([
 	["feishu-bots/dialogs.tsx: bot.name", "飞书机器人的名称：#714 第 3 部分"],
 	["feishu-bots/dialogs.tsx: reference.node_id", "飞书机器人被引用的节点：#714 第 3 部分"],
 	["feishu-bots/dialogs.tsx: s.name", "飞书机器人：#714 第 3 部分"],
-	["routes/_shell/feishu-bots.tsx: bot.name", "飞书机器人的名称：#714 第 3 部分"],
+	["routes/p/$project/_shell/feishu-bots.tsx: bot.name", "飞书机器人的名称：#714 第 3 部分"],
 	["editor/inspector/FeishuBotSelect.tsx: b.name", "飞书机器人的名称：#714 第 3 部分"],
 	["secrets/dialogs.tsx: secret.name", "密钥的名称：#714 第 3 部分"],
-	["routes/_shell/projects/$project/secrets.tsx: secret.name", "密钥的名称：#714 第 3 部分"],
-	[
-		"routes/_shell/projects/$project/secrets.tsx: secret.updated_by",
-		"密钥的编辑人：#714 第 3 部分",
-	],
+	["routes/p/$project/_shell/secrets.tsx: secret.name", "密钥的名称：#714 第 3 部分"],
+	["routes/p/$project/_shell/secrets.tsx: secret.updated_by", "密钥的编辑人：#714 第 3 部分"],
 	["tokens/dialogs.tsx: issued.name", "签发回执：本次操作本人刚起的名称"],
+	["components/projects/NoProject.tsx: p.display_name", "项目的显示名称：#714 第 3 部分"],
+	["components/projects/NoProject.tsx: p.id", "项目标识：小写字母、数字和连字符，库里有约束"],
+	["components/projects/ProjectSwitcher.tsx: p.display_name", "项目的显示名称：#714 第 3 部分"],
+	["components/projects/ProjectSwitcher.tsx: p.id", "项目标识：小写字母、数字和连字符，库里有约束"],
+	["tokens/dialogs.tsx: p.display_name", "项目的显示名称：#714 第 3 部分"],
+	["tokens/dialogs.tsx: p.id", "项目标识：小写字母、数字和连字符，库里有约束"],
 	["components/account/AccountMenu.tsx: user.display_name", "当前登录的本人的显示名称"],
 	["components/via-tag.tsx: session.title", "助手页的会话标题：#699 的范围"],
 	["sessions/SessionList.tsx: session.title", "助手页的会话标题：#699 的范围"],

@@ -14,7 +14,7 @@
 | `src/styles/app.css` | 样式入口：CSS layer 顺序、Tailwind 主题映射、元素基础样式 | 新样式不要加在这里，写在组件的 Tailwind 类里 |
 | `src/components/ui/*` | shadcn/ui（base-nova，Base UI 原语）拉取后按本规范改写的基础组件 | 归我们维护，不跟随上游；内部用 `@/` 别名（CLI 生成） |
 | `src/components/*` | 应用级组件：外壳、状态、页面版式、反馈、快捷键 | 应用代码用 `#/` 别名 |
-| `src/routes/_shell/*` | 带外壳（侧边栏 + 顶栏）的页面 | 全屏页（编排画布、运行监控）放在 `src/routes/` 下、不进 `_shell` |
+| `src/routes/p/$project/_shell/*` | 项目下带外壳（侧边栏 + 顶栏）的页面（地址 `/p/<项目>/…`，#499） | 全屏页（编排画布、运行监控）放在 `src/routes/p/$project/` 下、不进 `_shell`；不属于项目的页面（文档、个人令牌）在 `src/routes/_shell/*`；`src/routes/` 下其余的是不带项目的旧地址，只做跳转 |
 | `src/lib/api.ts` | 契约调用 `callApi` / `apiQuery` | 见 §8 |
 | `src/lib/shortcuts.ts` | 快捷键注册表（纯逻辑，有单测） | 见 §7 |
 
@@ -176,7 +176,7 @@ shadcn 组件用的 `background`、`foreground`、`popover`、`muted`、`accent`
 | 组件 | 说明 |
 |---|---|
 | `app-shell/AppShell` | 外壳：侧边栏（导航来自 `navigation.ts`，可折叠，状态存 localStorage；项右侧平时是计数，悬停或键盘聚焦时在同一位置换成跳转快捷键 `Keys`，折叠后不显示）、顶栏（面包屑来自路由 `staticData.crumb`、Ctrl K 搜索入口、昵称） |
-| `app-shell/overlays` | 全局浮层：命令面板、快捷键面板、新建场景弹窗、运行抽屉、通知；`useOverlays().open("shortcuts")`、`useOverlays().open("run-scenario")`（只列「运行场景」一组的命令面板，控制台的「运行场景」按钮用它）、`useOverlays().runScenario(场景)` |
+| `app-shell/overlays` | 全局浮层。和项目无关的挂在根上（`GlobalOverlays`）：命令面板、快捷键面板、通知；`useOverlays().open("shortcuts")`、`useOverlays().open("run-scenario")`（只列「运行场景」一组的命令面板，控制台的「运行场景」按钮用它）。持有项目数据的挂在 `/p/<项目>` 以项目为键的边界里（`ProjectOverlays`）：新建场景弹窗、运行抽屉，经 `useOverlays().project?.newScenario()`、`useOverlays().project?.runScenario(场景)` 打开，不在项目下为 null。新加的浮层先判断：提交时用不用 `useProject()`、存的 ID 属不属于某个项目，是就放进 `ProjectOverlays` |
 | `app-shell/CommandPalette` | 「当前页面」「跳转」「场景」「运行」（最近的运行）「运行场景」（打开运行抽屉）「命令」六组。「当前页面」是当前页面已绑定、并在注册表里带 `palette` 的快捷键（取消运行、保存……），名称与按键取自注册表，页面状态变了（运行结束、没有失败节点）就自动出现或消失，为空时整组不渲染；其余命令加在 `commands` 里。`scope="run-scenario"` 时只列「运行场景」一组，在里面按 Ctrl K 切成完整的命令面板 |
 | `page`：`Page`、`PageHeader`、`Panel`、`SectionHeading`、`Keys`、`CodeBlock` | 页面版式；`PageHeader` 固定一个控件高（有没有右侧按钮标题都在同一位置；标题旁的数量缺省是三级文字，是页面要读的信息时用 `countClassName` 亮一档，令牌页的数量和项目名这样做），标题 h1 可以被程序聚焦（焦点去向的兜底，见 §7）；`Panel` 用 `overflow: clip` 裁圆角，不是滚动容器（里面的表头才能吸顶）；`Keys keys="Ctrl+K"` 显示按键；`CodeBlock` 带复制 |
 | `doc-page-link`：`DocPageLink` | 指向开发文档某一页的链接，界面里去开发文档都用它：`page` 是 `DOC_PAGE` 里的 slug，链接文字缺省是页名；`look` 是 `inline`（正文里的行内链接，缺省，样式是 2.4 的 `INLINE_LINK`）或 `button`（ghost 小按钮，同 `PanelLink`：控制台「开始使用」的标题行和步骤） |
@@ -431,7 +431,7 @@ shadcn 组件用的 `background`、`foreground`、`popover`、`muted`、`accent`
 
 ## 10. 新页面检查清单
 
-1. 路由放在 `routes/_shell/`（或全屏页放 `routes/`），写 `staticData: { crumb }`；一级页面同时加到 `navigation.ts` 与快捷键注册表。
+1. 项目下的页面放在 `routes/p/$project/_shell/`（全屏页放 `routes/p/$project/`），项目取 `useProject()`，范围取 `useProjectScopes()`；按 ID 打开资源的页面只经 `InProject`（`lib/in-project.tsx`）拿资源，查询参数带进来的第二个 ID 用同一个 `ownership` 对着路径里的资源核对；写 `staticData: { crumb }`；一级页面同时加到 `navigation.ts` 与快捷键注册表。
 2. 数据走契约（先在 `@sfly/schema` 定义接口，再在控制面用 `contractRoute`），查询用 `apiQuery`。
 3. 版式用 `Page` / `PageHeader` / `Panel`；列表用 `QueryView` 接上空 / 加载 / 错误。
 4. 只用语义层与画布层 token、规定的字号与圆角；状态用 `StatusPill` + `runStatusView` / `nodeStatusView`；共用文案从 `lib/copy.ts` 取；每屏最多一个 `primary` 按钮。

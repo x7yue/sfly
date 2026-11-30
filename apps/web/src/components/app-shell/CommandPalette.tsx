@@ -28,7 +28,7 @@ import { apiQuery } from "#/lib/api";
 import { ACTION } from "#/lib/copy";
 import { shortId } from "#/lib/format";
 import { toggleMotionPaused, useMotionPaused } from "#/lib/motion-pause";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import type { PaletteShortcutId } from "#/lib/shortcuts";
 import {
 	Command,
@@ -40,8 +40,8 @@ import {
 	CommandList,
 	CommandShortcut,
 } from "@/components/ui/command";
-import { NAV_ITEMS } from "./navigation";
-import type { Overlay, RunTarget } from "./overlays";
+import { NAV_ITEMS, navLink } from "./navigation";
+import type { Overlay, ProjectOverlayApi } from "./overlays";
 import { toggleSidebar } from "./sidebar-state";
 
 /**
@@ -58,26 +58,28 @@ export function CommandPalette({
 	onOpenChange,
 	scope,
 	openOverlay,
-	runScenario,
+	projectOverlays,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	/** 只列出哪一组；null 是完整的命令面板。 */
 	scope: "run-scenario" | null;
 	openOverlay: (overlay: Overlay) => void;
-	runScenario: (target: RunTarget) => void;
+	/** 新建场景、运行场景的入口：只在项目下的页面有（项目里的浮层登记的），不在项目下时没有这两项。 */
+	projectOverlays: ProjectOverlayApi | null;
 }) {
+	const project = useProject();
 	const all = scope === null;
 	const navigate = useNavigate();
 	const pageCommands = usePaletteCommands();
 	// 「场景」分组只列出没有归档的场景。
 	const orchestrations = useQuery({
-		...apiQuery(orchestrationsApi.list, { params: { project: PROJECT }, query: {} }),
+		...apiQuery(orchestrationsApi.list, { params: { project }, query: {} }),
 		enabled: open,
 	});
 	// 「运行」分组：最近的运行（跨场景）。
 	const runs = useQuery({
-		...apiQuery(runListApi.list, { params: { project: PROJECT }, query: { limit: RECENT_RUNS } }),
+		...apiQuery(runListApi.list, { params: { project }, query: { limit: RECENT_RUNS } }),
 		enabled: open,
 	});
 	const scenarios = orchestrations.data?.orchestrations ?? [];
@@ -89,13 +91,17 @@ export function CommandPalette({
 	};
 
 	const commands = [
-		{
-			id: "new-scenario",
-			label: "新建场景",
-			icon: PlusIcon,
-			shortcut: "new-scenario" as const,
-			perform: () => openOverlay("new-scenario"),
-		},
+		...(projectOverlays
+			? [
+					{
+						id: "new-scenario",
+						label: "新建场景",
+						icon: PlusIcon,
+						shortcut: "new-scenario" as const,
+						perform: projectOverlays.newScenario,
+					},
+				]
+			: []),
 		{
 			id: "shortcuts",
 			label: "打开快捷键面板",
@@ -158,7 +164,7 @@ export function CommandPalette({
 									key={item.to}
 									value={`nav:${item.to}`}
 									keywords={[item.label]}
-									onSelect={() => run(() => navigate({ to: item.to }))}
+									onSelect={() => run(() => navigate(navLink(item, project)))}
 								>
 									<item.icon />
 									{item.label}
@@ -177,7 +183,12 @@ export function CommandPalette({
 									value={`scenario:${o.id}`}
 									keywords={[o.name]}
 									onSelect={() =>
-										run(() => navigate({ to: "/orchestrations/$id", params: { id: o.id } }))
+										run(() =>
+											navigate({
+												to: "/p/$project/orchestrations/$id",
+												params: { project, id: o.id },
+											}),
+										)
 									}
 								>
 									<WorkflowIcon />
@@ -195,7 +206,11 @@ export function CommandPalette({
 										key={r.id}
 										value={`run:${r.id}`}
 										keywords={[r.id, r.orchestration_name, r.triggered_by]}
-										onSelect={() => run(() => navigate({ to: "/runs/$id", params: { id: r.id } }))}
+										onSelect={() =>
+											run(() =>
+												navigate({ to: "/p/$project/runs/$id", params: { project, id: r.id } }),
+											)
+										}
 									>
 										<HistoryIcon />
 										<span className="font-mono">{shortId(r.id)}</span>
@@ -206,7 +221,7 @@ export function CommandPalette({
 							})}
 						</CommandGroup>
 					)}
-					{scenarios.length > 0 && (
+					{projectOverlays && scenarios.length > 0 && (
 						<CommandGroup heading={ACTION.runScenario}>
 							{scenarios.map((o) => (
 								<CommandItem
@@ -214,7 +229,13 @@ export function CommandPalette({
 									value={`run-scenario:${o.id}`}
 									keywords={[ACTION.run, o.name]}
 									onSelect={() =>
-										run(() => runScenario({ id: o.id, name: o.name, description: o.description }))
+										run(() =>
+											projectOverlays.runScenario({
+												id: o.id,
+												name: o.name,
+												description: o.description,
+											}),
+										)
 									}
 								>
 									<PlayIcon />

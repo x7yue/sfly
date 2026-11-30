@@ -21,6 +21,18 @@
   stack_e2e.py session <剧本> [--results]  用假的模型端点的剧本（`AEVAL-SCRIPT:<名字>`）建一个会话，
                                          跟到这一轮结束，检查持久事件的顺序；通过时退出码 0；
                                          --results 把每个工具的结果也打印出来
+  stack_e2e.py project <项目> <显示名>     平台管理员建一个项目（POST /projects，#499）
+  stack_e2e.py seed <场景名>               在项目（PROJECT）里建一个只有入口节点的场景、
+                                         保存、触发一次，打印「场景 ID 运行 ID」一行
+                                         （只有入口的运行不用 Agent，马上结束）
+  stack_e2e.py start <剧本>                用剧本建一个会话、不等它，打印「会话 ID 状态」
+                                         一行（running 或 queued：排队了说明和别的会话
+                                         抢了位置）
+  stack_e2e.py status <会话 ID>            打印会话此刻的状态
+  stack_e2e.py finish <会话 ID> [--results]  跟着这个会话到这一轮结束，检查持久事件的顺序
+                                         （同 session）
+
+PROJECT（默认 default）决定项目内的接口发到哪个项目（两个项目的冒烟 two-projects.sh，#796）。
 """
 
 from __future__ import annotations
@@ -152,17 +164,76 @@ def wait_exposure(after: str, seconds: float) -> int:
     return 1
 
 
+def create_project(project: str, display: str) -> int:
+    e2e._request(stack(), "POST", "/projects", {"id": project, "display_name": display})
+    print(f"建好了项目 {project}")
+    return 0
+
+
+# 只有入口节点的场景：不需要 Agent，触发之后马上结束
+# （两个项目的冒烟拿它当「对方项目的场景和运行」）。
+ENTRY_ONLY = {
+    "nodes": [{"id": "entry", "kind": "entry", "params": []}],
+    "edges": [],
+    "packages": {},
+}
+
+
+def seed(name: str) -> int:
+    s = stack()
+    scenario = e2e._request(s, "POST", f"/projects/{PROJECT}/orchestrations", {"name": name})
+    scenario_id = str(scenario["id"])
+    e2e._request(
+        s,
+        "POST",
+        f"/orchestrations/{scenario_id}/versions",
+        {"base_version": 0, "document": ENTRY_ONLY},
+    )
+    run = e2e._request(s, "POST", f"/orchestrations/{scenario_id}/runs", {"params": {}})
+    print(f"{scenario_id} {run['id']}")
+    return 0
+
+
+def start_session(script: str) -> int:
+    session = e2e._request(
+        stack(),
+        "POST",
+        f"/projects/{PROJECT}/sessions",
+        {"text": f"AEVAL-SCRIPT:{script} 请照剧本做。"},
+    )
+    print(f"{session['id']} {session['status']}")
+    return 0
+
+
+def session_status(session_id: str) -> int:
+    print(e2e._request(stack(), "GET", f"/sessions/{session_id}")["status"])
+    return 0
+
+
 def run_session(script: str, show_results: bool = False) -> int:
     """建会话 → 跟事件流到这一轮结束 → 读控制面存下的持久事件，检查顺序
     （和 `aeval e2e` 同一份检查）。"""
+    try:
+        session = e2e._request(
+            stack(),
+            "POST",
+            f"/projects/{PROJECT}/sessions",
+            {"text": f"AEVAL-SCRIPT:{script} 请照剧本做。"},
+        )
+    except e2e.ControlPlaneError as error:
+        print(f"  ✗ {error}")
+        print("不通过：没有建成会话")
+        return 1
+    return finish_session(str(session["id"]), show_results)
+
+
+def finish_session(session_id: str, show_results: bool = False) -> int:
+    """跟着这个会话的事件流到这一轮结束，读持久事件检查顺序；--results 把工具的结果打印出来。"""
     s = stack()
     started = time.monotonic()
     problems: list[str] = []
     persisted: list[dict[str, Any]] = []
     try:
-        text = f"AEVAL-SCRIPT:{script} 请照剧本做。"
-        session = e2e._request(s, "POST", f"/projects/{PROJECT}/sessions", {"text": text})
-        session_id = str(session["id"])
         print(f"会话 {session_id}：等这一轮结束", flush=True)
         events, waited = e2e.follow(s, session_id, started + 300)
         if waited:
@@ -210,6 +281,16 @@ def main(argv: list[str]) -> int:
         return wait_exposure(argv[2], float(argv[3]) if len(argv) > 3 else 120)
     if command == "session" and len(argv) in (3, 4):
         return run_session(argv[2], show_results=argv[3:] == ["--results"])
+    if command == "project" and len(argv) == 4:
+        return create_project(argv[2], argv[3])
+    if command == "seed" and len(argv) == 3:
+        return seed(argv[2])
+    if command == "start" and len(argv) == 3:
+        return start_session(argv[2])
+    if command == "status" and len(argv) == 3:
+        return session_status(argv[2])
+    if command == "finish" and len(argv) in (3, 4):
+        return finish_session(argv[2], show_results=argv[3:] == ["--results"])
     print(__doc__, file=sys.stderr)
     return 2
 

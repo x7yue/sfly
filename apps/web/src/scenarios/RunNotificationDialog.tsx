@@ -16,7 +16,7 @@ import { FeishuBotSelect } from "#/editor/inspector/FeishuBotSelect";
 import { apiQuery, callApi } from "#/lib/api";
 import { DOC_PAGE, PAGE, TERM } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -57,9 +57,10 @@ export function RunNotificationDialog({
 	onOpenChange: (open: boolean) => void;
 	returnFocus?: React.RefObject<HTMLElement | null>;
 }) {
+	const project = useProject();
 	const invalidate = useInvalidateScenarios();
 	const bots = useQuery({
-		...apiQuery(feishuBotsApi.list, { params: { project: PROJECT } }),
+		...apiQuery(feishuBotsApi.list, { params: { project } }),
 		enabled: open,
 	});
 	const [settings, setSettings] = useState<RunNotificationSettings>(scenario.run_notification);
@@ -125,7 +126,7 @@ export function RunNotificationDialog({
 								{TERM.feishuBot}「{settings.bot}
 								」已被删除，满足触发条件的运行不会发送通知，运行抽屉里记为「未发送」。
 								可以换一个机器人，或者到
-								<Link to="/feishu-bots" className={INLINE_LINK}>
+								<Link to="/p/$project/feishu-bots" params={{ project }} className={INLINE_LINK}>
 									{PAGE.feishuBots}
 								</Link>
 								重新登记同名的机器人。

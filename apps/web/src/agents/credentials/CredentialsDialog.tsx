@@ -21,7 +21,7 @@ import { UntrustedText } from "#/components/untrusted-text";
 import { apiQuery, callApi } from "#/lib/api";
 import { AGENT_CREDENTIAL, MESSAGE } from "#/lib/copy";
 import { formatDateTimeWithYear } from "#/lib/format";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -144,6 +144,7 @@ export function CredentialsDialog({
  * 列表里能看到它；给新名字签发时这种情况进到这个名字的列表（`unseen`），提醒去吊销。
  */
 function useIssue(dispatch: React.Dispatch<FlowAction>) {
+	const project = useProject();
 	const queryClient = useQueryClient();
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<unknown>(null);
@@ -156,7 +157,7 @@ function useIssue(dispatch: React.Dispatch<FlowAction>) {
 		setError(null);
 		try {
 			const created = await callApi(agentsApi.issueCredential, {
-				params: { project: PROJECT, name },
+				params: { project, name },
 			});
 			dispatch({ type: "issued", name, credential: created.credential, token: created.token });
 		} catch (caught) {
@@ -270,9 +271,8 @@ function ListStep({
 	issuing: Issuing;
 	dispatch: React.Dispatch<FlowAction>;
 }) {
-	const credentials = useQuery(
-		apiQuery(agentsApi.listCredentials, { params: { project: PROJECT, name } }),
-	);
+	const project = useProject();
+	const credentials = useQuery(apiQuery(agentsApi.listCredentials, { params: { project, name } }));
 	const { issue, pending, error } = issuing;
 	const active = credentials.data?.credentials.filter((c) => c.revoked_at === null).length ?? 0;
 	return (
@@ -511,17 +511,16 @@ function RevokeStep({
 	credential: AgentCredentialView;
 	dispatch: React.Dispatch<FlowAction>;
 }) {
+	const project = useProject();
 	const queryClient = useQueryClient();
-	const credentials = useQuery(
-		apiQuery(agentsApi.listCredentials, { params: { project: PROJECT, name } }),
-	);
+	const credentials = useQuery(apiQuery(agentsApi.listCredentials, { params: { project, name } }));
 	const onlyActive =
 		credentials.data !== undefined &&
 		credentials.data.credentials.filter((c) => c.revoked_at === null).length <= 1;
 	const revoke = useMutation({
 		mutationFn: () =>
 			callApi(agentsApi.revokeCredential, {
-				params: { project: PROJECT, name, id: credential.id },
+				params: { project, name, id: credential.id },
 			}),
 		onSuccess: async () => {
 			notify.success(`已吊销凭据 ${credential.prefix}…`);

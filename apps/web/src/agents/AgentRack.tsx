@@ -15,6 +15,7 @@ import { PreparingBadge } from "#/agents/PreparingBadge";
 import { queueTiming } from "#/agents/queue-timing";
 import { TaskSlot } from "#/agents/TaskSlot";
 import { canUpdateNow, UpdateNowButton } from "#/agents/UpdateNowButton";
+import { useCanAdminAgents } from "#/agents/use-agent-admin";
 import type { FocusByRun } from "#/agents/use-slot-focus";
 import { NodeName } from "#/components/node-name";
 import { Panel } from "#/components/page";
@@ -44,6 +45,7 @@ export function AgentRack({
 	/** 占着槽位的任务所属运行的关注项读数（页面按运行读好，`useSlotFocus`）。 */
 	runFocus: FocusByRun;
 }) {
+	const canAdmin = useCanAdminAgents();
 	const headingId = useId();
 	const slotsHeadingId = useId();
 	const slots = agent.info.slots;
@@ -78,7 +80,8 @@ export function AgentRack({
 						? `被 ${agent.referencing_orchestrations} 个${TERM.scenario}引用`
 						: "未被引用"}
 				</span>
-				{canUpdateNow(agent) && (
+				{/* 立即更新是 Agent 的管理操作（「管理」范围）：没有的人不显示（服务端照样检查）。 */}
+				{canAdmin && canUpdateNow(agent) && (
 					<UpdateNowButton agent={agent} controlPlaneVersion={controlPlaneVersion} />
 				)}
 				<AgentAdminActions agent={agent} />
