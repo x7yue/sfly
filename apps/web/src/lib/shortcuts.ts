@@ -350,7 +350,7 @@ export function isShortcut(
 }
 
 /** 按键序列的超时（毫秒）。 */
-export const SEQUENCE_TIMEOUT = 1000;
+const SEQUENCE_TIMEOUT = 1000;
 
 /** 把按键流匹配成快捷键 id；序列的中间状态保存在实例里。 */
 export class ShortcutMatcher<Id extends string = string> {
