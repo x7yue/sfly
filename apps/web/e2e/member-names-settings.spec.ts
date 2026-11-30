@@ -119,7 +119,7 @@ test("飞书机器人：列表、删除的对话框和回执、删除前列出�
 	coverage.verify();
 });
 
-test("项目密钥：列表的名字和最后设置的人、被引用的地方（场景、预设）、删除的对话框和回执", async ({
+test("项目密钥：列表的名字和最后设置的人、被引用的地方（场景、预设）、删除被拒绝的原因、删除的对话框和回执", async ({
 	page,
 	controlPlane,
 }) => {
@@ -132,6 +132,8 @@ test("项目密钥：列表的名字和最后设置的人、被引用的地方�
 		[EDITOR, "列表的最后设置的人"],
 		[SCENARIO, "被引用的地方"],
 		[PRESET, "被引用的地方"],
+		[SCENARIO, "删除被拒绝的原因"],
+		[PRESET, "删除被拒绝的原因"],
 		[SECRET, "删除的对话框标题"],
 		[SECRET, "删除的回执"],
 	]);
@@ -160,6 +162,15 @@ test("项目密钥：列表的名字和最后设置的人、被引用的地方�
 	const uses = page.locator('[data-secret="prod-token"] [data-secret-use]');
 	await expectField(page, coverage, region("被引用的地方", uses), SCENARIO);
 	await expectField(page, coverage, region("被引用的地方", uses), PRESET);
+
+	// 还被引用时删除被拒绝（409 `secret_in_use`）：控制面的句子里拼着场景名、预设名，控制台按 details 逐条列出，不整句显示。
+	await page.locator('[data-secret="prod-token"]').getByRole("button", { name: "删除" }).click();
+	const refused = page.getByRole("dialog");
+	await refused.getByRole("button", { name: "删除", exact: true }).click();
+	const reason = region("删除被拒绝的原因", refused.getByRole("alert"));
+	await expectField(page, coverage, reason, SCENARIO);
+	await expectField(page, coverage, reason, PRESET);
+	await refused.getByRole("button", { name: "取消" }).click();
 
 	await old.getByRole("button", { name: "删除" }).click();
 	const dialog = page.getByRole("dialog");

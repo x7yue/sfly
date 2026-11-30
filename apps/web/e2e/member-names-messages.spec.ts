@@ -4,11 +4,19 @@ import {
 	editHeadDocument,
 	renameFeishuBotInDb,
 	renamePresetInDb,
+	renameSecretInDb,
 } from "../../server/test/support/legacy-artifacts.js";
 import { editorDocument, inspector, nodeCard, openEditor } from "./editor-support";
-import { expect, test } from "./fixtures";
-import { Coverage, expectField, expectFieldAttribute, memberField } from "./member-fields";
-import { createRunPreset } from "./run-presets-support";
+import { type E2eFixtures, expect, test } from "./fixtures";
+import {
+	Coverage,
+	expectField,
+	expectFieldAttribute,
+	type Field,
+	memberField,
+	shown,
+} from "./member-fields";
+import { createRunPreset, setProjectSecret } from "./run-presets-support";
 import {
 	box,
 	createFeishuBot,
@@ -27,6 +35,18 @@ const region = (name: string, locator: Locator) => ({ name, locator });
 const toast = (page: Page, text: string) =>
 	page.locator("[data-sonner-toast]").filter({ hasText: text });
 
+/**
+ * 控制面写好的句子（「…飞书机器人「<名字>」…」）里，机器人名称是自己一段：名字开头的零宽连接符紧跟在「「」后面，也按名字开头
+ * 写出来（`⟨U+200D⟩`）。整句一段时它跟在看得见的「「」后面，判为合法位置，不写出来：这条断言区分「分段」和「整句」。
+ */
+async function expectBotSplitOut(where: { name: string; locator: Locator }, bot: Field) {
+	await expect
+		.poll(() => where.locator.evaluate((el) => el.textContent ?? ""), {
+			message: `${where.name}里机器人名称没有单独一段（「「」后面不是 U+200D 的写法）`,
+		})
+		.toContain(`飞书机器人「${shown(bot)}」`);
+}
+
 test("运行通知：机器人已删除时，运行通知弹窗里的告警和运行抽屉里的「未发送」写的机器人名称", async ({
 	page,
 	controlPlane,
@@ -36,6 +56,7 @@ test("运行通知：机器人已删除时，运行通知弹窗里的告警和�
 	const BOT = memberField("feishu_bot.name", "已删除的机器人", "旧群");
 	const coverage = new Coverage([
 		[BOT, "运行通知弹窗的告警"],
+		[BOT, "触发前检查的警告"],
 		[BOT, "运行抽屉的运行通知"],
 	]);
 	await publishPackage(controlPlane);
@@ -61,6 +82,16 @@ test("运行通知：机器人已删除时，运行通知弹窗里的告警和�
 	const agent = await connectAgent({ name: "agent-a" });
 	await card.getByRole("button", { name: "运行" }).click();
 	const drawer = page.getByRole("dialog", { name: "运行 · 订单压测" });
+	const warning = region(
+		"触发前检查的警告",
+		drawer
+			.getByRole("list", { name: "触发前检查" })
+			.getByRole("listitem")
+			.filter({ hasText: "还没有登记或已被删除" })
+			.last(),
+	);
+	await expectField(page, coverage, warning, BOT);
+	await expectBotSplitOut(warning, BOT);
 	await drawer.getByRole("button", { name: "触发运行" }).click();
 	await agent.fail(await agent.nextAssign(), "boom");
 	const line = drawer.getByRole("region", { name: "运行摘要" }).getByRole("group", {
@@ -71,7 +102,77 @@ test("运行通知：机器人已删除时，运行通知弹窗里的告警和�
 	coverage.verify();
 });
 
-test("密钥的引用：触发表单里 secret 参数的占位提示、检查器里取消 secret 的确认、子流程参数的读屏名称和占位提示", async ({
+/** 机器人名是 `BOT` 的场景「订单压测」，开了运行通知；从场景列表的运行抽屉触发一次，节点失败，返回抽屉里的运行通知那一行。 */
+async function failedRunNotifying(
+	page: Page,
+	{
+		controlPlane,
+		connectAgent,
+		feishu,
+	}: Pick<E2eFixtures, "controlPlane" | "connectAgent" | "feishu">,
+	bot: Field,
+): Promise<Locator> {
+	await publishPackage(controlPlane);
+	const url = feishu.webhookUrl("old-token");
+	await createFeishuBot(controlPlane, "old", url);
+	await renameFeishuBotInDb(controlPlane, "default", "old", bot.value, url);
+	const id = await createScenario(controlPlane, "订单压测", scenarioUsing("agent-a"));
+	await setRunNotification(controlPlane, id, { bot: bot.value });
+	const agent = await connectAgent({ name: "agent-a" });
+	await page.goto("/orchestrations");
+	await page
+		.getByRole("article", { name: "订单压测" })
+		.getByRole("button", { name: "运行" })
+		.click();
+	const drawer = page.getByRole("dialog", { name: "运行 · 订单压测" });
+	await drawer.getByRole("button", { name: "触发运行" }).click();
+	await agent.fail(await agent.nextAssign(), "boom");
+	return drawer.getByRole("region", { name: "运行摘要" }).getByRole("group", { name: "运行通知" });
+}
+
+test("运行通知投递失败：运行抽屉里失败的原因（控制面写的整句）中的机器人名称单独一段", async ({
+	page,
+	controlPlane,
+	connectAgent,
+	feishu,
+}) => {
+	const BOT = memberField("feishu_bot.name", "投递失败的机器人", "失败群");
+	const coverage = new Coverage([[BOT, "运行抽屉里投递失败的原因"]]);
+	// 不可重试的错误（关键词不匹配）：一次就记为失败。
+	feishu.reply({ code: 19024 });
+	const line = await failedRunNotifying(page, { controlPlane, connectAgent, feishu }, BOT);
+	await expect(line).toContainText("投递失败", { timeout: 15_000 });
+	const reason = region("运行抽屉里投递失败的原因", line);
+	await expectField(page, coverage, reason, BOT);
+	await expectBotSplitOut(reason, BOT);
+	coverage.verify();
+});
+
+test("运行通知已丢弃：机器人在投递之前被删除，运行抽屉里丢弃的原因中的机器人名称单独一段", async ({
+	page,
+	controlPlane,
+	connectAgent,
+	feishu,
+}) => {
+	const BOT = memberField("feishu_bot.name", "被删除的机器人", "丢弃群");
+	const coverage = new Coverage([[BOT, "运行抽屉里丢弃的原因"]]);
+	// 飞书不响应：消息一直在队列里，删除机器人时被丢弃。
+	feishu.reply({ hang: true });
+	const line = await failedRunNotifying(page, { controlPlane, connectAgent, feishu }, BOT);
+	await expect(line).toContainText("排队中");
+	const removed = await controlPlane.fetch(
+		`/projects/default/feishu-bots/${encodeURIComponent(BOT.value)}`,
+		{ method: "DELETE", headers: { ...actAs("tester") } },
+	);
+	expect(removed.status).toBe(204);
+	await expect(line).toContainText("已丢弃", { timeout: 15_000 });
+	const reason = region("运行抽屉里丢弃的原因", line);
+	await expectField(page, coverage, reason, BOT);
+	await expectBotSplitOut(reason, BOT);
+	coverage.verify();
+});
+
+test("密钥的引用：触发表单里 secret 参数的占位提示、检查器里取消 secret 的确认、子流程参数的读屏名称和占位提示；名字要写出字符的密钥不进候选", async ({
 	page,
 	controlPlane,
 }) => {
@@ -85,6 +186,10 @@ test("密钥的引用：触发表单里 secret 参数的占位提示、检查器
 		[SUB_SECRET, "子流程参数的占位提示"],
 	]);
 	await publishPackage(controlPlane);
+	// 项目里两个密钥：一个名字是普通文字，一个是库里的旧名字（带要写出来的字符）。
+	await setProjectSecret(controlPlane, "plain-token", "fake-ref-plain-1a2b3c");
+	await setProjectSecret(controlPlane, "old", "fake-ref-old-1a2b3c");
+	await renameSecretInDb(controlPlane.database.url, "default", "old", SECRET.value, "tester");
 	const id = await createScenario(controlPlane, "日终数据处理", editorDocument);
 	await editHeadDocument(controlPlane.database.url, id, (doc) => {
 		for (const node of doc.nodes) {
@@ -117,6 +222,15 @@ test("密钥的引用：触发表单里 secret 参数的占位提示、检查器
 	await openEditor(page, id);
 	await nodeCard(page, "entry").click();
 	const token = inspector(page).getByRole("group", { name: "参数 api_token" });
+	// 默认值引用的密钥：候选（`<datalist>`）的文字浏览器原样显示、没法转写，名字要写出字符的密钥不列为候选。
+	const ref = token.getByRole("combobox", { name: "默认值引用的项目密钥" });
+	const list = token.locator("datalist");
+	await expect(ref).toHaveAttribute("list", (await list.getAttribute("id")) ?? "");
+	await expect
+		.poll(() =>
+			list.locator("option").evaluateAll((els) => els.map((el) => el.getAttribute("value"))),
+		)
+		.toEqual(["plain-token"]);
 	await token.getByRole("switch", { name: "secret" }).click();
 	await expectField(
 		page,

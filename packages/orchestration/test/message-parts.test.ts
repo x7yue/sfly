@@ -5,6 +5,7 @@ import {
 	checkConnection,
 	checkConnectionParts,
 	documentWarnings,
+	feishuBotParts,
 	insertAfter,
 	type MessagePart,
 	messagePartsOf,
@@ -89,5 +90,38 @@ describe("警告对象的字段", () => {
 	it("字段和顺序不变：code、message、其余（接口返回的 JSON 一字不差）", () => {
 		const [warning] = annotationWarnings(doc);
 		expect(Object.keys(warning ?? {})).toEqual(["code", "message", "annotation_id", "target"]);
+	});
+});
+
+describe("控制面写好的句子里的飞书机器人名称（feishuBotParts）", () => {
+	const BOT = `${ZWJ}旧群`;
+
+	it("第一个「飞书机器人「」后面紧跟着这个机器人的名字和「」」：拆成三段，拼起来就是原句", () => {
+		const text = `飞书机器人「${BOT}」投递失败：关键词不匹配`;
+		const parts = feishuBotParts(text, BOT);
+		expect(parts).toEqual([
+			"飞书机器人「",
+			{ field: "feishu_bot.name", text: BOT },
+			"」投递失败：关键词不匹配",
+		]);
+		expect(messageText(parts)).toBe(text);
+	});
+
+	it("名字里带「」」「飞书机器人「」也只按已知的名字定位", () => {
+		const bot = "甲」飞书机器人「乙";
+		const text = `已丢弃：机器人已删除。飞书机器人「${bot}」已被删除`;
+		expect(feishuBotParts(text, bot)).toEqual([
+			"已丢弃：机器人已删除。飞书机器人「",
+			{ field: "feishu_bot.name", text: bot },
+			"」已被删除",
+		]);
+	});
+
+	it("对不上时整句是一段：名字不同、只是前缀、没有「飞书机器人「」、名字为空", () => {
+		const text = `飞书机器人「${BOT}」投递失败：网络错误`;
+		expect(feishuBotParts(text, "别的群")).toEqual([text]);
+		expect(feishuBotParts(text, ZWJ)).toEqual([text]);
+		expect(feishuBotParts("投递失败：网络错误", BOT)).toEqual(["投递失败：网络错误"]);
+		expect(feishuBotParts("飞书机器人「」投递失败", "")).toEqual(["飞书机器人「」投递失败"]);
 	});
 });

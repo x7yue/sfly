@@ -264,7 +264,7 @@ const REGIONS: Region[] = [
 	},
 	{
 		region:
-			"运行抽屉：标题和说明、参数（含引用的密钥）、预设下拉、触发前检查、运行摘要（含运行通知发给的机器人）",
+			"运行抽屉：标题和说明、参数（含引用的密钥）、预设下拉、触发前检查（含运行通知的机器人没有登记的警告）、运行摘要（含运行通知的机器人和失败、丢弃的原因）",
 		files: [
 			"run-drawer/RunDrawer.tsx",
 			"run-drawer/ParamField.tsx",
@@ -482,7 +482,7 @@ const REGIONS: Region[] = [
 	},
 	{
 		region:
-			"项目密钥：列表（名称、最后设置的人）、设置/替换/删除的对话框和回执、被引用的地方（场景 · 预设 · 参数）",
+			"项目密钥：列表（名称、最后设置的人）、设置/替换/删除的对话框和回执、被引用的地方和删除被拒绝的原因（场景 · 预设 · 参数）",
 		files: [
 			"routes/p/$project/_shell/secrets.tsx",
 			"secrets/dialogs.tsx",

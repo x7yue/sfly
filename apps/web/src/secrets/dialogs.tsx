@@ -3,6 +3,7 @@ import {
 	dotSegmentMessage,
 	isDotSegment,
 	SecretName,
+	type SecretUse,
 	type SecretView,
 	secretsApi,
 } from "@sfly/schema";
@@ -10,7 +11,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { MemberText } from "#/components/untrusted-text";
-import { callApi } from "#/lib/api";
+import { ApiError, callApi } from "#/lib/api";
 import { errorText } from "#/lib/format";
 import { member } from "#/lib/member-fields";
 import { fixed } from "#/lib/untrusted-text";
@@ -239,7 +240,7 @@ export function DeleteSecretDialog({
 							<SecretUses uses={secret.used_by} />
 						</div>
 					)}
-					{remove.isError && <FormAlert>{`删除失败：${errorText(remove.error)}`}</FormAlert>}
+					{remove.isError && <DeleteError error={remove.error} />}
 				</DialogBody>
 				<DialogFooter>
 					<Button variant="ghost" onClick={() => onOpenChange(false)}>
@@ -252,4 +253,20 @@ export function DeleteSecretDialog({
 			</DialogContent>
 		</Dialog>
 	);
+}
+
+/**
+ * 删除失败的原因。还被引用（409 `secret_in_use`）时，控制面的句子里拼着场景名、预设名、参数名这些成员写的名字：不整句显示，
+ * 按 `details`（引用它的地方）逐条列出，名字各自按字段表显示（#714）。
+ */
+function DeleteError({ error }: { error: Error }) {
+	if (error instanceof ApiError && error.code === "secret_in_use" && Array.isArray(error.details)) {
+		return (
+			<div role="alert" className="flex flex-col gap-1.5 text-sm text-danger-fg">
+				<p className="m-0">删除失败：还被这些地方引用，先改掉这些引用再删除：</p>
+				<SecretUses uses={error.details as SecretUse[]} />
+			</div>
+		);
+	}
+	return <FormAlert>{`删除失败：${errorText(error)}`}</FormAlert>;
 }

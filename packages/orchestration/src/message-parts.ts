@@ -85,6 +85,22 @@ export function withHead(text: string, head: readonly MessagePart[]): MessagePar
 	return text.startsWith(prefix) ? [...head, text.slice(prefix.length)] : [text];
 }
 
+const FEISHU_BOT_HEAD = "飞书机器人「";
+
+/**
+ * 控制面写好的句子里嵌着飞书机器人的名称（运行通知投递失败、被丢弃的原因，运行通知的机器人没有登记的警告）：已知是哪个机器人
+ * （`bot`）时，把名字拆成自己一段。找句子里第一个「飞书机器人「」（这几句里它是模板自己写的，前面只有固定的文字），后面紧跟着的
+ * 正好是 `bot` 再加「」」，就拆成「前面的文字 / 机器人名称 / 后面的文字」三段；对不上（模板改了、名字不是这个机器人）时整句是一段。
+ * 原因存在库里，旧的记录也照这样拆，不用迁移。
+ */
+export function feishuBotParts(text: string, bot: string): MessagePart[] {
+	const at = text.indexOf(FEISHU_BOT_HEAD);
+	if (bot === "" || at < 0) return [text];
+	const start = at + FEISHU_BOT_HEAD.length;
+	if (!text.startsWith(`${bot}」`, start)) return [text];
+	return [text.slice(0, start), named("feishu_bot.name", bot), text.slice(start + bot.length)];
+}
+
 /** 几组各段用 `separator` 连起来（`ids.join("、")` 的分段写法）。 */
 export function joined(
 	groups: ReadonlyArray<readonly MessagePart[]>,
