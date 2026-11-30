@@ -33,6 +33,7 @@ import {
 	DEFAULT_SLOTS,
 	devPackageInfo,
 } from "../agents/agent-hub.js";
+import { belowMinimumAgentVersion, belowMinimumMessage } from "../agents/min-agent-version.js";
 import { AsyncQueue } from "../util/async-queue.js";
 import { listening } from "../util/listen-error.js";
 import { storable } from "./storable.js";
@@ -118,6 +119,10 @@ export interface AgentGatewayOptions {
 	readMaxBytes?: number;
 	/** 一条消息超过上限、这条连接被关闭时调用（写一行日志用）。 */
 	onMessageTooLarge?: (event: MessageTooLarge) => void;
+	/** 控制面给人用的地址（拒绝版本太旧的 Agent 时，报错里的安装命令用它）。 */
+	controlPlaneUrl?: () => string;
+	/** 版本太旧的 Agent 握手被拒绝时调用（写一行日志用）。 */
+	onBelowMinimum?: (event: { project: string; agent: string; message: string }) => void;
 }
 
 /** 这次连接的来源地址（ADR 0019：没有显式配置对外地址的 Agent 以它为对外地址）。 */
@@ -208,6 +213,33 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 				);
 			}
 
+			// 版本低于最低支持版本（上一个 Release，#436）：拒绝，报错里写怎么手动升级（它连不上也就不会自更新）。
+			// 在认证之后：只有认得出是哪个项目的哪台 Agent 才记到它的 Agent 页上，没有凭据的连接不能往别人的页面上写。
+			if (belowMinimumAgentVersion(hello.agentVersion, options.hub.minAgentVersion)) {
+				const message = belowMinimumMessage(
+					hello.name,
+					hello.agentVersion,
+					options.controlPlaneUrl?.() ?? "<控制面地址>",
+					options.hub.minAgentVersion,
+				);
+				options.hub.recordBelowMinimum(
+					{ project: outcome.project, name: hello.name },
+					hello.agentVersion,
+					message,
+				);
+				options.onBelowMinimum?.({ project: outcome.project, agent: hello.name, message });
+				throw new ConnectError(message, Code.FailedPrecondition);
+			}
+
+			// 最低支持的版本起每条 Hello 都带时钟读数：没带的不是正常的 Agent，这次连接的时间没法折算，不让上来。
+			const helloClock = agentClockReading(hello);
+			if (helloClock === undefined) {
+				throw new ConnectError(
+					"Hello 没有带时钟读数（monotonic_ms 为 0）：不是控制面支持的 Agent 版本",
+					Code.InvalidArgument,
+				);
+			}
+
 			const outbox = new AsyncQueue<ServerMessage>();
 			let conn: AgentConnection;
 			try {
@@ -235,7 +267,7 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 						source_address: source,
 					},
 					outbox,
-					agentClockReading(hello),
+					helloClock,
 					helloReceivedAt,
 					outcome.auth,
 					() => options.authenticator.recheck(outcome.auth, hello.name, outcome.project),
@@ -270,7 +302,7 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 						const message = storable(next.value);
 						try {
 							if (message.body.case === "heartbeat") {
-								// 每次心跳更新时钟偏差；不带时钟读数的心跳（旧版本 Agent）不改变保存的值。
+								// 每次心跳更新时钟偏差；没带读数的心跳（协议里的 0）不改变保存的值。
 								const reading = agentClockReading(message.body.value);
 								if (reading) await options.hub.recordClock(conn, reading, options.hub.now());
 							}

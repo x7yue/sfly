@@ -122,7 +122,7 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 				status: "running",
 				scenario_id: id,
 				scenario_version: 1,
-				url: `${cp.httpUrl}/runs/${run.id}`,
+				url: `${cp.httpUrl}/p/default/runs/${run.id}`,
 			});
 			expect(run.params).toMatchObject({ host: "a.example", port: 9000, verbose: true });
 			expect(run.preset).toEqual({
@@ -414,7 +414,7 @@ describe("sfly 运行预设 → 控制面", { timeout: 60_000 }, () => {
 			expect(section(result.stdout)).toEqual([
 				"运行预设：",
 				`  ${PRESET_A}  可用`,
-				"    说明：A 集群的压测参数",
+				"    说明：⟦A 集群的压测参数⟧",
 				"    预设参数：",
 				"      参数   值",
 				'      host   "a.example"',

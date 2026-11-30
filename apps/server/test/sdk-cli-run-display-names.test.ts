@@ -270,7 +270,7 @@ describe("sfly 运行输出里的显示名称 → 控制面", { timeout: 60_000 
 			const logs = await cli("run", "logs", runId);
 			expect(logs.code, logs.stderr).toBe(0);
 			expect(lines(logs.stdout).filter((l) => l.includes("登录失败"))).toEqual([
-				expect.stringMatching(/^\S+ info {2}main:a#2 登录失败$/),
+				expect.stringMatching(/^\S+ info {2}main:a#2 ⟦登录失败⟧$/),
 			]);
 			expect(logs.stdout).not.toContain("创建测试用户");
 		});

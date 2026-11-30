@@ -1,10 +1,12 @@
 // 访问检查经 HTTP（规格 #489）：真实控制面和数据库，凭据直接写库（签发在 #490–#492）。
 // 带凭据的请求：失效的凭据 401；通过检查的写请求把用户 ID 和令牌的名称记进 #487 加的列；
 // 平台管理员在自己不是成员的项目里的写操作留记录；HEAD、事件流走同一处检查；不带凭据的请求行为不变。
+
 import { httpContract } from "@sfly/schema";
 import { strToU8 } from "fflate";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { MIN_AGENT_VERSION } from "../src/agents/min-agent-version.js";
 import { ACCESS_NOT_FOUND_MESSAGE } from "../src/auth/access-guard.js";
 import { locatorOf, routeKey } from "../src/auth/access-rules.js";
 import { publicPackageLockKey } from "../src/packages/package-repository.js";
@@ -1096,7 +1098,7 @@ describe("过渡窗口：以旧方式连接的 Agent 手上的任务还能装包
 		// 以另一个版本重连（同一个 Agent 凭据），上报手上的任务：不派新任务，只等它做完。
 		const agent = await FakeAgent.connect(cp.grpcUrl, {
 			name: "draining-a",
-			agentVersion: "0.0.1-previous",
+			agentVersion: MIN_AGENT_VERSION,
 			runningTasks: [{ taskId: task.taskId, attempt: task.attempt }],
 		});
 		agents.push(agent);

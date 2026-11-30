@@ -8,18 +8,23 @@
 
 from __future__ import annotations
 
+import errno
 import io
 import json
 import os
 import stat
-import threading
+import urllib.error
+import urllib.request
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
+from serving import serve_in_background, stop_server
 
+import sfly.cli.client as client_module
 from sfly.cli import credentials, main
 from sfly.cli.client import Client
 from sfly.cli.errors import CliError
@@ -195,13 +200,11 @@ class FakeServer:
                 self._send(404, {"error": {"code": "not_found", "message": "没有这个接口"}})
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
-        self.thread.start()
+        self.thread = serve_in_background(self.httpd)
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
 
     def close(self) -> None:
-        self.httpd.shutdown()
-        self.httpd.server_close()
+        stop_server(self.httpd)
 
     def headers_of(self, method: str, path: str) -> dict[str, str]:
         found = [r for r in self.requests if r["method"] == method and r["path"].startswith(path)]
@@ -228,6 +231,25 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, server: FakeServer) ->
     for name in ("SFLY_API_TOKEN", "SFLY_CONTROL_PLANE_URL"):
         monkeypatch.delenv(name, raising=False)
     return root
+
+
+@pytest.fixture
+def unreachable(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """端口 1 上的地址（测试里当作「那里什么都没有」）立刻连不上，记下发往哪里。提示只看地址，
+    不用真去连：内网地址要等满连接超时（一个 30 秒），域名要查 DNS。其它地址（假控制面）照常连。"""
+    opened: list[str] = []
+    real_open = client_module._OPENER.open
+
+    def open_(request: urllib.request.Request, timeout: float) -> Any:
+        if urlsplit(request.full_url).port != 1:
+            return real_open(request, timeout=timeout)
+        opened.append(request.full_url)
+        raise urllib.error.URLError(
+            ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
+        )
+
+    monkeypatch.setattr(client_module._OPENER, "open", open_)
+    return opened
 
 
 def run(
@@ -865,28 +887,52 @@ class TestTokenNeverLeavesTheControlPlane:
 
 
 class TestPlainHttpNote:
-    def test_a_token_over_non_local_http_is_noted_once(self) -> None:
-        err = io.StringIO()
-        client = Client("http://cp.example.test:1", token=TOKEN, stderr=err, timeout=0.2)
+    AGENTS = "/projects/default/agents"  # `sfly agent list` 发的请求
+
+    def test_a_token_over_non_local_http_is_noted_once(
+        self,
+        home: Path,
+        unreachable: list[str],
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # 命令行：带着令牌往不是本机的 http:// 地址发请求，提示一次；连不上，退出码 2。
+        monkeypatch.setenv("SFLY_API_TOKEN", TOKEN)
+        server = "http://cp.example.test:1"
+        code, out, err = run(capsys, monkeypatch, "agent", "list", "--server", server)
+        assert code == 2 and unreachable == [f"{server}{self.AGENTS}"]
+        assert err.count("明文") == 1 and "https" in err
+        assert TOKEN not in out + err
+        # 同一个客户端接着再发：不再重复提示。
+        stderr = io.StringIO()
+        client = Client(server, token=TOKEN, stderr=stderr)
         for _ in range(2):
             with pytest.raises(CliError):
-                client.get("/projects/default/runs")
-        text = err.getvalue()
-        assert text.count("明文") == 1 and "https" in text
-        assert TOKEN not in text
+                client.get(self.AGENTS)
+        assert unreachable[1:] == [f"{server}{self.AGENTS}"] * 2
+        assert stderr.getvalue().count("明文") == 1
 
-    def test_no_note_for_localhost_https_or_without_a_token(self) -> None:
+    def test_no_note_for_localhost_https_or_without_a_token(
+        self,
+        home: Path,
+        unreachable: list[str],
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         for server, token in (
             ("http://127.0.0.1:1", TOKEN),
             ("http://localhost:1", TOKEN),
             ("https://cp.example.test:1", TOKEN),
             ("http://cp.example.test:1", None),
         ):
-            err = io.StringIO()
-            client = Client(server, token=token, stderr=err, timeout=0.2)
-            with pytest.raises(CliError):
-                client.get("/projects/default/runs")
-            assert "明文" not in err.getvalue(), (server, token)
+            if token is None:
+                monkeypatch.delenv("SFLY_API_TOKEN", raising=False)
+            else:
+                monkeypatch.setenv("SFLY_API_TOKEN", token)
+            code, _, err = run(capsys, monkeypatch, "agent", "list", "--server", server)
+            # 请求发出去了（连不上，退出码 2），没有提示。
+            assert code == 2 and unreachable[-1] == f"{server}{self.AGENTS}", (server, token)
+            assert "明文" not in err, (server, token)
 
 
 class TestPlainHttpPasswordNote:
@@ -895,11 +941,13 @@ class TestPlainHttpPasswordNote:
     def test_login_over_non_local_http_notes_that_the_password_is_sent_in_the_clear(
         self,
         home: Path,
+        unreachable: list[str],
         capsys: pytest.CaptureFixture[str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         code, out, err = login(capsys, monkeypatch, "--server", "http://cp.example.test:1")
         assert code == 2  # 连不上：提示在发之前
+        assert unreachable == ["http://cp.example.test:1/account/tokens"]
         assert err.count("明文") == 1 and "密码" in err and "https" in err
         assert PASSWORD not in out + err
 
@@ -907,6 +955,7 @@ class TestPlainHttpPasswordNote:
         self,
         server: FakeServer,
         home: Path,
+        unreachable: list[str],
         capsys: pytest.CaptureFixture[str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -920,22 +969,27 @@ class TestPlainHttpPasswordNote:
             "http://[::1]:1",
             "https://cp.example.test:1",
         ):
-            _, _, err = login(capsys, monkeypatch, "--server", url)
+            code, _, err = login(capsys, monkeypatch, "--server", url)
+            assert code == 2 and unreachable[-1] == f"{url}/account/tokens", url
             assert "明文" not in err, url
 
     def test_zero_address_and_non_loopback_addresses_are_still_noted(
         self,
         home: Path,
+        unreachable: list[str],
         capsys: pytest.CaptureFixture[str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         for url in ("http://0.0.0.0:1", "http://192.168.1.2:1", "http://10.0.0.5:1"):
-            _, _, err = login(capsys, monkeypatch, "--server", url)
+            code, _, err = login(capsys, monkeypatch, "--server", url)
+            # 发请求之前提示过一次，发的时候不再重复。
+            assert code == 2 and unreachable[-1] == f"{url}/account/tokens", url
             assert err.count("明文") == 1, url
 
     def test_interactive_login_shows_the_note_before_asking_for_the_password(
         self,
         home: Path,
+        unreachable: list[str],
         capsys: pytest.CaptureFixture[str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -960,6 +1014,7 @@ class TestPlainHttpPasswordNote:
             "alice",
         )
         assert code == 2  # 连不上
+        assert unreachable == ["http://cp.example.test:1/account/tokens"]  # 问完密码才发
         assert len(asked) == 1 and asked[0].count("明文") == 1 and "密码" in asked[0]
         assert "明文" not in err  # 问完密码之后发请求，不再重复提示
 

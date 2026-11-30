@@ -111,6 +111,8 @@ Cindy worktree 自动生成的 `cindy/<名字>` 分支，推送前改成上面�
 ## 发版
 
 1. 从 `main` 新建 `release/X.Y.Z`，运行 `pnpm release:version set X.Y.Z`，提交并开 PR。
+   同一个 PR 里把控制面最低支持的 Agent 版本（`apps/server/src/agents/min-agent-version.ts` 的 `MIN_AGENT_VERSION`）改成上一个 Release，
+   并删掉只为更旧的 Agent 留的兼容分支（docs/ARCHITECTURE.md §5.5「最低支持的 Agent 版本」）；发版的 tag 检查会核对它。
 2. 在这个分支上、提交好之后运行 `pnpm perf --release`（必跑，约 10 分钟：release 构建的 Agent、打包后的控制面与本机
    PostgreSQL，docs/ARCHITECTURE.md §7.6）。它与 `pnpm perf` 相同，只是通过后再把报告存进 `docs/perf/X.Y.Z/report.{json,md}`；
    有未提交的改动、被中断或结论不通过（硬性断言不满足或某项出错）时不存，命令以退出码 1 结束并说明原因。
@@ -118,7 +120,7 @@ Cindy worktree 自动生成的 `cindy/<名字>` 分支，推送前改成上面�
    报告——相比变化超过 20% 的数值，变差的说明原因或确认是机器波动），不贴整份报告。确认后合入。
    维护者要求跑长时负载测试时，用 `pnpm perf:soak --release`，存为同一目录下的 `soak.{json,md}`。
 3. 等 `main` 上这个提交的 CI 通过，在它上面打 tag 并推送：`git tag vX.Y.Z <提交> && git push origin vX.Y.Z`。
-4. `.github/workflows/release.yml` 接手：校验版本号（各处与 tag 一致，`docs/perf/X.Y.Z/report.json` 已提交且版本号一致——没跑性能测试就发不出）、确认提交在 `main` 上且 CI 已通过，构建并发布（产物见 README「发布」）。
+4. `.github/workflows/release.yml` 接手：校验版本号（各处与 tag 一致，`docs/perf/X.Y.Z/report.json` 已提交且版本号一致——没跑性能测试就发不出；最低支持的 Agent 版本是上一个 Release）、确认提交在 `main` 上且 CI 已通过，构建并发布（产物见 README「发布」）。
    Release 说明里的变更列表从上一个平台版本起算（见下文「变更列表的起点」）。
 
 - 版本号：0.x 阶段新功能升次版本号，修复升补丁版本号；只支持 `X.Y.Z`（ADR 0010）。格式由 `scripts/release/version.sh` 检查；升哪一位靠判断：要看这一版有没有新功能。

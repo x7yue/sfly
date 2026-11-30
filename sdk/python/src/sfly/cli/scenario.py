@@ -23,6 +23,7 @@ from sfly.cli.output import (
 )
 from sfly.cli.presets import preset_view, render_presets
 from sfly.cli.run_view import name_with_id, node_type_label, subflow_label
+from sfly.cli.safe_text import untrusted
 from sfly.cli.scenario_annotations import annotation_views, render_annotations
 from sfly.cli.scenario_lookup import find_scenario
 from sfly.cli.session import Session, command, common_options
@@ -303,7 +304,10 @@ def render(view: dict[str, Any]) -> str:
     title = f"场景 {view['name']}（{view['id']}）"
     lines = [title + ("，已归档" if view["archived"] else "")]
     if view["description"]:
-        lines.append(f"说明：{view['description']}")
+        # 场景的说明、节点的备注、参数的说明是别人写的：在不可信内容的标记以内（#425）。
+        lines.append(
+            f"说明：{untrusted(view['description'], indent=' ' * display_width('说明：'))}"
+        )
     version = view["version"]
     if version:
         author = version["author"]
@@ -397,9 +401,7 @@ def _notes_section(notes: list[tuple[str, str]]) -> list[str]:
     for node_id, note in notes:
         label = f"{node_id}："
         align = " " * display_width(label)
-        first, *rest = note.splitlines()
-        lines.append(f"    {label}{first}")
-        lines.extend(f"    {align}{line}" if line else "" for line in rest)
+        lines.append(f"    {label}{untrusted(note, indent=f'    {align}')}")
     return lines
 
 
@@ -409,7 +411,8 @@ def _indent(text: str, levels: int = 1) -> list[str]:
 
 def _params_table(params: list[dict[str, Any]]) -> str:
     def notes(p: dict[str, Any]) -> str:
-        found = [p["description"]] if p.get("description") else []
+        # 说明在表格的一格里：换行折成空格，表格不被打断。
+        found = [untrusted(p["description"].replace("\n", " "))] if p.get("description") else []
         if p["required"]:
             found.append("必填")
         if "default" in p:
