@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { FolderXIcon } from "lucide-react";
 import { EmptyState } from "#/components/feedback/states";
 import { Page } from "#/components/page";
+import { MemberText } from "#/components/untrusted-text";
 import { PROJECTS } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
 
@@ -25,9 +26,11 @@ export function NoProject({ project, projects }: { project: string; projects: Pr
 						{projects.map((p) => (
 							<li key={p.id}>
 								<Link to="/p/$project" params={{ project: p.id }} className={INLINE_LINK}>
-									{p.display_name}
+									<MemberText field="project.display_name" text={p.display_name} />
 								</Link>
-								<span className="ml-1.5 font-mono text-xs text-fg-3">{p.id}</span>
+								<span className="ml-1.5 font-mono text-xs text-fg-3">
+									<MemberText field="project.id" text={p.id} />
+								</span>
 							</li>
 						))}
 					</ul>

@@ -2,6 +2,7 @@ import { type AnnotatedDocument, withoutRemovedMembers } from "./annotations.js"
 import { removeNode } from "./chain-edits.js";
 import { type DocumentEdit, rejected } from "./edit-result.js";
 import type { LayoutDocument } from "./layout.js";
+import { messagePartsOf, registerParts } from "./message-parts.js";
 
 /**
  * 删除一组节点（画布多选后删除）：按节点在文档里的顺序逐个 removeNode，每个都按单个删除的规则接上前后，
@@ -22,10 +23,11 @@ export function removeNodes<D extends LayoutDocument & AnnotatedDocument>(
 			next = edit.doc;
 			removed.push(id);
 		} else {
-			skipped.push({ id, reason: edit.reason });
+			skipped.push(registerParts({ id, reason: edit.reason }, messagePartsOf(edit)));
 		}
 	}
-	if (removed.length === 0) return rejected(skipped[0]?.reason ?? "没有要删除的节点");
+	const [first] = skipped;
+	if (removed.length === 0) return rejected(first ? messagePartsOf(first) : "没有要删除的节点");
 	if (next.annotations) {
 		const annotations = withoutRemovedMembers(next.annotations, removed);
 		if (annotations !== next.annotations) next = { ...next, annotations };
