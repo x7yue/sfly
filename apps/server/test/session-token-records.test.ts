@@ -542,7 +542,7 @@ describe("会话令牌的请求：运行和场景版本记着会话", () => {
 	});
 
 	describe("会话令牌能做什么、不能做什么（经 HTTP）", () => {
-		it("取消：自己触发的成功；人触发的、别的会话触发的 403；取消之后运行上仍记着会话", async () => {
+		it("取消：自己触发的成功；人触发的、别的会话触发的变成待批准的操作（202）；取消之后运行上仍记着会话", async () => {
 			const id = await scenario();
 			const mine = await json<{ id: string }>(
 				await asSession("POST", `/orchestrations/${id}/runs`, { params: { host: "h" } }),
@@ -558,12 +558,17 @@ describe("会话令牌的请求：运行和场景版本记着会话", () => {
 				}),
 				201,
 			);
+			// 人触发的、别的会话触发的：不执行，变成待批准的操作（202，#496），越权的原因写在操作上；运行没有被取消。
 			for (const runId of [byPerson, theirs.id]) {
 				const res = await asSession("POST", `/runs/${runId}/cancel`, {});
-				expect(res.status, runId).toBe(403);
+				expect(res.status, runId).toBe(202);
 				expect(await res.json()).toMatchObject({
-					error: { message: expect.stringContaining("只能取消这个会话自己触发的运行") },
+					pending_operation: {
+						kind: "cancel_run",
+						reason: expect.stringContaining("只能取消这个会话自己触发的运行"),
+					},
 				});
+				expect((await api.run(runId)).cancel).toBeNull();
 			}
 			await json(await asSession("POST", `/runs/${mine.id}/cancel`, {}), 200);
 			expect((await runSession(mine.id))?.session_id).toBe(sessionId);
