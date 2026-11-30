@@ -14,7 +14,7 @@ const chunks = (...parts: Buffer[]) => Readable.from(parts);
 const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
 describe("待批准的归档：按流写进数据目录", () => {
-	it("边写边算 sha256 和大小；登记之后是 <操作 ID>.sflypkg，重新算一遍和写的时候一样", async () => {
+	it("边写边算 sha256 和大小；登记之后是 <操作 ID>.sflypkg，读出来和写的一样", async () => {
 		const archives = new PendingArchives(await makeTempDir("sfly-pending-archives-"));
 		const data = Buffer.concat([bytes(10), bytes(20)]);
 		const spooled = await archives.spool(chunks(bytes(10), bytes(20)), 100, 30);
@@ -23,10 +23,10 @@ describe("待批准的归档：按流写进数据目录", () => {
 		const id = "7b0f3a52-6f0e-4c1a-9a51-2d8e6c4b1f90";
 		await archives.keep(spooled, id);
 		expect(await readdir(archives.dir)).toEqual([`${id}.sflypkg`]);
-		expect(await archives.digest(id)).toEqual({ sha256: sha256(data), size: 30 });
+		expect(await archives.read(id)).toEqual(data);
 		expect(await readFile(archives.path(id))).toEqual(data);
 		await archives.remove(id);
-		expect(await archives.digest(id)).toBeUndefined();
+		expect(await archives.read(id)).toBeUndefined();
 	});
 
 	it("超过上限：413，不留临时文件；声明的长度超过上限的不读就拒绝；读完和声明的长度对不上 400", async () => {

@@ -9,6 +9,7 @@ import {
 	type PackageRepository,
 	type PackageSummary,
 } from "../packages/package-repository.js";
+import { SpooledArchive } from "../pending-operations/archives.js";
 import { type ProjectId, pathProject } from "../projects/project-id.js";
 import { contractDownload, contractRoute } from "./contract-route.js";
 import { sendError } from "./errors.js";
@@ -80,6 +81,13 @@ export function registerPackageRoutes(
 				(body) => done(null, body),
 				(error: Error) => done(error),
 			);
+		});
+		// 写进数据目录的临时文件：提交登记上了就改了名（`keep`），这里删的是没移交出去的——请求在交给处理器之前就结束了
+		// （查询参数、路径参数校验不过，访问检查之后的别的拒绝），或者处理器没走到提交。请求结束时（响应发完）放掉；
+		// 已经改名的删不到（`discard` 删的是 `.part`，没有也不报错）。
+		scope.addHook("onResponse", async (req) => {
+			if (req.body instanceof SpooledArchive)
+				await req.server.pendingOperations?.archives.discard(req.body);
 		});
 
 		contractRoute(scope, packagesApi.publish, async ({ params }, reply, req) => {

@@ -15,7 +15,7 @@ import type {
 import { sql } from "drizzle-orm";
 import Fastify from "fastify";
 import pg from "pg";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Db, openDatabase } from "../src/db/database.js";
 import { OrchestrationStore } from "../src/orchestrations/orchestration-store.js";
 import { PendingArchives } from "../src/pending-operations/archives.js";
@@ -1341,6 +1341,65 @@ describe("待批准的操作（#496）", () => {
 			);
 			expect(view.published_session_id).toBe(sessionId);
 			expect(await filesInDir()).toEqual([]);
+		});
+
+		it("两次批准重叠：后一次 409（还在执行，不是待批准），不删归档；前一次照常发布，发布的就是核对过的那份字节", async () => {
+			const { sessionId, token } = await sessionWithToken();
+			const name = newName();
+			const op = (await json<PendingOperationAccepted>(await upload(token, archiveOf(name)), 202))
+				.pending_operation;
+			// 第一次批准读到归档之后停住（已经是执行中），等第二次批准回来再放行。
+			let reached!: () => void;
+			const atRead = new Promise<void>((resolve) => {
+				reached = resolve;
+			});
+			let release!: () => void;
+			const released = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			const read = PendingArchives.prototype.read;
+			const spy = vi
+				.spyOn(PendingArchives.prototype, "read")
+				.mockImplementationOnce(async function (this: PendingArchives, id: string) {
+					const bytes = await read.call(this, id);
+					reached();
+					await released;
+					return bytes;
+				});
+			try {
+				const first = decide("approve", sessionId, op.id, bearer(approverToken));
+				await atRead;
+				const second = await json<ErrorBody>(
+					await decide("approve", sessionId, op.id, bearer(approverToken)),
+					409,
+				);
+				expect(second.error.code).toBe("operation_not_pending");
+				expect(await filesInDir()).toEqual([`${op.id}.sflypkg`]);
+				// 读进来之后文件再被换掉也不影响：发布的是读进来、核对过的那份。
+				await writeFile(join(archivesDir(), `${op.id}.sflypkg`), archive());
+				release();
+				expect(await decided(await first, 200)).toMatchObject({
+					status: "succeeded",
+					result: { status: 201 },
+				});
+			} finally {
+				release();
+				spy.mockRestore();
+			}
+			expect((await packageRows(name)).map((r) => r.version)).toEqual(["1.0.0"]);
+			expect(await filesInDir()).toEqual([]);
+		});
+
+		it("请求在提交之前就被拒绝（查询参数校验不过）：写进数据目录的临时文件在请求结束时删掉", async () => {
+			const { token } = await sessionWithToken();
+			const res = await cp.fetch("/projects/default/packages?x=%00", {
+				...publishInit(archive()),
+				headers: { "content-type": "application/octet-stream", ...token },
+			});
+			expect(res.status).toBe(400);
+			expect(await operationRows()).toEqual([]);
+			// 在响应发完之后删（onResponse）：客户端拿到响应时可能还没删。
+			await vi.waitFor(async () => expect(await filesInDir()).toEqual([]), { timeout: 5000 });
 		});
 
 		it("拒绝：不发布，归档删掉；人直接发布照常 201，不记会话", async () => {

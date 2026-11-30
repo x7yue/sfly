@@ -2,7 +2,6 @@
 // 人批准之后控制面以批准人的身份把原请求在进程内重新走一遍同一条路由（Fastify 的 `inject`，带一张只能在进程内造出的批准执行票据，
 // 见 `AccessGuard.issueApproval`），结果记在这条操作上。状态只往前走，每次转移都是带「前一个状态」条件的更新。
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import type { Readable } from "node:stream";
 import {
 	APPROVABLE_KIND_LABELS,
 	APPROVABLE_SCOPES,
@@ -454,8 +453,11 @@ export class PendingOperations {
 		);
 		if ("event" in decided && decided.event) this.deps.sessions.announce(sessionId, decided.event);
 		if ("refused" in decided) {
-			// 作废的不再执行：归档马上删。
-			if (decided.refused.row?.archiveSize != null) await this.#removeArchive(id);
+			// 这一次把它作废了（`operation_void` 只在本次事务把 pending 改成 void 时回）：不再执行，归档马上删。别的拒绝不删：
+			// 409 `operation_not_pending` 可能是别人的批准正在执行它，它的归档还要用。
+			if (decided.refused.code === "operation_void" && decided.refused.row?.archiveSize != null) {
+				await this.#removeArchive(id);
+			}
 			throw await this.#refusal(decided);
 		}
 		const { outcome, response } = await this.#execute(app, decided.row, decided.title, approver);
@@ -515,24 +517,23 @@ export class PendingOperations {
 			response: null,
 		});
 		let ticket: string;
-		let payload: string | Readable | undefined;
+		let payload: string | Buffer | undefined;
 		let headers: Record<string, string> = {};
 		try {
 			if (row.archiveSize !== null) {
-				// 发布正式版本：重新算数据目录里那份归档的 sha256，和提交时的请求核对，再原样当请求体。
-				const digest = await this.deps.archives.digest(row.id);
-				if (digest === undefined) return failed("上传的归档已经不在了，没有执行");
+				// 发布正式版本：把数据目录里那份归档读进来**一次**，按这份字节算 sha256、和提交时的请求核对，再把**同一份字节**
+				// 当请求体交给上传路由：核对过的就是发布的，两次读之间文件变了也发布不了没核对过的内容。（上传路由本来就把归档读进内存。）
+				const bytes = await this.deps.archives.read(row.id);
+				if (bytes === undefined) return failed("上传的归档已经不在了，没有执行");
+				const sha256 = createHash("sha256").update(bytes).digest("hex");
 				if (
-					requestHash(this.deps.key, row.method, row.path, hashedBody(null, digest.sha256)) !==
+					requestHash(this.deps.key, row.method, row.path, hashedBody(null, sha256)) !==
 					row.requestHash
 				) {
 					return failed("存下的请求和提交时不一致，没有执行");
 				}
-				payload = this.deps.archives.open(row.id);
-				headers = {
-					"content-type": "application/octet-stream",
-					"content-length": String(digest.size),
-				};
+				payload = bytes;
+				headers = { "content-type": "application/octet-stream" };
 			}
 			const body =
 				row.archiveSize !== null || row.bodySealed === null

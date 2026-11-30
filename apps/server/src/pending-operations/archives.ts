@@ -3,8 +3,7 @@
 // 文件只在操作还待批准、执行中时有用：执行完、拒绝之后马上删；会话结束失效、作废的，以及进程在写完和登记之间退出留下的，
 // 由启动时和周期清理按「有没有对应的待批准、执行中的操作」删掉（`sweep`）。
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -95,26 +94,14 @@ export class PendingArchives {
 		await rm(this.path(id), { force: true });
 	}
 
-	/** 重新算一条操作的归档的 sha256 和大小；文件不在时为 undefined。 */
-	async digest(id: string): Promise<{ sha256: string; size: number } | undefined> {
-		const file = this.path(id);
-		const hash = createHash("sha256");
-		let size = 0;
+	/** 一条操作的归档的字节（批准时读一次：核对和发布的是同一份）；文件不在时为 undefined。 */
+	async read(id: string): Promise<Buffer | undefined> {
 		try {
-			for await (const chunk of createReadStream(file)) {
-				size += (chunk as Buffer).byteLength;
-				hash.update(chunk as Buffer);
-			}
+			return await readFile(this.path(id));
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
 			throw error;
 		}
-		return { sha256: hash.digest("hex"), size };
-	}
-
-	/** 读归档当请求体重放。 */
-	open(id: string): Readable {
-		return createReadStream(this.path(id));
 	}
 
 	/**
