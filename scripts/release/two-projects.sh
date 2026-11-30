@@ -106,6 +106,8 @@ client() {
 }
 
 # ---- 控制面、第二个项目、两台工作台的凭据 ----
+# 外部镜像先拉下来（#832）：拉取遇到 502、DNS 失败时等一会儿再试；compose up 自己拉的话一次失败就整个起不来。
+docker image inspect postgres:18 >/dev/null 2>&1 || bash scripts/retry.sh docker pull --quiet postgres:18 >/dev/null
 compose up -d --wait --wait-timeout 180 >/dev/null || fail "控制面没有起来"
 client project "$beta" 第二个项目 >/dev/null || fail "建项目 $beta"
 token=$(client credential "$agent") || fail "给默认项目的工作台签发 Agent 凭据"
