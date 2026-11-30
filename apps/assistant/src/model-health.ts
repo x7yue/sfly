@@ -19,7 +19,7 @@ export const MODEL_PROBE_INTERVAL_MS = 5 * 60 * 1000;
 export const MODEL_PROBE_RETRY_MS = 30 * 1000;
 
 /** 一次试连最多等多久：和评测集一样 10 秒。 */
-export const MODEL_PROBE_TIMEOUT_MS = 10_000;
+const MODEL_PROBE_TIMEOUT_MS = 10_000;
 
 export type ProbeResult = { ok: true } | { ok: false; errorClass: ErrorClass; cause: string };
 

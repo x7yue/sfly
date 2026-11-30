@@ -104,13 +104,13 @@ import type { Redactor } from "./redact.js";
 export const PLATFORM_IDENTITY = { name: "sfly", email: "noreply@sfly.invalid" } as const;
 
 /** 初次提交的说明。 */
-export const INITIAL_COMMIT_MESSAGE = "初始化工作区";
+const INITIAL_COMMIT_MESSAGE = "初始化工作区";
 
 /** 写进 `.gitignore` 的行（至少这些：uv 把虚拟环境建在节点包目录里，不忽略就会被提交）。 */
-export const GITIGNORE_LINES = ["/.agents/skills/", ".venv/", "__pycache__/", "dist/"] as const;
+const GITIGNORE_LINES = ["/.agents/skills/", ".venv/", "__pycache__/", "dist/"] as const;
 
 /** 暂存时显式排除的路径：不靠 `.gitignore`。命令在工作区根目录里执行，这是相对根的路径：只管根目录那一个。 */
-export const EXCLUDED_FROM_COMMITS = ".agents/skills";
+const EXCLUDED_FROM_COMMITS = ".agents/skills";
 
 /** 空树的对象号（SHA-1）：属性来源、没有父提交时的「父树」。 */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -171,12 +171,12 @@ const ABANDONED_CLEANUP_MS = 500;
 const NUMSTAT_LIMIT_BYTES = 16 * 1024 * 1024;
 
 /** git 命令失败：消息给日志（带 git 的标准错误），不给模型和页面。 */
-export class WorkspaceError extends Error {}
+class WorkspaceError extends Error {}
 
 /** 提交里要用的几样工作台能力：经能力端口执行命令、读写文件。 */
 export type WorkspaceAgent = Pick<AgentClient, "run" | "readFile" | "writeFile">;
 
-export interface Identity {
+interface Identity {
 	name: string;
 	email: string;
 }

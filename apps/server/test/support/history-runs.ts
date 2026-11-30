@@ -12,7 +12,7 @@ import type { TestControlPlane } from "./test-control-plane.js";
 
 /** 后来才成为 secret 的值：入口参数 user 不是 secret，经参数映射传给子流程 subB 的 secret 参数 k 之后才是。 */
 export const LATE = "fake-late-secret-8e41";
-export const T0 = Date.UTC(2026, 0, 1);
+const T0 = Date.UTC(2026, 0, 1);
 
 /** sa 在子流程 subA 里（节点包 meter，报带标签 user 的指标 conn）；b 结束之后 x2 才创建 subB，它的 secret 参数 k 取 user 的值。 */
 export const HISTORY_DOC = {
@@ -57,7 +57,7 @@ export async function publishHistoryPackages(cp: TestControlPlane): Promise<void
 }
 
 /** 一个指标点：conn，标签 user 是 `user`。 */
-export const connPoint = (user: string, second: number, value: number) => ({
+const connPoint = (user: string, second: number, value: number) => ({
 	name: "conn",
 	labels: { user },
 	timeUnixS: BigInt(Math.floor(T0 / 1000) + second),

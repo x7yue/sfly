@@ -42,8 +42,18 @@
 			}
 		},
 		"apps/assistant": {
-			// 假的 pi：测试以 `node test/support/fake-pi*.mjs` 起子进程，不 import。
-			"entry": ["test/support/fake-pi*.mjs"]
+			"entry": [
+				// 假的 pi：测试以 `node test/support/fake-pi*.mjs` 起子进程，不 import。
+				"test/support/fake-pi*.mjs",
+				// 远程工具扩展：scripts/build-extension.ts 用 esbuild 打包，pi 加载它的默认导出。
+				"src/extension/extension.ts"
+			]
+		},
+		"packages/schema": {
+			"ignoreIssues": {
+				// 读契约注释的测试用的契约（union-member-docs.test.ts）：harvestDocs 按名字拼 `typeof C.<名字>` 交给 TypeScript 读，不 import。
+				"test/support/union-docs-contract.ts": ["exports"]
+			}
 		},
 		"apps/web": {
 			// shadcn CLI 的别名目标（components.json 的 aliases.utils）：代码直接 import "cn"，这个文件留给 CLI 生成组件时用。

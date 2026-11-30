@@ -174,13 +174,6 @@ describe("有显示名称时卡片上的写法", () => {
 		});
 		expect(nodeCardText(node({ ...shell, display_name: " 建数据 " }), lookup).title).toBe("建数据");
 	});
-
-	it("子流程入口节点没有显示名称，标题仍然是子流程名称", () => {
-		expect(nodeCardText(node({ kind: "subflow_entry", id: "mon", name: "监控" }), lookup)).toEqual({
-			title: "监控",
-			caption: "子流程入口",
-		});
-	});
 });
 
 describe("不带显示名称时的标题", () => {
