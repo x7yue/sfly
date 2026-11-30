@@ -14,7 +14,7 @@ import type { SteerEntry } from "@sfly/schema";
  * 一句话从 `steer_queue` 里消失，要么送到了，要么先有了它的 `steer_dropped`（协议的通用规则）：{@link pending} 只列
  * `held` 和 `sent`，`dropped` 由调用方先发 `steer_dropped` 再发新的 `steer_queue`。
  */
-export type SteerState = "held" | "sent" | "cleared" | "delivered" | "dropped";
+type SteerState = "held" | "sent" | "cleared" | "delivered" | "dropped";
 
 export interface Steer {
 	messageId: string;
@@ -86,7 +86,7 @@ export class SteerBook {
 }
 
 /** `steer_dropped` 的 `message` 里引用原文：太长的截断。 */
-export const QUOTE_LIMIT = 80;
+const QUOTE_LIMIT = 80;
 
 export function quote(text: string): string {
 	const chars = [...text.replace(/\s+/g, " ").trim()];

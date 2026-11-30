@@ -22,7 +22,7 @@ export interface PerfOptions {
 }
 
 /** 本机结果目录的环境变量（覆盖默认位置，`--out-dir` 优先于它）。 */
-export const RESULTS_DIR_ENV = "SFLY_PERF_DIR";
+const RESULTS_DIR_ENV = "SFLY_PERF_DIR";
 
 /**
  * 本机结果目录：`$SFLY_PERF_DIR`，没设时 `${XDG_DATA_HOME:-~/.local/share}/sfly/perf`。
@@ -47,7 +47,7 @@ export function displayPath(path: string, root: string, home: string): string {
 }
 
 /** 长时负载测试的默认时长：1 小时（docs/ARCHITECTURE.md §7.6）。 */
-export const DEFAULT_SOAK_SECONDS = INGEST_SECONDS;
+const DEFAULT_SOAK_SECONDS = INGEST_SECONDS;
 
 /** 控制面接收指标这一项（control-plane-metrics）的持续时间（秒）。 */
 export const CONTROL_PLANE_SECONDS_ENV = "SFLY_PERF_CONTROL_PLANE_SECONDS";

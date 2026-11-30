@@ -18,7 +18,7 @@ import { PanelLink } from "./panel-link";
 const SCENARIOS_SHOWN = 10;
 
 /** 按最近一次运行的开始时间从新到旧；没运行过的排在后面，按最近保存的时间。 */
-export function byLastRun(scenarios: readonly OrchestrationSummary[]): OrchestrationSummary[] {
+function byLastRun(scenarios: readonly OrchestrationSummary[]): OrchestrationSummary[] {
 	const key = (s: OrchestrationSummary) => s.last_run?.started_at ?? "";
 	return [...scenarios].sort(
 		(a, b) => key(b).localeCompare(key(a)) || b.updated_at.localeCompare(a.updated_at),

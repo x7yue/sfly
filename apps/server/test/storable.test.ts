@@ -68,6 +68,31 @@ describe("storable", () => {
 		expect(outputsOf(storable(invalid))).toBe('{"v":"\\u0000"');
 	});
 
+	it("JSON 文本里有 \\u0000 转义时，叫 __proto__、constructor、toString 的键照样留着、值照样替换（#917）", () => {
+		const out = outputsOf(
+			storable(result('{"__proto__":{"x":"a\\u0000"},"constructor":"b\\u0000","toString":"c"}')),
+		);
+		expect(out).toBe('{"__proto__":{"x":"a\uFFFD"},"constructor":"b\uFFFD","toString":"c"}');
+		const parsed = JSON.parse(out ?? "") as object;
+		expect(Object.getPrototypeOf(parsed)).toBe(Object.prototype);
+	});
+
+	it("指标点的标签键叫 __proto__、constructor、toString，点里有 NUL 时三个键都留着（#917）", () => {
+		const labels = JSON.parse(
+			'{"__proto__":"a\\u0000","constructor":"b","toString":"c"}',
+		) as Record<string, string>;
+		const original = message({
+			case: "metrics",
+			value: { taskId: "t", attempt: 1, points: [{ name: "conn", labels, value: 1 }] },
+		});
+		const cleaned = storable(original);
+		if (cleaned.body.case !== "metrics") throw new Error("not metrics");
+		const out = cleaned.body.value.points[0]?.labels ?? {};
+		expect(Object.keys(out)).toEqual(["__proto__", "constructor", "toString"]);
+		expect(Object.values(out)).toEqual(["a\uFFFD", "b", "c"]);
+		expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
+	});
+
 	describe("Hello 里 Agent 自己报的版本、系统、架构（#670）", () => {
 		const hello = (fields: { agentVersion?: string; os?: string; arch?: string; name?: string }) =>
 			message({ case: "hello", value: { name: "agent-a", ...fields } });

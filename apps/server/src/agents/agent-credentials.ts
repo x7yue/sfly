@@ -36,7 +36,7 @@ const view = (row: CredentialRow, user: string | null): AgentCredentialView => (
 });
 
 /** 开发 Agent 的名字：`dev-<登录名>-<主机>`。登录名的字符集不含连字符，所以 `dev-` 之后到下一个连字符之前就是登录名。 */
-export const devAgentName = (loginName: string, host: string): string => `dev-${loginName}-${host}`;
+const devAgentName = (loginName: string, host: string): string => `dev-${loginName}-${host}`;
 
 export type IssueDevFailure =
 	| { reason: "invalid_host" }

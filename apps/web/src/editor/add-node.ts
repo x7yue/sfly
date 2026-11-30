@@ -8,6 +8,7 @@ import {
 import {
 	type AgentView,
 	DEV_VERSION,
+	lockedVersion,
 	type PackageSummary,
 	withoutEdgeWhitespace,
 } from "@sfly/schema";
@@ -151,7 +152,7 @@ export function packageGroups(
 	const published = new Set<string>();
 	for (const pkg of packages ?? []) {
 		published.add(pkg.name);
-		const version = locked[pkg.name] ?? latestVersion(packages, pkg.name);
+		const version = lockedVersion(locked, pkg.name) ?? latestVersion(packages, pkg.name);
 		if (version === DEV_VERSION) group(pkg.name, DEV_VERSION, devItems(agents, pkg.name));
 		else {
 			const found = pkg.versions.find((v) => v.version === version);

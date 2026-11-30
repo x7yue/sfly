@@ -18,7 +18,7 @@ import { createStore, type Reader } from "#/lib/reader";
 /** 已加载的一行及其在日志文件中的字节偏移。 */
 export type LoadedLine = LogLineView & { offset: number };
 
-export interface LogBuffer {
+interface LogBuffer {
 	/** 符合筛选条件的行（按序号），最多 maxLines 行。 */
 	lines: LoadedLine[];
 	/** 已加载部分在文件中的起点：往前翻页用 `before=start`。 */

@@ -29,7 +29,7 @@ async function headDocument(db: Db | Tx, { id, headVersion }: HeadRef) {
 }
 
 /** 文档里 `nodeId` 这个节点的节点类型声明的图表，含默认图表；见 {@link declaredNodeType}。 */
-export async function declaredCharts(
+async function declaredCharts(
 	db: Db | Tx,
 	project: ProjectId,
 	document: StoredOrchestrationDocument,

@@ -4,16 +4,16 @@ import type { SessionEventBody } from "@sfly/schema";
 // 故事是虚构的（场景「接口巡检」、节点 http_check），不取自任何真实使用方。事件写的是「事件的内容」（没有 seq、at）：
 // `seedSession` 按序写进库里，序号从 1 起，时间从第一条起每条晚一秒。
 
-export const USAGE = { input: 1200, output: 80, cache_read: 900, cache_write: 0 };
+const USAGE = { input: 1200, output: 80, cache_read: 900, cache_write: 0 };
 
-export const SCENARIO_ID = "6a1e4f3c-9b7d-4e58-a2c1-5d0f8e7b3a96";
+const SCENARIO_ID = "6a1e4f3c-9b7d-4e58-a2c1-5d0f8e7b3a96";
 export const SCENARIO_NAME = "接口巡检";
 /** 两次运行的 ID：时间线上写前 8 位（`shortId`）。 */
 export const RUN_IDS = [
 	"e5b8a0d2-4c36-4f19-8b7a-1d2c3e4f5a6b",
 	"b17c93f4-6a28-4d05-9e3b-7c4d1a0e2f58",
 ] as const;
-export const COMMIT_HASHES = [
+const COMMIT_HASHES = [
 	"8c2e41a9d0b7e5f36a1c4b8d2e7f90a3b5c6d1e4",
 	"3f1c2ab9d0e4a5b6c7d8e9f00112233445566778",
 	"a94d07c1e2b53f68d0c9a7b4e1f26358d4c0b7a9",

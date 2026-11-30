@@ -25,7 +25,7 @@ export function initMotionPause() {
 	});
 }
 
-export function setMotionPaused(paused: boolean) {
+function setMotionPaused(paused: boolean) {
 	window.localStorage.setItem(STORAGE_KEY, paused ? "1" : "0");
 	apply();
 }

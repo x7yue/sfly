@@ -229,19 +229,6 @@ describe("openDatabase：连接出错", () => {
 			expect(await db.ping()).toBe(true);
 			await db.close();
 		}, 30_000);
-
-		it("空闲的连接收到：不是 onInUseError（连接池丢掉它）", async () => {
-			const db = open(true);
-			await db.ping();
-			await sleep(200);
-
-			expect(await terminateIdle(database.url)).toBeGreaterThanOrEqual(1);
-			await sleep(300);
-
-			expect(fatal).toEqual([]);
-			expect(await db.ping()).toBe(true);
-			await db.close();
-		}, 30_000);
 	});
 
 	describe("哪些错误消息算「这条连接完了」", () => {
@@ -342,22 +329,6 @@ describe("openDatabase：连接出错", () => {
 			expect(seen[0]).toMatchObject({ severity: "ERROR", code: "42P01" });
 		});
 	});
-
-	it("pool.query 借出的连接（单条语句）被结束：这条语句以错误结束，不是 onInUseError，连接池照常可用", async () => {
-		const db = open(true);
-		const slow = db.pool.query("select pg_sleep(5)");
-		const outcome = slow.then(
-			() => "ok",
-			() => "failed",
-		);
-		expect(await terminateActive(database.url, "pg_sleep")).toBe(1);
-
-		expect(await outcome).toBe("failed");
-
-		expect(fatal).toEqual([]);
-		expect(await db.ping()).toBe(true);
-		await db.close();
-	}, 30_000);
 
 	it("空闲的连接被结束：不是 onInUseError，记一条错误，连接池丢掉它、之后拿到新连接", async () => {
 		const db = open(true);

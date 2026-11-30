@@ -104,12 +104,21 @@ async fn agent_env_provides_settings_and_command_line_and_environment_override_i
 async fn shared_venv_is_created_only_after_welcome() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
-    // 先占一个端口再释放：Agent 启动时控制面还不在这个端口上。
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    // Agent 启动时控制面还不在这个端口上。端口由假控制面挑（记进这个进程里假控制面用过的端口，并行的测试起假控制面时
+    // 不会再拿到它），挑完马上关掉；关掉之后用一个只绑定、不监听的 socket 占着，直到控制面上线：连接被拒绝，别的进程也绑不了它。
+    // 只绑一下再放掉的话，并行的测试起假控制面时系统可能把这个端口给了它：这里的 Agent 连上了别人的假控制面，收到 Welcome
+    // 就创建了 venv，别人的假控制面也收到了这个 Agent 的 Hello（CI 里两边同时失败，#832）。
+    let port = FakeControlPlane::start().await.port;
+    let reserved = std::sync::Mutex::new(None);
+    support::wait_until("the closed fake control plane to release its port", || {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        let bound = socket.bind(([127, 0, 0, 1], port).into()).is_ok();
+        if bound {
+            *reserved.lock().unwrap() = Some(socket);
+        }
+        bound
+    })
+    .await;
     let mut agent = agent_command(&home)
         .args(["--server", &format!("http://127.0.0.1:{port}")])
         .args(["--name", "agent-late", "--python", &python_interpreter()])
@@ -134,6 +143,7 @@ async fn shared_venv_is_created_only_after_welcome() {
     tokio::spawn(async move { while let Ok(Some(_)) = stderr.next_line().await {} });
 
     // 控制面上线：收到 Welcome 后创建 venv。
+    drop(reserved);
     let cp = FakeControlPlane::start_on(port).await;
     cp.hello(0).await;
     support::wait_for_path(&home.join("venv/bin/python")).await;

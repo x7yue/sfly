@@ -29,7 +29,7 @@ import { resolveReferencedAgents } from "./referenced-agents.js";
 import type { TaskRow } from "./step.js";
 
 /** 这次尝试派给的 Agent：名称、版本，以及它以开发模式加载的节点包（开发版本的元信息由它上报）。 */
-export interface AssignTarget {
+interface AssignTarget {
 	name: string;
 	info: Pick<AgentInfo, "agent_version" | "dev_packages">;
 }

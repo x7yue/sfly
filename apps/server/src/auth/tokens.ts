@@ -36,7 +36,7 @@ const DAY_MS = 86_400_000;
 type TokenRow = typeof apiTokens.$inferSelect;
 
 /** 刚签发的令牌：视图加原值（原值只在这一次出现）。 */
-export interface IssuedTokenRecord {
+interface IssuedTokenRecord {
 	view: TokenView;
 	token: string;
 }

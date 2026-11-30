@@ -13,7 +13,7 @@ import type { ProjectId } from "../projects/project-id.js";
 import type { Sse, StreamIdentity } from "./sse.js";
 
 /** 多久重新检查一次，默认 30 秒：文档里写「最迟这么久之后流被关」，所以不超过 60 秒。 */
-export const DEFAULT_STREAM_RECHECK_MS = 30_000;
+const DEFAULT_STREAM_RECHECK_MS = 30_000;
 
 export interface StreamRecheckOptions {
 	sse: Sse;

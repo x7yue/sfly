@@ -1,14 +1,15 @@
 import { dispatchAgentOf } from "@sfly/orchestration";
 import {
 	isRemovedNodeKind,
+	lockedVersion,
 	type OrchestrationNode,
 	type StoredNode,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 
 export type PackageNode = Extract<OrchestrationNode, { kind: "package" }>;
-export type EntryNode = Extract<OrchestrationNode, { kind: "entry" }>;
-export type SubflowEntryNode = Extract<OrchestrationNode, { kind: "subflow_entry" }>;
+type EntryNode = Extract<OrchestrationNode, { kind: "entry" }>;
+type SubflowEntryNode = Extract<OrchestrationNode, { kind: "subflow_entry" }>;
 export type AsyncTaskNode = Extract<OrchestrationNode, { kind: "async" }>;
 export type StopSubflowNode = Extract<OrchestrationNode, { kind: "stop_subflow" }>;
 
@@ -92,7 +93,7 @@ export function planRun(
 /**
  * 从起点沿 chain 连线排出一条链。链上有已移除种类的节点（ADR 0028）时报错，`allowRemoved` 时排进链里。
  */
-export function planChain(
+function planChain(
 	document: StoredOrchestrationDocument,
 	entry: EntryNode | SubflowEntryNode,
 	allowRemoved = false,
@@ -173,7 +174,7 @@ function walkChain(
 					`node ${node.id}: no agent selected and the orchestration has no default agent`,
 				);
 			}
-			if (!document.packages[node.package]) {
+			if (lockedVersion(document.packages, node.package) === undefined) {
 				errors.push(`node ${node.id}: package ${node.package} has no locked version`);
 			}
 		}

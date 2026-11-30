@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Page, PageHeader } from "#/components/page";
+import { MemberText } from "#/components/untrusted-text";
 import { PAGE, PROJECTS } from "#/lib/copy";
 import { hasScope, useProjectScopes, useProjects } from "#/lib/project";
 import { AdminActionsPanel } from "#/projects/admin-actions";
@@ -28,8 +29,15 @@ function ProjectSettingsRoute() {
 				title={PAGE.projectSettings}
 				description={
 					<>
-						{current && current.display_name !== project && `${current.display_name} `}
-						<span className="font-mono text-fg-1">{project}</span>
+						{/* 显示名称和地址里的项目标识都是成员写的，按字段表显示（#714）。 */}
+						{current && current.display_name !== project && (
+							<>
+								<MemberText field="project.display_name" text={current.display_name} />{" "}
+							</>
+						)}
+						<span className="font-mono text-fg-1">
+							<MemberText field="project.id" text={project} />
+						</span>
 					</>
 				}
 				actions={manage && <Button onClick={() => setRenaming(true)}>{PROJECTS.rename}</Button>}

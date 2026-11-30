@@ -29,10 +29,6 @@ function set(next: Identity): void {
 
 export const getIdentity = (): Identity => identity;
 
-/** 已登录的用户；没有登录或还不知道时为 null。 */
-export const getCurrentUser = (): CurrentUser | null =>
-	identity.status === "user" ? identity.user : null;
-
 /** 登录、初始化成功之后调用；登出时传 null。 */
 export function setCurrentUser(user: CurrentUser | null): void {
 	set(user ? { status: "user", user } : { status: "anonymous" });
@@ -64,7 +60,7 @@ let confirming = false;
  * 确认请求最多等多久。笔记本合盖再打开之类的情况下请求可能挂很久，这期间 `confirming` 一直占着，之后登录真的失效了也不会跳转；
  * 到时间按「问不出结果」处理（不跳转、身份不变），下一个 401 再问。
  */
-export const CONFIRM_TIMEOUT_MS = 10_000;
+const CONFIRM_TIMEOUT_MS = 10_000;
 
 /**
  * 有请求拿到了 401（接口请求，或事件流重连）：**本来登录着**，先问一次 `GET /auth/me`——**确认登录真的失效了**才把身份改成
@@ -111,7 +107,7 @@ async function confirmExpired(): Promise<void> {
 	onSessionExpired?.();
 }
 
-export function subscribeIdentity(listener: () => void): () => void {
+function subscribeIdentity(listener: () => void): () => void {
 	listeners.add(listener);
 	return () => listeners.delete(listener);
 }

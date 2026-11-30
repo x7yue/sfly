@@ -4,7 +4,7 @@ import { ApiClient } from "./api-client.js";
 import type { TestControlPlane } from "./test-control-plane.js";
 
 /** 种进去的一次尝试：输入、输出（没给或 null 就是数据库里的 NULL）。 */
-export interface SeedAttempt {
+interface SeedAttempt {
 	inputs?: Record<string, unknown> | null;
 	outputs?: Record<string, unknown> | null;
 }
