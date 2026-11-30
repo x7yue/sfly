@@ -30,19 +30,19 @@ import type { ApprovableKind } from "./pending-operations.js";
  * 响应约定只描述形状、不做转换（契约约定 3），控制面可以先加字段：对象不带 `additionalProperties: false`。
  */
 
-export type RouteKind = "endpoint" | "stream" | "download" | "upload";
+type RouteKind = "endpoint" | "stream" | "download" | "upload";
 
-export type RoutePart = "params" | "query" | "body";
+type RoutePart = "params" | "query" | "body";
 
 /** 导出时没能带进 JSON Schema 的约束。 */
-export interface RouteNote {
+interface RouteNote {
 	part: RoutePart;
 	/** 字段路径，`a.b`、数组元素写 `[]`；整个对象的约束为 `""`。 */
 	path: string;
 	reason: string;
 }
 
-export interface RouteManifestEntry {
+interface RouteManifestEntry {
 	method: string;
 	/** Fastify 风格的路径模板，`:name` 是路径参数，末尾的 `*` 匹配剩余路径；不含 `/api` 前缀。 */
 	path: string;

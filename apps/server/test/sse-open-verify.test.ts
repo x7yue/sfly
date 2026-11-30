@@ -3,7 +3,8 @@
 // 由测试放行的核对，把时序定死：
 // - 核对还没回来时来了广播（closeWhere）：流关掉，`setup` 不调用，客户端收不到业务事件；
 // - 核对说不行、核对出错：同样关掉，不调用 `setup`；
-// - 核对说行：调用 `setup`，业务事件照常到。
+// - 核对说行：调用 `setup`，业务事件照常到；
+// - 响应头（客户端的「连上了」）在核对放行、`setup` 订阅之后才发，核对期间发布的事件不会在客户端以为连上之后丢掉（#832）。
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import Fastify from "fastify";
@@ -42,6 +43,7 @@ async function start() {
 		decide = (allowed) => (allowed instanceof Error ? reject(allowed) : resolve(allowed));
 	});
 	let setups = 0;
+	let response: http.ServerResponse | undefined;
 	const app = Fastify();
 	const sse: Sse = registerSse(app, {
 		clock,
@@ -55,6 +57,7 @@ async function start() {
 		request.access = access;
 	});
 	app.get("/events", (request, reply) => {
+		response = reply.raw;
 		sse.open(request, reply, (stream) => {
 			setups++;
 			stream.send({ event: "business", data: { secret: "会话的内容" } });
@@ -80,7 +83,14 @@ async function start() {
 	});
 	// 等流登记好（`identities` 里有它），核对还没放行。
 	while (sse.identities().length === 0) await new Promise((r) => setTimeout(r, 5));
-	return { sse, asked, decide, body, setups: () => setups };
+	return {
+		sse,
+		asked,
+		decide,
+		body,
+		setups: () => setups,
+		headersSent: () => response?.headersSent ?? false,
+	};
 }
 
 describe("打开事件流：登记之后、订阅之前再核对一次", () => {
@@ -107,6 +117,23 @@ describe("打开事件流：登记之后、订阅之前再核对一次", () => {
 		decide(new Error("库连不上"));
 		expect(await body).not.toContain("business");
 		expect(setups()).toBe(0);
+	});
+
+	it("响应头在核对放行、setup 订阅之后才发：核对期间客户端还没「连上」，连上之后的事件都送得到", async () => {
+		const { sse, decide, setups, headersSent } = await start();
+		expect(headersSent(), "核对还没回来就发了响应头").toBe(false);
+		decide(true);
+		while (setups() === 0) await new Promise((r) => setTimeout(r, 5));
+		expect(headersSent()).toBe(true);
+		sse.closeWhere(() => true);
+	});
+
+	it("核对说不行：同样先发响应头再结束（和原来一样，客户端看到的是流结束）", async () => {
+		const { decide, body, headersSent } = await start();
+		decide(false);
+		const text = await body;
+		expect(headersSent()).toBe(true);
+		expect(text).toContain("retry:");
 	});
 
 	it("核对说行：调用 setup，业务事件照常到", async () => {

@@ -26,7 +26,7 @@ const emptyHome = makeTempDirSync("sfly-home-");
  * 继承的环境变量里，会影响命令行取值的都去掉：SFLY_*（地址、昵称、SFLY_HOME）、
  * AI 编程助手的标记（AI_AGENT、CLAUDECODE、CODEX_*，测试可能就跑在 AI 编程助手里）。
  */
-export function cleanEnv(): Record<string, string | undefined> {
+function cleanEnv(): Record<string, string | undefined> {
 	const env: Record<string, string | undefined> = {};
 	for (const [key, value] of Object.entries(process.env)) {
 		if (key.startsWith("SFLY_") || key.startsWith("CODEX_")) continue;

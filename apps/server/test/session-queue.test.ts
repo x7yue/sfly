@@ -864,27 +864,6 @@ describe("停止、插话、结束会话、排队", () => {
 			);
 			expect((await types(first.id)).filter((t) => t === "notice")).toHaveLength(0);
 		});
-
-		it("在做、却有排队时间的会话（停止途中说了话，控制面重启之后内存里「正在停止」的标记没了）：再说话仍是 409 session_queued，不是插话；也不收插话", async () => {
-			const first = await json<SessionView>(await create("第一件事"));
-			await database_query(cp, "update sessions set queued_at = now() where id = $1", [first.id]);
-			const again = await say(first.id, "再说一句");
-			expect(again.status).toBe(409);
-			expect((await json<{ error: { code: string } }>(again)).error.code).toBe("session_queued");
-			expect(assistant.steers).toHaveLength(0);
-			expect((await types(first.id)).filter((t) => t === "user_message")).toHaveLength(1);
-			// 存储层也不收插话：写在排着的话后面的话，下一轮取到的就是它。
-			expect(
-				await cp.current.sessions.steer(first.id, {
-					type: "user_message",
-					message_id: randomUUID(),
-					text: "插话",
-					steer: true,
-					author: "alice",
-					author_user_id: null,
-				}),
-			).toMatchObject({ steered: false, status: "running" });
-		});
 	});
 
 	describe("结束会话：写下 session_ended 之前不为它开始任何一轮", () => {

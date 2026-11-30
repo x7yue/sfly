@@ -18,7 +18,7 @@ import { runChecked } from "./command.js";
 import type { Artifacts, PerfContext } from "./item.js";
 
 /** 构建产物的位置：release Agent 在 cargo 的 target 目录，打包的控制面在 out/perf/server（不覆盖 out/server）。 */
-export function artifactsAt(repoRoot: string): Artifacts {
+function artifactsAt(repoRoot: string): Artifacts {
 	const targetDir = process.env.CARGO_TARGET_DIR ?? join(repoRoot, "target");
 	return {
 		agentBin: join(targetDir, "release", "sfly-agent"),

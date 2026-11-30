@@ -1,6 +1,8 @@
 // 切入点 A：飞书机器人的登记和测试消息（#228，ADR 0020）。真实控制面 + 假飞书 Webhook 服务（support/fake-feishu.ts）。
 import { type FeishuBotView, feishuBotsApi } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FEISHU_REQUEST_TIMEOUT_MS } from "../src/feishu/feishu-client.js";
+import { failureFromError } from "../src/feishu/feishu-failure.js";
 import { ApiClient } from "./support/api-client.js";
 import { actAs } from "./support/credentials.js";
 import { type FakeFeishu, startFakeFeishu } from "./support/fake-feishu.js";
@@ -404,14 +406,28 @@ describe("飞书机器人的登记和测试消息", () => {
 			expect(result.next_step).not.toContain("PROXY");
 		});
 
-		it("超时：飞书一直不响应，10 秒后失败，不无限等待", { timeout: 30_000 }, async () => {
+		it("超时：默认 10 秒，说明里写的就是这个时长", () => {
+			expect(FEISHU_REQUEST_TIMEOUT_MS).toBe(10_000);
+			const failure = failureFromError(new DOMException("timed out", "TimeoutError"), {
+				host: "open.feishu.cn",
+				timedOut: true,
+				timeoutMs: FEISHU_REQUEST_TIMEOUT_MS,
+			});
+			expect(failure.reason).toContain("10 秒内没有收到飞书的响应");
+		});
+
+		it("超时：飞书一直不响应，到了请求的超时就失败，不无限等待", { timeout: 30_000 }, async () => {
+			// 超时按真的计时器走，只是给短（默认 10 秒，上一条）。
+			await cp.close();
+			cp = await startTestControlPlane({ feishuRequestTimeoutMs: 1_000 });
+			api = new ApiClient(cp);
 			await registerBot();
 			feishu.reply({ hang: true });
 			const result = await testResult("压测群");
 			expect(result.ok).toBe(false);
 			expect(result.feishu_code).toBeNull();
 			expect(result.http_status).toBeNull();
-			expect(result.message).toContain("10 秒");
+			expect(result.message).toContain("1 秒");
 			expect(result.message).toContain("超时");
 			expect(result.next_step).toContain("防火墙");
 			expect(feishu.requests).toHaveLength(1);

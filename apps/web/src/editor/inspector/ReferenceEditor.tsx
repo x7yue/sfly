@@ -15,6 +15,7 @@ import {
 	useState,
 } from "react";
 import { ACTION } from "#/lib/copy";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import type { FieldControl } from "./fields";
 import { ReferenceList } from "./ReferenceList";
@@ -318,7 +319,7 @@ export function InsertReferenceButton({
 			variant="ghost"
 			size="icon"
 			className="flex-none"
-			aria-label={`在 ${name} 中${ACTION.insertReference}`}
+			aria-label={`在 ${untrustedPlain(name)} 中${ACTION.insertReference}`}
 			title={ACTION.insertReference}
 			// 不抢走输入框的焦点：光标留在原处，引用就插在那里。
 			onMouseDown={(e) => e.preventDefault()}

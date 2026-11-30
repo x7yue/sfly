@@ -11,7 +11,7 @@ import { appendFileSync, closeSync, fstatSync, openSync, readSync } from "node:f
  * 读它的只有恢复不了时的摘要，摘要只交给 pi，不进任何事件、不进日志、不发给控制面。
  */
 
-export type TranscriptRole = "user" | "assistant";
+type TranscriptRole = "user" | "assistant";
 
 export interface TranscriptEntry {
 	/** 这句话是第几轮里的。 */
@@ -137,10 +137,10 @@ function parseEntry(line: string): TranscriptEntry | undefined {
 }
 
 /** 摘要里一条话换行之后每一行前面缩进的（见 {@link summarize}）。 */
-export const CONTINUATION_INDENT = "  ";
+const CONTINUATION_INDENT = "  ";
 
 /** 一条话在摘要里的样子：「用户：」或「助手：」加第一行，之后每行缩进。换行先统一成 `\n`。 */
-export function entryText(role: TranscriptRole, text: string): string {
+function entryText(role: TranscriptRole, text: string): string {
 	const [first = "", ...rest] = text.replace(/\r\n|[\r\u0085\u2028\u2029\v\f]/g, "\n").split("\n");
 	const label = role === "user" ? "用户" : "助手";
 	return [`${label}：${first}`, ...rest.map((line) => `${CONTINUATION_INDENT}${line}`)].join("\n");

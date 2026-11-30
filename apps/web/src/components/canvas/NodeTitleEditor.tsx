@@ -1,6 +1,7 @@
 import { DISPLAY_NAME_MAX } from "@sfly/schema";
 import { cn } from "cn";
 import { useEffect, useRef, useState } from "react";
+import { memberPlain } from "#/lib/member-fields";
 import { ZOOM_TEXT_TITLE } from "./zoom-text";
 
 /** 按字符（码点）截到显示名称的上限：原生的 maxLength 按 UTF-16 码元计，emoji 会少算。 */
@@ -51,7 +52,7 @@ export function NodeTitleEditor({
 			ref={input}
 			value={text}
 			placeholder={placeholder}
-			aria-label={`节点 ${id} 的显示名称`}
+			aria-label={`节点 ${memberPlain("node.id", id)} 的显示名称`}
 			// nodrag / nopan / nowheel：在输入框里按住拖选文字不拖动节点，双击不触发画布的双击缩放。
 			className={cn(
 				"nodrag nopan nowheel -ml-1 block h-[1.5em] min-w-0 flex-1 rounded-sm border-0 bg-sunk px-1 font-semibold text-fg-1 outline-hidden inset-ring-1 inset-ring-signal placeholder:font-normal placeholder:text-fg-3",

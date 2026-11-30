@@ -24,7 +24,7 @@ const DEFAULT_DROP_WAIT_MS = 5000;
  * 连接池的 `end()` 不等连接真的断开：pg-pool 在 `end()` 里同步地把连接移出池就报「关完了」，Terminate 消息刚发出去，服务器上的
  * 后台进程还要一会儿才退出（机器忙的时候不是一会儿）。
  */
-export async function waitForNoConnections(
+async function waitForNoConnections(
 	client: pg.Client,
 	database: string,
 	timeoutMs: number,

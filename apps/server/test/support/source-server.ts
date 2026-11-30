@@ -29,7 +29,7 @@ export function mergeHeaders(
 }
 
 /** 进程的退出信息。 */
-export interface ProcessExit {
+interface ProcessExit {
 	code: number | null;
 	signal: NodeJS.Signals | null;
 }

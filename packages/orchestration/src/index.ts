@@ -13,6 +13,7 @@ export * from "./feishu-bots.js";
 export * from "./feishu-message.js";
 export * from "./inputs.js";
 export * from "./layout.js";
+export * from "./message-parts.js";
 export * from "./node-clipboard.js";
 export * from "./node-config.js";
 export * from "./node-display.js";
