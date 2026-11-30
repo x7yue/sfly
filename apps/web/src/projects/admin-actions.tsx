@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { ShieldCheckIcon } from "lucide-react";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Panel } from "#/components/page";
-import { MemberText } from "#/components/untrusted-text";
+import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { callApi } from "#/lib/api";
 import { PROJECTS } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
@@ -22,7 +22,8 @@ import {
 	memberRoleText,
 	outcomeText,
 	resourceKindLabel,
-	viaText,
+	resourceNameField,
+	viaParts,
 } from "./admin-action-text";
 
 /**
@@ -119,7 +120,7 @@ function AdminActionTable({ project, actions }: { project: string; actions: Admi
 							</span>
 						</TableCell>
 						<TableCell className="whitespace-nowrap text-fg-2">
-							{viaText(action.token_name)}
+							<UntrustedParts parts={viaParts(action.token_name)} />
 						</TableCell>
 						<TableCell className="whitespace-nowrap text-fg-2">
 							{memberRoleText(action.member_role)}
@@ -140,7 +141,7 @@ function AdminActionTable({ project, actions }: { project: string; actions: Admi
 	);
 }
 
-/** 作用在哪个资源上：场景、运行、会话链到它的页面（已经删掉的打开时照常说明），别的写类别和值。 */
+/** 作用在哪个资源上：场景、运行、会话链到它的页面（已经删掉的打开时照常说明），别的写类别和值。值按不可信的文字显示。 */
 function ResourceText({ project, action }: { project: string; action: AdminActionView }) {
 	const label = resourceKindLabel(action.resource_kind);
 	const id = action.resource_id;
@@ -153,15 +154,22 @@ function ResourceText({ project, action }: { project: string; action: AdminActio
 				: action.resource_kind === "session"
 					? ({ to: "/p/$project/sessions/$id", params: { project, id } } as const)
 					: undefined;
+	// 定位值显示时在自己的边界上处理（删除飞书机器人时它就是机器人名）；链接用原值。
+	const field = resourceNameField(action.resource_kind);
+	const shown = field ? (
+		<MemberText field={field} text={id} />
+	) : (
+		<UntrustedText text={id} mode="line" />
+	);
 	return (
 		<>
 			{label}{" "}
 			{link ? (
 				<Link {...link} className="font-mono underline decoration-border underline-offset-2">
-					{id}
+					{shown}
 				</Link>
 			) : (
-				<span className="font-mono">{id}</span>
+				<span className="font-mono">{shown}</span>
 			)}
 		</>
 	);

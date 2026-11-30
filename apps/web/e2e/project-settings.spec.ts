@@ -3,6 +3,7 @@ import type { ProjectRole } from "../../server/src/db/schema.js";
 import { bearer, TestAccounts } from "../../server/test/support/credentials.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
 import { expect, test } from "./fixtures";
+import { expectNoUnsafeText, hostile, writtenOutOn } from "./untrusted-support";
 
 // 项目设置（#499 验收第 2、3 条）：项目里的人都看得到成员和平台管理员在这个项目里的写操作（他不是成员时的写、角色不够时靠平台管理员
 // 权限做的写，标出当时的角色）；项目管理员加人、改角色、移除，最后一位项目管理员不能降级、移除，原因照控制面的说法写；
@@ -247,6 +248,47 @@ test.describe("项目设置", () => {
 		const rows = records(page).locator("[data-admin-action]");
 		await expect(rows).toHaveCount(2);
 		await expect(records(page)).toContainText("POST /projects");
+	});
+
+	test("平台管理员的操作里的令牌名、资源的定位值（飞书机器人名，库里的旧值）：看不见的字符写出来，不原样留下", async ({
+		page,
+		context,
+		controlPlane,
+	}) => {
+		await person("lead", "project_admin");
+		const root = await person("root", null, { admin: true, tokenName: "巡检脚本" });
+		await person("m1", null);
+		expect(
+			(
+				await call(controlPlane, root, "PUT", `/projects/${PROJECT}/members/m1`, {
+					role: "read_only",
+				})
+			).status,
+		).toBe(200);
+		// 写入时过了名字的表，库里的旧值没有：拦下记录的响应，令牌名换成带控制字符的；再加一条删除飞书机器人的（定位值是机器人名）。
+		await page.route(`**/api/projects/${PROJECT}/admin-actions*`, async (route) => {
+			const response = await route.fetch();
+			const body = (await response.json()) as { actions: Record<string, unknown>[] };
+			const [first] = body.actions;
+			body.actions = [
+				{
+					...first,
+					id: "00000000-0000-4000-8000-0000000000b1",
+					route: "DELETE /projects/:project/feishu-bots/:name",
+					resource_kind: "feishu_bot",
+					resource_id: hostile("值班群"),
+				},
+				...body.actions.map((a) => ({ ...a, token_name: hostile("巡检脚本") })),
+			];
+			await route.fulfill({ response, json: body });
+		});
+		await signIn(context, controlPlane, "lead");
+		await page.goto(`/p/${PROJECT}/settings`);
+		await expect(records(page).locator("[data-admin-action]")).toHaveCount(2);
+		await expect(records(page)).toContainText("飞书机器人 值班群");
+		await expect(records(page)).toContainText("令牌「巡检脚本");
+		await expectNoUnsafeText(page, records(page), "平台管理员的操作：");
+		expect(await writtenOutOn(page, records(page))).toContain("U+202E");
 	});
 
 	test("不是平台管理员的人看不到「建项目」", async ({ page, context, controlPlane }) => {

@@ -136,7 +136,7 @@ describe("平台管理员的操作记录", () => {
 		});
 	});
 
-	it("分页：从新到旧，前一页的 before 接着读，读完是 null；游标不对 400", async () => {
+	it("分页：从新到旧，前一页的 before 接着读，读完是 null；游标不对、改过、是别的项目的都 400", async () => {
 		await accounts.project("gamma");
 		const rootId = await accounts.user("root3", { admin: true });
 		const root = bearer(await accounts.personalToken(rootId));
@@ -169,10 +169,27 @@ describe("平台管理员的操作记录", () => {
 		const times = all.map((a) => Date.parse(a.at));
 		expect([...times].sort((a, b) => b - a)).toEqual(times);
 
+		// 格式对、但不是控制面给这个项目发出去的：改过时间、改过 ID、别的项目的记录。合法的游标照常翻页（上面）。
+		const firstPage = await page("gamma", root, "?limit=2");
+		const issued = firstPage.body.before as string;
+		const [atPart, idPart] = issued.split(".") as [string, string];
+		const shifted = `${(Number.parseInt(atPart, 36) + 1).toString(36)}.${idPart}`;
+		const otherId = `${atPart}.00000000-0000-4000-8000-000000000000`;
+		await accounts.project("gamma2");
+		await accounts.user("n0");
+		expect(
+			(await call("PUT", "/projects/gamma2/members/n0", root, { role: "read_only" })).status,
+		).toBe(200);
+		const [elsewhere] = (await page("gamma2", root)).body.actions;
+		const foreign = `${Date.parse(elsewhere?.at ?? "").toString(36)}.${elsewhere?.id}`;
+		expect((await page("gamma2", root, `?before=${encodeURIComponent(foreign)}`)).status).toBe(200);
 		for (const cursor of [
 			"x",
 			"abc.def",
 			`${"z".repeat(12)}.00000000-0000-4000-8000-000000000000`,
+			shifted,
+			otherId,
+			foreign,
 		]) {
 			const res = await call("GET", `/projects/gamma/admin-actions?before=${cursor}`, root);
 			expect([res.status, (res.body as { error: { code: string } }).error.code], cursor).toEqual([

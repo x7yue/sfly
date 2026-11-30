@@ -138,6 +138,7 @@ export function registerProjectRoutes(
 			return sendError(reply, 400, "invalid_request", "游标不是之前返回的 before");
 		}
 		const page = await adminActions.page(pathProject(params), { before, limit: query.limit });
+		if (!page) return sendError(reply, 400, "invalid_request", "游标不是之前返回的 before");
 		const last = page.records.at(-1);
 		return {
 			actions: page.records.map(adminActionView),

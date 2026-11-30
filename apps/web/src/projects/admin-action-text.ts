@@ -1,5 +1,7 @@
 import type { AdminActionView } from "@sfly/schema";
 import { PROJECTS } from "#/lib/copy";
+import { type MemberField, member } from "#/lib/member-fields";
+import { fixed, type TextPart } from "#/lib/untrusted-text";
 
 /**
  * 项目设置页「平台管理员的操作」里一条记录的说法（#499）。接口照原样显示（方法和路径模板），资源、经哪个凭据、当时的角色、
@@ -39,6 +41,20 @@ export function outcomeText(status: number | null): string {
 export const memberRoleText = (role: AdminActionView["member_role"]): string =>
 	role === null ? "不是成员" : `${PROJECTS.role[role]}（角色不够）`;
 
-/** 经哪个凭据：令牌写名称，登录写「控制台登录」。 */
-export const viaText = (tokenName: string | null): string =>
-	tokenName === null ? "控制台登录" : `令牌「${tokenName}」`;
+/** 经哪个凭据：令牌写名称（令牌的名称是人写的，在自己的边界上按单行处理），登录写「控制台登录」。 */
+export const viaParts = (tokenName: string | null): TextPart[] =>
+	tokenName === null
+		? [fixed`控制台登录`]
+		: [fixed`令牌「`, member("token.name", tokenName), fixed`」`];
+
+/**
+ * 资源的定位值是成员写的名字的类别（删除飞书机器人时是机器人名，节点包是包名）：显示时按字段表。别的类别的值（ID、Agent 名、
+ * 登录名）也不假定干净，按单行的不可信文字显示（`admin-actions.tsx`）。链接、定位用原值。
+ */
+const RESOURCE_NAME_FIELD: Partial<Record<string, MemberField>> = {
+	feishu_bot: "feishu_bot.name",
+	package: "package.name",
+};
+
+export const resourceNameField = (kind: string): MemberField | undefined =>
+	RESOURCE_NAME_FIELD[kind];

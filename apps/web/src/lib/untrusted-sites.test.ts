@@ -479,7 +479,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 		},
 	},
 	{
-		area: "项目设置（#499）：成员的显示名称、平台管理员的显示名称",
+		area: "项目设置（#499）：成员的显示名称；平台管理员的操作里平台管理员的显示名称、令牌名、资源的定位值（飞书机器人名、包名，别的按单行）",
 		files: {
 			"projects/members.tsx": {
 				wrapped: [
@@ -491,7 +491,9 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 					'"account.name", member.display_name',
 				],
 			},
-			"projects/admin-actions.tsx": { wrapped: ["action.user.display_name"] },
+			"projects/admin-actions.tsx": {
+				wrapped: ["id", "viaParts(action.token_name)", "action.user.display_name", "id"],
+			},
 		},
 	},
 	{

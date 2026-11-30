@@ -51,13 +51,24 @@ export class AdminActionLog {
 		this.#db = deps.db;
 	}
 
-	/** 一页记录，从新到旧（时间相同时 ID 大的在前）；`more` 表示还有更早的。 */
+	/**
+	 * 一页记录，从新到旧（时间相同时 ID 大的在前）；`more` 表示还有更早的。
+	 * 游标要指着这个项目里的一条记录、时间也对得上（控制面给这个项目的某一页发出去的就是这样）：
+	 * 格式对但改过时间或 ID、或者是别的项目的记录时为 undefined。记录只增不删，发出去的游标一直有效。
+	 */
 	async page(
 		project: ProjectId,
 		options: { before: AdminActionCursor | undefined; limit: number },
-	): Promise<{ records: AdminActionRecord[]; more: boolean }> {
+	): Promise<{ records: AdminActionRecord[]; more: boolean } | undefined> {
 		const t = platformAdminActions;
 		const before = options.before;
+		if (before !== undefined) {
+			const [named] = await this.#db
+				.select({ at: t.at })
+				.from(t)
+				.where(and(eq(t.projectId, project), eq(t.id, before.id)));
+			if (named?.at.getTime() !== before.atMs) return undefined;
+		}
 		const rows = await this.#db
 			.select({
 				id: t.id,
