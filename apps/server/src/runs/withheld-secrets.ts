@@ -2,7 +2,7 @@
 // （入口和子流程入口的默认值、异步任务节点传给子流程 secret 参数的值，除非整个值就是一个引用）和运行预设里对项目密钥的引用
 // 都当作没有提供，只用触发请求里给的值。
 // 「不解析」只在这里定义：触发准入、预检、加密副本和引擎都用 {@link planFor} 给出的计划和 {@link triggerInputs} 给出的预设值。
-import { referencesIn, wholeReference } from "@sfly/orchestration";
+import { nodeNameWithId, referencesIn, wholeReference } from "@sfly/orchestration";
 import type { ParamDeclaration, StoredNode } from "@sfly/schema";
 import { eq } from "drizzle-orm";
 import type { Db, Tx } from "../db/database.js";
@@ -268,7 +268,7 @@ function fixedSubflowSecrets(
 			for (const param of sub.entry.params) {
 				if (!param.secret) continue;
 				const source = fixedSource(node, param);
-				if (source !== undefined) found.push({ subflow: subflowName(sub.entry), param, source });
+				if (source !== undefined) found.push({ subflow: nodeNameWithId(sub.entry), param, source });
 			}
 		}
 	}
@@ -288,9 +288,6 @@ function fixedSource(
 	if (mapped === null || isWholeReference(mapped)) return undefined;
 	return `异步任务节点 ${node.id} 传的值（不是整值引用的都当作常量）`;
 }
-
-const subflowName = (entry: { id: string; name?: string | undefined }) =>
-	entry.name ? `${entry.name}（${entry.id}）` : entry.id;
 
 /**
  * 派发时输入不符合节点的 schema、不符的输入整值取自这次运行不解析的 secret 参数（值是 null）时，补在错误信息后面的原因；
