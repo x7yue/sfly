@@ -197,6 +197,28 @@ describe("命令", () => {
 		}
 	});
 
+	it("开始一轮：环境变量叫 __proto__ 被拒绝、写明位置（以前被悄悄去掉，请求照样成功）；叫 constructor、toString 的照常收下（#917）", () => {
+		for (const field of ["env", "secret_env"]) {
+			const proto = PromptCommandBody.safeParse({
+				...prompt,
+				[field]: JSON.parse('{"A": "a", "__proto__": "x"}'),
+			});
+			expect(proto.success).toBe(false);
+			expect(proto.error?.issues).toEqual([
+				expect.objectContaining({
+					path: [field, "__proto__"],
+					message: "环境变量名不能是 __proto__",
+				}),
+			]);
+			for (const name of ["constructor", "toString"]) {
+				const parsed = PromptCommandBody.parse({ ...prompt, [field]: { [name]: "x" } });
+				const map: Record<string, string> = parsed[field as "env" | "secret_env"];
+				expect(Object.hasOwn(map, name), name).toBe(true);
+				expect(map[name]).toBe("x");
+			}
+		}
+	});
+
 	it("插话：对第几轮说的（整数、从 1 起）、这句话的 ID 和文字，文字非空", () => {
 		const steer = {
 			turn: 3,

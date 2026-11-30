@@ -353,7 +353,11 @@ export class SessionManager {
 			this.#modelSecrets = new Redactor();
 			try {
 				const { names } = modelEnvRefs(readFileSync(this.options.modelsFile, "utf8"));
-				this.#modelSecrets.add(names.map((name) => this.options.hostEnv[name] ?? ""));
+				// 只取自有的键（#917）：没设的 `toString` 这类名字读到的是原型上的函数，交给 Redactor 会抛错，按值打码就整个没了。
+				const { hostEnv } = this.options;
+				this.#modelSecrets.add(
+					names.map((name) => (Object.hasOwn(hostEnv, name) ? (hostEnv[name] ?? "") : "")),
+				);
 			} catch {
 				// 读不了模型文件（模型没有配置时助手服务也照常启动，#548，所以会发生）：没有密钥可以按值打码，只按形状打码。
 			}
