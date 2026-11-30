@@ -56,13 +56,7 @@ function gate(secrets: SecretSet, deleted = false) {
 	return { fn, dropped };
 }
 
-const NOT_ACCEPTING_STATUSES = [
-	"queued",
-	"success",
-	"failed",
-	"cancelled",
-	"dispatched",
-] as const;
+const NOT_ACCEPTING_STATUSES = ["queued", "success", "failed", "cancelled", "dispatched"] as const;
 
 describe("任务上报的准入：每个判断各一处", () => {
 	it("任务存在：任务 ID 不是 UUID、任务不存在都丢弃，不读任务、不过闸门", async () => {
@@ -161,9 +155,7 @@ describe("任务上报的准入：每个判断各一处", () => {
 		);
 		expect(accepting(REPORT_RULES.artifact, { status: "cancelled", startedAt: null })).toBe(false);
 		// 没有状态要求的（日志）：任务结束之后迟到的也收（由运行的闸门兜住）。
-		expect(
-			rejectionOf(REPORT_RULES.logs, task({ status: "success" }), agentA, {}),
-		).toBeUndefined();
+		expect(rejectionOf(REPORT_RULES.logs, task({ status: "success" }), agentA, {})).toBeUndefined();
 		expect(accepting(REPORT_RULES.logs, { status: "success" })).toBe(true);
 		// 准入时要看状态，读任务时却没带：是读任务的写法错了，直接报错，不当成「收」。
 		expect(() => rejectionOf(summary, task({ status: undefined }), agentA, {})).toThrow(/status/);
