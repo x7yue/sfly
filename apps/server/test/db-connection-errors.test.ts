@@ -306,10 +306,17 @@ describe("借出去的连接（事务里）出错：有序退出，由重启恢�
 				database.url,
 				"select node_id, status, error_kind from tasks order by seq",
 			);
-		const finishRemaining = async (target: SourceServer, agent: FakeAgent, runId: string) => {
-			for (let i = 0; i < 2; i++) {
-				const assigned = await agent.nextAssign({ timeoutMs: 15_000 }).catch(() => undefined);
-				if (assigned) await agent.succeed(assigned, { v: i });
+		/** 剩下的 `nodes` 个节点依次派发到 `agent`（每一个都必须派发出来）、报成功，运行成功。 */
+		const finishRemaining = async (
+			target: SourceServer,
+			agent: FakeAgent,
+			runId: string,
+			nodes: string[],
+		) => {
+			for (const [i, node] of nodes.entries()) {
+				const assigned = await agent.nextAssign({ timeoutMs: 15_000 });
+				expect(assigned.nodeId).toBe(node);
+				await agent.succeed(assigned, { v: i });
 			}
 			await eventually(async () => expect(await runStatus(target, runId)).toBe("success"), 30_000);
 		};
@@ -333,7 +340,7 @@ describe("借出去的连接（事务里）出错：有序退出，由重启恢�
 			const reconnected = await connectAgent(second, [task]);
 			expect(reconnected.dispositions[task.taskId]).toBe("continue");
 			await reconnected.succeed(task, { v: 1 });
-			await finishRemaining(second, reconnected, runId);
+			await finishRemaining(second, reconnected, runId, ["b"]);
 		}, 150_000);
 
 		// 数据库先发一条致命错误消息、再关连接，而这条消息落在写结果的事务的 BEGIN 上：事务立刻被拒绝，引擎的失败处理（把这次尝试
@@ -362,7 +369,7 @@ describe("借出去的连接（事务里）出错：有序退出，由重启恢�
 			const reconnected = await connectAgent(second, [task]);
 			expect(reconnected.dispositions[task.taskId]).toBe("continue");
 			await reconnected.succeed(task, { v: 1 });
-			await finishRemaining(second, reconnected, runId);
+			await finishRemaining(second, reconnected, runId, ["b"]);
 			// 没有第二次执行：每个节点只有第 1 次尝试。
 			expect(
 				await sql<{ node_id: string; attempt: number }>(
@@ -385,7 +392,7 @@ describe("借出去的连接（事务里）出错：有序退出，由重启恢�
 			const second = await restart();
 			await agent.disconnect();
 			const reconnected = await connectAgent(second);
-			await finishRemaining(second, reconnected, runId);
+			await finishRemaining(second, reconnected, runId, ["b"]);
 		}, 150_000);
 
 		it("提交之后的派发那一步断开：触发的请求没有成功的响应，进程有序退出；重启、Agent 重连之后排着队的任务派发出去，运行成功", async () => {
@@ -410,7 +417,7 @@ describe("借出去的连接（事务里）出错：有序退出，由重启恢�
 			const reconnected = await connectAgent(second);
 			const runs = await sql<{ id: string }>(database.url, "select id from runs");
 			expect(runs).toHaveLength(1);
-			await finishRemaining(second, reconnected, (runs[0] as { id: string }).id);
+			await finishRemaining(second, reconnected, (runs[0] as { id: string }).id, ["a", "b"]);
 		}, 150_000);
 	});
 
@@ -452,7 +459,12 @@ describe("没有借出去的连接出错：进程不退出（以前也不退出�
 	beforeEach(async () => {
 		database = await createTestDatabase("sfly_dbconn");
 		proxy = await PgProxy.start(database.url);
-		cp = await startProcess(proxy.urlFor(database.url));
+		// 后台定期任务（任务租约过期每 250 毫秒、飞书和指标每秒……）随时会从连接池借连接：数据库结束一条空闲连接的那一刻它要是
+		// 正好被借走，错误落在借走它的那条语句上，不是空闲连接的错误，「空闲的连接被结束」就证明不了它要证明的（#832）。这里的控制面
+		// 把后台任务的最短间隔设成一小时：用例这段时间里没有任务去借，连接空闲就一定是空闲的。
+		cp = await startProcess(proxy.urlFor(database.url), {
+			SFLY_BACKGROUND_MIN_INTERVAL_SECONDS: "3600",
+		});
 	}, 90_000);
 	afterEach(async () => {
 		await cp.kill();
@@ -485,8 +497,7 @@ describe("没有借出去的连接出错：进程不退出（以前也不退出�
 		await cp.request("GET", "/projects/default/orchestrations");
 		await new Promise((resolve) => setTimeout(resolve, 300));
 
-		// 机器忙的时候（CI 上整套测试一起跑）这一刻控制面唯一的连接可能正在执行别的语句、不是空闲的：等到有空闲的再结束
-		// （CI 上失败过一次，`terminateIdle` 找到 0 个；本机连跑 8 遍没有复现）。
+		// 等到数据库里看得到空闲的连接再结束（上面的请求刚还回去）。
 		await eventually(async () => {
 			expect(await terminateIdle(database.url)).toBeGreaterThanOrEqual(1);
 		}, 10_000);

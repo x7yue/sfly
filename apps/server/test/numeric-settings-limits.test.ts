@@ -34,6 +34,9 @@ describe("启动时拒绝超出范围的数值选项", () => {
 		["loginIdleMs", { loginIdleMs: 500 }],
 		["loginIdleMs", { loginIdleMs: 30_000 }],
 		["loginIdleMs", { loginIdleMs: MIN_LOGIN_IDLE_MS - 1 }],
+		["backgroundMinIntervalMs", { backgroundMinIntervalMs: 100 }],
+		["backgroundMinIntervalMs", { backgroundMinIntervalMs: 3_600_001 }],
+		["backgroundMinIntervalMs", { backgroundMinIntervalMs: 1000.5 }],
 	])(
 		"%s：控制面不启动，说明写明选项名和范围",
 		async (name, options) => {

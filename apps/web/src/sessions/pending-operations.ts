@@ -8,7 +8,7 @@ import {
 } from "@sfly/schema";
 import type { StatusKind } from "#/components/status";
 import { SESSION } from "#/lib/copy";
-import type { ProjectScopes } from "#/lib/project-scopes";
+import type { ProjectScopes } from "#/lib/project";
 
 /**
  * 会话页的待批准的操作（#496）：卡片要的几件事都在这里算，组件只管画（`PendingOperations.tsx`）。

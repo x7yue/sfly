@@ -289,6 +289,7 @@ export const PAGE = {
 	tokens: "令牌",
 	projectTokens: "项目令牌",
 	projectSecrets: "项目密钥",
+	projectSettings: "项目设置",
 	system: "系统信息",
 	editor: "编排画布",
 	monitor: "运行监控",
@@ -313,6 +314,15 @@ export const PROJECTS = {
 		"这个项目不存在，或者你不是它的成员。下面是你能进的项目；要进这个项目，请它的项目管理员把你加进来。",
 	role: { read_only: "只读", editor: "编辑者", project_admin: "项目管理员" },
 	platformAdmin: "平台管理员",
+	settings: "项目设置",
+	create: "建项目",
+	rename: "改显示名",
+	members: "成员",
+	addMember: "加成员",
+	disabled: "已停用",
+	adminActions: "平台管理员的操作",
+	adminActionsIntro:
+		"平台管理员在每个项目里都有项目管理员的权限。他不是这个项目的成员时做的写操作，和他的角色不够、靠平台管理员的权限做的写操作，都记在这里，项目里的人都能看。他的角色本来就够的写、所有的读不记。",
 } as const;
 
 /** 助手页和会话页的文案在 `lib/session-copy.ts`（#542），这里再导出。 */

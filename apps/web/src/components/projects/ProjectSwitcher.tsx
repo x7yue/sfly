@@ -1,17 +1,22 @@
 import type { ProjectView } from "@sfly/schema";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { ChevronsUpDownIcon, FolderIcon } from "lucide-react";
+import { ChevronsUpDownIcon, FolderIcon, FolderPlusIcon, SettingsIcon } from "lucide-react";
+import { useState } from "react";
 import { MemberText } from "#/components/untrusted-text";
 import { PROJECTS } from "#/lib/copy";
+import { useIdentity } from "#/lib/identity";
 import { memberPlain } from "#/lib/member-fields";
 import { useProject, useProjects } from "#/lib/project";
+import { CreateProjectDialog } from "#/projects/CreateProjectDialog";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuGroup,
+	DropdownMenuItem,
 	DropdownMenuLabel,
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
+	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
@@ -25,6 +30,7 @@ const SECTIONS = [
 	"feishu-bots",
 	"tokens",
 	"secrets",
+	"settings",
 ] as const;
 type Section = (typeof SECTIONS)[number];
 
@@ -39,13 +45,16 @@ const roleText = (project: ProjectView) =>
 
 /**
  * 顶栏左侧的项目切换（#499）：显示页面所在的项目，列出我能进的项目（`GET /projects`）。切到别的项目时留在同一个页面
- * （运行记录还是运行记录），按 ID 的页面回到列表。一个项目都没有时写明找谁。
+ * （运行记录还是运行记录），按 ID 的页面回到列表。一个项目都没有时写明找谁。最下面是当前项目的设置（成员、平台管理员的操作），平台管理员还有「建项目」。
  */
 export function ProjectSwitcher() {
 	const project = useProject();
 	const projects = useProjects();
 	const navigate = useNavigate();
 	const { pathname } = useLocation();
+	const identity = useIdentity();
+	const platformAdmin = identity.status === "user" && identity.user.is_platform_admin;
+	const [creating, setCreating] = useState(false);
 	const list = projects.data?.projects ?? [];
 	const current = list.find((p) => p.id === project);
 	const go = (target: string) => {
@@ -57,48 +66,68 @@ export function ProjectSwitcher() {
 		);
 	};
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger
-				title={PROJECTS.switcher}
-				aria-label={`${PROJECTS.switcher}，${PROJECTS.current}：${
-					current
-						? memberPlain("project.display_name", current.display_name)
-						: memberPlain("project.id", project)
-				}`}
-				className="flex max-w-56 cursor-pointer items-center gap-1.5 rounded-lg px-1.5 py-1 text-sm text-fg-1 hover:bg-raised aria-expanded:bg-raised"
-			>
-				<FolderIcon aria-hidden className="size-4 flex-none text-fg-3" />
-				<span className="truncate">
-					{current ? (
-						<MemberText field="project.display_name" text={current.display_name} />
-					) : (
-						<MemberText field="project.id" text={project} />
-					)}
-				</span>
-				<ChevronsUpDownIcon aria-hidden className="size-3.5 flex-none text-fg-3" />
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="start" className="w-64">
-				<DropdownMenuGroup>
-					<DropdownMenuLabel>{PROJECTS.switcher}</DropdownMenuLabel>
-					{projects.data && list.length === 0 && (
-						<p className="m-0 px-2 py-1.5 text-sm text-fg-3">{PROJECTS.noneDescription}</p>
-					)}
-					<DropdownMenuRadioGroup value={project} onValueChange={(value) => go(String(value))}>
-						{list.map((p) => (
-							<DropdownMenuRadioItem key={p.id} value={p.id}>
-								<span className="flex min-w-0 flex-col">
-									<span className="truncate">
-										<MemberText field="project.display_name" text={p.display_name} />
+		<>
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					title={PROJECTS.switcher}
+					aria-label={`${PROJECTS.switcher}，${PROJECTS.current}：${
+						current
+							? memberPlain("project.display_name", current.display_name)
+							: memberPlain("project.id", project)
+					}`}
+					className="flex max-w-56 cursor-pointer items-center gap-1.5 rounded-lg px-1.5 py-1 text-sm text-fg-1 hover:bg-raised aria-expanded:bg-raised"
+				>
+					<FolderIcon aria-hidden className="size-4 flex-none text-fg-3" />
+					<span className="truncate">
+						{current ? (
+							<MemberText field="project.display_name" text={current.display_name} />
+						) : (
+							<MemberText field="project.id" text={project} />
+						)}
+					</span>
+					<ChevronsUpDownIcon aria-hidden className="size-3.5 flex-none text-fg-3" />
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="start" className="w-64">
+					<DropdownMenuGroup>
+						<DropdownMenuLabel>{PROJECTS.switcher}</DropdownMenuLabel>
+						{projects.data && list.length === 0 && (
+							<p className="m-0 px-2 py-1.5 text-sm text-fg-3">{PROJECTS.noneDescription}</p>
+						)}
+						<DropdownMenuRadioGroup value={project} onValueChange={(value) => go(String(value))}>
+							{list.map((p) => (
+								<DropdownMenuRadioItem key={p.id} value={p.id}>
+									<span className="flex min-w-0 flex-col">
+										<span className="truncate">
+											<MemberText field="project.display_name" text={p.display_name} />
+										</span>
+										<span className="font-mono text-xs text-fg-3">
+											<MemberText field="project.id" text={p.id} /> · {roleText(p)}
+										</span>
 									</span>
-									<span className="font-mono text-xs text-fg-3">
-										<MemberText field="project.id" text={p.id} /> · {roleText(p)}
-									</span>
-								</span>
-							</DropdownMenuRadioItem>
-						))}
-					</DropdownMenuRadioGroup>
-				</DropdownMenuGroup>
-			</DropdownMenuContent>
-		</DropdownMenu>
+								</DropdownMenuRadioItem>
+							))}
+						</DropdownMenuRadioGroup>
+					</DropdownMenuGroup>
+					{current && (
+						<>
+							<DropdownMenuSeparator />
+							<DropdownMenuItem
+								onClick={() => void navigate({ to: "/p/$project/settings", params: { project } })}
+							>
+								<SettingsIcon />
+								{PROJECTS.settings}
+							</DropdownMenuItem>
+						</>
+					)}
+					{platformAdmin && (
+						<DropdownMenuItem onClick={() => setCreating(true)}>
+							<FolderPlusIcon />
+							{PROJECTS.create}
+						</DropdownMenuItem>
+					)}
+				</DropdownMenuContent>
+			</DropdownMenu>
+			<CreateProjectDialog open={creating} onOpenChange={setCreating} />
+		</>
 	);
 }
