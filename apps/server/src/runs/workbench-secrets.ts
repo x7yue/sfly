@@ -5,7 +5,7 @@ import type { StoredOrchestrationDocument } from "@sfly/schema";
 import { planRun } from "../engine/chain.js";
 import type { PreflightProblem } from "./preflight.js";
 
-export const SECRET_TASK_ON_WORKBENCH = "secret_task_on_workbench";
+const SECRET_TASK_ON_WORKBENCH = "secret_task_on_workbench";
 
 const WHY =
 	"工作台上助手的命令读得到任务里的原值，所以人触发的运行、没勾选「联调时可以使用项目密钥」的会话触发的运行都不能把带 secret 值的任务派到工作台：把节点换到别的 Agent，或者由勾选了的会话触发";

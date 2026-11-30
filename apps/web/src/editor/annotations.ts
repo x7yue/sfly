@@ -36,7 +36,7 @@ export const withNode = (annotation: Annotation, id: string): Annotation => ({
 });
 
 /** 从注释框里去掉这个成员（节点成员和子流程成员里的都去掉）。 */
-export const withoutMember = (annotation: Annotation, id: string): Annotation => ({
+const withoutMember = (annotation: Annotation, id: string): Annotation => ({
 	...annotation,
 	nodes: annotation.nodes.filter((n) => n !== id),
 	subflows: annotation.subflows.filter((s) => s !== id),

@@ -8,7 +8,7 @@ export interface AssistantConfig {
 	secret: string;
 }
 
-export const ASSISTANT_URL_ENV = "SFLY_ASSISTANT_URL";
+const ASSISTANT_URL_ENV = "SFLY_ASSISTANT_URL";
 
 /** 助手有没有配置：配好了带配置，没配好带原因（写进日志和就绪状态）。 */
 export type AssistantSetup =

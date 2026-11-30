@@ -54,19 +54,9 @@ interface DrawnLine extends ChartLine {
 }
 
 /** 多序列的线色（token chart-1 … chart-4，按颜色序号循环）。 */
-export const SERIES_COLORS = [
-	"var(--chart-1)",
-	"var(--chart-2)",
-	"var(--chart-3)",
-	"var(--chart-4)",
-];
+const SERIES_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)"];
 /** 多序列的线型（SVG 的 stroke-dasharray，与线色同一个序号）：灰色的线色相近，线型把它们分开。 */
-export const SERIES_DASH: readonly (string | undefined)[] = [
-	undefined,
-	undefined,
-	"5 3",
-	"1.5 2.5",
-];
+const SERIES_DASH: readonly (string | undefined)[] = [undefined, undefined, "5 3", "1.5 2.5"];
 export const seriesColor = (i: number) => SERIES_COLORS[i % SERIES_COLORS.length] as string;
 export const seriesDash = (i: number) => SERIES_DASH[i % SERIES_DASH.length];
 

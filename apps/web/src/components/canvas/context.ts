@@ -180,7 +180,7 @@ export interface CanvasContextValue {
 	rename?: NodeRename;
 }
 
-export const EMPTY_INFO: CanvasInfo = {
+const EMPTY_INFO: CanvasInfo = {
 	defaultAgent: undefined,
 	titleOf: () => undefined,
 	packages: {},

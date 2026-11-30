@@ -190,6 +190,26 @@ describe("粘贴", () => {
 		expect(edit.doc.packages).toEqual({ "demo-checks": "1.2.0" });
 	});
 
+	it("包名叫 constructor（#917）：复制带上锁定的版本，粘贴到没锁定它的场景时带过去；没锁定时复制的内容照样能粘贴", () => {
+		const ctor: OrchestrationNode = { ...fetch, package: "constructor" };
+		const from = { ...source, nodes: [source.nodes[0], ctor], packages: { constructor: "1.0.0" } };
+		const edit = placed(
+			placeCopy(target as OrchestrationDocument, copied(from as OrchestrationDocument, "fetch"), {
+				x: 0,
+				y: 0,
+			}),
+		);
+		expect(edit.doc.packages).toEqual({ constructor: "1.0.0" });
+		// 原场景没锁定 constructor：复制的内容里没有版本，粘贴不改目标场景的锁定。
+		const unlocked = { ...from, packages: {} } as OrchestrationDocument;
+		const text = copiedNodeText(unlocked, "fetch");
+		if (!text.ok) throw new Error(text.reason);
+		expect(JSON.parse(text.text).package).toBeUndefined();
+		expect(
+			placed(placeCopy(target, copied(unlocked, "fetch"), { x: 0, y: 0 })).doc.packages,
+		).toEqual({});
+	});
+
 	it("目标场景已锁定别的版本：用目标场景的版本", () => {
 		const locked = { ...target, packages: { "demo-checks": "1.3.0", other: "0.1.0" } };
 		const edit = placed(placeCopy(locked, copied(source, "fetch"), { x: 0, y: 0 }));

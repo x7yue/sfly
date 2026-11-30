@@ -15,7 +15,7 @@ import type { TaskActionPorts } from "./task-action-reader";
  */
 
 const T0 = Date.UTC(2026, 0, 1, 9, 0, 0);
-export const at = (ms: number) => new Date(T0 + ms).toISOString();
+const at = (ms: number) => new Date(T0 + ms).toISOString();
 
 /** 第 id 个动作，在第 start 毫秒开始；不给 result 时还在做。 */
 export function action(

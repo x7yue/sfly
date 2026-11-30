@@ -104,7 +104,7 @@ function canonical(value: unknown): unknown {
  * 方法、路径和请求体的 HMAC（钥匙是钥匙文件派生的）：认出重复提交的请求，执行前再核对一次存下的请求没有变。用 HMAC 不用普通哈希：
  * 请求体里可能有短的 secret 值，普通哈希能拿候选值去试。
  */
-export function requestHash(key: Buffer, method: string, path: string, body: unknown): string {
+function requestHash(key: Buffer, method: string, path: string, body: unknown): string {
 	const hmacKey = createHash("sha256").update(key).update("sfly pending operation").digest();
 	return createHmac("sha256", hmacKey)
 		.update(JSON.stringify([method, path, canonical(body ?? null)]))

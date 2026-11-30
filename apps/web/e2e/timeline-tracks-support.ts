@@ -10,7 +10,7 @@ import { type Running, runningScenario } from "./monitor-scenario";
 // 而且明细比最新一页（500 条）多，时间线要另读失败的和少见名称的那几页。
 
 /** 「下单」从什么时候起只计数（相对 verify 第 2 次尝试开始，毫秒）。 */
-export const CAPPED_AT = 3_500;
+const CAPPED_AT = 3_500;
 /** 只计数以前的「下单」：每 5ms 一个，从第 450ms 起，每 50 个失败一个。 */
 const ORDER_AT = (k: number) => 450 + k * 5;
 const ORDERS = 610;
