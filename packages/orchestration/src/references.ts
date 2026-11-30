@@ -1,5 +1,6 @@
 import {
 	isRemovedNodeKind,
+	lockedVersion,
 	type NodeTypeMetadata,
 	type OrchestrationNode,
 	type StoredNode,
@@ -52,7 +53,7 @@ export function nodeTypeOf(
 	node: { package: string; node: string },
 	catalog: PackageCatalog,
 ): NodeTypeIo | null | undefined {
-	const version = doc.packages[node.package];
+	const version = lockedVersion(doc.packages, node.package);
 	if (version === undefined) return null;
 	const types = catalog.get(packageKey(node.package, version));
 	if (types === undefined) return undefined;
@@ -350,7 +351,7 @@ export function packageWarnings(
 	const warnings: ReferenceWarning[] = [];
 	for (const node of doc.nodes) {
 		if (node.kind !== "package") continue;
-		const version = doc.packages[node.package];
+		const version = lockedVersion(doc.packages, node.package);
 		if (version === undefined) {
 			warnings.push(
 				described(

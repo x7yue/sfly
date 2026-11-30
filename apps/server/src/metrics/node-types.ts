@@ -1,6 +1,7 @@
 import { dispatchAgentOf } from "@sfly/orchestration";
 import {
 	DEV_VERSION,
+	lockedVersion,
 	NodeTypeMetadata,
 	type PackageMetadata,
 	type StoredOrchestrationDocument,
@@ -37,7 +38,7 @@ export async function nodeTypeOf(
 ): Promise<NodeTypeRef | undefined> {
 	const node = document.nodes.find((n) => n.id === nodeId);
 	if (node?.kind !== "package") return undefined;
-	const version = document.packages[node.package] ?? "";
+	const version = lockedVersion(document.packages, node.package) ?? "";
 	let metadata: PackageMetadata | undefined;
 	if (version === DEV_VERSION) {
 		if (agentName) {
