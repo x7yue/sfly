@@ -5,6 +5,9 @@ import {
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { TriangleAlertIcon } from "lucide-react";
+import { UntrustedParts } from "#/components/untrusted-text";
+import { member } from "#/lib/member-fields";
+import { fixed, joinParts, untrusted } from "#/lib/untrusted-text";
 import { Banner } from "#/versions/DraftBanner";
 import { Button } from "@/components/ui/button";
 
@@ -34,12 +37,24 @@ export function RemovedNodesBanner({
 		<Banner>
 			<TriangleAlertIcon />
 			<span>
-				{`有 ${removed.length} 个节点的类型已不再支持（${removed.map((r) => r.id).join("、")}），不能运行，删掉之后才能保存。替换办法：${kinds
-					.map(
-						(kind) =>
-							`${kindName(REMOVED_NODE_KINDS[kind].label)}改成${REMOVED_NODE_KINDS[kind].replacement}`,
-					)
-					.join("；")}。${referenced}`}
+				{/* 节点 ID 是成员写的，各自是一段（#714）；其余是控制台自己的文字。 */}
+				<UntrustedParts
+					parts={[
+						untrusted(`有 ${removed.length} 个节点的类型已不再支持（`),
+						...joinParts(
+							removed.map((r) => [member("node.id", r.id)]),
+							fixed`、`,
+						),
+						untrusted(
+							`），不能运行，删掉之后才能保存。替换办法：${kinds
+								.map(
+									(kind) =>
+										`${kindName(REMOVED_NODE_KINDS[kind].label)}改成${REMOVED_NODE_KINDS[kind].replacement}`,
+								)
+								.join("；")}。${referenced}`,
+						),
+					]}
+				/>
 			</span>
 			<Button size="sm" variant="ghost" onClick={() => onLocate(first.id)}>
 				前往

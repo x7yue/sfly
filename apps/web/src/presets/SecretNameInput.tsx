@@ -4,7 +4,7 @@ import { useId } from "react";
 import { apiQuery } from "#/lib/api";
 import { member } from "#/lib/member-fields";
 import { hasScope, useProject, useProjectScopes } from "#/lib/project";
-import { fixed, untrustedPartsPlain } from "#/lib/untrusted-text";
+import { fixed, isPlainText, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 
@@ -53,9 +53,12 @@ export function SecretNameInput({
 			/>
 			{canList && (
 				<datalist id={listId}>
-					{secrets.data?.secrets.map((s) => (
-						<option key={s.name} value={s.name} />
-					))}
+					{/* 浏览器把候选的值原样当文字显示（没法转写，#714）：名字里有要写出来的字符的不列为候选，照样可以手写。 */}
+					{secrets.data?.secrets
+						.filter((s) => isPlainText(s.name))
+						.map((s) => (
+							<option key={s.name} value={s.name} />
+						))}
 				</datalist>
 			)}
 		</>

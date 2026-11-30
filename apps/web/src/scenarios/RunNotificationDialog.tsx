@@ -12,6 +12,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { DocPageLink } from "#/components/doc-page-link";
 import { notify } from "#/components/feedback/notify";
+import { MemberText } from "#/components/untrusted-text";
 import { FeishuBotSelect } from "#/editor/inspector/FeishuBotSelect";
 import { apiQuery, callApi } from "#/lib/api";
 import { DOC_PAGE, PAGE, TERM } from "#/lib/copy";
@@ -123,7 +124,8 @@ export function RunNotificationDialog({
 						</FormField>
 						{missing && (
 							<p role="alert" className="m-0 text-xs text-danger-fg">
-								{TERM.feishuBot}「{settings.bot}
+								{TERM.feishuBot}「
+								<MemberText field="feishu_bot.name" text={settings.bot ?? ""} />
 								」已被删除，满足触发条件的运行不会发送通知，运行抽屉里记为「未发送」。
 								可以换一个机器人，或者到
 								<Link to="/p/$project/feishu-bots" params={{ project }} className={INLINE_LINK}>
