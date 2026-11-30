@@ -3,11 +3,11 @@ import type { ChainRunView, NodeRunView, RunView, StoredOrchestrationDocument } 
 import { cn } from "cn";
 import { ChevronRightIcon, CrosshairIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { NodeName, type RunNodeName, runNodeName } from "#/components/node-name";
+import { NodeName, type RunNodeName } from "#/components/node-name";
 import { ResizeHandle } from "#/components/ResizeHandle";
 import { useShortcut } from "#/components/shortcuts";
 import { nodeStatusView, STATUS, StatusDot, type StatusKind } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import {
 	ACTION,
 	attemptLabel,
@@ -18,8 +18,9 @@ import {
 } from "#/lib/copy";
 import { formatClock, formatDuration, formatSpan } from "#/lib/format";
 import { NODE_STATUS } from "#/lib/node-status";
+import { nodeNameParts } from "#/lib/run-names";
 import { shortcutText } from "#/lib/shortcuts";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { useElementWidth } from "#/lib/use-element-width";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -300,8 +301,17 @@ export function Timeline({
 						<Button
 							variant="ghost"
 							size="icon-sm"
-							aria-label={`缩放到所选节点 ${untrustedPlain(runNodeName(selectedNode))}`}
-							title={`缩放到所选节点 ${untrustedPlain(runNodeName(selectedNode))}（${shortcutText("monitor-zoom-node")}）`}
+							aria-label={untrustedPartsPlain([
+								fixed`缩放到所选节点 `,
+								...nodeNameParts(selectedNode),
+							])}
+							title={untrustedPartsPlain([
+								fixed`缩放到所选节点 `,
+								...nodeNameParts(selectedNode),
+								fixed`（`,
+								untrusted(shortcutText("monitor-zoom-node")),
+								fixed`）`,
+							])}
 							onClick={zoomToNode}
 						>
 							<CrosshairIcon />
@@ -721,7 +731,11 @@ function ChainRows({
 					type="button"
 					aria-expanded={open}
 					onClick={onToggle}
-					title={dispatcher ? `由 ${untrustedPlain(runNodeName(dispatcher))} 派发` : undefined}
+					title={
+						dispatcher
+							? untrustedPartsPlain([fixed`由 `, ...nodeNameParts(dispatcher), fixed` 派发`])
+							: undefined
+					}
 					className="flex h-full min-w-0 items-center gap-1.5 pr-2.5 text-left text-xs whitespace-nowrap"
 					style={{ paddingLeft: 12 + indent }}
 				>
@@ -736,7 +750,7 @@ function ChainRows({
 					<StatusDot kind={status.kind} />
 					<span className="sr-only">{status.label}</span>
 					<b className="min-w-0 truncate font-semibold">
-						<UntrustedText text={label.name} />
+						<UntrustedParts parts={label.name} />
 						{label.id && (
 							<>
 								{" · "}
@@ -746,7 +760,7 @@ function ChainRows({
 					</b>
 					{dispatcher && (
 						<span className="min-w-0 truncate font-mono text-2xs text-fg-3 @max-[1100px]:hidden">
-							← <UntrustedText text={runNodeName(dispatcher)} />
+							← <UntrustedParts parts={nodeNameParts(dispatcher)} />
 						</span>
 					)}
 					<span className="ml-auto min-w-13 flex-none text-right font-mono text-2xs text-fg-3">
@@ -758,7 +772,7 @@ function ChainRows({
 						<DispatchLine
 							at={Date.parse(chain.started_at)}
 							range={range}
-							from={dispatcher ? runNodeName(dispatcher) : null}
+							from={dispatcher ? nodeNameParts(dispatcher) : null}
 						/>
 					)}
 					{chain.nodes.map((node, i) =>
@@ -768,7 +782,7 @@ function ChainRows({
 								seg={seg}
 								range={range}
 								node={{ chainInstanceId: chain.id, nodeId: node.node_id }}
-								name={runNodeName(node)}
+								name={nodeNameParts(node)}
 								selected={sameNode(selected, { chainInstanceId: chain.id, nodeId: node.node_id })}
 								chainRow
 								// 展开时每个节点自己的行有脉冲头，汇总行不再画一份。
@@ -835,7 +849,9 @@ function NodeRow({
 	const timingText = timingTitle(timing);
 	const progress = progressLabel(node);
 	const ref = { chainInstanceId: chain.id, nodeId: node.node_id };
-	const name = runNodeName(node);
+	// 「显示名称（节点 ID）」，显示名称、节点 ID 各自是一段；没有显示名称时只有节点 ID 一段。
+	const name = nodeNameParts(node);
+	const named = name.length > 1;
 	const title = nodeOutsideCardText(decl, node.kind, display);
 	// 包节点的说明是「包/节点类型」，同一次运行里包名几乎都一样：行上只留区分度高的节点类型，完整的在悬停提示与读屏名称里。
 	const packageNode = decl?.kind === "package";
@@ -850,12 +866,20 @@ function NodeRow({
 			>
 				{/* 行上的节点名和说明被截断时，悬停或聚焦这个按钮就显示全文（按钮是唯一的停靠点，里面的 Truncate 只截断）。 */}
 				<Truncate
-					label={untrustedPlain(name === node.node_id ? title : `${name} · ${title}`)}
+					label={untrustedPartsPlain(
+						named ? [...name, fixed` · `, untrusted(title)] : [untrusted(title)],
+					)}
 					render={
 						<button
 							type="button"
 							aria-pressed={selected}
-							aria-label={`${untrustedPlain(`${name} ${title}`)} ${status.label}${progress ? ` ${PROGRESS_LABEL} ${progress}` : ""}`}
+							aria-label={untrustedPartsPlain([
+								...name,
+								fixed` `,
+								untrusted(title),
+								fixed` `,
+								untrusted(`${status.label}${progress ? ` ${PROGRESS_LABEL} ${progress}` : ""}`),
+							])}
 							// 轨道上的区段只给鼠标（悬停看详情、点选节点），每次尝试写在这里：一行只有一个停靠点。
 							aria-description={
 								[
@@ -959,8 +983,8 @@ function SegmentBar({
 	seg: Segment;
 	range: TimeRange;
 	node: NodeRef;
-	/** 悬停提示里的节点：「显示名称（节点 ID）」。 */
-	name: string;
+	/** 悬停提示里的节点：「显示名称（节点 ID）」（分段）。 */
+	name: TextPart[];
 	selected: boolean;
 	chainRow?: boolean;
 	pulse?: boolean;
@@ -975,7 +999,13 @@ function SegmentBar({
 			data-segment={seg.kind}
 			data-chain={node.chainInstanceId}
 			data-node={node.nodeId}
-			title={`${untrustedPlain(name)} · ${attemptLabel(seg.attempt)} · ${SEGMENT_LABEL[seg.kind]} · ${formatDuration(seg.end - seg.start)}`}
+			title={untrustedPartsPlain([
+				...name,
+				fixed` · `,
+				untrusted(
+					`${attemptLabel(seg.attempt)} · ${SEGMENT_LABEL[seg.kind]} · ${formatDuration(seg.end - seg.start)}`,
+				),
+			])}
 			className={cn("absolute h-3 min-w-0.5 cursor-pointer", chainRow ? "top-2.25" : "top-1.75")}
 			style={{ left: `${left}%`, width: `max(${Math.max(0.25, right - left)}%, 2px)` }}
 		>
@@ -1004,12 +1034,21 @@ function SegmentBar({
 }
 
 /** 子流程实例的起点：派发它的时刻画一条青色虚线（调度连线）。 */
-function DispatchLine({ at, range, from }: { at: number; range: TimeRange; from: string | null }) {
+function DispatchLine({
+	at,
+	range,
+	from,
+}: {
+	at: number;
+	range: TimeRange;
+	/** 派发它的节点（分段）；不知道时没有悬停提示。 */
+	from: TextPart[] | null;
+}) {
 	if (at < range.start || at > range.end) return null;
 	return (
 		<span
 			data-dispatch-line
-			title={`由 ${from === null ? from : untrustedPlain(from)} 派发`}
+			title={from === null ? undefined : untrustedPartsPlain([fixed`由 `, ...from, fixed` 派发`])}
 			className="absolute top-0.5 bottom-0.5 w-0 border-l border-dashed border-signal-line"
 			style={{ left: `${fractionOf(at, range) * 100}%` }}
 		/>

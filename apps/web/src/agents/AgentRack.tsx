@@ -23,6 +23,8 @@ import { nodeStatusView, StatusDot, StatusPill } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
 import { attemptLabel, queuedLabel, slotUsageLabel, TERM } from "#/lib/copy";
 import { formatClockOffset, formatDateTime, formatFullDateTime, shortId } from "#/lib/format";
+import { member } from "#/lib/member-fields";
+import { fixed, untrusted } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
 import { Truncate } from "@/components/ui/truncate";
 
@@ -268,8 +270,14 @@ function QueuedTasks({ tasks }: { tasks: QueuedTaskView[] }) {
 						<NodeName node={task} className="text-sm" />
 						<span className="flex min-w-0 flex-1 items-baseline gap-1.5 text-fg-3">
 							<Truncate
-								untrusted
-							>{`${task.orchestration_name} · ${taskChainLabel(task)} · ${attemptLabel(task.attempt)}`}</Truncate>
+								parts={[
+									member("scenario.name", task.orchestration_name),
+									fixed` · `,
+									...taskChainLabel(task),
+									fixed` · `,
+									untrusted(attemptLabel(task.attempt)),
+								]}
+							/>
 							<span className="flex-none font-mono text-2xs">{shortId(task.run_id)}</span>
 						</span>
 						<span className="flex-none text-fg-2">{queueTiming(task, now)}</span>

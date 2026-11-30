@@ -9,7 +9,7 @@ import { NodeName } from "#/components/node-name";
 import { Panel } from "#/components/page";
 import { type LineChain, RunLines, RunLineThumb } from "#/components/run-lines";
 import { nodeStatusView, runStatusView, StatusDot, StatusPill } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedText } from "#/components/untrusted-text";
 import { TriggeredAt } from "#/components/via-tag";
 import { FocusReadoutStrip } from "#/focus/FocusReadout";
 import { FocusSettingsLink } from "#/focus/FocusSettingsLink";
@@ -30,7 +30,7 @@ import {
 	TERM,
 } from "#/lib/copy";
 import { formatElapsed, shortId } from "#/lib/format";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { member, memberPlain } from "#/lib/member-fields";
 import { useElementWidth } from "#/lib/use-element-width";
 import { useNow } from "#/lib/use-now";
 import { CancelRunButton } from "#/monitor/CancelRunDialog";
@@ -90,7 +90,7 @@ export function RunBlock({
 							{status.label}
 						</StatusPill>
 						<h3 id={headingId} className="m-0 min-w-0 truncate text-base font-semibold">
-							<UntrustedText text={run.orchestration_name} />
+							<MemberText field="scenario.name" text={run.orchestration_name} />
 						</h3>
 						<Badge className="font-mono">v{run.orchestration_version}</Badge>
 						<span data-slot="run-id" className="font-mono text-xs text-fg-3">
@@ -339,7 +339,7 @@ export function CompactRunRow({
 			className="rounded-lg border border-border bg-surface"
 		>
 			<Truncate
-				label={untrustedPlain(run.orchestration_name)}
+				label={memberPlain("scenario.name", run.orchestration_name)}
 				render={
 					<button
 						ref={button}
@@ -354,9 +354,10 @@ export function CompactRunRow({
 					{status.label}
 				</StatusPill>
 				<span className="flex min-w-0 flex-1 items-baseline gap-2">
-					<Truncate untrusted className="font-semibold">
-						{run.orchestration_name}
-					</Truncate>
+					<Truncate
+						className="font-semibold"
+						parts={[member("scenario.name", run.orchestration_name)]}
+					/>
 					<span data-slot="run-id" className="flex-none font-mono text-xs text-fg-3">
 						{shortId(run.id)}
 					</span>

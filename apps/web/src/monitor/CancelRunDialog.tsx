@@ -14,11 +14,13 @@ import { useEffect, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { type RunNodeName, runNodeName } from "#/components/node-name";
 import { useShortcut } from "#/components/shortcuts";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts } from "#/components/untrusted-text";
 import { callApi } from "#/lib/api";
 import { ACTION } from "#/lib/copy";
 import { shortId } from "#/lib/format";
+import { nodeNameParts } from "#/lib/run-names";
 import { shortcutText } from "#/lib/shortcuts";
+import { fixed, joinParts, type TextPart } from "#/lib/untrusted-text";
 import { versionQuery } from "#/versions/queries";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,7 +37,12 @@ import { cancelImpact } from "./run-model";
 import { COLLAPSE_BUTTON, COLLAPSE_LABEL } from "./top-bar";
 
 /** 受影响的节点：「显示名称（节点 ID）」，同一个节点在几个子流程实例里只写一次。 */
-const names = (nodes: RunNodeName[]) => [...new Set(nodes.map(runNodeName))].join("、");
+/** 节点名的列表：同名的只写一次（按原文去重），每个节点的显示名称、节点 ID 各自是一段，用「、」连起来。 */
+const names = (nodes: RunNodeName[]): TextPart[] =>
+	joinParts(
+		[...new Map(nodes.map((n) => [runNodeName(n), n])).values()].map(nodeNameParts),
+		fixed`、`,
+	);
 
 /**
  * 取消运行的确认弹窗（原型 ovCancel，docs/SEMANTICS.md §3.4）：列出影响，点「取消运行」确认。
@@ -224,7 +231,7 @@ function Impact({
 	warn,
 }: {
 	title: string;
-	nodes: string;
+	nodes: TextPart[];
 	note?: string;
 	warn?: boolean;
 }) {
@@ -237,7 +244,7 @@ function Impact({
 				<div>{title}</div>
 				<div className="text-xs wrap-anywhere text-fg-3">
 					<span className="font-mono">
-						<UntrustedText text={nodes} />
+						<UntrustedParts parts={nodes} />
 					</span>
 					{note && <> · {note}</>}
 				</div>

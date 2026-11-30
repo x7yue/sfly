@@ -191,6 +191,8 @@ export interface UntrustedPart {
 	readonly untrusted: string;
 	/** JSON 里的一个字符串（{@link untrustedJsonString}）：显示时原样的部分按 JSON 转义。 */
 	readonly jsonString?: true;
+	/** 单行还是多行；不写是单行（最严）。成员写的字段由字段表定（`lib/member-fields` 的 `member`），不在调用处各写各的。 */
+	readonly mode?: UntrustedMode;
 }
 
 /**
@@ -210,7 +212,8 @@ export function fixed(strings: TemplateStringsArray, ...values: never[]): FixedP
 }
 
 /** 别人写的一段。 */
-export const untrusted = (text: string): UntrustedPart => ({ untrusted: text });
+export const untrusted = (text: string, mode?: UntrustedMode): UntrustedPart =>
+	mode === undefined ? { untrusted: text } : { untrusted: text, mode };
 
 /** 别人写的、JSON 里的一个字符串（键或值）：两边的引号用固定文案加，见 {@link UntrustedEscape}。 */
 export const untrustedJsonString = (text: string): UntrustedPart => ({
@@ -239,7 +242,7 @@ export const untrustedPartsPlain = (parts: readonly TextPart[]): string =>
 		.map((part) =>
 			isFixed(part)
 				? part.fixed
-				: untrustedPlain(part.untrusted, "line", { jsonString: part.jsonString }),
+				: untrustedPlain(part.untrusted, part.mode ?? "line", { jsonString: part.jsonString }),
 		)
 		.join("");
 

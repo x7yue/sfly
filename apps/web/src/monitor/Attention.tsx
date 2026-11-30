@@ -6,12 +6,13 @@ import {
 	type RunLogLine,
 	type RunView,
 } from "@sfly/schema";
-import { UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { AnomalyMark } from "#/focus/AnomalyNote";
-import { anomalyText, readingValue, sourceNodeName } from "#/focus/focus-format";
+import { anomalyText, readingValue } from "#/focus/focus-format";
 import { ERROR_LOCATION_LABEL, FOCUS, LOG_LEVEL_LABEL, MESSAGE } from "#/lib/copy";
 import { formatClock, formatClockMs, formatElapsed } from "#/lib/format";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { nodeNameParts } from "#/lib/run-names";
+import { type TextPart, untrusted, untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MAX_OTHER_FAILURES } from "./FailureArea";
@@ -28,8 +29,9 @@ function attentionLine(
 	item: RunFocusItem,
 	anomaly: FocusAnomaly,
 	generatedAt: string,
-): { why: string; label: string; target: OverviewTarget } {
-	const node = sourceNodeName(item);
+): { why: TextPart[]; label: TextPart[]; target: OverviewTarget } {
+	// 来源节点的名字是成员写的：显示名称、节点 ID 各自是一段，拼进原因和按钮的文字（#714）。
+	const node = nodeNameParts(item);
 	const ago = formatElapsed(Date.parse(generatedAt) - Date.parse(anomaly.at));
 	const at = { chainInstanceId: item.source.chain_instance_id, nodeId: item.node_id };
 	const attempts = {
@@ -47,7 +49,7 @@ function attentionLine(
 					anomaly.message,
 					anomaly.count ?? 1,
 				),
-				label: FOCUS.viewLogLine(level),
+				label: [untrusted(FOCUS.viewLogLine(level))],
 				target: { ...at, tab: "logs", at: anomaly.at },
 			};
 		}
@@ -116,7 +118,7 @@ export function Attention({
 							<div className="min-w-0 text-sm">
 								<p className="m-0">
 									<span className="font-semibold text-fg-1">
-										<UntrustedText text={item.title} />
+										<MemberText field="focus_item.title" text={item.title} />
 									</span>
 									{!item.unavailable && item.latest && (
 										<span className="ml-2 font-mono text-xs text-fg-3">
@@ -125,11 +127,11 @@ export function Attention({
 									)}
 								</p>
 								<p className="m-0 mt-0.5 wrap-anywhere text-fg-2">
-									<UntrustedText text={why} mode="text" />
+									<UntrustedParts parts={why} />
 								</p>
 							</div>
 							<Button size="sm" onClick={() => onOpen(target)}>
-								<UntrustedText text={label} />
+								<UntrustedParts parts={label} />
 							</Button>
 						</li>
 					);
@@ -238,7 +240,7 @@ export function OtherWarnings({
 								<span>{line.time === null ? "—" : formatClockMs(line.time)}</span>
 								<span className={LOG_LEVEL_STYLE[line.level]}>{LOG_LEVEL_LABEL[line.level]}</span>
 								<span className="max-w-80 truncate">
-									<UntrustedText text={logOrigin(run, line)} />
+									<UntrustedParts parts={logOrigin(run, line)} />
 								</span>
 								<span className="truncate">
 									<UntrustedText text={line.text} />

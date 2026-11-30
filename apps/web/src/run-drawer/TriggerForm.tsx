@@ -23,7 +23,7 @@ import { shortId } from "#/lib/format";
 import { useIdentity } from "#/lib/identity";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { PROJECT } from "#/lib/project";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { untrustedPartsPlain } from "#/lib/untrusted-text";
 import { writeRunView } from "#/monitor/live-run";
 import { unusablePresetNotice } from "#/presets/invalid-preset";
 import { declsForPreset, draftFromFormValues, presetParamText } from "#/presets/preset-form";
@@ -240,7 +240,7 @@ function ParamsForm({
 			<RunningNotice orchestrationId={orchestrationId} />
 			{rerunNotice && (
 				// 句子里拼着运行预设的名称（成员写的）：标题和读屏名称都是纯文字，写成看得见的样子。
-				<Banner tone="warn" title={untrustedPlain(rerunNotice)} announce className="mb-3" />
+				<Banner tone="warn" title={untrustedPartsPlain(rerunNotice)} announce className="mb-3" />
 			)}
 			{(decls.length > 0 || preflight.presets.length > 0) && (
 				<PresetSelect

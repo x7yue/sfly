@@ -1,5 +1,7 @@
 import type { ParamDeclView, PresetProblemView, PresetView } from "@sfly/schema";
 import { PRESET_INVALID_LABEL } from "#/lib/copy";
+import { member } from "#/lib/member-fields";
+import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
 import { draftFromPreset, type PresetDraft, presetParamText } from "./preset-form";
 import { usablePreset } from "./preset-selection";
 
@@ -27,12 +29,20 @@ export const problemsText = (problems: PresetProblemView[]) =>
 export function unusablePresetNotice(
 	presets: readonly PresetView[],
 	ran: { id: string; name: string } | null,
-): string | null {
+): TextPart[] | null {
 	if (!ran || usablePreset(presets, ran.id)) return null;
 	const preset = presets.find((p) => p.id === ran.id);
+	// 预设的名称是成员写的，失效的原因是控制面写的（里面有参数名）：各自是一段。
 	return preset
-		? `预设 ${preset.name} ${PRESET_INVALID_LABEL}：${problemsText(preset.problems)}`
-		: `预设 ${ran.name} 已删除`;
+		? [
+				fixed`预设 `,
+				member("preset.name", preset.name),
+				fixed` `,
+				untrusted(PRESET_INVALID_LABEL),
+				fixed`：`,
+				untrusted(problemsText(preset.problems)),
+			]
+		: [fixed`预设 `, member("preset.name", ran.name), fixed` 已删除`];
 }
 
 /** 编辑预设时还没修好的地方；新建、或者预设可用时是空的。 */

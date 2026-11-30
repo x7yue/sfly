@@ -2,8 +2,10 @@ import type { ParamDeclView } from "@sfly/schema";
 import { cn } from "cn";
 import { EyeIcon, EyeOffIcon, LockIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import { UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedParts } from "#/components/untrusted-text";
 import { TERM } from "#/lib/copy";
+import { MEMBER_FIELD, member } from "#/lib/member-fields";
+import { fixed, isPlainText, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -15,18 +17,24 @@ import { type FieldValue, hasSecretRef } from "./trigger-form";
 const REVEAL_MS = 5000;
 
 /** 只在下划线后断行，不在单词中间断开；用 <wbr>，它不进读屏名称与复制的文字。 */
+// 参数名是成员写的（字段表的 `param.name`）：有要写出来的字符时整个名字经 `MemberText`，在名字自己的边界上处理，
+// 不按下划线拆开（拆开的每一段会各自从头算位置）；普通的名字才在下划线后面允许换行。
 const breakableName = (name: string) =>
-	name.split("_").map((part, i, parts) => (
-		// biome-ignore lint/suspicious/noArrayIndexKey: 参数名按下划线切成的片段，位置就是身份
-		<span key={i}>
-			{part}
-			{i < parts.length - 1 && (
-				<>
-					_<wbr />
-				</>
-			)}
-		</span>
-	));
+	!isPlainText(name, MEMBER_FIELD["param.name"]) ? (
+		<MemberText field="param.name" text={name} />
+	) : (
+		name.split("_").map((part, i, parts) => (
+			// biome-ignore lint/suspicious/noArrayIndexKey: 参数名按下划线切成的片段，位置就是身份
+			<span key={i}>
+				{part}
+				{i < parts.length - 1 && (
+					<>
+						_<wbr />
+					</>
+				)}
+			</span>
+		))
+	);
 
 const defaultHelp = (param: ParamDeclView): string | null =>
 	param.secret
@@ -94,7 +102,8 @@ export function ParamField({
 	}, [revealed]);
 
 	const locked = lockedBy !== undefined;
-	const helpText = locked ? `由预设 ${lockedBy} 固定` : help;
+	// 固定它的预设的名称是成员写的：各自是一段。
+	const helpText = locked ? [fixed`由预设 `, member("preset.name", lockedBy), fixed` 固定`] : help;
 	const description = param.description ?? null;
 	const describedBy = [
 		error ? errorId : null,
@@ -199,7 +208,11 @@ export function ParamField({
 					<Button
 						variant="ghost"
 						size="icon"
-						aria-label={revealed ? `隐藏 ${param.name}` : `临时显示 ${param.name} 5 秒`}
+						aria-label={untrustedPartsPlain(
+							revealed
+								? [fixed`隐藏 `, member("param.name", param.name)]
+								: [fixed`临时显示 `, member("param.name", param.name), fixed` 5 秒`],
+						)}
 						title={revealed ? "隐藏" : "临时显示 5 秒"}
 						onClick={() => setRevealed((r) => !r)}
 					>
@@ -235,12 +248,12 @@ export function ParamField({
 				)}
 				{description && (
 					<p id={descriptionId} className="m-0 text-xs text-fg-3">
-						<UntrustedText text={description} />
+						<MemberText field="param.description" text={description} />
 					</p>
 				)}
 				{helpText && (
 					<p id={helpId} className="m-0 text-xs text-fg-3">
-						{locked ? <UntrustedText text={helpText} /> : helpText}
+						{typeof helpText === "string" ? helpText : <UntrustedParts parts={helpText} />}
 					</p>
 				)}
 			</div>

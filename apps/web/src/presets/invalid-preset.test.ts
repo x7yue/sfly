@@ -1,5 +1,6 @@
 import type { ParamDeclView, PresetView } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
+import { partsText, type TextPart } from "#/lib/untrusted-text";
 import {
 	keepGone,
 	problemsText,
@@ -9,6 +10,8 @@ import {
 	repairOf,
 	unusablePresetNotice,
 } from "./invalid-preset";
+
+const partsOrNull = (parts: TextPart[] | null) => parts && partsText(parts);
 
 const decls: ParamDeclView[] = [
 	{ name: "host", type: "string", required: true },
@@ -65,8 +68,8 @@ describe("再次运行时原来的预设用不了的提示", () => {
 	const usable: PresetView = { ...invalid, status: "ok", problems: [] };
 
 	it("预设已被删除：写预设已删除，名称是运行记下的", () => {
-		expect(unusablePresetNotice([], ran)).toBe("预设 压测 A（触发时） 已删除");
-		expect(unusablePresetNotice([{ ...usable, id: "p2", name: ran.name }], ran)).toBe(
+		expect(partsOrNull(unusablePresetNotice([], ran))).toBe("预设 压测 A（触发时） 已删除");
+		expect(partsOrNull(unusablePresetNotice([{ ...usable, id: "p2", name: ran.name }], ran))).toBe(
 			"预设 压测 A（触发时） 已删除",
 		);
 	});
@@ -76,12 +79,14 @@ describe("再次运行时原来的预设用不了的提示", () => {
 			...invalid,
 			problems: [{ param: "region", reason: "missing", message: "参数 region 已不存在" }],
 		};
-		expect(unusablePresetNotice([preset], ran)).toBe("预设 压测 A 已失效：参数 region 已不存在");
+		expect(partsOrNull(unusablePresetNotice([preset], ran))).toBe(
+			"预设 压测 A 已失效：参数 region 已不存在",
+		);
 	});
 
 	it("预设可用，或者原来没用预设：没有提示", () => {
-		expect(unusablePresetNotice([usable], ran)).toBeNull();
-		expect(unusablePresetNotice([usable], null)).toBeNull();
+		expect(partsOrNull(unusablePresetNotice([usable], ran))).toBeNull();
+		expect(partsOrNull(unusablePresetNotice([usable], null))).toBeNull();
 	});
 });
 

@@ -10,7 +10,8 @@ import {
 	type RunView,
 } from "@sfly/schema";
 import { nodeStatusView, type StatusKind } from "#/components/status";
-import { chainLabel } from "#/lib/copy";
+import { chainNameParts } from "#/lib/run-names";
+import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
 import { type NodeRef, nodeKey } from "./node-ref";
 import { orderedChains } from "./run-model";
 
@@ -28,8 +29,8 @@ export interface ChartGroup {
 	/** 运行视图里同一次尝试（开始、结束时间）。 */
 	runAttempt: AttemptView | undefined;
 	status: { kind: StatusKind; label: string };
-	/** 子流程实例的简短名称：`子流程 sub`，同一子流程有多个实例时加序号（`#2`）；主链为 null。 */
-	chainName: string | null;
+	/** 子流程实例的简短名称：`子流程 sub`，同一子流程有多个实例时加序号（`#2`）；主链为 null。子流程名称是成员写的一段。 */
+	chainName: TextPart[] | null;
 }
 
 /** 有数据的节点：目录摘要或这个节点已加载的序列查询里有点。 */
@@ -60,8 +61,10 @@ export function buildGroups(
 	const chainName = (chain: ChainRunView) => {
 		if (chain.depth === 0) return null;
 		const ids = instances.get(chain.chain_id) ?? [];
-		const name = chainLabel({ chain_id: chain.chain_id, subflow: true, name: chain.name });
-		return ids.length > 1 ? `${name} #${ids.indexOf(chain.id) + 1}` : name;
+		const name = chainNameParts({ chain_id: chain.chain_id, subflow: true, name: chain.name });
+		return ids.length > 1
+			? [...name, fixed` #`, untrusted(String(ids.indexOf(chain.id) + 1))]
+			: name;
 	};
 	for (const chain of chains) {
 		for (const node of chain.nodes) {

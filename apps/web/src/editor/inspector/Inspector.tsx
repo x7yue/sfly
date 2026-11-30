@@ -2,7 +2,6 @@ import {
 	dispatchTarget,
 	isAnnotationWarning,
 	type NodeTypeIo,
-	nameWithId,
 	nodeCardText,
 	nodeDefaultTitle,
 	nodeNameWithId,
@@ -32,13 +31,14 @@ import {
 	soleNode,
 } from "#/components/canvas/selection";
 import { StatusPill } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { FocusListPage } from "#/focus/FocusList";
 import { isSavedNodeType } from "#/focus/saved-node";
 import { useFocusItems } from "#/focus/use-focus-items";
 import { ACTION, ANNOTATION_FIELD_LABEL, INSPECTOR_PAGE } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { descriptionParagraphs } from "#/lib/node-description";
+import { nameWithIdParts } from "#/lib/run-names";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { MetricDeclarations, type NodeMetricsInfo } from "#/metrics/MetricDeclarations";
 import { Button } from "@/components/ui/button";
@@ -694,7 +694,13 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 									)}
 									{annotationId && (
 										<>
-											注释框 <UntrustedText text={nameWithId(annotationId, annotation?.title)} />
+											注释框{" "}
+											<UntrustedParts
+												parts={nameWithIdParts(
+													{ field: "annotation.id", text: annotationId },
+													{ field: "annotation.title", text: annotation?.title },
+												)}
+											/>
 										</>
 									)}{" "}
 									{annotationId ? (

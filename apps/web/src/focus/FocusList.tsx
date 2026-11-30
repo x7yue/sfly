@@ -9,11 +9,13 @@ import {
 import { cn } from "cn";
 import { ChevronDownIcon, ChevronUpIcon, GripVerticalIcon, XIcon } from "lucide-react";
 import { type DragEvent, useEffect, useRef, useState } from "react";
-import { NodeName, runNodeName } from "#/components/node-name";
+import { NodeName } from "#/components/node-name";
 import { UntrustedText } from "#/components/untrusted-text";
 import { ACTION, CHART_TYPE_LABEL, FOCUS, INSPECTOR_PAGE, TERM } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { memberPlain } from "#/lib/member-fields";
+import { nodeNameParts } from "#/lib/run-names";
+import { untrustedPartsPlain, untrustedPlain } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -97,7 +99,9 @@ export function FocusListPage({
 		setRemoved(null);
 		if (refocusOn !== undefined) refocus.current = refocusOn;
 		focus.replace(moveItem(items, from, to));
-		setAnnouncement(`${focusName(item)} 移到第 ${to + 1} 位，共 ${items.length} 项`);
+		setAnnouncement(
+			`${memberPlain("focus_item.title", focusName(item))} 移到第 ${to + 1} 位，共 ${items.length} 项`,
+		);
 	};
 
 	const rename = (index: number, typed: string) => {
@@ -116,7 +120,7 @@ export function FocusListPage({
 		setRemoved({ name: focusName(item), key: focusKey(item), before: items, after });
 		refocus.current = "undo";
 		focus.replace(after);
-		setAnnouncement(`已移除「${focusName(item)}」，可以撤销`);
+		setAnnouncement(`已移除「${memberPlain("focus_item.title", focusName(item))}」，可以撤销`);
 	};
 
 	const undo = () => {
@@ -201,7 +205,7 @@ export function FocusListPage({
 							const reason = invalidReason(item, focus.headVersion);
 							const line = dropLine(index);
 							// 只用在可访问名称里：名称是作者起的（或图表标题），先写出看不见的字符。
-							const name = untrustedPlain(focusName(item));
+							const name = memberPlain("focus_item.title", focusName(item));
 							const node = {
 								node_id: item.node_id,
 								display_name:
@@ -239,7 +243,7 @@ export function FocusListPage({
 									<div className="min-w-0 flex-1">
 										<NameField
 											item={item}
-											node={untrustedPlain(runNodeName(node))}
+											node={untrustedPartsPlain(nodeNameParts(node))}
 											focusId={`${key}/name`}
 											onRename={(typed) => rename(index, typed)}
 										/>

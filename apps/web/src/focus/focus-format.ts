@@ -4,7 +4,6 @@ import {
 	type RunFocus,
 	type RunFocusItem,
 } from "@sfly/schema";
-import { runNodeName } from "#/components/node-name";
 import {
 	FINAL_VALUE_LABEL,
 	FOCUS,
@@ -15,7 +14,14 @@ import {
 	TERM,
 } from "#/lib/copy";
 import { formatClock, formatElapsed } from "#/lib/format";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { nodeNameParts } from "#/lib/run-names";
+import {
+	fixed,
+	type TextPart,
+	untrusted,
+	untrustedPartsPlain,
+	untrustedPlain,
+} from "#/lib/untrusted-text";
 
 /**
  * 一次运行没有可显示的读数时写什么：没设关注项时，有执行中（含准备中）的节点是它们都没声明主指标，否则是没有执行中的
@@ -38,8 +44,8 @@ export const focusItemTitle = (
 ): string => (mode === "primary" ? `${TERM.primaryMetric} ${item.title}` : item.title);
 
 /** 来源节点：「显示名称（节点 ID）」，没有显示名称时只写节点 ID（docs/SEMANTICS.md §1.4）。 */
-export const sourceNodeName = (item: Pick<RunFocusItem, "node_id" | "display_name">): string =>
-	runNodeName(item);
+export const sourceNodeName = (item: Pick<RunFocusItem, "node_id" | "display_name">): TextPart[] =>
+	nodeNameParts(item);
 
 /**
  * 一项读数处于哪种状态：脚注、可访问名称和图表的空状态都由它决定写什么，别处不再自己判断「还没开始」「没有数据」。
@@ -141,10 +147,12 @@ export const staleText = (
 	generatedAt: string,
 ): string | null => (item.stale_since === null ? null : staleFor(item.stale_since, generatedAt));
 
-/** 读数的脚注：来源节点和 {@link readingWhen}；图表在节点包版本里不存在时没有值可说，只写来源节点。 */
-export function readingFoot(item: RunFocusItem, generatedAt: string, runEnded = false): string {
+/** 读数的脚注：来源节点（分段）和 {@link readingWhen}；图表在节点包版本里不存在时没有值可说，只写来源节点。 */
+export function readingFoot(item: RunFocusItem, generatedAt: string, runEnded = false): TextPart[] {
 	const node = sourceNodeName(item);
-	return item.unavailable ? node : `${node} · ${readingWhen(item, generatedAt, runEnded)}`;
+	return item.unavailable
+		? node
+		: [...node, fixed` · `, untrusted(readingWhen(item, generatedAt, runEnded))];
 }
 
 /**
@@ -162,7 +170,13 @@ export function readingValue(item: Pick<RunFocusItem, "latest" | "metrics" | "un
  */
 export function readingLabel(item: RunFocusItem, generatedAt: string, runEnded = false): string {
 	const status = focusSourceStatus(item.source.status, runEnded);
-	const origin = `来自 ${untrustedPlain(sourceNodeName(item))}（${status}）`;
+	const origin = untrustedPartsPlain([
+		fixed`来自 `,
+		...sourceNodeName(item),
+		fixed`（`,
+		untrusted(status),
+		fixed`）`,
+	]);
 	const reason = anomalyText(item, generatedAt);
 	const attention = reason === null ? "" : `，${FOCUS.attention}：${reason}`;
 	// 名称、图表名、序列名和单位是别人写的：可访问名称是纯文字，先写出看不见的字符。

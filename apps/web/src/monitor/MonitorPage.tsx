@@ -10,7 +10,7 @@ import { apiQuery } from "#/lib/api";
 import { DURATION_LABEL, MESSAGE, TERM } from "#/lib/copy";
 import { dialogOpen, isEditable } from "#/lib/focus";
 import { formatDuration, shortId } from "#/lib/format";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { memberPlain } from "#/lib/member-fields";
 import { useElementHeight } from "#/lib/use-element-height";
 import { useMediaQuery } from "#/lib/use-media-query";
 import { useNow } from "#/lib/use-now";
@@ -302,7 +302,7 @@ function FailureBanner({ run, onClose }: { run: RunView; onClose: () => void }) 
 			{failure && (
 				<span data-testid="run-failure" className="block min-w-0">
 					{/* 一行放不下时截断在末尾，悬停或聚焦看全文。 */}
-					<Truncate untrusted>{failureSummary(failure)}</Truncate>
+					<Truncate parts={failureSummary(failure)} />
 				</span>
 			)}
 		</Banner>
@@ -350,7 +350,10 @@ function useRunDocumentTitle(run: RunView, name: string | undefined) {
 		};
 	}, []);
 	// 场景名是成员写的：标签页标题是纯文字，写成看得见的样子（#714）。
-	const title = runDocumentTitle(run, untrustedPlain(name ?? shortId(run.id)));
+	const title = runDocumentTitle(
+		run,
+		name === undefined ? shortId(run.id) : memberPlain("scenario.name", name),
+	);
 	useEffect(() => {
 		document.title = title;
 	}, [title]);

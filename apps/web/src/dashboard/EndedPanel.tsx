@@ -6,10 +6,11 @@ import { useState } from "react";
 import { listChainLabel } from "#/components/chain-progress";
 import { NodeName } from "#/components/node-name";
 import { runStatusView, StatusPill } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { FocusReadoutStrip } from "#/focus/FocusReadout";
 import { ACTION, attemptLabel, DURATION_LABEL, PAGE } from "#/lib/copy";
 import { formatDateTime, formatDuration, shortId } from "#/lib/format";
+import { member } from "#/lib/member-fields";
 import { runViewQuery } from "#/monitor/live-run";
 import { runMonitorLink } from "#/monitor/run-link";
 import { RunDrawer } from "#/run-drawer/RunDrawer";
@@ -65,7 +66,6 @@ function EndedRow({ run, generatedAt }: { run: DashboardEndedRun; generatedAt: s
 		<div className="flex min-w-0 items-center gap-2">
 			<StatusPill kind={status.kind}>{status.label}</StatusPill>
 			<Truncate
-				untrusted
 				className="font-medium"
 				render={
 					<Link
@@ -73,9 +73,8 @@ function EndedRow({ run, generatedAt }: { run: DashboardEndedRun; generatedAt: s
 						className="text-fg-1 no-underline hover:underline"
 					/>
 				}
-			>
-				{run.orchestration_name}
-			</Truncate>
+				parts={[member("scenario.name", run.orchestration_name)]}
+			/>
 			<span data-slot="run-id" className="flex-none font-mono text-xs text-fg-3">
 				{shortId(run.id)}
 			</span>
@@ -151,7 +150,7 @@ function FailureWhere({ failure }: { failure: DashboardRunFailure }) {
 				node={{ node_id: failure.node_id, display_name: failure.display_name }}
 				className="text-fg-2"
 			/>{" "}
-			· <UntrustedText text={listChainLabel(failure)} /> · {attemptLabel(failure.attempt)}
+			· <UntrustedParts parts={listChainLabel(failure)} /> · {attemptLabel(failure.attempt)}
 		</span>
 	);
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { untrusted } from "#/lib/untrusted-text";
 import {
 	foldLabel,
 	foldStations,
@@ -125,7 +126,7 @@ const line = (
 	parent: { chain: string; node: string } | null = null,
 ): LineChain => ({
 	id,
-	label: id,
+	label: [untrusted(id)],
 	parent_chain_instance_id: parent?.chain ?? null,
 	async_node_id: parent?.node ?? null,
 	nodes,

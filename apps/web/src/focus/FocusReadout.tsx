@@ -4,7 +4,7 @@ import type { RunFocusItem } from "@sfly/schema";
 import { cn } from "cn";
 import type { ReactElement, ReactNode } from "react";
 import { nodeStatusView, StatusDot } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { FOCUS, TERM } from "#/lib/copy";
 import { AnomalyNote } from "./AnomalyNote";
 import { FocusValue } from "./FocusValue";
@@ -50,7 +50,7 @@ export function FocusReadout({
 						<span className="flex items-start gap-1.5 text-xs text-fg-2">
 							<StatusDot kind={nodeStatusView(item.source.status).kind} className="mt-1.25" />
 							<span className="line-clamp-2 wrap-anywhere">
-								<UntrustedText text={item.title} />
+								<MemberText field="focus_item.title" text={item.title} />
 							</span>
 						</span>
 						{item.unavailable ? (
@@ -64,7 +64,7 @@ export function FocusReadout({
 							<AnomalyNote item={item} generatedAt={generatedAt} />
 						) : (
 							<span className="font-mono text-xs wrap-anywhere text-fg-3">
-								<UntrustedText text={readingFoot(item, generatedAt, runEnded)} />
+								<UntrustedParts parts={readingFoot(item, generatedAt, runEnded)} />
 							</span>
 						)}
 					</>

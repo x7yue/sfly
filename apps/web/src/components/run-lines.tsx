@@ -6,11 +6,11 @@ import {
 	chainProgressText,
 	chainSkippedText,
 } from "#/components/chain-progress";
-import { runNodeName } from "#/components/node-name";
 import { nodeStatusView, StatusDot } from "#/components/status";
 import { FOLDED_LABEL, LIST_LABEL, moreLabel } from "#/lib/copy";
 import { nodeStatusDisplay } from "#/lib/node-status";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { nodeNameParts } from "#/lib/run-names";
+import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Truncate } from "@/components/ui/truncate";
 
 /**
@@ -28,8 +28,8 @@ export interface LineNode {
 export interface LineChain {
 	/** 链实例 ID。 */
 	id: string;
-	/** 链的名称：「主链」或「子流程 <名称>」。 */
-	label: string;
+	/** 链的名称：「主链」或「子流程 <名称>」（分段，子流程名称是成员写的一段）。 */
+	label: TextPart[];
 	/** 子流程实例的短 ID，写在名称后面（运行监控的概览）；不给时不写。 */
 	instance?: string | undefined;
 	parent_chain_instance_id: string | null;
@@ -228,7 +228,7 @@ export function RunLines({
 						"--line-cell": LINE_CELL,
 						...(labelWidth ? { "--line-label": labelWidth } : {}),
 						// 链名那一列的宽度（给了 `labelWidth` 就是它，没给时按链名估一个，只用来算这一块要多宽才算放得下）。
-						"--line-label-est": labelColumnWidth(chains.map((c) => c.label)),
+						"--line-label-est": labelColumnWidth(chains.map((c) => untrustedPartsPlain(c.label))),
 						"--line-room": `calc(var(--line-columns) * var(--line-cell) + var(--line-label, var(--line-label-est)) - ${LABEL_ESTIMATE_MARGIN} + ${COUNT_COLUMN})`,
 					} as CSSProperties
 				}
@@ -249,7 +249,7 @@ export function RunLines({
 					<li key={row.chain.id} className="col-span-full grid grid-cols-subgrid">
 						{/* 第一列取链名的全宽（最宽 10rem）：站名那几列分余量时不和它抢。 */}
 						<span className="flex min-w-0 max-w-40 pr-3 text-xs text-fg-3">
-							<Truncate untrusted>{row.chain.label}</Truncate>
+							<Truncate parts={row.chain.label} />
 							{row.chain.instance && (
 								<span data-chain-id className="ml-1.5 flex-none font-mono">
 									{row.chain.instance}
@@ -319,7 +319,11 @@ function StationCell({
 				title={
 					station.kind === "fold"
 						? foldLabel(station)
-						: `${untrustedPlain(runNodeName(station.node))} · ${nodeStatusView(station.node.status).label}`
+						: untrustedPartsPlain([
+								...nodeNameParts(station.node),
+								fixed` · `,
+								untrusted(nodeStatusView(station.node.status).label),
+							])
 				}
 				className="relative flex h-5 items-center"
 			>
@@ -358,9 +362,11 @@ function StationCell({
 								: "font-mono text-fg-2",
 				)}
 			>
-				<Truncate untrusted>
-					{node ? runNodeName(node) : station.kind === "fold" ? foldLabel(station) : ""}
-				</Truncate>
+				{node ? (
+					<Truncate parts={nodeNameParts(node)} />
+				) : (
+					<Truncate>{station.kind === "fold" ? foldLabel(station) : ""}</Truncate>
+				)}
 				{status && <span className="sr-only">（{status.label}）</span>}
 			</span>
 			{/* 垫片（最后一列没有）：放得下时（容器宽度够 `--line-room`）把这一列撑到 `--line-cell`，放不下时宽度为 0，列按站名的宽度分整行。
@@ -381,7 +387,7 @@ function StationCell({
  */
 export function RunLineThumb({ chain }: { chain: LineChain }) {
 	const stations = foldStations(chain.nodes);
-	const text = untrustedPlain(chainProgressName(chain.label, chain.nodes));
+	const text = untrustedPartsPlain(chainProgressName(chain.label, chain.nodes));
 	return (
 		<span
 			role="img"

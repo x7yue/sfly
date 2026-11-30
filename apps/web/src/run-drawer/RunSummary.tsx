@@ -9,13 +9,12 @@ import { cn } from "cn";
 import { useMemo } from "react";
 import { ChainBar, ChainProgressCount } from "#/components/chain-progress";
 import { ErrorState } from "#/components/feedback/states";
-import { NodeName, runNodeName } from "#/components/node-name";
+import { NodeName } from "#/components/node-name";
 import { nodeStatusView, runNotificationView, STATUS, StatusPill } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { ViaTag } from "#/components/via-tag";
 import {
 	ACTIVE_LABEL,
-	chainLabel as chainName,
 	LIST_LABEL,
 	LOG_LEVEL_LABEL,
 	MESSAGE,
@@ -33,15 +32,16 @@ import {
 	spansOtherDay,
 	TIME_NOT_RECORDED,
 } from "#/lib/format";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { chainNameParts, nodeNameParts } from "#/lib/run-names";
+import { fixed, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
 import { NodePrimaryMetric } from "#/metrics/PrimaryMetric";
 import { catalogEntry } from "#/metrics/use-primary-metric";
 import { useLiveRun } from "#/monitor/live-run";
 import { logLineTime, useLogTimeKind } from "#/monitor/log-time-kind";
 import {
-	chainLabel,
 	chainLabelParts,
+	chainParts,
 	findNode,
 	focusNode,
 	orderedChains,
@@ -191,8 +191,8 @@ function ChainRow({ chain }: { chain: ChainRunView }) {
 	const label = chainLabelParts(chain);
 	return (
 		<li className="flex items-center gap-2.5 text-xs">
-			<span className="w-36 truncate text-fg-2" title={untrustedPlain(chainLabel(chain))}>
-				<UntrustedText text={label.name} />
+			<span className="w-36 truncate text-fg-2" title={untrustedPartsPlain(chainParts(chain))}>
+				<UntrustedParts parts={label.name} />
 				{label.id && (
 					<>
 						{" · "}
@@ -201,7 +201,11 @@ function ChainRow({ chain }: { chain: ChainRunView }) {
 				)}
 			</span>
 			<ChainBar
-				label={chainName({ chain_id: chain.chain_id, subflow: chain.depth > 0, name: chain.name })}
+				label={chainNameParts({
+					chain_id: chain.chain_id,
+					subflow: chain.depth > 0,
+					name: chain.name,
+				})}
 				nodes={chain.nodes}
 			/>
 			<ChainProgressCount nodes={chain.nodes} className="ml-auto" />
@@ -238,7 +242,7 @@ function ActiveNode({
 				<NodeName node={node} />
 				{chain.depth > 0 && (
 					<span className="truncate text-xs text-fg-3">
-						<UntrustedText text={chainLabel(chain)} />
+						<UntrustedParts parts={chainParts(chain)} />
 					</span>
 				)}
 				<span className="ml-auto font-mono text-2xs text-fg-3">
@@ -263,7 +267,11 @@ function ActiveNode({
 					{ratio !== null && (
 						<div
 							role="progressbar"
-							aria-label={`${untrustedPlain(runNodeName(node))} ${PROGRESS_LABEL}`}
+							aria-label={untrustedPartsPlain([
+								...nodeNameParts(node),
+								fixed` `,
+								untrusted(PROGRESS_LABEL),
+							])}
 							aria-valuemin={0}
 							aria-valuemax={progress.total ?? undefined}
 							aria-valuenow={progress.current}

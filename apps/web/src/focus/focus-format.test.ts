@@ -7,6 +7,7 @@ import {
 } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import { formatClock } from "#/lib/format";
+import { partsText } from "#/lib/untrusted-text";
 import { chartLines } from "#/monitor/charts";
 import { anomalyText, readingFoot, readingLabel, readingState } from "./focus-format";
 
@@ -44,13 +45,13 @@ function item(patch: Partial<RunFocusItem> = {}): RunFocusItem {
 
 describe("读数的文字", () => {
 	it("脚注：节点 · 多久前；成功、已停止或已取消后是最终值", () => {
-		expect(readingFoot(item(), NOW)).toBe("load · 2s 前");
-		expect(readingFoot(item({ final: true }), NOW)).toBe("load · 最终值");
+		expect(partsText(readingFoot(item(), NOW))).toBe("load · 2s 前");
+		expect(partsText(readingFoot(item({ final: true }), NOW))).toBe("load · 最终值");
 	});
 
 	it("来源节点有显示名称时写成「显示名称（节点 ID）」，脚注和可访问名称都一样", () => {
 		const named = item({ display_name: "压测" });
-		expect(readingFoot(named, NOW)).toBe("压测（load） · 2s 前");
+		expect(partsText(readingFoot(named, NOW))).toBe("压测（load） · 2s 前");
 		expect(readingLabel(named, NOW)).toBe("母单量 1.3M 单，来自 压测（load）（执行中），2s 前");
 	});
 
@@ -183,7 +184,7 @@ describe("读数的状态：脚注、可访问名称和图表的空状态都由�
 		],
 	])("%s：写这个状态没有执行的原因，不写「最终值」", (_name, reading, text) => {
 		expect(readingState(reading, NOW)).toEqual({ kind: "empty", text });
-		expect(readingFoot(reading, NOW)).toBe(`load · ${text}`);
+		expect(partsText(readingFoot(reading, NOW))).toBe(`load · ${text}`);
 		expect(readingLabel(reading, NOW)).toMatch(new RegExp(`，${text}$`));
 		expect(readingLabel(reading, NOW)).not.toContain("最终值");
 	});
@@ -191,12 +192,14 @@ describe("读数的状态：脚注、可访问名称和图表的空状态都由�
 	it("运行已经结束、节点一直待执行（没轮到它，或子流程没有触发）：写「这次运行没有执行」「未执行」，不再说还会执行", () => {
 		const reading = empty("pending");
 		expect(readingState(reading, NOW, true)).toEqual({ kind: "empty", text: "这次运行没有执行" });
-		expect(readingFoot(reading, NOW, true)).toBe("load · 这次运行没有执行");
+		expect(partsText(readingFoot(reading, NOW, true))).toBe("load · 这次运行没有执行");
 		expect(readingLabel(reading, NOW, true)).toBe(
 			"母单量 — 单，来自 load（未执行），这次运行没有执行",
 		);
 		// 没开始就被取消的节点原因本来就是结束的说法，运行结束后不变。
-		expect(readingFoot(empty("cancelled"), NOW, true)).toBe("load · 在开始前被取消，没有执行");
+		expect(partsText(readingFoot(empty("cancelled"), NOW, true))).toBe(
+			"load · 在开始前被取消，没有执行",
+		);
 	});
 
 	it.each([
@@ -210,7 +213,7 @@ describe("读数的状态：脚注、可访问名称和图表的空状态都由�
 			final,
 		);
 		expect(readingState(reading, NOW)).toEqual({ kind: "empty", text });
-		expect(readingFoot(reading, NOW)).toBe(`load · ${text}`);
+		expect(partsText(readingFoot(reading, NOW))).toBe(`load · ${text}`);
 		expect(readingLabel(reading, NOW)).toMatch(new RegExp(`，${text}$`));
 	});
 
@@ -227,7 +230,7 @@ describe("读数的状态：脚注、可访问名称和图表的空状态都由�
 			final: true,
 			source: { ...item().source, status: "success", ended_at: at(1) },
 		});
-		expect(readingFoot(missing, NOW)).toBe("load");
+		expect(partsText(readingFoot(missing, NOW))).toBe("load");
 		expect(readingLabel(missing, NOW)).toBe(
 			"母单量，这个版本的节点没有图表 母单量，来自 load（成功）",
 		);

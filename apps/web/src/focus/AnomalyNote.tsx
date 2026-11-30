@@ -1,7 +1,8 @@
 import type { RunFocusItem } from "@sfly/schema";
 import { cn } from "cn";
 import { StatusDot } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts } from "#/components/untrusted-text";
+import type { TextPart } from "#/lib/untrusted-text";
 import { anomalyText } from "./focus-format";
 
 /**
@@ -19,12 +20,12 @@ export function AnomalyMark({ className }: { className?: string }) {
 export function AnomalyNote({
 	item,
 	generatedAt,
-	suffix = "",
+	suffix = [],
 	className,
 }: {
 	item: Pick<RunFocusItem, "anomaly" | "source">;
 	generatedAt: string;
-	suffix?: string;
+	suffix?: TextPart[];
 	className?: string;
 }) {
 	const text = anomalyText(item, generatedAt);
@@ -37,7 +38,7 @@ export function AnomalyNote({
 			<AnomalyMark className="mt-1.25" />
 			<span className="min-w-0 wrap-anywhere">
 				{text}
-				{suffix && <UntrustedText text={suffix} />}
+				<UntrustedParts parts={suffix} />
 			</span>
 		</span>
 	);

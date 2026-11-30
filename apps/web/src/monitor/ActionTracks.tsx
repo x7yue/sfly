@@ -5,7 +5,13 @@ import { STATUS } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
 import { NODE_ACTIONS, TERM } from "#/lib/copy";
 import { formatClock, formatClockMs, formatDuration, formatInteger } from "#/lib/format";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import {
+	fixed,
+	type TextPart,
+	untrusted,
+	untrustedPartsPlain,
+	untrustedPlain,
+} from "#/lib/untrusted-text";
 import {
 	type BandRun,
 	layoutTracks,
@@ -66,14 +72,15 @@ export function ActionTracks({
 	view: TrackView;
 	node: NodeRef;
 	/** 节点的名字（读屏名称里用）。 */
-	name: string;
+	/** 节点：「显示名称（节点 ID）」（分段，成员写的各自一段）。 */
+	name: TextPart[];
 	indent: number;
 }) {
 	const layout = useMemo(() => layoutTracks(prepared, view), [prepared, view]);
 	return (
 		<div
 			role="img"
-			aria-label={untrustedPlain(tracksLabel(name, prepared.overview))}
+			aria-label={untrustedPartsPlain(tracksLabel(name, prepared.overview))}
 			data-action-tracks={node.nodeId}
 		>
 			{TRACK_IDS.map((id) => (
@@ -203,7 +210,7 @@ const quoted = (names: readonly string[], most: number) =>
  * 轨道的可访问名称：「verify 的动作轨道：正在做「保持 4 小时」；「下单」从 08:00:10 起只计数；6 个失败的动作；
  * 少见的动作「风控检查」；1 个标记。逐个查看见下方动作表」。和看的范围无关。
  */
-export function tracksLabel(name: string, o: TrackOverview): string {
+export function tracksLabel(name: TextPart[], o: TrackOverview): TextPart[] {
 	const parts: string[] = [];
 	if (o.running.length > 0) parts.push(`${NODE_ACTIONS.doing}${quoted(o.running, 3)}`);
 	for (const c of o.countOnly.slice(0, 3)) {
@@ -216,7 +223,8 @@ export function tracksLabel(name: string, o: TrackOverview): string {
 	if (o.marks > 0) parts.push(`${formatInteger(o.marks)} 个${TERM.mark}`);
 	const body =
 		parts.length > 0 ? parts.join("；") : `共 ${formatInteger(o.actions)} 个${TERM.action}`;
-	return `${name} 的${TERM.action}轨道：${body}。${SEE_TABLE}`;
+	// 动作名（节点写的）上面已经各自写成纯文字；节点名是成员写的，各自一段。
+	return [...name, fixed` 的动作轨道：`, untrusted(body), fixed`。`, untrusted(SEE_TABLE)];
 }
 
 /** 时间线图例里动作轨道的几项（有动作的节点时才出现）。 */

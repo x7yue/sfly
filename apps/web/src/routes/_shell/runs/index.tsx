@@ -8,9 +8,9 @@ import { useListNavigation } from "#/components/list-navigation";
 import { Page, PageHeader, Panel, SectionHeading } from "#/components/page";
 import { apiQuery } from "#/lib/api";
 import { ACTIVE_LABEL, MESSAGE, PAGE, RUN_STATUS_LABEL, TERM } from "#/lib/copy";
+import { memberPlain } from "#/lib/member-fields";
 import { LIVE_POLL_MS } from "#/lib/polling";
 import { PROJECT } from "#/lib/project";
-import { untrustedPlain } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
 import { useSearchInput } from "#/lib/use-search-input";
 import { RunCard } from "#/run-records/RunCard";
@@ -169,14 +169,14 @@ function Toolbar({ counts }: { counts?: Record<(typeof STATUSES)[number], number
 				<option value="">全部场景</option>
 				{scenarios.data?.orchestrations.map((o) => (
 					<option key={o.id} value={o.id}>
-						{untrustedPlain(o.name)}
+						{memberPlain("scenario.name", o.name)}
 					</option>
 				))}
 				{!!archived.data?.orchestrations.length && (
 					<optgroup label={MESSAGE.archived}>
 						{archived.data.orchestrations.map((o) => (
 							<option key={o.id} value={o.id}>
-								{untrustedPlain(o.name)}（{MESSAGE.archived}）
+								{memberPlain("scenario.name", o.name)}（{MESSAGE.archived}）
 							</option>
 						))}
 					</optgroup>

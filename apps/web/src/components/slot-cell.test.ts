@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { partsText } from "#/lib/untrusted-text";
 import { idleSlotCount, slotLabel, taskChainLabel } from "./slot-cell";
 
 describe("槽位格", () => {
@@ -9,9 +10,9 @@ describe("槽位格", () => {
 	});
 
 	it("所在的链：主链写「主链」，子流程写「子流程 <名称>」，名称为空的子流程写「未命名子流程」", () => {
-		expect(taskChainLabel({ chain_name: null })).toBe("主链");
-		expect(taskChainLabel({ chain_name: "巡检子流程" })).toBe("子流程 巡检子流程");
-		expect(taskChainLabel({ chain_name: "" })).toBe("子流程 未命名子流程");
+		expect(partsText(taskChainLabel({ chain_name: null }))).toBe("主链");
+		expect(partsText(taskChainLabel({ chain_name: "巡检子流程" }))).toBe("子流程 巡检子流程");
+		expect(partsText(taskChainLabel({ chain_name: "" }))).toBe("子流程 未命名子流程");
 	});
 
 	it("可访问名称：节点（有显示名称时带节点 ID）、场景，以及调用方补充的说明", () => {
