@@ -245,8 +245,8 @@ test("版本历史的页头和对比、保存冲突的弹窗：差异行的改�
 }) => {
 	const OLD_DISPLAY = memberField("node.display_name", "旧显示名称", "旧显示名");
 	const OLD_NOTE = memberField("node.note", "旧节点备注", "旧节点备注");
-	const OLD_PARAM = memberField("param.description", "旧参数说明", "旧参数说明");
-	const PARAM = memberField("param.description", "参数说明", "参数说明");
+	const OLD_PARAM = memberField("param.description", "旧参数说明", "旧参数说明", { oneLine: true });
+	const PARAM = memberField("param.description", "参数说明", "参数说明", { oneLine: true });
 	const OLD_TITLE = memberField("annotation.title", "旧注释框标题", "旧框标题");
 	const LATEST_TITLE = memberField("annotation.title", "最新注释框标题", "最新框标题");
 	// 第 2 版新增的字符串参数的默认值：写成 JSON（带引号），开头的零宽连接符在值自己的边界上判断。

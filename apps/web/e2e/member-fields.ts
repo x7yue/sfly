@@ -27,11 +27,19 @@ const ZWSP = String.fromCodePoint(0x200b);
 /**
  * 成员写的一个字段的值，`label` 是这个值独有的字，一个字段的断言不会被另一个字段的显示满足。开头都是零宽连接符（看位置的），
  * 都有零宽空格（无条件拒绝的）。单行的名字中间有制表符（排版的，单行里要写出来）；多行的正文中间有换行和制表符（照常显示）。
+ * `oneLine`：值要经只收一行的接口写进去（参数的说明保存版本时只能写一行），多行的字段也给一行的值。
  */
-export function memberField(field: MemberField, name: string, label: string): Field {
+export function memberField(
+	field: MemberField,
+	name: string,
+	label: string,
+	options: { oneLine?: boolean } = {},
+): Field {
 	const mode = MEMBER_FIELD[field];
 	const value =
-		mode === "line" ? `${ZWJ}${label}\t甲${ZWSP}乙` : `${ZWJ}${label}\n第二行\t甲${ZWSP}乙`;
+		mode === "line" || options.oneLine
+			? `${ZWJ}${label}\t甲${ZWSP}乙`
+			: `${ZWJ}${label}\n第二行\t甲${ZWSP}乙`;
 	return { name, field, value, mode };
 }
 
