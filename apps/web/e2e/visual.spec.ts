@@ -69,6 +69,7 @@ import {
 	unixAt,
 } from "./monitor-scenario";
 import { attention, attentionRun, openOverview, overviewRun, readouts } from "./overview-support";
+import { decide, setupPendingOperations, submitSave } from "./pending-operations-support";
 import { driveToRetry, FIRST, namedScenario } from "./run-display-name-scenario";
 import { PARAM_SCENARIO } from "./run-drawer-scenario";
 import { advance, seedRunRecords } from "./run-records";
@@ -2659,6 +2660,34 @@ test("会话页：窄窗口里成果收到时间线和输入框下面", async ({
 	await expect(side.getByTestId("run-card-status")).toHaveText(["运行中", "失败", "成功"]);
 	await expect(page).toHaveScreenshot("session-results-narrow.png", {
 		mask: resultsMasks(page),
+	});
+});
+
+test("会话页：待批准的操作（右栏最上面的卡片：待批准的带批准和拒绝，执行成功、已拒绝的写谁处理的；时间线上每次变化一行）", async ({
+	page,
+	controlPlane,
+	clock,
+}) => {
+	const { scenario, session, token } = await setupPendingOperations(controlPlane);
+	// 每条之间推进手动时钟：清单按新建的时间排，同一时刻建的几条先后不定，截图里的顺序就不定。
+	const approved = await submitSave(controlPlane, token, scenario, "agent-b");
+	await decide(controlPlane, session, approved.id, "approve");
+	clock.advance(60_000);
+	const rejected = await submitSave(controlPlane, token, scenario, "agent-c");
+	await decide(controlPlane, session, rejected.id, "reject");
+	clock.advance(60_000);
+	await submitSave(controlPlane, token, scenario, "agent-d");
+	await page.goto(`/sessions/${session}`);
+	const cards = page.getByTestId("pending-operation");
+	await expect(cards.getByTestId("pending-operation-status")).toHaveText([
+		"待批准",
+		"已拒绝",
+		"已批准，执行成功",
+	]);
+	await expect(page.getByTestId("record-operation")).toHaveCount(5);
+	// 路径里的场景 ID 每次不同：遮住（只写前 8 位，长度固定）。
+	await expect(page).toHaveScreenshot("session-pending-operations.png", {
+		mask: [page.locator('[data-slot="operation-target"]')],
 	});
 });
 

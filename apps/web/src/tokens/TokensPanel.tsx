@@ -171,7 +171,8 @@ function TokenRow({
 	return (
 		<TableRow data-token={token.name} data-state={state}>
 			<TableCell width="grow" className={cn(NAME_COLUMN, "font-semibold", !live && "text-fg-3")}>
-				<Truncate>{token.name}</Truncate>
+				{/* 项目令牌按项目列出，别的管理员也看得到：名称经字段表。 */}
+				<Truncate untrusted>{token.name}</Truncate>
 			</TableCell>
 			<TableCell width="fit" data-slot="token-prefix" className="font-mono text-xs text-fg-2">
 				{token.prefix}…

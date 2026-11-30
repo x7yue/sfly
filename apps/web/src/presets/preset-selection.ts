@@ -1,4 +1,5 @@
 import type { ParamDeclView, PresetView, RunView } from "@sfly/schema";
+import { own } from "#/lib/own";
 import { defaultFieldValue, type FormValues } from "#/run-drawer/trigger-form";
 
 /**
@@ -51,7 +52,7 @@ export function switchPreset(
 			p.name,
 			from.has(p.name) || to.has(p.name)
 				? defaultFieldValue(p)
-				: (values[p.name] ?? defaultFieldValue(p)),
+				: (own(values, p.name) ?? defaultFieldValue(p)),
 		]),
 	);
 }

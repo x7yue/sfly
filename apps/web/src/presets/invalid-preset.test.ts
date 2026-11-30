@@ -1,14 +1,37 @@
 import type { ParamDeclView, PresetView } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
+import { partsText, type TextPart } from "#/lib/untrusted-text";
 import {
 	keepGone,
 	problemsText,
+	type Repair,
+	repairErrors as realRepairErrors,
+	repairOf as realRepairOf,
 	refilled,
 	repairDraft,
-	repairErrors,
-	repairOf,
 	unusablePresetNotice,
 } from "./invalid-preset";
+
+/** 修复的提示是分段的（#714）：这里的用例核对措辞，拼成原文比较。 */
+const textValues = (record: Record<string, TextPart[]>) =>
+	Object.fromEntries(Object.entries(record).map(([k, v]) => [k, partsText(v)]));
+const repairOf = (...args: Parameters<typeof realRepairOf>) => {
+	const repair = realRepairOf(...args);
+	return {
+		...repair,
+		plainGone: repair.gone.map((g) => ({ name: g.name, text: partsText(g.text) })),
+		plainRefill: textValues(repair.refill),
+	};
+};
+const repairErrors = (...args: Parameters<typeof realRepairErrors>) => {
+	const errors = realRepairErrors(...args);
+	return {
+		gone: errors.gone && partsText(errors.gone),
+		values: textValues(errors.values),
+	};
+};
+
+const partsOrNull = (parts: TextPart[] | null) => parts && partsText(parts);
 
 const decls: ParamDeclView[] = [
 	{ name: "host", type: "string", required: true },
@@ -65,8 +88,8 @@ describe("再次运行时原来的预设用不了的提示", () => {
 	const usable: PresetView = { ...invalid, status: "ok", problems: [] };
 
 	it("预设已被删除：写预设已删除，名称是运行记下的", () => {
-		expect(unusablePresetNotice([], ran)).toBe("预设 压测 A（触发时） 已删除");
-		expect(unusablePresetNotice([{ ...usable, id: "p2", name: ran.name }], ran)).toBe(
+		expect(partsOrNull(unusablePresetNotice([], ran))).toBe("预设 压测 A（触发时） 已删除");
+		expect(partsOrNull(unusablePresetNotice([{ ...usable, id: "p2", name: ran.name }], ran))).toBe(
 			"预设 压测 A（触发时） 已删除",
 		);
 	});
@@ -76,31 +99,33 @@ describe("再次运行时原来的预设用不了的提示", () => {
 			...invalid,
 			problems: [{ param: "region", reason: "missing", message: "参数 region 已不存在" }],
 		};
-		expect(unusablePresetNotice([preset], ran)).toBe("预设 压测 A 已失效：参数 region 已不存在");
+		expect(partsOrNull(unusablePresetNotice([preset], ran))).toBe(
+			"预设 压测 A 已失效：参数 region 已不存在",
+		);
 	});
 
 	it("预设可用，或者原来没用预设：没有提示", () => {
-		expect(unusablePresetNotice([usable], ran)).toBeNull();
-		expect(unusablePresetNotice([usable], null)).toBeNull();
+		expect(partsOrNull(unusablePresetNotice([usable], ran))).toBeNull();
+		expect(partsOrNull(unusablePresetNotice([usable], null))).toBeNull();
 	});
 });
 
 describe("修复失效的运行预设", () => {
 	it("已不存在的参数单独列出（名称和保存的内容），值不符合类型的参数要求重新填写", () => {
 		const repair = repairOf(invalid, decls);
-		expect(repair.gone).toEqual([
+		expect(repair.plainGone).toEqual([
 			{ name: "region", text: "******" },
 			{ name: "zone", text: "******" },
 		]);
 		expect(repair.kept).toEqual(["region", "zone"]);
 		expect(Object.keys(repair.refill)).toEqual(["steps", "dry_run"]);
-		expect(repair.refill.steps).toContain("五十");
-		expect(repair.refill.steps).toContain("（number）");
+		expect(repair.plainRefill.steps).toContain("五十");
+		expect(repair.plainRefill.steps).toContain("（number）");
 	});
 
 	it("可用的预设没有要修的地方", () => {
 		const ok: PresetView = { ...invalid, status: "ok", problems: [] };
-		expect(repairOf(ok, decls)).toEqual({ gone: [], kept: [], refill: {} });
+		expect(realRepairOf(ok, decls)).toEqual({ gone: [], kept: [], refill: {} });
 	});
 
 	it("表单里：已不存在的参数不进表单，值不符合类型的参数留空要求重新填写，其余照常带着保存的值", () => {
@@ -109,7 +134,7 @@ describe("修复失效的运行预设", () => {
 	});
 
 	it("保存前要取消勾选已不存在的参数；取消勾选以后可以再勾回来", () => {
-		let repair = repairOf(invalid, decls);
+		let repair: Repair = realRepairOf(invalid, decls);
 		const draft = repairDraft(invalid, decls);
 		expect(repairErrors(repair, draft).gone).toContain("region");
 		repair = keepGone(repair, "region", false);
@@ -121,7 +146,7 @@ describe("修复失效的运行预设", () => {
 	});
 
 	it("重新填写以后不再提示；取消勾选的参数不再提示", () => {
-		let repair = repairOf(invalid, decls);
+		let repair: Repair = realRepairOf(invalid, decls);
 		const draft = repairDraft(invalid, decls);
 		expect(Object.keys(repairErrors(repair, draft).values)).toEqual(["steps", "dry_run"]);
 
@@ -149,8 +174,8 @@ describe("参数现在是 secret、预设里存的是普通值（secret_value）
 	};
 
 	it("这一行要求改填密钥名，提示用控制面写好的原因；填了密钥名以后不再提示", () => {
-		let repair = repairOf(stale, secretDecls);
-		expect(repair.refill).toEqual({ token: message });
+		let repair: Repair = realRepairOf(stale, secretDecls);
+		expect(textValues(repair.refill)).toEqual({ token: message });
 		expect(repair.gone).toEqual([]);
 		const draft = repairDraft(stale, secretDecls);
 		// 值不带进表单（打码的 ****** 不是值）：勾选着，密钥名是空的。
@@ -182,7 +207,9 @@ describe("引用项目密钥的预设参数", () => {
 	};
 
 	it("已不存在的引用也能列出：内容写「密钥 名字」，没有值", () => {
-		expect(repairOf(preset, refDecls).gone).toEqual([{ name: "old_key", text: "密钥 legacy" }]);
+		expect(repairOf(preset, refDecls).plainGone).toEqual([
+			{ name: "old_key", text: "密钥 legacy" },
+		]);
 	});
 
 	it("表单里带着引用的密钥名，不当成要重新填写的值", () => {

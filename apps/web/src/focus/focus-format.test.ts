@@ -7,8 +7,16 @@ import {
 } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import { formatClock } from "#/lib/format";
+import { partsText, untrustedPlain } from "#/lib/untrusted-text";
 import { chartLines } from "#/monitor/charts";
-import { anomalyText, readingFoot, readingLabel, readingState } from "./focus-format";
+import {
+	anomalyText,
+	readingFoot,
+	readingLabel,
+	readingState,
+	removedAnnouncement,
+	restoredAnnouncement,
+} from "./focus-format";
 
 const NOW = "2026-01-01T00:10:00.000Z";
 const at = (secondsAgo: number) => new Date(Date.parse(NOW) - secondsAgo * 1000).toISOString();
@@ -44,13 +52,13 @@ function item(patch: Partial<RunFocusItem> = {}): RunFocusItem {
 
 describe("读数的文字", () => {
 	it("脚注：节点 · 多久前；成功、已停止或已取消后是最终值", () => {
-		expect(readingFoot(item(), NOW)).toBe("load · 2s 前");
-		expect(readingFoot(item({ final: true }), NOW)).toBe("load · 最终值");
+		expect(partsText(readingFoot(item(), NOW))).toBe("load · 2s 前");
+		expect(partsText(readingFoot(item({ final: true }), NOW))).toBe("load · 最终值");
 	});
 
 	it("来源节点有显示名称时写成「显示名称（节点 ID）」，脚注和可访问名称都一样", () => {
 		const named = item({ display_name: "压测" });
-		expect(readingFoot(named, NOW)).toBe("压测（load） · 2s 前");
+		expect(partsText(readingFoot(named, NOW))).toBe("压测（load） · 2s 前");
 		expect(readingLabel(named, NOW)).toBe("母单量 1.3M 单，来自 压测（load）（执行中），2s 前");
 	});
 
@@ -183,7 +191,7 @@ describe("读数的状态：脚注、可访问名称和图表的空状态都由�
 		],
 	])("%s：写这个状态没有执行的原因，不写「最终值」", (_name, reading, text) => {
 		expect(readingState(reading, NOW)).toEqual({ kind: "empty", text });
-		expect(readingFoot(reading, NOW)).toBe(`load · ${text}`);
+		expect(partsText(readingFoot(reading, NOW))).toBe(`load · ${text}`);
 		expect(readingLabel(reading, NOW)).toMatch(new RegExp(`，${text}$`));
 		expect(readingLabel(reading, NOW)).not.toContain("最终值");
 	});
@@ -191,12 +199,14 @@ describe("读数的状态：脚注、可访问名称和图表的空状态都由�
 	it("运行已经结束、节点一直待执行（没轮到它，或子流程没有触发）：写「这次运行没有执行」「未执行」，不再说还会执行", () => {
 		const reading = empty("pending");
 		expect(readingState(reading, NOW, true)).toEqual({ kind: "empty", text: "这次运行没有执行" });
-		expect(readingFoot(reading, NOW, true)).toBe("load · 这次运行没有执行");
+		expect(partsText(readingFoot(reading, NOW, true))).toBe("load · 这次运行没有执行");
 		expect(readingLabel(reading, NOW, true)).toBe(
 			"母单量 — 单，来自 load（未执行），这次运行没有执行",
 		);
 		// 没开始就被取消的节点原因本来就是结束的说法，运行结束后不变。
-		expect(readingFoot(empty("cancelled"), NOW, true)).toBe("load · 在开始前被取消，没有执行");
+		expect(partsText(readingFoot(empty("cancelled"), NOW, true))).toBe(
+			"load · 在开始前被取消，没有执行",
+		);
 	});
 
 	it.each([
@@ -210,7 +220,7 @@ describe("读数的状态：脚注、可访问名称和图表的空状态都由�
 			final,
 		);
 		expect(readingState(reading, NOW)).toEqual({ kind: "empty", text });
-		expect(readingFoot(reading, NOW)).toBe(`load · ${text}`);
+		expect(partsText(readingFoot(reading, NOW))).toBe(`load · ${text}`);
 		expect(readingLabel(reading, NOW)).toMatch(new RegExp(`，${text}$`));
 	});
 
@@ -227,7 +237,7 @@ describe("读数的状态：脚注、可访问名称和图表的空状态都由�
 			final: true,
 			source: { ...item().source, status: "success", ended_at: at(1) },
 		});
-		expect(readingFoot(missing, NOW)).toBe("load");
+		expect(partsText(readingFoot(missing, NOW))).toBe("load");
 		expect(readingLabel(missing, NOW)).toBe(
 			"母单量，这个版本的节点没有图表 母单量，来自 load（成功）",
 		);
@@ -268,5 +278,15 @@ describe("异常原因的短句：写法由这里决定，有没有异常、是�
 		expect(readingLabel(stale, NOW)).toBe(
 			"母单量 1.3M 单，来自 load（执行中），需要注意：已 2m 10s 无新数据",
 		);
+	});
+});
+
+describe("关注项移除、撤销移除的读屏播报", () => {
+	const ZWJ = String.fromCodePoint(0x200d);
+	it("名称在自己的边界上处理：开头的零宽连接符跟在固定的「后面也写出来（移除、撤销两种都是）", () => {
+		expect(removedAnnouncement(`${ZWJ}母单量`)).toBe("已移除「⟨U+200D⟩母单量」，可以撤销");
+		expect(restoredAnnouncement(`${ZWJ}母单量`)).toBe("已恢复「⟨U+200D⟩母单量」");
+		// 整句处理时不写出来：这就是要避免的写法。
+		expect(untrustedPlain(`已恢复「${ZWJ}母单量」`)).toBe(`已恢复「${ZWJ}母单量」`);
 	});
 });

@@ -29,10 +29,9 @@ import { KIND_META } from "#/components/canvas/node-display";
 import { type CanvasSelection, soleNode } from "#/components/canvas/selection";
 import { LOD_HIDDEN, ZOOM_TEXT_12 } from "#/components/canvas/zoom-text";
 import { ErrorMessage } from "#/components/feedback/error-message";
-import { runNodeName } from "#/components/node-name";
 import { SectionHeading } from "#/components/page";
 import { nodeStatusView, StatusPill } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { AnomalyMark } from "#/focus/AnomalyNote";
 import { FocusReadoutStrip } from "#/focus/FocusReadout";
 import { FocusRows } from "#/focus/FocusRows";
@@ -50,13 +49,14 @@ import {
 	MESSAGE,
 	MONITOR_DETAIL_LABEL,
 	NOT_RUN_IN_ENDED_RUN,
-	openInLabel,
+	openInParts,
 	PROGRESS_LABEL,
 	TERM,
 } from "#/lib/copy";
 import { formatDateTime, formatProgress, formatSpan, shortId } from "#/lib/format";
 import { NODE_STATUS } from "#/lib/node-status";
 import { ACTIONS_POLL_MS } from "#/lib/polling";
+import { nodeNameParts } from "#/lib/run-names";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
 import { runViewTransition } from "#/lib/view-transition";
@@ -578,7 +578,7 @@ function NodeRunInspector({
 							viewTransition={runViewTransition("to-monitor")}
 							className={buttonVariants()}
 						>
-							<UntrustedText text={openInLabel(MONITOR_DETAIL_LABEL, runNodeName(view))} />
+							<UntrustedParts parts={openInParts(MONITOR_DETAIL_LABEL, nodeNameParts(view))} />
 						</Link>
 						{hasActions && (
 							<Link
