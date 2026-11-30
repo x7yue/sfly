@@ -385,8 +385,12 @@ def _render_failed(item: Mapping[str, Any]) -> list[str]:
         location = error_location(error)
         if location:
             lines.append(f"    {location_line(location)}")
-        while rest and not rest[0].strip():
-            rest = rest[1:]
+        # 失败原因和下面各行之间的空行留着（标记以外，一行）。
+        if rest and not rest[0].strip():
+            while rest and not rest[0].strip():
+                rest = rest[1:]
+            if rest:
+                lines.append("")
         if rest:
             lines.append("      " + untrusted("\n".join(rest), indent="      "))
     else:

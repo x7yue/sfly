@@ -81,9 +81,11 @@ def error_text(message_lines: list[str], location: str | None, *, indent: str) -
     if location is None:
         at = len(message_lines)
     head, tail = message_lines[:at], message_lines[at:]
-    # 失败原因和堆栈之间的空行：位置紧接着失败原因，空行不写进两段的边上。
+    # 失败原因和堆栈之间的空行：位置紧接着失败原因，空行留在位置和堆栈之间（标记以外，一行）。
+    gap = bool(head) and not _trim(head[-1])
     while head and not _trim(head[-1]):
         head.pop()
+    gap = gap or (bool(tail) and not _trim(tail[0]))
     while tail and not _trim(tail[0]):
         tail.pop(0)
     parts: list[str] = []
@@ -91,6 +93,7 @@ def error_text(message_lines: list[str], location: str | None, *, indent: str) -
         parts.append(untrusted("\n".join(head), indent=indent))
     if location is not None:
         parts.append(location_line(location))
+    joined = f"\n{indent}".join(parts)
     if tail:
-        parts.append(untrusted("\n".join(tail), indent=indent))
-    return f"\n{indent}".join(parts)
+        joined += ("\n\n" if gap else "\n") + indent + untrusted("\n".join(tail), indent=indent)
+    return joined
