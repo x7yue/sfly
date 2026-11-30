@@ -50,7 +50,7 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false # 这个 job 不装依赖：不要按 package.json 的 packageManager 自动缓存
       - name: Rust toolchain
-        run: bash .github/retry.sh rustup toolchain install # 版本和组件取自 rust-toolchain.toml；下载失败时等 20 秒再试
+        run: bash scripts/retry.sh rustup toolchain install # 版本和组件取自 rust-toolchain.toml；下载失败时等 20 秒再试
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: sfly-test
@@ -132,7 +132,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - name: Rust toolchain
-        run: bash .github/retry.sh rustup toolchain install # 版本和组件取自 rust-toolchain.toml；pnpm bootstrap 里的 cargo fetch 要它
+        run: bash scripts/retry.sh rustup toolchain install # 版本和组件取自 rust-toolchain.toml；pnpm bootstrap 里的 cargo fetch 要它
       - uses: ./.github/actions/setup-protoc
       - uses: ./.github/actions/setup-uv # uv 的版本取自 .tool-versions；下载失败时等一会儿再试
 
@@ -199,7 +199,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - name: Rust toolchain
-        run: bash .github/retry.sh rustup toolchain install # 版本和组件取自 rust-toolchain.toml；下载失败时等 20 秒再试
+        run: bash scripts/retry.sh rustup toolchain install # 版本和组件取自 rust-toolchain.toml；下载失败时等 20 秒再试
       - uses: Swatinem/rust-cache@v2
         if: ${{ matrix.part != 'packages' }}
         with:
@@ -308,8 +308,8 @@ jobs:
       # 版本取自 rust-toolchain.toml。打包后的控制面带两个架构的 musl Agent（ADR 0011）；aarch64 用 rust-lld 交叉编译。
       - name: Rust toolchain
         run: |
-          bash .github/retry.sh rustup toolchain install
-          bash .github/retry.sh rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+          bash scripts/retry.sh rustup toolchain install
+          bash scripts/retry.sh rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
       # Release 的 agent job 用同一个 shared-key 读这份缓存。
       - uses: Swatinem/rust-cache@v2
         with:
@@ -356,13 +356,13 @@ jobs:
       # 跨版本自更新（ADR 0014）：上一个 Release 的 Agent 从 Release 附件下载，不用 Actions Artifacts（ADR 0010）。
       - name: Previous release agent
         if: ${{ matrix.part == 'smoke' }}
-        run: bash .github/retry.sh pnpm fetch:previous-agent # 从 GitHub Release 下载：失败时等 20 秒再试
+        run: bash scripts/retry.sh pnpm fetch:previous-agent # 从 GitHub Release 下载：失败时等 20 秒再试
         env:
           GH_TOKEN: ${{ github.token }}
       # 过渡窗口的跨版本测试（#494）：固定用 v0.5.0 的 Agent（最后一个下载不带凭据的版本），同样从 Release 附件下载。
       - name: Legacy agent (v0.5.0)
         if: ${{ matrix.part == 'smoke' }}
-        run: bash .github/retry.sh pnpm fetch:legacy-agent # 从 GitHub Release 下载：失败时等 20 秒再试
+        run: bash scripts/retry.sh pnpm fetch:legacy-agent # 从 GitHub Release 下载：失败时等 20 秒再试
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Bundle smoke test

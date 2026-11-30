@@ -128,6 +128,8 @@ client() {
 }
 
 # ---- 不带 profile：只有控制面（和数据库）----
+# 外部镜像先拉下来（#832）：拉取遇到 502、DNS 失败时等一会儿再试；compose up 自己拉的话一次失败就整个起不来。
+docker image inspect postgres:18 >/dev/null 2>&1 || bash scripts/retry.sh docker pull --quiet postgres:18 >/dev/null
 compose up -d --wait --wait-timeout 180 >/dev/null || fail "不带 profile 的 compose 没有起来"
 running=$(compose ps --format '{{.Service}}' | sort | tr '\n' ' ')
 [[ $running == "db sfly " ]] || fail "不带 profile 时应当只有控制面（和数据库），实际是：$running"
