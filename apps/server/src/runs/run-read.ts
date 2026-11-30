@@ -77,7 +77,7 @@ import { isUuid } from "../util/uuid.js";
 export type RunReadDetail = "board" | "state" | "full";
 
 /** 节点的一次尝试（一个任务，不是占位）。 */
-export interface RunAttempt {
+interface RunAttempt {
 	taskId: string;
 	attempt: number;
 	status: TaskStatus;

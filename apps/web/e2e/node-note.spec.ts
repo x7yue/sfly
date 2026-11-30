@@ -29,9 +29,15 @@ const noteBox = (page: Page) => inspector(page).getByRole("textbox", { name: "�
 const tooltip = (page: Page) => page.getByRole("tooltip");
 
 /**
- * 悬停图标，等提示显示全文。提示没有出现时，错误信息里带上悬停那一刻的现场（#623：CI 里偶发「放大回来后悬停，提示一直不
- * 出现」，本机镜像里限 CPU、加负载连跑几百遍没有复现过，原因没有查出来；下一次红的时候要能直接看到是图标没被悬停到、
- * 被别的元素盖住、画布还在动，还是提示出现了又关了）。
+ * 缩放按钮的视口动画由 JS 逐帧驱动（150 毫秒）。放大之后马上悬停的话，悬停可能落在动画中途：鼠标移到图标上之后画布接着放大，
+ * 图标从鼠标底下移开，提示就不出现（#623、#832：CI 的截图里悬停那一刻缩放是 82%，之后到了 93%，现场是「图标没被悬停到」）。
+ * 要悬停的用例测的是备注的提示，不是缩放动画：开「减少动效」，缩放直接跳到终点（`viewportDuration`）。
+ */
+const jumpZoom = (page: Page) => page.emulateMedia({ reducedMotion: "reduce" });
+
+/**
+ * 悬停图标，等提示显示全文。提示没有出现时，错误信息里带上悬停那一刻的现场：图标有没有被悬停到、有没有被别的元素盖住、
+ * 画布是不是还在动、提示是不是出现了又关了。
  */
 async function hoverShowsNote(page: Page, icon: Locator, text: string) {
 	await icon.hover();
@@ -264,6 +270,7 @@ test("缩放：缩小到只留关键信息时图标隐藏（每个写了备注�
 	page,
 	controlPlane,
 }) => {
+	await jumpZoom(page);
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
 	await writeNote(page, "fetch", NOTE);
@@ -380,6 +387,7 @@ test("版本对比：列出备注的新增和修改，字段标签是「备注�
 	page,
 	controlPlane,
 }) => {
+	await jumpZoom(page);
 	const id = await createEditorScenario(controlPlane);
 	await saveVersion(controlPlane, id, 1, noted(NOTE));
 	const edited = "超时改成 300 秒\n不再等镜像预热";

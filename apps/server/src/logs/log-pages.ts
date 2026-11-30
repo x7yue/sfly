@@ -40,7 +40,7 @@ export type PageRequest =
 	| ({ direction: "forward"; after: number } & PageLimits)
 	| ({ direction: "backward"; before?: number } & PageLimits);
 
-export interface PagedLine extends LogLineView {
+interface PagedLine extends LogLineView {
 	/** 这一行在文件中的字节偏移。 */
 	offset: number;
 }

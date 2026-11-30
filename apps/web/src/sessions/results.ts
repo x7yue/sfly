@@ -20,7 +20,7 @@ export interface ResultCommit {
 	truncated: boolean;
 }
 
-export interface ResultVersion {
+interface ResultVersion {
 	seq: number;
 	turn: number;
 	scenarioId: string;

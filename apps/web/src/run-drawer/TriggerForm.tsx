@@ -45,10 +45,13 @@ import { ParamField } from "./ParamField";
 import { PresetSelect } from "./PresetSelect";
 import { SectionTitle } from "./SectionTitle";
 import {
+	fromParamFields,
 	initialValues,
 	lockedValue,
 	maskedRerunParams,
+	paramField,
 	paramsSchema,
+	toParamFields,
 	toParams,
 } from "./trigger-form";
 
@@ -192,13 +195,14 @@ function ParamsForm({
 	const masked = maskedRerunParams(decls, options.rerunOf?.params);
 	const formElement = useRef<HTMLFormElement>(null);
 	const form = useForm({
-		defaultValues: initialValues(decls, options.rerunOf?.params),
+		// 字段名是加了前缀的参数名（paramField，#917），进出表单时换回参数名。
+		defaultValues: toParamFields(initialValues(decls, options.rerunOf?.params)),
 		// 第一次提交之前不打扰；提交过一次之后随输入重新校验。
 		validationLogic: revalidateLogic(),
-		validators: { onDynamic: paramsSchema(editable) },
+		validators: { onDynamic: paramsSchema(editable, paramField) },
 		onSubmit: ({ value }) => {
 			if (checks.blocked) return;
-			const params = toParams(editable, value);
+			const params = toParams(editable, fromParamFields(value));
 			trigger.mutate(preset ? { params, preset: preset.id } : { params });
 		},
 		// 校验没通过：把焦点放到第一个出错的字段（等错误渲染出来再找），读屏用户知道错在哪里。
@@ -212,11 +216,12 @@ function ParamsForm({
 	// 换预设：前后都能编辑的字段保留已经填的值，其余回到默认值（见 switchPreset）。
 	const selectPreset = (id: string | null) => {
 		const next = usablePreset(preflight.presets, id);
-		const values = switchPreset(decls, form.state.values, locked, lockedParams(next));
+		const current = fromParamFields(form.state.values);
+		const values = switchPreset(decls, current, locked, lockedParams(next));
 		for (const p of decls) {
 			const value = own(values, p.name);
-			if (value !== undefined && value !== own(form.state.values, p.name)) {
-				form.setFieldValue(p.name, value);
+			if (value !== undefined && value !== own(current, p.name)) {
+				form.setFieldValue(paramField(p.name), value);
 			}
 		}
 		setPresetId(next?.id ?? null);
@@ -252,7 +257,10 @@ function ParamsForm({
 					onChange={selectPreset}
 					onManage={() => onManage({ kind: "list" })}
 					onSaveAs={() =>
-						onManage({ kind: "form", draft: draftFromFormValues(decls, form.state.values) })
+						onManage({
+							kind: "form",
+							draft: draftFromFormValues(decls, fromParamFields(form.state.values)),
+						})
 					}
 					selectRef={presetSelect}
 				/>
@@ -274,7 +282,7 @@ function ParamsForm({
 							lockedBy={preset.name}
 						/>
 					) : (
-						<form.Field key={p.name} name={p.name}>
+						<form.Field key={p.name} name={paramField(p.name)}>
 							{(field) => (
 								<ParamField
 									param={p}

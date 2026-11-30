@@ -10,7 +10,7 @@ const AGENT_PREFIX = "agent/";
  * 有 `agent/` 但名称都不合格时存固定的占位值 {@link VIA_UNKNOWN}（显示成「未知」，和库里旧的不合格值一样），不让请求失败；
  * 有一个合格的就用它。
  */
-export function viaOf(request: FastifyRequest): string | null {
+function viaOf(request: FastifyRequest): string | null {
 	const raw = request.headers[CLIENT_HEADER];
 	if (typeof raw !== "string") return null;
 	let invalid = false;

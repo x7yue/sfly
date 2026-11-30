@@ -53,7 +53,7 @@ export function versionDiff(
  * 引用了不存在的密钥的提醒（会失效的运行预设说的就是这次改动，不算已有）；同一个对象上同一种警告有几条，最新版本里有几条就有几条算已有。
  * `secrets` 和新文档用的是同一份（{@link versionWarnings}）。
  */
-export async function flagExistingWarnings(
+async function flagExistingWarnings(
 	db: Db | Tx,
 	project: ProjectId,
 	session: string | null,

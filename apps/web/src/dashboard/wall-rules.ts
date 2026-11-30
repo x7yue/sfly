@@ -15,7 +15,7 @@ import { AGENT_STATUS_LABEL } from "#/lib/copy";
 
 /** 同时有这么多个运行时，每个运行块里进行中的节点只列前 {@link ACTIVE_LIMIT} 个。 */
 const LIMIT_FROM = 3;
-export const ACTIVE_LIMIT = 2;
+const ACTIVE_LIMIT = 2;
 /** 同时有这么多个运行时，运行块换成一行一个的紧凑行。 */
 const COMPACT_FROM = 6;
 

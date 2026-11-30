@@ -9,7 +9,7 @@ import {
 } from "./session-store.js";
 
 /** 事件连接的 `hello` 说助手服务重启了、或者断得太久错过了事件时，对在做的会话要做的事（会话服务做）。 */
-export interface AssistantRecovery {
+interface AssistantRecovery {
 	/** 助手服务重启了：连接断开那一刻在做的会话（会话 → 轮次，不知道时是 undefined）这一轮以 `interrupted` 结束。 */
 	restarted(candidates: ReadonlyMap<string, number> | undefined): Promise<unknown>;
 	/** 纪元相同、断得太久、事件补不回来：在做的会话各写一条 `events_lost` 的提示。 */

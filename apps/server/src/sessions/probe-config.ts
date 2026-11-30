@@ -2,7 +2,7 @@ import { type AgentRef, agentKey } from "../agents/agent-ref.js";
 import { DEFAULT_PROJECT, parseProjectId } from "../projects/project-id.js";
 
 /** 出网名单容器上探测服务的地址（#498）：部署者写在控制面这一侧，按工作台的 Agent（项目 + 名字，#502）对应。 */
-export const PROBES_ENV = "SFLY_FIREWALL_PROBES";
+const PROBES_ENV = "SFLY_FIREWALL_PROBES";
 
 const NAME = /^[^\s=]+$/;
 const HOST = /^[A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,251}[A-Za-z0-9_])?$/;

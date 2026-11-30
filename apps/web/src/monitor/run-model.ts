@@ -358,14 +358,69 @@ export const MASK = "••••••";
  * 缓存里已有的运行视图和新到的视图之间该保留哪一份（#47）。运行视图有多个来源——事件流推送、
  * 取消与触发的响应、重新获取——到达顺序不一定是生成顺序：运行结束前生成、结束后才到达的响应会把最终状态
  * 改回「运行中」，而运行已经结束，事件流不会再推送，界面就停在旧状态。运行结束后不会再回到运行中，
- * 所以已结束的视图不被「运行中」的视图覆盖。运行中的视图之间谁新谁旧无法判断，但没有关系：
- * 运行中事件流会继续推送，下一次变化就会纠正——进度除外，见 {@link keepNewerProgress}；运行通知的投递状态也不会回退，
+ * 所以已结束的视图不被「运行中」的视图覆盖。运行中的视图之间整份谁新谁旧无法判断，但节点的状态只往前走，
+ * 见 {@link keepAdvancedNodes}；进度见 {@link keepNewerProgress}；运行通知的投递状态也不会回退，
  * 见 {@link keepSettledNotification}。
  */
 export function latestRunView(current: RunView | undefined, next: RunView): RunView {
-	if (current === undefined) return next;
+	// 只在同一个运行的视图之间取舍：不同的运行可能用着一样的链实例 ID 和节点 ID，旧运行的状态不能带进新运行。
+	if (current === undefined || current.id !== next.id) return next;
 	if (current.status !== "running" && next.status === "running") return current;
-	return keepSettledNotification(current, keepNewerProgress(current, next));
+	return keepSettledNotification(
+		current,
+		keepNewerProgress(current, keepAdvancedNodes(current, next)),
+	);
+}
+
+/** 节点状态的先后：一次尝试只会 queued → dispatched → running →（waiting →）结束，不会倒回去（重新排队是新的一次尝试）。 */
+const NODE_STAGE: Record<NodeRunView["status"], number> = {
+	pending: 0,
+	queued: 1,
+	dispatched: 2,
+	running: 3,
+	waiting: 4,
+	success: 5,
+	failed: 5,
+	skipped: 5,
+	cancelled: 5,
+	stopped: 5,
+};
+
+/** 结束了的状态（{@link NODE_STAGE} 里最后一档）。 */
+const ENDED = NODE_STAGE.success;
+
+/**
+ * 缓存里的节点 `a` 要保留、不被新视图里的 `b` 换掉：`a` 的尝试更多（重试、新的一次尝试从 queued 重新开始），或者同样多的尝试、
+ * 最近一次的状态更靠后；同一次尝试已经结束了的，也不被另一个结束的状态换掉（结束了的状态不会再变：两份说法不同时保留已经显示的那份，不来回跳）。
+ */
+const nodeAhead = (a: NodeRunView, b: NodeRunView) => {
+	if (a.attempts.length !== b.attempts.length) return a.attempts.length > b.attempts.length;
+	const [stageA, stageB] = [NODE_STAGE[a.status], NODE_STAGE[b.status]];
+	return stageA > stageB || (stageA === ENDED && stageB === ENDED && a.status !== b.status);
+};
+
+/**
+ * 运行中的视图之间，同一个节点的状态只往前走（#832）。抽屉打开时的 `GET /runs/:id` 在 TaskStarted 之前读库（节点还是
+ * 「准备中」），响应却晚于事件流连上时推来的视图（已经「执行中」）到达：整份换成后到的，节点就倒回了「准备中」，
+ * 之后要等下一次变化才推送，没有变化就一直停在那里（运行抽屉、运行监控都会这样）。所以缓存里的节点比新视图里的走得更远时，
+ * 这个节点保留缓存里的那一份，视图的其余部分用新到的。节点更多的尝试（重试）、尝试结束（包括取消）都算走得更远。
+ */
+function keepAdvancedNodes(current: RunView, next: RunView): RunView {
+	const known = new Map<string, NodeRunView>();
+	for (const chain of current.chains)
+		for (const node of chain.nodes) known.set(`${chain.id}\n${node.node_id}`, node);
+	const ahead = (chainId: string, node: NodeRunView) => {
+		const kept = known.get(`${chainId}\n${node.node_id}`);
+		return kept && nodeAhead(kept, node) ? kept : undefined;
+	};
+	if (!next.chains.some((c) => c.nodes.some((n) => ahead(c.id, n)))) return next;
+	return {
+		...next,
+		chains: next.chains.map((chain) => ({
+			...chain,
+			nodes: chain.nodes.map((node) => ahead(chain.id, node) ?? node),
+		})),
+	};
 }
 
 /**

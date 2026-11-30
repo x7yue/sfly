@@ -255,6 +255,17 @@ const documentShape = <N extends z.ZodType>(node: N) => ({
 const documentOf = <N extends z.ZodType>(node: N) => z.strictObject(documentShape(node));
 
 /**
+ * 场景锁定的这个节点包的版本，没锁定时是 `undefined`。包名规则放过了 `constructor`（#917）：`packages[名字]` 在没锁定时会读到
+ * 原型上的 `Object` 函数，当成锁定了。按包名取锁定的版本都经这里，只认 `packages` 自有的键。
+ */
+export function lockedVersion(
+	packages: Readonly<Record<string, string>>,
+	name: string,
+): string | undefined {
+	return Object.hasOwn(packages, name) ? packages[name] : undefined;
+}
+
+/**
  * 已移除的顶层字段（便签 `sticky_notes`，ADR 0028）在保存请求里的写法：只收空数组。升级前保存的版本都带着
  * `sticky_notes: []`，「读出来改一处再存回去」是自建页面和命令行最常见的写法，不该因为一个空数组被拒绝；
  * 收下之后控制面丢掉它（`withoutRemovedFields`），新版本里没有。有内容的数组不收：读取时丢掉的内容不能再悄悄丢一次，
