@@ -12,8 +12,7 @@ import {
 	expectField,
 	expectFieldAttribute,
 	type Field,
-	lineField,
-	textField,
+	memberField,
 } from "./member-fields";
 import { createScenario, publishPackage } from "./support";
 
@@ -22,13 +21,13 @@ import { createScenario, publishPackage } from "./support";
 // 都带三类字符各一个（开头的零宽连接符、制表符或换行、零宽空格）；每个区域经 `expectField` 先定位到这个字段的可见转写，再查有没有
 // 原样留下的有害字符；用例末尾核对「字段 × 区域」每格都断言过。
 
-const SCENARIO = lineField("场景名称", "场景名");
-const DESCRIPTION = textField("场景说明", "场景说明");
-const DISPLAY = lineField("显示名称", "显示名");
-const NODE_NOTE = textField("节点备注", "节点备注");
-const SUBFLOW = lineField("子流程名称", "子流程名");
-const TITLE = lineField("注释框标题", "框标题");
-const BOX_NOTE = textField("注释框备注", "框备注");
+const SCENARIO = memberField("scenario.name", "场景名称", "场景名");
+const DESCRIPTION = memberField("scenario.description", "场景说明", "场景说明");
+const DISPLAY = memberField("node.display_name", "显示名称", "显示名");
+const NODE_NOTE = memberField("node.note", "节点备注", "节点备注");
+const SUBFLOW = memberField("subflow.name", "子流程名称", "子流程名");
+const TITLE = memberField("annotation.title", "注释框标题", "框标题");
+const BOX_NOTE = memberField("annotation.note", "注释框备注", "框备注");
 
 /** 编辑器的文档加一个注释框和一个停止子流程节点（检查器里按名称选子流程的下拉）。 */
 const withStop = {
@@ -244,14 +243,14 @@ test("版本历史的页头和对比、保存冲突的弹窗：差异行的改�
 	controlPlane,
 	clock,
 }) => {
-	const OLD_DISPLAY = lineField("旧显示名称", "旧显示名");
-	const OLD_NOTE = textField("旧节点备注", "旧节点备注");
-	const OLD_PARAM = lineField("旧参数说明", "旧参数说明");
-	const PARAM = lineField("参数说明", "参数说明");
-	const OLD_TITLE = lineField("旧注释框标题", "旧框标题");
-	const LATEST_TITLE = lineField("最新注释框标题", "最新框标题");
+	const OLD_DISPLAY = memberField("node.display_name", "旧显示名称", "旧显示名");
+	const OLD_NOTE = memberField("node.note", "旧节点备注", "旧节点备注");
+	const OLD_PARAM = memberField("param.description", "旧参数说明", "旧参数说明", { oneLine: true });
+	const PARAM = memberField("param.description", "参数说明", "参数说明", { oneLine: true });
+	const OLD_TITLE = memberField("annotation.title", "旧注释框标题", "旧框标题");
+	const LATEST_TITLE = memberField("annotation.title", "最新注释框标题", "最新框标题");
 	// 第 2 版新增的字符串参数的默认值：写成 JSON（带引号），开头的零宽连接符在值自己的边界上判断。
-	const DEFAULT = lineField("新参数的默认值", "默认值");
+	const DEFAULT = memberField("param.value", "新参数的默认值", "默认值");
 	const coverage = new Coverage([
 		[SCENARIO, "版本历史的页头"],
 		[OLD_DISPLAY, "节点的显示名称（改前）"],
@@ -326,10 +325,15 @@ test("版本历史的页头和对比、保存冲突的弹窗：差异行的改�
 	const nodes = region("节点", page.getByRole("region", { name: "节点", exact: true }));
 	await expectDiffRow(page, coverage, nodes, "显示名称", { before: OLD_DISPLAY, after: DISPLAY });
 	await expectDiffRow(page, coverage, nodes, "备注", { before: OLD_NOTE, after: NODE_NOTE });
-	await expectDiffRow(page, coverage, nodes, "参数 biz_date 的说明", {
-		before: OLD_PARAM,
-		after: PARAM,
-	});
+	// 参数的说明在字段表里是多行的正文，版本对比现在按单行的值显示它（换行也写出来），这里按页面现在的写法断言。
+	await expectDiffRow(
+		page,
+		coverage,
+		nodes,
+		"参数 biz_date 的说明",
+		{ before: OLD_PARAM, after: PARAM },
+		{ line: true },
+	);
 	await expectField(
 		page,
 		coverage,

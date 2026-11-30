@@ -24,7 +24,7 @@ from typing import Any
 
 from sfly.cli.client import check_address, segment
 from sfly.cli.errors import CliError
-from sfly.cli.output import add_limit_option, apply_limit, format_table, more_note
+from sfly.cli.output import add_limit_option, apply_limit, format_table, more_note, write
 from sfly.cli.run_view import parse_time
 from sfly.cli.session import Session, command, common_options
 
@@ -219,11 +219,11 @@ def _issue(session: Session, args: argparse.Namespace) -> None:
     token = issued["token"]
     if args.token_only:
         # 原值一行写到 stdout，别的话写到 stderr：管道里只有原值。
-        print(token, file=session.out.stdout)
+        write(token, session.out.stdout)
         prefix = issued["credential"]["prefix"]
-        print(
+        write(
             f"已为 {args.name} 签发凭据 {prefix}…（原值只显示这一次，已经写到 stdout）",
-            file=session.out.stderr,
+            session.out.stderr,
         )
         return
     script = session.client.shown_url("/install.sh")
@@ -384,9 +384,9 @@ def _register_dev_agent(session: Session, args: argparse.Namespace) -> int:
         return EXIT_NAME_TAKEN
     name, token = created["name"], created["token"]
     if args.env:
-        print(f"SFLY_AGENT_NAME={name}", file=session.out.stdout)
-        print(f"SFLY_TOKEN={token}", file=session.out.stdout)
-        print(f"已注册开发 Agent {name}（凭据只写到 stdout 这一次）", file=session.out.stderr)
+        write(f"SFLY_AGENT_NAME={name}", session.out.stdout)
+        write(f"SFLY_TOKEN={token}", session.out.stdout)
+        write(f"已注册开发 Agent {name}（凭据只写到 stdout 这一次）", session.out.stderr)
         return 0
     text = "\n".join(
         [
