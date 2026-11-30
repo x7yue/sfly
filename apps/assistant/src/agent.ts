@@ -33,15 +33,15 @@ const CHUNK = 256 * 1024;
  */
 export const REPLY_SLACK_MS = 20_000;
 /** 读、写、查文件属性的期限。 */
-export const FILE_DEADLINE_MS = 60_000;
+const FILE_DEADLINE_MS = 60_000;
 /** 期限到了之后探一下工作台还在不在：这么久没有回应就当作连不上。 */
-export const PROBE_DEADLINE_MS = 5_000;
+const PROBE_DEADLINE_MS = 5_000;
 /**
  * HTTP/2 连接的保活：每隔这么久发一个 ping，这么久没有回应就关掉连接（连接上进行中的调用随之报错）。命令的期限是它的超时
  * 加余量，默认超时 20 分钟；连接在命令进行中冻住（容器被暂停、网络断了却没关连接）时，只有保活能及时发现。
  */
-export const PING_INTERVAL_MS = 15_000;
-export const PING_TIMEOUT_MS = 10_000;
+const PING_INTERVAL_MS = 15_000;
+const PING_TIMEOUT_MS = 10_000;
 
 /** 工作台连不上时工具结果、`turn_end` 的原因的开头：助手服务看到它时自己再探一次工作台，探不通才结束这一轮（sessions.ts）。 */
 export const WORKBENCH_UNREACHABLE = "工作台连不上";
@@ -57,7 +57,7 @@ export class WorkbenchError extends Error {}
 export class TimeoutError extends WorkbenchError {}
 
 /** 工作台连不上（消息以 {@link WORKBENCH_UNREACHABLE} 开头）。 */
-export class UnreachableError extends WorkbenchError {}
+class UnreachableError extends WorkbenchError {}
 
 /**
  * Agent 自己给出的应用层的回答：文件不存在、没有权限、参数不对（是目录、不是绝对路径）、文件已经不是原来的那个。
@@ -86,7 +86,7 @@ const ANSWERS = new Set([
  * 一次调用过了期限还没有回应。`reachable` 是之后探一下工作台的结果：探得通时只是这一次调用卡住了，
  * 探不通时消息以 {@link WORKBENCH_UNREACHABLE} 开头。
  */
-export class DeadlineError extends WorkbenchError {
+class DeadlineError extends WorkbenchError {
 	constructor(
 		readonly what: string,
 		readonly seconds: number,
@@ -129,7 +129,7 @@ export interface AgentOptions {
 }
 
 /** 能力端口的票据放在哪个元数据里（和 Agent 的 `peer_auth::TICKET_METADATA` 一致）。 */
-export const PEER_TICKET_HEADER = "sfly-peer-ticket";
+const PEER_TICKET_HEADER = "sfly-peer-ticket";
 
 export function connectAgent(address: string, options: AgentOptions = {}) {
 	const replySlack = options.replySlackMs ?? REPLY_SLACK_MS;
