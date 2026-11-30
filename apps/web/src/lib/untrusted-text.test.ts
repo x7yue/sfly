@@ -12,6 +12,7 @@ import {
 	partsText,
 	type UntrustedMode,
 	untrusted,
+	untrustedJsonString,
 	untrustedPartsPlain,
 	untrustedPlain,
 	untrustedSegments,
@@ -476,6 +477,30 @@ describe("一句话里拼着别人写的名字（#714）", () => {
 		// @ts-expect-error 插了值：值要写成 untrusted(…)
 		expect(() => fixed`子流程入口节点 ${id}`).toThrow("不能插值");
 		expect(partsText([fixed`松手`, untrusted(id)])).toBe(`松手${id}`);
+	});
+
+	it("JSON 里的字符串：先在原字符串的边界上找出要写出来的字符，再把原样的部分按 JSON 转义", () => {
+		const TAB = "\t";
+		// 开头的零宽连接符照样写出来（前面没有转义的反斜杠）；引号、反斜杠按 JSON 转义。
+		expect(untrustedPlain(`${ZWJ}"a\\b`, "line", { jsonString: true })).toBe('⟨U+200D⟩\\"a\\\\b');
+		// 制表符写成 U+0009 一小块，不是 JSON 的 \t：和内容本来就是反斜杠加 t 的分得开。
+		expect(untrustedPlain(`a${TAB}b`, "line", { jsonString: true })).toBe("a⟨U+0009⟩b");
+		expect(untrustedPlain("a\\tb", "line", { jsonString: true })).toBe("a\\\\tb");
+		// 没有要写出来的字符时也转义。
+		expect(untrustedPlain('x","y', "line", { jsonString: true })).toBe('x\\",\\"y');
+		// 拼成原文就是那段 JSON；纯文字出口也转义。
+		const parts = (text: string) => [fixed`["`, untrustedJsonString(text), fixed`"]`];
+		expect(partsText(parts('x","y'))).toBe(JSON.stringify(['x","y']));
+		expect(untrustedPartsPlain(parts('x","y'))).not.toBe(untrustedPartsPlain([fixed`["x","y"]`]));
+		// 组件同样。
+		const html = renderToStaticMarkup(
+			createElement(UntrustedText, { text: `${ZWJ}x","y`, jsonString: true }),
+		);
+		expect(html).toContain("U+200D");
+		expect(html).toContain("x\\&quot;,\\&quot;y");
+		expect(
+			renderToStaticMarkup(createElement(UntrustedText, { text: 'x"y', jsonString: true })),
+		).toBe("x\\&quot;y");
 	});
 
 	it("多行的正文放进单行：换行、制表符、换行前的回车折成空格，单独的回车照样写出来", () => {

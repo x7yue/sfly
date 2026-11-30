@@ -54,6 +54,56 @@ describe("版本对比的值在自己的边界上处理", () => {
 	});
 });
 
+describe("JSON 写的值：字符串里的引号、反斜杠按 JSON 转义，两个不同的值显示得不一样", () => {
+	const doc = (value: unknown) => ({
+		default_agent: "a",
+		nodes: [{ id: "n", kind: "package", package: "p", node: "x", inputs: { cfg: value } }],
+		edges: [],
+		packages: { p: "1.0.0" },
+	});
+	const decode = (html: string) =>
+		html
+			.replace(/<[^>]*>/g, "")
+			.replaceAll("&quot;", '"')
+			.replaceAll("&#x27;", "'")
+			.replaceAll("&lt;", "<")
+			.replaceAll("&gt;", ">")
+			.replaceAll("&amp;", "&");
+	/** 改前（`del`）、改后（`ins`）显示的文字。 */
+	const shown = (before: unknown, after: unknown) => {
+		const html = render(diffDocuments(doc(before), doc(after)));
+		const pick = (tag: string) =>
+			decode(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`).exec(html)?.[1] ?? "");
+		return { del: pick("del"), ins: pick("ins") };
+	};
+
+	it("两个字符串的数组改成一个字符串、内容里带引号和逗号的数组：改前、改后显示得不一样，各自就是那段 JSON", () => {
+		const before = ["x", "y"];
+		const after = ['x","y'];
+		const { del, ins } = shown(before, after);
+		expect(del).toBe(JSON.stringify(before));
+		expect(ins).toBe(JSON.stringify(after));
+		expect(del).not.toBe(ins);
+	});
+
+	it("对象的键和值里的引号：键里带引号和值里带引号的两个对象分得开", () => {
+		const before = { 'a":"b': "c" };
+		const after = { a: 'b":"c' };
+		const { del, ins } = shown(before, after);
+		expect(del).toBe(JSON.stringify(before));
+		expect(ins).toBe(JSON.stringify(after));
+		expect(del).not.toBe(ins);
+	});
+
+	it("反斜杠也转义：内容是反斜杠加引号的，和字符串在那里结束的分得开", () => {
+		const before = ["a\\", "b"];
+		const after = ['a\\", "b'];
+		const { del, ins } = shown(before, after);
+		expect(del).toBe(JSON.stringify(before));
+		expect(ins).toBe(JSON.stringify(after));
+	});
+});
+
 describe("认不出来的字段种类：单行、不可信，不中止整个视图", () => {
 	const withChange = (change: Record<string, unknown>): DocumentDiff =>
 		({

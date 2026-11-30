@@ -160,16 +160,22 @@ function normalize(input: DiffableDocument): NormalDoc {
 	};
 }
 
+/**
+ * 按键取字段的值，只认对象自己的键：没有这个键的一侧是 `undefined`。
+ * 直接写 `record[key]` 时，`toString`、`constructor` 这样和对象原型同名的键（旧版本、草稿里多出来的字段、
+ * 输入键、包名）在没有它的一侧会读到原型上的函数，只在一侧存在的字段就不算新增、删除。
+ */
+const own = (record: object, key: string): unknown =>
+	Object.hasOwn(record, key) ? (record as Record<string, unknown>)[key] : undefined;
+
 function equal(a: unknown, b: unknown): boolean {
 	if (a === b) return true;
 	if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
 	if (Array.isArray(a) !== Array.isArray(b)) return false;
-	const ka = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined);
-	const kb = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined);
+	const ka = Object.keys(a).filter((k) => own(a, k) !== undefined);
+	const kb = Object.keys(b).filter((k) => own(b, k) !== undefined);
 	if (ka.length !== kb.length) return false;
-	return ka.every((k) =>
-		equal((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
-	);
+	return ka.every((k) => equal(own(a, k), own(b, k)));
 }
 
 /** 按键比较两个记录，键的顺序：先 before 中的，再 after 新增的；`kind` 是这些键的值是哪一种字段，键记在 `key`。 */
@@ -181,8 +187,14 @@ function recordChanges(
 ): FieldChange[] {
 	const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])];
 	return keys
-		.filter((k) => !equal(before[k], after[k]))
-		.map((k) => ({ path: `${prefix}${k}`, kind, key: k, before: before[k], after: after[k] }));
+		.filter((k) => !equal(own(before, k), own(after, k)))
+		.map((k) => ({
+			path: `${prefix}${k}`,
+			kind,
+			key: k,
+			before: own(before, k),
+			after: own(after, k),
+		}));
 }
 
 const asRecord = (value: unknown): Record<string, unknown> =>
@@ -227,7 +239,7 @@ function nodeChanges(before: Node, after: Node): FieldChange[] {
 		(k) => k !== "id" && k !== "position",
 	);
 	for (const key of keys) {
-		const [b, a] = [before[key], after[key]];
+		const [b, a] = [own(before, key), own(after, key)];
 		if (equal(b, a)) continue;
 		if (key === "inputs") {
 			// 包节点的输入：逐项列出。
@@ -255,15 +267,15 @@ function annotationChanges(before: NormalAnnotation, after: NormalAnnotation): F
 		(k) => k !== "id",
 	);
 	return keys
-		.filter((k) => !equal(before[k], after[k]))
+		.filter((k) => !equal(own(before, k), own(after, k)))
 		.map((k) => ({
 			path: k,
 			// 只认表里自己的键：`toString`、`constructor` 这样和对象原型同名的字段（旧版本、草稿里多出来的）也是 `other`。
 			kind: Object.hasOwn(ANNOTATION_FIELD_KIND, k)
 				? (ANNOTATION_FIELD_KIND[k] as FieldKind)
 				: "other",
-			before: before[k],
-			after: after[k],
+			before: own(before, k),
+			after: own(after, k),
 		}));
 }
 

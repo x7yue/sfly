@@ -467,3 +467,102 @@ describe("每项变化带着字段种类（#714）：显示层按它选单行还
 		expect(diff.annotations.changed[0]?.changes.map((c) => c.kind)).toEqual(["name", "members"]);
 	});
 });
+
+describe("和对象原型同名的键（toString、constructor）只在一侧：没有它的一侧是 undefined，算新增、删除", () => {
+	const proto = ["toString", "constructor", "hasOwnProperty", "valueOf"];
+	// 注释框上多出来的字段让那一侧通不过校验、不补默认值：默认值都写出来，差异里只有要看的那几项。
+	const doc = (extra: boolean) => ({
+		default_agent: "agent-a",
+		nodes: [
+			{
+				id: "entry",
+				kind: "entry",
+				params: [
+					{ name: "url", type: "string", required: false, secret: false },
+					...(extra ? [{ name: "toString", type: "string", required: false, secret: false }] : []),
+				],
+			},
+			// 已移除种类的节点保留原配置（ADR 0028），多出来的字段照常比较。
+			{
+				id: "wait",
+				kind: "sleep",
+				seconds: 5,
+				...(extra ? { toString: "新字段", constructor: "另一个" } : {}),
+			},
+			{
+				id: "check",
+				kind: "package",
+				package: "http",
+				node: "check",
+				always: false,
+				inputs: { url: "a", ...(extra ? { constructor: "b", valueOf: 1 } : {}) },
+			},
+		],
+		edges: [],
+		packages: { http: "1.0.0", ...(extra ? { toString: "2.0.0" } : {}) },
+		annotations: [
+			{
+				id: "box",
+				title: "框",
+				nodes: [],
+				subflows: [],
+				...(extra ? { hasOwnProperty: "x" } : {}),
+			},
+		],
+	});
+	const all = (diff: DocumentDiff): FieldChange[] => [
+		...diff.settings,
+		...diff.nodes.changed.flatMap((n) => n.changes),
+		...diff.annotations.changed.flatMap((a) => a.changes),
+	];
+	const summary = (diff: DocumentDiff) =>
+		all(diff).map(({ path, kind, before, after }) => ({ path, kind, before, after }));
+
+	it("新增：改前没有这个键，before 是 undefined（不是原型上的函数）", () => {
+		const changes = summary(realDiff(doc(false), doc(true)));
+		expect(changes).toEqual(
+			expect.arrayContaining([
+				{ path: "packages.toString", kind: "package_version", before: undefined, after: "2.0.0" },
+				{
+					path: "params.toString",
+					kind: "param",
+					before: undefined,
+					after: { name: "toString", type: "string", required: false, secret: false },
+				},
+				{ path: "inputs.constructor", kind: "input", before: undefined, after: "b" },
+				{ path: "inputs.valueOf", kind: "input", before: undefined, after: 1 },
+			]),
+		);
+		for (const change of all(realDiff(doc(false), doc(true)))) {
+			expect(typeof change.before, change.path).not.toBe("function");
+			expect(change.before, change.path).toBeUndefined();
+		}
+	});
+
+	it("删除：改后没有这个键，after 是 undefined", () => {
+		for (const change of all(realDiff(doc(true), doc(false)))) {
+			expect(typeof change.after, change.path).not.toBe("function");
+			expect(change.after, change.path).toBeUndefined();
+			expect(change.before, change.path).not.toBeUndefined();
+		}
+		expect(all(realDiff(doc(true), doc(false))).map((c) => c.path)).toEqual(
+			expect.arrayContaining(["packages.toString", "params.toString", "inputs.constructor"]),
+		);
+	});
+
+	it("节点和注释框上多出来的字段：保留下来的照样算新增，种类是 other", () => {
+		const changes = all(realDiff(doc(false), doc(true))).filter((c) => proto.includes(c.path));
+		expect(changes.map((c) => c.path).sort()).toEqual([
+			"constructor",
+			"hasOwnProperty",
+			"toString",
+		]);
+		for (const change of changes) {
+			expect(change.kind).toBe("other");
+			expect(change.before).toBeUndefined();
+		}
+		// 两侧相同时没有差异：只在一侧存在的键不会和原型上的函数比出「相同」或「不同」。
+		expect(isEmptyDiff(realDiff(doc(true), doc(true)))).toBe(true);
+		expect(isEmptyDiff(realDiff(doc(false), doc(false)))).toBe(true);
+	});
+});

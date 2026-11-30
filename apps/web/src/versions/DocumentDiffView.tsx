@@ -6,7 +6,14 @@ import { NodeNameInline } from "#/components/node-name";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { DEFAULT_AGENT_LABEL, NODE_FIELD, PARAM_ITEM } from "#/editor/field-label";
 import { ANNOTATION_COLOR_LABEL, ANNOTATION_FIELD_LABEL, INSPECTOR_PAGE, TERM } from "#/lib/copy";
-import { fixed, joinParts, joinUntrusted, type TextPart, untrusted } from "#/lib/untrusted-text";
+import {
+	fixed,
+	joinParts,
+	joinUntrusted,
+	type TextPart,
+	untrusted,
+	untrustedJsonString,
+} from "#/lib/untrusted-text";
 
 /**
  * 两份场景文档的差异列表：场景设置、节点（新增 / 删除 / 修改的字段）、连线、注释框、布局。
@@ -215,13 +222,14 @@ const valueText = (value: unknown): string =>
 /**
  * 一个值写成一句话的各段：字符串本身是不可信的一段；别的写成 JSON，**每个字符串（键和值）在它自己的边界上**是不可信的一段，
  * 引号、括号、逗号、冒号是固定文案。先整段 `JSON.stringify` 再处理的话，字符串开头的零宽连接符前面多了一个引号，位置规则就判断不到了。
+ * 字符串里原样显示的部分照 JSON 转义（{@link untrustedJsonString}）：内容里的 `"`、`,` 和数组的语法分得开。
  */
 function valueParts(value: unknown): TextPart[] {
 	return typeof value === "string" ? [untrusted(value)] : jsonParts(value);
 }
 
 function jsonParts(value: unknown): TextPart[] {
-	if (typeof value === "string") return [fixed`"`, untrusted(value), fixed`"`];
+	if (typeof value === "string") return [fixed`"`, untrustedJsonString(value), fixed`"`];
 	if (Array.isArray(value)) {
 		return [fixed`[`, ...joinParts(value.map(jsonParts), fixed`,`), fixed`]`];
 	}
@@ -230,7 +238,7 @@ function jsonParts(value: unknown): TextPart[] {
 		return [
 			fixed`{`,
 			...joinParts(
-				entries.map(([key, v]) => [fixed`"`, untrusted(key), fixed`":`, ...jsonParts(v)]),
+				entries.map(([key, v]) => [fixed`"`, untrustedJsonString(key), fixed`":`, ...jsonParts(v)]),
 				fixed`,`,
 			),
 			fixed`}`,
