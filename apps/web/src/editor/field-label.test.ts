@@ -77,4 +77,11 @@ describe("字段错误的位置说明", () => {
 	it("认不出的路径原样显示，不丢信息", () => {
 		expect(fieldLabel(pkg, "something.else")).toBe("something.else");
 	});
+
+	it("和对象原型同名的字段（toString、constructor）：不当成表里的字段名，原样显示", () => {
+		expect(fieldLabel(pkg, "toString")).toBe("toString");
+		expect(fieldLabel(pkg, "constructor")).toBe("constructor");
+		expect(fieldLabel(entry, "params.0.toString")).toBe("params.0.toString");
+		expect(fieldLabel(undefined, "edges.0.constructor")).toBe("edges.0.constructor");
+	});
 });

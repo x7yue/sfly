@@ -10695,11 +10695,35 @@
                     "path": {
                       "type": "string"
                     },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "name",
+                        "text",
+                        "input",
+                        "param_mapping",
+                        "package_version",
+                        "param",
+                        "param_item",
+                        "agent",
+                        "seconds",
+                        "members",
+                        "color",
+                        "other"
+                      ]
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "item": {
+                      "type": "string"
+                    },
                     "before": {},
                     "after": {}
                   },
                   "required": [
-                    "path"
+                    "path",
+                    "kind"
                   ]
                 }
               },
@@ -10770,11 +10794,35 @@
                               "path": {
                                 "type": "string"
                               },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "name",
+                                  "text",
+                                  "input",
+                                  "param_mapping",
+                                  "package_version",
+                                  "param",
+                                  "param_item",
+                                  "agent",
+                                  "seconds",
+                                  "members",
+                                  "color",
+                                  "other"
+                                ]
+                              },
+                              "key": {
+                                "type": "string"
+                              },
+                              "item": {
+                                "type": "string"
+                              },
                               "before": {},
                               "after": {}
                             },
                             "required": [
-                              "path"
+                              "path",
+                              "kind"
                             ]
                           }
                         }
@@ -10910,11 +10958,35 @@
                               "path": {
                                 "type": "string"
                               },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "name",
+                                  "text",
+                                  "input",
+                                  "param_mapping",
+                                  "package_version",
+                                  "param",
+                                  "param_item",
+                                  "agent",
+                                  "seconds",
+                                  "members",
+                                  "color",
+                                  "other"
+                                ]
+                              },
+                              "key": {
+                                "type": "string"
+                              },
+                              "item": {
+                                "type": "string"
+                              },
                               "before": {},
                               "after": {}
                             },
                             "required": [
-                              "path"
+                              "path",
+                              "kind"
                             ]
                           }
                         }
@@ -11042,11 +11114,35 @@
                     "path": {
                       "type": "string"
                     },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "name",
+                        "text",
+                        "input",
+                        "param_mapping",
+                        "package_version",
+                        "param",
+                        "param_item",
+                        "agent",
+                        "seconds",
+                        "members",
+                        "color",
+                        "other"
+                      ]
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "item": {
+                      "type": "string"
+                    },
                     "before": {},
                     "after": {}
                   },
                   "required": [
-                    "path"
+                    "path",
+                    "kind"
                   ]
                 }
               },
@@ -11117,11 +11213,35 @@
                               "path": {
                                 "type": "string"
                               },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "name",
+                                  "text",
+                                  "input",
+                                  "param_mapping",
+                                  "package_version",
+                                  "param",
+                                  "param_item",
+                                  "agent",
+                                  "seconds",
+                                  "members",
+                                  "color",
+                                  "other"
+                                ]
+                              },
+                              "key": {
+                                "type": "string"
+                              },
+                              "item": {
+                                "type": "string"
+                              },
                               "before": {},
                               "after": {}
                             },
                             "required": [
-                              "path"
+                              "path",
+                              "kind"
                             ]
                           }
                         }
@@ -11257,11 +11377,35 @@
                               "path": {
                                 "type": "string"
                               },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "name",
+                                  "text",
+                                  "input",
+                                  "param_mapping",
+                                  "package_version",
+                                  "param",
+                                  "param_item",
+                                  "agent",
+                                  "seconds",
+                                  "members",
+                                  "color",
+                                  "other"
+                                ]
+                              },
+                              "key": {
+                                "type": "string"
+                              },
+                              "item": {
+                                "type": "string"
+                              },
                               "before": {},
                               "after": {}
                             },
                             "required": [
-                              "path"
+                              "path",
+                              "kind"
                             ]
                           }
                         }
@@ -12137,11 +12281,35 @@
                         "path": {
                           "type": "string"
                         },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "name",
+                            "text",
+                            "input",
+                            "param_mapping",
+                            "package_version",
+                            "param",
+                            "param_item",
+                            "agent",
+                            "seconds",
+                            "members",
+                            "color",
+                            "other"
+                          ]
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "item": {
+                          "type": "string"
+                        },
                         "before": {},
                         "after": {}
                       },
                       "required": [
-                        "path"
+                        "path",
+                        "kind"
                       ]
                     }
                   },
@@ -12212,11 +12380,35 @@
                                   "path": {
                                     "type": "string"
                                   },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "name",
+                                      "text",
+                                      "input",
+                                      "param_mapping",
+                                      "package_version",
+                                      "param",
+                                      "param_item",
+                                      "agent",
+                                      "seconds",
+                                      "members",
+                                      "color",
+                                      "other"
+                                    ]
+                                  },
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "item": {
+                                    "type": "string"
+                                  },
                                   "before": {},
                                   "after": {}
                                 },
                                 "required": [
-                                  "path"
+                                  "path",
+                                  "kind"
                                 ]
                               }
                             }
@@ -12352,11 +12544,35 @@
                                   "path": {
                                     "type": "string"
                                   },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "name",
+                                      "text",
+                                      "input",
+                                      "param_mapping",
+                                      "package_version",
+                                      "param",
+                                      "param_item",
+                                      "agent",
+                                      "seconds",
+                                      "members",
+                                      "color",
+                                      "other"
+                                    ]
+                                  },
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "item": {
+                                    "type": "string"
+                                  },
                                   "before": {},
                                   "after": {}
                                 },
                                 "required": [
-                                  "path"
+                                  "path",
+                                  "kind"
                                 ]
                               }
                             }
@@ -12840,11 +13056,35 @@
                     "path": {
                       "type": "string"
                     },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "name",
+                        "text",
+                        "input",
+                        "param_mapping",
+                        "package_version",
+                        "param",
+                        "param_item",
+                        "agent",
+                        "seconds",
+                        "members",
+                        "color",
+                        "other"
+                      ]
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "item": {
+                      "type": "string"
+                    },
                     "before": {},
                     "after": {}
                   },
                   "required": [
-                    "path"
+                    "path",
+                    "kind"
                   ]
                 }
               },
@@ -12915,11 +13155,35 @@
                               "path": {
                                 "type": "string"
                               },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "name",
+                                  "text",
+                                  "input",
+                                  "param_mapping",
+                                  "package_version",
+                                  "param",
+                                  "param_item",
+                                  "agent",
+                                  "seconds",
+                                  "members",
+                                  "color",
+                                  "other"
+                                ]
+                              },
+                              "key": {
+                                "type": "string"
+                              },
+                              "item": {
+                                "type": "string"
+                              },
                               "before": {},
                               "after": {}
                             },
                             "required": [
-                              "path"
+                              "path",
+                              "kind"
                             ]
                           }
                         }
@@ -13055,11 +13319,35 @@
                               "path": {
                                 "type": "string"
                               },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "name",
+                                  "text",
+                                  "input",
+                                  "param_mapping",
+                                  "package_version",
+                                  "param",
+                                  "param_item",
+                                  "agent",
+                                  "seconds",
+                                  "members",
+                                  "color",
+                                  "other"
+                                ]
+                              },
+                              "key": {
+                                "type": "string"
+                              },
+                              "item": {
+                                "type": "string"
+                              },
                               "before": {},
                               "after": {}
                             },
                             "required": [
-                              "path"
+                              "path",
+                              "kind"
                             ]
                           }
                         }

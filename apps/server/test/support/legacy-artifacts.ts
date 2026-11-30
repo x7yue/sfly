@@ -54,3 +54,23 @@ export async function editHeadDocument(
 		await client.end();
 	}
 }
+
+/** 把一个场景的名称和说明在库里改掉：造「升级前存下的旧名字」（#714 之后新建、改名时拒绝的名称，库里已有的不动）。 */
+export async function renameScenarioInDb(
+	databaseUrl: string,
+	orchestrationId: string,
+	name: string,
+	description?: string,
+): Promise<void> {
+	const client = new pg.Client({ connectionString: databaseUrl });
+	await client.connect();
+	try {
+		const { rowCount } = await client.query(
+			"update orchestrations set name = $2, description = coalesce($3, description) where id = $1",
+			[orchestrationId, name, description ?? null],
+		);
+		if (rowCount !== 1) throw new Error(`没有场景 ${orchestrationId}`);
+	} finally {
+		await client.end();
+	}
+}

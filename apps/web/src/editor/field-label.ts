@@ -17,7 +17,7 @@ export function fieldLabel(node: DocNode | undefined, field: string): string {
 		if (node.kind === "async") return `子流程参数 ${second}`;
 		if (node.kind === "entry" || node.kind === "subflow_entry") {
 			const index = Number(second);
-			const item = third === undefined ? undefined : PARAM_ITEM[third];
+			const item = third === undefined ? undefined : lookup(PARAM_ITEM, third);
 			if (Number.isInteger(index) && item) {
 				const name = node.params[index]?.name;
 				return name
@@ -29,8 +29,15 @@ export function fieldLabel(node: DocNode | undefined, field: string): string {
 	if ((head === "inputs" || head === "value") && second !== undefined) {
 		return node.kind === "async" ? `子流程参数 ${second}` : `输入 ${second}`;
 	}
-	return NODE_FIELD[head] ?? field;
+	return lookup(NODE_FIELD, head) ?? field;
 }
+
+/**
+ * 按路径里的一段查表，只认表自己的键：路径来自文档（多出来的字段名），`toString`、`constructor` 这样和对象原型同名的
+ * 直接写 `table[key]` 会拿到原型上的函数，既不是字段名，也不会落到「原样返回」。
+ */
+const lookup = (table: Readonly<Record<string, string>>, key: string): string | undefined =>
+	Object.hasOwn(table, key) ? table[key] : undefined;
 
 /** 英文（`secret`）和前面的中文之间留一个空格。 */
 const spaced = (item: string) => (/^[A-Za-z]/.test(item) ? ` ${item}` : item);
@@ -75,7 +82,7 @@ function sceneField(head: string, second?: string, third?: string): string | und
 	if (head === "packages" && second !== undefined) return `节点包 ${second} 的版本`;
 	if (head === "edges" && second !== undefined && third !== undefined) {
 		const index = Number(second);
-		const end = EDGE_END[third];
+		const end = lookup(EDGE_END, third);
 		if (Number.isInteger(index) && end) return `第 ${index + 1} 条连线的${end}`;
 	}
 	return undefined;
