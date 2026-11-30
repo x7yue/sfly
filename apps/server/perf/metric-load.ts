@@ -64,7 +64,7 @@ const NODE = "load";
 /** 同步探测用的任务 ID：不存在的任务，控制面忽略这条结果但仍按顺序回 Ack。 */
 const PROBE_TASK = "00000000-0000-4000-8000-00000000beef";
 
-export const metricName = (i: number) => `m${String(i).padStart(2, "0")}`;
+const metricName = (i: number) => `m${String(i).padStart(2, "0")}`;
 
 /** 负载里的一个任务（节点的一次尝试，派发给某个假 Agent）。 */
 export interface LoadTask {

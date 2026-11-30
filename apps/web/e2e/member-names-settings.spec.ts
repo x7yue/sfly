@@ -185,7 +185,7 @@ test("项目密钥：列表的名字和最后设置的人、被引用的地方�
 	coverage.verify();
 });
 
-test("项目：顶栏的项目切换（按钮、读屏名称、菜单）、进不了项目的页面（标题里地址上的标识、能进的项目）、令牌的限定项目", async ({
+test("项目：顶栏的项目切换（按钮、读屏名称、菜单）、项目设置页的标题、进不了项目的页面（标题里地址上的标识、能进的项目）、令牌的限定项目", async ({
 	page,
 	controlPlane,
 }) => {
@@ -195,6 +195,7 @@ test("项目：顶栏的项目切换（按钮、读屏名称、菜单）、进�
 		[PROJECT, "项目切换的按钮"],
 		[PROJECT, "项目切换的读屏名称"],
 		[PROJECT, "项目切换的菜单"],
+		[PROJECT, "项目设置页的标题"],
 		[MISSING, "进不了项目的标题"],
 		[PROJECT, "进不了项目时能进的项目"],
 		[PROJECT, "令牌的限定项目"],
@@ -219,6 +220,17 @@ test("项目：顶栏的项目切换（按钮、读屏名称、菜单）、进�
 		PROJECT,
 	);
 	await page.keyboard.press("Escape");
+
+	await page.goto("/p/beta/settings");
+	await expectField(
+		page,
+		coverage,
+		region(
+			"项目设置页的标题",
+			page.getByRole("heading", { level: 1, name: "项目设置" }).locator("xpath=.."),
+		),
+		PROJECT,
+	);
 
 	await page.goto(`/p/${encodeURIComponent(MISSING.value)}/orchestrations`);
 	const empty = page.getByRole("region").filter({ hasText: "进不了项目" });

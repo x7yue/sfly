@@ -18,6 +18,38 @@ export const NodeName = z
  */
 export const DEV_VERSION = "dev";
 
+/**
+ * 不能用的输入名、输出名（#917）：JavaScript 里对象原型的名字。Python 的参数名、返回的键都可以叫它，但控制面和控制台按名字取值、
+ * 赋值都会出错，解析 `properties` 时这个键还会被悄悄去掉（zod 解析记录时跳过它），这个输入永远填不上、这个输出永远引用不了。
+ */
+export const RESERVED_IO_NAME = "__proto__";
+
+/** 用了 {@link RESERVED_IO_NAME} 时的说明（`what` 是「输入」或「输出」）。 */
+export const reservedIoNameMessage = (what: "输入" | "输出"): string =>
+	`${what}名 ${RESERVED_IO_NAME} 不能用：它是 JavaScript 里对象原型的名字，按名字取值、赋值都会出错。换一个名字`;
+
+/**
+ * 元信息里（发布的 `sfly-package.json`、Agent 上报的开发版本）叫 {@link RESERVED_IO_NAME} 的输入、输出：只能看原始的 JSON
+ * （解析之后就没有了）。返回的每一项是一句说明，写明是哪个节点；空表示没有。
+ */
+export function reservedIoNames(nodes: unknown): string[] {
+	if (!Array.isArray(nodes)) return [];
+	return nodes.flatMap((node: unknown) => {
+		if (!isObject(node)) return [];
+		return (["inputs", "outputs"] as const).flatMap((io) => {
+			const schema = node[io];
+			const properties = isObject(schema) ? schema.properties : undefined;
+			if (!isObject(properties) || !Object.hasOwn(properties, RESERVED_IO_NAME)) return [];
+			return [
+				`节点 ${String(node.name)} 的${reservedIoNameMessage(io === "inputs" ? "输入" : "输出")}`,
+			];
+		});
+	});
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
 /** 节点输入或输出的 JSON Schema（type=object，properties 的键即参数名 / 输出键）。 */
 export const IoSchema = z.looseObject({
 	type: z.literal("object"),

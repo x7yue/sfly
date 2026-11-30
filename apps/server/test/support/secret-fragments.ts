@@ -10,7 +10,7 @@ const BLANK = "•";
 const CONTEXT = 30;
 
 /** `value` 里连续 `size` 个字符的每一段（去重）。 */
-export function fragmentsOf(value: string, size = 4): string[] {
+function fragmentsOf(value: string, size = 4): string[] {
 	const found = new Set<string>();
 	for (let i = 0; i + size <= value.length; i++) found.add(value.slice(i, i + size));
 	return [...found];

@@ -1,4 +1,4 @@
-import { isRemovedNodeKind, OrchestrationNode, type StoredNode } from "@sfly/schema";
+import { isRemovedNodeKind, lockedVersion, OrchestrationNode, type StoredNode } from "@sfly/schema";
 import { type DocumentEdit, type Rejected, rejected } from "./edit-result.js";
 import type { Position } from "./layout.js";
 import { named, say } from "./message-parts.js";
@@ -55,7 +55,7 @@ export function copiedNodeText(
 	const problem = copyProblem(found);
 	if (problem) return rejected(problem);
 	const { position: _, ...node } = found;
-	const version = node.kind === "package" ? doc.packages[node.package] : undefined;
+	const version = node.kind === "package" ? lockedVersion(doc.packages, node.package) : undefined;
 	const content = {
 		type: NODE_CLIPBOARD_TYPE,
 		node,
@@ -114,7 +114,7 @@ export function placeCopy<D extends CopyDocument>(
 	const node = { ...copied.node, id, position } as StoredNode;
 	const pkg = node.kind === "package" ? node.package : undefined;
 	const packages =
-		pkg && copied.packageVersion && doc.packages[pkg] === undefined
+		pkg && copied.packageVersion && lockedVersion(doc.packages, pkg) === undefined
 			? { ...doc.packages, [pkg]: copied.packageVersion }
 			: doc.packages;
 	return { ok: true, id, doc: { ...doc, nodes: [...doc.nodes, node], packages } };
