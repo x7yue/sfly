@@ -12,6 +12,8 @@ import type { PackageNode } from "./chain.js";
 export interface VersionInUse {
 	version: string;
 	runId: string;
+	/** 运行所在的项目：链到控制台的运行页用（`/p/<项目>/runs/<id>`）。 */
+	project: string;
 	scenario: string;
 	runStartedAt: Date;
 }
@@ -33,12 +35,13 @@ export async function otherVersionsInUse(
 	const rows = await db.execute<{
 		version: string;
 		run_id: string;
+		project: string;
 		scenario: string;
 		run_started_at: Date | string;
 	}>(sql`
 		select distinct on (t.run_id)
 			v.document -> 'packages' ->> n.package as version,
-			t.run_id, o.name as scenario, r.started_at as run_started_at
+			t.run_id, r.project_id as project, o.name as scenario, r.started_at as run_started_at
 		from tasks t
 		join runs r on r.id = t.run_id
 		join orchestrations o on o.id = r.orchestration_id
@@ -62,6 +65,7 @@ export async function otherVersionsInUse(
 		.map((r) => ({
 			version: r.version,
 			runId: r.run_id,
+			project: r.project,
 			scenario: r.scenario,
 			runStartedAt: new Date(r.run_started_at),
 		}))
@@ -86,11 +90,11 @@ export function versionInUseMessage(
 	version: string,
 	agent: string,
 	inUse: readonly VersionInUse[],
-	context: { now: Date; runLink: (runId: string) => string },
+	context: { now: Date; runLink: (project: string, runId: string) => string },
 ): string {
 	const runs = inUse.slice(0, LISTED_RUNS).map((r) => {
 		const elapsed = ranFor(context.now.getTime() - r.runStartedAt.getTime());
-		return `${node.package}@${r.version}（场景「${r.scenario}」的运行 ${context.runLink(r.runId)}，${elapsed}）`;
+		return `${node.package}@${r.version}（场景「${r.scenario}」的运行 ${context.runLink(r.project, r.runId)}，${elapsed}）`;
 	});
 	const more = inUse.length > LISTED_RUNS ? ` 等 ${inUse.length} 个运行` : "";
 	return `节点 ${nodeNameWithId(node)} 用的是 ${node.package}@${version}，但它派发到的 Agent ${agent} 上正在执行 ${runs.join("、")}${more}：同一台 Agent 上一个节点包只能装一个版本，装上 ${version} 会换掉正在执行的代码。等那次运行结束再触发，或者把这个节点换到另一台 Agent`;
