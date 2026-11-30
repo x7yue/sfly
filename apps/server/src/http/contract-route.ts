@@ -1,4 +1,5 @@
 import {
+	type ApprovableKind,
 	checkRouteDeclarations,
 	DECLARATION_RULES,
 	type DeclarationRules,
@@ -243,25 +244,35 @@ function register<D extends RouteDef>(
 				);
 			}
 			if (req.pendingApproval !== null && req.access !== null && app.pendingOperations !== null) {
-				return submitPending(app.pendingOperations, def, req, reply, request.body);
+				return submitPending(
+					app.pendingOperations,
+					def,
+					req,
+					reply,
+					req.pendingApproval,
+					request.body,
+				);
 			}
 			return handler(request, reply, req);
 		},
 	});
 }
 
-/** 把越权、可以批准的请求存成待批准的操作（#496）：202 和操作；会话已结束、待批准的太多了是 409。 */
-async function submitPending(
+/**
+ * 把越权、可以批准的请求存成待批准的操作（#496）：202 和操作；会话已结束、待批准的太多了是 409。访问检查说「可以批准」的在这里
+ * 自动调；在处理函数里才知道越权的（用没勾选的 Agent，触发准入里查）由处理函数调。
+ */
+export async function submitPending(
 	operations: PendingOperations,
 	def: RouteDef,
 	req: FastifyRequest,
 	reply: FastifyReply,
+	pending: { kind: ApprovableKind; reason: string; approvedAgents?: readonly string[] },
 	/** 按契约解析之后的请求体（算摘要用；存下、重放的是原样的 `req.body`）。 */
 	parsedBody: unknown,
 ): Promise<FastifyReply> {
-	const pending = req.pendingApproval;
 	const access = req.access;
-	if (pending === null || access === null) throw new Error("没有待批准的请求");
+	if (access === null) throw new Error("没有待批准的请求");
 	try {
 		const accepted = await operations.submit(access, {
 			kind: pending.kind,
@@ -276,6 +287,7 @@ async function submitPending(
 			),
 			body: req.body ?? null,
 			parsedBody,
+			...(pending.approvedAgents === undefined ? {} : { approvedAgents: pending.approvedAgents }),
 		});
 		return reply.code(202).send(accepted);
 	} catch (error) {

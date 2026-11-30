@@ -315,6 +315,30 @@ export const CopiedOrchestrationView = z.object({
 /** 一项字段的变化：`path` 例如 `default_agent`、`packages.http`、`inputs.url`、`params.env`；前后值不存在时没有这个字段。 */
 export const FieldChangeView = z.object({
 	path: z.string(),
+	/**
+	 * 哪一种字段（@sfly/orchestration 的 `FieldKind`，#714）：`name` 单行的名字（显示名称、子流程名称、注释框标题）、`text` 多行的正文
+	 * （备注）、`input` 包节点的输入值、`param_mapping` 传给子流程的参数、`package_version` 锁定的节点包版本、`param` 整条入口参数声明、
+	 * `param_item` 入口参数声明的一项、`agent`、`seconds`（超时）、`members`（注释框的成员）、`color`、`other`。按它决定怎么显示，
+	 * 不从 `path` 猜：包名、输入键是起的名字，可以和结构上的键同名。
+	 */
+	kind: z.enum([
+		"name",
+		"text",
+		"input",
+		"param_mapping",
+		"package_version",
+		"param",
+		"param_item",
+		"agent",
+		"seconds",
+		"members",
+		"color",
+		"other",
+	]),
+	/** 动态的键：输入键、子流程的参数名、包名、入口参数名（`input`、`param_mapping`、`package_version`、`param`、`param_item` 有）。 */
+	key: z.string().optional(),
+	/** `param_item` 改的是入口参数声明的哪一项（`description`、`default`……）。 */
+	item: z.string().optional(),
 	/** 改之前的值；之前没有这一项（新加的输入、参数、包）时没有这个字段。 */
 	before: z.unknown().optional(),
 	/** 改之后的值；之后没有这一项（删掉的输入、参数、包）时没有这个字段。 */

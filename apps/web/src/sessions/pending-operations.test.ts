@@ -37,6 +37,7 @@ const view = (over: Partial<PendingOperationView> = {}): PendingOperationView =>
 	method: "POST",
 	path: `/orchestrations/${SCENARIO}/versions`,
 	reason: "会话令牌只能改这个会话建的和勾选了的场景",
+	agents: null,
 	summary: {
 		state: "computed",
 		lines: [

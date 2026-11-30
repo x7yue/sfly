@@ -391,13 +391,101 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"editor/inspector/ReferencePicker.tsx": { wrapped: ["value", "value"] },
 			"editor/inspector/ZoomEditor.tsx": { wrapped: ["name"] },
 			"feishu-bots/dialogs.tsx": { wrapped: ["reference.input"] },
-			"versions/DocumentDiffView.tsx": { wrapped: ["text", "tail", "tail"] },
+			"versions/DocumentDiffView.tsx": {
+				wrapped: ["valueParts(value)", "valueText(change.key ?? change.path)"],
+			},
 		},
 	},
 	{
 		area: "线路上站的悬停提示（节点名和状态，#655）",
 		files: {
 			"components/run-lines.tsx": { wrapped: ["runNodeName(station.node)"] },
+		},
+	},
+	{
+		area: "成员写的名称和正文：场景的名称和说明、节点的显示名称和节点 ID、子流程的名称、注释框的标题、备注（#714 第 1 部分：共用的出口、编辑器和画布、版本历史和对比、场景列表、命令面板）",
+		files: {
+			"components/app-shell/CommandPalette.tsx": {
+				wrapped: ["o.name", "o.name", "r.orchestration_name"],
+			},
+			"components/canvas/AnnotationBoxes.tsx": {
+				wrapped: [
+					"annotation.title",
+					"annotation.title",
+					"annotation.title",
+					"annotation.title",
+					"note",
+					"note",
+				],
+			},
+			"components/canvas/CanvasToolbar.tsx": { wrapped: ["annotation.title"] },
+			"components/canvas/FlowCanvas.tsx": { wrapped: ["hint"] },
+			"components/canvas/NodeCard.tsx": { wrapped: ["title"] },
+			"components/canvas/SubflowRegions.tsx": { wrapped: ["name", "r.name", "r.name"] },
+			"components/node-name.tsx": {
+				wrapped: [
+					"node.node_id",
+					"node.node_id",
+					"node.node_id",
+					"node.node_id",
+					"node.node_id",
+					"name",
+				],
+				truncate: 2,
+			},
+			"components/note-icon.tsx": { wrapped: ["note", "note"] },
+			"editor/EditorChrome.tsx": { truncate: 1 },
+			"editor/OutlinePanel.tsx": { wrapped: ["annotation.title", "annotation.title"], truncate: 2 },
+			"editor/ScenarioEditor.tsx": { wrapped: ["orchestration.name"] },
+			"editor/annotation-menu.tsx": { wrapped: ["annotation.title"] },
+			"editor/inspector/AnnotationInspector.tsx": {
+				wrapped: ["withoutEdgeWhitespace(annotation.title) || id", "m.label", "m.label"],
+				truncate: 1,
+			},
+			"editor/inspector/Inspector.tsx": {
+				wrapped: [
+					"e.message",
+					"e.message",
+					"node ? nodeNameWithId(node) : nodeId",
+					"nameWithId(annotationId, annotation?.title)",
+				],
+			},
+			"editor/inspector/node-forms.tsx": {
+				wrapped: ["subflowLabel(subflow)", "subflowLabel(c)", "label(current)"],
+			},
+			"editor/run-state/RunState.tsx": {
+				wrapped: ["openInLabel(MONITOR_DETAIL_LABEL, runNodeName(view))"],
+			},
+			"editor/subflow-forms.tsx": { wrapped: ["field.shown"] },
+			"scenarios/ScenarioList.tsx": {
+				wrapped: ["scenario.name", "scenario.name", "scenario.description"],
+				truncate: 2,
+			},
+			"scenarios/dialogs.tsx": { wrapped: ["scenario.name", "scenario.name"] },
+			"versions/DocumentDiffView.tsx": {
+				wrapped: [
+					"e.from",
+					"e.from",
+					"e.to",
+					"e.to",
+					"a.title",
+					"a.title",
+					"a.title",
+					"a.id",
+					"a.id",
+					"a.id",
+					"valueParts(value)",
+					"value",
+					"key",
+					"kind",
+					"valueText(change.key ?? change.path)",
+					"valueText(change.path)",
+					"joinUntrusted(diff.moved, fixed`, `)",
+					"paramDeclParts(value)",
+					"joinParts(value.map(valueParts), fixed`、`)",
+				],
+			},
+			"versions/VersionHistory.tsx": { wrapped: ["name", "name", "name"] },
 		},
 	},
 ];
@@ -444,6 +532,26 @@ function sitesIn(source: string): { wrapped: string[]; truncate: number } {
 	}
 	for (const m of source.matchAll(/untrustedPlain\(/g)) {
 		wrapped.push(squash(balanced(source, m.index + m[0].length, "(", ")")));
+	}
+	// 拼着别人写的名字的一句话（`<UntrustedParts parts={…} />`，名字在自己的边界上处理），记 `parts`。
+	for (const m of source.matchAll(/<UntrustedParts\b/g)) {
+		const end = source.indexOf("/>", m.index + m[0].length);
+		const tag = source.slice(m.index + m[0].length, end);
+		const prop = /\bparts=\{/.exec(tag);
+		if (prop)
+			wrapped.push(
+				squash(balanced(source, m.index + m[0].length + prop.index + prop[0].length, "{", "}")),
+			);
+	}
+	// 页头的标题是别人写的（`<PageHeader untrustedTitle title={…}>`），记 `title`。
+	for (const m of source.matchAll(/<PageHeader\b/g)) {
+		const end = source.indexOf(">", m.index + m[0].length);
+		const tag = source.slice(m.index + m[0].length, end);
+		const prop = /\btitle=\{/.exec(tag);
+		if (/\buntrustedTitle\b/.test(tag) && prop)
+			wrapped.push(
+				squash(balanced(source, m.index + m[0].length + prop.index + prop[0].length, "{", "}")),
+			);
 	}
 	const truncate = [...source.matchAll(/<Truncate\b[^>]*?\buntrusted\b/gs)].length;
 	return { wrapped, truncate };

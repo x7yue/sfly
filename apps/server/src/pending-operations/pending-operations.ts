@@ -73,6 +73,8 @@ export interface SubmittedRequest {
 	body: unknown;
 	/** 按契约解析之后的请求体（补上默认值，和处理函数拿到的一样）：算摘要用，不存。没给时用 `body`。 */
 	parsedBody?: unknown;
+	/** 「用没勾选的 Agent」要放开的 Agent（`kind = 'agent'` 才有）。 */
+	approvedAgents?: readonly string[];
 }
 
 /** 规范化的 JSON（对象的键排序）：同一个请求得到同一个 HMAC。 */
@@ -241,6 +243,7 @@ export class PendingOperations {
 					route: request.route,
 					summary,
 					params: request.params,
+					approvedAgents: request.approvedAgents === undefined ? null : [...request.approvedAgents],
 					requestHash: hash,
 					reason: request.reason,
 					status: "pending",
@@ -455,6 +458,7 @@ export class PendingOperations {
 				tokenName: sessionTokenName({ id: row.sessionId, title }),
 				route: row.route,
 				params: row.params,
+				...(row.approvedAgents === null ? {} : { approvedAgents: row.approvedAgents }),
 			});
 		} catch {
 			// 说明里不带原因的细节（可能是请求体里的东西）。
@@ -604,6 +608,7 @@ function viewOf(row: Row, names: ReadonlyMap<string, string>): PendingOperationV
 		path: row.path,
 		reason: row.reason,
 		summary: row.summary ?? { state: "none" },
+		agents: row.approvedAgents,
 		status: row.status,
 		requested_by: names.get(row.requestedByUserId) ?? "",
 		created_at: row.createdAt.toISOString(),

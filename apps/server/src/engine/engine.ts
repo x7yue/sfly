@@ -293,7 +293,12 @@ export class Engine implements AgentSessionHandler {
 			// 会话没勾选「联调时可以使用项目密钥」时这次运行不解析 secret 参数（#497），按会话此刻的勾选定下、记在运行上。
 			const withholdSecrets = await withholdsSecrets(step.tx, actor.sessionId);
 			// 会话触发的运行只能用会话此刻勾选的 Agent（#495）：快照记在运行上，派发时按它核对，之后改勾选不影响这次运行。
-			const granted = await grantedAgents(step.tx, actor.sessionId);
+			// 批准了「用没勾选的 Agent」的（#496）：在会话的勾选之外只多放开批准的那几台，secret、机器人仍按会话。
+			const sessionGranted = await grantedAgents(step.tx, actor.sessionId);
+			const granted =
+				sessionGranted === null || actor.approvedAgents === undefined
+					? sessionGranted
+					: [...new Set([...sessionGranted, ...actor.approvedAgents])].sort();
 			const admitted = await this.deps.admitTrigger(step.tx, orchestrationId, {
 				...request,
 				grantedAgents: granted,

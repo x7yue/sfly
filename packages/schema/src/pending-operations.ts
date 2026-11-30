@@ -96,6 +96,8 @@ export const PendingOperationView = z.object({
 	reason: z.string(),
 	/** 这个请求要做什么（{@link OperationSummary}）。 */
 	summary: OperationSummary,
+	/** 「用没勾选的 Agent」（`agent`）批准后放开的 Agent（按名字排）；其余种类为 null。 */
+	agents: z.array(z.string()).nullable(),
 	status: z.enum(PENDING_OPERATION_STATUSES),
 	/** 发起人（会话的发起人）的显示名。 */
 	requested_by: z.string(),

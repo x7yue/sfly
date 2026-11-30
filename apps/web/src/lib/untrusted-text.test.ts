@@ -5,9 +5,15 @@ import { describe, expect, it } from "vitest";
 import { Truncate } from "../components/ui/truncate";
 import { UntrustedText } from "../components/untrusted-text";
 import {
+	fixed,
+	foldTextLayout,
 	hasHidden,
 	isPlainText,
+	partsText,
 	type UntrustedMode,
+	untrusted,
+	untrustedJsonString,
+	untrustedPartsPlain,
 	untrustedPlain,
 	untrustedSegments,
 } from "./untrusted-text";
@@ -455,5 +461,50 @@ describe("Truncate 的 untrusted 选项", () => {
 	it("没传 untrusted 的 Truncate 不处理文字（只有别人写的文字才传）", () => {
 		const html = renderToStaticMarkup(createElement(Truncate, {} as never, "a\u200Bb"));
 		expect(html).toContain("\u200B");
+	});
+});
+
+describe("一句话里拼着别人写的名字（#714）", () => {
+	const ZWJ = String.fromCodePoint(0x200d);
+	it("名字在自己的边界上处理：开头的零宽连接符前面拼着「「」也照样写出来；整句处理会漏掉它", () => {
+		const parts = [fixed`加入「`, untrusted(`${ZWJ}准备`), fixed`」`];
+		expect(untrustedPartsPlain(parts)).toBe("加入「⟨U+200D⟩准备」");
+		expect(untrustedPlain(partsText(parts))).toBe(`加入「${ZWJ}准备」`);
+	});
+
+	it("固定文案里不能插值：插了值类型检查不过、运行时抛错（默认不可信）", () => {
+		const id = String(Date.now());
+		// @ts-expect-error 插了值：值要写成 untrusted(…)
+		expect(() => fixed`子流程入口节点 ${id}`).toThrow("不能插值");
+		expect(partsText([fixed`松手`, untrusted(id)])).toBe(`松手${id}`);
+	});
+
+	it("JSON 里的字符串：先在原字符串的边界上找出要写出来的字符，再把原样的部分按 JSON 转义", () => {
+		const TAB = "\t";
+		// 开头的零宽连接符照样写出来（前面没有转义的反斜杠）；引号、反斜杠按 JSON 转义。
+		expect(untrustedPlain(`${ZWJ}"a\\b`, "line", { jsonString: true })).toBe('⟨U+200D⟩\\"a\\\\b');
+		// 制表符写成 U+0009 一小块，不是 JSON 的 \t：和内容本来就是反斜杠加 t 的分得开。
+		expect(untrustedPlain(`a${TAB}b`, "line", { jsonString: true })).toBe("a⟨U+0009⟩b");
+		expect(untrustedPlain("a\\tb", "line", { jsonString: true })).toBe("a\\\\tb");
+		// 没有要写出来的字符时也转义。
+		expect(untrustedPlain('x","y', "line", { jsonString: true })).toBe('x\\",\\"y');
+		// 拼成原文就是那段 JSON；纯文字出口也转义。
+		const parts = (text: string) => [fixed`["`, untrustedJsonString(text), fixed`"]`];
+		expect(partsText(parts('x","y'))).toBe(JSON.stringify(['x","y']));
+		expect(untrustedPartsPlain(parts('x","y'))).not.toBe(untrustedPartsPlain([fixed`["x","y"]`]));
+		// 组件同样。
+		const html = renderToStaticMarkup(
+			createElement(UntrustedText, { text: `${ZWJ}x","y`, jsonString: true }),
+		);
+		expect(html).toContain("U+200D");
+		expect(html).toContain("x\\&quot;,\\&quot;y");
+		expect(
+			renderToStaticMarkup(createElement(UntrustedText, { text: 'x"y', jsonString: true })),
+		).toBe("x\\&quot;y");
+	});
+
+	it("多行的正文放进单行：换行、制表符、换行前的回车折成空格，单独的回车照样写出来", () => {
+		expect(foldTextLayout("第一行\n第二行\t第三列\r\n第四行")).toBe("第一行 第二行 第三列 第四行");
+		expect(untrustedPlain(foldTextLayout("a\rb"))).toBe("a⟨U+000D⟩b");
 	});
 });

@@ -1,4 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { UntrustedParts } from "#/components/untrusted-text";
+import type { TextPart } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -12,7 +14,7 @@ import { PopoverClose } from "@/components/ui/popover";
  */
 
 /** 名称有什么问题（为空、重名）；可以使用时返回 null。 */
-type ProblemOf = (name: string) => string | null;
+type ProblemOf = (name: string) => TextPart[] | null;
 type FocusRef = (el: HTMLInputElement | null) => void;
 
 function useSubflowName(problemOf: ProblemOf) {
@@ -52,7 +54,12 @@ function SubflowNameField({
 				aria-invalid={field.shown !== null || undefined}
 				onChange={(e) => field.setName(e.target.value)}
 			/>
-			{field.shown && <p className="m-0 text-xs text-danger-fg">{field.shown}</p>}
+			{field.shown && (
+				// 重名的提示里带着已有子流程的名称（成员写的）：名称在自己的边界上处理。
+				<p className="m-0 text-xs text-danger-fg">
+					<UntrustedParts parts={field.shown} />
+				</p>
+			)}
 			<p className="m-0 text-xs text-fg-3">场景内唯一；停止子流程节点按名称选择子流程。</p>
 		</>
 	);
