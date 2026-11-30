@@ -23,6 +23,7 @@ from typing import Any
 from sfly.cli.client import ApiError, Client, segment
 from sfly.cli.error_headline import error_location, location_line, split_error
 from sfly.cli.errors import CliError
+from sfly.cli.safe_text import untrusted
 from sfly.cli.run_view import (
     NodeRef,
     chain_name,
@@ -375,13 +376,17 @@ def _render_failed(item: Mapping[str, Any]) -> list[str]:
     if error:
         # 「错误：」那一行是失败原因的一行（去掉异常的模块路径，第一行以冒号结尾时接上下一行，
         # 和网页一致），没有并进它的各行原样接在下面；`--json` 里的 error.message 是完整的原文。
+        # 错误信息和出错位置是节点写的：失败原因的一行、下面的各行各自在不可信内容的标记以内（#425）。
         headline, rest = split_error(error["message"])
-        lines.append(f"    错误：{error['kind']}：{headline}")
+        lines.append(f"    错误：{error['kind']}：{untrusted(headline)}")
         # 出错位置紧跟在失败原因后面，堆栈之前：不用翻堆栈（旧版本的控制面没有这个键）。
         location = error_location(error)
         if location:
             lines.append(f"    {location_line(location)}")
-        lines.extend(f"      {line}".rstrip() for line in rest)
+        while rest and not rest[0].strip():
+            rest = rest[1:]
+        if rest:
+            lines.append("      " + untrusted("\n".join(rest), indent="      "))
     else:
         lines.append("    错误：没有错误信息")
     logs = item.get("logs") or []
@@ -400,17 +405,20 @@ def _render_action(action: Mapping[str, Any]) -> list[str]:
     # （`sfly run actions <运行> --node main:b`）；第几次尝试写在后面。
     node = with_display_name(f"{action['chain']}:{action['node']}", action.get("display_name"))
     lines = [
-        f"  {node}（第 {action['attempt']} 次尝试）  {action['name']}"
+        f"  {node}（第 {action['attempt']} 次尝试）  {untrusted(str(action['name']))}"
         f"（耗时 {format_duration(action['duration_ms'])}，{action['ended_at']} 结束）"
     ]
     fields = action["fields"]
     if fields:
-        lines.append("    " + "，".join(f"{key}={value}" for key, value in fields.items()))
+        lines.append("    " + action_fields_text(fields))
     if action["reason"]:
-        first, *rest = str(action["reason"]).splitlines() or [""]
-        lines.append(f"    原因：{first}")
-        lines.extend(f"      {line}".rstrip() for line in rest)
+        lines.append(f"    原因：{untrusted(str(action['reason']), indent='      ')}")
     return lines
+
+
+def action_fields_text(fields: Mapping[str, Any]) -> str:
+    """动作的字段：`键=值，键=值`；键和值都是节点写的，各自在不可信内容的标记以内（#425）。"""
+    return "，".join(f"{untrusted(str(key))}={untrusted(str(value))}" for key, value in fields.items())
 
 
 def _render_attention(item: Mapping[str, Any]) -> list[str]:

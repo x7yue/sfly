@@ -37,7 +37,16 @@ from sfly.name_rule import (
 )
 
 # 表和位置规则在 `sfly.name_rule`（节点运行时也用），这里照旧能导入。
-__all__ = ["UNSAFE_RANGES", "dump_json_safe", "json_text_safe", "misplaced_exceptions", "printable"]
+__all__ = [
+    "UNTRUSTED_CLOSE",
+    "UNTRUSTED_OPEN",
+    "UNSAFE_RANGES",
+    "dump_json_safe",
+    "json_text_safe",
+    "misplaced_exceptions",
+    "printable",
+    "untrusted",
+]
 
 # 和 text-safety.ts 同一张表的码位范围：C0、DEL、C1，行分隔符和段分隔符，默认可忽略的码位
 # （去掉零宽连接符、零宽不连字符、变体选择符），盲文空白，行间注释的锚点和埃及象形文字的格式控制，
@@ -96,6 +105,34 @@ def printable(text: str) -> str:
     其余不该到终端的字符（含串序列的开头和结尾、位置不对的零宽连接符这类）写成 `\\uXXXX`，
     文字都留着。"""
     return _UNSAFE.sub(_escaped, _escape_misplaced(_ESCAPE_SEQUENCE.sub("", text)))
+
+
+# ---------------------------------------------------------------- 不可信内容的边界（#425）
+
+#: 不可信内容的开始、结束标记：`⟦` U+27E6、`⟧` U+27E7（数学用的白方括号）。日志和说明文字里几乎不会出现，
+#: 终端里各占一格（表格按显示宽度对齐不受影响）。
+UNTRUSTED_OPEN = "\u27e6"
+UNTRUSTED_CLOSE = "\u27e7"
+_MARKER = re.compile("[\u27e6\u27e7]")
+
+
+def untrusted(text: str, *, indent: str = "") -> str:
+    """来自运行和场景、平台不能担保内容的文字（日志、节点输出、错误信息、动作的字段、说明和备注……）
+    在文本输出里的唯一写法（#425）：`⟦内容⟧`。所有命令都经这个函数输出这类文字，标记只在这里生成。
+
+    - 内容先在**自己的边界上**过 `printable`（转义序列、看不见的字符写成 `\\uXXXX`；位置不对的零宽连接符
+      从内容自己的开头算，不受前面拼着的 `⟦` 影响）；
+    - 再把内容里的 `⟦`、`⟧` 写成 `\\u27e6`、`\\u27e7`：内容里出现结束标记的字面量，也不会让后面的内容
+      落到标记之外，标记以内再出现的 `⟧` 一定是真的结束；
+    - 内容有多行时，后面的行前面加上 `indent`（和周围的缩进对齐），行尾的空白去掉；标记包住整段，
+      结束标记接在最后一行的末尾。
+
+    `--json` 不经这里：JSON 的字段本身就是边界（`docs/guide/platform-cli.md`「输出约定」）。"""
+    body = _MARKER.sub(lambda m: _hex_escape(m.group()), printable(text))
+    if "\n" in body:
+        first, *rest = body.split("\n")
+        body = "\n".join([first.rstrip(), *(f"{indent}{line}".rstrip() for line in rest)])
+    return f"{UNTRUSTED_OPEN}{body}{UNTRUSTED_CLOSE}"
 
 
 def _json_escaped(match: re.Match[str]) -> str:
