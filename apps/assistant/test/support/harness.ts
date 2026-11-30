@@ -34,12 +34,12 @@ import { FakeModel, modelsJson } from "./fake-model.js";
 import { FakeWorkbench } from "./fake-workbench.js";
 
 export const SECRET = "assistant-test-shared-secret-0123456789abcdef";
-export const repoRoot = resolve(import.meta.dirname, "../../../..");
+const repoRoot = resolve(import.meta.dirname, "../../../..");
 export const skillsDir = join(repoRoot, "docs", "guide", "skills");
 
 let extensionPromise: Promise<string> | undefined;
 /** 打包好的远程工具扩展（每个测试进程打一次）。 */
-export function extensionBundle(): Promise<string> {
+function extensionBundle(): Promise<string> {
 	extensionPromise ??= buildExtension(
 		join(mkdtempSync(join(tmpdir(), "sfly-assistant-ext-")), "extension.mjs"),
 	);
