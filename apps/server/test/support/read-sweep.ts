@@ -19,7 +19,7 @@ export interface SweepIds {
 }
 
 /** 路径参数填什么：看路径的前缀和参数名；没见过的组合直接报错，新接口要在这里补上取值。 */
-export const fillPath = (path: string, ids: SweepIds) =>
+const fillPath = (path: string, ids: SweepIds) =>
 	path.replace(/:([A-Za-z]+)|\*$/g, (_, name?: string) => {
 		if (name === undefined) return "x";
 		if (name === "id") {
