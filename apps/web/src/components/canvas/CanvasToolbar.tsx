@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { ANNOTATION_COLOR_LABEL, ARRANGE_LABEL } from "#/lib/copy";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AnnotationColorPicker } from "./AnnotationColorPicker";
@@ -130,7 +131,10 @@ export function AnnotationToolbar({
 }) {
 	const arrangeable = annotation.subflows.length === 0 && nodeMembers.length > 1;
 	return (
-		<FloatingToolbar label={`注释框 ${annotation.title} 的工具条`} origin="bottom-left">
+		<FloatingToolbar
+			label={`注释框 ${untrustedPlain(annotation.title)} 的工具条`}
+			origin="bottom-left"
+		>
 			<ColorButton
 				color={annotationColor(annotation)}
 				onChange={(color) => edit.setColor(annotation.id, color)}

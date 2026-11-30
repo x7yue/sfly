@@ -7,7 +7,9 @@ import {
 } from "@sfly/schema";
 import { Trash2Icon, XIcon } from "lucide-react";
 import { AnnotationColorPicker } from "#/components/canvas/AnnotationColorPicker";
+import { UntrustedText } from "#/components/untrusted-text";
 import { TERM } from "#/lib/copy";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -74,7 +76,7 @@ export function AnnotationInspector({
 		<>
 			<Header
 				onCollapse={onCollapse}
-				title={withoutEdgeWhitespace(annotation.title) || id}
+				title={<UntrustedText text={withoutEdgeWhitespace(annotation.title) || id} />}
 				row={
 					<>
 						<span>{TERM.annotation}</span>
@@ -143,11 +145,13 @@ export function AnnotationInspector({
 							key={i}
 							className="flex items-center gap-1 rounded-md bg-raised py-0.5 pr-0.5 pl-2.5 text-sm"
 						>
-							<Truncate className="flex-1">{m.label}</Truncate>
+							<Truncate untrusted className="flex-1">
+								{m.label}
+							</Truncate>
 							<Button
 								variant="ghost"
 								size="sm"
-								aria-label={`前往 ${m.label}`}
+								aria-label={`前往 ${untrustedPlain(m.label)}`}
 								disabled={!m.exists}
 								onClick={() => context.onLocate(m.id)}
 							>
@@ -156,7 +160,7 @@ export function AnnotationInspector({
 							<Button
 								variant="ghost"
 								size="icon-sm"
-								aria-label={`移出 ${m.label}`}
+								aria-label={`移出 ${untrustedPlain(m.label)}`}
 								onClick={() => {
 									const rest = m.remove(annotation);
 									if (memberCount(rest) === 0) context.onDeleteAnnotation(id);

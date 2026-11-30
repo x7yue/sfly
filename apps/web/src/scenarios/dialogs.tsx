@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
+import { UntrustedText } from "#/components/untrusted-text";
 import { callApi } from "#/lib/api";
 import { ACTION, scenarioCreatedLabel } from "#/lib/copy";
 import { PROJECT } from "#/lib/project";
@@ -197,7 +198,13 @@ export function CopyScenarioDialog({
 			open={open}
 			onOpenChange={onOpenChange}
 			title="复制场景"
-			description={`复制「${scenario.name}」的说明和最新版本的链路，用新名称保存为另一个场景（例如换一个测试环境）。`}
+			description={
+				<>
+					复制「
+					<UntrustedText text={scenario.name} />
+					」的说明和最新版本的链路，用新名称保存为另一个场景（例如换一个测试环境）。
+				</>
+			}
 			initialName={`${scenario.name} 副本`}
 			withDescription={false}
 			submitLabel="复制"
@@ -280,7 +287,11 @@ export function ArchiveScenarioDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent finalFocus={returnFocus}>
 				<DialogHeader>
-					<DialogTitle>归档「{scenario.name}」？</DialogTitle>
+					<DialogTitle>
+						归档「
+						<UntrustedText text={scenario.name} />
+						」？
+					</DialogTitle>
 					<DialogDescription>
 						归档后场景不再出现在列表里，也不能运行；历史运行仍可回看。可以随时在「已归档」里恢复。
 					</DialogDescription>
