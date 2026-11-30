@@ -1,6 +1,6 @@
 import { withoutEdgeWhitespace } from "@sfly/schema";
 import type { AnnotationMembers } from "./annotations.js";
-import { nodeNameWithId } from "./node-display.js";
+import { described, type MessagePart, named, nodeNameParts, say } from "./message-parts.js";
 import type { StructureDocument } from "./structure.js";
 
 /**
@@ -64,14 +64,23 @@ export function annotationWarnings(doc: AnnotationWarningDocument): AnnotationWa
 	const warnings: AnnotationWarning[] = [];
 	for (const annotation of doc.annotations ?? []) {
 		const title = withoutEdgeWhitespace(annotation.title);
-		const label = title ? `注释框「${title}」（${annotation.id}）` : `注释框 ${annotation.id} `;
-		const warn = (code: AnnotationWarningCode, message: string, target?: string) =>
-			warnings.push({
-				code,
-				message: `${label}${message}`,
-				annotation_id: annotation.id,
-				...(target === undefined ? {} : { target }),
-			});
+		const boxId = named("annotation.id", annotation.id);
+		const label = title
+			? say`注释框「${named("annotation.title", title)}」（${boxId}）`
+			: say`注释框 ${boxId} `;
+		const warn = (
+			code: AnnotationWarningCode,
+			message: string | MessagePart[],
+			target?: string,
+		) => {
+			const parts = [...label, ...(typeof message === "string" ? [message] : message)];
+			warnings.push(
+				described(
+					{ code, annotation_id: annotation.id, ...(target === undefined ? {} : { target }) },
+					parts,
+				),
+			);
+		};
 
 		if (annotation.nodes.length + annotation.subflows.length === 0) {
 			warn("annotation_no_members", "没有成员");
@@ -79,11 +88,16 @@ export function annotationWarnings(doc: AnnotationWarningDocument): AnnotationWa
 		}
 		for (const [id, count] of counted(annotation.nodes)) {
 			const node = byId.get(id);
-			if (!node) warn("annotation_unknown_node", `引用了不存在的节点 ${id}`, `nodes/${id}`);
+			if (!node)
+				warn(
+					"annotation_unknown_node",
+					say`引用了不存在的节点 ${named("node.id", id)}`,
+					`nodes/${id}`,
+				);
 			if (count > 1) {
 				warn(
 					"annotation_duplicate_member",
-					`把节点 ${node ? nodeNameWithId(node) : id} 写了 ${count} 次`,
+					say`把节点 ${node ? nodeNameParts(node) : [named("node.id", id)]} 写了 ${count} 次`,
 					`nodes/${id}`,
 				);
 			}
@@ -93,14 +107,14 @@ export function annotationWarnings(doc: AnnotationWarningDocument): AnnotationWa
 			if (entry?.kind !== "subflow_entry") {
 				warn(
 					"annotation_unknown_subflow",
-					`引用了不存在的子流程 ${id}（子流程成员写子流程入口节点的节点 ID，不是子流程名称）`,
+					say`引用了不存在的子流程 ${named("node.id", id)}（子流程成员写子流程入口节点的节点 ID，不是子流程名称）`,
 					`subflows/${id}`,
 				);
 			}
 			if (count > 1) {
 				warn(
 					"annotation_duplicate_member",
-					`把子流程 ${entry ? nodeNameWithId(entry) : id} 写了 ${count} 次`,
+					say`把子流程 ${entry ? nodeNameParts(entry) : [named("node.id", id)]} 写了 ${count} 次`,
 					`subflows/${id}`,
 				);
 			}

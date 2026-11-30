@@ -1,7 +1,15 @@
 import type { NodeTypeMetadata, StoredOrchestrationDocument } from "@sfly/schema";
 import { devRefreshHint } from "./dev-node-types.js";
 import { isInputOfType } from "./input-marker.js";
-import { nodeNameWithId } from "./node-display.js";
+import {
+	described,
+	joined,
+	type MessagePart,
+	messageText,
+	named,
+	nodeNameParts,
+	say,
+} from "./message-parts.js";
 import { nodeTypeOf, type PackageCatalog, referencesIn } from "./references.js";
 
 /**
@@ -105,9 +113,15 @@ export function missingInputs(io: Io, inputs: Record<string, unknown>): string[]
 
 /** 类型不符时的说明；相符时为 undefined。 */
 export function typeProblem(io: Io, name: string, value: unknown): string | undefined {
+	const parts = typeProblemParts(io, name, value);
+	return parts === undefined ? undefined : messageText(parts);
+}
+
+/** {@link typeProblem} 的各段：输入名、写的值各自一段。 */
+export function typeProblemParts(io: Io, name: string, value: unknown): MessagePart[] | undefined {
 	const schema = io.properties[name];
 	if (!schema || matchesSchema(schema, value)) return undefined;
-	return `输入 ${name} 应为 ${describeSchema(schema)}，实际是 ${show(value)}`;
+	return say`输入 ${named("input.name", name)} 应为 ${describeSchema(schema)}，实际是 ${named("value", show(value))}`;
 }
 
 /**
@@ -192,25 +206,28 @@ export function undeclaredInputs(io: Io, inputs: Record<string, unknown>): strin
  */
 function undeclaredInputMessage(
 	node: { node: string; inputs: Record<string, unknown> },
-	label: string,
+	label: readonly MessagePart[],
 	io: Io,
 	input: string,
 	refresh: string,
-): string {
+): MessagePart[] {
 	const declared = orderedInputs(io).map(([name]) => name);
-	const head = `节点 ${label} 的输入 ${input} 没有声明：节点类型 ${node.node}`;
-	if (declared.length === 0) return `${head} 不接收任何输入；删掉这个输入${refresh}`;
-	const listed = `${head} 声明的输入有 ${declared.join("、")}`;
+	const head = say`节点 ${label} 的输入 ${named("input.name", input)} 没有声明：节点类型 ${named("package.node_type", node.node)}`;
+	if (declared.length === 0) return say`${head} 不接收任何输入；删掉这个输入${refresh}`;
+	const listed = say`${head} 声明的输入有 ${joined(
+		declared.map((name) => [named("input.name", name)]),
+		"、",
+	)}`;
 	// 已经写了的输入不再建议（它们是对的）；声明的输入都已经写在节点上了，就只能删掉这个。
 	const free = declared.filter((name) => !Object.hasOwn(node.inputs, name));
 	const similar = similarInput(input, free);
 	const advice =
 		similar !== undefined
-			? `是不是想写 ${similar}？`
+			? say`是不是想写 ${named("input.name", similar)}？`
 			: free.length === 0
-				? "删掉这个输入"
-				: "改成其中一个，或者删掉这个输入";
-	return `${listed}；${advice}${refresh}`;
+				? ["删掉这个输入"]
+				: ["改成其中一个，或者删掉这个输入"];
+	return say`${listed}；${advice}${refresh}`;
 }
 
 export interface InputWarning {
@@ -241,39 +258,54 @@ export function inputWarnings(
 			return schema !== undefined && isInputOfType(schema, "run_state");
 		};
 		for (const input of missingInputs(type.inputs, node.inputs).filter((name) => !owned(name))) {
-			warnings.push({
-				code: "input_required",
-				message: `节点 ${nodeNameWithId(node)} 的必填输入 ${input} 没有填写`,
-				node_id: node.id,
-				input,
-			});
+			warnings.push(
+				described(
+					{
+						code: "input_required",
+
+						node_id: node.id,
+						input,
+					},
+					say`节点 ${nodeNameParts(node)} 的必填输入 ${named("input.name", input)} 没有填写`,
+				),
+			);
 		}
 		const undeclared = new Set(undeclaredInputs(type.inputs, node.inputs));
 		for (const [input, value] of Object.entries(node.inputs)) {
 			if (undeclared.has(input)) {
-				warnings.push({
-					code: "input_not_declared",
-					message: undeclaredInputMessage(
-						node,
-						nodeNameWithId(node),
-						type.inputs,
-						input,
-						devRefreshHint(doc, node, "参数"),
+				warnings.push(
+					described(
+						{
+							code: "input_not_declared",
+
+							node_id: node.id,
+							input,
+						},
+						undeclaredInputMessage(
+							node,
+							nodeNameParts(node),
+							type.inputs,
+							input,
+							devRefreshHint(doc, node, "参数"),
+						),
 					),
-					node_id: node.id,
-					input,
-				});
+				);
 				continue;
 			}
 			if (referencesIn(value).length > 0 || owned(input)) continue;
-			const problem = typeProblem(type.inputs, input, value);
+			const problem = typeProblemParts(type.inputs, input, value);
 			if (!problem) continue;
-			warnings.push({
-				code: "input_type_mismatch",
-				message: `节点 ${nodeNameWithId(node)} 的${problem}`,
-				node_id: node.id,
-				input,
-			});
+			warnings.push(
+				described(
+					{
+						code: "input_type_mismatch",
+
+						node_id: node.id,
+						input,
+					},
+					say`节点 ${nodeNameParts(node)} 的${problem}`,
+				),
+			);
 		}
 	}
 	return warnings;

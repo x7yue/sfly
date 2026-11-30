@@ -10,7 +10,8 @@ import { apiQuery } from "#/lib/api";
 import { DURATION_LABEL, MESSAGE, TERM } from "#/lib/copy";
 import { dialogOpen, isEditable } from "#/lib/focus";
 import { formatDuration, shortId } from "#/lib/format";
-import { memberPlain } from "#/lib/member-fields";
+import { member, memberPlain } from "#/lib/member-fields";
+import { fixed } from "#/lib/untrusted-text";
 import { useElementHeight } from "#/lib/use-element-height";
 import { useMediaQuery } from "#/lib/use-media-query";
 import { useNow } from "#/lib/use-now";
@@ -369,14 +370,15 @@ function useTerminalNotice(run: RunView, name: string | undefined) {
 		const before = seen.current;
 		seen.current = run.status;
 		if (before !== "running" || run.status === "running") return;
-		const scenario = name ?? "场景";
+		// 场景名是成员写的一段（#714）。
+		const scenario = name === undefined ? [fixed`场景`] : [member("scenario.name", name)];
 		const took = run.ended_at
 			? `${DURATION_LABEL} ${formatDuration(Date.parse(run.ended_at) - Date.parse(run.started_at))}`
 			: undefined;
 		if (run.status === "success") {
-			notify.success(`${scenario} 运行成功`, { description: took });
+			notify.success([...scenario, fixed` 运行成功`], { description: took });
 		} else if (run.status === "cancelled") {
-			notify.info(`${scenario} 运行已取消`, { description: took });
+			notify.info([...scenario, fixed` 运行已取消`], { description: took });
 		}
 	}, [run, name]);
 }
