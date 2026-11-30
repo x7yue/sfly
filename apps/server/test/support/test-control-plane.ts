@@ -135,6 +135,7 @@ export async function startTestControlPlane(
 		| "onSessionEnded"
 		| "initialAdmin"
 		| "loginIdleMs"
+		| "backgroundMinIntervalMs"
 		| "sameOrigins"
 		| "scrypt"
 		| "dummyHash"
@@ -170,6 +171,7 @@ export async function startTestControlPlane(
 			retentionDays: options.retentionDays,
 			purgeWaitMs: options.purgeWaitMs,
 			metricRetentionDays: options.metricRetentionDays,
+			backgroundMinIntervalMs: options.backgroundMinIntervalMs,
 			leaseMs: options.leaseMs,
 			sseHeartbeatMs: options.sseHeartbeatMs,
 			sdkWheelDir: options.sdkWheelDir,
