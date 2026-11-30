@@ -22856,6 +22856,7 @@
         }
       },
       "creates": "run",
+      "approvable": "agent",
       "params": {
         "type": "object",
         "properties": {
