@@ -13,7 +13,7 @@ import { DEFAULT_PROJECT } from "../../src/projects/project-id.js";
 import type { ApiClient } from "./api-client.js";
 import type { TestControlPlane } from "./test-control-plane.js";
 
-export interface MessageOptions {
+interface MessageOptions {
 	/** 发给哪个飞书机器人（名称），默认 ops。 */
 	bot?: string;
 }

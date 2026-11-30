@@ -60,7 +60,7 @@ function isInsecureRemote(baseUrl: string): boolean {
 	return !(host === "localhost" || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host));
 }
 
-export interface SendInit extends CallOptions {
+interface SendInit extends CallOptions {
 	accept: string;
 	headers?: Readonly<Record<string, string>>;
 }

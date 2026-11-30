@@ -37,7 +37,7 @@ const WORK_DIR_LIMIT_MB = 48;
 const NODE_ID = "load";
 
 /** 随时间变化的数据的采样间隔：1 小时约 720 个点，最短 1 秒、最长 10 秒。 */
-export const sampleIntervalMs = (seconds: number) =>
+const sampleIntervalMs = (seconds: number) =>
 	Math.min(10_000, Math.max(1000, Math.round((seconds * 1000) / 720)));
 
 /**

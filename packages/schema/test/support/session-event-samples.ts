@@ -1,10 +1,10 @@
 import { PERSISTED_SESSION_EVENT_TYPES, type SessionEventBody } from "../../src/index.js";
 
 /** 用户每一句话的 ID（控制面收到时分配）。 */
-export const messageId = (n: number) => `5d1c0a7e-3b2f-4c68-9a41-00000000000${n}`;
+const messageId = (n: number) => `5d1c0a7e-3b2f-4c68-9a41-00000000000${n}`;
 
 /** 一次模型调用或一轮合计的 token。 */
-export const usage = { input: 1200, output: 80, cache_read: 900, cache_write: 0 };
+const usage = { input: 1200, output: 80, cache_read: 900, cache_write: 0 };
 
 /** 持久的事件落库后多出来的两个字段。 */
 export const persistedStamp = { seq: 7, at: "2026-11-21T08:00:00.000Z" };
