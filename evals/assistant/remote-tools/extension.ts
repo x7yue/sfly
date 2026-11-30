@@ -6,7 +6,7 @@
 // - AEVAL_AGENT_ADDR：开发环境 Agent 的能力端口，例如 dev:50052；
 // - AEVAL_PEER_TICKET：调用它用的票据（#504，评测用控制面的 peer-ticket 命令签的）；
 // - AEVAL_REMOTE_ENV：命令额外带上的环境变量（JSON 对象）。本地执行时命令继承 pi 的环境，
-//   远程执行时继承的是 Agent 的环境，评测要的 SFLY_NICKNAME、AI_AGENT 经它补上；
+//   远程执行时继承的是 Agent 的环境，评测要的 SFLY_LOGIN_NAME、AI_AGENT 经它补上；
 // - AEVAL_DEFAULT_TIMEOUT：模型没给超时时用的秒数（能力端口要求必须有超时），默认 600；
 //   评测里设成会话的时间上限，和本地 pi 没有默认超时的效果一样（见 README.md）；
 // - AEVAL_REMOTE_LOG：每次适配（补默认超时、上传截断输出、建父目录……）记一行 JSON 的文件。

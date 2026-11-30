@@ -85,7 +85,7 @@ def run(started: str, scenario: str, via: str | None, run_id: str) -> dict[str, 
 
 
 def test_the_graded_run_is_the_assistants_latest_run_of_the_copy() -> None:
-    copy = "demo 巡检-联调-eval"
+    copy = "demo 巡检-联调-aeval_admin"
     runs = [
         run("2026-11-29T00:00:01Z", copy, "pi", "first"),
         run("2026-11-29T00:00:05Z", copy, "pi", "last"),

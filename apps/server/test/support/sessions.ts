@@ -87,6 +87,18 @@ export const persistedBodies = (): SessionEventBody[] => [
 		duration_ms: 84_000,
 		usage: USAGE,
 	},
+	// 待批准的操作（#496）：会话令牌越权的保存存成了一条，批准之后执行成功。
+	{
+		type: "operation",
+		turn: 1,
+		operation_id: "5d2c6f0e-8b1a-4f3e-9c7d-2a6b4e8f1c30",
+		kind: "scenario",
+		status: "succeeded",
+		method: "POST",
+		path: "/orchestrations/8a1c/versions",
+		result_status: 201,
+		outcome: null,
+	},
 	{ type: "session_ended", by: "alice" },
 ];
 
@@ -189,3 +201,23 @@ export async function grantSessionAgents(
 		await client.end();
 	}
 }
+
+/**
+ * 会话里带 secret 值的业务内容（#503 的遍历用）：助手读回一个运行的输出，读到的已经是掩码。会话的流和会话的读要等到、读到它，
+ * 证明读的是这个会话的内容，不是只看到了控制面时间。
+ */
+export const SESSION_MASKED_OUTPUT = "会话读到的运行输出：token is ******";
+
+/** 一次命令调用和它的结果，结果里是 {@link SESSION_MASKED_OUTPUT}。 */
+export const maskedOutputEvents = (): SessionEventBody[] => [
+	{ type: "tool_call", call_id: "call_masked", tool: "command", title: "sfly run show" },
+	{
+		type: "tool_result",
+		call_id: "call_masked",
+		is_error: false,
+		text: SESSION_MASKED_OUTPUT,
+		truncated: false,
+		exit_code: 0,
+		duration_ms: 12,
+	},
+];

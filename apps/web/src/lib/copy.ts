@@ -244,6 +244,7 @@ export const PAGE = {
 	tokens: "令牌",
 	projectTokens: "项目令牌",
 	projectSecrets: "项目密钥",
+	system: "系统信息",
 	editor: "编排画布",
 	monitor: "运行监控",
 	versions: "版本历史",

@@ -27,7 +27,7 @@
 | 3 | 超时时能力端口返回 `DEADLINE_EXCEEDED` | 抛 pi 约定的 `timeout:<秒>`，bash 工具照样写「Command timed out after N seconds」，进程树由 Agent 结束 | 无 |
 | 4 | 输出超过上限时 pi 把全文写到**自己本地**的临时文件（`/tmp/pi-bash-*.log`，路径写进结果告诉模型），没有可换的钩子 | 命令结束后把这个文件原样传到开发环境的同一路径，模型用 `read` 读得到 | 只在命令结束（成功、失败、超时）时传；全文传两次 |
 | 5 | argv 不经 shell | 包 `bash -lc`：登录 shell 读 `~/.profile`，PATH 和人在开发环境里用的一样 | 本地 pi 的命令继承启动 pi 的那个 shell 的环境 |
-| 6 | 命令继承的是 Agent 进程的环境，不是 pi 的 | 评测要的 `SFLY_NICKNAME`、`AI_AGENT` 经 `AEVAL_REMOTE_ENV` 补上 | pi 设给子进程的变量（`PI_*`）没有 |
+| 6 | 命令继承的是 Agent 进程的环境，不是 pi 的 | 评测要的 `SFLY_LOGIN_NAME`、`AI_AGENT` 经 `AEVAL_REMOTE_ENV` 补上 | pi 设给子进程的变量（`PI_*`）没有 |
 | 7 | skill 只在 pi 本地发现 | 启动时把开发环境里 `<工作目录>/.agents/skills/` 下的文件复制到本地同一路径，经 `resources_discover` 交给 pi；系统提示里的位置是开发环境里的路径，模型 `read` 的也是那份。臂 B 不加 `--approve`（本地没有项目资源要信任） | 会话中途改了 skill 不会重新复制 |
 | 8 | `AGENTS.md` 等上下文文件只在 pi 本地找 | 启动时从开发环境读工作目录和各级上级目录的 `AGENTS.md`（没有时 `CLAUDE.md`），在 `before_agent_start` 里加进去 | 同上，只在启动时读 |
 | 9 | 能力端口的错误是 gRPC 状态码 | 换成和本地文件系统一样的说法（`ENOENT: no such file or directory, access '…'`、`EACCES`、`EISDIR`），模型看到的和本地一样 | 其他错误写「失败：原因」 |

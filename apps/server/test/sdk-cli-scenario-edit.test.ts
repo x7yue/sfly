@@ -8,7 +8,7 @@ import { ManualClock } from "./support/manual-clock.js";
 import { publishPackage } from "./support/package-archive.js";
 import { type RecordingProxy, startRecordingProxy } from "./support/recording-proxy.js";
 import { registerAgents } from "./support/registered-agents.js";
-import { sfly } from "./support/sfly-cli.js";
+import { AS_USER, sfly } from "./support/sfly-cli.js";
 import { storedDocument } from "./support/stored-document.js";
 import { storeNodeField } from "./support/stored-over-limit.js";
 import { makeTempDir } from "./support/temp-dir.js";
@@ -752,8 +752,19 @@ describe("sfly scenario pull / push / create / copy / rename → 控制面", () 
 			const file = newFile();
 			await writeScenarioFile(file, { document: echoDocument() });
 			const result = await sfly(
-				["scenario", "create", "--name", "新建-经助手", "--from", file, "--server", cp.httpUrl],
-				{ env: { CODEX_SANDBOX: "seatbelt", SFLY_NICKNAME: "小林" } },
+				[
+					"scenario",
+					"create",
+					"--name",
+					"新建-经助手",
+					"--from",
+					file,
+					"--server",
+					cp.httpUrl,
+					AS_USER,
+					"小林",
+				],
+				{ env: { CODEX_SANDBOX: "seatbelt" } },
 			);
 			expect(result.code, result.stderr).toBe(0);
 			const id = /（([0-9a-f-]{36})）/.exec(result.stdout)?.[1] as string;

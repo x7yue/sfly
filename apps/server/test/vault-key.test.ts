@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { chmod, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import pg from "pg";
@@ -8,6 +8,7 @@ import { vaultKey } from "../src/db/vault-schema.js";
 import { RunVaults } from "../src/secrets/run-vault.js";
 import { openVaultKey, VAULT_KEY_FILE, VaultKeyError } from "../src/secrets/vault-key.js";
 import { ApiClient } from "./support/api-client.js";
+import { TestAccounts } from "./support/credentials.js";
 import { seedTask } from "./support/seed-task.js";
 import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -137,6 +138,35 @@ describe("控制面启动时检查钥匙文件", () => {
 		}
 		await expect(cp.restart()).rejects.toThrow(
 			/secrets\.key 和数据库对不上：库里有加密的飞书 Webhook 地址/,
+		);
+	});
+
+	it("库里只有加密的待批准操作的请求体（#496）、没记钥匙：重启失败，写明有加密的请求体", async () => {
+		const client = new pg.Client({ connectionString: cp.database.url });
+		await client.connect();
+		try {
+			const accounts = new TestAccounts(cp.database.url);
+			const user = await accounts.user("vault_requester");
+			await accounts.close();
+			const session = randomUUID();
+			await client.query(
+				`insert into sessions (id, project_id, title, status, created_by, created_by_user_id, created_at, last_activity_at)
+				values ($1, 'default', '会话', 'idle', 'x', $2, now(), now())`,
+				[session, user],
+			);
+			await client.query(
+				`insert into pending_operations (id, project_id, session_id, requested_by_user_id, kind, method, path, body_sealed,
+					route, params, request_hash, reason, status, created_at)
+				values ($1, 'default', $2, $3, 'scenario', 'POST', '/orchestrations/x/versions', '\\x00'::bytea,
+					'POST /orchestrations/:id/versions', '{}', 'h', '没勾选', 'pending', now())`,
+				[randomUUID(), session, user],
+			);
+			await client.query("delete from vault_key");
+		} finally {
+			await client.end();
+		}
+		await expect(cp.restart()).rejects.toThrow(
+			/secrets\.key 和数据库对不上：库里有加密的待批准操作的请求体/,
 		);
 	});
 

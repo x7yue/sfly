@@ -6,6 +6,7 @@ import {
 	grantLimitMessage,
 	type OrchestrationHeadView,
 	type OrchestrationView,
+	type PendingOperationAccepted,
 	SESSION_GRANTS_MAX,
 	type SessionView,
 } from "@sfly/schema";
@@ -558,15 +559,22 @@ describe("会话的勾选和场景归属", () => {
 				base_version: base,
 			});
 
-		it("没勾选、不是它建的：保存、改设置 403，说明写去会话页勾选；勾选之后能改；个人令牌不受限制", async () => {
+		it("没勾选、不是它建的：保存、改设置不执行，变成待批准的操作（202，#496），说明写去会话页勾选；勾选之后能改；个人令牌不受限制", async () => {
 			const { sessionId, token } = await sessionWithToken();
 			const id = await scenarioIn("default", "没勾选的场景");
-			const refused = await json<ErrorBody>(await save(token, id, 1), 403);
-			expect(refused.error.message).toContain("请在会话页勾选这个场景");
+			const pending = await json<PendingOperationAccepted>(await save(token, id, 1), 202);
+			expect(pending.pending_operation).toMatchObject({ kind: "scenario", status: "pending" });
+			expect(pending.pending_operation.reason).toContain("请在会话页勾选这个场景");
 			await json(
 				await send("PATCH", `/orchestrations/${id}`, bearer(token), { description: "改" }),
-				403,
+				202,
 			);
+			// 都没有执行：场景还没有版本、说明没变。
+			const head = await db.query(
+				"select head_version, description from orchestrations where id = $1",
+				[id],
+			);
+			expect(head.rows).toEqual([{ head_version: 1, description: "" }]);
 			await json(await putGrants(sessionId, grants([id])), 200);
 			await json(await save(token, id, 1), 201);
 			await json(
@@ -575,7 +583,7 @@ describe("会话的勾选和场景归属", () => {
 			);
 			// 别的会话勾选了它不算。
 			const other = await sessionWithToken("别的会话");
-			await json(await save(other.token, id, 2), 403);
+			await json(await save(other.token, id, 2), 202);
 			await json(await save(editorToken, id, 2), 201);
 		});
 
@@ -623,7 +631,7 @@ describe("会话的勾选和场景归属", () => {
 			await json(await send("POST", `/orchestrations/${created.id}/archive`, bearer(token)), 200);
 		});
 
-		it("运行预设：没勾选的场景上建、改、删都 403；自己建的副本上可以", async () => {
+		it("运行预设：没勾选的场景上建、改变成待批准的操作（202，#496），删 403（删除不能批准）；自己建的副本上可以", async () => {
 			const { token } = await sessionWithToken();
 			const source = await scenarioIn("default", "带预设的场景");
 			const preset = await json<{ id: string }>(
@@ -638,13 +646,13 @@ describe("会话的勾选和场景归属", () => {
 					name: "另一个",
 					params: [{ name: "host", value: "b" }],
 				}),
-				403,
+				202,
 			);
 			await json(
 				await send("PATCH", `/orchestrations/${source}/presets/${preset.id}`, bearer(token), {
 					description: "改",
 				}),
-				403,
+				202,
 			);
 			await json(
 				await send("DELETE", `/orchestrations/${source}/presets/${preset.id}`, bearer(token)),

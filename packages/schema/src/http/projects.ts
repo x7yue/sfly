@@ -6,9 +6,15 @@ import { endpoint, Timestamp } from "./contract.js";
 import { SCOPES } from "./scopes.js";
 
 /**
- * 项目本身和它的成员的接口契约（约定见 ./contract.ts，ADR 0029「用户、项目与角色」，#499）：列出我的项目、改显示名、
- * 成员的列出和增删改，以及登记工作台（ADR 0027、#549）。建项目还没有开放。
+ * 项目本身和它的成员的接口契约（约定见 ./contract.ts，ADR 0029「用户、项目与角色」，#499）：建项目、列出我的项目、改显示名、
+ * 成员的列出和增删改，以及登记工作台（ADR 0027、#549）。
  */
+
+/** 项目标识的写法（和库里的 `projects_id_format` 同一条规则）：小写字母、数字、连字符，不以连字符开头，最长 63 个字符。 */
+export const PROJECT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
+export const PROJECT_ID_RULE =
+	"项目标识只能用小写字母、数字和连字符，不以连字符开头，最长 63 个字符（它出现在地址里，建好之后不能改）";
+export const ProjectIdText = z.string().regex(PROJECT_ID_PATTERN, PROJECT_ID_RULE);
 
 /** 成员的角色（ADR 0029）：只读、编辑者、项目管理员；每种是固定的一组范围。 */
 export const PROJECT_ROLES = ["read_only", "editor", "project_admin"] as const;
@@ -70,6 +76,29 @@ const MemberParams = z.object({ project: z.string().min(1), login_name: LoginNam
 export const LAST_PROJECT_ADMIN = "last_project_admin";
 
 export const projectsApi = {
+	/**
+	 * 建一个项目（平台管理员）。标识建好之后不能改；重复是 409 `project_exists`（默认项目 `default`、公共项目 `public` 也算）。
+	 * 同时把一位用户加成它的项目管理员：`admin` 给出登录名（没有这个用户是 404 `user_not_found`），不给就是建项目的人自己。
+	 * 响应是建项目的人在新项目里的角色和范围。只认平台管理员本人的登录 Cookie 和个人令牌（`ACCOUNT_ROUTES`）。
+	 */
+	create: endpoint({
+		method: "POST",
+		path: "/projects",
+		summary: "建一个项目（平台管理员），并指定它的第一位项目管理员",
+		effect: "write",
+		resource: { kind: "account", target: "collection" },
+		client: false,
+		key: ["projects", "create"],
+		body: z
+			.object({
+				id: ProjectIdText,
+				display_name: ProjectDisplayName,
+				/** 第一位项目管理员的登录名；不给就是建项目的人自己。 */
+				admin: LoginName.optional(),
+			})
+			.strict(),
+		response: ProjectView,
+	}),
 	/**
 	 * 列出我能进的项目：我是成员的；平台管理员看到全部。每一项带我的角色和此刻的范围（控制台的项目切换据此显示）。
 	 * 认登录和个人令牌：限定了项目的个人令牌只列那一个项目。一个项目都不属于时是空列表（新建的用户默认不进任何项目，
