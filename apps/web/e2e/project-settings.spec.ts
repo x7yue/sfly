@@ -216,4 +216,45 @@ test.describe("项目设置", () => {
 		await page.reload();
 		await expect(page.getByText("平台管理员没有在这个项目里做过越权的写操作")).toBeVisible();
 	});
+
+	test("平台管理员在项目切换里建项目：标识写法不对、第一位管理员不存在都写明原因；建好跳到新项目的设置页，指定的人是项目管理员、记录页有这两条", async ({
+		page,
+		context,
+		controlPlane,
+	}) => {
+		await person("root", null, { admin: true });
+		await person("lead", null);
+		await signIn(context, controlPlane, "root");
+		await page.goto(`/p/${PROJECT}/settings`);
+		await page.getByRole("button", { name: /切换项目/ }).click();
+		await page.getByRole("menuitem", { name: "建项目" }).click();
+		const dialog = page.getByRole("dialog", { name: "建项目" });
+		await dialog.getByLabel("项目标识").fill("Bad_Id");
+		await dialog.getByLabel("显示名").fill("支付线");
+		await dialog.getByRole("button", { name: "建项目" }).click();
+		await expect(dialog.getByLabel("项目标识")).toHaveAccessibleDescription(/小写字母/);
+		await dialog.getByLabel("项目标识").fill("pay");
+		await dialog.getByLabel("第一位项目管理员").fill("nobody");
+		await dialog.getByRole("button", { name: "建项目" }).click();
+		await expect(dialog.getByRole("alert")).toContainText("没有登录名是 nobody 的用户");
+		await dialog.getByLabel("第一位项目管理员").fill("lead");
+		await dialog.getByRole("button", { name: "建项目" }).click();
+		await expect(dialog).toBeHidden();
+		await expect(page).toHaveURL(/\/p\/pay\/settings$/);
+		await expect(page.getByRole("button", { name: /切换项目/ })).toContainText("支付线");
+		await expect(memberRow(page, "lead")).toContainText("项目管理员");
+		// 建的人不是成员：建项目和授予管理员各记一条（#939），记录页看得到。
+		const rows = records(page).locator("[data-admin-action]");
+		await expect(rows).toHaveCount(2);
+		await expect(records(page)).toContainText("POST /projects");
+	});
+
+	test("不是平台管理员的人看不到「建项目」", async ({ page, context, controlPlane }) => {
+		await person("lead", "project_admin");
+		await signIn(context, controlPlane, "lead");
+		await page.goto(`/p/${PROJECT}/settings`);
+		await page.getByRole("button", { name: /切换项目/ }).click();
+		await expect(page.getByRole("menuitem", { name: "项目设置" })).toBeVisible();
+		await expect(page.getByRole("menuitem", { name: "建项目" })).toHaveCount(0);
+	});
 });

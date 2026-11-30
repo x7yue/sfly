@@ -12,9 +12,11 @@ import { useEffect, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Panel } from "#/components/page";
+import { MemberText } from "#/components/untrusted-text";
 import { apiQuery, callApi } from "#/lib/api";
 import { PROJECTS } from "#/lib/copy";
 import { errorText, formatDateTime } from "#/lib/format";
+import { memberPlain } from "#/lib/member-fields";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -138,7 +140,9 @@ function MemberRow({
 				body: { role },
 			}),
 		onSuccess: async (saved) => {
-			notify.success(`已把 ${saved.display_name} 改成${PROJECTS.role[saved.role]}`);
+			notify.success(
+				`已把 ${memberPlain("account.name", saved.display_name)} 改成${PROJECTS.role[saved.role]}`,
+			);
 			await invalidate();
 		},
 		// 最后一位项目管理员降级等被拒绝时，下拉框回到原来的角色（列表没变），原因写在通知里。
@@ -148,7 +152,9 @@ function MemberRow({
 		<TableRow data-member={member.login_name}>
 			<TableCell>
 				<span className="flex min-w-0 items-center gap-2">
-					<span className="truncate text-fg-1">{member.display_name}</span>
+					<span className="truncate text-fg-1">
+						<MemberText field="account.name" text={member.display_name} />
+					</span>
 					<span className="font-mono text-xs text-fg-3">{member.login_name}</span>
 					{member.disabled && <Badge variant="warn">{PROJECTS.disabled}</Badge>}
 				</span>
@@ -156,7 +162,7 @@ function MemberRow({
 			<TableCell className="whitespace-nowrap text-fg-2">
 				{manage ? (
 					<NativeSelect
-						aria-label={`${member.display_name} 的角色`}
+						aria-label={`${memberPlain("account.name", member.display_name)} 的角色`}
 						className="w-32"
 						value={member.role}
 						disabled={change.isPending}
@@ -217,7 +223,9 @@ function AddMemberDialog({
 			}),
 		onSuccess: async (saved) => {
 			onOpenChange(false);
-			notify.success(`已把 ${saved.display_name} 加成${PROJECTS.role[saved.role]}`);
+			notify.success(
+				`已把 ${memberPlain("account.name", saved.display_name)} 加成${PROJECTS.role[saved.role]}`,
+			);
 			await invalidate();
 		},
 	});
@@ -318,7 +326,7 @@ function RemoveMemberDialog({
 			}),
 		onSuccess: async () => {
 			onOpenChange(false);
-			notify.success(`已把 ${member.display_name} 移出项目`);
+			notify.success(`已把 ${memberPlain("account.name", member.display_name)} 移出项目`);
 			await invalidate();
 		},
 	});
@@ -329,7 +337,7 @@ function RemoveMemberDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>{`把 ${member.display_name} 移出项目？`}</DialogTitle>
+					<DialogTitle>{`把 ${memberPlain("account.name", member.display_name)} 移出项目？`}</DialogTitle>
 					<DialogDescription>
 						移出之后，他的登录、个人令牌和他发起的会话都进不了这个项目，已经打开的页面也会断开。他建的场景、触发的运行留在项目里。
 					</DialogDescription>

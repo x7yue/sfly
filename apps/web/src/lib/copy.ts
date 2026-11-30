@@ -310,6 +310,7 @@ export const PROJECTS = {
 	role: { read_only: "只读", editor: "编辑者", project_admin: "项目管理员" },
 	platformAdmin: "平台管理员",
 	settings: "项目设置",
+	create: "建项目",
 	rename: "改显示名",
 	members: "成员",
 	addMember: "加成员",

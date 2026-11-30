@@ -479,6 +479,22 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 		},
 	},
 	{
+		area: "项目设置（#499）：成员的显示名称、平台管理员的显示名称",
+		files: {
+			"projects/members.tsx": {
+				wrapped: [
+					"member.display_name",
+					'"account.name", saved.display_name',
+					'"account.name", member.display_name',
+					'"account.name", saved.display_name',
+					'"account.name", member.display_name',
+					'"account.name", member.display_name',
+				],
+			},
+			"projects/admin-actions.tsx": { wrapped: ["action.user.display_name"] },
+		},
+	},
+	{
 		area: "成员写的名称和正文（#714 第 2 部分，运行）：运行抽屉（含预设管理对话框和触发前检查）、运行监控、运行记录、控制台首页、Agent 页的任务格、关注项里的场景名和说明、节点的显示名称和节点 ID、子流程的名称、运行预设的名称和说明、参数名和说明、预设参数的值、关注项的名称、包名和节点类型、编辑人。一句话里的名字用 TextPart 分段（UntrustedParts、Truncate parts、untrustedPartsPlain），单个字段按字段表（MemberText、memberPlain）",
 		files: {
 			"editor/inspector/ParamsEditor.tsx": {

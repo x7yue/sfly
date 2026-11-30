@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { ShieldCheckIcon } from "lucide-react";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Panel } from "#/components/page";
+import { MemberText } from "#/components/untrusted-text";
 import { callApi } from "#/lib/api";
 import { PROJECTS } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
@@ -104,7 +105,9 @@ function AdminActionTable({ project, actions }: { project: string; actions: Admi
 							{formatDateTime(action.at)}
 						</TableCell>
 						<TableCell className="whitespace-nowrap">
-							<span className="text-fg-1">{action.user.display_name}</span>{" "}
+							<span className="text-fg-1">
+								<MemberText field="account.name" text={action.user.display_name} />
+							</span>{" "}
 							<span className="font-mono text-xs text-fg-3">{action.user.login_name}</span>
 						</TableCell>
 						<TableCell>
