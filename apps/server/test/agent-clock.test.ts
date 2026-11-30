@@ -93,31 +93,7 @@ describe("Agent 的时钟偏差（#172）", () => {
 		}
 	});
 
-	it("旧版本 Agent 不带时钟字段：连接照常，时钟偏差未知", async () => {
-		const clock = new ManualClock(START);
-		cp = await startTestControlPlane({ clock });
-		const agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-old" });
-		agents.push(agent);
-		await agent.heartbeat();
-
-		const view = await agentView("agent-old");
-		expect(view.status).toBe("online");
-		expect(view.clock_offset).toBeNull();
-	});
-
-	it("换成旧版本 Agent 重新连接后，之前测得的时钟偏差不再显示", async () => {
-		cp = await startTestControlPlane({ clock: new ManualClock(START) });
-		const first = await FakeAgent.connect(cp.grpcUrl, {
-			name: "agent-a",
-			...agentClock(START_MS + 613 * DAY, 5_000),
-		});
-		await first.disconnect();
-		agents.push(await FakeAgent.connect(cp.grpcUrl, { name: "agent-a" }));
-
-		expect((await agentView("agent-a")).clock_offset).toBeNull();
-	});
-
-	it("带时钟字段的 Agent 发来不带时钟字段的心跳时，保存的时钟偏差不变", async () => {
+	it("不带时钟字段的心跳不改变保存的时钟偏差", async () => {
 		const clock = new ManualClock(START);
 		cp = await startTestControlPlane({ clock });
 		const agent = await FakeAgent.connect(cp.grpcUrl, {
@@ -232,20 +208,7 @@ describe("单调时钟读数折算成控制面时间（#172）", () => {
 		);
 	});
 
-	it("旧版本 Agent 的连接没有对应关系：没法折算，控制面时间兜底为收到消息的时刻", async () => {
-		agents.push(await connect({ name: "agent-old" }));
-		const conn = connection("agent-old");
-		clock.advance(5_000);
-		const receivedAt = clock.now();
-
-		expect(conn.clock.occurredAt(0)).toBeUndefined();
-		expect(conn.clock.controlPlaneTime(0, receivedAt)).toEqual(receivedAt);
-		// 就算消息里带了读数，没有对应关系也无从折算。
-		expect(conn.clock.occurredAt(123_456)).toBeUndefined();
-		expect(conn.clock.controlPlaneTime(123_456, receivedAt)).toEqual(receivedAt);
-	});
-
-	it("新版本 Agent 的消息没带读数（0）时同样兜底为收到消息的时刻，带读数时不用兜底", async () => {
+	it("消息没带读数（0）时兜底为收到消息的时刻，带读数时不用兜底", async () => {
 		agents.push(await connect({ name: "agent-a", ...agentClock(START_MS, 50_000) }));
 		clock.advance(5_000);
 		const conn = connection("agent-a");

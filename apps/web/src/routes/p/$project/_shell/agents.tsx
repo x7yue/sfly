@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { AgentRack } from "#/agents/AgentRack";
 import { useConnectCommand } from "#/agents/connect-command";
 import { CredentialsDialog } from "#/agents/credentials/CredentialsDialog";
+import { RejectedAgents } from "#/agents/RejectedAgents";
 import { useCanAdminAgents } from "#/agents/use-agent-admin";
 import { useSlotFocus } from "#/agents/use-slot-focus";
 import { DocPageLink } from "#/components/doc-page-link";
@@ -89,6 +90,8 @@ function AgentsPage() {
 					</>
 				}
 			/>
+			{/* 版本太旧、连接被拒绝的 Agent（#436）：它们不在下面的列表里（或者列表里是升级之前的样子），放在最上面。 */}
+			<RejectedAgents agents={agents.data?.rejected_agents ?? []} />
 			{/* 每台 Agent 自己是一个面板，加载骨架也是一台一个面板；只有错误和空状态放进一个面板。 */}
 			{hasAgents || loading ? content : <Panel>{content}</Panel>}
 		</Page>

@@ -52,8 +52,15 @@ describe("认身份之后、登记之前凭据或 Agent 变了：登记时再确
 		return outcome.auth;
 	};
 	const attach = (name: string, auth: AgentAuth, project: ProjectId = DEFAULT_PROJECT) =>
-		hub.attach(project, name, INFO, new AsyncQueue(), undefined, clock.now(), auth, () =>
-			authenticator.recheck(auth, name, project),
+		hub.attach(
+			project,
+			name,
+			INFO,
+			new AsyncQueue(),
+			{ agentTimeMs: clock.now().getTime(), monotonicMs: 1 },
+			clock.now(),
+			auth,
+			() => authenticator.recheck(auth, name, project),
 		);
 	const registered = async () =>
 		(await database.pool.query("select name from agents order by name")).rows.map(
@@ -186,9 +193,17 @@ describe("认身份之后、登记之前凭据或 Agent 变了：登记时再确
 		const secured = await attach("worker-1", await authenticated(issued.token, "worker-1"));
 		// 不带 verify 直接登记（认身份的前置规则会先挡住，这里测登记表自己的这一条）。
 		await expect(
-			hub.attach(DEFAULT_PROJECT, "worker-1", INFO, new AsyncQueue(), undefined, clock.now(), {
-				kind: "shared",
-			}),
+			hub.attach(
+				DEFAULT_PROJECT,
+				"worker-1",
+				INFO,
+				new AsyncQueue(),
+				{ agentTimeMs: clock.now().getTime(), monotonicMs: 1 },
+				clock.now(),
+				{
+					kind: "shared",
+				},
+			),
 		).rejects.toMatchObject({ message: expect.stringContaining("不能顶掉") });
 		expect(secured.closed).toBe(false);
 	});

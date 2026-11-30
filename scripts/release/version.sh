@@ -5,7 +5,8 @@
 #
 #   version.sh show            列出各文件里的版本号
 #   version.sh check [vX.Y.Z]  各文件版本号一致（给出 tag 时还要与 tag 一致，并且发版性能报告
-#                              docs/perf/X.Y.Z/report.json 已提交、版本号与 tag 一致），否则失败
+#                              docs/perf/X.Y.Z/report.json 已提交、版本号与 tag 一致，控制面最低支持的 Agent 版本
+#                              是这次发版的上一个 Release），否则失败
 #   version.sh set X.Y.Z       改写全部版本号，并刷新 Cargo.lock 和 uv.lock
 #
 # 只支持 X.Y.Z：预发布版本在 Cargo（0.2.0-rc.1）和 Python（0.2.0rc1）里的写法不同，
@@ -21,6 +22,7 @@ ASSISTANT=apps/assistant/package.json
 CLIENT=packages/client/package.json
 CLIENT_TS=packages/client/src/version.ts
 SEMVER='^[0-9]+\.[0-9]+\.[0-9]+$'
+MIN_AGENT=apps/server/src/agents/min-agent-version.ts
 
 # 花括号里的命令以分号结尾、不用 sed -i：这样 GNU sed 和 macOS 的 BSD sed 都能用。
 toml_version() { sed -nE '/^\[(package|project)\]/,/^\[/{s/^version = "([^"]*)".*/\1/p;}' "$1" | head -n1; }
@@ -62,6 +64,24 @@ check_perf_report() {
 	fi
 }
 
+# 控制面最低支持的 Agent 版本是上一个 Release（#436，docs/ARCHITECTURE.md「最低支持的 Agent 版本」）：发 X.Y.Z 时它要等于低于 X.Y.Z 的
+# 最高的 vA.B.C tag（发版工作流 checkout 时带全部 tag）。还没有更早的 Release 时不查。
+check_min_agent_version() {
+	local version=$1 tags previous min
+	if ! tags=$(git tag -l 'v*' 2>/dev/null); then
+		echo "读不到 git tag：发版检查要找上一个 Release（checkout 时带上全部 tag，fetch-depth: 0）" >&2
+		exit 1
+	fi
+	previous=$(printf '%s\n%s\n' "$version" "$tags" | sed 's/^v//' | grep -E "$SEMVER" | sort -uV | grep -x -B1 "$version" | head -n1)
+	[[ $previous == "$version" ]] && return 0
+	min=$(sed -nE 's/^export const MIN_AGENT_VERSION = "([^"]*)";$/\1/p' "$MIN_AGENT")
+	if [[ $min != "$previous" ]]; then
+		echo "$MIN_AGENT 的 MIN_AGENT_VERSION 是 '$min'，应为上一个 Release '$previous'：控制面最低支持上一个 Release 起的 Agent。" >&2
+		echo "在发版 PR 里把它改成 \"$previous\"，并删掉只为更旧的 Agent 留的兼容分支（docs/agents/branching-and-release.md「发版」）。" >&2
+		exit 1
+	fi
+}
+
 cmd_check() {
 	# 给了参数（哪怕是空串）就按 tag 检查：空的 tag 要报错，不能退化成不带参数的日常检查。
 	local expected=${1:-} tagged=
@@ -90,7 +110,10 @@ cmd_check() {
 		echo "版本号必须是 X.Y.Z：$expected" >&2
 		exit 1
 	fi
-	[[ -z $tagged ]] || check_perf_report "$expected"
+	if [[ -n $tagged ]]; then
+		check_perf_report "$expected"
+		check_min_agent_version "$expected"
+	fi
 	echo "$expected"
 }
 
