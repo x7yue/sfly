@@ -363,7 +363,8 @@ export const MASK = "••••••";
  * 见 {@link keepSettledNotification}。
  */
 export function latestRunView(current: RunView | undefined, next: RunView): RunView {
-	if (current === undefined) return next;
+	// 只在同一个运行的视图之间取舍：不同的运行可能用着一样的链实例 ID 和节点 ID，旧运行的状态不能带进新运行。
+	if (current === undefined || current.id !== next.id) return next;
 	if (current.status !== "running" && next.status === "running") return current;
 	return keepSettledNotification(
 		current,
@@ -385,11 +386,18 @@ const NODE_STAGE: Record<NodeRunView["status"], number> = {
 	stopped: 5,
 };
 
-/** `a` 比 `b` 走得更远：尝试更多（重试、新的一次尝试从 queued 重新开始），或者同样多的尝试、最近一次的状态更靠后。 */
-const nodeAhead = (a: NodeRunView, b: NodeRunView) =>
-	a.attempts.length !== b.attempts.length
-		? a.attempts.length > b.attempts.length
-		: NODE_STAGE[a.status] > NODE_STAGE[b.status];
+/** 结束了的状态（{@link NODE_STAGE} 里最后一档）。 */
+const ENDED = NODE_STAGE.success;
+
+/**
+ * 缓存里的节点 `a` 要保留、不被新视图里的 `b` 换掉：`a` 的尝试更多（重试、新的一次尝试从 queued 重新开始），或者同样多的尝试、
+ * 最近一次的状态更靠后；同一次尝试已经结束了的，也不被另一个结束的状态换掉（结束了的状态不会再变：两份说法不同时保留已经显示的那份，不来回跳）。
+ */
+const nodeAhead = (a: NodeRunView, b: NodeRunView) => {
+	if (a.attempts.length !== b.attempts.length) return a.attempts.length > b.attempts.length;
+	const [stageA, stageB] = [NODE_STAGE[a.status], NODE_STAGE[b.status]];
+	return stageA > stageB || (stageA === ENDED && stageB === ENDED && a.status !== b.status);
+};
 
 /**
  * 运行中的视图之间，同一个节点的状态只往前走（#832）。抽屉打开时的 `GET /runs/:id` 在 TaskStarted 之前读库（节点还是

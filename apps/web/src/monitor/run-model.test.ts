@@ -417,6 +417,24 @@ describe("运行中的视图之间节点的状态只往前走（#832）", () => 
 		expect(ping(merged)?.attempts.map((a) => a.status)).toEqual(["failed", "queued"]);
 	});
 
+	it("不同的运行：链实例 ID 和节点 ID 都一样，也不把旧运行的节点状态带进新运行", () => {
+		const old = runWith(nodeOf("ping", ["running"]));
+		const other = {
+			...runWith(nodeOf("ping", ["dispatched"])),
+			id: "00000000-0000-4000-8000-000000000002",
+		};
+		expect(latestRunView(old, other)).toBe(other);
+	});
+
+	it("同一次尝试已经结束：不被另一个结束的状态换掉（成功和失败互不覆盖）", () => {
+		const success = runWith(nodeOf("ping", ["success"]));
+		const failed = runWith(nodeOf("ping", ["failed"]));
+		expect(ping(latestRunView(success, failed))?.status).toBe("success");
+		expect(ping(latestRunView(failed, success))?.status).toBe("failed");
+		const same = runWith(nodeOf("ping", ["success"]));
+		expect(latestRunView(success, same)).toBe(same);
+	});
+
 	it("取消之后，取消之前读的视图后到：保留已取消（有尝试的、没开始就被取消的都是）", () => {
 		const cancelled = runWith(nodeOf("ping", ["cancelled"]), nodeOf("later", [], "cancelled"));
 		const stale = runWith(nodeOf("ping", ["running"]), nodeOf("later", []));
