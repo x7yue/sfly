@@ -123,7 +123,7 @@ describe("升级时搬场景版本里的 secret 默认值", () => {
 		await cp.close();
 	});
 
-	it("每个值搬成一条密钥，版本改成引用；文档里不再有原值；照默认值触发，节点拿到的值和升级前一样；再启动不再搬", async () => {
+	it("每个值搬成一条密钥，版本改成引用；文档里不再有原值；照每一版的默认值触发（旧版本恢复之后触发），节点拿到的值和升级前一样；再启动不再搬", async () => {
 		const id = await api.orchestrationWith(scenario, "压测");
 		await api.saveVersion(id, scenario);
 		await api.saveVersion(id, scenario);
@@ -168,7 +168,21 @@ describe("升级时搬场景版本里的 secret 默认值", () => {
 		const main = await agent.nextAssign();
 		expect(main.inputs.text).toBe(V2);
 		await agent.succeed(main, { out: "ok" });
-		expect((await agent.nextAssign()).inputs.text).toBe(SUB);
+		const sub = await agent.nextAssign();
+		expect(sub.inputs.text).toBe(SUB);
+		await agent.succeed(sub, { out: "ok" });
+		// 旧版本：恢复第 1、2 版（恢复出来的新版本就是那一版的文档），照默认值触发，节点拿到的是那一版升级前的默认值。
+		for (const number of [1, 2]) {
+			const restored = await api.postEmpty(`/orchestrations/${id}/versions/${number}/restore`);
+			expect(restored.status, await restored.clone().text()).toBe(201);
+			expect((await api.trigger(id)).status).toBe(201);
+			const old = await agent.nextAssign();
+			expect(old.inputs.text).toBe(V1);
+			await agent.succeed(old, { out: "ok" });
+			const oldSub = await agent.nextAssign();
+			expect(oldSub.inputs.text).toBe(SUB);
+			await agent.succeed(oldSub, { out: "ok" });
+		}
 
 		const before = await secretNames();
 		await cp.restart();

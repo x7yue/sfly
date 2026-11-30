@@ -41,5 +41,6 @@ export function actorOf(request: FastifyRequest): Actor {
 		userId: access.userId ?? null,
 		token: access.tokenName ?? null,
 		sessionId: access.sessionId ?? null,
+		...(access.approvedAgents === undefined ? {} : { approvedAgents: access.approvedAgents }),
 	};
 }

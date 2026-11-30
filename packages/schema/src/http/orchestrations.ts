@@ -7,6 +7,7 @@ import {
 	StoredOrchestrationDocument,
 } from "../orchestration-document.js";
 import { ChartDeclaration } from "../package-metadata.js";
+import { orPending } from "../pending-operations.js";
 import { isQueueTimeout, queueTimeoutMessage } from "../queue-timeout.js";
 import { removedFieldsMessage, removedFieldsWithContent } from "../removed-document-fields.js";
 import { removedNodesIn, removedNodesMessage } from "../removed-nodes.js";
@@ -314,6 +315,30 @@ export const CopiedOrchestrationView = z.object({
 /** 一项字段的变化：`path` 例如 `default_agent`、`packages.http`、`inputs.url`、`params.env`；前后值不存在时没有这个字段。 */
 export const FieldChangeView = z.object({
 	path: z.string(),
+	/**
+	 * 哪一种字段（@sfly/orchestration 的 `FieldKind`，#714）：`name` 单行的名字（显示名称、子流程名称、注释框标题）、`text` 多行的正文
+	 * （备注）、`input` 包节点的输入值、`param_mapping` 传给子流程的参数、`package_version` 锁定的节点包版本、`param` 整条入口参数声明、
+	 * `param_item` 入口参数声明的一项、`agent`、`seconds`（超时）、`members`（注释框的成员）、`color`、`other`。按它决定怎么显示，
+	 * 不从 `path` 猜：包名、输入键是起的名字，可以和结构上的键同名。
+	 */
+	kind: z.enum([
+		"name",
+		"text",
+		"input",
+		"param_mapping",
+		"package_version",
+		"param",
+		"param_item",
+		"agent",
+		"seconds",
+		"members",
+		"color",
+		"other",
+	]),
+	/** 动态的键：输入键、子流程的参数名、包名、入口参数名（`input`、`param_mapping`、`package_version`、`param`、`param_item` 有）。 */
+	key: z.string().optional(),
+	/** `param_item` 改的是入口参数声明的哪一项（`description`、`default`……）。 */
+	item: z.string().optional(),
 	/** 改之前的值；之前没有这一项（新加的输入、参数、包）时没有这个字段。 */
 	before: z.unknown().optional(),
 	/** 改之后的值；之后没有这一项（删掉的输入、参数、包）时没有这个字段。 */
@@ -582,7 +607,8 @@ export const orchestrationsApi = {
 						code: "base_version_required",
 						message: "base_version is required (use 0 for the first version)",
 					},
-		response: SavedVersionView,
+		approvable: "scenario",
+		response: orPending(SavedVersionView),
 	}),
 	/**
 	 * 检查一份场景文档，不保存（#424）：返回的错误和警告与用同样的请求体保存时完全一样（同一段校验），
@@ -683,14 +709,17 @@ export const orchestrationsApi = {
 						message: "base_version is required (use 0 for the first version)",
 					}
 				: undefined,
-		response: SavedVersionView.extend({
-			/** 和保存时相同的警告，每条带 `existing`：改动之前（base_version 里）就有（见 CheckedWarningView）。 */
-			warnings: z.array(CheckedWarningView),
-			/** 这组操作造成的差异：从 base_version 到新版本。 */
-			diff: DocumentDiffView,
-			/** true：这组操作没有改动，没有存出新版本，返回的是当前版本（状态码 200）；存出了新版本时没有这个字段。 */
-			unchanged: z.literal(true).optional(),
-		}),
+		approvable: "scenario",
+		response: orPending(
+			SavedVersionView.extend({
+				/** 和保存时相同的警告，每条带 `existing`：改动之前（base_version 里）就有（见 CheckedWarningView）。 */
+				warnings: z.array(CheckedWarningView),
+				/** 这组操作造成的差异：从 base_version 到新版本。 */
+				diff: DocumentDiffView,
+				/** true：这组操作没有改动，没有存出新版本，返回的是当前版本（状态码 200）；存出了新版本时没有这个字段。 */
+				unchanged: z.literal(true).optional(),
+			}),
+		),
 	}),
 	/**
 	 * 检查一组局部编辑，不保存（#470）：和 edit 走同一段代码，返回同样的错误；200 时是 VersionCheckView：
@@ -757,7 +786,8 @@ export const orchestrationsApi = {
 		client: true,
 		key: ["orchestrations", "restore-version"],
 		params: VersionParams,
-		response: SavedVersionView,
+		approvable: "scenario",
+		response: orPending(SavedVersionView),
 	}),
 	/**
 	 * 新建场景（自带入口节点：还没有版本时编辑起点是只含入口节点的初始文档）。会话令牌新建的场景属于这个会话（#495）：
@@ -833,13 +863,16 @@ export const orchestrationsApi = {
 				? { code: "invalid_request", message: runNotificationTriggerRemovedMessage }
 				: undefined;
 		},
-		response: OrchestrationView.extend({
-			/**
-			 * 修改以后的运行通知设置的问题，只提示、不阻止保存（#501）：要发给的机器人不是这个项目里登记的时，
-			 * 一条 `run_notification_bot_not_registered`。触发前的预检在 `warnings` 里给同一条，不阻断触发。
-			 */
-			warnings: z.array(z.object({ code: z.string(), message: z.string() })),
-		}),
+		approvable: "scenario",
+		response: orPending(
+			OrchestrationView.extend({
+				/**
+				 * 修改以后的运行通知设置的问题，只提示、不阻止保存（#501）：要发给的机器人不是这个项目里登记的时，
+				 * 一条 `run_notification_bot_not_registered`。触发前的预检在 `warnings` 里给同一条，不阻断触发。
+				 */
+				warnings: z.array(z.object({ code: z.string(), message: z.string() })),
+			}),
+		),
 	}),
 	/**
 	 * 复制场景并取新名字：说明、运行通知设置、运行预设（值和对项目密钥的引用）和关注项（包括已经失效的）一起复制，
@@ -886,7 +919,8 @@ export const orchestrationsApi = {
 		client: true,
 		key: ["orchestrations", "unarchive"],
 		params: IdParams,
-		response: OrchestrationView,
+		approvable: "scenario",
+		response: orPending(OrchestrationView),
 	}),
 };
 

@@ -13,7 +13,7 @@ import {
 } from "@sfly/schema";
 import type { DocNode } from "#/components/canvas/flow";
 import { latestVersion } from "#/lib/package-versions";
-import type { TextPart } from "#/lib/untrusted-text";
+import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
 import { devNodes } from "./catalog";
 
 /** 添加节点菜单里的一项：内置节点，或某个节点包版本里的节点类型。 */
@@ -176,9 +176,18 @@ export function newSubflowNameProblem(
 	doc: Pick<StructureDocument, "nodes">,
 ): TextPart[] | null {
 	const wanted = withoutEdgeWhitespace(name);
-	if (wanted === "") return ["请填写子流程名称"];
+	if (wanted === "") return [fixed`请填写子流程名称`];
 	const taken = doc.nodes.find((n) => n.kind === "subflow_entry" && subflowName(n) === wanted);
-	return taken ? [`子流程入口节点 ${taken.id} 已使用名称「`, { untrusted: wanted }, "」"] : null;
+	// 节点 ID 也是成员写的（只要求非空），和名称一样各自是一段。
+	return taken
+		? [
+				fixed`子流程入口节点 `,
+				untrusted(taken.id),
+				fixed` 已使用名称「`,
+				untrusted(wanted),
+				fixed`」`,
+			]
+		: null;
 }
 
 /** 新节点 ID 的前缀。 */

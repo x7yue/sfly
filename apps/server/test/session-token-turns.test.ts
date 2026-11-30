@@ -155,7 +155,7 @@ describe("会话令牌：每一轮开始时签发，这一轮以任何结局结�
 			expect(token).toMatch(TOKEN_FORMAT);
 			// 令牌只在 secret_env 里，不在普通的环境变量里，也不在这一轮的话里。
 			expect(prompt?.body.env).toEqual({
-				SFLY_NICKNAME: "alice",
+				SFLY_LOGIN_NAME: "alice",
 				SFLY_SESSION_ID: view.id,
 				AI_AGENT: "pi",
 			});
@@ -540,7 +540,7 @@ describe("会话令牌：每一轮开始时签发，这一轮以任何结局结�
 					type: "tool_result",
 					call_id: "c1",
 					is_error: false,
-					text: `SFLY_API_TOKEN=${real}\nSFLY_NICKNAME=alice\n`,
+					text: `SFLY_API_TOKEN=${real}\nSFLY_LOGIN_NAME=alice\n`,
 					truncated: false,
 					exit_code: 0,
 					duration_ms: 3,
@@ -568,7 +568,7 @@ describe("会话令牌：每一轮开始时签发，这一轮以任何结局结�
 				const toolResult = stored.find((row) => row.type === "tool_result")?.payload as {
 					text: string;
 				};
-				expect(toolResult.text).toBe("SFLY_API_TOKEN=******\nSFLY_NICKNAME=alice\n");
+				expect(toolResult.text).toBe("SFLY_API_TOKEN=******\nSFLY_LOGIN_NAME=alice\n");
 				const message = stored.find((row) => row.type === "assistant_message")?.payload as {
 					text: string;
 				};

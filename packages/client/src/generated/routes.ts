@@ -44,6 +44,9 @@ import type {
 	PackageSummary,
 	PackageVersionView,
 	ParamDeclView,
+	PendingOperationAccepted,
+	PendingOperationDecision,
+	PendingOperationView,
 	PlatformMetrics,
 	PlatformMetricsQuery,
 	PreflightAgent,
@@ -611,7 +614,7 @@ export interface Api {
 					strict?: boolean;
 				};
 			},
-			SavedVersionView
+			SavedVersionView | PendingOperationAccepted
 		>;
 		/**
 		 * `POST /orchestrations/:id/check`
@@ -697,7 +700,7 @@ export interface Api {
 				diff: DocumentDiffView;
 				/** true：这组操作没有改动，没有存出新版本，返回的是当前版本（状态码 200）；存出了新版本时没有这个字段。 */
 				unchanged?: true;
-			}
+			} | PendingOperationAccepted
 		>;
 		/**
 		 * `POST /orchestrations/:id/edits/check`
@@ -770,7 +773,7 @@ export interface Api {
 					number: string;
 				};
 			},
-			SavedVersionView
+			SavedVersionView | PendingOperationAccepted
 		>;
 		/**
 		 * `POST /projects/:project/orchestrations`
@@ -865,7 +868,7 @@ export interface Api {
 					code: string;
 					message: string;
 				}[];
-			}
+			} | PendingOperationAccepted
 		>;
 		/**
 		 * `POST /orchestrations/:id/copy`
@@ -913,7 +916,7 @@ export interface Api {
 					id: string;
 				};
 			},
-			OrchestrationView
+			OrchestrationView | PendingOperationAccepted
 		>;
 	};
 	packages: {
@@ -981,6 +984,93 @@ export interface Api {
 			NodeTypeView
 		>;
 	};
+	pendingOperations: {
+		/**
+		 * `GET /sessions/:id/operations`
+		 *
+		 * 一个会话的待批准的操作，新的在前。会话令牌只能列自己的会话的。
+		 */
+		listSession: Endpoint<
+			{
+				params: {
+					id: string;
+				};
+				query?: {
+					/** 只列这一种状态的（例如 `pending`）。 */
+					status?: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
+				};
+			},
+			{
+				operations: PendingOperationView[];
+			}
+		>;
+		/**
+		 * `GET /projects/:project/pending-operations`
+		 *
+		 * 一个项目里各个会话的待批准的操作，新的在前，最多 200 条。会话令牌只列得到自己的会话的。
+		 */
+		listProject: Endpoint<
+			{
+				params: {
+					project: string;
+				};
+				query?: {
+					/** 只列这一种状态的（例如 `pending`）。 */
+					status?: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
+				};
+			},
+			{
+				operations: PendingOperationView[];
+			}
+		>;
+		/**
+		 * `GET /sessions/:id/operations/:operation`
+		 *
+		 * 一条待批准的操作（命令行等它的结果时查）。
+		 */
+		get: Endpoint<
+			{
+				params: {
+					id: string;
+					/** 待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。 */
+					operation: string;
+				};
+			},
+			PendingOperationView
+		>;
+		/**
+		 * `POST /sessions/:id/operations/:operation/approve`
+		 *
+		 * 批准并执行：控制面以批准人的身份把原请求重新走一遍同一条路由，执行完返回操作（`status` 是 `succeeded` 或 `failed`，
+		 * `result` 是原请求的状态码和响应）。不是待批准的 409 `operation_not_pending`；批准人没有这一种要的范围 403；
+		 * 发起人此刻已经没有这项权限时作废，409 `operation_void`。
+		 */
+		approve: Endpoint<
+			{
+				params: {
+					id: string;
+					/** 待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。 */
+					operation: string;
+				};
+			},
+			PendingOperationDecision
+		>;
+		/**
+		 * `POST /sessions/:id/operations/:operation/reject`
+		 *
+		 * 拒绝：不执行。不是待批准的 409 `operation_not_pending`；处理的人没有这一种要的范围 403。
+		 */
+		reject: Endpoint<
+			{
+				params: {
+					id: string;
+					/** 待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。 */
+					operation: string;
+				};
+			},
+			PendingOperationDecision
+		>;
+	};
 	presets: {
 		/**
 		 * `GET /orchestrations/:id/presets`
@@ -1021,7 +1111,7 @@ export interface Api {
 					params: PresetParamInput[];
 				};
 			},
-			PresetView
+			PresetView | PendingOperationAccepted
 		>;
 		/**
 		 * `PATCH /orchestrations/:id/presets/:presetId`
@@ -1043,7 +1133,7 @@ export interface Api {
 				};
 				body: PresetChanges;
 			},
-			PresetView
+			PresetView | PendingOperationAccepted
 		>;
 		/**
 		 * `POST /orchestrations/:id/presets/:presetId/copy`
@@ -1065,7 +1155,7 @@ export interface Api {
 					name: PresetName;
 				};
 			},
-			PresetView
+			PresetView | PendingOperationAccepted
 		>;
 		/**
 		 * `DELETE /orchestrations/:id/presets/:presetId`
@@ -1226,7 +1316,7 @@ export interface Api {
 					secret_refs?: Record<string, string>;
 				};
 			},
-			RunView
+			RunView | PendingOperationAccepted
 		>;
 		/**
 		 * `GET /tasks/:id/io`
@@ -1267,7 +1357,7 @@ export interface Api {
 					id: string;
 				};
 			},
-			RunView
+			RunView | PendingOperationAccepted
 		>;
 		/**
 		 * `GET /runs/:id/events`
@@ -1538,6 +1628,22 @@ export interface Api {
 					seq: number;
 					at: Timestamp;
 				};
+				operation: {
+					type: "operation";
+					turn: number;
+					operation_id: string;
+					kind: "scenario" | "cancel_run" | "agent" | "publish";
+					status: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
+					/** 原请求的方法和路径。 */
+					method: string;
+					path: string;
+					/** 执行的结果的状态码；没执行的为 null。 */
+					result_status: number | null;
+					/** 失败、作废的原因；其余为 null。 */
+					outcome: string | null;
+					seq: number;
+					at: Timestamp;
+				};
 				session_ended: {
 					type: "session_ended";
 					by: string;
@@ -1732,19 +1838,19 @@ export const routes = {
 		list: { method: "GET", path: "/projects/:project/orchestrations", kind: "endpoint" },
 		get: { method: "GET", path: "/orchestrations/:id", kind: "endpoint" },
 		head: { method: "GET", path: "/orchestrations/:id/head", kind: "endpoint" },
-		saveVersion: { method: "POST", path: "/orchestrations/:id/versions", kind: "endpoint" },
+		saveVersion: { method: "POST", path: "/orchestrations/:id/versions", kind: "endpoint", approvable: "scenario" },
 		check: { method: "POST", path: "/orchestrations/:id/check", kind: "endpoint" },
 		versionDiff: { method: "GET", path: "/orchestrations/:id/versions/:a/diff/:b", kind: "endpoint" },
-		edit: { method: "POST", path: "/orchestrations/:id/edits", kind: "endpoint" },
+		edit: { method: "POST", path: "/orchestrations/:id/edits", kind: "endpoint", approvable: "scenario" },
 		checkEdits: { method: "POST", path: "/orchestrations/:id/edits/check", kind: "endpoint" },
 		versions: { method: "GET", path: "/orchestrations/:id/versions", kind: "endpoint" },
 		version: { method: "GET", path: "/orchestrations/:id/versions/:number", kind: "endpoint" },
-		restoreVersion: { method: "POST", path: "/orchestrations/:id/versions/:number/restore", kind: "endpoint" },
+		restoreVersion: { method: "POST", path: "/orchestrations/:id/versions/:number/restore", kind: "endpoint", approvable: "scenario" },
 		create: { method: "POST", path: "/projects/:project/orchestrations", kind: "endpoint" },
-		update: { method: "PATCH", path: "/orchestrations/:id", kind: "endpoint" },
+		update: { method: "PATCH", path: "/orchestrations/:id", kind: "endpoint", approvable: "scenario" },
 		copy: { method: "POST", path: "/orchestrations/:id/copy", kind: "endpoint" },
 		archive: { method: "POST", path: "/orchestrations/:id/archive", kind: "endpoint" },
-		unarchive: { method: "POST", path: "/orchestrations/:id/unarchive", kind: "endpoint" },
+		unarchive: { method: "POST", path: "/orchestrations/:id/unarchive", kind: "endpoint", approvable: "scenario" },
 	},
 	packages: {
 		list: { method: "GET", path: "/projects/:project/packages", kind: "endpoint" },
@@ -1752,11 +1858,18 @@ export const routes = {
 		version: { method: "GET", path: "/projects/:project/packages/:name/versions/:version", kind: "endpoint" },
 		nodeType: { method: "GET", path: "/projects/:project/packages/:name/versions/:version/nodes/:node", kind: "endpoint" },
 	},
+	pendingOperations: {
+		listSession: { method: "GET", path: "/sessions/:id/operations", kind: "endpoint" },
+		listProject: { method: "GET", path: "/projects/:project/pending-operations", kind: "endpoint" },
+		get: { method: "GET", path: "/sessions/:id/operations/:operation", kind: "endpoint" },
+		approve: { method: "POST", path: "/sessions/:id/operations/:operation/approve", kind: "endpoint" },
+		reject: { method: "POST", path: "/sessions/:id/operations/:operation/reject", kind: "endpoint" },
+	},
 	presets: {
 		list: { method: "GET", path: "/orchestrations/:id/presets", kind: "endpoint" },
-		create: { method: "POST", path: "/orchestrations/:id/presets", kind: "endpoint" },
-		update: { method: "PATCH", path: "/orchestrations/:id/presets/:presetId", kind: "endpoint" },
-		copy: { method: "POST", path: "/orchestrations/:id/presets/:presetId/copy", kind: "endpoint" },
+		create: { method: "POST", path: "/orchestrations/:id/presets", kind: "endpoint", approvable: "scenario" },
+		update: { method: "PATCH", path: "/orchestrations/:id/presets/:presetId", kind: "endpoint", approvable: "scenario" },
+		copy: { method: "POST", path: "/orchestrations/:id/presets/:presetId/copy", kind: "endpoint", approvable: "scenario" },
 		remove: { method: "DELETE", path: "/orchestrations/:id/presets/:presetId", kind: "endpoint" },
 	},
 	runs: {
@@ -1765,10 +1878,10 @@ export const routes = {
 		summary: { method: "GET", path: "/runs/:id/summary", kind: "endpoint" },
 		preflight: { method: "GET", path: "/orchestrations/:id/preflight", kind: "endpoint" },
 		listForOrchestration: { method: "GET", path: "/orchestrations/:id/runs", kind: "endpoint" },
-		trigger: { method: "POST", path: "/orchestrations/:id/runs", kind: "endpoint" },
+		trigger: { method: "POST", path: "/orchestrations/:id/runs", kind: "endpoint", approvable: "agent" },
 		taskIo: { method: "GET", path: "/tasks/:id/io", kind: "endpoint" },
 		get: { method: "GET", path: "/runs/:id", kind: "endpoint" },
-		cancel: { method: "POST", path: "/runs/:id/cancel", kind: "endpoint" },
+		cancel: { method: "POST", path: "/runs/:id/cancel", kind: "endpoint", approvable: "cancel_run" },
 		events: { method: "GET", path: "/runs/:id/events", kind: "stream" },
 	},
 	secrets: {

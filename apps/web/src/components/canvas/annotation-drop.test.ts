@@ -1,7 +1,7 @@
 import { annotationBoxes, type LayoutDocument, NODE_SIZE } from "@sfly/orchestration";
 import type { Annotation } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
-import { partsText } from "#/lib/untrusted-text";
+import { fixed, partsText, untrusted } from "#/lib/untrusted-text";
 import {
 	annotationDrop,
 	cardCenter,
@@ -64,7 +64,13 @@ describe("拖动节点进出注释框", () => {
 		expect(result.leave).toEqual([]);
 		expect(hintText(result)).toBe("松手加入「准备」");
 		// 注释框的标题是单独的一段（显示时在它自己的边界上处理）。
-		expect(dropHint(result)).toEqual(["松手", "加入", "「", { untrusted: "准备" }, "」"]);
+		expect(dropHint(result)).toEqual([
+			fixed`松手`,
+			fixed`加入`,
+			fixed`「`,
+			untrusted("准备"),
+			fixed`」`,
+		]);
 	});
 
 	it("中心没进框（只压住框的边）不加入", () => {

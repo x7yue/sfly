@@ -1,8 +1,11 @@
 import { Fragment } from "react";
 import {
+	isFixed,
 	isPlainText,
 	type TextPart,
+	type UntrustedEscape,
 	type UntrustedMode,
+	untrustedPlain,
 	untrustedSegments,
 } from "#/lib/untrusted-text";
 
@@ -23,14 +26,18 @@ export function UntrustedText({
 	text,
 	mode = "line",
 	isolated = false,
+	jsonString = false,
 }: {
 	text: string;
 	mode?: UntrustedMode;
+	/** JSON 里的一个字符串：原样显示的部分按 JSON 转义（见 `UntrustedEscape`）。 */
+	jsonString?: UntrustedEscape["jsonString"];
 	/** 外面已经是一个从左到右、隔离的元素（`Truncate untrusted` 的截断层：`dir="ltr"` 加 `unicode-bidi: isolate`）：不再包 `<bdi>`。 */
 	isolated?: boolean;
 }) {
-	if (isPlainText(text, mode)) return text;
-	const parts = untrustedSegments(text, mode).map((segment, index) =>
+	if (isPlainText(text, mode))
+		return jsonString ? untrustedPlain(text, mode, { jsonString }) : text;
+	const parts = untrustedSegments(text, mode, { jsonString }).map((segment, index) =>
 		segment.kind === "text" ? (
 			// biome-ignore lint/suspicious/noArrayIndexKey: 段按顺序切出来，文字变了整个重排
 			<Fragment key={index}>{segment.text}</Fragment>
@@ -74,12 +81,12 @@ export function UntrustedParts({ parts }: { parts: readonly TextPart[] }) {
 	return (
 		<>
 			{parts.map((part, index) =>
-				typeof part === "string" ? (
+				isFixed(part) ? (
 					// biome-ignore lint/suspicious/noArrayIndexKey: 一句话里的各段，顺序固定
-					<Fragment key={index}>{part}</Fragment>
+					<Fragment key={index}>{part.fixed}</Fragment>
 				) : (
 					// biome-ignore lint/suspicious/noArrayIndexKey: 同上
-					<UntrustedText key={index} text={part.untrusted} />
+					<UntrustedText key={index} text={part.untrusted} jsonString={part.jsonString} />
 				),
 			)}
 		</>

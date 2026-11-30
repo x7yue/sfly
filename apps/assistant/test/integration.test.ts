@@ -39,7 +39,7 @@ describe("真的 pi：四个工具经扩展落到工作台上", () => {
 			},
 			{
 				tool: "bash",
-				args: { command: "cat notes/a.txt; echo nick=$SFLY_NICKNAME; exit 3", timeout: 30 },
+				args: { command: "cat notes/a.txt; echo login=$SFLY_LOGIN_NAME; exit 3", timeout: 30 },
 			},
 			{ text: "做完了。" },
 		]);
@@ -71,12 +71,12 @@ describe("真的 pi：四个工具经扩展落到工作台上", () => {
 			["write", "notes/a.txt"],
 			["read", "notes/a.txt"],
 			["edit", "notes/a.txt"],
-			["command", "cat notes/a.txt; echo nick=$SFLY_NICKNAME; exit 3"],
+			["command", "cat notes/a.txt; echo login=$SFLY_LOGIN_NAME; exit 3"],
 		]);
 		const results = events.filter((e) => e.type === "tool_result");
 		expect(results.at(-1)).toMatchObject({ is_error: true, exit_code: 3 });
 		expect(results.at(-1)?.type === "tool_result" && results.at(-1)).toMatchObject({
-			text: expect.stringContaining("nick=tester"),
+			text: expect.stringContaining("login=tester"),
 		});
 		expect(results[2]).toMatchObject({ diff: expect.stringContaining("+2 remote") });
 		expect(events.some((e) => e.type === "assistant_message" && e.text === "做完了。")).toBe(true);

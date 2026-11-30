@@ -1,6 +1,6 @@
 import type { AgentView, PackageSummary } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
-import { partsText } from "#/lib/untrusted-text";
+import { fixed, partsText, untrusted } from "#/lib/untrusted-text";
 import {
 	type AddItem,
 	availableBuiltins,
@@ -49,9 +49,11 @@ describe("新建子流程入口时填写的名称", () => {
 		expect(problem("压测", doc)).toBeNull();
 		// 名称是单独的一段（显示时在它自己的边界上处理）：开头的零宽连接符不会因为前面拼着「「」就算合法。
 		expect(newSubflowNameProblem(" 监控 ", doc)).toEqual([
-			"子流程入口节点 subflow 已使用名称「",
-			{ untrusted: "监控" },
-			"」",
+			fixed`子流程入口节点 `,
+			untrusted("subflow"),
+			fixed` 已使用名称「`,
+			untrusted("监控"),
+			fixed`」`,
 		]);
 		expect(newDocNode({ kind: "subflow_entry", name: " 压测 " }, "subflow_1")).toEqual({
 			id: "subflow_1",

@@ -389,7 +389,13 @@ describe("场景的检查接口和版本对比接口", () => {
 				["package_version_missing", false],
 			]);
 			expect(details.diff.settings).toEqual([
-				{ path: "packages.http", before: "1.0.0", after: "9.9.9" },
+				{
+					path: "packages.http",
+					kind: "package_version",
+					key: "http",
+					before: "1.0.0",
+					after: "9.9.9",
+				},
 			]);
 			expect(await versionCount(id)).toBe(1);
 		});
@@ -552,7 +558,15 @@ describe("场景的检查接口和版本对比接口", () => {
 							id: "check",
 							kind: "package",
 							display_name: "探测接口",
-							changes: [{ path: "inputs.url", before: "http://a.test", after: "http://c.test" }],
+							changes: [
+								{
+									path: "inputs.url",
+									kind: "input",
+									key: "url",
+									before: "http://a.test",
+									after: "http://c.test",
+								},
+							],
 						},
 					],
 				},
@@ -573,7 +587,14 @@ describe("场景的检查接口和版本对比接口", () => {
 					kind: "entry",
 					changes: [
 						// 两边都有的参数按字段比较，只写变了的字段（#341）；required、secret 按保存时补齐的默认值比较，没有变
-						{ path: "params.env.default", before: "staging", after: "prod" },
+						{
+							path: "params.env.default",
+							kind: "param_item",
+							key: "env",
+							item: "default",
+							before: "staging",
+							after: "prod",
+						},
 					],
 				},
 			]);
@@ -582,7 +603,15 @@ describe("场景的检查接口和版本对比接口", () => {
 		it("改节点包版本", async () => {
 			expect(await diff(id, v.param, v.package)).toEqual({
 				...EMPTY_DIFF,
-				settings: [{ path: "packages.http", before: "1.0.0", after: "1.1.0" }],
+				settings: [
+					{
+						path: "packages.http",
+						kind: "package_version",
+						key: "http",
+						before: "1.0.0",
+						after: "1.1.0",
+					},
+				],
 			});
 		});
 

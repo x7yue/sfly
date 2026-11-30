@@ -442,6 +442,20 @@
       "when": 1795967805777,
       "tag": "0063_history_releases",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1795989251721,
+      "tag": "0064_pending_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1795994485283,
+      "tag": "0065_pending_operation_agents",
+      "breakpoints": true
     }
   ]
 }

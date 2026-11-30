@@ -1068,6 +1068,17 @@ export type FeishuWebhookUrl = string;
 /** 一项字段的变化：`path` 例如 `default_agent`、`packages.http`、`inputs.url`、`params.env`；前后值不存在时没有这个字段。 */
 export interface FieldChangeView {
 	path: string;
+	/**
+	 * 哪一种字段（@sfly/orchestration 的 `FieldKind`，#714）：`name` 单行的名字（显示名称、子流程名称、注释框标题）、`text` 多行的正文
+	 * （备注）、`input` 包节点的输入值、`param_mapping` 传给子流程的参数、`package_version` 锁定的节点包版本、`param` 整条入口参数声明、
+	 * `param_item` 入口参数声明的一项、`agent`、`seconds`（超时）、`members`（注释框的成员）、`color`、`other`。按它决定怎么显示，
+	 * 不从 `path` 猜：包名、输入键是起的名字，可以和结构上的键同名。
+	 */
+	kind: "name" | "text" | "input" | "param_mapping" | "package_version" | "param" | "param_item" | "agent" | "seconds" | "members" | "color" | "other";
+	/** 动态的键：输入键、子流程的参数名、包名、入口参数名（`input`、`param_mapping`、`package_version`、`param`、`param_item` 有）。 */
+	key?: string;
+	/** `param_item` 改的是入口参数声明的哪一项（`description`、`default`……）。 */
+	item?: string;
 	/** 改之前的值；之前没有这一项（新加的输入、参数、包）时没有这个字段。 */
 	before?: unknown;
 	/** 改之后的值；之后没有这一项（删掉的输入、参数、包）时没有这个字段。 */
@@ -1891,6 +1902,55 @@ export interface ParamDeclarationInput {
  */
 export type ParamType = "string" | "number" | "boolean" | "json";
 
+/**
+ * 可能产生待批准操作的接口的 202 响应：操作，以及「等人批准」的说明。会话令牌的请求越权、可以批准时就是它；同一个会话重复提交
+ * 完全相同的请求，返回同一条操作。
+ */
+export interface PendingOperationAccepted {
+	pending_operation: PendingOperationView;
+	message: string;
+}
+
+/**
+ * 批准、拒绝的响应：处理之后的操作；批准的还有原请求这一次的响应（和批准人自己发这个请求得到的一样，按此刻的规则打码），
+ * 拒绝的为 null。
+ */
+export interface PendingOperationDecision {
+	pending_operation: PendingOperationView;
+	response: unknown;
+}
+
+/** 一条待批准的操作。请求体不在这里（可能很大、可能是上传的归档）：控制台和命令行看方法、路径和种类。 */
+export interface PendingOperationView {
+	id: string;
+	project: string;
+	session_id: string;
+	kind: "scenario" | "cancel_run" | "agent" | "publish";
+	/** 原请求的方法和路径（实际的路径，不是模板）。 */
+	method: string;
+	path: string;
+	/** 为什么越权（访问检查或触发准入当时的说法）。 */
+	reason: string;
+	/** 「用没勾选的 Agent」（`agent`）批准后放开的 Agent（按名字排）；其余种类为 null。 */
+	agents: string[] | null;
+	status: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
+	/** 发起人（会话的发起人）的显示名。 */
+	requested_by: string;
+	created_at: Timestamp;
+	/** 批准或拒绝的人（显示名）和时间；还没有人处理时为 null。会话结束、作废的没有人。 */
+	decided_by: string | null;
+	decided_at: Timestamp | null;
+	/**
+	 * 执行的结果：原请求的状态码；没执行的为 null。原请求的响应只在批准的响应里返回一次（`PendingOperationDecision`），
+	 * 不存：存下的是批准那一刻的打码，之后规则变了也不会再打。要看做成了什么，读原请求作用的资源（场景、预设……）。
+	 */
+	result: {
+		status: number;
+	} | null;
+	/** 失败、作废、失效的原因（给人看的一句话）；其余为 null。 */
+	outcome: string | null;
+}
+
 /** 一个持久的会话事件：`PERSISTED_SESSION_EVENT_TYPES` 里的类型，带 `seq` 和 `at`（历史接口返回它）。 */
 export type PersistedSessionEvent = {
 	type: "user_message";
@@ -1998,6 +2058,21 @@ export type PersistedSessionEvent = {
 	scenario_name: string;
 	/** 这次运行不解析 secret 参数（会话没勾选「联调时可以使用项目密钥」，#497）；成果栏据此标出哪些运行用了密钥。#497 之前的记录没有。 */
 	secrets_withheld?: boolean;
+	seq: number;
+	at: Timestamp;
+} | {
+	type: "operation";
+	turn: number;
+	operation_id: string;
+	kind: "scenario" | "cancel_run" | "agent" | "publish";
+	status: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
+	/** 原请求的方法和路径。 */
+	method: string;
+	path: string;
+	/** 执行的结果的状态码；没执行的为 null。 */
+	result_status: number | null;
+	/** 失败、作废的原因；其余为 null。 */
+	outcome: string | null;
 	seq: number;
 	at: Timestamp;
 } | {

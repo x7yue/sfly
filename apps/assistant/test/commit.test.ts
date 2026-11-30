@@ -256,14 +256,16 @@ describe("提交不执行模型能改的任何东西", () => {
 		await harness.prompt(id, {
 			session: SESSION,
 			secret_env: { SFLY_API_TOKEN: "tok-0123456789abcdef" },
-			env: { SFLY_NICKNAME: "alice" },
+			env: { SFLY_LOGIN_NAME: "alice" },
 			text: "run:echo a > a.txt;;settle",
 		});
 		await harness.turnEnd(id);
 		expect(harness.workbench.runs.length).toBeGreaterThan(5);
 		const all = JSON.stringify(harness.workbench.runs);
 		expect(all).not.toContain("tok-0123456789abcdef");
-		expect(all).not.toContain("SFLY_NICKNAME");
+		// 平台自己的命令（提交、看改动）不带这一轮的环境；助手跑的命令确实带：extension.test.ts 的命令工具那条
+		// （`workbench.runs[0].env` 是 `{ SFLY_LOGIN_NAME: "tester" }`）、integration.test.ts（命令输出里有 `login=tester`）。
+		expect(all).not.toContain("SFLY_LOGIN_NAME");
 		expect(commitsOf(harness, id)).toHaveLength(1);
 	});
 });

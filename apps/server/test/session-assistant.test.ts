@@ -195,7 +195,7 @@ describe("助手服务接上了：建会话、发话、停止、收回事件", (
 				workdir: "/work",
 				ticket: expect.any(String),
 			},
-			env: { SFLY_NICKNAME: "alice", AI_AGENT: "pi" },
+			env: { SFLY_LOGIN_NAME: "alice", AI_AGENT: "pi" },
 			secret_env: {},
 		});
 		// 这一轮调用工作台用的票据（#504）：签给这个项目的工作台、这个会话（签名在 peer-tickets.test.ts 里验）。
@@ -407,9 +407,9 @@ describe("助手服务接上了：建会话、发话、停止、收回事件", (
 		expect(assistant.prompts[1]?.body).toMatchObject({
 			turn: 2,
 			text: "再加一条日志",
-			// 会话的发起人不变；这句话的发起人是 bob。
+			// 会话的发起人不变；这句话的发起人是 bob。命令环境的登录名是会话发起人的（会话令牌也是发起人的），不是说这句话的人的。
 			session: { created_by: "alice" },
-			env: { SFLY_NICKNAME: "bob", AI_AGENT: "pi" },
+			env: { SFLY_LOGIN_NAME: "alice", AI_AGENT: "pi" },
 		});
 		const detail = await json<SessionDetailResponse>(await api.get(`/sessions/${view.id}`));
 		const spoken = detail.events.find((e) => e.seq === seq);

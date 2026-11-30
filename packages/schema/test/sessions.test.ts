@@ -137,6 +137,7 @@ describe("会话事件", () => {
 			"notice",
 			"turn_end",
 			"platform",
+			"operation",
 			"session_ended",
 			"snapshot",
 		]);
@@ -149,6 +150,7 @@ describe("会话事件", () => {
 			"notice",
 			"turn_end",
 			"platform",
+			"operation",
 			"session_ended",
 		]);
 		// 从 schema 自己取出判别值来比：schema 里多一个、少一个类型，常量没跟着改，这里就会失败。
