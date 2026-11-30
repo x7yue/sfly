@@ -37,7 +37,7 @@ export function piPackage(): { cli: string; version: string } {
 }
 
 /** 平台说明的模板（`--append-system-prompt` 的内容），不含任何从工作台读来的东西。 */
-export function platformPrompt(workbench: string, workdir: string): string {
+function platformPrompt(workbench: string, workdir: string): string {
 	const template = readFileSync(
 		join(dirname(fileURLToPath(import.meta.url)), "platform-prompt.md"),
 		"utf8",
