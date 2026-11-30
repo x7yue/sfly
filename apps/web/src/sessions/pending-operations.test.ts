@@ -5,7 +5,7 @@ import type {
 	SessionEvent,
 } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
-import { projectScopesFrom } from "#/lib/project-scopes";
+import { projectScopesFrom } from "#/lib/project";
 import {
 	decider,
 	decisionState,

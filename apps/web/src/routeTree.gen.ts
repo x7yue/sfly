@@ -36,6 +36,7 @@ import { Route as PProjectShellAgentsRouteImport } from './routes/p/$project/_sh
 import { Route as PProjectShellFeishuBotsRouteImport } from './routes/p/$project/_shell/feishu-bots'
 import { Route as PProjectShellPackagesRouteImport } from './routes/p/$project/_shell/packages'
 import { Route as PProjectShellSecretsRouteImport } from './routes/p/$project/_shell/secrets'
+import { Route as PProjectShellSettingsRouteImport } from './routes/p/$project/_shell/settings'
 import { Route as PProjectShellTokensRouteImport } from './routes/p/$project/_shell/tokens'
 import { Route as PProjectOrchestrationsIdRouteImport } from './routes/p/$project/orchestrations/$id'
 import { Route as PProjectRunsIdRouteImport } from './routes/p/$project/runs/$id'
@@ -179,6 +180,11 @@ const PProjectShellSecretsRoute = PProjectShellSecretsRouteImport.update({
   path: '/secrets',
   getParentRoute: () => PProjectShellRoute,
 } as any)
+const PProjectShellSettingsRoute = PProjectShellSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => PProjectShellRoute,
+} as any)
 const PProjectShellTokensRoute = PProjectShellTokensRouteImport.update({
   id: '/tokens',
   path: '/tokens',
@@ -249,6 +255,7 @@ export interface FileRoutesByFullPath {
   '/p/$project/feishu-bots': typeof PProjectShellFeishuBotsRoute
   '/p/$project/packages': typeof PProjectShellPackagesRoute
   '/p/$project/secrets': typeof PProjectShellSecretsRoute
+  '/p/$project/settings': typeof PProjectShellSettingsRoute
   '/p/$project/tokens': typeof PProjectShellTokensRoute
   '/p/$project/orchestrations/$id': typeof PProjectOrchestrationsIdRoute
   '/p/$project/runs/$id': typeof PProjectRunsIdRoute
@@ -284,6 +291,7 @@ export interface FileRoutesByTo {
   '/p/$project/feishu-bots': typeof PProjectShellFeishuBotsRoute
   '/p/$project/packages': typeof PProjectShellPackagesRoute
   '/p/$project/secrets': typeof PProjectShellSecretsRoute
+  '/p/$project/settings': typeof PProjectShellSettingsRoute
   '/p/$project/tokens': typeof PProjectShellTokensRoute
   '/p/$project/orchestrations/$id': typeof PProjectOrchestrationsIdRoute
   '/p/$project/runs/$id': typeof PProjectRunsIdRoute
@@ -321,6 +329,7 @@ export interface FileRoutesById {
   '/p/$project/_shell/feishu-bots': typeof PProjectShellFeishuBotsRoute
   '/p/$project/_shell/packages': typeof PProjectShellPackagesRoute
   '/p/$project/_shell/secrets': typeof PProjectShellSecretsRoute
+  '/p/$project/_shell/settings': typeof PProjectShellSettingsRoute
   '/p/$project/_shell/tokens': typeof PProjectShellTokensRoute
   '/p/$project/orchestrations/$id': typeof PProjectOrchestrationsIdRoute
   '/p/$project/runs/$id': typeof PProjectRunsIdRoute
@@ -358,6 +367,7 @@ export interface FileRouteTypes {
     | '/p/$project/feishu-bots'
     | '/p/$project/packages'
     | '/p/$project/secrets'
+    | '/p/$project/settings'
     | '/p/$project/tokens'
     | '/p/$project/orchestrations/$id'
     | '/p/$project/runs/$id'
@@ -393,6 +403,7 @@ export interface FileRouteTypes {
     | '/p/$project/feishu-bots'
     | '/p/$project/packages'
     | '/p/$project/secrets'
+    | '/p/$project/settings'
     | '/p/$project/tokens'
     | '/p/$project/orchestrations/$id'
     | '/p/$project/runs/$id'
@@ -429,6 +440,7 @@ export interface FileRouteTypes {
     | '/p/$project/_shell/feishu-bots'
     | '/p/$project/_shell/packages'
     | '/p/$project/_shell/secrets'
+    | '/p/$project/_shell/settings'
     | '/p/$project/_shell/tokens'
     | '/p/$project/orchestrations/$id'
     | '/p/$project/runs/$id'
@@ -651,6 +663,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PProjectShellSecretsRouteImport
       parentRoute: typeof PProjectShellRoute
     }
+    '/p/$project/_shell/settings': {
+      id: '/p/$project/_shell/settings'
+      path: '/settings'
+      fullPath: '/p/$project/settings'
+      preLoaderRoute: typeof PProjectShellSettingsRouteImport
+      parentRoute: typeof PProjectShellRoute
+    }
     '/p/$project/_shell/tokens': {
       id: '/p/$project/_shell/tokens'
       path: '/tokens'
@@ -731,6 +750,7 @@ interface PProjectShellRouteChildren {
   PProjectShellFeishuBotsRoute: typeof PProjectShellFeishuBotsRoute
   PProjectShellPackagesRoute: typeof PProjectShellPackagesRoute
   PProjectShellSecretsRoute: typeof PProjectShellSecretsRoute
+  PProjectShellSettingsRoute: typeof PProjectShellSettingsRoute
   PProjectShellTokensRoute: typeof PProjectShellTokensRoute
   PProjectShellIndexRoute: typeof PProjectShellIndexRoute
   PProjectShellSessionsIdRoute: typeof PProjectShellSessionsIdRoute
@@ -745,6 +765,7 @@ const PProjectShellRouteChildren: PProjectShellRouteChildren = {
   PProjectShellFeishuBotsRoute: PProjectShellFeishuBotsRoute,
   PProjectShellPackagesRoute: PProjectShellPackagesRoute,
   PProjectShellSecretsRoute: PProjectShellSecretsRoute,
+  PProjectShellSettingsRoute: PProjectShellSettingsRoute,
   PProjectShellTokensRoute: PProjectShellTokensRoute,
   PProjectShellIndexRoute: PProjectShellIndexRoute,
   PProjectShellSessionsIdRoute: PProjectShellSessionsIdRoute,

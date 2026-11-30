@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { apiQuery } from "#/lib/api";
 import { member } from "#/lib/member-fields";
-import { useProject, useProjectScopes } from "#/lib/project";
+import { hasScope, useProject, useProjectScopes } from "#/lib/project";
 import { fixed, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -16,7 +16,7 @@ export const SECRET_NAME_HELP = {
 
 /** 当前用户在页面所在的项目里有「管理」范围：能列出项目密钥（`GET /projects/:project/secrets` 要这个范围）。和账号菜单、Agent 管理的判断一致。 */
 export function useCanListSecrets(): boolean {
-	return useProjectScopes().includes("manage");
+	return hasScope(useProjectScopes(), "manage");
 }
 
 /**

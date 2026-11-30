@@ -91,6 +91,33 @@ export const loginIdleHoursMessage = (
 export const loginIdleMsMessage = (source: string, actual: unknown): string =>
 	`${source} 不合法：登录的空闲期限必须是 ${MIN_LOGIN_IDLE_MS} 到 ${MAX_LOGIN_IDLE_HOURS * HOUR_MS} 毫秒之间的整数（${LOGIN_IDLE_RANGE}），实际是 ${String(actual)}。${LOGIN_IDLE_WHY}`;
 
+/** 后台定期任务的最短间隔（毫秒）的下限：最频繁的任务（任务租约过期）默认就是这么久，再短也不会更快。 */
+export const MIN_BACKGROUND_INTERVAL_MS = 250;
+/** 后台定期任务的最短间隔（毫秒）的上限：1 小时。 */
+export const MAX_BACKGROUND_INTERVAL_MS = HOUR_MS;
+
+/** 后台定期任务的最短间隔（毫秒）合不合格：{@link MIN_BACKGROUND_INTERVAL_MS} 到 {@link MAX_BACKGROUND_INTERVAL_MS} 之间的整数。 */
+export const isBackgroundIntervalMs = (value: unknown): value is number =>
+	typeof value === "number" &&
+	Number.isInteger(value) &&
+	value >= MIN_BACKGROUND_INTERVAL_MS &&
+	value <= MAX_BACKGROUND_INTERVAL_MS;
+
+const BACKGROUND_INTERVAL_WHY =
+	"比它短的后台定期任务（任务租约过期、飞书通知的兜底、指标写入……）按它的间隔跑，长的不变；设得越长，这些事发生得越晚";
+
+/** 环境变量（单位是秒）里后台定期任务的最短间隔不合格的说明；`notANumber` 同 {@link retentionDaysMessage}。 */
+export const backgroundIntervalSecondsMessage = (
+	source: string,
+	actual: unknown,
+	notANumber = false,
+): string =>
+	`${source} 不合法：后台定期任务的最短间隔必须是 ${MIN_BACKGROUND_INTERVAL_MS / 1000} 到 ${MAX_BACKGROUND_INTERVAL_MS / 1000} 之间的数（单位是秒，可以带小数，精确到毫秒），实际是 ${String(actual)}${notANumber ? numbersOnly("秒", "2") : ""}。${BACKGROUND_INTERVAL_WHY}`;
+
+/** 程序选项（单位是毫秒）里后台定期任务的最短间隔不合格的说明。 */
+export const backgroundIntervalMsMessage = (source: string, actual: unknown): string =>
+	`${source} 不合法：后台定期任务的最短间隔必须是 ${MIN_BACKGROUND_INTERVAL_MS} 到 ${MAX_BACKGROUND_INTERVAL_MS} 毫秒之间的整数，实际是 ${String(actual)}。${BACKGROUND_INTERVAL_WHY}`;
+
 /** 端口合不合格：0 到 65535 之间的整数（0 是让系统选一个空闲端口）。 */
 const isPort = (value: unknown): value is number =>
 	typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_PORT;
@@ -117,6 +144,19 @@ function loginIdleMsFromEnv(name: string, raw: string | undefined): number | und
 	const ms = Math.round(hours * HOUR_MS);
 	if (!isLoginIdleMs(ms)) {
 		throw new Error(loginIdleHoursMessage(name, echoNumber(raw), !Number.isFinite(hours)));
+	}
+	return ms;
+}
+
+/** 把环境变量 `name` 的原文（秒，可以带小数）变成毫秒；没设置时是 undefined（各个定期任务按自己的默认间隔）。 */
+function backgroundIntervalMsFromEnv(name: string, raw: string | undefined): number | undefined {
+	if (isUnset(raw)) return undefined;
+	const seconds = decimalOf(raw);
+	const ms = Math.round(seconds * 1000);
+	if (!isBackgroundIntervalMs(ms)) {
+		throw new Error(
+			backgroundIntervalSecondsMessage(name, echoNumber(raw), !Number.isFinite(seconds)),
+		);
 	}
 	return ms;
 }
@@ -191,6 +231,7 @@ export const NUMERIC_ENV_NAMES = [
 	"SFLY_ARTIFACT_LIMIT_MB",
 	"SFLY_METRIC_LIMIT_MB",
 	"SFLY_LOGIN_IDLE_HOURS",
+	"SFLY_BACKGROUND_MIN_INTERVAL_SECONDS",
 	"SFLY_HTTP_PORT",
 	"SFLY_GRPC_PORT",
 ] as const;
@@ -205,6 +246,7 @@ type PassedSettingKey =
 	| "artifactLimitBytes"
 	| "metricLimitBytes"
 	| "loginIdleMs"
+	| "backgroundMinIntervalMs"
 	| "databaseUrl"
 	| "trustProxy"
 	| "corsOrigins"
@@ -335,6 +377,14 @@ export function readEnvSettings(env: Readonly<Record<string, string | undefined>
 			() => loginIdleMsFromEnv("SFLY_LOGIN_IDLE_HOURS", env.SFLY_LOGIN_IDLE_HOURS),
 			undefined,
 		),
+		backgroundMinIntervalMs: read(
+			() =>
+				backgroundIntervalMsFromEnv(
+					"SFLY_BACKGROUND_MIN_INTERVAL_SECONDS",
+					env.SFLY_BACKGROUND_MIN_INTERVAL_SECONDS,
+				),
+			undefined,
+		),
 		httpPort: read(() => portFromEnv("SFLY_HTTP_PORT", env.SFLY_HTTP_PORT, 8080), 8080),
 		httpHost: read(
 			() => hostFromEnv("SFLY_HTTP_HOST", text("SFLY_HTTP_HOST"), "SFLY_HTTP_PORT"),
@@ -388,6 +438,7 @@ export function numericOptionProblems(options: {
 	artifactLimitBytes?: number | undefined;
 	metricLimitBytes?: number | undefined;
 	loginIdleMs?: number | undefined;
+	backgroundMinIntervalMs?: number | undefined;
 }): string[] {
 	const problems: string[] = [];
 	const check = (
@@ -401,6 +452,12 @@ export function numericOptionProblems(options: {
 	check(options.retentionDays, isRetentionDays, retentionDaysMessage, "retentionDays");
 	check(options.metricRetentionDays, isRetentionDays, retentionDaysMessage, "metricRetentionDays");
 	check(options.loginIdleMs, isLoginIdleMs, loginIdleMsMessage, "loginIdleMs");
+	check(
+		options.backgroundMinIntervalMs,
+		isBackgroundIntervalMs,
+		backgroundIntervalMsMessage,
+		"backgroundMinIntervalMs",
+	);
 	for (const [name, what, value] of [
 		["logLimitBytes", "单个任务日志的上限", options.logLimitBytes],
 		["artifactLimitBytes", "产物合计的上限", options.artifactLimitBytes],

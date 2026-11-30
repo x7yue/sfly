@@ -27,6 +27,7 @@ from aeval.e2e import check_sequence, sse_events
 from aeval.env import ADMIN_LOGIN, ASSISTANT_MODEL_LABEL, DEV_AGENT, Stack
 from aeval.tasks import Check, Task
 from aeval.tasks.registry import TASKS
+from serving import serve_in_background, stop_server
 
 SECRET = "0123456789abcdef" * 3
 
@@ -792,6 +793,9 @@ class _SseServer:
         # 每个请求的请求头（名字小写）：用例查事件流带没带凭据。
         self.headers: list[dict[str, str]] = []
         seen = self.headers
+        # 不说话的那种回完一段就挂着，直到 close() 放行（最多 3 秒）。
+        self.closing = threading.Event()
+        closing = self.closing
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self) -> None:
@@ -802,17 +806,18 @@ class _SseServer:
                 self.wfile.write(payload)
                 self.wfile.flush()
                 if then == "silent":
-                    time.sleep(3)  # noqa: TID251 假的模型端点：回完这一段就不说话
+                    closing.wait(3)  # 假的模型端点：回完这一段就不说话
 
             def log_message(self, *args: Any) -> None:
                 pass
 
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        serve_in_background(self.server)
 
     def close(self) -> None:
-        self.server.shutdown()
+        self.closing.set()
+        stop_server(self.server)
 
 
 @pytest.mark.parametrize(

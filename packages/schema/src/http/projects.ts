@@ -72,6 +72,56 @@ export type ProjectMemberList = z.infer<typeof ProjectMemberList>;
 const ProjectParams = z.object({ project: z.string().min(1) });
 const MemberParams = z.object({ project: z.string().min(1), login_name: LoginName });
 
+/**
+ * 平台管理员在这个项目里的一次写操作（ADR 0029「用户、项目与角色」）：他不是成员时的写，和他是成员、但角色没有这个范围、
+ * 靠平台管理员的权限才通过的写。角色本来就够的写、所有读都不记。
+ */
+export const AdminActionView = z.object({
+	id: z.string(),
+	at: Timestamp,
+	/** 做这件事的平台管理员。 */
+	user: z.object({ login_name: z.string(), display_name: z.string() }),
+	/** 调用的接口：方法和路径模板（`POST /orchestrations/:id/versions`），不是实际地址。 */
+	route: z.string(),
+	/**
+	 * 作用在哪个资源上：契约里的资源类别和定位它的值（路径参数；列表和新建没有，为 null）。
+	 * 建项目时授予第一位项目管理员的那条是 `member`，值是被授予的用户 ID。
+	 */
+	resource_kind: z.string(),
+	resource_id: z.string().nullable(),
+	/** 经哪个令牌（令牌的名称）；用控制台登录时为 null。 */
+	token_name: z.string().nullable(),
+	/** 他那时在这个项目里的角色；不是成员为 null。 */
+	member_role: ProjectRoleName.nullable(),
+	/**
+	 * 响应的状态码。只有 2xx、3xx、4xx 说明了结果；null（还在处理、进程在写下结果之前退出了）和 5xx（出错之前可能已经做成了一部分）
+	 * 都是「结果未知」。
+	 */
+	status: z.number().int().nullable(),
+});
+export type AdminActionView = z.infer<typeof AdminActionView>;
+
+/** 一页最多的记录数。 */
+export const MAX_ADMIN_ACTION_PAGE = 200;
+
+/** 记录的分页游标：不透明字符串，由上一页的 `before` 原样传回。 */
+const AdminActionCursor = z.string();
+
+export const AdminActionPageQuery = z.object({
+	/** 读这个游标之前（更早）的记录；不给时读最新的一页。空字符串等于没给。 */
+	before: z.preprocess((v) => (v === "" ? undefined : v), AdminActionCursor.optional()),
+	/** 一页最多多少条（默认 50）。 */
+	limit: z.coerce.number().int().min(1).max(MAX_ADMIN_ACTION_PAGE).default(50),
+});
+
+/** 一页记录，从新到旧（时间相同时按 ID）。 */
+export const AdminActionPage = z.object({
+	actions: z.array(AdminActionView),
+	/** 读更早的一页：下一次请求的 before；没有更早的记录时为 null。 */
+	before: AdminActionCursor.nullable(),
+});
+export type AdminActionPage = z.infer<typeof AdminActionPage>;
+
 /** 成员接口里「项目里没有项目管理员了」的说明：移除或降级最后一位项目管理员时的 409。 */
 export const LAST_PROJECT_ADMIN = "last_project_admin";
 
@@ -172,6 +222,22 @@ export const projectsApi = {
 		key: ["projects", "remove-member"],
 		params: MemberParams,
 		response: z.undefined(),
+	}),
+	/**
+	 * 平台管理员在这个项目里的写操作记录，从新到旧分页（#499）。平台管理员在每个项目里都有项目管理员的权限，拦不住，
+	 * 所以对项目透明：项目里的任何人都能看（「读」范围）。游标不是之前返回的 `before` 时 400。
+	 */
+	adminActions: endpoint({
+		method: "GET",
+		path: "/projects/:project/admin-actions",
+		summary: "平台管理员在这个项目里的写操作记录，从新到旧分页",
+		effect: "read",
+		resource: { kind: "project", target: { params: "project" } },
+		client: false,
+		key: ["projects", "admin-actions"],
+		params: ProjectParams,
+		query: AdminActionPageQuery,
+		response: AdminActionPage,
 	}),
 };
 
