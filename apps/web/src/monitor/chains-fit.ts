@@ -40,7 +40,7 @@ function summaryFullWidth(summary: HTMLElement): number {
 }
 
 /** 从顶栏的元素量出 {@link ChainsMeasure}；顶栏里没有这几样（失败摘要没显示）时返回 null。 */
-export function measureChainsFit(bar: HTMLElement): ChainsMeasure | null {
+function measureChainsFit(bar: HTMLElement): ChainsMeasure | null {
 	const summary = bar.querySelector<HTMLElement>("[data-fit-summary]");
 	const chains = bar.querySelector<HTMLElement>("[data-fit-chains]");
 	const spacer = bar.querySelector<HTMLElement>("[data-fit-spacer]");

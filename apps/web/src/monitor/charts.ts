@@ -26,7 +26,7 @@ import type { TimeRange } from "./timeline-model";
 export type ChartBucket = Omit<MetricBucket, "agent_time"> & { agent_time: string | null };
 
 /** 图表横轴最短的时长：刚开始执行的节点也有可读的横轴。 */
-export const MIN_CHART_SPAN = 1000;
+const MIN_CHART_SPAN = 1000;
 
 type AttemptTimes = { started_at: string | null; ended_at: string | null };
 

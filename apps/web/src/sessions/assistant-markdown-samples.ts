@@ -4,7 +4,7 @@ export const ESC = "\u001b";
 export const RLO = "‮"; // 从右到左覆盖：让文字倒着显示
 export const ZWSP = "​"; // 零宽空格：藏内容
 // 不放方括号：放进链接文字、图片说明里会改变 Markdown 的括号配对（样本要测的是文字，不是链接的语法）。
-export const BAD = `${RLO}drowssap${ZWSP}x${ESC}31m`;
+const BAD = `${RLO}drowssap${ZWSP}x${ESC}31m`;
 
 // 审查（#762）发现块级的 HTML（行首的 `<div>`、`<script>`、`<!--`）在不开 rehype-raw 时成了根上或引用里的文字节点，不经任何组件。
 export const CONSTRUCTS: [name: string, text: string][] = [

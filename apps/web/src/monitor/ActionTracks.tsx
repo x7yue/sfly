@@ -210,7 +210,7 @@ const quoted = (names: readonly string[], most: number) =>
  * 轨道的可访问名称：「verify 的动作轨道：正在做「保持 4 小时」；「下单」从 08:00:10 起只计数；6 个失败的动作；
  * 少见的动作「风控检查」；1 个标记。逐个查看见下方动作表」。和看的范围无关。
  */
-export function tracksLabel(name: TextPart[], o: TrackOverview): TextPart[] {
+function tracksLabel(name: TextPart[], o: TrackOverview): TextPart[] {
 	const parts: string[] = [];
 	if (o.running.length > 0) parts.push(`${NODE_ACTIONS.doing}${quoted(o.running, 3)}`);
 	for (const c of o.countOnly.slice(0, 3)) {

@@ -93,10 +93,10 @@ export const CHARTS_MIN_HEIGHT = 48;
  * （内容不够这么高时只留内容的高度，不留空白）。够放下工具栏、一个图表组的标题和节点摘要，加上一张 136px 高的图表
  * 的绝大部分，能看清曲线。依据和实测写在 docs/DESIGN-SYSTEM.md 的「运行监控详情的竖直分配」。
  */
-export const CHARTS_RESERVED_HEIGHT = 300;
+const CHARTS_RESERVED_HEIGHT = 300;
 
 /** 能看清曲线的图表高度（px）：一张图表（绘图区 136px 高）的绘图区至少露出这么多。 */
-export const CHARTS_VISIBLE_FIGURE = 120;
+const CHARTS_VISIBLE_FIGURE = 120;
 
 /**
  * 图表工作区要预留的高度（px）：{@link CHARTS_RESERVED_HEIGHT} 是 1280px 及以上窗口里的数。窗口窄于 1280px 时工具栏折成

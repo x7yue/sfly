@@ -90,7 +90,7 @@ export function runStatusQuery(runId: string) {
 	};
 }
 
-export function useRunStatus(runId: string) {
+function useRunStatus(runId: string) {
 	return useQuery(runStatusQuery(runId));
 }
 
