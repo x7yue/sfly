@@ -363,9 +363,7 @@ def test_the_summary_keeps_the_keys_the_json_output_always_had() -> None:
     ]
 
 
-def test_the_link_goes_to_the_run_page_in_its_project_and_old_control_planes_keep_the_old_path() -> (
-    None
-):
+def test_the_run_link_has_its_project_and_old_control_planes_keep_the_old_path() -> None:
     # 运行所在的项目来自摘要（#499）；旧版本的控制面没有这个字段，它的控制台也还是 /runs/<id>。
     assert summary_of(CLIENT, report())["url"] == "http://cp/p/alpha/runs/run-1"
     old = {key: value for key, value in report().items() if key != "project"}
