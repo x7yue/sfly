@@ -23,6 +23,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { KeyHint, Keys } from "#/components/page";
 import { runShortcut, usePaletteCommands } from "#/components/shortcuts";
 import { runStatusView } from "#/components/status";
+import { UntrustedText } from "#/components/untrusted-text";
 import { apiQuery } from "#/lib/api";
 import { ACTION } from "#/lib/copy";
 import { shortId } from "#/lib/format";
@@ -191,7 +192,7 @@ export function CommandPalette({
 									}
 								>
 									<WorkflowIcon />
-									{o.name}
+									<UntrustedText text={o.name} />
 								</CommandItem>
 							))}
 						</CommandGroup>
@@ -213,7 +214,7 @@ export function CommandPalette({
 									>
 										<HistoryIcon />
 										<span className="font-mono">{shortId(r.id)}</span>
-										{r.orchestration_name}
+										<UntrustedText text={r.orchestration_name} />
 										<CommandShortcut>{status.label}</CommandShortcut>
 									</CommandItem>
 								);
@@ -238,7 +239,7 @@ export function CommandPalette({
 									}
 								>
 									<PlayIcon />
-									{ACTION.run}「{o.name}」
+									{ACTION.run}「<UntrustedText text={o.name} />」
 								</CommandItem>
 							))}
 						</CommandGroup>

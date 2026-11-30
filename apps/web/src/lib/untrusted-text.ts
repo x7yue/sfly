@@ -94,8 +94,31 @@ export function hiddenName(codePoint: number, misplaced = false): string {
 	return `${what}（${label}）`;
 }
 
+/**
+ * 显示的写法：`jsonString` 是 JSON 里的一个字符串（版本对比里的默认值、输入值），引号由外面的固定文案加。
+ * **先在原字符串的边界上找出要写出来的字符，再把原样显示的那几段按 JSON 转义**（`"` 写成 `\"`，`\` 写成 `\\`）：
+ * 先转义再找，开头的零宽连接符前面会多出转义的反斜杠；不转义，内容里的引号、逗号和 JSON 的语法分不开（两个不同的数组显示成一样）。
+ */
+export interface UntrustedEscape {
+	jsonString?: boolean;
+}
+
+/** 原样显示的一段按 JSON 字符串的规则转义（不带两边的引号）。要写出来的字符已经切出去了，这里只剩 `"` 和 `\` 要转义。 */
+const escapeJsonText = (text: string): string => JSON.stringify(text).slice(1, -1);
+
 /** 把文字切成「原样显示」和「写出来」两种段；没有要处理的字符时就一段（原来的字符串，不复制）。判断是 schema 里的 {@link scanCharacters}。 */
-export function untrustedSegments(text: string, mode: UntrustedMode = "line"): UntrustedSegment[] {
+export function untrustedSegments(
+	text: string,
+	mode: UntrustedMode = "line",
+	options: UntrustedEscape = {},
+): UntrustedSegment[] {
+	const segments = scannedSegments(text, mode);
+	return options.jsonString
+		? segments.map((s) => (s.kind === "text" ? { kind: "text", text: escapeJsonText(s.text) } : s))
+		: segments;
+}
+
+function scannedSegments(text: string, mode: UntrustedMode): UntrustedSegment[] {
 	if (!NEEDS_CHECK[mode].test(text)) return text === "" ? [] : [{ kind: "text", text }];
 	const segments: UntrustedSegment[] = [];
 	let shown = "";
@@ -143,10 +166,98 @@ export function isPlainText(text: string, mode: UntrustedMode = "line"): boolean
  * 纯文字的写法：写出来的字符换成 `⟨U+202E⟩` 这样的一小段字，给没法放组件的地方用（`title`、`aria-label`、提示里的全文、
  * 按文字截断的 `Truncate`）。属性里的文字没有「隔离」的办法，所以先把控制字符换掉：换掉之后里面没有任何控制字符，不会带着旁边乱序。
  */
-export function untrustedPlain(text: string, mode: UntrustedMode = "line"): string {
-	const segments = untrustedSegments(text, mode);
-	if (segments.length === 1 && segments[0]?.kind === "text") return text;
+export function untrustedPlain(
+	text: string,
+	mode: UntrustedMode = "line",
+	options: UntrustedEscape = {},
+): string {
+	const segments = untrustedSegments(text, mode, options);
+	if (segments.length === 1 && segments[0]?.kind === "text") return segments[0].text;
 	return segments
 		.map((segment) => (segment.kind === "text" ? segment.text : `⟨${segment.label}⟩`))
 		.join("");
 }
+
+declare const FIXED: unique symbol;
+
+/** 控制台自己的一段固定文案（只能由 {@link fixed} 用不带插值的字面量造出来）。 */
+export interface FixedPart {
+	readonly fixed: string;
+	readonly [FIXED]: true;
+}
+
+/** 别人写的一段：显示时**在它自己的边界上**处理（位置规则从这一段的开头算）。 */
+export interface UntrustedPart {
+	readonly untrusted: string;
+	/** JSON 里的一个字符串（{@link untrustedJsonString}）：显示时原样的部分按 JSON 转义。 */
+	readonly jsonString?: true;
+}
+
+/**
+ * 一句话里的一段（#714）。**默认不可信**：只有 {@link fixed} 造出来的才是固定文案，别的值都要写成 {@link untrusted}。
+ * 先把名字拼进整句再整句处理，名字开头的零宽连接符这类（前面拼着「「」这样看得见的字）就漏掉了；模板串里插进去的值也会被当成固定文案。
+ * 页面上用 `UntrustedParts`，纯文字出口用 {@link untrustedPartsPlain}。
+ */
+export type TextPart = FixedPart | UntrustedPart;
+
+/**
+ * 固定文案，写成带标签的模板串：fixed`松手`。里面不能插值（插了值类型检查不过，运行时也会抛错）：要放进句子里的值一律用 {@link untrusted}。
+ */
+export function fixed(strings: TemplateStringsArray, ...values: never[]): FixedPart {
+	if (values.length > 0 || strings.length !== 1)
+		throw new Error("固定文案里不能插值，值要写成 untrusted(…)");
+	return { fixed: strings[0] } as unknown as FixedPart;
+}
+
+/** 别人写的一段。 */
+export const untrusted = (text: string): UntrustedPart => ({ untrusted: text });
+
+/** 别人写的、JSON 里的一个字符串（键或值）：两边的引号用固定文案加，见 {@link UntrustedEscape}。 */
+export const untrustedJsonString = (text: string): UntrustedPart => ({
+	untrusted: text,
+	jsonString: true,
+});
+
+/** 一段是不是固定文案。 */
+export const isFixed = (part: TextPart): part is FixedPart => "fixed" in part;
+
+/** 拼成原文（比较、测试用；不用来显示）。JSON 里的字符串按 JSON 转义，拼出来就是那段 JSON。 */
+export const partsText = (parts: readonly TextPart[]): string =>
+	parts
+		.map((part) =>
+			isFixed(part)
+				? part.fixed
+				: part.jsonString
+					? escapeJsonText(part.untrusted)
+					: part.untrusted,
+		)
+		.join("");
+
+/** 纯文字出口（`title`、`aria-label`）：别人写的各段分别过 {@link untrustedPlain}，再和固定文案拼起来。 */
+export const untrustedPartsPlain = (parts: readonly TextPart[]): string =>
+	parts
+		.map((part) =>
+			isFixed(part)
+				? part.fixed
+				: untrustedPlain(part.untrusted, "line", { jsonString: part.jsonString }),
+		)
+		.join("");
+
+/** 把几段别人写的值用固定的分隔符连起来（节点 ID 的列表……）：每一个值各自是一段，在自己的边界上处理。 */
+export function joinUntrusted(values: readonly string[], separator: FixedPart): TextPart[] {
+	return joinParts(
+		values.map((value) => [untrusted(value)]),
+		separator,
+	);
+}
+
+/** 几段已经按边界分好的文字用固定的分隔符连起来：每段的边界不变。 */
+export function joinParts(groups: readonly TextPart[][], separator: FixedPart): TextPart[] {
+	return groups.flatMap((group, i) => (i === 0 ? group : [separator, ...group]));
+}
+
+/**
+ * 多行的正文放进单行的地方（列表里截断的说明）：先把 `mode="text"` 当作排版的那几个字符（换行、制表符、换行前的回车）折成空格，
+ * 再按单行处理。正文里合法的换行就不会被写成 `U+000A`；单独的回车、别的控制字符照样写出来。
+ */
+export const foldTextLayout = (text: string): string => text.replace(/\r\n|\n|\t/g, " ");

@@ -586,7 +586,7 @@ function NodeRunInspector({
 							viewTransition={runViewTransition("to-monitor")}
 							className={buttonVariants()}
 						>
-							{openInLabel(MONITOR_DETAIL_LABEL, runNodeName(view))}
+							<UntrustedText text={openInLabel(MONITOR_DETAIL_LABEL, runNodeName(view))} />
 						</Link>
 						{hasActions && (
 							<Link

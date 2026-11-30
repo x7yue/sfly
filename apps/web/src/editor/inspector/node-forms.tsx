@@ -375,7 +375,9 @@ export function AsyncMapping({
 		<>
 			<Field label="调度到">
 				<div className="flex h-7.5 items-center gap-2">
-					<Badge>◆ {subflowLabel(subflow)}</Badge>
+					<Badge>
+						◆ <UntrustedText text={subflowLabel(subflow)} />
+					</Badge>
 					{subflowLabel(subflow) !== subflow.id && (
 						<span className="font-mono text-2xs text-fg-3">{subflow.id}</span>
 					)}
@@ -588,12 +590,12 @@ export function StopSubflowField({
 							</NativeSelectOption>
 							{candidates.map((c) => (
 								<NativeSelectOption key={c.id} value={c.id}>
-									{subflowLabel(c)}
+									{untrustedPlain(subflowLabel(c))}
 								</NativeSelectOption>
 							))}
 							{stale && (
 								<NativeSelectOption value={current}>
-									{label(current)}（不能停止）
+									{untrustedPlain(label(current))}（不能停止）
 								</NativeSelectOption>
 							)}
 						</NativeSelect>

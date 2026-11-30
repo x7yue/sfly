@@ -159,7 +159,13 @@ describe("sfly scenario check / push --strict / diff → 控制面", () => {
 			expect(body.warnings.map((w: { message: string }) => w.message)).toEqual(expected);
 			expect(body.warnings.map((w: { existing: boolean }) => w.existing)).toEqual([false]);
 			expect(body.diff.settings).toEqual([
-				{ path: "packages.demo", before: "1.0.0", after: "9.9.9" },
+				{
+					path: "packages.demo",
+					kind: "package_version",
+					key: "demo",
+					before: "1.0.0",
+					after: "9.9.9",
+				},
 			]);
 			expect(await versionCount(id)).toBe(1);
 		});

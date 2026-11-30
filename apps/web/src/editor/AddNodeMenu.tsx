@@ -8,6 +8,7 @@ import { KIND_CHIP } from "#/components/canvas/zoom-text";
 import { UntrustedText } from "#/components/untrusted-text";
 import { firstParagraph } from "#/lib/node-description";
 import { shortcutKeys, shortcutText } from "#/lib/shortcuts";
+import type { TextPart } from "#/lib/untrusted-text";
 import {
 	Command,
 	CommandEmpty,
@@ -86,7 +87,7 @@ export function AddNodeMenu({
 	request: AddRequest | null;
 	groups: PackageGroup[];
 	/** 新子流程的名称有什么问题（为空、重名）；可以使用时返回 null。 */
-	subflowNameProblem(name: string): string | null;
+	subflowNameProblem(name: string): TextPart[] | null;
 	onOpenChange(open: boolean): void;
 	onPick(item: AddItem): void;
 }) {

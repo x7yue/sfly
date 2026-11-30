@@ -1,5 +1,6 @@
 import { nameBeforeId, nameWithId } from "@sfly/orchestration";
 import { cn } from "cn";
+import { UntrustedText } from "#/components/untrusted-text";
 import { Truncate } from "@/components/ui/truncate";
 
 /** 运行里的节点：节点 ID 和控制面从运行绑定的场景版本里补上的显示名称（子流程入口节点是子流程名称）。 */
@@ -18,10 +19,19 @@ export const runNodeName = (node: RunNodeName): string =>
  */
 export function NodeNameInline({ node }: { node: RunNodeName }) {
 	const name = nameBeforeId(node.node_id, node.display_name);
-	if (name === undefined) return <span className="font-mono">{node.node_id}</span>;
+	if (name === undefined)
+		return (
+			<span className="font-mono">
+				<UntrustedText text={node.node_id} />
+			</span>
+		);
 	return (
 		<>
-			{name}（<span className="font-mono">{node.node_id}</span>）
+			<UntrustedText text={name} />（
+			<span className="font-mono">
+				<UntrustedText text={node.node_id} />
+			</span>
+			）
 		</>
 	);
 }
@@ -45,7 +55,12 @@ export function NodeName({
 	priority?: "id" | "name";
 }) {
 	const name = nameBeforeId(node.node_id, node.display_name);
-	if (name === undefined) return <span className={cn("font-mono", className)}>{node.node_id}</span>;
+	if (name === undefined)
+		return (
+			<span className={cn("font-mono", className)}>
+				<UntrustedText text={node.node_id} />
+			</span>
+		);
 	if (priority === "name") {
 		// 一行高、超出的裁掉、允许换行：「（节点 ID）」放不下时换到看不见的第二行，名称独占第一行，不在名称后面截成半截。
 		// 外层的 `Truncate`（按钮）靠 `data-truncate-wrap` 知道有内容被收起了，悬停时给出全文。
@@ -57,18 +72,26 @@ export function NodeName({
 					className,
 				)}
 			>
-				<Truncate>{name}</Truncate>
+				<Truncate untrusted>{name}</Truncate>
 				<span className="flex-none whitespace-nowrap">
-					（<span className="font-mono">{node.node_id}</span>）
+					（
+					<span className="font-mono">
+						<UntrustedText text={node.node_id} />
+					</span>
+					）
 				</span>
 			</span>
 		);
 	}
 	return (
 		<span className={cn("inline-flex min-w-0 max-w-full", className)}>
-			<Truncate>{name}</Truncate>
+			<Truncate untrusted>{name}</Truncate>
 			<span className="flex-none">
-				（<span className="font-mono">{node.node_id}</span>）
+				（
+				<span className="font-mono">
+					<UntrustedText text={node.node_id} />
+				</span>
+				）
 			</span>
 		</span>
 	);
