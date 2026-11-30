@@ -469,6 +469,12 @@ const REGIONS: Region[] = [
 		files: ["tokens/TokensPanel.tsx", "tokens/dialogs.tsx"],
 		fields: ["token.name"],
 	},
+	{
+		region:
+			"项目设置（#499）：成员的显示名称；平台管理员的操作里平台管理员的显示名称、经哪个令牌（令牌名）、资源的定位值（飞书机器人名、包名、Agent 名）",
+		files: ["projects/members.tsx", "projects/admin-actions.tsx", "projects/admin-action-text.ts"],
+		fields: ["account.name", "token.name", "feishu_bot.name", "package.name", "agent.name"],
+	},
 ];
 
 /**

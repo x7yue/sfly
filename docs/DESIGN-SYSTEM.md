@@ -431,7 +431,7 @@ shadcn 组件用的 `background`、`foreground`、`popover`、`muted`、`accent`
 
 ## 10. 新页面检查清单
 
-1. 项目下的页面放在 `routes/p/$project/_shell/`（全屏页放 `routes/p/$project/`），项目取 `useProject()`，范围取 `useProjectScopes()`；按 ID 打开资源的页面只经 `InProject`（`lib/in-project.tsx`）拿资源，查询参数带进来的第二个 ID 用同一个 `ownership` 对着路径里的资源核对；写 `staticData: { crumb }`；一级页面同时加到 `navigation.ts` 与快捷键注册表。
+1. 项目下的页面放在 `routes/p/$project/_shell/`（全屏页放 `routes/p/$project/`），项目取 `useProject()`，范围取 `useProjectScopes()`（`lib/project.ts`：知道或不知道，判断用 `hasScope`，不知道按没有）；按 ID 打开资源的页面只经 `InProject`（`lib/in-project.tsx`）拿资源，查询参数带进来的第二个 ID 用同一个 `ownership` 对着路径里的资源核对；写 `staticData: { crumb }`；一级页面同时加到 `navigation.ts` 与快捷键注册表。
 2. 数据走契约（先在 `@sfly/schema` 定义接口，再在控制面用 `contractRoute`），查询用 `apiQuery`。
 3. 版式用 `Page` / `PageHeader` / `Panel`；列表用 `QueryView` 接上空 / 加载 / 错误。
 4. 只用语义层与画布层 token、规定的字号与圆角；状态用 `StatusPill` + `runStatusView` / `nodeStatusView`；共用文案从 `lib/copy.ts` 取；每屏最多一个 `primary` 按钮。
