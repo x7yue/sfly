@@ -96,6 +96,8 @@ function PackagesPage() {
 }
 
 /** 公共项目里的包（#501）：平台维护的，任何项目都能用。 */
+/** 经会话发布的版本（会话令牌上传、人批准之后发布，#496）：链到那个会话。 */
+const VIA_SESSION = "经会话发布";
 const PUBLIC_HINT = "平台维护的节点包，任何项目都能用，只有平台管理员能发布";
 
 function PackagesView({ packages }: { packages: PackageSummary[] }) {
@@ -208,6 +210,19 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 				<span className="text-xs text-fg-3">
 					发布于 {formatDateTime(current.published_at)} · {formatBytes(current.size)} ·{" "}
 					{lockedText(current.locked_orchestrations)}
+					{current.published_session_id !== null && (
+						<>
+							{" · "}
+							{/* 会话令牌上传、人批准之后发布的（#496）：链到那个会话。 */}
+							<Link
+								to="/sessions/$id"
+								params={{ id: current.published_session_id }}
+								className="text-fg-2 underline-offset-2 hover:underline"
+							>
+								{VIA_SESSION}
+							</Link>
+						</>
+					)}
 				</span>
 			</div>
 			<dl className="mt-2 mb-0 grid grid-cols-[64px_1fr] gap-x-3 text-xs">
