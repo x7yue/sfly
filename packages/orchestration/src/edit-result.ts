@@ -3,7 +3,9 @@
  * 操作产生的其他结果（新节点的 ID）；被拒绝时是写给用户看的原因。
  */
 
-/** 被拒绝的操作。 */
+import { type MessagePart, messageText, registerParts } from "./message-parts.js";
+
+/** 被拒绝的操作。`reason` 是写给用户看的句子；它的各段（成员写的名字单独一段）用 `messagePartsOf` 取。 */
 export interface Rejected {
 	ok: false;
 	reason: string;
@@ -14,4 +16,7 @@ export type DocumentEdit<D, Extra extends object = Record<never, never>> =
 	| ({ ok: true; doc: D } & Extra)
 	| Rejected;
 
-export const rejected = (reason: string): Rejected => ({ ok: false, reason });
+export const rejected = (reason: string | readonly MessagePart[]): Rejected =>
+	typeof reason === "string"
+		? { ok: false, reason }
+		: registerParts({ ok: false, reason: messageText(reason) }, reason);

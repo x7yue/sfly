@@ -32,8 +32,9 @@ import {
 	spansOtherDay,
 	TIME_NOT_RECORDED,
 } from "#/lib/format";
+import { member } from "#/lib/member-fields";
 import { chainNameParts, nodeNameParts } from "#/lib/run-names";
-import { fixed, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
+import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
 import { NodePrimaryMetric } from "#/metrics/PrimaryMetric";
 import { catalogEntry } from "#/metrics/use-primary-metric";
@@ -165,12 +166,13 @@ export function RunSummary({ runId }: { runId: string }) {
  */
 function RunNotificationLine({ state }: { state: RunNotificationState }) {
 	const view = runNotificationView(state.status);
-	const text =
+	// 机器人名称是成员写的单行字段，自己一段（#714）；原因另作一段。
+	const parts: TextPart[] =
 		state.reason === null
-			? `发给「${state.bot}」`
+			? [fixed`发给「`, member("feishu_bot.name", state.bot), fixed`」`]
 			: state.status === "not_sent"
-				? `「${state.bot}」${state.reason}`
-				: state.reason;
+				? [fixed`「`, member("feishu_bot.name", state.bot), fixed`」`, untrusted(state.reason)]
+				: [untrusted(state.reason)];
 	return (
 		<fieldset
 			aria-label={TERM.runNotification}
@@ -181,7 +183,7 @@ function RunNotificationLine({ state }: { state: RunNotificationState }) {
 				{view.label}
 			</StatusPill>
 			<span className="min-w-48 flex-1 text-fg-2">
-				<UntrustedText text={text} />
+				<UntrustedParts parts={parts} />
 			</span>
 		</fieldset>
 	);

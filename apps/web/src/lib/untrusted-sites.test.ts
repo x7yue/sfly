@@ -66,8 +66,9 @@ const REGIONS: Region[] = [
 		],
 	},
 	{
-		region: "共用的句子和名字的拼法（节点名带 ID、子流程名、包名/节点类型、日志和关注项的原因）",
-		files: ["lib/run-names.ts", "lib/copy.ts"],
+		region:
+			"共用的句子和名字的拼法（节点名带 ID、子流程名、包名/节点类型、日志和关注项的原因、共用包给出各段的拒绝原因和警告）",
+		files: ["lib/run-names.ts", "lib/copy.ts", "lib/message-parts.ts"],
 		fields: [
 			"node.display_name",
 			"node.id",
@@ -125,14 +126,15 @@ const REGIONS: Region[] = [
 		],
 	},
 	{
-		region: "场景列表、场景的对话框（复制、归档）、按 Agent 筛选、命令面板",
+		region: "场景列表、场景的对话框（复制、归档、运行通知）、按 Agent 筛选、命令面板",
 		files: [
 			"scenarios/ScenarioList.tsx",
+			"scenarios/RunNotificationDialog.tsx",
 			"scenarios/dialogs.tsx",
 			"routes/p/$project/_shell/orchestrations/index.tsx",
 			"components/app-shell/CommandPalette.tsx",
 		],
-		fields: ["scenario.name", "scenario.description", "agent.name"],
+		fields: ["scenario.name", "scenario.description", "agent.name", "feishu_bot.name"],
 	},
 	{
 		region:
@@ -261,7 +263,8 @@ const REGIONS: Region[] = [
 		],
 	},
 	{
-		region: "运行抽屉：标题和说明、参数、预设下拉、触发前检查、运行摘要",
+		region:
+			"运行抽屉：标题和说明、参数（含引用的密钥）、预设下拉、触发前检查、运行摘要（含运行通知发给的机器人）",
 		files: [
 			"run-drawer/RunDrawer.tsx",
 			"run-drawer/ParamField.tsx",
@@ -287,6 +290,8 @@ const REGIONS: Region[] = [
 			"progress.message",
 			"log.text",
 			"server.message",
+			"secret.name",
+			"feishu_bot.name",
 		],
 	},
 	{
@@ -300,6 +305,7 @@ const REGIONS: Region[] = [
 			"presets/invalid-preset.ts",
 			"presets/ScenarioWithPreset.tsx",
 			"presets/SecretNameInput.tsx",
+			"presets/invalidated-toast.tsx",
 		],
 		fields: [
 			"scenario.name",

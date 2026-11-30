@@ -222,8 +222,12 @@ export function ParamsEditor({
 								</DialogTitle>
 								<DialogDescription>
 									取消后，每次运行传入的值会在编辑器、触发表单、运行监控和日志里明文显示。
-									{pending?.secret_ref !== undefined &&
-										`默认值引用的密钥 ${pending.secret_ref} 会去掉。`}
+									{pending?.secret_ref !== undefined && (
+										<>
+											默认值引用的密钥 <MemberText field="secret.name" text={pending.secret_ref} />{" "}
+											会去掉。
+										</>
+									)}
 								</DialogDescription>
 							</DialogHeader>
 							<DialogFooter>

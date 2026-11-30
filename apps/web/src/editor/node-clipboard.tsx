@@ -15,6 +15,7 @@ import { notify } from "#/components/feedback/notify";
 import { useShortcut } from "#/components/shortcuts";
 import { isEditable, OPEN_DIALOG } from "#/lib/focus";
 import { member } from "#/lib/member-fields";
+import { messageParts } from "#/lib/message-parts";
 import { shortcutText } from "#/lib/shortcuts";
 import { fixed } from "#/lib/untrusted-text";
 import { ContextMenuItem } from "@/components/ui/context-menu";
@@ -135,14 +136,14 @@ export function useNodeClipboard({
 }): NodeClipboard {
 	const place = (edit: DocumentEdit<StoredOrchestrationDocument, { id: string }>) => {
 		if (edit.ok) onPlace(edit);
-		else notify.warning(edit.reason);
+		else notify.warning(messageParts(edit));
 	};
 	const positions = () => nodes.map((n) => n.position);
 	/** 复制节点要写进剪贴板的文字；不能复制时提示原因、返回 null。 */
 	const textOf = (id: string): string | null => {
 		const copied = copiedNodeText(doc, id);
 		if (!copied.ok) {
-			notify.warning(copied.reason);
+			notify.warning(messageParts(copied));
 			return null;
 		}
 		return copied.text;
