@@ -4,18 +4,17 @@ import {
 	annotationBoxes,
 	annotationMembersOfSelection,
 	arrangeNodes,
-	checkConnection,
+	checkConnectionParts,
 	declaredOutputs,
 	documentWarnings,
 	hasOverlappingCards,
 	insertAfter,
 	insertOnEdge,
-	nameWithId,
 	nodeCardText,
 	nodeConnections,
 	nodeDisplayName,
 	type OrchestrationWarning,
-	outgoingProblem,
+	outgoingProblemParts,
 	removeNodes,
 	subflowLabels,
 	subflowRegions,
@@ -87,9 +86,11 @@ import { useShortcut } from "#/components/shortcuts";
 import { apiQuery } from "#/lib/api";
 import { ACTION } from "#/lib/copy";
 import { dialogOpen } from "#/lib/focus";
+import { joinMessages, messageParts, shownParts } from "#/lib/message-parts";
 import { BACKGROUND_POLL_MS } from "#/lib/polling";
 import { useProject } from "#/lib/project";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { nodeNameParts } from "#/lib/run-names";
+import { fixed, type TextPart, untrustedPlain } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
 import { notifyInvalidatedPresets, splitPresetWarnings } from "#/presets/invalidated-toast";
 import { RunDrawer } from "#/run-drawer/RunDrawer";
@@ -400,13 +401,16 @@ function Editor({
 	// 拖动连线的端点改接：改接过程中按改接的规则检查（原来那条连线不算）。
 	const reconnect = useReconnect(docRef, (next) => applyEdit(next));
 	const connectionProblem = useCallback(
-		(c: Connection | Edge): string | null => {
+		(c: Connection | Edge): TextPart[] | null => {
 			if ((c.sourceHandle ?? "chain") !== (c.targetHandle ?? "chain")) {
-				return "链端口只能连链端口，调度端口只能连调度端口";
+				return [fixed`链端口只能连链端口，调度端口只能连调度端口`];
 			}
 			const edge = { from: c.source, to: c.target, kind: edgeKindOf(c) };
 			const moving = reconnect.problem(edge);
-			return moving === undefined ? checkConnection(docRef.current, edge) : moving;
+			if (moving !== undefined) return moving;
+			// 拒绝原因里的节点名（「显示名称（ID）」）各自是一段（#714）。
+			const problem = checkConnectionParts(docRef.current, edge);
+			return problem === null ? null : shownParts(problem);
 		},
 		[reconnect],
 	);
@@ -440,9 +444,9 @@ function Editor({
 				if (state.fromHandle?.type !== "source") return;
 				const dispatch = state.fromHandle.id === "dispatch";
 				const from = state.fromNode.id;
-				const problem = outgoingProblem(docRef.current, from, dispatch ? "dispatch" : "chain");
+				const problem = outgoingProblemParts(docRef.current, from, dispatch ? "dispatch" : "chain");
 				if (problem) {
-					notify.warning(problem);
+					notify.warning(shownParts(problem));
 					return;
 				}
 				const point = "changedTouches" in event ? event.changedTouches[0] : event;
@@ -565,7 +569,7 @@ function Editor({
 	const deleteNodes = (ids: readonly string[]) => {
 		const edit = removeNodes(doc, ids);
 		if (!edit.ok) {
-			notify.warning(edit.reason);
+			notify.warning(messageParts(edit));
 			return;
 		}
 		for (const id of edit.removed) drafts.clear(`${id}/`);
@@ -576,13 +580,19 @@ function Editor({
 		const removedNode = doc.nodes.find((n) => n.id === only);
 		const label =
 			edit.removed.length === 1 && only !== undefined
-				? `已删除节点 ${nameWithId(only, removedNode && nodeDisplayName(removedNode))}`
+				? [
+						fixed`已删除节点 `,
+						...nodeNameParts({
+							node_id: only,
+							display_name: removedNode && nodeDisplayName(removedNode),
+						}),
+					]
 				: `已删除 ${edit.removed.length} 个节点`;
 		undoNotice.show(() =>
 			notify.success(label, { action: { label: ACTION.undo, onClick: history.undo } }),
 		);
-		const reasons = [...new Set(edit.skipped.map((s) => s.reason))];
-		if (reasons.length > 0) notify.warning(`${reasons.join("；")}，已跳过`);
+		const reasons = [...new Map(edit.skipped.map((s) => [s.reason, messageParts(s)])).values()];
+		if (reasons.length > 0) notify.warning([...joinMessages(reasons, "；"), fixed`，已跳过`]);
 	};
 	const updateNode = (id: string, node: DocNode) => {
 		// 同一个节点上连续的输入合并为一步撤销。
@@ -735,7 +745,7 @@ function Editor({
 				? insertOnEdge(doc, { from: request.after, to: request.before }, fresh)
 				: insertAfter(doc, request.after, fresh);
 			if (!edit.ok) {
-				notify.warning(edit.reason);
+				notify.warning(messageParts(edit));
 				return;
 			}
 			next = applyDocument(nodes, edges, edit.doc);

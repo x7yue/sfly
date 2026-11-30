@@ -6,7 +6,7 @@ import {
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { devRefreshHint } from "./dev-node-types.js";
-import { nodeNameWithId } from "./node-display.js";
+import { described, type MessagePart, named, nodeNameParts, say } from "./message-parts.js";
 import {
 	OUTPUT_PATH,
 	PARAM_PATH,
@@ -240,18 +240,23 @@ export function referenceWarnings(
 		const params = new Set(start?.params.map((p) => p.name) ?? []);
 		const earlierById = new Map(earlier.map((n) => [n.id, n]));
 		for (const [input, value] of values) {
-			const where = `节点 ${nodeNameWithId(node)} 的输入 ${input}`;
-			const warn = (code: ReferenceWarningCode, message: string, target?: string) =>
-				warnings.push({
-					code,
-					message,
-					node_id: node.id,
-					input,
-					...(target === undefined ? {} : { target }),
-				});
+			const where = say`节点 ${nodeNameParts(node)} 的输入 ${named("input.name", input)}`;
+			const warn = (code: ReferenceWarningCode, message: MessagePart[], target?: string) =>
+				warnings.push(
+					described(
+						{
+							code,
+
+							node_id: node.id,
+							input,
+							...(target === undefined ? {} : { target }),
+						},
+						message,
+					),
+				);
 			for (const path of referencesIn(value)) {
 				if (path === null) {
-					warn("reference_invalid", `${where} 中有没有闭合的引用 \${{`);
+					warn("reference_invalid", say`${where} 中有没有闭合的引用 \${{`);
 					continue;
 				}
 				// run.state 的位置和类型由 run-state-references.ts 检查。
@@ -262,7 +267,7 @@ export function referenceWarnings(
 					if (!params.has(name)) {
 						warn(
 							"reference_unknown_param",
-							`${where} 引用的参数 ${name} 不是本链入口声明的参数`,
+							say`${where} 引用的参数 ${named("param.name", name)} 不是本链入口声明的参数`,
 							path,
 						);
 					}
@@ -272,7 +277,7 @@ export function referenceWarnings(
 				if (!output) {
 					warn(
 						"reference_invalid",
-						`${where} 的引用 \${{ ${path} }} 格式不对，只能写 params.<参数名>、nodes.<节点>.outputs.<输出键> 或 run.state${
+						say`${where} 的引用 \${{ ${named("value", path)} }} 格式不对，只能写 params.<参数名>、nodes.<节点>.outputs.<输出键> 或 run.state${
 							RUN_STATE_FIELD_PATH.test(path) ? `；${RUN_STATE_FIELD_HINT}` : ""
 						}`,
 						path,
@@ -283,11 +288,15 @@ export function referenceWarnings(
 				const targetNode = earlierById.get(target);
 				const declaredNode = nodeById.get(target);
 				if (!declaredNode) {
-					warn("reference_unknown_node", `${where} 引用了不存在的节点 ${target}`, path);
+					warn(
+						"reference_unknown_node",
+						say`${where} 引用了不存在的节点 ${named("node.id", target)}`,
+						path,
+					);
 				} else if (!targetNode) {
 					warn(
 						"reference_not_earlier",
-						`${where} 引用的节点 ${nodeNameWithId(declaredNode)} 不在本链上它的前面`,
+						say`${where} 引用的节点 ${nodeNameParts(declaredNode)} 不在本链上它的前面`,
 						path,
 					);
 				} else {
@@ -295,7 +304,7 @@ export function referenceWarnings(
 					if (declared && !declared.includes(key)) {
 						warn(
 							"reference_unknown_output",
-							`${where} 引用的输出键 ${key} 没有在节点 ${nodeNameWithId(targetNode)} 的节点类型中声明${
+							say`${where} 引用的输出键 ${named("input.name", key)} 没有在节点 ${nodeNameParts(targetNode)} 的节点类型中声明${
 								targetNode.kind === "package" ? devRefreshHint(doc, targetNode, "输出") : ""
 							}`,
 							path,
@@ -343,30 +352,46 @@ export function packageWarnings(
 		if (node.kind !== "package") continue;
 		const version = doc.packages[node.package];
 		if (version === undefined) {
-			warnings.push({
-				code: "package_not_locked",
-				message: `节点 ${nodeNameWithId(node)} 的节点包 ${node.package} 没有锁定版本`,
-				node_id: node.id,
-			});
+			warnings.push(
+				described(
+					{
+						code: "package_not_locked",
+
+						node_id: node.id,
+					},
+					say`节点 ${nodeNameParts(node)} 的节点包 ${named("package.name", node.package)} 没有锁定版本`,
+				),
+			);
 			continue;
 		}
 		const types = catalog.get(packageKey(node.package, version));
 		if (types === null) {
-			warnings.push({
-				code: "package_version_missing",
-				message: `节点 ${nodeNameWithId(node)} 锁定的节点包版本 ${node.package}@${version} 不存在`,
-				node_id: node.id,
-			});
+			warnings.push(
+				described(
+					{
+						code: "package_version_missing",
+
+						node_id: node.id,
+					},
+					say`节点 ${nodeNameParts(node)} 锁定的节点包版本 ${named("package.name", node.package)}@${named("package.version", version)} 不存在`,
+				),
+			);
 		} else if (types && !types.some((t) => t.name === node.node)) {
-			warnings.push({
-				code: "unknown_node_type",
-				message:
-					`节点包 ${node.package}@${version} 中没有节点类型 ${node.node}` +
-					(node.package === "sfly-std" && REMOVED_STD_NODES.has(node.node)
-						? REMOVED_STD_NODE_HINT
-						: ""),
-				node_id: node.id,
-			});
+			warnings.push(
+				described(
+					{
+						code: "unknown_node_type",
+
+						node_id: node.id,
+					},
+					[
+						...say`节点包 ${named("package.name", node.package)}@${named("package.version", version)} 中没有节点类型 ${named("package.node_type", node.node)}`,
+						node.package === "sfly-std" && REMOVED_STD_NODES.has(node.node)
+							? REMOVED_STD_NODE_HINT
+							: "",
+					],
+				),
+			);
 		}
 	}
 	return warnings;
@@ -398,12 +423,17 @@ export function subflowParamWarnings(doc: StoredOrchestrationDocument): Referenc
 		const declared = new Set(subflow.params.map((p) => p.name));
 		for (const name of Object.keys(node.params)) {
 			if (declared.has(name)) continue;
-			warnings.push({
-				code: "subflow_param_unknown",
-				message: `节点 ${nodeNameWithId(node)} 映射的参数 ${name} 不是子流程 ${nodeNameWithId(subflow)} 声明的参数`,
-				node_id: node.id,
-				input: name,
-			});
+			warnings.push(
+				described(
+					{
+						code: "subflow_param_unknown",
+
+						node_id: node.id,
+						input: name,
+					},
+					say`节点 ${nodeNameParts(node)} 映射的参数 ${named("param.name", name)} 不是子流程 ${nodeNameParts(subflow)} 声明的参数`,
+				),
+			);
 		}
 		for (const param of subflow.params) {
 			// 默认值引用项目密钥（`secret_ref`，#503）的也算有默认值。
@@ -414,12 +444,17 @@ export function subflowParamWarnings(doc: StoredOrchestrationDocument): Referenc
 				Object.hasOwn(node.params, param.name)
 			)
 				continue;
-			warnings.push({
-				code: "subflow_param_missing",
-				message: `节点 ${nodeNameWithId(node)} 没有映射子流程 ${nodeNameWithId(subflow)} 的必填参数 ${param.name}`,
-				node_id: node.id,
-				input: param.name,
-			});
+			warnings.push(
+				described(
+					{
+						code: "subflow_param_missing",
+
+						node_id: node.id,
+						input: param.name,
+					},
+					say`节点 ${nodeNameParts(node)} 没有映射子流程 ${nodeNameParts(subflow)} 的必填参数 ${named("param.name", param.name)}`,
+				),
+			);
 		}
 	}
 	return warnings;

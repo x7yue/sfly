@@ -34,7 +34,8 @@ import { describeError } from "./output.js";
 import { KILL_GRACE_MS, PiProcess } from "./pi-process.js";
 import { RecordedCommits } from "./recorded-commits.js";
 import { forLog, Redactor } from "./redact.js";
-import { mirrorSkillsLocally, workbenchSkillsDir, writeSkillsToWorkbench } from "./skills.js";
+import { mirrorSkillsLocally, workbenchSkillsDir, writeTurnSkills } from "./skills.js";
+import { StartError } from "./start-error.js";
 import { quote, type Steer, SteerBook } from "./steers.js";
 import { summarize, Transcript } from "./transcript.js";
 import { TurnTranslator } from "./translate.js";
@@ -136,6 +137,8 @@ export interface SessionManagerOptions {
 	piArgv: string[];
 	extension: string;
 	skillsDir: string;
+	/** 一轮开头在工作台上建 skill 目录的命令的超时，默认 10 秒（skills.ts，测试里改短）。 */
+	skillSetupTimeoutMs?: number;
 	hostEnv: NodeJS.ProcessEnv;
 	bus: EventBus;
 	/**
@@ -720,16 +723,7 @@ export class SessionManager {
 						`会话 ${session.id} 第 ${turn.number} 轮：${this.#forLog(session, line)}`,
 					),
 				);
-				try {
-					await writeSkillsToWorkbench(agent, this.options.skillsDir, body.workbench.workdir);
-				} catch (error) {
-					// 原因里写工作台的名字（#640）；工作台这条连接上的错误已经换成能给人看的（agent.ts），别的不放行原文。
-					const why =
-						error instanceof WorkbenchError ? error.message : "助手服务内部出错（原文记在日志里）";
-					throw new StartError(`往工作台 ${name} 上写 skill 失败：${why}`, error);
-				} finally {
-					agent.close();
-				}
+				await writeTurnSkills(agent, this.options, { name, workdir: body.workbench.workdir });
 				if (turn.ended || turn.stop) return;
 				this.#spawn(session, wanted);
 				spawned = true;
@@ -1699,16 +1693,6 @@ function workbenchUnreachable(record: Record<string, unknown>): string | undefin
 		: "";
 	const at = text.indexOf(WORKBENCH_UNREACHABLE);
 	return at === -1 ? undefined : text.slice(at).split("\n")[0];
-}
-
-/** 一轮开头出错：消息能给人看，`cause` 是原来的错误（原文只进日志）。 */
-class StartError extends Error {
-	constructor(
-		message: string,
-		readonly cause: unknown,
-	) {
-		super(message);
-	}
 }
 
 /** 清空一个目录（目录本身留着）。 */

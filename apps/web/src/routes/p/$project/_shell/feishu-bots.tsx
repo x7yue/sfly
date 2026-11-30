@@ -12,7 +12,7 @@ import { notify } from "#/components/feedback/notify";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
 import { StatusPill } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedText } from "#/components/untrusted-text";
 import { DeleteBotDialog, RegisterBotDialog, ReplaceWebhookDialog } from "#/feishu-bots/dialogs";
 import { apiQuery, callApi } from "#/lib/api";
 import { DELIVERY, FEISHU_BOT_SETUP, PAGE } from "#/lib/copy";
@@ -129,7 +129,7 @@ function BotRow({ bot }: { bot: FeishuBotView }) {
 	return (
 		<TableRow data-list-item="" data-bot={bot.name}>
 			<TableCell width="fit" className="font-mono font-semibold">
-				{bot.name}
+				<MemberText field="feishu_bot.name" text={bot.name} />
 			</TableCell>
 			<TableCell width="fit" className="font-mono text-xs text-fg-2">
 				{bot.webhook_url}
