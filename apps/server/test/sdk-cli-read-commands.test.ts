@@ -652,15 +652,15 @@ describe("sfly 只读命令 → 控制面", () => {
 				"失败或重试过的节点：",
 				"  main:z  失败，共 2 次尝试",
 				`    #1 失败  agent-a  ${iso(T0 + 1_000_000)}  3.0s`,
-				"      node_error：boom 1",
+				"      node_error：⟦boom 1⟧",
 				`    #2 失败  agent-a  ${iso(T0 + 1_003_000)}  4.0s`,
-				"      node_error：boom 2",
+				"      node_error：⟦boom 2⟧",
 				// 出错位置紧跟在失败原因后面、堆栈之前，不用翻堆栈。
-				"      出错位置：demo.z 第 3 行",
+				"      出错位置：⟦demo.z 第 3 行⟧",
 				"",
-				"      Traceback (most recent call last):",
+				"      ⟦Traceback (most recent call last):",
 				'        File "z.py", line 3, in z',
-				"      ValueError: bad",
+				"      ValueError: bad⟧",
 			]);
 		});
 

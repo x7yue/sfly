@@ -41,6 +41,7 @@ from sfly import __version__
 from sfly.cli import credentials
 from sfly.cli.errors import CliError
 from sfly.cli.home import control_plane_url
+from sfly.cli.output import write
 from sfly.cli.routes import Route, load_routes, resolve
 from sfly.cli.safe_text import printable
 
@@ -353,12 +354,12 @@ class Client:
         if resolved is not None and resolved.source == "file":
             # 凭据文件被改成别人可读（备份、拷贝、手工 chmod）：令牌可能已经被别人看到，提示一次。
             if loose := credentials.loose_permissions():
-                print(
+                write(
                     f"警告：凭据文件 {credentials.credentials_path()} 的权限是 {loose}，"
                     "别人也读得到里面的令牌："
                     f"运行 chmod 600 {credentials.credentials_path()}；"
                     "令牌可能已经泄露的话，sfly logout 后重新 sfly login",
-                    file=sys.stderr,
+                    sys.stderr,
                 )
         return cls(
             url,
@@ -415,10 +416,10 @@ class Client:
         if scheme != "http" or is_local_host(host):
             return
         self._warned_plain_http = True
-        print(
+        write(
             f"警告：{self.shown_server} 是 http 地址，{what}会以明文发送，网络上的人看得到："
             "有条件的话用 https 地址访问控制面",
-            file=self._stderr or sys.stderr,
+            self._stderr or sys.stderr,
         )
 
     def url(self, path: str, query: Mapping[str, Any] | None = None) -> str:
@@ -532,11 +533,11 @@ class Client:
         if not server_version or server_version == __version__ or self._warned_version:
             return
         self._warned_version = True
-        print(
+        write(
             f"警告：sfly 命令行（{__version__}）与控制面（{printable(server_version)}）版本不一致，"
             "可能不兼容。升级：重新运行 install.sh --dev，"
             f'或在项目里 uv add --dev "sfly[cli]=={printable(server_version)}"',
-            file=self._stderr or sys.stderr,
+            self._stderr or sys.stderr,
         )
 
     def _api_error(self, error: urllib.error.HTTPError) -> ApiError:

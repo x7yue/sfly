@@ -256,7 +256,7 @@ export class Engine implements AgentSessionHandler {
 			/** 尝试离开 Agent 之手、删除运行的加密副本（released.ts）。 */
 			releases: Releases;
 			/** 运行的链接（控制台里的运行页），派发时版本冲突的说明里用（version-conflict.ts）。 */
-			runLink: (runId: string) => string;
+			runLink: (project: string, runId: string) => string;
 		},
 	) {}
 

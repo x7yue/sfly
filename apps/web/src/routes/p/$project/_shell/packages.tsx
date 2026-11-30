@@ -213,10 +213,11 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 					{current.published_session_id !== null && (
 						<>
 							{" · "}
-							{/* 会话令牌上传、人批准之后发布的（#496）：链到那个会话。 */}
+							{/* 会话令牌上传、人批准之后发布的（#496）：链到那个会话。公共项目的包可能是别的项目的会话发布的，
+							会话页按会话所在的项目跳过去（InProject）。 */}
 							<Link
-								to="/sessions/$id"
-								params={{ id: current.published_session_id }}
+								to="/p/$project/sessions/$id"
+								params={{ project, id: current.published_session_id }}
 								className="text-fg-2 underline-offset-2 hover:underline"
 							>
 								{VIA_SESSION}

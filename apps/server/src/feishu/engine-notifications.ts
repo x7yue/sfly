@@ -38,7 +38,7 @@ export class EngineNotifications {
 			/** 飞书发送队列的投递；入队后唤醒它。 */
 			delivery: Pick<FeishuDelivery, "wake">;
 			/** 运行通知卡片里「查看运行」的链接；没有配置 SFLY_PUBLIC_URL 时返回 undefined（卡片没有按钮）。 */
-			runUrl: (runId: string) => string | undefined;
+			runUrl: (project: string, runId: string) => string | undefined;
 			/** 为这次运行准备通知时出了错，这次不发：只报告（记日志），运行照常结束。 */
 			onError: (error: unknown, runId: string) => void;
 		},
@@ -60,7 +60,7 @@ export class EngineNotifications {
 			await step.tx.transaction(async (savepoint) => {
 				await enqueueRunNotification(
 					{ ...step, tx: savepoint },
-					{ ...finished, runUrl: this.deps.runUrl(finished.run.id) },
+					{ ...finished, runUrl: this.deps.runUrl(finished.run.projectId, finished.run.id) },
 				);
 			});
 		} catch (error) {

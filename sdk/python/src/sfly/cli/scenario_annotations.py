@@ -9,6 +9,7 @@ from typing import Any
 
 from sfly.cli.output import display_width
 from sfly.cli.run_view import name_with_id, subflow_label
+from sfly.cli.safe_text import untrusted
 
 _NOTE_LABEL = "备注："
 
@@ -52,10 +53,10 @@ def render_annotations(annotations: list[dict[str, Any]], document: dict[str, An
             members.append("子流程：" + "、".join(names))
         lines.append("    " + ("；".join(members) or "成员：无"))
         if "note" in annotation:
-            first, *rest = annotation["note"].splitlines()
+            # 注释框的备注是别人写的：在不可信内容的标记以内（#425）。
             align = " " * display_width(_NOTE_LABEL)
-            lines.append(f"    {_NOTE_LABEL}{first}")
-            lines.extend(f"    {align}{line}" if line else "" for line in rest)
+            note = untrusted(annotation["note"], indent=f"    {align}")
+            lines.append(f"    {_NOTE_LABEL}{note}")
     return lines
 
 

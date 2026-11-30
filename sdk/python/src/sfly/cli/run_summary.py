@@ -25,6 +25,7 @@ from sfly.cli.error_headline import error_location, location_line, split_error
 from sfly.cli.errors import CliError
 from sfly.cli.run_view import (
     NodeRef,
+    action_fields_text,
     chain_name,
     duration_ms,
     fetch_run,
@@ -36,13 +37,17 @@ from sfly.cli.run_view import (
     run_status_label,
     with_display_name,
 )
+from sfly.cli.safe_text import untrusted
 
 # 摘要里异常的原因。
 _LOG_LEVELS = "WARN / ERROR"
 
 
-def run_url(client: Client, run_id: str) -> str:
-    """控制台里这次运行的页面。"""
+def run_url(client: Client, run_id: str, project: object) -> str:
+    """控制台里这次运行的页面：`/p/<项目>/runs/<id>`，项目是运行所在的（控制面的响应里带着，#499）。
+    旧版本的控制面不给项目，它的控制台也还是 `/runs/<id>`。"""
+    if isinstance(project, str) and project:
+        return f"{client.shown_server}/p/{segment(project)}/runs/{segment(run_id)}"
     return f"{client.shown_server}/runs/{segment(run_id)}"
 
 
@@ -79,6 +84,7 @@ def _base_summary(
     client: Client,
     *,
     run_id: str,
+    project: object,
     status: str,
     scenario_id: str,
     scenario_version: int,
@@ -96,7 +102,7 @@ def _base_summary(
         "started_at": started_at,
         "ended_at": ended_at,
         "duration_seconds": None if elapsed_ms is None else elapsed_ms / 1000,
-        "url": run_url(client, run_id),
+        "url": run_url(client, run_id, project),
         "cancelled_by": (
             {
                 "nickname": cancel["requested_by"],
@@ -121,6 +127,7 @@ def summary_of(client: Client, report: Mapping[str, Any]) -> dict[str, Any]:
         **_base_summary(
             client,
             run_id=run_id,
+            project=report.get("project"),
             status=report["status"],
             scenario_id=report["scenario"]["id"],
             scenario_version=report["scenario"]["version"],
@@ -145,6 +152,7 @@ def minimal_summary(client: Client, run: Mapping[str, Any]) -> dict[str, Any]:
     return _base_summary(
         client,
         run_id=run["id"],
+        project=run.get("project"),
         status=run["status"],
         scenario_id=run["orchestration_id"],
         scenario_version=run["orchestration_version"],
@@ -375,13 +383,22 @@ def _render_failed(item: Mapping[str, Any]) -> list[str]:
     if error:
         # 「错误：」那一行是失败原因的一行（去掉异常的模块路径，第一行以冒号结尾时接上下一行，
         # 和网页一致），没有并进它的各行原样接在下面；`--json` 里的 error.message 是完整的原文。
+        # 错误信息和出错位置是节点写的：失败原因的一行、下面的各行各自在不可信内容的
+        # 标记以内（#425）。
         headline, rest = split_error(error["message"])
-        lines.append(f"    错误：{error['kind']}：{headline}")
+        lines.append(f"    错误：{error['kind']}：{untrusted(headline)}")
         # 出错位置紧跟在失败原因后面，堆栈之前：不用翻堆栈（旧版本的控制面没有这个键）。
         location = error_location(error)
         if location:
             lines.append(f"    {location_line(location)}")
-        lines.extend(f"      {line}".rstrip() for line in rest)
+        # 失败原因和下面各行之间的空行留着（标记以外，一行）。
+        if rest and not rest[0].strip():
+            while rest and not rest[0].strip():
+                rest = rest[1:]
+            if rest:
+                lines.append("")
+        if rest:
+            lines.append("      " + untrusted("\n".join(rest), indent="      "))
     else:
         lines.append("    错误：没有错误信息")
     logs = item.get("logs") or []
@@ -400,16 +417,14 @@ def _render_action(action: Mapping[str, Any]) -> list[str]:
     # （`sfly run actions <运行> --node main:b`）；第几次尝试写在后面。
     node = with_display_name(f"{action['chain']}:{action['node']}", action.get("display_name"))
     lines = [
-        f"  {node}（第 {action['attempt']} 次尝试）  {action['name']}"
+        f"  {node}（第 {action['attempt']} 次尝试）  {untrusted(str(action['name']))}"
         f"（耗时 {format_duration(action['duration_ms'])}，{action['ended_at']} 结束）"
     ]
     fields = action["fields"]
     if fields:
-        lines.append("    " + "，".join(f"{key}={value}" for key, value in fields.items()))
+        lines.append("    " + action_fields_text(fields))
     if action["reason"]:
-        first, *rest = str(action["reason"]).splitlines() or [""]
-        lines.append(f"    原因：{first}")
-        lines.extend(f"      {line}".rstrip() for line in rest)
+        lines.append(f"    原因：{untrusted(str(action['reason']), indent='      ')}")
     return lines
 
 
@@ -428,7 +443,8 @@ def _render_attention(item: Mapping[str, Any]) -> list[str]:
 def _anomaly_text(anomaly: Mapping[str, Any], item: Mapping[str, Any]) -> str:
     """异常的一句话，用词与运行监控一致（apps/web/src/lib/copy.ts）。"""
     kind = anomaly["kind"]
-    message = anomaly["message"]
+    # 异常里的原文（日志的内容、错误信息）是节点写的：在不可信内容的标记以内（#425）。
+    message = untrusted(str(anomaly["message"])) if anomaly["message"] else ""
     at = anomaly["at"]
     if kind == "log":
         count = anomaly.get("count") or 1

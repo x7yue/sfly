@@ -23168,6 +23168,10 @@
             },
             "description": "运行里已经创建的全部链实例，按层数、开始时间排序；还没被触发的子流程不在里面，看触发它的异步任务节点的状态。"
           },
+          "project": {
+            "type": "string",
+            "description": "运行所在的项目（标识，#499）：命令行据此给出控制台里这次运行的链接（`/p/<项目>/runs/<id>`）。只在运行摘要里，`RunState` 不带它。\n旧版本的控制面没有这个字段。"
+          },
           "session": {
             "type": "object",
             "properties": {
@@ -23734,6 +23738,7 @@
           "self",
           "truncated",
           "chains",
+          "project",
           "duration_ms",
           "failed_tasks",
           "failed_tasks_total",

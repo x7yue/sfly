@@ -18,6 +18,7 @@ from typing import Any
 from sfly.cli.client import ApiError
 from sfly.cli.errors import CliError
 from sfly.cli.output import candidate_list, dump_json, format_table
+from sfly.cli.safe_text import untrusted
 
 Preset = dict[str, Any]
 
@@ -134,9 +135,8 @@ def render_presets(presets: Sequence[dict[str, Any]]) -> list[str]:
         state = "可用" if usable else f"已失效：{problems_text(preset['problems'])}"
         lines.append(f"  {preset['name']}  {state}")
         if preset["description"]:
-            first, *rest = preset["description"].splitlines() or [""]
-            lines.append(f"    说明：{first}")
-            lines.extend(f"    {line}" for line in rest)
+            # 预设的说明是别人写的：在不可信内容的标记以内（#425）。
+            lines.append(f"    说明：{untrusted(preset['description'], indent='    ')}")
         lines.append("    预设参数：")
         table = format_table(
             ["参数", "值"], [[p["name"], _value_text(p)] for p in preset["params"]]

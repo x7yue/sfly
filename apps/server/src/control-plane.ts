@@ -71,6 +71,7 @@ import { ProjectWorkbench } from "./projects/project-workbench.js";
 import { type Mirrors, publicMirrors } from "./public-config.js";
 import { Retention } from "./retention/retention.js";
 import { createParamsCheck, createPreflight } from "./runs/preflight.js";
+import { runPagePath } from "./runs/run-page.js";
 import { createTriggerAdmission } from "./runs/trigger-admission.js";
 import { loadSdkWheels, sdkWheelUrl } from "./sdk/sdk-wheels.js";
 import { HistoryRuns } from "./secrets/history-runs.js";
@@ -460,9 +461,9 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	}
 	let publicGrpcUrl = "";
 	const packages = createPackageRepository({ db: database.db, clock, dataDir: options.dataDir });
-	// 控制台里运行页的链接：配置了对外地址时是完整的地址，否则是路径（#449 的说明里用）。
-	const runLink = (runId: string) =>
-		`${options.publicHttpUrl?.replace(/\/+$/, "") ?? ""}/runs/${runId}`;
+	// 控制台里运行页的链接（带运行所在的项目，#499）：配置了对外地址时是完整的地址，否则是路径（#449 的说明里用）。
+	const runLink = (project: string, runId: string) =>
+		`${options.publicHttpUrl?.replace(/\/+$/, "") ?? ""}${runPagePath(project, runId)}`;
 	const preflight = createPreflight({ version, now: () => clock.now(), runLink });
 	const logs = new TaskLogs({
 		db: database.db,
@@ -542,7 +543,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		}),
 		notifications: new EngineNotifications({
 			delivery: feishuDelivery,
-			runUrl: (runId) => (configuredUrl ? `${configuredUrl}/runs/${runId}` : undefined),
+			runUrl: (project, runId) =>
+				configuredUrl ? `${configuredUrl}${runPagePath(project, runId)}` : undefined,
 			onError: (error, runId) => {
 				logError(`run notification: not sent for run ${runId}:`, error);
 			},
