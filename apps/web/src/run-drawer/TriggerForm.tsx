@@ -1,3 +1,4 @@
+import { feishuBotParts } from "@sfly/orchestration";
 import {
 	domainKey,
 	orchestrationsApi,
@@ -22,6 +23,7 @@ import { ApiError, apiQuery, callApi } from "#/lib/api";
 import { shortId } from "#/lib/format";
 import { useIdentity } from "#/lib/identity";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { shownParts } from "#/lib/message-parts";
 import { own } from "#/lib/own";
 import { useProject } from "#/lib/project";
 import { partsText, untrustedPartsPlain } from "#/lib/untrusted-text";
@@ -296,6 +298,7 @@ function ParamsForm({
 				{checks.rows.map((row) => (
 					<CheckItem
 						key={`${row.key}:${partsText(row.title)}`}
+						orchestrationId={orchestrationId}
 						row={row}
 						onLocate={options.onLocate}
 					/>
@@ -366,7 +369,15 @@ const CHECK_ICON: Record<
 	blocked: { icon: <XIcon />, className: "bg-danger-soft text-danger-fg", label: "不通过" },
 };
 
-function CheckItem({ row, onLocate }: { row: CheckRow; onLocate?: (nodeId: string) => void }) {
+function CheckItem({
+	orchestrationId,
+	row,
+	onLocate,
+}: {
+	orchestrationId: string;
+	row: CheckRow;
+	onLocate?: (nodeId: string) => void;
+}) {
 	const icon = CHECK_ICON[row.state];
 	return (
 		<li
@@ -391,16 +402,52 @@ function CheckItem({ row, onLocate }: { row: CheckRow; onLocate?: (nodeId: strin
 						<UntrustedParts parts={row.detail} />
 					</div>
 				)}
-				{row.problems.length > 0 && <ProblemList problems={row.problems} onLocate={onLocate} />}
+				{row.problems.length > 0 && (
+					<ProblemList
+						orchestrationId={orchestrationId}
+						problems={row.problems}
+						onLocate={onLocate}
+					/>
+				)}
 			</div>
 		</li>
 	);
 }
 
+/** 预检的警告：运行通知要发给的机器人没有登记（句子里写着机器人名称）。 */
+const RUN_NOTIFICATION_BOT_WARNING = "run_notification_bot_not_registered";
+
+/**
+ * 预检的一句问题。运行通知的机器人没有登记的警告是控制面写好的整句，里面的机器人名称按场景设置里的机器人拆成自己一段
+ * （`feishuBotParts`，#714）：场景还没读到、对不上时整句一段。其余的整句显示。
+ */
+function ProblemMessage({
+	orchestrationId,
+	problem,
+}: {
+	orchestrationId: string | undefined;
+	problem: PreflightProblem;
+}) {
+	const botWarning = problem.code === RUN_NOTIFICATION_BOT_WARNING && orchestrationId !== undefined;
+	const scenario = useQuery({
+		...apiQuery(orchestrationsApi.get, { params: { id: orchestrationId ?? "" } }),
+		enabled: botWarning,
+	});
+	const bot = botWarning ? scenario.data?.run_notification.bot : null;
+	return bot ? (
+		<UntrustedParts parts={shownParts(feishuBotParts(problem.message, bot))} />
+	) : (
+		<UntrustedText text={problem.message} mode="text" />
+	);
+}
+
 function ProblemList({
+	orchestrationId,
 	problems,
 	onLocate,
 }: {
+	/** 有场景时，运行通知的机器人没有登记的警告里的机器人名称拆成自己一段（{@link ProblemMessage}）。 */
+	orchestrationId?: string;
 	problems: PreflightProblem[];
 	onLocate?: (nodeId: string) => void;
 }) {
@@ -409,7 +456,7 @@ function ProblemList({
 			{problems.map((p) => (
 				<li key={`${p.code}:${p.node_id ?? ""}:${p.message}`} className="flex items-baseline gap-2">
 					<span className="min-w-0 flex-1 whitespace-pre-line">
-						<UntrustedText text={p.message} mode="text" />
+						<ProblemMessage orchestrationId={orchestrationId} problem={p} />
 					</span>
 					{p.node_id && onLocate && (
 						<Button
