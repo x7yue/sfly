@@ -2,14 +2,15 @@
 	// 没人用的文件、依赖和多余的导出（#431）：`pnpm lint:knip`，接在 `pnpm lint` 里。
 	// knip 从各包的入口（package.json 的 scripts、exports，vitest、playwright 的配置）顺着 import 找用到的东西；
 	// 这里登记它看不到的入口：按目录动态加载的、由别的程序（Dockerfile、Python、tsc）拿去用的文件。
-	// 新加一类这样的入口时在这里登记一行、写明是谁在用它；报错的修法和放行的写法见 scripts/check_knip.py。
+	// 每一条放行紧挨着的上一行写注释，说明是谁在用它（scripts/check_knip.py 检查）；报错的修法也见那里。
 	"$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
 	"workspaces": {
 		".": {
 			// 评测集（evals/assistant）不是 pnpm 的包：下面几个文件由别的程序拿去用。
 			"entry": [
-				// 骨架验收：accept.sh 在 Playwright 镜像里按这份配置跑 acceptance.spec.ts。
+				// 骨架验收的 Playwright 配置：accept.sh 在 Playwright 镜像里用它跑浏览器那一半。
 				"evals/assistant/acceptance/playwright.config.ts",
+				// 骨架验收的浏览器用例：上面那份配置的 testMatch。
 				"evals/assistant/acceptance/acceptance.spec.ts",
 				// rpcprobe 的「处理掉」扩展：container/rpcprobe_run.py 把它交给 pi 加载。
 				"evals/assistant/container/rpcprobe-handled.ts",
@@ -18,13 +19,17 @@
 			],
 			// biome 插件的样例：biome-plugins.test.ts 对它们跑 biome lint，不是被 import 的代码。
 			"ignore": ["biome-plugins/fixtures/**"],
-			// 评测集用的包不装在仓库里：Playwright 来自官方镜像（accept.sh），远程工具扩展的依赖由 remote-tools/Dockerfile 装，
-			// pi 只能是助手服务的依赖（ADR 0027，pi-boundary.test.ts），评测集的扩展在 pi 的进程里用它。
+			// 评测集用的包不装在仓库里，由运行它们的镜像提供。
 			"ignoreDependencies": [
+				// 骨架验收的浏览器用例：Playwright 来自官方镜像（accept.sh）。
 				"@playwright/test",
+				// 远程工具扩展（remote-tools/agent.ts）：依赖由 remote-tools/Dockerfile 装。
 				"@bufbuild/protobuf",
+				// 同上，remote-tools/agent.ts 连 Agent 的能力端口。
 				"@connectrpc/connect",
+				// 同上，remote-tools/agent.ts 的 Node 传输。
 				"@connectrpc/connect-node",
+				// pi 只能是助手服务的依赖（ADR 0027，pi-boundary.test.ts）；评测集的扩展在 pi 的进程里用它。
 				"@earendil-works/pi-coding-agent"
 			]
 		},
@@ -45,11 +50,18 @@
 			"entry": ["test/*.ts"]
 		}
 	},
-	// 系统工具，不是 npm 包：uv（Python 的依赖和命令行）、flock（重型命令排队）。
-	"ignoreBinaries": ["uv", "flock"],
+	// 系统工具，不是 npm 包。
+	"ignoreBinaries": [
+		// Python 的依赖和命令行：apps/server 的脚本和测试调用它。
+		"uv",
+		// 重型命令排队：install-script.test.ts 调用它。
+		"flock"
+	],
 	// 多余的 export（只在本文件里用却写了 export 的）还没清，先不查；清掉它们的 PR（#431 的第二部分）打开这两条。
 	"rules": {
+		// 多余的导出：149 个，#431 第二部分清掉之后打开。
 		"exports": "off",
+		// 多余的导出类型：47 个，同上。
 		"types": "off"
 	}
 }
