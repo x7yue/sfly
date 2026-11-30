@@ -38,7 +38,7 @@ import type { Sse } from "../sse/sse.js";
 import type { Topics } from "../sse/topics.js";
 import { isUuid } from "../util/uuid.js";
 import { actorOf, sessionOf } from "./actor.js";
-import { contractRoute, contractStream } from "./contract-route.js";
+import { contractRoute, contractStream, submitPending } from "./contract-route.js";
 import { sendError } from "./errors.js";
 
 /** 运行（契约见 @sfly/schema 的 runsApi）：触发前预检、手动触发场景的最新版本、运行列表、查询运行状态。 */
@@ -182,6 +182,20 @@ export function registerRunRoutes(
 		const actor = actorOf(request);
 		if (!isUuid(params.id)) return sendError(reply, 404, "not_found", "orchestration not found");
 		const outcome = await deps.engine.trigger(params.id, body, actor);
+		// 会话令牌用了没勾选的 Agent、可以批准（#496）：不触发，存成待批准的操作（202）。只有触发准入知道用到了哪些 Agent，
+		// 所以在这里而不是访问检查里分流。
+		if (
+			!outcome.ok &&
+			outcome.approvableAgents !== undefined &&
+			request.access?.credential === "session" &&
+			request.server.pendingOperations !== null
+		) {
+			return submitPending(request.server.pendingOperations, runsApi.trigger, request, reply, {
+				kind: "agent",
+				reason: outcome.message,
+				approvedAgents: outcome.approvableAgents,
+			});
+		}
 		if (!outcome.ok) {
 			return sendError(reply, outcome.status, outcome.code, outcome.message, outcome.details);
 		}

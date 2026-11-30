@@ -632,6 +632,181 @@ describe("待批准的操作（#496）", () => {
 		}
 	});
 
+	describe("用没勾选的 Agent（agent）", () => {
+		let agentA: FakeAgent;
+		let agentB: FakeAgent;
+		let agentC: FakeAgent;
+		beforeAll(async () => {
+			agentA = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a" });
+			agentB = await FakeAgent.connect(cp.grpcUrl, { name: "agent-b" });
+			agentC = await FakeAgent.connect(cp.grpcUrl, { name: "agent-c" });
+		});
+		/** 收掉留下的运行和任务：别的用例里同名的假 Agent 不会收到这里的任务。 */
+		const settle = async () => {
+			await db.query(
+				"update runs set status = 'cancelled', ended_at = now() where status = 'running'",
+			);
+			await db.query(
+				"update tasks set status = 'cancelled', ended_at = now() where status in ('queued', 'dispatched', 'running')",
+			);
+		};
+		afterAll(async () => {
+			await settle();
+			await agentA?.disconnect();
+			await agentB?.disconnect();
+			await agentC?.disconnect();
+		});
+		beforeEach(settle);
+
+		/** 入口 → a（默认 Agent agent-a）→ b（派发到 `second`）。 */
+		const twoAgents = (second: string) => ({
+			default_agent: "agent-a",
+			nodes: [
+				{ id: "entry", kind: "entry" },
+				{ id: "a", kind: "package", package: "stub", node: "echo", inputs: { v: "1" } },
+				{
+					id: "b",
+					kind: "package",
+					package: "stub",
+					node: "echo",
+					inputs: { v: "2" },
+					agent: second,
+				},
+			],
+			edges: [
+				{ from: "entry", to: "a", kind: "chain" },
+				{ from: "a", to: "b", kind: "chain" },
+			],
+			packages: { stub: "1.0.0" },
+		});
+		/** 平台管理员建一个用 agent-a、agent-b 的场景。 */
+		const scenarioUsing = async (second = "agent-b") => {
+			const id = await scenarioIn();
+			await json(
+				await cp.fetch(`/orchestrations/${id}/versions`, {
+					method: "POST",
+					headers: JSON_HEADERS,
+					body: JSON.stringify({ document: twoAgents(second), base_version: 1 }),
+				}),
+				201,
+			);
+			return id;
+		};
+		/** 会话勾选了 agent-a（没勾选 agent-b）。 */
+		const sessionWithAgentA = async () => {
+			const { sessionId, token } = await sessionWithToken();
+			await db.query(
+				"insert into session_agents (session_id, project_id, agent_name) values ($1, 'default', 'agent-a')",
+				[sessionId],
+			);
+			return { sessionId, token };
+		};
+		const trigger = (credential: Record<string, string>, id: string) =>
+			send("POST", `/orchestrations/${id}/runs`, credential, { params: {} });
+		const runsOf = async (sessionId: string) =>
+			(
+				await db.query<{
+					triggered_by: string;
+					triggered_by_user_id: string;
+					granted_agents: string[] | null;
+				}>(
+					"select triggered_by, triggered_by_user_id, granted_agents from runs where session_id = $1",
+					[sessionId],
+				)
+			).rows;
+
+		it("会话令牌用了没勾选的 Agent：202 和操作（种类 agent，列出要放开的 Agent），不触发；批准之后以批准人的身份触发，运行记在会话上，勾选快照只多放开批准的那几台", async () => {
+			const { sessionId, token } = await sessionWithAgentA();
+			const id = await scenarioUsing();
+			const op = (await json<PendingOperationAccepted>(await trigger(token, id), 202))
+				.pending_operation;
+			expect(op).toMatchObject({
+				kind: "agent",
+				agents: ["agent-b"],
+				status: "pending",
+				method: "POST",
+				path: `/orchestrations/${id}/runs`,
+				requested_by: "小编",
+			});
+			expect(op.reason).toContain("节点 b 派发到 Agent agent-b");
+			expect(await runsOf(sessionId)).toEqual([]);
+
+			const done = await decided(
+				await decide("approve", sessionId, op.id, bearer(approverToken)),
+				200,
+			);
+			expect(done).toMatchObject({ status: "succeeded", decided_by: "小审", agents: ["agent-b"] });
+			expect(done.result?.status).toBe(201);
+			expect(await runsOf(sessionId)).toEqual([
+				{
+					triggered_by: "小审",
+					triggered_by_user_id: approver,
+					granted_agents: ["agent-a", "agent-b"],
+				},
+			]);
+			// 派发照常：a 到 agent-a，b 到批准放开的 agent-b。
+			await agentA.succeed(await agentA.nextAssign());
+			await agentB.succeed(await agentB.nextAssign());
+		});
+
+		it("批准之前场景改成用项目里另一台没勾选的 Agent：批准只放开当时列出的那几台，重放按新版本被拒（403，不再变成新的待批准的操作），操作记为失败，不产生运行", async () => {
+			const { sessionId, token } = await sessionWithAgentA();
+			const id = await scenarioUsing();
+			const op = (await json<PendingOperationAccepted>(await trigger(token, id), 202))
+				.pending_operation;
+			await json(
+				await cp.fetch(`/orchestrations/${id}/versions`, {
+					method: "POST",
+					headers: JSON_HEADERS,
+					body: JSON.stringify({ document: twoAgents("agent-c"), base_version: 2 }),
+				}),
+				201,
+			);
+			const done = await decided(
+				await decide("approve", sessionId, op.id, bearer(approverToken)),
+				200,
+			);
+			expect(done.status).toBe("failed");
+			expect(done.result?.status).toBe(403);
+			expect(await runsOf(sessionId)).toEqual([]);
+			expect(await operationRows()).toEqual([{ status: "failed" }]);
+			await agentC.expectNoAssign();
+		});
+
+		it("拒绝：不触发；没有「运行」的（只读成员、只带读和编辑的令牌）不能批准，403", async () => {
+			const { sessionId, token } = await sessionWithAgentA();
+			const id = await scenarioUsing();
+			const op = (await json<PendingOperationAccepted>(await trigger(token, id), 202))
+				.pending_operation;
+			expect((await decide("approve", sessionId, op.id, bearer(readerToken))).status).toBe(403);
+			// 编辑者的令牌只带了读和编辑：用 Agent 要「运行」。
+			const noRun = await accounts.personalToken(approver, { scopes: ["read", "edit"] });
+			const refused = await json<ErrorBody>(
+				await decide("approve", sessionId, op.id, bearer(noRun)),
+				403,
+			);
+			expect(refused.error.message).toContain("「运行」");
+			const rejected = await decided(
+				await decide("reject", sessionId, op.id, bearer(approverToken)),
+				200,
+			);
+			expect(rejected).toMatchObject({ status: "rejected", result: null });
+			expect(await runsOf(sessionId)).toEqual([]);
+		});
+
+		it("人触发不受勾选限制：201，不产生操作；会话令牌勾选了的照常 201", async () => {
+			const id = await scenarioUsing();
+			expect((await trigger(bearer(approverToken), id)).status).toBe(201);
+			const { sessionId, token } = await sessionWithAgentA();
+			await db.query(
+				"insert into session_agents (session_id, project_id, agent_name) values ($1, 'default', 'agent-b')",
+				[sessionId],
+			);
+			expect((await trigger(token, id)).status).toBe(201);
+			expect(await operationRows()).toEqual([]);
+		});
+	});
+
 	describe("取消不是这个会话触发的运行（cancel_run）", () => {
 		/** 人触发一个运行（节点派给假的 Agent、一直在跑），返回运行 ID。 */
 		const runningByPerson = async () => {

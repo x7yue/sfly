@@ -1316,7 +1316,7 @@ export interface Api {
 					secret_refs?: Record<string, string>;
 				};
 			},
-			RunView
+			RunView | PendingOperationAccepted
 		>;
 		/**
 		 * `GET /tasks/:id/io`
@@ -1878,7 +1878,7 @@ export const routes = {
 		summary: { method: "GET", path: "/runs/:id/summary", kind: "endpoint" },
 		preflight: { method: "GET", path: "/orchestrations/:id/preflight", kind: "endpoint" },
 		listForOrchestration: { method: "GET", path: "/orchestrations/:id/runs", kind: "endpoint" },
-		trigger: { method: "POST", path: "/orchestrations/:id/runs", kind: "endpoint" },
+		trigger: { method: "POST", path: "/orchestrations/:id/runs", kind: "endpoint", approvable: "agent" },
 		taskIo: { method: "GET", path: "/tasks/:id/io", kind: "endpoint" },
 		get: { method: "GET", path: "/runs/:id", kind: "endpoint" },
 		cancel: { method: "POST", path: "/runs/:id/cancel", kind: "endpoint", approvable: "cancel_run" },

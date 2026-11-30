@@ -109,6 +109,10 @@ export interface Access {
 	role: ProjectRole | null;
 	/** 这次请求有效的范围：令牌的范围和用户此刻的范围的交集。Agent 凭据、任务凭据不走范围表，是空的。 */
 	scopes: readonly Scope[];
+	/**
+	 * 批准执行（#496）时批准放开的 Agent：批准的是「用没勾选的 Agent」，重放的触发在会话的勾选之外只多用这几台。其余凭据没有。
+	 */
+	approvedAgents?: readonly string[];
 }
 
 /**
@@ -302,6 +306,8 @@ export interface ApprovalGrant {
 	/** 只认这一个接口（`方法 路径模板`）和这些路径参数。 */
 	route: string;
 	params: Readonly<Record<string, string>>;
+	/** 批准的是「用没勾选的 Agent」时（#496）：放开的 Agent，带进身份（`Access.approvedAgents`）。 */
+	approvedAgents?: readonly string[];
 }
 
 export class AccessGuard {
@@ -418,13 +424,17 @@ export class AccessGuard {
 		};
 		const named =
 			locator.from === "path" ? parseProjectId(request.params[locator.param] ?? "") : undefined;
-		return this.#decide(
+		const result = await this.#decide(
 			{ principal },
 			request,
 			locator,
 			named,
 			writesPublicProject(named, request.route),
 		);
+		if (result.ok && result.access !== null && grant.approvedAgents !== undefined) {
+			result.access.approvedAgents = grant.approvedAgents;
+		}
+		return result;
 	}
 
 	async #decide(

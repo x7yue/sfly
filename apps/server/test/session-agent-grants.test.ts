@@ -1,7 +1,8 @@
-// 会话触发的运行只能用会话勾选了的 Agent（#495 第 2 部分）：触发准入拦下派发到没勾选的 Agent 的场景（403 `agent_not_granted`），
+// 会话触发的运行只能用会话勾选了的 Agent（#495 第 2 部分）：触发准入拦下派发到没勾选的 Agent 的场景——是项目里的 Agent 时存成
+// 待批准的操作（202，#496；批准之后的执行见 pending-operations.test.ts），取自 secret 参数的、不是项目里的 403 `agent_not_granted`——
 // 通过了把勾选的快照记在运行上（`runs.granted_agents`），派发前按快照再核对一次（之后改勾选不影响这次运行）；人触发的不受限制。
 // 真实控制面、真实 PostgreSQL、假 Agent；会话和会话令牌直接写库造。
-import type { RunView } from "@sfly/schema";
+import type { PendingOperationAccepted, RunView } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
@@ -216,6 +217,18 @@ describe("会话触发的运行只能用会话勾选了的 Agent", () => {
 				[runId],
 			)
 		).rows[0]?.granted_agents;
+	/** 会话令牌用了没勾选的 Agent、可以批准：202，返回操作（不触发）。 */
+	const pending = async (res: Response) =>
+		(await json<PendingOperationAccepted>(res, 202)).pending_operation;
+	const operationsOf = async (sessionId: string) =>
+		Number(
+			(
+				await db.query<{ n: string }>(
+					"select count(*) as n from pending_operations where session_id = $1",
+					[sessionId],
+				)
+			).rows[0]?.n,
+		);
 	const runsOf = async (sessionId: string) =>
 		Number(
 			(
@@ -233,19 +246,29 @@ describe("会话触发的运行只能用会话勾选了的 Agent", () => {
 		await agentA.succeed(await agentA.nextAssign());
 	});
 
-	it("会话没勾选节点派发到的 Agent：403 agent_not_granted，details 列出没勾选的（按名字排），不产生运行", async () => {
+	it("会话没勾选节点派发到的 Agent：存成待批准的操作（202，种类 agent），列出没勾选的（按名字排），不产生运行", async () => {
 		const id = await scenario(document("agent-a", "agent-b"));
 		const { sessionId, token } = await session(["agent-a"]);
-		const body = await json<ErrorBody>(await trigger(id, token), 403);
-		expect(body.error.code).toBe("agent_not_granted");
-		expect(body.error.details).toEqual({ agents: ["agent-b"] });
-		expect(body.error.message).toContain("agent-b");
-		expect(body.error.message).toContain("会话页勾选");
+		const op = await pending(await trigger(id, token));
+		expect(op).toMatchObject({ kind: "agent", agents: ["agent-b"], status: "pending" });
+		expect(op.reason).toContain("agent-b");
+		expect(op.reason).toContain("会话页勾选");
 		expect(await runsOf(sessionId)).toBe(0);
 
 		const none = await session([]);
-		const both = await json<ErrorBody>(await trigger(id, none.token), 403);
-		expect(both.error.details).toEqual({ agents: ["agent-a", "agent-b"] });
+		expect((await pending(await trigger(id, none.token))).agents).toEqual(["agent-a", "agent-b"]);
+		expect(await runsOf(none.sessionId)).toBe(0);
+	});
+
+	it("用到的 Agent 不是项目里的（不存在、别的项目的）：403 agent_not_granted，不能批准（会话也勾选不了它）", async () => {
+		const id = await scenario(document("agent-a", "agent-gone"));
+		const { sessionId, token } = await session([]);
+		const body = await json<ErrorBody>(await trigger(id, token), 403);
+		expect(body.error.code).toBe("agent_not_granted");
+		// 项目里的 agent-a 和不存在的 agent-gone 一起没勾选：整个请求不能批准，两台都列出来。
+		expect(body.error.details).toEqual({ agents: ["agent-a", "agent-gone"] });
+		expect(await operationsOf(sessionId)).toBe(0);
+		expect(await runsOf(sessionId)).toBe(0);
 	});
 
 	it("勾选了：照常触发，运行上记下触发时勾选的快照；之后改勾选不影响这次运行", async () => {
@@ -334,23 +357,21 @@ describe("会话触发的运行只能用会话勾选了的 Agent", () => {
 			await agentB.expectNoAssign();
 		});
 
-		it("子流程节点的 Agent 没勾选：触发时就 403，不产生运行", async () => {
+		it("子流程节点的 Agent 没勾选：触发时就拦下（待批准的操作），不产生运行", async () => {
 			const id = await scenario(withSubflow);
 			const { sessionId, token } = await session(["agent-a"]);
-			const body = await json<ErrorBody>(await trigger(id, token), 403);
-			expect(body.error.details).toEqual({ agents: ["agent-b"] });
+			expect((await pending(await trigger(id, token))).agents).toEqual(["agent-b"]);
 			expect(await runsOf(sessionId)).toBe(0);
 		});
 	});
 
 	describe("「Agent」类型的输入选的 Agent", () => {
-		it("写死的名字没勾选：403 agent_not_granted，说明指出节点和输入；勾选了照常派发，引用的 Agent 随任务下发", async () => {
+		it("写死的名字没勾选：待批准的操作，说明指出节点和输入；勾选了照常派发，引用的 Agent 随任务下发", async () => {
 			const id = await scenario(withAgentInput("agent-b"));
 			const { sessionId, token } = await session(["agent-a"]);
-			const body = await json<ErrorBody>(await trigger(id, token, { src: "x" }), 403);
-			expect(body.error.code).toBe("agent_not_granted");
-			expect(body.error.details).toEqual({ agents: ["agent-b"] });
-			expect(body.error.message).toContain("节点 c 的输入 source 选择了 Agent agent-b");
+			const op = await pending(await trigger(id, token, { src: "x" }));
+			expect(op.agents).toEqual(["agent-b"]);
+			expect(op.reason).toContain("节点 c 的输入 source 选择了 Agent agent-b");
 			expect(await runsOf(sessionId)).toBe(0);
 			await agentA.expectNoAssign();
 
@@ -361,15 +382,12 @@ describe("会话触发的运行只能用会话勾选了的 Agent", () => {
 			await agentA.succeed(c);
 		});
 
-		it("引用入口参数：按触发时的值查；没勾选的 403，勾选了的照常", async () => {
+		it("引用入口参数：按触发时的值查；没勾选的待批准，勾选了的照常", async () => {
 			const id = await scenario(withAgentInput("${{ params.src }}"));
 			const { sessionId, token } = await session(["agent-a"]);
-			const body = await json<ErrorBody>(await trigger(id, token, { src: "agent-b" }), 403);
-			expect(body.error.code).toBe("agent_not_granted");
-			expect(body.error.details).toEqual({ agents: ["agent-b"] });
-			expect(body.error.message).toContain(
-				"节点 c 的输入 source 选择了 Agent agent-b（取自入口参数）",
-			);
+			const op = await pending(await trigger(id, token, { src: "agent-b" }));
+			expect(op.agents).toEqual(["agent-b"]);
+			expect(op.reason).toContain("节点 c 的输入 source 选择了 Agent agent-b（取自入口参数）");
 			expect(await runsOf(sessionId)).toBe(0);
 
 			await json<RunView>(await trigger(id, token, { src: "agent-a" }), 201);
@@ -378,14 +396,58 @@ describe("会话触发的运行只能用会话勾选了的 Agent", () => {
 			await agentA.succeed(c);
 		});
 
-		it("值取自 secret 参数：拒绝的说明和 details 里打码，不回显值", async () => {
+		it("静态用到的和入口参数选出的都没勾选：一次列全（202 的 agents 两台都有）；不改场景、不改勾选直接批准，运行照常触发、两台都放开", async () => {
+			const id = await scenario(withAgentInput("${{ params.src }}"));
+			const { sessionId, token } = await session([]);
+			const op = await pending(await trigger(id, token, { src: "agent-b" }));
+			expect(op.agents).toEqual(["agent-a", "agent-b"]);
+			expect(op.reason).toContain("节点 c 派发到 Agent agent-a");
+			expect(op.reason).toContain("选择了 Agent agent-b（取自入口参数）");
+			expect(await runsOf(sessionId)).toBe(0);
+
+			// 发起人自己（人的凭据）批准：以他的身份重放，勾选快照是会话的勾选（空）加上这两台。
+			const decided = await json<{
+				pending_operation: { status: string; result: { status: number } | null };
+			}>(
+				await cp.fetch(`/sessions/${sessionId}/operations/${op.id}/approve`, {
+					method: "POST",
+					headers: bearer(editorToken),
+				}),
+				200,
+			);
+			expect(decided.pending_operation).toMatchObject({
+				status: "succeeded",
+				result: { status: 201 },
+			});
+			const runs = await db.query<{ id: string; granted_agents: string[] }>(
+				"select id, granted_agents from runs where session_id = $1",
+				[sessionId],
+			);
+			expect(runs.rows.map((r) => r.granted_agents)).toEqual([["agent-a", "agent-b"]]);
+			const c = await agentA.nextAssign();
+			expect(c.inputs).toMatchObject({ source: "agent-b" });
+			await agentA.succeed(c);
+		});
+
+		it("静态的缺项可以批准、但请求别处不合法（参数的类型不对）：照旧 403 列出静态的缺项，不存成待批准的操作（批准了也做不成）", async () => {
+			const id = await scenario(withAgentInput("${{ params.src }}"));
+			const { sessionId, token } = await session([]);
+			const body = await json<ErrorBody>(await trigger(id, token, { src: 42 }), 403);
+			expect(body.error.code).toBe("agent_not_granted");
+			expect(body.error.details).toEqual({ agents: ["agent-a"] });
+			expect(await operationsOf(sessionId)).toBe(0);
+			expect(await runsOf(sessionId)).toBe(0);
+		});
+
+		it("值取自 secret 参数：403、不能批准（名字本身是 secret，不存进待批准的操作），说明和 details 里打码，不回显值", async () => {
 			const id = await scenario(withAgentInput("${{ params.src }}", { secret: true }));
-			const { token } = await session(["agent-a"]);
+			const { sessionId, token } = await session(["agent-a"]);
 			const res = await trigger(id, token, { src: "agent-b" });
 			const text = await res.clone().text();
 			const body = await json<ErrorBody>(res, 403);
 			expect(body.error.code).toBe("agent_not_granted");
 			expect(text).not.toContain("agent-b");
+			expect(await operationsOf(sessionId)).toBe(0);
 		});
 
 		it("值来自前面节点的输出：派发前按快照查，没勾选的任务以 config_error 失败、不派发", async () => {
