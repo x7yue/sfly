@@ -170,7 +170,7 @@ done
 if [[ -n $upstream_dns ]]; then
 	ext=$(docker exec "$(compose --profile assistant ps -q sfly-workbench-firewall)" grep '^# ExtServers:' /etc/resolv.conf) ||
 		fail "出网名单容器的 resolv.conf 里没有 ExtServers"
-	[[ $ext == "# ExtServers: [$upstream_dns]" ]] || fail "出网名单容器的上游不是 $upstream_dns：$ext"
+	[[ $ext == "# ExtServers: [$upstream_dns]" ]] || fail "出网名单容器的上游不是 ${upstream_dns}：$ext"
 fi
 # 登记工作台（README「登记工作台」：项目管理员 PUT /projects/default/workbench）：控制面里没有指名工作台的环境变量，不登记就是
 # 「没有登记工作台」；登记要工作台先用自己的 Agent 凭据连上来（上面 --wait 等的是它起来了，连上控制面再等一等）。
