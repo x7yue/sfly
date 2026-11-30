@@ -8,7 +8,7 @@ import {
 } from "../../server/test/support/legacy-artifacts.js";
 import { stubSessionList } from "./assistant-support";
 import { expect, test } from "./fixtures";
-import { Coverage, expectField, expectFieldAttribute, lineField, textField } from "./member-fields";
+import { Coverage, expectField, expectFieldAttribute, memberField } from "./member-fields";
 import { metricPackage, openMonitor } from "./monitor-scenario";
 import { createRunPreset } from "./run-presets-support";
 import { createScenario, publishPackage } from "./support";
@@ -52,16 +52,16 @@ const SCENARIO = {
 	packages: { "demo-checks": "1.2.0" },
 };
 
-const NAME = lineField("场景名", "日终");
-const DESCRIPTION = textField("场景说明", "收盘后跑");
-const CHECK = lineField("失败节点的显示名称", "复核");
-const SUB_NODE = lineField("子流程里节点的显示名称", "勾稽");
-const SUBFLOW = lineField("子流程名称", "对账");
-const PRESET = lineField("运行预设的名称", "甲集群");
-const PARAM_DESCRIPTION = textField("参数说明", "集群说明");
-const PRESET_DESCRIPTION = textField("运行预设的说明", "预设说明");
-const PRESET_VALUE = lineField("预设参数的值", "参数值");
-const PRESET_EDITOR = lineField("预设的最后修改人", "编辑人");
+const NAME = memberField("scenario.name", "场景名", "日终");
+const DESCRIPTION = memberField("scenario.description", "场景说明", "收盘后跑");
+const CHECK = memberField("node.display_name", "失败节点的显示名称", "复核");
+const SUB_NODE = memberField("node.display_name", "子流程里节点的显示名称", "勾稽");
+const SUBFLOW = memberField("subflow.name", "子流程名称", "对账");
+const PRESET = memberField("preset.name", "运行预设的名称", "甲集群");
+const PARAM_DESCRIPTION = memberField("param.description", "参数说明", "集群说明");
+const PRESET_DESCRIPTION = memberField("preset.description", "运行预设的说明", "预设说明");
+const PRESET_VALUE = memberField("param.value", "预设参数的值", "参数值");
+const PRESET_EDITOR = memberField("account.name", "预设的最后修改人", "编辑人");
 
 test("运行抽屉、控制台、运行监控（概览、时间线、预设、取消的弹窗）、运行记录、Agent 页的任务格：场景名和说明、显示名称、子流程名称、预设名称、参数说明", async ({
 	page,
