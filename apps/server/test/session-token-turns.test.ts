@@ -207,7 +207,7 @@ describe("会话令牌：每一轮开始时签发，这一轮以任何结局结�
 			});
 		});
 
-		it("签发的令牌就是会话令牌该有的范围：保存场景版本、触发运行放行；发布节点包、管理、建会话、说话、停止、归档、取消别人的运行都拒绝（403）", async () => {
+		it("签发的令牌就是会话令牌该有的范围：保存场景版本、触发运行放行；管理、建会话、说话、停止、归档都拒绝（403）；发布节点包不直接发布（没带归档 415）", async () => {
 			// 建会话时勾选这个场景（#495：会话令牌只能改它建的和勾选了的场景）。
 			const scenario = await api.createOrchestration("巡检");
 			const view = await json<SessionView>(
@@ -261,12 +261,11 @@ describe("会话令牌：每一轮开始时签发，这一轮以任何结局结�
 				const res = await as(method, path, body);
 				expect(res.status, `${method} ${path}`).toBe(403);
 			}
-			// 发布节点包：范围不够（缺「发布」），不是找不到、也不是没有凭据。
+			// 发布节点包：会话令牌没有「发布」，不直接发布；发起人有「发布」时上传的归档变成待批准的操作（#496，
+			// 见 pending-operations.test.ts）。这里没带归档：415，什么也不存。
 			const publish = await as("POST", "/projects/default/packages");
-			expect(publish.status).toBe(403);
-			expect(await publish.json()).toMatchObject({
-				error: { message: expect.stringContaining("发布") },
-			});
+			expect(publish.status).toBe(415);
+			expect(await publish.json()).toMatchObject({ error: { code: "unsupported_media_type" } });
 		});
 
 		it("每一轮一枚：下一轮签发另一枚；上一轮的令牌立即 401，这一轮的 200", async () => {
