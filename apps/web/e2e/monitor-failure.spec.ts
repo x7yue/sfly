@@ -13,7 +13,7 @@ import {
 	openFailedOverview,
 	PRESET_NAME,
 } from "./monitor-failure-scenario";
-import { fits, nothingClipped, overlaps } from "./monitor-layout-support";
+import { clippedCount, fits, overlaps } from "./monitor-layout-support";
 import { metricPackage, openMonitor, runningScenario } from "./monitor-scenario";
 import { viewTab } from "./overview-support";
 import { driveToRetry, FIRST, namedScenario } from "./run-display-name-scenario";
@@ -93,7 +93,7 @@ for (const viewport of VIEWPORTS) {
 			await expect(failure.getByTestId("failure-reason")).toHaveText(FAILURE_HEADLINE);
 			await expect(failure).toContainText("08:00:11 失败");
 			// 完整显示：区域里没有任何一处文字被截断；原因一行太长就折行。
-			expect(await nothingClipped(failure)).toBe(0);
+			expect(await clippedCount(failure)).toBe(0);
 			expect(await fits(failure.getByTestId("failure-reason"))).toBe(true);
 			expect(await fits(failure.getByTestId("failure-node"))).toBe(true);
 			// 正常长度的原因完整显示：没有被收起（4 行以内，一个字也没被省略）。
@@ -152,7 +152,7 @@ for (const viewport of VIEWPORTS) {
 			]);
 			expect(where?.y ?? 0).toBeGreaterThanOrEqual((reason?.y ?? 0) + (reason?.height ?? 0));
 			expect(where?.y ?? Number.POSITIVE_INFINITY).toBeLessThan(buttons?.y ?? 0);
-			expect(await nothingClipped(failure)).toBe(0);
+			expect(await clippedCount(failure)).toBe(0);
 		});
 
 		test("没有出错位置（error.location 为空）：失败区域里没有这一行", async ({
@@ -340,7 +340,7 @@ for (const viewport of VIEWPORTS) {
 			await expect(failure.getByTestId("failure-node")).toHaveText(`${NODE_LABEL}第 1 次尝试`);
 			await expect(failure.getByTestId("failure-reason")).toHaveText(FAILURE_HEADLINE);
 			await expect(failure).toBeInViewport({ ratio: 1 });
-			expect(await nothingClipped(failure)).toBe(0);
+			expect(await clippedCount(failure)).toBe(0);
 		});
 
 		test("状态同时用颜色和形状表达：强制颜色模式下色底和红色都没有了，描边、形状和文字仍然分辨得出失败", async ({

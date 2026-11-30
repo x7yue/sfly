@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { READABLE_ZOOM } from "./geometry";
+import { LOD_THRESHOLD } from "./geometry";
 import { readableViewport } from "./viewport";
 
 // 画布 1440 × 900；四周被悬浮控件占住：上 60、右 12、下 72、左 12；再留 24（下 16）的边距。
@@ -24,7 +24,7 @@ describe("整理布局后的视图", () => {
 	it("整张放不下：缩到看得清的大小，从左上角（主链开头）开始显示", () => {
 		// 2400 × 1800 在 0.65 下是 1560 × 1170，两个方向都放不下。
 		const vp = readableViewport({ x: -24, y: -44, width: 2400, height: 1800 }, view, area);
-		expect(READABLE_ZOOM).toBe(0.65);
+		expect(LOD_THRESHOLD).toBe(0.65);
 		expect(vp.zoom).toBe(0.65);
 		expect(vp.x).toBeCloseTo(36 + 24 * 0.65);
 		expect(vp.y).toBeCloseTo(84 + 44 * 0.65);

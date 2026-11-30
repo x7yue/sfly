@@ -29,9 +29,6 @@ export const clippedCount = (locator: Locator) =>
 /** 元素里的文字没有被截断。 */
 export const fits = async (locator: Locator) => (await clippedCount(locator)) === 0;
 
-/** 元素和它里面的每个元素都没有被截断，也没有伸出所在的块。 */
-export const nothingClipped = clippedCount;
-
 /**
  * 一行（按钮）里从左到右的每一项互不重叠，也没有伸出这一行：返回压在前一项上的项的文字，没有就是空数组。
  * （只量名称有没有被自己的方框截断看不出名称是不是压在后面的标签和耗时上。）
