@@ -33,7 +33,7 @@ export interface Translated {
 }
 
 /** pi 的工具名 → 平台的叫法（`SessionTool`）。 */
-export const TOOL_NAMES: Readonly<Record<string, SessionTool>> = {
+const TOOL_NAMES: Readonly<Record<string, SessionTool>> = {
 	read: "read",
 	write: "write",
 	edit: "edit",
@@ -58,7 +58,7 @@ const IGNORED = new Set([
 	"extension_ui_request",
 ]);
 
-export const ZERO_USAGE: TokenUsage = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
+const ZERO_USAGE: TokenUsage = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
 
 export class TurnTranslator {
 	/** 这一轮的模型调用次数（pi 的 `turn_start`）。 */
@@ -310,7 +310,7 @@ function usageOf(raw: unknown): TokenUsage {
 	};
 }
 
-export const addUsage = (a: TokenUsage, b: TokenUsage): TokenUsage => ({
+const addUsage = (a: TokenUsage, b: TokenUsage): TokenUsage => ({
 	input: a.input + b.input,
 	output: a.output + b.output,
 	cache_read: a.cache_read + b.cache_read,

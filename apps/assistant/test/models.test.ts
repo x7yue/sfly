@@ -116,6 +116,18 @@ describe("启动时检查模型配置（#548）：不满足时不拒绝，写明
 		expect(check(builtin, "acme/big", env)).toEqual({ configured: true, endpoint: null });
 	});
 
+	it("引用的变量叫 toString、constructor、__proto__：环境里没有就是没有值（不把原型上的东西当成值），有就配好了（#917）", () => {
+		for (const name of ["toString", "constructor", "__proto__"]) {
+			const path = file(`proto-${name}.json`, provider({ apiKey: `$${name}` }));
+			expect(check(path, "acme/big", {}), name).toMatchObject({
+				configured: false,
+				reason: expect.stringContaining("助手服务的环境里没有值"),
+			});
+			const env = JSON.parse(`{"${name}": "k"}`) as NodeJS.ProcessEnv;
+			expect(check(path, "acme/big", env), name).toMatchObject({ configured: true });
+		}
+	});
+
 	it("没有模型文件：写明文件路径", () => {
 		const path = join(dir, "missing.json");
 		expect(check(path, "acme/big")).toEqual({
