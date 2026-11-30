@@ -84,6 +84,7 @@ jobs:
   # 版本号、生成代码、协议兼容性，以及 TypeScript 的 lint、类型检查与测试。
   # 控制面的测试含验收场景 S1–S3（apps/server/test/acceptance-s*.test.ts，真实控制面 + Agent + SDK），
   # 所以这里也要 Rust（测试自己构建 debug 版 Agent）和 uv。
+  # TypeScript 的检查：版本号、生成代码、lint、类型检查、protobuf 不兼容检查，只跑一次。测试在下面的 ts-test。
   ts:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -114,11 +115,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - name: Rust toolchain
-        run: rustup toolchain install # 版本和组件取自 rust-toolchain.toml
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: sfly-server
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+        run: rustup toolchain install # 版本和组件取自 rust-toolchain.toml；pnpm bootstrap 里的 cargo fetch 要它
       - uses: ./.github/actions/setup-protoc
       - uses: astral-sh/setup-uv@v7
         with:
@@ -147,8 +144,66 @@ jobs:
         run: pnpm proto:breaking
         env:
           PROTO_BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+
+  # TypeScript 的测试（#961）：控制面的测试按文件分 3 片（vitest --shard），其余各包一片，并行跑。
+  # 每片是独立的 runner，有自己的 PostgreSQL 服务容器，片和片之间不共用数据库、端口和文件；片内照旧每个测试文件一个进程、各建临时库。
+  # 分片按文件、不按耗时：某一片明显更长时调片数，不手工指定文件（会和新加的文件打架）。
+  # 控制面的测试要现编 Agent（test/support/agent-binary.ts）：Rust 缓存由第 1 片在 main、dev 上写，各片都读。
+  ts-test:
+    name: ts-test (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [packages, server 1/3, server 2/3, server 3/3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: sfly
+          POSTGRES_PASSWORD: sfly
+          POSTGRES_DB: sfly
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sfly"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://sfly:sfly@127.0.0.1:5432/sfly
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Rust toolchain
+        run: rustup toolchain install # 版本和组件取自 rust-toolchain.toml
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ matrix.part != 'packages' }}
+        with:
+          shared-key: sfly-server
+          save-if: ${{ matrix.part == 'server 1/3' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
+      - uses: ./.github/actions/setup-protoc
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version-file: .tool-versions # uv 的版本只写在这里
+
+      - name: Install
+        run: pnpm bootstrap
+      # packages：除控制面以外的各包（`pnpm -r test` 去掉 @sfly/server）；server i/3：控制面的第 i 片。合起来就是 `pnpm test:ts`。
       - name: Test
-        run: pnpm test:ts
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          if [[ $PART == packages ]]; then
+            pnpm -r --filter '!@sfly/server' test
+          else
+            pnpm --filter @sfly/server test --shard="${PART#server }"
+          fi
 
   # 发布用的单文件控制面和镜像（ADR 0010、0011）：用打包后的控制面提供的 install.sh 安装 Agent 并跑通一条链，
   # 上一个 Release 的 Agent 在它上面跑完任务后自更新，镜像能启动、通过健康检查并带着两个架构的 Agent；
@@ -289,16 +344,18 @@ jobs:
   # 上面四个 job 全部成功才算 check 通过，拆分或合并 job 时不用改规则集。
   check:
     if: ${{ always() }}
-    needs: [rust, py, ts, package]
+    needs: [rust, py, ts, ts-test, package]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # 每个上游 job 都要是 success：failure、cancelled，以及上游失败时被跳过的 skipped，一律算没通过（#961）。
+      # 不和拼好的字符串比：加 job 时只改 needs 一处。matrix 的 job（ts-test）在这里是一个结果，任何一片没成功就不是 success。
       - name: All checks passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "rust py ts package: $RESULTS"
-          [[ $RESULTS == "success success success success" ]]
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e 'length > 0 and all(.[]; .result == "success")' >/dev/null
 
   # 前端端到端测试与视觉回归（apps/web/e2e）：在 Playwright 官方镜像中运行，与本机
   # `pnpm test:e2e:docker` 使用同一镜像（浏览器和字体一致，视觉基线才可比）。
