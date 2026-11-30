@@ -152,7 +152,7 @@ function RackStatus({ agent }: { agent: AgentView }) {
 	// 时钟偏差只在达到阈值时提示（由接口判断）；离线 Agent 的偏差是断开前测的，不显示。
 	const clockOffset = online && agent.clock_offset?.exceeds_threshold ? agent.clock_offset : null;
 	// 能力不能被其它 Agent 调用的原因（端口被占用等）只对在线、监听端口的 Agent 提示：离线时本来就调用不了；
-	// 不监听端口的旧版本 Agent 也没有能力（能力显示「无」），不再重复说明。
+	// 没有上报端口的（最近一次连接的版本低于最低支持版本，#436）也没有能力（能力显示「无」），不再重复说明。
 	const unavailable =
 		online && agent.endpoint.port !== null ? agent.endpoint.unavailable_reason : null;
 	const status = agentStatusView(agent);
@@ -316,7 +316,7 @@ function PartsList({ items }: { items: readonly TextPart[][] }) {
 	);
 }
 
-/** 其它 Agent 连接它用的 `地址:端口`（IPv6 地址加方括号）；没有端口（旧版本 Agent）时只有地址。 */
+/** 其它 Agent 连接它用的 `地址:端口`（IPv6 地址加方括号）；没有端口（最近一次连接的版本低于最低支持版本）时只有地址。 */
 function endpointLabel({ address, port }: AgentView["endpoint"]): string {
 	if (port === null) return address;
 	return `${address.includes(":") ? `[${address}]` : address}:${port}`;

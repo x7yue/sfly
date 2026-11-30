@@ -442,9 +442,14 @@ test("会话已经没有了：会话在库里被删掉（新建会话等第一�
 	workbench,
 }) => {
 	void workbench;
+	// 页面读完会话、接上事件流之后再删：删得早了，页面读历史就是 404（「无法加载这个会话」）；事件流还没接上就删，事件流先拿到 404，
+	// 页面自己回到列表，「结束会话」按钮就没有了（#832：CI 上页面在删掉之后才接事件流，等按钮等到超时）。
+	const streaming = page.waitForResponse(
+		(response) => /\/api\/sessions\/[0-9a-f-]{36}\/events/.test(response.url()) && response.ok(),
+	);
 	const id = await startSession(page, "做第一件事");
-	// 页面读完会话再删（删得早了，页面读历史就是 404，是「无法加载这个会话」）。
 	await expect(statusText(page)).toHaveText("在做");
+	await streaming;
 	await deleteSession(controlPlane.database.url, id);
 	await page.getByRole("button", { name: "结束会话" }).click();
 	await page

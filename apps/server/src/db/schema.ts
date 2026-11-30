@@ -97,9 +97,9 @@ export interface AgentInfo {
 	dev_packages?: DevPackageInfo[];
 	/** 最近一次 Heartbeat 上报的更新状态（ADR 0014）；每次连接（Hello）时清空。 */
 	update?: AgentUpdateInfo;
-	/** Hello 上报的 Agent 能力及版本（ADR 0019）；旧版本 Agent 和早于 #196 注册的记录没有。 */
+	/** Hello 上报的 Agent 能力及版本（ADR 0019）；最近一次连接的版本低于最低支持版本（#436）的记录没有。 */
 	capabilities?: CapabilityInfo[];
-	/** Hello 上报的、供其它 Agent 连接的端口（ADR 0019）；不监听端口的旧版本 Agent 没有。 */
+	/** Hello 上报的、供其它 Agent 连接的端口（ADR 0019）；最近一次连接的版本低于最低支持版本（#436）的记录没有。 */
 	peer?: PeerEndpointInfo;
 	/** 控制面看到的这次连接的来源地址（ADR 0019）；早于 #196 注册的记录没有。 */
 	source_address?: string;

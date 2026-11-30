@@ -783,6 +783,10 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 	const empty = await api.createOrchestration("空场景");
 	const rich = await api.orchestrationWith(richDocument("env"), "有子流程");
 	expect((await api.postEmpty(`/orchestrations/${archived}/archive`)).status).toBe(200);
+	// 版本太旧、握手被拒绝的 Agent（#436）：Agent 列表的 rejected_agents 非空。
+	await expect(
+		FakeAgent.connect(cp.grpcUrl, { name: "seed-too-old", agentVersion: "0.0.1" }),
+	).rejects.toThrow(/低于控制面支持的最低版本/);
 
 	// 关注项（场景和运行的读数里有内容）、预设（运行用它触发）、飞书机器人和引用它的场景
 	await putFocusItemsOk(api, checked, [
