@@ -157,6 +157,8 @@ describe("会话令牌：每一轮开始时签发，这一轮以任何结局结�
 			expect(prompt?.body.env).toEqual({
 				SFLY_LOGIN_NAME: "alice",
 				SFLY_SESSION_ID: view.id,
+				// 会话所在的项目（#796）：命令行路径带项目的接口用它，第二个项目的会话不会落到默认项目。
+				SFLY_PROJECT: "default",
 				AI_AGENT: "pi",
 			});
 			expect(Object.keys(prompt?.body.secret_env ?? {})).toEqual(["SFLY_API_TOKEN"]);

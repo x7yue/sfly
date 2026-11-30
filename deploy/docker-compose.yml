@@ -11,6 +11,11 @@
 # 不带它时只有控制面。设置和步骤见 README「部署与运维」的「助手和工作台」，变量见 .env.example：
 #
 #   docker compose --profile assistant up -d
+#
+# 第二个项目的会话要它自己的工作台（工作区、出网名单都是一台一份，会话按项目排队）：再叠一个文件
+# docker-compose.workbench-b.yml，步骤见 README「第二个项目的工作台」：
+#
+#   docker compose -f docker-compose.yml -f docker-compose.workbench-b.yml --profile assistant up -d
 name: sfly
 
 services:
@@ -41,7 +46,9 @@ services:
       SFLY_ASSISTANT_SECRET: ${SFLY_ASSISTANT_SECRET:-}
       # 工作台的出网名单容器上探测服务的地址（#498）：控制面把项目外 Agent 的地址只发到这里，不用 Agent 自报的地址。
       # 说的是出网名单容器在哪（服务别名 sfly-workbench 挂在它上面），不是哪台 Agent 是工作台（那个由项目管理员登记，存在库里）。
-      SFLY_FIREWALL_PROBES: ${SFLY_WORKBENCH_NAME:-workbench}=sfly-workbench:47124
+      # 按「项目/Agent 名」对应：工作台登记在哪个项目就写哪个（SFLY_WORKBENCH_PROJECT，不写是默认项目）。第二个项目的工作台见
+      # docker-compose.workbench-b.yml（README「第二个项目的工作台」），它把这一项连同第二台的一起重写。
+      SFLY_FIREWALL_PROBES: ${SFLY_WORKBENCH_PROJECT:-default}/${SFLY_WORKBENCH_NAME:-workbench}=sfly-workbench:47124
       # 保留期、各种上限和登录的空闲期限（#577）：留空用默认值；取值范围写在 .env.example，超出范围时控制面启动就报错退出。
       SFLY_RETENTION_DAYS: ${SFLY_RETENTION_DAYS:-}
       SFLY_METRIC_RETENTION_DAYS: ${SFLY_METRIC_RETENTION_DAYS:-}

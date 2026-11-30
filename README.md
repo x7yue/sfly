@@ -263,6 +263,36 @@ Agent：从 Release 附件下载对应架构的 `sfly-agent-X.Y.Z-<arch>-unknown
     ```
 - **隔离做到哪一层**（ADR 0029）：数据和接口层：每个请求都经契约路由的检查，Agent 只属于一个项目，派发前检查。**机器层面按项目隔离**（#504）：Agent 的能力端口只接受控制面签的、给它的、它所在项目的票据，别的项目的节点代码、被测机上的程序、工作台上模型的命令都调用不了别的项目的 Agent（读文件、写文件、执行命令）。出网名单和它的探测保留，是另一层防护和诊断。仍不隔离的：同一个项目里的会话之间；被测机之间的网络；票据在任务结束后到过期之前仍然有效（控制面吊销不了单张票据），能拿到它的只有同一台 Agent 上同一个系统用户的进程，而那台 Agent 上跑的本来就都是这个项目的任务。
 
+#### 第二个项目的工作台
+
+会话用的是**会话所在项目登记的那台工作台**：工作区（`/work`）、家目录和出网名单都是一台一份。所以第二个项目要用助手，要再起一台工作台、登记给它；两个项目的会话各排各的队，同时做、互不等，互相看不到对方工作台上的文件。助手服务（`sfly-assistant`）和模型两个项目共用：同时最多几个 pi 进程见下面「助手容器的内存」。会话令牌只限会话所在的项目（读不到、改不了别的项目的场景、运行、会话和会话事件，一律 404），会话里的命令带着 `SFLY_PROJECT`（会话所在的项目），`sfly` 命令行的项目内接口都发到它。
+
+第二台工作台写在 `deploy/docker-compose.workbench-b.yml` 里（叠在 `docker-compose.yml` 上，两个服务 `sfly-workbench-b-firewall`、`sfly-workbench-b`，卷 `sfly-workbench-b-home`、`sfly-workbench-b-work`，和第一台一一对应，只换了名字、网络别名和变量）。按顺序做：
+
+1. 第一台照上面「开助手」做好（控制面、助手、默认项目的工作台都在）。
+2. **建第二个项目**（平台管理员）：`sfly api POST /projects --body '{"id": "beta", "display_name": "乙项目"}'`（`admin` 可以指定第一位项目管理员，见 API 文档）。
+3. **在那个项目里给第二台签发 Agent 凭据**：`sfly api POST /projects/beta/agents/workbench/credentials`（Agent 的名字按项目区分，两台都叫 `workbench` 不冲突）。
+4. 在 `.env` 里设置（`deploy/.env.example` 里有说明）：
+
+   ```sh
+   SFLY_WORKBENCH_B_PROJECT=beta          # 第二台登记在哪个项目（必填）
+   SFLY_WORKBENCH_B_NAME=workbench        # 第二台那台 Agent 的名字（不写就是 workbench）
+   SFLY_WORKBENCH_B_TOKEN=<上一步的 token>
+   SFLY_WORKBENCH_B_EGRESS=               # 第二台的出网名单另外放行的地址，写法同 SFLY_WORKBENCH_EGRESS，两台各管各的
+   ```
+
+   第一台登记的不是默认项目时，还要设 `SFLY_WORKBENCH_PROJECT=<它的项目>`：控制面按「项目/Agent 名」找出网名单容器上的探测服务（`SFLY_FIREWALL_PROBES`，两个文件里都已经按这几个变量写好）。
+5. 起来：以后所有 `docker compose` 命令都带上这两个文件（或在 `.env` 里写 `COMPOSE_FILE=docker-compose.yml:docker-compose.workbench-b.yml`）：
+
+   ```sh
+   docker compose -f docker-compose.yml -f docker-compose.workbench-b.yml --profile assistant up -d
+   ```
+
+   控制面因为探测的配置变了会重建一次（几秒），第二台第一次启动要装 Agent（一两分钟）。
+6. **登记第二台**（那个项目的项目管理员，或平台管理员）：`sfly api PUT /projects/beta/workbench --body '{"agent": "workbench"}'`。之后那个项目的「助手」页顶上是可以用。
+
+给第二台加 `extra_hosts`、`.netrc`、更大的资源上限，写法和第一台一样，服务名换成 `sfly-workbench-b-firewall`、`sfly-workbench-b`。第一台的设置（资源上限、安全选项）以后改了，`docker-compose.workbench-b.yml` 照着改。CI 的 `package` job 用这两个文件起两台工作台、两个项目各开一个会话同时做一轮，检查上面说的这些（`scripts/release/two-projects.sh`）。
+
 **离线部署**：先加载三个镜像附件（`gunzip -c sfly-server-X.Y.Z-linux-amd64.tar.gz | docker load`，助手和工作台同样）。工作台装 Agent、uv、Python 包走控制面下发的镜像（上面「镜像」一条的 `SFLY_PYPI_MIRROR`、`SFLY_GITHUB_RELEASE_MIRROR`，内网用共享目录做镜像时写 `file://` 地址），Agent 本身来自控制面镜像，所以工作台容器不需要出网，只要连得到控制面和镜像（出网名单默认就只放行这些）；助手容器里的 pi 用 `--offline` 启动、只启用读、写、编辑、命令四个工具，不会去下载 `rg`、`fd`。只有助手容器要连得到模型端点（见下面「助手的模型」）。
 
 **镜像要认证时怎么配工作台**（私有索引、内网镜像站要用户名密码）：控制面不再把带凭据的镜像地址写进不用登录就能读的 `/install.sh`（#755），工作台上的安装脚本靠 `~/.netrc` 认证。工作台的家目录是卷，第一次启动时里面没有 `.netrc`：装 uv 和 `sfly` 命令行会 401、安装失败、容器反复重启。所以在 `docker-compose.override.yml` 里把一个 uid 1000 读得到的 netrc 只读挂进去：
