@@ -116,7 +116,7 @@ export type CheckVersionResult =
  * 保存之前对上传的文档做的处理，保存和检查共用：收下的已移除字段（空的 `sticky_notes`，ADR 0028）不存进新版本；
  * secret 参数的写法不对（{@link secretParamProblems}）时返回问题清单；没有坐标的节点按整理布局补上（命令行和 API 上传的节点可以不写坐标）。
  */
-export function prepareDocument(
+function prepareDocument(
 	document: OrchestrationDocument,
 ): { document: OrchestrationDocument } | { problems: SecretDefaultProblem[] } {
 	const problems = secretParamProblems(document);
@@ -256,7 +256,7 @@ const toSummary = (
 	created_at: row.createdAt.toISOString(),
 });
 
-export const toVersionView = (row: VersionRow, session?: SessionRef): OrchestrationVersionView => ({
+const toVersionView = (row: VersionRow, session?: SessionRef): OrchestrationVersionView => ({
 	id: row.id,
 	orchestration_id: row.orchestrationId,
 	number: row.number,

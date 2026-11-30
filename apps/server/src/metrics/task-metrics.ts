@@ -83,16 +83,16 @@ import { nodeTypeOf } from "./node-types.js";
 /** 一段最多的点数（约 3.4 KB，保证超过压缩门槛）。 */
 export const SEGMENT_POINTS = 120;
 /** 当前段有未写入的点时，最长多久写一次（按注入的时钟）。 */
-export const FLUSH_AFTER_MS = 10_000;
+const FLUSH_AFTER_MS = 10_000;
 /** 每个点在段里的大小：时间偏移 int4 + 值 / 最小值 / 最大值 3 × float8（Agent 时间的差值通常全段只存一个，不计）。 */
-export const BYTES_PER_POINT = 4 + 3 * 8;
+const BYTES_PER_POINT = 4 + 3 * 8;
 /** 单个任务指标数据的默认上限：50 MB。 */
-export const DEFAULT_METRIC_LIMIT_BYTES = 50 * 1024 * 1024;
+const DEFAULT_METRIC_LIMIT_BYTES = 50 * 1024 * 1024;
 /**
  * 一个任务的写库连续失败这么多次后，丢弃它在内存里还没写入的点（#207）：之后收到的点从库里已有的数据接着记，
  * 不会每次周期写入都再失败一次。数据库暂时不可用时，下一次周期写入还能重试。
  */
-export const MAX_WRITE_ATTEMPTS = 3;
+const MAX_WRITE_ATTEMPTS = 3;
 /** 没有未写入数据、这么久没收到上报的任务状态从内存中移除。 */
 const IDLE_MS = 5 * 60_000;
 
@@ -107,7 +107,7 @@ export interface MetricSource {
 }
 
 /** 合并后的一个点（一个序列一秒一个）。 */
-export interface Point {
+interface Point {
 	/** 控制面时间（Unix 秒）：序列内严格递增。 */
 	t: number;
 	/** Agent 时间（Unix 秒）：原样记录，可能倒退或与 t 相差很远。 */
@@ -829,7 +829,7 @@ function agentOffsets(segment: Point[]): number[] {
  * 摘要行的首尾时间。升级之前写入的行（没有 Agent 时间列）只有 Agent 时间：它的时间列就是 Agent 时间，
  * 控制面时间没有记录（null）。
  */
-export function summaryTimes(
+function summaryTimes(
 	row: Pick<
 		typeof metricSeries.$inferSelect,
 		"firstAt" | "lastAt" | "firstAgentAt" | "lastAgentAt"

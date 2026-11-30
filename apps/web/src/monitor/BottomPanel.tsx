@@ -896,7 +896,7 @@ const artifactRefPath = (value: string) => {
 	return ref && artifactDownloadPath(ref.taskId, ref.name);
 };
 
-export const artifactDownloadPath = (taskId: string, name: string) =>
+const artifactDownloadPath = (taskId: string, name: string) =>
 	apiUrl(artifactsApi.download, { params: { id: taskId, "*": name } });
 
 /**

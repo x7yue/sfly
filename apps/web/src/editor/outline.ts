@@ -14,7 +14,7 @@ export interface OutlineNode {
 	title: string;
 }
 
-export interface OutlineGroup {
+interface OutlineGroup {
 	annotation: Annotation;
 	nodes: OutlineNode[];
 }

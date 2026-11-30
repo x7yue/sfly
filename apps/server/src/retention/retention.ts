@@ -17,7 +17,7 @@ import { runVaults } from "../db/vault-schema.js";
 import { isLockTimeout } from "../sessions/session-store.js";
 
 /** 日志和产物的默认保留期：30 天。 */
-export const DEFAULT_RETENTION_DAYS = 30;
+const DEFAULT_RETENTION_DAYS = 30;
 
 /** 每次清理最多处理的运行数（剩下的下次扫描继续）。 */
 const BATCH = 100;
@@ -26,7 +26,7 @@ const BATCH = 100;
  * {@link Retention.isPurgedAfterWait} 最多等多久（毫秒）：清理删一个大目录要几秒，读日志的请求在认出文件有问题之后才会等；
  * 等不到就按「正在清理」处理，所以这个数只决定最多拖慢这一种请求多久，不影响回答。
  */
-export const DEFAULT_PURGE_WAIT_MS = 3_000;
+const DEFAULT_PURGE_WAIT_MS = 3_000;
 
 /**
  * 日志和产物的保留期清理（#18）：运行结束超过保留期后，删除它的日志目录 `logs/<run_id>/`、

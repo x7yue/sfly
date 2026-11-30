@@ -95,13 +95,6 @@ export function useDropFieldDraft() {
 /** 标记字段交互过（失焦时调用）：一行里有多个字段、字段键由序号拼出来时用。 */
 export const useTouchFields = () => useContext(FieldStateContext).touch;
 
-/** 字段是不是已经交互过：交互过才显示它的错误。`touch` 在失焦时调用。 */
-export function useFieldTouch(key: string) {
-	const { touched, touch } = useContext(FieldStateContext);
-	const touchKey = useCallback(() => touch(key), [touch, key]);
-	return { touched: touched.has(key), touch: touchKey };
-}
-
 /** 要给用户看的字段错误：没生效的输入的错误（交互过才显示）在前，静态检查的警告（一直显示）在后。 */
 export function useFieldErrors(key: string, problems: readonly string[]): string[] {
 	const { drafts, touched } = useContext(FieldStateContext);

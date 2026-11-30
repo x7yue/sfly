@@ -9,13 +9,13 @@ import {
 } from "@sfly/orchestration";
 
 /** 「@所有人」：飞书文本消息里的写法。 */
-export const AT_ALL = '<at user_id="all">所有人</at>';
+const AT_ALL = '<at user_id="all">所有人</at>';
 
 /** 正文被截断时接在末尾的标记。 */
-export const TRUNCATED_MARK = "…（已截断）";
+const TRUNCATED_MARK = "…（已截断）";
 
 /** 请求体序列化之后（实际发出去的样子）的字节数。 */
-export const bodyBytes = (body: unknown): number => Buffer.byteLength(JSON.stringify(body), "utf8");
+const bodyBytes = (body: unknown): number => Buffer.byteLength(JSON.stringify(body), "utf8");
 
 /**
  * 请求体里有一段可以截断的文本（`text`：文本消息的正文、运行通知的附加说明）：`build` 用给定的文本
@@ -23,7 +23,7 @@ export const bodyBytes = (body: unknown): number => Buffer.byteLength(JSON.strin
  * （按 Unicode 字符，不把一个字符切成两半），末尾接上 {@link TRUNCATED_MARK}。
  * 其余部分太大，连空前缀加标记都放不下时返回 undefined。文本消息、卡片和 SDK 本地调试（`sfly.feishu`）用同一条规则。
  */
-export function fitToLimit<T>(text: string, build: (text: string) => T): T | undefined {
+function fitToLimit<T>(text: string, build: (text: string) => T): T | undefined {
 	const whole = build(text);
 	if (bodyBytes(whole) <= FEISHU_BODY_LIMIT_BYTES) return whole;
 	// 每个字符至少占一个字节，放得下的前缀不会超过上限的字符数：文本再长也只看开头这一段。

@@ -48,7 +48,7 @@ export function planFor(plan: RunPlan, withheld: boolean): RunPlan {
  * 不解析 secret 参数的计划：每条链入口的 secret 参数去掉默认值，异步任务节点传给子流程 secret 参数的值只在整个值就是一个引用时保留
  * （{@link isWholeReference}）。返回新的对象，按版本缓存的原计划不变；主链在 `chains` 里也是同一个对象。
  */
-export function withheldPlan(plan: RunPlan): RunPlan {
+function withheldPlan(plan: RunPlan): RunPlan {
 	const converted = new Map<ChainPlan, ChainPlan>();
 	const convert = (chain: ChainPlan): ChainPlan => {
 		const known = converted.get(chain);
@@ -81,11 +81,11 @@ export function withheldPlan(plan: RunPlan): RunPlan {
  * 其余一律当作常量（没有提供）：常量、引用和文字拼在一起的字符串、含引用的对象和数组都是。不逐层去找值里哪部分是引用：
  * 那样节点收到的是被悄悄改了形状的值，比收到 null 更难查（#497 里写了这个决定）。
  */
-export const isWholeReference = (value: unknown): boolean =>
+const isWholeReference = (value: unknown): boolean =>
 	typeof value === "string" && wholeReference(value) !== undefined;
 
 /** 声明里去掉 secret 参数的默认值（和默认值引用的项目密钥，#503）。 */
-export function withoutSecretDefaults(declarations: ParamDeclaration[]): ParamDeclaration[] {
+function withoutSecretDefaults(declarations: ParamDeclaration[]): ParamDeclaration[] {
 	return declarations.map((d) => {
 		if (!d.secret || (d.default === undefined && d.secret_ref === undefined)) return d;
 		const { default: _, secret_ref: __, ...rest } = d;

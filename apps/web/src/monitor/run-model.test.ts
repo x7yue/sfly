@@ -334,6 +334,116 @@ describe("运行视图与进度推送的合并（#110）", () => {
 	});
 });
 
+describe("运行中的视图之间节点的状态只往前走（#832）", () => {
+	type Status = AttemptView["status"];
+	const attemptOf = (n: number, status: Status): AttemptView => ({
+		task_id: `00000000-0000-4000-8000-00000000000${n}`,
+		attempt: n,
+		status,
+		agent: "agent-a",
+		inputs: {},
+		inputs_omitted_bytes: null,
+		outputs: null,
+		outputs_omitted_bytes: null,
+		error: null,
+		queued_at: "2026-01-01T00:00:00.000Z",
+		started_at: status === "queued" || status === "dispatched" ? null : "2026-01-01T00:00:01.000Z",
+		ended_at: null,
+		start_clock_offset: null,
+		end_clock_offset: null,
+		progress: null,
+		current_action: null,
+		queue_wait: null,
+	});
+	/** 节点 `id`：各次尝试的状态，节点的状态是最近一次的（没有尝试时用 `none`）。 */
+	const nodeOf = (id: string, statuses: Status[], none: NodeRunView["status"] = "pending") => ({
+		node_id: id,
+		kind: "package" as const,
+		status: statuses.at(-1) ?? none,
+		agent: "agent-a",
+		outputs: null,
+		outputs_omitted_bytes: null,
+		error: null,
+		attempts: statuses.map((status, i) => attemptOf(i + 1, status)),
+	});
+	const runWith = (...nodes: NodeRunView[]): RunView => ({
+		...view("running"),
+		chains: [
+			{
+				id: "chain-main",
+				chain_id: "entry",
+				name: null,
+				parent_chain_instance_id: null,
+				async_node_id: null,
+				depth: 0,
+				status: "running",
+				params: {},
+				started_at: "2026-01-01T00:00:00.000Z",
+				ended_at: null,
+				nodes,
+			},
+		],
+	});
+	const ping = (run: RunView) => run.chains[0]?.nodes.find((n) => n.node_id === "ping");
+
+	it("TaskStarted 之前读的视图后到：节点不倒回「准备中」，其余节点用新到的", () => {
+		const cached = runWith(nodeOf("ping", ["running"]), nodeOf("fetch", ["running"]));
+		const stale = runWith(nodeOf("ping", ["dispatched"]), nodeOf("fetch", ["success"]));
+		const merged = latestRunView(cached, stale);
+		expect(ping(merged)?.status).toBe("running");
+		expect(ping(merged)?.attempts.map((a) => a.status)).toEqual(["running"]);
+		expect(merged.chains[0]?.nodes.find((n) => n.node_id === "fetch")?.status).toBe("success");
+	});
+
+	it("往前走的视图照常用：准备中 → 执行中 → 结束", () => {
+		const dispatched = runWith(nodeOf("ping", ["dispatched"]));
+		const running = runWith(nodeOf("ping", ["running"]));
+		expect(latestRunView(dispatched, running)).toBe(running);
+		const done = runWith(nodeOf("ping", ["success"]));
+		expect(latestRunView(running, done)).toBe(done);
+	});
+
+	it("新的一次尝试从排队中开始：尝试变多时可以回到「排队中」", () => {
+		const running = runWith(nodeOf("ping", ["running"]));
+		const retried = runWith(nodeOf("ping", ["failed", "queued"]));
+		expect(latestRunView(running, retried)).toBe(retried);
+	});
+
+	it("重试之后，重试之前读的视图后到：保留重试，不倒回第 1 次尝试", () => {
+		const retried = runWith(nodeOf("ping", ["failed", "queued"]));
+		const stale = runWith(nodeOf("ping", ["running"]));
+		const merged = latestRunView(retried, stale);
+		expect(ping(merged)?.status).toBe("queued");
+		expect(ping(merged)?.attempts.map((a) => a.status)).toEqual(["failed", "queued"]);
+	});
+
+	it("不同的运行：链实例 ID 和节点 ID 都一样，也不把旧运行的节点状态带进新运行", () => {
+		const old = runWith(nodeOf("ping", ["running"]));
+		const other = {
+			...runWith(nodeOf("ping", ["dispatched"])),
+			id: "00000000-0000-4000-8000-000000000002",
+		};
+		expect(latestRunView(old, other)).toBe(other);
+	});
+
+	it("同一次尝试已经结束：不被另一个结束的状态换掉（成功和失败互不覆盖）", () => {
+		const success = runWith(nodeOf("ping", ["success"]));
+		const failed = runWith(nodeOf("ping", ["failed"]));
+		expect(ping(latestRunView(success, failed))?.status).toBe("success");
+		expect(ping(latestRunView(failed, success))?.status).toBe("failed");
+		const same = runWith(nodeOf("ping", ["success"]));
+		expect(latestRunView(success, same)).toBe(same);
+	});
+
+	it("取消之后，取消之前读的视图后到：保留已取消（有尝试的、没开始就被取消的都是）", () => {
+		const cancelled = runWith(nodeOf("ping", ["cancelled"]), nodeOf("later", [], "cancelled"));
+		const stale = runWith(nodeOf("ping", ["running"]), nodeOf("later", []));
+		const merged = latestRunView(cancelled, stale);
+		expect(ping(merged)?.status).toBe("cancelled");
+		expect(merged.chains[0]?.nodes.find((n) => n.node_id === "later")?.status).toBe("cancelled");
+	});
+});
+
 describe("失败的运行：失败摘要、默认选中的节点、标签页标题", () => {
 	const attempt = (
 		n: number,
