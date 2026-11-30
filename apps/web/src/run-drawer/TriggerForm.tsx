@@ -1,7 +1,6 @@
 import {
 	domainKey,
 	orchestrationsApi,
-	type ParamDeclView,
 	type PreflightProblem,
 	type PresetView,
 	type RunView,
@@ -28,7 +27,7 @@ import { PROJECT } from "#/lib/project";
 import { partsText, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { writeRunView } from "#/monitor/live-run";
 import { unusablePresetNotice } from "#/presets/invalid-preset";
-import { declsForPreset, draftFromFormValues, presetParamParts } from "#/presets/preset-form";
+import { declsForPreset, draftFromFormValues, lockedText } from "#/presets/preset-form";
 import {
 	initialPresetId,
 	type RerunSource,
@@ -269,7 +268,7 @@ function ParamsForm({
 							key={p.name}
 							param={p}
 							value={lockedValue(p, fixedValue(locked.get(p.name)))}
-							refText={fixedRefText(locked.get(p.name), p)}
+							refText={lockedText(locked.get(p.name), p)}
 							lockedBy={preset.name}
 						/>
 					) : (
@@ -315,21 +314,6 @@ function ParamsForm({
 /** 预设固定的值（引用没有值）；锁定的普通 secret 值是 `******`。 */
 const fixedValue = (q: PresetView["params"][number] | undefined): unknown =>
 	q && "value" in q ? q.value : undefined;
-
-/**
- * 预设固定的值的只读文字（只能放纯文字的输入框）：引用写「密钥 名字」，字符串和 JSON 的值经 `valueParts`（别人写的值只有这一个入口），
- * 看不见的字符写出来；数字和开关照常用自己的控件（没有可以藏东西的地方）。可编辑的值和触发的数据不经这里。
- */
-const fixedRefText = (
-	q: PresetView["params"][number] | undefined,
-	p: ParamDeclView,
-): string | undefined => {
-	if (!q) return undefined;
-	if ("secret_ref" in q) return untrustedPartsPlain(presetParamParts(q));
-	return p.type === "string" || p.type === "json"
-		? untrustedPartsPlain(presetParamParts(q))
-		: undefined;
-};
 
 const MASKED_RERUN_HELP = "上一次的值里含有 secret 值，读不回来，请重新填写";
 

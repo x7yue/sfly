@@ -6,8 +6,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { untrustedPartsPlain } from "#/lib/untrusted-text";
+import { ParamField } from "#/run-drawer/ParamField";
 import { Dialog } from "@/components/ui/dialog";
-import { presetParamParts } from "./preset-form";
+import { lockedText, presetParamParts } from "./preset-form";
 import { PresetForm } from "./RunPresetsDialog";
 
 const NAMES = ["constructor", "toString", "__proto__"] as const;
@@ -75,5 +76,34 @@ describe("预设参数的值：对象和数组里的字符串在自己的边界�
 		expect(untrustedPartsPlain(presetParamParts({ name: "cfg", secret: false, value }))).toBe(
 			'{"⟨U+200D⟩k":["⟨U+200D⟩v"]}',
 		);
+	});
+});
+
+describe("运行抽屉里锁定的值：已知是 JSON 的值写成 JSON", () => {
+	const json: ParamDeclView = { name: "cfg", type: "json", required: false, secret: false };
+	const locked = (value: unknown) => lockedText({ name: "cfg", secret: false, value }, json);
+	/** 锁定的控件本身（只读的输入框）显示的文字。 */
+	const shown = (value: unknown) => {
+		const html = renderToStaticMarkup(
+			createElement(ParamField, {
+				param: json,
+				value: "",
+				refText: locked(value),
+				lockedBy: "预设",
+			}),
+		);
+		return /value="([^"]*)"/.exec(html.replaceAll("&quot;", "'"))?.[1];
+	};
+
+	it("字符串「false」和布尔值 false、字符串「[]」和空数组显示得不一样", () => {
+		expect(shown("false")).toBe("'false'");
+		expect(shown(false)).toBe("false");
+		expect(shown("[]")).toBe("'[]'");
+		expect(shown([])).toBe("[]");
+	});
+
+	it("字符串参数的值是它自己（不加引号）", () => {
+		const text: ParamDeclView = { name: "host", type: "string", required: false, secret: false };
+		expect(lockedText({ name: "host", secret: false, value: "false" }, text)).toBe("false");
 	});
 });

@@ -204,7 +204,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 					"nodeDefaultTitle(node, info)",
 				],
 			},
-			"editor/OutlinePanel.tsx": { wrapped: ["n.title"], truncate: 1 },
+			"editor/OutlinePanel.tsx": { wrapped: ["n.title", '"node.id", n.id'], truncate: 1 },
 			"editor/inspector/NodeOutputs.tsx": { wrapped: ["name", "description"] },
 			"editor/inspector/node-forms.tsx": {
 				wrapped: [
@@ -707,9 +707,12 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 					"[ ...nodeNameParts(node), fixed` `, untrusted(PROGRESS_LABEL), ]",
 				],
 			},
-			"run-drawer/TriggerForm.tsx": {
-				wrapped: ["rerunNotice", "presetParamParts(q)", "p.node_id"],
+			"run-drawer/TriggerForm.tsx": { wrapped: ["rerunNotice", "p.node_id"] },
+			"presets/preset-form.ts": {
+				wrapped: ["presetParamParts(q)", "jsonParts(q.value)", "presetParamParts(q)"],
 			},
+			"tokens/TokensPanel.tsx": { truncate: 1 },
+			"tokens/dialogs.tsx": { wrapped: ["token.name", '"token.name", token.name'] },
 			"run-records/RunCard.tsx": {
 				wrapped: [
 					"joinParts(failedSubflows.map(listChainLabel), fixed`、`)",
@@ -742,9 +745,7 @@ const BARE_ALLOWED = new Map<string, string>([
 		"routes/_shell/projects/$project/secrets.tsx: secret.updated_by",
 		"密钥的编辑人：#714 第 3 部分",
 	],
-	["tokens/TokensPanel.tsx: token.name", "令牌的名称是本人起的，只给本人看"],
-	["tokens/dialogs.tsx: issued.name", "令牌的名称是本人起的，只给本人看"],
-	["tokens/dialogs.tsx: token.name", "令牌的名称是本人起的，只给本人看"],
+	["tokens/dialogs.tsx: issued.name", "签发回执：本次操作本人刚起的名称"],
 	["components/account/AccountMenu.tsx: user.display_name", "当前登录的本人的显示名称"],
 	["components/via-tag.tsx: session.title", "助手页的会话标题：#699 的范围"],
 	["sessions/SessionList.tsx: session.title", "助手页的会话标题：#699 的范围"],

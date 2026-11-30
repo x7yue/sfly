@@ -35,6 +35,7 @@ export const MEMBER_FIELD = {
 	"feishu_bot.name": "line",
 	"secret.name": "line",
 	"account.name": "line",
+	"token.name": "line",
 } as const satisfies Record<string, UntrustedMode>;
 
 export type MemberField = keyof typeof MEMBER_FIELD;

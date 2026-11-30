@@ -8,7 +8,14 @@ import {
 } from "@sfly/schema";
 import { member } from "#/lib/member-fields";
 import { copyTable, own, setOwn, table, withOwn } from "#/lib/own";
-import { fixed, type TextPart, untrusted, valueParts } from "#/lib/untrusted-text";
+import {
+	fixed,
+	jsonParts,
+	type TextPart,
+	untrusted,
+	untrustedPartsPlain,
+	valueParts,
+} from "#/lib/untrusted-text";
 import {
 	defaultFieldValue,
 	type FieldValue,
@@ -208,4 +215,21 @@ export function paramIssues(
 			setOwn(result, name, [untrusted(issue.message)]);
 	}
 	return result;
+}
+
+/**
+ * 运行抽屉里预设锁定的值的只读文字（只能放纯文字的输入框）；没有时（数字、开关）控件照常显示自己的值（没有可以藏东西的地方）。
+ * 引用写「密钥 名字」；`json` 参数的值写成 JSON（`jsonParts`：字符串带引号，字符串 `"false"` 和布尔值 `false`、字符串 `"[]"` 和空数组分得开），
+ * 字符串参数的值是它自己（`valueParts`）；看不见的字符都在各自的边界上写出来。secret 参数的打码值照原样。可编辑的值和触发的数据不经这里。
+ */
+export function lockedText(
+	q: PresetView["params"][number] | undefined,
+	p: ParamDeclView,
+): string | undefined {
+	if (!q) return undefined;
+	if ("secret_ref" in q) return untrustedPartsPlain(presetParamParts(q));
+	if (p.type === "json" && !q.secret) return untrustedPartsPlain(jsonParts(q.value));
+	return p.type === "string" || p.type === "json"
+		? untrustedPartsPlain(presetParamParts(q))
+		: undefined;
 }
