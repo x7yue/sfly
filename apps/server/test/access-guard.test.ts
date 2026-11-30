@@ -687,14 +687,27 @@ describe("契约路由的访问检查", () => {
 				expect(outcome(await run(route("POST /orchestrations/:id/runs"), stranger))).toBe(404);
 			});
 
-			it("发布和管理：缺少范围，403，说明缺哪个；令牌行里写了这两个范围也不认（会话令牌的上限是读、运行、编辑、会话构建）", async () => {
+			it("发布和管理：缺少范围，403，说明缺哪个；令牌行里写了这两个范围也不认（会话令牌的上限是读、运行、编辑、会话构建）；发起人有「发布」时上传正式版本可以批准", async () => {
 				// 发起人是项目管理员（有「发布」「管理」），令牌行里还写了这两个范围：仍然拿不到。
 				const generous = session(USERS.boss, { scopes: [...SCOPES] });
+				// 发布：会话令牌拿不到「发布」；发起人本人有「发布」，上传正式版本可以批准（#496，403 带着 approvable，
+				// 契约路由据此存成待批准的操作），不直接发布。
 				expect(await run(route("POST /projects/:project/packages"), generous)).toMatchObject({
+					ok: false,
+					status: 403,
+					approvable: { kind: "publish" },
+				});
+				// 发起人自己也没有「发布」（只读）：照旧 403、缺「发布」，不能批准。
+				const readerVerdict = await run(
+					route("POST /projects/:project/packages"),
+					session(USERS.reader, { scopes: [...SCOPES] }),
+				);
+				expect(readerVerdict).toMatchObject({
 					ok: false,
 					status: 403,
 					message: expect.stringContaining("缺少「发布」范围"),
 				});
+				expect(readerVerdict).not.toHaveProperty("approvable");
 				expect(await run(route("POST /projects/:project/feishu-bots"), generous)).toMatchObject({
 					ok: false,
 					status: 403,

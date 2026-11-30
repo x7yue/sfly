@@ -62,8 +62,10 @@ def _build(args: argparse.Namespace) -> int:
 
 def _publish(args: argparse.Namespace) -> int:
     from sfly.cli.build import BuildError, build
-    from sfly.cli.client import Client
+    from sfly.cli.client import Client, PendingApproval
+    from sfly.cli.errors import EXIT_PENDING_APPROVAL
     from sfly.cli.publish import PublishError, publish
+    from sfly.cli.session import pending_lines
 
     path = Path(args.path).resolve()
     if args.session_build:
@@ -74,6 +76,12 @@ def _publish(args: argparse.Namespace) -> int:
     except BuildError as error:
         print(f"构建失败：{error}", file=sys.stderr)
         return 1
+    except PendingApproval as pending:
+        # 会话令牌发布正式版本（#496）：控制面回 202，归档存在控制面，
+        # 等有「发布」范围的人批准，没有发布。
+        # 和走 `command()` 的命令一样输出「等人批准」、操作 ID 和查结果的命令，退出码 7。
+        print(printable("\n".join(pending_lines(pending))))
+        return EXIT_PENDING_APPROVAL
     except (PublishError, OSError) as error:
         # 控制面的错误信息是服务端的文字，打到终端之前过一遍（#670）。
         print(printable(f"发布失败：{error}"), file=sys.stderr)
@@ -265,7 +273,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_build.add_argument("--out", help="输出目录（默认 <节点包目录>/dist）")
     p_build.set_defaults(func=_build)
 
-    p_publish = sub.add_parser("publish", help="把节点包发布到控制面")
+    p_publish = sub.add_parser(
+        "publish",
+        help="把节点包发布到控制面",
+        description="把节点包发布到控制面。用会话令牌发布正式版本时不直接发布："
+        "发起人有「发布」范围的话存成待批准的操作（HTTP 202），退出码 7，"
+        "输出操作 ID 和查结果的命令（sfly operation wait），有「发布」范围的人批准后才发布。",
+    )
     p_publish.add_argument(
         "path",
         nargs="?",
