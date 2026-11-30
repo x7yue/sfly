@@ -207,7 +207,13 @@ describe("sfly 只读命令 → 控制面", () => {
 		clock.advance(1000);
 		ids.r2 = await trigger(ids.smoke, undefined, "小红");
 		const smoke = await a.nextAssign();
-		clock.advance(65_000);
+		// 跑 65 秒：Agent 像真的一样每 10 秒心跳一次续约（租约 30 秒）。原来一次把时钟拨过 65 秒再报成功（#832）：租约的扫描
+		// 每 250 毫秒（真实时间）跑一次，CI 负载高时成功的结果还没处理完，扫描先看到租约过期，任务以 agent_lost 失败，R2 成了失败。
+		for (let elapsed = 0; elapsed < 60_000; elapsed += 10_000) {
+			clock.advance(10_000);
+			await a.heartbeat();
+		}
+		clock.advance(5_000);
 		await a.succeed(smoke, { text: "ok" });
 
 		// R3：回归场景，运行中（z 和 s 都在 Agent 上）。

@@ -102,8 +102,12 @@ describe("事件流长时间没有新事件", () => {
 	describe("代理的空闲超时比心跳间隔短", () => {
 		beforeEach(() => start(2_000));
 
+		// 代理的「空闲就切」由用例在流空闲时调 `cut()` 做，不靠 100 毫秒的空闲计时器（#832）：计时器从响应头算起，控制面把日志送到
+		// 流上要经 gRPC、落库、发布，CI 负载高时超过 100 毫秒，第一条连接在 1、2 到达之前就被切了，客户端按 `retry` 等几秒才重连，
+		// 等 1、2 的断言先超时（`expected [] to deeply equal [1, 2]`）；重连之后的补发同样可能在送到之前被切，连接数和
+		// `Last-Event-ID` 的序列就不是写死的那几个了。客户端看到的是同一件事：流上一段时间没有字节（心跳 2 秒才一次），连接被代理切断。
 		it("每次空闲都被切：客户端自己重连，带最后一条消息的 id，空闲期间写的日志补发，不丢不重复", async () => {
-			const { proxy, client: viaProxy } = await proxied({ idleTimeoutMs: 100 });
+			const { proxy, client: viaProxy } = await proxied();
 			const { seqs, state } = watchLogs(viaProxy);
 			await eventually(() => expect(state.opens).toBe(1));
 			agent.logs(task, [
@@ -112,7 +116,8 @@ describe("事件流长时间没有新事件", () => {
 			]);
 			await eventually(() => expect(seqs).toEqual([1, 2]));
 
-			// 空闲：代理在 100 毫秒后切断连接（心跳 2 秒才一次）；断线期间写两行。
+			// 空闲：流上没有新的字节（心跳 2 秒才一次），代理切断连接；断线期间写两行。
+			proxy.cut();
 			await eventually(() => expect(proxy.inFlight).toBe(0));
 			agent.logs(task, [
 				[3, "三"],
@@ -122,6 +127,7 @@ describe("事件流长时间没有新事件", () => {
 			await eventually(() => expect(seqs).toEqual([1, 2, 3, 4]));
 
 			// 又空闲、又被切、又重连：之后写的照常到。
+			proxy.cut();
 			await eventually(() => expect(proxy.inFlight).toBe(0));
 			agent.logs(task, [[5, "五"]]);
 			await eventually(() => expect(state.opens).toBe(3), RECONNECT_TIMEOUT_MS);

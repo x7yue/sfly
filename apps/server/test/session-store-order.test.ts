@@ -33,9 +33,29 @@ function gate() {
 	return { opened, open };
 }
 
-const settle = async (turns = 10) => {
-	for (let i = 0; i < turns; i++) await new Promise((resolve) => setImmediate(resolve));
-};
+/**
+ * 订阅一个会话的实时事件的输出端：`out` 收补发和实时的持久事件（和增量），`snapshots` 收补发读完、切到实时那一刻控制面发的
+ * `snapshot`（#545，只给这一条连接；它的位置和内容见 session-snapshot.test.ts）。`live` 在收到它的时候兑现：之后提交的事件
+ * 一定经实时到达，补发不会再读到它们（#832：原来固定让出十轮事件循环，CI 负载高时补发读库还没回来，后面写的事件被补发读到了）。
+ */
+function liveSink() {
+	const out: SessionEvent[] = [];
+	const snapshots: SessionEvent[] = [];
+	let isLive = () => {};
+	const live = new Promise<void>((resolve) => {
+		isLive = resolve;
+	});
+	const sink = {
+		emit: (event: SessionEvent) => {
+			if (event.type === "snapshot") {
+				snapshots.push(event);
+				isLive();
+			} else out.push(event);
+		},
+		drained: () => Promise.resolve(),
+	};
+	return { out, snapshots, live, sink };
+}
 
 describe("会话事件的落库和发布顺序", () => {
 	let testDb: TestDatabase;
@@ -99,20 +119,11 @@ describe("会话事件的落库和发布顺序", () => {
 	 * session-snapshot.test.ts。
 	 */
 	const collect = (sessionId: string, after = 0) => {
-		const out: SessionEvent[] = [];
-		const snapshots: SessionEvent[] = [];
-		const stop = store.follow(
-			sessionId,
-			after,
-			{
-				emit: (event) => (event.type === "snapshot" ? snapshots : out).push(event),
-				drained: () => Promise.resolve(),
-			},
-			(error) => {
-				throw error;
-			},
-		);
-		return { out, snapshots, stop };
+		const { out, snapshots, live, sink } = liveSink();
+		const stop = store.follow(sessionId, after, sink, (error) => {
+			throw error;
+		});
+		return { out, snapshots, live, stop };
 	};
 	/** 事件的序号（不持久的写类型）；快照（#545）不算：它的位置和内容见 session-snapshot.test.ts。 */
 	const shape = (out: SessionEvent[]) =>
@@ -121,17 +132,22 @@ describe("会话事件的落库和发布顺序", () => {
 	it("并发写同一个会话：发布的顺序等于序号的顺序；前一条还没发布完，后一条不开始落库", async () => {
 		const { id } = await newSession();
 		const first = gate();
+		const committed = gate();
 		let held = 0;
 		hold = async (_id, event) => {
-			if (event.seq === 1 && held++ === 0) await first.opened;
+			if (event.seq === 1 && held++ === 0) {
+				committed.open();
+				await first.opened;
+			}
 		};
 		try {
-			const { out, stop } = collect(id);
-			await settle();
-			// A 先提交（seq 1）、停在发布之前；B 同时开始。
+			const { out, live, stop } = collect(id);
+			await live;
+			// A 先提交（seq 1）、停在发布之前（等它真的停到那里，#832：原来让出十轮事件循环就当它已经提交了）；B 这时开始。
 			const a = store.append(id, userBody(1));
-			await settle();
+			await committed.opened;
 			const b = store.append(id, userBody(2));
+			// 给「B 不排队」的错误实现留出落库的时间；对的实现里 B 一定排在 A 后面，等多久都不会落库，这一步不会误报。
 			await new Promise((resolve) => setTimeout(resolve, 100));
 			// B 在链上排着：A 没发布完，B 没有落库（不会抢在 A 前面发布）。
 			expect((await store.after(id, 0, 10)).map((e) => e.seq)).toEqual([1]);
@@ -147,8 +163,8 @@ describe("会话事件的落库和发布顺序", () => {
 
 	it("很多个并发写：实时阶段收到的序号严格递增（不会序号大的先到、序号小的被去重丢掉）", async () => {
 		const { id } = await newSession();
-		const { out, stop } = collect(id);
-		await settle();
+		const { out, live, stop } = collect(id);
+		await live;
 		await Promise.all(Array.from({ length: 40 }, (_, i) => store.append(id, userBody(i))));
 		await eventually(() => expect(shape(out)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1)));
 		stop();
@@ -258,8 +274,8 @@ describe("会话事件的落库和发布顺序", () => {
 
 		it("序号小的先提交、推送却晚到：序号大的先推送时，从库里把序号小的补上，按序号推，不重（订阅的一方看到 1、2）", async () => {
 			const { id } = await newSession();
-			const { out, stop } = collect(id);
-			await settle();
+			const { out, live, stop } = collect(id);
+			await live;
 			const first = await record(id, 1);
 			const second = await record(id, 2);
 			expect([first.seq, second.seq]).toEqual([1, 2]);
@@ -274,8 +290,8 @@ describe("会话事件的落库和发布顺序", () => {
 
 		it("助手事件抢在已经提交的平台记录的推送之前：先推平台记录（从库里补），再推助手事件，每条一次", async () => {
 			const { id } = await newSession("running", await newProject());
-			const { out, stop } = collect(id);
-			await settle();
+			const { out, live, stop } = collect(id);
+			await live;
 			const platform = await record(id, 1);
 			// 平台记录提交了、还没推送；助手事件（序号 2）落库、推送。
 			const appended = await store.append(id, userBody(1));
@@ -313,8 +329,8 @@ describe("会话事件的落库和发布顺序", () => {
 
 		it("推送中途失败：指针不前进，下一条事件推送时从库里补上没推出去的（订阅的一方看到的序号连续，按序号）", async () => {
 			const { id } = await newSession("running", await newProject());
-			const { out, stop } = collect(id);
-			await settle();
+			const { out, live, stop } = collect(id);
+			await live;
 			let failures = 0;
 			hold = async (_id, event) => {
 				if (event.type === "platform" && failures++ === 0) throw new Error("推送坏了");
@@ -322,7 +338,8 @@ describe("会话事件的落库和发布顺序", () => {
 			try {
 				const lost = await record(id, 1);
 				store.announce(id, lost);
-				await settle(50);
+				// 等这次推送真的走到了失败的那一步（原来让出 50 轮事件循环）；之后订阅的一方什么都没收到。
+				await eventually(() => expect(failures).toBe(1));
 				expect(shape(out)).toEqual([]);
 				await store.append(id, userBody(1));
 				await eventually(() => expect(shape(out)).toEqual([1, 2]));
@@ -334,8 +351,8 @@ describe("会话事件的落库和发布顺序", () => {
 
 		it("事务回滚：登记的序号不留下痕迹，同一个序号的下一条事件照常直接推送", async () => {
 			const { id } = await newSession("running", await newProject());
-			const { out, stop } = collect(id);
-			await settle();
+			const { out, live, stop } = collect(id);
+			await live;
 			await expect(
 				database.db.transaction(async (tx) => {
 					await store.recordPlatform(tx, id, {
@@ -355,8 +372,8 @@ describe("会话事件的落库和发布顺序", () => {
 
 		it("平台记录和助手事件并发写同一个会话，推送乱序到达：序号连续（行锁分配），订阅的一方按序号一条不少、一条不重", async () => {
 			const { id } = await newSession("running", await newProject());
-			const { out, stop } = collect(id);
-			await settle();
+			const { out, live, stop } = collect(id);
+			await live;
 			const platforms = await Promise.all(Array.from({ length: 10 }, (_, i) => record(id, i)));
 			const appended = await Promise.all(
 				Array.from({ length: 10 }, (_, i) => store.append(id, userBody(i))),
@@ -382,16 +399,11 @@ describe("会话事件的落库和发布顺序", () => {
 				cursorIdleMs: 0,
 			});
 			const { id } = await newSession("running", await newProject());
-			const out: SessionEvent[] = [];
-			const stop = sweeping.follow(
-				id,
-				0,
-				{ emit: (event) => out.push(event), drained: () => Promise.resolve() },
-				(error) => {
-					throw error;
-				},
-			);
-			await settle();
+			const { out, live, sink } = liveSink();
+			const stop = sweeping.follow(id, 0, sink, (error) => {
+				throw error;
+			});
+			await live;
 			const recordIn = (sessionId: string, n: number) =>
 				database.db.transaction((tx) =>
 					sweeping.recordPlatform(tx, sessionId, {
@@ -493,16 +505,13 @@ describe("会话事件的落库和发布顺序", () => {
 				createdBy: "alice",
 				createdByUserId: author,
 			});
-			const out: SessionEvent[] = [];
-			const stop = local.follow(
-				id,
-				0,
-				{ emit: (event) => out.push(event), drained: () => Promise.resolve() },
-				(error) => {
-					throw error;
-				},
-			);
-			await settle();
+			// 等补发读完、切到实时再写（#832：原来让出十轮事件循环，CI 负载高时补发读库还没回来，下面先提交的平台记录被补发读到，
+			// 订阅的一方提前收到了它）。
+			const { out, live, sink } = liveSink();
+			const stop = local.follow(id, 0, sink, (error) => {
+				throw error;
+			});
+			await live;
 			// 一条已经提交、推送还没轮到的平台记录：这次写的推送要先从库里补它。
 			await database.db.transaction((tx) =>
 				local.recordPlatform(tx, id, {
@@ -613,8 +622,8 @@ describe("会话事件的落库和发布顺序", () => {
 	it("同一轮的 turn_end 只记一条：后到的不记、不发布，返回已有的；不会把下一轮改回空闲", async () => {
 		const project = await newProject();
 		const { id } = await newSession("idle", project);
-		const { out, stop } = collect(id);
-		await settle();
+		const { out, live, stop } = collect(id);
+		await live;
 		const status = async () => (await store.find(id))?.status;
 		await store.beginTurn(id, project, userBody(1));
 		const first = await store.append(id, turnEnd(1, "stopped"));
@@ -914,8 +923,8 @@ describe("会话事件的落库和发布顺序", () => {
 		it("助手服务发来的事件：会话不存在、不在做、不是此刻在做的那一轮都丢掉，不落库、不发布、不改状态；对的那一轮才收", async () => {
 			const project = await newProject();
 			const { id } = await newSession("idle", project);
-			const { out, stop } = collect(id);
-			await settle();
+			const { out, live, stop } = collect(id);
+			await live;
 			const message = {
 				type: "assistant_message" as const,
 				text: "好",
