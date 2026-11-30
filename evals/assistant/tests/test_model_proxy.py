@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from aeval.model_proxy import Upstream, load_upstreams, make_server
-from serving import serve_in_background
+from serving import serve_in_background, stop_server
 
 
 @pytest.fixture
@@ -35,7 +35,7 @@ def upstream() -> Iterator[tuple[str, list[dict[str, Any]]]]:
     server = HTTPServer(("127.0.0.1", 0), Handler)
     serve_in_background(server)
     yield f"http://127.0.0.1:{server.server_port}/v1", seen
-    server.shutdown()
+    stop_server(server)
 
 
 @pytest.fixture
@@ -48,7 +48,7 @@ def proxy(upstream: tuple[str, list[dict[str, Any]]]) -> Iterator[str]:
     server = make_server(upstreams)
     serve_in_background(server)
     yield f"http://127.0.0.1:{server.server_address[1]}"
-    server.shutdown()
+    stop_server(server)
 
 
 def post(url: str, headers: dict[str, str]) -> bytes:
@@ -151,7 +151,7 @@ def test_unreachable_upstream_leaks_no_credential(capfd: pytest.CaptureFixture[s
             post(f"http://127.0.0.1:{server.server_address[1]}/down/chat/completions", {})
         body = error.value.read().decode()
     finally:
-        server.shutdown()
+        stop_server(server)
     assert error.value.code == 502
     captured = capfd.readouterr()
     for text in (body, captured.out, captured.err):

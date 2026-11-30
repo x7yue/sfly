@@ -32,7 +32,7 @@ from pathlib import Path
 
 import pytest
 from polling import wait_for
-from serving import serve_in_background
+from serving import serve_in_background, stop_server
 
 ENTRYPOINT = Path(__file__).resolve().parents[2] / "deploy" / "workbench" / "entrypoint.sh"
 TOKEN = "sfly_agt_" + "a1b2c3d4e5f6" * 4
@@ -265,10 +265,9 @@ def test_a_proxy_in_the_environment_cannot_answer_for_the_firewall(harness: Harn
         stdout, stderr = process.communicate(timeout=30)
     finally:
         process.kill()
-        proxy.shutdown()
+        stop_server(proxy)
         if ready is not None:
-            ready.shutdown()
-            ready.server_close()
+            stop_server(ready)
     assert process.returncode == 0, stderr
     assert proxied == [], "就绪请求走了代理"
     assert answered and harness.lines("agent.runs") == ["agent"]

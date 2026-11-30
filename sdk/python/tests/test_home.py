@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
-from serving import serve_in_background
+from serving import serve_in_background, stop_server
 
 from sfly.cli import main
 
@@ -43,8 +43,7 @@ class FakeControlPlane:
         serve_in_background(self.server)
 
     def close(self) -> None:
-        self.server.shutdown()
-        self.server.server_close()
+        stop_server(self.server)
 
 
 @pytest.fixture

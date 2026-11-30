@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from serving import serve_in_background
+from serving import serve_in_background, stop_server
 
 from sfly.cli import credentials, main
 from sfly.cli.client import Client, scrub_userinfo, without_userinfo
@@ -90,8 +90,7 @@ class Counting:
         self.port = self.httpd.server_address[1]
 
     def close(self) -> None:
-        self.httpd.shutdown()
-        self.httpd.server_close()
+        stop_server(self.httpd)
 
 
 @pytest.fixture

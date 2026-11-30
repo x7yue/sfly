@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from serving import serve_in_background
+from serving import serve_in_background, stop_server
 
 from sfly.cli import main
 from sfly.cli.agent import EXIT_NAME_TAKEN, EXIT_NOT_LOGGED_IN, default_host
@@ -124,8 +124,7 @@ class FakeControlPlane:
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
 
     def close(self) -> None:
-        self.httpd.shutdown()
-        self.httpd.server_close()
+        stop_server(self.httpd)
 
 
 def _credential(

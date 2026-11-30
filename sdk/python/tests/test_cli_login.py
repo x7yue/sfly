@@ -22,7 +22,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
-from serving import serve_in_background
+from serving import serve_in_background, stop_server
 
 import sfly.cli.client as client_module
 from sfly.cli import credentials, main
@@ -204,8 +204,7 @@ class FakeServer:
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
 
     def close(self) -> None:
-        self.httpd.shutdown()
-        self.httpd.server_close()
+        stop_server(self.httpd)
 
     def headers_of(self, method: str, path: str) -> dict[str, str]:
         found = [r for r in self.requests if r["method"] == method and r["path"].startswith(path)]
@@ -888,30 +887,52 @@ class TestTokenNeverLeavesTheControlPlane:
 
 
 class TestPlainHttpNote:
-    def test_a_token_over_non_local_http_is_noted_once(self, unreachable: list[str]) -> None:
-        err = io.StringIO()
-        client = Client("http://cp.example.test:1", token=TOKEN, stderr=err)
+    AGENTS = "/projects/default/agents"  # `sfly agent list` 发的请求
+
+    def test_a_token_over_non_local_http_is_noted_once(
+        self,
+        home: Path,
+        unreachable: list[str],
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # 命令行：带着令牌往不是本机的 http:// 地址发请求，提示一次；连不上，退出码 2。
+        monkeypatch.setenv("SFLY_API_TOKEN", TOKEN)
+        server = "http://cp.example.test:1"
+        code, out, err = run(capsys, monkeypatch, "agent", "list", "--server", server)
+        assert code == 2 and unreachable == [f"{server}{self.AGENTS}"]
+        assert err.count("明文") == 1 and "https" in err
+        assert TOKEN not in out + err
+        # 同一个客户端接着再发：不再重复提示。
+        stderr = io.StringIO()
+        client = Client(server, token=TOKEN, stderr=stderr)
         for _ in range(2):
             with pytest.raises(CliError):
-                client.get("/projects/default/runs")
-        assert unreachable == ["http://cp.example.test:1/projects/default/runs"] * 2
-        text = err.getvalue()
-        assert text.count("明文") == 1 and "https" in text
-        assert TOKEN not in text
+                client.get(self.AGENTS)
+        assert unreachable[1:] == [f"{server}{self.AGENTS}"] * 2
+        assert stderr.getvalue().count("明文") == 1
 
-    def test_no_note_for_localhost_https_or_without_a_token(self, unreachable: list[str]) -> None:
+    def test_no_note_for_localhost_https_or_without_a_token(
+        self,
+        home: Path,
+        unreachable: list[str],
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         for server, token in (
             ("http://127.0.0.1:1", TOKEN),
             ("http://localhost:1", TOKEN),
             ("https://cp.example.test:1", TOKEN),
             ("http://cp.example.test:1", None),
         ):
-            err = io.StringIO()
-            client = Client(server, token=token, stderr=err)
-            with pytest.raises(CliError):
-                client.get("/projects/default/runs")
-            assert unreachable[-1] == f"{server}/projects/default/runs"  # 请求发出去了
-            assert "明文" not in err.getvalue(), (server, token)
+            if token is None:
+                monkeypatch.delenv("SFLY_API_TOKEN", raising=False)
+            else:
+                monkeypatch.setenv("SFLY_API_TOKEN", token)
+            code, _, err = run(capsys, monkeypatch, "agent", "list", "--server", server)
+            # 请求发出去了（连不上，退出码 2），没有提示。
+            assert code == 2 and unreachable[-1] == f"{server}{self.AGENTS}", (server, token)
+            assert "明文" not in err, (server, token)
 
 
 class TestPlainHttpPasswordNote:
@@ -968,6 +989,7 @@ class TestPlainHttpPasswordNote:
     def test_interactive_login_shows_the_note_before_asking_for_the_password(
         self,
         home: Path,
+        unreachable: list[str],
         capsys: pytest.CaptureFixture[str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -992,6 +1014,7 @@ class TestPlainHttpPasswordNote:
             "alice",
         )
         assert code == 2  # 连不上
+        assert unreachable == ["http://cp.example.test:1/account/tokens"]  # 问完密码才发
         assert len(asked) == 1 and asked[0].count("明文") == 1 and "密码" in asked[0]
         assert "明文" not in err  # 问完密码之后发请求，不再重复提示
 

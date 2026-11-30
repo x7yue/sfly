@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from serving import serve_in_background
+from serving import serve_in_background, stop_server
 
 from sfly.testing import run_node
 
@@ -181,8 +181,7 @@ class ArtifactServer:
 
     def close(self) -> None:
         self._release.set()
-        self._httpd.shutdown()
-        self._httpd.server_close()
+        stop_server(self._httpd)
 
 
 @pytest.fixture

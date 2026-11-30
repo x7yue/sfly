@@ -26,7 +26,7 @@ from importlib import metadata
 from pathlib import Path
 
 from packaging.requirements import Requirement
-from serving import serve_in_background
+from serving import serve_in_background, stop_server
 
 SDK = Path(__file__).resolve().parents[1]
 #: 标准节点包 sfly-std 的源码目录（uv 工作区成员）。
@@ -95,8 +95,7 @@ class StaticServer:
             self.add(f"{prefix}/{project}/", "text/html", page)
 
     def close(self) -> None:
-        self.server.shutdown()
-        self.server.server_close()
+        stop_server(self.server)
 
 
 @dataclass

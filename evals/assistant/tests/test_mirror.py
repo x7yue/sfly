@@ -13,7 +13,7 @@ from typing import Any
 
 import mirror
 import pytest
-from serving import serve_in_background
+from serving import serve_in_background, stop_server
 
 LATEST = "/github-release/astral-sh/uv/LatestRelease/uv-installer.sh"
 
@@ -65,7 +65,7 @@ def upstream(monkeypatch: pytest.MonkeyPatch) -> Iterator[Upstream]:
     monkeypatch.setitem(mirror.UPSTREAMS, "github-release", f"{fake.url}/ustc")
     monkeypatch.setattr(mirror, "UV_GITHUB", f"{fake.url}/github/{mirror.UV_VERSION}/")
     yield fake
-    fake.server.shutdown()
+    stop_server(fake.server)
 
 
 def get(url: str) -> tuple[int, bytes]:
@@ -85,7 +85,7 @@ def test_latest_release_is_fetched_from_the_pinned_version(
     try:
         assert get(base + LATEST) == (200, b"installer")
     finally:
-        server.shutdown()
+        stop_server(server)
     # 没有去取会变的 LatestRelease。
     assert upstream.requests == [pinned]
 
@@ -94,7 +94,7 @@ def test_latest_release_is_fetched_from_the_pinned_version(
     try:
         assert get(base + LATEST) == (200, b"installer")
     finally:
-        server.shutdown()
+        stop_server(server)
 
 
 def test_pinned_version_gone_from_the_mirror_falls_back_to_github(
@@ -105,7 +105,7 @@ def test_pinned_version_gone_from_the_mirror_falls_back_to_github(
     try:
         assert get(base + LATEST) == (200, b"from github")
     finally:
-        server.shutdown()
+        stop_server(server)
     assert upstream.requests == [
         f"/ustc/astral-sh/uv/{mirror.UV_VERSION}/uv-installer.sh",
         f"/github/{mirror.UV_VERSION}/uv-installer.sh",
@@ -121,7 +121,7 @@ def test_mirror_error_on_the_pinned_version_also_falls_back_to_github(
     try:
         assert get(base + LATEST) == (200, b"from github")
     finally:
-        server.shutdown()
+        stop_server(server)
 
 
 @pytest.mark.parametrize("broken", ["empty", "truncated"])
@@ -138,7 +138,7 @@ def test_a_200_with_an_empty_or_cut_off_body_falls_back_and_is_not_cached(
     try:
         assert get(base + LATEST) == (200, b"from github")
     finally:
-        server.shutdown()
+        stop_server(server)
     # 坏的那份没有留在缓存目录里（临时文件也删了）：缓存里只有 GitHub 的那份。
     files = [p for p in (tmp_path / "objects").rglob("*") if p.is_file()]
     assert sorted(p.suffix for p in files) == ["", ".meta"]
@@ -185,7 +185,7 @@ def test_a_bad_content_length_fails_that_source_and_falls_back(
     try:
         assert get(base + LATEST) == (200, b"from github")
     finally:
-        server.shutdown()
+        stop_server(server)
     assert upstream.requests == [pinned, github]
     assert sorted(p.suffix for p in cached_files(tmp_path)) == ["", ".meta"]
     assert (
@@ -205,7 +205,7 @@ def test_bad_content_length_on_every_source_is_502_and_not_cached(
     try:
         assert get(base + LATEST)[0] == 502
     finally:
-        server.shutdown()
+        stop_server(server)
     assert upstream.requests == [pinned, github]
     assert cached_files(tmp_path) == []
 
@@ -225,7 +225,7 @@ def test_upstream_errors_are_502_not_404_and_are_not_cached(
         # 上游真的没有（404）：照旧 404。
         assert get(base + "/github-release/astral-sh/nothing")[0] == 404
     finally:
-        server.shutdown()
+        stop_server(server)
     assert list((tmp_path / "objects").rglob("*.meta")) == []
 
 
@@ -238,7 +238,7 @@ def pypi(monkeypatch: pytest.MonkeyPatch) -> Iterator[Upstream]:
     monkeypatch.setattr(mirror, "PYPI_OFFICIAL", f"{fake.url}/official")
     monkeypatch.setattr(mirror, "PYPI_FILES", f"{fake.url}/files")
     yield fake
-    fake.server.shutdown()
+    stop_server(fake.server)
 
 
 def test_pypi_index_refused_by_the_mirror_comes_from_pypi_org_and_is_cached(
@@ -260,7 +260,7 @@ def test_pypi_index_refused_by_the_mirror_comes_from_pypi_org_and_is_cached(
         assert get(base + "/pypi/simple/demo/") == (200, page)
         assert get(base + "/pypi" + wheel) == (200, b"wheel bytes")
     finally:
-        server.shutdown()
+        stop_server(server)
     assert pypi.requests == [
         "/ustc/simple/demo/",
         "/official/simple/demo/",
@@ -274,7 +274,7 @@ def test_pypi_index_refused_by_the_mirror_comes_from_pypi_org_and_is_cached(
         assert get(base + "/pypi/simple/demo/") == (200, page)
         assert get(base + "/pypi" + wheel) == (200, b"wheel bytes")
     finally:
-        server.shutdown()
+        stop_server(server)
     assert len(pypi.requests) == 4
 
 
@@ -289,7 +289,7 @@ def test_pypi_index_from_the_mirror_is_kept_as_is_and_pypi_org_is_not_asked(
             b'<a href="../../packages/x/demo.whl">demo.whl</a>',
         )
     finally:
-        server.shutdown()
+        stop_server(server)
     assert pypi.requests == ["/ustc/simple/demo/"]
 
 
@@ -301,9 +301,9 @@ def test_pypi_org_page_cut_off_is_502_and_not_cached(pypi: Upstream, tmp_path: P
     try:
         assert get(base + "/pypi/simple/demo/")[0] == 502
     finally:
-        server.shutdown()
+        stop_server(server)
     base, server = start_mirror(tmp_path, record=False)
     try:
         assert get(base + "/pypi/simple/demo/")[0] == 404
     finally:
-        server.shutdown()
+        stop_server(server)

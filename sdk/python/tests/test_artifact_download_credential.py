@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 import pytest
-from serving import serve_in_background
+from serving import serve_in_background, stop_server
 
 from sfly import ArtifactDownloadError, Context
 from sfly.context import Artifacts
@@ -58,8 +58,7 @@ class _Server:
         serve_in_background(self._server)
 
     def close(self) -> None:
-        self._server.shutdown()
-        self._server.server_close()
+        stop_server(self._server)
 
     def authorizations(self, path: str | None = None) -> list[str | None]:
         return [auth for p, auth in self.requests if path is None or p == path]

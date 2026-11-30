@@ -22,7 +22,7 @@ import pytest
 from aeval.platform import ENVIRONMENT, PLATFORM, UNCLASSIFIED, classify_platform
 from platform_driver import ADMIN_PASSWORD_ENV, HEARTBEAT_EVENT, Client, run, sse_events
 from polling import wait_for
-from serving import serve_in_background
+from serving import serve_in_background, stop_server
 
 DRIVER = Path(platform_driver.__file__)
 LOGIN_NAME = "aeval_admin"
@@ -338,7 +338,7 @@ class FakeControlPlane:
 
     def close(self) -> None:
         self.closing.set()
-        self.server.shutdown()
+        stop_server(self.server)
 
 
 @pytest.fixture(autouse=True)
