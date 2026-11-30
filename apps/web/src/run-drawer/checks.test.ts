@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { type Preflight, preflightChecks } from "./checks";
+import { partsText, untrustedPartsPlain, untrustedPlain } from "#/lib/untrusted-text";
+import { type CheckRow, type Preflight, preflightChecks as realChecks } from "./checks";
+
+/** 标题和说明是分段的（#714）：这里的用例核对措辞，拼成原文比较。 */
+const plainRow = ({ title, detail, ...rest }: CheckRow) => ({
+	...rest,
+	title: partsText(title),
+	...(detail === undefined ? {} : { detail: partsText(detail) }),
+});
+const preflightChecks = (...args: Parameters<typeof realChecks>) => {
+	const result = realChecks(...args);
+	return { ...result, rows: result.rows.map(plainRow) };
+};
 
 const passed: Preflight = {
 	version: 3,
@@ -328,6 +340,41 @@ describe("触发前检查清单", () => {
 				["secret-size", "warn", "照默认值触发会被拒绝：secret 参数的默认值太多或太长"],
 			]);
 			expect(checks.rows.at(-1)?.problems).toEqual([defaults]);
+		});
+
+		it("预设的名称在自己的边界上处理：开头的零宽连接符跟在固定的「后面也写出来；先拼成整句再处理会漏掉", () => {
+			const ZWJ = String.fromCodePoint(0x200d);
+			const p = {
+				...withWarnings([defaults, forPreset("p1")]),
+				presets: [preset("p1", `${ZWJ}大的`)],
+			};
+			const [row] = realChecks(p, {}, { presetId: "p1" }).rows.filter(
+				(r) => r.key === "secret-size",
+			);
+			expect(row && untrustedPartsPlain(row.title)).toBe(
+				"用运行预设「⟨U+200D⟩大的」触发会被拒绝：secret 参数的值太多或太长",
+			);
+			// 整句处理时，「 后面的零宽连接符是合法的连接符，不写出来。
+			expect(row && untrustedPlain(partsText(row.title))).toContain(`「${ZWJ}大的」`);
+		});
+
+		it("Agent 的名称、锁定的包名各自是一段：开头的零宽连接符跟在「、」「 · 」后面也写出来", () => {
+			const ZWJ = String.fromCodePoint(0x200d);
+			const offline = {
+				...passed,
+				agents: [
+					{ name: "a", status: "offline", preparing_since: null },
+					{ name: `${ZWJ}b`, status: "offline", preparing_since: null },
+				],
+				packages: { "demo-checks": "1.0.0", [`${ZWJ}pkg`]: "2.0.0" },
+			} as unknown as Preflight;
+			const rows = realChecks(offline).rows;
+			const agents = rows.find((r) => r.key === "agents");
+			expect(agents && untrustedPartsPlain(agents.title)).toBe("a、⟨U+200D⟩b 当前不在线");
+			const packages = rows.find((r) => r.key === "packages");
+			expect(packages?.detail && untrustedPartsPlain(packages.detail)).toContain(
+				"⟨U+200D⟩pkg 2.0.0",
+			);
 		});
 
 		it("选了超限的预设：显示这个预设的那一条（带预设的名称），默认值的和别的预设的都不显示", () => {

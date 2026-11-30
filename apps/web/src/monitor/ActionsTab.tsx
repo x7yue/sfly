@@ -9,8 +9,9 @@ import { type ActionTableGroup, actionTable, groupNotes } from "#/actions/action
 import { useTaskActions } from "#/actions/use-task-actions";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { EmptyState, ErrorState, TableSkeleton } from "#/components/feedback/states";
-import { runNodeName } from "#/components/node-name";
 import { ACTION, ACTION_PAGE, MESSAGE, TERM } from "#/lib/copy";
+import { nodeNameParts } from "#/lib/run-names";
+import { fixed, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { attemptClockNote } from "./attempt-clock";
 import { Hint } from "./Hint";
@@ -112,7 +113,10 @@ export function ActionsTab({
 		return (
 			<EmptyState
 				icon={<ListTreeIcon />}
-				title={`${runNodeName(node)} ${attempt.status === "running" ? "还没有" : "没有"}记录${TERM.action}`}
+				title={untrustedPartsPlain([
+					...nodeNameParts(node),
+					attempt.status === "running" ? fixed` 还没有记录动作` : fixed` 没有记录动作`,
+				])}
 				description="标准节点目前不记录动作；节点的代码用 ctx.action 记录动作、ctx.mark 记录标记。"
 				className="py-6"
 			/>
@@ -164,7 +168,10 @@ export function ActionsTab({
 						key={`${shownFilter.name ?? ""}\n${shownFilter.failed === true}`}
 						groups={shown.current.groups}
 						notes={shown.current.notes}
-						caption={`${runNodeName(node)} 的动作，按开始时间从新到旧`}
+						caption={untrustedPartsPlain([
+							...nodeNameParts(node),
+							fixed` 的动作，按开始时间从新到旧`,
+						])}
 						day={day}
 						timeKind={timeKind}
 						clockNote={clockNote}

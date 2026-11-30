@@ -1,8 +1,9 @@
 import type { WorkbenchExposure } from "@sfly/schema";
 import { StatusPill } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts } from "#/components/untrusted-text";
 import { SESSION } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
+import { fixed, untrusted } from "#/lib/untrusted-text";
 
 /**
  * 工作台够得着项目外 Agent 的能力端口时的告警（#498）：哪几台、什么地址（出网名单容器探测到的，经不可信文字组件），该找谁做什么，
@@ -27,7 +28,9 @@ export function ExposureLine({ exposure }: { exposure: WorkbenchExposure | null 
 								data-testid="exposed-agent"
 								className="text-fg-1"
 							>
-								<UntrustedText text={SESSION.exposure.agent(item.agent, item.address)} />
+								<UntrustedParts
+									parts={[untrusted(item.agent), fixed`（`, untrusted(item.address), fixed`）`]}
+								/>
 							</li>
 						))}
 					</ul>

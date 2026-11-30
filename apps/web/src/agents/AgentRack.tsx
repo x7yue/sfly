@@ -20,9 +20,12 @@ import { NodeName } from "#/components/node-name";
 import { Panel } from "#/components/page";
 import { IdleSlots, idleSlotCount, taskChainLabel } from "#/components/slot-cell";
 import { nodeStatusView, StatusDot, StatusPill } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { attemptLabel, queuedLabel, slotUsageLabel, TERM } from "#/lib/copy";
 import { formatClockOffset, formatDateTime, formatFullDateTime, shortId } from "#/lib/format";
+import { member } from "#/lib/member-fields";
+import { packageVersionParts } from "#/lib/run-names";
+import { fixed, partsText, type TextPart, untrusted } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
 import { Truncate } from "@/components/ui/truncate";
 
@@ -51,9 +54,10 @@ export function AgentRack({
 	// 接不了新任务的 Agent 槽位不算空闲：不画空闲矮条、不写占用数；没有任务还占着槽位时槽位一栏整个不画。
 	const showSlots = accepts || used > 0;
 	const hasBody = showSlots || queued > 0;
+	// 已安装、开发版本的节点包：包名和版本各自是一段（`packageVersionParts`）。
 	const packages = [
-		...agent.installed_packages.map((p) => `${p.name}@${p.version}`),
-		...agent.dev_packages.map((p) => `${p.name}@dev`),
+		...agent.installed_packages.map((p) => packageVersionParts(p.name, p.version)),
+		...agent.dev_packages.map((p) => [member("package.name", p.name), fixed`@dev`]),
 	];
 	return (
 		<Panel
@@ -115,11 +119,17 @@ export function AgentRack({
 			>
 				<dt className="text-fg-3">{TERM.nodePackage}</dt>
 				<dd className="m-0 text-fg-2">
-					<IdentifierList items={packages} />
+					<PartsList items={packages} />
 				</dd>
 				<dt className="text-fg-3">能力</dt>
 				<dd className="m-0 text-fg-2">
-					<IdentifierList items={agent.capabilities.map((c) => `${c.name} v${c.version}`)} />
+					<PartsList
+						items={agent.capabilities.map((c) => [
+							untrusted(c.name),
+							fixed` v`,
+							untrusted(String(c.version)),
+						])}
+					/>
 				</dd>
 			</dl>
 		</Panel>
@@ -162,7 +172,7 @@ function RackStatus({ agent }: { agent: AgentView }) {
 			)}
 			{!update && installing && agent.install?.package && (
 				<span className="font-mono text-2xs text-fg-3">
-					<UntrustedText text={`${agent.install.package}@${agent.install.version}`} />
+					<UntrustedParts parts={installParts(agent.install)} />
 				</span>
 			)}
 			{clockOffset && (
@@ -187,7 +197,7 @@ function RackStatus({ agent }: { agent: AgentView }) {
 					{/* 为别的项目的任务装的没有包名（#500）。 */}
 					{agent.install.package ? (
 						<>
-							安装 <UntrustedText text={`${agent.install.package}@${agent.install.version}`} /> 失败
+							安装 <UntrustedParts parts={installParts(agent.install)} /> 失败
 						</>
 					) : (
 						"安装节点包失败"
@@ -229,7 +239,9 @@ function RackFacts({
 			</span>
 			{online && agent.version_mismatch && <span>控制面 {controlPlaneVersion}</span>}
 			<span className="font-mono text-fg-2">
-				<UntrustedText text={`${agent.info.os || "?"}/${agent.info.arch || "?"}`} />
+				<UntrustedParts
+					parts={[untrusted(agent.info.os || "?"), fixed`/`, untrusted(agent.info.arch || "?")]}
+				/>
 			</span>
 			<span>
 				对外地址{" "}
@@ -267,7 +279,15 @@ function QueuedTasks({ tasks }: { tasks: QueuedTaskView[] }) {
 						<StatusDot kind={nodeStatusView("queued").kind} />
 						<NodeName node={task} className="text-sm" />
 						<span className="flex min-w-0 flex-1 items-baseline gap-1.5 text-fg-3">
-							<Truncate>{`${task.orchestration_name} · ${taskChainLabel(task)} · ${attemptLabel(task.attempt)}`}</Truncate>
+							<Truncate
+								parts={[
+									member("scenario.name", task.orchestration_name),
+									fixed` · `,
+									...taskChainLabel(task),
+									fixed` · `,
+									untrusted(attemptLabel(task.attempt)),
+								]}
+							/>
 							<span className="flex-none font-mono text-2xs">{shortId(task.run_id)}</span>
 						</span>
 						<span className="flex-none text-fg-2">{queueTiming(task, now)}</span>
@@ -278,14 +298,14 @@ function QueuedTasks({ tasks }: { tasks: QueuedTaskView[] }) {
 	);
 }
 
-/** 每项 `nowrap`：浏览器会在连字符处折行，`sfly-stub@0.1.0` 会被拆成两行。 */
-function IdentifierList({ items }: { items: readonly string[] }) {
+/** 每项 `nowrap`（浏览器会在连字符处折行，`sfly-stub@0.1.0` 会被拆成两行）；每项是分段的文字（包名@版本、能力 v版本）。 */
+function PartsList({ items }: { items: readonly TextPart[][] }) {
 	if (items.length === 0) return <span className="text-fg-3">无</span>;
 	return (
 		<span className="font-mono">
 			{items.map((item, i) => (
-				<span key={item} className="whitespace-nowrap">
-					<UntrustedText text={item} />
+				<span key={partsText(item)} className="whitespace-nowrap">
+					<UntrustedParts parts={item} />
 					{i < items.length - 1 && "、"}
 				</span>
 			))}
@@ -298,3 +318,7 @@ function endpointLabel({ address, port }: AgentView["endpoint"]): string {
 	if (port === null) return address;
 	return `${address.includes(":") ? `[${address}]` : address}:${port}`;
 }
+
+/** 正在装、装失败的节点包：「包名@版本」，包名、版本各自是一段（Agent 报的）。 */
+const installParts = (install: { package: string; version: string }): TextPart[] =>
+	packageVersionParts(install.package, install.version);

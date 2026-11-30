@@ -23,11 +23,11 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 				wrapped: [
 					"agent.name",
 					"update.detail",
-					"`${agent.install.package}@${agent.install.version}`",
+					"installParts(agent.install)",
 					"unavailable",
-					"`${agent.install.package}@${agent.install.version}`",
+					"installParts(agent.install)",
 					'agent.info.agent_version || "—"',
-					'`${agent.info.os || "?"}/${agent.info.arch || "?"}`',
+					'[untrusted(agent.info.os || "?"), fixed`/`, untrusted(agent.info.arch || "?")]',
 					'endpointLabel(agent.endpoint) || "—"',
 					"item",
 				],
@@ -56,15 +56,10 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 		area: "失败原因和出错位置（运行详情、概览、顶栏、控制台、画布）",
 		files: {
 			"monitor/FailureArea.tsx": {
-				wrapped: [
-					"first.message",
-					"first.location",
-					"fullText",
-					"`${FAILURE_AREA.title.running}：${failureSummary(first)}`",
-				],
+				wrapped: ["first.message", "first.location", "fullText"],
 			},
-			"monitor/MonitorTopBar.tsx": { wrapped: ["failure.message", "failureSummary(failure)"] },
-			"monitor/MonitorPage.tsx": { truncate: 1 },
+			"monitor/MonitorTopBar.tsx": { wrapped: ["failure.message"] },
+			"monitor/MonitorPage.tsx": { wrapped: ["failureSummary(failure)"] },
 			"dashboard/EndedPanel.tsx": {
 				wrapped: ["failure.error.kind", "errorHeadline(failure.error.message)"],
 			},
@@ -82,12 +77,9 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			},
 			"dashboard/RunBlock.tsx": { wrapped: ["activeDetail(node, now)"] },
 			"agents/TaskSlot.tsx": { truncate: 2 },
-			"components/slot-cell.tsx": { wrapped: ["summary"], truncate: 1 },
+			"components/slot-cell.tsx": { truncate: 1 },
 			"components/canvas/ActivityLine.tsx": {
-				wrapped: [
-					'activity.kind === "action" ? activity.name : activity.message',
-					"activityLabel(activity)",
-				],
+				wrapped: ['activity.kind === "action" ? activity.name : activity.message'],
 			},
 			"run-drawer/RunSummary.tsx": {
 				wrapped: [
@@ -120,7 +112,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 					"why",
 					"logs.error",
 					"line.text",
-					"`${item.title}，${anomalyText(item, focus.generated_at)}`",
+					'[ member("focus_item.title", item.title), fixed`，`, untrusted(anomalyText(item, focus.generated_at) ?? ""), ]',
 				],
 			},
 		},
@@ -179,7 +171,13 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 				],
 			},
 			"editor/AddNodeMenu.tsx": {
-				wrapped: ["`${g.name} @${g.version}`", "item.title", "summary", "item.title", "detail"],
+				wrapped: [
+					'[member("package.name", g.name), fixed` @`, untrusted(g.version)]',
+					"item.title",
+					"summary",
+					"item.title",
+					"detail",
+				],
 			},
 			"components/canvas/NodeCard.tsx": {
 				wrapped: [
@@ -197,16 +195,16 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 				wrapped: [
 					"w.message",
 					"nodeCardText(node, info).title",
-					"`${node.package}/${node.node}`",
-					'`@${version ?? "未锁定"}`',
+					"packageNodeParts(node.package, node.node)",
+					'version ?? "未锁定"',
 					"fieldLabel(node, e.field)",
 					"paragraph",
-					"`${node.package}/${node.node}`",
+					"packageNodeParts(node.package, node.node)",
 					"fieldLabel(node, e.field)",
 					"nodeDefaultTitle(node, info)",
 				],
 			},
-			"editor/OutlinePanel.tsx": { wrapped: ["n.title"], truncate: 1 },
+			"editor/OutlinePanel.tsx": { wrapped: ["n.title", '"node.id", n.id'], truncate: 1 },
 			"editor/inspector/NodeOutputs.tsx": { wrapped: ["name", "description"] },
 			"editor/inspector/node-forms.tsx": {
 				wrapped: [
@@ -271,7 +269,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 				wrapped: [
 					"title",
 					'node.agent ?? ""',
-					"`${entry.package}/${entry.node}@${entry.version}`",
+					"packageNodeParts(entry.package, entry.node, entry.version)",
 					'node.agent ?? "—"',
 					"progress.message",
 					"node.error.kind",
@@ -281,32 +279,20 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 				],
 			},
 			"editor/run-state/NodeCharts.tsx": {
-				wrapped: [
-					"FOCUS.chartMissing(row.title)",
-					"children",
-					"chart.title",
-					"readingValue(value)",
-				],
+				wrapped: ["children", "chart.title", "readingValue(value)"],
 			},
-			"focus/FocusChart.tsx": { wrapped: ["item.title", "FOCUS.chartMissing(item.chart)"] },
+			"focus/FocusChart.tsx": { wrapped: ["item.title"] },
 			"focus/FocusList.tsx": {
-				wrapped: [
-					"edit.summary",
-					"removed.name",
-					"reason",
-					"focusName(item)",
-					"announcement",
-					"item.chart",
-				],
+				wrapped: ["edit.summary", "removed.name", "reason", "announcement", "item.chart"],
 				truncate: 1,
 			},
 			"focus/FocusPlot.tsx": { wrapped: ["focusSeriesName({ metrics }, s)", "label"] },
-			"focus/FocusReadout.tsx": { wrapped: ["item.title", "FOCUS.chartMissing(item.chart)"] },
-			"focus/FocusRows.tsx": { wrapped: ["children", "item.unit"], truncate: 1 },
+			"focus/FocusReadout.tsx": { wrapped: ["item.title"] },
+			"focus/FocusRows.tsx": { wrapped: ["item.unit"] },
 			"focus/FocusToggle.tsx": { wrapped: ["chart"] },
 			"focus/FocusValue.tsx": { wrapped: ["series", "item.unit"] },
 			"focus/focus-format.ts": {
-				wrapped: ["nameOf(item)", "item.title", "item.chart", "readingValue(item)"],
+				wrapped: ["item.title", "item.chart", "readingValue(item)"],
 			},
 		},
 	},
@@ -321,7 +307,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 					"turnEndText(item)",
 					"turnEndText(item)",
 					// 工作区里嵌套仓库的路径（#786）：模型能决定。
-					"SESSION.turnEnd.nestedRepos(nested.paths, nested.more)",
+					"[ fixed`工作区里有嵌套的 git 仓库（`, ...joinUntrusted(nested.paths, fixed`、`), nested.more ? fixed` 等），平台的提交不记录它们里面的改动` : fixed`），平台的提交不记录它们里面的改动`, ]",
 					"item.author",
 					"item.text",
 				],
@@ -364,7 +350,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"sessions/OperationRow.tsx": { wrapped: ["item.outcome"] },
 			// 探测到的项目外 Agent 的名字和地址（Agent 自己上报的）。
 			"sessions/ExposureLine.tsx": {
-				wrapped: ["SESSION.exposure.agent(item.agent, item.address)"],
+				wrapped: ["[untrusted(item.agent), fixed`（`, untrusted(item.address), fixed`）`]"],
 			},
 			"sessions/ReadinessLine.tsx": {
 				wrapped: ["SESSION.ready(readiness.workbench)", "item.what"],
@@ -384,7 +370,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 	{
 		area: "接口的错误信息（弹窗的 FormAlert、加载失败的 ErrorState）、编辑器的检查警告、卡片的警告徽标、引用选择器、版本对比、飞书机器人的删除对话框、图表标题的读屏名称",
 		files: {
-			"components/canvas/CardFocus.tsx": { wrapped: ["item.chart"] },
+			"components/canvas/CardFocus.tsx": { wrapped: [] },
 			"components/canvas/WarningBadge.tsx": { wrapped: ["w.message"] },
 			"components/feedback/states.tsx": { wrapped: ["message", "errorSummary(error)"] },
 			"components/ui/form-field.tsx": { wrapped: ["child"] },
@@ -399,7 +385,11 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 	{
 		area: "线路上站的悬停提示（节点名和状态，#655）",
 		files: {
-			"components/run-lines.tsx": { wrapped: ["runNodeName(station.node)"] },
+			"components/run-lines.tsx": {
+				wrapped: [
+					"[ ...nodeNameParts(station.node), fixed` · `, untrusted(nodeStatusView(station.node.status).label), ]",
+				],
+			},
 		},
 	},
 	{
@@ -447,14 +437,14 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 					"e.message",
 					"e.message",
 					"node ? nodeNameWithId(node) : nodeId",
-					"nameWithId(annotationId, annotation?.title)",
+					'nameWithIdParts( { field: "annotation.id", text: annotationId }, { field: "annotation.title", text: annotation?.title }, )',
 				],
 			},
 			"editor/inspector/node-forms.tsx": {
 				wrapped: ["subflowLabel(subflow)", "subflowLabel(c)", "label(current)"],
 			},
 			"editor/run-state/RunState.tsx": {
-				wrapped: ["openInLabel(MONITOR_DETAIL_LABEL, runNodeName(view))"],
+				wrapped: ["openInParts(MONITOR_DETAIL_LABEL, nodeNameParts(view))"],
 			},
 			"editor/subflow-forms.tsx": { wrapped: ["field.shown"] },
 			"scenarios/ScenarioList.tsx": {
@@ -488,7 +478,288 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"versions/VersionHistory.tsx": { wrapped: ["name", "name", "name"] },
 		},
 	},
+	{
+		area: "成员写的名称和正文（#714 第 2 部分，运行）：运行抽屉（含预设管理对话框和触发前检查）、运行监控、运行记录、控制台首页、Agent 页的任务格、关注项里的场景名和说明、节点的显示名称和节点 ID、子流程的名称、运行预设的名称和说明、参数名和说明、预设参数的值、关注项的名称、包名和节点类型、编辑人。一句话里的名字用 TextPart 分段（UntrustedParts、Truncate parts、untrustedPartsPlain），单个字段按字段表（MemberText、memberPlain）",
+		files: {
+			"editor/inspector/ParamsEditor.tsx": {
+				wrapped: ['pending?.name ?? ""', 'pending?.name ?? ""'],
+			},
+			"editor/annotation-menu.tsx": { wrapped: ["annotation.id"] },
+			"editor/inspector/node-forms.tsx": { wrapped: ["subflow.id", "subflow.id"] },
+			"agents/AgentRack.tsx": {
+				wrapped: [
+					'[ member("scenario.name", task.orchestration_name), fixed` · `, ...taskChainLabel(task), fixed` · `, untrusted(attemptLabel(task.attempt)), ]',
+				],
+				truncate: 1,
+			},
+			"components/canvas/ActivityLine.tsx": { wrapped: ["activityParts(activity)"] },
+			"components/canvas/CardFocus.tsx": {
+				wrapped: ["chartMissingParts(item.chart)", "attention"],
+			},
+			"components/chain-progress.tsx": { wrapped: ["chainProgressName(label, nodes)"] },
+			"components/run-lines.tsx": {
+				wrapped: [
+					"row.chain.label",
+					"nodeNameParts(node)",
+					"c.label",
+					"[ ...nodeNameParts(station.node), fixed` · `, untrusted(nodeStatusView(station.node.status).label), ]",
+					"chainProgressName(chain.label, chain.nodes)",
+				],
+			},
+			"components/slot-cell.tsx": {
+				wrapped: [
+					'[ member("scenario.name", task.orchestration_name), ...(task.chain_name === null ? [] : [fixed` · `, ...taskChainLabel(task)]), ]',
+					'[member("scenario.name", task.orchestration_name)]',
+					"[...taskChainLabel(task), fixed` · `, untrusted(attemptLabel(task.attempt))]",
+					'[ fixed`节点 `, ...nodeNameParts(task), fixed`，场景 `, member("scenario.name", task.orchestration_name), ...(summary ? [fixed`，`, ...summary] : []), ]',
+				],
+				truncate: 1,
+			},
+			"dashboard/EndedPanel.tsx": { wrapped: ["listChainLabel(failure)"] },
+			"dashboard/RunBlock.tsx": {
+				wrapped: [
+					"run.orchestration_name",
+					'[member("scenario.name", run.orchestration_name)]',
+					'"scenario.name", run.orchestration_name',
+				],
+			},
+			"dashboard/RunningRuns.tsx": { wrapped: ["chain.label"] },
+			"dashboard/ScenariosPanel.tsx": {
+				wrapped: ['[member("scenario.name", scenario.name)]', '"scenario.name", scenario.name'],
+			},
+			"editor/inspector/Inspector.tsx": {
+				wrapped: [
+					'nameWithIdParts( { field: "annotation.id", text: annotationId }, { field: "annotation.title", text: annotation?.title }, )',
+					"id",
+					"id",
+				],
+			},
+			"editor/run-state/NodeCharts.tsx": { wrapped: ["chartMissingParts(row.title)"] },
+			"editor/run-state/RunState.tsx": {
+				wrapped: ["openInParts(MONITOR_DETAIL_LABEL, nodeNameParts(view))"],
+			},
+			"focus/AnomalyNote.tsx": { wrapped: ["suffix"] },
+			"focus/FocusChart.tsx": {
+				wrapped: [
+					"readingFoot(item, generatedAt, runEnded)",
+					"chartMissingParts(item.chart)",
+					"viewInParts(MONITOR_VIEW_LABEL.detail, sourceNodeName(item))",
+				],
+			},
+			"focus/FocusList.tsx": {
+				wrapped: [
+					"edit.updated_by",
+					'"focus_item.title", focusName(item)',
+					'"focus_item.title", focusName(item)',
+					"nodeNameParts(node)",
+				],
+			},
+			"focus/FocusReadout.tsx": {
+				wrapped: ["chartMissingParts(item.chart)", "readingFoot(item, generatedAt, runEnded)"],
+			},
+			"focus/FocusRows.tsx": { wrapped: ["parts", "parts"] },
+			"focus/focus-format.ts": {
+				wrapped: [
+					'[fixed`已移除「`, member("focus_item.title", name), fixed`」，可以撤销`]',
+					'[fixed`已恢复「`, member("focus_item.title", name), fixed`」`]',
+					"[ fixed`来自 `, ...sourceNodeName(item), fixed`（`, untrusted(status), fixed`）`, ]",
+				],
+			},
+			"monitor/ActionTracks.tsx": { wrapped: ["tracksLabel(name, prepared.overview)"] },
+			"monitor/ActionsTab.tsx": {
+				wrapped: [
+					'[ ...nodeNameParts(node), attempt.status === "running" ? fixed` 还没有记录动作` : fixed` 没有记录动作`, ]',
+					"[ ...nodeNameParts(node), fixed` 的动作，按开始时间从新到旧`, ]",
+				],
+			},
+			"monitor/Attention.tsx": { wrapped: ["label", "logOrigin(run, line)"] },
+			"monitor/BottomPanel.tsx": {
+				wrapped: [
+					"nodeNameParts(node)",
+					"truncated",
+					"gone",
+					"stoppedSubflowLabel(run, stopSubflowTarget(doc, n.node_id) as string)",
+					"node.node_id",
+					'[member("node.display_name", name)]',
+					"[fixed`清除范围，不再只看 `, ...nodeNameParts(node)]",
+					"[ ...nodeNameParts(n), fixed` `, untrusted(attemptLabel(a.attempt)), ]",
+				],
+			},
+			"monitor/CancelRunDialog.tsx": { wrapped: ["nodes"] },
+			"monitor/ChartWorkspace.tsx": {
+				wrapped: [
+					"group.chainName",
+					"joinParts( data.nodes .filter((n) => n.retries > 0) .map((n) => [ ...nodeNameParts(platformNode(run, n)), fixed` ×`, untrusted(String(n.retries)), ]), fixed`、`, )",
+					"nodeNameParts(node)",
+					"chainParts(chain)",
+				],
+			},
+			"monitor/FailureArea.tsx": {
+				wrapped: [
+					"failure.chain",
+					"first.chain",
+					"FAILURE_AREA.viewAttempts(node)",
+					"FAILURE_AREA.viewLogs(node)",
+					"[ untrusted(FAILURE_AREA.title.running), fixed`：`, ...failureSummary(first), ]",
+					"FAILURE_AREA.viewAttempts(failureLabel(failure))",
+				],
+			},
+			"monitor/LogList.tsx": {
+				wrapped: [
+					"origin(line)",
+					"origin(menu.line)",
+					"onOrigin ? [...origin(line), fixed`：只看这个节点的日志`] : origin(line),",
+				],
+			},
+			"monitor/MonitorPage.tsx": { wrapped: ["failureSummary(failure)", '"scenario.name", name'] },
+			"monitor/MonitorTopBar.tsx": {
+				wrapped: [
+					"chain.name",
+					"chain.chain_id",
+					'[member("scenario.name", name)]',
+					"[...chainParts(chain), fixed` · `, untrusted(s.label)]",
+					"[...failureSummary(failure), fixed`\\n点击查看这个节点的尝试`]",
+				],
+			},
+			"monitor/NodeFilter.tsx": {
+				wrapped: [
+					"label",
+					"label",
+					"label",
+					'[ member("package.name", g.entry.package), fixed`/`, member("package.node_type", g.entry.node), ]',
+					"name",
+				],
+			},
+			"monitor/RunPresetInfo.tsx": {
+				wrapped: [
+					"presetLabelParts(preset.name)",
+					"presetLabelParts(preset.name)",
+					"preset.name",
+					"name",
+				],
+			},
+			"monitor/Timeline.tsx": {
+				wrapped: [
+					"shortTitle",
+					"label.name",
+					"nodeNameParts(dispatcher)",
+					"[ fixed`缩放到所选节点 `, ...nodeNameParts(selectedNode), ]",
+					'[ fixed`缩放到所选节点 `, ...nodeNameParts(selectedNode), fixed`（`, untrusted(shortcutText("monitor-zoom-node")), fixed`）`, ]',
+					"[fixed`由 `, ...nodeNameParts(dispatcher), fixed` 派发`]",
+					"named ? [...name, fixed` · `, untrusted(title)] : [untrusted(title)],",
+					'[ ...name, fixed` `, untrusted(title), fixed` `, untrusted(`${status.label}${progress ? ` ${PROGRESS_LABEL} ${progress}` : ""}`), ]',
+					"[ ...name, fixed` · `, untrusted( `${attemptLabel(seg.attempt)} · ${SEGMENT_LABEL[seg.kind]} · ${formatDuration(seg.end - seg.start)}`, ), ]",
+					"[fixed`由 `, ...from, fixed` 派发`]",
+				],
+				truncate: 1,
+			},
+			"presets/CopyPresetForm.tsx": { wrapped: ["preset.name"] },
+			"presets/DeletePresetConfirm.tsx": { wrapped: ["preset.name"] },
+			"presets/GoneParams.tsx": {
+				wrapped: ["text", "error", "name", '[fixed`预设 `, member("param.name", name)]'],
+			},
+			"presets/RunPresetsDialog.tsx": {
+				wrapped: [
+					"receipt",
+					"presetParamParts(p)",
+					"problemsParts(preset.problems)",
+					"problemsParts(preset.problems)",
+					"scenarioName",
+					"preset.name",
+					"preset.description",
+					"p.name",
+					"preset.updated_by",
+					'[ fixed`编辑 `, member("preset.name", preset.name), ]',
+					'[ fixed`复制 `, member("preset.name", preset.name), ]',
+					'[ fixed`删除 `, member("preset.name", preset.name), ]',
+					'[fixed`预设 `, member("param.name", p.name)]',
+				],
+			},
+			"presets/ScenarioWithPreset.tsx": {
+				wrapped: ['[member("scenario.name", name)]', "presetLabelParts(preset.name)"],
+			},
+			"presets/SecretNameInput.tsx": {
+				wrapped: ['[fixed`引用项目密钥 `, member("param.name", name)]'],
+			},
+			"routes/_shell/runs/index.tsx": {
+				wrapped: ['"scenario.name", o.name', '"scenario.name", o.name'],
+			},
+			"run-drawer/ParamField.tsx": {
+				wrapped: [
+					"error",
+					"helpText",
+					"name",
+					"description",
+					'revealed ? [fixed`隐藏 `, member("param.name", param.name)] : [fixed`临时显示 `, member("param.name", param.name), fixed` 5 秒`],',
+				],
+			},
+			"run-drawer/PresetSelect.tsx": {
+				wrapped: [
+					'[ member("preset.name", preset.name), ...(preset.status === "invalid" ? [ fixed` · `, untrusted(PRESET_INVALID_LABEL), fixed`：`, untrusted(problemsText(preset.problems)), ] : []), ]',
+				],
+			},
+			"run-drawer/RunDrawer.tsx": { wrapped: ["name", "description"] },
+			"run-drawer/RunSummary.tsx": {
+				wrapped: [
+					"label.name",
+					"chainParts(chain)",
+					"chainParts(chain)",
+					"[ ...nodeNameParts(node), fixed` `, untrusted(PROGRESS_LABEL), ]",
+				],
+			},
+			"run-drawer/TriggerForm.tsx": { wrapped: ["rerunNotice", "p.node_id"] },
+			"presets/preset-form.ts": {
+				wrapped: ["presetParamParts(q)", "jsonParts(q.value)", "presetParamParts(q)"],
+			},
+			"tokens/TokensPanel.tsx": { truncate: 1 },
+			"tokens/dialogs.tsx": { wrapped: ["token.name", '"token.name", token.name'] },
+			"run-records/RunCard.tsx": {
+				wrapped: [
+					"joinParts(failedSubflows.map(listChainLabel), fixed`、`)",
+					"listChainLabel(chain)",
+				],
+			},
+			"run-records/RunHistoryTable.tsx": { wrapped: ["statusText(row.original)"] },
+		},
+	},
 ];
+
+/**
+ * 裸写进 JSX 也没关系的字段（不是成员或别人写的，或者不在 #714 这一部分的范围里、已有 issue）：`文件: 表达式` → 为什么。
+ */
+const BARE_ALLOWED = new Map<string, string>([
+	["run-drawer/RunSummary.tsx: label.id", "链实例的短 ID，平台生成"],
+	["monitor/Timeline.tsx: label.id", "链实例的短 ID，平台生成"],
+	["versions/ConflictDialog.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
+	["versions/DraftBanner.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
+	["docs/DocsPage.tsx: p.title", "随控制面发布的用户文档的标题"],
+	["dashboard/GettingStarted.tsx: step.title", "控制台自己的上手步骤"],
+	["feishu-bots/dialogs.tsx: bot.name", "飞书机器人的名称：#714 第 3 部分"],
+	["feishu-bots/dialogs.tsx: reference.node_id", "飞书机器人被引用的节点：#714 第 3 部分"],
+	["feishu-bots/dialogs.tsx: s.name", "飞书机器人：#714 第 3 部分"],
+	["routes/_shell/feishu-bots.tsx: bot.name", "飞书机器人的名称：#714 第 3 部分"],
+	["editor/inspector/FeishuBotSelect.tsx: b.name", "飞书机器人的名称：#714 第 3 部分"],
+	["secrets/dialogs.tsx: secret.name", "密钥的名称：#714 第 3 部分"],
+	["routes/_shell/projects/$project/secrets.tsx: secret.name", "密钥的名称：#714 第 3 部分"],
+	[
+		"routes/_shell/projects/$project/secrets.tsx: secret.updated_by",
+		"密钥的编辑人：#714 第 3 部分",
+	],
+	["tokens/dialogs.tsx: issued.name", "签发回执：本次操作本人刚起的名称"],
+	["components/account/AccountMenu.tsx: user.display_name", "当前登录的本人的显示名称"],
+	["components/via-tag.tsx: session.title", "助手页的会话标题：#699 的范围"],
+	["sessions/SessionList.tsx: session.title", "助手页的会话标题：#699 的范围"],
+	["sessions/ResultsPanel.tsx: scenario.name", "助手页的会话结果：#699 的范围"],
+	["sessions/RecordRow.tsx: item.name", "助手页的会话记录：#699 的范围"],
+	["editor/EditingSessionsBanner.tsx: session.title", "编辑会话的标题：#699 的范围"],
+	["actions/ActionTable.tsx: item.note", "动作表的说明是控制台自己写的"],
+	["editor/run-state/NodeCharts.tsx: row.title", "ChartTitle 里面经 UntrustedText"],
+	[
+		"scenarios/ScenarioList.tsx: s.name",
+		"Truncate untrusted 的内容（标签里带 render，扫描认不出）",
+	],
+	["editor/run-state/NodeCharts.tsx: chart.title", "ChartTitle 里面经 UntrustedText"],
+]);
 
 const SRC = join(import.meta.dirname, "..");
 // 这几个文件本身是这套办法的实现，不在清单里。
@@ -497,6 +768,7 @@ const IMPLEMENTATION = new Set([
 	"components/ui/truncate.tsx",
 	"components/feedback/error-message.tsx",
 	"lib/untrusted-text.ts",
+	"lib/member-fields.ts",
 ]);
 
 /** 配对的括号里的内容（`s[from]` 是紧跟在开括号后面的第一个字符）；跳过引号里的。 */
@@ -552,6 +824,26 @@ function sitesIn(source: string): { wrapped: string[]; truncate: number } {
 			wrapped.push(
 				squash(balanced(source, m.index + m[0].length + prop.index + prop[0].length, "{", "}")),
 			);
+	}
+	// 成员写的一个字段（`<MemberText field=… text={…} />`，模式按字段表），记 `text`；
+	// 一行里拼着几段的截断（`<Truncate parts={…} />`），记 `parts`。
+	for (const [tagName, propName] of [
+		["MemberText", "text"],
+		["Truncate", "parts"],
+	] as const) {
+		for (const m of source.matchAll(new RegExp(`<${tagName}\\b`, "g"))) {
+			const end = source.indexOf(">", m.index + m[0].length);
+			const tag = source.slice(m.index + m[0].length, end);
+			const prop = new RegExp(`\\b${propName}=\\{`).exec(tag);
+			if (prop)
+				wrapped.push(
+					squash(balanced(source, m.index + m[0].length + prop.index + prop[0].length, "{", "}")),
+				);
+		}
+	}
+	// 纯文字出口里拼着几段（`untrustedPartsPlain(…)`）、成员写的一个字段（`memberPlain(field, text)`），记参数。
+	for (const m of source.matchAll(/\b(?:untrustedPartsPlain|memberPlain)\(/g)) {
+		wrapped.push(squash(balanced(source, m.index + m[0].length, "(", ")")));
 	}
 	const truncate = [...source.matchAll(/<Truncate\b[^>]*?\buntrusted\b/gs)].length;
 	return { wrapped, truncate };
@@ -625,6 +917,36 @@ describe("别人写的文字经 UntrustedText 显示：清单", () => {
 					),
 			);
 		expect(offenders, "页面上显示的错误信息请用 <ErrorMessage error={…} />").toEqual([]);
+	});
+
+	it("字段表里的成员字段没有直接写进 JSX（该包没包的那一头，#714）", () => {
+		// `{x.name}`、`{x.node_id}` 这样把成员（或别人）写的字段裸写成 JSX 的子节点：组件不会处理它。字段表（lib/member-fields）里的
+		// 字段要经 `MemberText`、`member(…)` 或 `Truncate untrusted` 显示。根是全大写的常量（`TERM.title`）、`Truncate untrusted` 的
+		// 内容不算；剩下的每一处要么改掉，要么在豁免表里写明为什么不是成员写的。
+		const bare =
+			/(^|[^=\w$])\{\s*([a-zA-Z_][\w?.]*\.(?:name|display_name|description|note|title|node_id|id|orchestration_name|updated_by|version|chain_name|subflow_name))\s*\}/g;
+		const found = sourceFiles(SRC)
+			.filter((path) => path.endsWith(".tsx"))
+			.map((path) => relative(SRC, path))
+			.filter((file) => !IMPLEMENTATION.has(file))
+			.flatMap((file) => {
+				const source = readFileSync(join(SRC, file), "utf8");
+				return [...source.matchAll(bare)].flatMap((m) => {
+					const expression = m[2] as string;
+					if (/^[A-Z][A-Z_]*\./.test(expression)) return [];
+					const before = source.slice(0, m.index + (m[1] as string).length);
+					const tag = before.slice(before.lastIndexOf("<"));
+					if (/^<Truncate\b[^>]*\buntrusted\b[^>]*>\s*$/s.test(tag)) return [];
+					// 注释里的例子不算。
+					const line = before.slice(before.lastIndexOf("\n") + 1);
+					if (/^\s*(?:\*|\/\/)/.test(line)) return [];
+					return [`${file}: ${expression}`];
+				});
+			});
+		expect(
+			found.filter((site) => !BARE_ALLOWED.has(site)),
+			"这些成员字段直接写进了 JSX：改用 MemberText / member(…) / Truncate untrusted，或者在 BARE_ALLOWED 里写明为什么不是成员写的",
+		).toEqual([]);
 	});
 
 	it("清单里的文件都存在", () => {

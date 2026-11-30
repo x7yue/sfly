@@ -1,11 +1,13 @@
 import type { RunningTaskView } from "@sfly/schema";
 import { cn } from "cn";
 import { Elapsed } from "#/components/elapsed";
-import { NodeName, runNodeName } from "#/components/node-name";
+import { NodeName } from "#/components/node-name";
 import { nodeStatusView, STATUS, StatusDot } from "#/components/status";
-import { attemptLabel, namedChainLabel, TERM } from "#/lib/copy";
+import { attemptLabel } from "#/lib/copy";
 import { shortId } from "#/lib/format";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { member } from "#/lib/member-fields";
+import { namedChainParts, nodeNameParts } from "#/lib/run-names";
+import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Truncate } from "@/components/ui/truncate";
 
 /**
@@ -27,7 +29,7 @@ export function SlotCell({
 	/** 控制台 Agent 列的一行形式。 */
 	compact?: boolean;
 	/** 追加在可访问名称末尾的说明（`children` 里的动作、异常的关注项）；读屏用户不看画面，名称里要有它们。 */
-	summary?: string | undefined;
+	summary?: TextPart[] | undefined;
 	/** 追加在格子底部的内容。 */
 	children?: React.ReactNode;
 }) {
@@ -50,11 +52,13 @@ export function SlotCell({
 						node={task}
 						className={cn("max-w-1/2 flex-none text-xs font-medium", STATUS[status.kind].text)}
 					/>
-					<Truncate className="text-xs text-fg-2">
-						{task.chain_name === null
-							? task.orchestration_name
-							: `${task.orchestration_name} · ${taskChainLabel(task)}`}
-					</Truncate>
+					<Truncate
+						className="text-xs text-fg-2"
+						parts={[
+							member("scenario.name", task.orchestration_name),
+							...(task.chain_name === null ? [] : [fixed` · `, ...taskChainLabel(task)]),
+						]}
+					/>
 					<span className="ml-auto flex-none font-mono text-xs text-fg-3">{elapsed}</span>
 				</div>
 				{children}
@@ -77,11 +81,13 @@ export function SlotCell({
 				<span className="ml-auto flex-none font-mono text-xs text-fg-2">{elapsed}</span>
 			</div>
 			<div className="mt-0.5 flex min-w-0 items-baseline gap-1.5">
-				<Truncate>{task.orchestration_name}</Truncate>
+				<Truncate parts={[member("scenario.name", task.orchestration_name)]} />
 				<span className="flex-none font-mono text-2xs text-fg-3">{shortId(task.run_id)}</span>
 			</div>
 			<div className="mt-0.5 flex min-w-0 text-xs text-fg-3">
-				<Truncate>{`${taskChainLabel(task)} · ${attemptLabel(task.attempt)}`}</Truncate>
+				<Truncate
+					parts={[...taskChainLabel(task), fixed` · `, untrusted(attemptLabel(task.attempt))]}
+				/>
 				<span className="flex-none whitespace-pre"> · </span>
 				<Truncate untrusted className="font-mono">
 					{task.node_type}
@@ -110,17 +116,19 @@ export function IdleSlots({ count, compact = false }: { count: number; compact?:
 export const idleSlotCount = (slots: number, running: number): number =>
 	Math.max(0, slots - running);
 
-/** 任务所在链的名称：「主链」或「子流程 <名称>」（`chain_name` 为 null 是主链）。 */
-export const taskChainLabel = (task: Pick<RunningTaskView, "chain_name">): string =>
-	namedChainLabel(task.chain_name);
+/** 任务所在链的名称：「主链」或「子流程 <名称>」（`chain_name` 为 null 是主链；子流程名称是成员写的一段）。 */
+export const taskChainLabel = (task: Pick<RunningTaskView, "chain_name">): TextPart[] =>
+	namedChainParts(task.chain_name);
 
 /** 格子的可访问名称：节点、场景，以及调用方补充的说明（正在做的动作、进度的说明：别人写的文字，先过 `untrustedPlain`）。 */
 export const slotLabel = (
 	task: Pick<RunningTaskView, "node_id" | "display_name" | "orchestration_name">,
-	summary?: string,
+	summary?: TextPart[],
 ): string =>
-	[
-		`${TERM.node} ${runNodeName(task)}`,
-		`${TERM.scenario} ${task.orchestration_name}`,
-		...(summary ? [untrustedPlain(summary)] : []),
-	].join("，");
+	untrustedPartsPlain([
+		fixed`节点 `,
+		...nodeNameParts(task),
+		fixed`，场景 `,
+		member("scenario.name", task.orchestration_name),
+		...(summary ? [fixed`，`, ...summary] : []),
+	]);

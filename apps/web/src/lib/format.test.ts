@@ -9,8 +9,8 @@ import {
 	formatFullDateTimeMs,
 	formatProgress,
 	spansOtherDay,
-	valueText,
 } from "./format";
+import { partsText, valueParts } from "./untrusted-text";
 
 describe("formatProgress（#806）", () => {
 	it("总数是整数时当前值取整", () => {
@@ -39,14 +39,14 @@ describe("formatProgress（#806）", () => {
 	});
 });
 
-describe("valueText", () => {
+describe("valueParts（别人写的值只读显示的唯一入口，拼成原文核对）", () => {
 	it("字符串原样，其余按 JSON，字符串和数字不会混淆", () => {
-		expect(valueText("10.0.0.8")).toBe("10.0.0.8");
-		expect(valueText("50")).toBe("50");
-		expect(valueText(50)).toBe("50");
-		expect(valueText(true)).toBe("true");
-		expect(valueText({ mode: "fast" })).toBe('{"mode":"fast"}');
-		expect(valueText(null)).toBe("null");
+		expect(partsText(valueParts("10.0.0.8"))).toBe("10.0.0.8");
+		expect(partsText(valueParts("50"))).toBe("50");
+		expect(partsText(valueParts(50))).toBe("50");
+		expect(partsText(valueParts(true))).toBe("true");
+		expect(partsText(valueParts({ mode: "fast" }))).toBe('{"mode":"fast"}');
+		expect(partsText(valueParts(null))).toBe("null");
 	});
 });
 

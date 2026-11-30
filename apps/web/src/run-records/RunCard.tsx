@@ -3,10 +3,12 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ChainBar, ChainProgressCount, listChainLabel } from "#/components/chain-progress";
 import { NodeName } from "#/components/node-name";
 import { nodeStatusView, runStatusView, StatusDot, StatusPill } from "#/components/status";
+import { UntrustedParts } from "#/components/untrusted-text";
 import { TriggeredAt } from "#/components/via-tag";
 import { ACTION, ELAPSED_LABEL, moreLabel } from "#/lib/copy";
 import { formatElapsed, formatProgress, shortId } from "#/lib/format";
 import { LIVE_POLL_MS } from "#/lib/polling";
+import { fixed, joinParts } from "#/lib/untrusted-text";
 import { NodePrimaryMetric } from "#/metrics/PrimaryMetric";
 import { catalogEntry } from "#/metrics/use-primary-metric";
 import { CancelRunButton } from "#/monitor/CancelRunDialog";
@@ -73,7 +75,8 @@ export function RunCard({ run, now }: { run: RunListItem; now: number }) {
 					<>
 						{" · "}
 						<span className="text-danger-fg">
-							{failedSubflows.map(listChainLabel).join("、")} 失败
+							<UntrustedParts parts={joinParts(failedSubflows.map(listChainLabel), fixed`、`)} />{" "}
+							失败
 						</span>
 					</>
 				)}
@@ -84,7 +87,7 @@ export function RunCard({ run, now }: { run: RunListItem; now: number }) {
 					.map((chain) => (
 						<div key={chain.id} className="flex items-center gap-2.5 text-sm">
 							<span className="max-w-50 min-w-18 flex-none truncate text-fg-2">
-								{listChainLabel(chain)}
+								<UntrustedParts parts={listChainLabel(chain)} />
 							</span>
 							<ChainBar label={listChainLabel(chain)} nodes={chain.nodes} />
 							<ChainProgressCount nodes={chain.nodes} />

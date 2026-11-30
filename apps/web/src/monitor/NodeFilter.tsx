@@ -2,13 +2,17 @@ import { ChevronDownIcon, ListFilterIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { NodeName, runNodeName } from "#/components/node-name";
 import { StatusDot } from "#/components/status";
+import { UntrustedParts } from "#/components/untrusted-text";
+import { member } from "#/lib/member-fields";
+import { nodeNameParts } from "#/lib/run-names";
+import { fixed, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { type ChartGroup, isActive, isFailed } from "./chart-groups";
 import { PLATFORM_KEY } from "./monitor-state";
-import { chainLabel } from "./run-model";
+import { chainParts } from "./run-model";
 
 /**
  * 「节点：全部节点 ▾」多选筛选（原型 nodeFilterMenu）：按链整组勾选、搜索节点、快速选择（执行中、失败、有数据、
@@ -21,7 +25,8 @@ export function NodeFilter({
 	hasData,
 	onChange,
 }: {
-	label: string;
+	/** 按钮上写的范围：「全部节点」，或者选中的那个节点（分段，成员写的各自一段）。 */
+	label: TextPart[];
 	groups: readonly ChartGroup[];
 	filter: ReadonlySet<string> | null;
 	hasData: (group: ChartGroup) => boolean;
@@ -64,7 +69,10 @@ export function NodeFilter({
 			>
 				<ListFilterIcon aria-hidden />
 				<span>
-					节点：<b className="font-semibold">{label}</b>
+					节点：
+					<b className="font-semibold">
+						<UntrustedParts parts={label} />
+					</b>
 				</span>
 				<ChevronDownIcon aria-hidden />
 			</PopoverTrigger>
@@ -101,17 +109,23 @@ export function NodeFilter({
 					{chains.map((chain) => {
 						const members = visible.filter((g) => g.chain.id === chain.id);
 						const keys = members.map((g) => g.key);
-						const label = chainLabel(chain);
+						const label = chainParts(chain);
 						return (
-							<fieldset key={chain.id} aria-label={label} className="m-0 border-0 p-0 py-0.5">
+							<fieldset
+								key={chain.id}
+								aria-label={untrustedPartsPlain(label)}
+								className="m-0 border-0 p-0 py-0.5"
+							>
 								<Row name={label} checked={keys.every(checked)} onChange={(on) => toggle(keys, on)}>
-									<b className="font-semibold">{label}</b>
+									<b className="font-semibold">
+										<UntrustedParts parts={label} />
+									</b>
 									<span className="ml-auto text-xs text-fg-3">{members.length} 个节点</span>
 								</Row>
 								{members.map((g) => (
 									<Row
 										key={g.key}
-										name={runNodeName(g.node)}
+										name={nodeNameParts(g.node)}
 										checked={checked(g.key)}
 										onChange={(on) => toggle([g.key], on)}
 										indent
@@ -119,7 +133,13 @@ export function NodeFilter({
 										<StatusDot kind={g.status.kind} />
 										<NodeName node={g.node} />
 										<span className="min-w-0 truncate text-fg-3">
-											{g.entry.package}/{g.entry.node}
+											<UntrustedParts
+												parts={[
+													member("package.name", g.entry.package),
+													fixed`/`,
+													member("package.node_type", g.entry.node),
+												]}
+											/>
 										</span>
 										<span className="ml-auto font-mono text-2xs text-fg-3">
 											{g.entry.charts.length}
@@ -133,7 +153,7 @@ export function NodeFilter({
 						<p className="m-0 px-1.5 py-2 text-xs text-fg-3">没有匹配的节点。</p>
 					)}
 					<Row
-						name="平台自带图表"
+						name={[fixed`平台自带图表`]}
 						checked={checked(PLATFORM_KEY)}
 						onChange={(on) => toggle([PLATFORM_KEY], on)}
 					>
@@ -160,7 +180,8 @@ function Row({
 	indent,
 	children,
 }: {
-	name: string;
+	/** 勾选框的读屏名称（分段）。 */
+	name: TextPart[];
 	checked: boolean;
 	onChange: (checked: boolean) => void;
 	indent?: boolean;
@@ -175,7 +196,7 @@ function Row({
 		>
 			<Checkbox
 				id={id}
-				aria-label={name}
+				aria-label={untrustedPartsPlain(name)}
 				checked={checked}
 				onChange={(e) => onChange(e.target.checked)}
 			/>

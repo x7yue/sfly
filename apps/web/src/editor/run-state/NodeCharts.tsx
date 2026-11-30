@@ -13,13 +13,19 @@ import {
 import { type UseQueryResult, useQueries } from "@tanstack/react-query";
 import { type ReactNode, useId } from "react";
 import { SectionHeading } from "#/components/page";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { AnomalyNote } from "#/focus/AnomalyNote";
 import { FocusPlot } from "#/focus/FocusPlot";
 import { FocusQuota, FocusToggle } from "#/focus/FocusToggle";
 import { FocusValue } from "#/focus/FocusValue";
 import type { PlotWindow } from "#/focus/focus-chart";
-import { readingLabel, readingState, readingValue, staleText } from "#/focus/focus-format";
+import {
+	chartMissingParts,
+	readingLabel,
+	readingState,
+	readingValue,
+	staleText,
+} from "#/focus/focus-format";
 import { type FocusItems, isFocused } from "#/focus/use-focus-items";
 import {
 	FOCUS,
@@ -215,7 +221,7 @@ export function NodeCharts({
 											/>
 										</header>
 										<p className="m-0 text-xs text-fg-3">
-											<UntrustedText text={FOCUS.chartMissing(row.title)} />
+											<UntrustedParts parts={chartMissingParts(row.title)} />
 										</p>
 									</>
 								)}

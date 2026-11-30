@@ -3,11 +3,13 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { ChainBars, listChainLabel } from "#/components/chain-progress";
 import { DataTable, dataColumns } from "#/components/data-table";
-import { runNodeName } from "#/components/node-name";
 import { runStatusView, StatusPill } from "#/components/status";
+import { UntrustedParts } from "#/components/untrusted-text";
 import { ViaTag } from "#/components/via-tag";
 import { DURATION_LABEL } from "#/lib/copy";
 import { formatDateTime, formatSpan, shortId } from "#/lib/format";
+import { nodeNameParts } from "#/lib/run-names";
+import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
 import { ScenarioWithPreset } from "#/presets/ScenarioWithPreset";
 
 /** 表格里最多画几条链，其余只计数，保证行高一致。 */
@@ -46,7 +48,7 @@ const columns = dataColumns<RunListItem & { now: number }>((col) =>
 			meta: { width: "fit" },
 			cell: ({ row }) => (
 				<StatusPill kind={runStatusView(row.original.status).kind}>
-					{statusText(row.original)}
+					<UntrustedParts parts={statusText(row.original)} />
 				</StatusPill>
 			),
 		}),
@@ -125,12 +127,16 @@ export function RunHistoryTable({ runs, now }: { runs: RunListItem[]; now: numbe
  * 状态文字；失败时带上第一个失败的节点（子流程里的节点带上子流程名）：`failures` 按失败的先后排，第一项就是它所在的链，
  * 和控制台、运行监控的页头是同一个节点。
  */
-function statusText(run: RunListItem): string {
-	const label = runStatusView(run.status).label;
-	if (run.status !== "failed") return label;
+function statusText(run: RunListItem): TextPart[] {
+	const label = untrusted(runStatusView(run.status).label);
+	if (run.status !== "failed") return [label];
 	const [failure] = run.failures;
-	if (!failure?.node_id) return label;
-	const where = failure.subflow ? `${listChainLabel(failure)} / ` : "";
-	const node = runNodeName({ node_id: failure.node_id, display_name: failure.display_name });
-	return `${label} · ${where}${node}`;
+	if (!failure?.node_id) return [label];
+	// 子流程名、显示名称、节点 ID 是成员写的：各自是一段（#714）。
+	return [
+		label,
+		fixed` · `,
+		...(failure.subflow ? [...listChainLabel(failure), fixed` / `] : []),
+		...nodeNameParts({ node_id: failure.node_id, display_name: failure.display_name }),
+	];
 }

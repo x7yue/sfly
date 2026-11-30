@@ -1,7 +1,8 @@
 import type { RunFocus, RunFocusItem, RunningTaskView } from "@sfly/schema";
-import { activityLabel, type CurrentActivity, currentActivity } from "#/actions/current-activity";
+import { activityParts, type CurrentActivity, currentActivity } from "#/actions/current-activity";
 import { attentionSummary, focusItemTitle } from "#/focus/focus-format";
 import { focusPreview } from "#/focus/focus-preview";
+import { fixed, joinParts, type TextPart } from "#/lib/untrusted-text";
 
 /** 槽位格里这个任务的关注项：前两项（读数里有异常的在最前）和没显示的个数。 */
 export interface SlotFocus {
@@ -16,8 +17,8 @@ export interface SlotFocus {
 export interface SlotContent {
 	activity: CurrentActivity | null;
 	focus: SlotFocus | null;
-	/** 补进格子可访问名称的说明（正在做什么、哪些关注项有异常）；没有内容时为 undefined。 */
-	summary: string | undefined;
+	/** 补进格子可访问名称的说明（正在做什么、哪些关注项有异常，分段）；没有内容时为 undefined。 */
+	summary: TextPart[] | undefined;
 }
 
 /**
@@ -32,7 +33,7 @@ export function slotContent(task: RunningTaskView, focus: RunFocus | undefined):
 		? attentionSummary(mine, focus.generated_at, (item) => focusItemTitle(item, focus.mode))
 		: null;
 	const parts = [
-		...(activity ? [activityLabel(activity)] : []),
+		...(activity ? [activityParts(activity)] : []),
 		...(attention === null ? [] : [attention]),
 	];
 	const { shown, more } = focusPreview(mine);
@@ -42,6 +43,6 @@ export function slotContent(task: RunningTaskView, focus: RunFocus | undefined):
 			focus && mine.length > 0
 				? { mode: focus.mode, shown, more, generatedAt: focus.generated_at }
 				: null,
-		summary: parts.length > 0 ? parts.join("，") : undefined,
+		summary: parts.length > 0 ? joinParts(parts, fixed`，`) : undefined,
 	};
 }
