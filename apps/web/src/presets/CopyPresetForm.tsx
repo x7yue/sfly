@@ -1,9 +1,12 @@
 import { PresetName, type PresetView, presetsApi } from "@sfly/schema";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { MemberText } from "#/components/untrusted-text";
 import { callApi } from "#/lib/api";
 import { TERM } from "#/lib/copy";
 import { errorText } from "#/lib/format";
+import { member } from "#/lib/member-fields";
+import { fixed, type TextPart } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import {
 	DialogBody,
@@ -27,7 +30,7 @@ export function CopyPresetForm({
 	preset: PresetView;
 	onCancel: () => void;
 	/** 复制成功以后回到列表；`receipt` 是写在列表上的结果。 */
-	onCopied: (receipt: string) => void;
+	onCopied: (receipt: TextPart[]) => void;
 }) {
 	const invalidate = useInvalidatePresets();
 	const nameInput = useRef<HTMLInputElement>(null);
@@ -44,7 +47,7 @@ export function CopyPresetForm({
 			}),
 		onSuccess: async (copied) => {
 			await invalidate();
-			onCopied(`已复制为运行预设「${copied.name}」`);
+			onCopied([fixed`已复制为运行预设「`, member("preset.name", copied.name), fixed`」`]);
 		},
 	});
 	const parsed = PresetName.safeParse(name);
@@ -64,8 +67,10 @@ export function CopyPresetForm({
 			<DialogHeader>
 				<DialogTitle>复制{TERM.runPreset}</DialogTitle>
 				<DialogDescription>
-					复制「{preset.name}」：说明和预设参数（包括 secret
-					参数的值）原样复制，名称在场景内不能重复。 复制之后可以再编辑，改几个值。
+					复制「
+					<MemberText field="preset.name" text={preset.name} />
+					」：说明和预设参数（包括 secret 参数的值）原样复制，名称在场景内不能重复。
+					复制之后可以再编辑，改几个值。
 				</DialogDescription>
 			</DialogHeader>
 			<DialogBody>

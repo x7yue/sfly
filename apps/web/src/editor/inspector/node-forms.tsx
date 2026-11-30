@@ -19,7 +19,7 @@ import {
 } from "@sfly/schema";
 import { useRef } from "react";
 import type { DocNode } from "#/components/canvas/flow";
-import { UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedText } from "#/components/untrusted-text";
 import { MESSAGE, subflowLabel } from "#/lib/copy";
 import { latestVersion } from "#/lib/package-versions";
 import { untrustedPlain } from "#/lib/untrusted-text";
@@ -379,7 +379,9 @@ export function AsyncMapping({
 						◆ <UntrustedText text={subflowLabel(subflow)} />
 					</Badge>
 					{subflowLabel(subflow) !== subflow.id && (
-						<span className="font-mono text-2xs text-fg-3">{subflow.id}</span>
+						<span className="font-mono text-2xs text-fg-3">
+							<MemberText field="node.id" text={subflow.id} />
+						</span>
 					)}
 					<Button size="sm" variant="ghost" onClick={() => onLocate(subflow.id)}>
 						定位
@@ -388,7 +390,9 @@ export function AsyncMapping({
 			</Field>
 			<SectionTitle>参数映射（按值传入）</SectionTitle>
 			{subflow.params.length === 0 && (
-				<p className="m-0 text-xs text-fg-3">子流程入口 {subflow.id} 没有声明参数。</p>
+				<p className="m-0 text-xs text-fg-3">
+					子流程入口 <MemberText field="node.id" text={subflow.id} /> 没有声明参数。
+				</p>
 			)}
 			{subflow.params.map((p) => (
 				<MappedParam

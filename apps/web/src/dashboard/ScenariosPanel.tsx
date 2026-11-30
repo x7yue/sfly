@@ -6,6 +6,7 @@ import { runStatusView, StatusPill } from "#/components/status";
 import { apiQuery } from "#/lib/api";
 import { MESSAGE, PAGE, TERM } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
+import { member, memberPlain } from "#/lib/member-fields";
 import { STATUS_POLL_MS } from "#/lib/polling";
 import { useProject } from "#/lib/project";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -49,7 +50,7 @@ export function ScenariosPanel() {
 					{shown.map((scenario) => (
 						<li key={scenario.id} className="border-b border-border-soft last:border-0">
 							<Truncate
-								label={scenario.name}
+								label={memberPlain("scenario.name", scenario.name)}
 								render={
 									<Link
 										to="/p/$project/orchestrations/$id"
@@ -58,7 +59,10 @@ export function ScenariosPanel() {
 									/>
 								}
 							>
-								<Truncate className="flex-1 font-medium">{scenario.name}</Truncate>
+								<Truncate
+									className="flex-1 font-medium"
+									parts={[member("scenario.name", scenario.name)]}
+								/>
 								<LastRun scenario={scenario} />
 							</Truncate>
 						</li>

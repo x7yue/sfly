@@ -1,4 +1,3 @@
-import { UNNAMED_SUBFLOW_LABEL } from "@sfly/orchestration";
 import {
 	ACTIVE_STATUSES,
 	type AttemptView,
@@ -14,15 +13,12 @@ import {
 	type StoredOrchestrationDocument,
 	type TaskProgressView,
 } from "@sfly/schema";
-import { type RunNodeName, runNodeName } from "#/components/node-name";
+import type { RunNodeName } from "#/components/node-name";
 import { runStatusView, type StatusKind } from "#/components/status";
-import {
-	attemptLabel,
-	chainLabel as chainName,
-	LOG_FILE_PROBLEMS_SHOWN,
-	MESSAGE,
-} from "#/lib/copy";
+import { attemptLabel, chainLabel as chainName, LOG_FILE_PROBLEMS_SHOWN } from "#/lib/copy";
 import { formatProgress, shortId } from "#/lib/format";
+import { chainNameParts, nodeNameParts, subflowNameParts } from "#/lib/run-names";
+import { fixed, joinParts, type TextPart, untrusted } from "#/lib/untrusted-text";
 import { type NodeRef, nodeKey, sameNode } from "./node-ref";
 
 /** 运行监控页对运行视图的整理：状态显示、链实例的层级顺序、节点标题与取消的影响。 */
@@ -62,11 +58,18 @@ export function orderedChains(run: RunView): ChainRunView[] {
 export const chainLabel = (chain: ChainRunView) =>
 	chainName({ chain_id: chain.chain_id, subflow: chain.depth > 0, name: chain.name }, chain.id);
 
-/** 链实例名称的两段：中文名称与实例短 ID（等宽字体）；主链没有短 ID。拼起来是 {@link chainLabel}。 */
-export function chainLabelParts(chain: ChainRunView): { name: string; id: string | null } {
+/** 链实例的名称写成一句话的各段（{@link chainLabel} 的分段写法）：子流程名称是成员写的一段。 */
+export const chainParts = (chain: ChainRunView): TextPart[] =>
+	chainNameParts(
+		{ chain_id: chain.chain_id, subflow: chain.depth > 0, name: chain.name },
+		chain.id,
+	);
+
+/** 链实例名称的两段：名称（分段，子流程名称是成员写的）与实例短 ID（等宽字体）；主链没有短 ID。拼起来是 {@link chainLabel}。 */
+export function chainLabelParts(chain: ChainRunView): { name: TextPart[]; id: string | null } {
 	const subflow = chain.depth > 0;
 	return {
-		name: chainName({ chain_id: chain.chain_id, subflow, name: chain.name }),
+		name: chainNameParts({ chain_id: chain.chain_id, subflow, name: chain.name }),
 		id: subflow ? shortId(chain.id) : null,
 	};
 }
@@ -88,25 +91,37 @@ export function stopSubflowTarget(
 }
 
 /** 停止子流程节点停止的子流程（按子流程入口 ID）在运行里的名称（每次运行每个子流程最多一个实例）。 */
-export function stoppedSubflowLabel(run: RunView, subflowId: string): string {
+export function stoppedSubflowLabel(run: RunView, subflowId: string): TextPart[] {
 	const chain = run.chains.find((c) => c.chain_id === subflowId);
-	return chainName({ chain_id: subflowId, subflow: true, name: chain?.name ?? null });
+	return chainNameParts({ chain_id: subflowId, subflow: true, name: chain?.name ?? null });
 }
 
 /**
  * 合并视图的日志面板上，日志文件有问题的任务的说明（#721）：最多列 {@link LOG_FILE_PROBLEMS_SHOWN} 个（控制面给的更多，写「等共 N 个」），
- * 每个写明是不在了还是比记录的短；没有问题时为 null。节点名是成员写的文字，和紧挨着的「输出太长」那一行一样直接显示（归 #714）。
+ * 每个写明是不在了还是比记录的短；没有问题时为 null。节点名、子流程名是成员写的，各自是一段（#714）。
  */
 export function logFileProblemsNote(
 	run: RunView,
 	problems: readonly (LogOrigin & { problem: "missing" | "short" })[],
 	total: number,
-): string | null {
+): TextPart[] | null {
 	if (problems.length === 0) return null;
-	const items = problems
-		.slice(0, LOG_FILE_PROBLEMS_SHOWN)
-		.map((p) => `${logOrigin(run, p)}（${MESSAGE.logFileProblemKind[p.problem]}）`);
-	return MESSAGE.logFilesProblem(items, Math.max(total, problems.length));
+	const all = Math.max(total, problems.length);
+	const shown = problems.slice(0, LOG_FILE_PROBLEMS_SHOWN);
+	const items = joinParts(
+		shown.map((p) => [
+			...logOrigin(run, p),
+			p.problem === "missing" ? fixed`（不在了）` : fixed`（比记录的短）`,
+		]),
+		fixed`、`,
+	);
+	return [
+		untrusted(String(all)),
+		fixed` 个任务的日志文件有问题：`,
+		...items,
+		...(all > shown.length ? [fixed`，等共 `, untrusted(String(all)), fixed` 个`] : []),
+		fixed`。这些任务这里只有剩下的日志，下载整个运行的日志也会失败；可能被删除、截短、主机掉电，或数据库和数据目录分开恢复，要找回只能从备份恢复数据目录。`,
+	];
 }
 
 export const isAlways = (decl: StoredNode | undefined) =>
@@ -124,12 +139,14 @@ export function findNode(run: RunView, ref: NodeRef | null): NodeRunView | undef
  * 显示名称取自运行视图（日志行只带节点 ID）；节点只有一次尝试时省略尝试序号（运行视图里还没有新的尝试时，
  * 按这一行自己的序号判断）。
  */
-export function logOrigin(run: RunView, origin: LogOrigin): string {
+export function logOrigin(run: RunView, origin: LogOrigin): TextPart[] {
 	const node = findNode(run, { chainInstanceId: origin.chain_instance_id, nodeId: origin.node_id });
 	const retried = origin.attempt > 1 || (node?.attempts.length ?? 0) > 1;
-	const subflow = origin.subflow === null ? "" : `${origin.subflow || UNNAMED_SUBFLOW_LABEL} / `;
-	const name = runNodeName(node ?? { node_id: origin.node_id });
-	return `${subflow}${name}${retried ? ` #${origin.attempt}` : ""}`;
+	return [
+		...(origin.subflow === null ? [] : [...subflowNameParts(origin.subflow), fixed` / `]),
+		...nodeNameParts(node ?? { node_id: origin.node_id }),
+		...(retried ? [fixed` #`, untrusted(String(origin.attempt))] : []),
+	];
 }
 
 /**
@@ -212,8 +229,8 @@ export interface RunFailure {
 	location: string | null;
 	/** 失败的那次尝试结束的时间（控制面时间）；没有时为 null。 */
 	endedAt: string | null;
-	/** 节点所在的子流程实例（「子流程 压测监控 · 5e2d」）；主链上的节点为 null。 */
-	chain: string | null;
+	/** 节点所在的子流程实例（「子流程 压测监控 · 5e2d」，子流程名称是成员写的一段）；主链上的节点为 null。 */
+	chain: TextPart[] | null;
 }
 
 function failureOf({ chain, node }: { chain: ChainRunView; node: NodeRunView }): RunFailure {
@@ -227,7 +244,7 @@ function failureOf({ chain, node }: { chain: ChainRunView; node: NodeRunView }):
 		detail: error?.message.trim() ?? "",
 		location: error?.location ?? null,
 		endedAt: attempt?.ended_at ?? null,
-		chain: chain.depth > 0 ? chainLabel(chain) : null,
+		chain: chain.depth > 0 ? chainParts(chain) : null,
 	};
 }
 
@@ -260,11 +277,19 @@ export const failureMessageSeparator = (failure: RunFailure): string =>
 
 /**
  * 失败摘要：「失败于 核对结果（verify）（第 2 次尝试）· AssertionError: 仍然漏拦」。
- * 监控页顶栏（悬停提示）与运行结束的通知共用这一份文字。
+ * 监控页顶栏（悬停提示）与运行结束的通知共用这一份文字。节点名（成员写的）、错误信息（节点写的）各自是一段。
  */
-export function failureSummary(failure: RunFailure): string {
-	const message = failure.message ? `${failureMessageSeparator(failure)}${failure.message}` : "";
-	return `失败于 ${runNodeName(failure.node)}${failureAttempt(failure)}${message}`;
+export function failureSummary(failure: RunFailure): TextPart[] {
+	return [
+		fixed`失败于 `,
+		...nodeNameParts(failure.node),
+		...(failure.attempt === null
+			? []
+			: [fixed`（第 `, untrusted(String(failure.attempt)), fixed` 次尝试）`]),
+		...(failure.message
+			? [failure.attempt === null ? fixed` · ` : fixed`· `, untrusted(failure.message)]
+			: []),
+	];
 }
 
 /** 浏览器标签页标题前的状态符号（标题只能是文字）。 */

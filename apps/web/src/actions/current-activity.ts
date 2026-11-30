@@ -1,5 +1,6 @@
 import type { AttemptView } from "@sfly/schema";
 import { NODE_ACTIONS } from "#/lib/copy";
+import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
 
 /**
  * 执行中的任务此刻在做什么（规格 #345 故事 29）：有正在做的动作时是动作（控制面选出的最外层、开始得最早的那个，
@@ -25,6 +26,12 @@ export function currentActivity(
 	return message ? { kind: "progress", message } : null;
 }
 
-/** 读屏用的一句话：「正在做 保持 4 小时」；没有动作时是进度的说明。不带已持续多久（每秒都在变）。 */
-export const activityLabel = (activity: CurrentActivity): string =>
-	`${NODE_ACTIONS.doing} ${activity.kind === "action" ? activity.name : activity.message}`;
+/**
+ * 读屏用的一句话：「正在做 保持 4 小时」；没有动作时是进度的说明。不带已持续多久（每秒都在变）。
+ * 动作名、进度的说明是节点写的，各自是一段（在自己的边界上处理，#714）。
+ */
+export const activityParts = (activity: CurrentActivity): TextPart[] => [
+	untrusted(NODE_ACTIONS.doing),
+	fixed` `,
+	untrusted(activity.kind === "action" ? activity.name : activity.message),
+];

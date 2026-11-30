@@ -1,13 +1,15 @@
 import { focusValueText, type RunFocus, type RunFocusItem } from "@sfly/schema";
 import { cn } from "cn";
 import type { ComponentProps, ComponentType } from "react";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { FOCUS } from "#/lib/copy";
+import { type TextPart, untrusted } from "#/lib/untrusted-text";
 import { Truncate } from "@/components/ui/truncate";
 import { AnomalyMark } from "./AnomalyNote";
 import { FocusValue, isStaleValue } from "./FocusValue";
 import {
 	anomalyText,
+	chartMissingParts,
 	focusItemTitle,
 	readingLabel,
 	readingState,
@@ -26,11 +28,12 @@ interface CellProps {
 interface Look {
 	row: string;
 	more: string;
-	name(item: RunFocusItem, mode: RunFocus["mode"]): string;
+	/** 名称（分段：成员起的名字、节点包声明的图表标题各自是一段）。 */
+	name(item: RunFocusItem, mode: RunFocus["mode"]): TextPart[];
 	/** 悬停一行看到的文字。 */
 	title(item: RunFocusItem, generatedAt: string, runEnded: boolean): string | undefined;
-	/** 单行文字（名称、失效的原因）。 */
-	Text: ComponentType<{ className: string; children: string }>;
+	/** 单行文字（名称、失效的原因），分段。 */
+	Text: ComponentType<{ className: string; parts: TextPart[] }>;
 	Value: ComponentType<CellProps>;
 	/** 一行最右边；没有时为 null。 */
 	Foot: ComponentType<CellProps> | null;
@@ -40,12 +43,12 @@ interface Look {
 const CARD: Look = {
 	row: "h-5",
 	more: "flex h-5 items-center text-fg-3",
-	name: (item) => item.chart,
+	name: (item) => [untrusted(item.chart)],
 	title: readingLabel,
 	// 卡片是装饰，里面不放可聚焦的东西：直接截断。
-	Text: ({ className, children }) => (
+	Text: ({ className, parts }) => (
 		<span className={cn("min-w-0 truncate", className)}>
-			<UntrustedText text={children} />
+			<UntrustedParts parts={parts} />
 		</span>
 	),
 	Value: ({ item }) => (
@@ -75,11 +78,7 @@ const SLOT: Look = {
 	name: focusItemTitle,
 	title: () => undefined,
 	// 被截断时可以聚焦看全文。
-	Text: ({ className, children }) => (
-		<Truncate untrusted className={className}>
-			{children}
-		</Truncate>
-	),
+	Text: ({ className, parts }) => <Truncate className={className} parts={parts} />,
 	Value: ({ item }) => <FocusValue item={item} className="text-xs font-normal" />,
 	Foot: ({ item, generatedAt, mode }) => {
 		const reason = anomalyText(item, generatedAt);
@@ -155,9 +154,9 @@ export function FocusRows({
 					className={cn("flex min-w-0 items-center gap-1.5", look.row)}
 				>
 					{item.anomaly && <AnomalyMark className="flex-none" />}
-					<look.Text className="min-w-6 text-fg-2">{look.name(item, mode)}</look.Text>
+					<look.Text className="min-w-6 text-fg-2" parts={look.name(item, mode)} />
 					{item.unavailable ? (
-						<look.Text className="text-fg-3">{FOCUS.chartMissing(item.chart)}</look.Text>
+						<look.Text className="text-fg-3" parts={chartMissingParts(item.chart)} />
 					) : (
 						<look.Value item={item} generatedAt={generatedAt} mode={mode} />
 					)}

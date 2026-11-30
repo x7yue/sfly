@@ -17,6 +17,7 @@ from sfly.cli import (
     agent,
     api,
     login,
+    operation,
     package,
     run_artifacts,
     run_exec,
@@ -383,6 +384,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     agent.register(sub)
     secret.register(sub)
     package.register(sub)
+    operation.register(sub)
     api.register(sub)
 
     arguments = list(sys.argv[1:] if argv is None else argv)

@@ -15,6 +15,7 @@ import {
 	VIA_NAME_PATTERN,
 } from "@sfly/schema";
 import { NODE_STATUS, notRunNote } from "#/lib/node-status";
+import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
 
 /**
  * 界面文案（故事 79：文案集中管理，不引入 i18n 框架；规则见 docs/DESIGN-SYSTEM.md「文案」一节）。
@@ -162,23 +163,66 @@ export const FOCUS = {
 	 * （控制面只对开始执行了的节点判断无新数据）：有点时写最后一个点多久前和采样间隔（点不够两个时没有采样间隔），
 	 * 一个点都没有时写开始执行了多久。
 	 */
-	logDetail: (node: string, level: string, clock: string, message: string, count: number) =>
-		`${node} 的 ${level}（${clock}）：${message}${count > 1 ? ` · 这次${TERM.attempt}共有 ${count} 条 ${LOG_ALERT_LEVELS}` : ""}`,
-	staleDetail: (node: string, ago: string, every: string | null) =>
-		`${node} 仍在执行，但最后一个点在 ${ago} 前${every === null ? "" : `，采样间隔 ${every}`}。${STALE_HINT}`,
-	noDataDetail: (node: string, ago: string) =>
-		`${node} 已经执行了 ${ago}，${MESSAGE_NO_DATA}。${STALE_HINT}`,
-	failedDetail: (node: string, message: string) => `${node} 失败${message ? `：${message}` : "。"}`,
-	retryDetail: (node: string, clock: string, attempt: number, message: string) =>
-		`${node} 在 ${clock} 开始重试（${attemptLabel(attempt)}）${message ? `，上一次${TERM.attempt}失败：${message}` : "。"}`,
+	// 节点名（成员写的）、日志和错误信息（节点写的，多行）各自是一段；控制台自己的文字是不插值的字面量，
+	// 别的值（时刻、时长、级别）也按一段，在自己的边界上处理（#714）。
+	logDetail: (
+		node: TextPart[],
+		level: string,
+		clock: string,
+		message: string,
+		count: number,
+	): TextPart[] => [
+		...node,
+		fixed` 的 `,
+		untrusted(level),
+		fixed`（`,
+		untrusted(clock),
+		fixed`）：`,
+		untrusted(message, "text"),
+		...(count > 1
+			? [fixed` · 这次尝试共有 `, untrusted(String(count)), fixed` 条 WARN / ERROR`]
+			: []),
+	],
+	staleDetail: (node: TextPart[], ago: string, every: string | null): TextPart[] => [
+		...node,
+		fixed` 仍在执行，但最后一个点在 `,
+		untrusted(ago),
+		fixed` 前`,
+		...(every === null ? [] : [fixed`，采样间隔 `, untrusted(every)]),
+		fixed`。`,
+		untrusted(STALE_HINT),
+	],
+	noDataDetail: (node: TextPart[], ago: string): TextPart[] => [
+		...node,
+		fixed` 已经执行了 `,
+		untrusted(ago),
+		fixed`，`,
+		untrusted(MESSAGE_NO_DATA),
+		fixed`。`,
+		untrusted(STALE_HINT),
+	],
+	failedDetail: (node: TextPart[], message: string): TextPart[] => [
+		...node,
+		...(message ? [fixed` 失败：`, untrusted(message, "text")] : [fixed` 失败。`]),
+	],
+	retryDetail: (node: TextPart[], clock: string, attempt: number, message: string): TextPart[] => [
+		...node,
+		fixed` 在 `,
+		untrusted(clock),
+		fixed` 开始重试（第 `,
+		untrusted(String(attempt)),
+		fixed` 次尝试）`,
+		...(message ? [fixed`，上一次尝试失败：`, untrusted(message, "text")] : [fixed`。`]),
+	],
 	/**
 	 * 概览「需要注意」每行右侧直达按钮的文字：同一页里切到「详情」去看（`viewInLabel`）：WARN / ERROR 看那一行日志，
 	 * 没有新数据看那个节点的日志，失败和重试看它的尝试。
 	 */
 	viewLogLine: (level: string) => viewInLabel(MONITOR_VIEW_LABEL.detail, `${level} 那一行`),
-	viewNodeLogs: (node: string) => viewInLabel(MONITOR_VIEW_LABEL.detail, `${node} 的日志`),
-	viewNodeAttempts: (node: string) =>
-		viewInLabel(MONITOR_VIEW_LABEL.detail, `${node} 的${TERM.attempt}`),
+	viewNodeLogs: (node: TextPart[]): TextPart[] =>
+		viewInParts(MONITOR_VIEW_LABEL.detail, [...node, fixed` 的日志`]),
+	viewNodeAttempts: (node: TextPart[]): TextPart[] =>
+		viewInParts(MONITOR_VIEW_LABEL.detail, [...node, fixed` 的尝试`]),
 	/** 概览最后一段列不下的 WARN / ERROR：其余在「详情」的日志里。 */
 	otherAlertsRest: (shown: number) =>
 		`最近 ${shown} 条，其余在${MONITOR_VIEW_LABEL.detail}的日志里查看`,
@@ -202,8 +246,8 @@ export const FAILURE_AREA = {
 	fullMessage: (expanded: boolean) => `${expanded ? ACTION.collapse : ACTION.expand}全文`,
 	/** 另有几个节点也失败了：节点名在后面列出。 */
 	others: (count: number) => `另有 ${count} 个${TERM.node}也失败了`,
-	viewAttempts: (node: string) => FOCUS.viewNodeAttempts(node),
-	viewLogs: (node: string) => FOCUS.viewNodeLogs(node),
+	viewAttempts: (node: TextPart[]) => FOCUS.viewNodeAttempts(node),
+	viewLogs: (node: TextPart[]) => FOCUS.viewNodeLogs(node),
 } as const;
 
 /** 注释框各字段的名称：检查器的字段错误和版本对比共用。 */
@@ -496,9 +540,6 @@ export const viaLabel = (via: string) =>
 /** 「已新建场景「巡检」」：新建弹窗成功后的提示，控制台「开始使用」里做完的那一步也写这一句。 */
 export const scenarioCreatedLabel = (name: string) => `已新建场景「${name}」`;
 
-/** 「预设：压测 A 集群」：运行监控页顶栏、运行记录里这个运行用的运行预设（触发时记下的名称）。 */
-export const presetLabel = (name: string) => `预设：${name}`;
-
 /** 失效的运行预设（GLOSSARY）的状态词：运行抽屉的选择框、管理对话框的列表、「再次运行」的提示里都写它。 */
 export const PRESET_INVALID_LABEL = "已失效";
 
@@ -520,11 +561,24 @@ export const hiddenSeriesLabel = {
 /** 检查器的图表列表里说明图表不能缩放，要缩放得去运行监控的详情。 */
 export const ZOOM_IN_DETAIL_LABEL = `要缩放，打开${MONITOR_DETAIL_LABEL}`;
 
-/** 「在运行监控详情里打开 fetch」：去另一个页面里看这个节点的按钮或链接（同一页里切视图用 {@link viewInLabel}）。 */
-export const openInLabel = (place: string, node: string) => `在${place}里打开 ${node}`;
-
-/** 「在详情里查看 fetch」「在日志里查看 10:00:01」：同一页里切到另一个视图或页签去看某样东西（去另一个页面用 {@link openInLabel}）。 */
+/** 「在详情里查看 fetch」「在日志里查看 10:00:01」：同一页里切到另一个视图或页签去看某样东西（去另一个页面用 {@link openInParts}）。 */
 export const viewInLabel = (place: string, what: string) => `在${place}里查看 ${what}`;
+
+/** {@link viewInLabel} 的分段写法：要看的东西里拼着成员写的名字时用（名字各自是一段）。 */
+export const viewInParts = (place: string, what: TextPart[]): TextPart[] => [
+	fixed`在`,
+	untrusted(place),
+	fixed`里查看 `,
+	...what,
+];
+
+/** 「在运行监控详情里打开 fetch」：去另一个页面里看这个节点的按钮或链接（同一页里切视图用 {@link viewInParts}）；节点名各自是一段。 */
+export const openInParts = (place: string, node: TextPart[]): TextPart[] => [
+	fixed`在`,
+	untrusted(place),
+	fixed`里打开 `,
+	...node,
+];
 
 /** 关注项读数里来源节点成功、已停止或已取消后的「最终值」：读数的脚注和可访问名称共用。 */
 export const FINAL_VALUE_LABEL = "最终值";
@@ -780,14 +834,6 @@ export const MESSAGE = {
 		"这次尝试写过日志，但日志文件不在了：这里没有可显示的内容，下载这份日志也会失败。可能被删除、主机掉电，或数据库和数据目录分开恢复；要找回只能从备份恢复数据目录。",
 	logFileShort:
 		"日志文件比记录的短：下面只有剩下的内容，下载这份日志会失败。可能被截短、被删除、主机掉电，或数据库和数据目录分开恢复；缺的部分只能从备份恢复数据目录。",
-	/**
-	 * 合并视图：`items` 是列出的任务（控制面最多给 20 个，这里只写前 {@link LOG_FILE_PROBLEMS_SHOWN} 个：节点和尝试，各是不在了还是变短了），
-	 * `total` 是总数（超过列出的写「等共 N 个」，和下载的 410 说明一致）。
-	 */
-	logFilesProblem: (items: readonly string[], total: number) =>
-		`${total} 个任务的日志文件有问题：${items.join("、")}${total > items.length ? `，等共 ${total} 个` : ""}。这些任务这里只有剩下的日志，下载整个运行的日志也会失败；可能被删除、截短、主机掉电，或数据库和数据目录分开恢复，要找回只能从备份恢复数据目录。`,
-	/** 合并视图里每个有问题的任务后面的括号。 */
-	logFileProblemKind: { missing: "不在了", short: "比记录的短" },
 	/** 日志文件有问题、又没有行可显示时的空态：中性的一句（上面那一行已经说了是什么问题）；筛选、范围先判断。 */
 	logFileGoneEmpty: "没有可显示的日志。",
 	archived: "已归档",

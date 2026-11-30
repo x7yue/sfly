@@ -19,11 +19,11 @@ import { type ActionFilter, NO_FILTER } from "#/actions/action-details";
 import { actionCount } from "#/actions/action-table";
 import { useActionSummary } from "#/actions/use-task-actions";
 import { ErrorMessage } from "#/components/feedback/error-message";
-import { NodeName, runNodeName } from "#/components/node-name";
+import { NodeName } from "#/components/node-name";
 import { ResizeHandle } from "#/components/ResizeHandle";
 import { useShortcut } from "#/components/shortcuts";
 import { nodeStatusView, StatusPill } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { apiQuery, apiUrl } from "#/lib/api";
 import {
 	ACTION,
@@ -43,10 +43,19 @@ import {
 	TIME_NOT_RECORDED,
 } from "#/lib/format";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { member } from "#/lib/member-fields";
 import { NODE_STATUS } from "#/lib/node-status";
 import { STATUS_POLL_MS } from "#/lib/polling";
+import { nodeNameParts } from "#/lib/run-names";
 import { shortcutText } from "#/lib/shortcuts";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import {
+	fixed,
+	joinParts,
+	type TextPart,
+	untrusted,
+	untrustedPartsPlain,
+	untrustedPlain,
+} from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -416,15 +425,17 @@ function ScopeLabel({
 		<span className="inline-flex h-6 max-w-96 min-w-0 items-center rounded-md border border-border bg-raised pl-2 text-xs text-fg-1">
 			<span data-testid="bp-scope" className="flex min-w-0 whitespace-nowrap">
 				范围：
-				{name && <Truncate>{name}</Truncate>}
+				{name && <Truncate parts={[member("node.display_name", name)]} />}
 				<span className="flex-none">
-					{name ? `（${node.node_id}）` : node.node_id}
+					{name && "（"}
+					<MemberText field="node.id" text={node.node_id} />
+					{name && "）"}
 					{suffix}
 				</span>
 			</span>
 			<button
 				type="button"
-				aria-label={`清除范围，不再只看 ${runNodeName(node)}`}
+				aria-label={untrustedPartsPlain([fixed`清除范围，不再只看 `, ...nodeNameParts(node)])}
 				title={`清除范围（${shortcutText("monitor-deselect")}）`}
 				onClick={onClear}
 				className="grid size-5.5 place-items-center rounded-md text-fg-3 hover:bg-raised-2 hover:text-fg-1"
@@ -435,7 +446,12 @@ function ScopeLabel({
 	);
 }
 
-const noAttempt = (node: NodeRunView) => `${runNodeName(node)} ${NODE_STATUS[node.status].notRun}`;
+/** 「显示名称（节点 ID） 还没有执行」：显示名称、节点 ID 是成员写的，各自是一段。 */
+const noAttempt = (node: NodeRunView) => (
+	<>
+		<UntrustedParts parts={nodeNameParts(node)} /> {NODE_STATUS[node.status].notRun}
+	</>
+);
 
 function Segmented({
 	label,
@@ -555,9 +571,11 @@ function RunLogsTab({
 	onOrigin: (line: RunLogLine) => void;
 }) {
 	const origin = useCallback((line: RunLogLine) => logOrigin(run, line), [run]);
-	const truncated = logs.truncatedTasks.map((t) => logOrigin(run, t)).join("、");
-	// 节点名、子流程名是成员写的文字：和紧挨着的「输出太长」那一行（`truncated`）一样现在直接显示，没有经 `UntrustedText`——
-	// 两行不要一个经、一个不经；那一行连同这一行一起换，归 #714。
+	// 节点名、子流程名是成员写的：每个任务的来源各自分段，列表用固定的「、」连起来（#714）。
+	const truncated = joinParts(
+		logs.truncatedTasks.map((t) => logOrigin(run, t)),
+		fixed`、`,
+	);
 	const gone = logFileProblemsNote(run, logs.fileProblems, logs.fileProblemsTotal);
 	return (
 		<LogsView
@@ -565,8 +583,14 @@ function RunLogsTab({
 			lineKey={runLineKey}
 			origin={origin}
 			onOrigin={onOrigin}
-			truncated={truncated ? `${truncated} 的${MESSAGE.logTruncated}` : null}
-			fileProblem={gone}
+			truncated={
+				truncated.length > 0 ? (
+					<>
+						<UntrustedParts parts={truncated} /> 的{MESSAGE.logTruncated}
+					</>
+				) : null
+			}
+			fileProblem={gone && <UntrustedParts parts={gone} />}
 			filtered={filtered}
 			scoped={filter !== null}
 			noOutput={run.ended_at !== null ? "这次运行没有日志输出。" : MESSAGE.logOutputPending}
@@ -601,13 +625,13 @@ function LogsView<L extends LogLineView>({
 	reveal?: LogReveal<L>;
 	lineKey: (line: L) => string;
 	/** 来源节点列；不给时没有这一列。 */
-	origin?: (line: L) => string;
+	origin?: (line: L) => TextPart[];
 	/** 选中这一行的来源节点；不给时来源节点名不能点。 */
 	onOrigin?: (line: L) => void;
-	/** 截断提示；没有截断时为 null。 */
-	truncated: string | null;
+	/** 截断提示；没有截断时为 null。合并视图里拼着节点名，调用方经 `UntrustedParts` 给。 */
+	truncated: ReactNode;
 	/** 日志文件不在了、变短了的说明（#721）；没有问题时为 null。有问题又没有行时，空态说的是文件的问题，不是「没有日志输出」。 */
-	fileProblem: string | null;
+	fileProblem: ReactNode;
 	/** 筛选了级别：没有日志时，说明文字是没有符合条件的日志。面板要不要自动收起不在这里判断，见 `hasNoLogs`。 */
 	filtered: boolean;
 	/** 只看筛选出的节点：这些节点里没有日志时，说明文字也是没有符合条件的日志。 */
@@ -763,7 +787,11 @@ function AttemptsTab({
 				return (
 					<article
 						key={a.task_id}
-						aria-label={`${runNodeName(n)} ${attemptLabel(a.attempt)}`}
+						aria-label={untrustedPartsPlain([
+							...nodeNameParts(n),
+							fixed` `,
+							untrusted(attemptLabel(a.attempt)),
+						])}
 						className={cn(
 							"rounded-lg border bg-bg p-2.5 text-xs",
 							a.error ? "border-danger-line" : "border-border-soft",
@@ -811,7 +839,9 @@ function AttemptsTab({
 								<>
 									<dt>停止</dt>
 									<dd className="m-0 font-sans">
-										{stoppedSubflowLabel(run, stopSubflowTarget(doc, n.node_id) as string)}
+										<UntrustedParts
+											parts={stoppedSubflowLabel(run, stopSubflowTarget(doc, n.node_id) as string)}
+										/>
 									</dd>
 								</>
 							)}

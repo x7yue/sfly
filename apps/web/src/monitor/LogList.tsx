@@ -2,7 +2,7 @@ import type { LogLineView } from "@sfly/schema";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { cn } from "cn";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { LOG_LEVEL_LABEL, MESSAGE } from "#/lib/copy";
 import {
 	formatClockMs,
@@ -11,6 +11,7 @@ import {
 	spansOtherDay,
 	TIME_NOT_RECORDED,
 } from "#/lib/format";
+import { fixed, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { ContextMenu, type ContextMenuAnchor, ContextMenuItem } from "@/components/ui/context-menu";
 import { type LogTimeKind, logLineTime } from "./log-time-kind";
 
@@ -110,8 +111,8 @@ export function LogList<L extends LogLineView>({
 	lines: L[];
 	/** 行的唯一键：单个任务用序号，合并时用任务加序号。 */
 	lineKey: (line: L) => string;
-	/** 来源节点列的文字；不给时没有这一列。 */
-	origin?: (line: L) => string;
+	/** 来源节点列的文字（子流程名、节点名是成员写的，各自是一段）；不给时没有这一列。 */
+	origin?: (line: L) => TextPart[];
 	/** 选中这一行的来源节点（点来源节点名，或行的右键菜单）；不给时来源节点名不能点，也没有菜单。 */
 	onOrigin?: (line: L) => void;
 	paging: LogPaging;
@@ -389,7 +390,9 @@ export function LogList<L extends LogLineView>({
 								// biome-ignore lint/a11y/useKeyWithClickEvents: 同上
 								<span
 									data-log-origin
-									title={onOrigin ? `${origin(line)}：只看这个节点的日志` : origin(line)}
+									title={untrustedPartsPlain(
+										onOrigin ? [...origin(line), fixed`：只看这个节点的日志`] : origin(line),
+									)}
 									className={cn(
 										"truncate text-fg-2",
 										onOrigin && "cursor-pointer underline-offset-2 hover:text-fg-1 hover:underline",
@@ -400,7 +403,7 @@ export function LogList<L extends LogLineView>({
 										onOrigin(line);
 									}}
 								>
-									{origin(line)}
+									<UntrustedParts parts={origin(line)} />
 								</span>
 							)}
 							{/* Agent 自己写入的提示行（Agent 时间跳变）不是节点的输出：来源用正文色，与其余来源区分。 */}
@@ -436,7 +439,7 @@ export function LogList<L extends LogLineView>({
 				>
 					{menu && (
 						<ContextMenuItem onClick={() => onOrigin(menu.line)}>
-							只看 {origin(menu.line)} 的日志
+							只看 <UntrustedParts parts={origin(menu.line)} /> 的日志
 						</ContextMenuItem>
 					)}
 				</ContextMenu>

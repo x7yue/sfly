@@ -981,9 +981,9 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 	try {
 		await db.query(
 			`insert into pending_operations (id, project_id, session_id, requested_by_user_id, kind, method, path, route,
-				params, request_hash, reason, approved_agents, status, created_at, decided_by_user_id, decided_at, result_status)
+				params, request_hash, reason, approved_agents, summary, status, created_at, decided_by_user_id, decided_at, result_status)
 			select $1, s.project_id, s.id, u.id, 'agent', 'POST', '/orchestrations/x/runs',
-				'POST /orchestrations/:id/runs', '{"id": "x"}', 'h', '没勾选', '{agent-b}', 'succeeded', now(), u.id, now(), 201
+				'POST /orchestrations/:id/runs', '{"id": "x"}', 'h', '没勾选', '{agent-b}', '{"state": "computed", "lines": [[{"text": "触发场景「"}, {"member": "x"}, {"text": "」"}]]}', 'succeeded', now(), u.id, now(), 201
 			from sessions s, (select id from users order by created_at limit 1) u where s.id = $2`,
 			[operationId, sessionId],
 		);

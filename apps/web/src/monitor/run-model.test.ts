@@ -6,11 +6,13 @@ import type {
 	TaskProgressView,
 } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
+import { partsText, type TextPart } from "#/lib/untrusted-text";
 import {
 	allRunFailures,
 	applyProgress,
 	chainLabel,
 	chainLabelParts,
+	chainParts,
 	failureSummary,
 	focusNode,
 	initialSelection,
@@ -23,6 +25,8 @@ import {
 	runDocumentTitle,
 	runFailure,
 } from "./run-model";
+
+const partsOrNull = (parts: TextPart[] | null) => parts && partsText(parts);
 
 const view = (status: RunView["status"], cancelled = false): RunView => ({
 	id: "00000000-0000-4000-8000-000000000001",
@@ -128,10 +132,15 @@ describe("子流程名称（#80 故事 1、23）", () => {
 
 	it("链名拆成名称和实例短 ID 两段，拼起来与完整链名一致", () => {
 		const sub = chain({});
-		expect(chainLabelParts(sub)).toEqual({ name: "子流程 监控", id: "6f1c2d3e" });
-		expect(`${chainLabelParts(sub).name} · ${chainLabelParts(sub).id}`).toBe(chainLabel(sub));
+		expect(partsText(chainLabelParts(sub).name)).toBe("子流程 监控");
+		expect(chainLabelParts(sub).id).toBe("6f1c2d3e");
+		expect(`${partsText(chainLabelParts(sub).name)} · ${chainLabelParts(sub).id}`).toBe(
+			chainLabel(sub),
+		);
+		expect(partsText(chainParts(sub))).toBe(chainLabel(sub));
 		const main = chain({ depth: 0, name: null, chain_id: "entry" });
-		expect(chainLabelParts(main)).toEqual({ name: "主链", id: null });
+		expect(partsText(chainLabelParts(main).name)).toBe("主链");
+		expect(chainLabelParts(main).id).toBeNull();
 	});
 });
 
@@ -168,13 +177,15 @@ describe("合并日志的来源节点（#222）", () => {
 		],
 	};
 	const origin = (chainInstanceId: string, subflow: string | null, nodeId: string, attempt = 1) =>
-		logOrigin(run, {
-			task_id: "t",
-			chain_instance_id: chainInstanceId,
-			subflow,
-			node_id: nodeId,
-			attempt,
-		});
+		partsText(
+			logOrigin(run, {
+				task_id: "t",
+				chain_instance_id: chainInstanceId,
+				subflow,
+				node_id: nodeId,
+				attempt,
+			}),
+		);
 
 	it("主链省略子流程名，只有一次尝试的节点省略尝试序号", () => {
 		expect(origin("main", null, "fetch")).toBe("fetch");
@@ -428,21 +439,23 @@ describe("失败的运行：失败摘要、默认选中的节点、标签页标�
 		const all = allRunFailures(failed);
 		expect(all.map((f) => f.ref.nodeId)).toEqual(["verify", "probe"]);
 		expect(all[0]).toEqual(runFailure(failed));
-		expect(all[1]).toMatchObject({
-			message: "boom",
-			chain: expect.stringMatching(/^子流程 sub · /),
-		});
+		expect(all[1]).toMatchObject({ message: "boom" });
+		expect(partsText(all[1]?.chain ?? [])).toMatch(/^子流程 sub · /);
 		expect(allRunFailures(view("success"))).toEqual([]);
 	});
 
 	it("失败摘要：节点、第几次尝试、错误信息的第一行；没有尝试记录或错误信息时省略", () => {
 		const failure = runFailure(failed);
 		if (!failure) throw new Error("没有失败");
-		expect(failureSummary(failure)).toBe("失败于 verify（第 2 次尝试）· AssertionError: 仍然漏拦");
-		expect(failureSummary({ ...failure, attempt: null })).toBe(
+		expect(partsText(failureSummary(failure))).toBe(
+			"失败于 verify（第 2 次尝试）· AssertionError: 仍然漏拦",
+		);
+		expect(partsText(failureSummary({ ...failure, attempt: null }))).toBe(
 			"失败于 verify · AssertionError: 仍然漏拦",
 		);
-		expect(failureSummary({ ...failure, message: "" })).toBe("失败于 verify（第 2 次尝试）");
+		expect(partsText(failureSummary({ ...failure, message: "" }))).toBe(
+			"失败于 verify（第 2 次尝试）",
+		);
 	});
 
 	it("失败摘要里的原因：去掉异常的模块路径；第一行以冒号结尾时接上下一行（断言失败的第 1 条）", () => {
@@ -671,14 +684,12 @@ describe("logFileProblemsNote（合并视图里日志文件有问题的任务的
 	});
 
 	it("没有问题时为 null", () => {
-		expect(logFileProblemsNote(run, [], 0)).toBeNull();
+		expect(partsOrNull(logFileProblemsNote(run, [], 0))).toBeNull();
 	});
 
 	it("每个任务写明是不在了还是比记录的短，总数写在前面，下载也会失败、只能从备份恢复", () => {
-		const note = logFileProblemsNote(
-			run,
-			[problem("fetch", "missing"), problem("verify", "short", 2)],
-			2,
+		const note = partsOrNull(
+			logFileProblemsNote(run, [problem("fetch", "missing"), problem("verify", "short", 2)], 2),
 		);
 
 		expect(note).toContain("2 个任务的日志文件有问题");
@@ -692,7 +703,7 @@ describe("logFileProblemsNote（合并视图里日志文件有问题的任务的
 	it("最多列 5 个，总数大于列出的写「等共 N 个」（控制面一次给 20 个，总数在 file_problems_total）", () => {
 		const many = Array.from({ length: 20 }, (_, i) => problem(`n${i}`, "missing"));
 
-		const note = logFileProblemsNote(run, many, 25) as string;
+		const note = partsOrNull(logFileProblemsNote(run, many, 25)) as string;
 
 		expect(note).toContain("25 个任务的日志文件有问题");
 		expect(note.match(/n\d+（不在了）/g)).toHaveLength(5);
@@ -702,6 +713,8 @@ describe("logFileProblemsNote（合并视图里日志文件有问题的任务的
 	});
 
 	it("总数小于列出的个数时（旧数据）以列出的为准", () => {
-		expect(logFileProblemsNote(run, [problem("fetch", "missing")], 0)).toContain("1 个任务");
+		expect(partsOrNull(logFileProblemsNote(run, [problem("fetch", "missing")], 0))).toContain(
+			"1 个任务",
+		);
 	});
 });

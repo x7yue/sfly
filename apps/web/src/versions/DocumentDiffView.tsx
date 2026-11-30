@@ -10,9 +10,9 @@ import {
 	fixed,
 	joinParts,
 	joinUntrusted,
+	jsonParts,
 	type TextPart,
-	untrusted,
-	untrustedJsonString,
+	valueParts,
 } from "#/lib/untrusted-text";
 
 /**
@@ -218,35 +218,6 @@ function ChangeRow({
 /** 原样的值写成一行字：字符串原样，别的写成 JSON（只给不显示的地方用，例如 React 的 key）。 */
 const valueText = (value: unknown): string =>
 	typeof value === "string" ? value : (JSON.stringify(value) ?? String(value));
-
-/**
- * 一个值写成一句话的各段：字符串本身是不可信的一段；别的写成 JSON，**每个字符串（键和值）在它自己的边界上**是不可信的一段，
- * 引号、括号、逗号、冒号是固定文案。先整段 `JSON.stringify` 再处理的话，字符串开头的零宽连接符前面多了一个引号，位置规则就判断不到了。
- * 字符串里原样显示的部分照 JSON 转义（{@link untrustedJsonString}）：内容里的 `"`、`,` 和数组的语法分得开。
- */
-function valueParts(value: unknown): TextPart[] {
-	return typeof value === "string" ? [untrusted(value)] : jsonParts(value);
-}
-
-function jsonParts(value: unknown): TextPart[] {
-	if (typeof value === "string") return [fixed`"`, untrustedJsonString(value), fixed`"`];
-	if (Array.isArray(value)) {
-		return [fixed`[`, ...joinParts(value.map(jsonParts), fixed`,`), fixed`]`];
-	}
-	if (isRecord(value)) {
-		const entries = Object.entries(value).filter(([, v]) => v !== undefined);
-		return [
-			fixed`{`,
-			...joinParts(
-				entries.map(([key, v]) => [fixed`"`, untrustedJsonString(key), fixed`":`, ...jsonParts(v)]),
-				fixed`,`,
-			),
-			fixed`}`,
-		];
-	}
-	// 数字、布尔、null：没有可以藏东西的地方，照样当不可信的一段。
-	return [untrusted(JSON.stringify(value) ?? String(value))];
-}
 
 /** 单行、不可信：认不出来的值都按这个最严的写法。 */
 const Line = ({ value }: { value: unknown }) => <UntrustedParts parts={valueParts(value)} />;

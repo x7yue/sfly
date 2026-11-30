@@ -1,7 +1,9 @@
 import { cn } from "cn";
 import { nodeStatusView, STATUS } from "#/components/status";
-import { chainLabel, skippedCountLabel } from "#/lib/copy";
+import { skippedCountLabel } from "#/lib/copy";
 import { nodeStatusDisplay } from "#/lib/node-status";
+import { chainNameParts } from "#/lib/run-names";
+import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 
 /**
  * 各链进度条（原型 chainBars / chainBarsOne）：每个节点一段竖向短段，读屏读出「主链 2/3」。
@@ -42,23 +44,35 @@ export function ChainProgressCount({
 	);
 }
 
-/** 一条链的进度条、线路缩略的读屏名称与提示：「主链 1/4」，有被跳过的节点时接上「，跳过 2」。 */
-export function chainProgressName(label: string, nodes: readonly { status: string }[]): string {
+/**
+ * 一条链的进度条、线路缩略的读屏名称与提示：「主链 1/4」，有被跳过的节点时接上「，跳过 2」。
+ * 链名里的子流程名称是成员写的一段（{@link listChainLabel}）；放进属性时过 `untrustedPartsPlain`。
+ */
+export function chainProgressName(
+	label: readonly TextPart[],
+	nodes: readonly { status: string }[],
+): TextPart[] {
 	const skipped = chainSkippedText(nodes);
-	return `${label} ${chainProgressText(nodes)}${skipped ? `，${skipped}` : ""}`;
+	return [
+		...label,
+		fixed` `,
+		untrusted(chainProgressText(nodes)),
+		...(skipped ? [fixed`，`, untrusted(skipped)] : []),
+	];
 }
 
 const SHAPE = { tall: "h-3 w-1.5", short: "h-2 w-1.5" };
 
-/** 一条链的进度条；label 是链的名称（{@link chainLabel}）。 */
+/** 一条链的进度条；label 是链的名称（{@link listChainLabel}，分段）。 */
 export function ChainBar({
 	label,
 	nodes,
 }: {
-	label: string;
+	label: readonly TextPart[];
 	nodes: readonly { node_id: string; status: string }[];
 }) {
-	const text = chainProgressName(label, nodes);
+	// 链名里有子流程的名称（成员写的）：只用在属性里，各段分别写成纯文字。
+	const text = untrustedPartsPlain(chainProgressName(label, nodes));
 	return (
 		<span
 			role="img"
@@ -98,7 +112,8 @@ export const listChainLabel = (chain: {
 	chain_id: string;
 	subflow: boolean;
 	subflow_name?: string | undefined;
-}) => chainLabel({ chain_id: chain.chain_id, subflow: chain.subflow, name: chain.subflow_name });
+}): TextPart[] =>
+	chainNameParts({ chain_id: chain.chain_id, subflow: chain.subflow, name: chain.subflow_name });
 
 /** 各链一行进度条；给出 max 时最多画这么多条，其余只计数（保证表格行高一致）。 */
 export function ChainBars({ chains, max }: { chains: readonly ChainProgressData[]; max?: number }) {

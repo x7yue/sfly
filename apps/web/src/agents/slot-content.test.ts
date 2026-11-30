@@ -1,7 +1,10 @@
 import type { RunFocus, RunFocusItem, RunningTaskView } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import { formatClock } from "#/lib/format";
+import { partsText, type TextPart } from "#/lib/untrusted-text";
 import { slotContent } from "./slot-content";
+
+const plain = (parts: TextPart[] | undefined) => parts && partsText(parts);
 
 const NOW = "2026-01-01T00:10:00.000Z";
 const at = (secondsAgo: number) => new Date(Date.parse(NOW) - secondsAgo * 1000).toISOString();
@@ -86,12 +89,12 @@ describe("槽位格里的内容", () => {
 			name: "保持 4 小时",
 			startedAt: Date.parse(hold.started_at),
 		});
-		expect(action.summary).toBe("正在做 保持 4 小时");
+		expect(plain(action.summary)).toBe("正在做 保持 4 小时");
 
 		const progress = { current: 3, total: 10, message: "第 3 批", time: null, agent_time: null };
 		const message = slotContent(task({ progress }), undefined);
 		expect(message.activity).toEqual({ kind: "progress", message: "第 3 批" });
-		expect(message.summary).toBe("正在做 第 3 批");
+		expect(plain(message.summary)).toBe("正在做 第 3 批");
 	});
 
 	it("准备中（还没开始执行）的任务没有「正在做」", () => {
@@ -142,7 +145,7 @@ describe("槽位格里的内容", () => {
 			focus(items),
 		);
 		const clock = formatClock(warn.at);
-		expect(content.summary).toBe(
+		expect(plain(content.summary)).toBe(
 			`正在做 保持 4 小时，3 项需要注意：下单延迟 1 条 WARN · ${clock}；内存 已 2m 10s 无新数据；CPU 1 条 WARN · ${clock}`,
 		);
 	});

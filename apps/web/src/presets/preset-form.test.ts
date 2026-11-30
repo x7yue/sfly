@@ -1,5 +1,6 @@
 import type { ParamDeclView, PresetView } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
+import { partsText, untrusted } from "#/lib/untrusted-text";
 import {
 	declsForPreset,
 	draftErrors,
@@ -10,7 +11,7 @@ import {
 	isChecked,
 	isRef,
 	paramIssues,
-	presetParamText,
+	presetParamParts,
 	setRefMode,
 	toggleParam,
 	toPresetBody,
@@ -311,7 +312,7 @@ describe("运行预设的编辑表单", () => {
 						],
 						params,
 					),
-				).toEqual({ token: "这个项目里没有密钥 nope（参数 token 引用它）" });
+				).toEqual({ token: [untrusted("这个项目里没有密钥 nope（参数 token 引用它）")] });
 			});
 			it("没有指到具体参数的问题不在里面", () => {
 				expect(
@@ -416,11 +417,15 @@ describe("把运行抽屉里填的值存为预设", () => {
 		});
 
 		it("只读显示：引用写「密钥 名字」，不是掩码；锁定的参数按 secret 显示", () => {
-			expect(presetParamText(preset.params[1] as PresetView["params"][number])).toBe(
+			expect(partsText(presetParamParts(preset.params[1] as PresetView["params"][number]))).toBe(
 				"密钥 dry_run_secret",
 			);
-			expect(presetParamText(preset.params[0] as PresetView["params"][number])).toBe("10.0.0.8");
-			expect(presetParamText({ name: "token", secret: true, value: "******" })).toBe("******");
+			expect(partsText(presetParamParts(preset.params[0] as PresetView["params"][number]))).toBe(
+				"10.0.0.8",
+			);
+			expect(partsText(presetParamParts({ name: "token", secret: true, value: "******" }))).toBe(
+				"******",
+			);
 			const flag = declsForPreset(decls, preset).find((p) => p.name === "dry_run") as ParamDeclView;
 			expect(flag.secret).toBe(true);
 		});
