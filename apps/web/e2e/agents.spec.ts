@@ -122,7 +122,10 @@ test("版本低于最低支持版本的 Agent 连接被拒绝：页顶列出它�
 	await expect(rack(page, "old-box")).toHaveCount(0);
 	await expect(rack(page, "agent-a")).toBeVisible();
 
+	// 升级之后连上：重新打开页面，确定地读一次列表（不等轮询）。
 	await connectAgent({ name: "old-box", agentVersion: "1.2.3" });
+	await page.reload();
+	await expect(rack(page, "agent-a")).toBeVisible();
 	await expect(banner).toHaveCount(0);
 	await expect(rack(page, "old-box")).toBeVisible();
 });

@@ -225,7 +225,6 @@ export type Hello = Message<"sfly.agent.v1.Hello"> & {
 
   /**
    * 发送这条消息时的 Agent 时间（Unix 毫秒）：Agent 机器的系统时间，可能是任何值，控制面不做范围检查（ADR 0018）。
-   * 只在 monotonic_ms 不为 0 时有意义。
    *
    * @generated from field: int64 agent_time_unix_ms = 10;
    */
@@ -376,7 +375,7 @@ export type Heartbeat = Message<"sfly.agent.v1.Heartbeat"> & {
   runningTasks: RunningTask[];
 
   /**
-   * Agent 的更新状态（ADR 0014）；不带这个字段的心跳不改变控制面保存的状态。
+   * Agent 的更新状态（ADR 0014），每次心跳都带。
    *
    * @generated from field: sfly.agent.v1.AgentUpdate update = 2;
    */
@@ -384,7 +383,7 @@ export type Heartbeat = Message<"sfly.agent.v1.Heartbeat"> & {
 
   /**
    * 发送这条消息时的 Agent 时间（Unix 毫秒）与单调时钟读数（毫秒），含义同 Hello 的同名字段：
-   * 控制面据此更新时钟偏差。monotonic_ms 为 0（没带读数）的心跳不改变控制面保存的时钟偏差。
+   * 控制面据此更新时钟偏差。
    *
    * @generated from field: int64 agent_time_unix_ms = 3;
    */
@@ -457,7 +456,6 @@ export type TaskStarted = Message<"sfly.agent.v1.TaskStarted"> & {
   /**
    * 执行器启动时的 Agent 时间（Unix 毫秒）与单调时钟读数（毫秒），含义同 Hello 的同名字段（ADR 0018）：
    * 控制面据此记下任务开始时的时钟偏差；任务的开始时间仍按收到这条消息的时刻记。
-   * monotonic_ms 为 0（没带读数）时不记偏差。
    *
    * @generated from field: int64 agent_time_unix_ms = 3;
    */
@@ -1087,7 +1085,7 @@ export type LogLine = Message<"sfly.agent.v1.LogLine"> & {
   /**
    * Agent 读到这一行（标准输出 / 标准错误的一次读取、事件管道的一次读取）时的单调时钟读数（毫秒），含义同
    * Hello.monotonic_ms。控制面按这次连接的对应关系把它折算成这一行的控制面时间（ADR 0018）；time_unix_ms
-   * 仍是 Agent 时间。0 表示没带读数：控制面时间取收到这一批的时刻。
+   * 仍是 Agent 时间。
    *
    * @generated from field: int64 monotonic_ms = 6;
    */
@@ -1099,7 +1097,7 @@ export type LogLine = Message<"sfly.agent.v1.LogLine"> & {
    * before：同一行里前一段结尾的最多 16 KiB（第一段没有）；after：同一行里后一段开头的最多 16 KiB（最后一段没有）。
    * 两段文字的两端都落在字符边界上。控制面在 before + text + after 上认完整的出现，只输出 text 那一段：开头落在 text 里的出现
    * 整个换成一个掩码，开头在 before 里的出现落在 text 里的部分去掉（前一段已经盖住了）。每一段自己就够用，不依赖别的段先后到达、
-   * 重发。每种写法的长度都不超过 16 KiB 的值保证认得出；更长的值不保证（不论跨几段，拆分处附近可能露出一部分，也可能只去掉而不留掩码），但不出错，露出的位置也不比不带上下文时多。没有拆分的行（包括不超过 64 KiB 的 SDK 日志）、旧版本 Agent 发的行两个都是空串
+   * 重发。每种写法的长度都不超过 16 KiB 的值保证认得出；更长的值不保证（不论跨几段，拆分处附近可能露出一部分，也可能只去掉而不留掩码），但不出错，露出的位置也不比不带上下文时多。没有拆分的行（包括不超过 64 KiB 的 SDK 日志）、0.5.0 及更早的 Agent（#663 之前）发的行两个都是空串
    * （旧控制面不认识这两个字段，收到就忽略）。
    *
    * @generated from field: string before = 7;
@@ -1161,7 +1159,7 @@ export type Progress = Message<"sfly.agent.v1.Progress"> & {
 
   /**
    * Agent 从事件管道读到这次进度时的单调时钟读数（毫秒），含义同 LogLine.monotonic_ms：控制面据此折算出
-   * 这次进度的控制面时间。0 表示没带读数：控制面时间取收到的时刻。
+   * 这次进度的控制面时间。
    *
    * @generated from field: int64 monotonic_ms = 7;
    */
@@ -1229,7 +1227,7 @@ export type MetricPoint = Message<"sfly.agent.v1.MetricPoint"> & {
 
   /**
    * 这个点的 Agent 时间（Unix 秒）：这一秒里最后一次上报时 SDK 记录的时间。原样记录，控制面不做范围检查，
-   * 也不用它排序或去重（ADR 0018）。旧版本 Agent 按它分秒合并。
+   * 也不用它排序或去重（ADR 0018）。
    *
    * @generated from field: int64 time_unix_s = 2;
    */
@@ -1265,7 +1263,6 @@ export type MetricPoint = Message<"sfly.agent.v1.MetricPoint"> & {
   /**
    * 这一秒的起点的单调时钟读数（毫秒，整秒）：Agent 从事件管道读到上报时打点，按「任务 × 序列 × 单调时钟秒」合并。
    * 控制面按连接时建立的对应关系把它折算成控制面时间，序列内的顺序、去重、分区和保留期都按折算后的时间。
-   * 0 表示没带读数：控制面时间取收到这一批的时刻。
    *
    * @generated from field: int64 monotonic_ms = 7;
    */
@@ -1624,7 +1621,7 @@ export type TaskResult = Message<"sfly.agent.v1.TaskResult"> & {
   /**
    * 任务结束（得到结果）时的 Agent 时间（Unix 毫秒）与单调时钟读数（毫秒），含义同 Hello 的同名字段（ADR 0018）：
    * 控制面据此记下任务结束时的时钟偏差；任务的结束时间仍按收到这条消息的时刻记。
-   * 结果在断线期间排队、重连后重发时，这两个值仍是结束那一刻的。monotonic_ms 为 0（没带读数）时不记偏差。
+   * 结果在断线期间排队、重连后重发时，这两个值仍是结束那一刻的。
    *
    * @generated from field: int64 agent_time_unix_ms = 6;
    */
@@ -1659,7 +1656,7 @@ export type TaskError = Message<"sfly.agent.v1.TaskError"> & {
 
   /**
    * 节点失败时出错的位置：节点代码里的那一行，写成「模块.函数 第 N 行」（执行器写在 output.json 的 error.location 里）。
-   * 空串表示没有（不是节点出错、取不到位置、旧版本 Agent 或 SDK）；控制面存成 null。
+   * 空串表示没有（不是节点出错、取不到位置、0.5.0 及更早的 Agent 或 SDK）；控制面存成 null。
    *
    * @generated from field: string location = 3;
    */

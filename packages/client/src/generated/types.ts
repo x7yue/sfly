@@ -391,7 +391,7 @@ export interface AttemptView {
 	/**
 	 * 任务开始、结束时的时钟偏差（ADR 0018）：Agent 在执行器启动、得到结果那一刻的 Agent 时间减去当时的控制面时间；
 	 * measured_at 加 offset_ms 就是那一刻的 Agent 时间。started_at / ended_at 仍是控制面收到消息的时刻。
-	 * 旧版本 Agent、升级之前的任务、不在 Agent 上执行的节点、不是由 Agent 上报而结束的任务为 null。
+	 * 升级之前的任务、不在 Agent 上执行的节点、不是由 Agent 上报而结束的任务为 null。
 	 */
 	start_clock_offset: ClockOffsetView | null;
 	end_clock_offset: ClockOffsetView | null;
@@ -981,7 +981,7 @@ export type ErrorClass = "unreachable" | "timeout" | "auth" | "quota" | "rate_li
 /**
  * 错误：kind 是错误类型（node_error、timeout、agent_lost、env_error、config_error）；message 可能带堆栈（空行之后）。
  * location 是节点失败时出错的位置：节点代码里的那一行，写成「模块.函数 第 N 行」（SDK 的执行器取，堆栈不带执行器自己的帧）；
- * 不是节点自己出错、取不到位置、旧版本 Agent 或 SDK 上报的、升级之前的任务为 null。
+ * 不是节点自己出错、取不到位置、0.5.0 及更早的 Agent 或 SDK 上报的、升级之前的任务为 null。
  */
 export interface ErrorView {
 	kind: string;
