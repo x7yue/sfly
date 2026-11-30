@@ -248,10 +248,18 @@ def line_time(line: Mapping[str, Any]) -> str:
 
 def format_log_line(line: Mapping[str, Any], label: str | None = None, *, indent: str = "") -> str:
     """`时间 级别 [链:节点] ⟦内容⟧`；内容是节点写的，在不可信内容的标记以内（`untrusted`，#425）；
-    有多行时，后面的行比第一行多缩进四格。`indent` 是整段日志缩进的格数（摘要里的日志缩在失败的任务下面）。"""
+    有多行时，后面的行比第一行多缩进四格。`indent` 是整段日志缩进的格数（摘要里的日志缩在
+    失败的任务下面）。"""
     text = untrusted(str(line["text"]).rstrip("\n"), indent=f"{indent}    ")
     parts = [line_time(line), f"{line['level']:<5}", *([label] if label else []), text]
     return indent + " ".join(parts)
+
+
+def action_fields_text(fields: Mapping[str, Any]) -> str:
+    """动作的字段：`键=值，键=值`；键和值都是节点写的，各自在不可信内容的标记以内（#425）。"""
+    return "，".join(
+        f"{untrusted(str(key))}={untrusted(str(value))}" for key, value in fields.items()
+    )
 
 
 # ---------------------------------------------------------------- 节点类型

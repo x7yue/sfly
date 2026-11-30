@@ -19,6 +19,7 @@ from sfly.cli.run_logs import RunIndex, RunNode, select
 from sfly.cli.run_view import (
     RUN_HELP,
     NodeRef,
+    action_fields_text,
     fetch_run,
     format_duration,
     format_number,
@@ -26,6 +27,7 @@ from sfly.cli.run_view import (
     resolve_run,
     with_display_name,
 )
+from sfly.cli.safe_text import untrusted
 from sfly.cli.session import Session, command, common_options
 
 # 文本里每个节点的输出最多写多少个字符（`--json` 给完整的输出）。
@@ -173,15 +175,19 @@ def render_outputs(
         head = with_display_name(ref.format(retried=row["attempts"] > 1), row.get("display_name"))
         body = json.dumps(row["outputs"], ensure_ascii=False, indent=2)
         lines = [f"{head}  {node_status_label(row['status'])}"]
+        more = None
         if len(body) > MAX_OUTPUT_CHARS:
             node = NodeRef(row["chain"], row["node"]).label
             full = f"sfly run show {run_id} --outputs --node {node} --json"
-            body = (
-                body[:MAX_OUTPUT_CHARS]
-                + f"\n……（输出共 {len(body)} 个字符，只显示前 {MAX_OUTPUT_CHARS} 个；"
-                + f"完整的输出用 {full}）"
+            more = (
+                f"……（输出共 {len(body)} 个字符，只显示前 {MAX_OUTPUT_CHARS} 个；"
+                f"完整的输出用 {full}）"
             )
-        lines.extend(f"  {line}".rstrip() for line in body.splitlines())
+            body = body[:MAX_OUTPUT_CHARS]
+        # 输出是节点写的：整段 JSON 在不可信内容的标记以内（#425），截断的说明在标记以外。
+        lines.append("  " + untrusted(body, indent="  "))
+        if more:
+            lines.append(f"  {more}")
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
 
@@ -254,17 +260,17 @@ def _action_row(
 
 def _action_lines(action: Mapping[str, Any], indent: str) -> list[str]:
     result = _ACTION_RESULT_LABEL.get(action["result"], action["result"])
+    # 动作的名称、字段、原因是节点写的：各自在不可信内容的标记以内（#425）。
     lines = [
-        f"{indent}{action['name']}"
+        f"{indent}{untrusted(str(action['name']))}"
         f"（{result}，耗时 {format_duration(action['duration_ms'])}，{action['ended_at']} 结束）"
     ]
     fields = action["fields"]
     if fields:
-        lines.append(f"{indent}  " + "，".join(f"{key}={value}" for key, value in fields.items()))
+        lines.append(f"{indent}  " + action_fields_text(fields))
     if action["reason"]:
-        first, *rest = str(action["reason"]).splitlines() or [""]
-        lines.append(f"{indent}  原因：{first}")
-        lines.extend(f"{indent}    {line}".rstrip() for line in rest)
+        reason = untrusted(str(action["reason"]), indent=f"{indent}    ")
+        lines.append(f"{indent}  原因：{reason}")
     return lines
 
 
@@ -281,17 +287,20 @@ def _render_action_task(index: RunIndex, row: Mapping[str, Any], *, failed_only:
     if names:
         table = format_table(
             ["名称", "总数", "失败", "有明细"],
-            [[n["name"], str(n["total"]), str(n["failed"]), str(n["reported"])] for n in names],
+            [
+                [untrusted(str(n["name"])), str(n["total"]), str(n["failed"]), str(n["reported"])]
+                for n in names
+            ],
         )
         lines.extend(f"  {line}" for line in table.splitlines())
     running = row.get("running") or []
     if running:
         lines.append("  正在做：")
         for action in running:
-            fields = "，".join(f"{k}={v}" for k, v in action["fields"].items())
+            fields = action_fields_text(action["fields"])
             lines.append(
-                f"    {'  ' * action['depth']}{action['name']}（{action['started_at']} 开始）"
-                + (f"  {fields}" if fields else "")
+                f"    {'  ' * action['depth']}{untrusted(str(action['name']))}"
+                f"（{action['started_at']} 开始）" + (f"  {fields}" if fields else "")
             )
     recent_failed = row["recent_failed"]
     if recent_failed:
