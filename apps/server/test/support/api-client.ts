@@ -4,6 +4,7 @@ import {
 	feishuBotsApi,
 	type QueueWaitView,
 	runsApi,
+	settledSchema,
 } from "@sfly/schema";
 import { expect } from "vitest";
 import { actAs } from "./credentials.js";
@@ -118,7 +119,7 @@ export class ApiClient {
 	async cancelOk(runId: string): Promise<RunView> {
 		const res = await this.cancel(runId);
 		expect(res.status, await res.clone().text()).toBe(200);
-		return runsApi.cancel.response.parse(await res.json());
+		return settledSchema(runsApi.cancel.response).parse(await res.json());
 	}
 
 	/** 运行视图（按 HTTP 契约解析，响应不符合契约时测试失败）。 */
