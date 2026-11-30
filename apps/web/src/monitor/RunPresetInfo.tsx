@@ -1,5 +1,7 @@
 import type { RunPresetView } from "@sfly/schema";
-import { presetLabel } from "#/lib/copy";
+import { MemberText, UntrustedParts } from "#/components/untrusted-text";
+import { presetLabelParts } from "#/lib/member-fields";
+import { untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
@@ -15,20 +17,24 @@ export function RunPresetInfo({ preset }: { preset: RunPresetView }) {
 				delay={150}
 				className="h-6.5 min-w-28 shrink-[2] cursor-pointer truncate rounded-md px-1.5 text-xs text-fg-2 hover:bg-raised hover:text-fg-1"
 			>
-				{presetLabel(preset.name)}
+				<UntrustedParts parts={presetLabelParts(preset.name)} />
 			</PopoverTrigger>
 			<PopoverContent
-				aria-label={presetLabel(preset.name)}
+				aria-label={untrustedPartsPlain(presetLabelParts(preset.name))}
 				align="start"
 				className="flex w-72 flex-col gap-2 p-3"
 			>
 				<p className="m-0 text-xs text-fg-2 wrap-anywhere">
-					这些参数的值来自预设「{preset.name}」，触发时已固定：
+					这些参数的值来自预设「
+					<MemberText field="preset.name" text={preset.name} />
+					」，触发时已固定：
 				</p>
 				<ul aria-label="预设参数" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
 					{preset.params.map((name) => (
 						<li key={name}>
-							<Badge className="font-mono">{name}</Badge>
+							<Badge className="font-mono">
+								<MemberText field="param.name" text={name} />
+							</Badge>
 						</li>
 					))}
 				</ul>

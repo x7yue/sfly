@@ -14,9 +14,10 @@ import { memo } from "react";
 import { Elapsed } from "#/components/elapsed";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { StatusDot } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { SESSION } from "#/lib/copy";
 import { formatClock, formatFullDateTime } from "#/lib/format";
+import { fixed, joinUntrusted } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { CommitRow } from "./CommitRow";
@@ -331,7 +332,16 @@ function NestedReposNote({
 }) {
 	return (
 		<p data-testid="turn-end-nested" className={cn("m-0 wrap-anywhere", className)}>
-			<UntrustedText text={SESSION.turnEnd.nestedRepos(nested.paths, nested.more)} />
+			{/* 仓库的路径是工作区里的（别人写的）：每个各自是一段，用「、」连起来。 */}
+			<UntrustedParts
+				parts={[
+					fixed`工作区里有嵌套的 git 仓库（`,
+					...joinUntrusted(nested.paths, fixed`、`),
+					nested.more
+						? fixed` 等），平台的提交不记录它们里面的改动`
+						: fixed`），平台的提交不记录它们里面的改动`,
+				]}
+			/>
 		</p>
 	);
 }

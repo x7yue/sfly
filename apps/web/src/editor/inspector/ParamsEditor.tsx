@@ -1,6 +1,7 @@
 import type { OrchestrationNode } from "@sfly/schema";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useId, useState } from "react";
+import { MemberText } from "#/components/untrusted-text";
 import { TERM } from "#/lib/copy";
 import { SECRET_NAME_HELP, SecretNameInput, useCanListSecrets } from "#/presets/SecretNameInput";
 import { Button } from "@/components/ui/button";
@@ -188,7 +189,8 @@ export function ParamsEditor({
 						<>
 							<DialogHeader>
 								<DialogTitle>
-									把参数 {pending?.name} 设为「{TERM.secret}」？
+									把参数 <MemberText field="param.name" text={pending?.name ?? ""} /> 设为「
+									{TERM.secret}」？
 								</DialogTitle>
 								<DialogDescription>
 									它现在的默认值会去掉：{TERM.secret} 参数的默认值只能引用项目密钥。
@@ -214,7 +216,8 @@ export function ParamsEditor({
 						<>
 							<DialogHeader>
 								<DialogTitle>
-									取消参数 {pending?.name} 的「{TERM.secret}」标记？
+									取消参数 <MemberText field="param.name" text={pending?.name ?? ""} /> 的「
+									{TERM.secret}」标记？
 								</DialogTitle>
 								<DialogDescription>
 									取消后，每次运行传入的值会在编辑器、触发表单、运行监控和日志里明文显示。

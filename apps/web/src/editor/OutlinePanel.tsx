@@ -4,6 +4,7 @@ import { ChevronRightIcon, PanelLeftCloseIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
 import { idParts, KIND_META } from "#/components/canvas/node-display";
 import { MESSAGE, TERM } from "#/lib/copy";
+import { memberPlain } from "#/lib/member-fields";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -194,7 +195,8 @@ function NodeList({
 									)}
 								/>
 							}
-							label={n.title === n.id ? title : `${title}\n${n.id}`}
+							// 节点 ID 先单独转写再拼进悬停的全文；点击定位用原值（上面的 onLocate）。
+							label={n.title === n.id ? title : `${title}\n${memberPlain("node.id", n.id)}`}
 						>
 							{Icon && <Icon aria-hidden className="size-3.5 flex-none text-fg-3" />}
 							<Truncate untrusted className="flex-1">
@@ -202,6 +204,7 @@ function NodeList({
 							</Truncate>
 							{n.title !== n.id && (
 								<Truncate
+									untrusted
 									keepEnd={idParts(n.id).tail.length}
 									className="max-w-[40%] flex-none font-mono text-xs text-fg-3"
 								>

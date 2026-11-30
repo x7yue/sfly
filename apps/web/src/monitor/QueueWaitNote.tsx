@@ -1,7 +1,7 @@
 import type { QueueWaitView } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
 import { agentAnchor } from "#/agents/agent-anchor";
-import { UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { QUEUE_WAIT } from "#/lib/copy";
 import { shortId } from "#/lib/format";
 import { holderNodeLabel, holdersRest, queueWaitParts } from "./queue-wait";
@@ -43,14 +43,14 @@ export function QueueWaitNote({
 					{holders.map((holder, i) => (
 						<span key={`${holder.run_id}/${holder.node_id}/${holder.attempt}`}>
 							{i > 0 && "、"}
-							<UntrustedText text={holder.orchestration_name} />（
+							<MemberText field="scenario.name" text={holder.orchestration_name} />（
 							<Link
 								{...runMonitorLink(holder.run_id, { node: holder.node_id })}
 								className="font-mono text-fg-1 underline decoration-border-strong underline-offset-2 hover:decoration-fg-2"
 							>
 								{QUEUE_WAIT.holderRun(shortId(holder.run_id))}
 							</Link>
-							）的 <UntrustedText text={holderNodeLabel(holder)} />
+							）的 <UntrustedParts parts={holderNodeLabel(holder)} />
 						</span>
 					))}
 					{holders.length > 0 && rest !== "" && "，"}

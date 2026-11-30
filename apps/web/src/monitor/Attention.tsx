@@ -6,12 +6,14 @@ import {
 	type RunLogLine,
 	type RunView,
 } from "@sfly/schema";
-import { UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { AnomalyMark } from "#/focus/AnomalyNote";
-import { anomalyText, readingValue, sourceNodeName } from "#/focus/focus-format";
+import { anomalyText, readingValue } from "#/focus/focus-format";
 import { ERROR_LOCATION_LABEL, FOCUS, LOG_LEVEL_LABEL, MESSAGE } from "#/lib/copy";
 import { formatClock, formatClockMs, formatElapsed } from "#/lib/format";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { member } from "#/lib/member-fields";
+import { nodeNameParts } from "#/lib/run-names";
+import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MAX_OTHER_FAILURES } from "./FailureArea";
@@ -28,8 +30,9 @@ function attentionLine(
 	item: RunFocusItem,
 	anomaly: FocusAnomaly,
 	generatedAt: string,
-): { why: string; label: string; target: OverviewTarget } {
-	const node = sourceNodeName(item);
+): { why: TextPart[]; label: TextPart[]; target: OverviewTarget } {
+	// 来源节点的名字是成员写的：显示名称、节点 ID 各自是一段，拼进原因和按钮的文字（#714）。
+	const node = nodeNameParts(item);
 	const ago = formatElapsed(Date.parse(generatedAt) - Date.parse(anomaly.at));
 	const at = { chainInstanceId: item.source.chain_instance_id, nodeId: item.node_id };
 	const attempts = {
@@ -47,7 +50,7 @@ function attentionLine(
 					anomaly.message,
 					anomaly.count ?? 1,
 				),
-				label: FOCUS.viewLogLine(level),
+				label: [untrusted(FOCUS.viewLogLine(level))],
 				target: { ...at, tab: "logs", at: anomaly.at },
 			};
 		}
@@ -109,14 +112,18 @@ export function Attention({
 					return (
 						<li
 							key={`${item.node_id}\n${item.chart}\n${item.position}`}
-							aria-label={untrustedPlain(`${item.title}，${anomalyText(item, focus.generated_at)}`)}
+							aria-label={untrustedPartsPlain([
+								member("focus_item.title", item.title),
+								fixed`，`,
+								untrusted(anomalyText(item, focus.generated_at) ?? ""),
+							])}
 							className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5 border-t border-border-soft px-3.5 py-2.5 first:border-t-0"
 						>
 							<AnomalyMark className="mt-1.5" />
 							<div className="min-w-0 text-sm">
 								<p className="m-0">
 									<span className="font-semibold text-fg-1">
-										<UntrustedText text={item.title} />
+										<MemberText field="focus_item.title" text={item.title} />
 									</span>
 									{!item.unavailable && item.latest && (
 										<span className="ml-2 font-mono text-xs text-fg-3">
@@ -125,11 +132,11 @@ export function Attention({
 									)}
 								</p>
 								<p className="m-0 mt-0.5 wrap-anywhere text-fg-2">
-									<UntrustedText text={why} mode="text" />
+									<UntrustedParts parts={why} />
 								</p>
 							</div>
 							<Button size="sm" onClick={() => onOpen(target)}>
-								{label}
+								<UntrustedParts parts={label} />
 							</Button>
 						</li>
 					);
@@ -237,7 +244,9 @@ export function OtherWarnings({
 							>
 								<span>{line.time === null ? "—" : formatClockMs(line.time)}</span>
 								<span className={LOG_LEVEL_STYLE[line.level]}>{LOG_LEVEL_LABEL[line.level]}</span>
-								<span className="max-w-80 truncate">{logOrigin(run, line)}</span>
+								<span className="max-w-80 truncate">
+									<UntrustedParts parts={logOrigin(run, line)} />
+								</span>
 								<span className="truncate">
 									<UntrustedText text={line.text} />
 								</span>
