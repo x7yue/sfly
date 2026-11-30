@@ -123,7 +123,7 @@ export function pythonRepr(value: unknown, sortKeys = false): string {
 }
 
 /** 值里的字符串叶子和数字叶子（数字写成文字）。 */
-export function leavesOf(value: unknown): string[] {
+function leavesOf(value: unknown): string[] {
 	if (typeof value === "string") return value === "" ? [] : [value];
 	if (typeof value === "number") return [String(value)];
 	if (Array.isArray(value)) return value.flatMap(leavesOf);

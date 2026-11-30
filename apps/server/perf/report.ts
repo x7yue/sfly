@@ -54,7 +54,7 @@ export interface ItemOutcome {
 }
 
 export type MeasurementVerdict = "pass" | "warn" | "fail" | "info";
-export type ItemStatus = "pass" | "warn" | "fail" | "error";
+type ItemStatus = "pass" | "warn" | "fail" | "error";
 
 export interface MachineInfo {
 	/** 机器标识（对比只找同一台机器的结果）。 */
@@ -76,7 +76,7 @@ export interface VersionInfo {
 export type BaselineChoice = { dir: string; report: PerfReport } | { skipped: string };
 
 /** 两份基准：本机上一次（同一台机器的结果目录里），与仓库里最近一个版本的发版报告（docs/perf/<版本>/）。 */
-export type BaselineKind = "local" | "release";
+type BaselineKind = "local" | "release";
 
 export interface ReportInput {
 	startedAt: string;
@@ -94,26 +94,26 @@ export interface ReportInput {
 }
 
 /** 与一份基准相比：基准里同一项同一数值的值，和相对它的变化比例。 */
-export interface Delta {
+interface Delta {
 	value: number;
 	/** (本次 - 基准) / |基准|；基准为 0 而本次不为 0 时为 ±Infinity。 */
 	change: number;
 }
 
-export interface MeasurementResult extends Measurement {
+interface MeasurementResult extends Measurement {
 	verdict: MeasurementVerdict;
 	/** 与各份基准相比；基准里没有这个数值（或不对比）时不设置。 */
 	local?: Delta;
 	release?: Delta;
 }
 
-export interface ItemResult extends ItemOutcome {
+interface ItemResult extends ItemOutcome {
 	status: ItemStatus;
 	measurements: MeasurementResult[];
 }
 
 /** 变化超过 {@link CHANGE_THRESHOLD} 的数值。 */
-export interface Change {
+interface Change {
 	item: string;
 	title: string;
 	measurement: string;
@@ -127,10 +127,10 @@ export interface Change {
 }
 
 /** 与基准相比，变化比例超过它就在报告里标出。 */
-export const CHANGE_THRESHOLD = 0.2;
+const CHANGE_THRESHOLD = 0.2;
 
 /** 与一份基准的对比；不对比时只有原因。 */
-export type Comparison =
+type Comparison =
 	| {
 			/** 基准所在的目录（本机结果目录，或仓库里的 docs/perf/<版本>）。 */
 			dir: string;
@@ -147,7 +147,7 @@ export type Comparison =
  * report.json 的结构；改动不兼容时增加 schema。
  * 选基准时只读各版本共有的字段（startedAt、machine.id、interrupted、version、items 的数值），所以旧版本的报告仍可作为基准。
  */
-export const REPORT_SCHEMAS = [1, 2] as const;
+const REPORT_SCHEMAS = [1, 2] as const;
 
 export interface PerfReport {
 	schema: 2;
@@ -191,7 +191,7 @@ function judgeItem(item: ItemOutcome): ItemResult {
 }
 
 /** 数值的显示：整数原样；绝对值不小于 1 的小数最多两位，小于 1 的保留三位有效数字。 */
-export function formatNumber(value: number): string {
+function formatNumber(value: number): string {
 	if (!Number.isFinite(value) || Number.isInteger(value)) return String(value);
 	return String(Number(Math.abs(value) < 1 ? value.toPrecision(3) : value.toFixed(2)));
 }

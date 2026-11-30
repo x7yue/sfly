@@ -23,7 +23,7 @@ export interface FeishuReply {
 	delayMs?: number;
 }
 
-export interface FeishuRequest {
+interface FeishuRequest {
 	method: string;
 	/** Webhook 地址里的路径。 */
 	path: string;

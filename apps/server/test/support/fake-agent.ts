@@ -31,7 +31,7 @@ import { sortKeysDeep } from "./secret-forms.js";
  * 假 Agent 默认上报的版本：控制面的默认版本（package.json）。版本与控制面不一致的 Agent 不会被派任务（ADR 0014），
  * 控制面用 `version` 覆盖了版本号的测试要自己传 `agentVersion`。
  */
-export const DEFAULT_AGENT_VERSION = packageJson.version;
+const DEFAULT_AGENT_VERSION = packageJson.version;
 
 const keyOf = (t: TaskRef) => `${t.taskId}:${t.attempt}`;
 
@@ -143,7 +143,7 @@ export type HelloInit = MessageInitShape<typeof HelloSchema> & { name: string };
  * 比 e2e 的用例时限（30 秒）短：等不到时先报「等的是什么、等了多久」，不是被用例的超时掐断。
  * 断言「没有收到」的写法（{@link FakeAgent.expectNoAssign}、{@link FakeAgent.expectNoCancel}）自己给短的时限，不受它影响。
  */
-export const AGENT_WAIT_MS = 20_000;
+const AGENT_WAIT_MS = 20_000;
 
 /**
  * 可编程的假 Agent：用真实的 gRPC 协议（HTTP/2）连上控制面的 Agent 网关。

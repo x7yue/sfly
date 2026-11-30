@@ -69,14 +69,14 @@ export type InputsSchema = {
 };
 
 /** 节点类型声明的指标（#27）。 */
-export type MetricSpec = {
+type MetricSpec = {
 	name: string;
 	unit: string;
 	kind: "gauge" | "counter";
 	labels?: string[];
 };
 /** 节点类型声明的图表（#27）。 */
-export type ChartSpec = {
+type ChartSpec = {
 	title: string;
 	type: "line" | "area" | "bar" | "stat";
 	metrics: string[];
