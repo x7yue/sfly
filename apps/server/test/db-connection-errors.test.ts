@@ -459,7 +459,12 @@ describe("没有借出去的连接出错：进程不退出（以前也不退出�
 	beforeEach(async () => {
 		database = await createTestDatabase("sfly_dbconn");
 		proxy = await PgProxy.start(database.url);
-		cp = await startProcess(proxy.urlFor(database.url));
+		// 后台定期任务（任务租约过期每 250 毫秒、飞书和指标每秒……）随时会从连接池借连接：数据库结束一条空闲连接的那一刻它要是
+		// 正好被借走，错误落在借走它的那条语句上，不是空闲连接的错误，「空闲的连接被结束」就证明不了它要证明的（#832）。这里的控制面
+		// 把后台任务的最短间隔设成一小时：用例这段时间里没有任务去借，连接空闲就一定是空闲的。
+		cp = await startProcess(proxy.urlFor(database.url), {
+			SFLY_BACKGROUND_MIN_INTERVAL_SECONDS: "3600",
+		});
 	}, 90_000);
 	afterEach(async () => {
 		await cp.kill();
@@ -492,8 +497,7 @@ describe("没有借出去的连接出错：进程不退出（以前也不退出�
 		await cp.request("GET", "/projects/default/orchestrations");
 		await new Promise((resolve) => setTimeout(resolve, 300));
 
-		// 机器忙的时候（CI 上整套测试一起跑）这一刻控制面唯一的连接可能正在执行别的语句、不是空闲的：等到有空闲的再结束
-		// （CI 上失败过一次，`terminateIdle` 找到 0 个；本机连跑 8 遍没有复现）。
+		// 等到数据库里看得到空闲的连接再结束（上面的请求刚还回去）。
 		await eventually(async () => {
 			expect(await terminateIdle(database.url)).toBeGreaterThanOrEqual(1);
 		}, 10_000);

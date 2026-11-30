@@ -21873,6 +21873,161 @@
       "notes": []
     },
     {
+      "method": "GET",
+      "path": "/projects/:project/admin-actions",
+      "key": [
+        "projects",
+        "admin-actions"
+      ],
+      "kind": "endpoint",
+      "summary": "平台管理员在这个项目里的写操作记录，从新到旧分页",
+      "effect": "read",
+      "resource": {
+        "kind": "project",
+        "target": {
+          "params": "project"
+        }
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "query": {
+        "type": "object",
+        "properties": {
+          "before": {
+            "type": "string",
+            "description": "读这个游标之前（更早）的记录；不给时读最新的一页。空字符串等于没给。"
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "一页最多多少条（默认 50）。"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "user": {
+                  "type": "object",
+                  "properties": {
+                    "login_name": {
+                      "type": "string"
+                    },
+                    "display_name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "login_name",
+                    "display_name"
+                  ]
+                },
+                "route": {
+                  "type": "string"
+                },
+                "resource_kind": {
+                  "type": "string"
+                },
+                "resource_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "token_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "member_role": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "read_only",
+                        "editor",
+                        "project_admin"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "at",
+                "user",
+                "route",
+                "resource_kind",
+                "resource_id",
+                "token_name",
+                "member_role",
+                "status"
+              ]
+            }
+          },
+          "before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "读更早的一页：下一次请求的 before；没有更早的记录时为 null。"
+          }
+        },
+        "required": [
+          "actions",
+          "before"
+        ]
+      },
+      "notes": [
+        {
+          "part": "query",
+          "path": "before",
+          "reason": "含转换（transform、preprocess、pipe），JSON Schema 只描述转换前的输入，转换后的约束由控制面校验"
+        }
+      ]
+    },
+    {
       "method": "PUT",
       "path": "/projects/:project/workbench",
       "key": [

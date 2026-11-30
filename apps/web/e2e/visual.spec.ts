@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Locator, Page } from "@playwright/test";
 import type { SessionEventBody } from "@sfly/schema";
-import { actAs } from "../../server/test/support/credentials.js";
+import { actAs, bearer, TestAccounts } from "../../server/test/support/credentials.js";
 import {
 	AgentUpdateState,
 	type AssignedTask,
@@ -2818,4 +2818,55 @@ test("项目密钥页：列表只有名字、最后设置的时间和人（#503�
 	await page.goto("/projects/default/secrets");
 	await expect(page.locator('[data-secret="db-password"]')).toBeVisible();
 	await expect(page).toHaveScreenshot("project-secrets.png");
+});
+
+test("项目设置：成员（项目管理员看到的改角色、移除）和平台管理员的操作（#499）", async ({
+	page,
+	controlPlane,
+	clock,
+}) => {
+	const accounts = new TestAccounts(controlPlane.database.url);
+	try {
+		for (const [login, role] of [
+			["xiaoming", "editor"],
+			["xiaohong", "read_only"],
+		] as const) {
+			await accounts.member("default", await accounts.userNamed(login), role);
+		}
+		await accounts
+			.user("stopped", { displayName: "停用的人", disabled: true })
+			.then((id) => accounts.member("default", id, "read_only"));
+		const root = bearer(
+			await accounts.personalToken(await accounts.userNamed("root", { admin: true }), {
+				name: "巡检脚本",
+			}),
+		);
+		const write = async (method: string, path: string, body: unknown) => {
+			clock.advance(60_000);
+			const res = await controlPlane.fetch(path, {
+				method,
+				credentials: "omit",
+				headers: { ...root, "content-type": "application/json" },
+				body: JSON.stringify(body),
+			});
+			return res.status;
+		};
+		expect(await write("POST", "/projects/default/orchestrations", { name: "巡检" })).toBe(201);
+		expect(await write("PUT", "/projects/default/members/xiaohong", { role: "editor" })).toBe(200);
+		expect(await write("PUT", "/projects/default/members/nobody", { role: "editor" })).toBe(404);
+	} finally {
+		await accounts.close();
+	}
+	// 状态码在响应之后回填：三条都有了再打开页面。
+	await expect
+		.poll(async () => {
+			const res = await controlPlane.fetch("/projects/default/admin-actions");
+			const { actions } = (await res.json()) as { actions: { status: number | null }[] };
+			return actions.map((a) => a.status);
+		})
+		.toEqual([404, 200, 201]);
+	await page.goto("/p/default/settings");
+	await expect(page.locator("[data-admin-action]")).toHaveCount(3);
+	await expect(page.locator("[data-admin-action]").first()).toContainText("被拒绝（404）");
+	await expect(page).toHaveScreenshot("project-settings.png", { fullPage: true });
 });
