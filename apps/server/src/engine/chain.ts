@@ -1,6 +1,7 @@
 import { dispatchAgentOf } from "@sfly/orchestration";
 import {
 	isRemovedNodeKind,
+	lockedVersion,
 	type OrchestrationNode,
 	type StoredNode,
 	type StoredOrchestrationDocument,
@@ -173,7 +174,7 @@ function walkChain(
 					`node ${node.id}: no agent selected and the orchestration has no default agent`,
 				);
 			}
-			if (!document.packages[node.package]) {
+			if (lockedVersion(document.packages, node.package) === undefined) {
 				errors.push(`node ${node.id}: package ${node.package} has no locked version`);
 			}
 		}

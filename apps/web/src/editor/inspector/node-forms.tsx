@@ -22,6 +22,7 @@ import type { DocNode } from "#/components/canvas/flow";
 import { MemberText, UntrustedText } from "#/components/untrusted-text";
 import { MESSAGE, subflowLabel } from "#/lib/copy";
 import { memberPlain } from "#/lib/member-fields";
+import { own } from "#/lib/own";
 import { latestVersion } from "#/lib/package-versions";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
@@ -136,7 +137,7 @@ export function PackageParams({
 					name={name}
 					schema={schema}
 					required={required.has(name)}
-					value={node.inputs[name]}
+					value={own(node.inputs, name)}
 					choices={choices}
 					agents={agents}
 					bots={bots}

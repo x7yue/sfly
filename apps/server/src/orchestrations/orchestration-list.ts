@@ -122,11 +122,12 @@ export async function listOrchestrationSummaries(
 					.from(tasks)
 					.where(inArray(tasks.runId, runIds))
 					.orderBy(asc(tasks.seq));
-	// 同一节点有多条任务（重试、子流程的多个实例）时，后建的覆盖先建的。
-	const nodeStates = new Map<string, Record<string, LastRun["node_states"][string]>>();
+	// 同一节点有多条任务（重试、子流程的多个实例）时，后建的覆盖先建的。按节点 ID 记在 Map 里，最后一次建出对象（#917）：
+	// 节点 ID 可以是 `__proto__`、`constructor`、`toString`，往普通对象上按 `__proto__` 赋值会丢掉，`??=` 会读到原型上的东西。
+	const nodeStates = new Map<string, Map<string, LastRun["node_states"][string]>>();
 	for (const t of taskRows) {
-		const states = nodeStates.get(t.runId) ?? {};
-		states[t.nodeId] = t.status;
+		const states = nodeStates.get(t.runId) ?? new Map();
+		states.set(t.nodeId, t.status);
 		nodeStates.set(t.runId, states);
 	}
 	const lastRunOf = new Map<string, LastRun>(
@@ -140,7 +141,7 @@ export async function listOrchestrationSummaries(
 				triggered_by: run.triggeredBy,
 				started_at: run.startedAt.toISOString(),
 				ended_at: run.endedAt ? run.endedAt.toISOString() : null,
-				node_states: nodeStates.get(run.id) ?? {},
+				node_states: {},
 			},
 		]),
 	);
@@ -158,7 +159,9 @@ export async function listOrchestrationSummaries(
 		const lastRun = lastRunOf.get(orchestration.id) ?? null;
 		// 最新版本里还没有任务记录的节点补成 pending（缩略图按最新版本的结构着色）。
 		if (lastRun) {
-			for (const node of doc.nodes) lastRun.node_states[node.id] ??= "pending";
+			const states = new Map(nodeStates.get(lastRun.id));
+			for (const node of doc.nodes) if (!states.has(node.id)) states.set(node.id, "pending");
+			lastRun.node_states = Object.fromEntries(states);
 		}
 		return {
 			...toBase(orchestration),

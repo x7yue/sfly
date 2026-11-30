@@ -6,6 +6,7 @@ import {
 	hasSessionBuildTag,
 	isSessionBuildOf,
 	PackageMetadata,
+	reservedIoNames,
 	type SessionBuildView,
 	sessionBuildTag,
 } from "@sfly/schema";
@@ -192,6 +193,11 @@ function readPackageArchive(archive: Uint8Array): PackageMetadata {
 	} catch {
 		throw new PackageError("invalid_package", `${METADATA_FILE} 不是合法的 JSON`);
 	}
+	// 叫 `__proto__` 的输入、输出（#917）：解析之后就没有了，先看原始的 JSON。
+	const reserved = reservedIoNames(
+		typeof json === "object" && json !== null ? (json as { nodes?: unknown }).nodes : undefined,
+	);
+	if (reserved.length > 0) throw new PackageError("invalid_package", reserved.join("；"));
 	const parsed = PackageMetadata.safeParse(json);
 	if (!parsed.success) {
 		const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(根)"}: ${i.message}`);

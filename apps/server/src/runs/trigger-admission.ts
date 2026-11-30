@@ -1,4 +1,9 @@
-import { type ParamDeclaration, SECRET_MASK, type StoredOrchestrationDocument } from "@sfly/schema";
+import {
+	lockedVersion,
+	type ParamDeclaration,
+	SECRET_MASK,
+	type StoredOrchestrationDocument,
+} from "@sfly/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Tx } from "../db/database.js";
 import { agents, orchestrations, orchestrationVersions } from "../db/schema.js";
@@ -159,7 +164,7 @@ function versionConflicts(
 				projectId,
 				agentName: agentFor(doc, node),
 				package: node.package,
-				version: doc.packages[node.package] ?? "",
+				version: lockedVersion(doc.packages, node.package) ?? "",
 				message: p.message,
 			},
 		];
