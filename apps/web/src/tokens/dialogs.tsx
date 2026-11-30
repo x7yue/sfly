@@ -23,8 +23,9 @@ import {
 	TOKEN_SCOPE_HELP,
 } from "#/lib/copy";
 import { errorText } from "#/lib/format";
-import { memberPlain } from "#/lib/member-fields";
+import { member, memberPlain } from "#/lib/member-fields";
 import { useProjects } from "#/lib/project";
+import { fixed } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -278,7 +279,8 @@ export function IssueTokenDialog({
 											<NativeSelectOption value="">不限定</NativeSelectOption>
 											{(projects.data?.projects ?? []).map((p) => (
 												<NativeSelectOption key={p.id} value={p.id}>
-													{p.display_name}（{p.id}）
+													{memberPlain("project.display_name", p.display_name)}（
+													{memberPlain("project.id", p.id)}）
 												</NativeSelectOption>
 											))}
 										</NativeSelect>
@@ -351,7 +353,11 @@ function IssuedView({ issued, onDone }: { issued: IssuedToken; onDone: () => voi
 	return (
 		<>
 			<DialogHeader>
-				<DialogTitle>令牌「{issued.name}」已签发</DialogTitle>
+				<DialogTitle>
+					令牌「
+					<MemberText field="token.name" text={issued.name} />
+					」已签发
+				</DialogTitle>
 				<DialogDescription>
 					现在就复制并保存好：这是令牌的原值，只显示这一次，关掉之后任何地方都看不到了，丢了只能吊销重签。
 				</DialogDescription>
@@ -410,7 +416,7 @@ export function RevokeTokenDialog({
 				: callApi(tokensApi.revokeProject, { params: { project: owner.project, id: token.id } }),
 		onSuccess: async () => {
 			onOpenChange(false);
-			notify.success(`已吊销令牌「${memberPlain("token.name", token.name)}」`);
+			notify.success([fixed`已吊销令牌「`, member("token.name", token.name), fixed`」`]);
 			await invalidate();
 		},
 	});

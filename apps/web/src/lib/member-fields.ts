@@ -36,6 +36,8 @@ export const MEMBER_FIELD = {
 	"secret.name": "line",
 	"account.name": "line",
 	"token.name": "line",
+	"project.id": "line",
+	"project.display_name": "line",
 } as const satisfies Record<string, UntrustedMode>;
 
 export type MemberField = keyof typeof MEMBER_FIELD;

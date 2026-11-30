@@ -126,7 +126,7 @@ export function nameWithId(id: string, displayName: string | undefined): string 
 	return name ? `${name}（${id}）` : id;
 }
 
-type NamedNode = {
+export type NamedNode = {
 	id: string;
 	kind: string;
 	display_name?: string | undefined;
