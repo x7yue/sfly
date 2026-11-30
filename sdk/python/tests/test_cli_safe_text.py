@@ -798,4 +798,3 @@ def test_node_outputs_are_json_with_each_string_on_its_own_boundary() -> None:
     )
     plain_value = {"a": [1, {"b": "c"}], "d": True, "e": []}
     assert untrusted_json(plain_value) == json.dumps(plain_value, ensure_ascii=False, indent=2)
-
