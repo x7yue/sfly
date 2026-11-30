@@ -16,7 +16,6 @@ from __future__ import annotations
 import io
 import json
 import threading
-import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -70,16 +69,22 @@ ACCEPTED = {"pending_operation": view(), "message": "这个请求超出了会话
 
 class FakeControlPlane:
     """`answers[(方法, 路径)]` 是 (状态码, 响应体)；`operations` 是 `GET` 这条操作依次回答的状态
-    （用完了一直回最后一个）。"""
+    （用完了一直回最后一个）。`raw[(方法, 路径)]` 是原样的回答：(状态码, 声明的长度, 实际写的字节)，
+    写完就断开（声明的比写的多就是读到一半断了）。
+
+    `gate`：读这条操作时先写出响应头和正文的第一个字节，再等它放行才写剩下的（`hold` 为真时）；
+    测试证明命令行在放行之前就走了，不量时间。"""
 
     def __init__(self) -> None:
         self.answers: dict[tuple[str, str], tuple[int, Any]] = {
             ("GET", f"/orchestrations/{SCENARIO}"): (200, SCENARIO_VIEW),
         }
+        self.raw: dict[tuple[str, str], tuple[int, int, bytes]] = {}
         self.operations: list[dict[str, Any]] = [view()]
         self.requests: list[tuple[str, str]] = []
-        # 读这条操作时先等这么多秒再回答（控制面慢）。
-        self.delay = 0.0
+        self.hold = False
+        self.gate = threading.Event()
+        self.held = threading.Event()
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -90,37 +95,54 @@ class FakeControlPlane:
                 length = int(self.headers.get("content-length") or 0)
                 if length:
                     self.rfile.read(length)
-                outer.requests.append((self.command, self.path))
-                if self.command == "GET" and self.path == OP_PATH:
-                    if outer.delay:
-                        # 只在要慢的时候睡：Ctrl-C 的用例把 time.sleep 换成了抛 KeyboardInterrupt。
-                        time.sleep(outer.delay)  # noqa: TID251 假控制面回答得慢，不是等条件
-                    current = outer.operations[0]
-                    if len(outer.operations) > 1:
-                        outer.operations.pop(0)
-                    status, body = 200, current
-                else:
-                    status, body = outer.answers.get(
-                        (self.command, self.path),
-                        (404, {"error": {"code": "not_found", "message": "没有这个接口"}}),
-                    )
-                data = json.dumps(body, ensure_ascii=False).encode()
+                key = (self.command, self.path)
+                outer.requests.append(key)
                 try:
+                    if key in outer.raw:
+                        status, declared, data = outer.raw[key]
+                        self.send_response(status)
+                        self.send_header("content-type", "application/json")
+                        self.send_header("content-length", str(declared))
+                        self.end_headers()
+                        self.wfile.write(data)
+                        self.wfile.flush()
+                        self.close_connection = True
+                        return
+                    if self.command == "GET" and self.path == OP_PATH:
+                        current = outer.operations[0]
+                        if len(outer.operations) > 1:
+                            outer.operations.pop(0)
+                        status, body = 200, current
+                    else:
+                        status, body = outer.answers.get(
+                            key, (404, {"error": {"code": "not_found", "message": "没有这个接口"}})
+                        )
+                    data = json.dumps(body, ensure_ascii=False).encode()
                     self.send_response(status)
                     self.send_header("content-type", "application/json")
                     self.send_header("content-length", str(len(data)))
                     self.end_headers()
-                    self.wfile.write(data)
+                    if outer.hold and key == ("GET", OP_PATH):
+                        # 慢慢发：先发一个字节，等放行再发剩下的。
+                        self.wfile.write(data[:1])
+                        self.wfile.flush()
+                        outer.held.set()
+                        outer.gate.wait(30)
+                        self.wfile.write(data[1:])
+                    else:
+                        self.wfile.write(data)
                 except (BrokenPipeError, ConnectionResetError):
-                    pass  # 命令行等不及先断开了（慢的控制面）
+                    pass  # 命令行先走了
 
             do_GET = do_POST = do_PATCH = do_PUT = _answer
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd.daemon_threads = True
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
 
     def close(self) -> None:
+        self.gate.set()
         self.httpd.shutdown()
         self.httpd.server_close()
 
@@ -270,6 +292,36 @@ def test_sfly_api_202_without_ids_keeps_the_body_and_exits_7(
     assert "sfly operation wait" not in err
 
 
+@pytest.mark.parametrize(
+    ("declared", "data", "problem"),
+    [
+        (12, b"not json!!!!", "响应体不是 JSON"),
+        (200, b'{"pending_operation": {"id"', "读响应体时连接断了"),
+    ],
+    ids=["not-json", "broken-mid-body"],
+)
+def test_approvable_202_with_a_bad_body_still_exits_7_for_commands_and_sfly_api(
+    plane: FakeControlPlane,
+    capsys: pytest.CaptureFixture[str],
+    declared: int,
+    data: bytes,
+    problem: str,
+) -> None:
+    # 是不是待批准的操作只看状态码和接口：正文不是 JSON、读到一半连接断了，都还是退 7，写明查不了。
+    plane.raw[PATCH] = (202, declared, data)
+
+    code, out, err = run(capsys, *RENAME)
+    assert code == 7, err
+    assert "等人批准" in out
+    assert problem in out
+    assert "sfly operation wait" not in out + err
+
+    code, out, err = run(capsys, "api", *PATCH, "--body", '{"name": "新名字"}')
+    assert code == 7, err
+    assert out.startswith(data.decode())  # 读到的正文照样输出
+    assert problem in err
+
+
 def test_sfly_api_202_on_a_route_without_approvable_exits_0(
     plane: FakeControlPlane, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -342,37 +394,47 @@ def test_wait_times_out_with_124_and_says_how_to_keep_waiting(
     assert out == ""
 
 
-def test_wait_timeout_bounds_a_slow_read_and_reports_124(
+def test_wait_timeout_does_not_wait_for_a_read_that_is_still_coming(
     plane: FakeControlPlane, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # 控制面 0.5 秒才回答「执行成功」：--timeout 0.05 不能等到它，按超时报 124。
+    # 控制面一直在慢慢发正文（发了一个字节就停住，等测试放行）：--timeout 到了就退 124，不等它放行。
     plane.operations = [view("succeeded", result={"status": 200})]
-    plane.delay = 0.5
+    plane.hold = True
 
-    started = time.monotonic()
     code, out, err = run(capsys, "operation", "wait", SESSION, OP, "--timeout", "0.05")
 
+    assert plane.held.is_set()  # 请求确实发出去、读到了一半
+    assert not plane.gate.is_set()  # 命令行退出时还没放行
     assert code == 124, err
-    assert time.monotonic() - started < 0.4
     assert "等待超时" in err
     assert out == ""
 
 
-def test_wait_result_that_arrives_after_the_deadline_is_a_timeout(
-    plane: FakeControlPlane, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+def test_wait_timeout_while_executing_says_it_was_approved(
+    plane: FakeControlPlane, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # 一次读在截止之后才返回（没有超过这一次请求的时限，但合计超过了 --timeout）：仍按超时报。
-    def slow_fetch(*_: Any, **__: Any) -> dict[str, Any]:
-        time.sleep(0.1)  # noqa: TID251 一次读花的时间，不是等条件
-        return view("succeeded", decided_by="小审", result={"status": 200})
-
-    monkeypatch.setattr(operation, "_fetch", slow_fetch)
+    plane.operations = [view("executing", decided_by="小审")]
 
     code, out, err = run(capsys, "operation", "wait", SESSION, OP, "--timeout", "0.05")
 
     assert code == 124, err
-    assert "等待超时" in err
-    assert out == ""
+    assert "已经批准、正在执行" in err
+    assert "照旧等人批准" not in err
+
+
+def _interrupt_after_first() -> Any:
+    """主线程拿到第一次读到的结果之后，等下一次时按了 Ctrl-C。"""
+    real = operation._next
+    calls = 0
+
+    def next_or_interrupt(events: Any, timeout: float | None) -> tuple[str, Any]:
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            raise KeyboardInterrupt
+        return real(events, timeout)
+
+    return next_or_interrupt
 
 
 def test_wait_ctrl_c_exits_130(
@@ -380,10 +442,7 @@ def test_wait_ctrl_c_exits_130(
 ) -> None:
     plane.operations = [view("pending")]
 
-    def interrupt(_: float) -> None:
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr("sfly.cli.operation.time.sleep", interrupt)
+    monkeypatch.setattr(operation, "_next", _interrupt_after_first())
 
     code, out, err = run(capsys, "operation", "wait", SESSION, OP)
 
@@ -397,10 +456,7 @@ def test_wait_ctrl_c_after_approval_says_it_is_executing(
 ) -> None:
     plane.operations = [view("executing", decided_by="小审")]
 
-    def interrupt(_: float) -> None:
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr("sfly.cli.operation.time.sleep", interrupt)
+    monkeypatch.setattr(operation, "_next", _interrupt_after_first())
 
     code, out, err = run(capsys, "operation", "wait", SESSION, OP)
 
