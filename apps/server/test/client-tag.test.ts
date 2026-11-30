@@ -58,7 +58,7 @@ describe("经哪个 AI 编程助手", () => {
 	const trigger = async (scenario: string, client?: string) => {
 		const res = await write(`/orchestrations/${scenario}/runs`, { params: {} }, client);
 		expect(res.status, await res.clone().text()).toBe(201);
-		return runsApi.trigger.response.parse(await res.json());
+		return settledSchema(runsApi.trigger.response).parse(await res.json());
 	};
 
 	const save = async (scenario: string, base: number, client?: string) => {
