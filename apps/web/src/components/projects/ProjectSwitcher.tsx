@@ -1,0 +1,90 @@
+import type { ProjectView } from "@sfly/schema";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { ChevronsUpDownIcon, FolderIcon } from "lucide-react";
+import { PROJECTS } from "#/lib/copy";
+import { useProject, useProjects } from "#/lib/project";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuGroup,
+	DropdownMenuLabel,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+
+/** 项目下这些页面在切换项目时留在同一页（别的项目的同一个列表）；按 ID 的页面（场景、运行、会话）回到它的列表。 */
+const SECTIONS = [
+	"sessions",
+	"orchestrations",
+	"runs",
+	"agents",
+	"packages",
+	"feishu-bots",
+	"tokens",
+	"secrets",
+] as const;
+type Section = (typeof SECTIONS)[number];
+
+/** 地址 `/p/<项目>/<页面>/…` 里的页面；不在项目下、或是控制台首页时为 undefined。 */
+export function sectionOf(pathname: string): Section | undefined {
+	const section = pathname.split("/")[3];
+	return SECTIONS.find((s) => s === section);
+}
+
+const roleText = (project: ProjectView) =>
+	project.role === null ? PROJECTS.platformAdmin : PROJECTS.role[project.role];
+
+/**
+ * 顶栏左侧的项目切换（#499）：显示页面所在的项目，列出我能进的项目（`GET /projects`）。切到别的项目时留在同一个页面
+ * （运行记录还是运行记录），按 ID 的页面回到列表。一个项目都没有时写明找谁。
+ */
+export function ProjectSwitcher() {
+	const project = useProject();
+	const projects = useProjects();
+	const navigate = useNavigate();
+	const { pathname } = useLocation();
+	const list = projects.data?.projects ?? [];
+	const current = list.find((p) => p.id === project);
+	const go = (target: string) => {
+		const section = sectionOf(pathname);
+		void navigate(
+			section === undefined
+				? { to: "/p/$project", params: { project: target } }
+				: { to: `/p/$project/${section}`, params: { project: target } },
+		);
+	};
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				title={PROJECTS.switcher}
+				aria-label={`${PROJECTS.switcher}，${PROJECTS.current}：${current?.display_name ?? project}`}
+				className="flex max-w-56 cursor-pointer items-center gap-1.5 rounded-lg px-1.5 py-1 text-sm text-fg-1 hover:bg-raised aria-expanded:bg-raised"
+			>
+				<FolderIcon aria-hidden className="size-4 flex-none text-fg-3" />
+				<span className="truncate">{current?.display_name ?? project}</span>
+				<ChevronsUpDownIcon aria-hidden className="size-3.5 flex-none text-fg-3" />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="start" className="w-64">
+				<DropdownMenuGroup>
+					<DropdownMenuLabel>{PROJECTS.switcher}</DropdownMenuLabel>
+					{projects.data && list.length === 0 && (
+						<p className="m-0 px-2 py-1.5 text-sm text-fg-3">{PROJECTS.noneDescription}</p>
+					)}
+					<DropdownMenuRadioGroup value={project} onValueChange={(value) => go(String(value))}>
+						{list.map((p) => (
+							<DropdownMenuRadioItem key={p.id} value={p.id}>
+								<span className="flex min-w-0 flex-col">
+									<span className="truncate">{p.display_name}</span>
+									<span className="font-mono text-xs text-fg-3">
+										{p.id} · {roleText(p)}
+									</span>
+								</span>
+							</DropdownMenuRadioItem>
+						))}
+					</DropdownMenuRadioGroup>
+				</DropdownMenuGroup>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}

@@ -237,7 +237,7 @@ test("同一个项目另一个会话在做时开始：新会话排队，会话�
 	await expect(note).toContainText("排在第 1 位：第一个会话（tester）正在做");
 	await expect(note.getByRole("link", { name: "第一个会话" })).toHaveAttribute(
 		"href",
-		`/sessions/${first}`,
+		`/p/default/sessions/${first}`,
 	);
 	// 助手服务只收到第一个会话的那一句；排着的话在时间线上，没有交给它。
 	expect(assistant.prompts.map((p) => p.sessionId)).toEqual([first]);

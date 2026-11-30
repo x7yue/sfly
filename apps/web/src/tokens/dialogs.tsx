@@ -24,6 +24,7 @@ import {
 } from "#/lib/copy";
 import { errorText } from "#/lib/format";
 import { memberPlain } from "#/lib/member-fields";
+import { useProjects } from "#/lib/project";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -57,9 +58,6 @@ export function useInvalidateTokens() {
 /** 项目令牌自己不能带「管理」：成员和角色的管理只能由人做（控制面也会拒绝，这里不给选）。 */
 const PROJECT_TOKEN_SCOPES: readonly Scope[] = SCOPES.filter((scope) => scope !== "manage");
 
-/** 项目标识的写法（和控制面一致）：小写字母、数字、连字符，不以连字符开头。 */
-const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
-
 /** 签发令牌：名称、范围、（个人令牌）限定项目、有效期。成功后同一个弹窗里显示原值，关掉就再也看不到。 */
 export function IssueTokenDialog({
 	owner,
@@ -83,7 +81,8 @@ export function IssueTokenDialog({
 	const [submitted, setSubmitted] = useState(false);
 	const [issued, setIssued] = useState<IssuedToken | null>(null);
 	const nameInput = useRef<HTMLInputElement>(null);
-	const projectInput = useRef<HTMLInputElement>(null);
+	// 限定项目的候选：我能进的项目（#612 移来的一条：原来是手填的输入框）。
+	const projects = useProjects();
 	const scopeList = useRef<HTMLUListElement>(null);
 	const invalidate = useInvalidateTokens();
 	const issue = useMutation({
@@ -126,10 +125,6 @@ export function IssueTokenDialog({
 					? `令牌的名称不能超过 ${TOKEN_NAME_MAX_LENGTH} 个字符`
 					: undefined,
 		scopes: chooseScopes && scopes.length === 0 ? "至少选一个范围" : undefined,
-		project:
-			!project && limitProject.trim() !== "" && !PROJECT_ID.test(limitProject.trim())
-				? "项目标识只能用小写字母、数字和连字符"
-				: undefined,
 	};
 	// 提交过一次、上面还标着问题时「签发」不可用（改好之后恢复）：报着错的时候它看起来不该能点。
 	const blocked = submitted && Object.values(problems).some((problem) => problem !== undefined);
@@ -146,13 +141,12 @@ export function IssueTokenDialog({
 		if (problems.name) return nameInput.current?.focus();
 		// 范围有问题时焦点放到第一个勾选框（和名称、限定项目一样）：提交之后「签发」随即不可用，焦点还留在它上面的话会落到页面上。
 		if (problems.scopes) return scopeList.current?.querySelector("input")?.focus();
-		if (problems.project) return projectInput.current?.focus();
 		const days = TOKEN_EXPIRY_OPTIONS.find((option) => option.value === expiry)?.days ?? null;
 		issue.mutate({
 			name: name.trim(),
 			// 按固定顺序传，不按勾选的先后。
 			...(chooseScopes ? { scopes: SCOPES.filter((scope) => scopes.includes(scope)) } : {}),
-			...(!project && limitProject.trim() !== "" ? { project: limitProject.trim() } : {}),
+			...(!project && limitProject !== "" ? { project: limitProject } : {}),
 			...(days === null ? {} : { expires_in_days: days }),
 		});
 	};
@@ -273,20 +267,21 @@ export function IssueTokenDialog({
 							{!project && (
 								<FormField
 									label="限定项目"
-									error={submitted ? problems.project : undefined}
-									help="不填就不限定；填了，这个令牌只能用在这个项目里。"
+									help="不限定时这个令牌能用在你能进的每个项目里；选了，它只能用在这个项目里。"
 								>
 									{(control) => (
-										<Input
+										<NativeSelect
 											{...control}
-											ref={projectInput}
 											value={limitProject}
 											onChange={(e) => setLimitProject(e.target.value)}
-											placeholder="不限定"
-											autoComplete="off"
-											spellCheck={false}
-											className="font-mono"
-										/>
+										>
+											<NativeSelectOption value="">不限定</NativeSelectOption>
+											{(projects.data?.projects ?? []).map((p) => (
+												<NativeSelectOption key={p.id} value={p.id}>
+													{p.display_name}（{p.id}）
+												</NativeSelectOption>
+											))}
+										</NativeSelect>
 									)}
 								</FormField>
 							)}

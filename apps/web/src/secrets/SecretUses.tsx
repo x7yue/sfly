@@ -1,5 +1,6 @@
 import type { SecretUse } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
+import { useProject } from "#/lib/project";
 
 /**
  * 项目密钥被引用的地方：每条一行「场景 · 预设 · 参数」，场景名链到场景。
@@ -20,13 +21,14 @@ export function SecretUses({ uses }: { uses: readonly SecretUse[] }) {
 }
 
 function SecretUseText({ use }: { use: SecretUse }) {
+	const project = useProject();
 	switch (use.kind) {
 		case "preset":
 			return (
 				<>
 					<Link
-						to="/orchestrations/$id"
-						params={{ id: use.scenario_id }}
+						to="/p/$project/orchestrations/$id"
+						params={{ project, id: use.scenario_id }}
 						className="text-fg-1 hover:underline"
 					>
 						{use.scenario}

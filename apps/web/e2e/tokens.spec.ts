@@ -150,7 +150,7 @@ test.describe("个人令牌页", () => {
 		await issued.getByRole("button", { name: "我已保存，完成" }).click();
 	});
 
-	test("签发的校验：没选范围、项目标识写法不对、同名的有效令牌已经有了，都写明原因", async ({
+	test("签发的校验：没选范围、同名的有效令牌已经有了，都写明原因；限定项目从能进的项目里选", async ({
 		page,
 	}) => {
 		await signIn(page);
@@ -171,15 +171,15 @@ test.describe("个人令牌页", () => {
 
 		await dialog.getByLabel("读", { exact: false }).first().check();
 		await expect(issue).toBeEnabled();
-		await dialog.getByLabel("限定项目").fill("Bad_Project");
-		await expect(dialog.getByLabel("限定项目")).toHaveAccessibleDescription(
-			/小写字母、数字和连字符/,
-		);
-		await expect(issue).toBeDisabled();
 
-		// 限定到默认项目：列表里「限定项目」显示它。
-		await dialog.getByLabel("限定项目").fill("default");
-		await expect(issue).toBeEnabled();
+		// 限定项目是下拉，候选是我能进的项目（写不出不存在的标识）：限定到默认项目，列表里「限定项目」显示它。
+		// 平台管理员能进每个项目，默认项目和公共项目都在。
+		await expect(dialog.getByLabel("限定项目").getByRole("option")).toContainText([
+			"不限定",
+			"默认项目（default）",
+			"公共项目（public）",
+		]);
+		await dialog.getByLabel("限定项目").selectOption("default");
 		await dialog.getByLabel("有效期").selectOption("never");
 		await issue.click();
 		await dialogOf(page, "令牌「laptop」已签发")
@@ -394,7 +394,7 @@ test.describe("项目令牌页", () => {
 		await signIn(page);
 		await page.goto("/account/tokens");
 		await page.getByRole("link", { name: "项目令牌" }).click();
-		await expect(page).toHaveURL(/\/projects\/default\/tokens$/);
+		await expect(page).toHaveURL(/\/p\/default\/tokens$/);
 		await expect(page.getByRole("heading", { name: "项目令牌", exact: true })).toBeVisible();
 		await expect(page.getByText("这个项目还没有项目令牌")).toBeVisible();
 		// 项目令牌页写明项目名，并能回到个人令牌页。

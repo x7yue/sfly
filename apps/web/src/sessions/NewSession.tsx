@@ -11,7 +11,7 @@ import { useId, useRef, useState } from "react";
 import { callApi } from "#/lib/api";
 import { SESSION } from "#/lib/copy";
 import { errorText } from "#/lib/format";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { isShortcut, shortcutText } from "#/lib/shortcuts";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -29,6 +29,7 @@ import { hasGrants, NO_GRANTS, SessionGrantsFields } from "./SessionGrantsFields
  * 可以发消息的机器人，默认都不勾），都随新建会话的请求一起提交；之后在会话页改。
  */
 export function NewSession({ readiness }: { readiness: Readiness }) {
+	const project = useProject();
 	const client = useQueryClient();
 	const navigate = useNavigate();
 	const [text, setText] = useState("");
@@ -39,7 +40,7 @@ export function NewSession({ readiness }: { readiness: Readiness }) {
 	const create = useMutation({
 		mutationFn: (first: string) =>
 			callApi(sessionsApi.create, {
-				params: { project: PROJECT },
+				params: { project },
 				body: {
 					text: first,
 					use_project_secrets: useSecrets,
@@ -49,7 +50,7 @@ export function NewSession({ readiness }: { readiness: Readiness }) {
 			}),
 		onSuccess: (session) => {
 			void client.invalidateQueries({ queryKey: domainKey(sessionsApi.list) });
-			void navigate({ to: "/sessions/$id", params: { id: session.id } });
+			void navigate({ to: "/p/$project/sessions/$id", params: { project, id: session.id } });
 		},
 		// 失败也刷新：就绪状态、谁在做可能已经变了。
 		onError: () => client.invalidateQueries({ queryKey: domainKey(sessionsApi.list) }),
@@ -114,7 +115,7 @@ export function NewSession({ readiness }: { readiness: Readiness }) {
 				</p>
 			</div>
 			<div data-testid="new-session-grants" className="flex flex-col gap-1">
-				<SessionGrantsFields project={PROJECT} value={grants} onChange={setGrants} />
+				<SessionGrantsFields project={project} value={grants} onChange={setGrants} />
 				<p className="m-0 text-xs text-fg-3">{SESSION.grants.createHint}</p>
 			</div>
 			{/* 不能用时缺什么、该找谁写在输入框和「开始」之间；可以用时一行小字在「开始」旁边。 */}

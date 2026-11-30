@@ -4,12 +4,19 @@ import type { ParamDeclView, PresetView } from "@sfly/schema";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { untrustedPartsPlain } from "#/lib/untrusted-text";
 import { ParamField } from "#/run-drawer/ParamField";
 import { Dialog } from "@/components/ui/dialog";
 import { lockedText, presetParamParts } from "./preset-form";
 import { PresetForm } from "./RunPresetsDialog";
+
+// 表单按页面所在的项目取范围（地址里的项目，#499）：这里没有路由，项目固定成 default、还没读到范围。
+vi.mock("#/lib/project", async (original) => ({
+	...(await original<typeof import("#/lib/project")>()),
+	useProject: () => "default",
+	useProjectScopes: () => [],
+}));
 
 const NAMES = ["constructor", "toString", "__proto__"] as const;
 

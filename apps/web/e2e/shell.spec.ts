@@ -13,14 +13,14 @@ test("侧边栏在八个一级页面之间切换，当前页高亮，面包屑�
 	await expect(breadcrumb(page)).toHaveText(/控制台/);
 
 	for (const [label, url] of [
-		["助手", /\/sessions\/?$/],
-		["场景编排", /\/orchestrations$/],
-		["运行记录", /\/runs$/],
-		["Agent 管理", /\/agents$/],
-		["节点包管理", /\/packages$/],
-		["飞书机器人", /\/feishu-bots$/],
+		["助手", /\/p\/default\/sessions\/?$/],
+		["场景编排", /\/p\/default\/orchestrations$/],
+		["运行记录", /\/p\/default\/runs$/],
+		["Agent 管理", /\/p\/default\/agents$/],
+		["节点包管理", /\/p\/default\/packages$/],
+		["飞书机器人", /\/p\/default\/feishu-bots$/],
 		["开发文档", /\/docs$/],
-		["控制台", /\/$/],
+		["控制台", /\/p\/default$/],
 	] as const) {
 		await sidebar(page).getByRole("link", { name: label }).click();
 		await expect(page).toHaveURL(url);
@@ -242,14 +242,14 @@ test("快捷键面板（?）列出注册表里的快捷键，列出的跳转快�
 	await expect(panel).toBeHidden();
 
 	for (const [keys, url] of [
-		["g a", /\/agents$/],
-		["g p", /\/packages$/],
-		["g f", /\/feishu-bots$/],
+		["g a", /\/p\/default\/agents$/],
+		["g p", /\/p\/default\/packages$/],
+		["g f", /\/p\/default\/feishu-bots$/],
 		["g h", /\/docs$/],
-		["g r", /\/runs$/],
-		["g s", /\/orchestrations$/],
-		["g i", /\/sessions\/?$/],
-		["g d", /\/$/],
+		["g r", /\/p\/default\/runs$/],
+		["g s", /\/p\/default\/orchestrations$/],
+		["g i", /\/p\/default\/sessions\/?$/],
+		["g d", /\/p\/default$/],
 	] as const) {
 		for (const key of keys.split(" ")) await page.keyboard.press(key);
 		await expect(page).toHaveURL(url);
@@ -343,7 +343,7 @@ test.describe("没有登录时", () => {
 	}) => {
 		await page.goto("/agents");
 		await expect(page).toHaveURL(/\/login\?/);
-		expect(new URL(page.url()).searchParams.get("redirect")).toBe("/agents");
+		expect(new URL(page.url()).searchParams.get("redirect")).toBe("/p/default/agents");
 		await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
 		// 没有弹窗，也没有应用外壳（侧边栏）。
 		await expect(page.getByRole("dialog")).toBeHidden();

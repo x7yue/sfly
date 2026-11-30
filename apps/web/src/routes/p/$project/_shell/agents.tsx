@@ -14,7 +14,7 @@ import { CodeBlock, Page, PageHeader, Panel } from "#/components/page";
 import { apiQuery } from "#/lib/api";
 import { AGENT_ADMIN, MESSAGE, PAGE, TERM } from "#/lib/copy";
 import { STATUS_POLL_MS } from "#/lib/polling";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -26,16 +26,17 @@ import {
 	DialogTrigger,
 } from "@/components/ui/dialog";
 
-export const Route = createFileRoute("/_shell/agents")({
+export const Route = createFileRoute("/p/$project/_shell/agents")({
 	staticData: { crumb: PAGE.agents },
 	component: AgentsPage,
 });
 
 function AgentsPage() {
+	const project = useProject();
 	const canAdmin = useCanAdminAgents();
 	const command = useConnectCommand();
 	const agents = useQuery({
-		...apiQuery(agentsApi.list, { params: { project: PROJECT } }),
+		...apiQuery(agentsApi.list, { params: { project } }),
 		refetchInterval: STATUS_POLL_MS,
 	});
 	const runFocus = useSlotFocus(agents.data?.agents ?? []);

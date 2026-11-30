@@ -2,9 +2,8 @@ import { secretsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { apiQuery } from "#/lib/api";
-import { useIdentity } from "#/lib/identity";
 import { member } from "#/lib/member-fields";
-import { PROJECT } from "#/lib/project";
+import { useProject, useProjectScopes } from "#/lib/project";
 import { fixed, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -15,10 +14,9 @@ export const SECRET_NAME_HELP = {
 	other: "填项目管理员设置的密钥名",
 } as const;
 
-/** 当前用户有项目的「管理」范围：能列出项目密钥（`GET /projects/:project/secrets` 要这个范围）。范围来自登录身份，和账号菜单、Agent 管理的判断一致。 */
+/** 当前用户在页面所在的项目里有「管理」范围：能列出项目密钥（`GET /projects/:project/secrets` 要这个范围）。和账号菜单、Agent 管理的判断一致。 */
 export function useCanListSecrets(): boolean {
-	const identity = useIdentity();
-	return identity.status === "user" && identity.user.scopes.includes("manage");
+	return useProjectScopes().includes("manage");
 }
 
 /**
@@ -36,9 +34,10 @@ export function SecretNameInput({
 	onChange: (value: string) => void;
 	canList: boolean;
 }) {
+	const project = useProject();
 	const listId = useId();
 	const secrets = useQuery({
-		...apiQuery(secretsApi.list, { params: { project: PROJECT } }),
+		...apiQuery(secretsApi.list, { params: { project } }),
 		enabled: canList,
 	});
 	return (
