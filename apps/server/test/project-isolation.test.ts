@@ -5,10 +5,12 @@
 
 import { randomBytes } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { agentsApi } from "@sfly/schema";
+import { agentsApi, httpContract, type RouteDef } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHub } from "../src/agents/agent-hub.js";
+import { ACCESS_NOT_FOUND_MESSAGE } from "../src/auth/access-guard.js";
+import { routeKey } from "../src/auth/access-rules.js";
 import { dashboardView } from "../src/dashboard/dashboard-stats.js";
 import { setupSummary } from "../src/dashboard/setup-summary.js";
 import { type Database, openDatabase } from "../src/db/database.js";
@@ -23,12 +25,12 @@ import {
 import { createPackageRepository, PackageError } from "../src/packages/package-repository.js";
 import { SecretsGone } from "../src/presets/preset-store.js";
 import { DEFAULT_PROJECT, type ProjectId, PUBLIC_PROJECT } from "../src/projects/project-id.js";
-import { getRunViewInProject } from "../src/runs/run-in-project.js";
 import { listAllRuns } from "../src/runs/run-list.js";
 import { SessionStore } from "../src/sessions/session-store.js";
 import { AsyncQueue } from "../src/util/async-queue.js";
 import { Mutex } from "../src/util/mutex.js";
 import { ApiClient } from "./support/api-client.js";
+import { bearer, TestAccounts } from "./support/credentials.js";
 import { ManualClock } from "./support/manual-clock.js";
 import { packageArchive, packageMetadata, publishPackage } from "./support/package-archive.js";
 import { sealedWebhook } from "./support/sealed-webhook.js";
@@ -172,7 +174,7 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 		await database.pool.query("delete from orchestrations where id = $1", [copy]);
 	});
 
-	it("运行：列表和各状态的计数只有本项目的，按 ID 取别的项目的运行得到「不存在」", async () => {
+	it("运行：列表和各状态的计数只有本项目的", async () => {
 		const { db } = database;
 		const listed = async (project: ProjectId) => {
 			const { runs, counts } = await listAllRuns(db, project, { limit: 50 });
@@ -184,10 +186,7 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 		});
 		expect(await listed(OTHER)).toMatchObject({ ids: [b.run], counts: { success: 1 } });
 
-		expect((await getRunViewInProject(db, DEFAULT_PROJECT, a.run))?.id).toBe(a.run);
-		expect(await getRunViewInProject(db, DEFAULT_PROJECT, b.run)).toBeUndefined();
-		expect((await getRunViewInProject(db, OTHER, b.run))?.id).toBe(b.run);
-		expect(await getRunViewInProject(db, OTHER, a.run)).toBeUndefined();
+		// 按 ID 取别的项目的运行得到「不存在」：经真实的 HTTP 接口证明，见下面「按 ID 读运行」那条（每个读运行的接口）。
 		// 按场景筛选也不会越过项目。
 		expect(
 			(await listAllRuns(db, DEFAULT_PROJECT, { limit: 50, orchestrationId: b.scenario })).runs,
@@ -507,6 +506,93 @@ describe("默认项目的列表和按名字定位的接口看不到项目乙的�
 		}[];
 		expect(theirs.map((x) => x.id)).not.toContain(scenario);
 	});
+
+	it("按 ID 读运行：每个读运行的接口（从接口清单取），项目甲的成员读项目乙的运行都是「不存在」（404），读自己项目的没有被拒绝", async () => {
+		// 原来在存储层用 getRunViewInProject 证明（它在生产里没人调用，删掉了）；现在走真实的请求和访问检查。
+		const mine = "00000000-0000-4000-8000-0000000000a3";
+		const theirs = "00000000-0000-4000-8000-0000000000b3";
+		const client = new pg.Client({ connectionString: cp.database.url });
+		await client.connect();
+		try {
+			const scenario = "00000000-0000-4000-8000-0000000000a1";
+			const version = "00000000-0000-4000-8000-0000000000a2";
+			await client.query(
+				"insert into orchestrations (id, name, project_id, head_version, created_at) values ($1, '场景甲', $2, 1, $3)",
+				[scenario, DEFAULT_PROJECT, AT],
+			);
+			await client.query(
+				"insert into orchestration_versions (id, orchestration_id, number, document, author, created_at) values ($1, $2, 1, $3, '测试', $4)",
+				[version, scenario, JSON.stringify(DOCUMENT), AT],
+			);
+			await client.query(
+				`insert into runs (id, orchestration_id, orchestration_version_id, project_id, triggered_by, params, status, started_at, ended_at)
+				values ($1, $2, $3, $4, '测试', '{}', 'success', $5, $5)`,
+				[mine, scenario, version, DEFAULT_PROJECT, AT],
+			);
+		} finally {
+			await client.end();
+		}
+		const accounts = new TestAccounts(cp.database.url);
+		try {
+			const readerOf = async (project: ProjectId, login: string) => {
+				const id = await accounts.userNamed(login);
+				await accounts.member(project, id, "read_only");
+				return bearer(await accounts.personalToken(id));
+			};
+			const readers = new Map<ProjectId, Record<string, string>>([
+				[DEFAULT_PROJECT, await readerOf(DEFAULT_PROJECT, "reader_default")],
+				[OTHER, await readerOf(OTHER, "reader_other")],
+			]);
+			const runReads = httpContract.filter(
+				(def) =>
+					def.effect === "read" &&
+					def.resource.kind === "run" &&
+					typeof def.resource.target === "object" &&
+					"params" in def.resource.target &&
+					def.resource.target.params === "id",
+			);
+			// GET /runs/:id、摘要、关注、日志（分页、下载、事件流）、指标（目录、摘要、序列、平台）、运行的事件流。
+			expect(runReads.length).toBeGreaterThanOrEqual(11);
+			const read = async (def: RouteDef, runId: string, headers: Record<string, string>) => {
+				const controller = new AbortController();
+				const res = await cp.fetch(def.path.replace(":id", runId), {
+					headers,
+					signal: controller.signal,
+				});
+				const body = res.ok
+					? undefined
+					: ((await res.json().catch(() => undefined)) as
+							| { error?: { message?: string } }
+							| undefined);
+				// 事件流不会结束：只要响应头。
+				controller.abort();
+				return {
+					status: res.status,
+					accessNotFound: res.status === 404 && body?.error?.message === ACCESS_NOT_FOUND_MESSAGE,
+				};
+			};
+			for (const def of runReads) {
+				const key = routeKey(def);
+				for (const [reader, own, other] of [
+					[DEFAULT_PROJECT, mine, theirs],
+					[OTHER, theirs, mine],
+				] as const) {
+					const denied = await read(def, other, readers.get(reader) ?? {});
+					expect(denied, `${key}：${reader} 的成员读别的项目的运行`).toEqual({
+						status: 404,
+						accessNotFound: true,
+					});
+					const allowed = await read(def, own, readers.get(reader) ?? {});
+					expect(allowed.accessNotFound, `${key}：${reader} 的成员读自己项目的运行`).toBe(false);
+					expect([401, 403], `${key}：${reader} 的成员读自己项目的运行`).not.toContain(
+						allowed.status,
+					);
+				}
+			}
+		} finally {
+			await accounts.close();
+		}
+	});
 });
 
 describe("标准节点包升级后在公共项目里：默认项目的接口照常看得到、下载得到", () => {
@@ -575,8 +661,6 @@ function omittedProjectDoesNotCompile(deps: {
 	void listOrchestrationSummaries(deps.db, {});
 	// @ts-expect-error 漏传项目
 	void listAllRuns(deps.db, { limit: 10 });
-	// @ts-expect-error 漏传项目
-	void getRunViewInProject(deps.db, "run-id");
 	// @ts-expect-error 漏传项目
 	void deps.hub.list();
 	// @ts-expect-error 漏传项目

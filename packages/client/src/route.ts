@@ -85,7 +85,7 @@ export type RouteTable<A> = {
 
 type Args<I> = Partial<I> extends I ? [input?: I] : [input: I];
 
-export type Method<R> =
+type Method<R> =
 	R extends Endpoint<infer I, infer O>
 		? (...args: [...Args<I>, options?: CallOptions]) => Promise<O>
 		: R extends Stream<infer I, infer E>
