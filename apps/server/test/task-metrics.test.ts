@@ -574,6 +574,7 @@ const LATER_COLUMNS: [string, string, string][] = [
 	["node_packages", "published_by", "text"],
 	["node_packages", "published_by_user_id", "uuid"],
 	["node_packages", "published_token", "text"],
+	["node_packages", "published_session_id", "uuid"],
 	["orchestration_versions", "author_user_id", "uuid"],
 	["orchestration_versions", "author_token", "text"],
 	["runs", "project_id", "text DEFAULT 'default' NOT NULL"],
