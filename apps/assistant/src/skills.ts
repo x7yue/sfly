@@ -112,7 +112,7 @@ export async function writeTurnSkills(
 }
 
 /** 把镜像里的 skill 原样写到工作台上（父目录经命令 `mkdir -p` 建）。 */
-export async function writeSkillsToWorkbench(
+async function writeSkillsToWorkbench(
 	agent: AgentClient,
 	skillsDir: string,
 	workdir: string,
