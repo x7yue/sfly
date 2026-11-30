@@ -783,6 +783,10 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 	const empty = await api.createOrchestration("空场景");
 	const rich = await api.orchestrationWith(richDocument("env"), "有子流程");
 	expect((await api.postEmpty(`/orchestrations/${archived}/archive`)).status).toBe(200);
+	// 版本太旧、握手被拒绝的 Agent（#436）：Agent 列表的 rejected_agents 非空。
+	await expect(
+		FakeAgent.connect(cp.grpcUrl, { name: "seed-too-old", agentVersion: "0.0.1" }),
+	).rejects.toThrow(/低于控制面支持的最低版本/);
 
 	// 关注项（场景和运行的读数里有内容）、预设（运行用它触发）、飞书机器人和引用它的场景
 	await putFocusItemsOk(api, checked, [
@@ -1018,6 +1022,13 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 		await grants.query(
 			"insert into session_feishu_bots (session_id, project_id, bot_name) values ($1, 'default', $2)",
 			[sessionId, bot.name],
+		);
+		// 平台管理员的一条操作记录（#499）：记录页的列表非空。由谁写的不要紧，直接写库。
+		await grants.query(
+			`insert into platform_admin_actions
+				(id, project_id, user_id, at, route, resource_kind, resource_id, token_name, member_role, status)
+			 select gen_random_uuid(), 'default', id, now(), 'PUT /projects/:project/members/:login_name',
+				'project', 'default', null, null, 200 from users limit 1`,
 		);
 	} finally {
 		await grants.end();

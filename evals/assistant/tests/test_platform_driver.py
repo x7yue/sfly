@@ -22,6 +22,7 @@ import pytest
 from aeval.platform import ENVIRONMENT, PLATFORM, UNCLASSIFIED, classify_platform
 from platform_driver import ADMIN_PASSWORD_ENV, HEARTBEAT_EVENT, Client, run, sse_events
 from polling import wait_for
+from serving import serve_in_background, stop_server
 
 DRIVER = Path(platform_driver.__file__)
 LOGIN_NAME = "aeval_admin"
@@ -259,7 +260,7 @@ class FakeControlPlane:
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        serve_in_background(self.server)
 
     def stream(self, path: str) -> Iterator[str]:
         self.streams += 1
@@ -337,7 +338,7 @@ class FakeControlPlane:
 
     def close(self) -> None:
         self.closing.set()
-        self.server.shutdown()
+        stop_server(self.server)
 
 
 @pytest.fixture(autouse=True)

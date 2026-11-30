@@ -97,9 +97,9 @@ export interface AgentInfo {
 	dev_packages?: DevPackageInfo[];
 	/** 最近一次 Heartbeat 上报的更新状态（ADR 0014）；每次连接（Hello）时清空。 */
 	update?: AgentUpdateInfo;
-	/** Hello 上报的 Agent 能力及版本（ADR 0019）；旧版本 Agent 和早于 #196 注册的记录没有。 */
+	/** Hello 上报的 Agent 能力及版本（ADR 0019）；最近一次连接的版本低于最低支持版本（#436）的记录没有。 */
 	capabilities?: CapabilityInfo[];
-	/** Hello 上报的、供其它 Agent 连接的端口（ADR 0019）；不监听端口的旧版本 Agent 没有。 */
+	/** Hello 上报的、供其它 Agent 连接的端口（ADR 0019）；最近一次连接的版本低于最低支持版本（#436）的记录没有。 */
 	peer?: PeerEndpointInfo;
 	/** 控制面看到的这次连接的来源地址（ADR 0019）；早于 #196 注册的记录没有。 */
 	source_address?: string;
@@ -1313,7 +1313,7 @@ export const agentCredentials = pgTable(
 /**
  * 平台管理员在自己不是成员的项目里做的写操作（ADR 0029「用户、项目与角色」）：谁、什么时候、调用了什么、作用在哪个资源上。
  * 平台管理员在每个项目里都有项目管理员的权限，这是「另一个项目读不到」的例外，拦不住，所以对项目透明：项目的成员看得到
- * （查看页在 #499）。记录由契约路由的访问检查一处写（src/auth/access-guard.ts），不靠各接口自己记；唯一的例外是建项目时把别人设成
+ * （`GET /projects/:project/admin-actions`，项目设置页）。记录由契约路由的访问检查一处写（src/auth/access-guard.ts），不靠各接口自己记；唯一的例外是建项目时把别人设成
  * 第一位项目管理员（src/projects/project-members.ts 的 `create`，那时项目还不存在，访问检查记不了）。先于处理函数写下，
  * 请求没做成（400、404、409…）也留着，靠 `status` 区分：请求结束时回填响应的状态码，进程在两者之间退出的留空，
  * 表示结果未知。只记写操作：他不是成员的项目里的写，以及他是成员、但这次写要靠平台管理员的权限才通过（他的角色没有这个范围）
