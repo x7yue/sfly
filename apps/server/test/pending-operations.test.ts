@@ -1449,7 +1449,8 @@ describe("待批准的操作（#496）", () => {
 			await utimes(file, fresh, fresh);
 			expect(await cp.current.sweepPendingArchives()).toBe(0);
 			await utimes(file, old, old);
-			expect(await cp.current.sweepPendingArchives()).toBe(1);
+			// 控制面自己的周期清理也可能在这时删掉它：看文件没了，不看这一次删了几个。
+			await cp.current.sweepPendingArchives();
 			expect(await filesInDir()).toEqual([]);
 		});
 	});
