@@ -115,6 +115,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+          --tmpfs /var/lib/postgresql
     env:
       DATABASE_URL: postgres://sfly:sfly@127.0.0.1:5432/sfly
     steps:
@@ -184,6 +185,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+          --tmpfs /var/lib/postgresql
     env:
       DATABASE_URL: postgres://sfly:sfly@127.0.0.1:5432/sfly
     steps:
@@ -207,6 +209,30 @@ jobs:
 
       - name: Install
         run: pnpm bootstrap
+      # 测试用的 PostgreSQL 的数据目录在内存里（服务的 --tmpfs，#961、#832）：每个用例收尾都 DROP DATABASE … WITH (FORCE)，
+      # 每次删库要做一次立即检查点，提交要等 WAL 落盘；runner 的磁盘偶尔停几秒，删库、登出这类提交就跟着卡住（e2e 一片约 284 次）。
+      # 数据在内存里，检查点和 fsync 不碰磁盘。这一步只是在日志里打出生效的设置和挂载，作为证据。
+      - name: Test database settings
+        working-directory: apps/server
+        run: |
+          node - <<'EOF'
+            const { Client } = require("pg");
+            const client = new Client({ connectionString: process.env.DATABASE_URL });
+            (async () => {
+            	await client.connect();
+            	const settings = await client.query(
+            		"select name, setting from pg_settings where name in ('data_directory', 'fsync', 'full_page_writes', 'synchronous_commit') order by name",
+            	);
+            	for (const row of settings.rows) console.log(row.name + " = " + row.setting);
+            	const mounts = (await client.query("select pg_read_file('/proc/self/mounts') as text")).rows[0].text;
+            	const line = mounts.split("\n").find((l) => l.split(" ")[1] === "/var/lib/postgresql");
+            	console.log("/var/lib/postgresql 挂载：" + (line ?? "（不是单独挂载的）"));
+            	await client.end();
+            })().catch((error) => {
+            	console.error(error.message);
+            	process.exit(1);
+            });
+          EOF
       # packages：除控制面以外的各包（`pnpm -r test` 去掉 @sfly/server）；server i/3：控制面的第 i 片。合起来就是 `pnpm test:ts`。
       # 每个包另写一份 JUnit 报告（junit-results.xml），给最后的 budget job 算每个测试文件跑了多久（#961，只提示）。
       - name: Test
@@ -266,6 +292,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+          --tmpfs /var/lib/postgresql
     env:
       DATABASE_URL: postgres://sfly:sfly@127.0.0.1:5432/sfly
     steps:
@@ -293,6 +320,30 @@ jobs:
 
       - name: Install
         run: pnpm bootstrap
+      # 测试用的 PostgreSQL 的数据目录在内存里（服务的 --tmpfs，#961、#832）：每个用例收尾都 DROP DATABASE … WITH (FORCE)，
+      # 每次删库要做一次立即检查点，提交要等 WAL 落盘；runner 的磁盘偶尔停几秒，删库、登出这类提交就跟着卡住（e2e 一片约 284 次）。
+      # 数据在内存里，检查点和 fsync 不碰磁盘。这一步只是在日志里打出生效的设置和挂载，作为证据。
+      - name: Test database settings
+        working-directory: apps/server
+        run: |
+          node - <<'EOF'
+            const { Client } = require("pg");
+            const client = new Client({ connectionString: process.env.DATABASE_URL });
+            (async () => {
+            	await client.connect();
+            	const settings = await client.query(
+            		"select name, setting from pg_settings where name in ('data_directory', 'fsync', 'full_page_writes', 'synchronous_commit') order by name",
+            	);
+            	for (const row of settings.rows) console.log(row.name + " = " + row.setting);
+            	const mounts = (await client.query("select pg_read_file('/proc/self/mounts') as text")).rows[0].text;
+            	const line = mounts.split("\n").find((l) => l.split(" ")[1] === "/var/lib/postgresql");
+            	console.log("/var/lib/postgresql 挂载：" + (line ?? "（不是单独挂载的）"));
+            	await client.end();
+            })().catch((error) => {
+            	console.error(error.message);
+            	process.exit(1);
+            });
+          EOF
       - name: Build
         run: pnpm build
       - name: Pack agents
@@ -444,6 +495,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+          --tmpfs /var/lib/postgresql
     env:
       DATABASE_URL: postgres://sfly:sfly@postgres:5432/sfly
       SFLY_VISUAL: "1"
@@ -459,6 +511,30 @@ jobs:
           cache: pnpm
       - name: Install
         run: pnpm install --frozen-lockfile
+      # 测试用的 PostgreSQL 的数据目录在内存里（服务的 --tmpfs，#961、#832）：每个用例收尾都 DROP DATABASE … WITH (FORCE)，
+      # 每次删库要做一次立即检查点，提交要等 WAL 落盘；runner 的磁盘偶尔停几秒，删库、登出这类提交就跟着卡住（e2e 一片约 284 次）。
+      # 数据在内存里，检查点和 fsync 不碰磁盘。这一步只是在日志里打出生效的设置和挂载，作为证据。
+      - name: Test database settings
+        working-directory: apps/server
+        run: |
+          node - <<'EOF'
+            const { Client } = require("pg");
+            const client = new Client({ connectionString: process.env.DATABASE_URL });
+            (async () => {
+            	await client.connect();
+            	const settings = await client.query(
+            		"select name, setting from pg_settings where name in ('data_directory', 'fsync', 'full_page_writes', 'synchronous_commit') order by name",
+            	);
+            	for (const row of settings.rows) console.log(row.name + " = " + row.setting);
+            	const mounts = (await client.query("select pg_read_file('/proc/self/mounts') as text")).rows[0].text;
+            	const line = mounts.split("\n").find((l) => l.split(" ")[1] === "/var/lib/postgresql");
+            	console.log("/var/lib/postgresql 挂载：" + (line ?? "（不是单独挂载的）"));
+            	await client.end();
+            })().catch((error) => {
+            	console.error(error.message);
+            	process.exit(1);
+            });
+          EOF
       - name: End-to-end tests
         run: pnpm test:e2e --shard=${{ matrix.shard }}/4
       - name: Repeat changed specs
