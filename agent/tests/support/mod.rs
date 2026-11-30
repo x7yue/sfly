@@ -139,6 +139,19 @@ pub fn port_was_used_by_a_fake_control_plane(port: u16) -> bool {
     used_ports().contains(&port)
 }
 
+/// 占住一个本机端口：绑定在 127.0.0.1、不监听，留着返回的 socket 就一直占着（#832）。连它的得到「连接被拒绝」；
+/// 没设 `SO_REUSEADDR`，别的 socket 都绑不了它，系统分端口（`listen(0)`、发起连接）时也跳过它。要一个「连不上的端口」时
+/// 留着它；要模拟控制面过一会儿才上线时交给 [`FakeControlPlane::start_reserved`]，在同一个 socket 上监听，中间不空出来。
+/// 先绑定再放掉、过后才用的端口，中间可能被别的测试或 Agent 拿去监听。
+pub fn reserve_port() -> tokio::net::TcpSocket {
+    let socket = tokio::net::TcpSocket::new_v4().expect("create a socket");
+    socket
+        .bind(([127, 0, 0, 1], 0).into())
+        .expect("bind a port to reserve");
+    used_ports().insert(socket.local_addr().unwrap().port());
+    socket
+}
+
 /// 挑一个随机端口，跳过 `used` 里已有的：`bind` 每次绑定一个新的随机端口，返回端口和监听器；撞上用过的就放掉重绑，
 /// 挑到的记进 `used`。
 ///
@@ -254,6 +267,11 @@ impl FakeControlPlane {
         };
         used_ports().insert(listener.local_addr().unwrap().port());
         Self::serve(listener)
+    }
+
+    /// 在 [`reserve_port`] 占着的端口上启动（控制面过一会儿才上线）。
+    pub fn start_reserved(socket: tokio::net::TcpSocket) -> Self {
+        Self::serve(socket.listen(1024).expect("listen on the reserved port"))
     }
 
     fn serve(listener: TcpListener) -> Self {
