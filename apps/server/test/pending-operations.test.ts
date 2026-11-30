@@ -2,7 +2,9 @@
 // 控制面以批准人的身份把原请求重新走一遍同一条路由，结果记在操作上；拒绝不执行；会话结束失效。值都是假值。
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type {
 	PendingOperationAccepted,
 	PendingOperationDecision,
@@ -17,7 +19,7 @@ import { PendingArchives } from "../src/pending-operations/archives.js";
 import { PendingOperations } from "../src/pending-operations/pending-operations.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
 import { FakeAgent } from "./support/fake-agent.js";
-import { publishPackage } from "./support/package-archive.js";
+import { nodePackageArchive, publishInit, publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const JSON_HEADERS = { "content-type": "application/json" };
@@ -37,6 +39,10 @@ const document = (host = "a") => ({
 	edges: [{ from: "entry", to: "a", kind: "chain" }],
 	packages: { stub: "1.0.0" },
 });
+
+const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const readFileBytes = async (file: string) => new Uint8Array(await readFile(file));
+const rmFile = (file: string) => rm(file, { force: true });
 
 interface ErrorBody {
 	error: { code: string; message: string; details?: unknown };
@@ -711,6 +717,205 @@ describe("待批准的操作（#496）", () => {
 			expect(refused.error.message).toContain("运行");
 			expect(await operationRows()).toEqual([{ status: "pending" }]);
 			expect(await cancelOf(runId)).toMatchObject({ cancel_requested_by: null });
+		});
+	});
+
+	describe("发布正式版本（publish）", () => {
+		const archivesDir = () => join(cp.dataDir, "pending-operations");
+		const filesInDir = async () => {
+			try {
+				return (await readdir(archivesDir())).sort();
+			} catch {
+				return [];
+			}
+		};
+		/** 一个新的节点包（每次名字不同，不和别的用例撞）的归档。 */
+		const archiveOf = (name: string) => nodePackageArchive(name, "1.0.0", { echo: ["v"] });
+		const newName = () => `ops-pkg-${randomBytes(4).toString("hex")}`;
+		const archive = () => archiveOf(newName());
+		const upload = (credential: Record<string, string>, bytes: Uint8Array, project = "default") =>
+			cp.fetch(`/projects/${project}/packages`, {
+				...publishInit(bytes),
+				headers: { "content-type": "application/octet-stream", ...credential },
+			});
+		const packageRows = async (name: string) =>
+			(
+				await db.query<{
+					version: string;
+					published_by: string | null;
+					published_by_user_id: string | null;
+					published_token: string | null;
+					published_session_id: string | null;
+				}>(
+					`select version, published_by, published_by_user_id, published_token, published_session_id
+					from node_packages where name = $1`,
+					[name],
+				)
+			).rows;
+		afterEach(async () => {
+			// 每条用例自己的归档都应该已经处理掉了；留下的（失败的用例）删掉，免得影响下一条的「目录里有什么」。
+			for (const name of await filesInDir()) await rmFile(join(archivesDir(), name));
+		});
+
+		it("会话令牌发布：202 和操作（种类 publish），归档按流写进数据目录、没有发布；同一份再传是同一条；批准之后以批准人的身份发布，记下经哪个会话，归档删掉", async () => {
+			const { sessionId, token } = await sessionWithToken();
+			const name = newName();
+			const bytes = archiveOf(name);
+			const op = (await json<PendingOperationAccepted>(await upload(token, bytes), 202))
+				.pending_operation;
+			expect(op).toMatchObject({
+				kind: "publish",
+				status: "pending",
+				method: "POST",
+				path: "/projects/default/packages",
+				requested_by: "小编",
+			});
+			expect(op.reason).toContain("要有「发布」范围的人批准");
+			expect(await filesInDir()).toEqual([`${op.id}.sflypkg`]);
+			const kept = await readFileBytes(join(archivesDir(), `${op.id}.sflypkg`));
+			expect(sha256(kept)).toBe(sha256(bytes));
+			expect(await packageRows(name)).toEqual([]);
+			// 同一份归档再传：拿回同一条，目录里不多出文件（写到一半的临时文件也删掉了）。
+			expect(
+				(await json<PendingOperationAccepted>(await upload(token, bytes), 202)).pending_operation
+					.id,
+			).toBe(op.id);
+			expect(await filesInDir()).toEqual([`${op.id}.sflypkg`]);
+
+			const done = await decided(
+				await decide("approve", sessionId, op.id, bearer(approverToken)),
+				200,
+			);
+			expect(done).toMatchObject({
+				status: "succeeded",
+				decided_by: "小审",
+				result: { status: 201 },
+			});
+			expect(await packageRows(name)).toEqual([
+				{
+					version: "1.0.0",
+					published_by: "小审",
+					published_by_user_id: approver,
+					published_token: "会话：改巡检节点",
+					published_session_id: sessionId,
+				},
+			]);
+			const view = await json<{ published_session_id: string | null }>(
+				await cp.fetch(`/projects/default/packages/${name}/versions/1.0.0`),
+				200,
+			);
+			expect(view.published_session_id).toBe(sessionId);
+			expect(await filesInDir()).toEqual([]);
+		});
+
+		it("拒绝：不发布，归档删掉；人直接发布照常 201，不记会话", async () => {
+			const { sessionId, token } = await sessionWithToken();
+			const name = newName();
+			const bytes = archiveOf(name);
+			const op = (await json<PendingOperationAccepted>(await upload(token, bytes), 202))
+				.pending_operation;
+			const rejected = await decided(
+				await decide("reject", sessionId, op.id, bearer(approverToken)),
+				200,
+			);
+			expect(rejected).toMatchObject({ status: "rejected", result: null });
+			expect(await packageRows(name)).toEqual([]);
+			expect(await filesInDir()).toEqual([]);
+			expect((await upload(bearer(approverToken), bytes)).status).toBe(201);
+			expect((await packageRows(name)).map((r) => r.published_session_id)).toEqual([null]);
+		});
+
+		it("批准之前归档被改了：重放前重新算 sha256 对不上，记失败「没有执行」，不发布；归档不在了也一样", async () => {
+			const { sessionId, token } = await sessionWithToken();
+			const firstName = newName();
+			const op = (
+				await json<PendingOperationAccepted>(await upload(token, archiveOf(firstName)), 202)
+			).pending_operation;
+			await writeFile(join(archivesDir(), `${op.id}.sflypkg`), archive());
+			const done = await decided(
+				await decide("approve", sessionId, op.id, bearer(approverToken)),
+				200,
+			);
+			expect(done).toMatchObject({
+				status: "failed",
+				result: null,
+				outcome: "存下的请求和提交时不一致，没有执行",
+			});
+			expect(await packageRows(firstName)).toEqual([]);
+
+			const secondName = newName();
+			const gone = (
+				await json<PendingOperationAccepted>(await upload(token, archiveOf(secondName)), 202)
+			).pending_operation;
+			await rmFile(join(archivesDir(), `${gone.id}.sflypkg`));
+			const missing = await decided(
+				await decide("approve", sessionId, gone.id, bearer(approverToken)),
+				200,
+			);
+			expect(missing).toMatchObject({
+				status: "failed",
+				outcome: "上传的归档已经不在了，没有执行",
+			});
+			expect(await packageRows(secondName)).toEqual([]);
+		});
+
+		it("不可以批准的：发起人自己没有「发布」（只读）、发到公共项目、请求体不是归档（JSON）都直接拒绝，不产生操作，数据目录里没有文件", async () => {
+			const reader = await accounts.user(`ops_pub_reader_${randomBytes(3).toString("hex")}`, {
+				displayName: "只读发起人",
+			});
+			await accounts.member("default", reader, "read_only");
+			const readerSession = await accounts.session(reader, "default", { title: "只读的会话" });
+			const readerSessionToken = bearer(
+				await accounts.sessionTokenIn(readerSession, reader, "default", {
+					scopes: ["read", "run", "edit", "session_build"],
+				}),
+			);
+			const refused = await json<ErrorBody>(await upload(readerSessionToken, archive()), 403);
+			expect(refused.error.message).toContain("「发布」");
+
+			const { token } = await sessionWithToken();
+			const toPublic = await upload(token, archive(), "public");
+			expect([403, 404]).toContain(toPublic.status);
+
+			// 请求体是 JSON、长得像写好的归档：不能指到别的文件。
+			const forged = await cp.fetch("/projects/default/packages", {
+				method: "POST",
+				headers: { ...JSON_HEADERS, ...token },
+				body: JSON.stringify({ file: "/etc/hosts", sha256: "0".repeat(64), size: 1 }),
+			});
+			expect(forged.status).toBe(415);
+			expect(await operationRows()).toEqual([]);
+			expect(await filesInDir()).toEqual([]);
+		});
+
+		it("批准人没有「发布」：403，操作还是待批准；会话结束失效后，清理删掉它的归档（刚写的不动）", async () => {
+			const { sessionId, token } = await sessionWithToken();
+			const op = (await json<PendingOperationAccepted>(await upload(token, archive()), 202))
+				.pending_operation;
+			const noPublish = await accounts.personalToken(approver, { scopes: ["read", "run", "edit"] });
+			const refused = await json<ErrorBody>(
+				await decide("approve", sessionId, op.id, bearer(noPublish)),
+				403,
+			);
+			expect(refused.error.message).toContain("「发布」");
+			expect(await operationRows()).toEqual([{ status: "pending" }]);
+
+			// 待批准的：清理不删。
+			const file = join(archivesDir(), `${op.id}.sflypkg`);
+			const old = new Date(cp.clock.now().getTime() - 2 * 60 * 60 * 1000);
+			await utimes(file, old, old);
+			expect(await cp.current.sweepPendingArchives()).toBe(0);
+			expect(await filesInDir()).toEqual([`${op.id}.sflypkg`]);
+
+			expect(await cp.current.sessions.end(sessionId, "小审")).toMatchObject({ ended: true });
+			expect(await operationRows()).toEqual([{ status: "expired" }]);
+			// 失效了：刚改过的不动（可能正在写），过了宽限期的删掉。
+			const fresh = new Date(cp.clock.now().getTime());
+			await utimes(file, fresh, fresh);
+			expect(await cp.current.sweepPendingArchives()).toBe(0);
+			await utimes(file, old, old);
+			expect(await cp.current.sweepPendingArchives()).toBe(1);
+			expect(await filesInDir()).toEqual([]);
 		});
 	});
 

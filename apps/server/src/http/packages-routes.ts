@@ -26,7 +26,11 @@ function declaredLength(header: string | undefined): number | undefined {
  * 把请求体读进内存，和框架自带的 `parseAs: "buffer"` 一样：声明的长度超过上限先拒绝（413，不读），读的时候超过上限 413，
  * 读完和声明的长度对不上 400。
  */
-async function readLimited(stream: Readable, limit: number, declared?: number): Promise<Buffer> {
+export async function readLimited(
+	stream: Readable,
+	limit: number,
+	declared?: number,
+): Promise<Buffer> {
 	if (declared !== undefined && declared > limit) throw new errorCodes.FST_ERR_CTP_BODY_TOO_LARGE();
 	const chunks: Buffer[] = [];
 	let size = 0;

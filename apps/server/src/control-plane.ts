@@ -280,6 +280,8 @@ export interface ControlPlane {
 	readonly historyRuns: Pick<HistoryRuns, "sweep" | "progress">;
 	/** 造批准执行的票据（#496，测试用：证明票据只能用一次、只认说好的接口，外面伪造不出来）。 */
 	readonly approvals: { issue(grant: ApprovalGrant): string };
+	/** 清理待批准的发布留下的归档（#496，周期清理的那一步；测试直接做一轮）：返回删了几个。 */
+	readonly sweepPendingArchives: () => Promise<number>;
 	/**
 	 * 关闭控制面。**可以重复调用，第二次起拿到的是同一个 promise**（和第一次同时落定，不会比它先完成）：只关一次，不再去关已经关了的东西
 	 * （第二次关连接池会拒绝）。调用方不止一个（停止信号、致命错误之后的有序退出），谁先谁后都是同一个结果，不会有一方在另一方还没关完时
@@ -965,6 +967,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		assistantConnected: () => assistantConnection?.connected ?? false,
 		agentCredentials,
 		historyRuns,
+		sweepPendingArchives: async () => (await api.pendingOperations?.sweepArchives()) ?? 0,
 		approvals: {
 			issue: (grant) => {
 				const guard = api.accessGuard;
