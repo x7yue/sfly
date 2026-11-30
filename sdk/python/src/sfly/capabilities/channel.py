@@ -17,7 +17,8 @@ Agent 自己卡住时也不会永远等下去。任务被取消时：Agent 回�
 任务进入收尾时间（取消标记出现：取消、超时、被停止子流程节点停止都一样）之后新发起的调用
 一开始就抛出 `Cancelled`，不连 Agent；
 主线程里的调用同时会被 SIGTERM 打断（执行器把它变成 `Cancelled`），两者谁先到都只抛一次
-（`sfly.context.cancelled_error`）。关掉连接（`close()`、提前停止迭代）即放弃调用，Agent 随之放弃。
+（`sfly.Cancelled` 在主线程里构造时记下「已经抛出过」）。关掉连接（`close()`、提前停止迭代）
+即放弃调用，Agent 随之放弃。
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from sfly.capabilities.errors import AgentTimeout, AgentUnreachable, error_for
-from sfly.context import cancelled_error
+from sfly.context import Cancelled
 
 #: 调用的默认超时（秒）。
 DEFAULT_TIMEOUT = 30.0
@@ -71,7 +72,7 @@ class AgentSocket:
         import socket
 
         if self._cancelled():
-            raise cancelled_error("任务正在收尾，不再发起新的调用")
+            raise Cancelled("任务正在收尾，不再发起新的调用")
         if margin is None:
             margin = REPLY_MARGIN
         request = {

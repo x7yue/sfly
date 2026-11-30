@@ -1,9 +1,8 @@
 """后台线程的 `Cancelled` 交给主线程重新抛出时，随后送达的 SIGTERM 不再抛第二次（#678）。
 
 取消时 Agent 先写取消标记、再发 SIGTERM。节点在后台线程里等东西（例如 `sfly_std` 的监听），线程里的
-调用先收到 `cancelled`，把 `Cancelled` 放进队列、由主线程重新抛出：这条路不经过
-`sfly.context.cancelled_error`，「主线程里已经抛出过」没有记上，随后送达的 SIGTERM 不能在主线程
-清理到一半时再抛一次。
+调用先收到 `cancelled`，把 `Cancelled` 放进队列、由主线程重新抛出：它是在后台线程里构造的，
+「主线程里已经抛出过」没有记上，随后送达的 SIGTERM 不能在主线程清理到一半时再抛一次。
 """
 
 from __future__ import annotations
@@ -16,15 +15,13 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 import sfly
-from sfly.context import DeferCancel, _Sigterm, cancelled_error, on_sigterm
+from sfly.context import DeferCancel, _Sigterm, on_sigterm
 
 
 def _cancelled_from_a_background_thread() -> sfly.Cancelled:
     """后台线程里（不是主线程）构造出来的 `Cancelled`：这时主线程还不知道任务在取消。"""
     box: list[sfly.Cancelled] = []
-    thread = threading.Thread(
-        target=lambda: box.append(cancelled_error("任务正在收尾，调用已放弃"))
-    )
+    thread = threading.Thread(target=lambda: box.append(sfly.Cancelled("任务正在收尾，调用已放弃")))
     thread.start()
     thread.join(10)
     assert len(box) == 1
@@ -63,7 +60,7 @@ def test_the_same_in_a_finally_that_runs_because_of_the_relayed_cancelled() -> N
 
 def test_a_cancelled_that_comes_back_through_a_future_is_handled_the_same_way() -> None:
     with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(lambda: (_ for _ in ()).throw(cancelled_error("后台")))
+        future = pool.submit(lambda: (_ for _ in ()).throw(sfly.Cancelled("后台")))
         cleaned = False
         with pytest.raises(sfly.Cancelled):
             try:
@@ -222,3 +219,34 @@ def test_a_sigterm_with_nothing_being_handled_raises_once_as_before() -> None:
     with pytest.raises(sfly.Cancelled, match="SIGTERM"):
         on_sigterm(signal.SIGTERM, None)
     on_sigterm(signal.SIGTERM, None)  # 主线程已经收到过：不再抛
+
+
+def test_a_cancelled_the_node_raises_itself_in_the_main_thread_counts_as_raised() -> None:
+    """节点自己 `raise sfly.Cancelled(...)`（#451）：主线程里构造时记下「已经抛出过」，
+    随后送达的 SIGTERM 不再抛第二次，和以前的 `cancelled_error` 一样。"""
+    cleaned = False
+    with pytest.raises(sfly.Cancelled, match="节点发现取消"):
+        try:
+            raise sfly.Cancelled("节点发现取消")
+        finally:
+            assert _Sigterm.raised is True
+            on_sigterm(signal.SIGTERM, None)
+            cleaned = True
+    assert cleaned
+
+
+def test_a_cancelled_built_in_a_background_thread_does_not_count_for_the_main_thread() -> None:
+    _cancelled_from_a_background_thread()
+    assert _Sigterm.raised is False
+    with pytest.raises(sfly.Cancelled, match="SIGTERM"):
+        on_sigterm(signal.SIGTERM, None)
+
+
+def test_the_deprecated_cancelled_error_still_builds_a_cancelled_and_warns() -> None:
+    from sfly.context import cancelled_error
+
+    with pytest.warns(DeprecationWarning, match=r"raise sfly\.Cancelled"):
+        error = cancelled_error("旧写法")
+    assert isinstance(error, sfly.Cancelled)
+    assert str(error) == "旧写法"
+    assert _Sigterm.raised is True

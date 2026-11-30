@@ -523,6 +523,98 @@ async fn exit_code_and_output_json_are_judged_as_the_shared_cases_say() {
     report(problems);
 }
 
+/// 取消用例（`cancel_cases`）：假执行器写好 `case/ready` 之后发起取消（`force` 为 true 时是强制取消），
+/// 返回任务结果的状态和错误信息。宽限期取 `grace_ms`，没写时是默认的宽限期。
+async fn run_cancel(case: &Value) -> Value {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("executor");
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    std::fs::create_dir_all(root.join("case")).unwrap();
+    std::os::unix::fs::symlink(EXECUTOR, root.join("bin/python")).unwrap();
+    std::fs::write(
+        root.join("case/behavior"),
+        case["behavior"].as_str().unwrap(),
+    )
+    .unwrap();
+    let (work, procs, socket) = (
+        dir.path().join("work"),
+        dir.path().join("procs"),
+        dir.path().join("agent.sock"),
+    );
+    let grace = case["grace_ms"]
+        .as_u64()
+        .map_or(DEFAULT_TERMINATE_GRACE, Duration::from_millis);
+    let settings = Settings {
+        work_root: &work,
+        procs_root: &procs,
+        grace,
+        log_forward_rate: 0,
+        agent_socket: &socket,
+    };
+    let task = AssignTask {
+        task_id: "case".into(),
+        attempt: 1,
+        run_id: "run".into(),
+        inputs_json: "{}".into(),
+        ..Default::default()
+    };
+    let (telemetry, _receiver) =
+        logs::telemetry(DEFAULT_TELEMETRY_QUEUE_BYTES, DEFAULT_METRIC_QUEUE_POINTS);
+    let (cancel, signal) = watch::channel::<Option<bool>>(None);
+    let running = executor::start(
+        &SharedVenv::new(&root),
+        &settings,
+        &task,
+        "case:run",
+        &telemetry,
+    )
+    .await
+    .unwrap_or_else(|result| panic!("执行器没有启动：{result:?}"));
+    let ready = root.join("case/ready");
+    let force = case["force"].as_bool().unwrap_or(false);
+    let canceller = tokio::spawn(async move {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        while !ready.exists() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "假执行器没有写 ready"
+            );
+            #[allow(clippy::disallowed_methods)] // 等假执行器写好 ready 再取消
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        cancel.send(Some(force)).unwrap();
+        cancel
+    });
+    let result = running.wait(signal, || {}).await;
+    drop(canceller.await.unwrap());
+    let error = result.error.as_ref().expect("取消的结果有 error");
+    assert!(result.outputs_json.is_empty(), "输出丢弃：{result:?}");
+    let status = match result.status() {
+        TaskStatus::Cancelled => "cancelled",
+        TaskStatus::Success => "success",
+        TaskStatus::Failed => "failed",
+        other => panic!("意外的状态 {other:?}"),
+    };
+    json!({ "status": status, "message": error.message })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_a_running_executor_is_recorded_as_the_shared_cases_say() {
+    let file = cases();
+    let mut problems = Vec::new();
+    for case in file["cancel_cases"].as_array().unwrap() {
+        let got = run_cancel(case).await;
+        if got != case["expect"] {
+            problems.push(format!(
+                "{}：期望 {}，实际 {got}",
+                case["name"].as_str().unwrap(),
+                case["expect"]
+            ));
+        }
+    }
+    report(problems);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn known_differences_stay_as_the_case_file_pins_them() {
     let file = cases();

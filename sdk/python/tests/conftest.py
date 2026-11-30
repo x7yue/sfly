@@ -92,7 +92,7 @@ def short_dir() -> Iterator[Path]:
 
 @pytest.fixture(autouse=True)
 def _cancelled_once_per_test() -> Iterator[None]:
-    """执行器进程里一次取消只抛一次 `Cancelled`（`sfly.context.cancelled_error`）；
+    """执行器进程里一次取消只抛一次 `Cancelled`（主线程里构造 `sfly.Cancelled` 时记下已经抛出过）；
     测试在同一个进程里多次「收到取消」，每个用例从没有抛出过开始。"""
     from sfly.context import _Sigterm
 
