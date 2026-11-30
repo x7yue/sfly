@@ -4,7 +4,7 @@ import {
 	type UntrustedMode,
 	type UntrustedPart,
 	untrustedPlain,
-} from "#/lib/untrusted-text";
+} from "./untrusted-text";
 
 /**
  * 成员写的字段（#714）：每种数据上成员（或节点包）能写的文字，是**名称**（单行：所有控制字符、换行、制表符都写出来）
