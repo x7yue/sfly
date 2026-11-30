@@ -185,7 +185,12 @@ describe("「飞书机器人」类型的输入", () => {
 					display_name: "派发告警",
 					params: { bot: "${{ params.channel }}" },
 				},
-				{ id: "sub", kind: "subflow_entry", params: [{ name: "bot", type: "string" }] },
+				{
+					id: "sub",
+					kind: "subflow_entry",
+					name: "sub",
+					params: [{ name: "bot", type: "string" }],
+				},
 				{
 					id: "a",
 					kind: "package",

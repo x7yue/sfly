@@ -89,7 +89,6 @@ import {
 	secretInputKeys,
 	secretParams,
 	stoppedSubflowLabel,
-	stopSubflowTarget,
 } from "./run-model";
 import type { LoadedLine } from "./task-log-reader";
 import { MONITOR_TOPBAR_HEIGHT } from "./top-bar";
@@ -835,13 +834,11 @@ function AttemptsTab({
 									<span data-agent-time>（Agent 时间 {formatFullDateTime(agentTimes.start)}）</span>
 								)}
 							</dd>
-							{n.kind === "stop_subflow" && stopSubflowTarget(doc, n.node_id) !== undefined && (
+							{n.kind === "stop_subflow" && stoppedSubflowLabel(doc, n.node_id) !== undefined && (
 								<>
 									<dt>停止</dt>
 									<dd className="m-0 font-sans">
-										<UntrustedParts
-											parts={stoppedSubflowLabel(run, stopSubflowTarget(doc, n.node_id) as string)}
-										/>
+										<UntrustedParts parts={stoppedSubflowLabel(doc, n.node_id) as TextPart[]} />
 									</dd>
 								</>
 							)}

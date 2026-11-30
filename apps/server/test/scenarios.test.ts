@@ -15,7 +15,7 @@ const withSubflow = (defaultAgent: string, other: string) => ({
 		{ id: "entry", kind: "entry" },
 		{ id: "a", kind: "async" },
 		{ id: "b", kind: "package", package: "stub", node: "echo", agent: other },
-		{ id: "sub", kind: "subflow_entry" },
+		{ id: "sub", kind: "subflow_entry", name: "sub" },
 		{ id: "s1", kind: "package", package: "stub", node: "echo" },
 	],
 	edges: [

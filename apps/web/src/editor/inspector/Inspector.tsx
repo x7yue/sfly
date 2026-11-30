@@ -374,12 +374,7 @@ function NodeInspector({
 						<>
 							{node.kind === "subflow_entry" && (
 								<>
-									<SubflowNameField
-										id={id}
-										node={node}
-										problems={problemsOf("name")}
-										onChange={change}
-									/>
+									<SubflowNameField node={node} problems={problemsOf("name")} onChange={change} />
 									<SubflowTrigger id={id} doc={doc} onLocate={context.onLocate} />
 								</>
 							)}

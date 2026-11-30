@@ -92,7 +92,7 @@ export const SlotHolderView = z.object({
 	node_id: z.string(),
 	/** 运行绑定的场景版本里这个节点的显示名称（子流程入口节点是子流程名称）；没有时不给。 */
 	display_name: z.string().optional(),
-	/** 子流程名称（没有名称的旧版本为子流程入口的节点 ID，名称为空时为空字符串）；任务在主链上为 null。 */
+	/** 子流程名称（名称为空时为空字符串）；任务在主链上为 null。 */
 	chain_name: z.string().nullable(),
 	attempt: z.number().int(),
 	/** dispatched：下载、安装、启动中；running：执行器已启动。 */
@@ -220,7 +220,7 @@ export const ChainRunView = z.object({
 	id: z.string(),
 	/** 链起点节点 ID（主链是入口节点，子流程是子流程入口节点）。 */
 	chain_id: z.string(),
-	/** 子流程名称（没有名称的旧版本为子流程入口的节点 ID，名称为空时为空字符串）；主链为 null。 */
+	/** 子流程名称（名称为空时为空字符串）；主链为 null。 */
 	name: z.string().nullable(),
 	parent_chain_instance_id: z.string().nullable(),
 	/** 派发这个子流程实例的异步任务节点；主链为 null。 */

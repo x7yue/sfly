@@ -8491,6 +8491,7 @@
                           "required": [
                             "id",
                             "kind",
+                            "name",
                             "params"
                           ],
                           "additionalProperties": false
@@ -9053,7 +9054,8 @@
                       },
                       "required": [
                         "id",
-                        "kind"
+                        "kind",
+                        "name"
                       ],
                       "additionalProperties": false
                     },
@@ -9598,6 +9600,7 @@
                               "required": [
                                 "id",
                                 "kind",
+                                "name",
                                 "params"
                               ],
                               "additionalProperties": false
@@ -10458,7 +10461,8 @@
                       },
                       "required": [
                         "id",
-                        "kind"
+                        "kind",
+                        "name"
                       ],
                       "additionalProperties": false
                     },
@@ -12025,6 +12029,7 @@
                               "required": [
                                 "id",
                                 "kind",
+                                "name",
                                 "params"
                               ],
                               "additionalProperties": false
@@ -13954,6 +13959,7 @@
                           "required": [
                             "id",
                             "kind",
+                            "name",
                             "params"
                           ],
                           "additionalProperties": false
@@ -14566,6 +14572,7 @@
                               "required": [
                                 "id",
                                 "kind",
+                                "name",
                                 "params"
                               ],
                               "additionalProperties": false

@@ -3599,10 +3599,10 @@ export interface SubflowEntryNode {
 	note?: string;
 	kind: "subflow_entry";
 	/**
-	 * 子流程的名称，场景内唯一（停止子流程节点按名称选择子流程，docs/SEMANTICS.md §4.1）。
-	 * 可选只为兼容旧版本：没有该字段时以节点 ID 作为名称；为空或重复时保存只警告、触发时拒绝（docs/SEMANTICS.md §1.2）。
+	 * 子流程的名称，场景内唯一（停止子流程节点按名称选择子流程，docs/SEMANTICS.md §4.1）。必填；
+	 * 为空或重复时保存只警告、触发时拒绝（docs/SEMANTICS.md §1.2）。
 	 */
-	name?: string;
+	name: string;
 	params: ParamDeclaration[];
 }
 
@@ -3617,10 +3617,10 @@ export interface SubflowEntryNodeInput {
 	note?: string;
 	kind: "subflow_entry";
 	/**
-	 * 子流程的名称，场景内唯一（停止子流程节点按名称选择子流程，docs/SEMANTICS.md §4.1）。
-	 * 可选只为兼容旧版本：没有该字段时以节点 ID 作为名称；为空或重复时保存只警告、触发时拒绝（docs/SEMANTICS.md §1.2）。
+	 * 子流程的名称，场景内唯一（停止子流程节点按名称选择子流程，docs/SEMANTICS.md §4.1）。必填；
+	 * 为空或重复时保存只警告、触发时拒绝（docs/SEMANTICS.md §1.2）。
 	 */
-	name?: string;
+	name: string;
 	params?: ParamDeclarationInput[];
 }
 
