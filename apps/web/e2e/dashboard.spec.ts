@@ -520,7 +520,10 @@ test("运行块的读数区标题旁的入口：设了关注项是「调整关�
 	const { scenarioId } = await focusRun({ controlPlane, connectAgent, clock });
 	await page.goto("/");
 	const link = focusRegion(block(page, "撮合浸泡")).getByRole("link", { name: "调整关注项" });
-	await expect(link).toHaveAttribute("href", `/orchestrations/${scenarioId}?settings=focus`);
+	await expect(link).toHaveAttribute(
+		"href",
+		`/p/default/orchestrations/${scenarioId}?settings=focus`,
+	);
 	await link.click();
 	await expect(page).toHaveURL(new RegExp(`/orchestrations/${scenarioId}\\?settings=focus`));
 });
@@ -537,7 +540,7 @@ test("运行块的主指标：场景没设关注项时，标题旁写明并给�
 	await expect(primary).toContainText("场景没有设置关注项");
 	await expect(primary.getByRole("link", { name: "设置关注项" })).toHaveAttribute(
 		"href",
-		`/orchestrations/${stress}?settings=focus`,
+		`/p/default/orchestrations/${stress}?settings=focus`,
 	);
 });
 
@@ -574,11 +577,11 @@ test("运行块的三个按钮：打开运行监控、在画布中打开、取�
 	const run = block(page, "撮合压测");
 	await expect(run.getByRole("link", { name: "打开运行监控" })).toHaveAttribute(
 		"href",
-		`/runs/${running}`,
+		`/p/default/runs/${running}`,
 	);
 	await expect(run.getByRole("link", { name: "在画布中打开" })).toHaveAttribute(
 		"href",
-		`/orchestrations/${stress}?run=${running}`,
+		`/p/default/orchestrations/${stress}?run=${running}`,
 	);
 	await run.getByRole("button", { name: "取消运行" }).click();
 	await expect(page.getByRole("dialog", { name: /取消运行/ })).toBeVisible();
@@ -708,7 +711,10 @@ test("Agent 列：每台 Agent 的槽位格写节点、场景和已执行时长�
 	await expect(mac).toContainText("离线");
 	await expect(mac).not.toContainText("占用");
 	await expect(mac.getByRole("listitem")).toHaveCount(0);
-	await expect(agents.getByRole("link", { name: "管理" })).toHaveAttribute("href", "/agents");
+	await expect(agents.getByRole("link", { name: "管理" })).toHaveAttribute(
+		"href",
+		"/p/default/agents",
+	);
 });
 
 test("Agent 列：排队等这台 Agent 的任务数写在槽位下面", async ({
@@ -811,7 +817,7 @@ test("右栏没有 Agent、没有场景时写明；场景列加载中显示骨�
 	await expect(agents).toContainText("还没有 Agent 连接");
 	await expect(agents.getByRole("link", { name: "打开 Agent 管理查看安装命令" })).toHaveAttribute(
 		"href",
-		"/agents",
+		"/p/default/agents",
 	);
 
 	await page.unroute(list);

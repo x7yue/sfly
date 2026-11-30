@@ -110,7 +110,7 @@ test("账号菜单里的「项目密钥」只给有「管理」范围的人；�
 	await page.goto("/");
 	await accountMenu(page, "tester").click();
 	await page.getByRole("menuitem", { name: "项目密钥" }).click();
-	await expect(page).toHaveURL(/\/projects\/default\/secrets$/);
+	await expect(page).toHaveURL(/\/p\/default\/secrets$/);
 
 	await signInAs(page.context(), controlPlane, { login: "bob", role: "editor" });
 	await page.goto("/");
@@ -154,7 +154,7 @@ test("被预设引用的密钥：列表写出场景、预设、参数，场景�
 	await expect(page.locator('[data-secret="spare-secret"]')).toContainText("没有引用");
 	await expect(uses.first().getByRole("link", { name: "巡检" })).toHaveAttribute(
 		"href",
-		`/orchestrations/${id}`,
+		`/p/default/orchestrations/${id}`,
 	);
 
 	// 还被引用：对话框里先列出引用；服务端仍会拒绝，原因显示在对话框里。

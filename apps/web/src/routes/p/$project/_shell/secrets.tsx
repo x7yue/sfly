@@ -20,7 +20,7 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 
-export const Route = createFileRoute("/_shell/projects/$project/secrets")({
+export const Route = createFileRoute("/p/$project/_shell/secrets")({
 	staticData: { crumb: PAGE.projectSecrets },
 	component: ProjectSecretsRoute,
 });

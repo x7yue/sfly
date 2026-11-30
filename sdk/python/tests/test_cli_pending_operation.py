@@ -292,6 +292,44 @@ def test_sfly_api_202_without_ids_keeps_the_body_and_exits_7(
     assert "sfly operation wait" not in err
 
 
+def test_sfly_publish_answered_with_202_exits_7_and_prints_the_operation(
+    plane: FakeControlPlane, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    # 会话令牌发布正式版本（#496）：控制面把归档存下来回 202；
+    # `sfly publish` 不走 `command()`，自己接住，退出 7。
+    archive = tmp_path / "demo-1.0.0.sflypkg"
+    archive.write_bytes(b"PK fake archive")
+    accepted = {
+        "pending_operation": view(kind="publish", method="POST", path="/projects/default/packages"),
+        "message": "等有「发布」范围的人批准",
+    }
+    plane.answers[("POST", "/projects/default/packages")] = (202, accepted)
+
+    code, out, err = run(capsys, "publish", str(archive))
+
+    assert code == 7, err
+    assert "等人批准" in out
+    assert f"待批准的操作：{OP}" in out
+    assert f"sfly operation wait {SESSION} {OP}" in out
+    assert "已发布" not in out
+
+
+def test_sfly_publish_answered_with_201_is_published(
+    plane: FakeControlPlane, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    archive = tmp_path / "demo-1.0.0.sflypkg"
+    archive.write_bytes(b"PK fake archive")
+    plane.answers[("POST", "/projects/default/packages")] = (
+        201,
+        {"name": "demo", "version": "1.0.0", "sha256": "ab" * 32},
+    )
+
+    code, out, err = run(capsys, "publish", str(archive))
+
+    assert code == 0, err
+    assert "已发布 demo@1.0.0" in out
+
+
 @pytest.mark.parametrize(
     ("declared", "data", "problem"),
     [

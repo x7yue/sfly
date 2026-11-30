@@ -1710,6 +1710,51 @@ describe("停止、插话、结束会话、排队", () => {
 				}
 			});
 
+			it("两个项目各一个会话（#796）：同时在做、互不排队，各自交给自己项目的工作台，命令环境带各自的项目；两边都做完", async () => {
+				await database_query(
+					cp,
+					"insert into projects (id, display_name, created_at) values ('proj-c', 'proj-c', now()) on conflict do nothing",
+				);
+				const ownWorkbench = "workbench-c";
+				const token = (await cp.current.agentCredentials.issue("proj-c" as ProjectId, ownWorkbench))
+					.token;
+				const workbenchC = await FakeAgent.connect(
+					cp.grpcUrl,
+					{ name: ownWorkbench, token, peer: { port: 7003, publicAddress: "10.0.0.7" } },
+					{ clock: cp.clock },
+				);
+				await database_query(cp, "update projects set workbench_agent = $1 where id = 'proj-c'", [
+					ownWorkbench,
+				]);
+				try {
+					const a = await json<SessionView>(await create("默认项目的事", "alice"));
+					tick();
+					const c = await json<SessionView>(
+						await api.post("/projects/proj-c/sessions", { text: "项目丙的事" }, "carol"),
+					);
+					// 两个项目各排各的队：后建的那个也直接开始，两轮同时在做。
+					expect([a.status, c.status]).toEqual(["running", "running"]);
+					await eventually(() => expect(assistant.prompts).toHaveLength(2));
+					const byId = new Map(assistant.prompts.map((p) => [p.sessionId, p.body]));
+					expect(byId.get(a.id)).toMatchObject({
+						workbench: { name: WORKBENCH, address: "10.0.0.5:7001" },
+						env: { SFLY_PROJECT: "default" },
+					});
+					expect(byId.get(c.id)).toMatchObject({
+						workbench: { name: ownWorkbench, address: "10.0.0.7:7003" },
+						env: { SFLY_PROJECT: "proj-c" },
+					});
+					// 先结束后开始的那个，另一个还在做；再结束它。两边都做完。
+					assistant.emit(c.id, 1, turnEnd(1));
+					await eventually(async () => expect(await statusOf(cp, c.id)).toBe("idle"));
+					expect(await statusOf(cp, a.id)).toBe("running");
+					assistant.emit(a.id, 1, turnEnd(1));
+					await eventually(async () => expect(await statusOf(cp, a.id)).toBe("idle"));
+				} finally {
+					await workbenchC.disconnect();
+				}
+			});
+
 			it("暂停之后这个项目里有人说话（助手服务能用）：再试一次开始排队的", async () => {
 				const a = await json<SessionView>(await create("甲", "alice"));
 				const b = await json<SessionView>(await create("乙", "bob"));

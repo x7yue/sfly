@@ -40,10 +40,15 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def render(
-    tmp_path: Path, variables: dict[str, str], *profiles: str, override: str | None = None
-) -> dict[str, Any]:
-    """`override`：docker-compose.override.yml 的内容（README 里给部署者的示例）。"""
+def compose_command(
+    tmp_path: Path,
+    variables: dict[str, str],
+    *profiles: str,
+    override: str | None = None,
+    files: tuple[str, ...] = ("docker-compose.yml",),
+) -> subprocess.CompletedProcess[str]:
+    """`docker compose config` 的结果。`files`：deploy/ 下按顺序叠的文件；
+    `override`：最后再叠的 docker-compose.override.yml 的内容（README 里给部署者的示例）。"""
     # 空的 env 文件：不读部署者放在 deploy/ 里的 .env。
     empty = tmp_path / "empty.env"
     empty.write_text("")
@@ -52,13 +57,24 @@ def render(
     command = ["docker", "compose", "--env-file", str(empty)]
     for profile in profiles:
         command += ["--profile", profile]
-    command += ["-f", str(DEPLOY / "docker-compose.yml")]
+    for file in files:
+        command += ["-f", str(DEPLOY / file)]
     if override is not None:
         extra = tmp_path / "docker-compose.override.yml"
         extra.write_text(override)
         command += ["-f", str(extra)]
     command += ["config", "--format", "json"]
-    result = subprocess.run(command, env=env, capture_output=True, text=True, cwd=tmp_path)
+    return subprocess.run(command, env=env, capture_output=True, text=True, cwd=tmp_path)
+
+
+def render(
+    tmp_path: Path,
+    variables: dict[str, str],
+    *profiles: str,
+    override: str | None = None,
+    files: tuple[str, ...] = ("docker-compose.yml",),
+) -> dict[str, Any]:
+    result = compose_command(tmp_path, variables, *profiles, override=override, files=files)
     assert result.returncode == 0, result.stderr
     rendered: dict[str, Any] = json.loads(result.stdout)
     return rendered
@@ -146,6 +162,7 @@ def test_the_assistant_secrets_do_not_reach_the_workbench(tmp_path: Path) -> Non
         "SFLY_WORKBENCH_NAME",
         "SFLY_WORKBENCH_PUBLIC_ADDRESS",
         "SFLY_WORKBENCH_TOKEN",
+        "SFLY_WORKBENCH_PROJECT",
         "SFLY_PYTHON_INSTALL_MIRROR",
         "SFLY_WORKBENCH_REQUIRE_FIREWALL",
     }
@@ -168,12 +185,15 @@ def test_the_workbench_is_named_by_its_own_variable_and_the_control_plane_reads_
     control_plane = environment(services["sfly"])
     assert "SFLY_WORKBENCH_AGENT" not in control_plane
     assert not [name for name in control_plane if name.startswith("SFLY_WORKBENCH")]
-    # 控制面读的是「出网名单容器上的探测服务在哪」（#498），按工作台的 Agent 名对应，
+    # 控制面读的是「出网名单容器上的探测服务在哪」（#498），按「项目/工作台的 Agent 名」对应
+    # （#796：两个项目的工作台可以同名，所以写上项目；SFLY_WORKBENCH_PROJECT 不设时是默认项目），
     # 不是「哪台 Agent 是工作台」。
-    assert control_plane["SFLY_FIREWALL_PROBES"] == "workbench=sfly-workbench:47124"
+    assert control_plane["SFLY_FIREWALL_PROBES"] == "default/workbench=sfly-workbench:47124"
     workbench = environment(services["sfly-workbench"])
     assert "SFLY_WORKBENCH_AGENT" not in workbench
     assert workbench["SFLY_WORKBENCH_NAME"] == "workbench"
+    # 入口脚本缺凭据时提示在哪个项目签发。
+    assert workbench["SFLY_WORKBENCH_PROJECT"] == "default"
     # 控制面和助手服务共用同一个密钥（同一个变量）。
     secret = ASSISTANT["SFLY_ASSISTANT_SECRET"]
     assert environment(services["sfly"])["SFLY_ASSISTANT_SECRET"] == secret
@@ -366,3 +386,58 @@ def test_the_workbench_has_memory_and_process_limits_and_cannot_gain_privileges(
     assert int(tuned_workbench["memswap_limit"]) == 8 * 1024**3
     assert tuned_workbench["pids_limit"] == 8192
     assert tuned_workbench["security_opt"] == ["no-new-privileges:true"]
+
+
+WORKBENCH_B = ("docker-compose.yml", "docker-compose.workbench-b.yml")
+
+
+def test_the_second_workbench_file_adds_a_workbench_of_its_own_for_another_project(
+    tmp_path: Path,
+) -> None:
+    # 第二个项目的工作台（#796）：和第一台一一对应，换了名字、网络别名、卷和变量；
+    # 凭据、出网名单各管各的。
+    token_b = "sfly_agt_" + "b" * 48
+    variables = {
+        **REQUIRED,
+        **ASSISTANT,
+        "SFLY_WORKBENCH_PROJECT": "alpha",
+        "SFLY_WORKBENCH_EGRESS": "a.example:443",
+        "SFLY_WORKBENCH_B_PROJECT": "beta",
+        "SFLY_WORKBENCH_B_NAME": "bench",
+        "SFLY_WORKBENCH_B_TOKEN": token_b,
+        "SFLY_WORKBENCH_B_EGRESS": "b.example:443",
+    }
+    config = render(tmp_path, variables, "assistant", files=WORKBENCH_B)
+    services = config["services"]
+
+    # 控制面按「项目/Agent 名」找两台的探测服务。
+    probes = environment(services["sfly"])["SFLY_FIREWALL_PROBES"].split()
+    assert probes == ["alpha/workbench=sfly-workbench:47124", "beta/bench=sfly-workbench-b:47124"]
+    first = environment(services["sfly-workbench"])
+    second = environment(services["sfly-workbench-b"])
+    assert first["SFLY_WORKBENCH_TOKEN"] == ASSISTANT["SFLY_WORKBENCH_TOKEN"]
+    assert (second["SFLY_WORKBENCH_NAME"], second["SFLY_WORKBENCH_TOKEN"]) == ("bench", token_b)
+    assert (first["SFLY_WORKBENCH_PROJECT"], second["SFLY_WORKBENCH_PROJECT"]) == ("alpha", "beta")
+    assert second["SFLY_WORKBENCH_PUBLIC_ADDRESS"] == "sfly-workbench-b"
+    # 第二台的凭据只到第二台。
+    for name, service in services.items():
+        if name != "sfly-workbench-b":
+            assert token_b not in json.dumps(service), name
+    # 出网名单各管各的：第二台的另外放行只在它自己的出网名单容器上。
+    egress_a = environment(services["sfly-workbench-firewall"])["SFLY_WORKBENCH_EGRESS"]
+    egress_b = environment(services["sfly-workbench-b-firewall"])["SFLY_WORKBENCH_EGRESS"]
+    assert (egress_a, egress_b) == ("a.example:443", "b.example:443")
+    assert services["sfly-workbench-b"]["network_mode"] == "service:sfly-workbench-b-firewall"
+    # 工作区、家目录是第二台自己的卷。
+    volumes = {v["target"]: v["source"] for v in services["sfly-workbench-b"]["volumes"]}
+    assert volumes == {"/home/workbench": "sfly-workbench-b-home", "/work": "sfly-workbench-b-work"}
+    # 资源上限、安全选项和第一台一样（那边改了这边照着改）。
+    for key in ("mem_limit", "memswap_limit", "pids_limit", "security_opt", "cap_drop", "init"):
+        assert services["sfly-workbench-b"].get(key) == services["sfly-workbench"].get(key), key
+
+
+def test_the_second_workbench_file_needs_its_project(tmp_path: Path) -> None:
+    result = compose_command(tmp_path, {**REQUIRED, **ASSISTANT}, "assistant", files=WORKBENCH_B)
+
+    assert result.returncode != 0
+    assert "SFLY_WORKBENCH_B_PROJECT" in result.stderr

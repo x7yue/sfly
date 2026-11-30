@@ -5,6 +5,7 @@ import { UntrustedText } from "#/components/untrusted-text";
 import { SESSION, viaLabel } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { useProject } from "#/lib/project";
 import { Truncate } from "@/components/ui/truncate";
 
 /**
@@ -23,6 +24,7 @@ export function ViaTag({
 	session?: SessionRef | undefined;
 	className?: string;
 }) {
+	const project = useProject();
 	if (session) {
 		return (
 			<span data-slot="via" data-via="session" className={cn(className)}>
@@ -33,8 +35,8 @@ export function ViaTag({
 					untrusted
 					render={
 						<Link
-							to="/sessions/$id"
-							params={{ id: session.id }}
+							to="/p/$project/sessions/$id"
+							params={{ project, id: session.id }}
 							aria-description={SESSION.via.open}
 							className={cn(INLINE_LINK, "inline-block max-w-56 align-bottom")}
 						/>

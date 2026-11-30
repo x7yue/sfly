@@ -17,7 +17,7 @@ import { notify } from "#/components/feedback/notify";
 import { UntrustedText } from "#/components/untrusted-text";
 import { callApi } from "#/lib/api";
 import { AGENT_DISABLE } from "#/lib/copy";
-import { PROJECT } from "#/lib/project";
+import { useProject } from "#/lib/project";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import {
@@ -105,12 +105,13 @@ function DisableDialog({
 	onOpenChange: (open: boolean) => void;
 	returnFocus: React.RefObject<HTMLElement | null>;
 }) {
+	const project = useProject();
 	const disabled = agent.disabled_at !== null;
 	const invalidate = useInvalidateAfterToggle();
 	const toggle = useMutation({
 		mutationFn: () =>
 			callApi(disabled ? agentsApi.enable : agentsApi.disable, {
-				params: { project: PROJECT, name: agent.name },
+				params: { project, name: agent.name },
 			}),
 		onSuccess: () => {
 			invalidate();

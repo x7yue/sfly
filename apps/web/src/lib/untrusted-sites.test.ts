@@ -127,7 +127,7 @@ const REGIONS: Region[] = [
 		files: [
 			"scenarios/ScenarioList.tsx",
 			"scenarios/dialogs.tsx",
-			"routes/_shell/orchestrations/index.tsx",
+			"routes/p/$project/_shell/orchestrations/index.tsx",
 			"components/app-shell/CommandPalette.tsx",
 		],
 		fields: ["scenario.name", "scenario.description", "agent.name"],
@@ -426,13 +426,13 @@ const REGIONS: Region[] = [
 		files: [
 			"run-records/RunCard.tsx",
 			"run-records/RunHistoryTable.tsx",
-			"routes/_shell/runs/index.tsx",
+			"routes/p/$project/_shell/runs/index.tsx",
 		],
 		fields: ["scenario.name", "subflow.name", "node.display_name", "node.id"],
 	},
 	{
 		region: "节点包页",
-		files: ["routes/_shell/packages.tsx"],
+		files: ["routes/p/$project/_shell/packages.tsx"],
 		fields: ["package.name", "package.version", "package.meta"],
 	},
 	{
@@ -459,7 +459,7 @@ const REGIONS: Region[] = [
 	},
 	{
 		region: "飞书机器人：投递结果、测试结果、删除时被引用的节点输入",
-		files: ["routes/_shell/feishu-bots.tsx", "feishu-bots/dialogs.tsx"],
+		files: ["routes/p/$project/_shell/feishu-bots.tsx", "feishu-bots/dialogs.tsx"],
 		fields: ["server.message", "package.meta"],
 	},
 	{
@@ -482,15 +482,18 @@ const BARE_ALLOWED = new Map<string, string>([
 	["feishu-bots/dialogs.tsx: bot.name", "飞书机器人的名称：#714 第 3 部分"],
 	["feishu-bots/dialogs.tsx: reference.node_id", "飞书机器人被引用的节点：#714 第 3 部分"],
 	["feishu-bots/dialogs.tsx: s.name", "飞书机器人：#714 第 3 部分"],
-	["routes/_shell/feishu-bots.tsx: bot.name", "飞书机器人的名称：#714 第 3 部分"],
+	["routes/p/$project/_shell/feishu-bots.tsx: bot.name", "飞书机器人的名称：#714 第 3 部分"],
 	["editor/inspector/FeishuBotSelect.tsx: b.name", "飞书机器人的名称：#714 第 3 部分"],
 	["secrets/dialogs.tsx: secret.name", "密钥的名称：#714 第 3 部分"],
-	["routes/_shell/projects/$project/secrets.tsx: secret.name", "密钥的名称：#714 第 3 部分"],
-	[
-		"routes/_shell/projects/$project/secrets.tsx: secret.updated_by",
-		"密钥的编辑人：#714 第 3 部分",
-	],
+	["routes/p/$project/_shell/secrets.tsx: secret.name", "密钥的名称：#714 第 3 部分"],
+	["routes/p/$project/_shell/secrets.tsx: secret.updated_by", "密钥的编辑人：#714 第 3 部分"],
 	["tokens/dialogs.tsx: issued.name", "签发回执：本次操作本人刚起的名称"],
+	["components/projects/NoProject.tsx: p.display_name", "项目的显示名称：#714 第 3 部分"],
+	["components/projects/NoProject.tsx: p.id", "项目标识：小写字母、数字和连字符，库里有约束"],
+	["components/projects/ProjectSwitcher.tsx: p.display_name", "项目的显示名称：#714 第 3 部分"],
+	["components/projects/ProjectSwitcher.tsx: p.id", "项目标识：小写字母、数字和连字符，库里有约束"],
+	["tokens/dialogs.tsx: p.display_name", "项目的显示名称：#714 第 3 部分"],
+	["tokens/dialogs.tsx: p.id", "项目标识：小写字母、数字和连字符，库里有约束"],
 	["components/account/AccountMenu.tsx: user.display_name", "当前登录的本人的显示名称"],
 	["components/via-tag.tsx: session.title", "助手页的会话标题：#699 的范围"],
 	["sessions/SessionList.tsx: session.title", "助手页的会话标题：#699 的范围"],

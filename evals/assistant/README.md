@@ -272,7 +272,7 @@ pnpm heavy bash evals/assistant/acceptance/accept.sh [--project <项目>] [--ima
 - 结果（默认 `~/.local/share/sfly/evals/<日期>-accept/<时间>/`）：`summary.md`（每行 通过/失败、说明、证据）、
   `results.jsonl`、`shots/`、`samples/`、各个日志。结束前按值搜管理员和编辑者的密码、Agent 凭据、助手的共享密钥，按格式搜会话令牌、
   个人令牌、登录 Cookie；搜到就删掉这次的结果，以退出码 2 结束。全部通过退出码 0，有行没过 1。
-- `--project`：项目内的接口（登记工作台、就绪、建会话）都用它；第二个项目要等 #499、#796，现在只在默认项目跑通。
+- `--project`：在哪个项目里验收（终验在两个项目上各跑一遍，#796）。不是 `default` 时先建这个项目，工作台、被测机的 Agent 凭据签发在它里面，工作台登记给它，编辑者加进它，`svc-probe` 和「demo 巡检」发布在它里面；项目内的接口和页面都用它。浏览器那一半在别的项目里打开 `/p/<项目>/sessions`，要控制台有带项目的地址（#945）。两个项目同时工作的部署形态另有 `scripts/release/two-projects.sh`（CI 的 `package` job）。
 - CI 的 `package` job 在 compose 冒烟之后用同一套 `:smoke` 镜像跑它（`--images smoke`），在上面的平台臂之前。
 
 ## 模型

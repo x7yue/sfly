@@ -9,29 +9,59 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as IndexRouteImport } from './routes/index'
 import { Route as ShellRouteImport } from './routes/_shell'
+import { Route as AgentsRouteImport } from './routes/agents'
+import { Route as FeishuBotsRouteImport } from './routes/feishu-bots'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as PackagesRouteImport } from './routes/packages'
 import { Route as SetupRouteImport } from './routes/setup'
-import { Route as ShellIndexRouteImport } from './routes/_shell/index'
-import { Route as ShellAgentsRouteImport } from './routes/_shell/agents'
-import { Route as ShellFeishuBotsRouteImport } from './routes/_shell/feishu-bots'
-import { Route as ShellPackagesRouteImport } from './routes/_shell/packages'
 import { Route as ShellSystemRouteImport } from './routes/_shell/system'
+import { Route as OrchestrationsIndexRouteImport } from './routes/orchestrations/index'
 import { Route as OrchestrationsIdRouteImport } from './routes/orchestrations/$id'
+import { Route as PProjectRouteImport } from './routes/p/$project'
+import { Route as RunsIndexRouteImport } from './routes/runs/index'
 import { Route as RunsIdRouteImport } from './routes/runs/$id'
+import { Route as SessionsIndexRouteImport } from './routes/sessions/index'
+import { Route as SessionsIdRouteImport } from './routes/sessions/$id'
 import { Route as ShellAccountTokensRouteImport } from './routes/_shell/account/tokens'
 import { Route as ShellDocsIndexRouteImport } from './routes/_shell/docs/index'
 import { Route as ShellDocsPageRouteImport } from './routes/_shell/docs/$page'
-import { Route as ShellOrchestrationsIndexRouteImport } from './routes/_shell/orchestrations/index'
-import { Route as ShellRunsIndexRouteImport } from './routes/_shell/runs/index'
-import { Route as ShellSessionsIndexRouteImport } from './routes/_shell/sessions/index'
-import { Route as ShellSessionsIdRouteImport } from './routes/_shell/sessions/$id'
-import { Route as ShellOrchestrationsIdVersionsRouteImport } from './routes/_shell/orchestrations/$id_.versions'
-import { Route as ShellProjectsProjectSecretsRouteImport } from './routes/_shell/projects/$project/secrets'
-import { Route as ShellProjectsProjectTokensRouteImport } from './routes/_shell/projects/$project/tokens'
+import { Route as OrchestrationsIdVersionsRouteImport } from './routes/orchestrations/$id_.versions'
+import { Route as PProjectShellRouteImport } from './routes/p/$project/_shell'
+import { Route as ProjectsProjectSecretsRouteImport } from './routes/projects/$project/secrets'
+import { Route as ProjectsProjectTokensRouteImport } from './routes/projects/$project/tokens'
+import { Route as PProjectShellIndexRouteImport } from './routes/p/$project/_shell/index'
+import { Route as PProjectShellAgentsRouteImport } from './routes/p/$project/_shell/agents'
+import { Route as PProjectShellFeishuBotsRouteImport } from './routes/p/$project/_shell/feishu-bots'
+import { Route as PProjectShellPackagesRouteImport } from './routes/p/$project/_shell/packages'
+import { Route as PProjectShellSecretsRouteImport } from './routes/p/$project/_shell/secrets'
+import { Route as PProjectShellTokensRouteImport } from './routes/p/$project/_shell/tokens'
+import { Route as PProjectOrchestrationsIdRouteImport } from './routes/p/$project/orchestrations/$id'
+import { Route as PProjectRunsIdRouteImport } from './routes/p/$project/runs/$id'
+import { Route as PProjectShellOrchestrationsIndexRouteImport } from './routes/p/$project/_shell/orchestrations/index'
+import { Route as PProjectShellRunsIndexRouteImport } from './routes/p/$project/_shell/runs/index'
+import { Route as PProjectShellSessionsIndexRouteImport } from './routes/p/$project/_shell/sessions/index'
+import { Route as PProjectShellSessionsIdRouteImport } from './routes/p/$project/_shell/sessions/$id'
+import { Route as PProjectShellOrchestrationsIdVersionsRouteImport } from './routes/p/$project/_shell/orchestrations/$id_.versions'
 
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ShellRoute = ShellRouteImport.update({
   id: '/_shell',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AgentsRoute = AgentsRouteImport.update({
+  id: '/agents',
+  path: '/agents',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeishuBotsRoute = FeishuBotsRouteImport.update({
+  id: '/feishu-bots',
+  path: '/feishu-bots',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -39,44 +69,54 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PackagesRoute = PackagesRouteImport.update({
+  id: '/packages',
+  path: '/packages',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SetupRoute = SetupRouteImport.update({
   id: '/setup',
   path: '/setup',
   getParentRoute: () => rootRouteImport,
-} as any)
-const ShellIndexRoute = ShellIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => ShellRoute,
-} as any)
-const ShellAgentsRoute = ShellAgentsRouteImport.update({
-  id: '/agents',
-  path: '/agents',
-  getParentRoute: () => ShellRoute,
-} as any)
-const ShellFeishuBotsRoute = ShellFeishuBotsRouteImport.update({
-  id: '/feishu-bots',
-  path: '/feishu-bots',
-  getParentRoute: () => ShellRoute,
-} as any)
-const ShellPackagesRoute = ShellPackagesRouteImport.update({
-  id: '/packages',
-  path: '/packages',
-  getParentRoute: () => ShellRoute,
 } as any)
 const ShellSystemRoute = ShellSystemRouteImport.update({
   id: '/system',
   path: '/system',
   getParentRoute: () => ShellRoute,
 } as any)
+const OrchestrationsIndexRoute = OrchestrationsIndexRouteImport.update({
+  id: '/orchestrations/',
+  path: '/orchestrations/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OrchestrationsIdRoute = OrchestrationsIdRouteImport.update({
   id: '/orchestrations/$id',
   path: '/orchestrations/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PProjectRoute = PProjectRouteImport.update({
+  id: '/p/$project',
+  path: '/p/$project',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RunsIndexRoute = RunsIndexRouteImport.update({
+  id: '/runs/',
+  path: '/runs/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RunsIdRoute = RunsIdRouteImport.update({
   id: '/runs/$id',
   path: '/runs/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SessionsIndexRoute = SessionsIndexRouteImport.update({
+  id: '/sessions/',
+  path: '/sessions/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SessionsIdRoute = SessionsIdRouteImport.update({
+  id: '/sessions/$id',
+  path: '/sessions/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShellAccountTokensRoute = ShellAccountTokensRouteImport.update({
@@ -94,193 +134,360 @@ const ShellDocsPageRoute = ShellDocsPageRouteImport.update({
   path: '/docs/$page',
   getParentRoute: () => ShellRoute,
 } as any)
-const ShellOrchestrationsIndexRoute =
-  ShellOrchestrationsIndexRouteImport.update({
-    id: '/orchestrations/',
-    path: '/orchestrations/',
-    getParentRoute: () => ShellRoute,
-  } as any)
-const ShellRunsIndexRoute = ShellRunsIndexRouteImport.update({
-  id: '/runs/',
-  path: '/runs/',
-  getParentRoute: () => ShellRoute,
-} as any)
-const ShellSessionsIndexRoute = ShellSessionsIndexRouteImport.update({
-  id: '/sessions/',
-  path: '/sessions/',
-  getParentRoute: () => ShellRoute,
-} as any)
-const ShellSessionsIdRoute = ShellSessionsIdRouteImport.update({
-  id: '/sessions/$id',
-  path: '/sessions/$id',
-  getParentRoute: () => ShellRoute,
-} as any)
-const ShellOrchestrationsIdVersionsRoute =
-  ShellOrchestrationsIdVersionsRouteImport.update({
+const OrchestrationsIdVersionsRoute =
+  OrchestrationsIdVersionsRouteImport.update({
     id: '/orchestrations/$id_/versions',
     path: '/orchestrations/$id/versions',
-    getParentRoute: () => ShellRoute,
+    getParentRoute: () => rootRouteImport,
   } as any)
-const ShellProjectsProjectSecretsRoute =
-  ShellProjectsProjectSecretsRouteImport.update({
-    id: '/projects/$project/secrets',
-    path: '/projects/$project/secrets',
-    getParentRoute: () => ShellRoute,
+const PProjectShellRoute = PProjectShellRouteImport.update({
+  id: '/_shell',
+  getParentRoute: () => PProjectRoute,
+} as any)
+const ProjectsProjectSecretsRoute = ProjectsProjectSecretsRouteImport.update({
+  id: '/projects/$project/secrets',
+  path: '/projects/$project/secrets',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsProjectTokensRoute = ProjectsProjectTokensRouteImport.update({
+  id: '/projects/$project/tokens',
+  path: '/projects/$project/tokens',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PProjectShellIndexRoute = PProjectShellIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => PProjectShellRoute,
+} as any)
+const PProjectShellAgentsRoute = PProjectShellAgentsRouteImport.update({
+  id: '/agents',
+  path: '/agents',
+  getParentRoute: () => PProjectShellRoute,
+} as any)
+const PProjectShellFeishuBotsRoute = PProjectShellFeishuBotsRouteImport.update({
+  id: '/feishu-bots',
+  path: '/feishu-bots',
+  getParentRoute: () => PProjectShellRoute,
+} as any)
+const PProjectShellPackagesRoute = PProjectShellPackagesRouteImport.update({
+  id: '/packages',
+  path: '/packages',
+  getParentRoute: () => PProjectShellRoute,
+} as any)
+const PProjectShellSecretsRoute = PProjectShellSecretsRouteImport.update({
+  id: '/secrets',
+  path: '/secrets',
+  getParentRoute: () => PProjectShellRoute,
+} as any)
+const PProjectShellTokensRoute = PProjectShellTokensRouteImport.update({
+  id: '/tokens',
+  path: '/tokens',
+  getParentRoute: () => PProjectShellRoute,
+} as any)
+const PProjectOrchestrationsIdRoute =
+  PProjectOrchestrationsIdRouteImport.update({
+    id: '/orchestrations/$id',
+    path: '/orchestrations/$id',
+    getParentRoute: () => PProjectRoute,
   } as any)
-const ShellProjectsProjectTokensRoute =
-  ShellProjectsProjectTokensRouteImport.update({
-    id: '/projects/$project/tokens',
-    path: '/projects/$project/tokens',
-    getParentRoute: () => ShellRoute,
+const PProjectRunsIdRoute = PProjectRunsIdRouteImport.update({
+  id: '/runs/$id',
+  path: '/runs/$id',
+  getParentRoute: () => PProjectRoute,
+} as any)
+const PProjectShellOrchestrationsIndexRoute =
+  PProjectShellOrchestrationsIndexRouteImport.update({
+    id: '/orchestrations/',
+    path: '/orchestrations/',
+    getParentRoute: () => PProjectShellRoute,
+  } as any)
+const PProjectShellRunsIndexRoute = PProjectShellRunsIndexRouteImport.update({
+  id: '/runs/',
+  path: '/runs/',
+  getParentRoute: () => PProjectShellRoute,
+} as any)
+const PProjectShellSessionsIndexRoute =
+  PProjectShellSessionsIndexRouteImport.update({
+    id: '/sessions/',
+    path: '/sessions/',
+    getParentRoute: () => PProjectShellRoute,
+  } as any)
+const PProjectShellSessionsIdRoute = PProjectShellSessionsIdRouteImport.update({
+  id: '/sessions/$id',
+  path: '/sessions/$id',
+  getParentRoute: () => PProjectShellRoute,
+} as any)
+const PProjectShellOrchestrationsIdVersionsRoute =
+  PProjectShellOrchestrationsIdVersionsRouteImport.update({
+    id: '/orchestrations/$id_/versions',
+    path: '/orchestrations/$id/versions',
+    getParentRoute: () => PProjectShellRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof ShellIndexRoute
+  '/': typeof IndexRoute
+  '/agents': typeof AgentsRoute
+  '/feishu-bots': typeof FeishuBotsRoute
   '/login': typeof LoginRoute
+  '/packages': typeof PackagesRoute
   '/setup': typeof SetupRoute
-  '/agents': typeof ShellAgentsRoute
-  '/feishu-bots': typeof ShellFeishuBotsRoute
-  '/packages': typeof ShellPackagesRoute
   '/system': typeof ShellSystemRoute
   '/orchestrations/$id': typeof OrchestrationsIdRoute
+  '/p/$project': typeof PProjectRouteWithChildren
   '/runs/$id': typeof RunsIdRoute
+  '/sessions/$id': typeof SessionsIdRoute
+  '/orchestrations/': typeof OrchestrationsIndexRoute
+  '/runs/': typeof RunsIndexRoute
+  '/sessions/': typeof SessionsIndexRoute
   '/account/tokens': typeof ShellAccountTokensRoute
   '/docs/$page': typeof ShellDocsPageRoute
-  '/sessions/$id': typeof ShellSessionsIdRoute
+  '/orchestrations/$id/versions': typeof OrchestrationsIdVersionsRoute
+  '/projects/$project/secrets': typeof ProjectsProjectSecretsRoute
+  '/projects/$project/tokens': typeof ProjectsProjectTokensRoute
   '/docs/': typeof ShellDocsIndexRoute
-  '/orchestrations/': typeof ShellOrchestrationsIndexRoute
-  '/runs/': typeof ShellRunsIndexRoute
-  '/sessions/': typeof ShellSessionsIndexRoute
-  '/orchestrations/$id/versions': typeof ShellOrchestrationsIdVersionsRoute
-  '/projects/$project/secrets': typeof ShellProjectsProjectSecretsRoute
-  '/projects/$project/tokens': typeof ShellProjectsProjectTokensRoute
+  '/p/$project/agents': typeof PProjectShellAgentsRoute
+  '/p/$project/feishu-bots': typeof PProjectShellFeishuBotsRoute
+  '/p/$project/packages': typeof PProjectShellPackagesRoute
+  '/p/$project/secrets': typeof PProjectShellSecretsRoute
+  '/p/$project/tokens': typeof PProjectShellTokensRoute
+  '/p/$project/orchestrations/$id': typeof PProjectOrchestrationsIdRoute
+  '/p/$project/runs/$id': typeof PProjectRunsIdRoute
+  '/p/$project/': typeof PProjectShellIndexRoute
+  '/p/$project/sessions/$id': typeof PProjectShellSessionsIdRoute
+  '/p/$project/orchestrations/': typeof PProjectShellOrchestrationsIndexRoute
+  '/p/$project/runs/': typeof PProjectShellRunsIndexRoute
+  '/p/$project/sessions/': typeof PProjectShellSessionsIndexRoute
+  '/p/$project/orchestrations/$id/versions': typeof PProjectShellOrchestrationsIdVersionsRoute
 }
 export interface FileRoutesByTo {
+  '/': typeof IndexRoute
+  '/agents': typeof AgentsRoute
+  '/feishu-bots': typeof FeishuBotsRoute
   '/login': typeof LoginRoute
+  '/packages': typeof PackagesRoute
   '/setup': typeof SetupRoute
-  '/agents': typeof ShellAgentsRoute
-  '/feishu-bots': typeof ShellFeishuBotsRoute
-  '/packages': typeof ShellPackagesRoute
   '/system': typeof ShellSystemRoute
   '/orchestrations/$id': typeof OrchestrationsIdRoute
+  '/p/$project': typeof PProjectShellIndexRoute
   '/runs/$id': typeof RunsIdRoute
-  '/': typeof ShellIndexRoute
+  '/sessions/$id': typeof SessionsIdRoute
+  '/orchestrations': typeof OrchestrationsIndexRoute
+  '/runs': typeof RunsIndexRoute
+  '/sessions': typeof SessionsIndexRoute
   '/account/tokens': typeof ShellAccountTokensRoute
   '/docs/$page': typeof ShellDocsPageRoute
-  '/sessions/$id': typeof ShellSessionsIdRoute
+  '/orchestrations/$id/versions': typeof OrchestrationsIdVersionsRoute
+  '/projects/$project/secrets': typeof ProjectsProjectSecretsRoute
+  '/projects/$project/tokens': typeof ProjectsProjectTokensRoute
   '/docs': typeof ShellDocsIndexRoute
-  '/orchestrations': typeof ShellOrchestrationsIndexRoute
-  '/runs': typeof ShellRunsIndexRoute
-  '/sessions': typeof ShellSessionsIndexRoute
-  '/orchestrations/$id/versions': typeof ShellOrchestrationsIdVersionsRoute
-  '/projects/$project/secrets': typeof ShellProjectsProjectSecretsRoute
-  '/projects/$project/tokens': typeof ShellProjectsProjectTokensRoute
+  '/p/$project/agents': typeof PProjectShellAgentsRoute
+  '/p/$project/feishu-bots': typeof PProjectShellFeishuBotsRoute
+  '/p/$project/packages': typeof PProjectShellPackagesRoute
+  '/p/$project/secrets': typeof PProjectShellSecretsRoute
+  '/p/$project/tokens': typeof PProjectShellTokensRoute
+  '/p/$project/orchestrations/$id': typeof PProjectOrchestrationsIdRoute
+  '/p/$project/runs/$id': typeof PProjectRunsIdRoute
+  '/p/$project/sessions/$id': typeof PProjectShellSessionsIdRoute
+  '/p/$project/orchestrations': typeof PProjectShellOrchestrationsIndexRoute
+  '/p/$project/runs': typeof PProjectShellRunsIndexRoute
+  '/p/$project/sessions': typeof PProjectShellSessionsIndexRoute
+  '/p/$project/orchestrations/$id/versions': typeof PProjectShellOrchestrationsIdVersionsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
+  '/': typeof IndexRoute
   '/_shell': typeof ShellRouteWithChildren
+  '/agents': typeof AgentsRoute
+  '/feishu-bots': typeof FeishuBotsRoute
   '/login': typeof LoginRoute
+  '/packages': typeof PackagesRoute
   '/setup': typeof SetupRoute
-  '/_shell/agents': typeof ShellAgentsRoute
-  '/_shell/feishu-bots': typeof ShellFeishuBotsRoute
-  '/_shell/packages': typeof ShellPackagesRoute
   '/_shell/system': typeof ShellSystemRoute
   '/orchestrations/$id': typeof OrchestrationsIdRoute
+  '/p/$project': typeof PProjectRouteWithChildren
   '/runs/$id': typeof RunsIdRoute
-  '/_shell/': typeof ShellIndexRoute
+  '/sessions/$id': typeof SessionsIdRoute
+  '/orchestrations/': typeof OrchestrationsIndexRoute
+  '/runs/': typeof RunsIndexRoute
+  '/sessions/': typeof SessionsIndexRoute
   '/_shell/account/tokens': typeof ShellAccountTokensRoute
   '/_shell/docs/$page': typeof ShellDocsPageRoute
-  '/_shell/sessions/$id': typeof ShellSessionsIdRoute
+  '/orchestrations/$id_/versions': typeof OrchestrationsIdVersionsRoute
+  '/p/$project/_shell': typeof PProjectShellRouteWithChildren
+  '/projects/$project/secrets': typeof ProjectsProjectSecretsRoute
+  '/projects/$project/tokens': typeof ProjectsProjectTokensRoute
   '/_shell/docs/': typeof ShellDocsIndexRoute
-  '/_shell/orchestrations/': typeof ShellOrchestrationsIndexRoute
-  '/_shell/runs/': typeof ShellRunsIndexRoute
-  '/_shell/sessions/': typeof ShellSessionsIndexRoute
-  '/_shell/orchestrations/$id_/versions': typeof ShellOrchestrationsIdVersionsRoute
-  '/_shell/projects/$project/secrets': typeof ShellProjectsProjectSecretsRoute
-  '/_shell/projects/$project/tokens': typeof ShellProjectsProjectTokensRoute
+  '/p/$project/_shell/agents': typeof PProjectShellAgentsRoute
+  '/p/$project/_shell/feishu-bots': typeof PProjectShellFeishuBotsRoute
+  '/p/$project/_shell/packages': typeof PProjectShellPackagesRoute
+  '/p/$project/_shell/secrets': typeof PProjectShellSecretsRoute
+  '/p/$project/_shell/tokens': typeof PProjectShellTokensRoute
+  '/p/$project/orchestrations/$id': typeof PProjectOrchestrationsIdRoute
+  '/p/$project/runs/$id': typeof PProjectRunsIdRoute
+  '/p/$project/_shell/': typeof PProjectShellIndexRoute
+  '/p/$project/_shell/sessions/$id': typeof PProjectShellSessionsIdRoute
+  '/p/$project/_shell/orchestrations/': typeof PProjectShellOrchestrationsIndexRoute
+  '/p/$project/_shell/runs/': typeof PProjectShellRunsIndexRoute
+  '/p/$project/_shell/sessions/': typeof PProjectShellSessionsIndexRoute
+  '/p/$project/_shell/orchestrations/$id_/versions': typeof PProjectShellOrchestrationsIdVersionsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/login'
-    | '/setup'
     | '/agents'
     | '/feishu-bots'
+    | '/login'
     | '/packages'
+    | '/setup'
     | '/system'
     | '/orchestrations/$id'
+    | '/p/$project'
     | '/runs/$id'
-    | '/account/tokens'
-    | '/docs/$page'
     | '/sessions/$id'
-    | '/docs/'
     | '/orchestrations/'
     | '/runs/'
     | '/sessions/'
+    | '/account/tokens'
+    | '/docs/$page'
     | '/orchestrations/$id/versions'
     | '/projects/$project/secrets'
     | '/projects/$project/tokens'
+    | '/docs/'
+    | '/p/$project/agents'
+    | '/p/$project/feishu-bots'
+    | '/p/$project/packages'
+    | '/p/$project/secrets'
+    | '/p/$project/tokens'
+    | '/p/$project/orchestrations/$id'
+    | '/p/$project/runs/$id'
+    | '/p/$project/'
+    | '/p/$project/sessions/$id'
+    | '/p/$project/orchestrations/'
+    | '/p/$project/runs/'
+    | '/p/$project/sessions/'
+    | '/p/$project/orchestrations/$id/versions'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/login'
-    | '/setup'
+    | '/'
     | '/agents'
     | '/feishu-bots'
+    | '/login'
     | '/packages'
+    | '/setup'
     | '/system'
     | '/orchestrations/$id'
+    | '/p/$project'
     | '/runs/$id'
-    | '/'
-    | '/account/tokens'
-    | '/docs/$page'
     | '/sessions/$id'
-    | '/docs'
     | '/orchestrations'
     | '/runs'
     | '/sessions'
+    | '/account/tokens'
+    | '/docs/$page'
     | '/orchestrations/$id/versions'
     | '/projects/$project/secrets'
     | '/projects/$project/tokens'
+    | '/docs'
+    | '/p/$project/agents'
+    | '/p/$project/feishu-bots'
+    | '/p/$project/packages'
+    | '/p/$project/secrets'
+    | '/p/$project/tokens'
+    | '/p/$project/orchestrations/$id'
+    | '/p/$project/runs/$id'
+    | '/p/$project/sessions/$id'
+    | '/p/$project/orchestrations'
+    | '/p/$project/runs'
+    | '/p/$project/sessions'
+    | '/p/$project/orchestrations/$id/versions'
   id:
     | '__root__'
+    | '/'
     | '/_shell'
+    | '/agents'
+    | '/feishu-bots'
     | '/login'
+    | '/packages'
     | '/setup'
-    | '/_shell/agents'
-    | '/_shell/feishu-bots'
-    | '/_shell/packages'
     | '/_shell/system'
     | '/orchestrations/$id'
+    | '/p/$project'
     | '/runs/$id'
-    | '/_shell/'
+    | '/sessions/$id'
+    | '/orchestrations/'
+    | '/runs/'
+    | '/sessions/'
     | '/_shell/account/tokens'
     | '/_shell/docs/$page'
-    | '/_shell/sessions/$id'
+    | '/orchestrations/$id_/versions'
+    | '/p/$project/_shell'
+    | '/projects/$project/secrets'
+    | '/projects/$project/tokens'
     | '/_shell/docs/'
-    | '/_shell/orchestrations/'
-    | '/_shell/runs/'
-    | '/_shell/sessions/'
-    | '/_shell/orchestrations/$id_/versions'
-    | '/_shell/projects/$project/secrets'
-    | '/_shell/projects/$project/tokens'
+    | '/p/$project/_shell/agents'
+    | '/p/$project/_shell/feishu-bots'
+    | '/p/$project/_shell/packages'
+    | '/p/$project/_shell/secrets'
+    | '/p/$project/_shell/tokens'
+    | '/p/$project/orchestrations/$id'
+    | '/p/$project/runs/$id'
+    | '/p/$project/_shell/'
+    | '/p/$project/_shell/sessions/$id'
+    | '/p/$project/_shell/orchestrations/'
+    | '/p/$project/_shell/runs/'
+    | '/p/$project/_shell/sessions/'
+    | '/p/$project/_shell/orchestrations/$id_/versions'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  IndexRoute: typeof IndexRoute
   ShellRoute: typeof ShellRouteWithChildren
+  AgentsRoute: typeof AgentsRoute
+  FeishuBotsRoute: typeof FeishuBotsRoute
   LoginRoute: typeof LoginRoute
+  PackagesRoute: typeof PackagesRoute
   SetupRoute: typeof SetupRoute
   OrchestrationsIdRoute: typeof OrchestrationsIdRoute
+  PProjectRoute: typeof PProjectRouteWithChildren
   RunsIdRoute: typeof RunsIdRoute
+  SessionsIdRoute: typeof SessionsIdRoute
+  OrchestrationsIndexRoute: typeof OrchestrationsIndexRoute
+  RunsIndexRoute: typeof RunsIndexRoute
+  SessionsIndexRoute: typeof SessionsIndexRoute
+  OrchestrationsIdVersionsRoute: typeof OrchestrationsIdVersionsRoute
+  ProjectsProjectSecretsRoute: typeof ProjectsProjectSecretsRoute
+  ProjectsProjectTokensRoute: typeof ProjectsProjectTokensRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_shell': {
       id: '/_shell'
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof ShellRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/agents': {
+      id: '/agents'
+      path: '/agents'
+      fullPath: '/agents'
+      preLoaderRoute: typeof AgentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/feishu-bots': {
+      id: '/feishu-bots'
+      path: '/feishu-bots'
+      fullPath: '/feishu-bots'
+      preLoaderRoute: typeof FeishuBotsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -290,40 +497,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/packages': {
+      id: '/packages'
+      path: '/packages'
+      fullPath: '/packages'
+      preLoaderRoute: typeof PackagesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/setup': {
       id: '/setup'
       path: '/setup'
       fullPath: '/setup'
       preLoaderRoute: typeof SetupRouteImport
       parentRoute: typeof rootRouteImport
-    }
-    '/_shell/': {
-      id: '/_shell/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof ShellIndexRouteImport
-      parentRoute: typeof ShellRoute
-    }
-    '/_shell/agents': {
-      id: '/_shell/agents'
-      path: '/agents'
-      fullPath: '/agents'
-      preLoaderRoute: typeof ShellAgentsRouteImport
-      parentRoute: typeof ShellRoute
-    }
-    '/_shell/feishu-bots': {
-      id: '/_shell/feishu-bots'
-      path: '/feishu-bots'
-      fullPath: '/feishu-bots'
-      preLoaderRoute: typeof ShellFeishuBotsRouteImport
-      parentRoute: typeof ShellRoute
-    }
-    '/_shell/packages': {
-      id: '/_shell/packages'
-      path: '/packages'
-      fullPath: '/packages'
-      preLoaderRoute: typeof ShellPackagesRouteImport
-      parentRoute: typeof ShellRoute
     }
     '/_shell/system': {
       id: '/_shell/system'
@@ -332,6 +518,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellSystemRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/orchestrations/': {
+      id: '/orchestrations/'
+      path: '/orchestrations'
+      fullPath: '/orchestrations/'
+      preLoaderRoute: typeof OrchestrationsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/orchestrations/$id': {
       id: '/orchestrations/$id'
       path: '/orchestrations/$id'
@@ -339,11 +532,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrchestrationsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/p/$project': {
+      id: '/p/$project'
+      path: '/p/$project'
+      fullPath: '/p/$project'
+      preLoaderRoute: typeof PProjectRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/runs/': {
+      id: '/runs/'
+      path: '/runs'
+      fullPath: '/runs/'
+      preLoaderRoute: typeof RunsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/runs/$id': {
       id: '/runs/$id'
       path: '/runs/$id'
       fullPath: '/runs/$id'
       preLoaderRoute: typeof RunsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sessions/': {
+      id: '/sessions/'
+      path: '/sessions'
+      fullPath: '/sessions/'
+      preLoaderRoute: typeof SessionsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sessions/$id': {
+      id: '/sessions/$id'
+      path: '/sessions/$id'
+      fullPath: '/sessions/$id'
+      preLoaderRoute: typeof SessionsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_shell/account/tokens': {
@@ -367,102 +588,211 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellDocsPageRouteImport
       parentRoute: typeof ShellRoute
     }
-    '/_shell/orchestrations/': {
-      id: '/_shell/orchestrations/'
-      path: '/orchestrations'
-      fullPath: '/orchestrations/'
-      preLoaderRoute: typeof ShellOrchestrationsIndexRouteImport
-      parentRoute: typeof ShellRoute
-    }
-    '/_shell/runs/': {
-      id: '/_shell/runs/'
-      path: '/runs'
-      fullPath: '/runs/'
-      preLoaderRoute: typeof ShellRunsIndexRouteImport
-      parentRoute: typeof ShellRoute
-    }
-    '/_shell/sessions/': {
-      id: '/_shell/sessions/'
-      path: '/sessions'
-      fullPath: '/sessions/'
-      preLoaderRoute: typeof ShellSessionsIndexRouteImport
-      parentRoute: typeof ShellRoute
-    }
-    '/_shell/sessions/$id': {
-      id: '/_shell/sessions/$id'
-      path: '/sessions/$id'
-      fullPath: '/sessions/$id'
-      preLoaderRoute: typeof ShellSessionsIdRouteImport
-      parentRoute: typeof ShellRoute
-    }
-    '/_shell/orchestrations/$id_/versions': {
-      id: '/_shell/orchestrations/$id_/versions'
+    '/orchestrations/$id_/versions': {
+      id: '/orchestrations/$id_/versions'
       path: '/orchestrations/$id/versions'
       fullPath: '/orchestrations/$id/versions'
-      preLoaderRoute: typeof ShellOrchestrationsIdVersionsRouteImport
-      parentRoute: typeof ShellRoute
+      preLoaderRoute: typeof OrchestrationsIdVersionsRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_shell/projects/$project/secrets': {
-      id: '/_shell/projects/$project/secrets'
+    '/p/$project/_shell': {
+      id: '/p/$project/_shell'
+      path: ''
+      fullPath: '/p/$project'
+      preLoaderRoute: typeof PProjectShellRouteImport
+      parentRoute: typeof PProjectRoute
+    }
+    '/projects/$project/secrets': {
+      id: '/projects/$project/secrets'
       path: '/projects/$project/secrets'
       fullPath: '/projects/$project/secrets'
-      preLoaderRoute: typeof ShellProjectsProjectSecretsRouteImport
-      parentRoute: typeof ShellRoute
+      preLoaderRoute: typeof ProjectsProjectSecretsRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_shell/projects/$project/tokens': {
-      id: '/_shell/projects/$project/tokens'
+    '/projects/$project/tokens': {
+      id: '/projects/$project/tokens'
       path: '/projects/$project/tokens'
       fullPath: '/projects/$project/tokens'
-      preLoaderRoute: typeof ShellProjectsProjectTokensRouteImport
-      parentRoute: typeof ShellRoute
+      preLoaderRoute: typeof ProjectsProjectTokensRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/p/$project/_shell/': {
+      id: '/p/$project/_shell/'
+      path: '/'
+      fullPath: '/p/$project/'
+      preLoaderRoute: typeof PProjectShellIndexRouteImport
+      parentRoute: typeof PProjectShellRoute
+    }
+    '/p/$project/_shell/agents': {
+      id: '/p/$project/_shell/agents'
+      path: '/agents'
+      fullPath: '/p/$project/agents'
+      preLoaderRoute: typeof PProjectShellAgentsRouteImport
+      parentRoute: typeof PProjectShellRoute
+    }
+    '/p/$project/_shell/feishu-bots': {
+      id: '/p/$project/_shell/feishu-bots'
+      path: '/feishu-bots'
+      fullPath: '/p/$project/feishu-bots'
+      preLoaderRoute: typeof PProjectShellFeishuBotsRouteImport
+      parentRoute: typeof PProjectShellRoute
+    }
+    '/p/$project/_shell/packages': {
+      id: '/p/$project/_shell/packages'
+      path: '/packages'
+      fullPath: '/p/$project/packages'
+      preLoaderRoute: typeof PProjectShellPackagesRouteImport
+      parentRoute: typeof PProjectShellRoute
+    }
+    '/p/$project/_shell/secrets': {
+      id: '/p/$project/_shell/secrets'
+      path: '/secrets'
+      fullPath: '/p/$project/secrets'
+      preLoaderRoute: typeof PProjectShellSecretsRouteImport
+      parentRoute: typeof PProjectShellRoute
+    }
+    '/p/$project/_shell/tokens': {
+      id: '/p/$project/_shell/tokens'
+      path: '/tokens'
+      fullPath: '/p/$project/tokens'
+      preLoaderRoute: typeof PProjectShellTokensRouteImport
+      parentRoute: typeof PProjectShellRoute
+    }
+    '/p/$project/orchestrations/$id': {
+      id: '/p/$project/orchestrations/$id'
+      path: '/orchestrations/$id'
+      fullPath: '/p/$project/orchestrations/$id'
+      preLoaderRoute: typeof PProjectOrchestrationsIdRouteImport
+      parentRoute: typeof PProjectRoute
+    }
+    '/p/$project/runs/$id': {
+      id: '/p/$project/runs/$id'
+      path: '/runs/$id'
+      fullPath: '/p/$project/runs/$id'
+      preLoaderRoute: typeof PProjectRunsIdRouteImport
+      parentRoute: typeof PProjectRoute
+    }
+    '/p/$project/_shell/orchestrations/': {
+      id: '/p/$project/_shell/orchestrations/'
+      path: '/orchestrations'
+      fullPath: '/p/$project/orchestrations/'
+      preLoaderRoute: typeof PProjectShellOrchestrationsIndexRouteImport
+      parentRoute: typeof PProjectShellRoute
+    }
+    '/p/$project/_shell/runs/': {
+      id: '/p/$project/_shell/runs/'
+      path: '/runs'
+      fullPath: '/p/$project/runs/'
+      preLoaderRoute: typeof PProjectShellRunsIndexRouteImport
+      parentRoute: typeof PProjectShellRoute
+    }
+    '/p/$project/_shell/sessions/': {
+      id: '/p/$project/_shell/sessions/'
+      path: '/sessions'
+      fullPath: '/p/$project/sessions/'
+      preLoaderRoute: typeof PProjectShellSessionsIndexRouteImport
+      parentRoute: typeof PProjectShellRoute
+    }
+    '/p/$project/_shell/sessions/$id': {
+      id: '/p/$project/_shell/sessions/$id'
+      path: '/sessions/$id'
+      fullPath: '/p/$project/sessions/$id'
+      preLoaderRoute: typeof PProjectShellSessionsIdRouteImport
+      parentRoute: typeof PProjectShellRoute
+    }
+    '/p/$project/_shell/orchestrations/$id_/versions': {
+      id: '/p/$project/_shell/orchestrations/$id_/versions'
+      path: '/orchestrations/$id/versions'
+      fullPath: '/p/$project/orchestrations/$id/versions'
+      preLoaderRoute: typeof PProjectShellOrchestrationsIdVersionsRouteImport
+      parentRoute: typeof PProjectShellRoute
     }
   }
 }
 
 interface ShellRouteChildren {
-  ShellAgentsRoute: typeof ShellAgentsRoute
-  ShellFeishuBotsRoute: typeof ShellFeishuBotsRoute
-  ShellPackagesRoute: typeof ShellPackagesRoute
   ShellSystemRoute: typeof ShellSystemRoute
-  ShellIndexRoute: typeof ShellIndexRoute
   ShellAccountTokensRoute: typeof ShellAccountTokensRoute
   ShellDocsPageRoute: typeof ShellDocsPageRoute
-  ShellSessionsIdRoute: typeof ShellSessionsIdRoute
   ShellDocsIndexRoute: typeof ShellDocsIndexRoute
-  ShellOrchestrationsIndexRoute: typeof ShellOrchestrationsIndexRoute
-  ShellRunsIndexRoute: typeof ShellRunsIndexRoute
-  ShellSessionsIndexRoute: typeof ShellSessionsIndexRoute
-  ShellOrchestrationsIdVersionsRoute: typeof ShellOrchestrationsIdVersionsRoute
-  ShellProjectsProjectSecretsRoute: typeof ShellProjectsProjectSecretsRoute
-  ShellProjectsProjectTokensRoute: typeof ShellProjectsProjectTokensRoute
 }
 
 const ShellRouteChildren: ShellRouteChildren = {
-  ShellAgentsRoute: ShellAgentsRoute,
-  ShellFeishuBotsRoute: ShellFeishuBotsRoute,
-  ShellPackagesRoute: ShellPackagesRoute,
   ShellSystemRoute: ShellSystemRoute,
-  ShellIndexRoute: ShellIndexRoute,
   ShellAccountTokensRoute: ShellAccountTokensRoute,
   ShellDocsPageRoute: ShellDocsPageRoute,
-  ShellSessionsIdRoute: ShellSessionsIdRoute,
   ShellDocsIndexRoute: ShellDocsIndexRoute,
-  ShellOrchestrationsIndexRoute: ShellOrchestrationsIndexRoute,
-  ShellRunsIndexRoute: ShellRunsIndexRoute,
-  ShellSessionsIndexRoute: ShellSessionsIndexRoute,
-  ShellOrchestrationsIdVersionsRoute: ShellOrchestrationsIdVersionsRoute,
-  ShellProjectsProjectSecretsRoute: ShellProjectsProjectSecretsRoute,
-  ShellProjectsProjectTokensRoute: ShellProjectsProjectTokensRoute,
 }
 
 const ShellRouteWithChildren = ShellRoute._addFileChildren(ShellRouteChildren)
 
+interface PProjectShellRouteChildren {
+  PProjectShellAgentsRoute: typeof PProjectShellAgentsRoute
+  PProjectShellFeishuBotsRoute: typeof PProjectShellFeishuBotsRoute
+  PProjectShellPackagesRoute: typeof PProjectShellPackagesRoute
+  PProjectShellSecretsRoute: typeof PProjectShellSecretsRoute
+  PProjectShellTokensRoute: typeof PProjectShellTokensRoute
+  PProjectShellIndexRoute: typeof PProjectShellIndexRoute
+  PProjectShellSessionsIdRoute: typeof PProjectShellSessionsIdRoute
+  PProjectShellOrchestrationsIndexRoute: typeof PProjectShellOrchestrationsIndexRoute
+  PProjectShellRunsIndexRoute: typeof PProjectShellRunsIndexRoute
+  PProjectShellSessionsIndexRoute: typeof PProjectShellSessionsIndexRoute
+  PProjectShellOrchestrationsIdVersionsRoute: typeof PProjectShellOrchestrationsIdVersionsRoute
+}
+
+const PProjectShellRouteChildren: PProjectShellRouteChildren = {
+  PProjectShellAgentsRoute: PProjectShellAgentsRoute,
+  PProjectShellFeishuBotsRoute: PProjectShellFeishuBotsRoute,
+  PProjectShellPackagesRoute: PProjectShellPackagesRoute,
+  PProjectShellSecretsRoute: PProjectShellSecretsRoute,
+  PProjectShellTokensRoute: PProjectShellTokensRoute,
+  PProjectShellIndexRoute: PProjectShellIndexRoute,
+  PProjectShellSessionsIdRoute: PProjectShellSessionsIdRoute,
+  PProjectShellOrchestrationsIndexRoute: PProjectShellOrchestrationsIndexRoute,
+  PProjectShellRunsIndexRoute: PProjectShellRunsIndexRoute,
+  PProjectShellSessionsIndexRoute: PProjectShellSessionsIndexRoute,
+  PProjectShellOrchestrationsIdVersionsRoute:
+    PProjectShellOrchestrationsIdVersionsRoute,
+}
+
+const PProjectShellRouteWithChildren = PProjectShellRoute._addFileChildren(
+  PProjectShellRouteChildren,
+)
+
+interface PProjectRouteChildren {
+  PProjectShellRoute: typeof PProjectShellRouteWithChildren
+  PProjectOrchestrationsIdRoute: typeof PProjectOrchestrationsIdRoute
+  PProjectRunsIdRoute: typeof PProjectRunsIdRoute
+}
+
+const PProjectRouteChildren: PProjectRouteChildren = {
+  PProjectShellRoute: PProjectShellRouteWithChildren,
+  PProjectOrchestrationsIdRoute: PProjectOrchestrationsIdRoute,
+  PProjectRunsIdRoute: PProjectRunsIdRoute,
+}
+
+const PProjectRouteWithChildren = PProjectRoute._addFileChildren(
+  PProjectRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
+  IndexRoute: IndexRoute,
   ShellRoute: ShellRouteWithChildren,
+  AgentsRoute: AgentsRoute,
+  FeishuBotsRoute: FeishuBotsRoute,
   LoginRoute: LoginRoute,
+  PackagesRoute: PackagesRoute,
   SetupRoute: SetupRoute,
   OrchestrationsIdRoute: OrchestrationsIdRoute,
+  PProjectRoute: PProjectRouteWithChildren,
   RunsIdRoute: RunsIdRoute,
+  SessionsIdRoute: SessionsIdRoute,
+  OrchestrationsIndexRoute: OrchestrationsIndexRoute,
+  RunsIndexRoute: RunsIndexRoute,
+  SessionsIndexRoute: SessionsIndexRoute,
+  OrchestrationsIdVersionsRoute: OrchestrationsIdVersionsRoute,
+  ProjectsProjectSecretsRoute: ProjectsProjectSecretsRoute,
+  ProjectsProjectTokensRoute: ProjectsProjectTokensRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -220,7 +220,7 @@ test("没有运行时显示空状态，加载时显示骨架", async ({ page }) 
 	const empty = page.getByRole("region", { name: "没有运行记录" });
 	await expect(empty).toBeVisible();
 	await empty.getByRole("link", { name: "去场景编排" }).click();
-	await expect(page).toHaveURL("/orchestrations");
+	await expect(page).toHaveURL("/p/default/orchestrations");
 });
 
 test("列表页的键盘：/ 聚焦搜索框，↓ 与 J / K 从进行中的卡片走到历史表格的行，Enter 进入监控页", async ({

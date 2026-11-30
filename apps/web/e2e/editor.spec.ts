@@ -41,7 +41,7 @@ test("全屏画布：不带侧边栏，控件悬浮，打开时适配视图并�
 	await expect(page.getByText("已保存", { exact: true })).not.toHaveAttribute("data-status");
 	await expect(page.getByRole("link", { name: "版本历史" })).toHaveAttribute(
 		"href",
-		`/orchestrations/${id}/versions`,
+		`/p/default/orchestrations/${id}/versions`,
 	);
 	await expect(page.getByRole("button", { name: /保存/ })).toBeDisabled();
 	await expect(page.getByRole("button", { name: "运行", exact: true })).toBeEnabled();

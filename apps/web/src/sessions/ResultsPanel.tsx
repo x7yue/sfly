@@ -4,6 +4,7 @@ import { type ReactNode, useId, useState } from "react";
 import { UntrustedText } from "#/components/untrusted-text";
 import { SESSION } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { useProject } from "#/lib/project";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Truncate } from "@/components/ui/truncate";
 import {
@@ -225,6 +226,7 @@ function CommitResult({ commit }: { commit: ResultCommit }) {
  * （版本历史选中这几个版本）。场景名当作别人写的文字。
  */
 function ScenarioResult({ scenario }: { scenario: ResultScenario }) {
+	const project = useProject();
 	const label = untrustedPlain(scenario.name);
 	return (
 		<li data-testid="result-scenario" data-scenario={scenario.scenarioId} className={ITEM}>
@@ -232,8 +234,8 @@ function ScenarioResult({ scenario }: { scenario: ResultScenario }) {
 				label={label}
 				render={
 					<Link
-						to="/orchestrations/$id"
-						params={{ id: scenario.scenarioId }}
+						to="/p/$project/orchestrations/$id"
+						params={{ project, id: scenario.scenarioId }}
 						aria-description={SESSION.results.openScenario}
 						className="flex min-w-0 items-baseline px-2.5 pt-1.5 pb-1 hover:bg-raised"
 					/>
@@ -248,8 +250,8 @@ function ScenarioResult({ scenario }: { scenario: ResultScenario }) {
 				{scenario.versions.map((version) => (
 					<Link
 						key={version}
-						to="/orchestrations/$id/versions"
-						params={{ id: scenario.scenarioId }}
+						to="/p/$project/orchestrations/$id/versions"
+						params={{ project, id: scenario.scenarioId }}
 						search={{ b: version }}
 						data-testid="result-version"
 						title={SESSION.results.openVersion(version)}
@@ -260,8 +262,8 @@ function ScenarioResult({ scenario }: { scenario: ResultScenario }) {
 				))}
 				{scenario.versions.length > 1 && (
 					<Link
-						to="/orchestrations/$id/versions"
-						params={{ id: scenario.scenarioId }}
+						to="/p/$project/orchestrations/$id/versions"
+						params={{ project, id: scenario.scenarioId }}
 						search={versionsSearch(scenario.versions)}
 						data-testid="result-compare"
 						className={INLINE_LINK}

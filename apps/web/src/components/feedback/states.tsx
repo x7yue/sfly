@@ -215,3 +215,12 @@ export function QueryView<T>({
 	if (isEmpty?.(query.data)) return empty;
 	return children(query.data);
 }
+
+/** 带外壳的页面整页还在读（例如按 ID 的详情页在核对资源属于哪个项目）：一行「加载中」。 */
+export function PageLoading() {
+	return (
+		<output aria-label={MESSAGE.loading} className="block px-8 pt-5 text-sm text-fg-3">
+			{MESSAGE.loading}
+		</output>
+	);
+}
