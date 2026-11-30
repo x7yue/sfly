@@ -94,6 +94,15 @@ async function ctl(action: string, service: string): Promise<void> {
 	if (code !== "0") throw new Error(`宿主做 ${action} ${service} 失败（退出码 ${code}）`);
 }
 
+/**
+ * 放行剧本里的一条长命令：它一秒打一行，直到宿主在工作台上建了 `/tmp/accept-release-<名字>` 才结束（剧本 accept-*.json）。
+ * 命令不按固定时长跑：每一次干预（插话、重启、停掉模型端点、另一个人排队）都发生在它还在跑的时候，干预之后用例断言它还在跑，
+ * 再放行；不多等，runner 慢也不会在干预之前就跑完。
+ */
+async function release(name: string): Promise<void> {
+	await ctl("release", name);
+}
+
 async function signIn(browser: Browser, who: { login: string; password: string }) {
 	const context = await browser.newContext();
 	const page = await context.newPage();
@@ -354,6 +363,7 @@ test("一句话之后的十分钟（主流程）", async ({ browser }) => {
 		const counts = await every(1000, 4, () => lineCount(output));
 		evidence.push(sample("refresh-output", counts), await shot(page, "刷新之后"));
 		expect(increasing(counts), `刷新后输出应当接着增加：${counts}`).toBe(true);
+		await expect(pytest, "刷新之后命令还在跑").toHaveAttribute("data-state", "running");
 		return `刷新前后都是 ${before} 行工具调用；刷新后每秒的行数 ${counts.join("、")}`;
 	});
 	await row(page, "换一个浏览器打开：看到的一样，接着滚", async (evidence) => {
@@ -377,11 +387,17 @@ test("一句话之后的十分钟（主流程）", async ({ browser }) => {
 				await shot(other.page, "另一个浏览器"),
 			);
 			expect(increasing(counts), `另一个浏览器里输出应当接着增加：${counts}`).toBe(true);
+			await expect(otherRow, "另一个浏览器看完时命令还在跑").toHaveAttribute(
+				"data-state",
+				"running",
+			);
+			await expect(pytest).toHaveAttribute("data-state", "running");
 			return `另一个浏览器上下文里同样 ${mine} 行工具调用，这条命令的输出每秒 ${counts.join("、")} 行，两边最后一行「${ends[0]}」「${ends[1]}」`;
 		} finally {
 			await other.context.close();
 		}
 	});
+	await release("main");
 	await row(
 		page,
 		"平台记录和运行卡片：保存了场景版本、触发了运行，卡片状态实时变",
@@ -575,15 +591,18 @@ test("停止之后接着说", async () => {
 test("插话", async () => {
 	const { page } = admin;
 	await row(page, "插话：标「插话」，先等待送达后已送到，模型收到原文", async (evidence) => {
-		await start(page, "AEVAL-SCRIPT:accept-steer 跑一条二十秒的命令");
-		await expect(toolRow(page, "seq 1 20")).toHaveAttribute("data-state", "running", {
-			timeout: TURN,
-		});
+		await start(page, "AEVAL-SCRIPT:accept-steer 跑一条等放行的命令");
+		const long = toolRow(page, "accept-release-steer");
+		await expect(long).toHaveAttribute("data-state", "running", { timeout: TURN });
 		await say(page, "顺便看一下 /work 下面有什么");
 		const steer = page.getByTestId("user-message").last();
 		await expect(steer.getByTestId("message-role")).toHaveText("插话");
 		const first = (await steer.getByTestId("message-delivery").textContent()) ?? "";
 		evidence.push(await shot(page, "插话"));
+		// 命令还在跑，插话就等着：送到是在这一步做完之后。
+		expect(first).toBe("等待送达");
+		await expect(long, "插话时命令还在跑").toHaveAttribute("data-state", "running");
+		await release("steer");
 		await expect(steer.getByTestId("message-delivery")).toHaveText("已送到", { timeout: TURN });
 		await expect(turnEnds(page).last()).toContainText("这一轮完成", { timeout: TURN });
 		await expect(page.getByTestId("assistant-message").last()).toContainText(
@@ -597,13 +616,19 @@ test("插话", async () => {
 test("一轮进行中重启控制面：不打断", async () => {
 	const { page } = admin;
 	await row(page, "重启控制面：不打断，页面重连后接着滚", async (evidence) => {
-		await start(page, "AEVAL-SCRIPT:accept-long 跑一条一分钟的命令");
-		const long = toolRow(page, "seq 1 60");
+		await start(page, "AEVAL-SCRIPT:accept-long 跑一条等放行的命令");
+		const long = toolRow(page, "accept-release-long");
 		await expect(long).toHaveAttribute("data-state", "running", { timeout: TURN });
 		const output = await openLive(long);
 		await expect(output).toContainText("第 5 行", { timeout: 60_000 });
 		await ctl("restart", "sfly");
 		const counts = await every(2000, 5, () => lineCount(output).catch(() => 0));
+		// 页面重连之后命令还在跑，输出接着滚，再放行。
+		await expect
+			.poll(() => lineCount(output).catch(() => 0), { timeout: 60_000 })
+			.toBeGreaterThan(Math.max(...counts));
+		await expect(long, "重启控制面之后命令还在跑").toHaveAttribute("data-state", "running");
+		await release("long");
 		await expect(turnEnds(page).last()).toContainText("这一轮完成", { timeout: TURN });
 		evidence.push(sample("restart-control-plane", counts), await shot(page, "重启控制面之后"));
 		const sessionId = page.url().split("/").at(-1) ?? "";
@@ -623,14 +648,18 @@ test("一轮进行中重启控制面：不打断", async () => {
 test("一轮进行中重启助手容器：写明被打断，说一句接着做", async () => {
 	const { page } = admin;
 	await row(page, "重启助手容器：写明被打断，说一句接着做", async (evidence) => {
-		await start(page, "AEVAL-SCRIPT:accept-interrupt 跑一条四十秒的命令");
-		await expect(toolRow(page, "seq 1 40")).toHaveAttribute("data-state", "running", {
-			timeout: TURN,
-		});
+		await start(page, "AEVAL-SCRIPT:accept-interrupt 跑一条等放行的命令");
+		await expect(toolRow(page, "accept-release-interrupt")).toHaveAttribute(
+			"data-state",
+			"running",
+			{ timeout: TURN },
+		);
 		await ctl("restart", "sfly-assistant");
 		await expect(turnEnds(page).last()).toContainText("中断", { timeout: TURN });
 		const note = (await turnEnds(page).last().textContent()) ?? "";
 		evidence.push(await shot(page, "被打断"));
+		// 工作台上那条命令如果还在跑，放行它，不留到后面的用例。
+		await release("interrupt");
 		await waitReadyOn(page);
 		await say(page, "接着做");
 		await expect(turnEnds(page)).toHaveCount(2, { timeout: TURN });
@@ -643,11 +672,13 @@ test("一轮进行中重启助手容器：写明被打断，说一句接着做",
 test("一轮进行中模型端点不通：重试、写明原因，恢复后接着做", async () => {
 	const { page } = admin;
 	await row(page, "模型端点不通：第 n 次重试，最后写明原因和已做的步骤", async (evidence) => {
-		await start(page, "AEVAL-SCRIPT:accept-model-down 跑一条十五秒的命令");
-		await expect(toolRow(page, "seq 1 15")).toHaveAttribute("data-state", "running", {
-			timeout: TURN,
-		});
+		await start(page, "AEVAL-SCRIPT:accept-model-down 跑一条等放行的命令");
+		const long = toolRow(page, "accept-release-model-down");
+		await expect(long).toHaveAttribute("data-state", "running", { timeout: TURN });
 		await ctl("stop", "fake-model");
+		// 模型端点停掉的时候命令还在跑：这一轮的下一次请求才会连不上。
+		await expect(long, "停掉模型端点时命令还在跑").toHaveAttribute("data-state", "running");
+		await release("model-down");
 		const retries = page.locator('[data-testid="notice"][data-kind="retry"]');
 		await expect(retries.first()).toBeVisible({ timeout: TURN });
 		evidence.push(await shot(page, "重试"));
@@ -681,7 +712,7 @@ test("一轮进行中模型端点不通：重试、写明原因，恢复后接�
 		expect(endText).toContain(
 			`模型不可用：${end?.reason}。这一轮做了 1 步，都在上面；工作区的改动已经提交，已触发的运行不受影响。`,
 		);
-		await expect(toolRow(page, "seq 1 15")).toHaveAttribute("data-state", "done");
+		await expect(long).toHaveAttribute("data-state", "done");
 		await ctl("start", "fake-model");
 		await waitReadyOn(page);
 		await say(page, "模型好了，接着做");
@@ -705,9 +736,8 @@ test("两个账号交替说话：排队提示和等待时间", async ({ browser 
 			}[] = [];
 			await start(a, "AEVAL-SCRIPT:accept-queue 甲的事");
 			const sessionA = a.url();
-			await expect(toolRow(a, "seq 1 20")).toHaveAttribute("data-state", "running", {
-				timeout: TURN,
-			});
+			const longA = toolRow(a, "accept-release-queue");
+			await expect(longA).toHaveAttribute("data-state", "running", { timeout: TURN });
 			await b.page.goto(SESSIONS);
 			await b.page
 				.getByRole("textbox", { name: "要做什么？" })
@@ -720,7 +750,10 @@ test("两个账号交替说话：排队提示和等待时间", async ({ browser 
 			await expect(waitingB).toContainText(`（${ADMIN.login}）正在做`);
 			const shownB = `${await statusB.textContent()}；${await waitingB.textContent()}`;
 			evidence.push(await shot(b.page, "乙排队"));
-			await expect(toolRow(b.page, "seq 1 20")).toBeVisible({ timeout: TURN });
+			await expect(longA, "乙排队时甲的命令还在跑").toHaveAttribute("data-state", "running");
+			await release("queue");
+			const longB = toolRow(b.page, "accept-release-queue");
+			await expect(longB).toBeVisible({ timeout: TURN });
 			waits.push({
 				who: "乙",
 				...(await queueWait(b.page, sessionIdOf(b.page), 1)),
@@ -735,6 +768,8 @@ test("两个账号交替说话：排队提示和等待时间", async ({ browser 
 			await expect(waitingA).toContainText("（乙）正在做");
 			const shownA = `${await statusA.textContent()}；${await waitingA.textContent()}`;
 			evidence.push(await shot(a, "甲排队"));
+			await expect(longB, "甲排队时乙的命令还在跑").toHaveAttribute("data-state", "running");
+			await release("queue");
 			await expect(turnEnds(a)).toHaveCount(2, { timeout: TURN });
 			waits.push({ who: "甲", ...(await queueWait(a, sessionIdOf(a), 2)), status: shownA });
 			await expect(turnEnds(b.page).last()).toContainText("这一轮完成", { timeout: TURN });

@@ -15,7 +15,7 @@ import { AgentAuthenticator } from "./agents/agent-auth.js";
 import { AgentCredentialService } from "./agents/agent-credentials.js";
 import { createAgentEnvironment } from "./agents/agent-environment.js";
 import { AgentHub } from "./agents/agent-hub.js";
-import { PeerTickets, REFRESH_MS } from "./agents/peer-tickets.js";
+import { PeerTickets } from "./agents/peer-tickets.js";
 import { createPeerWelcome, peerKeyPublisher } from "./agents/peer-welcome.js";
 import { registerSharedAgentToken } from "./agents/shared-agent-token.js";
 import {
@@ -32,6 +32,7 @@ import { PasswordGate, type PasswordGateOptions } from "./auth/password-gate.js"
 import { RevocationBus } from "./auth/revocations.js";
 import { SetupCode } from "./auth/setup-code.js";
 import { TokenService } from "./auth/tokens.js";
+import { BACKGROUND_INTERVALS_MS, backgroundInterval } from "./background-intervals.js";
 import { type Clock, systemClock } from "./clock.js";
 import { EnvSettingsError, numericOptionProblems } from "./config/env-settings.js";
 import { gatewayUrlFrom } from "./config/url-setting.js";
@@ -46,7 +47,7 @@ import { WriteMasking } from "./engine/write-masking.js";
 import { FEISHU_SHUTDOWN_GRACE_MS } from "./feishu/delivery-policy.js";
 import { EngineNotifications } from "./feishu/engine-notifications.js";
 import { FeishuBots } from "./feishu/feishu-bots.js";
-import { FeishuClient } from "./feishu/feishu-client.js";
+import { FeishuClient, type FeishuClientOptions } from "./feishu/feishu-client.js";
 import { FeishuDelivery } from "./feishu/feishu-delivery.js";
 import { TaskNotifications } from "./feishu/task-notifications.js";
 import { sealWebhookUrls } from "./feishu/webhook-vault.js";
@@ -105,7 +106,7 @@ export interface ListenOptions {
 	port?: number;
 }
 
-export interface ControlPlaneOptions {
+export interface ControlPlaneOptions extends FeishuClientOptions {
 	databaseUrl: string;
 	/** 数据目录：节点包文件等存放在这里。 */
 	dataDir: string;
@@ -160,6 +161,8 @@ export interface ControlPlaneOptions {
 	historyRunsSweepIntervalMs?: number;
 	/** 飞书发送队列的周期扫描间隔（#229，兜底：消息入队时已经立即唤醒投递），默认 1 秒。 */
 	feishuSweepIntervalMs?: number;
+	/** 后台定期任务的最短间隔（毫秒，SFLY_BACKGROUND_MIN_INTERVAL_SECONDS，#961）：比它短的按它，没给时各按各的默认。 */
+	backgroundMinIntervalMs?: number;
 	/** SSE 心跳的间隔，默认 15 秒；每次心跳带上控制面时间。 */
 	sseHeartbeatMs?: number;
 	/** 运行中任务的租约（毫秒），默认 30 秒；Agent 按它的三分之一发送心跳（#15）。 */
@@ -473,7 +476,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		limitBytes: options.logLimitBytes,
 	});
 	// 控制面直接向飞书机器人的 Webhook 地址发请求（ADR 0020），不经代理。
-	const feishu = new FeishuClient();
+	const feishu = new FeishuClient(options);
 	const feishuError = (error: unknown) => logError("feishu delivery failed:", error);
 	const feishuBots = new FeishuBots({
 		db: database.db,
@@ -898,9 +901,12 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	});
 	// 周期扫描（src/util/periodic.ts：上一次没结束时跳过本次）；是否到期都只按注入的时钟判断。
 	const fail = (what: string) => (error: unknown) => logError(`${what} failed:`, error);
+	// 间隔：给了的或默认的，不短于部署者设的最短间隔（`backgroundMinIntervalMs`）。
+	const every = (job: keyof typeof BACKGROUND_INTERVALS_MS, given: number | undefined) =>
+		backgroundInterval(given ?? BACKGROUND_INTERVALS_MS[job], options.backgroundMinIntervalMs);
 	const sweeps = [
 		periodic(
-			options.sessionSweepIntervalMs ?? 60_000,
+			every("session", options.sessionSweepIntervalMs),
 			async () => {
 				await sessionService.expireStale();
 				// 兜底：有会话排队、却没有会话在做的项目，开始排队最早的那个（开始它的那一次没做完时）。
@@ -910,21 +916,21 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		),
 		// 能力端口票据的公钥（#504）：管理命令轮换过、旧钥匙到了停用时间，推给在线的 Agent。
 		periodic(
-			options.peerKeySweepIntervalMs ?? REFRESH_MS,
+			every("peerKey", options.peerKeySweepIntervalMs),
 			peerKeyPublisher(peerTickets, hub, clock),
 			fail("peer key refresh"),
 		),
 		// 工作台够不够得着项目外 Agent 的能力端口（#498）：到期的才探。
 		periodic(
-			options.exposureSweepIntervalMs ?? 30_000,
+			every("exposure", options.exposureSweepIntervalMs),
 			() => exposure.sweep(),
 			fail("exposure sweep"),
 		),
 		// 任务租约过期与排队超时（#15）。
-		periodic(options.sweepIntervalMs ?? 250, () => engine.expireTasks(), fail("sweep")),
+		periodic(every("sweep", options.sweepIntervalMs), () => engine.expireTasks(), fail("sweep")),
 		// 日志和产物的保留期清理（#18）；指标分区的提前创建与到期删除（#32）。
 		periodic(
-			options.retentionSweepIntervalMs ?? 60_000,
+			every("retention", options.retentionSweepIntervalMs),
 			async () => {
 				await metricRetention.sweep().catch(fail("metric retention sweep"));
 				await sessionBuildReclaim.sweep().catch(fail("session build reclaim"));
@@ -935,15 +941,19 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		),
 		// 历史运行的后台迁移（#503）。
 		periodic(
-			options.historyRunsSweepIntervalMs ?? 60_000,
+			every("historyRuns", options.historyRunsSweepIntervalMs),
 			() => historyRuns.sweep(),
 			fail("history runs sweep"),
 		),
 		// 指标：写入攒了约 10 秒的当前段（#29）。
-		periodic(options.metricFlushIntervalMs ?? 1000, () => metrics.flushDue(), fail("metric flush")),
+		periodic(
+			every("metricFlush", options.metricFlushIntervalMs),
+			() => metrics.flushDue(),
+			fail("metric flush"),
+		),
 		// 飞书发送队列（ADR 0020）：消息入队时已经立即唤醒投递，这里兜底（控制面重启前入队的、投递循环出错退出的）。
 		periodic(
-			options.feishuSweepIntervalMs ?? 1000,
+			every("feishu", options.feishuSweepIntervalMs),
 			() => feishuDelivery.wake(),
 			fail("feishu sweep"),
 		),

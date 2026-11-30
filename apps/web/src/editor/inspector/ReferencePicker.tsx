@@ -38,7 +38,7 @@ export function ReferencePicker({
 				variant="ghost"
 				size="icon"
 				className="flex-none"
-				aria-label={`在 ${name} 中${ACTION.insertReference}`}
+				aria-label={`在 ${untrustedPlain(name)} 中${ACTION.insertReference}`}
 				aria-haspopup="listbox"
 				aria-expanded={open}
 				aria-controls={open ? listId : undefined}
@@ -132,7 +132,7 @@ export function ReferenceChip({
 				variant="ghost"
 				size="icon-sm"
 				className="flex-none"
-				aria-label={`移除 ${name} 的引用`}
+				aria-label={`移除 ${untrustedPlain(name)} 的引用`}
 				title="移除引用"
 				onClick={onRemove}
 			>

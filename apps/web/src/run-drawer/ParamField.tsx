@@ -4,7 +4,7 @@ import { EyeIcon, EyeOffIcon, LockIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { MemberText, UntrustedParts } from "#/components/untrusted-text";
 import { TERM } from "#/lib/copy";
-import { MEMBER_FIELD, member } from "#/lib/member-fields";
+import { MEMBER_FIELD, member, memberPlain } from "#/lib/member-fields";
 import { fixed, isPlainText, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -127,7 +127,7 @@ export function ParamField({
 	// secret 参数的默认值引用了项目密钥，表单里留空：留空就由控制面取密钥当时的值。
 	const keptDefault =
 		blankUsesDefault && hasSecretRef(param) && !locked
-			? `留空使用密钥 ${param.secret_ref}`
+			? `留空使用密钥 ${memberPlain("secret.name", param.secret_ref ?? "")}`
 			: undefined;
 	// 锁定的 secret 参数拿到的已经是打码后的值，不论类型都显示成一个只读的密码框。
 	const masked = locked && param.secret;
@@ -152,7 +152,9 @@ export function ParamField({
 				onBlur={blur}
 			>
 				<NativeSelectOption value="">
-					{blankUsesDefault ? `使用默认值（密钥 ${param.secret_ref}）` : "请选择"}
+					{blankUsesDefault
+						? `使用默认值（密钥 ${memberPlain("secret.name", param.secret_ref ?? "")}）`
+						: "请选择"}
 				</NativeSelectOption>
 				<NativeSelectOption value="true">true</NativeSelectOption>
 				<NativeSelectOption value="false">false</NativeSelectOption>

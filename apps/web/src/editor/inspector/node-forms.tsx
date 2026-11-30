@@ -21,6 +21,7 @@ import { useRef } from "react";
 import type { DocNode } from "#/components/canvas/flow";
 import { MemberText, UntrustedText } from "#/components/untrusted-text";
 import { MESSAGE, subflowLabel } from "#/lib/copy";
+import { memberPlain } from "#/lib/member-fields";
 import { latestVersion } from "#/lib/package-versions";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
@@ -457,12 +458,13 @@ function MappedParam({
 		parse: (text) => ({ value: mappedValue(text, param.type) }),
 		onChange,
 	});
-	const label = `子流程参数 ${param.name}`;
+	// 读屏名称和占位提示是纯文字：参数名、密钥名、默认值都是成员写的，按字段表写出看不见的字符（#714）。
+	const label = `子流程参数 ${memberPlain("param.name", param.name)}`;
 	const placeholder =
 		param.secret_ref !== undefined
-			? `默认 密钥 ${param.secret_ref}`
+			? `默认 密钥 ${memberPlain("secret.name", param.secret_ref)}`
 			: param.default !== undefined
-				? `默认 ${mappedText(param.default)}`
+				? `默认 ${memberPlain("param.value", mappedText(param.default))}`
 				: param.type;
 	const errors = useFieldErrors(fieldKey, problems);
 	const invalid = errors.length > 0;

@@ -394,6 +394,20 @@ const EnvName = z
 	.regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "环境变量名只能有字母、数字、下划线，且不以数字开头");
 
 /**
+ * 环境变量表，键是 {@link EnvName}。`__proto__` 合名字规则，但 zod 解析记录时会悄悄去掉这个键（#917）：变量就没了、请求照样成功。
+ * 所以先看原始的表，有这个键就报错。
+ */
+const EnvMap = z.preprocess(
+	(value, ctx) => {
+		if (typeof value === "object" && value !== null && Object.hasOwn(value, "__proto__")) {
+			ctx.addIssue({ code: "custom", path: ["__proto__"], message: "环境变量名不能是 __proto__" });
+		}
+		return value;
+	},
+	z.record(EnvName, z.string()),
+);
+
+/**
  * 这一轮在哪个工作台上做：`name` 是工作台的 Agent 名，`address` 是它的能力端口的地址，写成 `主机:端口`（IPv6 地址写成
  * `[地址]:端口`；主机和端口取 Agent 上报的，ADR 0019），`workdir` 是工作区在工作台上的路径。pi 的读、写、编辑、命令四个工具经远程工具扩展落到这个地址。
  */
@@ -438,8 +452,8 @@ export const PromptCommandBody = z.object({
 	text: SessionMessageText,
 	session: z.object({ title: z.string(), created_by: z.string() }),
 	workbench: WorkbenchTarget,
-	env: z.record(EnvName, z.string()),
-	secret_env: z.record(EnvName, z.string()),
+	env: EnvMap,
+	secret_env: EnvMap,
 });
 export type PromptCommandBody = z.infer<typeof PromptCommandBody>;
 

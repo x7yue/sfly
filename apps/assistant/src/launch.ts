@@ -97,20 +97,24 @@ export function prepareLaunch(options: {
 	// 每个进程自己的临时目录：命令的完整输出（pi 的 pi-bash-*.log）写在这里，一轮结束时清空、进程退出时删掉。
 	const tmpDir = join(options.tmpRoot, basename(agentDir));
 	mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
-	const env: Record<string, string> = {
-		PATH: hostEnv.PATH ?? "/usr/local/bin:/usr/bin:/bin",
-		HOME: agentDir,
-		PI_CODING_AGENT_DIR: agentDir,
-		PI_TELEMETRY: "0",
-		TMPDIR: tmpDir,
-		[TURN_CONFIG_ENV]: paths.turnConfig,
-	};
+	// 模型文件引用的变量名可以是 `constructor`、`toString`、`__proto__`（#917）：只取助手服务环境里自有的键（没设的不会读到原型上的
+	// 函数），按条目收集、一次建出对象（往普通对象上按 `__proto__` 赋值改的是原型，变量就丢了）。
+	const modelEnv: [string, string][] = [];
 	for (const name of modelEnvRefs(readFileSync(options.modelsFile, "utf8")).names) {
 		// 模型文件引用了助手服务自己的配置（共享密钥等）也不给：它们不是模型的密钥。
-		if (name.startsWith("SFLY_ASSISTANT_")) continue;
+		if (name.startsWith("SFLY_ASSISTANT_") || !Object.hasOwn(hostEnv, name)) continue;
 		const value = hostEnv[name];
-		if (value !== undefined) env[name] = value;
+		if (value !== undefined) modelEnv.push([name, value]);
 	}
+	const env: Record<string, string> = Object.fromEntries([
+		["PATH", hostEnv.PATH ?? "/usr/local/bin:/usr/bin:/bin"],
+		["HOME", agentDir],
+		["PI_CODING_AGENT_DIR", agentDir],
+		["PI_TELEMETRY", "0"],
+		["TMPDIR", tmpDir],
+		[TURN_CONFIG_ENV, paths.turnConfig],
+		...modelEnv,
+	]);
 	const argv = [
 		...options.piArgv,
 		"--mode",

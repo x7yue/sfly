@@ -576,6 +576,7 @@ describe("数值类的说明里回显什么（echo.ts：像数的、不超过 12
 		["SFLY_RETENTION_DAYS"],
 		["SFLY_METRIC_RETENTION_DAYS"],
 		["SFLY_LOGIN_IDLE_HOURS"],
+		["SFLY_BACKGROUND_MIN_INTERVAL_SECONDS"],
 		["SFLY_HTTP_PORT"],
 		["SFLY_GRPC_PORT"],
 	])("%s：超过 12 个字符的数（可能是一串数字的令牌）、别的变量的值都不回显，只说有多少个字符", (name) => {

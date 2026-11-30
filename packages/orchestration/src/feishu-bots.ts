@@ -1,5 +1,13 @@
 import type { NodeTypeMetadata, StoredOrchestrationDocument } from "@sfly/schema";
 import { inputsOfType, isInputOfType, namesInInputs } from "./input-types.js";
+import {
+	described,
+	type MessagePart,
+	messageText,
+	named,
+	nodeNameParts,
+	say,
+} from "./message-parts.js";
 import { nodeNameWithId } from "./node-display.js";
 import { nodeTypeOf, type PackageCatalog, referencesIn } from "./references.js";
 
@@ -52,8 +60,16 @@ export interface FeishuBotWarning {
  * `input` 是节点的输入名（「飞书机器人」类型的输入）。
  */
 export function feishuBotNotRegistered(node: string, bot: string, input: string): string {
-	return `节点 ${node} 的输入 ${input} 选择的飞书机器人「${bot}」还没有登记`;
+	return messageText(feishuBotNotRegisteredParts([node], bot, input));
 }
+
+/** {@link feishuBotNotRegistered} 的各段。 */
+export const feishuBotNotRegisteredParts = (
+	node: readonly MessagePart[],
+	bot: string,
+	input: string,
+): MessagePart[] =>
+	say`节点 ${node} 的输入 ${named("input.name", input)} 选择的飞书机器人「${named("feishu_bot.name", bot)}」还没有登记`;
 
 /**
  * 「飞书机器人」类型的输入的静态检查：常量必须是已登记的机器人（`bots`）。含引用的值在触发时按实际值检查
@@ -71,12 +87,17 @@ export function feishuBotInputWarnings(
 		if (!type) continue;
 		for (const { input, bot } of referencedFeishuBots(type.inputs, node.inputs)) {
 			if (referencesIn(bot).length > 0 || bots.has(bot)) continue;
-			warnings.push({
-				code: "feishu_bot_not_registered",
-				message: feishuBotNotRegistered(nodeNameWithId(node), bot, input),
-				node_id: node.id,
-				input,
-			});
+			warnings.push(
+				described(
+					{
+						code: "feishu_bot_not_registered",
+
+						node_id: node.id,
+						input,
+					},
+					feishuBotNotRegisteredParts(nodeNameParts(node), bot, input),
+				),
+			);
 		}
 	}
 	return warnings;

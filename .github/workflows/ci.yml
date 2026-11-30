@@ -81,8 +81,18 @@ jobs:
         run: pnpm lint:py
       - name: Typecheck
         run: pnpm typecheck:py
+      # JUnit 报告给最后的 budget job 算每个测试文件跑了多久（#961，只提示）；xunit1 才带 file。
       - name: Test
         run: pnpm test:py
+        env:
+          PYTEST_ADDOPTS: -o junit_family=xunit1 --junitxml=${{ runner.temp }}/junit/pytest.xml
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: junit-py
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
+          retention-days: 3
 
   # 版本号、生成代码、协议兼容性，以及 TypeScript 的 lint、类型检查与测试。
   # 控制面的测试含验收场景 S1–S3（apps/server/test/acceptance-s*.test.ts，真实控制面 + Agent + SDK），
@@ -105,6 +115,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+          --tmpfs /var/lib/postgresql
     env:
       DATABASE_URL: postgres://sfly:sfly@127.0.0.1:5432/sfly
     steps:
@@ -174,6 +185,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+          --tmpfs /var/lib/postgresql
     env:
       DATABASE_URL: postgres://sfly:sfly@127.0.0.1:5432/sfly
     steps:
@@ -197,21 +209,73 @@ jobs:
 
       - name: Install
         run: pnpm bootstrap
+      # 测试用的 PostgreSQL 的数据目录在内存里（服务的 --tmpfs，#961、#832）：每个用例收尾都 DROP DATABASE … WITH (FORCE)，
+      # 每次删库要做一次立即检查点，提交要等 WAL 落盘；runner 的磁盘偶尔停几秒，删库、登出这类提交就跟着卡住（e2e 一片约 284 次）。
+      # 数据在内存里，检查点和 fsync 不碰磁盘。这一步只是在日志里打出生效的设置和挂载，作为证据。
+      - name: Test database settings
+        working-directory: apps/server
+        run: |
+          node - <<'EOF'
+            const { Client } = require("pg");
+            const client = new Client({ connectionString: process.env.DATABASE_URL });
+            (async () => {
+            	await client.connect();
+            	const settings = await client.query(
+            		"select name, setting from pg_settings where name in ('data_directory', 'fsync', 'full_page_writes', 'synchronous_commit') order by name",
+            	);
+            	for (const row of settings.rows) console.log(row.name + " = " + row.setting);
+            	const mounts = (await client.query("select pg_read_file('/proc/self/mounts') as text")).rows[0].text;
+            	const line = mounts.split("\n").find((l) => l.split(" ")[1] === "/var/lib/postgresql");
+            	console.log("/var/lib/postgresql 挂载：" + (line ?? "（不是单独挂载的）"));
+            	await client.end();
+            })().catch((error) => {
+            	console.error(error.message);
+            	process.exit(1);
+            });
+          EOF
       # packages：除控制面以外的各包（`pnpm -r test` 去掉 @sfly/server）；server i/3：控制面的第 i 片。合起来就是 `pnpm test:ts`。
+      # 每个包另写一份 JUnit 报告（junit-results.xml），给最后的 budget job 算每个测试文件跑了多久（#961，只提示）。
       - name: Test
         env:
           PART: ${{ matrix.part }}
         run: |
+          reports=(--reporter=default --reporter=junit --outputFile.junit=junit-results.xml)
           if [[ $PART == packages ]]; then
-            pnpm -r --filter '!@sfly/server' test
+            pnpm -r --filter '!@sfly/server' test "${reports[@]}"
           else
-            pnpm --filter @sfly/server test --shard="${PART#server }"
+            pnpm --filter @sfly/server test --shard="${PART#server }" "${reports[@]}"
           fi
+      - name: Collect test reports
+        if: ${{ always() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/junit"
+          for report in apps/*/junit-results.xml packages/*/junit-results.xml; do
+            [[ -f $report ]] || continue
+            dir=${report%/junit-results.xml}
+            cp "$report" "$RUNNER_TEMP/junit/vitest@${dir//\//@}@${{ strategy.job-index }}.xml"
+          done
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: junit-ts-test-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
+          retention-days: 3
 
   # 发布用的单文件控制面和镜像（ADR 0010、0011）：用打包后的控制面提供的 install.sh 安装 Agent 并跑通一条链，
   # 上一个 Release 的 Agent 在它上面跑完任务后自更新，镜像能启动、通过健康检查并带着两个架构的 Agent；
   # 助手镜像起得来、/health 返回版本，工作台镜像连上控制面镜像后装好 Agent、在线，compose 的 assistant profile 起得来（#549）。
+  #
+  # 分 3 片并行（#961），每片自己构建（打包 Agent、控制面、三个镜像，三片相同），不在 job 之间传镜像：
+  #   smoke：打包后的控制面（含跨版本自更新）、compose 冒烟、两个项目的冒烟；accept：骨架验收；eval：助手评测集。
+  # 镜像的冒烟（控制面、助手、工作台）三片都跑：它们就是构建镜像的那一步。job 的 id 还是 package：check 的 needs 对整个 matrix
+  # 取一个结果，任何一片没成功 check 就不通过。
   package:
+    name: package (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [smoke, accept, eval]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
@@ -228,6 +292,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+          --tmpfs /var/lib/postgresql
     env:
       DATABASE_URL: postgres://sfly:sfly@127.0.0.1:5432/sfly
     steps:
@@ -246,7 +311,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: sfly
-          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
+          # 三片编的一样，只让 smoke 那一片写，不互相覆盖。
+          save-if: ${{ matrix.part == 'smoke' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
       - uses: ./.github/actions/setup-protoc
       - uses: astral-sh/setup-uv@v7
         with:
@@ -254,6 +320,30 @@ jobs:
 
       - name: Install
         run: pnpm bootstrap
+      # 测试用的 PostgreSQL 的数据目录在内存里（服务的 --tmpfs，#961、#832）：每个用例收尾都 DROP DATABASE … WITH (FORCE)，
+      # 每次删库要做一次立即检查点，提交要等 WAL 落盘；runner 的磁盘偶尔停几秒，删库、登出这类提交就跟着卡住（e2e 一片约 284 次）。
+      # 数据在内存里，检查点和 fsync 不碰磁盘。这一步只是在日志里打出生效的设置和挂载，作为证据。
+      - name: Test database settings
+        working-directory: apps/server
+        run: |
+          node - <<'EOF'
+            const { Client } = require("pg");
+            const client = new Client({ connectionString: process.env.DATABASE_URL });
+            (async () => {
+            	await client.connect();
+            	const settings = await client.query(
+            		"select name, setting from pg_settings where name in ('data_directory', 'fsync', 'full_page_writes', 'synchronous_commit') order by name",
+            	);
+            	for (const row of settings.rows) console.log(row.name + " = " + row.setting);
+            	const mounts = (await client.query("select pg_read_file('/proc/self/mounts') as text")).rows[0].text;
+            	const line = mounts.split("\n").find((l) => l.split(" ")[1] === "/var/lib/postgresql");
+            	console.log("/var/lib/postgresql 挂载：" + (line ?? "（不是单独挂载的）"));
+            	await client.end();
+            })().catch((error) => {
+            	console.error(error.message);
+            	process.exit(1);
+            });
+          EOF
       - name: Build
         run: pnpm build
       - name: Pack agents
@@ -262,15 +352,18 @@ jobs:
         run: pnpm bundle:server
       # 跨版本自更新（ADR 0014）：上一个 Release 的 Agent 从 Release 附件下载，不用 Actions Artifacts（ADR 0010）。
       - name: Previous release agent
+        if: ${{ matrix.part == 'smoke' }}
         run: pnpm fetch:previous-agent
         env:
           GH_TOKEN: ${{ github.token }}
       # 过渡窗口的跨版本测试（#494）：固定用 v0.5.0 的 Agent（最后一个下载不带凭据的版本），同样从 Release 附件下载。
       - name: Legacy agent (v0.5.0)
+        if: ${{ matrix.part == 'smoke' }}
         run: pnpm fetch:legacy-agent
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Bundle smoke test
+        if: ${{ matrix.part == 'smoke' }}
         run: pnpm test:bundle
       - name: Image smoke test
         run: pnpm test:image
@@ -283,13 +376,16 @@ jobs:
         run: pnpm test:image:workbench
       # deploy/docker-compose.yml 本身：--profile assistant 起三个服务，工作台在线，假的模型端点做完一个会话，删掉工作台容器再建。
       - name: Compose smoke test
+        if: ${{ matrix.part == 'smoke' }}
         run: pnpm test:compose
       # 两个项目的会话同时工作（#796）：deploy/docker-compose.workbench-b.yml 起第二台工作台、登记给第二个项目，两个项目各开一个会话
       # 同时做一轮；会话令牌读不到、改不了对方项目的场景、运行、会话事件，工作区互相看不到。
       - name: Two-project smoke test
+        if: ${{ matrix.part == 'smoke' }}
         run: pnpm test:compose:two-projects
       # 骨架验收（#553）：同一套 :smoke 镜像按 compose 起正式部署形态，假的模型端点照剧本回复，浏览器逐行核对会话页。
       - name: Skeleton acceptance
+        if: ${{ matrix.part == 'accept' }}
         run: bash evals/assistant/acceptance/accept.sh --images smoke --out "$RUNNER_TEMP/accept"
       # 助手评测集的平台臂（#552）：上面构建的控制面和助手镜像，假的模型端点，五道题各一次，经会话接口交给平台内的助手；
       # 分两段（#795）：先不带名单跑别的四道；再开着出网名单（--egress，用上面构建的部署工作台镜像，同一个 firewall.py）只跑「跨机器」。
@@ -298,6 +394,7 @@ jobs:
       # （up --offline --isolated）。缓存（uv、Python 和 PyPI 包，几十 MB）存在 Actions 缓存里，按决定下载什么的文件算键；
       # 没有完全命中时先联网跑一遍、把缺的录下来，只有 dev、main 上的提交写回缓存。
       - name: Assistant eval mirror cache
+        if: ${{ matrix.part == 'eval' }}
         id: aeval-cache
         uses: actions/cache/restore@v6
         with:
@@ -305,7 +402,7 @@ jobs:
           key: aeval-mirror-v1-${{ hashFiles('evals/assistant/tasks/**', 'evals/assistant/container/mirror.py', 'sdk/python/pyproject.toml', 'sdk/python/src/sfly/cli/**', 'apps/server/src/agent-binaries/install.sh', 'apps/server/src/config/env-settings.ts') }}
           restore-keys: aeval-mirror-v1-
       - name: Assistant eval (record the mirror cache)
-        if: ${{ steps.aeval-cache.outputs.cache-hit != 'true' }}
+        if: ${{ matrix.part == 'eval' && (steps.aeval-cache.outputs.cache-hit != 'true') }}
         working-directory: evals/assistant
         run: |
           ./aeval.sh up --server-image sfly-server:smoke --assistant --assistant-image sfly-assistant:smoke
@@ -314,14 +411,20 @@ jobs:
           ./aeval.sh up --server-image sfly-server:smoke --assistant --assistant-image sfly-assistant:smoke --egress --firewall-image sfly-workbench:smoke
           ./aeval.sh ci --results "$RUNNER_TEMP/aeval-record" --task cross
           ./aeval.sh down
+      # 镜像站的文件由容器里的 root 写成，runner 读不了：存缓存时 tar 以 exit 2 失败，之前一次也没存进去，每次都重录（#961）。
+      # 存之前把属主改回 runner。
+      - name: Make the mirror cache readable
+        if: ${{ matrix.part == 'eval' && (steps.aeval-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')) }}
+        run: sudo chown -R "$(id -u):$(id -g)" ~/.local/share/sfly/evals/mirror-cache
       - uses: actions/cache/save@v6
-        if: ${{ steps.aeval-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
+        if: ${{ matrix.part == 'eval' && steps.aeval-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
         with:
           path: ~/.local/share/sfly/evals/mirror-cache
           key: ${{ steps.aeval-cache.outputs.cache-primary-key }}
       # `ci` 最后按值和格式扫一遍结果目录里的凭据：退出码 0 通过、4 有题没通过（结果目录照样上传，供排查）、
       # 5 扫到凭据（不上传）；别的退出码是评测自己没跑完，也不上传。
       - name: Assistant eval
+        if: ${{ matrix.part == 'eval' }}
         id: aeval
         working-directory: evals/assistant
         run: |
@@ -337,14 +440,14 @@ jobs:
           echo "code=$code" >>"$GITHUB_OUTPUT"
           exit "$code"
       - uses: actions/upload-artifact@v7
-        if: ${{ always() && (steps.aeval.outputs.code == '0' || steps.aeval.outputs.code == '4') }}
+        if: ${{ matrix.part == 'eval' && always() && (steps.aeval.outputs.code == '0' || steps.aeval.outputs.code == '4') }}
         with:
           name: assistant-eval
           path: ${{ runner.temp }}/aeval
           retention-days: 7
 
   # main 与 dev 的规则集要求名为 check 与 e2e 的检查通过（docs/agents/branching-and-release.md）：
-  # 上面四个 job 全部成功才算 check 通过，拆分或合并 job 时不用改规则集。
+  # needs 里的 job 全部成功才算 check 通过（matrix 的 job 算一个结果，任何一片没成功就不是 success），拆分或合并 job 时不用改规则集。
   check:
     if: ${{ always() }}
     needs: [rust, py, ts, ts-test, package]
@@ -392,6 +495,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+          --tmpfs /var/lib/postgresql
     env:
       DATABASE_URL: postgres://sfly:sfly@postgres:5432/sfly
       SFLY_VISUAL: "1"
@@ -407,6 +511,30 @@ jobs:
           cache: pnpm
       - name: Install
         run: pnpm install --frozen-lockfile
+      # 测试用的 PostgreSQL 的数据目录在内存里（服务的 --tmpfs，#961、#832）：每个用例收尾都 DROP DATABASE … WITH (FORCE)，
+      # 每次删库要做一次立即检查点，提交要等 WAL 落盘；runner 的磁盘偶尔停几秒，删库、登出这类提交就跟着卡住（e2e 一片约 284 次）。
+      # 数据在内存里，检查点和 fsync 不碰磁盘。这一步只是在日志里打出生效的设置和挂载，作为证据。
+      - name: Test database settings
+        working-directory: apps/server
+        run: |
+          node - <<'EOF'
+            const { Client } = require("pg");
+            const client = new Client({ connectionString: process.env.DATABASE_URL });
+            (async () => {
+            	await client.connect();
+            	const settings = await client.query(
+            		"select name, setting from pg_settings where name in ('data_directory', 'fsync', 'full_page_writes', 'synchronous_commit') order by name",
+            	);
+            	for (const row of settings.rows) console.log(row.name + " = " + row.setting);
+            	const mounts = (await client.query("select pg_read_file('/proc/self/mounts') as text")).rows[0].text;
+            	const line = mounts.split("\n").find((l) => l.split(" ")[1] === "/var/lib/postgresql");
+            	console.log("/var/lib/postgresql 挂载：" + (line ?? "（不是单独挂载的）"));
+            	await client.end();
+            })().catch((error) => {
+            	console.error(error.message);
+            	process.exit(1);
+            });
+          EOF
       - name: End-to-end tests
         run: pnpm test:e2e --shard=${{ matrix.shard }}/4
       - name: Repeat changed specs
@@ -439,3 +567,48 @@ jobs:
         run: |
           echo "e2e shards: $RESULT"
           [[ $RESULT == success ]]
+
+  # 时间预算（#961）：只提示，不挡合入，不在 check、e2e 的 needs 里，结果不影响这两个必过检查。
+  # 每个 job 的用时和整次的墙钟对照 .github/workflows/ci-budgets.json，超出的在运行摘要里标出来、打 warning；
+  # PR 新加的测试文件（vitest、pytest）跑了超过 30 秒的也标出来，要在 PR 正文写明原因（scripts/ci_budget.py）。
+  # e2e 的 spec 和 Rust 的测试不按文件看：一个 e2e spec 本来就是几十秒的页面流程，Rust 一个集成测试二进制起真实的进程。
+  budget:
+    name: CI 时间预算
+    if: ${{ always() }}
+    needs: [rust, py, ts, ts-test, package, e2e-shard, check, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: junit-*
+          path: ${{ runner.temp }}/junit
+      - name: Job times
+        continue-on-error: true # 只提示：读不了接口、报告时不让这个 job 变红
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: |
+          gh api "$RUN" >"$RUNNER_TEMP/run.json"
+          gh api "$RUN/jobs?per_page=100" >"$RUNNER_TEMP/jobs.json"
+          python3 scripts/ci_budget.py jobs --budgets .github/workflows/ci-budgets.json \
+            --jobs "$RUNNER_TEMP/jobs.json" --run "$RUNNER_TEMP/run.json" --self "CI 时间预算" >>"$GITHUB_STEP_SUMMARY"
+      - name: New slow test files
+        continue-on-error: true # 只提示：读不了接口、报告时不让这个 job 变红
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files?per_page=100" \
+            -q '.[] | select(.status == "added") | .filename' >"$RUNNER_TEMP/added.txt"
+          printf '%s' "$BODY" >"$RUNNER_TEMP/body.txt"
+          mkdir -p "$RUNNER_TEMP/junit"
+          python3 scripts/ci_budget.py files --junit "$RUNNER_TEMP/junit" --added "$RUNNER_TEMP/added.txt" \
+            --body "$RUNNER_TEMP/body.txt" >>"$GITHUB_STEP_SUMMARY"

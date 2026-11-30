@@ -1,5 +1,5 @@
 {
-	"说明": "骨架验收（#553）的主流程：提示里写 AEVAL-SCRIPT:accept-main。先「思考」，再读 skill、写代码、跑测试（输出一秒一行），复制场景、改一版、触发一次失败的运行、读日志、再触发一次成功的运行，最后逐字出一段总结。",
+	"说明": "骨架验收（#553）的主流程：提示里写 AEVAL-SCRIPT:accept-main。先「思考」，再读 skill、写代码、跑测试（输出一秒一行，直到用例放行），复制场景、改一版、触发一次失败的运行、读日志、再触发一次成功的运行，最后逐字出一段总结。",
 	"steps": [
 		{
 			"id": "init",
@@ -38,7 +38,7 @@
 			"id": "pytest",
 			"tool": "bash",
 			"args": {
-				"command": "cd probe-pkg && for i in $(seq 1 40); do echo \"准备测试 $i/40\"; sleep 1; done; uv run pytest -q tests/test_probe_health.py",
+				"command": "cd probe-pkg && i=0; until [ -e /tmp/accept-release-main ]; do i=$((i+1)); echo \"准备测试 $i\"; sleep 1; done; rm -f /tmp/accept-release-main; uv run pytest -q tests/test_probe_health.py",
 				"timeout": 600
 			}
 		},
