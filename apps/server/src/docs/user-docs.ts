@@ -19,14 +19,14 @@ import { placeholders } from "../placeholders.js";
  */
 
 /** 占位符 → 说明。新增占位符时在这里登记，并在 {@link DocValues} 里给出取值。 */
-export const PLACEHOLDERS = {
+const PLACEHOLDERS = {
 	SFLY_URL: "控制面的 HTTP 地址（对 Agent 和开发机可见，即 SFLY_PUBLIC_URL），不带末尾的 /",
 	SFLY_VERSION: "控制面版本号（Agent、SDK 与控制面同版本，ADR 0010）",
 } as const;
 
 export type DocValues = Record<keyof typeof PLACEHOLDERS, string>;
 
-export interface UserDoc {
+interface UserDoc {
 	slug: string;
 	title: string;
 	description: string;
@@ -38,7 +38,7 @@ export interface UserDoc {
  * 随文档提供的 skill：名称、SKILL.md 的位置（相对文档目录）、作为 reference.md 的页面，
  * 以及 /llms.txt 里的小节标题和两个文件的说明。
  */
-export const SKILLS = [
+const SKILLS = [
 	{
 		name: "sfly-node-dev",
 		file: "skills/sfly-node-dev/SKILL.md",
@@ -57,7 +57,7 @@ export const SKILLS = [
 	},
 ] as const;
 
-export type SkillName = (typeof SKILLS)[number]["name"];
+type SkillName = (typeof SKILLS)[number]["name"];
 
 export interface UserDocs {
 	pages: UserDoc[];
@@ -119,7 +119,7 @@ export async function loadUserDocs(dir: string | undefined): Promise<UserDocs> {
 }
 
 /** skill 文件的原文地址（对开发机可见）。 */
-export const skillFileUrl = (publicHttpUrl: string, skill: SkillName, file: string) =>
+const skillFileUrl = (publicHttpUrl: string, skill: SkillName, file: string) =>
 	`${publicHttpUrl}/docs/skills/${skill}/${file}`;
 
 /** 把原文里的占位符替换成取值。 */
@@ -127,7 +127,7 @@ export const renderDoc = (source: string, values: DocValues) =>
 	DOC_PLACEHOLDERS.render(source, values);
 
 /** 原文地址（对开发机可见）。 */
-export const docUrl = (publicHttpUrl: string, slug: string) =>
+const docUrl = (publicHttpUrl: string, slug: string) =>
 	`${publicHttpUrl}/docs/${encodeURIComponent(slug)}.md`;
 
 /** llms.txt（https://llmstxt.org）：标题、简介和每页原文的完整地址。 */

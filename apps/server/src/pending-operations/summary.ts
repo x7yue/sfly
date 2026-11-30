@@ -27,7 +27,7 @@ import { prepareEdits } from "../orchestrations/scenario-edits.js";
 import { newWarnings } from "../orchestrations/version-check.js";
 
 /** 摘要最多几行：改动很多时后面合成一行「还有 N 处」。 */
-export const SUMMARY_MAX_LINES = 20;
+const SUMMARY_MAX_LINES = 20;
 
 type Line = SummarySegment[];
 
@@ -319,7 +319,7 @@ async function presetOf(db: Db, scenario: string, preset: string) {
 }
 
 /** 差异写成几行：只写哪里变了（节点、字段的路径、连线），每个字段是加上、去掉还是改；不写前后的值。 */
-export function diffLines(diff: DocumentDiffView): Line[] {
+function diffLines(diff: DocumentDiffView): Line[] {
 	const out: Line[] = [];
 	if (diff.settings.length > 0) out.push([text("场景的设置："), ...changes(diff.settings)]);
 	for (const node of diff.nodes.added) out.push([text("新增节点 "), ...nodeName(node)]);

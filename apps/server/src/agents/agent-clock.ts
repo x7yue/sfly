@@ -33,12 +33,12 @@ export function agentClockReading(message: {
 }
 
 /** 时钟偏差（毫秒）= Agent 时间 − 收到消息时的控制面时间；正数表示 Agent 比控制面快。 */
-export function clockOffsetMs(agentTimeMs: number, receivedAt: Date): number {
+function clockOffsetMs(agentTimeMs: number, receivedAt: Date): number {
 	return agentTimeMs - receivedAt.getTime();
 }
 
 /** 时钟偏差是否达到阈值（快和慢都算）。 */
-export function clockOffsetExceedsThreshold(offsetMs: number): boolean {
+function clockOffsetExceedsThreshold(offsetMs: number): boolean {
 	return Math.abs(offsetMs) >= CLOCK_OFFSET_THRESHOLD_MS;
 }
 

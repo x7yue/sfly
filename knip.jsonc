@@ -35,7 +35,11 @@
 		},
 		"apps/server": {
 			// 性能测试的各项：perf/main.ts 按目录读 perf/items/ 下的文件、动态 import。
-			"entry": ["perf/items/*.ts"]
+			"entry": ["perf/items/*.ts"],
+			"ignoreIssues": {
+				// MAX_OUTPUT_BYTES：sdk/python/tests/test_cross_language_constants.py 按源码正则 `^export const MAX_OUTPUT_BYTES = …;` 读它，和执行器、Agent 的上限比对。
+				"src/engine/output-limit.ts": ["exports"]
+			}
 		},
 		"apps/assistant": {
 			"entry": [

@@ -200,6 +200,19 @@ def _without_field_qualifiers(hint: Any) -> Any:
         return hint
 
 
+#: 不能用的输入名、输出名（与 packages/schema 的 RESERVED_IO_NAME 一致，#917）：
+#: JavaScript 里对象原型的名字，控制面和控制台按名字取值、赋值都会出错，
+#: 控制面发布时也拒绝。
+RESERVED_IO_NAME = "__proto__"
+
+
+def _reserved_name(what: str) -> str:
+    return (
+        f"{what}名 {RESERVED_IO_NAME} 不能用：它是 JavaScript 里对象原型的名字，"
+        "控制面按名字取值、赋值都会出错。换一个名字"
+    )
+
+
 def _properties(fields: Mapping[str, Any], where: str = "字段") -> dict[str, JsonSchema]:
     """输出（TypedDict 或 `@node(outputs={...})`）各字段的 schema。
 
@@ -207,6 +220,8 @@ def _properties(fields: Mapping[str, Any], where: str = "字段") -> dict[str, J
     """
     properties: dict[str, JsonSchema] = {}
     for key, hint in fields.items():
+        if key == RESERVED_IO_NAME:
+            raise ScanError(f"{where} {key}：{_reserved_name('输出')}")
         try:
             hint, doc = split_doc(_without_field_qualifiers(hint))
             prop = type_schema(hint)
@@ -249,6 +264,8 @@ def input_schema(fn: Any, label: str) -> JsonSchema:
     required: list[str] = []
     for param in params:
         where = f"{label} 的参数 {param.name}"
+        if param.name == RESERVED_IO_NAME:
+            raise ScanError(f"{where}：{_reserved_name('输入')}")
         if param.kind not in (param.POSITIONAL_OR_KEYWORD, param.KEYWORD_ONLY):
             raise ScanError(
                 f"{where}：节点参数必须能按名称传入（不支持 *args、**kwargs、仅位置参数）"
@@ -281,6 +298,8 @@ def output_schema(fn: Any, decl: NodeDeclaration, label: str) -> JsonSchema:
             return {"type": "object", "properties": _properties(decl.outputs, where)}
         if isinstance(decl.outputs, str):
             raise ScanError(f"{where}：outputs 应为键名列表或 键名 → 类型 的字典")
+        if RESERVED_IO_NAME in decl.outputs:
+            raise ScanError(f"{where} {RESERVED_IO_NAME}：{_reserved_name('输出')}")
         return {"type": "object", "properties": {key: {} for key in decl.outputs}}
     returns = typing.get_type_hints(fn).get("return")
     if _is_typeddict(returns):

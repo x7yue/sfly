@@ -1,6 +1,7 @@
 import type { LastRunNodeStatus, OrchestrationStructure } from "@sfly/schema";
 import type { StatusKind } from "#/components/status";
 import { NODE_STATUS } from "#/lib/node-status";
+import { own } from "#/lib/own";
 
 /**
  * 场景卡片的缩略图布局（原型 thumbSVG）：按文档结构而不是画布坐标绘制——主链按连线顺序蛇形排列，
@@ -77,7 +78,9 @@ export function layoutThumbnail(
 			if (!next.has(e.from)) next.set(e.from, e.to);
 		} else dispatchOf.set(e.to, e.from);
 	}
-	const state = (id: string): StatusKind => NODE_STATUS[nodeStates?.[id] ?? "pending"].kind;
+	// 节点 ID 可以是 `__proto__`、`constructor`、`toString`（#917）：只认自有的键，不读到原型上的东西。
+	const state = (id: string): StatusKind =>
+		NODE_STATUS[(nodeStates && own(nodeStates, id)) ?? "pending"].kind;
 
 	const entry = structure.nodes.find((n) => n.kind === "entry");
 	const main = entry ? chainFrom(entry.id, next) : [];

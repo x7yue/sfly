@@ -19,7 +19,7 @@ import { devNodeTypes } from "./dev-node-types.js";
  * 开发版本取节点派发到的 Agent 上报的元信息（{@link devNodeTypes}，只看本项目的 Agent）；
  * 不知道它的节点类型时没有这一项，相关检查跳过。
  */
-export async function packageCatalogFor(
+async function packageCatalogFor(
 	db: Db | Tx,
 	project: ProjectId,
 	doc: StoredOrchestrationDocument,
@@ -38,7 +38,7 @@ export async function packageCatalogFor(
 }
 
 /** 这个项目里注册过的全部 Agent（不论是否在线）：别的项目的 Agent 和没有注册过一样。 */
-export async function registeredAgents(db: Db | Tx, project: ProjectId): Promise<Set<string>> {
+async function registeredAgents(db: Db | Tx, project: ProjectId): Promise<Set<string>> {
 	return new Set((await agentsInProject(db, project)).map((r) => r.name));
 }
 
