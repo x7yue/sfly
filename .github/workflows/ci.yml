@@ -22,6 +22,11 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # 从外部下载依赖时，502 这类服务端错误、DNS 解析失败多试几次（#961、#832）：外部服务的中断常常持续几十秒。
+  # 两个默认都是 3 次，前后只等 10 秒左右；改成 8 次，cargo 按 1、3.5、6.5、9.5 秒、之后每次 10 秒等，合起来约 60 秒；
+  # uv 指数退避加随机抖动，本地试了三次，合起来 59 到 62 秒。成功时不等。pnpm 默认就重试两次、分别等 10 秒和 60 秒，不用改。
+  CARGO_NET_RETRY: 8
+  UV_HTTP_RETRIES: 8
 
 # 每一步都只调用仓库根目录的统一命令（与本地完全一致，见 package.json scripts）；全部步骤合起来就是 `pnpm check`。
 # 按语言拆成并行的 job：总时长由最长的一个决定，而不是各项相加。
@@ -45,15 +50,13 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false # 这个 job 不装依赖：不要按 package.json 的 packageManager 自动缓存
       - name: Rust toolchain
-        run: rustup toolchain install # 版本和组件取自 rust-toolchain.toml
+        run: bash .github/retry.sh rustup toolchain install # 版本和组件取自 rust-toolchain.toml；下载失败时等 20 秒再试
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: sfly-test
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
       - uses: ./.github/actions/setup-protoc # agent/build.rs 需要 protoc
-      - uses: astral-sh/setup-uv@v7 # Agent 的测试用 uv 建节点包环境；Python 版本取自 .python-version
-        with:
-          version-file: .tool-versions # uv 的版本只写在这里
+      - uses: ./.github/actions/setup-uv # Agent 的测试用 uv 建节点包环境；Python 版本取自 .python-version
 
       - name: Lint
         run: pnpm lint:rust
@@ -71,9 +74,7 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false # 这个 job 不装依赖：不要按 package.json 的 packageManager 自动缓存
-      - uses: astral-sh/setup-uv@v7
-        with:
-          version-file: .tool-versions # uv 的版本只写在这里
+      - uses: ./.github/actions/setup-uv # uv 的版本取自 .tool-versions；下载失败时等一会儿再试
 
       - name: Install
         run: uv sync --locked --all-packages
@@ -129,11 +130,9 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - name: Rust toolchain
-        run: rustup toolchain install # 版本和组件取自 rust-toolchain.toml；pnpm bootstrap 里的 cargo fetch 要它
+        run: bash .github/retry.sh rustup toolchain install # 版本和组件取自 rust-toolchain.toml；pnpm bootstrap 里的 cargo fetch 要它
       - uses: ./.github/actions/setup-protoc
-      - uses: astral-sh/setup-uv@v7
-        with:
-          version-file: .tool-versions # uv 的版本只写在这里
+      - uses: ./.github/actions/setup-uv # uv 的版本取自 .tool-versions；下载失败时等一会儿再试
 
       - name: Install
         run: pnpm bootstrap
@@ -196,16 +195,14 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - name: Rust toolchain
-        run: rustup toolchain install # 版本和组件取自 rust-toolchain.toml
+        run: bash .github/retry.sh rustup toolchain install # 版本和组件取自 rust-toolchain.toml；下载失败时等 20 秒再试
       - uses: Swatinem/rust-cache@v2
         if: ${{ matrix.part != 'packages' }}
         with:
           shared-key: sfly-server
           save-if: ${{ matrix.part == 'server 1/3' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
       - uses: ./.github/actions/setup-protoc
-      - uses: astral-sh/setup-uv@v7
-        with:
-          version-file: .tool-versions # uv 的版本只写在这里
+      - uses: ./.github/actions/setup-uv # uv 的版本取自 .tool-versions；下载失败时等一会儿再试
 
       - name: Install
         run: pnpm bootstrap
@@ -305,8 +302,8 @@ jobs:
       # 版本取自 rust-toolchain.toml。打包后的控制面带两个架构的 musl Agent（ADR 0011）；aarch64 用 rust-lld 交叉编译。
       - name: Rust toolchain
         run: |
-          rustup toolchain install
-          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+          bash .github/retry.sh rustup toolchain install
+          bash .github/retry.sh rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
       # Release 的 agent job 用同一个 shared-key 读这份缓存。
       - uses: Swatinem/rust-cache@v2
         with:
@@ -314,9 +311,7 @@ jobs:
           # 三片编的一样，只让 smoke 那一片写，不互相覆盖。
           save-if: ${{ matrix.part == 'smoke' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
       - uses: ./.github/actions/setup-protoc
-      - uses: astral-sh/setup-uv@v7
-        with:
-          version-file: .tool-versions # uv 的版本只写在这里
+      - uses: ./.github/actions/setup-uv # uv 的版本取自 .tool-versions；下载失败时等一会儿再试
 
       - name: Install
         run: pnpm bootstrap
@@ -353,13 +348,13 @@ jobs:
       # 跨版本自更新（ADR 0014）：上一个 Release 的 Agent 从 Release 附件下载，不用 Actions Artifacts（ADR 0010）。
       - name: Previous release agent
         if: ${{ matrix.part == 'smoke' }}
-        run: pnpm fetch:previous-agent
+        run: bash .github/retry.sh pnpm fetch:previous-agent # 从 GitHub Release 下载：失败时等 20 秒再试
         env:
           GH_TOKEN: ${{ github.token }}
       # 过渡窗口的跨版本测试（#494）：固定用 v0.5.0 的 Agent（最后一个下载不带凭据的版本），同样从 Release 附件下载。
       - name: Legacy agent (v0.5.0)
         if: ${{ matrix.part == 'smoke' }}
-        run: pnpm fetch:legacy-agent
+        run: bash .github/retry.sh pnpm fetch:legacy-agent # 从 GitHub Release 下载：失败时等 20 秒再试
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Bundle smoke test

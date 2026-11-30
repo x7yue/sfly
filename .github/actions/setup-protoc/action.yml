@@ -19,7 +19,9 @@ runs:
         fi
         zip="$RUNNER_TEMP/protoc.zip"
         dir="$RUNNER_TEMP/protoc"
-        curl -fsSL --retry 3 -o "$zip" \
+        # 下载失败（502 这类服务端错误、DNS 解析失败）时每 10 秒再试，最多再试 6 次：合起来能扛住约 1 分钟的中断（#961、#832）。
+        # 原来的 --retry 3 按 1、2、4 秒退避，总共只等 7 秒；--retry-all-errors 让 -f 报的 HTTP 错误和解析失败都重试。成功时不等。
+        curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o "$zip" \
           "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-linux-x86_64.zip"
         echo "${PROTOC_SHA256}  ${zip}" | sha256sum --check --quiet
         unzip -q -o "$zip" -d "$dir"
