@@ -72,7 +72,7 @@ pub fn system_time_ms(time: SystemTime) -> i64 {
 ///
 /// Linux 上是开机以来经过的时间，包含休眠（`CLOCK_BOOTTIME`）；其他 Unix 用 `CLOCK_MONOTONIC`。
 /// 同一次开机内 Agent 进程重启前后读数连续；机器重启后重新开始。
-/// 读数总是大于 0：协议里 0 表示没有上报（旧版本 Agent）。
+/// 读数总是大于 0：协议里 0 表示没有上报，控制面拒绝 Hello 里没带读数的连接（#436）。
 #[cfg(unix)]
 pub fn monotonic_ms() -> i64 {
     use nix::time::{ClockId, clock_gettime};

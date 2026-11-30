@@ -10,7 +10,15 @@ from typing import Any
 
 import pytest
 
-from sfly.cli.error_headline import error_headline, error_location, split_error, with_location
+from sfly.cli.error_headline import error_headline, error_location, split_error
+from sfly.cli.error_headline import error_text as _error_text
+from sfly.cli.safe_text import seal
+
+
+def error_text(lines: list[str], location: str | None, *, indent: str) -> str:
+    """写出之后的样子（不可信内容的记号换成标记，#425）。"""
+    return seal(_error_text(lines, location, indent=indent))
+
 
 CASES: list[dict[str, Any]] = json.loads(
     (Path(__file__).resolve().parents[3] / "testdata" / "error-headline-cases.json").read_text(
@@ -58,31 +66,36 @@ def test_an_empty_message_has_no_headline_and_nothing_left() -> None:
 
 
 def test_the_place_goes_after_the_reason_lines_and_before_the_traceback() -> None:
+    """失败原因、堆栈各自在不可信内容的标记以内（#425），「出错位置：」在两段之间、标记以外；
+    失败原因和堆栈之间的空行留着。"""
     lines = (
         "ValueError: 坏了\n\nTraceback (most recent call last):\n  File x\nValueError: 坏了".split(
             "\n"
         )
     )
 
-    assert with_location(lines, "demo.work 第 12 行") == [
-        "ValueError: 坏了",
-        "出错位置：demo.work 第 12 行",
+    assert error_text(lines, "demo.work 第 12 行", indent="  ").split("\n") == [
+        "⟦ValueError: 坏了⟧",
+        "  出错位置：⟦demo.work 第 12 行⟧",
         "",
-        "Traceback (most recent call last):",
-        "  File x",
-        "ValueError: 坏了",
+        "  ⟦Traceback (most recent call last):",
+        "    File x",
+        "  ValueError: 坏了⟧",
     ]
 
 
 def test_a_message_without_a_traceback_gets_the_place_at_the_end() -> None:
-    assert with_location(["boom"], "demo.work 第 3 行") == ["boom", "出错位置：demo.work 第 3 行"]
-    assert with_location([], "demo.work 第 3 行") == ["出错位置：demo.work 第 3 行"]
+    assert (
+        error_text(["boom"], "demo.work 第 3 行", indent="")
+        == "⟦boom⟧\n出错位置：⟦demo.work 第 3 行⟧"
+    )
+    assert error_text([], "demo.work 第 3 行", indent="") == "出错位置：⟦demo.work 第 3 行⟧"
 
 
-def test_without_a_place_the_lines_are_unchanged() -> None:
+def test_without_a_place_the_whole_message_is_one_block() -> None:
     lines = ["boom", "", "Traceback (most recent call last):"]
 
-    assert with_location(lines, None) is lines
+    assert error_text(lines, None, indent="  ") == "⟦boom\n\n  Traceback (most recent call last):⟧"
 
 
 @pytest.mark.parametrize(

@@ -118,7 +118,7 @@ export function createPreflight(deps: {
 	/** 现在的控制面时间：说明里写正在执行的运行已经跑了多久。 */
 	now: () => Date;
 	/** 运行的链接（控制台里的运行页）。 */
-	runLink: (runId: string) => string;
+	runLink: (project: string, runId: string) => string;
 }): Preflight {
 	return async (db, project, doc, session, secretsOnWorkbench) => {
 		// 注释框的警告只提示，不阻断触发（docs/SEMANTICS.md §1.6）。
@@ -222,7 +222,7 @@ async function versionsInUseProblems(
 	project: ProjectId,
 	doc: StoredOrchestrationDocument,
 	wanted: ReadonlyMap<string, string>,
-	deps: { now: () => Date; runLink: (runId: string) => string },
+	deps: { now: () => Date; runLink: (project: string, runId: string) => string },
 ): Promise<PreflightProblem[]> {
 	const first = new Map<string, { node: PackageNode; agent: string }>();
 	for (const node of doc.nodes) {

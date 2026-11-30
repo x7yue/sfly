@@ -71,6 +71,7 @@ import { ProjectWorkbench } from "./projects/project-workbench.js";
 import { type Mirrors, publicMirrors } from "./public-config.js";
 import { Retention } from "./retention/retention.js";
 import { createParamsCheck, createPreflight } from "./runs/preflight.js";
+import { runPagePath } from "./runs/run-page.js";
 import { createTriggerAdmission } from "./runs/trigger-admission.js";
 import { loadSdkWheels, sdkWheelUrl } from "./sdk/sdk-wheels.js";
 import { HistoryRuns } from "./secrets/history-runs.js";
@@ -185,6 +186,11 @@ export interface ControlPlaneOptions {
 	docsDir?: string;
 	/** 控制面版本号，默认取 package.json；测试里固定，让文档等输出与发版无关。 */
 	version?: string;
+	/**
+	 * 最低支持的 Agent 版本（#436），默认 `MIN_AGENT_VERSION`（上一个 Release）。只给固定了版本号的测试用（截图里 Agent 的版本
+	 * 不随发版变），部署没有对应的环境变量。
+	 */
+	minAgentVersion?: string;
 	/** 前端构建产物目录（apps/web 的 vite build 输出）；不设置时只提供 API，不提供页面。 */
 	webDir?: string;
 	/**
@@ -414,7 +420,13 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	}
 	const agentBinaries = new AgentBinaries(options.agentBinaries ?? {}, version);
 	const mutex = new Mutex();
-	const hub = new AgentHub({ db: database.db, clock, mutex, version });
+	const hub = new AgentHub({
+		db: database.db,
+		clock,
+		mutex,
+		version,
+		...(options.minAgentVersion === undefined ? {} : { minAgentVersion: options.minAgentVersion }),
+	});
 	// 项目的工作台（`projects.workbench_agent`，#549）：登记在引擎的锁里和连接的登记互斥；任何项目登记了工作台，Hello 就只认 Agent 凭据。
 	const workbench = new ProjectWorkbench({ db: database.db, mutex });
 	await hub.markAllOffline();
@@ -449,9 +461,9 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	}
 	let publicGrpcUrl = "";
 	const packages = createPackageRepository({ db: database.db, clock, dataDir: options.dataDir });
-	// 控制台里运行页的链接：配置了对外地址时是完整的地址，否则是路径（#449 的说明里用）。
-	const runLink = (runId: string) =>
-		`${options.publicHttpUrl?.replace(/\/+$/, "") ?? ""}/runs/${runId}`;
+	// 控制台里运行页的链接（带运行所在的项目，#499）：配置了对外地址时是完整的地址，否则是路径（#449 的说明里用）。
+	const runLink = (project: string, runId: string) =>
+		`${options.publicHttpUrl?.replace(/\/+$/, "") ?? ""}${runPagePath(project, runId)}`;
 	const preflight = createPreflight({ version, now: () => clock.now(), runLink });
 	const logs = new TaskLogs({
 		db: database.db,
@@ -531,7 +543,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		}),
 		notifications: new EngineNotifications({
 			delivery: feishuDelivery,
-			runUrl: (runId) => (configuredUrl ? `${configuredUrl}/runs/${runId}` : undefined),
+			runUrl: (project, runId) =>
+				configuredUrl ? `${configuredUrl}${runPagePath(project, runId)}` : undefined,
 			onError: (error, runId) => {
 				logError(`run notification: not sent for run ${runId}:`, error);
 			},
@@ -783,6 +796,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	const sessionError = (error: unknown) => logError("agent session error:", error);
 	// 握手之前超限的日志的限频（同一个来源地址 10 秒一行，最多记 1000 个来源）。
 	const tooLargeLog = new SourceLogLimit(10_000, 1000);
+	const belowMinimumLog = new SourceLogLimit(10 * 60_000, 1000);
 	let gateway: Awaited<ReturnType<typeof startAgentGateway>>;
 	try {
 		gateway = await startAgentGateway({
@@ -805,6 +819,13 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 				);
 			},
 			hub,
+			controlPlaneUrl: () => publicHttpUrl,
+			// 版本太旧的 Agent 退避重连，每次都会被拒：同一台 10 分钟写一行。
+			onBelowMinimum: ({ project, agent, message }) => {
+				const admitted = belowMinimumLog.admit(`${project}/${agent}`, clock.now().getTime());
+				if (admitted === undefined) return;
+				if (logger) printWarning(`sfly: 项目 ${project} 的${message}`);
+			},
 			// 日志、进度、指标、ctx.notify 的通知、动作摘要和安装状态不改变运行状态，不经过引擎（src/logs/task-logs.ts、
 			// src/metrics/task-metrics.ts、src/feishu/task-notifications.ts、src/actions/task-actions.ts、src/agents/agent-hub.ts）。
 			handler: {

@@ -81,8 +81,11 @@ test("会话勾选了场景：画布顶部写明哪些会话可以改它（最�
 	await expect(banner(page)).toHaveText(
 		"会话「把巡检的告警阈值调低」、「给巡检加一个超时参数」可以改这个场景，它保存的新版本会出现在版本历史里",
 	);
-	await banner(page).getByRole("link", { name: "给巡检加一个超时参数" }).click();
-	await expect(page).toHaveURL(new RegExp(`/sessions/${older}$`));
+	// 链接带场景所在的项目（#499）。
+	const link = banner(page).getByRole("link", { name: "给巡检加一个超时参数" });
+	await expect(link).toHaveAttribute("href", `/p/default/sessions/${older}`);
+	await link.click();
+	await expect(page).toHaveURL(new RegExp(`/p/default/sessions/${older}$`));
 
 	// 结束较新的那个：再打开场景，只剩另一个；两个都结束了，整行不显示。
 	await end(controlPlane, newer);

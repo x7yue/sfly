@@ -177,6 +177,23 @@ export function registerCredentialIssuer(
 	};
 }
 
+/**
+ * 每个控制面（按 gRPC 地址）的时钟：`startTestControlPlane` 登记。`FakeAgent.connect` 没传 `clock` 时用它，
+ * 所以假 Agent 和真实的 Agent 一样每次 Hello 都带时钟读数（最低支持的 Agent 版本起都带，#436），时钟与控制面一致。
+ */
+const controlPlaneClocks = new Map<string, { now(): Date }>();
+
+/** 登记一个控制面的时钟；返回撤销登记的函数。 */
+export function registerControlPlaneClock(grpcUrl: string, clock: { now(): Date }): () => void {
+	controlPlaneClocks.set(grpcUrl, clock);
+	return () => {
+		if (controlPlaneClocks.get(grpcUrl) === clock) controlPlaneClocks.delete(grpcUrl);
+	};
+}
+
+/** 系统时钟：没有登记时钟的控制面（例如打包的控制面子进程）的假 Agent 用它。 */
+const SYSTEM_CLOCK = { now: () => new Date() };
+
 /** 这个控制面给这个名字签发的 Agent 凭据（没有登记签发办法的控制面，例如打包的控制面子进程，返回 undefined）。 */
 export function credentialFor(grpcUrl: string, name: string): Promise<string> | undefined {
 	const issue = credentialIssuers.get(grpcUrl);
@@ -237,16 +254,16 @@ export class FakeAgent {
 	 * 连接网关，发送 Hello，等待 Welcome，再准备好环境（{@link ready}）后返回。
 	 * `preparing: true` 时收到 Welcome 就返回，停在准备环境：控制面不给它派发，直到调用 {@link ready}。
 	 *
-	 * `clock` 传控制面的时钟（测试里的手动时钟）时，这是一台时钟与控制面一致的新版本 Agent：Hello 带上 Agent 时间
-	 * 和单调时钟读数，之后 {@link FakeAgent.metrics} 的点自动带上与它的 Unix 秒对应的单调时钟读数，
-	 * 所以点的控制面时间就是给出的 Unix 秒（{@link FakeAgent.monotonicAt}）。不传时相当于旧版本 Agent。
+	 * Hello 带上 Agent 时间和单调时钟读数，时钟与 `clock` 一致：不传时是这个控制面登记的时钟（{@link registerControlPlaneClock}），
+	 * 没有登记的用系统时钟。之后 {@link FakeAgent.metrics} 的点自动带上与它的 Unix 秒对应的单调时钟读数，
+	 * 所以点的控制面时间就是给出的 Unix 秒（{@link FakeAgent.monotonicAt}）。
 	 */
 	static async connect(
 		grpcUrl: string,
 		hello: HelloInit,
 		options: { timeoutMs?: number; clock?: { now(): Date }; preparing?: boolean } = {},
 	): Promise<FakeAgent> {
-		const now = options.clock?.now().getTime();
+		const now = (options.clock ?? controlPlaneClocks.get(grpcUrl) ?? SYSTEM_CLOCK).now().getTime();
 		// 没写 token 时用 Agent 凭据连接（和真实的部署一样，#492）：向这个控制面按名字签发一个并缓存。
 		// 要测「没有凭据」的旧方式，Hello 里写 `token: ""`。
 		const issued =
@@ -260,7 +277,7 @@ export class FakeAgent {
 					case: "hello",
 					value: {
 						agentVersion: DEFAULT_AGENT_VERSION,
-						...(now === undefined ? {} : agentClock(now, SYNCED_MONOTONIC_MS)),
+						...agentClock(now, SYNCED_MONOTONIC_MS),
 						...hello,
 						// Hello 里写了 `token: undefined` 的也算没写：签发的凭据放在最后，不被它盖掉。
 						...(issued === undefined ? {} : { token: issued }),
@@ -270,9 +287,7 @@ export class FakeAgent {
 		);
 		agent.#token = issued ?? hello.token ?? "";
 		// hello 里自己写了单调时钟读数时按它对应（Agent 时间可以另写，与控制面不一致）。
-		if (now !== undefined) {
-			agent.#monotonicShiftMs = Number(hello.monotonicMs ?? SYNCED_MONOTONIC_MS) - now;
-		}
+		agent.#monotonicShiftMs = Number(hello.monotonicMs ?? SYNCED_MONOTONIC_MS) - now;
 		// 控制面让它继续的任务仍在它手上，之后的心跳照常上报。
 		const continued = agent.dispositions;
 		for (const t of hello.runningTasks ?? []) {

@@ -1,7 +1,9 @@
 // sfly scenario versions / agent list / package list、show / run list、show：
 // 真实的 sfly 进程查询测试控制面；运行的状态、失败和重试由假 Agent 产生。
+
 import { strToU8 } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { MIN_AGENT_VERSION } from "../src/agents/min-agent-version.js";
 import { ApiClient } from "./support/api-client.js";
 import { echo, orchestration, spawn } from "./support/chains.js";
 import { actAs } from "./support/credentials.js";
@@ -165,7 +167,7 @@ describe("sfly 只读命令 → 控制面", () => {
 				},
 			],
 		});
-		await connect({ name: "agent-b", agentVersion: "0.0.1" });
+		await connect({ name: "agent-b", agentVersion: MIN_AGENT_VERSION });
 		const c = await connect({ name: "agent-c" });
 		await c.disconnect();
 
@@ -307,7 +309,15 @@ describe("sfly 只读命令 → 控制面", () => {
 			]);
 			expect(rows.slice(1)).toEqual([
 				["agent-a", "在线", cp.version, "是", "2/4", "10.0.0.5:9100", "demo-dev"],
-				["agent-b", "在线", "0.0.1", `否（控制面 ${cp.version}）`, "0/4", "127.0.0.1", "-"],
+				[
+					"agent-b",
+					"在线",
+					MIN_AGENT_VERSION,
+					`否（控制面 ${cp.version}）`,
+					"0/4",
+					"127.0.0.1",
+					"-",
+				],
 				["agent-c", "离线", cp.version, "是", "0/4", "127.0.0.1", "-"],
 			]);
 		});
@@ -331,7 +341,7 @@ describe("sfly 只读命令 → 控制面", () => {
 			});
 			expect(agentRows[1]).toMatchObject({
 				name: "agent-b",
-				agent_version: "0.0.1",
+				agent_version: MIN_AGENT_VERSION,
 				version_matches: false,
 				running_tasks: 0,
 			});
@@ -648,15 +658,15 @@ describe("sfly 只读命令 → 控制面", () => {
 				"失败或重试过的节点：",
 				"  main:z  失败，共 2 次尝试",
 				`    #1 失败  agent-a  ${iso(T0 + 1_000_000)}  3.0s`,
-				"      node_error：boom 1",
+				"      node_error：⟦boom 1⟧",
 				`    #2 失败  agent-a  ${iso(T0 + 1_003_000)}  4.0s`,
-				"      node_error：boom 2",
+				"      node_error：⟦boom 2⟧",
 				// 出错位置紧跟在失败原因后面、堆栈之前，不用翻堆栈。
-				"      出错位置：demo.z 第 3 行",
+				"      出错位置：⟦demo.z 第 3 行⟧",
 				"",
-				"      Traceback (most recent call last):",
+				"      ⟦Traceback (most recent call last):",
 				'        File "z.py", line 3, in z',
-				"      ValueError: bad",
+				"      ValueError: bad⟧",
 			]);
 		});
 

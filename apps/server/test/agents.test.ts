@@ -1,5 +1,6 @@
 import { type AgentView, agentsApi } from "@sfly/schema";
 import { afterEach, describe, expect, it } from "vitest";
+import { NO_ENDPOINT_REPORTED } from "../src/agents/agent-endpoint.js";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
@@ -7,8 +8,8 @@ import type { ManualClock } from "./support/manual-clock.js";
 import { publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
-/** 旧版本 Agent 不监听端口时，能力不能被其它 Agent 调用的原因。 */
-const OLD_AGENT_REASON = "Agent 版本过旧，不监听供其它 Agent 连接的端口";
+/** 没有上报端口（假 Agent 默认不带 peer）时，能力不能被其它 Agent 调用的原因。 */
+const OLD_AGENT_REASON = NO_ENDPOINT_REPORTED;
 
 /** Agent 列表；响应按契约解析（不符合契约时测试失败）。 */
 async function listAgents(cp: TestControlPlane): Promise<AgentView[]> {
@@ -52,7 +53,12 @@ describe("Agent 注册", () => {
 				last_seen_at: "2026-01-01T00:00:00.000Z",
 				// 假 Agent 连上后立即发出第一次心跳：已准备好环境。
 				preparing_since: null,
-				clock_offset: null,
+				// Hello 都带时钟读数（#436）：假 Agent 的时钟与控制面一致，偏差 0。
+				clock_offset: {
+					offset_ms: 0,
+					measured_at: cp.clock.now().toISOString(),
+					exceeds_threshold: false,
+				},
 				installed_packages: [],
 				install: null,
 				dev_packages: [],

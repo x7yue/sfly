@@ -68,6 +68,8 @@ export interface E2eFixtures {
 	controlPlaneOptions: {
 		publicHttpUrl?: string;
 		version?: string;
+		/** 最低支持的 Agent 版本（#436）：固定了版本号的视觉回归里跟着固定（截图里 Agent 的版本不随发版变）。 */
+		minAgentVersion?: string;
 		docsDir?: string;
 		metricLimitBytes?: number;
 		logScanBytes?: number;

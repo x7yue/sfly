@@ -9,7 +9,8 @@
 #   previous-agent.sh --release X.Y.Z     下载指定的 Release（不和当前版本比较），放到 out/legacy-agent/：
 #                                         过渡窗口的跨版本测试（bundle-legacy-agent-drain.test.ts，#494）
 #                                         固定用最后一个下载不带凭据的版本，和「上一个 Release」是谁无关
-#   previous-agent.sh --simulate [版本]   用 out/server 里当前打包的 Agent 扮演上一版本（默认 0.0.0）：
+#   previous-agent.sh --simulate [版本]   用 out/server 里当前打包的 Agent 扮演上一版本（默认控制面最低支持的 Agent 版本，
+#                                         apps/server/src/agents/min-agent-version.ts；更旧的版本握手时被拒绝，#436）：
 #                                         末尾追加几个字节（sha256 与当前版本不同，ELF 不在意），
 #                                         测试启动它时用隐藏的版本覆盖参数上报这个版本；先 `pnpm bundle:server`
 #
@@ -41,7 +42,7 @@ rm -rf "$out"
 mkdir -p "$out"
 
 if [[ ${1:-} == --simulate ]]; then
-	version=${2:-0.0.0}
+	version=${2:-$(sed -nE 's/^export const MIN_AGENT_VERSION = "([^"]*)";$/\1/p' apps/server/src/agents/min-agent-version.ts)}
 	agent=out/server/agent/$arch/sfly-agent
 	wheel=out/server/sdk/sfly-$current-py3-none-any.whl
 	for file in "$agent" "$wheel"; do

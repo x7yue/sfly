@@ -1,8 +1,10 @@
 // 切入点 A（#457）：排队中的尝试在等什么。运行视图里排队中的尝试带 `queue_wait`：等的 Agent 是不是在线、
 // 离线了多久（最后在线的时间）、还在准备环境、版本不一致，或者槽位被哪些任务占着，以及排队超时的时间；
 // 都由控制面在读取的这一刻按派发的条件判断，页面和命令行不自己推算。
+
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MIN_AGENT_VERSION } from "../src/agents/min-agent-version.js";
 import { ApiClient } from "./support/api-client.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
@@ -207,7 +209,7 @@ describe("排队中的尝试在等什么", () => {
 	});
 
 	it("Agent 版本和控制面不一致：不派新任务，写明原因", async () => {
-		await connect({ name: "agent-a", agentVersion: "0.0.1" });
+		await connect({ name: "agent-a", agentVersion: MIN_AGENT_VERSION });
 		const runId = await api.triggerOk(await api.orchestrationWith(scenario("agent-a")));
 
 		const wait = (await attemptOf(runId))?.queue_wait;

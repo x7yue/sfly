@@ -3,7 +3,9 @@
 // （子流程里经异步任务节点传入的也一样）；
 // 已注册但不在线不阻断。派发时控制面把被引用的 Agent 的名称、地址、端口随任务下发，地址在派发时解析；
 // 节点收到的参数值仍是名称。
+
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { NO_ENDPOINT_REPORTED } from "../src/agents/agent-endpoint.js";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent, type HelloInit } from "./support/fake-agent.js";
@@ -279,7 +281,7 @@ describe("「Agent」类型的输入", () => {
 			next.referencedAgents.map((a) => [a.name, a.address, a.port, a.unavailableReason]),
 		).toEqual([
 			["configured", "10.0.0.9", 50070, ""],
-			["old", "127.0.0.1", 0, "Agent 版本过旧，不监听供其它 Agent 连接的端口"],
+			["old", "127.0.0.1", 0, NO_ENDPOINT_REPORTED],
 		]);
 	});
 

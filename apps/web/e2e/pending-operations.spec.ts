@@ -66,7 +66,10 @@ test("看到待批准的操作：种类、原请求（场景 ID 链到场景页�
 	const request = one.getByTestId("pending-operation-request");
 	await expect(request).toContainText(`POST /orchestrations/${scenario.slice(0, 8)}…/versions`);
 	await expect(request).toHaveAttribute("title", `POST /orchestrations/${scenario}/versions`);
-	await expect(request.getByRole("link")).toHaveAttribute("href", `/orchestrations/${scenario}`);
+	await expect(request.getByRole("link")).toHaveAttribute(
+		"href",
+		`/p/default/orchestrations/${scenario}`,
+	);
 	await expect(one.getByTestId("pending-operation-reason")).toContainText("越权的原因：");
 	await expect(one.getByTestId("pending-operation-requested")).toHaveText("小编 发起");
 	await expect(page.getByTestId("pending-operations-count")).toContainText("1 条待批准");
@@ -248,7 +251,10 @@ test("原请求的查询参数只写名字，正文和悬停提示里都没有�
 		`POST /orchestrations/${scenario}/versions?dry_run&token&note`,
 	);
 	await expect(request).not.toContainText(secret);
-	await expect(request.getByRole("link")).toHaveAttribute("href", `/orchestrations/${scenario}`);
+	await expect(request.getByRole("link")).toHaveAttribute(
+		"href",
+		`/p/default/orchestrations/${scenario}`,
+	);
 	const summary = one.getByRole("list", { name: "这一条要做的" });
 	await expect(summary.getByRole("listitem")).toHaveText([
 		"改节点 ping：改 inputs.host",

@@ -2369,11 +2369,50 @@
           "control_plane_version": {
             "type": "string",
             "description": "控制面版本，也就是 Agent 的目标版本。"
+          },
+          "min_agent_version": {
+            "type": "string",
+            "description": "控制面最低支持的 Agent 版本（上一个 Release，#436）：更旧的 Agent 握手时被拒绝。"
+          },
+          "rejected_agents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "agent_version": {
+                  "type": "string"
+                },
+                "min_version": {
+                  "type": "string"
+                },
+                "rejected_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "agent_version",
+                "min_version",
+                "rejected_at",
+                "message"
+              ]
+            },
+            "description": "版本太旧、握手被拒绝的 Agent，按名称排序。"
           }
         },
         "required": [
           "agents",
-          "control_plane_version"
+          "control_plane_version",
+          "min_agent_version",
+          "rejected_agents"
         ]
       },
       "notes": []
@@ -23129,6 +23168,10 @@
             },
             "description": "运行里已经创建的全部链实例，按层数、开始时间排序；还没被触发的子流程不在里面，看触发它的异步任务节点的状态。"
           },
+          "project": {
+            "type": "string",
+            "description": "运行所在的项目（标识，#499）：命令行据此给出控制台里这次运行的链接（`/p/<项目>/runs/<id>`）。只在运行摘要里，`RunState` 不带它。\n旧版本的控制面没有这个字段。"
+          },
           "session": {
             "type": "object",
             "properties": {
@@ -23695,6 +23738,7 @@
           "self",
           "truncated",
           "chains",
+          "project",
           "duration_ms",
           "failed_tasks",
           "failed_tasks_total",

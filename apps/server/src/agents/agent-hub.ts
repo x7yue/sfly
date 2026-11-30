@@ -9,6 +9,7 @@ import type {
 	AgentEndpointView,
 	ClockOffsetView,
 	QueuedTaskView,
+	RejectedAgentView,
 	RunningTaskView,
 } from "@sfly/schema";
 import { and, asc, eq, inArray } from "drizzle-orm";
@@ -44,6 +45,7 @@ import {
 import { agentEndpoint } from "./agent-endpoint.js";
 import { type AgentRef, agentKey } from "./agent-ref.js";
 import { loadAgentTasks, tasksInProject } from "./agent-tasks.js";
+import { MIN_AGENT_VERSION } from "./min-agent-version.js";
 
 /** proto 的 DevPackage 转成存储形式：metadata_json 解析为对象（不是 JSON 对象时为 null）。 */
 export function devPackageInfo(p: { name: string; source: string; metadataJson: string }) {
@@ -78,6 +80,9 @@ const UPDATE_STATES: Partial<Record<AgentUpdateState, AgentUpdateInfo["state"]>>
 
 /** 每个 Agent 默认的并发槽位数（docs/SEMANTICS.md 默认值）。 */
 export const DEFAULT_SLOTS = 4;
+
+/** 内存里最多记几台版本太旧被拒绝的 Agent（{@link AgentHub.recordBelowMinimum}）。 */
+const MAX_BELOW_MINIMUM = 1000;
 
 /**
  * 连接的阶段（#219）：
@@ -196,7 +201,7 @@ export interface AgentView {
 	last_seen_at: string;
 	/** 在线 Agent 正在准备环境时，这次连接发出 Welcome 的控制面时间；已准备好或离线时为 null。 */
 	preparing_since: string | null;
-	/** 最近一次测得的时钟偏差；未知（旧版本 Agent）时为 null。 */
+	/** 最近一次测得的时钟偏差；没有（最近一次连接的版本低于最低支持版本，#436）时为 null。 */
 	clock_offset: ClockOffsetView | null;
 	/** Agent 共享 venv 中已安装的节点包（Agent 在 Hello 中上报）。 */
 	installed_packages: { name: string; version: string }[];
@@ -233,6 +238,11 @@ export class AgentHub {
 	 * 在线的判断看 {@link connection}，它不认已关闭的。
 	 */
 	#connections = new Map<string, AgentConnection>();
+	/**
+	 * 版本低于最低支持版本、握手被拒绝的 Agent（{@link agentKey} → 最近一次）：只在内存里，Agent 页据此提示手动升级（#436）。
+	 * 同一台连接成功（{@link attach}）时删掉。最多记 {@link MAX_BELOW_MINIMUM} 台，再多时删最早的：只有认证通过的连接会记进来。
+	 */
+	#belowMinimum = new Map<string, RejectedAgentView>();
 
 	constructor(
 		private readonly deps: {
@@ -241,8 +251,40 @@ export class AgentHub {
 			mutex: Mutex;
 			/** 控制面版本，即 Agent 的目标版本（ADR 0014）。 */
 			version: string;
+			/** 最低支持的 Agent 版本（#436）；默认 {@link MIN_AGENT_VERSION}，只有固定了版本号的测试（截图）改它。 */
+			minAgentVersion?: string;
 		},
 	) {}
+
+	/** 最低支持的 Agent 版本：更旧的握手时被拒绝（网关）。 */
+	get minAgentVersion(): string {
+		return this.deps.minAgentVersion ?? MIN_AGENT_VERSION;
+	}
+
+	/** 记下一次因为版本太旧被拒绝的握手（网关在认证之后、登记之前调用）。 */
+	recordBelowMinimum(agent: AgentRef, version: string, message: string): void {
+		const key = agentKey(agent);
+		this.#belowMinimum.delete(key);
+		this.#belowMinimum.set(key, {
+			name: agent.name,
+			agent_version: version,
+			min_version: this.minAgentVersion,
+			rejected_at: this.deps.clock.now().toISOString(),
+			message,
+		});
+		if (this.#belowMinimum.size > MAX_BELOW_MINIMUM) {
+			const oldest = this.#belowMinimum.keys().next().value;
+			if (oldest !== undefined) this.#belowMinimum.delete(oldest);
+		}
+	}
+
+	/** 这个项目里版本太旧、握手被拒绝的 Agent，按名称排序。 */
+	belowMinimum(project: ProjectId): RejectedAgentView[] {
+		return [...this.#belowMinimum.entries()]
+			.filter(([key]) => key.startsWith(`${project}/`))
+			.map(([, view]) => view)
+			.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+	}
 
 	/** 控制面版本，即 Agent 的目标版本。 */
 	get version(): string {
@@ -293,9 +335,8 @@ export class AgentHub {
 	}
 
 	/**
-	 * 注册一个新连接：替换同名旧连接，记录为在线。`helloClock` 是 Hello 里的时钟读数（旧版本 Agent 没有），
-	 * `receivedAt` 是收到 Hello 的控制面时间：据此建立这次连接的折算关系并测一次时钟偏差；
-	 * 没有读数时时钟偏差记为未知。Agent 按项目 + 名字认（#502）：第一次连上时登记在 `project` 里，之后重连只更新信息；
+	 * 注册一个新连接：替换同名旧连接，记录为在线。`helloClock` 是 Hello 里的时钟读数，
+	 * `receivedAt` 是收到 Hello 的控制面时间：据此建立这次连接的折算关系并测一次时钟偏差。Agent 按项目 + 名字认（#502）：第一次连上时登记在 `project` 里，之后重连只更新信息；
 	 * 别的项目里同名的 Agent 是另一台，不受影响（不顶掉它的连接，也不改它的登记）。
 	 */
 	attach(
@@ -303,7 +344,7 @@ export class AgentHub {
 		name: string,
 		info: AgentInfo,
 		outbox: AsyncQueue<ServerMessage>,
-		helloClock?: AgentClockReading,
+		helloClock: AgentClockReading,
 		receivedAt: Date = this.deps.clock.now(),
 		auth: AgentAuth = { kind: "none" },
 		/** 登记之前、在锁里再看一遍这次连接还有没有资格（认身份和登记之间凭据、用户、Agent 可能变了）；返回原因表示拒绝。 */
@@ -325,10 +366,10 @@ export class AgentHub {
 				);
 			}
 			const now = this.deps.clock.now();
-			const offset = helloClock && measureClockOffset(helloClock, receivedAt);
+			const offset = measureClockOffset(helloClock, receivedAt);
 			const clockOffset = {
-				clockOffsetMs: offset?.offsetMs ?? null,
-				clockOffsetMeasuredAt: offset?.measuredAt ?? null,
+				clockOffsetMs: offset.offsetMs,
+				clockOffsetMeasuredAt: offset.measuredAt,
 			};
 			await this.deps.db
 				.insert(agents)
@@ -354,6 +395,7 @@ export class AgentHub {
 				});
 			// 上线写进库之后才登记、顶掉旧连接：写库失败时表不变，旧表项（活着的或欠着离线的）原样留着。
 			this.#connections.set(agentKey(conn.ref), conn);
+			this.#belowMinimum.delete(agentKey(conn.ref));
 			old?.close();
 			return conn;
 		});

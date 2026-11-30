@@ -18,8 +18,8 @@ export interface AgentClockReading {
 }
 
 /**
- * 取出消息里的时钟读数。旧版本 Agent 不带这两个字段（monotonic_ms 为 0）时返回 undefined：
- * 不建立对应关系、不更新时钟偏差。
+ * 取出消息里的时钟读数。Agent 的读数总是大于 0（`agent/src/clock.rs`），协议里 0 表示消息没带读数：返回 undefined。
+ * 最低支持的 Agent 版本（#436）起每条 Hello、心跳都带读数；Hello 没带的连接由网关拒绝。
  */
 export function agentClockReading(message: {
 	agentTimeUnixMs: bigint;
@@ -105,23 +105,22 @@ export type RecalibrationNote = { beforeMs: number; afterMs: number };
  * - 新常量只用于这次心跳读数之后的点；之前的读数仍按原来的常量折算，已经写下的点不变。
  * - 新常量立即生效：折算结果因此变早时（控制面墙上时钟往回拨了），之后的点就落在纠正后的时间，不等控制面时间追上来；
  *   同一序列里的顺序由指标写入兜底（`task-metrics.ts`：不晚于最后一个点的往后排一秒），#389 评论里负责人的决定。
- * 旧版本 Agent 的 Hello 不带单调时钟读数时没有对应关系。
  */
 export class ConnectionClock {
-	/** 各段折算，按读数从早到晚；没有对应关系时为空。 */
+	/** 各段折算，按读数从早到晚；至少有 Hello 定下的那一段。 */
 	readonly #segments: ClockSegment[] = [];
 	/** 上一次心跳算出的、比现在的常量大得多的常量（等第二次确认）；没有时为 undefined。 */
 	#pendingMs: number | undefined;
 
 	constructor(
 		private readonly clock: Clock,
-		hello: AgentClockReading | undefined,
+		hello: AgentClockReading,
 		helloReceivedAt: Date,
 	) {
-		if (hello) {
-			const constantMs = helloReceivedAt.getTime() - hello.monotonicMs;
-			this.#segments.push({ fromMs: -Infinity, constantMs });
-		}
+		this.#segments.push({
+			fromMs: -Infinity,
+			constantMs: helloReceivedAt.getTime() - hello.monotonicMs,
+		});
 	}
 
 	/**
@@ -129,8 +128,8 @@ export class ConnectionClock {
 	 * 读数比当前这一段的起点早（乱序到达）时不处理。
 	 */
 	recalibrate(monotonicMs: number, receivedAt: Date): RecalibrationNote | undefined {
-		const current = this.#segments.at(-1);
-		if (current === undefined || monotonicMs <= current.fromMs) return undefined;
+		const current = this.#segments.at(-1) as ClockSegment;
+		if (monotonicMs <= current.fromMs) return undefined;
 		const sampleMs = receivedAt.getTime() - monotonicMs;
 		const driftMs = current.constantMs - sampleMs;
 		if (Math.abs(driftMs) < CLOCK_OFFSET_THRESHOLD_MS) {
@@ -154,19 +153,19 @@ export class ConnectionClock {
 
 	/**
 	 * 把 Agent 打的单调时钟读数折算成控制面时间：这件事在 Agent 上发生时的控制面时间，可以早于这次连接
-	 * （断线期间排队的数据）。没法折算时返回 undefined：连接没有对应关系（旧版本 Agent），或读数为 0（消息没带读数）。
+	 * （断线期间排队的数据）。读数为 0（消息没带读数）时返回 undefined。
 	 */
 	occurredAt(monotonicMs: bigint | number): Date | undefined {
 		const reading = Number(monotonicMs);
-		if (this.#segments.length === 0 || reading === 0) return undefined;
+		if (reading === 0) return undefined;
 		const segment =
 			this.#segments.findLast((sg) => sg.fromMs <= reading) ?? (this.#segments[0] as ClockSegment);
 		return new Date(reading + segment.constantMs);
 	}
 
 	/**
-	 * 一条消息的控制面时间：能折算时是 {@link occurredAt}；没法折算时兜底为收到这条消息的时刻 `receivedAt`，
-	 * 与没有这些字段之前的行为一致。「没有读数」的兜底只写在这里。
+	 * 一条消息的控制面时间：能折算时是 {@link occurredAt}；消息没带读数时兜底为收到这条消息的时刻 `receivedAt`。
+	 * 「没有读数」的兜底只写在这里。
 	 */
 	controlPlaneTime(monotonicMs: bigint | number, receivedAt: Date): Date {
 		return this.occurredAt(monotonicMs) ?? receivedAt;
@@ -175,7 +174,7 @@ export class ConnectionClock {
 	/**
 	 * 一件事（任务开始、结束）发生时的时钟偏差：消息里的 Agent 时间减去它的单调时钟读数折算出的控制面时间，
 	 * 测量时刻就是折算出的那个时间。消息晚到（断线期间排队的结果）时仍是发生那一刻的偏差。
-	 * 消息没带读数（旧版本 Agent）时返回 undefined。
+	 * 消息没带读数时返回 undefined。
 	 */
 	offsetAt(message: { agentTimeUnixMs: bigint; monotonicMs: bigint }): ClockOffset | undefined {
 		const reading = agentClockReading(message);

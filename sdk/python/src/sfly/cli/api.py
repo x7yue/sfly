@@ -28,7 +28,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 from sfly.cli.client import READ_CHUNK, ApiError, PendingApproval, accept_pending, segment
 from sfly.cli.errors import EXIT_INTERRUPTED, EXIT_PENDING_APPROVAL, CliError
 from sfly.cli.input_source import read_source
-from sfly.cli.output import dump_json, format_table
+from sfly.cli.output import dump_json, format_table, write, write_bytes
 from sfly.cli.route_describe import describe_route, effect_brief
 from sfly.cli.routes import KIND_LABELS, Resolution, Route, closest, load_routes, resolve
 from sfly.cli.safe_text import json_text_safe, printable
@@ -583,7 +583,6 @@ def _copy_body(session: Session, response: Any) -> int:
     """响应体原样写到 stdout（二进制写 buffer，没有 buffer 时按 UTF-8 解码）；
     JSON 响应没有结尾换行时补一个。"""
     stdout = session.out.stdout
-    buffer = getattr(stdout, "buffer", None)
     terminal = _is_terminal(stdout)
     last = b""
     stdout.flush()
@@ -599,23 +598,19 @@ def _copy_body(session: Session, response: Any) -> int:
         # JSON 是一行，记录之间没有换行：任何「整段去掉」都能删掉夹在中间的别人的记录（#691 复审），
         # 所以 JSON 只转义；不是 JSON 的才按普通文字处理。
         safe = _terminal_json(text, response.headers.get_content_type())
-        stdout.write(safe if safe is not None else printable(text))
+        write(safe if safe is not None else printable(text), stdout, end="")
     else:
         while chunk := response.read(READ_CHUNK):
-            if buffer is not None:
-                buffer.write(chunk)
-            else:
-                stdout.write(chunk.decode("utf-8", "replace"))
+            write_bytes(chunk, stdout)
             last = chunk
-        if buffer is not None:
-            buffer.flush()
+        write_bytes(b"", stdout, flush=True)
         _require_complete(response)
     if (
         last
         and not last.endswith(b"\n")
         and response.headers.get_content_type() == "application/json"
     ):
-        stdout.write("\n")
+        write("", stdout)
     stdout.flush()
     return 0
 
@@ -637,7 +632,7 @@ def _copy_accepted(session: Session, pending: PendingApproval, response: Any) ->
     再往 stderr 写「等人批准」和查结果的命令（正文不合契约时写明查不了），退出码 7。"""
     _copy_body(session, _Replay(pending.raw, response.headers))
     for line in pending_lines(pending):
-        print(printable(line), file=session.out.stderr)
+        write(printable(line), session.out.stderr)
     return EXIT_PENDING_APPROVAL
 
 
@@ -655,10 +650,12 @@ def _copy_stream(session: Session, response: Any, timeout: float) -> int:
         if not line:
             return 0
         text = line.decode("utf-8", "replace")
-        stdout.write(_terminal_stream_line(text) if terminal else text)
-        stdout.flush()
-    print(
+        if terminal:
+            write(_terminal_stream_line(text), stdout, end="", flush=True)
+        else:
+            write_bytes(line, stdout, flush=True)
+    write(
         f"已读取 {timeout:g} 秒，到 --timeout 的时间，停止读取（事件流还在继续）",
-        file=session.out.stderr,
+        session.out.stderr,
     )
     return 0
