@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { PageLoading } from "#/components/feedback/states";
 import { apiQuery } from "#/lib/api";
-import { MESSAGE, PAGE } from "#/lib/copy";
+import { PAGE, SESSION } from "#/lib/copy";
 import { InProject } from "#/lib/in-project";
 import { inItsProject } from "#/lib/moved-route";
 import { SessionPage } from "#/sessions/SessionPage";
@@ -25,7 +25,7 @@ function SessionRoute() {
 		<InProject
 			query={session}
 			to="/p/$project/sessions/$id"
-			errorTitle={MESSAGE.loadFailed(PAGE.session)}
+			errorTitle={SESSION.page.loadFailed}
 			pending={<PageLoading />}
 		>
 			{() => <SessionPage id={id} />}
