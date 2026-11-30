@@ -302,9 +302,8 @@ function point(p: MetricPoint): MetricPoint {
 function labelMap(labels: Record<string, string>): Record<string, string> {
 	for (const key in labels) {
 		if (key.includes(NUL) || (labels[key] as string).includes(NUL)) {
-			const copy: Record<string, string> = {};
-			for (const k in labels) copy[text(k)] = text(labels[k] as string);
-			return copy;
+			// 一次建出对象（#917）：标签键可以叫 `__proto__`，写 `copy[key]` 会把它丢掉。
+			return Object.fromEntries(Object.entries(labels).map(([k, v]) => [text(k), text(v)]));
 		}
 	}
 	return labels;
@@ -386,9 +385,8 @@ function jsonValue(value: unknown): unknown {
 	if (typeof value === "string") return text(value);
 	if (Array.isArray(value)) return value.map(jsonValue);
 	if (value !== null && typeof value === "object") {
-		const out: Record<string, unknown> = {};
-		for (const [key, v] of Object.entries(value)) out[text(key)] = jsonValue(v);
-		return out;
+		// 一次建出对象（#917）：键可以是 `__proto__`（输出名、开发包元信息里的名字），写 `out[key]` 会把它当成原型。
+		return Object.fromEntries(Object.entries(value).map(([key, v]) => [text(key), jsonValue(v)]));
 	}
 	return value;
 }
