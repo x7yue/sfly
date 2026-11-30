@@ -22,6 +22,6 @@ message DescribeResponse {
   string agent_version = 2;
   // 支持的 Agent 能力及各自的版本，与 Hello.capabilities 相同。
   repeated Capability capabilities = 3;
-  // 这台 Agent 校验能力端口的票据（#504）。旧版本 Agent 不带（false）：调用方不调用它，报版本过旧。
+  // 这台 Agent 校验能力端口的票据（#504）。0.5.0 及更早的 Agent 不带（false）：调用方不调用它，报版本过旧。
   bool verifies_tickets = 4;
 }

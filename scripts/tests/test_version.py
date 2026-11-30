@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -25,14 +26,27 @@ MANAGED = [
     "packages/client/src/version.ts",
 ]
 CLIENT_FILES = ["packages/client/package.json", "packages/client/src/version.ts"]
+MIN_AGENT = "apps/server/src/agents/min-agent-version.ts"
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
 
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    for rel in [*MANAGED, "scripts/release/version.sh"]:
+    for rel in [*MANAGED, "scripts/release/version.sh", MIN_AGENT]:
         target = tmp_path / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, target)
+    # 带 tag 的检查要找上一个 Release（git tag）：一个没有 tag 的仓库，用例自己打 tag。
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "commit", "-q", "--allow-empty", "-m", "start")
     tools = tmp_path / "bin"
     tools.mkdir()
     for tool in ("cargo", "uv"):
@@ -218,3 +232,78 @@ def test_an_empty_tag_argument_is_an_error_not_the_plain_check(repo: Path) -> No
 
     assert result.returncode == 1
     assert "tag 必须是 vX.Y.Z" in result.stderr
+
+
+# 带 tag 的发版检查还要求控制面最低支持的 Agent 版本是这次发版的上一个 Release（#436）。
+
+
+def tagged_release(repo: Path, version: str, tags: list[str], minimum: str) -> None:
+    """把版本号改成 `version`、提交它的性能报告，打上 `tags`，
+    最低支持的 Agent 版本写成 `minimum`。"""
+    current = versions(repo)["apps/server/package.json"]
+    for rel in MANAGED:
+        file = repo / rel
+        file.write_text(file.read_text().replace(current, version))
+    write_perf_report(repo, version, version)
+    for tag in tags:
+        git(repo, "tag", tag)
+    file = repo / MIN_AGENT
+    text = re.sub(
+        r'^export const MIN_AGENT_VERSION = "[^"]*";$',
+        f'export const MIN_AGENT_VERSION = "{minimum}";',
+        file.read_text(),
+        flags=re.M,
+    )
+    file.write_text(text)
+
+
+def test_check_with_the_tag_passes_when_the_minimum_agent_is_the_previous_release(
+    repo: Path,
+) -> None:
+    # std- 开头的 tag 和预发布不算；比这次新的 tag 也不算。
+    tagged_release(repo, "0.6.0", ["v0.4.0", "v0.5.0", "v0.5.10", "std-v0.9.0", "v0.7.0"], "0.5.10")
+
+    result = version_sh(repo, "check", "v0.6.0")
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_check_with_the_tag_fails_when_the_minimum_agent_is_not_the_previous_release(
+    repo: Path,
+) -> None:
+    tagged_release(repo, "0.6.0", ["v0.4.0", "v0.5.0"], "0.4.0")
+
+    result = version_sh(repo, "check", "v0.6.0")
+
+    assert result.returncode == 1
+    assert (
+        f"{MIN_AGENT} 的 MIN_AGENT_VERSION 是 '0.4.0'，应为上一个 Release '0.5.0'" in result.stderr
+    )
+    assert '把它改成 "0.5.0"' in result.stderr
+    assert result.stdout == ""
+
+
+def test_the_first_release_has_no_previous_release_to_check(repo: Path) -> None:
+    tagged_release(repo, "0.0.1", [], "0.4.0")
+
+    assert version_sh(repo, "check", "v0.0.1").returncode == 0
+
+
+def test_the_plain_check_does_not_look_at_the_minimum_agent(repo: Path) -> None:
+    tagged_release(repo, "0.6.0", ["v0.5.0"], "0.1.0")
+
+    assert version_sh(repo, "check").returncode == 0
+
+
+def test_the_repository_minimum_agent_is_written_the_way_the_check_reads_it() -> None:
+    text = (ROOT / MIN_AGENT).read_text()
+    assert (
+        len(
+            [
+                line
+                for line in text.splitlines()
+                if line.startswith('export const MIN_AGENT_VERSION = "')
+            ]
+        )
+        == 1
+    )

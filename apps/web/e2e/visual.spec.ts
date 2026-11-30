@@ -94,7 +94,14 @@ import { focusWallRun, longChainRun, manyRuns, seedWall } from "./wall-support";
 // 视觉回归：对固定状态截图并与 e2e/__screenshots__ 中的基线比对（见 playwright.config.ts）。
 // 数据都是确定的：手动时钟、固定的浏览器时间与时区、内容相同的节点包归档（sha256 不变）、
 // 固定的控制面对外地址（页面上的 install.sh 命令不随端口变化）与版本号（Agent 列表里的版本不随发版变化）。
-test.use({ controlPlaneOptions: { publicHttpUrl: "http://sfly.example:8080", version: "0.1.0" } });
+// 最低支持的 Agent 版本也固定：截图里 Agent 的版本（0.0.9、0.1.0）是固定的显示数据，最低版本每次发版都升（#436）。
+test.use({
+	controlPlaneOptions: {
+		publicHttpUrl: "http://sfly.example:8080",
+		version: "0.1.0",
+		minAgentVersion: "0.0.0",
+	},
+});
 
 async function twoAgents(connectAgent: E2eFixtures["connectAgent"]) {
 	await connectAgent({
@@ -279,7 +286,11 @@ test("Agent 列表：凭据种类和停用（Agent 自己的凭据、共享令�
 // 「窄屏」是最小支持宽度 1280。凭据的前缀和原值是随机的，遮住。
 test.describe("Agent 凭据和停用", () => {
 	test.use({
-		controlPlaneOptions: { version: "1.2.3", publicHttpUrl: "http://sfly.internal:8080" },
+		controlPlaneOptions: {
+			version: "1.2.3",
+			minAgentVersion: "0.0.0",
+			publicHttpUrl: "http://sfly.internal:8080",
+		},
 	});
 	const dialog = (page: Page) => page.getByRole("dialog");
 	/** 弹窗整个在视口里，弹窗和它的主体都没有横向滚动（我看不到基线图，版面靠这个量）。 */
@@ -2126,6 +2137,7 @@ test.describe("开发文档", () => {
 			docsDir: fileURLToPath(new URL("./docs-fixture", import.meta.url)),
 			publicHttpUrl: "http://sfly.example:8080",
 			version: "1.2.3",
+			minAgentVersion: "0.0.0",
 		},
 	});
 
@@ -2173,6 +2185,7 @@ test.describe("账号与登录", () => {
 			controlPlaneOptions: {
 				publicHttpUrl: "http://sfly.example:8080",
 				version: "0.1.0",
+				minAgentVersion: "0.0.0",
 				initialAdmin: ADMIN,
 			},
 		});
@@ -2375,6 +2388,7 @@ test.describe("账号与登录", () => {
 			controlPlaneOptions: {
 				publicHttpUrl: "http://sfly.example:8080",
 				version: "0.1.0",
+				minAgentVersion: "0.0.0",
 				initialAdmin: ADMIN,
 			},
 		});

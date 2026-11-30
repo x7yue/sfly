@@ -63,12 +63,27 @@ describe("项目的工作台", () => {
 	});
 
 	const attach = (name: string, auth: AgentAuth, project: ProjectId = DEFAULT_PROJECT) =>
-		hub.attach(project, name, INFO, new AsyncQueue(), undefined, clock.now(), auth, () =>
-			authenticator.recheck(auth, name, project),
+		hub.attach(
+			project,
+			name,
+			INFO,
+			new AsyncQueue(),
+			{ agentTimeMs: clock.now().getTime(), monotonicMs: 1 },
+			clock.now(),
+			auth,
+			() => authenticator.recheck(auth, name, project),
 		);
 	/** 把一台 Agent 登记进库（不做连接前的再确认）：「没有凭据」的连接只接受已登记过的名字，新名字要这样先放进去。 */
 	const seed = (name: string, auth: AgentAuth) =>
-		hub.attach(DEFAULT_PROJECT, name, INFO, new AsyncQueue(), undefined, clock.now(), auth);
+		hub.attach(
+			DEFAULT_PROJECT,
+			name,
+			INFO,
+			new AsyncQueue(),
+			{ agentTimeMs: clock.now().getTime(), monotonicMs: 1 },
+			clock.now(),
+			auth,
+		);
 	/** 用自己的 Agent 凭据连上来：签发、连接，返回连接。 */
 	const connectOnCredential = async (name: string) => {
 		const issued = await credentials.issue(DEFAULT_PROJECT, name);
@@ -367,12 +382,28 @@ describe("项目的工作台", () => {
 		it("没换凭据的 Agent 只列这个项目里的名字，别的项目里的只给台数", async () => {
 			await connectOnCredential("wb");
 			await seed("here-old", { kind: "none" });
-			await hub.attach(ALPHA, "there-1", INFO, new AsyncQueue(), undefined, clock.now(), {
-				kind: "none",
-			});
-			await hub.attach(ALPHA, "there-2", INFO, new AsyncQueue(), undefined, clock.now(), {
-				kind: "none",
-			});
+			await hub.attach(
+				ALPHA,
+				"there-1",
+				INFO,
+				new AsyncQueue(),
+				{ agentTimeMs: clock.now().getTime(), monotonicMs: 1 },
+				clock.now(),
+				{
+					kind: "none",
+				},
+			);
+			await hub.attach(
+				ALPHA,
+				"there-2",
+				INFO,
+				new AsyncQueue(),
+				{ agentTimeMs: clock.now().getTime(), monotonicMs: 1 },
+				clock.now(),
+				{
+					kind: "none",
+				},
+			);
 			expect(await workbench.register(DEFAULT_PROJECT, "wb", admin)).toEqual({
 				ok: false,
 				reason: "agents_not_on_credentials",

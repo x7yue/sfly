@@ -1501,12 +1501,15 @@ describe("待批准的操作（#496）", () => {
 			expect(await cp.current.sweepPendingArchives()).toBe(0);
 			expect(await filesInDir()).toEqual([`${op.id}.sflypkg`]);
 
+			// 失效之前先把它改成刚写过的：控制面自己的周期清理（测试里每 20 毫秒一次，和这里用同一个时钟）在失效之后
+			// 随时会跑，文件还是旧的就可能在下面改时间之前被它删掉（#961、#832）。刚写过的哪一次清理都不删。
+			const fresh = new Date(cp.clock.now().getTime());
+			await utimes(file, fresh, fresh);
 			expect(await cp.current.sessions.end(sessionId, "小审")).toMatchObject({ ended: true });
 			expect(await operationRows()).toEqual([{ status: "expired" }]);
 			// 失效了：刚改过的不动（可能正在写），过了宽限期的删掉。
-			const fresh = new Date(cp.clock.now().getTime());
-			await utimes(file, fresh, fresh);
 			expect(await cp.current.sweepPendingArchives()).toBe(0);
+			expect(await filesInDir()).toEqual([`${op.id}.sflypkg`]);
 			await utimes(file, old, old);
 			// 控制面自己的周期清理也可能在这时删掉它：看文件没了，不看这一次删了几个。
 			await cp.current.sweepPendingArchives();

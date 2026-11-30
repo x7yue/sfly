@@ -9,13 +9,13 @@ from __future__ import annotations
 import http.client
 import io
 import json
-import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
+from serving import serve_in_background, stop_server
 
 from sfly.cli import credentials, main
 from sfly.cli.client import Client, scrub_userinfo, without_userinfo
@@ -86,12 +86,11 @@ class Counting:
             do_POST = do_GET
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        serve_in_background(self.httpd)
         self.port = self.httpd.server_address[1]
 
     def close(self) -> None:
-        self.httpd.shutdown()
-        self.httpd.server_close()
+        stop_server(self.httpd)
 
 
 @pytest.fixture
@@ -216,7 +215,9 @@ def test_the_install_command_printed_by_credentials_issue_does_not_show_the_pass
 
 def test_the_run_link_does_not_show_the_password() -> None:
     client = Client(f"https://user:{PASSWORD}@plane.example")
-    assert run_url(client, "run-1") == "https://plane.example/runs/run-1"
+    assert run_url(client, "run-1", "alpha") == "https://plane.example/p/alpha/runs/run-1"
+    # 旧版本的控制面不给运行所在的项目，它的控制台也还是 /runs/<id>。
+    assert run_url(client, "run-1", None) == "https://plane.example/runs/run-1"
 
 
 def test_init_refuses_an_address_with_a_user_name_without_a_traceback(

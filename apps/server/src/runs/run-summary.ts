@@ -50,6 +50,7 @@ export async function buildRunReport(
 	const { run } = read;
 	return {
 		...projectRunState(runStateSource(read)),
+		project: run.projectId,
 		...withSession(read.session),
 		duration_ms: run.endedAt ? Math.max(0, run.endedAt.getTime() - run.startedAt.getTime()) : null,
 		failed_tasks: listed.map((task) => failedTaskView(read, task, logs)),
