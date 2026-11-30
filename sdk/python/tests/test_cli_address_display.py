@@ -9,13 +9,13 @@ from __future__ import annotations
 import http.client
 import io
 import json
-import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
+from serving import serve_in_background
 
 from sfly.cli import credentials, main
 from sfly.cli.client import Client, scrub_userinfo, without_userinfo
@@ -86,7 +86,7 @@ class Counting:
             do_POST = do_GET
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        serve_in_background(self.httpd)
         self.port = self.httpd.server_address[1]
 
     def close(self) -> None:

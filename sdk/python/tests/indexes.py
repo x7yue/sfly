@@ -18,7 +18,6 @@ import io
 import json
 import os
 import re
-import threading
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -27,6 +26,7 @@ from importlib import metadata
 from pathlib import Path
 
 from packaging.requirements import Requirement
+from serving import serve_in_background
 
 SDK = Path(__file__).resolve().parents[1]
 #: 标准节点包 sfly-std 的源码目录（uv 工作区成员）。
@@ -72,7 +72,7 @@ class StaticServer:
 
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        serve_in_background(self.server)
 
     def add(self, path: str, content_type: str, body: bytes, status: int = 200) -> None:
         self.routes[path] = lambda: (status, content_type, body)

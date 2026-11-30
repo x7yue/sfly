@@ -12,7 +12,6 @@ import http.server
 import json
 import re
 import subprocess
-import threading
 import time
 import urllib.request
 from collections.abc import Mapping
@@ -27,6 +26,7 @@ from aeval.e2e import check_sequence, sse_events
 from aeval.env import ADMIN_LOGIN, ASSISTANT_MODEL_LABEL, DEV_AGENT, Stack
 from aeval.tasks import Check, Task
 from aeval.tasks.registry import TASKS
+from serving import serve_in_background
 
 SECRET = "0123456789abcdef" * 3
 
@@ -809,7 +809,7 @@ class _SseServer:
 
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        serve_in_background(self.server)
 
     def close(self) -> None:
         self.server.shutdown()

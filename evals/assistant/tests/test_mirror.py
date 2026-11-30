@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import threading
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
@@ -14,6 +13,7 @@ from typing import Any
 
 import mirror
 import pytest
+from serving import serve_in_background
 
 LATEST = "/github-release/astral-sh/uv/LatestRelease/uv-installer.sh"
 
@@ -49,13 +49,13 @@ class Upstream:
 
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        serve_in_background(self.server)
 
 
 def start_mirror(cache: Path, *, record: bool) -> tuple[str, mirror.Server]:
     handler = type("H", (mirror.Handler,), {"store": mirror.Store(cache), "record": record})
     server = mirror.Server(("127.0.0.1", 0), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    serve_in_background(server)
     return f"http://127.0.0.1:{server.server_address[1]}", server
 
 

@@ -27,12 +27,12 @@ import hashlib
 import os
 import shutil
 import subprocess
-import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
 from polling import wait_for
+from serving import serve_in_background
 
 ENTRYPOINT = Path(__file__).resolve().parents[2] / "deploy" / "workbench" / "entrypoint.sh"
 TOKEN = "sfly_agt_" + "a1b2c3d4e5f6" * 4
@@ -236,7 +236,7 @@ def answering(port: int) -> tuple[HTTPServer, list[str]]:
     seen: list[str] = []
     handler = type("Handler", (Answer,), {"seen": seen})
     server = HTTPServer(("127.0.0.1", port), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    serve_in_background(server)
     return server, seen
 
 

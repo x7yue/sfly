@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import json
 import re
-import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
+from serving import serve_in_background
 
 from sfly.cli import main
 from sfly.cli.agent import EXIT_NAME_TAKEN, EXIT_NOT_LOGGED_IN, default_host
@@ -120,7 +120,7 @@ class FakeControlPlane:
                 self._send(404, {"error": {"code": "not_found", "message": "没有这个接口"}})
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        serve_in_background(self.httpd)
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
 
     def close(self) -> None:

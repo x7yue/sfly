@@ -13,7 +13,6 @@ import io
 import json
 import os
 import stat
-import threading
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
@@ -23,6 +22,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
+from serving import serve_in_background
 
 import sfly.cli.client as client_module
 from sfly.cli import credentials, main
@@ -200,8 +200,7 @@ class FakeServer:
                 self._send(404, {"error": {"code": "not_found", "message": "没有这个接口"}})
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
-        self.thread.start()
+        self.thread = serve_in_background(self.httpd)
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
 
     def close(self) -> None:

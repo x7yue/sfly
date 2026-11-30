@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from serving import serve_in_background
 
 from sfly.cli import main, operation
 from sfly.cli.client import Client, is_approvable
@@ -138,7 +139,7 @@ class FakeControlPlane:
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.httpd.daemon_threads = True
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        serve_in_background(self.httpd)
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
 
     def close(self) -> None:
