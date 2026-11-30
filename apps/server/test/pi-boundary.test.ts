@@ -2,7 +2,7 @@
 // （它的自测在 biome-plugins.test.ts）；这里检查规则看不见的两处：
 //   - `package.json` 的依赖：只有 apps/assistant/package.json 可以把 pi 的包写进依赖（#552 删除评测集臂 B 之前，
 //     evals/assistant/remote-tools/ 也可以）；
-//   - 三斜线指令 `/// <reference types="…" />`：注释不在语法树里，规则匹配不到。
+//   - 三斜线的 reference types 指令（`///` 开头、引用类型包的那种）：注释不在语法树里，规则匹配不到。
 // 规则管不了的写法还有拼出来的包名，那一种静态检查做不到。
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
