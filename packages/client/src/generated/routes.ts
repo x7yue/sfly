@@ -1257,7 +1257,10 @@ export interface Api {
 				params: ParamDeclView[];
 				/** 不能触发的原因；空数组表示可以触发。 */
 				problems: PreflightProblem[];
-				/** 不阻断触发、但值得留意的配置（例如异步任务节点没有给子流程的参数传值，而子流程里有节点用到了它）；没有版本、已归档时为空。 */
+				/**
+				 * 不阻断触发、但值得留意的配置（例如异步任务节点没有给子流程的参数传值，而子流程里有节点用到了它；场景同时要在一台 Agent 上
+				 * 执行的任务数的上界比它的槽位多，`agent_slots_short`）；没有版本、已归档时为空。
+				 */
 				warnings: PreflightProblem[];
 				/** 最新版本锁定的节点包版本（包名 → 版本）；没有版本时为空。 */
 				packages: Record<string, string>;
