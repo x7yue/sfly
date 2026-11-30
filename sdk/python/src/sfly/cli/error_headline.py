@@ -17,6 +17,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from sfly.cli.safe_text import untrusted
+
 #: 行首的异常模块路径：小写字母、数字、下划线的名字加点，后面是首字母大写的异常类名，
 #: 类名之后是冒号或行尾。
 _MODULE_PATH = re.compile(r"^(?:[a-z_][a-z0-9_]*\.)+(?=[A-Z][A-Za-z0-9_.]*(?::|$))")
@@ -61,22 +63,37 @@ def error_location(error: Mapping[str, Any]) -> str | None:
 
 
 def location_line(location: str) -> str:
-    """出错位置写在文本里的样子。"""
-    return f"出错位置：{location}"
+    """出错位置写在文本里的样子：位置是节点的代码报的，在不可信内容的标记以内（#425）。"""
+    return f"出错位置：{untrusted(location)}"
 
 
-def with_location(message_lines: list[str], location: str | None) -> list[str]:
-    """错误信息的各行里加上出错位置：放在失败原因的各行之后、堆栈之前（没有堆栈时放在末尾）。
-
+def error_text(message_lines: list[str], location: str | None, *, indent: str) -> str:
+    """整段错误信息和出错位置的文本：位置放在失败原因的各行之后、堆栈之前（没有堆栈时放在末尾），
     `sfly run show` 这样的地方整段错误信息都打出来，位置不能埋在堆栈后面。
-    """
-    if location is None:
-        return message_lines
+
+    错误信息是节点写的：失败原因的各行、堆栈各自包在不可信内容的标记以内（#425），「出错位置：」是
+    命令行自己的文字，在两段之间、标记以外。多行的后面各行和第一行之后的各段前面加 `indent`；
+    第一行不加，由调用方接在自己的前缀后面。"""
     at = next(
         (i for i, line in enumerate(message_lines) if _trim(line).startswith(_TRACEBACK)),
         len(message_lines),
     )
-    # 失败原因和堆栈之间的空行留在位置的后面，位置紧接着失败原因。
-    while at > 0 and not _trim(message_lines[at - 1]):
-        at -= 1
-    return [*message_lines[:at], location_line(location), *message_lines[at:]]
+    if location is None:
+        at = len(message_lines)
+    head, tail = message_lines[:at], message_lines[at:]
+    # 失败原因和堆栈之间的空行：位置紧接着失败原因，空行留在位置和堆栈之间（标记以外，一行）。
+    gap = bool(head) and not _trim(head[-1])
+    while head and not _trim(head[-1]):
+        head.pop()
+    gap = gap or (bool(tail) and not _trim(tail[0]))
+    while tail and not _trim(tail[0]):
+        tail.pop(0)
+    parts: list[str] = []
+    if head or location is None:
+        parts.append(untrusted("\n".join(head), indent=indent))
+    if location is not None:
+        parts.append(location_line(location))
+    joined = f"\n{indent}".join(parts)
+    if tail:
+        joined += ("\n\n" if gap else "\n") + indent + untrusted("\n".join(tail), indent=indent)
+    return joined

@@ -80,11 +80,13 @@ const REGIONS: Region[] = [
 		],
 	},
 	{
-		region: "Agent 页：Agent 列表、已安装的节点包、管理操作、立即更新、凭据",
+		region:
+			"Agent 页：Agent 列表、已安装的节点包、管理操作、立即更新、凭据、版本太旧被拒绝的 Agent",
 		files: [
 			"agents/AgentRack.tsx",
 			"agents/AgentAdminActions.tsx",
 			"agents/UpdateNowButton.tsx",
+			"agents/RejectedAgents.tsx",
 			"agents/credentials/CredentialsDialog.tsx",
 		],
 		fields: ["agent.name", "agent.report", "package.name", "package.node_type", "package.version"],
@@ -466,6 +468,12 @@ const REGIONS: Region[] = [
 		region: "API 令牌：列表、吊销的确认",
 		files: ["tokens/TokensPanel.tsx", "tokens/dialogs.tsx"],
 		fields: ["token.name"],
+	},
+	{
+		region:
+			"项目设置（#499）：成员的显示名称；平台管理员的操作里平台管理员的显示名称、经哪个令牌（令牌名）、资源的定位值（飞书机器人名、包名、Agent 名）",
+		files: ["projects/members.tsx", "projects/admin-actions.tsx", "projects/admin-action-text.ts"],
+		fields: ["account.name", "token.name", "feishu_bot.name", "package.name", "agent.name"],
 	},
 ];
 

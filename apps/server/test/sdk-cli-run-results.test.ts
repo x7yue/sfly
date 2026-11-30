@@ -194,7 +194,7 @@ describe("sfly run show --outputs / --state、run actions、run metrics → 控�
 			expect(text.stdout).toBe(
 				[
 					"main:a#2「取数」  成功",
-					"  {",
+					"  ⟦{",
 					'    "rows": [',
 					"      {",
 					'        "id": 1',
@@ -204,12 +204,12 @@ describe("sfly run show --outputs / --state、run actions、run metrics → 控�
 					"      }",
 					"    ],",
 					'    "total": 2',
-					"  }",
+					"  }⟧",
 					"",
 					"main:b  成功",
-					"  {",
+					"  ⟦{",
 					'    "ok": true',
-					"  }",
+					"  }⟧",
 					"",
 				].join("\n"),
 			);
@@ -396,7 +396,7 @@ describe("sfly run show --outputs / --state、run actions、run metrics → 控�
 			expect(text.stdout.split("\n").slice(0, 3)).toEqual([
 				`运行 ${runId}：失败`,
 				"耗时：0ms",
-				`链接：${old.url}/runs/${runId}`,
+				`链接：${old.url}/p/default/runs/${runId}`,
 			]);
 			expect(text.stdout).toContain(
 				`${NOTE}用 sfly run show ${runId}、sfly run logs ${runId} --failed 看。`,
@@ -563,21 +563,21 @@ describe("sfly run show --outputs / --state、run actions、run metrics → 控�
 			expect(text).toContain("：动作 3 个、标记 0 个");
 			expect(text).toContain("main:place#2  任务 ");
 			expect(text).toContain("main:pay  任务 ");
-			expect(text).toContain("  名称  总数  失败  有明细");
-			expect(text).toContain("  下单  3     1     3");
+			expect(text).toContain("  名称    总数  失败  有明细");
+			expect(text).toContain("  ⟦下单⟧  3     1     3");
 			expect(text).toContain("  最近失败的动作（1 个，最近的在前）：");
-			expect(text).toContain(`    下单（失败，耗时 400ms，${iso(T0 + 2_400)} 结束）`);
-			expect(text).toContain("      订单=1003");
-			expect(text).toContain("      原因：库存不足");
+			expect(text).toContain(`    ⟦下单⟧（失败，耗时 400ms，${iso(T0 + 2_400)} 结束）`);
+			expect(text).toContain("      ⟦订单⟧=⟦1003⟧");
+			expect(text).toContain("      原因：⟦库存不足⟧");
 			expect(text).toContain("  最近结束的动作（1 个，最近的在前）：");
-			expect(text).toContain("      原因：余额不足 / 超时\n        请重试");
+			expect(text).toContain("      原因：⟦余额不足 / 超时\n        请重试⟧");
 
 			const failed = await cli("run", "actions", runId, "--failed");
 			expect(failed.stdout).toContain("main:place#1  任务 ");
 			expect(failed.stdout).toContain("main:pay  任务 ");
 			expect(failed.stdout).not.toContain("main:place#2");
 			expect(failed.stdout).not.toContain("最近结束的动作");
-			expect(failed.stdout).not.toContain("下单  2");
+			expect(failed.stdout).not.toContain("⟦下单⟧  2");
 
 			const pay = await cli("run", "actions", runId, "--failed", "--node", "main:pay");
 			expect(pay.stdout).toContain("main:pay  任务 ");
@@ -761,23 +761,23 @@ describe("sfly run show --outputs / --state、run actions、run metrics → 控�
 			expect(lines.slice(0, at)).toEqual([
 				`运行 ${runId}：失败`,
 				"耗时：2.0s",
-				`链接：${cp.httpUrl}/runs/${runId}`,
+				`链接：${cp.httpUrl}/p/default/runs/${runId}`,
 				"",
 				"失败的任务（1 个）：",
 				"  main:load（bench/load，第 1 次尝试）",
-				"    错误：node_error：RuntimeError: 压测机掉线",
+				"    错误：node_error：⟦RuntimeError: 压测机掉线⟧",
 				"    没有日志",
 				"",
 			]);
 			expect(lines.slice(at)).toEqual([
 				"失败的动作（1 个，最近结束的在前）：",
-				`  main:load（第 1 次尝试）  压测（耗时 400ms，${iso(T0 + 900)} 结束）`,
-				"    订单=1001",
-				"    原因：压测机掉线",
+				`  main:load（第 1 次尝试）  ⟦压测⟧（耗时 400ms，${iso(T0 + 900)} 结束）`,
+				"    ⟦订单⟧=⟦1001⟧",
+				"    原因：⟦压测机掉线⟧",
 				"",
 				"有异常的关注项（1 个）：",
 				"  1. TPS  load，最新值 500 req/s",
-				`     异常：来源节点失败（${ended}）：RuntimeError: 压测机掉线`,
+				`     异常：来源节点失败（${ended}）：⟦RuntimeError: 压测机掉线⟧`,
 			]);
 
 			const json = JSON.parse((await cli("run", "wait", runId, "--json")).stdout) as {
@@ -797,7 +797,12 @@ describe("sfly run show --outputs / --state、run actions、run metrics → 控�
 			await agent.succeed(await assign());
 			const result = await cli("run", "wait", runId);
 			expect(result.stdout).toBe(
-				[`运行 ${runId}：成功`, "耗时：0ms", `链接：${cp.httpUrl}/runs/${runId}`, ""].join("\n"),
+				[
+					`运行 ${runId}：成功`,
+					"耗时：0ms",
+					`链接：${cp.httpUrl}/p/default/runs/${runId}`,
+					"",
+				].join("\n"),
 			);
 		});
 

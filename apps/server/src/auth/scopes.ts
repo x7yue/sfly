@@ -75,16 +75,19 @@ export const SCOPE_TABLE = {
 	system: { write: null, humanOnly: false },
 	// 账号不属于项目，不走范围表：各接口认哪种凭据由 `ACCOUNT_ROUTES`（./access-rules.ts）规定。
 	account: { write: null, humanOnly: false },
-	// 项目本身、成员、项目令牌和项目密钥：是项目的管理面，读和写都要管理（成员的列表例外，见 MEMBER_READS）；
+	// 项目本身、成员、项目令牌和项目密钥：是项目的管理面，读和写都要管理（成员的列表和平台管理员的操作记录例外，见 MEMBER_READS）；
 	// 写只有人能做（ADR 0032 的白名单）。
 	project: { read: "manage", write: "manage", humanOnly: true },
 } as const satisfies Record<ResourceKind, ScopeRow>;
 
 /**
- * `project` 类别里只要「读」的接口：成员的列表，项目里的任何人都看得到同事是谁、各自什么角色（#499）。
- * 项目令牌、项目密钥的列表仍然要「管理」。
+ * `project` 类别里只要「读」的接口（#499）：成员的列表，项目里的任何人都看得到同事是谁、各自什么角色；
+ * 平台管理员在这个项目里的写操作记录，对项目透明（ADR 0029）。项目令牌、项目密钥的列表仍然要「管理」。
  */
-export const MEMBER_READS: ReadonlySet<string> = new Set(["GET /projects/:project/members"]);
+export const MEMBER_READS: ReadonlySet<string> = new Set([
+	"GET /projects/:project/members",
+	"GET /projects/:project/admin-actions",
+]);
 
 /**
  * 这个接口的写是不是只有人能做（范围表里的 `humanOnly`，ADR 0032）：在「范围够」之上再加一道「凭据必须是人」——

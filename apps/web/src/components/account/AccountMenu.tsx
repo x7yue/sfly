@@ -7,7 +7,7 @@ import { notify } from "#/components/feedback/notify";
 import { callApi } from "#/lib/api";
 import { PAGE } from "#/lib/copy";
 import { setCurrentUser } from "#/lib/identity";
-import { useProject, useProjectScopes } from "#/lib/project";
+import { hasScope, useProject, useProjectScopes } from "#/lib/project";
 import { Badge } from "@/components/ui/badge";
 import {
 	DropdownMenu,
@@ -76,7 +76,7 @@ export function AccountMenu({ user }: { user: CurrentUser }) {
 						<TicketIcon />
 						{PAGE.tokens}
 					</DropdownMenuItem>
-					{scopes.includes("manage") && (
+					{hasScope(scopes, "manage") && (
 						// 项目密钥的列表和写都要「管理」（#503）：没有的人不显示这一项（服务端照样检查）。
 						<DropdownMenuItem
 							onClick={() => void navigate({ to: "/p/$project/secrets", params: { project } })}

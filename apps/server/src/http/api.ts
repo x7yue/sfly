@@ -39,6 +39,7 @@ import type { StdIndex } from "../packages/std-index.js";
 import type { PendingArchives } from "../pending-operations/archives.js";
 import { PendingOperations } from "../pending-operations/pending-operations.js";
 import type { PresetStore } from "../presets/preset-store.js";
+import { AdminActionLog } from "../projects/admin-action-log.js";
 import type { ProjectMembership } from "../projects/project-members.js";
 import type { ProjectWorkbench } from "../projects/project-workbench.js";
 import type { PublicConfig } from "../public-config.js";
@@ -402,7 +403,11 @@ export function buildHttpApi({
 		credentials: agentCredentials,
 		accounts,
 	});
-	registerProjectRoutes(app, { membership, accounts });
+	registerProjectRoutes(app, {
+		membership,
+		accounts,
+		adminActions: new AdminActionLog({ db: database.db }),
+	});
 	registerProjectWorkbenchRoutes(app, { workbench });
 	registerDashboardRoutes(app, { db: database.db, clock, hub, queries: metricQueries });
 	registerFeishuBotRoutes(app, { bots: feishuBots, client: feishu, db: database.db });

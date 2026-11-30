@@ -217,16 +217,16 @@ describe("sfly scenario list / show → 控制面", () => {
 		const expectedText = (id: string) =>
 			[
 				`场景 支付回归（${id}）`,
-				"说明：支付链路的回归场景",
+				"说明：⟦支付链路的回归场景⟧",
 				`最新版本：1，tester 保存于 ${SAVED_AT}`,
 				"默认 Agent：agent-a",
 				"",
 				"主链",
 				"  入口参数：",
 				"    参数     类型    说明",
-				"    host     string  目标主机，不带端口，必填",
+				"    host     string  ⟦目标主机，不带端口⟧，必填",
 				"    retries  number  默认 3",
-				"    token    string  访问令牌，secret，密钥 pay-token",
+				"    token    string  ⟦访问令牌⟧，secret，密钥 pay-token",
 				"  节点：",
 				"    节点    显示名称    节点类型                  包版本  Agent    超时",
 				"    deploy  部署服务    stub/echo                 1.0.0   agent-b  3600（平台默认，秒）",
@@ -237,7 +237,7 @@ describe("sfly scenario list / show → 控制面", () => {
 				"子流程 report（入口 sub，由 spawn 触发）",
 				"  入口参数：",
 				"    参数  类型    说明",
-				"    run   string  上游运行 ID，必填",
+				"    run   string  ⟦上游运行 ID⟧，必填",
 				"  节点：",
 				"    节点  显示名称  节点类型   包版本  Agent    超时",
 				"    send  发送报告  stub/echo  1.0.0   agent-a  3600（平台默认，秒）",
@@ -523,7 +523,7 @@ describe("sfly scenario list / show → 控制面", () => {
 			const text = await cli("scenario", "show", id);
 			expect(text.code, text.stderr).toBe(0);
 			expect(text.stdout).toContain("\n主链（入口 支付入口（entry））\n  入口参数：无\n");
-			expect(text.stdout).toContain("    entry：从这里开始");
+			expect(text.stdout).toContain("    entry：⟦从这里开始⟧");
 
 			const json = JSON.parse((await cli("scenario", "show", id, "--json")).stdout);
 			expect(json).toMatchObject({

@@ -131,12 +131,12 @@ describe("sfly scenario show / push：节点的备注 → 控制面", () => {
 					"    spawn   -         异步任务 → 子流程 report  -       -        -",
 					"    pause   -         stub/echo                 1.0.0   agent-a  3600（平台默认，秒）",
 					"  备注：",
-					"    entry：整个场景的说明：先发布，再等灰度",
-					"    deploy：发布到测试环境",
+					"    entry：⟦整个场景的说明：先发布，再等灰度⟧",
+					"    deploy：⟦发布到测试环境",
 					"            超时设为 600 秒，因为镜像很大",
 					"",
-					"            别改成 always",
-					"    pause：等灰度生效",
+					"            别改成 always⟧",
+					"    pause：⟦等灰度生效⟧",
 					"",
 					"子流程 report（入口 sub，由 spawn 触发）",
 					"  入口参数：无",
@@ -144,15 +144,15 @@ describe("sfly scenario show / push：节点的备注 → 控制面", () => {
 					"    节点  显示名称  节点类型   包版本  Agent    超时",
 					"    send  -         stub/echo  1.0.0   agent-a  3600（平台默认，秒）",
 					"  备注：",
-					"    sub：报告子流程：汇总并发给值班同学",
-					"    send：只发一次",
+					"    sub：⟦报告子流程：汇总并发给值班同学⟧",
+					"    send：⟦只发一次⟧",
 					"",
 					"没有连进任何链的节点：",
 					"  节点   显示名称  节点类型   包版本  Agent    超时",
 					"  loose  -         stub/echo  1.0.0   agent-a  3600（平台默认，秒）",
 					"  备注：",
-					"    loose：还没接进任何链",
-					"           接好之后删掉",
+					"    loose：⟦还没接进任何链",
+					"           接好之后删掉⟧",
 					"",
 				].join("\n"),
 			);
@@ -205,7 +205,7 @@ describe("sfly scenario show / push：节点的备注 → 控制面", () => {
 			expect(noteOf(saved, "a")).toBe("先建用户\n再查订单");
 			expect(saved.nodes[0]).not.toHaveProperty("note");
 			const shown = await cli("scenario", "show", id);
-			expect(shown.stdout).toContain("  备注：\n    a：先建用户\n       再查订单");
+			expect(shown.stdout).toContain("  备注：\n    a：⟦先建用户\n       再查订单⟧");
 		});
 
 		it("备注最长 2000 个字符：2000 个 emoji 能 push，2001 个本地校验报出位置，控制面的判断相同", async () => {

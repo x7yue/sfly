@@ -19,7 +19,12 @@ afterEach(() => {
 describe("开发环境下按契约校验响应", () => {
 	it("响应不符合契约时抛出 contract_violation 的 ApiError（页面显示为错误状态），details 是 zod issues", async () => {
 		vi.stubGlobal("fetch", async () =>
-			Response.json({ agents: "不是列表", control_plane_version: "0.3.0" }),
+			Response.json({
+				agents: "不是列表",
+				control_plane_version: "0.3.0",
+				min_agent_version: "0.2.0",
+				rejected_agents: [],
+			}),
 		);
 
 		const error = await callApi(agentsApi.list, { params: { project: "default" } }).catch(
@@ -37,7 +42,12 @@ describe("开发环境下按契约校验响应", () => {
 	});
 
 	it("符合契约时返回响应体", async () => {
-		const body = { agents: [], control_plane_version: "0.3.0" };
+		const body = {
+			agents: [],
+			control_plane_version: "0.3.0",
+			min_agent_version: "0.2.0",
+			rejected_agents: [],
+		};
 		vi.stubGlobal("fetch", async () => Response.json(body));
 
 		await expect(callApi(agentsApi.list, { params: { project: "default" } })).resolves.toEqual(

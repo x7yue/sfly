@@ -60,6 +60,9 @@ const BAD: Array<[name: string, value: string, range: string]> = [
 	["SFLY_LOGIN_IDLE_HOURS", "Infinity", "2 分钟到 876000 小时之间的数"],
 	["SFLY_LOGIN_IDLE_HOURS", "1e9", "2 分钟到 876000 小时之间的数"],
 	["SFLY_LOGIN_IDLE_HOURS", "0.01", "下限是登录续期间隔（60 秒）的两倍"],
+	["SFLY_BACKGROUND_MIN_INTERVAL_SECONDS", "0.1", "0.25 到 3600 之间的数（单位是秒"],
+	["SFLY_BACKGROUND_MIN_INTERVAL_SECONDS", "3601", "0.25 到 3600 之间的数（单位是秒"],
+	["SFLY_BACKGROUND_MIN_INTERVAL_SECONDS", "2s", "只写数字，单位是秒"],
 	["SFLY_LOG_LIMIT_MB", "10MB", "单位是 MB"],
 	["SFLY_HTTP_PORT", "+8080", "只认不带符号的十进制整数"],
 	["SFLY_HTTP_PORT", "70000", "端口必须是 0 到 65535 之间的整数"],
@@ -107,6 +110,7 @@ describe("main.ts 读数值类环境变量", () => {
 			SFLY_ARTIFACT_LIMIT_MB: "8589934591",
 			SFLY_METRIC_LIMIT_MB: "8589934591",
 			SFLY_LOGIN_IDLE_HOURS: "876000",
+			SFLY_BACKGROUND_MIN_INTERVAL_SECONDS: "3600",
 		});
 
 		expect(result.code, result.output).not.toBe(0);
@@ -397,6 +401,7 @@ const SHAPES: Record<EnvName, readonly string[]> = {
 	SFLY_ARTIFACT_LIMIT_MB: numberShapes(),
 	SFLY_METRIC_LIMIT_MB: numberShapes(),
 	SFLY_LOGIN_IDLE_HOURS: numberShapes(),
+	SFLY_BACKGROUND_MIN_INTERVAL_SECONDS: numberShapes(),
 	SFLY_HTTP_PORT: numberShapes(),
 	SFLY_GRPC_PORT: numberShapes(),
 };
@@ -521,6 +526,7 @@ describe("main.ts：报错回显的总表（每个变量 × 带凭据的各种�
 			"SFLY_ARTIFACT_LIMIT_MB",
 			"SFLY_METRIC_LIMIT_MB",
 			"SFLY_LOGIN_IDLE_HOURS",
+			"SFLY_BACKGROUND_MIN_INTERVAL_SECONDS",
 			"SFLY_HTTP_PORT",
 			"SFLY_HTTP_HOST",
 			"SFLY_GRPC_HOST",

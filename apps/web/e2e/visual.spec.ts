@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Locator, Page } from "@playwright/test";
 import type { SessionEventBody } from "@sfly/schema";
-import { actAs } from "../../server/test/support/credentials.js";
+import { actAs, bearer, TestAccounts } from "../../server/test/support/credentials.js";
 import {
 	AgentUpdateState,
 	type AssignedTask,
@@ -94,7 +94,14 @@ import { focusWallRun, longChainRun, manyRuns, seedWall } from "./wall-support";
 // 视觉回归：对固定状态截图并与 e2e/__screenshots__ 中的基线比对（见 playwright.config.ts）。
 // 数据都是确定的：手动时钟、固定的浏览器时间与时区、内容相同的节点包归档（sha256 不变）、
 // 固定的控制面对外地址（页面上的 install.sh 命令不随端口变化）与版本号（Agent 列表里的版本不随发版变化）。
-test.use({ controlPlaneOptions: { publicHttpUrl: "http://sfly.example:8080", version: "0.1.0" } });
+// 最低支持的 Agent 版本也固定：截图里 Agent 的版本（0.0.9、0.1.0）是固定的显示数据，最低版本每次发版都升（#436）。
+test.use({
+	controlPlaneOptions: {
+		publicHttpUrl: "http://sfly.example:8080",
+		version: "0.1.0",
+		minAgentVersion: "0.0.0",
+	},
+});
 
 async function twoAgents(connectAgent: E2eFixtures["connectAgent"]) {
 	await connectAgent({
@@ -279,7 +286,11 @@ test("Agent 列表：凭据种类和停用（Agent 自己的凭据、共享令�
 // 「窄屏」是最小支持宽度 1280。凭据的前缀和原值是随机的，遮住。
 test.describe("Agent 凭据和停用", () => {
 	test.use({
-		controlPlaneOptions: { version: "1.2.3", publicHttpUrl: "http://sfly.internal:8080" },
+		controlPlaneOptions: {
+			version: "1.2.3",
+			minAgentVersion: "0.0.0",
+			publicHttpUrl: "http://sfly.internal:8080",
+		},
 	});
 	const dialog = (page: Page) => page.getByRole("dialog");
 	/** 弹窗整个在视口里，弹窗和它的主体都没有横向滚动（我看不到基线图，版面靠这个量）。 */
@@ -2126,6 +2137,7 @@ test.describe("开发文档", () => {
 			docsDir: fileURLToPath(new URL("./docs-fixture", import.meta.url)),
 			publicHttpUrl: "http://sfly.example:8080",
 			version: "1.2.3",
+			minAgentVersion: "0.0.0",
 		},
 	});
 
@@ -2173,6 +2185,7 @@ test.describe("账号与登录", () => {
 			controlPlaneOptions: {
 				publicHttpUrl: "http://sfly.example:8080",
 				version: "0.1.0",
+				minAgentVersion: "0.0.0",
 				initialAdmin: ADMIN,
 			},
 		});
@@ -2375,6 +2388,7 @@ test.describe("账号与登录", () => {
 			controlPlaneOptions: {
 				publicHttpUrl: "http://sfly.example:8080",
 				version: "0.1.0",
+				minAgentVersion: "0.0.0",
 				initialAdmin: ADMIN,
 			},
 		});
@@ -2804,4 +2818,55 @@ test("项目密钥页：列表只有名字、最后设置的时间和人（#503�
 	await page.goto("/projects/default/secrets");
 	await expect(page.locator('[data-secret="db-password"]')).toBeVisible();
 	await expect(page).toHaveScreenshot("project-secrets.png");
+});
+
+test("项目设置：成员（项目管理员看到的改角色、移除）和平台管理员的操作（#499）", async ({
+	page,
+	controlPlane,
+	clock,
+}) => {
+	const accounts = new TestAccounts(controlPlane.database.url);
+	try {
+		for (const [login, role] of [
+			["xiaoming", "editor"],
+			["xiaohong", "read_only"],
+		] as const) {
+			await accounts.member("default", await accounts.userNamed(login), role);
+		}
+		await accounts
+			.user("stopped", { displayName: "停用的人", disabled: true })
+			.then((id) => accounts.member("default", id, "read_only"));
+		const root = bearer(
+			await accounts.personalToken(await accounts.userNamed("root", { admin: true }), {
+				name: "巡检脚本",
+			}),
+		);
+		const write = async (method: string, path: string, body: unknown) => {
+			clock.advance(60_000);
+			const res = await controlPlane.fetch(path, {
+				method,
+				credentials: "omit",
+				headers: { ...root, "content-type": "application/json" },
+				body: JSON.stringify(body),
+			});
+			return res.status;
+		};
+		expect(await write("POST", "/projects/default/orchestrations", { name: "巡检" })).toBe(201);
+		expect(await write("PUT", "/projects/default/members/xiaohong", { role: "editor" })).toBe(200);
+		expect(await write("PUT", "/projects/default/members/nobody", { role: "editor" })).toBe(404);
+	} finally {
+		await accounts.close();
+	}
+	// 状态码在响应之后回填：三条都有了再打开页面。
+	await expect
+		.poll(async () => {
+			const res = await controlPlane.fetch("/projects/default/admin-actions");
+			const { actions } = (await res.json()) as { actions: { status: number | null }[] };
+			return actions.map((a) => a.status);
+		})
+		.toEqual([404, 200, 201]);
+	await page.goto("/p/default/settings");
+	await expect(page.locator("[data-admin-action]")).toHaveCount(3);
+	await expect(page.locator("[data-admin-action]").first()).toContainText("被拒绝（404）");
+	await expect(page).toHaveScreenshot("project-settings.png", { fullPage: true });
 });

@@ -13,7 +13,7 @@ import {
 import { defaultMigrationsDir } from "../../src/db/database.js";
 import { DEFAULT_PROJECT } from "../../src/projects/project-id.js";
 import { TestUsers } from "./credentials.js";
-import { registerCredentialIssuer } from "./fake-agent.js";
+import { registerControlPlaneClock, registerCredentialIssuer } from "./fake-agent.js";
 import { ManualClock } from "./manual-clock.js";
 import { prepareStartupTables } from "./migrations.js";
 import { registerCliCredentials } from "./sfly-cli.js";
@@ -99,6 +99,7 @@ export async function startTestControlPlane(
 		defaultCredentials?: boolean;
 	} & Pick<
 		ControlPlaneOptions,
+		| "minAgentVersion"
 		| "logLimitBytes"
 		| "logScanBytes"
 		| "metricLimitBytes"
@@ -135,6 +136,7 @@ export async function startTestControlPlane(
 		| "onSessionEnded"
 		| "initialAdmin"
 		| "loginIdleMs"
+		| "backgroundMinIntervalMs"
 		| "sameOrigins"
 		| "scrypt"
 		| "dummyHash"
@@ -170,6 +172,7 @@ export async function startTestControlPlane(
 			retentionDays: options.retentionDays,
 			purgeWaitMs: options.purgeWaitMs,
 			metricRetentionDays: options.metricRetentionDays,
+			backgroundMinIntervalMs: options.backgroundMinIntervalMs,
 			leaseMs: options.leaseMs,
 			sseHeartbeatMs: options.sseHeartbeatMs,
 			sdkWheelDir: options.sdkWheelDir,
@@ -178,6 +181,7 @@ export async function startTestControlPlane(
 			corsOrigins: options.corsOrigins,
 			docsDir: options.docsDir,
 			version: options.version,
+			minAgentVersion: options.minAgentVersion,
 			publicHttpUrl: options.publicHttpUrl,
 			publicGrpcUrl: options.publicGrpcUrl,
 			agentBinaries: options.agentBinaries,
@@ -271,11 +275,18 @@ export async function startTestControlPlane(
 
 	// 假 Agent 没写 token 时用 Agent 凭据连接：按名字向这个控制面签发（和真实的部署一样，#492）。
 	// 重启后库可能是另一个样子（升级测试会先把库退回旧结构）：凭据重新签发。
-	const registerIssuer = () =>
-		registerCredentialIssuer(current.grpcUrl, async (name) => {
+	// 假 Agent 没传 clock 时按这个控制面的时钟带时钟读数（和真实的 Agent 一样，#436）。
+	const registerIssuer = () => {
+		const unregisterIssuer = registerCredentialIssuer(current.grpcUrl, async (name) => {
 			const issued = await current.agentCredentials.issue(DEFAULT_PROJECT, name);
 			return issued.token;
 		});
+		const unregisterClock = registerControlPlaneClock(current.grpcUrl, clock);
+		return () => {
+			unregisterIssuer();
+			unregisterClock();
+		};
+	};
 	let unregister = registerIssuer();
 	// 命令行连这个控制面时默认带上个人令牌（sfly-cli.ts）。用户第一次用到时才建（启动时不建：
 	// 「还没有任何用户」的初始化页要看到空库）；`spawnSfly` 同步起进程，用之前先 `await cp.users.user()`。

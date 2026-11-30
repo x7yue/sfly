@@ -153,7 +153,7 @@ const ERROR_KINDS: Record<ProtoErrorKind, ErrorKind> = {
 };
 
 /** 任务由 Agent 负责（派发阶段或执行阶段）。 */
-/** 任务行上「结束时的时钟偏差」两列的值；没有偏差（旧版本 Agent、不是 Agent 上报的结束）时不写这两列。 */
+/** 任务行上「结束时的时钟偏差」两列的值；没有偏差（结果没带读数、不是 Agent 上报的结束）时不写这两列。 */
 const endClockOffset = (offset: ClockOffset | undefined) =>
 	offset ? { endClockOffsetMs: offset.offsetMs, endClockOffsetMeasuredAt: offset.measuredAt } : {};
 
@@ -256,7 +256,7 @@ export class Engine implements AgentSessionHandler {
 			/** 尝试离开 Agent 之手、删除运行的加密副本（released.ts）。 */
 			releases: Releases;
 			/** 运行的链接（控制台里的运行页），派发时版本冲突的说明里用（version-conflict.ts）。 */
-			runLink: (runId: string) => string;
+			runLink: (project: string, runId: string) => string;
 		},
 	) {}
 
@@ -683,7 +683,7 @@ export class Engine implements AgentSessionHandler {
 				// Welcome 之后的第一次心跳：Agent 已准备好环境，提交后立即派发排队中的任务（#219）。
 				if (conn.heartbeat()) step.touchedAgents.add(conn.ref);
 			});
-			// 不带更新状态的心跳（旧版本 Agent）不改变已保存的状态。
+			// 不带更新状态的心跳不改变已保存的状态。
 			if (update) await this.deps.hub.recordUpdate(conn, update);
 		}
 	}

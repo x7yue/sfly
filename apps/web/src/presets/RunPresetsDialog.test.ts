@@ -15,7 +15,7 @@ import { PresetForm } from "./RunPresetsDialog";
 vi.mock("#/lib/project", async (original) => ({
 	...(await original<typeof import("#/lib/project")>()),
 	useProject: () => "default",
-	useProjectScopes: () => [],
+	useProjectScopes: () => ({ known: false, why: "loading" }),
 }));
 
 const NAMES = ["constructor", "toString", "__proto__"] as const;

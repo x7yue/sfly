@@ -129,7 +129,7 @@ impl Bucket {
             min,
             max,
             labels: labels.into_iter().collect(),
-            // 协议里 0 表示没有读数（旧版本 Agent）。
+            // 协议里 0 表示没有读数。
             monotonic_ms: (second * 1000).max(1),
         }
     }
