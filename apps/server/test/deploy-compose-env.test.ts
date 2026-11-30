@@ -1,4 +1,4 @@
-// `deploy/.env.example` 列的变量和 `deploy/docker-compose.yml` 的 `environment` 对得上（#650）。
+// `deploy/.env.example` 列的变量和 `deploy/docker-compose.yml`（加上第二台工作台的 `docker-compose.workbench-b.yml`）的 `environment` 对得上（#650）。
 //
 // 用 compose 部署的人按 `.env.example` 在 `.env` 里写 `SFLY_TRUST_PROXY`，compose 的 `environment` 里没有它，写了传不进容器：
 // 控制面放在反向代理后面时登录限速看到的来源地址一直是代理的，所有人共用一个来源（和 #577 修的「写了也不生效」同一类）。
@@ -10,7 +10,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const deployDir = join(import.meta.dirname, "..", "..", "..", "deploy");
-const composeText = readFileSync(join(deployDir, "docker-compose.yml"), "utf8");
+// 第二台工作台的文件（#796）叠在 docker-compose.yml 上：它的 environment 也是 `.env` 传进容器的路。
+const composeText = ["docker-compose.yml", "docker-compose.workbench-b.yml"]
+	.map((file) => readFileSync(join(deployDir, file), "utf8"))
+	.join("\n");
 const envExampleText = readFileSync(join(deployDir, ".env.example"), "utf8");
 
 /** `.env.example` 里列的变量名：`NAME=…` 和注释掉的例子 `# NAME=…` 都算。 */

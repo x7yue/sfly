@@ -518,6 +518,22 @@ def test_a_failed_install_leaves_no_marker_and_does_not_start_the_agent(harness:
     assert harness.lines("agent.runs") == ["agent"]
 
 
+def test_the_missing_credential_message_says_how_to_issue_one_in_this_workbench_s_project(
+    harness: Harness,
+) -> None:
+    # 两台工作台（#796）：提示里是这台所在的项目，不写死默认项目，也不只叫人去改第一台的变量。
+    result = harness.run(SFLY_WORKBENCH_TOKEN="", SFLY_WORKBENCH_PROJECT="beta")
+
+    assert result.returncode != 0
+    assert f"sfly api POST /projects/beta/agents/{NAME}/credentials" in result.stderr
+    assert "/projects/default/" not in result.stderr
+    assert "SFLY_WORKBENCH_B_TOKEN" in result.stderr
+    assert harness.lines("install.runs") == []
+    # 没有给项目时写占位，不猜成默认项目。
+    unnamed = harness.run(SFLY_WORKBENCH_TOKEN="")
+    assert "/projects/<这台工作台所在的项目>/agents/" in unnamed.stderr
+
+
 def test_an_unreachable_control_plane_stops_before_installing(harness: Harness) -> None:
     result = harness.run(FAKE_CURL_FAIL="1")
 
@@ -571,12 +587,6 @@ def test_a_missing_variable_stops_the_container_and_says_which_one(
     assert mentioned in result.stderr
     assert harness.lines("curl.args") == []
     assert harness.lines("agent.runs") == []
-
-
-def test_the_missing_credential_message_says_how_to_issue_one(harness: Harness) -> None:
-    result = harness.run(SFLY_WORKBENCH_TOKEN="")
-
-    assert f"sfly api POST /projects/default/agents/{NAME}/credentials" in result.stderr
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root 写得了任何目录")
