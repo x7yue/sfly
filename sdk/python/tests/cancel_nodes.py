@@ -55,3 +55,19 @@ def fail_while_cleaning_up(ctx: Context, ready_file: str) -> None:
             time.sleep(0.01)  # noqa: TID251 节点一直在跑，等取消
     finally:
         raise RuntimeError("清理时出错")
+
+
+@node(outputs=[])
+def catch_own_cancelled_then_keep_running(ctx: Context, ready_file: str, cleaned_file: str) -> None:
+    """节点自己 `raise sfly.Cancelled`、自己接住、接着跑（例如放弃这一轮重来）；之后平台取消时
+    送达的 SIGTERM 照样在它的代码里抛出 `Cancelled`，`finally` 里的清理执行得到。"""
+    try:
+        raise sfly.Cancelled("放弃这一轮")
+    except sfly.Cancelled:
+        pass
+    try:
+        Path(ready_file).write_text("", encoding="utf-8")
+        while True:
+            time.sleep(0.01)  # noqa: TID251 节点接着跑，等平台取消
+    finally:
+        Path(cleaned_file).write_text("清理了", encoding="utf-8")

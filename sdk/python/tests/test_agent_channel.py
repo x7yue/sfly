@@ -274,8 +274,6 @@ def test_a_cancelled_reply_in_a_background_thread_leaves_sigterm_to_the_main_thr
 
     with pytest.raises(sfly.Cancelled, match="SIGTERM"):
         on_sigterm(signal.SIGTERM, None)
-    # 主线程已经收到过：再来一次 SIGTERM 不再抛。
-    on_sigterm(signal.SIGTERM, None)
     agent.close()
 
 

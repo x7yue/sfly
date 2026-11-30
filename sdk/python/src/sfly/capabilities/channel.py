@@ -16,9 +16,9 @@ Agent 回复若干行 JSON：
 Agent 自己卡住时也不会永远等下去。任务被取消时：Agent 回复 `cancelled`，调用抛出 `Cancelled`；
 任务进入收尾时间（取消标记出现：取消、超时、被停止子流程节点停止都一样）之后新发起的调用
 一开始就抛出 `Cancelled`，不连 Agent；
-主线程里的调用同时会被 SIGTERM 打断（执行器把它变成 `Cancelled`），两者谁先到都只抛一次
-（`sfly.Cancelled` 在主线程里构造时记下「已经抛出过」）。关掉连接（`close()`、提前停止迭代）
-即放弃调用，Agent 随之放弃。
+主线程里的调用同时会被 SIGTERM 打断（执行器把它变成 `Cancelled`）：回复先到时，处理这个
+`Cancelled` 期间送达的 SIGTERM 不再抛第二次（`sfly.context.on_sigterm`）。
+关掉连接（`close()`、提前停止迭代）即放弃调用，Agent 随之放弃。
 """
 
 from __future__ import annotations

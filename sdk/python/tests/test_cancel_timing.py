@@ -13,6 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from cancel_nodes import (
+    catch_own_cancelled_then_keep_running,
     fail_while_cleaning_up,
     raise_on_cancel_the_old_way,
     raise_on_cancel_then_save,
@@ -86,3 +87,20 @@ def test_another_error_while_cleaning_up_after_the_sigterm_is_still_recorded_as_
     assert result.status == "cancelled", result.error
     # 清理时的异常照常写完整的堆栈（标准错误，ERROR 级）。
     assert any("RuntimeError: 清理时出错" in line.message for line in result.logs)
+
+
+def test_a_node_that_caught_its_own_cancelled_and_kept_running_still_gets_cancelled_by_the_sigterm(
+    tmp_path: Path,
+) -> None:
+    """节点自己 raise、接住、接着跑（#995 第 1 轮复审的反例）：之后平台取消送达的 SIGTERM 照样抛出
+    `Cancelled`，节点在宽限期里清理完退出，不是等到宽限期满被强制杀掉。"""
+    ready, cleaned = tmp_path / "ready", tmp_path / "cleaned.txt"
+    result = run_node(
+        catch_own_cancelled_then_keep_running,
+        {"ready_file": str(ready), "cleaned_file": str(cleaned)},
+        cancel_when=lambda partial: ready.exists(),
+        grace=3,
+        work_dir=tmp_path / "work",
+    )
+    assert result.status == "cancelled", result.error
+    assert cleaned.read_text(encoding="utf-8") == "清理了"

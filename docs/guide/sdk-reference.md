@@ -964,16 +964,16 @@ def compress_rotated_logs(
 | `ctx.cancelled()` | 任务是不是进入了收尾时间（取消标记出现了）；不说明原因 |
 | `sfly.testing.run_node(…, cancel_when=…, cancel_after=…, grace=…, signal_delay=…)` | 在单元测试里模拟取消，见下面的「`sfly.testing`：单元测试」 |
 
-SIGTERM 怎么变成 `Cancelled`、一次取消只抛一次，由执行器负责，节点不用自己装信号处理函数。宽限期由 Agent 设（`--terminate-grace` / `SFLY_TERMINATE_GRACE`，默认 10 秒），节点里改不了。
+SIGTERM 怎么变成 `Cancelled`、清理期间不再抛第二次，由执行器负责，节点不用自己装信号处理函数。宽限期由 Agent 设（`--terminate-grace` / `SFLY_TERMINATE_GRACE`，默认 10 秒），节点里改不了。
 
-**旧写法**：`sfly.context.cancelled_error(消息)` 不是公开接口，SDK 0.6.0 起弃用：直接 `raise sfly.Cancelled(消息)`，效果相同（主线程里构造 `Cancelled` 时记下「已经抛出过」，随后送达的 SIGTERM 不再抛第二次）。旧名照样能用，调用时任务日志里有一行来源 sdk、级别 WARN 的提示，写明改成什么、在哪一行。节点包要同时支持更早的 SDK（`requires-sdk` 低于 0.6.0）时继续用旧名：更早的 SDK 上节点自己 `raise sfly.Cancelled` 不记「已经抛出过」，随后的 SIGTERM 会把 `finally` 里的清理打断一次。
+**旧写法**：`sfly.context.cancelled_error(消息)` 不是公开接口，SDK 0.6.0 起弃用：直接 `raise sfly.Cancelled(消息)`，效果相同（处理它的 `except` / `finally` 里送达的 SIGTERM 不再抛第二次）。旧名照样能用，调用时任务日志里有一行来源 sdk、级别 WARN 的提示，写明改成什么、在哪一行。节点包要同时支持更早的 SDK（`requires-sdk` 低于 0.6.0）时继续用旧名：更早的 SDK 上节点自己 `raise sfly.Cancelled` 不记「已经抛出过」，随后的 SIGTERM 会把 `finally` 里的清理打断一次。
 
 ### 时序
 
 | 时刻 | 平台做什么 | 节点这时 | 这次尝试记成 |
 |---|---|---|---|
 | 收尾开始 | Agent 写取消标记：`ctx.cancelled()` 从这一刻起为真；这个节点里新的 Agent 能力调用、产物下载一开始就抛出 `sfly.Cancelled`，正在进行的调用随之放弃 | 看到标记后不抛异常、当作做完了正常返回（哪怕写了成功的结果） | 按收尾的原因记：用户取消是已取消，超时是 `timeout`（按 `retries` 重试），被停止子流程节点停止是已停止；**不是成功**，输出丢弃 |
-| 紧接着 | 向任务的进程树发 SIGTERM：执行器在节点的主线程里抛出 `sfly.Cancelled`（节点自己已经抛出过的不再抛；后台线程里收不到） | 抛出 `Cancelled`（自己抛的、或执行器抛的），`except` / `finally` / `with` 里的清理执行完结束；清理时又抛出别的异常 | 同上：不看节点写的结果；清理时的异常照常写完整的堆栈 |
+| 紧接着 | 向任务的进程树发 SIGTERM：执行器在节点的主线程里抛出 `sfly.Cancelled`（主线程正在处理一个 `Cancelled` 时不再抛；后台线程里收不到） | 抛出 `Cancelled`（自己抛的、或执行器抛的），`except` / `finally` / `with` 里的清理执行完结束；清理时又抛出别的异常 | 同上：不看节点写的结果；清理时的异常照常写完整的堆栈 |
 | 收尾开始 + 宽限期（默认 10 秒） | 整棵进程树被强制杀掉（SIGKILL），节点和它起的子进程都在其中 | 还没结束：清理没做完的就没做了 | 同上 |
 | 强制取消（宽限期内再取消一次，或命令行 `sfly run cancel --force`） | 立即杀掉整棵进程树，不等宽限期 | — | 已取消 |
 | Agent 自己退出（收到 SIGTERM 或 Ctrl-C、自更新） | 和上面一样先写标记、发 SIGTERM、宽限期后杀掉，但不上报结果 | — | `agent_lost`，按 `retries` 重试 |
@@ -990,6 +990,7 @@ SIGTERM 怎么变成 `Cancelled`、一次取消只抛一次，由执行器负责
 - 后台线程里收不到异常，用 `ctx.cancelled()` 轮询任务是否进入了收尾时间：取消、超时、被停止子流程节点停止下它都是真（Agent 都先写取消标记；Agent 自己退出时也一样），不说明原因；清理代码也可以靠它知道「平台留给收尾的时间不多了」，把等待压短（在 `finally` 里停几个服务，每个都用满宽限期的话，后面的来不及停）。
 - 后台线程里正在进行的 Agent 能力调用在进入收尾时间时也会抛出 `sfly.Cancelled`。线程里没接住的 `Cancelled` 和主线程一样是正常终止：不写 ERROR 级的堆栈，只在日志里留一行 INFO，写明是哪个线程、停在哪，例如 `后台线程 poller：任务正在收尾或已结束，调用已放弃，执行到 my_pkg.watch.run 第 20 行`（节点模块导入了 `threading` 时；线程里别的异常照旧写堆栈）。
 - 后台线程里的 `Cancelled` 经队列或 `Future.result()` 交给主线程重新抛出时，主线程已经在处理这个取消：随后送达的 SIGTERM 不再抛第二次，`except Cancelled` 和 `finally` 里的清理不会被再打断一次。主线程正在处理的是别的异常（节点自己出错了在清理）时，SIGTERM 照常抛出 `Cancelled`。
+- 节点接住了 `Cancelled`（自己抛的或执行器抛的）、接着跑了：处理已经结束，之后再来的 SIGTERM 照常抛出 `Cancelled`。平台对一次取消、超时只发一次 SIGTERM，Agent 退出时会向还在宽限期里的执行器再发一次。
 - 节点结束后还要存活的资源，由创建它的节点输出句柄，清理写成另一个节点，在场景里设为 always 节点（前面的节点失败或运行被取消时仍然执行）。
 
 ## `sfly.testing`：单元测试
