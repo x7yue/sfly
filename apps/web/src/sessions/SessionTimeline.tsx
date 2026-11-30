@@ -21,6 +21,7 @@ import { fixed, joinUntrusted } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { CommitRow } from "./CommitRow";
+import { OperationRow } from "./OperationRow";
 import { RecordRow } from "./RecordRow";
 import { steerDeliveryLabel, turnEndText, turnEndTone, userRoleLabel } from "./session-text";
 import { ToolRow } from "./ToolRow";
@@ -183,6 +184,8 @@ const TimelineRow = memo(function TimelineRow({
 		case "run":
 		case "version":
 			return <RecordRow item={item} />;
+		case "operation":
+			return <OperationRow item={item} />;
 		case "notice":
 			return <NoticeRow item={item} />;
 		case "session_ended":

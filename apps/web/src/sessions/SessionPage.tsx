@@ -28,6 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { EndSession, endMutationKey } from "./EndSession";
 import { ExposureLine } from "./ExposureLine";
+import { PendingOperations } from "./PendingOperations";
 import { READINESS_ID, ReadinessLine } from "./ReadinessLine";
 import { ResultsPanel } from "./ResultsPanel";
 import { SessionGrants } from "./SessionGrants";
@@ -47,8 +48,8 @@ import { useSessionTimeline } from "./use-session-timeline";
 
 /**
  * 会话页（#542、#544）：顶栏是标题、状态（排队中写排第几）和「停止」（在做、排队中时；排队中点它是移出队列）、「结束会话」，
- * 下面左边是时间线，底部是输入框（空闲时接着说，在做时发出去的是插话，排队中不能说），右边是「联调时可以使用项目密钥」的开关（#497，
- * `SessionSecrets`）和「成果」（#547，`ResultsPanel`）。
+ * 下面左边是时间线，底部是输入框（空闲时接着说，在做时发出去的是插话，排队中不能说），右边是待批准的操作（#496，`PendingOperations`，
+ * 有的时候才有）、「联调时可以使用项目密钥」的开关（#497，`SessionSecrets`）、会话的勾选（#495）和「成果」（#547，`ResultsPanel`）。
  * 每次打开都重新读历史（不用缓存里的旧数据）：事件流只补打开之后的。
  */
 export function SessionPage({ id }: { id: string }) {
@@ -106,7 +107,7 @@ function useSessionListing(
 }
 
 function LiveSession({ detail }: { detail: SessionDetailResponse }) {
-	const { state, results, loadOlder, loadingOlder, olderError, gone, syncQueue } =
+	const { state, results, operationsSeq, loadOlder, loadingOlder, olderError, gone, syncQueue } =
 		useSessionTimeline(detail);
 	const navigate = useNavigate();
 	/** 会话已经没有了（新建会话等第一轮结局期间点了停止，没有被碰过的会话被删掉）：回到列表。是这个错误就返回 true。 */
@@ -193,6 +194,12 @@ function LiveSession({ detail }: { detail: SessionDetailResponse }) {
 							data-testid="session-results-scroll"
 							className="max-h-[40dvh] min-h-0 overflow-y-auto @min-[52rem]:max-h-none"
 						>
+							{/* 待批准的操作（#496）在最上面：右栏里唯一要人动手的东西，窄窗口里这一栏只有四成高，放下面会被挤到看不见。 */}
+							<PendingOperations
+								sessionId={detail.id}
+								project={detail.project}
+								signal={operationsSeq}
+							/>
 							<SessionSecrets
 								id={detail.id}
 								value={secretsAllowed}
