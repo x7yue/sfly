@@ -4,11 +4,11 @@ import type { RunFocusItem } from "@sfly/schema";
 import { cn } from "cn";
 import type { ReactElement, ReactNode } from "react";
 import { nodeStatusView, StatusDot } from "#/components/status";
-import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
-import { FOCUS, TERM } from "#/lib/copy";
+import { MemberText, UntrustedParts } from "#/components/untrusted-text";
+import { TERM } from "#/lib/copy";
 import { AnomalyNote } from "./AnomalyNote";
 import { FocusValue } from "./FocusValue";
-import { readingFoot, readingLabel } from "./focus-format";
+import { chartMissingParts, readingFoot, readingLabel } from "./focus-format";
 
 /**
  * 关注项读数：一个关注项（或主指标）的一格读数，读数之间只用 1px 分隔，不套卡片。
@@ -55,7 +55,7 @@ export function FocusReadout({
 						</span>
 						{item.unavailable ? (
 							<span className="text-xs text-fg-3">
-								<UntrustedText text={FOCUS.chartMissing(item.chart)} />
+								<UntrustedParts parts={chartMissingParts(item.chart)} />
 							</span>
 						) : (
 							<FocusValue item={item} className="truncate" />

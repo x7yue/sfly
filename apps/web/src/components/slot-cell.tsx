@@ -29,7 +29,7 @@ export function SlotCell({
 	/** 控制台 Agent 列的一行形式。 */
 	compact?: boolean;
 	/** 追加在可访问名称末尾的说明（`children` 里的动作、异常的关注项）；读屏用户不看画面，名称里要有它们。 */
-	summary?: string | undefined;
+	summary?: TextPart[] | undefined;
 	/** 追加在格子底部的内容。 */
 	children?: React.ReactNode;
 }) {
@@ -123,12 +123,12 @@ export const taskChainLabel = (task: Pick<RunningTaskView, "chain_name">): TextP
 /** 格子的可访问名称：节点、场景，以及调用方补充的说明（正在做的动作、进度的说明：别人写的文字，先过 `untrustedPlain`）。 */
 export const slotLabel = (
 	task: Pick<RunningTaskView, "node_id" | "display_name" | "orchestration_name">,
-	summary?: string,
+	summary?: TextPart[],
 ): string =>
 	untrustedPartsPlain([
 		fixed`节点 `,
 		...nodeNameParts(task),
 		fixed`，场景 `,
 		member("scenario.name", task.orchestration_name),
-		...(summary ? [fixed`，`, untrusted(summary)] : []),
+		...(summary ? [fixed`，`, ...summary] : []),
 	]);

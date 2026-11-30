@@ -81,13 +81,14 @@ export async function renamePresetInDb(
 	presetId: string,
 	name: string,
 	description?: string,
+	updatedBy?: string,
 ): Promise<void> {
 	const client = new pg.Client({ connectionString: databaseUrl });
 	await client.connect();
 	try {
 		const { rowCount } = await client.query(
-			"update run_presets set name = $2, description = coalesce($3, description) where id = $1",
-			[presetId, name, description ?? null],
+			"update run_presets set name = $2, description = coalesce($3, description), updated_by = coalesce($4, updated_by) where id = $1",
+			[presetId, name, description ?? null, updatedBy ?? null],
 		);
 		if (rowCount !== 1) throw new Error(`没有运行预设 ${presetId}`);
 	} finally {

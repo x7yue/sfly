@@ -29,6 +29,17 @@ export const nodeNameParts = (node: {
 		{ field: "node.display_name", text: node.display_name },
 	);
 
+/**
+ * 包节点的类型：「包名/节点类型」，给出版本时接「@版本」。包名、节点类型、版本各自是一段：拼成一个串再处理的话，
+ * 节点类型、版本开头的零宽连接符这类跟在 `/`、`@` 后面，位置规则就判断不到了。
+ */
+export const packageNodeParts = (pkg: string, node: string, version?: string): TextPart[] => [
+	member("package.name", pkg),
+	fixed`/`,
+	member("package.node_type", node),
+	...(version === undefined ? [] : [fixed`@`, untrusted(version)]),
+];
+
 /** 子流程的名称（`subflowLabel` 的分段写法）：填了空名称时是「未命名子流程」。 */
 export const subflowNameParts = (name: string): TextPart[] =>
 	name === "" ? [fixed`未命名子流程`] : [member("subflow.name", name)];

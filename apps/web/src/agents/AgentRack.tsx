@@ -20,11 +20,11 @@ import { NodeName } from "#/components/node-name";
 import { Panel } from "#/components/page";
 import { IdleSlots, idleSlotCount, taskChainLabel } from "#/components/slot-cell";
 import { nodeStatusView, StatusDot, StatusPill } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { attemptLabel, queuedLabel, slotUsageLabel, TERM } from "#/lib/copy";
 import { formatClockOffset, formatDateTime, formatFullDateTime, shortId } from "#/lib/format";
 import { member } from "#/lib/member-fields";
-import { fixed, untrusted } from "#/lib/untrusted-text";
+import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
 import { Truncate } from "@/components/ui/truncate";
 
@@ -164,7 +164,7 @@ function RackStatus({ agent }: { agent: AgentView }) {
 			)}
 			{!update && installing && agent.install?.package && (
 				<span className="font-mono text-2xs text-fg-3">
-					<UntrustedText text={`${agent.install.package}@${agent.install.version}`} />
+					<UntrustedParts parts={installParts(agent.install)} />
 				</span>
 			)}
 			{clockOffset && (
@@ -189,7 +189,7 @@ function RackStatus({ agent }: { agent: AgentView }) {
 					{/* 为别的项目的任务装的没有包名（#500）。 */}
 					{agent.install.package ? (
 						<>
-							安装 <UntrustedText text={`${agent.install.package}@${agent.install.version}`} /> 失败
+							安装 <UntrustedParts parts={installParts(agent.install)} /> 失败
 						</>
 					) : (
 						"安装节点包失败"
@@ -231,7 +231,9 @@ function RackFacts({
 			</span>
 			{online && agent.version_mismatch && <span>控制面 {controlPlaneVersion}</span>}
 			<span className="font-mono text-fg-2">
-				<UntrustedText text={`${agent.info.os || "?"}/${agent.info.arch || "?"}`} />
+				<UntrustedParts
+					parts={[untrusted(agent.info.os || "?"), fixed`/`, untrusted(agent.info.arch || "?")]}
+				/>
 			</span>
 			<span>
 				对外地址{" "}
@@ -308,3 +310,10 @@ function endpointLabel({ address, port }: AgentView["endpoint"]): string {
 	if (port === null) return address;
 	return `${address.includes(":") ? `[${address}]` : address}:${port}`;
 }
+
+/** 正在装、装失败的节点包：「包名@版本」，包名、版本各自是一段（Agent 报的）。 */
+const installParts = (install: { package: string; version: string }): TextPart[] => [
+	member("package.name", install.package),
+	fixed`@`,
+	untrusted(install.version),
+];

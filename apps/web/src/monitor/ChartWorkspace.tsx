@@ -28,8 +28,7 @@ import {
 	PROGRESS_LABEL,
 } from "#/lib/copy";
 import { formatDuration, formatProgress } from "#/lib/format";
-import { member } from "#/lib/member-fields";
-import { nodeNameParts } from "#/lib/run-names";
+import { nodeNameParts, packageNodeParts } from "#/lib/run-names";
 import {
 	fixed,
 	joinParts,
@@ -630,11 +629,7 @@ function NodeGroup({
 					? MESSAGE.loading
 					: noData;
 	// 包名、节点类型各自是一段（`包/节点类型`）。
-	const title = [
-		member("package.name", entry.package),
-		fixed`/`,
-		member("package.node_type", entry.node),
-	];
+	const title = packageNodeParts(entry.package, entry.node);
 	// 只用在属性和纯文字里（读屏名称、悬停提示）：显示名称、节点 ID 是成员写的，各自写成看得见的样子。
 	const name = untrustedPartsPlain(nodeNameParts(node));
 	return (
@@ -831,7 +826,10 @@ function NodeSummary({ group, now }: { group: ChartGroup; now: number }) {
 	return (
 		<div data-testid="node-summary" className="flex flex-wrap items-center gap-6 px-1 py-1">
 			<StatusPill kind={status.kind}>{status.label}</StatusPill>
-			{item("节点类型", <UntrustedText text={`${entry.package}/${entry.node}@${entry.version}`} />)}
+			{item(
+				"节点类型",
+				<UntrustedParts parts={packageNodeParts(entry.package, entry.node, entry.version)} />,
+			)}
 			{item("Agent", <UntrustedText text={node.agent ?? "—"} />)}
 			{item(
 				NODE_TOTAL_LABEL,

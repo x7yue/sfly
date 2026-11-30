@@ -10,31 +10,51 @@ import { cn } from "cn";
 import { ChevronDownIcon, ChevronUpIcon, GripVerticalIcon, XIcon } from "lucide-react";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 import { NodeName } from "#/components/node-name";
-import { UntrustedText } from "#/components/untrusted-text";
+import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { ACTION, CHART_TYPE_LABEL, FOCUS, INSPECTOR_PAGE, TERM } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
-import { memberPlain } from "#/lib/member-fields";
+import { member, memberPlain } from "#/lib/member-fields";
 import { nodeNameParts } from "#/lib/run-names";
-import { untrustedPartsPlain, untrustedPlain } from "#/lib/untrusted-text";
+import {
+	fixed,
+	type TextPart,
+	untrusted,
+	untrustedPartsPlain,
+	untrustedPlain,
+} from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Truncate } from "@/components/ui/truncate";
 import { QuotaCount } from "./FocusToggle";
+import { chartMissingParts, removedAnnouncement, restoredAnnouncement } from "./focus-format";
 import { indexAfterDrop, moveItem, renamedItem } from "./focus-list-edit";
 import { useFocusItems } from "./use-focus-items";
 
 /** 失效的项为什么失效；可用的项没有。 */
-function invalidReason(item: FocusItemView, headVersion: number): string | null {
+/** 失效的原因（分段：节点 ID 是成员写的、图表标题是节点包声明的，各自是一段）。 */
+function invalidReason(item: FocusItemView, headVersion: number): TextPart[] | null {
 	switch (item.status) {
 		case "ok":
 			return null;
 		case "node_missing":
 			return item.last_version === null
-				? `节点 ${item.node_id} 不在任何版本里（复制场景时带过来的），运行里不会显示这一项`
-				: `节点 ${item.node_id} 不在最新版本 v${headVersion} 里，只在运行 v${item.last_version} 及更早版本时显示`;
+				? [
+						fixed`节点 `,
+						member("node.id", item.node_id),
+						fixed` 不在任何版本里（复制场景时带过来的），运行里不会显示这一项`,
+					]
+				: [
+						fixed`节点 `,
+						member("node.id", item.node_id),
+						fixed` 不在最新版本 v`,
+						untrusted(String(headVersion)),
+						fixed` 里，只在运行 v`,
+						untrusted(String(item.last_version)),
+						fixed` 及更早版本时显示`,
+					];
 		case "chart_missing":
-			return FOCUS.chartMissing(item.chart);
+			return chartMissingParts(item.chart);
 	}
 }
 
@@ -120,14 +140,14 @@ export function FocusListPage({
 		setRemoved({ name: focusName(item), key: focusKey(item), before: items, after });
 		refocus.current = "undo";
 		focus.replace(after);
-		setAnnouncement(`已移除「${memberPlain("focus_item.title", focusName(item))}」，可以撤销`);
+		setAnnouncement(removedAnnouncement(focusName(item)));
 	};
 
 	const undo = () => {
 		if (removed === null) return;
 		refocus.current = `${removed.key}/name`;
 		focus.replace(removed.before);
-		setAnnouncement(`已恢复「${removed.name}」`);
+		setAnnouncement(restoredAnnouncement(removed.name));
 		setRemoved(null);
 	};
 
@@ -166,8 +186,11 @@ export function FocusListPage({
 				</p>
 				{edit && (
 					<p className="m-0 text-fg-2">
-						{TERM.lastEdited} <b className="font-medium text-fg-1">{edit.updated_by}</b> ·{" "}
-						{formatDateTime(edit.updated_at)}，
+						{TERM.lastEdited}{" "}
+						<b className="font-medium text-fg-1">
+							<MemberText field="account.name" text={edit.updated_by} />
+						</b>{" "}
+						· {formatDateTime(edit.updated_at)}，
 						{/* 控制面拼的句子，里面带着图表标题（节点包声明的、没起名时的显示名）：整句当别人写的文字。 */}
 						<UntrustedText text={edit.summary} />
 					</p>
@@ -177,7 +200,7 @@ export function FocusListPage({
 				<div className="flex items-center gap-2 rounded-md border border-border bg-raised px-2.5 py-2 text-xs text-fg-2">
 					<span className="min-w-0 flex-1">
 						已移除「
-						<UntrustedText text={removed.name} />
+						<MemberText field="focus_item.title" text={removed.name} />
 						」，正在跑的运行也去掉了这一项。
 					</span>
 					<Button size="sm" data-focus-id="undo" onClick={undo}>
@@ -254,7 +277,7 @@ export function FocusListPage({
 										</div>
 										{reason && (
 											<div className="px-2.25 text-xs text-fg-3">
-												<UntrustedText text={reason} />
+												<UntrustedParts parts={reason} />
 											</div>
 										)}
 									</div>

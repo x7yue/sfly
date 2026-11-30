@@ -4,9 +4,12 @@ import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-quer
 import { CheckIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { QueryView, TableSkeleton } from "#/components/feedback/states";
+import { MemberText, UntrustedParts } from "#/components/untrusted-text";
 import { apiQuery, callApi } from "#/lib/api";
 import { MESSAGE, PRESET_INVALID_LABEL, TERM } from "#/lib/copy";
 import { errorText, formatDateTime } from "#/lib/format";
+import { member } from "#/lib/member-fields";
+import { fixed, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { ParamField } from "#/run-drawer/ParamField";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,7 +33,7 @@ import {
 	hasRepairErrors,
 	keepGone,
 	noRepair,
-	problemsText,
+	problemsParts,
 	type Repair,
 	refilled,
 	repairDraft,
@@ -47,7 +50,7 @@ import {
 	isRef,
 	type PresetDraft,
 	paramIssues,
-	presetParamText,
+	presetParamParts,
 	setRefMode,
 	toggleParam,
 	toPresetBody,
@@ -60,7 +63,7 @@ import { RefToggle, SECRET_NAME_HELP, SecretNameInput, useCanListSecrets } from 
  * 弹窗打开时不发通知（docs/DESIGN-SYSTEM.md「通知与横幅」），操作的结果就写在回到的这一屏上。
  */
 type View =
-	| { kind: "list"; receipt?: string }
+	| { kind: "list"; receipt?: TextPart[] }
 	| { kind: "form"; preset?: PresetView; draft?: PresetDraft }
 	| { kind: "copy"; preset: PresetView }
 	| { kind: "delete"; preset: PresetView };
@@ -108,7 +111,7 @@ export function RunPresetsDialog({
 	});
 	const entry = head.data?.document.nodes.find((n) => n.kind === "entry");
 	const decls: ParamDeclView[] = entry?.kind === "entry" ? entry.params : [];
-	const toList = (focus: string, receipt?: string) => {
+	const toList = (focus: string, receipt?: TextPart[]) => {
 		setView({ kind: "list", ...(receipt && { receipt }) });
 		setFocusKey(focus);
 	};
@@ -178,8 +181,8 @@ function PresetList({
 	scenarioName: string;
 	archived: boolean;
 	presets: UseQueryResult<{ presets: PresetView[] }>;
-	/** 刚做完的保存、复制或删除的结果。 */
-	receipt: string | undefined;
+	/** 刚做完的保存、复制或删除的结果（拼着预设的名称，分段）。 */
+	receipt: TextPart[] | undefined;
 	canCreate: boolean;
 	noParams: boolean;
 	/** 从别的屏回到列表时要放回焦点的按钮（见 RunPresetsDialog）；没有时不动。 */
@@ -204,7 +207,8 @@ function PresetList({
 			<DialogHeader>
 				<DialogTitle>{TERM.runPreset}</DialogTitle>
 				<DialogDescription>
-					「{scenarioName}」保存的几套入口参数。触发运行时选用一套，预设参数取它保存的值、不能修改，
+					「<MemberText field="scenario.name" text={scenarioName} />
+					」保存的几套入口参数。触发运行时选用一套，预设参数取它保存的值、不能修改，
 					其余参数照常填写。预设不属于场景版本，修改后不会生成新版本，立即生效。
 					{archived && "场景已归档：运行预设原样保留，也能修改；恢复场景后照常使用。"}
 				</DialogDescription>
@@ -213,7 +217,9 @@ function PresetList({
 				{receipt && (
 					<output className="mb-3 flex items-center gap-1.5 text-xs text-ok [&_svg]:size-3.5 [&_svg]:flex-none">
 						<CheckIcon aria-hidden />
-						{receipt}
+						<span>
+							<UntrustedParts parts={receipt} />
+						</span>
 					</output>
 				)}
 				<QueryView
@@ -236,7 +242,7 @@ function PresetList({
 								>
 									<div className="min-w-0 flex-1">
 										<div className="font-medium wrap-anywhere text-fg-1">
-											{preset.name}
+											<MemberText field="preset.name" text={preset.name} />
 											{preset.status === "invalid" && (
 												<Badge variant="danger" className="ml-2 align-middle">
 													{PRESET_INVALID_LABEL}
@@ -244,7 +250,9 @@ function PresetList({
 											)}
 										</div>
 										{preset.description && (
-											<div className="text-xs wrap-anywhere text-fg-3">{preset.description}</div>
+											<div className="text-xs wrap-anywhere whitespace-pre-line text-fg-3">
+												<MemberText field="preset.description" text={preset.description} />
+											</div>
 										)}
 										<div className="mt-1 font-mono text-xs text-fg-2">
 											{/* 每个参数整体折行（「密钥 名字」不被拆开），太长的值在自己里面折。 */}
@@ -252,20 +260,21 @@ function PresetList({
 												<span key={p.name}>
 													{i > 0 && " · "}
 													<span className="inline-block max-w-full wrap-anywhere">
-														{`${p.name} = ${presetParamText(p)}`}
+														<MemberText field="param.name" text={p.name} /> ={" "}
+														<UntrustedParts parts={presetParamParts(p)} />
 													</span>
 												</span>
 											))}
 										</div>
 										{preset.status === "invalid" && (
 											<div className="mt-1 text-xs wrap-anywhere text-danger-fg">
-												{problemsText(preset.problems)}
+												<UntrustedParts parts={problemsParts(preset.problems)} />
 												。失效的预设不能用来触发运行，编辑并改好之后恢复可用。
 											</div>
 										)}
 										<div className="mt-1 text-xs text-fg-3">
-											{TERM.lastEdited} {preset.updated_by} ·{" "}
-											<span className="font-mono">{formatDateTime(preset.updated_at)}</span>
+											{TERM.lastEdited} <MemberText field="account.name" text={preset.updated_by} />{" "}
+											· <span className="font-mono">{formatDateTime(preset.updated_at)}</span>
 										</div>
 									</div>
 									<div className="flex shrink-0 gap-1">
@@ -273,7 +282,10 @@ function PresetList({
 											size="sm"
 											variant="ghost"
 											ref={keyed(`edit:${preset.id}`)}
-											aria-label={`编辑 ${preset.name}`}
+											aria-label={untrustedPartsPlain([
+												fixed`编辑 `,
+												member("preset.name", preset.name),
+											])}
 											disabled={!canCreate}
 											onClick={() => onEdit(preset)}
 										>
@@ -283,7 +295,10 @@ function PresetList({
 											size="sm"
 											variant="ghost"
 											ref={keyed(`copy:${preset.id}`)}
-											aria-label={`复制 ${preset.name}`}
+											aria-label={untrustedPartsPlain([
+												fixed`复制 `,
+												member("preset.name", preset.name),
+											])}
 											onClick={() => onCopy(preset)}
 										>
 											复制
@@ -292,7 +307,10 @@ function PresetList({
 											size="sm"
 											variant="ghost"
 											ref={keyed(`delete:${preset.id}`)}
-											aria-label={`删除 ${preset.name}`}
+											aria-label={untrustedPartsPlain([
+												fixed`删除 `,
+												member("preset.name", preset.name),
+											])}
 											onClick={() => onDelete(preset)}
 										>
 											删除
@@ -337,7 +355,7 @@ function PresetForm({
 	draft?: PresetDraft | undefined;
 	onCancel: () => void;
 	/** 保存成功以后回到列表；`receipt` 是写在列表上的结果。 */
-	onSaved: (receipt: string) => void;
+	onSaved: (receipt: TextPart[]) => void;
 }) {
 	const invalidate = useInvalidatePresets();
 	const form = useRef<HTMLFormElement>(null);
@@ -369,11 +387,15 @@ function PresetForm({
 		},
 		onSuccess: async (saved) => {
 			await invalidate();
-			onSaved(preset ? `已保存运行预设「${saved.name}」` : `已新建运行预设「${saved.name}」`);
+			onSaved([
+				preset ? fixed`已保存运行预设「` : fixed`已新建运行预设「`,
+				member("preset.name", saved.name),
+				fixed`」`,
+			]);
 		},
 	});
 	// 控制面拒绝保存时指到某个预设参数的原因（例如引用的密钥不存在）：写在那一行；改过那一行之后去掉。
-	const [serverIssues, setServerIssues] = useState<Record<string, string>>({});
+	const [serverIssues, setServerIssues] = useState<Record<string, TextPart[]>>({});
 	// 原因都指到了具体的参数：写在那几行，不再重复写在底部的提示里（改过那一行、原因去掉之后也不再冒出来）。
 	const [rowIssue, setRowIssue] = useState(false);
 	// 第一次提交之前不显示错误；之后随输入更新。
@@ -412,7 +434,8 @@ function PresetForm({
 			<DialogBody>
 				{preset?.status === "invalid" && (
 					<p role="note" className="m-0 text-xs text-danger-fg">
-						这个运行预设已失效，不能用来触发运行：{problemsText(preset.problems)}。
+						这个运行预设已失效，不能用来触发运行：
+						<UntrustedParts parts={problemsParts(preset.problems)} />。
 						改好下面标出的地方，保存之后恢复可用。
 					</p>
 				)}
@@ -496,7 +519,7 @@ function PresetForm({
 								leading={
 									<span className="pt-2">
 										<Checkbox
-											aria-label={`预设 ${p.name}`}
+											aria-label={untrustedPartsPlain([fixed`预设 `, member("param.name", p.name)])}
 											checked={checked}
 											onChange={(e) => {
 												setDraft(toggleParam(draft, p, e.target.checked));

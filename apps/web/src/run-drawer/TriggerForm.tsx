@@ -17,16 +17,16 @@ import { Banner } from "#/components/feedback/banner";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { ErrorState } from "#/components/feedback/states";
 import { StatusPill } from "#/components/status";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { ApiError, apiQuery, callApi } from "#/lib/api";
 import { shortId } from "#/lib/format";
 import { useIdentity } from "#/lib/identity";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { PROJECT } from "#/lib/project";
-import { untrustedPartsPlain } from "#/lib/untrusted-text";
+import { partsText, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { writeRunView } from "#/monitor/live-run";
 import { unusablePresetNotice } from "#/presets/invalid-preset";
-import { declsForPreset, draftFromFormValues, presetParamText } from "#/presets/preset-form";
+import { declsForPreset, draftFromFormValues, presetParamParts } from "#/presets/preset-form";
 import {
 	initialPresetId,
 	type RerunSource,
@@ -293,7 +293,11 @@ function ParamsForm({
 				className="m-0 mb-3.5 list-none overflow-hidden rounded-lg border border-border-soft p-0"
 			>
 				{checks.rows.map((row) => (
-					<CheckItem key={`${row.key}:${row.title}`} row={row} onLocate={options.onLocate} />
+					<CheckItem
+						key={`${row.key}:${partsText(row.title)}`}
+						row={row}
+						onLocate={options.onLocate}
+					/>
 				))}
 			</ul>
 			{trigger.error && <TriggerError error={trigger.error} onLocate={options.onLocate} />}
@@ -312,7 +316,7 @@ const fixedValue = (q: PresetView["params"][number] | undefined): unknown =>
 
 /** 预设固定的是引用时的只读文字「密钥 名字」；固定的是值时没有。 */
 const fixedRefText = (q: PresetView["params"][number] | undefined): string | undefined =>
-	q && "secret_ref" in q ? presetParamText(q) : undefined;
+	q && "secret_ref" in q ? untrustedPartsPlain(presetParamParts(q)) : undefined;
 
 const MASKED_RERUN_HELP = "上一次的值里含有 secret 值，读不回来，请重新填写";
 
@@ -378,11 +382,11 @@ function CheckItem({ row, onLocate }: { row: CheckRow; onLocate?: (nodeId: strin
 			</span>
 			<div className="min-w-0 flex-1">
 				<div>
-					<UntrustedText text={row.title} />
+					<UntrustedParts parts={row.title} />
 				</div>
 				{row.detail && (
 					<div className="text-xs text-fg-3">
-						<UntrustedText text={row.detail} />
+						<UntrustedParts parts={row.detail} />
 					</div>
 				)}
 				{row.problems.length > 0 && <ProblemList problems={row.problems} onLocate={onLocate} />}

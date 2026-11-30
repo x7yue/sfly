@@ -59,6 +59,9 @@ const SUB_NODE = lineField("子流程里节点的显示名称", "勾稽");
 const SUBFLOW = lineField("子流程名称", "对账");
 const PRESET = lineField("运行预设的名称", "甲集群");
 const PARAM_DESCRIPTION = textField("参数说明", "集群说明");
+const PRESET_DESCRIPTION = textField("运行预设的说明", "预设说明");
+const PRESET_VALUE = lineField("预设参数的值", "参数值");
+const PRESET_EDITOR = lineField("预设的最后修改人", "编辑人");
 
 test("运行抽屉、控制台、运行监控（概览、时间线、预设、取消的弹窗）、运行记录、Agent 页的任务格：场景名和说明、显示名称、子流程名称、预设名称、参数说明", async ({
 	page,
@@ -71,6 +74,12 @@ test("运行抽屉、控制台、运行监控（概览、时间线、预设、�
 		[DESCRIPTION, "运行抽屉的说明"],
 		[PARAM_DESCRIPTION, "运行抽屉的参数说明"],
 		[PRESET, "运行抽屉的预设下拉"],
+		[PRESET, "预设管理对话框的列表"],
+		[PRESET_DESCRIPTION, "预设管理对话框的列表"],
+		[PRESET_VALUE, "预设管理对话框的列表"],
+		[PRESET_EDITOR, "预设管理对话框的列表"],
+		[PRESET, "预设管理对话框的编辑按钮"],
+		[PRESET, "删除预设的确认框"],
 		[NAME, "控制台的运行块"],
 		[SUBFLOW, "控制台的运行块"],
 		[SUB_NODE, "控制台的运行块"],
@@ -111,9 +120,15 @@ test("运行抽屉、控制台、运行监控（概览、时间线、预设、�
 	await renameScenarioInDb(controlPlane.database.url, id, NAME.value, DESCRIPTION.value);
 	const preset = await createRunPreset(controlPlane, id, {
 		name: "A 集群",
-		params: [{ name: "cluster", value: "a" }],
+		params: [{ name: "cluster", value: PRESET_VALUE.value }],
 	});
-	await renamePresetInDb(controlPlane.database.url, preset, PRESET.value);
+	await renamePresetInDb(
+		controlPlane.database.url,
+		preset,
+		PRESET.value,
+		PRESET_DESCRIPTION.value,
+		PRESET_EDITOR.value,
+	);
 
 	// 运行抽屉：标题（场景名）、说明（多行的正文）、参数说明（多行的正文）、预设的下拉。
 	await page.goto("/orchestrations");
@@ -144,6 +159,33 @@ test("运行抽屉、控制台、运行监控（概览、时间线、预设、�
 		region("运行抽屉的预设下拉", drawer.getByRole("combobox").first()),
 		PRESET,
 	);
+
+	// 运行抽屉的「管理预设」：预设管理对话框的列表（名称、说明、预设参数的值、最后修改人）、编辑按钮的读屏名称、删除的确认框。
+	await drawer.getByRole("combobox").first().selectOption({ label: "管理预设…" });
+	const manage = page.getByRole("dialog", { name: "运行预设" });
+	const presetList = manage.getByRole("list", { name: "运行预设" });
+	await expect(presetList).toBeVisible();
+	for (const field of [PRESET, PRESET_DESCRIPTION, PRESET_VALUE, PRESET_EDITOR]) {
+		await expectField(page, coverage, region("预设管理对话框的列表", presetList), field);
+	}
+	const edit = presetList.getByRole("button", { name: /^编辑 / });
+	await expectFieldAttribute(
+		coverage,
+		region("预设管理对话框的编辑按钮", edit),
+		"aria-label",
+		PRESET,
+	);
+	await presetList.getByRole("button", { name: /^删除 / }).click();
+	await expectField(
+		page,
+		coverage,
+		region(
+			"删除预设的确认框",
+			page.getByRole("dialog").getByRole("heading", { name: /删除运行预设/ }),
+		),
+		PRESET,
+	);
+	await page.keyboard.press("Escape");
 	await page.keyboard.press("Escape");
 
 	const res = await controlPlane.fetch(`/orchestrations/${id}/runs`, {

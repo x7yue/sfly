@@ -2,15 +2,22 @@ import type { RunFocusItem } from "@sfly/schema";
 import { cn } from "cn";
 import { useMemo } from "react";
 import { nodeStatusView, StatusDot } from "#/components/status";
-import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
-import { FOCUS, hiddenSeriesLabel, MONITOR_VIEW_LABEL, viewInParts } from "#/lib/copy";
+import { MemberText, UntrustedParts } from "#/components/untrusted-text";
+import { hiddenSeriesLabel, MONITOR_VIEW_LABEL, viewInParts } from "#/lib/copy";
 import { fixed } from "#/lib/untrusted-text";
 import { attemptWindow } from "#/monitor/charts";
 import { Button } from "@/components/ui/button";
 import { AnomalyNote } from "./AnomalyNote";
 import { FocusPlot } from "./FocusPlot";
 import { FocusValue } from "./FocusValue";
-import { readingFoot, readingLabel, readingState, sourceNodeName, staleText } from "./focus-format";
+import {
+	chartMissingParts,
+	readingFoot,
+	readingLabel,
+	readingState,
+	sourceNodeName,
+	staleText,
+} from "./focus-format";
 
 /** 绘图区的高度（px）；宽度取容器的实际宽度。 */
 const PLOT_HEIGHT = 156;
@@ -76,7 +83,7 @@ export function FocusChart({
 			)}
 			{item.unavailable ? (
 				<p className="m-0 grid h-24 place-items-center text-xs text-fg-3">
-					<UntrustedText text={FOCUS.chartMissing(item.chart)} />
+					<UntrustedParts parts={chartMissingParts(item.chart)} />
 				</p>
 			) : (
 				<FocusPlot

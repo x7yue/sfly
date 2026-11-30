@@ -23,11 +23,11 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 				wrapped: [
 					"agent.name",
 					"update.detail",
-					"`${agent.install.package}@${agent.install.version}`",
+					"installParts(agent.install)",
 					"unavailable",
-					"`${agent.install.package}@${agent.install.version}`",
+					"installParts(agent.install)",
 					'agent.info.agent_version || "—"',
-					'`${agent.info.os || "?"}/${agent.info.arch || "?"}`',
+					'[untrusted(agent.info.os || "?"), fixed`/`, untrusted(agent.info.arch || "?")]',
 					'endpointLabel(agent.endpoint) || "—"',
 					"item",
 				],
@@ -79,10 +79,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"agents/TaskSlot.tsx": { truncate: 2 },
 			"components/slot-cell.tsx": { truncate: 1 },
 			"components/canvas/ActivityLine.tsx": {
-				wrapped: [
-					'activity.kind === "action" ? activity.name : activity.message',
-					"activityLabel(activity)",
-				],
+				wrapped: ['activity.kind === "action" ? activity.name : activity.message'],
 			},
 			"run-drawer/RunSummary.tsx": {
 				wrapped: [
@@ -115,7 +112,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 					"why",
 					"logs.error",
 					"line.text",
-					"`${item.title}，${anomalyText(item, focus.generated_at)}`",
+					'[ member("focus_item.title", item.title), fixed`，`, untrusted(anomalyText(item, focus.generated_at) ?? ""), ]',
 				],
 			},
 		},
@@ -174,7 +171,13 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 				],
 			},
 			"editor/AddNodeMenu.tsx": {
-				wrapped: ["`${g.name} @${g.version}`", "item.title", "summary", "item.title", "detail"],
+				wrapped: [
+					'[member("package.name", g.name), fixed` @`, untrusted(g.version)]',
+					"item.title",
+					"summary",
+					"item.title",
+					"detail",
+				],
 			},
 			"components/canvas/NodeCard.tsx": {
 				wrapped: [
@@ -192,11 +195,11 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 				wrapped: [
 					"w.message",
 					"nodeCardText(node, info).title",
-					"`${node.package}/${node.node}`",
-					'`@${version ?? "未锁定"}`',
+					"packageNodeParts(node.package, node.node)",
+					'version ?? "未锁定"',
 					"fieldLabel(node, e.field)",
 					"paragraph",
-					"`${node.package}/${node.node}`",
+					"packageNodeParts(node.package, node.node)",
 					"fieldLabel(node, e.field)",
 					"nodeDefaultTitle(node, info)",
 				],
@@ -266,7 +269,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 				wrapped: [
 					"title",
 					'node.agent ?? ""',
-					"`${entry.package}/${entry.node}@${entry.version}`",
+					"packageNodeParts(entry.package, entry.node, entry.version)",
 					'node.agent ?? "—"',
 					"progress.message",
 					"node.error.kind",
@@ -276,25 +279,20 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 				],
 			},
 			"editor/run-state/NodeCharts.tsx": {
-				wrapped: [
-					"FOCUS.chartMissing(row.title)",
-					"children",
-					"chart.title",
-					"readingValue(value)",
-				],
+				wrapped: ["children", "chart.title", "readingValue(value)"],
 			},
-			"focus/FocusChart.tsx": { wrapped: ["item.title", "FOCUS.chartMissing(item.chart)"] },
+			"focus/FocusChart.tsx": { wrapped: ["item.title"] },
 			"focus/FocusList.tsx": {
 				wrapped: ["edit.summary", "removed.name", "reason", "announcement", "item.chart"],
 				truncate: 1,
 			},
 			"focus/FocusPlot.tsx": { wrapped: ["focusSeriesName({ metrics }, s)", "label"] },
-			"focus/FocusReadout.tsx": { wrapped: ["item.title", "FOCUS.chartMissing(item.chart)"] },
-			"focus/FocusRows.tsx": { wrapped: ["children", "item.unit"], truncate: 1 },
+			"focus/FocusReadout.tsx": { wrapped: ["item.title"] },
+			"focus/FocusRows.tsx": { wrapped: ["item.unit"] },
 			"focus/FocusToggle.tsx": { wrapped: ["chart"] },
 			"focus/FocusValue.tsx": { wrapped: ["series", "item.unit"] },
 			"focus/focus-format.ts": {
-				wrapped: ["nameOf(item)", "item.title", "item.chart", "readingValue(item)"],
+				wrapped: ["item.title", "item.chart", "readingValue(item)"],
 			},
 		},
 	},
@@ -309,7 +307,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 					"turnEndText(item)",
 					"turnEndText(item)",
 					// 工作区里嵌套仓库的路径（#786）：模型能决定。
-					"SESSION.turnEnd.nestedRepos(nested.paths, nested.more)",
+					"[ fixed`工作区里有嵌套的 git 仓库（`, ...joinUntrusted(nested.paths, fixed`、`), nested.more ? fixed` 等），平台的提交不记录它们里面的改动` : fixed`），平台的提交不记录它们里面的改动`, ]",
 					"item.author",
 					"item.text",
 				],
@@ -336,7 +334,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"sessions/SessionRunCard.tsx": { wrapped: ["scenarioName", "failure"], truncate: 2 },
 			// 探测到的项目外 Agent 的名字和地址（Agent 自己上报的）。
 			"sessions/ExposureLine.tsx": {
-				wrapped: ["SESSION.exposure.agent(item.agent, item.address)"],
+				wrapped: ["[untrusted(item.agent), fixed`（`, untrusted(item.address), fixed`）`]"],
 			},
 			"sessions/ReadinessLine.tsx": {
 				wrapped: ["SESSION.ready(readiness.workbench)", "item.what"],
@@ -356,7 +354,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 	{
 		area: "接口的错误信息（弹窗的 FormAlert、加载失败的 ErrorState）、编辑器的检查警告、卡片的警告徽标、引用选择器、版本对比、飞书机器人的删除对话框、图表标题的读屏名称",
 		files: {
-			"components/canvas/CardFocus.tsx": { wrapped: ["item.chart"] },
+			"components/canvas/CardFocus.tsx": { wrapped: [] },
 			"components/canvas/WarningBadge.tsx": { wrapped: ["w.message"] },
 			"components/feedback/states.tsx": { wrapped: ["message", "errorSummary(error)"] },
 			"components/ui/form-field.tsx": { wrapped: ["child"] },
@@ -465,13 +463,17 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 		},
 	},
 	{
-		area: "成员写的名称和正文（#714 第 2 部分，运行）：运行抽屉、运行监控、运行记录、控制台首页、Agent 页的任务格、关注项里的场景名和说明、节点的显示名称和节点 ID、子流程的名称、运行预设的名称、参数名和说明、关注项的名称、包名和节点类型。一句话里的名字用 TextPart 分段（UntrustedParts、Truncate parts、untrustedPartsPlain），单个字段按字段表（MemberText、memberPlain）",
+		area: "成员写的名称和正文（#714 第 2 部分，运行）：运行抽屉（含预设管理对话框和触发前检查）、运行监控、运行记录、控制台首页、Agent 页的任务格、关注项里的场景名和说明、节点的显示名称和节点 ID、子流程的名称、运行预设的名称和说明、参数名和说明、预设参数的值、关注项的名称、包名和节点类型、编辑人。一句话里的名字用 TextPart 分段（UntrustedParts、Truncate parts、untrustedPartsPlain），单个字段按字段表（MemberText、memberPlain）",
 		files: {
 			"agents/AgentRack.tsx": {
 				wrapped: [
 					'[ member("scenario.name", task.orchestration_name), fixed` · `, ...taskChainLabel(task), fixed` · `, untrusted(attemptLabel(task.attempt)), ]',
 				],
 				truncate: 1,
+			},
+			"components/canvas/ActivityLine.tsx": { wrapped: ["activityParts(activity)"] },
+			"components/canvas/CardFocus.tsx": {
+				wrapped: ["chartMissingParts(item.chart)", "attention"],
 			},
 			"components/chain-progress.tsx": { wrapped: ["chainProgressName(label, nodes)"] },
 			"components/run-lines.tsx": {
@@ -488,7 +490,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 					'[ member("scenario.name", task.orchestration_name), ...(task.chain_name === null ? [] : [fixed` · `, ...taskChainLabel(task)]), ]',
 					'[member("scenario.name", task.orchestration_name)]',
 					"[...taskChainLabel(task), fixed` · `, untrusted(attemptLabel(task.attempt))]",
-					'[ fixed`节点 `, ...nodeNameParts(task), fixed`，场景 `, member("scenario.name", task.orchestration_name), ...(summary ? [fixed`，`, untrusted(summary)] : []), ]',
+					'[ fixed`节点 `, ...nodeNameParts(task), fixed`，场景 `, member("scenario.name", task.orchestration_name), ...(summary ? [fixed`，`, ...summary] : []), ]',
 				],
 				truncate: 1,
 			},
@@ -509,6 +511,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 					'nameWithIdParts( { field: "annotation.id", text: annotationId }, { field: "annotation.title", text: annotation?.title }, )',
 				],
 			},
+			"editor/run-state/NodeCharts.tsx": { wrapped: ["chartMissingParts(row.title)"] },
 			"editor/run-state/RunState.tsx": {
 				wrapped: ["openInParts(MONITOR_DETAIL_LABEL, nodeNameParts(view))"],
 			},
@@ -516,18 +519,24 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 			"focus/FocusChart.tsx": {
 				wrapped: [
 					"readingFoot(item, generatedAt, runEnded)",
+					"chartMissingParts(item.chart)",
 					"viewInParts(MONITOR_VIEW_LABEL.detail, sourceNodeName(item))",
 				],
 			},
 			"focus/FocusList.tsx": {
 				wrapped: [
+					"edit.updated_by",
 					'"focus_item.title", focusName(item)',
 					'"focus_item.title", focusName(item)',
 					'"focus_item.title", focusName(item)',
+					'"focus_item.title", removed.name',
 					"nodeNameParts(node)",
 				],
 			},
-			"focus/FocusReadout.tsx": { wrapped: ["readingFoot(item, generatedAt, runEnded)"] },
+			"focus/FocusReadout.tsx": {
+				wrapped: ["chartMissingParts(item.chart)", "readingFoot(item, generatedAt, runEnded)"],
+			},
+			"focus/FocusRows.tsx": { wrapped: ["parts", "parts"] },
 			"focus/focus-format.ts": {
 				wrapped: [
 					"[ fixed`来自 `, ...sourceNodeName(item), fixed`（`, untrusted(status), fixed`）`, ]",
@@ -621,14 +630,40 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 				],
 				truncate: 1,
 			},
+			"presets/CopyPresetForm.tsx": { wrapped: ["preset.name"] },
+			"presets/DeletePresetConfirm.tsx": { wrapped: ["preset.name"] },
+			"presets/GoneParams.tsx": {
+				wrapped: ["text", "error", "name", '[fixed`预设 `, member("param.name", name)]'],
+			},
+			"presets/RunPresetsDialog.tsx": {
+				wrapped: [
+					"receipt",
+					"presetParamParts(p)",
+					"problemsParts(preset.problems)",
+					"problemsParts(preset.problems)",
+					"scenarioName",
+					"preset.name",
+					"preset.description",
+					"p.name",
+					"preset.updated_by",
+					'[ fixed`编辑 `, member("preset.name", preset.name), ]',
+					'[ fixed`复制 `, member("preset.name", preset.name), ]',
+					'[ fixed`删除 `, member("preset.name", preset.name), ]',
+					'[fixed`预设 `, member("param.name", p.name)]',
+				],
+			},
 			"presets/ScenarioWithPreset.tsx": {
 				wrapped: ['[member("scenario.name", name)]', "presetLabelParts(preset.name)"],
+			},
+			"presets/SecretNameInput.tsx": {
+				wrapped: ['[fixed`引用项目密钥 `, member("param.name", name)]'],
 			},
 			"routes/_shell/runs/index.tsx": {
 				wrapped: ['"scenario.name", o.name', '"scenario.name", o.name'],
 			},
 			"run-drawer/ParamField.tsx": {
 				wrapped: [
+					"error",
 					"helpText",
 					"name",
 					"description",
@@ -649,7 +684,7 @@ const INVENTORY: { area: string; files: Record<string, Entry> }[] = [
 					"[ ...nodeNameParts(node), fixed` `, untrusted(PROGRESS_LABEL), ]",
 				],
 			},
-			"run-drawer/TriggerForm.tsx": { wrapped: ["rerunNotice"] },
+			"run-drawer/TriggerForm.tsx": { wrapped: ["rerunNotice", "presetParamParts(q)"] },
 			"run-records/RunCard.tsx": {
 				wrapped: [
 					"joinParts(failedSubflows.map(listChainLabel), fixed`、`)",

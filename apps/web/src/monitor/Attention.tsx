@@ -11,8 +11,9 @@ import { AnomalyMark } from "#/focus/AnomalyNote";
 import { anomalyText, readingValue } from "#/focus/focus-format";
 import { ERROR_LOCATION_LABEL, FOCUS, LOG_LEVEL_LABEL, MESSAGE } from "#/lib/copy";
 import { formatClock, formatClockMs, formatElapsed } from "#/lib/format";
+import { member } from "#/lib/member-fields";
 import { nodeNameParts } from "#/lib/run-names";
-import { type TextPart, untrusted, untrustedPlain } from "#/lib/untrusted-text";
+import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MAX_OTHER_FAILURES } from "./FailureArea";
@@ -111,7 +112,11 @@ export function Attention({
 					return (
 						<li
 							key={`${item.node_id}\n${item.chart}\n${item.position}`}
-							aria-label={untrustedPlain(`${item.title}，${anomalyText(item, focus.generated_at)}`)}
+							aria-label={untrustedPartsPlain([
+								member("focus_item.title", item.title),
+								fixed`，`,
+								untrusted(anomalyText(item, focus.generated_at) ?? ""),
+							])}
 							className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5 border-t border-border-soft px-3.5 py-2.5 first:border-t-0"
 						>
 							<AnomalyMark className="mt-1.5" />

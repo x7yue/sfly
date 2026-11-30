@@ -26,6 +26,7 @@ export const MEMBER_FIELD = {
 	"annotation.note": "text",
 	"param.name": "line",
 	"param.description": "text",
+	"param.value": "line",
 	"package.name": "line",
 	"package.node_type": "line",
 	"preset.name": "line",
@@ -33,6 +34,7 @@ export const MEMBER_FIELD = {
 	"focus_item.title": "line",
 	"feishu_bot.name": "line",
 	"secret.name": "line",
+	"account.name": "line",
 } as const satisfies Record<string, UntrustedMode>;
 
 export type MemberField = keyof typeof MEMBER_FIELD;

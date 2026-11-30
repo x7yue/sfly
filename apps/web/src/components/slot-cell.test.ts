@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { partsText } from "#/lib/untrusted-text";
+import { partsText, untrusted } from "#/lib/untrusted-text";
 import { idleSlotCount, slotLabel, taskChainLabel } from "./slot-cell";
 
 describe("槽位格", () => {
@@ -21,6 +21,8 @@ describe("槽位格", () => {
 		expect(slotLabel({ ...task, display_name: "下单压测" })).toBe(
 			"节点 下单压测（load），场景 撮合浸泡",
 		);
-		expect(slotLabel(task, "正在 保持 4 小时")).toBe("节点 load，场景 撮合浸泡，正在 保持 4 小时");
+		expect(slotLabel(task, [untrusted("正在 保持 4 小时")])).toBe(
+			"节点 load，场景 撮合浸泡，正在 保持 4 小时",
+		);
 	});
 });

@@ -1,3 +1,6 @@
+import { MemberText, UntrustedParts } from "#/components/untrusted-text";
+import { member } from "#/lib/member-fields";
+import { fixed, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Repair } from "./invalid-preset";
 
@@ -11,7 +14,7 @@ export function GoneParams({
 	onKeep,
 }: {
 	repair: Repair;
-	error?: string | undefined;
+	error?: TextPart[] | undefined;
 	onKeep: (name: string, keep: boolean) => void;
 }) {
 	if (repair.gone.length === 0) return null;
@@ -29,20 +32,24 @@ export function GoneParams({
 					return (
 						<li key={name} className="flex items-center gap-2.5 text-sm">
 							<Checkbox
-								aria-label={`预设 ${name}`}
+								aria-label={untrustedPartsPlain([fixed`预设 `, member("param.name", name)])}
 								aria-invalid={error && kept ? true : undefined}
 								checked={kept}
 								onChange={(e) => onKeep(name, e.target.checked)}
 							/>
-							<span className="font-mono text-fg-2">{name}</span>
-							<span className="min-w-0 font-mono text-xs wrap-anywhere text-fg-3">= {text}</span>
+							<span className="font-mono text-fg-2">
+								<MemberText field="param.name" text={name} />
+							</span>
+							<span className="min-w-0 font-mono text-xs wrap-anywhere text-fg-3">
+								= <UntrustedParts parts={text} />
+							</span>
 						</li>
 					);
 				})}
 			</ul>
 			{error && (
 				<p role="alert" className="m-0 text-xs text-danger-fg">
-					{error}
+					<UntrustedParts parts={error} />
 				</p>
 			)}
 		</section>

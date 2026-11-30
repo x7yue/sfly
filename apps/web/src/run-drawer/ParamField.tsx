@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from "react";
 import { MemberText, UntrustedParts } from "#/components/untrusted-text";
 import { TERM } from "#/lib/copy";
 import { MEMBER_FIELD, member } from "#/lib/member-fields";
-import { fixed, isPlainText, untrustedPartsPlain } from "#/lib/untrusted-text";
+import { fixed, isPlainText, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -65,7 +65,8 @@ export function ParamField({
 }: {
 	param: ParamDeclView;
 	value: FieldValue | undefined;
-	error?: string | undefined;
+	/** 错误：控制台自己检查的一句话，或者拼着成员写的值、控制面写的原因的一句话（分段，各段在自己的边界上处理）。 */
+	error?: string | TextPart[] | undefined;
 	onChange?: (value: FieldValue) => void;
 	onBlur?: () => void;
 	/** 由这个运行预设固定：控件只读、标签带锁的图标，帮助文字写「由预设 <名称> 固定」。 */
@@ -243,7 +244,7 @@ export function ParamField({
 				{extra}
 				{error && (
 					<p id={errorId} className="m-0 text-xs text-danger-fg">
-						{error}
+						{typeof error === "string" ? error : <UntrustedParts parts={error} />}
 					</p>
 				)}
 				{description && (

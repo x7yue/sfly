@@ -38,7 +38,7 @@ import { useFocusItems } from "#/focus/use-focus-items";
 import { ACTION, ANNOTATION_FIELD_LABEL, INSPECTOR_PAGE } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { descriptionParagraphs } from "#/lib/node-description";
-import { nameWithIdParts } from "#/lib/run-names";
+import { nameWithIdParts, packageNodeParts } from "#/lib/run-names";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { MetricDeclarations, type NodeMetricsInfo } from "#/metrics/MetricDeclarations";
 import { Button } from "@/components/ui/button";
@@ -300,13 +300,13 @@ function NodeInspector({
 								{node.kind === "package" && (
 									<span className="font-mono">
 										{" "}
-										· <UntrustedText text={`${node.package}/${node.node}`} />
+										· <UntrustedParts parts={packageNodeParts(node.package, node.node)} />
 									</span>
 								)}
 							</span>
 							{node.kind === "package" && (
 								<span className="flex-none font-mono">
-									<UntrustedText text={`@${version ?? "未锁定"}`} />
+									@<UntrustedText text={version ?? "未锁定"} />
 								</span>
 							)}
 						</span>
@@ -508,7 +508,7 @@ function NodeDoc({ id, node, context }: { id: string; node: DocNode; context: In
 					<>
 						<dt className="text-fg-3">节点类型</dt>
 						<dd className="m-0 min-w-0 truncate font-mono">
-							<UntrustedText text={`${node.package}/${node.node}`} />
+							<UntrustedParts parts={packageNodeParts(node.package, node.node)} />
 						</dd>
 						<dt className="pt-1.5 text-fg-3">版本</dt>
 						<dd className="m-0 min-w-0">

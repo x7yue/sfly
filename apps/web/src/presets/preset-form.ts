@@ -7,6 +7,8 @@ import {
 	SecretName,
 } from "@sfly/schema";
 import { valueText } from "#/lib/format";
+import { member } from "#/lib/member-fields";
+import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
 import {
 	defaultFieldValue,
 	type FieldValue,
@@ -43,13 +45,18 @@ export const isChecked = (draft: PresetDraft, p: ParamDeclView): boolean =>
 export const isRef = (draft: PresetDraft, p: ParamDeclView): boolean =>
 	Object.hasOwn(draft.refs, p.name);
 
-/** 预设里一个预设参数的只读显示：引用写成「密钥 名字」，值照常显示（secret 的值是 `******`）。 */
-export const presetParamText = (p: PresetView["params"][number]): string =>
-	"secret_ref" in p ? `密钥 ${p.secret_ref}` : valueText(p.value);
+/**
+ * 预设里一个预设参数的只读显示：引用写成「密钥 名字」，值照常显示（secret 的值是 `******`）。密钥名、值是成员写的，
+ * 各自是一段（#714）；只能放纯文字的地方（只读的输入框）用 `untrustedPartsPlain`。
+ */
+export const presetParamParts = (p: PresetView["params"][number]): TextPart[] =>
+	"secret_ref" in p
+		? [fixed`密钥 `, member("secret.name", p.secret_ref)]
+		: [member("param.value", valueText(p.value))];
 
 /**
  * 运行抽屉里预设锁定的参数（只看不改）的声明：预设视图里标成 secret 的参数（引用，或参数现在是 secret 而存的是普通值，ADR 0033）
- * 按 secret 参数显示。引用的显示见 {@link presetParamText}；要输入新值的地方按入口参数现在的声明。
+ * 按 secret 参数显示。引用的显示见 {@link presetParamParts}；要输入新值的地方按入口参数现在的声明。
  */
 export function declsForPreset(decls: ParamDeclView[], preset: PresetView): ParamDeclView[] {
 	const secret = new Set(preset.params.filter((q) => q.secret).map((q) => q.name));
@@ -183,15 +190,17 @@ export function toPresetBody(
 export function paramIssues(
 	details: unknown,
 	params: readonly PresetParamInput[],
-): Record<string, string> {
-	const result: Record<string, string> = {};
+): Record<string, TextPart[]> {
+	// 控制面写的原因（里面可能拼着参数名）：整句是别人写的一段。
+	const result: Record<string, TextPart[]> = {};
 	if (!Array.isArray(details)) return result;
 	for (const issue of details as Array<{ path?: unknown; message?: unknown }>) {
 		const path = issue.path;
 		if (!Array.isArray(path) || path[0] !== "body" || path[1] !== "params") continue;
 		const index = path[2];
 		const name = typeof index === "number" ? params[index]?.name : undefined;
-		if (name !== undefined && typeof issue.message === "string") result[name] ??= issue.message;
+		if (name !== undefined && typeof issue.message === "string")
+			result[name] ??= [untrusted(issue.message)];
 	}
 	return result;
 }

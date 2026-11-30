@@ -1,8 +1,8 @@
 import type { ParamDeclView, PresetProblemView, PresetView } from "@sfly/schema";
 import { PRESET_INVALID_LABEL } from "#/lib/copy";
 import { member } from "#/lib/member-fields";
-import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
-import { draftFromPreset, type PresetDraft, presetParamText } from "./preset-form";
+import { fixed, joinParts, type TextPart, untrusted } from "#/lib/untrusted-text";
+import { draftFromPreset, type PresetDraft, presetParamParts } from "./preset-form";
 import { usablePreset } from "./preset-selection";
 
 /**
@@ -12,14 +12,24 @@ import { usablePreset } from "./preset-selection";
  */
 
 /** 「不符合现在的类型（number）」：重新填写的提示里用；参数的声明找不到时不写类型。 */
-const mismatchText = (param: string, decls: ParamDeclView[]) => {
+const mismatchParts = (param: string, decls: ParamDeclView[]): TextPart[] => {
 	const type = decls.find((p) => p.name === param)?.type;
-	return `不符合现在的类型${type ? `（${type}）` : ""}`;
+	return [fixed`不符合现在的类型`, ...(type ? [fixed`（`, untrusted(type), fixed`）`] : [])];
 };
 
-/** 失效的原因：控制面给每个问题写好了一句话（`message`），这里只用「；」连起来，不自己拼。 */
+/**
+ * 失效的原因：控制面给每个问题写好了一句话（`message`，里面可能拼着参数名），这里只用「；」连起来，不自己拼。
+ * 每句是别人写的一段（{@link problemsParts}）；只能放纯文字的地方（下拉的选项）用这个字符串。
+ */
 export const problemsText = (problems: PresetProblemView[]) =>
 	problems.map((p) => p.message).join("；");
+
+/** 失效的原因，每句各自是一段，用固定的「；」连起来。 */
+export const problemsParts = (problems: PresetProblemView[]): TextPart[] =>
+	joinParts(
+		problems.map((p) => [untrusted(p.message)]),
+		fixed`；`,
+	);
 
 /**
  * 「再次运行」时原来的预设用不了的提示：已被删除，或者已失效（写明原因）；预设可用、原来没用预设时是 null。
@@ -47,15 +57,15 @@ export function unusablePresetNotice(
 
 /** 编辑预设时还没修好的地方；新建、或者预设可用时是空的。 */
 export interface Repair {
-	/** 已不存在的预设参数（参数被删除或改名）：名称和保存的内容（值，或「密钥 名字」），按预设里的顺序。 */
-	gone: Array<{ name: string; text: string }>;
+	/** 已不存在的预设参数（参数被删除或改名）：名称和保存的内容（值，或「密钥 名字」，分段），按预设里的顺序。 */
+	gone: Array<{ name: string; text: TextPart[] }>;
 	/** `gone` 里还勾选着的名称：保存之前要取消勾选。 */
 	kept: string[];
 	/**
 	 * 要求重新填写的预设参数 → 提示；重新填写以后去掉。两种：保存的值不符合现在的类型；
 	 * 参数现在是 secret、预设里存的却是普通值（`secret_value`，要改成填项目密钥的名字）。
 	 */
-	refill: Record<string, string>;
+	refill: Record<string, TextPart[]>;
 }
 
 export const noRepair: Repair = { gone: [], kept: [], refill: {} };
@@ -69,15 +79,21 @@ export function repairOf(preset: PresetView, decls: ParamDeclView[]): Repair {
 	const gone = preset.params.filter((p) => missing.has(p.name));
 	const mismatchRefill = preset.params
 		.filter((p) => mismatched.has(p.name) && "value" in p)
-		.map((p) => [
+		.map((p): [string, TextPart[]] => [
 			p.name,
-			`保存的值 ${presetParamText(p)} ${mismatchText(p.name, decls)}，请重新填写`,
+			[
+				fixed`保存的值 `,
+				...presetParamParts(p),
+				fixed` `,
+				...mismatchParts(p.name, decls),
+				fixed`，请重新填写`,
+			],
 		]);
 	const secretRefill = preset.problems
 		.filter((q) => q.reason === "secret_value")
-		.map((q) => [q.param, q.message]);
+		.map((q): [string, TextPart[]] => [q.param, [untrusted(q.message)]]);
 	return {
-		gone: gone.map((p) => ({ name: p.name, text: presetParamText(p) })),
+		gone: gone.map((p) => ({ name: p.name, text: presetParamParts(p) })),
 		kept: gone.map((p) => p.name),
 		refill: Object.fromEntries([...mismatchRefill, ...secretRefill]),
 	};
@@ -114,10 +130,16 @@ export function refilled(repair: Repair, name: string): Repair {
 export function repairErrors(
 	repair: Repair,
 	draft: PresetDraft,
-): { gone?: string; values: Record<string, string> } {
+): { gone?: TextPart[]; values: Record<string, TextPart[]> } {
 	return {
 		...(repair.kept.length > 0 && {
-			gone: `${repair.kept.join("、")} 已不在入口参数里，取消勾选之后才能保存`,
+			gone: [
+				...joinParts(
+					repair.kept.map((name) => [member("param.name", name)]),
+					fixed`、`,
+				),
+				fixed` 已不在入口参数里，取消勾选之后才能保存`,
+			],
 		}),
 		values: Object.fromEntries(
 			Object.entries(repair.refill).filter(
