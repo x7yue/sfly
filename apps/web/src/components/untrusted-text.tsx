@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { MEMBER_FIELD, type MemberField } from "#/lib/member-fields";
 import {
 	isFixed,
 	isPlainText,
@@ -85,10 +86,20 @@ export function UntrustedParts({ parts }: { parts: readonly TextPart[] }) {
 					// biome-ignore lint/suspicious/noArrayIndexKey: 一句话里的各段，顺序固定
 					<Fragment key={index}>{part.fixed}</Fragment>
 				) : (
-					// biome-ignore lint/suspicious/noArrayIndexKey: 同上
-					<UntrustedText key={index} text={part.untrusted} jsonString={part.jsonString} />
+					<UntrustedText
+						// biome-ignore lint/suspicious/noArrayIndexKey: 同上
+						key={index}
+						text={part.untrusted}
+						mode={part.mode}
+						jsonString={part.jsonString}
+					/>
 				),
 			)}
 		</>
 	);
+}
+
+/** 成员写的一个字段（场景名、显示名称、说明……）：单行还是多行按字段表（`lib/member-fields`），调用处不写 `mode`。 */
+export function MemberText({ field, text }: { field: MemberField; text: string }) {
+	return <UntrustedText text={text} mode={MEMBER_FIELD[field]} />;
 }

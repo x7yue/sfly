@@ -15,7 +15,6 @@ export const SESSION = {
 	 */
 	exposure: {
 		title: "工作台连得到项目外 Agent 的能力端口：",
-		agent: (agent: string, address: string) => `${agent}（${address}）`,
 		hint: "出网名单没有挡住它们：端口连得上，只是调用要票据。请部署者把它们从出网名单（SFLY_WORKBENCH_EGRESS）里去掉，或检查网络。",
 		isolation:
 			"机器层面按项目隔离：Agent 的能力端口只接受同一个项目的票据，出网名单是另一层防护（部署文档「助手和工作台」）。",
@@ -458,7 +457,5 @@ export const SESSION = {
 		 * 这一轮平台的提交没有记下改动、工作区里有嵌套的 git 仓库或子模块（#786，`turn_end.nested_repos`）：路径是模型能决定的文字，
 		 * 经不可信文字的组件显示。`more` 是还有没列出的。
 		 */
-		nestedRepos: (paths: readonly string[], more: boolean) =>
-			`工作区里有嵌套的 git 仓库（${paths.join("、")}${more ? " 等" : ""}），平台的提交不记录它们里面的改动`,
 	},
 } as const;

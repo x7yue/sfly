@@ -1,5 +1,5 @@
 import type { RunListPreset } from "@sfly/schema";
-import { presetLabel } from "#/lib/copy";
+import { member, presetLabelParts } from "#/lib/member-fields";
 import { Truncate } from "@/components/ui/truncate";
 
 /**
@@ -15,11 +15,13 @@ export function ScenarioWithPreset({
 	preset: Pick<RunListPreset, "name"> | null;
 	className?: string;
 }) {
-	if (!preset) return <Truncate className={className}>{name}</Truncate>;
+	// 场景名、预设名是成员写的：按字段表各自是一段（#714）。
+	const scenario = <Truncate className={className} parts={[member("scenario.name", name)]} />;
+	if (!preset) return scenario;
 	return (
 		<span className="flex min-w-0 items-baseline gap-2">
-			<Truncate className={className}>{name}</Truncate>
-			<Truncate className="max-w-[45%] text-xs text-fg-3">{presetLabel(preset.name)}</Truncate>
+			{scenario}
+			<Truncate className="max-w-[45%] text-xs text-fg-3" parts={presetLabelParts(preset.name)} />
 		</span>
 	);
 }

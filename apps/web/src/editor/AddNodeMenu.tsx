@@ -5,10 +5,12 @@ import { PlusIcon } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { KIND_META } from "#/components/canvas/node-display";
 import { KIND_CHIP } from "#/components/canvas/zoom-text";
-import { UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { member } from "#/lib/member-fields";
 import { firstParagraph } from "#/lib/node-description";
 import { shortcutKeys, shortcutText } from "#/lib/shortcuts";
 import type { TextPart } from "#/lib/untrusted-text";
+import { fixed, untrusted } from "#/lib/untrusted-text";
 import {
 	Command,
 	CommandEmpty,
@@ -274,7 +276,11 @@ export function AddNodeMenu({
 							{groups.map((g) => (
 								<CommandGroup
 									key={g.name}
-									heading={<UntrustedText text={`${g.name} @${g.version}`} />}
+									heading={
+										<UntrustedParts
+											parts={[member("package.name", g.name), fixed` @`, untrusted(g.version)]}
+										/>
+									}
 								>
 									{g.items.map((item) => (
 										<CommandItem

@@ -74,3 +74,24 @@ export async function renameScenarioInDb(
 		await client.end();
 	}
 }
+
+/** 把一个运行预设的名称（和说明）在库里改掉：造「升级前存下的旧名字」（#714 之后新建、改名时拒绝的名称）。 */
+export async function renamePresetInDb(
+	databaseUrl: string,
+	presetId: string,
+	name: string,
+	description?: string,
+	updatedBy?: string,
+): Promise<void> {
+	const client = new pg.Client({ connectionString: databaseUrl });
+	await client.connect();
+	try {
+		const { rowCount } = await client.query(
+			"update run_presets set name = $2, description = coalesce($3, description), updated_by = coalesce($4, updated_by) where id = $1",
+			[presetId, name, description ?? null, updatedBy ?? null],
+		);
+		if (rowCount !== 1) throw new Error(`没有运行预设 ${presetId}`);
+	} finally {
+		await client.end();
+	}
+}

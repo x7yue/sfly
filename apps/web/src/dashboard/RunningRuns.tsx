@@ -2,6 +2,7 @@ import type { DashboardRunningRun } from "@sfly/schema";
 import { cn } from "cn";
 import { useId, useState } from "react";
 import { labelColumnWidth } from "#/components/run-lines";
+import { untrustedPartsPlain } from "#/lib/untrusted-text";
 import { CompactRunRow, lineChains, RunBlock } from "./RunBlock";
 import { wallLayout } from "./wall-rules";
 
@@ -18,7 +19,7 @@ export function RunningRuns({ runs }: { runs: readonly DashboardRunningRun[] }) 
 	const labelWidth = labelColumnWidth(
 		runs
 			.filter((run) => !layout.compact || expanded.has(run.id))
-			.flatMap((run) => lineChains(run.chains).map((chain) => chain.label)),
+			.flatMap((run) => lineChains(run.chains).map((chain) => untrustedPartsPlain(chain.label))),
 	);
 	// 展开、收起时整块被换掉：焦点放到换上来的那个元素上，不掉到页面上。
 	const [toggled, setToggled] = useState<string | null>(null);

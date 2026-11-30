@@ -1,6 +1,7 @@
 import type { RunningTaskView } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
-import { activityLabel, currentActivity } from "./current-activity";
+import { partsText } from "#/lib/untrusted-text";
+import { activityParts, currentActivity } from "./current-activity";
 
 const progress = (message: string) => ({
 	current: 3,
@@ -23,7 +24,7 @@ describe("此刻在做什么", () => {
 			name: "保持 4 小时",
 			startedAt: Date.parse(hold.started_at),
 		});
-		expect(activity && activityLabel(activity)).toBe("正在做 保持 4 小时");
+		expect(activity && partsText(activityParts(activity))).toBe("正在做 保持 4 小时");
 	});
 
 	it("没有动作时取进度的说明；说明为空、也没有进度时什么都不写", () => {
@@ -33,7 +34,7 @@ describe("此刻在做什么", () => {
 			progress: progress("第 3 批"),
 		});
 		expect(activity).toEqual({ kind: "progress", message: "第 3 批" });
-		expect(activity && activityLabel(activity)).toBe("正在做 第 3 批");
+		expect(activity && partsText(activityParts(activity))).toBe("正在做 第 3 批");
 		expect(
 			currentActivity({ status: "running", current_action: null, progress: progress(" ") }),
 		).toBe(null);

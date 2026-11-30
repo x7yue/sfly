@@ -1,8 +1,8 @@
 import { cn } from "cn";
-import { activityLabel, type CurrentActivity } from "#/actions/current-activity";
+import { activityParts, type CurrentActivity } from "#/actions/current-activity";
 import { Elapsed } from "#/components/elapsed";
 import { UntrustedText } from "#/components/untrusted-text";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { untrustedPartsPlain } from "#/lib/untrusted-text";
 import { LOD_HIDDEN, ZOOM_TEXT_12 } from "./zoom-text";
 
 /**
@@ -32,7 +32,7 @@ export function ActivityLine({
 			)}
 		>
 			<span id={id} className="sr-only">
-				{untrustedPlain(activityLabel(activity))}
+				{untrustedPartsPlain(activityParts(activity))}
 			</span>
 			<span className="min-w-0 truncate">
 				<UntrustedText text={activity.kind === "action" ? activity.name : activity.message} />

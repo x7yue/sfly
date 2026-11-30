@@ -1,4 +1,6 @@
 import type { EndpointResponse, PreflightProblem, runsApi } from "@sfly/schema";
+import { member } from "#/lib/member-fields";
+import { type FixedPart, fixed, joinParts, type TextPart, untrusted } from "#/lib/untrusted-text";
 
 /**
  * 运行抽屉的触发前检查清单（纯逻辑，有单测）：把预检结果（GET /orchestrations/:id/preflight）整理成
@@ -17,8 +19,12 @@ export type CheckState = "ok" | "warn" | "blocked";
 export interface CheckRow {
 	key: "version" | "structure" | "packages" | "agents" | "secret-size" | "warnings";
 	state: CheckState;
-	title: string;
-	detail?: string;
+	/**
+	 * 标题和说明写成一句话的各段（#714）：Agent 报的名称、包名、运行预设的名称、控制面写的原因各自是一段，
+	 * 在自己的边界上处理；不先拼成整句再交给组件。
+	 */
+	title: TextPart[];
+	detail?: TextPart[];
 	/** 这一行的问题（带 node_id 的可以「前往」）。 */
 	problems: PreflightProblem[];
 }
@@ -44,6 +50,13 @@ const AGENT_CODES = new Set([
 	"package_version_in_use",
 ]);
 
+/** Agent 的名称（Agent 自己报的）：每个各自是一段，用固定的分隔符连起来。 */
+const agentNames = (agents: readonly { name: string }[], separator: FixedPart): TextPart[] =>
+	joinParts(
+		agents.map((a) => [untrusted(a.name)]),
+		separator,
+	);
+
 /** 从画布打开时才有的本地检查。 */
 export interface LocalState {
 	/** 画布上有未保存的修改（本地草稿）。 */
@@ -55,9 +68,9 @@ export interface LocalState {
 const row = (
 	key: CheckRow["key"],
 	problems: PreflightProblem[],
-	okTitle: string,
-	blockedTitle: string,
-	detail?: string,
+	okTitle: TextPart[],
+	blockedTitle: TextPart[],
+	detail?: TextPart[],
 ): CheckRow =>
 	problems.length > 0
 		? { key, state: "blocked", title: blockedTitle, problems }
@@ -92,7 +105,7 @@ export function preflightChecks(
 			rows: fatal.map((p) => ({
 				key: "version",
 				state: "blocked",
-				title: p.message,
+				title: [untrusted(p.message)],
 				problems: [],
 			})),
 		};
@@ -113,7 +126,7 @@ export function preflightChecks(
 		rows.push({
 			key: "version",
 			state: "blocked",
-			title: "触发只会运行已保存的最新版本",
+			title: [fixed`触发只会运行已保存的最新版本`],
 			problems: stale,
 		});
 	}
@@ -122,7 +135,12 @@ export function preflightChecks(
 		(p) => !PACKAGE_CODES.has(p.code) && !AGENT_CODES.has(p.code) && p.code !== SECRET_SIZE_CODE,
 	);
 	rows.push(
-		row("structure", structure, "结构与引用检查通过", `结构与引用有 ${structure.length} 个问题`),
+		row(
+			"structure",
+			structure,
+			[fixed`结构与引用检查通过`],
+			[fixed`结构与引用有 `, untrusted(String(structure.length)), fixed` 个问题`],
+		),
 	);
 
 	const packages = problems.filter((p) => PACKAGE_CODES.has(p.code));
@@ -131,9 +149,18 @@ export function preflightChecks(
 		row(
 			"packages",
 			packages,
-			locked.length > 0 ? "节点包版本已锁定" : "没有用到节点包",
-			`节点包版本有 ${packages.length} 个问题`,
-			locked.map(([name, version]) => `${name} ${version}`).join(" · ") || undefined,
+			locked.length > 0 ? [fixed`节点包版本已锁定`] : [fixed`没有用到节点包`],
+			[fixed`节点包版本有 `, untrusted(String(packages.length)), fixed` 个问题`],
+			locked.length > 0
+				? joinParts(
+						locked.map(([name, version]) => [
+							member("package.name", name),
+							fixed` `,
+							untrusted(version),
+						]),
+						fixed` · `,
+					)
+				: undefined,
 		),
 	);
 
@@ -145,8 +172,8 @@ export function preflightChecks(
 			rows.push({
 				key: "agents",
 				state: "warn",
-				title: `${offline.map((a) => a.name).join("、")} 当前不在线`,
-				detail: "任务会排队，Agent 上线后再执行",
+				title: [...agentNames(offline, fixed`、`), fixed` 当前不在线`],
+				detail: [fixed`任务会排队，Agent 上线后再执行`],
 				problems: [],
 			});
 		}
@@ -154,8 +181,8 @@ export function preflightChecks(
 			rows.push({
 				key: "agents",
 				state: "warn",
-				title: `${preparing.map((a) => a.name).join("、")} 正在准备环境`,
-				detail: "任务会等它准备好再执行",
+				title: [...agentNames(preparing, fixed`、`), fixed` 正在准备环境`],
+				detail: [fixed`任务会等它准备好再执行`],
 				problems: [],
 			});
 		}
@@ -164,9 +191,9 @@ export function preflightChecks(
 			row(
 				"agents",
 				agentProblems,
-				preflight.agents.length > 0 ? "引用的 Agent 都在线" : "没有引用 Agent",
-				`Agent 有 ${agentProblems.length} 个问题`,
-				preflight.agents.map((a) => a.name).join(" · ") || undefined,
+				preflight.agents.length > 0 ? [fixed`引用的 Agent 都在线`] : [fixed`没有引用 Agent`],
+				[fixed`Agent 有 `, untrusted(String(agentProblems.length)), fixed` 个问题`],
+				preflight.agents.length > 0 ? agentNames(preflight.agents, fixed` · `) : undefined,
 			),
 		);
 	}
@@ -176,7 +203,7 @@ export function preflightChecks(
 		rows.push({
 			key: "secret-size",
 			state: "blocked",
-			title: "secret 参数的值太多或太长，怎么触发都会被拒绝（要改场景）",
+			title: [fixed`secret 参数的值太多或太长，怎么触发都会被拒绝（要改场景）`],
 			problems: fixedTooLarge,
 		});
 	} else {
@@ -188,11 +215,16 @@ export function preflightChecks(
 			rows.push({
 				key: "secret-size",
 				state: "warn",
+				// 预设的名称是成员写的：在自己的边界上处理，不先拼进「用运行预设「…」」再整句处理。
 				title: !preset
-					? "照默认值触发会被拒绝：secret 参数的默认值太多或太长"
-					: selected.origin?.kind === "defaults"
-						? `用运行预设「${preset.name}」触发会被拒绝：它没有改 secret 参数，用的是太多或太长的默认值`
-						: `用运行预设「${preset.name}」触发会被拒绝：secret 参数的值太多或太长`,
+					? [fixed`照默认值触发会被拒绝：secret 参数的默认值太多或太长`]
+					: [
+							fixed`用运行预设「`,
+							member("preset.name", preset.name),
+							selected.origin?.kind === "defaults"
+								? fixed`」触发会被拒绝：它没有改 secret 参数，用的是太多或太长的默认值`
+								: fixed`」触发会被拒绝：secret 参数的值太多或太长`,
+						],
 				problems: [selected],
 			});
 		}
@@ -202,7 +234,7 @@ export function preflightChecks(
 		rows.push({
 			key: "warnings",
 			state: "warn",
-			title: `有 ${warnings.length} 处配置值得留意，不阻止触发`,
+			title: [fixed`有 `, untrusted(String(warnings.length)), fixed` 处配置值得留意，不阻止触发`],
 			problems: warnings,
 		});
 	}
