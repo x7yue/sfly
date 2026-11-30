@@ -1,6 +1,14 @@
 import type { NodeTypeMetadata, StoredOrchestrationDocument } from "@sfly/schema";
 import { dispatchAgentOf } from "./dev-node-types.js";
 import { inputsOfType, isInputOfType, namesInInputs } from "./input-types.js";
+import {
+	described,
+	type MessagePart,
+	messageText,
+	named,
+	nodeNameParts,
+	say,
+} from "./message-parts.js";
 import { nodeNameWithId } from "./node-display.js";
 import { nodeTypeOf, type PackageCatalog, referencesIn } from "./references.js";
 
@@ -49,16 +57,30 @@ export interface AgentInputWarning {
  * `node` 是节点的名字：节点 ID，静态检查写成「显示名称（节点 ID）」（{@link nodeNameWithId}）。
  */
 export function agentNotRegistered(node: string, input: string, agent: string): string {
-	return `节点 ${node} 的输入 ${input} 选择的 Agent ${agent} 还没有注册过`;
+	return messageText(agentNotRegisteredParts([node], input, agent));
 }
+
+/** {@link agentNotRegistered} 的各段（`node` 是节点名字的各段）。 */
+export const agentNotRegisteredParts = (
+	node: readonly MessagePart[],
+	input: string,
+	agent: string,
+): MessagePart[] =>
+	say`节点 ${node} 的输入 ${named("input.name", input)} 选择的 Agent ${named("agent.name", agent)} 还没有注册过`;
 
 /**
  * 节点派发到的 Agent 没有注册过时的说明（预检和派发时共用）：`node` 是节点的写法「显示名称（节点 ID）」
  * （{@link nodeNameWithId}）。别的项目里注册的 Agent 在这个项目里和没有注册过一样，说明相同。
  */
 export function nodeAgentNotRegistered(node: string, agent: string): string {
-	return `节点 ${node} 派发到的 Agent ${agent} 还没有注册过`;
+	return messageText(nodeAgentNotRegisteredParts([node], agent));
 }
+
+/** {@link nodeAgentNotRegistered} 的各段。 */
+export const nodeAgentNotRegisteredParts = (
+	node: readonly MessagePart[],
+	agent: string,
+): MessagePart[] => say`节点 ${node} 派发到的 Agent ${named("agent.name", agent)} 还没有注册过`;
 
 /**
  * 「Agent」类型的输入的静态检查：常量必须是已注册的 Agent（`agents`，不要求在线）。
@@ -76,12 +98,17 @@ export function agentInputWarnings(
 		if (!type) continue;
 		for (const { input, agent } of referencedAgents(type.inputs, node.inputs)) {
 			if (referencesIn(agent).length > 0 || agents.has(agent)) continue;
-			warnings.push({
-				code: "agent_input_not_registered",
-				message: agentNotRegistered(nodeNameWithId(node), input, agent),
-				node_id: node.id,
-				input,
-			});
+			warnings.push(
+				described(
+					{
+						code: "agent_input_not_registered",
+
+						node_id: node.id,
+						input,
+					},
+					agentNotRegisteredParts(nodeNameParts(node), input, agent),
+				),
+			);
 		}
 	}
 	return warnings;
@@ -106,11 +133,16 @@ export function nodeAgentWarnings(
 		if (node.kind !== "package") continue;
 		const agent = dispatchAgentOf(doc, node);
 		if (agent === undefined || agents.has(agent)) continue;
-		warnings.push({
-			code: "agent_not_registered",
-			message: nodeAgentNotRegistered(nodeNameWithId(node), agent),
-			node_id: node.id,
-		});
+		warnings.push(
+			described(
+				{
+					code: "agent_not_registered",
+
+					node_id: node.id,
+				},
+				nodeAgentNotRegisteredParts(nodeNameParts(node), agent),
+			),
+		);
 	}
 	return warnings;
 }

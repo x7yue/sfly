@@ -1,6 +1,16 @@
 import type { StoredNode, StoredOrchestrationDocument } from "@sfly/schema";
 import { subflowName } from "./chain-label.js";
 import { dispatchAgentOf } from "./dev-node-types.js";
+import {
+	described,
+	joined,
+	type MessagePart,
+	messageText,
+	named,
+	nodeNameParts,
+	say,
+	withHead,
+} from "./message-parts.js";
 import { nodeTimeoutProblem, queueTimeoutProblem } from "./node-config.js";
 import { nodeNameWithId } from "./node-display.js";
 
@@ -74,10 +84,10 @@ export const MAX_NESTING_DEPTH = 3;
 
 const isStart = (node: StructureNode) => node.kind === "entry" || node.kind === "subflow_entry";
 
-/** 警告里写节点：「显示名称（节点 ID）」；节点不存在时只写 ID。 */
-const nameOf = (byId: Map<string, StructureNode>, id: string): string => {
+/** 警告里写节点（各段）：「显示名称（节点 ID）」；节点不存在时只写 ID。 */
+const namePartsOf = (byId: Map<string, StructureNode>, id: string): MessagePart[] => {
 	const node = byId.get(id);
-	return node ? nodeNameWithId(node) : id;
+	return node ? nodeNameParts(node) : [named("node.id", id)];
 };
 
 /** 按连线种类索引的出线 / 入线。只统计两端都存在的连线。 */
@@ -116,34 +126,43 @@ function reaches(out: Map<string, string[]>, start: string, target: string): boo
  * 调度连线只能从异步任务节点连到子流程入口节点，两端各恰好一条。
  * 允许时返回 null，否则返回拒绝原因。
  */
-export function checkConnection(doc: StructureDocument, edge: StructureEdge): string | null {
+export function checkConnectionParts(
+	doc: StructureDocument,
+	edge: StructureEdge,
+): MessagePart[] | null {
 	const { byId, out, into } = indexEdges(doc);
 	const from = byId.get(edge.from);
 	const to = byId.get(edge.to);
-	if (!from) return `节点 ${edge.from} 不存在`;
-	if (!to) return `节点 ${edge.to} 不存在`;
+	if (!from) return say`节点 ${named("node.id", edge.from)} 不存在`;
+	if (!to) return say`节点 ${named("node.id", edge.to)} 不存在`;
 
 	if (edge.kind === "dispatch") {
-		if (from.kind !== "async") return "调度连线只能从异步任务节点连出";
-		if (to.kind !== "subflow_entry") return "调度连线只能连到子流程入口节点";
+		if (from.kind !== "async") return ["调度连线只能从异步任务节点连出"];
+		if (to.kind !== "subflow_entry") return ["调度连线只能连到子流程入口节点"];
 		if ((out.dispatch.get(from.id) ?? []).length > 0) {
-			return `异步任务节点 ${nodeNameWithId(from)} 已有调度连线`;
+			return say`异步任务节点 ${nodeNameParts(from)} 已有调度连线`;
 		}
 		const trigger = (into.dispatch.get(to.id) ?? [])[0];
 		if (trigger !== undefined)
-			return `子流程入口节点 ${nodeNameWithId(to)} 已被异步任务节点 ${nameOf(byId, trigger)} 触发`;
+			return say`子流程入口节点 ${nodeNameParts(to)} 已被异步任务节点 ${namePartsOf(byId, trigger)} 触发`;
 		return null;
 	}
 
-	if (from.id === to.id) return "节点不能连到自己";
-	if (to.kind === "entry") return "入口节点不能有入线";
-	if (to.kind === "subflow_entry") return "子流程入口节点只能由调度连线触发";
+	if (from.id === to.id) return ["节点不能连到自己"];
+	if (to.kind === "entry") return ["入口节点不能有入线"];
+	if (to.kind === "subflow_entry") return ["子流程入口节点只能由调度连线触发"];
 	if ((out.chain.get(from.id) ?? []).length > 0)
-		return `节点 ${nodeNameWithId(from)} 已有出线，链不能分叉`;
+		return say`节点 ${nodeNameParts(from)} 已有出线，链不能分叉`;
 	if ((into.chain.get(to.id) ?? []).length > 0)
-		return `节点 ${nodeNameWithId(to)} 已有入线，链不能汇合`;
-	if (reaches(out.chain, to.id, from.id)) return "连线会形成环";
+		return say`节点 ${nodeNameParts(to)} 已有入线，链不能汇合`;
+	if (reaches(out.chain, to.id, from.id)) return ["连线会形成环"];
 	return null;
+}
+
+/** {@link checkConnectionParts} 拼成的句子（控制面、命令行用字符串）。 */
+export function checkConnection(doc: StructureDocument, edge: StructureEdge): string | null {
+	const parts = checkConnectionParts(doc, edge);
+	return parts === null ? null : messageText(parts);
 }
 
 /** 结构检查：返回全部警告（顺序固定：按规则分类，同类按节点 / 连线在文档中的顺序）。 */
@@ -151,18 +170,23 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 	const warnings: StructureWarning[] = [];
 	const warn = (
 		code: StructureWarningCode,
-		message: string,
+		message: string | MessagePart[],
 		node_id?: string,
 		input?: string,
 		target?: string,
 	) =>
-		warnings.push({
-			code,
-			message,
-			...(node_id === undefined ? {} : { node_id }),
-			...(input === undefined ? {} : { input }),
-			...(target === undefined ? {} : { target }),
-		});
+		warnings.push(
+			described(
+				{
+					code,
+
+					...(node_id === undefined ? {} : { node_id }),
+					...(input === undefined ? {} : { input }),
+					...(target === undefined ? {} : { target }),
+				},
+				message,
+			),
+		);
 	const edgeTarget = (edge: StructureEdge) => `${edge.from}->${edge.to}:${edge.kind}`;
 	const { byId, out, into } = indexEdges(doc);
 	const count = (m: Map<string, string[]>, id: string) => (m.get(id) ?? []).length;
@@ -177,7 +201,7 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 			if (!byId.has(id))
 				warn(
 					"unknown_node",
-					`连线 ${nameOf(byId, edge.from)} → ${nameOf(byId, edge.to)} 指向不存在的节点 ${id}`,
+					say`连线 ${namePartsOf(byId, edge.from)} → ${namePartsOf(byId, edge.to)} 指向不存在的节点 ${named("node.id", id)}`,
 					id,
 					undefined,
 					edgeTarget(edge),
@@ -189,7 +213,7 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 		if (!isValidDispatch(byId, edge)) {
 			warn(
 				"invalid_dispatch",
-				`调度连线 ${nameOf(byId, edge.from)} → ${nameOf(byId, edge.to)} 必须从异步任务节点连到子流程入口节点`,
+				say`调度连线 ${namePartsOf(byId, edge.from)} → ${namePartsOf(byId, edge.to)} 必须从异步任务节点连到子流程入口节点`,
 				edge.from,
 				undefined,
 				edgeTarget(edge),
@@ -199,12 +223,12 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 
 	for (const node of doc.nodes) {
 		if (count(out.chain, node.id) > 1) {
-			warn("multiple_outgoing", `节点 ${nodeNameWithId(node)} 有多条出线，链不能分叉`, node.id);
+			warn("multiple_outgoing", say`节点 ${nodeNameParts(node)} 有多条出线，链不能分叉`, node.id);
 		}
 	}
 	for (const node of doc.nodes) {
 		if (!isStart(node) && count(into.chain, node.id) > 1) {
-			warn("multiple_incoming", `节点 ${nodeNameWithId(node)} 有多条入线，链不能汇合`, node.id);
+			warn("multiple_incoming", say`节点 ${nodeNameParts(node)} 有多条入线，链不能汇合`, node.id);
 		}
 	}
 	for (const node of doc.nodes) {
@@ -212,8 +236,8 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 			warn(
 				"entry_incoming",
 				node.kind === "entry"
-					? `入口节点 ${nodeNameWithId(node)} 不能有入线`
-					: `子流程入口节点 ${nodeNameWithId(node)} 不能有链上的入线`,
+					? say`入口节点 ${nodeNameParts(node)} 不能有入线`
+					: say`子流程入口节点 ${nodeNameParts(node)} 不能有链上的入线`,
 				node.id,
 			);
 		}
@@ -233,7 +257,7 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 	};
 	for (const node of doc.nodes) if (!state.has(node.id)) visit(node.id);
 	for (const node of doc.nodes) {
-		if (cyclic.has(node.id)) warn("cycle", `链在节点 ${nodeNameWithId(node)} 处形成环`, node.id);
+		if (cyclic.has(node.id)) warn("cycle", say`链在节点 ${nodeNameParts(node)} 处形成环`, node.id);
 	}
 
 	const validDispatch = (id: string, direction: "out" | "into") =>
@@ -251,13 +275,13 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 		if (n === 0) {
 			warn(
 				"async_without_dispatch",
-				`异步任务节点 ${nodeNameWithId(node)} 没有连到子流程入口节点`,
+				say`异步任务节点 ${nodeNameParts(node)} 没有连到子流程入口节点`,
 				node.id,
 			);
 		} else if (n > 1) {
 			warn(
 				"async_multiple_dispatch",
-				`异步任务节点 ${nodeNameWithId(node)} 只能连一个子流程入口节点`,
+				say`异步任务节点 ${nodeNameParts(node)} 只能连一个子流程入口节点`,
 				node.id,
 			);
 		}
@@ -268,13 +292,13 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 		if (n === 0) {
 			warn(
 				"subflow_not_triggered",
-				`子流程入口节点 ${nodeNameWithId(node)} 没有被异步任务节点触发`,
+				say`子流程入口节点 ${nodeNameParts(node)} 没有被异步任务节点触发`,
 				node.id,
 			);
 		} else if (n > 1) {
 			warn(
 				"subflow_multiple_triggers",
-				`子流程入口节点 ${nodeNameWithId(node)} 只能被一个异步任务节点触发`,
+				say`子流程入口节点 ${nodeNameParts(node)} 只能被一个异步任务节点触发`,
 				node.id,
 			);
 		}
@@ -282,23 +306,31 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 
 	// 子流程名称：非空、场景内唯一（停止子流程节点按名称选择子流程，docs/SEMANTICS.md §4.1）。
 	const subflows = doc.nodes.filter((n) => n.kind === "subflow_entry");
-	const named = new Map<string, string[]>();
+	const byName = new Map<string, string[]>();
 	for (const node of subflows) {
 		const name = subflowName(node);
 		if (name === "") continue;
-		named.set(name, [...(named.get(name) ?? []), node.id]);
+		byName.set(name, [...(byName.get(name) ?? []), node.id]);
 	}
 	for (const node of subflows) {
 		const name = subflowName(node);
 		if (name === "") {
-			warn("subflow_name_empty", `子流程入口节点 ${node.id} 没有填写名称`, node.id, "name");
+			warn(
+				"subflow_name_empty",
+				say`子流程入口节点 ${named("node.id", node.id)} 没有填写名称`,
+				node.id,
+				"name",
+			);
 			continue;
 		}
-		const same = named.get(name) ?? [];
+		const same = byName.get(name) ?? [];
 		if (same.length > 1) {
 			warn(
 				"subflow_name_duplicate",
-				`子流程名称「${name}」重复（子流程入口节点 ${same.join("、")}）`,
+				say`子流程名称「${named("subflow.name", name)}」重复（子流程入口节点 ${joined(
+					same.map((id) => [named("node.id", id)]),
+					"、",
+				)}）`,
 				node.id,
 				"name",
 			);
@@ -312,7 +344,7 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 		if (!node.subflow) {
 			warn(
 				"stop_subflow_unset",
-				`停止子流程节点 ${nodeNameWithId(node)} 没有选择子流程`,
+				say`停止子流程节点 ${nodeNameParts(node)} 没有选择子流程`,
 				node.id,
 				"subflow",
 			);
@@ -322,7 +354,7 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 		if (target?.kind !== "subflow_entry") {
 			warn(
 				"stop_subflow_unknown",
-				`停止子流程节点 ${nodeNameWithId(node)} 要停止的子流程 ${node.subflow} 不存在`,
+				say`停止子流程节点 ${nodeNameParts(node)} 要停止的子流程 ${named("node.id", node.subflow)} 不存在`,
 				node.id,
 				"subflow",
 				node.subflow,
@@ -332,12 +364,13 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 		const own = chainOf(members, node.id);
 		// 不在任何链上的节点由孤立节点检查报告。
 		if (!own || candidatesOf(doc, members, node.id).includes(target.id)) continue;
-		const name = subflowName(target) || target.id;
+		const name = subflowName(target);
+		const subflowParts = name ? named("subflow.name", name) : named("node.id", target.id);
 		const trigger = validDispatch(target.id, "into").find((id) => own.includes(id));
 		if (trigger !== undefined) {
 			warn(
 				"stop_subflow_before_trigger",
-				`停止子流程节点 ${nodeNameWithId(node)} 在触发子流程「${name}」的异步任务节点 ${nameOf(byId, trigger)} 之前`,
+				say`停止子流程节点 ${nodeNameParts(node)} 在触发子流程「${subflowParts}」的异步任务节点 ${namePartsOf(byId, trigger)} 之前`,
 				node.id,
 				"subflow",
 				target.id,
@@ -345,7 +378,7 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 		} else {
 			warn(
 				"stop_subflow_out_of_scope",
-				`停止子流程节点 ${nodeNameWithId(node)} 只能停止本链触发的子流程，「${name}」不是`,
+				say`停止子流程节点 ${nodeNameParts(node)} 只能停止本链触发的子流程，「${subflowParts}」不是`,
 				node.id,
 				"subflow",
 				target.id,
@@ -372,7 +405,7 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 		if (node.kind === "subflow_entry" && depth !== undefined && depth > MAX_NESTING_DEPTH) {
 			warn(
 				"nesting_too_deep",
-				`子流程 ${nodeNameWithId(node)} 嵌套在第 ${depth} 层，最多 ${MAX_NESTING_DEPTH} 层`,
+				say`子流程 ${nodeNameParts(node)} 嵌套在第 ${depth} 层，最多 ${MAX_NESTING_DEPTH} 层`,
 				node.id,
 			);
 		}
@@ -389,14 +422,14 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 	}
 	for (const node of doc.nodes) {
 		if (!onChain.has(node.id))
-			warn("orphan_node", `节点 ${nodeNameWithId(node)} 不在任何链上`, node.id);
+			warn("orphan_node", say`节点 ${nodeNameParts(node)} 不在任何链上`, node.id);
 	}
 
 	for (const node of doc.nodes) {
 		if (node.kind === "package" && !dispatchAgentOf(doc, node)) {
 			warn(
 				"missing_agent",
-				`节点 ${nodeNameWithId(node)} 没有选择 Agent，场景也没有默认 Agent`,
+				say`节点 ${nodeNameParts(node)} 没有选择 Agent，场景也没有默认 Agent`,
 				node.id,
 			);
 		}
@@ -405,10 +438,12 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 	for (const node of doc.nodes) {
 		if (node.kind !== "package") continue;
 		const problem = nodeTimeoutProblem(nodeNameWithId(node), node.timeout);
-		if (problem) warn("timeout_out_of_range", problem, node.id, "timeout");
+		const head = say`节点 ${nodeNameParts(node)}`;
+		if (problem) warn("timeout_out_of_range", withHead(problem, head), node.id, "timeout");
 		// 排队超时同理（#559）：排队截止时间要是有效的时间。
 		const queueProblem = queueTimeoutProblem(nodeNameWithId(node), node.queue_timeout);
-		if (queueProblem) warn("queue_timeout_out_of_range", queueProblem, node.id, "queue_timeout");
+		if (queueProblem)
+			warn("queue_timeout_out_of_range", withHead(queueProblem, head), node.id, "queue_timeout");
 	}
 	return warnings;
 }

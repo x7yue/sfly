@@ -5,6 +5,7 @@ import { KeyRoundIcon } from "lucide-react";
 import { useState } from "react";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
+import { MemberText } from "#/components/untrusted-text";
 import { apiQuery } from "#/lib/api";
 import { PAGE } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
@@ -105,7 +106,9 @@ function SecretRow({ project, secret }: { project: string; secret: SecretView })
 	const [deleting, setDeleting] = useState(false);
 	return (
 		<TableRow data-secret={secret.name}>
-			<TableCell className="font-mono whitespace-nowrap text-fg-1">{secret.name}</TableCell>
+			<TableCell className="font-mono whitespace-nowrap text-fg-1">
+				<MemberText field="secret.name" text={secret.name} />
+			</TableCell>
 			<TableCell className="text-fg-2">
 				{secret.used_by.length === 0 ? (
 					<span className="text-fg-3">没有引用</span>
@@ -116,7 +119,9 @@ function SecretRow({ project, secret }: { project: string; secret: SecretView })
 			<TableCell className="font-mono whitespace-nowrap text-fg-2">
 				{formatDateTime(secret.updated_at)}
 			</TableCell>
-			<TableCell className="whitespace-nowrap text-fg-2">{secret.updated_by}</TableCell>
+			<TableCell className="whitespace-nowrap text-fg-2">
+				<MemberText field="account.name" text={secret.updated_by} />
+			</TableCell>
 			<TableCell>
 				<div className="flex justify-end gap-1">
 					<Button size="sm" variant="ghost" onClick={() => setReplacing(true)}>
