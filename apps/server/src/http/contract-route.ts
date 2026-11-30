@@ -14,6 +14,7 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { z } from "zod";
 import { checkAccessRules } from "../auth/access-rules.js";
+import { SpooledArchive } from "../pending-operations/archives.js";
 import {
 	APPROVAL_HEADER,
 	PendingOperationRefused,
@@ -273,6 +274,17 @@ export async function submitPending(
 ): Promise<FastifyReply> {
 	const access = req.access;
 	if (access === null) throw new Error("没有待批准的请求");
+	// 上传的接口（发布正式版本）：请求体是解析器按流写好的归档（`SpooledArchive`），不是 JSON；别的形状（例如发来的是 JSON）不存。
+	const upload = "upload" in def && def.upload === true;
+	const archive = req.body instanceof SpooledArchive ? req.body : undefined;
+	if (upload && archive === undefined) {
+		return sendError(
+			reply,
+			415,
+			"unsupported_media_type",
+			"请求体必须是 application/octet-stream 的节点包归档",
+		);
+	}
 	try {
 		const accepted = await operations.submit(access, {
 			kind: pending.kind,
@@ -285,7 +297,8 @@ export async function submitPending(
 					(entry): entry is [string, string] => entry[1] !== undefined,
 				),
 			),
-			body: req.body ?? null,
+			body: archive === undefined ? (req.body ?? null) : null,
+			...(archive === undefined ? {} : { archive }),
 			parsedBody,
 			...(pending.approvedAgents === undefined ? {} : { approvedAgents: pending.approvedAgents }),
 		});

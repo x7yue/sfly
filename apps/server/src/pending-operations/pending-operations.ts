@@ -14,7 +14,7 @@ import {
 	type PersistedSessionEvent,
 	SCOPE_LABELS,
 } from "@sfly/schema";
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { Access, AccessGuard } from "../auth/access-guard.js";
 import { userScopes } from "../auth/scopes.js";
@@ -27,6 +27,7 @@ import type { ProjectId } from "../projects/project-id.js";
 import { open, seal } from "../secrets/seal.js";
 import type { SessionStore } from "../sessions/session-store.js";
 import { sessionTokenName } from "../sessions/session-tokens.js";
+import type { PendingArchives, SpooledArchive } from "./archives.js";
 import { type StoredSummary, summarize } from "./summary.js";
 
 /** 批准执行的票据放在这个请求头里（只在进程内的重放上有；外面带来的认不出，见 `AccessGuard`）。 */
@@ -71,11 +72,20 @@ export interface SubmittedRequest {
 	params: Record<string, string>;
 	/** 原样的请求体：加密存下，批准后原样重放。 */
 	body: unknown;
+	/**
+	 * 上传的归档（发布正式版本）：已经按流写进数据目录的临时文件（`PendingArchives.spool`），这时 `body` 是 null。
+	 * 存成操作时改名成 `<操作 ID>.sflypkg`；重复提交、没存上时删掉。
+	 */
+	archive?: SpooledArchive;
 	/** 按契约解析之后的请求体（补上默认值，和处理函数拿到的一样）：算摘要用，不存。没给时用 `body`。 */
 	parsedBody?: unknown;
 	/** 「用没勾选的 Agent」要放开的 Agent（`kind = 'agent'` 才有）。 */
 	approvedAgents?: readonly string[];
 }
+
+/** 请求的 HMAC 里请求体的那一部分：上传的归档按 sha256 算（同一份归档是同一个请求），别的是 JSON 请求体。 */
+const hashedBody = (body: unknown, archiveSha256: string | undefined) =>
+	archiveSha256 === undefined ? body : { archive_sha256: archiveSha256 };
 
 /** 规范化的 JSON（对象的键排序）：同一个请求得到同一个 HMAC。 */
 function canonical(value: unknown): unknown {
@@ -120,6 +130,8 @@ export class PendingOperations {
 			guard: Pick<AccessGuard, "issueApproval" | "revokeApproval">;
 			/** 钥匙文件里的钥匙（`secrets/vault-key.ts`）：请求体加密、请求的 HMAC。 */
 			key: Buffer;
+			/** 发布正式版本的归档放在数据目录里（`archives.ts`）。 */
+			archives: PendingArchives;
 			/** 场景的存储：请求的摘要按保存的路走（`summary.ts`）。 */
 			orchestrations: OrchestrationStore;
 			/** 算请求的摘要（`summary.ts` 的 `summarize`；测试换成会出错的）。 */
@@ -128,6 +140,29 @@ export class PendingOperations {
 			logError?: (message: string, fields: Record<string, unknown>) => void;
 		},
 	) {}
+
+	/** 上传的归档写在哪里（上传路由的请求体解析器按流写进去）。 */
+	get archives(): PendingArchives {
+		return this.deps.archives;
+	}
+
+	/**
+	 * 删掉没有对应的待批准、执行中的操作的归档（启动时和周期清理调；刚写的不动，见 `PendingArchives.sweep`）。返回删了几个。
+	 */
+	async sweepArchives(): Promise<number> {
+		return this.deps.archives.sweep(async (ids) => {
+			const rows = await this.deps.db
+				.select({ id: pendingOperations.id })
+				.from(pendingOperations)
+				.where(
+					and(
+						inArray(pendingOperations.id, ids),
+						inArray(pendingOperations.status, ["pending", "executing"]),
+					),
+				);
+			return new Set(rows.map((row) => row.id));
+		}, this.deps.clock.now());
+	}
 
 	/** 重放原请求用的应用（路由都注册好之后调用）。 */
 	attach(app: FastifyInstance): void {
@@ -161,13 +196,36 @@ export class PendingOperations {
 	 * 请求体加密存放（可能带着 secret 的原值，业务层还没检查）。
 	 */
 	async submit(access: Access, request: SubmittedRequest): Promise<PendingOperationAccepted> {
+		const archive = request.archive;
+		const hash = requestHash(
+			this.deps.key,
+			request.method,
+			request.path,
+			hashedBody(request.body, archive?.sha256),
+		);
+		// 归档：存上了改名成这条操作的；重复提交（拿回已有的那条）、没存上（会话已结束、太多了、出错）都删掉临时文件。
+		let kept = false;
+		try {
+			return await this.#submit(access, request, hash, () => {
+				kept = true;
+			});
+		} finally {
+			if (archive !== undefined && !kept) await this.deps.archives.discard(archive);
+		}
+	}
+
+	async #submit(
+		access: Access,
+		request: SubmittedRequest,
+		hash: string,
+		markKept: () => void,
+	): Promise<PendingOperationAccepted> {
 		const sessionId = access.sessionId;
 		const project = access.project;
 		const userId = access.userId;
 		if (sessionId === null || project === null || userId === null) {
 			throw new Error("待批准的操作只给会话令牌的请求");
 		}
-		const hash = requestHash(this.deps.key, request.method, request.path, request.body);
 		// 摘要在事务外算（只读）：读的是提交这一刻的场景、预设，批准时它们可能又变了，摘要说的是提交时要做什么。
 		// 读库、连接出错不接住：这次提交 500（存操作也要用同一个库）。计算本身出错：照样存操作，摘要记「算不出来」，
 		// 卡片上写出来，存下之后记一条日志。
@@ -248,9 +306,15 @@ export class PendingOperations {
 					reason: request.reason,
 					status: "pending",
 					createdAt: this.deps.clock.now(),
+					archiveSize: request.archive?.size ?? null,
 				})
 				.returning();
 			if (row === undefined) throw new Error("待批准的操作没有写进去");
+			// 在提交之前改名：改名失败整条不存；提交失败留下的文件由清理删掉（没有对应的操作）。
+			if (request.archive !== undefined) {
+				await this.deps.archives.keep(request.archive, id);
+				markKept();
+			}
 			const event = await this.deps.sessions.recordOperation(tx, sessionId, eventOf(row));
 			return { row, event };
 		});
@@ -339,6 +403,8 @@ export class PendingOperations {
 		);
 		if ("refused" in result) throw await this.#refusal(result);
 		this.deps.sessions.announce(sessionId, result.event);
+		// 拒绝了不再执行：归档马上删（删不掉的由清理删）。
+		if (result.row.archiveSize !== null) await this.#removeArchive(id);
 		return { pending_operation: await this.#view(result.row), response: null };
 	}
 
@@ -386,15 +452,33 @@ export class PendingOperations {
 			},
 		);
 		if ("event" in decided && decided.event) this.deps.sessions.announce(sessionId, decided.event);
-		if ("refused" in decided) throw await this.#refusal(decided);
+		if ("refused" in decided) {
+			// 这一次把它作废了（`operation_void` 只在本次事务把 pending 改成 void 时回）：不再执行，归档马上删。别的拒绝不删：
+			// 409 `operation_not_pending` 可能是别人的批准正在执行它，它的归档还要用。
+			if (decided.refused.code === "operation_void" && decided.refused.row?.archiveSize != null) {
+				await this.#removeArchive(id);
+			}
+			throw await this.#refusal(decided);
+		}
 		const { outcome, response } = await this.#execute(app, decided.row, decided.title, approver);
 		await this.#finish(sessionId, id, outcome);
+		// 执行过了（成功、失败都不会再执行）：归档删掉。
+		if (decided.row.archiveSize !== null) await this.#removeArchive(id);
 		const [row] = await this.deps.db
 			.select()
 			.from(pendingOperations)
 			.where(eq(pendingOperations.id, id));
 		if (row === undefined) throw new Error("待批准的操作不见了");
 		return { pending_operation: await this.#view(row), response };
+	}
+
+	/** 删掉一条操作的归档；出错只是留给清理（不影响已经记下的结果）。 */
+	async #removeArchive(id: string): Promise<void> {
+		try {
+			await this.deps.archives.remove(id);
+		} catch {
+			// 清理（sweepArchives）会再删。
+		}
 	}
 
 	/** 执行中的操作落到终态、记事件（先锁会话，再改操作）；已经不是执行中的不动，返回 false。 */
@@ -433,10 +517,26 @@ export class PendingOperations {
 			response: null,
 		});
 		let ticket: string;
-		let payload: string | undefined;
+		let payload: string | Buffer | undefined;
+		let headers: Record<string, string> = {};
 		try {
+			if (row.archiveSize !== null) {
+				// 发布正式版本：把数据目录里那份归档读进来**一次**，按这份字节算 sha256、和提交时的请求核对，再把**同一份字节**
+				// 当请求体交给上传路由：核对过的就是发布的，两次读之间文件变了也发布不了没核对过的内容。（上传路由本来就把归档读进内存。）
+				const bytes = await this.deps.archives.read(row.id);
+				if (bytes === undefined) return failed("上传的归档已经不在了，没有执行");
+				const sha256 = createHash("sha256").update(bytes).digest("hex");
+				if (
+					requestHash(this.deps.key, row.method, row.path, hashedBody(null, sha256)) !==
+					row.requestHash
+				) {
+					return failed("存下的请求和提交时不一致，没有执行");
+				}
+				payload = bytes;
+				headers = { "content-type": "application/octet-stream" };
+			}
 			const body =
-				row.bodySealed === null
+				row.archiveSize !== null || row.bodySealed === null
 					? null
 					: (JSON.parse(
 							open(
@@ -446,11 +546,17 @@ export class PendingOperations {
 								"待批准的操作的请求体",
 							).toString(),
 						) as unknown);
-			if (requestHash(this.deps.key, row.method, row.path, body) !== row.requestHash) {
+			if (
+				row.archiveSize === null &&
+				requestHash(this.deps.key, row.method, row.path, body) !== row.requestHash
+			) {
 				return failed("存下的请求和提交时不一致，没有执行");
 			}
 			if (approver.userId === null) return failed("批准人没有用户，没有执行");
-			payload = body === null ? undefined : JSON.stringify(body);
+			if (row.archiveSize === null && body !== null) {
+				payload = JSON.stringify(body);
+				headers = { "content-type": "application/json" };
+			}
 			ticket = this.deps.guard.issueApproval({
 				userId: approver.userId,
 				sessionId: row.sessionId,
@@ -468,10 +574,7 @@ export class PendingOperations {
 			const response = await app.inject({
 				method: row.method as "POST",
 				url: row.path,
-				headers: {
-					[APPROVAL_HEADER]: ticket,
-					...(payload === undefined ? {} : { "content-type": "application/json" }),
-				},
+				headers: { [APPROVAL_HEADER]: ticket, ...headers },
 				...(payload === undefined ? {} : { payload }),
 			});
 			let body: unknown = response.body;
