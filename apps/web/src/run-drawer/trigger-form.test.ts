@@ -252,4 +252,12 @@ describe("参数名叫 constructor、toString（#917）", () => {
 	it("触发参数只取表单里自己有的值：没有 toString 这一项时不传，不会把原型上的函数当成值", () => {
 		expect(toParams(proto, { constructor: "c" })).toEqual({ constructor: "c" });
 	});
+
+	it("升级前的版本里叫 __proto__ 的参数：触发参数里是它自己的键，原型不变", () => {
+		const legacy: ParamDeclView[] = [{ name: "__proto__", type: "json" }];
+		const params = toParams(legacy, JSON.parse('{"__proto__": "{\\"a\\": 1}"}'));
+		expect(Object.getOwnPropertyDescriptor(params, "__proto__")?.value).toEqual({ a: 1 });
+		expect(Object.getPrototypeOf(params)).toBe(Object.prototype);
+		expect(JSON.stringify(params)).toBe('{"__proto__":{"a":1}}');
+	});
 });

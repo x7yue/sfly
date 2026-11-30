@@ -171,10 +171,12 @@ export function toParamValue(p: ParamDeclView, value: FieldValue | undefined): u
  * 布尔参数是「使用默认值」）不放进触发的参数里，控制面按引用的密钥填入。
  */
 export function toParams(decls: ParamDeclView[], values: FormValues): Record<string, unknown> {
-	const params: Record<string, unknown> = {};
-	for (const p of decls) {
-		const value = toParamValue(p, Object.hasOwn(values, p.name) ? values[p.name] : undefined);
-		if (value !== undefined) params[p.name] = value;
-	}
-	return params;
+	// 按条目收集、一次建出对象（#917）：升级前的版本里可能有叫 `__proto__` 的参数，往普通对象上按这个名字赋值
+	// 留不下自有的键，值是对象时还会改掉原型。
+	return Object.fromEntries(
+		decls.flatMap((p) => {
+			const value = toParamValue(p, Object.hasOwn(values, p.name) ? values[p.name] : undefined);
+			return value === undefined ? [] : [[p.name, value]];
+		}),
+	);
 }
