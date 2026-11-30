@@ -10,7 +10,6 @@ import {
 	hasOverlappingCards,
 	insertAfter,
 	insertOnEdge,
-	nameWithId,
 	nodeCardText,
 	nodeConnections,
 	nodeDisplayName,
@@ -89,7 +88,8 @@ import { ACTION } from "#/lib/copy";
 import { dialogOpen } from "#/lib/focus";
 import { BACKGROUND_POLL_MS } from "#/lib/polling";
 import { useProject } from "#/lib/project";
-import { untrustedPlain } from "#/lib/untrusted-text";
+import { nodeNameParts } from "#/lib/run-names";
+import { fixed, untrustedPlain } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
 import { notifyInvalidatedPresets, splitPresetWarnings } from "#/presets/invalidated-toast";
 import { RunDrawer } from "#/run-drawer/RunDrawer";
@@ -576,7 +576,13 @@ function Editor({
 		const removedNode = doc.nodes.find((n) => n.id === only);
 		const label =
 			edit.removed.length === 1 && only !== undefined
-				? `已删除节点 ${nameWithId(only, removedNode && nodeDisplayName(removedNode))}`
+				? [
+						fixed`已删除节点 `,
+						...nodeNameParts({
+							node_id: only,
+							display_name: removedNode && nodeDisplayName(removedNode),
+						}),
+					]
 				: `已删除 ${edit.removed.length} 个节点`;
 		undoNotice.show(() =>
 			notify.success(label, { action: { label: ACTION.undo, onClick: history.undo } }),

@@ -14,6 +14,7 @@ import {
 	type Scope,
 	VIA_NAME_PATTERN,
 } from "@sfly/schema";
+import { member } from "#/lib/member-fields";
 import { NODE_STATUS, notRunNote } from "#/lib/node-status";
 import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
 
@@ -303,7 +304,11 @@ export const PROJECTS = {
 	current: "当前项目",
 	noneTitle: "你还没有加入任何项目",
 	noneDescription: "请平台管理员或项目管理员把你加进项目，加进来之后刷新这一页就能看到。",
-	noAccessTitle: (project: string) => `进不了项目 ${project}`,
+	/** 地址里的项目标识是谁都能写进链接的：按字段表处理（#714）。 */
+	noAccessTitle: (project: string): TextPart[] => [
+		fixed`进不了项目 `,
+		member("project.id", project),
+	],
 	noAccessDescription:
 		"这个项目不存在，或者你不是它的成员。下面是你能进的项目；要进这个项目，请它的项目管理员把你加进来。",
 	role: { read_only: "只读", editor: "编辑者", project_admin: "项目管理员" },
@@ -538,7 +543,12 @@ export const viaLabel = (via: string) =>
 	`经 ${ASSISTANT_NAME.get(via) ?? (VIA_NAME_PATTERN.test(via) ? via : "未知")}`;
 
 /** 「已新建场景「巡检」」：新建弹窗成功后的提示，控制台「开始使用」里做完的那一步也写这一句。 */
-export const scenarioCreatedLabel = (name: string) => `已新建场景「${name}」`;
+/** 「已新建场景「…」」：场景名是成员写的一段（#714）。 */
+export const scenarioCreatedLabel = (name: string): TextPart[] => [
+	fixed`已新建场景「`,
+	member("scenario.name", name),
+	fixed`」`,
+];
 
 /** 失效的运行预设（GLOSSARY）的状态词：运行抽屉的选择框、管理对话框的列表、「再次运行」的提示里都写它。 */
 export const PRESET_INVALID_LABEL = "已失效";

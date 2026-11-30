@@ -9,8 +9,11 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
+import { MemberText } from "#/components/untrusted-text";
 import { callApi } from "#/lib/api";
 import { errorText } from "#/lib/format";
+import { member } from "#/lib/member-fields";
+import { fixed } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -65,7 +68,11 @@ export function SetSecretDialog({
 			}),
 		onSuccess: async (saved) => {
 			onOpenChange(false);
-			notify.success(secret ? `已替换密钥「${saved.name}」` : `已设置密钥「${saved.name}」`);
+			notify.success([
+				secret ? fixed`已替换密钥「` : fixed`已设置密钥「`,
+				member("secret.name", saved.name),
+				fixed`」`,
+			]);
 			await invalidate();
 		},
 	});
@@ -105,7 +112,16 @@ export function SetSecretDialog({
 					}}
 				>
 					<DialogHeader>
-						<DialogTitle>{secret ? `替换密钥「${secret.name}」` : "设置项目密钥"}</DialogTitle>
+						<DialogTitle>
+							{secret ? (
+								<>
+									替换密钥「
+									<MemberText field="secret.name" text={secret.name} />」
+								</>
+							) : (
+								"设置项目密钥"
+							)}
+						</DialogTitle>
 						<DialogDescription>
 							值加密存放在控制面上，设置之后页面、接口和命令行都读不回它，只能整个替换。多行的值（证书、私钥）用命令行
 							<span className="font-mono"> sfly secret set 名字 --from-file 文件</span>。
@@ -196,7 +212,7 @@ export function DeleteSecretDialog({
 		mutationFn: () => callApi(secretsApi.delete, { params: { project, name: secret.name } }),
 		onSuccess: async () => {
 			onOpenChange(false);
-			notify.success(`已删除密钥「${secret.name}」`);
+			notify.success([fixed`已删除密钥「`, member("secret.name", secret.name), fixed`」`]);
 			await invalidate();
 		},
 	});
@@ -207,7 +223,11 @@ export function DeleteSecretDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>删除密钥「{secret.name}」？</DialogTitle>
+					<DialogTitle>
+						删除密钥「
+						<MemberText field="secret.name" text={secret.name} />
+						」？
+					</DialogTitle>
 					<DialogDescription>
 						删除后它的值就没有了，读不回来；之后可以用同一个名字重新设置。
 					</DialogDescription>

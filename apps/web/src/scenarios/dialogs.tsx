@@ -6,7 +6,9 @@ import { notify } from "#/components/feedback/notify";
 import { UntrustedText } from "#/components/untrusted-text";
 import { callApi } from "#/lib/api";
 import { ACTION, scenarioCreatedLabel } from "#/lib/copy";
+import { member } from "#/lib/member-fields";
 import { useProject } from "#/lib/project";
+import { fixed } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -190,7 +192,7 @@ export function CopyScenarioDialog({
 			callApi(orchestrationsApi.copy, { params: { id: scenario.id }, body: { name } }),
 		onSuccess: async (copied) => {
 			onOpenChange(false);
-			notify.success(`已复制为「${copied.name}」`);
+			notify.success([fixed`已复制为「`, member("scenario.name", copied.name), fixed`」`]);
 			await invalidate();
 		},
 	});
@@ -275,7 +277,7 @@ export function ArchiveScenarioDialog({
 		mutationFn: () => callApi(orchestrationsApi.archive, { params: { id: scenario.id } }),
 		onSuccess: async () => {
 			onOpenChange(false);
-			notify.success(`已归档「${scenario.name}」`, {
+			notify.success([fixed`已归档「`, member("scenario.name", scenario.name), fixed`」`], {
 				action: { label: ACTION.undo, onClick: () => unarchive.mutate(scenario) },
 			});
 			await invalidate();
@@ -318,7 +320,7 @@ export function useUnarchiveScenario() {
 		mutationFn: (scenario: OrchestrationBase) =>
 			callApi(orchestrationsApi.unarchive, { params: { id: scenario.id } }),
 		onSuccess: async (restored) => {
-			notify.success(`已恢复「${restored.name}」`);
+			notify.success([fixed`已恢复「`, member("scenario.name", restored.name), fixed`」`]);
 			await invalidate();
 		},
 		onError: (error) => notify.error("恢复失败", { description: errorText(error) }),

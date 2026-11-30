@@ -1,7 +1,9 @@
 import type { ProjectView } from "@sfly/schema";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { ChevronsUpDownIcon, FolderIcon } from "lucide-react";
+import { MemberText } from "#/components/untrusted-text";
 import { PROJECTS } from "#/lib/copy";
+import { memberPlain } from "#/lib/member-fields";
 import { useProject, useProjects } from "#/lib/project";
 import {
 	DropdownMenu,
@@ -58,11 +60,21 @@ export function ProjectSwitcher() {
 		<DropdownMenu>
 			<DropdownMenuTrigger
 				title={PROJECTS.switcher}
-				aria-label={`${PROJECTS.switcher}，${PROJECTS.current}：${current?.display_name ?? project}`}
+				aria-label={`${PROJECTS.switcher}，${PROJECTS.current}：${
+					current
+						? memberPlain("project.display_name", current.display_name)
+						: memberPlain("project.id", project)
+				}`}
 				className="flex max-w-56 cursor-pointer items-center gap-1.5 rounded-lg px-1.5 py-1 text-sm text-fg-1 hover:bg-raised aria-expanded:bg-raised"
 			>
 				<FolderIcon aria-hidden className="size-4 flex-none text-fg-3" />
-				<span className="truncate">{current?.display_name ?? project}</span>
+				<span className="truncate">
+					{current ? (
+						<MemberText field="project.display_name" text={current.display_name} />
+					) : (
+						<MemberText field="project.id" text={project} />
+					)}
+				</span>
 				<ChevronsUpDownIcon aria-hidden className="size-3.5 flex-none text-fg-3" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="start" className="w-64">
@@ -75,9 +87,11 @@ export function ProjectSwitcher() {
 						{list.map((p) => (
 							<DropdownMenuRadioItem key={p.id} value={p.id}>
 								<span className="flex min-w-0 flex-col">
-									<span className="truncate">{p.display_name}</span>
+									<span className="truncate">
+										<MemberText field="project.display_name" text={p.display_name} />
+									</span>
 									<span className="font-mono text-xs text-fg-3">
-										{p.id} · {roleText(p)}
+										<MemberText field="project.id" text={p.id} /> · {roleText(p)}
 									</span>
 								</span>
 							</DropdownMenuRadioItem>

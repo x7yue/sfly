@@ -14,7 +14,9 @@ import { writeClipboard } from "#/components/feedback/clipboard";
 import { notify } from "#/components/feedback/notify";
 import { useShortcut } from "#/components/shortcuts";
 import { isEditable, OPEN_DIALOG } from "#/lib/focus";
+import { member } from "#/lib/member-fields";
 import { shortcutText } from "#/lib/shortcuts";
+import { fixed } from "#/lib/untrusted-text";
 import { ContextMenuItem } from "@/components/ui/context-menu";
 import { type Box, freeCardSpot, freeSpot } from "./free-spot";
 
@@ -146,7 +148,7 @@ export function useNodeClipboard({
 		return copied.text;
 	};
 	const copiedNotice = (id: string) =>
-		notify.success(`已复制节点 ${id}`, {
+		notify.success([fixed`已复制节点 `, member("node.id", id)], {
 			description: `可以在任意场景的画布上粘贴（${shortcutText("canvas-paste")}）`,
 		});
 	const clipboard: NodeClipboard = {

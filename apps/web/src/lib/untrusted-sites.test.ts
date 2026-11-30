@@ -118,6 +118,8 @@ const REGIONS: Region[] = [
 			"node.display_name",
 			"node.id",
 			"subflow.name",
+			"package.name",
+			"package.version",
 			"error.message",
 			"progress.message",
 		],
@@ -145,6 +147,7 @@ const REGIONS: Region[] = [
 			"components/canvas/CardFocus.tsx",
 			"components/canvas/WarningBadge.tsx",
 			"components/canvas/ActivityLine.tsx",
+			"components/canvas/NodeTitleEditor.tsx",
 		],
 		fields: [
 			"scenario.name",
@@ -175,6 +178,8 @@ const REGIONS: Region[] = [
 			"editor/annotation-menu.tsx",
 			"editor/subflow-forms.tsx",
 			"editor/EditingSessionsBanner.tsx",
+			"editor/RemovedNodesBanner.tsx",
+			"editor/node-clipboard.tsx",
 		],
 		fields: [
 			"scenario.name",
@@ -205,6 +210,8 @@ const REGIONS: Region[] = [
 			"editor/inspector/ZoomEditor.tsx",
 			"editor/inspector/ParamsEditor.tsx",
 			"editor/inspector/AgentSelect.tsx",
+			"editor/inspector/ReferenceEditor.tsx",
+			"editor/inspector/RunStateConnect.tsx",
 		],
 		fields: [
 			"node.display_name",
@@ -458,14 +465,34 @@ const REGIONS: Region[] = [
 		fields: ["assistant.text", "scenario.name", "account.name", "agent.name"],
 	},
 	{
-		region: "飞书机器人：投递结果、测试结果、删除时被引用的节点输入",
-		files: ["routes/p/$project/_shell/feishu-bots.tsx", "feishu-bots/dialogs.tsx"],
-		fields: ["server.message", "package.meta"],
+		region:
+			"飞书机器人：列表、投递结果和测试结果、登记/替换/删除的对话框和回执、删除前列出的引用（场景和节点）、检查器里的选择",
+		files: [
+			"routes/p/$project/_shell/feishu-bots.tsx",
+			"feishu-bots/dialogs.tsx",
+			"editor/inspector/FeishuBotSelect.tsx",
+		],
+		fields: ["feishu_bot.name", "scenario.name", "node.id", "server.message", "package.meta"],
 	},
 	{
-		region: "API 令牌：列表、吊销的确认",
+		region:
+			"项目密钥：列表（名称、最后设置的人）、设置/替换/删除的对话框和回执、被引用的地方（场景 · 预设 · 参数）",
+		files: [
+			"routes/p/$project/_shell/secrets.tsx",
+			"secrets/dialogs.tsx",
+			"secrets/SecretUses.tsx",
+		],
+		fields: ["secret.name", "account.name", "scenario.name", "preset.name", "param.name"],
+	},
+	{
+		region: "项目：顶栏的项目切换、进不了项目的页面（含地址里的项目标识）",
+		files: ["components/projects/ProjectSwitcher.tsx", "components/projects/NoProject.tsx"],
+		fields: ["project.display_name", "project.id"],
+	},
+	{
+		region: "API 令牌：列表、签发和吊销的对话框和回执、限定项目的下拉",
 		files: ["tokens/TokensPanel.tsx", "tokens/dialogs.tsx"],
-		fields: ["token.name"],
+		fields: ["token.name", "project.display_name", "project.id"],
 	},
 ];
 
@@ -479,25 +506,9 @@ const BARE_ALLOWED = new Map<string, string>([
 	["versions/DraftBanner.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
 	["docs/DocsPage.tsx: p.title", "随控制面发布的用户文档的标题"],
 	["dashboard/GettingStarted.tsx: step.title", "控制台自己的上手步骤"],
-	["feishu-bots/dialogs.tsx: bot.name", "飞书机器人的名称：#714 第 3 部分"],
-	["feishu-bots/dialogs.tsx: reference.node_id", "飞书机器人被引用的节点：#714 第 3 部分"],
-	["feishu-bots/dialogs.tsx: s.name", "飞书机器人：#714 第 3 部分"],
-	["routes/p/$project/_shell/feishu-bots.tsx: bot.name", "飞书机器人的名称：#714 第 3 部分"],
-	["editor/inspector/FeishuBotSelect.tsx: b.name", "飞书机器人的名称：#714 第 3 部分"],
-	["secrets/dialogs.tsx: secret.name", "密钥的名称：#714 第 3 部分"],
-	["routes/p/$project/_shell/secrets.tsx: secret.name", "密钥的名称：#714 第 3 部分"],
-	["routes/p/$project/_shell/secrets.tsx: secret.updated_by", "密钥的编辑人：#714 第 3 部分"],
-	["tokens/dialogs.tsx: issued.name", "签发回执：本次操作本人刚起的名称"],
-	["components/projects/NoProject.tsx: p.display_name", "项目的显示名称：#714 第 3 部分"],
-	["components/projects/NoProject.tsx: p.id", "项目标识：小写字母、数字和连字符，库里有约束"],
-	["components/projects/ProjectSwitcher.tsx: p.display_name", "项目的显示名称：#714 第 3 部分"],
-	["components/projects/ProjectSwitcher.tsx: p.id", "项目标识：小写字母、数字和连字符，库里有约束"],
-	["tokens/dialogs.tsx: p.display_name", "项目的显示名称：#714 第 3 部分"],
-	["tokens/dialogs.tsx: p.id", "项目标识：小写字母、数字和连字符，库里有约束"],
 	["components/account/AccountMenu.tsx: user.display_name", "当前登录的本人的显示名称"],
 	["components/via-tag.tsx: session.title", "助手页的会话标题：#699 的范围"],
 	["sessions/SessionList.tsx: session.title", "助手页的会话标题：#699 的范围"],
-	["sessions/ResultsPanel.tsx: scenario.name", "助手页的会话结果：#699 的范围"],
 	["sessions/RecordRow.tsx: item.name", "助手页的会话记录：#699 的范围"],
 	["editor/EditingSessionsBanner.tsx: session.title", "编辑会话的标题：#699 的范围"],
 	["actions/ActionTable.tsx: item.note", "动作表的说明是控制台自己写的"],
@@ -517,6 +528,8 @@ const IMPLEMENTATION = new Set([
 	"components/feedback/error-message.tsx",
 	"lib/untrusted-text.ts",
 	"lib/member-fields.ts",
+	// 通知：标题和说明是字符串时经 UntrustedText，是各段时经 UntrustedParts（拼着名字的回执，#714）。
+	"components/feedback/notify.ts",
 ]);
 
 /**
@@ -602,6 +615,10 @@ describe("别人写的文字的清单：区域 × 字段", () => {
 					return [`${file}: ${expression}`];
 				});
 			});
+		expect(
+			[...BARE_ALLOWED.keys()].filter((site) => !found.includes(site)),
+			"豁免表里这些条目已经找不到了（改掉了，或者代码搬了家）：从 BARE_ALLOWED 里删掉",
+		).toEqual([]);
 		expect(
 			found.filter((site) => !BARE_ALLOWED.has(site)),
 			"这些成员字段直接写进了 JSX：改用 MemberText / member(…) / Truncate untrusted，或者在 BARE_ALLOWED 里写明为什么不是成员写的",
