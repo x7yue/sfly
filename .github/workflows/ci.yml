@@ -131,10 +131,16 @@ jobs:
       - name: Generated code is up to date
         run: pnpm gen:check
       - name: Lint
-        run: pnpm lint:ts && pnpm lint:proto && pnpm lint:versions && pnpm lint:docs && pnpm lint:migrations && pnpm lint:actions && pnpm lint:shell
+        run: pnpm lint:ts && pnpm lint:proto && pnpm lint:versions && pnpm lint:docs && pnpm lint:migrations && pnpm lint:actions && pnpm lint:shell && pnpm lint:knip
         env:
           # PR 和它的目标分支比：两个都合向 dev 的 PR 各拿了同一个 ADR 编号，和 main 比看不出来。
           ADR_BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
+      # knip 检查自己的用例（scripts/tests/test_check_knip.py）要 knip，py 作业只装 Python 依赖、在那里跳过；
+      # 这个作业两种依赖都装了，在这里跑。SFLY_REQUIRE_KNIP=1：没有 knip 时失败，不跳过。
+      - name: Knip check tests
+        run: uv run --locked pytest -v -rs scripts/tests/test_check_knip.py
+        env:
+          SFLY_REQUIRE_KNIP: "1"
       - name: Typecheck
         run: pnpm typecheck:ts
       - name: Protobuf breaking check

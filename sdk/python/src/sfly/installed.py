@@ -32,11 +32,6 @@ def _node_distributions() -> dict[str, tuple[dict[str, Any], list[str]]]:
     return found
 
 
-def installed_packages() -> list[dict[str, Any]]:
-    found = _node_distributions()
-    return [found[name][0] for name in sorted(found)]
-
-
 def main() -> int:
     found = _node_distributions()
     result = {
