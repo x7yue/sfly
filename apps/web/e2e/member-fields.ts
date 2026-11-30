@@ -53,7 +53,7 @@ export interface ShownAs {
 }
 
 /** 页面上显示出来的样子（看不见的字符写成 `⟨U+200B⟩`，复制出去也是这样）。 */
-const shown = (field: Field, options: ShownAs = {}): string =>
+export const shown = (field: Field, options: ShownAs = {}): string =>
 	options.fold
 		? untrustedPlain(foldTextLayout(field.value))
 		: untrustedPlain(field.value, options.line ? "line" : field.mode);
