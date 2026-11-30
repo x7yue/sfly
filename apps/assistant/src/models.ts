@@ -172,7 +172,8 @@ function unusableEnvRefs(selected: SelectedModel, env: NodeJS.ProcessEnv): strin
 	const problems: string[] = [];
 	for (const { name, where } of refs) {
 		const reserved = name.startsWith("SFLY_ASSISTANT_");
-		if (!reserved && env[name]) continue;
+		// 只认环境里自有的键（#917）：没设的 `toString`、`constructor`、`__proto__` 会读到原型上的东西，当成有值。
+		if (!reserved && Object.hasOwn(env, name) && env[name]) continue;
 		const place = `模型文件里 providers.${selected.providerId}${where}`;
 		const key = `${name}@${where}`;
 		if (found.has(key)) continue;

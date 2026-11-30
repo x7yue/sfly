@@ -119,19 +119,29 @@ export function registerSse(app: FastifyInstance, options: SseOptions): Sse {
 			for (const [name, value] of Object.entries(reply.getHeaders())) {
 				if (value !== undefined) res.setHeader(name, value);
 			}
-			res.writeHead(200, {
-				[CONTROL_PLANE_TIME_HEADER]: time(),
-				[CONTROL_PLANE_VERSION_HEADER]: options.version,
-				"content-type": "text/event-stream; charset=utf-8",
-				"cache-control": "no-cache, no-transform",
-				connection: "keep-alive",
-				// 让 nginx 等反向代理不要缓冲。
-				"x-accel-buffering": "no",
-			});
-			res.write(`retry: ${retryMs}\n\n`);
 			const sendTime = () =>
 				res.write(formatMessage({ event: CONTROL_PLANE_TIME_EVENT, data: { time: time() } }));
-			sendTime();
+			let heartbeat: ReturnType<typeof setInterval> | undefined;
+			// 响应头在核对（`verify`）通过、紧接着 `setup` 订阅数据源的时候才发：客户端收到响应头就算连上了（API 客户端的
+			// `onOpen`），这之后的事件一定送得到。先发响应头再核对的话，核对读库的这段时间里发布的事件（进度、指标增量）
+			// 没有订阅，丢了，而客户端以为已经连上（#832：client-events 的偶发；运行页连上时补读的指标序列也会漏掉这段时间的点）。
+			// 核对不过、流被关掉时同样先发响应头再结束，和原来一样。
+			const start = () => {
+				if (heartbeat !== undefined) return;
+				res.writeHead(200, {
+					[CONTROL_PLANE_TIME_HEADER]: time(),
+					[CONTROL_PLANE_VERSION_HEADER]: options.version,
+					"content-type": "text/event-stream; charset=utf-8",
+					"cache-control": "no-cache, no-transform",
+					connection: "keep-alive",
+					// 让 nginx 等反向代理不要缓冲。
+					"x-accel-buffering": "no",
+				});
+				res.write(`retry: ${retryMs}\n\n`);
+				sendTime();
+				heartbeat = setInterval(sendTime, heartbeatMs);
+				heartbeat.unref();
+			};
 
 			let closed = false;
 			let cleanup: (() => void) | undefined;
@@ -141,8 +151,6 @@ export function registerSse(app: FastifyInstance, options: SseOptions): Sse {
 				drainWaiters.clear();
 			};
 			res.on("drain", releaseWaiters);
-			const heartbeat = setInterval(sendTime, heartbeatMs);
-			heartbeat.unref();
 
 			const finish = () => {
 				if (closed) return;
@@ -164,6 +172,7 @@ export function registerSse(app: FastifyInstance, options: SseOptions): Sse {
 				},
 				close() {
 					if (closed) return;
+					start();
 					finish();
 					res.end();
 				},
@@ -189,6 +198,7 @@ export function registerSse(app: FastifyInstance, options: SseOptions): Sse {
 			res.on("close", finish);
 			const identity = open.get(stream) ?? null;
 			if (identity === null || options.verify === undefined) {
+				start();
 				try {
 					cleanup = setup(stream) ?? undefined;
 				} catch (error) {
@@ -203,6 +213,7 @@ export function registerSse(app: FastifyInstance, options: SseOptions): Sse {
 				(allowed) => {
 					if (closed) return;
 					if (!allowed) return stream.close();
+					start();
 					try {
 						cleanup = setup(stream) ?? undefined;
 					} catch (error) {

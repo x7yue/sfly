@@ -66,8 +66,9 @@ const REGIONS: Region[] = [
 		],
 	},
 	{
-		region: "共用的句子和名字的拼法（节点名带 ID、子流程名、包名/节点类型、日志和关注项的原因）",
-		files: ["lib/run-names.ts", "lib/copy.ts"],
+		region:
+			"共用的句子和名字的拼法（节点名带 ID、子流程名、包名/节点类型、日志和关注项的原因、共用包给出各段的拒绝原因和警告）",
+		files: ["lib/run-names.ts", "lib/copy.ts", "lib/message-parts.ts"],
 		fields: [
 			"node.display_name",
 			"node.id",
@@ -120,19 +121,22 @@ const REGIONS: Region[] = [
 			"node.display_name",
 			"node.id",
 			"subflow.name",
+			"package.name",
+			"package.version",
 			"error.message",
 			"progress.message",
 		],
 	},
 	{
-		region: "场景列表、场景的对话框（复制、归档）、按 Agent 筛选、命令面板",
+		region: "场景列表、场景的对话框（复制、归档、运行通知）、按 Agent 筛选、命令面板",
 		files: [
 			"scenarios/ScenarioList.tsx",
+			"scenarios/RunNotificationDialog.tsx",
 			"scenarios/dialogs.tsx",
 			"routes/p/$project/_shell/orchestrations/index.tsx",
 			"components/app-shell/CommandPalette.tsx",
 		],
-		fields: ["scenario.name", "scenario.description", "agent.name"],
+		fields: ["scenario.name", "scenario.description", "agent.name", "feishu_bot.name"],
 	},
 	{
 		region:
@@ -147,6 +151,7 @@ const REGIONS: Region[] = [
 			"components/canvas/CardFocus.tsx",
 			"components/canvas/WarningBadge.tsx",
 			"components/canvas/ActivityLine.tsx",
+			"components/canvas/NodeTitleEditor.tsx",
 		],
 		fields: [
 			"scenario.name",
@@ -177,6 +182,8 @@ const REGIONS: Region[] = [
 			"editor/annotation-menu.tsx",
 			"editor/subflow-forms.tsx",
 			"editor/EditingSessionsBanner.tsx",
+			"editor/RemovedNodesBanner.tsx",
+			"editor/node-clipboard.tsx",
 		],
 		fields: [
 			"scenario.name",
@@ -207,6 +214,8 @@ const REGIONS: Region[] = [
 			"editor/inspector/ZoomEditor.tsx",
 			"editor/inspector/ParamsEditor.tsx",
 			"editor/inspector/AgentSelect.tsx",
+			"editor/inspector/ReferenceEditor.tsx",
+			"editor/inspector/RunStateConnect.tsx",
 		],
 		fields: [
 			"node.display_name",
@@ -256,7 +265,8 @@ const REGIONS: Region[] = [
 		],
 	},
 	{
-		region: "运行抽屉：标题和说明、参数、预设下拉、触发前检查、运行摘要",
+		region:
+			"运行抽屉：标题和说明、参数（含引用的密钥）、预设下拉、触发前检查（含运行通知的机器人没有登记的警告）、触发人、运行摘要（含运行通知的机器人和失败、丢弃的原因）",
 		files: [
 			"run-drawer/RunDrawer.tsx",
 			"run-drawer/ParamField.tsx",
@@ -266,6 +276,7 @@ const REGIONS: Region[] = [
 			"run-drawer/RunSummary.tsx",
 		],
 		fields: [
+			"account.name",
 			"scenario.name",
 			"scenario.description",
 			"param.name",
@@ -282,6 +293,8 @@ const REGIONS: Region[] = [
 			"progress.message",
 			"log.text",
 			"server.message",
+			"secret.name",
+			"feishu_bot.name",
 		],
 	},
 	{
@@ -295,6 +308,7 @@ const REGIONS: Region[] = [
 			"presets/invalid-preset.ts",
 			"presets/ScenarioWithPreset.tsx",
 			"presets/SecretNameInput.tsx",
+			"presets/invalidated-toast.tsx",
 		],
 		fields: [
 			"scenario.name",
@@ -460,14 +474,38 @@ const REGIONS: Region[] = [
 		fields: ["assistant.text", "scenario.name", "account.name", "agent.name"],
 	},
 	{
-		region: "飞书机器人：投递结果、测试结果、删除时被引用的节点输入",
-		files: ["routes/p/$project/_shell/feishu-bots.tsx", "feishu-bots/dialogs.tsx"],
-		fields: ["server.message", "package.meta"],
+		region:
+			"飞书机器人：列表、投递结果和测试结果、登记/替换/删除的对话框和回执、删除前列出的引用（场景和节点）、检查器里的选择",
+		files: [
+			"routes/p/$project/_shell/feishu-bots.tsx",
+			"feishu-bots/dialogs.tsx",
+			"editor/inspector/FeishuBotSelect.tsx",
+		],
+		fields: ["feishu_bot.name", "scenario.name", "node.id", "server.message", "package.meta"],
 	},
 	{
-		region: "API 令牌：列表、吊销的确认",
+		region:
+			"项目密钥：列表（名称、最后设置的人）、设置/替换/删除的对话框和回执、被引用的地方和删除被拒绝的原因（场景 · 预设 · 参数）",
+		files: [
+			"routes/p/$project/_shell/secrets.tsx",
+			"secrets/dialogs.tsx",
+			"secrets/SecretUses.tsx",
+		],
+		fields: ["secret.name", "account.name", "scenario.name", "preset.name", "param.name"],
+	},
+	{
+		region: "项目：顶栏的项目切换、进不了项目的页面（含地址里的项目标识）、项目设置页的标题",
+		files: [
+			"components/projects/ProjectSwitcher.tsx",
+			"components/projects/NoProject.tsx",
+			"routes/p/$project/_shell/settings.tsx",
+		],
+		fields: ["project.display_name", "project.id"],
+	},
+	{
+		region: "API 令牌：列表、签发和吊销的对话框和回执、限定项目的下拉",
 		files: ["tokens/TokensPanel.tsx", "tokens/dialogs.tsx"],
-		fields: ["token.name"],
+		fields: ["token.name", "project.display_name", "project.id"],
 	},
 	{
 		region:
@@ -487,25 +525,9 @@ const BARE_ALLOWED = new Map<string, string>([
 	["versions/DraftBanner.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
 	["docs/DocsPage.tsx: p.title", "随控制面发布的用户文档的标题"],
 	["dashboard/GettingStarted.tsx: step.title", "控制台自己的上手步骤"],
-	["feishu-bots/dialogs.tsx: bot.name", "飞书机器人的名称：#714 第 3 部分"],
-	["feishu-bots/dialogs.tsx: reference.node_id", "飞书机器人被引用的节点：#714 第 3 部分"],
-	["feishu-bots/dialogs.tsx: s.name", "飞书机器人：#714 第 3 部分"],
-	["routes/p/$project/_shell/feishu-bots.tsx: bot.name", "飞书机器人的名称：#714 第 3 部分"],
-	["editor/inspector/FeishuBotSelect.tsx: b.name", "飞书机器人的名称：#714 第 3 部分"],
-	["secrets/dialogs.tsx: secret.name", "密钥的名称：#714 第 3 部分"],
-	["routes/p/$project/_shell/secrets.tsx: secret.name", "密钥的名称：#714 第 3 部分"],
-	["routes/p/$project/_shell/secrets.tsx: secret.updated_by", "密钥的编辑人：#714 第 3 部分"],
-	["tokens/dialogs.tsx: issued.name", "签发回执：本次操作本人刚起的名称"],
-	["components/projects/NoProject.tsx: p.display_name", "项目的显示名称：#714 第 3 部分"],
-	["components/projects/NoProject.tsx: p.id", "项目标识：小写字母、数字和连字符，库里有约束"],
-	["components/projects/ProjectSwitcher.tsx: p.display_name", "项目的显示名称：#714 第 3 部分"],
-	["components/projects/ProjectSwitcher.tsx: p.id", "项目标识：小写字母、数字和连字符，库里有约束"],
-	["tokens/dialogs.tsx: p.display_name", "项目的显示名称：#714 第 3 部分"],
-	["tokens/dialogs.tsx: p.id", "项目标识：小写字母、数字和连字符，库里有约束"],
 	["components/account/AccountMenu.tsx: user.display_name", "当前登录的本人的显示名称"],
 	["components/via-tag.tsx: session.title", "助手页的会话标题：#699 的范围"],
 	["sessions/SessionList.tsx: session.title", "助手页的会话标题：#699 的范围"],
-	["sessions/ResultsPanel.tsx: scenario.name", "助手页的会话结果：#699 的范围"],
 	["sessions/RecordRow.tsx: item.name", "助手页的会话记录：#699 的范围"],
 	["editor/EditingSessionsBanner.tsx: session.title", "编辑会话的标题：#699 的范围"],
 	["actions/ActionTable.tsx: item.note", "动作表的说明是控制台自己写的"],
@@ -525,6 +547,8 @@ const IMPLEMENTATION = new Set([
 	"components/feedback/error-message.tsx",
 	"lib/untrusted-text.ts",
 	"lib/member-fields.ts",
+	// 通知：标题和说明是字符串时经 UntrustedText，是各段时经 UntrustedParts（拼着名字的回执，#714）。
+	"components/feedback/notify.ts",
 ]);
 
 /**
@@ -548,6 +572,70 @@ function sourceFiles(dir: string): string[] {
 		const path = join(dir, entry.name);
 		if (entry.isDirectory()) return sourceFiles(path);
 		return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+	});
+}
+
+/** 字段表里的字段（按属性名认）：`x.name`、`x.display_name` …… */
+const FIELD_PATH = String.raw`[a-zA-Z_][\w?.]*\.(?:name|display_name|description|note|title|node_id|id|orchestration_name|updated_by|version|chain_name|subflow_name)`;
+
+/** 不算：根是全大写的常量（`TERM.title`）。 */
+const isConstant = (expression: string) => /^[A-Z][A-Z_]*\./.test(expression);
+
+/** 这个位置在注释行里（注释里写的例子不算）。 */
+const inComment = (source: string, index: number) =>
+	/^\s*(?:\*|\/\/)/.test(source.slice(source.lastIndexOf("\n", index - 1) + 1, index));
+
+/** `{x.name}` 这样裸写成 JSX 子节点的字段（`Truncate untrusted` 的内容不算）。 */
+function bareFields(source: string): string[] {
+	const bare = new RegExp(String.raw`(^|[^=\w$])\{\s*(${FIELD_PATH})\s*\}`, "g");
+	return [...source.matchAll(bare)].flatMap((m) => {
+		const expression = m[2] as string;
+		if (isConstant(expression)) return [];
+		const at = m.index + (m[1] as string).length;
+		const before = source.slice(0, at);
+		const tag = before.slice(before.lastIndexOf("<"));
+		if (/^<Truncate\b[^>]*\buntrusted\b[^>]*>\s*$/s.test(tag)) return [];
+		return inComment(source, at) ? [] : [expression];
+	});
+}
+
+/**
+ * 插在 JSX 子节点里的模板字符串中的字段：`${x.display_name}` 所在的模板字符串，往前找到包着它的 `{`，这个 `{` 是 JSX 子节点的开头
+ * （前面是标签的 `>`、上一个子节点的 `}`，或者文字），不是属性值（`aria-label={…}`）、模板插值（`${`）、函数体或对象。
+ * 用正则认，不是语法分析：认不出的写法（先赋给变量再显示）发现不了，新写的地方直接用 MemberText。
+ */
+function templateFieldsInJsx(source: string): string[] {
+	const interpolation = new RegExp(String.raw`\$\{\s*(${FIELD_PATH})\s*\}`, "g");
+	return [...source.matchAll(interpolation)].flatMap((m) => {
+		const expression = m[1] as string;
+		if (isConstant(expression) || inComment(source, m.index)) return [];
+		const tick = source.lastIndexOf("`", m.index);
+		if (tick < 0) return [];
+		// 从模板字符串的开头往前，找没有配对的 `{`。
+		let depth = 0;
+		let open = -1;
+		for (let i = tick - 1; i >= 0; i--) {
+			const c = source[i];
+			if (c === "}") depth++;
+			else if (c === "{") {
+				if (depth === 0) {
+					open = i;
+					break;
+				}
+				depth--;
+			} else if (c === ";" && depth === 0) break;
+		}
+		if (open < 0 || source[open - 1] === "$") return [];
+		const lead = source.slice(0, open).trimEnd();
+		const last = lead.at(-1) ?? "";
+		const jsxChild =
+			(last === ">" && !lead.endsWith("=>")) ||
+			last === "}" ||
+			(last.codePointAt(0) ?? 0) > 0x7f ||
+			(/\w$/.test(lead) &&
+				!/\b(?:else|try|finally|do|return)$/.test(lead) &&
+				/<[^>]*>[^<>]*$/.test(lead));
+		return jsxChild ? [expression] : [];
 	});
 }
 
@@ -590,26 +678,21 @@ describe("别人写的文字的清单：区域 × 字段", () => {
 		// `{x.name}`、`{x.node_id}` 这样把成员（或别人）写的字段裸写成 JSX 的子节点：组件不会处理它。字段表（lib/member-fields）里的
 		// 字段要经 `MemberText`、`member(…)` 或 `Truncate untrusted` 显示。根是全大写的常量（`TERM.title`）、`Truncate untrusted` 的
 		// 内容不算；剩下的每一处要么改掉，要么在豁免表里写明为什么不是成员写的。
-		const bare =
-			/(^|[^=\w$])\{\s*([a-zA-Z_][\w?.]*\.(?:name|display_name|description|note|title|node_id|id|orchestration_name|updated_by|version|chain_name|subflow_name))\s*\}/g;
+		// 拼进 JSX 子节点里的模板字符串（`{cond && `${x.display_name} `}`）同样是裸写：字段插在模板字符串里，整串原样成了子节点。
 		const found = sourceFiles(SRC)
 			.filter((path) => path.endsWith(".tsx"))
 			.map((path) => relative(SRC, path))
 			.filter((file) => !IMPLEMENTATION.has(file))
 			.flatMap((file) => {
 				const source = readFileSync(join(SRC, file), "utf8");
-				return [...source.matchAll(bare)].flatMap((m) => {
-					const expression = m[2] as string;
-					if (/^[A-Z][A-Z_]*\./.test(expression)) return [];
-					const before = source.slice(0, m.index + (m[1] as string).length);
-					const tag = before.slice(before.lastIndexOf("<"));
-					if (/^<Truncate\b[^>]*\buntrusted\b[^>]*>\s*$/s.test(tag)) return [];
-					// 注释里的例子不算。
-					const line = before.slice(before.lastIndexOf("\n") + 1);
-					if (/^\s*(?:\*|\/\/)/.test(line)) return [];
-					return [`${file}: ${expression}`];
-				});
+				return [...bareFields(source), ...templateFieldsInJsx(source)].map(
+					(expression) => `${file}: ${expression}`,
+				);
 			});
+		expect(
+			[...BARE_ALLOWED.keys()].filter((site) => !found.includes(site)),
+			"豁免表里这些条目已经找不到了（改掉了，或者代码搬了家）：从 BARE_ALLOWED 里删掉",
+		).toEqual([]);
 		expect(
 			found.filter((site) => !BARE_ALLOWED.has(site)),
 			"这些成员字段直接写进了 JSX：改用 MemberText / member(…) / Truncate untrusted，或者在 BARE_ALLOWED 里写明为什么不是成员写的",

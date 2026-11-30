@@ -1,6 +1,7 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 引用语法就是 ${{ ... }}，不是模板字符串
 import { RUN_STATE_REFERENCE } from "@sfly/orchestration";
 import { BracesIcon } from "lucide-react";
+import { untrustedPlain } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import type { FieldControl } from "./fields";
 
@@ -26,7 +27,7 @@ export function RunStateConnect({
 			aria-describedby={control?.["aria-describedby"]}
 			data-field-key={control?.["data-field-key"]}
 			data-invalid={control?.["aria-invalid"]}
-			aria-label={`在 ${name} 中接入运行状态`}
+			aria-label={`在 ${untrustedPlain(name)} 中接入运行状态`}
 			title={`填入 ${RUN_STATE_REFERENCE}`}
 			className="w-full justify-start text-fg-2 data-invalid:border-danger"
 			onClick={onConnect}

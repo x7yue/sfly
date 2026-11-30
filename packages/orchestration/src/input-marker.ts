@@ -5,7 +5,7 @@
 
 type JsonSchema = Record<string, unknown>;
 
-export const INPUT_TYPE_KEY = "x-sfly-type";
+const INPUT_TYPE_KEY = "x-sfly-type";
 
 const marked = (schema: unknown, type: string) =>
 	schema !== null && typeof schema === "object" && (schema as JsonSchema)[INPUT_TYPE_KEY] === type;

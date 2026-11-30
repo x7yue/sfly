@@ -45,7 +45,7 @@ export interface PiProcessOptions {
 }
 
 /** 进程没了（已经退出，或者写不进去）时 {@link PiProcess.request} 的回应。 */
-export const GONE: Record<string, unknown> = Object.freeze({
+const GONE: Record<string, unknown> = Object.freeze({
 	type: "response",
 	success: false,
 	error: "pi 进程已退出",

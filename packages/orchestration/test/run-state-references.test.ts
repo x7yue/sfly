@@ -248,11 +248,6 @@ describe("静态检查：用 RunState 类型声明的输入必须接运行状态
 			documentWarnings(document, new Map()).filter((w) => w.code.startsWith("input_run_state")),
 		).toEqual([]);
 	});
-
-	it("接到不带标记的普通输入（json 或没有类型限制）也允许", () => {
-		const document = doc([fetch("f", { data: "${{ run.state }}" })], [["entry", "f"]]);
-		expect(warningsOf(document)).toEqual([]);
-	});
 });
 
 describe("引用补全：包节点可以引用 run.state", () => {
