@@ -17,8 +17,8 @@ from typing import Any
 
 from sfly.cli.client import ApiError
 from sfly.cli.errors import CliError
-from sfly.cli.output import candidate_list, format_table
-from sfly.cli.safe_text import plain, plain_json, untrusted
+from sfly.cli.output import candidate_list, dump_json, format_table
+from sfly.cli.safe_text import untrusted
 
 Preset = dict[str, Any]
 
@@ -132,15 +132,14 @@ def render_presets(presets: Sequence[dict[str, Any]]) -> list[str]:
     lines = ["运行预设："]
     for preset in presets:
         usable = preset["status"] == "ok"
-        # 预设名、参数名、参数的值不加标记，但和 CLI 生成的标记不能同形（`plain`，#425）。
-        state = "可用" if usable else f"已失效：{plain(problems_text(preset['problems']))}"
-        lines.append(f"  {plain(preset['name'])}  {state}")
+        state = "可用" if usable else f"已失效：{problems_text(preset['problems'])}"
+        lines.append(f"  {preset['name']}  {state}")
         if preset["description"]:
             # 预设的说明是别人写的：在不可信内容的标记以内（#425）。
             lines.append(f"    说明：{untrusted(preset['description'], indent='    ')}")
         lines.append("    预设参数：")
         table = format_table(
-            ["参数", "值"], [[plain(p["name"]), _value_text(p)] for p in preset["params"]]
+            ["参数", "值"], [[p["name"], _value_text(p)] for p in preset["params"]]
         )
         lines.extend(f"      {line}" for line in table.splitlines())
     return lines
@@ -156,5 +155,5 @@ def _value_text(param: dict[str, Any]) -> str:
     """引用项目密钥的写「密钥 名字」；secret 参数控制面给的已经是打码的值，原样写；其他参数写 JSON，
     字符串和数字不会混淆。"""
     if "secret_ref" in param:
-        return f"密钥 {plain(param['secret_ref'])}"
-    return plain(str(param["value"])) if param["secret"] else plain_json(param["value"])
+        return f"密钥 {param['secret_ref']}"
+    return str(param["value"]) if param["secret"] else dump_json(param["value"])

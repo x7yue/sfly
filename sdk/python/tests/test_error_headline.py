@@ -10,7 +10,15 @@ from typing import Any
 
 import pytest
 
-from sfly.cli.error_headline import error_headline, error_location, error_text, split_error
+from sfly.cli.error_headline import error_headline, error_location, split_error
+from sfly.cli.error_headline import error_text as _error_text
+from sfly.cli.safe_text import seal
+
+
+def error_text(lines: list[str], location: str | None, *, indent: str) -> str:
+    """写出之后的样子（不可信内容的记号换成标记，#425）。"""
+    return seal(_error_text(lines, location, indent=indent))
+
 
 CASES: list[dict[str, Any]] = json.loads(
     (Path(__file__).resolve().parents[3] / "testdata" / "error-headline-cases.json").read_text(

@@ -14,6 +14,12 @@ import pytest
 from indexes import SDK, STD, FakeControlPlane, StaticServer, uv_env, wheelhouse
 
 
+@pytest.fixture(autouse=True)
+def _check_untrusted_markers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """命令行写出的文本里还有被切开的不可信内容记号时直接报错（#425，`safe_text.seal`）。"""
+    monkeypatch.setenv("SFLY_CLI_MARKER_CHECK", "1")
+
+
 @pytest.fixture(scope="session")
 def sfly_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """从本仓库 sdk/python 构建的 sfly wheel（版本即 `sfly.__version__`）。"""

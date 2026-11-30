@@ -4,6 +4,7 @@
 // 以后新加的命令或新显示的字段绕过 `untrusted()` 直接打印，就会落到标记以外，这里红。
 // 不加标记的名称（场景名、节点的显示名称、注释框的标题、Agent 名）里也带着两个保留字符：它们和真的标记同时出现时，
 // 必须写成转义（`\u27e6`、`\u27e7`），不然标记就不成对了。真实的 sfly 进程对着测试控制面。
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
@@ -12,6 +13,7 @@ import { ManualClock } from "./support/manual-clock.js";
 import { publishPackage } from "./support/package-archive.js";
 import { sfly } from "./support/sfly-cli.js";
 import { spawnSfly } from "./support/sfly-process.js";
+import { makeTempDirSync } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const OPEN = "⟦";
@@ -73,6 +75,8 @@ describe("命令行文本输出里不可信内容的边界标记 → 控制面",
 	const clock = new ManualClock();
 	const NAME = reserved("边界场景");
 	let doing = { stdout: "", stderr: "", code: 0 };
+	/** 触发前检查过不了的场景（节点包的版本没有发布）。 */
+	const BLOCKED = reserved("不能触发");
 	const cli = (...args: string[]) => sfly([...args, "--server", cp.httpUrl, "--as-user", "alice"]);
 
 	beforeAll(async () => {
@@ -131,6 +135,18 @@ describe("命令行文本输出里不可信内容的边界标记 → 控制面",
 		);
 		const patched = await api.patch(`/orchestrations/${id}`, { description: forged("场景说明") });
 		expect(patched.status, await patched.clone().text()).toBe(200);
+		await api.orchestrationWith(
+			{
+				default_agent: agent.name,
+				nodes: [
+					{ id: "entry", kind: "entry", params: [] },
+					{ id: "a", kind: "package", package: "stub", node: "echo" },
+				],
+				edges: [{ from: "entry", to: "a", kind: "chain" }],
+				packages: { stub: "9.9.9" },
+			},
+			BLOCKED,
+		);
 
 		const waiting = spawnSfly([
 			...["run", "start", NAME, "--wait"],
@@ -265,6 +281,43 @@ describe("命令行文本输出里不可信内容的边界标记 → 控制面",
 			["边界场景", "失败节点", "下游节点", "注释框"],
 		);
 	});
+
+	// 第 2 轮复审点名的名称出口：名称不加标记、也不逐个处理，写出时名称里的 ⟦⟧ 写成转义（#425 第 3 轮）。
+	const named: Array<[string, () => string[], string[]]> = [
+		["scenario list", () => ["scenario", "list"], ["边界场景", "agent-a"]],
+		["run list", () => ["run", "list"], ["边界场景"]],
+		["agent list", () => ["agent", "list"], ["agent-a"]],
+		["scenario diff（只有一个版本）", () => ["scenario", "diff", NAME], ["边界场景"]],
+		["scenario versions", () => ["scenario", "versions", NAME], []],
+		[
+			"run start --preset（没有这个预设）",
+			() => ["run", "start", NAME, "--preset", reserved("预设")],
+			["边界场景", "预设"],
+		],
+		["run start（触发前检查不过）", () => ["run", "start", BLOCKED], ["不能触发"]],
+		[
+			"scenario pull",
+			() => ["scenario", "pull", NAME, "-o", join(makeTempDirSync("sfly-pull-"), "a.json")],
+			["边界场景"],
+		],
+		[
+			"scenario copy",
+			() => ["scenario", "copy", NAME, "--name", reserved("副本")],
+			["边界场景", "副本"],
+		],
+		[
+			"scenario rename",
+			() => ["scenario", "rename", reserved("副本"), "--name", reserved("改名")],
+			["副本", "改名"],
+		],
+	];
+	for (const [name, args, names] of named) {
+		it(`${name}：名称里的标记字符写成转义，输出里的标记成对`, async () => {
+			const result = await cli(...args());
+			expect(`${result.stdout}${result.stderr}`, name).not.toBe("");
+			expectBounded(name, `${result.stdout}\n${result.stderr}`, [], names);
+		});
+	}
 
 	it("run show --outputs：输出的键和字符串值开头的零宽连接符在它们自己的边界上显形", async () => {
 		const result = await cli("run", "show", runId, "--outputs");

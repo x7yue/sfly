@@ -18,11 +18,18 @@ from sfly.cli.run_summary import (
     SummaryUnavailable,
     fetch_report,
     minimal_summary,
-    render_summary,
     summary_of,
     summary_unavailable_note,
 )
+from sfly.cli.run_summary import render_summary as _render_summary
+from sfly.cli.safe_text import seal
 from sfly.cli.session import Session
+
+
+def render_summary(summary: Any) -> str:
+    """摘要的文本，写出之后的样子（不可信内容的记号换成标记，#425）。"""
+    return seal(_render_summary(summary))
+
 
 ASSERTION = (
     "sfly_std.assert_.AssertionFailed: 1 条断言中 1 条不通过：\n"

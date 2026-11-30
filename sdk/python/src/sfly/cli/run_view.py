@@ -21,7 +21,7 @@ from typing import Any
 from sfly.cli.client import SESSION_ID_ENV, ApiError, Client, segment
 from sfly.cli.errors import CliError
 from sfly.cli.removed_nodes import REMOVED_NODE_KINDS, removed_kind_label
-from sfly.cli.safe_text import plain, untrusted
+from sfly.cli.safe_text import untrusted
 
 # ---------------------------------------------------------------- 状态
 
@@ -116,8 +116,7 @@ def with_display_name(text: str, display_name: str | None) -> str:
     显示名称在后：`main:create_user_1「创建测试用户」`；没有名称时原样。运行输出常被拿去拼下一条
     命令，所以和界面里「显示名称（节点 ID）」的顺序相反。`scenario show` 不是运行输出，写
     「显示名称（节点 ID）」，用 `name_with_id`；`run logs` 的每一行不带名称。"""
-    # 名称不加标记，但和 CLI 生成的标记不能同形（`plain`，#425）。
-    return f"{plain(text)}「{plain(display_name)}」" if display_name else plain(text)
+    return f"{text}「{display_name}」" if display_name else text
 
 
 def name_with_id(node_id: str, display_name: str | None) -> str:
@@ -125,7 +124,7 @@ def name_with_id(node_id: str, display_name: str | None) -> str:
     节点 ID 时只写节点 ID（对应 TS 的 `nameWithId`）。运行输出的写法是 `with_display_name`，
     节点 ID 在前。"""
     name = (display_name or "").strip()
-    return f"{plain(name)}（{plain(node_id)}）" if name and name != node_id else plain(node_id)
+    return f"{name}（{node_id}）" if name and name != node_id else node_id
 
 
 def last_attempt(node: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -191,7 +190,7 @@ def _holder_label(holder: Mapping[str, Any]) -> str:
     写明是哪次运行：同一场景触发两次互相抢槽位时分得开。"""
     ref = NodeRef(chain_name(holder["chain_name"]), holder["node_id"]).label
     named = with_display_name(ref, holder.get("display_name"))
-    return f"{plain(holder['orchestration_name'])}（运行 {holder['run_id'][:8]}）的 {named}"
+    return f"{holder['orchestration_name']}（运行 {holder['run_id'][:8]}）的 {named}"
 
 
 def queue_wait_text(wait: Mapping[str, Any], queued_at: str) -> str:
@@ -230,7 +229,7 @@ def queue_wait_text(wait: Mapping[str, Any], queued_at: str) -> str:
         left = round((parse_time(expires) - now).total_seconds() * 1000)
         timing.append(f"{format_duration(left)} 后超时" if left > 0 else "即将超时")
     # 全角括号后面的分隔不再加空格（和界面一致）。
-    text = f"等 {plain(wait['agent'])}（{situation}）· " + " · ".join(timing)
+    text = f"等 {wait['agent']}（{situation}）· " + " · ".join(timing)
     holders = wait["holders"]
     if holders:
         shown = "、".join(_holder_label(h) for h in holders[:_MAX_SLOT_HOLDERS])
@@ -252,7 +251,7 @@ def format_log_line(line: Mapping[str, Any], label: str | None = None, *, indent
     有多行时，后面的行比第一行多缩进四格。`indent` 是整段日志缩进的格数（摘要里的日志缩在
     失败的任务下面）。"""
     text = untrusted(str(line["text"]).rstrip("\n"), indent=f"{indent}    ")
-    parts = [line_time(line), f"{line['level']:<5}", *([plain(label)] if label else []), text]
+    parts = [line_time(line), f"{line['level']:<5}", *([label] if label else []), text]
     return indent + " ".join(parts)
 
 

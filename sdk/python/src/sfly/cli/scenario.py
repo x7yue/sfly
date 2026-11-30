@@ -16,13 +16,14 @@ from sfly.cli.output import (
     add_limit_option,
     apply_limit,
     display_width,
+    dump_json,
     format_table,
     more_note,
     session_label,
 )
 from sfly.cli.presets import preset_view, render_presets
 from sfly.cli.run_view import name_with_id, node_type_label, subflow_label
-from sfly.cli.safe_text import plain, plain_json, untrusted
+from sfly.cli.safe_text import untrusted
 from sfly.cli.scenario_annotations import annotation_views, render_annotations
 from sfly.cli.scenario_lookup import find_scenario
 from sfly.cli.session import Session, command, common_options
@@ -300,8 +301,7 @@ def describe(
 
 def render(view: dict[str, Any]) -> str:
     """`describe` 的文本形式。"""
-    # 名称、ID、昵称、Agent 名、参数的值不加标记，但和 CLI 生成的标记不能同形（`plain`，#425）。
-    title = f"场景 {plain(view['name'])}（{view['id']}）"
+    title = f"场景 {view['name']}（{view['id']}）"
     lines = [title + ("，已归档" if view["archived"] else "")]
     if view["description"]:
         # 场景的说明、节点的备注、参数的说明是别人写的：在不可信内容的标记以内（#425）。
@@ -310,7 +310,7 @@ def render(view: dict[str, Any]) -> str:
         )
     version = view["version"]
     if version:
-        author = plain(version["author"])
+        author = version["author"]
         if "session" in version:
             author += f" 经 会话{session_label(version['session'])}"
         lines.append(f"最新版本：{version['number']}，{author} 保存于 {version['created_at']}")
@@ -319,9 +319,7 @@ def render(view: dict[str, Any]) -> str:
     if "editing_sessions" in view:
         editing = "、".join(session_label(s) for s in view["editing_sessions"])
         lines.append(f"正在改它的会话：{editing}")
-    lines.append(
-        f"默认 Agent：{plain(view['default_agent']) if view['default_agent'] else '未设置'}"
-    )
+    lines.append(f"默认 Agent：{view['default_agent'] or '未设置'}")
     if view["presets"]:
         lines.extend(["", *render_presets(view["presets"])])
     lines.append("")
@@ -335,14 +333,12 @@ def render(view: dict[str, Any]) -> str:
     )
     for subflow in view["subflows"]:
         trigger = (
-            f"，由 {plain(subflow['triggered_by'])} 触发"
-            if subflow["triggered_by"]
-            else "，没有被触发"
+            f"，由 {subflow['triggered_by']} 触发" if subflow["triggered_by"] else "，没有被触发"
         )
         lines.append("")
         lines.extend(
             _render_chain(
-                f"子流程 {plain(subflow['name'])}（入口 {plain(subflow['entry'])}{trigger}）",
+                f"子流程 {subflow['name']}（入口 {subflow['entry']}{trigger}）",
                 subflow["params"],
                 subflow["nodes"],
                 _entry_notes(subflow["entry"], subflow),
@@ -403,7 +399,7 @@ def _notes_section(notes: list[tuple[str, str]]) -> list[str]:
         return []
     lines = ["  备注："]
     for node_id, note in notes:
-        label = f"{plain(node_id)}："
+        label = f"{node_id}："
         align = " " * display_width(label)
         lines.append(f"    {label}{untrusted(note, indent=f'    {align}')}")
     return lines
@@ -420,24 +416,23 @@ def _params_table(params: list[dict[str, Any]]) -> str:
         if p["required"]:
             found.append("必填")
         if "default" in p:
-            found.append(f"默认 {plain_json(p['default'])}")
+            found.append(f"默认 {dump_json(p['default'])}")
         if p["secret"]:
             found.append("secret")
         if p.get("secret_ref"):
-            found.append(f"密钥 {plain(p['secret_ref'])}")
+            found.append(f"密钥 {p['secret_ref']}")
         return "，".join(found)
 
     return format_table(
-        ["参数", "类型", "说明"], [[plain(p["name"]), plain(p["type"]), notes(p)] for p in params]
+        ["参数", "类型", "说明"], [[p["name"], p["type"], notes(p)] for p in params]
     )
 
 
 def _node_type(node: dict[str, Any]) -> str:
-    label = plain(node_type_label(node))
+    label = node_type_label(node)
     subflow = node.get("subflow")
     if not subflow:
         return label
-    subflow = plain(subflow)
     return f"{label} → 子流程 {subflow}" if node["kind"] == "async" else f"{label} {subflow}"
 
 
@@ -447,11 +442,11 @@ def _nodes_table(nodes: list[dict[str, Any]]) -> str:
         is_package = n["kind"] == "package"
         rows.append(
             [
-                plain(n["id"]),
-                plain(n["display_name"]) if "display_name" in n else "-",
+                n["id"],
+                n.get("display_name", "-"),
                 _node_type(n),
-                plain(n["package_version"] or "-") if is_package else "-",
-                plain(n["agent"] or "-") if is_package else "-",
+                (n["package_version"] or "-") if is_package else "-",
+                (n["agent"] or "-") if is_package else "-",
                 timeout_text(n["timeout"]) if is_package else "-",
             ]
         )

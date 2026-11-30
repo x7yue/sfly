@@ -27,7 +27,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import secrets
 
 from sfly.name_rule import (
     _EXCEPTION,
@@ -44,9 +46,10 @@ __all__ = [
     "dump_json_safe",
     "json_text_safe",
     "misplaced_exceptions",
-    "plain",
-    "plain_json",
     "printable",
+    "seal",
+    "shown_width_text",
+    "strip_markers",
     "untrusted",
     "untrusted_json",
 ]
@@ -118,45 +121,61 @@ UNTRUSTED_OPEN = "\u27e6"
 UNTRUSTED_CLOSE = "\u27e7"
 _MARKER = re.compile("[\u27e6\u27e7]")
 
-
-def _escape_markers(text: str) -> str:
-    return _MARKER.sub(lambda m: _hex_escape(m.group()), text)
-
-
-def plain(text: str) -> str:
-    """来自数据、但在文本输出里不加标记的文字（名称、ID、普通参数的值……）的写法（#425）：
-    在**自己的边界上**过 `printable`，再把 `⟦`、`⟧` 写成 `\\u27e6`、`\\u27e7`。名称可以不包，
-    但不能和 CLI 生成的标记同形：一个叫 `a⟧` 的场景名原样拼进标题，读的人（和 AI 助手）
-    分不出哪个 `⟧` 是真的结束。
-
-    只能用在一个字段上，不能用在拼好的整段输出上：整段里真的标记和数据里的分不开。"""
-    return _escape_markers(printable(text))
-
-
-def plain_json(value: object) -> str:
-    """来自数据、不加标记的 JSON 值（入口参数、预设参数的值）：精简 JSON（`dump_json_safe`），
-    字符串里的 `⟦`、`⟧` 写成 JSON 的转义 `\\u27e6`、`\\u27e7`（解析回来不变）。这两个字符在 JSON
-    的语法里不出现，只能在字符串里。"""
-    return _escape_markers(dump_json_safe(value))
+# 标记是带内的：CLI 生成的 `⟦⟧` 和数据里的 `⟦⟧` 是同一个字符，靠「数据进来的每一处都记得转义」
+# 分不开（#425 第 2 轮复审：名称出口一处处漏）。所以 `untrusted()` 不直接写标记，写的是
+# **这个进程随机生成的记号**：数据是在进程启动之前写下的，猜不到它。所有文本输出的最后一步
+# （`seal`，只在 `output.py` 的写出函数里调）先把文本里**所有**真的 `⟦`、`⟧` 写成
+# `\\u27e6`、`\\u27e7`，再把记号换成真的标记。
+# 换之前两者是不同的字符串，所以这不是「在整段成品上无区别地替换」：输出里的 `⟦⟧` 一定是
+# `untrusted()` 生成的，任何出口不做任何事也伪造不了。记号全是看得见的 ASCII，过 `printable` 不变。
+_NONCE = secrets.token_hex(8)
+_OPEN_TOKEN = f"<sfly:{_NONCE}:open>"
+_CLOSE_TOKEN = f"<sfly:{_NONCE}:close>"
+_TOKEN = re.compile(f"{re.escape(_OPEN_TOKEN)}|{re.escape(_CLOSE_TOKEN)}")
+#: 设了这个环境变量（测试里）时，写出之后文本里还有记号的残片（被截断、切开的记号）就报错。
+MARKER_CHECK_ENV = "SFLY_CLI_MARKER_CHECK"
 
 
 def untrusted(text: str, *, indent: str = "") -> str:
     """来自运行和场景、平台不能担保内容的文字（日志、节点输出、错误信息、动作的字段、说明和备注……）
-    在文本输出里的唯一写法（#425）：`⟦内容⟧`。所有命令都经这个函数输出这类文字，标记只在这里生成。
+    在文本输出里的唯一写法（#425）：写出来是 `⟦内容⟧`。所有命令都经这个函数标出这类文字。
 
     - 内容先在**自己的边界上**过 `printable`（转义序列、看不见的字符写成 `\\uXXXX`；位置不对的
-      零宽连接符从内容自己的开头算，不受前面拼着的 `⟦` 影响）；
-    - 再把内容里的 `⟦`、`⟧` 写成 `\\u27e6`、`\\u27e7`（`plain`）：内容里出现结束标记的字面量，
-      也不会让后面的内容落到标记之外，标记以内再出现的 `⟧` 一定是真的结束；
+      零宽连接符从内容自己的开头算，不受前面拼着的文字影响）；
     - 内容有多行时，后面的行前面加上 `indent`（和周围的缩进对齐），行尾的空白去掉；标记包住整段，
-      结束标记接在最后一行的末尾。
+      结束标记接在最后一行的末尾；
+    - 返回的是带着这个进程的记号的文字，写出时（`seal`）才换成 `⟦`、`⟧`；内容里本来有的 `⟦`、`⟧`
+      也在那时写成 `\\u27e6`、`\\u27e7`。截断、折行要在调这个函数**之前**对原文做，不能切开记号。
 
     `--json` 不经这里：JSON 的字段本身就是边界（`docs/guide/platform-cli.md`「输出约定」）。"""
-    body = plain(text)
+    body = printable(text)
     if "\n" in body:
         first, *rest = body.split("\n")
         body = "\n".join([first.rstrip(), *(f"{indent}{line}".rstrip() for line in rest)])
-    return f"{UNTRUSTED_OPEN}{body}{UNTRUSTED_CLOSE}"
+    return f"{_OPEN_TOKEN}{body}{_CLOSE_TOKEN}"
+
+
+def _token_marker(match: re.Match[str]) -> str:
+    return UNTRUSTED_OPEN if match.group() == _OPEN_TOKEN else UNTRUSTED_CLOSE
+
+
+def shown_width_text(text: str) -> str:
+    """文本写出之后的样子（`seal` 去掉残片检查）：算显示宽度用，表格按它对齐。"""
+    return _TOKEN.sub(_token_marker, _MARKER.sub(lambda m: _hex_escape(m.group()), text))
+
+
+def seal(text: str) -> str:
+    """文本输出的最后一步：真的 `⟦`、`⟧` 写成 `\\u27e6`、`\\u27e7`，
+    `untrusted()` 的记号换成 `⟦`、`⟧`。只在 `output.py` 的写出函数里调。"""
+    sealed = shown_width_text(text)
+    if _NONCE in sealed and os.environ.get(MARKER_CHECK_ENV):
+        raise RuntimeError(f"输出里有被切开的不可信内容记号：{sealed!r}")
+    return sealed
+
+
+def strip_markers(text: str) -> str:
+    """JSON 的出口：去掉 `untrusted()` 的记号，不留标记（JSON 的字段本身就是边界）。"""
+    return _TOKEN.sub("", text)
 
 
 def _indented_json(value: object, level: int) -> str:
