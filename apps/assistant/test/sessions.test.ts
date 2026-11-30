@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { connectAgent } from "../src/agent.js";
 import { EventBus } from "../src/bus.js";
 import { ABORT_MARK_LIMIT, ABORT_MARK_TTL_MS, SessionManager } from "../src/sessions.js";
-import { mirrorSkillsLocally } from "../src/skills.js";
+import { mirrorSkillsLocally, SKILL_SETUP_TIMEOUT_MS } from "../src/skills.js";
 import { eventually } from "./support/eventually.js";
 import { failingConnection, silentPort, systemError } from "./support/fake-workbench.js";
 import { Harness, type HarnessOptions, SECRET } from "./support/harness.js";
@@ -142,6 +142,7 @@ describe("一轮的结局", () => {
 		// 写文件的期限放宽：机器忙的时候 300 毫秒写不完镜像里的 skill（不回话的端口卡在 mkdir 那一步，用不上它）。
 		const harness = await start({
 			agentDeadlines: { replySlackMs: 200, fileDeadlineMs: 3_000, probeDeadlineMs: 300 },
+			skillSetupTimeoutMs: 300,
 		});
 		const id = crypto.randomUUID();
 		await harness.prompt(id, { text: "settle" });
@@ -173,6 +174,19 @@ describe("一轮的结局", () => {
 			await port.close();
 		}
 	}, 60_000);
+
+	it("一轮开头建 skill 目录的命令：不设时超时是默认的 10 秒，设了按设的", async () => {
+		expect(SKILL_SETUP_TIMEOUT_MS).toBe(10_000);
+		const mkdirTimeouts = (h: Harness) =>
+			h.workbench.runs.filter((r) => r.argv[0] === "mkdir").map((r) => r.timeoutMs);
+		const plain = await start();
+		await plain.prompt(crypto.randomUUID(), { text: "settle" });
+		await eventually(() => expect(mkdirTimeouts(plain)).toEqual([SKILL_SETUP_TIMEOUT_MS]));
+		await plain.close();
+		const short = await start({ skillSetupTimeoutMs: 300 });
+		await short.prompt(crypto.randomUUID(), { text: "settle" });
+		await eventually(() => expect(mkdirTimeouts(short)).toEqual([300]));
+	});
 
 	it("completed：带工具调用次数、模型调用次数、用时和用量", async () => {
 		const harness = await start();
@@ -755,6 +769,7 @@ describe("审查补的守护", () => {
 		try {
 			const harness = await start({
 				agentDeadlines: { replySlackMs: 200, fileDeadlineMs: 300, probeDeadlineMs: 300 },
+				skillSetupTimeoutMs: 300,
 			});
 			const id = crypto.randomUUID();
 			await harness.prompt(id, {

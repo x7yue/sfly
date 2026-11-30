@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { dirname, join, posix, relative, sep } from "node:path";
 import { type AgentClient, WorkbenchError } from "./agent.js";
+import { StartError } from "./start-error.js";
 
 /**
  * skill 由助手服务从自己的镜像写到两边（#540 要求 2：不从工作台往回复制任何东西）。镜像里的那份是
@@ -82,17 +83,49 @@ function sameContent(a: string, b: string): boolean {
 	}
 }
 
+/** 在工作台上建 skill 目录的命令（`mkdir -p`）的超时；期限是它加上回复的余量（agent.ts 的 `REPLY_SLACK_MS`）。 */
+export const SKILL_SETUP_TIMEOUT_MS = 10_000;
+
+/**
+ * 一轮开头把 skill 写到工作台上，用完关掉这条连接。失败时的原因写工作台的名字（#640）：这条连接上的错误已经换成能给人看的
+ * （agent.ts），别的不放行原文。
+ */
+export async function writeTurnSkills(
+	agent: AgentClient,
+	options: { skillsDir: string; skillSetupTimeoutMs?: number | undefined },
+	workbench: { name: string; workdir: string },
+): Promise<void> {
+	try {
+		await writeSkillsToWorkbench(
+			agent,
+			options.skillsDir,
+			workbench.workdir,
+			options.skillSetupTimeoutMs,
+		);
+	} catch (error) {
+		const why =
+			error instanceof WorkbenchError ? error.message : "助手服务内部出错（原文记在日志里）";
+		throw new StartError(`往工作台 ${workbench.name} 上写 skill 失败：${why}`, error);
+	} finally {
+		agent.close();
+	}
+}
+
 /** 把镜像里的 skill 原样写到工作台上（父目录经命令 `mkdir -p` 建）。 */
 export async function writeSkillsToWorkbench(
 	agent: AgentClient,
 	skillsDir: string,
 	workdir: string,
+	setupTimeoutMs = SKILL_SETUP_TIMEOUT_MS,
 ): Promise<void> {
 	const target = workbenchSkillsDir(workdir);
 	const files = skillFiles(skillsDir);
 	const dirs = [...new Set(files.map((file) => posix.dirname(posix.join(target, file))))];
 	// 工作区本身也建：工作台上还没有这个目录时，命令的工作目录不能是它（Agent 会报工作目录不存在）。
-	const code = await agent.run(["mkdir", "-p", workdir, ...dirs], { cwd: "/", timeoutMs: 10_000 });
+	const code = await agent.run(["mkdir", "-p", workdir, ...dirs], {
+		cwd: "/",
+		timeoutMs: setupTimeoutMs,
+	});
 	if (code !== 0) {
 		throw new WorkbenchError(
 			`在工作台上建工作区 ${workdir} 和 skill 目录失败（mkdir 退出码 ${code}）`,
