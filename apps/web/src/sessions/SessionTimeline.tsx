@@ -10,7 +10,7 @@ import {
 	TriangleAlertIcon,
 	UnplugIcon,
 } from "lucide-react";
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import { Elapsed } from "#/components/elapsed";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { StatusDot } from "#/components/status";
@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { CommitRow } from "./CommitRow";
 import { OperationRow } from "./OperationRow";
+import { operationLinks } from "./operation-links";
 import { RecordRow } from "./RecordRow";
 import { steerDeliveryLabel, turnEndText, turnEndTone, userRoleLabel } from "./session-text";
 import { ToolRow } from "./ToolRow";
@@ -66,6 +67,7 @@ export function SessionTimeline({
 }) {
 	const last = state.items.at(-1);
 	const activity = modelActivity(state);
+	const links = useMemo(() => operationLinks(state.items), [state.items]);
 	const { scroller, hasNew, scrollToBottom, captureAnchor, follow } = useTimelineScroll({
 		head: state.items[0]?.key ?? null,
 		// 最后一行变了（新来一行、逐字出现的话变长、命令的输出变长、结果到了）或者进行中的提示出现、消失：底下有新内容。
@@ -111,7 +113,16 @@ export function SessionTimeline({
 							className="m-0 flex list-none flex-col gap-2.5 p-0"
 						>
 							{state.items.map((item) => (
-								<TimelineRow key={item.key} item={item} hasMore={state.hasMore} />
+								<TimelineRow
+									key={item.key}
+									item={item}
+									hasMore={state.hasMore}
+									linked={
+										item.kind === "tool"
+											? links.toOperation.has(item.key)
+											: item.kind === "operation" && links.resolved.has(item.operationId)
+									}
+								/>
 							))}
 							{activity !== null && (
 								<li
@@ -159,9 +170,15 @@ function tailSize(item: TimelineItem | undefined): number {
 const TimelineRow = memo(function TimelineRow({
 	item,
 	hasMore,
+	linked,
 }: {
 	item: TimelineItem;
 	hasMore: boolean;
+	/**
+	 * 和待批准的操作的关联（`operationLinks`，#1084）：工具调用那一行是「这条命令转成了待批准的操作」，
+	 * 待批准的操作那一行是「这条操作后来处理过了」；别的行不看。传布尔值，行的 `memo` 照样起作用。
+	 */
+	linked: boolean;
 }) {
 	switch (item.kind) {
 		case "user":
@@ -178,14 +195,14 @@ const TimelineRow = memo(function TimelineRow({
 				</li>
 			);
 		case "tool":
-			return <ToolRow item={item} hasMore={hasMore} />;
+			return <ToolRow item={item} hasMore={hasMore} toOperation={linked} />;
 		case "commit":
 			return <CommitRow item={item} />;
 		case "run":
 		case "version":
 			return <RecordRow item={item} />;
 		case "operation":
-			return <OperationRow item={item} />;
+			return <OperationRow item={item} resolved={linked} />;
 		case "notice":
 			return <NoticeRow item={item} />;
 		case "session_ended":
