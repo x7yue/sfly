@@ -123,7 +123,7 @@ test("账号菜单里的「项目密钥」只给有「管理」范围的人；�
 	await expect(page.getByText(/管理/).first()).toBeVisible();
 });
 
-test("被预设引用的密钥：列表写出场景、预设、参数，场景名可点；删除对话框先写明引用，服务端拒绝时显示原因", async ({
+test("被预设引用的密钥：列表写出场景、预设、参数，场景名可点；删除对话框只列出引用、不给「删除」，场景名可点（#1078）", async ({
 	page,
 	controlPlane,
 }) => {
@@ -157,19 +157,26 @@ test("被预设引用的密钥：列表写出场景、预设、参数，场景�
 		`/p/default/orchestrations/${id}`,
 	);
 
-	// 还被引用：对话框里先列出引用；服务端仍会拒绝，原因显示在对话框里。
+	// 还被引用：对话框里列出引用（同一份清单只出现一次），没有「删除」，只能关掉；场景名可点。
 	await used.getByRole("button", { name: "删除" }).click();
 	const dialog = page.getByRole("dialog");
-	await expect(dialog).toContainText("还被这些地方引用，删除会被拒绝");
-	await expect(dialog).toContainText("巡检 · 预发环境 · host");
-	await dialog.getByRole("button", { name: "删除" }).click();
-	await expect(dialog.getByRole("alert")).toContainText("删除失败");
-	await expect(dialog).toBeVisible();
-	await dialog.getByRole("button", { name: "取消" }).click();
+	await expect(dialog).toContainText("还被下面这些预设引用，先改掉这些引用再删除");
+	await expect(dialog.locator("[data-secret-use]")).toHaveText([
+		"巡检 · 生产环境 · api_token",
+		"巡检 · 预发环境 · api_token",
+		"巡检 · 预发环境 · host",
+	]);
+	await expect(dialog.getByRole("button", { name: "删除", exact: true })).toHaveCount(0);
+	await expect(dialog.getByRole("link", { name: "巡检" }).first()).toHaveAttribute(
+		"href",
+		`/p/default/orchestrations/${id}`,
+	);
+	await dialog.getByRole("button", { name: "知道了" }).click();
+	await expect(dialog).toBeHidden();
 
 	// 没有引用的：对话框里没有这段提示，可以删。
 	await page.locator('[data-secret="spare-secret"]').getByRole("button", { name: "删除" }).click();
-	await expect(dialog).not.toContainText("还被这些地方引用");
+	await expect(dialog).not.toContainText("还被下面这些预设引用");
 	await dialog.getByRole("button", { name: "删除" }).click();
 	await expect(page.locator('[data-secret="spare-secret"]')).toHaveCount(0);
 });
