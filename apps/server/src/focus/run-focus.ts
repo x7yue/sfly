@@ -145,7 +145,7 @@ type Placed = ReadonlyMap<string, { chainInstanceId: string; node: RunNode<RunAt
 
 /**
  * 每个节点在这次运行里所在的链实例：取第一个有这个节点的链实例（层级、开始时间、ID 的顺序）。一个子流程在一次运行里
- * 最多一个实例（docs/SEMANTICS.md §1），所以一个节点至多在一个链实例上，这条规则只是让结果确定。
+ * 最多一个实例（docs/SEMANTICS.md §1.2），所以一个节点至多在一个链实例上，这条规则只是让结果确定。
  */
 function placedNodes(chains: readonly RunChain<RunAttemptDetail>[]): Placed {
 	const placed = new Map<string, { chainInstanceId: string; node: RunNode<RunAttemptDetail> }>();

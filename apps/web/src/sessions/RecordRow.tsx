@@ -24,7 +24,7 @@ function Name({ children }: { children: string }) {
  * 和助手的话明显不同（`PlatformRecord` 的外框：左边一条竖线和「平台记录」的标签，#550）。运行和版本号链到运行监控、版本历史。
  * 运行那一行下面内嵌运行卡片（`SessionRunCard`，#551）：状态实时、失败时写第一个失败的节点和原因。
  * 场景名当作别人写的文字（`Truncate untrusted`，见 `Name`）：会话令牌能写场景（新建、改名、保存版本），名字不再只是登录的人写的，
- * 看不见的字符和文字方向要处理，太长的要截断（docs/DESIGN-SYSTEM.md「不可信的文字」）。
+ * 看不见的字符和文字方向要处理，太长的要截断（docs/DESIGN-SYSTEM.md §6.8「不可信的文字」）。
  */
 export function RecordRow({ item }: { item: RecordItem }) {
 	const project = useProject();
