@@ -5,8 +5,8 @@ export default defineConfig({
 		include: ["test/**/*.test.ts"],
 		globalSetup: ["test/support/agent-notice.ts"],
 		// 事务进行中向连接池要连接（#455，src/db/transaction-context.ts）：测试里抛错。出清单时设成 report、配上
-		// SFLY_POOL_IN_TRANSACTION_LOG，照常给连接、把每一处记进文件。
-		setupFiles: ["src/db/transaction-context.ts"],
+		// SFLY_POOL_IN_TRANSACTION_LOG，照常给连接、把每一处记进文件。探测装在 db/database.ts 的 databaseOn 造的连接池和 db 实例上，
+		// 不用在测试开始前装。
 		env: {
 			SFLY_POOL_IN_TRANSACTION: process.env.SFLY_POOL_IN_TRANSACTION ?? "throw",
 		},

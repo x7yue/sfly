@@ -92,7 +92,7 @@ test("检查器「说明与指标」：节点类型没有声明指标时说明�
 	await expect(panel).toContainText("这个节点类型没有声明指标，运行时只显示平台自带图表。");
 });
 
-test("画布运行状态：节点卡片的指标槽显示主指标最新值与迷你趋势并实时更新；没有开始执行的节点显示关键输入", async ({
+test("画布运行状态：节点卡片的指标槽显示主指标最新值与迷你趋势并实时更新；没有开始执行的节点第二行照旧", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -109,8 +109,8 @@ test("画布运行状态：节点卡片的指标槽显示主指标最新值与�
 	await expect(nodeCard(page, "verify").locator('[data-primary-metric="level"]')).toHaveText(
 		"level 11",
 	);
-	// cleanup 还没开始执行：沿用配置摘要（关键输入）。
-	await expect(nodeCard(page, "cleanup")).toContainText("host = localhost");
+	// cleanup 还没开始执行：第二行照旧（没有类型标题、没有备注时是节点 ID），不写参数。
+	await expect(nodeCard(page, "cleanup").locator("[data-node-subtitle]")).toHaveText("cleanup");
 	await expect(nodeCard(page, "cleanup").locator("[data-primary-metric]")).toHaveCount(0);
 
 	// 执行中的 probe：新上报的点实时追加（运行事件流的 metrics 增量）。

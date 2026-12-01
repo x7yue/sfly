@@ -2,10 +2,10 @@
 // 返回请求里要带的原值。
 // 访问检查（src/auth/access-guard.ts）只认库里已有的凭据，所以访问检查的测试、跨项目的测试都从这里取。
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import pg from "pg";
 import { hashCredential } from "../../src/auth/credential-hash.js";
 import { SCOPES } from "../../src/auth/scopes.js";
 import type { ApiTokenKind, ProjectRole } from "../../src/db/schema.js";
+import { CheckedPool } from "../../src/db/transaction-context.js";
 import { usableNickname } from "./sfly-cli.js";
 
 const AT = new Date("2026-01-01T00:00:00Z");
@@ -33,9 +33,10 @@ export const loginCookie = (cookie: string): Record<string, string> => ({
 });
 
 export class TestAccounts {
-	readonly #pool: pg.Pool;
+	readonly #pool: CheckedPool;
 	constructor(databaseUrl: string) {
-		this.#pool = new pg.Pool({ connectionString: databaseUrl, max: 2 });
+		// 带探测的连接池（#455）：造数据的写入不在事务里，有人在事务里调到这里也会报出来。
+		this.#pool = new CheckedPool({ connectionString: databaseUrl, max: 2 });
 	}
 
 	close(): Promise<void> {

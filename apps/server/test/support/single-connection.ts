@@ -1,7 +1,5 @@
-import { drizzle } from "drizzle-orm/node-postgres";
-import pg from "pg";
-import type { Db } from "../../src/db/database.js";
-import * as schema from "../../src/db/schema.js";
+import { type Db, databaseOn } from "../../src/db/database.js";
+import { CheckedPool } from "../../src/db/transaction-context.js";
 
 /**
  * 只有一个连接的数据库：事务占着这个连接时，事务之外再取连接等 1 秒就报错。`mostPending` 是这个连接上同时在等结果的查询
@@ -16,7 +14,8 @@ export interface SingleConnection {
 }
 
 export function singleConnection(url: string): SingleConnection {
-	const pool = new pg.Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 1000 });
+	// 和 openDatabase 同一个造法（databaseOn）：开事务记进上下文、连接池带探测（#455）。
+	const pool = new CheckedPool({ connectionString: url, max: 1, connectionTimeoutMillis: 1000 });
 	let pending = 0;
 	let most = 0;
 	let total = 0;
@@ -42,7 +41,7 @@ export function singleConnection(url: string): SingleConnection {
 		}) as typeof client.query;
 	});
 	return {
-		db: drizzle(pool, { schema }),
+		db: databaseOn(pool),
 		mostPending: () => most,
 		queryCount: () => total,
 		end: () => pool.end(),

@@ -173,11 +173,10 @@ export function focusField(key: string, { select = false } = {}): () => void {
 }
 
 /** 检查器里的小节标题（原型 `.sec-h`）。 */
-export function SectionTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
+export function SectionTitle({ children }: { children: ReactNode }) {
 	return (
 		<h3 className="mt-4 mb-2 flex items-center gap-2 text-xs font-semibold text-fg-3 first:mt-0">
 			{children}
-			{aside && <span className="ml-auto font-normal">{aside}</span>}
 		</h3>
 	);
 }
