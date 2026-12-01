@@ -12,7 +12,7 @@
 		"gen:proto": "buf generate",
 		"gen:schema": "pnpm --filter @sfly/schema export",
 		"gen:check": "pnpm gen && bash scripts/check-clean.sh packages/proto/src/gen sdk/python/src/sfly/schemas packages/client/src/generated packages/client/test/contract-parity.ts",
-		"lint": "pnpm lint:ts && pnpm lint:proto && pnpm lint:rust && pnpm lint:py && pnpm lint:versions && pnpm lint:docs && pnpm lint:migrations && pnpm lint:actions && pnpm lint:shell && pnpm lint:knip",
+		"lint": "pnpm lint:ts && pnpm lint:proto && pnpm lint:rust && pnpm lint:py && pnpm lint:versions && pnpm lint:docs && pnpm lint:migrations && pnpm lint:actions && pnpm lint:shell && pnpm lint:knip && pnpm lint:lines",
 		"lint:ts": "biome check .",
 		"lint:proto": "buf lint && buf format --diff --exit-code",
 		"lint:rust": "bash scripts/lint-rust.sh",
