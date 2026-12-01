@@ -6,7 +6,11 @@ import {
 	referencedAgents,
 	referencesIn,
 } from "@sfly/orchestration";
-import type { PackageMetadata, StoredOrchestrationDocument } from "@sfly/schema";
+import {
+	lockedVersion,
+	type PackageMetadata,
+	type StoredOrchestrationDocument,
+} from "@sfly/schema";
 import { agentsInProject } from "../agents/project-agents.js";
 import type { Db, Tx } from "../db/database.js";
 import { agentFor, type PackageNode, planRun, type RunPlan } from "../engine/chain.js";
@@ -233,7 +237,7 @@ async function versionsInUseProblems(
 	}
 	const problems: PreflightProblem[] = [];
 	for (const { node, agent } of first.values()) {
-		const version = doc.packages[node.package];
+		const version = lockedVersion(doc.packages, node.package);
 		if (version === undefined) continue;
 		const inUse = await otherVersionsInUse(db, { project, name: agent }, node.package, version);
 		if (inUse.length === 0) continue;

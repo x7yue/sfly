@@ -4,9 +4,9 @@ import type { Db } from "../db/database.js";
 import { metricSeries, runs } from "../db/schema.js";
 
 /** 指标的默认保留期：30 天（与日志、产物的保留期分开配置）。 */
-export const DEFAULT_METRIC_RETENTION_DAYS = 30;
+const DEFAULT_METRIC_RETENTION_DAYS = 30;
 /** 除了今天，提前创建之后几天的分区。 */
-export const PARTITION_DAYS_AHEAD = 2;
+const PARTITION_DAYS_AHEAD = 2;
 
 const DAY_MS = 86_400_000;
 /** 每次扫描最多判定过期的运行数（剩下的下次扫描继续）。 */

@@ -8,6 +8,8 @@
 #     能力端口（网络里别的容器连得到它）；控制面请出网名单的容器探测它，探不通、没有告警（工作台自己连探测服务被直接关掉）；把它加进 SFLY_WORKBENCH_EGRESS 之后连得上，
 #     探测结果（就绪状态的 exposure，助手页和会话页的告警）里写着它和它的地址；
 #   - `docker compose rm -sf` 删掉工作台容器再 `up -d`：工作区里的文件还在，Agent 不重装。
+#   - 出网名单的服务配上宿主自己的上游 DNS（`dns:`，#1005）：Docker 这时从工作台的网络命名空间直接转发 DNS，
+#     和宿主不走 systemd-resolved 存根时一样；上面这些都要在这条路上走通。别的几套冒烟和验收仍走默认的回环上游。
 # compose 文件之外只加一个 override：一个 PostgreSQL（compose 里没有数据库）、一个假的模型端点、初始管理员和镜像站的环境；
 # 项目名、端口、卷都是这一次随机的，不碰别的 compose 部署。
 #   scripts/release/compose-smoke.sh
@@ -86,6 +88,18 @@ services:
       default:
         aliases: [sfly.example.com]
 EOF
+# 宿主自己的上游 DNS（#1005）：systemd-resolved 的上游清单，没有就是 /etc/resolv.conf 里第一个不是回环的。
+# 找不到时（比如宿主只有回环的解析器）走默认，只在 CI 上算失败：CI 要的就是这条路。
+upstream_dns=$(cat /run/systemd/resolve/resolv.conf /etc/resolv.conf 2>/dev/null |
+	awk '$1 == "nameserver" && $2 !~ /^127\./ && $2 != "::1" { print $2; exit }')
+if [[ -n $upstream_dns ]]; then
+	printf '  sfly-workbench-firewall:\n    dns: ["%s"]\n' "$upstream_dns" >>"$work_dir/override.yml"
+elif [[ -n ${CI:-} ]]; then
+	echo "compose 冒烟失败：找不到宿主不是回环的上游 DNS，测不了出网名单放行上游（#1005）" >&2
+	exit 1
+else
+	echo "compose 冒烟：宿主没有不是回环的上游 DNS，出网名单走默认的回环上游" >&2
+fi
 
 # 控制面的助手地址：不带 profile 的第一步里是空的（默认部署没有助手），后面再设。
 assistant_url=
@@ -128,6 +142,8 @@ client() {
 }
 
 # ---- 不带 profile：只有控制面（和数据库）----
+# 外部镜像先拉下来（#832）：拉取遇到 502、DNS 失败时等一会儿再试；compose up 自己拉的话一次失败就整个起不来。
+docker image inspect postgres:18 >/dev/null 2>&1 || bash scripts/retry.sh docker pull --quiet postgres:18 >/dev/null
 compose up -d --wait --wait-timeout 180 >/dev/null || fail "不带 profile 的 compose 没有起来"
 running=$(compose ps --format '{{.Service}}' | sort | tr '\n' ' ')
 [[ $running == "db sfly " ]] || fail "不带 profile 时应当只有控制面（和数据库），实际是：$running"
@@ -150,6 +166,12 @@ for service in sfly-assistant sfly-workbench sfly-workbench-firewall; do
 	ports=$(compose --profile assistant ps --format '{{.Ports}}' "$service")
 	[[ $ports != *"->"* ]] || fail "$service 发布了端口：$ports"
 done
+# 走的确实是直连上游这条路：Docker 写进出网名单容器的上游是这个地址，不是 host(…)（经宿主转发）。
+if [[ -n $upstream_dns ]]; then
+	ext=$(docker exec "$(compose --profile assistant ps -q sfly-workbench-firewall)" grep '^# ExtServers:' /etc/resolv.conf) ||
+		fail "出网名单容器的 resolv.conf 里没有 ExtServers"
+	[[ $ext == "# ExtServers: [$upstream_dns]" ]] || fail "出网名单容器的上游不是 ${upstream_dns}：$ext"
+fi
 # 登记工作台（README「登记工作台」：项目管理员 PUT /projects/default/workbench）：控制面里没有指名工作台的环境变量，不登记就是
 # 「没有登记工作台」；登记要工作台先用自己的 Agent 凭据连上来（上面 --wait 等的是它起来了，连上控制面再等一等）。
 client register "$agent" 300 || fail "登记工作台"

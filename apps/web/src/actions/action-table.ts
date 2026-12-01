@@ -35,7 +35,7 @@ import {
 export type ActionGroupName = "running" | "recent" | "earlier";
 
 /** 一个动作的结果：还在做（耗时是已持续多久，界面按秒刷新）、成功、未结束、失败（带完整的原因）。 */
-export type ActionOutcome =
+type ActionOutcome =
 	| { status: "running" }
 	| { status: Exclude<ActionResult, "failed">; durationMs: number }
 	| { status: "failed"; durationMs: number; reason: string | null };

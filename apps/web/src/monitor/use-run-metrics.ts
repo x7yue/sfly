@@ -49,7 +49,7 @@ export function useMetricCatalog(runId: string, signature: string, enabled = tru
 	return query;
 }
 
-export const PLATFORM_POINTS = 120;
+const PLATFORM_POINTS = 120;
 
 export function usePlatformMetrics(runId: string, signature: string, live: boolean) {
 	const query = useQuery({

@@ -67,7 +67,7 @@ export function referenceChoices(
 }
 
 /** 补全的触发位置：start 是选中后要被替换的起点，query 是已经输入的表达式。 */
-export interface CompletionTrigger {
+interface CompletionTrigger {
 	start: number;
 	query: string;
 }
@@ -76,7 +76,7 @@ export interface CompletionTrigger {
  * 补全的分组：每种引用一组，键的顺序就是显示和键盘选择的顺序（与 `referenceOptions` 里选项的顺序一致）。
  * 类型是 `Record<kind, …>`：新增一种引用而这里没写，编译不过。
  */
-export const COMPLETION_GROUPS: Record<ReferenceChoice["kind"], string> = {
+const COMPLETION_GROUPS: Record<ReferenceChoice["kind"], string> = {
 	param: "入口参数",
 	run_state: "运行状态",
 	output: "前序节点",

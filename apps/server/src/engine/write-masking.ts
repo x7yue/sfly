@@ -42,7 +42,7 @@ function changed(
  * 触发时就知道的 secret 值：入口声明为 secret 的参数；各个异步任务节点映射进子流程 secret 参数的值里，只用常量、
  * 和主链上只用运行参数的（映射引用上游输出的，要等上游交结果才知道，在创建子流程实例时再加）。
  */
-export function valuesKnownAtTrigger(
+function valuesKnownAtTrigger(
 	document: StoredOrchestrationDocument,
 	plan: RunPlan,
 	params: Record<string, unknown>,

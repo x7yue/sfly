@@ -23,7 +23,7 @@ export interface PlotWindow {
 }
 
 /** 一个序列画出来的形状（像素坐标）。 */
-export interface PlotLine {
+interface PlotLine {
 	key: string;
 	/** 每个桶的最新值连成线（只有一个桶时是一小段横线）。 */
 	path: Array<[x: number, y: number]>;

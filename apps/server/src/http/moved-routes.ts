@@ -78,7 +78,7 @@ export function registerMovedRoutes(app: FastifyInstance, version: string): void
 }
 
 /** `route_moved` 的说明：新路径和怎么升级（`version` 是控制面的版本）。 */
-export function movedRouteMessage(
+function movedRouteMessage(
 	moved: { method: string; template: string; inDefault: string },
 	version: string,
 ): string {

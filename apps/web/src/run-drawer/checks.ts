@@ -14,7 +14,7 @@ import { type FixedPart, fixed, joinParts, type TextPart, untrusted } from "#/li
 
 export type Preflight = EndpointResponse<typeof runsApi.preflight>;
 
-export type CheckState = "ok" | "warn" | "blocked";
+type CheckState = "ok" | "warn" | "blocked";
 
 export interface CheckRow {
 	key: "version" | "structure" | "packages" | "agents" | "secret-size" | "warnings";
