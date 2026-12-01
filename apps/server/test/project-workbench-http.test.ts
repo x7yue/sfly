@@ -9,7 +9,7 @@ import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_PROJECT } from "../src/projects/project-id.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
-import { shellBlocks } from "./support/doc-commands.js";
+import { codeBlocks } from "./support/doc-commands.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { FakeAssistant } from "./support/fake-assistant.js";
 import { repoRoot, sfly } from "./support/sfly-cli.js";
@@ -259,15 +259,16 @@ describe("登记项目的工作台", () => {
 	});
 
 	describe("文档里的命令", () => {
-		it("README「助手和工作台」里登记工作台的命令照着执行一遍（真实的 sfly 命令行，个人令牌）：登记成功，响应是 {project, agent, previous_agent}，再执行一遍是幂等的", async () => {
+		it("用户文档「部署助手和工作台」里登记工作台的命令照着执行一遍（真实的 sfly 命令行，个人令牌）：登记成功，响应是 {project, agent, previous_agent}，再执行一遍是幂等的", async () => {
 			await onCredential("workbench");
-			const readme = await readFile(join(repoRoot, "README.md"), "utf8");
-			const block = shellBlocks(readme).find((code) =>
+			// 页面里给部署者的命令是 ```text（全栈文档测试只运行 ```sh），这里照着执行这一条。
+			const page = await readFile(join(repoRoot, "docs", "guide", "deploy-assistant.md"), "utf8");
+			const block = codeBlocks(page, "text").find((code) =>
 				code.includes("sfly api PUT /projects/default/workbench"),
 			);
-			expect(block, "README 里没有登记工作台的命令").toBeDefined();
+			expect(block, "用户文档里没有登记工作台的命令").toBeDefined();
 			const command = /^sfly api PUT (\S+) --body '([^']*)'$/m.exec(block ?? "");
-			expect(command, `README 里登记工作台的命令的写法变了：${block}`).not.toBeNull();
+			expect(command, `用户文档里登记工作台的命令的写法变了：${block}`).not.toBeNull();
 			const [, path = "", body = ""] = command ?? [];
 			expect(JSON.parse(body)).toEqual({ agent: "workbench" });
 

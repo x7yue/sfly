@@ -2,7 +2,7 @@
 
 sfly Agent 是测试机上执行任务的程序：它主动连接控制面，按场景的安排在本机执行节点。任务在哪台机器上的 Agent 执行，就在哪个环境里执行。
 
-要求：Linux（x86_64 或 aarch64，WSL 也可以），能访问控制面 `{{SFLY_URL}}`，有 `curl`（或 `wget`）。uv 和 Python 不用预装。
+要求：Linux（x86_64 或 aarch64，WSL 也可以），能访问控制面 `{{SFLY_URL}}`，有 `curl`（或 `wget`）。uv 和 Python 不用预装。Agent 是静态链接的（musl），不依赖 glibc 的版本，CentOS 7 上验证过。
 
 ## 安装
 
@@ -51,8 +51,8 @@ curl -fsSL {{SFLY_URL}}/install.sh | sudo sh -s -- --name "$(uname -n)"
 Agent 连上控制面后出现在 [Agent 管理](/agents) 页面。首次启动时它会准备运行环境，需要一两分钟：
 
 1. 没有 uv 时从 GitHub Release 镜像（控制面配置的，或本机覆盖的，见下面的「镜像」）安装 uv（到 `~/.sfly/bin/uv`）。uv 只在运行安装脚本后和 Agent 自动更新后的首次启动时各更新一次。
-2. 用 Python 3.13 创建共享 venv（`~/.sfly/venv`），Python 从 Python 下载镜像（默认由 GitHub Release 镜像推导）下载。之后不会主动升级 Python。
-3. 从控制面安装 SDK 运行时，然后开始接任务。
+2. 用 Python 3.13 创建共享 venv（`~/.sfly/venv`），Python 从 Python 下载镜像（默认由 GitHub Release 镜像推导）下载。之后不会主动升级 Python。要用别的版本或已有的解释器，用 `--python`（`SFLY_PYTHON`，版本号或解释器路径），只在共享 venv 还不存在时起作用。
+3. 从控制面安装 SDK 运行时，然后开始接任务。控制面没有和 Agent 同版本的 SDK 运行时时，venv 里原来的留着，标准错误打一行说明，任务照常尝试执行。
 
 这段时间叫「准备环境」，每次 Agent 连上控制面都会先走一遍（环境已经就绪时只是几项检查，很快结束）。准备环境期间 Agent 算在线，但不接任务：派给它的任务留在队列里，不占槽位，准备好之后按排队顺序派发，不会因为准备环境慢而失败。[Agent 管理](/agents) 页面上，状态「在线」旁边显示「准备环境中 · 2m 10s」，时长从 Agent 连上控制面算起，按控制面的时间计算；准备好之后这段文字消失。`sfly agent list` 的状态列写「在线（准备环境中，已 2 分 10 秒）」，`--json` 里的 `preparing_since` 是开始准备环境的时间。准备了很久还没有结束时，到那台机器上看 Agent 的日志（见下面的「服务」），多半卡在下载 uv 或 Python，检查镜像和网络。准备环境失败时 Agent 退出，页面上显示离线。
 
@@ -131,7 +131,7 @@ sfly --version
 
 ## Agent 凭据
 
-每台 Agent 用**管理员为它签发的凭据**（`sfly_agt_` 开头）连接控制面，下载节点包、上传产物也带着它。凭据**按台签发**：只对签发时指定的那个名字有效，拿到它只能冒充这一台 Agent；控制面只存哈希，原值只在签发时显示一次。同一台 Agent 可以同时有几个有效的凭据，方便轮换。
+每台 Agent 用**管理员为它签发的凭据**（`sfly_agt_` 开头）连接控制面，下载节点包、上传产物也带着它。凭据**按台签发**：只对签发时指定的那个名字有效，拿到它只能冒充这一台 Agent；控制面只存哈希，原值只在签发时显示一次。同一台 Agent 可以同时有几个有效的凭据，方便轮换。Agent 起的子进程（包括节点）的环境里没有凭据，但节点代码和 Agent 是同一个系统用户，读得到 `agent.env` 里的它。
 
 **在控制台签发**：管理员登录后，[Agent 管理](/agents) 页每台 Agent 的面板上有「凭据」按钮：列出这台 Agent 的凭据（前缀、状态、最后使用时间、所属用户，含已吊销的，不含原值），签发新的（原值只在弹窗里显示一次，弹窗里还有写好名字的安装命令和换掉已装好的 Agent 的凭据的几步）、吊销。还没连过控制面的名字用页头的「为新 Agent 签发凭据」先签发。吊销、停用的后果在确认框里写明。没有管理范围的人看不到这些按钮。命令行也能做同样的事（见下面）。
 
@@ -162,7 +162,7 @@ sfly agent credentials revoke worker-1 <凭据 id>
 
 **从共享令牌换成 Agent 凭据**：还在用共享令牌（`SFLY_AGENT_TOKEN`）的 Agent，管理员给它签发凭据之后，**重启前要先把凭据换进 `agent.env`**（`SFLY_TOKEN`），否则重连被拒绝。一个名字在这个项目里有没吊销的 Agent 凭据，就只认凭据：共享令牌和不带凭据的连接不能再用这个名字；这个名字的凭据全部吊销之后才又接受旧方式。
 
-**登记工作台之后**：登记了工作台（部署里第一次登记要平台管理员）（助手的会话在哪台 Agent 上做事，`PUT /projects/<项目>/workbench`，步骤见 README「部署与运维」的「助手和工作台」）之后，**控制面只接受 Agent 凭据**：共享令牌和不带凭据的连接都被拒绝，对整个部署生效、不只登记的那个项目，包括以前能连上的、已经登记过的名字。所以登记**之前**，没有停用的 Agent 都要已经换成 Agent 凭据（按每台 Agent 最近一次连接用的是不是 Agent 凭据算，有没换的登记被拒绝，列出登记的项目里没换的名字，别的项目里的只给台数）；还在用共享令牌或不带凭据的 Agent，登记之后连不上，标准错误里写「控制面已经登记了工作台，只接受 Agent 凭据」：让管理员给它签发 Agent 凭据，换进 `agent.env` 里的 `SFLY_TOKEN`，它自己就连上了，不用重装。已经带着 Agent 凭据连着的 Agent 不受影响。
+**登记工作台之后**：登记了工作台（部署里第一次登记要平台管理员）（助手的会话在哪台 Agent 上做事，`PUT /projects/<项目>/workbench`，步骤见[部署助手和工作台](deploy-assistant.md)）之后，**控制面只接受 Agent 凭据**：共享令牌和不带凭据的连接都被拒绝，对整个部署生效、不只登记的那个项目，包括以前能连上的、已经登记过的名字。所以登记**之前**，没有停用的 Agent 都要已经换成 Agent 凭据（按每台 Agent 最近一次连接用的是不是 Agent 凭据算，有没换的登记被拒绝，列出登记的项目里没换的名字，别的项目里的只给台数）；还在用共享令牌或不带凭据的 Agent，登记之后连不上，标准错误里写「控制面已经登记了工作台，只接受 Agent 凭据」：让管理员给它签发 Agent 凭据，换进 `agent.env` 里的 `SFLY_TOKEN`，它自己就连上了，不用重装。已经带着 Agent 凭据连着的 Agent 不受影响。
 
 **过渡期**：不带凭据的 Agent 只在本版本内被接受，而且只限默认项目里已经登记过的名字（连上过的 Agent 就是登记过的）；下一个版本起拒绝，所以现在就给每台 Agent 签发凭据。[Agent 管理](/agents) 页面能看出每台 Agent 最近一次连接用的是哪种：用共享令牌连接的写「用共享令牌连接」并提示换成 Agent 自己的凭据，没有凭据的写告警「没有凭据」，用 Agent 自己的凭据连接的什么都不写。被管理员停用的 Agent 在页面上写「已停用」和停用的时间（槽位不算空闲）；排队的任务在等一台已停用的 Agent 时，运行监控和 `sfly run show` 写「已停用」，不写「不在线」。
 
@@ -181,13 +181,15 @@ sfly agent credentials revoke worker-1 <凭据 id>
 | `work/` | 任务工作目录（每个任务一个子目录），以及 `sfly dev` 连接的本地 socket `agent.sock` |
 | `procs/` | 后台进程目录（每次运行一个子目录）：节点启动的、节点结束后继续运行的进程（例如标准节点 `start_process`）的日志 |
 
-`agent.env` 里的键就是 Agent 参数对应的环境变量（`SFLY_AGENT_NAME`、`SFLY_TOKEN`、`SFLY_SLOTS`……）。命令行参数和环境变量优先于 `agent.env`。全部参数和对应的环境变量：
+`agent.env` 里的键就是 Agent 参数对应的环境变量（`SFLY_AGENT_NAME`、`SFLY_TOKEN`、`SFLY_SLOTS`……）。命令行参数和环境变量优先于 `agent.env`。空行和 `#` 开头的行忽略；整个值被一对引号包住时去掉引号；**值为空等于没有这一行**。从哪个目录启动 Agent 都一样。
+
+`agent.env` 里有两个地址，别弄混：`SFLY_SERVER` 是 Agent 连接控制面网关（gRPC）的地址，`SFLY_CONTROL_PLANE_URL` 是 `sfly` 命令行用的控制面 HTTP 地址。命令行也认**环境变量** `SFLY_SERVER`，并把它当 HTTP 地址用，所以不要在 shell 里 `export SFLY_SERVER=<网关地址>`。全部参数和对应的环境变量：
 
 ```sh
 ~/.sfly/bin/sfly-agent --help
 ```
 
-改完 `agent.env` 后重启 Agent（`systemctl --user restart sfly-agent`）。重新运行安装脚本时只改写它管理的键（`SFLY_SERVER`、`SFLY_CONTROL_PLANE_URL`、`SFLY_AGENT_NAME`、`SFLY_TOKEN`、`SFLY_SLOTS`、`SFLY_LISTEN_PORT`、`SFLY_PUBLIC_ADDRESS`、`SFLY_NO_AUTO_UPDATE`，以及镜像覆盖 `SFLY_INDEX_URL`、`SFLY_GITHUB_RELEASE_MIRROR`、`SFLY_PYTHON_INSTALL_MIRROR`），自己加的键保留；没有再传 `--token`、`--slots`、`--listen-port`、`--public-address`、`--no-auto-update`、没有再设置镜像环境变量时沿用原来的值。
+改完 `agent.env` 后重启 Agent（`systemctl --user restart sfly-agent`）。重新运行安装脚本时只改写它管理的键（`SFLY_SERVER`、`SFLY_CONTROL_PLANE_URL`、`SFLY_AGENT_NAME`、`SFLY_TOKEN`、`SFLY_SLOTS`、`SFLY_LISTEN_PORT`、`SFLY_PUBLIC_ADDRESS`、`SFLY_NO_AUTO_UPDATE`、`SFLY_USER_AGENT`，以及镜像覆盖 `SFLY_INDEX_URL`、`SFLY_GITHUB_RELEASE_MIRROR`、`SFLY_PYTHON_INSTALL_MIRROR`），自己加的键保留；没有再传 `--token`、`--slots`、`--listen-port`、`--public-address`、`--no-auto-update`、没有再设置镜像环境变量时沿用原来的值。
 
 任务目录里有任务的输入、输出、产物，以及标准输出 / 标准错误的副本 `stdout.log` / `stderr.log`（完整日志在控制面）。副本每个文件 8 MiB，写满后改名为 `stdout.log.1` / `stderr.log.1`（覆盖旧的）再写新文件，每个流最多占 16 MiB。任务结束、结果交给控制面后，任务目录默认保留 7 天：Agent 启动时和之后每小时删除超过保留期的目录。保留期按真实流逝的时长计算，修改 Agent 机器的系统时间不会让目录提前被删或一直不删；Agent 或机器重启后，已有的目录从启动时重新计时。用 `SFLY_TASK_DIR_RETENTION`（参数 `--task-dir-retention`）修改，例如在 `agent.env` 里加一行（改完重启 Agent）：
 
@@ -299,6 +301,8 @@ SFLY_GITHUB_RELEASE_MIRROR=https://mirrors.ustc.edu.cn/github-release
 
 不配置时用 uv 的官方来源，能访问公网的环境不用配置。单台 Agent 可以用 `--uv`（`SFLY_UV`）指定自己的 uv，这时 Agent 不再安装和更新 uv。
 
+除了 `http://`、`https://` 地址，PyPI 镜像还认 `file://` 地址和绝对路径（`/mnt/mirror/pypi/simple`），GitHub Release 镜像还认 `file://` 地址（不认裸的绝对路径，要写成 `file:///mnt/mirror/github-release`），内网用共享目录做镜像时用得上。自己搭 GitHub Release 镜像时，上面要有 uv 的安装脚本 `astral-sh/uv/LatestRelease/uv-installer.sh`（Agent 用它安装 uv，装到 `~/.sfly/bin`，不改 PATH）和 Python 的 `astral-sh/python-build-standalone/`。
+
 ### 控制面的包索引：`sfly` 和 `sfly-std`
 
 控制面自己提供一个包索引（PEP 503）`{{SFLY_URL}}/simple/`，里面只有平台自己的两个包：`sfly`（SDK 和命令行）和 `sfly-std`（[标准节点包](standard-nodes.md)的辅助函数）。它们不在 PyPI 上，所以不用往自己的 PyPI 镜像里放任何东西：
@@ -366,7 +370,7 @@ uv 会读它（先不带凭据请求一次，收到 401 之后带上凭据重试
 
 | 写在哪里 | 谁读得到 |
 |---|---|
-| 控制面的 `SFLY_PYPI_MIRROR`、`SFLY_GITHUB_RELEASE_MIRROR` | 握手时原样下发给 Agent（**谁拿得到，见下面这一段**）。**不写进** `{{SFLY_URL}}/install.sh`（任何能访问控制面的人都下载得到）和 `sfly init` 写进新节点包 `pyproject.toml` 的配置：这两处给的是去掉了用户名和密码的地址 |
+| 控制面的 `SFLY_PYPI_MIRROR`、`SFLY_GITHUB_RELEASE_MIRROR` | 握手时原样下发给 Agent（**谁拿得到，见下面这一段**）；Agent 装节点包依赖时，uv 命令行的 `--default-index` 参数里就是这个原值，这台 Agent 上看得到进程列表的用户都看得到。**不写进** `{{SFLY_URL}}/install.sh`（任何能访问控制面的人都下载得到）和 `sfly init` 写进新节点包 `pyproject.toml` 的配置：这两处给的是去掉了用户名和密码的地址 |
 | 一台机器的 `agent.env`、环境变量（`SFLY_INDEX_URL` 等） | 这台机器上读得到 `agent.env` 的用户；这台机器上的 `sfly init` 也把它写进新节点包的 `pyproject.toml`（节点包目录进了 git 仓库，它就在仓库里） |
 
 **握手时下发的原值，谁拿得到**：Agent 网关（gRPC）的握手只把配置的原值下发给带 Agent 凭据的连接；以旧方式（共享令牌、不带凭据）连接的 Agent 拿到的是去掉用户名和密码的地址，要认证的镜像下载会失败——给它签发 Agent 凭据，或者用第一种（凭据放各台机器的 `~/.netrc`，控制面的镜像地址不带凭据）。

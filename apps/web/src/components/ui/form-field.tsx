@@ -3,7 +3,7 @@ import { Children, useId } from "react";
 import { UntrustedText } from "#/components/untrusted-text";
 
 /**
- * 表单字段：标签、控件、帮助文字、错误（docs/DESIGN-SYSTEM.md「表单与校验」）。错误与帮助用 `aria-describedby`
+ * 表单字段：标签、控件、帮助文字、错误（docs/DESIGN-SYSTEM.md §6.4「表单与校验」）。错误与帮助用 `aria-describedby`
  * 关联到控件，出错时控件带 `aria-invalid`（红色描边）。控件由使用方渲染，把收到的属性原样传上去：
  *
  *   <FormField label="场景名称" required error={submitted ? nameError : undefined}>

@@ -23,7 +23,7 @@ docker pull ${image}:${version}
 部署方式见仓库中的 \`deploy/docker-compose.yml\`。
 
 **助手和工作台**（可选；Docker 镜像，linux/amd64 与 linux/arm64）：不用助手的部署不需要它们。要用时在 compose 里加 \`--profile assistant\`，
-设置和步骤见 README「部署与运维」的「助手和工作台」：
+设置和步骤见仓库里的用户文档「部署助手和工作台」（docs/guide/deploy-assistant.md）：
 
 \`\`\`sh
 docker pull ${registry}/sfly-assistant:${version}

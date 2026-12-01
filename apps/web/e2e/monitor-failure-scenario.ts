@@ -84,7 +84,7 @@ export interface FailureRun {
 	agent: FakeAgent;
 	/** 断言节点的任务（失败之后还握着它的引用，方便补日志）。 */
 	failed: AssignedTask;
-	/** 清理节点（always）的任务。 */
+	/** always 节点的任务。 */
 	cleanup: AssignedTask;
 }
 

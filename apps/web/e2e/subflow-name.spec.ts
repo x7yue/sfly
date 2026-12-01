@@ -13,8 +13,7 @@ import {
 import { expect, test } from "./fixtures";
 import { createScenario, publishPackage } from "./support";
 
-// 子流程名称（#84，docs/SEMANTICS.md §1.1）：新建子流程入口时填写，检查器里修改，名称为空或重复时警告；
-// 没有名称字段的旧版本以节点 ID 作为名称。
+// 子流程名称（#84，docs/SEMANTICS.md §1.1）：新建子流程入口时填写，检查器里修改，名称为空或重复时警告。
 
 const region = (page: Page, name: string) => page.getByRole("region", { name: `子流程 ${name}` });
 
@@ -24,7 +23,6 @@ test("新建子流程入口时必须填写不重复的名称；子流程区域�
 }) => {
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
-	// 旧版本没有名称：以节点 ID 作为名称。
 	await expect(region(page, "sub_entry")).toBeVisible();
 
 	await dock(page).getByRole("button", { name: "添加节点" }).click();
@@ -133,7 +131,7 @@ test("两个子流程重名时，两个子流程入口上都有警告", async ({
 	await expect(page.getByRole("button", { name: "检查通过" })).toBeVisible();
 });
 
-test("版本对比显示子流程名称的变化：旧版本以节点 ID 作为名称", async ({ page, controlPlane }) => {
+test("版本对比显示子流程名称的变化", async ({ page, controlPlane }) => {
 	const id = await createEditorScenario(controlPlane);
 	const res = await controlPlane.fetch(`/orchestrations/${id}/versions`, {
 		method: "POST",

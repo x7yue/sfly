@@ -3,7 +3,7 @@
 	"version": "0.0.0",
 	"private": true,
 	"type": "module",
-	"description": "编排文档与节点包元信息的 schema（zod，唯一来源）；导出 JSON Schema 给 Python CLI",
+	"description": "场景文档与节点包元信息的 schema（zod，唯一来源）；导出 JSON Schema 给 Python CLI",
 	"exports": {
 		".": "./src/index.ts"
 	},

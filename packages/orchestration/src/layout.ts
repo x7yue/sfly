@@ -1,5 +1,5 @@
 import type { AnnotationMemberIds } from "./annotation-members.js";
-import type { StructureDocument } from "./structure.js";
+import type { ChainShapeDocument } from "./structure.js";
 import { chainMembers, subflowTree } from "./structure.js";
 
 /**
@@ -70,8 +70,8 @@ export interface Position {
 }
 
 /** 带布局的文档（只读取结构和位置）。 */
-export interface LayoutDocument extends StructureDocument {
-	nodes: readonly (StructureDocument["nodes"][number] & {
+export interface LayoutDocument extends ChainShapeDocument {
+	nodes: readonly (ChainShapeDocument["nodes"][number] & {
 		position?: Position | undefined;
 		/** 卡片实际的高度：画布量出来的（运行状态下卡片按内容长高）。没有时按 NODE_SIZE 的高度算。 */
 		height?: number | undefined;
@@ -79,7 +79,7 @@ export interface LayoutDocument extends StructureDocument {
 }
 
 /** 整理布局读取的文档：结构，和注释框的成员与备注（可以没有）。 */
-export interface TidyDocument extends StructureDocument {
+export interface TidyDocument extends ChainShapeDocument {
 	readonly annotations?:
 		| readonly (AnnotationMemberIds & { readonly note?: string | undefined })[]
 		| undefined;
