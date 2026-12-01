@@ -385,57 +385,9 @@ function Editor({
 	);
 	const nodeOf = (id: string) => shownNodes.find((n) => n.id === id)?.data.node;
 
-	// —— 连线：只允许单入单出，规则与控制面共用（@sfly/orchestration） ——
 	const docRef = useRef(doc);
 	docRef.current = doc;
-	const connectionProblem = useCallback((c: Connection | Edge): TextPart[] | null => {
-		if ((c.sourceHandle ?? "chain") !== (c.targetHandle ?? "chain")) {
-			return [fixed`链端口只能连链端口，调度端口只能连调度端口`];
-		}
-		const edge = { from: c.source, to: c.target, kind: edgeKindOf(c) };
-		// 拒绝原因里的节点名（「显示名称（ID）」）各自是一段（#714）。
-		const problem = checkConnectionParts(docRef.current, edge);
-		return problem === null ? null : shownParts(problem);
-	}, []);
-	const isValidConnection = useCallback(
-		(c: Connection | Edge) => connectionProblem(c) === null,
-		[connectionProblem],
-	);
-	const onConnect = useCallback(
-		(c: Connection) => {
-			const problem = connectionProblem(c);
-			if (problem) {
-				notify.warning(problem);
-				return;
-			}
-			history.checkpoint();
-			setEdges((es) => [...es, toFlowEdge({ from: c.source, to: c.target, kind: edgeKindOf(c) })]);
-		},
-		[connectionProblem, setEdges, history.checkpoint],
-	);
 	const [adding, setAdding] = useState<AddRequest | null>(null);
-	/** 拖线松开在某个端口上但连线被拒绝时，提示原因；松开在空白处什么也不做（不再从这里加节点，#816）。 */
-	const onConnectEnd: OnConnectEnd = useCallback(
-		(_event, state) => {
-			if (!state.fromNode || !state.toNode) return;
-			if (state.isValid !== false) return;
-			const fromSource = state.fromHandle?.type !== "target";
-			const [source, target] = fromSource
-				? [state.fromNode, state.toNode]
-				: [state.toNode, state.fromNode];
-			const [sourceHandle, targetHandle] = fromSource
-				? [state.fromHandle?.id, state.toHandle?.id]
-				: [state.toHandle?.id, state.fromHandle?.id];
-			const problem = connectionProblem({
-				source: source.id,
-				target: target.id,
-				sourceHandle: sourceHandle ?? null,
-				targetHandle: targetHandle ?? null,
-			});
-			if (problem) notify.warning(problem);
-		},
-		[connectionProblem],
-	);
 
 	/**
 	 * 把画布上的一块（节点卡片、注释框连同框外上方 `above` 高的标题）放到没被检查器和大纲占住的那部分画布的中间：
@@ -629,43 +581,6 @@ function Editor({
 	const addNode = (item: AddItem) => {
 		const request: AddRequest = adding ?? {};
 		setAdding(null);
-		const id = uniqueNodeId(
-			idStem(item),
-			nodes.map((n) => n.id),
-		);
-		// 子流程入口只能由调度连线触发，不接在链上。
-		const after = item.kind === "subflow_entry" ? undefined : request.after;
-		let next: { nodes: SfNode[]; edges: SfEdge[] };
-		if (after !== undefined) {
-			// 接在 after 后面；它不是链尾时插在它和下一个节点之间，后面的节点让出位置。
-			const fresh = newDocNode(item, id) as StoredNode;
-			const edit = request.before
-				? insertOnEdge(doc, { from: after, to: request.before }, fresh)
-				: insertAfter(doc, after, fresh);
-			if (!edit.ok) {
-				notify.warning(messageParts(edit));
-				return;
-			}
-			next = applyDocument(nodes, edges, edit.doc);
-		} else {
-			// 不连线：放在视口中心，压住已有节点时错开。
-			const position = freeCardSpot(
-				viewportCenter(),
-				nodes.map((n) => n.position),
-				regionBoxes,
-			);
-			next = { nodes: [...nodes, toFlowNode(newDocNode(item, id), position)], edges };
-		}
-		const position = next.nodes.find((n) => n.id === id)?.position ?? { x: 0, y: 0 };
-		if (item.kind === "async" && item.subflow !== undefined) {
-			// 勾选了「同时新建子流程」（#187）：子流程入口和调度连线一起加，同一步撤销。
-			const others = next.nodes.filter((n) => n.id !== id);
-			const subflow = companionSubflow({ id, position }, item.subflow, others);
-			next = {
-				nodes: [...next.nodes, subflow.node],
-				edges: [...next.edges, toFlowEdge(subflow.edge)],
-			};
-		}
 		history.checkpoint();
 		if (item.kind === "package" && meta.packages[item.package] !== item.version) {
 			setMeta((m) => ({ ...m, packages: { ...m.packages, [item.package]: item.version } }));
@@ -945,31 +860,6 @@ function Editor({
 								onOpenChange={(open) => (open ? openAddMenu() : setAdding(null))}
 								onPick={pickNode}
 							/>
-						)
-					}
-					dockTools={
-						running ? undefined : (
-							<>
-								<ToolButton
-									label={ACTION.undo}
-									shortcut="canvas-undo"
-									disabled={!history.canUndo}
-									onClick={history.undo}
-								>
-									<Undo2Icon />
-								</ToolButton>
-								<ToolButton
-									label="重做"
-									shortcut="canvas-redo"
-									disabled={!history.canRedo}
-									onClick={history.redo}
-								>
-									<Redo2Icon />
-								</ToolButton>
-								<ToolButton label="整理布局" shortcut="canvas-tidy" onClick={tidy}>
-									<Wand2Icon />
-								</ToolButton>
-							</>
 						)
 					}
 				>

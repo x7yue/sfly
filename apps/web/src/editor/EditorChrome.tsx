@@ -209,3 +209,29 @@ export function EditorTopRight({
 		</div>
 	);
 }
+
+					dockTools={
+						running ? undefined : (
+							<>
+								<ToolButton
+									label={ACTION.undo}
+									shortcut="canvas-undo"
+									disabled={!history.canUndo}
+									onClick={history.undo}
+								>
+									<Undo2Icon />
+								</ToolButton>
+								<ToolButton
+									label="重做"
+									shortcut="canvas-redo"
+									disabled={!history.canRedo}
+									onClick={history.redo}
+								>
+									<Redo2Icon />
+								</ToolButton>
+								<ToolButton label="整理布局" shortcut="canvas-tidy" onClick={tidy}>
+									<Wand2Icon />
+								</ToolButton>
+							</>
+						)
+					}
