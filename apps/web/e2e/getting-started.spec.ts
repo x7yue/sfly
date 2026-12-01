@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { createScenario, publishPackage, scenarioUsing, triggerRun } from "./support";
 
-// 全新环境的控制台（外壳页方案第 5 节，原型 b-wall#empty）：只显示「开始使用」四步，
+// 全新环境的控制台：只显示「开始使用」四步，
 // 白色主按钮跟着第一个没完成的步骤走，出现第一个运行后面板消失。
 
 test.use({ controlPlaneOptions: { publicHttpUrl: "http://sfly.example:8080" } });
