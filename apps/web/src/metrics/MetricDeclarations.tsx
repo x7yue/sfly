@@ -7,7 +7,7 @@ import { untrustedPlain } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
 
 /**
- * 节点类型声明的指标与图表（#43）：节点包管理页的「声明的指标」「标签键」「图表」三列，检查器的「说明与指标」。
+ * 节点类型声明的指标与图表（#43）：节点包管理页的「指标与图表」一列（#815），检查器的「说明与指标」。
  * 图表含控制面为没被任何图表引用的指标生成的默认图表（`default: true`），随锁定的节点包版本走。
  */
 
@@ -26,12 +26,28 @@ const metricTitle = (m: MetricDeclaration) =>
 const metricsOf = (info: NodeMetricsInfo) => (Array.isArray(info.metrics) ? info.metrics : []);
 const chartsOf = (info: NodeMetricsInfo) => (Array.isArray(info.charts) ? info.charts : []);
 
-export const declaresNoCharts = (info: NodeMetricsInfo) => chartsOf(info).length === 0;
-
-/** 节点包管理页「声明的指标」列：指标名与单位，悬停看种类与说明。 */
-export function MetricsCell({ info }: { info: NodeMetricsInfo }) {
+/**
+ * 节点包管理页的「指标与图表」一列（#815，原来是「声明的指标」「标签键」「图表」三列）：一行指标名与单位，带标签的指标
+ * 一行标签键，再是图表数、主指标和各图表标题。都没有声明时整格只写一次「没有声明指标」（控制面为没画进图表的指标生成默认图表，
+ * 所以声明了指标就一定有图表）。
+ */
+export function MetricsAndChartsCell({ info }: { info: NodeMetricsInfo }) {
 	const metrics = metricsOf(info);
-	if (metrics.length === 0) return <span className="text-fg-3">—</span>;
+	const charts = chartsOf(info);
+	if (metrics.length === 0 && charts.length === 0) {
+		return <span className="text-xs text-fg-3">没有声明指标</span>;
+	}
+	return (
+		<div className="flex flex-col gap-1">
+			{metrics.length > 0 && <MetricNames metrics={metrics} />}
+			<LabelKeys info={info} />
+			{charts.length > 0 && <ChartsSummary info={info} />}
+		</div>
+	);
+}
+
+/** 指标名与单位，悬停看种类与说明。 */
+function MetricNames({ metrics }: { metrics: MetricDeclaration[] }) {
 	return (
 		<span className="font-mono text-xs text-fg-2">
 			{metrics.map((m, i) => (
@@ -52,14 +68,15 @@ export function MetricsCell({ info }: { info: NodeMetricsInfo }) {
 	);
 }
 
-/** 节点包管理页「标签键」列：每个带标签的指标一行，列出它的标签键（按声明顺序）。 */
-export function LabelKeysCell({ info }: { info: NodeMetricsInfo }) {
+/** 带标签的指标每个一行，列出它的标签键（按声明顺序）；没有带标签的指标时不画。 */
+function LabelKeys({ info }: { info: NodeMetricsInfo }) {
 	const labeled = metricsOf(info).filter(isLabeled);
-	if (labeled.length === 0) return <span className="text-fg-3">—</span>;
+	if (labeled.length === 0) return null;
 	return (
 		<ul aria-label="标签键" className="m-0 list-none p-0 font-mono text-xs text-fg-2">
 			{labeled.map((m) => (
 				<li key={m.name}>
+					<span className="font-sans text-fg-3">标签键 </span>
 					<UntrustedText text={m.name} />
 					<span className="text-fg-3">：</span>
 					{m.labels && <UntrustedText text={m.labels.join(" · ")} />}
@@ -69,17 +86,13 @@ export function LabelKeysCell({ info }: { info: NodeMetricsInfo }) {
 	);
 }
 
-/**
- * 节点包管理页「图表」列：图表数与主指标，下一行是各图表标题（默认生成的标出「默认」）；没有声明时写「—」，
- * 含义由表格下方的说明解释一次。
- */
-export function ChartsCell({ info }: { info: NodeMetricsInfo }) {
+/** 图表数与主指标，下一行是各图表标题（默认生成的标出「默认」）。 */
+function ChartsSummary({ info }: { info: NodeMetricsInfo }) {
 	const charts = chartsOf(info);
-	if (charts.length === 0) return <span className="text-fg-3">—</span>;
 	return (
 		<div className="text-xs">
 			<div className="text-fg-2">
-				{charts.length} 张
+				{charts.length} 张图表
 				{info.primary_metric && (
 					<>
 						{" · 主指标 "}
