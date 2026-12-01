@@ -4,7 +4,7 @@ import { lastProject } from "../lib/last-project";
 import { MONITOR_VIEWS } from "./monitor-view";
 
 /** 底部面板的页签。 */
-export const PANEL_TABS = ["logs", "actions", "attempts", "io", "artifacts"] as const;
+const PANEL_TABS = ["logs", "actions", "attempts", "io", "artifacts"] as const;
 export type PanelTab = (typeof PANEL_TABS)[number];
 
 /**

@@ -186,3 +186,20 @@ describe("解析", () => {
 		).toBeUndefined();
 	});
 });
+
+describe("字段名叫 __proto__、constructor、toString（#917）", () => {
+	it("解析 Agent 转发的摘要：三个字段都留着，值照原样；字段的值不是字符串时整份不认", () => {
+		const fields = JSON.parse('{"__proto__": "p", "constructor": "c", "toString": "t"}');
+		const line = JSON.stringify(event({ running: [{ ...running(1), fields }] }));
+		const parsed = parseActionSummary(line);
+		if (!parsed) throw new Error("摘要应当合法");
+		const summary = actionSummaryView(parsed, at, NO_SECRETS).summary;
+		expect(Object.entries(summary.running[0]?.fields ?? {})).toEqual([
+			["__proto__", "p"],
+			["constructor", "c"],
+			["toString", "t"],
+		]);
+		const bad = JSON.stringify(event({ running: [{ ...running(1), fields: { n: 1 } as never }] }));
+		expect(parseActionSummary(bad)).toBeUndefined();
+	});
+});

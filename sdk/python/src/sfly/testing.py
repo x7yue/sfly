@@ -13,7 +13,8 @@
 失败原因、日志、进度、指标、产物、`ctx.notify` 的通知（`notifications`：机器人名和请求体，
 不真的发送）和 `ctx.action`、`ctx.mark` 记录的动作与标记（`actions`、`action_summary`）。
 用 `cancel_when` / `cancel_after` 模拟取消：节点里抛出 `sfly.Cancelled`，`finally` 里的清理
-代码执行，结果的 `status` 为 `cancelled`。
+代码执行，结果的 `status` 为 `cancelled`。`signal_delay` 让取消标记先出现、过一会儿才发 SIGTERM，
+测试「节点看到 `ctx.cancelled()` 为真、信号还没到」时的写法。
 
 读运行状态（`sfly.RunState`，场景里写 `${{ run.state }}`）的节点，用 `run_state` 用简写造一份：
 
@@ -89,6 +90,7 @@ def run_node(
     cancel_when: Callable[[Execution], bool] | None = None,
     cancel_after: float | None = None,
     grace: float = DEFAULT_GRACE,
+    signal_delay: float = 0.0,
     work_dir: str | os.PathLike[str] | None = None,
     downloads: Mapping[str, bytes | str | os.PathLike[str]] | None = None,
     agents: Mapping[str, str | os.PathLike[str]] | None = None,
@@ -101,6 +103,10 @@ def run_node(
     - `cancel_when`：执行期间定期以到目前为止的结果调用，返回 True 时取消；
       `cancel_after`：开始后这么多秒取消。取消与平台相同：写取消标记、发 SIGTERM，
       宽限期 `grace` 秒后强制杀掉；
+    - `signal_delay`：取消时写好取消标记之后过这么多秒才发 SIGTERM（默认 0，和平台一样
+      紧接着发）。用来测试「标记已经设了、信号还没到」：这段时间里 `ctx.cancelled()` 已经是真，
+      节点还没收到 `Cancelled`；节点这时自己结束（正常返回、自己 `raise sfly.Cancelled`）结果
+      照样是 `cancelled`，自己抛出过 `Cancelled` 的，随后的 SIGTERM 不再打断它的清理；
     - `work_dir`：任务工作目录（产物在其中的 `artifacts/`），默认新建一个临时目录，不会自动删除；
     - `downloads`：产物引用 → 本地内容，节点用 `ctx.artifacts.download` 下载这些引用时得到
       这份内容，不访问网络。内容是 bytes / str（按 UTF-8）时就是产物的内容，是路径时取该文件
@@ -144,6 +150,7 @@ def run_node(
         pythonpath=[p for p in sys.path if p],
         grace=grace,
         cancellation=cancellation,
+        signal_delay=signal_delay,
         on_tick=tick,
         downloads=downloads,
         agents=agents,

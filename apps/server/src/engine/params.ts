@@ -64,19 +64,20 @@ export function fillParams(
 		if (!declared.has(name)) errors.push(`unknown param: ${name}`);
 	}
 	const missing: string[] = [];
-	const params: Record<string, unknown> = {};
+	// 按条目收集、一次建出对象（#917）：升级前保存的版本里可能有叫 `__proto__` 的参数，往普通对象上按这个名字赋值会改掉原型。
+	const entries: [string, unknown][] = [];
 	for (const decl of declarations) {
 		const value = Object.hasOwn(provided, decl.name) ? provided[decl.name] : decl.default;
 		if (value === undefined || value === null) {
 			if (decl.required) missing.push(decl.name);
-			params[decl.name] = null;
+			entries.push([decl.name, null]);
 			continue;
 		}
 		if (!matchesParamType(decl.type, value)) {
 			errors.push(`param ${decl.name} must be of type ${decl.type}`);
 		}
-		params[decl.name] = value;
+		entries.push([decl.name, value]);
 	}
 	if (missing.length > 0) errors.unshift(`missing required params: ${missing.join(", ")}`);
-	return errors.length > 0 ? { errors } : { params };
+	return errors.length > 0 ? { errors } : { params: Object.fromEntries(entries) };
 }

@@ -24,13 +24,15 @@ export function knownParams(plan: RunPlan, params: Record<string, unknown>): Kno
 			if (node.kind !== "async") continue;
 			const subflow = plan.chains.get(plan.dispatch.get(node.id) ?? "");
 			if (!subflow || path.has(subflow.entry.id)) continue;
-			const passed: Record<string, unknown> = {};
+			// 按条目收集、一次建出对象（#917）：升级前保存的版本里可能有叫 `__proto__` 的参数。
+			const entries: [string, unknown][] = [];
 			for (const decl of subflow.entry.params) {
 				const value = Object.hasOwn(node.params, decl.name)
 					? resolved(node.params[decl.name], known.params)
 					: (decl.default ?? null);
-				if (value !== undefined) passed[decl.name] = value;
+				if (value !== undefined) entries.push([decl.name, value]);
 			}
+			const passed: Record<string, unknown> = Object.fromEntries(entries);
 			visit(
 				{
 					chain: subflow,

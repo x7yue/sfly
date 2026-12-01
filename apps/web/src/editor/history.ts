@@ -6,7 +6,7 @@
  * MERGE_WINDOW_MS 时，只保留第一次修改前的快照。撤销、重做之后不再与之前的修改合并。
  */
 
-export const MERGE_WINDOW_MS = 1000;
+const MERGE_WINDOW_MS = 1000;
 const DEFAULT_LIMIT = 200;
 
 export class UndoStack<T> {

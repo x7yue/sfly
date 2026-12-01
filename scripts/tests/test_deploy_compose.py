@@ -357,6 +357,7 @@ def test_the_firewall_reads_the_control_plane_mirrors_and_the_extra_entries(tmp_
         "SFLY_GITHUB_RELEASE_MIRROR": "",
         "SFLY_PYTHON_INSTALL_MIRROR": "https://python.example.net/standalone/",
         "SFLY_WORKBENCH_EGRESS": "db.internal:5432 sut.internal:9000",
+        "SFLY_WORKBENCH_DNS": "",
     }
     # 独立的 Python 下载镜像：安装脚本和出网名单拿同一个值（不是工作台卷里 agent.env 的）。
     python_mirror = environment(services["sfly-workbench"])["SFLY_PYTHON_INSTALL_MIRROR"]
@@ -406,6 +407,7 @@ def test_the_second_workbench_file_adds_a_workbench_of_its_own_for_another_proje
         "SFLY_WORKBENCH_B_NAME": "bench",
         "SFLY_WORKBENCH_B_TOKEN": token_b,
         "SFLY_WORKBENCH_B_EGRESS": "b.example:443",
+        "SFLY_WORKBENCH_DNS": "10.0.0.2",
     }
     config = render(tmp_path, variables, "assistant", files=WORKBENCH_B)
     services = config["services"]
@@ -427,6 +429,12 @@ def test_the_second_workbench_file_adds_a_workbench_of_its_own_for_another_proje
     egress_a = environment(services["sfly-workbench-firewall"])["SFLY_WORKBENCH_EGRESS"]
     egress_b = environment(services["sfly-workbench-b-firewall"])["SFLY_WORKBENCH_EGRESS"]
     assert (egress_a, egress_b) == ("a.example:443", "b.example:443")
+    # 上游 DNS 是宿主的，两台一样（#1005）。
+    dns = [
+        environment(services[s])["SFLY_WORKBENCH_DNS"]
+        for s in ("sfly-workbench-firewall", "sfly-workbench-b-firewall")
+    ]
+    assert dns == ["10.0.0.2", "10.0.0.2"]
     assert services["sfly-workbench-b"]["network_mode"] == "service:sfly-workbench-b-firewall"
     # 工作区、家目录是第二台自己的卷。
     volumes = {v["target"]: v["source"] for v in services["sfly-workbench-b"]["volumes"]}
