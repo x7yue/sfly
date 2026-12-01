@@ -3,7 +3,7 @@ import type { TestControlPlane } from "../../server/test/support/test-control-pl
 import { createEditorScenario, headOf, inspector, nodeCard } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box } from "./support";
-import { saveSecondVersion, twoVersions } from "./versions-support";
+import { saveSecondVersion, showCanvases, twoVersions } from "./versions-support";
 
 // 版本历史与对比、恢复、保存冲突（409）。
 
@@ -14,7 +14,7 @@ const versionRow = (page: Page, n: number) =>
 		.filter({ has: page.getByText(`v${n}`, { exact: true }) });
 const pane = (page: Page, n: number) => page.getByRole("region", { name: `版本 ${n}（只读）` });
 
-test("版本历史：版本号、作者、时间；默认并排只读对比最新两个版本，显示子流程区域，差异节点有标记", async ({
+test("版本历史：版本号、作者、时间；默认对比最新两个版本，展开画布后并排只读、显示子流程区域，差异节点有标记", async ({
 	page,
 	controlPlane,
 	clock,
@@ -36,6 +36,7 @@ test("版本历史：版本号、作者、时间；默认并排只读对比最�
 	await expect(pickedB).toHaveCSS("background-color", "rgb(58, 58, 58)");
 	await expect(versionRow(page, 2)).not.toHaveCSS("background-color", "rgb(44, 196, 240)");
 
+	await showCanvases(page);
 	const a = pane(page, 1);
 	const b = pane(page, 2);
 	await expect(a).toBeVisible();
@@ -88,6 +89,76 @@ test("版本历史：版本号、作者、时间；默认并排只读对比最�
 		"data-mark",
 		"added",
 	);
+});
+
+test("打开版本页：首屏是版本列表和完整的差异，画布收起；键盘能展开、收起画布（#813）", async ({
+	page,
+	controlPlane,
+	clock,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 800 });
+	const id = await twoVersions(controlPlane, clock);
+	await page.goto(`/orchestrations/${id}/versions`);
+
+	const diff = page.getByRole("region", { name: "差异" });
+	await expect(diff).toContainText("https://example.test/v2");
+	// 差异按内容高，不在自己里面滚，整块都在首屏里。
+	expect(await diff.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+	const shown = await box(diff);
+	expect(shown.y + shown.height).toBeLessThanOrEqual(800);
+	await expect(page.locator(".react-flow")).toHaveCount(0);
+	await expect(pane(page, 1)).toHaveCount(0);
+
+	const toggle = page.getByRole("button", { name: "对照画布" });
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await toggle.focus();
+	await page.keyboard.press("Enter");
+	await expect(toggle).toHaveAttribute("aria-expanded", "true");
+	await expect(pane(page, 1)).toBeVisible();
+	await expect(pane(page, 2)).toBeVisible();
+	// 画布在视野里：展开后滚到按钮和画布那一块。
+	await expect(pane(page, 2)).toBeInViewport({ ratio: 0.9 });
+
+	await toggle.focus();
+	await page.keyboard.press("Space");
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await expect(pane(page, 1)).toHaveCount(0);
+});
+
+test("展开对照画布后，改动的节点在缩小视图里也有醒目的标记：上边线外的「新增」「修改」「删除」，描边屏幕上约 2px（#813）", async ({
+	page,
+	controlPlane,
+	clock,
+}) => {
+	const id = await twoVersions(controlPlane, clock);
+	await page.goto(`/orchestrations/${id}/versions`);
+	await showCanvases(page);
+	const a = pane(page, 1);
+	const b = pane(page, 2);
+	await expect(b.locator('[data-node-id="report"]')).toHaveAttribute("data-mark", "added");
+	// 版本画布打开时是缩小视图：卡片右上角的小字隐藏，差异标记仍在，屏幕上 12px。
+	await expect(b).toHaveAttribute("data-lod", "true");
+	for (const [side, node, label] of [
+		[b, "report", "新增"],
+		[b, "fetch", "修改"],
+		[a, "sub_ping", "删除"],
+	] as const) {
+		const mark = side.locator(`[data-node-id="${node}"] [data-diff-mark]`);
+		await expect(mark).toBeVisible();
+		await expect(mark).toHaveText(label);
+		expect(Math.round((await box(mark)).height)).toBeGreaterThanOrEqual(15);
+		const card = side.locator(`[data-node-id="${node}"]`);
+		// 描边在屏幕上的宽度 = CSS 宽度 × 缩放比例（--canvas-zoom 由画布容器继承下来）。
+		const border = await card.evaluate((el) => {
+			const style = getComputedStyle(el);
+			return (
+				Number.parseFloat(style.borderTopWidth) * Number(style.getPropertyValue("--canvas-zoom"))
+			);
+		});
+		// 浏览器把描边宽度向下取整到整像素（CSS 像素），缩小视图下屏幕上会比 2px 略细一点。
+		expect(border).toBeGreaterThanOrEqual(1.5);
+	}
+	await expect(b.locator('[data-node-id="ping"] [data-diff-mark]')).toHaveCount(0);
 });
 
 test("恢复旧版本：确认后用它的内容生成一个新版本，历史版本不变", async ({
