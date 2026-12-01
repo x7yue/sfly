@@ -35,7 +35,7 @@ const NOTE_LIMIT: usize = 20;
 ///
 /// uv 提示的 `--index-strategy unsafe-best-match` 不能用（它让 PyPI 上同名的包顶替平台自己的包），
 /// 输出里有这个提示时一并说明。
-fn conflict_note(
+pub(super) fn conflict_note(
     label: &str,
     requires: &[String],
     package: &str,

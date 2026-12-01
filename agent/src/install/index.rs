@@ -17,7 +17,7 @@ impl Installer {
     /// uv 就会装上它。所以还要求控制面的标记头：别的索引服务不会带。它防的是配错，不是有意伪造（能控制这个地址的人本来
     /// 就能直接给出假包）。控制面发 `package_index_url` 的同时一定带这个头（两者在同一个 PR 里加，索引的路由总是注册），
     /// 所以不存在「有地址、没有标记」的合法组合。
-    async fn check_package_index(
+    pub(super) async fn check_package_index(
         &self,
         index: &str,
         label: &str,
@@ -118,7 +118,7 @@ fn index_check_failure(label: &str, url: &str, answer: &IndexAnswer) -> String {
 ///   因为 404 而转去 PyPI；这个地址上回答的是不是控制面，由装之前的检查确认（[`Installer::check_package_index`]）。
 ///
 /// 控制面没有下发包索引（旧版本控制面）时不加 `--index`：依赖只来自 PyPI 镜像，和以前一样。
-fn index_args(pypi: Option<&str>, package_index: Option<&str>) -> Vec<String> {
+pub(super) fn index_args(pypi: Option<&str>, package_index: Option<&str>) -> Vec<String> {
     let mut args = Vec::new();
     if let Some(index) = package_index {
         args.extend(["--index".to_string(), index.to_string()]);

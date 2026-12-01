@@ -52,7 +52,7 @@ fn metadata_headers(text: &str) -> impl Iterator<Item = (&str, &str)> {
 }
 
 /// wheel 声明的依赖（METADATA 头部里的 Requires-Dist，不含只在某个 extra 下才要的）；读不出来时为空。
-fn wheel_requires(wheel: &Path) -> Vec<String> {
+pub(super) fn wheel_requires(wheel: &Path) -> Vec<String> {
     wheel_metadata(wheel)
         .map(|text| {
             metadata_headers(&text)
@@ -65,7 +65,7 @@ fn wheel_requires(wheel: &Path) -> Vec<String> {
 }
 
 /// wheel 自己的版本（METADATA 头部里的 Version）；读不出来或者是空的时为 None。
-fn wheel_version(wheel: &Path) -> Option<String> {
+pub(super) fn wheel_version(wheel: &Path) -> Option<String> {
     let text = wheel_metadata(wheel)?;
     metadata_headers(&text)
         .find(|(name, _)| name.eq_ignore_ascii_case("Version"))
@@ -74,7 +74,7 @@ fn wheel_version(wheel: &Path) -> Option<String> {
 }
 
 /// 归档根目录里唯一的 `*.whl`。
-fn extract_wheel(archive: Vec<u8>) -> Result<(String, Vec<u8>), String> {
+pub(super) fn extract_wheel(archive: Vec<u8>) -> Result<(String, Vec<u8>), String> {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive)).map_err(|e| e.to_string())?;
     let wheels: Vec<String> = zip
         .file_names()

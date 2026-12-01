@@ -5,7 +5,7 @@ use std::str::FromStr as _;
 use pep440_rs::VersionSpecifiers;
 
 /// 包名按 PEP 503 规范化：小写，连续的 `-`、`_`、`.` 合成一个 `-`。
-fn canonical_name(name: &str) -> String {
+pub(super) fn canonical_name(name: &str) -> String {
     let mut canonical = String::with_capacity(name.len());
     let mut separator = false;
     for c in name.chars() {
@@ -26,7 +26,7 @@ fn canonical_name(name: &str) -> String {
 /// 多个限制用逗号隔开）。带环境标记的（`; python_version < "3.12"`）、URL 形式的（`名字 @ 地址`）、没有版本限制的、
 /// 拆不出来的、限制读不懂的、限制里有 `===` 或 `!=…*` 的（见下面）返回 None：这些判断不了，当作不适用。带标记和 URL 的写法在名字后面跟的不是版本限制，
 /// 下面读版本限制时读不懂，自然是 None。
-fn version_requirement(text: &str) -> Option<(String, VersionSpecifiers)> {
+pub(super) fn version_requirement(text: &str) -> Option<(String, VersionSpecifiers)> {
     let text = text.trim();
     let name_end = text
         .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
@@ -63,7 +63,7 @@ fn version_requirement(text: &str) -> Option<(String, VersionSpecifiers)> {
 }
 
 /// 要求（PEP 508）里的包名，按 PEP 503 规范化：到第一个版本比较符、`[`、`;`、`@`、括号或空白为止。
-fn requirement_name(requirement: &str) -> String {
+pub(super) fn requirement_name(requirement: &str) -> String {
     let end = requirement
         .find(|c: char| {
             matches!(c, '<' | '>' | '=' | '!' | '~' | '[' | ';' | '@' | '(') || c.is_whitespace()
@@ -73,7 +73,7 @@ fn requirement_name(requirement: &str) -> String {
 }
 
 /// 包名按 PEP 503 规范化后比较。
-fn same_name(a: &str, b: &str) -> bool {
+pub(super) fn same_name(a: &str, b: &str) -> bool {
     canonical_name(a) == canonical_name(b)
 }
 
