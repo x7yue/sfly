@@ -954,16 +954,43 @@ def compress_rotated_logs(
 - 本地调试时 `files.download` 的 `local_path` 就是本机上的路径，不经过映射：`download("/var/log/app.log", "out/app.log")` 把 `<目录>/var/log/app.log` 复制到工作目录下的 `out/app.log`。
 - 联调（`sfly dev`）时开发版本在本机 Agent 上运行，`ctx.agent(名称)` 照常经本机 Agent 访问其它 Agent。
 
-## 取消与超时
+## 取消与清理
 
-- 用户取消运行、任务超时（场景里这个节点写的超时，没有写就是节点类型用 `@node(timeout=…)` 声明的，都没有时是平台默认的 1 小时），或任务所在的子流程被场景里的停止子流程节点停止时，Agent 先写取消标记，再向任务的进程树发 SIGTERM。执行器把 SIGTERM 变成节点里抛出的 `sfly.Cancelled`。
+用户取消运行、任务超时（场景里这个节点写的超时，没有写就是节点类型用 `@node(timeout=…)` 声明的，都没有时是平台默认的 1 小时），或任务所在的子流程被场景里的停止子流程节点停止时，任务进入**收尾时间**。公开的接口只有这几样，都从 `sfly` 导入：
+
+| 接口 | 用途 |
+|---|---|
+| `sfly.Cancelled` | 收尾时节点里抛出的异常，`BaseException` 的子类。节点自己发现该收尾了（例如循环里看到 `ctx.cancelled()` 为真），也直接 `raise sfly.Cancelled("……")` |
+| `ctx.cancelled()` | 任务是不是进入了收尾时间（取消标记出现了）；不说明原因 |
+| `sfly.testing.run_node(…, cancel_when=…, cancel_after=…, grace=…, signal_delay=…)` | 在单元测试里模拟取消，见下面的「`sfly.testing`：单元测试」 |
+
+SIGTERM 怎么变成 `Cancelled`、清理期间不再抛第二次，由执行器负责，节点不用自己装信号处理函数。宽限期由 Agent 设（`--terminate-grace` / `SFLY_TERMINATE_GRACE`，默认 10 秒），节点里改不了。
+
+**旧写法**：`sfly.context.cancelled_error(消息)` 不是公开接口，SDK 0.6.0 起弃用：直接 `raise sfly.Cancelled(消息)`，效果相同（处理它的 `except` / `finally` 里送达的 SIGTERM 不再抛第二次）。旧名照样能用，调用时任务日志里有一行来源 sdk、级别 WARN 的提示，写明改成什么、在哪一行。节点包要同时支持更早的 SDK（`requires-sdk` 低于 0.6.0）时继续用旧名：更早的 SDK 上节点自己 `raise sfly.Cancelled` 不记「已经抛出过」，随后的 SIGTERM 会把 `finally` 里的清理打断一次。
+
+### 时序
+
+| 时刻 | 平台做什么 | 节点这时 | 这次尝试记成 |
+|---|---|---|---|
+| 收尾开始 | Agent 写取消标记：`ctx.cancelled()` 从这一刻起为真；这个节点里新的 Agent 能力调用、产物下载一开始就抛出 `sfly.Cancelled`，正在进行的调用随之放弃 | 看到标记后不抛异常、当作做完了正常返回（哪怕写了成功的结果） | 按收尾的原因记：用户取消是已取消，超时是 `timeout`（按 `retries` 重试），被停止子流程节点停止是已停止；**不是成功**，输出丢弃 |
+| 紧接着 | 向任务的进程树发 SIGTERM：执行器在节点的主线程里抛出 `sfly.Cancelled`（主线程正在处理一个 `Cancelled` 时不再抛；后台线程里收不到） | 抛出 `Cancelled`（自己抛的、或执行器抛的），`except` / `finally` / `with` 里的清理执行完结束；清理时又抛出别的异常 | 同上：不看节点写的结果；清理时的异常照常写完整的堆栈 |
+| 收尾开始 + 宽限期（默认 10 秒） | 整棵进程树被强制杀掉（SIGKILL），节点和它起的子进程都在其中 | 还没结束：清理没做完的就没做了 | 同上 |
+| 强制取消（宽限期内再取消一次，或命令行 `sfly run cancel --force`） | 立即杀掉整棵进程树，不等宽限期 | — | 已取消 |
+| Agent 自己退出（收到 SIGTERM 或 Ctrl-C、自更新） | 和上面一样先写标记、发 SIGTERM、宽限期后杀掉，但不上报结果 | — | `agent_lost`，按 `retries` 重试 |
+
+结论：**收尾开始之后，节点怎么结束都不影响这次尝试的结局**：结局由收尾的原因决定，不会是成功，输出不会传给后面的节点。所以节点看到 `ctx.cancelled()` 为真时可以直接返回，也可以 `raise sfly.Cancelled(...)`，两种写法结局一样；要让 `finally` 里的清理执行（停后台进程、存现场），就抛出 `Cancelled`，或者把清理写在返回之前。收尾开始之前就已经结束的节点，按它自己的结果记（取消来晚了）。
+
+本地调试一样：`sfly debug` 按 Ctrl-C、`sfly.testing.run_node` 的取消都按这张表走（先写取消标记，再发 SIGTERM，宽限期后强制杀掉；再按一次 Ctrl-C 是强制取消），结果的 `status` 是 `cancelled`。本地没有超时。
+
+### 写法
+
 - `Cancelled` 是 `BaseException` 的子类：`except Exception` 不会捕获它。清理代码写在 `finally` / `with` 里，会照常执行。
 - 被终止不是节点出错：`Cancelled` 一直抛到执行器时，执行器不往标准错误写堆栈（标准错误来源的日志是 ERROR 级），只在日志里留一行 INFO，写明停在哪，例如 `任务被终止（SIGTERM），执行到 my_pkg.monitor.watch 第 57 行`（停在 SDK 或 Python 标准库里时，例如 `Event.wait`、`subprocess.run`、`Thread.join`、`asyncio.run`，写调用它的节点代码那一行；停在标准节点包 `sfly_std` 的辅助函数里（`wait_for_port`、`monitor_processes`、`run_command` 等，包括它们调到的 `psutil` 这类依赖）时同样写调用它的那一行节点代码，你直接调用的那个辅助函数（不是它里面再调的内部函数）写在后面：`任务被终止（SIGTERM），执行到 my_pkg.check.run 第 12 行（正在 sfly_std.waiting.wait_for_port 第 130 行）`，括号里的行号是那个函数里调用内部函数的那一行（随 `sfly-std` 的版本变）；你把辅助函数再包一层自己的工具模块时，写的是工具模块里调用它的那一行（最近的一帧你自己的代码）；你传给辅助函数的回调（`poll_until(回调)`）是你自己的代码，停在回调里就报回调那一行；标准节点（`shell` 这类）自己被终止时仍然指向包里；你自己的代码直接停在第三方库里时，写的是库里的位置）。被终止已经由任务状态（已停止、已取消、超时）表达，所以这一行不是 WARN，运行监控概览的「其他警告与错误」里不会出现它。节点自己捕获 `Cancelled` 后做的清理、自己写的日志照常；清理时又抛出别的异常，那个异常照常写完整的堆栈。
-- 宽限期 10 秒，过后整棵进程树被强制杀掉。
 - 取消标记出现之后（取消、超时、被停止子流程节点停止都一样，不区分原因），SDK 在这个节点里不再发起新的 Agent 能力调用（`ctx.agent(…)`），也不再下载产物（`ctx.artifacts.download`）：新的调用和下载一开始就抛出 `sfly.Cancelled`。所以超时的节点在自己的 `finally` 里再从别的 Agent 拉日志、下载产物会失败；超时之后要留证据（拉日志、存现场），放在 always 节点里做，不要放在节点自己的 `finally` 里。
 - 后台线程里收不到异常，用 `ctx.cancelled()` 轮询任务是否进入了收尾时间：取消、超时、被停止子流程节点停止下它都是真（Agent 都先写取消标记；Agent 自己退出时也一样），不说明原因；清理代码也可以靠它知道「平台留给收尾的时间不多了」，把等待压短（在 `finally` 里停几个服务，每个都用满宽限期的话，后面的来不及停）。
 - 后台线程里正在进行的 Agent 能力调用在进入收尾时间时也会抛出 `sfly.Cancelled`。线程里没接住的 `Cancelled` 和主线程一样是正常终止：不写 ERROR 级的堆栈，只在日志里留一行 INFO，写明是哪个线程、停在哪，例如 `后台线程 poller：任务正在收尾或已结束，调用已放弃，执行到 my_pkg.watch.run 第 20 行`（节点模块导入了 `threading` 时；线程里别的异常照旧写堆栈）。
 - 后台线程里的 `Cancelled` 经队列或 `Future.result()` 交给主线程重新抛出时，主线程已经在处理这个取消：随后送达的 SIGTERM 不再抛第二次，`except Cancelled` 和 `finally` 里的清理不会被再打断一次。主线程正在处理的是别的异常（节点自己出错了在清理）时，SIGTERM 照常抛出 `Cancelled`。
+- 节点接住了 `Cancelled`（自己抛的或执行器抛的）、接着跑了：处理已经结束，之后再来的 SIGTERM 照常抛出 `Cancelled`。平台对一次取消、超时只发一次 SIGTERM，Agent 退出时会向还在宽限期里的执行器再发一次。
 - 节点结束后还要存活的资源，由创建它的节点输出句柄，清理写成另一个节点，在场景里设为 always 节点（前面的节点失败或运行被取消时仍然执行）。
 
 ## `sfly.testing`：单元测试
@@ -996,11 +1023,27 @@ def test_countdown_cleans_up_when_cancelled(tmp_path: Path) -> None:
     assert "倒计时结束" in [line.message for line in result.logs]
 ```
 
-`run_node(node, inputs=None, *, cancel_when=None, cancel_after=None, grace=10.0, work_dir=None, downloads=None, agents=None)` 在子进程里用和 Agent 相同的执行器执行节点，等它结束后返回 `Execution`：
+`run_node(node, inputs=None, *, cancel_when=None, cancel_after=None, grace=10.0, signal_delay=0.0, work_dir=None, downloads=None, agents=None)` 在子进程里用和 Agent 相同的执行器执行节点，等它结束后返回 `Execution`：
 
 - `node`：`@node` 函数（模块顶层），或入口字符串 `"模块:函数"`。
 - `inputs`：输入，先按类型注解校验，不通过、或有节点没有声明的名字时 `status` 为 failed、`error.kind` 为 config_error，节点不执行。
 - `cancel_when(partial)`：执行中定期以到目前为止的结果调用，返回 True 时取消；`cancel_after`：开始后这么多秒取消。取消与平台相同：节点里抛出 `Cancelled`，宽限期 `grace` 秒后强制杀掉。
+- `signal_delay`：取消时写好取消标记之后过这么多秒才发 SIGTERM（默认 0，和平台一样紧接着发）。用来测试「标记已经设了、信号还没到」这一段：节点这时看得到 `ctx.cancelled()` 为真、还没收到 `Cancelled`。节点在这段时间里正常返回，结果照样是 `cancelled`（和平台一样，见「取消与清理」的时序表）；节点自己 `raise sfly.Cancelled` 之后，随后送达的 SIGTERM 不会打断它 `finally` 里的清理。从 SDK 0.6.0 起可用。
+
+```python
+def test_stops_ordering_as_soon_as_it_sees_the_cancel(tmp_path: Path) -> None:
+    ready = tmp_path / "ready"
+    result = run_node(
+        place_orders,
+        {"ready_file": str(ready)},
+        cancel_when=lambda partial: ready.exists(),
+        signal_delay=1,  # 先写取消标记，1 秒后才发 SIGTERM
+        work_dir=tmp_path,
+    )
+
+    assert result.status == "cancelled"
+    assert (tmp_path / "artifacts" / "results.json").exists()  # finally 里存的结果没被 SIGTERM 打断
+```
 - `work_dir`：任务工作目录，默认新建一个临时目录（不自动删除）；测试里传 pytest 的 `tmp_path`。
 - `downloads`：产物引用 → 本地内容，给 `ctx.artifacts.download` 用。内容是 bytes / str（按 UTF-8）时就是产物的内容，是路径（`Path`）时取该文件，写法与 `ctx.artifacts.save` 相同。没有列出的引用照常下载。
 - `agents`：Agent 名称 → 本地目录，给 `ctx.agent(名称)` 用（见「Agent 能力」的「本地调试、测试与联调」）。从 SDK 0.2.0 起可用。

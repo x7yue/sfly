@@ -43,7 +43,7 @@ const NEEDS_CHECK = {
 };
 
 /** 一个被写出来的字符是什么（说明里写的，不是拒绝表：表是 `@sfly/schema` 的）。 */
-export function hiddenName(codePoint: number, misplaced = false): string {
+function hiddenName(codePoint: number, misplaced = false): string {
 	const label = codePointLabel(codePoint);
 	if (misplaced) {
 		const what =

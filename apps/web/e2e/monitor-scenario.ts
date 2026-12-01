@@ -20,7 +20,7 @@ import { createScenario, publishPackage, scenarioUsing, triggerRun } from "./sup
  * token 是 secret 参数，fetch 的输入引用了它。
  */
 /** token 参数的默认值引用的项目密钥；建场景之前先用 {@link setMonitorSecret} 设好。 */
-export const MONITOR_TOKEN_SECRET = "monitor-token";
+const MONITOR_TOKEN_SECRET = "monitor-token";
 
 /** 设好 MONITOR_SCENARIO 引用的项目密钥（值是明显的假值）。 */
 export const setMonitorSecret = (cp: TestControlPlane) =>
@@ -80,7 +80,7 @@ export const MONITOR_SCENARIO = {
  * errors 没被图表引用，控制面补一张默认的数值卡；ping 与桩节点包的 metrics 节点相同（level 瞬时值、
  * total 累计值，都是默认图表）。
  */
-export const METRIC_NODES = {
+const METRIC_NODES = {
 	http_check: {
 		// 场景里 fetch 还传了入口的 secret 参数 token：节点类型要声明它，不然保存时有「没有声明的输入」的警告、触发前被拦下（#444）。
 		inputs: {

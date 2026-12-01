@@ -26,7 +26,7 @@ const ENTERING: Partial<Record<EdgeDecoration, StatusKind>> = {
  * 线宽不随视图缩放：缩小到 0.3 时屏幕上仍是 1.5px（运行状态下 2px）。
  * 可编辑时，悬停链上的连线在中点出现「＋」（EdgeInsert.tsx）；连线时（拖线、改接）不出现。
  */
-export function FlowEdge({ id, source, target, selected, data }: EdgeProps<SfEdge>) {
+function FlowEdge({ id, source, target, selected, data }: EdgeProps<SfEdge>) {
 	const { selection, decorateEdge, enteringEdges, insertOnEdge, openEdgeMenu } = useFlowCanvas();
 	const hover = useEdgeHover();
 	const connecting = useStore((s) => s.connection.inProgress);

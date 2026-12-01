@@ -39,6 +39,18 @@ const INHERITED = [
 	{ name: "valueOf", type: "string" },
 ];
 
+/** 400 `invalid_document`：错误码、原因写明了，details 的位置。 */
+async function rejectedAt(res: Response): Promise<Array<Array<string | number>>> {
+	const text = await res.text();
+	expect(res.status, text).toBe(400);
+	const body = JSON.parse(text) as {
+		error: { code: string; details: Array<{ path: Array<string | number> }> };
+	};
+	expect(body.error.code).toBe("invalid_document");
+	expect(text).toContain("参数名 __proto__ 不能用");
+	return body.error.details.map((issue) => issue.path);
+}
+
 describe("和对象原型同名的参数名", () => {
 	let cp: TestControlPlane;
 	let api: ApiClient;
@@ -88,30 +100,69 @@ describe("和对象原型同名的参数名", () => {
 		expect((await agent?.nextAssign())?.inputs).toEqual({ token: SECRET, text: "t-1" });
 	});
 
-	it("新保存的版本不许参数叫 __proto__：400 invalid_document，写明原因和位置，不产生版本；子流程入口也一样", async () => {
+	it("新保存的版本不许参数叫 __proto__：400 invalid_document，写明原因和位置（从请求体算起），不产生版本；子流程入口也一样", async () => {
 		const id = await api.createOrchestration("原型");
-		const doc = scenario([{ name: "__proto__", type: "string" }], ["__proto__", "__proto__"]);
-		for (const document of [
-			doc,
-			{
-				...doc,
-				nodes: [
-					...doc.nodes,
-					{
-						id: "sub",
-						kind: "subflow_entry",
-						name: "S",
-						params: [{ name: "__proto__", type: "string" }],
-					},
-				],
-			},
-		]) {
-			const res = await api.post(`/orchestrations/${id}/versions`, { base_version: 0, document });
-			const text = await res.text();
-			expect(res.status, text).toBe(400);
-			expect((JSON.parse(text) as { error: { code: string } }).error.code).toBe("invalid_document");
-			expect(text).toContain("参数名 __proto__ 不能用");
-		}
+		const onEntry = scenario([{ name: "__proto__", type: "string" }], ["__proto__", "__proto__"]);
+		// 只有子流程入口用这个名字，主入口的参数都合法（#921：主入口也带着的话，去掉子流程入口的检查它照样被拒）。
+		const valid = scenario(INHERITED, ["constructor", "toString"]);
+		const onSubflow = {
+			...valid,
+			nodes: [
+				...valid.nodes,
+				{
+					id: "sub",
+					kind: "subflow_entry",
+					name: "S",
+					params: [{ name: "__proto__", type: "string" }],
+				},
+			],
+		};
+		const save = (document: object) =>
+			api.post(`/orchestrations/${id}/versions`, { base_version: 0, document });
+		expect(await rejectedAt(await save(onEntry))).toEqual([
+			["body", "document", "nodes", 0, "params", 0, "name"],
+		]);
+		expect(await rejectedAt(await save(onSubflow))).toEqual([
+			["body", "document", "nodes", 2, "params", 0, "name"],
+		]);
+		expect(await api.headVersion(id)).toBe(0);
+	});
+
+	it("既有参数名 __proto__ 又有新带进来的警告：strict 保存和单独检查都先报 invalid_document（#921）", async () => {
+		const id = await api.createOrchestration("原型");
+		// 没有默认 Agent：节点 a 没有选择 Agent，是新带进来的警告；strict 时没有 __proto__ 就是 strict_warnings。
+		const { default_agent: _, ...noAgent } = scenario(INHERITED, ["constructor", "toString"]);
+		const warned = await api.post(`/orchestrations/${id}/versions`, {
+			base_version: 0,
+			document: noAgent,
+			strict: true,
+		});
+		expect(warned.status, await warned.clone().text()).toBe(400);
+		expect(((await warned.json()) as { error: { code: string } }).error.code).toBe(
+			"strict_warnings",
+		);
+
+		const both = {
+			...noAgent,
+			nodes: noAgent.nodes.map((n) =>
+				n.kind === "entry"
+					? { ...n, params: [...INHERITED, { name: "__proto__", type: "string" }] }
+					: n,
+			),
+		};
+		const at = [["body", "document", "nodes", 0, "params", 3, "name"]];
+		expect(
+			await rejectedAt(
+				await api.post(`/orchestrations/${id}/versions`, {
+					base_version: 0,
+					document: both,
+					strict: true,
+				}),
+			),
+		).toEqual(at);
+		expect(
+			await rejectedAt(await api.post(`/orchestrations/${id}/check`, { document: both })),
+		).toEqual(at);
 		expect(await api.headVersion(id)).toBe(0);
 	});
 
@@ -169,22 +220,27 @@ describe("和对象原型同名的参数名", () => {
 		const read = await api.get(`/orchestrations/${id}/versions/1`);
 		expect(read.status).toBe(200);
 		expect(await read.text()).toContain('"name":"__proto__"');
-		const refused = async (res: Response) => {
-			const text = await res.text();
-			expect(res.status, text).toBe(400);
-			expect((JSON.parse(text) as { error: { code: string } }).error.code).toBe("invalid_document");
-			expect(text).toContain("参数名 __proto__ 不能用");
-		};
-		await refused(await api.postEmpty(`/orchestrations/${id}/versions/1/restore`));
-		await refused(await api.post(`/orchestrations/${id}/copy`, { name: "副本" }));
-		await refused(
-			await api.post(`/orchestrations/${id}/edits`, {
-				base_version: 2,
-				operations: [{ op: "set", node: "a", field: "note", value: "看一眼" }],
-			}),
-		);
+		// 位置（#921）：文档是控制面得出的（恢复的旧版本、复制的最新版本、局部编辑之后的）从 `document` 起算，
+		// 在请求体里的（检查）从 `body.document` 起算。
+		const derived = [["document", "nodes", 0, "params", 0, "name"]];
+		expect(
+			await rejectedAt(await api.postEmpty(`/orchestrations/${id}/versions/1/restore`)),
+		).toEqual(derived);
+		expect(
+			await rejectedAt(await api.post(`/orchestrations/${id}/copy`, { name: "副本" })),
+		).toEqual(derived);
+		expect(
+			await rejectedAt(
+				await api.post(`/orchestrations/${id}/edits`, {
+					base_version: 2,
+					operations: [{ op: "set", node: "a", field: "note", value: "看一眼" }],
+				}),
+			),
+		).toEqual(derived);
 		const head = await api.getJson<{ document: unknown }>(`/orchestrations/${id}/head`);
-		await refused(await api.post(`/orchestrations/${id}/check`, { document: head.document }));
+		expect(
+			await rejectedAt(await api.post(`/orchestrations/${id}/check`, { document: head.document })),
+		).toEqual([["body", "document", "nodes", 0, "params", 0, "name"]]);
 		expect(await api.headVersion(id)).toBe(2);
 		expect(await query("select id from orchestrations where name = '副本'")).toEqual([]);
 	});

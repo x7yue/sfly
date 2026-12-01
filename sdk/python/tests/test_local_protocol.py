@@ -53,6 +53,7 @@ EVENT_CASES: list[dict[str, Any]] = FILE["event_cases"]
 RESULT_CASES: list[dict[str, Any]] = FILE["result_cases"]
 KNOWN_EVENT_CASES: list[dict[str, Any]] = FILE["known_differences"]["event_cases"]
 KNOWN_RESULT_CASES: list[dict[str, Any]] = FILE["known_differences"]["result_cases"]
+CANCEL_CASES: list[dict[str, Any]] = FILE["cancel_cases"]
 SECTIONS = ("logs", "progress", "metrics", "notifications", "actions", "action_summary")
 DEFAULT_OUTPUT = '{"status":"success","outputs":{}}'
 SUCCESS: dict[str, Any] = {"status": "success", "outputs": {}}
@@ -302,6 +303,38 @@ def test_exit_code_and_output_json_are_judged_as_the_shared_cases_say(
     case: dict[str, Any], tmp_path: Path
 ) -> None:
     assert_result(case, case["expect"], tmp_path)
+
+
+@pytest.mark.parametrize("case", CANCEL_CASES, ids=ids(CANCEL_CASES))
+def test_cancelling_a_running_executor_is_recorded_as_the_shared_cases_say(
+    case: dict[str, Any], tmp_path: Path
+) -> None:
+    """取消正在执行的任务（`sfly.testing.run_node` 的取消、`sfly debug` 的 Ctrl-C 都走这里）：
+    执行器写好 ready 之后取消，不管它怎么结束，都按用例表记成同样的结果（Agent 一端同一张表）。"""
+    root = tmp_path / "executor"
+    (root / "bin").mkdir(parents=True)
+    (root / "case").mkdir()
+    (root / "bin" / "python").symlink_to(EXECUTOR)
+    (root / "case" / "behavior").write_text(case["behavior"], encoding="utf-8")
+    ready = root / "case" / "ready"
+    cancellation = local.Cancellation()
+
+    def cancel_once_ready(partial: local.Execution) -> None:
+        if ready.exists() and not cancellation.requested:
+            cancellation.cancel(force=case.get("force", False))
+
+    execution = local.execute(
+        "case:run",
+        {},
+        tmp_path / "work",
+        python=str(root / "bin" / "python"),
+        grace=case.get("grace_ms", FILE["constants"]["terminate_grace_ms"]) / 1000,
+        cancellation=cancellation,
+        on_tick=cancel_once_ready,
+    )
+    assert execution.error is not None
+    assert {"status": execution.status, "message": execution.error.message} == case["expect"]
+    assert execution.outputs is None
 
 
 @pytest.mark.parametrize("case", KNOWN_EVENT_CASES, ids=ids(KNOWN_EVENT_CASES))

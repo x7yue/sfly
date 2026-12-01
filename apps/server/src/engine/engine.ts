@@ -125,8 +125,6 @@ import {
 } from "./version-conflict.js";
 import type { WriteMasking } from "./write-masking.js";
 
-export { DEFAULT_LEASE_MS } from "./leases.js";
-
 /**
  * 节点进入 queued 后最多排队多久（docs/SEMANTICS.md §3.3 queue_timeout，默认 10 分钟）。
  * 场景里写的值不合格时（升级前保存的版本里可能有，#559）用默认值：调用方先用 {@link queueTimeoutProblem} 拦下，
@@ -1516,8 +1514,8 @@ export class Engine implements AgentSessionHandler {
 				if (free <= 0) break;
 				// 周期扫描还没来得及处理的排队超时任务不再派发。
 				if (task.queueExpiresAt && task.queueExpiresAt <= step.now) {
-					// 派发只发给已准备好的连接，所以这里一定不是在准备环境。
-					await queueTimedOut(this.#driver, step, task, "unavailable");
+					// 这里连接已准备好、有空闲槽位：原因写的是槽位刚空出来（queueTimedOut 按派发同一段闸门判断）。
+					await queueTimedOut(this.#driver, step, task, this.deps.hub);
 					continue;
 				}
 				const message = await this.#prepareAssign(step, conn, task);
@@ -1710,11 +1708,6 @@ export class Engine implements AgentSessionHandler {
 
 	/** 周期扫描：租约过期（agent_lost）与排队超时（env_error），返回失败的任务数（leases.ts）。 */
 	expireTasks(): Promise<number> {
-		return expireTasks(
-			this.#driver,
-			this.deps.db,
-			this.deps.clock.now(),
-			(agent) => this.deps.hub.preparingSince(agent) !== undefined,
-		);
+		return expireTasks(this.#driver, this.deps.db, this.deps.clock.now(), this.deps.hub);
 	}
 }

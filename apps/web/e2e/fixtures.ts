@@ -25,7 +25,7 @@ const DOCS_DIR = fileURLToPath(new URL("../../../docs/guide", import.meta.url));
  * 注意：`baseURL` 依赖 `controlPlane`，Playwright 给每个用例、每个 `beforeAll` / `afterAll` 钩子都建一遍控制面，不管用不用得到；
  * 钩子里赋的变量在那时还没有值。夹具建立超时之后，建到一半的测试库和控制面没人收拾（120 秒的时限让它很少见）。
  */
-export const CONTROL_PLANE_FIXTURE_TIMEOUT_MS = 120_000;
+const CONTROL_PLANE_FIXTURE_TIMEOUT_MS = 120_000;
 
 /**
  * 手动时钟的起点；浏览器里的时间也固定在这一刻。页面上的"现在"按控制面时间算（接口响应和 SSE 心跳带回来，

@@ -20,8 +20,8 @@
 取消、超时、被停止子流程节点停止时，Agent 先写入取消标记，再向进程树发 SIGTERM；
 执行器把 SIGTERM 变成节点里的 `Cancelled` 异常
 （`BaseException` 的子类，`except Exception` 不会吞掉它），`finally` 和 `with` 里的清理代码会执行，
-宽限期（默认 10 秒）过后整棵进程树被强制杀掉。一次取消，主线程里只抛一次 `Cancelled`：
-清理代码不会被再打断一次。在后台线程里可以轮询 `ctx.cancelled()`。
+宽限期（默认 10 秒）过后整棵进程树被强制杀掉。主线程正在处理一个 `Cancelled` 时送达的 SIGTERM
+不再抛第二次：清理代码不会被再打断一次。在后台线程里可以轮询 `ctx.cancelled()`。
 
 日志和进度都追加写入本地协议的事件文件 `SFLY_EVENTS`
 （JSONL，每行一个事件，Agent 持续读取新增内容）：
@@ -216,28 +216,36 @@ MAX_SERIES = 1000
 _NO_LABEL_KEYS: frozenset[str] = frozenset()
 
 
-class Cancelled(BaseException):
-    """任务被取消（或超时）时，执行器收到 SIGTERM 后在节点代码里抛出。"""
-
-
 class _Sigterm:
-    """主线程里 `DeferCancel` 的嵌套层数、推迟期间是否收到了 SIGTERM，
-    以及主线程里是否已经抛出过 `Cancelled`。"""
+    """主线程里 `DeferCancel` 的嵌套层数，以及推迟期间是否收到了 SIGTERM。"""
 
     main = _thread.get_ident()
     depth = 0
     pending = False
-    raised = False
+
+
+class Cancelled(BaseException):
+    """任务进入了收尾时间：被取消、超时、所在的子流程被停止子流程节点停止（公开接口）。
+
+    执行器收到 SIGTERM 时在节点的主线程里抛出它；SDK 自己发现任务该收尾了（取消标记出现之后新的
+    Agent 能力调用、产物下载，Agent 回复 `cancelled`）时也抛出它。它是 `BaseException` 的子类，
+    `except Exception` 不会吞掉它，`finally` 和 `with` 里的清理照常执行。
+
+    节点自己发现该收尾了（例如循环里看到 `ctx.cancelled()` 为真）时直接
+    `raise sfly.Cancelled("……")`。主线程正在处理一个 `Cancelled`（在 `except Cancelled` 或因它而
+    进入的 `finally` 里，不管是谁抛的）时送达的 SIGTERM 不再抛第二次，清理不会被打断；处理完了
+    （接住它接着跑了）之后再来的 SIGTERM 照常抛出（SDK 0.6.0 起，`_handling_cancelled`）。
+    """
 
 
 def _handling_cancelled() -> bool:
     """主线程此刻是不是正在处理一个 `Cancelled`（在 `except Cancelled` 或因它而进入的
     `finally` 里，包括里面又嵌着的 `except`）。
 
-    后台线程里的 `Cancelled` 经队列、`Future.result()` 交给主线程重新抛出时，不经过
-    `cancelled_error`（它只在主线程里记「已经抛出过」），`_Sigterm.raised` 还是 False：随后
-    送达的 SIGTERM 会在节点清理到一半时再抛一次（#678）。看当前正在处理的异常，不管这个
-    `Cancelled` 是谁抛的、怎么到的主线程。
+    SIGTERM 处理函数只看这个，不记「抛出过」：后台线程里的 `Cancelled` 经队列、`Future.result()`
+    交给主线程重新抛出时（#678），节点自己 `raise sfly.Cancelled` 时（#451），清理期间送达的 SIGTERM
+    都不再抛第二次；节点接住它、接着跑了之后，处理已经结束，再来的 SIGTERM 照常抛出（#995）。
+    看当前正在处理的异常，不管这个 `Cancelled` 是谁抛的、怎么到的主线程。
 
     清理里常常逐个停东西、每个外面包一层 `except Exception: 记一句`：执行到里面那个块时，最里面
     正在处理的是停东西时出的错。它是在处理 `Cancelled` 的过程中抛出的，所以顺着 `__context__`
@@ -256,29 +264,31 @@ def _handling_cancelled() -> bool:
 
 
 def cancelled_error(message: str) -> Cancelled:
-    """SDK 自己发现任务该收尾了（取消标记出现：取消、超时、被停止子流程节点停止；Agent 回复
-    `cancelled`）时要抛出的 `Cancelled`。
+    """已弃用（SDK 0.6.0 起）：改用 `raise sfly.Cancelled(消息)`，效果相同。
 
-    取消时这些和 SIGTERM 几乎同时到，谁先到不一定。主线程里先由 SDK 抛出时记下来，随后送达的
-    SIGTERM 不再抛第二次：节点的 `except Cancelled` / `finally` 已经在执行，再抛一次会把清理打断。
+    以前节点自己发现该收尾了时要用它构造 `Cancelled`，随后送达的 SIGTERM 才不会在清理时再抛一次；
+    现在处理任何一个 `Cancelled` 期间都是这样（见 `Cancelled`），这个函数留着给已有的节点用，
+    调用时发出 `DeprecationWarning`。
     """
-    if _thread.get_ident() == _Sigterm.main:
-        _Sigterm.raised = True
+    import warnings
+
+    warnings.warn(
+        "sfly.context.cancelled_error 已弃用："
+        "改用 raise sfly.Cancelled(消息)，效果相同（SDK 0.6.0 起）",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     return Cancelled(message)
 
 
 def on_sigterm(signum: int, frame: object) -> None:
     """执行器装的 SIGTERM 处理函数（只在主线程里执行）：在节点代码里抛出 `Cancelled`；
-    正在 `DeferCancel` 里时推迟到离开它。主线程里已经抛出过 `Cancelled` 时什么都不做
-    （见 `cancelled_error`）：一次取消，节点只收到一次 `Cancelled`。"""
-    if _Sigterm.raised:
-        return
+    正在 `DeferCancel` 里时推迟到离开它。主线程正在处理一个 `Cancelled` 时什么都不做
+    （见 `Cancelled`）：清理期间不被同一次收尾再打断一次。"""
     if _Sigterm.depth:
         _Sigterm.pending = True
         return
-    _Sigterm.raised = True
     if _handling_cancelled():
-        # 主线程已经在处理一个 Cancelled（后台线程的交给它重新抛出的）：清理在执行，不再抛第二次。
         return
     raise Cancelled("任务被终止（SIGTERM）")
 
@@ -312,10 +322,8 @@ class DeferCancel:
         _Sigterm.depth -= 1
         if _Sigterm.depth == 0 and _Sigterm.pending:
             _Sigterm.pending = False
-            if not _Sigterm.raised:
-                _Sigterm.raised = True
-                if not _handling_cancelled():
-                    raise Cancelled("任务被终止（SIGTERM）")
+            if not _handling_cancelled():
+                raise Cancelled("任务被终止（SIGTERM）")
 
 
 class ArtifactLimitExceeded(Exception):

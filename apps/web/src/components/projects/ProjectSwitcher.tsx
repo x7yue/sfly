@@ -35,7 +35,7 @@ const SECTIONS = [
 type Section = (typeof SECTIONS)[number];
 
 /** 地址 `/p/<项目>/<页面>/…` 里的页面；不在项目下、或是控制台首页时为 undefined。 */
-export function sectionOf(pathname: string): Section | undefined {
+function sectionOf(pathname: string): Section | undefined {
 	const section = pathname.split("/")[3];
 	return SECTIONS.find((s) => s === section);
 }

@@ -136,10 +136,10 @@ export function liveSpan(elapsed: number): number {
 }
 
 /** 已结束的运行在轨道末端留的空白（占实际时长的比例）：最后一段不贴着轨道边缘。 */
-export const END_PADDING = 0.08;
+const END_PADDING = 0.08;
 
 /** 已结束的运行时间轴最短显示的时长：只防止零时长的运行把轴缩成一点。 */
-export const MIN_ENDED_SPAN = 100;
+const MIN_ENDED_SPAN = 100;
 
 /**
  * 运行占的时间轴：运行中从开始起 {@link liveSpan}（右端有余量，不随「现在」每秒移动）；
@@ -165,7 +165,7 @@ export function visibleRange(extent: TimeRange, zoom: TimeRange | null): TimeRan
 }
 
 /** 拖选缩放的最短范围。 */
-export const MIN_ZOOM = 1000;
+const MIN_ZOOM = 1000;
 
 /** 拖选的两端（轨道宽度的比例 0–1，顺序不限，超出部分截掉）换算成缩放范围，至少 {@link MIN_ZOOM}。 */
 export function zoomFromFractions(range: TimeRange, a: number, b: number): TimeRange {
@@ -190,7 +190,7 @@ export function zoomStep(range: TimeRange, factor: number, extent: TimeRange): T
 }
 
 /** 缩放到一个节点时，在它所有区段的两端各留的余量（占区段总跨度的比例）。 */
-export const NODE_ZOOM_MARGIN = 0.05;
+const NODE_ZOOM_MARGIN = 0.05;
 
 /** 缩放到一个节点：范围取它所有区段的起止（执行中的延伸到现在）并各留 {@link NODE_ZOOM_MARGIN}；没有区段为 null，覆盖整个运行也为 null。 */
 export function zoomToSegments(segments: readonly Segment[], extent: TimeRange): TimeRange | null {
@@ -211,7 +211,7 @@ const STEPS = [
 ].map((n) => n * SECOND);
 
 /** 超过这个时长的范围用当地时钟时间标刻度，否则用相对运行开始的偏移。 */
-export const CLOCK_LABELS_AFTER = 5 * MINUTE;
+const CLOCK_LABELS_AFTER = 5 * MINUTE;
 
 export interface Tick {
 	at: number;
@@ -298,7 +298,7 @@ export const NODE_ROW_HEIGHT = 26;
 export const ROWS_BOTTOM_PADDING = 8;
 
 /** 有动作的节点下面多出的轨道（「动作」「子动作」）行数，每行和节点行一样高。 */
-export const ACTION_TRACK_ROWS = 2;
+const ACTION_TRACK_ROWS = 2;
 
 /**
  * 时间线主体的内容高度；主体的最大高度据此定：行不多时全部露出，不让正在执行的节点藏到折叠线下面。
@@ -321,8 +321,8 @@ export function timelineContentHeight<C extends { nodes: readonly unknown[] }>(
 }
 
 /** 时间线默认用汇总模式的阈值：链实例多于这么多条，或展开后的行（链 + 节点）多于这么多行。 */
-export const SUMMARY_CHAINS = 6;
-export const SUMMARY_ROWS = 24;
+const SUMMARY_CHAINS = 6;
+const SUMMARY_ROWS = 24;
 
 /**
  * 打开页面时时间线的显示模式：链实例或节点很多时默认「汇总」（每条链一行），把高度留给图表；

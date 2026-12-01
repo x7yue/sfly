@@ -97,7 +97,7 @@ export async function actionsScenario(
 }
 
 /** 只计数以后失败的一个「下单」：补发的开始（`late`），紧接着结束。 */
-export function lateFailure(
+function lateFailure(
 	agent: FakeAgent,
 	id: number,
 	at: number,
@@ -219,7 +219,7 @@ type Summary = Partial<Omit<ActionSummaryEvent, "type">>;
 export const LONG_REASON = `ConnectionError: ${"abcdefghij".repeat(500)}`.slice(0, 4096);
 
 /** 折行的原因：一整段没有空格，检查器一行放不下。 */
-export const WRAPPING_REASON = `ConnectionError: ${"0123456789".repeat(12)}`;
+const WRAPPING_REASON = `ConnectionError: ${"0123456789".repeat(12)}`;
 
 /** 一个失败的下单。 */
 export interface Reject {

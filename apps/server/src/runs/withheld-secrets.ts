@@ -48,7 +48,7 @@ export function planFor(plan: RunPlan, withheld: boolean): RunPlan {
  * 不解析 secret 参数的计划：每条链入口的 secret 参数去掉默认值，异步任务节点传给子流程 secret 参数的值只在整个值就是一个引用时保留
  * （{@link isWholeReference}）。返回新的对象，按版本缓存的原计划不变；主链在 `chains` 里也是同一个对象。
  */
-export function withheldPlan(plan: RunPlan): RunPlan {
+function withheldPlan(plan: RunPlan): RunPlan {
 	const converted = new Map<ChainPlan, ChainPlan>();
 	const convert = (chain: ChainPlan): ChainPlan => {
 		const known = converted.get(chain);
@@ -81,11 +81,11 @@ export function withheldPlan(plan: RunPlan): RunPlan {
  * 其余一律当作常量（没有提供）：常量、引用和文字拼在一起的字符串、含引用的对象和数组都是。不逐层去找值里哪部分是引用：
  * 那样节点收到的是被悄悄改了形状的值，比收到 null 更难查（#497 里写了这个决定）。
  */
-export const isWholeReference = (value: unknown): boolean =>
+const isWholeReference = (value: unknown): boolean =>
 	typeof value === "string" && wholeReference(value) !== undefined;
 
 /** 声明里去掉 secret 参数的默认值（和默认值引用的项目密钥，#503）。 */
-export function withoutSecretDefaults(declarations: ParamDeclaration[]): ParamDeclaration[] {
+function withoutSecretDefaults(declarations: ParamDeclaration[]): ParamDeclaration[] {
 	return declarations.map((d) => {
 		if (!d.secret || (d.default === undefined && d.secret_ref === undefined)) return d;
 		const { default: _, secret_ref: __, ...rest } = d;
@@ -217,12 +217,20 @@ export function withheldMainProblems(
 	declarations: readonly ParamDeclaration[],
 	provided: Record<string, unknown>,
 ): string[] {
-	return declarations
-		.filter((d) => d.secret && d.required && (provided[d.name] ?? null) === null)
-		.map(
-			(d) =>
-				`参数 ${d.name} 是 secret 参数，${WITHHELD_REASON}（场景里的默认值、运行预设里的值都不用）：${HOW_TO_ALLOW}`,
-		);
+	return (
+		declarations
+			// 只认自有的键（#917）：没给的 `toString` 这类参数名会读到原型上的函数，当成给了值。
+			.filter(
+				(d) =>
+					d.secret &&
+					d.required &&
+					((Object.hasOwn(provided, d.name) ? provided[d.name] : null) ?? null) === null,
+			)
+			.map(
+				(d) =>
+					`参数 ${d.name} 是 secret 参数，${WITHHELD_REASON}（场景里的默认值、运行预设里的值都不用）：${HOW_TO_ALLOW}`,
+			)
+	);
 }
 
 /** 子流程入口的必填 secret 参数只由默认值或常量提供：不解析之后一定缺，触发请求里给什么都补不上。`plan` 是原计划。 */
@@ -280,7 +288,8 @@ function fixedSource(
 	node: Extract<StoredNode, { kind: "async" }>,
 	d: ParamDeclaration,
 ): string | undefined {
-	const mapped = node.params[d.name];
+	// 只认自有的键（#917）：没映射的 `constructor` 这类参数名会读到原型上的函数，当成传了常量。
+	const mapped = Object.hasOwn(node.params, d.name) ? node.params[d.name] : undefined;
 	if (mapped === undefined) {
 		if (d.secret_ref !== undefined) return `它自己的默认值（引用项目密钥 ${d.secret_ref}）`;
 		return d.default == null ? undefined : "它自己的默认值";
@@ -300,7 +309,12 @@ export function withheldNote(
 	declarations: readonly ParamDeclaration[],
 ): string {
 	const names = declarations
-		.filter((d) => d.secret && (chainParams[d.name] ?? null) === null)
+		// 只认自有的键（#917）：参数名是 `toString` 这类名字、链的参数里没有它时，不读原型上的函数。
+		.filter(
+			(d) =>
+				d.secret &&
+				((Object.hasOwn(chainParams, d.name) ? chainParams[d.name] : null) ?? null) === null,
+		)
 		.map((d) => d.name)
 		.filter((name) =>
 			Object.entries(nodeInputs).some(

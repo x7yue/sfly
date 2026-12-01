@@ -8,7 +8,7 @@ import type { ErrorKind, TaskStatus } from "../db/schema.js";
  */
 
 /** 节点配置的重试次数（只有包节点能配置）。 */
-export const retriesOf = (node: StoredNode): number =>
+const retriesOf = (node: StoredNode): number =>
 	node.kind === "package" ? (node.retries ?? NODE_DEFAULTS.retries) : 0;
 
 /** 第 attempt 次尝试以 kind 失败后，是否再派发一次（attempt + 1）。 */
@@ -21,7 +21,7 @@ export const isAlways = (node: StoredNode): boolean => "always" in node && node.
 /**
  * 最终失败的节点：每个节点最近一次尝试的状态是 failed 的那一行（按链实例和节点分组，行里没有链实例时算同一条链）。
  */
-export function finalFailures<
+function finalFailures<
 	T extends { chainInstanceId?: string; nodeId: string; attempt: number; status: TaskStatus },
 >(rows: readonly T[]): T[] {
 	const latest = new Map<string, T>();

@@ -52,7 +52,7 @@ const ping = (id: string, display_name: string, extra: Record<string, unknown> =
 });
 
 /** 主链 entry → 准备环境 → 部署 → 断言 → 生成报告 → 发布结果 → 清理（always）。 */
-export const FAILURE_SCENARIO = {
+const FAILURE_SCENARIO = {
 	default_agent: "agent-a",
 	nodes: [
 		{

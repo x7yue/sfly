@@ -518,9 +518,9 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 			expect((await api.node(runId, "a")).error?.kind).toBe("env_error");
 		});
 
-		it("Agent 在线但没有空闲槽位时同样排队，超时后 env_error；重试的尝试从重新排队时计时", async () => {
+		it("Agent 在线但没有空闲槽位时同样排队，超时后 env_error，报错写明槽位数和占着槽位的是哪次运行的哪个节点（#475）；重试的尝试从重新排队时计时", async () => {
 			const agent = await connect("agent-a", { slots: 1 });
-			const busyId = await api.orchestrationWith(chain([{ id: "busy" }]));
+			const busyId = await api.orchestrationWith(chain([{ id: "busy" }]), "压测");
 			const waitId = await api.orchestrationWith(chain([{ id: "w", queue_timeout: 20 }]));
 			const busyRun = await api.triggerOk(busyId);
 			const busy = await agent.nextAssign();
@@ -529,7 +529,10 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 
 			clock.advance(20 * SECOND);
 			await eventually(async () => expect((await api.run(waitRun)).status).toBe("failed"));
-			expect((await api.node(waitRun, "w")).error?.kind).toBe("env_error");
+			expect((await api.node(waitRun, "w")).error).toMatchObject({
+				kind: "env_error",
+				message: `排队超过 20 秒仍未派发：Agent agent-a 的 1 个槽位都被占着：压测（运行 ${busyRun.slice(0, 8)}）的节点 busy`,
+			});
 			expect(await statusesOf(busyRun)).toMatchObject({ busy: "running" });
 			await agent.expectNoAssign();
 			await agent.succeed(busy);
