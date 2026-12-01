@@ -24,6 +24,13 @@ import { sendError } from "./errors.js";
 const notFound = (reply: FastifyReply) =>
 	sendError(reply, 404, "not_found", "orchestration not found");
 
+/** 文档在哪里：`invalid_document` 的位置接在它后面（{@link registerOrchestrationRoutes} 里的 `rejectDocument`）。 */
+type DocumentAt = readonly string[];
+/** 文档在请求体里（保存、检查）。 */
+const IN_BODY: DocumentAt = ["body", "document"];
+/** 文档是控制面得出的（局部编辑之后的、恢复的旧版本、复制的最新版本）。 */
+const DERIVED: DocumentAt = ["document"];
+
 /**
  * 场景与场景版本：新建、改名称、说明、运行通知设置和关注项、归档与恢复、复制、场景列表（契约见 @sfly/schema 的
  * orchestrationsApi）；保存（追加）版本、查询版本。版本不可修改，场景不物理删除。
@@ -34,13 +41,15 @@ export function registerOrchestrationRoutes(
 	{ db, orchestrations }: { db: Db; orchestrations: OrchestrationStore },
 ): void {
 	/**
-	 * 保存和检查共有的拒绝：编辑起点过期（409）、secret 参数的写法不对（400，写了默认值等）。检查和保存走同一段，
-	 * 同一份请求体得到同样的错误。带 `strict` 保存时新带进来了警告：400 `strict_warnings`，details 是检查的结果。
+	 * 保存和检查共有的拒绝：编辑起点过期（409）、secret 参数的写法不对（400，写了默认值等）、文档不能成为新版本（400
+	 * `invalid_document`）。检查和保存走同一段，同一份请求体得到同样的错误。带 `strict` 保存时新带进来了警告：400 `strict_warnings`，
+	 * details 是检查的结果。`documentAt` 见 {@link rejectDocument}。
 	 */
 	const rejectVersion = (
 		reply: FastifyReply,
 		result: Exclude<SaveVersionResult | CheckVersionResult, { kind: "checked" | "saved" }>,
 		baseVersion: number | undefined,
+		documentAt: DocumentAt,
 	): FastifyReply => {
 		if (result.kind === "not_found") return notFound(reply);
 		if (result.kind === "strict_rejected") {
@@ -64,7 +73,7 @@ export function registerOrchestrationRoutes(
 				{ base_version: baseVersion, head: result.head },
 			);
 		}
-		if (result.kind === "invalid_document") return rejectReserved(reply, result.issues);
+		if (result.kind === "invalid_document") return rejectDocument(reply, result.issues, documentAt);
 		return sendError(
 			reply,
 			400,
@@ -74,14 +83,23 @@ export function registerOrchestrationRoutes(
 		);
 	};
 
-	/** 文档不能成为新版本（入口参数叫 `__proto__`，`insertVersion`）：400 `invalid_document`，details 和请求校验失败时同一种格式。 */
-	const rejectReserved = (reply: FastifyReply, issues: ReservedParamName["issues"]) =>
+	/**
+	 * 文档不能成为新版本（新写的名字过不了名字的那张表、入口参数叫 `__proto__`）：400 `invalid_document`，details 和请求校验失败时同一种格式。
+	 * 检查给出的位置从文档算起（`nodes.0.params.0.name`），这里接上文档在哪里（#921），和同一个接口里别的 `invalid_document` 一样：
+	 * 文档在请求体里（保存、检查）从 `body.document` 起算，和请求校验一样；文档是控制面得出的（局部编辑、恢复、复制）从 `document` 起算，
+	 * 和局部编辑之后的文档不合法时一样。
+	 */
+	const rejectDocument = (
+		reply: FastifyReply,
+		issues: ReservedParamName["issues"],
+		documentAt: DocumentAt,
+	) =>
 		sendError(
 			reply,
 			400,
 			"invalid_document",
 			issues.map((issue) => issue.message).join("；"),
-			issues.map((issue) => ({ code: "custom", ...issue })),
+			issues.map((issue) => ({ code: "custom", ...issue, path: [...documentAt, ...issue.path] })),
 		);
 
 	contractRoute(app, orchestrationsApi.create, async ({ params, body }, reply, raw) => {
@@ -114,7 +132,7 @@ export function registerOrchestrationRoutes(
 		if (copied instanceof SecretsGone) {
 			return sendError(reply, 409, "secret_not_found", copied.message, { secrets: copied.names });
 		}
-		if (copied instanceof ReservedParamName) return rejectReserved(reply, copied.issues);
+		if (copied instanceof ReservedParamName) return rejectDocument(reply, copied.issues, DERIVED);
 		// 第 1 版是源场景最新版本的原样复制，不过保存时的检查：问题（升级前存下的超限的超时、排队超时……）在警告里带出来。
 		const first =
 			copied.head_version > 0 ? await orchestrations.getVersion(copied.id, 1) : undefined;
@@ -186,7 +204,7 @@ export function registerOrchestrationRoutes(
 					strict: body.strict === true,
 				})
 			: ({ kind: "not_found" } as const);
-		if (result.kind !== "saved") return rejectVersion(reply, result, body.base_version);
+		if (result.kind !== "saved") return rejectVersion(reply, result, body.base_version, IN_BODY);
 		const saved = result.version;
 		// 结构、包版本锁定和引用的问题，以及会让运行预设失效的改动，只产生警告，不阻止保存
 		// （docs/SEMANTICS.md §1.2、§2.4、§6）。先设状态码再返回响应：响应在类型上受契约约束。
@@ -214,7 +232,7 @@ export function registerOrchestrationRoutes(
 					sessionOf(raw),
 				)
 			: ({ kind: "not_found" } as const);
-		if (result.kind !== "checked") return rejectVersion(reply, result, body.base_version);
+		if (result.kind !== "checked") return rejectVersion(reply, result, body.base_version, IN_BODY);
 		return result.check;
 	});
 
@@ -236,7 +254,7 @@ export function registerOrchestrationRoutes(
 			case "invalid_document":
 				return sendError(reply, 400, "invalid_document", prepared.message, prepared.issues);
 			default:
-				return rejectVersion(reply, prepared, baseVersion);
+				return rejectVersion(reply, prepared, baseVersion, DERIVED);
 		}
 	};
 	const editsOf = (
@@ -261,7 +279,7 @@ export function registerOrchestrationRoutes(
 				prepared.base,
 				actor.sessionId,
 			);
-			if (checked.kind !== "checked") return rejectVersion(reply, checked, prepared.base);
+			if (checked.kind !== "checked") return rejectVersion(reply, checked, prepared.base, DERIVED);
 			if (isEmptyDiff(checked.check.diff)) {
 				const current = await orchestrations.getVersion(params.id, prepared.base);
 				if (current) return { ...current, ...checked.check, unchanged: true as const };
@@ -273,7 +291,7 @@ export function registerOrchestrationRoutes(
 			actor,
 			prepared.base,
 		);
-		if (result.kind !== "saved") return rejectVersion(reply, result, prepared.base);
+		if (result.kind !== "saved") return rejectVersion(reply, result, prepared.base, DERIVED);
 		const saved = result.version;
 		reply.code(201);
 		const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
@@ -300,7 +318,7 @@ export function registerOrchestrationRoutes(
 			prepared.base,
 			session,
 		);
-		if (result.kind !== "checked") return rejectVersion(reply, result, prepared.base);
+		if (result.kind !== "checked") return rejectVersion(reply, result, prepared.base, DERIVED);
 		return result.check;
 	});
 
@@ -321,7 +339,8 @@ export function registerOrchestrationRoutes(
 				? await orchestrations.restoreVersion(params.id, number, actor)
 				: undefined;
 		if (!restored) return versionNotFound(reply);
-		if (restored instanceof ReservedParamName) return rejectReserved(reply, restored.issues);
+		if (restored instanceof ReservedParamName)
+			return rejectDocument(reply, restored.issues, DERIVED);
 		const { version, previous } = restored;
 		const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
 		const warnings = await versionWarnings(
