@@ -518,7 +518,6 @@ const REGIONS: Region[] = [
  */
 const BARE_ALLOWED = new Map<string, string>([
 	["run-drawer/RunSummary.tsx: label.id", "链实例的短 ID，平台生成"],
-	["monitor/Timeline.tsx: label.id", "链实例的短 ID，平台生成"],
 	["versions/ConflictDialog.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
 	["versions/DraftBanner.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
 	["docs/DocsPage.tsx: p.title", "随控制面发布的用户文档的标题"],

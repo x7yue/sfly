@@ -1036,8 +1036,6 @@ const runIds = async (page: Page): Promise<Locator[]> =>
 			[
 				// 弹窗打开时页面其余部分对辅助技术隐藏，这里用 CSS 选择器而不是 role。
 				page.locator('button[aria-label^="切换运行"]'),
-				page.locator('ul[aria-label="各链状态"]'),
-				page.locator('[data-chain-row] button:has-text("子流程")'),
 				page.getByRole("dialog").getByRole("heading"),
 				page.getByRole("dialog").locator("label .font-mono"),
 			].map(shown),
@@ -1100,7 +1098,7 @@ test("运行监控：概览（关注项的读数和图表，没有异常）", as
 	await expect(page.locator('[data-focus-chart] svg[role="img"]')).toHaveCount(3);
 	await page.mouse.move(20, 880);
 	await expect(page).toHaveScreenshot("monitor-overview.png", {
-		mask: [...(await runIds(page)), page.locator("[data-chain-id]")],
+		mask: await runIds(page),
 	});
 });
 
@@ -1117,7 +1115,7 @@ test("运行监控：概览（有异常：「需要注意」、WARN 的读数、
 	await expect(page.locator("[data-stale-gap]")).toHaveCount(1);
 	await page.mouse.move(20, 880);
 	await expect(page).toHaveScreenshot("monitor-overview-attention.png", {
-		mask: [...(await runIds(page)), page.locator("[data-chain-id]")],
+		mask: await runIds(page),
 	});
 });
 
