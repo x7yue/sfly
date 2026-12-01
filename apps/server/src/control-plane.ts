@@ -90,6 +90,8 @@ import { printError, printInfo, printWarning } from "./util/output.js";
 import { periodic } from "./util/periodic.js";
 import { safeError } from "./util/safe-error.js";
 
+export type { ControlPlaneOptions } from "./control-plane-options.js";
+
 export interface ControlPlane {
 	readonly httpUrl: string;
 	readonly grpcUrl: string;

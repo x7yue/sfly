@@ -5,8 +5,11 @@ import pg from "pg";
 import { Agent } from "undici";
 import packageJson from "../../package.json" with { type: "json" };
 import type { Clock } from "../../src/clock.js";
-import { type ControlPlane, startControlPlane } from "../../src/control-plane.js";
-import type { ControlPlaneOptions } from "../../src/control-plane-options.js";
+import {
+	type ControlPlane,
+	type ControlPlaneOptions,
+	startControlPlane,
+} from "../../src/control-plane.js";
 import { defaultMigrationsDir } from "../../src/db/database.js";
 import { DEFAULT_PROJECT } from "../../src/projects/project-id.js";
 import { TestUsers } from "./credentials.js";
