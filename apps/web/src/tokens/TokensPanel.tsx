@@ -126,8 +126,13 @@ function DateTime({ value }: { value: string }) {
 
 const STATE_KIND = { active: "ok", expired: "warn", revoked: "stopped" } as const;
 
-/** 「全部范围」的说明：使用时还会和当时的角色取交集（同签发弹窗里的说法）。 */
-const ALL_SCOPES_NOTE = "使用时和你当时的角色取交集";
+/**
+ * 「全部范围」的说明：个人令牌使用时还会和当时的角色取交集（同签发弹窗里的说法）；项目令牌能签的全部是除「管理」之外的五个。
+ */
+const ALL_SCOPES_NOTE = {
+	personal: "使用时和你当时的角色取交集",
+	project: "项目令牌不能带「管理」",
+} as const;
 
 /**
  * 有效的令牌一张表；已吊销、已过期的收起，表格下面一行「已吊销或过期的 N 个」点开再列（只读，状态照旧写明）。
@@ -244,12 +249,12 @@ function TokenRow({
 				{/* 范围最宽 7.5rem：写得长（五个范围，六个都有时写「全部范围」）时折成两行，不靠挤名称来放（1280 宽下名称列
 				    原来只剩七八十像素）；换行只在顿号处：每个范围连着它后面的顿号是一个不拆开的单位（不在词中间断开）。7.5rem 是
 				    六个范围排成「读、运行、编辑、」「会话构建、发布、管理」两行里较长那一行的宽度（等宽 12px 的 10 个字），再窄就变三行。 */}
-				{hasAllScopes(token.scopes) ? (
+				{hasAllScopes(owner.kind, token.scopes) ? (
 					// 六个范围写全要折成两行、看不出是「全部」（#1077）。展开的范围给悬停和读屏。
-					<span title={`${scopesText(token.scopes)}；${ALL_SCOPES_NOTE}`}>
+					<span title={`${scopesText(token.scopes)}；${ALL_SCOPES_NOTE[owner.kind]}`}>
 						全部范围
 						<span className="sr-only">
-							（{scopesText(token.scopes)}；{ALL_SCOPES_NOTE}）
+							（{scopesText(token.scopes)}；{ALL_SCOPES_NOTE[owner.kind]}）
 						</span>
 					</span>
 				) : (

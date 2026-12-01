@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { hasAllScopes, splitByState, type TokenState, tokenState } from "./state";
+import { hasAllScopes, issuableScopes, splitByState, type TokenState, tokenState } from "./state";
 
 const NOW = Date.parse("2026-11-21T12:00:00Z");
 const token = (revoked_at: string | null, expires_at: string | null) => ({
@@ -49,9 +49,15 @@ describe("列表分成有效的和已吊销或过期的（#1077）", () => {
 });
 
 describe("全部范围（#1077）", () => {
-	it("六个范围都在（不论先后）才算全部", () => {
-		expect(hasAllScopes(["manage", "read", "run", "edit", "session_build", "publish"])).toBe(true);
-		expect(hasAllScopes(["read", "run", "edit", "session_build", "publish"])).toBe(false);
-		expect(hasAllScopes([])).toBe(false);
+	const five = ["read", "run", "edit", "session_build", "publish"];
+	it("个人令牌：六个范围都在（不论先后）才算全部", () => {
+		expect(hasAllScopes("personal", ["manage", ...five])).toBe(true);
+		expect(hasAllScopes("personal", five)).toBe(false);
+		expect(hasAllScopes("personal", [])).toBe(false);
+	});
+	it("项目令牌：能签的是除「管理」之外的五个，五个都在就是全部", () => {
+		expect(issuableScopes("project")).not.toContain("manage");
+		expect(hasAllScopes("project", [...five].reverse())).toBe(true);
+		expect(hasAllScopes("project", five.slice(1))).toBe(false);
 	});
 });

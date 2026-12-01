@@ -523,3 +523,24 @@ test("列表默认只列有效的；已吊销、已过期的收在下面，页�
 	);
 	await expect(row(page, "read-only").getByRole("cell").nth(2)).toHaveText("读");
 });
+
+test("项目令牌带齐能签的五个范围（除「管理」）：范围一列写「全部范围」，和个人令牌同一个写法（#1077）", async ({
+	page,
+}) => {
+	await signIn(page);
+	const headers = { "sec-fetch-site": "same-origin" };
+	const issue = async (name: string, scopes: string[]) => {
+		const response = await page.request.post("/api/projects/default/tokens", {
+			headers,
+			data: { name, scopes },
+		});
+		expect(response.ok()).toBe(true);
+	};
+	await issue("all-five", ["read", "run", "edit", "session_build", "publish"]);
+	await issue("read-run", ["read", "run"]);
+	await page.goto("/p/default/tokens");
+	await expect(row(page, "all-five").getByRole("cell").nth(2)).toHaveText(
+		"全部范围（读、运行、编辑、会话构建、发布；项目令牌不能带「管理」）",
+	);
+	await expect(row(page, "read-run").getByRole("cell").nth(2)).toHaveText("读、运行");
+});
