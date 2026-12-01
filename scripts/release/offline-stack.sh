@@ -152,7 +152,7 @@ start_workbench() {
 		-e SFLY_WORKBENCH_PUBLIC_ADDRESS=sfly-workbench -e SFLY_WORKBENCH_TOKEN "$workbench_image" >/dev/null
 }
 start_workbench
-# 登记工作台（和 README「登记工作台」同一个接口）：等工作台用自己的 Agent 凭据连上来再登记；之后控制面只接受 Agent 凭据。
+# 登记工作台（和用户文档「部署助手和工作台」的「登记工作台」同一个接口）：等工作台用自己的 Agent 凭据连上来再登记；之后控制面只接受 Agent 凭据。
 client register "$agent" 300 || fail "登记工作台"
 client ready 300 || fail "助手 5 分钟内没有就绪"
 
@@ -186,7 +186,7 @@ done
 if grep -qF -f <(printf '%s\n' "$token") <<<"$checked"; then fail "凭据出现在会话的工具结果里"; fi
 grep '^结果' <<<"$checked" | head -c 700; echo
 
-# ---- README「助手和工作台」里签发凭据的两条命令、登记工作台的命令照着执行一遍（在工作台上，它有 sfly 命令行；签发换别的名字，
+# ---- 用户文档「部署助手和工作台」「开助手」里签发凭据的两条命令、登记工作台的命令照着执行一遍（在工作台上，它有 sfly 命令行；签发换别的名字，
 #      不动工作台自己的凭据；登记同一台是幂等的）----
 docker exec -i "$prefix-wb" sh -c 'sfly login --server http://sfly:8080 --login-name "$0" --password-stdin' "$admin_login" \
 	<<<"$admin_password" >/dev/null || fail "sfly login（管理员登录）"
@@ -194,9 +194,9 @@ issued=$(workbench sfly api POST /projects/default/agents/doc-check/credentials)
 grep -Eq '"token": *"sfly_agt_' <<<"$issued" || fail "sfly api 的响应里没有 Agent 凭据的 token"
 issued=$(workbench sfly agent credentials issue doc-check-2 --token-only) || fail "sfly agent credentials issue --token-only"
 [[ $issued == sfly_agt_* && $issued != *$'\n'* ]] || fail "--token-only 应当只写一行 Agent 凭据"
-# README 里登记工作台的命令（`sfly api PUT /projects/default/workbench --body '{"agent": "<名字>"}'`）：已经登记过同一台，幂等，没有换。
+# 用户文档「部署助手和工作台」里登记工作台的命令（`sfly api PUT /projects/default/workbench --body '{"agent": "<名字>"}'`）：已经登记过同一台，幂等，没有换。
 registered=$(workbench sfly api PUT /projects/default/workbench --body "{\"agent\": \"$agent\"}") ||
-	fail "sfly api PUT /projects/default/workbench（README 里登记工作台的命令）"
+	fail "sfly api PUT /projects/default/workbench（用户文档「部署助手和工作台」里登记工作台的命令）"
 if ! grep -Eq "\"agent\": *\"$agent\"" <<<"$registered" || ! grep -Eq '"previous_agent": *null' <<<"$registered"; then
 	fail "登记工作台的响应不对：$registered"
 fi

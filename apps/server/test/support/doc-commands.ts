@@ -7,12 +7,18 @@ import { join } from "node:path";
  * 其他语言的代码块（text、python、toml、ini……）是示例或输出，不运行。列表里缩进的代码块去掉缩进。
  */
 export function shellBlocks(markdown: string): string[] {
-	return [...markdown.matchAll(/^( *)```sh\n([\s\S]*?)^\1```$/gm)].map(
-		([, indent = "", body = ""]) =>
-			body
-				.split("\n")
-				.map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line))
-				.join("\n"),
+	return codeBlocks(markdown, "sh");
+}
+
+/** Markdown 里标成 `lang`（```text、```ini……）的代码块，列表里缩进的去掉缩进。`lang` 只能是小写字母。 */
+export function codeBlocks(markdown: string, lang: string): string[] {
+	if (!/^[a-z]+$/.test(lang)) throw new Error(`代码块的语言只能是小写字母：${lang}`);
+	const fence = new RegExp(`^( *)\`\`\`${lang}\n([\\s\\S]*?)^\\1\`\`\`$`, "gm");
+	return [...markdown.matchAll(fence)].map(([, indent = "", body = ""]) =>
+		body
+			.split("\n")
+			.map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line))
+			.join("\n"),
 	);
 }
 

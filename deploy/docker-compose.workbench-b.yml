@@ -1,9 +1,9 @@
-# 第二个项目的工作台（#796）：叠在 docker-compose.yml 上，用法和步骤见 README「第二个项目的工作台」：
+# 第二个项目的工作台（#796）：叠在 docker-compose.yml 上，用法和步骤见用户文档「部署助手和工作台」的「第二个项目的工作台」：
 #
 #   docker compose -f docker-compose.yml -f docker-compose.workbench-b.yml --profile assistant up -d
 #
 # 每个项目的会话用这个项目登记的工作台：工作区（/work）、家目录、出网名单各是一份，两个项目的会话互相看不到对方的文件；
-# 会话按项目排队，两个项目的会话同时做、互不等。助手服务（sfly-assistant）两个项目共用（同时最多几个 pi 进程见 README「助手容器的内存」）。
+# 会话按项目排队，两个项目的会话同时做、互不等。助手服务（sfly-assistant）两个项目共用（同时最多几个 pi 进程见用户文档「部署助手和工作台」的「助手容器的内存」）。
 # 两个服务和 docker-compose.yml 里的 sfly-workbench-firewall、sfly-workbench 一一对应，只换了名字、网络别名、卷和变量（SFLY_WORKBENCH_B_*）；
 # 那边改了设置（资源上限、安全选项、环境变量），这边照着改。
 services:
