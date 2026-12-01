@@ -73,9 +73,10 @@ test("历史运行显示为表格：编号、场景、状态与失败节点、�
 		table.getByRole("row", { name: new RegExp(ok.slice(0, 8)) }).getByRole("cell"),
 	).toHaveText([ok.slice(0, 8), "撮合压测", "成功", "", "v1", "tester", "01-01 08:00", "1m 30s"]);
 	const failedRow = table.getByRole("row", { name: new RegExp(failed.slice(0, 8)) });
-	await expect(failedRow.getByRole("cell").nth(2)).toHaveText(/^失败 · check/);
-	// 状态下面一行是失败原因（#812）：假 Agent 报的失败信息。
-	await expect(failedRow.locator("[data-failure-reason]")).toHaveText("boom");
+	// 状态单元格两行：状态，下面是失败原因的一行（#812，假 Agent 报的失败信息）。
+	const failedStatus = failedRow.getByRole("cell").nth(2);
+	await expect(failedStatus.locator("[data-status]")).toHaveText("失败 · check");
+	await expect(failedStatus.locator("[data-failure-reason]")).toHaveText("boom");
 	// 入口成功、check 失败、最后一个节点被跳过：被跳过的不算已完成，单独计数。
 	await expect(failedRow.getByRole("img", { name: "主链 1/3，跳过 1" })).toBeVisible();
 	// 从新到旧。
