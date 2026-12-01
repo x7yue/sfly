@@ -1,13 +1,16 @@
+import type { ResolveScope } from "@sfly/orchestration";
 import type { ServerMessage } from "@sfly/proto";
-import type { StoredNode } from "@sfly/schema";
+import type { StoredNode, StoredOrchestrationDocument } from "@sfly/schema";
 import { and, eq, type SQL } from "drizzle-orm";
+import type { ClockOffset } from "../agents/agent-clock.js";
 import type { AgentConnection } from "../agents/agent-hub.js";
 import { type AgentRef, agentKey } from "../agents/agent-ref.js";
 import type { Db, Tx } from "../db/database.js";
-import { type chainInstances, type ErrorKind, type runs, tasks } from "../db/schema.js";
+import { type chainInstances, type ErrorKind, ON_AGENT, type runs, tasks } from "../db/schema.js";
 import type { PendingNotifications } from "../feishu/engine-notifications.js";
 import type { ProjectId } from "../projects/project-id.js";
 import type { ChainPlan } from "./chain.js";
+import { isAlways } from "./failures.js";
 import { taskId } from "./ids.js";
 
 export type RunRow = typeof runs.$inferSelect;
@@ -52,18 +55,124 @@ export interface Located {
 }
 
 /**
- * 引擎提供给辅助模块（租约 leases.ts、已移除节点 removed-nodes.ts）的链推进操作。
- * 调用方都已持有引擎的互斥锁，并在同一个 Step（事务）里完成迁移。
+ * 引擎（链的状态机）提供给派发协议（dispatch-protocol.ts）和已移除节点、别的项目的 Agent 手上的任务（removed-nodes.ts、
+ * foreign-agent-tasks.ts）的操作。调用方都已持有引擎的互斥锁（`event` 自己拿），并在同一个 Step（事务）里完成迁移。
  */
 export interface ChainDriver {
 	/** 在锁内开一个事务处理事件（见 Engine.#event）。 */
 	event<T>(handle: (step: Step) => Promise<T>): Promise<T>;
+	/** 同 `event`，但调用方已持有锁（见 Engine.#step）。 */
+	step<T>(handle: (step: Step) => Promise<T>): Promise<T>;
 	/** 任务在执行计划里的位置。 */
 	locate(tx: Tx, task: TaskRow): Promise<Located>;
+	/** 运行绑定的场景版本的文档（按版本缓存）。 */
+	document(tx: Tx, versionId: string): Promise<StoredOrchestrationDocument>;
+	/** 链实例的执行计划。 */
+	plan(tx: Tx, run: RunRow, chain: ChainRow): Promise<ChainPlan>;
+	/** 链上第 index 个节点解析输入用的作用域（入口参数、上游输出、子流程参数）。 */
+	scope(
+		step: Step,
+		run: RunRow,
+		chain: ChainRow,
+		plan: ChainPlan,
+		index: number,
+	): Promise<ResolveScope>;
 	/** 从链上第 index 个节点开始推进。 */
 	advance(step: Step, run: RunRow, chain: ChainRow, index: number): Promise<void>;
-	/** 任务失败：按规则重试或推进链。 */
-	failTask(step: Step, task: TaskRow, kind: ErrorKind, message: string): Promise<void>;
+	/**
+	 * 任务失败：取消、停止的处置（{@link dispositionOf}），按规则重试或推进链。`cancelled`：Agent 上报的是取消的结果；
+	 * `endOffset`：结果里的时钟读数算出的结束时的时钟偏差；`location`：失败的位置。
+	 */
+	failTask(
+		step: Step,
+		task: TaskRow,
+		kind: ErrorKind,
+		message: string,
+		options?: { cancelled?: boolean; endOffset?: ClockOffset; location?: string },
+	): Promise<void>;
+}
+
+/** 任务由 Agent 负责（派发阶段或执行阶段）。 */
+export const onAgent = (task: TaskRow) => (ON_AGENT as readonly string[]).includes(task.status);
+
+/** 任务行上「结束时的时钟偏差」两列的值；没有偏差（结果没带读数、不是 Agent 上报的结束）时不写这两列。 */
+const endClockOffset = (offset: ClockOffset | undefined) =>
+	offset ? { endClockOffsetMs: offset.offsetMs, endClockOffsetMeasuredAt: offset.measuredAt } : {};
+
+/** 运行是否已被取消；强制取消时 always 节点也不再执行（docs/SEMANTICS.md §3.4）。 */
+export const cancelling = (run: RunRow) => run.cancelRequestedAt !== null;
+export const forced = (run: RunRow) => run.cancelForcedAt !== null;
+
+/**
+ * 链上一个节点还能不能照常执行（docs/SEMANTICS.md §3.2、§3.4、§4.1）：**取消优先于停止、停止优先于跳过**，只在这里判断。
+ * - `cancelled`：运行已被取消，普通节点不再执行；强制取消时 always 节点也不再执行；
+ * - `stopped`：所在的链实例已被停止子流程节点停止，普通节点不再执行（always 节点照常）；
+ * - `skipped`：链上已有节点最终失败（`chainFailed`），普通节点跳过（always 节点照常）；
+ * - undefined：照常执行。
+ * `node` 不在计划里（升级前的版本）时按普通节点算。
+ */
+export function dispositionOf(
+	run: RunRow,
+	chain: ChainRow,
+	node: StoredNode | undefined,
+	chainFailed = false,
+): "cancelled" | "stopped" | "skipped" | undefined {
+	if (cancelledFor(run, node)) return "cancelled";
+	if (stoppedFor(chain, node)) return "stopped";
+	if (chainFailed && (!node || !isAlways(node))) return "skipped";
+	return undefined;
+}
+
+/**
+ * 只问取消（不管停止、跳过）：运行取消后这个节点还能不能执行，普通取消时只有 always 节点照常执行。取消一个运行时挑出要取消的
+ * 任务用（Engine 的 `#cancelChain`）；要在几种处置里定一种时用 {@link dispositionOf}。
+ */
+export const cancelledFor = (run: RunRow, node: StoredNode | undefined) =>
+	cancelling(run) && (forced(run) || !node || !isAlways(node));
+
+/**
+ * 只问停止（不管取消、跳过）：链实例是否已被停止子流程节点停止，always 节点照常执行。停止一个链实例时挑出要停止的任务用
+ * （Engine 的 `#stopChain`）；要在几种处置里定一种时用 {@link dispositionOf}。
+ */
+export const stoppedFor = (chain: ChainRow, node: StoredNode | undefined) =>
+	chain.stopTaskId !== null && (!node || !isAlways(node));
+
+/** 任务结束时写下的终态（{@link endTask}）。 */
+export type TaskEnd =
+	| { status: "success"; outputs: Record<string, unknown>; endOffset?: ClockOffset }
+	| {
+			status: "failed";
+			kind: ErrorKind;
+			message: string;
+			location?: string | undefined;
+			endOffset?: ClockOffset;
+	  }
+	| { status: "cancelled" | "stopped"; message?: string; endOffset?: ClockOffset };
+
+/**
+ * 写下一个已有任务的终态：已有任务（排过队、在 Agent 上执行过、或者内置节点已经开始的）的终态只经这里写（结束时间取这一步的时刻）。
+ * 还没开始的节点直接记成终态是 Engine 的 `#insertEnded`。
+ */
+export async function endTask(step: Step, taskId: string, end: TaskEnd): Promise<void> {
+	const ended = { endedAt: step.now, ...endClockOffset(end.endOffset) };
+	const fields =
+		end.status === "success"
+			? { status: end.status, outputs: end.outputs }
+			: end.status === "failed"
+				? {
+						status: end.status,
+						errorKind: end.kind,
+						errorMessage: end.message,
+						errorLocation: end.location || null,
+					}
+				: {
+						status: end.status,
+						...(end.message === undefined ? {} : { errorMessage: end.message }),
+					};
+	await step.tx
+		.update(tasks)
+		.set({ ...fields, ...ended })
+		.where(eq(tasks.id, taskId));
 }
 
 /** 链上第一次执行一个节点时任务行的公共字段（attempt 1）。 */

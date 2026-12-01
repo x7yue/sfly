@@ -22,7 +22,7 @@ OnAgent == {"dispatched", "running"}
 
 VARIABLES
     cp,          \* 控制面 tasks 行的 status（按 attempt）
-    suspects,    \* leases.ts MissedHeartbeats：上一次心跳没上报的尝试
+    suspects,    \* dispatch-protocol.ts MissedHeartbeats：上一次心跳没上报的尝试
     conn,        \* "down" | "hello"（Agent 已发 Hello）| "welcome"（控制面已处理 onOnline、发出 Welcome；Agent 在准备环境）| "up"（Agent 进入 serve 循环）
     ready,       \* 控制面这条连接已收到 Welcome 之后的第一次心跳（agent-hub.ts 连接阶段 ready）：只有这时才派发
     toCP,        \* Agent -> 控制面 的 gRPC 流（TaskStarted / TaskResult / Heartbeat）
@@ -60,7 +60,7 @@ FailAll(f, L) ==
         ELSE IF b > 1 /\ (b - 1) \in L /\ f[b] = "none" THEN "queued"
         ELSE f[b]]
 
-\* engine.ts #started：只把 dispatched 的当前尝试改成 running。
+\* dispatch-protocol.ts #started：只把 dispatched 的当前尝试改成 running。
 MarkStarted(f, S) ==
     [b \in Attempts |-> IF b \in S /\ f[b] = "dispatched" THEN "running" ELSE f[b]]
 
@@ -91,7 +91,7 @@ CPConnected == conn \in {"welcome", "up"}
 
 (* ------------------------------ 控制面 --------------------------------- *)
 
-\* engine.ts #dispatch + #prepareAssign：Agent 在线并已准备好环境（AgentConnection.ready）、ON_AGENT 数小于 slots 时派发排队任务。
+\* dispatch-protocol.ts dispatch + #prepareAssign：Agent 在线并已准备好环境（AgentConnection.ready）、ON_AGENT 数小于 slots 时派发排队任务。
 Dispatch(a) ==
     /\ CPConnected
     /\ ready
@@ -103,10 +103,10 @@ Dispatch(a) ==
     /\ UNCHANGED <<suspects, conn, ready, toCP, ag, stopSig, chan, unacked, abandoned,
                    hello, welcome, okFinished>>
 
-\* engine.ts onMessage：started -> #started；result -> #applyResult 后回 Ack；
-\* heartbeat -> #heartbeat（leases.ts renewHeld 带 suspects，再按 started 补记 running），
+\* dispatch-protocol.ts onMessage：started -> #started；result -> #applyResult 后回 Ack；
+\* heartbeat -> #heartbeat（dispatch-protocol.ts renewHeld 带 suspects，再按 started 补记 running），
 \* 并把连接记为已准备好（AgentConnection.heartbeat；第一次时 #step 提交后为这台 Agent 派发，即之后的 Dispatch）。
-\* agent_lost 的尝试由 leases.ts agentLost 记下强制取消，#step 在事务提交后、#dispatch 之前发出。
+\* agent_lost 的尝试由 dispatch-protocol.ts agentLost 记下强制取消，engine.ts #step 在事务提交后、dispatch 之前发出。
 CPRecv ==
     /\ CPConnected
     /\ toCP # <<>>
@@ -137,7 +137,7 @@ CPRecv ==
                        /\ rel' = [rel EXCEPT !.released = @ \cup (rel.told \ m.held)]
     /\ UNCHANGED <<conn, ag, stopSig, chan, unacked, abandoned, hello, welcome, okFinished>>
 
-\* leases.ts expireTasks：租约过期的 ON_AGENT 任务以 agent_lost 失败（按 retries 派回同一个 Agent）。
+\* dispatch-protocol.ts expireTasks：租约过期的 ON_AGENT 任务以 agent_lost 失败（按 retries 派回同一个 Agent）。
 \* 断线期间没有心跳，租约会过期；连接正常时只有心跳迟到才会过期（LateHeartbeats）。
 \* agentLost 同时记下强制取消，#step 提交后经 #sendCancel 发出；#sendCancel 只发给已推送 Welcome 的连接
 \*（agent-hub.ts connection），没有这样的连接时什么也不发，重连后由 Welcome 的 ABANDON 停掉。
@@ -150,7 +150,7 @@ LeaseExpire(a) ==
     /\ UNCHANGED <<suspects, conn, ready, toCP, ag, stopSig, chan, unacked, abandoned,
                    hello, welcome, okFinished>>
 
-\* engine.ts onOnline：Hello 里上报的尝试，控制面仍在等的继续、否则放弃；
+\* dispatch-protocol.ts onOnline：Hello 里上报的尝试，控制面仍在等的继续、否则放弃；
 \* 控制面认为在这个 Agent 上、Hello 里没有的立即 agent_lost；清空 suspects；发 Welcome。
 \* 这时连接还没推送 Welcome，agentLost 记下的取消不会发出（Agent 也不持有这些尝试）。
 \* 发出 Welcome 后连接在准备环境（AgentConnection.welcome），不派发（ready 仍为 FALSE）。
@@ -267,7 +267,7 @@ AgentSendResult ==
 \* 第一次发出的不一样：成功换成失败。模型里没有大小，任何一条成功的结果都可能超限；只在断线之后换（serve 已经结束），
 \* 换的是控制面没处理过的结果（超限的消息在网关读到长度前缀就被拒绝，没有解码）。失败的结果换成失败不改变模型里的东西，
 \* 反过来把失败换成成功是错的（mutants.sh 的 replace-fail-to-success）。控制面一侧已经收下原结果、只是 Ack 丢了的，之后到的
-\* 失败结果由 engine.ts #resultTask 忽略（任务已不在 ON_AGENT），和别的重发的结果一样（CPRecv 的 result）。
+\* 失败结果由 dispatch-protocol.ts #resultTask 忽略（任务已不在 ON_AGENT），和别的重发的结果一样（CPRecv 的 result）。
 AgentReplaceResult ==
     /\ conn = "down"
     /\ \E r \in chan \cup unacked :
