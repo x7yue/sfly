@@ -15,7 +15,7 @@ const doc = (defaultAgent: string) => ({
 	packages: { http: "1.0.0" },
 });
 
-describe("编排版本：冲突、历史与恢复", () => {
+describe("场景版本：冲突、历史与恢复", () => {
 	const clock = new ManualClock();
 	let cp: TestControlPlane;
 	let api: ApiClient;

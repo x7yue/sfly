@@ -1,7 +1,7 @@
 import { compareVersions } from "@sfly/orchestration";
 
 /**
- * 控制面最低支持的 Agent 版本（#436，docs/ARCHITECTURE.md「最低支持的 Agent 版本」）：**上一个 Release**。
+ * 控制面最低支持的 Agent 版本（#436，docs/ARCHITECTURE.md §5.5「最低支持的 Agent 版本」）：**上一个 Release**。
  * 这是跨版本自更新测试（`pnpm test:bundle`，ADR 0014）实际保证的范围：升级控制面之后，上一个 Release 的 Agent 在新控制面上
  * 跑完手上的任务再自更新。更旧的 Agent 握手时被拒绝（{@link belowMinimumAgentVersion}），提示手动升级，控制面里不再留兼容它们的分支。
  *

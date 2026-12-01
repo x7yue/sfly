@@ -2,7 +2,7 @@ import { chromium } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { box, createScenario, publishPackage, scenarioUsing } from "./support";
 
-// 通用组件：弹窗、通知、菜单、提示、表格、页头、复制（docs/DESIGN-SYSTEM.md「组件清单」「通知与横幅」）。
+// 通用组件：弹窗、通知、菜单、提示、表格、页头、复制（docs/DESIGN-SYSTEM.md §5「组件清单」「通知与横幅」）。
 
 test("弹窗输入过内容后点遮罩不关闭、Esc 照常关闭；没输入过时点遮罩就关闭；说明是 13px 正文", async ({
 	page,

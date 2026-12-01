@@ -678,7 +678,7 @@ for (const viewport of VIEWPORTS) {
 				body: "{}",
 			});
 			expect(cancel.ok).toBe(true);
-			// 清理节点（always）照常执行（docs/SEMANTICS.md §3.4），它结束后运行才以已取消结束。
+			// always 节点照常执行（docs/SEMANTICS.md §3.4），它结束后运行才以已取消结束。
 			await agent.succeed(cleanup as AssignedTask);
 			await openFailedOverview(page, clock, runId);
 

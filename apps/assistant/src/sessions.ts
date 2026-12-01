@@ -92,7 +92,7 @@ const TURN_LIMITS = {
 
 /**
  * 同时活着的 pi 进程数的上限：最多 8 个，空闲 {@link IDLE_RECLAIM_MS} 的会被回收。助手容器的内存按完整会话的峰值留、
- * 再加续传缓冲，**数字只写在一处**：仓库根目录 `README.md` 的「助手容器的内存」；这里、`apps/assistant/README.md`、
+ * 再加续传缓冲，**数字只写在一处**：用户文档「部署助手和工作台」（`docs/guide/deploy-assistant.md`）的「助手容器的内存」；这里、`apps/assistant/README.md`、
  * `deploy/docker-compose.yml` 都引用它，不另写。
  */
 export const MAX_PROCESSES = 8;

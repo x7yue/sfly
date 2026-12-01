@@ -348,11 +348,12 @@ describe("动作摘要", () => {
 							echo("hold"),
 							spawn("spawn2", { key: "${{ params.token }}" }),
 						],
-						[{ id: "watch", kind: "subflow_entry", params: [] }, echo("a")],
+						[{ id: "watch", kind: "subflow_entry", name: "watch", params: [] }, echo("a")],
 						[
 							{
 								id: "login",
 								kind: "subflow_entry",
+								name: "login",
 								params: [param("key", { secret: true, required: true })],
 							},
 							echo("b"),

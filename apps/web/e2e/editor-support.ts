@@ -43,6 +43,7 @@ export const editorDocument = {
 		{
 			id: "sub_entry",
 			kind: "subflow_entry",
+			name: "sub_entry",
 			// 在 dispatch 的调度端口（底边中点）右边：调度连线往右下走，不折回来压住子流程的标题。
 			position: { x: 780, y: 180 },
 			params: [{ name: "date", type: "string", required: true }],

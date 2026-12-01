@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { MemberField } from "./member-fields";
 
 // 别人写的文字（成员写的名称和正文、Agent 报的、节点写的、节点包的元信息、助手写的话）只经 UntrustedText / UntrustedParts / MemberText、
-// Truncate 的 untrusted / parts、untrustedPlain / untrustedPartsPlain / memberPlain 显示（#699、#714，docs/DESIGN-SYSTEM.md「不可信的文字」）。
+// Truncate 的 untrusted / parts、untrustedPlain / untrustedPartsPlain / memberPlain 显示（#699、#714，docs/DESIGN-SYSTEM.md §6.8「不可信的文字」）。
 // 这份清单按「区域 × 字段」登记控制台里哪些区域显示哪些这类字段，也是 PR 里列的那张表的来源。成员写的字段用字段表
 // （lib/member-fields 的 MEMBER_FIELD，e2e member-names*.spec.ts 的夹具用的也是这张表），别人写的用下面的 OTHER_FIELD。
 // 不数文件里的调用：代码在文件之间搬动不用改清单，显示的区域或字段变了才要改。页面上的字段真的显示对了，由 e2e 逐个「字段 × 区域」查

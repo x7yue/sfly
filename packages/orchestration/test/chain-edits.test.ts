@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
+	type ChainEditDocument,
 	type DocumentEdit,
 	disconnectEdge,
 	disconnectNode,
 	insertAfter,
 	insertOnEdge,
 	insertPlacement,
-	type LayoutDocument,
 	nodeConnections,
 	removeNode,
 	structureWarnings,
 } from "../src/index.js";
 
-type Node = LayoutDocument["nodes"][number];
-type Edge = LayoutDocument["edges"][number];
+type Node = ChainEditDocument["nodes"][number];
+type Edge = ChainEditDocument["edges"][number];
 
 const at = (x: number, y = 0) => ({ x, y });
 const entry = (x = 0, y = 0): Node => ({ id: "entry", kind: "entry", position: at(x, y) });
@@ -21,7 +21,7 @@ const pkg = (id: string, x?: number, y = 0): Node =>
 	x === undefined ? { id, kind: "package" } : { id, kind: "package", position: at(x, y) };
 const chain = (from: string, to: string): Edge => ({ from, to, kind: "chain" });
 const dispatch = (from: string, to: string): Edge => ({ from, to, kind: "dispatch" });
-const doc = (nodes: readonly Node[], edges: readonly Edge[] = []): LayoutDocument => ({
+const doc = (nodes: readonly Node[], edges: readonly Edge[] = []): ChainEditDocument => ({
 	default_agent: "agent-a",
 	nodes,
 	edges,
@@ -32,7 +32,7 @@ function done<D>(edit: DocumentEdit<D>): D {
 	return edit.doc;
 }
 const reasonOf = <D>(edit: DocumentEdit<D>) => (edit.ok ? null : edit.reason);
-const positions = (d: LayoutDocument) =>
+const positions = (d: ChainEditDocument) =>
 	Object.fromEntries(d.nodes.map((n) => [n.id, n.position?.x]));
 
 /** entry → a → b，一行排开（列距 300）。 */
@@ -72,7 +72,7 @@ describe("插入到连线上", () => {
 			[
 				entry(),
 				{ id: "run", kind: "async", position: at(300) },
-				{ id: "sub", kind: "subflow_entry" },
+				{ id: "sub", kind: "subflow_entry", name: "sub" },
 			],
 			[chain("entry", "run"), dispatch("run", "sub")],
 		);
@@ -84,7 +84,13 @@ describe("插入到连线上", () => {
 
 	it("子流程入口节点不能插在链上", () => {
 		expect(
-			reasonOf(insertOnEdge(line, { from: "a", to: "b" }, { id: "sub", kind: "subflow_entry" })),
+			reasonOf(
+				insertOnEdge(
+					line,
+					{ from: "a", to: "b" },
+					{ id: "sub", kind: "subflow_entry", name: "sub" },
+				),
+			),
 		).toBe("子流程入口节点只能由调度连线触发");
 	});
 });
@@ -149,7 +155,7 @@ describe("在节点后面添加", () => {
 				entry(),
 				{ id: "run", kind: "async", position: at(300) },
 				pkg("b", 600),
-				{ id: "sub", kind: "subflow_entry", position: at(534, 204) },
+				{ id: "sub", kind: "subflow_entry", name: "sub", position: at(534, 204) },
 			],
 			[chain("entry", "run"), chain("run", "b"), dispatch("run", "sub")],
 		);
@@ -165,9 +171,9 @@ describe("在节点后面添加", () => {
 
 	it("来源节点不存在、子流程入口接在链上时拒绝", () => {
 		expect(reasonOf(insertAfter(line, "nope", pkg("x")))).toBe("节点 nope 不存在");
-		expect(reasonOf(insertAfter(line, "b", { id: "sub", kind: "subflow_entry" }))).toBe(
-			"子流程入口节点只能由调度连线触发",
-		);
+		expect(
+			reasonOf(insertAfter(line, "b", { id: "sub", kind: "subflow_entry", name: "sub" })),
+		).toBe("子流程入口节点只能由调度连线触发");
 	});
 });
 
@@ -187,7 +193,12 @@ describe("删除节点并接上前后", () => {
 
 	it("异步任务节点：调度连线一并删除，链照样接上", () => {
 		const withSub = doc(
-			[entry(), { id: "run", kind: "async" }, pkg("b"), { id: "sub", kind: "subflow_entry" }],
+			[
+				entry(),
+				{ id: "run", kind: "async" },
+				pkg("b"),
+				{ id: "sub", kind: "subflow_entry", name: "sub" },
+			],
 			[chain("entry", "run"), dispatch("run", "sub"), chain("run", "b")],
 		);
 		const next = done(removeNode(withSub, "run"));
@@ -197,7 +208,12 @@ describe("删除节点并接上前后", () => {
 
 	it("子流程入口节点：调度连线和出线都删除，不接上", () => {
 		const withSub = doc(
-			[entry(), { id: "run", kind: "async" }, { id: "sub", kind: "subflow_entry" }, pkg("s1")],
+			[
+				entry(),
+				{ id: "run", kind: "async" },
+				{ id: "sub", kind: "subflow_entry", name: "sub" },
+				pkg("s1"),
+			],
 			[chain("entry", "run"), dispatch("run", "sub"), chain("sub", "s1")],
 		);
 		expect(done(removeNode(withSub, "sub")).edges).toEqual([chain("entry", "run")]);
@@ -225,7 +241,12 @@ describe("删除节点并接上前后", () => {
 
 describe("断开入线 / 出线", () => {
 	const withSub = doc(
-		[entry(), { id: "run", kind: "async" }, pkg("b"), { id: "sub", kind: "subflow_entry" }],
+		[
+			entry(),
+			{ id: "run", kind: "async" },
+			pkg("b"),
+			{ id: "sub", kind: "subflow_entry", name: "sub" },
+		],
 		[chain("entry", "run"), dispatch("run", "sub"), chain("run", "b")],
 	);
 
