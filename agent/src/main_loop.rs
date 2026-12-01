@@ -1,8 +1,28 @@
 //! Agent 主循环（[`run`]）：连接、准备环境，断线和被拒绝之后等多久再连。
 
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Context as _;
+use tokio::sync::{Mutex, RwLock, mpsc};
+
+use crate::dev::DevRegistry;
+use crate::environment::{Mirrors, Setup};
+use crate::handshake::{HelloContent, connect};
+use crate::install::Installer;
+use crate::ledger::Ledger;
+use crate::proto::TaskAction;
+use crate::runtime::{Inventory, Runtime, emit};
+use crate::serve::{Channels, serve};
+use crate::venv::{Installed, SharedVenv};
+use crate::{
+    Config, RECONNECT_MAX, RECONNECT_MIN, artifacts, calls, capabilities, clock, environment, logs,
+    peer, retention, socket, update,
+};
+
 /// Agent 主循环：连接控制面并执行任务；连接失败或断开后按退避时间自动重连。
 /// 只有不可恢复的错误（例如环境准备失败 [`environment::EnvironmentError`]）才会返回。控制面拒绝这台 Agent 的连接
-/// （凭据无效或被吊销、名字和凭据不一致、被停用……）**不退出**：按 [`REJECTED_RETRY_MIN`] 起的退避重试，管理员在
+/// （凭据无效或被吊销、名字和凭据不一致、被停用……）**不退出**：按 [`REJECTED_RETRY_MIN`](crate::REJECTED_RETRY_MIN) 起的退避重试，管理员在
 /// 控制面改好之后它自己连上（[`Rejections`]）。
 ///
 /// 任务结果在收到控制面的 Ack 之前一直保留，每次重新连接后再次上报（控制面按 task_id + attempt 幂等处理）。
@@ -255,14 +275,14 @@ fn message_limit_exceeded(error: &anyhow::Error) -> Option<usize> {
 }
 
 /// 任务目录的定期扫描（[`Runtime::sweep`]）。
-struct Sweep {
-    next: tokio::time::Instant,
+pub(super) struct Sweep {
+    pub(super) next: tokio::time::Instant,
     interval: Duration,
 }
 
 impl Sweep {
     /// 到了扫描时间：返回 true 并安排下一次。
-    fn due(&mut self) -> bool {
+    pub(super) fn due(&mut self) -> bool {
         let now = tokio::time::Instant::now();
         if now < self.next {
             return false;

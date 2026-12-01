@@ -1,19 +1,35 @@
 //! Agent 运行时（[`Runtime`]）：已安装的节点包、执行任务、安装节点包和 SDK、加载开发版本。
 
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::{Mutex, RwLock, mpsc};
+
+use crate::dev::{DEV_VERSION, DevRegistry, DevReply, DevRequest};
+use crate::install::Installer;
+use crate::ledger::Ledger;
+use crate::proto::{
+    AssignTask, ErrorKind, InstallState, InstallStatus, InstalledPackage, TaskResult, Welcome,
+};
+use crate::venv::{Installed, SharedVenv};
+use crate::{artifacts, calls, capabilities, executor, logs, retention, sdk, secret};
+
 /// 向标准输出写一条事件。
-fn emit(event: serde_json::Value) {
+pub(super) fn emit(event: serde_json::Value) {
     println!("{event}");
 }
 
 /// 共享 venv 中已安装节点包的缓存。
-struct Inventory {
-    venv: SharedVenv,
-    installed: Mutex<Installed>,
+pub(super) struct Inventory {
+    pub(super) venv: SharedVenv,
+    pub(super) installed: Mutex<Installed>,
 }
 
 impl Inventory {
     /// 重新读取已安装的节点包；失败时记录日志并视为没有安装任何包。
-    async fn refresh(&self) -> Vec<InstalledPackage> {
+    pub(super) async fn refresh(&self) -> Vec<InstalledPackage> {
         // 共享 venv 还没创建（在 Welcome 之后创建）：没有安装任何包。
         let installed = match self.venv.installed().await {
             Err(_) if !self.venv.python().exists() => Installed::default(),
@@ -61,43 +77,43 @@ impl Inventory {
     }
 }
 
-struct Runtime {
-    /// 这台 Agent：名称、上报的版本，和能力需要的设置（[`Config`] 里来的，启动时构造一次）。
-    host: capabilities::Host,
-    inventory: Inventory,
-    dev: DevRegistry,
-    installer: Installer,
-    work_dir: PathBuf,
-    /// 后台进程目录的根目录（[`Config::procs_dir`]）。
-    procs_dir: PathBuf,
-    /// 任务目录的保留期（[`Config::task_dir_retention`]）。
-    retention: Duration,
+pub(super) struct Runtime {
+    /// 这台 Agent：名称、上报的版本，和能力需要的设置（[`Config`](crate::Config) 里来的，启动时构造一次）。
+    pub(super) host: capabilities::Host,
+    pub(super) inventory: Inventory,
+    pub(super) dev: DevRegistry,
+    pub(super) installer: Installer,
+    pub(super) work_dir: PathBuf,
+    /// 后台进程目录的根目录（[`Config::procs_dir`](crate::Config::procs_dir)）。
+    pub(super) procs_dir: PathBuf,
+    /// 任务目录的保留期（[`Config::task_dir_retention`](crate::Config::task_dir_retention)）。
+    pub(super) retention: Duration,
     /// 任务目录和后台进程目录各自从哪一刻开始算保留期。
-    dirs: retention::Tracker,
-    /// [`Config::log_forward_rate`]。
-    log_forward_rate: u64,
+    pub(super) dirs: retention::Tracker,
+    /// [`Config::log_forward_rate`](crate::Config::log_forward_rate)。
+    pub(super) log_forward_rate: u64,
     /// 安装与启动新任务互斥：启动任务（查找入口到子进程启动）持有读锁，安装持有写锁。
     /// 已经在运行的任务不持有锁，安装期间照常运行。
-    gate: RwLock<()>,
-    installs: mpsc::UnboundedSender<InstallStatus>,
+    pub(super) gate: RwLock<()>,
+    pub(super) installs: mpsc::UnboundedSender<InstallStatus>,
     /// 任务的日志与进度（[`logs`]）。
-    telemetry: logs::Telemetry,
-    /// 手上的任务：每个（任务, 尝试）在派发协议里的阶段，和它们属于哪次运行（[`ledger`]）。
-    ledger: Ledger,
+    pub(super) telemetry: logs::Telemetry,
+    /// 手上的任务：每个（任务, 尝试）在派发协议里的阶段，和它们属于哪次运行（[`ledger`](crate::ledger)）。
+    pub(super) ledger: Ledger,
     /// 任务结束后上传产物（[`artifacts`]）。
-    uploader: artifacts::Uploader,
+    pub(super) uploader: artifacts::Uploader,
     /// 下载 SDK 运行时用。
-    http: reqwest::Client,
-    uv: PathBuf,
-    scratch: PathBuf,
-    /// 本地 socket（[`socket`]）：执行器的 `SFLY_AGENT_SOCKET`，节点经它调用 Agent 能力。
-    agent_socket: PathBuf,
+    pub(super) http: reqwest::Client,
+    pub(super) uv: PathBuf,
+    pub(super) scratch: PathBuf,
+    /// 本地 socket（[`socket`](crate::socket)）：执行器的 `SFLY_AGENT_SOCKET`，节点经它调用 Agent 能力。
+    pub(super) agent_socket: PathBuf,
     /// 节点调用另一台 Agent 的能力时用的连接（[`calls`]）。
-    peers: calls::Peers,
+    pub(super) peers: calls::Peers,
 }
 
 impl Runtime {
-    async fn run_task(&self, task: AssignTask, cancel: executor::CancelSignal) {
+    pub(super) async fn run_task(&self, task: AssignTask, cancel: executor::CancelSignal) {
         let upload_cancel = cancel.clone();
         let result = match self.start_task(&task).await {
             // 安装期间收到的取消在子进程启动后立即生效。
@@ -129,7 +145,7 @@ impl Runtime {
     }
 
     /// 节点调用 Agent 能力（[`calls::serve`]）：按请求里的任务找到它的名单和取消信号；任务不在手上时拒绝。
-    async fn call(
+    pub(super) async fn call(
         &self,
         request: calls::CallRequest,
         reader: impl tokio::io::AsyncRead + Unpin + Send,
@@ -141,7 +157,7 @@ impl Runtime {
 
     /// 任务的结果被 Ack：任务落定时（[`Ledger::ack`]），写结束标记或删除任务目录（[`retention::Tracker::task_acked`]）；
     /// 它所属的运行没有别的任务还在手上时，运行的后台进程目录开始算保留期（[`retention::Tracker::run_ended`]）。
-    fn acked(&self, task_id: &str, attempt: u32) {
+    pub(super) fn acked(&self, task_id: &str, attempt: u32) {
         let Some(settled) = self.ledger.ack(task_id, attempt) else {
             return;
         };
@@ -154,7 +170,7 @@ impl Runtime {
 
     /// 在后台扫描工作目录和后台进程目录，删除超过保留期的任务目录（[`retention::Tracker::sweep`]）和运行目录
     /// （[`retention::Tracker::sweep_procs`]）：手上的任务按现在的快照，删除前再查一次（扫描期间可能收到新任务）。
-    fn sweep(self: &Arc<Self>) {
+    pub(super) fn sweep(self: &Arc<Self>) {
         let held: HashSet<String> = self.ledger.held().into_iter().map(|t| t.task_id).collect();
         // 不再在手上的任务：没有等到 Ack 的（被控制面放弃的）从现在开始算保留期。
         for task_id in self.ledger.forget_runs_except(&held) {
@@ -310,7 +326,7 @@ impl Runtime {
 impl Runtime {
     /// 共享 venv 里的 SDK 运行时与 Agent 版本不一致（或没有安装）时，按 Welcome 给出的地址下载安装
     /// （[`sdk`]；与启动新任务互斥）。版本一致时不重装；控制面没有提供地址时只记日志，任务照常尝试执行。
-    async fn ensure_sdk(&self, welcome: &Welcome) {
+    pub(super) async fn ensure_sdk(&self, welcome: &Welcome) {
         let venv = &self.inventory.venv;
         let version = self.host.version.as_str();
         let installed = sdk::installed_version(venv).await;
@@ -348,7 +364,7 @@ impl Runtime {
     }
 
     /// 处理 `sfly dev`：登记开发版本，以可编辑方式装进共享 venv（与启动新任务互斥），上报控制面。
-    async fn load_dev(&self, request: DevRequest) -> DevReply {
+    pub(super) async fn load_dev(&self, request: DevRequest) -> DevReply {
         let _installing = self.gate.write().await;
         let (entry, wheel) = match self.dev.register(&request) {
             Ok(registered) => registered,

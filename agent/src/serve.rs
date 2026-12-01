@@ -1,5 +1,18 @@
 //! 一条连接上的收发（[`serve`]）：派发和取消任务、上报结果、心跳、安装状态、日志和指标。
 
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::{mpsc, watch};
+
+use crate::handshake::Connection;
+use crate::main_loop::Sweep;
+use crate::proto::{
+    AgentMessage, Heartbeat, InstallStatus, TaskResult, agent_message, server_message,
+};
+use crate::runtime::Runtime;
+use crate::{DEFAULT_HEARTBEAT_INTERVAL, clock, logs, proto, update};
+
 fn result_message(result: TaskResult) -> AgentMessage {
     AgentMessage {
         body: Some(agent_message::Body::Result(result)),
@@ -19,14 +32,14 @@ pub(crate) fn result_message_size(result: &TaskResult) -> usize {
 }
 
 /// 任务执行方发往控制面的消息。
-struct Channels<'a> {
-    installs: &'a mut mpsc::UnboundedReceiver<InstallStatus>,
+pub(super) struct Channels<'a> {
+    pub(super) installs: &'a mut mpsc::UnboundedReceiver<InstallStatus>,
     /// 日志、进度与指标；先于结果处理，任务的日志和指标总在它的结果之前发出。
-    telemetry: &'a mut logs::TelemetryReceiver,
+    pub(super) telemetry: &'a mut logs::TelemetryReceiver,
 }
 
 /// 在一条连接上收发消息，直到连接结束。
-async fn serve(
+pub(super) async fn serve(
     mut connection: Connection,
     runtime: &Arc<Runtime>,
     channels: Channels<'_>,

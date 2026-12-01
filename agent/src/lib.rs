@@ -42,15 +42,9 @@ pub mod time_jump;
 pub mod update;
 pub mod venv;
 
-use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-
-use anyhow::{Context as _, bail};
-use tokio::sync::{Mutex, RwLock, mpsc, watch};
-use tokio_stream::wrappers::ReceiverStream;
-use tonic::Streaming;
 
 /// 由 `proto/sfly/agent/v1/agent.proto` 生成（见 build.rs）。
 pub mod proto {
@@ -59,17 +53,8 @@ pub mod proto {
 // 带凭据的消息（`AssignTask`、`Hello`）的 `Debug`：凭据的位置写 `<redacted>`。
 mod proto_debug;
 
-use dev::{DEV_VERSION, DevRegistry, DevReply, DevRequest};
-use environment::{Mirrors, Setup};
-use install::Installer;
-use ledger::Ledger;
-use proto::agent_gateway_client::AgentGatewayClient;
-use proto::{
-    AgentMessage, AssignTask, DevPackage, ErrorKind, Heartbeat, Hello, InstallState, InstallStatus,
-    InstalledPackage, PeerEndpoint, RunningTask, ServerMessage, TaskAction, TaskResult, Welcome,
-    agent_message, server_message,
-};
-use venv::{Installed, SharedVenv};
+pub use handshake::{Connection, HelloContent, connect};
+pub use main_loop::run;
 
 /// Agent 程序版本（默认随 Hello 上报，见 [`Config::version`]）。
 pub const AGENT_VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -1,5 +1,18 @@
 //! 和控制面握手：发 Hello、等 Welcome（[`connect`]）。
 
+use anyhow::{Context as _, bail};
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+use tonic::Streaming;
+
+use crate::Config;
+use crate::proto::agent_gateway_client::AgentGatewayClient;
+use crate::proto::{
+    AgentMessage, DevPackage, Hello, InstalledPackage, PeerEndpoint, RunningTask, ServerMessage,
+    Welcome, agent_message, server_message,
+};
+use crate::{capabilities, clock, environment, secret};
+
 /// 已完成握手的连接。
 pub struct Connection {
     pub welcome: Welcome,
@@ -18,7 +31,7 @@ pub struct HelloContent {
     pub dev_packages: Vec<DevPackage>,
     /// 手上的任务：正在执行（含安装中）的，以及已经结束、结果还没收到 Ack 的。
     pub running_tasks: Vec<RunningTask>,
-    /// 供其它 Agent 连接的端口（[`peer::serve`] 的结果）；没有监听时为 None。
+    /// 供其它 Agent 连接的端口（[`peer::serve`](crate::peer::serve) 的结果）；没有监听时为 None。
     pub peer: Option<PeerEndpoint>,
 }
 
