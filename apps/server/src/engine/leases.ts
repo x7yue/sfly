@@ -103,6 +103,10 @@ export async function renewHeld(
 /**
  * 周期扫描（control-plane.ts）：租约过期的运行中任务以 agent_lost 失败（按重试配置派回同一个 Agent），
  * 排队超时的任务以 env_error 失败（不重试）。返回失败的任务数。
+ *
+ * Agent 重连之后在准备环境（已推送 Welcome、还没收到之后的第一次心跳）时，它手上的任务不过期（#1020）：Hello 里上报了、
+ * 控制面让它继续的尝试还在 Agent 上执行，只是准备环境期间不发心跳；准备多久（下载新的 SDK、镜像慢）不受心跳时序的约束。
+ * 第一次心跳照常续约（{@link renewHeld}），准备期间断开的连接不再算准备中，到期的照常判丢。
  */
 export async function expireTasks(
 	driver: ChainDriver,
@@ -123,12 +127,22 @@ export async function expireTasks(
 			.where(expired(step.now))
 			.orderBy(asc(tasks.seq))
 			.for("update");
+		let failed = 0;
 		for (const task of due) {
 			if (task.status === "queued") await queueTimedOut(driver, step, task, hub);
+			else if (preparing(hub, task)) continue;
 			else await agentLost(driver, step, task, "任务租约已过期");
+			failed++;
 		}
-		return due.length;
+		return failed;
 	});
+}
+
+/** 任务的 Agent 此刻在准备环境：已推送 Welcome 的连接（`AgentHub.connection`）还没收到之后的第一次心跳（#219）。 */
+function preparing(hub: QueueTimeoutHub, task: TaskRow): boolean {
+	const agent = taskAgent(task);
+	const conn = agent && hub.connection(agent);
+	return conn !== undefined && !conn.ready;
 }
 
 /**
@@ -156,7 +170,7 @@ async function agentLost(
 	await driver.failTask(step, task, "agent_lost", `Agent ${task.agentName} 失联：${reason}`);
 }
 
-/** 判断排队超时的原因要用到的连接状态：Agent 注册表（`AgentHub`）的一部分。 */
+/** 判断排队超时的原因、租约过期时 Agent 在不在准备环境要用到的连接状态：Agent 注册表（`AgentHub`）的一部分。 */
 export interface QueueTimeoutHub {
 	connection(agent: AgentRef): Pick<AgentConnection, "ready" | "info"> | undefined;
 	versionMismatch(info: { agent_version: string }): boolean;
