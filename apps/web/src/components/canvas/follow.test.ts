@@ -133,7 +133,7 @@ describe("跟随执行的镜头框选", () => {
 		expect(inside(onScreen(v, region), area)).toBe(true);
 	});
 
-	it("卡片长高了（显示关注项、正在做的事）：按量出来的高度框，长高的卡片和子流程区域放在可见区域的正中", () => {
+	it("卡片长高了（多了「正在做」一行）：按量出来的高度框，长高的卡片和子流程区域放在可见区域的正中", () => {
 		const grown: LayoutDocument = {
 			...layout,
 			nodes: layout.nodes.map((n) => (n.id === "c" || n.id === "s1" ? { ...n, height: 180 } : n)),

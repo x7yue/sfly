@@ -116,17 +116,15 @@ export const FOCUS = {
 	notVersioned: `${TERM.focusItem}属于${INSPECTOR_PAGE.sceneSettings}，不属于场景版本：改动立即生效，不产生新版本。`,
 	/** 有异常的关注项的统称：概览里列出它们的那一段的标题，读数和图表的可访问名称里异常原因的前缀。 */
 	attention: "需要注意",
-	/** 「3 个关注项」：画布节点卡片的可访问名称。 */
-	itemCount: (count: number) => `${count} 个${TERM.focusItem}`,
-	/** 「1 项需要注意」：控制台运行块的读数区标题旁、画布节点卡片和 Agent 槽位格的可访问名称、画布检查器里关注项的标题旁。 */
+	/** 「1 项需要注意」：控制台运行块的读数区标题旁。 */
 	attentionCount: (count: number): string => `${count} 项${FOCUS.attention}`,
-	/** 只放得下前几项时，其余的个数（`moreLabel` 加上「关注项」）：控制台运行块读数区的最后一格、画布节点卡片和 Agent 槽位格的最后一行。 */
+	/** 只放得下前几项时，其余的个数（`moreLabel` 加上「关注项」）：控制台运行块读数区的最后一格。 */
 	moreItems: (count: number): string => `${moreLabel(count)}${TERM.focusItem}`,
 	/** 场景没设关注项时，控制台运行块读数区的最后一格：放不下的是主指标，不是关注项。 */
 	morePrimary: (count: number): string => `${moreLabel(count)}${TERM.primaryMetric}`,
 	/** 场景设了关注项，但它们所在的节点都不在这次运行的版本里：概览和控制台运行块的读数区共用。 */
 	noneInRun: `这次运行里没有可显示的${TERM.focusItem}：场景设置的${TERM.focusItem}所在的节点不在这次运行的版本里。`,
-	/** 场景没有设置关注项，显示的是执行中节点的主指标：概览的标题旁、控制台运行块的读数区标题旁和 Agent 槽位格里的主指标共用这一句。 */
+	/** 场景没有设置关注项，显示的是执行中节点的主指标：概览的标题旁和控制台运行块的读数区标题旁共用这一句。 */
 	noneSet: `场景没有设置${TERM.focusItem}`,
 	/** 运行已经结束、场景没设关注项：概览里这一栏只写这一句（主指标是执行中节点的，结束后不会再有读数）。 */
 	endedNoneSet: `运行结束后不再显示执行中节点的${TERM.primaryMetric}。设置${TERM.focusItem}后，这里会显示它们的最终值。`,
@@ -144,6 +142,8 @@ export const FOCUS = {
 	otherAlerts: "其他警告与错误",
 	/** 上面那一段没有内容时的说明。 */
 	noOtherAlerts: "没有其他警告与错误",
+	/** 画布运行状态检查器不选节点时去运行监控概览看关注项的链接（关注项的读数只在概览里，#819）。 */
+	inMonitor: `在运行监控里看${TERM.focusItem}`,
 	/** 有异常的关注项排在最前：概览的副标题和场景设置的「关注项」页共用这一句。 */
 	anomalyFirst: "有异常的项排在最前",
 	/**

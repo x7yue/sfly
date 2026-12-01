@@ -1,5 +1,4 @@
 import {
-	type RunFocus,
 	type RunMetricCatalog,
 	type RunView,
 	runsApi,
@@ -9,7 +8,6 @@ import { useQuery } from "@tanstack/react-query";
 import { applyNodeChanges, type NodeChange } from "@xyflow/react";
 import { useCallback, useMemo, useState } from "react";
 import { type SfNode, toFlow } from "#/components/canvas/flow";
-import { useRunFocus } from "#/focus/use-run-focus";
 import { apiQuery } from "#/lib/api";
 import { ownership } from "#/lib/in-project";
 import { runViewQuery, useLiveRun } from "#/monitor/live-run";
@@ -31,14 +29,12 @@ export type CanvasRun =
 			doc: StoredOrchestrationDocument | undefined;
 			/** 运行的指标目录（节点卡片的主指标槽、检查器的图表）；还在加载时为 undefined。 */
 			metrics: RunMetricCatalog | undefined;
-			/** 运行的关注项读数（只要最新值：节点卡片、检查器）；还在加载时为 undefined。 */
-			focus: RunFocus | undefined;
 	  };
 
 /**
  * 画布「运行状态」模式的数据：指定的运行（从监控页带入），否则这个场景最近一次运行；
- * 运行中通过 SSE 实时更新（run 事件与指标增量）；指标目录供节点卡片的主指标槽和检查器的图表使用；
- * 关注项读数（`useRunFocus`，运行中每 2 秒重新读取）供节点卡片和检查器使用。
+ * 运行中通过 SSE 实时更新（run 事件与指标增量）；指标目录供节点卡片的主指标槽和检查器的图表使用。
+ * 不读关注项的读数：它们只在运行监控概览里（#819）。
  * enabled 为 false（编辑模式）时不请求。
  *
  * 地址带进来的运行（`?run=`）不在路径里，要先对着路径里的场景核对（`lib/in-project.tsx` 的 `ownership`）：
@@ -68,11 +64,6 @@ export function useCanvasRun(
 		...versionQuery(orchestrationId, run?.orchestration_version ?? 0),
 		enabled: enabled && !!run,
 	});
-	const focus = useRunFocus(run?.id ?? "", {
-		live: run?.status === "running",
-		points: 0,
-		enabled: enabled && !!run,
-	});
 	const overlay = useMemo(() => (run ? runOverlay(run) : undefined), [run]);
 
 	if (run && overlay) {
@@ -82,7 +73,6 @@ export function useCanvasRun(
 			overlay,
 			doc: version.data?.document,
 			metrics: metrics.data,
-			focus: focus.data,
 		};
 	}
 	if (owned.status === "elsewhere") return { status: "foreign" };

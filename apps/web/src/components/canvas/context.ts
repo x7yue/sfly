@@ -18,7 +18,6 @@ import { type CanvasSelection, NO_SELECTION } from "./selection";
  *   regionMeta 替换子流程区域标题行右侧的「由 X 触发 · N 个节点」（例如实例状态与实例切换）。
  * - 正在做（#356）：decorateNode 返回 `activity`，执行中的卡片第二行写它（有主指标时另起一行，卡片往下长），
  *   可访问名称里也有它。
- * - 关注项（#353）：decorateNode 返回 `focus`，卡片上边线外是眼睛图标和数量，节点开始执行以后两行字下面列出前两项。
  * - 版本对比（#40）：decorateNode 返回 `mark`（新增 / 删除 / 修改）和 `status`（卡片上边线外差异标记的文字和颜色，#813）；
  *   配合 FlowCanvas 的 `editable={false}` 做只读画布。
  */
@@ -57,22 +56,8 @@ export interface NodeDecoration {
 	 * （卡片不变高）；有主指标时另起一行，卡片往下长一行。
 	 */
 	activity?: CurrentActivity;
-	/** 属于这个节点的关注项（运行状态下，场景设了关注项时）；没设时，主指标有异常的节点只带说明异常原因的 `label`。 */
-	focus?: CardFocus;
 	/** 版本对比的差异标记。 */
 	mark?: "added" | "removed" | "changed";
-}
-
-/** 节点卡片上属于这个节点的关注项（场景没设关注项时是主指标，只有 `label`）。 */
-export interface CardFocus {
-	/** 关注项的个数：卡片上边线外眼睛图标旁的数量；场景没设关注项时没有。 */
-	count?: number;
-	/** 接在卡片可访问名称后面的一段：个数，有异常时还有几项需要注意和原因（CardFocus.tsx 的 `cardFocusLabel`）。 */
-	label: string;
-	/**
-	 * 两行字下面的前两项和「还有 N 个关注项」：节点开始执行以后才有，还没开始时没有。卡片按内容长高。
-	 */
-	rows?: ReactNode;
 }
 
 /**

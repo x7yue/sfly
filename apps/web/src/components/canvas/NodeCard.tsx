@@ -10,7 +10,6 @@ import { untrustedPlain } from "#/lib/untrusted-text";
 import { BaseHandle } from "@/components/ui/base-handle";
 import { BaseNode, BaseNodeHeaderTitle } from "@/components/ui/base-node";
 import { ActivityLine } from "./ActivityLine";
-import { FocusBadge } from "./CardFocus";
 import { CANVAS_GROUND, type NodeDecoration, useFlowCanvas } from "./context";
 import { DiffMark } from "./DiffMark";
 import type { SfNode } from "./flow";
@@ -78,10 +77,10 @@ type SfKindIcon = (typeof KIND_META)[keyof typeof KIND_META]["icon"];
  * 节点卡片（docs/DESIGN-SYSTEM.md §2.3「站点胶囊」）：一枚矮胶囊，左边一盏站点灯（编辑时是种类图标，运行时是状态标记），
  * 第一行是标题和右侧的数字（运行时的进度、耗时；编辑时的警告），第二行是节点类型的标题（已经是卡片标题时是备注的第一句，
  * 都没有时是节点 ID，见 cardSubtitle），运行时后面接失败原因或主指标；执行中、等待中的底边有一条进度线。
- * 执行中的站第二行写此刻正在做的事（有主指标时另起一行）；有关注项时上边线外左侧是个数，开始执行后两行字下面列出前两项，
- * 卡片按内容长高。上边线外右侧是标签（always、另选的 Agent、重试）。端口常显：左侧链入口，右侧链出口，
- * 异步任务节点底部的调度出口；子流程入口节点左侧接收调度连线。叠加的运行状态、正在做的事、主指标、关注项、差异标记
- * 来自 FlowCanvas 的 decorateNode（见 context.ts）。
+ * 执行中的站第二行写此刻正在做的事（有主指标时另起一行，卡片按内容长高）。上边线外右侧是标签（always、另选的 Agent、
+ * 重试）。端口常显：左侧链入口，右侧链出口，异步任务节点底部的调度出口；子流程入口节点左侧接收调度连线。
+ * 叠加的运行状态、正在做的事、主指标、差异标记来自 FlowCanvas 的 decorateNode（见 context.ts）。关注项不在卡片上，
+ * 在运行监控概览里（#819）。
  */
 export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 	const { info, ports, grounds, decorateNode } = useFlowCanvas();
@@ -111,21 +110,17 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 	const statusId = useId();
 	const noteId = useId();
 	const activityId = useId();
-	const focusId = useId();
 	const activity = decoration?.activity;
-	const focus = decoration?.focus;
-	const focusRows = focus?.rows;
-	// 「正在做」写在第二行的类型标题后面；第二行已经有失败原因、主指标时另起一行。关注项列在两行字下面。
-	// 多出来的行让卡片按内容长高（缩小视图时它们都隐藏，卡片回到原高度）。
-	const activityRow = activity !== undefined && decoration?.detail !== undefined;
-	const grows = focusRows !== undefined || activityRow;
+	// 「正在做」写在第二行的类型标题后面；第二行已经有失败原因、主指标时另起一行，卡片按内容长高
+	// （缩小视图时这一行隐藏，卡片回到原高度）。
+	const grows = activity !== undefined && decoration?.detail !== undefined;
 
 	return (
 		<BaseNode
 			role="button"
 			tabIndex={-1}
 			// 名称：「节点 ID，种类，标题」（aria-label，由自己的 id 引用）接上右侧的状态（运行状态和数字、警告、差异标记），
-			// 执行中再接上「正在做 X」，有关注项时最后是关注项的个数（有异常时写几项需要注意、为什么）。
+			// 执行中再接上「正在做 X」。
 			id={cardId}
 			aria-label={[
 				`节点 ${id}`,
@@ -134,9 +129,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 			]
 				.filter(Boolean)
 				.join("，")}
-			aria-labelledby={[cardId, statusId, activity && activityId, focus && focusId]
-				.filter(Boolean)
-				.join(" ")}
+			aria-labelledby={[cardId, statusId, activity && activityId].filter(Boolean).join(" ")}
 			// 备注是描述：读屏用户用方向键切到节点时跟在名称后面读到（图标本身不可聚焦，见 NoteIcon）。
 			aria-describedby={note ? noteId : undefined}
 			aria-pressed={selected}
@@ -187,7 +180,6 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				"data-[mark=removed]:border-dashed data-[mark=removed]:border-danger data-[mark=removed]:text-fg-2 data-[mark=removed]:[&_[data-slot=base-node-title]]:line-through",
 			)}
 		>
-			{focus && <FocusBadge id={focusId} focus={focus} />}
 			{tags.length > 0 && (
 				// 标签贴在卡片上边线外面：语义缩放时标签和标题的字都会放大，压进卡片就会盖住标题。
 				<div className={cn("absolute right-5 bottom-[calc(100%-1px)] flex gap-1", LOD_HIDDEN)}>
@@ -310,10 +302,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 						/>
 					)}
 				</div>
-				{activity && activityRow && (
-					<ActivityLine id={activityId} activity={activity} variant="row" />
-				)}
-				{focusRows}
+				{activity && grows && <ActivityLine id={activityId} activity={activity} variant="row" />}
 			</div>
 			{decoration?.progress !== undefined && (
 				// 进度线（执行中有总数的进度）：卡片底边一条 2px 的线，看全图时收起。
