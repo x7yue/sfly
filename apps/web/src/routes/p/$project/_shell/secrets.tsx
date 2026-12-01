@@ -41,7 +41,6 @@ function ProjectSecretsRoute() {
 			<PageHeader
 				title={PAGE.projectSecrets}
 				count={secrets.data?.secrets.length}
-				description={<span className="font-mono text-fg-1">{project}</span>}
 				actions={
 					secrets.data &&
 					secrets.data.secrets.length > 0 && (
