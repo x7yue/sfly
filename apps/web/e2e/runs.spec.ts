@@ -1,3 +1,4 @@
+import { actAs } from "../../server/test/support/credentials.js";
 import { expect, test } from "./fixtures";
 import { advance, runDocument as document } from "./run-records";
 import {
@@ -72,7 +73,9 @@ test("历史运行显示为表格：编号、场景、状态与失败节点、�
 		table.getByRole("row", { name: new RegExp(ok.slice(0, 8)) }).getByRole("cell"),
 	).toHaveText([ok.slice(0, 8), "撮合压测", "成功", "", "v1", "tester", "01-01 08:00", "1m 30s"]);
 	const failedRow = table.getByRole("row", { name: new RegExp(failed.slice(0, 8)) });
-	await expect(failedRow.getByRole("cell").nth(2)).toHaveText("失败 · check");
+	await expect(failedRow.getByRole("cell").nth(2)).toHaveText(/^失败 · check/);
+	// 状态下面一行是失败原因（#812）：假 Agent 报的失败信息。
+	await expect(failedRow.locator("[data-failure-reason]")).toHaveText("boom");
 	// 入口成功、check 失败、最后一个节点被跳过：被跳过的不算已完成，单独计数。
 	await expect(failedRow.getByRole("img", { name: "主链 1/3，跳过 1" })).toBeVisible();
 	// 从新到旧。
@@ -106,6 +109,10 @@ test("按状态、场景、编号或触发人筛选，筛选条件放在地址�
 
 	const status = page.getByRole("group", { name: "状态" });
 	await expect(status.getByRole("button", { name: "运行中 2" })).toBeVisible();
+	// 四个状态都给计数，0 也写（#812）。
+	await expect(status.getByRole("button", { name: "失败 1" })).toBeVisible();
+	await expect(status.getByRole("button", { name: "成功 0" })).toBeVisible();
+	await expect(status.getByRole("button", { name: "已取消 0" })).toBeVisible();
 	await status.getByRole("button", { name: /失败/ }).click();
 	await expect(page).toHaveURL(/status=failed/);
 	await expect(cards).toHaveCount(0);
@@ -260,7 +267,7 @@ test("列表页的键盘：/ 聚焦搜索框，↓ 与 J / K 从进行中的卡�
 	await expect(page).toHaveURL(new RegExp(`/runs/${done}(\\?|$)`));
 });
 
-test("历史运行表：场景列吃掉多出来的宽度，其余列按内容收紧，宽屏上编号、状态、开始、耗时聚在一起；场景名被截断时悬停显示全文", async ({
+test("历史运行表：场景列按内容定宽，最宽 20rem（太长时截断，悬停显示全文）；状态列吃掉多出来的宽度，其余列按内容收紧（#812）", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -284,8 +291,14 @@ test("历史运行表：场景列吃掉多出来的宽度，其余列按内容�
 	};
 	const narrow = await columns(1280);
 	const wide = await columns(1920);
-	expect(wide[1]).toBeGreaterThan((narrow[1] ?? 0) + 500);
-	expect([wide[0], ...wide.slice(2)]).toEqual([narrow[0], ...narrow.slice(2)]);
+	// 状态列（第 3 列）吃掉多出来的宽度，别的列宽度不随窗口变。
+	expect(wide[2]).toBeGreaterThan((narrow[2] ?? 0) + 500);
+	expect([...wide.slice(0, 2), ...wide.slice(3)]).toEqual([
+		...narrow.slice(0, 2),
+		...narrow.slice(3),
+	]);
+	// 场景列最宽 20rem（320px）加单元格左右各 12px 的内边距。
+	expect(narrow[1]).toBeLessThanOrEqual(344);
 
 	await page.setViewportSize({ width: 1280, height: 900 });
 	await page.goto("/runs");
@@ -293,6 +306,73 @@ test("历史运行表：场景列吃掉多出来的宽度，其余列按内容�
 	await expect(name).toHaveAttribute("data-truncated", "true");
 	await name.hover();
 	await expect(page.locator('[data-slot="tooltip-content"]')).toContainText(longName);
+});
+
+test("失败的行下面一行是失败原因：错误信息的第一行，secret 值是掩码，不带堆栈；放不下时截断，悬停看这一行的全文（#812）", async ({
+	page,
+	controlPlane,
+	connectAgent,
+}) => {
+	const SECRET = "fake-token-812-e2e";
+	const agent = await connectAgent({ name: "agent", slots: 4 });
+	await publishPackage(controlPlane);
+	const base = document();
+	const scenario = await createScenario(controlPlane, "带密钥的冒烟", {
+		...base,
+		nodes: base.nodes.map((n) =>
+			n.id === "entry" ? { ...n, params: [{ name: "token", type: "string", secret: true }] } : n,
+		),
+	});
+	const res = await controlPlane.fetch(`/orchestrations/${scenario}/runs`, {
+		method: "POST",
+		headers: { "content-type": "application/json", ...actAs("tester") },
+		body: JSON.stringify({ params: { token: SECRET } }),
+	});
+	expect(res.status, await res.clone().text()).toBe(201);
+	const tail = "后面还有很长的说明".repeat(30);
+	await agent.fail(
+		await agent.nextAssign(),
+		`下单被拒：token=${SECRET} 无效，${tail}\nTraceback (most recent call last):\n  File "check.py", line 3`,
+	);
+
+	await page.goto("/runs");
+	const row = page.getByRole("table", { name: "历史运行" }).getByRole("row").nth(1);
+	const reason = row.locator("[data-failure-reason]");
+	await expect(reason).toContainText("下单被拒：token=****** 无效");
+	await expect(row).not.toContainText(SECRET);
+	await expect(row).not.toContainText("Traceback");
+	const line = reason.locator('[data-slot="truncate"]');
+	await expect(line).toHaveAttribute("data-truncated", "true");
+	await line.hover();
+	await expect(page.locator('[data-slot="tooltip-content"]')).toContainText(tail.slice(0, 40));
+});
+
+test("有子流程的运行：进度列每行方块前面写链名（主链、子流程名称）；只有主链一行时不写（#812）", async ({
+	page,
+	controlPlane,
+	connectAgent,
+}) => {
+	const agent = await connectAgent({ name: "agent", slots: 4 });
+	await publishPackage(controlPlane);
+	const daily = await createScenario(controlPlane, "日终数据处理", document({ subflow: true }));
+	const smoke = await createScenario(controlPlane, "冒烟", document());
+	const withSubflow = await triggerRun(controlPlane, daily);
+	await agent.succeed(await agent.nextAssign());
+	// check 成功之后派发子流程：主链的 verify 和子流程的 probe 都派过来。
+	await agent.succeed(await agent.nextAssign());
+	await agent.succeed(await agent.nextAssign());
+	const mainOnly = await triggerRun(controlPlane, smoke);
+	await agent.succeed(await agent.nextAssign());
+	await agent.succeed(await agent.nextAssign());
+
+	await page.goto("/runs");
+	const table = page.getByRole("table", { name: "历史运行" });
+	await expect(table.getByRole("row")).toHaveCount(3);
+	const labelled = table.getByRole("row", { name: new RegExp(withSubflow.slice(0, 8)) });
+	await expect(labelled.locator("[data-chain-label]")).toHaveText(["主链", "sub"]);
+	await expect(labelled.getByRole("img", { name: "子流程 sub 2/2" })).toBeVisible();
+	const plain = table.getByRole("row", { name: new RegExp(mainOnly.slice(0, 8)) });
+	await expect(plain.locator("[data-chain-label]")).toHaveCount(0);
 });
 
 test("进行中的卡片：运行的状态标签脉冲一处，当前节点的状态点静止，排队中的节点是灰色半实心圈（不是琥珀）", async ({
