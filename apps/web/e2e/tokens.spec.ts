@@ -35,9 +35,9 @@ test.describe("个人令牌页", () => {
 			.getByRole("banner")
 			.getByRole("button", { name: /管理员/ })
 			.click();
-		await page.getByRole("menuitem", { name: "令牌" }).click();
+		await page.getByRole("menuitem", { name: "个人令牌" }).click();
 		await expect(page).toHaveURL(/\/account\/tokens$/);
-		await expect(page.getByRole("heading", { name: "令牌", exact: true })).toBeVisible();
+		await expect(page.getByRole("heading", { name: "个人令牌", exact: true })).toBeVisible();
 		await expect(page.getByText("还没有个人令牌")).toBeVisible();
 
 		await page.getByRole("button", { name: "签发令牌" }).click();

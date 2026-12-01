@@ -272,7 +272,7 @@ export const PAGE = {
 	agents: "Agent 管理",
 	packages: "节点包管理",
 	feishuBots: "飞书机器人",
-	tokens: "令牌",
+	tokens: "个人令牌",
 	projectTokens: "项目令牌",
 	projectSecrets: "项目密钥",
 	projectSettings: "项目设置",

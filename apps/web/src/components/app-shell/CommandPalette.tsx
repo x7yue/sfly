@@ -17,15 +17,17 @@ import {
 	RadioIcon,
 	RotateCcwIcon,
 	SaveIcon,
+	TicketIcon,
 	WorkflowIcon,
 } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { KeyHint, Keys } from "#/components/page";
+import { useProjectPages } from "#/components/projects/project-pages";
 import { runShortcut, usePaletteCommands } from "#/components/shortcuts";
 import { runStatusView } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
 import { apiQuery } from "#/lib/api";
-import { ACTION } from "#/lib/copy";
+import { ACTION, PAGE } from "#/lib/copy";
 import { shortId } from "#/lib/format";
 import { toggleMotionPaused, useMotionPaused } from "#/lib/motion-pause";
 import { useProject } from "#/lib/project";
@@ -49,7 +51,7 @@ import { toggleSidebar } from "./sidebar-state";
  * 分组：「当前页面」是当前页面绑定了处理函数、并在注册表里带 `palette` 的快捷键（取消运行、保存……），名称和按键
  * 都取自注册表，页面状态变了（运行结束、没有失败节点）就自动出现或消失；「跳转」来自 navigation.ts；
  * 「场景」来自场景列表（进入编排画布）；「运行」是最近的运行（进入运行监控）；「运行场景」打开该场景的运行抽屉；
- * 「命令」在下面的 commands 里登记。`scope` 为 `run-scenario` 时（控制台的「运行场景」按钮）只列出「运行场景」一组。
+ * 「命令」在下面的 commands 里登记；最后一组「项目和账号」是当前项目的管理页（按范围列，同项目切换菜单）和个人令牌（#1076），搜得到、不占默认的位置。`scope` 为 `run-scenario` 时（控制台的「运行场景」按钮）只列出「运行场景」一组。
  * 页面要加命令先在注册表登记并加 `palette`，再用 useShortcut 绑定；与页面无关的命令往 commands 里加一项，
  * 带快捷键的命令写上 shortcut，面板里会显示对应的按键。
  */
@@ -83,6 +85,7 @@ export function CommandPalette({
 		enabled: open,
 	});
 	const scenarios = orchestrations.data?.orchestrations ?? [];
+	const projectPages = useProjectPages(project);
 	const motionPaused = useMotionPaused();
 
 	const run = (action: () => void) => {
@@ -262,6 +265,29 @@ export function CommandPalette({
 									)}
 								</CommandItem>
 							))}
+						</CommandGroup>
+					)}
+					{all && (
+						<CommandGroup heading="项目和账号">
+							{projectPages.map((page) => (
+								<CommandItem
+									key={page.to}
+									value={`project-page:${page.to}`}
+									keywords={[page.label]}
+									onSelect={() => run(() => navigate({ to: page.to, params: { project } }))}
+								>
+									<page.icon />
+									{page.label}
+								</CommandItem>
+							))}
+							<CommandItem
+								value="account:tokens"
+								keywords={[PAGE.tokens]}
+								onSelect={() => run(() => navigate({ to: "/account/tokens" }))}
+							>
+								<TicketIcon />
+								{PAGE.tokens}
+							</CommandItem>
 						</CommandGroup>
 					)}
 				</CommandList>
