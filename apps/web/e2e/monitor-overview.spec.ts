@@ -229,6 +229,51 @@ test("取消的运行也先打开详情", async ({ page, controlPlane, connectAg
 	await expect(viewTab(page, "详情")).toHaveAttribute("aria-selected", "true");
 });
 
+test("成功的运行第一次打开详情（#811）；手动切到概览之后浏览器记住概览；没有其他警告时概览只在链路下面写一行小字", async ({
+	page,
+	controlPlane,
+	connectAgent,
+	clock,
+}) => {
+	const agent = await connectAgent({ name: "agent-a" });
+	await publishPackage(controlPlane);
+	const scenarioId = await createScenario(controlPlane, "巡检", scenarioUsing("agent-a"));
+	const runId = await triggerRun(controlPlane, scenarioId);
+	await agent.succeed(await agent.nextAssign());
+	await page.clock.setFixedTime(clock.now());
+
+	// 第一次打开：详情，自动打开的不算用户的选择，浏览器里不记。
+	await page.goto(`/runs/${runId}`);
+	await expect(page.getByTestId("run-status")).toHaveText("成功");
+	await expect(viewTab(page, "详情")).toHaveAttribute("aria-selected", "true");
+	await expect(page).toHaveURL(new RegExp(`/runs/${runId}\\?view=detail$`));
+	await expect(timeline(page)).toBeVisible();
+	expect(await page.evaluate(() => window.localStorage.getItem("sfly.monitor.view"))).toBeNull();
+
+	// 手动切到概览：记住概览。没有其他警告与错误：不画那一段，链路下面一行小字。
+	await viewTab(page, "概览").click();
+	await expect(page.getByRole("heading", { name: "链路", level: 2, exact: true })).toBeVisible();
+	expect(await page.evaluate(() => window.localStorage.getItem("sfly.monitor.view"))).toBe(
+		"overview",
+	);
+	await expect(page.getByTestId("no-other-warnings")).toHaveText("没有其他警告与错误。");
+	await expect(page.getByRole("heading", { name: "其他警告与错误" })).toHaveCount(0);
+	const chain = await page
+		.getByRole("heading", { name: "链路", level: 2, exact: true })
+		.boundingBox();
+	const line = await page.getByTestId("no-other-warnings").boundingBox();
+	const focusHeading = await page
+		.getByRole("region", { name: "关注项", exact: true })
+		.boundingBox();
+	expect(line?.y ?? 0).toBeGreaterThan(chain?.y ?? 0);
+	expect(line?.y ?? 0).toBeLessThan(focusHeading?.y ?? 0);
+
+	// 不带视图再打开这个成功的运行：用记住的概览。
+	await page.goto(`/runs/${runId}`);
+	await expect(viewTab(page, "概览")).toHaveAttribute("aria-selected", "true");
+	await expect(page).toHaveURL(new RegExp(`/runs/${runId}\\?view=overview$`));
+});
+
 test("读数：数值类的关注项排成一条，写状态形状、名称、最新值、来源节点和多久前；累计值就是当前累计，成功的节点是最终值", async ({
 	page,
 	controlPlane,

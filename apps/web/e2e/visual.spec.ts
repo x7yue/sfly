@@ -1089,6 +1089,27 @@ test("运行监控：概览（关注项的读数和图表，没有异常）", as
 	});
 });
 
+test("运行监控：成功的运行的概览，没有其他警告与错误时链路下面只有一行小字（#811）", async ({
+	page,
+	controlPlane,
+	connectAgent,
+	clock,
+}) => {
+	const agent = await connectAgent({ name: "agent-linux" });
+	await publishPackage(controlPlane);
+	const runId = await triggerRun(
+		controlPlane,
+		await createScenario(controlPlane, "巡检", scenarioUsing("agent-linux")),
+	);
+	await agent.succeed(await agent.nextAssign());
+	await openOverview(page, clock, runId);
+	await expect(page.getByTestId("no-other-warnings")).toBeVisible();
+	await page.mouse.move(20, 880);
+	await expect(page).toHaveScreenshot("monitor-overview-success-quiet.png", {
+		mask: [...(await runIds(page)), page.locator("[data-chain-id]")],
+	});
+});
+
 test("运行监控：概览（有异常：「需要注意」、WARN 的读数、没有新数据的图表）", async ({
 	page,
 	controlPlane,
