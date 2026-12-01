@@ -21,7 +21,7 @@ export function splitPresetWarnings(warnings: DocumentWarningView[]) {
  * 边界上按字段表显示，原因另作一段（原因里的参数名两边是空格，整句处理时位置规则照样判断得到）；不是这个样子的（比控制台新的写法）
  * 整句当作别人写的一段。
  */
-export function invalidatedParts(warning: DocumentWarningView): TextPart[] {
+function invalidatedParts(warning: DocumentWarningView): TextPart[] {
 	const head = warning.target === undefined ? undefined : `运行预设「${warning.target}」`;
 	if (warning.target === undefined || head === undefined || !warning.message.startsWith(head)) {
 		return [untrusted(warning.message)];

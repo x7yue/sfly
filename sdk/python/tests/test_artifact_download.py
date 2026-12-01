@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+from ports import refused_port
 from serving import serve_in_background, stop_server
 
 from sfly.testing import run_node
@@ -253,14 +254,16 @@ def test_download_fails_once_retries_are_used_up(server: ArtifactServer, tmp_pat
     assert list((tmp_path / "w" / "got").iterdir()) == []
 
 
-def unused_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port: int = sock.getsockname()[1]
-    return port
+@pytest.fixture
+def refused() -> Iterator[int]:
+    """到这条测试结束都连不上的端口（#832，见 `refused_port`）。"""
+    with refused_port() as port:
+        yield port
 
 
-def test_each_kind_of_failure_has_its_own_message(server: ArtifactServer, tmp_path: Path) -> None:
+def test_each_kind_of_failure_has_its_own_message(
+    server: ArtifactServer, tmp_path: Path, refused: int
+) -> None:
     def failure(ref: str, name: str) -> str:
         result = run_node(
             "download_nodes:fetch", {"ref": ref, "retries": 0}, work_dir=tmp_path / name
@@ -271,7 +274,7 @@ def test_each_kind_of_failure_has_its_own_message(server: ArtifactServer, tmp_pa
         return result.error.message
 
     gone = server.serve("old.bin", status(410))
-    down = f"http://127.0.0.1:{unused_port()}/tasks/t/artifacts/a.bin"
+    down = f"http://127.0.0.1:{refused}/tasks/t/artifacts/a.bin"
 
     assert "产物引用无效" in failure("ftp://example.com/a.bin", "scheme")
     assert "产物引用无效" in failure(str(tmp_path / "no-such-file"), "path")

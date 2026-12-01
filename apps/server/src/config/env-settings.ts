@@ -42,7 +42,7 @@ const MAX_PORT = 65_535;
 const HOUR_MS = 3_600_000;
 
 /** 保留天数合不合格：大于 0、不超过 {@link MAX_RETENTION_DAYS} 的有限的数。 */
-export const isRetentionDays = (value: unknown): value is number =>
+const isRetentionDays = (value: unknown): value is number =>
 	typeof value === "number" && Number.isFinite(value) && value > 0 && value <= MAX_RETENTION_DAYS;
 
 /** 填的不是（有限的）数时补的一句：只写数字，单位在变量名里说了，不要带。 */
@@ -53,7 +53,7 @@ const numbersOnly = (unit: string, example: string): string =>
  * 保留天数不合格的说明；`source` 是它的来源（环境变量名、选项名），`actual` 是写的值，`notANumber` 是填的不是
  * （有限的）数：这时补一句只写数字、单位是天。
  */
-export const retentionDaysMessage = (source: string, actual: unknown, notANumber = false): string =>
+const retentionDaysMessage = (source: string, actual: unknown, notANumber = false): string =>
 	`${source} 不合法：保留天数必须是大于 0、不超过 ${MAX_RETENTION_DAYS} 的数（天），实际是 ${String(actual)}${notANumber ? numbersOnly("天", "30") : ""}。不想清理就填 ${MAX_RETENTION_DAYS}（约 100 年）`;
 
 /**
@@ -65,7 +65,7 @@ export const retentionDaysMessage = (source: string, actual: unknown, notANumber
 export const MIN_LOGIN_IDLE_MS = 2 * LOGIN_TOUCH_INTERVAL_MS;
 
 /** 登录的空闲期限（毫秒）合不合格：{@link MIN_LOGIN_IDLE_MS} 到 {@link MAX_LOGIN_IDLE_HOURS} 小时之间的整数。 */
-export const isLoginIdleMs = (value: unknown): value is number =>
+const isLoginIdleMs = (value: unknown): value is number =>
 	typeof value === "number" &&
 	Number.isInteger(value) &&
 	value >= MIN_LOGIN_IDLE_MS &&
@@ -80,15 +80,11 @@ const MIN_LOGIN_IDLE_HOURS_TEXT = String(
 const LOGIN_IDLE_WHY = `下限是登录续期间隔（${LOGIN_TOUCH_INTERVAL_MS / 1000} 秒）的两倍：续期只在距上次续期满这么久之后的请求里做，期限比这短，一直在用的登录也会过期`;
 
 /** 环境变量（单位是小时）里登录的空闲期限不合格的说明；`notANumber` 同 {@link retentionDaysMessage}。 */
-export const loginIdleHoursMessage = (
-	source: string,
-	actual: unknown,
-	notANumber = false,
-): string =>
+const loginIdleHoursMessage = (source: string, actual: unknown, notANumber = false): string =>
 	`${source} 不合法：登录的空闲期限必须是 ${LOGIN_IDLE_RANGE}之间的数（单位是小时，可以带小数；${MIN_LOGIN_IDLE_MS / 60_000} 分钟换算成小时要写 ${MIN_LOGIN_IDLE_HOURS_TEXT} 或更大），实际是 ${String(actual)}${notANumber ? numbersOnly("小时", "12") : ""}。${LOGIN_IDLE_WHY}`;
 
 /** 程序选项（单位是毫秒）里登录的空闲期限不合格的说明。 */
-export const loginIdleMsMessage = (source: string, actual: unknown): string =>
+const loginIdleMsMessage = (source: string, actual: unknown): string =>
 	`${source} 不合法：登录的空闲期限必须是 ${MIN_LOGIN_IDLE_MS} 到 ${MAX_LOGIN_IDLE_HOURS * HOUR_MS} 毫秒之间的整数（${LOGIN_IDLE_RANGE}），实际是 ${String(actual)}。${LOGIN_IDLE_WHY}`;
 
 /** 后台定期任务的最短间隔（毫秒）的下限：最频繁的任务（任务租约过期）默认就是这么久，再短也不会更快。 */
@@ -97,7 +93,7 @@ export const MIN_BACKGROUND_INTERVAL_MS = 250;
 export const MAX_BACKGROUND_INTERVAL_MS = HOUR_MS;
 
 /** 后台定期任务的最短间隔（毫秒）合不合格：{@link MIN_BACKGROUND_INTERVAL_MS} 到 {@link MAX_BACKGROUND_INTERVAL_MS} 之间的整数。 */
-export const isBackgroundIntervalMs = (value: unknown): value is number =>
+const isBackgroundIntervalMs = (value: unknown): value is number =>
 	typeof value === "number" &&
 	Number.isInteger(value) &&
 	value >= MIN_BACKGROUND_INTERVAL_MS &&
@@ -107,7 +103,7 @@ const BACKGROUND_INTERVAL_WHY =
 	"比它短的后台定期任务（任务租约过期、飞书通知的兜底、指标写入……）按它的间隔跑，长的不变；设得越长，这些事发生得越晚";
 
 /** 环境变量（单位是秒）里后台定期任务的最短间隔不合格的说明；`notANumber` 同 {@link retentionDaysMessage}。 */
-export const backgroundIntervalSecondsMessage = (
+const backgroundIntervalSecondsMessage = (
 	source: string,
 	actual: unknown,
 	notANumber = false,
@@ -115,7 +111,7 @@ export const backgroundIntervalSecondsMessage = (
 	`${source} 不合法：后台定期任务的最短间隔必须是 ${MIN_BACKGROUND_INTERVAL_MS / 1000} 到 ${MAX_BACKGROUND_INTERVAL_MS / 1000} 之间的数（单位是秒，可以带小数，精确到毫秒），实际是 ${String(actual)}${notANumber ? numbersOnly("秒", "2") : ""}。${BACKGROUND_INTERVAL_WHY}`;
 
 /** 程序选项（单位是毫秒）里后台定期任务的最短间隔不合格的说明。 */
-export const backgroundIntervalMsMessage = (source: string, actual: unknown): string =>
+const backgroundIntervalMsMessage = (source: string, actual: unknown): string =>
 	`${source} 不合法：后台定期任务的最短间隔必须是 ${MIN_BACKGROUND_INTERVAL_MS} 到 ${MAX_BACKGROUND_INTERVAL_MS} 毫秒之间的整数，实际是 ${String(actual)}。${BACKGROUND_INTERVAL_WHY}`;
 
 /** 端口合不合格：0 到 65535 之间的整数（0 是让系统选一个空闲端口）。 */
@@ -296,7 +292,7 @@ export const AGENT_TOKEN_MIN_LENGTH = 32;
  * 共享令牌（`SFLY_AGENT_TOKEN`）：库里存的是不加盐的 SHA-256，对随机串够用，对人设的弱口令不够（拿到备份就能离线猜）。
  * 短于 {@link AGENT_TOKEN_MIN_LENGTH} 个字符的不启动，写明怎么生成（#494）；不回显填的值。空的是没配。
  */
-export function agentTokenFromEnv(value: string | undefined): string | undefined {
+function agentTokenFromEnv(value: string | undefined): string | undefined {
 	if (value === undefined || value === "") return undefined;
 	if ([...value].length < AGENT_TOKEN_MIN_LENGTH) {
 		throw new Error(

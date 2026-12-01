@@ -30,6 +30,7 @@ services:
       SFLY_GITHUB_RELEASE_MIRROR: ${SFLY_GITHUB_RELEASE_MIRROR:-}
       SFLY_PYTHON_INSTALL_MIRROR: ${SFLY_PYTHON_INSTALL_MIRROR:-}
       SFLY_WORKBENCH_EGRESS: ${SFLY_WORKBENCH_B_EGRESS:-}
+      SFLY_WORKBENCH_DNS: ${SFLY_WORKBENCH_DNS:-} # 宿主的上游 DNS，两台一样
     healthcheck:
       test: [CMD, curl, -q, --noproxy, "*", -fsS, --max-time, "2", -o, /dev/null, "http://127.0.0.1:47123/"]
       interval: 5s
