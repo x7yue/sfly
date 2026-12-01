@@ -2,6 +2,7 @@
 // 排队超时的报错写明真实原因（docs/SEMANTICS.md §3.3 queue_timeout）。
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
+import { orchestration as chains, echo, spawn } from "./support/chains.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { ManualClock } from "./support/manual-clock.js";
@@ -109,7 +110,41 @@ describe("Agent 准备环境时的运行前检查与排队超时报错", () => {
 		expect(a.attempts).toHaveLength(1);
 	});
 
-	it("Agent 不在线时排队超时，报错原文不变", async () => {
+	it("槽位被占满时排队超时：报错写明槽位数和占着槽位的是哪次运行的哪些节点，子流程里的写明子流程（#475）", async () => {
+		const agent = await connect("agent-a");
+		await agent.disconnect();
+		agents.splice(agents.indexOf(agent), 1);
+		const busy = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 2 });
+		agents.push(busy);
+		const holding = await api.orchestrationWith(
+			chains(
+				[
+					[{ id: "entry", kind: "entry", params: [] }, spawn("go"), echo("hold")],
+					[{ id: "mon", kind: "subflow_entry", name: "监控", params: [] }, echo("sample")],
+				],
+				[["go", "mon"]],
+			),
+			"压测",
+		);
+		const holder = await api.triggerOk(holding);
+		await busy.nextAssign();
+		await busy.nextAssign();
+		const runId = await api.triggerOk(await api.orchestrationWith(orchestration("agent-a")));
+
+		// 占着槽位的两个任务一直在心跳续约（租约 30 秒），排队的任务等满 120 秒。
+		for (let waited = 0; waited < 2 * MINUTE; waited += 20 * SECOND) {
+			clock.advance(20 * SECOND);
+			await busy.heartbeat();
+		}
+		await eventually(async () => expect((await api.node(runId, "a")).status).toBe("failed"));
+		const message = (await api.node(runId, "a")).error?.message ?? "";
+		expect(message).toMatch(/^排队超过 120 秒仍未派发：Agent agent-a 的 2 个槽位都被占着：/);
+		const run = `压测（运行 ${holder.slice(0, 8)}）`;
+		expect(message).toContain(`${run}的节点 hold`);
+		expect(message).toContain(`${run}的子流程 监控 里的节点 sample`);
+	});
+
+	it("Agent 不在线时排队超时，报错写明不在线（和槽位被占满分开，#475）", async () => {
 		const gone = await connect("agent-a");
 		await gone.disconnect();
 		agents.splice(agents.indexOf(gone), 1);
@@ -119,6 +154,6 @@ describe("Agent 准备环境时的运行前检查与排队超时报错", () => {
 		await eventually(async () => expect((await api.node(runId, "a")).status).toBe("failed"));
 		const a = await api.node(runId, "a");
 		expect(a.error?.kind).toBe("env_error");
-		expect(a.error?.message).toBe("排队超过 120 秒仍未派发：Agent agent-a 不在线或没有空闲槽位");
+		expect(a.error?.message).toBe("排队超过 120 秒仍未派发：Agent agent-a 不在线");
 	});
 });
