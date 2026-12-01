@@ -1,4 +1,5 @@
 import { NODE_SIZE } from "@sfly/orchestration";
+import type { Rect } from "@xyflow/react";
 
 /**
  * 画布的几何常量——唯一来源（#35）。节点卡片的尺寸、端口位置、连线端点、子流程区域的留白、
@@ -74,4 +75,16 @@ export interface CanvasInsets {
 	right: number;
 	bottom: number;
 	left: number;
+}
+
+/** 一组矩形的外接矩形。 */
+export function unionOf(rects: readonly Rect[]): Rect {
+	const x = Math.min(...rects.map((r) => r.x));
+	const y = Math.min(...rects.map((r) => r.y));
+	return {
+		x,
+		y,
+		width: Math.max(...rects.map((r) => r.x + r.width)) - x,
+		height: Math.max(...rects.map((r) => r.y + r.height)) - y,
+	};
 }
