@@ -441,7 +441,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				position={Position.Right}
 				id="chain"
 				state={port.out ? "connected" : "open"}
-				title={port.out ? undefined : "链尾：可以从这里拖线追加节点"}
+				title={port.out ? undefined : "链尾：可以从这里拖线连到另一个节点"}
 				style={portStyle(PORTS.out)}
 			/>
 			{node.kind === "async" && (
