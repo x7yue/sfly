@@ -330,8 +330,7 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
 	const project = useProject();
 	const run = scenario.last_run;
-	const live =
-		run?.status === "running" ? runStatusView(run.status, { cancelling: run.cancelling }) : null;
+	// 运行中的状态只写在下面「最近运行」一行（#1088）：缩略图上不再放一个同样的徽标，和表格的「最近运行」一列一致。
 	return (
 		<article
 			aria-label={untrustedPlain(scenario.name)}
@@ -357,23 +356,6 @@ function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
 						{scenario.subflow_count > 0 && ` · ${scenario.subflow_count} 子流程`}
 					</Badge>
 				</div>
-				{/* 与「最近运行」里的状态链接重复：键盘和读屏用那一个。 */}
-				{run && live && (
-					<Link
-						to="/p/$project/runs/$id"
-						params={{ project, id: run.id }}
-						tabIndex={-1}
-						aria-hidden
-						className={cn(
-							"absolute top-2.25 right-2.5 inline-flex h-5 items-center rounded-md border bg-raised-2 px-1.75",
-							live.kind === "running" ? "border-signal-line" : "border-border",
-						)}
-					>
-						<StatusPill kind={live.kind} className="text-xs">
-							{live.label}
-						</StatusPill>
-					</Link>
-				)}
 			</div>
 			<div className="flex flex-1 flex-col gap-2 px-3.5 pt-3 pb-2.5">
 				<h2 className="-m-1 line-clamp-2 p-1 text-base font-semibold">
@@ -453,14 +435,13 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 							{s.name}
 						</Truncate>
 					</span>
+					{/* 没有说明时不写（#1088：每行一句「没有说明」是长期为空的占位）。 */}
 					{s.description ? (
 						// 说明是多行的正文，这里只有一行：排版的字符折成空格再截断（和卡片同一个正文规则）。
 						<Truncate untrusted className="text-xs text-fg-3">
 							{foldTextLayout(s.description)}
 						</Truncate>
-					) : (
-						<Truncate className="text-xs text-fg-3">没有说明</Truncate>
-					)}
+					) : null}
 				</>
 			),
 		}),
