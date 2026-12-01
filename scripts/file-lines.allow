@@ -8,7 +8,6 @@ apps/assistant/src/sessions.ts | 1756 | #844 待拆：先挪成块的，还超�
 apps/server/src/sessions/session-service.ts | 1452 | #844 待拆：先挪成块的，还超就拆共用状态（设计改动，先出方案、排在最后）；和 #455 第 1 项第 2 步错开
 evals/assistant/aeval/rpcprobe.py | 1432 | #844 待拆
 evals/assistant/container/rpcprobe_run.py | 1373 | #844 待拆
-apps/server/src/sessions/session-store.ts | 1287 | #844：读查询、发布、行类型已拆出；剩下的写方法共用 #insert、#publishCommitted、#serial，怎么拆和 session-service 一样先出方案、排在最后
 apps/web/src/editor/ScenarioEditor.tsx | 1282 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
 apps/web/src/monitor/BottomPanel.tsx | 1128 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
 apps/web/src/monitor/ChartWorkspace.tsx | 1084 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后

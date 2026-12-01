@@ -1,20 +1,16 @@
 import { randomUUID } from "node:crypto";
 import {
-	type ApprovableKind,
 	PERSISTED_SESSION_EVENT_TYPES,
-	type PendingOperationStatus,
 	type PersistedSessionEvent,
-	type SessionEvent,
-	SessionEventBody,
+	type SessionEventBody,
 	type SessionGrants,
 	type SessionStatus,
 } from "@sfly/schema";
-import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { Tx } from "../db/database.js";
 import { pendingOperations, sessionEvents, sessions } from "../db/schema.js";
 import type { ProjectId } from "../projects/project-id.js";
-import { type FollowSink, follow } from "./follow.js";
-import { SessionFeed } from "./session-feed.js";
+import { SessionEvents } from "./session-events.js";
 import {
 	type GrantChange,
 	grantsWith,
@@ -23,30 +19,20 @@ import {
 	writeGrantChange,
 	writeGrants,
 } from "./session-grants.js";
-import { SessionQueries } from "./session-queries.js";
 import {
-	type AssistantSource,
 	CONTROL_PLANE_ONLY_EVENTS,
-	clip,
 	DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS,
-	type DropReason,
-	dropReason,
-	type EventRow,
 	effectiveTurn,
-	type Inserted,
 	isLockTimeout,
-	isPersistedType,
 	lockSession,
 	occupied,
 	ProjectBusyError,
 	parsePersistent,
 	SessionNotFoundError,
 	type SessionRow,
-	type SnapshotBase,
-	toEvent,
 	violates,
 } from "./session-rows.js";
-import { issueSessionToken, maskSessionTokens, revokeSessionTokens } from "./session-tokens.js";
+import { issueSessionToken, revokeSessionTokens } from "./session-tokens.js";
 
 export {
 	type AssistantSource,
@@ -68,8 +54,11 @@ const PROMOTE_CANDIDATES = 20;
  * 增量（文字、工具输出、思考、排队状态、快照）只发布不存。
  *
  * 这个模块在 `src/sessions/` 下，不碰 `src/actions/`（那是性能关键路径）。
+ *
+ * 这里是会话状态的转移（建会话、开始一轮、插话、排队、停止撤队、结束、勾选、删除）；事件的记录和推送（`append` 系列、平台记录、
+ * `follow`）在基类 `SessionEvents`（./session-events.ts），读查询在 `SessionQueries`（./session-queries.ts）。
  */
-export class SessionStore extends SessionQueries {
+export class SessionStore extends SessionEvents {
 	/**
 	 * 会话令牌的写（触发、保存、恢复、复制）的事务里设置等行锁的上限（`SET LOCAL lock_timeout`，只在这个事务里有效）：超时这一次
 	 * 请求以明确的错误结束、事务回滚（{@link isLockTimeout}，HTTP 503）。放在事务的第一条语句。
@@ -155,7 +144,7 @@ export class SessionStore extends SessionQueries {
 		token?: string;
 	}> {
 		const id = randomUUID();
-		return this.#feed.serial(id, async () => {
+		return this.eventFeed.serial(id, async () => {
 			const now = this.deps.clock.now();
 			const attempt = (forceQueue: boolean) =>
 				this.deps.db.transaction(async (tx) => {
@@ -183,12 +172,12 @@ export class SessionStore extends SessionQueries {
 						await writeGrants(tx, session, input.grants);
 					}
 					const events: PersistedSessionEvent[] = [
-						(await this.#insert(tx, session, parsePersistent(user), now)).event,
+						(await this.insertEvent(tx, session, parsePersistent(user), now)).event,
 					];
 					let issued: Awaited<ReturnType<typeof issueSessionToken>>;
 					if (!queue) {
 						const started = { type: "turn_started" as const, turn: 1 };
-						events.push((await this.#insert(tx, session, parsePersistent(started), now)).event);
+						events.push((await this.insertEvent(tx, session, parsePersistent(started), now)).event);
 						// 这一轮的会话令牌：和这一轮的开始在同一个事务里签发（`./session-tokens.ts`）。
 						issued = await issueSessionToken(tx, session, now);
 					}
@@ -203,7 +192,7 @@ export class SessionStore extends SessionQueries {
 			}
 			// 事务提交的这一步之后、释放链之前：别的请求对这个会话的写排在链上，到它们执行时这个回调早就调过了。
 			if (!created.queued) started?.(id, 1);
-			await this.#feed.publishCommitted(id, created.events);
+			await this.eventFeed.publishCommitted(id, created.events);
 			const { issued, ...result } = created;
 			return issued === undefined ? result : { ...result, token: issued.token };
 		});
@@ -236,7 +225,7 @@ export class SessionStore extends SessionQueries {
 		/** 会话没有发起人的用户（建于登录之前）：签发不了这一轮的令牌，什么也没有写。 */
 		| { outcome: "no_author" }
 	> {
-		return this.#feed.serial(sessionId, async () => {
+		return this.eventFeed.serial(sessionId, async () => {
 			const now = this.deps.clock.now();
 			const attempt = (forceQueue: boolean) =>
 				this.deps.db.transaction(async (tx) => {
@@ -255,8 +244,9 @@ export class SessionStore extends SessionQueries {
 							.set({ status: "queued", queuedAt: now, lastActivityAt: touched })
 							.where(eq(sessions.id, sessionId))
 							.returning();
-						const queued = (await this.#insert(tx, row as SessionRow, parsePersistent(user), now))
-							.event;
+						const queued = (
+							await this.insertEvent(tx, row as SessionRow, parsePersistent(user), now)
+						).event;
 						return { outcome: "queued" as const, events: [queued] };
 					}
 					const [row] = await tx
@@ -271,8 +261,8 @@ export class SessionStore extends SessionQueries {
 					const running = row as SessionRow;
 					const started = { type: "turn_started" as const, turn: running.currentTurn };
 					const events = [
-						(await this.#insert(tx, running, parsePersistent(user), now)).event,
-						(await this.#insert(tx, running, parsePersistent(started), now)).event,
+						(await this.insertEvent(tx, running, parsePersistent(user), now)).event,
+						(await this.insertEvent(tx, running, parsePersistent(started), now)).event,
 					];
 					// 这一轮的会话令牌：和这一轮的开始在同一个事务里签发，同时吊销上一枚（`./session-tokens.ts`）。
 					const issued = await issueSessionToken(tx, running, now);
@@ -288,11 +278,11 @@ export class SessionStore extends SessionQueries {
 			// 事务提交的这一步之后、释放链之前（见 createWithTurn）：会话刚变成在做，调用方在这里设上「插话等 202」的门。
 			if (begun.outcome === "started") started?.(sessionId, begun.turn);
 			if (begun.outcome === "started" || begun.outcome === "queued") {
-				await this.#feed.publishCommitted(sessionId, begun.events);
+				await this.eventFeed.publishCommitted(sessionId, begun.events);
 			}
 			if (begun.outcome !== "started") return begun;
 			const { issued, ...result } = begun;
-			this.#tokensRevoked(issued?.revoked ?? []);
+			this.notifyTokensRevoked(issued?.revoked ?? []);
 			return issued === undefined ? result : { ...result, token: issued.token };
 		});
 	}
@@ -308,7 +298,7 @@ export class SessionStore extends SessionQueries {
 		| { steered: true; turn: number; event: PersistedSessionEvent }
 		| { steered: false; status: SessionStatus }
 	> {
-		return this.#feed.serial(sessionId, async () => {
+		return this.eventFeed.serial(sessionId, async () => {
 			const now = this.deps.clock.now();
 			const result = await this.deps.db.transaction(async (tx) => {
 				const session = await lockSession(tx, sessionId);
@@ -316,10 +306,10 @@ export class SessionStore extends SessionQueries {
 				// 插话写在它后面的话，下一轮取到的就是插话。
 				if (session.status !== "running" || session.queuedAt !== null)
 					return { steered: false as const, status: session.status };
-				const { event } = await this.#insert(tx, session, parsePersistent(user), now);
+				const { event } = await this.insertEvent(tx, session, parsePersistent(user), now);
 				return { steered: true as const, turn: effectiveTurn(session), event };
 			});
-			if (result.steered) await this.#feed.publishCommitted(sessionId, [result.event]);
+			if (result.steered) await this.eventFeed.publishCommitted(sessionId, [result.event]);
 			return result;
 		});
 	}
@@ -338,7 +328,7 @@ export class SessionStore extends SessionQueries {
 		| { queued: true; event: PersistedSessionEvent }
 		| { queued: false; status: SessionStatus; already: boolean; noAuthor?: true }
 	> {
-		return this.#feed.serial(sessionId, async () => {
+		return this.eventFeed.serial(sessionId, async () => {
 			const now = this.deps.clock.now();
 			const result = await this.deps.db.transaction(async (tx) => {
 				const session = await lockSession(tx, sessionId);
@@ -365,14 +355,13 @@ export class SessionStore extends SessionQueries {
 					})
 					.where(eq(sessions.id, sessionId))
 					.returning();
-				const { event } = await this.#insert(tx, row as SessionRow, parsePersistent(user), now);
+				const { event } = await this.insertEvent(tx, row as SessionRow, parsePersistent(user), now);
 				return { queued: true as const, event };
 			});
-			if (result.queued) await this.#feed.publishCommitted(sessionId, [result.event]);
+			if (result.queued) await this.eventFeed.publishCommitted(sessionId, [result.event]);
 			return result;
 		});
 	}
-
 
 	/**
 	 * 排队中的会话轮到它了：项目里没有会话在做时，把排队时间最早的那个会话改成在做（`queued` → `running`、轮次加一、
@@ -408,7 +397,7 @@ export class SessionStore extends SessionQueries {
 			// 不开始 `held` 的会话（正在结束的）：跳过它们，排在后面的会话照常开始。
 			const next = candidates.find((candidate) => !held(candidate.id));
 			if (!next) return undefined;
-			const promoted = await this.#feed.serial(next.id, async () => {
+			const promoted = await this.eventFeed.serial(next.id, async () => {
 				// 排到链上的这段时间里这个会话被记成「正在结束」了：不开始它，换下一个。
 				if (held(next.id)) return undefined;
 				const now = this.deps.clock.now();
@@ -436,7 +425,8 @@ export class SessionStore extends SessionQueries {
 							.returning();
 						const running = row as SessionRow;
 						const started = { type: "turn_started" as const, turn: running.currentTurn };
-						const event = (await this.#insert(tx, running, parsePersistent(started), now)).event;
+						const event = (await this.insertEvent(tx, running, parsePersistent(started), now))
+							.event;
 						// 这一轮的会话令牌：和这一轮的开始在同一个事务里签发，同时吊销上一枚（`./session-tokens.ts`）。
 						return { session: running, event, issued: await issueSessionToken(tx, running, now) };
 					});
@@ -448,8 +438,8 @@ export class SessionStore extends SessionQueries {
 				if (!result) return undefined;
 				// 会话刚变成在做、释放链之前：调用方在这里设上「插话等 202」的门（见 createWithTurn）。
 				started?.(next.id, result.session.currentTurn);
-				await this.#feed.publishCommitted(next.id, [result.event]);
-				this.#tokensRevoked(result.issued?.revoked ?? []);
+				await this.eventFeed.publishCommitted(next.id, [result.event]);
+				this.notifyTokensRevoked(result.issued?.revoked ?? []);
 				return result;
 			});
 			if (promoted === "occupied") return undefined;
@@ -488,7 +478,7 @@ export class SessionStore extends SessionQueries {
 	): Promise<
 		{ cancelled: true; event: PersistedSessionEvent } | { cancelled: false; status: SessionStatus }
 	> {
-		return this.#feed.serial(sessionId, async () => {
+		return this.eventFeed.serial(sessionId, async () => {
 			const now = this.deps.clock.now();
 			const result = await this.deps.db.transaction(async (tx) => {
 				const session = await lockSession(tx, sessionId);
@@ -520,10 +510,15 @@ export class SessionStore extends SessionQueries {
 					message: "这句话排队时被取消了，没有交给助手",
 					...(typeof messageId === "string" ? { message_id: messageId } : {}),
 				};
-				const { event } = await this.#insert(tx, row as SessionRow, parsePersistent(notice), now);
+				const { event } = await this.insertEvent(
+					tx,
+					row as SessionRow,
+					parsePersistent(notice),
+					now,
+				);
 				return { cancelled: true as const, event };
 			});
-			if (result.cancelled) await this.#feed.publishCommitted(sessionId, [result.event]);
+			if (result.cancelled) await this.eventFeed.publishCommitted(sessionId, [result.event]);
 			return result;
 		});
 	}
@@ -538,7 +533,7 @@ export class SessionStore extends SessionQueries {
 	): Promise<
 		{ ended: true; event: PersistedSessionEvent } | { ended: false; status: "ended" | "running" }
 	> {
-		return this.#feed.serial(sessionId, async () => {
+		return this.eventFeed.serial(sessionId, async () => {
 			const now = this.deps.clock.now();
 			const result = await this.deps.db.transaction(async (tx) => {
 				const session = await lockSession(tx, sessionId);
@@ -564,7 +559,7 @@ export class SessionStore extends SessionQueries {
 					.returning();
 				const events: PersistedSessionEvent[] = [];
 				for (const op of expired.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
-					const inserted = await this.#insert(
+					const inserted = await this.insertEvent(
 						tx,
 						row as SessionRow,
 						parsePersistent({
@@ -582,7 +577,7 @@ export class SessionStore extends SessionQueries {
 					);
 					events.push(inserted.event);
 				}
-				const { event } = await this.#insert(
+				const { event } = await this.insertEvent(
 					tx,
 					row as SessionRow,
 					parsePersistent({ type: "session_ended", by }),
@@ -594,8 +589,8 @@ export class SessionStore extends SessionQueries {
 				return { ended: true as const, event, events, revoked };
 			});
 			if (result.ended) {
-				await this.#feed.publishCommitted(sessionId, result.events);
-				this.#tokensRevoked(result.revoked);
+				await this.eventFeed.publishCommitted(sessionId, result.events);
+				this.notifyTokensRevoked(result.revoked);
 			}
 			return result;
 		});
@@ -648,7 +643,7 @@ export class SessionStore extends SessionQueries {
 	/** 删除一个会话和它的事件。 */
 	async delete(sessionId: string): Promise<void> {
 		await this.deps.db.delete(sessions).where(eq(sessions.id, sessionId));
-		this.#feed.liveStates.clear(sessionId);
+		this.eventFeed.liveStates.clear(sessionId);
 	}
 
 	/**
@@ -662,7 +657,7 @@ export class SessionStore extends SessionQueries {
 	 * （它带着一条失败的第一轮，照常能用）。会话已经不在时返回 false。返回有没有删。
 	 */
 	async deleteUntouched(sessionId: string, failedTurn: number): Promise<boolean> {
-		return this.#feed.serial(sessionId, async () => {
+		return this.eventFeed.serial(sessionId, async () => {
 			return this.deps.db
 				.transaction(async (tx) => {
 					const session = await lockSession(tx, sessionId);
@@ -695,7 +690,7 @@ export class SessionStore extends SessionQueries {
 					return true;
 				})
 				.then((deleted) => {
-					if (deleted) this.#feed.liveStates.clear(sessionId);
+					if (deleted) this.eventFeed.liveStates.clear(sessionId);
 					return deleted;
 				})
 				.catch((error: unknown) => {
