@@ -8,12 +8,12 @@ import {
 } from "./monitor-view";
 
 describe("运行监控打开时的视图", () => {
-	it("默认是概览", () => {
+	it("还在跑的运行默认是概览，成功的运行默认是详情（#811）", () => {
 		expect(initialView({ address: {}, run: { status: "running" }, remembered: null })).toBe(
 			"overview",
 		);
 		expect(initialView({ address: {}, run: { status: "success" }, remembered: null })).toBe(
-			"overview",
+			"detail",
 		);
 	});
 

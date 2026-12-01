@@ -23,7 +23,7 @@ const LISTED_RUNS = 3;
 
 /**
  * 这台 Agent 上准备中、执行中（`ON_AGENT`）的任务里，用着 `pkg` 的、版本不是 `version` 的，每个运行一条，按运行开始的先后。
- * 版本按原样的字符串比较：Agent 判断装没装也是逐字比较（`agent/src/lib.rs` 的 `Inventory::find`），`0.9` 和 `0.9.0` 也会换装。
+ * 版本按原样的字符串比较：Agent 判断装没装也是逐字比较（`agent/src/runtime.rs` 的 `Inventory::find`），`0.9` 和 `0.9.0` 也会换装。
  * 节点用哪个包从运行绑定的版本文档里取，只取这一个字段，不把文档读出来。`db` 可以是事务（派发时读到这个事务里刚派发的）。
  */
 export async function otherVersionsInUse(
