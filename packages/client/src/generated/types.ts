@@ -1923,7 +1923,7 @@ export interface ParamDeclarationInput {
 }
 
 /**
- * 编排文档：一个编排版本的内容（docs/SEMANTICS.md）。
+ * 场景文档：一个场景版本的内容（docs/SEMANTICS.md）。
  * 最小版本：只表达结构，结构与引用规则的校验由控制面完成（保存时警告、触发时阻断）。
  */
 export type ParamType = "string" | "number" | "boolean" | "json";

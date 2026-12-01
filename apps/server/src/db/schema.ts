@@ -327,7 +327,7 @@ export const runPresets = pgTable(
 	(t) => [unique("run_presets_name").on(t.orchestrationId, t.name)],
 );
 
-/** 编排版本：不可变，同一编排内编号唯一、递增。 */
+/** 场景版本：不可变，同一场景内编号唯一、递增。 */
 export const orchestrationVersions = pgTable(
 	"orchestration_versions",
 	{
@@ -412,7 +412,7 @@ export interface TaskLogIssues {
 
 export type { ErrorKind };
 
-/** 运行：绑定一个编排版本。params 是填充默认值并覆盖后的入口参数。 */
+/** 运行：绑定一个场景版本。params 是填充默认值并覆盖后的入口参数。 */
 export const runs = pgTable(
 	"runs",
 	{

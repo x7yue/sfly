@@ -110,7 +110,7 @@ test("概览链路里节点的状态：图例写出每个圆点的意思（只�
 			return Math.round(lines.getBoundingClientRect().top - section.getBoundingClientRect().top);
 		});
 	const first = await offset(page);
-	// 同一个运行往下走：probe 成功、verify 失败、清理节点跑完。出现的状态变成成功和失败，图例的内容跟着变，下面的版面不跳。
+	// 同一个运行往下走：probe 成功、verify 失败、always 节点跑完。出现的状态变成成功和失败，图例的内容跟着变，下面的版面不跳。
 	await agent.succeed(tasks.probe as AssignedTask);
 	await agent.fail(tasks.verify as AssignedTask, "AssertionError: 仍然漏拦");
 	const cleanup = await agent.nextAssign();

@@ -105,7 +105,7 @@ describe("长链折叠", () => {
 		]);
 	});
 
-	it("失败的运行：前面成功的、失败的、被跳过的各是一段，清理节点（always）成功后接在后面", () => {
+	it("失败的运行：前面成功的、失败的、被跳过的各是一段，always 节点成功后接在后面", () => {
 		const nodes = chain([...repeat("success", 6), "failed", ...repeat("skipped", 6), "success"]);
 		expect(shape(foldStations(nodes))).toEqual(["已完成 6", "n7", "已跳过 6", "n14"]);
 		const station = foldStations(nodes)[2] as Extract<Station, { kind: "fold" }>;
