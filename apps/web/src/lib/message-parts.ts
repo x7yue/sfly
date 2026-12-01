@@ -42,7 +42,7 @@ export function joinMessages(groups: readonly TextPart[][], separator: string): 
  * 检查器里字段下面的问题只拿到句子（和字段自己的草稿错误合在一起，按句子去重）：这里按句子找回警告的各段。检查器用这一轮的警告
  * 提供（{@link MessagePartsProvider}），找不到的（草稿错误）整句是一段。
  */
-export const MessagePartsContext = createContext<ReadonlyMap<string, TextPart[]>>(new Map());
+const MessagePartsContext = createContext<ReadonlyMap<string, TextPart[]>>(new Map());
 
 export const MessagePartsProvider = MessagePartsContext.Provider;
 

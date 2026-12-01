@@ -1,7 +1,7 @@
 # 助手服务（apps/assistant）
 
 助手服务在单独的助手容器里拉起和看管 pi，把 pi 的事件翻成平台的会话事件，执行控制面发来的命令。设计、协议、
-一轮的规则见 `docs/ARCHITECTURE.md`「助手服务」一节，协议的类型在 `packages/schema/src/assistant-protocol.ts`。
+一轮的规则见 `docs/ARCHITECTURE.md §6.9`「助手服务」一节，协议的类型在 `packages/schema/src/assistant-protocol.ts`。
 这里只写开发时怎么跑。
 
 ```sh
