@@ -100,7 +100,7 @@ describeWithAgent("全栈：上传产物时被停止子流程打断", () => {
 						{ id: "stop", kind: "stop_subflow", subflow: "up" },
 					],
 					[
-						{ id: "up", kind: "subflow_entry", params: [] },
+						{ id: "up", kind: "subflow_entry", name: "up", params: [] },
 						// 保存一个产物就成功结束：Agent 在上报结果之前上传它，代理不回应，上传一直卡着。
 						stub("save", "artifacts", { files: { "report.txt": "内容" } }),
 					],

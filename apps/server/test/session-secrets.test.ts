@@ -385,6 +385,35 @@ describe("会话令牌触发的运行不解析 secret 参数", () => {
 		expect(s1.inputs).toEqual({ text: null, other: null });
 	});
 
+	it("说明里子流程的写法和别处一样（#436）：名称为空写「未命名子流程」，名称就是节点 ID 时只写 ID，不拿节点 ID 兜底", async () => {
+		const withName = (name: string) =>
+			scenarioBy(
+				sessionToken,
+				orchestration(
+					[
+						[{ id: "entry", kind: "entry", params: [] }, spawn("x", { k: CONSTANT })],
+						[
+							{ id: "sub", kind: "subflow_entry", name, params: [param("k", { secret: true })] },
+							echo("s1", { text: "${{ params.k }}" }),
+						],
+					],
+					[["x", "sub"]],
+				),
+			);
+		const withheld = async (id: string) =>
+			(await sessionPreflight(id)).warnings
+				.filter((w) => w.code === "secret_param_withheld")
+				.map((w) => w.message);
+		expect(await withheld(await withName(""))).toEqual([
+			expect.stringContaining(
+				"子流程 未命名子流程（sub） 的 secret 参数 k 由异步任务节点 x 传的值",
+			),
+		]);
+		expect(await withheld(await withName("sub"))).toEqual([
+			expect.stringContaining("子流程 sub 的 secret 参数 k 由异步任务节点 x 传的值"),
+		]);
+	});
+
 	it("触发之后改勾选：这次运行的重试和中途创建的子流程照旧按触发时的决定", async () => {
 		const id = await scenarioBy(
 			sessionToken,

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { annotationMembersOfSelection, type StructureDocument } from "../src/index.js";
+import { annotationMembersOfSelection, type ChainShapeDocument } from "../src/index.js";
 
-type Node = StructureDocument["nodes"][number];
-type Edge = StructureDocument["edges"][number];
+type Node = ChainShapeDocument["nodes"][number];
+type Edge = ChainShapeDocument["edges"][number];
 
 const node = (id: string, kind: Node["kind"]): Node => ({ id, kind });
 const chain = (from: string, to: string): Edge => ({ from, to, kind: "chain" });
@@ -12,7 +12,7 @@ const dispatch = (from: string, to: string): Edge => ({ from, to, kind: "dispatc
  * 主链 entry → fetch → spawn → ping，spawn 调度子流程 sub（sub → a → b），
  * sub 里的 spawn2 再调度下级子流程 deep（deep → d）；另有只有入口的子流程 lone。
  */
-const doc: StructureDocument = {
+const doc: ChainShapeDocument = {
 	nodes: [
 		node("entry", "entry"),
 		node("fetch", "package"),
