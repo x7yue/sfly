@@ -3,7 +3,7 @@ import { actAs } from "../../server/test/support/credentials.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
 import { createEditorScenario } from "./editor-support";
 import { expect, test } from "./fixtures";
-import { box } from "./support";
+import { box, createScenario } from "./support";
 import { saveSecondVersion, secondVersion, showCanvases } from "./versions-support";
 
 // 版本历史页的版式：画布默认收起，展开后有足够的高度；上方差异晚到、画布下移时视图不乱；差异里的文字不在字母中间断开。
@@ -27,6 +27,24 @@ test("只有一个版本时：画布收起，按钮写「查看画布」；展�
 	const canvas = await box(pane(page, 1));
 	expect(canvas.height).toBeGreaterThanOrEqual(360);
 	await expect(pane(page, 1)).toBeInViewport({ ratio: 0.9 });
+});
+
+test("还没有版本时「打开编排画布」只有一个，在空状态里；有版本时在页头（#1061）", async ({
+	page,
+	controlPlane,
+}) => {
+	const empty = await createScenario(controlPlane, "还没保存的场景");
+	await page.goto(`/orchestrations/${empty}/versions`);
+	await expect(page.getByText("还没有保存过版本")).toBeVisible();
+	const open = page.getByRole("link", { name: "打开编排画布" });
+	await expect(open).toHaveCount(1);
+	await open.click();
+	await expect(page).toHaveURL(new RegExp(`/orchestrations/${empty}$`));
+
+	const saved = await createEditorScenario(controlPlane);
+	await page.goto(`/orchestrations/${saved}/versions`);
+	await expect(page.getByRole("list", { name: "版本" })).toBeVisible();
+	await expect(page.getByRole("link", { name: "打开编排画布" })).toHaveCount(1);
 });
 
 test("版本差异里的文字在空格处折行，不在单词中间断开", async ({ page, controlPlane }) => {

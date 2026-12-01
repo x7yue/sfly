@@ -181,5 +181,5 @@
 - https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/schema/2026-07-28/schema.ts
 
 **sfly 仓库内**
-- HTTP 契约约定与路由表：packages/schema/src/http/contract.ts ；JSON Schema 导出：packages/schema/scripts/export-json-schema.ts ；场景版本冲突（`base_version` / 409 `version_conflict`）：packages/schema/src/http/orchestrations.ts ；运行状态与日志 SSE：packages/schema/src/http/runs.ts（`runsApi.events`、`logsApi.events`、`logsApi.runEvents`）
+- HTTP 契约约定与路由表：packages/schema/src/http/contract.ts ；JSON Schema 导出：packages/schema/scripts/export-json-schema.ts ；场景版本冲突（`base_version` / 409 `version_conflict`）：packages/schema/src/http/orchestrations.ts ；运行状态与日志 SSE：packages/schema/src/http/runs.ts（`runsApi.events`）、packages/schema/src/http/logs.ts（`logsApi.events`、`logsApi.runEvents`）
 - 控制面地址取值：sdk/python/src/sfly/cli/home.py
