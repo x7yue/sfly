@@ -59,6 +59,33 @@ async fn cancelled_task_sees_the_cancel_marker_and_terminates_gracefully() {
 }
 
 #[tokio::test]
+async fn a_node_that_returns_normally_after_seeing_the_cancel_marker_is_still_reported_as_cancelled()
+ {
+    // #451：取消开始之后（取消标记已写），节点不抛异常、当作做完了正常返回（以 0 退出、写了成功的结果），
+    // 这次尝试照样以取消上报，不是成功。
+    let cp = FakeControlPlane::start().await;
+    let _agent = spawn_agent(AgentOptions::new(&cp.url, "agent-cancel-return"));
+    cp.hello(0).await;
+    let dir = tempfile::tempdir().unwrap();
+    let ready = dir.path().join("ready");
+    let report = dir.path().join("report");
+
+    cp.assign(stub_task(
+        "task-cancel-return",
+        "return_on_cancel",
+        json!({ "ready_file": ready, "report_file": report }),
+    ))
+    .await;
+    wait_for_file(&ready).await;
+    cancel(&cp, "task-cancel-return", false).await;
+
+    let (result, _) = cp.result("task-cancel-return").await;
+    assert_eq!(wait_for_file(&report).await, "returned");
+    assert_eq!(result.status(), TaskStatus::Cancelled, "{result:?}");
+    assert!(result.outputs_json.is_empty(), "{result:?}");
+}
+
+#[tokio::test]
 async fn a_cancel_marker_that_cannot_be_written_does_not_stop_the_cancel_from_terminating_the_process_tree()
  {
     // 写取消标记失败（路径上已经有一个叫 `cancel` 的目录，EISDIR）：Agent 只在标准错误里写一行，

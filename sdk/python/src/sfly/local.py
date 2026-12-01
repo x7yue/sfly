@@ -955,6 +955,7 @@ def execute(
     python: str = sys.executable,
     grace: float = DEFAULT_GRACE,
     cancellation: Cancellation | None = None,
+    signal_delay: float = 0.0,
     on_log: Callable[[LogLine], None] | None = None,
     on_progress: Callable[[Progress], None] | None = None,
     on_metric: Callable[[MetricPoint], None] | None = None,
@@ -972,6 +973,8 @@ def execute(
     - `schema`：节点类型的输入 schema（`sfly build` 生成的 inputs），给出时先校验参数；
     - `pythonpath`：执行器子进程额外的模块搜索路径（放在 PYTHONPATH 最前面）；
     - `cancellation`：取消请求；`on_tick` 在执行期间定期以部分结果调用，可以在里面请求取消；
+    - `signal_delay`：取消时写好取消标记之后过这么久才发 SIGTERM（默认 0，和平台一样；
+      见 `_cancel`）；
     - `on_log` / `on_progress` / `on_metric` / `on_notify`：每读到一条就调用（实时显示用）；
       `on_action`：动作开始、标记发生、动作结束时调用，参数是变化后的记录（`kind` 为 `mark` 的是
       标记，只调用一次；`kind` 为 `action` 的，没有 `result` 是开始，有 `result` 是结束）；
@@ -1084,7 +1087,7 @@ def execute(
         raise
 
     if cancellation.requested and proc.poll() is None:
-        how = _cancel(proc, cancel_marker, cancellation, grace, pump)
+        how = _cancel(proc, cancel_marker, cancellation, grace, pump, signal_delay)
         pump.drain()
         execution.status = "cancelled"
         execution.error = NodeError("cancelled", f"任务已取消，{how}")
@@ -1149,13 +1152,24 @@ def _cancel(
     cancellation: Cancellation,
     grace: float,
     pump: _Pump,
+    signal_delay: float = 0.0,
 ) -> str:
-    """取消：写取消标记，向进程组发 SIGTERM，等整组退出，最多等 grace 秒，仍未退出的强制杀掉。"""
+    """取消：写取消标记，向进程组发 SIGTERM，等整组退出，最多等 grace 秒，仍未退出的强制杀掉。
+
+    `signal_delay`：写好取消标记之后过这么久才发 SIGTERM（默认 0，和平台一样紧接着发）。只给
+    测试用，造出「节点已经看得到取消标记、还没收到信号」的那一段（`sfly.testing.run_node` 的
+    同名参数）；这段时间里节点自己结束（看到标记后正常返回、自己抛出 `Cancelled`）也照样记为
+    已取消，和 Agent 一样。
+    """
     try:
         marker.write_text("", encoding="utf-8")
     except OSError as error:
         print(f"无法写入取消标记 {marker}：{error}", file=sys.stderr)
     pgid = proc.pid
+    signal_at = time.monotonic() + signal_delay
+    while time.monotonic() < signal_at and not cancellation.forced and proc.poll() is None:
+        pump.poll()
+        time.sleep(_TICK)
     terminated = not cancellation.forced
     if terminated:
         _signal_group(pgid, signal.SIGTERM)

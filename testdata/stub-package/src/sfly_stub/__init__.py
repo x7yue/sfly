@@ -226,6 +226,21 @@ def wait_cancel(
             f.write("cancelled" if ctx.cancelled() else "not cancelled")
 
 
+@node(title="看到取消后正常返回", outputs=[])
+def return_on_cancel(ctx: Context, ready_file: str, report_file: str) -> None:
+    """取消时序测试用（#451）：不理 SIGTERM，写出 ready_file 后等到 `ctx.cancelled()` 为真，
+    把 returned 写到 report_file，然后当作做完了正常返回。不理 SIGTERM 只是为了在测试里稳定地落在
+    「看到了标记、没被信号打断」这一种结局上；任务的结局仍由平台按取消的原因记（已取消、超时），
+    不是成功。"""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    with open(ready_file, "w") as f:
+        f.write(str(os.getpid()))
+    while not ctx.cancelled():
+        time.sleep(0.01)
+    with open(report_file, "w") as f:
+        f.write("returned")
+
+
 @node(title="停不理会 SIGTERM 的服务", outputs=[])
 def stubborn_services(
     ctx: Context,

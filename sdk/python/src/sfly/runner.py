@@ -670,8 +670,28 @@ def _install_thread_hook(entry: str, package: str | None) -> None:
     threading.excepthook = hook
 
 
+def _route_sdk_deprecations() -> None:
+    """SDK 自己的弃用提示（消息以 `sfly.` 开头的 `DeprecationWarning`，例如节点还在用
+    `sfly.context.cancelled_error`）写成一行来源 sdk、级别 warn 的日志，每个调用位置一次。
+    Python 默认不显示 `DeprecationWarning`，写到标准错误又会成 ERROR 级的日志；节点作者要在
+    运行的日志里看得到它，又不该当成出错。别的警告照旧。"""
+    import warnings
+
+    warnings.filterwarnings("default", message=r"sfly\.", category=DeprecationWarning)
+    original = warnings.showwarning
+
+    def show(message, category, filename, lineno, file=None, line=None):  # type: ignore[no-untyped-def]
+        if issubclass(category, DeprecationWarning) and str(message).startswith("sfly."):
+            _log("warn", f"{message}（{os.path.basename(filename)} 第 {lineno} 行）")
+        else:
+            original(message, category, filename, lineno, file, line)
+
+    warnings.showwarning = show
+
+
 def main() -> int:
     signal.signal(signal.SIGTERM, on_sigterm)
+    _route_sdk_deprecations()
     with open(os.environ["SFLY_TASK"], encoding="utf-8") as f:
         task = json.loads(f.read())
     code, text = run(task)
