@@ -66,7 +66,7 @@ export function cardSubtitle(card: {
 }
 
 /**
- * 卡片上的节点 ID 拆成两段（DESIGN-SYSTEM「标识符保留结尾」）：开头那段放不下时截断，结尾那段始终显示，
+ * 卡片上的节点 ID 拆成两段（docs/DESIGN-SYSTEM.md §6.5「标识符保留结尾」）：开头那段放不下时截断，结尾那段始终显示，
  * 省略号因此落在中间。结尾按 `_` `-` `.` 分段保留整段，不把单词从中间切开：最后一段（`_monitor`）；
  * 最后一段很短（`_1`、`_v2`）时再带上前一段（`_subflow_1`、`_atx_v2`），这样 `stop_subflow_1` 和
  * `stop_subflow_2`、`order_monitor` 和 `resource_monitor` 截断后仍分得开。没有分隔符的 ID 保留结尾 6 个字符。

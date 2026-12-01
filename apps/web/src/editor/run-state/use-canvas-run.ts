@@ -85,18 +85,32 @@ export function useCanvasRun(
 /**
  * 运行状态下画布显示的节点与连线（运行绑定的版本文档）。节点由 React Flow 测量尺寸（小地图需要），
  * 所以放在本地状态里接收尺寸变化；文档变化时重建。doc 为 undefined（还在加载）时返回 undefined。
+ *
+ * 重建时沿用画布上同一个节点已经测好的尺寸（之前的运行状态节点，没有时是编辑状态的 `editing`）：不带尺寸的节点
+ * React Flow 当成重新初始化，清掉端口的位置等重新测量，这期间连到它的连线算不出端点，整条被卸掉、测好后再装回
+ * （#832：进入运行状态、文档到了的那一刻所有连线卸掉重装，可能闪一帧，刚变成执行中的那段虚线从头流动）。
+ * 尺寸真变了，React Flow 照样重新测量。
  */
-export function useRunFlow(doc: StoredOrchestrationDocument | undefined) {
+export function useRunFlow(doc: StoredOrchestrationDocument | undefined, editing: SfNode[]) {
 	const initial = useMemo(() => (doc ? toFlow(doc) : undefined), [doc]);
 	const [from, setFrom] = useState(initial);
-	const [nodes, setNodes] = useState(initial?.nodes);
+	const [nodes, setNodes] = useState(() => initial && withSizes(initial.nodes, editing));
 	if (from !== initial) {
 		setFrom(initial);
-		setNodes(initial?.nodes);
+		setNodes(initial && withSizes(initial.nodes, nodes ?? editing));
 	}
 	const onNodesChange = useCallback(
 		(changes: NodeChange<SfNode>[]) => setNodes((ns) => ns && applyNodeChanges(changes, ns)),
 		[],
 	);
 	return initial && nodes ? { nodes, edges: initial.edges, onNodesChange } : undefined;
+}
+
+/** `next` 里和 `measured` 同一个 ID 的节点带上它已经测好的尺寸。 */
+function withSizes(next: SfNode[], measured: SfNode[]): SfNode[] {
+	const sizes = new Map(measured.map((n) => [n.id, n.measured]));
+	return next.map((n) => {
+		const size = sizes.get(n.id);
+		return size ? { ...n, measured: size } : n;
+	});
 }

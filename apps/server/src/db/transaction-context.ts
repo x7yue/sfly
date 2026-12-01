@@ -1,0 +1,187 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { appendFileSync } from "node:fs";
+import pg from "pg";
+
+/**
+ * 事务上下文的探测（#455 第 1 项第 1 步，docs/ARCHITECTURE.md §6.10「事务进行中向连接池要连接」）：事务回调正在执行时，同一个异步上下文
+ * 里有人向连接池要连接（`pool.query`，或者为另开一个事务 `pool.connect`），就是「事务里用了连接池」——今天的规定是事务里只用事务对象
+ * （CODING_STANDARDS.md「数据库」），直接写在事务回调里的由 lint 拦，经过一层函数调用、在闭包里拿着连接池的拦不住（#380）。
+ * 装在我们自己造的连接池和 db 实例上（#455 第 1 项第 3 步），不改任何调用处，也不改第三方类的原型：
+ * - 开事务：{@link trackTransactions} 把 db 实例的 `transaction`（drizzle 公开的 `db.transaction`，顶层的事务都经它）换成包一层的：
+ *   回调在一个标着「事务进行中」的异步上下文里执行，回调结束（提交或回滚之前）就不再算进行中。保存点走事务对象自己的
+ *   `transaction`（drizzle 0.45 的 `NodePgTransaction.transaction`，另一个对象上的方法），不经这里，和以前一样；
+ * - 连接池：{@link CheckedPool}（`pg.Pool` 的子类）的 `query`、`connect` 要连接时看当前的异步上下文是不是在进行中的事务里，
+ *   是就报出来，带着调用位置。
+ * 两样都由 `db/database.ts` 的 `databaseOn` 造（`openDatabase` 和测试的 `support/single-connection.ts` 用同一个造法）；
+ * 别处不许自己造连接池或 drizzle 实例（lint 规则 `db-construction`）。
+ *
+ * 报出来之后怎么办由运行方式定（{@link POOL_IN_TRANSACTION_ENV}）：测试里抛 {@link PoolInTransactionError}（这次要连接失败），
+ * 生产里保持今天的行为（照常给连接），交给 {@link onPoolInTransaction} 登记的处理记一条错误日志。
+ *
+ * 事务里调用的函数要用连接，只有两种写法（#455 第 1 项第 2 步）：显式传事务；或者经 {@link outsideTransaction} 写明有意独立，
+ * 调用处写原因。没有「待定」这一档：测试里一跑到就当场定。
+ */
+
+/** 运行方式：`throw` 抛错（测试，vitest.config.ts 设的）；没有设置时照常给连接、报出来记日志（生产）。 */
+export const POOL_IN_TRANSACTION_ENV = "SFLY_POOL_IN_TRANSACTION";
+/**
+ * 设了这个文件路径时，每报出一处就往里追加一行 JSON（调用位置和调用栈），每开一个记进上下文的事务也追加一行
+ * （`{"open": 开事务的位置}`）：跑全量测试出清单、比较换装法前后记下的事务有没有变少用。
+ */
+const POOL_IN_TRANSACTION_LOG_ENV = "SFLY_POOL_IN_TRANSACTION_LOG";
+
+/** 一次「事务进行中向连接池要连接」。 */
+export interface PoolInTransaction {
+	/** `query`：拿连接池直接查询；`connect`：从连接池取一条连接（另开一个事务就是这样）。 */
+	kind: "query" | "connect";
+	/**
+	 * 调用位置：调用栈里第一个控制面源码（`apps/server/src/`，探测自己除外）的帧，没有时是第一个不在依赖、不在 Node 自己里的帧，
+	 * 再没有时是第一个不是探测自己的帧。
+	 * 调用栈含 `await` 的那几层（异步调用栈）：直接返回查询、没有 `await` 它的那一层函数不在里面，报出来的是再往外 `await` 的一层。
+	 */
+	site: string;
+	stack: string;
+}
+
+/** 这条错误的固定关键字：在说明的开头，日志里按它统计（生产里只记日志，不抛）。 */
+export const POOL_IN_TRANSACTION_CODE = "pool_in_transaction";
+
+export class PoolInTransactionError extends Error {
+	readonly code = POOL_IN_TRANSACTION_CODE;
+	constructor(readonly event: PoolInTransaction) {
+		super(
+			`${POOL_IN_TRANSACTION_CODE}：事务进行中向连接池要连接（${event.kind}，${event.site}）：事务里只用事务对象，事务里调用的函数要么用事务（显式传 tx），` +
+				"要么经 outsideTransaction 写明有意独立（#455，CODING_STANDARDS.md「数据库」）",
+		);
+		this.name = "PoolInTransactionError";
+	}
+}
+
+/** 事务回调正在执行的异步上下文；`open` 在回调结束时变成 false（回调里遗留的异步工作之后再要连接不算）。 */
+interface Scope {
+	open: boolean;
+	/** 开这个事务的调用栈：只在出清单（设了 {@link POOL_IN_TRANSACTION_LOG_ENV}）时记，看报出来的一处是在谁开的事务里。 */
+	openedAt?: string;
+}
+
+const scopes = new AsyncLocalStorage<Scope>();
+
+const handlers = new Set<(event: PoolInTransaction) => void>();
+
+/** 登记生产里的处理（记错误日志）；返回注销的函数。测试里抛错，不调这些处理。 */
+export function onPoolInTransaction(handler: (event: PoolInTransaction) => void): () => void {
+	handlers.add(handler);
+	return () => handlers.delete(handler);
+}
+
+/**
+ * 有意独立：`work` 在事务的上下文之外执行，里面向连接池要的连接不算「事务里用了连接池」，是另一条连接上的独立读写
+ * （提交与否不随外面的事务）。只在确实要独立的地方用，调用处旁边写明原因（#455 第 1 项第 2 步）；要随事务的，显式传事务。
+ * `work` 里起的异步工作也都在事务的上下文之外。
+ */
+export function outsideTransaction<T>(work: () => T): T {
+	return scopes.exit(work);
+}
+
+/** 当前异步上下文是不是在一个进行中的事务回调里。 */
+export function inTransaction(): boolean {
+	return scopes.getStore()?.open === true;
+}
+
+/** 调用栈里的调用位置（{@link PoolInTransaction.site}）。 */
+function siteOf(stack: string): string {
+	const frames = stack
+		.split("\n")
+		.slice(1)
+		.map((line) => line.trim().replace(/^at\s+/, ""));
+	const own = (frame: string) => frame.includes("/src/db/transaction-context.");
+	const source = frames.find((frame) => frame.includes("/apps/server/src/") && !own(frame));
+	const outside = frames.find(
+		(frame) => !frame.includes("node_modules") && !frame.includes("node:") && !own(frame),
+	);
+	const frame = source ?? outside ?? frames.find((f) => !own(f)) ?? "（没有调用栈）";
+	return frame.replace(/^.*\/apps\/server\//, "").replace(/\)$/, "");
+}
+
+/** 此刻的调用栈。依赖（drizzle、pg）的帧就占了默认的 10 帧：多取一些，才拿得到调用它的控制面源码。 */
+function deepStack(): string {
+	const limit = Error.stackTraceLimit;
+	Error.stackTraceLimit = 60;
+	const stack = new Error().stack ?? "";
+	Error.stackTraceLimit = limit;
+	return stack;
+}
+
+/** 报出一处：测试里抛错；生产里交给登记的处理。设了清单文件时追加一行。 */
+function detected(kind: PoolInTransaction["kind"]): void {
+	const stack = deepStack();
+	const event: PoolInTransaction = { kind, site: siteOf(stack), stack };
+	const log = process.env[POOL_IN_TRANSACTION_LOG_ENV];
+	if (log) {
+		const openedAt = scopes.getStore()?.openedAt;
+		const record = openedAt
+			? { ...event, transaction: siteOf(openedAt), transactionStack: openedAt }
+			: event;
+		appendFileSync(log, `${JSON.stringify(record)}\n`);
+	}
+	if (process.env[POOL_IN_TRANSACTION_ENV] === "throw") throw new PoolInTransactionError(event);
+	for (const handler of handlers) handler(event);
+}
+
+/**
+ * 连接池：`query`、`connect` 要连接时，当前的异步上下文在进行中的事务里就报出来（{@link detected}）。drizzle 认连接池用的是
+ * `instanceof pg.Pool`，子类照样当连接池用（开事务时先 `connect` 借一条连接）。
+ */
+export class CheckedPool extends pg.Pool {
+	// `query` 自己会调 `connect`：同一次只报一回。
+	#insideQuery = false;
+
+	// biome-ignore lint/suspicious/noExplicitAny: pg.Pool 的 query 有十几个重载，这里原样转交，不改参数和返回值
+	override query(...args: any[]): any {
+		if (inTransaction()) detected("query");
+		this.#insideQuery = true;
+		try {
+			// biome-ignore lint/suspicious/noExplicitAny: 同上
+			return (super.query as (...a: any[]) => any)(...args);
+		} finally {
+			this.#insideQuery = false;
+		}
+	}
+
+	// biome-ignore lint/suspicious/noExplicitAny: 同上，connect 有回调和 promise 两种写法
+	override connect(...args: any[]): any {
+		if (!this.#insideQuery && inTransaction()) detected("connect");
+		// biome-ignore lint/suspicious/noExplicitAny: 同上
+		return (super.connect as (...a: any[]) => any)(...args);
+	}
+}
+
+type Transactional = { transaction: (...args: never[]) => Promise<unknown> };
+
+/**
+ * 把 db 实例的 `transaction` 换成包一层的：回调在「事务进行中」的异步上下文里执行，回调结束（提交或回滚之前）就不再算进行中。
+ * 只改这个实例，不改 drizzle 的类；保存点（事务对象的 `transaction`）不受影响。返回同一个实例。
+ */
+export function trackTransactions<D extends Transactional>(db: D): D {
+	const transaction = db.transaction.bind(db) as (
+		work: (tx: unknown) => Promise<unknown>,
+		config?: unknown,
+	) => Promise<unknown>;
+	(db as { transaction: unknown }).transaction = (
+		work: (tx: unknown) => Promise<unknown>,
+		config?: unknown,
+	) =>
+		transaction(async (tx: unknown) => {
+			const log = process.env[POOL_IN_TRANSACTION_LOG_ENV];
+			const scope: Scope = { open: true, ...(log ? { openedAt: deepStack() } : {}) };
+			if (log && scope.openedAt) {
+				appendFileSync(log, `${JSON.stringify({ open: siteOf(scope.openedAt) })}\n`);
+			}
+			try {
+				return await scopes.run(scope, () => work(tx));
+			} finally {
+				scope.open = false;
+			}
+		}, config);
+	return db;
+}

@@ -1,5 +1,6 @@
 """术语检查（scripts/check_terms.py）：secret 参数的旧说法（敏感、保密、机密）出现在仓库里要报，
-「大小写不敏感」这类固定搭配不算；GLOSSARY、历史文档不查；放行名单只放过写明的那一处，不再需要的行也要报；
+「大小写不敏感」这类固定搭配不算；GLOSSARY.md 里 `_Checked_` 列的说法也要报，`_Avoid_` 里别的不报；
+GLOSSARY、历史文档不查；放行名单只放过写明的那一处，不再需要的行也要报；
 脚本本身在有问题时退出码 1、没问题时 0，各种文件都查。"""
 
 from __future__ import annotations
@@ -24,6 +25,73 @@ ALLOW = "docs/guide/x.md | 对时延敏感的节点 | 别的意思：对时延�
 def problems(files: dict[str, str], allow: str = "") -> list[str]:
     found: list[str] = check_terms.check(files, allow)
     return found
+
+
+GLOSSARY = """# sfly
+
+**场景版本**:
+场景每次保存后形成的不可变快照。
+_Avoid_: 编排版本、修订、草稿（草稿是还没保存成版本的编辑）
+_Checked_: 编排版本
+
+**提交**（指工作区的提交）:
+一轮结束时平台做的 git 提交。
+_Avoid_: 快照（指提交时）、保存记录
+_Checked_: 保存记录
+"""
+
+
+# ---- 查什么：GLOSSARY.md 里 `_Checked_` 列的说法 ----
+
+
+def test_a_checked_word_is_reported_with_the_entry_to_write_instead() -> None:
+    found = problems({"GLOSSARY.md": GLOSSARY, "apps/server/src/a.ts": "// 读出编排版本\n"})
+    assert found == [
+        "apps/server/src/a.ts:1：「编排版本」是不用的说法，写成 「场景版本」"
+        "（GLOSSARY.md「场景版本」）：// 读出编排版本"
+    ]
+    # 词条名后面带括号说明的，写成的还是词条名
+    found = problems({"GLOSSARY.md": GLOSSARY, "docs/guide/x.md": "看保存记录\n"})
+    assert "写成 「提交」（GLOSSARY.md「提交」）" in found[0]
+
+
+def test_avoid_words_that_are_not_checked_are_not_reported() -> None:
+    # 「修订」「草稿」「快照」在 _Avoid_ 里，但不在 _Checked_ 里：常用词，有别的意思
+    text = "修订记录、草稿和快照\n"
+    assert problems({"GLOSSARY.md": GLOSSARY, "apps/web/src/a.ts": text}) == []
+    # 没有 GLOSSARY.md（只看 secret 那一组）时什么都不查
+    assert problems({"apps/web/src/a.ts": "编排版本\n"}) == []
+
+
+@pytest.mark.parametrize(
+    ("checked", "reason"),
+    [
+        ("_Checked_: 编排文档", "_Checked_ 里的「编排文档」不在这个词条的 _Avoid_ 里"),
+        ("_Checked_: 修", "_Checked_ 里的「修」不在这个词条的 _Avoid_ 里"),
+        ("_Checked_: 草稿（草稿是还没保存成版本的编辑）", "不在这个词条的 _Avoid_ 里"),
+    ],
+)
+def test_the_glossary_itself_must_list_checked_words_from_its_avoid_line(
+    checked: str, reason: str
+) -> None:
+    glossary = GLOSSARY.replace("_Checked_: 编排版本", checked)
+    found = problems({"GLOSSARY.md": glossary})
+    assert len(found) == 1 and found[0].startswith("GLOSSARY.md:6：") and reason in found[0]
+
+
+def test_a_single_character_or_a_word_checked_twice_is_rejected() -> None:
+    glossary = GLOSSARY.replace("修订、", "修、").replace("_Checked_: 编排版本", "_Checked_: 修")
+    assert "只收多字的说法" in problems({"GLOSSARY.md": glossary})[0]
+    twice = GLOSSARY.replace(
+        "保存记录\n_Checked_: 保存记录", "保存记录、编排版本\n_Checked_: 编排版本"
+    )
+    assert "已经在「场景版本」的 _Checked_ 里" in problems({"GLOSSARY.md": twice})[0]
+
+
+def test_an_allow_entry_can_pass_a_checked_word() -> None:
+    files = {"GLOSSARY.md": GLOSSARY, "docs/guide/x.md": "旧称编排版本，现在叫场景版本\n"}
+    assert problems(files, "docs/guide/x.md | 旧称编排版本 | 讲改名的历史\n") == []
+    assert problems(files) != []
 
 
 # ---- 查什么：旧说法 ----

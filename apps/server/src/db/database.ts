@@ -2,8 +2,15 @@ import type { EventEmitter } from "node:events";
 import { fileURLToPath } from "node:url";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import pg from "pg";
+import type pg from "pg";
 import * as schema from "./schema.js";
+// 事务进行中向连接池要连接的探测（#455）：开事务和连接池两处各包一层，导入时装一次。
+import {
+	CheckedPool,
+	onPoolInTransaction,
+	PoolInTransactionError,
+	trackTransactions,
+} from "./transaction-context.js";
 
 export type Db = NodePgDatabase<typeof schema>;
 /** 一个事务（`db.transaction` 回调收到的对象）：和 {@link Db} 一样可以查询，也可以开保存点。 */
@@ -82,13 +89,21 @@ const endsConnection = (message: PgErrorMessage): boolean =>
 	message.severity === "PANIC" ||
 	(message.code !== undefined && CONNECTION_ENDING_CODES.has(message.code));
 
+/**
+ * 在连接池上造 db：开事务记进「事务进行中」的上下文（`transaction-context.ts` 的 `trackTransactions`）。控制面和测试里只有这一个造法：
+ * {@link openDatabase} 和 `test/support/single-connection.ts` 都经这里，连接池都是 `CheckedPool`（#455 第 1 项第 3 步）。
+ */
+export function databaseOn(pool: CheckedPool): Db {
+	return trackTransactions(drizzle(pool, { schema }));
+}
+
 export function openDatabase(
 	url: string,
 	onError: (error: Error) => void,
 	migrationsFolder: string = defaultMigrationsDir,
 	options: OpenDatabaseOptions = {},
 ): Database {
-	const pool = new pg.Pool({ connectionString: url, max: 10 });
+	const pool = new CheckedPool({ connectionString: url, max: 10 });
 	let ended: Promise<void> | undefined;
 	/** 结束连接池（只结束一次：第二次调用 `pool.end()` 会拒绝）；结束之后拿连接、执行语句都立刻失败。 */
 	const endPool = (): Promise<void> => {
@@ -151,7 +166,12 @@ export function openDatabase(
 	});
 	// 空闲连接出错时连接池还会在它自己身上再触发一次 `error`：上面的处理已经记过了，这里只是不让它成为没人接的事件。
 	pool.on("error", () => {});
-	const db = drizzle(pool, { schema });
+	// 事务进行中向连接池要连接（`transaction-context.ts`，#455）：生产里照常给连接，和连接出错一样交给 `onError` 记一条错误日志，
+	// 错误的说明里有调用位置，调用栈是要连接那一刻的。连接池关闭时注销。测试里探测直接抛错，不走这里。
+	const forgetPoolInTransaction = onPoolInTransaction((event) =>
+		onError(Object.assign(new PoolInTransactionError(event), { stack: event.stack })),
+	);
+	const db = databaseOn(pool);
 	return {
 		db,
 		pool,
@@ -165,6 +185,7 @@ export function openDatabase(
 			}
 		},
 		async close() {
+			forgetPoolInTransaction();
 			let timer: NodeJS.Timeout | undefined;
 			const outcome = await Promise.race([
 				endPool().then(() => "ended" as const),

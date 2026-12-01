@@ -562,7 +562,7 @@ def _complete_lines(response: BinaryIO, args: argparse.Namespace) -> Iterator[by
                 f"控制面说应当有 {tasks} 个、合计 {last_seq_sum}：连接中途断开了，"
                 "但代理没有让它看出来"
                 "（反向代理用 HTTP/1.0 连控制面时就是这样，要配 proxy_http_version 1.1，"
-                "见 README「反向代理」）。",
+                "见用户文档「部署控制面」的「反向代理」一节）。",
             )
 
 

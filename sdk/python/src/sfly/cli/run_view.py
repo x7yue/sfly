@@ -61,8 +61,7 @@ UNNAMED_SUBFLOW = "未命名子流程"
 
 
 def subflow_label(name: str) -> str:
-    """子流程的显示名称。`name` 是去掉首尾空白的名称（没有名称字段的旧版本是入口节点 id），
-    填了空名称时写「未命名子流程」。"""
+    """子流程的显示名称。`name` 是去掉首尾空白的名称，填了空名称时写「未命名子流程」。"""
     return name or UNNAMED_SUBFLOW
 
 

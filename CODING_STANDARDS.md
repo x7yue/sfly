@@ -39,9 +39,7 @@
 
 ## 数据库
 
-- **事务回调里只用事务对象。** 不另从连接池取连接（`this.deps.db`、`deps.db`），读写都走事务对象（`tx`），包括事务里调用的函数：
-  这类函数的数据库参数写成 `Db | Tx`，由调用方明写传 `tx` 还是连接池；不要在工厂函数里把连接池存进闭包，让函数自己去取（#380 的预检就是这样）。
-  回调里直接写出的 `deps.db`、`this.deps.db` 由 `biome-plugins/tx-callback-pool.grit` 拦下；经过一层函数调用之后拦不住，靠上面的参数写法。
+- **事务里只用事务对象：事务里调用的函数要用连接，要么显式传事务（参数写成 `Db | Tx`，不在工厂函数的闭包里拿着连接池，#380），要么经 `outsideTransaction` 写明有意独立并写原因。** 哪些写法由 lint 拦、哪些只由测试时的探测拦、没被测试走到的怎么办，见 docs/ARCHITECTURE.md §6.10「事务进行中向连接池要连接」。
 - **同一个事务里一条接一条地读，不用 `Promise.all` 并发查询。** 要读几样东西就依次 `await`，缓存读到的值，不缓存 Promise。
   事务回调里直接写出的 `Promise.all`、`Promise.allSettled` 由 `biome-plugins/tx-callback-pool.grit` 拦下；缓存的是不是 Promise 靠判断：要看数据流。
 
@@ -74,4 +72,4 @@
   决定被推翻时写一份新的 ADR，在旧 ADR 末尾加一行指向它（例如「已被 ADR 0021 取代」；部分取代的写清是哪一部分）。新 ADR 写了「取代 / 推翻 / 修订 ADR 00NN」，而 ADR 00NN 末尾没有指向它的一行时，`pnpm lint:docs` 报错。现行的说明写在 `docs/ARCHITECTURE.md`、`docs/guide/` 和 GLOSSARY 里，这些随改名一起改。
 - **文档里的路径、章节号、链接、`pnpm <名字>` 命令和手写的 HTTP 接口有 `pnpm lint:docs` 守着**（`scripts/check_doc_references.py`，命令那一类的规则在 `scripts/doc_commands.py`，接口那一类对照契约和助手服务的路由表，规则在 `scripts/doc_routes.py`，报错写明位置和改法；查什么、不查什么见脚本开头的说明）。动笔前要知道的是章节引用的写法：文档的仓库路径、空格、`§`、章节号，`docs/SEMANTICS.md §3.4`；一组沿用前面的文档（`docs/SEMANTICS.md §1.2、§2.4`），章节里的第几条写在后面（`docs/SEMANTICS.md §4 第 6 条`）；`docs/SEMANTICS.md`、`docs/ARCHITECTURE.md`、`docs/DESIGN-SYSTEM.md` 自己里面只写 `§` 加章节号。
   检查做不了、要人判断的：它只确认章节有标题，指没指对要人核对，改动、合并、拆分章节时用 `git grep -n 'docs/SEMANTICS.md §'` 找出引用它的注释一起改；顶层目录整个改名后，旧名开头的路径查不出。
-- **secret 参数的旧说法（敏感、保密、机密）有 `pnpm lint:docs` 守着**（`scripts/check_terms.py`，只查这一个概念，词表写在脚本里，不读 GLOSSARY.md：GLOSSARY.md 里别的 `_Avoid_` 不查；要再守一个概念，在脚本的 `DEPRECATED` 里加一项并在 `scripts/tests/test_check_terms.py` 里加用例）。这个概念写 secret；`大小写不敏感` 这类固定搭配不算（列在脚本的 `INSENSITIVE_PHRASES`）；历史材料 `docs/adr/`、`docs/research/`、`docs/prototype/`、`docs/perf/` 不查；确实要写这几个词的（别的意思），在 `scripts/terms.allow` 加一行 `文件 | 原文 | 原因`，只放过原文里的那一处。其余的词按 GLOSSARY.md 写：界面文案、日志和错误信息、文档、注释和测试名都一样。
+- **GLOSSARY.md 里不用的说法有 `pnpm lint:docs` 守着**（`scripts/check_terms.py`）：secret 参数的旧说法（敏感、保密、机密）（词表在脚本的 `DEPRECATED` 里），以及 GLOSSARY.md 各词条 `_Checked_` 行列的说法（只收多字、没有别的意思的，要是同一词条 `_Avoid_` 里的；要再守一个说法，先把仓库里现有的改掉，再把它加进那一行）。`_Avoid_` 里没有列进 `_Checked_` 的靠人照着写。secret 参数写 secret；`大小写不敏感` 这类固定搭配不算（列在脚本的 `INSENSITIVE_PHRASES`）；历史材料 `docs/adr/`、`docs/research/`、`docs/prototype/`、`docs/perf/` 不查；确实要写这几个词的（别的意思），在 `scripts/terms.allow` 加一行 `文件 | 原文 | 原因`，只放过原文里的那一处。其余的词按 GLOSSARY.md 写：界面文案、日志和错误信息、文档、注释和测试名都一样。

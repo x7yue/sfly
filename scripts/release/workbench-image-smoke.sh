@@ -11,6 +11,7 @@
 #   scripts/release/workbench-image-smoke.sh [工作台镜像标签，默认 sfly-workbench:smoke] [控制面镜像标签，默认 sfly-server:smoke]
 # 需要 docker 和 node。联网：控制面的安装脚本要从镜像下载 uv 和 sfly 的依赖；要用镜像站时在环境里设置 SFLY_PYPI_MIRROR 和
 # SFLY_GITHUB_RELEASE_MIRROR（原样交给控制面，deploy/.env.example）；DEBIAN_MIRROR 是构建工作台镜像时 apt 用的镜像站。
+# SMOKE_BUILD_ONLY=1 时只构建镜像、不检查：CI 里 accept、eval、two-projects 那几片用这同一条构建命令，检查只在 smoke 那一片跑（#961）。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -66,6 +67,10 @@ if ! docker image inspect "$server_image" >/dev/null 2>&1; then
 	bash scripts/retry.sh docker build --quiet --platform "$platform" -f apps/server/Dockerfile \
 		--build-arg NODE_MAJOR="$(cat .node-version)" -t "$server_image" out/server >/dev/null
 fi
+if [[ -n ${SMOKE_BUILD_ONLY:-} ]]; then
+	echo "只构建了 ${workbench_image}，没有检查（SMOKE_BUILD_ONLY）"
+	exit 0
+fi
 
 # 先查镜像本身：没有 Node 和 pi，有助手要用的工具，非 root。--entrypoint 绕过入口脚本。
 inside() { docker run --rm --entrypoint "$1" "$workbench_image" "${@:2}"; }
@@ -90,7 +95,7 @@ for _ in $(seq 60); do
 	sleep 1
 done
 
-# 控制面：网络别名 sfly，SFLY_PUBLIC_URL 写成这个别名（工作台容器里也连得到，README「助手和工作台」）；
+# 控制面：网络别名 sfly，SFLY_PUBLIC_URL 写成这个别名（工作台容器里也连得到，用户文档「部署助手和工作台」的「工作台容器」）；
 # 管理员的密码只经环境变量名交给 docker。
 env_args=()
 for name in SFLY_PYPI_MIRROR SFLY_GITHUB_RELEASE_MIRROR; do
