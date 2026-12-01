@@ -124,12 +124,12 @@ test("没选中节点时合并显示全部节点的日志：按控制面时间�
 	await expect(rows).toHaveCount(9);
 
 	await nodeButton(page, "verify").click();
-	await expect(scope).toHaveText("范围：verify（第 2 次尝试）");
+	await expect(scope).toHaveText("范围：已选中 verify（第 2 次尝试）");
 	await expect(rows).toHaveCount(1);
 	await expect(logs.locator("[data-log-origin]")).toHaveCount(0);
 
 	await nodeButton(page, "fetch").click();
-	await expect(scope).toHaveText("范围：fetch");
+	await expect(scope).toHaveText("范围：已选中 fetch");
 	await expect(rows).toHaveCount(4);
 	await expect(logs.locator("[data-log-origin]")).toHaveCount(0);
 	await panel(page).getByRole("button", { name: "清除范围，不再只看 fetch" }).click();
@@ -419,7 +419,9 @@ test("打开监控页时链接里给了节点：不会先挂上合并视图、�
 	});
 
 	await openMonitor(page, clock, runId, "verify");
-	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：verify（第 2 次尝试）");
+	await expect(panel(page).getByTestId("bp-scope")).toHaveText(
+		"范围：已选中 verify（第 2 次尝试）",
+	);
 	// 它还没有日志输出，面板自动收起；展开后说明还没有输出。
 	await panel(page).getByRole("button", { name: "展开" }).click();
 	await expect(panel(page).getByRole("tabpanel")).toHaveText("还没有日志输出。");
@@ -571,7 +573,7 @@ test("合并视图点来源节点名，或在行上打开菜单，选中这个�
 
 	// 点来源节点名：选中这个节点，看到的是这一行所在的那次尝试（verify 第 1 次，不是最近一次）。
 	await failure.locator("[data-log-origin]").click();
-	await expect(scope).toHaveText("范围：verify（第 1 次尝试）");
+	await expect(scope).toHaveText("范围：已选中 verify（第 1 次尝试）");
 	await expect(rows).toContainText(["verify 1 checking", "AssertionError: 漏拦 3 笔"]);
 	await expect(rows).toHaveCount(2);
 	await expect(logs.locator("[data-log-origin]")).toHaveCount(0);
@@ -584,7 +586,7 @@ test("合并视图点来源节点名，或在行上打开菜单，选中这个�
 	const rowMenu = page.getByRole("menu", { name: "日志行菜单" });
 	await expect(rowMenu.getByRole("menuitem")).toHaveText("只看 sub / probe 的日志");
 	await rowMenu.getByRole("menuitem").click();
-	await expect(scope).toHaveText("范围：probe");
+	await expect(scope).toHaveText("范围：已选中 probe");
 	await expect(rows).toContainText(["probe started", "probe tick"]);
 	await expect(rows).toHaveCount(2);
 
@@ -598,7 +600,7 @@ test("合并视图点来源节点名，或在行上打开菜单，选中这个�
 	await expect(rowMenu).toBeFocused();
 	await page.keyboard.press("ArrowDown");
 	await page.keyboard.press("Enter");
-	await expect(scope).toHaveText("范围：fetch");
+	await expect(scope).toHaveText("范围：已选中 fetch");
 	await expect(rows).toHaveCount(4);
 });
 
@@ -639,7 +641,7 @@ test("合并视图下的下载按钮下载范围内整次运行合并后的日�
 	await expect(merged).toBeVisible();
 
 	await nodeButton(page, "verify").click();
-	await expect(scope).toHaveText("范围：verify（第 2 次尝试）");
+	await expect(scope).toHaveText("范围：已选中 verify（第 2 次尝试）");
 	await expect(merged).toHaveCount(0);
 	await expect(single).toHaveAttribute("href", `/api/tasks/${tasks.verify?.taskId}/logs/download`);
 	expect(await downloaded(single, "verify-2.log.jsonl")).toMatchObject([

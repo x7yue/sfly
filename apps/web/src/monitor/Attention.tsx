@@ -231,20 +231,8 @@ function inFailureArea(failures: readonly RunFailure[], line: RunLogLine): boole
 	);
 }
 
-/**
- * 概览最后一段「其他警告与错误」：这次运行全部节点的 WARN / ERROR（运行日志接口按级别筛选，运行中实时追加），
- * 去掉已经出现在「需要注意」和失败区域里的那几条，新的在上面，最多列 {@link SHOWN_LINES} 条。
- * 点一行进详情，日志定位到这一行。节点名那一列取这些行里最长的节点名的宽度（最宽 20rem），不被截成几个字。
- */
-export function OtherWarnings({
-	run,
-	focus,
-	onOpen,
-}: {
-	run: RunView;
-	focus: RunFocus | undefined;
-	onOpen: (target: OverviewTarget) => void;
-}) {
+/** 概览「其他警告与错误」要列的行：读日志、去掉已经在「需要注意」和失败区域里的，新的在上面，最多 {@link SHOWN_LINES} 条。 */
+export function useOtherWarnings(run: RunView, focus: RunFocus | undefined) {
 	const logs = useRunLogs(run.id, undefined, ALERT_LOG_LEVELS);
 	// 失败区域写了错误的那几个失败节点（第一个写全文，其余各写一行原因）。
 	const failures = allRunFailures(run).slice(0, 1 + MAX_OTHER_FAILURES);
@@ -252,6 +240,38 @@ export function OtherWarnings({
 		(line) => !inAttention(focus, line) && !inFailureArea(failures, line),
 	);
 	const shown = others.slice(-SHOWN_LINES).reverse();
+	// 读完了、一条都没有（也没有更早的没读）：概览不画框，在链路下面写一行小字（#811）。
+	const empty = logs.loaded && !logs.error && shown.length === 0 && !logs.hasOlder;
+	return { logs, others, shown, empty };
+}
+
+export type OtherWarningsData = ReturnType<typeof useOtherWarnings>;
+
+/** 没有其他警告与错误时的一行小字（#811）：写在链路下面，不画框；日志过了保留期时写这一句。 */
+export function NoOtherWarnings({ data }: { data: OtherWarningsData }) {
+	return (
+		<p data-testid="no-other-warnings" className="m-0 -mt-3 text-xs text-fg-3">
+			{data.logs.expired ? MESSAGE.logsExpired : `${FOCUS.noOtherAlerts}。`}
+		</p>
+	);
+}
+
+/**
+ * 概览最后一段「其他警告与错误」：这次运行全部节点的 WARN / ERROR（运行日志接口按级别筛选，运行中实时追加），
+ * 去掉已经出现在「需要注意」和失败区域里的那几条，新的在上面，最多列 {@link SHOWN_LINES} 条。
+ * 点一行进详情，日志定位到这一行。节点名那一列取这些行里最长的节点名的宽度（最宽 20rem），不被截成几个字。
+ * 一条都没有时不画这一段，概览在链路下面写 {@link NoOtherWarnings}（#811）。
+ */
+export function OtherWarnings({
+	run,
+	data,
+	onOpen,
+}: {
+	run: RunView;
+	data: OtherWarningsData;
+	onOpen: (target: OverviewTarget) => void;
+}) {
+	const { logs, others, shown } = data;
 	return (
 		<section
 			aria-labelledby="overview-warnings"

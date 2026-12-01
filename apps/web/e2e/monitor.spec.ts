@@ -137,7 +137,7 @@ test("链路时间线：链汇总与节点行，排队、执行、失败尝试�
 	// 汇总：只剩链行；点一条链只展开它。
 	await tl.getByRole("button", { name: "汇总" }).click();
 	await expect(tl.locator("[data-node-row]")).toHaveCount(0);
-	await tl.getByRole("button", { name: /子流程 sub/ }).click();
+	await tl.getByRole("button", { name: / sub ← spawn / }).click();
 	await expect(tl.locator("[data-node-row]")).toHaveCount(2);
 	await page.keyboard.press("t");
 	await expect(tl.locator("[data-node-row]")).toHaveCount(0);
@@ -206,10 +206,9 @@ test("点选节点：时间线行高亮，底部面板切换到该节点；尝�
 }) => {
 	const { runId } = await runningScenario(controlPlane, connectAgent, clock);
 	await openMonitor(page, clock, runId);
-	await expect(timeline(page).locator('[data-node-row] button[aria-pressed="true"]')).toHaveCount(
-		0,
-	);
-	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：全部节点");
+	const scope = panel(page).getByTestId("bp-scope");
+	await expect(timeline(page).locator("[data-node-row] button[aria-pressed=true]")).toHaveCount(0);
+	await expect(scope).toHaveText("范围：全部节点");
 
 	await nodeButton(page, "fetch").click();
 	await expect(nodeButton(page, "fetch")).toHaveAttribute("aria-pressed", "true");
@@ -218,13 +217,13 @@ test("点选节点：时间线行高亮，底部面板切换到该节点；尝�
 		"true",
 	);
 	await expect(nodeButton(page, "verify")).toHaveAttribute("aria-pressed", "false");
-	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：fetch");
+	await expect(scope).toHaveText("范围：已选中 fetch");
 
 	// 点时间线上的区段也能选中。
 	const seg = timeline(page).locator('[data-node-row="verify"] [data-segment="fail"]');
 	await seg.click();
 	await expect(nodeButton(page, "verify")).toHaveAttribute("aria-pressed", "true");
-	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：verify（第 2 次尝试）");
+	await expect(scope).toHaveText("范围：已选中 verify（第 2 次尝试）");
 
 	await panel(page).getByRole("tab", { name: "尝试" }).click();
 	const first = panel(page).getByRole("article", { name: "verify 第 1 次尝试" });
@@ -273,7 +272,7 @@ test("时间线的键盘与读屏：链与节点是嵌套列表；有重试的�
 		      - listitem:
 		        - button /^cleanup /
 		  - listitem:
-		    - button /子流程 sub/
+		    - button / sub ← spawn /
 	`);
 
 	// runningScenario 里 verify 失败过一次、正在重试：轨道上有两段。
@@ -308,14 +307,14 @@ test("取消选中：范围标签上的 × 与 Esc 都回到全部节点；弹�
 	await expect(clear).toHaveCount(0);
 
 	await nodeButton(page, "fetch").click();
-	await expect(scope).toHaveText("范围：fetch");
+	await expect(scope).toHaveText("范围：已选中 fetch");
 	await expect(clear).toHaveAccessibleName("清除范围，不再只看 fetch");
 	await clear.click();
 	await expect(scope).toHaveText("范围：全部节点");
 	await expect(pressed).toHaveCount(0);
 
 	await nodeButton(page, "verify").click();
-	await expect(scope).toHaveText("范围：verify（第 2 次尝试）");
+	await expect(scope).toHaveText("范围：已选中 verify（第 2 次尝试）");
 	await page.keyboard.press("Escape");
 	await expect(scope).toHaveText("范围：全部节点");
 	await expect(pressed).toHaveCount(0);
@@ -326,7 +325,7 @@ test("取消选中：范围标签上的 × 与 Esc 都回到全部节点；弹�
 	await expect(dialog).toBeVisible();
 	await page.keyboard.press("Escape");
 	await expect(dialog).toBeHidden();
-	await expect(scope).toHaveText("范围：verify（第 2 次尝试）");
+	await expect(scope).toHaveText("范围：已选中 verify（第 2 次尝试）");
 	await page.keyboard.press("Escape");
 	await expect(scope).toHaveText("范围：全部节点");
 });
@@ -755,21 +754,21 @@ test("F 依次选中失败的节点并切到「尝试」页签，到末尾回到
 	await openMonitor(page, clock, runId);
 	const scope = panel(page).getByTestId("bp-scope");
 	const attemptsTab = panel(page).getByRole("tab", { name: "尝试" });
-	await expect(scope).toHaveText("范围：verify（第 2 次尝试）");
+	await expect(scope).toHaveText("范围：已选中 verify（第 2 次尝试）");
 	await expect(attemptsTab).toHaveAttribute("aria-selected", "false");
 
 	await page.keyboard.press("f");
-	await expect(scope).toHaveText("范围：probe");
+	await expect(scope).toHaveText("范围：已选中 probe");
 	await expect(nodeButton(page, "probe")).toHaveAttribute("aria-pressed", "true");
 	await expect(attemptsTab).toHaveAttribute("aria-selected", "true");
 
 	await page.keyboard.press("f");
-	await expect(scope).toHaveText("范围：verify（第 2 次尝试）");
+	await expect(scope).toHaveText("范围：已选中 verify（第 2 次尝试）");
 	await expect(nodeButton(page, "verify")).toHaveAttribute("aria-pressed", "true");
 
 	await nodeButton(page, "fetch").click();
 	await page.keyboard.press("f");
-	await expect(scope).toHaveText("范围：verify（第 2 次尝试）");
+	await expect(scope).toHaveText("范围：已选中 verify（第 2 次尝试）");
 });
 
 test("没有失败的节点时 F 不起作用", async ({ page, controlPlane, connectAgent, clock }) => {
@@ -925,7 +924,7 @@ test("命令面板「当前页面」：已结束的失败运行是下一个失�
 	]);
 
 	await pageGroup.getByRole("option", { name: /下一个失败的节点/ }).click();
-	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：probe");
+	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：已选中 probe");
 	await expect(panel(page).getByRole("tab", { name: "尝试" })).toHaveAttribute(
 		"aria-selected",
 		"true",

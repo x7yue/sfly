@@ -108,7 +108,8 @@ export function VersionHistory({
 	if (list.length === 0) {
 		return (
 			<Page>
-				<PageHeader untrustedTitle title={name} description="版本历史" actions={editorLink} />
+				{/* 没有版本时「打开编排画布」只在空状态里放一个（#1061），页头不再重复。 */}
+				<PageHeader untrustedTitle title={name} description="版本历史" />
 				<Panel>
 					<EmptyState
 						icon={<HistoryIcon />}
