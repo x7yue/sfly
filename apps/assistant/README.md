@@ -82,7 +82,7 @@ docker run -d --name sfly-aeval-1-assistant --network sfly-aeval-1 --init --memo
 docker logs sfly-aeval-1-assistant      # 「助手服务在 :8090（pi 1.6.0）」
 ```
 
-容器的内存上限怎么定（pi 进程最多几个、空闲多久回收、断线续传的缓冲占多少）见仓库根目录 `README.md` 的「助手容器的内存」，数字只写在那里；这里的 `--memory 2g` 是同一个上限。
+容器的内存上限怎么定（pi 进程最多几个、空闲多久回收、断线续传的缓冲占多少）见用户文档「部署助手和工作台」（`docs/guide/deploy-assistant.md`）的「助手容器的内存」，数字只写在那里；这里的 `--memory 2g` 是同一个上限。
 
 `./aeval.sh --slot 1 down` 不认识这个容器：收尾时先 `docker rm -f sfly-aeval-1-assistant` 再 `down`，不然网络删不掉。助手服务只在容器网络里听 8090；要从宿主机直接调，
 加 `-p 127.0.0.1:8090:8090`。

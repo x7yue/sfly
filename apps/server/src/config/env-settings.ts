@@ -10,7 +10,7 @@
 // 报错然后悄悄不清理，日志、产物、指标永远不删，也没有任何地方告诉部署者这个值不合法。
 //
 // 每个变量一个合理的范围（常量在下面），别的由部署者设置的数字（程序里给 `startControlPlane` 的选项）按同一个范围检查
-// （{@link numericOptionProblems}）。取值的范围和「不想清理怎么写」写在 deploy/.env.example、README 的部署部分和
+// （{@link numericOptionProblems}）。取值的范围和「不想清理怎么写」写在 deploy/.env.example、用户文档「部署控制面」（docs/guide/deploy.md）和
 // docs/ARCHITECTURE.md。
 import { LOGIN_TOUCH_INTERVAL_MS } from "../auth/access-guard.js";
 import { parseInitialAdmin } from "../auth/bootstrap.js";
