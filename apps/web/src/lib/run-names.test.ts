@@ -29,24 +29,18 @@ describe("分段写法拼起来和原来的字符串一样", () => {
 		}
 	});
 
-	it("链：主链、子流程、空名称的子流程、没有名称字段的旧版本、带实例短 ID", () => {
-		for (const chain of [
-			{ chain_id: "main", subflow: false },
-			{ chain_id: "sub", subflow: true, name: "监控" },
-			{ chain_id: "sub", subflow: true, name: "" },
-			{ chain_id: "sub", subflow: true, name: null },
-			{ chain_id: "sub", subflow: true },
-		]) {
-			expect(partsText(chainNameParts(chain))).toBe(chainLabel(chain));
-			expect(partsText(chainNameParts(chain, "6f1c2d3e-0000"))).toBe(
-				chainLabel(chain, "6f1c2d3e-0000"),
+	it("链：主链、子流程、空名称的子流程、带实例短 ID", () => {
+		for (const name of [null, "监控", ""]) {
+			expect(partsText(chainNameParts(name))).toBe(chainLabel(name));
+			expect(partsText(chainNameParts(name, "6f1c2d3e-0000"))).toBe(
+				chainLabel(name, "6f1c2d3e-0000"),
 			);
 		}
 		for (const name of [null, "监控", ""]) {
 			expect(partsText(namedChainParts(name))).toBe(namedChainLabel(name));
 		}
 		for (const name of ["监控", ""]) {
-			expect(partsText(subflowNameParts(name))).toBe(subflowLabel({ id: "x", name }));
+			expect(partsText(subflowNameParts(name))).toBe(subflowLabel({ name }));
 		}
 	});
 
@@ -83,10 +77,7 @@ describe("每个成员写的值在自己的边界上处理", () => {
 	});
 
 	it("子流程名称开头的零宽连接符：拼在「子流程 」后面也按自己的开头判断", () => {
-		const parts = chainNameParts(
-			{ chain_id: "sub", subflow: true, name: `${ZWJ}监控` },
-			"6f1c2d3e",
-		);
+		const parts = chainNameParts(`${ZWJ}监控`, "6f1c2d3e");
 		expect(untrustedPartsPlain(parts)).toBe("子流程 ⟨U+200D⟩监控 · 6f1c2d3e");
 	});
 

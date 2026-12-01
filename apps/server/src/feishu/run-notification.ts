@@ -145,10 +145,7 @@ async function firstFailure(step: Step, run: RunRow): Promise<FirstFailure | und
 		maskText: (text) => read.secrets.mask(text),
 	});
 	return {
-		chain: chainLabel(
-			{ chain_id: chain.chain_id, subflow: chain.depth > 0, name: chain.subflow_name },
-			chain.id,
-		),
+		chain: chainLabel(chain.subflow_name ?? null, chain.id),
 		node: nameWithId(node.node_id, node.display_name),
 		reason: errorHeadline(error?.message),
 		location: error?.location ?? null,

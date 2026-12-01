@@ -512,15 +512,13 @@ function MappedParam({
 
 /**
  * 子流程入口节点的名称（场景内唯一，停止子流程节点按名称选择子流程）。
- * 没有名称字段的旧版本显示节点 ID；名称为空或重复的警告显示在字段下面。
+ * 名称为空或重复的警告显示在字段下面。
  */
 export function SubflowNameField({
-	id,
 	node,
 	problems,
 	onChange,
 }: {
-	id: string;
 	node: SubflowEntryNode;
 	problems: string[];
 	onChange(node: SubflowEntryNode): void;
@@ -535,7 +533,7 @@ export function SubflowNameField({
 			{(control) => (
 				<Input
 					{...control}
-					value={node.name ?? id}
+					value={node.name}
 					onChange={(e) => onChange({ ...node, name: e.target.value })}
 				/>
 			)}

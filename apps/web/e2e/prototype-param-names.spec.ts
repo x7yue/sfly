@@ -69,6 +69,7 @@ test("子流程参数叫 constructor、toString：没映射的输入框是空的
 			{
 				id: "sub",
 				kind: "subflow_entry",
+				name: "sub",
 				position: { x: 0, y: 300 },
 				params: [
 					{ name: "constructor", type: "string" },

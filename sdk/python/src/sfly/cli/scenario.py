@@ -187,8 +187,7 @@ def describe(
         entry = nodes.get(entry_id) if entry_id else None
         if entry is None or entry["kind"] != "subflow_entry":
             return None
-        name = entry["name"].strip() if entry.get("name") is not None else entry["id"]
-        return subflow_label(name)
+        return subflow_label(entry["name"].strip())
 
     def node_view(node: dict[str, Any]) -> dict[str, Any]:
         view: dict[str, Any] = {

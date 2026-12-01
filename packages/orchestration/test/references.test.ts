@@ -65,7 +65,7 @@ const twoChains = doc({
 		pkg("b", "check"),
 		{ id: "stop", kind: "stop_subflow", subflow: "sub" },
 		pkg("c"),
-		{ id: "sub", kind: "subflow_entry", params: [{ name: "item", type: "json" }] },
+		{ id: "sub", kind: "subflow_entry", name: "sub", params: [{ name: "item", type: "json" }] },
 		pkg("s1"),
 	],
 	edges: [
@@ -166,7 +166,7 @@ const withInputs = (inputs: Record<string, unknown>) =>
 			pkg("a"),
 			pkg("b", "check", inputs),
 			pkg("c"),
-			{ id: "sub", kind: "subflow_entry", params: [{ name: "item", type: "json" }] },
+			{ id: "sub", kind: "subflow_entry", name: "sub", params: [{ name: "item", type: "json" }] },
 		],
 		edges: chain("entry", "a", "b", "c"),
 	});

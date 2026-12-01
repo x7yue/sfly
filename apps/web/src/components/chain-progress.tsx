@@ -108,12 +108,8 @@ export interface ChainProgressData {
 }
 
 /** 运行列表、控制台里的链实例（或失败的链）的名称：「主链」或「子流程 <子流程名称>」。 */
-export const listChainLabel = (chain: {
-	chain_id: string;
-	subflow: boolean;
-	subflow_name?: string | undefined;
-}): TextPart[] =>
-	chainNameParts({ chain_id: chain.chain_id, subflow: chain.subflow, name: chain.subflow_name });
+export const listChainLabel = (chain: { subflow_name?: string | undefined }): TextPart[] =>
+	chainNameParts(chain.subflow_name ?? null);
 
 /** 各链一行进度条；给出 max 时最多画这么多条，其余只计数（保证表格行高一致）。 */
 export function ChainBars({ chains, max }: { chains: readonly ChainProgressData[]; max?: number }) {

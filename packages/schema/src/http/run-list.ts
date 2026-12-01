@@ -39,7 +39,7 @@ export const RunListChain = z.object({
 	/** 子流程实例（不是主链）。 */
 	subflow: z.boolean(),
 	/**
-	 * 子流程名称（与运行视图里链实例的 name 相同：没有名称字段的旧版本为子流程入口的节点 ID，名称为空时为空字符串），
+	 * 子流程名称（与运行视图里链实例的 name 相同：名称为空时为空字符串），
 	 * 取自运行绑定的场景版本；主链不给。
 	 */
 	subflow_name: z.string().optional(),
@@ -70,7 +70,7 @@ export const RunListFailure = z.object({
 	chain_id: z.string(),
 	subflow: z.boolean(),
 	/**
-	 * 子流程名称（与运行视图里链实例的 name 相同：没有名称字段的旧版本为子流程入口的节点 ID，名称为空时为空字符串），
+	 * 子流程名称（与运行视图里链实例的 name 相同：名称为空时为空字符串），
 	 * 取自运行绑定的场景版本；主链不给。
 	 */
 	subflow_name: z.string().optional(),
