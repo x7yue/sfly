@@ -1,4 +1,4 @@
-import { nameBeforeId, shortId, subflowName } from "@sfly/orchestration";
+import { nameBeforeId, shortId } from "@sfly/orchestration";
 import { type MemberField, member } from "#/lib/member-fields";
 import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
 
@@ -56,14 +56,12 @@ export const namedChainParts = (name: string | null): TextPart[] =>
 	name === null ? [fixed`主链`] : [fixed`子流程 `, ...subflowNameParts(name)];
 
 /**
- * 链实例的名称（`chainLabel` 的分段写法）：「主链」或「子流程 <名称>」，给出实例 ID 时接「 · <实例短 ID>」。
- * 没有名称字段的旧版本以节点 ID 作为名称（`subflowName`）。
+ * 链实例的名称（`chainLabel` 的分段写法）：「主链」或「子流程 <名称>」（`name` 是子流程名称，主链传 null），
+ * 给出子流程的实例 ID 时接「 · <实例短 ID>」。
  */
-export function chainNameParts(
-	chain: { chain_id: string; subflow: boolean; name?: string | null | undefined },
-	instanceId?: string,
-): TextPart[] {
-	if (!chain.subflow) return [fixed`主链`];
-	const parts = namedChainParts(subflowName({ id: chain.chain_id, name: chain.name ?? undefined }));
-	return instanceId ? [...parts, fixed` · `, untrusted(shortId(instanceId))] : parts;
+export function chainNameParts(name: string | null, instanceId?: string): TextPart[] {
+	const parts = namedChainParts(name);
+	return name !== null && instanceId
+		? [...parts, fixed` · `, untrusted(shortId(instanceId))]
+		: parts;
 }

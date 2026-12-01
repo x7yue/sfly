@@ -58,7 +58,7 @@ const withSubflow = () =>
 	scenario(
 		[
 			[{ id: "entry", kind: "entry" }, { id: "spawn", kind: "async", params: {} }, echo("a")],
-			[{ id: "sub", kind: "subflow_entry" }, echo("s1"), echo("s2")],
+			[{ id: "sub", kind: "subflow_entry", name: "sub" }, echo("s1"), echo("s2")],
 		],
 		[["spawn", "sub"]],
 	);

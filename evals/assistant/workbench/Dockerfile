@@ -8,11 +8,13 @@ ARG DEBIAN_MIRROR=
 ARG NPM_REGISTRY=https://registry.npmjs.org
 ARG PI_VERSION=1.6.0
 
+# apt 下载遇到 5xx、超时、DNS 解析失败时最多再试 6 次，和 deploy/workbench/Dockerfile 一样（#832）。
+# 整个构建在 CI 里还由 retry.sh 包着（见 aeval/docker.py）：npm 的网络错误时重跑，已经装好的 apt 这一层走缓存。
 RUN if [ -n "$DEBIAN_MIRROR" ]; then \
       sed -i "s|http://deb.debian.org|$DEBIAN_MIRROR|g" /etc/apt/sources.list.d/debian.sources; \
     fi \
- && apt-get update \
- && apt-get install -y --no-install-recommends ripgrep fd-find jq procps \
+ && apt-get -o Acquire::Retries=6 update \
+ && apt-get -o Acquire::Retries=6 install -y --no-install-recommends ripgrep fd-find jq procps \
  && ln -s /usr/bin/fdfind /usr/local/bin/fd \
  && rm -rf /var/lib/apt/lists/*
 

@@ -78,19 +78,9 @@ docker compose up -d
   - `node main.mjs peer-ticket <项目> <Agent> [--minutes N]`：给这台 Agent 签一张票据（默认 10 分钟，最长 60），印在标准输出，排查和评测用；每次签发在数据目录的 `peer-tickets.log` 记一行（谁、给哪台、到期时间）。容器里：`docker exec <容器> node /app/main.mjs peer-ticket default workbench`。
   - `node main.mjs rotate-peer-key [--revoke-old]`：轮换签名钥匙。新钥匙 2 分钟后启用（控制面每 30 秒看一次库，先把新公钥推给在线的 Agent），旧钥匙签过的票据到期之前照样有效，7 天后旧公钥不再下发。钥匙泄露时加 `--revoke-old`：新钥匙立即启用、旧钥匙签的票据立即失效，在线的 Agent 最晚 30 秒后才收到新公钥，这期间的远端调用会失败。不定期自动轮换。
 - **升级时先停掉旧版控制面，再启动新版**，不要让两个版本同时连着同一个数据库：新版的迁移给场景、运行、Agent、节点包和飞书机器人加上了所属的项目（非空的列），迁移完成之后，旧版代码再插入运行或场景会因为缺这一列而失败。
-- 镜像（ADR 0012）：控制面统一配置 PyPI 镜像 `SFLY_PYPI_MIRROR` 和 GitHub Release 镜像 `SFLY_GITHUB_RELEASE_MIRROR`，在握手时下发给所有 Agent：Agent 从 GitHub Release 镜像安装 uv、下载 Python，从 PyPI 镜像安装节点包依赖。两项都没有默认值，不配置时 Agent 用 uv 的官方来源。内网用中科大镜像时：
-
-  ```sh
-  SFLY_PYPI_MIRROR=https://mirrors.ustc.edu.cn/pypi/simple
-  SFLY_GITHUB_RELEASE_MIRROR=https://mirrors.ustc.edu.cn/github-release
-  ```
-
-  单台机器可以在本机覆盖（Agent 的 `--index-url`、`--github-release-mirror`、`--python-install-mirror`，即 `agent.env` 的 `SFLY_INDEX_URL`、`SFLY_GITHUB_RELEASE_MIRROR`、`SFLY_PYTHON_INSTALL_MIRROR`），install.sh 和 `sfly init` 读取同样的配置，见用户文档「安装 Agent」的「单台机器覆盖镜像」。
-
-  install.sh 和 Agent 用 curl、wget 下载时带 User-Agent `sfly-agent/<版本>`（镜像站会封禁它们的部分默认 User-Agent，[ustclug/discussions#479](https://github.com/ustclug/discussions/issues/479)），本机可以用 `SFLY_USER_AGENT`（Agent 的 `--user-agent`）换成自己机构的标识，见用户文档「安装 Agent」的「下载用的 User-Agent」。
-
+- 镜像（ADR 0012，`SFLY_PYPI_MIRROR`、`SFLY_GITHUB_RELEASE_MIRROR`）、单台机器覆盖镜像、`file://` 写法、私有索引的凭据、下载用的 User-Agent：见用户文档「安装 Agent」的「镜像」。
 - 飞书通知（ADR 0020）：控制面直接访问飞书机器人的 Webhook 地址，**控制面所在的机器要能直接访问飞书**（不支持代理），Agent 不需要出网。IP 白名单、「查看运行」按钮要的 `SFLY_PUBLIC_URL`、Webhook 地址的保管见用户文档「飞书通知」的「部署时的出网要求」；投递的规则（顺序、重试、限速、积压、截断）见 `docs/SEMANTICS.md §4.2`。
-- 跨域（ADR 0022）：用户自建的页面托管在别的来源，浏览器调用控制面前先预检。控制面默认允许所有来源（不带凭据）；设置 `SFLY_CORS_ORIGINS`（逗号分隔的来源，例如 `https://dash.example.com,http://localhost:5173`）后只允许名单里的来源，名单外的页面被浏览器拦下。不带令牌的请求一律 401（#494），所以「允许所有来源」只让带着令牌的自建页面调得通（令牌在页面自己手里，别的网页拿不到；控制台的登录 Cookie 只认同源的请求）；想限定哪些页面能用就收窄成名单。控制台自己的页面同源，命令行和 Agent 不经浏览器，都不受影响。自建页面托管在公网、控制面在内网时 Chrome 另有限制（页面要是 HTTPS，用户要允许访问本地网络），见用户文档「用 API 客户端做自己的页面」。
+- 跨域（ADR 0022，`SFLY_CORS_ORIGINS`）：见用户文档「用 API 客户端做自己的页面」的「跨域」。
 - 保留期、大小上限、登录的空闲期限和后台定期任务的最短间隔（`SFLY_RETENTION_DAYS`、`SFLY_METRIC_RETENTION_DAYS`、`SFLY_LOG_LIMIT_MB`、`SFLY_ARTIFACT_LIMIT_MB`、`SFLY_METRIC_LIMIT_MB`、`SFLY_LOGIN_IDLE_HOURS`、`SFLY_BACKGROUND_MIN_INTERVAL_SECONDS`）在 `deploy/.env.example` 里写明了取值范围，docker compose 会把它们传给控制面：保留天数大于 0、最大 36500（约 100 年，**不想清理就填 36500**，没有别的「永不清理」的写法），大小上限换算成字节后在 1 到 2^53 − 1 之间，登录的空闲期限 2 分钟（写 0.0334 小时或更大）到 876000 小时，后台定期任务的最短间隔 0.25 到 3600 秒（默认不设，各个任务按自己的间隔；设大了控制面少查几次数据库，任务超时的判定、飞书通知的兜底、指标落库最多晚这么久）。不是数、不是有限的数、超出范围的值在控制面启动时就报错退出（写明变量名、填的原文和范围，几个一起报），不会启动之后才悄悄出错。字符串类的也一样（#619）：`SFLY_PUBLIC_URL`（带协议和主机的 http 或 https 地址）、`SFLY_PUBLIC_GRPC_URL`、`DATABASE_URL`（数据库连接库 pg 自己解析得了的连接串，Unix 套接字的写法也行）、两个镜像（http 或 https 地址；PyPI 镜像还认 `file://` 地址和绝对路径，GitHub Release 镜像还认 `file://` 地址：内网、离线的部署用共享目录做镜像）、`SFLY_CORS_ORIGINS`、`SFLY_TRUST_PROXY`，以及要一起给的 `SFLY_ADMIN_LOGIN` 和 `SFLY_ADMIN_PASSWORD`，和数值类的一起检查、一次报完（报错的顺序是读的顺序，是稳定的）。检查不比真正用这个值的一方更严：连接库、uv 认的写法，检查就认。报错里回显填的值只经过一处（`apps/server/src/config/echo.ts`），而且只有数值类的回显、最多 12 个字符（端口、天数、大小上限、代理的层数；更长的只说有多少个字符）：地址类（对外地址、两个镜像、`SFLY_CORS_ORIGINS`、`SFLY_DEV_ORIGINS`）、代理信任的地址段、数据库地址、管理员的登录名和密码一律不回显，说明里只说是哪个变量、第几项、哪里不对和一个正确的写法，所以凭据不会进启动输出和容器日志（地址的主机位置没有长度上限，什么都装得下，所以不回显它）。哪些变量启动时检查、哪些留给第一次用到见 `docs/ARCHITECTURE.md §6.5`「启动时检查哪些环境变量」。其余配置见 `apps/server/src/main.ts` 顶部注释。
 - **所有调用都要凭据**（#494）：不带凭据、只带共享令牌的请求一律 401，控制台没有登录就去登录页。升级之前：先建好第一个平台管理员（`SFLY_ADMIN_LOGIN`、`SFLY_ADMIN_PASSWORD`，或启动日志里的初始化码），把用户加进项目；命令行升级（重新运行 `install.sh --dev`）后 `sfly login`，脚本和 CI 设 `SFLY_API_TOKEN`；API 客户端给 `token`；自建页面换成项目令牌。`SFLY_AGENT_TOKEN` 至少 32 个字符，短了控制面起不来（用 `openssl rand -hex 32` 生成，用它的 Agent 的 `agent.env` 一起换）。以旧方式（共享令牌、不带凭据）连接的 Agent 还能用，只是在任何一个项目登记工作台之前（见「助手和工作台」）：下载归档、上传和下载产物只对它手上的任务放行（窗口期内知道任务 ID 的人能不带凭据下载那次运行的产物），镜像地址里的用户名和密码不发给它；下一版起不再接受（#848）。
 - **升级前检查 `.env`**（这几个变量以前不在 `docker-compose.yml` 里，换上新的 compose 之后行为会变）：
@@ -137,17 +127,7 @@ docker compose up -d
 
 不用 Docker 时，在 `.node-version` 指定的 Node 上直接运行 `pnpm bundle:server` 的产物：`node --enable-source-maps out/server/main.mjs`（前端、SDK、API 客户端、迁移、用户文档、Agent 目录和 install.sh 自动取 `main.mjs` 旁边的 `web/`、`sdk/`、`client/`、`drizzle/`、`docs/`、`agent/`、`install.sh`）。
 
-Agent：从 Release 附件下载对应架构的 `sfly-agent-X.Y.Z-<arch>-unknown-linux-musl.tar.gz`，静态链接，不依赖 glibc 版本（已在 CentOS 7 上验证）。机器上不需要预装 uv 或 Python。启动参数见 `sfly-agent --help`（`--server`、`--name`、`--token`、`--slots`、`--venv`、`--uv`、`--index-url`、`--github-release-mirror`、`--python-install-mirror`、`--user-agent`、`--python` 等，均可用 `SFLY_*` 环境变量设置）。
-
-- Agent 的文件都在 `SFLY_HOME`（默认 `~/.sfly`）下：共享 venv 默认 `$SFLY_HOME/venv`，任务工作目录默认 `$SFLY_HOME/work`，`sfly dev` 用的本地 socket 默认 `$SFLY_HOME/work/agent.sock`，从哪个目录启动都一样。
-- 启动时读取 `$SFLY_HOME/agent.env`：每行一个 `KEY=VALUE`，键是参数对应的环境变量名（如 `SFLY_SERVER`、`SFLY_AGENT_NAME`、`SFLY_TOKEN`），`#` 开头的行是注释；命令行参数和环境变量优先于它。`sfly publish` 在没有 `--server` 和 `SFLY_SERVER` 时使用其中的 `SFLY_CONTROL_PLANE_URL`（控制面 HTTP 地址）。
-- `--token`（`SFLY_TOKEN`，写在 `agent.env` 里）是 **Agent 凭据**（`sfly_agt_` 开头，管理员为这台 Agent 签发；过渡期里控制面还接受共享注册令牌）：放进 Hello，下载节点包归档和上传产物时带 `Authorization: Bearer`（只对控制面下发的地址带，重定向到别的主机时不带）。控制面派发任务时下发的**任务凭据**只放进执行器的环境变量 `SFLY_TASK_TOKEN`（不写日志和任务目录）。被控制面拒绝（凭据无效或被吊销、名字和凭据不一致、Agent 被停用……）时 Agent 不退出，按 30 秒起翻倍、5 分钟封顶的等待重试（每次取算出来的时长的一半到全部，不按同一个节奏一起重试），原因只在第一次和变了的时候打一行到标准错误，管理员改好之后自己连上，不需要重启；被拒绝期间手上的任务照常跑完，所以吊销、停用一台 Agent 不会停下它手上正在跑的任务，要停下那台机器上的工作得停掉 Agent 服务。凭据经环境变量 `SFLY_TOKEN` 交给 Agent 时，Agent 起的所有子进程（执行器、`exec.run` 的命令和它留下的后台进程、装依赖的进程、准备环境的进程……）的环境里都没有它：起进程只有一个出口（`agent/src/subprocess.rs`），有测试守着；例外只有启动 Agent 自己的新版本（多一层防护，不是隔离：节点和 Agent 同一个系统用户，读得到 `agent.env`）。
-- 连上控制面、收到 Welcome（带控制面配置的镜像）之后准备运行环境：
-  - uv：没有 `--uv` 时使用 `$SFLY_HOME/bin/uv`，不存在时用 GitHub Release 镜像上 `astral-sh/uv/LatestRelease/uv-installer.sh` 安装到 `$SFLY_HOME/bin`（不修改 PATH；安装脚本需要 curl 或 wget，下载时带 `--user-agent` 的 User-Agent）。指定了 `--uv` 时 Agent 不管理 uv。
-  - 共享 venv 不存在时用 `uv venv --python 3.13` 创建，Python 从 GitHub Release 镜像的 `astral-sh/python-build-standalone/` 下载；之后不主动升级 Python。`--python` 可以指定别的版本或解释器。
-  - 环境准备失败（没有可用的 uv、安装 uv 失败、创建 venv 失败）时 Agent 以退出码 78 退出，标准错误打印失败的命令、完整输出和镜像地址（标明来自控制面还是本机覆盖），请把它报告给平台管理员。
-- 随后若 venv 里的 SDK 运行时版本与 Agent 自身版本不一致，Agent 从控制面下载同版本的 wheel，校验 sha256 后用 `uv pip install` 安装；版本一致时不重装。控制面没有对应版本的 wheel 时保留现状并在日志里告警。
-- 节点包依赖从控制面下发的 PyPI 镜像安装；Agent 上的 `--index-url` 优先。本机的 `--github-release-mirror`、`--python-install-mirror` 同样优先于下发的 GitHub Release 镜像和由它推导的 Python 下载镜像。
+Agent：用控制面提供的安装脚本装；安装命令、目录和 `agent.env`、Agent 凭据、准备环境（uv、共享 venv、退出码 78）、被控制面拒绝时的重试、镜像，都见用户文档「安装 Agent」。
 
 ### 助手和工作台
 

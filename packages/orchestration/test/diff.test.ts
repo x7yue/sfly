@@ -199,15 +199,13 @@ describe("场景文档差异", () => {
 		expect(isEmptyDiff(diffDocuments(base, sparse))).toBe(true);
 	});
 
-	it("子流程名称的变化；没有名称字段的旧版本以节点 ID 作为名称比较", () => {
-		const withSubflow = (name?: string) => ({
+	it("子流程名称的变化", () => {
+		const withSubflow = (name: string) => ({
 			...base,
 			nodes: [
 				...base.nodes,
 				{ id: "spawn", kind: "async", params: {} },
-				name === undefined
-					? { id: "sub", kind: "subflow_entry", params: [] }
-					: { id: "sub", kind: "subflow_entry", name, params: [] },
+				{ id: "sub", kind: "subflow_entry", name, params: [] },
 			],
 		});
 		expect(diffDocuments(withSubflow("监控"), withSubflow("压测监控")).nodes.changed).toEqual([
@@ -218,15 +216,6 @@ describe("场景文档差异", () => {
 				changes: [{ path: "name", before: "监控", after: "压测监控" }],
 			},
 		]);
-		expect(diffDocuments(withSubflow(), withSubflow("监控")).nodes.changed).toEqual([
-			{
-				id: "sub",
-				kind: "subflow_entry",
-				display_name: "监控",
-				changes: [{ path: "name", before: "sub", after: "监控" }],
-			},
-		]);
-		expect(isEmptyDiff(diffDocuments(withSubflow(), withSubflow("sub")))).toBe(true);
 	});
 	it("只改显示名称也算有修改：列出前后的名称；去掉首尾空白后相同的写法不算", () => {
 		const named = (display_name?: string) => ({
@@ -347,7 +336,7 @@ describe("场景文档差异", () => {
 			pkg("fresh", "创建测试用户"),
 			{ id: "spawn", kind: "async", params: {} },
 			{ id: "sub", kind: "subflow_entry", name: "监控", params: [] },
-			{ id: "old", kind: "subflow_entry", params: [] },
+			{ id: "old", kind: "subflow_entry", name: "old", params: [] },
 		]);
 		const diff = diffDocuments(before, after);
 		expect(diff.nodes.added).toEqual([

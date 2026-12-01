@@ -59,6 +59,7 @@ describeWithAgent("验收 S2：并行", () => {
 						{
 							id: "sub1",
 							kind: "subflow_entry",
+							name: "sub1",
 							params: [{ name: "x", type: "string", required: true }],
 						},
 						stub("s1", "echo", { text: "${{ params.x }}/1" }),
@@ -74,6 +75,7 @@ describeWithAgent("验收 S2：并行", () => {
 						{
 							id: "sub2",
 							kind: "subflow_entry",
+							name: "sub2",
 							params: [{ name: "y", type: "string", required: true }],
 						},
 						stub("s2", "echo", { text: "${{ params.y }}/2" }),

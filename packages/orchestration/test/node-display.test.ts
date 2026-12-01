@@ -15,11 +15,10 @@ const doc = {
 	nodes: [
 		{ id: "entry", kind: "entry" },
 		{ id: "mon", kind: "subflow_entry", name: "监控" },
-		{ id: "legacy", kind: "subflow_entry" },
 		{ id: "blank", kind: "subflow_entry", name: " " },
 		{ id: "spawn_1", kind: "async" },
 	],
-};
+} as const;
 
 const lookup: NodeDisplayLookup = {
 	titleOf: (pkg, node) => (`${pkg}/${node}` === "std/shell" ? "Shell 命令" : undefined),
@@ -79,11 +78,7 @@ describe("卡片上的标题和头部种类名", () => {
 		});
 	});
 
-	it("子流程入口节点没有名称时：旧版本显示节点 ID，填了空名称显示「未命名子流程」", () => {
-		expect(nodeCardText(node({ kind: "subflow_entry", id: "legacy" }), lookup)).toEqual({
-			title: "legacy",
-			caption: "子流程入口",
-		});
+	it("子流程入口节点填了空名称时显示「未命名子流程」", () => {
 		expect(nodeCardText(node({ kind: "subflow_entry", id: "blank", name: " " }), lookup)).toEqual({
 			title: "未命名子流程",
 			caption: "子流程入口",
@@ -217,11 +212,10 @@ describe("「显示名称（节点 ID）」：卡片以外写节点的名字", (
 		expect(nodeNameWithId(node({ ...shell, id: "shell_1" }))).toBe("shell_1");
 	});
 
-	it("子流程入口节点用子流程名称；没有名称字段的旧版本只写节点 ID，填了空名称写「未命名子流程」", () => {
+	it("子流程入口节点用子流程名称；填了空名称写「未命名子流程」", () => {
 		expect(nodeNameWithId(node({ kind: "subflow_entry", id: "mon", name: "监控" }))).toBe(
 			"监控（mon）",
 		);
-		expect(nodeNameWithId(node({ kind: "subflow_entry", id: "legacy" }))).toBe("legacy");
 		expect(nodeNameWithId(node({ kind: "subflow_entry", id: "blank", name: " " }))).toBe(
 			"未命名子流程（blank）",
 		);
@@ -233,7 +227,9 @@ describe("「显示名称（节点 ID）」：卡片以外写节点的名字", (
 		);
 		expect(nodeNameBeforeId(node({ kind: "async", id: "spawn" }))).toBeUndefined();
 		expect(nodeNameBeforeId(node({ kind: "subflow_entry", id: "mon", name: "监控" }))).toBe("监控");
-		expect(nodeNameBeforeId(node({ kind: "subflow_entry", id: "legacy" }))).toBeUndefined();
+		expect(
+			nodeNameBeforeId(node({ kind: "subflow_entry", id: "mon", name: "mon" })),
+		).toBeUndefined();
 	});
 });
 
@@ -268,7 +264,6 @@ describe("子流程名称的查找", () => {
 	it("按子流程入口节点 ID 查名称；其他节点和不存在的 ID 查不到", () => {
 		const labelOf = subflowLabels(doc);
 		expect(labelOf("mon")).toBe("监控");
-		expect(labelOf("legacy")).toBe("legacy");
 		expect(labelOf("blank")).toBe("未命名子流程");
 		expect(labelOf("entry")).toBeUndefined();
 		expect(labelOf("missing")).toBeUndefined();

@@ -329,7 +329,12 @@ describe("任务日志与进度", () => {
 						params: [{ name: "token", type: "string", secret: true }],
 					},
 					{ id: "x", kind: "async", params: { t: "${{ params.token }}" } },
-					{ id: "sub", kind: "subflow_entry", params: [{ name: "t", type: "string" }] },
+					{
+						id: "sub",
+						kind: "subflow_entry",
+						name: "sub",
+						params: [{ name: "t", type: "string" }],
+					},
 					{ id: "s1", kind: "package", package: "stub", node: "echo" },
 				],
 				edges: [
@@ -355,13 +360,14 @@ describe("任务日志与进度", () => {
 				nodes: [
 					{ id: "entry", kind: "entry", params: [{ name: "user", type: "string" }] },
 					{ id: "x1", kind: "async", params: {} },
-					{ id: "subA", kind: "subflow_entry", params: [] },
+					{ id: "subA", kind: "subflow_entry", name: "subA", params: [] },
 					{ id: "sa", kind: "package", package: "stub", node: "echo" },
 					{ id: "b", kind: "package", package: "stub", node: "echo" },
 					{ id: "x2", kind: "async", params: { k: "${{ params.user }}" } },
 					{
 						id: "subB",
 						kind: "subflow_entry",
+						name: "subB",
 						params: [{ name: "k", type: "string", secret: true }],
 					},
 				],
