@@ -14,7 +14,7 @@ import {
 	type TestAnnotation,
 } from "./annotation-support";
 import {
-	addMenu,
+	addAfter,
 	createEditorScenario,
 	dock,
 	editorDocument,
@@ -420,11 +420,7 @@ test("子流程成员：往子流程里加节点，框跟着变大；画在子�
 	await page.mouse.click(band.x + 8, band.y + band.height / 2);
 	await expect(annotationBand(page, "同一个子流程")).toHaveAttribute("aria-pressed", "true");
 
-	await openMenu(page, "sub_ping");
-	await nodeMenu(page).getByRole("menuitem", { name: "在后面添加节点" }).click();
-	await addMenu(page)
-		.getByRole("option", { name: /停止子流程/ })
-		.click();
+	await (await addAfter(page, "sub_ping")).getByRole("option", { name: /停止子流程/ }).click();
 	await expect(nodeCard(page, "stop_subflow_1")).toBeVisible();
 	// 新节点接在 sub_ping 右边，视图随后平移过去：在同一时刻量框、新节点和子流程区域。
 	const frame = annotationFrame(page, "annotation_1");

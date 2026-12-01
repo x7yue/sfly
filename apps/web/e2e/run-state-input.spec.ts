@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { actAs } from "../../server/test/support/credentials.js";
-import { addMenu, headOf, inspector, nodeCard, nodeMenu, openEditor } from "./editor-support";
+import { addAfter, headOf, inspector, nodeCard, openEditor } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { createScenario, publishPackage } from "./support";
 
@@ -45,11 +45,7 @@ const document = {
 
 /** 在 ping 后面加「运行汇总」；返回检查器。 */
 async function addRunSummary(page: Page) {
-	await nodeCard(page, "ping").click({ button: "right" });
-	await nodeMenu(page).getByRole("menuitem", { name: "在后面添加节点" }).click();
-	await addMenu(page)
-		.getByRole("option", { name: /运行汇总/ })
-		.click();
+	await (await addAfter(page, "ping")).getByRole("option", { name: /运行汇总/ }).click();
 	await expect(nodeCard(page, "run_summary_1")).toBeVisible();
 	await expect(nodeCard(page, "run_summary_1")).toHaveAttribute("aria-pressed", "true");
 	return inspector(page);

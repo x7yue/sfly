@@ -184,7 +184,7 @@ test("右键菜单和 Shift+F10 的菜单里都有「重命名」（带 F2），
 	// 键盘：Shift+F10 打开菜单，方向键移到「重命名」（排在「创建副本」「复制」后面），Enter。
 	await page.keyboard.press("Shift+F10");
 	await expect(menu).toBeFocused();
-	for (const item of ["在后面添加节点", "创建副本", "复制", "重命名"]) {
+	for (const item of ["创建副本", "复制", "重命名"]) {
 		await page.keyboard.press("ArrowDown");
 		await expect(menu.locator('[role="menuitem"][data-highlighted]')).toContainText(item);
 	}

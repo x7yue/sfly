@@ -10,7 +10,6 @@ import {
 	type MessagePart,
 	messagePartsOf,
 	messageText,
-	outgoingProblemParts,
 	removeNodes,
 } from "../src/index.js";
 
@@ -46,7 +45,6 @@ describe("拒绝原因和警告的各段", () => {
 		expect(messageText(parts)).toBe(checkConnection(doc, edge));
 		expect(messageText(parts)).toBe(`节点 ${DISPLAY}（${ID}） 已有出线，链不能分叉`);
 		expect(names(parts)).toEqual([`node.display_name=${DISPLAY}`, `node.id=${ID}`]);
-		expect(names(outgoingProblemParts(doc, ID, "chain") ?? [])).toEqual([`node.id=${ID}`]);
 	});
 
 	it("文档操作被拒绝：`reason` 照旧，各段按对象登记（`messagePartsOf`），字段不变", () => {

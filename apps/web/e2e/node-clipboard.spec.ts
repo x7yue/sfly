@@ -88,10 +88,9 @@ test("Ctrl+D 与「创建副本」：参数相同、ID 不同、不带连线，�
 	await expect(nodeCard(page, "fetch_1")).toHaveCount(0);
 	await expect(undo).toBeDisabled();
 
-	// 节点菜单里的「创建副本」「复制」排在「在后面添加节点」之后。
+	// 节点菜单里的「创建副本」「复制」排在最前面。
 	await nodeCard(page, "dispatch").click({ button: "right" });
 	await expect(nodeMenu(page).getByRole("menuitem")).toHaveText([
-		"在后面添加节点Tab",
 		"创建副本CtrlD",
 		"复制CtrlC",
 		"重命名F2",

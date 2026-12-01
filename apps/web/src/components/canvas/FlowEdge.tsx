@@ -1,9 +1,8 @@
-import { EdgeLabelRenderer, type EdgeProps, useInternalNode, useStore } from "@xyflow/react";
+import { EdgeLabelRenderer, type EdgeProps, useInternalNode } from "@xyflow/react";
 import { cn } from "cn";
 import type { CSSProperties } from "react";
 import { STATUS, type StatusKind } from "#/components/status";
 import { type EdgeDecoration, useFlowCanvas } from "./context";
-import { EdgeInsertButton, useEdgeHover } from "./EdgeInsert";
 import { edgePath, type Point } from "./edge-path";
 import type { SfEdge } from "./flow";
 import { PORTS } from "./geometry";
@@ -24,12 +23,9 @@ const ENTERING: Partial<Record<EdgeDecoration, StatusKind>> = {
  * 刚变成执行中的那一段（enteringEdges）青色虚线流动两遍后变回实线，减少动效时不流动。
  * 子流程结束后调度连线和「◆ 调度」标签变灰。选中时只加粗，颜色保持：执行信号不被选中覆盖。
  * 线宽不随视图缩放：缩小到 0.3 时屏幕上仍是 1.5px（运行状态下 2px）。
- * 可编辑时，悬停链上的连线在中点出现「＋」（EdgeInsert.tsx）；连线时（拖线、改接）不出现。
  */
 function FlowEdge({ id, source, target, selected, data }: EdgeProps<SfEdge>) {
-	const { selection, decorateEdge, enteringEdges, insertOnEdge, openEdgeMenu } = useFlowCanvas();
-	const hover = useEdgeHover();
-	const connecting = useStore((s) => s.connection.inProgress);
+	const { selection, decorateEdge, enteringEdges } = useFlowCanvas();
 	const from = useInternalNode(source)?.internals.positionAbsolute;
 	const to = useInternalNode(target)?.internals.positionAbsolute;
 	if (!from || !to) return null;
@@ -37,7 +33,7 @@ function FlowEdge({ id, source, target, selected, data }: EdgeProps<SfEdge>) {
 	const start = kind === "dispatch" ? PORTS.dispatch : PORTS.out;
 	const p1: Point = [from.x + start.x, from.y + start.y];
 	const p2: Point = [to.x + PORTS.in.x, to.y + PORTS.in.y];
-	const { d, mid, center } = edgePath(kind, p1, p2);
+	const { d, mid } = edgePath(kind, p1, p2);
 	const highlighted =
 		selected || isNodeSelected(selection, source) || isNodeSelected(selection, target);
 	const run = decorateEdge?.({ from: source, to: target, kind });
@@ -81,16 +77,7 @@ function FlowEdge({ id, source, target, selected, data }: EdgeProps<SfEdge>) {
 				stroke="transparent"
 				strokeWidth={14}
 				className="react-flow__edge-interaction"
-				ref={hover.bind}
 			/>
-			{insertOnEdge && center && hover.hovered && !connecting && (
-				<EdgeInsertButton
-					at={center}
-					hover={hover}
-					onInsert={(client) => insertOnEdge({ from: source, to: target }, client)}
-					onMenu={(client) => openEdgeMenu?.({ from: source, to: target, kind }, client)}
-				/>
-			)}
 			{mid && (
 				<EdgeLabelRenderer>
 					<div

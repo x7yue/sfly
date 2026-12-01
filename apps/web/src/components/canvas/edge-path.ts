@@ -21,13 +21,13 @@ function cubic([p0, p1, p2, p3]: [Point, Point, Point, Point], t: number): Point
  *   竖直落下后水平进入目标；其余回绕：从起点右侧拐到两端之间，再从目标左侧进入；
  * - 其余：水平贝塞尔。
  *
- * `mid` 是调度连线标签的位置；`center` 是链连线上「＋」的位置（换行连线取折回的那段水平线的中点）。
+ * `mid` 是调度连线标签的位置。
  */
 export function edgePath(
 	kind: "chain" | "dispatch",
 	[x1, y1]: Point,
 	[x2, y2]: Point,
-): { d: string; mid?: Point; center?: Point } {
+): { d: string; mid?: Point } {
 	if (kind === "dispatch") {
 		const r = Math.min(24, Math.max(0, y2 - y1));
 		if (x2 - x1 >= r + 8 && r > 0) {
@@ -48,8 +48,7 @@ export function edgePath(
 			mid: cubic(c, 0.5),
 		};
 	}
-	const middle: Point = [(x1 + x2) / 2, (y1 + y2) / 2];
-	if (Math.abs(y2 - y1) < 1 && x2 >= x1) return { d: `M${x1} ${y1} L${x2} ${y2}`, center: middle };
+	if (Math.abs(y2 - y1) < 1 && x2 >= x1) return { d: `M${x1} ${y1} L${x2} ${y2}` };
 	if (x2 < x1 + 40) {
 		const r = 46;
 		if (y2 > y1 + 2 * WRAP_TURN) {
@@ -60,15 +59,13 @@ export function edgePath(
 			const k = WRAP_TURN;
 			return {
 				d: `M${x1} ${y1} C${x1 + r} ${y1}, ${x1 + r} ${ym}, ${x1} ${ym} L${xl + k} ${ym} Q${xl} ${ym} ${xl} ${ym + k} L${xl} ${y2 - k} Q${xl} ${y2} ${xl + k} ${y2} L${x2} ${y2}`,
-				center: [(x1 + x2) / 2, ym],
 			};
 		}
 		const ym = (y1 + y2) / 2;
 		return {
 			d: `M${x1} ${y1} C${x1 + r} ${y1}, ${x1 + r} ${ym}, ${x1} ${ym} L${x2} ${ym} C${x2 - r} ${ym}, ${x2 - r} ${y2}, ${x2} ${y2}`,
-			center: [(x1 + x2) / 2, ym],
 		};
 	}
 	const c = Math.max(30, (x2 - x1) * 0.5);
-	return { d: `M${x1} ${y1} C${x1 + c} ${y1}, ${x2 - c} ${y2}, ${x2} ${y2}`, center: middle };
+	return { d: `M${x1} ${y1} C${x1 + c} ${y1}, ${x2 - c} ${y2}, ${x2} ${y2}` };
 }
