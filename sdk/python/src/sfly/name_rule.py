@@ -1,7 +1,7 @@
 """名字的那张表和位置规则。
 
 和 `packages/schema/src/text-safety.ts` 的 `REJECTED_NAME_CHARACTER`、`nameProblem` 是同一份规则。
-节点运行时（`sfly.context`：保存产物时检查名字，#700）和命令行（`sfly.cli.safe_text`：打印服务端的
+节点运行时（`sfly.artifacts`：保存产物时检查名字，#700）和命令行（`sfly.cli.safe_text`：打印服务端的
 文字之前处理，#670）共用这一份。不放在 `sfly.cli` 下：导入 `sfly.cli` 会把整个命令行一起拉进来。
 字符表和 TS 的那张逐个码位对照（`tests/test_cli_safe_text.py`），位置规则用
 `packages/schema/test/name-position-cases.json` 两头对照。
