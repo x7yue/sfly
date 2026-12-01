@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { type FieldValue, hasSecretRef } from "./trigger-form";
+import { type FieldValue, hasSecretRef, sameAsDefault } from "./trigger-form";
 
 /** secret 参数临时显示的时长。 */
 const REVEAL_MS = 5000;
@@ -35,20 +35,6 @@ const breakableName = (name: string) =>
 			</span>
 		))
 	);
-
-/** 现在填的就是默认值（#1086：一样时不再写「默认 X」）。数字按数值比，JSON 按解析之后的内容比，留空不算。 */
-function sameAsDefault(param: ParamDeclView, value: FieldValue | undefined): boolean {
-	if (typeof value !== "string" || value.trim() === "") return false;
-	if (param.type === "number") return Number(value) === param.default;
-	if (param.type === "json") {
-		try {
-			return JSON.stringify(JSON.parse(value)) === JSON.stringify(param.default);
-		} catch {
-			return false;
-		}
-	}
-	return value === param.default;
-}
 
 const defaultHelp = (param: ParamDeclView, value: FieldValue | undefined): string | null =>
 	param.secret
