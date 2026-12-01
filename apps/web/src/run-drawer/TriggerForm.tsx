@@ -314,7 +314,12 @@ function ParamsForm({
 			</ul>
 			{trigger.error && <TriggerError error={trigger.error} onLocate={options.onLocate} />}
 			<p className="m-0 text-xs text-fg-3">
-				运行使用最新保存的版本 <span className="font-mono">v{preflight.version}</span>。
+				{/* 还没有保存过版本时没有版本号可写（不写「v0」，#1087），检查那一行写了原因。 */}
+				{preflight.version > 0 && (
+					<>
+						运行使用最新保存的版本 <span className="font-mono">v{preflight.version}</span>。
+					</>
+				)}
 				{/* 触发人是登录的用户（显示名）；页面刚打开、还没问到身份时不写。 */}
 				{identity.status === "user" && (
 					<>
@@ -415,6 +420,7 @@ function CheckItem({
 						<UntrustedParts parts={row.detail} />
 					</div>
 				)}
+				{row.openEditor && <OpenEditorLink orchestrationId={orchestrationId} />}
 				{row.problems.length > 0 && (
 					<ProblemList
 						orchestrationId={orchestrationId}
@@ -424,6 +430,20 @@ function CheckItem({
 				)}
 			</div>
 		</li>
+	);
+}
+
+/** 还没有保存过版本时检查那一行的下一步：去编排画布里保存（#1087）。 */
+function OpenEditorLink({ orchestrationId }: { orchestrationId: string }) {
+	const project = useProject();
+	return (
+		<Link
+			to="/p/$project/orchestrations/$id"
+			params={{ project, id: orchestrationId }}
+			className={cn("text-xs", INLINE_LINK)}
+		>
+			打开编排画布，保存后再运行
+		</Link>
 	);
 }
 

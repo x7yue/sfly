@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
 	ASSISTANT_STOP_WAIT_MS,
-	type AssistantErrorCode,
 	type AssistantHealth,
 	type PromptCommandBody,
 	type Readiness,
@@ -21,14 +20,19 @@ import type { Db } from "../db/database.js";
 import { agents } from "../db/schema.js";
 import type { ProjectId } from "../projects/project-id.js";
 import type { ProjectWorkbench } from "../projects/project-workbench.js";
-import {
-	type AssistantClient,
-	AssistantError,
-	AssistantUnreachableError,
-} from "./assistant-client.js";
+import { type AssistantClient, AssistantError } from "./assistant-client.js";
 import type { AssistantSetup } from "./assistant-config.js";
+import {
+	assistantCannotStart,
+	describeFailure,
+	failureEnd,
+	modelProblem,
+	promptMayHaveStarted,
+	publicMessage,
+} from "./assistant-failure.js";
 import { commandEnv } from "./command-env.js";
 import { effectiveTurn, type SessionRow, type SessionStore } from "./session-store.js";
+import { titleOf } from "./session-title.js";
 import { SESSION_TOKEN_TTL_MS } from "./session-tokens.js";
 import { capabilityAddress, type WorkbenchExposure } from "./workbench-exposure.js";
 
@@ -69,60 +73,6 @@ const NOT_HANDED_OVER_STEER = "这句插话没有送到（这一轮没有交到�
 
 /** 工作区在工作台上的路径。 */
 const WORKDIR = "/work";
-
-/**
- * 会话的标题：第一句话的前 60 个字（空白压成一个空格）。超过 60 个字时截短并在末尾加「…」，让人看得出后面还有。
- *
- * **「字」是看起来的字**（字形簇，`Intl.Segmenter`）：一个表情（含带零宽连接符的、带肤色的）、一面国旗、带变音符号的字母
- * 都是一个字，截点不落在它们中间；只取前 61 个字判断（够知道放不放得下、截在哪里，不必把整句话切完）。
- *
- * **截的位置不切开网址**：第 60 个字落在一个网址里时，截在网址之前——网址切断了既没有用、又像是完整的网址。
- * 网址是 `http://` 或 `https://`（不分大小写）开头、后面连着的 ASCII 可见字符：中文里网址后面常常直接跟中文或全角标点、
- * 没有空格，遇到它们网址就结束了（不然网址后面的话也被当成网址、一起丢掉）。例外：截在网址之前之后，前面剩下的内容
- * （去掉首尾空白和标点）不到 {@link TITLE_MIN_BEFORE_URL} 个字时（「看 https://很长的网址」只剩「看…」），
- * 不躲网址，照常截在第 60 个字（网址被切开）。截点之后的网址不用看。
- *
- * 在这之前创建的会话的标题没有改（没有省略号、按旧的规则截），页面照原样显示。
- */
-export const TITLE_CHARS = 60;
-/** 截在网址之前时，前面至少要留下这么多个字（去掉首尾空白和标点之后），否则不躲网址。 */
-export const TITLE_MIN_BEFORE_URL = 10;
-const TITLE_URL = /https?:\/\/[\x21-\x7e]+/giu;
-const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
-/** 文字里前 `limit` 个字（字形簇）各自的起点（字符串下标）；不足 `limit` 个时就是全部。 */
-function graphemeStarts(text: string, limit: number): number[] {
-	const starts: number[] = [];
-	for (const { index } of GRAPHEMES.segment(text)) {
-		starts.push(index);
-		if (starts.length >= limit) break;
-	}
-	return starts;
-}
-
-/** 网址前面的内容去掉首尾的空白和标点之后，够不够 {@link TITLE_MIN_BEFORE_URL} 个字。 */
-function worthKeeping(before: string): boolean {
-	const content = before.replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, "");
-	return graphemeStarts(content, TITLE_MIN_BEFORE_URL).length >= TITLE_MIN_BEFORE_URL;
-}
-
-export function titleOf(text: string): string {
-	const flat = text.trim().replace(/\s+/g, " ");
-	const starts = graphemeStarts(flat, TITLE_CHARS + 1);
-	if (starts.length <= TITLE_CHARS) return flat;
-	let cut = starts[TITLE_CHARS] as number;
-	for (const match of flat.matchAll(TITLE_URL)) {
-		const start = match.index;
-		// 截点之后的网址不用看。
-		if (start >= cut) break;
-		// 网址在截点之前就结束了：不用躲，看下一个。
-		if (start + match[0].length <= cut) continue;
-		// 截点落在这个网址里：前面留得下足够的内容就截在网址之前，留不下就只好截在网址里。
-		if (worthKeeping(flat.slice(0, start))) cut = start;
-		break;
-	}
-	return `${flat.slice(0, cut).trimEnd()}…`;
-}
 
 /**
  * 一个「在做」的会话多久没有持久事件，就当作这一轮中断了（毫秒）：一轮最长 20 分钟（#540），留出余量。
@@ -1330,123 +1280,3 @@ const userMessage = (
 	author: actor.name,
 	author_user_id: actor.userId,
 });
-
-interface Failure {
-	status: 409 | 503;
-	code: SessionErrorCode;
-	message: string;
-	/** `turn_end` 的结局：模型不可用，或者别的失败。 */
-	outcome: "model_unavailable" | "failed";
-}
-
-/**
- * `prompt` 没有得到 202 时，这一轮有没有可能已经在助手服务那边开始（协议：503 在登记之前判断，是确定没开始；助手服务明确拒绝的
- * 409、4xx 也是）：别的 5xx、超时、连接在发出请求之后断了是结果未知；**只有请求一个字节都没发出去**（连接没建起来：被拒绝、
- * 域名解析不了、没有路由、建立连接就超时）才是一定没有开始，认不出的错也算未知（白名单，
- * {@link AssistantUnreachableError.outcomeUnknown}、`outcomeUnknown()`）。
- */
-function promptMayHaveStarted(error: unknown): boolean {
-	if (error instanceof AssistantError) return error.status >= 500 && error.status !== 503;
-	if (error instanceof AssistantUnreachableError) return error.outcomeUnknown;
-	// 别的错（请求体序列化不了、环境变量生成出错……）发生在请求发出之前，这一轮一定没有开始。
-	return false;
-}
-
-/**
- * 这一轮没有开始，原因是助手服务此刻起不了新的一轮：连不上（请求一个字节都没发出去），或者助手服务回 503（含 `process_limit`）。
- * 别的明确的拒绝（409、4xx）是这一个会话的事，不算；结果未知的也不算（{@link promptMayHaveStarted}）。
- */
-function assistantCannotStart(error: unknown): boolean {
-	if (error instanceof AssistantError) return error.status === 503;
-	if (error instanceof AssistantUnreachableError) return !error.outcomeUnknown;
-	return false;
-}
-
-/** 助手服务给的原因进就绪状态和错误说明之前截到这么长（它是助手服务自己写的一句话：文件路径、变量名、主机和端口）。 */
-const MODEL_REASON_MAX_CHARS = 300;
-
-/**
- * 助手服务的 `/health` 里模型的状态 → 就绪状态里的一项问题（#548）：没有配置写「没有配置模型：<缺什么>」（原因是助手服务写的，
- * 只有变量名和文件路径，没有值），连不上写「<原因>（上次检查：N 分钟前）」；没问题（含还没检查过、不知道端点）时没有。
- */
-export function modelProblem(
-	model: AssistantHealth["model"],
-	now: number,
-): ReadinessProblem | undefined {
-	const reason = (model.reason ?? "").slice(0, MODEL_REASON_MAX_CHARS);
-	if (!model.configured) {
-		return {
-			kind: "model_not_configured",
-			message: `没有配置模型：${reason === "" ? "原因不明" : reason}`,
-		};
-	}
-	if (model.reachable !== false) return undefined;
-	const what = reason === "" ? "连不上模型端点" : reason;
-	const ago =
-		model.checked_at === null ? "" : `（上次检查：${agoText(now - Date.parse(model.checked_at))}）`;
-	return { kind: "model_unreachable", message: `${what}${ago}` };
-}
-
-/** 「N 分钟前」：不到 1 分钟写「刚才」，不到 1 小时按分钟，再久按小时。 */
-function agoText(elapsedMs: number): string {
-	const minutes = Math.floor(Math.max(0, elapsedMs) / 60_000);
-	if (minutes < 1) return "刚才";
-	if (minutes < 60) return `${minutes} 分钟前`;
-	return `${Math.floor(minutes / 60)} 小时前`;
-}
-
-/** 助手服务没接住这一轮：翻译成接口的错误码和这一轮的结局。 */
-function describeFailure(error: unknown): Failure {
-	if (error instanceof AssistantError) {
-		// 说明是按错误码给的固定的一句（`AssistantError.message`），助手服务自己写的那句话只进日志。
-		const code: AssistantErrorCode | undefined = error.code;
-		if (code === "turn_running") {
-			return { status: 409, code: "turn_running", message: error.message, outcome: "failed" };
-		}
-		if (code === "model_not_configured" || code === "model_unreachable") {
-			return {
-				status: 503,
-				code: "model_unavailable",
-				message: error.message,
-				outcome: "model_unavailable",
-			};
-		}
-		return {
-			status: 503,
-			code: "assistant_unavailable",
-			message: error.message,
-			outcome: "failed",
-		};
-	}
-	return {
-		status: 503,
-		code: "assistant_unavailable",
-		message: publicMessage(error),
-		outcome: "failed",
-	};
-}
-
-/**
- * 回给请求的人、写进就绪状态和 `turn_end` 的说明：连不上的一句（只有原因的种类，见 {@link AssistantUnreachableError}），
- * 别的意外错误只说「助手服务出错」，原文只进日志。
- */
-function publicMessage(error: unknown): string {
-	if (error instanceof AssistantUnreachableError || error instanceof AssistantError) {
-		return error.message;
-	}
-	return "助手服务出错";
-}
-
-/** 控制面补的 `turn_end`：这一轮没有交到助手服务手上，没有工具调用和模型调用。 */
-function failureEnd(turn: number, failure: Failure): SessionEventBody {
-	return {
-		type: "turn_end",
-		turn,
-		outcome: failure.outcome,
-		reason: failure.message,
-		steps: 0,
-		model_calls: 0,
-		duration_ms: 0,
-		...(failure.outcome === "model_unavailable" && { error_class: "other" as const }),
-	};
-}
