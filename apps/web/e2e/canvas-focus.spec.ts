@@ -55,7 +55,7 @@ test("卡片：眼睛图标和数量、前两项、「还有 N 个关注项」�
 		})
 		.toBe(true);
 
-	// cleanup 还没开始执行：只有个数，底部照常是配置摘要。
+	// cleanup 还没开始执行：只有个数，底部照常是第二行。
 	const cleanup = nodeCard(page, "cleanup");
 	await expect(cleanup.getByTestId("node-focus-count")).toHaveText("1");
 	await expect(cleanup.getByTestId("node-focus")).toHaveCount(0);

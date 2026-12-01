@@ -77,7 +77,7 @@ export function VersionCanvas({
 				onSelect={setSelection}
 				insets={{ top: 0, right: 0, bottom: 0, left: 0 }}
 				decorateNode={decorateNode}
-				initialMinimap={false}
+				rememberMinimap={false}
 				refitOnResize
 			/>
 		</ReactFlowProvider>

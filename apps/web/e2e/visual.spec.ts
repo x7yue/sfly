@@ -1761,10 +1761,11 @@ test.describe("编排画布：注释框", () => {
 	});
 
 	test("左侧的大纲：按注释框分组，小地图上画出注释框", async ({ page }) => {
-		await page
-			.getByRole("toolbar", { name: "画布工具" })
-			.getByRole("button", { name: "大纲" })
-			.click();
+		const tools = page.getByRole("toolbar", { name: "画布工具" });
+		await tools.getByRole("button", { name: "大纲" }).click();
+		// 小地图默认收起（#820）：这张图要看小地图上的注释框，打开它。
+		await tools.getByRole("button", { name: "小地图" }).click();
+		await expect(page.locator(".react-flow__minimap")).toBeVisible();
 		await expect(page.getByRole("complementary", { name: "大纲" })).toBeVisible();
 		await page.mouse.move(700, 760);
 		await expect(page).toHaveScreenshot("editor-outline.png");

@@ -37,43 +37,32 @@ export const KIND_META: Record<DocNode["kind"], { label: string; icon: LucideIco
 	stop_subflow: { label: NODE_KIND_LABEL.stop_subflow, icon: KIND_ICONS.stop_subflow },
 };
 
-const summarizeValue = (value: unknown): string => {
-	if (typeof value === "string") {
-		const ref = /^\$\{\{\s*(.*?)\s*\}\}$/.exec(value);
-		return ref ? `← ${ref[1]}` : `= ${value}`;
-	}
-	return `= ${JSON.stringify(value)}`;
-};
+/**
+ * 备注的第一句：第一行里到第一个句末标点（。！？!?，或后面是空白、行尾的 `.`）为止，带上这个标点；没有句末标点时是整个第一行。
+ * `note` 是去掉首尾空白、不为空的备注。
+ */
+export function firstSentence(note: string): string {
+	const [line = ""] = note.split("\n", 1);
+	const end = /[。！？!?]|\.(?=\s|$)/.exec(line);
+	return (end ? line.slice(0, end.index + end[0].length) : line).trim();
+}
 
 /**
- * 卡片底部摘要槽（编辑模式）：节点最主要的配置。`empty` 表示还没有配置（没有参数、没有映射……），
- * 卡片上用辅助文字显示，与真实的配置值区分开。
+ * 卡片第二行写什么（docs/DESIGN-SYSTEM.md §2.3，#820）：节点类型的标题（`caption`：包节点类型的标题、入口、异步任务……，
+ * 见 `@sfly/orchestration` 的 `nodeCardText`）；它已经写在卡片标题里（没有显示名称的包节点、入口、异步任务）时是备注的第一句；
+ * 都没有时是节点 ID。`note` 是去掉首尾空白的备注，没写时为 undefined。参数和引用的细节在检查器里看。
  */
-export function nodeSlot(node: DocNode): { text: string; empty: boolean } {
-	const value = (text: string) => ({ text, empty: false });
-	const empty = (text: string) => ({ text, empty: true });
-	switch (node.kind) {
-		case "entry":
-		case "subflow_entry":
-			return node.params.length === 0
-				? empty("没有参数")
-				: value(node.params.map((p) => (p.secret ? `${p.name}*` : p.name)).join(" · "));
-		case "async": {
-			const keys = Object.keys(node.params);
-			return keys.length === 0 ? empty("没有参数映射") : value(`映射 ${keys.join(" · ")}`);
-		}
-		case "stop_subflow":
-			return node.subflow ? value(`子流程入口 ${node.subflow}`) : empty("未选择子流程");
-		case "package": {
-			const [first] = Object.entries(node.inputs);
-			return first
-				? value(`${first[0]} ${summarizeValue(first[1])}`)
-				: value(`${node.package}/${node.node}`);
-		}
-		default:
-			// 已移除种类的节点（ADR 0028）：不能运行，检查器里写着怎么替换。
-			return empty("不再支持，删除后才能保存");
+export function cardSubtitle(card: {
+	id: string;
+	title: string;
+	caption: string | undefined;
+	note: string | undefined;
+}): { text: string; source: "type" | "note" | "id" } {
+	if (card.caption !== undefined && card.caption !== card.title) {
+		return { text: card.caption, source: "type" };
 	}
+	if (card.note) return { text: firstSentence(card.note), source: "note" };
+	return { text: card.id, source: "id" };
 }
 
 /**

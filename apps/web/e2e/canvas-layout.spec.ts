@@ -29,6 +29,8 @@ test("1280 宽检查器拖到最宽：画布留得下小地图和工具条，两
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
 	await nodeCard(page, "fetch").click();
+	// 小地图默认收起（#820），打开它再量。
+	await dock(page).getByRole("button", { name: "小地图" }).click();
 
 	const panel = await box(inspector(page));
 	// 上限 = 视口宽度减去给画布留的 778px（小地图 + 工具条 + 间距），不是视口的 60%（768px）。

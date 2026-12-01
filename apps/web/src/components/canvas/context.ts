@@ -43,7 +43,7 @@ export interface NodeDecoration {
 	status?: StatusView;
 	/** 第一行右侧的实时数字：进度（282/600）、耗时。 */
 	figure?: ReactNode;
-	/** 第二行节点 ID 后面的内容（失败原因、主指标），替换配置摘要。 */
+	/** 第二行类型标题后面的内容（失败原因、主指标）。 */
 	detail?: ReactNode;
 	/** 0–1：执行中有总数的进度，画成卡片底边的进度线。 */
 	progress?: number;
@@ -53,8 +53,8 @@ export interface NodeDecoration {
 	 */
 	overview?: ReactNode;
 	/**
-	 * 执行中的节点此刻在做什么（动作，没有动作时是进度的说明）。没有 `detail` 时它写在第二行、代替配置摘要
-	 * （执行中配置摘要没什么可看的，卡片也不变高）；有主指标时另起一行，卡片往下长一行。
+	 * 执行中的节点此刻在做什么（动作，没有动作时是进度的说明）。没有 `detail` 时它写在第二行的类型标题后面
+	 * （卡片不变高）；有主指标时另起一行，卡片往下长一行。
 	 */
 	activity?: CurrentActivity;
 	/** 属于这个节点的关注项（运行状态下，场景设了关注项时）；没设时，主指标有异常的节点只带说明异常原因的 `label`。 */
