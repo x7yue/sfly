@@ -8,7 +8,6 @@ import { useConnectCommand } from "#/agents/connect-command";
 import { CredentialsDialog } from "#/agents/credentials/CredentialsDialog";
 import { RejectedAgents } from "#/agents/RejectedAgents";
 import { useCanAdminAgents } from "#/agents/use-agent-admin";
-import { useSlotFocus } from "#/agents/use-slot-focus";
 import { DocPageLink } from "#/components/doc-page-link";
 import { EmptyState, QueryView, RackSkeleton } from "#/components/feedback/states";
 import { CodeBlock, Page, PageHeader, Panel } from "#/components/page";
@@ -40,7 +39,6 @@ function AgentsPage() {
 		...apiQuery(agentsApi.list, { params: { project } }),
 		refetchInterval: STATUS_POLL_MS,
 	});
-	const runFocus = useSlotFocus(agents.data?.agents ?? []);
 	const hasAgents = (agents.data?.agents.length ?? 0) > 0;
 	const loading = agents.data === undefined && !agents.isError;
 	const content = (
@@ -71,7 +69,6 @@ function AgentsPage() {
 							key={agent.name}
 							agent={agent}
 							controlPlaneVersion={data.control_plane_version}
-							runFocus={runFocus}
 						/>
 					))}
 				</div>

@@ -342,7 +342,6 @@ function Editor({
 		readyRun?.run,
 		readyRun?.overlay,
 		readyRun?.metrics,
-		readyRun?.focus,
 		runNow,
 	);
 	const runFlow = useRunFlow(readyRun?.doc);
@@ -1027,10 +1026,6 @@ function Editor({
 							nodeOf={nodeOf}
 							info={runInfo}
 							saved={versioning.base.document}
-							onSelectNode={(id) => {
-								setSelection(selectNode(id));
-								focusInspector();
-							}}
 							onCollapse={() => setInspectorOpen(false)}
 							onEscape={focusCanvasNode}
 						/>

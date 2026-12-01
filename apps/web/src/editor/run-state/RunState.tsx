@@ -2,8 +2,6 @@ import { nodeCardText } from "@sfly/orchestration";
 import {
 	errorHeadline,
 	isActiveStatus,
-	type RunFocus,
-	type RunFocusItem,
 	type RunMetricCatalog,
 	type RunView,
 	type StoredOrchestrationDocument,
@@ -11,32 +9,20 @@ import {
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ActivityIcon, PanelRightCloseIcon } from "lucide-react";
-import { forwardRef, type ReactNode, useId, useMemo } from "react";
+import { forwardRef, type ReactNode, useMemo } from "react";
 import { currentActivity } from "#/actions/current-activity";
 import { ActionArea, CurrentActions } from "#/actions/InspectorActions";
 import { actionAttempt } from "#/actions/summary-model";
 import { useActionSummary } from "#/actions/use-task-actions";
 import { floatGroupClass } from "#/components/canvas/CanvasDock";
-import { cardFocusLabel } from "#/components/canvas/CardFocus";
-import type {
-	CanvasContextValue,
-	CanvasInfo,
-	CardFocus,
-	NodeDecoration,
-} from "#/components/canvas/context";
+import type { CanvasContextValue, CanvasInfo, NodeDecoration } from "#/components/canvas/context";
 import type { DocNode } from "#/components/canvas/flow";
 import { KIND_META } from "#/components/canvas/node-display";
 import { type CanvasSelection, soleNode } from "#/components/canvas/selection";
-import { LOD_HIDDEN, ZOOM_TEXT_12 } from "#/components/canvas/zoom-text";
+import { ZOOM_TEXT_12 } from "#/components/canvas/zoom-text";
 import { ErrorMessage } from "#/components/feedback/error-message";
-import { SectionHeading } from "#/components/page";
 import { nodeStatusView, StatusPill } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
-import { AnomalyMark } from "#/focus/AnomalyNote";
-import { FocusReadoutStrip } from "#/focus/FocusReadout";
-import { FocusRows } from "#/focus/FocusRows";
-import { FocusTally } from "#/focus/FocusTally";
-import { focusPreview, nodeFocusItems, nodePrimaryItem } from "#/focus/focus-preview";
 import { isSavedNodeType } from "#/focus/saved-node";
 import { useFocusItems } from "#/focus/use-focus-items";
 import {
@@ -79,52 +65,12 @@ import type { CanvasRun } from "./use-canvas-run";
 
 /**
  * 画布「运行状态」模式（原型 #/editor/:id?run=<id>，#41）的界面：画布叠加（decorateNode / decorateEdge /
- * regionMeta）、左上的运行状态、右上的监控页入口、右侧运行状态检查器。
- * 节点卡片显示属于它的关注项，检查器显示运行的全部关注项、选中节点声明的图表（#353）；日志、每次尝试的详情和能缩放的图表
+ * regionMeta）、左上的运行状态、右上的监控页入口、右侧运行状态检查器。检查器显示选中节点声明的图表（#353）；
+ * 关注项的读数只在运行监控概览里（#819），检查器不选节点时给一个去那里的链接；日志、每次尝试的详情和能缩放的图表
  * 在运行监控页里。
  */
 
 type Decorations = Pick<CanvasContextValue, "decorateNode" | "decorateEdge" | "regionMeta">;
-
-/**
- * 卡片上属于这个节点的关注项：左上角的个数；节点开始执行过以后，底部换成前两项（有异常的在前）和「还有 N 个关注项」。
- * 场景没设关注项、或者没有属于这个节点的时为 undefined。
- */
-function cardFocus(
-	focus: RunFocus | undefined,
-	id: string,
-	started: boolean,
-	runEnded: boolean,
-): CardFocus | undefined {
-	const items = nodeFocusItems(focus, id);
-	if (!focus || items.length === 0) return undefined;
-	return {
-		count: items.length,
-		label: cardFocusLabel(items, focus.generated_at),
-		rows: started ? (
-			<FocusRows
-				variant="card"
-				preview={focusPreview(items)}
-				generatedAt={focus.generated_at}
-				mode={focus.mode}
-				runEnded={runEnded}
-				aria-hidden
-				data-testid="node-focus"
-				className={cn("rounded-md bg-sunk px-2 py-0.5", ZOOM_TEXT_12, LOD_HIDDEN)}
-			/>
-		) : undefined,
-	};
-}
-
-/**
- * 场景没设关注项时，卡片上的主指标有异常（读数里这个节点的主指标，和别处同一份）：主指标旁画三角，原因写进卡片的可访问名称，
- * 没有异常时什么也不加。数值和迷你趋势仍是 `NodePrimaryMetric` 的。
- */
-function primaryAnomaly(focus: RunFocus | undefined, id: string) {
-	const item = nodePrimaryItem(focus, id);
-	if (!focus || !item || item.anomaly === null) return undefined;
-	return { label: cardFocusLabel([item], focus.generated_at, "primary") };
-}
 
 /**
  * 节点卡片、连线与子流程区域的运行状态叠加。卡片上（docs/DESIGN-SYSTEM.md §2.3）：站点灯换成状态标记，第一行右侧是这次
@@ -132,13 +78,12 @@ function primaryAnomaly(focus: RunFocus | undefined, id: string) {
  * 主指标的最新值与迷你趋势（#43）或第几次尝试；执行中、等待中的底边画进度线。
  * `now` 是控制面时间（运行中每秒更新），耗时按它算。
  * 执行中的节点第二行写此刻在做什么（#356）：最外层、开始得最早的动作，没有动作时是进度的说明。
- * 有关注项的节点（#353）卡片上边线外写个数，开始执行过以后两行字下面列出前两项。
+ * 关注项不在卡片上（#819）：卡片只写状态、进度和此刻在做的事。
  */
 export function useRunDecorations(
 	run: RunView | undefined,
 	overlay: RunOverlay | undefined,
 	metrics: RunMetricCatalog | undefined,
-	focus: RunFocus | undefined,
 	now: number,
 ) {
 	return useMemo((): Decorations => {
@@ -155,7 +100,6 @@ export function useRunDecorations(
 							kind: "pending",
 							label: ended ? NOT_RUN_IN_ENDED_RUN.label : NODE_STATUS.pending.label,
 						},
-						focus: cardFocus(focus, id, false, ended),
 					};
 				}
 				const { node } = summary;
@@ -163,14 +107,10 @@ export function useRunDecorations(
 				const last = node.attempts.at(-1);
 				const elapsed = nodeElapsed(node, now);
 				const entry = catalogEntry(metrics, summary.chain.id, id);
-				const started = node.attempts.some((a) => a.started_at !== null);
-				// 三角画在主指标旁，卡片上没有主指标时不写异常（名称里也不写）。
-				const anomaly = entry?.primary_metric ? primaryAnomaly(focus, id) : undefined;
 				const decoration: NodeDecoration = {
 					run: summary.state,
 					status,
 					activity: currentActivity(last) ?? undefined,
-					focus: cardFocus(focus, id, started, ended) ?? anomaly,
 				};
 				// 执行中、等待中的时长每秒都在变：按进行中的写法（formatSpan）。
 				const live = summary.state === "running" || summary.state === "waiting";
@@ -207,15 +147,7 @@ export function useRunDecorations(
 					);
 				} else if (entry?.primary_metric) {
 					decoration.detail = (
-						<>
-							{anomaly && <AnomalyMark className="flex-none" />}
-							<NodePrimaryMetric
-								runId={run.id}
-								entry={entry}
-								status={node.status}
-								variant="inline"
-							/>
-						</>
+						<NodePrimaryMetric runId={run.id} entry={entry} status={node.status} variant="inline" />
 					);
 				} else if (summary.state === "running" && node.attempts.length > 1) {
 					decoration.detail = (
@@ -246,7 +178,7 @@ export function useRunDecorations(
 				);
 			},
 		};
-	}, [run, overlay, metrics, focus, now]);
+	}, [run, overlay, metrics, now]);
 }
 
 /** 地址带进来的运行（`?run=`）不是这个场景的（#499）。 */
@@ -319,8 +251,8 @@ export function RunTopRight({ run }: { run: RunView | undefined }) {
 
 /**
  * 运行状态检查器：选中一个节点时是该节点在这次运行里的摘要（运行编号与版本、Agent、耗时、尝试次数、错误）、
- * 它声明的图表（带「关注」开关）和「在运行监控详情里打开」（跳转后定位到该节点）；没有选中时是这次运行的概况和全部关注项，
- * 点一项选中它所在的节点。
+ * 它声明的图表（带「关注」开关）和「在运行监控详情里打开」（跳转后定位到该节点）；没有选中时是这次运行的概况和
+ * 「在运行监控里看关注项」（关注项的读数只在运行监控概览里，#819）。
  */
 export const RunStateInspector = forwardRef<
 	HTMLElement,
@@ -333,15 +265,10 @@ export const RunStateInspector = forwardRef<
 		info: CanvasInfo;
 		/** 编辑起点的场景版本：控制面按已保存的版本检查新加的关注项，节点在那一版里变了就不能设。 */
 		saved: StoredOrchestrationDocument;
-		/** 选中一个节点（点概况里的一项关注项）。 */
-		onSelectNode(id: string): void;
 		onCollapse(): void;
 		onEscape(): void;
 	}
->(function RunStateInspector(
-	{ state, selection, nodeOf, info, saved, onSelectNode, onCollapse, onEscape },
-	ref,
-) {
+>(function RunStateInspector({ state, selection, nodeOf, info, saved, onCollapse, onEscape }, ref) {
 	const width = useInspectorWidth();
 	const id = soleNode(selection);
 	const node = id === null ? undefined : nodeOf(id);
@@ -370,7 +297,7 @@ export const RunStateInspector = forwardRef<
 					onCollapse={onCollapse}
 				/>
 			) : (
-				<RunOverview state={state} onSelectNode={onSelectNode} onCollapse={onCollapse} />
+				<RunOverview state={state} onCollapse={onCollapse} />
 			)}
 			<InspectorWidthHandle />
 		</aside>
@@ -451,7 +378,7 @@ function NodeRunInspector({
 	saved: StoredOrchestrationDocument;
 	onCollapse(): void;
 }) {
-	const { run, focus } = state;
+	const { run } = state;
 	const focusItems = useFocusItems(run.orchestration_id);
 	const entry = summary && catalogEntry(state.metrics, summary.chain.id, id);
 	const view = summary?.node;
@@ -546,12 +473,6 @@ function NodeRunInspector({
 						runId={run.id}
 						node={view}
 						entry={entry}
-						readings={
-							focus && {
-								items: nodeFocusItems(focus, id),
-								generatedAt: focus.generated_at,
-							}
-						}
 						focus={focusItems}
 						enabled={state.doc && isSavedNodeType(saved, state.doc, id)}
 						runEnded={run.status !== "running"}
@@ -562,7 +483,7 @@ function NodeRunInspector({
 						run={run}
 						view={view}
 						metrics={state.metrics}
-						focused={nodeFocusItems(focus, id).length}
+						focused={focusItems.items.filter((item) => item.node_id === id).length}
 					/>
 				)}
 				{hasActions && attempt && view && (
@@ -617,7 +538,7 @@ function NoCharts({
 	run: RunView;
 	view: NodeRunSummary["node"];
 	metrics: RunMetricCatalog | undefined;
-	/** 属于这个节点的关注项个数。 */
+	/** 场景里属于这个节点的关注项个数（场景的设置，不是读数）。 */
 	focused: number;
 }) {
 	let text: string;
@@ -635,15 +556,7 @@ function NoCharts({
 	return <p className="m-0 mt-3 text-xs text-fg-3">{text}</p>;
 }
 
-function RunOverview({
-	state,
-	onSelectNode,
-	onCollapse,
-}: {
-	state: CanvasRun;
-	onSelectNode(id: string): void;
-	onCollapse(): void;
-}) {
+function RunOverview({ state, onCollapse }: { state: CanvasRun; onCollapse(): void }) {
 	const running = state.status === "ready" && state.run.status === "running";
 	const now = useNow(running);
 	let body: ReactNode;
@@ -693,13 +606,13 @@ function RunOverview({
 							{formatSpan(end - Date.parse(run.started_at), !run.ended_at)}
 						</Row>
 					</dl>
-					{state.focus?.mode === "focus" && state.focus.items.length > 0 && (
-						<RunFocusList
-							focus={state.focus}
-							runEnded={run.status !== "running"}
-							onSelect={(item) => onSelectNode(item.node_id)}
-						/>
-					)}
+					<Link
+						{...runMonitorLink(run.id, { view: "overview" })}
+						viewTransition={runViewTransition("to-monitor")}
+						className={cn(buttonVariants(), "mt-3.5")}
+					>
+						{FOCUS.inMonitor}
+					</Link>
 					<p className="m-0 mt-3.5 text-xs text-fg-3">选中节点查看它在这次运行里的摘要。{HINT}</p>
 				</>
 			);
@@ -710,37 +623,5 @@ function RunOverview({
 			<Header row={<span>运行状态</span>} title="这次运行" onCollapse={onCollapse} />
 			<div className="min-h-0 flex-1 overflow-auto px-3.5 py-3 text-sm">{body}</div>
 		</>
-	);
-}
-
-/**
- * 概况里的全部关注项（原型 `#canvas-run` 没有选中节点）：标题旁写个数和其中几项需要注意，读数按控制面排好的顺序
- * （有异常的在最前），每一格是按钮，点了选中它所在的节点。
- */
-function RunFocusList({
-	focus,
-	runEnded,
-	onSelect,
-}: {
-	focus: RunFocus;
-	runEnded: boolean;
-	onSelect(item: RunFocusItem): void;
-}) {
-	const headingId = useId();
-	return (
-		<section aria-labelledby={headingId}>
-			<SectionHeading id={headingId}>
-				{TERM.focusItem}
-				<FocusTally items={focus.items} />
-			</SectionHeading>
-			<FocusReadoutStrip
-				items={focus.items}
-				generatedAt={focus.generated_at}
-				runEnded={runEnded}
-				className="rounded-lg border border-border-soft bg-bg"
-				renderItem={(item) => <button type="button" onClick={() => onSelect(item)} />}
-			/>
-			<p className="m-0 mt-2 text-xs text-fg-3">{FOCUS.anomalyFirst}。点一项选中它所在的节点。</p>
-		</section>
 	);
 }
