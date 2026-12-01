@@ -3,7 +3,7 @@
 //! 原因只在第一次被拒绝和原因变了的时候打一行，管理员在控制面改好之后它自己连上，不需要重启；原因里没有凭据。
 //! 以前 `Unauthenticated` 直接退出，systemd（`Restart=on-failure`、`RestartSec=5`）每 5 秒把它拉起来，等于快速重试。
 //! 被拒绝期间手上的任务照常跑完（和连不上控制面时一样，不终止），恢复之后由握手决定继续还是放弃。
-//! 这里的退避不加抖动（`SFLY_REJECTED_RETRY_JITTER=0`），间隔才好断言；抖动本身在 `src/lib.rs` 的单元测试里。
+//! 这里的退避不加抖动（`SFLY_REJECTED_RETRY_JITTER=0`），间隔才好断言；抖动本身在 `src/main_loop.rs` 的单元测试里。
 
 mod support;
 
