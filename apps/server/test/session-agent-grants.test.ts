@@ -1,5 +1,5 @@
 // 会话触发的运行只能用会话勾选了的 Agent（#495 第 2 部分）：触发准入拦下派发到没勾选的 Agent 的场景——是项目里的 Agent 时存成
-// 待批准的操作（202，#496；批准之后的执行见 pending-operations.test.ts），取自 secret 参数的、不是项目里的 403 `agent_not_granted`——
+// 待批准的操作（202，#496；批准之后的执行见 pending-operation-kinds.test.ts），取自 secret 参数的、不是项目里的 403 `agent_not_granted`——
 // 通过了把勾选的快照记在运行上（`runs.granted_agents`），派发前按快照再核对一次（之后改勾选不影响这次运行）；人触发的不受限制。
 // 真实控制面、真实 PostgreSQL、假 Agent；会话和会话令牌直接写库造。
 import type { PendingOperationAccepted, RunView } from "@sfly/schema";
