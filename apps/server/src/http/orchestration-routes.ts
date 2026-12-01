@@ -1,6 +1,7 @@
 import { isEmptyDiff } from "@sfly/orchestration";
 import { orchestrationsApi, unsafeNameProblem } from "@sfly/schema";
 import type { FastifyInstance, FastifyReply } from "fastify";
+import { noteAdminDone } from "../auth/access-result.js";
 import type { Db } from "../db/database.js";
 import { runNotificationBotWarnings } from "../feishu/bot-checks.js";
 import { listOrchestrationSummaries } from "../orchestrations/orchestration-list.js";
@@ -105,11 +106,18 @@ export function registerOrchestrationRoutes(
 	contractRoute(app, orchestrationsApi.create, async ({ params, body }, reply, raw) => {
 		const nameIssue = unsafeNameProblem("场景的名称", body.name);
 		if (nameIssue) return sendError(reply, 400, "invalid_request", nameIssue);
-		return reply
-			.code(201)
-			.send(
-				await orchestrations.create(pathProject(params), body.name, actorOf(raw), body.description),
-			);
+		const created = await orchestrations.create(
+			pathProject(params),
+			body.name,
+			actorOf(raw),
+			body.description,
+		);
+		await noteAdminDone(raw.access, () => ({
+			kind: "scenario_created",
+			scenario_id: created.id,
+			name: created.name,
+		}));
+		return reply.code(201).send(created);
 	});
 
 	contractRoute(app, orchestrationsApi.list, ({ params, query }) =>
@@ -206,6 +214,18 @@ export function registerOrchestrationRoutes(
 			: ({ kind: "not_found" } as const);
 		if (result.kind !== "saved") return rejectVersion(reply, result, body.base_version, IN_BODY);
 		const saved = result.version;
+		// 平台管理员保存的：记下场景名和版本号（场景名只在这时多读一次）。
+		await noteAdminDone(raw.access, async () => {
+			const scenario = await orchestrations.get(params.id);
+			return scenario === undefined
+				? undefined
+				: {
+						kind: "scenario_version_saved",
+						scenario_id: params.id,
+						name: scenario.name,
+						version: saved.number,
+					};
+		});
 		// 结构、包版本锁定和引用的问题，以及会让运行预设失效的改动，只产生警告，不阻止保存
 		// （docs/SEMANTICS.md §1.2、§2.4、§6）。先设状态码再返回响应：响应在类型上受契约约束。
 		reply.code(201);
