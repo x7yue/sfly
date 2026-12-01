@@ -11,6 +11,7 @@
 			"detail": "SDK 的 ctx.metric() / ctx.log / 进度写入、ctx.action() / ctx.mark() 的写入、events.fifo 的创建与读取",
 			"paths": [
 				"sdk/python/src/sfly/context.py",
+				"sdk/python/src/sfly/non_finite.py",
 				"sdk/python/src/sfly/actions.py",
 				"agent/src/executor.rs",
 				"agent/src/logs.rs",

@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from sfly import Cancelled, Metric, local
+from sfly import Cancelled, Metric, local, local_events
 from sfly.context import Context, TaskInfo
 from sfly.local import ActionRecord, Execution
 
@@ -352,7 +352,7 @@ def test_known_result_differences_stay_as_the_case_file_pins_them(
 
 
 def test_the_event_types_this_end_reads_are_the_ones_in_the_case_file() -> None:
-    assert set(local._EVENT_HANDLERS) == set(FILE["event_types"])
+    assert set(local_events._EVENT_HANDLERS) == set(FILE["event_types"])
 
 
 def test_every_event_type_has_a_case() -> None:
@@ -374,10 +374,10 @@ def test_every_event_type_has_a_case() -> None:
 def test_constants_shared_with_the_agent_are_the_ones_in_the_case_file() -> None:
     constants = FILE["constants"]
     assert {
-        "max_line_bytes": local._MAX_LINE_BYTES,
-        "max_event_line_bytes": local._MAX_EVENT_LINE_BYTES,
-        "drain_timeout_ms": round(local._DRAIN_TIMEOUT * 1000),
-        "stderr_tail_bytes": local._STDERR_TAIL_BYTES,
+        "max_line_bytes": local_events._MAX_LINE_BYTES,
+        "max_event_line_bytes": local_events._MAX_EVENT_LINE_BYTES,
+        "drain_timeout_ms": round(local_events._DRAIN_TIMEOUT * 1000),
+        "stderr_tail_bytes": local_events._STDERR_TAIL_BYTES,
         "terminate_grace_ms": round(local.DEFAULT_GRACE * 1000),
     } == constants
 
@@ -518,13 +518,13 @@ def test_every_written_line_has_a_case_and_every_event_type_but_the_summary_is_w
 
 def test_a_long_line_is_split_on_character_boundaries_like_the_agent_does() -> None:
     """超过 max_line_bytes 的一行拆开：每段不超过它，拆在字符边界上，接起来就是原来的行（#622）。"""
-    limit = local._MAX_LINE_BYTES
-    assert local._split_line(b"") == [b""]
-    assert local._split_line(b"x" * limit) == [b"x" * limit]
-    assert local._split_line(b"x" * (limit + 1)) == [b"x" * limit, b"x"]
+    limit = local_events._MAX_LINE_BYTES
+    assert local_events._split_line(b"") == [b""]
+    assert local_events._split_line(b"x" * limit) == [b"x" * limit]
+    assert local_events._split_line(b"x" * (limit + 1)) == [b"x" * limit, b"x"]
     for char in ("中", "😀", "é"):
         line = ("z" + char * (limit // 2)).encode()
-        pieces = local._split_line(line)
+        pieces = local_events._split_line(line)
         assert len(pieces) >= 2
         assert b"".join(pieces) == line
         for piece in pieces:
@@ -532,8 +532,8 @@ def test_a_long_line_is_split_on_character_boundaries_like_the_agent_does() -> N
             piece.decode("utf-8")  # 不在字符中间拆：每段都是合法的 UTF-8
     # 连续的后续字节（不是合法的 UTF-8）：不会退到头，每段仍不超过上限
     broken = b"\x80" * (3 * limit)
-    assert all(len(p) <= limit for p in local._split_line(broken))
-    assert b"".join(local._split_line(broken)) == broken
+    assert all(len(p) <= limit for p in local_events._split_line(broken))
+    assert b"".join(local_events._split_line(broken)) == broken
 
 
 def test_an_event_line_of_exactly_the_cap_is_read_and_one_byte_more_is_dropped(
@@ -541,7 +541,7 @@ def test_an_event_line_of_exactly_the_cap_is_read_and_one_byte_more_is_dropped(
 ) -> None:
     """正好 max_event_line_bytes 字节的一行照常读（是日志就拆成几条），多一个字节的整行丢弃、
     写一行警告，后面的行照常（#674）。"""
-    cap = local._MAX_EVENT_LINE_BYTES
+    cap = local_events._MAX_EVENT_LINE_BYTES
     head = '{"type":"log","ts":1700000000000,"level":"info","message":"'
     tail = '"}'
     padding = cap - len(head) - len(tail)
@@ -556,17 +556,17 @@ def test_an_event_line_of_exactly_the_cap_is_read_and_one_byte_more_is_dropped(
     assert logs[-2].level == "warn"
     pieces = logs[:-2]
     assert all(line.source == "sdk" for line in pieces)
-    assert all(len(line.message) <= local._MAX_LINE_BYTES for line in pieces)
+    assert all(len(line.message) <= local_events._MAX_LINE_BYTES for line in pieces)
     assert sum(len(line.message) for line in pieces) == padding
 
 
 def test_a_dropped_line_keeps_a_fixed_size_head_whatever_its_length() -> None:
     """被丢弃的一行只留开头固定大小的一小段（认种类用，不随行的长度变，和 Agent 相同）；
     管道在超长行的中间关闭、最后一行没写完，各有各的记录（#674）。"""
-    cap = local._MAX_EVENT_LINE_BYTES
+    cap = local_events._MAX_EVENT_LINE_BYTES
     read_fd, write_fd = os.pipe()
     pump = SimpleNamespace(_events=SimpleNamespace(read_fd=read_fd), _event_lines=queue.Queue())
-    reader = threading.Thread(target=lambda: local._Pump._read_events(pump))  # type: ignore[arg-type]
+    reader = threading.Thread(target=lambda: local_events._Pump._read_events(pump))  # type: ignore[arg-type]
     reader.start()
     head = b'{"type":"action_summary","ts":1,"names":{'
     with os.fdopen(write_fd, "wb") as writer:
@@ -581,24 +581,24 @@ def test_a_dropped_line_keeps_a_fixed_size_head_whatever_its_length() -> None:
     assert (first.size, second.size) == (len(head) + cap, len(head) + cap * 2 + 5)
     assert not first.unfinished and not closed.unfinished
     for dropped in (first, second):
-        assert len(dropped.head) == local._EVENT_HEAD_BYTES
-        assert local._kind_of_head(dropped.head) == "action_summary"
-    assert len(closed.head) == local._EVENT_HEAD_BYTES
-    assert local._kind_of_head(closed.head) == "log"
+        assert len(dropped.head) == local_events._EVENT_HEAD_BYTES
+        assert local_events._kind_of_head(dropped.head) == "action_summary"
+    assert len(closed.head) == local_events._EVENT_HEAD_BYTES
+    assert local_events._kind_of_head(closed.head) == "log"
     assert closed.size == len(b'{"type":"log","message":"') + cap + 3
 
 
 def test_the_last_line_without_a_newline_is_one_unfinished_record() -> None:
     read_fd, write_fd = os.pipe()
     pump = SimpleNamespace(_events=SimpleNamespace(read_fd=read_fd), _event_lines=queue.Queue())
-    reader = threading.Thread(target=lambda: local._Pump._read_events(pump))  # type: ignore[arg-type]
+    reader = threading.Thread(target=lambda: local_events._Pump._read_events(pump))  # type: ignore[arg-type]
     reader.start()
     with os.fdopen(write_fd, "wb") as writer:
         writer.write(b'{"type":"log","message":"ok"}\n{"type":"log","mess')
     reader.join(timeout=10)
     items = [item for _, item in list(pump._event_lines.queue)]
     assert items[0] == b'{"type":"log","message":"ok"}'
-    assert items[1] == local._Dropped(size=len(b'{"type":"log","mess'), unfinished=True)
+    assert items[1] == local_events._Dropped(size=len(b'{"type":"log","mess'), unfinished=True)
     assert len(items) == 2
 
 
@@ -614,8 +614,9 @@ def test_a_short_sdk_message_is_not_changed_by_the_splitting(tmp_path: Path) -> 
 def test_the_kind_of_a_dropped_line_is_read_from_its_head_as_in_the_case_file(
     case: dict[str, Any],
 ) -> None:
-    assert local._kind_of_head(case["head"].encode()) == case["kind"]
+    assert local_events._kind_of_head(case["head"].encode()) == case["kind"]
 
 
 def test_the_kinds_a_dropped_line_is_told_apart_by_are_the_event_types() -> None:
-    assert set(local._DROPPED_KINDS) == set(FILE["event_types"]) == set(local._EVENT_HANDLERS)
+    kinds = set(local_events._DROPPED_KINDS)
+    assert kinds == set(FILE["event_types"]) == set(local_events._EVENT_HANDLERS)

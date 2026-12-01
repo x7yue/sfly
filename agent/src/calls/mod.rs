@@ -110,7 +110,7 @@ impl CallError {
     }
 }
 
-/// 发起调用的任务给调用的约束（[`crate::Runtime`] 按 `task_id` + `attempt` 找到手上的任务后给出）。
+/// 发起调用的任务给调用的约束（[`crate::runtime::Runtime`] 按 `task_id` + `attempt` 找到手上的任务后给出）。
 pub struct TaskCalls {
     /// 任务通过「Agent」类型的输入引用的 Agent：只能调用它们和自己。
     pub referenced: Vec<ReferencedAgent>,
