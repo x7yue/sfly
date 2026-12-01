@@ -7,17 +7,15 @@ import {
 	editorDocument,
 	headOf,
 	nodeCard,
-	nodePosition,
 	openEditor,
 	switchMode,
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box, createScenario, publishPackage } from "./support";
 
-// 连线的右键菜单、悬停「＋」插入节点、拖动端点改接（#185）。
+// 连线的右键菜单、拖动端点改接（#185）。连线上不能加节点（#816，见 add-node-entries.spec.ts）。
 
 const edgeMenu = (page: Page) => page.getByRole("menu", { name: "连线菜单" });
-const insertButton = (page: Page) => page.getByRole("button", { name: "在此插入节点" });
 
 const ORIGINAL = [
 	"chain:dispatch->ping",
@@ -42,7 +40,7 @@ const pointOn = (page: Page, id: string, t: number) =>
 		return { x: p.x, y: p.y };
 	}, t);
 
-/** 在连线上（离起点三成处，避开中点的「＋」）右键。 */
+/** 在连线上（离起点三成处）右键。 */
 async function rightClickEdge(page: Page, id: string) {
 	const at = await pointOn(page, id, 0.3);
 	await page.mouse.click(at.x, at.y, { button: "right" });
@@ -54,7 +52,7 @@ const port = (page: Page, nodeId: string, type: "source" | "target") =>
 
 /**
  * 按住连线的一端拖到 `to`，松开。`end` 是要拖动的那一端（`target` 是终点）。
- * 端点的拖动区是端口外侧半径 10 的圆（React Flow 的 edgeupdater），按在圆心上：避开端口本身和中点的「＋」。
+ * 端点的拖动区是端口外侧半径 10 的圆（React Flow 的 edgeupdater），按在圆心上：避开端口本身。
  */
 async function dragEnd(
 	page: Page,
@@ -73,7 +71,7 @@ async function dragEnd(
 	await page.mouse.up();
 }
 
-test("链上的连线右键有「在此插入节点」「断开连线」，调度连线只有「断开连线」；插入的节点接在两端之间，后面的节点让出位置，是一步撤销", async ({
+test("链上的连线和调度连线右键都只有「断开连线」；右键的连线高亮，Esc 关闭后焦点回到画布区域", async ({
 	page,
 	controlPlane,
 }) => {
@@ -82,7 +80,7 @@ test("链上的连线右键有「在此插入节点」「断开连线」，调�
 	const menu = edgeMenu(page);
 
 	await rightClickEdge(page, "chain:fetch->dispatch");
-	await expect(menu.getByRole("menuitem")).toHaveText(["在此插入节点", "断开连线Delete"]);
+	await expect(menu.getByRole("menuitem")).toHaveText(["断开连线Delete"]);
 	// 右键的连线高亮。
 	await expect(page.locator('[data-edge="chain:fetch->dispatch"]')).toHaveAttribute(
 		"data-highlighted",
@@ -92,87 +90,11 @@ test("链上的连线右键有「在此插入节点」「断开连线」，调�
 	await expect(menu).toHaveCount(0);
 	await expect(page.getByRole("region", { name: /^编排画布/ })).toBeFocused();
 
-	// 调度连线中间不能插节点。
 	await rightClickEdge(page, "dispatch:dispatch->sub_entry");
 	await expect(menu.getByRole("menuitem")).toHaveText(["断开连线Delete"]);
 	await page.keyboard.press("Escape");
 	await expect(menu).toHaveCount(0);
-
-	await rightClickEdge(page, "chain:fetch->dispatch");
-	await menu.getByRole("menuitem", { name: "在此插入节点" }).click();
-	await expect(addMenu(page).getByText("新节点插在 fetch 和 dispatch 之间")).toBeVisible();
-	await expect(addMenu(page).getByRole("option", { name: /子流程入口/ })).toHaveCount(0);
-	await addMenu(page)
-		.getByRole("option", { name: /停止子流程/ })
-		.click();
-	await expect(nodeCard(page, "stop_subflow_1")).toBeFocused();
-	await expect
-		.poll(() => edges(page))
-		.toEqual(
-			[
-				"chain:dispatch->ping",
-				"chain:entry->fetch",
-				"chain:fetch->stop_subflow_1",
-				"chain:stop_subflow_1->dispatch",
-				"chain:sub_entry->sub_ping",
-				"dispatch:dispatch->sub_entry",
-			].sort(),
-		);
-	// 新节点放在 fetch 右侧一列，同一行后面的节点各后移一列；子流程那一行不动。
-	expect(await nodePosition(page, "stop_subflow_1")).toEqual({ x: 600, y: 0 });
-	expect(await nodePosition(page, "dispatch")).toEqual({ x: 900, y: 0 });
-	expect(await nodePosition(page, "ping")).toEqual({ x: 1200, y: 0 });
-	expect(await nodePosition(page, "sub_entry")).toEqual({ x: 780, y: 180 });
-
-	// 一步撤销。
-	const undo = dock(page).getByRole("button", { name: "撤销" });
-	await undo.click();
-	await expect(nodeCard(page, "stop_subflow_1")).toHaveCount(0);
 	await expect.poll(() => edges(page)).toEqual(ORIGINAL);
-	expect(await nodePosition(page, "dispatch")).toEqual({ x: 600, y: 0 });
-	await expect(undo).toBeDisabled();
-});
-
-test("悬停链上的连线时中点出现「＋」，点它与「在此插入节点」相同；调度连线上没有「＋」", async ({
-	page,
-	controlPlane,
-}) => {
-	const id = await createEditorScenario(controlPlane);
-	await openEditor(page, id);
-
-	const near = await pointOn(page, "chain:fetch->dispatch", 0.3);
-	await page.mouse.move(near.x, near.y);
-	await expect(insertButton(page)).toBeVisible();
-	const mid = await pointOn(page, "chain:fetch->dispatch", 0.5);
-	const plus = center(await box(insertButton(page)));
-	expect(Math.abs(plus.x - mid.x)).toBeLessThan(2);
-	expect(Math.abs(plus.y - mid.y)).toBeLessThan(2);
-	// 鼠标离开连线后消失。
-	await page.mouse.move(near.x, near.y + 120);
-	await expect(insertButton(page)).toHaveCount(0);
-
-	// 从链上的连线移到调度连线上：「＋」收起，不再出现。
-	await page.mouse.move(near.x, near.y);
-	await expect(insertButton(page)).toBeVisible();
-	const dispatchEdge = await pointOn(page, "dispatch:dispatch->sub_entry", 0.3);
-	await page.mouse.move(dispatchEdge.x, dispatchEdge.y);
-	await expect(insertButton(page)).toHaveCount(0);
-
-	// 鼠标沿连线移到「＋」上，它不消失；点它打开添加节点菜单。
-	await page.mouse.move(near.x, near.y);
-	await page.mouse.move(mid.x, mid.y, { steps: 5 });
-	await insertButton(page).click();
-	await expect(addMenu(page).getByText("新节点插在 fetch 和 dispatch 之间")).toBeVisible();
-	await addMenu(page)
-		.getByRole("option", { name: /停止子流程/ })
-		.click();
-	await expect(page.locator('[data-edge="chain:fetch->stop_subflow_1"]')).toHaveCount(1);
-	await expect(page.locator('[data-edge="chain:stop_subflow_1->dispatch"]')).toHaveCount(1);
-	expect(await nodePosition(page, "dispatch")).toEqual({ x: 900, y: 0 });
-
-	await page.keyboard.press("Control+z");
-	await expect.poll(() => edges(page)).toEqual(ORIGINAL);
-	await expect(dock(page).getByRole("button", { name: "撤销" })).toBeDisabled();
 });
 
 test("断开连线：菜单和 Delete 键都只删这一条连线，各是一步撤销", async ({ page, controlPlane }) => {
@@ -310,21 +232,15 @@ test("拖动连线的终点或起点改接到另一个节点，是一步撤销�
 	await expect(undo).toBeDisabled();
 });
 
-test("运行状态模式下连线没有菜单、没有「＋」、不能改接", async ({ page, controlPlane }) => {
+test("运行状态模式下连线没有菜单、不能改接", async ({ page, controlPlane }) => {
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
-	// 编辑模式下有改接用的拖动区、悬停有「＋」。
+	// 编辑模式下有改接用的拖动区。
 	await expect(page.locator(".react-flow__edgeupdater").first()).toBeAttached();
 	const near = await pointOn(page, "chain:fetch->dispatch", 0.3);
-	await page.mouse.move(near.x, near.y);
-	await expect(insertButton(page)).toBeVisible();
-	await page.mouse.move(near.x, near.y + 160);
-	await expect(insertButton(page)).toHaveCount(0);
 
 	await switchMode(page, "run");
 	await expect(page.getByRole("button", { name: /保存/ })).toHaveCount(0);
-	await page.mouse.move(near.x, near.y);
-	await expect(insertButton(page)).toHaveCount(0);
 	await expect(page.locator(".react-flow__edgeupdater")).toHaveCount(0);
 
 	// 右键连线等同于右键空白处：只有「适配视图」。

@@ -7,8 +7,8 @@ import { type Database, openDatabase } from "../src/db/database.js";
 import {
 	inTransaction,
 	onPoolInTransaction,
+	outsideTransaction,
 	POOL_IN_TRANSACTION_ENV,
-	POOL_IN_TRANSACTION_KNOWN_ENV,
 	type PoolInTransaction,
 	PoolInTransactionError,
 } from "../src/db/transaction-context.js";
@@ -92,6 +92,28 @@ describe("事务进行中向连接池要连接：测试里抛错", () => {
 		await expect(leftover).resolves.toBeDefined();
 	});
 
+	it("有意独立（outsideTransaction）：事务里经它用连接池不算，另一条连接上的写入不随事务回滚；它里面起的异步工作也在事务之外", async () => {
+		await database.db.execute(sql`create table independent (v int)`);
+		let nested: Promise<unknown> | undefined;
+		await expect(
+			database.db.transaction(async (tx) => {
+				await tx.execute(sql`select 1`);
+				await outsideTransaction(async () => {
+					expect(inTransaction()).toBe(false);
+					await database.db.execute(sql`insert into independent values (1)`);
+					nested = new Promise((resolve) => setImmediate(resolve)).then(() =>
+						database.db.execute(sql`insert into independent values (2)`),
+					);
+				});
+				expect(inTransaction()).toBe(true);
+				await nested;
+				throw new Error("回滚");
+			}),
+		).rejects.toThrow("回滚");
+		const rows = await database.db.execute(sql`select v from independent order by v`);
+		expect(rows.rows).toEqual([{ v: 1 }, { v: 2 }]);
+	});
+
 	it("事务里并行地用连接池查询：每一条都被抓到", async () => {
 		const events: string[] = [];
 		await database.db.transaction(async () => {
@@ -164,91 +186,6 @@ describe("事务进行中向连接池要连接：测试里抛错", () => {
 		stop = true;
 		wake();
 		await loop;
-	});
-});
-
-describe("已知清单（待 #455 第 2 步决定）：调用位置和事务开在哪两样都对上才不抛，照样报出来", () => {
-	let testDb: TestDatabase;
-	let database: Database;
-	let known: string | undefined;
-
-	beforeEach(async () => {
-		known = process.env[POOL_IN_TRANSACTION_KNOWN_ENV];
-		testDb = await createTestDatabase();
-		database = openDatabase(testDb.url, () => {});
-	});
-	afterEach(async () => {
-		if (known === undefined) delete process.env[POOL_IN_TRANSACTION_KNOWN_ENV];
-		else process.env[POOL_IN_TRANSACTION_KNOWN_ENV] = known;
-		await database.close();
-		await testDb.drop();
-	});
-
-	it("vitest.config.ts 里的清单就是那 2 处，每处都写了调用位置和事务开在哪", () => {
-		expect(JSON.parse(known ?? "[]")).toEqual([
-			{ site: "src/logs/task-logs.ts:727:21", transaction: "src/http/action-routes.ts:18:19" },
-			{
-				site: "src/sessions/session-store.ts:1342:38",
-				transaction: "test/session-store-order.test.ts:606:19",
-			},
-		]);
-	});
-
-	it("清单里的那一处报给登记的处理、不抛；同一个调用位置换一个开事务的地方，和清单之外的位置，照样抛", async () => {
-		const check = preflight({ db: database.db });
-		const other = async () => database.db.execute(sql`select 2`);
-		// 同一个调用位置（check 里那一行），事务开在两个地方。「事务开在哪」取的是事务回调开始执行时异步调用栈里第一个 await 它的
-		// 帧，所以这里各自 await 自己开的事务。
-		const viaA = async () => await database.db.transaction(async () => check());
-		const viaB = async () => await database.db.transaction(async () => check());
-
-		const first = await rejection(viaA());
-		if (!first) throw new Error("没有抛出探测错误");
-		expect(first.event.transaction).toMatch(/test\/transaction-context\.test\.ts:\d+:\d+/);
-		process.env[POOL_IN_TRANSACTION_KNOWN_ENV] = JSON.stringify([
-			{ site: first.event.site, transaction: first.event.transaction },
-		]);
-
-		const events: PoolInTransaction[] = [];
-		const off = onPoolInTransaction((event) => events.push(event));
-		try {
-			await expect(viaA()).resolves.toBeDefined();
-			expect(events.map((e) => [e.kind, e.site, e.transaction, e.known])).toEqual([
-				["query", first.event.site, first.event.transaction, true],
-			]);
-
-			const elsewhere = await rejection(viaB());
-			expect(elsewhere?.event.site).toBe(first.event.site);
-			expect(elsewhere?.event.transaction).not.toBe(first.event.transaction);
-			expect(elsewhere?.event.known).toBeUndefined();
-
-			const outside = await rejection(
-				(async () => await database.db.transaction(async () => other()))(),
-			);
-			expect(outside?.event.site).not.toBe(first.event.site);
-			expect(events).toHaveLength(1);
-		} finally {
-			off();
-		}
-	});
-
-	it("清单只认原样相等：同一个文件、同一个函数里换一行也抛", async () => {
-		const check = preflight({ db: database.db });
-		const via = async () => await database.db.transaction(async () => check());
-		const first = await rejection(via());
-		if (!first) throw new Error("没有抛出探测错误");
-		const line = (at: string, delta: number) =>
-			at.replace(/:(\d+):(\d+)$/, (_, l: string, c: string) => `:${Number(l) + delta}:${c}`);
-		process.env[POOL_IN_TRANSACTION_KNOWN_ENV] = JSON.stringify([
-			{ site: line(first.event.site, 1), transaction: first.event.transaction },
-			{ site: first.event.site, transaction: line(first.event.transaction ?? "", 1) },
-		]);
-		expect(await rejection(via())).toBeInstanceOf(PoolInTransactionError);
-		// 两样都对上就不抛（上面抛错不是因为别的）。
-		process.env[POOL_IN_TRANSACTION_KNOWN_ENV] = JSON.stringify([
-			{ site: first.event.site, transaction: first.event.transaction },
-		]);
-		await expect(via()).resolves.toBeDefined();
 	});
 });
 

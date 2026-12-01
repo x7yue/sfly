@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { PersistedSessionEvent, SessionEvent } from "@sfly/schema";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../src/db/database.js";
+import { outsideTransaction } from "../src/db/transaction-context.js";
 import { DEFAULT_PROJECT, type ProjectId } from "../src/projects/project-id.js";
 import { SessionStore } from "../src/sessions/session-store.js";
 import { TestAccounts } from "./support/credentials.js";
@@ -599,9 +600,9 @@ describe("会话事件的落库和发布顺序", () => {
 		const { id } = await newSession("idle", project);
 		await store.beginTurn(id, project, userBody(1));
 		// 读到会话那一行之后、读事件之前，这一轮的 turn_end 在另一个连接上提交了。
-		holdDetail = async (sessionId) => {
-			await store.append(sessionId, turnEnd(1));
-		};
+		holdDetail = (sessionId) =>
+			// 有意独立：模拟别的连接上的并发提交，不随 detail() 的快照事务（#455 第 1 项第 2 步）。
+			outsideTransaction(() => store.append(sessionId, turnEnd(1)).then(() => {}));
 		try {
 			const during = await store.detail(id);
 			expect(during?.row.status).toBe("running");

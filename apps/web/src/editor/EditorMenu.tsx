@@ -10,7 +10,6 @@ import { type CanvasMenuTarget, FitViewMenuItem } from "#/components/canvas/Canv
 import type { DocNode } from "#/components/canvas/flow";
 import { ACTION, ARRANGE_LABEL } from "#/lib/copy";
 import { ContextMenuItem, ContextMenuSeparator } from "@/components/ui/context-menu";
-import type { AddRequest } from "./AddNodeMenu";
 import { type AnnotationMenuActions, AnnotationMenuItems } from "./annotation-menu";
 import { EdgeMenu } from "./EdgeMenu";
 import { isNamedNode } from "./inspector/DisplayNameField";
@@ -24,7 +23,6 @@ export interface EditorMenuActions {
 	doc: StoredOrchestrationDocument;
 	canUndo: boolean;
 	canRedo: boolean;
-	openAddMenu(request: AddRequest): void;
 	/** 把文档操作的结果写回画布（一步撤销）。 */
 	applyEdit(next: Pick<StoredOrchestrationDocument, "nodes" | "edges">): void;
 	deleteNodes(ids: readonly string[]): void;
@@ -88,28 +86,12 @@ export function EditorMenu({
 	}
 	if (!edit) return target.kind === "pane" ? <FitViewMenuItem /> : null;
 	if (target.kind === "edge") {
-		return (
-			<EdgeMenu
-				edge={target.edge}
-				onInsert={() =>
-					edit.openAddMenu({
-						kind: "after",
-						after: target.edge.from,
-						before: target.edge.to,
-						client: target.client,
-					})
-				}
-				onDisconnect={() => edit.applyEdit(disconnectEdge(edit.doc, target.edge))}
-			/>
-		);
+		return <EdgeMenu onDisconnect={() => edit.applyEdit(disconnectEdge(edit.doc, target.edge))} />;
 	}
 	return (
 		<PaneMenu
 			canUndo={edit.canUndo}
 			canRedo={edit.canRedo}
-			onAdd={() =>
-				edit.openAddMenu({ kind: "free", client: target.client, position: target.position })
-			}
 			onPaste={(copied) => edit.clipboard.paste(copied, target.position)}
 			onTidy={edit.tidy}
 			onUndo={edit.undo}
@@ -123,7 +105,6 @@ function nodeMenuEdit(edit: EditorMenuActions, id: string, node: DocNode): NodeM
 	const connections = nodeConnections(edit.doc, id);
 	return {
 		connections: { in: connections.in.length, out: connections.out.length },
-		onAddAfter: () => edit.openAddMenu({ kind: "after", after: id }),
 		onRename: () => edit.startRename(id),
 		renameProblem: isNamedNode(node) ? null : "子流程入口节点的名称是子流程名称，在检查器里修改",
 		clipboardItems: copyProblem(node) ? undefined : (

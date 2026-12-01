@@ -20,7 +20,6 @@ const copy = (text: string, done: string) =>
 export interface NodeMenuEdit {
 	/** 入线、出线各有几条（@sfly/orchestration 的 nodeConnections）。 */
 	connections: { in: number; out: number };
-	onAddAfter(): void;
 	/** 原地改显示名称（卡片标题变成输入框）。 */
 	onRename(): void;
 	/** 不能改显示名称的原因（子流程入口节点）；可以改时为 null。 */
@@ -28,7 +27,7 @@ export interface NodeMenuEdit {
 	onDisconnect(side: "in" | "out"): void;
 	onDelete(): void;
 	/**
-	 * 「在后面添加节点」之后、分隔线之前的项：节点的「创建副本」「复制」（#186）放在这里，
+	 * 菜单最前面、「重命名」之前的项：节点的「创建副本」「复制」（#186）放在这里，
 	 * 入口节点和子流程入口节点不给。
 	 */
 	clipboardItems?: ReactNode;
@@ -37,7 +36,7 @@ export interface NodeMenuEdit {
 }
 
 /**
- * 节点的右键菜单（鼠标右键，或焦点在节点上按 Shift+F10 / 菜单键）。顺序：在后面添加节点、
+ * 节点的右键菜单（鼠标右键，或焦点在节点上按 Shift+F10 / 菜单键）。顺序：
  * （创建副本、复制）、重命名、复制节点 ID、复制输出引用、（添加注释框、加入注释框、移出注释框）、断开入线、断开出线、删除。
  * 入口节点没有「删除」；做不了的项禁用并写明原因。快捷键文字来自注册表。
  */
@@ -56,9 +55,6 @@ export function NodeMenu({
 		<>
 			{edit && (
 				<>
-					<ContextMenuItem shortcut="canvas-add-tab" onClick={edit.onAddAfter}>
-						在后面添加节点
-					</ContextMenuItem>
 					{edit.clipboardItems}
 					<ContextMenuItem
 						shortcut="canvas-rename"
