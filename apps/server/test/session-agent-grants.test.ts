@@ -48,7 +48,7 @@ const withSubflow = {
 		{ id: "entry", kind: "entry" },
 		{ id: "a", kind: "package", package: "stub", node: "echo", inputs: { v: "1" } },
 		{ id: "spawn", kind: "async", params: {} },
-		{ id: "sub", kind: "subflow_entry", params: [] },
+		{ id: "sub", kind: "subflow_entry", name: "sub", params: [] },
 		{
 			id: "c",
 			kind: "package",

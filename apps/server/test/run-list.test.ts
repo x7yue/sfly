@@ -178,7 +178,7 @@ describe("跨场景的运行列表", () => {
 			orchestration(
 				[
 					[entry, { id: "spawn", kind: "async", params: {} }, echo("main")],
-					[{ id: "sub", kind: "subflow_entry", params: [] }, echo("c")],
+					[{ id: "sub", kind: "subflow_entry", name: "sub", params: [] }, echo("c")],
 				],
 				[["spawn", "sub"]],
 			),
@@ -214,7 +214,6 @@ describe("跨场景的运行列表", () => {
 			["sub", true, "failed"],
 		]);
 		const sub = item?.chains[1];
-		// 没有名称字段的旧版本以子流程入口的节点 ID 作为子流程名称。
 		expect(item?.failures).toEqual([
 			{
 				chain_instance_id: sub?.id,
@@ -236,7 +235,7 @@ describe("跨场景的运行列表", () => {
 			orchestration(
 				[
 					[entry, { id: "spawn", kind: "async", params: {} }, echo("main")],
-					[{ id: "sub", kind: "subflow_entry", params: [] }, echo("c"), echo("d")],
+					[{ id: "sub", kind: "subflow_entry", name: "sub", params: [] }, echo("c"), echo("d")],
 				],
 				[["spawn", "sub"]],
 			),
