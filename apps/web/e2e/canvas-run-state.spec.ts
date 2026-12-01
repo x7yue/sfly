@@ -55,9 +55,9 @@ test("切换到运行状态：叠加最近一次运行的节点状态，进入�
 	);
 	await expect(nodeCard(page, "verify")).toHaveAttribute("data-run", "running");
 	await expect(nodeCard(page, "verify")).toContainText("执行中");
-	// 第 2 次尝试的重试是异常：场景没设关注项时，主指标的异常也写进名称（接在状态和卡片右侧的数字后面）。
+	// 第 2 次尝试的重试在关注项里算异常，但卡片上不写关注项（#819）：名称只接状态和卡片右侧的数字。
 	await expect(nodeCard(page, "verify")).toHaveAccessibleName(
-		/^节点 verify，.+ 执行中 [\d/dhms. ]+ 1 项需要注意：主指标 level 重试（第 2 次尝试）· \d\d:\d\d:\d\d$/,
+		/^节点 verify，.+ 执行中 [\d/dhms. ]+$/,
 	);
 	await expect(nodeCard(page, "cleanup")).toHaveAttribute("data-run", "pending");
 	await expect(edge(page, "spawn", "verify")).toHaveAttribute("data-run", "live");

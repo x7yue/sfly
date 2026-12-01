@@ -7,7 +7,7 @@ import type { E2eFixtures } from "./fixtures";
 import { advance, type Running } from "./monitor-scenario";
 import { overviewRun } from "./overview-support";
 
-// 编排画布运行状态里的关注项（#353）：端到端测试与视觉回归共用的场景。
+// 编排画布运行状态里的关注项（#353、#819）：端到端测试用的场景。
 
 /**
  * `overviewRun`（关注项按作者的顺序：fetch 的延迟、probe 的 level、fetch 的请求数、probe 的 total、fetch 的 errors、
@@ -39,7 +39,7 @@ export async function openCanvasRun(
 	clock: ManualClock,
 	{ scenarioId, runId }: Pick<Running, "scenarioId" | "runId">,
 ) {
-	// 测的是关注项：关掉跟随执行，打开时是适配视图，已完成的节点也在画面里。
+	// 关掉跟随执行：打开时是适配视图，已完成的节点也在画面里。
 	await withoutFollow(page);
 	await page.clock.setFixedTime(clock.now());
 	await page.goto(`/orchestrations/${scenarioId}?run=${runId}`);
@@ -54,10 +54,6 @@ export async function openCanvasRun(
 		})
 		.toBe(true);
 }
-
-/** 节点卡片底部的关注项：每一行的图表标题，按显示的顺序。 */
-export const cardFocusRows = (card: ReturnType<Page["locator"]>) =>
-	card.getByTestId("node-focus").locator("[data-focus-row]");
 
 /** 检查器里选中节点的图表：每张的标题，按显示的顺序（给 `expect.poll` 用）。 */
 export const inspectorCharts = (page: Page) => () =>

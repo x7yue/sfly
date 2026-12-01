@@ -11,14 +11,12 @@ import {
 	LOG_LEVEL_LABEL,
 	MESSAGE,
 	noDataLabel,
-	TERM,
 } from "#/lib/copy";
 import { formatClock, formatElapsed } from "#/lib/format";
 import { member } from "#/lib/member-fields";
 import { nodeNameParts } from "#/lib/run-names";
 import {
 	fixed,
-	joinParts,
 	type TextPart,
 	untrusted,
 	untrustedPartsPlain,
@@ -35,18 +33,6 @@ export const emptyReadingsNote = (mode: RunFocus["mode"], executing: boolean): s
 			? MESSAGE.noPrimaryMetric
 			: MESSAGE.noRunningNodes
 		: FOCUS.noneInRun;
-
-/**
- * 一项在紧凑处（Agent 槽位格、画布卡片可访问名称里的主指标）的名称：主指标前面写明是主指标（关注项的名称是作者起的
- * 或图表标题，没有这个问题）。
- */
-export const focusItemTitle = (
-	item: Pick<RunFocusItem, "title">,
-	mode: RunFocus["mode"],
-): TextPart[] =>
-	mode === "primary"
-		? [untrusted(TERM.primaryMetric), fixed` `, member("focus_item.title", item.title)]
-		: [member("focus_item.title", item.title)];
 
 /** 「这个版本的节点没有图表 <标题>」：图表标题是节点包声明的，自己是一段（`focusChartMissing` 的分段写法）。 */
 export const chartMissingParts = (chart: string): TextPart[] => [
@@ -87,7 +73,7 @@ export function readingState(
 }
 
 /** 读数的最后一段：多久前、最终值，没有值时是原因（{@link readingState}）。 */
-export function readingWhen(item: RunFocusItem, generatedAt: string, runEnded = false): string {
+function readingWhen(item: RunFocusItem, generatedAt: string, runEnded = false): string {
 	const state = readingState(item, generatedAt, runEnded);
 	switch (state.kind) {
 		case "empty":
@@ -125,29 +111,6 @@ export function anomalyText(
 		case "retry":
 			return FOCUS.retryReason(item.source.attempt, formatClock(anomaly.at));
 	}
-}
-
-/**
- * 可访问名称里的「2 项需要注意：total 已 2m 10s 无新数据；latency 1 条 WARN · 10:58:41」：有异常的项各写名字（`nameOf`）和
- * 原因（{@link anomalyText}）；没有异常时为 null。画布节点卡片和 Agent 槽位格共用。
- */
-export function attentionSummary<T extends Pick<RunFocusItem, "anomaly" | "source">>(
-	items: readonly T[],
-	generatedAt: string,
-	nameOf: (item: T) => TextPart[],
-): TextPart[] | null {
-	// 名称（成员或节点包写的）、原因（里面有节点写的日志和错误信息）各自是一段。
-	const reasons = items.flatMap((item) => {
-		const reason = anomalyText(item, generatedAt);
-		return reason === null ? [] : [[...nameOf(item), fixed` `, untrusted(reason)]];
-	});
-	return reasons.length === 0
-		? null
-		: [
-				untrusted(FOCUS.attentionCount(reasons.length)),
-				fixed`：`,
-				...joinParts(reasons, fixed`；`),
-			];
 }
 
 const staleFor = (since: string, generatedAt: string) =>

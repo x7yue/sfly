@@ -22,7 +22,7 @@ import { chainMembers, subflowTree } from "./structure.js";
 export const NODE_SIZE = { width: 256, height: 60 } as const;
 
 /**
- * 子流程区域在成员节点外接框之外的留白；上方留出标题行，标题行和卡片之间再留出卡片上边线外面的标签（always、关注项）
+ * 子流程区域在成员节点外接框之外的留白；上方留出标题行，标题行和卡片之间再留出卡片上边线外面的标签（always、另选的 Agent、重试）
  * 的位置：标签贴在卡片上边线外面，缩小到刚显示标签的缩放（LOD_THRESHOLD）时屏幕上约 20px 高，
  * 不留够的话它会压在标题行右边的运行状态上（#595）。
  */

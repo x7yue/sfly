@@ -2,31 +2,24 @@ import {
 	type CatalogNode,
 	type ChartView,
 	chartMetrics,
+	type FocusItemView,
 	type FocusLatest,
 	focusSeriesOf,
 	latestSeries,
 	type MetricDeclaration,
 	type MetricSeries,
 	type NodeRunView,
-	type RunFocusItem,
 } from "@sfly/schema";
 import { type UseQueryResult, useQueries } from "@tanstack/react-query";
 import { type ReactNode, useId } from "react";
 import { SectionHeading } from "#/components/page";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
-import { AnomalyNote } from "#/focus/AnomalyNote";
 import { FocusPlot } from "#/focus/FocusPlot";
 import { FocusQuota, FocusToggle } from "#/focus/FocusToggle";
 import { FocusValue } from "#/focus/FocusValue";
 import type { PlotWindow } from "#/focus/focus-chart";
-import {
-	chartMissingParts,
-	readingLabel,
-	readingState,
-	readingValue,
-	staleText,
-} from "#/focus/focus-format";
-import { type FocusItems, isFocused } from "#/focus/use-focus-items";
+import { chartMissingParts, readingValue } from "#/focus/focus-format";
+import type { FocusItems } from "#/focus/use-focus-items";
 import {
 	FOCUS,
 	hiddenSeriesLabel,
@@ -48,43 +41,37 @@ const PLOT_HEIGHT = 88;
 
 /**
  * 检查器里的一张图表：节点类型声明的图表（`declared`），或者是关注项、这次运行锁定的节点包版本却没有声明的图表
- * （`declared` 为 undefined：照样列出来，写明原因，不悄悄消失）。`focused` 是它现在是不是关注项，`reading` 是它的关注项读数
- * （不是关注项、还没读到时为 undefined）。
+ * （`declared` 为 undefined：照样列出来，写明原因，不悄悄消失）。`focus` 是它在场景关注项列表里的那一项（不是关注项时为
+ * undefined）。
  */
 interface NodeChart {
 	title: string;
 	declared: ChartView | undefined;
-	focused: boolean;
-	reading: RunFocusItem | undefined;
+	focus: FocusItemView | undefined;
 }
 
 /**
- * 排序：有异常的关注项最前，其次是其余关注项，再是其他图表（规格 #344）。关注项之间按读数的顺序（控制面排好的：
- * 有异常的在前，其余按作者的顺序）；刚设为关注项、读数里还没有的排在关注项最后；其他图表按声明的顺序。
- * 是不是关注项看场景的列表（点「关注」后立刻变），异常只看读数。
+ * 排序：关注项在前，按场景列表里作者的顺序，其他图表按声明的顺序。是不是关注项看场景的列表（点「关注」后立刻变）；
+ * 关注项的读数（异常）只在运行监控概览里（#819），这里不按异常排。
  */
 function orderCharts(
 	charts: readonly ChartView[],
-	readings: readonly RunFocusItem[],
-	focused: (chart: string) => boolean,
+	focusItems: readonly FocusItemView[],
 ): NodeChart[] {
 	const rows = [
-		...charts.map((chart): NodeChart => {
-			const on = focused(chart.title);
-			return {
+		...charts.map(
+			(chart): NodeChart => ({
 				title: chart.title,
 				declared: chart,
-				focused: on,
-				reading: on ? readings.find((r) => r.chart === chart.title) : undefined,
-			};
-		}),
-		...readings
-			.filter((r) => r.unavailable && focused(r.chart) && !charts.some((c) => c.title === r.chart))
-			.map((r): NodeChart => ({ title: r.chart, declared: undefined, focused: true, reading: r })),
+				focus: focusItems.find((item) => item.chart === chart.title),
+			}),
+		),
+		...focusItems
+			.filter((item) => !charts.some((c) => c.title === item.chart))
+			.map((item): NodeChart => ({ title: item.chart, declared: undefined, focus: item })),
 	];
-	const rank = (row: NodeChart) => (!row.focused ? 2 : row.reading?.anomaly ? 0 : 1);
-	const at = (row: NodeChart) => (row.reading ? readings.indexOf(row.reading) : readings.length);
-	return rows.sort((a, b) => rank(a) - rank(b) || (a.focused ? at(a) - at(b) : 0));
+	const at = (row: NodeChart) => (row.focus ? focusItems.indexOf(row.focus) : focusItems.length);
+	return rows.sort((a, b) => at(a) - at(b));
 }
 
 /**
@@ -99,23 +86,16 @@ function latestOf(series: MetricSeries["series"]): FocusLatest | null {
 		: null;
 }
 
-/** 关注项读数里属于这个节点的那些（按读数的顺序）和这份读数的生成时间（控制面时间，「多久前」按它算）。 */
-export interface NodeReadings {
-	items: readonly RunFocusItem[];
-	generatedAt: string;
-}
-
 /**
  * 画布运行状态检查器里选中节点的图表：节点类型声明的全部图表（运行指标目录里这个节点的，含平台给没被图表引用的指标生成的
  * 默认图表），按 {@link orderCharts} 排，每张带「关注」开关，立即生效。图固定显示最新一次尝试的全程，不能缩放：要缩放，打开运行监控
- * 详情。序列与运行监控详情的图表用同一个查询（`seriesQuery`），运行中由运行事件流追加新的点；关注项的最新值和异常原因取
- * 关注项读数，和节点卡片、检查器的概况一致，其他图表的最新值取序列里最近更新的那个。数值卡只显示数值（取第一个序列，与关注项一样）。
+ * 详情。序列与运行监控详情的图表用同一个查询（`seriesQuery`），运行中由运行事件流追加新的点；最新值取序列里最近更新的那个。
+ * 不读关注项的读数（异常、无新数据），那些只在运行监控概览里（#819）。数值卡只显示数值（取第一个序列，与关注项一样）。
  */
 export function NodeCharts({
 	runId,
 	node,
 	entry,
-	readings,
 	focus,
 	enabled,
 	runEnded,
@@ -124,8 +104,6 @@ export function NodeCharts({
 	node: NodeRunView;
 	/** 运行指标目录里这个节点（它所在的链实例）的条目；没有声明图表、也没有关注项时什么也不画。 */
 	entry: CatalogNode;
-	/** 还没读到关注项读数时为 undefined。 */
-	readings: NodeReadings | undefined;
 	focus: FocusItems;
 	/**
 	 * 这个节点的图表能不能设为关注项：最新版本里还是同一个节点类型、同一个节点包版本。还不知道（运行绑定的版本还在加载）时为
@@ -141,8 +119,9 @@ export function NodeCharts({
 	const live = !!attempt?.started_at && attempt.ended_at === null;
 	const now = useNow(live);
 	const axis = attempt ? attemptWindow(attempt, now) : null;
-	const charts = orderCharts(entry.charts, readings?.items ?? [], (chart) =>
-		isFocused(focus.items, node.node_id, chart),
+	const charts = orderCharts(
+		entry.charts,
+		focus.items.filter((item) => item.node_id === node.node_id),
 	);
 	const results = useQueries({
 		queries: charts.map(({ declared }) => ({
@@ -177,8 +156,6 @@ export function NodeCharts({
 			<ul aria-label={TERM.chart} className="m-0 flex list-none flex-col gap-2 p-0">
 				{charts.map((row, i) => {
 					const result = results[i];
-					const reading =
-						row.reading && readings ? { item: row.reading, at: readings.generatedAt } : null;
 					const titleId = `${headingId}-${i}`;
 					return (
 						<li key={row.title}>
@@ -191,8 +168,6 @@ export function NodeCharts({
 									<DeclaredChart
 										titleId={titleId}
 										chart={row.declared}
-										reading={reading}
-										runEnded={runEnded}
 										result={result}
 										metricOf={(name) => declaredMetric.get(name)}
 										axis={axis}
@@ -216,7 +191,8 @@ export function NodeCharts({
 												focus={focus}
 												nodeId={node.node_id}
 												chart={row.title}
-												chartType={row.reading?.chart_type ?? "line"}
+												// 这一行总是关注项，开关只会取消它，类型用不上。
+												chartType={row.focus?.status === "ok" ? row.focus.chart_type : "line"}
 												enabled={enabled === true}
 											/>
 										</header>
@@ -231,7 +207,7 @@ export function NodeCharts({
 				})}
 			</ul>
 			<p className="m-0 mt-2.5 text-xs text-fg-3">
-				{`${FOCUS.anomalyFirst}，其次是其余${TERM.focusItem}，再是其他${TERM.chart}。图表显示最新一次${TERM.attempt}的全程，${ZOOM_IN_DETAIL_LABEL}。${FOCUS.notVersioned}`}
+				{`${TERM.focusItem}排在前面，再是其他${TERM.chart}。图表显示最新一次${TERM.attempt}的全程，${ZOOM_IN_DETAIL_LABEL}。${FOCUS.notVersioned}`}
 			</p>
 		</section>
 	);
@@ -245,15 +221,10 @@ function ChartTitle({ id, children }: { id: string; children: string }) {
 	);
 }
 
-/**
- * 节点类型声明的一张图表：标题、最新值、「关注」开关；有异常时一行原因；数值卡以外画最新一次尝试的全程。
- * 是关注项、读到了读数时，最新值、异常原因、没有新数据的那一段取读数；否则取序列。
- */
+/** 节点类型声明的一张图表：标题、最新值（取序列）、「关注」开关；数值卡以外画最新一次尝试的全程。 */
 function DeclaredChart({
 	titleId,
 	chart,
-	reading,
-	runEnded,
 	result,
 	metricOf,
 	axis,
@@ -262,8 +233,6 @@ function DeclaredChart({
 }: {
 	titleId: string;
 	chart: ChartView;
-	reading: { item: RunFocusItem; at: string } | null;
-	runEnded: boolean;
 	result: UseQueryResult<MetricSeries> | undefined;
 	metricOf: (name: string) => MetricDeclaration | undefined;
 	axis: PlotWindow | null;
@@ -278,17 +247,9 @@ function DeclaredChart({
 		label_keys: metricOf(name)?.labels ?? [],
 	}));
 	const unit = metricOf(chart.metrics[0] ?? "")?.unit ?? "";
-	const value = reading?.item ?? { latest: latestOf(raw), metrics, unit };
-	const state = reading ? readingState(reading.item, reading.at, runEnded) : null;
+	const value = { latest: latestOf(raw), metrics, unit };
 	const failed = result?.error && !result.data;
-	const empty =
-		state?.kind === "empty"
-			? state.text
-			: failed
-				? MESSAGE.loadFailed(TERM.metric)
-				: !reading && value.latest === null
-					? noData
-					: null;
+	const empty = failed ? MESSAGE.loadFailed(TERM.metric) : value.latest === null ? noData : null;
 	return (
 		<>
 			<header className="flex min-w-0 items-center gap-2">
@@ -296,7 +257,6 @@ function DeclaredChart({
 				<FocusValue item={value} className="ml-auto min-w-0 truncate" />
 				{toggle}
 			</header>
-			{reading?.item.anomaly && <AnomalyNote item={reading.item} generatedAt={reading.at} />}
 			{chart.type === "stat" ? (
 				failed && <p className="m-0 text-xs text-fg-3">{MESSAGE.loadFailed(TERM.metric)}</p>
 			) : result?.isPending ? (
@@ -308,15 +268,11 @@ function DeclaredChart({
 					metrics={metrics}
 					axis={axis}
 					bucketSeconds={result?.data?.bucket_seconds ?? 1}
-					staleSince={reading?.item.stale_since ?? null}
+					staleSince={null}
 					height={PLOT_HEIGHT}
-					label={
-						reading
-							? readingLabel(reading.item, reading.at, runEnded)
-							: `${untrustedPlain(chart.title)} ${untrustedPlain(readingValue(value))}`
-					}
+					label={`${untrustedPlain(chart.title)} ${untrustedPlain(readingValue(value))}`}
 					empty={empty}
-					gapText={reading ? staleText(reading.item, reading.at) : null}
+					gapText={null}
 					hiddenNote={hiddenSeriesLabel.openPage}
 				/>
 			)}
