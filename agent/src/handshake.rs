@@ -1,0 +1,91 @@
+//! 和控制面握手：发 Hello、等 Welcome（[`connect`]）。
+
+/// 已完成握手的连接。
+pub struct Connection {
+    pub welcome: Welcome,
+    /// 发往控制面的消息。
+    pub outbound: mpsc::Sender<AgentMessage>,
+    /// 控制面推送的消息。
+    pub inbound: Streaming<ServerMessage>,
+}
+
+/// Hello 里随 Agent 当前状态变化的内容（名称、令牌、版本等其余字段来自 [`Config`]）。
+#[derive(Debug, Clone, Default)]
+pub struct HelloContent {
+    /// 共享 venv 中已安装的节点包。
+    pub installed_packages: Vec<InstalledPackage>,
+    /// 以开发模式加载的节点包。
+    pub dev_packages: Vec<DevPackage>,
+    /// 手上的任务：正在执行（含安装中）的，以及已经结束、结果还没收到 Ack 的。
+    pub running_tasks: Vec<RunningTask>,
+    /// 供其它 Agent 连接的端口（[`peer::serve`] 的结果）；没有监听时为 None。
+    pub peer: Option<PeerEndpoint>,
+}
+
+/// 连接控制面，发送 Hello（带上已安装的节点包、开发版本和手上的任务）并等待 Welcome。
+pub async fn connect(config: &Config, content: HelloContent) -> anyhow::Result<Connection> {
+    config.register_known_addresses();
+    let HelloContent {
+        installed_packages,
+        dev_packages,
+        running_tasks,
+        peer,
+    } = content;
+    let mut client = AgentGatewayClient::connect(config.server.clone())
+        .await
+        .with_context(|| {
+            format!(
+                "connect to control plane at {}",
+                secret::without_userinfo(&config.server)
+            )
+        })?;
+
+    let (outbound, rx) = mpsc::channel(64);
+    let now = clock::Reading::now();
+    outbound
+        .send(AgentMessage {
+            body: Some(agent_message::Body::Hello(Hello {
+                name: config.name.clone(),
+                token: config
+                    .token
+                    .as_ref()
+                    .map(|token| token.expose().to_string())
+                    .unwrap_or_default(),
+                agent_version: config.version.clone(),
+                os: std::env::consts::OS.to_string(),
+                arch: std::env::consts::ARCH.to_string(),
+                slots: config.slots,
+                installed_packages,
+                dev_packages,
+                running_tasks,
+                agent_time_unix_ms: now.agent_time_ms,
+                monotonic_ms: now.monotonic_ms,
+                capabilities: capabilities::reported(),
+                peer,
+            })),
+        })
+        .await
+        .context("queue hello")?;
+
+    let mut inbound = client
+        .session(ReceiverStream::new(rx))
+        .await
+        .context("open agent stream")?
+        .into_inner();
+
+    match inbound.message().await.context("wait for welcome")? {
+        Some(ServerMessage {
+            body: Some(server_message::Body::Welcome(welcome)),
+        }) => {
+            // Welcome 里控制面下发的镜像等地址可以带用户名和密码：在 Agent 写任何一个之前登记（#757）。
+            environment::register_welcome_addresses(&welcome);
+            Ok(Connection {
+                welcome,
+                outbound,
+                inbound,
+            })
+        }
+        Some(other) => bail!("expected Welcome, got {other:?}"),
+        None => bail!("control plane closed the stream before Welcome"),
+    }
+}

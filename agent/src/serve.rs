@@ -1,0 +1,194 @@
+//! 一条连接上的收发（[`serve`]）：派发和取消任务、上报结果、心跳、安装状态、日志和指标。
+
+fn result_message(result: TaskResult) -> AgentMessage {
+    AgentMessage {
+        body: Some(agent_message::Body::Result(result)),
+    }
+}
+
+/// `AgentMessage.result` 的字段号（`proto/sfly/agent/v1/agent.proto`）：[`result_message_size`] 用；测试把它和真的编码对一遍。
+const RESULT_FIELD: u32 = 6;
+
+/// 这条结果作为一条 `AgentMessage`（[`result_message`]）发出时编码之后的大小：控制面的网关拿一条消息的上限比的是它
+/// （长度前缀里的长度），不是结果自己的编码长度，差一个字段标签加长度前缀（4 到 5 个字节）。不复制结果，直接算。
+pub(crate) fn result_message_size(result: &TaskResult) -> usize {
+    use prost::Message as _;
+    use prost::encoding::{encoded_len_varint, key_len};
+    let len = result.encoded_len();
+    key_len(RESULT_FIELD) + encoded_len_varint(len as u64) + len
+}
+
+/// 任务执行方发往控制面的消息。
+struct Channels<'a> {
+    installs: &'a mut mpsc::UnboundedReceiver<InstallStatus>,
+    /// 日志、进度与指标；先于结果处理，任务的日志和指标总在它的结果之前发出。
+    telemetry: &'a mut logs::TelemetryReceiver,
+}
+
+/// 在一条连接上收发消息，直到连接结束。
+async fn serve(
+    mut connection: Connection,
+    runtime: &Arc<Runtime>,
+    channels: Channels<'_>,
+    updater: &Arc<update::Updater>,
+    sweep: &mut Sweep,
+) -> anyhow::Result<()> {
+    let Channels {
+        installs,
+        telemetry,
+    } = channels;
+    let interval = match connection.welcome.heartbeat_interval_ms {
+        0 => DEFAULT_HEARTBEAT_INTERVAL,
+        ms => Duration::from_millis(ms.into()),
+    };
+    let mut heartbeat = tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
+    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut status = updater.subscribe();
+    let heartbeat_message = |running_tasks, status: &mut watch::Receiver<proto::AgentUpdate>| {
+        let now = clock::Reading::now();
+        AgentMessage {
+            body: Some(agent_message::Body::Heartbeat(Heartbeat {
+                running_tasks,
+                update: Some(status.borrow_and_update().clone()),
+                // 控制面据此更新时钟偏差（ADR 0018）。
+                agent_time_unix_ms: now.agent_time_ms,
+                monotonic_ms: now.monotonic_ms,
+            })),
+        }
+    };
+    for result in runtime.ledger.unacked() {
+        connection.outbound.send(result_message(result)).await?;
+    }
+    // 准备好环境、开始接收任务：立即发一次心跳，不等第一个心跳周期。控制面把 Welcome 之后的第一次心跳当作
+    // 已准备好，从这时起才派发（#219）；它同时为重连前手上的任务续约，需要更新时界面上也马上能看到更新状态。
+    connection
+        .outbound
+        .send(heartbeat_message(runtime.ledger.held(), &mut status))
+        .await?;
+    loop {
+        // 排空：手上的任务都结束、结果都被 Ack 后替换并 execve（成功时不返回）。
+        if updater.poll(runtime.ledger.held().len()) == update::Drain::Replace {
+            connection
+                .outbound
+                .send(heartbeat_message(Vec::new(), &mut status))
+                .await?;
+            updater.replace_and_exec().await;
+        }
+        tokio::select! {
+            biased;
+            message = connection.inbound.message() => {
+                let Some(message) = message? else { return Ok(()) };
+                match message.body {
+                    // 排空中不接新任务：不执行、不续约，控制面按 agent_lost 处理。
+                    Some(server_message::Body::Assign(task)) if updater.draining() => {
+                        eprintln!(
+                            "ignored task {} attempt {}: the agent is updating itself",
+                            task.task_id, task.attempt
+                        );
+                    }
+                    Some(server_message::Body::Assign(task)) => match runtime.ledger.accept(&task) {
+                        Some(cancel) => {
+                            let runtime = runtime.clone();
+                            tokio::spawn(async move { runtime.run_task(task, cancel).await });
+                        }
+                        None => eprintln!(
+                            "ignored task {} attempt {}: already held",
+                            task.task_id, task.attempt
+                        ),
+                    },
+                    Some(server_message::Body::Cancel(cancel)) => {
+                        if !runtime
+                            .ledger
+                            .cancel(&cancel.task_id, cancel.attempt, cancel.force)
+                        {
+                            eprintln!(
+                                "ignored cancel for task {} attempt {}: not running here",
+                                cancel.task_id, cancel.attempt
+                            );
+                        }
+                    }
+                    // 立即更新：控制面已让这些任务以 agent_lost 失败。按取消流程终止它们（取消标记、SIGTERM、宽限期），
+                    // 结果照常上报、被 Ack 后 poll 看到 0 就替换。
+                    Some(server_message::Body::UpdateNow(_)) => {
+                        updater.update_now();
+                        let terminated = runtime.ledger.cancel_all(false);
+                        eprintln!(
+                            "control plane asked to update now: terminating {terminated} task(s)"
+                        );
+                    }
+                    Some(server_message::Body::Ack(ack)) => runtime.acked(&ack.task_id, ack.attempt),
+                    Some(server_message::Body::PeerKeys(keys)) => runtime.host.trust.replace_keys(&keys.keys),
+                    other => eprintln!("ignored message from control plane: {other:?}"),
+                }
+            }
+            Some(message) = telemetry.recv() => {
+                connection.outbound.send(message).await?;
+            }
+            _ = heartbeat.tick() => {
+                // 只为手上的任务续约；控制面据此发现 Agent 已经丢失的任务。
+                connection
+                    .outbound
+                    .send(heartbeat_message(runtime.ledger.held(), &mut status))
+                    .await?;
+            }
+            // 更新状态变化时立即上报。
+            Ok(()) = status.changed() => {
+                connection
+                    .outbound
+                    .send(heartbeat_message(runtime.ledger.held(), &mut status))
+                    .await?;
+            }
+            result = runtime.ledger.next_result() => {
+                connection.outbound.send(result_message(result)).await?;
+            }
+            // 被放弃的任务结束：没有结果要发，手上却少了一个任务。回到循环顶部重新判断排空，
+            // 不等下一次心跳（自更新在排空时等着手上的任务都结束）。
+            () = runtime.ledger.discarded() => {}
+            Some(status) = installs.recv() => {
+                connection
+                    .outbound
+                    .send(AgentMessage { body: Some(agent_message::Body::Install(status)) })
+                    .await?;
+            }
+            () = tokio::time::sleep_until(sweep.next) => {
+                if sweep.due() {
+                    runtime.sweep();
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+
+    /// 控制面比的是整条消息：这个数和真的编码一样，长度前缀的字节数变化的几个边界（127/128、16383/16384、2 MiB）两侧都对。
+    #[test]
+    fn the_size_of_a_result_message_is_the_size_of_the_whole_message() {
+        use prost::Message as _;
+        let sizes = [
+            0, 1, 100, 120, 124, 125, 126, 127, 128, 129, 16_380, 16_383, 16_384, 16_385,
+        ];
+        let big = [
+            2 * 1024 * 1024 - 1,
+            2 * 1024 * 1024,
+            2 * 1024 * 1024 + 1,
+            40 * 1024 * 1024,
+        ];
+        for text in sizes.into_iter().chain(big) {
+            let result = TaskResult {
+                task_id: "t".into(),
+                attempt: 1,
+                outputs_json: "x".repeat(text),
+                ..Default::default()
+            };
+            assert_eq!(
+                result_message_size(&result),
+                result_message(result.clone()).encoded_len(),
+                "输出 {text} 字节"
+            );
+            assert!(result_message_size(&result) > result.encoded_len());
+        }
+    }
+}
