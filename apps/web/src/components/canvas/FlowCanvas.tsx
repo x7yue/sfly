@@ -20,7 +20,6 @@ import {
 	type OnEdgesChange,
 	type OnNodesChange,
 	ReactFlow,
-	type ReactFlowProps,
 	type Rect,
 	useReactFlow,
 	useStore,
@@ -63,7 +62,6 @@ import {
 	FlowCanvasContext,
 	type NodeDecoration,
 	type NodeGround,
-	type NodeRename,
 	type PortState,
 } from "./context";
 import { edgeTypes } from "./FlowEdge";
@@ -82,7 +80,6 @@ import {
 	MINIMAP_SIZE,
 	NODE_HEIGHT,
 	NODE_WIDTH,
-	RECONNECT_RADIUS,
 } from "./geometry";
 import { MinimapAnnotations } from "./MinimapAnnotations";
 import { VIEWPORT_MS, viewportDuration } from "./motion";
@@ -144,10 +141,10 @@ export interface FollowExecution {
  * - `follow`：运行状态的「跟随执行」，镜头框住执行中的节点（见 FollowExecution）；
  * - `menu`：右键菜单的内容（CanvasMenu.tsx）；不给时空白处的菜单只有「适配视图」，节点没有菜单；
  *   连线菜单只在可编辑时打开（只读时右键连线等同于右键空白处）；
- * - `reconnect`：拖动连线的端点改接（只在可编辑时生效）；
- * - `rename`：双击卡片标题原地改显示名称（只在 `editable` 时生效；状态在使用方，F2 和菜单也从那里进入）；
- * - `annotationEdit`：注释框和多选的操作（只在 `editable` 时生效）：双击注释框标题原地改标题，选中注释框或几个节点时
- *   浮出工具条（颜色、排列、新建 / 删除注释框），拖动节点进出注释框（annotation-drop.ts：松手处高亮、卡片下面写着结果）；
+ * - `annotationEdit`：注释框和多选的操作（只在 `editable` 时生效）：选中注释框或几个节点时浮出工具条
+ *   （颜色、新建 / 删除注释框），拖动节点进出注释框（annotation-drop.ts：松手处高亮、卡片下面写着结果）；
+ *
+ * 连线不能拖动端点改接：要换一条连线就先断开，再从端口拖线连上（#817）。显示名称、注释框的标题只在检查器里改。
  * - `onDeleteNodes`：删除选中的节点（Delete 键）交给使用方，由它决定连线怎么处理（删除并接上前后）；
  * - `dockStart` / `dockTools`：工具条上的「＋ 添加节点」与撤销 / 重做 / 整理布局（#39）；
  * - `onNodesChange` / `onEdgesChange` / `onConnect`：编辑操作，撤销栈（#39）可以包在外面。
@@ -205,15 +202,8 @@ export interface FlowCanvasProps {
 	 * 不给时画布直接删掉节点和它的连线。只在 `editable` 时生效。
 	 */
 	onDeleteNodes?(ids: readonly string[]): void;
-	/** 原地改显示名称（双击卡片标题）；不给时标题不响应双击。 */
-	rename?: NodeRename;
 	/** 注释框和多选的操作（见上面的扩展点说明）；不给时没有工具条，拖动节点也不改注释框。 */
 	annotationEdit?: AnnotationEdit;
-	/** 拖动连线的端点改接（React Flow 的重连手势）。 */
-	reconnect?: Pick<
-		ReactFlowProps<SfNode, SfEdge>,
-		"onReconnect" | "onReconnectStart" | "onReconnectEnd"
-	>;
 	dockStart?: ReactNode;
 	dockTools?: ReactNode;
 	/** 悬浮在画布上、Tab 顺序排在画布与工具条之后的控件（检查器）；要先于画布获得焦点的（顶栏）放在 FlowCanvas 前面。 */
@@ -274,9 +264,7 @@ export function FlowCanvas({
 	refitOnResize = false,
 	menu,
 	onDeleteNodes,
-	rename,
 	annotationEdit,
-	reconnect,
 	dockStart,
 	dockTools,
 	children,
@@ -626,11 +614,11 @@ export function FlowCanvas({
 		(client: Position) => {
 			focusRegion();
 			setMenuState({
-				target: { kind: "pane", client, position: flow.screenToFlowPosition(client) },
+				target: { kind: "pane", client },
 				open: true,
 			});
 		},
-		[flow, focusRegion],
+		[focusRegion],
 	);
 	/**
 	 * 连线菜单：右键的连线选中（高亮），节点取消选中；连线不能聚焦，菜单关闭后焦点回到画布区域。
@@ -660,21 +648,8 @@ export function FlowCanvas({
 			enteringEdges,
 			regionMeta,
 			fit,
-			...(editable && rename ? { rename } : {}),
 		}),
-		[
-			info,
-			selection,
-			ports,
-			grounds,
-			decorateNode,
-			decorateEdge,
-			enteringEdges,
-			regionMeta,
-			fit,
-			editable,
-			rename,
-		],
+		[info, selection, ports, grounds, decorateNode, decorateEdge, enteringEdges, regionMeta, fit],
 	);
 	useEffect(() => {
 		const onResize = () => (followRef.current?.active ? frameRunning(0) : fitToRef.current(0));
@@ -729,12 +704,6 @@ export function FlowCanvas({
 		},
 		[flow, area],
 	);
-	// F2 和菜单进入原地编辑时，节点可能在检查器下面或视口外：先移进可见区域。
-	const renaming = editable ? rename?.active : null;
-	useEffect(() => {
-		if (renaming) reveal(renaming);
-	}, [renaming, reveal]);
-
 	/**
 	 * 打开节点菜单：先让节点卡片拿到焦点（菜单关闭后焦点回到它）。节点不在选中的一组里时选中它；
 	 * 在多选里时保持多选，菜单作用于整组（kind "nodes"）。
@@ -956,9 +925,8 @@ export function FlowCanvas({
 					}}
 					nodesDraggable={canEdit}
 					nodesConnectable={canEdit}
-					edgesReconnectable={canEdit}
-					reconnectRadius={RECONNECT_RADIUS}
-					{...(canEdit ? (reconnect ?? {}) : {})}
+					// 不能拖动连线的端点改接（#817）：没有 onReconnect 时 React Flow 本来也不画改接的拖动区，这里写明。
+					edgesReconnectable={false}
 					// 键盘焦点只有一种走法：Tab 停在画布区域，方向键选中节点并把焦点移到节点卡片上。
 					nodesFocusable={false}
 					edgesFocusable={false}

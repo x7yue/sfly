@@ -29,10 +29,6 @@ async function save(page: Page, version: number) {
 	await expect(page.getByText(`已保存为版本 ${version}`)).toBeVisible();
 }
 
-test.beforeEach(async ({ context }) => {
-	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-});
-
 test("在检查器顶部填显示名称：卡片标题是显示名称，原标题挪到头部；撤销、重做；保存刷新后仍然在，不带首尾空白", async ({
 	page,
 	controlPlane,
@@ -204,35 +200,6 @@ test("只有空白的显示名称等于没写：不算修改，写了内容再�
 	await nameBox(page).fill("  ");
 	await expect(page.getByText("有未保存的修改")).toHaveCount(0);
 	await expect(titleOf(nodeCard(page, "fetch"))).toHaveText("HTTP 检查");
-});
-
-test("复制、粘贴、创建副本时带上显示名称，不加后缀", async ({ page, controlPlane }) => {
-	const id = await createEditorScenario(controlPlane);
-	await openEditor(page, id);
-	await nodeCard(page, "fetch").click();
-	await nameBox(page).fill(NAME);
-	await expect(titleOf(nodeCard(page, "fetch"))).toHaveText(NAME);
-
-	await nodeCard(page, "fetch").focus();
-	await page.keyboard.press("Control+d");
-	const copy = nodeCard(page, "fetch_1");
-	await expect(copy).toBeFocused();
-	await expect(titleOf(copy)).toHaveText(NAME);
-	await expect(captionOf(copy)).toContainText("HTTP 检查");
-
-	await nodeCard(page, "fetch").click();
-	await page.keyboard.press("ControlOrMeta+c");
-	await nodeCard(page, "ping").click();
-	await page.keyboard.press("ControlOrMeta+v");
-	const pasted = nodeCard(page, "fetch_2");
-	await expect(pasted).toBeVisible();
-	await expect(titleOf(pasted)).toHaveText(NAME);
-
-	await save(page, 2);
-	const nodes = (await headOf(controlPlane, id)).document.nodes as Record<string, unknown>[];
-	for (const nodeId of ["fetch", "fetch_1", "fetch_2"]) {
-		expect(nodes.find((n) => n.id === nodeId)?.display_name, nodeId).toBe(NAME);
-	}
 });
 
 test("版本对比：列出显示名称的变化，字段标签是「显示名称」；只改显示名称也保存出新版本；只读画布的卡片显示名称", async ({

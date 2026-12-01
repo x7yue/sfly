@@ -212,7 +212,7 @@ test("最近使用里只留还能添加的项：存的内容不对时当作没�
 /** 画布空白处（主链下方、子流程区域左侧）。 */
 const BLANK = { x: 200, y: 640 };
 
-test("空白处右键菜单：各项带注册表里的快捷键，没有「添加节点」（#816）；整理布局、撤销、重做", async ({
+test("空白处右键菜单：各项带注册表里的快捷键，没有「添加节点」（#816）、「粘贴」（#817）；整理布局、撤销、重做", async ({
 	page,
 	controlPlane,
 }) => {
@@ -223,14 +223,11 @@ test("空白处右键菜单：各项带注册表里的快捷键，没有「添�
 	const menu = paneMenu(page);
 	await expect(menu).toBeVisible();
 	await expect(menu.getByRole("menuitem")).toHaveText([
-		// 打开菜单时不读剪贴板，点了才读（另见 node-clipboard.spec.ts）。
-		"粘贴CtrlV",
 		"整理布局AltShiftF",
 		"适配视图0",
 		"撤销没有可撤销的修改CtrlZ",
 		"重做没有可重做的修改CtrlShiftZ",
 	]);
-	await expect(menu.getByRole("menuitem", { name: /粘贴/ })).toBeEnabled();
 	await expect(menu.getByRole("menuitem", { name: /撤销/ })).toBeDisabled();
 	const menuBox = await box(menu);
 	expect(Math.abs(menuBox.x - BLANK.x)).toBeLessThan(12);
@@ -269,13 +266,12 @@ test("空白处右键菜单可用键盘操作：方向键移动、Enter 执行�
 	// 菜单出现后 Base UI 才把焦点移进菜单：等焦点到位再按键，否则方向键会落在画布上。
 	await page.mouse.click(BLANK.x, BLANK.y, { button: "right" });
 	await expect(menu).toBeFocused();
-	// 禁用的项也能走到（读得到原因），但 Enter 不执行。
-	await page.keyboard.press("ArrowDown");
-	await expect(highlighted).toContainText("粘贴");
 	await page.keyboard.press("ArrowDown");
 	await expect(highlighted).toContainText("整理布局");
+	await page.keyboard.press("ArrowDown");
+	await expect(highlighted).toContainText("适配视图");
 	await page.keyboard.press("ArrowUp");
-	await expect(highlighted).toContainText("粘贴");
+	await expect(highlighted).toContainText("整理布局");
 	await page.keyboard.press("Escape");
 	await expect(menu).toHaveCount(0);
 	await expect(canvas).toBeFocused();
@@ -289,7 +285,7 @@ test("空白处右键菜单可用键盘操作：方向键移动、Enter 执行�
 	await expect.poll(async () => (await box(nodeCard(page, "entry"))).x).not.toBe(before.x);
 	await page.mouse.click(BLANK.x, BLANK.y, { button: "right" });
 	await expect(menu).toBeFocused();
-	for (const item of ["粘贴", "整理布局", "适配视图"]) {
+	for (const item of ["整理布局", "适配视图"]) {
 		await page.keyboard.press("ArrowDown");
 		await expect(highlighted).toContainText(item);
 	}

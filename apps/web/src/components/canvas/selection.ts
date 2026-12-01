@@ -28,7 +28,7 @@ export function selectNodes(ids: Iterable<string>): CanvasSelection {
 export const isNodeSelected = (selection: CanvasSelection, id: string): boolean =>
 	selection.kind === "nodes" && selection.ids.includes(id);
 
-/** 恰好选中一个节点时是它，否则是 null：检查器显示的、复制和创建副本作用的节点。 */
+/** 恰好选中一个节点时是它，否则是 null：检查器显示的、添加节点时接在它后面的节点。 */
 export const soleNode = (selection: CanvasSelection): string | null =>
 	selection.kind === "nodes" && selection.ids.length === 1 ? selection.ids[0] : null;
 

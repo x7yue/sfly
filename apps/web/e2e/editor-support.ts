@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
 import { createScenario, publishPackage } from "./support";
 
@@ -167,6 +167,17 @@ export async function addAfter(page: Page, id: string) {
 	await page.keyboard.press("/");
 	await expect(addMenu(page)).toBeVisible();
 	return addMenu(page);
+}
+/**
+ * 一直按 Tab（或 `key` 给的 Shift+Tab），直到 `target` 拿到焦点；返回按了几次。只用键盘走一条路径时用它：
+ * 中间经过哪些控件不重要，要的是走得到。
+ */
+export async function tabTo(page: Page, target: Locator, key = "Tab", limit = 40) {
+	for (let presses = 1; presses <= limit; presses++) {
+		await page.keyboard.press(key);
+		if (await target.evaluate((el) => el === document.activeElement)) return presses;
+	}
+	throw new Error(`按了 ${limit} 次 ${key} 还没到`);
 }
 /** 右侧的检查器。 */
 export const inspector = (page: Page) => page.getByRole("complementary", { name: "检查器" });

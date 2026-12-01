@@ -1,6 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
 import {
-	clipboard,
 	createEditorScenario,
 	dock,
 	edges,
@@ -295,29 +294,6 @@ test("Esc 或点空白处取消多选；方向键从最近选中的节点出发�
 	await pickTwo("dispatch", "fetch");
 	await page.keyboard.press("ArrowLeft");
 	await expect.poll(() => selectedIn(page)).toEqual(["entry"]);
-});
-
-test.describe("多选时复制、创建副本", () => {
-	test.beforeEach(async ({ context }) => {
-		await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-	});
-
-	test("Ctrl+C、Ctrl+D 只提示不支持，不复制任何节点", async ({ page, controlPlane }) => {
-		const id = await createEditorScenario(controlPlane);
-		await openEditor(page, id);
-		await page.evaluate(() => navigator.clipboard.writeText("原来的内容"));
-
-		await nodeCard(page, "fetch").click();
-		await nodeCard(page, "ping").click({ modifiers: ["ControlOrMeta"] });
-		await page.keyboard.press("ControlOrMeta+c");
-		await expect(page.getByText("不能一次复制多个节点")).toBeVisible();
-		expect(await clipboard(page)).toBe("原来的内容");
-
-		await page.keyboard.press("Control+d");
-		await expect(page.getByText("不能一次给多个节点创建副本")).toBeVisible();
-		await expect(page.locator("[data-node-id]")).toHaveCount(6);
-		expect(await selectedIn(page)).toEqual(["fetch", "ping"]);
-	});
 });
 
 test("运行状态模式不能多选：编辑时的多选只留最近选中的节点，Ctrl/⌘ 点击只选中一个，Shift 拖动是平移，子流程标题不能点", async ({

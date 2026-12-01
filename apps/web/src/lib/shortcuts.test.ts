@@ -226,7 +226,7 @@ describe("快捷键显示", () => {
 	});
 
 	it("写在文字里的快捷键取自注册表", () => {
-		expect(shortcutText("canvas-paste")).toBe("Ctrl V");
+		expect(shortcutText("canvas-save")).toBe("Ctrl S");
 		expect(shortcutText("canvas-redo")).toBe("Ctrl Shift Z");
 		expect(shortcutText("canvas-add")).toBe("/");
 	});

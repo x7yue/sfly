@@ -2,7 +2,6 @@ import type { Locator, Page } from "@playwright/test";
 import { actAs } from "../../server/test/support/credentials.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
 import {
-	clipboard,
 	createEditorScenario,
 	dock,
 	editorDocument,
@@ -15,7 +14,7 @@ import { expect, test } from "./fixtures";
 import { box, createScenario, overlap, publishPackage } from "./support";
 
 // 节点的备注（#308）：搭场景的人在检查器里写多行备注，卡片第二行出现备注图标，悬停或聚焦时显示全文；
-// 备注属于场景版本，复制、粘贴、版本对比都带着它。
+// 备注属于场景版本，版本对比带着它。
 
 const NOTE = "每天 8 点拉取快照\n超时设为 600 秒：镜像很大，冷启动要 5 分钟";
 /** 60 行、共 1 500 多个字符：一屏放不下，但没有超过 2000 个字符的上限。 */
@@ -331,42 +330,6 @@ test("备注超过 2000 个字符：检查器指出出错的字段，不能保�
 	await expect(inspector(page).getByText("最多 2000 个字符")).toHaveCount(0);
 	await save(page, 2);
 	expect(await savedNote(controlPlane, id, "fetch")).toBe("😀".repeat(2000));
-});
-
-test.describe("复制、粘贴、创建副本", () => {
-	test.beforeEach(async ({ context }) => {
-		await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-	});
-
-	test("Ctrl+D 创建副本、Ctrl+C 再 Ctrl+V 粘贴：备注一起带过去，保存下来的副本和原节点除 ID 和位置外相同", async ({
-		page,
-		controlPlane,
-	}) => {
-		const id = await createEditorScenario(controlPlane);
-		await openEditor(page, id);
-		await writeNote(page, "fetch", NOTE);
-
-		await nodeCard(page, "fetch").click();
-		await page.keyboard.press("Control+d");
-		await expect(nodeCard(page, "fetch_1")).toBeFocused();
-		await expect(noteIcon(page, "fetch_1")).toHaveCount(1);
-		await expect(noteBox(page)).toHaveValue(NOTE);
-
-		await nodeCard(page, "fetch").click();
-		await page.keyboard.press("ControlOrMeta+c");
-		await expect(page.getByText("已复制节点 fetch")).toBeVisible();
-		expect(JSON.parse(await clipboard(page))).toMatchObject({ node: { id: "fetch", note: NOTE } });
-		await page.keyboard.press("ControlOrMeta+v");
-		await expect(nodeCard(page, "fetch_2")).toBeFocused();
-		await expect(noteIcon(page, "fetch_2")).toHaveCount(1);
-		await expect(noteBox(page)).toHaveValue(NOTE);
-
-		await save(page, 2);
-		for (const copy of ["fetch_1", "fetch_2"]) {
-			expect(await savedNote(controlPlane, id, copy)).toBe(NOTE);
-		}
-		await expect(page.locator('[data-slot="note-icon"]')).toHaveCount(3);
-	});
 });
 
 const noted = (note: string) => ({

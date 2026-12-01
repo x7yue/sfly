@@ -329,18 +329,16 @@ test("共用包写的句子：连线被拒绝的通知、节点卡片的警告�
 	});
 	await openEditor(page, id);
 
-	// dispatch → ping 的起点拖到已有出线的 fetch 上：「节点 显示名称（fetch） 已有出线，链不能分叉」。
-	const anchor = await box(
-		page.locator(
-			'.react-flow__edge[data-id="chain:dispatch->ping"] .react-flow__edgeupdater-source',
-		),
-	);
-	const to = await box(
+	// 从已有出线的 fetch 的出口拖线到 ping 的入口上松开：「节点 显示名称（fetch） 已有出线，链不能分叉」。
+	const from = await box(
 		nodeCard(page, "fetch").locator('.react-flow__handle[data-handleid="chain"].source'),
 	);
-	await page.mouse.move(anchor.x + anchor.width / 2, anchor.y + anchor.height / 2);
+	const to = await box(
+		nodeCard(page, "ping").locator('.react-flow__handle[data-handleid="chain"].target'),
+	);
+	await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
 	await page.mouse.down();
-	await page.mouse.move(anchor.x + 30, anchor.y + 30, { steps: 4 });
+	await page.mouse.move(from.x + 30, from.y + 30, { steps: 4 });
 	await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
 	await page.mouse.up();
 	await expectField(page, coverage, region("连线被拒绝的通知", toast(page, "已有出线")), DISPLAY);
