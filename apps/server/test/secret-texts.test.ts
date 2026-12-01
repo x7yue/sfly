@@ -2244,7 +2244,7 @@ describe("secret 值和令牌原值一次打码：两种出现都在原文上找
 describe("被 Agent 拆开的超长行：每一段带上下文，跨在拆分处的值只出现一个掩码，几段接起来和不拆时一样（#622）", () => {
 	const TOKEN = "sfly_pat_0123456789abcdef0123456789abcdef";
 	type Piece = { text: string; before: string; after: string };
-	/** 和 Agent（agent/src/logs.rs 的 `LineSplitter`）同样的拆法：每段不超过 `max` 个字符，带前一段结尾和后一段开头各最多 `ctx` 个字符。 */
+	/** 和 Agent（agent/src/logs/lines.rs 的 `LineSplitter`）同样的拆法：每段不超过 `max` 个字符，带前一段结尾和后一段开头各最多 `ctx` 个字符。 */
 	const splitLikeAgent = (line: string, max: number, ctx: number): Piece[] => {
 		const pieces: Piece[] = [];
 		let pos = 0;
