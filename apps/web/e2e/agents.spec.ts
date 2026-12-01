@@ -75,10 +75,15 @@ test("机架头部：状态、名称、版本、系统、对外地址、最后�
 	await expect(busy).toContainText("linux/x86_64");
 	await expect(busy).toContainText("对外地址 127.0.0.1:50052");
 	await expect(busy).toContainText("最后在线 现在");
-	await expect(busy).toContainText("被 2 个场景引用");
+	await expect(busy).toContainText("2 个场景用到它（默认 Agent 或节点指定）");
 	await expect(rack(page, "agent-busy").locator("dl")).toHaveText(
 		"节点包demo-checks@1.2.0能力files v1",
 	);
+	// 装好的节点包链到节点包页的那个版本（#814）。
+	await rack(page, "agent-busy").getByRole("link", { name: "demo-checks@1.2.0" }).click();
+	await expect(page).toHaveURL(/\/p\/default\/packages\?name=demo-checks&version=1\.2\.0$/);
+	await expect(page.getByRole("region", { name: "demo-checks 详情" })).toContainText("1.2.0");
+	await page.goBack();
 
 	// 离线时间按浏览器时区（测试固定为 Asia/Shanghai）显示；离线的 Agent 不提示版本与控制面不一致。
 	const offline = header(page, "agent-gone");
@@ -87,7 +92,7 @@ test("机架头部：状态、名称、版本、系统、对外地址、最后�
 	await expect(offline).not.toContainText("控制面 1.2.3");
 	await expect(offline).toContainText("macos/aarch64");
 	await expect(offline).toContainText("最后在线 01-01 08:01");
-	await expect(offline).toContainText("未被引用");
+	await expect(offline).toContainText("没有场景用到它");
 	await expect(rack(page, "agent-gone").locator("dl")).toHaveText("节点包无能力无");
 	// 离线的 Agent 接不了任务：槽位不算空闲，没有任务时不画槽位一栏，也不写占用数。
 	await expect(slotCells(page, "agent-gone")).toHaveCount(0);
@@ -156,7 +161,7 @@ test("槽位格：占用的格子写节点、场景、运行编号、所在链�
 	const idleHeight = (await idle.boundingBox())?.height ?? 0;
 	expect(idleHeight).toBeGreaterThan(0);
 	expect(idleHeight).toBeLessThan(cellHeight);
-	await expect(rack(page, "agent-busy")).toContainText("1 / 4 占用 · 排队 0");
+	await expect(rack(page, "agent-busy")).toContainText("1 / 4 占用");
 	// 系统里没有槽位身份，不写「槽 1」这样的编号。
 	await expect(rack(page, "agent-busy")).not.toContainText(/槽 ?\d/);
 
@@ -183,7 +188,7 @@ test("槽位格：槽位占满时没有空闲条；还在准备的任务写「�
 	await expect(cells).toHaveCount(2);
 	await expect(cells.nth(0)).not.toContainText("准备中");
 	await expect(cells.nth(1)).toContainText("准备中");
-	await expect(rack(page, "agent-small")).toContainText("2 / 2 占用 · 排队 0");
+	await expect(rack(page, "agent-small")).toContainText("2 / 2 占用");
 	await expect(rack(page, "agent-small")).not.toContainText("槽位空闲");
 });
 
@@ -252,7 +257,11 @@ test("排队的任务：列在格子下面，写排队了多久、多久后排�
 	await elapseWithHeartbeats(clock, [agent], 90_000);
 
 	await page.goto("/agents");
-	await expect(rack(page, "agent-small")).toContainText("1 / 1 占用 · 排队 1");
+	// 排队数只写一次：在「排队的任务」的标题旁边，槽位标题里不再写（#814）。
+	const headingRow = (name: string) =>
+		rack(page, "agent-small").getByRole("heading", { name }).locator("..");
+	await expect(headingRow("槽位")).toHaveText("槽位1 / 1 占用");
+	await expect(headingRow("排队的任务")).toHaveText("排队的任务1");
 	await expect(slotCells(page, "agent-small")).toHaveCount(1);
 	await expect(slotCells(page, "agent-small").first()).toContainText(first.slice(0, 8));
 	const row = queued(page, "agent-small");
@@ -268,7 +277,8 @@ test("排队的任务：列在格子下面，写排队了多久、多久后排�
 	await agent.nextAssign();
 	await expect(queued(page, "agent-small")).toHaveCount(0, { timeout: 15_000 });
 	await expect(slotCells(page, "agent-small").first()).toContainText(waiting.slice(0, 8));
-	await expect(rack(page, "agent-small")).toContainText("1 / 1 占用 · 排队 0");
+	await expect(rack(page, "agent-small")).toContainText("1 / 1 占用");
+	await expect(rack(page, "agent-small")).not.toContainText("排队");
 });
 
 test("加载中：骨架是每台 Agent 一个面板，外面没有再套一层面板", async ({ page }) => {

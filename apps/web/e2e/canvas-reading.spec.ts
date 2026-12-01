@@ -3,7 +3,7 @@ import type { TestControlPlane } from "../../server/test/support/test-control-pl
 import { dock, editorDocument, inspector, nodeCard, openEditor } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { createScenario, publishPackage } from "./support";
-import { twoVersions } from "./versions-support";
+import { showCanvases, twoVersions } from "./versions-support";
 
 // 编排画布读场景（#820）：卡片第二行写节点类型的标题，检查器不重复显示名称，检查状态只写在左上，小地图默认收起。
 
@@ -106,6 +106,7 @@ test("小地图默认收起，按 M 打开，刷新后记住；版本对比的�
 
 	// 版本对比的窄画布不读这份记忆，打开时收起。
 	await page.goto(`/orchestrations/${id}/versions`);
+	await showCanvases(page);
 	await expect(page.getByRole("region", { name: "版本 2（只读）" })).toBeVisible();
 	await expect(page.locator('[data-node-id="report"]')).toBeVisible();
 	await expect(minimap(page)).toHaveCount(0);

@@ -3,8 +3,8 @@ import { domainKey, orchestrationsApi, queryKey, type VersionSummaryView } from 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { HistoryIcon, PencilRulerIcon, RotateCcwIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ChevronRightIcon, HistoryIcon, PencilRulerIcon, RotateCcwIcon } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { notify } from "#/components/feedback/notify";
 import { EmptyState, ErrorState } from "#/components/feedback/states";
@@ -37,8 +37,8 @@ const useVersion = (orchestrationId: string, number: number | undefined) =>
 	useQuery({ ...versionQuery(orchestrationId, number ?? 0), enabled: number !== undefined });
 
 /**
- * 版本历史：列出版本号、作者和时间；任选 A / B 两个版本并排只读对比（差异节点有标记，下方列出差异）；
- * 恢复 = 用旧版本的内容生成一个新版本（不改写历史）。默认对比最新的两个版本。
+ * 版本历史：列出版本号、作者和时间；任选 A / B 两个版本对比，差异列表是页面主体；两块只读画布默认收起，
+ * 展开后并排显示、差异节点有标记（#813）。恢复 = 用旧版本的内容生成一个新版本（不改写历史）。默认对比最新的两个版本。
  */
 export function VersionHistory({
 	orchestrationId,
@@ -131,7 +131,7 @@ export function VersionHistory({
 	const comparing = panes.length > 1;
 
 	return (
-		<Page className="flex min-h-full flex-col">
+		<Page>
 			<PageHeader
 				untrustedTitle
 				title={name}
@@ -139,8 +139,9 @@ export function VersionHistory({
 				description="版本历史"
 				actions={editorLink}
 			/>
-			<div className="grid flex-none grid-cols-[300px_minmax(0,1fr)] gap-3">
-				<Panel className="max-h-60 overflow-y-auto">
+			{/* 差异是页面主体，高度按内容（#813）；版本列表在左边，也按内容高，版本多时在自己里面滚。 */}
+			<div className="grid grid-cols-[300px_minmax(0,1fr)] items-start gap-3">
+				<Panel className="max-h-[70vh] overflow-y-auto">
 					<ul aria-label="版本" className="m-0 list-none p-1">
 						{list.map((v) => (
 							<VersionRow
@@ -156,7 +157,7 @@ export function VersionHistory({
 						))}
 					</ul>
 				</Panel>
-				<Panel aria-label="差异" className="max-h-60 overflow-y-auto px-4 py-3">
+				<Panel aria-label="差异" className="px-4 py-3">
 					{!comparing ? (
 						<p className="m-0 text-sm text-fg-3">
 							用每个版本右侧的 A / B 选择两个版本，并排对比它们的差异。
@@ -172,7 +173,7 @@ export function VersionHistory({
 					)}
 				</Panel>
 			</div>
-			<div className={cn("mt-3 grid flex-1 gap-3", comparing ? "grid-cols-2" : "grid-cols-1")}>
+			<VersionCanvases comparing={comparing}>
 				{panes.map((pane) => (
 					<Panel key={pane.side} className="flex flex-col">
 						<div className="flex h-10 items-center gap-2 border-b border-border-soft px-3 text-xs text-fg-2">
@@ -187,7 +188,7 @@ export function VersionHistory({
 							)}
 							<span className="ml-auto text-fg-3">只读</span>
 						</div>
-						<div className="relative min-h-90 flex-1">
+						<div className="relative flex-1">
 							{pane.query.data ? (
 								<VersionCanvas
 									label={`版本 ${pane.number}（只读）`}
@@ -206,7 +207,7 @@ export function VersionHistory({
 						</div>
 					</Panel>
 				))}
-			</div>
+			</VersionCanvases>
 			{latest !== undefined && (
 				<RestoreDialog
 					orchestrationId={orchestrationId}
@@ -221,6 +222,51 @@ export function VersionHistory({
 				/>
 			)}
 		</Page>
+	);
+}
+
+/**
+ * 只读画布默认收起（#813）：差异列表已经说清改了什么，画布只在要对照位置、连线时展开。按钮是普通的展开按钮
+ * （`aria-expanded`），键盘 Enter / 空格开关；展开后把按钮和画布一起滚进视野。A、B 是同一个版本或只有一个版本时
+ * 只有一块画布，按钮写「查看画布」。
+ */
+function VersionCanvases({
+	comparing,
+	children,
+}: {
+	comparing: boolean;
+	children: React.ReactNode;
+}) {
+	const [open, setOpen] = useState(false);
+	const id = useId();
+	const section = useRef<HTMLElement>(null);
+	useEffect(() => {
+		if (open) section.current?.scrollIntoView({ block: "nearest" });
+	}, [open]);
+	return (
+		<section ref={section} aria-label="画布" className="mt-3 flex scroll-my-6 flex-col gap-3">
+			<div>
+				<Button
+					aria-expanded={open}
+					aria-controls={open ? id : undefined}
+					onClick={() => setOpen((v) => !v)}
+				>
+					<ChevronRightIcon
+						className="transition-[rotate] duration-(--motion-base) ease-(--motion-ease-out) motion-reduce:transition-none"
+						style={{ rotate: open ? "90deg" : "0deg" }}
+					/>
+					{comparing ? "对照画布" : "查看画布"}
+				</Button>
+			</div>
+			{open && (
+				<div
+					id={id}
+					className={cn("grid h-[70vh] min-h-90 gap-3", comparing ? "grid-cols-2" : "grid-cols-1")}
+				>
+					{children}
+				</div>
+			)}
+		</section>
 	);
 }
 

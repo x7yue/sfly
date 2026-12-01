@@ -11,6 +11,7 @@ import {
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box, createScenario, publishPackage } from "./support";
+import { showCanvases } from "./versions-support";
 
 // 节点的显示名称（#307）：搭场景的人在检查器顶部给节点起名，卡片标题变成显示名称，
 // 原来的标题挪到第二行；版本对比、引用补全和校验面板也写出它。检查器里显示名称只在输入框里（#820）。
@@ -220,6 +221,7 @@ test("版本对比：列出显示名称的变化，字段标签是「显示名�
 	await expect(changes).toContainText("显示名称");
 	await expect(changes).toContainText(NAME);
 	await expect(changes).toContainText("查询测试用户");
+	await showCanvases(page);
 	const newer = page.getByRole("region", { name: "版本 3（只读）" });
 	await expect(titleOf(newer.locator('[data-node-id="fetch"]'))).toHaveText("查询测试用户");
 	await expect(captionOf(newer.locator('[data-node-id="fetch"]'))).toContainText("HTTP 检查");

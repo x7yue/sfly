@@ -12,6 +12,7 @@ import {
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box, createScenario, overlap, publishPackage } from "./support";
+import { showCanvases } from "./versions-support";
 
 // 节点的备注（#308）：搭场景的人在检查器里写多行备注，卡片第二行出现备注图标，悬停或聚焦时显示全文；
 // 备注属于场景版本，版本对比带着它。
@@ -379,6 +380,7 @@ test("版本对比：列出备注的新增和修改，字段标签是「备注�
 
 	// 只读的版本画布上，卡片同样有备注图标，悬停看全文。版本画布打开时是缩小的（只留关键信息，不显示备注图标），
 	// 放大到不再只留关键信息后图标出现。
+	await showCanvases(page);
 	const pane = page.getByRole("region", { name: "版本 3（只读）" });
 	await expect(pane.locator('[data-node-id="ping"]')).toBeVisible();
 	const icon = pane.locator('[data-node-id="fetch"] [data-slot="note-icon"]');
