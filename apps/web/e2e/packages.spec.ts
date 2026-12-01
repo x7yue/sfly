@@ -57,21 +57,21 @@ test("列表 + 详情：版本、发布时间、sha256、被锁定的场景数�
 	const detail = page.getByRole("region", { name: "demo-checks 详情" });
 	await expect(detail).toContainText("1.3.0 最新");
 	await expect(detail).toContainText("发布于 01-01 09:00");
-	await expect(detail).toContainText("未被锁定");
+	await expect(detail).toContainText("没有场景锁定这个版本");
 	await expect(detail.getByRole("table", { name: "节点类型" }).getByRole("row")).toHaveText([
 		"节点类型输入输出声明的指标标签键图表",
 		"http_checkHTTP 检查url* · methodstatus · body———",
 	]);
 	const versions = detail.getByRole("table", { name: "版本" }).getByRole("row");
 	await expect(versions.nth(1)).toContainText("1.3.0");
-	await expect(versions.nth(1)).toContainText("未被锁定");
+	await expect(versions.nth(1)).toContainText("没有场景锁定这个版本");
 	await expect(versions.nth(2)).toContainText("01-01 08:00");
-	await expect(versions.nth(2)).toContainText("被 2 个场景锁定");
+	await expect(versions.nth(2)).toContainText("2 个场景锁定了这个版本");
 
 	// 切换到旧版本：详情跟着换，链接可以分享。
 	await detail.getByRole("link", { name: "1.2.0" }).click();
 	await expect(page).toHaveURL(/\/packages\?name=demo-checks&version=1\.2\.0$/);
-	await expect(detail).toContainText("被 2 个场景锁定");
+	await expect(detail).toContainText("2 个场景锁定了这个版本");
 	await expect(detail.getByRole("table", { name: "节点类型" }).getByRole("row")).toHaveText([
 		"节点类型输入输出声明的指标标签键图表",
 		"http_checkHTTP 检查url* · expectstatus———",
