@@ -3,12 +3,10 @@
 # 新文件和不在清单里的文件不许超过 1000 行，不往这里加。
 
 # #844 这一轮要拆的（issue 列的源码、评论里补的 control-plane.ts 和 pending-operations.test.ts，和之后才超的两个源码）
-agent/src/logs.rs | 2885 | #844 待拆
 apps/assistant/src/sessions.ts | 1756 | #844 待拆：先挪成块的，还超就改每个会话的结构（设计改动，先出方案、排在最后）
 apps/server/src/sessions/session-service.ts | 1282 | #844：会话标题、助手服务出错时的说法已挪出；还超就拆共用状态（设计改动，先出方案、排在最后）
 evals/assistant/aeval/rpcprobe.py | 1432 | #844 待拆
 evals/assistant/container/rpcprobe_run.py | 1373 | #844 待拆
-apps/server/src/sessions/session-store.ts | 1287 | #844：读查询、发布、行类型已拆出；剩下的写方法共用 #insert、#publishCommitted、#serial，怎么拆和 session-service 一样先出方案、排在最后
 apps/web/src/editor/ScenarioEditor.tsx | 1282 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
 apps/web/src/monitor/BottomPanel.tsx | 1128 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
 apps/web/src/monitor/ChartWorkspace.tsx | 1084 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
