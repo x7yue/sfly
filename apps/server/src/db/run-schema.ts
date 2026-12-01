@@ -97,7 +97,7 @@ export interface TaskLogIssues {
 
 export type { ErrorKind };
 
-/** 运行：绑定一个编排版本。params 是填充默认值并覆盖后的入口参数。 */
+/** 运行：绑定一个场景版本。params 是填充默认值并覆盖后的入口参数。 */
 export const runs = pgTable(
 	"runs",
 	{

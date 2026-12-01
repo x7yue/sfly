@@ -81,7 +81,7 @@ export interface RunStateLimits {
 	bytes?: number;
 }
 
-/** 节点输入里的运行状态的限制（docs/SEMANTICS.md「运行状态」）。 */
+/** 节点输入里的运行状态的限制（docs/SEMANTICS.md §2.7「运行状态」）。 */
 export const RUN_STATE_LIMITS = {
 	headline: 300,
 	message: 2000,

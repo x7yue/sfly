@@ -112,7 +112,7 @@ export const runPresets = pgTable(
 	(t) => [unique("run_presets_name").on(t.orchestrationId, t.name)],
 );
 
-/** 编排版本：不可变，同一编排内编号唯一、递增。 */
+/** 场景版本：不可变，同一场景内编号唯一、递增。 */
 export const orchestrationVersions = pgTable(
 	"orchestration_versions",
 	{

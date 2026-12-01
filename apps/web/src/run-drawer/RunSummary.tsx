@@ -205,14 +205,7 @@ function ChainRow({ chain }: { chain: ChainRunView }) {
 					</>
 				)}
 			</span>
-			<ChainBar
-				label={chainNameParts({
-					chain_id: chain.chain_id,
-					subflow: chain.depth > 0,
-					name: chain.name,
-				})}
-				nodes={chain.nodes}
-			/>
+			<ChainBar label={chainNameParts(chain.name)} nodes={chain.nodes} />
 			<ChainProgressCount nodes={chain.nodes} className="ml-auto" />
 		</li>
 	);

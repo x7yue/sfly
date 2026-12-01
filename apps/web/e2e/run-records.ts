@@ -23,7 +23,9 @@ export function runDocument(options: { subflow?: boolean } = {}) {
 		...(options.subflow ? [{ id: "spawn", kind: "async", params: {} }] : []),
 		ping("verify"),
 	];
-	const sub = options.subflow ? [{ id: "sub", kind: "subflow_entry" }, ping("probe")] : [];
+	const sub = options.subflow
+		? [{ id: "sub", kind: "subflow_entry", name: "sub" }, ping("probe")]
+		: [];
 	const edges = (chain: { id: string }[]) =>
 		chain.slice(1).map((n, i) => ({ from: chain[i]?.id, to: n.id, kind: "chain" }));
 	return {

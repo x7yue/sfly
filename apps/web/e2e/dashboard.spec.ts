@@ -23,7 +23,7 @@ import {
 	seedWall,
 } from "./wall-support";
 
-// 控制台的实况墙（外壳页方案 4.1）：页头一行；左栏是正在运行的运行块和最近结束，右栏是 Agent 的槽位和场景。
+// 控制台的实况墙（docs/ARCHITECTURE.md §7.2 的「控制台」）：页头一行；左栏是正在运行的运行块和最近结束，右栏是 Agent 的槽位和场景。
 
 const header = (page: Page) =>
 	page.getByRole("heading", { name: "控制台", level: 1, exact: true }).locator("..");

@@ -25,6 +25,14 @@ export function printInfo(message: string): void {
 	console.log(message);
 }
 
+/**
+ * 直接写进标准错误流的一行，不经 console：vitest 不显示通过的测试里 console 的输出，测试运行里也要看得到的提示走这里
+ * （事务探测报出的已知清单里的位置，`db/transaction-context.ts`）。同样不要把错误拼进去。
+ */
+export function writeStderrLine(message: string): void {
+	process.stderr.write(`${message}\n`);
+}
+
 /** 命令行交互往标准输出写的字（输入密码时的提示）：不是日志，不带错误。 */
 export function writeStdout(text: string): void {
 	process.stdout.write(text);
