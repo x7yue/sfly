@@ -1,30 +1,51 @@
 // 待批准的操作（#496，ADR 0029「助手会话」）：会话令牌改勾选以外的场景时不执行，存成一条待批准的操作（202）；有权限的人批准之后，
 // 控制面以批准人的身份把原请求重新走一遍同一条路由，结果记在操作上；拒绝不执行；会话结束失效。值都是假值。
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
-import { createHash, randomBytes } from "node:crypto";
-import { readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import type {
-	OperationSummary,
-	PendingOperationAccepted,
-	PendingOperationDecision,
-	PendingOperationView,
-	Scope,
-} from "@sfly/schema";
-import { sql } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import type { PendingOperationAccepted, PendingOperationView, Scope } from "@sfly/schema";
 import Fastify from "fastify";
-import pg from "pg";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Db, openDatabase } from "../src/db/database.js";
+import type pg from "pg";
+import { beforeAll, describe, expect, it } from "vitest";
+import { openDatabase } from "../src/db/database.js";
 import { OrchestrationStore } from "../src/orchestrations/orchestration-store.js";
 import { PendingArchives } from "../src/pending-operations/archives.js";
 import { PendingOperations } from "../src/pending-operations/pending-operations.js";
-import { bearer, TestAccounts } from "./support/credentials.js";
-import { FakeAgent } from "./support/fake-agent.js";
-import { nodePackageArchive, publishInit, publishPackage } from "./support/package-archive.js";
-import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
+import { bearer, type TestAccounts } from "./support/credentials.js";
+import {
+	document,
+	type ErrorBody,
+	JSON_HEADERS,
+	pendingOpsPlane,
+} from "./support/pending-ops-plane.js";
+import type { TestControlPlane } from "./support/test-control-plane.js";
 
 describe("待批准的操作（#496）", () => {
+	const plane = pendingOpsPlane();
+	let cp: TestControlPlane;
+	let accounts: TestAccounts;
+	let db: pg.Client;
+	let editor: string;
+	let approver: string;
+	let approverToken: string;
+	let readerToken: string;
+	let betaToken: string;
+	beforeAll(() => {
+		({ cp, accounts, db, editor, approver, approverToken, readerToken, betaToken } = plane);
+	});
+	const {
+		send,
+		json,
+		scenarioIn,
+		sessionWithToken,
+		save,
+		submitSave,
+		decided,
+		decide,
+		head,
+		operationRows,
+		sessionEvents,
+	} = plane;
+
 	it("越权保存：202 和操作、不执行；同一个请求再发一次是同一条；批准之后以批准人的身份执行：版本的「谁」是批准人、「经」是会话，成果清单里有", async () => {
 		const { sessionId, token } = await sessionWithToken();
 		const id = await scenarioIn();
@@ -495,7 +516,6 @@ describe("待批准的操作（#496）", () => {
 			await opened.close();
 		}
 	});
-
 
 	describe("批准执行的票据：只能在控制面里造出来", () => {
 		const grantFor = (userId: string, sessionId: string, scenarioId: string) => ({

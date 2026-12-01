@@ -1,29 +1,39 @@
 // 待批准的操作（#496）的请求摘要：批准人分得开两条同一类的操作，看不到值。准备在 support/pending-ops-plane.ts。
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
-import { createHash, randomBytes } from "node:crypto";
-import { readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import type {
-	OperationSummary,
-	PendingOperationAccepted,
-	PendingOperationDecision,
-	PendingOperationView,
-	Scope,
-} from "@sfly/schema";
+import { randomBytes } from "node:crypto";
+import type { PendingOperationAccepted, PendingOperationView } from "@sfly/schema";
 import { sql } from "drizzle-orm";
-import Fastify from "fastify";
-import pg from "pg";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Db, openDatabase } from "../src/db/database.js";
 import { OrchestrationStore } from "../src/orchestrations/orchestration-store.js";
 import { PendingArchives } from "../src/pending-operations/archives.js";
 import { PendingOperations } from "../src/pending-operations/pending-operations.js";
-import { bearer, TestAccounts } from "./support/credentials.js";
-import { FakeAgent } from "./support/fake-agent.js";
-import { nodePackageArchive, publishInit, publishPackage } from "./support/package-archive.js";
-import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
+import { bearer } from "./support/credentials.js";
+import { document, JSON_HEADERS, pendingOpsPlane, rendered } from "./support/pending-ops-plane.js";
+import type { TestControlPlane } from "./support/test-control-plane.js";
 
 describe("待批准的操作（#496）", () => {
+	const plane = pendingOpsPlane();
+	let cp: TestControlPlane;
+	let db: pg.Client;
+	let editor: string;
+	let approverToken: string;
+	beforeAll(() => {
+		({ cp, db, editor, approverToken } = plane);
+	});
+	const {
+		send,
+		json,
+		scenarioIn,
+		sessionWithToken,
+		submitSave,
+		decided,
+		decide,
+		head,
+		operationRows,
+	} = plane;
+
 	describe("请求的摘要：批准人分得开两条同一类的操作，看不到值", () => {
 		/** 一条操作视图的全文：断言值不在里面（列表、单条都查）。 */
 		const everywhere = async (
@@ -364,5 +374,4 @@ describe("待批准的操作（#496）", () => {
 			});
 		});
 	});
-
 });

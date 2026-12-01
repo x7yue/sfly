@@ -1,30 +1,22 @@
-// 待批准的操作的测试共用的准备（#844 从 pending-operations.test.ts 拆出）。
-import { createHash, randomBytes } from "node:crypto";
-import { readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+// 待批准的操作的测试（pending-operation*.test.ts）共用的准备（#844 从 pending-operations.test.ts 拆出）：
+// 起一个测试控制面、建几个用户和项目，和发请求、读库的辅助。
+import { createHash } from "node:crypto";
+import { readFile, rm } from "node:fs/promises";
 import type {
 	OperationSummary,
 	PendingOperationAccepted,
 	PendingOperationDecision,
-	PendingOperationView,
-	Scope,
 } from "@sfly/schema";
-import { sql } from "drizzle-orm";
-import Fastify from "fastify";
 import pg from "pg";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Db, openDatabase } from "../src/db/database.js";
-import { OrchestrationStore } from "../src/orchestrations/orchestration-store.js";
-import { PendingArchives } from "../src/pending-operations/archives.js";
-import { PendingOperations } from "../src/pending-operations/pending-operations.js";
-import { bearer, TestAccounts } from "./support/credentials.js";
-import { FakeAgent } from "./support/fake-agent.js";
-import { nodePackageArchive, publishInit, publishPackage } from "./support/package-archive.js";
-import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
+import { afterAll, afterEach, beforeAll, beforeEach, expect } from "vitest";
+import { bearer, TestAccounts } from "./credentials.js";
+import type { FakeAgent } from "./fake-agent.js";
+import { publishPackage } from "./package-archive.js";
+import { startTestControlPlane, type TestControlPlane } from "./test-control-plane.js";
 
-const JSON_HEADERS = { "content-type": "application/json" };
+export const JSON_HEADERS = { "content-type": "application/json" };
 
-const document = (host = "a") => ({
+export const document = (host = "a") => ({
 	default_agent: "agent-a",
 	nodes: [
 		{ id: "entry", kind: "entry", params: [{ name: "host", type: "string", default: host }] },
@@ -40,21 +32,26 @@ const document = (host = "a") => ({
 	packages: { stub: "1.0.0" },
 });
 
-const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-const readFileBytes = async (file: string) => new Uint8Array(await readFile(file));
-const rmFile = (file: string) => rm(file, { force: true });
+export const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+export const readFileBytes = async (file: string) => new Uint8Array(await readFile(file));
+export const rmFile = (file: string) => rm(file, { force: true });
 /** 摘要逐行写成文字，成员写的段用 ‹› 括起来（证明它们是单独的段）；没有、算不出来的写状态。 */
-const rendered = (summary: OperationSummary) =>
+export const rendered = (summary: OperationSummary) =>
 	summary.state === "computed"
 		? summary.lines.map((line) =>
 				line.map((segment) => ("text" in segment ? segment.text : `‹${segment.member}›`)).join(""),
 			)
 		: summary.state;
 
-interface ErrorBody {
+export interface ErrorBody {
 	error: { code: string; message: string; details?: unknown };
 }
 
+/**
+ * 在调用它的 describe 里登记准备和收尾的钩子（和原来写在 describe 里一样），返回控制面、用户和辅助。
+ * 控制面和用户在 beforeAll 之后才有，用 getter 取。
+ */
+export function pendingOpsPlane() {
 	let cp: TestControlPlane;
 	let accounts: TestAccounts;
 	let db: pg.Client;
@@ -179,3 +176,42 @@ interface ErrorBody {
 				[sessionId],
 			)
 		).rows;
+	return {
+		get cp() {
+			return cp;
+		},
+		get accounts() {
+			return accounts;
+		},
+		get db() {
+			return db;
+		},
+		get editor() {
+			return editor;
+		},
+		get approver() {
+			return approver;
+		},
+		get approverToken() {
+			return approverToken;
+		},
+		get readerToken() {
+			return readerToken;
+		},
+		get betaToken() {
+			return betaToken;
+		},
+		agents,
+		send,
+		json,
+		scenarioIn,
+		sessionWithToken,
+		save,
+		submitSave,
+		decided,
+		decide,
+		head,
+		operationRows,
+		sessionEvents,
+	};
+}

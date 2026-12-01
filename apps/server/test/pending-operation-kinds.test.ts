@@ -1,29 +1,40 @@
 // 待批准的操作（#496）的几种：用没勾选的 Agent、取消不是这个会话触发的运行、发布正式版本。准备在 support/pending-ops-plane.ts。
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
-import { createHash, randomBytes } from "node:crypto";
-import { readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { readdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type {
-	OperationSummary,
-	PendingOperationAccepted,
-	PendingOperationDecision,
-	PendingOperationView,
-	Scope,
-} from "@sfly/schema";
-import { sql } from "drizzle-orm";
-import Fastify from "fastify";
-import pg from "pg";
+import type { PendingOperationAccepted } from "@sfly/schema";
+import type pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Db, openDatabase } from "../src/db/database.js";
-import { OrchestrationStore } from "../src/orchestrations/orchestration-store.js";
 import { PendingArchives } from "../src/pending-operations/archives.js";
-import { PendingOperations } from "../src/pending-operations/pending-operations.js";
-import { bearer, TestAccounts } from "./support/credentials.js";
+import { bearer, type TestAccounts } from "./support/credentials.js";
 import { FakeAgent } from "./support/fake-agent.js";
-import { nodePackageArchive, publishInit, publishPackage } from "./support/package-archive.js";
-import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
+import { nodePackageArchive, publishInit } from "./support/package-archive.js";
+import {
+	type ErrorBody,
+	JSON_HEADERS,
+	pendingOpsPlane,
+	readFileBytes,
+	rendered,
+	rmFile,
+	sha256,
+} from "./support/pending-ops-plane.js";
+import type { TestControlPlane } from "./support/test-control-plane.js";
 
 describe("待批准的操作（#496）", () => {
+	const plane = pendingOpsPlane();
+	let cp: TestControlPlane;
+	let accounts: TestAccounts;
+	let db: pg.Client;
+	let approver: string;
+	let approverToken: string;
+	let readerToken: string;
+	beforeAll(() => {
+		({ cp, accounts, db, approver, approverToken, readerToken } = plane);
+	});
+	const { agents, send, json, scenarioIn, sessionWithToken, decided, decide, operationRows } =
+		plane;
+
 	describe("用没勾选的 Agent（agent）", () => {
 		let agentA: FakeAgent;
 		let agentB: FakeAgent;
@@ -544,5 +555,4 @@ describe("待批准的操作（#496）", () => {
 			expect(await filesInDir()).toEqual([]);
 		});
 	});
-
 });

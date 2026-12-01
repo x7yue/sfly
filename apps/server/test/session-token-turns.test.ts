@@ -262,7 +262,7 @@ describe("会话令牌：每一轮开始时签发，这一轮以任何结局结�
 				expect(res.status, `${method} ${path}`).toBe(403);
 			}
 			// 发布节点包：会话令牌没有「发布」，不直接发布；发起人有「发布」时上传的归档变成待批准的操作（#496，
-			// 见 pending-operations.test.ts）。这里没带归档：415，什么也不存。
+			// 见 pending-operation-kinds.test.ts）。这里没带归档：415，什么也不存。
 			const publish = await as("POST", "/projects/default/packages");
 			expect(publish.status).toBe(415);
 			expect(await publish.json()).toMatchObject({ error: { code: "unsupported_media_type" } });
