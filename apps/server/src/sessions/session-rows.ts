@@ -1,4 +1,18 @@
-// 会话库的行类型、错误、锁和几处共用的辅助（#844 从 session-store.ts 拆出）。
+import {
+	PERSISTED_SESSION_EVENT_TYPES,
+	type PersistedSessionEvent,
+	SessionEventBody,
+	type SessionListItem,
+	type SessionStatus,
+	type TurnOutcome,
+	type WaitingFor,
+} from "@sfly/schema";
+import { and, eq, inArray, ne } from "drizzle-orm";
+import type { Clock } from "../clock.js";
+import type { Db, Tx } from "../db/database.js";
+import { type sessionEvents, sessions } from "../db/schema.js";
+import type { ProjectId } from "../projects/project-id.js";
+
 /** 库里的一个会话。 */
 export type SessionRow = typeof sessions.$inferSelect;
 
@@ -9,7 +23,7 @@ export interface AssistantSource {
 }
 
 /** 一条事件流的快照里来自库的那几项（{@link SessionStore.follow}）。 */
-interface SnapshotBase {
+export interface SnapshotBase {
 	status: SessionStatus;
 	position: number | null;
 	waitingFor: WaitingFor | null;
@@ -39,10 +53,10 @@ export function toListItem(
 	};
 }
 
-type EventRow = typeof sessionEvents.$inferSelect;
+export type EventRow = typeof sessionEvents.$inferSelect;
 
 /** 库里的一行事件 → 读事件的一方看到的形状：`payload` 是事件里除 `type` 以外的字段，加上 `seq` 和 `at`。 */
-function toEvent(row: EventRow): PersistedSessionEvent {
+export function toEvent(row: EventRow): PersistedSessionEvent {
 	return {
 		...row.payload,
 		type: row.type,
@@ -52,14 +66,14 @@ function toEvent(row: EventRow): PersistedSessionEvent {
 }
 
 /** 同一个项目里已经有一个在做（`running`）的会话：同一时刻只跑一轮（`sessions_one_running_per_project`）。 */
-class ProjectBusyError extends Error {
+export class ProjectBusyError extends Error {
 	constructor(readonly project: string) {
 		super(`项目 ${project} 里已经有一个会话在做`);
 	}
 }
 
 /** 违反了一个唯一约束（沿着 `cause` 找：drizzle 把数据库错误包了一层）。 */
-function violates(error: unknown, constraint: string): boolean {
+export function violates(error: unknown, constraint: string): boolean {
 	for (let e: unknown = error; e instanceof Error; e = e.cause) {
 		const fields = e as { code?: unknown; constraint?: unknown };
 		if (fields.code === "23505" && fields.constraint === constraint) return true;
@@ -68,7 +82,7 @@ function violates(error: unknown, constraint: string): boolean {
 }
 
 /** 持久事件的内容要过 schema，不持久的类型不能落库。 */
-function parsePersistent(body: SessionEventBody): SessionEventBody {
+export function parsePersistent(body: SessionEventBody): SessionEventBody {
 	if (!isPersistedType(body.type)) {
 		throw new Error(`会话事件 ${body.type} 不持久，不能落库（用 publish 推送）`);
 	}
@@ -80,13 +94,13 @@ export const effectiveTurn = (session: Pick<SessionRow, "currentTurn">): number 
 	Math.max(1, session.currentTurn);
 
 /** 提示里引用一句话的原文：太长的截断（按字符，不切开代理对）。 */
-function clip(text: string, max = 40): string {
+export function clip(text: string, max = 40): string {
 	const chars = [...text];
 	return chars.length <= max ? text : `${chars.slice(0, max).join("")}…`;
 }
 
 /** 事务里记一条持久事件的结果：落库（或已有）的事件，以及是不是重复的（这一轮已经有 `turn_end`）。 */
-interface Inserted {
+export interface Inserted {
 	event: PersistedSessionEvent;
 	duplicate: boolean;
 	/** 这条 `turn_end` 把会话从「在做」改回了空闲（这个项目的位置空出来了，排队的可以开始）。 */
@@ -99,7 +113,7 @@ interface Inserted {
 /** 助手服务发来的事件为什么不收：会话不存在、不在做、不是此刻在做的那一轮。 */
 export type DropReason = "unknown_session" | "not_running" | "other_turn";
 
-function dropReason(
+export function dropReason(
 	session: Pick<SessionRow, "status" | "currentTurn">,
 	turn: number,
 ): DropReason | undefined {
@@ -111,7 +125,7 @@ function dropReason(
  * 项目里有没有**别的**会话占着位置：在做的（`running`），或者排队的（`queued`：排队的先来，新来的不能插队）。
  * 事务里查；并发的两个请求可能同时看到没有，那时由唯一约束（`sessions_one_running_per_project`）裁判，输的排队。
  */
-async function occupied(tx: Tx, project: ProjectId, exceptId: string): Promise<boolean> {
+export async function occupied(tx: Tx, project: ProjectId, exceptId: string): Promise<boolean> {
 	const [row] = await tx
 		.select({ id: sessions.id })
 		.from(sessions)
@@ -132,7 +146,7 @@ async function occupied(tx: Tx, project: ProjectId, exceptId: string): Promise<b
  * 加 `FOR KEY SHARE`，一直持有到事务结束；`FOR UPDATE` 和它冲突，`FOR NO KEY UPDATE` 不冲突，同一个会话的事件之间仍然互斥
  * （序号靠它串行）。这一把是每条路径上最后拿的一把数据库锁（docs/ARCHITECTURE.md §6.6「会话令牌」的锁顺序）。
  */
-async function lockSession(tx: Tx, sessionId: string): Promise<SessionRow> {
+export async function lockSession(tx: Tx, sessionId: string): Promise<SessionRow> {
 	const [session] = await tx
 		.select()
 		.from(sessions)
@@ -146,7 +160,7 @@ async function lockSession(tx: Tx, sessionId: string): Promise<SessionRow> {
  * 会话令牌的写（触发、保存、恢复、复制）的事务里，等行锁最多等多久（毫秒）：超时这一次请求以明确的错误结束、事务回滚
  * （{@link isLockTimeout}，HTTP 503），不让任何一种没想到的等待变成永远卡住。正常时这些路径只等别的事务提交，毫秒级。
  */
-const DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS = 5_000;
+export const DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS = 5_000;
 
 /** 这个错误是不是「等锁超时」（PostgreSQL 的 `lock_not_available`，沿着 `cause` 找：drizzle 把数据库错误包了一层）。 */
 export function isLockTimeout(error: unknown): boolean {
@@ -157,7 +171,7 @@ export function isLockTimeout(error: unknown): boolean {
 }
 
 /** 新建会话没接住时，还算「没被碰过」的事件类型（控制面自己写的）：用户的话、一轮的开始和结局。 */
-const CONTROL_PLANE_ONLY_EVENTS: ReadonlySet<string> = new Set([
+export const CONTROL_PLANE_ONLY_EVENTS: ReadonlySet<string> = new Set([
 	"user_message",
 	"turn_started",
 	"turn_end",
@@ -192,7 +206,7 @@ export interface SessionStoreDeps {
 	/** 推送指针闲置多久（毫秒）可以清掉，默认 10 分钟（写事务最长也只等锁等待的上限，远小于它）；测试里调小。 */
 	cursorIdleMs?: number;
 	/**
-	 * 测试用的缝：{@link SessionStore.detail} 读到会话那一行之后、读事件之前调用（并等它），用来在这两步之间让这个会话
+	 * 测试用的缝：{@link SessionQueries.detail} 读到会话那一行之后、读事件之前调用（并等它），用来在这两步之间让这个会话
 	 * 提交别的事件，验证读到的三样东西来自同一个快照。生产里不传。
 	 */
 	afterDetailRow?: (sessionId: string) => Promise<void>;

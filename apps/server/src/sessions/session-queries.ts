@@ -1,5 +1,29 @@
-// 会话库的读查询（#844 从 session-store.ts 拆出）。
+import {
+	type PersistedSessionEvent,
+	SESSION_HISTORY_PAGE,
+	SESSION_LIST_LIMIT,
+	SessionEventBody,
+	type SessionListItem,
+	TurnOutcome,
+	type WaitingFor,
+} from "@sfly/schema";
+import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import type { Db, Tx } from "../db/database.js";
+import { projects, sessionEvents, sessions, users } from "../db/schema.js";
+import type { ProjectId } from "../projects/project-id.js";
+import { isUuid } from "../util/uuid.js";
+import {
+	type AssistantSource,
+	effectiveTurn,
+	type SessionRow,
+	type SessionStoreDeps,
+	toEvent,
+	toListItem,
+} from "./session-rows.js";
+
 export class SessionQueries {
+	constructor(protected readonly deps: SessionStoreDeps) {}
+
 	/** 项目存不存在（路径里的项目标识）。 */
 	async projectExists(project: ProjectId): Promise<boolean> {
 		const [row] = await this.deps.db
@@ -73,7 +97,7 @@ export class SessionQueries {
 	 * 最后收到的那条助手事件的位置（控制面启动时用它带着 `after` 连上助手服务续传，#545）；库里没有助手事件时为 undefined。
 	 * 纪元是随机串、没有先后，按事件产生的时间（助手服务盖的）往回找，同一时刻的取序号大的：助手服务重启之后产生的事件晚于重启之前的。
 	 * 两个容器的时钟偏差接受（`SESSION_EVENT_TYPES` 一节）；找错的后果由 `hello` 兜住：找到的是旧纪元时，助手服务回的 `hello` 里纪元不同，
-	 * 控制面先查库里有没有 `hello` 的这个纪元（{@link SessionStore.lastSeqOfEpoch}），有就是找错了位置，改用库里的位置重连，不当成重启。
+	 * 控制面先查库里有没有 `hello` 的这个纪元（{@link SessionQueries.lastSeqOfEpoch}），有就是找错了位置，改用库里的位置重连，不当成重启。
 	 */
 	async lastAssistantSource(): Promise<AssistantSource | undefined> {
 		const [row] = await this.deps.db

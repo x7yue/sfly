@@ -1,6 +1,11 @@
-// 一个会话的事件怎么按顺序推给订阅者：内存里的推送指针、现场和每个会话一条链（#844 从 session-store.ts 拆出）。
+import type { PersistedSessionEvent, SessionEvent } from "@sfly/schema";
+import { Topics } from "../sse/topics.js";
+import { REPLAY_BATCH } from "./follow.js";
+import { LiveStates } from "./live-state.js";
+import { DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS, type SessionStoreDeps } from "./session-rows.js";
+
 /**
- * 一个会话的推送指针（{@link SessionStore.#cursors}）：`published` 是已经推送到的序号；`registered` 是登记过的最大序号
+ * 一个会话的推送指针（{@link SessionFeed.#cursors}）：`published` 是已经推送到的序号；`registered` 是登记过的最大序号
  * （在事务里分配序号的那一刻登记，比 `published` 大说明有已经分配、还没推出去的事件：包括已提交、`announce` 还没调的，
  * 和正在补推、等读库的——补推只会发生在比 `published + 1` 大的序号上，那个序号一定登记过）。
  */
@@ -10,7 +15,7 @@ interface PushCursor {
 	usedAt: number;
 }
 
-/** 推送指针（{@link SessionStore.#cursors}）多到这个数时，顺手清掉闲置的（{@link SessionStoreDeps.cursorSweepSize}）。 */
+/** 推送指针（{@link SessionFeed.#cursors}）多到这个数时，顺手清掉闲置的（{@link SessionStoreDeps.cursorSweepSize}）。 */
 const CURSOR_SWEEP_SIZE = 1_000;
 /**
  * 有在途推送（登记过的序号还没推完，包括正在补推）的指针不清：清掉的话，之后这个会话再登记时指针从「本次序号减一」算起，
@@ -22,21 +27,39 @@ const CURSOR_PENDING_MS = 60 * 60_000;
 const CURSOR_IDLE_MS = 10 * 60_000;
 
 export class SessionFeed {
-	/** 按会话 ID 发布的事件：持久的已经落库（带 `seq`、`at`），不持久的只在这里。发布只走 {@link SessionStore.#emit}。 */
-	readonly #live = new Topics<SessionEvent>();
+	constructor(
+		private readonly deps: Pick<
+			SessionStoreDeps,
+			"afterCommit" | "onError" | "cursorSweepSize" | "cursorIdleMs"
+		>,
+		/** 补推时读库：`published` 之后已经提交的持久事件（{@link SessionQueries.after}）。 */
+		private readonly after: (
+			sessionId: string,
+			after: number,
+			limit: number,
+		) => Promise<PersistedSessionEvent[]>,
+	) {}
+
+	/** 内存里推送指针的个数（测试验证清理用；多了会顺手清掉闲置的）。 */
+	get cursorCount(): number {
+		return this.#cursors.size;
+	}
+
+	/** 按会话 ID 发布的事件：持久的已经落库（带 `seq`、`at`），不持久的只在这里。发布只走 {@link SessionFeed.emit}。 */
+	readonly live = new Topics<SessionEvent>();
 
 	/**
 	 * 每个会话此刻的现场（快照用，#545）：上一条持久的助手消息之后的增量、正在跑的工具调用和输出的最后一段、最新的插话队列。
-	 * 随 {@link SessionStore.#emit} 更新，所以和订阅者收到的事件是同一个先后。只放内存，一轮结束时清掉。
+	 * 随 {@link SessionFeed.emit} 更新，所以和订阅者收到的事件是同一个先后。只放内存，一轮结束时清掉。
 	 */
-	readonly #liveStates = new LiveStates();
+	readonly liveStates = new LiveStates();
 
 	/** 每个会话一条 Promise 链：这个会话的「落库加发布」和事件流补发的读库依次执行，见 {@link SessionStore.append}。 */
 	readonly #chains = new Map<string, Promise<unknown>>();
 
 	/**
-	 * 每个会话「已经推送到的持久事件序号」，见 {@link SessionStore.#publishInOrder}。只在这个会话有写在途时才有意义：
-	 * 在事务里拿到会话那一行的锁、分配序号的那一刻登记（{@link SessionStore.#begin}），闲置很久的由 `#begin` 顺手清掉。
+	 * 每个会话「已经推送到的持久事件序号」，见 {@link SessionFeed.#publishInOrder}。只在这个会话有写在途时才有意义：
+	 * 在事务里拿到会话那一行的锁、分配序号的那一刻登记（{@link SessionFeed.begin}），闲置很久的由 `begin` 顺手清掉。
 	 */
 	readonly #cursors = new Map<string, PushCursor>();
 
@@ -48,9 +71,9 @@ export class SessionFeed {
 	 * 不持久事件的发布、补发读库……）在上面依次执行：一件的「落库加发布」做完，下一件才开始，不持久的增量和持久的事件在事件流里的先后
 	 * 就是它们到的先后。**不要在拿着数据库连接或开着事务的时候等这条链**（docs/ARCHITECTURE.md §6.6「会话令牌」）：链上的任务要
 	 * 自己去拿连接、拿行锁，等链的一方又占着连接或行锁，就是数据库看不见的死锁。持久事件**推送的顺序**不靠这条链保证，靠
-	 * {@link SessionStore.#publishInOrder}（见那里）。控制面只有一个进程（不是多副本）时成立；多副本要换成数据库的通知（那时再说）。
+	 * {@link SessionFeed.#publishInOrder}（见那里）。控制面只有一个进程（不是多副本）时成立；多副本要换成数据库的通知（那时再说）。
 	 */
-	#serial<T>(sessionId: string, run: () => Promise<T>): Promise<T> {
+	serial<T>(sessionId: string, run: () => Promise<T>): Promise<T> {
 		const previous = this.#chains.get(sessionId) ?? Promise.resolve();
 		const result = previous.then(run, run);
 		const tail = result.catch(() => undefined);
@@ -63,7 +86,7 @@ export class SessionFeed {
 	}
 
 	/** 登记：这个会话有一条序号为 `seq` 的持久事件在事务里（会话那一行已经锁住）。 */
-	#begin(sessionId: string, seq: number): void {
+	begin(sessionId: string, seq: number): void {
 		const now = Date.now();
 		const cursor = this.#cursors.get(sessionId);
 		// 第一次登记：比它小的事件要么已经推送过，要么就是这一条之前的写（它们登记过，指针已经在）。
@@ -100,7 +123,7 @@ export class SessionFeed {
 	 * `beginTurn`、`createWithTurn`）把已经提交的写报成失败——发话返回 500、会话却已经是「在做」、助手没收到这一轮，
 	 * 项目要等人停止或者兜底才空出来。指针不前进，没推出去的这一条和后面的，下一条事件推送的时候从库里补上，订阅的一方重连读库补发。
 	 */
-	async #publishCommitted(sessionId: string, events: PersistedSessionEvent[]): Promise<void> {
+	async publishCommitted(sessionId: string, events: PersistedSessionEvent[]): Promise<void> {
 		for (const event of events) {
 			try {
 				await this.deps.afterCommit?.(sessionId, event);
@@ -131,7 +154,7 @@ export class SessionFeed {
 		this.#cursors.set(sessionId, cursor);
 		cursor.usedAt = Date.now();
 		if (event.seq === cursor.published + 1) {
-			this.#emit(sessionId, event);
+			this.emit(sessionId, event);
 			cursor.published = event.seq;
 			return;
 		}
@@ -140,24 +163,24 @@ export class SessionFeed {
 			const batch = await this.after(sessionId, cursor.published, REPLAY_BATCH);
 			if (batch.length === 0) {
 				// 已经提交的事件读不到：不该发生。不空转，把这一条推出去（序号有跳跃，客户端按 seq 去重不受影响）。
-				this.#emit(sessionId, event);
+				this.emit(sessionId, event);
 				cursor.published = event.seq;
 				return;
 			}
 			for (const found of batch) {
 				if (found.seq > event.seq) return;
-				this.#emit(sessionId, found);
+				this.emit(sessionId, found);
 				cursor.published = found.seq;
 			}
 		}
 	}
 
 	/**
-	 * 发布一条事件的**唯一出口**：先更新这个会话的现场（快照用，{@link SessionStore.#liveStates}），再推给订阅者；两步之间没有别的事，
+	 * 发布一条事件的**唯一出口**：先更新这个会话的现场（快照用，{@link SessionFeed.liveStates}），再推给订阅者；两步之间没有别的事，
 	 * 所以补发读完切到实时的那一刻读到的现场，等于订阅者到那一刻为止收到的全部。同步，不能加 `await`。
 	 */
-	#emit(sessionId: string, event: SessionEvent, rawText?: string): void {
-		this.#liveStates.apply(sessionId, event, rawText);
-		this.#live.publish(sessionId, event);
+	emit(sessionId: string, event: SessionEvent, rawText?: string): void {
+		this.liveStates.apply(sessionId, event, rawText);
+		this.live.publish(sessionId, event);
 	}
 }
