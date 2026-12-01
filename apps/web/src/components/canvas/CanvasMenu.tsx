@@ -38,3 +38,9 @@ export function FitViewMenuItem() {
 	const { fit } = useFlowCanvas();
 	return <ContextMenuItem shortcut="canvas-fit" onClick={fit} />;
 }
+
+const MENU_LABEL: Record<CanvasMenuTarget["kind"], string> = {
+	pane: "画布菜单",
+	node: "节点菜单",
+	edge: "连线菜单",
+};

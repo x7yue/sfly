@@ -75,3 +75,15 @@ export interface CanvasInsets {
 	bottom: number;
 	left: number;
 }
+
+/** 一组矩形的外接矩形。 */
+function unionOf(rects: readonly Rect[]): Rect {
+	const x = Math.min(...rects.map((r) => r.x));
+	const y = Math.min(...rects.map((r) => r.y));
+	return {
+		x,
+		y,
+		width: Math.max(...rects.map((r) => r.x + r.width)) - x,
+		height: Math.max(...rects.map((r) => r.y + r.height)) - y,
+	};
+}
