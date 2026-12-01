@@ -1,0 +1,188 @@
+/** 一轮开始前整理工作区、一轮结束时提交工作区（#546，会话管理 sessions.ts 用）。 */
+
+	/** 平台在每个工作区上次记下的提交号（助手服务自己的数据目录里）：一轮改了什么按它算。 */
+	readonly #recorded: RecordedCommits;
+	/**
+	 * 工作区里没有没提交的改动：这个工作区最近一次的提交做成了（或者没有改动），或者刚初始化。**按工作区记**（工作台地址加路径，和
+	 * {@link RecordedCommits} 的键一样），不按会话：同一个工作区上别的会话被打断、提交没做成留下的改动，这个会话下一轮开始前也要先单独提交，
+	 * 不能记进它自己的那一轮。助手服务刚启动时没有记录、一轮开始时记成 false：下一轮开始前不是 true 就查一遍有没有留下的改动。
+	 */
+	readonly #clean = new Map<string, boolean>();
+
+	/** 提交说明开头的那一段：「<会话标题>（会话 <ID 前 8 位>）」。 */
+	#label(session: Session, turn: Turn): string {
+		const title = turn.body.session.title.replace(/[\r\n\0]+/g, " ").trim();
+		return `${title}（会话 ${session.id.slice(0, 8)}）`;
+	}
+
+	/** 提交的作者：这个会话的发起人（昵称）。 */
+	#author(turn: Turn): { name: string; email: string } {
+		return { name: turn.body.session.created_by, email: PLATFORM_IDENTITY.email };
+	}
+
+	/**
+	 * 一轮开始、交给 pi 之前整理工作区：不是 git 仓库就初始化（初次提交，不发事件）；是仓库、而且这个工作区不是干净的（{@link SessionManager.#clean}
+	 * 不是 true：刚开始、被打断、助手服务重启过、提交出了错，包括同一个工作区上别的会话留下的）就先把留下的改动单独提交，发 `platform` 事件：
+	 * 第 1 轮是「会话开始之前工作区里留下的改动」（`turn` 是 1），之后是「第 N-1 轮被打断时留下的改动」（`turn` 是被打断的那一轮，
+	 * 事件在这一轮的事件流里发出）。这些改动按平台上次记下的提交算，没记过的退回和 `HEAD` 比（差异开头有说明）。
+	 * 出了错只记日志，这一轮照常开始。这一轮被停止、结束时放弃。
+	 */
+	async #prepareWorkspace(session: Session, turn: Turn): Promise<void> {
+		const { name, address, workdir, ticket } = turn.body.workbench;
+		const controller = new AbortController();
+		turn.prepare = controller;
+		const timer = this.#clock.setTimeout(() => controller.abort(), this.#prepareBudgetMs);
+		const agent = this.options.connect(address, ticket, (line) =>
+			this.options.log(`会话 ${session.id} 第 ${turn.number} 轮：${this.#forLog(session, line)}`),
+		);
+		try {
+			if (!(await agent.reachable(controller.signal))) {
+				throw new WorkbenchError(`${WORKBENCH_UNREACHABLE}：${name}`);
+			}
+			const created = await ensureRepository(agent, workdir, { signal: controller.signal });
+			if (created.created) {
+				this.#remember(session, address, workdir, created.recorded);
+				this.#setClean(turn, true);
+				return;
+			}
+			if (this.#isClean(turn)) return;
+			const first = turn.number === 1;
+			const outcome = await commitChanges(agent, workdir, {
+				message: `${this.#label(session, turn)}${first ? "会话开始之前工作区里留下的改动" : `第 ${turn.number - 1} 轮被打断时留下的改动`}`,
+				author: this.#author(turn),
+				signal: controller.signal,
+				diffExtraBytes: session.redactor.longestBytes,
+				recorded: this.#recorded.get(address, workdir),
+			});
+			this.#remember(session, address, workdir, outcome.recorded);
+			this.#logIndex(session, turn, outcome.indexError);
+			this.#setClean(turn, true);
+			if (outcome.result && !turn.ended) {
+				this.#emit(
+					session,
+					turn,
+					commitEventBody(first ? 1 : turn.number - 1, outcome.result, session.redactor),
+				);
+			}
+		} catch (error) {
+			this.options.log(
+				`会话 ${session.id} 第 ${turn.number} 轮：开始前整理工作区（工作台 ${name}）${controller.signal.aborted ? "被放弃了" : "失败"}：${this.#forLog(session, error instanceof Error ? error.message : String(error))}`,
+			);
+		} finally {
+			this.#clock.clearTimeout(timer);
+			agent.close();
+			turn.prepare = undefined;
+		}
+	}
+
+	#workspaceKey(turn: Turn): string {
+		const { address, workdir } = turn.body.workbench;
+		return `${address}\0${workdir}`;
+	}
+
+	#isClean(turn: Turn): boolean {
+		return this.#clean.get(this.#workspaceKey(turn)) === true;
+	}
+
+	#setClean(turn: Turn, clean: boolean): void {
+		this.#clean.set(this.#workspaceKey(turn), clean);
+	}
+
+	/** 提交成功之后把临时索引换到真的索引的位置没做成：提交已经做成了，只记日志（模型那边的索引是旧的）。 */
+	#logIndex(session: Session, turn: Turn, error: string | undefined): void {
+		if (error === undefined) return;
+		this.options.log(
+			`会话 ${session.id} 第 ${turn.number} 轮：提交已经做成，但把索引换到真的位置没做成（工作台上的 git status 会是旧的）：${this.#forLog(session, error)}`,
+		);
+	}
+
+	/** 记下平台这一刻在这个工作区的提交（下一轮的基准）。写不了（数据目录满了）只记日志：下一轮退回和 `HEAD` 比。 */
+	#remember(session: Session, address: string, workdir: string, commit: string | undefined): void {
+		if (!commit) return;
+		try {
+			this.#recorded.set(address, workdir, commit);
+		} catch (error) {
+			this.options.log(
+				`会话 ${session.id}：记不下工作区上次提交的提交号：${this.#forLog(session, error instanceof Error ? error.message : String(error))}`,
+			);
+		}
+	}
+
+	/** 这一轮的提交最多还能用多久（毫秒）：停止一轮时不能超过停止的期限。 */
+	#commitBudget(turn: Turn): number {
+		if (!turn.stop) return this.#commitBudgetMs;
+		const left = turn.stop.t0 + this.#stopWaitMs - this.#clock.now() - COMMIT_STOP_MARGIN_MS;
+		return Math.min(this.#commitBudgetMs, left);
+	}
+
+	/**
+	 * 这一轮已经结束、提交还在进行时收到停止（用户停止、结束会话）：停止的期限（协议「停止一轮」，从现在起算）之后控制面自己补结局、
+	 * 丢掉晚到的事件，所以提交的期限缩到「现在加 {@link ASSISTANT_STOP_WAIT_MS} 减余量」（已经更早就不动）；
+	 * 剩下的时间不够（不到 {@link MIN_COMMIT_BUDGET_MS}）就放弃，留给下一轮开始之前。
+	 */
+	#shortenCommit(turn: Turn): void {
+		const commit = turn.commit;
+		// 在停止的一轮提交的期限本来就是从停止的那一刻算的（#commitBudget）。
+		if (!commit || turn.stop) return;
+		const now = this.#clock.now();
+		const deadline = now + this.#stopWaitMs - COMMIT_STOP_MARGIN_MS;
+		if (deadline >= commit.deadline) return;
+		this.#clock.clearTimeout(commit.timer);
+		commit.deadline = deadline;
+		if (deadline - now < MIN_COMMIT_BUDGET_MS) {
+			commit.timer = undefined;
+			commit.controller.abort();
+			return;
+		}
+		commit.timer = this.#clock.setTimeout(() => commit.controller.abort(), deadline - now);
+	}
+
+	/**
+	 * 一轮结束时提交工作区，返回要发的 `platform`（`commit`）事件（没有改动、提交不成时没有），和没有改动时工作区里的嵌套仓库（#786）。
+	 * **不抛错**：连不上工作台、git 出错、到了期限都只记日志，这一轮照常结束，改动留给下一轮开始前提交。
+	 */
+	async #commitTurn(session: Session, turn: Turn, budget: number): Promise<TurnCommit | undefined> {
+		const { name, address, workdir, ticket } = turn.body.workbench;
+		const controller = new AbortController();
+		const run: CommitRun = {
+			controller,
+			deadline: this.#clock.now() + budget,
+			timer: this.#clock.setTimeout(() => controller.abort(), budget),
+		};
+		turn.commit = run;
+		const agent = this.options.connect(address, ticket, (line) =>
+			this.options.log(`会话 ${session.id} 第 ${turn.number} 轮：${this.#forLog(session, line)}`),
+		);
+		try {
+			// 工作台不回话时不等整个期限：先问一声（几秒内没有回应就放弃）。问也在期限里：期限先到就不再等。
+			if (!(await agent.reachable(controller.signal))) {
+				throw new WorkbenchError(`${WORKBENCH_UNREACHABLE}：${name}`);
+			}
+			const outcome = await commitChanges(agent, workdir, {
+				message: `${this.#label(session, turn)}第 ${turn.number} 轮`,
+				author: this.#author(turn),
+				signal: controller.signal,
+				diffExtraBytes: session.redactor.longestBytes,
+				recorded: this.#recorded.get(address, workdir),
+			});
+			this.#remember(session, address, workdir, outcome.recorded);
+			this.#logIndex(session, turn, outcome.indexError);
+			this.#setClean(turn, true);
+			return {
+				...(outcome.result && {
+					event: commitEventBody(turn.number, outcome.result, session.redactor),
+				}),
+				...(outcome.nested && { nested: outcome.nested }),
+			};
+		} catch (error) {
+			this.#setClean(turn, false);
+			this.options.log(
+				`会话 ${session.id} 第 ${turn.number} 轮：提交工作区（工作台 ${name}）${controller.signal.aborted ? "被放弃了" : "失败"}：${this.#forLog(session, error instanceof Error ? error.message : String(error))}`,
+			);
+			return undefined;
+		} finally {
+			this.#clock.clearTimeout(run.timer);
+			agent.close();
+			turn.commit = undefined;
+		}
+	}

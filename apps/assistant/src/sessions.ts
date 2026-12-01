@@ -114,27 +114,11 @@ export class SessionManager {
 	readonly #stopWaitMs: number;
 	readonly #commitBudgetMs: number;
 	readonly #prepareBudgetMs: number;
-	/** 平台在每个工作区上次记下的提交号（助手服务自己的数据目录里）：一轮改了什么按它算。 */
-	readonly #recorded: RecordedCommits;
-	/**
-	 * 工作区里没有没提交的改动：这个工作区最近一次的提交做成了（或者没有改动），或者刚初始化。**按工作区记**（工作台地址加路径，和
-	 * {@link RecordedCommits} 的键一样），不按会话：同一个工作区上别的会话被打断、提交没做成留下的改动，这个会话下一轮开始前也要先单独提交，
-	 * 不能记进它自己的那一轮。助手服务刚启动时没有记录、一轮开始时记成 false：下一轮开始前不是 true 就查一遍有没有留下的改动。
-	 */
-	readonly #clean = new Map<string, boolean>();
 	/** 正在关的 pi 进程（关 stdin 之后、退出之前）。 */
 	readonly #closing = new Set<PiProcess>();
-	/** 中止记号：会话 ID → 中止到第几轮（见 {@link abort}）。按最近一次提高的先后排，满了丢最早的。 */
-	readonly #abortMarks = new Map<string, { turn: number; at: number }>();
 
 	/** 助手服务在退出：结束的一轮不再提交。 */
 	#shuttingDown = false;
-
-	/**
-	 * 模型文件引用的环境变量的值（模型的密钥）：写日志时也打码。第一次用到时准备（{@link #modelSecretsRedactor}）；
-	 * `null`：准备的时候出错了，之后日志里不写原文。
-	 */
-	#modelSecrets: Redactor | null | undefined;
 
 	constructor(private readonly options: SessionManagerOptions) {
 		this.#limits = options.limits ?? TURN_LIMITS;
@@ -160,54 +144,6 @@ export class SessionManager {
 		for (const id of readdirSync(join(dataDir, "sessions"))) {
 			rmSync(join(dataDir, "sessions", id, "turn.json"), { force: true });
 		}
-	}
-
-	/**
-	 * 一段原文（上游的错误、工作台连接上的报错）写进日志之前：按这个会话的 secret 环境变量的值和模型文件引用的环境变量的值打码，
-	 * 再按形状打码（`Authorization`、`Bearer`、地址里的用户名密码），截到上限（redact.ts 的 `forLog`）。
-	 * 按模型密钥的值打码没准备好时（{@link #modelSecretsRedactor} 出错）不写原文，只写一句说明。
-	 */
-	#forLog(session: Session, text: string): string {
-		const modelSecrets = this.#modelSecretsRedactor();
-		if (modelSecrets === null)
-			return "（原文没有写进日志：按模型密钥的值打码没有准备好，见前面的记录）";
-		return forLog(text, [session.redactor, modelSecrets]);
-	}
-
-	/**
-	 * 按模型文件引用的环境变量的值打码的 Redactor，第一次用到时准备（#917 复审）：
-	 * - 读不了模型文件是预料之中的（模型没有配置时助手服务也照常启动，#548）：没有密钥可以按值打码，只按形状打码。
-	 * - 准备打码器本身出错（找引用的变量、取值、`Redactor.add`）不吞：记一行（只写错误的类型：说明里可能带着值），返回 `null`，
-	 *   之后写进日志的原文一律换成一句说明（{@link #forLog}）。不往上抛：调用方都在写日志（连接的日志回调、一轮开始失败的 catch），
-	 *   抛出去会打断这一轮的收尾；也不在按值打码失效的状态下照常写原文。
-	 */
-	#modelSecretsRedactor(): Redactor | null {
-		if (this.#modelSecrets !== undefined) return this.#modelSecrets;
-		let models: string | undefined;
-		try {
-			models = readFileSync(this.options.modelsFile, "utf8");
-		} catch {
-			// 读不了模型文件：见上。
-		}
-		try {
-			const redactor = new Redactor();
-			if (models !== undefined) {
-				const { names } = modelEnvRefs(models);
-				// 只取自有的键（#917）：没设的 `toString` 这类名字读到的是原型上的函数。
-				const { hostEnv } = this.options;
-				redactor.add(
-					names.map((name) => (Object.hasOwn(hostEnv, name) ? (hostEnv[name] ?? "") : "")),
-				);
-			}
-			this.#modelSecrets = redactor;
-		} catch (error) {
-			this.#modelSecrets = null;
-			const kind = error instanceof Error ? error.name : typeof error;
-			this.options.log(
-				`按模型密钥的值打码准备失败（${kind}）：之后日志里上游的错误、工作台连接上的报错都不写原文。这是助手服务的缺陷，请报告`,
-			);
-		}
-		return this.#modelSecrets;
 	}
 
 	/** pi 进程的临时目录都在这下面（每个进程一个，`TMPDIR`）；见 {@link SessionManagerOptions.tmpRoot}。 */
@@ -384,28 +320,6 @@ export class SessionManager {
 			}
 		}
 		this.#close(session);
-	}
-
-	/** 中止记号：中止到第几轮（没有、过期了是 0）。 */
-	#mark(sessionId: string): number {
-		const mark = this.#abortMarks.get(sessionId);
-		if (!mark) return 0;
-		if (this.#clock.now() - mark.at > ABORT_MARK_TTL_MS) {
-			this.#abortMarks.delete(sessionId);
-			return 0;
-		}
-		return mark.turn;
-	}
-
-	/** 把记号提到 `turn`：只增不减（已经不小于它时不变，也不刷新过期）；总数有上限（满了丢最早的）。 */
-	#raiseMark(sessionId: string, turn: number): void {
-		if (this.#mark(sessionId) >= turn) return;
-		this.#abortMarks.delete(sessionId);
-		this.#abortMarks.set(sessionId, { turn, at: this.#clock.now() });
-		while (this.#abortMarks.size > ABORT_MARK_LIMIT) {
-			const oldest = this.#abortMarks.keys().next().value as string;
-			this.#abortMarks.delete(oldest);
-		}
 	}
 
 	/** 现在留着的记号数（测试用）。 */
@@ -775,33 +689,6 @@ export class SessionManager {
 			if (owed.text === undefined) session.owed = undefined;
 		}
 		return true;
-	}
-
-	/** `pi-session/` 里有没有东西（这个会话以前存过会话文件）。目录不存在是没有；读不了、不是目录都算有。 */
-	#hasPiSessionFiles(session: Session): boolean {
-		try {
-			return readdirSync(join(session.dir, "pi-session")).length > 0;
-		} catch (error) {
-			return (error as NodeJS.ErrnoException).code !== "ENOENT";
-		}
-	}
-
-	/**
-	 * 把 pi 的会话目录挪到 `pi-session.broken/`（排查用，只留最近一份，挪的时候上一份删掉）：pi 起来时在里面找不到这个会话
-	 * （读不了、坏了、工作目录对不上），之后它再起也是新的；挪开之后新的会话文件在干净的目录里。目录本来就不在：什么也不做。
-	 */
-	#quarantine(session: Session): void {
-		const dir = join(session.dir, "pi-session");
-		const aside = join(session.dir, "pi-session.broken");
-		// 没有东西可挪（目录不在）时不动上一份：上一份是排查用的，不能被一次什么也没挪的「换会话」删掉。
-		try {
-			lstatSync(dir);
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-			throw error;
-		}
-		rmSync(aside, { recursive: true, force: true });
-		renameSync(dir, aside);
 	}
 
 	/** 记一条模型见过的话（恢复不了时的摘要用）。写不了（磁盘满）只记日志（只有错误，没有话），不影响这一轮。 */
@@ -1290,184 +1177,6 @@ export class SessionManager {
 		this.#touch(session);
 		this.#armIdle(session);
 		after?.();
-	}
-
-	/** 提交说明开头的那一段：「<会话标题>（会话 <ID 前 8 位>）」。 */
-	#label(session: Session, turn: Turn): string {
-		const title = turn.body.session.title.replace(/[\r\n\0]+/g, " ").trim();
-		return `${title}（会话 ${session.id.slice(0, 8)}）`;
-	}
-
-	/** 提交的作者：这个会话的发起人（昵称）。 */
-	#author(turn: Turn): { name: string; email: string } {
-		return { name: turn.body.session.created_by, email: PLATFORM_IDENTITY.email };
-	}
-
-	/**
-	 * 一轮开始、交给 pi 之前整理工作区：不是 git 仓库就初始化（初次提交，不发事件）；是仓库、而且这个工作区不是干净的（{@link SessionManager.#clean}
-	 * 不是 true：刚开始、被打断、助手服务重启过、提交出了错，包括同一个工作区上别的会话留下的）就先把留下的改动单独提交，发 `platform` 事件：
-	 * 第 1 轮是「会话开始之前工作区里留下的改动」（`turn` 是 1），之后是「第 N-1 轮被打断时留下的改动」（`turn` 是被打断的那一轮，
-	 * 事件在这一轮的事件流里发出）。这些改动按平台上次记下的提交算，没记过的退回和 `HEAD` 比（差异开头有说明）。
-	 * 出了错只记日志，这一轮照常开始。这一轮被停止、结束时放弃。
-	 */
-	async #prepareWorkspace(session: Session, turn: Turn): Promise<void> {
-		const { name, address, workdir, ticket } = turn.body.workbench;
-		const controller = new AbortController();
-		turn.prepare = controller;
-		const timer = this.#clock.setTimeout(() => controller.abort(), this.#prepareBudgetMs);
-		const agent = this.options.connect(address, ticket, (line) =>
-			this.options.log(`会话 ${session.id} 第 ${turn.number} 轮：${this.#forLog(session, line)}`),
-		);
-		try {
-			if (!(await agent.reachable(controller.signal))) {
-				throw new WorkbenchError(`${WORKBENCH_UNREACHABLE}：${name}`);
-			}
-			const created = await ensureRepository(agent, workdir, { signal: controller.signal });
-			if (created.created) {
-				this.#remember(session, address, workdir, created.recorded);
-				this.#setClean(turn, true);
-				return;
-			}
-			if (this.#isClean(turn)) return;
-			const first = turn.number === 1;
-			const outcome = await commitChanges(agent, workdir, {
-				message: `${this.#label(session, turn)}${first ? "会话开始之前工作区里留下的改动" : `第 ${turn.number - 1} 轮被打断时留下的改动`}`,
-				author: this.#author(turn),
-				signal: controller.signal,
-				diffExtraBytes: session.redactor.longestBytes,
-				recorded: this.#recorded.get(address, workdir),
-			});
-			this.#remember(session, address, workdir, outcome.recorded);
-			this.#logIndex(session, turn, outcome.indexError);
-			this.#setClean(turn, true);
-			if (outcome.result && !turn.ended) {
-				this.#emit(
-					session,
-					turn,
-					commitEventBody(first ? 1 : turn.number - 1, outcome.result, session.redactor),
-				);
-			}
-		} catch (error) {
-			this.options.log(
-				`会话 ${session.id} 第 ${turn.number} 轮：开始前整理工作区（工作台 ${name}）${controller.signal.aborted ? "被放弃了" : "失败"}：${this.#forLog(session, error instanceof Error ? error.message : String(error))}`,
-			);
-		} finally {
-			this.#clock.clearTimeout(timer);
-			agent.close();
-			turn.prepare = undefined;
-		}
-	}
-
-	#workspaceKey(turn: Turn): string {
-		const { address, workdir } = turn.body.workbench;
-		return `${address}\0${workdir}`;
-	}
-
-	#isClean(turn: Turn): boolean {
-		return this.#clean.get(this.#workspaceKey(turn)) === true;
-	}
-
-	#setClean(turn: Turn, clean: boolean): void {
-		this.#clean.set(this.#workspaceKey(turn), clean);
-	}
-
-	/** 提交成功之后把临时索引换到真的索引的位置没做成：提交已经做成了，只记日志（模型那边的索引是旧的）。 */
-	#logIndex(session: Session, turn: Turn, error: string | undefined): void {
-		if (error === undefined) return;
-		this.options.log(
-			`会话 ${session.id} 第 ${turn.number} 轮：提交已经做成，但把索引换到真的位置没做成（工作台上的 git status 会是旧的）：${this.#forLog(session, error)}`,
-		);
-	}
-
-	/** 记下平台这一刻在这个工作区的提交（下一轮的基准）。写不了（数据目录满了）只记日志：下一轮退回和 `HEAD` 比。 */
-	#remember(session: Session, address: string, workdir: string, commit: string | undefined): void {
-		if (!commit) return;
-		try {
-			this.#recorded.set(address, workdir, commit);
-		} catch (error) {
-			this.options.log(
-				`会话 ${session.id}：记不下工作区上次提交的提交号：${this.#forLog(session, error instanceof Error ? error.message : String(error))}`,
-			);
-		}
-	}
-
-	/** 这一轮的提交最多还能用多久（毫秒）：停止一轮时不能超过停止的期限。 */
-	#commitBudget(turn: Turn): number {
-		if (!turn.stop) return this.#commitBudgetMs;
-		const left = turn.stop.t0 + this.#stopWaitMs - this.#clock.now() - COMMIT_STOP_MARGIN_MS;
-		return Math.min(this.#commitBudgetMs, left);
-	}
-
-	/**
-	 * 这一轮已经结束、提交还在进行时收到停止（用户停止、结束会话）：停止的期限（协议「停止一轮」，从现在起算）之后控制面自己补结局、
-	 * 丢掉晚到的事件，所以提交的期限缩到「现在加 {@link ASSISTANT_STOP_WAIT_MS} 减余量」（已经更早就不动）；
-	 * 剩下的时间不够（不到 {@link MIN_COMMIT_BUDGET_MS}）就放弃，留给下一轮开始之前。
-	 */
-	#shortenCommit(turn: Turn): void {
-		const commit = turn.commit;
-		// 在停止的一轮提交的期限本来就是从停止的那一刻算的（#commitBudget）。
-		if (!commit || turn.stop) return;
-		const now = this.#clock.now();
-		const deadline = now + this.#stopWaitMs - COMMIT_STOP_MARGIN_MS;
-		if (deadline >= commit.deadline) return;
-		this.#clock.clearTimeout(commit.timer);
-		commit.deadline = deadline;
-		if (deadline - now < MIN_COMMIT_BUDGET_MS) {
-			commit.timer = undefined;
-			commit.controller.abort();
-			return;
-		}
-		commit.timer = this.#clock.setTimeout(() => commit.controller.abort(), deadline - now);
-	}
-
-	/**
-	 * 一轮结束时提交工作区，返回要发的 `platform`（`commit`）事件（没有改动、提交不成时没有），和没有改动时工作区里的嵌套仓库（#786）。
-	 * **不抛错**：连不上工作台、git 出错、到了期限都只记日志，这一轮照常结束，改动留给下一轮开始前提交。
-	 */
-	async #commitTurn(session: Session, turn: Turn, budget: number): Promise<TurnCommit | undefined> {
-		const { name, address, workdir, ticket } = turn.body.workbench;
-		const controller = new AbortController();
-		const run: CommitRun = {
-			controller,
-			deadline: this.#clock.now() + budget,
-			timer: this.#clock.setTimeout(() => controller.abort(), budget),
-		};
-		turn.commit = run;
-		const agent = this.options.connect(address, ticket, (line) =>
-			this.options.log(`会话 ${session.id} 第 ${turn.number} 轮：${this.#forLog(session, line)}`),
-		);
-		try {
-			// 工作台不回话时不等整个期限：先问一声（几秒内没有回应就放弃）。问也在期限里：期限先到就不再等。
-			if (!(await agent.reachable(controller.signal))) {
-				throw new WorkbenchError(`${WORKBENCH_UNREACHABLE}：${name}`);
-			}
-			const outcome = await commitChanges(agent, workdir, {
-				message: `${this.#label(session, turn)}第 ${turn.number} 轮`,
-				author: this.#author(turn),
-				signal: controller.signal,
-				diffExtraBytes: session.redactor.longestBytes,
-				recorded: this.#recorded.get(address, workdir),
-			});
-			this.#remember(session, address, workdir, outcome.recorded);
-			this.#logIndex(session, turn, outcome.indexError);
-			this.#setClean(turn, true);
-			return {
-				...(outcome.result && {
-					event: commitEventBody(turn.number, outcome.result, session.redactor),
-				}),
-				...(outcome.nested && { nested: outcome.nested }),
-			};
-		} catch (error) {
-			this.#setClean(turn, false);
-			this.options.log(
-				`会话 ${session.id} 第 ${turn.number} 轮：提交工作区（工作台 ${name}）${controller.signal.aborted ? "被放弃了" : "失败"}：${this.#forLog(session, error instanceof Error ? error.message : String(error))}`,
-			);
-			return undefined;
-		} finally {
-			this.#clock.clearTimeout(run.timer);
-			agent.close();
-			turn.commit = undefined;
-		}
 	}
 
 	#emit(session: Session, turn: Turn, event: AssistantEvent): void {
