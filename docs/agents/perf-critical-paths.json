@@ -23,13 +23,13 @@
 		},
 		{
 			"name": "控制面指标写入与查询（ADR 0009）",
-			"detail": "分段写入、摘要、降采样查询、保留期，及其表结构",
-			"paths": ["apps/server/src/metrics/"]
+			"detail": "上报的准入、分段写入、摘要、降采样查询、保留期，及其表结构",
+			"paths": ["apps/server/src/metrics/", "apps/server/src/reports/report-admission.ts"]
 		},
 		{
 			"name": "控制面动作明细写入",
-			"detail": "明细按批写入、兜底上限、分页与实时推送，及其表结构",
-			"paths": ["apps/server/src/actions/"]
+			"detail": "上报的准入、明细按批写入、兜底上限、分页与实时推送，及其表结构",
+			"paths": ["apps/server/src/actions/", "apps/server/src/reports/report-admission.ts"]
 		}
 	]
 }
