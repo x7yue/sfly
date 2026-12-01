@@ -26,7 +26,7 @@ export const POOL_IN_TRANSACTION_ENV = "SFLY_POOL_IN_TRANSACTION";
 /** 设了这个文件路径时，每报出一处就往里追加一行 JSON（调用位置和调用栈）：跑全量测试出清单用。 */
 export const POOL_IN_TRANSACTION_LOG_ENV = "SFLY_POOL_IN_TRANSACTION_LOG";
 /**
- * 测试里已知、待 #455 第 2 步决定的位置：JSON 数组，每项 `{ site, transaction }`，按 {@link PoolInTransaction.site} 和
+ * 测试里已知、待逐处决定的位置（#455 第 2 步之后是空的）：JSON 数组，每项 `{ site, transaction }`，按 {@link PoolInTransaction.site} 和
  * {@link PoolInTransaction.transaction} 原样比较（含行号、列号），两样都相等才算。只在抛错的运行方式下看。
  */
 export const POOL_IN_TRANSACTION_KNOWN_ENV = "SFLY_POOL_IN_TRANSACTION_KNOWN";
@@ -153,7 +153,7 @@ function detected(kind: PoolInTransaction["kind"]): void {
 	if (throwing() && !known) throw new PoolInTransactionError(event);
 	if (known) {
 		writeStderrLine(
-			`事务进行中向连接池要连接（已知清单里的，待 #455 第 2 步决定）：${kind}，${site}，事务开在 ${transaction}`,
+			`事务进行中向连接池要连接（已知清单里的，待逐处决定）：${kind}，${site}，事务开在 ${transaction}`,
 		);
 	}
 	for (const handler of handlers) handler(event);

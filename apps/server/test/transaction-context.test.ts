@@ -190,7 +190,7 @@ describe("事务进行中向连接池要连接：测试里抛错", () => {
 	});
 });
 
-describe("已知清单（待 #455 第 2 步决定）：调用位置和事务开在哪两样都对上才不抛，照样报出来", () => {
+describe("已知清单（待逐处决定的位置）：调用位置和事务开在哪两样都对上才不抛，照样报出来", () => {
 	let testDb: TestDatabase;
 	let database: Database;
 	let known: string | undefined;
