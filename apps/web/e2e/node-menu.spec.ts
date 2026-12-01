@@ -35,7 +35,7 @@ test.beforeEach(async ({ context }) => {
 	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 });
 
-test("节点右键和 Shift+F10 打开同一个菜单，关闭后焦点回到节点；入口节点没有「创建副本」「复制」「删除」，没有连线的方向禁用并说明原因", async ({
+test("节点右键和 Shift+F10 打开同一个菜单，关闭后焦点回到节点；菜单里没有「创建副本」「复制」「重命名」（#817）、「添加注释框」（#818）；入口节点没有「删除」，没有连线的方向禁用并说明原因", async ({
 	page,
 	controlPlane,
 }) => {
@@ -43,12 +43,8 @@ test("节点右键和 Shift+F10 打开同一个菜单，关闭后焦点回到节
 	await openEditor(page, id);
 
 	const items = [
-		"创建副本CtrlD",
-		"复制CtrlC",
-		"重命名F2",
 		"复制节点 ID",
 		"复制输出引用",
-		"添加注释框CtrlG",
 		"加入注释框没有可以加入的注释框",
 		"移出注释框这个节点不在注释框里",
 		"断开入线",
@@ -73,7 +69,7 @@ test("节点右键和 Shift+F10 打开同一个菜单，关闭后焦点回到节
 	// 菜单出现后 Base UI 才把焦点移进菜单：等焦点到位再按键，否则按键会落在节点上。
 	await expect(menu).toBeFocused();
 	await page.keyboard.press("ArrowDown");
-	await expect(menu.locator('[role="menuitem"][data-highlighted]')).toContainText("创建副本");
+	await expect(menu.locator('[role="menuitem"][data-highlighted]')).toContainText("复制节点 ID");
 	await page.keyboard.press("Escape");
 	await expect(menu).toHaveCount(0);
 	await expect(nodeCard(page, "fetch")).toBeFocused();
@@ -86,10 +82,8 @@ test("节点右键和 Shift+F10 打开同一个菜单，关闭后焦点回到节
 	// 入口节点：没有「删除」，没有入线。
 	await openMenu(page, "entry");
 	await expect(menu.getByRole("menuitem")).toHaveText([
-		"重命名F2",
 		"复制节点 ID",
 		"复制输出引用这个节点没有声明输出",
-		"添加注释框CtrlG",
 		"加入注释框没有可以加入的注释框",
 		"移出注释框这个节点不在注释框里",
 		"断开入线这个节点没有入线",
@@ -134,7 +128,7 @@ test("复制节点 ID；「复制输出引用」列出节点类型声明的每�
 	await page.keyboard.press("Shift+F10");
 	await expect(nodeMenu(page)).toBeFocused();
 	const highlighted = nodeMenu(page).locator('[role="menuitem"][data-highlighted]');
-	for (const item of ["创建副本", "复制", "重命名", "复制节点 ID", "复制输出引用"]) {
+	for (const item of ["复制节点 ID", "复制输出引用"]) {
 		await page.keyboard.press("ArrowDown");
 		await expect(highlighted).toContainText(item);
 	}

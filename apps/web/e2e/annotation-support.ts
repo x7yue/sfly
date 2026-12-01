@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
-import { editorDocument, headOf, inspector } from "./editor-support";
+import { editorDocument, headOf, inspector, nodeCard } from "./editor-support";
 import type { box } from "./support";
 
 // 注释框的端到端测试（annotations.spec.ts、视觉回归，以及之后的注释框工单）共用的定位与数据。
@@ -32,6 +32,23 @@ export const annotationColors = (page: Page) =>
 	inspector(page).getByRole("group", { name: "颜色" });
 /** 检查器里注释框的成员列表。 */
 export const memberList = (page: Page) => inspector(page).getByRole("list", { name: "成员" });
+
+/** 选中几个节点时贴在它们上方的浮动工具条：新建注释框只有它上面的按钮（#818）。 */
+export const selectionToolbar = (page: Page) =>
+	page.getByRole("toolbar", { name: "选中节点的工具条" });
+
+/** 删除注释框只有检查器标题区的这个按钮（#818）。 */
+export const deleteAnnotationButton = (page: Page) =>
+	inspector(page).getByRole("button", { name: "删除注释框", exact: true });
+
+/** 用鼠标新建注释框：点第一个节点、Ctrl/⌘ 加选其余的，点浮动工具条的「新建注释框」。 */
+export async function annotateNodes(page: Page, ids: readonly string[]) {
+	const [first, ...rest] = ids;
+	if (first === undefined) throw new Error("至少要一个节点");
+	await nodeCard(page, first).click();
+	for (const id of rest) await nodeCard(page, id).click({ modifiers: ["ControlOrMeta"] });
+	await selectionToolbar(page).getByRole("button", { name: "新建注释框" }).click();
+}
 
 /** editorDocument 加上注释框。 */
 export const annotated = (annotations: TestAnnotation[], base: object = editorDocument) => ({

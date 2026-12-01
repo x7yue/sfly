@@ -15,7 +15,7 @@ import { box, createScenario, publishPackage, scenarioUsing } from "./support";
 // 注释框的警告（#316）：引用不存在的成员、没有成员、成员写了两次。只警告：校验面板列出、点「前往」选中注释框；
 // 不阻断触发；画框时跳过不存在的成员；打开、保存时不自动清理，什么都不改就不算有修改。
 
-/** 这些写法只会来自命令行 push（画布不能建出它们）。 */
+/** 这些写法来自命令行 push（画布上只能得到没有成员的：移出最后一个成员时注释框留着，#818）。 */
 const WRITTEN_BY_CLI: TestAnnotation[] = [
 	{
 		id: "annotation_1",

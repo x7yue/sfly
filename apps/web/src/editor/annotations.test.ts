@@ -1,6 +1,6 @@
 import type { Annotation } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
-import { applyAnnotationDrop } from "./annotations";
+import { applyAnnotationDrop, leaveAnnotation } from "./annotations";
 
 // 拖动节点松手后改注释框：按住 Alt 拖出的框里移出，拖进的框里加入（和这次拖动算一步撤销，见 ScenarioEditor）。
 
@@ -27,7 +27,7 @@ describe("applyAnnotationDrop", () => {
 		expect(next[0]).toBe(annotations[0]);
 	});
 
-	it("拖出：从框里移出拖动的节点；移出后没有成员的框一起删除", () => {
+	it("拖出：从框里移出拖动的节点；移出后没有成员的框留着（删除注释框只在检查器里，#818）", () => {
 		const next = applyAnnotationDrop(
 			annotations,
 			{
@@ -43,6 +43,7 @@ describe("applyAnnotationDrop", () => {
 		expect(next).toEqual([
 			{ id: "prep", title: "准备", nodes: ["b"], subflows: [] },
 			annotations[1],
+			{ id: "solo", title: "单独", nodes: [], subflows: [] },
 		]);
 	});
 
@@ -63,5 +64,20 @@ describe("applyAnnotationDrop", () => {
 		expect(applyAnnotationDrop(annotations, { dragged: ["a"], join: null, leave: [] }, none)).toBe(
 			annotations,
 		);
+	});
+});
+
+describe("leaveAnnotation", () => {
+	it("移出一个成员；移出最后一个成员时注释框留着，成员是空的（#818）", () => {
+		expect(leaveAnnotation(annotations, "tail", "report")[1]).toEqual({
+			id: "tail",
+			title: "收尾",
+			nodes: ["c"],
+			subflows: [],
+		});
+		const next = leaveAnnotation(annotations, "solo", "d");
+		expect(next).toHaveLength(3);
+		expect(next[2]).toEqual({ id: "solo", title: "单独", nodes: [], subflows: [] });
+		expect(next[0]).toBe(annotations[0]);
 	});
 });

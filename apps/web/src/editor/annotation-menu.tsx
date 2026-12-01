@@ -1,6 +1,5 @@
 import type { Annotation } from "@sfly/schema";
 import { MemberText, UntrustedText } from "#/components/untrusted-text";
-import { ACTION } from "#/lib/copy";
 import {
 	ContextMenuItem,
 	ContextMenuSub,
@@ -9,11 +8,9 @@ import {
 } from "@/components/ui/context-menu";
 import { hasMember } from "./annotations";
 
-/** 节点菜单里和注释框有关的操作（编辑模式）。 */
+/** 节点菜单里和注释框有关的操作（编辑模式）。新建注释框只在多选的浮动工具条上（#818）。 */
 export interface AnnotationMenuActions {
 	annotations: readonly Annotation[];
-	/** 新建只含这个节点的注释框；成员的记法和多选新建一致（只有入口节点的子流程记为子流程成员）。 */
-	onAdd(): void;
 	onJoin(annotationId: string): void;
 	onLeave(annotationId: string): void;
 }
@@ -32,8 +29,8 @@ function AnnotationLabel({ annotation }: { annotation: Annotation }) {
 }
 
 /**
- * 节点菜单的「添加注释框」「加入注释框 ▸」「移出注释框 ▸」。加入列出还不包含这个节点的注释框；
- * 移出列出包含它的注释框，它是最后一个成员时注释框一起删除（和删节点一样）。
+ * 节点菜单的「加入注释框 ▸」「移出注释框 ▸」。加入列出还不包含这个节点的注释框；
+ * 移出列出包含它的注释框，它是最后一个成员时注释框留下（没有成员，在检查器里删除，#818）。
  */
 export function AnnotationMenuItems({
 	nodeId,
@@ -46,9 +43,6 @@ export function AnnotationMenuItems({
 	const containing = actions.annotations.filter((a) => hasMember(a, nodeId));
 	return (
 		<>
-			<ContextMenuItem shortcut="canvas-annotate" onClick={actions.onAdd}>
-				{ACTION.addAnnotation}
-			</ContextMenuItem>
 			<ContextMenuSub>
 				<ContextMenuSubTrigger disabledReason={joinable.length > 0 ? null : "没有可以加入的注释框"}>
 					加入注释框

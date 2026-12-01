@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Truncate } from "@/components/ui/truncate";
-import { memberCount, withColor } from "../annotations";
+import { withColor } from "../annotations";
 import { annotationFieldKey } from "../field-drafts";
 import { Field, FieldList, SectionTitle } from "./fields";
 import type { InspectorContext } from "./Inspector";
@@ -30,7 +30,8 @@ interface Member {
 
 /**
  * 选中注释框时的检查器：标题、颜色、备注、成员列表（逐个移出、前往成员），删除注释框（成员节点不动）。
- * 标题和备注的连续输入各合成一步撤销，换一次颜色是一步；选灰色时去掉 `color`（不写就是灰色）；移出最后一个成员时注释框一起删除（和删节点一样，一步撤销能恢复）。
+ * 标题和备注的连续输入各合成一步撤销，换一次颜色是一步；选灰色时去掉 `color`（不写就是灰色）。
+ * 删除注释框只在这里（标题区的删除按钮，#818）：移出最后一个成员时注释框留着，成员列表是空的，画布上不画框。
  * 输入框带 `data-field-key`（annotationFieldKey）：新建后、保存被字段错误拦下时，编辑器用它把焦点放过来。
  */
 export function AnnotationInspector({
@@ -161,20 +162,19 @@ export function AnnotationInspector({
 								variant="ghost"
 								size="icon-sm"
 								aria-label={`移出 ${untrustedPlain(m.label)}`}
-								onClick={() => {
-									const rest = m.remove(annotation);
-									if (memberCount(rest) === 0) context.onDeleteAnnotation(id);
-									else change(rest);
-								}}
+								onClick={() => change(m.remove(annotation))}
 							>
 								<XIcon />
 							</Button>
 						</li>
 					))}
 				</ul>
+				{members.length === 0 && (
+					<p className="m-0 text-sm text-fg-2">没有成员，画布上不显示这个框。</p>
+				)}
 				<p className="m-0 mt-2 text-xs text-fg-3">
 					把节点拖进框里就加入，按住 Alt
-					拖出框就移出，也可以用节点的右键菜单。移出最后一个成员时注释框一起删除；删除注释框时，里面的节点不动。
+					拖出框就移出，也可以用节点的右键菜单。移出最后一个成员后注释框还在，不要了就用上方的删除按钮；删除注释框时，里面的节点不动。
 				</p>
 			</div>
 		</>
