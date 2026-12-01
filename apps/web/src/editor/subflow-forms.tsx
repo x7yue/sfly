@@ -4,7 +4,6 @@ import type { TextPart } from "#/lib/untrusted-text";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { PopoverClose } from "@/components/ui/popover";
 
 /**
  * 添加节点菜单里与子流程有关的两个表单（AddNodeMenu）：新建子流程入口时填写名称；添加异步任务节点时
@@ -70,10 +69,7 @@ export function FormFooter({ children }: { children: ReactNode }) {
 	return <p className="m-0 border-t border-border-soft px-3 py-2 text-xs text-fg-3">{children}</p>;
 }
 
-/**
- * 新建子流程：填写名称。从调度端口拖线时没有可以返回的节点列表（不给 `onBack`），按钮是关闭菜单的「取消」，
- * `footer` 写明调度连线从哪个节点连出。
- */
+/** 新建子流程：填写名称；「返回」回到节点列表。 */
 export function SubflowNameForm({
 	focusRef,
 	problemOf,
@@ -83,8 +79,8 @@ export function SubflowNameForm({
 }: {
 	focusRef: FocusRef;
 	problemOf: ProblemOf;
-	footer?: ReactNode;
-	onBack?: () => void;
+	footer: ReactNode;
+	onBack(): void;
 	onCreate(name: string): void;
 }) {
 	const field = useSubflowName(problemOf);
@@ -99,22 +95,15 @@ export function SubflowNameForm({
 			<div className="flex flex-col gap-2 p-3">
 				<SubflowNameField inputRef={focusRef} field={field} />
 				<div className="flex justify-end gap-1.5">
-					{onBack ? (
-						<Button type="button" variant="ghost" size="sm" onClick={onBack}>
-							返回
-						</Button>
-					) : (
-						// 经菜单自己的关闭按钮关闭：焦点回到打开菜单前的位置。
-						<PopoverClose render={<Button type="button" variant="ghost" size="sm" />}>
-							取消
-						</PopoverClose>
-					)}
+					<Button type="button" variant="ghost" size="sm" onClick={onBack}>
+						返回
+					</Button>
 					<Button type="submit" size="sm">
 						新建子流程
 					</Button>
 				</div>
 			</div>
-			{footer && <FormFooter>{footer}</FormFooter>}
+			<FormFooter>{footer}</FormFooter>
 		</form>
 	);
 }

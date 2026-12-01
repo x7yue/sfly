@@ -1,7 +1,6 @@
 import {
 	ANNOTATION_TITLE_SPACE,
 	annotationBoxes,
-	type EdgeEnds,
 	NODE_SIZE,
 	nonMembersInside,
 	type Position,
@@ -145,7 +144,7 @@ export interface FollowExecution {
  * - `follow`：运行状态的「跟随执行」，镜头框住执行中的节点（见 FollowExecution）；
  * - `menu`：右键菜单的内容（CanvasMenu.tsx）；不给时空白处的菜单只有「适配视图」，节点没有菜单；
  *   连线菜单只在可编辑时打开（只读时右键连线等同于右键空白处）；
- * - `onInsertOnEdge`：悬停链上的连线时中点的「＋」；`reconnect`：拖动连线的端点改接（都只在可编辑时生效）；
+ * - `reconnect`：拖动连线的端点改接（只在可编辑时生效）；
  * - `rename`：双击卡片标题原地改显示名称（只在 `editable` 时生效；状态在使用方，F2 和菜单也从那里进入）；
  * - `annotationEdit`：注释框和多选的操作（只在 `editable` 时生效）：双击注释框标题原地改标题，选中注释框或几个节点时
  *   浮出工具条（颜色、排列、新建 / 删除注释框），拖动节点进出注释框（annotation-drop.ts：松手处高亮、卡片下面写着结果）；
@@ -206,8 +205,6 @@ export interface FlowCanvasProps {
 	 * 不给时画布直接删掉节点和它的连线。只在 `editable` 时生效。
 	 */
 	onDeleteNodes?(ids: readonly string[]): void;
-	/** 点了链上连线中点的「＋」：在这条连线中间插入节点；`client` 是添加节点菜单出现的屏幕坐标。 */
-	onInsertOnEdge?(edge: EdgeEnds, client: Position): void;
 	/** 原地改显示名称（双击卡片标题）；不给时标题不响应双击。 */
 	rename?: NodeRename;
 	/** 注释框和多选的操作（见上面的扩展点说明）；不给时没有工具条，拖动节点也不改注释框。 */
@@ -277,7 +274,6 @@ export function FlowCanvas({
 	refitOnResize = false,
 	menu,
 	onDeleteNodes,
-	onInsertOnEdge,
 	rename,
 	annotationEdit,
 	reconnect,
@@ -621,12 +617,9 @@ export function FlowCanvas({
 	const [menuState, setMenuState] = useState<{ target: CanvasMenuTarget; open: boolean } | null>(
 		null,
 	);
-	/** 画布区域拿到焦点，并标记是鼠标放过来的（见 isPointerFocusedCanvas）。 */
+	/** 画布区域拿到焦点。 */
 	const focusRegion = useCallback(() => {
-		const root = wrapper.current;
-		if (!root) return;
-		root.dataset.pointerFocus = "";
-		root.focus({ preventScroll: true });
+		wrapper.current?.focus({ preventScroll: true });
 	}, []);
 	/** 空白处的菜单：菜单关闭后焦点回到画布区域（ui/context-menu 交还给打开前的焦点）。 */
 	const openPaneMenu = useCallback(
@@ -667,7 +660,6 @@ export function FlowCanvas({
 			enteringEdges,
 			regionMeta,
 			fit,
-			...(canEdit && onInsertOnEdge ? { insertOnEdge: onInsertOnEdge, openEdgeMenu } : {}),
 			...(editable && rename ? { rename } : {}),
 		}),
 		[
@@ -680,9 +672,6 @@ export function FlowCanvas({
 			enteringEdges,
 			regionMeta,
 			fit,
-			canEdit,
-			onInsertOnEdge,
-			openEdgeMenu,
 			editable,
 			rename,
 		],
@@ -881,9 +870,6 @@ export function FlowCanvas({
 				aria-describedby={hintId}
 				// biome-ignore lint/a11y/noNoninteractiveTabindex: 画布区域是键盘入口：Tab 进入后用方向键浏览节点，Esc 退回这里后 Tab 继续往后走
 				tabIndex={0}
-				onBlur={(e) => {
-					if (e.target === e.currentTarget) delete e.currentTarget.dataset.pointerFocus;
-				}}
 				onPointerDownCapture={touch}
 				onWheelCapture={touch}
 				onKeyDownCapture={touch}
@@ -932,9 +918,7 @@ export function FlowCanvas({
 					}
 					onPaneClick={() => {
 						onSelect(NO_SELECTION);
-						// 拖动画布的手势拦掉了 mousedown 的默认行为，点空白处时焦点不会自己移过来：
-						// 手动聚焦画布区域，并标记是鼠标放过来的（失焦时清掉）：编辑器据此决定 Tab 是添加节点
-						// 还是照常切换焦点（editor/ScenarioEditor.tsx）。
+						// 拖动画布的手势拦掉了 mousedown 的默认行为，点空白处时焦点不会自己移过来：手动聚焦画布区域。
 						focusRegion();
 					}}
 					// 有事件的移动是用户在拖动或滚轮缩放画布；程序平移（跟随、适配视图、定位节点）的事件是 null。
@@ -1126,18 +1110,6 @@ function minimapLook(run: NodeDecoration["run"]): { fill: string; stroke: string
 		default:
 			return { fill: "var(--canvas-edge)", stroke: "transparent" };
 	}
-}
-
-/**
- * 焦点是不是用鼠标点画布空白处放到画布区域上的（点空白处时由 onPaneClick 标记，失焦时清掉）。
- * 编辑器据此决定 Tab 是打开添加节点菜单，还是照常切换焦点（键盘用户 Tab 进入、Esc 退回画布区域时）。
- */
-export function isPointerFocusedCanvas(target: Element | null): boolean {
-	return (
-		target instanceof HTMLElement &&
-		target.dataset.canvasRegion !== undefined &&
-		target.dataset.pointerFocus !== undefined
-	);
 }
 
 /** 把当前缩放比例写到画布容器上（--canvas-zoom、data-compact、data-lod、data-lod-far），供语义缩放的 CSS 使用。 */

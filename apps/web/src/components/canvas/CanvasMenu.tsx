@@ -33,7 +33,7 @@ export type CanvasMenuTarget =
 	| {
 			kind: "edge";
 			edge: DocEdge;
-			/** 右键处（或连线中点「＋」上右键处）的屏幕坐标。 */
+			/** 右键处的屏幕坐标。 */
 			client: Position;
 	  };
 

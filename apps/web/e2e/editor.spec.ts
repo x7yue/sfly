@@ -116,7 +116,7 @@ test("选中是中性高亮，只有相连的连线流动；端口常显：已�
 		nodeCard(page, nodeId).locator(`.react-flow__handle[data-handleid="${handle}"].${type}`);
 	await expect(port("fetch", "target")).toHaveAttribute("data-state", "connected");
 	await expect(port("fetch", "source")).toHaveAttribute("data-state", "connected");
-	// 链尾：可以从这里拖线追加节点。
+	// 链尾：可以从这里拖线连到另一个节点。
 	await expect(port("ping", "source")).toHaveAttribute("data-state", "open");
 	await expect(port("sub_ping", "source")).toHaveAttribute("data-state", "open");
 	expect(await port("ping", "source").evaluate((el) => getComputedStyle(el).borderStyle)).toBe(
