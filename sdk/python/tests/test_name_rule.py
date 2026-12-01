@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from sfly.context import _artifact_parts
+from sfly.artifacts import _artifact_parts
 from sfly.name_rule import EDGE_WHITESPACE, name_problem, without_edge_whitespace
 
 RLO = chr(0x202E)
