@@ -116,7 +116,7 @@ export const runListApi = {
 	list: endpoint({
 		method: "GET",
 		path: "/projects/:project/runs",
-		summary: "列出运行（执行记录），可按状态、场景、关键字筛选",
+		summary: "列出运行，可按状态、场景、关键字筛选",
 		effect: "read",
 		resource: { kind: "run", target: "collection" },
 		client: true,

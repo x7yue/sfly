@@ -57,7 +57,7 @@ const base = {
 	packages: { http: "1.0.0", im: "0.3.0" },
 } as const;
 
-describe("编排文档差异", () => {
+describe("场景文档差异", () => {
 	it("相同内容没有差异", () => {
 		const diff = diffDocuments(base, JSON.parse(JSON.stringify(base)));
 		expect(isEmptyDiff(diff)).toBe(true);

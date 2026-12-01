@@ -302,7 +302,7 @@ describe("运行视图", () => {
 	});
 
 	describe("运行列表", () => {
-		it("按开始时间从新到旧列出运行：触发人、开始时间、结束时间、状态、编排版本", async () => {
+		it("按开始时间从新到旧列出运行：触发人、开始时间、结束时间、状态、场景版本", async () => {
 			const clock = cp.clock as ManualClock;
 			const agent = await connect({ name: "agent-a" });
 			const id = await api.orchestrationWith(chain([{ id: "a" }]));

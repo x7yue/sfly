@@ -9353,7 +9353,7 @@
               "nodes"
             ],
             "additionalProperties": false,
-            "title": "sfly 编排文档",
+            "title": "sfly 场景文档",
             "description": "场景文档：入口、节点、连线、锁定的节点包版本等（格式见 sfly-platform skill 和 orchestration-document 的 JSON Schema）。"
           },
           "base_version": {
@@ -10758,7 +10758,7 @@
               "nodes"
             ],
             "additionalProperties": false,
-            "title": "sfly 编排文档",
+            "title": "sfly 场景文档",
             "description": "要检查的场景文档，和保存时一样。"
           },
           "base_version": {
@@ -22120,7 +22120,7 @@
         "list"
       ],
       "kind": "endpoint",
-      "summary": "列出运行（执行记录），可按状态、场景、关键字筛选",
+      "summary": "列出运行，可按状态、场景、关键字筛选",
       "effect": "read",
       "resource": {
         "kind": "run",
