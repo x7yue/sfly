@@ -9,14 +9,8 @@ import { ApiError, callApi } from "#/lib/api";
 import { openEventSource } from "#/lib/sse";
 import { addResult, addResults, emptyResults, type SessionResults } from "./results";
 import { queueOf } from "./session-text";
-import {
-	applyEvent,
-	applyQueuedView,
-	initialTimeline,
-	prependHistory,
-	type TimelineQueue,
-	type TimelineState,
-} from "./timeline";
+import { applyEvent, type TimelineQueue, type TimelineState } from "./timeline";
+import { applyQueuedView, initialTimeline, prependHistory } from "./timeline-history";
 
 export type SessionAction =
 	| { type: "event"; event: SessionEvent }

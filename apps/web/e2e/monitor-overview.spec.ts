@@ -408,7 +408,7 @@ test("链路：各链的线路（子流程从触发它的节点分出），下�
 		"verify（执行中）",
 		"cleanup（待执行）",
 	]);
-	await expect(rows.nth(1)).toContainText("子流程 sub");
+	await expect(rows.nth(1).locator("> span:first-child")).toHaveText("sub");
 	const [spawn, sub] = await Promise.all([
 		rows.first().getByRole("listitem").filter({ hasText: "spawn" }).boundingBox(),
 		rows.nth(1).getByRole("listitem").first().boundingBox(),
@@ -442,8 +442,8 @@ test("场景没设关注项：显示执行中节点的主指标，并给出「�
 		`/p/default/orchestrations/${scenarioId}?settings=focus`,
 	);
 
-	// 执行中的 verify（第 2 次尝试）和 probe 各一项；主指标 level 是瞬时值，写最近一个点。verify 的第 2 次尝试是第 9 秒
-	// （上海时间 08:00:09）开始的重试，10 分钟以内算异常（#351），读数写原因、排在前面。
+	// 执行中的 verify（第 2 次尝试）和 probe 各一项，按节点在运行里的顺序；主指标 level 是瞬时值，写最近一个点。verify 的第 2 次
+	// 尝试是第 9 秒（上海时间 08:00:09）开始的重试：那是 verify 这个节点的事（#807），读数本身没有异常。
 	const clock0 = Date.parse("2026-01-01T00:00:00.000Z");
 	const last = (base: number, from: number) => {
 		const level = pingPoints(clock0, from, 13, base).filter(([name]) => name === "level");
@@ -452,7 +452,7 @@ test("场景没设关注项：显示执行中节点的主指标，并给出「�
 	const items = readouts(page).getByRole("button");
 	await expect(items).toHaveCount(2);
 	await expect(items.nth(0)).toHaveAccessibleName(
-		`level ${last(5, 9)}，来自 verify（执行中），需要注意：重试（第 2 次尝试）· 08:00:09`,
+		`level ${last(5, 9)}，来自 verify（执行中），1s 前`,
 	);
 	await expect(items.nth(1)).toHaveAccessibleName(
 		`level ${last(3, 6)}，来自 probe（执行中），1s 前`,

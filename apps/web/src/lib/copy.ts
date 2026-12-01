@@ -100,8 +100,6 @@ export const LOG_LEVEL_LABEL: Record<LogLineView["level"], string> = {
 	warn: "WARN",
 	error: "ERROR",
 };
-/** WARN 和 ERROR 合起来的写法：关注项的 WARN / ERROR 统计。 */
-const LOG_ALERT_LEVELS = `${LOG_LEVEL_LABEL.warn} / ${LOG_LEVEL_LABEL.error}`;
 
 /** 无新数据时「需要注意」里的推测：有点和没有点两种说法共用。 */
 const STALE_HINT = "可能是节点卡住了，或者 Agent 的指标上报中断了。";
@@ -147,42 +145,38 @@ export const FOCUS = {
 	/** 有异常的关注项排在最前：概览的副标题和场景设置的「关注项」页共用这一句。 */
 	anomalyFirst: "有异常的项排在最前",
 	/**
-	 * 异常原因的短句（规格 #344 的四种异常）：读数的脚注、图表卡片和别处的关注项读数都用这几句，
+	 * 关注项异常原因的短句（关注项自己的两种异常，#807）：读数的脚注、图表卡片和别处的关注项读数都用这几句，
 	 * 由 `focus-format.ts` 的 `anomalyText` 按一项的 `anomaly` 选出。
 	 */
-	/**
-	 * 「1 条 WARN · 10:58:41」：`count` 是这次尝试的 WARN 和 ERROR 合计，`level` 只是最近一条的级别，所以多于一条时
-	 * 写「3 条 WARN / ERROR」，不把合计都说成最近一条的级别。时间是最近一条的。
-	 */
-	logReason: (count: number, level: string, clock: string) =>
-		`${count} 条 ${count === 1 ? level : LOG_ALERT_LEVELS} · ${clock}`,
 	staleFor: (ago: string) => `已 ${ago} 无新数据`,
 	sourceFailed: "来源节点失败",
-	retryReason: (attempt: number, clock: string) => `重试（${attemptLabel(attempt)}）· ${clock}`,
 	/**
-	 * 「需要注意」里每一行的原因，写清是哪个节点、为什么（与上面四种短句一一对应）。只用于执行中的节点的是无新数据的两句
+	 * 「需要注意」里每一行的原因，写清是哪个节点、为什么：关注项的两种（无新数据、来源节点失败）一项一行，
+	 * 来源节点的两种（WARN / ERROR、重试）一个节点一行（#807）。只用于执行中的节点的是无新数据的两句
 	 * （控制面只对开始执行了的节点判断无新数据）：有点时写最后一个点多久前和采样间隔（点不够两个时没有采样间隔），
 	 * 一个点都没有时写开始执行了多久。
 	 */
 	// 节点名（成员写的）、日志和错误信息（节点写的，多行）各自是一段；控制台自己的文字是不插值的字面量，
 	// 别的值（时刻、时长、级别）也按一段，在自己的边界上处理（#714）。
-	logDetail: (
+	/**
+	 * 「压测下单（load）有 3 条 WARN / ERROR，最近一条在 10:58:41：…」：`count` 是这次尝试的 WARN 和 ERROR 合计，`level` 只是
+	 * 最近一条的级别，所以只有一条时才写它的级别，不把合计都说成最近一条的级别。
+	 */
+	nodeLogDetail: (
 		node: TextPart[],
+		count: number,
 		level: string,
 		clock: string,
 		message: string,
-		count: number,
 	): TextPart[] => [
 		...node,
-		fixed` 的 `,
-		untrusted(level),
-		fixed`（`,
+		fixed` 有 `,
+		untrusted(String(count)),
+		...(count === 1 ? [fixed` 条 `, untrusted(level)] : [fixed` 条 WARN / ERROR`]),
+		fixed`，最近一条在 `,
 		untrusted(clock),
-		fixed`）：`,
+		fixed`：`,
 		untrusted(message, "text"),
-		...(count > 1
-			? [fixed` · 这次尝试共有 `, untrusted(String(count)), fixed` 条 WARN / ERROR`]
-			: []),
 	],
 	staleDetail: (node: TextPart[], ago: string, every: string | null): TextPart[] => [
 		...node,
@@ -206,18 +200,17 @@ export const FOCUS = {
 		...node,
 		...(message ? [fixed` 失败：`, untrusted(message, "text")] : [fixed` 失败。`]),
 	],
-	retryDetail: (node: TextPart[], clock: string, attempt: number, message: string): TextPart[] => [
+	/** 「压测下单（load）在重试（第 2 次尝试），上一次尝试失败：…」。 */
+	nodeRetryDetail: (node: TextPart[], attempt: number, message: string): TextPart[] => [
 		...node,
-		fixed` 在 `,
-		untrusted(clock),
-		fixed` 开始重试（第 `,
+		fixed` 在重试（第 `,
 		untrusted(String(attempt)),
 		fixed` 次尝试）`,
 		...(message ? [fixed`，上一次尝试失败：`, untrusted(message, "text")] : [fixed`。`]),
 	],
 	/**
-	 * 概览「需要注意」每行右侧直达按钮的文字：同一页里切到「详情」去看（`viewInLabel`）：WARN / ERROR 看那一行日志，
-	 * 没有新数据看那个节点的日志，失败和重试看它的尝试。
+	 * 概览「需要注意」每行右侧直达按钮的文字：同一页里切到「详情」去看（`viewInLabel`）：节点的 WARN / ERROR 看最近那一行日志，
+	 * 没有新数据看那个节点的日志，失败和节点的重试看它的尝试。
 	 */
 	viewLogLine: (level: string) => viewInLabel(MONITOR_VIEW_LABEL.detail, `${level} 那一行`),
 	viewNodeLogs: (node: TextPart[]): TextPart[] =>

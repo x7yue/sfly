@@ -42,7 +42,7 @@ import { FailureAnnouncer, FailureArea } from "./FailureArea";
 import { useTimeAxis } from "./monitor-state";
 import { QueueWaitNote } from "./QueueWaitNote";
 import type { PanelTab } from "./run-link";
-import { chainLabelParts, orderedChains } from "./run-model";
+import { monitorChainName, orderedChains } from "./run-model";
 import { StatusLegend } from "./StatusLegend";
 import { statusLegend } from "./status-legend";
 
@@ -217,17 +217,13 @@ function ChainSection({ run }: { run: RunView }) {
 				/>
 			</div>
 			<RunLines
-				chains={chains.map((chain) => {
-					const { name, id } = chainLabelParts(chain);
-					return {
-						id: chain.id,
-						label: name,
-						instance: id ?? undefined,
-						parent_chain_instance_id: chain.parent_chain_instance_id,
-						async_node_id: chain.async_node_id,
-						nodes: chain.nodes,
-					};
-				})}
+				chains={chains.map((chain) => ({
+					id: chain.id,
+					label: monitorChainName(chain),
+					parent_chain_instance_id: chain.parent_chain_instance_id,
+					async_node_id: chain.async_node_id,
+					nodes: chain.nodes,
+				}))}
 			/>
 			{active.length > 0 && (
 				<div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 border-t border-border-soft pt-3 text-xs text-fg-2">

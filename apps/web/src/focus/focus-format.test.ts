@@ -6,7 +6,6 @@ import {
 	type RunFocusItem,
 } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
-import { formatClock } from "#/lib/format";
 import { partsText, untrustedPlain } from "#/lib/untrusted-text";
 import { chartLines } from "#/monitor/charts";
 import {
@@ -245,31 +244,13 @@ describe("读数的状态：脚注、可访问名称和图表的空状态都由�
 });
 
 describe("异常原因的短句：写法由这里决定，有没有异常、是哪一种由控制面判断", () => {
-	it("WARN / ERROR 写这次尝试的条数（多于一条时不说成最近一条的级别）和最近一条的时间，无新数据写多久，失败、重试各一句；没有异常为 null", () => {
-		const warnAt = at(30);
-		expect(
-			anomalyText(
-				item({ anomaly: { kind: "log", level: "error", at: warnAt, message: "x", count: 3 } }),
-				NOW,
-			),
-		).toBe(`3 条 WARN / ERROR · ${formatClock(warnAt)}`);
-		expect(
-			anomalyText(
-				item({ anomaly: { kind: "log", level: "warn", at: warnAt, message: "x", count: 1 } }),
-				NOW,
-			),
-		).toBe(`1 条 WARN · ${formatClock(warnAt)}`);
+	it("无新数据写多久，来源节点失败一句；没有异常为 null（节点的 WARN / ERROR、重试不挂在关注项上）", () => {
 		expect(anomalyText(item({ anomaly: { kind: "stale", at: at(130), message: "" } }), NOW)).toBe(
 			"已 2m 10s 无新数据",
 		);
 		expect(
 			anomalyText(item({ anomaly: { kind: "failed", at: at(5), message: "boom" } }), NOW),
 		).toBe("来源节点失败");
-		const retried = item({
-			source: { ...item().source, attempt: 2 },
-			anomaly: { kind: "retry", at: at(40), message: "boom" },
-		});
-		expect(anomalyText(retried, NOW)).toBe(`重试（第 2 次尝试）· ${formatClock(at(40))}`);
 		expect(anomalyText(item(), NOW)).toBeNull();
 	});
 

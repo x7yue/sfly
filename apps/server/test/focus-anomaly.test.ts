@@ -1,4 +1,5 @@
-// 切入点 A：关注项的异常和「异常在前」的排序（#351），以及任务日志里 WARN / ERROR 的统计。真实控制面 + 讲真实 gRPC 的
+// 切入点 A：关注项的异常和「异常在前」的排序（#351），来源节点的异常（WARN / ERROR、重试，按节点各一条，#807），
+// 以及任务日志里 WARN / ERROR 的统计。真实控制面 + 讲真实 gRPC 的
 // 假 Agent + 手动时钟 + 独立的 PostgreSQL，通过 HTTP 接口 GET /runs/:id/focus 观察。时钟一次推进十几分钟：
 // 任务租约设得很长，没有心跳的假 Agent 的任务不会以 agent_lost 结束。
 import { type RunFocus, type RunFocusItem, runFocusApi } from "@sfly/schema";
@@ -79,6 +80,15 @@ describe("关注项的异常", () => {
 		return first;
 	};
 	const anomaly = async (runId: string) => (await item(runId)).anomaly;
+	/** 节点的异常（`node_anomalies`）。 */
+	const nodeAnomalies = async (runId: string) => (await focus(runId)).node_anomalies;
+	/** 第一个节点的异常里和节点、尝试无关的字段（种类、级别、时间、原文、条数）；没有为 null。 */
+	const nodeIssue = async (runId: string) => {
+		const [first] = await nodeAnomalies(runId);
+		if (!first) return null;
+		const { node_id, display_name, chain_instance_id, task_id, attempt, ...issue } = first;
+		return issue;
+	};
 	/** 一行日志：控制面时间是收到它的时刻（手动时钟的当前时刻）。 */
 	const log = async (task: AssignedTask, seq: number, level: LogLevel, text: string) => {
 		agent.logs(task, [
@@ -97,22 +107,30 @@ describe("关注项的异常", () => {
 	const range = (from: number, to: number, step: number) =>
 		Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
 
-	it("log：最近一条 WARN / ERROR 在 10 分钟以内算异常，写明级别、时间、正文和这次尝试的总条数，满 10 分钟后撤下", async () => {
+	it("log：节点最近一条 WARN / ERROR 在 10 分钟以内算节点的异常，写明级别、时间、正文和这次尝试的总条数，满 10 分钟后撤下；关注项不标异常", async () => {
 		await start();
 		const runId = await trigger([{ node_id: "load", chart: "延迟" }]);
 		const task = await agent.nextAssign();
 		await p99(task, [0]);
-		expect(await anomaly(runId)).toBeNull();
+		expect(await nodeAnomalies(runId)).toEqual([]);
 
 		setClock(5000);
 		await log(task, 1, LogLevel.WARN, "下单接口 p99 超过 20ms：23.4ms");
-		expect(await anomaly(runId)).toEqual({
-			kind: "log",
-			level: "warn",
-			at: iso(5000),
-			message: "下单接口 p99 超过 20ms：23.4ms",
-			count: 1,
-		});
+		const { node_anomalies, items } = await focus(runId);
+		expect(node_anomalies).toEqual([
+			{
+				node_id: "load",
+				chain_instance_id: items[0]?.source.chain_instance_id,
+				task_id: task.taskId,
+				attempt: 1,
+				kind: "log",
+				level: "warn",
+				at: iso(5000),
+				message: "下单接口 p99 超过 20ms：23.4ms",
+				count: 1,
+			},
+		]);
+		expect(items[0]?.anomaly).toBeNull();
 
 		// INFO 不算；ERROR 换成最近一条，总条数是 WARN 和 ERROR 合计。
 		setClock(65_250);
@@ -126,14 +144,42 @@ describe("关注项的异常", () => {
 			message: "连接被重置（connection reset by peer）",
 			count: 2,
 		};
-		expect(await anomaly(runId)).toEqual(error);
+		expect(await nodeIssue(runId)).toEqual(error);
 
 		// 正好 10 分钟仍算，再过 1 毫秒撤下（点一直在更新，没有别的异常）。
 		setClock(65_250 + 10 * MIN);
 		await p99(task, [665]);
-		expect(await anomaly(runId)).toEqual(error);
+		expect(await nodeIssue(runId)).toEqual(error);
 		setClock(65_250 + 10 * MIN + 1);
+		expect(await nodeIssue(runId)).toBeNull();
 		expect(await anomaly(runId)).toBeNull();
+	});
+
+	it("一个节点有三个关注项、打了一条 ERROR：节点的异常只有一条，写节点和条数；三个关注项都不标异常", async () => {
+		await start();
+		const runId = await trigger([
+			{ node_id: "load", chart: "延迟" },
+			{ node_id: "load", chart: "TPS" },
+			{ node_id: "load", chart: "orders" },
+		]);
+		const task = await agent.nextAssign();
+		agent.metrics(task, [
+			["p99", at(0), 1],
+			["tps", at(0), 1],
+			["orders", at(0), 1],
+		]);
+		await agent.sync();
+		setClock(1000);
+		await log(task, 1, LogLevel.ERROR, "下单失败：余额不足");
+		const { items, node_anomalies } = await focus(runId);
+		expect(items.map((i) => [i.chart, i.anomaly])).toEqual([
+			["延迟", null],
+			["TPS", null],
+			["orders", null],
+		]);
+		expect(node_anomalies).toMatchObject([
+			{ node_id: "load", kind: "log", level: "error", count: 1, message: "下单失败：余额不足" },
+		]);
 	});
 
 	it("WARN / ERROR 的统计在写日志时更新、存进库里（控制面重启后照旧）；正文截到 500 个字符；日志截断以后不再增加", async () => {
@@ -142,12 +188,12 @@ describe("关注项的异常", () => {
 		const task = await agent.nextAssign();
 
 		await log(task, 1, LogLevel.WARN, "警".repeat(600));
-		expect(await anomaly(runId)).toMatchObject({ level: "warn", count: 1 });
-		expect((await anomaly(runId))?.message).toBe("警".repeat(500));
+		expect(await nodeIssue(runId)).toMatchObject({ level: "warn", count: 1 });
+		expect((await nodeIssue(runId))?.message).toBe("警".repeat(500));
 
 		setClock(1000);
 		await log(task, 2, LogLevel.ERROR, "连接被重置");
-		expect(await anomaly(runId)).toMatchObject({ level: "error", at: iso(1000), count: 2 });
+		expect(await nodeIssue(runId)).toMatchObject({ level: "error", at: iso(1000), count: 2 });
 
 		// 放不下的一行换成截断标记（一行 WARN，计入）；之后的行不再写入，也不再计数。
 		setClock(2000);
@@ -159,16 +205,16 @@ describe("关注项的异常", () => {
 			message: "日志超过 4 KB 上限，之后的内容已被截断",
 			count: 3,
 		};
-		expect(await anomaly(runId)).toEqual(truncated);
+		expect(await nodeIssue(runId)).toEqual(truncated);
 		setClock(3000);
 		await log(task, 4, LogLevel.ERROR, "截断之后的 ERROR");
 		await log(task, 5, LogLevel.WARN, "截断之后的 WARN");
-		expect(await anomaly(runId)).toEqual(truncated);
+		expect(await nodeIssue(runId)).toEqual(truncated);
 
 		// 重启后只读：Agent 不重连（重连时不上报这个任务的话，任务会以失联结束）。
 		await agent.disconnect();
 		await cp.restart();
-		expect(await anomaly(runId)).toEqual(truncated);
+		expect(await nodeIssue(runId)).toEqual(truncated);
 	});
 
 	it("stale：执行中的节点距离最后一个点超过 6 倍采样间隔才算；采样间隔是间隔的中位数，有新点后撤下", async () => {
@@ -191,24 +237,26 @@ describe("关注项的异常", () => {
 		expect(await anomaly(runId)).toBeNull();
 	});
 
-	it("没有新数据另给 stale_since，和报哪一种异常无关：先打 WARN 再不上报时异常是 log，stale_since 照样是最后一个点的时间", async () => {
+	it("先打 WARN 再不上报：WARN 是节点的异常，关注项照样按没有新数据标 stale，stale_since 是最后一个点的时间", async () => {
 		await start();
 		const runId = await trigger([{ node_id: "load", chart: "延迟" }]);
 		const task = await agent.nextAssign();
 		await p99(task, range(0, 90, 10));
 		setClock(100_000);
 		await log(task, 1, LogLevel.WARN, "慢");
-		expect(await item(runId)).toMatchObject({ anomaly: { kind: "log" }, stale_since: null });
+		expect(await item(runId)).toMatchObject({ anomaly: null, stale_since: null });
+		expect((await nodeIssue(runId))?.kind).toBe("log");
 
 		setClock(150_001);
 		expect(await item(runId)).toMatchObject({
-			anomaly: { kind: "log" },
+			anomaly: { kind: "stale", at: iso(90_000) },
 			last_at: iso(90_000),
 			stale_since: iso(90_000),
 		});
+		expect((await nodeIssue(runId))?.kind).toBe("log");
 
 		await p99(task, [150]);
-		expect(await item(runId)).toMatchObject({ anomaly: { kind: "log" }, stale_since: null });
+		expect(await item(runId)).toMatchObject({ anomaly: null, stale_since: null });
 	});
 
 	it("stale_since：一个点都没有时从开始执行算起；准备中、已结束时为 null", async () => {
@@ -320,7 +368,7 @@ describe("关注项的异常", () => {
 		expect(await item(runId)).toMatchObject({ last_at: iso(14_000), sample_interval_ms: 1000 });
 	});
 
-	it("failed：来源节点失败就算，不限时间；写明失败的时间和错误信息的第一行，比最近的 WARN 优先", async () => {
+	it("failed：来源节点失败就算，不限时间；写明失败的时间和错误信息的第一行；节点失败后不再报它的 WARN", async () => {
 		await start();
 		const runId = await trigger([{ node_id: "load", chart: "延迟" }]);
 		const task = await agent.nextAssign();
@@ -333,6 +381,7 @@ describe("关注项的异常", () => {
 		);
 		const failed = { kind: "failed", at: iso(5000), message: "AssertionError: 漏拦 3 笔" };
 		expect(await anomaly(runId)).toEqual(failed);
+		expect(await nodeAnomalies(runId)).toEqual([]);
 
 		setClock(5000 + 60 * MIN);
 		expect(await anomaly(runId)).toEqual(failed);
@@ -354,7 +403,7 @@ describe("关注项的异常", () => {
 		});
 	});
 
-	it("retry：最新一次尝试的号大于 1、10 分钟以内开始的算异常，原因是上一次的错误；还没开始执行时按排队的时间", async () => {
+	it("retry：最新一次尝试的号大于 1、10 分钟以内开始的算节点的异常，原因是上一次的错误；还没开始执行时按排队的时间", async () => {
 		await start();
 		const document = benchDocument();
 		const runId = await trigger([{ node_id: "load", chart: "延迟" }], {
@@ -368,22 +417,32 @@ describe("关注项的异常", () => {
 		const second = await agent.nextAssign({ start: false });
 		expect(await item(runId)).toMatchObject({
 			source: { status: "dispatched", attempt: 2 },
-			anomaly: { kind: "retry", at: iso(0), message: "ConnectionError: matcher 退出了" },
+			anomaly: null,
 		});
+		expect(await nodeAnomalies(runId)).toMatchObject([
+			{
+				node_id: "load",
+				task_id: second.taskId,
+				attempt: 2,
+				kind: "retry",
+				at: iso(0),
+				message: "ConnectionError: matcher 退出了",
+			},
+		]);
 		setClock(2000);
 		await agent.started(second);
 		await p99(second, [2]);
 		const retry = { kind: "retry", at: iso(2000), message: "ConnectionError: matcher 退出了" };
-		expect(await anomaly(runId)).toEqual(retry);
+		expect(await nodeIssue(runId)).toEqual(retry);
 
 		setClock(2000 + 10 * MIN);
 		await p99(second, [602]);
-		expect(await anomaly(runId)).toEqual(retry);
+		expect(await nodeIssue(runId)).toEqual(retry);
 		setClock(2000 + 10 * MIN + 1);
-		expect(await anomaly(runId)).toBeNull();
+		expect(await nodeIssue(runId)).toBeNull();
 	});
 
-	it("这次运行的节点包版本里没有这张图表的项不判断无新数据（没有数据可等），节点上的 WARN、失败照常算", async () => {
+	it("这次运行的节点包版本里没有这张图表的项不判断无新数据（没有数据可等）；节点上的 WARN 照常是节点的异常", async () => {
 		await start();
 		// 运行锁定 bench 1.0.0（图表叫 TPS）；之后的版本里叫「吞吐」，作者按新名字设了关注项。
 		const id = await api.orchestrationWith(benchDocument());
@@ -409,12 +468,13 @@ describe("关注项的异常", () => {
 		expect((await focus(runId)).items.map((i) => i.stale_since)).toEqual([iso(0), null]);
 		await log(task, 1, LogLevel.WARN, "慢");
 		expect(await kinds()).toEqual([
-			["吞吐", "chart_missing", "log"],
-			["延迟", null, "log"],
+			["延迟", null, "stale"],
+			["吞吐", "chart_missing", null],
 		]);
+		expect((await nodeAnomalies(runId)).map((a) => [a.node_id, a.kind])).toEqual([["load", "log"]]);
 	});
 
-	it("同时满足几种时只报一种：failed、log、retry、stale 依次优先", async () => {
+	it("同时满足几种时只报一种：关注项 failed 比 stale 优先，节点 log 比 retry 优先；节点失败后节点的异常撤下", async () => {
 		await start();
 		const document = benchDocument();
 		const runId = await trigger([{ node_id: "load", chart: "延迟" }], {
@@ -423,21 +483,25 @@ describe("关注项的异常", () => {
 		});
 		await agent.fail(await agent.nextAssign(), "boom");
 		const second = await agent.nextAssign();
+		const kinds = async () => [
+			(await anomaly(runId))?.kind ?? null,
+			(await nodeIssue(runId))?.kind ?? null,
+		];
 
-		// 重试是 10 分钟以内开始的，也 40 秒没有点了：报重试。
+		// 重试是 10 分钟以内开始的，也 40 秒没有点了：关注项无新数据，节点在重试。
 		setClock(40_000);
-		expect((await anomaly(runId))?.kind).toBe("retry");
-		// 再来一条 WARN：报 WARN。
+		expect(await kinds()).toEqual(["stale", "retry"]);
+		// 再来一条 WARN：节点报 WARN。
 		await log(second, 1, LogLevel.WARN, "慢");
-		expect((await anomaly(runId))?.kind).toBe("log");
+		expect(await kinds()).toEqual(["stale", "log"]);
 		// WARN 和重试都过了 10 分钟，只剩无新数据。
 		setClock(40_000 + 10 * MIN + 1);
-		expect((await anomaly(runId))?.kind).toBe("stale");
-		// 又有 WARN，然后失败：报失败。
+		expect(await kinds()).toEqual(["stale", null]);
+		// 又有 ERROR，然后失败：关注项报失败，节点的异常撤下。
 		await log(second, 2, LogLevel.ERROR, "撑不住了");
-		expect((await anomaly(runId))?.kind).toBe("log");
+		expect(await kinds()).toEqual(["stale", "log"]);
 		await agent.fail(second, "boom again");
-		expect((await anomaly(runId))?.kind).toBe("failed");
+		expect(await kinds()).toEqual(["failed", null]);
 	});
 
 	it("排序：有异常的项排在最前，其余按作者的顺序；异常撤下后回到原来的位置", async () => {
@@ -457,18 +521,22 @@ describe("关注项的异常", () => {
 			[3, "TPS", null],
 		]);
 
+		// WARN 不改关注项的顺序（是节点的异常）。
 		setClock(1000);
 		await log(task, 1, LogLevel.WARN, "慢");
+		expect((await order()).map(([position]) => position)).toEqual([1, 2, 3]);
+
+		// 超过 30 秒没有新点：load 的两项（TPS 一个点都没有，从开始执行算起）排到前面。
+		setClock(30_001);
 		expect(await order()).toEqual([
-			[2, "延迟", "log"],
-			[3, "TPS", "log"],
+			[2, "延迟", "stale"],
+			[3, "TPS", "stale"],
 			[1, "level", null],
 		]);
 
-		setClock(1000 + 10 * MIN + 1);
 		agent.metrics(task, [
-			["p99", at(601), 1],
-			["tps", at(601), 1],
+			["p99", at(30), 1],
+			["tps", at(30), 1],
 		]);
 		await agent.sync();
 		expect(await order()).toEqual([
@@ -478,7 +546,7 @@ describe("关注项的异常", () => {
 		]);
 	});
 
-	it("来源节点被取消后也是收尾：10 分钟内有 WARN、也有重试，仍不判断异常，final 为 true", async () => {
+	it("来源节点被取消后也是收尾：10 分钟内有 WARN、也有重试，仍不判断异常（关注项和节点都不判断），final 为 true", async () => {
 		await start();
 		const document = benchDocument();
 		const runId = await trigger([{ node_id: "load", chart: "延迟" }], {
@@ -494,8 +562,9 @@ describe("关注项的异常", () => {
 		expect(await item(runId)).toMatchObject({
 			source: { status: "running", attempt: 2 },
 			final: false,
-			anomaly: { kind: "log" },
+			anomaly: null,
 		});
+		expect((await nodeIssue(runId))?.kind).toBe("log");
 
 		await api.cancelOk(runId);
 		await agent.nextCancel();
@@ -506,6 +575,7 @@ describe("关注项的异常", () => {
 			final: true,
 			anomaly: null,
 		});
+		expect(await nodeAnomalies(runId)).toEqual([]);
 	});
 
 	it("来源节点成功、已停止或已取消后只显示最终值，不判断异常：最近的 WARN、很久没有新点都不算", async () => {
@@ -526,9 +596,9 @@ describe("关注项的异常", () => {
 		setClock(40_000);
 		await log(tasks.load as AssignedTask, 1, LogLevel.WARN, "慢");
 		await log(tasks.watch as AssignedTask, 1, LogLevel.ERROR, "探测失败");
-		expect((await focus(runId)).items.map((i) => [i.node_id, i.anomaly?.kind])).toEqual([
-			["load", "log"],
-			["watch", "log"],
+		expect((await nodeAnomalies(runId)).map((a) => [a.node_id, a.kind, a.level])).toEqual([
+			["load", "log", "warn"],
+			["watch", "log", "error"],
 		]);
 
 		// load 成功后停止子流程节点停止 mon：watch 被取消后记为已停止。
@@ -541,5 +611,6 @@ describe("关注项的异常", () => {
 			["load", "success", true, null],
 			["watch", "stopped", true, null],
 		]);
+		expect(await nodeAnomalies(runId)).toEqual([]);
 	});
 });

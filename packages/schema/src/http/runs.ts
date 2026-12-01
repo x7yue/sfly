@@ -538,7 +538,7 @@ export const runsApi = {
 };
 
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
-/** WARN 和 ERROR：关注项的日志异常、「其他警告与错误」都看这两级。 */
+/** WARN 和 ERROR：关注项来源节点的日志异常、「其他警告与错误」都看这两级。 */
 export const ALERT_LOG_LEVELS = [
 	"warn",
 	"error",

@@ -4,15 +4,8 @@ import {
 	type RunFocus,
 	type RunFocusItem,
 } from "@sfly/schema";
-import {
-	FINAL_VALUE_LABEL,
-	FOCUS,
-	focusSourceStatus,
-	LOG_LEVEL_LABEL,
-	MESSAGE,
-	noDataLabel,
-} from "#/lib/copy";
-import { formatClock, formatElapsed } from "#/lib/format";
+import { FINAL_VALUE_LABEL, FOCUS, focusSourceStatus, MESSAGE, noDataLabel } from "#/lib/copy";
+import { formatElapsed } from "#/lib/format";
 import { member } from "#/lib/member-fields";
 import { nodeNameParts } from "#/lib/run-names";
 import {
@@ -86,40 +79,28 @@ function readingWhen(item: RunFocusItem, generatedAt: string, runEnded = false):
 }
 
 /**
- * 异常原因的短句（异常由控制面判断，这里只管写法）：「1 条 WARN · 10:58:41」「3 条 WARN / ERROR · 10:58:41」（这次尝试的 WARN / ERROR 条数，只有一条时写它的级别，时间是最近一条的）、
- * 「已 2m 10s 无新数据」（从最后一个点算起，一个点都没有时从开始执行算起）、「来源节点失败」、
- * 「重试（第 2 次尝试）· 10:41:02」（这次尝试开始的时间）；没有异常为 null。读数的脚注、图表卡片、可访问名称共用，
- * 「多久」按读数的 `generatedAt`（控制面时间）算。
+ * 关注项异常原因的短句（异常由控制面判断，这里只管写法）：「已 2m 10s 无新数据」（从最后一个点算起，一个点都没有时从开始执行算起）、
+ * 「来源节点失败」；没有异常为 null。读数的脚注、图表卡片、可访问名称共用，「多久」按读数的 `generatedAt`（控制面时间）算。
+ * 来源节点的 WARN / ERROR 和重试是节点的事，不在这里写（`RunFocus.node_anomalies`，概览的「需要注意」按节点各一行）。
  */
 export function anomalyText(
-	item: Pick<RunFocusItem, "anomaly" | "source">,
+	item: Pick<RunFocusItem, "anomaly">,
 	generatedAt: string,
 ): string | null {
 	const { anomaly } = item;
 	if (anomaly === null) return null;
 	switch (anomaly.kind) {
-		case "log":
-			return FOCUS.logReason(
-				anomaly.count ?? 1,
-				LOG_LEVEL_LABEL[anomaly.level ?? "warn"],
-				formatClock(anomaly.at),
-			);
 		case "stale":
 			return staleFor(anomaly.at, generatedAt);
 		case "failed":
 			return FOCUS.sourceFailed;
-		case "retry":
-			return FOCUS.retryReason(item.source.attempt, formatClock(anomaly.at));
 	}
 }
 
 const staleFor = (since: string, generatedAt: string) =>
 	FOCUS.staleFor(formatElapsed(Date.parse(generatedAt) - Date.parse(since)));
 
-/**
- * 「已 2m 10s 无新数据」：从控制面给的 `stale_since` 算起，还有新数据时为 null。和这一项报哪一种异常无关（例如先有 WARN
- * 再不上报，异常报的是 WARN），图表的斜线旁写它。
- */
+/** 「已 2m 10s 无新数据」：从控制面给的 `stale_since` 算起，还有新数据时为 null。图表的斜线旁写它。 */
 export const staleText = (
 	item: Pick<RunFocusItem, "stale_since">,
 	generatedAt: string,

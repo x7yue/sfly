@@ -1,7 +1,7 @@
 // 日志里早于子流程创建写下的行（#517）：日志写入时按「那一刻已知的」secret 参数打码；secret 参数声明在子流程入口上时，
 // 要等那个子流程的实例创建才进入名单，在那之前写下的行里如果有后来才成为 secret 的值，文件里是原文。
 // 读日志的每个出口都在读取时按这次运行此刻的 secret 值再打一遍：按任务读、按运行合并读、下载、实时推送、
-// 关注项里「日志」类异常的说明。写入时已经打过码的行不受影响，没有 secret 参数的运行读出来的日志逐字不变。
+// 关注项来源节点「日志」类异常的说明。写入时已经打过码的行不受影响，没有 secret 参数的运行读出来的日志逐字不变。
 // 这里的运行都改成写入时打码（#505）之前的样子（`LegacyRunsApi`）：测的是没有标记的运行在读取时打码；带标记的见 write-masking.test.ts。
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
 import { readdir, readFile } from "node:fs/promises";
@@ -226,7 +226,7 @@ describe("读日志时按运行此刻的 secret 值再打一遍码", () => {
 		expect(texts(failed?.logs?.lines ?? [])).toEqual(expectedTexts);
 	});
 
-	it("关注项里「日志」类异常的说明文字：取自最近一条 ERROR，读取时按此刻的 secret 值打码", async () => {
+	it("关注项来源节点「日志」类异常的说明文字：取自最近一条 ERROR，读取时按此刻的 secret 值打码", async () => {
 		const { runId, sa, b } = await startRun(LATE_SECRET, true);
 		await createLateSubflow(runId, sa, b);
 
@@ -235,14 +235,15 @@ describe("读日志时按运行此刻的 secret 值再打一遍码", () => {
 		expect(res.status, text).toBe(200);
 		expect(text).not.toContain(LATE);
 		const focus: RunFocus = runFocusApi.focus.response.parse(JSON.parse(text));
-		expect(focus.items[0]?.anomaly).toMatchObject({
+		expect(focus.node_anomalies[0]).toMatchObject({
+			node_id: "sa",
 			kind: "log",
 			level: "error",
 			message: `failed for ${MASK}`,
 		});
 	});
 
-	describe("关注项里「日志」类异常的说明（上限 500 个字符）：打不打码只看完整的出现（#517）", () => {
+	describe("关注项来源节点「日志」类异常的说明（上限 500 个字符）：打不打码只看完整的出现（#517）", () => {
 		const limit = 500;
 		const filler = (n: number) => "e".repeat(n);
 		const partials = [LATE.slice(0, 1), LATE.slice(0, 6), LATE.slice(0, LATE.length - 1)];
@@ -269,7 +270,7 @@ describe("读日志时按运行此刻的 secret 值再打一遍码", () => {
 				const res = await cp.fetch(`/runs/${run.runId}/focus`);
 				const text = await res.text();
 				expect(res.status, text).toBe(200);
-				return runFocusApi.focus.response.parse(JSON.parse(text)).items[0]?.anomaly?.message;
+				return runFocusApi.focus.response.parse(JSON.parse(text)).node_anomalies[0]?.message;
 			};
 			return { writeError, createSubflow, message };
 		}
