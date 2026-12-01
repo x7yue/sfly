@@ -68,9 +68,9 @@ test("列表 + 详情：头部只写版本号和 sha256，发布时间、大小�
 	await expect(versions.nth(1)).toHaveAttribute("data-state", "selected");
 	await expect(versions.nth(1)).toContainText("1.3.0");
 	await expect(versions.nth(1)).toContainText("01-01 09:00");
-	await expect(versions.nth(1)).toContainText("未被锁定");
+	await expect(versions.nth(1)).toContainText("没有场景锁定这个版本");
 	await expect(versions.nth(2)).toContainText("01-01 08:00");
-	await expect(versions.nth(2)).toContainText("被 2 个场景锁定");
+	await expect(versions.nth(2)).toContainText("2 个场景锁定了这个版本");
 	// 当前版本的发布时间、sha256、锁定数在页面上各出现一次（#815）：头部只有版本号和 sha256。
 	const sha130 = (await detail.locator("dd").first().textContent()) ?? "";
 	expect(sha130).toMatch(/^[0-9a-f]{64}$/);
@@ -78,13 +78,13 @@ test("列表 + 详情：头部只写版本号和 sha256，发布时间、大小�
 	const times = (text: string) => shown.split(text).length - 1;
 	expect(times("01-01 09:00")).toBe(1);
 	expect(times(sha130.slice(0, 8))).toBe(1);
-	expect(times("未被锁定")).toBe(1);
+	expect(times("没有场景锁定这个版本")).toBe(1);
 	await expect(detail).not.toContainText("发布于");
 
 	// 切换到旧版本：详情跟着换，链接可以分享。
 	await detail.getByRole("link", { name: "1.2.0" }).click();
 	await expect(page).toHaveURL(/\/packages\?name=demo-checks&version=1\.2\.0$/);
-	await expect(detail).toContainText("被 2 个场景锁定");
+	await expect(detail).toContainText("2 个场景锁定了这个版本");
 	await expect(detail.getByRole("table", { name: "节点类型" }).getByRole("row")).toHaveText([
 		"节点类型输入输出指标与图表",
 		"http_checkHTTP 检查url* · expectstatus没有声明指标",

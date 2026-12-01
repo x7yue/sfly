@@ -484,7 +484,7 @@ export const AGENT_DISABLE = {
 			"它手上任务的任务凭据立即不认：节点里下载产物会收到 401（任务凭据只对下载本项目任务的产物有效）。",
 		queued: (count: number) =>
 			`已经排队等它的 ${count} 个任务停用期间一直排队，恢复之前不会派发，到排队超时（节点的 queue_timeout）失败。`,
-		referenced: (count: number) => `被 ${count} 个场景引用，停用期间这些场景触发时预检会拦下。`,
+		referenced: (count: number) => `${agentUsedBy(count)}，停用期间这些场景触发时预检会拦下。`,
 		notStopped:
 			"停用不会停下那台机器上正在跑的任务：Agent 被断开之后，手上的任务仍在机器上执行；它们在控制面那边已经按失联处理，恢复之后 Agent 重新连上时，控制面按握手决定继续还是放弃，租约已经过期的尝试会被放弃，结果不会被收下。要停下那台机器上的工作，得停 Agent 服务：systemctl --user stop sfly-agent（用 sudo 安装的：sudo systemctl stop sfly-agent）。",
 	},
@@ -607,6 +607,12 @@ export const DURATION_LABEL = "耗时";
  * 「2 / 8 占用」「排队 1」：一台 Agent 的槽位占用和排队的任务数（Agent 管理页的机架、控制台的 Agent 列）。
  * `QUEUED_LABEL` 是「排队」这个词本身：控制台页头的计数（数字另着色）和排队任务的一行时间说明也用它。
  */
+/**
+ * Agent 被多少个场景用到（各场景最新版本里的默认 Agent，或节点另选的 Agent，#814）。和节点包的「锁定了这个版本」
+ * 是两个不同的数，说法分开，不写「被引用」。
+ */
+export const agentUsedBy = (count: number) =>
+	count > 0 ? `${count} 个场景用到它（默认 Agent 或节点指定）` : "没有场景用到它";
 export const slotUsageLabel = (used: number, slots: number) => `${used} / ${slots} 占用`;
 export const QUEUED_LABEL = "排队";
 export const queuedLabel = (count: number) => `${QUEUED_LABEL} ${count}`;

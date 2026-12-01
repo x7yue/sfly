@@ -280,7 +280,8 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 	);
 }
 
-const lockedText = (n: number) => (n > 0 ? `被 ${n} 个场景锁定` : "未被锁定");
+/** 多少个场景锁定了这个版本（各场景最新版本里锁定的节点包版本，#814）；和 Agent 的「用到它」是两个不同的数。 */
+const lockedText = (n: number) => (n > 0 ? `${n} 个场景锁定了这个版本` : "没有场景锁定这个版本");
 
 /** 输入或输出的键，按 schema 里的 order（函数参数顺序）排列；必填的输入、一定会有的输出带 *。 */
 function ioKeys(
