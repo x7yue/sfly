@@ -205,6 +205,8 @@ test("只用键盘：Shift+方向键多选、Tab 到浮动工具条新建注释�
 	await tabTo(page, deleteAnnotationButton(page), "Shift+Tab");
 	await page.keyboard.press("Enter");
 	await expect(annotationFrame(page, "annotation_3")).toHaveCount(0);
+	// 按钮随检查器消失，焦点回到画布区域，方向键接着浏览节点。
+	await expect(canvasRegion(page)).toBeFocused();
 	await page.keyboard.press("ControlOrMeta+s");
 	await expect(page.getByText("已保存为版本 3")).toBeVisible();
 	expect((await savedAnnotations(controlPlane, id))?.map((a) => a.id)).toEqual([

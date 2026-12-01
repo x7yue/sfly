@@ -513,10 +513,14 @@ function Editor({
 		setInspectorOpen(true);
 		focusField(annotationFieldKey(created.id, "title"), { select: true });
 	};
-	/** 删除注释框（只有检查器的删除按钮，#818），成员节点不动。 */
+	/**
+	 * 删除注释框（只有检查器的删除按钮，#818），成员节点不动。按钮随检查器一起消失，焦点回到画布区域
+	 * （用键盘删的接着用方向键浏览节点，不掉到 body 上）。
+	 */
 	const deleteAnnotation = (id: string) => {
 		changeAnnotations((list) => list.filter((a) => a.id !== id));
 		setSelection(NO_SELECTION);
+		document.querySelector<HTMLElement>("[data-canvas-region]")?.focus();
 	};
 	/** 选中注释框（检查结果里的「前往」）。 */
 	const locateAnnotation = (id: string) => {
