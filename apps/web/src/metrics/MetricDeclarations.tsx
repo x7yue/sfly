@@ -35,7 +35,7 @@ export function MetricsAndChartsCell({ info }: { info: NodeMetricsInfo }) {
 	const metrics = metricsOf(info);
 	const charts = chartsOf(info);
 	if (metrics.length === 0 && charts.length === 0) {
-		return <span className="text-xs text-fg-3">没有声明指标</span>;
+		return <span className="text-xs whitespace-nowrap text-fg-3">没有声明指标</span>;
 	}
 	return (
 		<div className="flex flex-col gap-1">
