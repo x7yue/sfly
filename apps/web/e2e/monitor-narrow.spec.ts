@@ -345,8 +345,8 @@ for (const viewport of VIEWPORTS) {
 			// 每一行一样高：没有哪一行因为折行比别的高。
 			const heights = new Set(measured.map((m) => m.height));
 			expect([...heights], `${size}：各行高度`).toHaveLength(1);
-			// 「删除选中的注释框」（Ctrl Shift G，按键最长的一行）也在里面。
-			expect(measured.map((m) => m.text)).toContain("删除选中的注释框");
+			// 「加选节点」（Shift ←/→/↓/↑，按键最长的一行）也在里面。
+			expect(measured.map((m) => m.text)).toContain("加选节点");
 			// 整个面板在窗口里（宽度跟着内容走，也不伸出窗口）。
 			const box = await rectOf(dialog);
 			expect(box.x, size).toBeGreaterThanOrEqual(0);
