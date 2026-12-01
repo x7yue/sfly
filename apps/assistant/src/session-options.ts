@@ -1,6 +1,12 @@
 /** 看管 pi 的会话管理（sessions.ts）用的上限、计时和选项。 */
 
-const TURN_LIMITS = {
+import { ASSISTANT_TURN_MAX_MS } from "@sfly/schema";
+import type { AgentClient } from "./agent.js";
+import type { EventBus } from "./bus.js";
+import type { Clock } from "./clock.js";
+import type { ModelGate } from "./model-health.js";
+
+export const TURN_LIMITS = {
 	/** 一轮最多调用模型的次数（数 pi 的 `turn_start`，第 41 次之前结束）。 */
 	modelCalls: 40,
 	/** 一轮最长的时间（协议里的 {@link ASSISTANT_TURN_MAX_MS}：控制面的会话令牌按它定有效期）。 */
@@ -35,16 +41,16 @@ export const ABORT_MARK_LIMIT = 1000;
  * 不然一个卡住的提交会让这一轮的 `turn_end` 晚于控制面自己补结局的时间。
  */
 export const COMMIT_BUDGET_MS = 30_000;
-const MIN_COMMIT_BUDGET_MS = 2_000;
+export const MIN_COMMIT_BUDGET_MS = 2_000;
 /**
  * 停止一轮时给发结局留的余量：放弃提交之后还要删临时仓库（最多等半秒）、发事件，加上控制面那一头计时比这里早起一个来回的网络时间。
  */
-const COMMIT_STOP_MARGIN_MS = 2_000;
+export const COMMIT_STOP_MARGIN_MS = 2_000;
 /** 一轮开始前整理工作区（初始化、补提交）最多用多久；超过了这一轮照常开始。 */
-const PREPARE_BUDGET_MS = 60_000;
+export const PREPARE_BUDGET_MS = 60_000;
 
 /** 模型没给超时的命令用多少秒：和一轮的时间上限一样（到了上限这一轮反正要结束）。 */
-const DEFAULT_COMMAND_TIMEOUT_SECONDS = TURN_LIMITS.durationMs / 1000;
+export const DEFAULT_COMMAND_TIMEOUT_SECONDS = TURN_LIMITS.durationMs / 1000;
 
 export interface SessionManagerOptions {
 	dataDir: string;

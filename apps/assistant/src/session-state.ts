@@ -1,7 +1,16 @@
 /** 会话管理（sessions.ts）里每个会话、每一轮的状态。 */
 
+import type { ErrorClass, PromptCommandBody, TurnLimit, TurnOutcome } from "@sfly/schema";
+import type { Timer } from "./clock.js";
+import type { PiProcess } from "./pi-process.js";
+import type { Redactor } from "./redact.js";
+import type { SteerBook } from "./steers.js";
+import type { Transcript } from "./transcript.js";
+import type { TurnTranslator } from "./translate.js";
+import type { CommitEvent } from "./workspace.js";
+
 /** 助手服务结束这一轮的结局（停止、上限、结束会话、探不通工作台、等不到旧的进程……）。 */
-interface Ending {
+export interface Ending {
 	outcome: TurnOutcome;
 	reason: string;
 	limit?: TurnLimit;
@@ -9,7 +18,7 @@ interface Ending {
 }
 
 /** 一轮「在停止」（协议「停止一轮」）：从决定结束的那一刻（T0）起的几样东西。 */
-interface Stopping {
+export interface Stopping {
 	ending: Ending;
 	/** T0：决定结束这一轮的那一刻（助手服务自己的时钟）。 */
 	t0: number;
@@ -23,7 +32,7 @@ interface Stopping {
 	closeAfter: boolean;
 }
 
-interface Turn {
+export interface Turn {
 	number: number;
 	startedAt: number;
 	body: PromptCommandBody;
@@ -60,19 +69,19 @@ interface Turn {
 }
 
 /** 一轮结束时的提交（{@link SessionManager.#commitTurn}）：要发的 `platform`（`commit`）事件，和没有改动时工作区里的嵌套仓库（#786）。 */
-interface TurnCommit {
+export interface TurnCommit {
 	event?: CommitEvent;
 	nested?: { paths: string[]; more: boolean };
 }
 
 /** 一轮结束时在进行的提交：到了期限（`deadline`，时钟上的时刻）就取消；收到停止时期限可以缩短（{@link SessionManager.#shortenCommit}）。 */
-interface CommitRun {
+export interface CommitRun {
 	controller: AbortController;
 	deadline: number;
 	timer: Timer | undefined;
 }
 
-interface Session {
+export interface Session {
 	id: string;
 	dir: string;
 	redactor: Redactor;

@@ -14,26 +14,35 @@ import { join, resolve } from "node:path";
 import {
 	ASSISTANT_ABORT_SETTLE_MS,
 	ASSISTANT_STOP_WAIT_MS,
-	ASSISTANT_TURN_MAX_MS,
 	type AssistantErrorCode,
 	type AssistantEvent,
-	type ErrorClass,
 	type PromptCommandBody,
 	SessionId,
 	type SteerCommandBody,
-	type TurnLimit,
-	type TurnOutcome,
 } from "@sfly/schema";
-import { type AgentClient, WORKBENCH_UNREACHABLE, WorkbenchError } from "./agent.js";
-import type { EventBus } from "./bus.js";
+import { WORKBENCH_UNREACHABLE, WorkbenchError } from "./agent.js";
 import { type Clock, realClock, type Timer } from "./clock.js";
 import { type LaunchPaths, prepareLaunch, writeContextFile } from "./launch.js";
-import type { ModelGate } from "./model-health.js";
 import { modelEnvRefs } from "./models.js";
 import { describeError } from "./output.js";
 import { KILL_GRACE_MS, PiProcess } from "./pi-process.js";
 import { RecordedCommits } from "./recorded-commits.js";
 import { forLog, Redactor } from "./redact.js";
+import {
+	ABORT_MARK_LIMIT,
+	ABORT_MARK_TTL_MS,
+	COMMIT_BUDGET_MS,
+	COMMIT_STOP_MARGIN_MS,
+	DEFAULT_COMMAND_TIMEOUT_SECONDS,
+	IDLE_RECLAIM_MS,
+	MAX_PROCESSES,
+	MIN_COMMIT_BUDGET_MS,
+	PREPARE_BUDGET_MS,
+	type SessionManagerOptions,
+	TURN_LIMITS,
+} from "./session-options.js";
+import type { CommitRun, Ending, Session, Stopping, Turn, TurnCommit } from "./session-state.js";
+import { emptyDir, queued, storable, workbenchUnreachable } from "./session-util.js";
 import { mirrorSkillsLocally, workbenchSkillsDir, writeTurnSkills } from "./skills.js";
 import { StartError } from "./start-error.js";
 import { quote, type Steer, SteerBook } from "./steers.js";
@@ -42,12 +51,21 @@ import { TurnTranslator } from "./translate.js";
 import type { TurnConfig } from "./turn-config.js";
 import type { UpstreamError } from "./upstream-error.js";
 import {
-	type CommitEvent,
 	commitChanges,
 	commitEventBody,
 	ensureRepository,
 	PLATFORM_IDENTITY,
 } from "./workspace.js";
+
+// 拆到 session-options.ts 之前就从这里导出的名字。
+export {
+	ABORT_MARK_LIMIT,
+	ABORT_MARK_TTL_MS,
+	COMMIT_BUDGET_MS,
+	IDLE_RECLAIM_MS,
+	MAX_PROCESSES,
+	type SessionManagerOptions,
+};
 
 /**
  * 看管 pi 进程和一轮（#540）：一个会话一个 pi 进程（RPC 模式），一轮从 `prompt` 开始，到 pi 报告 `agent_settled`、
