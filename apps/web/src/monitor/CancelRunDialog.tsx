@@ -50,7 +50,7 @@ const names = (nodes: RunNodeName[]): TextPart[] =>
  * 第一次取消：执行中的任务优雅终止，always 节点照常清理，未开始的节点标记为已取消；
  * 清理期间（已取消、运行还没结束）再次取消即强制终止：always 节点也立即终止。
  */
-export function CancelRunDialog({
+function CancelRunDialog({
 	run,
 	doc,
 	open,

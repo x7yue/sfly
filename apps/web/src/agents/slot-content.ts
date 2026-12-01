@@ -5,7 +5,7 @@ import { focusPreview } from "#/focus/focus-preview";
 import { fixed, joinParts, type TextPart } from "#/lib/untrusted-text";
 
 /** 槽位格里这个任务的关注项：前两项（读数里有异常的在最前）和没显示的个数。 */
-export interface SlotFocus {
+interface SlotFocus {
 	/** `primary`：场景没有设置关注项，显示的是这个节点的主指标。 */
 	mode: RunFocus["mode"];
 	shown: RunFocusItem[];

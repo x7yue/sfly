@@ -29,7 +29,7 @@ import {
  */
 
 /** 列的展示设置。 */
-export interface DataColumnMeta {
+interface DataColumnMeta {
 	/** 单元格的类名。 */
 	className?: string;
 	/** 表头的类名（默认同 className 里的对齐方式之外不加）。 */

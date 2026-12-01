@@ -136,7 +136,7 @@ export async function expireTasks(
  * Agent 可能其实还连着（租约在连接正常时过期、派发消息晚到），这次尝试仍在它上面执行：同时强制取消它，
  * 提交后先于下一次尝试的派发发出（#215）。连接已断开或还没推送 Welcome 时不发，重连时由 Welcome 的 ABANDON 停掉。
  */
-export async function agentLost(
+async function agentLost(
 	driver: ChainDriver,
 	step: Step,
 	task: TaskRow,

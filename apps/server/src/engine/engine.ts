@@ -22,6 +22,7 @@ import {
 import {
 	ACTIVE_STATUSES,
 	isRemovedNodeKind,
+	lockedVersion,
 	type RunningTaskView,
 	type RunState,
 	type StoredNode,
@@ -123,8 +124,6 @@ import {
 	versionInUseMessage,
 } from "./version-conflict.js";
 import type { WriteMasking } from "./write-masking.js";
-
-export { DEFAULT_LEASE_MS } from "./leases.js";
 
 /**
  * 节点进入 queued 后最多排队多久（docs/SEMANTICS.md §3.3 queue_timeout，默认 10 分钟）。
@@ -1549,7 +1548,7 @@ export class Engine implements AgentSessionHandler {
 			return undefined;
 		}
 		const document = await this.#document(step.tx, run.orchestrationVersionId);
-		const packageVersion = document.packages[node.package] ?? "";
+		const packageVersion = lockedVersion(document.packages, node.package) ?? "";
 		// 这台 Agent 上同一个节点包的另一个版本正在执行：装上这个版本会换掉它的代码（#449）。预检拦过，这里是预检之后
 		// 别的运行先派发到这台 Agent 上的。任务以 env_error 失败、不重试，不发给 Agent。
 		const inUse = await otherVersionsInUse(step.tx, conn.ref, node.package, packageVersion);

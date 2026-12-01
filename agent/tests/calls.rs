@@ -70,12 +70,9 @@ async fn an_unreachable_agent_is_reported_with_both_agents_the_address_and_the_p
     let cp = FakeControlPlane::start().await;
     let runner = spawn_agent(AgentOptions::new(&cp.url, "runner-unreachable"));
     cp.hello(0).await;
-    // 一个刚刚释放、没人监听的端口。
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    // 一个没人监听的端口，到这条测试结束都占着（#832）：只是放掉的端口可能被别的测试或 Agent 拿去监听，调用就连到了别人那里。
+    let gone = support::reserve_port();
+    let port = gone.local_addr().unwrap().port();
     hold_task(
         &cp,
         "task-unreachable",

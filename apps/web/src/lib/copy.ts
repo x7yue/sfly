@@ -101,7 +101,7 @@ export const LOG_LEVEL_LABEL: Record<LogLineView["level"], string> = {
 	error: "ERROR",
 };
 /** WARN 和 ERROR 合起来的写法：关注项的 WARN / ERROR 统计。 */
-export const LOG_ALERT_LEVELS = `${LOG_LEVEL_LABEL.warn} / ${LOG_LEVEL_LABEL.error}`;
+const LOG_ALERT_LEVELS = `${LOG_LEVEL_LABEL.warn} / ${LOG_LEVEL_LABEL.error}`;
 
 /** 无新数据时「需要注意」里的推测：有点和没有点两种说法共用。 */
 const STALE_HINT = "可能是节点卡住了，或者 Agent 的指标上报中断了。";
@@ -582,7 +582,7 @@ export const hiddenSeriesLabel = {
 export const ZOOM_IN_DETAIL_LABEL = `要缩放，打开${MONITOR_DETAIL_LABEL}`;
 
 /** 「在详情里查看 fetch」「在日志里查看 10:00:01」：同一页里切到另一个视图或页签去看某样东西（去另一个页面用 {@link openInParts}）。 */
-export const viewInLabel = (place: string, what: string) => `在${place}里查看 ${what}`;
+const viewInLabel = (place: string, what: string) => `在${place}里查看 ${what}`;
 
 /** {@link viewInLabel} 的分段写法：要看的东西里拼着成员写的名字时用（名字各自是一段）。 */
 export const viewInParts = (place: string, what: TextPart[]): TextPart[] => [
@@ -899,4 +899,4 @@ export const focusSourceStatus = (status: NodeStatus, runEnded: boolean): string
  * `chainLabel` 是「主链」或「子流程 <名称>」，给出实例 ID 时带上实例短 ID（只有子流程名称时用 `namedChainLabel`）；`subflowLabel` 是子流程的显示名称，
  * 没有名称字段的旧版本显示节点 ID，填了空名称时显示「未命名子流程」。
  */
-export { chainLabel, namedChainLabel, subflowLabel } from "@sfly/orchestration";
+export { chainLabel, subflowLabel } from "@sfly/orchestration";

@@ -56,7 +56,7 @@ export interface RunLogReader extends Reader<RunLogState> {
 }
 
 /** 控制面说的有问题的任务：列出的（最多一部分）和总数。 */
-export interface FileProblems {
+interface FileProblems {
 	file_problems: RunLogFileProblem[];
 	file_problems_total: number;
 }

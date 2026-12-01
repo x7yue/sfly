@@ -343,6 +343,40 @@ describe("场景", () => {
 			});
 		});
 
+		it("节点 ID 叫 __proto__、constructor、toString：各节点的状态照样都在，没有任务记录的补成 pending（#917）", async () => {
+			const agent = await connect({ name: "agent-a" });
+			const id = await api.orchestrationWith({
+				default_agent: "agent-a",
+				nodes: [
+					{ id: "entry", kind: "entry" },
+					{ id: "__proto__", kind: "package", package: "stub", node: "echo" },
+					{ id: "constructor", kind: "package", package: "stub", node: "echo" },
+					{ id: "toString", kind: "package", package: "stub", node: "echo" },
+				],
+				edges: [
+					{ from: "entry", to: "__proto__", kind: "chain" },
+					{ from: "__proto__", to: "constructor", kind: "chain" },
+					{ from: "constructor", to: "toString", kind: "chain" },
+				],
+				packages: { stub: "1.0.0" },
+			});
+			await api.triggerOk(id);
+			await agent.succeed(await agent.nextAssign());
+			await agent.nextAssign();
+			// 读原文：经 JSON.parse 的对象上 `__proto__` 是自有的键（zod 解析记录时会去掉它）。
+			const res = await api.get("/projects/default/orchestrations");
+			const body = JSON.parse(await res.text()) as {
+				orchestrations: { last_run: { node_states: object } }[];
+			};
+			const states = body.orchestrations[0]?.last_run.node_states ?? {};
+			expect(Object.entries(states)).toEqual([
+				["entry", "success"],
+				["__proto__", "success"],
+				["constructor", "running"],
+				["toString", "pending"],
+			]);
+		});
+
 		it("按名称、说明或 Agent 搜索；按最近运行状态和 Agent 筛选", async () => {
 			const agent = await connect({ name: "agent-a" });
 			await (await connect({ name: "agent-b" })).disconnect();

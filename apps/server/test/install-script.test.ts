@@ -2,6 +2,8 @@
 // 安装到临时的 HOME / SFLY_HOME，检查生成的文件和打印的命令。
 import { execFile, spawn } from "node:child_process";
 import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -178,6 +180,63 @@ describe("install.sh", () => {
 		expect(plain.curlrc).toContain('user-agent = "acme-lab/1.0"');
 		expect(plain.curlrc).not.toContain("netrc");
 	});
+
+	it("下载失败时多等一会儿再试（#832）：uv 安装脚本里的 curl 经临时的 .curlrc 也一样", async () => {
+		const plain = await userAgentConfig("");
+		expect(plain.curlrc).toContain("\nretry = 6\nretry-delay = 10\n");
+	});
+
+	/** 只跑 install.sh 里的 `download`（去掉最后调用 main 的那一行）：返回退出码、用时（秒）和下载到的内容。 */
+	async function downloadOnce(url: string) {
+		const script = (await (await cp.fetch("/install.sh")).text()).replace(/\nmain "\$@"\s*$/, "\n");
+		const out = join(dir, "downloaded");
+		const file = join(dir, "download.sh");
+		await writeFile(
+			file,
+			`${script}\nset +e\nuser_agent='acme-lab/1.0'\ndownload '${url}' '${out}'\n`,
+		);
+		const started = Date.now();
+		const code = await new Promise<number>((resolve) => {
+			const child = spawn("sh", [file], {
+				env: { PATH: process.env.PATH, HOME: home },
+				stdio: "ignore",
+			});
+			child.on("close", (c) => resolve(c ?? -1));
+		});
+		const seconds = (Date.now() - started) / 1000;
+		const body = await readFile(out, "utf8").catch(() => undefined);
+		return { code, seconds, body };
+	}
+
+	it("下载遇到 502：等 10 秒再试，第二次成功；遇到 404 马上失败、只请求一次（#832）", async () => {
+		const requests: number[] = [];
+		const server = createServer((req, res) => {
+			requests.push(Date.now());
+			if (req.url === "/missing") {
+				res.writeHead(404).end("not found");
+			} else if (requests.length === 1) {
+				res.writeHead(502).end("bad gateway");
+			} else {
+				res.writeHead(200).end("agent-binary");
+			}
+		});
+		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+		const { port } = server.address() as AddressInfo;
+		try {
+			const flaky = await downloadOnce(`http://127.0.0.1:${port}/agent`);
+			expect(flaky).toMatchObject({ code: 0, body: "agent-binary" });
+			expect(requests).toHaveLength(2);
+			expect((requests[1] as number) - (requests[0] as number)).toBeGreaterThanOrEqual(9_000);
+
+			requests.length = 0;
+			const missing = await downloadOnce(`http://127.0.0.1:${port}/missing`);
+			expect(missing.code).not.toBe(0);
+			expect(requests).toHaveLength(1);
+			expect(missing.seconds).toBeLessThan(5);
+		} finally {
+			await new Promise((resolve) => server.close(resolve));
+		}
+	}, 30_000);
 
 	it("默认装到 ~/.sfly；aarch64 机器下载 aarch64 的 Agent", async () => {
 		await stub("uname", "case $1 in -m) echo aarch64 ;; *) echo Linux ;; esac");

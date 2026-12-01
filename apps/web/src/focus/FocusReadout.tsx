@@ -21,7 +21,7 @@ import { chartMissingParts, readingFoot, readingLabel } from "./focus-format";
  * `generatedAt` 是这份读数的生成时间（控制面时间）：「多久前」按它算，不随浏览器时钟跳动。`runEnded` 是运行已经结束：
  * 一直待执行的来源节点写「这次运行没有执行」。
  */
-export function FocusReadout({
+function FocusReadout({
 	item,
 	generatedAt,
 	runEnded = false,

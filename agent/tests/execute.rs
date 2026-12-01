@@ -272,10 +272,9 @@ async fn reconnects_after_the_control_plane_ends_the_stream() {
 
 #[tokio::test]
 async fn connects_once_the_control_plane_becomes_reachable() {
-    let port = {
-        let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        probe.local_addr().unwrap().port()
-    };
+    // 控制面上线之前端口占着、不监听（连接被拒绝），上线时在同一个 socket 上监听：中间不会被别人拿去（#832）。
+    let reserved = support::reserve_port();
+    let port = reserved.local_addr().unwrap().port();
     let _agent = spawn_agent(AgentOptions::new(
         &format!("http://127.0.0.1:{port}"),
         "agent-late",
@@ -283,7 +282,7 @@ async fn connects_once_the_control_plane_becomes_reachable() {
     #[allow(clippy::disallowed_methods)] // 造场景：Agent 先启动、控制面过一会儿才起来
     tokio::time::sleep(Duration::from_millis(1500)).await;
 
-    let cp = FakeControlPlane::start_on(port).await;
+    let cp = FakeControlPlane::start_reserved(reserved);
     assert_eq!(cp.hello(0).await.name, "agent-late");
 }
 

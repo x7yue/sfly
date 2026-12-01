@@ -190,7 +190,7 @@ export async function longChainRun(
  * ping 有 level 和 total。{@link focusWallRun} 的状态下：fetch 成功（最终值），fetch2 执行中并有 WARN（它的两项有异常），
  * ping 待执行。控制面给的顺序是有异常的在最前：fetch2 的延迟、吞吐，之后是作者的顺序。
  */
-export const FOCUS_WALL_ITEMS = [
+const FOCUS_WALL_ITEMS = [
 	{ node_id: "fetch", chart: "延迟" },
 	{ node_id: "fetch", chart: "请求数" },
 	{ node_id: "ping", chart: "level" },
