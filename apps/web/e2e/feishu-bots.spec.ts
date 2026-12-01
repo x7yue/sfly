@@ -323,6 +323,8 @@ test("删除前列出引用这个机器人的场景：每个场景可以点开�
 	);
 	await expect(used).toContainText("节点 start 的输入 bot、节点 end 的输入 bot");
 	await expect(dialog).toContainText("删除后这些节点的输入选的机器人不存在");
+	// 只有节点引用它：不写运行通知的那段（#1078）。
+	await expect(dialog).not.toContainText("运行通知的设置");
 
 	await dialog.getByRole("button", { name: "删除", exact: true }).click();
 	await expect(row(page, "压测群")).toHaveCount(0);
