@@ -115,7 +115,10 @@ test("Tab、空白处右键、节点菜单、连线菜单、连线中点、从�
 	await page.mouse.move(near.x, near.y);
 	await page.mouse.move(mid.x, mid.y, { steps: 5 });
 	// 悬停时连线高亮（水平的直线高度是 0，Playwright 判成不可见，所以看属性）。
-	await expect(page.locator('[data-edge="chain:fetch->dispatch"]')).toHaveAttribute("data-highlighted", "true");
+	await expect(page.locator('[data-edge="chain:fetch->dispatch"]')).toHaveAttribute(
+		"data-highlighted",
+		"true",
+	);
 	await expect(page.getByRole("button", { name: "在此插入节点" })).toHaveCount(0);
 	await expect(page.locator(".react-flow__edgelabel-renderer button")).toHaveCount(0);
 
