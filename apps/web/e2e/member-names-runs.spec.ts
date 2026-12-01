@@ -239,7 +239,7 @@ test("运行抽屉、控制台、运行监控（概览、时间线、预设、�
 	await expectField(
 		page,
 		coverage,
-		region("时间线的链行", page.locator("[data-chain-row]").filter({ hasText: "子流程" })),
+		region("时间线的链行", page.locator("[data-chain-row]").nth(1)),
 		SUBFLOW,
 	);
 	await expectField(
