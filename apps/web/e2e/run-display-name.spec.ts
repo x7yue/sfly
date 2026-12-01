@@ -89,9 +89,12 @@ test("运行抽屉、控制台统计和运行记录写成「显示名称（节�
 		.getByRole("table", { name: "历史运行" })
 		.getByRole("row", { name: new RegExp(runId.slice(0, 8)) });
 	// 第一个失败的节点和控制台一样是先失败的 probe（主链的 verify 晚于它失败）。
-	await expect(row.getByRole("cell").nth(2)).toHaveText(
+	// 状态单元格两行：状态，下面是失败原因的一行（#812）。
+	const rowStatus = row.getByRole("cell").nth(2);
+	await expect(rowStatus.locator("[data-status]")).toHaveText(
 		"失败 · 子流程 压测监控 / 探测延迟（probe）",
 	);
+	await expect(rowStatus.locator("[data-failure-reason]")).toHaveText("TimeoutError: 延迟超过阈值");
 	await expect(row.getByRole("img", { name: /^子流程 压测监控 \d\/2$/ })).toBeVisible();
 
 	await page.goto("/");
@@ -247,8 +250,13 @@ test("改了显示名称之后，旧运行仍显示它绑定版本里的名称",
 	const oldRow = page
 		.getByRole("table", { name: "历史运行" })
 		.getByRole("row", { name: new RegExp(oldRun.slice(0, 8)) });
-	await expect(oldRow.getByRole("cell").nth(2)).toHaveText(
+	// 状态单元格两行：状态，下面是失败原因的一行（#812）。
+	const oldRowStatus = oldRow.getByRole("cell").nth(2);
+	await expect(oldRowStatus.locator("[data-status]")).toHaveText(
 		"失败 · 子流程 压测监控 / 探测延迟（probe）",
+	);
+	await expect(oldRowStatus.locator("[data-failure-reason]")).toHaveText(
+		"TimeoutError: 延迟超过阈值",
 	);
 	await expect(oldRow.getByRole("img", { name: /^子流程 压测监控 / })).toBeVisible();
 
