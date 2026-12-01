@@ -1,5 +1,11 @@
 """输出、进度、指标里的 NaN 和无穷：在哪、怎么写进报错（#844 从 sfly.context 拆出）。"""
 
+from __future__ import annotations
+
+import json
+import math
+
+
 def non_finite_places(value: object) -> list[tuple[str, float]]:
     """`value`（嵌套的 dict、list、tuple）里的 NaN 和无穷：（位置, 值），按出现的先后。
     位置写成节点代码里取到它的写法：`ratio`、`stats["items"][2]`。JSON 里没有这些值，

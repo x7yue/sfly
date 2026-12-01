@@ -1,5 +1,23 @@
 """本地执行读执行器留下的东西：事件管道、日志和记成的几种记录（#844 从 sfly.local 拆出）。"""
 
+from __future__ import annotations
+
+import bisect
+import dataclasses
+import json
+import os
+import queue
+import threading
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import IO, Any, Literal
+
+from sfly.actions import MAX_NAME_CHARS, MAX_REASON_CHARS, MAX_VALUE_CHARS
+from sfly.context import ACTION_RESULTS, ActionResult, monotonic_ms
+from sfly.feishu import raw_message_problem, text_message
+
 #: 一行日志的最大字节数；更长的行被拆成多行（与 Agent 相同）。
 #: 事件管道里的日志（SDK 日志的消息、不认识的内容）也一样。
 _MAX_LINE_BYTES = 64 * 1024

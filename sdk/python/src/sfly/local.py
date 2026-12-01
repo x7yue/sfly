@@ -40,29 +40,38 @@
 
 from __future__ import annotations
 
-import bisect
-import dataclasses
 import json
 import os
-import queue
 import signal
 import subprocess
 import sys
-import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO, Any, Literal
+from typing import Any
 
-from sfly.actions import MAX_NAME_CHARS, MAX_REASON_CHARS, MAX_VALUE_CHARS
-from sfly.context import ACTION_RESULTS, ActionResult, monotonic_ms
-from sfly.feishu import raw_message_problem, text_message
+# 拆出去的公开名字照旧可以从 sfly.local 导入（`X as X` 是明确的转出）。
+from sfly.inputs import input_problems as input_problems
+from sfly.inputs import referenced_agents as referenced_agents
+from sfly.inputs import referenced_feishu_bots as referenced_feishu_bots
+from sfly.local_events import _STDERR_TAIL_BYTES, _EventsPipe, _loads_strict, _Pump
+from sfly.local_events import ActionCount as ActionCount
+from sfly.local_events import ActionRecord as ActionRecord
+from sfly.local_events import ActionSummary as ActionSummary
+from sfly.local_events import Execution as Execution
+from sfly.local_events import LogLine as LogLine
+from sfly.local_events import MetricPoint as MetricPoint
+from sfly.local_events import NodeError as NodeError
+from sfly.local_events import Notification as Notification
+from sfly.local_events import Progress as Progress
+from sfly.local_events import Status as Status
 
 #: 取消时从 SIGTERM 到强制杀掉的默认宽限期（秒，docs/SEMANTICS.md §3.4）。
 DEFAULT_GRACE = 10.0
 #: 处理读到的日志与事件、检查取消和进程状态的间隔（秒）。
 _TICK = 0.05
+
+
 class Cancellation:
     """取消请求：`cancel()` 优雅取消（取消标记 + SIGTERM + 宽限期），`cancel(force=True)` 立即杀掉。
 

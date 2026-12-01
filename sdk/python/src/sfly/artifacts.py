@@ -1,5 +1,18 @@
 """`ctx.artifacts`：保存产物、按产物引用下载产物（#844 从 sfly.context 拆出）。"""
 
+from __future__ import annotations
+
+import _thread
+import json
+import os
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+# 只在用到时导入 pathlib（执行器的启动路径，见 sfly.context 开头）。
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
 class Artifacts:
     """`ctx.artifacts`：把文件保存为产物。
 
@@ -121,6 +134,9 @@ class Artifacts:
                 size = _data_size(data)
                 saved = self._saved_bytes(excluding=target)
                 if saved + size > self._limit:
+                    # sfly.context 导入这个模块：异常留在那里（报错写的是它的全名），用到时再导入。
+                    from sfly.context import ArtifactLimitExceeded
+
                     raise ArtifactLimitExceeded(name, size, saved, self._limit)
             if isinstance(data, bytes):
                 target.write_bytes(data)

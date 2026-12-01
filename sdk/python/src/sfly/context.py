@@ -183,9 +183,16 @@ import json
 import math
 import os
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, get_args
+
+# 拆出去的公开名字照旧可以从 sfly.context 导入（`X as X` 是明确的转出）。
+from sfly.artifacts import Artifacts as Artifacts
+from sfly.non_finite import _is_finite, _shown
+from sfly.non_finite import describe_non_finite as describe_non_finite
+from sfly.non_finite import non_finite_name as non_finite_name
+from sfly.non_finite import non_finite_places as non_finite_places
 
 # 执行器每个任务启动一个进程（#76），导入 sfly 在每个任务的启动路径上：pathlib、threading、shutil、
 # traceback、urllib.parse 只在构造 Context、保存产物、记录异常时才用到，推迟到用到时再导入。

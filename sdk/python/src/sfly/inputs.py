@@ -1,5 +1,11 @@
 """本地执行的参数校验（#844 从 sfly.local 拆出）。"""
 
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from typing import Any
+
 # ---- 参数校验（与 packages/orchestration/src/inputs.ts 一致）----
 
 

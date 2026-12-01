@@ -11,8 +11,6 @@ apps/server/src/sessions/session-service.ts | 1452 | #844 待拆：先挪成块�
 evals/assistant/aeval/rpcprobe.py | 1432 | #844 待拆
 evals/assistant/container/rpcprobe_run.py | 1373 | #844 待拆
 apps/web/src/editor/ScenarioEditor.tsx | 1282 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
-sdk/python/src/sfly/context.py | 1200 | #844 待拆
-sdk/python/src/sfly/local.py | 1186 | #844 待拆
 apps/web/src/components/canvas/FlowCanvas.tsx | 1155 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
 apps/web/src/monitor/BottomPanel.tsx | 1128 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
 apps/web/src/monitor/ChartWorkspace.tsx | 1084 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
