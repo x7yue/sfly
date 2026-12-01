@@ -3,7 +3,16 @@
 // 阻断的问题（开发版本没有加载、值接到类型不符的输入）和以前一样：预检的问题退出码 2；入口参数的问题报「入口参数不对」，
 // 值接到类型不符的输入时标题改说实际的问题（#444）。
 // 真实的 sfly 进程对测试控制面，运行由假 Agent 接收。
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { echo, orchestration, param, spawn } from "./support/chains.js";
 import { FakeAgent } from "./support/fake-agent.js";
@@ -122,6 +131,49 @@ describe("sfly run start 的预检警告 → 控制面", { timeout: 60_000 }, ()
 		expect(result.stderr).toBe(
 			[...WARNING_LINES, `等它结束：sfly run wait ${runId}`, ""].join("\n"),
 		);
+	});
+
+	it("槽位不够的警告（#475）：主链加 5 个子流程都派到 4 槽位的 Agent，文本输出和 --json 都有，照常触发", async () => {
+		// 用另一台 Agent：这两次运行的任务占着它的槽位，不影响别的用例用的 agent-a。
+		const slotted = await FakeAgent.connect(cp.grpcUrl, { name: "agent-slots", slots: 4 });
+		onTestFinished(() => slotted.disconnect());
+		const subflows = ["s1", "s2", "s3", "s4", "s5"];
+		const name = `槽位场景-${++scenes}`;
+		const id = await api.orchestrationWith(
+			{
+				...orchestration(
+					[
+						[
+							{ id: "entry", kind: "entry", params: [] },
+							...subflows.map((s) => spawn(`go-${s}`)),
+							echo("soak"),
+						],
+						...subflows.map((s) => [
+							{ id: s, kind: "subflow_entry", name: `监控${s.slice(1)}`, params: [] },
+							echo(`watch-${s}`),
+						]),
+					],
+					subflows.map((s) => [`go-${s}`, s] as [string, string]),
+				),
+				default_agent: "agent-slots",
+			},
+			name,
+		);
+		const message =
+			"场景同时最多会在 Agent agent-slots 上执行 6 个任务（主链和子流程 监控1（s1）、监控2（s2）、监控3（s3）、监控4（s4）、监控5（s5）各一个），它只有 4 个槽位：多出来的任务会排队，排队超时（默认 10 分钟）还没派发就会失败。在那台机器的 agent.env 里把 SFLY_SLOTS 设成至少 6 并重启 Agent，或者把一部分节点派到别的 Agent";
+
+		const text = await cli("run", "start", name);
+		expect(text.code, text.stderr).toBe(0);
+		expect(text.stdout).toContain(
+			["警告（1）：不影响触发，运行已经触发", `  - agent_slots_short：${message}`].join("\n"),
+		);
+
+		const json = await cli("run", "start", name, "--json");
+		expect(json.code, json.stderr).toBe(0);
+		expect((JSON.parse(json.stdout) as { warnings: unknown }).warnings).toEqual([
+			{ code: "agent_slots_short", message },
+		]);
+		expect(await runsOf(id)).toHaveLength(2);
 	});
 
 	it("--wait：警告写在 stderr 的「已触发运行」之后，stdout 仍然只有摘要", async () => {

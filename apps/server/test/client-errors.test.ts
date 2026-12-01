@@ -1,17 +1,9 @@
-import { createServer } from "node:net";
 import { ApiError, type Client } from "@sfly/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { observedClient, startClientControlPlane } from "./support/client.js";
 import { ManualClock } from "./support/manual-clock.js";
+import { closedPort } from "./support/ports.js";
 import type { TestControlPlane } from "./support/test-control-plane.js";
-
-async function closedPort(): Promise<number> {
-	const server = createServer();
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const { port } = server.address() as { port: number };
-	await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
-	return port;
-}
 
 describe("API 客户端的错误和控制面时间", () => {
 	const clock = new ManualClock("2026-01-01T00:00:00.000Z");

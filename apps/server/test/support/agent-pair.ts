@@ -1,6 +1,7 @@
 import { createServer, type Socket } from "node:net";
 import { agentBinary } from "./agent-binary.js";
 import { FakeAgent } from "./fake-agent.js";
+import { holdClosedPort } from "./ports.js";
 import { createStubVenv, type RealAgent, startRealAgent } from "./real-agent.js";
 
 /**
@@ -66,10 +67,8 @@ export async function registerBrokenPeers(
 	const silent = createServer((socket) => sockets.push(socket));
 	await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
 	const silentPort = (silent.address() as { port: number }).port;
-	const released = createServer();
-	await new Promise<void>((resolve) => released.listen(0, "127.0.0.1", resolve));
-	const gonePort = (released.address() as { port: number }).port;
-	await new Promise((resolve) => released.close(resolve));
+	const gone = await holdClosedPort();
+	const gonePort = gone.port;
 	const fakes = [
 		await FakeAgent.connect(grpcUrl, { name: names.gone, peer: { port: gonePort } }),
 		await FakeAgent.connect(grpcUrl, { name: names.silent, peer: { port: silentPort } }),
@@ -81,6 +80,7 @@ export async function registerBrokenPeers(
 			await Promise.all(fakes.map((f) => f.disconnect()));
 			for (const socket of sockets) socket.destroy();
 			await new Promise((resolve) => silent.close(resolve));
+			await gone.release();
 		},
 	};
 }
