@@ -340,7 +340,6 @@ function Editor({
 		readyRun?.run,
 		readyRun?.overlay,
 		readyRun?.metrics,
-		readyRun?.focus,
 		runNow,
 	);
 	const runFlow = useRunFlow(readyRun?.doc, nodes);
@@ -500,20 +499,25 @@ function Editor({
 		history.checkpoint(key);
 		setMeta((m) => ({ ...m, annotations: update(m.annotations) }));
 	};
-	/** 新建注释框，算一步撤销：选中它，标题输入框拿到焦点（默认标题整段选中）。 */
-	const addAnnotation = (members: Pick<Annotation, "nodes" | "subflows">) => {
-		const created = newAnnotation(meta.annotations, members);
+	/**
+	 * 用选中的一组节点新建注释框（只有多选的浮动工具条，#818），算一步撤销：节点全被选中的子流程记为子流程成员，
+	 * 其余记为节点成员；选中它，标题输入框拿到焦点（默认标题整段选中）。
+	 */
+	const addAnnotationAround = (ids: readonly string[]) => {
+		const created = newAnnotation(meta.annotations, annotationMembersOfSelection(doc, ids));
 		changeAnnotations((list) => [...list, created]);
 		setSelection(selectAnnotation(created.id));
 		setInspectorOpen(true);
 		focusField(annotationFieldKey(created.id, "title"), { select: true });
 	};
-	/** 用选中的一组节点新建：节点全被选中的子流程记为子流程成员，其余记为节点成员。 */
-	const addAnnotationAround = (ids: readonly string[]) =>
-		addAnnotation(annotationMembersOfSelection(doc, ids));
+	/**
+	 * 删除注释框（只有检查器的删除按钮，#818），成员节点不动。按钮随检查器一起消失，焦点回到画布区域
+	 * （用键盘删的接着用方向键浏览节点，不掉到 body 上）。
+	 */
 	const deleteAnnotation = (id: string) => {
 		changeAnnotations((list) => list.filter((a) => a.id !== id));
 		setSelection(NO_SELECTION);
+		document.querySelector<HTMLElement>("[data-canvas-region]")?.focus();
 	};
 	/** 选中注释框（检查结果里的「前往」）。 */
 	const locateAnnotation = (id: string) => {
@@ -585,11 +589,10 @@ function Editor({
 		centerOn(found.box, ANNOTATION_TITLE_SPACE);
 	};
 
-	// —— 注释框：浮动工具条、把节点拖进拖出（FlowCanvas 的 annotationEdit）；改标题只在检查器里（#817）——
+	// —— 注释框：浮动工具条、把节点拖进拖出（FlowCanvas 的 annotationEdit）；改标题、删除只在检查器里（#817、#818）——
 	const annotationActions: AnnotationEdit = {
 		setColor: (id, color) =>
 			changeAnnotations((list) => updateAnnotation(list, id, (a) => withColor(a, color))),
-		remove: deleteAnnotation,
 		create: addAnnotationAround,
 		// 不另记一步撤销：拖动开始时已经记下了，松手时改的注释框和这次拖动合成一步。
 		drop: (drop) =>
@@ -612,7 +615,6 @@ function Editor({
 	const annotationEdit = useMemo<AnnotationEdit>(
 		() => ({
 			setColor: (id, color) => annotationHandlers.current.setColor(id, color),
-			remove: (id) => annotationHandlers.current.remove(id),
 			create: (ids) => annotationHandlers.current.create(ids),
 			drop: (drop) => annotationHandlers.current.drop(drop),
 		}),
@@ -715,21 +717,6 @@ function Editor({
 	useShortcut("canvas-add", openAddMenu, !running);
 	useShortcut("canvas-undo", history.undo, !running);
 	useShortcut("canvas-redo", history.redo, !running);
-	useShortcut(
-		"canvas-annotate",
-		() => {
-			if (shownSelection.kind === "nodes") addAnnotationAround(shownSelection.ids);
-		},
-		!running,
-	);
-	useShortcut(
-		"canvas-annotation-delete",
-		() => {
-			const id = selectedAnnotation(shownSelection);
-			if (id) deleteAnnotation(id);
-		},
-		!running,
-	);
 	// —— 整理布局：主链按注释框分段折行，子流程排在触发它的那一行下面（@sfly/orchestration，与初始布局同一套算法） ——
 	// 整理之后画布把视图摆到看得清的大小（FlowCanvas 的 tidied）。
 	const [tidied, setTidied] = useState(0);
@@ -814,7 +801,6 @@ function Editor({
 		},
 		onLocate: locate,
 		onDelete: deleteNodes,
-		onAddAnnotation: addAnnotationAround,
 		onChangeAnnotation: (next, field) =>
 			changeAnnotations(
 				(list) => updateAnnotation(list, next.id, () => next),
@@ -826,7 +812,7 @@ function Editor({
 
 	/**
 	 * 焦点移到检查器里第一个可操作的控件：当前页签里的；没有页签的检查器（多选、注释框）里标了 `data-focus-start`
-	 * 的区域里的（多选是「添加注释框」，注释框是标题输入框），标题区的收起、删除按钮不算。
+	 * 的区域里的（多选是「删除选中的节点」，注释框是标题输入框），标题区的收起、删除按钮不算。
 	 */
 	const focusInspector = () => {
 		setInspectorOpen(true);
@@ -937,10 +923,8 @@ function Editor({
 											tidy,
 											undo: history.undo,
 											redo: history.redo,
-											addAnnotationAround,
 											annotations: (nodeId) => ({
 												annotations: meta.annotations,
-												onAdd: () => addAnnotationAround([nodeId]),
 												onJoin: (id) =>
 													changeAnnotations((list) =>
 														updateAnnotation(list, id, (a) => withNode(a, nodeId)),
@@ -1011,10 +995,6 @@ function Editor({
 							nodeOf={nodeOf}
 							info={runInfo}
 							saved={versioning.base.document}
-							onSelectNode={(id) => {
-								setSelection(selectNode(id));
-								focusInspector();
-							}}
 							onCollapse={() => setInspectorOpen(false)}
 							onEscape={focusCanvasNode}
 						/>

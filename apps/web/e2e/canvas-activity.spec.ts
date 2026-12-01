@@ -46,7 +46,7 @@ test("执行中的节点卡片写出正在做的动作和已持续多久，没�
 	await expect(verifyActivity).toContainText("保持 4 小时");
 	await expect(verifyActivity).toContainText("1h 43m");
 	// 名称里状态后面接着卡片右侧的数字（执行中的进度或已运行时长、已完成的耗时），再是「正在做 X」；
-	// verify 是第 2 次尝试，重试是节点的事，不让主指标变成异常（#807），名称到这里为止。
+	// verify 是第 2 次尝试：重试是节点的事，不让主指标变成异常（#807），卡片上也不写关注项（#819），名称到这里为止。
 	await expect(verifyCard).toHaveAccessibleName(
 		/^节点 verify，.+ 执行中 [\d/dhms. ]+ 正在做 保持 4 小时$/,
 	);

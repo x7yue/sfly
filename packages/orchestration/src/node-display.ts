@@ -9,7 +9,7 @@ import { subflowLabel } from "./chain-label.js";
 
 /**
  * 一个节点显示成什么：画布卡片、检查器、版本查看画布和运行监控页共用，不各算各的。
- * 分两种写法：卡片上（{@link nodeCardText}，标题加头部种类名）和卡片以外（{@link nodeOutsideCardText}，
+ * 分两种写法：卡片上（{@link nodeCardText}，标题加第二行的类型标题）和卡片以外（{@link nodeOutsideCardText}，
  * 一句说明文字）。节点有显示名称时，卡片上显示名称是标题；卡片以外写节点的名字时写成「显示名称（节点 ID）」
  * （{@link nodeNameWithId}、{@link nameWithId}）。
  */
@@ -57,7 +57,7 @@ export function subflowLabels(doc: {
 
 /**
  * 不带显示名称时的卡片标题（节点类型标题、子流程名称……）：清掉显示名称后卡片上写的就是它，
- * 所以改名输入框和检查器的显示名称输入框拿它做占位提示。
+ * 所以检查器的显示名称输入框拿它做占位提示；检查器的标题也写它，不写显示名称（#820）。
  */
 export function nodeDefaultTitle(node: StoredNode, lookup: NodeDisplayLookup): string {
 	switch (node.kind) {
@@ -76,7 +76,7 @@ export function nodeDefaultTitle(node: StoredNode, lookup: NodeDisplayLookup): s
 }
 
 /**
- * 卡片头部 ID 旁的种类名：包节点不显示（标题就是节点类型），标题已经说明种类时也不重复
+ * 卡片第二行的种类名：包节点不写（标题就是节点类型），标题已经说明种类时也不重复
  * （入口节点标题「入口」、异步任务节点标题「异步任务」）。
  */
 function cardCaption(kind: StoredNodeKind, title: string): string | undefined {
@@ -96,7 +96,7 @@ export const nodeDisplayName = (
 	undefined;
 
 /**
- * 卡片上的写法：`title` 是卡片标题，`caption` 是头部 ID 旁的种类名（不需要时为 undefined）。
+ * 卡片上的写法：`title` 是卡片标题，`caption` 是第二行的类型标题（不需要时为 undefined，卡片第二行另写，见 web 的 `cardSubtitle`）。
  * 有显示名称时标题是显示名称，原来的标题（节点类型标题、「等待 30s」……）挪到 `caption`。
  */
 export function nodeCardText(

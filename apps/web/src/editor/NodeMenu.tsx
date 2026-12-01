@@ -22,13 +22,13 @@ export interface NodeMenuEdit {
 	connections: { in: number; out: number };
 	onDisconnect(side: "in" | "out"): void;
 	onDelete(): void;
-	/** 「复制输出引用」之后一组：添加、加入、移出注释框（annotation-menu.tsx）。 */
+	/** 「复制输出引用」之后一组：加入、移出注释框（annotation-menu.tsx）。 */
 	annotationItems?: ReactNode;
 }
 
 /**
  * 节点的右键菜单（鼠标右键，或焦点在节点上按 Shift+F10 / 菜单键）。顺序：
- * 复制节点 ID、复制输出引用、（添加注释框、加入注释框、移出注释框）、断开入线、断开出线、删除。
+ * 复制节点 ID、复制输出引用、（加入注释框、移出注释框）、断开入线、断开出线、删除。
  * 改显示名称只在检查器里（#817）。
  * 入口节点没有「删除」；做不了的项禁用并写明原因。快捷键文字来自注册表。
  */

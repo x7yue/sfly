@@ -46,7 +46,6 @@ test("添加停止子流程节点：检查器只列出本链在它之前触发�
 	});
 	await page.goto(`/orchestrations/${id}`);
 	await expect(nodeCard(page, "early")).toContainText("停止子流程");
-	await expect(nodeCard(page, "early")).toContainText("未选择子流程");
 	await expect(nodeCard(page, "early")).toContainText("1 警告");
 
 	// 校验面板列出新警告。

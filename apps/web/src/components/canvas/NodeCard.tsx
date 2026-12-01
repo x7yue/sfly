@@ -10,11 +10,10 @@ import { untrustedPlain } from "#/lib/untrusted-text";
 import { BaseHandle } from "@/components/ui/base-handle";
 import { BaseNode, BaseNodeHeaderTitle } from "@/components/ui/base-node";
 import { ActivityLine } from "./ActivityLine";
-import { FocusBadge } from "./CardFocus";
 import { CANVAS_GROUND, type NodeDecoration, useFlowCanvas } from "./context";
 import type { SfNode } from "./flow";
 import { NODE_HEIGHT, NODE_RADIUS, NODE_WIDTH, PORT_SIZE, PORTS } from "./geometry";
-import { idParts, KIND_META, nodeSlot, nodeTags } from "./node-display";
+import { cardSubtitle, idParts, KIND_META, nodeTags } from "./node-display";
 import { WarningBadge } from "./WarningBadge";
 import { LOD_HIDDEN, ZOOM_TEXT_12, ZOOM_TEXT_TITLE } from "./zoom-text";
 
@@ -75,12 +74,12 @@ type SfKindIcon = (typeof KIND_META)[keyof typeof KIND_META]["icon"];
 
 /**
  * 节点卡片（docs/DESIGN-SYSTEM.md §2.3「站点胶囊」）：一枚矮胶囊，左边一盏站点灯（编辑时是种类图标，运行时是状态标记），
- * 第一行是标题和右侧的数字（运行时的进度、耗时；编辑时的警告），第二行是节点 ID（放不下时保留结尾）、
- * 原来的标题（有显示名称时）和配置摘要，运行时换成失败原因或主指标；执行中、等待中的底边有一条进度线。
- * 执行中的站第二行写此刻正在做的事（有主指标时另起一行）；有关注项时上边线外左侧是个数，开始执行后两行字下面列出前两项，
- * 卡片按内容长高。上边线外右侧是标签（always、另选的 Agent、重试）。端口常显：左侧链入口，右侧链出口，
- * 异步任务节点底部的调度出口；子流程入口节点左侧接收调度连线。叠加的运行状态、正在做的事、主指标、关注项、差异标记
- * 来自 FlowCanvas 的 decorateNode（见 context.ts）。
+ * 第一行是标题和右侧的数字（运行时的进度、耗时；编辑时的警告），第二行是节点类型的标题（已经是卡片标题时是备注的第一句，
+ * 都没有时是节点 ID，见 cardSubtitle），运行时后面接失败原因或主指标；执行中、等待中的底边有一条进度线。
+ * 执行中的站第二行写此刻正在做的事（有主指标时另起一行，卡片按内容长高）。上边线外右侧是标签（always、另选的 Agent、
+ * 重试）。端口常显：左侧链入口，右侧链出口，异步任务节点底部的调度出口；子流程入口节点左侧接收调度连线。
+ * 叠加的运行状态、正在做的事、主指标、差异标记来自 FlowCanvas 的 decorateNode（见 context.ts）。关注项不在卡片上，
+ * 在运行监控概览里（#819）。
  */
 export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 	const { info, ports, grounds, decorateNode } = useFlowCanvas();
@@ -90,6 +89,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 	const meta = KIND_META[node.kind];
 	const { title, caption } = nodeCardText(node, info);
 	const named = nodeDisplayName(node) !== undefined;
+	const subtitle = cardSubtitle({ id, title, caption, note });
 	const warnings = info.warnings.get(id) ?? [];
 	const decoration = decorateNode?.(id, node);
 	const running = decoration?.run !== undefined;
@@ -103,32 +103,23 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 		decoration?.run === "done" || decoration?.run === "skipped" || decoration?.run === "stopped";
 	const port = ports.get(id) ?? { in: false, out: false, dispatch: false };
 	const tags = nodeTags(node);
-	const slot = nodeSlot(node);
 	const ids = idParts(id);
-	// 有显示名称时第二行写原来的标题（节点类型、「停止「监控」」……），和显示名称相同时不写；
-	// 摘要已经写在里面时不再重复。
-	const shownCaption = named && caption !== title ? caption : undefined;
-	const shownSlot = shownCaption?.includes(slot.text) ? undefined : slot;
 	const isStart = node.kind === "entry" || node.kind === "subflow_entry";
 	const cardId = useId();
 	const statusId = useId();
 	const noteId = useId();
 	const activityId = useId();
-	const focusId = useId();
 	const activity = decoration?.activity;
-	const focus = decoration?.focus;
-	const focusRows = focus?.rows;
-	// 「正在做」写在第二行 ID 后面（代替配置摘要）；第二行已经有失败原因、主指标时另起一行。关注项列在两行字下面。
-	// 多出来的行让卡片按内容长高（缩小视图时它们都隐藏，卡片回到原高度）。
-	const activityRow = activity !== undefined && decoration?.detail !== undefined;
-	const grows = focusRows !== undefined || activityRow;
+	// 「正在做」写在第二行的类型标题后面；第二行已经有失败原因、主指标时另起一行，卡片按内容长高
+	// （缩小视图时这一行隐藏，卡片回到原高度）。
+	const grows = activity !== undefined && decoration?.detail !== undefined;
 
 	return (
 		<BaseNode
 			role="button"
 			tabIndex={-1}
 			// 名称：「节点 ID，种类，标题」（aria-label，由自己的 id 引用）接上右侧的状态（运行状态和数字、警告、差异标记），
-			// 执行中再接上「正在做 X」，有关注项时最后是关注项的个数（有异常时写几项需要注意、为什么）。
+			// 执行中再接上「正在做 X」。
 			id={cardId}
 			aria-label={[
 				`节点 ${id}`,
@@ -137,9 +128,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 			]
 				.filter(Boolean)
 				.join("，")}
-			aria-labelledby={[cardId, statusId, activity && activityId, focus && focusId]
-				.filter(Boolean)
-				.join(" ")}
+			aria-labelledby={[cardId, statusId, activity && activityId].filter(Boolean).join(" ")}
 			// 备注是描述：读屏用户用方向键切到节点时跟在名称后面读到（图标本身不可聚焦，见 NoteIcon）。
 			aria-describedby={note ? noteId : undefined}
 			aria-pressed={selected}
@@ -186,7 +175,6 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				"data-[mark=removed]:border-dashed data-[mark=removed]:border-danger data-[mark=removed]:text-fg-2 data-[mark=removed]:[&_[data-slot=base-node-title]]:line-through",
 			)}
 		>
-			{focus && <FocusBadge id={focusId} focus={focus} />}
 			{tags.length > 0 && (
 				// 标签贴在卡片上边线外面：语义缩放时标签和标题的字都会放大，压进卡片就会盖住标题。
 				<div className={cn("absolute right-5 bottom-[calc(100%-1px)] flex gap-1", LOD_HIDDEN)}>
@@ -266,56 +254,35 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 					)}
 				>
 					{/*
-					 * 第二行只排一行：放不下的项折到下一行、被裁掉（flex-wrap + 一行高 + overflow-hidden），不会剩下半个字。
-					 * 节点 ID 不让位（开头截断、结尾整段始终可见；运行时有失败原因、主指标时最多占六成）；摘要至少要放得下
-					 * 三个半字，原来的标题排在最后，放不下就整项不显示（它们都在检查器里）。
+					 * 第二行只排一行：节点类型的标题（或备注的第一句、节点 ID），放不下时截断，全文在悬停提示里；
+					 * 运行时后面有失败原因、主指标、正在做的事时它最多占六成，后面放不下的项折到下一行、被裁掉
+					 * （flex-wrap + 一行高 + overflow-hidden），不会剩下半个字。参数和引用的细节在检查器里。
 					 */}
-					<div
-						data-empty={(!decoration?.detail && shownSlot?.empty) || undefined}
-						className="flex h-[1.35em] min-w-0 flex-1 flex-wrap items-center gap-x-2 overflow-hidden"
-					>
+					<div className="flex h-[1.35em] min-w-0 flex-1 flex-wrap items-center gap-x-2 overflow-hidden">
 						<span
 							aria-hidden
-							title={id}
+							data-node-subtitle={subtitle.source}
+							title={untrustedPlain(subtitle.text)}
 							className={cn(
-								"flex shrink-0 font-mono text-fg-2",
-								// 运行时的失败原因、主指标、正在做的事排在 ID 后面，ID 最多占六成；其余时候 ID 优先，放得下摘要才显示摘要。
+								"flex min-w-0 shrink-0 text-fg-2",
+								subtitle.source === "id" && "font-mono",
 								decoration?.detail || activity ? "max-w-[60%]" : "max-w-full",
 							)}
 						>
-							{ids.head && <span className="min-w-[1.5ch] truncate">{ids.head}</span>}
-							<span className="flex-none">{ids.tail}</span>
+							{subtitle.source === "id" ? (
+								// 节点 ID 开头截断、结尾整段始终可见（idParts）。
+								<>
+									{ids.head && <span className="min-w-[1.5ch] truncate">{ids.head}</span>}
+									<span className="flex-none">{ids.tail}</span>
+								</>
+							) : (
+								<span className="truncate">
+									<UntrustedText text={subtitle.text} />
+								</span>
+							)}
 						</span>
 						{decoration?.detail ??
-							(activity ? (
-								<ActivityLine id={activityId} activity={activity} variant="inline" />
-							) : (
-								<>
-									{shownSlot && (
-										<span
-											aria-hidden
-											className={cn(
-												// 按三个半字的宽度判断放不放得下（basis），放得下再撑满。
-												"min-w-0 shrink grow basis-[3.5em] truncate",
-												// 还没有配置的摘要（没有参数、没有映射）用辅助文字、非等宽，不像一个配置值。
-												shownSlot.empty ? "text-fg-3" : "font-mono text-fg-2",
-											)}
-										>
-											<UntrustedText text={shownSlot.text} />
-										</span>
-									)}
-									{shownCaption && (
-										// 原来的标题排在最后、最多五个字宽、不压缩摘要：放不下时它整个折走，摘要留下；
-										// 缩放低于 90%（data-compact）时第二行的字已经放大，不再显示它。
-										<span
-											aria-hidden
-											className="max-w-[5.2em] shrink-0 truncate in-data-[compact=true]:hidden"
-										>
-											<UntrustedText text={shownCaption} />
-										</span>
-									)}
-								</>
-							))}
+							(activity && <ActivityLine id={activityId} activity={activity} variant="inline" />)}
 					</div>
 					{note && (
 						<NoteIcon
@@ -328,10 +295,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 						/>
 					)}
 				</div>
-				{activity && activityRow && (
-					<ActivityLine id={activityId} activity={activity} variant="row" />
-				)}
-				{focusRows}
+				{activity && grows && <ActivityLine id={activityId} activity={activity} variant="row" />}
 			</div>
 			{decoration?.progress !== undefined && (
 				// 进度线（执行中有总数的进度）：卡片底边一条 2px 的线，看全图时收起。

@@ -179,6 +179,17 @@ export async function tabTo(page: Page, target: Locator, key = "Tab", limit = 40
 	}
 	throw new Error(`按了 ${limit} 次 ${key} 还没到`);
 }
+/**
+ * 确认前面的按键都已处理完：按 O 开关一次大纲，等它出现又消失。按键按顺序处理，大纲出现时前面的按键要是改了画布也已经画出来了；
+ * 要断言「什么也没发生」时先过这一步，不靠固定等待。焦点不能在输入框里（O 在输入框里不开大纲）。
+ */
+export async function afterKeys(page: Page) {
+	const outline = page.getByRole("complementary", { name: "大纲" });
+	await page.keyboard.press("o");
+	await expect(outline).toBeVisible();
+	await page.keyboard.press("o");
+	await expect(outline).toHaveCount(0);
+}
 /** 右侧的检查器。 */
 export const inspector = (page: Page) => page.getByRole("complementary", { name: "检查器" });
 /** 节点的右键菜单。 */

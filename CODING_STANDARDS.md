@@ -39,11 +39,7 @@
 
 ## 数据库
 
-- **事务回调里只用事务对象。** 不另从连接池取连接（`this.deps.db`、`deps.db`），读写都走事务对象（`tx`），包括事务里调用的函数：
-  这类函数的数据库参数写成 `Db | Tx`，由调用方明写传 `tx` 还是连接池；不要在工厂函数里把连接池存进闭包，让函数自己去取（#380 的预检就是这样）。
-  确实要另一条连接、提交不随事务的（模拟并发、独立的审计这一类），经 `outsideTransaction`（`apps/server/src/db/transaction-context.ts`）写明有意独立，旁边写原因。
-  回调里直接写出的 `deps.db`、`this.deps.db` 由 `biome-plugins/tx-callback-pool.grit` 拦下。经过一层函数调用的，测试跑到时由探测抛错
-  （`apps/server/src/db/transaction-context.ts`，#455，docs/ARCHITECTURE.md §6.10）；没被测试走到的路径拦不住，靠上面的参数写法。
+- **事务里只用事务对象：事务里调用的函数要用连接，要么显式传事务（参数写成 `Db | Tx`，不在工厂函数的闭包里拿着连接池，#380），要么经 `outsideTransaction` 写明有意独立并写原因。** 哪些写法由 lint 拦、哪些只由测试时的探测拦、没被测试走到的怎么办，见 docs/ARCHITECTURE.md §6.10「事务进行中向连接池要连接」。
 - **同一个事务里一条接一条地读，不用 `Promise.all` 并发查询。** 要读几样东西就依次 `await`，缓存读到的值，不缓存 Promise。
   事务回调里直接写出的 `Promise.all`、`Promise.allSettled` 由 `biome-plugins/tx-callback-pool.grit` 拦下；缓存的是不是 Promise 靠判断：要看数据流。
 

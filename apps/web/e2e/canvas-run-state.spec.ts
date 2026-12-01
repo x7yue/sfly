@@ -55,7 +55,7 @@ test("切换到运行状态：叠加最近一次运行的节点状态，进入�
 	);
 	await expect(nodeCard(page, "verify")).toHaveAttribute("data-run", "running");
 	await expect(nodeCard(page, "verify")).toContainText("执行中");
-	// 第 2 次尝试的重试是节点的事，不让主指标变成异常（#807）：名称只接状态和卡片右侧的数字。
+	// 第 2 次尝试的重试是节点的事，不让主指标变成异常（#807），卡片上也不写关注项（#819）：名称只接状态和卡片右侧的数字。
 	await expect(nodeCard(page, "verify")).toHaveAccessibleName(
 		/^节点 verify，.+ 执行中 [\d/dhms. ]+$/,
 	);

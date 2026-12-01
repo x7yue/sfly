@@ -2,12 +2,16 @@
 // lint 拦不住（#380）；现在测试里一跑到就抛错，生产里照常给连接、记一条错误日志。这里钉住它抓得到什么、不该抓什么，以及事务里
 // 起的各种异步工作（并行查询、不等待的工作、串行队列、常驻循环）在谁的上下文里跑。
 import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Database, openDatabase } from "../src/db/database.js";
 import {
+	CheckedPool,
 	inTransaction,
 	onPoolInTransaction,
 	outsideTransaction,
+	POOL_IN_TRANSACTION_CODE,
 	POOL_IN_TRANSACTION_ENV,
 	type PoolInTransaction,
 	PoolInTransactionError,
@@ -242,5 +246,58 @@ describe("只有一个连接的连接池上也抓得到（不必等到卡死）"
 			await single.end();
 			await testDb.drop();
 		}
+	});
+});
+
+describe("装在 databaseOn 造的连接池和 db 实例上（#455 第 1 项第 3 步）", () => {
+	let testDb: TestDatabase;
+	let database: Database;
+
+	beforeEach(async () => {
+		testDb = await createTestDatabase();
+		database = openDatabase(testDb.url, () => {});
+	});
+	afterEach(async () => {
+		await database.close();
+		await testDb.drop();
+	});
+
+	it("直接在 openDatabase 的 db 上开事务（不经任何别的入口）也记进上下文：回调里经一层函数用连接池被抓到；保存点里仍在事务里", async () => {
+		const check = preflight({ db: database.db });
+		const failure = await rejection(
+			database.db.transaction(async (tx) => {
+				expect(inTransaction()).toBe(true);
+				await tx.transaction(async () => {
+					expect(inTransaction()).toBe(true);
+				});
+				await check();
+			}),
+		);
+		expect(failure?.event.kind).toBe("query");
+		expect(database.pool).toBeInstanceOf(CheckedPool);
+	});
+
+	it("别处自己用 drizzle 和 pg.Pool 造的 db，开事务不记进上下文，事务里用它的连接池也报不出来：所以 lint 规则 db-construction 不许别处自己造", async () => {
+		// biome-ignore lint/plugin/db-construction: 这条测试就是要证明自己造的连接池和 db 不带探测
+		const pool = new pg.Pool({ connectionString: testDb.url, max: 2 });
+		try {
+			// biome-ignore lint/plugin/db-construction: 同上
+			const own = drizzle(pool);
+			const result = await own.transaction(async () => {
+				expect(inTransaction()).toBe(false);
+				return await own.execute(sql`select 1`);
+			});
+			expect(result.rows).toEqual([{ "?column?": 1 }]);
+		} finally {
+			await pool.end();
+		}
+	});
+
+	it("报出的错误带固定关键字 pool_in_transaction（说明的开头和 code），日志里按它统计", async () => {
+		const failure = await rejection(
+			database.db.transaction(async () => preflight({ db: database.db })()),
+		);
+		expect(failure?.code).toBe(POOL_IN_TRANSACTION_CODE);
+		expect(failure?.message.startsWith(`${POOL_IN_TRANSACTION_CODE}：`)).toBe(true);
 	});
 });

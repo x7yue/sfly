@@ -1,4 +1,4 @@
-import type { Page, Request } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import type { AssignedTask } from "../../server/test/support/fake-agent.js";
 import { LONG_REASON, loadSummary, orderFields, REJECTS } from "./actions-support";
 import { inspector, nodeCard, withoutFollow } from "./editor-support";
@@ -550,12 +550,11 @@ test("检查器：执行中每秒重新读取摘要，节点结束时再读一�
 	await expect(counts.getByRole("row", { name: "对账 2 0" })).toBeVisible();
 	await expect(panel.getByRole("region", { name: "正在做" })).toHaveCount(0);
 
-	// 之后不再读：别的节点还在执行，运行没有结束，页面上运行的关注项每 2 秒重新读一次。等它又来了两次（间隔比摘要的
-	// 轮询间隔 1 秒长，这期间摘要要是还在轮询早就读了），请求数不变。
+	// 之后不再读：别的节点还在执行，运行没有结束。等 2.5 秒（摘要的轮询间隔是 1 秒，这期间要是还在轮询早就读了），
+	// 请求数不变。画布不再读关注项（#819），没有别的定时请求可以拿来当钟，只能等一段时间。
 	const done = requests.length;
-	const isFocusRead = (request: Request) => new URL(request.url()).pathname.endsWith("/focus");
-	await page.waitForRequest(isFocusRead);
-	await page.waitForRequest(isFocusRead);
+	// biome-ignore lint/plugin/e2e-fixed-wait: 断言的是没有发生的事：节点结束以后摘要不再轮询
+	await page.waitForTimeout(2_500);
 	expect(requests.length).toBe(done);
 });
 

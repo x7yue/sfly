@@ -2,7 +2,6 @@ import {
 	dispatchTarget,
 	isAnnotationWarning,
 	type NodeTypeIo,
-	nodeCardText,
 	nodeDefaultTitle,
 	nodeNameWithId,
 	type OrchestrationWarning,
@@ -20,7 +19,7 @@ import {
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { cn } from "cn";
-import { SquareDashedIcon, Trash2Icon } from "lucide-react";
+import { Trash2Icon } from "lucide-react";
 import { forwardRef, useEffect, useMemo, useState } from "react";
 import type { CanvasInfo } from "#/components/canvas/context";
 import { type DocNode, isRemovedDocNode } from "#/components/canvas/flow";
@@ -31,12 +30,11 @@ import {
 	selectedAnnotation,
 	soleNode,
 } from "#/components/canvas/selection";
-import { StatusPill } from "#/components/status";
 import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { FocusListPage } from "#/focus/FocusList";
 import { isSavedNodeType } from "#/focus/saved-node";
 import { useFocusItems } from "#/focus/use-focus-items";
-import { ACTION, ANNOTATION_FIELD_LABEL, INSPECTOR_PAGE } from "#/lib/copy";
+import { ANNOTATION_FIELD_LABEL, INSPECTOR_PAGE } from "#/lib/copy";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { MessagePartsProvider, messageParts, partsByMessage } from "#/lib/message-parts";
 import { descriptionParagraphs } from "#/lib/node-description";
@@ -45,6 +43,7 @@ import { untrustedPlain } from "#/lib/untrusted-text";
 import { MetricDeclarations, type NodeMetricsInfo } from "#/metrics/MetricDeclarations";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Truncate } from "@/components/ui/truncate";
 import {
 	type AgentsStatus,
 	completionTypes,
@@ -55,7 +54,7 @@ import {
 } from "../catalog";
 import { fieldErrorKey } from "../field-drafts";
 import { fieldLabel } from "../field-label";
-import { checkSummary, type FieldError } from "../validation";
+import type { FieldError } from "../validation";
 import { AgentSelect } from "./AgentSelect";
 import { AnnotationInspector } from "./AnnotationInspector";
 import { DisplayNameField, isNamedNode } from "./DisplayNameField";
@@ -112,11 +111,9 @@ export interface InspectorContext {
 	onLocate(id: string): void;
 	/** 删除节点（多选时是整组，算一步撤销）。 */
 	onDelete(ids: readonly string[]): void;
-	/** 用选中的一组节点新建注释框。 */
-	onAddAnnotation(ids: readonly string[]): void;
 	/** 改注释框；同一个字段（`field`）的连续修改合成一步撤销。 */
 	onChangeAnnotation(annotation: Annotation, field?: string): void;
-	/** 删除注释框，成员节点不动。 */
+	/** 删除注释框，成员节点不动（删除注释框只有检查器标题区的按钮，#818）。 */
 	onDeleteAnnotation(id: string): void;
 	/** 选中注释框（检查结果里的「前往」）。 */
 	onLocateAnnotation(id: string): void;
@@ -125,7 +122,7 @@ export interface InspectorContext {
 /**
  * 右侧检查器（原型 `.insp`，可收起）。选中一个节点时：标题区 + 页签（参数 / 执行 / 说明）；
  * 选中多个节点时：「已选 N 个节点」和对这组节点的操作；选中注释框时：标题、备注和成员（AnnotationInspector）；
- * 什么都没选时：场景级设置（默认 Agent、节点包版本、检查结果）。
+ * 什么都没选时：场景级设置（默认 Agent、节点包版本、检查发现的问题）。
  * 包节点的「说明」页叫「说明与指标」，带上节点类型声明的指标与图表（#43）。
  */
 export const Inspector = forwardRef<
@@ -296,29 +293,21 @@ function NodeInspector({
 		<>
 			<Header
 				onCollapse={onCollapse}
-				title={<UntrustedText text={nodeCardText(node, info).title} />}
+				// 标题是节点类型的标题（子流程名称、「停止「监控」」……），不写显示名称：显示名称只在下面的输入框里（#820）。
+				title={<UntrustedText text={nodeDefaultTitle(node, info)} />}
 				row={
 					<>
-						<span className="font-mono text-fg-2">
+						<span className="min-w-0 truncate font-mono text-fg-2">
 							<MemberText field="node.id" text={id} />
 						</span>
-						<span className="flex min-w-0">
-							<span className="truncate">
-								· {meta.label}
-								{node.kind === "package" && (
-									<span className="font-mono">
-										{" "}
-										· <UntrustedParts parts={packageNodeParts(node.package, node.node)} />
-									</span>
-								)}
-							</span>
-							{node.kind === "package" && (
-								<span className="flex-none font-mono">
-									@<UntrustedText text={version ?? "未锁定"} />
-								</span>
-							)}
-						</span>
+						<span className="flex-none">· {meta.label}</span>
 					</>
+				}
+				// 包节点的类型和版本单独一行，放得下时写全（放不下时截断，悬停给出全文）。
+				detail={
+					node.kind === "package" && (
+						<Truncate parts={packageNodeParts(node.package, node.node, version ?? "未锁定")} />
+					)
 				}
 				actions={
 					node.kind !== "entry" && (
@@ -565,7 +554,7 @@ function NodeMetrics({
 	);
 }
 
-/** 选中多个节点时：选了几个，和对这组节点的操作。 */
+/** 选中多个节点时：选了几个，和对这组节点的操作。新建注释框在画布上的浮动工具条里（#818）。 */
 function GroupInspector({
 	ids,
 	context,
@@ -583,16 +572,14 @@ function GroupInspector({
 				className={cn(FIELD_LIST_CLASS, "min-h-0 flex-1 overflow-auto px-3.5 py-3")}
 			>
 				<div className="flex flex-wrap gap-2">
-					<Button size="sm" onClick={() => context.onAddAnnotation(ids)}>
-						<SquareDashedIcon />
-						{ACTION.addAnnotation}
-					</Button>
 					<Button size="sm" onClick={() => context.onDelete(ids)}>
 						<Trash2Icon />
 						删除选中的节点
 					</Button>
 				</div>
-				<p className="m-0 text-xs text-fg-3">拖动其中任意一个节点，整组一起移动。</p>
+				<p className="m-0 text-xs text-fg-3">
+					拖动其中任意一个节点，整组一起移动；用这组节点新建注释框在画布上这组节点上方的工具条里。
+				</p>
 			</div>
 		</>
 	);
@@ -602,7 +589,7 @@ function GroupInspector({
 export const SCENARIO_TABS = ["overview", "focus"] as const;
 export type ScenarioTab = (typeof SCENARIO_TABS)[number];
 
-/** 没有选中节点时：场景设置，分两页：概况（默认 Agent、节点包版本、检查结果）和关注项。 */
+/** 没有选中节点时：场景设置，分两页：概况（默认 Agent、节点包版本、检查发现的问题）和关注项。 */
 function ScenarioInspector({
 	context,
 	tab,
@@ -641,10 +628,13 @@ function ScenarioInspector({
 	);
 }
 
-/** 场景设置的「概况」页：默认 Agent、节点包版本和检查结果。必须放在 `FIELD_LIST_CLASS` 的容器里。 */
+/**
+ * 场景设置的「概况」页：默认 Agent、节点包版本和检查发现的问题。必须放在 `FIELD_LIST_CLASS` 的容器里。
+ * 检查状态（检查通过、N 条警告……）只写在左上（EditorChrome）；「检查」这一节只列问题，没有问题时整节不显示（#820）。
+ */
 function ScenarioOverview({ context }: { context: InspectorContext }) {
 	const { doc, warnings, shownFieldErrors: fieldErrors } = context;
-	const summary = checkSummary(fieldErrors.length, warnings.length);
+	const problems = fieldErrors.length > 0 || warnings.length > 0;
 	const used = [
 		...new Set(doc.nodes.flatMap((n) => (n.kind === "package" ? [n.package] : []))),
 	].sort();
@@ -675,9 +665,7 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 					/>
 				</Field>
 			))}
-			<SectionTitle aside={<StatusPill kind={summary.kind}>{summary.label}</StatusPill>}>
-				检查
-			</SectionTitle>
+			{problems && <SectionTitle>检查</SectionTitle>}
 			{fieldErrors.length > 0 && (
 				<ul className="m-0 mb-3 flex list-none flex-col gap-1 p-0">
 					{fieldErrors.map((e) => {
@@ -734,20 +722,20 @@ function ScenarioOverview({ context }: { context: InspectorContext }) {
 					})}
 				</ul>
 			)}
-			{warnings.length > 0 ? (
+			{warnings.length > 0 && (
 				<WarningList
 					warnings={warnings}
 					onLocate={context.onLocate}
 					onLocateAnnotation={context.onLocateAnnotation}
 				/>
-			) : (
-				<p className="m-0 mb-3 text-xs text-ok">结构、包版本和引用检查都通过了。</p>
 			)}
-			<p className="m-0 text-xs text-fg-3">
-				警告不阻止保存，触发运行时必须全部通过
-				{warnings.some(isAnnotationWarning) && "（注释框的警告除外，它不影响运行）"}
-				；字段错误（红色）改正后才能保存。
-			</p>
+			{problems && (
+				<p className="m-0 text-xs text-fg-3">
+					警告不阻止保存，触发运行时必须全部通过
+					{warnings.some(isAnnotationWarning) && "（注释框的警告除外，它不影响运行）"}
+					；字段错误（红色）改正后才能保存。
+				</p>
+			)}
 		</>
 	);
 }

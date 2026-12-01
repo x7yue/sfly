@@ -28,7 +28,8 @@ const TITLE_GAP = 6;
  * 范围由成员算出（@sfly/orchestration 的 annotationBoxes，由画布算好传进来），一个有效成员都没有的不画。
  * 给了 `onSelect` 时（可编辑的画布）点标题或备注卡片选中注释框，给了 `onMove` 时拖动它们整组移动成员（子流程成员的全部节点）。
  * 鼠标在标题或备注卡片上时通过 `onHover` 报告，只读的画布也一样：框身不挡鼠标。
- * 给了 `edit` 时选中的注释框标题后面出现工具条（CanvasToolbar 的 AnnotationToolbar）；标题在检查器里改（#817）；
+ * 给了 `edit` 时选中的注释框标题后面出现工具条（CanvasToolbar 的 AnnotationToolbar，只有颜色）；标题在检查器里改、
+ * 删除也在检查器里（#817、#818）；
  * `dropTarget` 是拖动节点时松手会加入的注释框：底板亮一档，外面一圈虚线。
  */
 export function AnnotationBoxes({

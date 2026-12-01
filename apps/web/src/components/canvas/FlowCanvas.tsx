@@ -69,7 +69,6 @@ import { type DocEdge, docEdgeOf, edgeId, layoutOf, type SfEdge, type SfNode } f
 import { createFrameScheduler, followViewport, framedInView, rectInView } from "./follow";
 import {
 	type CanvasInsets,
-	COMPACT_THRESHOLD,
 	DOCK_SPACE,
 	FIT_MAX_ZOOM,
 	FLOAT_GAP,
@@ -82,12 +81,14 @@ import {
 	NODE_WIDTH,
 } from "./geometry";
 import { MinimapAnnotations } from "./MinimapAnnotations";
+import { useMinimap } from "./minimap-state";
 import { VIEWPORT_MS, viewportDuration } from "./motion";
 import { nodeTypes } from "./NodeCard";
 import { isNavigationKey, navigateChain } from "./navigation";
 import { SubflowRegions } from "./SubflowRegions";
 import {
 	type CanvasSelection,
+	extendNodes,
 	isNodeSelected,
 	latestNode,
 	multipleNodes,
@@ -142,7 +143,7 @@ export interface FollowExecution {
  * - `menu`：右键菜单的内容（CanvasMenu.tsx）；不给时空白处的菜单只有「适配视图」，节点没有菜单；
  *   连线菜单只在可编辑时打开（只读时右键连线等同于右键空白处）；
  * - `annotationEdit`：注释框和多选的操作（只在 `editable` 时生效）：选中注释框或几个节点时浮出工具条
- *   （颜色、新建 / 删除注释框），拖动节点进出注释框（annotation-drop.ts：松手处高亮、卡片下面写着结果）；
+ *   （注释框的颜色、用多选新建注释框；删除注释框只在检查器里，#818），拖动节点进出注释框（annotation-drop.ts：松手处高亮、卡片下面写着结果）；
  *
  * 连线不能拖动端点改接：要换一条连线就先断开，再从端口拖线连上（#817）。显示名称、注释框的标题只在检查器里改。
  * - `onDeleteNodes`：删除选中的节点（Delete 键）交给使用方，由它决定连线怎么处理（删除并接上前后）；
@@ -184,8 +185,8 @@ export interface FlowCanvasProps {
 	outline?: { open: boolean; onToggle(): void };
 	/** 整理布局的次数：每次变化（整理之后）画布把视图摆到看得清的大小（viewport.ts 的 readableViewport）。 */
 	tidied?: number;
-	/** 打开时是否显示小地图（默认显示；版本对比的窄画布默认收起）。 */
-	initialMinimap?: boolean;
+	/** 小地图的开关是否记在本机（默认记住；版本对比的窄画布不记）。打开时没记过就收起（minimap-state.ts）。 */
+	rememberMinimap?: boolean;
 	/**
 	 * 画布容器变大变小时重新适配视图，直到用户在画布上点击、滚轮或按键（默认只在打开时和窗口变化时适配）。
 	 * 版本对比用：两个版本的数据先后到达，上方的差异摘要出现后画布变矮，先打开的那个要跟着重新居中。
@@ -260,7 +261,7 @@ export function FlowCanvas({
 	inspector,
 	outline,
 	tidied = 0,
-	initialMinimap = true,
+	rememberMinimap = true,
 	refitOnResize = false,
 	menu,
 	onDeleteNodes,
@@ -274,7 +275,7 @@ export function FlowCanvas({
 	const wrapper = useRef<HTMLDivElement>(null);
 	const hintId = useId();
 	const [tool, setTool] = useState<CanvasTool>("pointer");
-	const [minimap, setMinimap] = useState(initialMinimap);
+	const [minimap, toggleMinimap] = useMinimap(rememberMinimap);
 
 	const ports = useMemo(() => {
 		const map = new Map<string, PortState>();
@@ -496,7 +497,7 @@ export function FlowCanvas({
 	);
 	useEffect(() => frames.cancel, [frames]);
 	const following = follow?.active ?? false;
-	// 框好以后卡片才长高（关注项读到了、多了「正在做」一行）、长出来的部分落到可见区域外时，马上重新框上一次框的那些节点；
+	// 框好以后卡片才长高（多了「正在做」一行）、长出来的部分落到可见区域外时，马上重新框上一次框的那些节点；
 	// 执行前沿的变化照旧等停留时间（上面的 frames）。
 	useEffect(() => {
 		const framed = framedRef.current;
@@ -576,8 +577,7 @@ export function FlowCanvas({
 		});
 		if (hasDropEffect(result)) dropEdit.drop(result);
 	};
-	// 选中几个节点时贴在它们上方的工具条（拖动时不显示）。节点落在注释框里、在子流程区域里时让到框的标题上方，
-	// 不挡住标题。
+	// 选中几个节点时贴在它们上方的工具条（拖动时不显示）；节点在注释框、子流程区域里时让到框的标题上方。
 	const toolbarEdit = editable && !drag ? annotationEdit : undefined;
 	const picked = toolbarEdit ? multipleNodes(selection) : null;
 	const pickedBounds = useMemo(() => {
@@ -705,25 +705,22 @@ export function FlowCanvas({
 		[flow, area],
 	);
 	/**
-	 * 打开节点菜单：先让节点卡片拿到焦点（菜单关闭后焦点回到它）。节点不在选中的一组里时选中它；
-	 * 在多选里时保持多选，菜单作用于整组（kind "nodes"）。
+	 * 打开节点菜单：先让节点卡片拿到焦点（菜单关闭后焦点回到它），只选中这个节点（多选时也收成单选：
+	 * 菜单里的操作都作用于一个节点，多选没有菜单，用多选新建注释框在浮动工具条上，#818）。
 	 */
 	const openNodeMenu = (id: string, at?: Position) => {
 		const node = nodes.find((n) => n.id === id);
 		const card = wrapper.current?.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(id)}"]`);
 		if (!menu || !node || !card) return;
 		card.focus({ preventScroll: true });
-		const group = multipleNodes(selection);
-		const anchor = at ?? card;
-		if (group?.includes(id)) {
-			setMenuState({ target: { kind: "nodes", ids: group, anchor }, open: true });
-			return;
-		}
 		onSelect(selectNode(id));
-		setMenuState({ target: { kind: "node", id, node: node.data.node, anchor }, open: true });
+		setMenuState({
+			target: { kind: "node", id, node: node.data.node, anchor: at ?? card },
+			open: true,
+		});
 	};
 
-	// —— 键盘：方向键沿链切换、Enter、Esc、Shift+F10 / 菜单键 ——
+	// —— 键盘：方向键沿链切换（按住 Shift 是加选）、Enter、Esc、Shift+F10 / 菜单键 ——
 	// 删除选中的节点和连线（Delete / Backspace）：照 React Flow 自己的删除键处理（useGlobalKeyHandler）做，走同一条
 	// deleteElements（onBeforeDelete 把节点整组交给使用方）。React Flow 自己的删除键是挂在 window 上的，不管焦点在哪个面板里
 	// 都会触发（检查器里点一下不是输入框的地方、按钮、页签上按 Backspace 就删了节点，#461），所以关掉它（deleteKeyCode），
@@ -741,6 +738,7 @@ export function FlowCanvas({
 		nodes,
 		edges,
 		selection,
+		editable,
 		onSelect,
 		onEnter,
 		reveal,
@@ -751,6 +749,7 @@ export function FlowCanvas({
 		nodes,
 		edges,
 		selection,
+		editable,
 		onSelect,
 		onEnter,
 		reveal,
@@ -772,8 +771,17 @@ export function FlowCanvas({
 			if (!root || isEditable(target) || dialogOpen()) return;
 			// 焦点在画布本身（空白处、节点卡片）或页面上没有焦点时才处理，工具条按钮等保持原样（lib/focus 的 onCanvasFocus）。
 			if (!onCanvasFocus(target) || !(target === document.body || root.contains(target))) return;
-			const { nodes, edges, selection, onSelect, onEnter, reveal, openNodeMenu, stopFollowing } =
-				latest.current;
+			const {
+				nodes,
+				edges,
+				selection,
+				editable,
+				onSelect,
+				onEnter,
+				reveal,
+				openNodeMenu,
+				stopFollowing,
+			} = latest.current;
 			const cardId = target?.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId;
 			if (cardId && (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))) {
 				// 拦下默认行为：浏览器自己的右键菜单不再弹出。
@@ -795,7 +803,8 @@ export function FlowCanvas({
 					event.key,
 				);
 				if (next) {
-					onSelect(selectNode(next));
+					// 按住 Shift（可编辑画布）：走到的节点加进选中的一组，键盘也能多选，再 Tab 到浮动工具条新建注释框（#818）。
+					onSelect(event.shiftKey && editable ? extendNodes(selection, next) : selectNode(next));
 					// 选中的节点在视野外：镜头平移过去，跟随执行不再拉回，所以暂停。
 					if (reveal(next)) stopFollowing("keyboard");
 					focusNode(next);
@@ -824,7 +833,7 @@ export function FlowCanvas({
 	);
 	useShortcut("canvas-pointer", () => setTool("pointer"));
 	useShortcut("canvas-hand", () => setTool("hand"));
-	useShortcut("canvas-minimap", () => setMinimap((m) => !m));
+	useShortcut("canvas-minimap", toggleMinimap);
 	useShortcut("canvas-inspector", () => inspector?.onToggle(), inspector !== undefined);
 	useShortcut("canvas-outline", () => outline?.onToggle(), outline !== undefined);
 
@@ -842,7 +851,6 @@ export function FlowCanvas({
 				onPointerDownCapture={touch}
 				onWheelCapture={touch}
 				onKeyDownCapture={touch}
-				data-compact={false}
 				data-lod={false}
 				data-lod-far={false}
 				data-tool={tool}
@@ -862,7 +870,7 @@ export function FlowCanvas({
 				)}
 			>
 				<p id={hintId} hidden>
-					方向键沿链浏览节点，↓ ↑ 进出子流程，Esc 取消选中
+					方向键沿链浏览节点，↓ ↑ 进出子流程{editable && "，按住 Shift 加选"}，Esc 取消选中
 				</p>
 				{/* 读屏的实时区域：跟随执行因为拖动画布或键盘选到视野外而关闭时在这里播报。 */}
 				<output aria-live="polite" className="sr-only">
@@ -1023,7 +1031,7 @@ export function FlowCanvas({
 					onTool={setTool}
 					onFit={fit}
 					minimap={minimap}
-					onToggleMinimap={() => setMinimap((m) => !m)}
+					onToggleMinimap={toggleMinimap}
 					outline={outline}
 					onZoom={() => stopFollowing("manual")}
 					inspector={inspector}
@@ -1058,7 +1066,6 @@ export function FlowCanvas({
 const MENU_LABEL: Record<CanvasMenuTarget["kind"], string> = {
 	pane: "画布菜单",
 	node: "节点菜单",
-	nodes: "节点菜单",
 	edge: "连线菜单",
 };
 
@@ -1080,14 +1087,13 @@ function minimapLook(run: NodeDecoration["run"]): { fill: string; stroke: string
 	}
 }
 
-/** 把当前缩放比例写到画布容器上（--canvas-zoom、data-compact、data-lod、data-lod-far），供语义缩放的 CSS 使用。 */
+/** 把当前缩放比例写到画布容器上（--canvas-zoom、data-lod、data-lod-far），供语义缩放的 CSS 使用。 */
 function ZoomVariables({ target }: { target: React.RefObject<HTMLDivElement | null> }) {
 	const zoom = useStore((s) => s.transform[2]);
 	useEffect(() => {
 		const el = target.current;
 		if (!el) return;
 		el.style.setProperty("--canvas-zoom", String(zoom));
-		el.dataset.compact = String(zoom < COMPACT_THRESHOLD);
 		el.dataset.lod = String(zoom < LOD_THRESHOLD);
 		el.dataset.lodFar = String(zoom < LOD_FAR_THRESHOLD);
 	}, [zoom, target]);
