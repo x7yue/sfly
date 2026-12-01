@@ -9,6 +9,7 @@ import { MemberText } from "#/components/untrusted-text";
 import { apiQuery } from "#/lib/api";
 import { PAGE } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
+import { ManageRequired, useManageAccess } from "#/projects/manage-required";
 import { DeleteSecretDialog, SetSecretDialog } from "#/secrets/dialogs";
 import { SecretUses } from "#/secrets/SecretUses";
 import { Button } from "@/components/ui/button";
@@ -29,10 +30,15 @@ export const Route = createFileRoute("/p/$project/_shell/secrets")({
 /**
  * 项目设置里的「项目密钥」页（#503，ADR 0029「密钥」）：secret 参数的值以后引用它们。列表有名字、引用它的预设、最后设置的时间和人，没有值；
  * 设置（新建或整个替换）和删除。列表和写都要这个项目的「管理」范围，写只认人。页面按路径里的项目显示。
+ * 知道当前用户没有「管理」时不读列表，写明要什么权限（#1075）。
  */
 function ProjectSecretsRoute() {
 	const { project } = Route.useParams();
-	const secrets = useQuery(apiQuery(secretsApi.list, { params: { project } }));
+	const access = useManageAccess(project);
+	const secrets = useQuery({
+		...apiQuery(secretsApi.list, { params: { project } }),
+		enabled: access === "allowed",
+	});
 	const [creating, setCreating] = useState(false);
 	const intro =
 		"密钥的值加密存放在控制面上，设置之后页面、接口和命令行都读不回它，只能整个替换。查看和修改都需要这个项目的「管理」范围。";
@@ -53,25 +59,31 @@ function ProjectSecretsRoute() {
 			/>
 			<p className="m-0 mb-4 text-sm text-fg-2">{intro}</p>
 			<Panel>
-				<QueryView
-					query={secrets}
-					loading={<TableSkeleton columns={5} />}
-					errorTitle="无法加载项目密钥"
-					isEmpty={(d) => d.secrets.length === 0}
-					empty={
-						<EmptyState
-							icon={<KeyRoundIcon />}
-							title="还没有项目密钥"
-							description="把数据库密码、接口令牌这类值设成项目密钥，加密存放、读不回来。"
-						>
-							<Button variant="primary" onClick={() => setCreating(true)}>
-								设置密钥
-							</Button>
-						</EmptyState>
-					}
-				>
-					{(data) => <SecretTable project={project} secrets={data.secrets} />}
-				</QueryView>
+				{access === "denied" ? (
+					<ManageRequired project={project} what={PAGE.projectSecrets} />
+				) : access === "pending" ? (
+					<TableSkeleton columns={5} />
+				) : (
+					<QueryView
+						query={secrets}
+						loading={<TableSkeleton columns={5} />}
+						errorTitle="无法加载项目密钥"
+						isEmpty={(d) => d.secrets.length === 0}
+						empty={
+							<EmptyState
+								icon={<KeyRoundIcon />}
+								title="还没有项目密钥"
+								description="把数据库密码、接口令牌这类值设成项目密钥，加密存放、读不回来。"
+							>
+								<Button variant="primary" onClick={() => setCreating(true)}>
+									设置密钥
+								</Button>
+							</EmptyState>
+						}
+					>
+						{(data) => <SecretTable project={project} secrets={data.secrets} />}
+					</QueryView>
+				)}
 			</Panel>
 			<SetSecretDialog project={project} open={creating} onOpenChange={setCreating} />
 		</Page>

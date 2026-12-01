@@ -301,6 +301,9 @@ export const PROJECTS = {
 	role: { read_only: "只读", editor: "编辑者", project_admin: "项目管理员" },
 	platformAdmin: "平台管理员",
 	settings: "项目设置",
+	/** 只有「管理」范围才能看的项目页（项目令牌、项目密钥），没有它的人看到的（#1075）。 */
+	manageRequiredTitle: (what: string) => `查看和管理${what}要这个项目的「管理」范围`,
+	manageRequiredDescription: "请这个项目的项目管理员操作；项目设置里列着成员和各自的角色。",
 	create: "建项目",
 	rename: "改显示名",
 	members: "成员",
