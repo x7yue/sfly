@@ -5,7 +5,7 @@ lint:
   use:
     - STANDARD
   except:
-    # 消息与服务名沿用 docs/ARCHITECTURE.md §5.2（AgentGateway / AgentMessage / ServerMessage）。
+    # 消息与服务名是 proto/sfly/agent/v1/agent.proto 里的 AgentGateway / AgentMessage / ServerMessage，不按 STANDARD 的命名。
     - SERVICE_SUFFIX
     - RPC_REQUEST_STANDARD_NAME
     - RPC_RESPONSE_STANDARD_NAME

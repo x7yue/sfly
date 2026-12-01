@@ -1,6 +1,5 @@
 # sfly 架构设计
 
-> 状态：草案 · 2026-11-13（随 #263 更新：开放 HTTP API 和 API 客户端，用户用它开发自建页面）
 > 术语见 `GLOSSARY.md`，执行语义见 `docs/SEMANTICS.md`，关键决策见 `docs/adr/`。
 
 ---
@@ -114,7 +113,16 @@ proto/              Agent ↔ 控制面的 protobuf 契约（buf 管理，breaki
 packages/schema     场景文档、节点包元信息与 HTTP 接口契约的 schema（zod，导出 JSON Schema 供 Python CLI 校验）
 packages/orchestration  场景文档的纯逻辑（链结构、引用与静态检查、整理布局），前端与控制面共用
 packages/client     API 客户端 @sfly/client（ADR 0022）：类型和路由表从 HTTP 契约生成，构建成 ESM 与类型声明，打成控制面提供下载的安装包
+packages/proto      proto/ 生成的 TypeScript（protobuf-es，pnpm gen），控制面用
+std/                标准节点包 sfly-std（Python）
+testdata/           测试用的节点包，和几份多处共用的用例表（JSON）
+evals/assistant     助手评测集：题目、假的模型端点、骨架验收
 docs/               架构、语义规范、ADR；docs/guide 是用户文档（ADR 0013：前端「开发文档」、控制面原文与 /llms.txt、SDK 里的 skill 都出自它）
+scripts/            仓库检查（pnpm lint 的文档、术语、shell 等检查）、发布与冒烟脚本、CI 辅助；测试在 scripts/tests
+biome-plugins/      Biome 的自定义检查（GritQL）
+.githooks/          推送前钩子（pre-push）
+.github/            CI 与发布的工作流
+.agents/skills      仓库自带的代理技能；.claude/skills 下是指向它们的软链
 ```
 
 - JS/TS 使用 pnpm 的工作区（workspace）；Rust 使用 cargo；Python 使用 uv。
@@ -258,56 +266,9 @@ sfly-package.json     元信息：包名、版本、Python 版本要求、节点
 - 供其它 Agent 连接的端口（ADR 0019，`agent/src/peer.rs`）：Agent 在所有网卡上监听 `--listen-port`（默认 50052），提供 gRPC 服务 `AgentPeer`（`proto/sfly/agent/v1/peer.proto` 的 `Describe`：名称、版本、能力、是否校验票据）和每项 Agent 能力各自的服务（例如 `files.proto` 的 `AgentFiles`）。**每次调用要带控制面签的票据**（#504，gRPC 元数据 `sfly-peer-ticket`，JWT/EdDSA，`agent/src/peer_auth.rs`）：调用方 Agent 用派发时随 `AssignTask.referenced_agents` 下发的那一张（节点代码看不到），助手服务用每一轮 `prompt` 里给工作台的那一张；被调用的 Agent 用 Welcome、`PeerKeys` 里的公钥验签，核对目标是自己、项目是自己的、没过期（用 Welcome 的控制面时间加本机单调时钟，ADR 0018），`Describe` 也要票据。没过的以 `UNAUTHENTICATED` 拒绝，节点的调用以 `permission_denied` 失败、写明原因；刚启动、还没收到 Welcome 时以 `UNAVAILABLE` 拒绝，调用方当成连不上、照常重连（下载续传、监听目录不就此放弃）；Welcome 没有项目（#504 之前的控制面）时一律以 `UNAUTHENTICATED` 拒绝，写明这台 Agent 不属于任何项目；断线期间沿用上一次的项目和公钥（票据离线验，过期照常按控制面时间往前走），所以**控制面停用的钥匙**（`rotate-peer-key --revoke-old`，或旧钥匙到了停用时间）这台 Agent 要等收到**不再含这把公钥**的 Welcome 或 `PeerKeys` 之后才不再认：断线期间收不到；管理命令改的是库，控制面最多 30 秒后才刷新手上的公钥清单，这之前重连拿到的 Welcome 仍可能带着它。这段时间里，控制面用这把钥匙正常签出的单张票据仍然验得过，但最迟到它自己的过期时间失效：任务的票据是任务超时加 10 分钟、最长 7 天，会话的票据 25 分 23 秒（一轮最长 20 分钟 + 停止最多 23 秒 + 5 分钟），管理命令签的最长 60 分钟。这个上限只对控制面签出的票据成立：私钥泄露时，别人用它自签的票据过期时间由他定，这台 Agent 要到收到不含这把公钥的清单才拒绝它，离线的 Agent 什么时候收到没有上限；对方是不校验票据的旧版本（`Describe` 没有 `verifies_tickets`）时调用方不调用它，报版本过旧。签名钥匙、轮换、管理命令见 README「部署与运维」。监听不了（端口被占用等）时照常执行任务，原因随 Hello 上报。Hello 带上能力列表（`agent/src/capabilities/`）、端口和安装时显式配置的对外地址 `--public-address`；控制面另记连接来源地址，对外地址取显式配置的，否则取来源地址（`apps/server/src/agents/agent-endpoint.ts`），Agent 页显示。
 - 画布上按名称选择 Agent。
 
-### 5.2 协议（`proto/sfly/agent/v1/agent.proto` 草图）
+### 5.2 协议（`proto/sfly/agent/v1/agent.proto`）
 
-```proto
-service AgentGateway {
-  // RPC 名用 Session：tonic 生成的客户端已有构造函数 connect()，同名会冲突
-  rpc Session(stream AgentMessage) returns (stream ServerMessage);
-}
-
-message AgentMessage {
-  oneof body {
-    Hello         hello      = 1;  // name, token, agent_version, os, arch, slots,
-                                   // installed_packages, dev_packages, running_tasks,
-                                   // agent_time_unix_ms、monotonic_ms：建立这次连接的「单调时钟读数 → 控制面时间」
-                                   // 对应关系并测时钟偏差（ADR 0018）；
-                                   // capabilities、peer：Agent 能力及版本，供其它 Agent 连接的端口、显式配置的对外地址、
-                                   // 监听失败的原因（ADR 0019）
-    Heartbeat     heartbeat  = 2;  // running_tasks：Agent 实际持有的任务，只续约这些；
-                                   // update：更新状态（无 / 下载中 / 等待任务结束 / 替换中 / 失败 / 需要手动升级）；
-                                   // agent_time_unix_ms、monotonic_ms：更新时钟偏差；换算偏差超过 2 秒时重新估算
-                                   // 这次连接的「单调时钟读数 → 控制面时间」对应关系（#389，agent-clock.ts 的 ConnectionClock）；
-                                   // Welcome 之后的第一次表示 Agent 已准备好环境，控制面从这时起派发
-    TaskStarted   started    = 3;  // 执行器子进程真正启动：任务从派发阶段进入 running
-    LogBatch      logs       = 4;  // task_id, [seq, ts, stream, level, text]
-    Progress      progress   = 5;  // task_id, current, total, message（合并为每秒最多一次）
-    TaskResult    result     = 6;  // task_id, attempt, status, outputs_json, error{kind, message}
-    InstallStatus install    = 7;
-    MetricBatch   metrics    = 8;  // task_id, attempt, [name, 秒, value, min, max, labels], dropped_points
-                                   // （按「任务 × 序列（指标名 + 标签）× 单调时钟秒」合并，每秒最多一批；每个点带 Agent 时间和这一秒的单调时钟读数；断线排队有上限，丢弃最早的点）
-    Notification  notification = 9;  // task_id, attempt, event_json：ctx.notify 写进事件管道的那一行原文，Agent 不解析；
-                                     // 排在之前的日志之后，断线排队与日志相同（ADR 0020）
-    ActionSummary action_summary = 10;  // task_id, attempt, event_json：最新一份 action_summary 的原文，Agent 不解析；
-                                        // 每个任务每秒最多一份、结果之前发完，断线期间每个任务只排队最新的一份
-    ActionBatch   actions    = 11;  // task_id, attempt, [时间, 单调时钟读数, 开始 | 结束 | 标记]：动作和标记的明细，
-                                    // 约每 100 毫秒一批、结果之前发完，断线排队与日志相同
-  }
-}
-
-message ServerMessage {
-  oneof body {
-    Welcome    welcome = 1;  // 对 running_tasks 的处置：继续 / 放弃；心跳间隔、SDK wheel、PyPI 与 GitHub Release 镜像；
-                             // package_index_url：控制面的包索引 `<对外地址>/simple/`（#556，字段 10，只增，旧控制面为空）；
-                             // 目标 Agent 版本（控制面版本）与对应架构的 Agent 二进制地址、sha256
-    AssignTask assign  = 2;  // TaskSpec：task_id, attempt, package@version, node,
-                             //           inputs_json（已解析引用）, timeout, artifact_upload_url
-    CancelTask cancel  = 3;  // task_id, force
-    Ack        ack     = 4;
-    UpdateNow  update_now = 5;  // 立即更新：按取消流程终止手上的任务，然后替换（5.5）
-  }
-}
-```
+消息、字段和字段编号只写在 `proto/sfly/agent/v1/agent.proto`，每条消息的含义和收发规则写在它的注释里，这里不再抄一份。概要：一个服务 `AgentGateway`，一条双向流 `Session`；Agent 发 `AgentMessage`（Hello、心跳、任务开始、日志、进度、结果、安装状态、指标、通知、动作摘要、动作明细），控制面发 `ServerMessage`（Welcome、派发任务、取消、Ack、立即更新、能力端口的公钥）。
 
 - 连接由 Agent 主动发起，任务由控制面在流上推送；一个 Agent 同时最多执行 `slots` 个任务。
 - 结果上报按 `task_id + attempt` 幂等处理。
@@ -872,13 +833,3 @@ Agent 的目标版本就是控制面的版本（Welcome 下发，高于或低于
 - 节点大量输出 stdout：本机上 Agent 的日志转发跟得上读管道（每秒 10 MiB 的长行、每秒约 10 万行的短行都是），端到端的速率达不到让 #75 的无界通道积压的程度，这一项区分不出 #75 修复前后，只是「日志完整、副本有上限、内存有上限」的回归检查。#75 的回归测试应放在 Agent 的单测里，人为拖慢转发环节。
 - 两台 Agent 之间传输大文件：两台 Agent 在同一台机器上，经回环网卡传输、源文件多半在页缓存里，测的是 Agent 之间的传输与下载方写盘的开销，不含真实网络的带宽与延迟。可以单独运行：`pnpm perf --only agent-file-transfer`（第一次要构建 release Agent 与打包控制面；之后加 `--no-build`）。
 - Agent 断线：一个任务每个指标每秒只合并出 1 个点，断线 5 分钟也远到不了默认的 50 万点指标排队上限，所以这一项把上限调成 10 个点来验证丢弃与计数；50 万点排满时的内存没有测到（日志排队的 64 MiB 是排满了测的）。
-
-## 8. 分阶段计划
-
-| 阶段 | 内容 | 验收 |
-|---|---|---|
-| P0 契约 | `proto/`、`packages/schema`、语义规范定稿；手写 S1–S3 的场景文档 | 契约评审通过 |
-| P1 最小闭环 | 引擎（单链、包节点、取消、超时、重试）；Rust Agent；SDK 运行时 + CLI（build/publish）；最简画布；实时日志 | S1 跑通 |
-| P2 完整语义 | 异步任务节点和子流程嵌套；定时节点、Sleep 节点；always；控制面重启恢复；Agent 断线处理 | S2、S3 跑通 |
-| P3 编辑体验 | 场景版本、409 冲突处理、在线编辑者提示；版本对比；日志分页和下载；产物；`sfly dev` | 两人同时编辑同一个场景时能正确提示 |
-| P4 完善 | 日志和产物保留清理；Agent 自动升级；Windows Agent | 可推广 |
