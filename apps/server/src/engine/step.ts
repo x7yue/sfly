@@ -97,12 +97,6 @@ export const taskAgent = (task: {
 }): AgentRef | undefined =>
 	task.agentName === null ? undefined : { project: task.projectId, name: task.agentName };
 
-/** 任务是不是派给这台 Agent 的（Agent 上报日志、进度、动作、通知时核对归属）。 */
-export const isTaskOf = (
-	task: { projectId: ProjectId; agentName: string | null },
-	agent: AgentRef,
-): boolean => task.projectId === agent.project && task.agentName === agent.name;
-
 /** 派给这台 Agent 的任务。 */
 export const tasksOf = (agent: AgentRef): SQL | undefined =>
 	and(eq(tasks.projectId, agent.project), eq(tasks.agentName, agent.name));

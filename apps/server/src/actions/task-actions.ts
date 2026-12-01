@@ -10,7 +10,6 @@ import {
 } from "@sfly/schema";
 import { and, asc, desc, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import type { AgentConnection } from "../agents/agent-hub.js";
-import type { AgentRef } from "../agents/agent-ref.js";
 import type { Clock } from "../clock.js";
 import { type Db, inSnapshot, type Tx } from "../db/database.js";
 import {
@@ -21,9 +20,9 @@ import {
 	taskActions,
 	tasks,
 } from "../db/schema.js";
-import { isTaskOf } from "../engine/step.js";
 import type { SecretSet } from "../logs/secrets.js";
 import type { TaskLogs } from "../logs/task-logs.js";
+import { accepting, admitReport, REPORT_RULES, reportTask } from "../reports/report-admission.js";
 import { Topics } from "../sse/topics.js";
 import { isUuid } from "../util/uuid.js";
 import {
@@ -43,7 +42,6 @@ import {
 } from "./action-details.js";
 import {
 	actionSummaryView,
-	isDoing,
 	parseActionSummary,
 	sameCurrentAction,
 	summaryOfTask,
@@ -117,18 +115,14 @@ export class TaskActions {
 	onMessage(conn: AgentConnection, message: AgentMessage): Promise<void> {
 		// 收到的时刻在这里取（之后同一任务的写入要排队）：没有单调时钟读数时用它作控制面时间。
 		const receivedAt = this.deps.clock.now();
-		const controlPlaneTime = (monotonicMs: bigint | number) =>
-			conn.clock.controlPlaneTime(monotonicMs, receivedAt);
 		const { body } = message;
 		if (body.case === "actionSummary") {
 			return this.#serial(body.value.taskId, () =>
-				this.#storeSummary(conn.ref, body.value, controlPlaneTime),
+				this.#storeSummary(conn, body.value, receivedAt),
 			);
 		}
 		if (body.case === "actions") {
-			return this.#serial(body.value.taskId, () =>
-				this.#storeBatch(conn.ref, body.value, controlPlaneTime),
-			);
+			return this.#serial(body.value.taskId, () => this.#storeBatch(conn, body.value, receivedAt));
 		}
 		return Promise.resolve();
 	}
@@ -137,52 +131,64 @@ export class TaskActions {
 	 * 存下一份摘要。不是合法的摘要时丢弃：同版本的 SDK 写的总是合法的（ADR 0014），这里不再写日志。
 	 */
 	async #storeSummary(
-		agent: AgentRef,
+		conn: AgentConnection,
 		{ taskId, eventJson }: ActionSummary,
-		controlPlaneTime: (monotonicMs: number) => Date,
+		receivedAt: Date,
 	): Promise<void> {
 		const event = parseActionSummary(eventJson);
-		if (!event || !isUuid(taskId)) return;
-		const [task] = await this.deps.db
-			.select({
-				runId: tasks.runId,
-				projectId: tasks.projectId,
-				agentName: tasks.agentName,
-				status: tasks.status,
-				purgedAt: runs.purgedAt,
-				current: taskActionSummaries.currentAction,
-			})
-			.from(tasks)
-			.innerJoin(runs, eq(runs.id, tasks.runId))
-			.leftJoin(taskActionSummaries, eq(taskActionSummaries.taskId, tasks.id))
-			.where(eq(tasks.id, taskId));
-		// 任务已经不在执行时不再更新（和明细一样，之后才到的只可能是断线补发）：摘要停在任务结束前的最后一份。
-		// 这里先看一眼省掉打码，写入前在事务里再确认一次。
-		if (!task || !isTaskOf(task, agent) || task.purgedAt !== null || !isDoing(task.status)) return;
-		// 准入和写入拿着运行的闸门做（`TaskLogs.withRunSecrets`）：加密副本已经删除时丢弃、计数。
-		const stored = await this.deps.logs.withRunSecrets(task.runId, async (secrets) => {
-			const { summary, current } = actionSummaryView(event, controlPlaneTime, secrets);
-			// 和明细一样在事务里锁住任务行再确认还在执行：和结束任务的写入互斥，任务结束之后不会再写进一份。
-			const ok = await this.deps.db.transaction(async (tx) => {
-				const [locked] = await tx
-					.select({ status: tasks.status })
-					.from(tasks)
-					.where(eq(tasks.id, taskId))
-					.for("update");
-				if (!locked || !isDoing(locked.status)) return false;
-				await tx
-					.insert(taskActionSummaries)
-					.values({ taskId, summary, currentAction: current })
-					.onConflictDoUpdate({
-						target: taskActionSummaries.taskId,
-						set: { summary, currentAction: current },
-					});
-				return true;
-			});
-			return ok ? { summary, current } : undefined;
-		});
+		if (!event) return;
+		const load = async () => {
+			const [row] = await this.deps.db
+				.select({
+					task: {
+						runId: tasks.runId,
+						attempt: tasks.attempt,
+						projectId: tasks.projectId,
+						agentName: tasks.agentName,
+						status: tasks.status,
+					},
+					purgedAt: runs.purgedAt,
+					current: taskActionSummaries.currentAction,
+				})
+				.from(tasks)
+				.innerJoin(runs, eq(runs.id, tasks.runId))
+				.leftJoin(taskActionSummaries, eq(taskActionSummaries.taskId, tasks.id))
+				.where(eq(tasks.id, taskId));
+			return row && { ...reportTask(row.task, row.purgedAt), current: row.current };
+		};
+		// 准入（`reports/report-admission.ts`）：任务已经不在执行时不再更新（和明细一样，之后才到的只可能是断线补发），摘要停在
+		// 任务结束前的最后一份；这里先看一眼省掉打码，写入前在事务里再确认一次。拿着运行的闸门写：加密副本已经删除时丢弃、计数。
+		const stored = await admitReport(
+			(runId, work) => this.deps.logs.withRunSecrets(runId, work),
+			conn,
+			REPORT_RULES.action_summary,
+			{ taskId },
+			receivedAt,
+			{ get: load },
+			async ({ task, controlPlaneTime, secrets }) => {
+				const { summary, current } = actionSummaryView(event, controlPlaneTime, secrets);
+				// 和明细一样在事务里锁住任务行再确认还在执行：和结束任务的写入互斥，任务结束之后不会再写进一份。
+				const ok = await this.deps.db.transaction(async (tx) => {
+					const [locked] = await tx
+						.select({ status: tasks.status })
+						.from(tasks)
+						.where(eq(tasks.id, taskId))
+						.for("update");
+					if (!accepting(REPORT_RULES.action_summary, locked)) return false;
+					await tx
+						.insert(taskActionSummaries)
+						.values({ taskId, summary, currentAction: current })
+						.onConflictDoUpdate({
+							target: taskActionSummaries.taskId,
+							set: { summary, currentAction: current },
+						});
+					return true;
+				});
+				return ok ? { summary, current, task } : undefined;
+			},
+		);
 		if (!stored) return;
-		const { summary, current } = stored;
+		const { summary, current, task } = stored;
 		this.#published.publish(taskId, { kind: "summary", summary });
 		if (!sameCurrentAction(task.current, current)) {
 			this.deps.runChanges.publish(task.runId, task.runId);
@@ -195,79 +201,99 @@ export class TaskActions {
 	 * 第一次因为兜底上限丢弃明细时在任务日志里写一行警告。任务已经不在执行时整批丢弃（规格 #345：未结束定格在任务结束的那一刻）。
 	 */
 	async #storeBatch(
-		agent: AgentRef,
+		conn: AgentConnection,
 		{ taskId, events }: ActionBatch,
-		controlPlaneTime: (monotonicMs: bigint) => Date,
+		receivedAt: Date,
 	): Promise<void> {
-		if (!isUuid(taskId) || events.length === 0) return;
+		if (events.length === 0) return;
 		const { db } = this.deps;
-		const [task] = await db
-			.select({
-				runId: tasks.runId,
-				projectId: tasks.projectId,
-				agentName: tasks.agentName,
-				purgedAt: runs.purgedAt,
-				details: tasks.actionDetails,
-				rev: tasks.actionRev,
-				capped: tasks.actionCapped,
-			})
-			.from(tasks)
-			.innerJoin(runs, eq(runs.id, tasks.runId))
-			.where(eq(tasks.id, taskId));
-		if (!task || !isTaskOf(task, agent) || task.purgedAt !== null) return;
-		// 准入和写入拿着运行的闸门做（`TaskLogs.withRunSecrets`）：加密副本已经删除时丢弃、计数。
-		const batch = await this.deps.logs.withRunSecrets(task.runId, async (secrets) => {
-			const prepared = prepareEvents(events, controlPlaneTime, secrets);
-			const names = startedNames(prepared);
-			const stored =
-				names.length === 0
-					? []
-					: await db
-							.select({ name: taskActionNames.name, stored: taskActionNames.stored })
-							.from(taskActionNames)
-							.where(
-								and(
-									eq(taskActionNames.taskId, taskId),
-									sql`${taskActionNames.name} = any(${sql.param(names)}::text[])`,
-								),
-							);
-			const rev = task.rev + 1;
-			const plan = planBatch(taskId, rev, prepared, {
-				details: task.details,
-				stored: new Map(stored.map((n) => [n.name, n.stored])),
-			});
-			if (plan.inserts.length + plan.ends.length + plan.dropped.size === 0) return undefined;
-			const capping = plan.dropped.size > 0 && !task.capped;
-			const written = await db.transaction(async (tx): Promise<StoredDetail[] | undefined> => {
-				// 任务已经不在执行（成功、失败、取消、agent_lost）：还没结束的动作定格为未结束（detailView），这一批不再写。
-				// Agent 在结果之前发完明细（ADR 0015），之后才到的只可能是断线补发。锁住任务行，和结束任务的写入互斥。
-				const [locked] = await tx
-					.select({ status: tasks.status })
-					.from(tasks)
-					.where(eq(tasks.id, taskId))
-					.for("update");
-				if (!locked || !isDoing(locked.status)) return undefined;
-				const inserted = await insertDetails(tx, plan.inserts);
-				// 库里已经有的动作在这一批里重复开始又结束：插入被忽略，结束补到已有的行上。
-				const kept = new Set(inserted);
-				const repeated = plan.inserts.flatMap((i) => (!kept.has(i) && i.end ? [i.end] : []));
-				const ended = await endDetails(tx, taskId, rev, [...plan.ends, ...repeated]);
-				await countNames(tx, taskId, inserted, plan.dropped);
-				const changed = inserted.length + ended.length > 0;
-				if (changed || capping) {
-					await tx
-						.update(tasks)
-						.set({
-							actionDetails: sql`${tasks.actionDetails} + ${inserted.length}`,
-							...(changed ? { actionRev: rev } : {}),
-							...(capping ? { actionCapped: true } : {}),
-						})
-						.where(eq(tasks.id, taskId));
+		const load = async () => {
+			const [row] = await db
+				.select({
+					task: {
+						runId: tasks.runId,
+						attempt: tasks.attempt,
+						projectId: tasks.projectId,
+						agentName: tasks.agentName,
+					},
+					purgedAt: runs.purgedAt,
+					details: tasks.actionDetails,
+					rev: tasks.actionRev,
+					capped: tasks.actionCapped,
+				})
+				.from(tasks)
+				.innerJoin(runs, eq(runs.id, tasks.runId))
+				.where(eq(tasks.id, taskId));
+			return (
+				row && {
+					...reportTask(row.task, row.purgedAt),
+					details: row.details,
+					rev: row.rev,
+					capped: row.capped,
 				}
-				return [...inserted.map((i) => i.row), ...ended];
-			});
-			return written === undefined ? undefined : { written, rev, capping };
-		});
+			);
+		};
+		// 准入（`reports/report-admission.ts`），拿着运行的闸门写：加密副本已经删除时丢弃、计数。还在不在执行在写入的事务里看。
+		const batch = await admitReport(
+			(runId, work) => this.deps.logs.withRunSecrets(runId, work),
+			conn,
+			REPORT_RULES.action_batch,
+			{ taskId },
+			receivedAt,
+			{ get: load },
+			async ({ task, controlPlaneTime, secrets }) => {
+				const prepared = prepareEvents(events, controlPlaneTime, secrets);
+				const names = startedNames(prepared);
+				const stored =
+					names.length === 0
+						? []
+						: await db
+								.select({ name: taskActionNames.name, stored: taskActionNames.stored })
+								.from(taskActionNames)
+								.where(
+									and(
+										eq(taskActionNames.taskId, taskId),
+										sql`${taskActionNames.name} = any(${sql.param(names)}::text[])`,
+									),
+								);
+				const rev = task.rev + 1;
+				const plan = planBatch(taskId, rev, prepared, {
+					details: task.details,
+					stored: new Map(stored.map((n) => [n.name, n.stored])),
+				});
+				if (plan.inserts.length + plan.ends.length + plan.dropped.size === 0) return undefined;
+				const capping = plan.dropped.size > 0 && !task.capped;
+				const written = await db.transaction(async (tx): Promise<StoredDetail[] | undefined> => {
+					// 任务已经不在执行（成功、失败、取消、agent_lost）：还没结束的动作定格为未结束（detailView），这一批不再写。
+					// Agent 在结果之前发完明细（ADR 0015），之后才到的只可能是断线补发。锁住任务行，和结束任务的写入互斥。
+					const [locked] = await tx
+						.select({ status: tasks.status })
+						.from(tasks)
+						.where(eq(tasks.id, taskId))
+						.for("update");
+					if (!accepting(REPORT_RULES.action_batch, locked)) return undefined;
+					const inserted = await insertDetails(tx, plan.inserts);
+					// 库里已经有的动作在这一批里重复开始又结束：插入被忽略，结束补到已有的行上。
+					const kept = new Set(inserted);
+					const repeated = plan.inserts.flatMap((i) => (!kept.has(i) && i.end ? [i.end] : []));
+					const ended = await endDetails(tx, taskId, rev, [...plan.ends, ...repeated]);
+					await countNames(tx, taskId, inserted, plan.dropped);
+					const changed = inserted.length + ended.length > 0;
+					if (changed || capping) {
+						await tx
+							.update(tasks)
+							.set({
+								actionDetails: sql`${tasks.actionDetails} + ${inserted.length}`,
+								...(changed ? { actionRev: rev } : {}),
+								...(capping ? { actionCapped: true } : {}),
+							})
+							.where(eq(tasks.id, taskId));
+					}
+					return [...inserted.map((i) => i.row), ...ended];
+				});
+				return written === undefined ? undefined : { written, rev, capping };
+			},
+		);
 		if (!batch) return;
 		const { written, rev, capping } = batch;
 		if (written.length > 0)
