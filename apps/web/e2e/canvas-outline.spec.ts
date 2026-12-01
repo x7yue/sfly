@@ -156,6 +156,9 @@ test("小地图画出注释框：每个注释框一块，颜色跟着注释框�
 }) => {
 	await openAnnotated(page, controlPlane);
 	const blocks = page.locator(".react-flow__minimap [data-minimap-annotations] rect");
+	// 小地图默认收起（#820）。
+	await expect(blocks).toHaveCount(0);
+	await dock(page).getByRole("button", { name: "小地图" }).click();
 	await expect(blocks).toHaveCount(2);
 	await expect(blocks.first()).toHaveAttribute("data-annotation-color", "blue");
 	await expect(blocks.nth(1)).toHaveAttribute("data-annotation-color", "gray");

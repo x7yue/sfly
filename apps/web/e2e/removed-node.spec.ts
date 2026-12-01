@@ -27,7 +27,7 @@ test("最新版本里还有已移除的节点：画布提示哪些节点、怎�
 	// 定时、Sleep 节点原来有输出：引用过它们的节点，删掉之后也要改。
 	await expect(banner).toContainText("引用了它们输出的节点也要一起改");
 
-	// 节点卡片：显示名称是标题（没有时是种类名），种类名是「已移除的节点类型 <种类>」。
+	// 节点卡片：显示名称是标题（没有时是种类名），种类名是「已移除的节点类型 <种类>」（有显示名称时写在第二行）。
 	const wait = nodeCard(page, "wait");
 	await expect(wait).toContainText("歇一会");
 	await expect(wait).toContainText("已移除的节点类型 sleep");
@@ -36,7 +36,6 @@ test("最新版本里还有已移除的节点：画布提示哪些节点、怎�
 	const notify = nodeCard(page, "notify");
 	await expect(notify).toContainText("通知群");
 	await expect(notify).toContainText("已移除的节点类型 feishu_notify");
-	await expect(notify).toContainText("不再支持");
 
 	// 检查器：写明为什么不能再用、怎么替换，只读地列出当时的配置。
 	await notify.click();

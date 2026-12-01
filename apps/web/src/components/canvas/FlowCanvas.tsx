@@ -69,7 +69,6 @@ import { type DocEdge, docEdgeOf, edgeId, layoutOf, type SfEdge, type SfNode } f
 import { createFrameScheduler, followViewport, framedInView, rectInView } from "./follow";
 import {
 	type CanvasInsets,
-	COMPACT_THRESHOLD,
 	DOCK_SPACE,
 	FIT_MAX_ZOOM,
 	FLOAT_GAP,
@@ -82,6 +81,7 @@ import {
 	NODE_WIDTH,
 } from "./geometry";
 import { MinimapAnnotations } from "./MinimapAnnotations";
+import { useMinimap } from "./minimap-state";
 import { VIEWPORT_MS, viewportDuration } from "./motion";
 import { nodeTypes } from "./NodeCard";
 import { isNavigationKey, navigateChain } from "./navigation";
@@ -185,8 +185,8 @@ export interface FlowCanvasProps {
 	outline?: { open: boolean; onToggle(): void };
 	/** 整理布局的次数：每次变化（整理之后）画布把视图摆到看得清的大小（viewport.ts 的 readableViewport）。 */
 	tidied?: number;
-	/** 打开时是否显示小地图（默认显示；版本对比的窄画布默认收起）。 */
-	initialMinimap?: boolean;
+	/** 小地图的开关是否记在本机（默认记住；版本对比的窄画布不记）。打开时没记过就收起（minimap-state.ts）。 */
+	rememberMinimap?: boolean;
 	/**
 	 * 画布容器变大变小时重新适配视图，直到用户在画布上点击、滚轮或按键（默认只在打开时和窗口变化时适配）。
 	 * 版本对比用：两个版本的数据先后到达，上方的差异摘要出现后画布变矮，先打开的那个要跟着重新居中。
@@ -261,7 +261,7 @@ export function FlowCanvas({
 	inspector,
 	outline,
 	tidied = 0,
-	initialMinimap = true,
+	rememberMinimap = true,
 	refitOnResize = false,
 	menu,
 	onDeleteNodes,
@@ -275,7 +275,7 @@ export function FlowCanvas({
 	const wrapper = useRef<HTMLDivElement>(null);
 	const hintId = useId();
 	const [tool, setTool] = useState<CanvasTool>("pointer");
-	const [minimap, setMinimap] = useState(initialMinimap);
+	const [minimap, toggleMinimap] = useMinimap(rememberMinimap);
 
 	const ports = useMemo(() => {
 		const map = new Map<string, PortState>();
@@ -577,8 +577,7 @@ export function FlowCanvas({
 		});
 		if (hasDropEffect(result)) dropEdit.drop(result);
 	};
-	// 选中几个节点时贴在它们上方的工具条（拖动时不显示）。节点落在注释框里、在子流程区域里时让到框的标题上方，
-	// 不挡住标题。
+	// 选中几个节点时贴在它们上方的工具条（拖动时不显示）；节点在注释框、子流程区域里时让到框的标题上方。
 	const toolbarEdit = editable && !drag ? annotationEdit : undefined;
 	const picked = toolbarEdit ? multipleNodes(selection) : null;
 	const pickedBounds = useMemo(() => {
@@ -834,7 +833,7 @@ export function FlowCanvas({
 	);
 	useShortcut("canvas-pointer", () => setTool("pointer"));
 	useShortcut("canvas-hand", () => setTool("hand"));
-	useShortcut("canvas-minimap", () => setMinimap((m) => !m));
+	useShortcut("canvas-minimap", toggleMinimap);
 	useShortcut("canvas-inspector", () => inspector?.onToggle(), inspector !== undefined);
 	useShortcut("canvas-outline", () => outline?.onToggle(), outline !== undefined);
 
@@ -852,7 +851,6 @@ export function FlowCanvas({
 				onPointerDownCapture={touch}
 				onWheelCapture={touch}
 				onKeyDownCapture={touch}
-				data-compact={false}
 				data-lod={false}
 				data-lod-far={false}
 				data-tool={tool}
@@ -1033,7 +1031,7 @@ export function FlowCanvas({
 					onTool={setTool}
 					onFit={fit}
 					minimap={minimap}
-					onToggleMinimap={() => setMinimap((m) => !m)}
+					onToggleMinimap={toggleMinimap}
 					outline={outline}
 					onZoom={() => stopFollowing("manual")}
 					inspector={inspector}
@@ -1089,14 +1087,13 @@ function minimapLook(run: NodeDecoration["run"]): { fill: string; stroke: string
 	}
 }
 
-/** 把当前缩放比例写到画布容器上（--canvas-zoom、data-compact、data-lod、data-lod-far），供语义缩放的 CSS 使用。 */
+/** 把当前缩放比例写到画布容器上（--canvas-zoom、data-lod、data-lod-far），供语义缩放的 CSS 使用。 */
 function ZoomVariables({ target }: { target: React.RefObject<HTMLDivElement | null> }) {
 	const zoom = useStore((s) => s.transform[2]);
 	useEffect(() => {
 		const el = target.current;
 		if (!el) return;
 		el.style.setProperty("--canvas-zoom", String(zoom));
-		el.dataset.compact = String(zoom < COMPACT_THRESHOLD);
 		el.dataset.lod = String(zoom < LOD_THRESHOLD);
 		el.dataset.lodFar = String(zoom < LOD_FAR_THRESHOLD);
 	}, [zoom, target]);

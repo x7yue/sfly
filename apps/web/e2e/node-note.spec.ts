@@ -98,11 +98,11 @@ test("写备注：卡片第二行出现备注图标，没有备注的节点没�
 
 	await expect(noteIcon(page, "fetch")).toHaveCount(1);
 	await expect(page.locator('[data-slot="note-icon"]')).toHaveCount(1);
-	// 图标在卡片第二行（节点 ID 那一行）的右端，卡片的大小和位置都没变。
+	// 图标在卡片第二行的右端，卡片的大小和位置都没变；fetch 没有显示名称（类型标题就是卡片标题），第二行写备注的第一句（第一行）。
 	const secondLine = nodeCard(page, "fetch")
 		.locator('[data-slot="base-node-title"]')
 		.locator("xpath=../following-sibling::div");
-	await expect(secondLine).toContainText("fetch");
+	await expect(secondLine.locator("[data-node-subtitle]")).toHaveText("每天 8 点拉取快照");
 	await expect(secondLine.locator("[data-slot='note-icon']")).toBeVisible();
 	expect(await box(nodeCard(page, "fetch"))).toEqual(before);
 
