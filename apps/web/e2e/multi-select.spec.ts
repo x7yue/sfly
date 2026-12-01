@@ -11,7 +11,7 @@ import {
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box } from "./support";
-import { twoVersions } from "./versions-support";
+import { showCanvases, twoVersions } from "./versions-support";
 
 // 画布多选（#309）：Shift 框选、Ctrl/⌘ 加选减选、点子流程区域标题选中整个子流程；整组拖动、整组删除各是一步撤销；
 // 检查器显示「已选 N 个节点」；只读的画布不能多选。
@@ -329,6 +329,7 @@ test("版本查看的画布不能多选：Ctrl/⌘ 点击只选中一个，子�
 }) => {
 	const id = await twoVersions(controlPlane, clock);
 	await page.goto(`/orchestrations/${id}/versions`);
+	await showCanvases(page);
 	const pane = page.getByRole("region", { name: "版本 2（只读）" });
 	await expect(pane.locator('[data-node-id="fetch"]')).toBeVisible();
 

@@ -19,7 +19,7 @@ import { type CanvasSelection, NO_SELECTION } from "./selection";
  * - 正在做（#356）：decorateNode 返回 `activity`，执行中的卡片第二行写它（有主指标时另起一行，卡片往下长），
  *   可访问名称里也有它。
  * - 关注项（#353）：decorateNode 返回 `focus`，卡片上边线外是眼睛图标和数量，节点开始执行以后两行字下面列出前两项。
- * - 版本对比（#40）：decorateNode 返回 `mark`（新增 / 删除 / 修改）和 `status`（第一行右侧的差异标签）；
+ * - 版本对比（#40）：decorateNode 返回 `mark`（新增 / 删除 / 修改）和 `status`（卡片上边线外差异标记的文字和颜色，#813）；
  *   配合 FlowCanvas 的 `editable={false}` 做只读画布。
  */
 

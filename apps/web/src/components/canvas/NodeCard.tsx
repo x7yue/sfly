@@ -4,7 +4,7 @@ import { type NodeProps, Position } from "@xyflow/react";
 import { cn } from "cn";
 import { type CSSProperties, useId } from "react";
 import { NoteIcon } from "#/components/note-icon";
-import { STATUS, StatusDot, StatusPill } from "#/components/status";
+import { STATUS, StatusDot } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { BaseHandle } from "@/components/ui/base-handle";
@@ -12,6 +12,7 @@ import { BaseNode, BaseNodeHeaderTitle } from "@/components/ui/base-node";
 import { ActivityLine } from "./ActivityLine";
 import { FocusBadge } from "./CardFocus";
 import { CANVAS_GROUND, type NodeDecoration, useFlowCanvas } from "./context";
+import { DiffMark } from "./DiffMark";
 import type { SfNode } from "./flow";
 import { NODE_HEIGHT, NODE_RADIUS, NODE_WIDTH, PORT_SIZE, PORTS } from "./geometry";
 import { cardSubtitle, idParts, KIND_META, nodeTags } from "./node-display";
@@ -173,7 +174,11 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				"data-[run=skipped]:text-fg-2 data-[run=stopped]:text-fg-2",
 				"data-[run=pending]:text-fg-2",
 				"data-[run=cancelled]:border-dashed data-[run=cancelled]:border-border-control data-[run=cancelled]:text-fg-2",
+				// 版本对比的差异（#813）：描边在任何缩放比例下屏幕上都是 2px，卡片铺一层状态色的淡底，上边线外是差异标记，
+				// 看全图时也一眼看得出哪些节点改了。
+				"data-[mark]:border-[length:max(2px,calc(2px/var(--canvas-zoom)))]",
 				"data-[mark=added]:border-ok data-[mark=changed]:border-warn",
+				"data-[mark=added]:bg-[image:linear-gradient(var(--ok-soft),var(--ok-soft))] data-[mark=changed]:bg-[image:linear-gradient(var(--warn-soft),var(--warn-soft))] data-[mark=removed]:bg-[image:linear-gradient(var(--danger-soft),var(--danger-soft))]",
 				// 选中或悬停注释框时（FlowCanvas 给节点外层加类名）：成员描边加光晕，框里的非成员「下沉」到所在底色、
 				// 标题换成次要文字色，和退后的运行状态一样不用不透明度，文字对比度不降。
 				"in-[.annotation-member]:border-canvas-node-selected in-[.annotation-member]:shadow-[0_0_0_2px_var(--canvas-node-selected-ring)]",
@@ -243,11 +248,13 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 								{decoration.figure}
 							</span>
 						)}
-						{!running && decoration?.status && (
-							<StatusPill kind={decoration.status.kind} className={cn("font-sans", ZOOM_TEXT_12)}>
-								{/* 缩小视图时只留色点：差异已由描边颜色与差异列表说明。 */}
-								<span className={LOD_HIDDEN}>{decoration.status.label}</span>
-							</StatusPill>
+						{!running && decoration?.mark && decoration.status && (
+							// 差异标记贴在卡片上边线外（定位在卡片上），仍在这个状态区域里：读屏读名称时接上「新增」「修改」「删除」。
+							<DiffMark
+								mark={decoration.mark}
+								kind={decoration.status.kind}
+								label={decoration.status.label}
+							/>
 						)}
 						{!decoration && warnings.length > 0 && (
 							<WarningBadge warnings={warnings} className={cn("font-sans", ZOOM_TEXT_12)} />
