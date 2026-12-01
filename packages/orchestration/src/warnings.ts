@@ -42,7 +42,7 @@ export type OrchestrationWarning = NodeWarning | AnnotationWarning;
 export const blocksTrigger = (warning: WarningShape): boolean => !isAnnotationWarning(warning);
 
 /**
- * 编排文档的全部静态检查（docs/SEMANTICS.md §1.2、§1.3、§2.4、§2.7、§7）：结构、包版本锁定、引用、`run.state` 的位置和
+ * 场景文档的全部静态检查（docs/SEMANTICS.md §1.2、§1.3、§2.4、§2.7、§7）：结构、包版本锁定、引用、`run.state` 的位置和
  * 「运行状态」类型的输入、包节点输入（必填、常量类型、
  * 「Agent」类型的常量是已注册的 Agent）、「飞书机器人」类型的常量选了已登记的飞书机器人、
  * 子流程参数映射、已移除种类的节点（ADR 0028）、注释框的成员（注释框的警告只提示，不阻断触发，见 `blocksTrigger`）。

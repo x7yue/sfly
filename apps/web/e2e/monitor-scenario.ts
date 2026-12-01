@@ -61,7 +61,7 @@ export const MONITOR_SCENARIO = {
 			inputs: { host: "localhost" },
 			always: true,
 		},
-		{ id: "sub", kind: "subflow_entry", params: [] },
+		{ id: "sub", kind: "subflow_entry", name: "sub", params: [] },
 		{ id: "probe", kind: "package", package: "demo-checks", node: "ping", inputs: { host: "p" } },
 	],
 	edges: [
@@ -309,7 +309,7 @@ export async function largeScenario(
 		pkg("m15"),
 	];
 	const sub = [
-		{ id: "sub", kind: "subflow_entry", params: [] },
+		{ id: "sub", kind: "subflow_entry", name: "sub", params: [] },
 		...Array.from({ length: LARGE_SUB }, (_, k) => pkg(id("s", k + 1))),
 	];
 	const chain = (nodes: { id: string }[]) =>

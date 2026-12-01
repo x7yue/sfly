@@ -1,7 +1,6 @@
 import { type AnnotatedDocument, withoutRemovedMembers } from "./annotations.js";
-import { removeNode } from "./chain-edits.js";
+import { type ChainEditDocument, removeNode } from "./chain-edits.js";
 import { type DocumentEdit, rejected } from "./edit-result.js";
-import type { LayoutDocument } from "./layout.js";
 import { messagePartsOf, registerParts } from "./message-parts.js";
 
 /**
@@ -9,7 +8,7 @@ import { messagePartsOf, registerParts } from "./message-parts.js";
  * 结果与选中的先后无关。删不了的节点（入口节点）跳过，原因写在 `skipped`；一个都删不了时拒绝。
  * 注释框同步更新（withoutRemovedMembers），和删除是同一个结果，画布上算一步撤销。
  */
-export function removeNodes<D extends LayoutDocument & AnnotatedDocument>(
+export function removeNodes<D extends ChainEditDocument & AnnotatedDocument>(
 	doc: D,
 	ids: readonly string[],
 ): DocumentEdit<D, { removed: string[]; skipped: { id: string; reason: string }[] }> {
