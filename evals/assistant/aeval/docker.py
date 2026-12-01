@@ -8,9 +8,6 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-# 仓库里的 scripts/retry.sh：从外部下载东西的命令遇到能恢复的网络错误时再试（#832、#961）。
-RETRY = Path(__file__).resolve().parents[3] / "scripts" / "retry.sh"
-
 
 class DockerError(RuntimeError):
     pass
@@ -43,23 +40,27 @@ def docker(
     input_text: str | None = None,
     timeout: float | None = None,
     env: Mapping[str, str] | None = None,
-    retry: bool = False,
+    retry: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """`env`：加给 docker 命令行进程的环境变量。凭据用它，配合参数里只写名字的 `-e 名字`：
     值不出现在命令行参数里（`ps` 看得到参数），出错时也不会被带进异常。
 
-    `retry`：从外部下载东西的命令（docker build）。在 CI 里经 scripts/retry.sh 运行，和 CI 里别的
-    下载用同一套判断：能恢复的网络错误等一会儿再试，404 这类确定的失败马上报出来；它说再试了的话
-    写在标准输出，不截下来，直接进日志。CI 外照旧只跑一次。
+    `retry`：从外部下载东西的命令（docker build），给仓库里 scripts/retry.sh 的路径（由调用方给：
+    这个模块也会单独挂进容器里用，那里没有仓库）。在 CI 里经它运行，和 CI 里别的下载用同一套判断：
+    能恢复的网络错误等一会儿再试，404 这类确定的失败马上报出来；它说再试了的话写在标准输出，
+    不截下来，直接进日志。CI 里找不到它时报错，不悄悄只跑一次。CI 外照旧只跑一次。
     """
     argv = ["docker", *args]
-    wrapped = retry and os.environ.get("GITHUB_ACTIONS") == "true"
-    if wrapped:
-        argv = ["bash", str(RETRY), *argv]
+    if retry is not None and os.environ.get("GITHUB_ACTIONS") != "true":
+        retry = None
+    if retry is not None:
+        if not retry.is_file():
+            raise DockerError(f"docker {' '.join(args[:3])} … 要经 {retry} 重试，这个文件不存在")
+        argv = ["bash", str(retry), *argv]
     result = subprocess.run(
         argv,
         input=input_text,
-        stdout=None if wrapped else subprocess.PIPE,
+        stdout=None if retry is not None else subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
         timeout=timeout,

@@ -42,6 +42,8 @@ ASSISTANT_PORT = 8090
 ASSISTANT_MODEL_LABEL = "sfly.aeval.assistant-model"
 ASSISTANT_SECRET_ENV = "SFLY_ASSISTANT_SECRET"
 REPO_DIR = EVALS_DIR.parent.parent
+# 构建工作台镜像时在 CI 里经它重试（aeval/docker.py）：`up` 从仓库里运行，它在仓库的 scripts/ 下。
+RETRY_SCRIPT = REPO_DIR / "scripts" / "retry.sh"
 POSTGRES_IMAGE = "postgres:18"
 SUT_AGENT = "sut-01"
 # 初始管理员：给 Agent 签发凭据要登录（不带凭据是 401，#492）。登录名固定，
@@ -206,7 +208,7 @@ class Stack:
         tag = self.workbench_image.rsplit(":pi-", 1)
         if len(tag) == 2:
             args += ["--build-arg", f"PI_VERSION={tag[1]}"]
-        d.docker(*args, str(self.evals_dir / "workbench"), timeout=3600, retry=True)
+        d.docker(*args, str(self.evals_dir / "workbench"), timeout=3600, retry=RETRY_SCRIPT)
 
     def workbench_source(self) -> str | None:
         return source_hash([self.evals_dir / "workbench"], self.workbench_image)

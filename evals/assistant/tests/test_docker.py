@@ -9,11 +9,14 @@ from __future__ import annotations
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
 from aeval import docker as d
+from aeval.env import RETRY_SCRIPT
 
 FIXTURES = Path(__file__).parent / "fixtures"
 # 真的 docker build 的输出：评测工作台镜像构建时 npm 连不上源（连接被重置）。
@@ -84,7 +87,7 @@ def in_ci(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 @pytest.mark.usefixtures("in_ci")
 def test_in_ci_a_network_error_while_building_is_retried(tmp_path: Path) -> None:
     calls = fake_docker(tmp_path, [NPM_ECONNRESET, NPM_ECONNRESET])
-    result = d.docker("build", "-t", "x", ".", retry=True)
+    result = d.docker("build", "-t", "x", ".", retry=RETRY_SCRIPT)
     assert result.returncode == 0
     assert calls.read_text().strip() == "3"
 
@@ -93,7 +96,7 @@ def test_in_ci_a_network_error_while_building_is_retried(tmp_path: Path) -> None
 def test_in_ci_a_missing_package_fails_at_once_with_the_reason(tmp_path: Path) -> None:
     calls = fake_docker(tmp_path, [NPM_404])
     with pytest.raises(d.DockerError, match="npm error 404 Not Found"):
-        d.docker("build", "-t", "x", ".", retry=True)
+        d.docker("build", "-t", "x", ".", retry=RETRY_SCRIPT)
     assert calls.read_text().strip() == "1"
 
 
@@ -101,7 +104,7 @@ def test_in_ci_a_missing_package_fails_at_once_with_the_reason(tmp_path: Path) -
 def test_in_ci_giving_up_reports_the_last_reason(tmp_path: Path) -> None:
     calls = fake_docker(tmp_path, [NPM_ECONNRESET] * 9)
     with pytest.raises(d.DockerError, match="npm error code ECONNRESET"):
-        d.docker("build", "-t", "x", ".", retry=True)
+        d.docker("build", "-t", "x", ".", retry=RETRY_SCRIPT)
     assert calls.read_text().strip() == "4"
 
 
@@ -114,7 +117,7 @@ def test_outside_ci_the_build_runs_once(monkeypatch: pytest.MonkeyPatch) -> None
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", run)
-    d.docker("build", "-t", "x", ".", retry=True)
+    d.docker("build", "-t", "x", ".", retry=RETRY_SCRIPT)
     d.docker("inspect", "x")
     assert seen == [["docker", "build", "-t", "x", "."], ["docker", "inspect", "x"]]
 
@@ -130,10 +133,36 @@ def test_in_ci_only_commands_marked_retry_go_through_retry_sh(
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", run)
-    d.docker("build", "-t", "x", ".", retry=True)
+    d.docker("build", "-t", "x", ".", retry=RETRY_SCRIPT)
     d.docker("inspect", "x")
     assert seen == [
-        ["bash", str(d.RETRY), "docker", "build", "-t", "x", "."],
+        ["bash", str(RETRY_SCRIPT), "docker", "build", "-t", "x", "."],
         ["docker", "inspect", "x"],
     ]
-    assert d.RETRY.is_file()
+    assert RETRY_SCRIPT.is_file()
+
+
+def test_in_ci_a_missing_retry_script_is_an_error_not_a_single_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setattr(subprocess, "run", lambda *_, **__: pytest.fail("不该运行 docker"))
+    missing = tmp_path / "scripts" / "retry.sh"
+    with pytest.raises(d.DockerError, match=f"要经 {missing} 重试，这个文件不存在"):
+        d.docker("build", "-t", "x", ".", retry=missing)
+
+
+def test_every_aeval_module_loads_where_the_package_is_mounted_alone() -> None:
+    # 验收和冒烟把评测目录单独挂进容器（/aeval，见 acceptance/accept.sh），上面没有仓库：
+    # 模块在 import 时不能去够仓库里的文件（往上数几层会 IndexError）。
+    # 按挂进去的位置当 __file__ 执行每个模块的顶层，`__main__.py` 除外（它的顶层就是运行命令）。
+    package = Path(d.__file__).parent
+    for module in sorted(set(package.glob("*.py")) - {package / "__main__.py"}):
+        # dataclass 要在 sys.modules 里找到自己的模块。
+        mounted = ModuleType(f"aeval_mounted_{module.stem}")
+        mounted.__file__ = f"/aeval/aeval/{module.name}"
+        sys.modules[mounted.__name__] = mounted
+        try:
+            exec(compile(module.read_text(), mounted.__file__, "exec"), mounted.__dict__)
+        finally:
+            del sys.modules[mounted.__name__]
