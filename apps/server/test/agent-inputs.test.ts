@@ -199,6 +199,7 @@ describe("「Agent」类型的输入", () => {
 				{
 					id: "sub",
 					kind: "subflow_entry",
+					name: "sub",
 					params: [
 						{ name: "agent", type: "string" },
 						{ name: "wait", type: "string" },

@@ -28,7 +28,7 @@ import { FollowContext } from "./timeline-follow";
 /**
  * 助手的话（#550）：Markdown 渲染——段落、列表、代码块、行内代码、链接、引用、表格（GFM）、标题、脚注。
  *
- * **这是模型写的文字，不是控制台自己的文案**（docs/DESIGN-SYSTEM.md「不可信的文字」），所以和用户文档的 Markdown（`docs/Markdown.tsx`，
+ * **这是模型写的文字，不是控制台自己的文案**（docs/DESIGN-SYSTEM.md §6.8「不可信的文字」），所以和用户文档的 Markdown（`docs/Markdown.tsx`，
  * 内容是随仓库发布的）不是一回事：
  * - **每一个文字节点都经 `UntrustedText`**：方向控制字符、零宽字符、终端的转义字符写成看得见的占位，不会藏内容、也不会把旁边的文字带乱序。
  *   这条不靠每个组件各自记得包一层：{@link rehypeWrapText} 在解析之后、渲染之前把**所有**文字节点（含块级 HTML 变成的文字、根上和引用里的）

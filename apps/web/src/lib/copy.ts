@@ -19,7 +19,7 @@ import { NODE_STATUS, notRunNote } from "#/lib/node-status";
 import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
 
 /**
- * 界面文案（故事 79：文案集中管理，不引入 i18n 框架；规则见 docs/DESIGN-SYSTEM.md「文案」一节）。
+ * 界面文案（故事 79：文案集中管理，不引入 i18n 框架；规则见 docs/DESIGN-SYSTEM.md §9「文案」一节）。
  *
  * 这里放多处共用的文字：术语（GLOSSARY.md）、状态文字、导航与页面名、通用操作、通用的加载 / 错误 / 空状态。
  * 页面一次性的说明文字留在组件里；新的共用文字先加到这里再引用，不要在组件里另写一份。
@@ -897,6 +897,6 @@ export const focusSourceStatus = (status: NodeStatus, runEnded: boolean): string
 /**
  * 链和子流程的显示名称：画布、检查器、运行视图和运行通知的卡片共用（@sfly/orchestration 的 chain-label）。
  * `chainLabel` 是「主链」或「子流程 <名称>」，给出实例 ID 时带上实例短 ID（只有子流程名称时用 `namedChainLabel`）；`subflowLabel` 是子流程的显示名称，
- * 没有名称字段的旧版本显示节点 ID，填了空名称时显示「未命名子流程」。
+ * 填了空名称时显示「未命名子流程」。
  */
 export { chainLabel, subflowLabel } from "@sfly/orchestration";

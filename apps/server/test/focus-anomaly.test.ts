@@ -30,7 +30,7 @@ const STOP_DOCUMENT = {
 		{ id: "spawn", kind: "async", params: {} },
 		{ id: "load", kind: "package", package: "bench", node: "load" },
 		{ id: "stop", kind: "stop_subflow", subflow: "mon" },
-		{ id: "mon", kind: "subflow_entry", params: [] },
+		{ id: "mon", kind: "subflow_entry", name: "mon", params: [] },
 		{ id: "watch", kind: "package", package: "bench", node: "probe" },
 	],
 	edges: [
