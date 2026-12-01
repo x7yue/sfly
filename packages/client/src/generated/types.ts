@@ -756,7 +756,7 @@ export interface DashboardRunningRun {
 }
 
 /**
- * 「开始使用」的四步（外壳页方案第 5 节）：各自是否完成，以及写在步骤上的事实。四步互不依赖，各自从现有数据判断；
+ * 「开始使用」的四步：各自是否完成，以及写在步骤上的事实。四步互不依赖，各自从现有数据判断；
  * 出现第一个运行（`run.done`）之后控制台不再显示这个面板。
  */
 export interface DashboardSetup {

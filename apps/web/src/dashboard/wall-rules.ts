@@ -10,7 +10,7 @@ import { countAttention, type FocusPreview, focusPreview } from "#/focus/focus-p
 import { AGENT_STATUS_LABEL } from "#/lib/copy";
 
 /**
- * 实况墙在数量变多时的退化规则（外壳页方案 4.2）。长链折叠在线路组件里（`components/run-lines` 的 `foldStations`）。
+ * 实况墙在数量变多时的退化规则。长链折叠在线路组件里（`components/run-lines` 的 `foldStations`）。
  */
 
 /** 同时有这么多个运行时，每个运行块里进行中的节点只列前 {@link ACTIVE_LIMIT} 个。 */

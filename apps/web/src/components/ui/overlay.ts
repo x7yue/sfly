@@ -1,5 +1,5 @@
 /**
- * 浮层（弹窗、菜单、弹出层、提示）共用的外观与进出场（docs/DESIGN-SYSTEM.md「动效」）。
+ * 浮层（弹窗、菜单、弹出层、提示）共用的外观与进出场（docs/DESIGN-SYSTEM.md §11「动效」）。
  *
  * 进出场用 Base UI 的 `data-starting-style` / `data-ending-style` 加 CSS 过渡，不用关键帧：过渡可以中途反向，
  * 刚打开就关闭时从当前的透明度退回去，不会先跳到完全显示再淡出。缩放只在不减少动效时加。

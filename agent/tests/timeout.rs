@@ -87,6 +87,32 @@ async fn timed_out_task_sees_the_cancel_marker_while_it_cleans_up_and_still_fail
 }
 
 #[tokio::test]
+async fn a_node_that_returns_normally_after_seeing_the_marker_on_a_timeout_still_fails_with_timeout()
+ {
+    // #451：超时进入收尾时间（取消标记已写），节点看到标记后正常返回：仍然记成超时，不是成功。
+    let cp = FakeControlPlane::start().await;
+    let _agent = spawn_agent(AgentOptions::new(&cp.url, "agent-timeout-return"));
+    cp.hello(0).await;
+    let dir = tempfile::tempdir().unwrap();
+    let ready = dir.path().join("ready");
+    let report = dir.path().join("report");
+
+    let mut task = stub_task(
+        "task-timeout-return",
+        "return_on_cancel",
+        json!({ "ready_file": ready, "report_file": report }),
+    );
+    task.timeout_seconds = 2;
+    cp.assign(task).await;
+
+    let (result, _) = cp.result("task-timeout-return").await;
+    assert_eq!(wait_for_file(&report).await, "returned");
+    assert_eq!(result.status(), TaskStatus::Failed, "{result:?}");
+    assert_eq!(result.error.expect("error").kind(), ErrorKind::Timeout);
+    assert!(result.outputs_json.is_empty());
+}
+
+#[tokio::test]
 async fn cleaning_up_two_services_that_ignore_sigterm_finishes_within_the_grace_period_after_a_timeout()
  {
     // #593：节点在 `finally` 里依次停两个不理会 SIGTERM 的服务（和 sfly-std 的
