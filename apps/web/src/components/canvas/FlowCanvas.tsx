@@ -497,7 +497,7 @@ export function FlowCanvas({
 	);
 	useEffect(() => frames.cancel, [frames]);
 	const following = follow?.active ?? false;
-	// 框好以后卡片才长高（关注项读到了、多了「正在做」一行）、长出来的部分落到可见区域外时，马上重新框上一次框的那些节点；
+	// 框好以后卡片才长高（多了「正在做」一行）、长出来的部分落到可见区域外时，马上重新框上一次框的那些节点；
 	// 执行前沿的变化照旧等停留时间（上面的 frames）。
 	useEffect(() => {
 		const framed = framedRef.current;

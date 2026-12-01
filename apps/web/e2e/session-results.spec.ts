@@ -10,6 +10,7 @@ import { seedSession } from "../../server/test/support/sessions.js";
 import { eventAt, installSessionStream, pushEvent, streamOpens } from "./assistant-support";
 import { expect, test } from "./fixtures";
 import { createScenario, publishPackage, scenarioUsing, triggerRun } from "./support";
+import { showCanvases } from "./versions-support";
 
 // 会话页右侧的「成果」、时间线上平台留下的记录、运行页和版本历史上的「经 会话「…」」（#547）：都只来自控制面记下的东西——
 // 会话的 `platform` 事件、运行和场景版本上记的会话——不是助手在对话里说了什么。这里的会话和记录是直接造的（用固定的平台事件、
@@ -1061,14 +1062,13 @@ test("经 会话：会话触发的运行、保存的版本，运行记录、运�
 	await expect(row(2)).toContainText(`bob ${via} ·`);
 	await expect(row(1)).toContainText("tester ·");
 	await expect(row(1)).not.toContainText("经");
-	// 下面并排的两个版本（默认是 v1 和最新的 v2），右边（B）的标题行也写「经 会话」，左边（A）是人保存的，不写。
+	// 展开画布后并排的两个版本（默认是 v1 和最新的 v2），右边（B）的标题行也写「经 会话」，左边（A）是人保存的，不写。
+	await showCanvases(page);
 	const paneOf = (n: number) => page.getByText("只读", { exact: true }).nth(n).locator("..");
-	const left = paneOf(0);
-	const pane = paneOf(1);
-	await expect(left).toContainText("tester ·");
-	await expect(left).not.toContainText("经");
-	await expect(pane).toContainText(`bob ${via} ·`);
-	await expect(pane.locator('[data-via="session"] a')).toHaveAttribute(
+	await expect(paneOf(0)).toContainText("tester ·");
+	await expect(paneOf(0)).not.toContainText("经");
+	await expect(paneOf(1)).toContainText(`bob ${via} ·`);
+	await expect(paneOf(1).locator('[data-via="session"] a')).toHaveAttribute(
 		"href",
 		`/p/default/sessions/${sessionId}`,
 	);

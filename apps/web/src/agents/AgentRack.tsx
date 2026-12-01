@@ -1,4 +1,5 @@
 import type { AgentView, QueuedTaskView } from "@sfly/schema";
+import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useId } from "react";
 import { AgentAdminActions } from "#/agents/AgentAdminActions";
@@ -16,15 +17,16 @@ import { queueTiming } from "#/agents/queue-timing";
 import { TaskSlot } from "#/agents/TaskSlot";
 import { canUpdateNow, UpdateNowButton } from "#/agents/UpdateNowButton";
 import { useCanAdminAgents } from "#/agents/use-agent-admin";
-import type { FocusByRun } from "#/agents/use-slot-focus";
 import { NodeName } from "#/components/node-name";
 import { Panel } from "#/components/page";
 import { IdleSlots, idleSlotCount, taskChainLabel } from "#/components/slot-cell";
 import { nodeStatusView, StatusDot, StatusPill } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
-import { attemptLabel, queuedLabel, slotUsageLabel, TERM } from "#/lib/copy";
+import { agentUsedBy, attemptLabel, slotUsageLabel, TERM } from "#/lib/copy";
 import { formatClockOffset, formatDateTime, formatFullDateTime, shortId } from "#/lib/format";
+import { INLINE_LINK } from "#/lib/inline-link";
 import { member } from "#/lib/member-fields";
+import { useProject } from "#/lib/project";
 import { packageVersionParts } from "#/lib/run-names";
 import { fixed, partsText, type TextPart, untrusted } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
@@ -32,18 +34,15 @@ import { Truncate } from "@/components/ui/truncate";
 
 /**
  * 一台 Agent 的机架面板（docs/ARCHITECTURE.md §7.2 的「Agent 管理」）：头部一行是状态、名称、版本、系统、对外地址和最后在线，状态后面跟着各种告警，
- * 右侧是被引用的场景数、「立即更新」和管理操作（凭据、停用 / 恢复，只有能管理的人看得到）；主体是槽位格，格子下面是排队的任务；底部是节点包与能力。
+ * 右侧是用到它的场景数、「立即更新」和管理操作（凭据、停用 / 恢复，只有能管理的人看得到）；主体是槽位格，格子下面是排队的任务；底部是节点包与能力。
  * 接不了新任务的 Agent（已停用、离线、准备环境中、版本不一致或更新中，`acceptsTasks`）槽位不算空闲，所以不画空闲矮条、不写占用数。
  */
 export function AgentRack({
 	agent,
 	controlPlaneVersion,
-	runFocus,
 }: {
 	agent: AgentView;
 	controlPlaneVersion: string;
-	/** 占着槽位的任务所属运行的关注项读数（页面按运行读好，`useSlotFocus`）。 */
-	runFocus: FocusByRun;
 }) {
 	const canAdmin = useCanAdminAgents();
 	const headingId = useId();
@@ -56,10 +55,14 @@ export function AgentRack({
 	// 接不了新任务的 Agent 槽位不算空闲：不画空闲矮条、不写占用数；没有任务还占着槽位时槽位一栏整个不画。
 	const showSlots = accepts || used > 0;
 	const hasBody = showSlots || queued > 0;
-	// 已安装、开发版本的节点包：包名和版本各自是一段（`packageVersionParts`）。
-	const packages = [
-		...agent.installed_packages.map((p) => packageVersionParts(p.name, p.version)),
-		...agent.dev_packages.map((p) => [member("package.name", p.name), fixed`@dev`]),
+	// 已安装、开发版本的节点包：包名和版本各自是一段（`packageVersionParts`）。装好的版本链到节点包页的那个版本（#814）；
+	// 开发版本没有发布过，不链。
+	const packages: ListItem[] = [
+		...agent.installed_packages.map((p) => ({
+			parts: packageVersionParts(p.name, p.version),
+			link: { name: p.name, version: p.version },
+		})),
+		...agent.dev_packages.map((p) => ({ parts: [member("package.name", p.name), fixed`@dev`] })),
 	];
 	return (
 		<Panel
@@ -75,11 +78,7 @@ export function AgentRack({
 				<RackFacts agent={agent} controlPlaneVersion={controlPlaneVersion} />
 				<AuthNotice agent={agent} />
 				<span className="flex-1" />
-				<span className="text-xs text-fg-3">
-					{agent.referencing_orchestrations > 0
-						? `被 ${agent.referencing_orchestrations} 个${TERM.scenario}引用`
-						: "未被引用"}
-				</span>
+				<span className="text-xs text-fg-3">{agentUsedBy(agent.referencing_orchestrations)}</span>
 				{/* 立即更新是 Agent 的管理操作（「管理」范围）：没有的人不显示（服务端照样检查）。 */}
 				{canAdmin && canUpdateNow(agent) && (
 					<UpdateNowButton agent={agent} controlPlaneVersion={controlPlaneVersion} />
@@ -94,10 +93,9 @@ export function AgentRack({
 								<h3 id={slotsHeadingId} className="m-0 text-xs font-medium text-fg-2">
 									槽位
 								</h3>
+								{/* 排队数只写在下面的「排队的任务」里（#814），这里不重复。 */}
 								{accepts && (
-									<span className="font-mono text-xs text-fg-3">
-										{slotUsageLabel(used, slots)} · {queuedLabel(queued)}
-									</span>
+									<span className="font-mono text-xs text-fg-3">{slotUsageLabel(used, slots)}</span>
 								)}
 							</div>
 							<ul
@@ -105,7 +103,7 @@ export function AgentRack({
 								className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(300px,1fr))] items-start gap-2 p-0"
 							>
 								{agent.running_tasks.map((task) => (
-									<TaskSlot key={task.task_id} task={task} runFocus={runFocus.get(task.run_id)} />
+									<TaskSlot key={task.task_id} task={task} />
 								))}
 								{accepts && idle > 0 && <IdleSlots count={idle} />}
 							</ul>
@@ -127,11 +125,9 @@ export function AgentRack({
 				<dt className="text-fg-3">能力</dt>
 				<dd className="m-0 text-fg-2">
 					<PartsList
-						items={agent.capabilities.map((c) => [
-							untrusted(c.name),
-							fixed` v`,
-							untrusted(String(c.version)),
-						])}
+						items={agent.capabilities.map((c) => ({
+							parts: [untrusted(c.name), fixed` v`, untrusted(String(c.version))],
+						}))}
 					/>
 				</dd>
 			</dl>
@@ -301,14 +297,32 @@ function QueuedTasks({ tasks }: { tasks: QueuedTaskView[] }) {
 	);
 }
 
-/** 每项 `nowrap`（浏览器会在连字符处折行，`sfly-stub@0.1.0` 会被拆成两行）；每项是分段的文字（包名@版本、能力 v版本）。 */
-function PartsList({ items }: { items: readonly TextPart[][] }) {
+/** 底部列表的一项：分段的文字（包名@版本、能力 v版本）；节点包的版本带上它在节点包页的位置。 */
+interface ListItem {
+	parts: TextPart[];
+	link?: { name: string; version: string };
+}
+
+/** 每项 `nowrap`（浏览器会在连字符处折行，`sfly-stub@0.1.0` 会被拆成两行）；有位置的项是行内链接，到节点包页的那个版本。 */
+function PartsList({ items }: { items: readonly ListItem[] }) {
+	const project = useProject();
 	if (items.length === 0) return <span className="text-fg-3">无</span>;
 	return (
 		<span className="font-mono">
 			{items.map((item, i) => (
-				<span key={partsText(item)} className="whitespace-nowrap">
-					<UntrustedParts parts={item} />
+				<span key={partsText(item.parts)} className="whitespace-nowrap">
+					{item.link ? (
+						<Link
+							to="/p/$project/packages"
+							params={{ project }}
+							search={item.link}
+							className={INLINE_LINK}
+						>
+							<UntrustedParts parts={item.parts} />
+						</Link>
+					) : (
+						<UntrustedParts parts={item.parts} />
+					)}
 					{i < items.length - 1 && "、"}
 				</span>
 			))}

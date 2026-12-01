@@ -36,7 +36,6 @@ import {
 	userMessage,
 	WAITING_FOR,
 } from "./assistant-support";
-import { canvasFocusRun, openCanvasRun } from "./canvas-focus-support";
 import {
 	createEditorScenario,
 	editorDocument,
@@ -88,7 +87,7 @@ import {
 	triggerRun,
 	withSubflow,
 } from "./support";
-import { saveSecondVersion, twoVersions } from "./versions-support";
+import { saveSecondVersion, showCanvases, twoVersions } from "./versions-support";
 import { focusWallRun, longChainRun, manyRuns, seedWall } from "./wall-support";
 
 // 视觉回归：对固定状态截图并与 e2e/__screenshots__ 中的基线比对（见 playwright.config.ts）。
@@ -159,26 +158,19 @@ test("Agent 列表", async ({ page, connectAgent, controlPlane, clock }) => {
 		"撮合浸泡",
 		withSubflow("agent-linux", { probe: "探测主机", subflow: "巡检子流程" }),
 	);
-	await setFocusItems(controlPlane, soakScenario, [
-		{ node_id: "probe", chart: "level", title: "探活 level" },
-		{ node_id: "probe", chart: "total" },
-		{ node_id: "verify", chart: "level", title: "核对 level" },
-	]);
 	const soak = await triggerRun(controlPlane, soakScenario);
 	const assigned = [await linux.nextAssign(), await linux.nextAssign()];
 	const probe = assigned.find((t) => t.nodeId === "probe") as AssignedTask;
 	const verify = assigned.find((t) => t.nodeId === "verify") as AssignedTask;
 	const inspect = await createScenario(controlPlane, "巡检", scenarioUsing("agent-mac"));
 	const running = await triggerRun(controlPlane, inspect);
-	const inspecting = await mac.nextAssign();
+	await mac.nextAssign();
 	await elapseWithHeartbeats(clock, [linux, mac], 95_000);
 	const waiting = await triggerRun(controlPlane, inspect);
 	await elapseWithHeartbeats(clock, [linux, mac], 65_000);
 
-	// 槽位格里的内容：probe 在做动作、关注项有新数据；verify 只报告了进度，关注项已经 100 秒没有新数据；
-	// 巡检没设关注项，显示主指标。
+	// 槽位格里的内容：probe 在做动作，verify 只报告了进度（槽位格不写关注项，#819）。
 	const now = clock.now().getTime();
-	const nowSeconds = Math.floor(now / 1000);
 	linux.actionSummary(probe, {
 		total: 1,
 		reported: 1,
@@ -193,15 +185,8 @@ test("Agent 列表", async ({ page, connectAgent, controlPlane, clock }) => {
 			},
 		],
 	});
-	linux.metrics(probe, [
-		["level", nowSeconds, 4],
-		["total", nowSeconds, 1_284_814],
-	]);
 	linux.progress(verify, 3, 10, "已校验 3 / 10 批");
-	linux.metrics(verify, [["level", nowSeconds - 100, 3]]);
-	mac.metrics(inspecting, [["level", nowSeconds, 2]]);
 	await linux.sync();
-	await mac.sync();
 
 	// 三个机架一屏放下。
 	await page.setViewportSize({ width: 1440, height: 960 });
@@ -1952,29 +1937,6 @@ test("编排画布：运行状态（检查器的「正在做」和「动作」�
 	});
 });
 
-test("编排画布：运行状态（选中有关注项的节点：卡片上的前两项、检查器里排好序的图表）", async ({
-	page,
-	controlPlane,
-	connectAgent,
-	clock,
-}) => {
-	const running = await canvasFocusRun(controlPlane, connectAgent, clock);
-	await openCanvasRun(page, clock, running);
-	await nodeCard(page, "probe").click();
-	await expect(inspector(page).getByRole("article", { name: "total" })).toContainText("无新数据");
-	await expect(inspector(page).locator('[data-node-chart] svg[role="img"]')).toHaveCount(1);
-	for (const id of ["fetch", "probe"]) {
-		await expect(nodeCard(page, id).getByTestId("node-focus")).toBeVisible();
-	}
-	await page.mouse.move(700, 760);
-	await expect(page).toHaveScreenshot("editor-run-focus.png", {
-		mask: [
-			page.getByTestId("canvas-run").locator(".font-mono").first(),
-			page.getByTestId("run-summary").locator("dd").first(),
-		],
-	});
-});
-
 /** 几个节点有显示名称：一个正常，一个 40 个字符（卡片上被截断），一个是异步任务。 */
 const displayNamedDocument = {
 	...editorDocument,
@@ -2065,16 +2027,20 @@ test("编排画布：运行状态（子流程被停止）", async ({ page, contr
 	});
 });
 
-test("版本历史：并排对比两个版本", async ({ page, controlPlane, connectAgent, clock }) => {
+test("版本历史：首屏是差异，展开对照画布后改动的节点有标记", async ({
+	page,
+	controlPlane,
+	connectAgent,
+	clock,
+}) => {
 	await twoAgents(connectAgent);
 	const id = await twoVersions(controlPlane, clock);
 	await page.goto(`/orchestrations/${id}/versions`);
-	await expect(page.getByRole("region", { name: "版本 1（只读）" })).toBeVisible();
-	await expect(
-		page.getByRole("region", { name: "版本 2（只读）" }).locator('[data-node-id="report"]'),
-	).toHaveAttribute("data-mark", "added");
 	await page.mouse.move(700, 880);
-	await expect(page).toHaveScreenshot("versions.png");
+	await expect(page).toHaveScreenshot("versions.png"); // 画布收起（#813）
+	await showCanvases(page);
+	await expect(page.locator('[data-diff-mark="added"]')).toBeVisible();
+	await expect(page).toHaveScreenshot("versions-canvases.png");
 });
 
 test("保存冲突弹窗", async ({ page, controlPlane, connectAgent, clock }) => {

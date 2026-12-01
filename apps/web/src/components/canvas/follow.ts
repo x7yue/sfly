@@ -5,7 +5,7 @@ import { type CanvasInsets, NODE_HEIGHT, NODE_WIDTH } from "./geometry";
 /**
  * 跟随执行（运行状态）的镜头框选，纯逻辑，单测见 follow.test.ts：镜头框住所有执行中的节点，
  * 子流程里的节点连同它的子流程区域一起框进来；框在没被悬浮控件（顶栏、右侧的检查器、工具条）占住的可见区域里，
- * 放在它的正中，缩放夹在 {@link FOLLOW_ZOOM}。卡片按布局里量出来的高度算（运行状态下卡片显示关注项、正在做的事时会长高），
+ * 放在它的正中，缩放夹在 {@link FOLLOW_ZOOM}。卡片按布局里量出来的高度算（运行状态下「正在做」一行与主指标都在时卡片会长高），
  * 子流程区域也跟着长高。
  */
 
@@ -131,7 +131,7 @@ export function rectInView(
 
 /**
  * 镜头在 `viewport` 时，`running` 要框住的东西是不是都在可见区域里（{@link rectInView}）。框好以后卡片可能才长高
- * （关注项读到了、多了「正在做」一行），长出来的部分落到可见区域外时要重新框。
+ * （多了「正在做」一行），长出来的部分落到可见区域外时要重新框。
  */
 export const framedInView = ({
 	viewport,

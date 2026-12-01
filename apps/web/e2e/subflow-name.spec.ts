@@ -12,6 +12,7 @@ import {
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { createScenario, publishPackage } from "./support";
+import { showCanvases } from "./versions-support";
 
 // 子流程名称（#84，docs/SEMANTICS.md §1.1）：新建子流程入口时填写，检查器里修改，名称为空或重复时警告。
 
@@ -152,6 +153,7 @@ test("版本对比显示子流程名称的变化", async ({ page, controlPlane }
 	// 改动的节点写修改后的名称和节点 ID（#341）。
 	await expect(diff).toContainText("夜间对账（sub_entry）（子流程入口）");
 	await expect(diff).toContainText("名称 sub_entry → 夜间对账");
+	await showCanvases(page);
 	await expect(
 		page
 			.getByRole("region", { name: "版本 1（只读）" })
