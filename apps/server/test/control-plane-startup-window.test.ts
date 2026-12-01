@@ -3,7 +3,6 @@
 // 不能是「引用还没初始化」的 ReferenceError → 500（#764 复审）。
 // 用现有的入口造这个窗口：把 `startAgentGateway` 换成一个等放行才继续的版本（产品代码不为测试改任何接口），HTTP 已经监听上、网关还没起来时发请求。
 import { rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import type { SessionListResponse } from "@sfly/schema";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,9 +13,12 @@ import { makeTempDir } from "./support/temp-dir.js";
 import { createTestDatabase, type TestDatabase } from "./support/test-database.js";
 import { asUsers } from "./support/user-api.js";
 
-/** 网关的启动停在这里：`entered` 在走到网关的启动时调用（HTTP 此刻已在监听），`released` 等放行。 */
+/**
+ * 网关的启动停在这里：`entered` 在走到网关的启动时调用（HTTP 此刻已在监听），带着控制面交给网关的自己的地址；`released` 等放行。
+ * HTTP 用端口 0，测试从这个地址得知控制面实际监听的端口：先找空闲端口再交给控制面，中间这个端口可能被别人拿走（#832）。
+ */
 const gate = vi.hoisted(() => ({
-	entered: (): void => undefined,
+	entered: (_url: string): void => undefined,
 	released: Promise.resolve() as Promise<void>,
 	release: (): void => undefined,
 }));
@@ -26,7 +28,9 @@ vi.mock("../src/gateway/agent-gateway.js", async (importOriginal) => {
 	return {
 		...actual,
 		startAgentGateway: async (...args: Parameters<typeof actual.startAgentGateway>) => {
-			gate.entered();
+			const url = args[0].controlPlaneUrl;
+			if (!url) throw new Error("控制面没有把自己的地址交给网关");
+			gate.entered(url());
 			await gate.released;
 			return actual.startAgentGateway(...args);
 		},
@@ -36,14 +40,6 @@ vi.mock("../src/gateway/agent-gateway.js", async (importOriginal) => {
 const { startControlPlane } = await import("../src/control-plane.js");
 
 const json = async <T>(res: Response): Promise<T> => (await res.json()) as T;
-
-const freePort = async (): Promise<number> => {
-	const holder = createServer();
-	await new Promise<void>((resolve) => holder.listen(0, "127.0.0.1", resolve));
-	const port = (holder.address() as { port: number }).port;
-	await new Promise<void>((resolve) => holder.close(() => resolve()));
-	return port;
-};
 
 describe("启动时 HTTP 已经监听、助手服务的事件连接还没建好：请求回 503，不是 500", () => {
 	let database: TestDatabase;
@@ -62,8 +58,7 @@ describe("启动时 HTTP 已经监听、助手服务的事件连接还没建好�
 	});
 
 	it("就绪状态写助手服务连不上（200，ready 为假），建会话 503 assistant_unavailable、什么也没写；放行之后照常启动", async () => {
-		const port = await freePort();
-		const entered = new Promise<void>((resolve) => {
+		const entered = new Promise<string>((resolve) => {
 			gate.entered = resolve;
 		});
 		gate.released = new Promise<void>((resolve) => {
@@ -72,7 +67,7 @@ describe("启动时 HTTP 已经监听、助手服务的事件连接还没建好�
 		const starting = startControlPlane({
 			databaseUrl: database.url,
 			dataDir,
-			http: { host: "127.0.0.1", port },
+			http: { host: "127.0.0.1", port: 0 },
 			grpc: { host: "127.0.0.1", port: 0 },
 			assistantUrl: assistant.url,
 			assistantSecret: assistant.secret,
@@ -81,7 +76,7 @@ describe("启动时 HTTP 已经监听、助手服务的事件连接还没建好�
 		let plane: Awaited<typeof starting> | undefined;
 		try {
 			// 路由登记完、HTTP 监听上，走到网关的启动（在这里停住）：此刻助手服务的事件连接对象还没有建。
-			await entered;
+			const url = await entered;
 			// 工作台登记了（直接写库：迁移已经跑完，Agent 还没有连上来），这样就绪状态里只剩助手服务的事件流还没连上。
 			const pgClient = new pg.Client({ connectionString: database.url });
 			await pgClient.connect();
@@ -97,7 +92,7 @@ describe("启动时 HTTP 已经监听、助手服务的事件连接还没建好�
 				asUsers({
 					users,
 					fetch: async (path, init = {}) =>
-						fetch(`http://127.0.0.1:${port}${path}`, { ...init, headers: await users.sign(init) }),
+						fetch(`${url}${path}`, { ...init, headers: await users.sign(init) }),
 				}),
 			);
 

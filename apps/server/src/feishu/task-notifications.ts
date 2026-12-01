@@ -5,12 +5,11 @@ import type { AgentConnection } from "../agents/agent-hub.js";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
 import { runs, tasks } from "../db/schema.js";
-import { isTaskOf } from "../engine/step.js";
-import { maskValue } from "../logs/secrets.js";
+import { maskValue, type SecretSet } from "../logs/secrets.js";
 import type { TaskLogs } from "../logs/task-logs.js";
 import type { ProjectId } from "../projects/project-id.js";
+import { admitReport, REPORT_RULES, reportTask } from "../reports/report-admission.js";
 import { sessionNotifyProblem } from "../sessions/session-notify.js";
-import { isUuid } from "../util/uuid.js";
 import { feishuBotGone, registeredBots } from "./bot-checks.js";
 import type { FeishuDelivery } from "./feishu-delivery.js";
 import { enqueueFeishuMessage } from "./feishu-queue.js";
@@ -64,25 +63,44 @@ export class TaskNotifications {
 	async onMessage(conn: AgentConnection, message: AgentMessage): Promise<void> {
 		if (message.body.case !== "notification") return;
 		const notification = message.body.value;
-		if (!isUuid(notification.taskId)) return;
-		const [task] = await this.deps.db
-			.select({
-				runId: tasks.runId,
-				project: runs.projectId,
-				sessionId: runs.sessionId,
-				projectId: tasks.projectId,
-				agentName: tasks.agentName,
-				bots: tasks.referencedFeishuBots,
-			})
-			.from(tasks)
-			.innerJoin(runs, eq(runs.id, tasks.runId))
-			.where(eq(tasks.id, notification.taskId));
-		if (!task || !isTaskOf(task, conn.ref)) return;
-		const problem = await this.#enqueue(
+		const receivedAt = this.deps.clock.now();
+		const load = async () => {
+			const [row] = await this.deps.db
+				.select({
+					task: {
+						runId: tasks.runId,
+						attempt: tasks.attempt,
+						projectId: tasks.projectId,
+						agentName: tasks.agentName,
+					},
+					project: runs.projectId,
+					sessionId: runs.sessionId,
+					bots: tasks.referencedFeishuBots,
+				})
+				.from(tasks)
+				.innerJoin(runs, eq(runs.id, tasks.runId))
+				.where(eq(tasks.id, notification.taskId));
+			return row && { ...reportTask(row.task), ...row };
+		};
+		// 准入（`reports/report-admission.ts`），拿着运行的闸门入队：加密副本已经删除时迟到的通知丢弃、计数，不发。
+		const outcome = await admitReport(
+			(runId, work) => this.deps.logs.withRunSecrets(runId, work),
+			conn,
+			REPORT_RULES.notification,
 			notification,
-			{ id: task.runId, projectId: task.project, sessionId: task.sessionId },
-			task.bots,
+			receivedAt,
+			{ get: load },
+			async ({ task, secrets }) => ({
+				problem: await this.#enqueue(
+					notification,
+					{ id: task.runId, projectId: task.project, sessionId: task.sessionId },
+					task.bots,
+					secrets,
+				),
+			}),
 		);
+		if (!outcome) return;
+		const { problem } = outcome;
 		if (problem === undefined) this.deps.delivery.wake();
 		else
 			await this.deps.logs.appendSystem(
@@ -92,49 +110,47 @@ export class TaskNotifications {
 			);
 	}
 
-	/** 校验并写进发送队列；不能发送时返回原因。 */
+	/** 校验并写进发送队列（准入之后、拿着运行的闸门调用，`secrets` 是闸门给的）；不能发送时返回原因。 */
 	async #enqueue(
 		notification: Notification,
 		run: { id: string; projectId: ProjectId; sessionId: string | null },
 		referenced: readonly string[],
+		secrets: SecretSet,
 	): Promise<string | undefined> {
 		const { id: runId, projectId: project } = run;
 		const event = parseEvent(notification.eventJson);
 		if (!event) return "通知的内容不完整或格式不对";
-		// 发到群里的就是存下的这份：先按这次运行的 secret 值打码（#505），再按长度上限组装。准入和入队拿着运行的闸门做
-		// （`TaskLogs.withRunSecrets`）：加密副本已经删除时迟到的通知丢弃、计数，不发。不能发送的原因里有上报的内容（机器人的名字），
+		// 发到群里的就是存下的这份：先按这次运行的 secret 值打码（#505），再按长度上限组装。不能发送的原因里有上报的内容（机器人的名字），
 		// 同样在准入之后、按这次运行的 secret 值打过码才写进任务日志（#503：迁移之后迟到的上报不会经这条路把原文写下来）。
-		const problem = await this.deps.logs.withRunSecrets(runId, async (secrets) => {
-			if (!referenced.includes(event.bot)) {
-				return `飞书机器人「${secrets.mask(event.bot)}」不是通过「飞书机器人」类型的参数传给这个节点的，把它声明成 sfly.FeishuBot 类型的参数`;
+		if (!referenced.includes(event.bot)) {
+			return `飞书机器人「${secrets.mask(event.bot)}」不是通过「飞书机器人」类型的参数传给这个节点的，把它声明成 sfly.FeishuBot 类型的参数`;
+		}
+		const message =
+			event.text === undefined
+				? rawMessage(maskValue(event.message, secrets))
+				: { body: textMessage(secrets.mask(event.text), event.at_all) };
+		if ("problem" in message) return message.problem;
+		const { body } = message;
+		const queued = await this.deps.db.transaction(async (tx) => {
+			if (!(await registeredBots(tx, project, [event.bot])).has(event.bot)) {
+				return feishuBotGone(secrets.mask(event.bot));
 			}
-			const message =
-				event.text === undefined
-					? rawMessage(maskValue(event.message, secrets))
-					: { body: textMessage(secrets.mask(event.text), event.at_all) };
-			if ("problem" in message) return message.problem;
-			const { body } = message;
-			return this.deps.db.transaction(async (tx) => {
-				if (!(await registeredBots(tx, project, [event.bot])).has(event.bot)) {
-					return feishuBotGone(secrets.mask(event.bot));
-				}
-				// 会话触发的运行只往会话此刻勾选了的机器人发，发起人此刻还要有「运行」范围（#495）。重试里的通知是新的一次入队，
-				// 按那时的勾选判断。
-				const refused = await sessionNotifyProblem(tx, run, event.bot);
-				if (refused) return refused.message;
-				await enqueueFeishuMessage(tx, {
-					project,
-					botName: event.bot,
-					source: "notify",
-					runId,
-					taskId: notification.taskId,
-					body,
-					now: this.deps.clock.now(),
-				});
-				return null;
+			// 会话触发的运行只往会话此刻勾选了的机器人发，发起人此刻还要有「运行」范围（#495）。重试里的通知是新的一次入队，
+			// 按那时的勾选判断。
+			const refused = await sessionNotifyProblem(tx, run, event.bot);
+			if (refused) return refused.message;
+			await enqueueFeishuMessage(tx, {
+				project,
+				botName: event.bot,
+				source: "notify",
+				runId,
+				taskId: notification.taskId,
+				body,
+				now: this.deps.clock.now(),
 			});
+			return null;
 		});
-		return problem ?? undefined;
+		return queued ?? undefined;
 	}
 }
 
