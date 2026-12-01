@@ -1,6 +1,5 @@
 import {
 	type CatalogNode,
-	errorHeadline,
 	isLabeled,
 	isOnAgentStatus,
 	MAX_SERIES,
@@ -20,14 +19,8 @@ import { NodeName, runNodeName } from "#/components/node-name";
 import { NoteIcon } from "#/components/note-icon";
 import { STATUS, StatusPill } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
-import {
-	attemptLabel,
-	ERROR_LOCATION_LABEL,
-	MESSAGE,
-	noDataLabel,
-	PROGRESS_LABEL,
-} from "#/lib/copy";
-import { formatDuration, formatProgress } from "#/lib/format";
+import { attemptLabel, MESSAGE, noDataLabel } from "#/lib/copy";
+import { formatDuration } from "#/lib/format";
 import { nodeNameParts, packageNodeParts } from "#/lib/run-names";
 import {
 	fixed,
@@ -35,7 +28,6 @@ import {
 	type TextPart,
 	untrusted,
 	untrustedPartsPlain,
-	untrustedPlain,
 } from "#/lib/untrusted-text";
 import { useElementWidth } from "#/lib/use-element-width";
 import { PrimaryMetric } from "#/metrics/PrimaryMetric";
@@ -65,11 +57,12 @@ import {
 } from "./charts";
 import { MetricChart } from "./MetricChart";
 import { PLATFORM_KEY, useMonitor, useMonitorActions, useTimeAxis } from "./monitor-state";
-import { NodeFilter } from "./NodeFilter";
+import { NodeFilter, SelectedNodeChip } from "./NodeFilter";
+import { NodeSummary } from "./NodeSummary";
 import { nodeKey } from "./node-ref";
-import { NODE_TOTAL_HINT, NODE_TOTAL_LABEL, timingTitle } from "./node-timing";
+import { NODE_TOTAL_HINT } from "./node-timing";
 import { chainParts, documentNodes, findNode } from "./run-model";
-import { nodeSegments, type TimeRange, timingOf } from "./timeline-model";
+import type { TimeRange } from "./timeline-model";
 import { useRevealGroup } from "./use-reveal-group";
 import {
 	attemptsSignature,
@@ -290,6 +283,7 @@ export function ChartWorkspace({
 
 	const [scrollTo, setScrollTo] = useState<string | null>(null);
 	const selectedKey = selected ? nodeKey(selected) : null;
+	const selectedNode = findNode(run, selected);
 	const lastSelected = useRef<string | null | undefined>(undefined);
 	const groupKeys = groups.map((g) => g.key).join("|");
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 只在目录与选中节点变化时定位
@@ -357,6 +351,12 @@ export function ChartWorkspace({
 							<Button variant="ghost" size="sm" onClick={() => changeFilter(null)}>
 								清除筛选
 							</Button>
+						)}
+						{selectedNode && (
+							<SelectedNodeChip
+								node={selectedNode}
+								onClear={() => actions.report({ type: "select", node: null })}
+							/>
 						)}
 						<span className="text-xs text-fg-3" data-testid="chart-count">
 							{chartCountText(shown.length, chartCount, showPlatform)}
@@ -808,71 +808,6 @@ function LossNotes({ loss }: { loss: MetricDataLoss }) {
 				<li key={note}>{note}</li>
 			))}
 		</ul>
-	);
-}
-
-/** 选中节点的摘要（组内顶部）：状态、节点类型、Agent、总耗时（和时间线的节点行是同一个数）、尝试、进度、错误。 */
-function NodeSummary({ group, now }: { group: ChartGroup; now: number }) {
-	const { node, entry, status } = group;
-	const timing = timingOf(nodeSegments(node, now));
-	const progress = node.attempts.at(-1)?.progress;
-	// 摘要只占一行：总耗时的构成写在悬停提示里，不多占一行把下面的图表推下去。
-	const item = (label: string, value: React.ReactNode, hint?: string) => (
-		<div className="min-w-0" title={hint}>
-			<div className="text-xs text-fg-3">{label}</div>
-			<div className="font-mono text-xs">{value}</div>
-		</div>
-	);
-	return (
-		<div data-testid="node-summary" className="flex flex-wrap items-center gap-6 px-1 py-1">
-			<StatusPill kind={status.kind}>{status.label}</StatusPill>
-			{item(
-				"节点类型",
-				<UntrustedParts parts={packageNodeParts(entry.package, entry.node, entry.version)} />,
-			)}
-			{item("Agent", <UntrustedText text={node.agent ?? "—"} />)}
-			{item(
-				NODE_TOTAL_LABEL,
-				timing.total === null ? "—" : formatDuration(timing.total),
-				timingTitle(timing),
-			)}
-			{item("尝试", node.attempts.length)}
-			{progress && (
-				<div className="min-w-45">
-					<div className="text-xs text-fg-3">{PROGRESS_LABEL}</div>
-					<div className="font-mono text-xs">
-						{formatProgress(progress.current, progress.total)}
-						{progress.message && (
-							<span className="ml-2 font-sans text-fg-2">
-								<UntrustedText text={progress.message} />
-							</span>
-						)}
-					</div>
-				</div>
-			)}
-			{node.error && (
-				<div className="min-w-0">
-					<div className="text-xs text-fg-3">错误</div>
-					<div className="flex items-center gap-1.5 text-xs">
-						<Badge variant="danger">
-							<UntrustedText text={node.error.kind} />
-						</Badge>
-						<span className="truncate text-danger-fg">
-							<UntrustedText text={errorHeadline(node.error.message)} />
-						</span>
-					</div>
-					{node.error.location && (
-						<div
-							data-testid="node-error-location"
-							title={untrustedPlain(node.error.location)}
-							className="mt-0.5 truncate font-mono text-xs text-fg-2"
-						>
-							{ERROR_LOCATION_LABEL}：<UntrustedText text={node.error.location} />
-						</div>
-					)}
-				</div>
-			)}
-		</div>
 	);
 }
 

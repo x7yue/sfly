@@ -1,4 +1,5 @@
-import { ChevronDownIcon, ListFilterIcon } from "lucide-react";
+import type { NodeRunView } from "@sfly/schema";
+import { ChevronDownIcon, ListFilterIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { NodeName, runNodeName } from "#/components/node-name";
 import { StatusDot } from "#/components/status";
@@ -202,5 +203,31 @@ function Row({
 			/>
 			{children}
 		</label>
+	);
+}
+
+/**
+ * 图表工具栏上「已选中 <节点>」（#810）：选中节点和节点筛选是两套范围。筛选决定图表区显示哪些节点的图表；选中的节点
+ * 是底部面板的范围（底部面板写「范围：已选中 …」），图表区里它的那一组高亮、展开。两处用同一个说法「已选中」，
+ * 筛选按钮仍写筛选的范围。× 取消选中（和底部面板的 × 一样）。
+ */
+export function SelectedNodeChip({ node, onClear }: { node: NodeRunView; onClear: () => void }) {
+	return (
+		<span
+			data-testid="chart-selected-node"
+			title="底部面板只看这个节点；图表照常按左边的节点筛选显示，这个节点的那一组高亮"
+			className="inline-flex h-6.5 max-w-80 min-w-0 items-center gap-1 rounded-md border border-border bg-raised pl-2.5 text-sm text-fg-1"
+		>
+			<span className="flex-none text-fg-3">已选中</span>
+			<NodeName node={node} className="min-w-0 truncate" />
+			<button
+				type="button"
+				aria-label={untrustedPartsPlain([fixed`取消选中 `, ...nodeNameParts(node)])}
+				onClick={onClear}
+				className="grid size-6 flex-none place-items-center rounded-md text-fg-3 hover:bg-raised-2 hover:text-fg-1"
+			>
+				<XIcon aria-hidden className="size-3" />
+			</button>
+		</span>
 	);
 }

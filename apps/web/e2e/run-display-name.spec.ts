@@ -135,10 +135,10 @@ test("运行监控页：顶栏、失败横幅、时间线、尝试列表、范�
 	await expect(row("entry")).toHaveAccessibleName(/^entry 入口/);
 
 	// 默认选中第一个失败的 probe；再选中 verify 看它的两次尝试。
-	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：探测延迟（probe）");
+	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：已选中 探测延迟（probe）");
 	await row("verify").click();
 	await expect(panel(page).getByTestId("bp-scope")).toHaveText(
-		"范围：核对结果（verify）（第 2 次尝试）",
+		"范围：已选中 核对结果（verify）（第 2 次尝试）",
 	);
 	await expect(
 		panel(page).getByRole("button", { name: "清除范围，不再只看 核对结果（verify）" }),
