@@ -277,6 +277,18 @@ test("1280×800：拖高底部面板以后能看到动作表", async ({
 	const table = actionTable(page);
 	await expect(table.locator('tr[data-action-id="1204"]')).toBeVisible();
 	const handle = page.getByRole("separator", { name: "调整底部面板高度" });
+	// 等版面排完再抓拖动条：底部面板按内容定高度（#809），动作表和图表工作区还在加载时面板的上沿（拖动条）会移几个像素，
+	// 按在半路量到的位置上就落在拖动条外面（9px 高），拖不动。
+	let last = "";
+	await expect
+		.poll(async () => {
+			const box = await handle.boundingBox();
+			const now = box ? `${Math.round(box.y)}` : "";
+			const same = now !== "" && now === last;
+			last = now;
+			return same;
+		})
+		.toBe(true);
 	const before = Number(await handle.getAttribute("aria-valuenow"));
 	const b = await handle.boundingBox();
 	if (!b) throw new Error("没有拖动条");

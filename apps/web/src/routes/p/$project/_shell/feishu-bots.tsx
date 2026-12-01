@@ -18,7 +18,7 @@ import { apiQuery, callApi } from "#/lib/api";
 import { DELIVERY, FEISHU_BOT_SETUP, PAGE } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
 import { STATUS_POLL_MS } from "#/lib/polling";
-import { useProject } from "#/lib/project";
+import { hasScope, useProject, useProjectScopes } from "#/lib/project";
 import { Button } from "@/components/ui/button";
 import {
 	Table,
@@ -40,6 +40,7 @@ const botRowPrimary = (name: string) =>
 /**
  * 飞书机器人管理页（ADR 0020）：登记、替换 Webhook 地址、删除、发送测试消息；
  * 每个机器人显示最近一次投递的时间和结果，以及积压（还在排队的消息）的条数，定时重新查询。
+ * 这四个操作都要项目的「管理」范围（#1074）：没有的人只看列表，不显示操作和测试结果一列。
  */
 function FeishuBotsPage() {
 	const project = useProject();
@@ -48,12 +49,15 @@ function FeishuBotsPage() {
 		refetchInterval: STATUS_POLL_MS,
 	});
 	const [registering, setRegistering] = useState(false);
+	const manage = hasScope(useProjectScopes(), "manage");
 	return (
 		<Page>
 			<PageHeader
 				title={PAGE.feishuBots}
 				count={bots.data?.bots.length}
+				description={!manage && FEISHU_BOT_SETUP.manageOnly}
 				actions={
+					manage &&
 					bots.data &&
 					bots.data.bots.length > 0 && (
 						<Button variant="primary" onClick={() => setRegistering(true)}>
@@ -74,13 +78,15 @@ function FeishuBotsPage() {
 							title="还没有登记飞书机器人"
 							description={`${FEISHU_BOT_SETUP.add}通知由控制面直接发给飞书，Agent 不需要访问外网。${FEISHU_BOT_SETUP.noSignature}`}
 						>
-							<Button variant="primary" onClick={() => setRegistering(true)}>
-								登记机器人
-							</Button>
+							{manage && (
+								<Button variant="primary" onClick={() => setRegistering(true)}>
+									登记机器人
+								</Button>
+							)}
 						</EmptyState>
 					}
 				>
-					{(data) => <BotTable bots={data.bots} />}
+					{(data) => <BotTable bots={data.bots} manage={manage} />}
 				</QueryView>
 			</Panel>
 			<RegisterBotDialog
@@ -92,7 +98,7 @@ function FeishuBotsPage() {
 	);
 }
 
-function BotTable({ bots }: { bots: FeishuBotView[] }) {
+function BotTable({ bots, manage }: { bots: FeishuBotView[]; manage: boolean }) {
 	return (
 		<Table aria-label="飞书机器人列表">
 			<TableHeader>
@@ -102,22 +108,24 @@ function BotTable({ bots }: { bots: FeishuBotView[] }) {
 					<TableHead>最近投递</TableHead>
 					<TableHead width="fit">积压</TableHead>
 					<TableHead width="fit">登记时间</TableHead>
-					<TableHead>测试结果</TableHead>
-					<TableHead width="fit">
-						<span className="sr-only">操作</span>
-					</TableHead>
+					{manage && <TableHead>测试结果</TableHead>}
+					{manage && (
+						<TableHead width="fit">
+							<span className="sr-only">操作</span>
+						</TableHead>
+					)}
 				</TableRow>
 			</TableHeader>
 			<TableBody>
 				{bots.map((bot) => (
-					<BotRow key={bot.name} bot={bot} />
+					<BotRow key={bot.name} bot={bot} manage={manage} />
 				))}
 			</TableBody>
 		</Table>
 	);
 }
 
-function BotRow({ bot }: { bot: FeishuBotView }) {
+function BotRow({ bot, manage }: { bot: FeishuBotView; manage: boolean }) {
 	const project = useProject();
 	const [replacing, setReplacing] = useState(false);
 	const [deleting, setDeleting] = useState(false);
@@ -143,42 +151,46 @@ function BotRow({ bot }: { bot: FeishuBotView }) {
 			<TableCell width="fit" className="font-mono text-xs text-fg-3">
 				{formatDateTime(bot.created_at)}
 			</TableCell>
-			<TableCell className="text-xs">
-				<div aria-live="polite">
-					{test.isPending ? (
-						<StatusPill kind="running">发送中</StatusPill>
-					) : test.data ? (
-						<TestResult result={test.data} />
-					) : (
-						<span className="text-fg-3">未测试</span>
-					)}
-				</div>
-			</TableCell>
-			<TableCell width="fit" className="text-right">
-				<div className="flex justify-end gap-1.5">
-					<Button
-						size="sm"
-						data-list-primary
-						disabled={test.isPending}
-						onClick={() => test.mutate()}
-					>
-						发送测试消息
-					</Button>
-					<Button size="sm" variant="ghost" onClick={() => setReplacing(true)}>
-						替换地址
-					</Button>
-					<Button size="sm" variant="ghost" onClick={() => setDeleting(true)}>
-						删除
-					</Button>
-				</div>
-				<ReplaceWebhookDialog
-					bot={bot}
-					open={replacing}
-					onOpenChange={setReplacing}
-					onReplaced={() => test.reset()}
-				/>
-				<DeleteBotDialog bot={bot} open={deleting} onOpenChange={setDeleting} />
-			</TableCell>
+			{manage && (
+				<>
+					<TableCell className="text-xs">
+						<div aria-live="polite">
+							{test.isPending ? (
+								<StatusPill kind="running">发送中</StatusPill>
+							) : test.data ? (
+								<TestResult result={test.data} />
+							) : (
+								<span className="text-fg-3">未测试</span>
+							)}
+						</div>
+					</TableCell>
+					<TableCell width="fit" className="text-right">
+						<div className="flex justify-end gap-1.5">
+							<Button
+								size="sm"
+								data-list-primary
+								disabled={test.isPending}
+								onClick={() => test.mutate()}
+							>
+								发送测试消息
+							</Button>
+							<Button size="sm" variant="ghost" onClick={() => setReplacing(true)}>
+								替换地址
+							</Button>
+							<Button size="sm" variant="ghost" onClick={() => setDeleting(true)}>
+								删除
+							</Button>
+						</div>
+						<ReplaceWebhookDialog
+							bot={bot}
+							open={replacing}
+							onOpenChange={setReplacing}
+							onReplaced={() => test.reset()}
+						/>
+						<DeleteBotDialog bot={bot} open={deleting} onOpenChange={setDeleting} />
+					</TableCell>
+				</>
+			)}
 		</TableRow>
 	);
 }
