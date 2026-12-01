@@ -206,7 +206,7 @@ class Stack:
         tag = self.workbench_image.rsplit(":pi-", 1)
         if len(tag) == 2:
             args += ["--build-arg", f"PI_VERSION={tag[1]}"]
-        d.docker(*args, str(self.evals_dir / "workbench"), timeout=3600)
+        d.docker(*args, str(self.evals_dir / "workbench"), timeout=3600, retry=True)
 
     def workbench_source(self) -> str | None:
         return source_hash([self.evals_dir / "workbench"], self.workbench_image)

@@ -1,14 +1,40 @@
-"""调用 docker 命令行的薄封装：命令失败时带上 stderr 的末尾抛出，便于定位。"""
+"""调用 docker 命令行的薄封装：命令失败时带上失败的原因抛出，便于定位。"""
 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+# 仓库里的 scripts/retry.sh：从外部下载东西的命令遇到能恢复的网络错误时再试（#832、#961）。
+RETRY = Path(__file__).resolve().parents[3] / "scripts" / "retry.sh"
 
 
 class DockerError(RuntimeError):
     pass
+
+
+def failure_reason(output: str) -> list[str]:
+    """从 docker 的输出里取失败的原因。
+
+    docker build 失败时，末尾的摘要只留失败那一步的最后几行（npm 的真正原因常在前面），
+    所以取那一步的完整输出，再加上 Dockerfile 里出错的位置；重试过几次时只看最后一次。
+    别的命令取最后 15 行。
+    """
+    lines = output.strip().splitlines()
+    errors = [i for i, line in enumerate(lines) if re.match(r"#\d+ ERROR: ", line)]
+    if not errors:
+        return lines[-15:]
+    end = errors[-1]
+    step = lines[end].split(" ", 1)[0] + " "
+    # 这一步从 `#N [2/3] RUN …` 开始；并行的几步的输出会交错，只挑这一步的行。
+    start = max((i for i in range(end) if lines[i].startswith(step + "[")), default=end)
+    failed = [line for line in lines[start : end + 1] if line.startswith(step)]
+    places = [i for i, line in enumerate(lines) if re.match(r"\S*Dockerfile\S*:\d+$", line)]
+    where = lines[places[-1] :] if places and places[-1] > end else lines[-15:]
+    return [*failed, "------", *where]
 
 
 def docker(
@@ -17,21 +43,32 @@ def docker(
     input_text: str | None = None,
     timeout: float | None = None,
     env: Mapping[str, str] | None = None,
+    retry: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """`env`：加给 docker 命令行进程的环境变量。凭据用它，配合参数里只写名字的 `-e 名字`：
-    值不出现在命令行参数里（`ps` 看得到参数），出错时也不会被带进异常。"""
+    值不出现在命令行参数里（`ps` 看得到参数），出错时也不会被带进异常。
+
+    `retry`：从外部下载东西的命令（docker build）。在 CI 里经 scripts/retry.sh 运行，和 CI 里别的
+    下载用同一套判断：能恢复的网络错误等一会儿再试，404 这类确定的失败马上报出来；它说再试了的话
+    写在标准输出，不截下来，直接进日志。CI 外照旧只跑一次。
+    """
+    argv = ["docker", *args]
+    wrapped = retry and os.environ.get("GITHUB_ACTIONS") == "true"
+    if wrapped:
+        argv = ["bash", str(RETRY), *argv]
     result = subprocess.run(
-        ["docker", *args],
+        argv,
         input=input_text,
-        capture_output=True,
+        stdout=None if wrapped else subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         timeout=timeout,
         env={**os.environ, **env} if env else None,
     )
     if check and result.returncode != 0:
-        tail = (result.stderr or result.stdout).strip().splitlines()[-15:]
+        reason = failure_reason(result.stderr or result.stdout or "")
         raise DockerError(
-            f"docker {' '.join(args[:3])} … 退出码 {result.returncode}\n" + "\n".join(tail)
+            f"docker {' '.join(args[:3])} … 退出码 {result.returncode}\n" + "\n".join(reason)
         )
     return result
 
