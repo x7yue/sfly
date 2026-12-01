@@ -4,23 +4,29 @@ import type { TestControlPlane } from "../../server/test/support/test-control-pl
 import { createEditorScenario } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box } from "./support";
-import { saveSecondVersion, secondVersion } from "./versions-support";
+import { saveSecondVersion, secondVersion, showCanvases } from "./versions-support";
 
-// 版本历史页的版式：画布占满剩下的高度，上方内容晚到、画布变矮后重新适配视图；差异里的文字不在字母中间断开。
+// 版本历史页的版式：画布默认收起，展开后有足够的高度；上方差异晚到、画布下移时视图不乱；差异里的文字不在字母中间断开。
 
 const pane = (page: Page, n: number) => page.getByRole("region", { name: `版本 ${n}（只读）` });
 
-test("版本画布占满页面剩下的高度：只有一个版本时下面不留空", async ({ page, controlPlane }) => {
+test("只有一个版本时：画布收起，按钮写「查看画布」；展开后只有一块画布，至少 360px 高、在视野里（#813）", async ({
+	page,
+	controlPlane,
+}) => {
 	await page.setViewportSize({ width: 1280, height: 800 });
 	const id = await createEditorScenario(controlPlane);
 	await page.goto(`/orchestrations/${id}/versions`);
-	await expect(pane(page, 1)).toBeVisible();
+	await expect(page.getByRole("list", { name: "版本" }).getByRole("listitem")).toHaveCount(1);
+	await expect(pane(page, 1)).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "对照画布" })).toHaveCount(0);
 
+	await showCanvases(page);
+	await expect(pane(page, 1)).toBeVisible();
+	await expect(page.getByRole("region", { name: /^版本 \d+（只读）$/ })).toHaveCount(1);
 	const canvas = await box(pane(page, 1));
 	expect(canvas.height).toBeGreaterThanOrEqual(360);
-	// 画布下沿落在页面底边距（60px）之上，下面没有一块空白。
-	expect(canvas.y + canvas.height).toBeGreaterThan(800 - 70);
-	expect(canvas.y + canvas.height).toBeLessThanOrEqual(800 - 50);
+	await expect(pane(page, 1)).toBeInViewport({ ratio: 0.9 });
 });
 
 test("版本差异里的文字在空格处折行，不在单词中间断开", async ({ page, controlPlane }) => {
@@ -78,8 +84,8 @@ async function contentMiddle(page: Page, n: number) {
 }
 
 /**
- * 两个版本的场景，版本 2 的数据压住不发，调用返回的函数后才到达：版本 1 的画布先按还没有差异摘要时的高度
- * 打开，差异出现后画布变矮。
+ * 两个版本的场景，版本 2 的数据压住不发，调用返回的函数后才到达：先展开画布，版本 1 的画布按还没有差异时的位置
+ * 打开，差异出现后画布往下移。
  */
 async function openWithLateVersion2(page: Page, controlPlane: TestControlPlane) {
 	const id = await createEditorScenario(controlPlane);
@@ -93,6 +99,7 @@ async function openWithLateVersion2(page: Page, controlPlane: TestControlPlane) 
 		await route.continue();
 	});
 	await page.goto(`/orchestrations/${id}/versions`);
+	await showCanvases(page);
 	await expect(pane(page, 1).locator('[data-node-id="fetch"]')).toBeVisible();
 	return async () => {
 		release();
@@ -101,7 +108,7 @@ async function openWithLateVersion2(page: Page, controlPlane: TestControlPlane) 
 	};
 }
 
-test("一个版本的数据晚到时，先打开的画布在上方差异出现、画布变矮后重新适配视图", async ({
+test("一个版本的数据晚到时，上方差异出现、画布下移后，两块画布的内容仍在同一高度", async ({
 	page,
 	controlPlane,
 }) => {
@@ -116,7 +123,7 @@ test("一个版本的数据晚到时，先打开的画布在上方差异出现�
 		.toBeLessThan(4);
 });
 
-test("用户在画布上滚轮缩放过之后，画布变矮时视图不再自动变化", async ({ page, controlPlane }) => {
+test("用户在画布上滚轮缩放过之后，画布下移时视图不变", async ({ page, controlPlane }) => {
 	const arrive = await openWithLateVersion2(page, controlPlane);
 	const zoom = pane(page, 1).getByText(/^\d+%$/);
 	const zoomBefore = await zoom.textContent();

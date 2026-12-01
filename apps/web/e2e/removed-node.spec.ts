@@ -2,6 +2,7 @@ import { IDS, seedRemovedKindScenario } from "../../server/test/support/removed-
 import { inspector, nodeCard, openEditor } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { openMonitor } from "./monitor-scenario";
+import { showCanvases } from "./versions-support";
 
 // 已移除的节点种类（飞书通知节点、定时节点、Sleep 节点，ADR 0028）留在历史数据里：
 // 最新版本里还有它们的场景，画布打开时提示、检查器写明替换办法，删掉之后才能保存；历史运行和历史版本里它们照常显示。
@@ -110,6 +111,7 @@ test("历史运行里已移除的节点照常显示：时间线上写它们当�
 test("版本历史里查看移除之前保存的版本：已移除的节点照常画出来", async ({ page, controlPlane }) => {
 	await seedRemovedKindScenario(controlPlane);
 	await page.goto(`/orchestrations/${IDS.scenario}/versions?a=1`);
+	await showCanvases(page);
 	await expect(nodeCard(page, "notify")).toContainText("已移除的节点类型 feishu_notify");
 	await expect(nodeCard(page, "wait")).toContainText("已移除的节点类型 sleep");
 	await expect(nodeCard(page, "at")).toContainText("已移除的节点类型 timer");

@@ -1,10 +1,24 @@
-import type { RunListItem, RunSummary } from "@sfly/schema";
-import { and, count, desc, eq, ilike, or, type SQL, sql } from "drizzle-orm";
+import { errorHeadline, type RunListItem, type RunSummary } from "@sfly/schema";
+import {
+	and,
+	asc,
+	count,
+	desc,
+	eq,
+	ilike,
+	inArray,
+	isNotNull,
+	or,
+	type SQL,
+	sql,
+} from "drizzle-orm";
 import type { Db } from "../db/database.js";
-import { orchestrationVersions, type RunStatus, runs } from "../db/schema.js";
+import { orchestrationVersions, type RunStatus, runs, tasks } from "../db/schema.js";
+import { LOG_ISSUE_TEXT_CHARS } from "../logs/task-logs.js";
 import { runListPreset } from "../presets/run-preset.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { sessionRefs, withSession } from "../sessions/session-ref.js";
+import { clipChars } from "../util/text.js";
 import { type RunChain, type RunNode, type RunRead, readRuns } from "./run-read.js";
 
 export interface RunListFilter {
@@ -67,45 +81,88 @@ export async function listAllRuns(
 		page.map((r) => r.id),
 	);
 
-	return {
-		counts,
-		// 运行不会被删除，每一个都读得到。
-		runs: page.flatMap(({ id }): RunListItem[] => {
-			const read = reads.get(id);
-			if (!read) return [];
-			const { run, chains } = read;
-			const item: RunListItem = {
-				id: run.id,
-				orchestration_id: run.orchestrationId,
-				orchestration_name: read.scenario.name,
-				orchestration_version: read.version.number,
-				status: run.status,
-				cancelling: run.status === "running" && run.cancelRequestedAt !== null,
-				triggered_by: run.triggeredBy,
-				triggered_via: run.triggeredVia,
-				...withSession(read.session),
-				preset: runListPreset(run),
-				started_at: run.startedAt.toISOString(),
-				ended_at: run.endedAt ? run.endedAt.toISOString() : null,
-				chains: [],
-				active_nodes: read.activeNodes,
-				failures: chainFailures(read),
-			};
-			for (const chain of chains) {
-				const subflow = chain.depth > 0;
-				const nodes = chain.nodes.map(({ node_id, status }) => ({ node_id, status }));
-				item.chains.push({
-					id: chain.id,
-					chain_id: chain.chain_id,
-					subflow,
-					subflow_name: chain.subflow_name,
-					status: chain.status,
-					nodes,
-				});
-			}
-			return [item];
-		}),
-	};
+	const items = page.flatMap(({ id }): RunListItem[] => {
+		const read = reads.get(id);
+		if (!read) return [];
+		const { run, chains } = read;
+		const item: RunListItem = {
+			id: run.id,
+			orchestration_id: run.orchestrationId,
+			orchestration_name: read.scenario.name,
+			orchestration_version: read.version.number,
+			status: run.status,
+			cancelling: run.status === "running" && run.cancelRequestedAt !== null,
+			triggered_by: run.triggeredBy,
+			triggered_via: run.triggeredVia,
+			...withSession(read.session),
+			preset: runListPreset(run),
+			started_at: run.startedAt.toISOString(),
+			ended_at: run.endedAt ? run.endedAt.toISOString() : null,
+			chains: [],
+			active_nodes: read.activeNodes,
+			failures: chainFailures(read),
+		};
+		for (const chain of chains) {
+			const subflow = chain.depth > 0;
+			const nodes = chain.nodes.map(({ node_id, status }) => ({ node_id, status }));
+			item.chains.push({
+				id: chain.id,
+				chain_id: chain.chain_id,
+				subflow,
+				subflow_name: chain.subflow_name,
+				status: chain.status,
+				nodes,
+			});
+		}
+		return [item];
+	});
+	await fillFailureHeadlines(db, items, reads);
+	return { counts, runs: items };
+}
+
+/**
+ * 给每条失败的链补上失败原因的一行（{@link RunListItem} 的 `failures[].headline`，#812）：失败节点最后一次有错误的尝试的错误信息，
+ * 一条查询读完整页（只读这些节点的任务行的错误信息，不读整个运行的尝试）。先整段打码再取一行、截断：截断不会切开一个
+ * secret 值的出现、露出它的前半截（打码只看完整的出现）。
+ */
+async function fillFailureHeadlines(
+	db: Db,
+	items: RunListItem[],
+	reads: Map<string, RunRead>,
+): Promise<void> {
+	const wanted = items.flatMap((item) =>
+		item.failures.flatMap((failure) =>
+			failure.node_id === null ? [] : [{ item, failure, node: failure.node_id }],
+		),
+	);
+	if (wanted.length === 0) return;
+	const rows = await db
+		.select({
+			chainInstanceId: tasks.chainInstanceId,
+			nodeId: tasks.nodeId,
+			message: tasks.errorMessage,
+		})
+		.from(tasks)
+		.where(
+			and(
+				inArray(tasks.chainInstanceId, [
+					...new Set(wanted.map((w) => w.failure.chain_instance_id)),
+				]),
+				inArray(tasks.nodeId, [...new Set(wanted.map((w) => w.node))]),
+				isNotNull(tasks.errorKind),
+			),
+		)
+		// 同一个节点取最后一次有错误的尝试（和运行通知的 readNodeError 同一个口径）：后面的覆盖前面的。
+		.orderBy(asc(tasks.attempt));
+	const latest = new Map<string, string | null>();
+	for (const row of rows) latest.set(`${row.chainInstanceId}/${row.nodeId}`, row.message);
+	for (const { item, failure, node } of wanted) {
+		const message = latest.get(`${failure.chain_instance_id}/${node}`);
+		const read = reads.get(item.id);
+		if (!message || !read) continue;
+		const line = clipChars(errorHeadline(read.secrets.mask(message)), LOG_ISSUE_TEXT_CHARS);
+		failure.headline = line === "" ? null : line;
+	}
 }
 
 /**
@@ -131,6 +188,7 @@ function chainFailures({ chains, failures }: RunRead): RunListItem["failures"] {
 			subflow_name: chain.subflow_name,
 			node_id: node?.node_id ?? null,
 			display_name: node?.display_name,
+			headline: null,
 		};
 	});
 }

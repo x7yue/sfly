@@ -69,9 +69,9 @@ description: 用 TLA+ 模型检查器 TLC 穷举验证 sfly 控制面与 Agent �
 - 结果的内容：失败文字、输出、`output.json` 有上界（#728），产物超限报 `env_error`、上传失败报 `node_error`、上传期间到的取消报 cancelled（`agent/src/artifacts.rs` `Uploader::finish`）。这些都只可能把成功变成不成功，不会反过来；模型里 `AgentFinish` 可以得出成功或失败，已经包含它们。
 - Agent 自己在超时进入收尾时间时调 `Ledger::cancel`（`lib.rs` `run_task` 的 `wind_down`，#656，让正在进行的能力调用放弃）：不是协议消息，结局仍是超时失败。模型不把它算进 `stopSig`：`stopSig` 更小，`NoUnstoppedDuplicate` 和 `SlotBound` 只会更严。
 - 同名的新连接顶掉旧连接时（`attach` 的 `old?.close()`），旧连接上已经读出、在等引擎锁的那一条消息可能在新连接的 `onOnline` 之后才处理（`dispatch-protocol.ts` 的 `#heartbeat`、`#applyResult` 按 Agent 的名字处理，不看是哪条连接）。模型的 `Disconnect` 清空在途消息，没有表达这种跨连接的迟到。逐条推过不破坏前五条性质：旧心跳只能往 `suspects` 里加东西，要连续两次没报才判丢；它让旧连接变成已准备好也不派发（`dispatch` 取的是新连接）；旧结果照常处理、Ack 发到关掉的连接上丢掉，Agent 会重发。`ReleasedLeftHand` 不靠模型：被放弃的尝试只看收到那次 Welcome 的连接的心跳（`dispatch-protocol.ts` 里 `hub.connection(name) === conn` 时才调 `Releases.heartbeat`），旧连接上迟到的心跳不让它离手；旧连接上迟到的结果让那次尝试离手是对的（它已经结束）。
-- 「结果已交出、还没发出」的任务有没有被漏报（#132）：Hello 或心跳少列了这样一个任务，只会让控制面多一次 `agent_lost`、多重试一次（旧尝试已经结束），不会破坏上面的性质，所以模型里没有对应的性质。漏报还在安装或执行中的任务不一样：`SlotBound` 会抓到（`mutants.sh` 的 `hello-omits-installing`）。这一条由 `agent/src/ledger.rs` 的单元测试守着（`hello_lists_a_task_that_finished_before_it_was_listed` 等）。
+- 「结果已交出、还没发出」的任务有没有被漏报（#132）：Hello 或心跳少列了这样一个任务，只会让控制面多一次 `agent_lost`、多重试一次（旧尝试已经结束），不会破坏上面的性质，所以模型里没有对应的性质。漏报还在安装或执行中的任务不一样：`SlotBound` 会抓到（`mutants.sh` 的 `hello-omits-installing`）。这一条由 `agent/src/ledger/tests.rs` 的单元测试守着（`hello_lists_a_task_that_finished_before_it_was_listed` 等）。
 - 动作摘要和明细（`ActionSummary`、`ActionBatch`，#345）、日志：走遥测通道，不回 Ack、不续租约、不改任务状态。
-- TaskStarted 走遥测通道，可能晚于结果或丢失，模型里断线时丢失、连接时按顺序送达；心跳里的 `started` 补记保证了结论不依赖它。心跳和 Hello 里的 `started` 按执行器子进程有没有启动过如实报，已经结束的任务也一样（`Finished::started`）。模型里 `HandStarted` 描述了这一点，但没有性质守着它（它只影响 `startedAt` 记得准不准），由 `agent/src/ledger.rs` 的单元测试守着（`a_finished_task_reports_whether_its_executor_ever_started` 等）。
+- TaskStarted 走遥测通道，可能晚于结果或丢失，模型里断线时丢失、连接时按顺序送达；心跳里的 `started` 补记保证了结论不依赖它。心跳和 Hello 里的 `started` 按执行器子进程有没有启动过如实报，已经结束的任务也一样（`Finished::started`）。模型里 `HandStarted` 描述了这一点，但没有性质守着它（它只影响 `startedAt` 记得准不准），由 `agent/src/ledger/tests.rs` 的单元测试守着（`a_finished_task_reports_whether_its_executor_ever_started` 等）。
 - 真实时间：租约多久过期、心跳多快、重连的退避，都用上面两个开关表达或不建模。
 
 ## 覆盖记录

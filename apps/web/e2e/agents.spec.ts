@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { MIN_AGENT_VERSION } from "../../server/src/agents/min-agent-version.js";
 import {
 	AgentUpdateState,
@@ -7,14 +7,8 @@ import {
 } from "../../server/test/support/fake-agent.js";
 import { setAgentDisabled, setAuthKind, signInAs } from "./agent-admin-support";
 import { expect, test } from "./fixtures";
-import { createFocusScenario, saveVersion, setFocusItems } from "./focus-support";
-import {
-	advance,
-	httpCheckPoints,
-	MONITOR_SCENARIO,
-	metricPackage,
-	runningScenario,
-} from "./monitor-scenario";
+import { setFocusItems } from "./focus-support";
+import { runningScenario } from "./monitor-scenario";
 import {
 	createScenario,
 	elapseWithHeartbeats,
@@ -37,12 +31,9 @@ const NAMES = { probe: "探测主机", subflow: "巡检子流程" };
 const rack = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 /** 机架头部：状态、告警、名称、版本、系统、对外地址、最后在线。 */
 const header = (page: Page, name: string) => rack(page, name).locator("header");
-/** 机架里的槽位格：占用的格子和合并的空闲条（格子里的关注项列表不算）。 */
+/** 机架里的槽位格：占用的格子和合并的空闲条。 */
 const slotCells = (page: Page, name: string) =>
 	rack(page, name).getByRole("list", { name: "槽位" }).locator(":scope > li");
-/** 一个槽位格里这个任务的关注项（没设关注项时是主指标）。 */
-const slotFocus = (cell: Locator, what: "关注项" | "主指标" = "关注项") =>
-	cell.getByRole("list", { name: `这个任务的${what}` }).getByRole("listitem");
 const queued = (page: Page, name: string) =>
 	rack(page, name).getByRole("list", { name: "排队的任务" }).getByRole("listitem");
 
@@ -84,10 +75,15 @@ test("机架头部：状态、名称、版本、系统、对外地址、最后�
 	await expect(busy).toContainText("linux/x86_64");
 	await expect(busy).toContainText("对外地址 127.0.0.1:50052");
 	await expect(busy).toContainText("最后在线 现在");
-	await expect(busy).toContainText("被 2 个场景引用");
+	await expect(busy).toContainText("2 个场景用到它（默认 Agent 或节点指定）");
 	await expect(rack(page, "agent-busy").locator("dl")).toHaveText(
 		"节点包demo-checks@1.2.0能力files v1",
 	);
+	// 装好的节点包链到节点包页的那个版本（#814）。
+	await rack(page, "agent-busy").getByRole("link", { name: "demo-checks@1.2.0" }).click();
+	await expect(page).toHaveURL(/\/p\/default\/packages\?name=demo-checks&version=1\.2\.0$/);
+	await expect(page.getByRole("region", { name: "demo-checks 详情" })).toContainText("1.2.0");
+	await page.goBack();
 
 	// 离线时间按浏览器时区（测试固定为 Asia/Shanghai）显示；离线的 Agent 不提示版本与控制面不一致。
 	const offline = header(page, "agent-gone");
@@ -96,7 +92,7 @@ test("机架头部：状态、名称、版本、系统、对外地址、最后�
 	await expect(offline).not.toContainText("控制面 1.2.3");
 	await expect(offline).toContainText("macos/aarch64");
 	await expect(offline).toContainText("最后在线 01-01 08:01");
-	await expect(offline).toContainText("未被引用");
+	await expect(offline).toContainText("没有场景用到它");
 	await expect(rack(page, "agent-gone").locator("dl")).toHaveText("节点包无能力无");
 	// 离线的 Agent 接不了任务：槽位不算空闲，没有任务时不画槽位一栏，也不写占用数。
 	await expect(slotCells(page, "agent-gone")).toHaveCount(0);
@@ -165,7 +161,7 @@ test("槽位格：占用的格子写节点、场景、运行编号、所在链�
 	const idleHeight = (await idle.boundingBox())?.height ?? 0;
 	expect(idleHeight).toBeGreaterThan(0);
 	expect(idleHeight).toBeLessThan(cellHeight);
-	await expect(rack(page, "agent-busy")).toContainText("1 / 4 占用 · 排队 0");
+	await expect(rack(page, "agent-busy")).toContainText("1 / 4 占用");
 	// 系统里没有槽位身份，不写「槽 1」这样的编号。
 	await expect(rack(page, "agent-busy")).not.toContainText(/槽 ?\d/);
 
@@ -192,7 +188,7 @@ test("槽位格：槽位占满时没有空闲条；还在准备的任务写「�
 	await expect(cells).toHaveCount(2);
 	await expect(cells.nth(0)).not.toContainText("准备中");
 	await expect(cells.nth(1)).toContainText("准备中");
-	await expect(rack(page, "agent-small")).toContainText("2 / 2 占用 · 排队 0");
+	await expect(rack(page, "agent-small")).toContainText("2 / 2 占用");
 	await expect(rack(page, "agent-small")).not.toContainText("槽位空闲");
 });
 
@@ -261,7 +257,11 @@ test("排队的任务：列在格子下面，写排队了多久、多久后排�
 	await elapseWithHeartbeats(clock, [agent], 90_000);
 
 	await page.goto("/agents");
-	await expect(rack(page, "agent-small")).toContainText("1 / 1 占用 · 排队 1");
+	// 排队数只写一次：在「排队的任务」的标题旁边，槽位标题里不再写（#814）。
+	const headingRow = (name: string) =>
+		rack(page, "agent-small").getByRole("heading", { name }).locator("..");
+	await expect(headingRow("槽位")).toHaveText("槽位1 / 1 占用");
+	await expect(headingRow("排队的任务")).toHaveText("排队的任务1");
 	await expect(slotCells(page, "agent-small")).toHaveCount(1);
 	await expect(slotCells(page, "agent-small").first()).toContainText(first.slice(0, 8));
 	const row = queued(page, "agent-small");
@@ -277,7 +277,8 @@ test("排队的任务：列在格子下面，写排队了多久、多久后排�
 	await agent.nextAssign();
 	await expect(queued(page, "agent-small")).toHaveCount(0, { timeout: 15_000 });
 	await expect(slotCells(page, "agent-small").first()).toContainText(waiting.slice(0, 8));
-	await expect(rack(page, "agent-small")).toContainText("1 / 1 占用 · 排队 0");
+	await expect(rack(page, "agent-small")).toContainText("1 / 1 占用");
+	await expect(rack(page, "agent-small")).not.toContainText("排队");
 });
 
 test("加载中：骨架是每台 Agent 一个面板，外面没有再套一层面板", async ({ page }) => {
@@ -944,8 +945,6 @@ test("立即更新失败时，原因写在确认框里，不发通知", async ({
 });
 
 const HOUR_43 = (60 + 43) * 60_000;
-/** 「已 57s 无新数据」「已 1m 02s 无新数据」：多久取决于最后一个点和读数生成时刻的差。 */
-const STALE = /已 (?:\d+m )?\d+s 无新数据/;
 
 test("槽位格：正在做的动作和已持续多久；没有动作时写进度的说明；随列表刷新，动作结束后撤掉", async ({
 	page,
@@ -1004,174 +1003,43 @@ test("槽位格：正在做的动作和已持续多久；没有动作时写进�
 	await expect(withAction).not.toHaveAccessibleName(/正在做/);
 });
 
-test("槽位格：只显示前两个关注项，有异常的排前、带三角和原因，多出的写「还有 N 个关注项」；可访问名称写出有异常的项", async ({
+test("槽位格不写关注项：设了关注项、没设关注项（主指标）都只有正在做的一行，页面不读关注项的读数", async ({
 	page,
 	controlPlane,
 	connectAgent,
 	clock,
 }) => {
-	const agent = await connectAgent({
-		name: "agent-a",
-		slots: 4,
-		installedPackages: [{ name: "demo-checks", version: "1.2.0" }],
-	});
-	const scenarioId = await createFocusScenario(controlPlane);
-	await setFocusItems(controlPlane, scenarioId, [
-		{ node_id: "fetch", chart: "延迟" },
-		{ node_id: "fetch", chart: "吞吐" },
-		{ node_id: "fetch", chart: "请求数" },
-		{ node_id: "fetch", chart: "errors", title: "错误数" },
-	]);
-	const clock0 = clock.now().getTime();
-	await triggerRun(controlPlane, scenarioId);
-	const fetch = await agent.nextAssign();
-	agent.metrics(fetch, httpCheckPoints(clock0, 0, 3));
-	await agent.sync();
-	// 之后只有延迟还在上报：吞吐、请求数、错误数都超过 30 秒没有新数据。
-	await advance(clock, agent, 60_000, () => {
-		const s = Math.floor(clock.now().getTime() / 1000);
-		agent.metrics(fetch, [
-			["latency_ms", s, 45],
-			["p99_ms", s, 90],
-		]);
-	});
-
-	await page.goto("/agents");
-	const cell = slotCells(page, "agent-a").first();
-	const rows = slotFocus(cell);
-	// 作者的顺序是延迟、吞吐、请求数、错误数；有异常的排前，所以前两项是吞吐和请求数。
-	await expect(rows).toHaveCount(3);
-	await expect(rows.nth(0)).toContainText("吞吐");
-	await expect(rows.nth(0)).toContainText("165");
-	await expect(rows.nth(0)).toContainText("req/s");
-	await expect(rows.nth(0)).toContainText(STALE);
-	await expect(rows.nth(0).locator('[data-status-dot="warn"]')).toHaveCount(1);
-	await expect(rows.nth(1)).toContainText("请求数");
-	await expect(rows.nth(1)).toContainText("520");
-	await expect(rows.nth(1).locator('[data-status-dot="warn"]')).toHaveCount(1);
-	await expect(rows.nth(2)).toHaveText("还有 2 个关注项");
-	await expect(cell).not.toContainText("延迟");
-	await expect(cell).not.toContainText("错误数");
-	// 可访问名称写出有异常的项（不只是显示出来的两项）。
-	await expect(cell).toHaveAccessibleName(
-		new RegExp(
-			`^节点 fetch，场景 撮合浸泡，3 项需要注意：吞吐 ${STALE.source}；请求数 ${STALE.source}；错误数 ${STALE.source}$`,
-		),
-	);
-});
-
-test("槽位格：场景没设关注项时显示这个节点的主指标并写明原因；主指标有异常时右侧写异常的原因", async ({
-	page,
-	controlPlane,
-	connectAgent,
-	clock,
-}) => {
-	await runningScenario(controlPlane, connectAgent, clock);
-
-	await page.goto("/agents");
-	// probe 是子流程里的 ping，主指标 level 现在是 3；verify 是第 2 次尝试，10 分钟以内开始的重试算异常。
-	const probe = slotCells(page, "agent-a").filter({ hasText: "probe" });
-	const probeRows = slotFocus(probe, "主指标");
-	await expect(probeRows).toHaveCount(1);
-	await expect(probeRows).toContainText("主指标 level");
-	await expect(probeRows).toContainText("3");
-	await expect(probeRows).toContainText("场景没有设置关注项");
-	// 右侧的说明是中文，不用等宽字体（等宽只给数值，例如「2s 前」）。
-	await expect(probeRows.getByText("场景没有设置关注项")).not.toHaveCSS(
-		"font-family",
-		/JetBrains Mono/,
-	);
-	await expect(probeRows.locator('[data-status-dot="warn"]')).toHaveCount(0);
-
-	const verify = slotCells(page, "agent-a").filter({ hasText: "verify" });
-	const verifyRows = slotFocus(verify, "主指标");
-	await expect(verifyRows).toContainText("主指标 level");
-	await expect(verifyRows).toContainText("重试（第 2 次尝试）");
-	await expect(verifyRows).not.toContainText("场景没有设置关注项");
-	await expect(verifyRows.locator('[data-status-dot="warn"]')).toHaveCount(1);
-	await expect(verify).toHaveAccessibleName(
-		/，1 项需要注意：主指标 level 重试（第 2 次尝试）· \d\d:\d\d:\d\d$/,
-	);
-	// 没有主指标的节点（这里没有）不写关注项；别的任务的主指标不会出现在这个格子里。
-	await expect(slotFocus(probe, "关注项")).toHaveCount(0);
-});
-
-test("槽位格：这次运行的节点包版本里没有这张图表时，写明原因，不显示数值", async ({
-	page,
-	controlPlane,
-	connectAgent,
-	clock,
-}) => {
-	const { scenarioId } = await runningScenario(controlPlane, connectAgent, clock);
-	// 之后的版本升到 1.3.0，ping 多了一张图表「水位」，作者把它设为关注项；这次运行锁定的是 1.2.0，没有这张图表。
-	const nodes = metricPackage().nodes.map((node) =>
-		node.name === "ping"
-			? { ...node, charts: [{ title: "水位", type: "line", metrics: ["level"] }] }
-			: node,
-	);
-	await publishPackage(controlPlane, { version: "1.3.0", nodes });
-	await saveVersion(controlPlane, scenarioId, 1, {
-		...MONITOR_SCENARIO,
-		packages: { "demo-checks": "1.3.0" },
-	});
-	await setFocusItems(controlPlane, scenarioId, [{ node_id: "probe", chart: "水位" }]);
-
-	await page.goto("/agents");
-	const row = slotFocus(slotCells(page, "agent-a").filter({ hasText: "probe" })).first();
-	await expect(row).toContainText("水位");
-	await expect(row).toContainText("这个版本的节点没有图表 水位");
-	await expect(row).not.toContainText("还没有数据");
-	await expect(row.locator('[data-status-dot="warn"]')).toHaveCount(0);
-});
-
-test("同一个运行的几个槽位只读一次关注项，每个运行各读一次，只要最新值（points=0）", async ({
-	page,
-	controlPlane,
-	connectAgent,
-	clock,
-}) => {
-	const { runId, agent } = await runningScenario(controlPlane, connectAgent, clock);
-	// 第二个运行也在这台 Agent 上占一个槽位：页面上共三个槽位格，来自两个运行。
-	const other = await triggerRun(
-		controlPlane,
-		await createScenario(controlPlane, "拨测", scenarioUsing("agent-a")),
-	);
-	await agent.nextAssign();
-	const requested: string[] = [];
-	page.on("request", (request) => {
-		const url = new URL(request.url());
-		const run = /^\/api\/runs\/([^/]+)\/focus$/.exec(url.pathname)?.[1];
-		if (run) requested.push(`${run}${url.search}`);
-	});
-
-	await page.goto("/agents");
-	await expect(slotCells(page, "agent-a")).toHaveCount(4);
-	await expect(rack(page, "agent-a").getByRole("list", { name: "这个任务的主指标" })).toHaveCount(
-		3,
-	);
-	expect([...requested].sort()).toEqual([`${runId}?points=0`, `${other}?points=0`].sort());
-});
-
-test("关注项读不到时，槽位格仍写正在做的动作，关注项的位置写「无法加载关注项」", async ({
-	page,
-	controlPlane,
-	connectAgent,
-	clock,
-}) => {
-	const { agent, tasks } = await runningScenario(controlPlane, connectAgent, clock);
+	const { scenarioId, agent, tasks } = await runningScenario(controlPlane, connectAgent, clock);
 	agent.progress(tasks.probe as AssignedTask, 3, 10, "第 3 批");
 	await agent.sync();
-	await page.route(/\/api\/runs\/[^/]+\/focus/, (route) =>
-		route.fulfill({
-			status: 503,
-			contentType: "application/json",
-			body: JSON.stringify({ error: { code: "unavailable", message: "控制面暂时不可用" } }),
-		}),
-	);
-
-	await page.goto("/agents");
+	const focusReads: string[] = [];
+	page.on("request", (request) => {
+		if (new URL(request.url()).pathname.endsWith("/focus")) focusReads.push(request.url());
+	});
 	const probe = slotCells(page, "agent-a").filter({ hasText: "probe" });
-	await expect(probe.getByTestId("slot-activity")).toHaveText("第 3 批");
-	await expect(probe).toContainText("无法加载关注项", { timeout: 15_000 });
-	await expect(slotFocus(probe, "主指标")).toHaveCount(0);
+	const verify = slotCells(page, "agent-a").filter({ hasText: "verify" });
+	const noFocus = async () => {
+		await expect(probe.getByTestId("slot-activity")).toHaveText("第 3 批");
+		await expect(rack(page, "agent-a").getByRole("list", { name: /^这个任务的/ })).toHaveCount(0);
+		for (const cell of [probe, verify]) {
+			await expect(cell).not.toContainText("关注项");
+			await expect(cell).not.toContainText("主指标");
+			await expect(cell).not.toHaveAccessibleName(/需要注意/);
+		}
+	};
+
+	// 场景没设关注项：以前槽位格写主指标（verify 的重试算异常），现在都不写。
+	await page.goto("/agents");
+	await noFocus();
+	await expect(probe).toHaveAccessibleName(/，正在做 第 3 批$/);
+
+	// 设了关注项（probe 的 level、total）：也不写。
+	await setFocusItems(controlPlane, scenarioId, [
+		{ node_id: "probe", chart: "level", title: "探活 level" },
+		{ node_id: "probe", chart: "total" },
+	]);
+	await page.reload();
+	await noFocus();
+	await expect(probe).not.toContainText("探活 level");
+	expect(focusReads).toEqual([]);
 });

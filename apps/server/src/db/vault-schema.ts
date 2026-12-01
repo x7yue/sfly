@@ -11,7 +11,8 @@ import {
 	uuid,
 } from "drizzle-orm/pg-core";
 import type { ProjectId } from "../projects/project-id.js";
-import { projects, runs, users } from "./schema.js";
+import { projects, users } from "./identity-schema.js";
+import { runs } from "./run-schema.js";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 

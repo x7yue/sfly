@@ -221,6 +221,8 @@ describe("跨场景的运行列表", () => {
 				subflow: true,
 				subflow_name: "sub",
 				node_id: "c",
+				// 失败原因的一行（#812）：假 Agent 报的失败信息。
+				headline: "boom",
 			},
 		]);
 		expect(item?.active_nodes[0]?.chain_instance_id).toBe(item?.chains[0]?.id);
@@ -261,6 +263,52 @@ describe("跨场景的运行列表", () => {
 			recent_ended: Array<{ id: string; failure?: { node_id: string } }>;
 		};
 		expect(ended.recent_ended.find((r) => r.id === runId)?.failure?.node_id).toBe("c");
+	});
+
+	it("失败的链带上失败原因的一行：先整段按 secret 值打码再取一行、截到 500 个字符，截断不露出 secret 值的前半截；没有失败节点的链没有（#812）", async () => {
+		const SECRET = "fake-secret-812-abcdef";
+		const scenario = await api.orchestrationWith(
+			orchestration([
+				[
+					{
+						id: "entry",
+						kind: "entry",
+						params: [{ name: "token", type: "string", secret: true, required: true }],
+					},
+					echo("load"),
+				],
+			]),
+			"带 secret 的失败",
+		);
+		const failWith = async (message: string) => {
+			const res = await api.trigger(scenario, { token: SECRET }, "tester");
+			expect(res.status, await res.clone().text()).toBe(201);
+			const { id } = (await res.json()) as { id: string };
+			await agent.fail(await agent.nextAssign(), message);
+			await eventually(async () =>
+				expect((await list()).runs.find((r) => r.id === id)?.status).toBe("failed"),
+			);
+			return (await list()).runs.find((r) => r.id === id);
+		};
+
+		// 第一行有 secret 值，行首有异常的模块路径；第二行之后（堆栈）不进这一行。
+		const masked = await failWith(
+			`sfly_std.errors.LoadFailed: 下单被拒：token=${SECRET} 无效\nTraceback (most recent call last):\n  ${SECRET}`,
+		);
+		expect(masked?.failures.map((f) => [f.node_id, f.headline])).toEqual([
+			["load", "LoadFailed: 下单被拒：token=****** 无效"],
+		]);
+
+		// secret 值跨在第 500 个字符上：先打码再截断，结果里没有它的任何一截。
+		const straddling = await failWith(`${"x".repeat(495)}${SECRET} 之后的文字`);
+		const line = straddling?.failures[0]?.headline ?? "";
+		expect([...line]).toHaveLength(500);
+		expect(line.startsWith("x".repeat(495))).toBe(true);
+		expect(line).not.toContain(SECRET.slice(0, 4));
+
+		// 没有错误信息：没有这一行。
+		const empty = await failWith("");
+		expect(empty?.failures[0]?.headline).toBeNull();
 	});
 
 	it("进行中的节点带上尝试号、Agent 与开始时间：准备中没有开始时间，重试后是新一次尝试", async () => {

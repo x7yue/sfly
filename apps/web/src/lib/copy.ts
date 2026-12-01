@@ -116,17 +116,15 @@ export const FOCUS = {
 	notVersioned: `${TERM.focusItem}属于${INSPECTOR_PAGE.sceneSettings}，不属于场景版本：改动立即生效，不产生新版本。`,
 	/** 有异常的关注项的统称：概览里列出它们的那一段的标题，读数和图表的可访问名称里异常原因的前缀。 */
 	attention: "需要注意",
-	/** 「3 个关注项」：画布节点卡片的可访问名称。 */
-	itemCount: (count: number) => `${count} 个${TERM.focusItem}`,
-	/** 「1 项需要注意」：控制台运行块的读数区标题旁、画布节点卡片和 Agent 槽位格的可访问名称、画布检查器里关注项的标题旁。 */
+	/** 「1 项需要注意」：控制台运行块的读数区标题旁。 */
 	attentionCount: (count: number): string => `${count} 项${FOCUS.attention}`,
-	/** 只放得下前几项时，其余的个数（`moreLabel` 加上「关注项」）：控制台运行块读数区的最后一格、画布节点卡片和 Agent 槽位格的最后一行。 */
+	/** 只放得下前几项时，其余的个数（`moreLabel` 加上「关注项」）：控制台运行块读数区的最后一格。 */
 	moreItems: (count: number): string => `${moreLabel(count)}${TERM.focusItem}`,
 	/** 场景没设关注项时，控制台运行块读数区的最后一格：放不下的是主指标，不是关注项。 */
 	morePrimary: (count: number): string => `${moreLabel(count)}${TERM.primaryMetric}`,
 	/** 场景设了关注项，但它们所在的节点都不在这次运行的版本里：概览和控制台运行块的读数区共用。 */
 	noneInRun: `这次运行里没有可显示的${TERM.focusItem}：场景设置的${TERM.focusItem}所在的节点不在这次运行的版本里。`,
-	/** 场景没有设置关注项，显示的是执行中节点的主指标：概览的标题旁、控制台运行块的读数区标题旁和 Agent 槽位格里的主指标共用这一句。 */
+	/** 场景没有设置关注项，显示的是执行中节点的主指标：概览的标题旁和控制台运行块的读数区标题旁共用这一句。 */
 	noneSet: `场景没有设置${TERM.focusItem}`,
 	/** 运行已经结束、场景没设关注项：概览里这一栏只写这一句（主指标是执行中节点的，结束后不会再有读数）。 */
 	endedNoneSet: `运行结束后不再显示执行中节点的${TERM.primaryMetric}。设置${TERM.focusItem}后，这里会显示它们的最终值。`,
@@ -144,6 +142,8 @@ export const FOCUS = {
 	otherAlerts: "其他警告与错误",
 	/** 上面那一段没有内容时的说明。 */
 	noOtherAlerts: "没有其他警告与错误",
+	/** 画布运行状态检查器不选节点时去运行监控概览看关注项的链接（关注项的读数只在概览里，#819）。 */
+	inMonitor: `在运行监控里看${TERM.focusItem}`,
 	/** 有异常的关注项排在最前：概览的副标题和场景设置的「关注项」页共用这一句。 */
 	anomalyFirst: "有异常的项排在最前",
 	/**
@@ -484,7 +484,7 @@ export const AGENT_DISABLE = {
 			"它手上任务的任务凭据立即不认：节点里下载产物会收到 401（任务凭据只对下载本项目任务的产物有效）。",
 		queued: (count: number) =>
 			`已经排队等它的 ${count} 个任务停用期间一直排队，恢复之前不会派发，到排队超时（节点的 queue_timeout）失败。`,
-		referenced: (count: number) => `被 ${count} 个场景引用，停用期间这些场景触发时预检会拦下。`,
+		referenced: (count: number) => `${agentUsedBy(count)}，停用期间这些场景触发时预检会拦下。`,
 		notStopped:
 			"停用不会停下那台机器上正在跑的任务：Agent 被断开之后，手上的任务仍在机器上执行；它们在控制面那边已经按失联处理，恢复之后 Agent 重新连上时，控制面按握手决定继续还是放弃，租约已经过期的尝试会被放弃，结果不会被收下。要停下那台机器上的工作，得停 Agent 服务：systemctl --user stop sfly-agent（用 sudo 安装的：sudo systemctl stop sfly-agent）。",
 	},
@@ -607,6 +607,12 @@ export const DURATION_LABEL = "耗时";
  * 「2 / 8 占用」「排队 1」：一台 Agent 的槽位占用和排队的任务数（Agent 管理页的机架、控制台的 Agent 列）。
  * `QUEUED_LABEL` 是「排队」这个词本身：控制台页头的计数（数字另着色）和排队任务的一行时间说明也用它。
  */
+/**
+ * Agent 被多少个场景用到（各场景最新版本里的默认 Agent，或节点另选的 Agent，#814）。和节点包的「锁定了这个版本」
+ * 是两个不同的数，说法分开，不写「被引用」。
+ */
+export const agentUsedBy = (count: number) =>
+	count > 0 ? `${count} 个场景用到它（默认 Agent 或节点指定）` : "没有场景用到它";
 export const slotUsageLabel = (used: number, slots: number) => `${used} / ${slots} 占用`;
 export const QUEUED_LABEL = "排队";
 export const queuedLabel = (count: number) => `${QUEUED_LABEL} ${count}`;
