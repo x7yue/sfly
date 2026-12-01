@@ -449,7 +449,7 @@ const REGIONS: Region[] = [
 		fields: ["package.name", "package.version", "package.meta"],
 	},
 	{
-		region: "助手会话：会话列表、时间线、工具、待批准的操作、成果、就绪状态、授权",
+		region: "助手会话：会话列表、时间线、工具、待批准的操作、成果、就绪状态、授权和它的摘要",
 		files: [
 			"sessions/SessionList.tsx",
 			"sessions/SessionPage.tsx",
@@ -467,6 +467,7 @@ const REGIONS: Region[] = [
 			"sessions/ExposureLine.tsx",
 			"sessions/GrantPicker.tsx",
 			"sessions/SessionGrants.tsx",
+			"sessions/GrantsSummary.tsx",
 		],
 		fields: ["assistant.text", "scenario.name", "account.name", "agent.name"],
 	},

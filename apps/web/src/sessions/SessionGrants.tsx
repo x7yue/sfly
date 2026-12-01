@@ -62,19 +62,41 @@ export function SessionGrants({
 	project,
 	value,
 	ended,
+	endedAtOpen: endedAtOpenProp,
 }: {
 	id: string;
 	project: string;
 	/** 首次加载的会话详情里的勾选。 */
 	value: SessionGrantsView;
 	ended: boolean;
+	/**
+	 * 打开页面时会话是不是已经结束了。会话页在会话结束时把勾选从收起的摘要里挪出来（#1083），这个组件会重新挂上，
+	 * 自己记的「挂上时结束了没有」就不准了，所以由页面给；不给时按挂上的那一刻算。
+	 */
+	endedAtOpen?: boolean;
 }) {
 	// 打开页面时会话是不是已经结束了：是的话首次加载的详情就是结束之后读的，直接算结束摘要。
-	const endedAtOpen = useRef(ended).current;
+	const endedAtMount = useRef(ended).current;
+	const endedAtOpen = endedAtOpenProp ?? endedAtMount;
 	if (ended) {
 		return endedAtOpen ? <EndedSummary grants={value} /> : <EndedSummaryAfterEnd id={id} />;
 	}
 	return <ActiveGrants id={id} project={project} value={value} />;
+}
+
+const grantsKey = (id: string) => ["session-grants", id] as const;
+
+/**
+ * 会话在做时的勾选：首次加载的详情是服务端读出来的那份（不是猜的），拿来当这个查询的起点；回到这个标签页时重新读，改成之后用返回的那份。
+ * 勾选本身和收起时的一行摘要（`GrantsSummary`，#1083）读同一份。
+ */
+export function useSessionGrantsView(id: string, value: SessionGrantsView): SessionGrantsView {
+	return useQuery({
+		queryKey: grantsKey(id),
+		queryFn: async () => (await callApi(sessionsApi.get, { params: { id }, query: {} })).grants,
+		initialData: value,
+		refetchOnWindowFocus: true,
+	}).data;
 }
 
 function ActiveGrants({
@@ -87,15 +109,8 @@ function ActiveGrants({
 	value: SessionGrantsView;
 }) {
 	const client = useQueryClient();
-	const queryKey = ["session-grants", id] as const;
-	// 首次加载的详情是服务端读出来的那份（不是猜的），拿来当这个查询的起点；回到这个标签页时重新读。
-	const current = useQuery({
-		queryKey,
-		queryFn: async () => (await callApi(sessionsApi.get, { params: { id }, query: {} })).grants,
-		initialData: value,
-		refetchOnWindowFocus: true,
-	});
-	const view = current.data;
+	const queryKey = grantsKey(id);
+	const view = useSessionGrantsView(id, value);
 	const update = useMutation({
 		mutationFn: (change: GrantChange) =>
 			callApi(change.add ? sessionsApi.grantAdd : sessionsApi.grantRemove, {
