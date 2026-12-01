@@ -1,5 +1,7 @@
 //! 几个子模块的测试共用的辅助。
 
+#![cfg(test)]
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

@@ -1,5 +1,7 @@
 //! `conflicting_requirements`：同一个包的几条要求里确实不能同时满足的那些。
 
+#![cfg(test)]
+
 use std::collections::BTreeMap;
 
 use pep440_rs::{Version, VersionSpecifiers};

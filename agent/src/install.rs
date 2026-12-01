@@ -20,7 +20,6 @@ use crate::venv::SharedVenv;
 mod conflict;
 mod index;
 mod requirements;
-#[cfg(test)]
 mod test_support;
 mod wheel;
 

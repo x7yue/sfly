@@ -1,5 +1,7 @@
 //! `conflict_note`：说明里列哪些包、哪几对要求。
 
+#![cfg(test)]
+
 use std::collections::BTreeMap;
 
 use super::conflict_note;

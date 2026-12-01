@@ -374,7 +374,5 @@ fn conflicting_requirements(requirements: &[&str]) -> Vec<Involved> {
         .collect()
 }
 
-#[cfg(test)]
 mod group_tests;
-#[cfg(test)]
 mod note_tests;
