@@ -27,7 +27,8 @@ import { Button } from "@/components/ui/button";
 import { Truncate } from "@/components/ui/truncate";
 import { ActionLegend, ActionTracks } from "./ActionTracks";
 import type { PreparedTracks, TrackView } from "./action-tracks";
-import { TIMELINE_BODY_MAX, TIMELINE_BODY_MAX_PX } from "./detail-layout";
+import { trackRows } from "./action-tracks";
+import { TIMELINE_BODY_MAX_PX } from "./detail-layout";
 import { useMonitor, useMonitorActions, useScope, useTimeAxis } from "./monitor-state";
 import { type NodeRef, nodeKey, sameNode } from "./node-ref";
 import { timingTitle } from "./node-timing";
@@ -51,6 +52,7 @@ import {
 	ROWS_BOTTOM_PADDING,
 	type Segment,
 	type SegmentKind,
+	segmentKinds,
 	type TimeRange,
 	ticks,
 	timelineContentHeight,
@@ -163,10 +165,10 @@ export function Timeline({
 	const tracks = useActionTracks(run, isOpen);
 	const tracksOf = (chain: Pick<ChainRunView, "id">, nodeId: string) =>
 		tracks.get(nodeKey({ chainInstanceId: chain.id, nodeId }));
-	const contentHeight = timelineContentHeight(
-		chains,
-		isOpen,
-		(chain) => chain.nodes.filter((n) => tracksOf(chain, n.node_id)).length,
+	// 图例只列这次运行里出现了的种类（#809）：区段的状态取全部节点（收起的链也算），动作轨道取读到的那些节点。
+	const legend = LEGEND.filter((kind) => segmentKinds(chains, now).has(kind));
+	const contentHeight = timelineContentHeight(chains, isOpen, (chain) =>
+		chain.nodes.reduce((rows, n) => rows + trackRows(tracksOf(chain, n.node_id)), 0),
 	);
 	// 轨道区域的像素宽度（刻度那一行的轨道，没有横向内边距）：动作轨道按它分桶。
 	const [axisTrack, width] = useElementWidth<HTMLDivElement>();
@@ -232,7 +234,7 @@ export function Timeline({
 					data-viz
 					className="m-0 flex list-none items-center gap-3 p-0 text-xs whitespace-nowrap text-fg-3 max-xl:hidden"
 				>
-					{LEGEND.map((kind) => {
+					{legend.map((kind) => {
 						const area = segmentArea(kind);
 						return (
 							<li
@@ -255,7 +257,7 @@ export function Timeline({
 							</li>
 						);
 					})}
-					{tracks.size > 0 && <ActionLegend />}
+					{tracks.size > 0 && <ActionLegend tracks={[...tracks.values()]} />}
 				</ul>
 				<span aria-hidden className="mx-1 h-4.5 w-px bg-border max-xl:hidden" />
 				{zoom && (
@@ -358,9 +360,7 @@ export function Timeline({
 				style={
 					height === null
 						? {
-								maxHeight: `min(${contentHeight + 2}px, ${TIMELINE_BODY_MAX}${
-									bodyMax === undefined ? "" : `, ${bodyMax}px`
-								})`,
+								maxHeight: `${Math.min(contentHeight + 2, bodyMax ?? TIMELINE_BODY_MAX_PX)}px`,
 							}
 						: { height }
 				}

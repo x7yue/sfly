@@ -83,17 +83,23 @@ test("选中节点时，它那一组的第一张图表露出大半：选中靠�
 		.toBeGreaterThanOrEqual(height * 0.75);
 });
 
-// 选中节点时底部面板、图表区、时间线的高度，和图表区预留的改动（#686，只在窄于 1280 的窗口里加高预留）之前一样：
-// 1440×900 里面板 237px、图表区 301px、时间线 310px，1280×800 里 190px（`PANEL_FLOOR`）、300px、258px（这时图表区正好是预留的 300px）。
-// 数是在 #686 之前的 `dev`（0214f433）和之后（dd42c6c0）各量了一遍，完全一样（日志、动作、尝试三个页签都是）。
+// 选中节点时底部面板、图表区、时间线的高度（#686 守的是图表区预留只在窄于 1280 的窗口里加高；#809 起底部面板按内容定高度）。
 // 选的节点是 verify：它那一组的摘要在第一张图表上面，把图表推下去，预留的高度才会因为图表的位置而变；预留误加到 1280 及以上的窗口时
-// （第一张图表上沿加 120px 比 300px 大），1440×900 里面板被压矮到 218px，1280×800 里面板已经在下限、压不矮，
-// 变的是图表区（320px）和时间线（238px）。所以三个高度都断言：只看面板的话 1280×800 里守不住。
+// 1280×800 的动作页签里图表区会比 300px 高、时间线跟着矮。所以三个高度都断言。
+// 日志页签：verify 只有两行日志，面板 89px，让出来的高度给时间线（9 行全部露出，312px）和图表区。
+// 动作页签：动作表要 205px。1440×900 里放得下，面板就是 205px；1280×800 里放不下，面板只算到 190px（PANEL_FLOOR）：
+// 图表区正好是预留的 300px，时间线先拿（258px，9 行在里面滚动），面板在剩下的 190px 里滚动。
 // fetch 那一组的摘要短，图表上沿加 120px 不到 300px，预留怎么改都不变，守不住这条，所以不用它。
-// 以后底部面板的默认高度、时间线的高度有意改了，这几个数跟着改（改之前量一遍，写在 PR 里）。
+// 以后底部面板、时间线的高度有意改了，这几个数跟着改（改之前量一遍，写在 PR 里）。
 const HEIGHTS = {
-	"1440×900": { panel: 237, workspace: 301, timeline: 310 },
-	"1280×800": { panel: 190, workspace: 300, timeline: 258 },
+	"1440×900": {
+		logs: { panel: 89, workspace: 447, timeline: 312 },
+		actions: { panel: 205, workspace: 331, timeline: 312 },
+	},
+	"1280×800": {
+		logs: { panel: 89, workspace: 347, timeline: 312 },
+		actions: { panel: 190, workspace: 300, timeline: 258 },
+	},
 } as const;
 
 for (const viewport of [
@@ -102,7 +108,7 @@ for (const viewport of [
 ] as const) {
 	const size = `${viewport.width}×${viewport.height}` as keyof typeof HEIGHTS;
 	for (const tab of ["logs", "actions"] as const) {
-		test(`选中节点时底部面板、图表区、时间线的高度和 #686 之前一样：${HEIGHTS[size].panel} / ${HEIGHTS[size].workspace} / ${HEIGHTS[size].timeline}px（verify 的${tab === "logs" ? "日志" : "动作"}页签，${size}）`, async ({
+		test(`选中节点时底部面板、图表区、时间线的高度：${HEIGHTS[size][tab].panel} / ${HEIGHTS[size][tab].workspace} / ${HEIGHTS[size][tab].timeline}px（verify 的${tab === "logs" ? "日志" : "动作"}页签，${size}）`, async ({
 			page,
 			controlPlane,
 			connectAgent,
@@ -115,7 +121,7 @@ for (const viewport of [
 			await expect(panel).toBeVisible();
 			await expect(workspace(page).locator("[data-group]").first()).toBeVisible();
 			const timeline = page.getByRole("region", { name: "链路时间线" });
-			const want = { ...HEIGHTS[size] };
+			const want = { ...HEIGHTS[size][tab] };
 			// 版面稳定之后（图表工作区和时间线排完）量；允许 1px 的亚像素（差不超过 1px 的当作一样，失败时报出实际量到的数）。
 			await expect
 				.poll(
@@ -143,6 +149,32 @@ for (const viewport of [
 		});
 	}
 }
+
+test("换页签时面板按新页签的内容定高度，不停在上一个页签的高度（日志已经读过的也一样）", async ({
+	page,
+	controlPlane,
+	connectAgent,
+	clock,
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const { runId } = await runningScenario(controlPlane, connectAgent, clock);
+	await openMonitor(page, clock, runId, "verify", "actions");
+	const panel = page.getByRole("region", { name: "底部面板" });
+	const height = async () => Math.round((await rectOf(panel)).height);
+	const tab = (name: RegExp) => panel.getByRole("tab", { name });
+	await expect.poll(height, { message: "动作页签" }).toBe(HEIGHTS["1440×900"].actions.panel);
+	// 第一次切到日志时日志是新读的，第二次是已经读过的：两次都是日志要的高度。
+	for (const round of ["第一次", "第二次"]) {
+		await tab(/日志/).click();
+		await expect
+			.poll(height, { message: `${round}切到日志页签` })
+			.toBe(HEIGHTS["1440×900"].logs.panel);
+		await tab(/动作/).click();
+		await expect
+			.poll(height, { message: `${round}切回动作页签` })
+			.toBe(HEIGHTS["1440×900"].actions.panel);
+	}
+});
 
 /** 失败摘要最窄的宽度（`SUMMARY_MIN`）：1400 宽以上 320px，1280 到 1399 是 288px。 */
 const summaryLeast = (width: number) => (width >= 1400 ? 320 : 288);
