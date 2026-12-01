@@ -400,7 +400,7 @@ export function BottomPanel({
 }
 
 /**
- * 底部面板的范围：选中节点时是「范围：显示名称（节点 ID）」加上 `suffix`（第几次尝试、按时间范围过滤），
+ * 底部面板的范围：选中节点时是「范围：已选中 显示名称（节点 ID）」加上 `suffix`（第几次尝试、按时间范围过滤），
  * 放不下时只截断显示名称；没有选中节点时是 `children`（全部节点或跟随筛选）加上 `suffix`。
  */
 function ScopeLabel({
@@ -426,7 +426,8 @@ function ScopeLabel({
 	return (
 		<span className="inline-flex h-6 max-w-96 min-w-0 items-center rounded-md border border-border bg-raised pl-2 text-xs text-fg-1">
 			<span data-testid="bp-scope" className="flex min-w-0 whitespace-nowrap">
-				范围：
+				{/* 「已选中」和图表工具栏上同一个说法（#810）：底部面板看的是选中的节点，不是图表的节点筛选。 */}
+				{"范围：已选中\u00a0"}
 				{name && <Truncate parts={[member("node.display_name", name)]} />}
 				<span className="flex-none">
 					{name && "（"}
