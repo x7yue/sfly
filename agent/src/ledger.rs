@@ -455,5 +455,4 @@ impl Ledger {
     }
 }
 
-#[cfg(test)]
 mod tests;

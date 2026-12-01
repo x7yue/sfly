@@ -1,5 +1,7 @@
 //! `Ledger` 的单元测试。
 
+#![cfg(test)]
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
