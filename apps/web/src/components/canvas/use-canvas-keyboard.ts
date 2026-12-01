@@ -1,27 +1,42 @@
-// 画布的键盘操作（#844 从 FlowCanvas.tsx 拆出）。
-	// —— 键盘：方向键沿链切换（按住 Shift 是加选）、Enter、Esc、Shift+F10 / 菜单键 ——
-	const latest = useRef({
-		nodes,
-		edges,
-		selection,
-		editable,
-		onSelect,
-		onEnter,
-		reveal,
-		openNodeMenu,
-		stopFollowing,
-	});
-	latest.current = {
-		nodes,
-		edges,
-		selection,
-		editable,
-		onSelect,
-		onEnter,
-		reveal,
-		openNodeMenu,
-		stopFollowing,
-	};
+// 画布的键盘操作（#844 从 FlowCanvas.tsx 拆出，在原来的位置调用，副作用的先后不变）。
+import type { Position } from "@sfly/orchestration";
+import { type RefObject, useEffect, useRef } from "react";
+import { dialogOpen, isEditable, onCanvasFocus } from "#/lib/focus";
+import type { SfEdge, SfNode } from "./flow";
+import { isNavigationKey, navigateChain } from "./navigation";
+import {
+	type CanvasSelection,
+	extendNodes,
+	latestNode,
+	NO_SELECTION,
+	selectNode,
+	soleNode,
+} from "./selection";
+
+/** 键盘处理读的画布状态：每次渲染交进来，按键时读最新的一份。 */
+export interface CanvasKeys {
+	nodes: SfNode[];
+	edges: SfEdge[];
+	selection: CanvasSelection;
+	editable: boolean;
+	onSelect(selection: CanvasSelection): void;
+	onEnter?(): void;
+	/** 节点不在可见区域时把镜头移过去，返回镜头有没有移动。 */
+	reveal(id: string): boolean;
+	openNodeMenu(id: string, at?: Position): void;
+	stopFollowing(cause: "manual" | "keyboard"): void;
+}
+
+/**
+ * 键盘：方向键沿链切换（按住 Shift 是加选）、Enter、Esc、Shift+F10 / 菜单键。
+ * 焦点在画布本身（空白处、节点卡片）或页面上没有焦点时才处理；监听挂在 document 上，`wrapper` 是画布容器。
+ */
+export function useCanvasKeyboard(
+	wrapper: RefObject<HTMLDivElement | null>,
+	keys: CanvasKeys,
+): void {
+	const latest = useRef(keys);
+	latest.current = keys;
 	useEffect(() => {
 		const focusNode = (id: string) =>
 			requestAnimationFrame(() => {
@@ -86,4 +101,5 @@
 		};
 		document.addEventListener("keydown", onKeyDown);
 		return () => document.removeEventListener("keydown", onKeyDown);
-	}, []);
+	}, [wrapper]);
+}

@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from "react";
+import type { NodeDecoration } from "./context";
 
 /** 编排画布的小地图是否打开：保存在 localStorage，刷新后保持；没有存过时收起（#820）。 */
 const STORAGE_KEY = "sfly.canvas.minimap";
@@ -27,7 +28,7 @@ export function useMinimap(remember: boolean): [boolean, () => void] {
 }
 
 /** 小地图上节点的颜色：编辑模式统一灰色，运行状态（#41）按状态着色。 */
-function minimapLook(run: NodeDecoration["run"]): { fill: string; stroke: string } {
+export function minimapLook(run: NodeDecoration["run"]): { fill: string; stroke: string } {
 	switch (run) {
 		case "running":
 			return { fill: "var(--signal-fill)", stroke: "var(--signal-line)" };

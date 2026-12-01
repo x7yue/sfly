@@ -20,9 +20,7 @@ import {
 	type OnEdgesChange,
 	type OnNodesChange,
 	ReactFlow,
-	type Rect,
 	useReactFlow,
-	useStore,
 	useStoreApi,
 	ViewportPortal,
 } from "@xyflow/react";
@@ -39,9 +37,6 @@ import {
 } from "react";
 import { useShortcut } from "#/components/shortcuts";
 import { UntrustedParts } from "#/components/untrusted-text";
-import { ACTION } from "#/lib/copy";
-import { dialogOpen, isEditable, onCanvasFocus } from "#/lib/focus";
-import { shortcutText } from "#/lib/shortcuts";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { AnnotationBoxes } from "./AnnotationBoxes";
 import {
@@ -53,7 +48,7 @@ import {
 	hasDropEffect,
 } from "./annotation-drop";
 import { CanvasDock, type CanvasTool, DOCK_CLEARANCE } from "./CanvasDock";
-import { type CanvasMenuTarget, FitViewMenuItem, menuAnchor } from "./CanvasMenu";
+import { type CanvasMenuTarget, FitViewMenuItem, MENU_LABEL, menuAnchor } from "./CanvasMenu";
 import { SelectionToolbar } from "./CanvasToolbar";
 import {
 	type AnnotationEdit,
@@ -66,63 +61,40 @@ import {
 } from "./context";
 import { edgeTypes } from "./FlowEdge";
 import { type DocEdge, docEdgeOf, edgeId, layoutOf, type SfEdge, type SfNode } from "./flow";
-import { createFrameScheduler, followViewport, framedInView, rectInView } from "./follow";
+import { rectInView } from "./follow";
 import {
 	type CanvasInsets,
 	DOCK_SPACE,
 	FIT_MAX_ZOOM,
 	FLOAT_GAP,
-	LOD_FAR_THRESHOLD,
-	LOD_THRESHOLD,
 	MAX_ZOOM,
 	MIN_ZOOM,
 	MINIMAP_SIZE,
 	NODE_HEIGHT,
 	NODE_WIDTH,
+	unionOf,
 } from "./geometry";
 import { MinimapAnnotations } from "./MinimapAnnotations";
-import { useMinimap } from "./minimap-state";
+import { minimapLook, useMinimap } from "./minimap-state";
 import { VIEWPORT_MS, viewportDuration } from "./motion";
 import { nodeTypes } from "./NodeCard";
-import { isNavigationKey, navigateChain } from "./navigation";
 import { SubflowRegions } from "./SubflowRegions";
 import {
 	type CanvasSelection,
-	extendNodes,
 	isNodeSelected,
-	latestNode,
 	multipleNodes,
 	NO_SELECTION,
 	selectAnnotation,
 	selectedAnnotation,
 	selectNode,
 	selectNodes,
-	soleNode,
 	toggleNode,
 	withSelectChanges,
 } from "./selection";
+import { useCanvasKeyboard } from "./use-canvas-keyboard";
+import { type FollowExecution, useFollowCamera } from "./use-follow-camera";
 import { readableViewport } from "./viewport";
-
-/**
- * 跟随执行（运行状态）：镜头框住 `running`（执行中的节点，含子流程区域，规则见 follow.ts）。打开时马上框，
- * 之后执行前沿（`running`）变化后停留 follow.ts 的 `FOLLOW_DWELL_MS` 才平移；只移动镜头，不改选中的节点。
- * 拖动画布、缩放（滚轮或工具条的按钮），或用方向键把选中移到视野外的节点（镜头平移过去）时关闭，并在读屏的实时区域播报。
- */
-export interface FollowExecution {
-	/** 跟随着；运行结束后是 false。 */
-	active: boolean;
-	/** 不能打开（运行结束）：按钮禁用，F 不生效。 */
-	disabled: boolean;
-	/** 执行中的节点（画布上的 ID）。 */
-	running: readonly string[];
-	/** 按钮和 F 切换：这是用户的选择，要记住。 */
-	onChange(active: boolean): void;
-	/**
-	 * 画布自己在拖动、缩放和键盘选到视野外时停止跟随：只在当前页面有效，不是用户的选择，刷新后回到按钮或 F 上次选的状态。
-	 * 之后按钮或 F 恢复。
-	 */
-	onPause(): void;
-}
+import { ZoomVariables } from "./zoom-text";
 
 /**
  * 可配置的编排画布（#35；以 xyflow 官方 React Flow UI 组件为起点）：铺满容器，控件悬浮在上面。
@@ -210,6 +182,8 @@ export interface FlowCanvasProps {
 	/** 悬浮在画布上、Tab 顺序排在画布与工具条之后的控件（检查器）；要先于画布获得焦点的（顶栏）放在 FlowCanvas 前面。 */
 	children?: ReactNode;
 }
+
+export type { FollowExecution } from "./use-follow-camera";
 
 const NO_ANNOTATIONS: readonly Annotation[] = [];
 
@@ -444,6 +418,13 @@ export function FlowCanvas({
 		fitToRef.current(0);
 	}, [flow.viewportInitialized]);
 
+	const { announcement, stopFollowing, reframe } = useFollowCamera({
+		follow,
+		area,
+		layout,
+		wrapper,
+	});
+
 	const canEdit = editable && tool === "pointer";
 	const selectSubflow = useCallback(
 		(ids: readonly string[]) => onSelect(selectNodes(ids)),
@@ -578,6 +559,11 @@ export function FlowCanvas({
 		}),
 		[info, selection, ports, grounds, decorateNode, decorateEdge, enteringEdges, regionMeta, fit],
 	);
+	useEffect(() => {
+		const onResize = () => reframe(0) || fitToRef.current(0);
+		window.addEventListener("resize", onResize);
+		return () => window.removeEventListener("resize", onResize);
+	}, [reframe]);
 	const touched = useRef(false);
 	const touch = () => {
 		touched.current = true;
@@ -655,6 +641,18 @@ export function FlowCanvas({
 		store.setState({ nodesSelectionActive: false });
 		return true;
 	};
+
+	useCanvasKeyboard(wrapper, {
+		nodes,
+		edges,
+		selection,
+		editable,
+		onSelect,
+		onEnter,
+		reveal,
+		openNodeMenu,
+		stopFollowing,
+	});
 
 	// 删除选中的节点和连线：Delete 和 Backspace 在快捷键注册表里各登记一行（canvasOnly：焦点在检查器、大纲等面板里不生效）。
 	useShortcut("canvas-delete", deleteSelected, editable);
@@ -896,4 +894,3 @@ export function FlowCanvas({
 		</FlowCanvasContext.Provider>
 	);
 }
-
