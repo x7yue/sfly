@@ -62,6 +62,7 @@ import {
 } from "../gateway/agent-gateway.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { workbenchOf } from "../projects/project-workbench.js";
+import { accepting, REPORT_RULES, rejectionOf, reportTask } from "../reports/report-admission.js";
 import { RunStateError, runStateForDispatch, type SelfNode } from "../runs/run-state-source.js";
 import type {
 	TriggerAdmission,
@@ -1404,13 +1405,9 @@ export class Engine implements AgentSessionHandler {
 			.from(tasks)
 			.where(eq(tasks.id, result.taskId))
 			.for("update");
-		if (
-			!task ||
-			task.attempt !== result.attempt ||
-			!onAgent(task) ||
-			task.projectId !== agent.project ||
-			task.agentName !== agent.name
-		) {
+		// 准入的判断（`reports/report-admission.ts` 的结果那条规则）：派给这台 Agent、尝试号对、还在派发阶段或执行阶段。
+		const rule = REPORT_RULES.result;
+		if (rejectionOf(rule, task && reportTask(task), agent, result) || !accepting(rule, task)) {
 			return undefined;
 		}
 		step.touchedAgents.add(agent);
