@@ -2256,12 +2256,14 @@ test.describe("账号与登录", () => {
 			await seedTokens(page, clock);
 			await page.goto("/account/tokens");
 			await expect(page.locator('[data-token="laptop"]')).toBeVisible();
+			// 已吊销、已过期的收在下面（#1077）：点开之后一起拍。
+			await page.getByRole("button", { name: "已吊销或过期的 2 个" }).click();
 			await expect(page.locator('[data-token="试用"]')).toContainText("已过期");
 			await expect(page.locator('[data-token="old-script"]')).toContainText("已吊销");
 			await expect(page).toHaveScreenshot("tokens.png", { mask: [tokenPrefixes(page)] });
 		});
 
-		test("令牌页：1280 宽（用过的令牌、过期时间、六个范围：时间折成两行，表格不超出面板）", async ({
+		test("令牌页：1280 宽（用过的令牌、过期时间、全部范围：时间折成两行，表格不超出面板）", async ({
 			page,
 			clock,
 		}) => {

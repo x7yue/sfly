@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
-import { type TokenState, tokenState } from "./state";
+import { describe, expect, it, test } from "vitest";
+import { hasAllScopes, splitByState, type TokenState, tokenState } from "./state";
 
 const NOW = Date.parse("2026-11-21T12:00:00Z");
 const token = (revoked_at: string | null, expires_at: string | null) => ({
@@ -25,5 +25,33 @@ describe("tokenState：控制面认的是吊销和过期，列表照这两条给
 		],
 	])("%s", (_name, view, expected) => {
 		expect(tokenState(view, NOW)).toBe(expected);
+	});
+});
+
+describe("列表分成有效的和已吊销或过期的（#1077）", () => {
+	const at = (iso: string) => Date.parse(iso);
+	const named = (name: string, revoked_at: string | null, expires_at: string | null) => ({
+		name,
+		revoked_at,
+		expires_at,
+	});
+	it("有效的在前一组，已吊销、已过期的在后一组，组内保持原来的先后", () => {
+		const tokens = [
+			named("a", "2026-01-01T00:00:00Z", null),
+			named("b", null, null),
+			named("c", null, "2026-01-02T00:00:00Z"),
+			named("d", null, "2026-03-01T00:00:00Z"),
+		];
+		const { live, past } = splitByState(tokens, at("2026-02-01T00:00:00Z"));
+		expect(live.map((t) => t.name)).toEqual(["b", "d"]);
+		expect(past.map((t) => t.name)).toEqual(["a", "c"]);
+	});
+});
+
+describe("全部范围（#1077）", () => {
+	it("六个范围都在（不论先后）才算全部", () => {
+		expect(hasAllScopes(["manage", "read", "run", "edit", "session_build", "publish"])).toBe(true);
+		expect(hasAllScopes(["read", "run", "edit", "session_build", "publish"])).toBe(false);
+		expect(hasAllScopes([])).toBe(false);
 	});
 });
