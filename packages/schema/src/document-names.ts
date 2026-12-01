@@ -25,16 +25,12 @@ function sitesOf(document: NamedDocument): NameSite[] {
 				value: node.display_name,
 			});
 		}
-		if (node.kind === "subflow_entry") {
-			// 实际显示的名称：没写 `name` 的（旧版本的写法）用节点 ID（`@sfly/orchestration` 的 `subflowName`），一样要查。
-			const named = typeof node.name === "string";
+		if (node.kind === "subflow_entry" && typeof node.name === "string") {
 			sites.push({
 				key: `node:${node.id}:name`,
-				path: named ? ["nodes", i, "name"] : ["nodes", i, "id"],
-				what: named
-					? `子流程 ${node.id} 的名称`
-					: `子流程 ${node.id} 的名称（没写名称，用节点 ID）`,
-				value: named ? (node.name as string) : node.id,
+				path: ["nodes", i, "name"],
+				what: `子流程 ${node.id} 的名称`,
+				value: node.name,
 			});
 		}
 	}
@@ -57,7 +53,7 @@ function sitesOf(document: NamedDocument): NameSite[] {
  * （和严格保存只拦新带进来的警告同一个口径，#923）。所以恢复旧版本、复制场景不经过这里，局部编辑没碰到的节点也不受影响。
  * 查的是文档里存下来的原样字符串（存的就是原样，读它的不只是控制台）：先逐字符过表，表里的字符在首尾也照样拒（换行、制表符、U+FEFF、
  * U+2028 这类）；只有 {@link withoutEdgeWhitespace} 那份集合里的空白（都不在表里）在首尾不算。不用 `trim()`：它去掉的字符里有一批正是
- * 表里的。没写名称的子流程按实际显示的名称查，即节点 ID 原样（`subflowName`）。空的不查（「不能为空」由各处自己说）。
+ * 表里的。空的不查（「不能为空」由各处自己说）。
  * 读版本的 schema 不加这条：存量的版本照常能读。
  */
 export function documentNameIssues(

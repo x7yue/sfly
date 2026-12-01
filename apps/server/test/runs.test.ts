@@ -54,7 +54,7 @@ describe("单链运行", () => {
 	});
 
 	describe("触发", () => {
-		it("手动触发创建运行，绑定到最新的编排版本并记录触发人", async () => {
+		it("手动触发创建运行，绑定到最新的场景版本并记录触发人", async () => {
 			await registerOffline("agent-a");
 			const id = await api.orchestrationWith(chain([{ id: "a", inputs: { v: 1 } }]));
 			await api.saveVersion(id, chain([{ id: "a", inputs: { v: 2 } }]));

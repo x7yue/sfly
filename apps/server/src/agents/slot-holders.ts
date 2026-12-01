@@ -17,7 +17,7 @@ import type { AgentRef } from "./agent-ref.js";
 export interface SlotHolders {
 	/** 占着槽位的任务，按派发顺序（`tasks.seq`）。 */
 	holders: SlotHolderView[];
-	/** 占着槽位的任务数：和派发数槽位是同一个数（`engine.ts` 的 `#dispatch`）。 */
+	/** 占着槽位的任务数：和派发数槽位是同一个数（`dispatch-protocol.ts` 的 `dispatch`）。 */
 	occupied: number;
 }
 

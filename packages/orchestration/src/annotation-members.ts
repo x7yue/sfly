@@ -1,5 +1,5 @@
 import type { Annotation } from "@sfly/schema";
-import { chainMembers, type StructureDocument, subflowTree } from "./structure.js";
+import { type ChainShapeDocument, chainMembers, subflowTree } from "./structure.js";
 
 /**
  * 注释框的成员：场景文档 `annotations` 一项里的 `nodes`（成员节点的节点 ID）和 `subflows`
@@ -15,7 +15,7 @@ export type AnnotationMemberIds = Pick<Annotation, "nodes" | "subflows">;
  * 成员按节点在文档里的顺序排列；不在文档里的 ID 不记。
  */
 export function annotationMembersOfSelection(
-	doc: StructureDocument,
+	doc: ChainShapeDocument,
 	selected: Iterable<string>,
 ): AnnotationMemberIds {
 	const picked = new Set(selected);

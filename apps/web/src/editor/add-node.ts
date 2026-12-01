@@ -168,8 +168,7 @@ export function packageGroups(
 }
 
 /**
- * 新建子流程入口时填写的名称有什么问题：为空，或与已有子流程重名（按 subflowName 比较，
- * 没有名称字段的旧子流程以节点 ID 作为名称）。可以使用时返回 null。提示里的名称是成员写的，写成 {@link TextPart}
+ * 新建子流程入口时填写的名称有什么问题：为空，或与已有子流程重名（按 subflowName 比较）。可以使用时返回 null。提示里的名称是成员写的，写成 {@link TextPart}
  * （显示时在名称自己的边界上处理，#714）。
  */
 export function newSubflowNameProblem(

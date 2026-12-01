@@ -4,6 +4,7 @@ import {
 	type AnnotatedDocument,
 	type AnnotationMembers,
 	annotationBoxes,
+	type ChainShapeDocument,
 	ensureLayout,
 	fillMissingPositions,
 	freeCardAt,
@@ -12,12 +13,11 @@ import {
 	NODE_SIZE,
 	nonMembersInside,
 	REGION_PADDING,
-	type StructureDocument,
 	tidyLayout,
 } from "../src/index.js";
 
-type Node = StructureDocument["nodes"][number];
-type Edge = StructureDocument["edges"][number];
+type Node = ChainShapeDocument["nodes"][number];
+type Edge = ChainShapeDocument["edges"][number];
 
 const node = (id: string, kind: Node["kind"] = "package"): Node => ({ id, kind });
 const chain = (from: string, to: string): Edge => ({ from, to, kind: "chain" });
@@ -86,7 +86,7 @@ describe("整理布局：主链", () => {
 
 describe("整理布局：子流程放在主链下方", () => {
 	// entry → fetch → go(异步) → tail；go 调度 sub → sub_a；sub_a 之后 sub_go(异步) 调度 deep → deep_a。
-	const doc: StructureDocument = {
+	const doc: ChainShapeDocument = {
 		nodes: [
 			node("entry", "entry"),
 			node("fetch"),
@@ -293,7 +293,7 @@ describe("按卡片中心放置（视口中心、右键处、粘贴）", () => {
 
 type Placed = Map<string, { x: number; y: number }>;
 /** 带注释框的文档（整理布局读取它的成员）。 */
-type TidyDocument = StructureDocument & AnnotatedDocument;
+type TidyDocument = ChainShapeDocument & AnnotatedDocument;
 
 /** 整理布局的结果写回文档（画注释框、查框里的非成员要用）。 */
 const laidOut = (doc: TidyDocument, layout: Placed): LayoutDocument & TidyDocument => ({
@@ -431,7 +431,7 @@ describe("整理布局：子流程排在触发它的那一行下面", () => {
 	it("主链折行时，第一行触发的子流程排在第一行下面，第二行排在子流程下方", () => {
 		// entry → n1 → go(异步) → n3 … n6；go 调度 sub → sub_a。7 个节点折成 4 + 3。
 		const base = mainChain(7);
-		const doc: StructureDocument = {
+		const doc: ChainShapeDocument = {
 			nodes: [
 				...base.nodes.map((n) => (n.id === "n2" ? node("n2", "async") : n)),
 				node("sub", "subflow_entry"),
@@ -447,7 +447,7 @@ describe("整理布局：子流程排在触发它的那一行下面", () => {
 
 	it("同一行触发的几个子流程：越靠右的触发节点，它的子流程排得越靠上，调度连线不从别的卡片下面经过", () => {
 		// 子流程 run：run → a1 → a2 → a3 → mon，a1 / a2 / a3 各调度一个两节点的子流程。
-		const doc: StructureDocument = {
+		const doc: ChainShapeDocument = {
 			nodes: [
 				node("entry", "entry"),
 				node("go", "async"),
