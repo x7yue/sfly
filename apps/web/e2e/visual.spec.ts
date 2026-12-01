@@ -1089,7 +1089,7 @@ test("运行监控：概览（关注项的读数和图表，没有异常）", as
 	});
 });
 
-test("运行监控：概览（有异常：「需要注意」、WARN 的读数、没有新数据的图表）", async ({
+test("运行监控：概览（有异常：「需要注意」里没有新数据的关注项和打了 WARN 的节点、没有新数据的图表）", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -1097,7 +1097,7 @@ test("运行监控：概览（有异常：「需要注意」、WARN 的读数、
 }) => {
 	const { runId } = await attentionRun(controlPlane, connectAgent, clock);
 	await openOverview(page, clock, runId);
-	await expect(attention(page).getByRole("listitem")).toHaveCount(3);
+	await expect(attention(page).getByRole("listitem")).toHaveCount(2);
 	await expect(page.locator('[data-focus-chart] svg[role="img"]')).toHaveCount(4);
 	await expect(page.locator("[data-stale-gap]")).toHaveCount(1);
 	await page.mouse.move(20, 880);
