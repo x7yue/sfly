@@ -7,6 +7,7 @@
 		"ts": 5.5,
 		"ts-test (*)": 10.5,
 		"package (smoke)": 12.5,
+		"package (two-projects)": 8,
 		"package (accept)": 11.5,
 		"package (eval)": 13.5,
 		"e2e (*/4)": 9.5,
