@@ -390,7 +390,7 @@ test("样式都在设计体系声明的 CSS layer 里（没有按页面的旧样
 	);
 	expect(unlayered).toEqual([]);
 
-	// 所有层都在 app.css 声明的顺序里（docs/DESIGN-SYSTEM.md「CSS layer」）：MVP 的 legacy 层已删除。
+	// 所有层都在 app.css 声明的顺序里（docs/DESIGN-SYSTEM.md §4「CSS layer」）：MVP 的 legacy 层已删除。
 	// properties 是 Tailwind v4 自己的层（只有 @property 的回退值）。
 	const layers = await page.evaluate(() => {
 		const names = new Set<string>();

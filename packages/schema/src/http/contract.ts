@@ -6,7 +6,7 @@ import type { ApprovableKind } from "../pending-operations.js";
  * 控制面用它校验请求、约束响应（apps/server/src/http/contract-route.ts），
  * 前端用它推导类型、生成 query key，经 API 客户端（@sfly/client）调用，并在开发环境校验响应（apps/web/src/lib/api.ts）。
  *
- * 约定（新增接口照此编写，见 docs/DESIGN-SYSTEM.md「HTTP 契约」一节）：
+ * 约定（新增接口照此编写，见 docs/DESIGN-SYSTEM.md §8「HTTP 契约与数据获取」一节）：
  *
  * 1. 一个领域一个模块（`http/agents.ts`、`http/packages.ts`…），导出该领域的数据 schema
  *    （名词，如 `AgentView`）和接口表（`agentsApi = { list: endpoint({...}) }`）。
