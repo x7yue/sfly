@@ -71,8 +71,8 @@ export const attention = (page: Page) => page.getByRole("region", { name: "需�
 
 /**
  * {@link OVERVIEW_ITEMS} 再加上执行中的 verify（第 2 次尝试）的 level。推进 10 分钟（probe 每 15 秒上报一组点，verify 不再上报）：
- * verify 的重试已经过了 10 分钟，只剩没有新数据；然后 probe 打了一条 WARN。「需要注意」里是 probe 的两项（WARN）和
- * verify 的一项（无新数据），fetch 早先的 WARN 在「其他警告与错误」里。
+ * verify 的重试已经过了 10 分钟，只剩没有新数据；然后 probe 打了一条 WARN。「需要注意」里是 verify 的一项（无新数据）和
+ * probe 这个节点的一行（WARN），fetch 早先的 WARN 在「其他警告与错误」里。
  */
 export async function attentionRun(
 	controlPlane: TestControlPlane,

@@ -788,11 +788,9 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 		FakeAgent.connect(cp.grpcUrl, { name: "seed-too-old", agentVersion: "0.0.1" }),
 	).rejects.toThrow(/低于控制面支持的最低版本/);
 
-	// 关注项（场景和运行的读数里有内容）、预设（运行用它触发）、飞书机器人和引用它的场景
-	await putFocusItemsOk(api, checked, [
-		{ node_id: "check", chart: "TPS" },
-		{ node_id: "check", chart: "连接" },
-	]);
+	// 关注项（场景和运行的读数里有内容；还在跑的那次运行打了 WARN，读数的 node_anomalies 非空，#807）、预设（运行用它触发）、飞书机器人和引用它的场景
+	const focusItems = ["TPS", "连接"].map((chart) => ({ node_id: "check", chart }));
+	for (const id of [checked, pressure]) await putFocusItemsOk(api, id, focusItems);
 	const preset = await createPresetOk(api, checked, {
 		name: "生产",
 		params: [{ name: "env", value: "prod" }],
@@ -955,8 +953,8 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 	await agent.fail(failed.task, "连接被拒绝");
 	await settle(failed.runId, "failed");
 
-	// 还在跑的：Agent 在线、任务占着槽位，直到测试结束
-	const live = await start(pressure, LogLevel.INFO, "压测中", { running: true });
+	// 还在跑的：Agent 在线、任务占着槽位，直到测试结束；打了一条 WARN（关注项读数里有节点的异常）
+	const live = await start(pressure, LogLevel.WARN, "压测中", { running: true });
 	await settle(live.runId, "running");
 	// 再来一次运行：Agent 的槽位满了，任务排队
 	const queuedRunId = await api.triggerOk(pressure, { env: "prod" });

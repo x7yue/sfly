@@ -7,6 +7,7 @@ import {
 	isOnAgentStatus,
 	latestSeries,
 	type MetricDeclaration,
+	type NodeAnomaly,
 	type NodeStatus,
 	type RunFocus,
 	type RunFocusItem,
@@ -28,6 +29,7 @@ import {
 	type AnomalySubject,
 	focusAnomaly,
 	isFinalStatus,
+	nodeAnomaly,
 	SAMPLE_POINTS,
 	sampleIntervalMs,
 	staleSince,
@@ -85,6 +87,7 @@ interface Reading {
 /**
  * 一次运行的关注项读数（`GET /runs/:id/focus`，契约见 @sfly/schema 的 `RunFocus`）：场景设了关注项就按作者的顺序，
  * 没设就是准备中、执行中节点的主指标；有异常的项（focus-anomaly.ts）排在前面，两部分各自保持原来的顺序。
+ * 这些项的来源节点的 WARN / ERROR 和重试按节点各一条（`node_anomalies`），不挂在项上。
  * `read` 是这次运行的 `full` 读取（src/runs/run-read.ts，用 `deps.db` 读）。
  *
  * - 只返回节点在这次运行绑定的版本里的项（`position` 仍是它在作者列表里的位置）；设了关注项时，
@@ -137,7 +140,35 @@ export async function resolveRunFocus(
 		mode,
 		expired,
 		items: [...items.filter((i) => i.anomaly), ...items.filter((i) => !i.anomaly)],
+		node_anomalies: nodeAnomaliesOf(readings, sources, generatedAt),
 	};
+}
+
+/** 读数里各项的来源节点的异常：每个节点一条，按节点在读数里第一次出现的顺序（作者的顺序，主指标按节点在运行里的顺序）。 */
+function nodeAnomaliesOf(
+	readings: readonly Reading[],
+	sources: ReadonlyMap<string, Source>,
+	now: Date,
+): NodeAnomaly[] {
+	const anomalies: NodeAnomaly[] = [];
+	for (const nodeId of new Set(readings.map((r) => r.nodeId))) {
+		const { attempt, chainInstanceId, displayName, status, previousError } = sources.get(
+			nodeId,
+		) as Source;
+		// 有尝试的节点一定在某个链实例上；没有尝试的节点没有 WARN / ERROR，也不是重试。
+		if (!attempt || chainInstanceId === null) continue;
+		const finding = nodeAnomaly({ status, attempt, previousError }, now);
+		if (!finding) continue;
+		anomalies.push({
+			node_id: nodeId,
+			...(displayName === undefined ? {} : { display_name: displayName }),
+			chain_instance_id: chainInstanceId,
+			task_id: attempt.taskId,
+			attempt: attempt.attempt,
+			...finding,
+		});
+	}
+	return anomalies;
 }
 
 /** 节点在这次运行里所在的链实例和它在运行读取里的那一项。 */
@@ -294,7 +325,6 @@ function itemOf(
 	const subject: AnomalySubject = {
 		status: source.status,
 		attempt,
-		previousError: source.previousError,
 		chartMissing: reading.chartMissing,
 		lastAt: latest ? latest.end.at * 1000 : null,
 		sampleIntervalMs: interval,
