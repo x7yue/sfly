@@ -73,10 +73,10 @@ export async function checkScoped(
 		scopes = effectiveScopes(PROJECT_TOKEN_SCOPES, principal.granted);
 	} else {
 		const { user } = principal;
-		role = (await this.deps.store.role(project, user.id)) ?? null;
+		role = (await deps.store.role(project, user.id)) ?? null;
 		if (user.isPlatformAdmin) {
 			// 平台管理员在每个项目里都有项目管理员的权限；项目要真的存在。
-			if (role === null && !(await this.deps.store.projectExists(project))) return notFound();
+			if (role === null && !(await deps.store.projectExists(project))) return notFound();
 			admin = {
 				userId: user.id,
 				// 他作为成员本来就有的范围：同一个算法，不当平台管理员算。
@@ -195,7 +195,7 @@ export async function checkScoped(
 		// 场景是哪个会话建的、这个会话勾选了没有：得出项目时已经一起读过（`memo.scenario`），没有才另读。
 		const scenario = async () => {
 			if (memo.scenario !== undefined || scenarioParam === undefined) return memo.scenario;
-			const owner = await this.deps.store.scenarioOwner(
+			const owner = await deps.store.scenarioOwner(
 				request.params[scenarioParam] ?? "",
 				principal.sessionId,
 			);
@@ -235,7 +235,7 @@ export async function checkScoped(
 			const owner =
 				memo.runSession !== undefined
 					? memo.runSession
-					: await this.deps.store.sessionOfRun(request.params[target.params] ?? "");
+					: await deps.store.sessionOfRun(request.params[target.params] ?? "");
 			if (owner === undefined) return notFound();
 			if (owner !== principal.sessionId) {
 				// 可以批准（#496）：发起人此刻有「运行」（上面的范围检查已经是令牌和他的角色的交集），存成待批准的操作。
@@ -246,10 +246,10 @@ export async function checkScoped(
 	if (admin !== null && route.effect === "write" && !admin.memberScopes.includes(needed)) {
 		const target = route.resource.target;
 		// 先记、记不上整个请求就失败（不会漏记）；响应的状态码在请求结束时回填（finishAdminWrite）。
-		access.adminActionId = await this.deps.store.recordAdminWrite({
+		access.adminActionId = await deps.store.recordAdminWrite({
 			projectId: project,
 			userId: admin.userId,
-			at: this.deps.clock.now(),
+			at: deps.clock.now(),
 			route: routeKey(route),
 			// 和 resourceId 说的是同一个资源：请求定位到的那个（触发运行记场景，不是新建出来的运行）。
 			resourceKind: route.resource.kind,

@@ -129,11 +129,4 @@ const PUBLIC_WRITE_DENIED =
 const writesPublicProject = (project: ProjectId | undefined, route: { effect: string }) =>
 	project === PUBLIC_PROJECT && route.effect === "write";
 
-export {
-	approvable,
-	type CredentialKind,
-	denied,
-	notFound,
-	PUBLIC_WRITE_DENIED,
-	writesPublicProject,
-};
+export { approvable, denied, notFound, PUBLIC_WRITE_DENIED, writesPublicProject };

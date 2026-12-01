@@ -52,7 +52,7 @@ import {
 	tokenPrincipal,
 	withCookie,
 } from "./principal.js";
-import type { Memo } from "./scoped-access.js";
+import { checkScoped, type Memo } from "./scoped-access.js";
 
 export {
 	ACCESS_NOT_FOUND_MESSAGE,
@@ -133,7 +133,7 @@ export class AccessGuard {
 	 * 检查一个请求；返回拒绝的原因，或通过时的身份。
 	 *
 	 * 公共项目只有平台管理员能写（{@link PUBLIC_WRITE_DENIED}），判的范围：项目写在路径里的写接口（对所有身份，
-	 * 不读库），和带凭据的、按 ID 定位的写接口（读库得出项目之后，在 `#checkScoped` 里判）。不带凭据和共享令牌的请求
+	 * 不读库），和带凭据的、按 ID 定位的写接口（读库得出项目之后，在 `checkScoped`（./scoped-access.ts）里判）。不带凭据和共享令牌的请求
 	 * 除了过渡放行的三条通道（都不是写公共项目）一律 401，所以每一个写公共项目的请求都带了凭据（#494）。
 	 */
 	async check(request: AccessRequest): Promise<AccessResult> {
@@ -161,7 +161,7 @@ export class AccessGuard {
 		// 登出例外（`#checkLogout`）：它要看到跨站带来的 Cookie，才能把库里的这条登录也注销。
 		if (locator.from === "account") return this.#checkAccount(request, presented, offered);
 		// 这次写的是公共项目吗：只看路径里的项目，不读库。按 ID 定位的资源（场景、运行、会话…）要读库才知道它在哪个项目里，
-		// 在 `#checkScoped` 里判。
+		// 在 `checkScoped`（./scoped-access.ts）里判。
 		const named =
 			locator.from === "path" ? parseProjectId(request.params[locator.param] ?? "") : undefined;
 		const publicWrite = writesPublicProject(named, request.route);
@@ -259,7 +259,7 @@ export class AccessGuard {
 			principal.kind === "session" && request.route.effect === "write" ? principal.sessionId : null;
 		const project = await this.#projectOf(locator, request.params, memo, grantedTo);
 		if (project === undefined) return notFound();
-		return this.#checkScoped(principal, request, project, memo);
+		return checkScoped(this.deps, principal, request, project, memo);
 	}
 
 	#sameSite(request: AccessRequest): boolean {
@@ -483,14 +483,14 @@ export class AccessGuard {
 		switch (locator.from) {
 			case "scenario": {
 				// 项目和「场景是哪个会话建的、这个会话勾选了没有」是同一行（加一个左连接）：一次读出，会话令牌写场景时核对用
-				// （#checkScoped），不再读第二次。
+				// （`checkScoped`），不再读第二次。
 				const owner = await store.scenarioOwner(id, grantedTo);
 				memo.scenario =
 					owner === undefined ? undefined : { session: owner.sessionId, granted: owner.granted };
 				return owner?.projectId;
 			}
 			case "run": {
-				// 项目和「这个运行是哪个会话触发的」是同一行：一次读出，会话令牌取消运行时核对用（#checkScoped），不再读第二次。
+				// 项目和「这个运行是哪个会话触发的」是同一行：一次读出，会话令牌取消运行时核对用（`checkScoped`），不再读第二次。
 				const owner = await store.runOwner(id);
 				memo.runSession = owner === undefined ? undefined : owner.sessionId;
 				return owner?.projectId;
