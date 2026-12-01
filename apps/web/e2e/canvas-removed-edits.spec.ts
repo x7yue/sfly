@@ -6,6 +6,7 @@ import {
 	type TestAnnotation,
 } from "./annotation-support";
 import {
+	afterKeys,
 	dock,
 	edges,
 	editorDocument,
@@ -75,17 +76,6 @@ async function expectUnchanged(page: Page) {
 	await expect(page.getByText("有未保存的修改")).toHaveCount(0);
 }
 
-/**
- * 确认前面的按键都已处理完：按 O 开关一次大纲，等它出现又消失。按键按顺序处理，大纲出现时前面的按键要是改了画布也已经画出来了；
- * 要断言「什么也没发生」时先过这一步，不靠固定等待。
- */
-async function afterKeys(page: Page) {
-	await page.keyboard.press("o");
-	await expect(outline(page)).toBeVisible();
-	await page.keyboard.press("o");
-	await expect(outline(page)).toHaveCount(0);
-}
-
 /** 连线上某一处的屏幕坐标：沿路径走过全长的比例 `t`。 */
 const pointOn = (page: Page, id: string, t: number) =>
 	page.locator(`[data-edge="${id}"]`).evaluate((el, t) => {
@@ -117,7 +107,7 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
 test("多选的工具条、注释框的工具条、多选的节点菜单里都没有排列", async ({ page, controlPlane }) => {
 	await openScenario(page, controlPlane);
 
-	// 多选：工具条上只有「新建注释框」，节点菜单里只有「添加注释框」。
+	// 多选：工具条上只有「新建注释框」。
 	await nodeCard(page, "entry").click();
 	await nodeCard(page, "ping").click({ modifiers: ["ControlOrMeta"] });
 	const selectionBar = page.getByRole("toolbar", { name: "选中节点的工具条" });
@@ -126,18 +116,19 @@ test("多选的工具条、注释框的工具条、多选的节点菜单里都�
 	await expect(selectionBar.getByRole("button", { name: /新建注释框/ })).toBeVisible();
 	await expect(selectionBar.getByRole("button", { name: /排列/ })).toHaveCount(0);
 
+	// 多选里的节点右键是这个节点自己的菜单（多选没有菜单，#818）：没有排列。
 	await nodeCard(page, "ping").click({ button: "right" });
-	await expect(nodeMenu(page).getByRole("menuitem")).toHaveText(["添加注释框CtrlG"]);
+	await expect(nodeMenu(page)).toBeVisible();
+	await expect(nodeMenu(page).getByRole("menuitem", { name: /排列/ })).toHaveCount(0);
 	await page.keyboard.press("Escape");
 	await expect(nodeMenu(page)).toHaveCount(0);
 
-	// 只有节点成员的注释框：工具条上只有颜色和删除。
+	// 只有节点成员的注释框：工具条上只有颜色（删除在检查器里，#818）。
 	await annotationBand(page, "取数").click();
 	const annotationBar = page.getByRole("toolbar", { name: "注释框 取数 的工具条" });
 	await expect(annotationBar).toBeVisible();
-	await expect(annotationBar.getByRole("button")).toHaveCount(2);
+	await expect(annotationBar.getByRole("button")).toHaveCount(1);
 	await expect(annotationBar.getByRole("button", { name: "颜色：灰" })).toBeVisible();
-	await expect(annotationBar.getByRole("button", { name: "删除注释框（节点不动）" })).toBeVisible();
 	await expect(annotationBar.getByRole("button", { name: /排列/ })).toHaveCount(0);
 	await expectUnchanged(page);
 });

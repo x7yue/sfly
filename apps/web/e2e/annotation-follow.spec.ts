@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { actAs } from "../../server/test/support/credentials.js";
 import {
 	annotated,
+	annotateNodes,
 	annotationBand,
 	annotationFrame,
 	savedAnnotations,
@@ -13,7 +14,6 @@ import {
 	headOf,
 	inspector,
 	nodeCard,
-	nodeMenu,
 	nodePosition,
 	openEditor,
 	switchMode,
@@ -396,8 +396,7 @@ test("鼠标停在标题带上时注释框被撤销掉，再重做回来：不�
 	await openEditor(page, id);
 	const base = await settledLooks(canvasOf(page));
 
-	await nodeCard(page, "fetch").click({ button: "right" });
-	await nodeMenu(page).getByRole("menuitem", { name: "添加注释框" }).click();
+	await annotateNodes(page, ["fetch", "dispatch"]);
 	await expect(annotationFrame(page, "annotation_1")).toBeVisible();
 	await page.mouse.click(BLANK.x, BLANK.y);
 	await annotationBand(page, "注释框 1").hover();

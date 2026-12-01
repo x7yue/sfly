@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	type CanvasSelection,
+	extendNodes,
 	isNodeSelected,
 	keepNodes,
 	latestNode,
@@ -64,6 +65,15 @@ describe("画布的选中状态", () => {
 		expect(toggleNode(selectNode("fetch"), "fetch")).toEqual(NO_SELECTION);
 		expect(toggleNode(NO_SELECTION, "fetch")).toEqual(selectNode("fetch"));
 		expect(toggleNode(annotation, "fetch")).toEqual(selectNode("fetch"));
+	});
+
+	it("Shift + 方向键加选：走到的节点加到最后，已经在组里的挪到最后（不减选）；选中注释框或没选中时只选它", () => {
+		expect(extendNodes(selectNode("fetch"), "report")).toEqual(two);
+		expect(extendNodes(two, "fetch")).toEqual({ kind: "nodes", ids: ["report", "fetch"] });
+		expect(extendNodes(selectNode("fetch"), "fetch")).toEqual(selectNode("fetch"));
+		expect(extendNodes(NO_SELECTION, "fetch")).toEqual(selectNode("fetch"));
+		expect(extendNodes(annotation, "fetch")).toEqual(selectNode("fetch"));
+		expect(latestNode(extendNodes(two, "fetch"))).toEqual(selectNode("fetch"));
 	});
 
 	it("框选报告的变化：新选中的排到最后，取消的去掉，已经在组里的不重复", () => {

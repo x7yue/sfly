@@ -1,14 +1,14 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import { type Annotation, type AnnotationColor, annotationColor } from "@sfly/schema";
 import { cn } from "cn";
-import { ChevronDownIcon, GroupIcon, Trash2Icon } from "lucide-react";
+import { ChevronDownIcon, GroupIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { ANNOTATION_COLOR_LABEL } from "#/lib/copy";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AnnotationColorPicker } from "./AnnotationColorPicker";
-import { GroupDivider, ToolButton } from "./CanvasDock";
+import { ToolButton } from "./CanvasDock";
 import type { AnnotationEdit } from "./context";
 
 /**
@@ -89,7 +89,7 @@ function ColorButton({
 	);
 }
 
-/** 选中注释框时，框外标题后面的工具条：颜色、删除注释框（成员节点不动）。 */
+/** 选中注释框时，框外标题后面的工具条：颜色。删除注释框只在检查器里（#818）。 */
 export function AnnotationToolbar({
 	annotation,
 	edit,
@@ -106,19 +106,14 @@ export function AnnotationToolbar({
 				color={annotationColor(annotation)}
 				onChange={(color) => edit.setColor(annotation.id, color)}
 			/>
-			<GroupDivider />
-			<ToolButton
-				label="删除注释框（节点不动）"
-				shortcut="canvas-annotation-delete"
-				onClick={() => edit.remove(annotation.id)}
-			>
-				<Trash2Icon />
-			</ToolButton>
 		</FloatingToolbar>
 	);
 }
 
-/** 选中几个节点时，贴在它们上方居中的工具条：用它们新建注释框。 */
+/**
+ * 选中几个节点时，贴在它们上方居中的工具条：用它们新建注释框（新建注释框只有这一处，#818）。
+ * 键盘：Shift + 方向键加选，焦点在节点卡片上时 Tab 到这里（工具条在 DOM 里排在节点之后）。
+ */
 export function SelectionToolbar({ ids, edit }: { ids: readonly string[]; edit: AnnotationEdit }) {
 	return (
 		<FloatingToolbar
@@ -126,7 +121,7 @@ export function SelectionToolbar({ ids, edit }: { ids: readonly string[]; edit: 
 			origin="bottom"
 			className="-translate-x-1/2 -translate-y-full"
 		>
-			<ToolButton label="新建注释框" shortcut="canvas-annotate" onClick={() => edit.create(ids)}>
+			<ToolButton label="新建注释框" onClick={() => edit.create(ids)}>
 				<GroupIcon />
 			</ToolButton>
 		</FloatingToolbar>

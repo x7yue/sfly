@@ -155,7 +155,7 @@ test("多选时按 Enter，焦点移到检查器里第一个可操作的控件",
 	await nodeCard(page, "dispatch").click({ modifiers: ["ControlOrMeta"] });
 	await expect(multiHeading(page, 2)).toBeVisible();
 	await page.keyboard.press("Enter");
-	await expect(inspector(page).getByRole("button", { name: "添加注释框" })).toBeFocused();
+	await expect(inspector(page).getByRole("button", { name: "删除选中的节点" })).toBeFocused();
 });
 
 test("点子流程区域的标题，选中这个子流程链上的全部节点", async ({ page, controlPlane }) => {

@@ -523,7 +523,6 @@ export const ACTION = {
 	clearFilters: "清除筛选",
 	copyErrorDetails: "复制错误详情",
 	insertReference: "插入引用",
-	addAnnotation: `添加${TERM.annotation}`,
 	undo: "撤销",
 	focus: "关注",
 	moveUp: "上移",
