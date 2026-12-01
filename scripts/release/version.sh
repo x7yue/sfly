@@ -64,7 +64,7 @@ check_perf_report() {
 	fi
 }
 
-# 控制面最低支持的 Agent 版本是上一个 Release（#436，docs/ARCHITECTURE.md「最低支持的 Agent 版本」）：发 X.Y.Z 时它要等于低于 X.Y.Z 的
+# 控制面最低支持的 Agent 版本是上一个 Release（#436，docs/ARCHITECTURE.md §5.5「最低支持的 Agent 版本」）：发 X.Y.Z 时它要等于低于 X.Y.Z 的
 # 最高的 vA.B.C tag（发版工作流 checkout 时带全部 tag）。还没有更早的 Release 时不查。
 check_min_agent_version() {
 	local version=$1 tags previous min
