@@ -164,7 +164,7 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 		};
 
 		// 任务派发出去之后 Agent 还没报「任务已开始」（任务停在「准备中」，状态 dispatched）就断线：
-		// 租约扫描对「准备中」和「执行中」的任务一视同仁（leases.ts 的 ON_AGENT，模型里的 OnAgent），
+		// 租约扫描对「准备中」和「执行中」的任务一视同仁（dispatch-protocol.ts 的 ON_AGENT，模型里的 OnAgent），
 		// 一个租约内没回来就是 agent_lost（#508）。上面两个用例都是任务已经开始之后才断线。
 		it("任务停在「准备中」时 Agent 断线，一个租约内没回来：agent_lost，按重试配置派回同一个 Agent", async () => {
 			const agent = await connect("agent-a");
