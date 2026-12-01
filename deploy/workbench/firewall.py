@@ -8,12 +8,13 @@ compose 里由 `sfly-workbench-firewall` 运行（同一个工作台镜像，roo
 网络命名空间归它，工作台用 `network_mode: service:sfly-workbench-firewall` 共用。
 工作台本身没有 NET_ADMIN，改不了规则。
 
-启动顺序：先写只放行回环的 IPv6、IPv4 规则，再解析名单、写完整的 IPv4 规则，
+启动顺序：先写只放行回环（和上游 DNS）的 IPv6、IPv4 规则，再解析名单、写完整的 IPv4 规则，
 最后才在 127.0.0.1:READY_PORT 上应答。这个端口在共用的网络命名空间里，工作台的入口脚本
 连得上它才往下走（entrypoint.sh 的 SFLY_WORKBENCH_REQUIRE_FIREWALL）：不论 compose 起、
 Docker 按 restart 策略恢复还是手工 docker start，本次的规则写好之前工作台不运行。健康检查也看它。
 
-放行：回环（含 Docker 内置 DNS 127.0.0.11）、已建立连接的回包、名单里的「主机:端口」（TCP）。名单：
+放行：回环（含 Docker 内置 DNS 127.0.0.11）、已建立连接的回包、
+上游 DNS 的 53 端口（UDP、TCP，见下）、名单里的「主机:端口」（TCP）。名单：
 - 控制面：SFLY_WORKBENCH_URL、SFLY_PUBLIC_URL、SFLY_PUBLIC_GRPC_URL
   （空时取公开地址的主机加 50051）；
 - 包镜像：SFLY_PYPI_MIRROR、SFLY_GITHUB_RELEASE_MIRROR（没设时放行 uv 的官方来源 OFFICIAL_*，
@@ -21,7 +22,25 @@ Docker 按 restart 策略恢复还是手工 docker start，本次的规则写好
 - SFLY_WORKBENCH_EGRESS：部署者写的「主机:端口」，空格或逗号分隔。
 主机只认 IPv4 地址（四段十进制）和域名，不认 IPv6。
 写错时只报变量名、第几条和原因，退出，工作台不会起来。
-其余 TCP 回 RST，其余 IPv4 回 ICMP 不可达；IPv6 不允许主动新建非回环连接。
+其余 TCP 回 RST，其余 IPv4 回 ICMP 不可达；IPv6 除了上游 DNS 不允许主动新建非回环连接。
+
+上游 DNS（#1005）：这是唯一不来自成功解析的放行，
+#498 的「放行只来自成功的解析」在这里有这一个例外。
+Docker 的内置 DNS 把它不认识的名字（外部名字、还没登记好的服务名）转发给上游。
+上游是宿主的回环地址（systemd-resolved 的 127.0.0.53）时从宿主那边发，不经过这里的规则；
+不是回环时（宿主的 resolv.conf 写的是真实的 DNS，或 daemon.json、compose 配了 dns）
+从本网络命名空间发，不放行就什么外部名字都解析不了。
+上游从 Docker 写进本容器 RESOLV_CONF 的「# ExtServers: [...]」读，每轮重读：
+只认 IP 字面量（内嵌 IPv4 的 IPv6 写法不认）；host(…) 是经宿主转发的，不放行；
+最多 MAX_UPSTREAMS 个；
+别的写法当作认不出，不放行（回环上游本来就不用放行，所以照常运行，只记一行；
+之后有名字一时解析不了时打一条醒目的，指到下面的变量）。
+部署者在 SFLY_WORKBENCH_DNS 写的 IP（认不出时的后备，空格或逗号分隔）总是放行，
+写错时和名单一样报错退出。
+工作台和这个进程共用网络命名空间，所以工作台也能直连这些上游的 53。
+比经 127.0.0.11 转发多出来的：能对它们的 53 端口说 DNS 以外的东西
+（TCP 53 就是一条普通的 TCP 连接），能直接问 Docker 不会替它问的（比如区域传送）。
+经 127.0.0.11 本来就能让上游查任意名字，所以经 DNS 往外带数据的能力没有变。
 
 授权（Grants）：每个放行的地址都有到期时间，只有成功的解析能加入或续期，解析失败什么都不续。
 每 60 秒解析一轮，整套规则用 iptables-restore 原子替换；这一轮有名字一时解析不了（DNS 不通）时，
@@ -55,6 +74,7 @@ from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from urllib.parse import urlsplit
 
 READY_PORT = 47123
@@ -66,6 +86,22 @@ GRACE_SECONDS = 180
 KEEP_SECONDS = 3600
 REFRESH_SECONDS = 60
 RETRY_SECONDS = 5
+RESOLV_CONF = "/etc/resolv.conf"
+MAX_UPSTREAMS = 3
+EXT_SERVERS = re.compile(r"# ExtServers: \[(.*)\]")
+#: 地址里嵌着 IPv4 地址的 IPv6 写法（IPv4 映射、IPv4 兼容、NAT64、6to4、Teredo），上游 DNS 不认：
+#: IPv4 只认四段十进制这一种写法，不让它换一种写法进 IPv6 的规则。
+EMBEDS_IPV4 = tuple(
+    ipaddress.IPv6Network(net)
+    for net in (
+        "::/96",  # IPv4 兼容（含 ::、::1）
+        "::ffff:0:0/96",  # IPv4 映射
+        "64:ff9b::/96",  # NAT64
+        "64:ff9b:1::/48",  # NAT64（本地）
+        "2002::/16",  # 6to4
+        "2001::/32",  # Teredo
+    )
+)
 OFFICIAL_PYPI = ("pypi.org", "files.pythonhosted.org")
 OFFICIAL_GITHUB_RELEASE = (
     "astral.sh",
@@ -148,6 +184,56 @@ def endpoint(text: str, url: bool, cdn: bool = False) -> Entry | str | None:
     return Entry(host, int(port), cdn)
 
 
+def upstream_ip(text: str) -> str | None:
+    """IP 字面量的标准写法；别的写法是 None。
+
+    IPv4 要四段十进制；IPv6 不带范围、不内嵌 IPv4（EMBEDS_IPV4）。"""
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return None
+    if isinstance(address, ipaddress.IPv4Address):
+        return text if canonical_ipv4(text) else None
+    if address.scope_id or any(address in net for net in EMBEDS_IPV4):
+        return None
+    return str(address)
+
+
+def extservers(text: str) -> list[str] | str:
+    """Docker 写在 resolv.conf 里、要从本网络命名空间直连的上游；认不出时是原因。
+
+    host(…) 是经宿主转发的，不算。"""
+    found = [m for line in text.splitlines() if (m := EXT_SERVERS.fullmatch(line.strip()))]
+    if len(found) != 1:
+        return "没有「# ExtServers」这一行" if not found else "「# ExtServers」不止一行"
+    items = found[0].group(1).split()
+    if len(items) > MAX_UPSTREAMS:
+        return f"上游超过 {MAX_UPSTREAMS} 个"
+    upstreams = []
+    for item in items:
+        if item.startswith("host(") and item.endswith(")"):
+            continue
+        ip = upstream_ip(item)
+        if ip is None:
+            return "有一项不是 IP 地址"
+        upstreams.append(ip)
+    return upstreams
+
+
+def configured_dns(env: Mapping[str, str]) -> list[str]:
+    """部署者写的上游 DNS（SFLY_WORKBENCH_DNS）。写错时抛 Invalid，消息里没有原文。"""
+    items = env.get("SFLY_WORKBENCH_DNS", "").replace(",", " ").split()
+    if len(items) > MAX_UPSTREAMS:
+        raise Invalid(f"SFLY_WORKBENCH_DNS：最多 {MAX_UPSTREAMS} 个")
+    upstreams = []
+    for index, item in enumerate(items, 1):
+        ip = upstream_ip(item)
+        if ip is None:
+            raise Invalid(f"SFLY_WORKBENCH_DNS 第 {index} 条：要写 IP 地址")
+        upstreams.append(ip)
+    return upstreams
+
+
 def allowlist(env: Mapping[str, str]) -> list[Entry]:
     found: list[Entry] = []
 
@@ -192,12 +278,21 @@ def resolve(host: str, port: int) -> set[str]:
     return {str(info[4][0]) for info in infos}
 
 
-def ipv4_rules(allowed: Iterable[tuple[str, int]]) -> str:
+def dns_rules(upstreams: Iterable[str]) -> list[str]:
+    return [
+        f"-A OUTPUT -p {protocol} -d {ip} --dport 53 -j ACCEPT"
+        for ip in sorted(upstreams)
+        for protocol in ("udp", "tcp")
+    ]
+
+
+def ipv4_rules(allowed: Iterable[tuple[str, int]], upstreams: Iterable[str] = ()) -> str:
     lines = [
         "*filter",
         ":OUTPUT DROP [0:0]",
         "-A OUTPUT -o lo -j ACCEPT",
         "-A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
+        *dns_rules(ip for ip in upstreams if ":" not in ip),
         *(f"-A OUTPUT -p tcp -d {ip} --dport {port} -j ACCEPT" for ip, port in sorted(allowed)),
         "-A OUTPUT -p tcp -j REJECT --reject-with tcp-reset",
         "-A OUTPUT -j REJECT --reject-with icmp-port-unreachable",
@@ -206,20 +301,72 @@ def ipv4_rules(allowed: Iterable[tuple[str, int]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-IPV6_RULES = (
-    "\n".join(
-        [
-            "*filter",
-            ":OUTPUT DROP [0:0]",
-            "-A OUTPUT -o lo -j ACCEPT",
-            "-A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
-            "-A OUTPUT -p tcp -j REJECT --reject-with tcp-reset",
-            "-A OUTPUT -j REJECT",
-            "COMMIT",
-        ]
-    )
-    + "\n"
-)
+def ipv6_rules(upstreams: Iterable[str] = ()) -> str:
+    lines = [
+        "*filter",
+        ":OUTPUT DROP [0:0]",
+        "-A OUTPUT -o lo -j ACCEPT",
+        "-A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
+        *dns_rules(ip for ip in upstreams if ":" in ip),
+        "-A OUTPUT -p tcp -j REJECT --reject-with tcp-reset",
+        "-A OUTPUT -j REJECT",
+        "COMMIT",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+class Upstreams:
+    """要放行 53 端口的上游 DNS：每轮重读。
+
+    Docker 写在 RESOLV_CONF 里、从本网络命名空间直连的，加上部署者写的。"""
+
+    def __init__(self, configured: list[str], read: Callable[[], str]) -> None:
+        self.configured = configured
+        self.read = read
+        #: 上一次认不出 Docker 写的上游时的原因；认得出是 None。
+        self.unknown: str | None = None
+        self.current: list[str] = []
+        self.warned = False
+
+    def __call__(self) -> list[str]:
+        try:
+            found = extservers(self.read())
+        except OSError as error:
+            found = f"读不了：{error.strerror}"
+        if isinstance(found, str):
+            if found != self.unknown:
+                print(
+                    f"出网名单：认不出 Docker 写在 {RESOLV_CONF} 里的上游 DNS（{found}），"
+                    "不放行它；上游是宿主的回环地址时本来就不用放行",
+                    file=sys.stderr,
+                )
+            self.unknown, found = found, []
+        else:
+            self.unknown = None
+        upstreams = sorted(set(found) | set(self.configured))
+        if upstreams != self.current:
+            what = (
+                "放行上游 DNS 的 53 端口（UDP、TCP）：" + " ".join(upstreams)
+                if upstreams
+                else "不再放行上游 DNS"
+            )
+            print(f"出网名单：{what}", file=sys.stderr)
+        self.current = upstreams
+        return upstreams
+
+    def check(self, failing: bool) -> None:
+        """有名字一时解析不了、又认不出 Docker 写的上游：很可能就是这个原因，醒目地说一次。"""
+        if failing and self.unknown is not None and not self.warned:
+            self.warned = True
+            print(
+                f"出网名单：注意：有名字解析不了，而 {RESOLV_CONF} 里认不出 Docker 写的上游 DNS。"
+                "很可能宿主的上游 DNS 不是回环地址（resolv.conf 写的是真实的 DNS，或配了 dns），"
+                "Docker 从这里直连上游，被出网名单挡住了。"
+                "把上游 DNS 的 IP 写进 SFLY_WORKBENCH_DNS（空格分隔，最多 3 个；"
+                "宿主上 resolvectl dns 或 /run/systemd/resolve/resolv.conf 里看得到），"
+                "再重建这个服务",
+                file=sys.stderr,
+            )
 
 
 class Grants:
@@ -393,24 +540,38 @@ def run(
     ready: Callable[[], None] = serve_ready,
     wait: Callable[[float], None] = time.sleep,
     rounds: int | None = None,
+    dns: Upstreams | None = None,
 ) -> None:
-    """先只放行回环，再写完整的规则，然后才应答就绪；之后每 REFRESH_SECONDS 秒重写一次，
-    上一轮有名字一时解析不了时 RETRY_SECONDS 秒后就重写。"""
-    write("ip6tables-restore", IPV6_RULES)
-    write("iptables-restore", ipv4_rules(()))
-    write("iptables-restore", ipv4_rules(grants.allowed()))
+    """先只放行回环和上游 DNS，再写完整的规则，然后才应答就绪；之后每 REFRESH_SECONDS 秒重写一次，
+    上一轮有名字一时解析不了时 RETRY_SECONDS 秒后就重写。
+    上游 DNS 每轮先读，解析名单之前写进 IPv6 规则；IPv4 的随这一轮的整套规则写
+    （上游变了的那一轮解析不了的，下一轮 RETRY_SECONDS 秒后再来）。"""
+
+    def resolved(upstreams: list[str]) -> str:
+        allowed = grants.allowed()
+        if dns is not None:
+            dns.check(bool(grants.failing))
+        return ipv4_rules(allowed, upstreams)
+
+    upstreams = dns() if dns is not None else []
+    write("ip6tables-restore", ipv6_rules(upstreams))
+    write("iptables-restore", ipv4_rules((), upstreams))
+    write("iptables-restore", resolved(upstreams))
     ready()
     print("出网名单：规则已写好", flush=True)
     done = 0
     while rounds is None or done < rounds:
         wait(RETRY_SECONDS if grants.failing else REFRESH_SECONDS)
-        write("iptables-restore", ipv4_rules(grants.allowed()))
+        upstreams = dns() if dns is not None else []
+        write("ip6tables-restore", ipv6_rules(upstreams))
+        write("iptables-restore", resolved(upstreams))
         done += 1
 
 
 def main() -> int:
     try:
         entries = allowlist(os.environ)
+        configured = configured_dns(os.environ)
     except Invalid as error:
         print(f"出网名单写错了，工作台不会起来：{error}", file=sys.stderr)
         return 1
@@ -418,7 +579,8 @@ def main() -> int:
     control = endpoint(os.environ.get("SFLY_WORKBENCH_URL", ""), url=True)
     grants = Grants(entries)
     owner = control if isinstance(control, Entry) else None
-    run(grants, ready=serving(lambda: grants.granted(owner)))
+    dns = Upstreams(configured, Path(RESOLV_CONF).read_text)
+    run(grants, ready=serving(lambda: grants.granted(owner)), dns=dns)
     return 0
 
 
