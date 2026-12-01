@@ -410,15 +410,15 @@ test("运行块的关注项读数：1440 下放 4 格，有异常的排在最前
 	await expect(readings(run)).toHaveCount(4);
 	await expect(focusRegion(run)).toContainText("2 项需要注意");
 	await expect(moreLink(run, 3)).toBeVisible();
-	// 控制面把有异常的排在前面：fetch2 的延迟、吞吐（写原因，不写来源），之后是作者的顺序里 fetch 的延迟、请求数（写来源和最终值）。
+	// 控制面把有异常的排在前面：fetch2 的延迟、吞吐（没有新数据，写原因，不写来源），之后是作者的顺序里 fetch 的延迟、请求数（写来源和最终值）。
 	await expect(readings(run)).toHaveText([
-		/^延迟.*WARN · 08:00:04$/,
-		/^吞吐.*WARN · 08:00:04$/,
+		/^延迟.*已 \d+s 无新数据$/,
+		/^吞吐.*已 \d+s 无新数据$/,
 		/^延迟.*fetch · 最终值$/,
 		/^请求数.*fetch · 最终值$/,
 	]);
 	await expect(readings(run).first()).toHaveAccessibleName(
-		/来自 fetch2（执行中），需要注意：1 条 WARN/,
+		/来自 fetch2（执行中），需要注意：已 \d+s 无新数据/,
 	);
 });
 
@@ -449,7 +449,7 @@ test("运行块的关注项读数：有异常的总在可见的格子里，比�
 	connectAgent,
 	clock,
 }) => {
-	// fetch2 的四张图表都有异常（WARN），再加 ping 的 level：5 项里 4 项有异常，1280 下只有 3 格。
+	// fetch2 的四张图表都有异常（没有新数据），再加 ping 的 level：5 项里 4 项有异常，1280 下只有 3 格。
 	await focusRun(
 		{ controlPlane, connectAgent, clock },
 		{
@@ -467,7 +467,7 @@ test("运行块的关注项读数：有异常的总在可见的格子里，比�
 	const run = block(page, "撮合浸泡");
 	await expect(focusRegion(run)).toContainText("4 项需要注意");
 	await expect(readings(run)).toHaveCount(4);
-	for (const reading of await readings(run).all()) await expect(reading).toContainText("WARN");
+	for (const reading of await readings(run).all()) await expect(reading).toContainText("无新数据");
 	await expect(moreLink(run, 1)).toBeVisible();
 });
 
@@ -485,7 +485,7 @@ test("运行块的关注项读数：3 个以上运行时每块只放有异常的
 	await expect(readings(run)).toHaveCount(2);
 	await expect(focusRegion(run)).toContainText("2 项需要注意");
 	await expect(moreLink(run, 5)).toBeVisible();
-	for (const reading of await readings(run).all()) await expect(reading).toContainText("WARN");
+	for (const reading of await readings(run).all()) await expect(reading).toContainText("无新数据");
 });
 
 test("运行块的关注项读数：点一格进入运行监控概览并定位到那个节点；「还有 N 个关注项」进入概览", async ({

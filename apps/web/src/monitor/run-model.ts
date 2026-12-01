@@ -61,6 +61,13 @@ export const chainLabel = (chain: ChainRunView) => chainName(chain.name, chain.i
 /** 链实例的名称写成一句话的各段（{@link chainLabel} 的分段写法）：子流程名称是成员写的一段。 */
 export const chainParts = (chain: ChainRunView): TextPart[] => chainNameParts(chain.name, chain.id);
 
+/**
+ * 运行监控里链实例的名称：「主链」或子流程的名称（分段，子流程名称是成员写的），不带「子流程」二字和实例 ID 的片段：
+ * 一次运行里每个子流程最多一个实例，名称就认得出是哪个（#808）。顶栏、概览的链路、时间线共用。
+ */
+export const monitorChainName = (chain: Pick<ChainRunView, "name">): TextPart[] =>
+	chain.name === null ? [fixed`主链`] : subflowNameParts(chain.name);
+
 /** 链实例名称的两段：名称（分段，子流程名称是成员写的）与实例短 ID（等宽字体）；主链没有短 ID。拼起来是 {@link chainLabel}。 */
 export function chainLabelParts(chain: ChainRunView): { name: TextPart[]; id: string | null } {
 	return {

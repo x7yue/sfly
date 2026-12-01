@@ -107,7 +107,7 @@ export interface RunAttemptDetail extends RunAttemptState {
 	/** 数据库里存着的输入、输出的大小（JSON 文本的字节数，打码之前）；没有时为 null。 */
 	inputsBytes: number | null;
 	outputsBytes: number | null;
-	/** 打码后的错误信息（关注项按它判断失败和重试的原因）。 */
+	/** 打码后的错误信息（关注项和它的来源节点按它写失败和重试的原因）。 */
 	errorMessage: string | null;
 	logIssues: TaskLogIssues | null;
 	startClockOffset: AttemptView["start_clock_offset"];

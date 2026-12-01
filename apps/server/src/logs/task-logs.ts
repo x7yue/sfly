@@ -68,7 +68,7 @@ import {
  *
  * ## WARN / ERROR（`tasks.log_issues`，规格 #344）
  * 写进文件的 WARN / ERROR 行在写入时计数，并记下最近一条的级别、控制面时间和正文（打码之后，截到
- * {@link LOG_ISSUE_TEXT_CHARS} 个字符），与字节数、序号在同一次更新里写库。关注项按它判断「最近 10 分钟内有 WARN / ERROR」，
+ * {@link LOG_ISSUE_TEXT_CHARS} 个字符），与字节数、序号在同一次更新里写库。关注项的来源节点按它判断「最近 10 分钟内有 WARN / ERROR」，
  * 不扫日志文件。截断标记本身是一行 WARN，计入；之后的行不再写入，也不再计数。
  *
  * ## 上限（#18）

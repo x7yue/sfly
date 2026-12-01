@@ -33,11 +33,11 @@ import { useMonitor, useMonitorActions, useScope, useTimeAxis } from "./monitor-
 import { type NodeRef, nodeKey, sameNode } from "./node-ref";
 import { timingTitle } from "./node-timing";
 import {
-	chainLabelParts,
 	chainRunStatus,
 	documentNodes,
 	findNode,
 	isAlways,
+	monitorChainName,
 	orderedChains,
 	progressLabel,
 } from "./run-model";
@@ -719,7 +719,6 @@ function ChainRows({
 	const segments = chain.nodes.map((n) => nodeSegments(n, now));
 	const end = chain.ended_at ? Date.parse(chain.ended_at) : now;
 	const indent = chain.depth * 14;
-	const label = chainLabelParts(chain);
 	return (
 		<li>
 			<div
@@ -750,13 +749,7 @@ function ChainRows({
 					<StatusDot kind={status.kind} />
 					<span className="sr-only">{status.label}</span>
 					<b className="min-w-0 truncate font-semibold">
-						<UntrustedParts parts={label.name} />
-						{label.id && (
-							<>
-								{" · "}
-								<span className="font-mono font-normal">{label.id}</span>
-							</>
-						)}
+						<UntrustedParts parts={monitorChainName(chain)} />
 					</b>
 					{dispatcher && (
 						<span className="min-w-0 truncate font-mono text-2xs text-fg-3 @max-[1100px]:hidden">

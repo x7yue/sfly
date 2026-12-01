@@ -9,7 +9,7 @@ import type { ManualClock } from "../../server/test/support/manual-clock.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
 import type { E2eFixtures } from "./fixtures";
 import { createFocusScenario, setFocusItems } from "./focus-support";
-import { httpCheckPoints, logLine, metricPackage, pingPoints } from "./monitor-scenario";
+import { advance, httpCheckPoints, logLine, metricPackage, pingPoints } from "./monitor-scenario";
 import {
 	createScenario,
 	elapseWithHeartbeats,
@@ -187,7 +187,7 @@ export async function longChainRun(
 
 /**
  * 运行块读数的关注项（按作者的顺序）：fetch、fetch2 各有延迟、吞吐、请求数和 errors（focus-support 的 `focusDocument`），
- * ping 有 level 和 total。{@link focusWallRun} 的状态下：fetch 成功（最终值），fetch2 执行中并有 WARN（它的两项有异常），
+ * ping 有 level 和 total。{@link focusWallRun} 的状态下：fetch 成功（最终值），fetch2 执行中、32 秒没有新数据（它的两项有异常），
  * ping 待执行。控制面给的顺序是有异常的在最前：fetch2 的延迟、吞吐，之后是作者的顺序。
  */
 const FOCUS_WALL_ITEMS = [
@@ -201,8 +201,9 @@ const FOCUS_WALL_ITEMS = [
 ] as const;
 
 /**
- * 场景「撮合浸泡」设了 {@link FOCUS_WALL_ITEMS}，触发一次运行：fetch 上报了 4 秒的指标后成功；fetch2 开始执行、上报指标并
- * 打了一条 WARN，保持执行中。`fail: true` 时 fetch2 之后失败，运行失败。Agent 叫 agent-a，要有 2 个以上槽位。
+ * 场景「撮合浸泡」设了 {@link FOCUS_WALL_ITEMS}，触发一次运行：fetch 上报了 4 秒的指标后成功；fetch2 开始执行、上报 3 秒指标并
+ * 打了一条 WARN，之后不再上报，保持执行中：32 秒后没有新数据（WARN 是 fetch2 这个节点的事，不让关注项变成异常，#807）。
+ * `fail: true` 时 fetch2 之后失败，运行失败。Agent 叫 agent-a，要有 2 个以上槽位。
  */
 export async function focusWallRun(
 	controlPlane: TestControlPlane,
@@ -228,7 +229,7 @@ export async function focusWallRun(
 	agent.metrics(fetch2, httpCheckPoints(clock0, 4, 6));
 	agent.logs(fetch2, [logLine(clock, 1, "下单接口 p99 超过 20ms", LogLevel.WARN)]);
 	await agent.sync();
-	clock.advance(2000);
+	await advance(clock, agent, 34_000);
 	if (fail) await agent.fail(fetch2, "下单接口返回 503");
 	return { runId, scenarioId };
 }

@@ -92,8 +92,12 @@ test("运行后显示「已停止」：监控页看到子流程名称和停止�
 	).toHaveText("stop 等待中");
 	await openMonitor(page, clock, runId, "stop");
 	const tl = timeline(page);
-	await expect(tl.getByRole("button", { name: /子流程 监控 · / })).toBeVisible();
-	await expect(page.getByRole("list", { name: "各链状态" })).toContainText("监控 ·");
+	// 子流程实例在时间线和顶栏只写子流程的名称，不带实例 ID 的片段（#808）：时间线的链行是「监控 ← spawn」（派发它的节点）。
+	await expect(tl.getByRole("button", { name: / 监控 ← spawn / })).toBeVisible();
+	const chains = page.getByRole("list", { name: "各链状态" });
+	await expect(chains.getByRole("listitem")).toHaveCount(2);
+	await expect(chains.getByRole("listitem").nth(1)).toContainText("监控");
+	await expect(chains).not.toContainText(/\b[0-9a-f]{4,}\b/);
 	await expect(tl.getByRole("button", { name: "stop 停止子流程「监控」 等待中" })).toBeVisible();
 
 	// 底部面板的尝试里也写着停止的是哪个子流程。

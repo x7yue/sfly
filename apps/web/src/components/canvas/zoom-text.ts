@@ -1,3 +1,7 @@
+import { useStore } from "@xyflow/react";
+import { useEffect } from "react";
+import { LOD_FAR_THRESHOLD, LOD_THRESHOLD } from "./geometry";
+
 /**
  * 画布内文字的字号（语义缩放）：画布容器上有 `--canvas-zoom`（当前缩放比例）和 `data-lod`
  * （低于 LOD_THRESHOLD 时为 true）。字号取 max(原字号, 屏幕最小字号 ÷ 缩放比例)，
@@ -23,3 +27,16 @@ export const ZOOM_TEXT_BAND = "text-[length:max(0.9375rem,calc(0.875rem/var(--ca
  */
 export const KIND_CHIP =
 	"grid size-[1.6em] flex-none place-items-center rounded-sm bg-raised-2 text-fg-2 [&_svg]:size-[1.05em]";
+
+/** 把当前缩放比例写到画布容器上（--canvas-zoom、data-lod、data-lod-far），供语义缩放的 CSS 使用。 */
+export function ZoomVariables({ target }: { target: React.RefObject<HTMLDivElement | null> }) {
+	const zoom = useStore((s) => s.transform[2]);
+	useEffect(() => {
+		const el = target.current;
+		if (!el) return;
+		el.style.setProperty("--canvas-zoom", String(zoom));
+		el.dataset.lod = String(zoom < LOD_THRESHOLD);
+		el.dataset.lodFar = String(zoom < LOD_FAR_THRESHOLD);
+	}, [zoom, target]);
+	return null;
+}

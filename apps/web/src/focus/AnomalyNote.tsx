@@ -23,7 +23,7 @@ export function AnomalyNote({
 	suffix = [],
 	className,
 }: {
-	item: Pick<RunFocusItem, "anomaly" | "source">;
+	item: Pick<RunFocusItem, "anomaly">;
 	generatedAt: string;
 	suffix?: TextPart[];
 	className?: string;
