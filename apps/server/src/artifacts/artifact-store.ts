@@ -21,6 +21,13 @@ import {
 } from "../config/byte-limit.js";
 import type { Db } from "../db/database.js";
 import { artifacts, runs, tasks } from "../db/schema.js";
+import {
+	accepting,
+	CHECKED_BY_CREDENTIAL,
+	REPORT_RULES,
+	rejectionOf,
+	reportTask,
+} from "../reports/report-admission.js";
 
 /** 单个任务产物总大小的默认上限：1 GB。 */
 export const DEFAULT_ARTIFACT_LIMIT_BYTES = 1024 * 1024 * 1024;
@@ -240,7 +247,9 @@ export class ArtifactStore {
 		const [task] = await this.deps.db
 			.select({
 				runId: tasks.runId,
+				attempt: tasks.attempt,
 				status: tasks.status,
+				projectId: tasks.projectId,
 				agentName: tasks.agentName,
 				startedAt: tasks.startedAt,
 				purgedAt: runs.purgedAt,
@@ -249,14 +258,12 @@ export class ArtifactStore {
 			.innerJoin(runs, eq(runs.id, tasks.runId))
 			.where(eq(tasks.id, taskId));
 		if (!task) return { ok: false, status: 404, code: "not_found", message: "task not found" };
-		const accepting =
-			task.agentName !== null &&
-			task.purgedAt === null &&
-			// dispatched 也接受：TaskStarted（gRPC）可能比产物上传（HTTP）晚到。
-			(task.status === "dispatched" ||
-				task.status === "running" ||
-				(task.status === "cancelled" && task.startedAt !== null));
-		if (!accepting) {
+		// 准入的判断（`reports/report-admission.ts` 的产物那条规则）：没过保留期、还在接收产物的状态。归属由凭据检查过。
+		const rule = REPORT_RULES.artifact;
+		if (
+			rejectionOf(rule, reportTask(task, task.purgedAt), CHECKED_BY_CREDENTIAL, {}) ||
+			!accepting(rule, task)
+		) {
 			return {
 				ok: false,
 				status: 409,
