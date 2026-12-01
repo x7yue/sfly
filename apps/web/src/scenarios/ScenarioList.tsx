@@ -178,7 +178,8 @@ export function ScenarioRunDrawer({ children }: { children: ReactNode }) {
 
 /**
  * 卡片和表格行共用的操作：「运行」常驻，「更多」菜单含版本历史、复制、编辑名称和说明、运行通知、运行预设、归档；
- * 已归档的场景只能恢复，或者查看它的运行记录，「更多」菜单里只有运行预设（预设在归档期间原样保留，也能修改）。
+ * 已归档的场景只能恢复，或者查看它的运行记录，再加运行预设（预设在归档期间原样保留，也能修改）：只有这一项，直接放一个按钮，
+ * 不放只有一项的「更多」菜单（#1088）。
  * 「运行」打开运行抽屉（ScenarioRunDrawer）。
  * 进入编排画布用场景名称的链接，这里不放去同一处的按钮。
  */
@@ -195,7 +196,7 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 		if (!open) setDialog(null);
 	};
 	const running = scenario.last_run?.status === "running";
-	// 归档的场景和没归档的场景「更多操作」菜单里都有这一项。
+	// 没归档的场景在「更多操作」菜单里，归档的场景是一个按钮（见下面）。
 	const presetsItem = (
 		<DropdownMenuItem onClick={() => setDialog("presets")}>
 			<SlidersHorizontalIcon />
@@ -236,15 +237,16 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 					<HistoryIcon />
 					{ACTION.openRuns}
 				</Link>
-				<DropdownMenu>
-					<DropdownMenuTrigger
-						ref={more}
-						render={<Button variant="ghost" size="icon-sm" aria-label="更多操作" />}
-					>
-						<EllipsisIcon />
-					</DropdownMenuTrigger>
-					<DropdownMenuContent className="w-48">{presetsItem}</DropdownMenuContent>
-				</DropdownMenu>
+				<Button
+					ref={more}
+					variant="ghost"
+					size="icon-sm"
+					aria-label={`${TERM.runPreset}…`}
+					title={`${TERM.runPreset}…`}
+					onClick={() => setDialog("presets")}
+				>
+					<SlidersHorizontalIcon />
+				</Button>
 				{presets}
 			</>
 		);
@@ -330,8 +332,6 @@ function ScenarioActions({ scenario }: { scenario: OrchestrationSummary }) {
 function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
 	const project = useProject();
 	const run = scenario.last_run;
-	const live =
-		run?.status === "running" ? runStatusView(run.status, { cancelling: run.cancelling }) : null;
 	return (
 		<article
 			aria-label={untrustedPlain(scenario.name)}
@@ -357,23 +357,6 @@ function ScenarioCard({ scenario }: { scenario: OrchestrationSummary }) {
 						{scenario.subflow_count > 0 && ` · ${scenario.subflow_count} 子流程`}
 					</Badge>
 				</div>
-				{/* 与「最近运行」里的状态链接重复：键盘和读屏用那一个。 */}
-				{run && live && (
-					<Link
-						to="/p/$project/runs/$id"
-						params={{ project, id: run.id }}
-						tabIndex={-1}
-						aria-hidden
-						className={cn(
-							"absolute top-2.25 right-2.5 inline-flex h-5 items-center rounded-md border bg-raised-2 px-1.75",
-							live.kind === "running" ? "border-signal-line" : "border-border",
-						)}
-					>
-						<StatusPill kind={live.kind} className="text-xs">
-							{live.label}
-						</StatusPill>
-					</Link>
-				)}
 			</div>
 			<div className="flex flex-1 flex-col gap-2 px-3.5 pt-3 pb-2.5">
 				<h2 className="-m-1 line-clamp-2 p-1 text-base font-semibold">
@@ -453,13 +436,11 @@ const tableColumns = dataColumns<OrchestrationSummary>((col) =>
 							{s.name}
 						</Truncate>
 					</span>
-					{s.description ? (
-						// 说明是多行的正文，这里只有一行：排版的字符折成空格再截断（和卡片同一个正文规则）。
+					{/* 说明是多行的正文，这里只有一行：排版的字符折成空格再截断（和卡片同一个正文规则）。没有说明时和卡片一样不写（#1088）。 */}
+					{s.description && (
 						<Truncate untrusted className="text-xs text-fg-3">
 							{foldTextLayout(s.description)}
 						</Truncate>
-					) : (
-						<Truncate className="text-xs text-fg-3">没有说明</Truncate>
 					)}
 				</>
 			),
