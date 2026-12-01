@@ -167,7 +167,7 @@ const toRef = (pick: { chainInstanceId: string; nodeId: string } | undefined): N
 /**
  * 监控页打开运行时默认选中的节点：链接里给的节点，其次第一个失败的节点（{@link runFailures}）；都没有时不选，
  * 底部面板显示全部节点合并后的日志。执行中的节点不默认选中：会把日志范围收窄到一个可能还没输出的节点，
- * 而别的节点正在写日志。节点 ID 在一次运行里只对应一个链实例（一个子流程最多一个实例，docs/SEMANTICS.md §1），
+ * 而别的节点正在写日志。节点 ID 在一次运行里只对应一个链实例（一个子流程最多一个实例，docs/SEMANTICS.md §1.2），
  * 所以链接里给节点 ID 就能定位到它所在的实例。
  */
 export function initialSelection(run: RunView, linkedNode?: string): NodeRef | null {

@@ -1,5 +1,5 @@
 /*
- * 样式入口（docs/DESIGN-SYSTEM.md「CSS layer」）。所有样式都在下面声明的层里，没有未分层的规则：
+ * 样式入口（docs/DESIGN-SYSTEM.md §4「CSS layer」）。所有样式都在下面声明的层里，没有未分层的规则：
  *
  *   theme      Tailwind 主题变量 + 设计 token（./tokens.css）
  *   base       Tailwind preflight + 本文件的元素基础样式（body、选区、滚动条、等宽字、减少动效）
@@ -297,7 +297,7 @@
 		font-variant-ligatures: none;
 	}
 	/*
-	 * 减少动效：去掉位移、缩放和持续循环，保留淡入淡出与颜色变化（docs/DESIGN-SYSTEM.md「动效」）。
+	 * 减少动效：去掉位移、缩放和持续循环，保留淡入淡出与颜色变化（docs/DESIGN-SYSTEM.md §11「动效」）。
 	 * 循环动画（脉冲、骨架屏）在各自的定义里只在不减少动效时启用（用户暂停动效时也停，见上面的 :root）；
 	 * 画布连线的流动只有两个周期（FlowEdge）；这里只处理浮层：
 	 * Base UI 的 starting / ending style 过渡只剩透明度。
