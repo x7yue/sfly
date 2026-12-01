@@ -31,7 +31,8 @@ Docker 的内置 DNS 把它不认识的名字（外部名字、还没登记好�
 不是回环时（宿主的 resolv.conf 写的是真实的 DNS，或 daemon.json、compose 配了 dns）
 从本网络命名空间发，不放行就什么外部名字都解析不了。
 上游从 Docker 写进本容器 RESOLV_CONF 的「# ExtServers: [...]」读，每轮重读：
-只认 IP 字面量；host(…) 是经宿主转发的，不放行；最多 MAX_UPSTREAMS 个；
+只认 IP 字面量（内嵌 IPv4 的 IPv6 写法不认）；host(…) 是经宿主转发的，不放行；
+最多 MAX_UPSTREAMS 个；
 别的写法当作认不出，不放行（回环上游本来就不用放行，所以照常运行，只记一行；
 之后有名字一时解析不了时打一条醒目的，指到下面的变量）。
 部署者在 SFLY_WORKBENCH_DNS 写的 IP（认不出时的后备，空格或逗号分隔）总是放行，
@@ -88,6 +89,19 @@ RETRY_SECONDS = 5
 RESOLV_CONF = "/etc/resolv.conf"
 MAX_UPSTREAMS = 3
 EXT_SERVERS = re.compile(r"# ExtServers: \[(.*)\]")
+#: 地址里嵌着 IPv4 地址的 IPv6 写法（IPv4 映射、IPv4 兼容、NAT64、6to4、Teredo），上游 DNS 不认：
+#: IPv4 只认四段十进制这一种写法，不让它换一种写法进 IPv6 的规则。
+EMBEDS_IPV4 = tuple(
+    ipaddress.IPv6Network(net)
+    for net in (
+        "::/96",  # IPv4 兼容（含 ::、::1）
+        "::ffff:0:0/96",  # IPv4 映射
+        "64:ff9b::/96",  # NAT64
+        "64:ff9b:1::/48",  # NAT64（本地）
+        "2002::/16",  # 6to4
+        "2001::/32",  # Teredo
+    )
+)
 OFFICIAL_PYPI = ("pypi.org", "files.pythonhosted.org")
 OFFICIAL_GITHUB_RELEASE = (
     "astral.sh",
@@ -171,14 +185,18 @@ def endpoint(text: str, url: bool, cdn: bool = False) -> Entry | str | None:
 
 
 def upstream_ip(text: str) -> str | None:
-    """IP 字面量（IPv4 四段十进制、IPv6 不带范围）的标准写法；别的写法是 None。"""
+    """IP 字面量的标准写法；别的写法是 None。
+
+    IPv4 要四段十进制；IPv6 不带范围、不内嵌 IPv4（EMBEDS_IPV4）。"""
     try:
         address = ipaddress.ip_address(text)
     except ValueError:
         return None
     if isinstance(address, ipaddress.IPv4Address):
         return text if canonical_ipv4(text) else None
-    return None if address.scope_id else str(address)
+    if address.scope_id or any(address in net for net in EMBEDS_IPV4):
+        return None
+    return str(address)
 
 
 def extservers(text: str) -> list[str] | str:

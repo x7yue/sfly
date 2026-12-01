@@ -213,6 +213,14 @@ def test_upstreams_docker_forwards_from_this_namespace_are_read(
         (RESOLV.format(servers="8.8.8.8:53"), "有一项不是 IP 地址"),
         (RESOLV.format(servers="010.0.0.1"), "有一项不是 IP 地址"),
         (RESOLV.format(servers="fe80::1%eth0"), "有一项不是 IP 地址"),
+        # IPv4 换成 IPv6 的写法（映射、兼容、NAT64、6to4、Teredo）不认：IPv4 只认四段十进制。
+        (RESOLV.format(servers="::ffff:192.0.2.1"), "有一项不是 IP 地址"),
+        (RESOLV.format(servers="::ffff:c000:201"), "有一项不是 IP 地址"),
+        (RESOLV.format(servers="10.0.0.2 ::ffff:192.0.2.1"), "有一项不是 IP 地址"),
+        (RESOLV.format(servers="::192.0.2.1"), "有一项不是 IP 地址"),
+        (RESOLV.format(servers="64:ff9b::c000:201"), "有一项不是 IP 地址"),
+        (RESOLV.format(servers="2002:c000:201::1"), "有一项不是 IP 地址"),
+        (RESOLV.format(servers="2001:0:4136:e378:8000:63bf:3fff:fdd2"), "有一项不是 IP 地址"),
         # 一项认不出，整行都不放行（不挑着放）。
         (RESOLV.format(servers="10.0.0.2 0x0a000003"), "有一项不是 IP 地址"),
     ],
@@ -255,6 +263,9 @@ def test_the_deployer_s_upstreams_are_always_allowed_and_checked_like_the_allowl
         (f"10.0.0.2 {MARK}.example", "SFLY_WORKBENCH_DNS 第 2 条：要写 IP 地址"),
         ("10.0.0.2 0x0a000003", "SFLY_WORKBENCH_DNS 第 2 条：要写 IP 地址"),
         ("10.0.0.2:53", "SFLY_WORKBENCH_DNS 第 1 条：要写 IP 地址"),
+        ("10.0.0.2 ::ffff:192.0.2.1", "SFLY_WORKBENCH_DNS 第 2 条：要写 IP 地址"),
+        ("::ffff:c000:201", "SFLY_WORKBENCH_DNS 第 1 条：要写 IP 地址"),
+        ("2002:c000:201::1", "SFLY_WORKBENCH_DNS 第 1 条：要写 IP 地址"),
         ("1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4", "SFLY_WORKBENCH_DNS：最多 3 个"),
     ],
 )
