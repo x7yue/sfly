@@ -118,3 +118,43 @@ def test_618_keeps_failing_gives_up_after_the_attempts(
     assert result.returncode == 22, result.stderr
     assert "试了 4 次都失败" in result.stdout
     assert state.requests == 4
+
+
+def run_failing(tmp_path: Path, stderr: str) -> tuple[subprocess.CompletedProcess[str], int]:
+    """经 retry.sh 跑一条第一次失败（标准错误写 stderr）、之后成功的命令；返回结果和跑了几次。"""
+    calls = tmp_path / "calls"
+    (tmp_path / "stderr").write_text(stderr)
+    script = (
+        f'n=$(( $(cat "{calls}" 2>/dev/null || echo 0) + 1 )); echo "$n" > "{calls}"; '
+        f'[ "$n" -gt 1 ] || {{ cat "{tmp_path / "stderr"}" >&2; exit 1; }}'
+    )
+    result = subprocess.run(
+        ["bash", str(RETRY), "bash", "-c", script],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "RETRY_ATTEMPTS": "4", "RETRY_DELAY": "0"},
+        timeout=60,
+    )
+    return result, int(calls.read_text())
+
+
+@pytest.mark.parametrize(
+    "code",
+    ["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "ERR_SOCKET_TIMEOUT"],
+)
+def test_npm_network_errors_are_retried(tmp_path: Path, code: str) -> None:
+    # npm 的网络错误只写代码（docker build 的输出里每行前面还有步骤号和时间）。
+    result, calls = run_failing(
+        tmp_path, f"#6 70.34 npm error code {code}\n#6 70.34 npm error errno {code}\n"
+    )
+    assert result.returncode == 0, result.stdout
+    assert calls == 2
+
+
+def test_npm_package_not_found_is_not_retried(tmp_path: Path) -> None:
+    result, calls = run_failing(
+        tmp_path,
+        "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/nope\n",
+    )
+    assert result.returncode == 1
+    assert calls == 1

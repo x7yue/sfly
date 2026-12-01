@@ -494,6 +494,7 @@ describe("统一的出口文件自己（#578）", () => {
 		printWarning: ["string"],
 		printInfo: ["string"],
 		writeStdout: ["string"],
+		writeStderrLine: ["string"],
 		terminalStreams: [],
 	};
 

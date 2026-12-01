@@ -21,7 +21,7 @@ const docV1 = {
 	packages: { http: "1.0.0" },
 };
 
-describe("编排版本", () => {
+describe("场景版本", () => {
 	let cp: TestControlPlane;
 	let api: ApiClient;
 	beforeAll(async () => {
@@ -116,7 +116,7 @@ describe("编排版本", () => {
 		expect(missing.status).toBe(404);
 	});
 
-	it("编排版本没有修改接口", async () => {
+	it("场景版本没有修改接口", async () => {
 		const id = await api.createOrchestration("不可变");
 		await api.saveVersion(id, docV1);
 		for (const method of ["PUT", "PATCH"]) {

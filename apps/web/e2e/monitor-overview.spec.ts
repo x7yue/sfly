@@ -221,7 +221,7 @@ test("取消的运行也先打开详情", async ({ page, controlPlane, connectAg
 		await agent.nextCancel();
 		await agent.cancelled(task);
 	}
-	// 清理节点（always）照常执行，之后运行才是已取消。
+	// always 节点照常执行，之后运行才是已取消。
 	await agent.succeed(await agent.nextAssign());
 	await page.clock.setFixedTime(clock.now());
 	await page.goto(`/runs/${runId}`);

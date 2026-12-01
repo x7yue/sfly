@@ -163,7 +163,7 @@ async function failedSubflowCount(
 
 /**
  * 失败的运行最先出问题的地方：第一个失败的节点（运行读取的 `failures`，运行监控的页头、运行记录、运行通知
- * 用同一份顺序）；之后失败的 always 清理节点不算。错误信息的 secret 值在读取时已打码。
+ * 用同一份顺序）；之后失败的 always 节点不算。错误信息的 secret 值在读取时已打码。
  * 链失败就一定有节点最终失败（引擎按同一个条件判断），找不到时是数据不完整，返回 null。
  */
 function firstFailure(read: RunReadFull): DashboardRunFailure | null {
