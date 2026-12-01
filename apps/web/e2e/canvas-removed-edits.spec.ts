@@ -201,12 +201,16 @@ test("连线的端点不能拖动改接：没有改接的拖动区，按住连�
 	await openScenario(page, controlPlane);
 	await expect(page.locator(".react-flow__edgeupdater")).toHaveCount(0);
 
-	// 以前：dispatch → ping 的终点拖到 spare 的入口上就改接成 dispatch → spare。
+	// 以前：dispatch → ping 的终点拖到 spare 的入口上就改接成 dispatch → spare。现在那里没有改接的拖动区，
+	// 按下去的是 ping 的卡片：拖的是节点本身（移动了 ping），连线照旧。撤销这次移动之后场景和打开时一样。
 	await drag(
 		page,
 		await pointOn(page, "chain:dispatch->ping", 0.97),
 		await portAt(page, "spare", "target"),
 	);
+	await expect(cards(page)).toHaveCount(NODE_COUNT);
+	await expect.poll(() => edges(page)).toEqual(ORIGINAL);
+	await page.keyboard.press("ControlOrMeta+z");
 	await expectUnchanged(page);
 
 	// 以前：起点拖到 spare 的出口上就改接成 spare → ping。现在按在起点上是从 dispatch 的出口拖一条新的连线，
