@@ -45,10 +45,12 @@ export interface NodeDisplayLookup {
 
 /** 文档里子流程入口节点 ID → 显示名称的查找（{@link NodeDisplayLookup.subflowLabelOf}）。 */
 export function subflowLabels(doc: {
-	nodes: readonly { id: string; kind: string; name?: string | undefined }[];
+	nodes: readonly NamedNode[];
 }): (id: string) => string | undefined {
 	const labels = new Map(
-		doc.nodes.filter((n) => n.kind === "subflow_entry").map((n) => [n.id, subflowLabel(n)]),
+		doc.nodes.flatMap((n) =>
+			n.kind === "subflow_entry" ? [[n.id, subflowLabel(n)] as const] : [],
+		),
 	);
 	return (id) => labels.get(id);
 }
@@ -126,16 +128,18 @@ export function nameWithId(id: string, displayName: string | undefined): string 
 	return name ? `${name}（${id}）` : id;
 }
 
-export type NamedNode = {
-	id: string;
-	kind: string;
-	display_name?: string | undefined;
-	name?: string | undefined;
-};
+/** 要写名字的节点：子流程入口节点的名字是子流程名称（`name`），别的节点是显示名称。 */
+export type NamedNode =
+	| { id: string; kind: "subflow_entry"; name: string }
+	| {
+			id: string;
+			kind: Exclude<StoredNodeKind, "subflow_entry">;
+			display_name?: string | undefined;
+	  };
 
 /**
- * {@link nameBeforeId} 读节点的显示名称；子流程入口节点没有显示名称，用子流程名称
- * （没有名称字段的旧版本没有名字）。控制面把它作为运行里节点的 `display_name`。
+ * {@link nameBeforeId} 读节点的显示名称；子流程入口节点没有显示名称，用子流程名称。
+ * 控制面把它作为运行里节点的 `display_name`。
  */
 export const nodeNameBeforeId = (node: NamedNode): string | undefined =>
 	nameBeforeId(node.id, node.kind === "subflow_entry" ? subflowLabel(node) : nodeDisplayName(node));

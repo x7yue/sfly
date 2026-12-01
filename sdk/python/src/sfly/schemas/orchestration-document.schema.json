@@ -180,7 +180,8 @@
             },
             "required": [
               "id",
-              "kind"
+              "kind",
+              "name"
             ],
             "additionalProperties": false
           },

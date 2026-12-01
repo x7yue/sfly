@@ -61,7 +61,7 @@ export function buildGroups(
 	const chainName = (chain: ChainRunView) => {
 		if (chain.depth === 0) return null;
 		const ids = instances.get(chain.chain_id) ?? [];
-		const name = chainNameParts({ chain_id: chain.chain_id, subflow: true, name: chain.name });
+		const name = chainNameParts(chain.name);
 		return ids.length > 1
 			? [...name, fixed` #`, untrusted(String(ids.indexOf(chain.id) + 1))]
 			: name;
