@@ -1088,34 +1088,22 @@ export interface FieldChangeView {
 /** 一项的异常；没有异常为 null。 */
 export interface FocusAnomaly {
 	kind: FocusAnomalyKind;
-	/** `log` 时是最近一条日志的级别。 */
-	level?: "warn" | "error";
-	/**
-	 * 异常发生的时间（控制面时间）：`log` 是最近一条 WARN / ERROR 的时间，`stale` 是最后一个点的时间（一个点都没有时是
-	 * 这次尝试开始执行的时间），`failed` 是失败的时间，`retry` 是这次尝试开始执行的时间（还没开始时是进入排队的时间）。
-	 */
+	/** 异常发生的时间（控制面时间）：`stale` 是最后一个点的时间（一个点都没有时是这次尝试开始执行的时间），`failed` 是失败的时间。 */
 	at: Timestamp;
-	/**
-	 * 原因的原文，截到 500 个字符：`log` 是那一条日志的正文；`failed` 是这次尝试的错误信息、`retry` 是上一次尝试的错误信息，
-	 * 两者都只取第一行（之后是堆栈）；没有原文（`stale`，或没有错误信息）时是空串。
-	 */
+	/** 原因的原文：`failed` 是这次尝试错误信息的第一行（之后是堆栈），截到 500 个字符；`stale`、没有错误信息时是空串。 */
 	message: string;
-	/** `log` 时是这次尝试里 WARN / ERROR 的总条数（日志截断时写的截断标记也算一条，之后的行不再计数）。 */
-	count?: number;
 }
 
 /**
- * 异常的四种原因（规格 #344）：
- * - `log`：来源任务最近一条 WARN / ERROR 在 10 分钟以内；
- * - `stale`：来源节点在执行中（准备中、执行中），距离最后一个点超过「30 秒」和「6 倍采样间隔」里大的那个；
- *   点不够两个时只按 30 秒判断，一个点都没有时从这次尝试开始执行算起（还没开始执行的准备中节点不判断）；
+ * 关注项的异常（规格 #344，#807 修订）：只在这一项自己的数据有问题时成立，两种：
  * - `failed`：来源节点失败；
- * - `retry`：最新一次尝试的号大于 1，并且是 10 分钟以内开始的（还没开始执行时按进入排队的时间）。
+ * - `stale`：来源节点在执行中（准备中、执行中），距离最后一个点超过「30 秒」和「6 倍采样间隔」里大的那个；
+ *   点不够两个时只按 30 秒判断，一个点都没有时从这次尝试开始执行算起（还没开始执行的准备中节点不判断）。
  *
- * 同时满足几种时按 failed、log、retry、stale 的顺序只报一种。来源节点成功、已停止或已取消（`final`）时不判断。
- * 时间一律按控制面时间（ADR 0018），判断只在控制面做，各页面都用这一份结果。
+ * 同时满足两种时只报 `failed`。来源节点成功、已停止或已取消（`final`）时不判断。节点的 WARN / ERROR 和重试是节点的事，
+ * 不挂在关注项上，见 `NodeAnomaly`。时间一律按控制面时间（ADR 0018），判断只在控制面做，各页面都用这一份结果。
  */
-export type FocusAnomalyKind = "log" | "stale" | "failed" | "retry";
+export type FocusAnomalyKind = "stale" | "failed";
 
 /** 关注项最后一次修改：谁、什么时候（控制面时间）、一句话说明改了什么（控制面比较新旧列表生成）。 */
 export interface FocusEditView {
@@ -1545,6 +1533,38 @@ export interface MetricSummary {
  * 选运行通知的机器人等别处引用名字时用 `FeishuBotName`，升级前起的旧名字照样能选。
  */
 export type NewFeishuBotName = FeishuBotName;
+
+export interface NodeAnomaly {
+	node_id: string;
+	/** 节点的显示名称，取自这次运行绑定的场景版本；没有显示名称时不给。界面上写成「显示名称（节点 ID）」。 */
+	display_name?: string;
+	/** 节点所在的链实例。 */
+	chain_instance_id: string;
+	/** 最新一次尝试的任务和序号。 */
+	task_id: string;
+	attempt: number;
+	kind: NodeAnomalyKind;
+	/** `log` 时是最近一条日志的级别。 */
+	level?: "warn" | "error";
+	/** 异常发生的时间（控制面时间）：`log` 是最近一条 WARN / ERROR 的时间，`retry` 是这次尝试开始执行的时间（还没开始时是进入排队的时间）。 */
+	at: Timestamp;
+	/**
+	 * 原因的原文，截到 500 个字符：`log` 是那一条日志的正文；`retry` 是上一次尝试错误信息的第一行（之后是堆栈），
+	 * 没有错误信息时是空串。
+	 */
+	message: string;
+	/** `log` 时是这次尝试里 WARN / ERROR 的总条数（日志截断时写的截断标记也算一条，之后的行不再计数）。 */
+	count?: number;
+}
+
+/**
+ * 节点的异常（#807）：关注项的来源节点自己的事，按节点一条，不挂在它的每个关注项上：
+ * - `log`：节点最新一次尝试最近一条 WARN / ERROR 在 10 分钟以内；
+ * - `retry`：最新一次尝试的号大于 1，并且是 10 分钟以内开始的（还没开始执行时按进入排队的时间）。
+ *
+ * 同时满足时只报 `log`。来源节点失败（关注项已经报 `failed`）、成功、已停止或已取消时不判断。
+ */
+export type NodeAnomalyKind = "log" | "retry";
 
 /** 节点名：Python 标识符（节点类型引用形式为 `包名/节点名`）。 */
 export type NodeName = string;
@@ -2442,6 +2462,8 @@ export interface RunFocus {
 	 * 按准备中、执行中节点在运行里的顺序。
 	 */
 	items: RunFocusItem[];
+	/** 关注项的来源节点里有异常的（`NodeAnomaly`），每个节点一条，按节点在 `items` 里第一次出现的顺序。 */
+	node_anomalies: NodeAnomaly[];
 }
 
 /**
@@ -2485,7 +2507,7 @@ export interface RunFocusItem {
 	/**
 	 * 从何时起没有新数据（控制面时间）：来源节点准备中或执行中、距离最后一个点超过 `stale` 的期限时是最后一个点的时间，一个点都
 	 * 没有时是这次尝试开始执行的时间；否则（还有新数据、还没开始执行、已结束、`unavailable`）为 null。规则与异常 `stale` 相同，
-	 * 但和这一项报哪一种异常无关：`anomaly` 只报一种（例如先有 WARN 再不上报时报 `log`），图表的斜线和「已 2m 10s 无新数据」看这里。
+	 * 不为 null 时 `anomaly` 就是 `stale`；图表的斜线和「已 2m 10s 无新数据」看这里。
 	 */
 	stale_since: Timestamp | null;
 	/** 来源节点成功、已停止或已取消；没开始就被停止或取消的节点也是 true，页面看 `source.started_at` 和 `latest` 才知道有没有值。 */

@@ -4423,17 +4423,8 @@
                                   "kind": {
                                     "type": "string",
                                     "enum": [
-                                      "log",
                                       "stale",
-                                      "failed",
-                                      "retry"
-                                    ]
-                                  },
-                                  "level": {
-                                    "type": "string",
-                                    "enum": [
-                                      "warn",
-                                      "error"
+                                      "failed"
                                     ]
                                   },
                                   "at": {
@@ -4443,11 +4434,6 @@
                                   },
                                   "message": {
                                     "type": "string"
-                                  },
-                                  "count": {
-                                    "type": "integer",
-                                    "exclusiveMinimum": 0,
-                                    "maximum": 9007199254740991
                                   }
                                 },
                                 "required": [
@@ -22554,7 +22540,7 @@
         "focus"
       ],
       "kind": "endpoint",
-      "summary": "读一次运行的关注项读数：最新值、最终值、曲线、有没有异常",
+      "summary": "读一次运行的关注项读数：最新值、最终值、曲线、有没有异常，以及来源节点的异常",
       "effect": "read",
       "resource": {
         "kind": "run",
@@ -22892,17 +22878,8 @@
                         "kind": {
                           "type": "string",
                           "enum": [
-                            "log",
                             "stale",
-                            "failed",
-                            "retry"
-                          ]
-                        },
-                        "level": {
-                          "type": "string",
-                          "enum": [
-                            "warn",
-                            "error"
+                            "failed"
                           ]
                         },
                         "at": {
@@ -22912,11 +22889,6 @@
                         },
                         "message": {
                           "type": "string"
-                        },
-                        "count": {
-                          "type": "integer",
-                          "exclusiveMinimum": 0,
-                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
@@ -22951,13 +22923,76 @@
               ]
             },
             "description": "有异常（`anomaly` 不为 null）的项在前，其余在后；两部分里各自按作者设定的顺序（`position` 升序），没设关注项时\n按准备中、执行中节点在运行里的顺序。"
+          },
+          "node_anomalies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "node_id": {
+                  "type": "string"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "chain_instance_id": {
+                  "type": "string"
+                },
+                "task_id": {
+                  "type": "string"
+                },
+                "attempt": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "log",
+                    "retry"
+                  ]
+                },
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "warn",
+                    "error"
+                  ]
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "node_id",
+                "chain_instance_id",
+                "task_id",
+                "attempt",
+                "kind",
+                "at",
+                "message"
+              ]
+            },
+            "description": "关注项的来源节点里有异常的（`NodeAnomaly`），每个节点一条，按节点在 `items` 里第一次出现的顺序。"
           }
         },
         "required": [
           "generated_at",
           "mode",
           "expired",
-          "items"
+          "items",
+          "node_anomalies"
         ]
       },
       "notes": []
@@ -23828,17 +23863,8 @@
                     "kind": {
                       "type": "string",
                       "enum": [
-                        "log",
                         "stale",
-                        "failed",
-                        "retry"
-                      ]
-                    },
-                    "level": {
-                      "type": "string",
-                      "enum": [
-                        "warn",
-                        "error"
+                        "failed"
                       ]
                     },
                     "at": {
@@ -23848,11 +23874,6 @@
                     },
                     "message": {
                       "type": "string"
-                    },
-                    "count": {
-                      "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
                     }
                   },
                   "required": [

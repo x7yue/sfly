@@ -241,8 +241,8 @@ describe("运行的关注项读数", () => {
 		await agent.fail(await agent.nextAssign(), "登录失败：token=s3cr3t");
 		await agent.nextAssign();
 
-		const [item] = (await focus(runId)).items;
-		expect(item?.anomaly).toMatchObject({ kind: "retry", message: "登录失败：token=******" });
+		const [node] = (await focus(runId)).node_anomalies;
+		expect(node).toMatchObject({ kind: "retry", message: "登录失败：token=******" });
 		const load = (await api.run(runId)).chains[0]?.nodes.find((n) => n.node_id === "load");
 		expect(load?.attempts[0]?.error?.message).toBe("登录失败：token=******");
 	});

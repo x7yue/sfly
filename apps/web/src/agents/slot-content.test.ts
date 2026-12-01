@@ -1,6 +1,5 @@
 import type { RunFocus, RunFocusItem, RunningTaskView } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
-import { formatClock } from "#/lib/format";
 import { partsText, type TextPart } from "#/lib/untrusted-text";
 import { slotContent } from "./slot-content";
 
@@ -58,11 +57,11 @@ const focus = (items: RunFocusItem[], mode: RunFocus["mode"] = "focus"): RunFocu
 	mode,
 	expired: false,
 	items,
+	node_anomalies: [],
 });
 
-const warn = {
-	kind: "log" as const,
-	level: "warn" as const,
+const failed = {
+	kind: "failed" as const,
 	at: "2026-01-01T00:08:41.000Z",
 	message: "超时",
 };
@@ -119,7 +118,7 @@ describe("槽位格里的内容", () => {
 
 	it("前两个关注项按读数的顺序（控制面把有异常的排在最前，这里不再排），多出的算在「还有」里", () => {
 		const items = [
-			item({ title: "丙", anomaly: warn }),
+			item({ title: "丙", anomaly: failed }),
 			item({ title: "甲" }),
 			item({ title: "乙" }),
 			item({ title: "丁" }),
@@ -132,21 +131,20 @@ describe("槽位格里的内容", () => {
 
 	it("可访问名称写出有异常的关注项的个数、名称和原因；有几项写几项，不只是显示出来的两项", () => {
 		const items = [
-			item({ title: "下单延迟", anomaly: warn }),
+			item({ title: "下单延迟", anomaly: failed }),
 			item({ title: "母单量" }),
 			item({
 				title: "内存",
 				anomaly: { kind: "stale", at: at(130), message: "" },
 			}),
-			item({ title: "CPU", anomaly: warn }),
+			item({ title: "CPU", anomaly: failed }),
 		];
 		const content = slotContent(
 			task({ current_action: { name: "保持 4 小时", started_at: at(60) } }),
 			focus(items),
 		);
-		const clock = formatClock(warn.at);
 		expect(plain(content.summary)).toBe(
-			`正在做 保持 4 小时，3 项需要注意：下单延迟 1 条 WARN · ${clock}；内存 已 2m 10s 无新数据；CPU 1 条 WARN · ${clock}`,
+			"正在做 保持 4 小时，3 项需要注意：下单延迟 来源节点失败；内存 已 2m 10s 无新数据；CPU 来源节点失败",
 		);
 	});
 

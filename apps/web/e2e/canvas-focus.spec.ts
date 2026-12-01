@@ -99,13 +99,11 @@ test("场景没设关注项时，主指标有异常的卡片：主指标旁有�
 }) => {
 	const running = await runningScenario(controlPlane, connectAgent, clock);
 	await openCanvasRun(page, clock, running);
-	// verify 是第 2 次尝试，10 分钟以内开始的重试算异常（别处也这样判断）；probe 的主指标没有异常。
+	// verify 是第 2 次尝试：重试是节点的事，不让主指标变成异常（#807）。
 	const verify = nodeCard(page, "verify");
 	await expect(verify.locator("[data-primary-metric]")).toBeVisible();
-	await expect(verify.locator('[data-status-dot="warn"]')).toHaveCount(1);
-	await expect(verify).toHaveAccessibleName(
-		/^节点 verify，.+ 执行中 [\d/dhms. ]+ 1 项需要注意：主指标 level 重试（第 2 次尝试）· \d\d:\d\d:\d\d$/,
-	);
+	await expect(verify.locator('[data-status-dot="warn"]')).toHaveCount(0);
+	await expect(verify).toHaveAccessibleName(/^节点 verify，.+ 执行中 [\d/dhms. ]+$/);
 	// 没设关注项：没有眼睛图标和个数。
 	await expect(verify.getByTestId("node-focus-count")).toHaveCount(0);
 

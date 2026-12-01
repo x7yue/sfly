@@ -1,6 +1,5 @@
 import type { RunFocusItem } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
-import { formatClock } from "#/lib/format";
 import { cardFocusLabel } from "./CardFocus";
 
 const NOW = "2026-01-01T00:10:00.000Z";
@@ -55,14 +54,12 @@ describe("节点卡片的可访问名称里的关注项", () => {
 	});
 
 	it("场景没设关注项时是这个节点的主指标：不数个数，写法和槽位格一致", () => {
-		const retry = { kind: "retry" as const, at: at(30), message: "", count: undefined };
 		const primary = item({
 			title: "level",
-			source: { ...item().source, attempt: 2 },
-			anomaly: retry,
+			anomaly: { kind: "failed", at: at(30), message: "" },
 		});
 		expect(cardFocusLabel([primary], NOW, "primary")).toBe(
-			`1 项需要注意：主指标 level 重试（第 2 次尝试）· ${formatClock(retry.at)}`,
+			"1 项需要注意：主指标 level 来源节点失败",
 		);
 	});
 });

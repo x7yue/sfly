@@ -397,7 +397,7 @@ export interface TaskProgress {
 }
 
 /**
- * 一次尝试写进日志的 WARN / ERROR（src/logs/task-logs.ts）：总条数和最近一条。写日志时更新，关注项判断异常时读它，
+ * 一次尝试写进日志的 WARN / ERROR（src/logs/task-logs.ts）：总条数和最近一条。写日志时更新，判断关注项来源节点的异常时读它，
  * 不扫日志文件。
  */
 export interface TaskLogIssues {

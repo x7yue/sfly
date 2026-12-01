@@ -58,11 +58,15 @@ describe("分段写法拼起来和原来的字符串一样", () => {
 		);
 		const node = nodeNameParts({ node_id: "load" });
 		expect(partsText(FOCUS.failedDetail(node, ""))).toBe("load 失败。");
-		expect(partsText(FOCUS.retryDetail(node, "10:00:01", 2, "boom"))).toBe(
-			"load 在 10:00:01 开始重试（第 2 次尝试），上一次尝试失败：boom",
+		expect(partsText(FOCUS.nodeRetryDetail(node, 2, "boom"))).toBe(
+			"load 在重试（第 2 次尝试），上一次尝试失败：boom",
 		);
-		expect(partsText(FOCUS.logDetail(node, "WARN", "10:00:01", "慢", 3))).toBe(
-			"load 的 WARN（10:00:01）：慢 · 这次尝试共有 3 条 WARN / ERROR",
+		expect(partsText(FOCUS.nodeRetryDetail(node, 2, ""))).toBe("load 在重试（第 2 次尝试）。");
+		expect(partsText(FOCUS.nodeLogDetail(node, 3, "WARN", "10:00:01", "慢"))).toBe(
+			"load 有 3 条 WARN / ERROR，最近一条在 10:00:01：慢",
+		);
+		expect(partsText(FOCUS.nodeLogDetail(node, 1, "ERROR", "10:00:01", "慢"))).toBe(
+			"load 有 1 条 ERROR，最近一条在 10:00:01：慢",
 		);
 		expect(partsText(FOCUS.viewNodeAttempts(node))).toBe("在详情里查看 load 的尝试");
 		expect(partsText(FOCUS.viewNodeLogs(node))).toBe("在详情里查看 load 的日志");

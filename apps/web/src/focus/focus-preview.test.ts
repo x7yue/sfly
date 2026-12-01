@@ -4,7 +4,7 @@ import { countAttention, focusPreview, nodeFocusItems, nodePrimaryItem } from ".
 
 type Item = Pick<RunFocusItem, "node_id" | "chart" | "anomaly">;
 
-const warn = { kind: "log", level: "warn", at: "2026-01-01T00:00:00.000Z", message: "慢" } as const;
+const warn = { kind: "stale", at: "2026-01-01T00:00:00.000Z", message: "" } as const;
 const item = (node_id: string, chart: string, anomaly: Item["anomaly"] = null): Item => ({
 	node_id,
 	chart,

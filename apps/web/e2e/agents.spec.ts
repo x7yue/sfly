@@ -1060,7 +1060,7 @@ test("槽位格：只显示前两个关注项，有异常的排前、带三角�
 	);
 });
 
-test("槽位格：场景没设关注项时显示这个节点的主指标并写明原因；主指标有异常时右侧写异常的原因", async ({
+test("槽位格：场景没设关注项时显示这个节点的主指标并写明原因；节点在重试不让主指标变成异常", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -1069,7 +1069,7 @@ test("槽位格：场景没设关注项时显示这个节点的主指标并写�
 	await runningScenario(controlPlane, connectAgent, clock);
 
 	await page.goto("/agents");
-	// probe 是子流程里的 ping，主指标 level 现在是 3；verify 是第 2 次尝试，10 分钟以内开始的重试算异常。
+	// probe 是子流程里的 ping，主指标 level 现在是 3；verify 是第 2 次尝试，重试是节点的事（#807）。
 	const probe = slotCells(page, "agent-a").filter({ hasText: "probe" });
 	const probeRows = slotFocus(probe, "主指标");
 	await expect(probeRows).toHaveCount(1);
@@ -1086,12 +1086,9 @@ test("槽位格：场景没设关注项时显示这个节点的主指标并写�
 	const verify = slotCells(page, "agent-a").filter({ hasText: "verify" });
 	const verifyRows = slotFocus(verify, "主指标");
 	await expect(verifyRows).toContainText("主指标 level");
-	await expect(verifyRows).toContainText("重试（第 2 次尝试）");
-	await expect(verifyRows).not.toContainText("场景没有设置关注项");
-	await expect(verifyRows.locator('[data-status-dot="warn"]')).toHaveCount(1);
-	await expect(verify).toHaveAccessibleName(
-		/，1 项需要注意：主指标 level 重试（第 2 次尝试）· \d\d:\d\d:\d\d$/,
-	);
+	await expect(verifyRows).toContainText("场景没有设置关注项");
+	await expect(verifyRows.locator('[data-status-dot="warn"]')).toHaveCount(0);
+	await expect(verify).not.toHaveAccessibleName(/需要注意/);
 	// 没有主指标的节点（这里没有）不写关注项；别的任务的主指标不会出现在这个格子里。
 	await expect(slotFocus(probe, "关注项")).toHaveCount(0);
 });
