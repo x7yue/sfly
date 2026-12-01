@@ -6,16 +6,18 @@
 // （{@link LEGACY_AGENT_ROUTES}，判断在 {@link LegacyAgentAccess}）。带了凭据就一定检查：库里没有的、过期的、吊销的、用户停用的，
 // 一律 401。一处例外：吊销自己的凭据的三个接口，停用的用户的登录和个人令牌也认（{@link REVOKE_OWN_ROUTES}，#578），只能用来吊销自己的凭据。
 import { randomBytes } from "node:crypto";
-import { type ApprovableKind, type RouteDef, TOKEN_PREFIXES } from "@sfly/schema";
 import type { Clock } from "../clock.js";
-import type { ProjectRole } from "../db/schema.js";
-import {
-	type ProjectId,
-	PUBLIC_PROJECT,
-	parseProjectId,
-	readableProjects,
-} from "../projects/project-id.js";
+import { type ProjectId, parseProjectId, readableProjects } from "../projects/project-id.js";
 import { isUuid } from "../util/uuid.js";
+import {
+	type Access,
+	type AccessRequest,
+	type AccessResult,
+	denied,
+	notFound,
+	PUBLIC_WRITE_DENIED,
+	writesPublicProject,
+} from "./access-result.js";
 import {
 	ACCOUNT_ROUTES,
 	type AccountCredential,
@@ -25,7 +27,6 @@ import {
 	exhaustive,
 	LEGACY_AGENT_ROUTES,
 	type LegacyAgentRoute,
-	LOGIN_ONLY_ROUTES,
 	locatorOf,
 	needsPlatformAdmin,
 	PERSONAL_TOKEN_NOT_ADMIN,
@@ -36,26 +37,30 @@ import {
 	TASK_CREDENTIAL_ROUTES,
 	wrongAccountCredential,
 } from "./access-rules.js";
-import type {
-	AccessStore,
-	StoredAgentCredential,
-	StoredLogin,
-	StoredToken,
-	StoredUser,
-} from "./access-store.js";
+import type { AccessStore } from "./access-store.js";
 import { hashCredential } from "./credential-hash.js";
 import { cookieAllowed, type OriginRules } from "./cross-site.js";
-import { clearLoginCookieHeader, loginCookieHeader } from "./login-cookie.js";
 import {
-	effectiveScopes,
-	PROJECT_TOKEN_SCOPES,
-	requiredScope,
-	SCOPE_LABELS,
-	type Scope,
-	SESSION_TOKEN_SCOPES,
-	userScopes,
-	writeNeedsPerson,
-} from "./scopes.js";
+	agentPrincipal,
+	loginPrincipal,
+	MALFORMED_AUTHORIZATION_MESSAGE,
+	malformedAuthorization,
+	type Presented,
+	type Principal,
+	presentedCredential,
+	type Resolved,
+	tokenPrincipal,
+	withCookie,
+} from "./principal.js";
+import type { Memo } from "./scoped-access.js";
+
+export {
+	ACCESS_NOT_FOUND_MESSAGE,
+	type Access,
+	type AccessRequest,
+	type AccessResult,
+} from "./access-result.js";
+export { LOGIN_COOKIE } from "./principal.js";
 
 /**
  * 过渡窗口里以旧方式连接的 Agent 还要用的三条 HTTP 通道（{@link LEGACY_AGENT_ROUTES}，ADR 0029「迁移与过渡」，#494）：
@@ -65,95 +70,6 @@ export interface LegacyAgentAccess {
 	archive(project: ProjectId, name: string, version: string): Promise<boolean>;
 	upload(taskId: string): Promise<boolean>;
 	taskArtifacts(taskId: string): Promise<boolean>;
-}
-
-/** 控制台登录的 Cookie 名（签发在 #490）。 */
-export const LOGIN_COOKIE = "sfly_login";
-
-/** 凭据是什么种类（ADR 0029「凭据」）：登录 Cookie、个人令牌、项目令牌、会话令牌，以及 Agent 凭据、任务凭据。 */
-type CredentialKind = "login" | "personal" | "project" | "session" | "agent" | "task" | "approval";
-
-/** 通过检查的凭据：谁、在哪个项目、有哪些范围。处理函数据此记下是谁做的，不再自己读请求头。 */
-export interface Access {
-	credential: CredentialKind;
-	/** 用户 ID；项目令牌、Agent 凭据、任务凭据没有用户。 */
-	userId: string | null;
-	/** 显示名：有用户时是用户的显示名，否则是令牌的名称（Agent 凭据是 Agent 的名字）。 */
-	name: string;
-	/** 经哪个令牌（令牌的名称，ADR 0029「经 …」）；登录和 Agent 凭据没有。 */
-	tokenName: string | null;
-	/** 登录 Cookie 对应的登录（`logins.id`）；其余凭据没有。注销和停用时按它关掉打开的事件流。 */
-	loginId: string | null;
-	/** 令牌的 ID（`api_tokens.id`）；登录和 Agent 凭据没有。 */
-	tokenId: string | null;
-	/**
-	 * 会话令牌属于的会话（ADR 0029「经 …」：会话令牌记会话）；其余凭据为 null。运行和场景版本记着它，
-	 * 依据是请求带的会话令牌，不是模型在对话里怎么说，也不是可以伪造的 `x-sfly-client` 标注。
-	 */
-	sessionId: string | null;
-	/**
-	 * 这次请求在 `platform_admin_actions` 里的记录（平台管理员靠自己的权限做的写）；没有记录为 null。
-	 * 请求结束时用它回填响应的状态码（{@link AccessGuard.finishAdminWrite}）。
-	 */
-	adminActionId: string | null;
-	/** 请求作用在哪个项目里；账号类接口不属于项目，没有。不属于项目的接口（system）不会带出 Access。 */
-	project: ProjectId | null;
-	/** 有用户的凭据：用户在这个项目里的角色（平台管理员不是成员时为 null）；其余为 null。 */
-	role: ProjectRole | null;
-	/** 这次请求有效的范围：令牌的范围和用户此刻的范围的交集。Agent 凭据、任务凭据不走范围表，是空的。 */
-	scopes: readonly Scope[];
-	/**
-	 * 批准执行（#496）时批准放开的 Agent：批准的是「用没勾选的 Agent」，重放的触发在会话的勾选之外只多用这几台。其余凭据没有。
-	 */
-	approvedAgents?: readonly string[];
-}
-
-/**
- * 检查的结果：通过时带出身份（不带凭据、带共享令牌时为 null，照旧放行），拒绝时带 HTTP 状态和原因。
- * `setCookie` 是要随响应下发的 `Set-Cookie`：登录用了一段时间之后续期（空闲期限顺延，浏览器上的 Cookie 也跟着续），
- * 或者带来的登录 Cookie 已经失效时让浏览器删掉它（不然失效的 Cookie 会让每个请求都是 401）。
- */
-export type AccessResult =
-	| { ok: true; access: Access | null; setCookie?: string }
-	| {
-			ok: false;
-			status: 400 | 401 | 403 | 404;
-			code: string;
-			message: string;
-			setCookie?: string;
-			/**
-			 * 会话令牌越权、但可以批准（#496）：请求不拒绝，存成一条待批准的操作（`message` 是越权的原因）。`access` 是会话令牌的身份
-			 * （发起人此刻有这项权限才给）。只有声明了 `approvable` 的接口会带它。
-			 */
-			approvable?: { kind: ApprovableKind; access: Access };
-	  };
-
-/** 一个请求里和检查有关的部分。 */
-export interface AccessRequest {
-	route: Pick<RouteDef, "method" | "path" | "effect" | "resource" | "creates" | "removes"> & {
-		approvable?: ApprovableKind | undefined;
-	};
-	/**
-	 * 批准执行的票据（#496）：待批准的操作被批准之后，控制面在进程内重放原请求时带上（{@link AccessGuard.issueApproval} 造的）。
-	 * 外面的请求带来的认不出，401。
-	 */
-	approval?: string | undefined;
-	/** 路径参数（解析前的字符串）。 */
-	params: Record<string, string | undefined>;
-	/** 查询参数（解析前）：项目写在查询参数里的接口（过渡，#565）要看它。 */
-	query?: Record<string, unknown> | undefined;
-	/** `Authorization` 请求头。 */
-	authorization?: string | undefined;
-	/** `Cookie` 请求头。 */
-	cookie?: string | undefined;
-	/** 来源检查要看的请求头（`Sec-Fetch-*`、`Origin`、`Host`），只对带 Cookie 的请求有用（./cross-site.ts）。 */
-	fetchSite?: string | undefined;
-	fetchMode?: string | undefined;
-	fetchDest?: string | undefined;
-	origin?: string | undefined;
-	host?: string | undefined;
-	/** 浏览器看到的是 HTTPS：下发 Cookie 时加 Secure。 */
-	secure?: boolean | undefined;
 }
 
 /** 登录用了之后，隔多久才把「最后使用时间」写一次库（并续期）：不要每个请求写一次库。 */
@@ -167,120 +83,6 @@ export const LOGIN_TOUCH_INTERVAL_MS = 60_000;
 const TOKEN_TOUCH_INTERVAL_MS = 60_000;
 /** 登录的空闲期限，默认 12 小时（`SFLY_LOGIN_IDLE_HOURS`）。 */
 export const DEFAULT_LOGIN_IDLE_MS = 12 * 3_600_000;
-
-/**
- * 资源不存在、属于别的项目、凭据限定的项目不是这个：一律 404，说法也一样，不透露别的项目里有什么
- * （ADR 0029）。测试按这句话区分「访问检查拒绝的 404」和处理函数自己的 404。
- */
-export const ACCESS_NOT_FOUND_MESSAGE = "资源不存在，或不在这个凭据能访问的项目里";
-
-const denied = (status: 400 | 401 | 403 | 404, code: string, message: string): AccessResult => ({
-	ok: false,
-	status,
-	code,
-	message,
-});
-const notFound = () => denied(404, "not_found", ACCESS_NOT_FOUND_MESSAGE);
-
-/**
- * 会话令牌越权、属于可以批准的一种（#496）：接口声明了这一种（`approvable`）时，拒绝里带上「可以批准」和会话令牌的身份，
- * 契约路由把请求存成待批准的操作（202）；没声明的照旧 403。说明是越权的原因。
- */
-const approvable = (
-	route: AccessRequest["route"],
-	kind: ApprovableKind,
-	access: Access,
-	message: string,
-): AccessResult =>
-	route.approvable === kind
-		? { ok: false, status: 403, code: "forbidden", message, approvable: { kind, access } }
-		: denied(403, "forbidden", message);
-
-/**
- * 公共项目只有平台管理员能写（ADR 0029：平台维护的节点包放在公共项目）。项目管理员、项目令牌、会话令牌、Agent 凭据、
- * 共享令牌、不带凭据都不行，限定了别的项目的个人令牌也不行。说清楚原因，不用「资源不存在」的 404：公共项目的存在
- * 不是秘密，被拒绝的人需要知道为什么。
- */
-const PUBLIC_WRITE_DENIED =
-	"公共项目只有平台管理员能写：需要平台管理员的登录或个人令牌，" +
-	"项目管理员、项目令牌、会话令牌、限定了别的项目的令牌、共享令牌和不带凭据的请求都不行";
-const writesPublicProject = (project: ProjectId | undefined, route: { effect: string }) =>
-	project === PUBLIC_PROJECT && route.effect === "write";
-
-/** 请求里带的凭据原值，来自哪里。 */
-type Presented = { from: "bearer" | "cookie"; secret: string };
-
-/**
- * `Authorization: Bearer <令牌>` 优先；没有时看登录 Cookie。写了 `Bearer`（或带了 `sfly_login` Cookie）就是带了凭据：
- * 令牌是空的、格式不对也算，会因为库里没有它而 401，不会退回到别的凭据或不带凭据。
- * 其余的 Authorization 写法（`Basic …`）不是 sfly 的凭据，不认。
- */
-function presentedCredential(request: AccessRequest): Presented | undefined {
-	const bearer = /^Bearer(?:\s+(.*))?$/is.exec((request.authorization ?? "").trim());
-	if (bearer) return { from: "bearer", secret: (bearer[1] ?? "").trim() };
-	for (const part of (request.cookie ?? "").split(";")) {
-		const [name, ...value] = part.trim().split("=");
-		if (name === LOGIN_COOKIE) return { from: "cookie", secret: value.join("=") };
-	}
-	return undefined;
-}
-
-const OUR_TOKEN_PREFIX = new RegExp(
-	`(?:${Object.values(TOKEN_PREFIXES).join("|")})[A-Za-z0-9_-]{8,}`,
-);
-
-/**
- * `Authorization` 头里有我们的令牌（认得出前缀），却不是 `Bearer <令牌>` 的写法（`Authorization: <令牌>`、`token <令牌>`、
- * `Bearer: <令牌>`……）：写错了请求头的脚本，不能被当作没带凭据而以匿名身份继续写。别的方案（`Basic …`，前面有反向代理做
- * 基本认证的部署）里没有我们的令牌前缀，不在这里，照旧当作没带。放在别的头里（`X-Api-Key`）的管不了。
- */
-function malformedAuthorization(request: AccessRequest): boolean {
-	const header = (request.authorization ?? "").trim();
-	if (header === "" || /^Bearer(?:\s+(.*))?$/is.test(header)) return false;
-	return OUR_TOKEN_PREFIX.test(header);
-}
-
-const MALFORMED_AUTHORIZATION_MESSAGE =
-	"Authorization 头里有 sfly 令牌，但写法不对：要写成 `Authorization: Bearer <令牌>`" +
-	"（不是 `Authorization: <令牌>`，也不是 `token <令牌>`）";
-
-/** 解析出的凭据：有用户的（登录、个人令牌、会话令牌）、项目令牌、Agent 凭据、任务凭据；共享令牌单独一种。 */
-type Principal =
-	| {
-			/** `approval`：批准执行（#496），用户是批准人，`sessionId` 是操作所在的会话，没有令牌的范围和限定（`limit` 是操作的项目）。 */
-			kind: "login" | "personal" | "session" | "approval";
-			user: StoredUser;
-			/** 登录的 ID（`logins.id`）；令牌没有。 */
-			loginId: string | null;
-			/** 令牌的 ID；登录没有。 */
-			tokenId: string | null;
-			tokenName: string | null;
-			/** 会话令牌属于的会话；其余没有。 */
-			sessionId: string | null;
-			/** 令牌自己的范围（登录没有）。 */
-			granted: readonly string[] | undefined;
-			/** 令牌限定的项目（登录和没有限定的个人令牌没有）。 */
-			limit: ProjectId | null;
-	  }
-	| {
-			kind: "project";
-			tokenId: string;
-			name: string;
-			granted: readonly string[];
-			project: ProjectId;
-	  }
-	| { kind: "agent"; agentName: string; project: ProjectId }
-	| { kind: "task"; tokenId: string; name: string; project: ProjectId }
-	| { kind: "shared" };
-
-/** 解析出的凭据，以及要不要续期它的 Cookie。 */
-interface Resolved {
-	principal: Principal | undefined;
-	/** 刚把登录续了期：响应要重新下发 Cookie（值就是请求里带来的那个）。 */
-	renew?: string;
-	/** 是登录 Cookie 但失效了：响应让浏览器删掉它。 */
-	clear?: boolean;
-}
 
 /**
  * 批准执行的票据（#496）：一条待批准的操作被批准之后，控制面以批准人的身份把原请求在进程内重新走一遍（Fastify 的 `inject`）时用的
@@ -764,252 +566,10 @@ export class AccessGuard {
 		return mine ? { ok: true, access } : notFound();
 	}
 
-	// ---- 有用户的凭据和项目令牌：范围表 ----
-
-	async #checkScoped(
-		principal: Exclude<Principal, { kind: "agent" | "task" | "shared" }>,
-		request: AccessRequest,
-		project: ProjectId,
-		memo: Memo = {},
-	): Promise<AccessResult> {
-		const { route } = request;
-		const needed = requiredScope(route);
-		// 公共项目任何凭据都能读它（节点包）：不看限定的项目，也不要求是成员。
-		const publicRead =
-			project === PUBLIC_PROJECT && route.effect === "read" && route.resource.kind === "package";
-		const limit = principal.kind === "project" ? principal.project : principal.limit;
-		if (writesPublicProject(project, route)) {
-			// 平台管理员本人的登录或个人令牌（令牌没有限定别的项目）才能写公共项目。
-			const platformAdmin =
-				(principal.kind === "login" || principal.kind === "personal") &&
-				principal.user.isPlatformAdmin &&
-				(limit === null || limit === PUBLIC_PROJECT);
-			if (!platformAdmin) return denied(403, "forbidden", PUBLIC_WRITE_DENIED);
-		}
-		if (!publicRead && limit !== null && limit !== project) return notFound();
-
-		let role: ProjectRole | null = null;
-		let scopes: Scope[];
-		/**
-		 * 平台管理员的用户 ID，以及他作为成员本来就有的范围（不是成员时没有）：这次写要是靠平台管理员的权限才通过
-		 * （不是成员，或成员的角色没有这个范围），要留记录。
-		 */
-		let admin: { userId: string; memberScopes: Scope[] } | null = null;
-		if (principal.kind === "project") {
-			// 项目令牌不能带「管理」：成员、角色、Agent 和它的凭据、飞书机器人的管理只能由人做（库里写了也不认）。
-			scopes = effectiveScopes(PROJECT_TOKEN_SCOPES, principal.granted);
-		} else {
-			const { user } = principal;
-			role = (await this.deps.store.role(project, user.id)) ?? null;
-			if (user.isPlatformAdmin) {
-				// 平台管理员在每个项目里都有项目管理员的权限；项目要真的存在。
-				if (role === null && !(await this.deps.store.projectExists(project))) return notFound();
-				admin = {
-					userId: user.id,
-					// 他作为成员本来就有的范围：同一个算法，不当平台管理员算。
-					memberScopes: effectiveScopes(
-						userScopes({ isPlatformAdmin: false }, role),
-						principal.granted,
-					),
-				};
-				scopes = effectiveScopes(userScopes(user, role), principal.granted);
-			} else if (role === null) {
-				if (!publicRead) return notFound();
-				scopes = effectiveScopes(["read"], principal.granted);
-			} else {
-				scopes = effectiveScopes(userScopes(user, role), principal.granted);
-			}
-		}
-
-		const access: Access = {
-			credential: principal.kind,
-			userId: principal.kind === "project" ? null : principal.user.id,
-			name: principal.kind === "project" ? principal.name : principal.user.displayName,
-			tokenName:
-				principal.kind === "login"
-					? null
-					: principal.kind === "project"
-						? principal.name
-						: principal.tokenName,
-			loginId: principal.kind === "login" ? principal.loginId : null,
-			tokenId: principal.kind === "login" ? null : principal.tokenId,
-			// 批准执行（#496）也记会话：由此产生的记录「经」记会话，成果清单按它列。
-			sessionId:
-				principal.kind === "session" || principal.kind === "approval" ? principal.sessionId : null,
-			adminActionId: null,
-			project,
-			role,
-			scopes,
-		};
-		// 只认人的登录的接口（签发项目令牌：令牌不能签发令牌）：先于范围检查，说明的是凭据的种类。
-		const loginOnly = (LOGIN_ONLY_ROUTES as Record<string, string>)[routeKey(route)];
-		if (loginOnly !== undefined && principal.kind !== "login") {
-			return denied(403, "forbidden", loginOnly);
-		}
-		if (needed === null) {
-			return denied(
-				403,
-				"forbidden",
-				"没有人和程序（令牌、登录）能调用这个接口：它只给 Agent 凭据",
-			);
-		}
-		if (!scopes.includes(needed)) {
-			// 会话令牌的范围里没有「发布」（SESSION_TOKEN_SCOPES）：发起人本人此刻有「发布」、接口可以批准（上传正式版本）时，
-			// 不拒绝，存成待批准的操作（#496），等有「发布」的人批准。发起人自己也没有「发布」的照旧 403。
-			if (
-				principal.kind === "session" &&
-				needed === "publish" &&
-				userScopes(principal.user, role).includes("publish")
-			) {
-				return approvable(
-					route,
-					"publish",
-					access,
-					"会话令牌不能直接发布正式版本：要有「发布」范围的人批准",
-				);
-			}
-			return denied(
-				403,
-				"forbidden",
-				`缺少「${SCOPE_LABELS[needed]}」范围：${routeKey(route)} 需要它`,
-			);
-		}
-		// 只有人能做的写（`writeNeedsPerson`，范围表里的 `humanOnly`，ADR 0032）：范围够也不行。只有登录和个人令牌算人，
-		// 别的凭据一律拒绝：项目令牌没有用户，建出来的会话没有发起人；会话令牌是助手干活用的，不能建会话、替人发话、
-		// 停掉会话、改会话的勾选（ADR 0027，#495）；以后新种类的凭据默认也不行。
-		if (writeNeedsPerson(route) && principal.kind !== "login" && principal.kind !== "personal") {
-			// 说明按「是什么凭据、做的是什么」写准：会话令牌对会话只有读；别的人才能做的写（例如项目令牌的签发和吊销）不能说成
-			// 「对会话」。
-			const onSession = route.resource.kind === "session" || route.creates === "session";
-			const who = principal.kind === "session" ? "会话令牌" : "项目令牌";
-			return denied(
-				403,
-				"forbidden",
-				principal.kind === "session" && onSession
-					? "会话令牌对会话只有读：不能建会话、发话、停止和改勾选"
-					: `${who}不能做这件事：它只有人能做（登录的用户或个人令牌）`,
-			);
-		}
-		// 其余只有人能做的写（我的开发 Agent：开发 Agent 的凭据记在这个用户名下，名字里带着他的登录名）：会话令牌也不行，
-		// 它是代用户干活的，不能替他注册；会话这一类上面已经单独说了。
-		if (principal.kind === "session" && writeNeedsPerson(route)) {
-			return denied(
-				403,
-				"forbidden",
-				"这个接口只认有用户的人的凭据（登录、个人令牌）：会话令牌和项目令牌不能用它",
-			);
-		}
-		// 会话令牌只能访问自己的会话（ADR 0029 范围表的会话构建一行「定位到的会话：只能是令牌自己的会话」，#795）：定位到会话的接口
-		// （读会话、事件、登记和列出会话构建），路径里的会话不是令牌所属的会话时拒绝。读也拦：同一个项目里别的会话的对话和会话构建
-		// 不归这个会话管。
-		if (principal.kind === "session" && route.resource.kind === "session") {
-			const target = route.resource.target;
-			if (
-				typeof target === "object" &&
-				"params" in target &&
-				request.params[target.params] !== principal.sessionId
-			) {
-				return denied(403, "forbidden", "会话令牌只能访问它自己的会话");
-			}
-		}
-		if (principal.kind === "session" && route.effect === "write") {
-			// 会话令牌按勾选收窄（#495）：场景的写只限会话自己建的和勾选了的场景（下面）。可以用的 Agent、可以发消息的机器人的勾选
-			// 已经记下，触发准入和入队判断在 #495 的后续部分接上；在那之前，会话触发的运行还能往项目里任何 Agent 派任务。
-			// 待批准的操作（越出勾选时等人批准，而不是直接拒绝）在 #496。
-			const target = route.resource.target;
-			// 定位到一个场景的写（路径参数是场景 ID）：改场景、挂在场景下的运行预设和关注项、归档、复制、触发。
-			const scenarioParam =
-				route.resource.kind === "scenario" && typeof target === "object" && "params" in target
-					? target.params
-					: undefined;
-			const onScenario = scenarioParam !== undefined;
-			// 场景是哪个会话建的、这个会话勾选了没有：得出项目时已经一起读过（`memo.scenario`），没有才另读。
-			const scenario = async () => {
-				if (memo.scenario !== undefined || scenarioParam === undefined) return memo.scenario;
-				const owner = await this.deps.store.scenarioOwner(
-					request.params[scenarioParam] ?? "",
-					principal.sessionId,
-				);
-				return owner && { session: owner.sessionId, granted: owner.granted };
-			};
-			// 删除和归档：只放开这个会话自己建的场景（勾选的不算：勾选是借来改的，不是它的），其余不行。依据是场景上记的会话。
-			if (route.removes === true) {
-				if (!onScenario) return denied(403, "forbidden", "会话令牌不能删除这类资源");
-				const owned = await scenario();
-				if (owned === undefined) return notFound();
-				if (owned.session !== principal.sessionId) {
-					return denied(403, "forbidden", "会话令牌只能删除或归档这个会话自己建的场景");
-				}
-			} else if (onScenario && route.creates === undefined) {
-				// 改一个已有的场景（保存版本、改设置、运行预设、关注项……，挂在场景下、定位到场景的写）：场景是这个会话建的，
-				// 或者在它的勾选里。复制场景、触发运行（声明了 `creates`）只读定位到的场景，不查。
-				const owned = await scenario();
-				if (owned === undefined) return notFound();
-				if (owned.session !== principal.sessionId && !owned.granted) {
-					// 可以批准（#496）：发起人此刻有「编辑」（上面的范围检查已经是令牌和他的角色的交集），存成待批准的操作。
-					return approvable(
-						route,
-						"scenario",
-						access,
-						"会话令牌只能改它自己建的和勾选了的场景：请在会话页勾选这个场景",
-					);
-				}
-			}
-			// 取消（写一个已有的运行）：只放行这个会话自己触发的运行。依据是运行上记的会话，不是对话里的说法。
-			if (
-				route.resource.kind === "run" &&
-				route.creates === undefined &&
-				typeof target === "object" &&
-				"params" in target
-			) {
-				// 运行是哪个会话触发的：得出项目时已经和项目一起读过（`memo.runSession`，同一行），没有才另读。
-				const owner =
-					memo.runSession !== undefined
-						? memo.runSession
-						: await this.deps.store.sessionOfRun(request.params[target.params] ?? "");
-				if (owner === undefined) return notFound();
-				if (owner !== principal.sessionId) {
-					// 可以批准（#496）：发起人此刻有「运行」（上面的范围检查已经是令牌和他的角色的交集），存成待批准的操作。
-					return approvable(route, "cancel_run", access, "会话令牌只能取消这个会话自己触发的运行");
-				}
-			}
-		}
-		if (admin !== null && route.effect === "write" && !admin.memberScopes.includes(needed)) {
-			const target = route.resource.target;
-			// 先记、记不上整个请求就失败（不会漏记）；响应的状态码在请求结束时回填（finishAdminWrite）。
-			access.adminActionId = await this.deps.store.recordAdminWrite({
-				projectId: project,
-				userId: admin.userId,
-				at: this.deps.clock.now(),
-				route: routeKey(route),
-				// 和 resourceId 说的是同一个资源：请求定位到的那个（触发运行记场景，不是新建出来的运行）。
-				resourceKind: route.resource.kind,
-				resourceId:
-					typeof target === "object" && "params" in target
-						? (request.params[target.params] ?? null)
-						: null,
-				tokenName: access.tokenName,
-				memberRole: role,
-			});
-		}
-		return { ok: true, access };
-	}
-
 	/** 平台管理员的写请求结束了：回填响应的状态码。进程在此之前退出的留空，表示结果未知。 */
 	async finishAdminWrite(id: string, status: number): Promise<void> {
 		await this.deps.store.completeAdminWrite(id, status);
 	}
-}
-
-/** 一次检查里先读到、后面还要用的东西（同一行不读两次）。 */
-interface Memo {
-	/** 按运行 ID 定位时，运行是哪个会话触发的（和项目一起读出）：不是会话触发的为 null，运行不存在为 undefined。 */
-	runSession?: string | null | undefined;
-	/**
-	 * 按场景 ID 定位时（和项目一起读出）：建它的会话（不是会话建的为 null），以及发请求的会话令牌勾选了没有（只有会话令牌的写才读，
-	 * 别的请求是 false）。场景不存在为 undefined。
-	 */
-	scenario?: { session: string | null; granted: boolean } | undefined;
 }
 
 const requestTaskId = (request: AccessRequest): string => {
@@ -1017,118 +577,3 @@ const requestTaskId = (request: AccessRequest): string => {
 	const name = typeof target === "object" && "params" in target ? target.params : "id";
 	return request.params[name] ?? "";
 };
-
-function loginPrincipal(
-	login: StoredLogin,
-	now: Date,
-	allowDisabled = false,
-): Principal | undefined {
-	if (login.revokedAt !== null || login.idleExpiresAt <= now) return undefined;
-	if (login.user.disabledAt !== null && !allowDisabled) return undefined;
-	return {
-		kind: "login",
-		user: login.user,
-		loginId: login.id,
-		tokenId: null,
-		tokenName: null,
-		sessionId: null,
-		granted: undefined,
-		limit: null,
-	};
-}
-
-function tokenPrincipal(
-	token: StoredToken,
-	now: Date,
-	allowDisabled = false,
-): Principal | undefined {
-	if (token.revokedAt !== null || (token.expiresAt !== null && token.expiresAt <= now)) {
-		return undefined;
-	}
-	// 所有者被停用：拒绝；只有吊销自己的凭据的接口认他的个人令牌（会话令牌等别的种类仍然拒绝）。
-	if (token.user !== null && token.user.disabledAt !== null) {
-		if (!(allowDisabled && token.kind === "personal")) return undefined;
-	}
-	switch (token.kind) {
-		case "personal":
-			return token.user === null
-				? undefined
-				: {
-						kind: "personal",
-						user: token.user,
-						loginId: null,
-						tokenId: token.id,
-						tokenName: token.name,
-						sessionId: null,
-						granted: token.scopes,
-						limit: token.projectId,
-					};
-		case "session":
-			// 会话令牌要有用户、项目和会话（库里的约束保证；缺哪个都不放行）。范围的上限是
-			// {@link SESSION_TOKEN_SCOPES}：令牌行里写了发布、管理也不认。
-			// 取令牌时联表核对（#547）：令牌的项目、发起人和它所属的会话对得上、会话没有结束；对不上、已结束的当作不认识的
-			// 令牌（401）。已结束的会话，它的令牌从此无效。
-			return token.user === null ||
-				token.projectId === null ||
-				token.sessionId === null ||
-				token.session === null ||
-				token.session.projectId !== token.projectId ||
-				token.session.createdByUserId !== token.user.id ||
-				token.session.status === "ended"
-				? undefined
-				: {
-						kind: "session",
-						user: token.user,
-						loginId: null,
-						tokenId: token.id,
-						tokenName: token.name,
-						sessionId: token.sessionId,
-						granted: token.scopes.filter((scope) =>
-							(SESSION_TOKEN_SCOPES as readonly string[]).includes(scope),
-						),
-						limit: token.projectId,
-					};
-		case "project":
-			return token.projectId === null
-				? undefined
-				: {
-						kind: "project",
-						tokenId: token.id,
-						name: token.name,
-						granted: token.scopes,
-						project: token.projectId,
-					};
-		case "task":
-			// 任务凭据只在这次任务尝试还在 Agent 手上的时候有效（结束、取消、租约过期之后失效）。
-			return token.projectId === null || token.taskActive !== true
-				? undefined
-				: { kind: "task", tokenId: token.id, name: token.name, project: token.projectId };
-	}
-}
-
-function agentPrincipal(credential: StoredAgentCredential): Principal | undefined {
-	if (credential.revokedAt !== null) return undefined;
-	// 开发 Agent 的凭据记在编辑者名下：用户被停用，它随之失效（ADR 0029「用户、项目与角色」：停用时他的全部凭据立即失效）。
-	if (credential.user !== null && credential.user.disabledAt !== null) return undefined;
-	if (credential.kind === "shared") return { kind: "shared" };
-	return credential.agentName === null
-		? undefined
-		: { kind: "agent", agentName: credential.agentName, project: credential.projectId };
-}
-
-/** 把续期、清除 Cookie 的 `Set-Cookie` 加到结果上（只在登录 Cookie 的请求上有）。 */
-function withCookie(
-	result: AccessResult,
-	resolved: Resolved,
-	request: AccessRequest,
-	idleMs: number,
-): AccessResult {
-	const secure = request.secure ?? false;
-	if (resolved.renew !== undefined && result.ok) {
-		return { ...result, setCookie: loginCookieHeader(resolved.renew, idleMs / 1000, { secure }) };
-	}
-	if (resolved.clear && !result.ok) {
-		return { ...result, setCookie: clearLoginCookieHeader({ secure }) };
-	}
-	return result;
-}
