@@ -1,9 +1,27 @@
 //! 读 inotify 的线程：维护调用方已经知道的文件，把变化翻译成事件。
 
+use std::collections::HashMap;
+use std::ops::ControlFlow;
+use std::os::fd::AsFd as _;
+use std::path::Path;
+use std::time::Duration;
+
+use nix::errno::Errno;
+use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify, InotifyEvent, WatchDescriptor};
+use tonic::Status;
+
+use super::queue::{Entry, Shared};
+use super::{MOVE_PAIRING, STOP_CHECK, dir_mask};
+use crate::capabilities::fs::{
+    Pattern, Visit, file_info, io_status, join, matching, same_file, sorted_entries, walk,
+};
+use crate::proto::{FileEvent, FileEventKind, FileInfo};
+
 // ---- 读 inotify ----
 
 /// 一次监听：inotify 实例、各目录的 watch，和调用方已经知道的文件。
-struct Watcher {
+pub(super) struct Watcher {
     inotify: Inotify,
     /// 被监听的目录（请求里的写法）。
     root: String,
@@ -34,7 +52,7 @@ struct MovedFrom {
 
 impl Watcher {
     /// 建 inotify 实例、加上目录的 watch；目录的错误作为调用的错误。
-    fn start(root: String, pattern: Pattern, recursive: bool) -> Result<Self, Status> {
+    pub(super) fn start(root: String, pattern: Pattern, recursive: bool) -> Result<Self, Status> {
         let inotify = Inotify::init(InitFlags::IN_NONBLOCK | InitFlags::IN_CLOEXEC).map_err(
             |errno| match errno {
                 Errno::EMFILE | Errno::ENFILE => Status::resource_exhausted(format!(
@@ -61,7 +79,7 @@ impl Watcher {
     }
 
     /// 先给快照，再一直读 inotify，直到调用方放弃（返回值没有人收）或出错。
-    fn run(&mut self, shared: &Shared) -> Status {
+    pub(super) fn run(&mut self, shared: &Shared) -> Status {
         let mut missed = false;
         'snapshot: loop {
             match self.scan() {

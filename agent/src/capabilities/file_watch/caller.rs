@@ -1,5 +1,23 @@
 //! 调用的一方：节点所在的 Agent 把回复转给 SDK，连接中断时重连。
 
+use std::future::Future;
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::time::Instant;
+use tokio_stream::StreamExt as _;
+use tonic::Status;
+
+use super::{FileWatch, MIN_HEARTBEAT, WatchStream};
+use crate::calls::{
+    Backoff, BoxFuture, Call, CallError, Target, format_seconds, no_reply, on_target,
+};
+use crate::capabilities::fs::file_json;
+use crate::proto::agent_file_watch_client::AgentFileWatchClient;
+use crate::proto::agent_file_watch_server::AgentFileWatch;
+use crate::proto::{FileEventKind, WatchFilesRequest, watch_files_response};
+
 // ---- 节点调用（[`crate::calls`]）----
 
 /// 没有 `timeout` 时，对方超过这么久没有任何回复就认为连接已经中断。
@@ -17,7 +35,7 @@ struct WatchArgs {
     recursive: bool,
 }
 
-fn watch_call(call: Call<'_>) -> BoxFuture<'_, Result<Value, CallError>> {
+pub(super) fn watch_call(call: Call<'_>) -> BoxFuture<'_, Result<Value, CallError>> {
     Box::pin(watch(call))
 }
 

@@ -11,50 +11,33 @@
 //!   重新扫描，给一份标明「可能有遗漏」的快照。
 //! - 没有别的回复时定期发心跳，调用方据此发现连接已经中断。
 //!
-//! 调用的一方（[`watch`]，节点所在的 Agent）把回复转给 SDK；连另一台 Agent 时，连接中断（出错、对方超过 `timeout`
+//! 调用的一方（[`caller`]，节点所在的 Agent）把回复转给 SDK；连另一台 Agent 时，连接中断（出错、对方超过 `timeout`
 //! 没有任何回复）后自动重连，重连后的快照标明「可能有遗漏」。重连 `timeout` 秒内没有成功时以「连不通」失败。
 //!
 //! 只报告发生了什么，不判断文件是否写完。inotify 只在 Linux 的本地文件系统上可靠（网络文件系统上看不到别的机器的修改）。
 
-use std::collections::{HashMap, VecDeque};
-use std::future::Future;
-use std::ops::ControlFlow;
-use std::os::fd::AsFd as _;
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use nix::errno::Errno;
-use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
-use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify, InotifyEvent, WatchDescriptor};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use nix::sys::inotify::AddWatchFlags;
 use tokio::sync::{Notify, mpsc};
-use tokio::time::Instant;
-use tokio_stream::StreamExt as _;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
-use super::fs::{
-    BATCH, Pattern, Visit, absolute, file_info, file_json, io_status, join, matching, same_file,
-    sorted_entries, walk,
-};
+use super::fs::{Pattern, absolute};
 use super::{Capability, Host, Module};
-use crate::calls::{
-    Backoff, BoxFuture, BoxStream, Call, CallError, Method, Target, format_seconds, no_reply,
-    on_target,
-};
-use crate::proto::agent_file_watch_client::AgentFileWatchClient;
+use crate::calls::{BoxStream, Method};
 use crate::proto::agent_file_watch_server::{AgentFileWatch, AgentFileWatchServer};
-use crate::proto::{
-    FileEvent, FileEventKind, FileInfo, WatchFilesRequest, WatchFilesResponse, WatchHeartbeat,
-    WatchSnapshot, watch_files_response,
-};
+use crate::proto::{WatchFilesRequest, WatchFilesResponse};
 
 mod caller;
 mod queue;
 mod watcher;
+
+use caller::watch_call;
+use queue::{Entry, Queue, Shared, pump};
+use watcher::Watcher;
 
 pub const MODULE: Module = Module {
     capability: Capability {
@@ -102,7 +85,7 @@ fn dir_mask() -> AddWatchFlags {
 
 type WatchStream = BoxStream<WatchFilesResponse>;
 
-/// `AgentFileWatch` 服务：供其它 Agent 调用，也被自己所在的 Agent 直接调用（[`Target::Local`]）。
+/// `AgentFileWatch` 服务：供其它 Agent 调用，也被自己所在的 Agent 直接调用（[`crate::calls::Target::Local`]）。
 pub struct FileWatch {
     /// 队列里最多有多少个还没发出的事件（[`Host::watch_queue_events`]）。
     queue_events: usize,

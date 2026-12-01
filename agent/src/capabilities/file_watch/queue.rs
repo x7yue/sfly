@@ -1,9 +1,23 @@
 //! 还没发给调用方的事件，和把它们发出去的任务（[`pump`]）。
 
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use tokio::sync::{Notify, mpsc};
+use tonic::Status;
+
+use crate::capabilities::fs::BATCH;
+use crate::proto::{
+    FileEvent, FileEventKind, FileInfo, WatchFilesResponse, WatchHeartbeat, WatchSnapshot,
+    watch_files_response,
+};
+
 // ---- 队列 ----
 
 /// 队列的一项。
-enum Entry {
+pub(super) enum Entry {
     /// 一份快照（取代队列里还没发出的一切）。
     Snapshot {
         files: Vec<FileInfo>,
@@ -15,7 +29,7 @@ enum Entry {
 }
 
 /// 读 inotify 的线程和发给调用方的任务之间的队列。
-struct Queue {
+pub(super) struct Queue {
     /// (序号, 项)：序号连续递增。
     entries: VecDeque<(u64, Entry)>,
     next_seq: u64,
@@ -29,7 +43,7 @@ struct Queue {
 }
 
 impl Queue {
-    fn new(capacity: usize) -> Self {
+    pub(super) fn new(capacity: usize) -> Self {
         Self {
             entries: VecDeque::new(),
             next_seq: 0,
@@ -101,16 +115,16 @@ impl Queue {
 }
 
 /// 两边共享的状态。
-struct Shared {
-    queue: Mutex<Queue>,
-    notify: Notify,
+pub(super) struct Shared {
+    pub(super) queue: Mutex<Queue>,
+    pub(super) notify: Notify,
     /// 调用方已经放弃（或监听已经结束）：读 inotify 的线程随之退出。
-    stopped: AtomicBool,
+    pub(super) stopped: AtomicBool,
 }
 
 impl Shared {
     /// 放进一份快照（取代队列里还没发出的一切）或监听的结束（排在还没发出的事件之后）。
-    fn push(&self, entry: Entry) {
+    pub(super) fn push(&self, entry: Entry) {
         let mut queue = self.queue.lock().unwrap();
         if queue.ended {
             return;
@@ -125,19 +139,19 @@ impl Shared {
     }
 
     /// 放进一个事件；队列已满时返回 false。
-    fn event(&self, event: FileEvent) -> bool {
+    pub(super) fn event(&self, event: FileEvent) -> bool {
         let accepted = self.queue.lock().unwrap().event(event);
         self.notify.notify_one();
         accepted
     }
 
-    fn stopped(&self) -> bool {
+    pub(super) fn stopped(&self) -> bool {
         self.stopped.load(Ordering::Relaxed)
     }
 }
 
 /// 把队列发给调用方，没有别的回复时发心跳；调用方放弃时让读 inotify 的线程退出。
-async fn pump(
+pub(super) async fn pump(
     shared: Arc<Shared>,
     tx: mpsc::Sender<Result<WatchFilesResponse, Status>>,
     heartbeat: Duration,
