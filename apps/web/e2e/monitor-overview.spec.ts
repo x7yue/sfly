@@ -363,7 +363,7 @@ test("链路：各链的线路（子流程从触发它的节点分出），下�
 		"verify（执行中）",
 		"cleanup（待执行）",
 	]);
-	await expect(rows.nth(1)).toContainText("子流程 sub");
+	await expect(rows.nth(1).locator("> span:first-child")).toHaveText("sub");
 	const [spawn, sub] = await Promise.all([
 		rows.first().getByRole("listitem").filter({ hasText: "spawn" }).boundingBox(),
 		rows.nth(1).getByRole("listitem").first().boundingBox(),

@@ -30,8 +30,6 @@ export interface LineChain {
 	id: string;
 	/** 链的名称：「主链」或「子流程 <名称>」（分段，子流程名称是成员写的一段）。 */
 	label: TextPart[];
-	/** 子流程实例的短 ID，写在名称后面（运行监控的概览）；不给时不写。 */
-	instance?: string | undefined;
 	parent_chain_instance_id: string | null;
 	/** 触发这个子流程实例的异步任务节点；主链为 null。 */
 	async_node_id: string | null;
@@ -250,11 +248,6 @@ export function RunLines({
 						{/* 第一列取链名的全宽（最宽 10rem）：站名那几列分余量时不和它抢。 */}
 						<span className="flex min-w-0 max-w-40 pr-3 text-xs text-fg-3">
 							<Truncate parts={row.chain.label} />
-							{row.chain.instance && (
-								<span data-chain-id className="ml-1.5 flex-none font-mono">
-									{row.chain.instance}
-								</span>
-							)}
 						</span>
 						<ol className="col-[2/-2] m-0 grid list-none grid-cols-subgrid p-0">
 							{row.stations.map((station, k) => (

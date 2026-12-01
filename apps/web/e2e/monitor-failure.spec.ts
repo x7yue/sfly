@@ -424,7 +424,7 @@ for (const viewport of VIEWPORTS) {
 			await expect(mainChain.locator("[data-skipped-count]")).toHaveText("跳过 2");
 		});
 
-		test("链路卡片：站名分余量时不挤掉每条链的名称，有子流程的运行里「主链」「子流程 …」都完整", async ({
+		test("链路卡片：站名分余量时不挤掉每条链的名称，有子流程的运行里「主链」和子流程的名称都完整", async ({
 			page,
 			controlPlane,
 			connectAgent,
@@ -439,7 +439,7 @@ for (const viewport of VIEWPORTS) {
 			const labels = rows.locator("> span:first-child");
 			await expect(labels).toHaveCount(2);
 			await expect(labels.first()).toContainText("主链");
-			await expect(labels.nth(1)).toContainText("子流程");
+			await expect(labels.nth(1)).toHaveText("sub");
 			for (const label of await labels.all()) expect(await fits(label)).toBe(true);
 			// 站名都完整（这里的节点都没有显示名称，站名只是节点 ID）。
 			const stations = chainCard(page).locator("ol [data-truncate-clip]");
