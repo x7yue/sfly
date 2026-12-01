@@ -1,4 +1,4 @@
-import { sessionsApi } from "@sfly/schema";
+import { pendingOperationsApi, sessionsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { QueryView, TableSkeleton } from "#/components/feedback/states";
@@ -9,6 +9,7 @@ import { PAGE, SESSION } from "#/lib/copy";
 import { BACKGROUND_POLL_MS, STATUS_POLL_MS } from "#/lib/polling";
 import { useProject } from "#/lib/project";
 import { NewSession } from "#/sessions/NewSession";
+import { pendingBySession } from "#/sessions/pending-operations";
 import { SessionList } from "#/sessions/SessionList";
 
 export const Route = createFileRoute("/p/$project/_shell/sessions/")({
@@ -19,7 +20,8 @@ export const Route = createFileRoute("/p/$project/_shell/sessions/")({
 /**
  * 助手页（#542）：一个输入框（说一句话就开始一个会话，助手此刻能不能用写在输入框旁边，`NewSession`），和本项目的会话。
  * 列表在窗口重新获得焦点时和建会话之后刷新，不开事件流；有会话在做或排队时每 5 秒重新查询，排队的位置前进了、做完的会话回到空闲
- * 才看得到（#544）；别的时候每 10 秒（就绪状态里的探测结果，#498）。
+ * 才看得到（#544）；别的时候每 10 秒（就绪状态里的探测结果，#498）。项目里待批准的操作另读一份（`pendingOperationsApi.listProject`），
+ * 有的会话在状态下面写「N 条待批准」（#1085）。
  */
 function AssistantPage() {
 	const project = useProject();
@@ -32,6 +34,16 @@ function AssistantPage() {
 			query.state.data?.sessions.some((s) => s.status === "running" || s.status === "queued")
 				? STATUS_POLL_MS
 				: BACKGROUND_POLL_MS,
+		refetchIntervalInBackground: false,
+	});
+	// 各个会话待批准的操作（#1085）：会话列表的状态一列写「N 条待批准」。和列表一样窗口重新获得焦点时、每 10 秒重新读；读不到时不写，不挡列表。
+	const pending = useQuery({
+		...apiQuery(pendingOperationsApi.listProject, {
+			params: { project },
+			query: { status: "pending" },
+		}),
+		refetchOnWindowFocus: true,
+		refetchInterval: BACKGROUND_POLL_MS,
 		refetchIntervalInBackground: false,
 	});
 	useListNavigation();
@@ -54,7 +66,11 @@ function AssistantPage() {
 							<SectionHeading level={2} id="session-list-heading">
 								{SESSION.list.heading}
 							</SectionHeading>
-							<SessionList sessions={data.sessions} truncated={data.truncated} />
+							<SessionList
+								sessions={data.sessions}
+								truncated={data.truncated}
+								pending={pendingBySession(pending.data?.operations ?? [])}
+							/>
 						</section>
 					</div>
 				)}
