@@ -58,7 +58,7 @@ import {
 } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList } from "@/components/ui/tabs";
 import { Truncate } from "@/components/ui/truncate";
 import { ActionsTab } from "./ActionsTab";
 import { attemptAgentTimes } from "./attempt-clock";
@@ -67,7 +67,7 @@ import { PANEL_FLOOR } from "./detail-layout";
 import { Hint } from "./Hint";
 import { LogList, type LogPaging, type LogReveal } from "./LogList";
 import { LOG_TIME_KINDS, type LogTimeKind, setLogTimeKind, useLogTimeKind } from "./log-time-kind";
-import { type LogMoment, panelOpen, readsLogs } from "./monitor-scope";
+import { type LogMoment, needsNode, panelOpen, readsLogs } from "./monitor-scope";
 import {
 	PLATFORM_KEY,
 	useMonitor,
@@ -76,6 +76,7 @@ import {
 	useTimeAxis,
 } from "./monitor-state";
 import { type NodeRef, nodeKey } from "./node-ref";
+import { PanelTabTrigger } from "./PanelTabTrigger";
 import { QueueWaitNote } from "./QueueWaitNote";
 import type { PanelTab } from "./run-link";
 import { runLineKey } from "./run-log-reader";
@@ -246,24 +247,23 @@ export function BottomPanel({
 				<div className="flex h-9 flex-none items-center border-b border-border-soft pl-1.5">
 					<TabsList aria-label="底部面板" className="h-full gap-0 border-b-0 px-0">
 						{TABS.map(([value, label]) => (
-							<TabsTrigger
+							<PanelTabTrigger
 								key={value}
 								value={value}
+								label={label}
+								blocked={!node && needsNode(value)}
 								ref={value === "logs" ? logTab : undefined}
-								aria-label={
+								count={
+									value === "actions" && actionsShown !== null
+										? formatMetric(actionsShown)
+										: undefined
+								}
+								countLabel={
 									value === "actions" && actionsShown !== null
 										? `${TERM.action}，共 ${formatInteger(actionsShown)} 个`
 										: undefined
 								}
-								className="relative -mb-0 h-full gap-0 border-b-0 px-3 pt-0 pb-0 text-fg-3 data-active:border-transparent data-active:text-fg-1 data-active:after:absolute data-active:after:right-2 data-active:after:bottom-0 data-active:after:left-2 data-active:after:h-0.5 data-active:after:bg-primary"
-							>
-								{label}
-								{value === "actions" && actionsShown !== null && (
-									<span aria-hidden className="ml-1 font-mono text-2xs text-fg-3">
-										{formatMetric(actionsShown)}
-									</span>
-								)}
-							</TabsTrigger>
+							/>
 						))}
 					</TabsList>
 					<div className="ml-auto flex items-center gap-1.5 px-2">

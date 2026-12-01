@@ -353,7 +353,7 @@ describe("范围：底部面板的页签与展开", () => {
 	});
 
 	it("只有日志页签按内容自动收起：别的页签总是展开", () => {
-		expect(open([{ type: "tab", tab: "io" }], true)).toBe(true);
+		expect(open([{ type: "tab", tab: "attempts" }], true)).toBe(true);
 		expect(open([select("report"), { type: "tab", tab: "io" }])).toBe(true);
 	});
 
@@ -385,7 +385,7 @@ describe("范围：底部面板的页签与展开", () => {
 				{ type: "tab", tab: "logs" },
 			]),
 		).toBe(true);
-		expect(reads([{ type: "tab", tab: "io" }])).toBe(false);
+		expect(reads([{ type: "tab", tab: "attempts" }])).toBe(false);
 	});
 });
 
@@ -504,5 +504,33 @@ describe("没有变化时返回原来的状态", () => {
 		// 没有手动选过尝试时换视图也没有变化。
 		const picked = reduceScope(EMPTY_SCOPE, select("verify"));
 		expect(reduceScope(picked, { type: "view", view: "overview" })).toBe(picked);
+	});
+});
+
+describe("范围：动作、输入输出、产物只对一个节点有意义（#1060）", () => {
+	const tab = (t: "actions" | "io" | "artifacts" | "attempts"): ScopeEvent => ({
+		type: "tab",
+		tab: t,
+	});
+	const clear: ScopeEvent = { type: "select", node: null };
+
+	it("没有选中节点时切不过去，日志、尝试照常", () => {
+		for (const t of ["actions", "io", "artifacts"] as const) {
+			expect(play([tab(t)]).scope.tab).toBe("logs");
+		}
+		expect(play([tab("attempts")]).scope.tab).toBe("attempts");
+	});
+
+	it("选中节点后能切；停在其中一个时取消选中，回到日志，再选中节点也还在日志", () => {
+		expect(play([select("fetch"), tab("io")]).scope.tab).toBe("io");
+		expect(play([select("fetch"), tab("io"), clear]).scope.tab).toBe("logs");
+		expect(play([select("fetch"), tab("io"), clear, select("verify")]).scope.tab).toBe("logs");
+		// 停在「尝试」时取消选中不动。
+		expect(play([select("fetch"), tab("attempts"), clear]).scope.tab).toBe("attempts");
+	});
+
+	it("地址里给了这几个页签却没有节点（也没有失败的节点）：看的是日志", () => {
+		expect(play([address({ tab: "actions" })]).scope.tab).toBe("logs");
+		expect(play([address({ tab: "actions", node: "fetch" })]).scope.tab).toBe("actions");
 	});
 });
