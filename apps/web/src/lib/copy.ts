@@ -393,6 +393,8 @@ export const RUN_NOTIFICATION_STATUS_LABEL: Record<RunNotificationState["status"
 export const FEISHU_BOT_SETUP = {
 	add: "在飞书群里添加「自定义机器人」，把它的 Webhook 地址登记到这里。",
 	noSignature: "sfly 不支持签名校验，机器人的安全设置请用关键词或 IP 白名单。",
+	/** 没有「管理」范围的人看到的：登记、替换、删除、发送测试消息都要它（服务端照样检查）。 */
+	manageOnly: "登记、修改机器人和发送测试消息要项目的「管理」范围。",
 } as const;
 
 /**
