@@ -7,7 +7,29 @@
 #   stdout / stderr   原样写到标准输出 / 标准错误
 #   output.json       写成 $SFLY_OUTPUT
 #   exit-code         退出码，没有时是 0
+#   behavior          取消用例（cancel_cases）：先写好 case/ready，再按它等平台取消（取消标记、SIGTERM），
+#                     其余文件不看：
+#                       return-on-marker  不理 SIGTERM，看到取消标记就写成功的结果、以 0 退出（节点看到取消后正常返回）
+#                       fail-on-term      收到 SIGTERM 写失败的结果、以 1 退出
+#                       succeed-on-term   收到 SIGTERM 写成功的结果、以 0 退出
+#                       ignore-term       不理 SIGTERM，一直不退出（宽限期过后被强制杀掉）
 dir=$(cd "$(dirname "$0")/.." && pwd)/case
+behavior=$(cat "$dir/behavior" 2>/dev/null)
+if [ -n "$behavior" ]; then
+	case "$behavior" in
+	return-on-marker | ignore-term) trap '' TERM ;;
+	fail-on-term) trap 'printf "%s" "{\"status\":\"failed\",\"error\":{\"type\":\"Cancelled\",\"message\":\"收到 SIGTERM\"}}" >"$SFLY_OUTPUT"; exit 1' TERM ;;
+	succeed-on-term) trap 'printf "%s" "{\"status\":\"success\",\"outputs\":{\"done\":true}}" >"$SFLY_OUTPUT"; exit 0' TERM ;;
+	esac
+	: >"$dir/ready"
+	while :; do
+		if [ "$behavior" = return-on-marker ] && [ -e "$SFLY_CANCEL" ]; then
+			printf "%s" '{"status":"success","outputs":{"done":true}}' >"$SFLY_OUTPUT"
+			exit 0
+		fi
+		sleep 0.02
+	done
+fi
 [ -f "$dir/events.jsonl" ] && cat "$dir/events.jsonl" >"$SFLY_EVENTS"
 [ -f "$dir/stdout" ] && cat "$dir/stdout"
 [ -f "$dir/stderr" ] && cat "$dir/stderr" >&2
