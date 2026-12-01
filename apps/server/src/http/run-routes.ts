@@ -24,6 +24,7 @@ import { listRuns } from "../runs/run-list.js";
 import { getRunView, readTaskIo } from "../runs/run-read.js";
 import { secretLeafWarnings } from "../runs/secret-leaf-warnings.js";
 import { secretSizePreflight } from "../runs/secret-size-preflight.js";
+import { slotShortWarnings } from "../runs/slot-demand.js";
 import {
 	planFor,
 	presetSecretsToResolve,
@@ -155,6 +156,7 @@ export function registerRunRoutes(
 				...(orchestration
 					? await runNotificationBotWarnings(deps.db, project, orchestration.run_notification.bot)
 					: []),
+				...(await slotShortWarnings(deps.db, project, head.document)),
 				...(inputs ? secretLeafWarnings(inputs) : []),
 				...secretSize.warnings,
 				...(inputs?.withheld.warnings ?? []).map((message) => ({

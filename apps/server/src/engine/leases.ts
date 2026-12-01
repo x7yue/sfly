@@ -1,6 +1,11 @@
+import { nameWithId, shortId } from "@sfly/orchestration";
+import type { SlotHolderView } from "@sfly/schema";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, or } from "drizzle-orm";
+import type { AgentConnection } from "../agents/agent-hub.js";
 import { type AgentRef, agentKey } from "../agents/agent-ref.js";
-import type { Db } from "../db/database.js";
+import { connectionBlock, freeSlots } from "../agents/dispatch-gate.js";
+import { slotHolders } from "../agents/slot-holders.js";
+import type { Db, Tx } from "../db/database.js";
 import { ON_AGENT, tasks } from "../db/schema.js";
 import type { RunningTaskRef } from "../gateway/agent-gateway.js";
 import { anyTask, type ChainDriver, type Step, type TaskRow, taskAgent } from "./step.js";
@@ -98,12 +103,16 @@ export async function renewHeld(
 /**
  * 周期扫描（control-plane.ts）：租约过期的运行中任务以 agent_lost 失败（按重试配置派回同一个 Agent），
  * 排队超时的任务以 env_error 失败（不重试）。返回失败的任务数。
+ *
+ * Agent 重连之后在准备环境（已推送 Welcome、还没收到之后的第一次心跳）时，它手上的任务不过期（#1020）：Hello 里上报了、
+ * 控制面让它继续的尝试还在 Agent 上执行，只是准备环境期间不发心跳；准备多久（下载新的 SDK、镜像慢）不受心跳时序的约束。
+ * 第一次心跳照常续约（{@link renewHeld}），准备期间断开的连接不再算准备中，到期的照常判丢。
  */
 export async function expireTasks(
 	driver: ChainDriver,
 	db: Db,
 	now: Date,
-	isPreparing: (agent: AgentRef) => boolean,
+	hub: QueueTimeoutHub,
 ): Promise<number> {
 	const expired = (n: Date) =>
 		or(
@@ -118,15 +127,22 @@ export async function expireTasks(
 			.where(expired(step.now))
 			.orderBy(asc(tasks.seq))
 			.for("update");
+		let failed = 0;
 		for (const task of due) {
-			if (task.status === "queued") {
-				const agent = taskAgent(task);
-				const preparing = agent !== undefined && isPreparing(agent);
-				await queueTimedOut(driver, step, task, preparing ? "preparing" : "unavailable");
-			} else await agentLost(driver, step, task, "任务租约已过期");
+			if (task.status === "queued") await queueTimedOut(driver, step, task, hub);
+			else if (preparing(hub, task)) continue;
+			else await agentLost(driver, step, task, "任务租约已过期");
+			failed++;
 		}
-		return due.length;
+		return failed;
 	});
+}
+
+/** 任务的 Agent 此刻在准备环境：已推送 Welcome 的连接（`AgentHub.connection`）还没收到之后的第一次心跳（#219）。 */
+function preparing(hub: QueueTimeoutHub, task: TaskRow): boolean {
+	const agent = taskAgent(task);
+	const conn = agent && hub.connection(agent);
+	return conn !== undefined && !conn.ready;
 }
 
 /**
@@ -154,23 +170,18 @@ async function agentLost(
 	await driver.failTask(step, task, "agent_lost", `Agent ${task.agentName} 失联：${reason}`);
 }
 
-/**
- * 排队超时那一刻任务的 Agent 为什么没接：preparing 是在线、还在准备环境（Welcome 之后、第一次心跳之前，#219），
- * unavailable 是不在线或没有空闲槽位。
- */
-export type QueueTimeoutCause = "preparing" | "unavailable";
+/** 判断排队超时的原因、租约过期时 Agent 在不在准备环境要用到的连接状态：Agent 注册表（`AgentHub`）的一部分。 */
+export interface QueueTimeoutHub {
+	connection(agent: AgentRef): Pick<AgentConnection, "ready" | "info"> | undefined;
+	versionMismatch(info: { agent_version: string }): boolean;
+}
 
-const QUEUE_TIMEOUT_REASONS: Record<QueueTimeoutCause, string> = {
-	preparing: "一直在准备环境",
-	unavailable: "不在线或没有空闲槽位",
-};
-
-/** 排队超时：env_error，不重试（docs/SEMANTICS.md §3.3）；报错写明 Agent 没接的原因。 */
+/** 排队超时：env_error，不重试（docs/SEMANTICS.md §3.3）；报错写明 Agent 没接的原因（{@link queueTimeoutReason}）。 */
 export async function queueTimedOut(
 	driver: ChainDriver,
 	step: Step,
 	task: TaskRow,
-	cause: QueueTimeoutCause,
+	hub: QueueTimeoutHub,
 ): Promise<void> {
 	const seconds = Math.round(
 		((task.queueExpiresAt?.getTime() ?? 0) - task.queuedAt.getTime()) / 1000,
@@ -179,6 +190,31 @@ export async function queueTimedOut(
 		step,
 		task,
 		"env_error",
-		`排队超过 ${seconds} 秒仍未派发：Agent ${task.agentName} ${QUEUE_TIMEOUT_REASONS[cause]}`,
+		`排队超过 ${seconds} 秒仍未派发：Agent ${task.agentName} ${await queueTimeoutReason(step.tx, hub, task)}`,
 	);
 }
+
+/**
+ * 排队超时那一刻任务的 Agent 为什么没接（#475）。和派发用同一段闸门（`agents/dispatch-gate.ts`），顺序也一样：
+ * 不在线；在线、还在准备环境（Welcome 之后、第一次心跳之前，#219）；版本和控制面不一致；槽位都被占着，这时写出槽位数和
+ * 占着槽位的是哪些运行的哪些节点（含别的运行的，`slotHolders`）。都满足的情况只在槽位刚空出来、还没派发时碰到（派发时发现它
+ * 已经过了排队超时）：同样写出槽位数和现在占着的。
+ */
+async function queueTimeoutReason(tx: Tx, hub: QueueTimeoutHub, task: TaskRow): Promise<string> {
+	const agent = taskAgent(task);
+	const conn = agent && hub.connection(agent);
+	const block = connectionBlock(conn, conn ? hub.versionMismatch(conn.info) : false);
+	if (block === "offline" || !agent || !conn) return "不在线";
+	if (block === "preparing") return "一直在准备环境";
+	if (block === "version_mismatch")
+		return "的版本和控制面不一致，不派新任务（等它更新之后重新连上）";
+	const { slots } = conn.info;
+	const { holders, occupied } = await slotHolders(tx, agent);
+	const listed = holders.map(holderLabel).join("、");
+	if (freeSlots(slots, occupied) === 0) return `的 ${slots} 个槽位都被占着：${listed}`;
+	return `的 ${slots} 个槽位一直被占着，空出来时任务已经排队超时（现在占着 ${occupied} 个${occupied > 0 ? `：${listed}` : ""}）`;
+}
+
+/** 占着槽位的任务：「订单压测（运行 5e2d1c7a）的子流程 监控 里的节点 采样（sample）」。写明是哪次运行：同一个场景触发两次互相抢槽位时分得开。 */
+const holderLabel = (holder: SlotHolderView): string =>
+	`${holder.orchestration_name}（运行 ${shortId(holder.run_id)}）的${holder.chain_name === null ? "" : `子流程 ${holder.chain_name} 里的`}节点 ${nameWithId(holder.node_id, holder.display_name)}`;

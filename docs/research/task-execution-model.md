@@ -1,5 +1,7 @@
 # 执行器的进程模型：「一个任务一个进程」的开销与替代方式
 
+> 结论见 [docs/SEMANTICS.md §3.5](../SEMANTICS.md)（没有单独的 ADR），下文是当时的调研。
+
 调研日期：2026 年 11 月。背景是 issue #76：每个包节点的每次执行（每个任务、每次重试）都由 Agent 新启动一个执行器进程 `python -I -u -m sfly.runner`（`agent/src/executor.rs`、`sdk/python/src/sfly/runner.py`，ARCHITECTURE §5.4），一条链上有大量短节点或依赖很重的节点时，启动和导入会不会成为瓶颈，要不要换一种执行方式。
 
 完整测量数据（三轮，含方法、机器、提交号、样本量）在 #76 的评论里：[第一、二轮][data]、[第三轮（原型实测）][data3]。本文只写结论和关键数值。

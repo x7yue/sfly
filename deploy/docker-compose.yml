@@ -116,6 +116,8 @@ services:
       SFLY_PYTHON_INSTALL_MIRROR: ${SFLY_PYTHON_INSTALL_MIRROR:-}
       # 部署者另外放行的地址：「主机:端口」（TCP），空格分隔；写法和默认放行的见 .env.example。
       SFLY_WORKBENCH_EGRESS: ${SFLY_WORKBENCH_EGRESS:-}
+      # 上游 DNS 的 IP（#1005）：出网名单认不出 Docker 的上游、日志里叫你写它时才写，见 .env.example。
+      SFLY_WORKBENCH_DNS: ${SFLY_WORKBENCH_DNS:-}
     # 本次的 IPv4、IPv6 规则写好之后才在本网络命名空间的 127.0.0.1:47123 上应答（工作台的入口脚本也等它）。
     healthcheck:
       test: [CMD, curl, -q, --noproxy, "*", -fsS, --max-time, "2", -o, /dev/null, "http://127.0.0.1:47123/"]

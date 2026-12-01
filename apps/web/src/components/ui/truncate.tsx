@@ -14,7 +14,7 @@ import { type TextPart, untrustedPartsPlain, untrustedPlain } from "#/lib/untrus
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 /**
- * 单行截断（docs/DESIGN-SYSTEM.md「长文本与截断」）：放不下时末尾省略；真的被截断时，悬停或键盘聚焦都会弹出全文。
+ * 单行截断（docs/DESIGN-SYSTEM.md §6.5「长文本、截断与列宽」）：放不下时末尾省略；真的被截断时，悬停或键盘聚焦都会弹出全文。
  * 全文始终在 DOM 里（读屏、页内查找、复制拿到的都是全文），提示只是给看得见的人补上被截掉的部分。
  *
  *   <Truncate>{scenario.name}</Truncate>                                   // 普通文字：截断时可以 Tab 到它
@@ -24,7 +24,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
  *   <Truncate parts={[member("scenario.name", name), fixed` · `, …]} />    // 一行里拼着几段别人写的文字：每段在自己的边界上处理
  *
  * **别人写的文字（Agent 报的名称和版本、节点的元信息、产物的名称……）传 `untrusted`**：和 `UntrustedText` 一样，文字方向隔离在自己的范围里，
- * 看不见的字符和控制字符写成看得见的样子（提示里的全文也是）；没传 `untrusted` 的 `Truncate` 不处理文字（docs/DESIGN-SYSTEM.md「不可信的文字」）。
+ * 看不见的字符和控制字符写成看得见的样子（提示里的全文也是）；没传 `untrusted` 的 `Truncate` 不处理文字（docs/DESIGN-SYSTEM.md §6.8「不可信的文字」）。
  * 带 `keepEnd` 时写出来的字符是 `⟨U+202E⟩` 这样的一小段字（按字符数截，放不了组件），否则是和 `UntrustedText` 一样的一小块。
  *
  * 按钮、链接里除了文字还有图标、徽标，或者有好几段文字都可能被截断时，传 `render` 和 `label`（提示里的全文）：

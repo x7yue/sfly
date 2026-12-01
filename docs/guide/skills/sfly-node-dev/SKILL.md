@@ -60,7 +60,9 @@ description: 开发 sfly 节点包：新增或修改 `@node` 节点、本地调�
 - 同一个节点里多次调用辅助函数是正常用法：默认的产物名、日志文件名每次调用不同，前一次的不会被覆盖；要自己决定名字就传 `stdout_artifact`、`csv_artifact`、`log_path` 这类参数。字段后缀：`*_path` 是本地路径、`*_artifact` 是产物名称、`*_ref` 是产物引用（下载地址，不是本地路径，别拿去 `open`）。
 
 ### 取消与清理
-- 取消或超时时，节点里会抛出 `sfly.Cancelled`（`BaseException` 的子类）。捕获异常时写 `except Exception` 或更具体的类型，让 `Cancelled` 继续往外传；清理代码放在 `finally` / `with` 里，宽限期 10 秒内要做完。后台线程轮询 `ctx.cancelled()`。
+- 取消、超时、被停止子流程节点停止时，平台先写取消标记（`ctx.cancelled()` 从此为真），紧接着发 SIGTERM，节点里抛出 `sfly.Cancelled`（`BaseException` 的子类），宽限期（默认 10 秒）过后整棵进程树被强制杀掉。捕获异常时写 `except Exception` 或更具体的类型，让 `Cancelled` 继续往外传；清理代码放在 `finally` / `with` 里，宽限期内要做完。后台线程轮询 `ctx.cancelled()`。
+- 收尾开始之后，节点怎么结束都不影响结局：看到 `ctx.cancelled()` 为真后正常返回也记成已取消（或超时、已停止），不是成功，输出丢弃。节点自己发现该收尾了、又要执行 `finally` 里的清理时，写 `raise sfly.Cancelled("……")`：随后送达的 SIGTERM 不会再打断清理（SDK 0.6.0 起）。不要用 `sfly.context.cancelled_error`，它已弃用；只从 `sfly` 导入公开的名字（`sfly.Cancelled`、`ctx.cancelled()`），不要导入 `sfly.context` 里的东西。
+- 测试「标记已经设了、信号还没到」：`run_node(..., cancel_when=..., signal_delay=1)`，取消时先写标记、1 秒后才发 SIGTERM，断言 `result.status == "cancelled"` 和 `finally` 里存的东西完整。
 - 节点结束后还要存活的资源（启动的进程、造的测试数据）：由创建它的节点输出句柄，清理写成另一个节点，并提醒用户在场景里把它设为 always 节点。
 
 ### 状态与依赖

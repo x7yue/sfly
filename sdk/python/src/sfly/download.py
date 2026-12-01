@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import IO
 from urllib.parse import unquote_to_bytes, urlsplit
 
-from sfly.context import ArtifactDownloadError, cancelled_error
+from sfly.context import ArtifactDownloadError, Cancelled
 
 #: 每次读写的块大小：内存占用与产物大小无关。
 _CHUNK = 64 * 1024
@@ -71,7 +71,7 @@ def download(
     和 `AgentSocket.call` 同一个口径。
     """
     if cancelled():
-        raise cancelled_error("任务正在收尾，下载中止")
+        raise Cancelled("任务正在收尾，下载中止")
     if not isinstance(ref, str) or not ref.strip():
         raise ArtifactDownloadError(f"产物引用无效：应为非空字符串，实际是 {ref!r}")
     target = Path(dest)
@@ -228,7 +228,7 @@ def _write(
         with part.open("wb") as out:
             for chunk in chunks():
                 if cancelled():
-                    raise cancelled_error("任务正在收尾，下载中止")
+                    raise Cancelled("任务正在收尾，下载中止")
                 out.write(chunk)
         os.replace(part, target)
     finally:
@@ -261,7 +261,7 @@ def _sleep(seconds: float, cancelled: Callable[[], bool]) -> None:
     deadline = time.monotonic() + seconds
     while (left := deadline - time.monotonic()) > 0:
         if cancelled():
-            raise cancelled_error("任务正在收尾，下载中止")
+            raise Cancelled("任务正在收尾，下载中止")
         time.sleep(min(left, _CANCEL_POLL))
 
 
