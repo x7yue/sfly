@@ -1,5 +1,5 @@
 // 同一台 Agent 上同一个节点包只能装一个版本（ADR 0002：所有节点包共用一个 Python 环境），任务执行期间 Agent 不持锁：
-// 另一个版本装上时会换掉正在执行的任务的代码（#449）。触发前的预检（runs/preflight.ts）和派发（engine.ts 的 #prepareAssign）
+// 另一个版本装上时会换掉正在执行的任务的代码（#449）。触发前的预检（runs/preflight.ts）和派发（dispatch-protocol.ts 的 #prepareAssign）
 // 都用这里的判断：控制面自己的任务记录里，这台 Agent 上准备中、执行中的任务各用着哪个版本，不靠 Agent 上报。
 import { nodeNameWithId } from "@sfly/orchestration";
 import { sql } from "drizzle-orm";

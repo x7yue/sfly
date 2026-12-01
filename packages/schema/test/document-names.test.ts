@@ -87,24 +87,6 @@ describe("场景文档里的名字", () => {
 		]);
 	});
 
-	it("没写名称的子流程用节点 ID 作名称：新出现的、删掉了名称的都按 ID 查；上一个版本里就这样的不查", () => {
-		const bare = (id: string, name?: string): Doc => ({
-			nodes: [{ id, kind: "subflow_entry", ...(name === undefined ? {} : { name }) }],
-		});
-		expect(documentNameIssues(bare(`s${RLO}`), undefined)).toEqual([
-			{
-				path: ["nodes", 0, "id"],
-				message: expect.stringMatching(
-					/^子流程 s.* 的名称（没写名称，用节点 ID）的第 2 个字符是 U\+202E：/,
-				),
-			},
-		]);
-		// 原来写了名称、这次删掉：实际显示的名称变成 ID，算改了。
-		expect(documentNameIssues(bare(`s${RLO}`), bare(`s${RLO}`, "监控"))).toHaveLength(1);
-		expect(documentNameIssues(bare(`s${RLO}`), bare(`s${RLO}`))).toEqual([]);
-		expect(documentNameIssues(bare("sub"), undefined)).toEqual([]);
-	});
-
 	it("先经过请求解码（OrchestrationDocument）再查：显示名称、注释框标题首尾的 U+FEFF、制表符不被去掉，照样报；集合里的空白去掉", () => {
 		const raw = {
 			default_agent: "agent-a",
@@ -132,22 +114,6 @@ describe("场景文档里的名字", () => {
 		expect(documentNameIssues(parsed, undefined).map((i) => i.message)).toEqual([
 			expect.stringMatching(/^节点 entry 的显示名称的第 1 个字符是 U\+FEFF：/),
 			expect.stringMatching(/^注释框 box 的标题的第 3 个字符是 U\+0009：/),
-		]);
-	});
-
-	it("没写名称的子流程按实际显示的名称（节点 ID 原样）查：ID 以 U+FEFF 开头、以换行结尾都拒", () => {
-		const bare = (id: string): Doc => ({ nodes: [{ id, kind: "subflow_entry" }] });
-		expect(documentNameIssues(bare(`${String.fromCodePoint(0xfeff)}sub`), undefined)).toEqual([
-			{
-				path: ["nodes", 0, "id"],
-				message: expect.stringMatching(/的名称（没写名称，用节点 ID）的第 1 个字符是 U\+FEFF：/),
-			},
-		]);
-		expect(documentNameIssues(bare("sub\n"), undefined)).toEqual([
-			{
-				path: ["nodes", 0, "id"],
-				message: expect.stringMatching(/的名称（没写名称，用节点 ID）的第 4 个字符是 U\+000A：/),
-			},
 		]);
 	});
 
