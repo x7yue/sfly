@@ -10,7 +10,8 @@ import {
 	versionsSearch,
 } from "./results";
 import { commitTotals, shortHash } from "./session-text";
-import { applyEvent, emptyTimeline, initialTimeline, prependHistory } from "./timeline";
+import { applyEvent, emptyTimeline } from "./timeline";
+import { initialTimeline, prependHistory } from "./timeline-history";
 import { initialSession, reduceSession } from "./use-session-timeline";
 
 // 会话页右侧的「成果」和时间线上的两行平台记录（#547）：都只由 `platform` 事件生成。助手在对话里说的不进来：模型说「运行成功了」但没有真的
