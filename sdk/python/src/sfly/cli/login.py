@@ -35,7 +35,7 @@ from sfly.cli import credentials, project_record
 from sfly.cli.client import ApiError, Client, check_address, without_userinfo
 from sfly.cli.errors import EXIT_ERROR, CliError
 from sfly.cli.home import DEFAULT_SERVER, control_plane_url
-from sfly.cli.output import Output
+from sfly.cli.output import Output, write
 from sfly.cli.project import LoginProject, ProjectEntry, record_at_login, role_label
 from sfly.cli.safe_text import printable
 
@@ -125,7 +125,7 @@ def _interactive() -> bool:
 
 def _ask(prompt: str) -> str:
     """在终端里问一句：提问写到 stderr（stdout 只放结果，`--json` 时是 JSON）。"""
-    print(prompt, end="", file=sys.stderr, flush=True)
+    write(prompt, sys.stderr, end="", flush=True)
     try:
         return input().strip()
     except EOFError:
@@ -255,12 +255,12 @@ def _ask_project(projects: list[ProjectEntry], default: str) -> str | None:
     """在终端里问命令默认用哪个项目：输入项目标识（不收序号：标识本身可以是数字，序号会和它混），
     直接回车是 `default`。列表和提问都写到 stderr，不混进 stdout（`--json` 的输出）。"""
     ids = [p.id for p in projects]
-    print("你能进这些项目：", file=sys.stderr)
+    write("你能进这些项目：", sys.stderr)
     for project in projects:
-        print(
+        write(
             f"  {printable(project.id)}  {printable(project.display_name)}"
             f"（{role_label(project)}）",
-            file=sys.stderr,
+            sys.stderr,
         )
     while True:
         answer = _ask(f"命令默认用哪个项目？输入项目标识，直接回车是 {default}：")
@@ -268,7 +268,7 @@ def _ask_project(projects: list[ProjectEntry], default: str) -> str | None:
             return default
         if answer in ids:
             return answer
-        print(f"没有 {printable(answer)}：输入上面列出的项目标识", file=sys.stderr)
+        write(f"没有 {printable(answer)}：输入上面列出的项目标识", sys.stderr)
 
 
 def _issue(client: Client, body: dict[str, Any], *, retry_suffix: bool) -> Issued:
