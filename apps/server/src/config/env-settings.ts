@@ -14,7 +14,7 @@
 // docs/ARCHITECTURE.md。
 import { LOGIN_TOUCH_INTERVAL_MS } from "../auth/access-guard.js";
 import { parseInitialAdmin } from "../auth/bootstrap.js";
-import type { ControlPlaneOptions } from "../control-plane.js";
+import type { ControlPlaneOptions } from "../control-plane-options.js";
 import { parseCorsOrigins } from "../http/cors.js";
 import { parseTrustProxy } from "../http/trust-proxy.js";
 import { byteLimitBytesFromMb, byteLimitMessage, isByteLimit } from "./byte-limit.js";
