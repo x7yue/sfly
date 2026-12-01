@@ -6,7 +6,7 @@ import type { ComponentProps } from "react";
  * React Flow UI 的 BaseHandle（https://reactflow.dev/ui/components/base-handle，拉取后按设计体系改写）：
  * 端口常显的小圆点。`data-state`：
  *   connected  已连接——实心
- *   open       链尾，可以从这里拖线追加——虚线空心
+ *   open       链尾，可以从这里拖线连到另一个节点——虚线空心
  *   idle       未连接——空心
  * 调度端口（`variant="dispatch"`）是信号色描边的菱形。位置与尺寸由使用方以 style 给出。
  * 可按的范围比看到的圆点大（透明的 `::before`），拖线不必对准 9px 的圆点。已连接的端口不扩大：

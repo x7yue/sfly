@@ -10,9 +10,8 @@ import { type DocEdge, type SfNode, toFlowNode } from "#/components/canvas/flow"
 import { idStem, newDocNode } from "./add-node";
 
 /**
- * 新建子流程一步完成（#187）：添加异步任务节点时顺手建好子流程，或从异步任务节点的调度端口拖线到空白处新建子流程入口。
- * 两种都得到子流程入口节点和一条调度连线；名称的检查与新建子流程入口相同（add-node.ts 的 newSubflowNameProblem），
- * 调度端口能不能拖出新的子流程见 @sfly/orchestration 的 outgoingProblem。
+ * 新建子流程一步完成（#187）：添加异步任务节点时勾选「同时新建子流程」，顺手建好子流程入口节点和一条调度连线；
+ * 名称的检查与新建子流程入口相同（add-node.ts 的 newSubflowNameProblem）。
  */
 
 /** 随异步任务节点一起新建的子流程入口节点（画布节点），以及从异步任务节点连过去的调度连线。 */

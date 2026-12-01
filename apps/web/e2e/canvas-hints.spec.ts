@@ -88,16 +88,19 @@ test("端口的命中范围比圆点大：从圆点外几像素按下也能拖�
 	const port = nodeCard(page, "ping").locator('.react-flow__handle[data-handleid="chain"].source');
 	// 圆点的外观不变：直径仍是 9px。
 	expect(await port.evaluate((el) => getComputedStyle(el).width)).toBe("9px");
-	// 在圆点右边、圆点之外 4px 处按下（那里是画布空白处，以前会拖动画布）。
+	// 在圆点右边、圆点之外 4px 处按下（那里是画布空白处，以前会拖动画布）：拖动中画出连线，画布不动。
 	const dot = await box(port);
 	const x = dot.x + dot.width + 4;
 	const y = dot.y + dot.height / 2;
+	const entry = await box(nodeCard(page, "entry"));
 	await page.mouse.move(x, y);
 	await page.mouse.down();
 	await page.mouse.move(x + 40, y + 60, { steps: 4 });
 	await page.mouse.move(x + 80, y + 110, { steps: 4 });
+	await expect(page.locator(".react-flow__connection-path")).toBeVisible();
 	await page.mouse.up();
-	const menu = page.getByRole("dialog", { name: "添加节点" });
-	await expect(menu).toBeVisible();
-	await expect(menu.getByText("新节点接在 ping 之后")).toBeVisible();
+	await expect(page.locator(".react-flow__connection-path")).toHaveCount(0);
+	expect(await box(nodeCard(page, "entry"))).toEqual(entry);
+	// 松开在空白处不加节点（#816）。
+	await expect(page.getByRole("dialog", { name: "添加节点" })).toHaveCount(0);
 });

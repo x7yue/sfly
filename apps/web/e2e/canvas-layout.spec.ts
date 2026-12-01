@@ -1,7 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { AssignedTask } from "../../server/test/support/fake-agent.js";
 import {
-	addMenu,
 	createEditorScenario,
 	dock,
 	editorDocument,
@@ -39,26 +38,26 @@ test("1280 宽检查器拖到最宽：画布留得下小地图和工具条，两
 	expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(panel.x - 8);
 });
 
-test("没有来源的新节点不盖住子流程区域：落在区域标题栏上也会挪到区域外", async ({
+test("不连线的新节点不盖住子流程区域：粘贴在区域标题栏上也会挪到区域外", async ({
 	page,
+	context,
 	controlPlane,
 }) => {
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
 	const region = page.getByRole("region", { name: "子流程 sub_entry" });
 	const area = await box(region);
 
-	// 在子流程区域标题栏上的空白处右键添加节点：卡片中心就落在区域里。
+	// 复制 ping，在子流程区域标题栏上的空白处右键粘贴：卡片中心就落在区域里。
+	await nodeCard(page, "ping").click();
+	await page.keyboard.press("ControlOrMeta+c");
+	await expect(page.getByText("已复制节点 ping")).toBeVisible();
 	await page.mouse.click(area.x + area.width * 0.5, area.y + 8, { button: "right" });
-	await paneMenu(page)
-		.getByRole("menuitem", { name: /添加节点/ })
-		.click();
-	await addMenu(page)
-		.getByRole("option", { name: /停止子流程/ })
-		.click();
-	await expect(nodeCard(page, "stop_subflow_1")).toBeVisible();
+	await paneMenu(page).getByRole("menuitem", { name: /粘贴/ }).click();
+	await expect(nodeCard(page, "ping_1")).toBeVisible();
 
-	const added = await box(nodeCard(page, "stop_subflow_1"));
+	const added = await box(nodeCard(page, "ping_1"));
 	expect(overlap(added, await box(region))).toBe(false);
 	for (const other of ["entry", "fetch", "dispatch", "ping", "sub_entry", "sub_ping"]) {
 		expect(overlap(added, await box(nodeCard(page, other))), other).toBe(false);

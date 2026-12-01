@@ -12,8 +12,7 @@ import type { TextPart } from "#/lib/untrusted-text";
  *
  * 改接过程中判断目标端口能不能接（isValidConnection）和松开后的拒绝原因，都要按改接的规则——原来那条连线不算，
  * 所以编辑器的连线检查先问 `problem`：正在改接时返回 null（可以接）或拒绝原因，没有在改接时返回 undefined。
- * 被拒绝或松开在空白处时 React Flow 不调用 onReconnect，连线留在原处；`active` 时编辑器的 onConnectEnd
- * 只提示拒绝原因，不弹添加节点菜单。
+ * 被拒绝或松开在空白处时 React Flow 不调用 onReconnect，连线留在原处。
  */
 export function useReconnect(
 	docRef: RefObject<StoredOrchestrationDocument>,
@@ -25,7 +24,6 @@ export function useReconnect(
 	applyRef.current = apply;
 	return useMemo(
 		() => ({
-			active,
 			problem(next: DocEdge): TextPart[] | null | undefined {
 				const edge = active.current;
 				if (!edge) return undefined;
