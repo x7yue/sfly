@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { ParamType, STORED_NODE_KINDS } from "../orchestration-document.js";
 import { orPending } from "../pending-operations.js";
-import { RunLogNodesParam } from "../run-log-scope.js";
 import { SessionRef } from "../sessions.js";
 import { CurrentAction } from "./actions.js";
 import { ClockOffsetView } from "./clock-offset.js";
@@ -11,13 +10,13 @@ import { PreflightAgent } from "./orchestrations.js";
 import { PresetView } from "./presets.js";
 
 /**
- * 运行、任务日志与产物接口的契约（约定见 ./contract.ts）。
+ * 运行与产物接口的契约（约定见 ./contract.ts；任务日志的在 ./logs.ts）。
  * 运行视图由 apps/server/src/runs/run-read.ts 生成：参数、输入、输出、错误信息与进度文字里的
  * secret 值都已在控制面替换成掩码。
  */
 
 /** 路径里的 ID：不是 UUID 时控制面返回 404（与找不到相同），所以这里只要求是字符串。 */
-/** 运行 id（任务的日志、动作、产物接口里是任务 id）。 */
+/** 运行 id（任务的动作、产物接口里是任务 id）。 */
 const IdParams = z.object({ id: z.string() });
 
 export const RunStatus = z.enum(["running", "success", "failed", "cancelled"]);

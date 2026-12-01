@@ -1,4 +1,12 @@
+import { z } from "zod";
+import { RunLogNodesParam } from "../run-log-scope.js";
+import { download, endpoint, stream, Timestamp } from "./contract.js";
+
 /** 任务日志与按运行合并的日志接口的契约（约定见 ./contract.ts）。 */
+
+/** 路径里的 ID：不是 UUID 时控制面返回 404（与找不到相同），所以这里只要求是字符串。 */
+/** 任务 id（按运行的日志接口里是运行 id）。 */
+const IdParams = z.object({ id: z.string() });
 
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 /** WARN 和 ERROR：关注项来源节点的日志异常、「其他警告与错误」都看这两级。 */
