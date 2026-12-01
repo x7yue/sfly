@@ -45,10 +45,10 @@ export const actionField = (key: string, value: string, secrets: SecretSet): [st
 ];
 
 /** 读取时：存下的名称再按此刻的 secret 值打一遍码。 */
-export const maskedName = (name: string, secrets: SecretSet): string => secrets.mask(name);
+const maskedName = (name: string, secrets: SecretSet): string => secrets.mask(name);
 
 /** 读取时：存下的失败原因再按此刻的 secret 值打一遍码。 */
-export const maskedReason = (reason: string | null, secrets: SecretSet): string | null =>
+const maskedReason = (reason: string | null, secrets: SecretSet): string | null =>
 	reason === null ? null : secrets.mask(reason);
 
 /** 读取时：存下的字段（键和值）再按此刻的 secret 值打一遍码。 */

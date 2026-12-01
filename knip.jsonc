@@ -35,15 +35,48 @@
 		},
 		"apps/server": {
 			// 性能测试的各项：perf/main.ts 按目录读 perf/items/ 下的文件、动态 import。
-			"entry": ["perf/items/*.ts"]
+			"entry": ["perf/items/*.ts"],
+			"ignoreIssues": {
+				// MAX_OUTPUT_BYTES：sdk/python/tests/test_cross_language_constants.py 按源码正则 `^export const MAX_OUTPUT_BYTES = …;` 读它，和执行器、Agent 的上限比对。
+				"src/engine/output-limit.ts": ["exports"]
+			}
 		},
 		"apps/assistant": {
-			// 假的 pi：测试以 `node test/support/fake-pi*.mjs` 起子进程，不 import。
-			"entry": ["test/support/fake-pi*.mjs"]
+			"entry": [
+				// 假的 pi：测试以 `node test/support/fake-pi*.mjs` 起子进程，不 import。
+				"test/support/fake-pi*.mjs",
+				// 远程工具扩展：scripts/build-extension.ts 用 esbuild 打包，pi 加载它的默认导出。
+				"src/extension/extension.ts"
+			]
+		},
+		"packages/schema": {
+			"ignoreIssues": {
+				// 读契约注释的测试用的契约（union-member-docs.test.ts）：harvestDocs 按名字拼 `typeof C.<名字>` 交给 TypeScript 读，不 import。
+				"test/support/union-docs-contract.ts": ["exports"]
+			}
 		},
 		"apps/web": {
 			// shadcn CLI 的别名目标（components.json 的 aliases.utils）：代码直接 import "cn"，这个文件留给 CLI 生成组件时用。
-			"entry": ["src/lib/utils.ts"]
+			"entry": ["src/lib/utils.ts"],
+			// shadcn（和 React Flow UI）拉下来的组件按原样导出整套子组件：现在没用到的留着，要用时直接 import，不再改生成的文件。
+			"ignoreIssues": {
+				// shadcn 的 badge：badgeVariants 给别的组件套同样的样式。
+				"src/components/ui/badge.tsx": ["exports"],
+				// shadcn 的 command：CommandSeparator 等子组件。
+				"src/components/ui/command.tsx": ["exports"],
+				// shadcn 的 dialog：DialogClose、DialogOverlay、DialogPortal。
+				"src/components/ui/dialog.tsx": ["exports"],
+				// shadcn 的 dropdown-menu：子菜单、复选项、Portal。
+				"src/components/ui/dropdown-menu.tsx": ["exports"],
+				// shadcn 的 kbd：KbdGroup。
+				"src/components/ui/kbd.tsx": ["exports"],
+				// shadcn 的 sheet：SheetTrigger。
+				"src/components/ui/sheet.tsx": ["exports"],
+				// shadcn 的 table：TableFooter、TableCaption。
+				"src/components/ui/table.tsx": ["exports"],
+				// React Flow UI 的 base-node：BaseNodeHeader、BaseNodeContent。
+				"src/components/ui/base-node.tsx": ["exports"]
+			}
 		},
 		"packages/client": {
 			// 类型层的断言：tsc -p .（typecheck）检查它们，不运行。

@@ -4,7 +4,7 @@
  */
 
 /** 默认项目：迁移时建出，没有上次用的项目时去它。 */
-export const DEFAULT_PROJECT = "default";
+const DEFAULT_PROJECT = "default";
 
 const LAST_PROJECT_KEY = "sfly:last-project";
 

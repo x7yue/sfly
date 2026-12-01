@@ -118,7 +118,7 @@ export const OVERSIZE_NOTICE = `这次运行的 secret 参数的值太多或太�
 export const SPLIT_CONTEXT_MAX_CHARS = 16 * 1024;
 
 /** 值的 JSON 文本（`JSON.stringify` 返回不了文本的值，例如 undefined，退回 `String`）。 */
-export const jsonText = (value: unknown): string => JSON.stringify(value) ?? String(value);
+const jsonText = (value: unknown): string => JSON.stringify(value) ?? String(value);
 
 /**
  * 一个字符串的字符数（Unicode 码点，一个 emoji 算一个）：和 `Array.from(text).length`、Python 的 `len` 一致，孤立的代理项各算一个；

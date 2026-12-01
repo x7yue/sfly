@@ -16,7 +16,7 @@ export function sealWebhookUrl(key: Buffer, project: string, name: string, url: 
 }
 
 /** 不能读的机器人行：Webhook 地址还是升级前的明文（启动时的搬迁没做完）。 */
-export class WebhookNotSealed extends Error {
+class WebhookNotSealed extends Error {
 	override readonly name = "WebhookNotSealed";
 }
 

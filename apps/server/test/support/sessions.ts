@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { SessionEventBody } from "@sfly/schema";
 import pg from "pg";
 
-export const USAGE = { input: 1200, output: 80, cache_read: 900, cache_write: 0 };
+const USAGE = { input: 1200, output: 80, cache_read: 900, cache_write: 0 };
 
 /** 用户每一句话的 ID（控制面收到时分配）。 */
 export const messageId = (n: number) => `5d1c0a7e-3b2f-4c68-9a41-00000000000${n}`;

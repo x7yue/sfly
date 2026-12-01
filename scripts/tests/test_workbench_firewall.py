@@ -367,6 +367,37 @@ def test_startup_writes_deny_rules_then_the_allowlist_and_only_then_answers_read
     ]
 
 
+def test_while_a_name_cannot_be_resolved_the_next_round_comes_sooner(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # 启动时 DNS 不通（#832）：一个地址都没放行。DNS 恢复之后几秒内放行，不用干等 60 秒；
+    # 解析得了之后回到每 60 秒一轮。同一个名字接着失败只记一次日志。
+    answers: list[set[str] | None] = [None, None, {"104.16.0.1"}, {"104.16.0.1"}]
+
+    def lookup(host: str, port: int) -> set[str]:
+        answer = answers.pop(0)
+        if answer is None:
+            raise OSError("Temporary failure in name resolution")
+        return answer
+
+    written: list[int] = []
+    waits: list[float] = []
+
+    def write(command: str, rules: str) -> None:
+        if command == "iptables-restore":
+            written.append(sum("--dport" in line for line in rules.splitlines()))
+
+    grants = firewall.Grants([Entry("astral.sh", 443, cdn=True)], lookup)
+    firewall.run(grants, write, lambda: None, waits.append, rounds=3)
+    # 先只放行回环；第 0 轮、第 1 轮解析不了（没有放行）；第 2 轮解析得了；第 3 轮照常。
+    assert written == [0, 0, 0, 1, 1]
+    assert waits == [firewall.RETRY_SECONDS, firewall.RETRY_SECONDS, firewall.REFRESH_SECONDS]
+    err = capsys.readouterr().err
+    assert err.count("这一轮解析不了 astral.sh") == 1
+    assert "解析得了之前每 5 秒再试" in err
+    assert "astral.sh 又解析得了" in err
+
+
 def test_a_failing_rule_write_never_answers_ready() -> None:
     def write(command: str, rules: str) -> None:
         raise firewall.subprocess.CalledProcessError(1, command)

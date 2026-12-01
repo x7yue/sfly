@@ -19,7 +19,7 @@ const ping = (id: string, extra: Record<string, unknown> = {}) => ({
  * 压测期间监控：主链 entry → spawn（触发子流程「监控」）→ load → stop（停止「监控」）→ cleanup；
  * 子流程 mon → watch → flush（always）。
  */
-export const STOP_SCENARIO = {
+const STOP_SCENARIO = {
 	default_agent: "agent-a",
 	nodes: [
 		{ id: "entry", kind: "entry", params: [] },

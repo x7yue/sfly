@@ -100,7 +100,7 @@ import { printError, printInfo, printWarning } from "./util/output.js";
 import { periodic } from "./util/periodic.js";
 import { safeError } from "./util/safe-error.js";
 
-export interface ListenOptions {
+interface ListenOptions {
 	host?: string;
 	/** 0 表示随机端口。 */
 	port?: number;

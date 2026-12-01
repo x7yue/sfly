@@ -188,11 +188,11 @@ export const LOGIN_ONLY_ROUTES = {
  * 不带凭据（和只带共享令牌）的请求一律 401（#494，ADR 0029「强制」）：说明写明怎么带上凭据。个别接口有自己的说明。
  * 公开的接口（`system`）和账号类接口里不看凭据的（登录、初始化、状态、登出）不走到这里。
  */
-export const CREDENTIAL_REQUIRED =
+const CREDENTIAL_REQUIRED =
 	"需要登录或令牌：命令行运行 `sfly login`（脚本里设环境变量 SFLY_API_TOKEN），控制台先登录，API 客户端在 `token` 里给个人令牌或项目令牌（请求头 `Authorization: Bearer <令牌>`）";
 
 /** 不带凭据时 401 的说明里另有要说的接口。 */
-export const CREDENTIAL_REQUIRED_MESSAGES: Readonly<Record<string, string>> = {
+const CREDENTIAL_REQUIRED_MESSAGES: Readonly<Record<string, string>> = {
 	"POST /projects/:project/sessions":
 		"建会话需要登录的用户：先登录控制台，或者在命令行运行 `sfly login`，再带上登录 Cookie 或个人令牌" +
 		"（`Authorization: Bearer <个人令牌>`）；不带凭据、项目令牌、会话令牌都不行（会话令牌代发起人干活，建会话要有发起人）",

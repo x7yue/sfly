@@ -524,6 +524,60 @@ describe("审查补的几处", () => {
 	});
 });
 
+describe("名字是原型上的名字（#917）", () => {
+	it("add_node 加包名叫 constructor 的节点、场景还没锁定它：锁定到默认版本", () => {
+		const ctorCatalog: PackageCatalog = new Map([
+			...catalog,
+			[packageKey("constructor", "1.0.0"), [{ name: "scan", inputs: io({}), outputs: io({}) }]],
+		]);
+		const result = applyEditOperations(
+			doc(),
+			[EditOperation.parse({ op: "add_node", id: "c1", package: "constructor", node: "scan" })],
+			{
+				...context,
+				catalog: ctorCatalog,
+				defaultVersion: (name: string) => (name === "constructor" ? "1.0.0" : undefined),
+				packageNames: [...context.packageNames, "constructor"],
+			},
+		);
+		if (!result.ok) throw new Error(result.problem.message);
+		expect(result.doc.packages).toEqual({ http: "1.0.0", constructor: "1.0.0" });
+	});
+
+	it("set inputs.__proto__：拒绝并写明原因（以前「成功」了却什么都没改）；inputs.constructor、inputs.toString 照常是自己的键", () => {
+		const unknownType = doc();
+		unknownType.packages = { ...unknownType.packages, svc: "9.9.9" };
+		(unknownType.nodes[2] as { package: string; node: string }).package = "svc";
+		(unknownType.nodes[2] as { package: string; node: string }).node = "scan";
+		const reserved = apply(
+			[{ op: "set", node: "report", field: "inputs.__proto__", value: "x" }],
+			unknownType,
+		);
+		expect(reserved).toMatchObject({
+			ok: false,
+			problem: {
+				message:
+					"第 1 个操作（set）：输入名 __proto__ 不能用：它是 JavaScript 里对象原型的名字，按名字取值、赋值都会出错。换一个名字",
+			},
+		});
+		const changed = okDoc(
+			[
+				{ op: "set", node: "report", field: "inputs.constructor", value: "c" },
+				{ op: "set", node: "report", field: "inputs.toString", value: "t" },
+			],
+			unknownType,
+		);
+		const inputs = nodeOf(changed, "report")?.inputs as Record<string, unknown>;
+		expect(Object.entries(inputs)).toEqual([
+			["url", "http://b.test"],
+			["constructor", "c"],
+			["toString", "t"],
+		]);
+		const removed = okDoc([{ op: "set", node: "report", field: "inputs.constructor" }], changed);
+		expect(Object.keys(nodeOf(removed, "report")?.inputs as object)).toEqual(["url", "toString"]);
+	});
+});
+
 describe("相近的节点 ID", () => {
 	const ids = ["entry", "fetch_data", "fetch_meta", "report", "check_1", "check_2"];
 	it("大小写、分隔符、少一两个字、是其中一段：按相近程度排", () => {

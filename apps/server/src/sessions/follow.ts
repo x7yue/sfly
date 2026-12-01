@@ -7,7 +7,7 @@ export const REPLAY_BATCH = 200;
  * 补发期间最多缓冲多少条实时事件。补发要等客户端读走一批才发下一批，客户端慢的时候实时事件会堆在这里；
  * 堆过这个数就关掉这条流，让客户端带着 `Last-Event-ID` 重连（已经收到的持久事件不会重复，不持久的由快照补上）。
  */
-export const LIVE_BUFFER_LIMIT = 5_000;
+const LIVE_BUFFER_LIMIT = 5_000;
 
 /** 补发期间缓冲的实时事件超过了上限：这条流要关掉让客户端重连。 */
 export class FollowOverflowError extends Error {

@@ -34,13 +34,13 @@ export type TrackId = "top" | "child";
 export const TRACK_IDS: readonly TrackId[] = ["top", "child"];
 
 /** 每桶的像素宽度：一个桶里的两个动作画出来会挨在一起、分不开。 */
-export const BUCKET_PX = 2;
+const BUCKET_PX = 2;
 /** 至少这么长（像素）的动作一条条画出来，不进密度带。 */
-export const LONG_PX = 16;
+const LONG_PX = 16;
 /** 小旗的宽度（像素）：挤在一起的常见名称的标记，隔开这么远才再画一面。 */
-export const FLAG_PX = 12;
+const FLAG_PX = 12;
 /** 每条轨道一条条画出来的动作最多这么多；多出来的按短动作处理，进密度带。 */
-export const MAX_BARS = 200;
+const MAX_BARS = 200;
 /** 密度带三档的起点：每桶至少几个（含没读到、按平均分进来的）。 */
 const LEVEL_FROM = [2, 8, 32] as const;
 
@@ -49,7 +49,7 @@ const LEVEL_FROM = [2, 8, 32] as const;
  * （1 个，「下单」有 128 万个）是少见的，「下单」不是。名称都不多时没有少见的：能分开时本来就一个个画出来。
  * 依据是摘要里每种名称的个数（`names`），动作和标记一起算。
  */
-export const RARE_SHARE = 0.01;
+const RARE_SHARE = 0.01;
 export const RARE_MAX = 50;
 
 export function rareNames(names: readonly ActionNameCount[]): ReadonlySet<string> {
@@ -91,7 +91,7 @@ export interface TrackItem {
 }
 
 /** 位置都是看的范围里的比例（0–1）。 */
-export interface TrackBar {
+interface TrackBar {
 	from: number;
 	to: number;
 	item: TrackItem;
@@ -109,7 +109,7 @@ export interface TrackTick {
 	marker: boolean;
 }
 
-export interface TrackFlag {
+interface TrackFlag {
 	at: number;
 	item: TrackItem;
 }
@@ -122,7 +122,7 @@ export interface BandRun {
 	unread: boolean;
 }
 
-export interface CountOnlySpan {
+interface CountOnlySpan {
 	from: number;
 	to: number;
 }

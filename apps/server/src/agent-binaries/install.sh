@@ -122,17 +122,49 @@ unit_value() {
 	printf '%s' "$1" | sed 's/%/%%/g'
 }
 
+# 下载遇到能恢复的错误时多等一会儿再试，合起来能扛住约 1 分钟的中断（#832）；404、403 这类确定的失败马上报出来，成功时不等。
+# - curl：--retry 只重试 5xx、408、429、超时和 DNS 解析失败；--retry-delay 10 每 10 秒一次，最多再试 6 次。拒绝连接要
+#   --retry-connrefused（curl 7.52 起），老的 curl 没有就不加。
+# - GNU wget：--tries=12 --waitretry=10，两次之间依次等 1、2……10 秒（合起来约 65 秒），加上拒绝连接；有
+#   --retry-on-host-error（DNS 解析失败）、--retry-on-http-error（5xx、408、429）的版本也加上。404 不重试。
+#   BusyBox 的 wget 没有这些选项，照旧不重试。
+# 第三方安装脚本（uv 的）里改不了参数的 curl、wget，经 user_agent_config 写的配置文件用同样的设置。
+curl_retry_options() {
+	if curl --retry-connrefused -V >/dev/null 2>&1; then
+		echo '--retry 6 --retry-delay 10 --retry-connrefused'
+	else
+		echo '--retry 6 --retry-delay 10'
+	fi
+}
+
+# 支持时输出 GNU wget 的重试选项（每行一个，wgetrc 里的写法：`键 = 值`）；BusyBox 的 wget 不输出。
+wget_retry_settings() {
+	wget --version 2>/dev/null | grep -q 'GNU Wget' || return 0
+	printf 'tries = 12\nwaitretry = 10\nretry_connrefused = on\n'
+	wget_help=$(wget --help 2>/dev/null)
+	case $wget_help in *--retry-on-host-error*) printf 'retry_on_host_error = on\n' ;; esac
+	case $wget_help in *--retry-on-http-error*) printf 'retry_on_http_error = 408,429,500,502,503,504\n' ;; esac
+}
+
 # download <地址> <保存到> [netrc]：第三个参数是 netrc 时 curl 也读 ~/.netrc（只用在从镜像下载 uv 的安装脚本那一次：镜像要认证时凭据在那里；
 # 下载 Agent 二进制不用：坏的 ~/.netrc 会让以前装得上的机器失败，default 项还会把凭据以 Basic 发给控制面）。
 download() {
 	if command -v curl >/dev/null 2>&1; then
+		retry=$(curl_retry_options)
 		if [ "${3:-}" = netrc ]; then
-			curl -fsSL --netrc-optional -A "$user_agent" -o "$2" "$1"
+			# shellcheck disable=SC2086 # 重试选项按空白拆成多个参数
+			curl -fsSL $retry --netrc-optional -A "$user_agent" -o "$2" "$1"
 		else
-			curl -fsSL -A "$user_agent" -o "$2" "$1"
+			# shellcheck disable=SC2086 # 重试选项按空白拆成多个参数
+			curl -fsSL $retry -A "$user_agent" -o "$2" "$1"
 		fi
 	elif command -v wget >/dev/null 2>&1; then
-		wget -q -U "$user_agent" -O "$2" "$1"
+		# wgetrc 的写法换成命令行的 `-e 键=值`（每个设置一个 -e）。
+		set -- "$1" "$2"
+		for setting in $(wget_retry_settings | tr -d ' '); do set -- "$@" -e "$setting"; done
+		wget_url=$1 wget_out=$2
+		shift 2
+		wget -q "$@" -U "$user_agent" -O "$wget_out" "$wget_url"
 	else
 		die "需要 curl 或 wget"
 	fi
@@ -153,6 +185,13 @@ user_agent_config() (
 			fi
 		done
 		printf 'user-agent = "%s"\n' "$user_agent"
+		# 下载失败时多等一会儿再试（见 curl_retry_options）。
+		if command -v curl >/dev/null 2>&1; then
+			for option in $(curl_retry_options); do
+				case $option in --*) printf '\n%s' "${option#--}" ;; *) printf ' = %s' "$option" ;; esac
+			done
+			echo
+		fi
 		# 用镜像时：镜像要认证，凭据在 ~/.netrc 里，uv 的安装脚本里改不了参数的 curl 也要读它（没有 ~/.netrc 时不受影响）。
 		# 没有镜像时不加：uv 从官方来源下载，不需要 ~/.netrc，也不能把里面 default 项的凭据发给官方来源。
 		if [ -n "${mirror:-}" ]; then printf 'netrc-optional\n'; fi
@@ -161,6 +200,7 @@ user_agent_config() (
 		f=${WGETRC:-${HOME:+$HOME/.wgetrc}}
 		if [ -n "$f" ] && [ -f "$f" ]; then cat "$f" && echo; fi
 		printf 'user_agent = %s\n' "$user_agent"
+		if command -v wget >/dev/null 2>&1; then wget_retry_settings; fi
 	} >"$1/wgetrc"
 )
 
@@ -441,6 +481,8 @@ install_dev() {
 	echo "安装 sfly CLI ${SFLY_VERSION}：$SFLY_URL/simple/"
 	(
 		if [ -n "$python_mirror" ]; then export UV_PYTHON_INSTALL_MIRROR="$python_mirror"; fi
+		# 下载失败时多试几次（#832）：uv 默认 3 次、前后约 6 秒；8 次指数退避，合起来约 1 分钟。只重试能恢复的错误。
+		export UV_HTTP_RETRIES="${UV_HTTP_RETRIES:-8}"
 		set -- tool install --index "sfly=$SFLY_URL/simple/"
 		if [ -n "$pypi_mirror" ]; then set -- "$@" --default-index "$pypi_mirror"; fi
 		"$uv" "$@" "sfly[cli]==$SFLY_VERSION"

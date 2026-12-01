@@ -39,7 +39,7 @@ export async function migrationsCopy(
  * 启动只数行；`projects` 只留 `id`、`workbench_agent`（触发前的预检读它，#497）和默认项目这一行；`api_tokens` 列和真表一致，只是没有约束）。
  * 升级前要删掉（{@link dropStartupStubs}），由真正的迁移来建。
  */
-export const STARTUP_STUB_SQL = `CREATE TABLE "users" ("id" uuid PRIMARY KEY NOT NULL);
+const STARTUP_STUB_SQL = `CREATE TABLE "users" ("id" uuid PRIMARY KEY NOT NULL);
 --> statement-breakpoint
 CREATE TABLE "projects" ("id" text PRIMARY KEY NOT NULL, "workbench_agent" text);
 --> statement-breakpoint

@@ -6,6 +6,7 @@ import {
 	hasSessionBuildTag,
 	isSessionBuildOf,
 	PackageMetadata,
+	reservedIoNames,
 	type SessionBuildView,
 	sessionBuildTag,
 } from "@sfly/schema";
@@ -20,7 +21,7 @@ import { type NodeTypeView, packageWithDefaultCharts } from "./default-charts.js
 import { sameVersion } from "./pep440.js";
 
 /** 节点包归档内的元信息文件名（与 sfly CLI 一致）。 */
-export const METADATA_FILE = "sfly-package.json";
+const METADATA_FILE = "sfly-package.json";
 
 /**
  * 发布被拒的原因：`conflict` 是 `包名@版本` 已经有了（换一个版本号能过，会话构建的命令行据此换序号重试）；
@@ -52,7 +53,7 @@ export interface PackageVersion {
 	metadata: Omit<PackageMetadata, "nodes"> & { nodes: NodeTypeView[] };
 }
 
-export interface PackageVersionSummary {
+interface PackageVersionSummary {
 	version: string;
 	sha256: string;
 	size: number;
@@ -163,7 +164,7 @@ const toSummary = (row: Row): PackageVersionSummary => ({
 });
 
 /** 解析并校验节点包归档：根目录下恰好一个 sfly-package.json 和一个 wheel。 */
-export function readPackageArchive(archive: Uint8Array): PackageMetadata {
+function readPackageArchive(archive: Uint8Array): PackageMetadata {
 	const wheels: string[] = [];
 	let entries: Record<string, Uint8Array>;
 	try {
@@ -192,6 +193,11 @@ export function readPackageArchive(archive: Uint8Array): PackageMetadata {
 	} catch {
 		throw new PackageError("invalid_package", `${METADATA_FILE} 不是合法的 JSON`);
 	}
+	// 叫 `__proto__` 的输入、输出（#917）：解析之后就没有了，先看原始的 JSON。
+	const reserved = reservedIoNames(
+		typeof json === "object" && json !== null ? (json as { nodes?: unknown }).nodes : undefined,
+	);
+	if (reserved.length > 0) throw new PackageError("invalid_package", reserved.join("；"));
 	const parsed = PackageMetadata.safeParse(json);
 	if (!parsed.success) {
 		const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(根)"}: ${i.message}`);

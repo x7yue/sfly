@@ -63,7 +63,7 @@ interface NodeChart {
  * 有异常的在前，其余按作者的顺序）；刚设为关注项、读数里还没有的排在关注项最后；其他图表按声明的顺序。
  * 是不是关注项看场景的列表（点「关注」后立刻变），异常只看读数。
  */
-export function orderCharts(
+function orderCharts(
 	charts: readonly ChartView[],
 	readings: readonly RunFocusItem[],
 	focused: (chart: string) => boolean,

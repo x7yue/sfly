@@ -255,21 +255,55 @@ async fn stat(
         .map(tonic::Response::into_inner)
 }
 
-/// 起一台 Agent 监听一个空闲端口，返回它和端口；不等它连上控制面。
-fn agent_on_a_free_port(cp: &FakeControlPlane, name: &str) -> (support::AgentProcess, u16) {
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+/// 起一台 Agent，返回它和它的能力端口；不等它连上控制面。端口由它自己向系统要（端口 0），从它监听上之后打印的那一行
+/// 得知（有的测试里控制面不读 Hello）。先找空闲端口再交给它的话，中间这个端口可能被别人拿走：Agent 监听不了，
+/// 调用连到别人那里（#832）。没等到这一行就直接失败，写明原因（退出状态、读标准错误出错、超时）和已读到的标准错误。
+async fn agent_on_a_free_port(cp: &FakeControlPlane, name: &str) -> (support::AgentProcess, u16) {
+    const LISTENING: &str = "listening for other agents on port ";
     let mut options = AgentOptions::new(&cp.url, name);
-    options.args = vec!["--listen-port".into(), port.to_string()];
+    options.args = vec!["--listen-port".into(), "0".into()];
+    options.pipe_stderr = true;
     // 被控制面拒绝之后很快重试：放行之后不用等默认的退避。
     options.env = vec![
         ("SFLY_REJECTED_RETRY_MIN_MS", "100"),
         ("SFLY_REJECTED_RETRY_MAX_MS", "200"),
     ];
-    (spawn_agent(options), port)
+    let mut agent = spawn_agent(options);
+    let stderr = support::capture_stderr(&mut agent);
+    let deadline = tokio::time::Instant::now() + support::WAIT;
+    loop {
+        // 先看读到哪里为止，再看行：结束之前读到的行都已经在列表里，不会漏掉最后那一行。
+        let end = stderr.end();
+        let lines = stderr.lock().unwrap().clone();
+        if let Some(port) = lines
+            .iter()
+            .find_map(|line| line.strip_prefix(LISTENING)?.parse::<u16>().ok())
+        {
+            return (agent, port);
+        }
+        let problem = match end {
+            Some(Err(error)) => Some(error),
+            Some(Ok(())) => Some(
+                match tokio::time::timeout(support::WAIT, agent.child.wait()).await {
+                    Ok(Ok(status)) => format!("它退出了（{status}）"),
+                    Ok(Err(error)) => format!("它关掉了标准错误，取退出状态出错：{error}"),
+                    Err(_) => format!("它关掉了标准错误，但 {:?} 内没有退出", support::WAIT),
+                },
+            ),
+            None if tokio::time::Instant::now() >= deadline => {
+                Some(format!("{:?} 内没有打印「{LISTENING}…」", support::WAIT))
+            }
+            None => None,
+        };
+        if let Some(problem) = problem {
+            panic!(
+                "Agent {name} 没有报出能力端口：{problem}\n已读到的标准错误：\n{}",
+                lines.join("\n")
+            );
+        }
+        #[allow(clippy::disallowed_methods)] // 等 Agent 打印监听上的那一行，同时看它有没有退出
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }
 
 /// 被调用的 Agent 还没连上控制面（刚启动、重启之后）：以 UNAVAILABLE 拒绝，调用方当成连不上、照常重连，
@@ -278,15 +312,11 @@ fn agent_on_a_free_port(cp: &FakeControlPlane, name: &str) -> (support::AgentPro
 async fn before_it_reaches_the_control_plane_calls_are_unavailable_then_pass() {
     let cp = FakeControlPlane::start().await;
     cp.reject_every_connection(Code::Unauthenticated, "not yet");
-    let (_agent, port) = agent_on_a_free_port(&cp, "ticket-early");
+    let (_agent, port) = agent_on_a_free_port(&cp, "ticket-early").await;
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("known.txt");
     std::fs::write(&file, "hello").unwrap();
     let ticket = tickets::ticket("ticket-early");
-    support::wait_until("the capability port", || {
-        std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
-    })
-    .await;
     let status = stat(port, &ticket, &file).await.unwrap_err();
     assert_eq!(status.code(), Code::Unavailable, "{status:?}");
     assert_eq!(
@@ -306,7 +336,7 @@ async fn before_it_reaches_the_control_plane_calls_are_unavailable_then_pass() {
 async fn an_agent_whose_welcome_has_no_project_refuses_without_asking_to_retry() {
     let cp = FakeControlPlane::start().await;
     cp.omit_project();
-    let (_agent, port) = agent_on_a_free_port(&cp, "ticket-no-project");
+    let (_agent, port) = agent_on_a_free_port(&cp, "ticket-no-project").await;
     cp.hello(0).await;
     cp.ready().await;
     let dir = tempfile::tempdir().unwrap();

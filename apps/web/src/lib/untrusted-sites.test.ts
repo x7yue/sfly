@@ -266,7 +266,7 @@ const REGIONS: Region[] = [
 	},
 	{
 		region:
-			"运行抽屉：标题和说明、参数（含引用的密钥）、预设下拉、触发前检查（含运行通知的机器人没有登记的警告）、运行摘要（含运行通知的机器人和失败、丢弃的原因）",
+			"运行抽屉：标题和说明、参数（含引用的密钥）、预设下拉、触发前检查（含运行通知的机器人没有登记的警告）、触发人、运行摘要（含运行通知的机器人和失败、丢弃的原因）",
 		files: [
 			"run-drawer/RunDrawer.tsx",
 			"run-drawer/ParamField.tsx",
@@ -276,6 +276,7 @@ const REGIONS: Region[] = [
 			"run-drawer/RunSummary.tsx",
 		],
 		fields: [
+			"account.name",
 			"scenario.name",
 			"scenario.description",
 			"param.name",
@@ -493,8 +494,12 @@ const REGIONS: Region[] = [
 		fields: ["secret.name", "account.name", "scenario.name", "preset.name", "param.name"],
 	},
 	{
-		region: "项目：顶栏的项目切换、进不了项目的页面（含地址里的项目标识）",
-		files: ["components/projects/ProjectSwitcher.tsx", "components/projects/NoProject.tsx"],
+		region: "项目：顶栏的项目切换、进不了项目的页面（含地址里的项目标识）、项目设置页的标题",
+		files: [
+			"components/projects/ProjectSwitcher.tsx",
+			"components/projects/NoProject.tsx",
+			"routes/p/$project/_shell/settings.tsx",
+		],
 		fields: ["project.display_name", "project.id"],
 	},
 	{
@@ -570,6 +575,70 @@ function sourceFiles(dir: string): string[] {
 	});
 }
 
+/** 字段表里的字段（按属性名认）：`x.name`、`x.display_name` …… */
+const FIELD_PATH = String.raw`[a-zA-Z_][\w?.]*\.(?:name|display_name|description|note|title|node_id|id|orchestration_name|updated_by|version|chain_name|subflow_name)`;
+
+/** 不算：根是全大写的常量（`TERM.title`）。 */
+const isConstant = (expression: string) => /^[A-Z][A-Z_]*\./.test(expression);
+
+/** 这个位置在注释行里（注释里写的例子不算）。 */
+const inComment = (source: string, index: number) =>
+	/^\s*(?:\*|\/\/)/.test(source.slice(source.lastIndexOf("\n", index - 1) + 1, index));
+
+/** `{x.name}` 这样裸写成 JSX 子节点的字段（`Truncate untrusted` 的内容不算）。 */
+function bareFields(source: string): string[] {
+	const bare = new RegExp(String.raw`(^|[^=\w$])\{\s*(${FIELD_PATH})\s*\}`, "g");
+	return [...source.matchAll(bare)].flatMap((m) => {
+		const expression = m[2] as string;
+		if (isConstant(expression)) return [];
+		const at = m.index + (m[1] as string).length;
+		const before = source.slice(0, at);
+		const tag = before.slice(before.lastIndexOf("<"));
+		if (/^<Truncate\b[^>]*\buntrusted\b[^>]*>\s*$/s.test(tag)) return [];
+		return inComment(source, at) ? [] : [expression];
+	});
+}
+
+/**
+ * 插在 JSX 子节点里的模板字符串中的字段：`${x.display_name}` 所在的模板字符串，往前找到包着它的 `{`，这个 `{` 是 JSX 子节点的开头
+ * （前面是标签的 `>`、上一个子节点的 `}`，或者文字），不是属性值（`aria-label={…}`）、模板插值（`${`）、函数体或对象。
+ * 用正则认，不是语法分析：认不出的写法（先赋给变量再显示）发现不了，新写的地方直接用 MemberText。
+ */
+function templateFieldsInJsx(source: string): string[] {
+	const interpolation = new RegExp(String.raw`\$\{\s*(${FIELD_PATH})\s*\}`, "g");
+	return [...source.matchAll(interpolation)].flatMap((m) => {
+		const expression = m[1] as string;
+		if (isConstant(expression) || inComment(source, m.index)) return [];
+		const tick = source.lastIndexOf("`", m.index);
+		if (tick < 0) return [];
+		// 从模板字符串的开头往前，找没有配对的 `{`。
+		let depth = 0;
+		let open = -1;
+		for (let i = tick - 1; i >= 0; i--) {
+			const c = source[i];
+			if (c === "}") depth++;
+			else if (c === "{") {
+				if (depth === 0) {
+					open = i;
+					break;
+				}
+				depth--;
+			} else if (c === ";" && depth === 0) break;
+		}
+		if (open < 0 || source[open - 1] === "$") return [];
+		const lead = source.slice(0, open).trimEnd();
+		const last = lead.at(-1) ?? "";
+		const jsxChild =
+			(last === ">" && !lead.endsWith("=>")) ||
+			last === "}" ||
+			(last.codePointAt(0) ?? 0) > 0x7f ||
+			(/\w$/.test(lead) &&
+				!/\b(?:else|try|finally|do|return)$/.test(lead) &&
+				/<[^>]*>[^<>]*$/.test(lead));
+		return jsxChild ? [expression] : [];
+	});
+}
+
 describe("别人写的文字的清单：区域 × 字段", () => {
 	const listed = REGIONS.flatMap(({ files }) => files);
 
@@ -609,25 +678,16 @@ describe("别人写的文字的清单：区域 × 字段", () => {
 		// `{x.name}`、`{x.node_id}` 这样把成员（或别人）写的字段裸写成 JSX 的子节点：组件不会处理它。字段表（lib/member-fields）里的
 		// 字段要经 `MemberText`、`member(…)` 或 `Truncate untrusted` 显示。根是全大写的常量（`TERM.title`）、`Truncate untrusted` 的
 		// 内容不算；剩下的每一处要么改掉，要么在豁免表里写明为什么不是成员写的。
-		const bare =
-			/(^|[^=\w$])\{\s*([a-zA-Z_][\w?.]*\.(?:name|display_name|description|note|title|node_id|id|orchestration_name|updated_by|version|chain_name|subflow_name))\s*\}/g;
+		// 拼进 JSX 子节点里的模板字符串（`{cond && `${x.display_name} `}`）同样是裸写：字段插在模板字符串里，整串原样成了子节点。
 		const found = sourceFiles(SRC)
 			.filter((path) => path.endsWith(".tsx"))
 			.map((path) => relative(SRC, path))
 			.filter((file) => !IMPLEMENTATION.has(file))
 			.flatMap((file) => {
 				const source = readFileSync(join(SRC, file), "utf8");
-				return [...source.matchAll(bare)].flatMap((m) => {
-					const expression = m[2] as string;
-					if (/^[A-Z][A-Z_]*\./.test(expression)) return [];
-					const before = source.slice(0, m.index + (m[1] as string).length);
-					const tag = before.slice(before.lastIndexOf("<"));
-					if (/^<Truncate\b[^>]*\buntrusted\b[^>]*>\s*$/s.test(tag)) return [];
-					// 注释里的例子不算。
-					const line = before.slice(before.lastIndexOf("\n") + 1);
-					if (/^\s*(?:\*|\/\/)/.test(line)) return [];
-					return [`${file}: ${expression}`];
-				});
+				return [...bareFields(source), ...templateFieldsInJsx(source)].map(
+					(expression) => `${file}: ${expression}`,
+				);
 			});
 		expect(
 			[...BARE_ALLOWED.keys()].filter((site) => !found.includes(site)),

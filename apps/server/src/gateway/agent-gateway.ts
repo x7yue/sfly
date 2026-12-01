@@ -93,7 +93,7 @@ export const AGENT_MESSAGE_MAX_BYTES = 80 * 1024 * 1024;
 export const AGENT_MAX_CONCURRENT_STREAMS = 4;
 
 /** 一条消息超过上限、这条连接被关闭：只有哪台 Agent、来源地址、声明的大小和上限，没有消息的任何内容。 */
-export interface MessageTooLarge {
+interface MessageTooLarge {
 	/** 哪台 Agent；握手（Hello）之前还不知道。 */
 	agent: string | undefined;
 	/** 连接的来源地址。 */

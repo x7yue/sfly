@@ -4,9 +4,12 @@ import {
 	isNodeTimeout,
 	isQueueTimeout,
 	isRemovedNodeKind,
+	lockedVersion,
 	nodeTimeoutMessage,
 	OrchestrationNode,
 	queueTimeoutMessage,
+	RESERVED_IO_NAME,
+	reservedIoNameMessage,
 	SETTABLE_NODE_FIELDS,
 	type StoredNode,
 	type StoredOrchestrationDocument,
@@ -299,7 +302,7 @@ function addNode(
 	if (operation.after !== undefined && !findNode(doc, operation.after)) {
 		return unknownNode(doc, operation.after);
 	}
-	const locked = doc.packages[pkg];
+	const locked = lockedVersion(doc.packages, pkg);
 	if (locked !== undefined && operation.version !== undefined && operation.version !== locked) {
 		return fail(
 			`场景锁定的是 ${pkg}@${locked}，同一个包在一个场景里只能用一个版本；换版本用 pull / push 改 packages`,
@@ -442,6 +445,8 @@ function setField(
 	let next: Record<string, unknown>;
 	if (input && node.kind === "package") {
 		const name = field.slice(INPUT_PREFIX.length);
+		// 输入名 `__proto__`（#917）：文档里存不下这个键（解析时被去掉），往普通对象上按这个名字赋值改的是原型，以前「成功」了却什么都没改。
+		if (name === RESERVED_IO_NAME) return fail(reservedIoNameMessage("输入"));
 		const inputs = { ...node.inputs };
 		if (value === undefined) delete inputs[name];
 		else inputs[name] = value;

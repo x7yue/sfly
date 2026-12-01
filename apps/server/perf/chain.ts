@@ -8,7 +8,7 @@
 import { distribution } from "./latency.js";
 
 /** 一个节点（链上一个任务）的开始与结束（毫秒）。 */
-export interface ChainTask {
+interface ChainTask {
 	startedMs: number;
 	endedMs: number;
 }

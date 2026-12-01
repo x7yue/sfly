@@ -34,7 +34,7 @@ aarch64 | arm64) platform=linux/arm64 ;;
 	exit 2
 	;;
 esac
-docker build --quiet --platform "$platform" -f apps/assistant/Dockerfile \
+bash scripts/retry.sh docker build --quiet --platform "$platform" -f apps/assistant/Dockerfile \
 	--build-arg NODE_MAJOR="$(cat .node-version)" -t "$image" out/assistant >/dev/null
 
 fail() {

@@ -34,15 +34,6 @@ export async function slowDown(
 	);
 }
 
-/** 去掉 {@link slowDown} 加的触发器。 */
-export async function speedUp(
-	url: string,
-	table: string,
-	event: "insert" | "update",
-): Promise<void> {
-	await sql(url, `drop trigger if exists probe_${table}_${event} on ${table}`);
-}
-
 /**
  * 等到有一个活动中的查询包含 `fragment`，结束那个连接（`pg_terminate_backend`，和数据库重启、网络中断时
  * 连接被断开一样）；返回结束了几个，超时没等到返回 0。
