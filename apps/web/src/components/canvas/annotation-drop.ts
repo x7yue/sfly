@@ -13,7 +13,7 @@ import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
  * - 松手时抓着的那张卡片的中心落在哪个注释框里（几个框叠着时取最里面、面积最小的那个），拖动的节点里还不在这个框里的
  *   加入它。在节点本来就在的框里挪动不算加入；普通拖动只会加入，不会离开原来的框（框跟着成员走）。
  * - 按住 Alt 拖动是「拖出」：拖动的节点不再算原来那些注释框的直接成员（节点成员，或者子流程成员的入口），
- *   框不跟着走，松手时从这些框里移出；移出后没有成员的注释框一起删除，和移出最后一个成员一样。
+ *   框不跟着走，松手时从这些框里移出；移出后没有成员的注释框留着、画布上不再画（删除只在检查器里，#818）。
  *   按住 Alt 拖回原来的框里就留在里面。
  */
 export interface AnnotationDrop {
@@ -21,7 +21,7 @@ export interface AnnotationDrop {
 	dragged: readonly string[];
 	/** 松手时加入的注释框，和要加进去的节点（拖动的节点里还不在框里的那些）。 */
 	join: { id: string; title: string; nodes: readonly string[] } | null;
-	/** 按住 Alt 拖出的注释框；`emptied`：移出后它没有成员了，会一起删除。 */
+	/** 按住 Alt 拖出的注释框；`emptied`：移出后它没有成员了，框不再画出来。 */
 	leave: readonly { id: string; title: string; emptied: boolean }[];
 }
 
@@ -130,6 +130,8 @@ export function dropHint(drop: AnnotationDrop): TextPart[] | null {
 	];
 	if (parts.length === 0) return null;
 	const tail: TextPart[] =
-		emptied.length > 0 ? [fixed`；`, ...emptied, fixed`没有别的成员，会一起删除`] : [];
+		emptied.length > 0
+			? [fixed`；`, ...emptied, fixed`没有别的成员，框不再显示，要在检查器里删除`]
+			: [];
 	return [fixed`松手`, ...parts.flatMap((p, i) => (i === 0 ? p : [fixed`，`, ...p])), ...tail];
 }

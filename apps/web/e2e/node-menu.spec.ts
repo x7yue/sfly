@@ -35,7 +35,7 @@ test.beforeEach(async ({ context }) => {
 	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 });
 
-test("节点右键和 Shift+F10 打开同一个菜单，关闭后焦点回到节点；菜单里没有「创建副本」「复制」「重命名」（#817）；入口节点没有「删除」，没有连线的方向禁用并说明原因", async ({
+test("节点右键和 Shift+F10 打开同一个菜单，关闭后焦点回到节点；菜单里没有「创建副本」「复制」「重命名」（#817）、「添加注释框」（#818）；入口节点没有「删除」，没有连线的方向禁用并说明原因", async ({
 	page,
 	controlPlane,
 }) => {
@@ -45,7 +45,6 @@ test("节点右键和 Shift+F10 打开同一个菜单，关闭后焦点回到节
 	const items = [
 		"复制节点 ID",
 		"复制输出引用",
-		"添加注释框CtrlG",
 		"加入注释框没有可以加入的注释框",
 		"移出注释框这个节点不在注释框里",
 		"断开入线",
@@ -85,7 +84,6 @@ test("节点右键和 Shift+F10 打开同一个菜单，关闭后焦点回到节
 	await expect(menu.getByRole("menuitem")).toHaveText([
 		"复制节点 ID",
 		"复制输出引用这个节点没有声明输出",
-		"添加注释框CtrlG",
 		"加入注释框没有可以加入的注释框",
 		"移出注释框这个节点不在注释框里",
 		"断开入线这个节点没有入线",

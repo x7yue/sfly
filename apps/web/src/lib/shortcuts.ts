@@ -104,16 +104,6 @@ export const SHORTCUTS = [
 		keys: "Backspace",
 		canvasOnly: true,
 	},
-	// 注释框（editor/ScenarioEditor.tsx）：用选中的节点新建（和节点菜单的「添加注释框」一样），删除选中的注释框（成员节点不动）。
-	// Ctrl+G 本来是浏览器的「查找下一个」，在画布上让给新建注释框。
-	{ id: "canvas-annotate", group: "编排画布", label: "用选中的节点新建注释框", keys: "Ctrl+G" },
-	{
-		id: "canvas-annotation-delete",
-		group: "编排画布",
-		label: "删除选中的注释框",
-		keys: "Ctrl+Shift+G",
-		canvasOnly: true,
-	},
 	// 节点菜单（components/canvas/FlowCanvas.tsx）：焦点在节点卡片上时打开，菜单键同样可以。
 	{
 		id: "canvas-node-menu",
@@ -132,6 +122,15 @@ export const SHORTCUTS = [
 	{ id: "canvas-inspector", group: "编排画布", label: "检查器", keys: "I" },
 	{ id: "canvas-chain", group: "编排画布", label: "沿链切换节点", keys: "←/→", displayOnly: true },
 	{ id: "canvas-subflow", group: "编排画布", label: "进出子流程", keys: "↓/↑", displayOnly: true },
+	// 键盘多选（components/canvas/FlowCanvas.tsx）：按住 Shift 沿链或进出子流程，走到的节点加进选中的一组；
+	// 选中几个节点后 Tab 到浮动工具条的「新建注释框」（注释框只能从这里新建，#818）。
+	{
+		id: "canvas-extend",
+		group: "编排画布",
+		label: "加选节点",
+		keys: "Shift+←/→/↓/↑",
+		displayOnly: true,
+	},
 	{
 		id: "canvas-to-inspector",
 		group: "编排画布",

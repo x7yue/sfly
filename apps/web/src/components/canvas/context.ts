@@ -117,13 +117,11 @@ export interface PortState {
 
 /**
  * 可编辑画布上注释框和多选的操作（FlowCanvas 的 `annotationEdit`）：浮动工具条、把节点拖进拖出注释框。
- * 对场景的修改都在使用方，每个操作是一步撤销（拖进拖出和那次拖动合成一步）。改标题只在检查器里（#817）。
+ * 对场景的修改都在使用方，每个操作是一步撤销（拖进拖出和那次拖动合成一步）。改标题、删除注释框只在检查器里（#817、#818）。
  */
 export interface AnnotationEdit {
 	setColor(id: string, color: AnnotationColor): void;
-	/** 删除注释框，成员节点不动。 */
-	remove(id: string): void;
-	/** 用这组节点新建注释框（成员的记法和节点菜单的「添加注释框」一样）。 */
+	/** 用这组节点新建注释框（多选的浮动工具条，新建注释框只有这一处，#818）。 */
 	create(ids: readonly string[]): void;
 	/** 拖动节点松手时加入、移出注释框。 */
 	drop(drop: AnnotationDrop): void;
