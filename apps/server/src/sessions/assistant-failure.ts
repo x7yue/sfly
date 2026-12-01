@@ -1,3 +1,12 @@
+import type {
+	AssistantErrorCode,
+	AssistantHealth,
+	ReadinessProblem,
+	SessionErrorCode,
+	SessionEventBody,
+} from "@sfly/schema";
+import { AssistantError, AssistantUnreachableError } from "./assistant-client.js";
+
 interface Failure {
 	status: 409 | 503;
 	code: SessionErrorCode;
@@ -12,7 +21,7 @@ interface Failure {
  * 域名解析不了、没有路由、建立连接就超时）才是一定没有开始，认不出的错也算未知（白名单，
  * {@link AssistantUnreachableError.outcomeUnknown}、`outcomeUnknown()`）。
  */
-function promptMayHaveStarted(error: unknown): boolean {
+export function promptMayHaveStarted(error: unknown): boolean {
 	if (error instanceof AssistantError) return error.status >= 500 && error.status !== 503;
 	if (error instanceof AssistantUnreachableError) return error.outcomeUnknown;
 	// 别的错（请求体序列化不了、环境变量生成出错……）发生在请求发出之前，这一轮一定没有开始。
@@ -23,7 +32,7 @@ function promptMayHaveStarted(error: unknown): boolean {
  * 这一轮没有开始，原因是助手服务此刻起不了新的一轮：连不上（请求一个字节都没发出去），或者助手服务回 503（含 `process_limit`）。
  * 别的明确的拒绝（409、4xx）是这一个会话的事，不算；结果未知的也不算（{@link promptMayHaveStarted}）。
  */
-function assistantCannotStart(error: unknown): boolean {
+export function assistantCannotStart(error: unknown): boolean {
 	if (error instanceof AssistantError) return error.status === 503;
 	if (error instanceof AssistantUnreachableError) return !error.outcomeUnknown;
 	return false;
@@ -63,7 +72,7 @@ function agoText(elapsedMs: number): string {
 }
 
 /** 助手服务没接住这一轮：翻译成接口的错误码和这一轮的结局。 */
-function describeFailure(error: unknown): Failure {
+export function describeFailure(error: unknown): Failure {
 	if (error instanceof AssistantError) {
 		// 说明是按错误码给的固定的一句（`AssistantError.message`），助手服务自己写的那句话只进日志。
 		const code: AssistantErrorCode | undefined = error.code;
@@ -97,7 +106,7 @@ function describeFailure(error: unknown): Failure {
  * 回给请求的人、写进就绪状态和 `turn_end` 的说明：连不上的一句（只有原因的种类，见 {@link AssistantUnreachableError}），
  * 别的意外错误只说「助手服务出错」，原文只进日志。
  */
-function publicMessage(error: unknown): string {
+export function publicMessage(error: unknown): string {
 	if (error instanceof AssistantUnreachableError || error instanceof AssistantError) {
 		return error.message;
 	}
@@ -105,7 +114,7 @@ function publicMessage(error: unknown): string {
 }
 
 /** 控制面补的 `turn_end`：这一轮没有交到助手服务手上，没有工具调用和模型调用。 */
-function failureEnd(turn: number, failure: Failure): SessionEventBody {
+export function failureEnd(turn: number, failure: Failure): SessionEventBody {
 	return {
 		type: "turn_end",
 		turn,

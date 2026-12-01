@@ -6,7 +6,7 @@
 agent/src/logs.rs | 2885 | #844 待拆
 apps/assistant/src/sessions.ts | 1756 | #844 待拆：先挪成块的，还超就改每个会话的结构（设计改动，先出方案、排在最后）
 agent/src/lib.rs | 1579 | #844 待拆
-apps/server/src/sessions/session-service.ts | 1452 | #844 待拆：先挪成块的，还超就拆共用状态（设计改动，先出方案、排在最后）；和 #455 第 1 项第 2 步错开
+apps/server/src/sessions/session-service.ts | 1282 | #844：会话标题、助手服务出错时的说法已挪出；还超就拆共用状态（设计改动，先出方案、排在最后）
 evals/assistant/aeval/rpcprobe.py | 1432 | #844 待拆
 evals/assistant/container/rpcprobe_run.py | 1373 | #844 待拆
 apps/server/src/sessions/session-store.ts | 1287 | #844：读查询、发布、行类型已拆出；剩下的写方法共用 #insert、#publishCommitted、#serial，怎么拆和 session-service 一样先出方案、排在最后

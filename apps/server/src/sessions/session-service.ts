@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
 	ASSISTANT_STOP_WAIT_MS,
-	type AssistantErrorCode,
 	type AssistantHealth,
 	type PromptCommandBody,
 	type Readiness,
@@ -21,14 +20,19 @@ import type { Db } from "../db/database.js";
 import { agents } from "../db/schema.js";
 import type { ProjectId } from "../projects/project-id.js";
 import type { ProjectWorkbench } from "../projects/project-workbench.js";
-import {
-	type AssistantClient,
-	AssistantError,
-	AssistantUnreachableError,
-} from "./assistant-client.js";
+import { type AssistantClient, AssistantError } from "./assistant-client.js";
 import type { AssistantSetup } from "./assistant-config.js";
+import {
+	assistantCannotStart,
+	describeFailure,
+	failureEnd,
+	modelProblem,
+	promptMayHaveStarted,
+	publicMessage,
+} from "./assistant-failure.js";
 import { commandEnv } from "./command-env.js";
 import { effectiveTurn, type SessionRow, type SessionStore } from "./session-store.js";
+import { titleOf } from "./session-title.js";
 import { SESSION_TOKEN_TTL_MS } from "./session-tokens.js";
 import { capabilityAddress, type WorkbenchExposure } from "./workbench-exposure.js";
 
