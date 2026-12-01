@@ -48,9 +48,10 @@ import { attemptsSignature, useMetricCatalog } from "./use-run-metrics";
 import { VIEW_PANEL_ID, viewTabId } from "./ViewTabs";
 
 /**
- * 运行监控页（原型 #/monitor/:runId，全屏）：顶栏和两个视图——概览（默认，Overview.tsx：链路和关注项）与详情
+ * 运行监控页（原型 #/monitor/:runId，全屏）：顶栏和两个视图——概览（还在跑的运行默认打开，Overview.tsx：链路和关注项）与详情
  * （链路时间线、图表工作区（#42）、底部面板，原来的页面）。视图写在地址的 `view` 参数里，打开时按 monitor-view.ts 的
- * `initialView` 决定（失败和取消的运行先打开详情），用户在顶栏的标签页上切换时浏览器记住它。
+ * `initialView` 决定（失败和取消的运行先打开详情；成功的运行没有记住的视图时也打开详情，#811），用户在顶栏的标签页上
+ * 切换时浏览器记住它。
  * 运行中通过运行事件流实时更新（live-run.ts：运行视图、进度、指标增量）。
  * 时间线、图表与底部面板共用一份共享状态（monitor-state.tsx）：时间轴，加上看的范围（monitor-scope.ts 的状态机）。
  * 浏览器标签页标题显示运行状态与场景名；在页面上看着运行成功或被取消时弹出一次结果通知，
