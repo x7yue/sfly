@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import type { PendingOperationView } from "@sfly/schema";
+import type { PendingOperationView, SessionEventBody } from "@sfly/schema";
 import { TestAccounts } from "../../server/test/support/credentials.js";
+import { seedSession } from "../../server/test/support/sessions.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
 import { signInAs } from "./agent-admin-support";
 import { expect, test } from "./fixtures";
@@ -357,4 +359,86 @@ test("发起人已经没有权限：批准被拒（409），卡片写出控制�
 	);
 	await expect(records(page).nth(1)).toHaveAttribute("data-status", "void");
 	await expect(page.getByTestId("record-operation-outcome")).toContainText("操作作废");
+});
+
+test("时间线：转成待批准操作的命令（退出码 7，后面有新建的记录）不标出错；处理过之后新建那一行写「已提交」（#1084）", async ({
+	page,
+	controlPlane,
+}) => {
+	const operation = randomUUID();
+	const record = (status: "pending" | "succeeded"): SessionEventBody => ({
+		type: "operation",
+		turn: 1,
+		operation_id: operation,
+		kind: "agent",
+		status,
+		method: "POST",
+		path: "/orchestrations/x/runs",
+		result_status: status === "succeeded" ? 201 : null,
+		outcome: null,
+	});
+	const command = (call: string, title: string): SessionEventBody[] => [
+		{ type: "tool_call", call_id: call, tool: "command", title },
+		{
+			type: "tool_result",
+			call_id: call,
+			is_error: true,
+			text: "",
+			truncated: false,
+			exit_code: 7,
+			duration_ms: 139,
+		},
+	];
+	const id = await seedSession(controlPlane.database.url, {
+		events: [
+			{
+				type: "user_message",
+				message_id: randomUUID(),
+				text: "跑一次",
+				steer: false,
+				author: "alice",
+				author_user_id: null,
+			},
+			{ type: "turn_started", turn: 1 },
+			...command("c1", "sfly run start 夜间回归"),
+			record("pending"),
+			// 另一条以 7 退出、后面没有新建记录的命令：照旧是出错。
+			...command("c2", "exit 7"),
+			record("succeeded"),
+		],
+	});
+	await page.goto(`/sessions/${id}`);
+	const rows = page.getByTestId("tool-row");
+	await expect(rows.nth(0)).toHaveAttribute("data-state", "operation");
+	await expect(rows.nth(0)).toContainText("转成待批准的操作 · 退出码 7 · 用时 139ms");
+	await expect(rows.nth(0)).not.toContainText("出错");
+	await expect(rows.nth(1)).toHaveAttribute("data-state", "error");
+	await expect(rows.nth(1)).toContainText("出错 · 退出码 7");
+	await expect(records(page)).toHaveCount(2);
+	await expect(records(page).nth(0)).toContainText("已提交");
+	await expect(records(page).nth(0)).not.toContainText("等人批准");
+	await expect(records(page).nth(1)).toContainText("已批准，执行成功");
+});
+
+test("右栏：全部处理过时打开会话页收成一行「1 条已处理」，点开看卡片；刚在页面上批准的保持展开（#1084）", async ({
+	page,
+	controlPlane,
+}) => {
+	const { scenario, session, token } = await setup(controlPlane);
+	const operation = await submitSave(controlPlane, token, scenario);
+	await page.goto(`/sessions/${session}`);
+	await card(page, operation.id).getByTestId("pending-operation-approve").click();
+	await expect(card(page, operation.id).getByTestId("pending-operation-status")).toHaveText(
+		"已批准，执行成功",
+	);
+	await page.reload();
+	const toggle = panel(page).getByTestId("pending-operations-toggle");
+	await expect(toggle).toHaveText("待批准的操作1 条已处理");
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await expect(card(page, operation.id)).toHaveCount(0);
+	await toggle.click();
+	await expect(toggle).toHaveAttribute("aria-expanded", "true");
+	await expect(card(page, operation.id).getByTestId("pending-operation-status")).toHaveText(
+		"已批准，执行成功",
+	);
 });

@@ -220,6 +220,8 @@ export function DeleteSecretDialog({
 	useEffect(() => {
 		if (open) remove.reset();
 	}, [open, remove.reset]);
+	// 还被引用时服务端一定拒绝（409 `secret_in_use`）：只列出引用，不给「删除」（#1078）。
+	const inUse = secret.used_by.length > 0;
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
@@ -234,21 +236,27 @@ export function DeleteSecretDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<DialogBody>
-					{secret.used_by.length > 0 && (
+					{inUse && (
 						<div role="note" className="flex flex-col gap-1.5 text-sm text-fg-2">
-							<p className="m-0 text-warn-fg">还被这些地方引用，删除会被拒绝：</p>
+							<p className="m-0 text-warn-fg">还被下面这些预设引用，先改掉这些引用再删除：</p>
 							<SecretUses uses={secret.used_by} />
 						</div>
 					)}
 					{remove.isError && <DeleteError error={remove.error} />}
 				</DialogBody>
 				<DialogFooter>
-					<Button variant="ghost" onClick={() => onOpenChange(false)}>
-						取消
-					</Button>
-					<Button variant="danger" disabled={remove.isPending} onClick={() => remove.mutate()}>
-						删除
-					</Button>
+					{inUse ? (
+						<Button onClick={() => onOpenChange(false)}>知道了</Button>
+					) : (
+						<>
+							<Button variant="ghost" onClick={() => onOpenChange(false)}>
+								取消
+							</Button>
+							<Button variant="danger" disabled={remove.isPending} onClick={() => remove.mutate()}>
+								删除
+							</Button>
+						</>
+					)}
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>

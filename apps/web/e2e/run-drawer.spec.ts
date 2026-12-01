@@ -232,6 +232,29 @@ test("预检有阻断项时不能触发，「前往」进入编排画布并选�
 	await expect(page.locator('[data-node-id="ping"]')).toHaveAttribute("aria-pressed", "true");
 });
 
+test("还没有保存过版本的场景：不写「v0」，检查那一行能进编排画布保存；从画布打开时不给这条链接（#1087）", async ({
+	page,
+	controlPlane,
+}) => {
+	const id = await createScenario(controlPlane, "草稿");
+	await page.goto("/orchestrations");
+	await page.getByRole("article", { name: "草稿" }).getByRole("button", { name: "运行" }).click();
+	const drawer = page.getByRole("dialog", { name: "运行 · 草稿" });
+	const checks = drawer.getByRole("list", { name: "触发前检查" });
+	await expect(checks).toContainText("场景还没有保存过版本");
+	await expect(drawer.getByRole("button", { name: "触发运行" })).toBeDisabled();
+	await expect(drawer).toContainText("触发人：tester");
+	await expect(drawer).not.toContainText("v0");
+	await expect(drawer).not.toContainText("运行使用最新保存的版本");
+	await checks.getByRole("link", { name: "打开编排画布，保存后再运行" }).click();
+	await expect(drawer).toHaveCount(0);
+	await expect(page).toHaveURL(new RegExp(`/orchestrations/${id}$`));
+
+	await page.getByRole("button", { name: "运行", exact: true }).click();
+	await expect(checks).toContainText("场景还没有保存过版本");
+	await expect(checks.getByRole("link")).toHaveCount(0);
+});
+
 test("引用的 Agent 不在线时提示任务会排队，仍可触发；已有运行中的运行时显示提示与查看入口", async ({
 	page,
 	controlPlane,
