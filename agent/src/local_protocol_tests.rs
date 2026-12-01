@@ -11,10 +11,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-use super::{
-    DEFAULT_TELEMETRY_QUEUE_BYTES, DRAIN_TIMEOUT, EVENT_KINDS, Event, EventKind,
-    MAX_EVENT_LINE_BYTES, MAX_LINE_BYTES,
-};
+use super::events::{EVENT_KINDS, Event, EventKind};
+use super::{DEFAULT_TELEMETRY_QUEUE_BYTES, DRAIN_TIMEOUT, MAX_EVENT_LINE_BYTES, MAX_LINE_BYTES};
 use crate::executor::{self, Settings};
 use crate::metrics::DEFAULT_METRIC_QUEUE_POINTS;
 use crate::proto::{
