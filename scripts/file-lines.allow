@@ -4,7 +4,6 @@
 
 # #844 这一轮要拆的（issue 列的源码、评论里补的 control-plane.ts 和 pending-operations.test.ts，和之后才超的两个源码）
 agent/src/logs.rs | 2885 | #844 待拆
-agent/src/install.rs | 2281 | #844 待拆
 apps/server/src/sessions/session-store.ts | 1912 | #844 待拆，和 #455 第 1 项第 2 步错开
 apps/assistant/src/sessions.ts | 1756 | #844 待拆：先挪成块的，还超就改每个会话的结构（设计改动，先出方案、排在最后）
 apps/server/src/engine/engine.ts | 1710 | #1019（#455 第 3 项）把派发协议收成一个模块，合入后约 988 行，不在 #844 拆
