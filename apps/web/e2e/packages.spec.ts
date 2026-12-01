@@ -12,7 +12,7 @@ import {
 
 // 节点包管理页（原型 #/packages）：列表 + 详情。
 
-test("列表 + 详情：版本、发布时间、sha256、被锁定的场景数、节点类型的输入与输出", async ({
+test("列表 + 详情：头部只写版本号和 sha256，发布时间、大小、锁定数在版本表里，各出现一次；节点类型的输入与输出", async ({
 	page,
 	controlPlane,
 	clock,
@@ -50,33 +50,50 @@ test("列表 + 详情：版本、发布时间、sha256、被锁定的场景数�
 		/alpha-tools\s*0\.1\.0/,
 		/demo-checks\s*1\.3\.0/,
 	]);
-	await expect(list.getByRole("link", { name: /demo-checks/ })).toContainText("2 个场景");
+	await expect(list.getByRole("link", { name: /demo-checks/ })).toContainText("2 个场景锁定");
 
 	await list.getByRole("link", { name: /demo-checks/ }).click();
 	await expect(page).toHaveURL(/\/packages\?name=demo-checks$/);
 	const detail = page.getByRole("region", { name: "demo-checks 详情" });
 	await expect(detail).toContainText("1.3.0 最新");
-	await expect(detail).toContainText("发布于 01-01 09:00");
-	await expect(detail).toContainText("没有场景锁定这个版本");
 	await expect(detail.getByRole("table", { name: "节点类型" }).getByRole("row")).toHaveText([
-		"节点类型输入输出声明的指标标签键图表",
-		"http_checkHTTP 检查url* · methodstatus · body———",
+		"节点类型输入输出指标与图表",
+		"http_checkHTTP 检查url* · methodstatus · body没有声明指标",
 	]);
+	// `*` 有图例；输入的 * 是必填。
+	await expect(detail).toContainText("名字后面带 * 的：输入必填，输出一定会有。");
+	await expect(detail.getByTitle("必填")).toHaveCount(1);
 	const versions = detail.getByRole("table", { name: "版本" }).getByRole("row");
+	await expect(versions.nth(0)).toHaveText("版本发布时间大小场景锁定");
+	await expect(versions.nth(1)).toHaveAttribute("data-state", "selected");
 	await expect(versions.nth(1)).toContainText("1.3.0");
+	await expect(versions.nth(1)).toContainText("01-01 09:00");
 	await expect(versions.nth(1)).toContainText("没有场景锁定这个版本");
 	await expect(versions.nth(2)).toContainText("01-01 08:00");
 	await expect(versions.nth(2)).toContainText("2 个场景锁定了这个版本");
+	// 当前版本的发布时间、sha256、锁定数在页面上各出现一次（#815）：头部只有版本号和 sha256。
+	const sha130 = (await detail.locator("dd").first().textContent()) ?? "";
+	expect(sha130).toMatch(/^[0-9a-f]{64}$/);
+	const shown = (await detail.innerText()).replaceAll("\n", "");
+	const times = (text: string) => shown.split(text).length - 1;
+	expect(times("01-01 09:00")).toBe(1);
+	expect(times(sha130.slice(0, 8))).toBe(1);
+	expect(times("没有场景锁定这个版本")).toBe(1);
+	await expect(detail).not.toContainText("发布于");
 
 	// 切换到旧版本：详情跟着换，链接可以分享。
 	await detail.getByRole("link", { name: "1.2.0" }).click();
 	await expect(page).toHaveURL(/\/packages\?name=demo-checks&version=1\.2\.0$/);
 	await expect(detail).toContainText("2 个场景锁定了这个版本");
 	await expect(detail.getByRole("table", { name: "节点类型" }).getByRole("row")).toHaveText([
-		"节点类型输入输出声明的指标标签键图表",
-		"http_checkHTTP 检查url* · expectstatus———",
-		"pingpinghost*alive———",
+		"节点类型输入输出指标与图表",
+		"http_checkHTTP 检查url* · expectstatus没有声明指标",
+		"pingpinghost*alive没有声明指标",
 	]);
+	await expect(detail.getByRole("table", { name: "版本" }).getByRole("row").nth(2)).toHaveAttribute(
+		"data-state",
+		"selected",
+	);
 	const sha = await detail.locator("dd").first().textContent();
 	expect(sha).toMatch(/^[0-9a-f]{64}$/);
 
@@ -84,7 +101,10 @@ test("列表 + 详情：版本、发布时间、sha256、被锁定的场景数�
 	await expect(detail.getByRole("link", { name: "1.2.0" })).toHaveAttribute("aria-current");
 });
 
-test("节点类型的「标签键」列：列出每个带标签的指标和它的标签键", async ({ page, controlPlane }) => {
+test("节点类型的「指标与图表」列：列出每个带标签的指标和它的标签键", async ({
+	page,
+	controlPlane,
+}) => {
 	await publishPackage(controlPlane, {
 		nodes: [
 			{
@@ -111,18 +131,19 @@ test("节点类型的「标签键」列：列出每个带标签的指标和它�
 		"节点类型",
 		"输入",
 		"输出",
-		"声明的指标",
-		"标签键",
-		"图表",
+		"指标与图表",
 	]);
-	const cells = table.getByRole("row", { name: /proc_mon/ }).getByRole("cell");
-	await expect(cells.nth(4).getByRole("listitem")).toHaveText([
-		"cpu_by_process：pid · name",
-		"io_by_disk：disk · direction",
+	const cell = table
+		.getByRole("row", { name: /proc_mon/ })
+		.getByRole("cell")
+		.nth(3);
+	await expect(cell.getByRole("list", { name: "标签键" }).getByRole("listitem")).toHaveText([
+		"标签键 cpu_by_process：pid · name",
+		"标签键 io_by_disk：disk · direction",
 	]);
 	// 带标签的累计值也默认画折线。
-	await expect(cells.nth(5)).toHaveText("2 张 · 主指标 cpuCPU · io_by_disk 默认");
-	await expect(cells.nth(5).getByTitle("折线：io_by_disk")).toBeVisible();
+	await expect(cell).toContainText("2 张图表 · 主指标 cpuCPU · io_by_disk 默认");
+	await expect(cell.getByTitle("折线：io_by_disk")).toBeVisible();
 });
 
 test("还没有节点包时显示空状态和发布命令，链接到开发文档", async ({ page }) => {
@@ -295,6 +316,20 @@ test("包列表宽 22%（夹在 220 到 300px 之间）并吸在页面顶部；�
 	expect(new Set(lines.map((l) => l.first)).size).toBeGreaterThan(1);
 	expect(lines.every((l) => l.first === l.last)).toBe(true);
 	expect(lines.slice(0, -1).every((l) => l.text.endsWith(" ·"))).toBe(true);
+});
+
+test("只有公共项目的包时也写出「公共项目」这一组的标题（#815）", async ({ page, controlPlane }) => {
+	await publishIntoPublicProject(
+		controlPlane,
+		packageArchive(packageMetadata({ name: "sfly-std", version: "0.4.0" })),
+		{ name: "sfly-std", version: "0.4.0" },
+	);
+	await page.goto("/packages");
+	const list = page.getByRole("navigation", { name: "节点包" });
+	await expect(list.getByRole("heading")).toHaveText(["公共项目"]);
+	await expect(list.getByRole("region", { name: "公共项目" }).getByRole("link")).toHaveText([
+		/sfly-std\s*0\.4\.0/,
+	]);
 });
 
 test("公共项目里的包单独列在后面，标着「公共项目」（#501）；只有本项目的包时不分组", async ({

@@ -23,12 +23,7 @@ import { firstParagraph } from "#/lib/node-description";
 import { compareVersions } from "#/lib/package-versions";
 import { useProject } from "#/lib/project";
 import { untrustedPlain } from "#/lib/untrusted-text";
-import {
-	ChartsCell,
-	declaresNoCharts,
-	LabelKeysCell,
-	MetricsCell,
-} from "#/metrics/MetricDeclarations";
+import { MetricsAndChartsCell } from "#/metrics/MetricDeclarations";
 import { Badge } from "@/components/ui/badge";
 import {
 	Table,
@@ -118,7 +113,8 @@ function PackagesView({ packages }: { packages: PackageSummary[] }) {
 				>
 					{groups.map((group) => (
 						<section key={group.label} aria-label={group.label}>
-							{groups.length > 1 && (
+							{/* 公共项目的包总写出这一组的标题（#815）：只有公共项目的包时也看得出它们不是本项目的。 */}
+							{(groups.length > 1 || group.label === "公共项目") && (
 								<h3
 									className="m-0 border-b border-border-soft px-3 pt-2.5 pb-1.5 text-xs font-medium text-fg-3"
 									title={group.label === "公共项目" ? PUBLIC_HINT : undefined}
@@ -171,7 +167,7 @@ function PackageListItem({ pkg, selected }: { pkg: PackageSummary; selected: boo
 			</span>
 			<span className="block text-xs text-fg-3">
 				{latest?.nodes.length ?? 0} 个节点类型
-				{locked > 0 && ` · ${locked} 个场景`}
+				{locked > 0 && ` · ${locked} 个场景锁定`}
 			</span>
 		</Link>
 	);
@@ -191,6 +187,8 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 	});
 	if (!current) return null;
 
+	// 头部只写当前版本号和 sha256（#815）；发布时间、大小、锁定数、经会话发布写在下面的版本表里，当前版本那一行高亮，
+	// 页面上每样只出现一次。
 	return (
 		<Panel aria-label={`${untrustedPlain(pkg.name)} 详情`} className="px-4.5 py-4">
 			<div className="flex flex-wrap items-center gap-2.5">
@@ -207,24 +205,6 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 						<TooltipContent>{PUBLIC_HINT}</TooltipContent>
 					</Tooltip>
 				)}
-				<span className="text-xs text-fg-3">
-					发布于 {formatDateTime(current.published_at)} · {formatBytes(current.size)} ·{" "}
-					{lockedText(current.locked_orchestrations)}
-					{current.published_session_id !== null && (
-						<>
-							{" · "}
-							{/* 会话令牌上传、人批准之后发布的（#496）：链到那个会话。公共项目的包可能是别的项目的会话发布的，
-							会话页按会话所在的项目跳过去（InProject）。 */}
-							<Link
-								to="/p/$project/sessions/$id"
-								params={{ project, id: current.published_session_id }}
-								className="text-fg-2 underline-offset-2 hover:underline"
-							>
-								{VIA_SESSION}
-							</Link>
-						</>
-					)}
-				</span>
 			</div>
 			<dl className="mt-2 mb-0 grid grid-cols-[64px_1fr] gap-x-3 text-xs">
 				<dt className="text-fg-3">sha256</dt>
@@ -242,7 +222,7 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 					className="my-4"
 				/>
 			) : (
-				<TableSkeleton columns={5} rows={Math.max(1, current.nodes.length)} />
+				<TableSkeleton columns={4} rows={Math.max(1, current.nodes.length)} />
 			)}
 
 			<SectionHeading>版本</SectionHeading>
@@ -251,7 +231,7 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 					<TableRow>
 						<TableHead width="fit">版本</TableHead>
 						<TableHead width="fit">发布时间</TableHead>
-						<TableHead width="fit">sha256</TableHead>
+						<TableHead width="fit">大小</TableHead>
 						<TableHead width="grow">场景锁定</TableHead>
 					</TableRow>
 				</TableHeader>
@@ -269,11 +249,25 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 									<UntrustedText text={v.version} />
 								</Link>
 							</TableCell>
-							<TableCell width="fit" className="font-mono text-xs text-fg-2">
-								{formatDateTime(v.published_at)}
+							<TableCell width="fit" className="text-xs text-fg-2">
+								<span className="font-mono">{formatDateTime(v.published_at)}</span>
+								{v.published_session_id !== null && (
+									<>
+										{" · "}
+										{/* 会话令牌上传、人批准之后发布的（#496）：链到那个会话。公共项目的包可能是别的项目的会话发布的，
+										会话页按会话所在的项目跳过去（InProject）。 */}
+										<Link
+											to="/p/$project/sessions/$id"
+											params={{ project, id: v.published_session_id }}
+											className="text-fg-2 underline-offset-2 hover:underline"
+										>
+											{VIA_SESSION}
+										</Link>
+									</>
+								)}
 							</TableCell>
-							<TableCell width="fit" className="font-mono text-xs text-fg-3" title={v.sha256}>
-								{v.sha256.slice(0, 12)}…
+							<TableCell width="fit" className="font-mono text-xs text-fg-2">
+								{formatBytes(v.size)}
 							</TableCell>
 							<TableCell width="grow" className="text-xs text-fg-2">
 								{lockedText(v.locked_orchestrations)}
@@ -289,7 +283,7 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 /** 多少个场景锁定了这个版本（各场景最新版本里锁定的节点包版本，#814）；和 Agent 的「用到它」是两个不同的数。 */
 const lockedText = (n: number) => (n > 0 ? `${n} 个场景锁定了这个版本` : "没有场景锁定这个版本");
 
-/** 输入或输出的键，按 schema 里的 order（函数参数顺序）排列；必填的输入带 *。 */
+/** 输入或输出的键，按 schema 里的 order（函数参数顺序）排列；必填的输入、一定会有的输出带 *。 */
 function ioKeys(
 	schema: NodeTypeView["inputs"],
 ): { key: string; required: boolean; description: string | undefined }[] {
@@ -326,7 +320,7 @@ function IoName({ name, description }: { name: string; description: string | und
 }
 
 /** 「·」跟在前一项后面、与它同属一个 `nowrap` 单元：换行只发生在单元之间，「·」不会落在行首。 */
-function IoList({ schema }: { schema: NodeTypeView["inputs"] }) {
+function IoList({ schema, star }: { schema: NodeTypeView["inputs"]; star: string }) {
 	const keys = ioKeys(schema);
 	if (keys.length === 0) return <span className="text-fg-3">—</span>;
 	return (
@@ -337,7 +331,7 @@ function IoList({ schema }: { schema: NodeTypeView["inputs"] }) {
 					<span className="whitespace-nowrap">
 						<IoName name={key} description={description} />
 						{required && (
-							<span className="text-fg-2" title="必填">
+							<span className="text-fg-2" title={star}>
 								*
 							</span>
 						)}
@@ -352,20 +346,18 @@ function IoList({ schema }: { schema: NodeTypeView["inputs"] }) {
 function NodeTypeTable({ nodes }: { nodes: NodeTypeView[] }) {
 	return (
 		<>
-			{nodes.some(declaresNoCharts) && (
-				<p className="m-0 mb-1 text-xs text-fg-3">
-					「—」表示没有声明；没有声明图表的节点类型，运行监控里只显示平台自带图表。
-				</p>
-			)}
+			{/* `*` 的图例（#815）：只在表里有带 `*` 的名字时写。 */}
+			{nodes.some(
+				(n) =>
+					ioKeys(n.inputs).some((k) => k.required) || ioKeys(n.outputs).some((k) => k.required),
+			) && <p className="m-0 mb-1 text-xs text-fg-3">名字后面带 * 的：输入必填，输出一定会有。</p>}
 			<Table aria-label="节点类型">
 				<TableHeader>
 					<TableRow>
 						<TableHead width="fit">节点类型</TableHead>
 						<TableHead>输入</TableHead>
 						<TableHead>输出</TableHead>
-						<TableHead>声明的指标</TableHead>
-						<TableHead>标签键</TableHead>
-						<TableHead>图表</TableHead>
+						<TableHead>指标与图表</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody>
@@ -387,19 +379,13 @@ function NodeTypeTable({ nodes }: { nodes: NodeTypeView[] }) {
 									)}
 								</TableCell>
 								<TableCell>
-									<IoList schema={node.inputs} />
+									<IoList schema={node.inputs} star="必填" />
 								</TableCell>
 								<TableCell>
-									<IoList schema={node.outputs} />
+									<IoList schema={node.outputs} star="一定会有" />
 								</TableCell>
 								<TableCell>
-									<MetricsCell info={node} />
-								</TableCell>
-								<TableCell>
-									<LabelKeysCell info={node} />
-								</TableCell>
-								<TableCell>
-									<ChartsCell info={node} />
+									<MetricsAndChartsCell info={node} />
 								</TableCell>
 							</TableRow>
 						);
