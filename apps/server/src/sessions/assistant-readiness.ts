@@ -1,3 +1,18 @@
+import type { AssistantHealth, PromptCommandBody, Readiness, ReadinessProblem } from "@sfly/schema";
+import { and, eq } from "drizzle-orm";
+import { agentEndpoint } from "../agents/agent-endpoint.js";
+import type { AgentHub } from "../agents/agent-hub.js";
+import type { Clock } from "../clock.js";
+import type { Db } from "../db/database.js";
+import { agents } from "../db/schema.js";
+import type { ProjectId } from "../projects/project-id.js";
+import type { ProjectWorkbench } from "../projects/project-workbench.js";
+import type { AssistantClient } from "./assistant-client.js";
+import type { AssistantSetup } from "./assistant-config.js";
+import { modelProblem, publicMessage } from "./assistant-failure.js";
+import { type Outcome, rejected } from "./session-outcome.js";
+import { capabilityAddress, type WorkbenchExposure } from "./workbench-exposure.js";
+
 /** 工作区在工作台上的路径。 */
 const WORKDIR = "/work";
 
@@ -16,18 +31,49 @@ const EVENTS_NOT_CONNECTED_MESSAGE =
  */
 const NO_WORKBENCH_MESSAGE = "没有登记工作台";
 
-/** 助手服务的 `/health` 结果缓存多久（毫秒）：每次列出会话都问一遍太频繁；同时来的请求共用一次（见 `#assistantHealth`）。 */
+/** 助手服务的 `/health` 结果缓存多久（毫秒）：每次列出会话都问一遍太频繁；同时来的请求共用一次（见 {@link AssistantReadiness.health}）。 */
 const HEALTH_TTL_MS = 5_000;
 
 /** `/health` 最多等多久（毫秒）：助手服务接了连接却不回话时，列出会话不能跟着卡 10 秒。 */
 const HEALTH_TIMEOUT_MS = 2_000;
 
-type WorkbenchTarget = Omit<PromptCommandBody["workbench"], "ticket">;
+/** 一轮交给助手服务时的工作台（Agent 名、能力端口的地址、工作区路径），票据由会话服务每一轮另签。 */
+export type WorkbenchTarget = Omit<PromptCommandBody["workbench"], "ticket">;
 
+export interface AssistantReadinessDeps {
+	setup: AssistantSetup;
+	/** 助手配置好了才有。 */
+	client: AssistantClient | undefined;
+	db: Db;
+	hub: AgentHub;
+	clock: Clock;
+	/** 项目的工作台（Agent 的名字）：每次从库里读（`projects.workbench_agent`，`PUT /projects/:project/workbench` 登记，#549）。 */
+	workbench: Pick<ProjectWorkbench, "get">;
+	/** 工作台够得着的项目外 Agent（#498）：就绪状态里带上最近一次探测的结果。 */
+	exposure: Pick<WorkbenchExposure, "get">;
+	/**
+	 * 控制面和助手服务的事件连接此刻连着没有（`AssistantConnection.connected`，没有配置助手服务时不传）：**没连上时不开始新的一轮**，
+	 * 就绪状态写助手服务连不上、{@link AssistantReadiness.ready} 回 503 `assistant_unavailable`（{@link EVENTS_NOT_CONNECTED_MESSAGE}）。
+	 */
+	assistantConnected?: () => boolean;
+	/** 助手服务的 `/health` 问不通时写日志：底层错误的原文只进这里，就绪状态里只有稳定的一句说明。 */
+	log?: (message: string, error?: unknown) => void;
+}
+
+/**
+ * 助手此刻能不能用（GLOSSARY「助手」）：助手服务的 `/health`（带缓存，同时来的请求共用一次）、事件连接连着没有、模型、项目登记的工作台。
+ * 两种用法：列出会话和读一个会话时报给页面（{@link AssistantReadiness.get}，会话路由直接拿它），开始一轮之前挡掉起不了的
+ * （{@link AssistantReadiness.ready}，会话服务的建会话、说话、开始排队的）。
+ *
+ * 它有自己的状态（`/health` 的缓存和正在问的那一次），依赖是单向的：不读不写会话服务交接、排队、停止的任何状态。
+ * **控制面只构造一个**，路由和会话服务拿同一个：缓存和「同时来的请求共用一次」靠只有一个实例。
+ */
 export class AssistantReadiness {
 	#health: { at: number; result: { health: AssistantHealth } | { error: string } } | undefined;
 	/** 正在问的那一次 `/health`：同时来的请求等它，不各问一遍。 */
 	#healthAsking: Promise<{ health: AssistantHealth } | { error: string }> | undefined;
+
+	constructor(private readonly deps: AssistantReadinessDeps) {}
 
 	/** 事件流此刻连着没有；没有登记「事件连接状态」的（没有配置助手服务、或测试里没给）当作连着。 */
 	#eventsConnected(): boolean {
@@ -38,7 +84,7 @@ export class AssistantReadiness {
 	 * 助手服务的 `/health`（缓存 {@link HEALTH_TTL_MS}，最多等 {@link HEALTH_TIMEOUT_MS}，同时来的请求共用一次）；
 	 * 连不上时是原因。
 	 */
-	async #assistantHealth(fresh = false): Promise<{ health: AssistantHealth } | { error: string }> {
+	async health(fresh = false): Promise<{ health: AssistantHealth } | { error: string }> {
 		const { client, clock } = this.deps;
 		if (!client) return { error: "助手没有配置" };
 		const now = clock.now().getTime();
@@ -116,13 +162,13 @@ export class AssistantReadiness {
 	 * 助手此刻能不能用（每次列出会话时算一次）：没配地址或密钥、助手服务连不上（`/health` 不通）、模型没有配置或连不上
 	 * （助手服务的 `/health` 里的 `model`，#548）、没有登记工作台、工作台不在线，原因都列出来；`workbench` 是登记的工作台的名字。
 	 */
-	async readiness(project: ProjectId): Promise<Readiness> {
+	async get(project: ProjectId): Promise<Readiness> {
 		const { setup } = this.deps;
 		const problems: ReadinessProblem[] = [];
 		if (!setup.configured) {
 			problems.push({ kind: "assistant_not_configured", message: `助手没有开启：${setup.reason}` });
 		} else {
-			const health = await this.#assistantHealth();
+			const health = await this.health();
 			if ("error" in health) {
 				problems.push({ kind: "assistant_unreachable", message: health.error });
 			} else if (!this.#eventsConnected()) {
@@ -155,7 +201,7 @@ export class AssistantReadiness {
 	 * 模型没有问题（助手服务的 `/health` 说没有配置或连不上，是 503 `model_unavailable`，写明原因，#548）：这三种都在写任何东西之前挡掉，
 	 * 不建会话、不写 `user_message`。助手服务的 `/health` 问不通时不拦：交给后面的 `prompt` 去失败，照旧报 `assistant_unavailable`。
 	 */
-	async #ready(
+	async ready(
 		project: ProjectId,
 	): Promise<Outcome<{ client: AssistantClient; target: WorkbenchTarget }>> {
 		const { setup, client } = this.deps;
@@ -169,7 +215,7 @@ export class AssistantReadiness {
 		// 事件流没连上：不开始新的一轮（建会话、对空闲的会话说话、排队的轮到它都先过这里），不建会话、不写 `user_message`。
 		// 说明和就绪状态一致：助手服务的 `/health` 不通时写它不通的原因（密钥不一致、连不上……），通的话才写事件流还没连上。
 		if (!this.#eventsConnected()) {
-			const health = await this.#assistantHealth();
+			const health = await this.health();
 			return rejected(
 				503,
 				"assistant_unavailable",
@@ -180,7 +226,7 @@ export class AssistantReadiness {
 		if ("problem" in workbench) {
 			return rejected(503, "assistant_unavailable", workbench.problem.message);
 		}
-		const health = await this.#assistantHealth();
+		const health = await this.health();
 		if (!("error" in health)) {
 			const model = modelProblem(health.health.model, this.deps.clock.now().getTime());
 			if (model) return rejected(503, "model_unavailable", model.message);
