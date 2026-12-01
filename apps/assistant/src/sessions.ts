@@ -83,7 +83,7 @@ import {
  *   连不上工作台、提交不成的，记日志，这一轮照常结束（留给下一轮开始前）。提交的命令不带会话令牌。
  */
 
-export const TURN_LIMITS = {
+const TURN_LIMITS = {
 	/** 一轮最多调用模型的次数（数 pi 的 `turn_start`，第 41 次之前结束）。 */
 	modelCalls: 40,
 	/** 一轮最长的时间（协议里的 {@link ASSISTANT_TURN_MAX_MS}：控制面的会话令牌按它定有效期）。 */
@@ -118,13 +118,13 @@ export const ABORT_MARK_LIMIT = 1000;
  * 不然一个卡住的提交会让这一轮的 `turn_end` 晚于控制面自己补结局的时间。
  */
 export const COMMIT_BUDGET_MS = 30_000;
-export const MIN_COMMIT_BUDGET_MS = 2_000;
+const MIN_COMMIT_BUDGET_MS = 2_000;
 /**
  * 停止一轮时给发结局留的余量：放弃提交之后还要删临时仓库（最多等半秒）、发事件，加上控制面那一头计时比这里早起一个来回的网络时间。
  */
 const COMMIT_STOP_MARGIN_MS = 2_000;
 /** 一轮开始前整理工作区（初始化、补提交）最多用多久；超过了这一轮照常开始。 */
-export const PREPARE_BUDGET_MS = 60_000;
+const PREPARE_BUDGET_MS = 60_000;
 
 /** 模型没给超时的命令用多少秒：和一轮的时间上限一样（到了上限这一轮反正要结束）。 */
 const DEFAULT_COMMAND_TIMEOUT_SECONDS = TURN_LIMITS.durationMs / 1000;
@@ -287,9 +287,6 @@ export type CommandResult =
 	| { ok: true }
 	| { ok: false; status: number; code: AssistantErrorCode; message: string };
 
-/** @deprecated 叫 {@link CommandResult}。 */
-export type PromptResult = CommandResult;
-
 export class SessionManager {
 	readonly #sessions = new Map<string, Session>();
 	readonly #limits: { modelCalls: number; durationMs: number };
@@ -315,8 +312,11 @@ export class SessionManager {
 	/** 助手服务在退出：结束的一轮不再提交。 */
 	#shuttingDown = false;
 
-	/** 模型文件引用的环境变量的值（模型的密钥）：写日志时也打码。第一次用到时读。 */
-	#modelSecrets: Redactor | undefined;
+	/**
+	 * 模型文件引用的环境变量的值（模型的密钥）：写日志时也打码。第一次用到时准备（{@link #modelSecretsRedactor}）；
+	 * `null`：准备的时候出错了，之后日志里不写原文。
+	 */
+	#modelSecrets: Redactor | null | undefined;
 
 	constructor(private readonly options: SessionManagerOptions) {
 		this.#limits = options.limits ?? TURN_LIMITS;
@@ -347,18 +347,49 @@ export class SessionManager {
 	/**
 	 * 一段原文（上游的错误、工作台连接上的报错）写进日志之前：按这个会话的 secret 环境变量的值和模型文件引用的环境变量的值打码，
 	 * 再按形状打码（`Authorization`、`Bearer`、地址里的用户名密码），截到上限（redact.ts 的 `forLog`）。
+	 * 按模型密钥的值打码没准备好时（{@link #modelSecretsRedactor} 出错）不写原文，只写一句说明。
 	 */
 	#forLog(session: Session, text: string): string {
-		if (!this.#modelSecrets) {
-			this.#modelSecrets = new Redactor();
-			try {
-				const { names } = modelEnvRefs(readFileSync(this.options.modelsFile, "utf8"));
-				this.#modelSecrets.add(names.map((name) => this.options.hostEnv[name] ?? ""));
-			} catch {
-				// 读不了模型文件（模型没有配置时助手服务也照常启动，#548，所以会发生）：没有密钥可以按值打码，只按形状打码。
-			}
+		const modelSecrets = this.#modelSecretsRedactor();
+		if (modelSecrets === null)
+			return "（原文没有写进日志：按模型密钥的值打码没有准备好，见前面的记录）";
+		return forLog(text, [session.redactor, modelSecrets]);
+	}
+
+	/**
+	 * 按模型文件引用的环境变量的值打码的 Redactor，第一次用到时准备（#917 复审）：
+	 * - 读不了模型文件是预料之中的（模型没有配置时助手服务也照常启动，#548）：没有密钥可以按值打码，只按形状打码。
+	 * - 准备打码器本身出错（找引用的变量、取值、`Redactor.add`）不吞：记一行（只写错误的类型：说明里可能带着值），返回 `null`，
+	 *   之后写进日志的原文一律换成一句说明（{@link #forLog}）。不往上抛：调用方都在写日志（连接的日志回调、一轮开始失败的 catch），
+	 *   抛出去会打断这一轮的收尾；也不在按值打码失效的状态下照常写原文。
+	 */
+	#modelSecretsRedactor(): Redactor | null {
+		if (this.#modelSecrets !== undefined) return this.#modelSecrets;
+		let models: string | undefined;
+		try {
+			models = readFileSync(this.options.modelsFile, "utf8");
+		} catch {
+			// 读不了模型文件：见上。
 		}
-		return forLog(text, [session.redactor, this.#modelSecrets]);
+		try {
+			const redactor = new Redactor();
+			if (models !== undefined) {
+				const { names } = modelEnvRefs(models);
+				// 只取自有的键（#917）：没设的 `toString` 这类名字读到的是原型上的函数。
+				const { hostEnv } = this.options;
+				redactor.add(
+					names.map((name) => (Object.hasOwn(hostEnv, name) ? (hostEnv[name] ?? "") : "")),
+				);
+			}
+			this.#modelSecrets = redactor;
+		} catch (error) {
+			this.#modelSecrets = null;
+			const kind = error instanceof Error ? error.name : typeof error;
+			this.options.log(
+				`按模型密钥的值打码准备失败（${kind}）：之后日志里上游的错误、工作台连接上的报错都不写原文。这是助手服务的缺陷，请报告`,
+			);
+		}
+		return this.#modelSecrets;
 	}
 
 	/** pi 进程的临时目录都在这下面（每个进程一个，`TMPDIR`）；见 {@link SessionManagerOptions.tmpRoot}。 */
@@ -1708,7 +1739,7 @@ function emptyDir(dir: string): void {
  * 事件里的字符串换成控制面存得进去的：NUL（U+0000）换成「␀」，不成对的代理字符换成 U+FFFD。
  * PostgreSQL 的 jsonb 不收 `\u0000`，也不收不成对的代理字符。
  */
-export function storable<T>(value: T): T {
+function storable<T>(value: T): T {
 	if (typeof value === "string") {
 		return value
 			.replaceAll(String.fromCharCode(0), "␀")

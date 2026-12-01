@@ -1,7 +1,7 @@
 import { decimalOf, isUnset } from "./decimal.js";
 import { echoNumber, wasEchoed } from "./echo.js";
 
-export const MB = 1024 * 1024;
+const MB = 1024 * 1024;
 
 /**
  * 以字节计的上限（单个任务的日志、产物合计、指标数据）的上限：2^53 − 1，JavaScript 能精确表示的最大整数

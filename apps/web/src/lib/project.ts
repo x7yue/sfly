@@ -4,7 +4,7 @@ import { useParams } from "@tanstack/react-router";
 import { apiQuery } from "./api";
 import { lastProject } from "./last-project";
 
-export { DEFAULT_PROJECT, lastProject, rememberProject } from "./last-project";
+export { lastProject, rememberProject } from "./last-project";
 
 /**
  * 页面所在的项目（#499）：地址里的 `/p/<项目>/…` 是唯一的来源（链接能直接分享，几个标签页各看各的）。

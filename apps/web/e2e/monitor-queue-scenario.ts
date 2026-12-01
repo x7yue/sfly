@@ -7,8 +7,8 @@ import { createScenario, publishPackage, triggerRun } from "./support";
 
 // 排队中的节点在等什么：端到端测试与视觉回归共用的场景。
 
-export const SECOND = 1000;
-export const MINUTE = 60 * SECOND;
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
 
 /** entry → a（排队超时 5 分钟，显示名称「准备环境」）。 */
 export const queueScenario = (agent: string) => ({

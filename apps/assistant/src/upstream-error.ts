@@ -34,7 +34,7 @@ const COLON = /^(\d{3}): /;
 const PREFIXED = /^[^\n():]{0,80}error \((\d{3})\): /;
 const SDK = /^(\d{3}) (.)/;
 
-export function statusOf(raw: string): number | undefined {
+function statusOf(raw: string): number | undefined {
 	const found = COLON.exec(raw) ?? PREFIXED.exec(raw);
 	let status = found ? Number(found[1]) : undefined;
 	if (status === undefined) {

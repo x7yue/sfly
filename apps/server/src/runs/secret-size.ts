@@ -17,7 +17,7 @@ import type { PreflightProblem } from "./preflight.js";
  * 的 `details`）；预检接口按场景里的默认值和运行预设给的是警告（触发时给了别的值就能触发）；触发时改不了的那部分值
  * 超限（{@link SecretSizeScope} 的 `fixed`）是阻断项。
  */
-export const SECRET_PARAMS_TOO_LARGE = "secret_params_too_large";
+const SECRET_PARAMS_TOO_LARGE = "secret_params_too_large";
 
 /** 说明里最多列出几个占得最多的参数。 */
 const LISTED = 5;
@@ -36,7 +36,7 @@ export type SecretSizeScope =
 	| { kind: "fixed" };
 
 /** 一个数向上取整到千：说明里的大小不写确切的长度（预检只要读权限就能调，不把长度白送给只读的人）。 */
-export const roundedUp = (chars: number): number => Math.ceil(chars / 1000) * 1000;
+const roundedUp = (chars: number): number => Math.ceil(chars / 1000) * 1000;
 
 const SUM_NOTE =
 	"是所有写法合计的，对象、数组会是它自身大小的好几倍，见文档「secret 参数的大小上限」";
@@ -129,7 +129,7 @@ export function secretValueList(chains: readonly KnownParams[]): unknown[] {
  * 主链的入口参数、引用了主链入口参数的映射，触发时都可以换，不在这里：算的时候主链一个参数也不给，
  * 引用了入口参数的映射就解析不出来，不算。
  */
-export function fixedSecretChains(plan: RunPlan): KnownParams[] {
+function fixedSecretChains(plan: RunPlan): KnownParams[] {
 	return knownParams(plan, {}).filter(({ chain }) => chain !== plan.main);
 }
 

@@ -23,7 +23,7 @@ export const IDS = {
 } as const;
 
 /** 等待节点（Sleep）移除之前的配置：保存时补齐了默认值，全部写在文档里。 */
-export const REMOVED_WAIT = {
+const REMOVED_WAIT = {
 	id: "wait",
 	kind: "sleep",
 	display_name: "歇一会",
@@ -33,7 +33,7 @@ export const REMOVED_WAIT = {
 } as const;
 
 /** 定时节点移除之前的配置。 */
-export const REMOVED_TIMER = {
+const REMOVED_TIMER = {
 	id: "at",
 	kind: "timer",
 	position: { x: 504, y: 0 },

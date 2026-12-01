@@ -70,12 +70,9 @@ async fn an_unreachable_agent_is_reported_with_both_agents_the_address_and_the_p
     let cp = FakeControlPlane::start().await;
     let runner = spawn_agent(AgentOptions::new(&cp.url, "runner-unreachable"));
     cp.hello(0).await;
-    // 一个刚刚释放、没人监听的端口。
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    // 一个没人监听的端口，到这条测试结束都占着（#832）：只是放掉的端口可能被别的测试或 Agent 拿去监听，调用就连到了别人那里。
+    let gone = support::reserve_port();
+    let port = gone.local_addr().unwrap().port();
     hold_task(
         &cp,
         "task-unreachable",
@@ -301,12 +298,31 @@ async fn a_call_times_out_when_the_other_agent_does_not_answer() {
     assert!(message.contains("没有回应"), "{message}");
 }
 
+/// 接受连接但从不回应的「另一台 Agent」，连接到达时通知一次：调用已经找到了任务、在等对方回应。
+/// Agent 到对方的连接是用到时才建的（`connect_lazy`），所以连接到达说明调用已经过了「任务在不在」这一步。
+async fn silent_peer_noticing_the_call() -> (u16, tokio::sync::oneshot::Receiver<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (arrived, noticed) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        let mut arrived = Some(arrived);
+        let mut held = Vec::new();
+        while let Ok((stream, _)) = listener.accept().await {
+            held.push(stream);
+            if let Some(arrived) = arrived.take() {
+                let _ = arrived.send(());
+            }
+        }
+    });
+    (port, noticed)
+}
+
 #[tokio::test]
 async fn cancelling_the_task_ends_its_calls_at_once() {
     let cp = FakeControlPlane::start().await;
     let runner = spawn_agent(AgentOptions::new(&cp.url, "runner-cancel"));
     cp.hello(0).await;
-    let (port, _peer) = silent_peer().await;
+    let (port, call_arrived) = silent_peer_noticing_the_call().await;
     hold_task(
         &cp,
         "task-cancel",
@@ -319,6 +335,11 @@ async fn cancelling_the_task_ends_its_calls_at_once() {
     ask["timeout_ms"] = json!(0);
     let mut open = open_call(&socket_of(&runner), &ask).await;
     let reply = tokio::spawn(async move { read_reply(&mut open).await });
+    // 等调用在等对方回应了再取消：取消先到的话，调用到达时任务已经不在这台 Agent 上，回的是 invalid（CI 出现过，#832）。
+    tokio::time::timeout(support::WAIT, call_arrived)
+        .await
+        .expect("the call did not reach the other agent")
+        .unwrap();
     cp.send(server_message::Body::Cancel(CancelTask {
         task_id: "task-cancel".into(),
         attempt: 1,

@@ -151,7 +151,7 @@ export function toolResultSummary(result: ToolResultInfo): string {
  * 连续的空白（含换行、制表符）压成一个空格：结局的原因是上游给的原文，可能有好几行；分隔行和读屏播报是单行的写法，
  * 交给不可信文字组件之前先压平（组件的单行写法会把换行写成「⟨U+000A⟩」）。别的看不见的字符照旧由组件写出来。
  */
-export const oneLine = (text: string): string => text.replace(/[\t\n\r\f\v ]+/g, " ").trim();
+const oneLine = (text: string): string => text.replace(/[\t\n\r\f\v ]+/g, " ").trim();
 
 /**
  * 一轮结束的分隔行：六种结局各一句；到了上限按 `limit_kind` 写是哪一种，不看 `reason` 的文字。

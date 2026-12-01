@@ -133,7 +133,7 @@ export function registerSdkRoutes(
  * 同名包而回 200 时，只看状态码拦不住，要靠这个头确认回答的是控制面。它防的是配错，不是有意伪造：能控制这个地址的人
  * 本来就能直接给出假包。
  */
-export const PACKAGE_INDEX_HEADER = "x-sfly-package-index";
+const PACKAGE_INDEX_HEADER = "x-sfly-package-index";
 
 /** sfly-std wheel 的下载地址（对 Agent 和开发机可见）。 */
 const stdWheelUrl = (publicHttpUrl: string, filename: string) =>

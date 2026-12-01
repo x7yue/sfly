@@ -24,7 +24,9 @@ Docker 按 restart 策略恢复还是手工 docker start，本次的规则写好
 其余 TCP 回 RST，其余 IPv4 回 ICMP 不可达；IPv6 不允许主动新建非回环连接。
 
 授权（Grants）：每个放行的地址都有到期时间，只有成功的解析能加入或续期，解析失败什么都不续。
-每 60 秒解析一轮，整套规则用 iptables-restore 原子替换。控制面和 SFLY_WORKBENCH_EGRESS：
+每 60 秒解析一轮，整套规则用 iptables-restore 原子替换；这一轮有名字一时解析不了（DNS 不通）时，
+下一轮 RETRY_SECONDS 秒后就来（#832）：DNS 恢复之后，还没放行（启动时就解析不了）或已经到期的地址
+几秒内放行，不用干等到下一个 60 秒；放行的东西照旧只来自成功的解析。控制面和 SFLY_WORKBENCH_EGRESS：
 这次结果里没有的地址立刻撤销，有的续 GRACE_SECONDS；名字不存在是成功的空结果，全部撤销。
 包镜像（CDN，每次给的地址不一样）：只续这次见到的，KEEP_SECONDS，不删别的；名字不存在时也全部撤销。
 期限从每次解析成功返回的时刻算；写规则之前按那一刻的时钟筛掉到期的。
@@ -63,6 +65,7 @@ GATEWAY_PORT = 50051
 GRACE_SECONDS = 180
 KEEP_SECONDS = 3600
 REFRESH_SECONDS = 60
+RETRY_SECONDS = 5
 OFFICIAL_PYPI = ("pypi.org", "files.pythonhosted.org")
 OFFICIAL_GITHUB_RELEASE = (
     "astral.sh",
@@ -232,6 +235,9 @@ class Grants:
         self.lookup = lookup
         self.clock = clock
         self.expiry: dict[tuple[Entry, str], float] = {}
+        #: 上一轮一时解析不了的名单项：有的话下一轮 RETRY_SECONDS 秒后就来（见 run）；
+        #: 同一项接着失败只记一次日志。
+        self.failing: set[Entry] = set()
 
     def granted(self, entry: Entry | None) -> set[str]:
         """这个名单项此刻没到期的地址（探测服务的线程读；表在主线程里换，先复制一份再看）。"""
@@ -240,12 +246,21 @@ class Grants:
 
     def allowed(self) -> set[tuple[str, int]]:
         """解析一轮、续期，返回此刻没到期的。期限从每次解析成功返回的时刻算，到期按返回之前再读一次的时钟判断。"""
+        failing: set[Entry] = set()
         for entry in self.entries:
             try:
                 addresses = self.lookup(entry.host, entry.port)
             except OSError as error:
-                print(f"出网名单：这一轮解析不了 {entry.host}（{error}），不续期", file=sys.stderr)
+                failing.add(entry)
+                if entry not in self.failing:
+                    print(
+                        f"出网名单：这一轮解析不了 {entry.host}（{error}），不续期；"
+                        f"解析得了之前每 {RETRY_SECONDS} 秒再试",
+                        file=sys.stderr,
+                    )
                 continue
+            if entry in self.failing:
+                print(f"出网名单：{entry.host} 又解析得了", file=sys.stderr)
             at = self.clock()
             # 普通项只放行这次的结果；包镜像只续不删，但名字不存在（空结果）时也全部撤销。
             if not entry.cdn or not addresses:
@@ -254,6 +269,7 @@ class Grants:
             term = KEEP_SECONDS if entry.cdn else GRACE_SECONDS
             for ip in addresses:
                 self.expiry[(entry, ip)] = at + term
+        self.failing = failing
         now = self.clock()
         self.expiry = {key: until for key, until in self.expiry.items() if until > now}
         return {(ip, entry.port) for entry, ip in self.expiry}
@@ -378,7 +394,8 @@ def run(
     wait: Callable[[float], None] = time.sleep,
     rounds: int | None = None,
 ) -> None:
-    """先只放行回环，再写完整的规则，然后才应答就绪；之后每 REFRESH_SECONDS 秒重写一次。"""
+    """先只放行回环，再写完整的规则，然后才应答就绪；之后每 REFRESH_SECONDS 秒重写一次，
+    上一轮有名字一时解析不了时 RETRY_SECONDS 秒后就重写。"""
     write("ip6tables-restore", IPV6_RULES)
     write("iptables-restore", ipv4_rules(()))
     write("iptables-restore", ipv4_rules(grants.allowed()))
@@ -386,7 +403,7 @@ def run(
     print("出网名单：规则已写好", flush=True)
     done = 0
     while rounds is None or done < rounds:
-        wait(REFRESH_SECONDS)
+        wait(RETRY_SECONDS if grants.failing else REFRESH_SECONDS)
         write("iptables-restore", ipv4_rules(grants.allowed()))
         done += 1
 

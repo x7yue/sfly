@@ -30,7 +30,7 @@ export function Markdown({ source }: { source: string }) {
 }
 
 /** 文档链接 → 前端地址；不是文档链接时为 undefined。 */
-export function docHref(href: string): string | undefined {
+function docHref(href: string): string | undefined {
 	const match = /^(?:\.\/|\/docs\/)?([a-z0-9][a-z0-9-]*)\.md(#.*)?$/.exec(href);
 	return match ? `/docs/${match[1]}${match[2] ?? ""}` : undefined;
 }

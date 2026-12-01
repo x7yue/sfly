@@ -24,11 +24,13 @@ ARG DEBIAN_MIRROR=
 # curl、ca-certificates：入口脚本和安装脚本下载用；procps：模型常用的 ps、pkill，也给健康检查用 pgrep；
 # iptables：出网名单（firewall.py）用，工作台的用户没有 NET_ADMIN，用不了它。
 # install.sh 要的 sh、sed、sha256sum、flock、tar 都是基础系统自带的。
+# apt 下载遇到 5xx、超时、DNS 解析失败时最多再试 6 次（默认 3 次、前后约 7 秒），按 1、2、4……秒退避，合起来约 1 分钟（#832）；
+# 404 这类确定的失败不重试。
 RUN if [ -n "$DEBIAN_MIRROR" ]; then \
       sed -i "s|http://deb.debian.org|$DEBIAN_MIRROR|g" /etc/apt/sources.list.d/debian.sources; \
     fi \
- && apt-get update \
- && apt-get install -y --no-install-recommends \
+ && apt-get -o Acquire::Retries=6 update \
+ && apt-get -o Acquire::Retries=6 install -y --no-install-recommends \
       ca-certificates curl fd-find git iptables jq procps python-is-python3 python3 ripgrep \
  && ln -s /usr/bin/fdfind /usr/local/bin/fd \
  && rm -rf /var/lib/apt/lists/*
