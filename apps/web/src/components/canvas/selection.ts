@@ -2,7 +2,7 @@
  * 画布上选中了什么（单测见 selection.test.ts）：什么都没选、一组节点，或者一个注释框（#278）。
  * 它们不会同时选中；一组节点至少有一个，ID 不重复，按选中的先后排列。
  *
- * 一组节点来自框选、Ctrl/⌘ 加选和点子流程区域的标题（#309）；注释框来自点它的标题带、新建（#310）。
+ * 一组节点来自框选、Ctrl/⌘ 加选、Shift + 方向键加选（#818）和点子流程区域的标题（#309）；注释框来自点它的标题带、新建（#310）。
  */
 export type CanvasSelection =
 	| { readonly kind: "none" }
@@ -28,7 +28,7 @@ export function selectNodes(ids: Iterable<string>): CanvasSelection {
 export const isNodeSelected = (selection: CanvasSelection, id: string): boolean =>
 	selection.kind === "nodes" && selection.ids.includes(id);
 
-/** 恰好选中一个节点时是它，否则是 null：检查器显示的、复制和创建副本作用的节点。 */
+/** 恰好选中一个节点时是它，否则是 null：检查器显示的、添加节点时接在它后面的节点。 */
 export const soleNode = (selection: CanvasSelection): string | null =>
 	selection.kind === "nodes" && selection.ids.length === 1 ? selection.ids[0] : null;
 
@@ -51,6 +51,15 @@ export function toggleNode(selection: CanvasSelection, id: string): CanvasSelect
 	return selection.ids.includes(id)
 		? selectNodes(selection.ids.filter((n) => n !== id))
 		: selectNodes([...selection.ids, id]);
+}
+
+/**
+ * Shift + 方向键（键盘加选，#818）：走到的节点加到这组的最后，已经在组里的挪到最后（下一次方向键从它出发），
+ * 不会减选；选中的是注释框或什么都没选时换成只选这个节点。
+ */
+export function extendNodes(selection: CanvasSelection, id: string): CanvasSelection {
+	if (selection.kind !== "nodes") return selectNode(id);
+	return selectNodes([...selection.ids.filter((n) => n !== id), id]);
 }
 
 /**

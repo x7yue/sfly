@@ -11,7 +11,6 @@ import { type CSSProperties, type ReactNode, useEffect, useId, useMemo, useRef }
 import { NoteGlyph } from "#/components/note-icon";
 import { UntrustedText } from "#/components/untrusted-text";
 import { untrustedPlain } from "#/lib/untrusted-text";
-import { AnnotationTitleEditor } from "./AnnotationTitleEditor";
 import { type BandDrag, useBandDrag } from "./annotation-drag";
 import { AnnotationToolbar } from "./CanvasToolbar";
 import type { AnnotationEdit } from "./context";
@@ -29,7 +28,8 @@ const TITLE_GAP = 6;
  * 范围由成员算出（@sfly/orchestration 的 annotationBoxes，由画布算好传进来），一个有效成员都没有的不画。
  * 给了 `onSelect` 时（可编辑的画布）点标题或备注卡片选中注释框，给了 `onMove` 时拖动它们整组移动成员（子流程成员的全部节点）。
  * 鼠标在标题或备注卡片上时通过 `onHover` 报告，只读的画布也一样：框身不挡鼠标。
- * 给了 `edit` 时双击标题原地改标题，选中的注释框标题后面出现工具条（CanvasToolbar 的 AnnotationToolbar）；
+ * 给了 `edit` 时选中的注释框标题后面出现工具条（CanvasToolbar 的 AnnotationToolbar，只有颜色）；标题在检查器里改、
+ * 删除也在检查器里（#817、#818）；
  * `dropTarget` 是拖动节点时松手会加入的注释框：底板亮一档，外面一圈虚线。
  */
 export function AnnotationBoxes({
@@ -88,21 +88,9 @@ export function AnnotationBoxes({
 							onSelect={onSelect && (() => onSelect(id))}
 							onHover={onHover}
 							drag={onMove && { members, positions, onMove }}
-							rename={
-								edit && {
-									active: edit.renaming === id,
-									start: () => edit.startRename(id),
-									commit: (text) => edit.commitRename(id, text),
-									cancel: edit.cancelRename,
-								}
-							}
 							toolbar={
-								edit && toolbar && selected === id && edit.renaming !== id ? (
-									<AnnotationToolbar
-										annotation={annotation}
-										nodeMembers={annotation.nodes.filter((n) => positions.has(n))}
-										edit={edit}
-									/>
+								edit && toolbar && selected === id ? (
+									<AnnotationToolbar annotation={annotation} edit={edit} />
 								) : null
 							}
 						/>
@@ -122,7 +110,6 @@ function Heading({
 	onSelect,
 	onHover,
 	drag,
-	rename,
 	toolbar,
 }: {
 	annotation: Annotation;
@@ -132,10 +119,6 @@ function Heading({
 	onSelect: (() => void) | undefined;
 	onHover: ((id: string | null) => void) | undefined;
 	drag: BandDrag | undefined;
-	/** 原地改标题（只在可编辑的画布上有）。 */
-	rename:
-		| { active: boolean; start(): void; commit(text: string): void; cancel(): void }
-		| undefined;
 	/** 标题后面的工具条。 */
 	toolbar: ReactNode;
 }) {
@@ -169,15 +152,11 @@ function Heading({
 		onSelect && (drag ? "nopan cursor-grab active:cursor-grabbing" : "cursor-pointer"),
 	);
 	const interactive = onSelect ? { onClick: onSelect, ...dragHandlers } : {};
-	const maxWidth = Math.max(width, 240);
-	const titleStyle: CSSProperties = { maxWidth };
+	const titleStyle: CSSProperties = { maxWidth: Math.max(width, 240) };
 	// 胶囊的留白用 em：缩小视图时字变大，胶囊跟着按比例变大。
-	const chipClass = cn(
+	const titleClass = cn(
 		"block rounded-full bg-canvas-annotation-chip px-[0.72em] pt-[0.16em] pb-[0.2em] leading-[1.45] font-semibold whitespace-nowrap text-canvas-annotation-chip-fg",
 		ZOOM_TEXT_BAND,
-	);
-	const titleClass = cn(
-		chipClass,
 		"truncate hover:bg-canvas-annotation-chip-hover data-selected:bg-canvas-annotation-chip-hover data-selected:shadow-[0_0_0_1.5px_var(--canvas-node-selected)]",
 		handle,
 	);
@@ -185,15 +164,7 @@ function Heading({
 		<>
 			{/* 标题和工具条排在一行，按底边放在框上方：缩小视图时标题变大往上长，工具条接在标题后面。 */}
 			<div className="pointer-events-none absolute left-0 flex items-end gap-2" style={{ bottom }}>
-				{rename?.active ? (
-					<AnnotationTitleEditor
-						initial={annotation.title}
-						className={chipClass}
-						maxWidth={maxWidth}
-						onCommit={rename.commit}
-						onCancel={rename.cancel}
-					/>
-				) : onSelect ? (
+				{onSelect ? (
 					// 不进 Tab 顺序：画布只有画布区域一个停靠点（和子流程区域的标题一样）。
 					<button
 						type="button"
@@ -207,7 +178,6 @@ function Heading({
 						style={titleStyle}
 						{...hover}
 						{...interactive}
-						onDoubleClick={rename?.start}
 					>
 						<UntrustedText text={annotation.title} />
 					</button>

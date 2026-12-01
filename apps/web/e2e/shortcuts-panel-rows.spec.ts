@@ -35,7 +35,7 @@ for (const viewport of [
 		await expect(merged).toContainText("Backspace");
 
 		// 占两列：比同一组里别的行宽得多；整行在这一组的表格里，没有伸出去。
-		const other = group.locator("dl > div").filter({ hasText: "复制节点" }).first();
+		const other = group.locator("dl > div").filter({ hasText: "整理布局" }).first();
 		const mergedBox = await rect(merged);
 		const otherBox = await rect(other);
 		expect(mergedBox.width).toBeGreaterThan(otherBox.width * 1.8);

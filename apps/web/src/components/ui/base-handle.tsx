@@ -10,7 +10,7 @@ import type { ComponentProps } from "react";
  *   idle       未连接——空心
  * 调度端口（`variant="dispatch"`）是信号色描边的菱形。位置与尺寸由使用方以 style 给出。
  * 可按的范围比看到的圆点大（透明的 `::before`），拖线不必对准 9px 的圆点。已连接的端口不扩大：
- * 它既拖不出、也接不了新的连线（链不分叉、不汇合），扩大的范围会盖住连线两端改接用的拖动区（geometry.ts 的 RECONNECT_RADIUS）。
+ * 它既拖不出、也接不了新的连线（链不分叉、不汇合），扩大的范围只会盖住端口旁边那一段能点选、右键的连线。
  */
 export function BaseHandle({
 	className,

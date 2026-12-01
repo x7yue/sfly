@@ -1,13 +1,14 @@
 import type { Page } from "@playwright/test";
 import type { AssignedTask } from "../../server/test/support/fake-agent.js";
 import {
+	addMenu,
 	createEditorScenario,
 	dock,
 	editorDocument,
 	inspector,
 	nodeCard,
 	openEditor,
-	paneMenu,
+	settleViewport,
 	switchMode,
 	withoutFollow,
 } from "./editor-support";
@@ -38,26 +39,42 @@ test("1280 宽检查器拖到最宽：画布留得下小地图和工具条，两
 	expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(panel.x - 8);
 });
 
-test("不连线的新节点不盖住子流程区域：粘贴在区域标题栏上也会挪到区域外", async ({
+test("不连线的新节点不盖住子流程区域：视口中心落在区域里时，新加的子流程入口挪到区域外", async ({
 	page,
-	context,
 	controlPlane,
 }) => {
-	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
 	const region = page.getByRole("region", { name: "子流程 sub_entry" });
+
+	// 在大纲里点 sub_ping：画面以它为中心（让开大纲），收起大纲后视口中心落在子流程区域里。
+	// 没连到链上的新节点只剩子流程入口（#816、#817），它落在视口中心。
+	await dock(page).getByRole("button", { name: "大纲" }).click();
+	const outline = page.getByRole("complementary", { name: "大纲" });
+	await outline.getByRole("button", { name: /sub_ping/ }).click();
+	await settleViewport(page);
+	await outline.getByRole("button", { name: "收起大纲" }).click();
 	const area = await box(region);
+	const room = await box(page.locator("[data-canvas-region]"));
+	const panel = await box(inspector(page));
+	const center = { x: (room.x + panel.x) / 2, y: room.y + room.height / 2 };
+	expect(
+		center.x > area.x &&
+			center.x < area.x + area.width &&
+			center.y > area.y &&
+			center.y < area.y + area.height,
+		"视口中心在子流程区域里",
+	).toBe(true);
 
-	// 复制 ping，在子流程区域标题栏上的空白处右键粘贴：卡片中心就落在区域里。
-	await nodeCard(page, "ping").click();
-	await page.keyboard.press("ControlOrMeta+c");
-	await expect(page.getByText("已复制节点 ping")).toBeVisible();
-	await page.mouse.click(area.x + area.width * 0.5, area.y + 8, { button: "right" });
-	await paneMenu(page).getByRole("menuitem", { name: /粘贴/ }).click();
-	await expect(nodeCard(page, "ping_1")).toBeVisible();
+	await nodeCard(page, "sub_ping").click();
+	await page.keyboard.press("/");
+	const menu = addMenu(page);
+	await menu.getByRole("option", { name: /子流程入口/ }).click();
+	await menu.getByRole("textbox", { name: "子流程名称" }).fill("甲");
+	await page.keyboard.press("Enter");
+	await expect(nodeCard(page, "subflow_1")).toBeVisible();
 
-	const added = await box(nodeCard(page, "ping_1"));
+	const added = await box(nodeCard(page, "subflow_1"));
 	expect(overlap(added, await box(region))).toBe(false);
 	for (const other of ["entry", "fetch", "dispatch", "ping", "sub_entry", "sub_ping"]) {
 		expect(overlap(added, await box(nodeCard(page, other))), other).toBe(false);

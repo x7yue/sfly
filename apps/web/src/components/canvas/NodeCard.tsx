@@ -1,8 +1,8 @@
-import { nodeCardText, nodeDefaultTitle, nodeDisplayName } from "@sfly/orchestration";
+import { nodeCardText, nodeDisplayName } from "@sfly/orchestration";
 import { REMOVED_NODE_KIND_NAMES, type RemovedNodeKind } from "@sfly/schema";
 import { type NodeProps, Position } from "@xyflow/react";
 import { cn } from "cn";
-import { type CSSProperties, useCallback, useId, useRef } from "react";
+import { type CSSProperties, useId } from "react";
 import { NoteIcon } from "#/components/note-icon";
 import { STATUS, StatusDot, StatusPill } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
@@ -14,7 +14,6 @@ import { FocusBadge } from "./CardFocus";
 import { CANVAS_GROUND, type NodeDecoration, useFlowCanvas } from "./context";
 import type { SfNode } from "./flow";
 import { NODE_HEIGHT, NODE_RADIUS, NODE_WIDTH, PORT_SIZE, PORTS } from "./geometry";
-import { NodeTitleEditor } from "./NodeTitleEditor";
 import { idParts, KIND_META, nodeSlot, nodeTags } from "./node-display";
 import { WarningBadge } from "./WarningBadge";
 import { LOD_HIDDEN, ZOOM_TEXT_12, ZOOM_TEXT_TITLE } from "./zoom-text";
@@ -28,25 +27,6 @@ const portStyle = (at: { x: number; y: number }, rotate = false): CSSProperties 
 	height: PORT_SIZE,
 	transform: `translate(-50%, -50%)${rotate ? " rotate(45deg)" : ""}`,
 });
-
-/**
- * 双击标题：原生监听挂在标题上，先于画布的双击缩放（xyflow 的 d3-zoom 监听在更外层）拦下事件。
- * React 的事件委托在根节点上，等它收到时缩放已经发生。`onDoubleClick` 为 undefined（只读画布）时不拦。
- */
-function useTitleDoubleClick(onDoubleClick: (() => void) | undefined) {
-	const latest = useRef(onDoubleClick);
-	latest.current = onDoubleClick;
-	return useCallback((el: HTMLElement | null) => {
-		if (!el) return;
-		const handle = (event: MouseEvent) => {
-			if (!latest.current) return;
-			event.stopPropagation();
-			latest.current();
-		};
-		el.addEventListener("dblclick", handle);
-		return () => el.removeEventListener("dblclick", handle);
-	}, []);
-}
 
 /**
  * 卡片左侧的站点灯：编辑时是节点种类的图标，运行时换成状态标记。三种样子取自状态表（`STATUS[kind].canvas.lamp`）：
@@ -103,7 +83,7 @@ type SfKindIcon = (typeof KIND_META)[keyof typeof KIND_META]["icon"];
  * 来自 FlowCanvas 的 decorateNode（见 context.ts）。
  */
 export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
-	const { info, ports, grounds, decorateNode, rename } = useFlowCanvas();
+	const { info, ports, grounds, decorateNode } = useFlowCanvas();
 	const { node } = data;
 	// 只有空白等于没写（保存时就不保存），不画图标。
 	const note = node.note?.trim();
@@ -142,14 +122,10 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 	// 多出来的行让卡片按内容长高（缩小视图时它们都隐藏，卡片回到原高度）。
 	const activityRow = activity !== undefined && decoration?.detail !== undefined;
 	const grows = focusRows !== undefined || activityRow;
-	// 子流程入口节点没有显示名称，不进入原地编辑。
-	const editing = rename?.active === id && node.kind !== "subflow_entry";
-	const titleRef = useTitleDoubleClick(rename ? () => rename.start(id) : undefined);
 
 	return (
 		<BaseNode
-			// 原地编辑标题时卡片是一组：按钮里不能放输入框。
-			role={editing ? "group" : "button"}
+			role="button"
 			tabIndex={-1}
 			// 名称：「节点 ID，种类，标题」（aria-label，由自己的 id 引用）接上右侧的状态（运行状态和数字、警告、差异标记），
 			// 执行中再接上「正在做 X」，有关注项时最后是关注项的个数（有异常时写几项需要注意、为什么）。
@@ -166,7 +142,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 				.join(" ")}
 			// 备注是描述：读屏用户用方向键切到节点时跟在名称后面读到（图标本身不可聚焦，见 NoteIcon）。
 			aria-describedby={note ? noteId : undefined}
-			aria-pressed={editing ? undefined : selected}
+			aria-pressed={selected}
 			data-node-id={id}
 			data-run={decoration?.run}
 			data-mark={decoration?.mark}
@@ -241,30 +217,19 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 			>
 				<div className="flex min-w-0 items-baseline gap-2.5">
 					{/* 行高 1.45：中文回退字体（Noto Sans CJK 等）的字形高约 1.45em，再小时字形底部会被裁掉。 */}
-					{editing && rename ? (
-						<NodeTitleEditor
-							id={id}
-							initial={nodeDisplayName(node) ?? ""}
-							placeholder={untrustedPlain(nodeDefaultTitle(node, info))}
-							onCommit={(text) => rename.commit(id, text)}
-							onCancel={rename.cancel}
-						/>
-					) : (
-						<BaseNodeHeaderTitle
-							ref={titleRef}
-							aria-hidden
-							// 显示名称放不下时截断：悬停给出全文（读屏用的全文在 aria-label 里）。
-							title={named ? untrustedPlain(title) : undefined}
-							className={cn(
-								"min-w-0 flex-1 leading-[1.45] tracking-[0.01em]",
-								// 运行时右边有数字：名称按自身宽度占位，放不下时先收数字。
-								figure && "basis-auto",
-								ZOOM_TEXT_TITLE,
-							)}
-						>
-							<UntrustedText text={title} />
-						</BaseNodeHeaderTitle>
-					)}
+					<BaseNodeHeaderTitle
+						aria-hidden
+						// 显示名称放不下时截断：悬停给出全文（读屏用的全文在 aria-label 里）。
+						title={named ? untrustedPlain(title) : undefined}
+						className={cn(
+							"min-w-0 flex-1 leading-[1.45] tracking-[0.01em]",
+							// 运行时右边有数字：名称按自身宽度占位，放不下时先收数字。
+							figure && "basis-auto",
+							ZOOM_TEXT_TITLE,
+						)}
+					>
+						<UntrustedText text={title} />
+					</BaseNodeHeaderTitle>
 					{/* 右侧：运行时的状态（读屏读到，看得见的是站点灯）和数字；编辑时的警告、版本对比的差异。 */}
 					<span
 						id={statusId}
@@ -435,11 +400,12 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 					style={portStyle(PORTS.in, true)}
 				/>
 			)}
-			{/* 出口可以作为连线的终点：改接连线的起点时拖到这里（#185）。普通拖线从出口出发、只能连到入口。 */}
+			{/* 出口只作为连线的起点：拖线从出口出发、只能连到入口；连线的端点不能拖动改接（#817）。 */}
 			<BaseHandle
 				type="source"
 				position={Position.Right}
 				id="chain"
+				isConnectableEnd={false}
 				state={port.out ? "connected" : "open"}
 				title={port.out ? undefined : "链尾：可以从这里拖线连到另一个节点"}
 				style={portStyle(PORTS.out)}
@@ -450,6 +416,7 @@ export function NodeCard({ id, data, selected }: NodeProps<SfNode>) {
 					position={Position.Bottom}
 					id="dispatch"
 					variant="dispatch"
+					isConnectableEnd={false}
 					state={port.dispatch ? "connected" : "idle"}
 					style={portStyle(PORTS.dispatch, true)}
 				/>

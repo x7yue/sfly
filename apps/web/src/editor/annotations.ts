@@ -26,9 +26,6 @@ export function newAnnotation(
 export const hasMember = (annotation: Annotation, id: string): boolean =>
 	annotation.nodes.includes(id) || annotation.subflows.includes(id);
 
-export const memberCount = (annotation: Annotation): number =>
-	annotation.nodes.length + annotation.subflows.length;
-
 /** 把节点加进注释框的节点成员。 */
 export const withNode = (annotation: Annotation, id: string): Annotation => ({
 	...annotation,
@@ -43,19 +40,14 @@ const withoutMember = (annotation: Annotation, id: string): Annotation => ({
 });
 
 /**
- * 把成员从 ID 是 `id` 的注释框里移出（节点成员和子流程成员里的都去掉）。移出的是最后一个成员时注释框一起删除，
- * 和删节点时成员删光的注释框一样；画布上是一步撤销。
+ * 把成员从 ID 是 `id` 的注释框里移出（节点成员和子流程成员里的都去掉）。移出的是最后一个成员时注释框留着
+ * （没有成员，画布上不画），删除注释框只在检查器里（#818）；画布上是一步撤销。
  */
 export const leaveAnnotation = (
 	annotations: readonly Annotation[],
 	id: string,
 	memberId: string,
-): Annotation[] =>
-	annotations.flatMap((a) => {
-		if (a.id !== id) return [a];
-		const next = withoutMember(a, memberId);
-		return memberCount(next) === 0 ? [] : [next];
-	});
+): Annotation[] => updateAnnotation(annotations, id, (a) => withoutMember(a, memberId));
 
 /** 换颜色：灰色不写（不写就是灰色），所以选灰色时去掉 `color`。 */
 export function withColor(annotation: Annotation, color: AnnotationColor): Annotation {
@@ -72,7 +64,7 @@ export const updateAnnotation = (
 
 /**
  * 拖动节点松手后的注释框（components/canvas/annotation-drop.ts）：先从按住 Alt 拖出的框里移出拖动的节点
- * （移出后没有成员的框一起删除），再把 `joining`（要加入的节点按 annotationMembersOfSelection 记成的成员）
+ * （移出后没有成员的框留着，和 leaveAnnotation 一样），再把 `joining`（要加入的节点按 annotationMembersOfSelection 记成的成员）
  * 并进要加入的框，已经是成员的不重复记。没有变化时返回原来的数组。
  */
 export function applyAnnotationDrop(
@@ -83,7 +75,7 @@ export function applyAnnotationDrop(
 	if (drop.join === null && drop.leave.length === 0) return annotations;
 	const leaving = new Set(drop.leave.map((l) => l.id));
 	const dragged = new Set(drop.dragged);
-	return annotations.flatMap((a) => {
+	return annotations.map((a) => {
 		let next = a;
 		if (leaving.has(a.id)) {
 			next = {
@@ -91,7 +83,6 @@ export function applyAnnotationDrop(
 				nodes: a.nodes.filter((id) => !dragged.has(id)),
 				subflows: a.subflows.filter((id) => !dragged.has(id)),
 			};
-			if (memberCount(next) === 0) return [];
 		}
 		if (a.id === drop.join?.id) {
 			next = {
@@ -103,6 +94,6 @@ export function applyAnnotationDrop(
 				],
 			};
 		}
-		return [next];
+		return next;
 	});
 }

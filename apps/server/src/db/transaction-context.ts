@@ -1,16 +1,19 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFileSync } from "node:fs";
-import { NodePgSession } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 /**
  * 事务上下文的探测（#455 第 1 项第 1 步，docs/ARCHITECTURE.md §6.10「事务进行中向连接池要连接」）：事务回调正在执行时，同一个异步上下文
  * 里有人向连接池要连接（`pool.query`，或者为另开一个事务 `pool.connect`），就是「事务里用了连接池」——今天的规定是事务里只用事务对象
  * （CODING_STANDARDS.md「数据库」），直接写在事务回调里的由 lint 拦，经过一层函数调用、在闭包里拿着连接池的拦不住（#380）。
- * 这里在开事务和连接池两处各包一层，不改任何调用处：
- * - 开事务（drizzle 的 `NodePgSession.transaction`，顶层的事务；保存点不经这里）：回调在一个标着「事务进行中」的异步上下文里执行，
- *   回调结束（提交或回滚之前）就不再算进行中；
- * - 连接池（`pg.Pool` 的 `query`、`connect`）：要连接时看当前的异步上下文是不是在进行中的事务里，是就报出来，带着调用位置。
+ * 装在我们自己造的连接池和 db 实例上（#455 第 1 项第 3 步），不改任何调用处，也不改第三方类的原型：
+ * - 开事务：{@link trackTransactions} 把 db 实例的 `transaction`（drizzle 公开的 `db.transaction`，顶层的事务都经它）换成包一层的：
+ *   回调在一个标着「事务进行中」的异步上下文里执行，回调结束（提交或回滚之前）就不再算进行中。保存点走事务对象自己的
+ *   `transaction`（drizzle 0.45 的 `NodePgTransaction.transaction`，另一个对象上的方法），不经这里，和以前一样；
+ * - 连接池：{@link CheckedPool}（`pg.Pool` 的子类）的 `query`、`connect` 要连接时看当前的异步上下文是不是在进行中的事务里，
+ *   是就报出来，带着调用位置。
+ * 两样都由 `db/database.ts` 的 `databaseOn` 造（`openDatabase` 和测试的 `support/single-connection.ts` 用同一个造法）；
+ * 别处不许自己造连接池或 drizzle 实例（lint 规则 `db-construction`）。
  *
  * 报出来之后怎么办由运行方式定（{@link POOL_IN_TRANSACTION_ENV}）：测试里抛 {@link PoolInTransactionError}（这次要连接失败），
  * 生产里保持今天的行为（照常给连接），交给 {@link onPoolInTransaction} 登记的处理记一条错误日志。
@@ -21,8 +24,11 @@ import pg from "pg";
 
 /** 运行方式：`throw` 抛错（测试，vitest.config.ts 设的）；没有设置时照常给连接、报出来记日志（生产）。 */
 export const POOL_IN_TRANSACTION_ENV = "SFLY_POOL_IN_TRANSACTION";
-/** 设了这个文件路径时，每报出一处就往里追加一行 JSON（调用位置和调用栈）：跑全量测试出清单用。 */
-export const POOL_IN_TRANSACTION_LOG_ENV = "SFLY_POOL_IN_TRANSACTION_LOG";
+/**
+ * 设了这个文件路径时，每报出一处就往里追加一行 JSON（调用位置和调用栈），每开一个记进上下文的事务也追加一行
+ * （`{"open": 开事务的位置}`）：跑全量测试出清单、比较换装法前后记下的事务有没有变少用。
+ */
+const POOL_IN_TRANSACTION_LOG_ENV = "SFLY_POOL_IN_TRANSACTION_LOG";
 
 /** 一次「事务进行中向连接池要连接」。 */
 export interface PoolInTransaction {
@@ -37,10 +43,14 @@ export interface PoolInTransaction {
 	stack: string;
 }
 
+/** 这条错误的固定关键字：在说明的开头，日志里按它统计（生产里只记日志，不抛）。 */
+export const POOL_IN_TRANSACTION_CODE = "pool_in_transaction";
+
 export class PoolInTransactionError extends Error {
+	readonly code = POOL_IN_TRANSACTION_CODE;
 	constructor(readonly event: PoolInTransaction) {
 		super(
-			`事务进行中向连接池要连接（${event.kind}，${event.site}）：事务里只用事务对象，事务里调用的函数要么用事务（显式传 tx），` +
+			`${POOL_IN_TRANSACTION_CODE}：事务进行中向连接池要连接（${event.kind}，${event.site}）：事务里只用事务对象，事务里调用的函数要么用事务（显式传 tx），` +
 				"要么经 outsideTransaction 写明有意独立（#455，CODING_STANDARDS.md「数据库」）",
 		);
 		this.name = "PoolInTransactionError";
@@ -118,57 +128,60 @@ function detected(kind: PoolInTransaction["kind"]): void {
 	for (const handler of handlers) handler(event);
 }
 
-const INSTALLED = Symbol.for("sfly.transactionContext");
+/**
+ * 连接池：`query`、`connect` 要连接时，当前的异步上下文在进行中的事务里就报出来（{@link detected}）。drizzle 认连接池用的是
+ * `instanceof pg.Pool`，子类照样当连接池用（开事务时先 `connect` 借一条连接）。
+ */
+export class CheckedPool extends pg.Pool {
+	// `query` 自己会调 `connect`：同一次只报一回。
+	#insideQuery = false;
 
-type Patched = { [INSTALLED]?: true };
-
-/** 在开事务和连接池两处各包一层（只包一次）。 */
-function install(): void {
-	const session = NodePgSession.prototype as unknown as Patched & {
-		transaction(work: (tx: unknown) => Promise<unknown>, config?: unknown): Promise<unknown>;
-	};
-	if (session[INSTALLED]) return;
-	session[INSTALLED] = true;
-	const transaction = session.transaction;
-	session.transaction = function (work, config) {
-		return transaction.call(
-			this,
-			async (tx: unknown) => {
-				const scope: Scope = {
-					open: true,
-					...(process.env[POOL_IN_TRANSACTION_LOG_ENV] ? { openedAt: deepStack() } : {}),
-				};
-				try {
-					return await scopes.run(scope, () => work(tx));
-				} finally {
-					scope.open = false;
-				}
-			},
-			config,
-		);
-	};
-
-	const pool = pg.Pool.prototype as unknown as Patched & {
-		query(...args: unknown[]): unknown;
-		connect(...args: unknown[]): unknown;
-	};
-	const query = pool.query;
-	const connect = pool.connect;
-	// `pool.query` 自己会调 `connect`：同一次只报一回。
-	let insideQuery = false;
-	pool.query = function (...args: unknown[]) {
+	// biome-ignore lint/suspicious/noExplicitAny: pg.Pool 的 query 有十几个重载，这里原样转交，不改参数和返回值
+	override query(...args: any[]): any {
 		if (inTransaction()) detected("query");
-		insideQuery = true;
+		this.#insideQuery = true;
 		try {
-			return query.apply(this, args);
+			// biome-ignore lint/suspicious/noExplicitAny: 同上
+			return (super.query as (...a: any[]) => any)(...args);
 		} finally {
-			insideQuery = false;
+			this.#insideQuery = false;
 		}
-	};
-	pool.connect = function (...args: unknown[]) {
-		if (!insideQuery && inTransaction()) detected("connect");
-		return connect.apply(this, args);
-	};
+	}
+
+	// biome-ignore lint/suspicious/noExplicitAny: 同上，connect 有回调和 promise 两种写法
+	override connect(...args: any[]): any {
+		if (!this.#insideQuery && inTransaction()) detected("connect");
+		// biome-ignore lint/suspicious/noExplicitAny: 同上
+		return (super.connect as (...a: any[]) => any)(...args);
+	}
 }
 
-install();
+type Transactional = { transaction: (...args: never[]) => Promise<unknown> };
+
+/**
+ * 把 db 实例的 `transaction` 换成包一层的：回调在「事务进行中」的异步上下文里执行，回调结束（提交或回滚之前）就不再算进行中。
+ * 只改这个实例，不改 drizzle 的类；保存点（事务对象的 `transaction`）不受影响。返回同一个实例。
+ */
+export function trackTransactions<D extends Transactional>(db: D): D {
+	const transaction = db.transaction.bind(db) as (
+		work: (tx: unknown) => Promise<unknown>,
+		config?: unknown,
+	) => Promise<unknown>;
+	(db as { transaction: unknown }).transaction = (
+		work: (tx: unknown) => Promise<unknown>,
+		config?: unknown,
+	) =>
+		transaction(async (tx: unknown) => {
+			const log = process.env[POOL_IN_TRANSACTION_LOG_ENV];
+			const scope: Scope = { open: true, ...(log ? { openedAt: deepStack() } : {}) };
+			if (log && scope.openedAt) {
+				appendFileSync(log, `${JSON.stringify({ open: siteOf(scope.openedAt) })}\n`);
+			}
+			try {
+				return await scopes.run(scope, () => work(tx));
+			} finally {
+				scope.open = false;
+			}
+		}, config);
+	return db;
+}

@@ -3,6 +3,7 @@ import { actAs } from "../../server/test/support/credentials.js";
 import { dropDocumentFields } from "../../server/test/support/legacy-document.js";
 import {
 	annotated,
+	annotateNodes,
 	annotationBand,
 	annotationColors,
 	annotationFrame,
@@ -27,8 +28,9 @@ import {
 import { expect, test } from "./fixtures";
 import { box, createScenario, publishPackage, triggerRun } from "./support";
 
-// 注释框（#310）：从节点右键菜单新建、加入、移出（只用键盘也行）；画在画布上，范围由成员算出；
-// 点标题带选中，在检查器里改标题、备注、成员，删除注释框；删节点时同步更新；运行状态和版本查看里也显示。
+// 注释框（#310）：多选后从浮动工具条新建（#818），从节点右键菜单加入、移出（只用键盘也行）；画在画布上，范围由成员算出；
+// 点标题带选中，在检查器里改标题、备注、成员，删除注释框；移出最后一个成员时注释框留着（#818）；删节点时同步更新；
+// 运行状态和版本查看里也显示。
 
 const NOTE = "先建用户再查订单\n订单号由 fetch 生成";
 
@@ -77,7 +79,7 @@ async function scenarioWith(
 	return createScenario(cp, "日终数据处理", annotated(annotations));
 }
 
-test("从节点菜单新建注释框，标题输入框拿到焦点；加入、移出其他节点，框跟着成员变；写标题和备注，保存刷新后还在", async ({
+test("多选后从浮动工具条新建注释框，标题输入框拿到焦点；从节点菜单加入、移出其他节点，框跟着成员变；移出最后一个成员时注释框留着；写标题和备注，保存刷新后还在", async ({
 	page,
 	controlPlane,
 }) => {
@@ -85,12 +87,12 @@ test("从节点菜单新建注释框，标题输入框拿到焦点；加入、�
 	await openEditor(page, id);
 	let menu = await openMenu(page, "fetch");
 	await expect(menu.getByRole("menuitem", { name: /注释框/ })).toHaveText([
-		"添加注释框CtrlG",
 		"加入注释框没有可以加入的注释框",
 		"移出注释框这个节点不在注释框里",
 	]);
+	await page.keyboard.press("Escape");
 
-	await menu.getByRole("menuitem", { name: "添加注释框" }).click();
+	await annotateNodes(page, ["fetch", "dispatch"]);
 	// 新建后选中这个注释框，标题输入框拿到焦点，默认标题整段选中，直接输入就替换掉。
 	await expect(annotationTitleBox(page)).toBeFocused();
 	await expect(annotationTitleBox(page)).toHaveValue("注释框 1");
@@ -102,9 +104,9 @@ test("从节点菜单新建注释框，标题输入框拿到焦点；加入、�
 	const frame = annotationFrame(page, "annotation_1");
 	await expect.poll(framesCard(page, "annotation_1", "fetch")).toBe(true);
 	await expect.poll(framesCard(page, "annotation_1", "ping")).toBe(false);
-	await expect(memberList(page).getByRole("listitem")).toHaveText([/fetch/]);
+	await expect(memberList(page).getByRole("listitem")).toHaveText([/fetch/, /dispatch/]);
 
-	// 加入：ping 进来，框从 fetch 一直包到 ping（中间的 dispatch 不是成员，但落在框里）。
+	// 加入：ping 进来，框从 fetch 一直包到 ping。
 	menu = await openMenu(page, "ping");
 	await menu.getByRole("menuitem", { name: "加入注释框" }).click();
 	await expect(joinMenu(page).getByRole("menuitem")).toHaveText(["造测试数据annotation_1"]);
@@ -123,15 +125,18 @@ test("从节点菜单新建注释框，标题输入框拿到焦点；加入、�
 	await page.keyboard.press("Escape");
 	await page.keyboard.press("Escape");
 
-	// 移出 fetch：框只剩 ping。
-	menu = await openMenu(page, "fetch");
-	await menu.getByRole("menuitem", { name: /^移出注释框/ }).click();
-	await leaveMenu(page)
-		.getByRole("menuitem", { name: /造测试数据/ })
-		.click();
-	await expect.poll(framesCard(page, "annotation_1", "fetch")).toBe(false);
+	// 移出 fetch、dispatch：框只剩 ping。
+	for (const node of ["fetch", "dispatch"]) {
+		menu = await openMenu(page, node);
+		await menu.getByRole("menuitem", { name: /^移出注释框/ }).click();
+		await leaveMenu(page)
+			.getByRole("menuitem", { name: /造测试数据/ })
+			.click();
+		await expect.poll(framesCard(page, "annotation_1", node)).toBe(false);
+	}
 	await expect.poll(framesCard(page, "annotation_1", "ping")).toBe(true);
-	// 移出最后一个成员：和删节点一样，注释框一起删除，节点不动；一步撤销恢复。
+	// 移出最后一个成员：注释框留着（没有成员，画布上不画，检查结果里多一条「没有成员」的警告），节点不动；
+	// 删除只在检查器里（#818）。一步撤销恢复。
 	const ping = await box(nodeCard(page, "ping"));
 	menu = await openMenu(page, "ping");
 	await menu.getByRole("menuitem", { name: /^移出注释框/ }).click();
@@ -142,6 +147,7 @@ test("从节点菜单新建注释框，标题输入框拿到焦点；加入、�
 		.click();
 	await expect(frame).toHaveCount(0);
 	expect(await box(nodeCard(page, "ping"))).toEqual(ping);
+	await expect(page.getByRole("button", { name: "1 条警告" })).toBeVisible();
 	await dock(page).getByRole("button", { name: "撤销" }).click();
 	await expect(frame).toBeVisible();
 	await expect.poll(framesCard(page, "annotation_1", "ping")).toBe(true);
@@ -169,16 +175,22 @@ test("从节点菜单新建注释框，标题输入框拿到焦点；加入、�
 	await expect(annotationTitleBox(page)).toHaveValue("造测试数据");
 });
 
-test("只用键盘：Shift+F10 新建注释框、输入标题，Esc 回到画布，方向键换到另一个节点，再用菜单把它加入", async ({
+test("只用键盘：Shift+→ 加选、Tab 到浮动工具条新建注释框、输入标题，Esc 回到画布，方向键换到另一个节点，再用菜单把它加入", async ({
 	page,
 	controlPlane,
 }) => {
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
 	await nodeCard(page, "fetch").click();
-	await page.keyboard.press("Shift+F10");
-	await expect(nodeMenu(page)).toBeFocused();
-	await arrowTo(page, "添加注释框");
+	await expect(nodeCard(page, "fetch")).toBeFocused();
+	await page.keyboard.press("Shift+ArrowRight");
+	await expect(nodeCard(page, "dispatch")).toBeFocused();
+	await page.keyboard.press("Tab");
+	await expect(
+		page
+			.getByRole("toolbar", { name: "选中节点的工具条" })
+			.getByRole("button", { name: "新建注释框" }),
+	).toBeFocused();
 	await page.keyboard.press("Enter");
 	await expect(annotationTitleBox(page)).toBeFocused();
 	await page.keyboard.type("拉取快照");
@@ -189,7 +201,8 @@ test("只用键盘：Shift+F10 新建注释框、输入标题，Esc 回到画布
 	await page.keyboard.press("ArrowRight");
 	await expect(nodeCard(page, "fetch")).toBeFocused();
 	await page.keyboard.press("ArrowRight");
-	await expect(nodeCard(page, "dispatch")).toBeFocused();
+	await page.keyboard.press("ArrowRight");
+	await expect(nodeCard(page, "ping")).toBeFocused();
 	await page.keyboard.press("Shift+F10");
 	await expect(nodeMenu(page)).toBeFocused();
 	await arrowTo(page, "加入注释框");
@@ -197,10 +210,10 @@ test("只用键盘：Shift+F10 新建注释框、输入标题，Esc 回到画布
 	await expect(joinMenu(page).getByRole("menuitem", { name: /拉取快照/ })).toBeFocused();
 	await page.keyboard.press("Enter");
 	await expect(nodeMenu(page)).toHaveCount(0);
-	await expect(nodeCard(page, "dispatch")).toBeFocused();
+	await expect(nodeCard(page, "ping")).toBeFocused();
 
 	await annotationBand(page, "拉取快照").click();
-	await expect(memberList(page).getByRole("listitem")).toHaveText([/fetch/, /dispatch/]);
+	await expect(memberList(page).getByRole("listitem")).toHaveText([/fetch/, /dispatch/, /ping/]);
 });
 
 test("选中注释框后按 Enter，焦点移到检查器里的标题输入框；Esc 回到画布", async ({
@@ -254,15 +267,18 @@ test("检查器：逐个移出成员、跳到成员，删除注释框时成员�
 	await expect(memberList(page).getByRole("listitem")).toHaveText([/ping/, /子流程 sub_entry/]);
 	await memberList(page).getByRole("button", { name: "移出 子流程 sub_entry" }).click();
 	await expect(memberList(page).getByRole("listitem")).toHaveText([/ping/]);
-	// 移出最后一个成员：注释框一起删除，检查器回到场景设置，节点不动；一步撤销恢复。
+	// 移出最后一个成员：注释框留着，检查器还是它，成员列表空了、写着画布上不显示；画布上不画框，节点不动（#818）。
+	// 一步撤销恢复。
 	const lastPing = await box(nodeCard(page, "ping"));
 	await expect(memberList(page).getByRole("button", { name: "移出 ping" })).toBeEnabled();
 	await memberList(page).getByRole("button", { name: "移出 ping" }).click();
 	await expect(annotationFrame(page, "annotation_1")).toHaveCount(0);
-	await expect(inspector(page).getByRole("heading", { name: "场景设置" })).toBeVisible();
+	await expect(inspector(page).getByRole("heading", { name: "主链后半段" })).toBeVisible();
+	await expect(memberList(page).getByRole("listitem")).toHaveCount(0);
+	await expect(inspector(page)).toContainText("没有成员，画布上不显示这个框。");
 	expect(await box(nodeCard(page, "ping"))).toEqual(lastPing);
 	await dock(page).getByRole("button", { name: "撤销" }).click();
-	await annotationBand(page, "主链后半段").click();
+	await expect(annotationFrame(page, "annotation_1")).toBeVisible();
 	await expect(memberList(page).getByRole("listitem")).toHaveText([/ping/]);
 
 	// 撤销、重做成员的修改。
@@ -291,8 +307,7 @@ test("检查器：逐个移出成员、跳到成员，删除注释框时成员�
 	await expect(annotationFrame(page, "annotation_1")).toHaveCount(0);
 
 	// 添加也能撤销。
-	await openMenu(page, "fetch");
-	await nodeMenu(page).getByRole("menuitem", { name: "添加注释框" }).click();
+	await annotateNodes(page, ["fetch", "dispatch"]);
 	await expect(annotationFrame(page, "annotation_1")).toBeVisible();
 	await dock(page).getByRole("button", { name: "撤销" }).click();
 	await expect(annotationFrame(page, "annotation_1")).toHaveCount(0);

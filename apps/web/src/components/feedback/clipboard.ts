@@ -24,7 +24,7 @@ export function writeClipboard(text: string, done: () => void, hint?: string) {
 /**
  * `document.execCommand("copy")` 会触发一次 copy 事件，在事件里放进要复制的文字。不用临时的 textarea 选中文字：
  * 那会抢走焦点，弹窗的焦点锁会把焦点拉回去，选区跟着丢。
- * 监听挂在 window 的捕获阶段并停止传播，画布自己的 copy 处理（复制节点）不会接到这次事件。
+ * 监听挂在 window 的捕获阶段并停止传播，页面上别的 copy 监听不会接到这次事件。
  */
 function copyByCommand(text: string): boolean {
 	let written = false;

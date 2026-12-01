@@ -121,13 +121,15 @@ describe("拖动节点进出注释框", () => {
 		]);
 	});
 
-	it("按住 Alt 拖出最后一个成员：提示里写明注释框会一起删除", () => {
+	it("按住 Alt 拖出最后一个成员：提示里写明框不再显示，要在检查器里删除（#818）", () => {
 		const result = drop(["c"], { x: 900, y: 900 }, true);
 		expect(result.leave).toEqual([
 			{ id: "tail", title: "收尾", emptied: false },
 			{ id: "detail", title: "细节", emptied: true },
 		]);
-		expect(hintText(result)).toBe("松手移出「收尾」「细节」；「细节」没有别的成员，会一起删除");
+		expect(hintText(result)).toBe(
+			"松手移出「收尾」「细节」；「细节」没有别的成员，框不再显示，要在检查器里删除",
+		);
 	});
 
 	it("在嵌着的小框里挪动：小框还有别的成员时按画出来的样子算，不会落进外面的大框", () => {

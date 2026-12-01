@@ -141,15 +141,11 @@ describe("快捷键注册表", () => {
 		);
 	});
 
-	it("删东西的键只在画布上生效：编排画布里 Delete、Backspace 和删除注释框的键都登记了 canvasOnly，并且不是只展示", () => {
+	it("删东西的键只在画布上生效：编排画布里 Delete、Backspace 都登记了 canvasOnly，并且不是只展示", () => {
 		const deleting = SHORTCUTS.filter(
-			(s) => s.group === "编排画布" && /(^|\+)(Delete|Backspace)$|Ctrl\+Shift\+G$/.test(s.keys),
+			(s) => s.group === "编排画布" && /(^|\+)(Delete|Backspace)$/.test(s.keys),
 		);
-		expect(deleting.map((s) => s.id).sort()).toEqual([
-			"canvas-annotation-delete",
-			"canvas-delete",
-			"canvas-delete-backspace",
-		]);
+		expect(deleting.map((s) => s.id).sort()).toEqual(["canvas-delete", "canvas-delete-backspace"]);
 		for (const s of deleting) {
 			expect(s, s.id).toMatchObject({ canvasOnly: true });
 			expect("displayOnly" in s, s.id).toBe(false);
@@ -226,7 +222,7 @@ describe("快捷键显示", () => {
 	});
 
 	it("写在文字里的快捷键取自注册表", () => {
-		expect(shortcutText("canvas-paste")).toBe("Ctrl V");
+		expect(shortcutText("canvas-save")).toBe("Ctrl S");
 		expect(shortcutText("canvas-redo")).toBe("Ctrl Shift Z");
 		expect(shortcutText("canvas-add")).toBe("/");
 	});
