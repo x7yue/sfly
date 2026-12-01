@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { actAs } from "../../server/test/support/credentials.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
 import { createEditorScenario, editorDocument } from "./editor-support";
@@ -44,4 +45,9 @@ export async function twoVersions(cp: TestControlPlane, clock: { advance(ms: num
 	clock.advance(5 * 60_000);
 	await saveSecondVersion(cp, id, "bob");
 	return id;
+}
+
+/** 版本历史页的只读画布默认收起（#813）：点「对照画布」（只有一块画布时是「查看画布」）展开。 */
+export async function showCanvases(page: Page) {
+	await page.getByRole("button", { name: /^(对照画布|查看画布)$/ }).click();
 }

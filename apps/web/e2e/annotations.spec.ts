@@ -27,6 +27,7 @@ import {
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box, createScenario, publishPackage, triggerRun } from "./support";
+import { showCanvases } from "./versions-support";
 
 // 注释框（#310）：多选后从浮动工具条新建（#818），从节点右键菜单加入、移出（只用键盘也行）；画在画布上，范围由成员算出；
 // 点标题带选中，在检查器里改标题、备注、成员，删除注释框；移出最后一个成员时注释框留着（#818）；删节点时同步更新；
@@ -556,6 +557,7 @@ test("运行状态模式和版本查看画布显示注释框（只读，标题�
 	await expect(group).toContainText("备注 两步都要成功（新增）");
 	await expect(group).toContainText("成员节点 fetch → fetch、dispatch");
 	await expect(group).toContainText("颜色 灰 → 绿");
+	await showCanvases(page);
 	const a = page.getByRole("region", { name: "版本 1（只读）" });
 	const b = page.getByRole("region", { name: "版本 2（只读）" });
 	await expect(a.locator('[data-annotation="annotation_2"]')).toBeVisible();

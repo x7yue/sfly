@@ -20,6 +20,7 @@ import {
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box, createScenario, publishPackage, triggerRun } from "./support";
+import { showCanvases } from "./versions-support";
 
 // 注释框跟着成员走（#314）：拖动标题带时成员（子流程成员的全部节点）一起移动，一步撤销；
 // 选中或悬停注释框时成员高亮、框里的非成员节点变淡；只读的画布上悬停照样高亮，不能拖动。
@@ -475,6 +476,7 @@ test("版本查看画布（只读）：悬停照样高亮，只高亮悬停的�
 	expect(res.status, await res.text()).toBe(201);
 
 	await page.goto(`/orchestrations/${id}/versions?a=1&b=2`);
+	await showCanvases(page);
 	const a = page.getByRole("region", { name: "版本 1（只读）" });
 	const b = page.getByRole("region", { name: "版本 2（只读）" });
 	await expect(a.locator('[data-annotation="annotation_1"]')).toBeVisible();
