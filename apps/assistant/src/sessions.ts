@@ -1,14 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-	createWriteStream,
-	lstatSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { createWriteStream, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -20,19 +11,20 @@ import {
 	SessionId,
 	type SteerCommandBody,
 } from "@sfly/schema";
-import { WORKBENCH_UNREACHABLE, WorkbenchError } from "./agent.js";
+import { AbortMarks } from "./abort-marks.js";
+import { WORKBENCH_UNREACHABLE } from "./agent.js";
 import { type Clock, realClock, type Timer } from "./clock.js";
 import { type LaunchPaths, prepareLaunch, writeContextFile } from "./launch.js";
-import { modelEnvRefs } from "./models.js";
+import { LogRedaction } from "./log-redaction.js";
 import { describeError } from "./output.js";
 import { KILL_GRACE_MS, PiProcess } from "./pi-process.js";
+import { hasPiSessionFiles, quarantine } from "./pi-session-files.js";
 import { RecordedCommits } from "./recorded-commits.js";
-import { forLog, Redactor } from "./redact.js";
+import { Redactor } from "./redact.js";
 import {
 	ABORT_MARK_LIMIT,
 	ABORT_MARK_TTL_MS,
 	COMMIT_BUDGET_MS,
-	COMMIT_STOP_MARGIN_MS,
 	DEFAULT_COMMAND_TIMEOUT_SECONDS,
 	IDLE_RECLAIM_MS,
 	MAX_PROCESSES,
@@ -41,7 +33,7 @@ import {
 	type SessionManagerOptions,
 	TURN_LIMITS,
 } from "./session-options.js";
-import type { CommitRun, Ending, Session, Stopping, Turn, TurnCommit } from "./session-state.js";
+import type { Ending, Session, Stopping, Turn, TurnCommit } from "./session-state.js";
 import { emptyDir, queued, storable, workbenchUnreachable } from "./session-util.js";
 import { mirrorSkillsLocally, workbenchSkillsDir, writeTurnSkills } from "./skills.js";
 import { StartError } from "./start-error.js";
@@ -49,13 +41,8 @@ import { quote, type Steer, SteerBook } from "./steers.js";
 import { summarize, Transcript } from "./transcript.js";
 import { TurnTranslator } from "./translate.js";
 import type { TurnConfig } from "./turn-config.js";
+import { TurnWorkspace } from "./turn-workspace.js";
 import type { UpstreamError } from "./upstream-error.js";
-import {
-	commitChanges,
-	commitEventBody,
-	ensureRepository,
-	PLATFORM_IDENTITY,
-} from "./workspace.js";
 
 // 拆到 session-options.ts 之前就从这里导出的名字。
 export {
@@ -112,8 +99,9 @@ export class SessionManager {
 	readonly #clock: Clock;
 	readonly #settleMs: number;
 	readonly #stopWaitMs: number;
-	readonly #commitBudgetMs: number;
-	readonly #prepareBudgetMs: number;
+	readonly #logs: LogRedaction;
+	readonly #workspace: TurnWorkspace;
+	readonly #abortMarks: AbortMarks;
 	/** 正在关的 pi 进程（关 stdin 之后、退出之前）。 */
 	readonly #closing = new Set<PiProcess>();
 
@@ -126,9 +114,20 @@ export class SessionManager {
 		this.#clock = options.clock ?? realClock;
 		this.#settleMs = options.abortSettleMs ?? ASSISTANT_ABORT_SETTLE_MS;
 		this.#stopWaitMs = options.stopWaitMs ?? ASSISTANT_STOP_WAIT_MS;
-		this.#commitBudgetMs = options.commitBudgetMs ?? COMMIT_BUDGET_MS;
-		this.#prepareBudgetMs = options.prepareBudgetMs ?? PREPARE_BUDGET_MS;
-		this.#recorded = new RecordedCommits(join(options.dataDir, "workspaces"));
+		this.#logs = new LogRedaction(options);
+		// 构造的先后和拆之前一样：RecordedCommits 在建 sessions/ 目录、清理上次留下的东西之前（它的构造不碰磁盘）。
+		this.#workspace = new TurnWorkspace({
+			clock: this.#clock,
+			stopWaitMs: this.#stopWaitMs,
+			commitBudgetMs: options.commitBudgetMs ?? COMMIT_BUDGET_MS,
+			prepareBudgetMs: options.prepareBudgetMs ?? PREPARE_BUDGET_MS,
+			recorded: new RecordedCommits(join(options.dataDir, "workspaces")),
+			connect: options.connect,
+			log: options.log,
+			logs: this.#logs,
+			emit: (session, turn, event) => this.#emit(session, turn, event),
+		});
+		this.#abortMarks = new AbortMarks(this.#clock);
 		mkdirSync(join(options.dataDir, "sessions"), { recursive: true });
 		this.#cleanLeftovers();
 	}
@@ -186,7 +185,7 @@ export class SessionManager {
 		}
 		const session = this.#session(sessionId);
 		this.#touch(session);
-		if (body.turn <= this.#mark(sessionId)) {
+		if (body.turn <= this.#abortMarks.get(sessionId)) {
 			const turn = this.#newTurn(session, body);
 			this.options.log(
 				`会话 ${session.id} 第 ${body.turn} 轮：到之前已经收到针对它的中止，直接结束`,
@@ -312,7 +311,7 @@ export class SessionManager {
 		}
 		const turn = session.turn;
 		if (turn) {
-			this.#shortenCommit(turn);
+			this.#workspace.shorten(turn);
 			this.#stop(session, turn, ending);
 			if (turn.stop && !turn.ended) {
 				turn.stop.closeAfter = true;
@@ -339,13 +338,13 @@ export class SessionManager {
 	 * **立即**以 `stopped` 结束（不起 pi）；在停止的照常停止；轮次比 `turn` 大的不动。重复调用无害。
 	 */
 	abort(sessionId: string, turn: number): void {
-		this.#raiseMark(sessionId, turn);
+		this.#abortMarks.raise(sessionId, turn);
 		const session = this.#sessions.get(sessionId);
 		if (session) this.#touch(session);
 		const current = session?.turn;
 		if (!session || !current || current.number > turn) return;
 		// 这一轮已经结束、提交还在进行：停止的期限从现在起算，提交的期限不能超过它。
-		this.#shortenCommit(current);
+		this.#workspace.shorten(current);
 		const ending: Ending = { outcome: "stopped", reason: "用户停止了这一轮" };
 		if (session.stopping) this.#end(session, current, ending);
 		else this.#stop(session, current, ending);
@@ -483,7 +482,7 @@ export class SessionManager {
 				const { name, address, ticket } = body.workbench;
 				const agent = this.options.connect(address, ticket, (line) =>
 					this.options.log(
-						`会话 ${session.id} 第 ${turn.number} 轮：${this.#forLog(session, line)}`,
+						`会话 ${session.id} 第 ${turn.number} 轮：${this.#logs.forLog(session, line)}`,
 					),
 				);
 				await writeTurnSkills(agent, this.options, { name, workdir: body.workbench.workdir });
@@ -506,12 +505,12 @@ export class SessionManager {
 			// 新起的、或者上一轮没来得及检查的进程都在这里检查；没检查完的不会直接交 `prompt`。
 			if (!(await this.#restoreContext(session, turn, wanted))) return;
 			// 交给 pi 之前：工作区是 git 仓库（不是就初始化），上一轮没能提交的改动先单独提交。
-			await this.#prepareWorkspace(session, turn);
+			await this.#workspace.prepare(session, turn);
 			const process = session.process;
 			if (!process || process.exited || turn.ended || turn.stop) return;
 			turn.prompted = true;
 			// 这一轮开始改工作区了：做完提交之前它不算干净。
-			this.#setClean(turn, false);
+			this.#workspace.setClean(turn, false);
 			// 欠着摘要的：放在这一轮第一句前面，pi 接受了才算交出去（下面）。
 			const owed = session.owed?.text;
 			const response = await process.request({
@@ -551,7 +550,7 @@ export class SessionManager {
 			if (turn.ended) return;
 			const raw = error instanceof StartError ? error.cause : error;
 			this.options.log(
-				`会话 ${session.id} 第 ${turn.number} 轮开始失败（工作台 ${body.workbench.name}，${body.workbench.address}）：${this.#forLog(session, raw instanceof Error ? raw.message : String(raw))}`,
+				`会话 ${session.id} 第 ${turn.number} 轮开始失败（工作台 ${body.workbench.name}，${body.workbench.address}）：${this.#logs.forLog(session, raw instanceof Error ? raw.message : String(raw))}`,
 			);
 			if (turn.stop) {
 				if (!turn.stop.killing) this.#finish(session, turn);
@@ -574,7 +573,7 @@ export class SessionManager {
 		// 写不进去（进程没了）不记：读着像 pi 拒绝了；进程退出的那条路自己会记、会收尾。
 		if (mode && mode.success !== true && mode.gone !== true) {
 			this.options.log(
-				`会话 ${session.id}：设插话的模式失败：${this.#forLog(session, String(mode.error ?? ""))}`,
+				`会话 ${session.id}：设插话的模式失败：${this.#logs.forLog(session, String(mode.error ?? ""))}`,
 			);
 		}
 	}
@@ -629,7 +628,7 @@ export class SessionManager {
 		if (session.unverified !== process) return this.#flushNotice(session, turn);
 		const history = session.transcript.read();
 		const traces =
-			history.entries.length > 0 || !history.complete || this.#hasPiSessionFiles(session);
+			history.entries.length > 0 || !history.complete || hasPiSessionFiles(session.dir);
 		if (!traces || session.owed !== undefined) {
 			session.unverified = undefined;
 			return this.#flushNotice(session, turn);
@@ -657,7 +656,7 @@ export class SessionManager {
 		this.#close(session);
 		if (!(await this.#waitClosed(session, turn))) return false;
 		try {
-			this.#quarantine(session);
+			quarantine(session.dir);
 		} catch (error) {
 			throw new StartError("之前的上下文没能恢复，也换不了一个新的会话文件", error);
 		}
@@ -849,12 +848,12 @@ export class SessionManager {
 		if (upstreamError !== undefined) {
 			// 上游的错误原文只进日志：事件里是助手服务自己的说法（#640）。
 			this.options.log(
-				`会话 ${session.id} 第 ${turn.number} 轮：上游模型出错：${this.#forLog(session, upstreamError)}`,
+				`会话 ${session.id} 第 ${turn.number} 轮：上游模型出错：${this.#logs.forLog(session, upstreamError)}`,
 			);
 		}
 		if (compactionError !== undefined) {
 			this.options.log(
-				`会话 ${session.id} 第 ${turn.number} 轮：压缩上下文失败：${this.#forLog(session, compactionError)}`,
+				`会话 ${session.id} 第 ${turn.number} 轮：压缩上下文失败：${this.#logs.forLog(session, compactionError)}`,
 			);
 		}
 		for (const event of events) this.#emit(session, turn, event);
@@ -1105,27 +1104,27 @@ export class SessionManager {
 		}
 		// 这一轮就是因为工作台连不上而失败的（探过了）：不去提交，不多等；改动留给下一轮开始之前。
 		if (end.outcome === "failed" && end.reason.startsWith(WORKBENCH_UNREACHABLE)) {
-			this.#setClean(turn, false);
+			this.#workspace.setClean(turn, false);
 			this.#conclude(session, turn, end, undefined, after);
 			return;
 		}
 		// 停止的期限快到了（控制面在那之后自己补结局、丢掉晚到的事件）：不提交，同步收尾，改动留给下一轮开始之前。
-		const budget = this.#commitBudget(turn);
+		const budget = this.#workspace.budget(turn);
 		if (budget < MIN_COMMIT_BUDGET_MS) {
-			this.#setClean(turn, false);
+			this.#workspace.setClean(turn, false);
 			this.options.log(
 				`会话 ${session.id} 第 ${turn.number} 轮：离停止的期限太近，这一轮的提交留给下一轮开始之前`,
 			);
 			this.#conclude(session, turn, end, undefined, after);
 			return;
 		}
-		turn.concluding = this.#commitTurn(session, turn, budget).then((commit) =>
-			this.#conclude(session, turn, end, commit, after),
-		);
+		turn.concluding = this.#workspace
+			.commit(session, turn, budget)
+			.then((commit) => this.#conclude(session, turn, end, commit, after));
 		// 收尾里出了意外（不该发生）：记下来，不让一个没人接的拒绝带走别的会话。
 		turn.concluding.catch((error) =>
 			this.options.log(
-				`会话 ${session.id} 第 ${turn.number} 轮：收尾出错：${this.#forLog(session, error instanceof Error ? error.message : String(error))}`,
+				`会话 ${session.id} 第 ${turn.number} 轮：收尾出错：${this.#logs.forLog(session, error instanceof Error ? error.message : String(error))}`,
 			),
 		);
 	}
