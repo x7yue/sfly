@@ -13,7 +13,7 @@ const LISTED_LOADERS = 5;
  * 在线的 Agent 以开发模式（`sfly dev`）加载的节点包：Agent 名称 → 包名。
  * 不在线的 Agent 不在里面：库里记着的是它上次连接时上报的，现在它重新连上、或者重启之后加载了什么，控制面不知道。
  */
-export type LoadedDevPackages = ReadonlyMap<string, ReadonlySet<string>>;
+type LoadedDevPackages = ReadonlyMap<string, ReadonlySet<string>>;
 
 /**
  * 锁定开发版本（`包名@dev`，docs/SEMANTICS.md §7 第 3 条）的节点，派发到的 Agent 必须已经加载了这个包：
@@ -22,7 +22,7 @@ export type LoadedDevPackages = ReadonlyMap<string, ReadonlySet<string>>;
  * 没有注册过的由 `agent_not_registered` 指出，这里都不另外阻断。
  * 每个没有加载的节点一条，并写明哪台在线的 Agent 已经加载了同一个包。
  */
-export function devPackageProblems(
+function devPackageProblems(
 	doc: StoredOrchestrationDocument,
 	loaded: LoadedDevPackages,
 ): PreflightProblem[] {

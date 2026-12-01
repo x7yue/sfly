@@ -118,7 +118,7 @@ export function RackSkeleton({ count = 2 }: { count?: number }) {
 }
 
 /** 错误的一行摘要，用于错误详情：`GET /api/agents → 503 internal_error`。 */
-export function errorSummary(error: unknown): string {
+function errorSummary(error: unknown): string {
 	if (error instanceof ApiError) {
 		const request = error.method && error.path ? `${error.method} /api${error.path} → ` : "";
 		const status = error.status ? `${error.status} ` : "";

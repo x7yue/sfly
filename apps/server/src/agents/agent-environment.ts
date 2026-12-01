@@ -6,7 +6,7 @@ import type { Mirrors } from "../public-config.js";
  * 配置的镜像（ADR 0012）、控制面的包索引（#556）、目标版本在这个架构上的 Agent 二进制。没有的项为空串（控制面没有这个版本的 wheel、
  * 这个架构的二进制，没有配置镜像），Agent 按空串处理。它只取决于控制面的配置和 Agent 上报的版本、架构，和调度无关。
  */
-export interface AgentEnvironment {
+interface AgentEnvironment {
 	sdkWheelUrl: string;
 	sdkWheelSha256: string;
 	pypiMirror: string;

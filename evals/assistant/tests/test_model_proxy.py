@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from aeval.model_proxy import Upstream, load_upstreams, make_server
+from ports import refused_port
 from serving import serve_in_background, stop_server
 
 
@@ -130,28 +131,26 @@ def test_allowed_paths() -> None:
 
 
 def test_unreachable_upstream_leaks_no_credential(capfd: pytest.CaptureFixture[str]) -> None:
-    import socket
-
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        closed_port = sock.getsockname()[1]
-    server = make_server(
-        {
-            "down": Upstream(
-                "down",
-                f"http://127.0.0.1:{closed_port}/v1",
-                "openai-completions",
-                "sk-secret-value",
-            )
-        }
-    )
-    serve_in_background(server)
-    try:
-        with pytest.raises(urllib.error.HTTPError) as error:
-            post(f"http://127.0.0.1:{server.server_address[1]}/down/chat/completions", {})
-        body = error.value.read().decode()
-    finally:
-        stop_server(server)
+    # 上游的端口到这条测试结束都连不上（#832）：只是绑一下就放掉的话，可能被别的测试拿去监听，
+    # 代理就把带着密钥的请求发到了别人那里。
+    with refused_port() as closed_port:
+        server = make_server(
+            {
+                "down": Upstream(
+                    "down",
+                    f"http://127.0.0.1:{closed_port}/v1",
+                    "openai-completions",
+                    "sk-secret-value",
+                )
+            }
+        )
+        serve_in_background(server)
+        try:
+            with pytest.raises(urllib.error.HTTPError) as error:
+                post(f"http://127.0.0.1:{server.server_address[1]}/down/chat/completions", {})
+            body = error.value.read().decode()
+        finally:
+            stop_server(server)
     assert error.value.code == 502
     captured = capfd.readouterr()
     for text in (body, captured.out, captured.err):

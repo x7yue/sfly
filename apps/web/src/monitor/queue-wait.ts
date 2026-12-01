@@ -7,7 +7,7 @@ import { nodeNameParts, subflowNameParts } from "#/lib/run-names";
 import { fixed, partsText, type TextPart, untrusted } from "#/lib/untrusted-text";
 
 /** 排队中的节点最多列出几个占着槽位的任务，其余写「还有 N 个」。 */
-export const MAX_SLOT_HOLDERS = 3;
+const MAX_SLOT_HOLDERS = 3;
 
 /**
  * 排队中的节点在等什么，拆成界面上的几段（运行视图里排队中的尝试的 `queue_wait`，写法见 `QUEUE_WAIT`）：
@@ -41,7 +41,7 @@ export function holderNodeLabel(holder: SlotHolderView): TextPart[] {
 }
 
 /** 占着槽位的任务写成一句话的各段：「压测（运行 5e2d1c7a）的 核对结果（verify）」。 */
-export const holderLabel = (holder: SlotHolderView): TextPart[] => [
+const holderLabel = (holder: SlotHolderView): TextPart[] => [
 	member("scenario.name", holder.orchestration_name),
 	fixed`（`,
 	untrusted(QUEUE_WAIT.holderRun(shortId(holder.run_id))),

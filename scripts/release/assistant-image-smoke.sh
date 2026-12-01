@@ -5,6 +5,7 @@
 # 并写明没有配置模型；非 root；/data 和 /work 可写；容器没有发布任何端口；共享密钥太短时拒绝启动。
 #   scripts/release/assistant-image-smoke.sh [镜像标签，默认 sfly-assistant:smoke]
 # 需要 docker。共享密钥是这一次随机生成的，不打印；容器的 /health 经 docker exec 里的 node 请求（镜像不映射端口）。
+# SMOKE_BUILD_ONLY=1 时只构建镜像、不检查：CI 里 accept、eval、two-projects 那几片用这同一条构建命令，检查只在 smoke 那一片跑（#961）。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -34,8 +35,12 @@ aarch64 | arm64) platform=linux/arm64 ;;
 	exit 2
 	;;
 esac
-docker build --quiet --platform "$platform" -f apps/assistant/Dockerfile \
+bash scripts/retry.sh docker build --quiet --platform "$platform" -f apps/assistant/Dockerfile \
 	--build-arg NODE_MAJOR="$(cat .node-version)" -t "$image" out/assistant >/dev/null
+if [[ -n ${SMOKE_BUILD_ONLY:-} ]]; then
+	echo "只构建了 ${image}，没有检查（SMOKE_BUILD_ONLY）"
+	exit 0
+fi
 
 fail() {
 	echo "助手镜像冒烟失败：$1" >&2

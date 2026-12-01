@@ -39,7 +39,7 @@ async function readFirstLine(stdin: NodeJS.ReadableStream): Promise<string> {
 }
 
 /** 在真实终端里不回显地读一行（原始模式，退格能用，Ctrl-C 中止）。 */
-export function readHiddenFromTty(prompt: string): Promise<string> {
+function readHiddenFromTty(prompt: string): Promise<string> {
 	const stdin = process.stdin;
 	return new Promise((resolve, reject) => {
 		writeStdout(prompt);

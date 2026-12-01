@@ -21,6 +21,13 @@ import {
 } from "../config/byte-limit.js";
 import type { Db } from "../db/database.js";
 import { artifacts, runs, tasks } from "../db/schema.js";
+import {
+	accepting,
+	CHECKED_BY_CREDENTIAL,
+	REPORT_RULES,
+	rejectionOf,
+	reportTask,
+} from "../reports/report-admission.js";
 
 /** 单个任务产物总大小的默认上限：1 GB。 */
 export const DEFAULT_ARTIFACT_LIMIT_BYTES = 1024 * 1024 * 1024;
@@ -36,7 +43,7 @@ export const MAX_ARTIFACT_LIMIT_BYTES = MAX_BYTE_LIMIT;
 export const isArtifactLimitBytes = isByteLimit;
 
 /** 上限不合格的说明；`source` 是它的来源（环境变量名、选项名），`actual` 是写的值。 */
-export const artifactLimitMessage = (source: string, actual: unknown): string =>
+const artifactLimitMessage = (source: string, actual: unknown): string =>
 	byteLimitMessage(source, "产物合计的上限", actual);
 
 /**
@@ -89,7 +96,7 @@ function closed(stream: Writable): Promise<void> {
  * 60 秒。一份上传卡住（连着、不发数据，网络断了而断开的信号没传到）时，同一个任务别的上传排在它后面；没有这个时限，Agent
  * 自己的重试就排在后面永远没有响应，任务收不了尾（#588）。是常量，不做成配置；排队的不另设时限：轮到哪一份，哪一份开始计时。
  */
-export const UPLOAD_IDLE_TIMEOUT_MS = 60_000;
+const UPLOAD_IDLE_TIMEOUT_MS = 60_000;
 
 export interface ArtifactRow {
 	taskId: string;
@@ -240,7 +247,9 @@ export class ArtifactStore {
 		const [task] = await this.deps.db
 			.select({
 				runId: tasks.runId,
+				attempt: tasks.attempt,
 				status: tasks.status,
+				projectId: tasks.projectId,
 				agentName: tasks.agentName,
 				startedAt: tasks.startedAt,
 				purgedAt: runs.purgedAt,
@@ -249,14 +258,12 @@ export class ArtifactStore {
 			.innerJoin(runs, eq(runs.id, tasks.runId))
 			.where(eq(tasks.id, taskId));
 		if (!task) return { ok: false, status: 404, code: "not_found", message: "task not found" };
-		const accepting =
-			task.agentName !== null &&
-			task.purgedAt === null &&
-			// dispatched 也接受：TaskStarted（gRPC）可能比产物上传（HTTP）晚到。
-			(task.status === "dispatched" ||
-				task.status === "running" ||
-				(task.status === "cancelled" && task.startedAt !== null));
-		if (!accepting) {
+		// 准入的判断（`reports/report-admission.ts` 的产物那条规则）：没过保留期、还在接收产物的状态。归属由凭据检查过。
+		const rule = REPORT_RULES.artifact;
+		if (
+			rejectionOf(rule, reportTask(task, task.purgedAt), CHECKED_BY_CREDENTIAL, {}) ||
+			!accepting(rule, task)
+		) {
 			return {
 				ok: false,
 				status: 409,

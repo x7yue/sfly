@@ -6,7 +6,7 @@ import {
 } from "@sfly/orchestration";
 
 /** 生效的超时从哪来，写在界面上的样子（和 `sfly scenario show` 一致）。 */
-export const TIMEOUT_SOURCE_LABEL: Record<TimeoutSource, string> = {
+const TIMEOUT_SOURCE_LABEL: Record<TimeoutSource, string> = {
 	node: "节点上设置",
 	type: "节点类型声明",
 	platform: "平台默认",

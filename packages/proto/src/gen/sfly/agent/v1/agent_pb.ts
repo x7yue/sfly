@@ -2015,9 +2015,9 @@ export const ErrorKindSchema: GenEnum<ErrorKind> = /*@__PURE__*/
 
 /**
  * Agent 网关：Agent 主动发起一条 gRPC 双向流，控制面在同一条流上推送指令（ADR 0003）。
- * 消息按 docs/ARCHITECTURE.md §5.2 的字段编号逐步加入，加入后受 buf breaking 检查保护。
+ * 消息和字段编号只在这个文件里定（docs/ARCHITECTURE.md §5.2 只有概要），加入后受 buf breaking 检查保护。
  *
- * RPC 名用 Session 而不是草图里的 Connect：tonic 生成的客户端已有构造函数 connect()，同名会冲突。
+ * RPC 名用 Session 而不是 Connect：tonic 生成的客户端已有构造函数 connect()，同名会冲突。
  *
  * 握手：Agent 发送的第一条消息必须是 Hello。令牌不对时控制面以 UNAUTHENTICATED 结束流；
  * 同名 Agent 重新连接时，旧连接的流被控制面正常结束。

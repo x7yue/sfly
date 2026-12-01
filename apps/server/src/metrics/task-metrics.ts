@@ -17,13 +17,14 @@ import {
 import { and, asc, eq, gt, or, sql } from "drizzle-orm";
 import { type ConnectionClock, recordableAgentTimeMs } from "../agents/agent-clock.js";
 import type { AgentConnection } from "../agents/agent-hub.js";
-import { type AgentRef, sameAgent } from "../agents/agent-ref.js";
+import type { AgentRef } from "../agents/agent-ref.js";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
 import { metricSeries, orchestrationVersions, runs, tasks } from "../db/schema.js";
 import { taskAgent } from "../engine/step.js";
 import type { SecretSet } from "../logs/secrets.js";
 import type { ProjectId } from "../projects/project-id.js";
+import { admitReport, REPORT_RULES } from "../reports/report-admission.js";
 import { Topics } from "../sse/topics.js";
 import { isUuid } from "../util/uuid.js";
 import { labelsMatch } from "./labels.js";
@@ -83,16 +84,16 @@ import { nodeTypeOf } from "./node-types.js";
 /** 一段最多的点数（约 3.4 KB，保证超过压缩门槛）。 */
 export const SEGMENT_POINTS = 120;
 /** 当前段有未写入的点时，最长多久写一次（按注入的时钟）。 */
-export const FLUSH_AFTER_MS = 10_000;
+const FLUSH_AFTER_MS = 10_000;
 /** 每个点在段里的大小：时间偏移 int4 + 值 / 最小值 / 最大值 3 × float8（Agent 时间的差值通常全段只存一个，不计）。 */
-export const BYTES_PER_POINT = 4 + 3 * 8;
+const BYTES_PER_POINT = 4 + 3 * 8;
 /** 单个任务指标数据的默认上限：50 MB。 */
-export const DEFAULT_METRIC_LIMIT_BYTES = 50 * 1024 * 1024;
+const DEFAULT_METRIC_LIMIT_BYTES = 50 * 1024 * 1024;
 /**
  * 一个任务的写库连续失败这么多次后，丢弃它在内存里还没写入的点（#207）：之后收到的点从库里已有的数据接着记，
  * 不会每次周期写入都再失败一次。数据库暂时不可用时，下一次周期写入还能重试。
  */
-export const MAX_WRITE_ATTEMPTS = 3;
+const MAX_WRITE_ATTEMPTS = 3;
 /** 没有未写入数据、这么久没收到上报的任务状态从内存中移除。 */
 const IDLE_MS = 5 * 60_000;
 
@@ -107,7 +108,7 @@ export interface MetricSource {
 }
 
 /** 合并后的一个点（一个序列一秒一个）。 */
-export interface Point {
+interface Point {
 	/** 控制面时间（Unix 秒）：序列内严格递增。 */
 	t: number;
 	/** Agent 时间（Unix 秒）：原样记录，可能倒退或与 t 相差很远。 */
@@ -191,8 +192,8 @@ interface TaskState {
 	/** 序列键（{@link seriesKey}）→ 序列。 */
 	series: Map<string, Series>;
 	lastSeen: number;
-	/** 运行已过指标保留期（#32）：之后收到的点直接丢弃，不再写库。 */
-	expired: boolean;
+	/** 运行已过指标保留期（#32）：之后收到的点直接丢弃（准入时，`REPORT_RULES.metrics`），不再写库。 */
+	purged: boolean;
 	/** 写库连续失败的次数（{@link MAX_WRITE_ATTEMPTS}）。 */
 	writeFailures: number;
 }
@@ -239,108 +240,136 @@ export class TaskMetrics {
 		if (message.body.case === "metrics") await this.ingest(conn, message.body.value);
 	}
 
-	/** 接收一批指标点（只接受任务所在 Agent 上报的）；攒满一段时写入。 */
+	/**
+	 * 接收一批指标点（经准入，`reports/report-admission.ts`：只接受任务所在 Agent、同一次尝试上报的，过了指标保留期的不收）；
+	 * 攒满一段时写入。
+	 */
 	ingest(source: MetricSource, batch: MetricBatch): Promise<void> {
 		if (!isUuid(batch.taskId)) return Promise.resolve();
+		// 收到的时刻在这里取（之后同一任务的写入要排队）：没有单调时钟读数时用它作控制面时间。
+		const receivedAt = this.deps.clock.now();
 		return this.#serial(batch.taskId, async () => {
-			const state = await this.#stateFor(batch.taskId, source.ref);
-			if (!state || state.attempt !== batch.attempt || state.expired) return;
-			const now = this.deps.clock.now().getTime();
-			state.lastSeen = now;
-			const receivedS = Math.floor(now / 1000);
-			if (batch.droppedPoints > 0n) {
-				state.dropped += Number(batch.droppedPoints);
-				state.countersDirty = true;
-			}
 			const full = new Set<Series>();
-			const accepted: MetricPointView[] = [];
 			// 加密副本已经删除（#505）：迟到的点丢弃，已经计过数。
-			const admitted = await this.deps.secrets(state.runId, async (secrets) => {
-				for (let i = 0; i < batch.points.length; i++) {
-					const reported = batch.points[i] as MetricBatch["points"][number];
-					const keys = state.declared.get(reported.name);
-					if (keys === undefined) continue;
-					const labels = maskedLabels(reported.labels, secrets);
-					const p = labels === reported.labels ? reported : { ...reported, labels };
-					if (!labelsMatch(p.labels, keys)) {
-						state.dropped++;
-						state.countersDirty = true;
-						continue;
-					}
-					if (![p.value, p.min, p.max].every(Number.isFinite)) continue;
-					const agentT = agentSeconds(p.timeUnixS);
-					// 能折算的读数（去重用）和控制面时间；没带读数的点按收到的时刻。
-					const occurredAt = source.clock.occurredAt(p.monotonicMs);
-					const mono = occurredAt && Number(p.monotonicMs);
-					let t = occurredAt ? Math.floor(occurredAt.getTime() / 1000) : receivedS;
-					const key = seriesKey(p.name, p.labels);
-					let series = state.series.get(key);
-					if (series && series.points > 0) {
-						if (isDuplicate(series, t, mono)) continue;
-						if (t <= series.lastT) t = series.lastT + 1;
-						if (series.legacyStarts) while (series.legacyStarts.has(t)) t++;
-					}
-					// 控制面时间超出可接收范围的丢弃（例如排队太久、已经过了保留期的点），不为它建分区（#32）。
-					if (!this.deps.retention.accepts(t)) continue;
-					if (state.truncated) continue;
-					if (state.points >= this.#limitPoints) {
-						state.truncated = true;
-						state.countersDirty = true;
-						continue;
-					}
-					if (!series && keys.length > 0) {
-						if (state.labeledSeries >= state.maxLabeledSeries) {
-							state.dropped++;
-							state.seriesCapped = true;
-							state.countersDirty = true;
-							continue;
-						}
-						state.labeledSeries++;
-					}
-					if (!series) {
-						series = emptySeries(p.name, sortedLabels(p.labels));
-						state.series.set(key, series);
-					}
-					const point = {
-						t,
-						agentT,
-						value: p.value,
-						min: Math.min(p.min, p.value),
-						max: Math.max(p.max, p.value),
-					};
-					addPoint(series, point);
-					series.lastMono = mono;
-					accepted.push({
-						name: p.name,
-						labels: series.labels,
-						time: new Date(t * 1000).toISOString(),
-						agent_time: new Date(agentT * 1000).toISOString(),
-						value: point.value,
-						min: point.min,
-						max: point.max,
-					});
-					series.dirtySince ??= now;
-					state.points++;
-					if (series.segment.length >= SEGMENT_POINTS) {
-						series.closed.push(series.segment);
-						series.segment = [];
-						full.add(series);
-					}
-				}
-				if (accepted.length > 0) {
-					this.increments.publish(state.runId, {
-						task_id: state.taskId,
-						chain_instance_id: state.chainInstanceId,
-						node_id: state.nodeId,
-						attempt: state.attempt,
-						points: accepted,
-					});
-				}
-				return true;
-			});
-			if (!admitted) return;
+			const state = await admitReport(
+				this.deps.secrets,
+				source,
+				REPORT_RULES.metrics,
+				batch,
+				receivedAt,
+				{
+					get: () => this.#state(batch.taskId),
+					// 缓存的状态可能是派发之前读到的：还没收过点时重新读一次。
+					reread: async () => {
+						const cached = await this.#state(batch.taskId);
+						if (!cached || cached.points > 0) return cached;
+						this.#states.delete(batch.taskId);
+						return this.#state(batch.taskId);
+					},
+				},
+				({ task, controlPlaneTime, secrets }) =>
+					this.#accept(task, batch, controlPlaneTime, secrets, full),
+			);
+			if (!state) return;
 			if (full.size > 0 || state.countersDirty) await this.#write(state, [...full]);
 		});
+	}
+
+	/** 准入之后收下一批点：打码、合并进序列，攒满一段的序列放进 `full`；收到的点发布给运行的指标流。返回任务状态。 */
+	async #accept(
+		state: TaskState,
+		batch: MetricBatch,
+		controlPlaneTime: (monotonicMs: bigint) => Date,
+		secrets: SecretSet,
+		full: Set<Series>,
+	): Promise<TaskState> {
+		const now = this.deps.clock.now().getTime();
+		state.lastSeen = now;
+		if (batch.droppedPoints > 0n) {
+			state.dropped += Number(batch.droppedPoints);
+			state.countersDirty = true;
+		}
+		const accepted: MetricPointView[] = [];
+		for (let i = 0; i < batch.points.length; i++) {
+			const reported = batch.points[i] as MetricBatch["points"][number];
+			const keys = state.declared.get(reported.name);
+			if (keys === undefined) continue;
+			const labels = maskedLabels(reported.labels, secrets);
+			const p = labels === reported.labels ? reported : { ...reported, labels };
+			if (!labelsMatch(p.labels, keys)) {
+				state.dropped++;
+				state.countersDirty = true;
+				continue;
+			}
+			if (![p.value, p.min, p.max].every(Number.isFinite)) continue;
+			const agentT = agentSeconds(p.timeUnixS);
+			// 控制面时间（没带读数的点按收到的时刻）；带了读数的按读数去重。
+			const mono = p.monotonicMs === 0n ? undefined : Number(p.monotonicMs);
+			let t = Math.floor(controlPlaneTime(p.monotonicMs).getTime() / 1000);
+			const key = seriesKey(p.name, p.labels);
+			let series = state.series.get(key);
+			if (series && series.points > 0) {
+				if (isDuplicate(series, t, mono)) continue;
+				if (t <= series.lastT) t = series.lastT + 1;
+				if (series.legacyStarts) while (series.legacyStarts.has(t)) t++;
+			}
+			// 控制面时间超出可接收范围的丢弃（例如排队太久、已经过了保留期的点），不为它建分区（#32）。
+			if (!this.deps.retention.accepts(t)) continue;
+			if (state.truncated) continue;
+			if (state.points >= this.#limitPoints) {
+				state.truncated = true;
+				state.countersDirty = true;
+				continue;
+			}
+			if (!series && keys.length > 0) {
+				if (state.labeledSeries >= state.maxLabeledSeries) {
+					state.dropped++;
+					state.seriesCapped = true;
+					state.countersDirty = true;
+					continue;
+				}
+				state.labeledSeries++;
+			}
+			if (!series) {
+				series = emptySeries(p.name, sortedLabels(p.labels));
+				state.series.set(key, series);
+			}
+			const point = {
+				t,
+				agentT,
+				value: p.value,
+				min: Math.min(p.min, p.value),
+				max: Math.max(p.max, p.value),
+			};
+			addPoint(series, point);
+			series.lastMono = mono;
+			accepted.push({
+				name: p.name,
+				labels: series.labels,
+				time: new Date(t * 1000).toISOString(),
+				agent_time: new Date(agentT * 1000).toISOString(),
+				value: point.value,
+				min: point.min,
+				max: point.max,
+			});
+			series.dirtySince ??= now;
+			state.points++;
+			if (series.segment.length >= SEGMENT_POINTS) {
+				series.closed.push(series.segment);
+				series.segment = [];
+				full.add(series);
+			}
+		}
+		if (accepted.length > 0) {
+			this.increments.publish(state.runId, {
+				task_id: state.taskId,
+				chain_instance_id: state.chainInstanceId,
+				node_id: state.nodeId,
+				attempt: state.attempt,
+				points: accepted,
+			});
+		}
+		return state;
 	}
 
 	/**
@@ -579,7 +608,7 @@ export class TaskMetrics {
 		}
 		if (expired) {
 			// 丢弃内存中的点，之后收到的点也直接丢弃。
-			state.expired = true;
+			state.purged = true;
 			state.series = new Map();
 		}
 		state.countersDirty = false;
@@ -599,17 +628,6 @@ export class TaskMetrics {
 			if (this.#queues.get(taskId) === settled) this.#queues.delete(taskId);
 		});
 		return next;
-	}
-
-	/** 任务派给的是 `agent` 时的状态；缓存里的可能是派发之前读到的，不一致时重新读取一次。 */
-	async #stateFor(taskId: string, agent: AgentRef): Promise<TaskState | undefined> {
-		const mine = (s: TaskState | undefined) => s?.agent !== undefined && sameAgent(s.agent, agent);
-		let state = await this.#state(taskId);
-		if (state && !mine(state) && state.points === 0) {
-			this.#states.delete(taskId);
-			state = await this.#state(taskId);
-		}
-		return mine(state) ? state : undefined;
 	}
 
 	#state(taskId: string): Promise<TaskState | undefined> {
@@ -704,7 +722,7 @@ export class TaskMetrics {
 			countersDirty: false,
 			series,
 			lastSeen: this.deps.clock.now().getTime(),
-			expired: row.purgedAt !== null,
+			purged: row.purgedAt !== null,
 			writeFailures: 0,
 		};
 	}
@@ -829,7 +847,7 @@ function agentOffsets(segment: Point[]): number[] {
  * 摘要行的首尾时间。升级之前写入的行（没有 Agent 时间列）只有 Agent 时间：它的时间列就是 Agent 时间，
  * 控制面时间没有记录（null）。
  */
-export function summaryTimes(
+function summaryTimes(
 	row: Pick<
 		typeof metricSeries.$inferSelect,
 		"firstAt" | "lastAt" | "firstAgentAt" | "lastAgentAt"

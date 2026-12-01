@@ -78,13 +78,13 @@ export function AssistantMarkdown({
 }
 
 /** 逐字出现的助手的话最多隔多少毫秒重新解析一次。 */
-export const STREAM_PARSE_INTERVAL_MS = 120;
+const STREAM_PARSE_INTERVAL_MS = 120;
 
 /**
  * 节流：`intervalMs` 为 0 时就是 `text` 本身；大于 0 时最多每隔这么久才换成最新的 `text`（头一次变化之后等一个间隔，再取那时最新的；
  * 间隔里来的变化先攒着）。不是防抖：文字一直在变也每个间隔更新一次，不会饿死。
  */
-export function useThrottledText(text: string, intervalMs: number): string {
+function useThrottledText(text: string, intervalMs: number): string {
 	const [shown, setShown] = useState(text);
 	const latest = useRef(text);
 	latest.current = text;

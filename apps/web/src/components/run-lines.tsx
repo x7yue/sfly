@@ -55,7 +55,7 @@ export type Station =
 	  };
 
 /** 一条链超过这么多个节点就折叠；折叠后至多 6 站（加上画出来的失败节点）。 */
-export const LINE_MAX_STATIONS = 7;
+const LINE_MAX_STATIONS = 7;
 
 /**
  * 长链折叠（外壳页方案 4.2）：节点不超过 `max` 个时每个节点一站；超过时只画当前站（进行中的节点，没有时是第一个
@@ -173,7 +173,7 @@ const LABEL_COLUMN_MAX = "10rem";
  * 站的格子最宽（放得下时每一站取这么宽；站名比它长的列例外，各取自己站名的宽度，最宽 18rem）：站很少时不平分整行，
  * 多出来的宽度留在行尾。12rem 够写一个常见的节点 ID（等宽 12px，约 20 个字符）加上线和点。
  */
-export const LINE_CELL = "12rem";
+const LINE_CELL = "12rem";
 
 /** `labelColumnWidth` 的估算里为「估少了」多留的 0.375rem：算「放不放得下」时减掉它，让这一项也只往小里估。 */
 const LABEL_ESTIMATE_MARGIN = "0.375rem";

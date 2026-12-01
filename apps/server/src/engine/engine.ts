@@ -62,6 +62,7 @@ import {
 } from "../gateway/agent-gateway.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { workbenchOf } from "../projects/project-workbench.js";
+import { accepting, REPORT_RULES, rejectionOf, reportTask } from "../reports/report-admission.js";
 import { RunStateError, runStateForDispatch, type SelfNode } from "../runs/run-state-source.js";
 import type {
 	TriggerAdmission,
@@ -124,8 +125,6 @@ import {
 	versionInUseMessage,
 } from "./version-conflict.js";
 import type { WriteMasking } from "./write-masking.js";
-
-export { DEFAULT_LEASE_MS } from "./leases.js";
 
 /**
  * 节点进入 queued 后最多排队多久（docs/SEMANTICS.md §3.3 queue_timeout，默认 10 分钟）。
@@ -1406,13 +1405,9 @@ export class Engine implements AgentSessionHandler {
 			.from(tasks)
 			.where(eq(tasks.id, result.taskId))
 			.for("update");
-		if (
-			!task ||
-			task.attempt !== result.attempt ||
-			!onAgent(task) ||
-			task.projectId !== agent.project ||
-			task.agentName !== agent.name
-		) {
+		// 准入的判断（`reports/report-admission.ts` 的结果那条规则）：派给这台 Agent、尝试号对、还在派发阶段或执行阶段。
+		const rule = REPORT_RULES.result;
+		if (rejectionOf(rule, task && reportTask(task), agent, result) || !accepting(rule, task)) {
 			return undefined;
 		}
 		step.touchedAgents.add(agent);
@@ -1516,8 +1511,8 @@ export class Engine implements AgentSessionHandler {
 				if (free <= 0) break;
 				// 周期扫描还没来得及处理的排队超时任务不再派发。
 				if (task.queueExpiresAt && task.queueExpiresAt <= step.now) {
-					// 派发只发给已准备好的连接，所以这里一定不是在准备环境。
-					await queueTimedOut(this.#driver, step, task, "unavailable");
+					// 这里连接已准备好、有空闲槽位：原因写的是槽位刚空出来（queueTimedOut 按派发同一段闸门判断）。
+					await queueTimedOut(this.#driver, step, task, this.deps.hub);
 					continue;
 				}
 				const message = await this.#prepareAssign(step, conn, task);
@@ -1710,11 +1705,6 @@ export class Engine implements AgentSessionHandler {
 
 	/** 周期扫描：租约过期（agent_lost）与排队超时（env_error），返回失败的任务数（leases.ts）。 */
 	expireTasks(): Promise<number> {
-		return expireTasks(
-			this.#driver,
-			this.deps.db,
-			this.deps.clock.now(),
-			(agent) => this.deps.hub.preparingSince(agent) !== undefined,
-		);
+		return expireTasks(this.#driver, this.deps.db, this.deps.clock.now(), this.deps.hub);
 	}
 }

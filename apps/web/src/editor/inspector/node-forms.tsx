@@ -22,7 +22,7 @@ import type { DocNode } from "#/components/canvas/flow";
 import { MemberText, UntrustedText } from "#/components/untrusted-text";
 import { MESSAGE, subflowLabel } from "#/lib/copy";
 import { memberPlain } from "#/lib/member-fields";
-import { own } from "#/lib/own";
+import { copyTable, own, withOwn } from "#/lib/own";
 import { latestVersion } from "#/lib/package-versions";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { Badge } from "@/components/ui/badge";
@@ -358,10 +358,12 @@ export function AsyncMapping({
 	onLocate(id: string): void;
 }) {
 	const subflow = dispatchTarget(doc, id);
+	// 参数名可以是 `constructor` 这类原型上的名字（升级前的版本里还可能有 `__proto__`，#917）：经 own.ts 读写，只认自有的键。
 	const setParam = (name: string, value: unknown) => {
-		const params = { ...node.params };
-		if (value === undefined) delete params[name];
-		else params[name] = value;
+		const params =
+			value === undefined
+				? copyTable(node.params, name)
+				: withOwn<unknown>(node.params, name, value);
 		onChange({ ...node, params });
 	};
 	if (!subflow) {
@@ -401,7 +403,7 @@ export function AsyncMapping({
 					key={p.name}
 					fieldKey={draftKey(id, `mapping.${p.name}`)}
 					param={p}
-					value={node.params[p.name]}
+					value={own(node.params, p.name)}
 					choices={choices}
 					problems={problemsOf(p.name)}
 					onChange={(value) => setParam(p.name, value)}

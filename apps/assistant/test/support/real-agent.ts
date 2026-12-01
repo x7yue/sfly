@@ -6,14 +6,17 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import http2 from "node:http2";
-import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import type { ConnectRouter } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
-import { AgentGateway, type AgentMessage, ServerMessageSchema } from "@sfly/proto";
-import { eventually } from "./eventually.js";
+import {
+	AgentGateway,
+	type AgentMessage,
+	type PeerEndpoint,
+	ServerMessageSchema,
+} from "@sfly/proto";
 
 const repoRoot = resolve(import.meta.dirname, "../../../..");
 
@@ -74,11 +77,16 @@ function ticketFor(audience: string): string {
 
 /**
  * 只做握手的假控制面：对 Hello 回 Welcome（目标版本就是 Agent 自己的版本，带项目、测试钥匙的公钥、此刻的时间），之后不再发东西。
- * `ready` 在收到第一次心跳时完成：Agent 已经处理完 Welcome、准备好了环境。
+ * `ready` 在收到第一次心跳时完成，带着 Hello 里报的能力端口：Agent 已经处理完 Welcome、准备好了环境。
  */
-async function startHandshake(): Promise<{ url: string; ready: Promise<void>; close(): void }> {
-	let markReady: () => void = () => {};
-	const ready = new Promise<void>((done) => {
+async function startHandshake(): Promise<{
+	url: string;
+	ready: Promise<PeerEndpoint | undefined>;
+	close(): void;
+}> {
+	let endpoint: PeerEndpoint | undefined;
+	let markReady: (endpoint: PeerEndpoint | undefined) => void = () => {};
+	const ready = new Promise<PeerEndpoint | undefined>((done) => {
 		markReady = done;
 	});
 	const publicKey = Buffer.from(
@@ -90,8 +98,9 @@ async function startHandshake(): Promise<{ url: string; ready: Promise<void>; cl
 			router.service(AgentGateway, {
 				async *session(requests: AsyncIterable<AgentMessage>) {
 					for await (const message of requests) {
-						if (message.body.case === "heartbeat") markReady();
+						if (message.body.case === "heartbeat") markReady(endpoint);
 						if (message.body.case !== "hello") continue;
+						endpoint = message.body.value.peer;
 						yield create(ServerMessageSchema, {
 							body: {
 								case: "welcome",
@@ -113,10 +122,12 @@ async function startHandshake(): Promise<{ url: string; ready: Promise<void>; cl
 	return { url: `http://127.0.0.1:${port}`, ready, close: () => server.close() };
 }
 
-/** 启动一台真的 Agent，等到它的能力端口能连上。 */
+/**
+ * 启动一台真的 Agent，等到它准备好。能力端口由它自己向系统要（端口 0），用它在 Hello 里报的：先找空闲端口再交给它，
+ * 中间这个端口可能被别人拿走（#832：被上面的假控制面拿到过，Agent 监听不了，调用全打到假控制面上）。
+ */
 export async function startWorkbenchAgent(bin: string): Promise<WorkbenchAgent> {
 	const home = mkdtempSync(join(tmpdir(), "sfly-wb-agent-"));
-	const port = await freePort();
 	const gateway = await startHandshake();
 	const child: ChildProcess = spawn(
 		bin,
@@ -138,7 +149,7 @@ export async function startWorkbenchAgent(bin: string): Promise<WorkbenchAgent> 
 			env: {
 				...process.env,
 				SFLY_HOME: join(home, "sfly-home"),
-				SFLY_LISTEN_PORT: String(port),
+				SFLY_LISTEN_PORT: "0",
 				SFLY_PUBLIC_ADDRESS: "127.0.0.1",
 			},
 		},
@@ -148,27 +159,24 @@ export async function startWorkbenchAgent(bin: string): Promise<WorkbenchAgent> 
 		stderr += chunk.toString();
 	});
 	const exited = new Promise<number | null>((resolveExit) => child.once("exit", resolveExit));
+	let port: number;
 	try {
-		await eventually(async () => {
-			if (child.exitCode !== null) throw new Error(`Agent 退出了（${child.exitCode}）：${stderr}`);
-			await new Promise<void>((done, fail) => {
-				const socket = connect(port, "127.0.0.1", () => {
-					socket.destroy();
-					done();
-				});
-				socket.on("error", fail);
-			});
-		}, 30_000);
 		// 它处理完 Welcome 才认得票据：等它的第一次心跳（准备环境可能要装 Python）。
-		await Promise.race([
+		const endpoint = await Promise.race([
 			gateway.ready,
 			exited.then((code) => {
 				throw new Error(`Agent 退出了（${code}）`);
 			}),
-			new Promise((_, fail) =>
+			new Promise<never>((_, fail) =>
 				setTimeout(() => fail(new Error("Agent 300 秒内没有准备好")), 300_000),
 			),
 		]);
+		if (!endpoint?.port || endpoint.listenError) {
+			throw new Error(
+				`Agent 的能力端口没有在监听：${endpoint?.listenError ?? "Hello 里没有报端口"}`,
+			);
+		}
+		port = endpoint.port;
 	} catch (error) {
 		child.kill("SIGKILL");
 		await exited;
@@ -188,13 +196,4 @@ export async function startWorkbenchAgent(bin: string): Promise<WorkbenchAgent> 
 			rmSync(home, { recursive: true, force: true });
 		},
 	};
-}
-
-/** 系统分配一个空闲端口（用完就放掉）。 */
-async function freePort(): Promise<number> {
-	const server = createServer();
-	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-	const { port } = server.address() as { port: number };
-	await new Promise<void>((done) => server.close(() => done()));
-	return port;
 }
