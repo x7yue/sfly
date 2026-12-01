@@ -49,6 +49,8 @@ function ProjectSecretsRoute() {
 				count={secrets.data?.secrets.length}
 				description={<span className="font-mono text-fg-1">{project}</span>}
 				actions={
+					// 读到过列表之后才变成没有「管理」（被降级、切到别的身份）：缓存里的列表还在，按钮照样不显示（#1075）。
+					access === "allowed" &&
 					secrets.data &&
 					secrets.data.secrets.length > 0 && (
 						<Button variant="primary" onClick={() => setCreating(true)}>
