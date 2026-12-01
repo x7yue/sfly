@@ -248,3 +248,37 @@ test("选中执行失败的节点：进入它的连线保持红色", async ({
 	await expect(failed).toHaveAttribute("data-highlighted", "true");
 	expect(await failed.evaluate((el) => getComputedStyle(el).stroke)).toBe(stroke);
 });
+
+test("运行状态的版本文档到了：连线不被卸掉重装，已经变红的连线还是页面上的同一个元素、仍是红色（#832）", async ({
+	page,
+	controlPlane,
+	connectAgent,
+	clock,
+}) => {
+	const { scenarioId, agent, tasks } = await runningScenario(controlPlane, connectAgent, clock);
+	await page.goto(`/orchestrations/${scenarioId}`);
+	// 运行绑定的版本文档先扣住：连线先按编辑中的节点着色变红，文档到了画布再换成它的节点。
+	const VERSION = /\/orchestrations\/[^/?]+\/versions\/\d+(\?|$)/;
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	await page.route(VERSION, async (route) => {
+		await held;
+		await route.continue();
+	});
+	await switchMode(page, "run");
+	await agent.fail(tasks.verify as AssignedTask, "AssertionError: 漏拦");
+	const failed = page.locator('[data-edge="chain:spawn->verify"]');
+	await expect(failed).toHaveAttribute("data-run", "failed");
+	const edge = await failed.elementHandle();
+	const red = await failed.evaluate((el) => getComputedStyle(el).stroke);
+	const arrived = page.waitForResponse(VERSION);
+	release();
+	await arrived;
+	await page.evaluate(
+		() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+	);
+	expect(await edge?.evaluate((el) => el.isConnected)).toBe(true);
+	expect(await edge?.evaluate((el) => getComputedStyle(el).stroke)).toBe(red);
+});

@@ -350,7 +350,7 @@ function Editor({
 		readyRun?.focus,
 		runNow,
 	);
-	const runFlow = useRunFlow(readyRun?.doc);
+	const runFlow = useRunFlow(readyRun?.doc, nodes);
 	const runInfo: CanvasInfo = useMemo(
 		() =>
 			readyRun?.doc
