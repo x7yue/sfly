@@ -1,34 +1,24 @@
 import {
 	type CatalogNode,
 	isLabeled,
-	isOnAgentStatus,
 	MAX_SERIES,
 	type MetricDataLoss,
 	type MetricSeries,
-	type PlatformMetrics,
 	type RunView,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { useQueries } from "@tanstack/react-query";
 import { cn } from "cn";
-import { BarChart3Icon, ChevronRightIcon, SearchIcon } from "lucide-react";
+import { BarChart3Icon, SearchIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ErrorMessage } from "#/components/feedback/error-message";
 import { ErrorState } from "#/components/feedback/states";
 import { NodeName, runNodeName } from "#/components/node-name";
 import { NoteIcon } from "#/components/note-icon";
-import { STATUS, StatusPill } from "#/components/status";
+import { StatusPill } from "#/components/status";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { attemptLabel, MESSAGE, noDataLabel } from "#/lib/copy";
-import { formatDuration } from "#/lib/format";
 import { nodeNameParts, packageNodeParts } from "#/lib/run-names";
-import {
-	fixed,
-	joinParts,
-	type TextPart,
-	untrusted,
-	untrustedPartsPlain,
-} from "#/lib/untrusted-text";
+import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { useElementWidth } from "#/lib/use-element-width";
 import { PrimaryMetric } from "#/metrics/PrimaryMetric";
 import { primaryMetricData } from "#/metrics/use-primary-metric";
@@ -38,7 +28,6 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Truncate } from "@/components/ui/truncate";
 import {
 	buildGroups,
 	type ChartGroup,
@@ -55,12 +44,13 @@ import {
 	pointsOutsideAttempt,
 	timeRangeText,
 } from "./charts";
+import { GROUP_AGENT, GROUP_COUNT, GroupShell } from "./GroupShell";
 import { MetricChart } from "./MetricChart";
 import { PLATFORM_KEY, useMonitor, useMonitorActions, useTimeAxis } from "./monitor-state";
 import { NodeFilter, SelectedNodeChip } from "./NodeFilter";
 import { NodeSummary } from "./NodeSummary";
 import { nodeKey } from "./node-ref";
-import { NODE_TOTAL_HINT } from "./node-timing";
+import { PLATFORM_CHARTS, PlatformGroup } from "./PlatformGroup";
 import { chainParts, documentNodes, findNode } from "./run-model";
 import type { TimeRange } from "./timeline-model";
 import { useRevealGroup } from "./use-reveal-group";

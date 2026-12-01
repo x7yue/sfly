@@ -1,3 +1,6 @@
+import { ChevronRightIcon } from "lucide-react";
+import { Truncate } from "@/components/ui/truncate";
+
 /** 运行监控图表工作区里一个分组的外框（节点的图表组、平台自带图表共用）。 */
 
 /**
@@ -5,7 +8,7 @@
  * 展开按钮里是 `title`（`titleText` 是它的全文：里面的名字被截断时，悬停或聚焦展开按钮就显示）；
  * 备注图标是自己的按钮，不能嵌在展开按钮里，所以放在按钮后面，标题行其余的信息（`header`）点了也展开或收起。
  */
-function GroupShell({
+export function GroupShell({
 	groupKey,
 	label,
 	selected,
@@ -80,5 +83,5 @@ function GroupShell({
 }
 
 /** 组标题右侧两栏的宽度固定：几张图表、在哪台 Agent 上，各组竖着对齐。 */
-const GROUP_COUNT = "w-16 flex-none text-right text-xs text-fg-3";
-const GROUP_AGENT = "w-28 flex-none truncate text-right font-mono text-2xs text-fg-3";
+export const GROUP_COUNT = "w-16 flex-none text-right text-xs text-fg-3";
+export const GROUP_AGENT = "w-28 flex-none truncate text-right font-mono text-2xs text-fg-3";

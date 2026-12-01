@@ -1,6 +1,25 @@
+import { isOnAgentStatus, type PlatformMetrics, type RunView } from "@sfly/schema";
+import { cn } from "cn";
+import { ErrorMessage } from "#/components/feedback/error-message";
+import { NodeName } from "#/components/node-name";
+import { STATUS } from "#/components/status";
+import { UntrustedParts } from "#/components/untrusted-text";
+import { MESSAGE } from "#/lib/copy";
+import { formatDuration } from "#/lib/format";
+import { nodeNameParts } from "#/lib/run-names";
+import { fixed, joinParts, untrusted } from "#/lib/untrusted-text";
+import { Badge } from "@/components/ui/badge";
+import { chartWindow } from "./charts";
+import { GROUP_AGENT, GROUP_COUNT, GroupShell } from "./GroupShell";
+import { MetricChart } from "./MetricChart";
+import { PLATFORM_KEY } from "./monitor-state";
+import { NODE_TOTAL_HINT } from "./node-timing";
+import { findNode } from "./run-model";
+import type { TimeRange } from "./timeline-model";
+
 /** 运行监控图表工作区里的平台自带图表：节点耗时、槽位占用、并发、重试。 */
 
-const PLATFORM_CHARTS = 4;
+export const PLATFORM_CHARTS = 4;
 
 const toBuckets = (buckets: PlatformMetrics["concurrency"]) =>
 	buckets.map((b) => ({
@@ -15,7 +34,7 @@ const toBuckets = (buckets: PlatformMetrics["concurrency"]) =>
 	}));
 
 /** 平台自带图表（由任务记录推导，不需要节点注册）：节点耗时 Top 10、Agent 槽位占用、并发任务数、重试次数。 */
-function PlatformGroup({
+export function PlatformGroup({
 	run,
 	data,
 	error,
