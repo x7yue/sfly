@@ -1,17 +1,28 @@
+import type { SessionEvent, SessionStatus } from "@sfly/schema";
 import {
-	type ApprovableKind,
-	type CommitFile,
-	type ErrorClass,
-	type NoticeKind,
-	type PendingOperationStatus,
-	SESSION_EVENT_LIMITS,
-	type SessionEvent,
-	type SessionStatus,
-	type SessionTool,
-	type TurnLimit,
-	type TurnOutcome,
-	type WaitingFor,
-} from "@sfly/schema";
+	hasBehind,
+	replaceItem,
+	type TimelineItem,
+	type TimelineQueue,
+	type TimelineState,
+	type ToolResultInfo,
+	toolKey,
+} from "./timeline-items";
+import { applySnapshot, lastBytes, OUTPUT_TAIL_BYTES } from "./timeline-snapshot";
+
+export type {
+	CommitItem,
+	OperationItem,
+	RecordItem,
+	SteerDelivery,
+	TimelineItem,
+	TimelineQueue,
+	TimelineState,
+	ToolResultInfo,
+	UserRole,
+} from "./timeline-items";
+export { hasBehind } from "./timeline-items";
+export { lastBytes } from "./timeline-snapshot";
 
 /**
  * 会话页的时间线（#542）：由一个纯函数从会话事件序列算出，页面只认平台的会话事件（`@sfly/schema` 的 `SessionEvent`），
@@ -123,9 +134,6 @@ export function applyEvent(state: TimelineState, event: SessionEvent): TimelineS
 		lastEventAt: "at" in event ? event.at : next.lastEventAt,
 	};
 }
-
-export const hasBehind = (items: readonly TimelineItem[]): boolean =>
-	items.some((item) => item.kind === "user" && item.role === "behind");
 
 /**
  * 助手这一轮在做、可是此刻页面上没有任何别的进行中的提示（没有逐字出现的话、没有在跑的工具）：模型在想，或者在等上游的回复。

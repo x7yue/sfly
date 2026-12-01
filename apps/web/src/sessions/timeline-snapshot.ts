@@ -1,5 +1,14 @@
 // 会话页时间线：快照（`snapshot`）和正在跑的命令的输出（#844 从 timeline.ts 拆出）。
-const OUTPUT_TAIL_BYTES = SESSION_EVENT_LIMITS.runningToolOutputBytes;
+import { SESSION_EVENT_LIMITS, type SessionEvent } from "@sfly/schema";
+import {
+	hasBehind,
+	replaceItem,
+	type TimelineItem,
+	type TimelineState,
+	toolKey,
+} from "./timeline-items";
+
+export const OUTPUT_TAIL_BYTES = SESSION_EVENT_LIMITS.runningToolOutputBytes;
 
 const encoder = new TextEncoder();
 
@@ -25,7 +34,7 @@ type SnapshotEvent = Extract<SessionEvent, { type: "snapshot" }>;
  * - 排位和在等谁：`queue_position` 有值、会话在排队（空闲的会话排上了队，别的标签页的话），或有话排在这一轮后面；
  * - 现场只在一轮之内有意义：快照说在做、页面也在做时才处理。
  */
-function applySnapshot(state: TimelineState, event: SnapshotEvent): TimelineState {
+export function applySnapshot(state: TimelineState, event: SnapshotEvent): TimelineState {
 	let next = state;
 	if (event.queue_position !== null) {
 		const queue = { position: event.queue_position, waitingFor: event.waiting_for };

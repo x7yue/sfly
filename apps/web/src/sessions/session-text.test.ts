@@ -24,12 +24,11 @@ import {
 import {
 	applyEvent,
 	emptyTimeline,
-	initialTimeline,
-	prependHistory,
 	type TimelineItem,
 	type TimelineState,
 	type ToolResultInfo,
 } from "./timeline";
+import { initialTimeline, prependHistory } from "./timeline-history";
 
 type TurnEnd = Extract<TimelineItem, { kind: "turn_end" }>;
 const turnEnd = (over: Partial<TurnEnd> = {}): TurnEnd => ({

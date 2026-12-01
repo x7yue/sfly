@@ -1,4 +1,17 @@
-// 会话页时间线的条目和状态的类型，和几处共用的辅助（#844 从 timeline.ts 拆出）。
+// 会话页时间线的条目和状态的类型，和几处共用的辅助（#844 从 timeline.ts 拆出）：最底层，不引用时间线的别的文件。
+import type {
+	ApprovableKind,
+	CommitFile,
+	ErrorClass,
+	NoticeKind,
+	PendingOperationStatus,
+	SessionStatus,
+	SessionTool,
+	TurnLimit,
+	TurnOutcome,
+	WaitingFor,
+} from "@sfly/schema";
+
 export interface ToolResultInfo {
 	isError: boolean;
 	text: string;
@@ -220,14 +233,17 @@ export interface TimelineState {
 	lastEventAt: string | null;
 }
 
-const toolKey = (callId: string) => `tool:${callId}`;
+export const toolKey = (callId: string) => `tool:${callId}`;
 
 /** 替换某一条（按 key），其余不动。 */
 
-const replaceItem = (
+export const replaceItem = (
 	items: TimelineItem[],
 	key: string,
 	update: (item: TimelineItem) => TimelineItem,
 ): TimelineItem[] => items.map((item) => (item.key === key ? update(item) : item));
 
 /** 逐字出现的那一条定稿（不再逐字出现）；它的文字是空的就拿掉。 */
+
+export const hasBehind = (items: readonly TimelineItem[]): boolean =>
+	items.some((item) => item.kind === "user" && item.role === "behind");

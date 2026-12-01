@@ -1,4 +1,13 @@
 // 会话页时间线：读历史、往前翻页、排队中的视图（#844 从 timeline.ts 拆出）。
+import type { SessionEvent, SessionStatus } from "@sfly/schema";
+import { applyEvent, emptyTimeline } from "./timeline";
+import {
+	hasBehind,
+	type TimelineItem,
+	type TimelineQueue,
+	type TimelineState,
+} from "./timeline-items";
+
 /**
  * 读到的这一段事件开头，有没有一轮已经在进行（它的 `turn_started` 在更早的一页里）：这一段里先出现的是 `turn_end`，就是有；先出现的是
  * `turn_started`，或者两个都没有，就没有。用来分清这一段开头的话是开一轮的话，还是排在这一轮后面的话。两个都没有（整段都在同一轮里、
