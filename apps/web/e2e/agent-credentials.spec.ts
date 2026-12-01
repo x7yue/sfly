@@ -482,7 +482,9 @@ test.describe("停用和恢复", () => {
 		await expect(status).toHaveText("在线");
 		// 页面每 5 秒重新读一次 Agent 列表：读到这个任务占着槽位、另一个在排队之后再打开确认框。
 		await expect(rack(page, "agent-a")).toContainText("1 / 1 占用", { timeout: 15_000 });
-		await expect(rack(page, "agent-a")).toContainText("排队 1");
+		await expect(
+			rack(page, "agent-a").getByRole("list", { name: "排队的任务" }).getByRole("listitem"),
+		).toHaveCount(1);
 
 		await rack(page, "agent-a").getByRole("button", { name: "停用 agent-a" }).click();
 		await expect(dialog(page)).toContainText("停用后它立即断开连接");
@@ -512,7 +514,7 @@ test.describe("停用和恢复", () => {
 		await expect(dialog(page).locator('[data-slot="disable-not-stopped"]')).toContainText(
 			"systemctl --user stop sfly-agent",
 		);
-		await expect(dialog(page)).toContainText("被 1 个场景引用");
+		await expect(dialog(page)).toContainText("1 个场景用到它（默认 Agent 或节点指定）");
 		// 取消：什么都没变。
 		await dialog(page).getByRole("button", { name: "取消" }).click();
 		await expect(dialog(page)).toBeHidden();
@@ -559,7 +561,7 @@ test.describe("停用和恢复", () => {
 		await expect(dialog(page).locator('[data-slot="disable-running"]')).toHaveText(
 			"它现在没有任务在执行。",
 		);
-		await expect(dialog(page)).not.toContainText("个场景引用");
+		await expect(dialog(page)).not.toContainText("个场景用到它");
 	});
 });
 
