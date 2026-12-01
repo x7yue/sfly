@@ -7,6 +7,7 @@
 		"两端读出的形状不同，约定两处：Agent 把通知和动作摘要的原文整行转发（比较前再解析一次，另外检查转发的原文与写进管道的那一行逐字相同），本地调试把它们解析成对象；Agent 合并进度和指标再转发，所以每个用例只写一条进度、一条指标。",
 		"not_shown 列出读取端读不出的键（写法：类型.键），比较前先从 expect 里去掉。",
 		"dropped_head_cases：事件管道里超过 max_event_line_bytes 被丢弃的一行，读取端只留下它开头的一小段（固定大小，不随行的长度变），从里面认出事件的种类，警告按种类写后果。head 是这一小段，kind 是认出的 type（event_types 之一），认不出是 null：只认 `{\"type\": \"名字\"` 开头（type 是第一个字段，各处可以有 JSON 允许的空白），不解析整行，不猜",
+		"cancel_cases：平台取消正在执行的任务（docs/guide/sdk-reference.md「取消与清理」的时序表）。执行器写好 case/ready 之后（见 local-protocol-executor.sh 的 behavior），读取端发起取消：先写取消标记，再向进程组发 SIGTERM，宽限期（grace_ms，缺省 terminate_grace_ms）过后强制杀掉；force 为 true 时是强制取消，立即杀掉。取消开始之后，执行器怎么结束（看到标记后正常返回、收到 SIGTERM 写失败或成功的结果、不理 SIGTERM）都记为已取消，不看它写的结果，输出丢弃；expect 是结果的状态和错误信息。Agent 一端是任务的取消（CancelTask），本地调试一端是 sfly.testing.run_node 的取消和 sfly debug 的 Ctrl-C（同一个 local.execute）。",
 		"known_differences 是已知的、两端不一致的地方：每条分别写 agent 和 local 各自读出的，两端的测试各按自己的那份断言。某一端改了，对应的断言会红，要连同这一条一起改。",
 		"字符串可以写成 {\"$repeat\": 单元, \"times\": 次数, \"prefix\": 开头, \"suffix\": 末尾}（prefix、suffix 可省略）表示「开头 + 单元重复若干次 + 末尾」，用来写超长的字符串；读用例的一方先把它们展开成字符串。另有 {\"$char\": \"d800\"}（空格隔开的十六进制码点）表示这些码点组成的字符串，只用来写孤立代理项（JSON 文件本身写不出）：只有 Python 一端展开它，Agent 一端不读写了它的那一份（known_differences 里的 local）。"
 	],
@@ -1456,6 +1457,35 @@
 					}
 				}
 			}
+		}
+	],
+	"cancel_cases": [
+		{
+			"name": "看到取消标记后正常返回（写了成功的结果、以 0 退出）：记为已取消，输出丢弃",
+			"behavior": "return-on-marker",
+			"expect": { "status": "cancelled", "message": "任务已取消，已终止进程树" }
+		},
+		{
+			"name": "收到 SIGTERM 后写失败的结果：记为已取消，不是失败",
+			"behavior": "fail-on-term",
+			"expect": { "status": "cancelled", "message": "任务已取消，已终止进程树" }
+		},
+		{
+			"name": "收到 SIGTERM 后写成功的结果：记为已取消，不是成功",
+			"behavior": "succeed-on-term",
+			"expect": { "status": "cancelled", "message": "任务已取消，已终止进程树" }
+		},
+		{
+			"name": "不理 SIGTERM：宽限期过后整棵进程树被强制杀掉，记为已取消",
+			"behavior": "ignore-term",
+			"grace_ms": 300,
+			"expect": { "status": "cancelled", "message": "任务已取消，已终止进程树" }
+		},
+		{
+			"name": "强制取消：不等宽限期，立即杀掉，记为已取消",
+			"behavior": "ignore-term",
+			"force": true,
+			"expect": { "status": "cancelled", "message": "任务已取消，已强制杀掉进程树" }
 		}
 	],
 	"known_differences": {

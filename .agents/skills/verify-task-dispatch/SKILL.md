@@ -21,6 +21,7 @@ description: 用 TLA+ 模型检查器 TLC 穷举验证 sfly 控制面与 Agent �
 | `AtMostOneSuccess` | 一个节点最多一次尝试被记为 `success` |
 | `SuccessWasRun` | 被记为 `success` 的尝试确实在 Agent 上执行成功了 |
 | `ReleasedLeftHand` | 控制面记为已离开 Agent 之手的尝试（#505，`apps/server/src/engine/released.ts`：结果已 Ack；Hello 里没列出；Welcome 里放弃之后心跳不再列出）不在 Agent 上安装或执行：它之后不会再产生上报，运行的加密副本可以删 |
+| `NoLeaseExpiryWhilePreparing` | Agent 重连后准备环境期间（控制面已发 Welcome、还没收到之后的第一次心跳），它手上的尝试不因租约过期判丢（#1020）：这期间不发心跳，准备多久不受心跳时序的约束；判丢会强制取消一个还在正常执行的尝试、用掉一次重试 |
 
 ## 运行
 
@@ -36,11 +37,11 @@ description: 用 TLA+ 模型检查器 TLC 穷举验证 sfly 控制面与 Agent �
 | 配置 | 时序假设 | 期望 |
 |---|---|---|
 | `Safe` | 心跳不迟到，投递及时 | 无违例，约 100.3 万个不同状态 |
-| `LateHeartbeats` | 连接正常时租约也可能过期 | 无违例，约 1459 万个不同状态 |
+| `LateHeartbeats` | 连接正常时租约也可能过期 | 无违例，约 1440 万个不同状态 |
 | `SlowDelivery` | 消息可能晚于两个心跳周期才被处理 | 无违例，约 1871 万个不同状态 |
 
 两个时序假设的具体含义：
-- **心跳不迟到**（`LateHeartbeats = FALSE`）：连接正常时，心跳总能在 30 秒租约内被控制面处理，租约只在断线期间过期。Agent 准备环境期间不发心跳，所以这也假设了重连时手上有任务的 Agent 准备环境不超过租约（这时环境早已就绪，只做几项检查；见 #294「不专门处理的边界」）。
+- **心跳不迟到**（`LateHeartbeats = FALSE`）：Agent 进入收发循环之后，心跳总能在 30 秒租约内被控制面处理，租约只在断线期间过期。Agent 准备环境期间不发心跳，不在这个假设里：准备多久都可能（下载新的 SDK、镜像慢），控制面在这期间不让它手上的任务过期（#1020，`NoLeaseExpiryWhilePreparing`）。#1020 之前这里假设重连时准备环境不超过租约，模型因此看不到准备期间的过期。
 - **投递及时**（`PromptDelivery = TRUE`）：Agent 手上还有没处理的控制面消息、或者上一次心跳控制面还没处理时，不会发下一次心跳。10 秒的心跳间隔远大于投递延迟。结果已交出、还没发出的任务也在心跳里（台账里的全部任务都在，`Ledger::held`），不再需要「没有这样的结果才发心跳」这个假设。
 
 `check.sh` 的输出：
@@ -82,7 +83,7 @@ description: 用 TLA+ 模型检查器 TLC 穷举验证 sfly 控制面与 Agent �
 | `Dispatch` | 模型的 `rel.leased` 是 `tasks.lease_expires_at` 不为空；`apps/server/src/engine/dispatch-protocol.ts` `DispatchProtocol.dispatch`（只派给 `AgentConnection.ready` 的连接；连接能不能接新任务、空闲槽位在 `apps/server/src/agents/dispatch-gate.ts` `connectionBlock`、`freeSlots`，页面上「排队中的任务在等什么」（`queue-wait.ts`）用的是同一段，不改状态转移）、`#prepareAssign`（派发即设租约；派什么由 `#assignContent`、`assign-content.ts` 回答，不在模型里；准备内容出错时这个任务以 `config_error` 失败，不重试） |
 | `CPRecv` 的 started / result / hb | `dispatch-protocol.ts` `onMessage`（result 在同一步里 `released.ts` `Releases.acked`，hb 在 `Releases.heartbeat`；运行结束且全部离手时删除加密副本，`#finishChain` 里 `Releases.runEnded` 同理，不在模型里）、`#started`、`#applyResult`（经 `#resultTask` 只接受在 Agent 手上、尝试序号一致的任务）、`#heartbeat`；同一文件的 `renewHeld`、`MissedHeartbeats`、`agentLost`（hb 判丢的尝试记下强制取消）；hb 还经 `apps/server/src/agents/agent-hub.ts` `AgentConnection.heartbeat` 把连接记为已准备好（`ready`），第一次时 `#step` 提交后为这台 Agent 派发 |
 | `FailAll` | `apps/server/src/engine/engine.ts` `#failTask` 的重试分支（`dispatch-protocol.ts` 经 `ChainDriver.failTask` 调它）；`apps/server/src/engine/failures.ts` `shouldRetry` |
-| `LeaseExpire` | `dispatch-protocol.ts` `expireTasks`、`agentLost`；`engine.ts` `#step`（提交后先跑 `afterCommit`，再发取消（`DispatchProtocol.sendCancel`）、再派发；`apps/server/src/engine/step.ts`）；`agent-hub.ts` `connection`（只返回已推送 Welcome 的连接，即 `CPConnected`） |
+| `LeaseExpire` | `dispatch-protocol.ts` `expireTasks`（准备环境中的连接，即 `agent-hub.ts` `connection` 返回了、`ready` 还没设的，手上的任务跳过，#1020）、`agentLost`；`engine.ts` `#step`（提交后先跑 `afterCommit`，再发取消（`DispatchProtocol.sendCancel`）、再派发；`apps/server/src/engine/step.ts`）；`agent-hub.ts` `connection`（只返回已推送 Welcome 的连接，即 `CPConnected`） |
 | `CPOnline` | `dispatch-protocol.ts` `onOnline`（`released.ts` `Releases.hello`：放弃的记下 `abandoned_at`，派发过、Hello 里没列出的记下 `released_at`；dispositions、`renewHeld` 不带 suspects、`#heartbeats.reset`；Welcome 里和调度无关的部分来自 `apps/server/src/agents/agent-environment.ts`，不在模型里；这时还没推送 Welcome，`agentLost` 记下的取消不发出；`AgentConnection.welcome` 之后连接在准备环境，不派发） |
 | `Disconnect` | `agent-hub.ts` `detach`；断开的来源：Agent 一侧断线；`attach` 顶掉同名的旧连接（`old?.close()`）；停用 Agent、吊销凭据（`setDisabled`、`closeByCredentials`，在引擎的锁里 `AgentConnection.close`）；`apps/server/src/gateway/agent-gateway.ts` 的接收循环看到连接已关就退出，Agent 发来一条超过上限的消息时流以 `resource_exhausted` 结束（超限的那条没有解码，后面的都丢掉）。重连是新的 `AgentConnection`，阶段从头开始（`ready` 清除） |
 | `OnAgent` | `packages/schema/src/http/runs.ts` `ON_AGENT_STATUSES` |
@@ -127,7 +128,8 @@ git diff --stat 879c61104a1a2821eee26732081c74031745b610 -- \
 - #497（带 secret 值的任务不派到工作台，派发时任务以 `config_error` 失败）：没有改模型，没有移动同步提交。`#prepareAssign` 在派发内容准备好之后、记成派发中之前，对不放行的运行多读一次项目登记的工作台（`projects.workbench_agent`），目标是工作台并且输入打码前后不一样时，任务在同一个事务里失败、不发给 Agent，和 #449 是同一种路径：没有新的消息、状态转移和同步点，派发的条件没有动；`config_error` 不重试也不在模型里。`check.sh` 三个配置的状态数和上一条一样（都无违例），十二个变异体都被抓到。
 - #503（触发请求引用项目密钥，派发时按引用取当时的值）：没有改模型，没有移动同步提交。改的是派发内容的组装：`#scope` 经 `WriteMasking.rawScope` 在同一个事务里多读一次项目密钥（解密），新出现的值写进运行的加密副本；密钥已经删除时抛出 `InvalidReferenceError`，任务和别的「准备派发内容时出错」一样以 `config_error` 在同一个事务里失败、不发给 Agent。没有新的消息、状态转移和同步点，派发的条件和槽位没有动；`config_error` 不重试也不在模型里。`check.sh` 三个配置的状态数和上一条一样（都无违例），十二个变异体都被抓到。
 - #495（会话触发的运行只能派发到触发时勾选的 Agent，派发前任务以 `config_error` 失败）：没有改模型，没有移动同步提交。`#advance` 的包节点分支在核对「Agent 属于本项目」旁边多一次纯内存的比较（运行上的 `granted_agents` 快照，`session-grants.ts` 的 `agentAllowed`），不在里面时任务在同一个事务里建出来就失败、不入队、不发给 Agent，和「Agent 不属于本项目」是同一种路径：发生在 `#dispatch` 之前；「Agent」类型的输入选的 Agent 在 `#prepareAssign` 准备派发内容时（`assign-content.ts`）按同一份快照查，不在里面时任务在同一个事务里以 `config_error` 失败、不发给 Agent，和 #449、#497 是同一种路径。没有新的消息、状态转移和同步点，派发的条件和槽位没有动；`config_error` 不重试也不在模型里。`check.sh` 三个配置的状态数和上一条一样（都无违例），十二个变异体都被抓到。
-- #455 第 3 项（派发协议成为一个模块）：派发、`TaskStarted`、结果与 Ack、心跳续约、租约过期与 `agent_lost`、Hello / Welcome、排队超时、重启恢复、立即更新从 `engine.ts`、`leases.ts` 搬到 `apps/server/src/engine/dispatch-protocol.ts`（`DispatchProtocol`），`leases.ts` 删除。逐行对过搬动前后：函数体只把 `this.#locate`、`this.#failTask` 这类引擎内部调用换成经 `ChainDriver` 的 `this.chain.locate`、`this.chain.failTask`；成功结果的写入改走 `step.ts` 的 `endTask`，写的字段不变（状态、输出、结束时间、结束时的时钟偏差）。`#step` 提交后先发取消、再派发的先后没动。没有新的消息、状态转移和同步点，模型不用改，没有移动同步提交：上面的覆盖表和模型、`mutants.sh` 里的代码位置改成新文件。要和同步提交比对时，`dispatch-protocol.ts` 里的函数对着 `879c6110` 上 `engine.ts`、`leases.ts` 里的同名函数看。`check.sh` 三个配置的状态数和上一条一样（都无违例），十二个变异体都被抓到。
+- #1020（Agent 重连后准备环境超过一个租约，手上执行中的任务被判失联）：原来「心跳不迟到」也假设了重连后准备环境不超过租约，模型因此看不到这件事。补的场景：`LeaseExpire` 在准备环境期间（`CPConnected /\ ~ready`）照样可以发生，按旧代码 `~CPConnected \/ (CPConnected /\ ~ready) \/ LateHeartbeats`；加了只用于检查的变量 `lostPreparing` 和不变式 `NoLeaseExpiryWhilePreparing`。按旧代码三个配置都违反它，最短反例：派发、Agent 收下、断线、重连、Hello 让它继续、Agent 准备环境时租约过期（输出在 PR 里）。修法：`leases.ts` `expireTasks` 跳过准备环境中的连接（`connection` 返回了、`ready` 还没设）手上的任务，等第一次心跳续约；模型里 `LeaseExpire` 的条件改成 `~CPConnected \/ (LateHeartbeats /\ ready)`。按修法 `check.sh` 三个配置都无违例，状态数 1,003,090 / 14,403,859 / 18,711,209（`LateHeartbeats` 少了准备期间过期的那些状态，另两个不变）；加了变异体 `lease-expires-while-preparing`（把条件换回旧的），十三个变异体都被抓到。同步提交没有移动：只核对了 `expireTasks` 和它判断准备中用的 `AgentHub.connection`、`AgentConnection.ready`。
+- #455 第 3 项（派发协议成为一个模块）：派发、`TaskStarted`、结果与 Ack、心跳续约、租约过期与 `agent_lost`、Hello / Welcome、排队超时、重启恢复、立即更新从 `engine.ts`、`leases.ts` 搬到 `apps/server/src/engine/dispatch-protocol.ts`（`DispatchProtocol`），`leases.ts` 删除。逐行对过搬动前后：函数体只把 `this.#locate`、`this.#failTask` 这类引擎内部调用换成经 `ChainDriver` 的 `this.chain.locate`、`this.chain.failTask`；成功结果的写入改走 `step.ts` 的 `endTask`，写的字段不变（状态、输出、结束时间、结束时的时钟偏差）。`#step` 提交后先发取消、再派发的先后没动。没有新的消息、状态转移和同步点，模型不用改，没有移动同步提交：上面的覆盖表和模型、`mutants.sh` 里的代码位置改成新文件。要和同步提交比对时，`dispatch-protocol.ts` 里的函数对着 `879c6110` 上 `engine.ts`、`leases.ts` 里的同名函数看。合 dev 时并进来的两处一起搬进新文件：#1020 的 `expireTasks` 跳过准备环境中的连接（模型和上一条一样，没有再改），#455 第 2 项的 `#resultTask` 改用 `reports/report-admission.ts` 的结果那条规则（准入的条件不变）。`check.sh` 三个配置的状态数和上一条一样（都无违例），十三个变异体都被抓到。
 
 ## 读结果
 

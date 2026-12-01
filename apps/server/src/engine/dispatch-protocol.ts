@@ -38,6 +38,7 @@ import { agents, chainInstances, type ErrorKind, ON_AGENT, runs, tasks } from ".
 import { type RunningTaskRef, runningTaskRef } from "../gateway/agent-gateway.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { workbenchOf } from "../projects/project-workbench.js";
+import { accepting, REPORT_RULES, rejectionOf, reportTask } from "../reports/report-admission.js";
 import { RunStateError, runStateForDispatch, type SelfNode } from "../runs/run-state-source.js";
 import { withheldNote } from "../runs/withheld-secrets.js";
 import { allowsSecretsOnWorkbench, workbenchDispatchProblem } from "../runs/workbench-secrets.js";
@@ -56,7 +57,6 @@ import {
 	cancelledFor,
 	endTask,
 	forced,
-	onAgent,
 	type RunRow,
 	type Step,
 	stoppedFor,
@@ -165,6 +165,10 @@ async function renewHeld(
 /**
  * 周期扫描（control-plane.ts）：租约过期的运行中任务以 agent_lost 失败（按重试配置派回同一个 Agent），
  * 排队超时的任务以 env_error 失败（不重试）。返回失败的任务数。
+ *
+ * Agent 重连之后在准备环境（已推送 Welcome、还没收到之后的第一次心跳）时，它手上的任务不过期（#1020）：Hello 里上报了、
+ * 控制面让它继续的尝试还在 Agent 上执行，只是准备环境期间不发心跳；准备多久（下载新的 SDK、镜像慢）不受心跳时序的约束。
+ * 第一次心跳照常续约（{@link renewHeld}），准备期间断开的连接不再算准备中，到期的照常判丢。
  */
 async function expireTasks(
 	driver: ChainDriver,
@@ -185,12 +189,22 @@ async function expireTasks(
 			.where(expired(step.now))
 			.orderBy(asc(tasks.seq))
 			.for("update");
+		let failed = 0;
 		for (const task of due) {
 			if (task.status === "queued") await queueTimedOut(driver, step, task, hub);
+			else if (preparing(hub, task)) continue;
 			else await agentLost(driver, step, task, "任务租约已过期");
+			failed++;
 		}
-		return due.length;
+		return failed;
 	});
+}
+
+/** 任务的 Agent 此刻在准备环境：已推送 Welcome 的连接（`AgentHub.connection`）还没收到之后的第一次心跳（#219）。 */
+function preparing(hub: QueueTimeoutHub, task: TaskRow): boolean {
+	const agent = taskAgent(task);
+	const conn = agent && hub.connection(agent);
+	return conn !== undefined && !conn.ready;
 }
 
 /**
@@ -218,7 +232,7 @@ async function agentLost(
 	await driver.failTask(step, task, "agent_lost", `Agent ${task.agentName} 失联：${reason}`);
 }
 
-/** 判断排队超时的原因要用到的连接状态：Agent 注册表（`AgentHub`）的一部分。 */
+/** 判断排队超时的原因、租约过期时 Agent 在不在准备环境要用到的连接状态：Agent 注册表（`AgentHub`）的一部分。 */
 interface QueueTimeoutHub {
 	connection(agent: AgentRef): Pick<AgentConnection, "ready" | "info"> | undefined;
 	versionMismatch(info: { agent_version: string }): boolean;
@@ -636,13 +650,9 @@ export class DispatchProtocol {
 			.from(tasks)
 			.where(eq(tasks.id, result.taskId))
 			.for("update");
-		if (
-			!task ||
-			task.attempt !== result.attempt ||
-			!onAgent(task) ||
-			task.projectId !== agent.project ||
-			task.agentName !== agent.name
-		) {
+		// 准入的判断（`reports/report-admission.ts` 的结果那条规则）：派给这台 Agent、尝试号对、还在派发阶段或执行阶段。
+		const rule = REPORT_RULES.result;
+		if (rejectionOf(rule, task && reportTask(task), agent, result) || !accepting(rule, task)) {
 			return undefined;
 		}
 		step.touchedAgents.add(agent);
@@ -926,7 +936,7 @@ export class DispatchProtocol {
 	}
 
 	/**
-	 * 控制面启动时顺延租约和排队超时，给 Agent 重连的时间（leases.ts）；升级前正在等待、
+	 * 控制面启动时顺延租约和排队超时，给 Agent 重连的时间（{@link extendForRecovery}）；升级前正在等待、
 	 * 节点已被移除的任务按配置错误失败（removed-nodes.ts）。
 	 */
 	async recover(
@@ -938,7 +948,7 @@ export class DispatchProtocol {
 		await failForeignAgentTasks(this.chain, this.deps.db, onError);
 	}
 
-	/** 周期扫描：租约过期（agent_lost）与排队超时（env_error），返回失败的任务数（leases.ts）。 */
+	/** 周期扫描：租约过期（agent_lost）与排队超时（env_error），返回失败的任务数（模块级的 {@link expireTasks}）。 */
 	expireTasks(): Promise<number> {
 		return expireTasks(this.chain, this.deps.db, this.deps.clock.now(), this.deps.hub);
 	}

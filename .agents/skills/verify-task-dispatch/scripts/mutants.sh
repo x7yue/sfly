@@ -89,4 +89,9 @@ mutant release-on-welcome Safe ReleasedLeftHand \
 mutant heartbeat-releases-unlisted Safe ReleasedLeftHand \
 	'                       /\ rel'"'"' = [rel EXCEPT !.released = @ \cup (rel.told \ m.held)]' \
 	'                       /\ rel'"'"' = [rel EXCEPT !.released = @ \cup (rel.leased \ m.held)]'
+# dispatch-protocol.ts expireTasks：不跳过准备环境中的 Agent（Welcome 之后、第一次心跳之前）手上的任务（#1020）。重连时 Hello 让它继续的
+# 尝试在 Agent 准备环境超过一个租约时被判丢、强制取消。
+mutant lease-expires-while-preparing Safe NoLeaseExpiryWhilePreparing \
+	'    /\ ~CPConnected \/ (LateHeartbeats /\ ready)' \
+	'    /\ ~CPConnected \/ (CPConnected /\ ~ready) \/ LateHeartbeats'
 exit $status
