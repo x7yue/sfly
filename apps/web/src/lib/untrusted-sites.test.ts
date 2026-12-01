@@ -351,6 +351,7 @@ const REGIONS: Region[] = [
 		region: "运行监控的控制台和需要注意：日志、尝试、任务的输入输出、按节点筛选",
 		files: [
 			"monitor/BottomPanel.tsx",
+			"monitor/AttemptTabs.tsx",
 			"monitor/LogList.tsx",
 			"monitor/NodeFilter.tsx",
 			"monitor/Attention.tsx",

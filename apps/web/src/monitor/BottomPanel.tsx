@@ -1,95 +1,43 @@
-import { type ErrorKind, nameBeforeId } from "@sfly/orchestration";
+import { nameBeforeId } from "@sfly/orchestration";
 import {
 	type AttemptView,
-	artifactsApi,
 	LOG_LEVELS,
 	type LogLineView,
 	type NodeRunView,
-	parseArtifactUrl,
 	type RunLogLine,
 	type RunView,
-	runsApi,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
-import { useQuery } from "@tanstack/react-query";
-import { cn } from "cn";
 import { DownloadIcon, XIcon } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { type ActionFilter, NO_FILTER } from "#/actions/action-details";
 import { actionCount } from "#/actions/action-table";
 import { useActionSummary } from "#/actions/use-task-actions";
-import { ErrorMessage } from "#/components/feedback/error-message";
-import { NodeName } from "#/components/node-name";
 import { ResizeHandle } from "#/components/ResizeHandle";
 import { useShortcut } from "#/components/shortcuts";
-import { nodeStatusView, StatusPill } from "#/components/status";
 import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
-import { apiQuery, apiUrl } from "#/lib/api";
-import {
-	ACTION,
-	attemptLabel,
-	ERROR_LOCATION_LABEL,
-	LOG_LEVEL_LABEL,
-	MESSAGE,
-	TERM,
-} from "#/lib/copy";
-import {
-	formatBytes,
-	formatClock,
-	formatDuration,
-	formatFullDateTime,
-	formatInteger,
-	formatMetric,
-	TIME_NOT_RECORDED,
-} from "#/lib/format";
-import { INLINE_LINK } from "#/lib/inline-link";
+import { ACTION, attemptLabel, LOG_LEVEL_LABEL, MESSAGE, TERM } from "#/lib/copy";
+import { formatInteger, formatMetric } from "#/lib/format";
 import { member } from "#/lib/member-fields";
-import { NODE_STATUS } from "#/lib/node-status";
 import { STATUS_POLL_MS } from "#/lib/polling";
 import { nodeNameParts } from "#/lib/run-names";
 import { shortcutText } from "#/lib/shortcuts";
-import {
-	fixed,
-	joinParts,
-	type TextPart,
-	untrusted,
-	untrustedPartsPlain,
-	untrustedPlain,
-} from "#/lib/untrusted-text";
-import { Badge } from "@/components/ui/badge";
+import { fixed, joinParts, type TextPart, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Truncate } from "@/components/ui/truncate";
 import { ActionsTab } from "./ActionsTab";
-import { attemptAgentTimes } from "./attempt-clock";
+import { ArtifactsTab, AttemptsTab, IoTab, noAttempt } from "./AttemptTabs";
 import { CHARTS_MIN_HEIGHT } from "./ChartWorkspace";
 import { Hint } from "./Hint";
 import { LogList, type LogPaging, type LogReveal } from "./LogList";
 import { LOG_TIME_KINDS, type LogTimeKind, setLogTimeKind, useLogTimeKind } from "./log-time-kind";
 import { type LogMoment, panelOpen, readsLogs } from "./monitor-scope";
-import {
-	PLATFORM_KEY,
-	useMonitor,
-	useMonitorActions,
-	useScope,
-	useTimeAxis,
-} from "./monitor-state";
-import { type NodeRef, nodeKey } from "./node-ref";
+import { PLATFORM_KEY, useMonitor, useMonitorActions, useScope } from "./monitor-state";
 import { usePanelWanted } from "./panel-height";
-import { QueueWaitNote } from "./QueueWaitNote";
 import type { PanelTab } from "./run-link";
 import { runLineKey } from "./run-log-reader";
-import {
-	documentNodes,
-	logFileProblemsNote,
-	logOrigin,
-	logScope,
-	MASK,
-	orderedChains,
-	secretInputKeys,
-	secretParams,
-	stoppedSubflowLabel,
-} from "./run-model";
+import { logFileProblemsNote, logOrigin, logScope } from "./run-model";
 import type { LoadedLine } from "./task-log-reader";
 import { type RunLogs, runLogDownloadPath, useRunLogs } from "./use-run-logs";
 import { type TaskLogs, taskLogDownloadPath, useTaskLogs } from "./use-task-logs";

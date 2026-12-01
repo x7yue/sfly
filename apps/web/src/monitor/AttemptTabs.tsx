@@ -1,4 +1,56 @@
 /** 运行监控底部面板里按尝试看的三个页签：尝试、输入输出、产物（BottomPanel.tsx 用）。 */
+import type { ErrorKind } from "@sfly/orchestration";
+import {
+	type AttemptView,
+	artifactsApi,
+	type NodeRunView,
+	parseArtifactUrl,
+	type RunView,
+	runsApi,
+	type StoredOrchestrationDocument,
+} from "@sfly/schema";
+import { useQuery } from "@tanstack/react-query";
+import { cn } from "cn";
+import { DownloadIcon } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ErrorMessage } from "#/components/feedback/error-message";
+import { NodeName } from "#/components/node-name";
+import { nodeStatusView, StatusPill } from "#/components/status";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { apiQuery, apiUrl } from "#/lib/api";
+import { attemptLabel, ERROR_LOCATION_LABEL, MESSAGE } from "#/lib/copy";
+import {
+	formatBytes,
+	formatClock,
+	formatDuration,
+	formatFullDateTime,
+	TIME_NOT_RECORDED,
+} from "#/lib/format";
+import { INLINE_LINK } from "#/lib/inline-link";
+import { NODE_STATUS } from "#/lib/node-status";
+import { nodeNameParts } from "#/lib/run-names";
+import {
+	fixed,
+	type TextPart,
+	untrusted,
+	untrustedPartsPlain,
+	untrustedPlain,
+} from "#/lib/untrusted-text";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { attemptAgentTimes } from "./attempt-clock";
+import { Hint } from "./Hint";
+import { useTimeAxis } from "./monitor-state";
+import { type NodeRef, nodeKey } from "./node-ref";
+import { QueueWaitNote } from "./QueueWaitNote";
+import {
+	documentNodes,
+	MASK,
+	orderedChains,
+	secretInputKeys,
+	secretParams,
+	stoppedSubflowLabel,
+} from "./run-model";
 
 // 控制面可能报出这里还不认识的种类（接口里是字符串），没有标签时照写种类。
 const ERROR_KIND_LABEL: Record<ErrorKind, string> = {
@@ -10,7 +62,7 @@ const ERROR_KIND_LABEL: Record<ErrorKind, string> = {
 };
 
 /** 「显示名称（节点 ID） 还没有执行」：显示名称、节点 ID 是成员写的，各自是一段。 */
-const noAttempt = (node: NodeRunView) => (
+export const noAttempt = (node: NodeRunView) => (
 	<>
 		<UntrustedParts parts={nodeNameParts(node)} /> {NODE_STATUS[node.status].notRun}
 	</>
@@ -24,7 +76,7 @@ function splitError(message: string): { message: string; stack: string | null } 
 		: { message: message.slice(0, at), stack: message.slice(at + 2) };
 }
 
-function AttemptsTab({
+export function AttemptsTab({
 	run,
 	node,
 	selected,
@@ -248,7 +300,7 @@ function OmittedValue({
 	);
 }
 
-function IoTab({
+export function IoTab({
 	node,
 	attempt,
 	doc,
@@ -342,7 +394,7 @@ function IoTab({
 	);
 }
 
-function ArtifactsTab({ attempt }: { attempt: AttemptView }) {
+export function ArtifactsTab({ attempt }: { attempt: AttemptView }) {
 	// 状态变化（尤其是结束）时重新加载：产物在上报结果之前上传完。
 	const query = useQuery(apiQuery(artifactsApi.list, { params: { id: attempt.task_id } }));
 	const { refetch } = query;
