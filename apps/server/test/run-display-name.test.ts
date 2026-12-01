@@ -105,6 +105,7 @@ describe("运行里的节点带上显示名称", () => {
 				subflow: true,
 				subflow_name: "压测监控",
 				node_id: "probe",
+				headline: "boom",
 			},
 		]);
 		expect(listed?.chains.map((c) => [c.chain_id, c.subflow_name])).toEqual([
