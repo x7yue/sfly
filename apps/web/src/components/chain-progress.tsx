@@ -1,9 +1,11 @@
 import { cn } from "cn";
+import { Fragment } from "react";
 import { nodeStatusView, STATUS } from "#/components/status";
 import { skippedCountLabel } from "#/lib/copy";
 import { nodeStatusDisplay } from "#/lib/node-status";
-import { chainNameParts } from "#/lib/run-names";
+import { chainNameParts, subflowNameParts } from "#/lib/run-names";
 import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
+import { Truncate } from "@/components/ui/truncate";
 
 /**
  * 各链进度条（原型 chainBars / chainBarsOne）：每个节点一段竖向短段，读屏读出「主链 2/3」。
@@ -111,19 +113,42 @@ export interface ChainProgressData {
 export const listChainLabel = (chain: { subflow_name?: string | undefined }): TextPart[] =>
 	chainNameParts(chain.subflow_name ?? null);
 
-/** 各链一行进度条；给出 max 时最多画这么多条，其余只计数（保证表格行高一致）。 */
+/**
+ * 各链一行进度条；给出 max 时最多画这么多条，其余只计数（保证表格行高一致）。画不止一行时每行前面写链的名字（「主链」、子流程名称，
+ * #812）：不然两行方块看起来像一行折了行；只有主链一行时不写。
+ */
 export function ChainBars({ chains, max }: { chains: readonly ChainProgressData[]; max?: number }) {
 	const shown = chains.filter((c) => c.nodes.length > 0);
 	const visible = max === undefined ? shown : shown.slice(0, max);
 	const rest = shown.length - visible.length;
+	const labelled = visible.length > 1;
 	return (
 		<span className="flex items-center gap-2">
-			<span className="flex flex-col gap-0.75">
-				{visible.map((chain) => (
-					<ChainBar key={chain.id} label={listChainLabel(chain)} nodes={chain.nodes} />
-				))}
+			<span
+				className={cn(
+					"gap-x-1.5 gap-y-0.75",
+					labelled ? "grid grid-cols-[auto_auto] items-center" : "flex flex-col",
+				)}
+			>
+				{visible.map((chain) => {
+					const label = listChainLabel(chain);
+					return labelled ? (
+						<Fragment key={chain.id}>
+							<span data-chain-label className="flex w-max max-w-32">
+								<Truncate className="text-2xs text-fg-3" parts={chainRowLabel(chain)} />
+							</span>
+							<ChainBar label={label} nodes={chain.nodes} />
+						</Fragment>
+					) : (
+						<ChainBar key={chain.id} label={label} nodes={chain.nodes} />
+					);
+				})}
 			</span>
 			{rest > 0 && <span className="text-xs text-fg-3">+{rest} 条子流程</span>}
 		</span>
 	);
 }
+
+/** 进度条前面的链名：主链写「主链」，子流程只写子流程名称（这一列都是链，不再写「子流程」三个字）。 */
+const chainRowLabel = (chain: ChainProgressData): TextPart[] =>
+	chain.subflow ? subflowNameParts(chain.subflow_name ?? "") : [fixed`主链`];

@@ -600,7 +600,7 @@ test("加载失败", async ({ page }) => {
 test("节点包列表与详情", async ({ page, controlPlane, clock }) => {
 	await publishPackage(controlPlane, { version: "1.2.0" });
 	clock.advance(3_600_000);
-	// 1.3.0 的节点类型声明了指标与图表（详情里的「声明的指标」「图表」两列）。
+	// 1.3.0 的节点类型声明了指标与图表（详情里的「指标与图表」一列）。
 	await publishPackage(controlPlane, { version: "1.3.0", ...metricPackage() });
 	await publishPackage(controlPlane, { name: "alpha-tools", version: "0.1.0" });
 	await createScenario(controlPlane, "巡检", scenarioUsing("agent-linux", "1.2.0"));
