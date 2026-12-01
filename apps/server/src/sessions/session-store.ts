@@ -4,25 +4,17 @@ import {
 	PERSISTED_SESSION_EVENT_TYPES,
 	type PendingOperationStatus,
 	type PersistedSessionEvent,
-	SESSION_HISTORY_PAGE,
-	SESSION_LIST_LIMIT,
 	type SessionEvent,
 	SessionEventBody,
 	type SessionGrants,
-	type SessionListItem,
 	type SessionStatus,
-	TurnOutcome,
-	type WaitingFor,
 } from "@sfly/schema";
-import { and, asc, desc, eq, gt, inArray, lt, ne, or, sql } from "drizzle-orm";
-import type { Clock } from "../clock.js";
-import type { Db, Tx } from "../db/database.js";
-import { pendingOperations, projects, sessionEvents, sessions, users } from "../db/schema.js";
+import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm";
+import type { Tx } from "../db/database.js";
+import { pendingOperations, sessionEvents, sessions } from "../db/schema.js";
 import type { ProjectId } from "../projects/project-id.js";
-import { Topics } from "../sse/topics.js";
-import { isUuid } from "../util/uuid.js";
-import { type FollowSink, follow, REPLAY_BATCH } from "./follow.js";
-import { LiveStates } from "./live-state.js";
+import { type FollowSink, follow } from "./follow.js";
+import { SessionFeed } from "./session-feed.js";
 import {
 	type GrantChange,
 	grantsWith,
@@ -31,230 +23,44 @@ import {
 	writeGrantChange,
 	writeGrants,
 } from "./session-grants.js";
+import { SessionQueries } from "./session-queries.js";
+import {
+	type AssistantSource,
+	CONTROL_PLANE_ONLY_EVENTS,
+	clip,
+	DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS,
+	type DropReason,
+	dropReason,
+	type EventRow,
+	effectiveTurn,
+	type Inserted,
+	isLockTimeout,
+	isPersistedType,
+	lockSession,
+	occupied,
+	ProjectBusyError,
+	parsePersistent,
+	SessionNotFoundError,
+	type SessionRow,
+	type SnapshotBase,
+	toEvent,
+	violates,
+} from "./session-rows.js";
 import { issueSessionToken, maskSessionTokens, revokeSessionTokens } from "./session-tokens.js";
 
-/**
- * 一个会话的推送指针（{@link SessionStore.#cursors}）：`published` 是已经推送到的序号；`registered` 是登记过的最大序号
- * （在事务里分配序号的那一刻登记，比 `published` 大说明有已经分配、还没推出去的事件：包括已提交、`announce` 还没调的，
- * 和正在补推、等读库的——补推只会发生在比 `published + 1` 大的序号上，那个序号一定登记过）。
- */
-interface PushCursor {
-	published: number;
-	registered: number;
-	usedAt: number;
-}
+export {
+	type AssistantSource,
+	type DropReason,
+	effectiveTurn,
+	isLockTimeout,
+	isPersistedType,
+	SessionNotFoundError,
+	type SessionRow,
+	toListItem,
+} from "./session-rows.js";
 
-/** 推送指针（{@link SessionStore.#cursors}）多到这个数时，顺手清掉闲置的（{@link SessionStoreDeps.cursorSweepSize}）。 */
-const CURSOR_SWEEP_SIZE = 1_000;
-/**
- * 有在途推送（登记过的序号还没推完，包括正在补推）的指针不清：清掉的话，之后这个会话再登记时指针从「本次序号减一」算起，
- * 那条在途的事件在实时流里就再也不推。但「在途」不能永远算：事务分配了序号之后回滚，登记的序号永远推不出去（下一条事件
- * 用同一个序号），所以在途的指针也闲置超过这个时间就清（远远超过一次写的时间，这样的指针不是在途，是留下来的）。
- */
-const CURSOR_PENDING_MS = 60 * 60_000;
-/** 闲置多久（毫秒）的推送指针可以清掉：写事务最长也只等 {@link DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS}，远小于它（{@link SessionStoreDeps.cursorIdleMs}）。 */
-const CURSOR_IDLE_MS = 10 * 60_000;
 /** 开始排队的会话时一次最多看几个候选（跳过正在结束的）：队首的几个都被占着是不正常的，不为它多查。 */
 const PROMOTE_CANDIDATES = 20;
-
-/** 库里的一个会话。 */
-export type SessionRow = typeof sessions.$inferSelect;
-
-/** 助手服务发来的持久事件在助手服务里的位置：纪元加纪元内的序号（协议的 `AssistantStreamRecord.epoch`、`seq`）。 */
-export interface AssistantSource {
-	epoch: string;
-	seq: number;
-}
-
-/** 一条事件流的快照里来自库的那几项（{@link SessionStore.follow}）。 */
-interface SnapshotBase {
-	status: SessionStatus;
-	position: number | null;
-	waitingFor: WaitingFor | null;
-}
-
-const PERSISTED: ReadonlySet<string> = new Set(PERSISTED_SESSION_EVENT_TYPES);
-
-/** 事件类型是不是持久的（落库的）。 */
-export const isPersistedType = (type: string): boolean => PERSISTED.has(type);
-
-/** 会话在列表里的样子：`queuePosition` 是排队中的会话排第几（从 1 起），不在排队时不给（null）。 */
-export function toListItem(
-	row: SessionRow,
-	lastTurnOutcome: TurnOutcome | null,
-	queuePosition: number | null = null,
-): SessionListItem {
-	return {
-		id: row.id,
-		title: row.title,
-		status: row.status,
-		created_by: row.createdBy,
-		created_at: row.createdAt.toISOString(),
-		last_activity_at: row.lastActivityAt.toISOString(),
-		queue_position: row.queuedAt !== null ? queuePosition : null,
-		last_turn_outcome: lastTurnOutcome,
-		use_project_secrets: row.useProjectSecrets,
-	};
-}
-
-type EventRow = typeof sessionEvents.$inferSelect;
-
-/** 库里的一行事件 → 读事件的一方看到的形状：`payload` 是事件里除 `type` 以外的字段，加上 `seq` 和 `at`。 */
-function toEvent(row: EventRow): PersistedSessionEvent {
-	return {
-		...row.payload,
-		type: row.type,
-		seq: row.seq,
-		at: row.createdAt.toISOString(),
-	} as PersistedSessionEvent;
-}
-
-/** 同一个项目里已经有一个在做（`running`）的会话：同一时刻只跑一轮（`sessions_one_running_per_project`）。 */
-class ProjectBusyError extends Error {
-	constructor(readonly project: string) {
-		super(`项目 ${project} 里已经有一个会话在做`);
-	}
-}
-
-/** 违反了一个唯一约束（沿着 `cause` 找：drizzle 把数据库错误包了一层）。 */
-function violates(error: unknown, constraint: string): boolean {
-	for (let e: unknown = error; e instanceof Error; e = e.cause) {
-		const fields = e as { code?: unknown; constraint?: unknown };
-		if (fields.code === "23505" && fields.constraint === constraint) return true;
-	}
-	return false;
-}
-
-/** 持久事件的内容要过 schema，不持久的类型不能落库。 */
-function parsePersistent(body: SessionEventBody): SessionEventBody {
-	if (!isPersistedType(body.type)) {
-		throw new Error(`会话事件 ${body.type} 不持久，不能落库（用 publish 推送）`);
-	}
-	return SessionEventBody.parse(body);
-}
-
-/** 会话此刻在做的那一轮：在做的会话没有记过轮次（旧数据、测试里直接写库造的）时当作第 1 轮。 */
-export const effectiveTurn = (session: Pick<SessionRow, "currentTurn">): number =>
-	Math.max(1, session.currentTurn);
-
-/** 提示里引用一句话的原文：太长的截断（按字符，不切开代理对）。 */
-function clip(text: string, max = 40): string {
-	const chars = [...text];
-	return chars.length <= max ? text : `${chars.slice(0, max).join("")}…`;
-}
-
-/** 事务里记一条持久事件的结果：落库（或已有）的事件，以及是不是重复的（这一轮已经有 `turn_end`）。 */
-interface Inserted {
-	event: PersistedSessionEvent;
-	duplicate: boolean;
-	/** 这条 `turn_end` 把会话从「在做」改回了空闲（这个项目的位置空出来了，排队的可以开始）。 */
-	endedTurn: boolean;
-	project: ProjectId;
-	/** 这条 `turn_end` 同一个事务里吊销的会话令牌（提交之后通知路由层）。 */
-	revoked: string[];
-}
-
-/** 助手服务发来的事件为什么不收：会话不存在、不在做、不是此刻在做的那一轮。 */
-export type DropReason = "unknown_session" | "not_running" | "other_turn";
-
-function dropReason(
-	session: Pick<SessionRow, "status" | "currentTurn">,
-	turn: number,
-): DropReason | undefined {
-	if (session.status !== "running") return "not_running";
-	return turn === effectiveTurn(session) ? undefined : "other_turn";
-}
-
-/**
- * 项目里有没有**别的**会话占着位置：在做的（`running`），或者排队的（`queued`：排队的先来，新来的不能插队）。
- * 事务里查；并发的两个请求可能同时看到没有，那时由唯一约束（`sessions_one_running_per_project`）裁判，输的排队。
- */
-async function occupied(tx: Tx, project: ProjectId, exceptId: string): Promise<boolean> {
-	const [row] = await tx
-		.select({ id: sessions.id })
-		.from(sessions)
-		.where(
-			and(
-				eq(sessions.projectId, project),
-				ne(sessions.id, exceptId),
-				inArray(sessions.status, ["running", "queued"]),
-			),
-		)
-		.limit(1);
-	return row !== undefined;
-}
-
-/**
- * 事务里锁住会话那一行并取出它；不存在时抛 {@link SessionNotFoundError}。**锁的强度是 `FOR NO KEY UPDATE`**，不是 `FOR UPDATE`：
- * 记着会话引用的行（`runs.session_id`、`orchestration_versions.session_id`、`api_tokens` 的组合外键）插入时，外键检查给会话那一行
- * 加 `FOR KEY SHARE`，一直持有到事务结束；`FOR UPDATE` 和它冲突，`FOR NO KEY UPDATE` 不冲突，同一个会话的事件之间仍然互斥
- * （序号靠它串行）。这一把是每条路径上最后拿的一把数据库锁（docs/ARCHITECTURE.md §6.6「会话令牌」的锁顺序）。
- */
-async function lockSession(tx: Tx, sessionId: string): Promise<SessionRow> {
-	const [session] = await tx
-		.select()
-		.from(sessions)
-		.where(eq(sessions.id, sessionId))
-		.for("no key update");
-	if (!session) throw new SessionNotFoundError(sessionId);
-	return session;
-}
-
-/**
- * 会话令牌的写（触发、保存、恢复、复制）的事务里，等行锁最多等多久（毫秒）：超时这一次请求以明确的错误结束、事务回滚
- * （{@link isLockTimeout}，HTTP 503），不让任何一种没想到的等待变成永远卡住。正常时这些路径只等别的事务提交，毫秒级。
- */
-const DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS = 5_000;
-
-/** 这个错误是不是「等锁超时」（PostgreSQL 的 `lock_not_available`，沿着 `cause` 找：drizzle 把数据库错误包了一层）。 */
-export function isLockTimeout(error: unknown): boolean {
-	for (let e: unknown = error; e instanceof Error; e = e.cause) {
-		if ((e as { code?: unknown }).code === "55P03") return true;
-	}
-	return false;
-}
-
-/** 新建会话没接住时，还算「没被碰过」的事件类型（控制面自己写的）：用户的话、一轮的开始和结局。 */
-const CONTROL_PLANE_ONLY_EVENTS: ReadonlySet<string> = new Set([
-	"user_message",
-	"turn_started",
-	"turn_end",
-]);
-
-/** 写事件时会话不存在。 */
-export class SessionNotFoundError extends Error {
-	constructor(readonly sessionId: string) {
-		super(`会话 ${sessionId} 不存在`);
-	}
-}
-
-export interface SessionStoreDeps {
-	db: Db;
-	clock: Clock;
-	/**
-	 * 测试用的缝：一条持久事件提交之后、发布之前调用（并等它），用来在这两步之间停住，验证发布顺序和
-	 * 「补发不会读到提交了但还没发布的事件」。生产里不传。
-	 */
-	afterCommit?: (sessionId: string, event: PersistedSessionEvent) => Promise<void>;
-	/** 不该抛出去、只记日志的错误（平台记录发布失败）。 */
-	onError?: (what: string, error: unknown) => void;
-	/**
-	 * 会话令牌被吊销（一轮结束、会话结束、下一轮签发时吊销上一枚）、事务提交**之后**调用，参数是令牌的 ID：路由层据此关掉用它
-	 * 打开着的事件流（控制面里的 `RevocationBus`）。不等它，抛的错只记日志。
-	 */
-	onTokensRevoked?: (tokenIds: readonly string[]) => void;
-	/** 会话令牌的写的事务里等行锁最多等多久（毫秒），默认 {@link DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS}；测试里调小。 */
-	writeLockTimeoutMs?: number;
-	/** 推送指针多到这个数时顺手清掉闲置的，默认 1000；测试里调小，验证清理只清闲置的、不清还在用的。 */
-	cursorSweepSize?: number;
-	/** 推送指针闲置多久（毫秒）可以清掉，默认 10 分钟（写事务最长也只等锁等待的上限，远小于它）；测试里调小。 */
-	cursorIdleMs?: number;
-	/**
-	 * 测试用的缝：{@link SessionStore.detail} 读到会话那一行之后、读事件之前调用（并等它），用来在这两步之间让这个会话
-	 * 提交别的事件，验证读到的三样东西来自同一个快照。生产里不传。
-	 */
-	afterDetailRow?: (sessionId: string) => Promise<void>;
-}
 
 /**
  * 会话和它的事件（GLOSSARY「会话」，ADR 0027，类型在 `@sfly/schema` 的 `sessions.ts`）：读写 `sessions`、`session_events`，
@@ -263,27 +69,15 @@ export interface SessionStoreDeps {
  *
  * 这个模块在 `src/sessions/` 下，不碰 `src/actions/`（那是性能关键路径）。
  */
-export class SessionStore {
-	/** 按会话 ID 发布的事件：持久的已经落库（带 `seq`、`at`），不持久的只在这里。发布只走 {@link SessionStore.#emit}。 */
-	readonly #live = new Topics<SessionEvent>();
-	/**
-	 * 每个会话此刻的现场（快照用，#545）：上一条持久的助手消息之后的增量、正在跑的工具调用和输出的最后一段、最新的插话队列。
-	 * 随 {@link SessionStore.#emit} 更新，所以和订阅者收到的事件是同一个先后。只放内存，一轮结束时清掉。
-	 */
-	readonly #liveStates = new LiveStates();
-	/** 每个会话一条 Promise 链：这个会话的「落库加发布」和事件流补发的读库依次执行，见 {@link SessionStore.append}。 */
-	readonly #chains = new Map<string, Promise<unknown>>();
-	/**
-	 * 每个会话「已经推送到的持久事件序号」，见 {@link SessionStore.#publishInOrder}。只在这个会话有写在途时才有意义：
-	 * 在事务里拿到会话那一行的锁、分配序号的那一刻登记（{@link SessionStore.#begin}），闲置很久的由 `#begin` 顺手清掉。
-	 */
-	readonly #cursors = new Map<string, PushCursor>();
-	/** 上一次清理闲置推送指针的时间（毫秒）。 */
-	#sweptAt = 0;
+export class SessionStore extends SessionQueries {
+	/** 发布：推送指针、现场和每个会话一条链（./session-feed.ts）；补推时读库用 {@link SessionQueries.after}。 */
+	readonly #feed = new SessionFeed(this.deps, (sessionId, after, limit) =>
+		this.after(sessionId, after, limit),
+	);
 
 	/** 内存里推送指针的个数（测试验证清理用；多了会顺手清掉闲置的）。 */
 	get cursorCount(): number {
-		return this.#cursors.size;
+		return this.#feed.cursorCount;
 	}
 
 	/** 一轮结束、项目的位置空出来之后调用（见 {@link SessionStore.onTurnEnd}）。 */
@@ -298,8 +92,6 @@ export class SessionStore {
 		string,
 		{ turn: number; listed: Set<string>; delivered: Set<string> }
 	>();
-
-	constructor(private readonly deps: SessionStoreDeps) {}
 
 	/**
 	 * 登记「一轮结束了」的监听（只有一个，会话服务用它让排队的会话开始）：`turn_end` 把会话从在做改回空闲、事务提交并发布
@@ -329,47 +121,12 @@ export class SessionStore {
 	}
 
 	/**
-	 * 在这个会话的链上依次执行：前一个（不论成败）结束了才开始。助手事件的路径（{@link append}、{@link appendFromAssistant}、
-	 * 不持久事件的发布、补发读库……）在上面依次执行：一件的「落库加发布」做完，下一件才开始，不持久的增量和持久的事件在事件流里的先后
-	 * 就是它们到的先后。**不要在拿着数据库连接或开着事务的时候等这条链**（docs/ARCHITECTURE.md §6.6「会话令牌」）：链上的任务要
-	 * 自己去拿连接、拿行锁，等链的一方又占着连接或行锁，就是数据库看不见的死锁。持久事件**推送的顺序**不靠这条链保证，靠
-	 * {@link SessionStore.#publishInOrder}（见那里）。控制面只有一个进程（不是多副本）时成立；多副本要换成数据库的通知（那时再说）。
-	 */
-	#serial<T>(sessionId: string, run: () => Promise<T>): Promise<T> {
-		const previous = this.#chains.get(sessionId) ?? Promise.resolve();
-		const result = previous.then(run, run);
-		const tail = result.catch(() => undefined);
-		this.#chains.set(sessionId, tail);
-		// 链尾没有后来者时清掉，不让每个会话在 Map 里留一条。
-		void tail.then(() => {
-			if (this.#chains.get(sessionId) === tail) this.#chains.delete(sessionId);
-		});
-		return result;
-	}
-
-	/**
 	 * 会话令牌的写（触发、保存、恢复、复制）的事务里设置等行锁的上限（`SET LOCAL lock_timeout`，只在这个事务里有效）：超时这一次
 	 * 请求以明确的错误结束、事务回滚（{@link isLockTimeout}，HTTP 503）。放在事务的第一条语句。
 	 */
 	async limitWriteLockWait(tx: Tx): Promise<void> {
 		const ms = this.deps.writeLockTimeoutMs ?? DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS;
 		await tx.execute(sql`select set_config('lock_timeout', ${`${ms}ms`}, true)`);
-	}
-
-	/** 项目存不存在（路径里的项目标识）。 */
-	async projectExists(project: ProjectId): Promise<boolean> {
-		const [row] = await this.deps.db
-			.select({ id: projects.id })
-			.from(projects)
-			.where(eq(projects.id, project));
-		return row !== undefined;
-	}
-
-	/** 一个会话；ID 不是 UUID 或不存在时为 undefined。 */
-	async find(id: string): Promise<SessionRow | undefined> {
-		if (!isUuid(id)) return undefined;
-		const [row] = await this.deps.db.select().from(sessions).where(eq(sessions.id, id));
-		return row;
 	}
 
 	/** 改「联调时可以使用项目密钥」（#497）；会话不在了返回 undefined。 */
@@ -380,180 +137,6 @@ export class SessionStore {
 			.where(eq(sessions.id, id))
 			.returning();
 		return row;
-	}
-
-	/**
-	 * 项目里的会话：在做和排队中的在前，其余按最近活动倒序（#551 的写法）；带上一轮的结局，排队中的带排第几。
-	 * 同样活跃的按 ID 排，顺序固定。最多 {@link SESSION_LIST_LIMIT} 个，超出的更早的会话不返回，`truncated` 为 true。
-	 */
-	async list(project: ProjectId): Promise<{ sessions: SessionListItem[]; truncated: boolean }> {
-		const { db } = this.deps;
-		const found = await db
-			.select()
-			.from(sessions)
-			.where(eq(sessions.projectId, project))
-			.orderBy(
-				sql`case when ${sessions.status} in ('running', 'queued') then 0 else 1 end`,
-				desc(sessions.lastActivityAt),
-				desc(sessions.id),
-			)
-			// 多取一个：多出来了就是被截断了（`truncated`），页面据此提示。
-			.limit(SESSION_LIST_LIMIT + 1);
-		const rows = found.slice(0, SESSION_LIST_LIMIT);
-		const outcomes = await this.#lastOutcomes(rows.map((row) => row.id));
-		// 排队中的会话（和停止途中说了话、排在这一轮后面的会话）排第几：按排队的先后（和轮到谁开始的顺序一致），不是列表里的顺序。
-		const positions = new Map<string, number>();
-		if (rows.some((row) => row.queuedAt !== null)) {
-			for (const [index, row] of (await this.queueOrder(project)).entries()) {
-				positions.set(row.id, index + 1);
-			}
-		}
-		return {
-			sessions: rows.map((row) =>
-				toListItem(row, outcomes.get(row.id) ?? null, positions.get(row.id) ?? null),
-			),
-			truncated: found.length > SESSION_LIST_LIMIT,
-		};
-	}
-
-	/** 在做（`running`）、但最近一次活动早于 `before` 的会话。 */
-	async staleRunning(before: Date): Promise<SessionRow[]> {
-		return this.deps.db
-			.select()
-			.from(sessions)
-			.where(and(eq(sessions.status, "running"), lt(sessions.lastActivityAt, before)));
-	}
-
-	/** 此刻在做（`running`）的会话：会话 ID → 这一轮的轮次（所有项目的）。 */
-	async runningTurns(): Promise<Map<string, number>> {
-		const rows = await this.deps.db.select().from(sessions).where(eq(sessions.status, "running"));
-		return new Map(rows.map((row) => [row.id, effectiveTurn(row)]));
-	}
-
-	/** 在做（`running`）的会话（所有项目的）。 */
-	async allRunning(): Promise<SessionRow[]> {
-		return this.deps.db.select().from(sessions).where(eq(sessions.status, "running"));
-	}
-
-	/**
-	 * 最后收到的那条助手事件的位置（控制面启动时用它带着 `after` 连上助手服务续传，#545）；库里没有助手事件时为 undefined。
-	 * 纪元是随机串、没有先后，按事件产生的时间（助手服务盖的）往回找，同一时刻的取序号大的：助手服务重启之后产生的事件晚于重启之前的。
-	 * 两个容器的时钟偏差接受（`SESSION_EVENT_TYPES` 一节）；找错的后果由 `hello` 兜住：找到的是旧纪元时，助手服务回的 `hello` 里纪元不同，
-	 * 控制面先查库里有没有 `hello` 的这个纪元（{@link SessionStore.lastSeqOfEpoch}），有就是找错了位置，改用库里的位置重连，不当成重启。
-	 */
-	async lastAssistantSource(): Promise<AssistantSource | undefined> {
-		const [row] = await this.deps.db
-			.select({ epoch: sessionEvents.assistantEpoch, seq: sessionEvents.assistantSeq })
-			.from(sessionEvents)
-			.where(sql`${sessionEvents.assistantEpoch} is not null`)
-			.orderBy(desc(sessionEvents.createdAt), desc(sessionEvents.assistantSeq))
-			.limit(1);
-		return row?.epoch != null && row.seq != null ? { epoch: row.epoch, seq: row.seq } : undefined;
-	}
-
-	/** 这个纪元在库里的助手事件的最大序号（`hello` 的纪元和记着的不同时，查库里是不是已经有这个纪元的事件）；没有时为 undefined。 */
-	async lastSeqOfEpoch(epoch: string): Promise<number | undefined> {
-		const [row] = await this.deps.db
-			.select({ seq: sql<number | null>`max(${sessionEvents.assistantSeq})` })
-			.from(sessionEvents)
-			.where(eq(sessionEvents.assistantEpoch, epoch));
-		return row?.seq == null ? undefined : Number(row.seq);
-	}
-
-	/** 一个会话上一轮的结局（最近一条 `turn_end`）；没有结束过的一轮时为 null。 */
-	async lastOutcome(sessionId: string): Promise<TurnOutcome | null> {
-		return (await this.#lastOutcomes([sessionId])).get(sessionId) ?? null;
-	}
-
-	async #lastOutcomes(
-		ids: string[],
-		db: Db | Tx = this.deps.db,
-	): Promise<Map<string, TurnOutcome>> {
-		const outcomes = new Map<string, TurnOutcome>();
-		if (ids.length === 0) return outcomes;
-		const rows = await db
-			.selectDistinctOn([sessionEvents.sessionId], {
-				sessionId: sessionEvents.sessionId,
-				outcome: sql<string | null>`${sessionEvents.payload}->>'outcome'`,
-			})
-			.from(sessionEvents)
-			// type 写成字面量：它要和部分索引 session_events_turn_end 的谓词对上（参数化的值规划时不一定用得上）。
-			.where(and(inArray(sessionEvents.sessionId, ids), sql`${sessionEvents.type} = 'turn_end'`))
-			.orderBy(sessionEvents.sessionId, desc(sessionEvents.seq));
-		for (const row of rows) {
-			const parsed = TurnOutcome.safeParse(row.outcome);
-			if (parsed.success) outcomes.set(row.sessionId, parsed.data);
-		}
-		return outcomes;
-	}
-
-	/**
-	 * 一页持久事件（序号升序）：没有 `before` 时是最新的一页，有时是序号比它小的最新一页（往前翻页）；
-	 * `hasMore` 为 true 表示更早的还有。
-	 */
-	async page(
-		sessionId: string,
-		before?: number,
-		db: Db | Tx = this.deps.db,
-	): Promise<{ events: PersistedSessionEvent[]; hasMore: boolean }> {
-		const rows = await db
-			.select()
-			.from(sessionEvents)
-			.where(
-				and(
-					eq(sessionEvents.sessionId, sessionId),
-					before === undefined ? undefined : lt(sessionEvents.seq, before),
-				),
-			)
-			.orderBy(desc(sessionEvents.seq))
-			.limit(SESSION_HISTORY_PAGE + 1);
-		return {
-			events: rows.slice(0, SESSION_HISTORY_PAGE).reverse().map(toEvent),
-			hasMore: rows.length > SESSION_HISTORY_PAGE,
-		};
-	}
-
-	/**
-	 * 读一个会话（`GET /sessions/:id`）：会话那一行、最近的一页持久事件（{@link page}）和上一轮的结局，**取自同一个快照**
-	 * （一个 `REPEATABLE READ` 的只读事务）。分开读的话，读到会话那一行之后、读事件之前这一轮结束了，响应里就是「状态在做」
-	 * 加上已经带着 `turn_end` 的事件：页面用响应里的状态当时间线的状态（不从事件里重算），事件流又从这页最大的序号之后接，
-	 * 这条 `turn_end` 不会再来，页面就永远停在「在做」。会话不存在时为 undefined。
-	 */
-	async detail(
-		sessionId: string,
-		before?: number,
-	): Promise<
-		| {
-				row: SessionRow;
-				events: PersistedSessionEvent[];
-				hasMore: boolean;
-				lastOutcome: TurnOutcome | null;
-		  }
-		| undefined
-	> {
-		if (!isUuid(sessionId)) return undefined;
-		return this.deps.db.transaction(
-			async (tx) => {
-				const [row] = await tx.select().from(sessions).where(eq(sessions.id, sessionId));
-				if (!row) return undefined;
-				await this.deps.afterDetailRow?.(sessionId);
-				const { events, hasMore } = await this.page(sessionId, before, tx);
-				const lastOutcome = (await this.#lastOutcomes([sessionId], tx)).get(sessionId) ?? null;
-				return { row, events, hasMore, lastOutcome };
-			},
-			{ isolationLevel: "repeatable read", accessMode: "read only" },
-		);
-	}
-
-	/** 序号大于 `after` 的持久事件，序号升序，最多 `limit` 条。 */
-	async after(sessionId: string, after: number, limit: number): Promise<PersistedSessionEvent[]> {
-		const rows = await this.deps.db
-			.select()
-			.from(sessionEvents)
-			.where(and(eq(sessionEvents.sessionId, sessionId), sql`${sessionEvents.seq} > ${after}`))
-			.orderBy(asc(sessionEvents.seq))
-			.limit(limit);
-		return rows.map(toEvent);
 	}
 
 	/**
@@ -622,7 +205,7 @@ export class SessionStore {
 		token?: string;
 	}> {
 		const id = randomUUID();
-		return this.#serial(id, async () => {
+		return this.#feed.serial(id, async () => {
 			const now = this.deps.clock.now();
 			const attempt = (forceQueue: boolean) =>
 				this.deps.db.transaction(async (tx) => {
@@ -670,103 +253,10 @@ export class SessionStore {
 			}
 			// 事务提交的这一步之后、释放链之前：别的请求对这个会话的写排在链上，到它们执行时这个回调早就调过了。
 			if (!created.queued) started?.(id, 1);
-			await this.#publishCommitted(id, created.events);
+			await this.#feed.publishCommitted(id, created.events);
 			const { issued, ...result } = created;
 			return issued === undefined ? result : { ...result, token: issued.token };
 		});
-	}
-
-	/** 项目里在做（`running`）的会话；没有时为 undefined（至多一个）。 */
-	async running(project: ProjectId): Promise<SessionRow | undefined> {
-		const [row] = await this.deps.db
-			.select()
-			.from(sessions)
-			.where(and(eq(sessions.projectId, project), eq(sessions.status, "running")));
-		return row;
-	}
-
-	/**
-	 * 项目里排队的会话（最早的在前，同一时刻的按 ID）和它们各自排第几（从 1 起）。
-	 */
-	async queued(project: ProjectId): Promise<SessionRow[]> {
-		return this.deps.db
-			.select()
-			.from(sessions)
-			.where(and(eq(sessions.projectId, project), eq(sessions.status, "queued")))
-			.orderBy(asc(sessions.queuedAt), asc(sessions.id));
-	}
-
-	/**
-	 * 项目里有排队时间的会话（排队中的，和停止途中说了话、排在这一轮后面的在做的会话），最早的在前（按说话的时刻排，不插队），
-	 * 同一时刻的按 ID：它们各自开始下一轮的先后，也是页面显示「排在第几位」的依据。
-	 */
-	async queueOrder(project: ProjectId): Promise<SessionRow[]> {
-		return this.deps.db
-			.select()
-			.from(sessions)
-			.where(and(eq(sessions.projectId, project), sql`${sessions.queuedAt} is not null`))
-			.orderBy(asc(sessions.queuedAt), asc(sessions.id));
-	}
-
-	/**
-	 * 会话发起人的登录名（命令环境的 `SFLY_LOGIN_NAME`，#495、#868）。开始了一轮、签发了会话令牌的会话一定有发起人的用户；
-	 * 没有（建于登录之前的会话）是调用方先该拦住的，到这里没有是代码错了。
-	 */
-	async creatorLoginName(row: SessionRow): Promise<string> {
-		const userId = row.createdByUserId;
-		if (userId === null) throw new Error(`会话 ${row.id} 没有发起人的用户`);
-		const [user] = await this.deps.db
-			.select({ loginName: users.loginName })
-			.from(users)
-			.where(eq(users.id, userId));
-		if (!user) throw new Error(`会话 ${row.id} 的发起人 ${userId} 不存在`);
-		return user.loginName;
-	}
-
-	/** 排队的会话排第几（从 1 起，见 {@link queueOrder}）；没有排队时间时为 null。 */
-	async queuePosition(row: SessionRow): Promise<number | null> {
-		if (row.queuedAt === null) return null;
-		const order = await this.queueOrder(row.projectId);
-		const index = order.findIndex((other) => other.id === row.id);
-		return index < 0 ? null : index + 1;
-	}
-
-	/** 有排队的会话、却没有会话在做的项目（控制面启动时和每分钟的兜底里开始它们的最早一个）。 */
-	async projectsWaitingForTurn(): Promise<ProjectId[]> {
-		const rows = await this.deps.db
-			.selectDistinct({ project: sessions.projectId })
-			.from(sessions)
-			.where(
-				and(
-					eq(sessions.status, "queued"),
-					sql`not exists (select 1 from ${sessions} as running where running.project_id = ${sessions.projectId} and running.status = 'running')`,
-				),
-			);
-		return rows.map((row) => row.project);
-	}
-
-	/** 会话最近的一句用户的话（排队中的会话轮到它时，要交给助手服务的就是它）；没有时为 undefined。 */
-	async lastUserMessage(sessionId: string): Promise<
-		| {
-				message_id: string;
-				text: string;
-				steer: boolean;
-				author: string;
-				author_user_id: string | null;
-		  }
-		| undefined
-	> {
-		const [row] = await this.deps.db
-			.select({ payload: sessionEvents.payload })
-			.from(sessionEvents)
-			.where(
-				and(eq(sessionEvents.sessionId, sessionId), sql`${sessionEvents.type} = 'user_message'`),
-			)
-			.orderBy(desc(sessionEvents.seq))
-			.limit(1);
-		if (!row) return undefined;
-		const parsed = SessionEventBody.safeParse({ type: "user_message", ...row.payload });
-		return parsed.success && parsed.data.type === "user_message" ? parsed.data : undefined;
 	}
 
 	/**
@@ -796,7 +286,7 @@ export class SessionStore {
 		/** 会话没有发起人的用户（建于登录之前）：签发不了这一轮的令牌，什么也没有写。 */
 		| { outcome: "no_author" }
 	> {
-		return this.#serial(sessionId, async () => {
+		return this.#feed.serial(sessionId, async () => {
 			const now = this.deps.clock.now();
 			const attempt = (forceQueue: boolean) =>
 				this.deps.db.transaction(async (tx) => {
@@ -848,7 +338,7 @@ export class SessionStore {
 			// 事务提交的这一步之后、释放链之前（见 createWithTurn）：会话刚变成在做，调用方在这里设上「插话等 202」的门。
 			if (begun.outcome === "started") started?.(sessionId, begun.turn);
 			if (begun.outcome === "started" || begun.outcome === "queued") {
-				await this.#publishCommitted(sessionId, begun.events);
+				await this.#feed.publishCommitted(sessionId, begun.events);
 			}
 			if (begun.outcome !== "started") return begun;
 			const { issued, ...result } = begun;
@@ -868,7 +358,7 @@ export class SessionStore {
 		| { steered: true; turn: number; event: PersistedSessionEvent }
 		| { steered: false; status: SessionStatus }
 	> {
-		return this.#serial(sessionId, async () => {
+		return this.#feed.serial(sessionId, async () => {
 			const now = this.deps.clock.now();
 			const result = await this.deps.db.transaction(async (tx) => {
 				const session = await lockSession(tx, sessionId);
@@ -879,7 +369,7 @@ export class SessionStore {
 				const { event } = await this.#insert(tx, session, parsePersistent(user), now);
 				return { steered: true as const, turn: effectiveTurn(session), event };
 			});
-			if (result.steered) await this.#publishCommitted(sessionId, [result.event]);
+			if (result.steered) await this.#feed.publishCommitted(sessionId, [result.event]);
 			return result;
 		});
 	}
@@ -898,7 +388,7 @@ export class SessionStore {
 		| { queued: true; event: PersistedSessionEvent }
 		| { queued: false; status: SessionStatus; already: boolean; noAuthor?: true }
 	> {
-		return this.#serial(sessionId, async () => {
+		return this.#feed.serial(sessionId, async () => {
 			const now = this.deps.clock.now();
 			const result = await this.deps.db.transaction(async (tx) => {
 				const session = await lockSession(tx, sessionId);
@@ -928,7 +418,7 @@ export class SessionStore {
 				const { event } = await this.#insert(tx, row as SessionRow, parsePersistent(user), now);
 				return { queued: true as const, event };
 			});
-			if (result.queued) await this.#publishCommitted(sessionId, [result.event]);
+			if (result.queued) await this.#feed.publishCommitted(sessionId, [result.event]);
 			return result;
 		});
 	}
@@ -944,7 +434,7 @@ export class SessionStore {
 		messageId: string,
 		message: string,
 	): Promise<PersistedSessionEvent | undefined> {
-		return this.#serial(sessionId, async () => {
+		return this.#feed.serial(sessionId, async () => {
 			const stored = await this.deps.db.transaction(async (tx) => {
 				const session = await lockSession(tx, sessionId);
 				const [ended] = await tx
@@ -981,7 +471,7 @@ export class SessionStore {
 				return (await this.#insert(tx, session, parsePersistent(body), this.deps.clock.now()))
 					.event;
 			});
-			if (stored) await this.#publishCommitted(sessionId, [stored]);
+			if (stored) await this.#feed.publishCommitted(sessionId, [stored]);
 			return stored;
 		});
 	}
@@ -1020,7 +510,7 @@ export class SessionStore {
 			// 不开始 `held` 的会话（正在结束的）：跳过它们，排在后面的会话照常开始。
 			const next = candidates.find((candidate) => !held(candidate.id));
 			if (!next) return undefined;
-			const promoted = await this.#serial(next.id, async () => {
+			const promoted = await this.#feed.serial(next.id, async () => {
 				// 排到链上的这段时间里这个会话被记成「正在结束」了：不开始它，换下一个。
 				if (held(next.id)) return undefined;
 				const now = this.deps.clock.now();
@@ -1060,7 +550,7 @@ export class SessionStore {
 				if (!result) return undefined;
 				// 会话刚变成在做、释放链之前：调用方在这里设上「插话等 202」的门（见 createWithTurn）。
 				started?.(next.id, result.session.currentTurn);
-				await this.#publishCommitted(next.id, [result.event]);
+				await this.#feed.publishCommitted(next.id, [result.event]);
 				this.#tokensRevoked(result.issued?.revoked ?? []);
 				return result;
 			});
@@ -1100,7 +590,7 @@ export class SessionStore {
 	): Promise<
 		{ cancelled: true; event: PersistedSessionEvent } | { cancelled: false; status: SessionStatus }
 	> {
-		return this.#serial(sessionId, async () => {
+		return this.#feed.serial(sessionId, async () => {
 			const now = this.deps.clock.now();
 			const result = await this.deps.db.transaction(async (tx) => {
 				const session = await lockSession(tx, sessionId);
@@ -1135,7 +625,7 @@ export class SessionStore {
 				const { event } = await this.#insert(tx, row as SessionRow, parsePersistent(notice), now);
 				return { cancelled: true as const, event };
 			});
-			if (result.cancelled) await this.#publishCommitted(sessionId, [result.event]);
+			if (result.cancelled) await this.#feed.publishCommitted(sessionId, [result.event]);
 			return result;
 		});
 	}
@@ -1150,7 +640,7 @@ export class SessionStore {
 	): Promise<
 		{ ended: true; event: PersistedSessionEvent } | { ended: false; status: "ended" | "running" }
 	> {
-		return this.#serial(sessionId, async () => {
+		return this.#feed.serial(sessionId, async () => {
 			const now = this.deps.clock.now();
 			const result = await this.deps.db.transaction(async (tx) => {
 				const session = await lockSession(tx, sessionId);
@@ -1206,7 +696,7 @@ export class SessionStore {
 				return { ended: true as const, event, events, revoked };
 			});
 			if (result.ended) {
-				await this.#publishCommitted(sessionId, result.events);
+				await this.#feed.publishCommitted(sessionId, result.events);
 				this.#tokensRevoked(result.revoked);
 			}
 			return result;
@@ -1260,7 +750,7 @@ export class SessionStore {
 	/** 删除一个会话和它的事件。 */
 	async delete(sessionId: string): Promise<void> {
 		await this.deps.db.delete(sessions).where(eq(sessions.id, sessionId));
-		this.#liveStates.clear(sessionId);
+		this.#feed.liveStates.clear(sessionId);
 	}
 
 	/**
@@ -1274,7 +764,7 @@ export class SessionStore {
 	 * （它带着一条失败的第一轮，照常能用）。会话已经不在时返回 false。返回有没有删。
 	 */
 	async deleteUntouched(sessionId: string, failedTurn: number): Promise<boolean> {
-		return this.#serial(sessionId, async () => {
+		return this.#feed.serial(sessionId, async () => {
 			return this.deps.db
 				.transaction(async (tx) => {
 					const session = await lockSession(tx, sessionId);
@@ -1307,7 +797,7 @@ export class SessionStore {
 					return true;
 				})
 				.then((deleted) => {
-					if (deleted) this.#liveStates.clear(sessionId);
+					if (deleted) this.#feed.liveStates.clear(sessionId);
 					return deleted;
 				})
 				.catch((error: unknown) => {
@@ -1328,7 +818,7 @@ export class SessionStore {
 	 * 事务里（页面看到一轮结束时，接着发的话一定能开始新的一轮）；不是此刻在做的那一轮（迟到的、重复的）不动状态。
 	 * **同一轮的 `turn_end` 只记一条**：这一轮已经有 `turn_end` 时（比如停止时控制面先补了一条，助手服务的结局晚到），
 	 * 后到的不记、不发布，返回已有的那条；但**去重不吞状态转换**：会话还在做这一轮（状态和事件不一致）时，照样改回空闲。
-	 * **同一个会话的「落库加发布」在进程内依次执行**（{@link SessionStore.#serial}）：发布的顺序等于提交的顺序，
+	 * **同一个会话的「落库加发布」在进程内依次执行**（{@link SessionFeed.serial}）：发布的顺序等于提交的顺序，
 	 * 事件流的实时阶段看到的序号一定是递增的。
 	 * 事件的内容要过 `@sfly/schema` 的 `SessionEventBody`；不持久的类型不能用它记（用 {@link publish}）。
 	 */
@@ -1338,12 +828,12 @@ export class SessionStore {
 		at: Date = this.deps.clock.now(),
 	): Promise<PersistedSessionEvent> {
 		const parsed = parsePersistent(body);
-		return this.#serial(sessionId, async () => {
+		return this.#feed.serial(sessionId, async () => {
 			const stored = await this.deps.db.transaction(async (tx) => {
 				const session = await lockSession(tx, sessionId);
 				return this.#insert(tx, session, parsed, at);
 			});
-			if (!stored.duplicate) await this.#publishCommitted(sessionId, [stored.event]);
+			if (!stored.duplicate) await this.#feed.publishCommitted(sessionId, [stored.event]);
 			this.#tokensRevoked(stored.revoked);
 			if (stored.endedTurn) {
 				this.#steerSeen.delete(sessionId);
@@ -1371,7 +861,7 @@ export class SessionStore {
 	): Promise<{ stored: PersistedSessionEvent } | { dropped: DropReason } | { duplicate: true }> {
 		// 第二道打码（第一道在助手服务）：事件里出现的会话令牌，按令牌的格式在落库之前换成掩码（`./session-tokens.ts`）。
 		const parsed = parsePersistent(maskSessionTokens(body));
-		return this.#serial(sessionId, async () => {
+		return this.#feed.serial(sessionId, async () => {
 			let result: { dropped: DropReason } | { duplicate: true } | { stored: Inserted };
 			try {
 				result = await this.deps.db.transaction(async (tx) => {
@@ -1406,7 +896,8 @@ export class SessionStore {
 			}
 			if ("dropped" in result) return { dropped: result.dropped };
 			if ("duplicate" in result) return { duplicate: true as const };
-			if (!result.stored.duplicate) await this.#publishCommitted(sessionId, [result.stored.event]);
+			if (!result.stored.duplicate)
+				await this.#feed.publishCommitted(sessionId, [result.stored.event]);
 			this.#tokensRevoked(result.stored.revoked);
 			if (result.stored.endedTurn) {
 				this.#steerSeen.delete(sessionId);
@@ -1427,7 +918,7 @@ export class SessionStore {
 		}
 		// 第二道打码：同 `appendFromAssistant`（实时推给页面的增量也一样；令牌被拆在两条增量里的由第一道处理）。
 		const parsed = SessionEventBody.parse(maskSessionTokens(body)) as SessionEvent;
-		return this.#serial(sessionId, async () => {
+		return this.#feed.serial(sessionId, async () => {
 			const [session] = await this.deps.db
 				.select()
 				.from(sessions)
@@ -1437,7 +928,7 @@ export class SessionStore {
 			if (parsed.type === "steer_queue") this.#trackSteerQueue(sessionId, turn, parsed);
 			// 快照累积的是通过了上面的校验、还没有打码的原文（逐条打码认不出被拆在两条增量里的令牌，见 `./live-state.ts`）；
 			// 推给订阅者的是打过码的。
-			this.#emit(
+			this.#feed.emit(
 				sessionId,
 				parsed,
 				body.type === "assistant_delta" || body.type === "tool_output" ? body.text : undefined,
@@ -1474,7 +965,7 @@ export class SessionStore {
 		const parsed = parsePersistent(body);
 		if (parsed.type !== "turn_end") throw new Error("appendTurnEnd 只记 turn_end");
 		const turn = parsed.turn;
-		return this.#serial(sessionId, async () => {
+		return this.#feed.serial(sessionId, async () => {
 			const stored = await this.deps.db.transaction(async (tx) => {
 				const session = await lockSession(tx, sessionId);
 				const drops: Inserted[] = [];
@@ -1489,8 +980,8 @@ export class SessionStore {
 				}
 				return { drops, end: await this.#insert(tx, session, parsed, at) };
 			});
-			for (const drop of stored.drops) await this.#publishCommitted(sessionId, [drop.event]);
-			if (!stored.end.duplicate) await this.#publishCommitted(sessionId, [stored.end.event]);
+			for (const drop of stored.drops) await this.#feed.publishCommitted(sessionId, [drop.event]);
+			if (!stored.end.duplicate) await this.#feed.publishCommitted(sessionId, [stored.end.event]);
 			this.#tokensRevoked(stored.end.revoked);
 			if (stored.end.endedTurn) {
 				// 只有写的是**当前这一轮**的结局才清「确认送到」的记录：更早一轮的重复结局（比如第 t 轮的 `prompt` 超时时第 t+1 轮已经
@@ -1617,109 +1108,19 @@ export class SessionStore {
 	/**
 	 * 把已经提交的平台记录推送给订阅这个会话的连接（{@link recordPlatform} 的收尾），在事务提交**之后**调用。排到这个会话的链上
 	 * 推送，但**不等它**：调用方（引擎的锁里、请求的处理函数里）不被链上的事件拖住，推送在后台做。推送的顺序等于序号的顺序
-	 * （{@link SessionStore.#publishInOrder}），不论它和助手事件谁先提交、谁先排到链上。
+	 * （{@link SessionFeed.#publishInOrder}），不论它和助手事件谁先提交、谁先排到链上。
 	 * 推送失败只记日志，不抛出去：记录已经提交了，不能让它把已经提交的运行变成 500、挡住后面的派发；没有推出去的这一条，
 	 * 下一条持久事件推送的时候会从库里补上（订阅的一方看到的序号仍然连续），重连的订阅从库里补发。
 	 */
 	announce(sessionId: string, event: PersistedSessionEvent): void {
-		void this.#serial(sessionId, () => this.#publishCommitted(sessionId, [event])).catch(
-			(error) => {
+		void this.#feed
+			.serial(sessionId, () => this.#feed.publishCommitted(sessionId, [event]))
+			.catch((error) => {
 				this.deps.onError?.(
 					`session ${sessionId}: platform record ${event.seq} not published:`,
 					error,
 				);
-			},
-		);
-	}
-
-	/** 登记：这个会话有一条序号为 `seq` 的持久事件在事务里（会话那一行已经锁住）。 */
-	#begin(sessionId: string, seq: number): void {
-		const now = Date.now();
-		const cursor = this.#cursors.get(sessionId);
-		// 第一次登记：比它小的事件要么已经推送过，要么就是这一条之前的写（它们登记过，指针已经在）。
-		if (cursor === undefined) {
-			this.#cursors.set(sessionId, {
-				published: seq - 1,
-				registered: seq,
-				usedAt: now,
 			});
-		} else {
-			cursor.registered = Math.max(cursor.registered, seq);
-			cursor.usedAt = now;
-		}
-		// 多了才清，而且至多每分钟扫一遍（写路径上不为它多花时间）。
-		if (
-			this.#cursors.size > (this.deps.cursorSweepSize ?? CURSOR_SWEEP_SIZE) &&
-			now - this.#sweptAt > 60_000
-		) {
-			this.#sweptAt = now;
-			const idleMs = this.deps.cursorIdleMs ?? CURSOR_IDLE_MS;
-			for (const [id, c] of this.#cursors) {
-				// 有在途推送的不清（见 CURSOR_PENDING_MS）。
-				const inFlight = c.registered > c.published;
-				if (now - c.usedAt > (inFlight ? Math.max(idleMs, CURSOR_PENDING_MS) : idleMs)) {
-					this.#cursors.delete(id);
-				}
-			}
-		}
-	}
-
-	/**
-	 * 提交之后按顺序推送（测试缝 `afterCommit` 在每条推送之前）。要在这个会话的链上调用。
-	 * **推送出错（补推时读库失败）只记日志，不抛出去**：事件已经提交了，不能让调用方（`append`、`appendFromAssistant`、
-	 * `beginTurn`、`createWithTurn`）把已经提交的写报成失败——发话返回 500、会话却已经是「在做」、助手没收到这一轮，
-	 * 项目要等人停止或者兜底才空出来。指针不前进，没推出去的这一条和后面的，下一条事件推送的时候从库里补上，订阅的一方重连读库补发。
-	 */
-	async #publishCommitted(sessionId: string, events: PersistedSessionEvent[]): Promise<void> {
-		for (const event of events) {
-			try {
-				await this.deps.afterCommit?.(sessionId, event);
-				await this.#publishInOrder(sessionId, event);
-			} catch (error) {
-				this.deps.onError?.(`session ${sessionId}: event ${event.seq} not published:`, error);
-				return;
-			}
-		}
-	}
-
-	/**
-	 * 推送一条已经提交的持久事件，**推送的顺序等于序号的顺序，不漏、不重**。每个会话记着「已经推送到的序号」（`published`）：
-	 * - 序号正好是 `published + 1`：直接推；
-	 * - 序号不大于 `published`：已经被前面的一次补推推过了，不再推（下面的循环不执行）；
-	 * - 序号更大：比它小的别的事件已经提交（会话那一行的行锁保证：提交的先后就是序号的先后）、还没推——比如先提交的平台记录
-	 *   还没轮到推送——从库里读 `published` 之后已经提交的事件，按序号推到这一条为止。
-	 * 事件流的实时阶段按 `seq` 去重，先推了大的序号，后到的小序号就被当作「已经发过」丢掉，所以顺序不能乱。
-	 * 推送中途失败时指针不前进：下一条事件推送的时候从库里补上没推出去的。进程停了，没推出去的事件已经在库里，
-	 * 订阅的一方重连读库补发。要在这个会话的链上调用（同一个会话的推送一次一个）。
-	 */
-	async #publishInOrder(sessionId: string, event: PersistedSessionEvent): Promise<void> {
-		const cursor = this.#cursors.get(sessionId) ?? {
-			published: event.seq - 1,
-			registered: event.seq - 1,
-			usedAt: Date.now(),
-		};
-		this.#cursors.set(sessionId, cursor);
-		cursor.usedAt = Date.now();
-		if (event.seq === cursor.published + 1) {
-			this.#emit(sessionId, event);
-			cursor.published = event.seq;
-			return;
-		}
-		// 补推（等读库）期间这个指针不会被清：这条事件登记过（`registered` 不小于它的序号），比 `published` 大，算在途。
-		while (cursor.published < event.seq) {
-			const batch = await this.after(sessionId, cursor.published, REPLAY_BATCH);
-			if (batch.length === 0) {
-				// 已经提交的事件读不到：不该发生。不空转，把这一条推出去（序号有跳跃，客户端按 seq 去重不受影响）。
-				this.#emit(sessionId, event);
-				cursor.published = event.seq;
-				return;
-			}
-			for (const found of batch) {
-				if (found.seq > event.seq) return;
-				this.#emit(sessionId, found);
-				cursor.published = found.seq;
-			}
-		}
 	}
 
 	/**
@@ -1780,7 +1181,7 @@ export class SessionStore {
 			.from(sessionEvents)
 			.where(eq(sessionEvents.sessionId, session.id));
 		// 序号是在会话那一行的行锁下取的：提交的先后就是序号的先后。登记之后，这条事件的推送从指针算起。
-		this.#begin(session.id, (last?.seq ?? 0) + 1);
+		this.#feed.begin(session.id, (last?.seq ?? 0) + 1);
 		const [row] = await tx
 			.insert(sessionEvents)
 			.values({
@@ -1814,16 +1215,7 @@ export class SessionStore {
 		if (isPersistedType(body.type)) {
 			throw new Error(`会话事件 ${body.type} 是持久的，要落库（用 append）`);
 		}
-		this.#emit(sessionId, SessionEventBody.parse(body) as SessionEvent);
-	}
-
-	/**
-	 * 发布一条事件的**唯一出口**：先更新这个会话的现场（快照用，{@link SessionStore.#liveStates}），再推给订阅者；两步之间没有别的事，
-	 * 所以补发读完切到实时的那一刻读到的现场，等于订阅者到那一刻为止收到的全部。同步，不能加 `await`。
-	 */
-	#emit(sessionId: string, event: SessionEvent, rawText?: string): void {
-		this.#liveStates.apply(sessionId, event, rawText);
-		this.#live.publish(sessionId, event);
+		this.#feed.emit(sessionId, SessionEventBody.parse(body) as SessionEvent);
 	}
 
 	/**
@@ -1848,10 +1240,10 @@ export class SessionStore {
 		let base: SnapshotBase | undefined;
 		return follow(
 			{
-				subscribe: (listener) => this.#live.subscribe(sessionId, listener),
+				subscribe: (listener) => this.#feed.live.subscribe(sessionId, listener),
 				// 补发读库排在这个会话的链上：读到的事件一定已经发布过，缓冲里排在它前面的增量才判断得了先后。
 				read: (from, limit) =>
-					this.#serial(sessionId, async () => {
+					this.#feed.serial(sessionId, async () => {
 						const events = await this.after(sessionId, from, limit);
 						// 在链上读：这一刻之前提交的状态变化都已经发布，读到的状态和补发读到的事件对得上；之后到的变化是持久事件
 						// （`turn_started`、`turn_end` ……），经订阅进缓冲，先放、快照后放。
@@ -1864,23 +1256,6 @@ export class SessionStore {
 			sink,
 			onError,
 		);
-	}
-
-	/**
-	 * 一个会话排第几、在等谁（排队中，或停止途中说了话、排在这一轮后面的在做的会话）：没有排队时间的都是 null；项目里没有会话在做时
-	 * 在等谁是 null（排队的会话在等助手服务或工作台恢复、等下一次开始）。接口的会话视图、`turn_queued`、快照共用。
-	 */
-	async queueState(
-		row: SessionRow,
-	): Promise<{ position: number | null; waitingFor: WaitingFor | null }> {
-		if (row.queuedAt === null) return { position: null, waitingFor: null };
-		const running = await this.running(row.projectId);
-		return {
-			position: await this.queuePosition(row),
-			waitingFor: running
-				? { session_id: running.id, title: running.title, created_by: running.createdBy }
-				: null,
-		};
 	}
 
 	async #snapshotBase(sessionId: string): Promise<SnapshotBase | undefined> {
@@ -1897,7 +1272,7 @@ export class SessionStore {
 	#snapshotEvent(sessionId: string, base: SnapshotBase): SessionEvent {
 		const live =
 			base.status === "running"
-				? this.#liveStates.parts(sessionId)
+				? this.#feed.liveStates.parts(sessionId)
 				: { partial_text: "", running_tool: null, steer_queue: [] };
 		// 整条快照再按令牌的格式过一遍（纵深）：`LiveStates.parts` 已经把文字打过码，这一道让以后新加进快照的字段（标题、昵称……）
 		// 也不会漏会话令牌；没有令牌时 `maskSessionTokens` 原样返回同一个值。

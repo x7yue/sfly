@@ -78,6 +78,27 @@ const FAILURE_SCENARIO = {
 	packages: { "demo-checks": "1.2.0" },
 };
 
+/**
+ * {@link FAILURE_SCENARIO} 再加一个子流程：entry 之后的异步任务节点 spawn 派发「压测监控」（mon → watch），主链接着走 prepare。
+ * watch 一直执行中，所以顶栏有两条链的状态（「主链」「压测监控」）。
+ */
+const MONITORED_FAILURE_SCENARIO = {
+	...FAILURE_SCENARIO,
+	nodes: [
+		...FAILURE_SCENARIO.nodes,
+		{ id: "spawn", kind: "async", params: {} },
+		{ id: "mon", kind: "subflow_entry", name: "压测监控", params: [] },
+		ping("watch", "采集压测指标"),
+	],
+	edges: [
+		{ from: "entry", to: "spawn", kind: "chain" },
+		{ from: "spawn", to: "prepare", kind: "chain" },
+		...FAILURE_SCENARIO.edges.filter((e) => e.from !== "entry"),
+		{ from: "mon", to: "watch", kind: "chain" },
+		{ from: "spawn", to: "mon", kind: "dispatch" },
+	],
+};
+
 export interface FailureRun {
 	runId: string;
 	scenarioId: string;
@@ -105,6 +126,8 @@ export async function failedRun(
 		metrics?: boolean;
 		/** 失败的节点在出错之前还写了一行 WARN 日志（概览的「其他警告与错误」里除了它自己的 ERROR 日志，还有这一行）。 */
 		warn?: string;
+		/** 用 {@link MONITORED_FAILURE_SCENARIO}：多一个一直执行中的子流程「压测监控」。 */
+		monitor?: boolean;
 	} = {
 		cleanupDone: true,
 	},
@@ -115,7 +138,11 @@ export async function failedRun(
 		installedPackages: [{ name: "demo-checks", version: "1.2.0" }],
 	});
 	await publishPackage(controlPlane, metricPackage());
-	const scenarioId = await createScenario(controlPlane, "压测成功率回归", FAILURE_SCENARIO);
+	const scenarioId = await createScenario(
+		controlPlane,
+		"压测成功率回归",
+		options.monitor ? MONITORED_FAILURE_SCENARIO : FAILURE_SCENARIO,
+	);
 	const body: Record<string, unknown> = { params: { cluster: "a" } };
 	if (options.preset !== false) {
 		body.params = {};
@@ -132,8 +159,17 @@ export async function failedRun(
 	if (!res.ok) throw new Error(`触发运行：HTTP ${res.status} ${await res.text()}`);
 	const { id: runId } = (await res.json()) as { id: string };
 
+	// 有子流程时 prepare 和 watch 同时派发，先后不定：按节点挑出来，watch 一直执行着。
+	const early = new Map<string, AssignedTask>();
+	if (options.monitor) {
+		for (let i = 0; i < 2; i++) {
+			const task = await agent.nextAssign();
+			early.set(task.nodeId, task);
+		}
+		expect([...early.keys()].sort()).toEqual(["prepare", "watch"]);
+	}
 	for (const step of ["prepare", "deploy"]) {
-		const task = await agent.nextAssign();
+		const task = early.get(step) ?? (await agent.nextAssign());
 		expect(task.nodeId).toBe(step);
 		const started = clock.now().getTime();
 		clock.advance(3000);

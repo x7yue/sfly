@@ -246,10 +246,11 @@ test("顶栏：失败摘要放得下全文、各链状态也放得下才一起�
 	// 要量上百个宽度（扫一遍、反着扫一遍、界限附近两个方向各走一遍），一个宽度几百毫秒。
 	test.slow();
 	await page.setViewportSize({ width: 1920, height: 1080 });
-	// 运行还在进行、已有节点失败：详情里没有失败横幅，失败摘要在顶栏。
+	// 运行还在进行、已有节点失败：详情里没有失败横幅，失败摘要在顶栏。有子流程（只有主链时顶栏不写各链状态，#808）。
 	const { runId } = await failedRun(controlPlane, connectAgent, clock, {
 		cleanupDone: false,
 		message: "TimeoutError: 延迟超过阈值",
+		monitor: true,
 	});
 	await openMonitor(page, clock, runId);
 	const bar = header(page);
@@ -322,6 +323,7 @@ test("顶栏：失败摘要单独也放不下全文时，各链状态收起，�
 	const { runId } = await failedRun(controlPlane, connectAgent, clock, {
 		cleanupDone: false,
 		message: LONG_FAILURE_MESSAGE,
+		monitor: true,
 	});
 	await openMonitor(page, clock, runId);
 	await expect(header(page).getByTestId("run-failure")).toBeVisible();
