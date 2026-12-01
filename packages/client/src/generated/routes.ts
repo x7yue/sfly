@@ -601,6 +601,12 @@ export interface Api {
 		 * 响应里的 `warnings` 只提示，不阻止保存。除了文档本身的静态检查，原来可用、对照新版本会失效的运行预设
 		 * （GLOSSARY「失效的运行预设」）各有一条，`code` 是 `preset_invalidated`，没有 `node_id`，`message` 写明预设名和原因；
 		 * 原来就已失效的预设不重复警告。另有 `secret_ref_unknown`：secret 参数的默认值引用了项目里没有的密钥（触发前的预检里是阻断项）。
+		 *
+		 * **`invalid_document` 的 details**：zod issue 的格式，`path` 从请求的根算起（`body.document.nodes.0.params.0.name`），请求校验和保存时
+		 * 的检查（名字、参数名 `__proto__`）都是这样。局部编辑、恢复、复制里文档是控制面得出的，`path` 从 `document` 起算（#921）。
+		 *
+		 * **几种问题同时有时先报哪个**（和检查相同，#921）：请求不符合契约的 400 最先；然后依次是 409 `version_conflict`、
+		 * 400 `secret_param_default`、400 `invalid_document`（名字、参数名 `__proto__`），最后才是 strict 时的 400 `strict_warnings`。
 		 */
 		saveVersion: Endpoint<
 			{
@@ -629,6 +635,7 @@ export interface Api {
 		 *
 		 * - 错误和保存相同：文档不合法 400 `invalid_document`；secret 参数的写法不对 400 `secret_param_default`；
 		 *   给了 `base_version` 而它不是最新版本时 409 `version_conflict`。没有给 `base_version` 时对照最新版本检查，不报冲突。
+		 *   几种同时有时先报哪个、`invalid_document` 的 `path` 从哪里算起，也和保存相同（见 saveVersion）。
 		 * - 200 时 `warnings` 和保存的响应里的 `warnings` 相同（静态检查、会失效的运行预设、引用了不存在的项目密钥），
 		 *   每条多一个 `existing`：改动之前就有（见 CheckedWarningView）。
 		 * - `diff` 是最新版本（还没有版本时是初始文档）到「保存之后的文档」（补好坐标）的差异。
@@ -1257,7 +1264,10 @@ export interface Api {
 				params: ParamDeclView[];
 				/** 不能触发的原因；空数组表示可以触发。 */
 				problems: PreflightProblem[];
-				/** 不阻断触发、但值得留意的配置（例如异步任务节点没有给子流程的参数传值，而子流程里有节点用到了它）；没有版本、已归档时为空。 */
+				/**
+				 * 不阻断触发、但值得留意的配置（例如异步任务节点没有给子流程的参数传值，而子流程里有节点用到了它；场景同时要在一台 Agent 上
+				 * 执行的任务数的上界比它的槽位多，`agent_slots_short`）；没有版本、已归档时为空。
+				 */
 				warnings: PreflightProblem[];
 				/** 最新版本锁定的节点包版本（包名 → 版本）；没有版本时为空。 */
 				packages: Record<string, string>;
