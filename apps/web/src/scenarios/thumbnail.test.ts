@@ -95,6 +95,29 @@ describe("场景缩略图布局", () => {
 		});
 	});
 
+	it("节点 ID 叫 __proto__、constructor、toString：按运行里自己的状态着色，运行里没有的是待执行，不会抛错（#917）", () => {
+		const s = structure([
+			[["entry", "entry"], pkg("__proto__"), pkg("constructor"), pkg("toString")],
+		]);
+		// 状态表用 JSON 建（和接口回来的一样，`__proto__` 是自有的键）。
+		const all = JSON.parse(
+			'{"entry": "success", "__proto__": "running", "constructor": "failed", "toString": "cancelled"}',
+		);
+		expect(layoutThumbnail(s, all).nodes.map((n) => [n.id, n.state])).toEqual([
+			["entry", "ok"],
+			["__proto__", "running"],
+			["constructor", "failed"],
+			["toString", "cancelled"],
+		]);
+		// 运行里没有这几个节点（最新版本才加的）：待执行。
+		expect(layoutThumbnail(s, { entry: "success" }).nodes.map((n) => [n.id, n.state])).toEqual([
+			["entry", "ok"],
+			["__proto__", "pending"],
+			["constructor", "pending"],
+			["toString", "pending"],
+		]);
+	});
+
 	it("每个节点状态的种类与状态徽标一致：准备中算执行中，排队是中性的排队（不是等待）", () => {
 		const statuses = [
 			"pending",

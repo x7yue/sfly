@@ -56,14 +56,14 @@ aarch64 | arm64) platform=linux/arm64 ;;
 	;;
 esac
 
-docker build --quiet --platform "$platform" ${DEBIAN_MIRROR:+--build-arg "DEBIAN_MIRROR=$DEBIAN_MIRROR"} \
+bash scripts/retry.sh docker build --quiet --platform "$platform" ${DEBIAN_MIRROR:+--build-arg "DEBIAN_MIRROR=$DEBIAN_MIRROR"} \
 	-t "$workbench_image" deploy/workbench >/dev/null
 if ! docker image inspect "$server_image" >/dev/null 2>&1; then
 	if [[ ! -f out/server/main.mjs ]]; then
 		echo "没有控制面镜像 ${server_image}，out/server/main.mjs 也不存在，先运行 pnpm bundle:server" >&2
 		exit 1
 	fi
-	docker build --quiet --platform "$platform" -f apps/server/Dockerfile \
+	bash scripts/retry.sh docker build --quiet --platform "$platform" -f apps/server/Dockerfile \
 		--build-arg NODE_MAJOR="$(cat .node-version)" -t "$server_image" out/server >/dev/null
 fi
 

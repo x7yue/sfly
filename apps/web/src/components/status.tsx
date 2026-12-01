@@ -23,7 +23,7 @@ export type StatusKind =
 	| "stopped";
 
 /** 7–8px 的状态形状：每种状态一个，不看颜色（色觉缺陷、强制颜色模式）、不看动画（减少动效）也能分辨。 */
-export type StatusMark =
+type StatusMark =
 	| "disc"
 	| "ring-dot"
 	| "diamond"

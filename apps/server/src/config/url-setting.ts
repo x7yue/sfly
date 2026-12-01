@@ -76,7 +76,7 @@ export function httpUrlFromEnv(
 }
 
 /** 数据库连接串写的默认值（本机开发用）。 */
-export const DEFAULT_DATABASE_URL = "postgres://sfly:sfly@127.0.0.1:5432/sfly";
+const DEFAULT_DATABASE_URL = "postgres://sfly:sfly@127.0.0.1:5432/sfly";
 
 /**
  * 连接库（pg）认不认这个连接串：用它自己解析连接串的那个函数（`new pg.Client` 构造时就解析，不连接）。**检查不能比真正用这个值的

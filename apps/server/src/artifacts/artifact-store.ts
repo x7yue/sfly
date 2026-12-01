@@ -36,7 +36,7 @@ export const MAX_ARTIFACT_LIMIT_BYTES = MAX_BYTE_LIMIT;
 export const isArtifactLimitBytes = isByteLimit;
 
 /** 上限不合格的说明；`source` 是它的来源（环境变量名、选项名），`actual` 是写的值。 */
-export const artifactLimitMessage = (source: string, actual: unknown): string =>
+const artifactLimitMessage = (source: string, actual: unknown): string =>
 	byteLimitMessage(source, "产物合计的上限", actual);
 
 /**
@@ -89,7 +89,7 @@ function closed(stream: Writable): Promise<void> {
  * 60 秒。一份上传卡住（连着、不发数据，网络断了而断开的信号没传到）时，同一个任务别的上传排在它后面；没有这个时限，Agent
  * 自己的重试就排在后面永远没有响应，任务收不了尾（#588）。是常量，不做成配置；排队的不另设时限：轮到哪一份，哪一份开始计时。
  */
-export const UPLOAD_IDLE_TIMEOUT_MS = 60_000;
+const UPLOAD_IDLE_TIMEOUT_MS = 60_000;
 
 export interface ArtifactRow {
 	taskId: string;

@@ -51,7 +51,7 @@ import { Segmented } from "@/components/ui/segmented";
 export type TokenOwner = { kind: "personal" } | { kind: "project"; project: string };
 
 /** 令牌相关的查询（个人的和项目的）全部重新获取。 */
-export function useInvalidateTokens() {
+function useInvalidateTokens() {
 	const queryClient = useQueryClient();
 	return () => queryClient.invalidateQueries({ queryKey: domainKey(tokensApi.listPersonal) });
 }

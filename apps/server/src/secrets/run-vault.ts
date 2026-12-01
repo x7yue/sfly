@@ -12,7 +12,7 @@ export interface RunVault {
 }
 
 /** 副本解不开：钥匙不对，或者副本被改过、挪过。 */
-export class RunVaultError extends Error {
+class RunVaultError extends Error {
 	override readonly name = "RunVaultError";
 }
 

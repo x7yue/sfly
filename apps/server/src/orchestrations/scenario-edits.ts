@@ -13,6 +13,7 @@ import {
 	type EditOperation,
 	type EditOperationProblem,
 	isSessionBuildOf,
+	lockedVersion,
 	OrchestrationDocument,
 	removedNodesIn,
 	removedNodesMessage,
@@ -142,7 +143,7 @@ async function editContext(
 		defaults.set(name, fallback);
 		const wanted = new Set(
 			[
-				doc.packages[name],
+				lockedVersion(doc.packages, name),
 				fallback,
 				...adds.filter((op) => op.package === name).map((op) => op.version),
 			].filter((v): v is string => v !== undefined),

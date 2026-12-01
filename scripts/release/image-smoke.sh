@@ -43,7 +43,7 @@ aarch64 | arm64) platform=linux/arm64 ;;
 	exit 2
 	;;
 esac
-docker build --quiet --platform "$platform" -f apps/server/Dockerfile \
+bash scripts/retry.sh docker build --quiet --platform "$platform" -f apps/server/Dockerfile \
 	--build-arg NODE_MAJOR="$(cat .node-version)" -t "$image" out/server >/dev/null
 psql "$admin_url" -qc "CREATE DATABASE \"$db\""
 db_url=$(node -e 'const u = new URL(process.argv[1]); u.pathname = "/" + process.argv[2]; console.log(u.href)' "$admin_url" "$db")

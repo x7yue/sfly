@@ -11,7 +11,7 @@ export interface TimeitResult {
 	cases: TimeitCase[];
 }
 
-export interface TimeitCase {
+interface TimeitCase {
 	id: string;
 	/** 每轮调用 ctx.metric() 的次数（timeit 自动选定）。 */
 	calls: number;
