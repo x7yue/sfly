@@ -228,6 +228,15 @@ describe("触发前检查清单", () => {
 			presets: [],
 		};
 		expect(summary(p)).toEqual([["version", "blocked", "场景还没有保存过版本", undefined]]);
+		// 不是从画布打开时带去画布保存的链接；从画布打开（有 baseVersion）时不带（#1087）。
+		expect(preflightChecks(p).rows[0]?.openEditor).toBe(true);
+		expect(preflightChecks(p, { baseVersion: 0 }).rows[0]?.openEditor).toBeUndefined();
+		const archived: Preflight = {
+			...p,
+			version: 3,
+			problems: [{ code: "archived", message: "场景已归档" }],
+		};
+		expect(preflightChecks(archived).rows[0]?.openEditor).toBeUndefined();
 	});
 
 	it("画布上有未保存的修改或显示的不是最新版本时，额外列出版本一行", () => {
