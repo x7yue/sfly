@@ -193,12 +193,14 @@ describe("生产里：照常给连接，交给登记的处理记日志", () => {
 	let testDb: TestDatabase;
 	let database: Database;
 	let mode: string | undefined;
+	let logged: Error[];
 
 	beforeEach(async () => {
 		mode = process.env[POOL_IN_TRANSACTION_ENV];
 		delete process.env[POOL_IN_TRANSACTION_ENV];
 		testDb = await createTestDatabase();
-		database = openDatabase(testDb.url, () => {});
+		logged = [];
+		database = openDatabase(testDb.url, (error) => logged.push(error));
 	});
 	afterEach(async () => {
 		if (mode === undefined) delete process.env[POOL_IN_TRANSACTION_ENV];
@@ -217,6 +219,11 @@ describe("生产里：照常给连接，交给登记的处理记日志", () => {
 		expect(events.map((e) => [e.kind, /transaction-context\.test\.ts/.test(e.site)])).toEqual([
 			["query", true],
 		]);
+		// openDatabase 和连接出错一样交给 onError 记一条错误日志（控制面的错误日志），调用栈是要连接那一刻的。
+		expect(logged).toHaveLength(1);
+		expect(logged[0]).toBeInstanceOf(PoolInTransactionError);
+		expect(logged[0]?.message).toContain(events[0]?.site);
+		expect(logged[0]?.stack).toBe(events[0]?.stack);
 	});
 });
 

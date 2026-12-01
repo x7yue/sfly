@@ -46,7 +46,7 @@ const AgentTaskFields = {
 	/** 任务所在的链实例（运行监控里的链）。 */
 	chain_instance_id: z.string(),
 	/**
-	 * 子流程名称（与运行视图里链实例的 name 相同：没有名称字段的旧版本为子流程入口的节点 ID，名称为空时为空字符串），
+	 * 子流程名称（与运行视图里链实例的 name 相同：名称为空时为空字符串），
 	 * 取自运行绑定的场景版本；任务在主链上为 null。
 	 */
 	chain_name: z.string().nullable(),

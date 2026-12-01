@@ -1,0 +1,58 @@
+# 单个文件不超过 1000 行的检查（scripts/check_file_lines.py，#844）的放行清单：一行一个，写法是「文件 | 登记的行数 | 原因」。
+# 登记的是放进来时的行数：清单里的文件只许变小，不许超过它；拆到 1000 行以内就删掉这一行（不删检查会报）。
+# 新文件和不在清单里的文件不许超过 1000 行，不往这里加。
+
+# #844 这一轮要拆的（issue 列的源码、评论里补的 control-plane.ts 和 pending-operations.test.ts，和之后才超的两个源码）
+agent/src/logs.rs | 2885 | #844 待拆
+agent/src/install.rs | 2281 | #844 待拆
+apps/server/src/sessions/session-store.ts | 1912 | #844 待拆，和 #455 第 1 项第 2 步错开
+apps/assistant/src/sessions.ts | 1756 | #844 待拆：先挪成块的，还超就改每个会话的结构（设计改动，先出方案、排在最后）
+apps/server/test/pending-operations.test.ts | 1609 | #844 待拆（issue 评论里点名的测试文件），按种类拆
+agent/src/lib.rs | 1579 | #844 待拆
+apps/server/src/db/schema.ts | 1452 | #844 第 1 批：按领域分成几个 *-schema.ts
+apps/server/src/sessions/session-service.ts | 1452 | #844 待拆：先挪成块的，还超就拆共用状态（设计改动，先出方案、排在最后）；和 #455 第 1 项第 2 步错开
+evals/assistant/aeval/rpcprobe.py | 1432 | #844 待拆
+evals/assistant/container/rpcprobe_run.py | 1373 | #844 待拆
+apps/web/src/editor/ScenarioEditor.tsx | 1282 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
+sdk/python/src/sfly/context.py | 1200 | #844 待拆
+sdk/python/src/sfly/local.py | 1186 | #844 待拆
+apps/web/src/components/canvas/FlowCanvas.tsx | 1155 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
+agent/src/ledger.rs | 1144 | #844 待拆
+apps/web/src/monitor/BottomPanel.tsx | 1128 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
+apps/web/src/sessions/timeline.ts | 1118 | #844 待拆
+agent/src/capabilities/file_watch.rs | 1092 | #844 待拆
+apps/web/src/monitor/ChartWorkspace.tsx | 1084 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
+apps/web/src/monitor/Timeline.tsx | 1056 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
+packages/schema/src/http/runs.ts | 1038 | 源码，在 #844 的清单列出之后才超过 1000 行；#844 这一轮里拆
+apps/server/src/control-plane.ts | 1018 | #844 第 1 批：启动选项挪到 control-plane-options.ts
+
+# 测试文件（#844 范围外，见 #1026）
+apps/web/e2e/visual.spec.ts | 2872 | 测试文件，#844 范围外，见 #1026
+sdk/python/tests/test_runner.py | 2708 | 测试文件，#844 范围外，见 #1026
+apps/web/e2e/assistant.spec.ts | 2531 | 测试文件，#844 范围外，见 #1026
+apps/server/test/secret-texts.test.ts | 2411 | 测试文件，#844 范围外，见 #1026
+apps/server/test/session-queue.test.ts | 2231 | 测试文件，#844 范围外，见 #1026
+apps/server/test/session-assistant.test.ts | 2227 | 测试文件，#844 范围外，见 #1026
+apps/server/test/access-guard.test.ts | 2019 | 测试文件，#844 范围外，见 #1026
+apps/web/src/sessions/timeline.test.ts | 1496 | 测试文件，#844 范围外，见 #1026
+sdk/python/tests/test_actions.py | 1345 | 测试文件，#844 范围外，见 #1026
+agent/tests/update.rs | 1282 | 测试文件，#844 范围外，见 #1026
+apps/server/test/task-metrics.test.ts | 1206 | 测试文件，#844 范围外，见 #1026
+apps/server/test/assistant-connection.test.ts | 1185 | 测试文件，#844 范围外，见 #1026
+apps/server/test/run-log-pages.test.ts | 1182 | 测试文件，#844 范围外，见 #1026
+apps/web/e2e/agents.spec.ts | 1177 | 测试文件，#844 范围外，见 #1026
+apps/web/e2e/dashboard.spec.ts | 1137 | 测试文件，#844 范围外，见 #1026
+apps/server/test/feishu-run-notification.test.ts | 1131 | 测试文件，#844 范围外，见 #1026
+apps/web/e2e/monitor.spec.ts | 1130 | 测试文件，#844 范围外，见 #1026
+apps/server/test/access-http.test.ts | 1125 | 测试文件，#844 范围外，见 #1026
+sdk/python/tests/test_cli_login.py | 1124 | 测试文件，#844 范围外，见 #1026
+apps/web/e2e/session-timeline.spec.ts | 1092 | 测试文件，#844 范围外，见 #1026
+apps/web/e2e/session-results.spec.ts | 1080 | 测试文件，#844 范围外，见 #1026
+apps/server/test/read-only-routes.test.ts | 1074 | 测试文件，#844 范围外，见 #1026
+agent/tests/support/mod.rs | 1046 | 测试文件，#844 范围外，见 #1026
+evals/assistant/tests/test_platform_driver.py | 1040 | 测试文件，#844 范围外，见 #1026
+apps/server/test/tokens-http.test.ts | 1029 | 测试文件，#844 范围外，见 #1026
+scripts/tests/test_check_doc_references.py | 1021 | 测试文件，#844 范围外，见 #1026
+apps/assistant/test/sessions.test.ts | 1017 | 测试文件，#844 范围外，见 #1026
+apps/server/test/json-secret-params.test.ts | 1007 | 测试文件，#844 范围外，见 #1026
+apps/server/test/scenario-secret-defaults.test.ts | 1004 | 测试文件，#844 范围外，见 #1026

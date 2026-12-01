@@ -7,9 +7,8 @@ import {
 	type TaskProgressView,
 } from "@sfly/schema";
 import { eq, inArray } from "drizzle-orm";
-import { recordableAgentTimeMs } from "../agents/agent-clock.js";
 import type { AgentConnection } from "../agents/agent-hub.js";
-import { type AgentRef, sameAgent } from "../agents/agent-ref.js";
+import type { AgentRef } from "../agents/agent-ref.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import {
@@ -21,6 +20,7 @@ import {
 	tasks,
 } from "../db/schema.js";
 import { taskAgent } from "../engine/step.js";
+import { type Admitted, admitReport, REPORT_RULES } from "../reports/report-admission.js";
 import type { RunSecrets } from "../secrets/run-secrets.js";
 import { Topics } from "../sse/topics.js";
 import { clipChars } from "../util/text.js";
@@ -277,12 +277,39 @@ export class TaskLogs {
 	async onMessage(conn: AgentConnection, message: AgentMessage): Promise<void> {
 		// 收到的时刻在这里取（之后同一任务的写入要排队）：没有单调时钟读数时用它作控制面时间。
 		const receivedAt = this.deps.clock.now();
-		const controlPlaneTime: ControlPlaneTimeOf = (monotonicMs) =>
-			conn.clock.controlPlaneTime(monotonicMs, receivedAt);
-		if (message.body.case === "logs")
-			await this.append(conn.ref, message.body.value, controlPlaneTime);
+		if (message.body.case === "logs") await this.#append(conn, message.body.value, receivedAt);
 		else if (message.body.case === "progress")
-			await this.recordProgress(conn.ref, message.body.value, controlPlaneTime);
+			await this.#recordProgress(conn, message.body.value, receivedAt);
+	}
+
+	/**
+	 * 日志、进度的准入（`reports/report-admission.ts`）：任务的状态从缓存里读，缓存的不是这台 Agent 的时重新读一次。
+	 * `rule` 是日志时，日志已经截断的任务不再收（和任务不存在一样丢弃，不经运行的闸门、不计数）；进度照收。
+	 */
+	#admit<R>(
+		conn: AgentConnection,
+		rule: typeof REPORT_RULES.logs | typeof REPORT_RULES.progress,
+		report: { taskId: string; attempt: number },
+		receivedAt: Date,
+		write: (admitted: Admitted<TaskState>) => Promise<R>,
+	): Promise<R | undefined> {
+		const usable = (state: TaskState | undefined) =>
+			rule === REPORT_RULES.logs && state?.truncated ? undefined : state;
+		return admitReport(
+			(runId, work) => this.withRunSecrets(runId, work),
+			conn,
+			rule,
+			report,
+			receivedAt,
+			{
+				get: () => this.#state(report.taskId).then(usable),
+				reread: () => {
+					this.#states.delete(report.taskId);
+					return this.#state(report.taskId).then(usable);
+				},
+			},
+			write,
+		);
 	}
 
 	/** 任务是否存在。 */
@@ -322,26 +349,24 @@ export class TaskLogs {
 		};
 	}
 
-	/**
-	 * 追加一批日志（只接受任务所在 Agent 上报的）；同一任务的追加串行执行。
-	 * `controlPlaneTime` 把一行的单调时钟读数折算成控制面时间。
-	 */
-	append(agent: AgentRef, batch: LogBatch, controlPlaneTime: ControlPlaneTimeOf): Promise<void> {
+	/** 追加一批日志（经准入，{@link TaskLogs.#admit}）；同一任务的追加串行执行。 */
+	#append(conn: AgentConnection, batch: LogBatch, receivedAt: Date): Promise<void> {
 		return this.#serial(batch.taskId, async () => {
-			const state = await this.#stateFor(batch.taskId, agent);
-			if (!state || state.truncated) return;
-			await this.#write(
-				batch.taskId,
-				state,
-				batch.lines.map((line) => ({
-					agentSeq: Number(line.seq),
-					timeMs: controlPlaneTime(line.monotonicMs).getTime(),
-					agent_time: agentTime(line.timeUnixMs),
-					source: SOURCES[line.source] ?? "stdout",
-					level: LEVELS[line.level] ?? "info",
-					text: line.text,
-					context: contextOf(line),
-				})),
+			await this.#admit(conn, REPORT_RULES.logs, batch, receivedAt, (admitted) =>
+				this.#writeMasked(
+					batch.taskId,
+					admitted.task,
+					batch.lines.map((line) => ({
+						agentSeq: Number(line.seq),
+						timeMs: admitted.controlPlaneTime(line.monotonicMs).getTime(),
+						agent_time: agentTime(line.timeUnixMs, admitted.agentTimeMs),
+						source: SOURCES[line.source] ?? "stdout",
+						level: LEVELS[line.level] ?? "info",
+						text: line.text,
+						context: contextOf(line),
+					})),
+					admitted.secrets,
+				),
 			);
 		});
 	}
@@ -498,34 +523,35 @@ export class TaskLogs {
 		this.runLines.publish(state.runId, chunk);
 	}
 
-	/** 记录最新进度（只接受任务所在 Agent 上报的）；与同一任务的日志追加串行执行。 */
-	recordProgress(
-		agent: AgentRef,
-		progress: Progress,
-		controlPlaneTime: ControlPlaneTimeOf,
-	): Promise<void> {
+	/** 记录最新进度（经准入，{@link TaskLogs.#admit}）；与同一任务的日志追加串行执行。 */
+	#recordProgress(conn: AgentConnection, progress: Progress, receivedAt: Date): Promise<void> {
 		return this.#serial(progress.taskId, async () => {
-			const state = await this.#stateFor(progress.taskId, agent);
-			if (!state) return;
-			const value = await this.withRunSecrets(state.runId, async (secrets) => {
-				const value: TaskProgressView = {
-					current: progress.current,
-					total: progress.total ?? null,
-					message: secrets.mask(progress.message),
-					time: controlPlaneTime(progress.monotonicMs).toISOString(),
-					agent_time: agentTime(progress.timeUnixMs),
-				};
-				await this.deps.db
-					.update(tasks)
-					.set({ progress: value })
-					.where(eq(tasks.id, progress.taskId));
-				return value;
-			});
-			if (!value) return;
-			this.progress.publish(state.runId, {
-				run_id: state.runId,
-				chain_instance_id: state.chainInstanceId,
-				node_id: state.nodeId,
+			const admitted = await this.#admit(
+				conn,
+				REPORT_RULES.progress,
+				progress,
+				receivedAt,
+				async ({ task, controlPlaneTime, agentTimeMs, secrets }) => {
+					const value: TaskProgressView = {
+						current: progress.current,
+						total: progress.total ?? null,
+						message: secrets.mask(progress.message),
+						time: controlPlaneTime(progress.monotonicMs).toISOString(),
+						agent_time: agentTime(progress.timeUnixMs, agentTimeMs),
+					};
+					await this.deps.db
+						.update(tasks)
+						.set({ progress: value })
+						.where(eq(tasks.id, progress.taskId));
+					return { task, value };
+				},
+			);
+			if (!admitted) return;
+			const { task, value } = admitted;
+			this.progress.publish(task.runId, {
+				run_id: task.runId,
+				chain_instance_id: task.chainInstanceId,
+				node_id: task.nodeId,
 				task_id: progress.taskId,
 				progress: value,
 			});
@@ -580,17 +606,6 @@ export class TaskLogs {
 			if (this.#queues.get(taskId) === settled) this.#queues.delete(taskId);
 		});
 		return next;
-	}
-
-	/** 任务派给的是 `agent` 时的状态；缓存里的可能是派发之前读到的，不一致时重新读取一次。 */
-	async #stateFor(taskId: string, agent: AgentRef): Promise<TaskState | undefined> {
-		const mine = (s: TaskState | undefined) => s?.agent !== undefined && sameAgent(s.agent, agent);
-		let state = await this.#state(taskId);
-		if (state && !mine(state)) {
-			this.#states.delete(taskId);
-			state = await this.#state(taskId);
-		}
-		return mine(state) ? state : undefined;
 	}
 
 	#state(taskId: string): Promise<TaskState | undefined> {
@@ -812,16 +827,14 @@ async function lastLineTimeMs(file: string): Promise<number | null> {
 	return time ? Date.parse(time) : null;
 }
 
-/** 把一条消息里的单调时钟读数折算成控制面时间（0 = 没有读数，取收到这条消息的时刻）。 */
-export type ControlPlaneTimeOf = (monotonicMs: bigint) => Date;
-
 /**
  * Agent 时间（Unix 毫秒）→ ISO。原样保存，不判断它是否合理（ADR 0018）：1970 年、2099 年都照记，
  * 超出能记录的范围时记成边界值（{@link recordableAgentTimeMs}）。0（没有上报）为 null。
  */
-function agentTime(unixMs: bigint): string | null {
+/** 日志行、进度的 Agent 时间：没带（0）时为 null，否则按准入给的折算（{@link Admitted.agentTimeMs}）。 */
+function agentTime(unixMs: bigint, recordable: (unixMs: bigint) => number): string | null {
 	if (unixMs === 0n) return null;
-	return new Date(recordableAgentTimeMs(unixMs)).toISOString();
+	return new Date(recordable(unixMs)).toISOString();
 }
 
 function formatBytes(n: number): string {

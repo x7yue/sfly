@@ -61,7 +61,7 @@ import { RefToggle, SECRET_NAME_HELP, SecretNameInput, useCanListSecrets } from 
 /**
  * 管理对话框里的一屏：列表（刚做完一次保存、复制或删除时带着 `receipt`，写在列表上方），
  * 新建或编辑的表单（给了 `preset` 就是编辑；新建时给了 `draft` 就带着它，运行抽屉的「存为预设」），复制，删除确认。
- * 弹窗打开时不发通知（docs/DESIGN-SYSTEM.md「通知与横幅」），操作的结果就写在回到的这一屏上。
+ * 弹窗打开时不发通知（docs/DESIGN-SYSTEM.md §6.3「通知与横幅」），操作的结果就写在回到的这一屏上。
  */
 type View =
 	| { kind: "list"; receipt?: TextPart[] }

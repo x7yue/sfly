@@ -5,15 +5,14 @@ import {
 	withoutEdgeWhitespace,
 	withoutRemovedFields,
 } from "@sfly/schema";
-import { subflowName } from "./chain-label.js";
 
 /**
- * 两份编排文档的差异：用于保存冲突时对比本地修改与最新版本、对比任意两个历史版本。
+ * 两份场景文档的差异：用于保存冲突时对比本地修改与最新版本、对比任意两个历史版本。
  * 只列出差异，不做合并。节点、注释框按 ID 对应，连线按（起点、终点、种类）对应。
  */
 
 /**
- * 可以参与比较的文档：已保存的编排文档或画布草稿（输入形态，省略的字段按默认值比较）。
+ * 可以参与比较的文档：已保存的场景文档或画布草稿（输入形态，省略的字段按默认值比较）。
  * 类型故意放宽，草稿编辑到一半不完全合法时也能比较。
  */
 export interface DiffableDocument {
@@ -133,12 +132,6 @@ interface NormalDoc {
 	annotations: NormalAnnotation[];
 }
 
-/** 没有名称字段的旧版本子流程入口以节点 ID 作为名称（ADR 0016），按显示的名称比较。 */
-const withSubflowName = (node: Node): Node =>
-	node.kind === "subflow_entry" && node.name === undefined
-		? { ...node, name: subflowName(node) }
-		: node;
-
 /** 注释框不写颜色就是灰色（ADR 0025）：写了 gray 和不写按同一种比较。 */
 const withDefaultColor = (a: NormalAnnotation): NormalAnnotation =>
 	a.color === ANNOTATION_DEFAULT_COLOR ? { ...a, color: undefined } : a;
@@ -153,7 +146,7 @@ function normalize(input: DiffableDocument): NormalDoc {
 	const d = (parsed.success ? keepRemovedNodeConfig(parsed.data, doc) : doc) as Partial<NormalDoc>;
 	return {
 		default_agent: d.default_agent,
-		nodes: (d.nodes ?? []).map(withSubflowName),
+		nodes: d.nodes ?? [],
 		edges: [...(d.edges ?? [])],
 		packages: d.packages ?? {},
 		annotations: (d.annotations ?? []).map(withDefaultColor),

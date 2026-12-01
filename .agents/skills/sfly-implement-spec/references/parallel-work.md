@@ -20,7 +20,7 @@ Run the full test suite, `pnpm test:e2e*`, `pnpm perf*` and a whole `pnpm linux`
 ## End-to-end tests
 
 - Run a single end-to-end file as `pnpm test:e2e <file>`. A `--` before the file makes it run the whole suite.
-- Visual regression screenshots (`apps/web/e2e/__screenshots__/`) that conflict in a merge are regenerated rather than taken from either side. Merge the source files first, then run `pnpm test:e2e:docker e2e/visual.spec.ts --update-snapshots` in the Playwright image, and open the diff images. Done when every changed screenshot's difference traces to a change made on one of the two merged sides.
+- Visual regression screenshots (`apps/web/e2e/__screenshots__/`) that conflict in a merge are regenerated rather than taken from either side. Merge the source files first, then regenerate the baselines the way `apps/web/README.md` describes (`pnpm test:e2e:docker e2e/visual.spec.ts --update-snapshots`), and open the diff images. Done when every changed screenshot's difference traces to a change made on one of the two merged sides.
 
 ## Shared files
 
@@ -34,7 +34,7 @@ Stop every `Monitor` and background command you started before the final report.
 
 ## Pushing
 
-- A push from a worktree runs the pre-push hook: the target branch name must have an agreed prefix (`docs/agents/branching-and-release.md`, "分支命名"; push a `cindy/<name>` branch as `git push origin HEAD:<prefix>/<description>`), then version, generated code, lint and typecheck. It does not run tests; CI does, on branches that have a PR (a draft counts).
+- A push from a worktree runs the pre-push hook: the target branch name must have an agreed prefix (`docs/agents/branching-and-release.md`, "分支命名"; push a `cindy/<name>` branch as `git push origin HEAD:<prefix>/<description>`), then the checks listed in `.githooks/pre-push`. It does not run tests; when CI runs them is in `docs/agents/branching-and-release.md`, "CI 什么时候运行".
 - When the pre-push check already passed and only the network dropped, retry with `--no-verify`.
 
 ## CI and merging

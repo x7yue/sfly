@@ -47,23 +47,23 @@ mutant abandon-no-kill Safe NoUnstoppedDuplicate \
 mutant hello-omits-installing Safe SlotBound \
 	'    /\ hello'"'"' = [held    |-> Hand,' \
 	'    /\ hello'"'"' = [held    |-> HandStarted,'
-# engine.ts #applyResult：不再检查任务是否还在 ON_AGENT（接受已放弃尝试的结果）。
+# dispatch-protocol.ts #applyResult：不再检查任务是否还在 ON_AGENT（接受已放弃尝试的结果）。
 mutant result-accepts-stale Safe AtMostOneSuccess \
 	'                    /\ cp'"'"' = IF cp[m.a] \notin OnAgent THEN cp' \
 	'                    /\ cp'"'"' = IF FALSE THEN cp'
-# engine.ts #applyResult：不看 result.status，一律当成功。
+# dispatch-protocol.ts #applyResult：不看 result.status，一律当成功。
 mutant result-ignores-status Safe SuccessWasRun \
 	'                             ELSE IF m.ok THEN [cp EXCEPT ![m.a] = "success"]' \
 	'                             ELSE IF TRUE THEN [cp EXCEPT ![m.a] = "success"]'
-# leases.ts agentLost：租约在连接正常时过期，不再强制取消旧尝试（#215）。
+# dispatch-protocol.ts agentLost：租约在连接正常时过期，不再强制取消旧尝试（#215）。
 mutant lease-expired-no-cancel LateHeartbeats NoUnstoppedDuplicate \
 	'    /\ toAgent'"'"' = IF CPConnected THEN Append(toAgent, [type |-> "cancel", as |-> {a}]) ELSE toAgent' \
 	'    /\ toAgent'"'"' = toAgent'
-# leases.ts agentLost：连续两次心跳都没有上报时，不再强制取消旧尝试（#215）。
+# dispatch-protocol.ts agentLost：连续两次心跳都没有上报时，不再强制取消旧尝试（#215）。
 mutant heartbeat-lost-no-cancel SlowDelivery NoUnstoppedDuplicate \
 	'                       /\ toAgent'"'"' = IF lost = {} THEN toAgent' \
 	'                       /\ toAgent'"'"' = IF TRUE THEN toAgent'
-# engine.ts #dispatch：不等 Agent 准备好环境（Welcome 之后的第一次心跳）就派发（#219）。
+# dispatch-protocol.ts dispatch：不等 Agent 准备好环境（Welcome 之后的第一次心跳）就派发（#219）。
 mutant dispatch-before-ready Safe AssignOnlyWhenReady \
 	$'    /\\ ready\n    /\\ cp[a] = "queued"' \
 	$'    /\\ cp[a] = "queued"'
@@ -72,7 +72,7 @@ mutant dispatch-before-ready Safe AssignOnlyWhenReady \
 mutant replace-fail-to-success Safe SuccessWasRun \
 	$'        /\\ r[2]\n        /\\ LET new == <<r[1], FALSE>>' \
 	$'        /\\ ~r[2]\n        /\\ LET new == <<r[1], TRUE>>'
-# engine.ts #resultTask：已经以 agent_lost 失败的尝试，它迟到的结果照样接受（只拒绝还没派发和已成功的）。
+# dispatch-protocol.ts #resultTask：已经以 agent_lost 失败的尝试，它迟到的结果照样接受（只拒绝还没派发和已成功的）。
 # 被告知停止的尝试也可能报成功（#738：取消在执行器退出之后、开始上传之前到），重试的那次又成功时，一个节点有两次成功。
 mutant result-accepts-lost Safe AtMostOneSuccess \
 	'                    /\ cp'"'"' = IF cp[m.a] \notin OnAgent THEN cp' \
@@ -89,4 +89,9 @@ mutant release-on-welcome Safe ReleasedLeftHand \
 mutant heartbeat-releases-unlisted Safe ReleasedLeftHand \
 	'                       /\ rel'"'"' = [rel EXCEPT !.released = @ \cup (rel.told \ m.held)]' \
 	'                       /\ rel'"'"' = [rel EXCEPT !.released = @ \cup (rel.leased \ m.held)]'
+# dispatch-protocol.ts expireTasks：不跳过准备环境中的 Agent（Welcome 之后、第一次心跳之前）手上的任务（#1020）。重连时 Hello 让它继续的
+# 尝试在 Agent 准备环境超过一个租约时被判丢、强制取消。
+mutant lease-expires-while-preparing Safe NoLeaseExpiryWhilePreparing \
+	'    /\ ~CPConnected \/ (LateHeartbeats /\ ready)' \
+	'    /\ ~CPConnected \/ (CPConnected /\ ~ready) \/ LateHeartbeats'
 exit $status

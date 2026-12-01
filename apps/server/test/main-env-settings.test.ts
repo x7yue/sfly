@@ -514,7 +514,7 @@ describe("main.ts：报错回显的总表（每个变量 × 带凭据的各种�
 		for (const part of MARK_PARTS) expect(lower, part).not.toContain(part);
 	}, 90_000);
 
-	it("几个变量同时不合法时，说明按固定的顺序排（读的顺序，写在 docs/ARCHITECTURE.md「启动时检查哪些环境变量」）", async () => {
+	it("几个变量同时不合法时，说明按固定的顺序排（读的顺序，写在 docs/ARCHITECTURE.md §6.5「启动时检查哪些环境变量」）", async () => {
 		const order = [
 			"SFLY_GRPC_PORT",
 			"SFLY_PUBLIC_URL",

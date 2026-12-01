@@ -18,28 +18,38 @@ import { nodeNameWithId } from "./node-display.js";
  * 编排的结构规则（docs/SEMANTICS.md §1.2）。保存时只产生警告，触发时必须全部通过。
  * 只读取结构相关的字段，画布上的草稿和已保存的文档都可以直接传进来。
  */
-export interface StructureDocument {
+export interface StructureDocument extends ChainShapeDocument {
 	default_agent?: string | undefined;
-	nodes: readonly {
-		id: string;
-		kind: StoredNode["kind"];
-		agent?: string | undefined;
-		/** 显示名称（子流程入口节点没有，用 `name`）。 */
-		display_name?: string | undefined;
-		/** 子流程入口的名称。 */
-		name?: string | undefined;
-		/** 停止子流程节点要停止的子流程（子流程入口的节点 ID）。 */
-		subflow?: string | undefined;
-		/** 包节点写的超时（秒）。 */
-		timeout?: number | undefined;
-		/** 包节点写的排队超时（秒）。 */
-		queue_timeout?: number | undefined;
-	}[];
-	edges: readonly Pick<StoredOrchestrationDocument["edges"][number], "from" | "to" | "kind">[];
+	nodes: readonly StructureNode[];
 }
 
-type StructureNode = StructureDocument["nodes"][number];
-type StructureEdge = StructureDocument["edges"][number];
+type StructureEdge = Pick<StoredOrchestrationDocument["edges"][number], "from" | "to" | "kind">;
+
+/** 链的形状（谁连着谁、哪些节点是链的起点）只读节点的 ID、种类和连线：链成员、子流程树、布局、注释框的成员用它。 */
+export interface ChainShapeDocument {
+	nodes: readonly { id: string; kind: StoredNode["kind"] }[];
+	edges: readonly StructureEdge[];
+}
+
+type StructureNode = {
+	id: string;
+	agent?: string | undefined;
+	/** 显示名称（子流程入口节点没有，用 `name`）。 */
+	display_name?: string | undefined;
+	/** 停止子流程节点要停止的子流程（子流程入口的节点 ID）。 */
+	subflow?: string | undefined;
+	/** 包节点写的超时（秒）。 */
+	timeout?: number | undefined;
+	/** 包节点写的排队超时（秒）。 */
+	queue_timeout?: number | undefined;
+} & (
+	| {
+			kind: "subflow_entry";
+			/** 子流程入口的名称。 */
+			name: string;
+	  }
+	| { kind: Exclude<StoredNode["kind"], "subflow_entry">; name?: undefined }
+);
 
 export type StructureWarningCode =
 	| "entry_count"
@@ -82,7 +92,8 @@ export interface StructureWarning {
 /** 子流程嵌套深度上限（主链为第 0 层）。 */
 export const MAX_NESTING_DEPTH = 3;
 
-const isStart = (node: StructureNode) => node.kind === "entry" || node.kind === "subflow_entry";
+const isStart = (node: { kind: StoredNode["kind"] }) =>
+	node.kind === "entry" || node.kind === "subflow_entry";
 
 /** 警告里写节点（各段）：「显示名称（节点 ID）」；节点不存在时只写 ID。 */
 const namePartsOf = (byId: Map<string, StructureNode>, id: string): MessagePart[] => {
@@ -91,7 +102,10 @@ const namePartsOf = (byId: Map<string, StructureNode>, id: string): MessagePart[
 };
 
 /** 按连线种类索引的出线 / 入线。只统计两端都存在的连线。 */
-function indexEdges(doc: StructureDocument) {
+function indexEdges<N extends ChainShapeDocument["nodes"][number]>(doc: {
+	nodes: readonly N[];
+	edges: readonly StructureEdge[];
+}) {
 	const byId = new Map(doc.nodes.map((n) => [n.id, n]));
 	const out = { chain: new Map<string, string[]>(), dispatch: new Map<string, string[]>() };
 	const into = { chain: new Map<string, string[]>(), dispatch: new Map<string, string[]>() };
@@ -104,7 +118,7 @@ function indexEdges(doc: StructureDocument) {
 }
 
 /** 有效的调度连线：从异步任务节点连到子流程入口节点。 */
-const isValidDispatch = (byId: Map<string, StructureNode>, edge: StructureEdge) =>
+const isValidDispatch = (byId: Map<string, { kind: StoredNode["kind"] }>, edge: StructureEdge) =>
 	byId.get(edge.from)?.kind === "async" && byId.get(edge.to)?.kind === "subflow_entry";
 
 /** 从 start 沿链上的出线能否走到 target。 */
@@ -455,7 +469,7 @@ function chainOf(members: Map<string, string[]>, nodeId: string): string[] | und
 }
 
 function candidatesOf(
-	doc: StructureDocument,
+	doc: ChainShapeDocument,
 	members: Map<string, string[]>,
 	nodeId: string,
 ): string[] {
@@ -482,7 +496,7 @@ function candidatesOf(
  * 以及这些子流程直接或间接触发的子流程；按触发的先后（广度优先）返回子流程入口的节点 ID。
  * 画布的子流程选择器只列出这些候选，结构检查对其余目标给出警告。
  */
-export function stopCandidates(doc: StructureDocument, nodeId: string): string[] {
+export function stopCandidates(doc: ChainShapeDocument, nodeId: string): string[] {
 	return candidatesOf(doc, chainMembers(doc), nodeId);
 }
 
@@ -491,7 +505,7 @@ export function stopCandidates(doc: StructureDocument, nodeId: string): string[]
  * 节点 ID，它自己在最前。注释框的子流程成员连同它下级的子流程（docs/SEMANTICS.md §1.6）。不是子流程入口时为空。
  */
 export function subflowTree(
-	doc: StructureDocument,
+	doc: ChainShapeDocument,
 	entry: string,
 	chains: ReadonlyMap<string, readonly string[]> = chainMembers(doc),
 ): string[] {
@@ -521,7 +535,7 @@ export function subflowTree(
  * 每条链（主链和各个子流程）上的节点：起点节点 ID → 从起点沿链上的出线走到的节点 ID（按链上顺序，含起点）。
  * 画布按它画子流程区域，运行视图按它把节点对应到链实例。
  */
-export function chainMembers(doc: StructureDocument): Map<string, string[]> {
+export function chainMembers(doc: ChainShapeDocument): Map<string, string[]> {
 	const { out } = indexEdges(doc);
 	const members = new Map<string, string[]>();
 	for (const start of doc.nodes.filter(isStart)) {

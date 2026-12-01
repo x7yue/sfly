@@ -1,4 +1,4 @@
-// 最低支持的 Agent 版本（#436，docs/ARCHITECTURE.md「最低支持的 Agent 版本」）：低于它的 Agent 握手时被拒绝，
+// 最低支持的 Agent 版本（#436，docs/ARCHITECTURE.md §5.5「最低支持的 Agent 版本」）：低于它的 Agent 握手时被拒绝，
 // 报错（Agent 打在自己的标准错误上）、控制面的日志和 Agent 页（列表响应的 rejected_agents）都写明原因和手动升级的下一步；
 // 升级之后连上来就不再列出。Hello 不带时钟读数的连接也被拒绝。真实控制面和数据库，假 Agent 走真实的 gRPC。
 import { agentsApi } from "@sfly/schema";

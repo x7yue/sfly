@@ -1,5 +1,7 @@
 # 让 AI 编程助手直接操作平台：CLI / MCP / skill 调研
 
+> 结论见 [ADR 0021](../adr/0021-ai-assistants-operate-platform-via-cli.md)，下文是当时的调研。
+
 调研日期：2026-11-12（源码链接固定到调研当天各仓库 HEAD 的提交）。背景是 issue #210：AI 编程助手（Claude Code、Codex）现在只能用 `sfly` CLI 开发节点包（init/build/publish/dev/run/skill），查场景、触发和等待运行、读日志 / 指标 / 产物都只能在浏览器里做。#210 讨论应该扩展 CLI、提供 MCP 服务，还是两者都做，再配一份「操作平台」的 skill。本文调研 GitHub、Cloudflare、Supabase、Vercel、Stripe、Sentry、Neon、Google Stitch 的做法，以及 Anthropic 和 MCP 规范的相关说法。只用官方文档、官方博客、官方仓库和规范；查不到的写明「未查到」。
 
 ## 1. 摘要与对 sfly 的建议
