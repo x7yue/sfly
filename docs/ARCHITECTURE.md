@@ -1,6 +1,5 @@
 # sfly 架构设计
 
-> 状态：草案 · 2026-11-13（随 #263 更新：开放 HTTP API 和 API 客户端，用户用它开发自建页面）
 > 术语见 `GLOSSARY.md`，执行语义见 `docs/SEMANTICS.md`，关键决策见 `docs/adr/`。
 
 ---
@@ -114,7 +113,16 @@ proto/              Agent ↔ 控制面的 protobuf 契约（buf 管理，breaki
 packages/schema     场景文档、节点包元信息与 HTTP 接口契约的 schema（zod，导出 JSON Schema 供 Python CLI 校验）
 packages/orchestration  场景文档的纯逻辑（链结构、引用与静态检查、整理布局），前端与控制面共用
 packages/client     API 客户端 @sfly/client（ADR 0022）：类型和路由表从 HTTP 契约生成，构建成 ESM 与类型声明，打成控制面提供下载的安装包
+packages/proto      proto/ 生成的 TypeScript（protobuf-es，pnpm gen），控制面用
+std/                标准节点包 sfly-std（Python）
+testdata/           测试用的节点包，和几份多处共用的用例表（JSON）
+evals/assistant     助手评测集：题目、假的模型端点、骨架验收
 docs/               架构、语义规范、ADR；docs/guide 是用户文档（ADR 0013：前端「开发文档」、控制面原文与 /llms.txt、SDK 里的 skill 都出自它）
+scripts/            仓库检查（pnpm lint 的文档、术语、shell 等检查）、发布与冒烟脚本、CI 辅助；测试在 scripts/tests
+biome-plugins/      Biome 的自定义检查（GritQL）
+.githooks/          推送前钩子（pre-push）
+.github/            CI 与发布的工作流
+.agents/skills      仓库自带的代理技能；.claude/skills 下是指向它们的软链
 ```
 
 - JS/TS 使用 pnpm 的工作区（workspace）；Rust 使用 cargo；Python 使用 uv。
@@ -258,56 +266,9 @@ sfly-package.json     元信息：包名、版本、Python 版本要求、节点
 - 供其它 Agent 连接的端口（ADR 0019，`agent/src/peer.rs`）：Agent 在所有网卡上监听 `--listen-port`（默认 50052），提供 gRPC 服务 `AgentPeer`（`proto/sfly/agent/v1/peer.proto` 的 `Describe`：名称、版本、能力、是否校验票据）和每项 Agent 能力各自的服务（例如 `files.proto` 的 `AgentFiles`）。**每次调用要带控制面签的票据**（#504，gRPC 元数据 `sfly-peer-ticket`，JWT/EdDSA，`agent/src/peer_auth.rs`）：调用方 Agent 用派发时随 `AssignTask.referenced_agents` 下发的那一张（节点代码看不到），助手服务用每一轮 `prompt` 里给工作台的那一张；被调用的 Agent 用 Welcome、`PeerKeys` 里的公钥验签，核对目标是自己、项目是自己的、没过期（用 Welcome 的控制面时间加本机单调时钟，ADR 0018），`Describe` 也要票据。没过的以 `UNAUTHENTICATED` 拒绝，节点的调用以 `permission_denied` 失败、写明原因；刚启动、还没收到 Welcome 时以 `UNAVAILABLE` 拒绝，调用方当成连不上、照常重连（下载续传、监听目录不就此放弃）；Welcome 没有项目（#504 之前的控制面）时一律以 `UNAUTHENTICATED` 拒绝，写明这台 Agent 不属于任何项目；断线期间沿用上一次的项目和公钥（票据离线验，过期照常按控制面时间往前走），所以**控制面停用的钥匙**（`rotate-peer-key --revoke-old`，或旧钥匙到了停用时间）这台 Agent 要等收到**不再含这把公钥**的 Welcome 或 `PeerKeys` 之后才不再认：断线期间收不到；管理命令改的是库，控制面最多 30 秒后才刷新手上的公钥清单，这之前重连拿到的 Welcome 仍可能带着它。这段时间里，控制面用这把钥匙正常签出的单张票据仍然验得过，但最迟到它自己的过期时间失效：任务的票据是任务超时加 10 分钟、最长 7 天，会话的票据 25 分 23 秒（一轮最长 20 分钟 + 停止最多 23 秒 + 5 分钟），管理命令签的最长 60 分钟。这个上限只对控制面签出的票据成立：私钥泄露时，别人用它自签的票据过期时间由他定，这台 Agent 要到收到不含这把公钥的清单才拒绝它，离线的 Agent 什么时候收到没有上限；对方是不校验票据的旧版本（`Describe` 没有 `verifies_tickets`）时调用方不调用它，报版本过旧。签名钥匙、轮换、管理命令见 README「部署与运维」。监听不了（端口被占用等）时照常执行任务，原因随 Hello 上报。Hello 带上能力列表（`agent/src/capabilities/`）、端口和安装时显式配置的对外地址 `--public-address`；控制面另记连接来源地址，对外地址取显式配置的，否则取来源地址（`apps/server/src/agents/agent-endpoint.ts`），Agent 页显示。
 - 画布上按名称选择 Agent。
 
-### 5.2 协议（`proto/sfly/agent/v1/agent.proto` 草图）
+### 5.2 协议（`proto/sfly/agent/v1/agent.proto`）
 
-```proto
-service AgentGateway {
-  // RPC 名用 Session：tonic 生成的客户端已有构造函数 connect()，同名会冲突
-  rpc Session(stream AgentMessage) returns (stream ServerMessage);
-}
-
-message AgentMessage {
-  oneof body {
-    Hello         hello      = 1;  // name, token, agent_version, os, arch, slots,
-                                   // installed_packages, dev_packages, running_tasks,
-                                   // agent_time_unix_ms、monotonic_ms：建立这次连接的「单调时钟读数 → 控制面时间」
-                                   // 对应关系并测时钟偏差（ADR 0018）；
-                                   // capabilities、peer：Agent 能力及版本，供其它 Agent 连接的端口、显式配置的对外地址、
-                                   // 监听失败的原因（ADR 0019）
-    Heartbeat     heartbeat  = 2;  // running_tasks：Agent 实际持有的任务，只续约这些；
-                                   // update：更新状态（无 / 下载中 / 等待任务结束 / 替换中 / 失败 / 需要手动升级）；
-                                   // agent_time_unix_ms、monotonic_ms：更新时钟偏差；换算偏差超过 2 秒时重新估算
-                                   // 这次连接的「单调时钟读数 → 控制面时间」对应关系（#389，agent-clock.ts 的 ConnectionClock）；
-                                   // Welcome 之后的第一次表示 Agent 已准备好环境，控制面从这时起派发
-    TaskStarted   started    = 3;  // 执行器子进程真正启动：任务从派发阶段进入 running
-    LogBatch      logs       = 4;  // task_id, [seq, ts, stream, level, text]
-    Progress      progress   = 5;  // task_id, current, total, message（合并为每秒最多一次）
-    TaskResult    result     = 6;  // task_id, attempt, status, outputs_json, error{kind, message}
-    InstallStatus install    = 7;
-    MetricBatch   metrics    = 8;  // task_id, attempt, [name, 秒, value, min, max, labels], dropped_points
-                                   // （按「任务 × 序列（指标名 + 标签）× 单调时钟秒」合并，每秒最多一批；每个点带 Agent 时间和这一秒的单调时钟读数；断线排队有上限，丢弃最早的点）
-    Notification  notification = 9;  // task_id, attempt, event_json：ctx.notify 写进事件管道的那一行原文，Agent 不解析；
-                                     // 排在之前的日志之后，断线排队与日志相同（ADR 0020）
-    ActionSummary action_summary = 10;  // task_id, attempt, event_json：最新一份 action_summary 的原文，Agent 不解析；
-                                        // 每个任务每秒最多一份、结果之前发完，断线期间每个任务只排队最新的一份
-    ActionBatch   actions    = 11;  // task_id, attempt, [时间, 单调时钟读数, 开始 | 结束 | 标记]：动作和标记的明细，
-                                    // 约每 100 毫秒一批、结果之前发完，断线排队与日志相同
-  }
-}
-
-message ServerMessage {
-  oneof body {
-    Welcome    welcome = 1;  // 对 running_tasks 的处置：继续 / 放弃；心跳间隔、SDK wheel、PyPI 与 GitHub Release 镜像；
-                             // package_index_url：控制面的包索引 `<对外地址>/simple/`（#556，字段 10，只增，旧控制面为空）；
-                             // 目标 Agent 版本（控制面版本）与对应架构的 Agent 二进制地址、sha256
-    AssignTask assign  = 2;  // TaskSpec：task_id, attempt, package@version, node,
-                             //           inputs_json（已解析引用）, timeout, artifact_upload_url
-    CancelTask cancel  = 3;  // task_id, force
-    Ack        ack     = 4;
-    UpdateNow  update_now = 5;  // 立即更新：按取消流程终止手上的任务，然后替换（5.5）
-  }
-}
-```
+消息、字段和字段编号只写在 `proto/sfly/agent/v1/agent.proto`，每条消息的含义和收发规则写在它的注释里，这里不再抄一份。概要：一个服务 `AgentGateway`，一条双向流 `Session`；Agent 发 `AgentMessage`（Hello、心跳、任务开始、日志、进度、结果、安装状态、指标、通知、动作摘要、动作明细），控制面发 `ServerMessage`（Welcome、派发任务、取消、Ack、立即更新、能力端口的公钥）。
 
 - 连接由 Agent 主动发起，任务由控制面在流上推送；一个 Agent 同时最多执行 `slots` 个任务。
 - 结果上报按 `task_id + attempt` 幂等处理。
@@ -515,6 +476,13 @@ Agent 的目标版本就是控制面的版本（Welcome 下发，高于或低于
 | 动作明细 | `task_actions` 每个动作、标记一行：任务、动作 ID、父动作 ID、层级、名称、字段、开始与结束的控制面时间和 Agent 时间、开始的单调时钟读数、耗时、结果、失败原因、修订号。控制面时间由 SDK 写的单调时钟读数按这次连接的对应关系折算，耗时取结束与开始两个读数之差（Agent 的系统时间被改动不影响）；字段用 `json` 存，保留写入的先后；名称、字段（键和值）、失败原因里的 secret 值打码，再按 SDK 同一组上限截断（名称 64、字段值 256、原因 4096 个字符，字段的键按 64 个字符兜底，`actions/action-text.ts`，和摘要共用）。控制面兜底的上限：每个任务最多 10 万条，每种名称最多 5 万条（补发的失败动作只算进合计），超出的丢弃，按名称记下丢弃的个数和其中最早的开始时间（`task_action_names`），并在任务日志里写一行 system 级别的警告，每个任务只写一次（`tasks.action_capped`）。任务结束（成功、失败、取消、`agent_lost`）以后还没结束的动作，读取时记为未结束，结束时间取任务的结束时间；之后才到的明细（结束和新开始的，Agent 在结果之前就发完了明细（ADR 0015），之后才到的只可能是断线补发）整批丢弃：写入前在事务里锁住任务行、确认还在执行，所以未结束定格在任务结束的那一刻，时间线上的动作条不会超出尝试的结束。库里已有的动作在同一批里重复开始又结束时，重复的开始被忽略、结束照样补到已有的行上 | `GET /tasks/:id/actions`：按开始时间从新到旧分页（游标不透明），可以按名称、只看失败筛选，同时返回起点落在这一页范围里的只计数的段（见下）；`GET /tasks/:id/actions/events`：SSE，推送摘要和新写入、刚结束的明细，事件 ID 是修订号（`tasks.action_rev`，每写入一批加一），断线后按 `Last-Event-ID` 接上；任务结束时推送一份正在做的为空的摘要和记为未结束的明细 |
 | 指标 | PG 按天分区的分段表 `metric_segments`（ADR 0009；一段最多 120 点、行内压缩，当前段约每 10 秒重写一次，任务结束立即写入）+ 摘要表 `metric_series`，两者都以「任务 × 指标名 × 标签（`labels` jsonb，不带标签为 `{}`）」区分序列；点按控制面时间（Agent 的单调时钟读数按连接的对应关系折算，ADR 0018）排序、去重和分区，每个点另存 Agent 时间（段里的 `agent_offsets`：每点「Agent 时间 − 控制面时间」，全段相同时只存一个元素），对 Agent 时间不做范围检查；标签键与节点类型声明不一致的点被丢弃并计入任务的丢弃数；单个任务上限约 50 MB（所有序列合计）（`SFLY_METRIC_LIMIT_MB`，按每点 28 字节折算），超出后截断；单个任务最多 1000 个序列（固定，不带标签的指标各算 1 个并预留名额），SDK 先执行一次（新序列的点丢弃，每个指标写一次警告），控制面兜底：新序列的点丢弃并计入丢弃数、任务记「序列超限」标记（`tasks.metric_series_capped`），已有序列照常写入，与 50 MB 上限互不影响 | `GET /runs/:id/metrics/summary`：每个任务每个序列（带 `labels`）的点数、最小、最大、平均、最新值、首尾的控制面时间与 Agent 时间，以及截断标记 `truncated` 和序列超限标记 `series_capped`；`GET /runs/:id/metrics`：运行的指标目录（每个包节点的指标声明、含默认图表的图表定义、主指标，每次尝试的摘要、截断标记和序列超限标记；图表定义来自锁定的节点包版本，dev 版本取任务所在 Agent 当前加载的声明）；`GET /runs/:id/metrics/series`：一个节点（默认最新一次尝试）按时间范围（控制面时间）和目标点数降采样的序列（带 `truncated`、`series_capped`；每项 `{name, labels, buckets}`，每个序列分别降采样，按指标名查询时返回这个指标的全部序列），每个桶给出起始的控制面时间 `time`、桶里最后一个点的 Agent 时间 `agent_time`、最小、最大（尖峰可见）、平均、最新值（升级之前存下的数据没有控制面时间，`time` 为 null），整段落在一个桶内时直接用段摘要，内存中尚未写库的点也包括在内；运行事件流的 `metrics` 事件推送执行中任务新收到的点（每个点带 `labels`、控制面时间 `time` 和 Agent 时间 `agent_time`），断线后用序列接口补齐；`GET /runs/:id/metrics/platform`：平台自带图表（节点耗时、重试次数、排队与等待时长，并发任务数与 Agent 槽位占用），全部由任务记录推导，不另存数据；运行结束超过指标保留期后摘要、目录与序列接口返回 `expired: true`（不含数据），平台自带图表不受影响 |
 | 产物 | 磁盘；单个任务的产物总大小默认上限 1 GB（`SFLY_ARTIFACT_LIMIT_MB`，换算成字节后要在 1 到 2^53 − 1 之间：不是数、`Infinity`、太大的值控制面启动时就报错退出，因为它随任务下发给 Agent，下发不了会让派发出错），随任务下发给 Agent；SDK 保存时、Agent 上传前先检查，控制面上传接口也拒绝（413，请求带长度时不读请求体），超限的任务以 `env_error` 失败；同一个任务的上传在控制面里一个接一个做（并发上传时合计也不超过上限，#588），读请求体时 60 秒没有收到数据的上传以 408 `upload_idle_timeout` 结束（不存、回了响应就关掉连接、放开队列：不然 Agent 重试的上传永远排在卡住的那份后面，任务收不了尾；计时只在等客户端发数据时开着，写盘、记账、排队的时间不算）；上传先写进 `<数据目录>/artifacts/.uploading/` 下的临时文件（`.upload-<uuid>`），写完才 `rename` 成产物（临时文件不放在任务的产物目录里：产物的名字也可以是 `.upload-…`，不能和临时文件混在一起）；被拒绝或出错时先等写入流关闭、再删临时文件（写入流是异步建出文件的，出错得早的上传——分块上传第一块就超限、空闲超时——先删就删了个还不存在的文件，随后文件才出现，留下零字节的临时文件，#649），控制面启动时在开始监听之前把这个目录整个清掉（上次进程被杀、断电时留下的；清不掉只记日志，不挡住启动），升级之前留在任务目录里的 `.upload-…` 零字节文件随所属运行的保留期清理一起删；上传的请求体一律按原始字节收，不看 `Content-Type`（上传的路由去掉了框架自带的 `text/plain`、JSON 解析器，请求里带了的 `Content-Type` 不管写的是什么，在解析之前一律改成字节流（写得不成样子的框架本来会回 415），`ArtifactStore` 也拒绝字符串块：以前这类请求体在到达存储之前就被读成字符串或对象，大小按字符数记、按重新编码后的字节存，合计守不住上限，#665） | 通过输出中的引用下载（运行视图里显示为下载链接） |
+
+**任务上报的准入**（#455，`src/reports/report-admission.ts`）：Agent 上报的每一类消息进来时要回答同一组问题——任务存在吗、是这台 Agent 的吗（项目 + 名字）、尝试号对吗、任务还在接收这种上报的状态吗、过了保留期吗、时间怎么折算、哪些值要打码，只在这一处回答。
+
+- 各类上报在 `REPORT_RULES` 里声明规则：核不核对尝试号（指标、结果核对）、哪些状态接收（日志、进度、指标、通知任何状态都收；动作只在执行中收，摘要准入时就看，明细在写入的事务里锁住任务行再看；结果收派发阶段和执行阶段；产物另收取消前开始执行过的）、按哪一列算保留期（动作、产物看运行的 `purged_at`，指标看 `metrics_purged_at`）。
+- 日志、进度、指标、动作摘要、动作明细、通知经同一个入口 `admitReport`：任务 ID 不是 UUID、任务不存在、不是这台 Agent 的、尝试号不对、状态不收、过了保留期的丢弃，不报错、不计数；缓存的任务不是这台 Agent 的时重新读一次（缓存可能是派发之前读到的）。都收时拿着运行的闸门（`TaskLogs.withRunSecrets`，见上表「日志」一行）写：加密副本已经删除时丢弃、计数，写入拿到打码用的值集合和按这次连接折算控制面时间的函数（没带单调时钟读数时取收到消息的时刻，消息一到就取）。
+- 结果（引擎的事务里锁住任务行）、产物（HTTP 上传，归属由凭据检查）用同一组判断函数（`rejectionOf`、`accepting`），不另写一份。
+- 新增一类上报只加一条规则（`test/report-admission.test.ts` 用一类假想的上报演示）。各类上报怎么读任务（日志、指标有自己的缓存，动作、通知每次查）、写进哪里仍由各自负责。
 
 只计数的段（`CountOnlyPeriod`）告诉看明细的人哪段时间、哪种名称有多少个动作或标记没有明细、为什么：
 
@@ -872,13 +840,3 @@ Agent 的目标版本就是控制面的版本（Welcome 下发，高于或低于
 - 节点大量输出 stdout：本机上 Agent 的日志转发跟得上读管道（每秒 10 MiB 的长行、每秒约 10 万行的短行都是），端到端的速率达不到让 #75 的无界通道积压的程度，这一项区分不出 #75 修复前后，只是「日志完整、副本有上限、内存有上限」的回归检查。#75 的回归测试应放在 Agent 的单测里，人为拖慢转发环节。
 - 两台 Agent 之间传输大文件：两台 Agent 在同一台机器上，经回环网卡传输、源文件多半在页缓存里，测的是 Agent 之间的传输与下载方写盘的开销，不含真实网络的带宽与延迟。可以单独运行：`pnpm perf --only agent-file-transfer`（第一次要构建 release Agent 与打包控制面；之后加 `--no-build`）。
 - Agent 断线：一个任务每个指标每秒只合并出 1 个点，断线 5 分钟也远到不了默认的 50 万点指标排队上限，所以这一项把上限调成 10 个点来验证丢弃与计数；50 万点排满时的内存没有测到（日志排队的 64 MiB 是排满了测的）。
-
-## 8. 分阶段计划
-
-| 阶段 | 内容 | 验收 |
-|---|---|---|
-| P0 契约 | `proto/`、`packages/schema`、语义规范定稿；手写 S1–S3 的场景文档 | 契约评审通过 |
-| P1 最小闭环 | 引擎（单链、包节点、取消、超时、重试）；Rust Agent；SDK 运行时 + CLI（build/publish）；最简画布；实时日志 | S1 跑通 |
-| P2 完整语义 | 异步任务节点和子流程嵌套；定时节点、Sleep 节点；always；控制面重启恢复；Agent 断线处理 | S2、S3 跑通 |
-| P3 编辑体验 | 场景版本、409 冲突处理、在线编辑者提示；版本对比；日志分页和下载；产物；`sfly dev` | 两人同时编辑同一个场景时能正确提示 |
-| P4 完善 | 日志和产物保留清理；Agent 自动升级；Windows Agent | 可推广 |
