@@ -8,7 +8,7 @@ import { ErrorMessage } from "#/components/feedback/error-message";
 import { NodeNameInline } from "#/components/node-name";
 import { useShortcut } from "#/components/shortcuts";
 import { runStatusView, StatusDot, StatusPill } from "#/components/status";
-import { MemberText, UntrustedText } from "#/components/untrusted-text";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { TriggeredAt } from "#/components/via-tag";
 import { useRunFocus } from "#/focus/use-run-focus";
 import { apiQuery } from "#/lib/api";
@@ -38,11 +38,11 @@ import { useMonitorActions, useTimeAxis } from "./monitor-state";
 import type { MonitorView } from "./monitor-view";
 import { RunPresetInfo } from "./RunPresetInfo";
 import {
-	chainParts,
 	chainRunStatus,
 	failureAttempt,
 	failureMessageSeparator,
 	failureSummary,
+	monitorChainName,
 	orderedChains,
 	type RunFailure,
 	runFailure,
@@ -178,48 +178,44 @@ export function MonitorTopBar({
 			{run.preset && <RunPresetInfo preset={run.preset} />}
 			<ViewTabs view={view} onChange={onViewChange} />
 			{failure && summaryShown && <FailureSummary failure={failure} />}
-			<ul
-				aria-label="各链状态"
-				data-fit-chains
-				// 放不下摘要旁边时收起：宽度 0、不可见、不进辅助技术，但仍留在页面里（才量得出它要多宽，放得下了再显示）；
-				// 负的左外边距抵掉它和前一项之间的间距。
-				{...(chainsFit ? {} : { "aria-hidden": true, inert: true })}
-				className={cn(
-					"m-0 flex min-w-0 shrink-1000 list-none gap-1.5 overflow-hidden p-0 max-xl:hidden",
-					!chainsFit && "invisible -ml-2.5 w-0 shrink-0",
-				)}
-			>
-				{chains.slice(0, MAX_CHAIN_BADGES).map((chain) => {
-					const s = chainRunStatus(chain, run.cancel !== null);
-					return (
-						<li key={chain.id}>
-							<Badge
-								title={untrustedPartsPlain([...chainParts(chain), fixed` · `, untrusted(s.label)])}
-							>
-								{chain.depth === 0 ? (
-									"主链"
-								) : (
-									<span className="font-mono">
-										{chain.name ? (
-											<MemberText field="subflow.name" text={chain.name} />
-										) : (
-											<MemberText field="node.id" text={chain.chain_id} />
-										)}{" "}
-										· {shortId(chain.id).slice(0, 4)}
-									</span>
-								)}
-								<StatusDot kind={s.kind} />
-								<span className="sr-only">{s.label}</span>
-							</Badge>
+			{/* 只有主链时不写：运行状态旁边已经写着它的状态，链路区和时间线里也各有一行（#808）。 */}
+			{chains.length > 1 && (
+				<ul
+					aria-label="各链状态"
+					data-fit-chains
+					// 放不下摘要旁边时收起：宽度 0、不可见、不进辅助技术，但仍留在页面里（才量得出它要多宽，放得下了再显示）；
+					// 负的左外边距抵掉它和前一项之间的间距。
+					{...(chainsFit ? {} : { "aria-hidden": true, inert: true })}
+					className={cn(
+						"m-0 flex min-w-0 shrink-1000 list-none gap-1.5 overflow-hidden p-0 max-xl:hidden",
+						!chainsFit && "invisible -ml-2.5 w-0 shrink-0",
+					)}
+				>
+					{chains.slice(0, MAX_CHAIN_BADGES).map((chain) => {
+						const s = chainRunStatus(chain, run.cancel !== null);
+						return (
+							<li key={chain.id}>
+								<Badge
+									title={untrustedPartsPlain([
+										...monitorChainName(chain),
+										fixed` · `,
+										untrusted(s.label),
+									])}
+								>
+									<UntrustedParts parts={monitorChainName(chain)} />
+									<StatusDot kind={s.kind} />
+									<span className="sr-only">{s.label}</span>
+								</Badge>
+							</li>
+						);
+					})}
+					{chains.length > MAX_CHAIN_BADGES && (
+						<li>
+							<Badge>+{chains.length - MAX_CHAIN_BADGES} 条</Badge>
 						</li>
-					);
-				})}
-				{chains.length > MAX_CHAIN_BADGES && (
-					<li>
-						<Badge>+{chains.length - MAX_CHAIN_BADGES} 条</Badge>
-					</li>
-				)}
-			</ul>
+					)}
+				</ul>
+			)}
 			{/* 空白占位：几乎只拿摘要放下全文之后剩的宽度。摘要的伸展系数是 100000、占位是 1：摘要没到它的全文宽度时，占位只分到十万分之一的
 			    富余（摘要 100 对占位 1 的话，摘要放下全文前就被分走 1%，几个像素，截成省略号，而各链状态已经显示着）。占位的系数不能
 			    取成小数：伸展系数加起来不到 1 时，浏览器只分出这个和那么多的富余（没有失败摘要时占位是唯一能伸展的，右边的按钮就推不到右边了）。 */}

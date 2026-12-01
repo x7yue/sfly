@@ -20,9 +20,7 @@ import {
 	type OnEdgesChange,
 	type OnNodesChange,
 	ReactFlow,
-	type Rect,
 	useReactFlow,
-	useStore,
 	useStoreApi,
 	ViewportPortal,
 } from "@xyflow/react";
@@ -39,9 +37,6 @@ import {
 } from "react";
 import { useShortcut } from "#/components/shortcuts";
 import { UntrustedParts } from "#/components/untrusted-text";
-import { ACTION } from "#/lib/copy";
-import { dialogOpen, isEditable, onCanvasFocus } from "#/lib/focus";
-import { shortcutText } from "#/lib/shortcuts";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { AnnotationBoxes } from "./AnnotationBoxes";
 import {
@@ -53,7 +48,7 @@ import {
 	hasDropEffect,
 } from "./annotation-drop";
 import { CanvasDock, type CanvasTool, DOCK_CLEARANCE } from "./CanvasDock";
-import { type CanvasMenuTarget, FitViewMenuItem, menuAnchor } from "./CanvasMenu";
+import { type CanvasMenuTarget, FitViewMenuItem, MENU_LABEL, menuAnchor } from "./CanvasMenu";
 import { SelectionToolbar } from "./CanvasToolbar";
 import {
 	type AnnotationEdit,
@@ -66,63 +61,40 @@ import {
 } from "./context";
 import { edgeTypes } from "./FlowEdge";
 import { type DocEdge, docEdgeOf, edgeId, layoutOf, type SfEdge, type SfNode } from "./flow";
-import { createFrameScheduler, followViewport, framedInView, rectInView } from "./follow";
+import { rectInView } from "./follow";
 import {
 	type CanvasInsets,
 	DOCK_SPACE,
 	FIT_MAX_ZOOM,
 	FLOAT_GAP,
-	LOD_FAR_THRESHOLD,
-	LOD_THRESHOLD,
 	MAX_ZOOM,
 	MIN_ZOOM,
 	MINIMAP_SIZE,
 	NODE_HEIGHT,
 	NODE_WIDTH,
+	unionOf,
 } from "./geometry";
 import { MinimapAnnotations } from "./MinimapAnnotations";
-import { useMinimap } from "./minimap-state";
+import { minimapLook, useMinimap } from "./minimap-state";
 import { VIEWPORT_MS, viewportDuration } from "./motion";
 import { nodeTypes } from "./NodeCard";
-import { isNavigationKey, navigateChain } from "./navigation";
 import { SubflowRegions } from "./SubflowRegions";
 import {
 	type CanvasSelection,
-	extendNodes,
 	isNodeSelected,
-	latestNode,
 	multipleNodes,
 	NO_SELECTION,
 	selectAnnotation,
 	selectedAnnotation,
 	selectNode,
 	selectNodes,
-	soleNode,
 	toggleNode,
 	withSelectChanges,
 } from "./selection";
+import { useCanvasKeyboard } from "./use-canvas-keyboard";
+import { type FollowExecution, useFollowCamera } from "./use-follow-camera";
 import { readableViewport } from "./viewport";
-
-/**
- * 跟随执行（运行状态）：镜头框住 `running`（执行中的节点，含子流程区域，规则见 follow.ts）。打开时马上框，
- * 之后执行前沿（`running`）变化后停留 follow.ts 的 `FOLLOW_DWELL_MS` 才平移；只移动镜头，不改选中的节点。
- * 拖动画布、缩放（滚轮或工具条的按钮），或用方向键把选中移到视野外的节点（镜头平移过去）时关闭，并在读屏的实时区域播报。
- */
-export interface FollowExecution {
-	/** 跟随着；运行结束后是 false。 */
-	active: boolean;
-	/** 不能打开（运行结束）：按钮禁用，F 不生效。 */
-	disabled: boolean;
-	/** 执行中的节点（画布上的 ID）。 */
-	running: readonly string[];
-	/** 按钮和 F 切换：这是用户的选择，要记住。 */
-	onChange(active: boolean): void;
-	/**
-	 * 画布自己在拖动、缩放和键盘选到视野外时停止跟随：只在当前页面有效，不是用户的选择，刷新后回到按钮或 F 上次选的状态。
-	 * 之后按钮或 F 恢复。
-	 */
-	onPause(): void;
-}
+import { ZoomVariables } from "./zoom-text";
 
 /**
  * 可配置的编排画布（#35；以 xyflow 官方 React Flow UI 组件为起点）：铺满容器，控件悬浮在上面。
@@ -211,6 +183,8 @@ export interface FlowCanvasProps {
 	children?: ReactNode;
 }
 
+export type { FollowExecution } from "./use-follow-camera";
+
 const NO_ANNOTATIONS: readonly Annotation[] = [];
 
 /** 正在拖动的一组节点：抓着的是哪个，是否按住 Alt（从原来的注释框里拖出）。 */
@@ -224,18 +198,6 @@ interface NodeDrag {
 const SELECTION_TOOLBAR_GAP = 14;
 /** 拖动提示离卡片底边多远（画布坐标）。 */
 const DROP_HINT_GAP = 10;
-
-/** 一组矩形的外接矩形。 */
-function unionOf(rects: readonly Rect[]): Rect {
-	const x = Math.min(...rects.map((r) => r.x));
-	const y = Math.min(...rects.map((r) => r.y));
-	return {
-		x,
-		y,
-		width: Math.max(...rects.map((r) => r.x + r.width)) - x,
-		height: Math.max(...rects.map((r) => r.y + r.height)) - y,
-	};
-}
 
 export function FlowCanvas({
 	label,
@@ -456,66 +418,12 @@ export function FlowCanvas({
 		fitToRef.current(0);
 	}, [flow.viewportInitialized]);
 
-	// —— 跟随执行：镜头框住执行中的节点，只动镜头 ——
-	const followRef = useRef(follow);
-	followRef.current = follow;
-	const areaRef = useRef(area);
-	areaRef.current = area;
-	/** 上一次框住的执行中节点：卡片长高后看它们还在不在可见区域里。 */
-	const framedRef = useRef<readonly string[] | null>(null);
-	const frameRunning = useCallback(
-		(duration: number, running = followRef.current?.running) => {
-			if (!running) return;
-			const el = wrapper.current;
-			if (!el) return;
-			const viewport = followViewport({
-				running,
-				layout: extent.current.layout,
-				size: { width: el.clientWidth, height: el.clientHeight },
-				area: areaRef.current,
-			});
-			framedRef.current = running;
-			if (viewport) void flow.setViewport(viewport, { duration });
-		},
-		[flow],
-	);
-	const [announcement, setAnnouncement] = useState("");
-	/** 用户自己动镜头（拖动、缩放）或键盘选到视野外的节点：关闭跟随并告诉读屏用户怎么恢复。 */
-	const stopFollowing = useCallback((cause: "manual" | "keyboard") => {
-		const current = followRef.current;
-		if (!current?.active) return;
-		current.onPause();
-		const stopped = `已停止${ACTION.followExecution}，按 ${shortcutText("canvas-follow")} 恢复`;
-		setAnnouncement(cause === "manual" ? stopped : `镜头已移到选中的节点，${stopped}`);
-	}, []);
-	// 什么时候框见 createFrameScheduler；画布卸载时取消等待中的那一次。
-	const followKey = flow.viewportInitialized && follow?.active ? follow.running.join("\n") : null;
-	const [frames] = useState(createFrameScheduler);
-	useEffect(
-		() => frames.update(followKey, () => frameRunning(viewportDuration(VIEWPORT_MS))),
-		[frames, followKey, frameRunning],
-	);
-	useEffect(() => frames.cancel, [frames]);
-	const following = follow?.active ?? false;
-	// 框好以后卡片才长高（多了「正在做」一行）、长出来的部分落到可见区域外时，马上重新框上一次框的那些节点；
-	// 执行前沿的变化照旧等停留时间（上面的 frames）。
-	useEffect(() => {
-		const framed = framedRef.current;
-		const el = wrapper.current;
-		if (!following || !framed || !el) return;
-		const frame = {
-			running: framed,
-			layout,
-			size: { width: el.clientWidth, height: el.clientHeight },
-			area: areaRef.current,
-		};
-		if (!framedInView({ ...frame, viewport: flow.getViewport() })) {
-			frameRunning(viewportDuration(VIEWPORT_MS), framed);
-		}
-	}, [following, layout, flow, frameRunning]);
-	useEffect(() => {
-		if (following) setAnnouncement("");
-	}, [following]);
+	const { announcement, stopFollowing, reframe } = useFollowCamera({
+		follow,
+		area,
+		layout,
+		wrapper,
+	});
 
 	const canEdit = editable && tool === "pointer";
 	const selectSubflow = useCallback(
@@ -652,10 +560,10 @@ export function FlowCanvas({
 		[info, selection, ports, grounds, decorateNode, decorateEdge, enteringEdges, regionMeta, fit],
 	);
 	useEffect(() => {
-		const onResize = () => (followRef.current?.active ? frameRunning(0) : fitToRef.current(0));
+		const onResize = () => reframe(0) || fitToRef.current(0);
 		window.addEventListener("resize", onResize);
 		return () => window.removeEventListener("resize", onResize);
-	}, [frameRunning]);
+	}, [reframe]);
 	const touched = useRef(false);
 	const touch = () => {
 		touched.current = true;
@@ -720,7 +628,6 @@ export function FlowCanvas({
 		});
 	};
 
-	// —— 键盘：方向键沿链切换（按住 Shift 是加选）、Enter、Esc、Shift+F10 / 菜单键 ——
 	// 删除选中的节点和连线（Delete / Backspace）：照 React Flow 自己的删除键处理（useGlobalKeyHandler）做，走同一条
 	// deleteElements（onBeforeDelete 把节点整组交给使用方）。React Flow 自己的删除键是挂在 window 上的，不管焦点在哪个面板里
 	// 都会触发（检查器里点一下不是输入框的地方、按钮、页签上按 Backspace 就删了节点，#461），所以关掉它（deleteKeyCode），
@@ -734,7 +641,8 @@ export function FlowCanvas({
 		store.setState({ nodesSelectionActive: false });
 		return true;
 	};
-	const latest = useRef({
+
+	useCanvasKeyboard(wrapper, {
 		nodes,
 		edges,
 		selection,
@@ -745,82 +653,6 @@ export function FlowCanvas({
 		openNodeMenu,
 		stopFollowing,
 	});
-	latest.current = {
-		nodes,
-		edges,
-		selection,
-		editable,
-		onSelect,
-		onEnter,
-		reveal,
-		openNodeMenu,
-		stopFollowing,
-	};
-	useEffect(() => {
-		const focusNode = (id: string) =>
-			requestAnimationFrame(() => {
-				const card = wrapper.current?.querySelector<HTMLElement>(
-					`[data-node-id="${CSS.escape(id)}"]`,
-				);
-				card?.focus({ preventScroll: true });
-			});
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-			const target = event.target instanceof Element ? event.target : null;
-			const root = wrapper.current;
-			if (!root || isEditable(target) || dialogOpen()) return;
-			// 焦点在画布本身（空白处、节点卡片）或页面上没有焦点时才处理，工具条按钮等保持原样（lib/focus 的 onCanvasFocus）。
-			if (!onCanvasFocus(target) || !(target === document.body || root.contains(target))) return;
-			const {
-				nodes,
-				edges,
-				selection,
-				editable,
-				onSelect,
-				onEnter,
-				reveal,
-				openNodeMenu,
-				stopFollowing,
-			} = latest.current;
-			const cardId = target?.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId;
-			if (cardId && (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))) {
-				// 拦下默认行为：浏览器自己的右键菜单不再弹出。
-				event.preventDefault();
-				openNodeMenu(cardId);
-			} else if (isNavigationKey(event.key)) {
-				event.preventDefault();
-				const next = navigateChain(
-					{
-						nodes: nodes.map((n) => ({ id: n.id, kind: n.data.node.kind })),
-						edges: edges.map((e) => ({
-							from: e.source,
-							to: e.target,
-							kind: e.data?.kind ?? "chain",
-						})),
-					},
-					// 多选时从最近选中的节点出发，收成单选。
-					soleNode(latestNode(selection)),
-					event.key,
-				);
-				if (next) {
-					// 按住 Shift（可编辑画布）：走到的节点加进选中的一组，键盘也能多选，再 Tab 到浮动工具条新建注释框（#818）。
-					onSelect(event.shiftKey && editable ? extendNodes(selection, next) : selectNode(next));
-					// 选中的节点在视野外：镜头平移过去，跟随执行不再拉回，所以暂停。
-					if (reveal(next)) stopFollowing("keyboard");
-					focusNode(next);
-				}
-			} else if (event.key === "Enter" && selection.kind !== "none") {
-				event.preventDefault();
-				onEnter?.();
-			} else if (event.key === "Escape" && selection.kind !== "none") {
-				event.preventDefault();
-				onSelect(NO_SELECTION);
-				root.focus({ preventScroll: true });
-			}
-		};
-		document.addEventListener("keydown", onKeyDown);
-		return () => document.removeEventListener("keydown", onKeyDown);
-	}, []);
 
 	// 删除选中的节点和连线：Delete 和 Backspace 在快捷键注册表里各登记一行（canvasOnly：焦点在检查器、大纲等面板里不生效）。
 	useShortcut("canvas-delete", deleteSelected, editable);
@@ -1061,41 +893,4 @@ export function FlowCanvas({
 			</div>
 		</FlowCanvasContext.Provider>
 	);
-}
-
-const MENU_LABEL: Record<CanvasMenuTarget["kind"], string> = {
-	pane: "画布菜单",
-	node: "节点菜单",
-	edge: "连线菜单",
-};
-
-/** 小地图上节点的颜色：编辑模式统一灰色，运行状态（#41）按状态着色。 */
-function minimapLook(run: NodeDecoration["run"]): { fill: string; stroke: string } {
-	switch (run) {
-		case "running":
-			return { fill: "var(--signal-fill)", stroke: "var(--signal-line)" };
-		case "failed":
-			return { fill: "var(--danger-fill)", stroke: "transparent" };
-		case "done":
-			return { fill: "var(--ok-fill)", stroke: "transparent" };
-		case "waiting":
-			return { fill: "var(--warn-fill)", stroke: "var(--warn-line)" };
-		case "stopped":
-			return { fill: "var(--stopped-fill)", stroke: "var(--stopped)" };
-		default:
-			return { fill: "var(--canvas-edge)", stroke: "transparent" };
-	}
-}
-
-/** 把当前缩放比例写到画布容器上（--canvas-zoom、data-lod、data-lod-far），供语义缩放的 CSS 使用。 */
-function ZoomVariables({ target }: { target: React.RefObject<HTMLDivElement | null> }) {
-	const zoom = useStore((s) => s.transform[2]);
-	useEffect(() => {
-		const el = target.current;
-		if (!el) return;
-		el.style.setProperty("--canvas-zoom", String(zoom));
-		el.dataset.lod = String(zoom < LOD_THRESHOLD);
-		el.dataset.lodFar = String(zoom < LOD_FAR_THRESHOLD);
-	}, [zoom, target]);
-	return null;
 }

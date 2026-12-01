@@ -137,7 +137,7 @@ test("链路时间线：链汇总与节点行，排队、执行、失败尝试�
 	// 汇总：只剩链行；点一条链只展开它。
 	await tl.getByRole("button", { name: "汇总" }).click();
 	await expect(tl.locator("[data-node-row]")).toHaveCount(0);
-	await tl.getByRole("button", { name: /子流程 sub/ }).click();
+	await tl.getByRole("button", { name: / sub ← spawn / }).click();
 	await expect(tl.locator("[data-node-row]")).toHaveCount(2);
 	await page.keyboard.press("t");
 	await expect(tl.locator("[data-node-row]")).toHaveCount(0);
@@ -272,7 +272,7 @@ test("时间线的键盘与读屏：链与节点是嵌套列表；有重试的�
 		      - listitem:
 		        - button /^cleanup /
 		  - listitem:
-		    - button /子流程 sub/
+		    - button / sub ← spawn /
 	`);
 
 	// runningScenario 里 verify 失败过一次、正在重试：轨道上有两段。
