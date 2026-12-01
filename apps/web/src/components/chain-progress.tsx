@@ -134,7 +134,7 @@ export function ChainBars({ chains, max }: { chains: readonly ChainProgressData[
 					const label = listChainLabel(chain);
 					return labelled ? (
 						<Fragment key={chain.id}>
-							<span data-chain-label className="flex max-w-32 min-w-0">
+							<span data-chain-label className="flex w-max max-w-32">
 								<Truncate className="text-2xs text-fg-3" parts={chainRowLabel(chain)} />
 							</span>
 							<ChainBar label={label} nodes={chain.nodes} />

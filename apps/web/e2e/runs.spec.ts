@@ -370,6 +370,11 @@ test("有子流程的运行：进度列每行方块前面写链名（主链、�
 	await expect(table.getByRole("row")).toHaveCount(3);
 	const labelled = table.getByRole("row", { name: new RegExp(withSubflow.slice(0, 8)) });
 	await expect(labelled.locator("[data-chain-label]")).toHaveText(["主链", "sub"]);
+	// 进度列按内容收紧（fit）：链名要占住自己的宽度，不能被挤成 0 宽、也不截断这么短的名字。
+	for (const label of await labelled.locator("[data-chain-label]").all()) {
+		await expect(label).toBeVisible();
+		await expect(label.locator('[data-truncated="true"]')).toHaveCount(0);
+	}
 	await expect(labelled.getByRole("img", { name: "子流程 sub 2/2" })).toBeVisible();
 	const plain = table.getByRole("row", { name: new RegExp(mainOnly.slice(0, 8)) });
 	await expect(plain.locator("[data-chain-label]")).toHaveCount(0);
