@@ -16,7 +16,6 @@ import { queueTiming } from "#/agents/queue-timing";
 import { TaskSlot } from "#/agents/TaskSlot";
 import { canUpdateNow, UpdateNowButton } from "#/agents/UpdateNowButton";
 import { useCanAdminAgents } from "#/agents/use-agent-admin";
-import type { FocusByRun } from "#/agents/use-slot-focus";
 import { NodeName } from "#/components/node-name";
 import { Panel } from "#/components/page";
 import { IdleSlots, idleSlotCount, taskChainLabel } from "#/components/slot-cell";
@@ -38,12 +37,9 @@ import { Truncate } from "@/components/ui/truncate";
 export function AgentRack({
 	agent,
 	controlPlaneVersion,
-	runFocus,
 }: {
 	agent: AgentView;
 	controlPlaneVersion: string;
-	/** 占着槽位的任务所属运行的关注项读数（页面按运行读好，`useSlotFocus`）。 */
-	runFocus: FocusByRun;
 }) {
 	const canAdmin = useCanAdminAgents();
 	const headingId = useId();
@@ -105,7 +101,7 @@ export function AgentRack({
 								className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(300px,1fr))] items-start gap-2 p-0"
 							>
 								{agent.running_tasks.map((task) => (
-									<TaskSlot key={task.task_id} task={task} runFocus={runFocus.get(task.run_id)} />
+									<TaskSlot key={task.task_id} task={task} />
 								))}
 								{accepts && idle > 0 && <IdleSlots count={idle} />}
 							</ul>

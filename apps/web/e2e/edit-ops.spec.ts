@@ -20,36 +20,37 @@ import { box, createScenario, expectFocusVisible, overlap, publishPackage } from
 
 const existing = ["entry", "fetch", "dispatch", "ping", "sub_entry", "sub_ping"];
 
-test("工具条「＋」：可搜索的菜单，新节点落在视口中心、不连线；与已有节点重叠时错开；游离节点只警告，可以保存", async ({
+test("工具条「＋」：可搜索的菜单，没选中节点时新节点接在主链的链尾、选中节点时接在它后面；子流程入口不接在链上，落在视口中心，与已有节点重叠时错开，没有调度只警告，可以保存", async ({
 	page,
 	controlPlane,
 }) => {
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
 
-	// 选中了某个节点也不影响：「＋」添加的节点没有来源。
-	await nodeCard(page, "sub_entry").click();
+	// 没选中节点：接在主链的链尾 ping 之后。
 	await dock(page).getByRole("button", { name: "添加节点" }).click();
 	const menu = addMenu(page);
 	await expect(menu).toBeVisible();
 	await expect(menu.getByRole("group", { name: "内置" })).toBeVisible();
 	await expect(menu.getByRole("group", { name: "demo-checks @1.2.0" })).toBeVisible();
-	await expect(menu.getByText(/^新节点不连线/)).toBeVisible();
+	await expect(menu.getByText("新节点接在 ping 之后")).toBeVisible();
 	await expect(menu.getByRole("combobox", { name: "搜索节点类型" })).toBeFocused();
 
-	await menu.getByRole("combobox", { name: "搜索节点类型" }).fill("HTTP");
-	await expect(menu.getByRole("option")).toHaveCount(1);
-	await menu.getByRole("option", { name: /HTTP 检查/ }).click();
+	// 子流程入口不接在链上：填写名称后落在视口中心，不连线。
+	await menu.getByRole("option", { name: /子流程入口/ }).click();
+	const form = menu.getByRole("form", { name: "新建子流程" });
+	await expect(form.getByText(/^子流程入口不接在链上/)).toBeVisible();
+	await form.getByRole("textbox", { name: "子流程名称" }).fill("甲");
+	await form.getByRole("button", { name: "新建子流程" }).click();
 	await expect(menu).toHaveCount(0);
-
-	await expect(nodeCard(page, "http_check_1")).toBeVisible();
-	await expect(nodeCard(page, "http_check_1")).toHaveAttribute("aria-pressed", "true");
-	await expect(nodeCard(page, "http_check_1")).toBeFocused();
-	await expect(page.locator('[data-edge*="http_check_1"]')).toHaveCount(0);
+	await expect(nodeCard(page, "subflow_1")).toBeVisible();
+	await expect(nodeCard(page, "subflow_1")).toHaveAttribute("aria-pressed", "true");
+	await expect(nodeCard(page, "subflow_1")).toBeFocused();
+	await expect(page.locator('[data-edge*="subflow_1"]')).toHaveCount(0);
 	await expect(page.locator("[data-edge]")).toHaveCount(5);
 
 	// 落在视口中心附近（检查器、顶栏之外的区域），不压住已有节点。
-	const added = await box(nodeCard(page, "http_check_1"));
+	const added = await box(nodeCard(page, "subflow_1"));
 	const inspectorBox = await box(page.getByRole("complementary", { name: "检查器" }));
 	expect(Math.abs(added.x + added.width / 2 - inspectorBox.x / 2)).toBeLessThan(300);
 	expect(Math.abs(added.y + added.height / 2 - 450)).toBeLessThan(300);
@@ -58,36 +59,46 @@ test("工具条「＋」：可搜索的菜单，新节点落在视口中心、�
 	}
 
 	// 再加一个：落点被上一个占了，往右下错开。
-	const first = await nodePosition(page, "http_check_1");
+	const first = await nodePosition(page, "subflow_1");
 	await page.keyboard.press("/");
 	await addMenu(page)
-		.getByRole("option", { name: /停止子流程/ })
+		.getByRole("option", { name: /子流程入口/ })
+		.first()
 		.click();
-	await expect(nodeCard(page, "stop_subflow_1")).toBeVisible();
-	const second = await nodePosition(page, "stop_subflow_1");
+	await addMenu(page).getByRole("textbox", { name: "子流程名称" }).fill("乙");
+	await page.keyboard.press("Enter");
+	await expect(nodeCard(page, "subflow_2")).toBeVisible();
+	const second = await nodePosition(page, "subflow_2");
 	if (!first || !second) throw new Error("没有节点位置");
 	expect(second.x).toBeGreaterThan(first.x);
 	expect(second.y).toBeGreaterThan(first.y);
-	const [a, b] = [
-		await box(nodeCard(page, "http_check_1")),
-		await box(nodeCard(page, "stop_subflow_1")),
-	];
+	const [a, b] = [await box(nodeCard(page, "subflow_1")), await box(nodeCard(page, "subflow_2"))];
 	expect(overlap(a, b)).toBe(false);
 	await expect(page.locator("[data-edge]")).toHaveCount(5);
 
-	// 游离节点只产生警告，不阻止保存。
-	await expect(nodeCard(page, "stop_subflow_1")).toContainText("2 警告");
+	// 选中子流程里的 sub_entry 再点「＋」：新节点插在它和 sub_ping 之间。
+	await nodeCard(page, "sub_entry").click();
+	await dock(page).getByRole("button", { name: "添加节点" }).click();
+	await expect(menu.getByText("新节点插在 sub_entry 和 sub_ping 之间")).toBeVisible();
+	await menu.getByRole("combobox", { name: "搜索节点类型" }).fill("HTTP");
+	await expect(menu.getByRole("option")).toHaveCount(1);
+	await menu.getByRole("option", { name: /HTTP 检查/ }).click();
+	await expect(menu).toHaveCount(0);
+	await expect(nodeCard(page, "http_check_1")).toBeFocused();
+	await expect(edge(page, "chain:sub_entry->http_check_1")).toHaveCount(1);
+	await expect(edge(page, "chain:http_check_1->sub_ping")).toHaveCount(1);
+	await expect(page.locator("[data-edge]")).toHaveCount(6);
+
+	// 没有调度的子流程只产生警告，不阻止保存。
 	await page.getByRole("button", { name: /保存/ }).click();
 	await expect(page.getByText("已保存为版本 2")).toBeVisible();
 	const saved = (await headOf(controlPlane, id)) as unknown as {
 		document: { nodes: { id: string }[]; edges: { from: string; to: string }[] };
 	};
-	expect(saved.document.nodes.map((n) => n.id)).toEqual([
-		...existing,
-		"http_check_1",
-		"stop_subflow_1",
-	]);
-	expect(saved.document.edges).toHaveLength(5);
+	expect(saved.document.nodes.map((n) => n.id).sort()).toEqual(
+		[...existing, "subflow_1", "subflow_2", "http_check_1"].sort(),
+	);
+	expect(saved.document.edges).toHaveLength(6);
 });
 
 test("添加节点菜单：最近使用在第一组，最新在前，输入搜索词后消失；刷新后还在，所有场景共用；已锁定的包排在其他包前", async ({
@@ -201,7 +212,7 @@ test("最近使用里只留还能添加的项：存的内容不对时当作没�
 /** 画布空白处（主链下方、子流程区域左侧）。 */
 const BLANK = { x: 200, y: 640 };
 
-test("空白处右键菜单：各项带注册表里的快捷键；「添加节点」的节点落在右键位置、不连线", async ({
+test("空白处右键菜单：各项带注册表里的快捷键，没有「添加节点」（#816）、「粘贴」（#817）；整理布局、撤销、重做", async ({
 	page,
 	controlPlane,
 }) => {
@@ -212,15 +223,11 @@ test("空白处右键菜单：各项带注册表里的快捷键；「添加节�
 	const menu = paneMenu(page);
 	await expect(menu).toBeVisible();
 	await expect(menu.getByRole("menuitem")).toHaveText([
-		"添加节点/",
-		// 打开菜单时不读剪贴板，点了才读（另见 node-clipboard.spec.ts）。
-		"粘贴CtrlV",
 		"整理布局AltShiftF",
 		"适配视图0",
 		"撤销没有可撤销的修改CtrlZ",
 		"重做没有可重做的修改CtrlShiftZ",
 	]);
-	await expect(menu.getByRole("menuitem", { name: /粘贴/ })).toBeEnabled();
 	await expect(menu.getByRole("menuitem", { name: /撤销/ })).toBeDisabled();
 	const menuBox = await box(menu);
 	expect(Math.abs(menuBox.x - BLANK.x)).toBeLessThan(12);
@@ -229,38 +236,21 @@ test("空白处右键菜单：各项带注册表里的快捷键；「添加节�
 		Math.min(Math.abs(menuBox.y - BLANK.y), Math.abs(menuBox.y + menuBox.height - BLANK.y)),
 	).toBeLessThan(12);
 
-	await menu.getByRole("menuitem", { name: /添加节点/ }).click();
+	// 整理布局。
+	const original = await nodePosition(page, "sub_entry");
+	await menu.getByRole("menuitem", { name: /整理布局/ }).click();
 	await expect(menu).toHaveCount(0);
-	const add = addMenu(page);
-	await expect(add.getByRole("combobox", { name: "搜索节点类型" })).toBeFocused();
-	await expect(add.getByText(/^新节点不连线/)).toBeVisible();
-	const addBox = await box(add);
-	expect(Math.abs(addBox.x - BLANK.x)).toBeLessThan(12);
-	await add.getByRole("option", { name: /停止子流程/ }).click();
-
-	await expect(nodeCard(page, "stop_subflow_1")).toBeFocused();
-	await expect(page.locator("[data-edge]")).toHaveCount(5);
-	// 卡片中心就在右键的位置。
-	const card = await box(nodeCard(page, "stop_subflow_1"));
-	expect(Math.abs(card.x + card.width / 2 - BLANK.x)).toBeLessThan(3);
-	expect(Math.abs(card.y + card.height / 2 - BLANK.y)).toBeLessThan(3);
+	await expect.poll(() => nodePosition(page, "sub_entry")).not.toEqual(original);
+	const tidied = await nodePosition(page, "sub_entry");
 
 	// 菜单里撤销、重做。
 	await page.mouse.click(BLANK.x + 300, BLANK.y + 100, { button: "right" });
 	await paneMenu(page).getByRole("menuitem", { name: /撤销/ }).click();
-	await expect(nodeCard(page, "stop_subflow_1")).toHaveCount(0);
+	await expect.poll(() => nodePosition(page, "sub_entry")).toEqual(original);
 	await page.mouse.click(BLANK.x + 300, BLANK.y + 100, { button: "right" });
 	await expect(paneMenu(page).getByRole("menuitem", { name: /撤销/ })).toBeDisabled();
 	await paneMenu(page).getByRole("menuitem", { name: /重做/ }).click();
-	await expect(nodeCard(page, "stop_subflow_1")).toBeVisible();
-
-	// 整理布局。
-	const original = await nodePosition(page, "sub_entry");
-	await page.mouse.click(BLANK.x + 300, BLANK.y + 100, { button: "right" });
-	await paneMenu(page)
-		.getByRole("menuitem", { name: /整理布局/ })
-		.click();
-	await expect.poll(() => nodePosition(page, "sub_entry")).not.toEqual(original);
+	await expect.poll(() => nodePosition(page, "sub_entry")).toEqual(tidied);
 });
 
 test("空白处右键菜单可用键盘操作：方向键移动、Enter 执行、Esc 关闭后焦点回到画布", async ({
@@ -277,32 +267,16 @@ test("空白处右键菜单可用键盘操作：方向键移动、Enter 执行�
 	await page.mouse.click(BLANK.x, BLANK.y, { button: "right" });
 	await expect(menu).toBeFocused();
 	await page.keyboard.press("ArrowDown");
-	await expect(highlighted).toContainText("添加节点");
-	// 禁用的项（粘贴）也能走到（读得到原因），但 Enter 不执行。
-	await page.keyboard.press("ArrowDown");
-	await expect(highlighted).toContainText("粘贴");
-	await page.keyboard.press("ArrowDown");
 	await expect(highlighted).toContainText("整理布局");
-	await page.keyboard.press("ArrowUp");
-	await page.keyboard.press("ArrowUp");
-	await expect(highlighted).toContainText("添加节点");
-	await page.keyboard.press("Escape");
-	await expect(menu).toHaveCount(0);
-	await expect(canvas).toBeFocused();
-
-	// Enter 执行「添加节点」；添加节点菜单 Esc 关闭后焦点也回到画布。
-	await page.mouse.click(BLANK.x, BLANK.y, { button: "right" });
-	await expect(menu).toBeFocused();
 	await page.keyboard.press("ArrowDown");
-	await expect(highlighted).toContainText("添加节点");
-	await page.keyboard.press("Enter");
-	await expect(menu).toHaveCount(0);
-	await expect(addMenu(page).getByRole("combobox", { name: "搜索节点类型" })).toBeFocused();
+	await expect(highlighted).toContainText("适配视图");
+	await page.keyboard.press("ArrowUp");
+	await expect(highlighted).toContainText("整理布局");
 	await page.keyboard.press("Escape");
-	await expect(addMenu(page)).toHaveCount(0);
+	await expect(menu).toHaveCount(0);
 	await expect(canvas).toBeFocused();
 
-	// 「适配视图」：先把画布拖走，再从菜单适配回来。
+	// Enter 执行「适配视图」：先把画布拖走，再用键盘从菜单适配回来；菜单关闭后焦点回到画布。
 	const before = await box(nodeCard(page, "entry"));
 	await page.mouse.move(BLANK.x, BLANK.y);
 	await page.mouse.down();
@@ -310,13 +284,23 @@ test("空白处右键菜单可用键盘操作：方向键移动、Enter 执行�
 	await page.mouse.up();
 	await expect.poll(async () => (await box(nodeCard(page, "entry"))).x).not.toBe(before.x);
 	await page.mouse.click(BLANK.x, BLANK.y, { button: "right" });
-	await menu.getByRole("menuitem", { name: /适配视图/ }).click();
+	await expect(menu).toBeFocused();
+	for (const item of ["整理布局", "适配视图"]) {
+		await page.keyboard.press("ArrowDown");
+		await expect(highlighted).toContainText(item);
+	}
+	await page.keyboard.press("Enter");
+	await expect(menu).toHaveCount(0);
+	await expect(canvas).toBeFocused();
 	await expect
 		.poll(async () => Math.round((await box(nodeCard(page, "entry"))).x))
 		.toBe(Math.round(before.x));
 });
 
-test("Tab 或 / 打开节点搜索；Esc 关闭后焦点回到原处", async ({ page, controlPlane }) => {
+test("/ 或工具条「＋」打开节点搜索，Tab 不再打开（#816）；Esc 关闭后焦点回到原处；新节点接在选中的节点后面", async ({
+	page,
+	controlPlane,
+}) => {
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
 
@@ -338,36 +322,39 @@ test("Tab 或 / 打开节点搜索；Esc 关闭后焦点回到原处", async ({ 
 	await expect(addMenu(page)).toHaveCount(0);
 	await expect(canvas).not.toBeFocused();
 
-	// 用鼠标点过画布空白处后 Tab 打开：Esc 后焦点回到画布。
+	// 用鼠标点过画布空白处：Tab 不打开，/ 打开（没选中节点，接在主链的链尾），Esc 后焦点回到画布。
 	await page.locator(".react-flow__pane").click({ position: BLANK });
 	await page.keyboard.press("Tab");
+	await expect(addMenu(page)).toHaveCount(0);
+	await page.locator(".react-flow__pane").click({ position: BLANK });
+	await page.keyboard.press("/");
+	await expect(addMenu(page).getByText("新节点接在 ping 之后")).toBeVisible();
 	await closeWithEscape();
 	await expect(canvas).toBeFocused();
 
-	// 在节点卡片上用 Tab 或 / 打开：Esc 后焦点回到这张卡片。Tab 接在这个节点后面，/ 不连线。
+	// 焦点在节点卡片上：Tab 不打开；/ 打开，新节点接在这个节点后面，Esc 后焦点回到这张卡片。
 	await nodeCard(page, "ping").click();
 	await page.keyboard.press("Tab");
-	await expect(addMenu(page).getByText("新节点接在 ping 之后")).toBeVisible();
-	// 子流程入口不能接在链上。
-	await expect(addMenu(page).getByRole("option", { name: /子流程入口/ })).toHaveCount(0);
-	await closeWithEscape();
-	await expect(nodeCard(page, "ping")).toBeFocused();
+	await expect(addMenu(page)).toHaveCount(0);
+	await nodeCard(page, "ping").click();
 	await page.keyboard.press("/");
-	await expect(addMenu(page).getByText(/^新节点不连线/)).toBeVisible();
+	await expect(addMenu(page).getByText("新节点接在 ping 之后")).toBeVisible();
+	// 子流程入口不接在链上，照样列出。
 	await expect(addMenu(page).getByRole("option", { name: /子流程入口/ })).toHaveCount(1);
 	await closeWithEscape();
 	await expect(nodeCard(page, "ping")).toBeFocused();
 
-	// 不是链尾的节点：Tab 打开的菜单说明新节点插在它和下一个节点之间（node-menu.spec.ts 覆盖插入的结果）。
+	// 不是链尾的节点：菜单说明新节点插在它和下一个节点之间（node-menu.spec.ts 覆盖插入的结果）。
 	await nodeCard(page, "fetch").click();
-	await page.keyboard.press("Tab");
+	await page.keyboard.press("/");
 	await expect(addMenu(page).getByText("新节点插在 fetch 和 dispatch 之间")).toBeVisible();
 	await closeWithEscape();
 	await expect(nodeCard(page, "fetch")).toBeFocused();
 
-	// 点工具条按钮打开：Esc 后回到按钮。
+	// 点工具条按钮打开：同样按选中的节点，Esc 后回到按钮。
 	await nodeCard(page, "fetch").click();
 	await addButton.click();
+	await expect(addMenu(page).getByText("新节点插在 fetch 和 dispatch 之间")).toBeVisible();
 	await closeWithEscape();
 	await expect(addButton).toBeFocused();
 
@@ -379,10 +366,10 @@ test("Tab 或 / 打开节点搜索；Esc 关闭后焦点回到原处", async ({ 
 		await page.evaluate(() => document.activeElement?.closest('[role="toolbar"]') === null),
 	).toBe(true);
 
-	// 焦点在链尾节点上按 Tab：新节点接在它后面，放在它右侧同一行。
+	// 焦点在链尾节点上按 /：新节点接在它后面，放在它右侧同一行。
 	await nodeCard(page, "ping").click();
 	await expect(nodeCard(page, "ping")).toBeFocused();
-	await page.keyboard.press("Tab");
+	await page.keyboard.press("/");
 	await expect(addMenu(page)).toBeVisible();
 	await page.keyboard.type("停止");
 	await page.keyboard.press("Enter");
@@ -393,7 +380,7 @@ test("Tab 或 / 打开节点搜索；Esc 关闭后焦点回到原处", async ({ 
 
 	// 子流程的链尾同理。
 	await nodeCard(page, "sub_ping").click();
-	await page.keyboard.press("Tab");
+	await page.keyboard.press("/");
 	await expect(addMenu(page).getByText("新节点接在 sub_ping 之后")).toBeVisible();
 	await addMenu(page)
 		.getByRole("option", { name: /HTTP 检查/ })
@@ -424,65 +411,6 @@ test("按 / 后立即输入并回车：渲染帧来得晚时输入也不丢，�
 	await expect(addMenu(page)).toHaveCount(0);
 	await expect(nodeCard(page, "stop_subflow_1")).toBeVisible();
 	await expect(nodeCard(page, "async_1")).toHaveCount(0);
-});
-
-test("从链尾端口拖线到空白处：弹出可以接上的节点菜单，新节点放在松开鼠标的位置", async ({
-	page,
-	controlPlane,
-}) => {
-	const id = await createEditorScenario(controlPlane);
-	await openEditor(page, id);
-
-	const port = (nodeId: string) =>
-		nodeCard(page, nodeId).locator('.react-flow__handle[data-handleid="chain"].source');
-	const dragToBlank = async (nodeId: string) => {
-		const from = await box(port(nodeId));
-		const x = from.x + from.width / 2;
-		const y = from.y + from.height / 2;
-		await page.mouse.move(x, y);
-		await page.mouse.down();
-		await page.mouse.move(x + 40, y + 30, { steps: 4 });
-		await page.mouse.move(x + 80, y + 60, { steps: 4 });
-		await page.mouse.up();
-		return { x: x + 80, y: y + 60 };
-	};
-
-	const drop = await dragToBlank("ping");
-	const menu = addMenu(page);
-	await expect(menu).toBeVisible();
-	await expect(menu.getByText("新节点接在 ping 之后")).toBeVisible();
-	// 子流程入口不能接在链上。
-	await expect(menu.getByRole("option", { name: /子流程入口/ })).toHaveCount(0);
-	const menuBox = await box(menu);
-	expect(Math.abs(menuBox.x - drop.x)).toBeLessThan(12);
-	expect(Math.abs(menuBox.y - drop.y)).toBeLessThan(12);
-
-	// Esc 关闭：焦点回到拖出连线的节点。再拖一次接着选。
-	await expect(menu.getByRole("combobox", { name: "搜索节点类型" })).toBeFocused();
-	await page.keyboard.press("Escape");
-	await expect(menu).toHaveCount(0);
-	await expect(nodeCard(page, "ping")).toBeFocused();
-	await dragToBlank("ping");
-	await expect(menu).toBeVisible();
-
-	// 异步任务节点先换成可以勾选「同时新建子流程」的表单（#187，见 async-subflow.spec.ts），不勾选直接添加。
-	await menu.getByRole("option", { name: /异步任务/ }).click();
-	await menu
-		.getByRole("form", { name: "添加异步任务" })
-		.getByRole("button", { name: "添加" })
-		.click();
-	await expect(edge(page, "chain:ping->async_1")).toHaveCount(1);
-	// 新节点的链入口就在松开鼠标的位置。
-	const inPort = await box(
-		nodeCard(page, "async_1").locator('.react-flow__handle[data-handleid="chain"].target'),
-	);
-	expect(Math.abs(inPort.x + inPort.width / 2 - drop.x)).toBeLessThan(3);
-	expect(Math.abs(inPort.y + inPort.height / 2 - drop.y)).toBeLessThan(3);
-
-	// 从已有出线的端口拖线不能追加（链不能分叉；要插入用节点菜单「在后面添加节点」或 Tab）。
-	await dragToBlank("fetch");
-	await expect(addMenu(page)).toHaveCount(0);
-	await expect(page.getByText("节点 fetch 已有出线，链不能分叉")).toBeVisible();
 });
 
 test("撤销 / 重做：删除节点（连带连线）、移动、参数修改都可以撤销", async ({

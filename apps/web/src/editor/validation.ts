@@ -95,7 +95,7 @@ export function documentFieldErrors(doc: StoredOrchestrationDocument): FieldErro
 }
 
 /**
- * 编辑器顶栏与检查器「检查」标题旁的检查结果，唯一的判断来源：字段错误（不能保存）最先，然后是警告。
+ * 检查状态，只写在编辑器左上（EditorChrome；检查器的「检查」节只列问题，#820）：字段错误（不能保存）最先，然后是警告。
  */
 export function checkSummary(
 	fieldErrors: number,

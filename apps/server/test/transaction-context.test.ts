@@ -2,13 +2,17 @@
 // lint 拦不住（#380）；现在测试里一跑到就抛错，生产里照常给连接、记一条错误日志。这里钉住它抓得到什么、不该抓什么，以及事务里
 // 起的各种异步工作（并行查询、不等待的工作、串行队列、常驻循环）在谁的上下文里跑。
 import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Database, openDatabase } from "../src/db/database.js";
 import {
+	CheckedPool,
 	inTransaction,
 	onPoolInTransaction,
+	outsideTransaction,
+	POOL_IN_TRANSACTION_CODE,
 	POOL_IN_TRANSACTION_ENV,
-	POOL_IN_TRANSACTION_KNOWN_ENV,
 	type PoolInTransaction,
 	PoolInTransactionError,
 } from "../src/db/transaction-context.js";
@@ -92,6 +96,28 @@ describe("事务进行中向连接池要连接：测试里抛错", () => {
 		await expect(leftover).resolves.toBeDefined();
 	});
 
+	it("有意独立（outsideTransaction）：事务里经它用连接池不算，另一条连接上的写入不随事务回滚；它里面起的异步工作也在事务之外", async () => {
+		await database.db.execute(sql`create table independent (v int)`);
+		let nested: Promise<unknown> | undefined;
+		await expect(
+			database.db.transaction(async (tx) => {
+				await tx.execute(sql`select 1`);
+				await outsideTransaction(async () => {
+					expect(inTransaction()).toBe(false);
+					await database.db.execute(sql`insert into independent values (1)`);
+					nested = new Promise((resolve) => setImmediate(resolve)).then(() =>
+						database.db.execute(sql`insert into independent values (2)`),
+					);
+				});
+				expect(inTransaction()).toBe(true);
+				await nested;
+				throw new Error("回滚");
+			}),
+		).rejects.toThrow("回滚");
+		const rows = await database.db.execute(sql`select v from independent order by v`);
+		expect(rows.rows).toEqual([{ v: 1 }, { v: 2 }]);
+	});
+
 	it("事务里并行地用连接池查询：每一条都被抓到", async () => {
 		const events: string[] = [];
 		await database.db.transaction(async () => {
@@ -167,91 +193,6 @@ describe("事务进行中向连接池要连接：测试里抛错", () => {
 	});
 });
 
-describe("已知清单（待 #455 第 2 步决定）：调用位置和事务开在哪两样都对上才不抛，照样报出来", () => {
-	let testDb: TestDatabase;
-	let database: Database;
-	let known: string | undefined;
-
-	beforeEach(async () => {
-		known = process.env[POOL_IN_TRANSACTION_KNOWN_ENV];
-		testDb = await createTestDatabase();
-		database = openDatabase(testDb.url, () => {});
-	});
-	afterEach(async () => {
-		if (known === undefined) delete process.env[POOL_IN_TRANSACTION_KNOWN_ENV];
-		else process.env[POOL_IN_TRANSACTION_KNOWN_ENV] = known;
-		await database.close();
-		await testDb.drop();
-	});
-
-	it("vitest.config.ts 里的清单就是那 2 处，每处都写了调用位置和事务开在哪", () => {
-		expect(JSON.parse(known ?? "[]")).toEqual([
-			{ site: "src/logs/task-logs.ts:727:21", transaction: "src/http/action-routes.ts:18:19" },
-			{
-				site: "src/sessions/session-store.ts:1342:38",
-				transaction: "test/session-store-order.test.ts:606:19",
-			},
-		]);
-	});
-
-	it("清单里的那一处报给登记的处理、不抛；同一个调用位置换一个开事务的地方，和清单之外的位置，照样抛", async () => {
-		const check = preflight({ db: database.db });
-		const other = async () => database.db.execute(sql`select 2`);
-		// 同一个调用位置（check 里那一行），事务开在两个地方。「事务开在哪」取的是事务回调开始执行时异步调用栈里第一个 await 它的
-		// 帧，所以这里各自 await 自己开的事务。
-		const viaA = async () => await database.db.transaction(async () => check());
-		const viaB = async () => await database.db.transaction(async () => check());
-
-		const first = await rejection(viaA());
-		if (!first) throw new Error("没有抛出探测错误");
-		expect(first.event.transaction).toMatch(/test\/transaction-context\.test\.ts:\d+:\d+/);
-		process.env[POOL_IN_TRANSACTION_KNOWN_ENV] = JSON.stringify([
-			{ site: first.event.site, transaction: first.event.transaction },
-		]);
-
-		const events: PoolInTransaction[] = [];
-		const off = onPoolInTransaction((event) => events.push(event));
-		try {
-			await expect(viaA()).resolves.toBeDefined();
-			expect(events.map((e) => [e.kind, e.site, e.transaction, e.known])).toEqual([
-				["query", first.event.site, first.event.transaction, true],
-			]);
-
-			const elsewhere = await rejection(viaB());
-			expect(elsewhere?.event.site).toBe(first.event.site);
-			expect(elsewhere?.event.transaction).not.toBe(first.event.transaction);
-			expect(elsewhere?.event.known).toBeUndefined();
-
-			const outside = await rejection(
-				(async () => await database.db.transaction(async () => other()))(),
-			);
-			expect(outside?.event.site).not.toBe(first.event.site);
-			expect(events).toHaveLength(1);
-		} finally {
-			off();
-		}
-	});
-
-	it("清单只认原样相等：同一个文件、同一个函数里换一行也抛", async () => {
-		const check = preflight({ db: database.db });
-		const via = async () => await database.db.transaction(async () => check());
-		const first = await rejection(via());
-		if (!first) throw new Error("没有抛出探测错误");
-		const line = (at: string, delta: number) =>
-			at.replace(/:(\d+):(\d+)$/, (_, l: string, c: string) => `:${Number(l) + delta}:${c}`);
-		process.env[POOL_IN_TRANSACTION_KNOWN_ENV] = JSON.stringify([
-			{ site: line(first.event.site, 1), transaction: first.event.transaction },
-			{ site: first.event.site, transaction: line(first.event.transaction ?? "", 1) },
-		]);
-		expect(await rejection(via())).toBeInstanceOf(PoolInTransactionError);
-		// 两样都对上就不抛（上面抛错不是因为别的）。
-		process.env[POOL_IN_TRANSACTION_KNOWN_ENV] = JSON.stringify([
-			{ site: first.event.site, transaction: first.event.transaction },
-		]);
-		await expect(via()).resolves.toBeDefined();
-	});
-});
-
 describe("生产里：照常给连接，交给登记的处理记日志", () => {
 	let testDb: TestDatabase;
 	let database: Database;
@@ -305,5 +246,58 @@ describe("只有一个连接的连接池上也抓得到（不必等到卡死）"
 			await single.end();
 			await testDb.drop();
 		}
+	});
+});
+
+describe("装在 databaseOn 造的连接池和 db 实例上（#455 第 1 项第 3 步）", () => {
+	let testDb: TestDatabase;
+	let database: Database;
+
+	beforeEach(async () => {
+		testDb = await createTestDatabase();
+		database = openDatabase(testDb.url, () => {});
+	});
+	afterEach(async () => {
+		await database.close();
+		await testDb.drop();
+	});
+
+	it("直接在 openDatabase 的 db 上开事务（不经任何别的入口）也记进上下文：回调里经一层函数用连接池被抓到；保存点里仍在事务里", async () => {
+		const check = preflight({ db: database.db });
+		const failure = await rejection(
+			database.db.transaction(async (tx) => {
+				expect(inTransaction()).toBe(true);
+				await tx.transaction(async () => {
+					expect(inTransaction()).toBe(true);
+				});
+				await check();
+			}),
+		);
+		expect(failure?.event.kind).toBe("query");
+		expect(database.pool).toBeInstanceOf(CheckedPool);
+	});
+
+	it("别处自己用 drizzle 和 pg.Pool 造的 db，开事务不记进上下文，事务里用它的连接池也报不出来：所以 lint 规则 db-construction 不许别处自己造", async () => {
+		// biome-ignore lint/plugin/db-construction: 这条测试就是要证明自己造的连接池和 db 不带探测
+		const pool = new pg.Pool({ connectionString: testDb.url, max: 2 });
+		try {
+			// biome-ignore lint/plugin/db-construction: 同上
+			const own = drizzle(pool);
+			const result = await own.transaction(async () => {
+				expect(inTransaction()).toBe(false);
+				return await own.execute(sql`select 1`);
+			});
+			expect(result.rows).toEqual([{ "?column?": 1 }]);
+		} finally {
+			await pool.end();
+		}
+	});
+
+	it("报出的错误带固定关键字 pool_in_transaction（说明的开头和 code），日志里按它统计", async () => {
+		const failure = await rejection(
+			database.db.transaction(async () => preflight({ db: database.db })()),
+		);
+		expect(failure?.code).toBe(POOL_IN_TRANSACTION_CODE);
+		expect(failure?.message.startsWith(`${POOL_IN_TRANSACTION_CODE}：`)).toBe(true);
 	});
 });

@@ -1,6 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
 import {
-	clipboard,
 	createEditorScenario,
 	dock,
 	edges,
@@ -12,7 +11,7 @@ import {
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box } from "./support";
-import { twoVersions } from "./versions-support";
+import { showCanvases, twoVersions } from "./versions-support";
 
 // 画布多选（#309）：Shift 框选、Ctrl/⌘ 加选减选、点子流程区域标题选中整个子流程；整组拖动、整组删除各是一步撤销；
 // 检查器显示「已选 N 个节点」；只读的画布不能多选。
@@ -156,7 +155,7 @@ test("多选时按 Enter，焦点移到检查器里第一个可操作的控件",
 	await nodeCard(page, "dispatch").click({ modifiers: ["ControlOrMeta"] });
 	await expect(multiHeading(page, 2)).toBeVisible();
 	await page.keyboard.press("Enter");
-	await expect(inspector(page).getByRole("button", { name: "添加注释框" })).toBeFocused();
+	await expect(inspector(page).getByRole("button", { name: "删除选中的节点" })).toBeFocused();
 });
 
 test("点子流程区域的标题，选中这个子流程链上的全部节点", async ({ page, controlPlane }) => {
@@ -297,29 +296,6 @@ test("Esc 或点空白处取消多选；方向键从最近选中的节点出发�
 	await expect.poll(() => selectedIn(page)).toEqual(["entry"]);
 });
 
-test.describe("多选时复制、创建副本", () => {
-	test.beforeEach(async ({ context }) => {
-		await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-	});
-
-	test("Ctrl+C、Ctrl+D 只提示不支持，不复制任何节点", async ({ page, controlPlane }) => {
-		const id = await createEditorScenario(controlPlane);
-		await openEditor(page, id);
-		await page.evaluate(() => navigator.clipboard.writeText("原来的内容"));
-
-		await nodeCard(page, "fetch").click();
-		await nodeCard(page, "ping").click({ modifiers: ["ControlOrMeta"] });
-		await page.keyboard.press("ControlOrMeta+c");
-		await expect(page.getByText("不能一次复制多个节点")).toBeVisible();
-		expect(await clipboard(page)).toBe("原来的内容");
-
-		await page.keyboard.press("Control+d");
-		await expect(page.getByText("不能一次给多个节点创建副本")).toBeVisible();
-		await expect(page.locator("[data-node-id]")).toHaveCount(6);
-		expect(await selectedIn(page)).toEqual(["fetch", "ping"]);
-	});
-});
-
 test("运行状态模式不能多选：编辑时的多选只留最近选中的节点，Ctrl/⌘ 点击只选中一个，Shift 拖动是平移，子流程标题不能点", async ({
 	page,
 	controlPlane,
@@ -353,6 +329,7 @@ test("版本查看的画布不能多选：Ctrl/⌘ 点击只选中一个，子�
 }) => {
 	const id = await twoVersions(controlPlane, clock);
 	await page.goto(`/orchestrations/${id}/versions`);
+	await showCanvases(page);
 	const pane = page.getByRole("region", { name: "版本 2（只读）" });
 	await expect(pane.locator('[data-node-id="fetch"]')).toBeVisible();
 

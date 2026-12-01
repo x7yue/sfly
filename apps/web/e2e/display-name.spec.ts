@@ -11,16 +11,17 @@ import {
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box, createScenario, publishPackage } from "./support";
+import { showCanvases } from "./versions-support";
 
 // 节点的显示名称（#307）：搭场景的人在检查器顶部给节点起名，卡片标题变成显示名称，
-// 原来的标题挪到头部；版本对比、引用补全和校验面板也写出它。
+// 原来的标题挪到第二行；版本对比、引用补全和校验面板也写出它。检查器里显示名称只在输入框里（#820）。
 
 const NAME = "创建测试用户";
 const LONG = "一二三四五六七八九十".repeat(4);
 
 const nameBox = (page: Page) => inspector(page).getByRole("textbox", { name: "显示名称" });
 const titleOf = (card: Locator) => card.locator('[data-slot="base-node-title"]');
-// 第二行：节点 ID、原来的标题（有显示名称时）和配置摘要。
+// 第二行：节点类型的标题（有显示名称时是原来的标题）；它已经是卡片标题时是备注的第一句，都没有时是节点 ID（#820）。
 const captionOf = (card: Locator) =>
 	card.locator('[data-slot="base-node-title"]').locator("xpath=../following-sibling::div");
 
@@ -29,11 +30,7 @@ async function save(page: Page, version: number) {
 	await expect(page.getByText(`已保存为版本 ${version}`)).toBeVisible();
 }
 
-test.beforeEach(async ({ context }) => {
-	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-});
-
-test("在检查器顶部填显示名称：卡片标题是显示名称，原标题挪到头部；撤销、重做；保存刷新后仍然在，不带首尾空白", async ({
+test("在检查器顶部填显示名称：卡片标题是显示名称，原标题挪到第二行，检查器的标题仍是原标题；撤销、重做；保存刷新后仍然在，不带首尾空白", async ({
 	page,
 	controlPlane,
 }) => {
@@ -52,10 +49,11 @@ test("在检查器顶部填显示名称：卡片标题是显示名称，原标�
 
 	await nameBox(page).fill(`  ${NAME}  `);
 	await expect(titleOf(fetch)).toHaveText(NAME);
-	await expect(captionOf(fetch)).toContainText("fetch");
-	await expect(captionOf(fetch)).toContainText("HTTP 检查");
+	await expect(captionOf(fetch)).toHaveText("HTTP 检查");
 	await expect(fetch).toHaveAttribute("aria-label", `节点 fetch，HTTP 检查，${NAME}`);
-	await expect(inspector(page).getByRole("heading", { level: 2 })).toHaveText(NAME);
+	// 检查器的标题写节点类型，显示名称只出现在输入框里（#820）。
+	await expect(inspector(page).getByRole("heading", { level: 2 })).toHaveText("HTTP 检查");
+	await expect(inspector(page).getByText(NAME)).toHaveCount(0);
 	await expect(page.getByText("有未保存的修改")).toBeVisible();
 
 	// 改动可以撤销、重做，和其他编辑一样。
@@ -67,7 +65,7 @@ test("在检查器顶部填显示名称：卡片标题是显示名称，原标�
 	await expect(nameBox(page)).toHaveValue(`  ${NAME}  `);
 	await expect(titleOf(fetch)).toHaveText(NAME);
 
-	// 其他种类的节点：原来的标题（入口、异步任务）也挪到头部。
+	// 其他种类的节点：原来的标题（入口、异步任务）也挪到第二行。
 	await nodeCard(page, "dispatch").click();
 	await nameBox(page).fill("派发子流程");
 	await expect(titleOf(nodeCard(page, "dispatch"))).toHaveText("派发子流程");
@@ -206,35 +204,6 @@ test("只有空白的显示名称等于没写：不算修改，写了内容再�
 	await expect(titleOf(nodeCard(page, "fetch"))).toHaveText("HTTP 检查");
 });
 
-test("复制、粘贴、创建副本时带上显示名称，不加后缀", async ({ page, controlPlane }) => {
-	const id = await createEditorScenario(controlPlane);
-	await openEditor(page, id);
-	await nodeCard(page, "fetch").click();
-	await nameBox(page).fill(NAME);
-	await expect(titleOf(nodeCard(page, "fetch"))).toHaveText(NAME);
-
-	await nodeCard(page, "fetch").focus();
-	await page.keyboard.press("Control+d");
-	const copy = nodeCard(page, "fetch_1");
-	await expect(copy).toBeFocused();
-	await expect(titleOf(copy)).toHaveText(NAME);
-	await expect(captionOf(copy)).toContainText("HTTP 检查");
-
-	await nodeCard(page, "fetch").click();
-	await page.keyboard.press("ControlOrMeta+c");
-	await nodeCard(page, "ping").click();
-	await page.keyboard.press("ControlOrMeta+v");
-	const pasted = nodeCard(page, "fetch_2");
-	await expect(pasted).toBeVisible();
-	await expect(titleOf(pasted)).toHaveText(NAME);
-
-	await save(page, 2);
-	const nodes = (await headOf(controlPlane, id)).document.nodes as Record<string, unknown>[];
-	for (const nodeId of ["fetch", "fetch_1", "fetch_2"]) {
-		expect(nodes.find((n) => n.id === nodeId)?.display_name, nodeId).toBe(NAME);
-	}
-});
-
 test("版本对比：列出显示名称的变化，字段标签是「显示名称」；只改显示名称也保存出新版本；只读画布的卡片显示名称", async ({
 	page,
 	controlPlane,
@@ -252,6 +221,7 @@ test("版本对比：列出显示名称的变化，字段标签是「显示名�
 	await expect(changes).toContainText("显示名称");
 	await expect(changes).toContainText(NAME);
 	await expect(changes).toContainText("查询测试用户");
+	await showCanvases(page);
 	const newer = page.getByRole("region", { name: "版本 3（只读）" });
 	await expect(titleOf(newer.locator('[data-node-id="fetch"]'))).toHaveText("查询测试用户");
 	await expect(captionOf(newer.locator('[data-node-id="fetch"]'))).toContainText("HTTP 检查");

@@ -84,16 +84,9 @@ export const SHORTCUTS = [
 	{ id: "canvas-undo", group: "编排画布", label: ACTION.undo, keys: "Ctrl+Z" },
 	{ id: "canvas-redo", group: "编排画布", label: "重做", keys: "Ctrl+Shift+Z" },
 	{ id: "canvas-tidy", group: "编排画布", label: "整理布局", keys: "Alt+Shift+F" },
-	// 添加节点（editor/ScenarioEditor.tsx）：/ 添加的节点不连线；焦点在节点卡片上按 Tab，新节点接在它后面
-	// （用鼠标点过画布空白处后按 Tab 等同于 /，其他时候 Tab 照常切换焦点）。
+	// 添加节点（editor/ScenarioEditor.tsx）：和工具条的「＋」一样打开添加节点菜单，新节点接在选中的节点后面，
+	// 没选中节点时接在主链的链尾（#816）。
 	{ id: "canvas-add", group: "编排画布", label: "添加节点", keys: "/" },
-	{
-		id: "canvas-add-tab",
-		group: "编排画布",
-		label: "在节点后面添加",
-		keys: "Tab",
-		displayOnly: true,
-	},
 	// 选中的是节点时删除节点（editor/ScenarioEditor.tsx 的 deleteNodes，多选时是整组），是连线时断开连线
 	// （components/canvas/FlowCanvas.tsx 绑定）：Delete 和 Backspace 各登记一行，只在焦点在画布上时生效（canvasOnly）；
 	// 删除节点之后有带「撤销」的通知。
@@ -109,25 +102,6 @@ export const SHORTCUTS = [
 		group: "编排画布",
 		label: "删除节点 / 断开连线",
 		keys: "Backspace",
-		canvasOnly: true,
-	},
-	// 复制、粘贴、创建副本（editor/node-clipboard.tsx）：焦点在输入框里时仍是文本操作。复制、粘贴不拦按键，
-	// 由浏览器的复制、粘贴事件处理（页面上选中的文字照常复制，剪贴板里不是节点时照常粘贴）。
-	{ id: "canvas-copy", group: "编排画布", label: "复制节点", keys: "Ctrl+C", displayOnly: true },
-	{ id: "canvas-paste", group: "编排画布", label: "粘贴节点", keys: "Ctrl+V", displayOnly: true },
-	{ id: "canvas-duplicate", group: "编排画布", label: "创建副本", keys: "Ctrl+D" },
-	// 原地改显示名称（editor/ScenarioEditor.tsx）：选中的恰好是一个可以起显示名称的节点时生效；双击卡片标题、
-	// 节点菜单的「重命名」同样进入原地编辑（components/canvas/NodeTitleEditor.tsx）。
-	// 选中注释框时 F2 原地改它的标题（双击框外的标题同样可以，components/canvas/AnnotationTitleEditor.tsx）。
-	{ id: "canvas-rename", group: "编排画布", label: "重命名节点或注释框", keys: "F2" },
-	// 注释框（editor/ScenarioEditor.tsx）：用选中的节点新建（和节点菜单的「添加注释框」一样），删除选中的注释框（成员节点不动）。
-	// Ctrl+G 本来是浏览器的「查找下一个」，在画布上让给新建注释框。
-	{ id: "canvas-annotate", group: "编排画布", label: "用选中的节点新建注释框", keys: "Ctrl+G" },
-	{
-		id: "canvas-annotation-delete",
-		group: "编排画布",
-		label: "删除选中的注释框",
-		keys: "Ctrl+Shift+G",
 		canvasOnly: true,
 	},
 	// 节点菜单（components/canvas/FlowCanvas.tsx）：焦点在节点卡片上时打开，菜单键同样可以。
@@ -148,6 +122,15 @@ export const SHORTCUTS = [
 	{ id: "canvas-inspector", group: "编排画布", label: "检查器", keys: "I" },
 	{ id: "canvas-chain", group: "编排画布", label: "沿链切换节点", keys: "←/→", displayOnly: true },
 	{ id: "canvas-subflow", group: "编排画布", label: "进出子流程", keys: "↓/↑", displayOnly: true },
+	// 键盘多选（components/canvas/FlowCanvas.tsx）：按住 Shift 沿链或进出子流程，走到的节点加进选中的一组；
+	// 选中几个节点后 Tab 到浮动工具条的「新建注释框」（注释框只能从这里新建，#818）。
+	{
+		id: "canvas-extend",
+		group: "编排画布",
+		label: "加选节点",
+		keys: "Shift+←/→/↓/↑",
+		displayOnly: true,
+	},
 	{
 		id: "canvas-to-inspector",
 		group: "编排画布",

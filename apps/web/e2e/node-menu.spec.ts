@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import {
+	addAfter,
 	addMenu,
 	clipboard,
 	createEditorScenario,
@@ -14,7 +15,7 @@ import {
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 
-// 节点右键菜单与链上的操作（#184）：在后面添加或插入、复制 ID 与输出引用、断开入线 / 出线、删除后自动接上。
+// 节点右键菜单与链上的操作（#184）：复制 ID 与输出引用、断开入线 / 出线、删除后自动接上；加节点接在选中的节点后面（#816）。
 
 const ORIGINAL = [
 	"chain:dispatch->ping",
@@ -34,7 +35,7 @@ test.beforeEach(async ({ context }) => {
 	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 });
 
-test("节点右键和 Shift+F10 打开同一个菜单，关闭后焦点回到节点；入口节点没有「创建副本」「复制」「删除」，没有连线的方向禁用并说明原因", async ({
+test("节点右键和 Shift+F10 打开同一个菜单，关闭后焦点回到节点；菜单里没有「创建副本」「复制」「重命名」（#817）、「添加注释框」（#818）；入口节点没有「删除」，没有连线的方向禁用并说明原因", async ({
 	page,
 	controlPlane,
 }) => {
@@ -42,13 +43,8 @@ test("节点右键和 Shift+F10 打开同一个菜单，关闭后焦点回到节
 	await openEditor(page, id);
 
 	const items = [
-		"在后面添加节点Tab",
-		"创建副本CtrlD",
-		"复制CtrlC",
-		"重命名F2",
 		"复制节点 ID",
 		"复制输出引用",
-		"添加注释框CtrlG",
 		"加入注释框没有可以加入的注释框",
 		"移出注释框这个节点不在注释框里",
 		"断开入线",
@@ -73,7 +69,7 @@ test("节点右键和 Shift+F10 打开同一个菜单，关闭后焦点回到节
 	// 菜单出现后 Base UI 才把焦点移进菜单：等焦点到位再按键，否则按键会落在节点上。
 	await expect(menu).toBeFocused();
 	await page.keyboard.press("ArrowDown");
-	await expect(menu.locator('[role="menuitem"][data-highlighted]')).toContainText("在后面添加节点");
+	await expect(menu.locator('[role="menuitem"][data-highlighted]')).toContainText("复制节点 ID");
 	await page.keyboard.press("Escape");
 	await expect(menu).toHaveCount(0);
 	await expect(nodeCard(page, "fetch")).toBeFocused();
@@ -86,11 +82,8 @@ test("节点右键和 Shift+F10 打开同一个菜单，关闭后焦点回到节
 	// 入口节点：没有「删除」，没有入线。
 	await openMenu(page, "entry");
 	await expect(menu.getByRole("menuitem")).toHaveText([
-		"在后面添加节点Tab",
-		"重命名F2",
 		"复制节点 ID",
 		"复制输出引用这个节点没有声明输出",
-		"添加注释框CtrlG",
 		"加入注释框没有可以加入的注释框",
 		"移出注释框这个节点不在注释框里",
 		"断开入线这个节点没有入线",
@@ -135,14 +128,7 @@ test("复制节点 ID；「复制输出引用」列出节点类型声明的每�
 	await page.keyboard.press("Shift+F10");
 	await expect(nodeMenu(page)).toBeFocused();
 	const highlighted = nodeMenu(page).locator('[role="menuitem"][data-highlighted]');
-	for (const item of [
-		"在后面添加节点",
-		"创建副本",
-		"复制",
-		"重命名",
-		"复制节点 ID",
-		"复制输出引用",
-	]) {
+	for (const item of ["复制节点 ID", "复制输出引用"]) {
 		await page.keyboard.press("ArrowDown");
 		await expect(highlighted).toContainText(item);
 	}
@@ -157,25 +143,24 @@ test("复制节点 ID；「复制输出引用」列出节点类型声明的每�
 	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
 });
 
-test("「在后面添加节点」：非链尾节点是插入，后面的节点后移不重叠；链尾节点是追加；插入是一步撤销", async ({
+test("加节点接在选中的节点后面（/、工具条「＋」，#816）：非链尾节点是插入，后面的节点后移不重叠；链尾节点是追加；没选中节点时接在主链的链尾；插入是一步撤销", async ({
 	page,
 	controlPlane,
 }) => {
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
 
-	let menu = await openMenu(page, "fetch");
-	await menu.getByRole("menuitem", { name: /在后面添加节点/ }).click();
-	await expect(addMenu(page).getByText("新节点插在 fetch 和 dispatch 之间")).toBeVisible();
-	// 子流程入口不能接在链上。
-	await expect(addMenu(page).getByRole("option", { name: /子流程入口/ })).toHaveCount(0);
+	const menu = await addAfter(page, "fetch");
+	await expect(menu.getByText("新节点插在 fetch 和 dispatch 之间")).toBeVisible();
+	// 子流程入口不接在链上，照样列出（选了它不连线，见 subflow-name.spec.ts）。
+	await expect(menu.getByRole("option", { name: /子流程入口/ })).toHaveCount(1);
 	// Esc 关闭后焦点回到节点。
-	await expect(addMenu(page).getByRole("combobox", { name: "搜索节点类型" })).toBeFocused();
+	await expect(menu.getByRole("combobox", { name: "搜索节点类型" })).toBeFocused();
 	await page.keyboard.press("Escape");
 	await expect(nodeCard(page, "fetch")).toBeFocused();
 
-	menu = await openMenu(page, "fetch");
-	await menu.getByRole("menuitem", { name: /在后面添加节点/ }).click();
+	// fetch 还选中着：再按 / 加一个停止子流程节点。
+	await page.keyboard.press("/");
 	await addMenu(page)
 		.getByRole("option", { name: /停止子流程/ })
 		.click();
@@ -210,30 +195,37 @@ test("「在后面添加节点」：非链尾节点是插入，后面的节点�
 	await expect(nodeCard(page, "stop_subflow_1")).toBeVisible();
 	expect(await nodePosition(page, "ping")).toEqual({ x: 1200, y: 0 });
 
-	// 焦点在非链尾节点上按 Tab 也是插入。
+	// 工具条的「＋」同样按选中的节点：选中非链尾的 entry 是插入。
 	await nodeCard(page, "entry").click();
-	await page.keyboard.press("Tab");
+	await dock(page).getByRole("button", { name: "添加节点" }).click();
 	await expect(addMenu(page).getByText("新节点插在 entry 和 fetch 之间")).toBeVisible();
 	await expect(addMenu(page).getByRole("combobox", { name: "搜索节点类型" })).toBeFocused();
 	await page.keyboard.press("Escape");
 	await expect(addMenu(page)).toHaveCount(0);
 
-	// 链尾节点：追加。后移后的 ping 可能在检查器下面：用方向键沿链走过去（画布把它移进可见区域），键盘打开菜单。
+	// 链尾节点：追加。后移后的 ping 可能在检查器下面：用方向键沿链走过去（画布把它移进可见区域），按 / 打开菜单。
+	await nodeCard(page, "entry").click();
 	await expect(nodeCard(page, "entry")).toBeFocused();
 	for (const next of ["fetch", "stop_subflow_1", "dispatch", "ping"]) {
 		await page.keyboard.press("ArrowRight");
 		await expect(nodeCard(page, next)).toBeFocused();
 	}
-	await page.keyboard.press("Shift+F10");
-	menu = nodeMenu(page);
-	await expect(menu).toBeVisible();
-	await menu.getByRole("menuitem", { name: /在后面添加节点/ }).click();
+	await page.keyboard.press("/");
 	await expect(addMenu(page).getByText("新节点接在 ping 之后")).toBeVisible();
 	await addMenu(page)
 		.getByRole("option", { name: /HTTP 检查/ })
 		.click();
 	await expect(page.locator('[data-edge="chain:ping->http_check_1"]')).toHaveCount(1);
 	expect(await nodePosition(page, "http_check_1")).toEqual({ x: 1500, y: 0 });
+
+	// 没选中节点（Esc 取消选中）：接在主链的链尾。
+	await expect(nodeCard(page, "http_check_1")).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(page.locator('[data-node-id][aria-pressed="true"]')).toHaveCount(0);
+	await page.keyboard.press("/");
+	await expect(addMenu(page).getByText("新节点接在 http_check_1 之后")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(addMenu(page)).toHaveCount(0);
 
 	// 保存下来的链是 entry → fetch → stop_subflow_1 → dispatch → ping → http_check_1。
 	await page.getByRole("button", { name: /保存/ }).click();

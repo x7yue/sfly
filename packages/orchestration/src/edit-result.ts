@@ -1,6 +1,6 @@
 /**
- * 文档操作（chain-edits、node-clipboard）共用的结果类型：成功时是新文档，粘贴、创建副本等再带上
- * 操作产生的其他结果（新节点的 ID）；被拒绝时是写给用户看的原因。
+ * 文档操作（chain-edits、remove-nodes）共用的结果类型：成功时是新文档，删除节点等再带上
+ * 操作产生的其他结果（删掉、跳过了哪些节点）；被拒绝时是写给用户看的原因。
  */
 
 import { type MessagePart, messageText, registerParts } from "./message-parts.js";

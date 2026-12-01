@@ -94,7 +94,7 @@ const REGIONS: Region[] = [
 	},
 	{
 		region: "Agent 页的任务格：在跑的场景、节点、子流程和正在做的动作",
-		files: ["agents/TaskSlot.tsx", "agents/slot-content.ts", "components/slot-cell.tsx"],
+		files: ["agents/TaskSlot.tsx", "components/slot-cell.tsx"],
 		fields: [
 			"scenario.name",
 			"node.display_name",
@@ -139,8 +139,7 @@ const REGIONS: Region[] = [
 		fields: ["scenario.name", "scenario.description", "agent.name", "feishu_bot.name"],
 	},
 	{
-		region:
-			"画布：节点卡片、注释框（含拖动时的提示）、子流程区域、工具栏、卡片上的关注项、警告徽标、正在做的动作",
+		region: "画布：节点卡片、注释框（含拖动时的提示）、子流程区域、工具栏、警告徽标、正在做的动作",
 		files: [
 			"components/canvas/NodeCard.tsx",
 			"components/canvas/AnnotationBoxes.tsx",
@@ -148,10 +147,8 @@ const REGIONS: Region[] = [
 			"components/canvas/SubflowRegions.tsx",
 			"components/canvas/CanvasToolbar.tsx",
 			"components/canvas/FlowCanvas.tsx",
-			"components/canvas/CardFocus.tsx",
 			"components/canvas/WarningBadge.tsx",
 			"components/canvas/ActivityLine.tsx",
-			"components/canvas/NodeTitleEditor.tsx",
 		],
 		fields: [
 			"scenario.name",
@@ -183,7 +180,6 @@ const REGIONS: Region[] = [
 			"editor/subflow-forms.tsx",
 			"editor/EditingSessionsBanner.tsx",
 			"editor/RemovedNodesBanner.tsx",
-			"editor/node-clipboard.tsx",
 		],
 		fields: [
 			"scenario.name",
@@ -422,7 +418,6 @@ const REGIONS: Region[] = [
 			"focus/FocusChart.tsx",
 			"focus/FocusPlot.tsx",
 			"focus/FocusReadout.tsx",
-			"focus/FocusRows.tsx",
 			"focus/FocusToggle.tsx",
 			"focus/FocusValue.tsx",
 			"focus/AnomalyNote.tsx",

@@ -2,6 +2,7 @@ import { IDS, seedRemovedKindScenario } from "../../server/test/support/removed-
 import { inspector, nodeCard, openEditor } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { openMonitor } from "./monitor-scenario";
+import { showCanvases } from "./versions-support";
 
 // 已移除的节点种类（飞书通知节点、定时节点、Sleep 节点，ADR 0028）留在历史数据里：
 // 最新版本里还有它们的场景，画布打开时提示、检查器写明替换办法，删掉之后才能保存；历史运行和历史版本里它们照常显示。
@@ -27,7 +28,7 @@ test("最新版本里还有已移除的节点：画布提示哪些节点、怎�
 	// 定时、Sleep 节点原来有输出：引用过它们的节点，删掉之后也要改。
 	await expect(banner).toContainText("引用了它们输出的节点也要一起改");
 
-	// 节点卡片：显示名称是标题（没有时是种类名），种类名是「已移除的节点类型 <种类>」。
+	// 节点卡片：显示名称是标题（没有时是种类名），种类名是「已移除的节点类型 <种类>」（有显示名称时写在第二行）。
 	const wait = nodeCard(page, "wait");
 	await expect(wait).toContainText("歇一会");
 	await expect(wait).toContainText("已移除的节点类型 sleep");
@@ -36,7 +37,6 @@ test("最新版本里还有已移除的节点：画布提示哪些节点、怎�
 	const notify = nodeCard(page, "notify");
 	await expect(notify).toContainText("通知群");
 	await expect(notify).toContainText("已移除的节点类型 feishu_notify");
-	await expect(notify).toContainText("不再支持");
 
 	// 检查器：写明为什么不能再用、怎么替换，只读地列出当时的配置。
 	await notify.click();
@@ -111,6 +111,7 @@ test("历史运行里已移除的节点照常显示：时间线上写它们当�
 test("版本历史里查看移除之前保存的版本：已移除的节点照常画出来", async ({ page, controlPlane }) => {
 	await seedRemovedKindScenario(controlPlane);
 	await page.goto(`/orchestrations/${IDS.scenario}/versions?a=1`);
+	await showCanvases(page);
 	await expect(nodeCard(page, "notify")).toContainText("已移除的节点类型 feishu_notify");
 	await expect(nodeCard(page, "wait")).toContainText("已移除的节点类型 sleep");
 	await expect(nodeCard(page, "at")).toContainText("已移除的节点类型 timer");

@@ -44,7 +44,7 @@ test("包名叫 constructor、没锁定版本：节点和场景设置里都写�
 	await expect(docVersion.locator("option:checked")).toHaveText("未锁定");
 	await expect(settings.getByRole("button", { name: "锁定到 1.0.0" })).toBeVisible();
 
-	// 节点：标题行写「@未锁定」，说明页的版本也是「未锁定」。
+	// 节点：标题区的类型行写「@未锁定」，说明页的版本也是「未锁定」。
 	await nodeCard(page, "probe").click();
 	const panel = inspector(page);
 	await expect(panel).toContainText("@未锁定");

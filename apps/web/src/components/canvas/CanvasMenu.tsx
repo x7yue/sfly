@@ -13,8 +13,6 @@ export type CanvasMenuTarget =
 	| {
 			kind: "pane";
 			client: Position;
-			/** 右键处的画布坐标（在这里添加、粘贴节点）。 */
-			position: Position;
 	  }
 	| {
 			kind: "node";
@@ -25,21 +23,15 @@ export type CanvasMenuTarget =
 			anchor: Position | Element;
 	  }
 	| {
-			kind: "nodes";
-			/** 右键的节点在这组多选里：打开菜单时选中的一组节点（菜单作用于整组，选中状态保持）。 */
-			ids: readonly string[];
-			anchor: Position | Element;
-	  }
-	| {
 			kind: "edge";
 			edge: DocEdge;
-			/** 右键处（或连线中点「＋」上右键处）的屏幕坐标。 */
+			/** 右键处的屏幕坐标。 */
 			client: Position;
 	  };
 
 /** 菜单贴着哪里出现。 */
 export const menuAnchor = (target: CanvasMenuTarget) =>
-	target.kind === "node" || target.kind === "nodes" ? target.anchor : target.client;
+	target.kind === "node" ? target.anchor : target.client;
 
 /** 「适配视图」：任何画布菜单里都可以放，只读画布的空白处菜单只有它。 */
 export function FitViewMenuItem() {

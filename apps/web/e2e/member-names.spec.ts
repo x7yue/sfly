@@ -147,7 +147,6 @@ test("编辑器和画布：顶栏、卡片、子流程区域、注释框和它�
 		[TITLE, "大纲里的注释框"],
 		[TITLE, "注释框检查器的标题"],
 		[DISPLAY, "注释框检查器的成员"],
-		[DISPLAY, "节点检查器的标题"],
 		[SUBFLOW, "停止子流程的下拉"],
 		[TITLE, "节点菜单里的注释框"],
 	]);
@@ -214,13 +213,7 @@ test("编辑器和画布：顶栏、卡片、子流程区域、注释框和它�
 		region("注释框检查器的成员", inspector(page).getByRole("listitem").first()),
 		DISPLAY,
 	);
-	await nodeCard(page, "fetch").click();
-	await expectField(
-		page,
-		coverage,
-		region("节点检查器的标题", inspector(page).getByRole("heading", { level: 2 })),
-		DISPLAY,
-	);
+	// 节点检查器的标题写节点类型，不写显示名称（显示名称只在输入框里，#820）。
 
 	await nodeCard(page, "stop").click();
 	const option = inspector(page).locator("option").nth(1);

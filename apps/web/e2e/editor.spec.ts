@@ -48,7 +48,8 @@ test("全屏画布：不带侧边栏，控件悬浮，打开时适配视图并�
 	for (const tool of ["指针", "抓手", "缩小", "放大", "适配视图", "小地图", "检查器"]) {
 		await expect(dock(page).getByRole("button", { name: tool })).toBeVisible();
 	}
-	await expect(page.locator(".react-flow__minimap")).toBeVisible();
+	// 小地图默认收起（#820）。
+	await expect(page.locator(".react-flow__minimap")).toHaveCount(0);
 	await expect(inspector(page)).toBeVisible();
 
 	// 所有节点都在视口里，且不被顶部控件组、工具条和检查器挡住。
@@ -72,7 +73,9 @@ test("全屏画布：不带侧边栏，控件悬浮，打开时适配视图并�
 		.toBeLessThan((await box(inspector(page))).x - (await box(nodeCard(page, "sub_ping"))).width);
 	await expectNodesInFreeArea();
 
-	// 小地图与检查器可以收起。
+	// 小地图按 M 打开、再按收起；检查器可以收起。
+	await page.keyboard.press("m");
+	await expect(page.locator(".react-flow__minimap")).toBeVisible();
 	await page.keyboard.press("m");
 	await expect(page.locator(".react-flow__minimap")).toHaveCount(0);
 	await page.keyboard.press("i");
@@ -116,7 +119,7 @@ test("选中是中性高亮，只有相连的连线流动；端口常显：已�
 		nodeCard(page, nodeId).locator(`.react-flow__handle[data-handleid="${handle}"].${type}`);
 	await expect(port("fetch", "target")).toHaveAttribute("data-state", "connected");
 	await expect(port("fetch", "source")).toHaveAttribute("data-state", "connected");
-	// 链尾：可以从这里拖线追加节点。
+	// 链尾：可以从这里拖线连到另一个节点。
 	await expect(port("ping", "source")).toHaveAttribute("data-state", "open");
 	await expect(port("sub_ping", "source")).toHaveAttribute("data-state", "open");
 	expect(await port("ping", "source").evaluate((el) => getComputedStyle(el).borderStyle)).toBe(
@@ -172,13 +175,14 @@ test("语义缩放：缩小后卡片只留关键信息，屏幕上的文字不�
 			return min;
 		});
 
-	await expect(nodeCard(page, "fetch").getByText("url = https://example.test/snap")).toBeVisible();
+	const secondLine = nodeCard(page, "fetch").locator("[data-node-subtitle]");
+	await expect(secondLine).toBeVisible();
 	expect(await smallestText()).toBeGreaterThanOrEqual(10.99);
 
 	for (let i = 0; i < 12; i++) await dock(page).getByRole("button", { name: "缩小" }).click();
 	await expect.poll(() => zoomLevel(page)).toBe(30);
 	await expect(page.locator("[data-lod]")).toHaveAttribute("data-lod", "true");
-	await expect(nodeCard(page, "fetch").getByText("url = https://example.test/snap")).toBeHidden();
+	await expect(secondLine).toBeHidden();
 	await expect(nodeCard(page, "fetch").getByText("HTTP 检查")).toBeVisible();
 	await expect(page.getByRole("region", { name: "子流程 sub_entry" })).toContainText("sub_entry");
 	expect(await smallestText()).toBeGreaterThanOrEqual(10.99);
@@ -914,7 +918,6 @@ test("撤销到已保存的状态：字段、顶栏和节点卡片说的是同�
 	await expect(page.getByText("已保存", { exact: true })).toBeVisible();
 	await expect(page.getByText("处字段错误")).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "检查通过" })).toBeVisible();
-	await expect(nodeCard(page, "fetch")).not.toContainText("expect");
 
 	await page.keyboard.press("Control+Shift+z");
 	await expect(expectInput).toHaveValue("1.5x");

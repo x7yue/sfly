@@ -29,7 +29,7 @@ const MARK_STATUS: Record<NodeMark, { kind: StatusKind; label: string }> = {
 
 /**
  * 只读画布：查看某个场景版本（复用编排画布 FlowCanvas，`editable={false}`），显示子流程区域和注释框；
- * marks 给节点加差异标记（卡片描边 + 右上角状态文字）。可以平移、缩放、选中节点，不能修改。
+ * marks 给节点加差异标记（加粗的描边、状态色淡底、上边线外的「新增」「删除」「修改」）。可以平移、缩放、选中节点，不能修改。
  */
 export function VersionCanvas({
 	label,
@@ -77,7 +77,7 @@ export function VersionCanvas({
 				onSelect={setSelection}
 				insets={{ top: 0, right: 0, bottom: 0, left: 0 }}
 				decorateNode={decorateNode}
-				initialMinimap={false}
+				rememberMinimap={false}
 				refitOnResize
 			/>
 		</ReactFlowProvider>

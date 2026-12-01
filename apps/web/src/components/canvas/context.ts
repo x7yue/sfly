@@ -1,11 +1,10 @@
-import type { ArrangeMode, EdgeEnds, Position } from "@sfly/orchestration";
 import type { AnnotationColor } from "@sfly/schema";
 import type { ReactNode } from "react";
 import { createContext, useContext } from "react";
 import type { CurrentActivity } from "#/actions/current-activity";
 import type { StatusView } from "#/components/status";
 import type { AnnotationDrop } from "./annotation-drop";
-import type { DocEdge, DocNode } from "./flow";
+import type { DocNode } from "./flow";
 import { type CanvasSelection, NO_SELECTION } from "./selection";
 
 /**
@@ -19,8 +18,7 @@ import { type CanvasSelection, NO_SELECTION } from "./selection";
  *   regionMeta 替换子流程区域标题行右侧的「由 X 触发 · N 个节点」（例如实例状态与实例切换）。
  * - 正在做（#356）：decorateNode 返回 `activity`，执行中的卡片第二行写它（有主指标时另起一行，卡片往下长），
  *   可访问名称里也有它。
- * - 关注项（#353）：decorateNode 返回 `focus`，卡片上边线外是眼睛图标和数量，节点开始执行以后两行字下面列出前两项。
- * - 版本对比（#40）：decorateNode 返回 `mark`（新增 / 删除 / 修改）和 `status`（第一行右侧的差异标签）；
+ * - 版本对比（#40）：decorateNode 返回 `mark`（新增 / 删除 / 修改）和 `status`（卡片上边线外差异标记的文字和颜色，#813）；
  *   配合 FlowCanvas 的 `editable={false}` 做只读画布。
  */
 
@@ -44,7 +42,7 @@ export interface NodeDecoration {
 	status?: StatusView;
 	/** 第一行右侧的实时数字：进度（282/600）、耗时。 */
 	figure?: ReactNode;
-	/** 第二行节点 ID 后面的内容（失败原因、主指标），替换配置摘要。 */
+	/** 第二行类型标题后面的内容（失败原因、主指标）。 */
 	detail?: ReactNode;
 	/** 0–1：执行中有总数的进度，画成卡片底边的进度线。 */
 	progress?: number;
@@ -54,26 +52,12 @@ export interface NodeDecoration {
 	 */
 	overview?: ReactNode;
 	/**
-	 * 执行中的节点此刻在做什么（动作，没有动作时是进度的说明）。没有 `detail` 时它写在第二行、代替配置摘要
-	 * （执行中配置摘要没什么可看的，卡片也不变高）；有主指标时另起一行，卡片往下长一行。
+	 * 执行中的节点此刻在做什么（动作，没有动作时是进度的说明）。没有 `detail` 时它写在第二行的类型标题后面
+	 * （卡片不变高）；有主指标时另起一行，卡片往下长一行。
 	 */
 	activity?: CurrentActivity;
-	/** 属于这个节点的关注项（运行状态下，场景设了关注项时）；没设时，主指标有异常的节点只带说明异常原因的 `label`。 */
-	focus?: CardFocus;
 	/** 版本对比的差异标记。 */
 	mark?: "added" | "removed" | "changed";
-}
-
-/** 节点卡片上属于这个节点的关注项（场景没设关注项时是主指标，只有 `label`）。 */
-export interface CardFocus {
-	/** 关注项的个数：卡片上边线外眼睛图标旁的数量；场景没设关注项时没有。 */
-	count?: number;
-	/** 接在卡片可访问名称后面的一段：个数，有异常时还有几项需要注意和原因（CardFocus.tsx 的 `cardFocusLabel`）。 */
-	label: string;
-	/**
-	 * 两行字下面的前两项和「还有 N 个关注项」：节点开始执行以后才有，还没开始时没有。卡片按内容长高。
-	 */
-	rows?: ReactNode;
 }
 
 /**
@@ -116,38 +100,14 @@ export interface PortState {
 	dispatch: boolean;
 }
 
-/** 卡片标题的原地编辑（改显示名称）：状态在使用方，FlowCanvas 只在可编辑时把它交给节点卡片。 */
-export interface NodeRename {
-	/** 正在原地编辑的节点；没有时为 null。 */
-	active: string | null;
-	/** 进入原地编辑；不能起显示名称的节点（子流程入口）什么也不做。 */
-	start(id: string): void;
-	/** 确认（Enter、失焦）：`text` 是输入框里的原文，空白表示清除显示名称。 */
-	commit(id: string, text: string): void;
-	/** 取消（Esc）：不改场景。 */
-	cancel(): void;
-}
-
 /**
- * 可编辑画布上注释框和多选的操作（FlowCanvas 的 `annotationEdit`）：原地改注释框标题、浮动工具条、
- * 把节点拖进拖出注释框。状态和对场景的修改都在使用方，每个操作是一步撤销（拖进拖出和那次拖动合成一步）。
+ * 可编辑画布上注释框和多选的操作（FlowCanvas 的 `annotationEdit`）：浮动工具条、把节点拖进拖出注释框。
+ * 对场景的修改都在使用方，每个操作是一步撤销（拖进拖出和那次拖动合成一步）。改标题、删除注释框只在检查器里（#817、#818）。
  */
 export interface AnnotationEdit {
-	/** 正在原地改标题的注释框；没有时为 null。 */
-	renaming: string | null;
-	/** 进入原地编辑（双击标题、F2）。 */
-	startRename(id: string): void;
-	/** 确认（Enter、失焦）：`text` 是输入框里的原文，去掉首尾空白后为空或和原来相同时不改。 */
-	commitRename(id: string, text: string): void;
-	/** 取消（Esc）：不改场景。 */
-	cancelRename(): void;
 	setColor(id: string, color: AnnotationColor): void;
-	/** 删除注释框，成员节点不动。 */
-	remove(id: string): void;
-	/** 用这组节点新建注释框（成员的记法和节点菜单的「添加注释框」一样）。 */
+	/** 用这组节点新建注释框（多选的浮动工具条，新建注释框只有这一处，#818）。 */
 	create(ids: readonly string[]): void;
-	/** 把这组节点排成宫格、一行或一列。 */
-	arrange(ids: readonly string[], mode: ArrangeMode): void;
 	/** 拖动节点松手时加入、移出注释框。 */
 	drop(drop: AnnotationDrop): void;
 }
@@ -169,15 +129,6 @@ export interface CanvasContextValue {
 	regionMeta?: (subflowEntryId: string) => ReactNode;
 	/** 适配视图（避开悬浮控件）；右键菜单的「适配视图」用它（CanvasMenu.tsx）。 */
 	fit(): void;
-	/**
-	 * 连线中点的「＋」（EdgeInsert.tsx）：只在可编辑时给出，点它在这条链上的连线中间插入节点；
-	 * `client` 是添加节点菜单出现的屏幕坐标。
-	 */
-	insertOnEdge?: (edge: EdgeEnds, client: Position) => void;
-	/** 打开连线菜单（在「＋」上右键时用，连线本身的右键由 FlowCanvas 处理）。 */
-	openEdgeMenu?: (edge: DocEdge, client: Position) => void;
-	/** 原地改显示名称：只在可编辑时给出（只读画布的卡片标题不响应双击）。 */
-	rename?: NodeRename;
 }
 
 const EMPTY_INFO: CanvasInfo = {

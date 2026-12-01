@@ -6,9 +6,10 @@ import {
 	frames,
 	memberList,
 	savedAnnotations,
+	selectionToolbar,
 } from "./annotation-support";
 import {
-	addMenu,
+	addAfter,
 	createEditorScenario,
 	dock,
 	editorDocument,
@@ -20,8 +21,8 @@ import {
 import { expect, test } from "./fixtures";
 import { box, createScenario } from "./support";
 
-// 从多选新建注释框（#315）：检查器「已选 N 个节点」和多选里节点的右键菜单都有「添加注释框」；
-// 子流程的节点全被选中就记为子流程成员，只选中一部分就按节点成员记；新建后选中注释框并聚焦标题，一步撤销。
+// 从多选新建注释框（#315）：新建只有多选时节点上方浮动工具条的「新建注释框」（#818，检查器「已选 N 个节点」和
+// 节点菜单里都没有）；子流程的节点全被选中就记为子流程成员，只选中一部分就按节点成员记；新建后选中注释框并聚焦标题，一步撤销。
 
 /** 画布上选中的节点 ID，排好序。 */
 const selectedIn = (scope: Page | Locator) =>
@@ -75,7 +76,7 @@ const ctrlClick = (page: Page, id: string) =>
 const multiHeading = (page: Page, n: number) =>
 	inspector(page).getByRole("heading", { name: `已选 ${n} 个节点` });
 const addAnnotationButton = (page: Page) =>
-	inspector(page).getByRole("button", { name: "添加注释框" });
+	selectionToolbar(page).getByRole("button", { name: "新建注释框" });
 const undoButton = (page: Page) => dock(page).getByRole("button", { name: "撤销" });
 
 async function save(page: Page, version: number) {
@@ -83,7 +84,7 @@ async function save(page: Page, version: number) {
 	await expect(page.getByText(`已保存为版本 ${version}`)).toBeVisible();
 }
 
-test("框选主链上的几个节点，再加选一个完整的子流程，从检查器新建：子流程记为子流程成员，其余记为节点成员；选中注释框并聚焦标题；往子流程里加节点，框随之变大", async ({
+test("框选主链上的几个节点，再加选一个完整的子流程，从浮动工具条新建：子流程记为子流程成员，其余记为节点成员；选中注释框并聚焦标题；往子流程里加节点，框随之变大", async ({
 	page,
 	controlPlane,
 }) => {
@@ -116,11 +117,7 @@ test("框选主链上的几个节点，再加选一个完整的子流程，从�
 
 	// 往子流程里加节点：它是子流程成员，新节点也在框里，框变大。
 	const first = await box(frame);
-	await nodeCard(page, "sub_ping").click({ button: "right" });
-	await nodeMenu(page).getByRole("menuitem", { name: "在后面添加节点" }).click();
-	await addMenu(page)
-		.getByRole("option", { name: /停止子流程/ })
-		.click();
+	await (await addAfter(page, "sub_ping")).getByRole("option", { name: /停止子流程/ }).click();
 	await expect(nodeCard(page, "stop_subflow_1")).toBeVisible();
 	// 新节点接在 sub_ping 右边，视图随后平移过去：在同一时刻量框和新节点。
 	await expect
@@ -186,11 +183,7 @@ test("只选中子流程的一部分节点：只记节点成员；往这个子�
 		.toBe(true);
 	const first = await sizeInCards(page, "annotation_1", "sub_ping");
 
-	await nodeCard(page, "sub_ping").click({ button: "right" });
-	await nodeMenu(page).getByRole("menuitem", { name: "在后面添加节点" }).click();
-	await addMenu(page)
-		.getByRole("option", { name: /停止子流程/ })
-		.click();
+	await (await addAfter(page, "sub_ping")).getByRole("option", { name: /停止子流程/ }).click();
 	await expect(nodeCard(page, "stop_subflow_1")).toBeVisible();
 	// 框只按成员算，sub_ping 是节点成员：框的大小（以卡片为单位）不变，新节点不在框里。
 	const sizeOf = async (dimension: "width" | "height") =>
@@ -207,7 +200,7 @@ test("只选中子流程的一部分节点：只记节点成员；往这个子�
 	]);
 });
 
-test("在多选里的节点上点右键：保持多选，菜单里有「添加注释框」；在多选以外的节点上点右键，收成单选", async ({
+test("在多选里的节点上点右键：收成单选，菜单是这个节点自己的，没有「添加注释框」（#818）", async ({
 	page,
 	controlPlane,
 }) => {
@@ -221,48 +214,10 @@ test("在多选里的节点上点右键：保持多选，菜单里有「添加�
 
 	await nodeCard(page, "dispatch").click({ button: "right" });
 	await expect(nodeMenu(page)).toBeVisible();
-	expect(await selectedIn(page)).toEqual(["dispatch", "fetch", "ping"]);
-	await expect(multiHeading(page, 3)).toBeVisible();
-	await nodeMenu(page).getByRole("menuitem", { name: "添加注释框" }).click();
-
-	await expect(annotationTitleBox(page)).toBeFocused();
-	await expect(memberList(page).getByRole("listitem")).toHaveText([/fetch/, /dispatch/, /ping/]);
-	for (const node of ["fetch", "dispatch", "ping"]) {
-		expect(
-			frames(await box(annotationFrame(page, "annotation_1")), await box(nodeCard(page, node))),
-		).toBe(true);
-	}
-
-	// 在多选以外的节点上点右键：照旧收成单选，菜单是这个节点自己的。
-	await nodeCard(page, "fetch").click();
-	await ctrlClick(page, "ping");
-	await expect(multiHeading(page, 2)).toBeVisible();
-	await nodeCard(page, "entry").click({ button: "right" });
-	await expect(nodeMenu(page)).toBeVisible();
-	expect(await selectedIn(page)).toEqual(["entry"]);
+	expect(await selectedIn(page)).toEqual(["dispatch"]);
 	await expect(nodeMenu(page).getByRole("menuitem", { name: "复制节点 ID" })).toBeVisible();
+	await expect(nodeMenu(page).getByRole("menuitem", { name: "添加注释框" })).toHaveCount(0);
 	await page.keyboard.press("Escape");
-});
-
-test("只用键盘：多选里的节点按 Shift+F10 打开菜单，保持多选，选「添加注释框」", async ({
-	page,
-	controlPlane,
-}) => {
-	const id = await createEditorScenario(controlPlane);
-	await openEditor(page, id);
-
-	await nodeCard(page, "fetch").click();
-	await ctrlClick(page, "dispatch");
-	await expect(multiHeading(page, 2)).toBeVisible();
-	await page.keyboard.press("Shift+F10");
-	await expect(nodeMenu(page)).toBeFocused();
-	expect(await selectedIn(page)).toEqual(["dispatch", "fetch"]);
-	await page.keyboard.press("ArrowDown");
-	await expect(nodeMenu(page).getByRole("menuitem", { name: "添加注释框" })).toBeFocused();
-	await page.keyboard.press("Enter");
-
-	await expect(annotationTitleBox(page)).toBeFocused();
-	await expect(memberList(page).getByRole("listitem")).toHaveText([/fetch/, /dispatch/]);
 });
 
 /** editorDocument 去掉子流程里的 sub_ping：子流程 sub_entry 只剩入口节点。 */
@@ -272,36 +227,35 @@ const entryOnlySubflow = {
 	edges: editorDocument.edges.filter((e) => e.to !== "sub_ping"),
 };
 
-test("子流程只有入口节点时，单个节点右键「添加注释框」记为子流程成员，和多选新建一致", async ({
-	page,
-	controlPlane,
-}) => {
+test("子流程只有入口节点时，多选里的子流程入口记为子流程成员", async ({ page, controlPlane }) => {
 	await createEditorScenario(controlPlane);
 	const id = await createScenario(controlPlane, "只有入口的子流程", entryOnlySubflow);
 	await openEditor(page, id, "sub_entry");
 
-	await nodeCard(page, "sub_entry").click({ button: "right" });
-	await nodeMenu(page).getByRole("menuitem", { name: "添加注释框" }).click();
+	await nodeCard(page, "fetch").click();
+	await ctrlClick(page, "sub_entry");
+	await addAnnotationButton(page).click();
 	await expect(annotationBand(page, "注释框 1")).toHaveAttribute("aria-pressed", "true");
-	await expect(memberList(page).getByRole("listitem")).toHaveText([/子流程 sub_entry/]);
+	await expect(memberList(page).getByRole("listitem")).toHaveText([/fetch/, /子流程 sub_entry/]);
 	await save(page, 2);
 	expect(await savedAnnotations(controlPlane, id)).toEqual([
-		{ id: "annotation_1", title: "注释框 1", nodes: [], subflows: ["sub_entry"] },
+		{ id: "annotation_1", title: "注释框 1", nodes: ["fetch"], subflows: ["sub_entry"] },
 	]);
 });
 
-test("子流程里还有别的节点时，右键子流程入口新建的注释框仍记入口为节点成员", async ({
+test("子流程里还有别的节点时，只选中子流程入口：入口记为节点成员", async ({
 	page,
 	controlPlane,
 }) => {
 	const id = await createEditorScenario(controlPlane);
 	await openEditor(page, id);
 
-	await nodeCard(page, "sub_entry").click({ button: "right" });
-	await nodeMenu(page).getByRole("menuitem", { name: "添加注释框" }).click();
+	await nodeCard(page, "fetch").click();
+	await ctrlClick(page, "sub_entry");
+	await addAnnotationButton(page).click();
 	await expect(annotationBand(page, "注释框 1")).toHaveAttribute("aria-pressed", "true");
 	await save(page, 2);
 	expect(await savedAnnotations(controlPlane, id)).toEqual([
-		{ id: "annotation_1", title: "注释框 1", nodes: ["sub_entry"], subflows: [] },
+		{ id: "annotation_1", title: "注释框 1", nodes: ["fetch", "sub_entry"], subflows: [] },
 	]);
 });

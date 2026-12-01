@@ -22,12 +22,10 @@ async function expectNoStickyNotes(page: Page) {
 	for (const text of LEGACY_STICKY_TEXTS) await expect(page.getByText(text)).toHaveCount(0);
 }
 
-/** 双击标题给 fetch 节点起显示名称。 */
+/** 选中 fetch 节点，在检查器里给它起显示名称。 */
 async function renameFetch(page: Page) {
-	await titleOf(page, "fetch").dblclick();
-	const input = nodeCard(page, "fetch").getByRole("textbox", { name: "显示名称" });
-	await input.fill(NAME);
-	await input.press("Enter");
+	await nodeCard(page, "fetch").click();
+	await inspector(page).getByRole("textbox", { name: "显示名称" }).fill(NAME);
 	await expect(unsaved(page)).toBeVisible();
 }
 

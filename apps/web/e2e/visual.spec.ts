@@ -36,7 +36,6 @@ import {
 	userMessage,
 	WAITING_FOR,
 } from "./assistant-support";
-import { canvasFocusRun, openCanvasRun } from "./canvas-focus-support";
 import {
 	createEditorScenario,
 	editorDocument,
@@ -88,7 +87,7 @@ import {
 	triggerRun,
 	withSubflow,
 } from "./support";
-import { saveSecondVersion, twoVersions } from "./versions-support";
+import { saveSecondVersion, showCanvases, twoVersions } from "./versions-support";
 import { focusWallRun, longChainRun, manyRuns, seedWall } from "./wall-support";
 
 // 视觉回归：对固定状态截图并与 e2e/__screenshots__ 中的基线比对（见 playwright.config.ts）。
@@ -159,26 +158,19 @@ test("Agent 列表", async ({ page, connectAgent, controlPlane, clock }) => {
 		"撮合浸泡",
 		withSubflow("agent-linux", { probe: "探测主机", subflow: "巡检子流程" }),
 	);
-	await setFocusItems(controlPlane, soakScenario, [
-		{ node_id: "probe", chart: "level", title: "探活 level" },
-		{ node_id: "probe", chart: "total" },
-		{ node_id: "verify", chart: "level", title: "核对 level" },
-	]);
 	const soak = await triggerRun(controlPlane, soakScenario);
 	const assigned = [await linux.nextAssign(), await linux.nextAssign()];
 	const probe = assigned.find((t) => t.nodeId === "probe") as AssignedTask;
 	const verify = assigned.find((t) => t.nodeId === "verify") as AssignedTask;
 	const inspect = await createScenario(controlPlane, "巡检", scenarioUsing("agent-mac"));
 	const running = await triggerRun(controlPlane, inspect);
-	const inspecting = await mac.nextAssign();
+	await mac.nextAssign();
 	await elapseWithHeartbeats(clock, [linux, mac], 95_000);
 	const waiting = await triggerRun(controlPlane, inspect);
 	await elapseWithHeartbeats(clock, [linux, mac], 65_000);
 
-	// 槽位格里的内容：probe 在做动作、关注项有新数据；verify 只报告了进度，关注项已经 100 秒没有新数据；
-	// 巡检没设关注项，显示主指标。
+	// 槽位格里的内容：probe 在做动作，verify 只报告了进度（槽位格不写关注项，#819）。
 	const now = clock.now().getTime();
-	const nowSeconds = Math.floor(now / 1000);
 	linux.actionSummary(probe, {
 		total: 1,
 		reported: 1,
@@ -193,15 +185,8 @@ test("Agent 列表", async ({ page, connectAgent, controlPlane, clock }) => {
 			},
 		],
 	});
-	linux.metrics(probe, [
-		["level", nowSeconds, 4],
-		["total", nowSeconds, 1_284_814],
-	]);
 	linux.progress(verify, 3, 10, "已校验 3 / 10 批");
-	linux.metrics(verify, [["level", nowSeconds - 100, 3]]);
-	mac.metrics(inspecting, [["level", nowSeconds, 2]]);
 	await linux.sync();
-	await mac.sync();
 
 	// 三个机架一屏放下。
 	await page.setViewportSize({ width: 1440, height: 960 });
@@ -1498,7 +1483,7 @@ test.describe("编排画布", () => {
 		// 菜单出现后 Base UI 才把焦点移进菜单：等焦点到位再按键，否则方向键会落在画布上（选中入口节点、关掉菜单）。
 		await expect(menu).toBeFocused();
 		await page.keyboard.press("ArrowDown");
-		await expect(menu.locator('[role="menuitem"][data-highlighted]')).toContainText("添加节点");
+		await expect(menu.locator('[role="menuitem"][data-highlighted]')).toContainText("整理布局");
 		await expect(page).toHaveScreenshot("editor-pane-menu.png");
 	});
 
@@ -1513,8 +1498,8 @@ test.describe("编排画布", () => {
 		await expect(page).toHaveScreenshot("editor-node-menu.png");
 	});
 
-	test("连线右键菜单与中点的「＋」", async ({ page }) => {
-		// 连线上离起点三成处右键：鼠标停在连线上，中点的「＋」也显示出来。
+	test("连线右键菜单", async ({ page }) => {
+		// 连线上离起点三成处右键：鼠标停在连线上（连线上没有加节点的「＋」，#816）。
 		const at = await page.locator('[data-edge="chain:fetch->dispatch"]').evaluate((el) => {
 			const path = el as SVGPathElement;
 			const ctm = path.getScreenCTM();
@@ -1524,18 +1509,17 @@ test.describe("编排画布", () => {
 		});
 		await page.mouse.click(at.x, at.y, { button: "right" });
 		const menu = page.getByRole("menu", { name: "连线菜单" });
-		await expect(page.getByRole("button", { name: "在此插入节点" })).toBeVisible();
 		// 菜单出现后 Base UI 才把焦点移进菜单：等焦点到位再按键，否则方向键会落在画布上。
 		await expect(menu).toBeFocused();
 		await page.keyboard.press("ArrowDown");
-		await expect(menu.locator('[role="menuitem"][data-highlighted]')).toContainText("在此插入节点");
+		await expect(menu.locator('[role="menuitem"][data-highlighted]')).toContainText("断开连线");
 		await expect(page).toHaveScreenshot("editor-edge-menu.png");
 	});
 
-	test("添加节点菜单：不连线", async ({ page }) => {
+	test("添加节点菜单：没选中节点时接在主链的链尾", async ({ page }) => {
 		await page.getByRole("button", { name: "添加节点" }).click();
 		const menu = page.getByRole("dialog", { name: "添加节点" });
-		await expect(menu.getByText(/^新节点不连线/)).toBeVisible();
+		await expect(menu.getByText("新节点接在 ping 之后")).toBeVisible();
 		await idle(page);
 		await expect(page).toHaveScreenshot("editor-add-menu.png");
 	});
@@ -1762,10 +1746,11 @@ test.describe("编排画布：注释框", () => {
 	});
 
 	test("左侧的大纲：按注释框分组，小地图上画出注释框", async ({ page }) => {
-		await page
-			.getByRole("toolbar", { name: "画布工具" })
-			.getByRole("button", { name: "大纲" })
-			.click();
+		const tools = page.getByRole("toolbar", { name: "画布工具" });
+		await tools.getByRole("button", { name: "大纲" }).click();
+		// 小地图默认收起（#820）：这张图要看小地图上的注释框，打开它。
+		await tools.getByRole("button", { name: "小地图" }).click();
+		await expect(page.locator(".react-flow__minimap")).toBeVisible();
 		await expect(page.getByRole("complementary", { name: "大纲" })).toBeVisible();
 		await page.mouse.move(700, 760);
 		await expect(page).toHaveScreenshot("editor-outline.png");
@@ -1952,29 +1937,6 @@ test("编排画布：运行状态（检查器的「正在做」和「动作」�
 	});
 });
 
-test("编排画布：运行状态（选中有关注项的节点：卡片上的前两项、检查器里排好序的图表）", async ({
-	page,
-	controlPlane,
-	connectAgent,
-	clock,
-}) => {
-	const running = await canvasFocusRun(controlPlane, connectAgent, clock);
-	await openCanvasRun(page, clock, running);
-	await nodeCard(page, "probe").click();
-	await expect(inspector(page).getByRole("article", { name: "total" })).toContainText("无新数据");
-	await expect(inspector(page).locator('[data-node-chart] svg[role="img"]')).toHaveCount(1);
-	for (const id of ["fetch", "probe"]) {
-		await expect(nodeCard(page, id).getByTestId("node-focus")).toBeVisible();
-	}
-	await page.mouse.move(700, 760);
-	await expect(page).toHaveScreenshot("editor-run-focus.png", {
-		mask: [
-			page.getByTestId("canvas-run").locator(".font-mono").first(),
-			page.getByTestId("run-summary").locator("dd").first(),
-		],
-	});
-});
-
 /** 几个节点有显示名称：一个正常，一个 40 个字符（卡片上被截断），一个是异步任务。 */
 const displayNamedDocument = {
 	...editorDocument,
@@ -2003,13 +1965,6 @@ test.describe("编排画布：显示名称", () => {
 		await expect(page.getByRole("textbox", { name: "显示名称" })).toHaveValue("创建测试用户");
 		await page.mouse.move(700, 760);
 		await expect(page).toHaveScreenshot("editor-display-names.png");
-	});
-
-	test("原地改名：输入框占着卡片标题的位置，卡片大小不变", async ({ page }) => {
-		await nodeCard(page, "fetch").locator('[data-slot="base-node-title"]').dblclick();
-		await expect(nodeCard(page, "fetch").getByRole("textbox", { name: "显示名称" })).toBeFocused();
-		await page.mouse.move(700, 760);
-		await expect(page).toHaveScreenshot("editor-rename-in-place.png");
 	});
 
 	test("语义缩放：缩小后显示名称仍然看得清", async ({ page }) => {
@@ -2072,16 +2027,20 @@ test("编排画布：运行状态（子流程被停止）", async ({ page, contr
 	});
 });
 
-test("版本历史：并排对比两个版本", async ({ page, controlPlane, connectAgent, clock }) => {
+test("版本历史：首屏是差异，展开对照画布后改动的节点有标记", async ({
+	page,
+	controlPlane,
+	connectAgent,
+	clock,
+}) => {
 	await twoAgents(connectAgent);
 	const id = await twoVersions(controlPlane, clock);
 	await page.goto(`/orchestrations/${id}/versions`);
-	await expect(page.getByRole("region", { name: "版本 1（只读）" })).toBeVisible();
-	await expect(
-		page.getByRole("region", { name: "版本 2（只读）" }).locator('[data-node-id="report"]'),
-	).toHaveAttribute("data-mark", "added");
 	await page.mouse.move(700, 880);
-	await expect(page).toHaveScreenshot("versions.png");
+	await expect(page).toHaveScreenshot("versions.png"); // 画布收起（#813）
+	await showCanvases(page);
+	await expect(page.locator('[data-diff-mark="added"]')).toBeVisible();
+	await expect(page).toHaveScreenshot("versions-canvases.png");
 });
 
 test("保存冲突弹窗", async ({ page, controlPlane, connectAgent, clock }) => {

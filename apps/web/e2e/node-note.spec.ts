@@ -2,7 +2,6 @@ import type { Locator, Page } from "@playwright/test";
 import { actAs } from "../../server/test/support/credentials.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
 import {
-	clipboard,
 	createEditorScenario,
 	dock,
 	editorDocument,
@@ -13,9 +12,10 @@ import {
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box, createScenario, overlap, publishPackage } from "./support";
+import { showCanvases } from "./versions-support";
 
 // 节点的备注（#308）：搭场景的人在检查器里写多行备注，卡片第二行出现备注图标，悬停或聚焦时显示全文；
-// 备注属于场景版本，复制、粘贴、版本对比都带着它。
+// 备注属于场景版本，版本对比带着它。
 
 const NOTE = "每天 8 点拉取快照\n超时设为 600 秒：镜像很大，冷启动要 5 分钟";
 /** 60 行、共 1 500 多个字符：一屏放不下，但没有超过 2000 个字符的上限。 */
@@ -99,11 +99,11 @@ test("写备注：卡片第二行出现备注图标，没有备注的节点没�
 
 	await expect(noteIcon(page, "fetch")).toHaveCount(1);
 	await expect(page.locator('[data-slot="note-icon"]')).toHaveCount(1);
-	// 图标在卡片第二行（节点 ID 那一行）的右端，卡片的大小和位置都没变。
+	// 图标在卡片第二行的右端，卡片的大小和位置都没变；fetch 没有显示名称（类型标题就是卡片标题），第二行写备注的第一句（第一行）。
 	const secondLine = nodeCard(page, "fetch")
 		.locator('[data-slot="base-node-title"]')
 		.locator("xpath=../following-sibling::div");
-	await expect(secondLine).toContainText("fetch");
+	await expect(secondLine.locator("[data-node-subtitle]")).toHaveText("每天 8 点拉取快照");
 	await expect(secondLine.locator("[data-slot='note-icon']")).toBeVisible();
 	expect(await box(nodeCard(page, "fetch"))).toEqual(before);
 
@@ -333,42 +333,6 @@ test("备注超过 2000 个字符：检查器指出出错的字段，不能保�
 	expect(await savedNote(controlPlane, id, "fetch")).toBe("😀".repeat(2000));
 });
 
-test.describe("复制、粘贴、创建副本", () => {
-	test.beforeEach(async ({ context }) => {
-		await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-	});
-
-	test("Ctrl+D 创建副本、Ctrl+C 再 Ctrl+V 粘贴：备注一起带过去，保存下来的副本和原节点除 ID 和位置外相同", async ({
-		page,
-		controlPlane,
-	}) => {
-		const id = await createEditorScenario(controlPlane);
-		await openEditor(page, id);
-		await writeNote(page, "fetch", NOTE);
-
-		await nodeCard(page, "fetch").click();
-		await page.keyboard.press("Control+d");
-		await expect(nodeCard(page, "fetch_1")).toBeFocused();
-		await expect(noteIcon(page, "fetch_1")).toHaveCount(1);
-		await expect(noteBox(page)).toHaveValue(NOTE);
-
-		await nodeCard(page, "fetch").click();
-		await page.keyboard.press("ControlOrMeta+c");
-		await expect(page.getByText("已复制节点 fetch")).toBeVisible();
-		expect(JSON.parse(await clipboard(page))).toMatchObject({ node: { id: "fetch", note: NOTE } });
-		await page.keyboard.press("ControlOrMeta+v");
-		await expect(nodeCard(page, "fetch_2")).toBeFocused();
-		await expect(noteIcon(page, "fetch_2")).toHaveCount(1);
-		await expect(noteBox(page)).toHaveValue(NOTE);
-
-		await save(page, 2);
-		for (const copy of ["fetch_1", "fetch_2"]) {
-			expect(await savedNote(controlPlane, id, copy)).toBe(NOTE);
-		}
-		await expect(page.locator('[data-slot="note-icon"]')).toHaveCount(3);
-	});
-});
-
 const noted = (note: string) => ({
 	...editorDocument,
 	nodes: editorDocument.nodes.map((n) => (n.id === "fetch" ? { ...n, note } : n)),
@@ -416,6 +380,7 @@ test("版本对比：列出备注的新增和修改，字段标签是「备注�
 
 	// 只读的版本画布上，卡片同样有备注图标，悬停看全文。版本画布打开时是缩小的（只留关键信息，不显示备注图标），
 	// 放大到不再只留关键信息后图标出现。
+	await showCanvases(page);
 	const pane = page.getByRole("region", { name: "版本 3（只读）" });
 	await expect(pane.locator('[data-node-id="ping"]')).toBeVisible();
 	const icon = pane.locator('[data-node-id="fetch"] [data-slot="note-icon"]');

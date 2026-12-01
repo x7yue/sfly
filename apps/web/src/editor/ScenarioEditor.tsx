@@ -1,19 +1,15 @@
 import {
 	ANNOTATION_TITLE_SPACE,
-	type ArrangeMode,
 	annotationBoxes,
 	annotationMembersOfSelection,
-	arrangeNodes,
 	checkConnectionParts,
 	declaredOutputs,
 	documentWarnings,
 	insertAfter,
 	insertOnEdge,
 	nodeCardText,
-	nodeConnections,
 	nodeDisplayName,
 	type OrchestrationWarning,
-	outgoingProblemParts,
 	removeNodes,
 	subflowLabels,
 	subflowRegions,
@@ -28,7 +24,6 @@ import {
 	type OrchestrationView,
 	packagesApi,
 	type StoredNode,
-	withoutEdgeWhitespace,
 } from "@sfly/schema";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -41,10 +36,10 @@ import {
 	useReactFlow,
 } from "@xyflow/react";
 import { Redo2Icon, Undo2Icon, Wand2Icon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { ToolButton } from "#/components/canvas/CanvasDock";
-import type { AnnotationEdit, CanvasInfo, NodeRename } from "#/components/canvas/context";
-import { FlowCanvas, isPointerFocusedCanvas } from "#/components/canvas/FlowCanvas";
+import type { AnnotationEdit, CanvasInfo } from "#/components/canvas/context";
+import { FlowCanvas } from "#/components/canvas/FlowCanvas";
 import {
 	applyDocument,
 	type DocMeta,
@@ -83,7 +78,6 @@ import { notify } from "#/components/feedback/notify";
 import { useShortcut } from "#/components/shortcuts";
 import { apiQuery } from "#/lib/api";
 import { ACTION } from "#/lib/copy";
-import { dialogOpen } from "#/lib/focus";
 import { joinMessages, messageParts, shownParts } from "#/lib/message-parts";
 import { BACKGROUND_POLL_MS } from "#/lib/polling";
 import { useProject } from "#/lib/project";
@@ -96,9 +90,11 @@ import { DraftBanner } from "#/versions/DraftBanner";
 import { hasDraft } from "#/versions/draft";
 import { versionConflictOf } from "#/versions/queries";
 import { type EditStart, startEditing, useVersionedDraft } from "#/versions/useVersionedDraft";
-import { AddNodeMenu, type AddRequest } from "./AddNodeMenu";
+import { AddNodeMenu } from "./AddNodeMenu";
 import {
 	type AddItem,
+	type AddRequest,
+	addRequest,
 	idStem,
 	newDocNode,
 	newSubflowNameProblem,
@@ -132,7 +128,6 @@ import {
 	useFieldDraftStore,
 } from "./field-drafts";
 import { freeCardSpot } from "./free-spot";
-import { isNamedNode } from "./inspector/DisplayNameField";
 import { focusField } from "./inspector/fields";
 import {
 	type FocusRequest,
@@ -141,11 +136,9 @@ import {
 	type ScenarioTab,
 } from "./inspector/Inspector";
 import { useInspectorWidth } from "./inspector/inspector-width";
-import { useNodeClipboard } from "./node-clipboard";
 import { OUTLINE_WIDTH, OutlinePanel } from "./OutlinePanel";
 import { canvasOutline } from "./outline";
 import { RemovedNodesBanner } from "./RemovedNodesBanner";
-import { useReconnect } from "./reconnect";
 import {
 	RunStateBadge,
 	RunStateInspector,
@@ -347,7 +340,6 @@ function Editor({
 		readyRun?.run,
 		readyRun?.overlay,
 		readyRun?.metrics,
-		readyRun?.focus,
 		runNow,
 	);
 	const runFlow = useRunFlow(readyRun?.doc, nodes);
@@ -396,22 +388,15 @@ function Editor({
 	// —— 连线：只允许单入单出，规则与控制面共用（@sfly/orchestration） ——
 	const docRef = useRef(doc);
 	docRef.current = doc;
-	// 拖动连线的端点改接：改接过程中按改接的规则检查（原来那条连线不算）。
-	const reconnect = useReconnect(docRef, (next) => applyEdit(next));
-	const connectionProblem = useCallback(
-		(c: Connection | Edge): TextPart[] | null => {
-			if ((c.sourceHandle ?? "chain") !== (c.targetHandle ?? "chain")) {
-				return [fixed`链端口只能连链端口，调度端口只能连调度端口`];
-			}
-			const edge = { from: c.source, to: c.target, kind: edgeKindOf(c) };
-			const moving = reconnect.problem(edge);
-			if (moving !== undefined) return moving;
-			// 拒绝原因里的节点名（「显示名称（ID）」）各自是一段（#714）。
-			const problem = checkConnectionParts(docRef.current, edge);
-			return problem === null ? null : shownParts(problem);
-		},
-		[reconnect],
-	);
+	const connectionProblem = useCallback((c: Connection | Edge): TextPart[] | null => {
+		if ((c.sourceHandle ?? "chain") !== (c.targetHandle ?? "chain")) {
+			return [fixed`链端口只能连链端口，调度端口只能连调度端口`];
+		}
+		const edge = { from: c.source, to: c.target, kind: edgeKindOf(c) };
+		// 拒绝原因里的节点名（「显示名称（ID）」）各自是一段（#714）。
+		const problem = checkConnectionParts(docRef.current, edge);
+		return problem === null ? null : shownParts(problem);
+	}, []);
 	const isValidConnection = useCallback(
 		(c: Connection | Edge) => connectionProblem(c) === null,
 		[connectionProblem],
@@ -429,36 +414,10 @@ function Editor({
 		[connectionProblem, setEdges, history.checkpoint],
 	);
 	const [adding, setAdding] = useState<AddRequest | null>(null);
-	/**
-	 * 从没有出线的链端口（链尾、游离节点）拖线到空白处：弹出可以接上的节点菜单；从还没有调度连线的调度端口拖出时，
-	 * 弹出新建子流程的表单（#187）。拖到某个端口上但连线被拒绝时，提示原因。
-	 */
+	/** 拖线松开在某个端口上但连线被拒绝时，提示原因；松开在空白处什么也不做（不再从这里加节点，#816）。 */
 	const onConnectEnd: OnConnectEnd = useCallback(
-		(event, state) => {
-			if (!state.fromNode) return;
-			if (!state.toNode) {
-				// 改接时松开在空白处：连线回到原处。
-				if (reconnect.active.current) return;
-				if (state.fromHandle?.type !== "source") return;
-				const dispatch = state.fromHandle.id === "dispatch";
-				const from = state.fromNode.id;
-				const problem = outgoingProblemParts(docRef.current, from, dispatch ? "dispatch" : "chain");
-				if (problem) {
-					notify.warning(shownParts(problem));
-					return;
-				}
-				const point = "changedTouches" in event ? event.changedTouches[0] : event;
-				if (!point) return;
-				const client = { x: point.clientX, y: point.clientY };
-				const at = flow.screenToFlowPosition(client);
-				const position = { x: at.x, y: at.y - NODE_HEIGHT / 2 };
-				setAdding(
-					dispatch
-						? { kind: "dispatch", from, client, position }
-						: { kind: "after", after: from, client, position },
-				);
-				return;
-			}
+		(_event, state) => {
+			if (!state.fromNode || !state.toNode) return;
 			if (state.isValid !== false) return;
 			const fromSource = state.fromHandle?.type !== "target";
 			const [source, target] = fromSource
@@ -475,7 +434,7 @@ function Editor({
 			});
 			if (problem) notify.warning(problem);
 		},
-		[connectionProblem, flow, reconnect],
+		[connectionProblem],
 	);
 
 	/**
@@ -510,7 +469,7 @@ function Editor({
 		},
 		[flow, centerOn],
 	);
-	/** 视口里没被顶栏和检查器占住的那部分的中心（画布坐标）：没有位置的新节点、粘贴的节点放在这里。 */
+	/** 视口里没被顶栏和检查器占住的那部分的中心（画布坐标）：不接在链上的新节点（子流程入口）放在这里。 */
 	const viewportCenter = () =>
 		flow.screenToFlowPosition({
 			x: (window.innerWidth - inspectorSpace) / 2,
@@ -540,20 +499,25 @@ function Editor({
 		history.checkpoint(key);
 		setMeta((m) => ({ ...m, annotations: update(m.annotations) }));
 	};
-	/** 新建注释框，算一步撤销：选中它，标题输入框拿到焦点（默认标题整段选中）。 */
-	const addAnnotation = (members: Pick<Annotation, "nodes" | "subflows">) => {
-		const created = newAnnotation(meta.annotations, members);
+	/**
+	 * 用选中的一组节点新建注释框（只有多选的浮动工具条，#818），算一步撤销：节点全被选中的子流程记为子流程成员，
+	 * 其余记为节点成员；选中它，标题输入框拿到焦点（默认标题整段选中）。
+	 */
+	const addAnnotationAround = (ids: readonly string[]) => {
+		const created = newAnnotation(meta.annotations, annotationMembersOfSelection(doc, ids));
 		changeAnnotations((list) => [...list, created]);
 		setSelection(selectAnnotation(created.id));
 		setInspectorOpen(true);
 		focusField(annotationFieldKey(created.id, "title"), { select: true });
 	};
-	/** 用选中的一组节点新建：节点全被选中的子流程记为子流程成员，其余记为节点成员。 */
-	const addAnnotationAround = (ids: readonly string[]) =>
-		addAnnotation(annotationMembersOfSelection(doc, ids));
+	/**
+	 * 删除注释框（只有检查器的删除按钮，#818），成员节点不动。按钮随检查器一起消失，焦点回到画布区域
+	 * （用键盘删的接着用方向键浏览节点，不掉到 body 上）。
+	 */
 	const deleteAnnotation = (id: string) => {
 		changeAnnotations((list) => list.filter((a) => a.id !== id));
 		setSelection(NO_SELECTION);
+		document.querySelector<HTMLElement>("[data-canvas-region]")?.focus();
 	};
 	/** 选中注释框（检查结果里的「前往」）。 */
 	const locateAnnotation = (id: string) => {
@@ -598,40 +562,6 @@ function Editor({
 		setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data: { node } } : n)));
 	};
 
-	// —— 原地改显示名称：双击卡片标题、F2、节点菜单的「重命名」；子流程入口节点没有显示名称 ——
-	const [renamingId, setRenamingId] = useState<string | null>(null);
-	const startRename = (id: string) => {
-		const node = nodes.find((n) => n.id === id)?.data.node;
-		if (running || !node || !isNamedNode(node)) return;
-		setRenamingId(id);
-	};
-	const commitRename = (id: string, text: string) => {
-		setRenamingId(null);
-		const node = nodes.find((n) => n.id === id)?.data.node;
-		if (!node || !isNamedNode(node)) return;
-		// 首尾只去名字规则那份空白（和解码、显示同一份，#936）：不用 trim()，否则旧名字首尾的 U+FEFF 这类在不改文字时也被剥掉、
-		// 算成改名，新输入的则在到达控制面的名字检查之前就被静默改写。
-		const name = withoutEdgeWhitespace(text) || undefined;
-		if (name === nodeDisplayName(node)) return;
-		// 不带 key：不和前后的输入合并，一次改名是一步撤销。
-		history.checkpoint();
-		setNodes((ns) =>
-			ns.map((n) => (n.id === id ? { ...n, data: { node: { ...node, display_name: name } } } : n)),
-		);
-	};
-	const renameHandlers = useRef({ startRename, commitRename });
-	renameHandlers.current = { startRename, commitRename };
-	// 卡片从 context 取它：只在正在编辑的节点变化时换一个新对象，其余渲染不会让每张卡片重画。
-	const rename = useMemo<NodeRename>(
-		() => ({
-			active: renamingId,
-			start: (id) => renameHandlers.current.startRename(id),
-			commit: (id, text) => renameHandlers.current.commitRename(id, text),
-			cancel: () => setRenamingId(null),
-		}),
-		[renamingId],
-	);
-
 	// —— 大纲（OutlinePanel）：按注释框分组列出画布上的节点，搜索，点一下定位 ——
 	const shownInfo = running ? runInfo : info;
 	const outline = useMemo(() => {
@@ -659,37 +589,11 @@ function Editor({
 		centerOn(found.box, ANNOTATION_TITLE_SPACE);
 	};
 
-	// —— 注释框：原地改标题（双击标题、F2）、浮动工具条、把节点拖进拖出（FlowCanvas 的 annotationEdit）——
-	const [renamingAnnotation, setRenamingAnnotation] = useState<string | null>(null);
-	/** 排列一组节点（宫格 / 横向 / 纵向，@sfly/orchestration 的 arrangeNodes），一步撤销。 */
-	const arrange = (ids: readonly string[], mode: ArrangeMode) => {
-		const picked = new Set(ids);
-		const next = arrangeNodes(
-			nodes.flatMap((n) => (picked.has(n.id) ? [{ id: n.id, position: n.position }] : [])),
-			mode,
-		);
-		if (next.size < 2) return;
-		history.checkpoint();
-		setNodes((ns) => ns.map((n) => ({ ...n, position: next.get(n.id) ?? n.position })));
-	};
-	const annotationActions: Omit<AnnotationEdit, "renaming" | "cancelRename"> = {
-		startRename: (id) => {
-			if (!running) setRenamingAnnotation(id);
-		},
-		commitRename: (id, text) => {
-			setRenamingAnnotation(null);
-			// 和节点改名一样只去名字规则那份空白（#936）。
-			const title = withoutEdgeWhitespace(text);
-			const current = meta.annotations.find((a) => a.id === id);
-			// 标题必填：清空等于不改。不带 key：一次改名是一步撤销。
-			if (!current || !title || title === current.title) return;
-			changeAnnotations((list) => updateAnnotation(list, id, (a) => ({ ...a, title })));
-		},
+	// —— 注释框：浮动工具条、把节点拖进拖出（FlowCanvas 的 annotationEdit）；改标题、删除只在检查器里（#817、#818）——
+	const annotationActions: AnnotationEdit = {
 		setColor: (id, color) =>
 			changeAnnotations((list) => updateAnnotation(list, id, (a) => withColor(a, color))),
-		remove: deleteAnnotation,
 		create: addAnnotationAround,
-		arrange,
 		// 不另记一步撤销：拖动开始时已经记下了，松手时改的注释框和这次拖动合成一步。
 		drop: (drop) =>
 			setMeta((m) => ({
@@ -707,56 +611,46 @@ function Editor({
 	};
 	const annotationHandlers = useRef(annotationActions);
 	annotationHandlers.current = annotationActions;
-	// 画布从这里取：只在正在改标题的注释框变化时换一个新对象。
+	// 画布从这里取：始终是同一个对象，渲染不会让注释框重画。
 	const annotationEdit = useMemo<AnnotationEdit>(
 		() => ({
-			renaming: renamingAnnotation,
-			startRename: (id) => annotationHandlers.current.startRename(id),
-			commitRename: (id, text) => annotationHandlers.current.commitRename(id, text),
-			cancelRename: () => setRenamingAnnotation(null),
 			setColor: (id, color) => annotationHandlers.current.setColor(id, color),
-			remove: (id) => annotationHandlers.current.remove(id),
 			create: (ids) => annotationHandlers.current.create(ids),
-			arrange: (ids, mode) => annotationHandlers.current.arrange(ids, mode),
 			drop: (drop) => annotationHandlers.current.drop(drop),
 		}),
-		[renamingAnnotation],
+		[],
 	);
 
-	// —— 添加节点：有来源节点的接在它后面，没有来源的不连线（AddRequest）——
+	// —— 添加节点（工具条「＋」、/，#816）：接在选中的节点后面，没选中节点时接在主链的链尾（add-node.ts 的 addRequest）——
 	const groups = useMemo(
 		() => packageGroups(packages.data?.packages, agentList, meta.packages),
 		[packages.data, agentList, meta.packages],
 	);
 	const addNode = (item: AddItem) => {
-		const request: AddRequest = adding ?? { kind: "free" };
+		const request: AddRequest = adding ?? {};
 		setAdding(null);
 		const id = uniqueNodeId(
 			idStem(item),
 			nodes.map((n) => n.id),
 		);
+		// 子流程入口只能由调度连线触发，不接在链上。
+		const after = item.kind === "subflow_entry" ? undefined : request.after;
 		let next: { nodes: SfNode[]; edges: SfEdge[] };
-		if (request.kind === "after") {
-			// 有来源：接在它后面；它不是链尾时插在它和下一个节点之间，后面的节点让出位置。
-			const fresh = { ...newDocNode(item, id), position: request.position } as StoredNode;
+		if (after !== undefined) {
+			// 接在 after 后面；它不是链尾时插在它和下一个节点之间，后面的节点让出位置。
+			const fresh = newDocNode(item, id) as StoredNode;
 			const edit = request.before
-				? insertOnEdge(doc, { from: request.after, to: request.before }, fresh)
-				: insertAfter(doc, request.after, fresh);
+				? insertOnEdge(doc, { from: after, to: request.before }, fresh)
+				: insertAfter(doc, after, fresh);
 			if (!edit.ok) {
 				notify.warning(messageParts(edit));
 				return;
 			}
 			next = applyDocument(nodes, edges, edit.doc);
-		} else if (request.kind === "dispatch") {
-			// 从调度端口拖出（#187）：子流程入口的调度端口就在松开鼠标的位置，连上调度连线。
-			next = {
-				nodes: [...nodes, toFlowNode(newDocNode(item, id), request.position)],
-				edges: [...edges, toFlowEdge({ from: request.from, to: id, kind: "dispatch" })],
-			};
 		} else {
-			// 没有来源：右键处，否则视口中心；压住已有节点时错开。
+			// 不连线：放在视口中心，压住已有节点时错开。
 			const position = freeCardSpot(
-				request.position ?? viewportCenter(),
+				viewportCenter(),
 				nodes.map((n) => n.position),
 				regionBoxes,
 			);
@@ -781,7 +675,7 @@ function Editor({
 		setSelection(selectNode(id));
 		requestAnimationFrame(() => {
 			// 接在来源节点右侧的新节点可能在视口外：移到中央。
-			if (request.kind === "after" && !request.position) {
+			if (after !== undefined) {
 				void flow.setCenter(position.x + NODE_WIDTH / 2, position.y + NODE_HEIGHT / 2, {
 					zoom: flow.getZoom(),
 					duration: viewportDuration(VIEWPORT_MS),
@@ -795,7 +689,7 @@ function Editor({
 	 * 菜单里选中一个节点。已发布版本的菜单摘要里没有输入 schema：先读版本的元信息，
 	 * 把「运行状态」类型的输入预填成 ${{ run.state }}（缓存里有时同一个微任务就好）；读不到就照常添加。
 	 * 内置节点和 dev 版本的节点（Agent 上报的元信息里已经算好）同步添加，不经过这里的等待。
-	 * 等待期间菜单关了或换了位置，就不再添加；用最新的 addNode，不让期间对画布的修改被旧的节点列表盖掉。
+	 * 等待期间菜单关了或重新打开过，就不再添加；用最新的 addNode，不让期间对画布的修改被旧的节点列表盖掉。
 	 */
 	const queryClient = useQueryClient();
 	const addingRef = useRef(adding);
@@ -817,72 +711,12 @@ function Editor({
 			},
 		);
 	};
-	/**
-	 * 打开添加节点菜单；`after` 是来源节点，它不是链尾时新节点插在它和下一个节点之间。
-	 * 在连线上插入（连线菜单、连线中点的「＋」）时直接给出 `before`。
-	 */
-	const openAddMenu = (request: AddRequest) => {
-		if (request.kind !== "after" || request.before !== undefined) {
-			setAdding(request);
-			return;
-		}
-		const next = nodeConnections(docRef.current, request.after).out[0]?.to;
-		setAdding(next === undefined ? request : { ...request, before: next });
-	};
+	/** 打开添加节点菜单：新节点接在哪按打开时选中的节点算好（addRequest）。 */
+	const openAddMenu = () => setAdding(addRequest(doc, soleNode(shownSelection)));
 	// 运行状态下画布只读：添加、撤销 / 重做、整理布局都不生效（工具条上也不显示）。
-	useShortcut("canvas-add", () => openAddMenu({ kind: "free" }), !running);
+	useShortcut("canvas-add", openAddMenu, !running);
 	useShortcut("canvas-undo", history.undo, !running);
 	useShortcut("canvas-redo", history.redo, !running);
-	useShortcut(
-		"canvas-rename",
-		() => {
-			const id = soleNode(shownSelection);
-			const annotation = selectedAnnotation(shownSelection);
-			if (id) startRename(id);
-			else if (annotation) setRenamingAnnotation(annotation);
-		},
-		!running,
-	);
-	useShortcut(
-		"canvas-annotate",
-		() => {
-			if (shownSelection.kind === "nodes") addAnnotationAround(shownSelection.ids);
-		},
-		!running,
-	);
-	useShortcut(
-		"canvas-annotation-delete",
-		() => {
-			const id = selectedAnnotation(shownSelection);
-			if (id) deleteAnnotation(id);
-		},
-		!running,
-	);
-	// Tab：焦点在节点卡片上（新节点接在它后面）、或用鼠标点过画布空白处时（不连线）打开添加节点菜单，其他时候照常切换焦点。
-	// 页面上没有焦点、或用键盘把焦点放到画布区域上（Tab 进入、Esc 退回）时不拦截（见 FlowCanvas 的 isPointerFocusedCanvas）：
-	// 键盘用户能用 Tab 进出画布，进入后用方向键浏览节点（components/canvas/navigation.ts）。
-	const openRef = useRef<((request: AddRequest) => void) | null>(openAddMenu);
-	openRef.current = running ? null : openAddMenu;
-	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey)
-				return;
-			const open = openRef.current;
-			// 有弹窗或弹出层打开时 Tab 照常切换焦点。
-			if (!open || event.defaultPrevented || dialogOpen()) return;
-			const target = event.target instanceof HTMLElement ? event.target : null;
-			const card = target?.closest<HTMLElement>("[data-node-id]");
-			const onCanvas =
-				card || target?.classList.contains("react-flow__pane") || isPointerFocusedCanvas(target);
-			if (!onCanvas) return;
-			event.preventDefault();
-			const after = card?.dataset.nodeId;
-			open(after ? { kind: "after", after } : { kind: "free" });
-		};
-		document.addEventListener("keydown", onKeyDown);
-		return () => document.removeEventListener("keydown", onKeyDown);
-	}, []);
-
 	// —— 整理布局：主链按注释框分段折行，子流程排在触发它的那一行下面（@sfly/orchestration，与初始布局同一套算法） ——
 	// 整理之后画布把视图摆到看得清的大小（FlowCanvas 的 tidied）。
 	const [tidied, setTidied] = useState(0);
@@ -902,26 +736,6 @@ function Editor({
 		);
 	};
 	useShortcut("canvas-tidy", tidy, !running);
-
-	// —— 复制、粘贴、创建副本（node-clipboard）：新节点有新的 ID、不带连线，各是一步撤销 ——
-	const clipboard = useNodeClipboard({
-		enabled: !running,
-		doc,
-		nodes,
-		regions: regionBoxes,
-		selection: shownSelection,
-		viewportCenter,
-		toFlowPosition: (client) => flow.screenToFlowPosition(client),
-		// 包版本锁定可能多了一项；选中并聚焦新节点。
-		onPlace: (edit) => {
-			applyEdit(edit.doc);
-			if (edit.doc.packages !== doc.packages) {
-				setMeta((m) => ({ ...m, packages: { ...m.packages, ...edit.doc.packages } }));
-			}
-			setSelection(selectNode(edit.id));
-			requestAnimationFrame(() => focusNewCard(edit.id));
-		},
-	});
 
 	const save = () => {
 		const first = fieldErrors[0];
@@ -960,25 +774,7 @@ function Editor({
 			},
 		});
 	};
-	// 正在原地改名时保存（Ctrl+S 或点保存按钮）：输入框里没确认的名称要先进文档。卡片拿到焦点，输入框失焦就是确认
-	// （NodeTitleEditor，和 Enter 同一步撤销）；确认落进文档的那次渲染之后才保存，用的是带新名称的文档。
-	// 点按钮时鼠标按下那一刻输入框就失焦确认了，按钮点下去时已经没在改名，直接保存。
-	const [savePending, setSavePending] = useState(false);
-	const saveShortcut = () => {
-		const card = renamingId === null ? null : cardOf(renamingId);
-		if (!card) {
-			save();
-			return;
-		}
-		card.focus({ preventScroll: true });
-		setSavePending(true);
-	};
-	useEffect(() => {
-		if (!savePending || renamingId !== null) return;
-		setSavePending(false);
-		save();
-	});
-	useShortcut("canvas-save", saveShortcut, !running);
+	useShortcut("canvas-save", save, !running);
 	useShortcut("canvas-run", () => setTriggering(true), !running);
 
 	const context: InspectorContext = {
@@ -1005,7 +801,6 @@ function Editor({
 		},
 		onLocate: locate,
 		onDelete: deleteNodes,
-		onAddAnnotation: addAnnotationAround,
 		onChangeAnnotation: (next, field) =>
 			changeAnnotations(
 				(list) => updateAnnotation(list, next.id, () => next),
@@ -1017,7 +812,7 @@ function Editor({
 
 	/**
 	 * 焦点移到检查器里第一个可操作的控件：当前页签里的；没有页签的检查器（多选、注释框）里标了 `data-focus-start`
-	 * 的区域里的（多选是「添加注释框」，注释框是标题输入框），标题区的收起、删除按钮不算。
+	 * 的区域里的（多选是「删除选中的节点」，注释框是标题输入框），标题区的收起、删除按钮不算。
 	 */
 	const focusInspector = () => {
 		setInspectorOpen(true);
@@ -1064,8 +859,7 @@ function Editor({
 							orchestration={orchestration}
 							doc={doc}
 							versioning={versioning}
-							renaming={renamingId !== null}
-							onSave={saveShortcut}
+							onSave={save}
 							onRun={() => setTriggering(true)}
 							onReload={onReload}
 						/>
@@ -1108,15 +902,7 @@ function Editor({
 					inspector={{ open: inspectorOpen, onToggle: () => setInspectorOpen((o) => !o) }}
 					outline={{ open: outlineOpen, onToggle: () => setOutlineOpen((o) => !o) }}
 					onDeleteNodes={running ? undefined : deleteNodes}
-					onInsertOnEdge={
-						running
-							? undefined
-							: (edge, client) =>
-									openAddMenu({ kind: "after", after: edge.from, before: edge.to, client })
-					}
-					rename={running ? undefined : rename}
 					annotationEdit={running ? undefined : annotationEdit}
-					reconnect={running ? undefined : reconnect.handlers}
 					menu={(target) => (
 						<EditorMenu
 							target={target}
@@ -1132,19 +918,13 @@ function Editor({
 											doc,
 											canUndo: history.canUndo,
 											canRedo: history.canRedo,
-											openAddMenu,
 											applyEdit,
 											deleteNodes,
-											startRename,
-											clipboard,
 											tidy,
 											undo: history.undo,
 											redo: history.redo,
-											addAnnotationAround,
-											arrange,
 											annotations: (nodeId) => ({
 												annotations: meta.annotations,
-												onAdd: () => addAnnotationAround([nodeId]),
 												onJoin: (id) =>
 													changeAnnotations((list) =>
 														updateAnnotation(list, id, (a) => withNode(a, nodeId)),
@@ -1162,7 +942,7 @@ function Editor({
 								request={adding}
 								groups={groups}
 								subflowNameProblem={(name) => newSubflowNameProblem(name, doc)}
-								onOpenChange={(open) => setAdding(open ? { kind: "free" } : null)}
+								onOpenChange={(open) => (open ? openAddMenu() : setAdding(null))}
 								onPick={pickNode}
 							/>
 						)
@@ -1215,10 +995,6 @@ function Editor({
 							nodeOf={nodeOf}
 							info={runInfo}
 							saved={versioning.base.document}
-							onSelectNode={(id) => {
-								setSelection(selectNode(id));
-								focusInspector();
-							}}
 							onCollapse={() => setInspectorOpen(false)}
 							onEscape={focusCanvasNode}
 						/>

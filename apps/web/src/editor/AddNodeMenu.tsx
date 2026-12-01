@@ -1,5 +1,4 @@
 import { Toolbar } from "@base-ui/react/toolbar";
-import type { Position } from "@sfly/orchestration";
 import { cn } from "cn";
 import { PlusIcon } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
@@ -8,7 +7,7 @@ import { KIND_CHIP } from "#/components/canvas/zoom-text";
 import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
 import { member } from "#/lib/member-fields";
 import { firstParagraph } from "#/lib/node-description";
-import { shortcutKeys, shortcutText } from "#/lib/shortcuts";
+import { shortcutKeys } from "#/lib/shortcuts";
 import type { TextPart } from "#/lib/untrusted-text";
 import { fixed, untrusted } from "#/lib/untrusted-text";
 import {
@@ -24,7 +23,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
 	type AddItem,
-	availableBuiltins,
+	type AddRequest,
+	BUILTIN_ITEMS,
 	type BuiltinItem,
 	type BuiltinKind,
 	builtinValue,
@@ -37,31 +37,6 @@ import {
 import { readRecentNodes, rememberRecentNode } from "./recent-nodes";
 import { AsyncForm, FormFooter, SubflowNameForm } from "./subflow-forms";
 
-/** 菜单出现在哪、新节点放在哪。 */
-interface AddPlacement {
-	/** 菜单出现的屏幕坐标（松开鼠标、右键的位置）；不给时在「＋」按钮上方。 */
-	client?: Position;
-	/**
-	 * 新节点在画布上的位置；不给时放在来源节点右侧，没有来源则放在视口中心。
-	 * 没有来源时是卡片中心（右键处），其余是卡片左上角（拖线松开处对着卡片左边缘的中点）。
-	 */
-	position?: Position;
-}
-
-/**
- * 一次添加节点的请求。添加分两种（#183）：
- * - `free`，没有来源：工具条「＋」、`/`、空白处右键「添加节点」——新节点不连线，成为游离节点；
- * - `after`，有来源：从端口拖线到空白处、焦点在节点上按 Tab、节点菜单「在后面添加节点」、在连线上插入——
- *   新节点接在来源节点 `after` 之后，来源节点不是链尾时插在它和下一个节点 `before` 之间
- *   （编辑器按当前连线填写；在连线上插入时就是连线的终点）。
- * 另外，`dispatch`：从异步任务节点的调度端口拖线到空白处，只新建子流程入口并连上调度连线（#187），
- * 菜单直接是新建子流程的表单。
- */
-export type AddRequest =
-	| ({ kind: "free" } & AddPlacement)
-	| ({ kind: "after"; after: string; before?: string } & AddPlacement)
-	| { kind: "dispatch"; from: string; client: Position; position: Position };
-
 function KindChip({ kind }: { kind: AddItem["kind"] }) {
 	const Icon = KIND_META[kind].icon;
 	return (
@@ -73,11 +48,11 @@ function KindChip({ kind }: { kind: AddItem["kind"] }) {
 
 /**
  * 添加节点菜单（原型 #/editor 的 addMenu）：可搜索；内置节点与各节点包的节点类型分组列出。
- * 「＋」按钮本身放在工具条最左侧（FlowCanvas 的 dockStart）；拖线到空白处、空白处右键时菜单出现在鼠标的位置。
- * 有来源节点时不列子流程入口（子流程入口只能由调度连线触发，不能接在链上）。菜单底部写明这次是接在谁之后还是不连线。
- * 「最近使用」所有场景共用，只在搜索框为空时显示；从调度连线新建的子流程不计入。
- * 选择子流程入口后菜单换成填写子流程名称的表单（名称必填、场景内唯一，docs/SEMANTICS.md §1.1）；选择异步任务后换成
- * 可以勾选「同时新建子流程」的表单（#187）。表单在 subflow-forms.tsx。
+ * 加节点只有两个入口（#816）：工具条最左侧的「＋」（FlowCanvas 的 dockStart）和 `/`，菜单都出现在「＋」上方。
+ * 新节点接在哪由编辑器按选中的节点算好（add-node.ts 的 addRequest），菜单底部写明这次是插在两个节点之间、接在谁之后还是不连线。
+ * 「最近使用」所有场景共用，只在搜索框为空时显示。
+ * 选择子流程入口后菜单换成填写子流程名称的表单（名称必填、场景内唯一，docs/SEMANTICS.md §1.1；子流程入口不接在链上）；
+ * 选择异步任务后换成可以勾选「同时新建子流程」的表单（#187）。表单在 subflow-forms.tsx。
  */
 export function AddNodeMenu({
 	request,
@@ -123,21 +98,16 @@ export function AddNodeMenu({
 	const [query, setQuery] = useState("");
 	if (request === null && query !== "") setQuery("");
 	const [recent, setRecent] = useState(readRecentNodes);
-	// 每次打开时清掉上一次「选了节点」的标记：Tab、拖线、右键打开不经过 Popover 的 onOpenChange，
+	// 每次打开时清掉上一次「选了节点」的标记：按 / 打开不经过 Popover 的 onOpenChange，
 	// 不清掉的话上一次选过节点后再打开、按 Esc 关闭，焦点就回不到打开前的位置。
 	const wasOpen = useRef(false);
 	if (request !== null && !wasOpen.current) picked.current = false;
 	wasOpen.current = request !== null;
-	const at = request?.client;
-	const after = request?.kind === "after" ? request.after : undefined;
-	const before = request?.kind === "after" ? request.before : undefined;
-	const dispatch = request?.kind === "dispatch" ? request.from : undefined;
-	const anchor = at
-		? { getBoundingClientRect: () => DOMRect.fromRect({ x: at.x, y: at.y, width: 0, height: 0 }) }
-		: undefined;
+	const after = request?.after;
+	const before = request?.before;
 	const pick = (item: AddItem) => {
 		picked.current = true;
-		if (!dispatch) setRecent(rememberRecentNode(itemValue(item)));
+		setRecent(rememberRecentNode(itemValue(item)));
 		onPick(item);
 	};
 	const pickBuiltin = (kind: BuiltinKind) =>
@@ -146,8 +116,7 @@ export function AddNodeMenu({
 			: kind === "subflow_entry"
 				? setForm("subflow")
 				: pick({ kind });
-	const builtins = availableBuiltins(after !== undefined);
-	const recents = query === "" ? recentItems(recent, builtins, groups) : [];
+	const recents = query === "" ? recentItems(recent, BUILTIN_ITEMS, groups) : [];
 
 	return (
 		<Popover
@@ -189,10 +158,8 @@ export function AddNodeMenu({
 			</Tooltip>
 			<PopoverContent
 				aria-label="添加节点"
-				anchor={anchor}
-				side={at ? "bottom" : "top"}
-				align={at ? "start" : "center"}
-				sideOffset={at ? 6 : 16}
+				side="top"
+				sideOffset={16}
 				// 选了节点之后焦点交给新节点（由使用方处理）；Esc 关闭时回到打开前的位置，
 				// 打开前页面上没有焦点时回到「＋」按钮（与 Base UI 的默认行为一致）。
 				finalFocus={() => {
@@ -202,22 +169,11 @@ export function AddNodeMenu({
 				}}
 				className="w-80"
 			>
-				{dispatch ? (
+				{form === "subflow" ? (
 					<SubflowNameForm
 						focusRef={focusFirst}
 						problemOf={subflowNameProblem}
-						footer={
-							<>
-								调度连线从 <span className="font-mono text-fg-2">{dispatch}</span>{" "}
-								连到新的子流程入口
-							</>
-						}
-						onCreate={(name) => pick({ kind: "subflow_entry", name })}
-					/>
-				) : form === "subflow" ? (
-					<SubflowNameForm
-						focusRef={focusFirst}
-						problemOf={subflowNameProblem}
+						footer="子流程入口不接在链上，从异步任务节点的调度端口拖线连到它"
 						onBack={() => setForm(null)}
 						onCreate={(name) => pick({ kind: "subflow_entry", name })}
 					/>
@@ -262,7 +218,7 @@ export function AddNodeMenu({
 								</CommandGroup>
 							)}
 							<CommandGroup heading="内置">
-								{builtins.map((b) => (
+								{BUILTIN_ITEMS.map((b) => (
 									<CommandItem
 										key={b.kind}
 										value={builtinValue(b.kind)}
@@ -359,6 +315,6 @@ function AddFooter({ after, before }: { after: string | undefined; before: strin
 			新节点接在 <span className="font-mono text-fg-2">{after}</span> 之后
 		</>
 	) : (
-		`新节点不连线 · 从端口拖线到空白处，或在节点上按 ${shortcutText("canvas-add-tab")}，可以接在节点之后`
+		"新节点不连线"
 	);
 }

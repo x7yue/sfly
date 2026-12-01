@@ -46,7 +46,6 @@ test("添加停止子流程节点：检查器只列出本链在它之前触发�
 	});
 	await page.goto(`/orchestrations/${id}`);
 	await expect(nodeCard(page, "early")).toContainText("停止子流程");
-	await expect(nodeCard(page, "early")).toContainText("未选择子流程");
 	await expect(nodeCard(page, "early")).toContainText("1 警告");
 
 	// 校验面板列出新警告。
@@ -58,9 +57,9 @@ test("添加停止子流程节点：检查器只列出本链在它之前触发�
 	await expect(target(page).getByRole("option")).toHaveText(["本链在这里之前没有触发子流程"]);
 	await expect(inspector(page)).toContainText("停止子流程节点 early 没有选择子流程");
 
-	// 焦点在链尾 load 上按 Tab 添加：接在主链末尾，能选择 spawn 触发的「监控」。
+	// 选中链尾 load 按 / 添加：接在主链末尾，能选择 spawn 触发的「监控」。
 	await nodeCard(page, "load").click();
-	await page.keyboard.press("Tab");
+	await page.keyboard.press("/");
 	await addMenu(page)
 		.getByRole("option", { name: /停止子流程/ })
 		.click();

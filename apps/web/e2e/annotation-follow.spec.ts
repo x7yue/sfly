@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { actAs } from "../../server/test/support/credentials.js";
 import {
 	annotated,
+	annotateNodes,
 	annotationBand,
 	annotationFrame,
 	savedAnnotations,
@@ -13,13 +14,13 @@ import {
 	headOf,
 	inspector,
 	nodeCard,
-	nodeMenu,
 	nodePosition,
 	openEditor,
 	switchMode,
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box, createScenario, publishPackage, triggerRun } from "./support";
+import { showCanvases } from "./versions-support";
 
 // 注释框跟着成员走（#314）：拖动标题带时成员（子流程成员的全部节点）一起移动，一步撤销；
 // 选中或悬停注释框时成员高亮、框里的非成员节点变淡；只读的画布上悬停照样高亮，不能拖动。
@@ -396,8 +397,7 @@ test("鼠标停在标题带上时注释框被撤销掉，再重做回来：不�
 	await openEditor(page, id);
 	const base = await settledLooks(canvasOf(page));
 
-	await nodeCard(page, "fetch").click({ button: "right" });
-	await nodeMenu(page).getByRole("menuitem", { name: "添加注释框" }).click();
+	await annotateNodes(page, ["fetch", "dispatch"]);
 	await expect(annotationFrame(page, "annotation_1")).toBeVisible();
 	await page.mouse.click(BLANK.x, BLANK.y);
 	await annotationBand(page, "注释框 1").hover();
@@ -476,6 +476,7 @@ test("版本查看画布（只读）：悬停照样高亮，只高亮悬停的�
 	expect(res.status, await res.text()).toBe(201);
 
 	await page.goto(`/orchestrations/${id}/versions?a=1&b=2`);
+	await showCanvases(page);
 	const a = page.getByRole("region", { name: "版本 1（只读）" });
 	const b = page.getByRole("region", { name: "版本 2（只读）" });
 	await expect(a.locator('[data-annotation="annotation_1"]')).toBeVisible();

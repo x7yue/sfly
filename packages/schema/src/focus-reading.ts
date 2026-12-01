@@ -42,7 +42,7 @@ export function focusLatestSeriesName(item: Pick<RunFocusItem, "latest" | "metri
 /**
  * 最近更新的序列（规格 #344：`latest` 取最近更新的那个序列）：最后一个点最晚的那个，同一时刻取靠前的；都没有点时为
  * undefined。`lastAt` 是序列最后一个点的时间（同一种单位就行），没有点为 null 或 undefined。控制面给关注项取最新值、
- * 画布检查器给不是关注项的图表取最新值都用它，按最后一个点的精确时间比，不按桶。
+ * 画布检查器给图表取最新值都用它，按最后一个点的精确时间比，不按桶。
  */
 export function latestSeries<S>(
 	series: readonly S[],
@@ -63,7 +63,7 @@ export const chartMetrics = <M extends string>(
 
 /**
  * 指标的一个序列换成关注项读数里的写法（{@link FocusSeries}），图表和读数共用一套画法：点的时间是桶在时间轴上的起始位置
- * （{@link bucketStartMs}：控制面时间，升级之前存下的数据用 Agent 时间）。控制面给关注项读数、画布检查器给不是关注项的图表都用它。
+ * （{@link bucketStartMs}：控制面时间，升级之前存下的数据用 Agent 时间）。控制面给关注项读数、画布检查器给图表都用它。
  */
 export const focusSeriesOf = (series: {
 	name: string;
