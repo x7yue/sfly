@@ -37,7 +37,7 @@
 //   SFLY_PYPI_MIRROR、SFLY_GITHUB_RELEASE_MIRROR、SFLY_DATA_DIR、SFLY_HTTP_HOST、SFLY_GRPC_HOST。
 //   报错里不出现密码、密钥和地址里的凭据：回显填的值只经过 src/config/echo.ts，只有数值类回显（最多 12 个字符），地址、名单、代理、
 //   数据库地址、密码、监听地址一律不回显（数据目录的路径是写明的例外，见 echo.ts）；报错的顺序是读的顺序（稳定）。
-//   哪些检查、哪些留给第一次用到，见 docs/ARCHITECTURE.md「启动时检查哪些环境变量」
+//   哪些检查、哪些留给第一次用到，见 docs/ARCHITECTURE.md §6.5「启动时检查哪些环境变量」
 //   SFLY_SDK_DIR     SDK 运行时 wheel 所在目录（默认 apps/server/dist/sdk，由 `pnpm --filter @sfly/server build` 生成）；
 //                    Agent 从控制面下载与自身版本一致的 SDK 装进共享 venv
 //   SFLY_CLIENT_DIR  API 客户端安装包（@sfly/client 的 tarball）所在目录（默认 apps/server/dist/client，由
