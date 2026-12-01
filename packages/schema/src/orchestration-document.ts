@@ -11,7 +11,7 @@ import { QUEUE_TIMEOUT_MAX_SECONDS, queueTimeoutMessage } from "./queue-timeout.
 import { REMOVED_NODE_KIND_NAMES } from "./removed-nodes.js";
 
 /**
- * 编排文档：一个编排版本的内容（docs/SEMANTICS.md）。
+ * 场景文档：一个场景版本的内容（docs/SEMANTICS.md）。
  * 最小版本：只表达结构，结构与引用规则的校验由控制面完成（保存时警告、触发时阻断）。
  */
 
@@ -321,7 +321,7 @@ export const OrchestrationDocument = z
 			}
 		}
 	})
-	.meta({ title: "sfly 编排文档" });
+	.meta({ title: "sfly 场景文档" });
 
 /**
  * 读到的场景文档（接口的响应、控制面读库、画布打开最新版本）：结构和保存用的 {@link OrchestrationDocument} 相同，

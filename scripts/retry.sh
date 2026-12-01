@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 用法：bash scripts/retry.sh 命令 [参数…]。只用在下载失败时把原因写进标准错误的命令上（rustup、gh、curl -fsS、docker build、docker pull）。
+# 用法：bash scripts/retry.sh 命令 [参数…]。只用在下载失败时把原因写进标准错误的命令上（rustup、gh、curl -fsS、docker build、docker pull、npm）。
 # 从外部下载东西的命令遇到能恢复的网络错误时，等 20 秒再试，最多试 4 次，合起来能扛住约 1 分钟的中断（#961、#832）。
 # 按命令写进标准错误的原因判断，不按退出码（rustup、gh、docker 不管什么原因失败都退出 1）：
 # - 再试：服务端错误（5xx）、408、429，连不上（拒绝连接、连接被重置、请求没发出去），DNS 解析失败，超时；
@@ -11,12 +11,14 @@
 set -uo pipefail
 attempts=${RETRY_ATTEMPTS:-4}
 delay=${RETRY_DELAY:-20}
-# 能恢复的错误在各个命令输出里的写法：rustup（reqwest）、gh 和 docker（Go 的 net/http、containerd）、curl、apt。
+# 能恢复的错误在各个命令输出里的写法：rustup（reqwest）、gh 和 docker（Go 的 net/http、containerd）、curl、apt、npm。
 transient='(HTTP |status code: |returned error: )(5[0-9][0-9]|408|429|618)([^0-9]|$)'
 transient+='|[^0-9](5[0-9][0-9]|408|429) (Bad Gateway|Service Unavailable|Gateway Time-?out|Internal Server Error|Request Time-?out|Too Many Requests)'
 transient+='|error sending request|dns error|failed to do request|[Cc]ould not resolve|[Cc]ouldn.t resolve|no such host'
 transient+='|[Tt]emporary failure (in name resolution|resolving)|[Cc]onnection refused|[Cc]onnection reset'
 transient+='|[Tt]imed out|[Tt]imeout|i/o timeout|TLS handshake|unexpected EOF'
+# npm 的网络错误只写代码（连接被重置、拒绝连接、超时、DNS 解析失败），404 是 `code E404`，不在这里。
+transient+='|npm (error|ERR!) code (E(CONNRESET|CONNREFUSED|TIMEDOUT|SOCKETTIMEDOUT|NOTFOUND|AI_AGAIN|AI_FAIL)|ERR_SOCKET_TIMEOUT)'
 # 确定的失败：4xx（408、429 除外）。和上面同时出现时（比如重定向链里先 502 后 404）按确定的失败处理。
 status4xx='(HTTP |status code: |returned error: )4[0-9][0-9]([^0-9]|$)'
 retryable4xx='(HTTP |status code: |returned error: )(408|429)([^0-9]|$)'
