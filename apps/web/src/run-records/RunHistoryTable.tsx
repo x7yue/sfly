@@ -12,6 +12,7 @@ import { useProject } from "#/lib/project";
 import { nodeNameParts } from "#/lib/run-names";
 import { fixed, type TextPart, untrusted } from "#/lib/untrusted-text";
 import { ScenarioWithPreset } from "#/presets/ScenarioWithPreset";
+import { Truncate } from "@/components/ui/truncate";
 
 /** 表格里最多画几条链，其余只计数，保证行高一致。 */
 const MAX_TABLE_CHAINS = 2;
@@ -44,20 +45,34 @@ const columns = dataColumns<RunListItem & { now: number }>((col) =>
 		col.display({
 			id: "scenario",
 			header: "场景",
-			meta: { width: "grow" },
+			// 按内容定宽（#812）：场景名一般很短；太长的截到 20rem，悬停看全文。
+			meta: { width: "fit" },
 			cell: ({ row }) => (
-				<ScenarioWithPreset name={row.original.orchestration_name} preset={row.original.preset} />
+				<div className="max-w-80">
+					<ScenarioWithPreset name={row.original.orchestration_name} preset={row.original.preset} />
+				</div>
 			),
 		}),
 		col.display({
 			id: "status",
 			header: "状态",
-			meta: { width: "fit" },
-			cell: ({ row }) => (
-				<StatusPill kind={runStatusView(row.original.status).kind}>
-					<UntrustedParts parts={statusText(row.original)} />
-				</StatusPill>
-			),
+			// 状态吃掉多出来的宽度：失败的行下面还有失败原因的一行（#812）。
+			meta: { width: "grow" },
+			cell: ({ row }) => {
+				const reason = failureReason(row.original);
+				return (
+					<div className="flex min-w-0 flex-col items-start gap-0.5">
+						<StatusPill kind={runStatusView(row.original.status).kind}>
+							<UntrustedParts parts={statusText(row.original)} />
+						</StatusPill>
+						{reason && (
+							<div data-failure-reason className="flex w-full min-w-0">
+								<Truncate className="text-xs text-fg-3" parts={[untrusted(reason)]} />
+							</div>
+						)}
+					</div>
+				);
+			},
 		}),
 		col.display({
 			id: "progress",
@@ -106,8 +121,8 @@ const columns = dataColumns<RunListItem & { now: number }>((col) =>
 );
 
 /**
- * 历史运行（原型 viewRuns 的表格，TanStack Table）：编号、场景、状态（与失败节点同一行）、各链进度、版本、
- * 触发人、开始时间、耗时。行高固定，点整行进入运行监控（编号是可聚焦的链接）。
+ * 历史运行（原型 viewRuns 的表格，TanStack Table）：编号、场景、状态（与失败节点同一行，失败的行下面一行是失败原因）、各链进度、
+ * 版本、触发人、开始时间、耗时。场景列按内容定宽，状态列吃掉多出来的宽度（#812）。点整行进入运行监控（编号是可聚焦的链接）。
  */
 export function RunHistoryTable({ runs, now }: { runs: RunListItem[]; now: number }) {
 	const project = useProject();
@@ -129,6 +144,15 @@ export function RunHistoryTable({ runs, now }: { runs: RunListItem[]; now: numbe
 			})}
 		/>
 	);
+}
+
+/**
+ * 失败的运行的失败原因：第一个失败的节点的错误信息的一行（控制面打过码、截过，`failures[].headline`）；不是失败、没有原因时为 null。
+ * 列宽不够时截断，悬停看这一行的全文。
+ */
+function failureReason(run: RunListItem): string | null {
+	if (run.status !== "failed") return null;
+	return run.failures[0]?.headline ?? null;
 }
 
 /**
