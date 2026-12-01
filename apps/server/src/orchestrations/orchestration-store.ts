@@ -297,7 +297,7 @@ async function editingSessions(db: Db | Tx, row: OrchestrationRow): Promise<Sess
 }
 
 /**
- * 编排与编排版本的存取。版本只追加、不修改。每个场景属于一个项目（ADR 0029）：新建要传项目，按项目取（`getInProject`）
+ * 场景与场景版本的存取。版本只追加、不修改。每个场景属于一个项目（ADR 0029）：新建要传项目，按项目取（`getInProject`）
  * 和列最新版本文档（`rawHeadDocuments`）要传项目。按场景 ID 的其余方法不传项目：ID 全库唯一，项目从场景本身得出
  * （契约路由的检查，#489），场景属于哪个项目由检查负责。
  */
