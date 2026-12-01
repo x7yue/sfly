@@ -14,12 +14,11 @@ export function shellBlocks(markdown: string): string[] {
 export function codeBlocks(markdown: string, lang: string): string[] {
 	if (!/^[a-z]+$/.test(lang)) throw new Error(`代码块的语言只能是小写字母：${lang}`);
 	const fence = new RegExp(`^( *)\`\`\`${lang}\n([\\s\\S]*?)^\\1\`\`\`$`, "gm");
-	return [...markdown.matchAll(fence)].map(
-		([, indent = "", body = ""]) =>
-			body
-				.split("\n")
-				.map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line))
-				.join("\n"),
+	return [...markdown.matchAll(fence)].map(([, indent = "", body = ""]) =>
+		body
+			.split("\n")
+			.map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line))
+			.join("\n"),
 	);
 }
 
