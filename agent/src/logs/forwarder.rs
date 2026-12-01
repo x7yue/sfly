@@ -1,34 +1,61 @@
 //! 一个任务的转发（[`Forwarder`]）：给日志编号、按批发出，进度和动作摘要只发最新一份，动作明细按批发出。
 
-struct Forwarder {
-    task_id: String,
-    attempt: u32,
-    telemetry: Telemetry,
-    seq: u64,
-    pending: Vec<Pending>,
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use prost::Message as _;
+
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::Instant;
+
+use crate::clock;
+use crate::metrics::Merger;
+use crate::proto::{
+    self, ActionBatch, ActionEvent, ActionResult, ActionSummary, AgentMessage, LogBatch, LogLevel,
+    LogLine, LogSource, MetricBatch, Notification, Progress, action_event, agent_message,
+};
+use crate::time_jump;
+
+use super::channel::Telemetry;
+use super::events::{
+    DropReason, DropTotal, Dropped, Event, EventChunk, EventKind, detail, drop_total_warning,
+    sdk_level, sdk_time_ms, too_long_warning, unfinished_warning,
+};
+use super::lines::{Line, LineSplitter};
+use super::{
+    DRAIN_TIMEOUT, LATEST_INTERVAL, MAX_BATCH_ACTIONS, MAX_BATCH_BYTES, MAX_BATCH_LINES,
+    MAX_LINE_BYTES, Pending, TICK,
+};
+
+pub(super) struct Forwarder {
+    pub(super) task_id: String,
+    pub(super) attempt: u32,
+    pub(super) telemetry: Telemetry,
+    pub(super) seq: u64,
+    pub(super) pending: Vec<Pending>,
     /// `pending` 编码之后大约的字节数（[`Pending::size`] 之和），到 [`MAX_BATCH_BYTES`] 就发出。
-    pending_bytes: usize,
-    progress: Latest<Progress>,
+    pub(super) pending_bytes: usize,
+    pub(super) progress: Latest<Progress>,
     /// 动作摘要那一行的原文。
-    action_summary: Latest<String>,
+    pub(super) action_summary: Latest<String>,
     /// 还没发出的动作明细，按事件管道里的先后。
-    actions: Vec<ActionEvent>,
+    pub(super) actions: Vec<ActionEvent>,
     /// `actions` 编码之后的字节数，到 [`MAX_BATCH_BYTES`] 就发出。
-    actions_bytes: usize,
+    pub(super) actions_bytes: usize,
     /// 还没发出的指标点。
-    metrics: Merger,
-    throttle: Throttle,
+    pub(super) metrics: Merger,
+    pub(super) throttle: Throttle,
     /// Agent 时间跳变的检测。
-    time_jumps: time_jump::Watch,
+    pub(super) time_jumps: time_jump::Watch,
     /// 事件管道里超过上限被丢弃的行，按种类（`None` = 认不出）合计：每一种只在第一次写警告，任务结束时写合计（[`Forwarder::drop_totals`]）。
-    too_long: BTreeMap<Option<EventKind>, DropTotal>,
+    pub(super) too_long: BTreeMap<Option<EventKind>, DropTotal>,
 }
 
 /// 只保留最新值、每秒最多发一次的上报（进度、动作摘要）。
-struct Latest<T> {
+pub(super) struct Latest<T> {
     /// 还没发出的最新值。
     value: Option<T>,
-    sent_at: Option<Instant>,
+    pub(super) sent_at: Option<Instant>,
 }
 
 impl<T> Default for Latest<T> {
@@ -41,12 +68,12 @@ impl<T> Default for Latest<T> {
 }
 
 impl<T> Latest<T> {
-    fn set(&mut self, value: T) {
+    pub(super) fn set(&mut self, value: T) {
         self.value = Some(value);
     }
 
     /// 距上一次发出满 [`LATEST_INTERVAL`]（或 `last`：任务结束）时取出最新值。
-    fn take_due(&mut self, last: bool) -> Option<T> {
+    pub(super) fn take_due(&mut self, last: bool) -> Option<T> {
         let due = last
             || self
                 .sent_at
@@ -59,8 +86,8 @@ impl<T> Latest<T> {
     }
 }
 
-/// 测试用的转发限速（[`Pump::start`] 的 `forward_rate`）：按累计处理的字节数等到对应的时刻。
-struct Throttle {
+/// 测试用的转发限速（[`Pump::start`](super::Pump::start) 的 `forward_rate`）：按累计处理的字节数等到对应的时刻。
+pub(super) struct Throttle {
     /// 每秒字节数，0 = 不限制。
     rate: u64,
     started: Instant,
@@ -68,7 +95,7 @@ struct Throttle {
 }
 
 impl Throttle {
-    fn new(rate: u64) -> Throttle {
+    pub(super) fn new(rate: u64) -> Throttle {
         Throttle {
             rate,
             started: Instant::now(),
@@ -89,7 +116,7 @@ impl Throttle {
 }
 
 impl Forwarder {
-    async fn run(
+    pub(super) async fn run(
         mut self,
         mut lines: mpsc::Receiver<Vec<Pending>>,
         mut events: mpsc::Receiver<EventChunk>,
@@ -169,7 +196,7 @@ impl Forwarder {
     }
 
     /// 处理标准输出 / 标准错误的一块行。
-    async fn lines(&mut self, chunk: Vec<Pending>) {
+    pub(super) async fn lines(&mut self, chunk: Vec<Pending>) {
         for line in chunk {
             self.throttle
                 .pace(line.text.len() + line.before.len() + line.after.len())
@@ -180,7 +207,7 @@ impl Forwarder {
     }
 
     /// 处理事件管道里的一块完整内容。
-    async fn events(&mut self, chunk: &EventChunk) {
+    pub(super) async fn events(&mut self, chunk: &EventChunk) {
         self.throttle.pace(chunk.bytes.len()).await;
         let mut dropped = chunk.dropped.iter().peekable();
         let mut rest = chunk.bytes.as_slice();
@@ -227,7 +254,7 @@ impl Forwarder {
     }
 
     /// 任务结束：这一种事件被丢弃过不止一行的，写一行合计（丢了几行、最大的一行多大）。
-    fn drop_totals(&mut self) {
+    pub(super) fn drop_totals(&mut self) {
         for (kind, total) in std::mem::take(&mut self.too_long) {
             if total.lines > 1 {
                 self.warn(drop_total_warning(kind, &total), clock::monotonic_ms());
@@ -411,7 +438,7 @@ impl Forwarder {
     }
 
     /// 发出这一批日志和动作明细；进度、动作摘要、指标到时间（或 `last`）时发出。
-    fn poll(&mut self, last: bool) {
+    pub(super) fn poll(&mut self, last: bool) {
         self.flush_lines();
         self.flush_actions();
         if let Some(progress) = self.progress.take_due(last) {

@@ -7,7 +7,7 @@
 //! - 标准输出 → 来源 stdout、级别 info；标准错误 → 来源 stderr、级别 error；
 //! - 事件管道里的 `{"type":"log"}` → 来源 sdk、级别取 SDK 记录的级别；消息超过 [`MAX_LINE_BYTES`] 字节时和标准输出的超长行一样
 //!   拆成几条、每条带上下文（[`LineSplitter::split_whole`]）；一行超过 [`MAX_EVENT_LINE_BYTES`] 字节整行丢弃，
-//!   Agent 写一行警告（来源 agent、级别 warn）说明丢了多少字节、丢的是哪一种事件（[`EventKind`]）、后果是什么；
+//!   Agent 写一行警告（来源 agent、级别 warn）说明丢了多少字节、丢的是哪一种事件（[`EventKind`](events::EventKind)）、后果是什么；
 //! - 任务执行中途 Agent 时间跳变（[`crate::time_jump`]）→ Agent 自己写一行提示，来源 agent、级别 warn；
 //! - `{"type":"progress"}` 只保留最新值，每个任务每秒最多发一次 `Progress`，任务结束前补发最后一次；
 //! - `{"type":"metric"}` 按「序列（指标名 + 标签）× 单调时钟秒」合并（[`crate::metrics`]），每个任务每秒最多发一批 `MetricBatch`，
@@ -22,44 +22,36 @@
 //!   `ActionEvent`，和日志一样约每 100 毫秒一批（一批最多 [`MAX_BATCH_ACTIONS`] 个、[`MAX_BATCH_BYTES`] 字节）以 `ActionBatch` 转发，
 //!   任务结束前发完；
 //!   同一批内按事件管道里的先后排列，不按单调时钟重排（补发的 `action_start` 时间早，但紧挨着它的 `action_end`），
-//!   `fields` 保持 SDK 写的先后（[`Fields`]）；缺必需字段、`result` 不认识的行和别的不认识的内容一样记成一行 SDK 日志。
+//!   `fields` 保持 SDK 写的先后（[`Fields`](events::Fields)）；缺必需字段、`result` 不认识的行和别的不认识的内容一样记成一行 SDK 日志。
 //!   断线期间排队的批次和日志一样有字节数上限（[`Telemetry::send`]）。
 //!
 //! 每行和每次进度带两个时间（ADR 0018）：Agent 时间（SDK 事件取 SDK 记录的时间，其余取读到的时刻），以及读到它时的
 //! 单调时钟读数（每次读取读一次时钟），控制面据此折算出控制面时间；动作明细的单调时钟读数优先取 SDK 写的 `mono`
-//! （[`detail`]）。
+//! （[`detail`](events::detail)）。
 //! 同一批内按单调时钟读数排序后再编号，所以不同来源的行大致按读到的先后排列，Agent 时间跳变也不打乱顺序；
 //! 同一来源内保持写入顺序。
 //! 标准输出 / 标准错误的原始内容同时写到工作目录的 `stdout.log` / `stderr.log`，每个文件 8 MiB，超过后改名为 `.1`
-//! 再新建（[`LogCopy`]）；失败消息里的标准错误尾部取自内存（[`Pump::finish`]）。
+//! 再新建（[`lines`] 里的 `LogCopy`）；失败消息里的标准错误尾部取自内存（[`Pump::finish`]）。
 //!
 //! 读出、还没转发的内容有上限（[`LINE_CHUNKS`]、[`EVENT_CHUNKS`]）：转发跟不上时暂停读取，管道写满后节点的写入等待，
 //! 不丢日志，Agent 内存不随节点的输出量增长（#75）。
 
-use std::collections::{BTreeMap, HashMap};
-use std::fmt;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use prost::Message as _;
-
-use serde::Deserialize;
-use serde::de::{Deserializer, MapAccess, Visitor};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncRead;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
-use tokio::time::Instant;
 
-use crate::clock;
-use crate::metrics::{Labels, Merger, MetricQueue};
-use crate::proto::{
-    self, ActionBatch, ActionEvent, ActionField, ActionResult, ActionSummary, AgentMessage,
-    AssignTask, LogBatch, LogLevel, LogLine, LogSource, MetricBatch, Notification, Progress,
-    action_event, agent_message,
-};
+use crate::metrics::Merger;
+use crate::proto::{AssignTask, LogLevel, LogSource};
 use crate::time_jump;
+
+use events::read_events;
+use forwarder::{Forwarder, Latest, Throttle};
+use lines::read_pipe;
 
 /// 发送一批日志、检查进度与指标的间隔。
 const TICK: Duration = Duration::from_millis(100);
@@ -119,6 +111,9 @@ mod channel;
 mod events;
 mod forwarder;
 mod lines;
+
+pub use channel::{Telemetry, TelemetryReceiver, telemetry};
+pub use lines::{Line, LineSplitter};
 
 /// SDK 写入结构化事件的命名管道（`SFLY_EVENTS`，ADR 0015）：数据只在内核缓冲区里，读走即释放。
 ///
@@ -309,21 +304,17 @@ impl Pending {
 mod local_protocol_tests;
 
 /// 超长行的拆分（[`LineSplitter`]）：拆开的位置、每一段带的上下文。
-#[cfg(test)]
 mod splitter_tests;
 
 /// 一批日志、一批动作明细按字节数发出（[`MAX_BATCH_BYTES`]）：每个事件、每行都在各自的上限以内时，连接正常、队列是空的情况下
 /// 没有一批因为大小被 [`Telemetry::send`] 整批丢掉。
-#[cfg(test)]
 mod batch_tests;
 
 /// 进度和动作摘要的「只留最新一份、每秒最多一次」（[`Latest`]）。集成测试（tests/logs.rs、tests/action_summary.rs）
 /// 量得到间隔和「最后一份先于结果」，量不准「第一份是哪一份」：转发只在 [`TICK`] 上发生，节点写得和它一样快时，第一次
 /// 转发之前节点可能已经写了第二份（机器忙时更常见，#706）。第一份不等间隔这一条在这里按状态断言。
-#[cfg(test)]
 mod latest_tests;
 
 /// 事件管道里的一行太长：日志（SDK 日志的消息、不认识的内容）超过 [`MAX_LINE_BYTES`] 拆开，一行超过
 /// [`MAX_EVENT_LINE_BYTES`] 丢弃并写一行警告（#674）。
-#[cfg(test)]
 mod long_event_tests;

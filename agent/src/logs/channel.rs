@@ -1,5 +1,16 @@
 //! 发往控制面的任务消息的队列（[`Telemetry`]、[`TelemetryReceiver`]）：断线期间排队，日志、指标、动作摘要各有上限。
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use prost::Message as _;
+
+use tokio::sync::mpsc;
+
+use crate::metrics::MetricQueue;
+use crate::proto::{ActionSummary, AgentMessage, MetricBatch, agent_message};
+
 /// 发往控制面的任务消息（`TaskStarted` / `LogBatch` / `Progress` / `MetricBatch` / `Notification` / `ActionSummary` /
 /// `ActionBatch`）。连接断开期间在通道里排队，重连后按顺序发送：先重发没被 Ack 的结果，排队的消息随后发出
 /// （断线期间结束的任务，控制面先收到结果、再收到它排队的日志和指标）。
@@ -13,8 +24,8 @@
 #[derive(Clone)]
 pub struct Telemetry {
     tx: mpsc::UnboundedSender<Queued>,
-    queued: Arc<AtomicUsize>,
-    dropping: Arc<AtomicBool>,
+    pub(super) queued: Arc<AtomicUsize>,
+    pub(super) dropping: Arc<AtomicBool>,
     limit: usize,
     metrics: Arc<Mutex<MetricQueue>>,
     summaries: Summaries,
@@ -65,7 +76,7 @@ pub fn telemetry(limit: usize, metric_limit: usize) -> (Telemetry, TelemetryRece
 
 /// 丢掉一条比整个队列还大的消息时写进标准错误的一行：哪一种、哪个任务、多大。不带消息的内容
 /// （日志行、通知、动作明细里可能有 secret 值）。
-fn oversize_note(message: &AgentMessage, size: usize, limit: usize) -> String {
+pub(super) fn oversize_note(message: &AgentMessage, size: usize, limit: usize) -> String {
     let (kind, task_id) = match &message.body {
         Some(agent_message::Body::Logs(batch)) => ("log lines", batch.task_id.as_str()),
         Some(agent_message::Body::Notification(notification)) => {

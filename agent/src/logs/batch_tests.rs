@@ -1,3 +1,21 @@
+#![cfg(test)]
+
+use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
+
+use prost::Message as _;
+use tokio::task::JoinHandle;
+
+use crate::metrics::Merger;
+use crate::proto::{
+    ActionBatch, AgentMessage, LogBatch, LogLevel, LogLine, LogSource, Notification, action_event,
+    agent_message,
+};
+use crate::time_jump;
+
+use super::channel::oversize_note;
+use super::events::EventChunk;
+use super::forwarder::{Forwarder, Latest, Throttle};
 use super::*;
 
 /// 一个 Forwarder，和一个把它发出的消息一条条收走的任务（相当于连接正常，队列不积压）。
@@ -229,10 +247,7 @@ fn mark_event(id: usize, name_bytes: usize) -> Vec<u8> {
 }
 
 /// 前面 5 个、后面 5 个小事件，中间一个 `huge_bytes` 字节的：每一批里的事件 ID（标记的 ID 就是它是第几个）。
-async fn mark_batches_around_a_huge_event(
-    queue_bytes: usize,
-    huge_bytes: usize,
-) -> Vec<Vec<u64>> {
+async fn mark_batches_around_a_huge_event(queue_bytes: usize, huge_bytes: usize) -> Vec<Vec<u64>> {
     let (mut forwarder, drain) = forwarder_with_queue(queue_bytes);
     for i in 0..11 {
         let name_bytes = if i == 5 { huge_bytes } else { 10 };
@@ -269,8 +284,7 @@ async fn mark_batches_around_a_huge_event(
 #[tokio::test]
 async fn an_action_event_bigger_than_a_batch_goes_out_alone_after_the_ones_before_it() {
     // 3 MiB 的一个事件：比一批的字节上限大。前面攒着的 5 个先发出去，它自己一批，后面的接着攒。
-    let batches =
-        mark_batches_around_a_huge_event(DEFAULT_TELEMETRY_QUEUE_BYTES, 3 << 20).await;
+    let batches = mark_batches_around_a_huge_event(DEFAULT_TELEMETRY_QUEUE_BYTES, 3 << 20).await;
     assert_eq!(
         batches,
         vec![vec![0, 1, 2, 3, 4], vec![5], vec![6, 7, 8, 9, 10]]
@@ -321,7 +335,7 @@ async fn a_log_line_bigger_than_a_batch_goes_out_alone_after_the_lines_before_it
 
 #[tokio::test]
 async fn a_log_line_bigger_than_the_whole_queue_is_dropped_alone_and_leaves_a_gap_in_the_sequence()
- {
+{
     // 第 6 行（序号 6）被丢掉，控制面按序号看到一个缺口；前后的行都送到。
     let batches = log_seqs_around_a_huge_line(4 << 20, 5 << 20).await;
     assert_eq!(batches, vec![vec![1, 2, 3, 4, 5], vec![7, 8, 9, 10, 11]]);

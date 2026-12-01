@@ -1,3 +1,18 @@
+#![cfg(test)]
+
+use std::collections::BTreeMap;
+
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+
+use crate::metrics::Merger;
+use crate::proto::{AgentMessage, LogBatch, LogLevel, LogLine, LogSource, agent_message};
+use crate::time_jump;
+
+use super::events::{
+    DropReason, Dropped, EVENT_HEAD_BYTES, EventChunk, EventKind, read_events, too_long_warning,
+};
+use super::forwarder::{Forwarder, Latest, Throttle};
 use super::*;
 
 /// 一个 Forwarder，和一个把它发出的消息一条条收走的任务。
@@ -220,8 +235,7 @@ async fn a_dropped_line_leaves_one_agent_warning_with_its_size_and_nothing_of_it
     let warning = &lines[1].text;
     assert!(warning.len() < 300, "警告只写大小：{warning}");
     assert!(
-        warning.contains(&OVER.to_string())
-            && warning.contains(&MAX_EVENT_LINE_BYTES.to_string()),
+        warning.contains(&OVER.to_string()) && warning.contains(&MAX_EVENT_LINE_BYTES.to_string()),
         "{warning}"
     );
     assert!(!warning.contains("SECRET"), "不写这一行的内容：{warning}");
@@ -264,8 +278,7 @@ fn the_warning_for_a_dropped_line_says_what_was_dropped_and_what_follows() {
     );
     for text in [&log, &summary, &unknown] {
         assert!(
-            text.contains(&size.to_string())
-                && text.contains(&MAX_EVENT_LINE_BYTES.to_string()),
+            text.contains(&size.to_string()) && text.contains(&MAX_EVENT_LINE_BYTES.to_string()),
             "{text}"
         );
     }

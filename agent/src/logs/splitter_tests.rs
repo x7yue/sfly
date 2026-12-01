@@ -1,3 +1,9 @@
+#![cfg(test)]
+
+use prost::Message as _;
+
+use crate::proto::{LogLevel, LogLine, LogSource};
+
 use super::*;
 
 fn split_with(input: &[u8], chunk: usize) -> Vec<(String, String, String)> {
@@ -145,7 +151,7 @@ fn where_a_line_is_split_does_not_depend_on_how_much_is_read_at_a_time() {
 /// 一段加上下文的结尾时，和整行一次给的结果相同，没有半个字符（替换字符），也没有 `\r`。
 #[test]
 fn chunked_reading_gives_the_same_pieces_for_multi_byte_characters_and_a_trailing_carriage_return()
- {
+{
     let cjk: String = std::iter::once('z')
         .chain(std::iter::repeat_n('中', 60_000))
         .collect();

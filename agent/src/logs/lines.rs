@@ -1,10 +1,21 @@
 //! 标准输出、标准错误按行读取（[`read_pipe`]）：按换行拆开、过长的行拆成几段（[`LineSplitter`]），原始内容写一份副本（[`LogCopy`]）。
 
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::sync::mpsc;
+
+use crate::clock;
+use crate::proto::{LogLevel, LogSource};
+
+use super::{MAX_LINE_BYTES, Pending, SPLIT_CONTEXT_BYTES, Tail};
+
 /// 逐行读取一个管道，原始内容同时写到 `copy`（写失败时忽略），并在 `tail` 里保留最后一段；
 /// 每次读取拆出的行作为一块交给 `lines`。通道有界：转发跟不上时不再读管道，写满后节点写标准输出 / 标准错误
 /// 等待（背压），Agent 内存里不会越积越多，日志也不丢。转发器已经结束（执行器退出后等管道关闭超时）时
 /// 照常读完管道、写副本，只是不再转发。
-async fn read_pipe(
+pub(super) async fn read_pipe(
     mut pipe: impl AsyncRead + Unpin,
     copy: PathBuf,
     source: LogSource,

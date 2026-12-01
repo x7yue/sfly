@@ -1,8 +1,12 @@
+#![cfg(test)]
+
+use tokio::time::Instant;
+
+use super::forwarder::Latest;
 use super::*;
 
 #[test]
-fn the_first_value_is_due_at_once_later_ones_wait_for_the_interval_and_the_last_is_always_due()
-{
+fn the_first_value_is_due_at_once_later_ones_wait_for_the_interval_and_the_last_is_always_due() {
     let mut latest = Latest::default();
     assert_eq!(latest.take_due(false), None::<u32>, "没有值时什么也不发");
     latest.set(1);

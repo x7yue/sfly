@@ -4,7 +4,7 @@
 		{
 			"name": "Agent 日志转发",
 			"detail": "stdout/stderr 与事件管道合并、分批发往控制面、动作明细分批转发、进度与动作摘要只发最新一份、日志副本轮换、断线排队",
-			"paths": ["agent/src/logs.rs"]
+			"paths": ["agent/src/logs.rs", "agent/src/logs/"]
 		},
 		{
 			"name": "事件通道（SDK → Agent，ADR 0015）",
@@ -13,7 +13,8 @@
 				"sdk/python/src/sfly/context.py",
 				"sdk/python/src/sfly/actions.py",
 				"agent/src/executor.rs",
-				"agent/src/logs.rs"
+				"agent/src/logs.rs",
+				"agent/src/logs/"
 			]
 		},
 		{

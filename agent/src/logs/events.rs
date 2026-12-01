@@ -1,32 +1,45 @@
 //! 事件管道（`events.fifo`）：按块读出完整的行（[`read_events`]），一行太长或没写完时丢弃并说明，解析成 [`Event`]。
 
+use std::fmt;
+
+use serde::Deserialize;
+use serde::de::{Deserializer, MapAccess, Visitor};
+use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::sync::mpsc;
+
+use crate::clock;
+use crate::metrics::Labels;
+use crate::proto::{ActionEvent, ActionField, ActionResult, LogLevel, action_event};
+
+use super::MAX_EVENT_LINE_BYTES;
+
 /// 事件管道里读出的一块完整内容（若干行事件）。
-struct EventChunk {
-    bytes: Vec<u8>,
+pub(super) struct EventChunk {
+    pub(super) bytes: Vec<u8>,
     /// 读到这一块时的单调时钟读数：这一块里的每个事件（日志、进度、指标）都用它，不逐行读时钟。
     /// 事件的 Agent 时间是 SDK 记的（[`sdk_time_ms`]），这里不读。
-    monotonic_ms: i64,
+    pub(super) monotonic_ms: i64,
     /// 这一块里读到结尾、被丢弃的行（[`Dropped`]）：位置之前的内容先处理、再写这一行的警告，警告就排在被丢弃的行原来所在的地方。
     /// 管道在一行中间关闭时，这一行也算（位置是 0）。
-    dropped: Vec<Dropped>,
+    pub(super) dropped: Vec<Dropped>,
 }
 
 /// 事件管道里被丢弃的一行：只留下大小和开头的一小段，不留内容。
-struct Dropped {
+pub(super) struct Dropped {
     /// 这一行原来在 [`EventChunk::bytes`] 里的位置。
-    at: usize,
+    pub(super) at: usize,
     /// 这一行的字节数（不含换行）。
-    size: u64,
+    pub(super) size: u64,
     /// 为什么丢。
-    reason: DropReason,
+    pub(super) reason: DropReason,
     /// 这一行开头最多 [`EVENT_HEAD_BYTES`] 个字节（固定大小，不随行的长度变），只用来认出事件的种类（[`EventKind::of_head`]），
     /// 不写进日志。[`DropReason::Unfinished`] 不认种类，不留。
-    head: Vec<u8>,
+    pub(super) head: Vec<u8>,
 }
 
 /// 事件管道的一行为什么被丢弃。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DropReason {
+pub(super) enum DropReason {
     /// 超过 [`MAX_EVENT_LINE_BYTES`]（包括还没读到的后半截，一直丢到这一行的换行；管道在这一行中间关闭也算）。
     TooLong,
     /// 管道关闭时最后一行没有写完（没有换行结尾）：和超长的行一样不处理，只是原来不吭声。
@@ -34,11 +47,11 @@ enum DropReason {
 }
 
 /// 被丢弃的一行开头留下的字节数：认出 `type` 够了（SDK 写的事件 `type` 是第一个字段，最长的 `action_summary` 也只在开头几十个字节里）。
-const EVENT_HEAD_BYTES: usize = 256;
+pub(super) const EVENT_HEAD_BYTES: usize = 256;
 
 /// 事件的种类（事件里的 `type`，[`Event`]）：丢弃一行时用它说明丢的是什么、后果是什么。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum EventKind {
+pub(super) enum EventKind {
     Log,
     Progress,
     Metric,
@@ -50,7 +63,7 @@ enum EventKind {
 }
 
 /// 事件里的 `type` 和它对应的种类（[`Event`] 的各个变体）：两端和用例表里的 `event_types` 一致。
-const EVENT_KINDS: [(&str, EventKind); 8] = [
+pub(super) const EVENT_KINDS: [(&str, EventKind); 8] = [
     ("log", EventKind::Log),
     ("progress", EventKind::Progress),
     ("metric", EventKind::Metric),
@@ -65,7 +78,7 @@ impl EventKind {
     /// 从一行开头的一小段认出事件的种类：`{"type": "名字"` 开头（`type` 是第一个字段，前后可以有 JSON 允许的空白），
     /// 名字是认识的种类。认不出（不是对象、`type` 不是第一个字段、种类不认识、开头被截断）是 `None`。
     /// 不解析整行：这一行被丢了，也不是一个能解析的完整 JSON。
-    fn of_head(head: &[u8]) -> Option<EventKind> {
+    pub(super) fn of_head(head: &[u8]) -> Option<EventKind> {
         fn skip(bytes: &[u8]) -> &[u8] {
             let start = bytes
                 .iter()
@@ -102,7 +115,7 @@ fn kind_name(kind: Option<EventKind>) -> &'static str {
 }
 
 /// 超过上限的一行被丢弃时写的警告：只写种类、大小和上限，不写这一行的内容；认得出种类时写这一种丢了以后会怎样。
-fn too_long_warning(kind: Option<EventKind>, size: u64) -> String {
+pub(super) fn too_long_warning(kind: Option<EventKind>, size: u64) -> String {
     let what = match kind {
         Some(EventKind::Log) => "这条日志没有记下来。日志写得太长，请拆开写",
         Some(EventKind::ActionSummary) => {
@@ -123,18 +136,18 @@ fn too_long_warning(kind: Option<EventKind>, size: u64) -> String {
 }
 
 /// 管道关闭时最后一行没有写完的警告。
-fn unfinished_warning(size: u64) -> String {
+pub(super) fn unfinished_warning(size: u64) -> String {
     format!("事件管道关闭时最后一行没有写完（没有换行结尾，有 {size} 字节），已丢弃")
 }
 
 /// 任务里同一种事件超过上限被丢弃的合计：这一种第一次丢弃时写完整的警告，之后只计数，任务结束时写一行合计。
 #[derive(Default)]
-struct DropTotal {
-    lines: u64,
-    largest: u64,
+pub(super) struct DropTotal {
+    pub(super) lines: u64,
+    pub(super) largest: u64,
 }
 
-fn drop_total_warning(kind: Option<EventKind>, total: &DropTotal) -> String {
+pub(super) fn drop_total_warning(kind: Option<EventKind>, total: &DropTotal) -> String {
     format!(
         "这个任务事件管道里超过上限的{}一共被丢弃了 {} 行，最大的一行有 {} 字节",
         kind_name(kind),
@@ -145,14 +158,14 @@ fn drop_total_warning(kind: Option<EventKind>, total: &DropTotal) -> String {
 
 /// SDK 事件的 Agent 时间：事件带时间戳时用它（SDK 读的是系统时钟，经 [`clock::to_agent_time_ms`] 换算），
 /// 没带时取现在。
-fn sdk_time_ms(ts: Option<i64>) -> i64 {
+pub(super) fn sdk_time_ms(ts: Option<i64>) -> i64 {
     ts.map_or_else(clock::agent_time_ms, clock::to_agent_time_ms)
 }
 
 /// 事件管道中的一行（sfly.context）。
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
-enum Event {
+pub(super) enum Event {
     Log {
         #[serde(default)]
         ts: Option<i64>,
@@ -239,7 +252,7 @@ enum Event {
 /// `action_end` 的 `result`。
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum EndResult {
+pub(super) enum EndResult {
     Success,
     Failed,
     Unfinished,
@@ -258,7 +271,7 @@ impl From<EndResult> for ActionResult {
 /// 事件里的 `fields` 对象（键 → 字符串值），保持键在 JSON 里出现的先后：proto 用 `repeated ActionField` 就是为了保序。
 /// 不用 [`Labels`]：它按键排序。
 #[derive(Default)]
-struct Fields(Vec<ActionField>);
+pub(super) struct Fields(pub(super) Vec<ActionField>);
 
 impl<'de> Deserialize<'de> for Fields {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -286,7 +299,7 @@ impl<'de> Deserialize<'de> for Fields {
 
 /// 一个动作明细事件。Agent 时间取 SDK 写的 `ts`；单调时钟读数优先取 SDK 写的 `mono`（大于 0），
 /// 没有时取读到这一块时的读数 `read_at`（和日志一样）。
-fn detail(
+pub(super) fn detail(
     ts: Option<i64>,
     mono: Option<i64>,
     read_at: i64,
@@ -308,7 +321,10 @@ fn detail(
 ///   不是读到什么就先攒着，攒到换行才发现太长；
 /// - 管道关闭时最后一行没有换行结尾（没写完）：丢弃，原因 [`DropReason::Unfinished`]；
 ///   管道在超长行的中间关闭时，这一行按超长算。
-async fn read_events(mut pipe: impl AsyncRead + Unpin, chunks: mpsc::Sender<EventChunk>) {
+pub(super) async fn read_events(
+    mut pipe: impl AsyncRead + Unpin,
+    chunks: mpsc::Sender<EventChunk>,
+) {
     let mut partial = Vec::new();
     // 正在丢弃一行：到现在为止的字节数，和这一行开头的一小段。
     let mut discarding: Option<(u64, Vec<u8>)> = None;
@@ -403,7 +419,7 @@ async fn read_events(mut pipe: impl AsyncRead + Unpin, chunks: mpsc::Sender<Even
     }
 }
 
-fn sdk_level(level: &str) -> LogLevel {
+pub(super) fn sdk_level(level: &str) -> LogLevel {
     match level {
         "debug" => LogLevel::Debug,
         "warn" | "warning" => LogLevel::Warn,
