@@ -247,6 +247,19 @@ test("日志列表是一个 Tab 停靠点：↑ ↓ 逐行移动，Home / End �
 	const rows = logs.getByRole("button");
 	await expect(rows).toHaveCount(4);
 	await expect(logs.locator('[role="button"][tabindex="0"]')).toHaveCount(1);
+	// 等面板按内容定下高度（#809）：图表工作区加载完、日志排完之前面板会先矮一下，日志跟随到底滚下去一行，
+	// 那一刻视口里第一行是第 2 行；定下来之后 4 行都露出来，停靠点回到第 1 行。
+	let last = "";
+	await expect
+		.poll(async () => {
+			const box = await panel(page).boundingBox();
+			const now = box ? `${Math.round(box.height)}` : "";
+			const same = now !== "" && now === last;
+			last = now;
+			return same;
+		})
+		.toBe(true);
+	await expect(rows.nth(0)).toHaveAttribute("tabindex", "0");
 
 	// 从面板头部的最后一个按钮 Tab 进来：落在停靠点（视口里第一行），不是 4 行里的每一行各停一次。
 	await panel(page).getByRole("button", { name: "收起" }).focus();
