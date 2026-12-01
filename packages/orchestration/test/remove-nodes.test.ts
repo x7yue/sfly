@@ -1,24 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { type LayoutDocument, removeNodes, structureWarnings } from "../src/index.js";
+import { type ChainEditDocument, removeNodes, structureWarnings } from "../src/index.js";
 
-type Node = LayoutDocument["nodes"][number];
-type Edge = LayoutDocument["edges"][number];
+type Node = ChainEditDocument["nodes"][number];
+type Edge = ChainEditDocument["edges"][number];
 
 const entry: Node = { id: "entry", kind: "entry" };
 const pkg = (id: string): Node => ({ id, kind: "package" });
 const chain = (from: string, to: string): Edge => ({ from, to, kind: "chain" });
 const dispatch = (from: string, to: string): Edge => ({ from, to, kind: "dispatch" });
-const doc = (nodes: readonly Node[], edges: readonly Edge[]): LayoutDocument => ({
+const doc = (nodes: readonly Node[], edges: readonly Edge[]): ChainEditDocument => ({
 	default_agent: "agent-a",
 	nodes,
 	edges,
 });
 
-function done(edit: ReturnType<typeof removeNodes<LayoutDocument>>) {
+function done(edit: ReturnType<typeof removeNodes<ChainEditDocument>>) {
 	if (!edit.ok) throw new Error(`被拒绝：${edit.reason}`);
 	return edit;
 }
-const idsOf = (d: LayoutDocument) => d.nodes.map((n) => n.id);
+const idsOf = (d: ChainEditDocument) => d.nodes.map((n) => n.id);
 
 /** entry → a → b → c */
 const line = doc(
@@ -66,7 +66,12 @@ describe("删除一组节点（画布多选后删除）", () => {
 
 	it("整个子流程：入口和链上的节点、触发它的调度连线一起删除，主链不变", () => {
 		const withSub = doc(
-			[entry, { id: "run", kind: "async" }, { id: "sub", kind: "subflow_entry" }, pkg("s1")],
+			[
+				entry,
+				{ id: "run", kind: "async" },
+				{ id: "sub", kind: "subflow_entry", name: "sub" },
+				pkg("s1"),
+			],
 			[chain("entry", "run"), dispatch("run", "sub"), chain("sub", "s1")],
 		);
 		const edit = done(removeNodes(withSub, ["s1", "sub"]));

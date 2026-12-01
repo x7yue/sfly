@@ -7,7 +7,6 @@ import {
 	checkConnectionParts,
 	declaredOutputs,
 	documentWarnings,
-	hasOverlappingCards,
 	insertAfter,
 	insertOnEdge,
 	nodeCardText,
@@ -18,7 +17,6 @@ import {
 	subflowRegions,
 	tidyLayout,
 	uniqueNodeId,
-	widenedPosition,
 } from "@sfly/orchestration";
 import {
 	type Annotation,
@@ -351,7 +349,7 @@ function Editor({
 		readyRun?.focus,
 		runNow,
 	);
-	const runFlow = useRunFlow(readyRun?.doc);
+	const runFlow = useRunFlow(readyRun?.doc, nodes);
 	const runInfo: CanvasInfo = useMemo(
 		() =>
 			readyRun?.doc
@@ -838,35 +836,6 @@ function Editor({
 		);
 	};
 	useShortcut("canvas-tidy", tidy, !running);
-
-	// —— 按旧的卡片尺寸排的场景（卡片从 208 宽改成 256 宽之前）：同一行相邻的卡片叠在一起 ——
-	// 打开画布时提示一次，「拉开」把横坐标按新旧列宽的比例拉开（纵向和手排的相对位置不变），是一步可撤销的修改，
-	// 保存后生效；不重新排，作者手排的布局不会没了。之后有了别的修改就收起，免得拉开的是改过的布局。
-	const widenNotice = useRef<{ id: string | number; version: number | null } | "checked" | null>(
-		null,
-	);
-	const widen = () => {
-		history.checkpoint();
-		setNodes((ns) => ns.map((n) => ({ ...n, position: widenedPosition(n.position) })));
-	};
-	useEffect(() => {
-		const notice = widenNotice.current;
-		if (notice === null) {
-			if (running) return;
-			widenNotice.current = "checked";
-			if (!hasOverlappingCards(doc.nodes)) return;
-			const id = notify.info("这个场景里有节点叠在一起", {
-				description:
-					"节点卡片比以前宽，按旧尺寸排的场景会挨在一起。可以把横坐标拉开，上下位置和你排的相对位置都不变，保存后生效。",
-				action: { label: "拉开", onClick: widen },
-				cancel: { label: "不用", onClick: () => {} },
-			});
-			widenNotice.current = { id, version: history.version };
-		} else if (notice !== "checked" && notice.version !== history.version) {
-			notify.dismiss(notice.id);
-			widenNotice.current = "checked";
-		}
-	});
 
 	// —— 复制、粘贴、创建副本（node-clipboard）：新节点有新的 ID、不带连线，各是一步撤销 ——
 	const clipboard = useNodeClipboard({

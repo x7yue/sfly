@@ -145,7 +145,7 @@ jobs:
       - name: Generated code is up to date
         run: pnpm gen:check
       - name: Lint
-        run: pnpm lint:ts && pnpm lint:proto && pnpm lint:versions && pnpm lint:docs && pnpm lint:migrations && pnpm lint:actions && pnpm lint:shell && pnpm lint:knip
+        run: pnpm lint:ts && pnpm lint:proto && pnpm lint:versions && pnpm lint:docs && pnpm lint:migrations && pnpm lint:actions && pnpm lint:shell && pnpm lint:knip && pnpm lint:lines
         env:
           # PR 和它的目标分支比：两个都合向 dev 的 PR 各拿了同一个 ADR 编号，和 main 比看不出来。
           ADR_BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
@@ -273,12 +273,18 @@ jobs:
   #   smoke：打包后的控制面（含跨版本自更新）、compose 冒烟、两个项目的冒烟；accept：骨架验收；eval：助手评测集。
   # 镜像的冒烟（控制面、助手、工作台）三片都跑：它们就是构建镜像的那一步。job 的 id 还是 package：check 的 needs 对整个 matrix
   # 取一个结果，任何一片没成功 check 就不通过。
+  # 打包和镜像，分四片并行（#961）。每片都从同一次提交构建同样的 :smoke 镜像（同一条 docker build），各自测：
+  # - smoke：两个架构的 Agent（pack:agents、bundle 带两个架构）、单文件包冒烟、三个镜像的冒烟检查（控制面镜像里
+  #   两个架构的 Agent 都在、能下载、install.sh 里有校验和）、上一个 Release 和 v0.5.0 的 Agent、Compose 冒烟；
+  # - two-projects：两个项目的会话同时工作；
+  # - accept：骨架验收；eval：助手评测集的平台臂。
+  # 后三片只在 x86_64 的 runner 上起镜像：只打 x86_64 的 Agent，镜像只构建、不重复检查（SMOKE_BUILD_ONLY），检查在 smoke 那一片。
   package:
     name: package (${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
-        part: [smoke, accept, eval]
+        part: [smoke, two-projects, accept, eval]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
@@ -350,9 +356,13 @@ jobs:
       - name: Build
         run: pnpm build
       - name: Pack agents
+        if: ${{ matrix.part == 'smoke' }}
         run: pnpm pack:agents
+      - name: Pack agent (x86_64)
+        if: ${{ matrix.part != 'smoke' }}
+        run: bash scripts/release/pack-agent.sh x86_64-unknown-linux-musl
       - name: Bundle control plane
-        run: pnpm bundle:server
+        run: pnpm bundle:server ${{ matrix.part != 'smoke' && '--agent-arches x86_64' || '' }}
       # 跨版本自更新（ADR 0014）：上一个 Release 的 Agent 从 Release 附件下载，不用 Actions Artifacts（ADR 0010）。
       - name: Previous release agent
         if: ${{ matrix.part == 'smoke' }}
@@ -368,15 +378,21 @@ jobs:
       - name: Bundle smoke test
         if: ${{ matrix.part == 'smoke' }}
         run: pnpm test:bundle
-      - name: Image smoke test
+      - name: ${{ matrix.part == 'smoke' && 'Image smoke test' || 'Build control plane image' }}
         run: pnpm test:image
+        env:
+          SMOKE_BUILD_ONLY: ${{ matrix.part != 'smoke' && '1' || '' }}
       # 助手镜像和工作台镜像（ADR 0027、#549）：助手镜像起来后 /health 返回版本；工作台镜像连上刚才的控制面镜像，装好 Agent、在线。
       - name: Bundle assistant
         run: pnpm bundle:assistant
-      - name: Assistant image smoke test
+      - name: ${{ matrix.part == 'smoke' && 'Assistant image smoke test' || 'Build assistant image' }}
         run: pnpm test:image:assistant
-      - name: Workbench image smoke test
+        env:
+          SMOKE_BUILD_ONLY: ${{ matrix.part != 'smoke' && '1' || '' }}
+      - name: ${{ matrix.part == 'smoke' && 'Workbench image smoke test' || 'Build workbench image' }}
         run: pnpm test:image:workbench
+        env:
+          SMOKE_BUILD_ONLY: ${{ matrix.part != 'smoke' && '1' || '' }}
       # deploy/docker-compose.yml 本身：--profile assistant 起三个服务，工作台在线，假的模型端点做完一个会话，删掉工作台容器再建。
       - name: Compose smoke test
         if: ${{ matrix.part == 'smoke' }}
@@ -384,7 +400,7 @@ jobs:
       # 两个项目的会话同时工作（#796）：deploy/docker-compose.workbench-b.yml 起第二台工作台、登记给第二个项目，两个项目各开一个会话
       # 同时做一轮；会话令牌读不到、改不了对方项目的场景、运行、会话事件，工作区互相看不到。
       - name: Two-project smoke test
-        if: ${{ matrix.part == 'smoke' }}
+        if: ${{ matrix.part == 'two-projects' }}
         run: pnpm test:compose:two-projects
       # 骨架验收（#553）：同一套 :smoke 镜像按 compose 起正式部署形态，假的模型端点照剧本回复，浏览器逐行核对会话页。
       - name: Skeleton acceptance

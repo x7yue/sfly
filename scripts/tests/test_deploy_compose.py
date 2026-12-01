@@ -18,6 +18,8 @@ from typing import Any
 import pytest
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
+# 用户文档「部署助手和工作台」：给部署者的 override 示例和资源上限的数写在这一页。
+GUIDE = DEPLOY.parent / "docs" / "guide" / "deploy-assistant.md"
 
 # 控制面必填的两项（docker-compose.yml 里是 ${变量:?}）。
 # 其余都不设：开助手的变量也一样，不设时必须能展开。
@@ -48,7 +50,7 @@ def compose_command(
     files: tuple[str, ...] = ("docker-compose.yml",),
 ) -> subprocess.CompletedProcess[str]:
     """`docker compose config` 的结果。`files`：deploy/ 下按顺序叠的文件；
-    `override`：最后再叠的 docker-compose.override.yml 的内容（README 里给部署者的示例）。"""
+    `override`：最后再叠的 docker-compose.override.yml 的内容（用户文档里给部署者的示例）。"""
     # 空的 env 文件：不读部署者放在 deploy/ 里的 .env。
     empty = tmp_path / "empty.env"
     empty.write_text("")
@@ -246,13 +248,13 @@ def test_the_workbench_keeps_its_home_and_its_workspace_on_volumes(tmp_path: Pat
     assert services["sfly-assistant"]["init"] is True
 
 
-# ---- README「助手和工作台」里给部署者的 docker-compose.override.yml 示例（照着执行一遍）----
+# ---- 用户文档「部署助手和工作台」里给部署者的 docker-compose.override.yml 示例（照着执行一遍）----
 
 
-def readme_override_examples() -> dict[str, str]:
-    """README 那一节里的四段 yaml，按它们各自要做的事命名。"""
-    readme = (DEPLOY.parent / "README.md").read_text(encoding="utf-8")
-    section = readme[readme.index("### 助手和工作台") : readme.index("### 助手的模型")]
+def guide_override_examples() -> dict[str, str]:
+    """用户文档那一页「助手的模型」之前的四段 yaml，按它们各自要做的事命名。"""
+    page = GUIDE.read_text(encoding="utf-8")
+    section = page[: page.index("\n## 助手的模型")]
     blocks = re.findall(r"```yaml\n(.*?)```", section, flags=re.DOTALL)
     named: dict[str, str] = {}
     for block in blocks:
@@ -265,16 +267,16 @@ def readme_override_examples() -> dict[str, str]:
         elif "mem_limit:" in block:
             named["limits"] = block
     assert set(named) == {"alias", "extra_hosts", "netrc", "limits"}, (
-        f"README 里的 yaml 示例变了：{blocks}"
+        f"用户文档里的 yaml 示例变了：{blocks}"
     )
     return named
 
 
-def test_the_readme_alias_example_gives_the_control_plane_the_public_host_name(
+def test_the_guide_alias_example_gives_the_control_plane_the_public_host_name(
     tmp_path: Path,
 ) -> None:
     # 公开地址的主机名在工作台容器里解析到控制面容器（浏览器看到的地址不用改成服务名）。
-    example = readme_override_examples()["alias"]
+    example = guide_override_examples()["alias"]
     config = render(tmp_path, {**REQUIRED, **ASSISTANT}, "assistant", override=example)
 
     assert config["services"]["sfly"]["networks"]["default"]["aliases"] == ["sfly.example.com"]
@@ -282,10 +284,10 @@ def test_the_readme_alias_example_gives_the_control_plane_the_public_host_name(
     assert "networks" in config["services"]["sfly-workbench-firewall"]
 
 
-def test_the_readme_extra_hosts_example_points_the_public_host_name_at_the_docker_host(
+def test_the_guide_extra_hosts_example_points_the_public_host_name_at_the_docker_host(
     tmp_path: Path,
 ) -> None:
-    example = readme_override_examples()["extra_hosts"]
+    example = guide_override_examples()["extra_hosts"]
     config = render(tmp_path, {**REQUIRED, **ASSISTANT}, "assistant", override=example)
 
     # 工作台共用出网名单那个服务的网络和 /etc/hosts：extra_hosts 加在它上面。
@@ -295,10 +297,10 @@ def test_the_readme_extra_hosts_example_points_the_public_host_name_at_the_docke
     assert pairs == {"sfly.example.com": "host-gateway"}
 
 
-def test_the_readme_netrc_example_mounts_a_read_only_file_next_to_the_home_volume(
+def test_the_guide_netrc_example_mounts_a_read_only_file_next_to_the_home_volume(
     tmp_path: Path,
 ) -> None:
-    example = readme_override_examples()["netrc"]
+    example = guide_override_examples()["netrc"]
     config = render(tmp_path, {**REQUIRED, **ASSISTANT}, "assistant", override=example)
 
     mounts = {v["target"]: v for v in config["services"]["sfly-workbench"]["volumes"]}
@@ -367,7 +369,7 @@ def test_the_firewall_reads_the_control_plane_mirrors_and_the_extra_entries(tmp_
 def test_the_workbench_has_memory_and_process_limits_and_cannot_gain_privileges(
     tmp_path: Path,
 ) -> None:
-    # #763：上限在 compose 里，README「工作台容器的资源」写的是同样的数；override 的示例调得动。
+    # #763：上限在 compose 里，用户文档「工作台容器的资源」写的是同样的数；override 的示例调得动。
     workbench = render(tmp_path, {**REQUIRED, **ASSISTANT}, "assistant")["services"][
         "sfly-workbench"
     ]
@@ -376,11 +378,11 @@ def test_the_workbench_has_memory_and_process_limits_and_cannot_gain_privileges(
     assert workbench["pids_limit"] == 4096
     assert workbench["security_opt"] == ["no-new-privileges:true"]
     assert workbench["cap_drop"] == ["ALL"]
-    readme = (DEPLOY.parent / "README.md").read_text(encoding="utf-8")
-    assert "内存上限 **4 GiB**（`mem_limit: 4g`，`memswap_limit` 同样是 4g" in readme
-    assert "进程数上限 **4096**（`pids_limit: 4096`" in readme
+    page = GUIDE.read_text(encoding="utf-8")
+    assert "内存上限 **4 GiB**（`mem_limit: 4g`，`memswap_limit` 同样是 4g" in page
+    assert "进程数上限 **4096**（`pids_limit: 4096`" in page
 
-    override = readme_override_examples()["limits"]
+    override = guide_override_examples()["limits"]
     tuned = render(tmp_path, {**REQUIRED, **ASSISTANT}, "assistant", override=override)
     tuned_workbench = tuned["services"]["sfly-workbench"]
     assert int(tuned_workbench["mem_limit"]) == 8 * 1024**3

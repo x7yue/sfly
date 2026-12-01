@@ -5,7 +5,6 @@ import {
 	type StructureDocument,
 	stopCandidates,
 	structureWarnings,
-	subflowName,
 	subflowTree,
 } from "../src/index.js";
 
@@ -21,8 +20,7 @@ const pkg = (id: string, agent?: string, timeout?: number, queueTimeout?: number
 	queue_timeout: queueTimeout,
 });
 const asyncNode = (id: string): Node => ({ id, kind: "async" });
-const subflow = (id: string, name?: string): Node =>
-	name === undefined ? { id, kind: "subflow_entry" } : { id, kind: "subflow_entry", name };
+const subflow = (id: string, name = id): Node => ({ id, kind: "subflow_entry", name });
 const stop = (id: string, target?: string): Node =>
 	target === undefined
 		? { id, kind: "stop_subflow" }
@@ -289,15 +287,6 @@ describe("子流程名称", () => {
 		);
 	});
 
-	it("没有名称字段的旧版本以节点 ID 作为名称，不产生警告", () => {
-		const d = withSubflows([subflow("s"), subflow("t", "压测")]);
-		expect(structureWarnings(d)).toEqual([]);
-		expect(d.nodes.filter((n) => n.kind === "subflow_entry").map(subflowName)).toEqual([
-			"s",
-			"压测",
-		]);
-	});
-
 	it("名称为空（或只有空白）时给出警告", () => {
 		expect(structureWarnings(withSubflows([subflow("s", ""), subflow("t", "  ")]))).toEqual([
 			{
@@ -315,7 +304,7 @@ describe("子流程名称", () => {
 		]);
 	});
 
-	it("名称重复时在每个重名的子流程入口上给出警告；以节点 ID 作为名称的旧子流程也参与比较", () => {
+	it("名称重复时在每个重名的子流程入口上给出警告", () => {
 		expect(
 			structureWarnings(
 				withSubflows([subflow("s", "监控"), subflow("t", " 监控 "), subflow("u", "s")]),
@@ -437,7 +426,7 @@ describe("链的成员", () => {
 				{ id: "e", kind: "entry" },
 				{ id: "a", kind: "async" },
 				{ id: "b", kind: "package" },
-				{ id: "s", kind: "subflow_entry" },
+				{ id: "s", kind: "subflow_entry", name: "s" },
 				{ id: "c", kind: "package" },
 				{ id: "lost", kind: "package" },
 			],

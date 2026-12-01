@@ -692,7 +692,7 @@ async function scenarios(
 			ping("prepare"),
 			{ id: "fan", kind: "async" },
 			...["warmup", "load", "verify", "report", "cleanup"].map((id) => ping(id)),
-			{ id: "risk", kind: "subflow_entry" },
+			{ id: "risk", kind: "subflow_entry", name: "risk" },
 			ping("rk_watch", "agent-mac"),
 			ping("rk_verify", "agent-mac"),
 		],

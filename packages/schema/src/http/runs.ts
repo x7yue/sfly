@@ -92,7 +92,7 @@ export const SlotHolderView = z.object({
 	node_id: z.string(),
 	/** 运行绑定的场景版本里这个节点的显示名称（子流程入口节点是子流程名称）；没有时不给。 */
 	display_name: z.string().optional(),
-	/** 子流程名称（没有名称的旧版本为子流程入口的节点 ID，名称为空时为空字符串）；任务在主链上为 null。 */
+	/** 子流程名称（名称为空时为空字符串）；任务在主链上为 null。 */
 	chain_name: z.string().nullable(),
 	attempt: z.number().int(),
 	/** dispatched：下载、安装、启动中；running：执行器已启动。 */
@@ -220,7 +220,7 @@ export const ChainRunView = z.object({
 	id: z.string(),
 	/** 链起点节点 ID（主链是入口节点，子流程是子流程入口节点）。 */
 	chain_id: z.string(),
-	/** 子流程名称（没有名称的旧版本为子流程入口的节点 ID，名称为空时为空字符串）；主链为 null。 */
+	/** 子流程名称（名称为空时为空字符串）；主链为 null。 */
 	name: z.string().nullable(),
 	parent_chain_instance_id: z.string().nullable(),
 	/** 派发这个子流程实例的异步任务节点；主链为 null。 */
@@ -841,7 +841,7 @@ export const logsApi = {
 	 * 下载原始日志（JSONL，只含请求时已写入的内容）；运行已过保留期时 410 `expired`（说明是「保留期清理」）；有行写入过的任务日志文件
 	 * 不见了或者比数据库记的短（被删除、截短，主机掉电，数据库和数据目录分开恢复）时同样 410 `expired`，错误的 `details` 是
 	 * `{ tasks: [{ task_id, node_id, attempt, reason: "missing" | "short" }], total }`（#669）；下载进行中文件被截短时响应已经开始，
-	 * 连接被断开：直连或者代理用 HTTP/1.1 时客户端看得出没下完，代理用 HTTP/1.0 连控制面时传输层看不出来（见 README「反向代理」），
+	 * 连接被断开：直连或者代理用 HTTP/1.1 时客户端看得出没下完，代理用 HTTP/1.0 连控制面时传输层看不出来（见用户文档「部署控制面」的「反向代理」），
 	 * 所以 200 的响应带头 {@link LOG_EXPECT_HEADER}，客户端读完核对。
 	 */
 	download: download({

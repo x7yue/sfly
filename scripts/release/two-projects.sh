@@ -7,7 +7,7 @@
 #   - 会话令牌读不到、改不了对方项目的场景、运行、会话和会话事件（404），自己项目的读得到（200，证明令牌本身是好的）；
 #     会话命令环境里的 SFLY_PROJECT 是自己的项目，`sfly scenario list` 只列出自己项目的场景；
 #   - 工作区的文件互相看不到：脚本在两台工作台的 /work 里各放一个标记，会话的命令只看得到自己那一个。
-# 部署文件：deploy/docker-compose.yml 加第二台工作台的 deploy/docker-compose.workbench-b.yml（README「第二个项目的工作台」），
+# 部署文件：deploy/docker-compose.yml 加第二台工作台的 deploy/docker-compose.workbench-b.yml（用户文档「部署助手和工作台」的「第二个项目的工作台」），
 # 和 compose-smoke.sh 一样只另加一个 override：一个 PostgreSQL、一个假的模型端点、初始管理员。项目名、端口、卷都是这一次随机的。
 #   scripts/release/two-projects.sh
 # 前提和 compose-smoke.sh 一样：本机有 sfly-server:smoke、sfly-assistant:smoke、sfly-workbench:smoke 三个镜像和 postgres:18；

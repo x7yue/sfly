@@ -104,7 +104,7 @@ function CancelRunDialog({
 					</DialogTitle>
 					<DialogDescription>
 						{force
-							? "运行正在取消、等待清理。强制终止会立即结束包括 always 清理节点在内的所有任务。"
+							? "运行正在取消、等待清理。强制终止会立即结束包括 always 节点在内的所有任务。"
 							: "这会同时取消主链和全部子流程实例。"}
 					</DialogDescription>
 				</DialogHeader>

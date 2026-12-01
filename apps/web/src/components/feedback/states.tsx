@@ -12,7 +12,7 @@ import { writeClipboard } from "./clipboard";
 import { notify } from "./notify";
 
 /**
- * 统一的空状态、加载骨架、错误提示（docs/DESIGN-SYSTEM.md「状态」）。
+ * 统一的空状态、加载骨架、错误提示（docs/DESIGN-SYSTEM.md §6.3「空、加载、错误、禁用」）。
  * 列表页用 QueryView 把一个查询的四种状态（加载 / 错误 / 空 / 有数据）接到这些组件上：
  *
  *   <QueryView query={agents} loading={<TableSkeleton columns={8} />}

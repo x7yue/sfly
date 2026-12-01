@@ -66,8 +66,7 @@ def _member_names(document: dict[str, Any]) -> tuple[dict[str, str], dict[str, s
     subflow_names: dict[str, str] = {}
     for node in document["nodes"]:
         if node["kind"] == "subflow_entry":
-            name = node["name"].strip() if node.get("name") is not None else node["id"]
-            subflow_names[node["id"]] = subflow_label(name)
+            subflow_names[node["id"]] = subflow_label(node["name"].strip())
             # 子流程入口节点没有显示名称，写子流程名称，和控制台的 nodeNameWithId 一样。
             node_names[node["id"]] = name_with_id(node["id"], subflow_names[node["id"]])
         else:

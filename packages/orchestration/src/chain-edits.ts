@@ -1,7 +1,7 @@
 import { type DocumentEdit, rejected } from "./edit-result.js";
 import { LAYOUT_COLUMN, type LayoutDocument, NODE_SIZE, type Position } from "./layout.js";
 import { named, say } from "./message-parts.js";
-import { checkConnectionParts } from "./structure.js";
+import { checkConnectionParts, type StructureDocument } from "./structure.js";
 
 /**
  * 画布上改动链的文档操作：插入到连线上、在节点后面添加、删除并接上前后、断开入线 / 出线、改接与断开连线。
@@ -10,6 +10,11 @@ import { checkConnectionParts } from "./structure.js";
  */
 
 type EditEdge = LayoutDocument["edges"][number];
+
+/** 改链的文档：结构（拒绝原因里写节点的名字）和位置。 */
+export interface ChainEditDocument extends StructureDocument {
+	nodes: readonly (StructureDocument["nodes"][number] & { position?: Position | undefined })[];
+}
 
 /** 一条连线的两端：起点和终点的节点 ID。 */
 export interface EdgeEnds {
@@ -50,7 +55,7 @@ export function insertPlacement(
 }
 
 /** 把新节点加进文档：没带位置时按 insertPlacement 放在 afterId 后面，`makeRoom` 时后面的节点让出位置。 */
-function withNode<D extends LayoutDocument>(
+function withNode<D extends ChainEditDocument>(
 	doc: D,
 	afterId: string,
 	node: D["nodes"][number],
@@ -69,7 +74,7 @@ function withNode<D extends LayoutDocument>(
  * 新节点带位置时就用它；没带时放在起点右侧一列，同一行后面的节点后移让出位置（insertPlacement）。
  * 连线不存在（或是调度连线）、节点 ID 重复、新节点不能接在链上（例如子流程入口）时拒绝。
  */
-export function insertOnEdge<D extends LayoutDocument>(
+export function insertOnEdge<D extends ChainEditDocument>(
 	doc: D,
 	edge: EdgeEnds,
 	node: D["nodes"][number],
@@ -95,7 +100,7 @@ export function insertOnEdge<D extends LayoutDocument>(
  * 在节点后面添加：它没有链上的出线（链尾、游离节点）时追加，新节点没带位置就放在右侧一列；
  * 有出线时插在它和下一个节点之间（insertOnEdge）。
  */
-export function insertAfter<D extends LayoutDocument>(
+export function insertAfter<D extends ChainEditDocument>(
 	doc: D,
 	afterId: string,
 	node: D["nodes"][number],
@@ -120,7 +125,7 @@ export function insertAfter<D extends LayoutDocument>(
  * 删除节点，连同它的全部连线（链上的和调度连线）。它恰好有一条链上入线和一条链上出线时，
  * 前后两个节点自动接上（连线规则不允许时不接）。入口节点不能删除。
  */
-export function removeNode<D extends LayoutDocument>(doc: D, id: string): DocumentEdit<D> {
+export function removeNode<D extends ChainEditDocument>(doc: D, id: string): DocumentEdit<D> {
 	const node = doc.nodes.find((n) => n.id === id);
 	if (!node) return rejected(say`节点 ${named("node.id", id)} 不存在`);
 	if (node.kind === "entry") return rejected("入口节点不能删除");
@@ -147,7 +152,7 @@ export function removeNode<D extends LayoutDocument>(doc: D, id: string): Docume
  * 节点的入线和出线（「断开入线」「断开出线」作用的连线）：入线是连到它的连线——链上的入线，
  * 子流程入口节点是触发它的调度连线；出线是从它连出的链上连线（异步任务节点的调度连线不算）。
  */
-export function nodeConnections<D extends LayoutDocument>(
+export function nodeConnections<D extends ChainEditDocument>(
 	doc: D,
 	id: string,
 ): { in: D["edges"][number][]; out: D["edges"][number][] } {
@@ -165,7 +170,7 @@ const sameEdge = (a: EditEdge, b: EditEdge) =>
  * 校验沿用 checkConnection，把原来的连线去掉之后再查：违反规则（分叉、汇合、成环……）时拒绝。
  * 新连线留在原来的位置，文档里连线的顺序不乱；两端都没变时原样返回。
  */
-export function reconnectEdge<D extends LayoutDocument>(
+export function reconnectEdge<D extends ChainEditDocument>(
 	doc: D,
 	edge: EditEdge,
 	next: EdgeEnds,
@@ -182,13 +187,13 @@ export function reconnectEdge<D extends LayoutDocument>(
 }
 
 /** 断开一条连线（连线菜单「断开连线」）；没有这条连线时原样返回。 */
-export function disconnectEdge<D extends LayoutDocument>(doc: D, edge: EditEdge): D {
+export function disconnectEdge<D extends ChainEditDocument>(doc: D, edge: EditEdge): D {
 	if (!doc.edges.some((e) => sameEdge(e, edge))) return doc;
 	return { ...doc, edges: doc.edges.filter((e) => !sameEdge(e, edge)) };
 }
 
 /** 断开节点的入线或出线（nodeConnections）；没有对应连线时原样返回。 */
-export function disconnectNode<D extends LayoutDocument>(
+export function disconnectNode<D extends ChainEditDocument>(
 	doc: D,
 	id: string,
 	side: "in" | "out",
