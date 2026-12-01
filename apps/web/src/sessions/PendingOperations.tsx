@@ -6,7 +6,8 @@ import {
 } from "@sfly/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useEffect, useId, useMemo } from "react";
+import { ChevronRightIcon } from "lucide-react";
+import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { ErrorMessage } from "#/components/feedback/error-message";
 import { StatusPill } from "#/components/status";
 import { UntrustedText } from "#/components/untrusted-text";
@@ -32,7 +33,8 @@ const COPY = SESSION.operations;
 /**
  * 会话页右栏最上面的「待批准的操作」（#496）：这个会话的会话令牌越权、存成待批准的操作的请求，一条一张卡片——种类、原请求（方法和路径，
  * 路径里的场景、运行 ID 链到场景页、运行监控；查询参数只写名字）、这一条要做的（控制面算好的几行，不含值）、越权的原因、谁发起、什么时候；待批准的有「批准」「拒绝」，处理过的写结果（谁处理的、
- * 执行的状态码、失败作废失效的原因）。待批准的排在前面。一条都没有时整块不画（不为它占位）。
+ * 执行的状态码、失败作废失效的原因）。待批准的排在前面。一条都没有时整块不画（不为它占位）；全部处理过时收成一行「待批准的操作
+ * N 条已处理」，点开才看卡片（#1084：处理完的卡片不该一直占着右栏最上面，把成果挤下去）。
  *
  * - **为什么在右栏最上面、不在成果里**：成果是这个会话已经做成的事；待批准的操作还没做，要人处理，是右栏里唯一要人动手的东西。
  *   窄窗口里右栏收到时间线下面、最高四成窗口高、超出的在里面滚，放在最上面才不会被开关、勾选和成果挤到看不见的地方。
@@ -73,6 +75,14 @@ export function PendingOperations({
 	// 当前用户在会话所属项目里的范围；不知道（还没读到、读失败了，哪怕缓存里有上次的、不在项目里）时按钮不可用。
 	const scopes = useProjectScopes(project);
 	const headingId = useId();
+	const listId = useId();
+	// 全部处理过时（没有待批准的）整块收成一行，点开才看卡片（#1084）；有待批准的时候总是展开。
+	// 在这一页上看到过待批准的（刚批准、拒绝完）时保持展开：处理的人要看到结果，下次打开再收起。
+	const [showDone, setShowDone] = useState(false);
+	const pendingNow = list.data?.operations.filter((o) => o.status === "pending").length ?? 0;
+	useEffect(() => {
+		if (pendingNow > 0) setShowDone(true);
+	}, [pendingNow]);
 
 	if (list.isPending) return null;
 	if (list.isError) {
@@ -89,6 +99,48 @@ export function PendingOperations({
 	const operations = orderOperations(list.data.operations);
 	if (operations.length === 0) return null;
 	const pending = operations.filter((operation) => operation.status === "pending").length;
+	if (pending === 0) {
+		return (
+			<section
+				aria-labelledby={headingId}
+				data-testid="pending-operations"
+				className="mb-4 min-w-0"
+			>
+				<h2 id={headingId} className="m-0 text-sm font-semibold text-fg-1">
+					<button
+						type="button"
+						data-testid="pending-operations-toggle"
+						aria-expanded={showDone}
+						aria-controls={showDone ? listId : undefined}
+						onClick={() => setShowDone((v) => !v)}
+						className="flex w-full cursor-pointer items-baseline gap-2 text-left hover:text-fg-2"
+					>
+						<ChevronRightIcon
+							aria-hidden
+							className="size-3.5 flex-none self-center text-fg-3 transition-[rotate] duration-(--motion-base) ease-(--motion-ease-out) motion-reduce:transition-none"
+							style={{ rotate: showDone ? "90deg" : "0deg" }}
+						/>
+						{COPY.title}
+						<span className="text-xs font-normal text-fg-3">
+							{COPY.doneCount(operations.length)}
+						</span>
+					</button>
+				</h2>
+				{showDone && (
+					<ul id={listId} className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
+						{operations.map((operation) => (
+							<OperationCard
+								key={operation.id}
+								operation={operation}
+								scopes={scopes}
+								onSettled={() => void client.invalidateQueries({ queryKey })}
+							/>
+						))}
+					</ul>
+				)}
+			</section>
+		);
+	}
 	return (
 		<section aria-labelledby={headingId} data-testid="pending-operations" className="mb-4 min-w-0">
 			<h2
@@ -96,16 +148,14 @@ export function PendingOperations({
 				className="m-0 mb-2 flex items-baseline gap-2 text-sm font-semibold text-fg-1"
 			>
 				{COPY.title}
-				{pending > 0 && (
-					<span
-						data-testid="pending-operations-count"
-						title={COPY.pendingCount(pending)}
-						className="font-mono text-xs font-normal text-warn-fg"
-					>
-						<span className="sr-only">{COPY.pendingCount(pending)}</span>
-						<span aria-hidden>{pending}</span>
-					</span>
-				)}
+				<span
+					data-testid="pending-operations-count"
+					title={COPY.pendingCount(pending)}
+					className="font-mono text-xs font-normal text-warn-fg"
+				>
+					<span className="sr-only">{COPY.pendingCount(pending)}</span>
+					<span aria-hidden>{pending}</span>
+				</span>
 			</h2>
 			<ul className="m-0 flex list-none flex-col gap-1.5 p-0">
 				{operations.map((operation) => (

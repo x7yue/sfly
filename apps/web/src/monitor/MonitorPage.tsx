@@ -27,7 +27,7 @@ import {
 	NARROW_WINDOW,
 } from "./ChartWorkspace";
 import { chartsCompact } from "./chart-groups";
-import { timelineBodyMax } from "./detail-layout";
+import { panelCap, timelineBodyMax } from "./detail-layout";
 import { useLiveRun } from "./live-run";
 import { MonitorTopBar } from "./MonitorTopBar";
 import { openedScope } from "./monitor-scope";
@@ -246,12 +246,16 @@ function DetailView({
 		CHARTS_MIN_HEIGHT,
 		Math.min(chartsReservedHeight(charts.firstChartTop, narrow), charts.content),
 	);
-	// 详情的可用高度（失败横幅以下，时间线、图表工作区、底部面板共用）：窗口矮的时候时间线主体最高是剩下的高度，
-	// 图表和底部面板的位置才留得出来（`timelineBodyMax`）；窗口高时它比视口的 30% 大，不起作用。
+	// 详情的可用高度（失败横幅以下，时间线、图表工作区、底部面板共用）：底部面板按内容定高度（最高 `panelCap`），
+	// 图表要留的高度定了，剩下的才是时间线的（`timelineBodyMax`）。面板报告它要的高度（`onWantedHeight`）。
 	const [rootRef, rootHeight] = useElementHeight<HTMLDivElement>();
 	const [bannerRef, bannerHeight] = useElementHeight<HTMLDivElement>();
+	const cap = panelCap(rootHeight);
+	const [panelWanted, setPanelWanted] = useState<number | null>(null);
 	const bodyMax =
-		rootHeight === 0 ? undefined : timelineBodyMax(rootHeight - bannerHeight, chartsReserved);
+		rootHeight === 0
+			? undefined
+			: timelineBodyMax(rootHeight - bannerHeight, chartsReserved, panelWanted ?? cap);
 	useEscapeClearsSelection();
 	useNextFailureShortcut(run);
 	return (
@@ -271,7 +275,13 @@ function DetailView({
 					compact={compact}
 					onContentHeight={setChartsHeights}
 				/>
-				<BottomPanel run={run} doc={doc} chartsReserved={chartsReserved} />
+				<BottomPanel
+					run={run}
+					doc={doc}
+					chartsReserved={chartsReserved}
+					cap={cap}
+					onWantedHeight={setPanelWanted}
+				/>
 			</div>
 		</div>
 	);

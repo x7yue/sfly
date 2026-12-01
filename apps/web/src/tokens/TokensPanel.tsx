@@ -32,6 +32,8 @@ export function TokensPage({
 	title,
 	description,
 	intro,
+	pending = false,
+	blocked,
 }: {
 	owner: TokenOwner;
 	/** 列表的查询：个人令牌和项目令牌是两个接口，由各自的路由发出。 */
@@ -40,6 +42,10 @@ export function TokensPage({
 	description?: React.ReactNode;
 	/** 表格上方的说明。 */
 	intro: React.ReactNode;
+	/** 列表的查询还没决定发不发（项目清单还没读到）：先显示骨架。 */
+	pending?: boolean;
+	/** 不读列表时代替它的内容（没有「管理」范围，#1075）；有它就不显示签发按钮。 */
+	blocked?: React.ReactNode;
 }) {
 	const personal = owner.kind === "personal";
 	const [issuing, setIssuing] = useState(false);
@@ -61,31 +67,33 @@ export function TokensPage({
 				count={liveCount}
 				countClassName="text-fg-2"
 				description={description}
-				actions={list && list.length > 0 && issueButton}
+				actions={!blocked && list && list.length > 0 && issueButton}
 			/>
 			<p className="mt-0 mb-3 max-w-[72ch] text-sm text-fg-2">{intro}</p>
 			<Panel className="@container">
-				<QueryView
-					query={tokens}
-					loading={<TableSkeleton columns={8} />}
-					errorTitle="无法加载令牌"
-					isEmpty={(d) => d.tokens.length === 0}
-					empty={
-						<EmptyState
-							icon={<KeyRoundIcon />}
-							title={personal ? "还没有个人令牌" : "这个项目还没有项目令牌"}
-							description={
-								personal
-									? "在命令行里运行 sfly login 会自动签发一个；也可以在这里签发，给 API 客户端或脚本用。"
-									: "给自动化或自建页面签发一个：它属于项目，不属于某个人。"
-							}
-						>
-							{issueButton}
-						</EmptyState>
-					}
-				>
-					{(data) => <TokenList owner={owner} tokens={data.tokens} now={now} />}
-				</QueryView>
+				{blocked || (pending && <TableSkeleton columns={8} />) || (
+					<QueryView
+						query={tokens}
+						loading={<TableSkeleton columns={8} />}
+						errorTitle="无法加载令牌"
+						isEmpty={(d) => d.tokens.length === 0}
+						empty={
+							<EmptyState
+								icon={<KeyRoundIcon />}
+								title={personal ? "还没有个人令牌" : "这个项目还没有项目令牌"}
+								description={
+									personal
+										? "在命令行里运行 sfly login 会自动签发一个；也可以在这里签发，给 API 客户端或脚本用。"
+										: "给自动化或自建页面签发一个：它属于项目，不属于某个人。"
+								}
+							>
+								{issueButton}
+							</EmptyState>
+						}
+					>
+						{(data) => <TokenList owner={owner} tokens={data.tokens} now={now} />}
+					</QueryView>
+				)}
 			</Panel>
 			<IssueTokenDialog
 				owner={owner}

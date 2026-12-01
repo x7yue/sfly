@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { signInAs } from "./agent-admin-support";
 import { expect, test } from "./fixtures";
 
 // 令牌页（ADR 0029「凭据」，#491）：账号菜单里的「令牌」页（个人令牌）和项目的「项目令牌」页：
@@ -543,4 +544,32 @@ test("项目令牌带齐能签的五个范围（除「管理」）：范围一�
 		"全部范围（读、运行、编辑、会话构建、发布；项目令牌不能带「管理」）",
 	);
 	await expect(row(page, "read-run").getByRole("cell").nth(2)).toHaveText("读、运行");
+});
+
+test("没有「管理」范围的成员（#1075）：项目令牌页写明要什么权限、去项目设置，不读列表；个人令牌页的说明不链到项目令牌", async ({
+	page,
+	controlPlane,
+}) => {
+	await signInAs(page.context(), controlPlane, { login: "bob", role: "editor" });
+	const listed: string[] = [];
+	page.on("request", (r) => {
+		if (new URL(r.url()).pathname === "/api/projects/default/tokens") listed.push(r.url());
+	});
+	await page.goto("/account/tokens");
+	await expect(page.getByText("给自动化用的项目令牌由项目管理员签发。")).toBeVisible();
+	await expect(page.getByRole("link", { name: "项目令牌" })).toHaveCount(0);
+
+	await page.goto("/p/default/tokens");
+	const notice = page.getByRole("region", {
+		name: "查看和管理项目令牌要这个项目的「管理」范围",
+	});
+	await expect(notice).toBeVisible();
+	await expect(page.getByText("无法加载令牌")).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "重试" })).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "签发令牌" })).toHaveCount(0);
+	await expect(notice.getByRole("link", { name: "项目设置" })).toHaveAttribute(
+		"href",
+		"/p/default/settings",
+	);
+	expect(listed).toEqual([]);
 });
