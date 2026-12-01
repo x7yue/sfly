@@ -108,7 +108,7 @@ export interface LogCopies {
 
 /**
  * 任务工作目录里一个流的日志副本（`stdout.log` 与轮换出的 `stdout.log.N`）：文件数、最大的文件与合计字节数。
- * Agent 每个流最多两个文件、每个 8 MiB（agent/src/logs.rs 的 LogCopy）。
+ * Agent 每个流最多两个文件、每个 8 MiB（agent/src/logs/lines.rs 的 LogCopy）。
  */
 export function checkLogCopies(
 	files: ReadonlyArray<{ name: string; size: number }>,

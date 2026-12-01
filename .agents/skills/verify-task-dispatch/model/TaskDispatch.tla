@@ -187,7 +187,7 @@ Disconnect ==
 
 (* ------------------------------- Agent --------------------------------- *)
 
-\* lib.rs run() 循环：Ledger::hello 在一次持锁里把结果待发的结果收为待 Ack（随后重发），列出手上的任务，
+\* main_loop.rs run() 循环：Ledger::hello 在一次持锁里把结果待发的结果收为待 Ack（随后重发），列出手上的任务，
 \* 作为 Hello 的 running_tasks 连接控制面。被放弃的任务的结果在 AgentFinish 时已经丢弃，不会在这里。
 AgentConnect ==
     /\ conn = "down"
@@ -198,7 +198,7 @@ AgentConnect ==
     /\ conn' = "hello"
     /\ UNCHANGED <<cp, suspects, ready, toCP, toAgent, ag, stopSig, abandoned, welcome, okFinished, rel, lostPreparing>>
 
-\* lib.rs run()：准备好环境后处理 Welcome 的 ABANDON（Ledger::abandon：结果没 Ack 的直接删掉；还在执行的 force
+\* main_loop.rs run()：准备好环境后处理 Welcome 的 ABANDON（Ledger::abandon：结果没 Ack 的直接删掉；还在执行的 force
 \* 取消并记入 abandoned；结果已交出还没发出的不动，照常发出），然后进入 serve()：先重发全部 unacked 结果
 \*（Ledger::unacked），再立即发一次心跳（Ledger::held），不等心跳周期。控制面处理这次心跳后才派发（#219）。
 AgentWelcome ==
@@ -216,7 +216,7 @@ AgentWelcome ==
     /\ conn' = "up"
     /\ UNCHANGED <<cp, suspects, ready, toAgent, ag, chan, hello, welcome, okFinished, rel, lostPreparing>>
 
-\* lib.rs serve()：Assign -> Ledger::accept（进台账成为执行中，不检查槽位）并 spawn run_task；
+\* serve.rs serve()：Assign -> Ledger::accept（进台账成为执行中，不检查槽位）并 spawn run_task；
 \* Cancel -> Ledger::cancel（不在执行中的忽略；被杀的尝试照常上报结果）；Ack -> Ledger::ack（只对待 Ack 的结果生效，从台账删除）。
 AgentRecv ==
     /\ conn = "up"
@@ -234,7 +234,7 @@ AgentRecv ==
                     /\ UNCHANGED <<ag, stopSig, lostPreparing>>
     /\ UNCHANGED <<cp, suspects, conn, ready, toCP, chan, abandoned, hello, welcome, okFinished, rel, lostPreparing>>
 
-\* lib.rs run_task -> start_task 成功、executor.rs 发出 TaskStarted（断线时丢失，靠心跳的 started 补记）。
+\* runtime.rs run_task -> start_task 成功、executor.rs 发出 TaskStarted（断线时丢失，靠心跳的 started 补记）。
 AgentStart(a) ==
     /\ ag[a] = "held"
     /\ ag' = [ag EXCEPT ![a] = "started"]
@@ -242,7 +242,7 @@ AgentStart(a) ==
     /\ UNCHANGED <<cp, suspects, conn, ready, toAgent, stopSig, chan, unacked, abandoned,
                    hello, welcome, okFinished, rel, lostPreparing>>
 
-\* lib.rs run_task 结束：Ledger::finish 在一次持锁里把执行中换成结果待发，并带上结束时执行器启动过没有（Finished::started）；
+\* runtime.rs run_task 结束：Ledger::finish 在一次持锁里把执行中换成结果待发，并带上结束时执行器启动过没有（Finished::started）；
 \* 被放弃的尝试的结果直接丢弃，它也不再在手上（Ledger::discarded 叫醒 serve，只影响自更新的排空，模型里没有）。
 \* 成功只可能来自执行器真正启动过的尝试；安装失败（执行器没启动，start_task 返回 Err）是失败。
 \* 被告知停止（stopSig）的尝试也可能报成功：取消在执行器进程退出之后才到（running.wait 已返回），或者在开始上传产物之前、
@@ -258,7 +258,7 @@ AgentFinish(a, ok) ==
     /\ okFinished' = IF ok THEN okFinished \cup {a} ELSE okFinished
     /\ UNCHANGED <<cp, suspects, conn, ready, toCP, toAgent, stopSig, unacked, hello, welcome, rel, lostPreparing>>
 
-\* lib.rs serve() 的 next_result 分支（Ledger::next_result）：结果待发的结果记为待 Ack 并上报。
+\* serve.rs serve() 的 next_result 分支（Ledger::next_result）：结果待发的结果记为待 Ack 并上报。
 AgentSendResult ==
     /\ conn = "up"
     /\ \E r \in chan :
@@ -267,7 +267,7 @@ AgentSendResult ==
         /\ toCP' = Append(toCP, [type |-> "result", a |-> r[1], ok |-> r[2]])
     /\ UNCHANGED <<cp, suspects, conn, ready, toAgent, ag, stopSig, abandoned, hello, welcome, okFinished, rel, lostPreparing>>
 
-\* lib.rs run()：serve() 以「消息超过上限」（resource_exhausted）结束之后、重连之前，调用 Ledger::replace_results_over：结果待发（Handed）
+\* main_loop.rs run()：serve() 以「消息超过上限」（resource_exhausted）结束之后、重连之前，调用 Ledger::replace_results_over：结果待发（Handed）
 \* 或待 Ack（Unacked）里整条消息超过控制面一条消息上限的结果，换成 node_error 失败（#723）。台账里同一次尝试的结果因此可以和
 \* 第一次发出的不一样：成功换成失败。模型里没有大小，任何一条成功的结果都可能超限；只在断线之后换（serve 已经结束），
 \* 换的是控制面没处理过的结果（超限的消息在网关读到长度前缀就被拒绝，没有解码）。失败的结果换成失败不改变模型里的东西，
@@ -282,7 +282,7 @@ AgentReplaceResult ==
               /\ unacked' = IF r \in unacked THEN (unacked \ {r}) \cup {new} ELSE unacked
     /\ UNCHANGED <<cp, suspects, conn, ready, toCP, toAgent, ag, stopSig, abandoned, hello, welcome, okFinished, rel, lostPreparing>>
 
-\* lib.rs serve() 的 heartbeat.tick 分支：running_tasks = Ledger::held，即 Hand：台账里的全部，
+\* serve.rs serve() 的 heartbeat.tick 分支：running_tasks = Ledger::held，即 Hand：台账里的全部，
 \* 包括结果已交出、还没发出的。进入 serve() 时立即发的那一次在 AgentWelcome 里。
 AgentHeartbeat ==
     /\ conn = "up"
