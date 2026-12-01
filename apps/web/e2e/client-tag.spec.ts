@@ -3,6 +3,7 @@ import { actAs } from "../../server/test/support/credentials.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
 import { expect, test } from "./fixtures";
 import { createScenario, publishPackage, scenarioUsing } from "./support";
+import { showCanvases } from "./versions-support";
 
 // 记录「经哪个 AI 编程助手」（规格 #238）：运行抽屉、运行记录、版本列表在触发人、版本作者旁边显示「经 Claude Code」。
 // 命令行带 `x-sfly-client` 请求头，浏览器的请求不带，所以人在浏览器里的操作不显示。
@@ -159,7 +160,8 @@ test("版本列表：经 AI 编程助手保存的版本在作者旁边显示「�
 	await expect(row(5)).toContainText("erin ·");
 	await expect(row(5)).not.toContainText("经");
 
-	// 默认并排对比最新的两个版本（4 与 5）：每一侧的标题和列表里的行各出现一次。
+	// 默认对比最新的两个版本（4 与 5）：展开画布后，每一侧的标题和列表里的行各出现一次。
+	await showCanvases(page);
 	await expect(page.getByText(/^dave 经 my-assistant · /)).toHaveCount(2);
 	await expect(page.getByText(/^erin · /)).toHaveCount(2);
 });

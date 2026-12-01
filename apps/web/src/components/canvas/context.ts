@@ -18,7 +18,7 @@ import { type CanvasSelection, NO_SELECTION } from "./selection";
  *   regionMeta 替换子流程区域标题行右侧的「由 X 触发 · N 个节点」（例如实例状态与实例切换）。
  * - 正在做（#356）：decorateNode 返回 `activity`，执行中的卡片第二行写它（有主指标时另起一行，卡片往下长），
  *   可访问名称里也有它。
- * - 版本对比（#40）：decorateNode 返回 `mark`（新增 / 删除 / 修改）和 `status`（第一行右侧的差异标签）；
+ * - 版本对比（#40）：decorateNode 返回 `mark`（新增 / 删除 / 修改）和 `status`（卡片上边线外差异标记的文字和颜色，#813）；
  *   配合 FlowCanvas 的 `editable={false}` 做只读画布。
  */
 
