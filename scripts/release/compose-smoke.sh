@@ -83,7 +83,7 @@ services:
     environment:
       SFLY_ADMIN_LOGIN: $admin_login
       SFLY_ADMIN_PASSWORD: \${SFLY_ADMIN_PASSWORD}
-    # README「助手和工作台」里的第一个 override 示例：公开地址的主机名在工作台容器里解析到控制面容器。
+    # 用户文档「部署助手和工作台」「工作台容器」里的第一个 override 示例：公开地址的主机名在工作台容器里解析到控制面容器。
     networks:
       default:
         aliases: [sfly.example.com]
@@ -104,7 +104,7 @@ fi
 # 控制面的助手地址：不带 profile 的第一步里是空的（默认部署没有助手），后面再设。
 assistant_url=
 compose() {
-	# SFLY_PUBLIC_URL 写「浏览器看到的地址」（和 README 一致，不是服务名）；上面的网络别名让工作台容器连得上它。
+	# SFLY_PUBLIC_URL 写「浏览器看到的地址」（和用户文档「部署助手和工作台」一致，不是服务名）；上面的网络别名让工作台容器连得上它。
 	SFLY_VERSION=$tag SFLY_HTTP_PORT=$http_port SFLY_GRPC_PORT=$grpc_port \
 		DATABASE_URL=postgres://sfly:sfly@db:5432/sfly SFLY_PUBLIC_URL=http://sfly.example.com:8080 \
 		SFLY_ADMIN_PASSWORD=$admin_password SFLY_ASSISTANT_SECRET=$secret SFLY_ASSISTANT_URL=$assistant_url \
@@ -172,7 +172,7 @@ if [[ -n $upstream_dns ]]; then
 		fail "出网名单容器的 resolv.conf 里没有 ExtServers"
 	[[ $ext == "# ExtServers: [$upstream_dns]" ]] || fail "出网名单容器的上游不是 ${upstream_dns}：$ext"
 fi
-# 登记工作台（README「登记工作台」：项目管理员 PUT /projects/default/workbench）：控制面里没有指名工作台的环境变量，不登记就是
+# 登记工作台（用户文档「部署助手和工作台」的「登记工作台」：项目管理员 PUT /projects/default/workbench）：控制面里没有指名工作台的环境变量，不登记就是
 # 「没有登记工作台」；登记要工作台先用自己的 Agent 凭据连上来（上面 --wait 等的是它起来了，连上控制面再等一等）。
 client register "$agent" 300 || fail "登记工作台"
 client ready 300 || fail "助手没有就绪"
@@ -195,7 +195,7 @@ workbench=$(compose --profile assistant ps -q sfly-workbench)
 docker exec "$workbench" sh -c 'test -x ~/.local/bin/uv && test -f ~/.sfly/.workbench-installed' || fail "uv 或安装标记不在"
 [[ $(docker exec "$workbench" git -C /work rev-list --count HEAD) -ge 1 ]] || fail "工作区没有被提交"
 
-# 工作台到这里的峰值（装 Agent、做完会话）：README「工作台容器的资源」按它定上限（#763）。
+# 工作台到这里的峰值（装 Agent、做完会话）：用户文档「部署助手和工作台」的「工作台容器的资源」按它定上限（#763）。
 echo "工作台的峰值：内存 $(docker exec "$workbench" cat /sys/fs/cgroup/memory.peak) 字节，进程数 $(docker exec "$workbench" cat /sys/fs/cgroup/pids.peak)"
 
 # ---- 出网名单（#498）----
@@ -279,7 +279,7 @@ new=$(compose --profile assistant ps -q sfly-workbench)
 [[ $(fingerprint "$new") == "$before" ]] || fail "重建之后 Agent 二进制变了：重装了"
 client ready 300 || fail "重建工作台之后助手没有就绪"
 
-# ---- 工作台的资源上限和不能提权（#763）：起来的容器上真的有，峰值打印出来（README「工作台容器的资源」）----
+# ---- 工作台的资源上限和不能提权（#763）：起来的容器上真的有，峰值打印出来（用户文档「部署助手和工作台」的「工作台容器的资源」）----
 limits=$(docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.PidsLimit}} {{json .HostConfig.SecurityOpt}} {{json .HostConfig.CapDrop}}' "$new")
 echo "工作台的上限：$limits"
 [[ $limits =~ ^[1-9][0-9]*\ [1-9][0-9]*\  ]] || fail "工作台没有内存或进程数的上限：$limits"
