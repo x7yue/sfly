@@ -37,6 +37,7 @@ import { type Clock, systemClock } from "./clock.js";
 import { EnvSettingsError, numericOptionProblems } from "./config/env-settings.js";
 import { gatewayUrlFrom } from "./config/url-setting.js";
 import { openDatabase } from "./db/database.js";
+import { PoolInTransactionError } from "./db/transaction-context.js";
 import { loadUserDocs } from "./docs/user-docs.js";
 import { loadClientTarballs } from "./downloads/client-tarballs.js";
 import { createAssignContent } from "./engine/assign-content.js";
@@ -339,6 +340,12 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			...(options.onFatalDatabaseError ? { onInUseError: options.onFatalDatabaseError } : {}),
 			// 连接池没有关完不是又断了一条连接：自己的前缀。
 			onCloseTimeout: (error) => logError("database pool shutdown:", error),
+			// 事务进行中向连接池要连接（#455）：照常给连接，记一条错误日志，带调用位置和调用栈。
+			onPoolInTransaction: (event) =>
+				logError(
+					`pool used inside a transaction (${event.kind}, ${event.site}):`,
+					Object.assign(new PoolInTransactionError(event), { stack: event.stack }),
+				),
 		},
 	);
 

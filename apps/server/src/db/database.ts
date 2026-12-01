@@ -4,6 +4,8 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import * as schema from "./schema.js";
+// 事务进行中向连接池要连接的探测（#455）：开事务和连接池两处各包一层，导入时装一次。
+import { onPoolInTransaction, type PoolInTransaction } from "./transaction-context.js";
 
 export type Db = NodePgDatabase<typeof schema>;
 /** 一个事务（`db.transaction` 回调收到的对象）：和 {@link Db} 一样可以查询，也可以开保存点。 */
@@ -51,6 +53,11 @@ export interface OpenDatabaseOptions {
 	 * （日志的前缀不同）。不给：和连接出错一样交给 `onError`。
 	 */
 	onCloseTimeout?: (error: Error) => void;
+	/**
+	 * 事务进行中向连接池要连接（`transaction-context.ts`，#455）：生产里照常给连接，交给它记一条错误日志（调用位置在 `event.site`）。
+	 * 连接池关闭时注销。测试里探测直接抛错，不调它。
+	 */
+	onPoolInTransaction?: (event: PoolInTransaction) => void;
 }
 
 /** pg 的连接对象收到数据库的错误消息时触发的 `errorMessage` 事件带的对象（`pg-protocol` 的 `DatabaseError`）：这里用到的字段。 */
@@ -151,6 +158,9 @@ export function openDatabase(
 	});
 	// 空闲连接出错时连接池还会在它自己身上再触发一次 `error`：上面的处理已经记过了，这里只是不让它成为没人接的事件。
 	pool.on("error", () => {});
+	const forgetPoolInTransaction = options.onPoolInTransaction
+		? onPoolInTransaction(options.onPoolInTransaction)
+		: () => {};
 	const db = drizzle(pool, { schema });
 	return {
 		db,
@@ -165,6 +175,7 @@ export function openDatabase(
 			}
 		},
 		async close() {
+			forgetPoolInTransaction();
 			let timer: NodeJS.Timeout | undefined;
 			const outcome = await Promise.race([
 				endPool().then(() => "ended" as const),
