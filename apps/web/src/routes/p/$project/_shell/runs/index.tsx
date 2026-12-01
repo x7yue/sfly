@@ -149,7 +149,9 @@ function Toolbar({ counts }: { counts?: Record<(typeof STATUSES)[number], number
 
 	const searchBox = useSearchInput(search.q, (q) => update({ q }));
 
-	const withCount = (label: string, n: number | undefined) => (n ? `${label} ${n}` : label);
+	// 四个状态都给计数，0 也写（#812）：计数只按场景和关键字筛，不按状态。
+	const withCount = (label: string, n: number | undefined) =>
+		n === undefined ? label : `${label} ${n}`;
 	return (
 		<div className="mb-3.5 flex items-center gap-2">
 			<Segmented<StatusFilter>
@@ -160,8 +162,11 @@ function Toolbar({ counts }: { counts?: Record<(typeof STATUSES)[number], number
 					{ value: "all", label: "全部" },
 					{ value: "running", label: withCount(RUN_STATUS_LABEL.running, counts?.running) },
 					{ value: "failed", label: withCount(RUN_STATUS_LABEL.failed, counts?.failed) },
-					{ value: "success", label: RUN_STATUS_LABEL.success },
-					{ value: "cancelled", label: RUN_STATUS_LABEL.cancelled },
+					{ value: "success", label: withCount(RUN_STATUS_LABEL.success, counts?.success) },
+					{
+						value: "cancelled",
+						label: withCount(RUN_STATUS_LABEL.cancelled, counts?.cancelled),
+					},
 				]}
 			/>
 			<NativeSelect

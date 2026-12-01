@@ -584,6 +584,8 @@ describe("sfly 只读命令 → 控制面", () => {
 						chain_id: "entry",
 						subflow: false,
 						node_id: "z",
+						// 最后一次有错误的尝试（第 2 次）的错误信息的一行（#812）。
+						headline: "boom 2",
 					},
 				],
 			});
