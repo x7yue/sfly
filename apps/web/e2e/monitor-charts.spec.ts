@@ -444,7 +444,9 @@ test("节点多选筛选：按链整组勾选、搜索、快速选择、平台�
 	// 没有选中节点时，底部面板的范围跟随筛选；有选中节点时跟随选中。
 	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：跟随筛选（2 个节点）");
 	await timeline(page).locator('[data-node-row="verify"] button').click();
-	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：verify（第 2 次尝试）");
+	await expect(panel(page).getByTestId("bp-scope")).toHaveText(
+		"范围：已选中 verify（第 2 次尝试）",
+	);
 	await timeline(page).locator('[data-node-row="verify"] button').click();
 	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：跟随筛选（2 个节点）");
 
@@ -643,10 +645,16 @@ test("时间线拖选的范围作用于图表；日志标记显示在图表上�
 
 	await expect(group(page, "verify").getByTestId("node-summary")).toHaveCount(0);
 	await timeline(page).locator('[data-node-row="verify"] button').click();
-	await expect(group(page, "verify").getByTestId("node-summary")).toContainText(
-		"demo-checks/ping@1.2.0",
-	);
-	await expect(group(page, "verify").getByTestId("node-summary")).toContainText("2");
+	// 摘要只写组标题行没有的（#810）：版本、看的是第几次尝试、开始和结束；状态、节点类型、Agent 只在标题行上。
+	const verifySummary = group(page, "verify").getByTestId("node-summary");
+	await expect(verifySummary).toContainText("版本1.2.0");
+	// 两次尝试：看的是哪一次写在标题行的选择框里，摘要不再写。
+	await expect(verifySummary).not.toContainText("尝试");
+	await expect(verifySummary).toContainText("开始08:00:");
+	await expect(verifySummary).toContainText("结束还没结束");
+	await expect(verifySummary).not.toContainText("demo-checks/ping");
+	await expect(verifySummary).not.toContainText("agent-a");
+	await expect(verifySummary.locator("[data-status]")).toHaveCount(0);
 
 	// 拖选 7–14 秒（轴取 20 秒，即 35%–70%）：probe 的横轴截到这一段，fetch（2–6 秒）在这段里没有数据。
 	// 比 7 秒和 14 秒各多 0.1 秒：范围的两头向下取整到整秒，正好压在整秒上时差半个像素就是另一秒（时间线名称列的宽度变过一次）。
@@ -657,9 +665,7 @@ test("时间线拖选的范围作用于图表；日志标记显示在图表上�
 	// 选中折叠的 fetch：组展开、显示摘要。
 	await timeline(page).locator('[data-node-row="fetch"] button').click();
 	await expect(groupToggle(page, "fetch")).toHaveAttribute("aria-expanded", "true");
-	await expect(group(page, "fetch").getByTestId("node-summary")).toContainText(
-		"demo-checks/http_check@1.2.0",
-	);
+	await expect(group(page, "fetch").getByTestId("node-summary")).toContainText("版本1.2.0");
 	await expect(group(page, "verify").getByTestId("node-summary")).toHaveCount(0);
 	await expect(chart(page, "fetch", "延迟")).toContainText("所选时间段内无数据");
 	await expect(group(page, "fetch")).toBeInViewport();

@@ -9,6 +9,7 @@ import sys
 
 RUNTIME_MODULES = [
     "sfly",
+    "sfly.artifacts",
     "sfly.capabilities",
     "sfly.capabilities.channel",
     "sfly.capabilities.errors",
@@ -24,9 +25,12 @@ RUNTIME_MODULES = [
     "sfly.capabilities.local",
     "sfly.context",
     "sfly.download",
+    "sfly.inputs",
     "sfly.installed",
     "sfly.local",
+    "sfly.local_events",
     "sfly.nodes",
+    "sfly.non_finite",
     "sfly.runner",
     "sfly.schemas",
     # 本地调试（sfly.testing 在节点包的 pytest 里使用，执行时还会导入 sfly.cli.scan）。
