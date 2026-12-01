@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import type { AssignedTask } from "../../server/test/support/fake-agent.js";
 import { expect, test } from "./fixtures";
 import { failedRun, LONG_FAILURE_MESSAGE } from "./monitor-failure-scenario";
 import { rectOf } from "./monitor-layout-support";
@@ -174,6 +175,47 @@ test("换页签时面板按新页签的内容定高度，不停在上一个页�
 			.poll(height, { message: `${round}切回动作页签` })
 			.toBe(HEIGHTS["1440×900"].actions.panel);
 	}
+});
+
+test("「尝试」页签：窗口变矮压低面板、再变回来，面板回到卡片要的高度；卡片里错误详情自己的滚动区不当成主滚动区（不然缩到只剩标签行）", async ({
+	page,
+	controlPlane,
+	connectAgent,
+	clock,
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const { runId, agent, tasks } = await runningScenario(controlPlane, connectAgent, clock);
+	await agent.succeed(tasks.probe as AssignedTask);
+	await agent.fail(tasks.verify as AssignedTask, "AssertionError: 仍然漏拦");
+	const cleanup = await agent.nextAssign();
+	clock.advance(1000);
+	await agent.succeed(cleanup);
+	await openMonitor(page, clock, runId);
+	const panel = page.getByRole("region", { name: "底部面板" });
+	const height = async () => Math.round((await rectOf(panel)).height);
+	/** 面板的高度定下来：连续三次量到一样。 */
+	const settled = async () => {
+		const seen: number[] = [];
+		await expect
+			.poll(async () => {
+				seen.push(await height());
+				const last = seen.slice(-3);
+				return last.length === 3 && last.every((h) => h === last[0]);
+			})
+			.toBe(true);
+		return height();
+	};
+	await panel.getByRole("tab", { name: "尝试" }).click();
+	await expect(page.getByRole("article", { name: "verify 第 2 次尝试" })).toBeVisible();
+	// 卡片比上限高：面板停在上限、在里面滚动。
+	const full = await settled();
+	expect(full).toBeGreaterThan(150);
+	// 窗口变矮，面板被压到 100px 上下：卡片的网格露出来的（约 70px）比卡片里错误详情自己的滚动区（76px）还矮。按错误详情量的话，
+	// 面板要的高度比标签行还矮，面板缩到只剩标签行，窗口变回来以后也一直停在那里（#809 合并 #810 之后 CI 上碰到过）。
+	await page.setViewportSize({ width: 1440, height: 660 });
+	expect(await settled()).toBeGreaterThan(60);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	expect(await settled()).toBe(full);
 });
 
 /** 失败摘要最窄的宽度（`SUMMARY_MIN`）：1400 宽以上 320px，1280 到 1399 是 288px。 */

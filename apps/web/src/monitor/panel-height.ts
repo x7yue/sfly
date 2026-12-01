@@ -28,14 +28,21 @@ function contentBottom(el: HTMLElement): number {
 }
 
 /**
- * 面板内容排开要多高（px）：面板现在的高度，减去它的主滚动区（页签内容里最高的那个 `overflow-auto`，没有时是页签内容本身）
+ * 面板内容排开要多高（px）：面板现在的高度，减去它的主滚动区（页签内容里最外层的 `overflow-auto` 里最高的那个，没有时是页签内容本身）
  * 现在的可视高度，加上那个区里内容的高度（{@link contentBottom}）。和面板现在多高无关，所以按它定高度不会来回跳，
  * 换页签时也不会停在上一个页签的高度。量不到（收起了）时为 null。
+ *
+ * **只看最外层的**：「尝试」页签的卡片里错误详情自己也是一个滚动区（`max-h-80 overflow-auto`）。面板矮的时候主滚动区（卡片的网格）
+ * 的可视高度是 0，卡片里那个反倒更高，按它量出来的高度比标签行还矮，面板就一直停在标签行（#809 合并 #810 之后 CI 上碰到过）。
  */
 function contentHeight(panel: HTMLElement): number | null {
 	const content = panel.querySelector<HTMLElement>('[role="tabpanel"]');
 	if (!content) return null;
-	const scrollers = [...content.querySelectorAll<HTMLElement>(".overflow-auto")];
+	const scrollers = [...content.querySelectorAll<HTMLElement>(".overflow-auto")].filter((el) => {
+		// 外面还套着页签内容里的另一个滚动区的，不是主滚动区。
+		const outer = el.parentElement?.closest<HTMLElement>(".overflow-auto");
+		return !outer || !content.contains(outer);
+	});
 	const area =
 		scrollers.length === 0
 			? content
