@@ -72,12 +72,18 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 		}),
 		refetchInterval: BACKGROUND_POLL_MS,
 	});
-	const approvable = approvableCount(pending.data?.operations ?? [], useProjectScopes(project));
+	const scopes = useProjectScopes(project);
+	// 读失败了（哪怕缓存里有上次读到的）是「不知道」，不当成 0：侧边栏写「?」并说明读不到（#1099 第 1 轮）。
+	// 我在项目里的范围读失败了同样不知道能处理几条。
+	const unknown = pending.status === "error" || (!scopes.known && scopes.why === "failed");
+	const approvable =
+		pending.status === "success" ? approvableCount(pending.data.operations, scopes) : null;
 	const counts: Partial<Record<NavItem["to"], { text: string; label?: string; warn?: true }>> = {
 		"/p/$project/agents":
 			agents.data && agents.data.agents.length > 0 ? { text: `${online}/${enabled}` } : undefined,
-		"/p/$project/sessions":
-			approvable > 0
+		"/p/$project/sessions": unknown
+			? { text: "?", label: SESSION.operations.pendingUnknown }
+			: approvable !== null && approvable > 0
 				? {
 						text: String(approvable),
 						label: SESSION.operations.pendingCount(approvable),

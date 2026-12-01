@@ -1,6 +1,7 @@
 import { pendingOperationsApi, sessionsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { ErrorMessage } from "#/components/feedback/error-message";
 import { QueryView, TableSkeleton } from "#/components/feedback/states";
 import { useListNavigation } from "#/components/list-navigation";
 import { Page, PageHeader, Panel, SectionHeading } from "#/components/page";
@@ -36,7 +37,8 @@ function AssistantPage() {
 				: BACKGROUND_POLL_MS,
 		refetchIntervalInBackground: false,
 	});
-	// 各个会话待批准的操作（#1085）：会话列表的状态一列写「N 条待批准」。和列表一样窗口重新获得焦点时、每 10 秒重新读；读不到时不写，不挡列表。
+	// 各个会话待批准的操作（#1085）：会话列表的状态一列写「N 条待批准」。和列表一样窗口重新获得焦点时、每 10 秒重新读。
+	// 读不到时不挡列表，但在列表上面写明读不到（不当成都没有，#1099 第 1 轮）；缓存里上次读到的也不用。
 	const pending = useQuery({
 		...apiQuery(pendingOperationsApi.listProject, {
 			params: { project },
@@ -66,10 +68,23 @@ function AssistantPage() {
 							<SectionHeading level={2} id="session-list-heading">
 								{SESSION.list.heading}
 							</SectionHeading>
+							{pending.status === "error" && (
+								<output
+									data-testid="list-pending-error"
+									className="mb-2 block text-sm text-warn-fg"
+								>
+									{SESSION.operations.pendingListFailed}
+									<ErrorMessage error={pending.error} />
+								</output>
+							)}
 							<SessionList
 								sessions={data.sessions}
 								truncated={data.truncated}
-								pending={pendingBySession(pending.data?.operations ?? [])}
+								pending={
+									pending.status === "success"
+										? pendingBySession(pending.data.operations)
+										: undefined
+								}
 							/>
 						</section>
 					</div>
