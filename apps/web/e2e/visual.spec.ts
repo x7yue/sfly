@@ -1498,7 +1498,7 @@ test.describe("编排画布", () => {
 		// 菜单出现后 Base UI 才把焦点移进菜单：等焦点到位再按键，否则方向键会落在画布上（选中入口节点、关掉菜单）。
 		await expect(menu).toBeFocused();
 		await page.keyboard.press("ArrowDown");
-		await expect(menu.locator('[role="menuitem"][data-highlighted]')).toContainText("粘贴");
+		await expect(menu.locator('[role="menuitem"][data-highlighted]')).toContainText("整理布局");
 		await expect(page).toHaveScreenshot("editor-pane-menu.png");
 	});
 
@@ -2002,13 +2002,6 @@ test.describe("编排画布：显示名称", () => {
 		await expect(page.getByRole("textbox", { name: "显示名称" })).toHaveValue("创建测试用户");
 		await page.mouse.move(700, 760);
 		await expect(page).toHaveScreenshot("editor-display-names.png");
-	});
-
-	test("原地改名：输入框占着卡片标题的位置，卡片大小不变", async ({ page }) => {
-		await nodeCard(page, "fetch").locator('[data-slot="base-node-title"]').dblclick();
-		await expect(nodeCard(page, "fetch").getByRole("textbox", { name: "显示名称" })).toBeFocused();
-		await page.mouse.move(700, 760);
-		await expect(page).toHaveScreenshot("editor-rename-in-place.png");
 	});
 
 	test("语义缩放：缩小后显示名称仍然看得清", async ({ page }) => {

@@ -1,4 +1,4 @@
-import { type ArrangeMode, MAIN_CHAIN_LABEL, SUBFLOW_LABEL } from "@sfly/orchestration";
+import { MAIN_CHAIN_LABEL, SUBFLOW_LABEL } from "@sfly/orchestration";
 import {
 	ACTION_LIMITS,
 	type ActionResult,
@@ -268,13 +268,6 @@ export const ANNOTATION_COLOR_LABEL: Record<AnnotationColor, string> = {
 	yellow: "黄",
 	orange: "橙",
 	pink: "粉",
-};
-
-/** 排列所选节点的三种方式：多选的浮动工具条和多选的节点菜单共用。 */
-export const ARRANGE_LABEL: Record<ArrangeMode, string> = {
-	grid: "宫格排列",
-	row: "横向排列",
-	column: "纵向排列",
 };
 
 /** 导航与页面名（侧边栏、面包屑、命令面板、快捷键面板）。 */

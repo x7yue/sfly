@@ -272,7 +272,7 @@ export function freePosition(wanted: Position, taken: readonly Position[]): Posi
 }
 
 /**
- * 没有来源的新节点（视口中心、右键处）和粘贴的节点：卡片中心落在 `center`（画布坐标），
+ * 没有来源的新节点（视口中心）：卡片中心落在 `center`（画布坐标），
  * 压住已有节点时错开（freePosition）。返回卡片左上角。
  */
 export const freeCardAt = (center: Position, taken: readonly Position[]): Position =>

@@ -10,6 +10,7 @@ import {
 	nodeMenu,
 	openEditor,
 	paneMenu,
+	tabTo,
 } from "./editor-support";
 import { expect, test } from "./fixtures";
 import { box } from "./support";
@@ -64,15 +65,6 @@ async function dragToBlank(page: Page, port: Locator, to: { dx: number; dy: numb
 	await page.mouse.up();
 }
 
-/** 一直按 Tab，直到 `target` 拿到焦点；返回按了几次。 */
-async function tabTo(page: Page, target: Locator, limit = 40) {
-	for (let presses = 1; presses <= limit; presses++) {
-		await page.keyboard.press("Tab");
-		if (await target.evaluate((el) => el === document.activeElement)) return presses;
-	}
-	throw new Error(`按了 ${limit} 次 Tab 还没到`);
-}
-
 test("Tab、空白处右键、节点菜单、连线菜单、连线中点、从端口拖线到空白处都不再加节点；快捷键面板里没有 Tab", async ({
 	page,
 	controlPlane,
@@ -115,7 +107,10 @@ test("Tab、空白处右键、节点菜单、连线菜单、连线中点、从�
 	await page.mouse.move(near.x, near.y);
 	await page.mouse.move(mid.x, mid.y, { steps: 5 });
 	// 悬停时连线高亮（水平的直线高度是 0，Playwright 判成不可见，所以看属性）。
-	await expect(page.locator('[data-edge="chain:fetch->dispatch"]')).toHaveAttribute("data-highlighted", "true");
+	await expect(page.locator('[data-edge="chain:fetch->dispatch"]')).toHaveAttribute(
+		"data-highlighted",
+		"true",
+	);
 	await expect(page.getByRole("button", { name: "在此插入节点" })).toHaveCount(0);
 	await expect(page.locator(".react-flow__edgelabel-renderer button")).toHaveCount(0);
 

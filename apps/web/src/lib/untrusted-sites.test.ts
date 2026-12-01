@@ -151,7 +151,6 @@ const REGIONS: Region[] = [
 			"components/canvas/CardFocus.tsx",
 			"components/canvas/WarningBadge.tsx",
 			"components/canvas/ActivityLine.tsx",
-			"components/canvas/NodeTitleEditor.tsx",
 		],
 		fields: [
 			"scenario.name",
@@ -183,7 +182,6 @@ const REGIONS: Region[] = [
 			"editor/subflow-forms.tsx",
 			"editor/EditingSessionsBanner.tsx",
 			"editor/RemovedNodesBanner.tsx",
-			"editor/node-clipboard.tsx",
 		],
 		fields: [
 			"scenario.name",

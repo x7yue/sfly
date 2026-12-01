@@ -17,7 +17,7 @@ const two: CanvasSelection = { kind: "nodes", ids: ["fetch", "report"] };
 const annotation: CanvasSelection = { kind: "annotation", id: "annotation_1" };
 
 describe("画布的选中状态", () => {
-	it("恰好选中一个节点时才有检查器、复制和方向键作用的那个节点", () => {
+	it("恰好选中一个节点时才有检查器、添加节点和方向键作用的那个节点", () => {
 		expect(soleNode(selectNode("fetch"))).toBe("fetch");
 		expect(soleNode(two)).toBeNull();
 		expect(soleNode(annotation)).toBeNull();

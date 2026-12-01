@@ -13,8 +13,6 @@ export type CanvasMenuTarget =
 	| {
 			kind: "pane";
 			client: Position;
-			/** 右键处的画布坐标（在这里添加、粘贴节点）。 */
-			position: Position;
 	  }
 	| {
 			kind: "node";
