@@ -55,7 +55,7 @@ export class PoolInTransactionError extends Error {
 	constructor(readonly event: PoolInTransaction) {
 		super(
 			`事务进行中向连接池要连接（${event.kind}，${event.site}，事务开在 ${event.transaction ?? "（没有记）"}）：事务里只用事务对象，事务里调用的函数要么用事务（显式传 tx），` +
-				"要么写明有意独立（#455，CODING_STANDARDS.md「数据库」）",
+				"要么经 outsideTransaction 写明有意独立（#455，CODING_STANDARDS.md「数据库」）",
 		);
 		this.name = "PoolInTransactionError";
 	}
@@ -76,6 +76,15 @@ const handlers = new Set<(event: PoolInTransaction) => void>();
 export function onPoolInTransaction(handler: (event: PoolInTransaction) => void): () => void {
 	handlers.add(handler);
 	return () => handlers.delete(handler);
+}
+
+/**
+ * 有意独立：`work` 在事务的上下文之外执行，里面向连接池要的连接不算「事务里用了连接池」，是另一条连接上的独立读写
+ * （提交与否不随外面的事务）。只在确实要独立的地方用，调用处旁边写明原因（#455 第 1 项第 2 步）；要随事务的，显式传事务。
+ * `work` 里起的异步工作也都在事务的上下文之外。
+ */
+export function outsideTransaction<T>(work: () => T): T {
+	return scopes.exit(work);
 }
 
 /** 当前异步上下文是不是在一个进行中的事务回调里。 */

@@ -7,6 +7,7 @@ import { type Database, openDatabase } from "../src/db/database.js";
 import {
 	inTransaction,
 	onPoolInTransaction,
+	outsideTransaction,
 	POOL_IN_TRANSACTION_ENV,
 	POOL_IN_TRANSACTION_KNOWN_ENV,
 	type PoolInTransaction,
@@ -90,6 +91,28 @@ describe("事务进行中向连接池要连接：测试里抛错", () => {
 		});
 		release();
 		await expect(leftover).resolves.toBeDefined();
+	});
+
+	it("有意独立（outsideTransaction）：事务里经它用连接池不算，另一条连接上的写入不随事务回滚；它里面起的异步工作也在事务之外", async () => {
+		await database.db.execute(sql`create table independent (v int)`);
+		let nested: Promise<unknown> | undefined;
+		await expect(
+			database.db.transaction(async (tx) => {
+				await tx.execute(sql`select 1`);
+				await outsideTransaction(async () => {
+					expect(inTransaction()).toBe(false);
+					await database.db.execute(sql`insert into independent values (1)`);
+					nested = new Promise((resolve) => setImmediate(resolve)).then(() =>
+						database.db.execute(sql`insert into independent values (2)`),
+					);
+				});
+				expect(inTransaction()).toBe(true);
+				await nested;
+				throw new Error("回滚");
+			}),
+		).rejects.toThrow("回滚");
+		const rows = await database.db.execute(sql`select v from independent order by v`);
+		expect(rows.rows).toEqual([{ v: 1 }, { v: 2 }]);
 	});
 
 	it("事务里并行地用连接池查询：每一条都被抓到", async () => {
@@ -184,14 +207,8 @@ describe("已知清单（待 #455 第 2 步决定）：调用位置和事务开�
 		await testDb.drop();
 	});
 
-	it("vitest.config.ts 里的清单就是那 2 处，每处都写了调用位置和事务开在哪", () => {
-		expect(JSON.parse(known ?? "[]")).toEqual([
-			{ site: "src/logs/task-logs.ts:727:21", transaction: "src/http/action-routes.ts:18:19" },
-			{
-				site: "src/sessions/session-store.ts:1342:38",
-				transaction: "test/session-store-order.test.ts:606:19",
-			},
-		]);
+	it("vitest.config.ts 里的清单是空的（#455 第 2 步逐处决定之后）", () => {
+		expect(JSON.parse(known ?? "")).toEqual([]);
 	});
 
 	it("清单里的那一处报给登记的处理、不抛；同一个调用位置换一个开事务的地方，和清单之外的位置，照样抛", async () => {

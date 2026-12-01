@@ -692,7 +692,9 @@ export class TaskLogs {
 			.from(runs)
 			.where(eq(runs.id, runId));
 		if (!run || run.maskedOnWrite) return NO_SECRETS;
-		const document = await this.#secretDocument(run.versionId);
+		// 缓存没命中时文档也在调用方的事务里读（#455 第 1 项第 2 步，并进事务）：版本的文档提交之后不再改，读到的和另用连接池一样；
+		// 快照事务里不另拿一条连接（连接池紧张时不会互相等，只有一个连接时不会卡住）。
+		const document = await this.#secretDocument(tx, run.versionId);
 		if (!document) return NO_SECRETS;
 		return (await runSecretValues(tx, [{ runId, document }])).get(runId) ?? NO_SECRETS;
 	}
@@ -703,7 +705,7 @@ export class TaskLogs {
 	}
 
 	async #readTimeSecrets(runId: string, versionId: string): Promise<SecretSet> {
-		const document = await this.#secretDocument(versionId);
+		const document = await this.#secretDocument(this.deps.db, versionId);
 		if (!document) return NO_SECRETS;
 		return (await runSecretValues(this.deps.db, [{ runId, document }])).get(runId) ?? NO_SECRETS;
 	}
@@ -721,10 +723,13 @@ export class TaskLogs {
 		return row;
 	}
 
-	/** 版本的文档，只在它声明了 secret 参数时返回（缓存）；没有声明时为 undefined。 */
-	async #secretDocument(versionId: string): Promise<StoredOrchestrationDocument | undefined> {
+	/** 版本的文档，只在它声明了 secret 参数时返回（缓存，缓存没命中时用 `db` 读）；没有声明时为 undefined。 */
+	async #secretDocument(
+		db: Db | Tx,
+		versionId: string,
+	): Promise<StoredOrchestrationDocument | undefined> {
 		if (this.#secretVersions.has(versionId)) return this.#secretVersions.get(versionId);
-		const [version] = await this.deps.db
+		const [version] = await db
 			.select({ document: orchestrationVersions.document })
 			.from(orchestrationVersions)
 			.where(eq(orchestrationVersions.id, versionId));
