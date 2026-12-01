@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { ChartDeclaration, MetricName } from "../package-metadata.js";
 import { endpoint, Timestamp } from "./contract.js";
+import { ALERT_LOG_LEVELS } from "./logs.js";
 import { MetricLabels } from "./metrics.js";
-import { ALERT_LOG_LEVELS, NodeStatus } from "./runs.js";
+import { NodeStatus } from "./runs.js";
 
 /**
  * 一次运行的关注项读数的契约（约定见 ./contract.ts）：`GET /runs/:id/focus` 一次返回运行的全部关注项，

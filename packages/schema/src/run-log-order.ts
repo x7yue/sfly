@@ -1,4 +1,5 @@
-import type { LogOrigin, RunLogLine, RunLogTaskOrder, RunView } from "./http/runs.js";
+import type { LogOrigin, RunLogLine, RunLogTaskOrder } from "./http/logs.js";
+import type { RunView } from "./http/runs.js";
 
 /**
  * 按运行合并日志的排序（#220，docs/ARCHITECTURE.md §6.3）。控制面的分页、实时推送、下载和前端插入实时行
