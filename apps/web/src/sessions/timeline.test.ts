@@ -2,15 +2,13 @@ import { SESSION_EVENT_LIMITS, type SessionEvent } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import {
 	applyEvent,
-	applyQueuedView,
 	emptyTimeline,
 	hasBehind,
-	initialTimeline,
 	lastBytes,
 	modelActivity,
-	prependHistory,
 	type TimelineState,
 } from "./timeline";
+import { applyQueuedView, initialTimeline, prependHistory } from "./timeline-history";
 
 const USAGE = { input: 1, output: 1, cache_read: 0, cache_write: 0 };
 const MSG = (n: number) => `5d1c0a7e-3b2f-4c68-9a41-00000000000${n}`;

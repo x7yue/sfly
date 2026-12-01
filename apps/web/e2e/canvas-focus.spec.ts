@@ -49,7 +49,7 @@ test("场景没设关注项时，主指标在关注项里算异常的卡片也�
 }) => {
 	const running = await runningScenario(controlPlane, connectAgent, clock);
 	await openCanvasRun(page, clock, running);
-	// verify 是第 2 次尝试：运行监控概览里它的主指标算异常（重试），画布上只有主指标本身。
+	// verify 是第 2 次尝试：重试是节点的事，不让主指标变成异常（#807）；画布上只有主指标本身（#819）。
 	const verify = nodeCard(page, "verify");
 	await expect(verify.locator("[data-primary-metric]")).toBeVisible();
 	await expect(verify.locator('[data-status-dot="warn"]')).toHaveCount(0);

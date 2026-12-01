@@ -15,7 +15,6 @@ sdk/python/src/sfly/context.py | 1200 | #844 待拆
 sdk/python/src/sfly/local.py | 1186 | #844 待拆
 apps/web/src/components/canvas/FlowCanvas.tsx | 1155 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
 apps/web/src/monitor/BottomPanel.tsx | 1128 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
-apps/web/src/sessions/timeline.ts | 1118 | #844 待拆
 apps/web/src/monitor/ChartWorkspace.tsx | 1084 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
 apps/web/src/monitor/Timeline.tsx | 1056 | 等 dev-793 的 M7 前端 PR（#808–#811、#816–#818、#820）合入后重新量行数再拆，排在 #844 最后
 packages/schema/src/http/runs.ts | 1038 | 源码，在 #844 的清单列出之后才超过 1000 行；#844 这一轮里拆

@@ -39,9 +39,6 @@ from sfly.cli.run_view import (
 )
 from sfly.cli.safe_text import untrusted
 
-# 摘要里异常的原因。
-_LOG_LEVELS = "WARN / ERROR"
-
 
 def run_url(client: Client, run_id: str, project: object) -> str:
     """控制台里这次运行的页面：`/p/<项目>/runs/<id>`，项目是运行所在的（控制面的响应里带着，#499）。
@@ -436,25 +433,15 @@ def _render_attention(item: Mapping[str, Any]) -> list[str]:
         unit = f" {item['unit']}" if item["unit"] else ""
         value = f"，最新值 {format_number(latest['value'])}{unit}"
     lines = [f"  {item['position']}. {item['title']}  {node}{value}"]
-    lines.append(f"     异常：{_anomaly_text(item['anomaly'], item)}")
+    lines.append(f"     异常：{_anomaly_text(item['anomaly'])}")
     return lines
 
 
-def _anomaly_text(anomaly: Mapping[str, Any], item: Mapping[str, Any]) -> str:
-    """异常的一句话，用词与运行监控一致（apps/web/src/lib/copy.ts）。"""
-    kind = anomaly["kind"]
-    # 异常里的原文（日志的内容、错误信息）是节点写的：在不可信内容的标记以内（#425）。
-    message = untrusted(str(anomaly["message"])) if anomaly["message"] else ""
+def _anomaly_text(anomaly: Mapping[str, Any]) -> str:
+    """关注项异常的一句话（没有新数据、来源节点失败），用词与运行监控一致（apps/web/src/lib/copy.ts）。"""
     at = anomaly["at"]
-    if kind == "log":
-        count = anomaly.get("count") or 1
-        level = _LOG_LEVELS if count > 1 else str(anomaly.get("level") or _LOG_LEVELS).upper()
-        return f"{count} 条 {level}，最近一条在 {at}：{message}"
-    if kind == "stale":
+    if anomaly["kind"] == "stale":
         return f"最后一个数据点在 {at}，之后没有新数据"
-    if kind == "failed":
-        return f"来源节点失败（{at}）" + (f"：{message}" if message else "")
-    attempt = item["attempt"]
-    return f"重试（第 {attempt} 次尝试，{at} 开始）" + (
-        f"，上一次失败：{message}" if message else ""
-    )
+    # 错误信息是节点写的：在不可信内容的标记以内（#425）。
+    message = untrusted(str(anomaly["message"])) if anomaly["message"] else ""
+    return f"来源节点失败（{at}）" + (f"：{message}" if message else "")

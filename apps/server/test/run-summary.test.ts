@@ -9,13 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { echo as chainEcho, orchestration, spawn } from "./support/chains.js";
 import { eventually } from "./support/eventually.js";
-import {
-	type AssignedTask,
-	ErrorKind,
-	FakeAgent,
-	LogLevel,
-	LogSource,
-} from "./support/fake-agent.js";
+import { type AssignedTask, ErrorKind, FakeAgent } from "./support/fake-agent.js";
 import { benchDocument, publishBench, putFocusItemsOk } from "./support/focus-items.js";
 import type { ManualClock } from "./support/manual-clock.js";
 import { publishPackage } from "./support/package-archive.js";
@@ -504,41 +498,6 @@ describe("运行摘要", () => {
 			const report = runSummaryApi.summary.response.parse(JSON.parse(body));
 			expect(report.failed_tasks.map((t) => [t.node_id, t.attempt])).toEqual([["x", 1]]);
 			expect(report.failed_tasks[0]?.logs?.lines.map((l) => l.text)).toEqual(["连接口令 ******"]);
-		});
-
-		it("有异常的关注项：日志类异常的说明（最近一条 WARN / ERROR 的正文），摘要里也是掩码", async () => {
-			const bench: Node = {
-				id: "x",
-				kind: "package",
-				package: "bench",
-				node: "probe",
-				inputs: {},
-			};
-			const id = await api.orchestrationWith(document(bench));
-			await putFocusItemsOk(api, id, [{ node_id: "x", chart: "level" }]);
-			const runId = await api.triggerOk(id);
-			const { x, gate } = await assignsOf(2);
-			agent.logs(x as AssignedTask, [
-				{
-					seq: 1n,
-					timeUnixMs: BigInt(T0),
-					source: LogSource.STDOUT,
-					level: LogLevel.ERROR,
-					text: `认证失败：${LATER}`,
-				},
-			]);
-			await agent.sync();
-			await createLaterSubflow(runId, gate as AssignedTask);
-
-			const body = await (await summaryRes(runId)).text();
-			expect(body).not.toContain(LATER);
-			const report = runSummaryApi.summary.response.parse(JSON.parse(body));
-			expect(report.attention_items).toHaveLength(1);
-			expect(report.attention_items[0]?.anomaly).toMatchObject({
-				kind: "log",
-				level: "error",
-				message: "认证失败：******",
-			});
 		});
 	});
 

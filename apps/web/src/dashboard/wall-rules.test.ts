@@ -172,10 +172,9 @@ describe("读数区放几格", () => {
 });
 
 const warn: RunFocusItem["anomaly"] = {
-	kind: "log",
-	level: "warn",
+	kind: "stale",
 	at: "2026-01-01T00:10:00.000Z",
-	message: "超时",
+	message: "",
 };
 const item = (name: string, anomaly = false) => ({ name, anomaly: anomaly ? warn : null });
 const titles = (items: readonly { name: string }[]) => items.map((i) => i.name);
