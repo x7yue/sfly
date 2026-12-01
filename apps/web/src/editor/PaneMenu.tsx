@@ -7,7 +7,6 @@ import { PasteMenuItem } from "./node-clipboard";
 export function PaneMenu({
 	canUndo,
 	canRedo,
-	onAdd,
 	onPaste,
 	onTidy,
 	onUndo,
@@ -15,7 +14,6 @@ export function PaneMenu({
 }: {
 	canUndo: boolean;
 	canRedo: boolean;
-	onAdd(): void;
 	/** 粘贴剪贴板里的节点（落在右键的位置）。 */
 	onPaste(copied: CopiedNode): void;
 	onTidy(): void;
@@ -24,9 +22,6 @@ export function PaneMenu({
 }) {
 	return (
 		<>
-			<ContextMenuItem shortcut="canvas-add" onClick={onAdd}>
-				添加节点
-			</ContextMenuItem>
 			<PasteMenuItem onPaste={onPaste} />
 			<ContextMenuSeparator />
 			<ContextMenuItem shortcut="canvas-tidy" onClick={onTidy} />

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { fixed, partsText, untrusted } from "#/lib/untrusted-text";
 import {
 	type AddItem,
-	availableBuiltins,
+	addRequest,
 	BUILTIN_ITEMS,
 	builtinValue,
 	itemValue,
@@ -160,7 +160,7 @@ describe("添加节点菜单的分组与「最近使用」", () => {
 			packageValue({ package: "gone", node: "x" }),
 			packageValue({ package: "demo-checks", node: "removed_in_this_version" }),
 		];
-		const items = recentItems(recent, availableBuiltins(false), groups);
+		const items = recentItems(recent, BUILTIN_ITEMS, groups);
 		expect(items.map((i) => i.value)).toEqual(["package:demo-checks/ping", "builtin:stop_subflow"]);
 		expect(items[0]?.entry).toMatchObject({
 			kind: "package",
@@ -172,19 +172,64 @@ describe("添加节点菜单的分组与「最近使用」", () => {
 
 	it("最近使用里存着已移除节点（定时、Sleep、飞书通知）的旧项时丢掉，不报错", () => {
 		const recent = ["builtin:timer", "builtin:async", "builtin:sleep", "builtin:feishu_notify"];
-		expect(recentItems(recent, availableBuiltins(false), []).map((i) => i.value)).toEqual([
-			"builtin:async",
-		]);
+		expect(recentItems(recent, BUILTIN_ITEMS, []).map((i) => i.value)).toEqual(["builtin:async"]);
+	});
+});
+
+describe("添加节点接在哪里（工具条「＋」、/）", () => {
+	// entry → fetch → check 是主链；async 调度子流程 sub → probe；loose 是游离节点。
+	const doc = {
+		nodes: [
+			{ id: "entry", kind: "entry" as const },
+			{ id: "fetch", kind: "package" as const },
+			{ id: "check", kind: "package" as const },
+			{ id: "async", kind: "async" as const },
+			{ id: "sub", kind: "subflow_entry" as const, name: "监控" },
+			{ id: "probe", kind: "package" as const },
+			{ id: "loose", kind: "package" as const },
+		],
+		edges: [
+			{ from: "entry", to: "fetch", kind: "chain" as const },
+			{ from: "fetch", to: "check", kind: "chain" as const },
+			{ from: "check", to: "async", kind: "chain" as const },
+			{ from: "async", to: "sub", kind: "dispatch" as const },
+			{ from: "sub", to: "probe", kind: "chain" as const },
+		],
+	};
+
+	it("没选中节点：接在主链的链尾（子流程、游离节点不算）", () => {
+		expect(addRequest(doc, null)).toEqual({ after: "async" });
 	});
 
-	it("有来源节点时不列子流程入口，最近使用里的子流程入口也随之丢掉", () => {
-		expect(availableBuiltins(false).map((b) => b.kind)).toContain("subflow_entry");
-		expect(availableBuiltins(true).map((b) => b.kind)).not.toContain("subflow_entry");
-		const recent = [builtinValue("subflow_entry"), builtinValue("async")];
-		expect(recentItems(recent, availableBuiltins(false), []).map((i) => i.value)).toEqual(recent);
-		expect(recentItems(recent, availableBuiltins(true), []).map((i) => i.value)).toEqual([
-			"builtin:async",
-		]);
+	it("选中的节点不是链尾：插在它和下一个节点之间", () => {
+		expect(addRequest(doc, "fetch")).toEqual({ after: "fetch", before: "check" });
+		expect(addRequest(doc, "entry")).toEqual({ after: "entry", before: "fetch" });
+	});
+
+	it("选中的是链尾、子流程里的节点或游离节点：接在它后面；调度连线不算出线", () => {
+		expect(addRequest(doc, "async")).toEqual({ after: "async" });
+		expect(addRequest(doc, "sub")).toEqual({ after: "sub", before: "probe" });
+		expect(addRequest(doc, "probe")).toEqual({ after: "probe" });
+		expect(addRequest(doc, "loose")).toEqual({ after: "loose" });
+	});
+
+	it("主链成环时停在回到起点之前；没有入口节点又没选中节点时不连线", () => {
+		const loop = {
+			nodes: [
+				{ id: "entry", kind: "entry" as const },
+				{ id: "a", kind: "package" as const },
+				{ id: "b", kind: "package" as const },
+			],
+			edges: [
+				{ from: "entry", to: "a", kind: "chain" as const },
+				{ from: "a", to: "b", kind: "chain" as const },
+				{ from: "b", to: "a", kind: "chain" as const },
+			],
+		};
+		expect(addRequest(loop, null)).toEqual({ after: "b", before: "a" });
+		expect(addRequest({ nodes: [{ id: "x", kind: "package" as const }], edges: [] }, null)).toEqual(
+			{},
+		);
 	});
 });
 

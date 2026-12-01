@@ -49,6 +49,8 @@ test("新建子流程入口时必须填写不重复的名称；子流程区域�
 	await expect(addMenu(page)).toHaveCount(0);
 	await expect(nodeCard(page, "subflow_1")).toBeVisible();
 	await expect(nodeCard(page, "subflow_1")).toHaveAttribute("aria-pressed", "true");
+	// 子流程入口不接在链上（#816：没选中节点时别的节点接在主链的链尾，它不接）。
+	await expect(page.locator('[data-edge*="subflow_1"]')).toHaveCount(0);
 	await expect(region(page, "压测监控")).toContainText("压测监控");
 	await expect(inspector(page).getByRole("textbox", { name: "子流程名称" })).toHaveValue(
 		"压测监控",

@@ -157,6 +157,16 @@ export const withoutFollow = (page: Page) =>
 export const dock = (page: Page) => page.getByRole("toolbar", { name: "画布工具" });
 /** 添加节点菜单。 */
 export const addMenu = (page: Page) => page.getByRole("dialog", { name: "添加节点" });
+/**
+ * 点选节点后按 /，打开添加节点菜单：新节点接在这个节点后面，它不是链尾时插在它和下一个节点之间（#816）。返回菜单。
+ */
+export async function addAfter(page: Page, id: string) {
+	await nodeCard(page, id).click();
+	await expect(nodeCard(page, id)).toHaveAttribute("aria-pressed", "true");
+	await page.keyboard.press("/");
+	await expect(addMenu(page)).toBeVisible();
+	return addMenu(page);
+}
 /** 右侧的检查器。 */
 export const inspector = (page: Page) => page.getByRole("complementary", { name: "检查器" });
 /** 节点的右键菜单。 */

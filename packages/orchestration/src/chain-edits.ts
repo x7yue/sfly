@@ -1,7 +1,7 @@
 import { type DocumentEdit, rejected } from "./edit-result.js";
 import { LAYOUT_COLUMN, type LayoutDocument, NODE_SIZE, type Position } from "./layout.js";
-import { type MessagePart, messageText, named, say } from "./message-parts.js";
-import { checkConnectionParts, type StructureDocument } from "./structure.js";
+import { named, say } from "./message-parts.js";
+import { checkConnectionParts } from "./structure.js";
 
 /**
  * 画布上改动链的文档操作：插入到连线上、在节点后面添加、删除并接上前后、断开入线 / 出线、改接与断开连线。
@@ -196,31 +196,4 @@ export function disconnectNode<D extends LayoutDocument>(
 	const cut = new Set<EditEdge>(nodeConnections(doc, id)[side]);
 	if (cut.size === 0) return doc;
 	return { ...doc, edges: doc.edges.filter((e) => !cut.has(e)) };
-}
-
-/**
- * 从节点的链端口（`chain`）或调度端口（`dispatch`）拖线到空白处、接上新节点之前的检查：
- * 链端口已有链上出线时不行（链不能分叉；要插入节点用节点菜单或 Tab），
- * 调度端口已有调度连线时不行（一个异步任务节点只调度一个子流程）。
- * 链尾、游离节点、只有调度连线的异步任务节点都可以从链端口接出。可以时返回 null，否则返回原因。
- */
-export function outgoingProblemParts(
-	doc: Pick<StructureDocument, "edges">,
-	id: string,
-	kind: EditEdge["kind"],
-): MessagePart[] | null {
-	if (!doc.edges.some((e) => e.kind === kind && e.from === id)) return null;
-	return kind === "dispatch"
-		? say`异步任务节点 ${named("node.id", id)} 已有调度连线`
-		: say`节点 ${named("node.id", id)} 已有出线，链不能分叉`;
-}
-
-/** {@link outgoingProblemParts} 拼成的句子。 */
-export function outgoingProblem(
-	doc: Pick<StructureDocument, "edges">,
-	id: string,
-	kind: EditEdge["kind"],
-): string | null {
-	const parts = outgoingProblemParts(doc, id, kind);
-	return parts === null ? null : messageText(parts);
 }

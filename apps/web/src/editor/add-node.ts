@@ -1,4 +1,5 @@
 import {
+	chainMembers,
 	type NodeTypeIo,
 	newPackageNode,
 	runStateInputs,
@@ -51,9 +52,27 @@ export const BUILTIN_ITEMS: { kind: BuiltinKind; hint: string }[] = [
 
 export type BuiltinItem = (typeof BUILTIN_ITEMS)[number];
 
-/** 子流程入口只能由调度连线触发，不能接在链上：有来源节点时不列。 */
-export const availableBuiltins = (hasSource: boolean): BuiltinItem[] =>
-	BUILTIN_ITEMS.filter((b) => !hasSource || b.kind !== "subflow_entry");
+/**
+ * 一次添加节点的请求：新节点接在 `after` 之后，`after` 不是链尾时插在它和下一个节点 `before` 之间。
+ * 场景里没有入口节点（没有主链）又没选中节点时两项都没有，新节点不连线。
+ * 子流程入口只能由调度连线触发、不能接在链上，选它时不管这里，新节点不连线。
+ */
+export interface AddRequest {
+	after?: string;
+	before?: string;
+}
+
+/**
+ * 添加节点（工具条「＋」、`/`，#816）接在哪里：选中了一个节点时接在它后面，否则接在主链的链尾；
+ * 接的节点不是链尾时插在它和下一个节点之间（有几条链上的出线时取第一条）。调度连线不算出线。
+ */
+export function addRequest(doc: StructureDocument, selected: string | null): AddRequest {
+	const entry = doc.nodes.find((n) => n.kind === "entry");
+	const after = selected ?? (entry ? chainMembers(doc).get(entry.id)?.at(-1) : undefined);
+	if (after === undefined) return {};
+	const before = doc.edges.find((e) => e.kind === "chain" && e.from === after)?.to;
+	return before === undefined ? { after } : { after, before };
+}
 
 /** 菜单里按节点包分组的节点类型。 */
 export interface PackageGroup {

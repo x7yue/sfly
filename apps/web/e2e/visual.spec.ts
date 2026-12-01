@@ -1498,7 +1498,7 @@ test.describe("编排画布", () => {
 		// 菜单出现后 Base UI 才把焦点移进菜单：等焦点到位再按键，否则方向键会落在画布上（选中入口节点、关掉菜单）。
 		await expect(menu).toBeFocused();
 		await page.keyboard.press("ArrowDown");
-		await expect(menu.locator('[role="menuitem"][data-highlighted]')).toContainText("添加节点");
+		await expect(menu.locator('[role="menuitem"][data-highlighted]')).toContainText("粘贴");
 		await expect(page).toHaveScreenshot("editor-pane-menu.png");
 	});
 
@@ -1513,8 +1513,8 @@ test.describe("编排画布", () => {
 		await expect(page).toHaveScreenshot("editor-node-menu.png");
 	});
 
-	test("连线右键菜单与中点的「＋」", async ({ page }) => {
-		// 连线上离起点三成处右键：鼠标停在连线上，中点的「＋」也显示出来。
+	test("连线右键菜单", async ({ page }) => {
+		// 连线上离起点三成处右键：鼠标停在连线上（连线上没有加节点的「＋」，#816）。
 		const at = await page.locator('[data-edge="chain:fetch->dispatch"]').evaluate((el) => {
 			const path = el as SVGPathElement;
 			const ctm = path.getScreenCTM();
@@ -1524,18 +1524,17 @@ test.describe("编排画布", () => {
 		});
 		await page.mouse.click(at.x, at.y, { button: "right" });
 		const menu = page.getByRole("menu", { name: "连线菜单" });
-		await expect(page.getByRole("button", { name: "在此插入节点" })).toBeVisible();
 		// 菜单出现后 Base UI 才把焦点移进菜单：等焦点到位再按键，否则方向键会落在画布上。
 		await expect(menu).toBeFocused();
 		await page.keyboard.press("ArrowDown");
-		await expect(menu.locator('[role="menuitem"][data-highlighted]')).toContainText("在此插入节点");
+		await expect(menu.locator('[role="menuitem"][data-highlighted]')).toContainText("断开连线");
 		await expect(page).toHaveScreenshot("editor-edge-menu.png");
 	});
 
-	test("添加节点菜单：不连线", async ({ page }) => {
+	test("添加节点菜单：没选中节点时接在主链的链尾", async ({ page }) => {
 		await page.getByRole("button", { name: "添加节点" }).click();
 		const menu = page.getByRole("dialog", { name: "添加节点" });
-		await expect(menu.getByText(/^新节点不连线/)).toBeVisible();
+		await expect(menu.getByText("新节点接在 ping 之后")).toBeVisible();
 		await idle(page);
 		await expect(page).toHaveScreenshot("editor-add-menu.png");
 	});
