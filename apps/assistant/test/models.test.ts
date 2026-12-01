@@ -268,11 +268,12 @@ describe("启动时检查模型配置（#548）：不满足时不拒绝，写明
 
 describe("部署文档「助手的模型」一节里的模板", () => {
 	it("照着写出来的模型文件配得好：模板、环境变量的名字、SFLY_ASSISTANT_MODEL 的写法都对得上", () => {
-		const readme = readFileSync(join(import.meta.dirname, "../../../README.md"), "utf8");
-		const section = readme.slice(readme.indexOf("### 助手的模型"));
+		const guide = join(import.meta.dirname, "../../../docs/guide/deploy-assistant.md");
+		const page = readFileSync(guide, "utf8");
+		const section = page.slice(page.indexOf("\n## 助手的模型"));
 		const template = /```json\n([\s\S]*?)\n\s*```/.exec(section)?.[1];
 		expect(template).toBeDefined();
-		const dir = mkdtempSync(join(tmpdir(), "sfly-readme-models-"));
+		const dir = mkdtempSync(join(tmpdir(), "sfly-guide-models-"));
 		try {
 			const path = join(dir, "models.json");
 			writeFileSync(path, template ?? "");

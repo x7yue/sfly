@@ -95,7 +95,7 @@ for _ in $(seq 60); do
 	sleep 1
 done
 
-# 控制面：网络别名 sfly，SFLY_PUBLIC_URL 写成这个别名（工作台容器里也连得到，README「助手和工作台」）；
+# 控制面：网络别名 sfly，SFLY_PUBLIC_URL 写成这个别名（工作台容器里也连得到，用户文档「部署助手和工作台」的「工作台容器」）；
 # 管理员的密码只经环境变量名交给 docker。
 env_args=()
 for name in SFLY_PYPI_MIRROR SFLY_GITHUB_RELEASE_MIRROR; do
