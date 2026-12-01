@@ -101,7 +101,7 @@ loginctl enable-linger "$(id -un)"
 
 在写节点包的机器上加 `--dev`，除了 Agent，再装好 uv（PATH 上没有时，装到 `~/.local/bin`）和 `sfly` 命令行 {{SFLY_VERSION}}（`uv tool install`，从控制面的 sfly 索引 `{{SFLY_URL}}/simple/` 安装）。**加 `--dev` 又不给 `--name` 时，这台 Agent 是你自己的开发 Agent**：装好 `sfly` 之后安装脚本用你的登录向控制面注册，名字由控制面按你的登录生成（`dev-<登录名>-<主机>`，主机是这台机器的主机名，不带域名，只留小写字母、数字和连字符），凭据记在你名下，一起写进 `agent.env`。名字里有你的登录名，所以不会和测试机上的 Agent、别人的开发 Agent 重名。
 
-注册要用你自己的身份，所以先准备好登录：在控制台账号菜单的「令牌」页签发一个个人令牌，读进环境变量（粘贴后回车，输入不显示）：
+注册要用你自己的身份，所以先准备好登录：在控制台账号菜单的「个人令牌」页签发一个个人令牌，读进环境变量（粘贴后回车，输入不显示）：
 
 ```text
 read -rs SFLY_API_TOKEN && export SFLY_API_TOKEN
