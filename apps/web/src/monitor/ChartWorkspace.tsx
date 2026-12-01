@@ -355,6 +355,7 @@ export function ChartWorkspace({
 						{selectedNode && (
 							<SelectedNodeChip
 								node={selectedNode}
+								inCharts={shown.some((x) => x.group.key === selectedKey)}
 								onClear={() => actions.report({ type: "select", node: null })}
 							/>
 						)}

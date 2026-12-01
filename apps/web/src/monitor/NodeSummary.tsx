@@ -11,12 +11,14 @@ import { nodeSegments, timingOf } from "./timeline-model";
 /**
  * 选中节点的摘要（图表组内顶部）：只写组标题行没有的（#810）。状态、节点名、节点类型、Agent 都在标题行上，这里不再写：
  * 节点包的版本、总耗时（和时间线的节点行是同一个数）、看的是第几次尝试（只有一次时；几次时标题行的选择框写着）和它的开始、
- * 结束时间、进度、错误和出错位置。
+ * 结束时间、进度、错误和出错位置（这几项都是看的那一次尝试的）。
  */
 export function NodeSummary({ group, now }: { group: ChartGroup; now: number }) {
 	const { node, entry, attempt, runAttempt } = group;
 	const timing = timingOf(nodeSegments(node, now));
-	const progress = node.attempts.at(-1)?.progress;
+	// 进度、错误和起止时间都是看的那一次尝试的（切到旧的尝试时不混进最新一次的进度、节点的结果）；总耗时是全部尝试的合计。
+	const progress = runAttempt?.progress;
+	const error = runAttempt?.error;
 	// 摘要只占一行：总耗时的构成写在悬停提示里，不多占一行把下面的图表推下去。
 	const item = (label: string, value: React.ReactNode, hint?: string) => (
 		<div className="min-w-0" title={hint}>
@@ -53,24 +55,24 @@ export function NodeSummary({ group, now }: { group: ChartGroup; now: number }) 
 					</div>
 				</div>
 			)}
-			{node.error && (
+			{error && (
 				<div className="min-w-0">
 					<div className="text-xs text-fg-3">错误</div>
 					<div className="flex items-center gap-1.5 text-xs">
 						<Badge variant="danger">
-							<UntrustedText text={node.error.kind} />
+							<UntrustedText text={error.kind} />
 						</Badge>
 						<span className="truncate text-danger-fg">
-							<UntrustedText text={errorHeadline(node.error.message)} />
+							<UntrustedText text={errorHeadline(error.message)} />
 						</span>
 					</div>
-					{node.error.location && (
+					{error.location && (
 						<div
 							data-testid="node-error-location"
-							title={untrustedPlain(node.error.location)}
+							title={untrustedPlain(error.location)}
 							className="mt-0.5 truncate font-mono text-xs text-fg-2"
 						>
-							{ERROR_LOCATION_LABEL}：<UntrustedText text={node.error.location} />
+							{ERROR_LOCATION_LABEL}：<UntrustedText text={error.location} />
 						</div>
 					)}
 				</div>

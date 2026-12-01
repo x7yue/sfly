@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Truncate } from "@/components/ui/truncate";
 import { type ChartGroup, isActive, isFailed } from "./chart-groups";
 import { PLATFORM_KEY } from "./monitor-state";
 import { chainParts } from "./run-model";
@@ -208,18 +209,42 @@ function Row({
 
 /**
  * 图表工具栏上「已选中 <节点>」（#810）：选中节点和节点筛选是两套范围。筛选决定图表区显示哪些节点的图表；选中的节点
- * 是底部面板的范围（底部面板写「范围：已选中 …」），图表区里它的那一组高亮、展开。两处用同一个说法「已选中」，
- * 筛选按钮仍写筛选的范围。× 取消选中（和底部面板的 × 一样）。
+ * 是底部面板的范围（底部面板写「范围：已选中 …」）。图表区里有它的那一组时那一组高亮、展开；被筛选掉、或这个节点没有
+ * 图表时图表区里没有它（`inCharts`），说明照实写。两处用同一个说法「已选中」，筛选按钮仍写筛选的范围。× 取消选中。
+ * 名字放不下时截断，悬停、键盘聚焦都能看全文（`Truncate`）；范围的说明在「已选中」上悬停看到，读屏读在名字之后。
  */
-export function SelectedNodeChip({ node, onClear }: { node: NodeRunView; onClear: () => void }) {
+export function SelectedNodeChip({
+	node,
+	inCharts,
+	onClear,
+}: {
+	node: NodeRunView;
+	inCharts: boolean;
+	onClear: () => void;
+}) {
+	const hintId = useId();
+	const hint = `底部面板只看这个节点；图表照常按左边的节点筛选显示，${
+		inCharts ? "这个节点的那一组高亮" : "现在的筛选结果里没有这个节点的图表"
+	}`;
 	return (
 		<span
 			data-testid="chart-selected-node"
-			title="底部面板只看这个节点；图表照常按左边的节点筛选显示，这个节点的那一组高亮"
+			aria-describedby={hintId}
 			className="inline-flex h-6.5 max-w-80 min-w-0 items-center gap-1 rounded-md border border-border bg-raised pl-2.5 text-sm text-fg-1"
 		>
-			<span className="flex-none text-fg-3">已选中</span>
-			<NodeName node={node} className="min-w-0 truncate" />
+			<span
+				data-testid="chart-selected-hint"
+				title={hint}
+				className="flex-none cursor-help text-fg-3"
+			>
+				已选中
+			</span>
+			<span id={hintId} className="sr-only">
+				{hint}
+			</span>
+			<span className="flex min-w-0">
+				<Truncate parts={nodeNameParts(node)} />
+			</span>
 			<button
 				type="button"
 				aria-label={untrustedPartsPlain([fixed`取消选中 `, ...nodeNameParts(node)])}
