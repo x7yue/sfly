@@ -1,3 +1,4 @@
+import { subflowName } from "@sfly/orchestration";
 import {
 	ACTIVE_STATUSES,
 	type AttemptView,
@@ -55,22 +56,16 @@ export function orderedChains(run: RunView): ChainRunView[] {
 }
 
 /** 链实例的名称：主链，或「子流程 <名称> · <实例短 ID>」。 */
-export const chainLabel = (chain: ChainRunView) =>
-	chainName({ chain_id: chain.chain_id, subflow: chain.depth > 0, name: chain.name }, chain.id);
+export const chainLabel = (chain: ChainRunView) => chainName(chain.name, chain.id);
 
 /** 链实例的名称写成一句话的各段（{@link chainLabel} 的分段写法）：子流程名称是成员写的一段。 */
-export const chainParts = (chain: ChainRunView): TextPart[] =>
-	chainNameParts(
-		{ chain_id: chain.chain_id, subflow: chain.depth > 0, name: chain.name },
-		chain.id,
-	);
+export const chainParts = (chain: ChainRunView): TextPart[] => chainNameParts(chain.name, chain.id);
 
 /** 链实例名称的两段：名称（分段，子流程名称是成员写的）与实例短 ID（等宽字体）；主链没有短 ID。拼起来是 {@link chainLabel}。 */
 export function chainLabelParts(chain: ChainRunView): { name: TextPart[]; id: string | null } {
-	const subflow = chain.depth > 0;
 	return {
-		name: chainNameParts({ chain_id: chain.chain_id, subflow, name: chain.name }),
-		id: subflow ? shortId(chain.id) : null,
+		name: chainNameParts(chain.name),
+		id: chain.name === null ? null : shortId(chain.id),
 	};
 }
 
@@ -79,21 +74,17 @@ export const documentNodes = (doc: StoredOrchestrationDocument | undefined) =>
 	new Map((doc?.nodes ?? []).map((n) => [n.id, n]));
 
 /**
- * 停止子流程节点要停止的子流程（子流程入口的节点 ID）：取自运行绑定的版本里这个节点的配置（运行时记在任务输入里的就是它），
- * 不读运行视图里的输入（输入大了会被省略，#633）；不是停止子流程节点、还没有选择子流程时为 undefined。
+ * 停止子流程节点要停止的子流程的名称：「子流程 <名称>」。取自运行绑定的版本里这个节点的配置（运行时记在任务输入里的就是它，
+ * 不读运行视图里的输入：输入大了会被省略，#633）和那个子流程入口的名称；不是停止子流程节点、还没有选择子流程时为 undefined。
  */
-export function stopSubflowTarget(
+export function stoppedSubflowLabel(
 	doc: StoredOrchestrationDocument | undefined,
 	nodeId: string,
-): string | undefined {
-	const node = documentNodes(doc).get(nodeId);
-	return node?.kind === "stop_subflow" ? node.subflow : undefined;
-}
-
-/** 停止子流程节点停止的子流程（按子流程入口 ID）在运行里的名称（每次运行每个子流程最多一个实例）。 */
-export function stoppedSubflowLabel(run: RunView, subflowId: string): TextPart[] {
-	const chain = run.chains.find((c) => c.chain_id === subflowId);
-	return chainNameParts({ chain_id: subflowId, subflow: true, name: chain?.name ?? null });
+): TextPart[] | undefined {
+	const nodes = documentNodes(doc);
+	const node = nodes.get(nodeId);
+	const entry = node?.kind === "stop_subflow" && node.subflow ? nodes.get(node.subflow) : undefined;
+	return entry?.kind === "subflow_entry" ? chainNameParts(subflowName(entry)) : undefined;
 }
 
 /**

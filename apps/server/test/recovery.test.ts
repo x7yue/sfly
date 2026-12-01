@@ -410,7 +410,11 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 				orchestration(
 					[
 						[{ id: "entry", kind: "entry", params: [] }, { id: "s", kind: "async" }, { id: "m" }],
-						[{ id: "sub", kind: "subflow_entry", params: [] }, { id: "x" }, { id: "y" }],
+						[
+							{ id: "sub", kind: "subflow_entry", name: "sub", params: [] },
+							{ id: "x" },
+							{ id: "y" },
+						],
 					],
 					[["s", "sub"]],
 				),

@@ -24,7 +24,7 @@ const withSubflow = (
 		nodes: [
 			{ id: "entry", kind: "entry", params: [] },
 			{ id: "a", kind: "async", params, always: false },
-			{ id: "sub", kind: "subflow_entry", params: subParams },
+			{ id: "sub", kind: "subflow_entry", name: "sub", params: subParams },
 		],
 		edges: [
 			{ from: "entry", to: "a", kind: "chain" },

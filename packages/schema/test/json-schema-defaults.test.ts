@@ -32,7 +32,7 @@ describe("场景文档的 JSON Schema 里 params 的默认值", () => {
 		const parsed = OrchestrationDocument.parse({
 			nodes: [
 				{ id: "entry", kind: "entry" },
-				{ id: "sub", kind: "subflow_entry" },
+				{ id: "sub", kind: "subflow_entry", name: "sub" },
 			],
 			edges: [],
 		});

@@ -46,12 +46,17 @@ describe("异步任务节点与子流程", () => {
 						echo("b", { v: "main-${{ params.p }}" }),
 					],
 					[
-						{ id: "sub1", kind: "subflow_entry", params: [param("x"), param("y")] },
+						{ id: "sub1", kind: "subflow_entry", name: "sub1", params: [param("x"), param("y")] },
 						echo("c", { v: "${{ params.x }}/${{ params.y }}" }),
 						spawn("spawn2", { z: "${{ nodes.c.outputs.v }}" }),
 					],
 					[
-						{ id: "sub2", kind: "subflow_entry", params: [param("z", { required: true })] },
+						{
+							id: "sub2",
+							kind: "subflow_entry",
+							name: "sub2",
+							params: [param("z", { required: true })],
+						},
 						echo("d", { v: "${{ params.z }}" }),
 					],
 				],
@@ -74,7 +79,6 @@ describe("异步任务节点与子流程", () => {
 		const sub1 = chainOf(run, "sub1");
 		expect(main).toMatchObject({ depth: 0, parent_chain_instance_id: null, async_node_id: null });
 		expect(sub1).toMatchObject({
-			// 没有名称的旧版本以子流程入口的节点 ID 作为名称。
 			name: "sub1",
 			depth: 1,
 			parent_chain_instance_id: main.id,
@@ -131,7 +135,7 @@ describe("异步任务节点与子流程", () => {
 			orchestration(
 				[
 					[{ id: "entry", kind: "entry", params: [] }, spawn("spawn")],
-					[{ id: "sub", kind: "subflow_entry", params: [] }, echo("c")],
+					[{ id: "sub", kind: "subflow_entry", name: "sub", params: [] }, echo("c")],
 				],
 				[["spawn", "sub"]],
 			),
@@ -158,7 +162,7 @@ describe("异步任务节点与子流程", () => {
 			orchestration(
 				[
 					[{ id: "entry", kind: "entry", params: [] }, spawn("spawn"), echo("b")],
-					[{ id: "sub", kind: "subflow_entry", params: [] }, echo("slow"), echo("c")],
+					[{ id: "sub", kind: "subflow_entry", name: "sub", params: [] }, echo("slow"), echo("c")],
 				],
 				[["spawn", "sub"]],
 			),
@@ -192,7 +196,7 @@ describe("异步任务节点与子流程", () => {
 			orchestration(
 				[
 					[{ id: "entry", kind: "entry", params: [] }, spawn("spawn"), echo("b"), echo("b2")],
-					[{ id: "sub", kind: "subflow_entry", params: [] }, echo("c"), echo("c2")],
+					[{ id: "sub", kind: "subflow_entry", name: "sub", params: [] }, echo("c"), echo("c2")],
 				],
 				[["spawn", "sub"]],
 			),
@@ -223,7 +227,7 @@ describe("异步任务节点与子流程", () => {
 			orchestration(
 				[
 					[{ id: "entry", kind: "entry", params: [] }, spawn("spawn"), echo("b"), echo("b2")],
-					[{ id: "sub", kind: "subflow_entry", params: [] }, echo("c"), echo("c2")],
+					[{ id: "sub", kind: "subflow_entry", name: "sub", params: [] }, echo("c"), echo("c2")],
 				],
 				[["spawn", "sub"]],
 			),
@@ -257,7 +261,7 @@ describe("异步任务节点与子流程", () => {
 			orchestration(
 				[
 					[{ id: "entry", kind: "entry", params: [] }, echo("a"), spawn("spawn")],
-					[{ id: "sub", kind: "subflow_entry", params: [] }, echo("c")],
+					[{ id: "sub", kind: "subflow_entry", name: "sub", params: [] }, echo("c")],
 				],
 				[["spawn", "sub"]],
 			),
@@ -287,7 +291,12 @@ describe("异步任务节点与子流程", () => {
 						echo("b"),
 					],
 					[
-						{ id: "sub", kind: "subflow_entry", params: [param("n", { type: "number" })] },
+						{
+							id: "sub",
+							kind: "subflow_entry",
+							name: "sub",
+							params: [param("n", { type: "number" })],
+						},
 						echo("c"),
 					],
 				],
@@ -319,13 +328,13 @@ describe("异步任务节点与子流程", () => {
 						{ ...echo("b2"), always: true },
 					],
 					[
-						{ id: "sub", kind: "subflow_entry", params: [] },
+						{ id: "sub", kind: "subflow_entry", name: "sub", params: [] },
 						echo("c"),
 						spawn("spawn2"),
 						{ ...echo("c2"), always: true },
 						echo("c3"),
 					],
-					[{ id: "sub2", kind: "subflow_entry", params: [] }, echo("d")],
+					[{ id: "sub2", kind: "subflow_entry", name: "sub2", params: [] }, echo("d")],
 				],
 				[
 					["spawn", "sub"],
@@ -378,7 +387,7 @@ describe("异步任务节点与子流程", () => {
 			orchestration(
 				[
 					[{ id: "entry", kind: "entry", params: [] }, spawn("spawn")],
-					[{ id: "sub", kind: "subflow_entry", params: [] }, echo("c")],
+					[{ id: "sub", kind: "subflow_entry", name: "sub", params: [] }, echo("c")],
 				],
 				[["spawn", "sub"]],
 			),
@@ -439,7 +448,7 @@ describe("子流程的静态检查（保存时警告，触发时阻断）", () =
 		const doc = orchestration(
 			[
 				[{ id: "entry", kind: "entry", params: [] }, spawn("spawn", { x: "1" })],
-				[{ id: "sub", kind: "subflow_entry", params: [param("x")] }, echo("c")],
+				[{ id: "sub", kind: "subflow_entry", name: "sub", params: [param("x")] }, echo("c")],
 			],
 			[["spawn", "sub"]],
 		);
@@ -449,8 +458,8 @@ describe("子流程的静态检查（保存时警告，触发时阻断）", () =
 	});
 
 	it("子流程名称为空或重复时保存成功但返回警告，触发被拒绝；改正后可以触发", async () => {
-		/** 主链依次触发 sub1、sub2，两个子流程入口的名称由参数给出（undefined 表示没有名称字段）。 */
-		const named = (a: string | undefined, b: string | undefined) =>
+		/** 主链依次触发 sub1、sub2，两个子流程入口的名称由参数给出。 */
+		const named = (a: string, b: string) =>
 			orchestration(
 				[
 					[{ id: "entry", kind: "entry", params: [] }, spawn("spawn1"), spawn("spawn2")],
@@ -513,20 +522,31 @@ describe("子流程的静态检查（保存时警告，触发时阻断）", () =
 		]);
 	});
 
-	it("没有子流程名称的旧版本照常保存、触发，名称字段不会被补写进版本", async () => {
-		const legacy = orchestration(
+	it("子流程入口没写名称字段：保存被拒绝（名称必填，#436），错误写明是哪个节点的字段", async () => {
+		const unnamed = orchestration(
 			[
 				[{ id: "entry", kind: "entry", params: [] }, spawn("spawn")],
 				[{ id: "sub", kind: "subflow_entry", params: [] }, echo("c")],
 			],
 			[["spawn", "sub"]],
 		);
-		const id = await api.orchestrationWith(legacy);
-		expect(await problems(legacy)).toEqual([]);
-		const head = await api.getJson<{ document: { nodes: Record<string, unknown>[] } }>(
-			`/orchestrations/${id}/versions/1`,
-		);
-		expect(head.document.nodes.find((n) => n.id === "sub")).not.toHaveProperty("name");
+		const id = await api.createOrchestration("没写名称");
+		const res = await api.post(`/orchestrations/${id}/versions`, {
+			base_version: await api.headVersion(id),
+			document: unnamed,
+		});
+		expect(res.status, await res.clone().text()).toBe(400);
+		const body = (await res.json()) as {
+			error: { code: string; details: Array<{ path: Array<string | number> }> };
+		};
+		expect(body.error.code).toBe("invalid_document");
+		expect(body.error.details.map((i) => i.path)).toContainEqual([
+			"body",
+			"document",
+			"nodes",
+			2,
+			"name",
+		]);
 	});
 
 	it("嵌套超过 3 层时报错", async () => {
@@ -537,7 +557,7 @@ describe("子流程的静态检查（保存时警告，触发时阻断）", () =
 				[
 					[{ id: "entry", kind: "entry", params: [] }, spawn("spawn0")],
 					...levels.map((l) => [
-						{ id: `sub${l}`, kind: "subflow_entry", params: [] },
+						{ id: `sub${l}`, kind: "subflow_entry", name: `sub${l}`, params: [] },
 						l < depth ? spawn(`spawn${l}`) : echo(`leaf${l}`),
 					]),
 				],
@@ -554,7 +574,7 @@ describe("子流程的静态检查（保存时警告，触发时阻断）", () =
 		const doc = orchestration(
 			[
 				[{ id: "entry", kind: "entry", params: [] }, spawn("s1"), spawn("s2")],
-				[{ id: "sub", kind: "subflow_entry", params: [] }, echo("c")],
+				[{ id: "sub", kind: "subflow_entry", name: "sub", params: [] }, echo("c")],
 			],
 			[
 				["s1", "sub"],
@@ -569,7 +589,7 @@ describe("子流程的静态检查（保存时警告，触发时阻断）", () =
 			[
 				[{ id: "entry", kind: "entry", params: [param("p")] }, echo("a"), spawn("spawn")],
 				[
-					{ id: "sub", kind: "subflow_entry", params: [] },
+					{ id: "sub", kind: "subflow_entry", name: "sub", params: [] },
 					echo("c", { x: "${{ params.p }}", y: "${{ nodes.a.outputs.v }}" }),
 				],
 			],
@@ -589,6 +609,7 @@ describe("子流程的静态检查（保存时警告，触发时阻断）", () =
 					{
 						id: "sub",
 						kind: "subflow_entry",
+						name: "sub",
 						params: [
 							param("need", { required: true }),
 							param("opt"),
