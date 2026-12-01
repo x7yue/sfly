@@ -305,6 +305,21 @@ class TestLoginRecordsAProject:
         run(capsys, monkeypatch, "secret", "list")
         assert server.secrets_paths() == ["/projects/alpha/secrets"]
 
+    def test_the_project_is_asked_only_after_the_new_token_is_stored_and_the_old_one_revoked(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # 问项目失败或被打断都不能影响登录：所以放在换令牌的两步都做完之后。
+        # test_cli_login 只看前两步。
+        assert login(capsys, monkeypatch)[0] == 0
+        server.requests.clear()
+        assert login(capsys, monkeypatch)[0] == 0
+        assert [method for method, _ in server.requests] == ["POST", "DELETE", "GET"]
+        assert server.requests[-1] == ("GET", "/projects")
+
     def test_without_a_terminal_several_projects_pick_default_or_else_the_first(
         self,
         server: FakeServer,

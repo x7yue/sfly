@@ -487,11 +487,9 @@ class TestLogin:
         assert login(capsys, monkeypatch)[0] == 0
         methods = [(r["method"], r["path"]) for r in server.requests]
         # 先换到新的（存好），再吊销旧的：反过来的话密码输错时旧登录没了、新的又没签出来。
-        # 最后问一次能进哪些项目，记下一个（#499）。
-        assert methods == [
+        assert methods[:2] == [
             ("POST", "/account/tokens"),
             ("DELETE", "/account/tokens/00000000-0000-4000-8000-000000000001"),
-            ("GET", "/projects"),
         ]
         # 旧令牌用它自己吊销它自己；新令牌换进了凭据文件。
         assert server.requests[1]["headers"]["authorization"] == f"Bearer {TOKEN}"
