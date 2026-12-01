@@ -16,6 +16,8 @@
 //
 // 性能测试（pnpm perf）用 `--without-agents --out-dir <目录>` 打一个不带 Agent 下载的包到别的目录：
 // 它直接运行 release 构建的 Agent，不需要交叉编译两个架构的发布包，也不覆盖 out/server/。
+// `--agent-arches x86_64` 只带列出的架构（CI 里只在本机架构上起镜像的那几片，#961）：控制面只提供带着的架构，
+// install.sh 里没带的架构的 sha256 是空串。默认两个都带；发布用默认。
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
@@ -26,9 +28,12 @@ import packageJson from "../package.json" with { type: "json" };
 const serverDir = resolve(import.meta.dirname, "..");
 const repoRoot = resolve(serverDir, "../..");
 const { values: args } = parseArgs({
-	options: { "without-agents": { type: "boolean" }, "out-dir": { type: "string" } },
+	options: {
+		"without-agents": { type: "boolean" },
+		"agent-arches": { type: "string" },
+		"out-dir": { type: "string" },
+	},
 });
-const withAgents = !args["without-agents"];
 const outDir = resolve(repoRoot, args["out-dir"] ?? join("out", "server"));
 const webDist = join(repoRoot, "apps", "web", "dist");
 const sdkDist = join(serverDir, "dist", "sdk");
@@ -42,6 +47,14 @@ const fail = (message: string): never => {
 	console.error(`bundle: ${message}`);
 	process.exit(1);
 };
+
+const ARCHES = ["x86_64", "aarch64"] as const;
+const agentArches = args["without-agents"]
+	? []
+	: (args["agent-arches"]?.split(",") ?? ARCHES).map((arch) => {
+			const known = ARCHES.find((a) => a === arch);
+			return known ?? fail(`--agent-arches 只能是 ${ARCHES.join("、")}，不认识 ${arch}`);
+		});
 
 const webFiles = await readdir(webDist).catch(() => [] as string[]);
 if (!webFiles.includes("index.html")) {
@@ -64,7 +77,7 @@ if (!clientFiles.includes(clientTarball)) {
 }
 
 const agentFiles = await readdir(agentDist).catch(() => [] as string[]);
-const agentPackages = (withAgents ? (["x86_64", "aarch64"] as const) : []).map((arch) => {
+const agentPackages = agentArches.map((arch) => {
 	const name = `sfly-agent-${version}-${arch}-unknown-linux-musl.tar.gz`;
 	if (!agentFiles.includes(name)) {
 		fail(`${agentDist}/${name} 不存在（版本须与控制面 ${version} 一致），先运行 pnpm pack:agents`);

@@ -202,7 +202,7 @@ export const withSubflow = (agent: string, names?: { probe: string; subflow: str
 			{ id: "entry", kind: "entry" },
 			{ id: "spawn", kind: "async", params: {} },
 			ping("probe", names?.probe),
-			{ id: "sub", kind: "subflow_entry", ...(names ? { name: names.subflow } : {}) },
+			{ id: "sub", kind: "subflow_entry", name: "sub", ...(names ? { name: names.subflow } : {}) },
 			ping("verify"),
 		],
 		edges: [

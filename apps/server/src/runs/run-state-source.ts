@@ -82,7 +82,7 @@ export function runStateSource(read: RunRead<RunAttemptState>, self?: SelfNode):
 }
 
 /**
- * 这个任务拿不到合法的运行状态（读取出错，或整份太大）：引擎让这个任务以 config_error 失败、不派发（engine.ts 的
+ * 这个任务拿不到合法的运行状态（读取出错，或整份太大）：引擎让这个任务以 config_error 失败、不派发（dispatch-protocol.ts 的
  * `#assignContent`），不让一个节点的问题卡住这台 Agent 上别的任务。`message` 写进任务的错误信息。
  */
 export class RunStateError extends Error {}

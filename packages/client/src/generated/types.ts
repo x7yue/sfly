@@ -450,7 +450,7 @@ export interface ChainRunView {
 	id: string;
 	/** 链起点节点 ID（主链是入口节点，子流程是子流程入口节点）。 */
 	chain_id: string;
-	/** 子流程名称（没有名称的旧版本为子流程入口的节点 ID，名称为空时为空字符串）；主链为 null。 */
+	/** 子流程名称（名称为空时为空字符串）；主链为 null。 */
 	name: string | null;
 	parent_chain_instance_id: string | null;
 	/** 派发这个子流程实例的异步任务节点；主链为 null。 */
@@ -650,7 +650,7 @@ export interface DashboardChain {
 	/** 子流程实例（不是主链）。 */
 	subflow: boolean;
 	/**
-	 * 子流程名称（与运行视图里链实例的 name 相同：没有名称字段的旧版本为子流程入口的节点 ID，名称为空时为空字符串），
+	 * 子流程名称（与运行视图里链实例的 name 相同：名称为空时为空字符串），
 	 * 取自运行绑定的场景版本；主链不给。
 	 */
 	subflow_name?: string;
@@ -706,7 +706,7 @@ export interface DashboardRunFailure {
 	chain_id: string;
 	subflow: boolean;
 	/**
-	 * 子流程名称（与运行视图里链实例的 name 相同：没有名称字段的旧版本为子流程入口的节点 ID，名称为空时为空字符串），
+	 * 子流程名称（与运行视图里链实例的 name 相同：名称为空时为空字符串），
 	 * 取自运行绑定的场景版本；主链不给。
 	 */
 	subflow_name?: string;
@@ -756,7 +756,7 @@ export interface DashboardRunningRun {
 }
 
 /**
- * 「开始使用」的四步（外壳页方案第 5 节）：各自是否完成，以及写在步骤上的事实。四步互不依赖，各自从现有数据判断；
+ * 「开始使用」的四步：各自是否完成，以及写在步骤上的事实。四步互不依赖，各自从现有数据判断；
  * 出现第一个运行（`run.done`）之后控制台不再显示这个面板。
  */
 export interface DashboardSetup {
@@ -1923,7 +1923,7 @@ export interface ParamDeclarationInput {
 }
 
 /**
- * 编排文档：一个编排版本的内容（docs/SEMANTICS.md）。
+ * 场景文档：一个场景版本的内容（docs/SEMANTICS.md）。
  * 最小版本：只表达结构，结构与引用规则的校验由控制面完成（保存时警告、触发时阻断）。
  */
 export type ParamType = "string" | "number" | "boolean" | "json";
@@ -2338,7 +2338,7 @@ export interface QueuedTaskView {
 	/** 任务所在的链实例（运行监控里的链）。 */
 	chain_instance_id: string;
 	/**
-	 * 子流程名称（与运行视图里链实例的 name 相同：没有名称字段的旧版本为子流程入口的节点 ID，名称为空时为空字符串），
+	 * 子流程名称（与运行视图里链实例的 name 相同：名称为空时为空字符串），
 	 * 取自运行绑定的场景版本；任务在主链上为 null。
 	 */
 	chain_name: string | null;
@@ -2526,7 +2526,7 @@ export interface RunListChain {
 	/** 子流程实例（不是主链）。 */
 	subflow: boolean;
 	/**
-	 * 子流程名称（与运行视图里链实例的 name 相同：没有名称字段的旧版本为子流程入口的节点 ID，名称为空时为空字符串），
+	 * 子流程名称（与运行视图里链实例的 name 相同：名称为空时为空字符串），
 	 * 取自运行绑定的场景版本；主链不给。
 	 */
 	subflow_name?: string;
@@ -2543,7 +2543,7 @@ export interface RunListFailure {
 	chain_id: string;
 	subflow: boolean;
 	/**
-	 * 子流程名称（与运行视图里链实例的 name 相同：没有名称字段的旧版本为子流程入口的节点 ID，名称为空时为空字符串），
+	 * 子流程名称（与运行视图里链实例的 name 相同：名称为空时为空字符串），
 	 * 取自运行绑定的场景版本；主链不给。
 	 */
 	subflow_name?: string;
@@ -3181,7 +3181,7 @@ export interface RunningTaskView {
 	/** 任务所在的链实例（运行监控里的链）。 */
 	chain_instance_id: string;
 	/**
-	 * 子流程名称（与运行视图里链实例的 name 相同：没有名称字段的旧版本为子流程入口的节点 ID，名称为空时为空字符串），
+	 * 子流程名称（与运行视图里链实例的 name 相同：名称为空时为空字符串），
 	 * 取自运行绑定的场景版本；任务在主链上为 null。
 	 */
 	chain_name: string | null;
@@ -3479,7 +3479,7 @@ export interface SlotHolderView {
 	node_id: string;
 	/** 运行绑定的场景版本里这个节点的显示名称（子流程入口节点是子流程名称）；没有时不给。 */
 	display_name?: string;
-	/** 子流程名称（没有名称的旧版本为子流程入口的节点 ID，名称为空时为空字符串）；任务在主链上为 null。 */
+	/** 子流程名称（名称为空时为空字符串）；任务在主链上为 null。 */
 	chain_name: string | null;
 	attempt: number;
 	/** dispatched：下载、安装、启动中；running：执行器已启动。 */
@@ -3599,10 +3599,10 @@ export interface SubflowEntryNode {
 	note?: string;
 	kind: "subflow_entry";
 	/**
-	 * 子流程的名称，场景内唯一（停止子流程节点按名称选择子流程，docs/SEMANTICS.md §4.1）。
-	 * 可选只为兼容旧版本：没有该字段时以节点 ID 作为名称；为空或重复时保存只警告、触发时拒绝（docs/SEMANTICS.md §1.2）。
+	 * 子流程的名称，场景内唯一（停止子流程节点按名称选择子流程，docs/SEMANTICS.md §4.1）。必填；
+	 * 为空或重复时保存只警告、触发时拒绝（docs/SEMANTICS.md §1.2）。
 	 */
-	name?: string;
+	name: string;
 	params: ParamDeclaration[];
 }
 
@@ -3617,10 +3617,10 @@ export interface SubflowEntryNodeInput {
 	note?: string;
 	kind: "subflow_entry";
 	/**
-	 * 子流程的名称，场景内唯一（停止子流程节点按名称选择子流程，docs/SEMANTICS.md §4.1）。
-	 * 可选只为兼容旧版本：没有该字段时以节点 ID 作为名称；为空或重复时保存只警告、触发时拒绝（docs/SEMANTICS.md §1.2）。
+	 * 子流程的名称，场景内唯一（停止子流程节点按名称选择子流程，docs/SEMANTICS.md §4.1）。必填；
+	 * 为空或重复时保存只警告、触发时拒绝（docs/SEMANTICS.md §1.2）。
 	 */
-	name?: string;
+	name: string;
 	params?: ParamDeclarationInput[];
 }
 

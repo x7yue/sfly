@@ -26,4 +26,3 @@ export * from "./resolve.js";
 export * from "./run-state-references.js";
 export * from "./structure.js";
 export * from "./warnings.js";
-export * from "./widen-layout.js";

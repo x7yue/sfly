@@ -1,6 +1,6 @@
 //! 产物上传（docs/ARCHITECTURE.md §5.3，#18）：任务结束后、上报结果之前，把工作目录下 `artifacts/`
 //! 里的每个普通文件 `PUT <artifact_upload_url><按路径段百分号编码的相对路径>` 上传到控制面
-//! （配置了注册令牌时带 `Authorization: Bearer <token>`）。符号链接和其他特殊文件被跳过。
+//! （带 Agent 的凭据 `Authorization: Bearer <token>`，过渡期里也可能是共享令牌）。符号链接和其他特殊文件被跳过。
 //! 每个请求用 `x-sfly-agent-modified-ms` 头带上文件的修改时间（Agent 时间，Unix 毫秒；#171），
 //! 取不到修改时间时不带这个头。
 //!

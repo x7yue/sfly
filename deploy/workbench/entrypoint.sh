@@ -4,8 +4,8 @@
 #
 # 环境变量（compose 的 assistant profile 里给，deploy/docker-compose.yml）：
 #   SFLY_WORKBENCH_URL             控制面的地址，容器里连得到的（compose 里是服务名 http://sfly:8080）；install.sh 从它下载。
-#                                  install.sh 里写给 Agent 的控制面地址是控制面自己的 SFLY_PUBLIC_URL，不是这个（README「助手和工作台」）
-#   SFLY_WORKBENCH_NAME            这台 Agent 的名字（管理员按这个名字签发凭据，也登记它作项目的工作台：README「登记工作台」）
+#                                  install.sh 里写给 Agent 的控制面地址是控制面自己的 SFLY_PUBLIC_URL，不是这个（用户文档「部署助手和工作台」的「工作台容器」）
+#   SFLY_WORKBENCH_NAME            这台 Agent 的名字（管理员按这个名字签发凭据，也登记它作项目的工作台：用户文档「部署助手和工作台」的「登记工作台」）
 #   SFLY_WORKBENCH_PUBLIC_ADDRESS  控制面和助手服务连这台 Agent 的能力端口用的地址（compose 里是服务名 sfly-workbench）
 #   SFLY_WORKBENCH_TOKEN           这台 Agent 的 Agent 凭据（sfly_agt_ 开头，只对上面的名字有效，管理员按名字签发）
 #   SFLY_WORKBENCH_PROJECT         这台 Agent 在哪个项目（只用在没有凭据时的提示里：在哪个项目签发；compose 里给，没有时提示里写占位）
@@ -33,7 +33,7 @@
 # **工作台上的模型读得到这台 Agent 的凭据**（agent.env、Agent 进程和 1 号进程的环境，同一个系统用户，ADR 0029 的已知边界）：
 # 凭据只对这一个名字有效，不能冒充别的 Agent。**凭据可能在工作台上泄露时（最常见的就是模型读走），只吊销、换新的凭据不够**：
 # 家目录卷里的 Agent 二进制、~/.local/bin、agent.env 都是模型写得了的，入口脚本下次启动会执行 Agent 二进制，把新凭据交给它。
-# 要先删 sfly-workbench-home 卷（/work 里的内容当作不可信，要留的审过再拷出来），再签发新凭据、填进 .env、重建（README「换工作台凭据」）。
+# 要先删 sfly-workbench-home 卷（/work 里的内容当作不可信，要留的审过再拷出来），再签发新凭据、填进 .env、重建（用户文档「部署助手和工作台」的「换工作台凭据」）。
 #
 # 「已经装好」的判断（全部满足才算，`installed`）：
 #   1. $SFLY_HOME/.workbench-installed 存在，第一行是 name=<这台 Agent 的名字>：这个脚本在 install.sh 成功结束、
