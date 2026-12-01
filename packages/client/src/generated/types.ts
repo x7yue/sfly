@@ -2573,6 +2573,11 @@ export interface RunListFailure {
 	node_id: string | null;
 	/** 失败节点的显示名称（子流程入口节点是子流程名称），取自运行绑定的场景版本；没有时不给。 */
 	display_name?: string;
+	/**
+	 * 失败原因的一行（#812）：失败节点最后一次有错误的尝试的错误信息，先整段按这次运行的 secret 值打码，再取一行
+	 * （`errorHeadline`，和运行监控页头、控制台「最近结束」同一个取法），截到 500 个字符。没有失败节点、没有错误信息时为 null。
+	 */
+	headline: string | null;
 }
 
 export interface RunListItem {

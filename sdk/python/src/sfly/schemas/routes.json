@@ -22433,13 +22433,20 @@
                       },
                       "display_name": {
                         "type": "string"
+                      },
+                      "headline": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       }
                     },
                     "required": [
                       "chain_instance_id",
                       "chain_id",
                       "subflow",
-                      "node_id"
+                      "node_id",
+                      "headline"
                     ]
                   }
                 }
