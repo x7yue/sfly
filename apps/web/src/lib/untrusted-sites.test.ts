@@ -393,6 +393,7 @@ const REGIONS: Region[] = [
 		region: "图表和指标：运行监控的图表、节点包声明的指标、主指标",
 		files: [
 			"monitor/ChartWorkspace.tsx",
+			"monitor/NodeSummary.tsx",
 			"monitor/MetricChart.tsx",
 			"monitor/chart-groups.ts",
 			"metrics/MetricDeclarations.tsx",
@@ -408,6 +409,7 @@ const REGIONS: Region[] = [
 			"metric.name",
 			"agent.name",
 			"error.message",
+			"error.location",
 			"progress.message",
 		],
 	},

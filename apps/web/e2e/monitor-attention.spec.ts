@@ -99,7 +99,7 @@ test("直达按钮：WARN 进详情，日志定位到那一行；没有新数据
 	await rows(page).first().getByRole("button", { name: "在详情里查看 WARN 那一行" }).click();
 	await expect(viewTab(page, "详情")).toHaveAttribute("aria-selected", "true");
 	expect(search(page)).toEqual({ view: "detail", node: "probe", tab: "logs", at: warnAt });
-	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：probe");
+	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：已选中 probe");
 	const located = panel(page).getByRole("log", { name: "日志" }).locator("[data-located]");
 	await expect(located).toHaveCount(1);
 	await expect(located).toContainText("探活超时 3 次（阈值 2 次）");
@@ -111,7 +111,7 @@ test("直达按钮：WARN 进详情，日志定位到那一行；没有新数据
 	await rows(page).first().getByRole("button", { name: "在详情里查看 probe 的日志" }).click();
 	await expect(viewTab(page, "详情")).toHaveAttribute("aria-selected", "true");
 	expect(search(page)).toEqual({ view: "detail", node: "probe", tab: "logs" });
-	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：probe");
+	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：已选中 probe");
 	await expect(panel(page).getByRole("tab", { name: "日志" })).toHaveAttribute(
 		"aria-selected",
 		"true",
@@ -159,7 +159,7 @@ test("「其他警告与错误」列出不在「需要注意」里的 WARN / ERR
 	await others.getByRole("button", { name: /探活超时 3 次/ }).click();
 	await expect(viewTab(page, "详情")).toHaveAttribute("aria-selected", "true");
 	expect(search(page)).toMatchObject({ view: "detail", node: "probe", tab: "logs" });
-	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：probe");
+	await expect(panel(page).getByTestId("bp-scope")).toHaveText("范围：已选中 probe");
 	const located = panel(page).getByRole("log", { name: "日志" }).locator("[data-located]");
 	await expect(located).toHaveCount(1);
 	await expect(located).toContainText("探活超时 3 次（阈值 2 次）");

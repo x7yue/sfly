@@ -57,7 +57,7 @@ test("地址带节点、页签和时刻：选中这个节点，切到日志页�
 	// 第 300 行的时间，再偏后 4 毫秒：不是任何一行的时间，50 毫秒以内只有第 300 行。
 	await page.goto(monitorUrl(runId, { node: "probe", tab: "logs", at: iso(clock0 + 10_504) }));
 	const logs = logsOf(page);
-	await expect(scope(page)).toHaveText("范围：probe");
+	await expect(scope(page)).toHaveText("范围：已选中 probe");
 	const located = logs.locator("[data-located]");
 	await expect(located).toHaveCount(1);
 	await expect(located).toContainText("probe line 300");
@@ -89,7 +89,7 @@ test("没有正好对应的行：在那一刻的位置插一条「这一刻」�
 
 	// 第 10 秒：离第二行、第三行都是 2 秒。
 	await page.goto(monitorUrl(runId, { node: "probe", at: iso(clock0 + 10_000) }));
-	await expect(scope(page)).toHaveText("范围：probe");
+	await expect(scope(page)).toHaveText("范围：已选中 probe");
 	const moment = logs.locator("[data-moment]");
 	await expect(moment).toHaveCount(1);
 	await expect(moment).toHaveText(`这一刻 控制面时间 ${clockMs(clock0 + 10_000)}`);
@@ -217,13 +217,13 @@ test("手动换了尝试，切到概览再回详情：选中的节点还在，�
 	await page.goto(monitorUrl(runId, { view: "detail", node: "verify" }));
 	await expect(attempt(2)).toHaveAttribute("aria-pressed", "true");
 	await attempt(1).click();
-	await expect(scope(page)).toHaveText("范围：verify（第 1 次尝试）");
+	await expect(scope(page)).toHaveText("范围：已选中 verify（第 1 次尝试）");
 	await expect(logs).toContainText("verify 1 checking");
 
 	await viewTab(page, "概览").click();
 	await expect(panel(page)).toHaveCount(0);
 	await viewTab(page, "详情").click();
-	await expect(scope(page)).toHaveText("范围：verify（第 2 次尝试）");
+	await expect(scope(page)).toHaveText("范围：已选中 verify（第 2 次尝试）");
 	await expect(attempt(2)).toHaveAttribute("aria-pressed", "true");
 	await expect(logs).toContainText("verify 2 retrying");
 	await expect(logs).not.toContainText("verify 1 checking");
@@ -334,10 +334,10 @@ test("页面打开之后地址变了：选中新的节点，定位到新的时�
 		);
 
 	await page.goto(monitorUrl(runId, { node: "fetch" }));
-	await expect(scope(page)).toHaveText("范围：fetch");
+	await expect(scope(page)).toHaveText("范围：已选中 fetch");
 
 	await navigate({ node: "probe", tab: "logs", at: iso(clock0 + 8_000) });
-	await expect(scope(page)).toHaveText("范围：probe");
+	await expect(scope(page)).toHaveText("范围：已选中 probe");
 	await expect(logs.locator("[data-located]")).toContainText("probe two");
 
 	await navigate({ node: "probe", tab: "logs", at: iso(clock0 + 12_000) });
@@ -366,11 +366,11 @@ test("页签参数切到对应的页签；不合法的页签和时刻当作没�
 	const tab = (name: string) => panel(page).getByRole("tab", { name });
 
 	await page.goto(monitorUrl(runId, { node: "probe", tab: "attempts" }));
-	await expect(scope(page)).toHaveText("范围：probe");
+	await expect(scope(page)).toHaveText("范围：已选中 probe");
 	await expect(tab("尝试")).toHaveAttribute("aria-selected", "true");
 
 	await page.goto(monitorUrl(runId, { node: "probe", tab: "wrong", at: "昨天下午" }));
-	await expect(scope(page)).toHaveText("范围：probe");
+	await expect(scope(page)).toHaveText("范围：已选中 probe");
 	await expect(tab("日志")).toHaveAttribute("aria-selected", "true");
 	await expect(logs).toContainText("probe two");
 	await expect(logs.locator("[data-located]")).toHaveCount(0);
