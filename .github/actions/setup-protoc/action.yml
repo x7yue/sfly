@@ -22,7 +22,8 @@ runs:
         # 能恢复的错误（5xx、408、429、超时、DNS 解析失败，加上 --retry-connrefused 的拒绝连接）每 10 秒再试，最多再试 6 次：
         # 合起来能扛住约 1 分钟的中断（#961、#832）。curl 的 --retry 只重试这些，404、403 这类确定的失败马上报出来。
         # 原来的 --retry 3 按 1、2、4 秒退避，总共只等 7 秒。成功时不等。
-        curl -fsSL --retry 6 --retry-delay 10 --retry-connrefused -o "$zip" \
+        # GitHub 的 618（附件跳转到的签名地址过期了）curl 不重试：外面的 retry.sh 认得它，重跑整条命令、拿到新的签名地址（#832）。
+        bash scripts/retry.sh curl -fsSL --retry 6 --retry-delay 10 --retry-connrefused -o "$zip" \
           "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-linux-x86_64.zip"
         echo "${PROTOC_SHA256}  ${zip}" | sha256sum --check --quiet
         unzip -q -o "$zip" -d "$dir"
