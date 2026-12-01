@@ -158,7 +158,9 @@ test("「已选中」后面的节点名放不下时截断，悬停和键盘聚�
 	await page.mouse.move(10, 10);
 	await expect(tooltip).toHaveCount(0);
 	// 键盘：从筛选按钮按 Tab，下一站就是截断的名字。
-	await workspace(page).getByRole("button", { name: /^节点：/ }).focus();
+	await workspace(page)
+		.getByRole("button", { name: /^节点：/ })
+		.focus();
 	await page.keyboard.press("Tab");
 	await expect(name).toBeFocused();
 	await expect(tooltip).toHaveText(LONG);
