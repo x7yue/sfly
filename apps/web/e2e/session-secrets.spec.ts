@@ -167,6 +167,42 @@ test("运行的标记：触发时没勾选的运行在时间线和成果栏里�
 	).toBeVisible();
 });
 
+test("会话结束之后：放行的那一句不再让人去勾选、也不提已经不在的「这个会话的权限」，写明要新建会话（#1113）", async ({
+	page,
+	controlPlane,
+}) => {
+	const withheld = randomUUID();
+	const id = await seedSession(controlPlane.database.url, {
+		title: TITLE,
+		status: "ended",
+		events: [
+			...opening,
+			{
+				type: "platform",
+				kind: "run",
+				turn: 1,
+				run_id: withheld,
+				scenario_name: "巡检",
+				secrets_withheld: true,
+			},
+			closing,
+			{ type: "session_ended", by: "tester" },
+		],
+	});
+	await page.goto(`/sessions/${id}`);
+	await expect(
+		results(page).locator(`[data-run="${withheld}"]`).getByTestId("run-card-withheld"),
+	).toHaveText("没有解析 secret 参数");
+	const note = results(page).getByTestId("results-withheld-note");
+	await expect(note).toHaveText(
+		"标着「没有解析 secret 参数」的运行没用场景里的默认值和运行预设里的 secret 值。会话已结束，不能再勾选或重新触发；要用，新建一个会话并勾选「联调时可以使用项目密钥」。",
+	);
+	await expect(note).not.toContainText("这个会话的权限");
+	// 结束之后没有开关，只写结束时是什么。
+	await expect(secretsSwitch(page)).toHaveCount(0);
+	await expect(page.getByText("联调时可以使用项目密钥：没勾选（会话已结束）")).toBeVisible();
+});
+
 test("没有运行标着没有解析时，成果栏不写放行的那一句", async ({ page, controlPlane }) => {
 	const id = await seedSession(controlPlane.database.url, {
 		title: TITLE,
