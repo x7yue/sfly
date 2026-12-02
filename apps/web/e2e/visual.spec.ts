@@ -2256,12 +2256,14 @@ test.describe("账号与登录", () => {
 			await seedTokens(page, clock);
 			await page.goto("/account/tokens");
 			await expect(page.locator('[data-token="laptop"]')).toBeVisible();
+			// 已吊销、已过期的收在下面（#1077）：点开之后一起拍。
+			await page.getByRole("button", { name: "已吊销或过期的 2 个" }).click();
 			await expect(page.locator('[data-token="试用"]')).toContainText("已过期");
 			await expect(page.locator('[data-token="old-script"]')).toContainText("已吊销");
 			await expect(page).toHaveScreenshot("tokens.png", { mask: [tokenPrefixes(page)] });
 		});
 
-		test("令牌页：1280 宽（用过的令牌、过期时间、六个范围：时间折成两行，表格不超出面板）", async ({
+		test("令牌页：1280 宽（用过的令牌、过期时间、全部范围：时间折成两行，表格不超出面板）", async ({
 			page,
 			clock,
 		}) => {
@@ -2628,8 +2630,7 @@ test("会话页：右侧的成果（场景、运行卡片、工作区的提交�
 	controlPlane,
 	connectAgent,
 }) => {
-	// 右侧上面多了「联调时可以使用项目密钥」的开关（#497）、勾选和它们的说明（#495）：窗口加高，展开的提交（文件行和增删数）
-	// 和下面的放行说明都在截图里。
+	// 窗口加高：展开的提交（文件行和增删数）、放行说明和下面收成一行的权限摘要（#1083）都在截图里。
 	await page.setViewportSize({ width: 1440, height: 1300 });
 	const id = await seedResultsSession(controlPlane, connectAgent);
 	await page.goto(`/sessions/${id}`);

@@ -10,6 +10,7 @@ import {
 	eventAt,
 	fulfillJson,
 	installSessionStream,
+	openPermissions,
 	pushEvent,
 	READY,
 	sessionView,
@@ -138,6 +139,16 @@ test("新建会话时勾选：请求里带着勾选（场景是 ID），没勾�
 		await fulfillJson(route, 201, view);
 	});
 	await page.goto("/sessions");
+	// 默认收成一行摘要（#1083）：四组现在是什么，没有勾选 Agent 时写明后果；勾选和说明都不在页面上。
+	const summary = page.getByTestId("grants-summary-line");
+	await expect(summary).toHaveText(
+		"密钥：不用 · 场景：只改会话自己建的 · Agent：没有勾选，触发运行要人批准 · 机器人：不发消息",
+	);
+	await expect(page.getByTestId("grants-agents")).toHaveCount(0);
+	// 键盘：Tab 到「修改」，Enter 展开。
+	await page.getByTestId("grants-summary-toggle").focus();
+	await page.keyboard.press("Enter");
+	await expect(page.getByTestId("grants-summary-toggle")).toHaveAttribute("aria-expanded", "true");
 	await expect(chosen(page, "scenarios")).toHaveText("没有勾选");
 	// Agent 和机器人的勾选旁写明限制（#495）：会话触发的运行只能用勾选了的 Agent、只往勾选了的机器人发消息。
 	await expect(page.getByTestId("grants-agents")).toContainText(
@@ -151,6 +162,9 @@ test("新建会话时勾选：请求里带着勾选（场景是 ID），没勾�
 	await expect(chosen(page, "scenarios")).toHaveText("巡检");
 	await expect(chosen(page, "agents")).toHaveText("agent-b");
 	await expect(chosen(page, "bots")).toHaveText("没有勾选");
+	await expect(summary).toHaveText(
+		"密钥：不用 · 场景：另加勾选的 1 个 · Agent：agent-b · 机器人：不发消息",
+	);
 	await page.getByRole("textbox", { name: "要做什么？" }).fill(TITLE);
 	await page.getByRole("button", { name: "开始" }).click();
 	await expect(page).toHaveURL(new RegExp(`/sessions/${id}$`));
@@ -175,6 +189,7 @@ test("会话页：发起人增减勾选，控制面跟着变，刷新之后还�
 		events: [...opening, closing],
 	});
 	await page.goto(`/sessions/${id}`);
+	await openPermissions(page);
 	await expect(chosen(page, "agents")).toHaveText("没有勾选");
 	await toggle(page, "agents", "agent-a");
 	await expect(chosen(page, "agents")).toHaveText("agent-a");
@@ -184,6 +199,7 @@ test("会话页：发起人增减勾选，控制面跟着变，刷新之后还�
 		.poll(async () => (await storedGrants(controlPlane, id)).agents)
 		.toEqual(["agent-a", "agent-b"]);
 	await page.reload();
+	await openPermissions(page);
 	await expect(chosen(page, "agents")).toHaveText("agent-a、agent-b");
 
 	// 去掉一项。
@@ -198,6 +214,7 @@ test("不是发起人：控制面 403，写明原因，勾选回到原来的样�
 	const id = await mySession(controlPlane, me);
 	await signInAs(page.context(), controlPlane, { login: "other_editor", role: "editor" });
 	await page.goto(`/sessions/${id}`);
+	await openPermissions(page);
 	const refused = page.waitForResponse(
 		(res) => res.url().endsWith(`/sessions/${id}/grants/add`) && res.request().method() === "POST",
 	);
@@ -218,6 +235,7 @@ test("整份替换：改 Agent 不动已勾选的场景和机器人", async ({ p
 	const id = await mySession(controlPlane, me);
 	await putGrants(controlPlane, id, { scenarios: [inspect], agents: [], feishu_bots: ["ops"] });
 	await page.goto(`/sessions/${id}`);
+	await openPermissions(page);
 	await expect(chosen(page, "scenarios")).toHaveText("巡检");
 	await toggle(page, "agents", "agent-a");
 	await expect
@@ -244,6 +262,7 @@ test("在清单里连着点两项：一次只有一个改动在路上，最后�
 		await route.continue();
 	});
 	await page.goto(`/sessions/${id}`);
+	await openPermissions(page);
 	await page.getByTestId("grants-agents-open").click();
 	await page.getByRole("option", { name: "agent-a", exact: true }).click();
 	await expect(page.getByRole("option", { name: "agent-b", exact: true })).toHaveAttribute(
@@ -264,6 +283,7 @@ test("别处刚撤掉的不会被旧页面勾回来：点一项只改这一项",
 	const id = await mySession(controlPlane, me);
 	await putGrants(controlPlane, id, { scenarios: [], agents: ["agent-a"], feishu_bots: [] });
 	await page.goto(`/sessions/${id}`);
+	await openPermissions(page);
 	await expect(chosen(page, "agents")).toHaveText("agent-a");
 	// 另一个标签页撤掉了 agent-a；这个页面还显示着旧的。
 	const removed = await controlPlane.fetch(`/sessions/${id}/grants/remove`, {
@@ -298,6 +318,7 @@ test("候选取会话所属的项目；清单读不到时写出原因，不当�
 		fulfillJson(route, 500, { error: { code: "internal", message: "数据库连不上" } }),
 	);
 	await page.goto(`/sessions/${id}`);
+	await openPermissions(page);
 	await page.getByTestId("grants-agents-open").click();
 	await expect(page.getByRole("option", { name: "agent-alpha", exact: true })).toBeVisible();
 	await expect(page.getByRole("option", { name: "agent-default", exact: true })).toHaveCount(0);
@@ -335,6 +356,7 @@ test("页面开着时会话结束、随后的读取失败：写原因和重试�
 	await installSessionStream(page);
 	await stubSessionDetail(page, view, [userMessage(1), turnStarted(2), turnEnd(3, "completed")]);
 	await page.goto(`/sessions/${view.id}`);
+	await openPermissions(page);
 	await expect(chosen(page, "agents")).toHaveText("agent-old");
 	// 会话结束之后的读取先失败。
 	let fail = true;
@@ -372,6 +394,7 @@ test("页面开着时会话结束、读取还没回来：写正在读取，不�
 	await installSessionStream(page);
 	await stubSessionDetail(page, view, [userMessage(1), turnStarted(2), turnEnd(3, "completed")]);
 	await page.goto(`/sessions/${view.id}`);
+	await openPermissions(page);
 	await expect(chosen(page, "agents")).toHaveText("agent-old");
 	let release: () => void = () => {};
 	const gate = new Promise<void>((resolve) => {
@@ -393,4 +416,35 @@ test("页面开着时会话结束、读取还没回来：写正在读取，不�
 	await expect(grants).toHaveText("会话已结束，正在读取结束时的勾选…");
 	release();
 	await expect(grants).toContainText("可以用的 Agent：agent-final");
+});
+
+test("首屏：助手页的会话列表、会话页右栏的成果都不被勾选的说明挤下去（#1083）", async ({
+	page,
+	controlPlane,
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const id = await seedSession(controlPlane.database.url, {
+		title: TITLE,
+		events: [...opening, closing],
+	});
+	await page.goto("/sessions");
+	const list = page.getByRole("table", { name: "会话列表" });
+	await expect(list).toBeVisible();
+	expect((await list.boundingBox())?.y ?? 9999).toBeLessThan(900);
+
+	await page.goto(`/sessions/${id}`);
+	const results = page.getByRole("complementary", { name: "成果" });
+	const permissions = page.getByTestId("grants-summary");
+	await expect(results).toBeVisible();
+	await expect(permissions).toBeVisible();
+	const r = await results.boundingBox();
+	const g = await permissions.boundingBox();
+	expect(r && g && r.y < g.y).toBe(true);
+	expect(r?.y ?? 9999).toBeLessThan(300);
+	await expect(page.getByTestId("session-secrets")).toHaveCount(0);
+	await openPermissions(page);
+	await expect(page.getByTestId("session-secrets")).toBeVisible();
+	await expect(page.getByTestId("grants-agents")).toContainText(
+		"助手触发的运行只能用这里勾选了的 Agent",
+	);
 });

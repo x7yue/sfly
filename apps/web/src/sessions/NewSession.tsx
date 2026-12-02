@@ -18,6 +18,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormAlert } from "@/components/ui/form-field";
 import { Textarea } from "@/components/ui/textarea";
 import { ExposureLine } from "./ExposureLine";
+import { GrantsSummary } from "./GrantsSummary";
 import { READINESS_ID, ReadinessLine } from "./ReadinessLine";
 import { hasGrants, NO_GRANTS, SessionGrantsFields } from "./SessionGrantsFields";
 
@@ -25,8 +26,8 @@ import { hasGrants, NO_GRANTS, SessionGrantsFields } from "./SessionGrantsFields
  * 助手页的输入框：多行输入「要做什么？」和「开始」（`POST /projects/default/sessions`，成功后跳到会话页）。
  * 助手没有就绪时输入框照常可以写，「开始」不可用（缺什么、该找谁写在输入框下面，`ReadinessLine`）；就绪时「开始」旁边一行小字写工作台在线；请求失败时留住写好的话，写明原因。
  * 同一个项目里别的会话在做时，新会话排队（#544）：照常跳到会话页，那里写排在第几位。
- * 输入框下面是「联调时可以使用项目密钥」的勾选（#497，默认不勾），再下面是会话的勾选（#495：可以改的场景、可以用的 Agent、
- * 可以发消息的机器人，默认都不勾），都随新建会话的请求一起提交；之后在会话页改。
+ * 输入框下面是「联调时可以使用项目密钥」的勾选（#497，默认不勾）和会话的勾选（#495：可以改的场景、可以用的 Agent、
+ * 可以发消息的机器人，默认都不勾），默认收成一行摘要、点「修改」展开（#1083），都随新建会话的请求一起提交；之后在会话页改。
  */
 export function NewSession({ readiness }: { readiness: Readiness }) {
 	const project = useProject();
@@ -96,28 +97,38 @@ export function NewSession({ readiness }: { readiness: Readiness }) {
 					}
 				}}
 			/>
-			<div className="flex flex-col gap-1">
-				<label
-					htmlFor={secretsId}
-					className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm text-fg-2 select-none"
-				>
-					<Checkbox
-						id={secretsId}
-						data-testid="new-session-secrets"
-						checked={useSecrets}
-						aria-describedby={secretsHint}
-						onChange={(event) => setUseSecrets(event.target.checked)}
-					/>
-					{SESSION.secrets.label}
-				</label>
-				<p id={secretsHint} className="m-0 pl-6 text-xs text-fg-3">
-					{useSecrets ? SESSION.secrets.on : SESSION.secrets.createHint}
-				</p>
-			</div>
-			<div data-testid="new-session-grants" className="flex flex-col gap-1">
-				<SessionGrantsFields project={project} value={grants} onChange={setGrants} />
-				<p className="m-0 text-xs text-fg-3">{SESSION.grants.createHint}</p>
-			</div>
+			{/* 密钥和三组勾选默认收成一行摘要（#1083），点「修改」才展开，说明跟着展开。 */}
+			<GrantsSummary
+				now={{
+					secrets: useSecrets,
+					scenarios: grants.scenarios.length,
+					agents: grants.agents,
+					bots: grants.feishu_bots,
+				}}
+			>
+				<div className="flex flex-col gap-1">
+					<label
+						htmlFor={secretsId}
+						className="inline-flex w-fit cursor-pointer items-center gap-2 text-sm text-fg-2 select-none"
+					>
+						<Checkbox
+							id={secretsId}
+							data-testid="new-session-secrets"
+							checked={useSecrets}
+							aria-describedby={secretsHint}
+							onChange={(event) => setUseSecrets(event.target.checked)}
+						/>
+						{SESSION.secrets.label}
+					</label>
+					<p id={secretsHint} className="m-0 pl-6 text-xs text-fg-3">
+						{useSecrets ? SESSION.secrets.on : SESSION.secrets.createHint}
+					</p>
+				</div>
+				<div data-testid="new-session-grants" className="flex flex-col gap-1">
+					<SessionGrantsFields project={project} value={grants} onChange={setGrants} />
+					<p className="m-0 text-xs text-fg-3">{SESSION.grants.createHint}</p>
+				</div>
+			</GrantsSummary>
 			{/* 不能用时缺什么、该找谁写在输入框和「开始」之间；可以用时一行小字在「开始」旁边。 */}
 			{notReady && <ReadinessLine readiness={readiness} />}
 			<div className="flex items-center gap-3">
