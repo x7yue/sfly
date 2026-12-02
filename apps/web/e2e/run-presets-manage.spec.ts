@@ -189,7 +189,7 @@ test("复制运行预设：取一个新名称，值一起复制，名称重复�
 	await expect(dialog.getByRole("button", { name: "新建预设" })).toBeFocused();
 });
 
-test("场景归档期间也能编辑运行预设：已归档的卡片有「更多操作」，里面是「运行预设…」", async ({
+test("场景归档期间也能编辑运行预设：已归档的卡片上直接有「运行预设…」（没有「更多」菜单）", async ({
 	page,
 	controlPlane,
 }) => {
@@ -207,11 +207,10 @@ test("场景归档期间也能编辑运行预设：已归档的卡片有「更�
 
 	await page.goto("/orchestrations?archived=true");
 	const card = page.getByRole("article", { name: "旧场景" });
-	// 已归档的场景不能运行，其余操作仍然只有「恢复」和「打开运行记录」，加上预设。
+	// 已归档的场景不能运行，其余操作只有「恢复」「打开运行记录」和预设；预设只有这一项，不放进「更多」菜单（#1088）。
 	await expect(card.getByRole("button", { name: "运行", exact: true })).toHaveCount(0);
-	await card.getByRole("button", { name: "更多操作" }).click();
-	await expect(page.getByRole("menuitem")).toHaveText(["运行预设…"]);
-	await page.getByRole("menuitem", { name: "运行预设…" }).click();
+	await expect(card.getByRole("button", { name: "更多操作" })).toHaveCount(0);
+	await card.getByRole("button", { name: "运行预设…" }).click();
 
 	const dialog = page.getByRole("dialog", { name: "运行预设" });
 	await expect(dialog).toContainText("场景已归档");
@@ -236,7 +235,7 @@ test("场景归档期间也能编辑运行预设：已归档的卡片有「更�
 		.getByRole("button", { name: "取消" })
 		.click();
 	await dialog.getByRole("button", { name: "关闭" }).click();
-	await expect(card.getByRole("button", { name: "更多操作" })).toBeFocused();
+	await expect(card.getByRole("button", { name: "运行预设…" })).toBeFocused();
 });
 
 test("管理对话框读预设：加载中显示骨架，加载失败写「无法加载运行预设」和错误详情，重试后恢复", async ({
