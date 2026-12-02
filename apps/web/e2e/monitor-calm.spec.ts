@@ -97,7 +97,7 @@ test("脉冲：同屏每个执行中的对象只在前沿脉冲一处；「暂�
 	await expect.poll(() => pulses(page)).toBe(3);
 });
 
-test("时间线主体最高占视口的 30%：行少时按内容的高度，放不下时滚动；不把执行中的节点藏到折叠线下面", async ({
+test("时间线主体：行少时按内容的高度，图表和底部面板要的高度之外放不下时滚动；不把执行中的节点藏到折叠线下面", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -107,15 +107,14 @@ test("时间线主体最高占视口的 30%：行少时按内容的高度，放�
 	await page.setViewportSize({ width: 1024, height: 1080 });
 	await openMonitor(page, clock, runId);
 	const main = body(page);
-	// 9 行（2 条链、7 个节点）：1080 的 30% 放得下全部行，没有滚动，主体就是内容的高度。
+	// 9 行（2 条链、7 个节点）：1080 高放得下全部行，没有滚动，主体就是内容的高度。
 	await expect(timeline(page).locator("[data-chain-row], [data-node-row]")).toHaveCount(9);
 	await expect.poll(() => main.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
-	await expect.poll(() => main.evaluate((el) => el.clientHeight)).toBeLessThan(1080 * 0.3);
 	await expect(timeline(page).locator('[data-node-row="probe"]')).toBeInViewport();
 
-	// 笔记本屏（768 高）：主体限在 30%（230px），放不下全部行，滚动；第一个执行中的节点（verify）看得见。
+	// 笔记本屏（768 高）：图表预留和底部面板要的高度之外剩下的放不下全部行（#809），滚动；第一个执行中的节点（verify）看得见。
 	await page.setViewportSize({ width: 1024, height: 768 });
-	await expect.poll(() => main.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(231);
+	await expect.poll(() => main.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(true);
 	await expect(timeline(page).locator('[data-node-row="verify"]')).toBeInViewport({ ratio: 1 });
 
 	// 窗口矮到放不下全部行：第一个执行中的节点（verify）自动滚进可视范围。
@@ -248,6 +247,19 @@ test("日志列表是一个 Tab 停靠点：↑ ↓ 逐行移动，Home / End �
 	const rows = logs.getByRole("button");
 	await expect(rows).toHaveCount(4);
 	await expect(logs.locator('[role="button"][tabindex="0"]')).toHaveCount(1);
+	// 等面板按内容定下高度（#809）：图表工作区加载完、日志排完之前面板会先矮一下，日志跟随到底滚下去一行，
+	// 那一刻视口里第一行是第 2 行；定下来之后 4 行都露出来，停靠点回到第 1 行。
+	let last = "";
+	await expect
+		.poll(async () => {
+			const box = await panel(page).boundingBox();
+			const now = box ? `${Math.round(box.height)}` : "";
+			const same = now !== "" && now === last;
+			last = now;
+			return same;
+		})
+		.toBe(true);
+	await expect(rows.nth(0)).toHaveAttribute("tabindex", "0");
 
 	// 从面板头部的最后一个按钮 Tab 进来：落在停靠点（视口里第一行），不是 4 行里的每一行各停一次。
 	await panel(page).getByRole("button", { name: "收起" }).focus();

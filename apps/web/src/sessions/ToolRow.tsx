@@ -52,7 +52,8 @@ function ToolIcon({ item }: { item: ToolItem }) {
 /**
  * 一个工具调用（#550 定稿）：一行——图标、标题（`$ <命令>`，或「读 / 写 / 改 <路径>」）、状态；默认折叠，**每一行都能展开**。
  *
- * - **状态**：在做时转圈、写已用时；结束后写退出码和用时；出错的整行带红色描边、状态写「出错」；结果太长、只显示了一部分的写明；
+ * - **状态**：在做时转圈、写已用时；结束后写退出码和用时；出错的整行带红色描边、状态写「出错」；转成待批准的操作的命令
+ *   （退出码 7，后面有新建的那条平台记录，#1084）不算出错，描边和状态用提醒的样子，写「转成待批准的操作」；结果太长、只显示了一部分的写明；
  *   一轮有了结局、这个调用一直没有结果（被停止、到了上限、中断）写「已中止」。同时有别的调用在做（模型一次发出了好几个）的标「并行」：
  *   事件的先后是调用开始的先后，先出结果的不一定是先开始的，标记让人看得出它们是同时跑的。
  * - **展开**：先写完整的命令（标题一行放不下时被截断，悬停或聚焦也给全文）；命令还在跑时是**实时的输出**，停在底部，往上翻看
@@ -62,24 +63,49 @@ function ToolIcon({ item }: { item: ToolItem }) {
  *   其余的控制字符（响铃、退格……）由不可信文字组件写成可见的占位。
  * - **只有结果、没有对上的调用**（会话超过一页，调用在更早的一页里）：标题写明是哪一次调用的结果（`toolRowTitle`），加载更早的内容之后和调用合上。
  */
-export function ToolRow({ item, hasMore }: { item: ToolItem; hasMore: boolean }) {
+export function ToolRow({
+	item,
+	hasMore,
+	toOperation = false,
+}: {
+	item: ToolItem;
+	hasMore: boolean;
+	/** 这条命令转成了待批准的操作（`operationLinks`，#1084）：不按出错画，用提醒的样子写「转成待批准的操作」。 */
+	toOperation?: boolean;
+}) {
 	const [open, setOpen] = useState(false);
 	const bodyId = useId();
 	const { result } = item;
 	const running = result === null && !item.abandoned;
 	const line = toolRowTitle(item, hasMore);
-	const failed = result?.isError === true;
+	const failed = result?.isError === true && !toOperation;
 	return (
 		<li
 			{...{ [ROW_KEY_ATTRIBUTE]: item.key }}
 			data-testid="tool-row"
 			data-call={item.callId}
-			data-state={running ? "running" : failed ? "error" : result ? "done" : "abandoned"}
+			data-state={
+				running
+					? "running"
+					: failed
+						? "error"
+						: toOperation && result
+							? "operation"
+							: result
+								? "done"
+								: "abandoned"
+			}
 			data-parallel={item.parallel || undefined}
 			// overflow-hidden：展开的正文块的底色不盖住外框的下圆角。
 			className={cn(
 				"overflow-hidden rounded-lg border bg-surface",
-				failed ? "border-danger-line" : running ? "border-signal-line" : "border-border-soft",
+				failed
+					? "border-danger-line"
+					: running
+						? "border-signal-line"
+						: toOperation
+							? "border-warn-line"
+							: "border-border-soft",
 			)}
 		>
 			<Truncate
@@ -122,11 +148,12 @@ export function ToolRow({ item, hasMore }: { item: ToolItem; hasMore: boolean })
 					<span
 						className={cn(
 							"flex flex-none items-center gap-1.5",
-							failed ? "font-medium text-danger-fg" : "text-fg-3",
+							failed ? "font-medium text-danger-fg" : toOperation ? "text-warn-fg" : "text-fg-3",
 						)}
 					>
 						{failed && <StatusDot kind="failed" />}
-						{toolResultSummary(result)}
+						{toOperation && <StatusDot kind="warn" />}
+						{toolResultSummary(result, toOperation)}
 					</span>
 				) : (
 					<span

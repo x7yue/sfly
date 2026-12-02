@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TITLE_CHARS, TITLE_MIN_BEFORE_URL, titleOf } from "../src/sessions/session-service.js";
+import { TITLE_CHARS, TITLE_MIN_BEFORE_URL, titleOf } from "../src/sessions/session-title.js";
 
 // 会话的标题（#654）：第一句话的前 60 个字（看起来的字，不是码点）；截短了就加省略号，不切开网址（网址只认 ASCII 可见字符，
 // 不分大小写；前面留不下 10 个字时不躲网址）。

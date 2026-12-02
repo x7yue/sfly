@@ -22,12 +22,12 @@ const VIEWPORTS = [
 
 /** 图表工作区预留的高度（`CHARTS_RESERVED_HEIGHT`）：1280×800 带失败横幅时图表区至少有这么高。 */
 const CHARTS_RESERVED = 300;
-/** 底部面板的下限（`PANEL_FLOOR`）：窗口矮时面板让出高度，也不低于它。 */
-const PANEL_DEFAULT_MIN = 190;
+/** 底部面板上限的下限（`PANEL_FLOOR`）：内容多时面板停在上限，上限不低于它。 */
+const PANEL_CAP_MIN = 190;
+/** 面板按内容定高度时，日志最后一行下面允许的空隙（px）：列表的内边距、取整和边框。 */
+const PANEL_SLACK = 12;
 /** 能看清曲线的图表高度：一张图表的绘图区（136px）至少露出这么多。 */
 const VISIBLE_FIGURE = 120;
-/** 时间线标题行的高度（`TIMELINE_HEADER_HEIGHT`）：时间线区域的高度减去它就是主体的高度。 */
-const TIMELINE_HEADER = 40;
 
 const header = (page: Page) => page.getByRole("banner");
 const panel = (page: Page) => page.getByRole("region", { name: "底部面板" });
@@ -40,7 +40,7 @@ for (const viewport of VIEWPORTS) {
 	test.describe(size, () => {
 		test.use({ viewport });
 
-		test("详情的竖直分配：失败横幅一行高，图表工作区至少 300px、图表露出能看清曲线的高度，面板不低于 190px，时间线只在窗口矮时让，都在窗口里", async ({
+		test("详情的竖直分配：失败横幅一行高，底部面板按内容定高度（日志少时下面没有空白），时间线的行全部露出，图表工作区至少 300px、图表露出能看清曲线的高度，都在窗口里", async ({
 			page,
 			controlPlane,
 			connectAgent,
@@ -55,7 +55,10 @@ for (const viewport of VIEWPORTS) {
 			// 图表工作区里第一张图表（失败节点的那一组，节点摘要在它上面）。
 			const figure = workspace(page).getByRole("figure").first();
 			await expect(figure).toBeVisible();
-			await expect(panel(page).getByRole("tab", { name: "日志" })).toBeVisible();
+			const log = panel(page).getByRole("log", { name: "日志" });
+			// 失败节点的日志只有两行：面板按内容定高度，比上限（190px 起）矮得多。
+			await expect(log.getByRole("button")).toHaveCount(2);
+			await expect.poll(async () => (await rectOf(panel(page))).height).toBeLessThan(PANEL_CAP_MIN);
 
 			const banner = await rectOf(page.locator('[data-slot="banner"]'));
 			const charts = await rectOf(workspace(page));
@@ -64,7 +67,7 @@ for (const viewport of VIEWPORTS) {
 			const bar = await rectOf(header(page));
 			const line = await rectOf(timeline(page));
 			const note = `${size}：顶栏 ${bar.height}、横幅 ${banner.height}、时间线 ${line.height}、图表区 ${charts.height}、面板 ${logs.height}、第一张图表露出 ${Math.min(plot.y + plot.height, charts.y + charts.height) - Math.max(plot.y, charts.y)}`;
-			console.log(`LAYOUT516 ${note}`);
+			console.log(`LAYOUT809 ${note}`);
 
 			// 失败横幅只占一行（标题和说明排在一行，高度由按钮和内边距决定；原来两行是 59px）。
 			expect(banner.height, note).toBeLessThanOrEqual(44);
@@ -74,29 +77,24 @@ for (const viewport of VIEWPORTS) {
 			const visible =
 				Math.min(plot.y + plot.height, charts.y + charts.height) - Math.max(plot.y, charts.y);
 			expect(visible, note).toBeGreaterThanOrEqual(VISIBLE_FIGURE);
-			// 底部面板不低于下限（日志、尝试和动作表的第一行够用）。
-			expect(logs.height, note).toBeGreaterThanOrEqual(PANEL_DEFAULT_MIN);
-			// 时间线主体：窗口高（900）时上限是视口的 30%，这个运行的 8 行放得下（主体按内容的高度，没有滚动，也不低于 30%
-			// 以下很多）；窗口矮（800）时才受剩下的高度限制——窗口减顶栏、横幅、时间线标题行、图表预留的 300px 和面板的
-			// 190px 之后剩下的（175px）。矮窗口里时间线正好是这个高度，不挤掉面板和图表。
-			const body = line.height - TIMELINE_HEADER;
-			if (viewport.height >= 900) {
-				expect(body, note).toBeLessThanOrEqual(viewport.height * 0.3 + 3);
-				const scrolls = await page
-					.locator("#timeline-body")
-					.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
-				expect(scrolls, `${note}：时间线主体要滚动（8 行没有放下）`).toBe(false);
-			} else {
-				const left =
-					viewport.height -
-					bar.height -
-					banner.height -
-					TIMELINE_HEADER -
-					CHARTS_RESERVED -
-					PANEL_DEFAULT_MIN;
-				expect(body, note).toBeGreaterThanOrEqual(left - 3);
-				expect(body, note).toBeLessThanOrEqual(left + 3);
-			}
+			// 面板按内容定高度：日志列表不滚动，最后一行下面没有空出一截（差 2px 以内是取整和边框）。
+			const room = await log.evaluate((el) => {
+				const last = el.querySelector('[role="button"]:last-of-type')?.getBoundingClientRect();
+				const box = el.getBoundingClientRect();
+				return {
+					scrolls: el.scrollHeight > el.clientHeight + 1,
+					below: box.bottom - (last?.bottom ?? box.top),
+				};
+			});
+			expect(room.scrolls, note).toBe(false);
+			expect(room.below, `${note}：日志最后一行下面空出 ${room.below}px`).toBeLessThanOrEqual(
+				PANEL_SLACK,
+			);
+			// 面板让出来的高度给时间线：这个运行的 8 行全部露出，主体不滚动（两个视口都是）。
+			const scrolls = await page
+				.locator("#timeline-body")
+				.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
+			expect(scrolls, `${note}：时间线主体要滚动（8 行没有放下）`).toBe(false);
 			// 各区域首尾相接、正好排满窗口：没有溢出窗口，也没有空白。
 			expect(Math.abs(logs.y + logs.height - viewport.height), note).toBeLessThanOrEqual(1);
 			expect(

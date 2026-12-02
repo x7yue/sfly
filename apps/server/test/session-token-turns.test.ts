@@ -397,13 +397,13 @@ describe("会话令牌：每一轮开始时签发，这一轮以任何结局结�
 			expect(await readWith(second, view.id)).toBe(200);
 		});
 
-		it("控制面补写上一轮已经有结局的 turn_end（第 2 轮在做）：这一条重复的结局不吊销第 2 轮的令牌，会话仍在做（`#insert` 重复分支只在「此刻在做的正是这一轮」时吊销）", async () => {
+		it("控制面补写上一轮已经有结局的 turn_end（第 2 轮在做）：这一条重复的结局不吊销第 2 轮的令牌，会话仍在做（`insertEvent` 重复分支只在「此刻在做的正是这一轮」时吊销）", async () => {
 			const view = await created();
 			assistant.emit(view.id, 1, turnEnd(1, "completed"));
 			await eventually(async () => expect((await detail(view.id)).status).toBe("idle"));
 			expect((await say(view.id)).status).toBe(200);
 			const second = issued(1);
-			// 走存储层（不经助手服务的事件入口，那里在轮次对不上时就丢掉了，到不了 `#insert`）：第 1 轮已经有 turn_end，这一条是重复的。
+			// 走存储层（不经助手服务的事件入口，那里在轮次对不上时就丢掉了，到不了 `insertEvent`）：第 1 轮已经有 turn_end，这一条是重复的。
 			const stored = await cp.current.sessions.appendTurnEnd(view.id, {
 				type: "turn_end",
 				turn: 1,
@@ -417,7 +417,7 @@ describe("会话令牌：每一轮开始时签发，这一轮以任何结局结�
 			expect(await revokedOf(view.id, second)).toBe(false);
 		});
 
-		it("别的轮次的 turn_end（还没有结局记录的）写下来，但不是此刻在做的那一轮：不吊销、不改状态（`#insert` 非重复分支的同一个守卫）", async () => {
+		it("别的轮次的 turn_end（还没有结局记录的）写下来，但不是此刻在做的那一轮：不吊销、不改状态（`insertEvent` 非重复分支的同一个守卫）", async () => {
 			const view = await created();
 			const first = issued(0);
 			expect(await readWith(first, view.id)).toBe(200);
