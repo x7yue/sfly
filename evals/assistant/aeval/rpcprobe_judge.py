@@ -231,7 +231,7 @@ def _lock_reason(error: str) -> str:
 
 
 _MARK = re.compile(r"MARK-[A-Z-]+")
-# 探针在每个默认位置放的标记（container/rpcprobe_run.py 的 plant_q3）。
+# 探针在每个默认位置放的标记（container/rpcprobe_basic.py 的 plant_q3）。
 PLACES = {
     "MARK-LOCAL-WS-AGENTS": "工作目录的 AGENTS.md",
     "MARK-LOCAL-PARENT-CLAUDE": "上级目录的 CLAUDE.md",

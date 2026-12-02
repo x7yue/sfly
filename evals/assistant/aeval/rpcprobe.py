@@ -4,8 +4,8 @@
 起一个单独的探针容器（`sfly-aeval-<槽位>-rpcprobe`，工作台镜像，每次重建），放进**产品的远程工具扩展**
 （从助手镜像里取 `dist/extension.mjs`，#552 起；以前用的是评测集臂 B 的原型扩展），
 在里面起假的模型端点，
-照 `container/rpcprobe_run.py` 逐题做实验；这里对着它记下的观察下结论
-（每题的判定在 `rpcprobe_judge.py`、`rpcprobe_judge_interrupt.py`），
+照 `container/rpcprobe_run.py`（实验在同目录的 `rpcprobe_*.py`）逐题做实验；
+这里对着它记下的观察下结论（每题的判定在 `rpcprobe_judge.py`、`rpcprobe_judge_interrupt.py`），
 写 `rpcprobe.md` 和 `rpcprobe.json`。
 第 1 题的对照是臂 A（原版 pi，工具在本地执行）在开发环境里跑的同一个工具自检剧本。
 
@@ -58,6 +58,9 @@ ROOT = "/root/rpcprobe"
 FAKE_PORT = 8101
 SCRIPTS = (
     "rpcprobe_run.py",
+    "rpcprobe_pi.py",
+    "rpcprobe_basic.py",
+    "rpcprobe_interrupt.py",
     "fake_model.py",
     "toolcheck.json",
     "rpcprobe-kill.json",
@@ -169,7 +172,7 @@ def models_json() -> str:
 
 
 # 交给产品的远程工具扩展的这一轮的配置（apps/assistant/src/turn-config.ts 的 TurnConfig；
-# container/rpcprobe_run.py 的 turn_config() 读的就是写进探针容器的这一份）：
+# container/rpcprobe_pi.py 的 turn_config() 读的就是写进探针容器的这一份）：
 # 工作台是开发环境里的 Agent。
 TURN_CONFIG = {
     "address": "dev:50052",
@@ -179,7 +182,7 @@ TURN_CONFIG = {
     "secrets": [],
 }
 
-# 产品的远程工具扩展在助手镜像里的位置，和放进探针容器的位置（container/rpcprobe_run.py 的
+# 产品的远程工具扩展在助手镜像里的位置，和放进探针容器的位置（container/rpcprobe_pi.py 的
 # EXTENSION）。
 PRODUCT_EXTENSION = "/app/dist/extension.mjs"
 PROBE_EXTENSION = "/opt/aeval-product/extension.mjs"
