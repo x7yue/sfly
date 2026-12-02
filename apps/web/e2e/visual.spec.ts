@@ -2630,8 +2630,7 @@ test("会话页：右侧的成果（场景、运行卡片、工作区的提交�
 	controlPlane,
 	connectAgent,
 }) => {
-	// 右侧上面多了「联调时可以使用项目密钥」的开关（#497）、勾选和它们的说明（#495）：窗口加高，展开的提交（文件行和增删数）
-	// 和下面的放行说明都在截图里。
+	// 窗口加高：展开的提交（文件行和增删数）、放行说明和下面收成一行的权限摘要（#1083）都在截图里。
 	await page.setViewportSize({ width: 1440, height: 1300 });
 	const id = await seedResultsSession(controlPlane, connectAgent);
 	await page.goto(`/sessions/${id}`);
