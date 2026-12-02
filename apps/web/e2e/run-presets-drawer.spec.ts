@@ -271,19 +271,18 @@ test("用「存为预设」保存抽屉里填的值：填了值的参数默认�
 	await form.getByRole("button", { name: "保存" }).click();
 	await expect(form).toBeHidden();
 
-	const dialog = page.getByRole("dialog", { name: "运行预设" });
-	await expect(dialog.getByRole("listitem")).toHaveCount(1);
-	await expect(dialog).toContainText("压测 A 集群");
-	await dialog.getByRole("button", { name: "关闭" }).click();
-	await expect(dialog).toBeHidden();
-
-	// 抽屉还开着，选择框里能选到新预设：预设参数锁定，引用显示「密钥 名字」。
+	// 存完回到抽屉、选上新预设（#1086）：不落到管理对话框，参数随之锁定，写一句「已存为预设」。
+	await expect(page.getByRole("dialog", { name: "运行预设" })).toHaveCount(0);
+	await expect(page.getByText("已存为预设「压测 A 集群」")).toBeVisible();
 	await expect(presetSelect(drawer).getByRole("option")).toHaveText([
 		"不使用预设",
 		"压测 A 集群",
 		"管理预设…",
 	]);
-	await presetSelect(drawer).selectOption({ label: "压测 A 集群" });
+	await expect(presetSelect(drawer).locator("option:checked")).toHaveText("压测 A 集群");
+	await expect(drawer.getByTestId("preset-fixed")).toHaveText(
+		"固定了 4 个参数：host、steps、dry_run、api_token",
+	);
 	await expect(field(drawer, "host")).toHaveValue("10.0.0.8");
 	await expect(field(drawer, "steps")).toHaveValue("50");
 	await expect(field(drawer, "api_token")).toHaveValue("密钥 prod-token");
@@ -312,7 +311,7 @@ test("从「管理预设…」新建预设，关掉对话框以后抽屉里的�
 
 	// 入口节点没有声明参数的场景不能有预设，抽屉里不显示预设。
 	const noParams = await openDrawer(page, "没有参数");
-	await expect(noParams.getByText("入口节点没有声明参数")).toBeVisible();
+	await expect(noParams.getByText("这个场景没有入口参数。")).toBeVisible();
 	await expect(presetSelect(noParams)).toHaveCount(0);
 	await page.keyboard.press("Escape");
 	await expect(noParams).toBeHidden();

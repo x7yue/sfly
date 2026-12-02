@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { type FieldValue, hasSecretRef } from "./trigger-form";
+import { type FieldValue, hasSecretRef, sameAsDefault } from "./trigger-form";
 
 /** secret 参数临时显示的时长。 */
 const REVEAL_MS = 5000;
@@ -36,10 +36,10 @@ const breakableName = (name: string) =>
 		))
 	);
 
-const defaultHelp = (param: ParamDeclView): string | null =>
+const defaultHelp = (param: ParamDeclView, value: FieldValue | undefined): string | null =>
 	param.secret
 		? "界面和日志中都会打码"
-		: param.default !== undefined && param.type !== "boolean"
+		: param.default !== undefined && param.type !== "boolean" && !sameAsDefault(param, value)
 			? `默认 ${JSON.stringify(param.default)}`
 			: null;
 
@@ -56,7 +56,7 @@ export function ParamField({
 	onBlur,
 	lockedBy,
 	disabled = false,
-	help = defaultHelp(param),
+	help = defaultHelp(param, value),
 	leading,
 	refText,
 	refControl,
@@ -69,11 +69,13 @@ export function ParamField({
 	error?: string | TextPart[] | undefined;
 	onChange?: (value: FieldValue) => void;
 	onBlur?: () => void;
-	/** 由这个运行预设固定：控件只读、标签带锁的图标，帮助文字写「由预设 <名称> 固定」。 */
+	/**
+	 * 由这个运行预设固定：控件只读、标签带锁的图标；「由预设 <名称> 固定」只给读屏（看得见的写在预设选择框下面一次，#1086）。
+	 */
 	lockedBy?: string | undefined;
 	/** 不能编辑（预设编辑表单里没有勾选的参数）。 */
 	disabled?: boolean;
-	/** 代替默认的帮助文字（默认值或打码说明）；null 不显示。 */
+	/** 代替默认的帮助文字（默认值或打码说明；默认值只在现在的值和它不同时写）；null 不显示。 */
 	help?: string | null;
 	/** 标签前面的一格，例如预设编辑表单的「预设」勾选框。 */
 	leading?: React.ReactNode;
@@ -255,7 +257,7 @@ export function ParamField({
 					</p>
 				)}
 				{helpText && (
-					<p id={helpId} className="m-0 text-xs text-fg-3">
+					<p id={helpId} className={cn("m-0 text-xs text-fg-3", locked && "sr-only")}>
 						{typeof helpText === "string" ? helpText : <UntrustedParts parts={helpText} />}
 					</p>
 				)}

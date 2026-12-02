@@ -85,6 +85,7 @@ export function RunPresetsDialog({
 	onOpenChange,
 	returnFocus,
 	openingView = LIST_VIEW,
+	onCreated,
 }: {
 	scenario: { id: string; name: string; archived_at?: string | null };
 	open: boolean;
@@ -92,6 +93,11 @@ export function RunPresetsDialog({
 	returnFocus?: React.RefObject<HTMLElement | null>;
 	/** 打开时的第一屏；每次打开都从它开始。 */
 	openingView?: OpeningView;
+	/**
+	 * 从运行抽屉的「存为预设」打开（第一屏是带着内容的新建表单）时，新建成功之后交给打开它的一方、不回到列表（#1086）：
+	 * 抽屉关掉弹窗、选上这个预设。不给时照旧回到列表。
+	 */
+	onCreated?: (preset: PresetView) => void;
 }) {
 	const [view, setView] = useState<View>(openingView);
 	/** 回到列表时焦点放回哪个按钮：`create`，或 `edit:<预设 id>`、`copy:<预设 id>`、`delete:<预设 id>`。 */
@@ -128,9 +134,10 @@ export function RunPresetsDialog({
 						preset={view.preset}
 						draft={view.draft}
 						onCancel={() => toList(view.preset ? `edit:${view.preset.id}` : "create")}
-						onSaved={(receipt) =>
-							toList(view.preset ? `edit:${view.preset.id}` : "create", receipt)
-						}
+						onSaved={(receipt, saved) => {
+							if (!view.preset && view.draft && onCreated) onCreated(saved);
+							else toList(view.preset ? `edit:${view.preset.id}` : "create", receipt);
+						}}
 					/>
 				) : view.kind === "copy" ? (
 					<CopyPresetForm
@@ -355,8 +362,8 @@ export function PresetForm({
 	/** 新建时表单一开始就带着的内容（运行抽屉的「存为预设」）；没有时是空表单。 */
 	draft?: PresetDraft | undefined;
 	onCancel: () => void;
-	/** 保存成功以后回到列表；`receipt` 是写在列表上的结果。 */
-	onSaved: (receipt: TextPart[]) => void;
+	/** 保存成功以后回到列表；`receipt` 是写在列表上的结果，`saved` 是保存下来的预设。 */
+	onSaved: (receipt: TextPart[], saved: PresetView) => void;
 }) {
 	const invalidate = useInvalidatePresets();
 	const form = useRef<HTMLFormElement>(null);
@@ -388,11 +395,14 @@ export function PresetForm({
 		},
 		onSuccess: async (saved) => {
 			await invalidate();
-			onSaved([
-				preset ? fixed`已保存运行预设「` : fixed`已新建运行预设「`,
-				member("preset.name", saved.name),
-				fixed`」`,
-			]);
+			onSaved(
+				[
+					preset ? fixed`已保存运行预设「` : fixed`已新建运行预设「`,
+					member("preset.name", saved.name),
+					fixed`」`,
+				],
+				saved,
+			);
 		},
 	});
 	// 控制面拒绝保存时指到某个预设参数的原因（例如引用的密钥不存在）：写在那一行；改过那一行之后去掉。

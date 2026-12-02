@@ -130,9 +130,12 @@ async function waitReady(page: Page) {
 
 /**
  * 在新建会话的表单里勾选被测机的 Agent（#495）：会话触发的运行只能用勾选了的 Agent，主流程里助手要触发联调副本。
- * 和用户一样在「可以用的 Agent」里选它。
+ * 和用户一样先点「这个会话的权限」旁的「修改」展开（默认收成一行摘要，#1083），再在「可以用的 Agent」里选它。
  */
 async function grantSutAgent(page: Page) {
+	const toggle = page.getByTestId("grants-summary-toggle");
+	if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+	await expect(toggle).toHaveAttribute("aria-expanded", "true");
 	await page.getByTestId("grants-agents-open").click();
 	await page.getByRole("option", { name: SUT_AGENT, exact: true }).click();
 	await page.keyboard.press("Escape");

@@ -1,3 +1,4 @@
+import { sameJson } from "@sfly/orchestration";
 import { type ParamDeclView, SECRET_MASK } from "@sfly/schema";
 import { z } from "zod";
 
@@ -43,6 +44,23 @@ export function lockedValue(p: ParamDeclView, value: unknown): FieldValue {
 export function defaultFieldValue(p: ParamDeclView): FieldValue {
 	if (p.type === "boolean" && hasSecretRef(p)) return "";
 	return fieldValue(p, p.secret ? undefined : p.default);
+}
+
+/**
+ * 现在填的就是默认值（#1086：一样时不再写「默认 X」）。表单里的值是字符串：数字按数值比（留空不算），JSON 按解析之后的内容比
+ * （对象不看键的顺序，数组看顺序，`sameJson`），字符串原样比——默认值本身是空字符串时，留空就是一样。
+ */
+export function sameAsDefault(param: ParamDeclView, value: FieldValue | undefined): boolean {
+	if (typeof value !== "string") return false;
+	if (param.type === "number") return value.trim() !== "" && Number(value) === param.default;
+	if (param.type === "json") {
+		try {
+			return sameJson(JSON.parse(value), param.default);
+		} catch {
+			return false;
+		}
+	}
+	return value === param.default;
 }
 
 /** 值里有没有掩码：按 secret 值打码过的值（字符串里、JSON 的键和值里），原值读不回来（#485）。 */
