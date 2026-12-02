@@ -4,8 +4,9 @@
 起一个单独的探针容器（`sfly-aeval-<槽位>-rpcprobe`，工作台镜像，每次重建），放进**产品的远程工具扩展**
 （从助手镜像里取 `dist/extension.mjs`，#552 起；以前用的是评测集臂 B 的原型扩展），
 在里面起假的模型端点，
-照 `container/rpcprobe_run.py` 逐题做实验；这里对着它记下的观察下结论，写 `rpcprobe.md` 和
-`rpcprobe.json`。
+照 `container/rpcprobe_run.py` 逐题做实验；这里对着它记下的观察下结论
+（每题的判定在 `rpcprobe_judge.py`、`rpcprobe_judge_interrupt.py`），
+写 `rpcprobe.md` 和 `rpcprobe.json`。
 第 1 题的对照是臂 A（原版 pi，工具在本地执行）在开发环境里跑的同一个工具自检剧本。
 
 以后升级 pi（或者改了产品的扩展）时重跑它：协议里「依赖 pi 的几条是 rpcprobe 测过的」靠它。
@@ -15,18 +16,42 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from aeval import docker as d
-from aeval.classify import read_events, tool_result_text
+from aeval.classify import read_events
 from aeval.env import ASSISTANT_ENV, Stack
 from aeval.models import FAKE, Model, load_models
+from aeval.rpcprobe_judge import (
+    Q8_VARIANTS,
+    UNFINISHED,
+    Verdict,
+    gone_after,
+    judge_q1,
+    judge_q2,
+    judge_q3,
+    judge_q4,
+    judge_q5,
+    judge_q6,
+    judge_q7,
+    judge_q8,
+    judge_q9,
+    judge_q10,
+    parse_watch,
+)
+from aeval.rpcprobe_judge_interrupt import (
+    judge_q11,
+    judge_q12,
+    judge_q13,
+    judge_q14,
+    judge_q15,
+    judge_q16,
+    judge_q17,
+)
 from aeval.session import run_session
-from aeval.toolcheck import EXPECT_B, ToolCheck
+from aeval.toolcheck import ToolCheck
 
 PROBE_DIR = "/opt/aeval-probe"
 ROOT = "/root/rpcprobe"

@@ -1,5 +1,11 @@
 """探针的判定，第 11–17 题（#544 打断协议依赖的那几条）（rpcprobe.py 用）。"""
 
+from __future__ import annotations
+
+from typing import Any
+
+from aeval.rpcprobe_judge import FAILS, HOLDS, UNFINISHED, Verdict
+
 # ---- 544-B 先测的七题 ----
 
 STEER_A = "插话一：先别改测试"

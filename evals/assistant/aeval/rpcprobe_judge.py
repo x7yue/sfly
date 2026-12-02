@@ -1,4 +1,18 @@
-"""探针（#539）的判定，第 1–10 题（启动参数下 pi 怎么表现）：结论常量、`Verdict` 和每题的判定（rpcprobe.py 用）。"""
+"""探针（#539）第 1–10 题的判定（启动参数下 pi 怎么表现）：结论常量、`Verdict` 和每题的判定。
+
+rpcprobe.py 用；第 11–17 题在 rpcprobe_judge_interrupt.py。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from aeval.classify import tool_result_text
+from aeval.toolcheck import EXPECT_B
 
 HOLDS = "成立"
 FAILS = "不成立"
