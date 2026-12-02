@@ -97,7 +97,7 @@ export const AdminActionDone = z.discriminatedUnion("kind", [
 	z.object({ kind: z.literal("member_removed"), login_name: z.string(), role: ProjectRoleName }),
 	/** 建了场景。 */
 	z.object({ kind: z.literal("scenario_created"), scenario_id: z.string(), name: z.string() }),
-	/** 保存了场景的一个版本。 */
+	/** 存出了场景的一个新版本：保存版本（`versions`）、按操作改（`edits`）、恢复历史版本（`restore`）都是这一种（#1114）。 */
 	z.object({
 		kind: z.literal("scenario_version_saved"),
 		scenario_id: z.string(),
