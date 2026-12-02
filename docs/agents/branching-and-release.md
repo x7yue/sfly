@@ -7,7 +7,7 @@ GitHub 上的规则集（`gh api repos/x7yue/sfly/rulesets`）强制执行下面
 
 - 只能经 PR 以 squash 方式合入，必须通过 CI 的 `check` 与 `e2e`；不能直接推送、强制推送或删除。
 - 没有任何人可以绕过，包括代理：代理用的是维护者自己的 GitHub 身份，给维护者留的绕过权限代理也能用。
-  紧急情况下由维护者在仓库设置里临时停用规则集 `main`，处理完立即恢复。
+  紧急情况下由维护者在仓库设置里临时停用规则集 `main`，处理完立即恢复。什么算紧急、何时恢复靠维护者判断：规则集停用期间什么都不拦，也没有检查提醒恢复。
 - 不要求 PR 基于最新的 `main`：合入后 `main` 上的 CI 仍会运行，发版前要求它通过。
 - 目标是 `main` 的 PR，只在维护者明确说了可以合之后才合入（由维护者自己合，或者他明确让代理合）。没有得到明确的话，
   让 PR 保持打开，在报告里说明它在等维护者。
@@ -61,13 +61,13 @@ Cindy worktree 自动生成的 `cindy/<名字>` 分支，推送前改成上面�
 - 推送前的钩子（`.githooks/pre-push`）检查分支名（见「分支命名」），再跑版本号、生成代码、lint、类型检查；测试由 CI 负责，推送前想自己跑用 `pnpm test`。
 - `check` 是汇总：`rust`、`py`、`ts`、`package` 四个 job 全部成功它才通过。`e2e` 也是汇总：端到端测试分 4 片并行
   （`e2e (1/4)` 到 `e2e (4/4)`），全部成功它才通过。规则集只认 `check` 与 `e2e` 这两个名字。
-- CI 失败时先用 `pnpm ci:failures <运行 ID>` 看失败的测试和断言差异，不用下载完整日志。
+- CI 失败时先用 `pnpm ci:failures <运行 ID>` 看失败的测试和断言差异，不用下载完整日志。这是排查的做法，不是规则，没有检查。
 
 ## PR
 
 - 新增 ADR 的 PR，合入前先把最新的目标分支合进自己的分支：`pnpm lint:docs` 会拿它和目标分支比，能发现编号这期间被占用；两个 PR 同时开着、各自拿了同一个编号时，检查单靠自己拦不住，后合入的那个要在先合入之后再合一次目标分支。
   CI 里目标分支取自 PR；本地默认和 `origin/main` 比，目标是 `dev` 的分支用 `ADR_BASE_REF=origin/dev pnpm lint:docs`。
-- `.github/pull_request_template.md` 是新 PR 描述的默认内容，只列 CI 查不出来的三条提醒（修偶发失败写明加压复现、关键路径贴性能结论、新增 ADR 先合目标分支），别的规则不放进去。
+- `.github/pull_request_template.md` 是新 PR 描述的默认内容，只列 CI 查不出来的三条提醒（修偶发失败写明加压复现、关键路径贴性能结论、新增 ADR 先合目标分支），别的规则不放进去。靠判断：模板里放什么要看那条规则 CI 能不能查，改模板的 PR 由审查看。
 - 标题用祈使句：squash 合入后它就是 `main` 上的提交标题（GitHub 自动追加 ` (#编号)`），各提交的信息成为正文。
 - 加上分类标签，Release 说明按它分组（`.github/release.yml`）：`enhancement` 新功能、`bug` 修复、`documentation` 文档；其余归入「其他」。
   标题和标签靠判断：中文的祈使语气机器判断不了，分哪一类要读懂改动。
@@ -76,6 +76,7 @@ Cindy worktree 自动生成的 `cindy/<名字>` 分支，推送前改成上面�
   - 不兼容的变化：删除或改名领域、方法、字段、事件；请求里新增必填的字段，或者可选的字段变成必填；字段的类型变了，或者响应里的枚举多了值（页面里穷举它的代码要跟着改）；响应里去掉字段，或者字段从总有值变成可能为空。只新增方法、可选的请求字段或响应字段不算。
   - 生成的类型提交在仓库里，看 PR 的 diff 里 `packages/client/src/generated/` 的变化来判断。
 - 用 `gh pr merge <编号> --auto --squash` 合入：先满足目标分支那一节（「`main`（强制）」或「`dev`（强制）」）的合入条件，再开自动合并；CI 通过后自动合入并删除分支，不用守着 CI。
+  只能 squash、要等 `check` 与 `e2e` 由规则集强制；用不用 `--auto`、开之前满没满足合入条件靠判断（同「`dev`（强制）」最后一条）。
 
 ### 关键路径的改动要贴 `pnpm perf` 结果
 
@@ -95,6 +96,8 @@ Cindy worktree 自动生成的 `cindy/<名字>` 分支，推送前改成上面�
 - 只改了其中一段时可以先用 `pnpm perf --only <项>` 排查（`pnpm perf --list` 列出各项），贴进 PR 的是完整一次的报告。
 - 长时负载测试 `pnpm perf:soak`（默认 1 小时，`--duration` 指定）只在维护者要求时运行，同样贴报告。要不要跑由维护者定，没有检查。
 
+这一节除了「PR 信息」的提醒都靠作者和审查：性能测试不进 CI，PR 里贴没贴、贴的是不是完整一次、变差的原因说没说清，CI 查不到；提醒只警告不失败，因为只改注释也会命中。
+
 ### 专项测量
 
 为做决定而做的测量（比较两种实现、找瓶颈、验证一个假设），不属于 `pnpm perf` 的固定项目，按下面的规则留存，
@@ -112,7 +115,8 @@ Cindy worktree 自动生成的 `cindy/<名字>` 分支，推送前改成上面�
 
 1. 从 `main` 新建 `release/X.Y.Z`，运行 `pnpm release:version set X.Y.Z`，提交并开 PR。
    同一个 PR 里把控制面最低支持的 Agent 版本（`apps/server/src/agents/min-agent-version.ts` 的 `MIN_AGENT_VERSION`）改成上一个 Release，
-   并删掉只为更旧的 Agent 留的兼容分支（docs/ARCHITECTURE.md §5.5「最低支持的 Agent 版本」）；发版的 tag 检查会核对它。
+   并删掉只为更旧的 Agent 留的兼容分支（docs/ARCHITECTURE.md §5.5「最低支持的 Agent 版本」）；发版的 tag 检查会核对版本号。
+   兼容分支删没删干净靠审查：哪段代码只为更旧的 Agent 留着要读代码。
 2. 在这个分支上、提交好之后运行 `pnpm perf --release`（必跑，约 10 分钟：release 构建的 Agent、打包后的控制面与本机
    PostgreSQL，docs/ARCHITECTURE.md §7.6）。它与 `pnpm perf` 相同，只是通过后再把报告存进 `docs/perf/X.Y.Z/report.{json,md}`；
    有未提交的改动、被中断或结论不通过（硬性断言不满足或某项出错）时不存，命令以退出码 1 结束并说明原因。
@@ -124,7 +128,7 @@ Cindy worktree 自动生成的 `cindy/<名字>` 分支，推送前改成上面�
    Release 说明里的变更列表从上一个平台版本起算（见下文「变更列表的起点」）。
 
 - 版本号：0.x 阶段新功能升次版本号，修复升补丁版本号；只支持 `X.Y.Z`（ADR 0010）。格式由 `scripts/release/version.sh` 检查；升哪一位靠判断：要看这一版有没有新功能。
-- 只发布 `main` 上的提交，不维护旧版本的修复分支：有问题就修复后发新的补丁版本。
+- 只发布 `main` 上的提交，不维护旧版本的修复分支：有问题就修复后发新的补丁版本。前半句由 `release.yml` 检查（提交要在 `main` 上，见第 4 步）；不开修复分支是约定，靠判断，GitHub 上没有拦的规则。
 - `v*` tag 推送后不能更新或删除（强制），Release 发布后附件与 tag 都不能修改（Immutable releases）。发错版本时，发一个新的补丁版本。
 
 ## 发布 sfly-std
@@ -141,7 +145,7 @@ Cindy worktree 自动生成的 `cindy/<名字>` 分支，推送前改成上面�
    后发布。不标为 Latest，不推镜像，不自动登记到控制面（部署者以平台管理员的身份发布到公共项目，`POST /projects/public/packages`，步骤见开发文档「标准节点」页）。发布说明后面附上与上一个 `std-vX.Y.Z` 相比的变更列表，
    首次发布不附。
 
-- 发布前在本地 dry-run：`bash scripts/release/std.sh pack std-vX.Y.Z`，产物在 `out/std/`，与 Release 附件相同，只是不上传。
+- 发布前在本地 dry-run：`bash scripts/release/std.sh pack std-vX.Y.Z`，产物在 `out/std/`，与 Release 附件相同，只是不上传。跑没跑 dry-run 不留痕迹，靠自觉；工作流里的 `std.sh pack` 会做同样的检查，dry-run 只是让问题早一点暴露。
 - 与平台一样只支持 `X.Y.Z`，发布后不可修改；发错时发新的补丁版本。
 
 ## 变更列表的起点
@@ -153,7 +157,7 @@ tag，可能跨系列选到另一边的，所以两个工作流都显式指定�
 已发布 Release 的说明里。与「跨版本自更新测试」的「上一个 Release」是同一个定义，选择逻辑都在 `scripts/release/previous-tag.sh`
 （从标准输入读候选 tag）。
 
-- 发版前在本地确认起点（sfly-std 传 `std-vX.Y.Z`），工作流的日志里也会打印「变更列表起点」：
+- 发版前在本地确认起点（sfly-std 传 `std-vX.Y.Z`），工作流的日志里也会打印「变更列表起点」。确认这一步靠自觉；选起点的逻辑由下面的测试守着：
 
   ```sh
   gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName' |
@@ -186,4 +190,4 @@ Agent 只跟随控制面的版本（ADR 0014）：升级控制面后，旧 Agent
 替换后没有以当前版本握手。这说明当前控制面与已经部署出去的上一个版本的 Agent 不兼容，升级后那些 Agent 会掉线或丢任务：
 修改当前代码，让它继续理解旧 Agent 的消息（proto 只做向后兼容的新增，新增的语义在旧 Agent 不发送时保持原样）。不要跳过或放宽
 这项测试来发版，也不能靠修改已发布的 Release 修复（Release 不可变）。确实需要不兼容的改动时，先与维护者确认，并在 Release 说明里
-写明老 Agent 要手动升级。改测试算不算放宽要读懂改动，靠审查。`fetch:previous-agent` 本身失败（下载或校验不过）时查 `gh` 的登录、网络和那个 Release 的附件。
+写明老 Agent 要手动升级。改测试算不算放宽要读懂改动，靠审查；确认和 Release 说明也靠判断，CI 只查兼容性测试本身过不过。`fetch:previous-agent` 本身失败（下载或校验不过）时查 `gh` 的登录、网络和那个 Release 的附件。
