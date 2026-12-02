@@ -10,6 +10,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { credentialRequiredMessage } from "../auth/access-rules.js";
 import type { Db } from "../db/database.js";
 import { parseProjectId } from "../projects/project-id.js";
+import type { AssistantReadiness } from "../sessions/assistant-readiness.js";
 import { FollowOverflowError } from "../sessions/follow.js";
 import {
 	type GrantChange,
@@ -19,7 +20,8 @@ import {
 	normalizeGrants,
 	readGrants,
 } from "../sessions/session-grants.js";
-import type { Outcome, SessionService } from "../sessions/session-service.js";
+import type { Outcome } from "../sessions/session-outcome.js";
+import type { SessionService } from "../sessions/session-service.js";
 import {
 	SessionNotFoundError,
 	type SessionRow,
@@ -57,8 +59,10 @@ const refuse = (reply: FastifyReply, outcome: Extract<Outcome<unknown>, { ok: fa
 export interface SessionRouteDeps {
 	db: Db;
 	sessions: SessionStore;
-	/** 写接口和就绪状态（src/sessions/session-service.ts）。 */
+	/** 写接口（src/sessions/session-service.ts）。 */
 	service: SessionService;
+	/** 就绪状态（src/sessions/assistant-readiness.ts），列出会话和读一个会话时带上。 */
+	readiness: AssistantReadiness;
 	sse: Sse;
 }
 
@@ -69,7 +73,7 @@ export interface SessionRouteDeps {
  * 新建返回 201 和新会话；发话返回这句话的序号；停止返回会话（这一轮的 `turn_end` 由助手服务的事件带回来）。
  */
 export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDeps): void {
-	const { db, sessions, service, sse } = deps;
+	const { db, sessions, service, readiness, sse } = deps;
 
 	/**
 	 * 会话的视图：列表项的字段加项目、就绪状态和在等谁（排队中时有排第几和在等谁）；`lastOutcome` 不给时现读
@@ -84,7 +88,7 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 				queue.position,
 			),
 			project: row.projectId,
-			readiness: await service.readiness(row.projectId),
+			readiness: await readiness.get(row.projectId),
 			waiting_for: queue.waitingFor,
 			grants: await readGrants(db, row.id),
 		};
@@ -96,7 +100,7 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 			return projectNotFound(reply);
 		}
 		const { sessions: items, truncated } = await sessions.list(project);
-		return { readiness: await service.readiness(project), sessions: items, truncated };
+		return { readiness: await readiness.get(project), sessions: items, truncated };
 	});
 
 	contractRoute(app, sessionsApi.create, async ({ params, body }, reply, request) => {
