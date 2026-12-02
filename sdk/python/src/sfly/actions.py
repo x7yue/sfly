@@ -266,10 +266,6 @@ def _depth_then_id(rec: _Record) -> tuple[int, int]:
     return rec.depth, rec.id
 
 
-def _by_id(rec: _Record) -> int:
-    return rec.id
-
-
 def _capped(stamp: tuple[int, int] | None) -> dict[str, int | None]:
     return {
         "capped_ts": stamp[0] if stamp else None,

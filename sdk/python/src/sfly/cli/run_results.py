@@ -95,13 +95,6 @@ def _wanted(index: RunIndex, node_refs: Sequence[str] | None) -> set[tuple[str, 
     return {(n.chain_instance_id, n.node_id) for n in selection.nodes}
 
 
-def _named(node: RunNode, attempt: int | None, retried: bool) -> str:
-    """`链:节点[#尝试][「显示名称」]`。"""
-    return with_display_name(
-        NodeRef(node.chain, node.node_id, attempt).format(retried=retried), node.display_name
-    )
-
-
 def _place(node: RunNode, attempt: int | None = None) -> dict[str, Any]:
     """`--json` 里一行结果所属的节点和尝试。"""
     return {
