@@ -236,7 +236,16 @@ def _run_group_hint(first: str) -> str:
     )
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def subcommands(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
+    """parser 的子命令（没有子命令时是空的）。"""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return dict(action.choices)
+    return {}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """sfly 的命令和子命令。文档里写的 sfly 命令对着它查（scripts/doc_commands.py）。"""
     parser = argparse.ArgumentParser(prog="sfly", description="sfly 命令行：开发节点包、操作平台")
     parser.add_argument("--version", action="version", version=f"sfly {__version__}")
     sub = parser.add_subparsers(dest="command")
@@ -368,7 +377,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         description="操作平台上的运行。本地调试已改为 sfly debug <节点>。",
     )
     run_sub = p_run.add_subparsers(dest="run_command", metavar="子命令", required=True)
-    run_commands = run_sub.choices
     run_exec.register(run_sub)
     run_logs.register(run_sub)
     run_artifacts.register(run_sub)
@@ -401,10 +409,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     package.register(sub)
     operation.register(sub)
     api.register(sub)
+    return parser
 
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments[:1] == ["run"] and len(arguments) > 1:
-        known = {*run_commands, "-h", "--help"}
+        known = {*subcommands(subcommands(parser)["run"]), "-h", "--help"}
         if arguments[1] not in known:
             write(_run_group_hint(arguments[1]), sys.stderr)
             return 2
