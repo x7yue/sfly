@@ -301,6 +301,9 @@ export const PROJECTS = {
 	role: { read_only: "只读", editor: "编辑者", project_admin: "项目管理员" },
 	platformAdmin: "平台管理员",
 	settings: "项目设置",
+	/** 只有「管理」范围才能看的项目页（项目令牌、项目密钥），没有它的人看到的（#1075）。 */
+	manageRequiredTitle: (what: string) => `查看和管理${what}要这个项目的「管理」范围`,
+	manageRequiredDescription: "请这个项目的项目管理员操作；项目设置里列着成员和各自的角色。",
 	create: "建项目",
 	rename: "改显示名",
 	members: "成员",
@@ -393,6 +396,8 @@ export const RUN_NOTIFICATION_STATUS_LABEL: Record<RunNotificationState["status"
 export const FEISHU_BOT_SETUP = {
 	add: "在飞书群里添加「自定义机器人」，把它的 Webhook 地址登记到这里。",
 	noSignature: "sfly 不支持签名校验，机器人的安全设置请用关键词或 IP 白名单。",
+	/** 没有「管理」范围的人看到的：登记、替换、删除、发送测试消息都要它（服务端照样检查）。 */
+	manageOnly: "登记、修改机器人和发送测试消息要项目的「管理」范围。",
 } as const;
 
 /**
