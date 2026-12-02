@@ -146,3 +146,28 @@ export function orderOperations(list: readonly PendingOperationView[]): PendingO
 		return b.created_at.localeCompare(a.created_at);
 	});
 }
+
+/** 每个会话有几条待批准的操作（`GET /projects/:project/pending-operations?status=pending`，#1085）：会话列表的状态一列写「待批准 N」。 */
+export function pendingBySession(
+	operations: readonly Pick<PendingOperationView, "session_id" | "status">[],
+): Map<string, number> {
+	const counts = new Map<string, number>();
+	for (const operation of operations) {
+		if (operation.status !== "pending") continue;
+		counts.set(operation.session_id, (counts.get(operation.session_id) ?? 0) + 1);
+	}
+	return counts;
+}
+
+/**
+ * 当前用户能处理的待批准的操作有几条（侧边栏「助手」的角标，#1085）：他有这一种要的范围（`decisionState` 的同一个判断）。
+ * 不知道他的范围时是 0：不为拿不准的东西喊人。
+ */
+export const approvableCount = (
+	operations: readonly Pick<PendingOperationView, "kind" | "status">[],
+	scopes: ProjectScopes,
+): number =>
+	operations.filter((operation) => {
+		const state = decisionState(operation, scopes);
+		return state.show && state.enabled;
+	}).length;

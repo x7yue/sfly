@@ -2850,3 +2850,10 @@ test("项目设置：成员（项目管理员看到的改角色、移除）和�
 	await expect(page.locator("[data-admin-action]").first()).toContainText("被拒绝（404）");
 	await expect(page).toHaveScreenshot("project-settings.png", { fullPage: true });
 });
+
+test("项目设置：还没有平台管理员的操作时说明只写一次（#1089）", async ({ page }) => {
+	await page.goto("/p/default/settings");
+	const section = page.getByRole("region", { name: "平台管理员的操作" });
+	await expect(section.getByRole("region", { name: "还没有平台管理员的操作" })).toBeVisible();
+	await expect(page).toHaveScreenshot("project-settings-empty.png", { fullPage: true });
+});

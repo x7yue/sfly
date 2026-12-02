@@ -14,6 +14,7 @@ import { Page, PageHeader, Panel } from "#/components/page";
 import { StatusPill } from "#/components/status";
 import { MemberText, UntrustedText } from "#/components/untrusted-text";
 import { DeleteBotDialog, RegisterBotDialog, ReplaceWebhookDialog } from "#/feishu-bots/dialogs";
+import { testResultCodes } from "#/feishu-bots/test-result";
 import { apiQuery, callApi } from "#/lib/api";
 import { DELIVERY, FEISHU_BOT_SETUP, PAGE } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
@@ -233,10 +234,7 @@ function TestResult({ result }: { result: FeishuTestResult }) {
 			</StatusPill>
 		);
 	}
-	const codes = [
-		result.feishu_code !== null && `飞书错误码 ${result.feishu_code}`,
-		result.http_status !== null && `HTTP ${result.http_status}`,
-	].filter(Boolean);
+	const codes = testResultCodes(result);
 	return (
 		<div className="flex flex-col gap-0.5">
 			<StatusPill kind="failed">测试失败</StatusPill>
