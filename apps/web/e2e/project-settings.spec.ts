@@ -138,12 +138,23 @@ test.describe("项目设置", () => {
 		// 平台管理员的操作：从新到旧三条，项目管理员自己的那次写不在里面。
 		const rows = records(page).locator("[data-admin-action]");
 		await expect(rows).toHaveCount(3);
+		// 改场景的名称这一版没有写明做了什么：照旧写接口和资源。
 		await expect(rows.nth(0)).toContainText("PATCH /orchestrations/:id");
 		await expect(rows.nth(0)).toContainText("只读（角色不够）");
-		await expect(rows.nth(1)).toContainText("PUT /projects/:project/members/:login_name");
+		// 加成员、建场景写明做了什么（#1089），接口和资源收进后面那个按钮的提示里。场景名是建的时候的，之后改名不跟着变。
+		await expect(rows.nth(1)).toContainText("加了成员 newbie（编辑者）");
+		await expect(rows.nth(1)).not.toContainText("PUT /projects/:project/members/:login_name");
 		await expect(rows.nth(1)).toContainText("不是成员");
 		await expect(rows.nth(1)).toContainText("做成了（200）");
-		await expect(rows.nth(2)).toContainText("POST /projects/:project/orchestrations");
+		await rows.nth(1).getByRole("button", { name: "接口和资源" }).hover();
+		await expect(page.locator('[data-slot="tooltip-content"]')).toContainText(
+			"PUT /projects/:project/members/:login_name",
+		);
+		await expect(rows.nth(2)).toContainText("建了场景「平台管理员建的场景」");
+		await expect(rows.nth(2).getByRole("link", { name: "平台管理员建的场景" })).toHaveAttribute(
+			"href",
+			`/p/${PROJECT}/orchestrations/${scenario}`,
+		);
 		for (const i of [0, 1, 2]) {
 			await expect(rows.nth(i)).toContainText("root");
 			await expect(rows.nth(i)).toContainText("令牌「巡检脚本」");
@@ -165,7 +176,10 @@ test.describe("项目设置", () => {
 		await signIn(context, controlPlane, "lead");
 		await page.goto(`/p/${PROJECT}/settings`);
 		await expect(memberRow(page, "lead")).toBeVisible();
-		await expect(page.getByText("平台管理员没有在这个项目里做过越权的写操作")).toBeVisible();
+		// 空状态只说还没有；说明只在小标题下面那一段（#1089）。
+		await expect(page.getByRole("region", { name: "还没有平台管理员的操作" })).toHaveText(
+			"还没有平台管理员的操作",
+		);
 
 		// 加人：登录名写法不对先在表单里说；没有这个用户照控制面的说法写；加上之后在列表里。
 		await page.getByRole("button", { name: "加成员" }).click();
@@ -215,7 +229,10 @@ test.describe("项目设置", () => {
 
 		// 他是项目管理员，这些写都是角色本来就够的：记录页仍然是空的。
 		await page.reload();
-		await expect(page.getByText("平台管理员没有在这个项目里做过越权的写操作")).toBeVisible();
+		// 空状态只说还没有；说明只在小标题下面那一段（#1089）。
+		await expect(page.getByRole("region", { name: "还没有平台管理员的操作" })).toHaveText(
+			"还没有平台管理员的操作",
+		);
 	});
 
 	test("平台管理员在项目切换里建项目：标识写法不对、第一位管理员不存在都写明原因；建好跳到新项目的设置页，指定的人是项目管理员、记录页有这两条", async ({
@@ -247,7 +264,9 @@ test.describe("项目设置", () => {
 		// 建的人不是成员：建项目和授予管理员各记一条（#939），记录页看得到。
 		const rows = records(page).locator("[data-admin-action]");
 		await expect(rows).toHaveCount(2);
-		await expect(records(page)).toContainText("POST /projects");
+		// 建项目时授予别人第一位项目管理员的两条：写明做了什么（#1089）。两条同一个时刻，先后按随机的 ID，不按行比。
+		await expect(records(page)).toContainText("加了成员 lead（项目管理员）");
+		await expect(records(page)).toContainText("建了项目「支付线」");
 	});
 
 	test("平台管理员的操作里的令牌名、资源的定位值（飞书机器人名，库里的旧值）：看不见的字符写出来，不原样留下", async ({
@@ -277,6 +296,8 @@ test.describe("项目设置", () => {
 					route: "DELETE /projects/:project/feishu-bots/:name",
 					resource_kind: "feishu_bot",
 					resource_id: hostile("值班群"),
+					// 删除飞书机器人这一版没有写明做了什么：照旧写接口和资源。
+					done: null,
 				},
 				...body.actions.map((a) => ({ ...a, token_name: hostile("巡检脚本") })),
 			];
