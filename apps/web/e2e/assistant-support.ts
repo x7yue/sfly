@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Page, Route } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 import type { Readiness, SessionEvent } from "@sfly/schema";
 
 // 助手页和会话页的端到端测试共用（#542）：控制面是真的（会话、事件读出来的是库里的），会话的写接口和助手服务
@@ -282,3 +282,11 @@ export async function stubSessionDetail(
 }
 
 export { json as fulfillJson };
+
+/** 会话的权限默认收成一行摘要（#1083）：展开成开关和三组勾选。 */
+export async function openPermissions(page: Page): Promise<void> {
+	const toggle = page.getByTestId("grants-summary-toggle");
+	await expect(toggle).toHaveAttribute("aria-expanded", /true|false/);
+	if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+	await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}

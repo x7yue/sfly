@@ -234,10 +234,12 @@ test("范围和尝试沿用底部面板的切换；没有动作的节点写明�
 	await expect(bp.getByRole("region", { name: "probe 还没有记录动作" })).toBeVisible();
 	await expect(tabOf(page)).toHaveAccessibleName("动作");
 
-	// 不选节点：动作是按任务记的，先选一个节点。
+	// 不选节点：动作是按任务记的，「动作」页签不可点，面板回到日志（#1060）；选中节点后再切过去。
 	await bp.getByRole("button", { name: /^清除范围/ }).click();
-	await expect(bp.getByText("在时间线上选中一个节点，查看它的动作。")).toBeVisible();
+	await expect(tabOf(page)).toHaveAttribute("aria-disabled", "true");
+	await expect(bp.getByRole("tab", { name: "日志" })).toHaveAttribute("aria-selected", "true");
 	await nodeButton(page, "verify").click();
+	await tabOf(page).click();
 	await expect(actionTable(page)).toBeVisible();
 });
 

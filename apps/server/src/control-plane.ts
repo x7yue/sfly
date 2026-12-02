@@ -80,6 +80,7 @@ import { moveVersionSecrets } from "./secrets/version-secret-move.js";
 import { AssistantClient } from "./sessions/assistant-client.js";
 import { assistantSetup } from "./sessions/assistant-config.js";
 import { AssistantConnection } from "./sessions/assistant-connection.js";
+import { AssistantReadiness } from "./sessions/assistant-readiness.js";
 import { probeConfig } from "./sessions/probe-config.js";
 import { SessionService } from "./sessions/session-service.js";
 import { SessionStore } from "./sessions/session-store.js";
@@ -509,22 +510,32 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		probe: options.workbenchProbe ?? httpProbe,
 		log: (message, error) => logError(`sfly: ${message}`, error),
 	});
-	const sessionService = new SessionService({
-		sessions,
+	// 事件连接连不上时兜底不判中断、也不开始新的一轮；连接还没建好（只有配置了助手服务时才有这个函数）就是没连上。
+	const assistantConnected = assistantClient && {
+		assistantConnected: (): boolean => assistantConnection?.connected ?? false,
+	};
+	// 助手此刻能不能用：只构造这一个，会话服务和会话路由拿同一个（`/health` 的缓存和「同时来的请求共用一次」靠只有一个实例）。
+	const readiness = new AssistantReadiness({
+		setup: assistant,
+		client: assistantClient,
 		db: database.db,
 		hub,
+		clock,
+		workbench,
+		exposure,
+		...assistantConnected,
+		log: (message, error) => logError(`sfly: ${message}`, error),
+	});
+	const sessionService = new SessionService({
+		sessions,
 		clock,
 		peerTickets,
 		setup: assistant,
 		client: assistantClient,
-		workbench,
-		exposure,
+		readiness,
 		...(options.sessionStopGraceMs !== undefined && { stopGraceMs: options.sessionStopGraceMs }),
 		...(options.onSessionEnded && { onEnded: options.onSessionEnded }),
-		// 事件连接连不上时兜底不判中断、也不开始新的一轮；连接还没建好（只有配置了助手服务时才有这个函数）就是没连上。
-		...(assistantClient && {
-			assistantConnected: (): boolean => assistantConnection?.connected ?? false,
-		}),
+		...assistantConnected,
 		log: (message, error) => logError(`sfly: ${message}`, error),
 	});
 	const api = buildHttpApi({
@@ -541,6 +552,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		actions,
 		sessions,
 		sessionService,
+		readiness,
 		metrics,
 		metricQueries,
 		retention,

@@ -41,6 +41,7 @@ import { FormAlert, FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Segmented } from "@/components/ui/segmented";
+import { issuableScopes } from "./state";
 
 /**
  * 令牌的弹窗（ADR 0029「凭据」）：签发（成功后只显示这一次原值）、吊销确认。
@@ -55,9 +56,6 @@ function useInvalidateTokens() {
 	const queryClient = useQueryClient();
 	return () => queryClient.invalidateQueries({ queryKey: domainKey(tokensApi.listPersonal) });
 }
-
-/** 项目令牌自己不能带「管理」：成员和角色的管理只能由人做（控制面也会拒绝，这里不给选）。 */
-const PROJECT_TOKEN_SCOPES: readonly Scope[] = SCOPES.filter((scope) => scope !== "manage");
 
 /** 签发令牌：名称、范围、（个人令牌）限定项目、有效期。成功后同一个弹窗里显示原值，关掉就再也看不到。 */
 export function IssueTokenDialog({
@@ -129,7 +127,7 @@ export function IssueTokenDialog({
 	};
 	// 提交过一次、上面还标着问题时「签发」不可用（改好之后恢复）：报着错的时候它看起来不该能点。
 	const blocked = submitted && Object.values(problems).some((problem) => problem !== undefined);
-	const choices = project ? PROJECT_TOKEN_SCOPES : SCOPES;
+	const choices = issuableScopes(project ? "project" : "personal");
 	const toggle = (scope: Scope, checked: boolean) =>
 		setScopes((current) =>
 			checked
