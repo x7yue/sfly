@@ -11,6 +11,7 @@ import {
 	maskedRerunParams,
 	paramField,
 	paramsSchema,
+	sameAsDefault,
 	toParamFields,
 	toParams,
 } from "./trigger-form";
@@ -259,5 +260,25 @@ describe("参数名叫 constructor、toString（#917）", () => {
 		expect(Object.getOwnPropertyDescriptor(params, "__proto__")?.value).toEqual({ a: 1 });
 		expect(Object.getPrototypeOf(params)).toBe(Object.prototype);
 		expect(JSON.stringify(params)).toBe('{"__proto__":{"a":1}}');
+	});
+});
+
+describe("sameAsDefault：值等于默认值时不写「默认 X」（#1086）", () => {
+	const p = (type: ParamDeclView["type"], value: unknown): ParamDeclView =>
+		({ name: "x", type, required: false, secret: false, default: value }) as ParamDeclView;
+	it("字符串原样比：默认值本身是空字符串时，留空就是一样", () => {
+		expect(sameAsDefault(p("string", ""), "")).toBe(true);
+		expect(sameAsDefault(p("string", "staging"), "staging")).toBe(true);
+		expect(sameAsDefault(p("string", "staging"), "")).toBe(false);
+	});
+	it("数字按数值比，留空不算", () => {
+		expect(sameAsDefault(p("number", 30), "30")).toBe(true);
+		expect(sameAsDefault(p("number", 30), "30.0")).toBe(true);
+		expect(sameAsDefault(p("number", 0), "")).toBe(false);
+	});
+	it("JSON 按内容比：对象不看键的顺序，数组看顺序", () => {
+		expect(sameAsDefault(p("json", { a: 1, b: 2 }), '{"b":2,"a":1}')).toBe(true);
+		expect(sameAsDefault(p("json", { a: [1, 2] }), '{"a":[2,1]}')).toBe(false);
+		expect(sameAsDefault(p("json", { a: 1 }), "{不是 JSON")).toBe(false);
 	});
 });

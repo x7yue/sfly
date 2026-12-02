@@ -16,6 +16,7 @@ import { AlertTriangleIcon, CheckIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Banner } from "#/components/feedback/banner";
 import { ErrorMessage } from "#/components/feedback/error-message";
+import { notify } from "#/components/feedback/notify";
 import { ErrorState } from "#/components/feedback/states";
 import { StatusPill } from "#/components/status";
 import { MemberText, UntrustedParts, UntrustedText } from "#/components/untrusted-text";
@@ -23,10 +24,11 @@ import { ApiError, apiQuery, callApi } from "#/lib/api";
 import { shortId } from "#/lib/format";
 import { useIdentity } from "#/lib/identity";
 import { INLINE_LINK } from "#/lib/inline-link";
+import { member } from "#/lib/member-fields";
 import { shownParts } from "#/lib/message-parts";
 import { own } from "#/lib/own";
 import { useProject } from "#/lib/project";
-import { partsText, untrustedPartsPlain } from "#/lib/untrusted-text";
+import { fixed, joinParts, partsText, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { writeRunView } from "#/monitor/live-run";
 import { unusablePresetNotice } from "#/presets/invalid-preset";
 import { declsForPreset, draftFromFormValues, lockedText } from "#/presets/preset-form";
@@ -95,6 +97,8 @@ export function TriggerForm({
 	// 管理预设的对话框：列表，或者「存为预设」时直接是带着现在填的值的新建表单。
 	const [manage, setManage] = useState<OpeningView | null>(null);
 	const presetSelect = useRef<HTMLSelectElement>(null);
+	// 「存为预设」刚新建的预设（#1086）：弹窗关掉，表单选上它（预检刷新之后它才在 `preflight.presets` 里）。
+	const [created, setCreated] = useState<PresetView | null>(null);
 
 	useEffect(() => {
 		if (!preflight.data) onState({ canSubmit: false, pending: false, version: null });
@@ -129,6 +133,8 @@ export function TriggerForm({
 				onState={onState}
 				onManage={setManage}
 				presetSelect={presetSelect}
+				created={created}
+				onCreatedApplied={() => setCreated(null)}
 			/>
 			{/* 在表单外面：对话框里的提交事件会沿 React 树冒泡到外层的 <form>，不能让它触发运行。 */}
 			<RunPresetsDialog
@@ -137,6 +143,10 @@ export function TriggerForm({
 				onOpenChange={(open) => !open && setManage(null)}
 				returnFocus={presetSelect}
 				openingView={manage ?? undefined}
+				onCreated={(preset) => {
+					setManage(null);
+					setCreated(preset);
+				}}
 			/>
 		</>
 	);
@@ -151,6 +161,8 @@ function ParamsForm({
 	onState,
 	onManage,
 	presetSelect,
+	created,
+	onCreatedApplied,
 }: {
 	orchestrationId: string;
 	formId: string;
@@ -162,6 +174,9 @@ function ParamsForm({
 	onManage: (view: OpeningView) => void;
 	/** 预设选择框；对话框关闭后焦点回到它。 */
 	presetSelect: React.RefObject<HTMLSelectElement | null>;
+	/** 「存为预设」刚新建的预设：选上它（参数随之固定），写一句「已存为预设」，然后 `onCreatedApplied`（#1086）。 */
+	created: PresetView | null;
+	onCreatedApplied: () => void;
 }) {
 	const queryClient = useQueryClient();
 	const identity = useIdentity();
@@ -227,6 +242,15 @@ function ParamsForm({
 		setPresetId(next?.id ?? null);
 	};
 
+	// 新建的预设到了预检结果里就选上它：新建时已经等预检重新读完，一般第一次渲染就在。
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 只跟着新建的预设和预检里的预设走；selectPreset 每次渲染都是新的。
+	useEffect(() => {
+		if (created === null || !preflight.presets.some((p) => p.id === created.id)) return;
+		selectPreset(created.id);
+		notify.success([fixed`已存为预设「`, member("preset.name", created.name), fixed`」`]);
+		onCreatedApplied();
+	}, [created, preflight.presets]);
+
 	// 「再次运行」原来的预设选不了（已删除、已失效）：写明原因。预设之后被修好或删除，提示随之更新。
 	const rerunNotice = unusablePresetNotice(preflight.presets, options.rerunOf?.preset ?? null);
 	const blocked = checks.blocked;
@@ -265,11 +289,30 @@ function ParamsForm({
 					selectRef={presetSelect}
 				/>
 			)}
+			{preset && locked.size > 0 && (
+				// 预设固定了哪几个参数写一次（#1086）；每个参数只在标签旁带锁，读屏另读「由预设 X 固定」。
+				<p data-testid="preset-fixed" className="m-0 -mt-1 mb-3 text-xs text-fg-3">
+					<UntrustedParts
+						parts={[
+							fixed`固定了 `,
+							untrusted(String(locked.size)),
+							fixed` 个参数：`,
+							...joinParts(
+								[...locked.keys()].map((name) => [member("param.name", name)]),
+								fixed`、`,
+							),
+						]}
+					/>
+				</p>
+			)}
 			<SectionTitle first>
 				入口参数
-				<span className="ml-auto font-normal text-fg-3">{decls.length} 个</span>
+				{decls.length > 0 && (
+					<span className="ml-auto font-normal text-fg-3">{decls.length} 个</span>
+				)}
 			</SectionTitle>
-			{decls.length === 0 && <p className="m-0 mb-3 text-xs text-fg-3">入口节点没有声明参数。</p>}
+			{/* 没有入口参数时只写一句（#1086），小标题不写「0 个」。 */}
+			{decls.length === 0 && <p className="m-0 mb-3 text-xs text-fg-3">这个场景没有入口参数。</p>}
 			{/* 标签列的宽度在这里定一次，所有参数共用：输入框的左右沿对齐 */}
 			<div className="mb-3 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] items-start gap-x-2.5 gap-y-3">
 				{shown.map((p) =>

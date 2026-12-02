@@ -50,8 +50,8 @@ export function reportedNodeTypes(raw: unknown): NodeTypeIo[] | undefined {
 	return raw as NodeTypeIo[];
 }
 
-/** 两份 JSON 内容是否相同（对象不看键的顺序，数组看顺序）。 */
-function sameJson(a: unknown, b: unknown): boolean {
+/** 两份 JSON 内容是否相同（对象不看键的顺序，数组看顺序）。运行抽屉比较 JSON 参数和默认值时也用它（#1086）。 */
+export function sameJson(a: unknown, b: unknown): boolean {
 	if (a === b) return true;
 	if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
 	if (Array.isArray(a) !== Array.isArray(b)) return false;
