@@ -76,8 +76,6 @@ QUESTIONS = (
     "q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8", "q9", "q10",
     "q11", "q12", "q13", "q14", "q15", "q16", "q17",
 )  # fmt: skip
-# 工作台上要看什么时候消失的命令（剧本里的长命令）：第 5、6、8 题。
-WATCHED = ("sleep 601", "sleep 602", "sleep 6; echo")
 WATCH_LOG = "/tmp/rpcprobe-watch.log"
 
 
