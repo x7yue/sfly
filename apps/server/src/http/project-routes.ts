@@ -8,6 +8,7 @@ import {
 	projectsApi,
 } from "@sfly/schema";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { noteAdminDone } from "../auth/access-result.js";
 import type { AccountService } from "../auth/accounts.js";
 import {
 	type AdminActionLog,
@@ -39,6 +40,7 @@ const adminActionView = (record: AdminActionRecord): AdminActionView => ({
 	token_name: record.tokenName,
 	member_role: record.memberRole,
 	status: record.status,
+	done: record.done,
 });
 
 const LAST_ADMIN_MESSAGE =
@@ -120,15 +122,32 @@ export function registerProjectRoutes(
 		members: (await membership.members(pathProject(params))).map(memberView),
 	}));
 
-	contractRoute(app, projectsApi.putMember, async ({ params, body }, reply) => {
+	contractRoute(app, projectsApi.putMember, async ({ params, body }, reply, raw) => {
 		const outcome = await membership.put(pathProject(params), params.login_name, body.role);
 		if (!outcome.ok) return changeRefused(reply, outcome.reason, params.login_name);
-		return memberView(outcome.member);
+		const { member, previous } = outcome;
+		await noteAdminDone(raw.access, () =>
+			previous === null
+				? { kind: "member_added", login_name: member.loginName, role: member.role }
+				: {
+						kind: "member_role_changed",
+						login_name: member.loginName,
+						from: previous,
+						role: member.role,
+					},
+		);
+		return memberView(member);
 	});
 
-	contractRoute(app, projectsApi.removeMember, async ({ params }, reply) => {
+	contractRoute(app, projectsApi.removeMember, async ({ params }, reply, raw) => {
 		const outcome = await membership.remove(pathProject(params), params.login_name);
 		if (!outcome.ok) return changeRefused(reply, outcome.reason, params.login_name);
+		const { member } = outcome;
+		await noteAdminDone(raw.access, () => ({
+			kind: "member_removed",
+			login_name: member.loginName,
+			role: member.role,
+		}));
 		return reply.code(204).send();
 	});
 

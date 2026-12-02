@@ -21984,6 +21984,163 @@
                       "type": "null"
                     }
                   ]
+                },
+                "done": {
+                  "anyOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "project_created"
+                            },
+                            "display_name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "display_name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "member_added"
+                            },
+                            "login_name": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "read_only",
+                                "editor",
+                                "project_admin"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "login_name",
+                            "role"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "member_role_changed"
+                            },
+                            "login_name": {
+                              "type": "string"
+                            },
+                            "from": {
+                              "type": "string",
+                              "enum": [
+                                "read_only",
+                                "editor",
+                                "project_admin"
+                              ]
+                            },
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "read_only",
+                                "editor",
+                                "project_admin"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "login_name",
+                            "from",
+                            "role"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "member_removed"
+                            },
+                            "login_name": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "read_only",
+                                "editor",
+                                "project_admin"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "login_name",
+                            "role"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "scenario_created"
+                            },
+                            "scenario_id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "scenario_id",
+                            "name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "scenario_version_saved"
+                            },
+                            "scenario_id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "scenario_id",
+                            "name",
+                            "version"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -21995,7 +22152,8 @@
                 "resource_id",
                 "token_name",
                 "member_role",
-                "status"
+                "status",
+                "done"
               ]
             }
           },
