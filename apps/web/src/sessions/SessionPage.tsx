@@ -211,6 +211,7 @@ function LiveSession({ detail }: { detail: SessionDetailResponse }) {
 								results={results}
 								partial={state.hasMore}
 								secretsAllowed={secretsAllowed}
+								ended={state.status === "ended"}
 							/>
 							{state.status === "ended" ? (
 								<div className="mt-4">

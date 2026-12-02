@@ -35,12 +35,15 @@ export function ResultsPanel({
 	results,
 	partial,
 	secretsAllowed,
+	ended,
 }: {
 	results: SessionResults;
 	/** 更早的事件还没有读进来：它们里面的成果这里还没有。 */
 	partial: boolean;
 	/** 会话现在勾没勾选「联调时可以使用项目密钥」：有运行标着没有解析 secret 参数时，「运行」下面那一句怎么写。 */
 	secretsAllowed: boolean;
+	/** 会话已结束：放行的那一句不再让人去勾选（#1113）。 */
+	ended: boolean;
 }) {
 	const scenarios = resultScenarios(results);
 	const runs = newestFirst(results.runs);
@@ -74,7 +77,9 @@ export function ResultsPanel({
 						note={
 							runs.some((run) => run.secretsWithheld) && (
 								<p data-testid="results-withheld-note" className="m-0 mt-1.5 text-xs text-fg-3">
-									{SESSION.secrets.withheldNote(secretsAllowed)}
+									{SESSION.secrets.withheldNote(
+										ended ? "ended" : secretsAllowed ? "allowed" : "not_allowed",
+									)}
 								</p>
 							)
 						}
