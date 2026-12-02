@@ -1,6 +1,6 @@
 import { isEmptyDiff } from "@sfly/orchestration";
 import { orchestrationsApi, unsafeNameProblem } from "@sfly/schema";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { noteAdminDone } from "../auth/access-result.js";
 import type { Db } from "../db/database.js";
 import { runNotificationBotWarnings } from "../feishu/bot-checks.js";
@@ -204,6 +204,18 @@ export function registerOrchestrationRoutes(
 		return restored ?? notFound(reply);
 	});
 
+	/**
+	 * 平台管理员存出了一个新版本：记下场景名和版本号（#1089；场景名只在这时多读一次）。保存版本（`versions`）、
+	 * 按操作改（`edits`，#1114）、恢复历史版本（`restore`，也是追加一个新版本）三处都经这里，「平台管理员的操作」里写法一样。
+	 */
+	const noteVersionSaved = (raw: FastifyRequest, id: string, version: number) =>
+		noteAdminDone(raw.access, async () => {
+			const scenario = await orchestrations.get(id);
+			return scenario === undefined
+				? undefined
+				: { kind: "scenario_version_saved", scenario_id: id, name: scenario.name, version };
+		});
+
 	// 缺 base_version、文档不合法时的错误码见契约的 requestError（base_version_required / invalid_document）。
 	contractRoute(app, orchestrationsApi.saveVersion, async ({ params, body }, reply, raw) => {
 		const actor = actorOf(raw);
@@ -214,18 +226,7 @@ export function registerOrchestrationRoutes(
 			: ({ kind: "not_found" } as const);
 		if (result.kind !== "saved") return rejectVersion(reply, result, body.base_version, IN_BODY);
 		const saved = result.version;
-		// 平台管理员保存的：记下场景名和版本号（场景名只在这时多读一次）。
-		await noteAdminDone(raw.access, async () => {
-			const scenario = await orchestrations.get(params.id);
-			return scenario === undefined
-				? undefined
-				: {
-						kind: "scenario_version_saved",
-						scenario_id: params.id,
-						name: scenario.name,
-						version: saved.number,
-					};
-		});
+		await noteVersionSaved(raw, params.id, saved.number);
 		// 结构、包版本锁定和引用的问题，以及会让运行预设失效的改动，只产生警告，不阻止保存
 		// （docs/SEMANTICS.md §1.2、§2.4、§6）。先设状态码再返回响应：响应在类型上受契约约束。
 		reply.code(201);
@@ -313,6 +314,7 @@ export function registerOrchestrationRoutes(
 		);
 		if (result.kind !== "saved") return rejectVersion(reply, result, prepared.base, DERIVED);
 		const saved = result.version;
+		await noteVersionSaved(raw, params.id, saved.number);
 		reply.code(201);
 		const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
 		const check = await versionCheck(
@@ -362,6 +364,7 @@ export function registerOrchestrationRoutes(
 		if (restored instanceof ReservedParamName)
 			return rejectDocument(reply, restored.issues, DERIVED);
 		const { version, previous } = restored;
+		await noteVersionSaved(raw, params.id, version.number);
 		const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
 		const warnings = await versionWarnings(
 			db,

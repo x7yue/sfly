@@ -186,6 +186,61 @@ describe("平台管理员的操作记录", () => {
 		);
 	});
 
+	it("做了什么（#1114）：按操作改（edits）、恢复历史版本存出的新版本和保存版本写法一样；改了等于没改的 edits 没存新版本，不写", async () => {
+		await accounts.project("theta");
+		const rootId = await accounts.user("root6", { admin: true });
+		const root = bearer(await accounts.personalToken(rootId));
+
+		const created = await call("POST", "/projects/theta/orchestrations", root, {
+			name: "夜间回归",
+		});
+		expect(created.status).toBe(201);
+		const scenario = (created.body as { id: string }).id;
+		const edit = (base: number, value: string) =>
+			call("POST", `/orchestrations/${scenario}/edits`, root, {
+				base_version: base,
+				operations: [{ op: "set", node: "a", field: "display_name", value }],
+			});
+		clock.advance(1000);
+		expect(
+			(
+				await call("POST", `/orchestrations/${scenario}/versions`, root, {
+					base_version: 0,
+					document: DOCUMENT,
+				})
+			).status,
+		).toBe(201);
+		clock.advance(1000);
+		expect((await edit(1, "下单")).status).toBe(201); // v2
+		clock.advance(1000);
+		expect((await edit(2, "下单")).status).toBe(200); // 和 v2 一样：不存新版本
+		clock.advance(1000);
+		expect(
+			(await call("POST", `/orchestrations/${scenario}/versions/1/restore`, root)).status,
+		).toBe(201); // v3
+
+		const saved = (version: number) => ({
+			kind: "scenario_version_saved",
+			scenario_id: scenario,
+			name: "夜间回归",
+			version,
+		});
+		await vi.waitFor(async () => {
+			const { body } = await page("theta", root);
+			expect(body.actions.map((a) => [a.route, a.status, a.done])).toEqual([
+				["POST /orchestrations/:id/versions/:number/restore", 201, saved(3)],
+				["POST /orchestrations/:id/edits", 200, null],
+				["POST /orchestrations/:id/edits", 201, saved(2)],
+				["POST /orchestrations/:id/versions", 201, saved(1)],
+				[
+					"POST /projects/:project/orchestrations",
+					201,
+					{ kind: "scenario_created", scenario_id: scenario, name: "夜间回归" },
+				],
+			]);
+		});
+	});
+
 	it("他是只读成员、改场景靠平台管理员的权限：记下，标出当时的角色；编辑者自己的写不记", async () => {
 		await accounts.project("beta");
 		const rootId = await accounts.user("root2", { admin: true });
