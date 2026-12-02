@@ -15,7 +15,7 @@ export const Route = createFileRoute("/_shell/account/tokens")({
 
 /**
  * 账号菜单里的「个人令牌」页（ADR 0029「凭据」）：自己的个人令牌，不属于任何项目。
- * 命令行 `sfly login` 签发的也在这里；项目令牌在项目的「项目令牌」页，说明里链到上次用的项目的那一页（`useProject()`）。
+ * 命令行 `sfly login` 签发的也在这里；项目令牌在项目的「项目令牌」页，说明里链到上次用的项目的那一页（`useProject()`），没有「管理」的人不给链接。
  */
 function PersonalTokensPage() {
 	const project = useProject();
