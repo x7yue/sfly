@@ -17,8 +17,10 @@ from typing import Any
 
 import pytest
 import rpcprobe_run as run
-from aeval import rpcprobe
-from aeval.rpcprobe import FAILS, HOLDS, PARTLY, UNFINISHED, judge
+from aeval import rpcprobe, rpcprobe_judge, rpcprobe_judge_interrupt
+from aeval.rpcprobe import judge
+from aeval.rpcprobe_judge import FAILS, HOLDS, PARTLY, UNFINISHED
+from aeval.rpcprobe_judge_interrupt import STEER_A, STEER_B
 
 FIXTURES = Path(__file__).parent / "fixtures" / "rpcprobe"
 
@@ -484,7 +486,7 @@ def test_q7_is_unfinished_when_the_requests_were_not_saved() -> None:
 
 def test_q8_expects_the_running_command_to_be_aborted() -> None:
     verdict = judge("q8", fixture("q8"))
-    for variant, _ in rpcprobe.Q8_VARIANTS:
+    for variant, _ in rpcprobe_judge.Q8_VARIANTS:
         assert verdict.numbers[f"{variant}_outcome"] == "中止"
     raw = fixture("q8")
     raw["mid_turn"]["tool_result"] = "slept"
@@ -506,12 +508,12 @@ def test_q6_is_partly_when_the_next_request_carries_the_empty_assistant_message(
 
 def test_q8_judges_the_whole_session_line_not_the_truncated_tail() -> None:
     raw = fixture("q8")
-    for variant, _ in rpcprobe.Q8_VARIANTS:
+    for variant, _ in rpcprobe_judge.Q8_VARIANTS:
         # 截短的那几行里看不到结果，容器里对整行判断的结果为准。
         raw[variant]["tool_result"] = ""
         raw[variant]["session_tail"] = ['{"type":"message"' + "x" * 300]
         raw[variant]["session_tool_result"] = "aborted"
-    assert {rpcprobe.q8_outcome(raw[v]) for v, _ in rpcprobe.Q8_VARIANTS} == {"中止"}
+    assert {rpcprobe_judge.q8_outcome(raw[v]) for v, _ in rpcprobe_judge.Q8_VARIANTS} == {"中止"}
     raw["mid_turn"]["session_tool_result"] = "slept"
     assert judge("q8", raw).verdict == FAILS
 
@@ -569,29 +571,29 @@ def test_q10_fails_when_the_prompt_keeps_the_local_directory() -> None:
 
 
 def test_gone_after_takes_the_first_sample_without_the_command() -> None:
-    samples = rpcprobe.parse_watch(
+    samples = rpcprobe_judge.parse_watch(
         "10.0 sleep 601|\n10.2 sleep 601|\n10.4 \n10.6 sleep 601|\nbad line\n"
     )
-    gone = rpcprobe.gone_after(samples, "sleep 601", 10.1)
+    gone = rpcprobe_judge.gone_after(samples, "sleep 601", 10.1)
     assert gone["seen"] is True and gone["gone_seconds"] == pytest.approx(0.3)
 
 
 def test_gone_after_does_not_count_a_command_that_was_never_sampled() -> None:
     # 从头到尾没采到这条命令（模式写错、命令名变了）：不是「0.1 秒内消失」。
-    samples = rpcprobe.parse_watch("10.0 \n10.2 \n10.4 \n")
-    assert rpcprobe.gone_after(samples, "sleep 601", 10.1) == {
+    samples = rpcprobe_judge.parse_watch("10.0 \n10.2 \n10.4 \n")
+    assert rpcprobe_judge.gone_after(samples, "sleep 601", 10.1) == {
         "seen": False,
         "after": True,
         "gone_seconds": None,
     }
     # 只在 since 之后才采到的也不算：结束之前它得在跑。
-    samples = rpcprobe.parse_watch("10.0 \n10.2 sleep 601|\n10.4 \n")
-    assert rpcprobe.gone_after(samples, "sleep 601", 10.1)["seen"] is False
+    samples = rpcprobe_judge.parse_watch("10.0 \n10.2 sleep 601|\n10.4 \n")
+    assert rpcprobe_judge.gone_after(samples, "sleep 601", 10.1)["seen"] is False
 
 
 def test_gone_after_without_samples_after_the_end_is_unfinished() -> None:
-    samples = rpcprobe.parse_watch("10.0 sleep 601|\n10.1 sleep 601|\n")
-    gone = rpcprobe.gone_after(samples, "sleep 601", 10.15)
+    samples = rpcprobe_judge.parse_watch("10.0 sleep 601|\n10.1 sleep 601|\n")
+    gone = rpcprobe_judge.gone_after(samples, "sleep 601", 10.15)
     assert gone == {"seen": True, "after": False, "gone_seconds": None}
     raw = fixture("q6")
     raw["workbench"] = gone
@@ -599,8 +601,8 @@ def test_gone_after_without_samples_after_the_end_is_unfinished() -> None:
 
 
 def test_gone_after_reports_a_command_that_stays() -> None:
-    samples = rpcprobe.parse_watch("10.0 sleep 601|\n10.2 sleep 601|\n")
-    assert rpcprobe.gone_after(samples, "sleep 601", 10.1) == {
+    samples = rpcprobe_judge.parse_watch("10.0 sleep 601|\n10.2 sleep 601|\n")
+    assert rpcprobe_judge.gone_after(samples, "sleep 601", 10.1) == {
         "seen": True,
         "after": True,
         "gone_seconds": None,
@@ -619,7 +621,7 @@ def test_rpcprobe_rejects_an_unknown_question_before_touching_the_environment(
 
 
 def test_verdict_only_gets_worse() -> None:
-    verdict = rpcprobe.Verdict("q", "t", FAILS)
+    verdict = rpcprobe_judge.Verdict("q", "t", FAILS)
     verdict.worsen(PARTLY)
     assert verdict.verdict == FAILS
 
@@ -658,7 +660,7 @@ def test_q11_unfinished_when_aborted_before_any_output() -> None:
 
 def test_q12_fails_when_a_steer_reaches_the_next_turn() -> None:
     raw = fixture("q12")
-    raw["rounds"][3]["next_turn_request"].append({"role": "user", "text": rpcprobe.STEER_A})
+    raw["rounds"][3]["next_turn_request"].append({"role": "user", "text": STEER_A})
     verdict = judge("q12", raw)
     assert verdict.verdict == FAILS
     assert any("第 4 遍" in fact for fact in verdict.facts)
@@ -672,7 +674,7 @@ def test_q12_fails_when_clear_queue_misses_a_steer() -> None:
 
 def test_q13_fates() -> None:
     raw = fixture("q13")
-    fates = [rpcprobe.q13_fate(r) for r in raw["rounds"]]
+    fates = [rpcprobe_judge_interrupt.q13_fate(r) for r in raw["rounds"]]
     assert set(fates) <= {"这一轮里送到", "清掉", "留在队列里"}
     # 命令执行中、同一次写：abort 收尾时成了这一轮的一条用户消息。
     assert fates[0] == "这一轮里送到"
@@ -684,8 +686,8 @@ def test_q13_leak_when_the_steer_left_in_the_queue_reaches_the_next_turn() -> No
     raw = fixture("q13")
     left = raw["rounds"][25]
     left["pre_clear_got"]["steering"] = []
-    left["next_turn_request"].append({"role": "user", "text": rpcprobe.STEER_B})
-    assert rpcprobe.q13_fate(left) == "漏"
+    left["next_turn_request"].append({"role": "user", "text": STEER_B})
+    assert rpcprobe_judge_interrupt.q13_fate(left) == "漏"
     assert judge("q13", raw).verdict == FAILS
 
 
@@ -693,14 +695,14 @@ def test_q13_leak_when_the_steer_shows_up_after_agent_settled() -> None:
     raw = fixture("q13")
     first = raw["rounds"][0]
     first["settled_t"] = min(m["t"] for m in first["turn_user_messages"]) - 1
-    assert rpcprobe.q13_fate(first) == "漏"
+    assert rpcprobe_judge_interrupt.q13_fate(first) == "漏"
 
 
 def test_q14_fails_when_the_two_steers_go_out_separately() -> None:
     raw = fixture("q14")
     prompt = {"role": "user", "text": "AEVAL-SCRIPT:rpcprobe-steer 照剧本做。"}
-    a = {"role": "user", "text": rpcprobe.STEER_A}
-    b = {"role": "user", "text": rpcprobe.STEER_B}
+    a = {"role": "user", "text": STEER_A}
+    b = {"role": "user", "text": STEER_B}
     reply = {"role": "assistant", "text": "好"}
     raw["all"]["requests"] = [[prompt], [prompt, a], [prompt, a, reply, b]]
     assert judge("q14", raw).verdict == FAILS
