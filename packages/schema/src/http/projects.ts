@@ -76,6 +76,37 @@ const MemberParams = z.object({ project: z.string().min(1), login_name: LoginNam
  * 平台管理员在这个项目里的一次写操作（ADR 0029「用户、项目与角色」）：他不是成员时的写，和他是成员、但角色没有这个范围、
  * 靠平台管理员的权限才通过的写。角色本来就够的写、所有读都不记。
  */
+/**
+ * 平台管理员这次写**做了什么**（#1089）：写入的那一处在做成之后算好、和状态码一起存下的种类和对象，不是事后从接口模板推的。
+ * 只有下面这几种写有；别的写、这之前的记录、没做成的（4xx）和结果未知的都是 null，页面照旧显示接口和资源。
+ * 名称（场景名、项目名）是写下时的样子，之后改名不跟着变。
+ */
+export const AdminActionDone = z.discriminatedUnion("kind", [
+	/** 建了这个项目（建项目时授予别人第一位项目管理员的那两条之一）。 */
+	z.object({ kind: z.literal("project_created"), display_name: z.string() }),
+	/** 加了成员（原来不是成员）。 */
+	z.object({ kind: z.literal("member_added"), login_name: z.string(), role: ProjectRoleName }),
+	/** 改了成员的角色（`from` 是改之前的）。 */
+	z.object({
+		kind: z.literal("member_role_changed"),
+		login_name: z.string(),
+		from: ProjectRoleName,
+		role: ProjectRoleName,
+	}),
+	/** 移除了成员。 */
+	z.object({ kind: z.literal("member_removed"), login_name: z.string(), role: ProjectRoleName }),
+	/** 建了场景。 */
+	z.object({ kind: z.literal("scenario_created"), scenario_id: z.string(), name: z.string() }),
+	/** 保存了场景的一个版本。 */
+	z.object({
+		kind: z.literal("scenario_version_saved"),
+		scenario_id: z.string(),
+		name: z.string(),
+		version: z.number().int(),
+	}),
+]);
+export type AdminActionDone = z.infer<typeof AdminActionDone>;
+
 export const AdminActionView = z.object({
 	id: z.string(),
 	at: Timestamp,
@@ -98,6 +129,8 @@ export const AdminActionView = z.object({
 	 * 都是「结果未知」。
 	 */
 	status: z.number().int().nullable(),
+	/** 做了什么（{@link AdminActionDone}）；没有时为 null。 */
+	done: AdminActionDone.nullable(),
 });
 export type AdminActionView = z.infer<typeof AdminActionView>;
 

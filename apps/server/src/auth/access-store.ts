@@ -1,7 +1,7 @@
 // 访问检查读的数据（凭据、用户、成员、资源所在的项目）。接口和实现分开：鉴权模块（./access-guard.ts）只认接口，
 // 可以不连数据库单独测试；数据库实现在这个文件里。
 import { randomUUID } from "node:crypto";
-import type { SessionStatus } from "@sfly/schema";
+import type { AdminActionDone, SessionStatus } from "@sfly/schema";
 import { and, eq, gt, inArray, isNull, lte, ne, or } from "drizzle-orm";
 import { taskIsActive } from "../agents/task-credentials.js";
 import type { Db } from "../db/database.js";
@@ -154,8 +154,8 @@ export interface AccessStore {
 	): Promise<{ projectId: ProjectId; agentName: string | null } | undefined>;
 	/** 记一次平台管理员的写，返回记录的 ID（请求结束时用它回填响应的状态码）。 */
 	recordAdminWrite(write: AdminWrite): Promise<string>;
-	/** 回填响应的状态码。 */
-	completeAdminWrite(id: string, status: number): Promise<void>;
+	/** 回填响应的状态码，和这次写做了什么（写入的那一处没有填的为 undefined，不改那一列）。 */
+	completeAdminWrite(id: string, status: number, done: AdminActionDone | undefined): Promise<void>;
 }
 
 const userColumns = {
@@ -477,10 +477,14 @@ export class DbAccessStore implements AccessStore {
 		return id;
 	}
 
-	async completeAdminWrite(id: string, status: number): Promise<void> {
+	async completeAdminWrite(
+		id: string,
+		status: number,
+		done: AdminActionDone | undefined,
+	): Promise<void> {
 		await this.db
 			.update(platformAdminActions)
-			.set({ status })
+			.set(done === undefined ? { status } : { status, done })
 			.where(eq(platformAdminActions.id, id));
 	}
 }

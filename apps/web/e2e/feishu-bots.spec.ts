@@ -1,3 +1,4 @@
+import { signInAs } from "./agent-admin-support";
 import { type E2eFixtures, expect, test } from "./fixtures";
 import {
 	createFeishuBot,
@@ -203,10 +204,11 @@ test("发送测试消息失败：飞书的错误码翻译成中文原因和下�
 		],
 		[{ code: 19022 }, ["控制面的出口 IP 不在", "IP 白名单", "飞书错误码 19022"]],
 		[{ code: 19024 }, ["没有飞书群里这个机器人设置的关键词", "飞书错误码 19024"]],
-		[{ status: 400, code: 9499 }, ["请求格式不对", "飞书错误码 9499 · HTTP 400"]],
+		// 原因里已经写了错误码（「（错误码 9499）」、认不出的「飞书返回了错误码 N」）：小字只写 HTTP 状态码，错误码不写第二遍（#1079）。
+		[{ status: 400, code: 9499 }, ["请求格式不对（错误码 9499）", "HTTP 400"]],
 		[
 			{ code: 12345, msg: "something odd" },
-			["飞书返回了错误码 12345：something odd", "自定义机器人使用指南"],
+			["飞书返回了错误码 12345：something odd", "自定义机器人使用指南", "HTTP 200"],
 		],
 		// 飞书的错误说明里带着完整地址时，页面上也是打码的。
 		[{ code: 777, msg: `bad hook ${feishu.webhookUrl(SECRET)}` }, ["飞书返回了错误码 777"]],
@@ -215,6 +217,10 @@ test("发送测试消息失败：飞书的错误码翻译成中文原因和下�
 		await send.click();
 		for (const text of expected) await expect(result).toContainText(text);
 		await expect(result).not.toContainText(SECRET);
+		const code = "code" in reply ? reply.code : undefined;
+		await expect(result).toContainText(`错误码 ${code}`);
+		// 每个错误码在这一格里只出现一次。
+		expect((await result.textContent())?.split(`${code}`).length).toBe(2);
 	}
 });
 
@@ -322,6 +328,8 @@ test("删除前列出引用这个机器人的场景：每个场景可以点开�
 	);
 	await expect(used).toContainText("节点 start 的输入 bot、节点 end 的输入 bot");
 	await expect(dialog).toContainText("删除后这些节点的输入选的机器人不存在");
+	// 只有节点引用它：不写运行通知的那段（#1078）。
+	await expect(dialog).not.toContainText("运行通知的设置");
 
 	await dialog.getByRole("button", { name: "删除", exact: true }).click();
 	await expect(row(page, "压测群")).toHaveCount(0);
@@ -453,4 +461,50 @@ test("删除机器人：它还在排队的消息被丢弃，积压清零；同�
 	const bot = row(page, "压测群");
 	await expect(bot.getByRole("cell").nth(CELL.lastDelivery)).toHaveText("尚无投递");
 	await expect(bot.getByRole("cell").nth(CELL.backlog)).toHaveText("0");
+});
+
+test("没有「管理」范围的成员只看列表：不显示登记、替换、删除、发送测试消息和测试结果，页头写明要「管理」（#1074）", async ({
+	page,
+	controlPlane,
+	feishu,
+}) => {
+	const manageOnly = "登记、修改机器人和发送测试消息要项目的「管理」范围。";
+	// 空状态：编辑者、只读成员都没有「登记机器人」。
+	for (const [login, role] of [
+		["bob", "editor"],
+		["carol", "read_only"],
+	] as const) {
+		await signInAs(page.context(), controlPlane, { login, role });
+		await page.goto("/feishu-bots");
+		await expect(page.getByRole("region", { name: "还没有登记飞书机器人" })).toBeVisible();
+		await expect(page.getByText(manageOnly)).toBeVisible();
+		await expect(page.getByRole("button", { name: "登记机器人" })).toHaveCount(0);
+	}
+
+	await createFeishuBot(controlPlane, "压测群", feishu.webhookUrl(SECRET));
+	for (const [login, role] of [
+		["bob", "editor"],
+		["carol", "read_only"],
+	] as const) {
+		await signInAs(page.context(), controlPlane, { login, role });
+		await page.goto("/feishu-bots");
+		const bot = row(page, "压测群");
+		await expect(bot).toBeVisible();
+		await expect(bot.getByRole("cell").nth(CELL.webhook)).toContainText("4e5f");
+		await expect(page.getByRole("button", { name: "登记机器人" })).toHaveCount(0);
+		for (const name of ["发送测试消息", "替换地址", "删除"]) {
+			await expect(bot.getByRole("button", { name })).toHaveCount(0);
+		}
+		await expect(page.getByRole("columnheader", { name: "测试结果" })).toHaveCount(0);
+	}
+
+	// 项目管理员照旧都有，页头没有这句说明。
+	await signInAs(page.context(), controlPlane, { login: "dora", role: "project_admin" });
+	await page.goto("/feishu-bots");
+	const bot = row(page, "压测群");
+	for (const name of ["发送测试消息", "替换地址", "删除"]) {
+		await expect(bot.getByRole("button", { name })).toBeVisible();
+	}
+	await expect(page.getByRole("button", { name: "登记机器人" })).toBeVisible();
+	await expect(page.getByText(manageOnly)).toHaveCount(0);
 });

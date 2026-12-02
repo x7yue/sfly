@@ -8,7 +8,7 @@ import type {
 } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { modelProblem } from "../src/sessions/session-service.js";
+import { modelProblem } from "../src/sessions/assistant-failure.js";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
