@@ -4,7 +4,7 @@ import type { SessionEventBody } from "@sfly/schema";
 import { seedSession } from "../../server/test/support/sessions.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
 import { signInAs } from "./agent-admin-support";
-import { fulfillJson, READY, stubSessionList } from "./assistant-support";
+import { fulfillJson, openPermissions, READY, stubSessionList } from "./assistant-support";
 import { expect, test } from "./fixtures";
 
 // 会话的「联调时可以使用项目密钥」（#497 第 3 个 PR）：会话页的开关（只有有编辑权限的人能改；会话令牌改不了由控制面的测试守着）、
@@ -58,6 +58,7 @@ test("会话页的开关：没勾选时写明助手触发的运行不解析 secr
 		events: [...opening, closing],
 	});
 	await page.goto(`/sessions/${id}`);
+	await openPermissions(page);
 	await expect(secretsSwitch(page)).not.toBeChecked();
 	await expect(secretsSwitch(page)).toHaveAccessibleDescription(
 		"助手触发的运行不解析 secret 参数（场景里的默认值、运行预设里的值都不用，必填的要在触发时给值），带 secret 值的任务也不派到工作台。只影响之后触发的运行，助手改不了。",
@@ -68,6 +69,7 @@ test("会话页的开关：没勾选时写明助手触发的运行不解析 secr
 	await expect(help(page)).toContainText("助手触发的运行照常使用场景里的默认值");
 	await expect.poll(() => storedSecrets(controlPlane, id)).toBe(true);
 	await page.reload();
+	await openPermissions(page);
 	await expect(secretsSwitch(page)).toBeChecked();
 
 	// 再关上：回到不解析的说法。
@@ -88,6 +90,7 @@ test("没有编辑权限的人点开关：控制面拒绝，写明没有改成�
 	});
 	await signInAs(page.context(), controlPlane, { login: "reader", role: "read_only" });
 	await page.goto(`/sessions/${id}`);
+	await openPermissions(page);
 	await secretsSwitch(page).click();
 	await expect(page.getByRole("alert").filter({ hasText: "没有改成：" })).toBeVisible();
 	await expect(secretsSwitch(page)).not.toBeChecked();
@@ -138,6 +141,7 @@ test("运行的标记：触发时没勾选的运行在时间线和成果栏里�
 		],
 	});
 	await page.goto(`/sessions/${id}`);
+	await openPermissions(page);
 	for (const where of [timeline(page), results(page)]) {
 		const marked = where.locator(`[data-testid="run-card"][data-run="${withheld}"]`);
 		await expect(marked.getByTestId("run-card-withheld")).toHaveText("没有解析 secret 参数");
@@ -151,7 +155,7 @@ test("运行的标记：触发时没勾选的运行在时间线和成果栏里�
 	}
 	const note = results(page).getByTestId("results-withheld-note");
 	await expect(note).toHaveText(
-		"标着「没有解析 secret 参数」的运行没用场景里的默认值和运行预设里的 secret 值。要用，勾选上面的「联调时可以使用项目密钥」，再让助手重新触发；或者让助手在触发时给值。",
+		"标着「没有解析 secret 参数」的运行没用场景里的默认值和运行预设里的 secret 值。要用，在下面「这个会话的权限」里勾选「联调时可以使用项目密钥」，再让助手重新触发；或者让助手在触发时给值。",
 	);
 	await secretsSwitch(page).click();
 	await expect(note).toHaveText(
@@ -174,6 +178,7 @@ test("没有运行标着没有解析时，成果栏不写放行的那一句", as
 		],
 	});
 	await page.goto(`/sessions/${id}`);
+	await openPermissions(page);
 	await expect(results(page).getByTestId("run-card")).toBeVisible();
 	await expect(results(page).getByTestId("results-withheld-note")).toHaveCount(0);
 });
@@ -198,6 +203,7 @@ test("新建会话时可以勾选：请求里带着 use_project_secrets，勾上
 		await fulfillJson(route, 201, view);
 	});
 	await page.goto("/sessions");
+	await openPermissions(page);
 	const box = page.getByRole("checkbox", { name: LABEL });
 	await expect(box).not.toBeChecked();
 	await expect(box).toHaveAccessibleDescription(

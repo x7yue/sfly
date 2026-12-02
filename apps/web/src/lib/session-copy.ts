@@ -71,6 +71,23 @@ export const SESSION = {
 		loadFailed: (what: string, reason: string) => `读不到${what}的清单：${reason}`,
 		/** 助手页新建会话时勾选下面的一句。 */
 		createHint: "只有发起人能改，之后可以在会话页增减。",
+		/**
+		 * 收起时的一行摘要（#1083）：密钥、场景、Agent、机器人各一段，现在是什么；点「修改」展开成四组勾选，说明在展开之后。
+		 * 没勾选 Agent 时写明后果：触发运行要人批准。
+		 */
+		summary: {
+			label: "这个会话的权限",
+			secretsOn: "密钥：用",
+			secretsOff: "密钥：不用",
+			scenariosNone: "场景：只改会话自己建的",
+			scenarios: (n: number) => `场景：另加勾选的 ${n} 个`,
+			agentsNone: "Agent：没有勾选，触发运行要人批准",
+			agents: "Agent：",
+			botsNone: "机器人：不发消息",
+			bots: "机器人：",
+			edit: "修改",
+			collapse: "收起",
+		},
 	},
 	secrets: {
 		label: "联调时可以使用项目密钥",
@@ -91,7 +108,7 @@ export const SESSION = {
 		withheldNote: (allowed: boolean) =>
 			allowed
 				? "标着「没有解析 secret 参数」的运行是勾选之前触发的。现在已经勾选，让助手重新触发就会使用场景里的默认值和运行预设里的 secret 值。"
-				: "标着「没有解析 secret 参数」的运行没用场景里的默认值和运行预设里的 secret 值。要用，勾选上面的「联调时可以使用项目密钥」，再让助手重新触发；或者让助手在触发时给值。",
+				: "标着「没有解析 secret 参数」的运行没用场景里的默认值和运行预设里的 secret 值。要用，在下面「这个会话的权限」里勾选「联调时可以使用项目密钥」，再让助手重新触发；或者让助手在触发时给值。",
 	},
 	/**
 	 * 就绪状态里每一种问题后面写该找谁、做什么（和控制面给的「缺什么」那句分开写：「缺什么」带着具体的变量名、哪一台，由控制面写；
