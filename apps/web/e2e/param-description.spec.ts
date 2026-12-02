@@ -117,6 +117,9 @@ test("在参数编辑器里写说明：撤销、重做；保存后触发表单�
 	await expect(drawer.getByLabel("biz_date")).toHaveAccessibleDescription(
 		"业务日期，格式 YYYY-MM-DD",
 	);
+	// 填的就是默认值时不写「默认 3」，改了才写（#1086）。
+	await expect(drawer.getByLabel("steps")).toHaveAccessibleDescription("每次最多处理的步数");
+	await drawer.getByLabel("steps").fill("5");
 	await expect(drawer.getByLabel("steps")).toHaveAccessibleDescription("每次最多处理的步数 默认 3");
 	const apiToken = drawer.getByRole("textbox", { name: /^api_token / });
 	await expect(apiToken).toHaveAccessibleDescription("访问令牌，向运维申请 界面和日志中都会打码");
@@ -249,7 +252,7 @@ test("运行预设固定的参数也显示说明：抽屉里说明在「由预�
 		"被巡检的主机 由预设 A 集群 固定",
 	);
 	await expect(drawer.getByRole("textbox", { name: /^steps / })).toHaveAccessibleDescription(
-		"每次最多处理的步数 默认 3",
+		"每次最多处理的步数",
 	);
 	await page.keyboard.press("Escape");
 	await expect(drawer).toBeHidden();

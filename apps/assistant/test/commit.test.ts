@@ -702,6 +702,62 @@ describe("同一个工作区上的几个会话", () => {
 				.map((line) => line.split(" | ").at(-1)),
 		).toEqual([`${label(a)}第 2 轮`, `${label(a)}第 1 轮被打断时留下的改动`]);
 	}, 60_000);
+
+	/** A 的第 2 轮已经交给 pi、改了 a2.txt，pi 不理停止（等到硬上限才结束）。 */
+	const runningTurn = async (harness: Harness, a: string) => {
+		await harness.prompt(a, { session: SESSION, text: "settle" });
+		await harness.turnEnd(a);
+		await harness.prompt(a, {
+			turn: 2,
+			session: SESSION,
+			text: "run:echo a2 > a2.txt;;ignore-term",
+		});
+		await eventually(() => expect(existsSync(join(harness.workdir, "a2.txt"))).toBe(true));
+	};
+	const turnsAndFiles = (harness: Harness, id: string) =>
+		commitsOf(harness, id).map((c) => [c.turn, c.files.map((f) => f.path)]);
+
+	it("另一个会话的一轮还在做：它交给 pi 之后工作区就不算干净，这个会话开始前把它已经改的单独提交", async () => {
+		const clock = new ManualClock();
+		const harness = await start({ clock });
+		const a = crypto.randomUUID();
+		const b = crypto.randomUUID();
+		await runningTurn(harness, a);
+		try {
+			await harness.prompt(b, { session: SESSION, text: "run:echo b1 > b1.txt;;settle" });
+			await harness.turnEnd(b);
+			expect(turnsAndFiles(harness, b)).toEqual([
+				[1, ["a2.txt"]],
+				[1, ["b1.txt"]],
+			]);
+		} finally {
+			// A 的 pi 不理停止：断言失败时也要等到硬上限把它结束，不然收尾等不到它退出。
+			await harness.abort(a, 2);
+			clock.advance(ASSISTANT_STOP_WAIT_MS);
+			await harness.turnEnd(a, 2);
+		}
+	}, 60_000);
+
+	it("离停止的期限太近、不提交的一轮：工作区记成不干净，哪怕这一轮里别的会话提交过；下一轮开始前补提交", async () => {
+		const clock = new ManualClock();
+		const harness = await start({ clock });
+		const a = crypto.randomUUID();
+		const b = crypto.randomUUID();
+		await runningTurn(harness, a);
+		// B 开始前把 a2.txt 提交了，工作区这时是干净的；A 这一轮之后又改了 a3.txt。
+		await harness.prompt(b, { session: SESSION, text: "settle" });
+		await harness.turnEnd(b);
+		writeFileSync(join(harness.workdir, "a3.txt"), "a3\n");
+		await harness.abort(a, 2);
+		clock.advance(ASSISTANT_STOP_WAIT_MS);
+		expect(await harness.turnEnd(a, 2)).toMatchObject({ outcome: "stopped" });
+		expect(harness.logs.some((line) => line.includes("离停止的期限太近"))).toBe(true);
+		await harness.prompt(a, { turn: 3, session: SESSION, text: "settle" });
+		clock.advance(ASSISTANT_STOP_WAIT_MS);
+		await harness.turnEnd(a, 3);
+		expect(turnsAndFiles(harness, a)).toEqual([[2, ["a3.txt"]]]);
+		expect(log(harness.workdir)[0]).toBe(`alice | sfly | ${label(a)}第 2 轮被打断时留下的改动`);
+	}, 60_000);
 });
 
 describe("第 1 轮开始之前工作区里就有的改动", () => {

@@ -1,13 +1,12 @@
 import { authApi, type CurrentUser } from "@sfly/schema";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { KeyRoundIcon, LockKeyholeIcon, LogOutIcon, ServerIcon, TicketIcon } from "lucide-react";
+import { KeyRoundIcon, LogOutIcon, ServerIcon, TicketIcon } from "lucide-react";
 import { useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { callApi } from "#/lib/api";
 import { PAGE } from "#/lib/copy";
 import { setCurrentUser } from "#/lib/identity";
-import { hasScope, useProject, useProjectScopes } from "#/lib/project";
 import { Badge } from "@/components/ui/badge";
 import {
 	DropdownMenu,
@@ -25,8 +24,6 @@ import { ChangePasswordDialog } from "./ChangePasswordDialog";
  * 登出之后回到登录页：没有登录什么页面都用不了（#494 起不带凭据的请求一律 401）。
  */
 export function AccountMenu({ user }: { user: CurrentUser }) {
-	const project = useProject();
-	const scopes = useProjectScopes();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const [passwordOpen, setPasswordOpen] = useState(false);
@@ -76,15 +73,6 @@ export function AccountMenu({ user }: { user: CurrentUser }) {
 						<TicketIcon />
 						{PAGE.tokens}
 					</DropdownMenuItem>
-					{hasScope(scopes, "manage") && (
-						// 项目密钥的列表和写都要「管理」（#503）：没有的人不显示这一项（服务端照样检查）。
-						<DropdownMenuItem
-							onClick={() => void navigate({ to: "/p/$project/secrets", params: { project } })}
-						>
-							<LockKeyholeIcon />
-							{PAGE.projectSecrets}
-						</DropdownMenuItem>
-					)}
 					{user.is_platform_admin && (
 						// 整个部署的状态（#503 历史运行迁移的进度）：只有平台管理员能看，接口同样只认平台管理员。
 						<DropdownMenuItem onClick={() => void navigate({ to: "/system" })}>
