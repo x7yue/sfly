@@ -1033,8 +1033,8 @@ def test_the_text_that_marks_events_not_connected_is_in_the_control_planes_messa
     from platform_driver import EVENTS_NOT_CONNECTED_TEXT
 
     source = (
-        Path(__file__).resolve().parents[3] / "apps/server/src/sessions/session-service.ts"
+        Path(__file__).resolve().parents[3] / "apps/server/src/sessions/assistant-readiness.ts"
     ).read_text()
     found = re.search(r'EVENTS_NOT_CONNECTED_MESSAGE =\s*"([^"]+)"', source)
-    assert found is not None, "session-service.ts 里找不到 EVENTS_NOT_CONNECTED_MESSAGE"
+    assert found is not None, "assistant-readiness.ts 里找不到 EVENTS_NOT_CONNECTED_MESSAGE"
     assert EVENTS_NOT_CONNECTED_TEXT in found.group(1)

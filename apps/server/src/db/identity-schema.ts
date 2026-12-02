@@ -1,10 +1,12 @@
 // 用户、项目、成员、登录和平台管理员的操作记录（db/schema.ts 汇总所有表）。
+import type { AdminActionDone } from "@sfly/schema";
 import { sql } from "drizzle-orm";
 import {
 	boolean,
 	check,
 	index,
 	integer,
+	jsonb,
 	pgTable,
 	primaryKey,
 	text,
@@ -154,6 +156,11 @@ export const platformAdminActions = pgTable(
 		 * - 5xx：处理函数出错了，但出错之前可能已经做成了一部分，不等于没做成。
 		 */
 		status: integer("status"),
+		/**
+		 * 做了什么（契约的 `AdminActionDone`，#1089）：写入的那一处做成之后算好，请求结束时和状态码一起回填；只有几种写有，
+		 * 别的写、这一列之前的记录、没做成的都是空。
+		 */
+		done: jsonb("done").$type<AdminActionDone>(),
 	},
 	(t) => [
 		index("platform_admin_actions_project").on(t.projectId, t.at),

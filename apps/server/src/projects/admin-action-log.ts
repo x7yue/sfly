@@ -1,5 +1,7 @@
 // 平台管理员在一个项目里的写操作记录的读取（ADR 0029「用户、项目与角色」，#499）：项目设置页的「平台管理员的操作」。
 // 记录由访问检查写（src/auth/access-guard.ts），建项目时授予别人第一位项目管理员的两条由 project-members.ts 写；这里只读。
+// 「做了什么」（`done`，#1089）由写入的那一处做成之后填（`noteAdminDone`），请求结束时和状态码一起回填。
+import type { AdminActionDone } from "@sfly/schema";
 import { and, desc, eq, lt, or } from "drizzle-orm";
 import type { Db } from "../db/database.js";
 import { type ProjectRole, platformAdminActions, users } from "../db/schema.js";
@@ -16,6 +18,8 @@ export interface AdminActionRecord {
 	tokenName: string | null;
 	memberRole: ProjectRole | null;
 	status: number | null;
+	/** 做了什么（#1089）；没有时为 null。 */
+	done: AdminActionDone | null;
 }
 
 /**
@@ -81,6 +85,7 @@ export class AdminActionLog {
 				tokenName: t.tokenName,
 				memberRole: t.memberRole,
 				status: t.status,
+				done: t.done,
 			})
 			.from(t)
 			.innerJoin(users, eq(users.id, t.userId))
