@@ -1,62 +1,38 @@
-import { type NodeDisplayLookup, nodeOutsideCardText, subflowLabels } from "@sfly/orchestration";
-import type { ChainRunView, NodeRunView, RunView, StoredOrchestrationDocument } from "@sfly/schema";
+import { type NodeDisplayLookup, subflowLabels } from "@sfly/orchestration";
+import type { ChainRunView, RunView, StoredOrchestrationDocument } from "@sfly/schema";
 import { cn } from "cn";
-import { ChevronRightIcon, CrosshairIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
+import { CrosshairIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { NodeName, type RunNodeName } from "#/components/node-name";
+import type { RunNodeName } from "#/components/node-name";
 import { ResizeHandle } from "#/components/ResizeHandle";
 import { useShortcut } from "#/components/shortcuts";
-import { nodeStatusView, STATUS, StatusDot, type StatusKind } from "#/components/status";
-import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
-import {
-	ACTION,
-	attemptLabel,
-	chainCountLabel,
-	LIST_LABEL,
-	PROGRESS_LABEL,
-	QUEUED_LABEL,
-} from "#/lib/copy";
-import { formatClock, formatDuration, formatSpan } from "#/lib/format";
-import { NODE_STATUS } from "#/lib/node-status";
+import { StatusDot } from "#/components/status";
+import { ACTION, chainCountLabel, LIST_LABEL, QUEUED_LABEL } from "#/lib/copy";
+import { formatClock } from "#/lib/format";
 import { nodeNameParts } from "#/lib/run-names";
 import { shortcutText } from "#/lib/shortcuts";
-import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
+import { fixed, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
 import { useElementWidth } from "#/lib/use-element-width";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Truncate } from "@/components/ui/truncate";
-import { ActionLegend, ActionTracks } from "./ActionTracks";
-import type { PreparedTracks, TrackView } from "./action-tracks";
+import { ActionLegend } from "./ActionTracks";
 import { trackRows } from "./action-tracks";
 import { TIMELINE_BODY_MAX_PX } from "./detail-layout";
 import { useMonitor, useMonitorActions, useScope, useTimeAxis } from "./monitor-state";
-import { type NodeRef, nodeKey, sameNode } from "./node-ref";
-import { timingTitle } from "./node-timing";
-import {
-	chainRunStatus,
-	documentNodes,
-	findNode,
-	isAlways,
-	monitorChainName,
-	orderedChains,
-	progressLabel,
-} from "./run-model";
+import { type NodeRef, nodeKey } from "./node-ref";
+import { documentNodes, findNode, orderedChains } from "./run-model";
+import { ChainRows, LABEL_W, SEGMENT_LABEL, segmentArea } from "./TimelineRows";
 import {
 	AXIS_HEIGHT,
 	attentionRow,
-	CHAIN_ROW_HEIGHT,
 	defaultTimelineMode,
 	fractionOf,
-	NODE_ROW_HEIGHT,
 	nodeSegments,
 	ROWS_BOTTOM_PADDING,
-	type Segment,
 	type SegmentKind,
 	segmentKinds,
 	type TimeRange,
 	ticks,
 	timelineContentHeight,
-	timingOf,
 	zoomFromFractions,
 	zoomStep,
 	zoomToSegments,

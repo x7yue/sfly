@@ -1,7 +1,44 @@
+import { type NodeDisplayLookup, nodeOutsideCardText } from "@sfly/orchestration";
+import type { ChainRunView, NodeRunView } from "@sfly/schema";
+import { cn } from "cn";
+import { ChevronRightIcon } from "lucide-react";
+import { NodeName, type RunNodeName } from "#/components/node-name";
+import { nodeStatusView, STATUS, StatusDot, type StatusKind } from "#/components/status";
+import { UntrustedParts, UntrustedText } from "#/components/untrusted-text";
+import { attemptLabel, PROGRESS_LABEL } from "#/lib/copy";
+import { formatDuration, formatSpan } from "#/lib/format";
+import { NODE_STATUS } from "#/lib/node-status";
+import { nodeNameParts } from "#/lib/run-names";
+import { fixed, type TextPart, untrusted, untrustedPartsPlain } from "#/lib/untrusted-text";
+import { Badge } from "@/components/ui/badge";
+import { Truncate } from "@/components/ui/truncate";
+import { ActionTracks } from "./ActionTracks";
+import type { PreparedTracks, TrackView } from "./action-tracks";
+import { useMonitor, useMonitorActions } from "./monitor-state";
+import { type NodeRef, nodeKey, sameNode } from "./node-ref";
+import { timingTitle } from "./node-timing";
+import {
+	chainRunStatus,
+	type documentNodes,
+	isAlways,
+	monitorChainName,
+	progressLabel,
+} from "./run-model";
+import {
+	CHAIN_ROW_HEIGHT,
+	fractionOf,
+	NODE_ROW_HEIGHT,
+	nodeSegments,
+	type Segment,
+	type SegmentKind,
+	type TimeRange,
+	timingOf,
+} from "./timeline-model";
+
 /** 链路时间线（Timeline.tsx）的行：链实例一行和它展开的节点行、区段、调度线，和区段种类的颜色与名字。 */
 
 /** 标签列宽度，所有行共用这一个变量；节点 ID 不截断，显示名称和说明文字在剩余宽度里截断（先截说明）。 */
-const LABEL_W = "var(--label-w)";
+export const LABEL_W = "var(--label-w)";
 
 /** 区段种类对应的状态（docs/DESIGN-SYSTEM.md §6.1）。执行中的段不用实心青（只有段尾的脉冲头是实心）：长时间的运行里最大的几块不能全是饱和青。 */
 const SEGMENT_STATUS: Record<SegmentKind, StatusKind> = {
@@ -13,9 +50,9 @@ const SEGMENT_STATUS: Record<SegmentKind, StatusKind> = {
 	cancel: "cancelled",
 	stop: "stopped",
 };
-const segmentArea = (kind: SegmentKind) => STATUS[SEGMENT_STATUS[kind]].area;
+export const segmentArea = (kind: SegmentKind) => STATUS[SEGMENT_STATUS[kind]].area;
 
-const SEGMENT_LABEL: Record<SegmentKind, string> = {
+export const SEGMENT_LABEL: Record<SegmentKind, string> = {
 	ok: "执行",
 	run: "执行中",
 	fail: "失败的尝试",
@@ -25,7 +62,7 @@ const SEGMENT_LABEL: Record<SegmentKind, string> = {
 	wait: "等待子流程结束",
 };
 
-function ChainRows({
+export function ChainRows({
 	chain,
 	cancelling,
 	open,

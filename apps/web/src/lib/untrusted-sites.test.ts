@@ -325,6 +325,7 @@ const REGIONS: Region[] = [
 			"monitor/Overview.tsx",
 			"monitor/FailureArea.tsx",
 			"monitor/Timeline.tsx",
+			"monitor/TimelineRows.tsx",
 			"monitor/CancelRunDialog.tsx",
 			"monitor/RunPresetInfo.tsx",
 			"monitor/QueueWaitNote.tsx",
