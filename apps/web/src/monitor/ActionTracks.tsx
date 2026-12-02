@@ -16,7 +16,7 @@ import {
 	type BandRun,
 	layoutTracks,
 	type PreparedTracks,
-	TRACK_IDS,
+	shownTracks,
 	type TrackId,
 	type TrackItem,
 	type TrackLayout,
@@ -57,7 +57,7 @@ const BAR_STATE = {
 const LABEL_PX = 72;
 
 /**
- * 有动作的节点下面的两条轨道（原型 `tlSvg` 的 lane）：「动作」是最外层的，「子动作」是里面的。轨道是一张图，
+ * 有动作的节点下面的轨道（原型 `tlSvg` 的 lane）：「动作」是最外层的，「子动作」是里面的，只在有嵌套的动作时画（`shownTracks`）。轨道是一张图，
  * 可访问名称概括它画了什么，逐个查看用底部面板的「动作」页签。点轨道和点节点行一样选中节点（Rows 按坐标找 `data-segment`）。
  */
 export function ActionTracks({
@@ -83,7 +83,7 @@ export function ActionTracks({
 			aria-label={untrustedPartsPlain(tracksLabel(name, prepared.overview))}
 			data-action-tracks={node.nodeId}
 		>
-			{TRACK_IDS.map((id) => (
+			{shownTracks(prepared).map((id) => (
 				<div
 					key={id}
 					data-track={id}
@@ -227,28 +227,47 @@ function tracksLabel(name: TextPart[], o: TrackOverview): TextPart[] {
 	return [...name, fixed` 的动作轨道：`, untrusted(body), fixed`。`, untrusted(SEE_TABLE)];
 }
 
-/** 时间线图例里动作轨道的几项（有动作的节点时才出现）。 */
-export function ActionLegend() {
-	const items: [string, React.ReactNode][] = [
-		[TERM.action, <b key="a" className="inline-block h-2 w-3.5 rounded-[2px] bg-border-strong" />],
+/**
+ * 时间线图例里动作轨道的几项（有动作的节点时才出现）：只列 `tracks`（读到的各节点的轨道）里出现了的种类（#809），
+ * 依据是可访问名称用的那份概括（{@link TrackOverview}）。
+ */
+export function ActionLegend({ tracks }: { tracks: readonly PreparedTracks[] }) {
+	const has = (pick: (o: TrackOverview) => boolean) => tracks.some((t) => pick(t.overview));
+	const items: [string, React.ReactNode, boolean][] = [
+		[
+			TERM.action,
+			<b key="a" className="inline-block h-2 w-3.5 rounded-[2px] bg-border-strong" />,
+			has((o) => o.actions > 0),
+		],
 		[
 			NODE_ACTIONS.countOnly,
 			<b key="c" className={cn("inline-block h-2.5 w-3.5 rounded-[2px]", HATCH)} />,
+			has((o) => o.countOnly.length > 0),
 		],
-		[FAILED, <b key="f" className={cn("inline-block h-3 w-0.5 bg-current", STATUS.failed.tone)} />],
-		[RARE, <b key="r" className="inline-block h-3 w-0.75 bg-fg-1" />],
-		[TERM.mark, <FlagIcon key="m" className="size-3 text-fg-1" />],
+		[
+			FAILED,
+			<b key="f" className={cn("inline-block h-3 w-0.5 bg-current", STATUS.failed.tone)} />,
+			has((o) => o.failed > 0),
+		],
+		[
+			RARE,
+			<b key="r" className="inline-block h-3 w-0.75 bg-fg-1" />,
+			has((o) => o.rare.length > 0),
+		],
+		[TERM.mark, <FlagIcon key="m" className="size-3 text-fg-1" />, has((o) => o.marks > 0)],
 	];
 	return (
 		<>
-			{items.map(([label, swatch]) => (
-				<li key={label} className="inline-flex items-center gap-1.25">
-					<span aria-hidden className="inline-flex">
-						{swatch}
-					</span>
-					{label}
-				</li>
-			))}
+			{items
+				.filter(([, , shown]) => shown)
+				.map(([label, swatch]) => (
+					<li key={label} className="inline-flex items-center gap-1.25">
+						<span aria-hidden className="inline-flex">
+							{swatch}
+						</span>
+						{label}
+					</li>
+				))}
 		</>
 	);
 }

@@ -9,7 +9,8 @@ import { type FixedPart, fixed, joinParts, type TextPart, untrusted } from "#/li
  * secret 参数的值合计太大（`secret_params_too_large`）单独一行，标题写明后果（会被拒绝），不放在「不阻止触发」那一组里：
  * 触发时改不了的值（`problems` 里的，要改场景）是阻断项；默认值、运行预设的警告只显示和当前选择有关的那一条
  * （没选预设是默认值的，选了预设是这个预设的，`origin` 说明它说的是哪一组），选中的这一组没有问题时不显示。
- * 场景还没有版本、已归档时只列这一条原因；从画布打开时另外检查本地未保存的修改与画布版本是否最新。
+ * 场景还没有版本、已归档时只列这一条原因；还没有版本、又不是从画布打开时，这一行带去画布保存的链接（#1087）。
+ * 从画布打开时另外检查本地未保存的修改与画布版本是否最新。
  */
 
 export type Preflight = EndpointResponse<typeof runsApi.preflight>;
@@ -27,6 +28,8 @@ export interface CheckRow {
 	detail?: TextPart[];
 	/** 这一行的问题（带 node_id 的可以「前往」）。 */
 	problems: PreflightProblem[];
+	/** 场景还没有保存过版本、不是从画布打开时：这一行带「打开编排画布」，去画布里保存（#1087）。 */
+	openEditor?: true;
 }
 
 /** 版本本身的问题：其余检查没有意义，只列这一条。 */
@@ -107,6 +110,9 @@ export function preflightChecks(
 				state: "blocked",
 				title: [untrusted(p.message)],
 				problems: [],
+				...(p.code === "no_version" && local.baseVersion === undefined
+					? { openEditor: true as const }
+					: {}),
 			})),
 		};
 	}
