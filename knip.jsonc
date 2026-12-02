@@ -12,7 +12,7 @@
 				"evals/assistant/acceptance/playwright.config.ts",
 				// 骨架验收的浏览器用例：上面那份配置的 testMatch。
 				"evals/assistant/acceptance/acceptance.spec.ts",
-				// rpcprobe 的「处理掉」扩展：container/rpcprobe_run.py 把它交给 pi 加载。
+				// rpcprobe 的「处理掉」扩展：container/rpcprobe_interrupt.py 把它交给 pi 加载。
 				"evals/assistant/container/rpcprobe-handled.ts",
 				// 远程工具扩展：remote-tools/Dockerfile 用 esbuild 打包。
 				"evals/assistant/remote-tools/extension.ts"
