@@ -14,26 +14,35 @@ import { join, resolve } from "node:path";
 import {
 	ASSISTANT_ABORT_SETTLE_MS,
 	ASSISTANT_STOP_WAIT_MS,
-	ASSISTANT_TURN_MAX_MS,
 	type AssistantErrorCode,
 	type AssistantEvent,
-	type ErrorClass,
 	type PromptCommandBody,
 	SessionId,
 	type SteerCommandBody,
-	type TurnLimit,
-	type TurnOutcome,
 } from "@sfly/schema";
-import { type AgentClient, WORKBENCH_UNREACHABLE, WorkbenchError } from "./agent.js";
-import type { EventBus } from "./bus.js";
+import { WORKBENCH_UNREACHABLE, WorkbenchError } from "./agent.js";
 import { type Clock, realClock, type Timer } from "./clock.js";
 import { type LaunchPaths, prepareLaunch, writeContextFile } from "./launch.js";
-import type { ModelGate } from "./model-health.js";
 import { modelEnvRefs } from "./models.js";
 import { describeError } from "./output.js";
 import { KILL_GRACE_MS, PiProcess } from "./pi-process.js";
 import { RecordedCommits } from "./recorded-commits.js";
 import { forLog, Redactor } from "./redact.js";
+import {
+	ABORT_MARK_LIMIT,
+	ABORT_MARK_TTL_MS,
+	COMMIT_BUDGET_MS,
+	COMMIT_STOP_MARGIN_MS,
+	DEFAULT_COMMAND_TIMEOUT_SECONDS,
+	IDLE_RECLAIM_MS,
+	MAX_PROCESSES,
+	MIN_COMMIT_BUDGET_MS,
+	PREPARE_BUDGET_MS,
+	type SessionManagerOptions,
+	TURN_LIMITS,
+} from "./session-options.js";
+import type { CommitRun, Ending, Session, Stopping, Turn, TurnCommit } from "./session-state.js";
+import { emptyDir, queued, storable, workbenchUnreachable } from "./session-util.js";
 import { mirrorSkillsLocally, workbenchSkillsDir, writeTurnSkills } from "./skills.js";
 import { StartError } from "./start-error.js";
 import { quote, type Steer, SteerBook } from "./steers.js";
@@ -42,12 +51,21 @@ import { TurnTranslator } from "./translate.js";
 import type { TurnConfig } from "./turn-config.js";
 import type { UpstreamError } from "./upstream-error.js";
 import {
-	type CommitEvent,
 	commitChanges,
 	commitEventBody,
 	ensureRepository,
 	PLATFORM_IDENTITY,
 } from "./workspace.js";
+
+// 拆到 session-options.ts 之前就从这里导出的名字。
+export {
+	ABORT_MARK_LIMIT,
+	ABORT_MARK_TTL_MS,
+	COMMIT_BUDGET_MS,
+	IDLE_RECLAIM_MS,
+	MAX_PROCESSES,
+	type SessionManagerOptions,
+};
 
 /**
  * 看管 pi 进程和一轮（#540）：一个会话一个 pi 进程（RPC 模式），一轮从 `prompt` 开始，到 pi 报告 `agent_settled`、
@@ -82,206 +100,6 @@ import {
  *   发 `platform`（`commit`）事件。这一轮改了什么按平台上次记下的提交算（{@link RecordedCommits}），不看模型自己的 `HEAD`。
  *   连不上工作台、提交不成的，记日志，这一轮照常结束（留给下一轮开始前）。提交的命令不带会话令牌。
  */
-
-const TURN_LIMITS = {
-	/** 一轮最多调用模型的次数（数 pi 的 `turn_start`，第 41 次之前结束）。 */
-	modelCalls: 40,
-	/** 一轮最长的时间（协议里的 {@link ASSISTANT_TURN_MAX_MS}：控制面的会话令牌按它定有效期）。 */
-	durationMs: ASSISTANT_TURN_MAX_MS,
-} as const;
-
-/**
- * 同时活着的 pi 进程数的上限：最多 8 个，空闲 {@link IDLE_RECLAIM_MS} 的会被回收。助手容器的内存按完整会话的峰值留、
- * 再加续传缓冲，**数字只写在一处**：用户文档「部署助手和工作台」（`docs/guide/deploy-assistant.md`）的「助手容器的内存」；这里、`apps/assistant/README.md`、
- * `deploy/docker-compose.yml` 都引用它，不另写。
- */
-export const MAX_PROCESSES = 8;
-
-/**
- * 一个会话没有在做的一轮、这么久没有收到发给它的命令，就回收它的 pi 进程（#545，15 分钟）：空闲的 pi 进程常驻不少内存，
- * 会话是一直开着的，不回收的话助手容器的内存只增不减。下一条命令用同一条启动命令从会话文件恢复，冷启动比一个模型请求短得多
- * （#539 第 9 题），回收的代价很小。
- */
-export const IDLE_RECLAIM_MS = 15 * 60 * 1000;
-
-/**
- * 中止记号（协议「一轮的状态」）：每个会话一个只增不减的轮次，轮次不大于它的 `prompt` 都以 `stopped` 结束。十分钟没有被提高就过期，
- * 同时记着记号的会话数有上限（满了丢最早的）：过期和上限只为不让记号无限增长。
- */
-export const ABORT_MARK_TTL_MS = 10 * 60 * 1000;
-export const ABORT_MARK_LIMIT = 1000;
-
-/**
- * 一轮结束时的提交最多用多久；停止一轮时再受「离 T0 加 {@link ASSISTANT_STOP_WAIT_MS} 还剩多少」限制：控制面在那之后会自己补结局、
- * 丢掉晚到的事件（协议「停止一轮」），所以剩下的时间不够（不到 {@link MIN_COMMIT_BUDGET_MS}）就不做，留给下一轮开始之前。
- * **提交已经在进行时才收到停止**（用户停止、结束会话）：期限缩到「收到的这一刻加 {@link ASSISTANT_STOP_WAIT_MS} 减余量」，
- * 不然一个卡住的提交会让这一轮的 `turn_end` 晚于控制面自己补结局的时间。
- */
-export const COMMIT_BUDGET_MS = 30_000;
-const MIN_COMMIT_BUDGET_MS = 2_000;
-/**
- * 停止一轮时给发结局留的余量：放弃提交之后还要删临时仓库（最多等半秒）、发事件，加上控制面那一头计时比这里早起一个来回的网络时间。
- */
-const COMMIT_STOP_MARGIN_MS = 2_000;
-/** 一轮开始前整理工作区（初始化、补提交）最多用多久；超过了这一轮照常开始。 */
-const PREPARE_BUDGET_MS = 60_000;
-
-/** 模型没给超时的命令用多少秒：和一轮的时间上限一样（到了上限这一轮反正要结束）。 */
-const DEFAULT_COMMAND_TIMEOUT_SECONDS = TURN_LIMITS.durationMs / 1000;
-
-export interface SessionManagerOptions {
-	dataDir: string;
-	modelsFile: string;
-	model: string | undefined;
-	/** `[node, <pi 的命令行入口>]`；测试里换成假的 pi。 */
-	piArgv: string[];
-	extension: string;
-	skillsDir: string;
-	/** 一轮开头在工作台上建 skill 目录的命令的超时，默认 10 秒（skills.ts，测试里改短）。 */
-	skillSetupTimeoutMs?: number;
-	hostEnv: NodeJS.ProcessEnv;
-	bus: EventBus;
-	/**
-	 * 新的一轮能不能开始之前问的：模型没有配置、或者上次试连连不上时返回 503 的原因（#548，`ModelHealth.gate`）。不给就不检查
-	 * （测试里单独看看管 pi 的那部分时）。
-	 */
-	modelGate?: () => ModelGate | undefined;
-	/** 连到一台 Agent 的能力端口；`log` 是认不出的错误的原文的去处（带工作台的地址）。 */
-	connect: (address: string, ticket: string, log?: (line: string) => void) => AgentClient;
-	/** 助手服务的日志。写进去的原文（上游的错误、连接上的报错）先经 `#forLog`。 */
-	log: (message: string) => void;
-	limits?: { modelCalls: number; durationMs: number };
-	maxProcesses?: number;
-	/** 结束进程的宽限，默认协议的 `ASSISTANT_PROCESS_KILL_GRACE_MS`。 */
-	killGraceMs?: number;
-	/** 停止一轮时等 `agent_settled` 的时间，默认协议的 `ASSISTANT_ABORT_SETTLE_MS`。 */
-	abortSettleMs?: number;
-	/** 停止一轮的硬上限，默认协议的 `ASSISTANT_STOP_WAIT_MS`。 */
-	stopWaitMs?: number;
-	/** 一轮结束时的提交、一轮开始前整理工作区最多用多久（测试里改短）。 */
-	commitBudgetMs?: number;
-	prepareBudgetMs?: number;
-	/** 计时（测试里换成手动推进的时钟）。 */
-	clock?: Clock;
-	/**
-	 * pi 进程的临时目录建在这下面（每个进程一个，`TMPDIR`），默认容器自己的临时目录下的 `sfly-assistant-<数据目录的哈希>/`：
-	 * 截断输出的全文按「两边路径相同」传到工作台上同一个路径，工作台上 `/tmp` 一定在、谁都能写；它也不该占数据卷。
-	 * 按数据目录分开：本机起两个助手服务时，后起的启动清理不删先起的那个的；同一个数据目录重启后认得出上次留下的。
-	 * 哈希按数据目录的绝对路径算，不解析符号链接：经符号链接和经真实路径起会算出两个目录；容器里数据目录固定（`/data`），
-	 * 不会这样。
-	 */
-	tmpRoot?: string;
-}
-
-/** 助手服务结束这一轮的结局（停止、上限、结束会话、探不通工作台、等不到旧的进程……）。 */
-interface Ending {
-	outcome: TurnOutcome;
-	reason: string;
-	limit?: TurnLimit;
-	errorClass?: ErrorClass;
-}
-
-/** 一轮「在停止」（协议「停止一轮」）：从决定结束的那一刻（T0）起的几样东西。 */
-interface Stopping {
-	ending: Ending;
-	/** T0：决定结束这一轮的那一刻（助手服务自己的时钟）。 */
-	t0: number;
-	/** `clear_queue` 回应了（这之后还在 pi 队列里的插话是确定没送到的）。 */
-	cleared: boolean;
-	/** 等不到 `agent_settled`，开始结束 pi 进程了。 */
-	killing: boolean;
-	/** T0 加等 `agent_settled` 的时间、T0 加硬上限。 */
-	timers: Timer[];
-	/** 收到了 `end`：这一轮的 `turn_end` 发出之后关闭 pi 进程。 */
-	closeAfter: boolean;
-}
-
-interface Turn {
-	number: number;
-	startedAt: number;
-	body: PromptCommandBody;
-	translator: TurnTranslator;
-	/** 用时的上限。 */
-	timer: Timer | undefined;
-	/** 这一轮的插话（steers.ts）。 */
-	steers: SteerBook;
-	/** 这一轮的 `prompt` 写给了 pi：停止时要 `clear_queue`、`abort`。 */
-	prompted: boolean;
-	/** pi 接受了 `prompt`：之后的插话直接交给 pi，之前收下的按收到的顺序交出去。 */
-	accepted: boolean;
-	/** 这一轮自己的 `prompt` 那条用户消息出现过了（之后的用户消息才是插话送到）。 */
-	promptSeen: boolean;
-	/** pi 报告过 `agent_settled`：没有东西在跑。 */
-	settledByPi: boolean;
-	/** 「在停止」：见 {@link Stopping}。 */
-	stop: Stopping | undefined;
-	ended: boolean;
-	/** 这一轮的工作台（能力端口的地址）：工具结果说工作台连不上时，助手服务自己探它。 */
-	address: string;
-	/** 这一轮的工作台的名字：给人看的原因里写它，不写地址。 */
-	workbenchName: string;
-	/** 正在探工作台（不重复探）。 */
-	probing: boolean;
-	/** 探的时候 pi 报告停下来了：探完再定结局。 */
-	settled: Record<string, unknown> | undefined;
-	/** 开始前整理工作区时的取消（这一轮被停止、结束时用）。 */
-	prepare: AbortController | undefined;
-	/** 结束时在进行的提交（取消、期限）：助手服务退出、收到停止时用；没有在提交时 undefined。 */
-	commit: CommitRun | undefined;
-	/** 结局已经定了、正在提交：提交做完发 `turn_end`。没有在提交时 undefined。 */
-	concluding: Promise<void> | undefined;
-}
-
-/** 一轮结束时的提交（{@link SessionManager.#commitTurn}）：要发的 `platform`（`commit`）事件，和没有改动时工作区里的嵌套仓库（#786）。 */
-interface TurnCommit {
-	event?: CommitEvent;
-	nested?: { paths: string[]; more: boolean };
-}
-
-/** 一轮结束时在进行的提交：到了期限（`deadline`，时钟上的时刻）就取消；收到停止时期限可以缩短（{@link SessionManager.#shortenCommit}）。 */
-interface CommitRun {
-	controller: AbortController;
-	deadline: number;
-	timer: Timer | undefined;
-}
-
-interface Session {
-	id: string;
-	dir: string;
-	redactor: Redactor;
-	process: PiProcess | undefined;
-	/** 这个进程是按哪个工作台、哪个工作区起的：换了就重起。 */
-	startedFor: { workbench: string; workdir: string } | undefined;
-	/** 被关掉的进程退出之前：新进程等它。 */
-	closing: Promise<void> | undefined;
-	/** SIGKILL 之后还没退出、不再复用的旧进程（硬上限到了的那一轮的）：之后的一轮等它退出再起新的。 */
-	stuck: PiProcess | undefined;
-	/** 这个会话自己正在关的进程（回收、换工作区、`end`）：新的一轮要等它们退出再起 pi，所以算上限时和要起的新进程算一个。 */
-	closingOwn: Set<PiProcess>;
-	/**
-	 * 新起的、**恢复检查还没做完**的 pi（检查做完之前这一轮就被结束了留下的）：下一轮复用它之前先把检查补做完，不能直接交
-	 * `prompt`。检查做完（或者没有什么可检查的）就清成 undefined。
-	 */
-	unverified: PiProcess | undefined;
-	/**
-	 * 恢复不了、换了新会话之后**欠着**的东西：`text` 是还没交给 pi 的摘要（只有 pi 接受了带它的 `prompt` 才清掉，没清掉之前
-	 * 每一轮都带着），`notice` 是还没发出的 `context_reset` 通知（发一次就清掉）。跟着会话走、不跟着进程：欠着的时候 pi 被关了、
-	 * 起了新的，新的也是空会话，照样要交。
-	 */
-	owed: { text: string | undefined; notice: string | undefined } | undefined;
-	/** 现在这个 pi 进程的临时目录（`TMPDIR`）。 */
-	tmpDir: string | undefined;
-	/** 「在做」的一轮（协议「一轮的状态」）；{@link stopping} 也在时它是「在等」的第 k 轮，还没开始。 */
-	turn: Turn | undefined;
-	/** 「在停止」的一轮（第 m 轮）。 */
-	stopping: Turn | undefined;
-	/** 最近一次收到发给这个会话的命令、或者最近一轮结束的时刻：回收空闲进程的依据（{@link IDLE_RECLAIM_MS}），也是「最久没用」的排序。 */
-	lastActive: number;
-	/** 闲置回收的计时（只在有活着的进程、没有一轮的时候挂着）。 */
-	idleTimer: Timer | undefined;
-	/** 这个会话的对话记录（见 transcript.ts）。 */
-	transcript: Transcript;
-}
 
 export type CommandResult =
 	| { ok: true }
@@ -1703,54 +1521,4 @@ export class SessionManager {
 			if (session.closing === closed) session.closing = undefined;
 		});
 	}
-}
-
-/** `clear_queue` 的回应里取回了几句（插话和 follow-up）。 */
-function queued(response: Record<string, unknown>): number {
-	const data = response.data as { steering?: unknown[]; followUp?: unknown[] } | undefined;
-	return (data?.steering?.length ?? 0) + (data?.followUp?.length ?? 0);
-}
-
-/** 工具结果说工作台连不上（扩展的 `UnreachableError`、`DeadlineError`）时返回那句话；否则 undefined。 */
-function workbenchUnreachable(record: Record<string, unknown>): string | undefined {
-	if (record.type !== "tool_execution_end" || record.isError !== true) return undefined;
-	const content = (record.result as { content?: unknown } | undefined)?.content;
-	const text = Array.isArray(content)
-		? content
-				.map((c) =>
-					c && typeof c === "object" ? String((c as { text?: unknown }).text ?? "") : "",
-				)
-				.join("")
-		: "";
-	const at = text.indexOf(WORKBENCH_UNREACHABLE);
-	return at === -1 ? undefined : text.slice(at).split("\n")[0];
-}
-
-/** 清空一个目录（目录本身留着）。 */
-function emptyDir(dir: string): void {
-	try {
-		for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true, force: true });
-	} catch {
-		// 目录已经没了（进程退出时删掉了）。
-	}
-}
-
-/**
- * 事件里的字符串换成控制面存得进去的：NUL（U+0000）换成「␀」，不成对的代理字符换成 U+FFFD。
- * PostgreSQL 的 jsonb 不收 `\u0000`，也不收不成对的代理字符。
- */
-function storable<T>(value: T): T {
-	if (typeof value === "string") {
-		return value
-			.replaceAll(String.fromCharCode(0), "␀")
-			.replace(
-				/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,
-				"\ufffd",
-			) as T;
-	}
-	if (Array.isArray(value)) return value.map((item) => storable(item)) as T;
-	if (value !== null && typeof value === "object") {
-		return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, storable(v)])) as T;
-	}
-	return value;
 }

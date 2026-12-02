@@ -171,6 +171,7 @@ const REGIONS: Region[] = [
 			"编辑器：顶栏、大纲、添加节点菜单、节点菜单、注释框菜单、子流程的表单、正在改这个场景的会话",
 		files: [
 			"editor/ScenarioEditor.tsx",
+			"editor/use-connection-rules.ts",
 			"editor/EditorChrome.tsx",
 			"editor/OutlinePanel.tsx",
 			"editor/AddNodeMenu.tsx",
@@ -394,6 +395,7 @@ const REGIONS: Region[] = [
 		region: "图表和指标：运行监控的图表、节点包声明的指标、主指标",
 		files: [
 			"monitor/ChartWorkspace.tsx",
+			"monitor/PlatformGroup.tsx",
 			"monitor/NodeSummary.tsx",
 			"monitor/MetricChart.tsx",
 			"monitor/chart-groups.ts",
