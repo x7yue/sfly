@@ -7,6 +7,7 @@ import type {
 import { describe, expect, it } from "vitest";
 import { projectScopesFrom } from "#/lib/project";
 import {
+	approvableCount,
 	decider,
 	decisionState,
 	missingScopes,
@@ -14,6 +15,7 @@ import {
 	OPERATION_STATUS,
 	orderOperations,
 	pathTarget,
+	pendingBySession,
 	requestPath,
 	requiredScopes,
 } from "./pending-operations";
@@ -350,5 +352,28 @@ describe("右栏重新读清单的信号", () => {
 		});
 		state = reduceSession(state, { type: "older", events: [], hasMore: false });
 		expect(state.operationsSeq).toBe(0);
+	});
+});
+
+describe("会话列表和侧边栏的待批准数（#1085）", () => {
+	const op = (
+		session_id: string,
+		kind: "scenario" | "publish",
+		status: "pending" | "succeeded" | "rejected" = "pending",
+	) => ({ session_id, kind, status });
+	it("按会话数待批准的，处理过的不算", () => {
+		const counts = pendingBySession([
+			op("a", "scenario"),
+			op("a", "publish"),
+			op("b", "scenario", "succeeded"),
+		]);
+		expect([...counts]).toEqual([["a", 2]]);
+	});
+	it("侧边栏只数当前用户能处理的；不知道他的范围时是 0", () => {
+		const ops = [op("a", "scenario"), op("a", "publish"), op("b", "scenario", "rejected")];
+		expect(approvableCount(ops, { known: true, scopes: ["read", "edit"] })).toBe(1);
+		expect(approvableCount(ops, { known: true, scopes: ["read", "edit", "publish"] })).toBe(2);
+		expect(approvableCount(ops, { known: true, scopes: ["read"] })).toBe(0);
+		expect(approvableCount(ops, { known: false, why: "loading" })).toBe(0);
 	});
 });

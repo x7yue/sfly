@@ -3,6 +3,7 @@ import {
 	type Readiness,
 	SESSION_MESSAGE_MAX_CHARS,
 	type SessionDetailResponse,
+	type SessionGrantsView,
 	type SessionListItem,
 	sessionsApi,
 } from "@sfly/schema";
@@ -28,10 +29,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { EndSession, endMutationKey } from "./EndSession";
 import { ExposureLine } from "./ExposureLine";
+import { GrantsSummary } from "./GrantsSummary";
 import { PendingOperations } from "./PendingOperations";
 import { READINESS_ID, ReadinessLine } from "./ReadinessLine";
 import { ResultsPanel } from "./ResultsPanel";
-import { SessionGrants } from "./SessionGrants";
+import { SessionGrants, useSessionGrantsView } from "./SessionGrants";
 import { SessionSecrets } from "./SessionSecrets";
 import { SessionTimeline } from "./SessionTimeline";
 import {
@@ -134,6 +136,8 @@ function LiveSession({ detail }: { detail: SessionDetailResponse }) {
 	const { readiness, listed } = useSessionListing(detail.id, detail.readiness);
 	// 会话太多、这个不在列表里时用会话视图里的（改成之后两处的缓存都写，`SessionSecrets`）。
 	const secretsAllowed = listed?.use_project_secrets ?? detail.use_project_secrets;
+	// 打开页面时会话是不是已经结束了（结束摘要的读法不同，见 `SessionGrants`）。
+	const endedAtOpen = useRef(detail.status === "ended").current;
 	// 空闲的会话此刻说不了话（模型没有配置或连不上）：输入框旁写缺什么、该找谁，「发送」不可用，输入框照常可以写（和助手页一样）。
 	const blocked = state.status === "idle" && hasModelProblem(readiness);
 	// 哪几个运行开着事件流（最近的 2 个在跑的）：时间线上的运行卡片和成果栏里的卡片读同一个结果，同一个运行最多一条连接。
@@ -202,22 +206,31 @@ function LiveSession({ detail }: { detail: SessionDetailResponse }) {
 								project={detail.project}
 								signal={operationsSeq}
 							/>
-							<SessionSecrets
-								id={detail.id}
-								value={secretsAllowed}
-								ended={state.status === "ended"}
-							/>
-							<SessionGrants
-								id={detail.id}
-								project={detail.project}
-								value={detail.grants}
-								ended={state.status === "ended"}
-							/>
+							{/* 成果在勾选前面（#1083）：拿到成果是这一页的首要任务之一；勾选平时收成一行摘要。 */}
 							<ResultsPanel
 								results={results}
 								partial={state.hasMore}
 								secretsAllowed={secretsAllowed}
 							/>
+							{state.status === "ended" ? (
+								<div className="mt-4">
+									<SessionSecrets id={detail.id} value={secretsAllowed} ended />
+									<SessionGrants
+										id={detail.id}
+										project={detail.project}
+										value={detail.grants}
+										ended
+										endedAtOpen={endedAtOpen}
+									/>
+								</div>
+							) : (
+								<SessionPermissions
+									id={detail.id}
+									project={detail.project}
+									grants={detail.grants}
+									secretsAllowed={secretsAllowed}
+								/>
+							)}
 						</div>
 					</div>
 				</div>
@@ -560,5 +573,34 @@ function SendError({ error }: { error: Error }) {
 		<>
 			{SESSION.page.sendFailed}：<ErrorMessage error={error} />
 		</>
+	);
+}
+
+/** 会话在做时右栏下面的权限（#1083）：一行摘要，「修改」展开成「联调时可以使用项目密钥」和三组勾选。摘要和勾选读同一份勾选。 */
+function SessionPermissions({
+	id,
+	project,
+	grants,
+	secretsAllowed,
+}: {
+	id: string;
+	project: string;
+	grants: SessionGrantsView;
+	secretsAllowed: boolean;
+}) {
+	const view = useSessionGrantsView(id, grants);
+	return (
+		<GrantsSummary
+			className="mt-4"
+			now={{
+				secrets: secretsAllowed,
+				scenarios: view.scenarios.length,
+				agents: view.agents,
+				bots: view.feishu_bots,
+			}}
+		>
+			<SessionSecrets id={id} value={secretsAllowed} ended={false} />
+			<SessionGrants id={id} project={project} value={grants} ended={false} />
+		</GrantsSummary>
 	);
 }

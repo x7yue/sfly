@@ -452,7 +452,7 @@ const REGIONS: Region[] = [
 		fields: ["package.name", "package.version", "package.meta"],
 	},
 	{
-		region: "助手会话：会话列表、时间线、工具、待批准的操作、成果、就绪状态、授权",
+		region: "助手会话：会话列表、时间线、工具、待批准的操作、成果、就绪状态、授权和它的摘要",
 		files: [
 			"sessions/SessionList.tsx",
 			"sessions/SessionPage.tsx",
@@ -470,6 +470,7 @@ const REGIONS: Region[] = [
 			"sessions/ExposureLine.tsx",
 			"sessions/GrantPicker.tsx",
 			"sessions/SessionGrants.tsx",
+			"sessions/GrantsSummary.tsx",
 		],
 		fields: ["assistant.text", "scenario.name", "account.name", "agent.name"],
 	},
@@ -509,9 +510,17 @@ const REGIONS: Region[] = [
 	},
 	{
 		region:
-			"项目设置（#499）：成员的显示名称；平台管理员的操作里平台管理员的显示名称、经哪个令牌（令牌名）、资源的定位值（飞书机器人名、包名、Agent 名）",
+			"项目设置（#499）：成员的显示名称；平台管理员的操作里平台管理员的显示名称、经哪个令牌（令牌名）、资源的定位值（飞书机器人名、包名、Agent 名）、做了什么里的项目名和场景名（#1089）",
 		files: ["projects/members.tsx", "projects/admin-actions.tsx", "projects/admin-action-text.ts"],
-		fields: ["account.name", "token.name", "feishu_bot.name", "package.name", "agent.name"],
+		fields: [
+			"account.name",
+			"token.name",
+			"feishu_bot.name",
+			"package.name",
+			"agent.name",
+			"project.display_name",
+			"scenario.name",
+		],
 	},
 ];
 
@@ -522,6 +531,7 @@ const BARE_ALLOWED = new Map<string, string>([
 	["run-drawer/RunSummary.tsx: label.id", "链实例的短 ID，平台生成"],
 	["versions/ConflictDialog.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
 	["versions/DraftBanner.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
+	["projects/admin-actions.tsx: done.version", "场景版本号，平台生成的数字"],
 	["docs/DocsPage.tsx: p.title", "随控制面发布的用户文档的标题"],
 	["dashboard/GettingStarted.tsx: step.title", "控制台自己的上手步骤"],
 	["components/account/AccountMenu.tsx: user.display_name", "当前登录的本人的显示名称"],

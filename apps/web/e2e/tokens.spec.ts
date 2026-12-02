@@ -20,6 +20,9 @@ async function signIn(page: Page) {
 
 const dialogOf = (page: Page, name: string | RegExp) => page.getByRole("dialog", { name });
 const row = (page: Page, name: string) => page.locator(`[data-token="${name}"]`);
+/** 已吊销、已过期的令牌收在表格下面（#1077）：点开「已吊销或过期的 N 个」。 */
+const showPast = (page: Page) =>
+	page.getByRole("button", { name: /^已吊销或过期的 \d+ 个$/ }).click();
 
 /** 在签发弹窗里读出令牌的原值（只显示这一次）。 */
 async function issuedToken(dialog: Locator): Promise<string> {
@@ -100,12 +103,14 @@ test.describe("个人令牌页", () => {
 		await page.reload();
 		await expect(row(page, "ci-bot")).not.toContainText("从未使用");
 
-		// 吊销：确认弹窗说明后果；成功后这一行是「已吊销」，没有吊销按钮；令牌立即 401。
+		// 吊销：确认弹窗说明后果；成功后这一行挪到收起的「已吊销或过期」里（#1077），状态是「已吊销」，没有吊销按钮；令牌立即 401。
 		await row(page, "ci-bot").getByRole("button", { name: "吊销" }).click();
 		const revoke = dialogOf(page, "吊销令牌「ci-bot」？");
 		await expect(revoke).toContainText("立即失效");
 		await revoke.getByRole("button", { name: "吊销" }).click();
 		await expect(page.getByText("已吊销令牌「ci-bot」")).toBeVisible();
+		await expect(row(page, "ci-bot")).toHaveCount(0);
+		await showPast(page);
 		await expect(row(page, "ci-bot")).toContainText("已吊销");
 		await expect(row(page, "ci-bot").getByRole("button", { name: "吊销" })).toBeHidden();
 		const after = await request.get("/api/account/tokens", {
@@ -199,7 +204,7 @@ test.describe("个人令牌页", () => {
 		await again.getByRole("button", { name: "取消" }).click();
 		await row(page, "laptop").getByRole("button", { name: "吊销" }).click();
 		await dialogOf(page, "吊销令牌「laptop」？").getByRole("button", { name: "吊销" }).click();
-		await expect(row(page, "laptop")).toContainText("已吊销");
+		await expect(row(page, "laptop")).toHaveCount(0);
 		await page.getByRole("button", { name: "签发令牌" }).click();
 		await dialogOf(page, "签发个人令牌").getByLabel("名称").fill("laptop");
 		await dialogOf(page, "签发个人令牌").getByRole("button", { name: "签发" }).click();
@@ -230,9 +235,11 @@ test.describe("个人令牌页", () => {
 			await issued.getByRole("button", { name: "我已保存，完成" }).click();
 			await expect(row(page, "short-lived")).toContainText("有效");
 
-			// 控制面的时钟走到 31 天之后：页面按控制面的时间算，到点就是「已过期」。
+			// 控制面的时钟走到 31 天之后：页面按控制面的时间算，到点就是「已过期」，挪到收起的那一组里（#1077）。
 			clock.advance(31 * 24 * 3600 * 1000);
-			await expect(row(page, "short-lived")).toContainText("已过期", { timeout: 15_000 });
+			await expect(row(page, "short-lived")).toHaveCount(0, { timeout: 15_000 });
+			await showPast(page);
+			await expect(row(page, "short-lived")).toContainText("已过期");
 			await expect(row(page, "short-lived").getByRole("button", { name: "吊销" })).toBeHidden();
 			const expired = await request.get("/api/account/tokens", {
 				headers: { authorization: `Bearer ${token}` },
@@ -278,7 +285,7 @@ test.describe("项目令牌页", () => {
 		await expect(page.getByRole("button", { name: "签发令牌" })).toBeFocused();
 	});
 
-	test("1280×800：令牌用过、有过期时间、六个范围都勾上、名称很长，这几样同时成立时：表格不超出面板、「吊销」看得见，名称列不窄于 11rem，范围折成两行、只在顿号处换行，三个时间折成两行", async ({
+	test("1280×800：令牌用过、有过期时间、勾上除「管理」之外的五个范围、名称很长，这几样同时成立时：表格不超出面板、「吊销」看得见，名称列不窄于 11rem，范围折成两行、只在顿号处换行，三个时间折成两行", async ({
 		page,
 	}) => {
 		await page.setViewportSize({ width: 1280, height: 800 });
@@ -288,7 +295,13 @@ test.describe("项目令牌页", () => {
 			const response = await fetch("/api/account/tokens", {
 				method: "POST",
 				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ name, project: "default", expires_in_days: 90 }),
+				// 六个范围全有时只写「全部范围」（#1077）：列出来最长的是五个。
+				body: JSON.stringify({
+					name,
+					project: "default",
+					expires_in_days: 90,
+					scopes: ["read", "run", "edit", "session_build", "publish"],
+				}),
 			});
 			return (await response.json()) as { token: string };
 		}, longName);
@@ -300,7 +313,7 @@ test.describe("项目令牌页", () => {
 		await page.goto("/account/tokens");
 		const tokenRow = row(page, longName);
 		await expect(tokenRow).toBeVisible();
-		await expect(tokenRow).toContainText("读、运行、编辑、会话构建、发布、管理");
+		await expect(tokenRow).toContainText("读、运行、编辑、会话构建、发布");
 		await expect(tokenRow).not.toContainText("从未使用");
 		const measured = await page.evaluate((name) => {
 			const table = document.querySelector("table") as HTMLElement;
@@ -368,13 +381,13 @@ test.describe("项目令牌页", () => {
 		}, longName);
 		console.log(`令牌页 1280×800：${JSON.stringify(measured)}`);
 		// 名称列不窄于 11rem（176px，已含内边距）；表格没有比面板宽（1280 宽下其他列加起来要给名称留够这 176px）；
-		// 六个范围写不下一行（7.5rem 的上限），折成两行，换行只在顿号处（不在词中间断开）。
+		// 五个范围写不下一行（7.5rem 的上限），折成两行，换行只在顿号处（不在词中间断开）。
 		expect(measured.name, JSON.stringify(measured)).toBeGreaterThanOrEqual(176);
 		expect(measured.overflow, JSON.stringify(measured)).toBeLessThanOrEqual(0);
 		expect(measured.scopeLines, JSON.stringify(measured)).toBe(2);
 		expect(measured.lines, JSON.stringify(measured)).toEqual([
 			"读、运行、编辑、",
-			"会话构建、发布、管理",
+			"会话构建、发布",
 		]);
 		// 创建、最后使用、过期三个时间都有：每格最多两行，第一行是完整的日期、第二行是时间（只在日期和时间之间的空格处折行，
 		// 不在日期里面断开：浏览器在连字符后面也能断行，那样一格会折成「2026-」「01-03」「10:02」三行）。
@@ -398,7 +411,7 @@ test.describe("项目令牌页", () => {
 		await expect(page).toHaveURL(/\/p\/default\/tokens$/);
 		await expect(page.getByRole("heading", { name: "项目令牌", exact: true })).toBeVisible();
 		await expect(page.getByText("这个项目还没有项目令牌")).toBeVisible();
-		// 项目令牌页写明项目名，并能回到个人令牌页。
+		// 项目令牌页能回到个人令牌页。
 		await expect(page.getByRole("link", { name: "个人令牌", exact: true })).toBeVisible();
 
 		await page.getByRole("button", { name: "签发令牌" }).click();
@@ -436,6 +449,8 @@ test.describe("项目令牌页", () => {
 		await page.goto("/projects/default/tokens");
 		await row(page, "nightly").getByRole("button", { name: "吊销" }).click();
 		await dialogOf(page, "吊销令牌「nightly」？").getByRole("button", { name: "吊销" }).click();
+		await expect(row(page, "nightly")).toHaveCount(0);
+		await showPast(page);
 		await expect(row(page, "nightly")).toContainText("已吊销");
 		const gone = await request.get("/api/projects/default/tokens", {
 			headers: { authorization: `Bearer ${token}` },
@@ -465,6 +480,70 @@ test.describe("项目令牌页", () => {
 		await expect(page.getByText("这个操作需要「管理」范围")).toBeVisible();
 		await expect(page.getByText("这个项目还没有项目令牌")).toBeHidden();
 	});
+});
+
+test("列表默认只列有效的；已吊销、已过期的收在下面，页头数有效的；全部范围签发的写「全部范围」（#1077）", async ({
+	page,
+}) => {
+	await signIn(page);
+	// 用登录 Cookie 签发、吊销（和页面同一个会话）：两个有效的（全部范围、只有「读」），两个吊销了的。
+	const headers = { "sec-fetch-site": "same-origin" };
+	const issue = async (name: string, scopes?: string[]) => {
+		const response = await page.request.post("/api/account/tokens", {
+			headers,
+			data: { name, ...(scopes && { scopes }) },
+		});
+		expect(response.ok()).toBe(true);
+		return ((await response.json()) as { id: string }).id;
+	};
+	await issue("everything");
+	await issue("read-only", ["read"]);
+	for (const name of ["old-1", "old-2"]) {
+		const id = await issue(name);
+		expect((await page.request.delete(`/api/account/tokens/${id}`, { headers })).ok()).toBe(true);
+	}
+
+	await page.goto("/account/tokens");
+	const live = page.getByRole("table", { name: "个人令牌列表" });
+	await expect(live.locator("[data-token]")).toHaveCount(2);
+	await expect(row(page, "old-1")).toHaveCount(0);
+	await expect(page.getByRole("main")).toContainText(/令牌\s*2/);
+	const toggle = page.getByRole("button", { name: "已吊销或过期的 2 个" });
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await toggle.click();
+	const past = page.getByRole("table", { name: "已吊销或过期的令牌" });
+	await expect(past.locator("[data-token]")).toHaveCount(2);
+	for (const name of ["old-1", "old-2"]) await expect(row(page, name)).toContainText("已吊销");
+	await page.getByRole("button", { name: "收起已吊销或过期的令牌" }).click();
+	await expect(past).toHaveCount(0);
+
+	// 范围一列：全部六个写「全部范围」，展开的范围和说明给读屏（悬停是同一句）；只选一部分的照旧列出。
+	const everything = row(page, "everything").getByRole("cell").nth(2);
+	await expect(everything).toHaveText(
+		"全部范围（读、运行、编辑、会话构建、发布、管理；使用时和你当时的角色取交集）",
+	);
+	await expect(row(page, "read-only").getByRole("cell").nth(2)).toHaveText("读");
+});
+
+test("项目令牌带齐能签的五个范围（除「管理」）：范围一列写「全部范围」，和个人令牌同一个写法（#1077）", async ({
+	page,
+}) => {
+	await signIn(page);
+	const headers = { "sec-fetch-site": "same-origin" };
+	const issue = async (name: string, scopes: string[]) => {
+		const response = await page.request.post("/api/projects/default/tokens", {
+			headers,
+			data: { name, scopes },
+		});
+		expect(response.ok()).toBe(true);
+	};
+	await issue("all-five", ["read", "run", "edit", "session_build", "publish"]);
+	await issue("read-run", ["read", "run"]);
+	await page.goto("/p/default/tokens");
+	await expect(row(page, "all-five").getByRole("cell").nth(2)).toHaveText(
+		"全部范围（读、运行、编辑、会话构建、发布；项目令牌不能带「管理」）",
+	);
+	await expect(row(page, "read-run").getByRole("cell").nth(2)).toHaveText("读、运行");
 });
 
 test("没有「管理」范围的成员（#1075）：项目令牌页写明要什么权限、去项目设置，不读列表；个人令牌页的说明不链到项目令牌", async ({

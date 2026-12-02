@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { EmptyState, QueryView, TableSkeleton } from "#/components/feedback/states";
 import { Page, PageHeader, Panel } from "#/components/page";
 import { StatusPill } from "#/components/status";
-import { SCOPE_SEPARATOR, scopeLabels, TOKEN_STATE_LABEL } from "#/lib/copy";
+import { SCOPE_SEPARATOR, scopeLabels, scopesText, TOKEN_STATE_LABEL } from "#/lib/copy";
 import { formatDateTimeWithYear } from "#/lib/format";
 import { useNow } from "#/lib/use-now";
 import { Button } from "@/components/ui/button";
@@ -20,10 +20,10 @@ import {
 } from "@/components/ui/table";
 import { Truncate } from "@/components/ui/truncate";
 import { IssueTokenDialog, RevokeTokenDialog, type TokenOwner } from "./dialogs";
-import { type TokenState, tokenState } from "./state";
+import { hasAllScopes, splitByState, type TokenState, tokenState } from "./state";
 
 /**
- * 令牌页的内容（个人令牌页和项目令牌页共用）：列出令牌（含已吊销、已过期的，带状态）、签发、吊销。
+ * 令牌页的内容（个人令牌页和项目令牌页共用）：列出有效的令牌，已吊销、已过期的收在下面点开再列（#1077）；签发、吊销。
  * 控制面只存哈希和前缀，所以列表里只有名称、前缀、范围、时间；原值只在签发那一刻的弹窗里出现一次。
  */
 export function TokensPage({
@@ -52,6 +52,9 @@ export function TokensPage({
 	// 「签发令牌」按钮：弹窗关掉时焦点交还给它（空列表里是空状态里的那个，签发之后列表有了内容就是页头的那个，同一时刻只有一个）。
 	const issueButtonRef = useRef<HTMLButtonElement>(null);
 	const list = tokens.data?.tokens;
+	// 页头的数是有效的个数（过期按会走动的当前时间算，和表格同一个）。
+	const now = useNow(true);
+	const liveCount = list && splitByState(list, now).live.length;
 	const issueButton = (
 		<Button ref={issueButtonRef} variant="primary" onClick={() => setIssuing(true)}>
 			签发令牌
@@ -61,7 +64,7 @@ export function TokensPage({
 		<Page>
 			<PageHeader
 				title={title}
-				count={list?.length}
+				count={liveCount}
 				countClassName="text-fg-2"
 				description={description}
 				actions={!blocked && list && list.length > 0 && issueButton}
@@ -88,7 +91,7 @@ export function TokensPage({
 							</EmptyState>
 						}
 					>
-						{(data) => <TokenTable owner={owner} tokens={data.tokens} />}
+						{(data) => <TokenList owner={owner} tokens={data.tokens} now={now} />}
 					</QueryView>
 				)}
 			</Panel>
@@ -131,12 +134,77 @@ function DateTime({ value }: { value: string }) {
 
 const STATE_KIND = { active: "ok", expired: "warn", revoked: "stopped" } as const;
 
-function TokenTable({ owner, tokens }: { owner: TokenOwner; tokens: TokenView[] }) {
+/**
+ * 「全部范围」的说明：个人令牌使用时还会和当时的角色取交集（同签发弹窗里的说法）；项目令牌能签的全部是除「管理」之外的五个。
+ */
+const ALL_SCOPES_NOTE = {
+	personal: "使用时和你当时的角色取交集",
+	project: "项目令牌不能带「管理」",
+} as const;
+
+/**
+ * 有效的令牌一张表；已吊销、已过期的收起，表格下面一行「已吊销或过期的 N 个」点开再列（只读，状态照旧写明）。
+ * 过期是按时间算的：用会走动的当前时间，页面放着不动，到期的令牌也会挪到下面去。
+ */
+function TokenList({
+	owner,
+	tokens,
+	now,
+}: {
+	owner: TokenOwner;
+	tokens: TokenView[];
+	now: number;
+}) {
 	const personal = owner.kind === "personal";
-	// 过期是按时间算的：用会走动的当前时间，页面放着不动，到期的令牌也会变成「已过期」。
-	const now = useNow(true);
+	const { live, past } = splitByState(tokens, now);
+	const [showPast, setShowPast] = useState(false);
 	return (
-		<Table aria-label={personal ? "个人令牌列表" : "项目令牌列表"}>
+		<>
+			{live.length > 0 ? (
+				<TokenTable
+					owner={owner}
+					tokens={live}
+					now={now}
+					label={personal ? "个人令牌列表" : "项目令牌列表"}
+				/>
+			) : (
+				<p className="m-0 px-4 py-6 text-center text-sm text-fg-3">
+					{personal ? "没有有效的个人令牌。" : "没有有效的项目令牌。"}
+				</p>
+			)}
+			{past.length > 0 && (
+				<div className="border-t border-border-soft px-2 py-1.5">
+					<Button
+						size="sm"
+						variant="ghost"
+						aria-expanded={showPast}
+						onClick={() => setShowPast((shown) => !shown)}
+					>
+						{showPast ? "收起已吊销或过期的令牌" : `已吊销或过期的 ${past.length} 个`}
+					</Button>
+				</div>
+			)}
+			{showPast && past.length > 0 && (
+				<TokenTable owner={owner} tokens={past} now={now} label="已吊销或过期的令牌" />
+			)}
+		</>
+	);
+}
+
+function TokenTable({
+	owner,
+	tokens,
+	now,
+	label,
+}: {
+	owner: TokenOwner;
+	tokens: TokenView[];
+	now: number;
+	label: string;
+}) {
+	const personal = owner.kind === "personal";
+	return (
+		<Table aria-label={label}>
 			<TableHeader>
 				<TableRow>
 					<TableHead width="grow" className={NAME_COLUMN}>
@@ -186,16 +254,26 @@ function TokenRow({
 				{token.prefix}…
 			</TableCell>
 			<TableCell width="fit" className={cn("text-xs", live ? "text-fg-1" : "text-fg-3")}>
-				{/* 范围最宽 7.5rem：写得长（六个范围）时折成两行，不靠挤名称来放（1280 宽下名称列原来只剩七八十像素）；
-				    换行只在顿号处：每个范围连着它后面的顿号是一个不拆开的单位（不在词中间断开）。7.5rem 是六个范围排成
-				    「读、运行、编辑、」「会话构建、发布、管理」两行里较长那一行的宽度（等宽 12px 的 10 个字），再窄就变三行。 */}
-				<span className="inline-block w-max max-w-30 whitespace-normal align-middle">
-					{scopeLabels(token.scopes).map((label, i, all) => (
-						<span key={label} className="inline-block whitespace-nowrap">
-							{i < all.length - 1 ? `${label}${SCOPE_SEPARATOR}` : label}
+				{/* 范围最宽 7.5rem：写得长（五个范围，六个都有时写「全部范围」）时折成两行，不靠挤名称来放（1280 宽下名称列
+				    原来只剩七八十像素）；换行只在顿号处：每个范围连着它后面的顿号是一个不拆开的单位（不在词中间断开）。7.5rem 是
+				    六个范围排成「读、运行、编辑、」「会话构建、发布、管理」两行里较长那一行的宽度（等宽 12px 的 10 个字），再窄就变三行。 */}
+				{hasAllScopes(owner.kind, token.scopes) ? (
+					// 六个范围写全要折成两行、看不出是「全部」（#1077）。展开的范围给悬停和读屏。
+					<span title={`${scopesText(token.scopes)}；${ALL_SCOPES_NOTE[owner.kind]}`}>
+						全部范围
+						<span className="sr-only">
+							（{scopesText(token.scopes)}；{ALL_SCOPES_NOTE[owner.kind]}）
 						</span>
-					))}
-				</span>
+					</span>
+				) : (
+					<span className="inline-block w-max max-w-30 whitespace-normal align-middle">
+						{scopeLabels(token.scopes).map((label, i, all) => (
+							<span key={label} className="inline-block whitespace-nowrap">
+								{i < all.length - 1 ? `${label}${SCOPE_SEPARATOR}` : label}
+							</span>
+						))}
+					</span>
+				)}
 			</TableCell>
 			{owner.kind === "personal" && (
 				<TableCell width="fit" className="font-mono text-xs text-fg-2">

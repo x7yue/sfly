@@ -54,6 +54,8 @@ test("卡片显示缩略图、名称、说明、版本与节点数、Agent 在�
 	// 缩略图按最近一次运行着色：入口节点已完成，ping 执行中。
 	await expect(card.locator('rect[data-node="entry"]')).toHaveAttribute("data-state", "ok");
 	await expect(card.locator('rect[data-node="ping"]')).toHaveAttribute("data-state", "running");
+	// 「运行中」只写在「最近运行」一行，缩略图上不再重复一个徽标（#1088）。
+	await expect(card.getByText("运行中", { exact: true })).toHaveCount(1);
 
 	const offline = page.getByRole("article", { name: "撮合压测" });
 	await expect(offline.getByTitle("agent-b（默认 Agent） · 离线")).toBeVisible();
@@ -112,7 +114,7 @@ test("场景名称进入编排画布，「运行」打开运行抽屉", async ({
 	await expect(page).toHaveURL(new RegExp(`/orchestrations/${id}$`));
 });
 
-test("卡片的 Tab 停靠点：名称链接是第一个，缩略图和右上角的运行状态不重复停靠", async ({
+test("卡片的 Tab 停靠点：名称链接是第一个，缩略图不重复停靠", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -154,9 +156,13 @@ test("卡片的 Tab 停靠点：名称链接是第一个，缩略图和右上角
 	expect(await stopsIn("撮合压测")).toEqual(["撮合压测", "运行", "更多操作"]);
 });
 
-test("切换到表格视图，视图保存在地址里", async ({ page, controlPlane }) => {
+test("切换到表格视图，视图保存在地址里；没有说明的行名字下面不写东西", async ({
+	page,
+	controlPlane,
+}) => {
 	const id = await createScenario(controlPlane, "巡检");
 	await describeScenario(controlPlane, id, "检查各环境的服务");
+	await createScenario(controlPlane, "回归");
 	await page.goto("/orchestrations");
 	await page.getByRole("button", { name: "表格视图" }).click();
 	await expect(page).toHaveURL(/view=table/);
@@ -164,6 +170,8 @@ test("切换到表格视图，视图保存在地址里", async ({ page, controlP
 	await expect(row).toContainText("检查各环境的服务");
 	await expect(row).toContainText("从未运行");
 	await expect(row).toContainText("未保存");
+	// 没有说明时和卡片一样什么都不写（#1088）。
+	await expect(page.getByRole("row", { name: /回归/ })).not.toContainText("没有说明");
 
 	await page.reload();
 	await expect(page.getByRole("table", { name: "场景列表" })).toBeVisible();
@@ -286,11 +294,22 @@ test("归档后从列表消失，在「已归档」里恢复；有运行中的�
 	const card = page.getByRole("article", { name: "旧场景" });
 	await expect(card).toContainText("归档于");
 	await expect(page.getByRole("article")).toHaveCount(1);
+	// 已归档的卡片没有「更多」菜单：能做的是恢复、打开运行记录和运行预设，都在卡片上（#1088）。
+	await expect(card.getByRole("button", { name: "更多操作" })).toHaveCount(0);
+	await page.goto("/orchestrations?archived=true&view=table");
+	await expect(
+		page.getByRole("row", { name: /旧场景/ }).getByRole("button", { name: "更多操作" }),
+	).toHaveCount(0);
+	await page.goto("/orchestrations?archived=true");
 	await card.getByRole("button", { name: "恢复" }).click();
 	await expect(page.getByRole("region", { name: "没有已归档的场景" })).toBeVisible();
 
-	await archived.click();
-	await expect(page.getByRole("article", { name: "旧场景" })).toBeVisible();
+	// 恢复之后「更多」菜单照旧，里面也有运行预设。
+	await page.getByRole("button", { name: /已归档/ }).click();
+	const restored = page.getByRole("article", { name: "旧场景" });
+	await expect(restored).toBeVisible();
+	await restored.getByRole("button", { name: "更多操作" }).click();
+	await expect(page.getByRole("menuitem", { name: "运行预设…" })).toBeVisible();
 });
 
 test("归档确认框的放弃按钮叫「保留场景」；归档成功的通知里可以「撤销」，场景回到列表", async ({
@@ -637,7 +656,7 @@ test("归档服务端拒绝时，原因写在确认框里，不发通知", async
 	await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
 });
 
-test("最近运行里执行中的状态标签脉冲一处（卡片与表格各一个），缩略图角标和其余状态点静止", async ({
+test("最近运行里执行中的状态标签脉冲一处（卡片与表格各一个），其余状态点静止", async ({
 	page,
 	controlPlane,
 	connectAgent,

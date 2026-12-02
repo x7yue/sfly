@@ -78,7 +78,7 @@ NOT_READY = "not_ready"
 # 初始管理员的密码经这个环境变量交进来（和 aeval/env.py 的 `ADMIN_PASSWORD_ENV` 同一个名字）。
 ADMIN_PASSWORD_ENV = "SFLY_ADMIN_PASSWORD"
 # 建会话被 503 拒绝时，哪些原因是「环境没准备好」（控制面在写任何东西之前挡掉的：
-# `SessionService.#ready`）：错误码是 `model_unavailable`、`assistant_not_configured`，或者
+# `AssistantReadiness.ready`）：错误码是 `model_unavailable`、`assistant_not_configured`，或者
 # `assistant_unavailable` 而说明里说事件流还没连上（`EVENTS_NOT_CONNECTED_MESSAGE`，控制面刚起、
 # 助手服务的事件流在退避重连）。
 NOT_READY_CODES = ("model_unavailable", "assistant_not_configured")

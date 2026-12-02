@@ -203,7 +203,7 @@ function register<D extends RouteDef>(
 			const id = req.access?.adminActionId;
 			if (id == null) return;
 			try {
-				await guard.finishAdminWrite(id, reply.statusCode);
+				await guard.finishAdminWrite(id, reply.statusCode, req.access?.adminDone);
 			} catch (error) {
 				req.log.error(error, "回填平台管理员写记录的状态码失败");
 			}
