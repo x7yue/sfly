@@ -113,6 +113,79 @@ describe("平台管理员的操作记录", () => {
 		expect(brief((await page("alpha", viewer)).body)).toHaveLength(4);
 	});
 
+	it("做了什么（#1089）：加成员、改角色、移除成员、建场景、保存版本、建项目时授予第一位项目管理员都写明对象；没做成的、别的写没有", async () => {
+		await accounts.project("zeta");
+		const rootId = await accounts.user("root5", { admin: true });
+		const root = bearer(await accounts.personalToken(rootId));
+		await accounts.user("zhao");
+
+		const created = await call("POST", "/projects/zeta/orchestrations", root, { name: "日常回归" });
+		expect(created.status).toBe(201);
+		const scenario = (created.body as { id: string }).id;
+		clock.advance(1000);
+		expect(
+			(
+				await call("POST", `/orchestrations/${scenario}/versions`, root, {
+					base_version: 0,
+					document: DOCUMENT,
+				})
+			).status,
+		).toBe(201);
+		for (const role of ["editor", "read_only"]) {
+			clock.advance(1000);
+			expect((await call("PUT", "/projects/zeta/members/zhao", root, { role })).status).toBe(200);
+		}
+		clock.advance(1000);
+		expect((await call("DELETE", "/projects/zeta/members/zhao", root)).status).toBe(204);
+		// 没做成的（404）和这一版没有写明的写（改场景的名称）照旧只有接口和资源。
+		clock.advance(1000);
+		expect(
+			(await call("PUT", "/projects/zeta/members/nobody", root, { role: "editor" })).status,
+		).toBe(404);
+		clock.advance(1000);
+		expect(
+			(await call("PATCH", `/orchestrations/${scenario}`, root, { name: "日常回归 2" })).status,
+		).toBe(200);
+
+		await vi.waitFor(async () => {
+			const { body } = await page("zeta", root);
+			expect(body.actions.map((a) => [a.status, a.done])).toEqual([
+				[200, null],
+				[404, null],
+				[204, { kind: "member_removed", login_name: "zhao", role: "read_only" }],
+				[
+					200,
+					{ kind: "member_role_changed", login_name: "zhao", from: "editor", role: "read_only" },
+				],
+				[200, { kind: "member_added", login_name: "zhao", role: "editor" }],
+				[
+					201,
+					{ kind: "scenario_version_saved", scenario_id: scenario, name: "日常回归", version: 1 },
+				],
+				[201, { kind: "scenario_created", scenario_id: scenario, name: "日常回归" }],
+			]);
+		});
+
+		// 建项目时授予别人第一位项目管理员：两条都写明。
+		const qianId = await accounts.user("qian");
+		expect(
+			(
+				await call("POST", "/projects", root, {
+					id: "eta",
+					display_name: "压测组",
+					admin: "qian",
+				})
+			).status,
+		).toBe(201);
+		const qian = bearer(await accounts.personalToken(qianId));
+		expect((await page("eta", qian)).body.actions.map((a) => a.done)).toEqual(
+			expect.arrayContaining([
+				{ kind: "project_created", display_name: "压测组" },
+				{ kind: "member_added", login_name: "qian", role: "project_admin" },
+			]),
+		);
+	});
+
 	it("他是只读成员、改场景靠平台管理员的权限：记下，标出当时的角色；编辑者自己的写不记", async () => {
 		await accounts.project("beta");
 		const rootId = await accounts.user("root2", { admin: true });

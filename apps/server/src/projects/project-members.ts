@@ -45,6 +45,11 @@ export type MemberChange =
 	| { ok: true; member: MemberRecord }
 	| { ok: false; reason: "user_not_found" | "member_not_found" | "last_project_admin" };
 
+/** 加成员或改角色的结果：做成时另带他原来的角色（原来不是成员为 null），平台管理员的操作记录据此写「加了」还是「改了」（#1089）。 */
+export type MemberPut =
+	| { ok: true; member: MemberRecord; previous: ProjectRole | null }
+	| Extract<MemberChange, { ok: false }>;
+
 /** 发起列项目请求的人：用户，以及他用的个人令牌（登录 Cookie 没有）。 */
 export interface Requester {
 	user: { id: string; isPlatformAdmin: boolean };
@@ -113,7 +118,7 @@ export class ProjectMembership {
 	}): Promise<{ ok: true } | { ok: false; reason: "project_exists" | "user_not_found" }> {
 		return this.#db.transaction(async (tx) => {
 			const [admin] = await tx
-				.select({ id: users.id })
+				.select({ id: users.id, loginName: users.loginName })
 				.from(users)
 				.where(
 					input.admin === undefined
@@ -142,8 +147,20 @@ export class ProjectMembership {
 					status: 201,
 				};
 				await tx.insert(platformAdminActions).values([
-					{ ...action, id: randomUUID(), resourceKind: "project", resourceId: input.id },
-					{ ...action, id: randomUUID(), resourceKind: "member", resourceId: admin.id },
+					{
+						...action,
+						id: randomUUID(),
+						resourceKind: "project",
+						resourceId: input.id,
+						done: { kind: "project_created", display_name: input.displayName },
+					},
+					{
+						...action,
+						id: randomUUID(),
+						resourceKind: "member",
+						resourceId: admin.id,
+						done: { kind: "member_added", login_name: admin.loginName, role: "project_admin" },
+					},
 				]);
 			}
 			return { ok: true };
@@ -169,7 +186,7 @@ export class ProjectMembership {
 	}
 
 	/** 把用户加进项目或改他的角色（幂等）。降级最后一位项目管理员拒绝。 */
-	async put(project: ProjectId, loginName: string, role: ProjectRole): Promise<MemberChange> {
+	async put(project: ProjectId, loginName: string, role: ProjectRole): Promise<MemberPut> {
 		return this.#db.transaction(async (tx) => {
 			await lockProject(tx, project);
 			const [user] = await tx
@@ -180,6 +197,11 @@ export class ProjectMembership {
 			if (role !== "project_admin" && (await isLastAdmin(tx, project, user.id))) {
 				return { ok: false, reason: "last_project_admin" };
 			}
+			// 项目那一行锁着（`lockProject`），读到的原来的角色在这个事务里不会被别人改。
+			const [was] = await tx
+				.select({ role: projectMembers.role })
+				.from(projectMembers)
+				.where(and(eq(projectMembers.projectId, project), eq(projectMembers.userId, user.id)));
 			await tx
 				.insert(projectMembers)
 				.values({ projectId: project, userId: user.id, role, createdAt: this.#clock.now() })
@@ -189,7 +211,7 @@ export class ProjectMembership {
 				});
 			const [member] = await memberRows(tx, project, user.id);
 			if (member === undefined) throw new Error("加成员之后读不到这一行");
-			return { ok: true, member };
+			return { ok: true, member, previous: was?.role ?? null };
 		});
 	}
 
