@@ -16,7 +16,8 @@
    软链指错、断链（skill 删掉或改过名）、`.claude/skills` 里放了真实目录或普通文件，都报；报错里
    以 `$ ` 开头的行是修复命令，可以照着执行。skill 的问题不能放行。
 5. Markdown 正文和代码块里的 `pnpm <名字>` 不是 pnpm 的命令，也不是根目录、文件所在包或 `--filter`
-   写的包的 script（规则在 scripts/doc_commands.py）。放行时引用原文写报错里的命令原文。
+   写的包的 script；`sfly <命令> <子命令>` 不在命令行的子命令表里（`sdk/python/src` 的
+   `sfly.cli.build_parser()`）。规则在 scripts/doc_commands.py。放行时引用原文写报错里的命令原文。
 6. README、docs/ARCHITECTURE.md、docs/guide/、apps/*/README.md、evals/**/README.md 里手写的
    「方法 + 路径」（`POST /runs/:id/cancel`）不在控制面的契约和助手服务的路由里（规则在
    scripts/doc_routes.py）。放行时引用原文写报错里的「方法 路径」。
@@ -40,6 +41,7 @@
 
 from __future__ import annotations
 
+import argparse
 import difflib
 import os
 import posixpath
@@ -56,6 +58,8 @@ import doc_routes
 
 ROOT = Path(__file__).resolve().parent.parent
 ALLOW_FILE = "scripts/doc-references.allow"
+# 命令行的源码（第 5 类从它取 sfly 的子命令表）。
+CLI_SOURCE = "sdk/python/src"
 CHECKER_FILES = (
     "scripts/check_doc_references.py",
     "scripts/doc_commands.py",
@@ -658,7 +662,7 @@ def check_skills(repo: Repo) -> list[Finding]:
     return findings
 
 
-# —— 5：文档里的 pnpm 命令 ——
+# —— 5：文档里的 pnpm 命令和 sfly 命令 ——
 
 
 def check_pnpm_commands(repo: Repo) -> list[Finding]:
@@ -671,6 +675,31 @@ def check_pnpm_commands(repo: Repo) -> list[Finding]:
             continue
         for number, line in enumerate(repo.read_lines(path), 1):
             for shown, message, hints in doc_commands.check_line(packages, path, line):
+                findings.append(Finding(path, number, shown, message, hints))
+    return findings
+
+
+def sfly_commands() -> doc_commands.CommandTree:
+    """这个仓库里的命令行（sdk/python/src，不是装在环境里的那份）的子命令表。"""
+    sys.path.insert(0, str(ROOT / CLI_SOURCE))
+    from sfly.cli import build_parser, subcommands
+
+    def walk(parser: argparse.ArgumentParser) -> doc_commands.CommandTree:
+        return {name: walk(child) for name, child in subcommands(parser).items()}
+
+    return walk(build_parser())
+
+
+def check_sfly_commands(repo: Repo) -> list[Finding]:
+    if f"{CLI_SOURCE}/sfly/cli/__init__.py" not in repo.files:
+        return []
+    tree = sfly_commands()
+    findings: list[Finding] = []
+    for path in sorted(repo.files):
+        if not (path.endswith(".md") and repo.is_source(path)):
+            continue
+        for number, line in enumerate(repo.read_lines(path), 1):
+            for shown, message, hints in doc_commands.check_sfly_line(tree, line):
                 findings.append(Finding(path, number, shown, message, hints))
     return findings
 
@@ -747,6 +776,7 @@ def main() -> int:
     findings.extend(check_sections(repo))
     findings.extend(check_skills(repo))
     findings.extend(check_pnpm_commands(repo))
+    findings.extend(check_sfly_commands(repo))
     findings.extend(check_http_routes(repo))
 
     allowed, problems = load_allow(repo)

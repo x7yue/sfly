@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 文档的检查（`pnpm lint:docs`）：ADR 的编号和正文；文档里的路径、章节号、链接、pnpm 命令和手写的 HTTP 接口；
+# 文档的检查（`pnpm lint:docs`）：ADR 的编号和正文；文档里的路径、章节号、链接、pnpm 和 sfly 命令、手写的 HTTP 接口；
 # 仓库自带 skill 的目录布局（.agents/skills 里是真实文件，.claude/skills 里是指向它的软链接）；
 # GLOSSARY.md 里不用的说法不再出现（check_terms.py：secret 参数的旧说法（敏感、保密、机密），
 # 加上 GLOSSARY.md 各词条 `_Checked_` 行列的说法）。
