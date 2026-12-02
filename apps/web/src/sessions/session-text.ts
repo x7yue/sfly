@@ -135,9 +135,11 @@ export function resultDisplayText(tool: SessionTool | null, result: ToolResultIn
  * 工具结果的摘要（放在那一行的右边）：命令写「退出码 N · 用时 …」，其余写「用时 …」；出错的开头写「出错」；
  * 结果太长、只显示了一部分的，写明「输出太长，只显示了一部分」（事件里的文字超过上限只留头尾，pi 自己只留末尾，两种都是它）。
  */
-export function toolResultSummary(result: ToolResultInfo): string {
+export function toolResultSummary(result: ToolResultInfo, toOperation = false): string {
 	const parts: string[] = [];
-	if (result.isError) parts.push(SESSION.tool.failed);
+	// 转成待批准的操作的命令（#1084）不写「出错」。
+	if (toOperation) parts.push(SESSION.tool.toOperation);
+	else if (result.isError) parts.push(SESSION.tool.failed);
 	// 退出码只有命令的结果才有（所以只有结果、没有对上的调用，翻页边界上，也能照写）。
 	if (result.exitCode !== undefined) {
 		parts.push(SESSION.tool.exitCode(result.exitCode));

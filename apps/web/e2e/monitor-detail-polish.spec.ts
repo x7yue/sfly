@@ -303,9 +303,15 @@ test("大型运行（时间线九行以上）选中失败、执行中、重试�
 			await expandTimeline();
 			await expect(workspace(page).locator(`[data-group$=":${node}"]`)).toBeVisible();
 			await expectFirstChartShown(page, node, 0.95);
-			// 面板不低于它的下限，时间线不低于最矮的主体（加标题行）。
+			// 面板按内容定高度（#809）：内容放得下时就是内容的高度（里面不滚动），放不下时不低于上限的下限（190px）；
+			// 时间线不低于最矮的主体（加标题行）。
 			const m = await measureFirstChart(page, node);
-			expect(m?.panelHeight, `${width}×${height} ${node} 底部面板`).toBeGreaterThanOrEqual(189);
+			const cut = await panel(page)
+				.locator('[role="tabpanel"] .overflow-auto')
+				.evaluateAll((els) => els.some((el) => el.scrollHeight > el.clientHeight + 1));
+			if (cut) {
+				expect(m?.panelHeight, `${width}×${height} ${node} 底部面板`).toBeGreaterThanOrEqual(189);
+			}
 			expect(m?.timelineHeight, `${width}×${height} ${node} 时间线`).toBeGreaterThanOrEqual(160);
 		}
 	}

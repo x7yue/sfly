@@ -394,6 +394,7 @@ const REGIONS: Region[] = [
 		region: "图表和指标：运行监控的图表、节点包声明的指标、主指标",
 		files: [
 			"monitor/ChartWorkspace.tsx",
+			"monitor/PlatformGroup.tsx",
 			"monitor/NodeSummary.tsx",
 			"monitor/MetricChart.tsx",
 			"monitor/chart-groups.ts",
