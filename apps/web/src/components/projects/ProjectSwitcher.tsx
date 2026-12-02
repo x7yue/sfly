@@ -1,6 +1,6 @@
 import type { ProjectView } from "@sfly/schema";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { ChevronsUpDownIcon, FolderIcon, FolderPlusIcon, SettingsIcon } from "lucide-react";
+import { ChevronsUpDownIcon, FolderIcon, FolderPlusIcon } from "lucide-react";
 import { useState } from "react";
 import { MemberText } from "#/components/untrusted-text";
 import { PROJECTS } from "#/lib/copy";
@@ -19,6 +19,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useProjectPages } from "./project-pages";
 
 /** 项目下这些页面在切换项目时留在同一页（别的项目的同一个列表）；按 ID 的页面（场景、运行、会话）回到它的列表。 */
 const SECTIONS = [
@@ -45,7 +46,8 @@ const roleText = (project: ProjectView) =>
 
 /**
  * 顶栏左侧的项目切换（#499）：显示页面所在的项目，列出我能进的项目（`GET /projects`）。切到别的项目时留在同一个页面
- * （运行记录还是运行记录），按 ID 的页面回到列表。一个项目都没有时写明找谁。最下面是当前项目的设置（成员、平台管理员的操作），平台管理员还有「建项目」。
+ * （运行记录还是运行记录），按 ID 的页面回到列表。一个项目都没有时写明找谁。最下面是当前项目的管理页（项目设置；有「管理」范围的还有项目令牌、
+ * 项目密钥，#1076），平台管理员还有「建项目」。
  */
 export function ProjectSwitcher() {
 	const project = useProject();
@@ -57,6 +59,7 @@ export function ProjectSwitcher() {
 	const [creating, setCreating] = useState(false);
 	const list = projects.data?.projects ?? [];
 	const current = list.find((p) => p.id === project);
+	const pages = useProjectPages(project);
 	const go = (target: string) => {
 		const section = sectionOf(pathname);
 		void navigate(
@@ -111,12 +114,15 @@ export function ProjectSwitcher() {
 					{current && (
 						<>
 							<DropdownMenuSeparator />
-							<DropdownMenuItem
-								onClick={() => void navigate({ to: "/p/$project/settings", params: { project } })}
-							>
-								<SettingsIcon />
-								{PROJECTS.settings}
-							</DropdownMenuItem>
+							{pages.map((page) => (
+								<DropdownMenuItem
+									key={page.to}
+									onClick={() => void navigate({ to: page.to, params: { project } })}
+								>
+									<page.icon />
+									{page.label}
+								</DropdownMenuItem>
+							))}
 						</>
 					)}
 					{platformAdmin && (

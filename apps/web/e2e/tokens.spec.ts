@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { signInAs } from "./agent-admin-support";
 import { expect, test } from "./fixtures";
 
-// 令牌页（ADR 0029「凭据」，#491）：账号菜单里的「令牌」页（个人令牌）和项目的「项目令牌」页：
+// 令牌页（ADR 0029「凭据」，#491）：账号菜单里的「个人令牌」页和项目的「项目令牌」页：
 // 签发（原值只显示一次）、列表（名称、前缀、范围、状态、最后使用）、吊销。令牌真的能用、吊销后真的失效，
 // 用真实控制面验证（不是只看页面）。
 
@@ -39,9 +39,9 @@ test.describe("个人令牌页", () => {
 			.getByRole("banner")
 			.getByRole("button", { name: /管理员/ })
 			.click();
-		await page.getByRole("menuitem", { name: "令牌" }).click();
+		await page.getByRole("menuitem", { name: "个人令牌" }).click();
 		await expect(page).toHaveURL(/\/account\/tokens$/);
-		await expect(page.getByRole("heading", { name: "令牌", exact: true })).toBeVisible();
+		await expect(page.getByRole("heading", { name: "个人令牌", exact: true })).toBeVisible();
 		await expect(page.getByText("还没有个人令牌")).toBeVisible();
 
 		await page.getByRole("button", { name: "签发令牌" }).click();

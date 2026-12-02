@@ -104,19 +104,26 @@ test("升级前存下的名字是 . 的密钥：替换时直接说明这个名�
 	expect(writes).toEqual([]);
 });
 
-test("账号菜单里的「项目密钥」只给有「管理」范围的人；编辑者直接打开页面看到要什么权限、去项目设置的链接，不读列表（#1075）", async ({
+test("项目切换菜单里的「项目令牌」「项目密钥」只给有「管理」范围的人，账号菜单里没有它们（#1076）；编辑者直接打开页面看到要什么权限、去项目设置的链接，不读列表（#1075）", async ({
 	page,
 	controlPlane,
 }) => {
+	const switcher = () => page.getByRole("button", { name: /切换项目/ });
 	await page.goto("/");
 	await accountMenu(page, "tester").click();
+	await expect(page.getByRole("menuitem", { name: "修改密码…" })).toBeVisible();
+	await expect(page.getByRole("menuitem", { name: "项目密钥" })).toHaveCount(0);
+	await page.keyboard.press("Escape");
+	await switcher().click();
+	await expect(page.getByRole("menuitem", { name: "项目令牌" })).toBeVisible();
 	await page.getByRole("menuitem", { name: "项目密钥" }).click();
 	await expect(page).toHaveURL(/\/p\/default\/secrets$/);
 
 	await signInAs(page.context(), controlPlane, { login: "bob", role: "editor" });
 	await page.goto("/");
-	await accountMenu(page, "bob").click();
-	await expect(page.getByRole("menuitem", { name: "修改密码…" })).toBeVisible();
+	await switcher().click();
+	await expect(page.getByRole("menuitem", { name: "项目设置" })).toBeVisible();
+	await expect(page.getByRole("menuitem", { name: "项目令牌" })).toHaveCount(0);
 	await expect(page.getByRole("menuitem", { name: "项目密钥" })).toHaveCount(0);
 	await page.keyboard.press("Escape");
 	const listed: string[] = [];
