@@ -492,8 +492,8 @@ describe("时间线要保证看得见的行", () => {
 		expect(timelineContentHeight([], () => true)).toBe(22 + 8);
 	});
 
-	it("有动作的节点下面多两行轨道，链收起时一起收起", () => {
-		const tracked = (c: { id: string }) => (c.id === "main" ? 1 : 0);
+	it("有动作的节点下面多出的轨道行（这里两行：「动作」「子动作」），链收起时一起收起", () => {
+		const tracked = (c: { id: string }) => (c.id === "main" ? 2 : 0);
 		expect(timelineContentHeight([main, sub], () => true, tracked)).toBe(
 			22 + 30 + 3 * 26 + 2 * 26 + 30 + 26 + 8,
 		);

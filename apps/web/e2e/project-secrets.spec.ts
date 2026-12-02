@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { SecretView } from "@sfly/schema";
+import { TestAccounts } from "../../server/test/support/credentials.js";
 import { signInAs } from "./agent-admin-support";
 import { expect, test } from "./fixtures";
 import { PARAM_SCENARIO } from "./run-drawer-scenario";
@@ -103,7 +104,7 @@ test("升级前存下的名字是 . 的密钥：替换时直接说明这个名�
 	expect(writes).toEqual([]);
 });
 
-test("账号菜单里的「项目密钥」只给有「管理」范围的人；编辑者直接打开页面看到的是 403 的原因", async ({
+test("账号菜单里的「项目密钥」只给有「管理」范围的人；编辑者直接打开页面看到要什么权限、去项目设置的链接，不读列表（#1075）", async ({
 	page,
 	controlPlane,
 }) => {
@@ -118,9 +119,21 @@ test("账号菜单里的「项目密钥」只给有「管理」范围的人；�
 	await expect(page.getByRole("menuitem", { name: "修改密码…" })).toBeVisible();
 	await expect(page.getByRole("menuitem", { name: "项目密钥" })).toHaveCount(0);
 	await page.keyboard.press("Escape");
+	const listed: string[] = [];
+	page.on("request", (r) => {
+		if (new URL(r.url()).pathname === "/api/projects/default/secrets") listed.push(r.url());
+	});
 	await page.goto("/projects/default/secrets");
-	await expect(page.getByText("无法加载项目密钥")).toBeVisible();
-	await expect(page.getByText(/管理/).first()).toBeVisible();
+	const notice = page.getByRole("region", {
+		name: "查看和管理项目密钥要这个项目的「管理」范围",
+	});
+	await expect(notice).toBeVisible();
+	await expect(page.getByText("无法加载项目密钥")).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "重试" })).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "设置密钥" })).toHaveCount(0);
+	await notice.getByRole("link", { name: "项目设置" }).click();
+	await expect(page).toHaveURL(/\/p\/default\/settings$/);
+	expect(listed).toEqual([]);
 });
 
 test("被预设引用的密钥：列表写出场景、预设、参数，场景名可点；删除对话框只列出引用、不给「删除」，场景名可点（#1078）", async ({
@@ -179,4 +192,28 @@ test("被预设引用的密钥：列表写出场景、预设、参数，场景�
 	await expect(dialog).not.toContainText("还被下面这些预设引用");
 	await dialog.getByRole("button", { name: "删除" }).click();
 	await expect(page.locator('[data-secret="spare-secret"]')).toHaveCount(0);
+});
+
+test("读到过列表之后被降级成没有「管理」：缓存里的列表还在，页头的「设置密钥」也不显示，换成要什么权限的说明（#1075）", async ({
+	page,
+	controlPlane,
+}) => {
+	await setProjectSecret(controlPlane, "prod-token", "fake-cache-token-1a2b3c");
+	await signInAs(page.context(), controlPlane, { login: "dana", role: "project_admin" });
+	await page.goto("/p/default/secrets");
+	await expect(page.locator('[data-secret="prod-token"]')).toBeVisible();
+	await expect(page.getByRole("button", { name: "设置密钥" })).toBeVisible();
+
+	// 页面开着时被降级成编辑者；页面回到前台时重新读「我能进的项目」，范围跟着变。
+	const accounts = new TestAccounts(controlPlane.database.url);
+	try {
+		await accounts.member("default", await accounts.userNamed("dana"), "editor");
+	} finally {
+		await accounts.close();
+	}
+	await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+	await expect(
+		page.getByRole("region", { name: "查看和管理项目密钥要这个项目的「管理」范围" }),
+	).toBeVisible();
+	await expect(page.getByRole("button", { name: "设置密钥" })).toHaveCount(0);
 });

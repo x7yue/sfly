@@ -5,10 +5,18 @@ import type {
 } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeftIcon, HistoryIcon, PlayIcon } from "lucide-react";
+import {
+	ArrowLeftIcon,
+	HistoryIcon,
+	PlayIcon,
+	Redo2Icon,
+	Undo2Icon,
+	Wand2Icon,
+} from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { floatGroupClass, GroupDivider } from "#/components/canvas/CanvasDock";
+import { floatGroupClass, GroupDivider, ToolButton } from "#/components/canvas/CanvasDock";
 import { StatusPill } from "#/components/status";
+import { ACTION } from "#/lib/copy";
 import { useProject } from "#/lib/project";
 import { shortcutKeys, shortcutText } from "#/lib/shortcuts";
 import { ConflictDialog } from "#/versions/ConflictDialog";
@@ -207,5 +215,38 @@ export function EditorTopRight({
 				onReload={onReload}
 			/>
 		</div>
+	);
+}
+
+/** 编辑时底部工具条右边的三个按钮：撤销、重做、整理布局。 */
+export function EditorDockTools({
+	history,
+	onTidy,
+}: {
+	history: { canUndo: boolean; canRedo: boolean; undo(): void; redo(): void };
+	onTidy(): void;
+}) {
+	return (
+		<>
+			<ToolButton
+				label={ACTION.undo}
+				shortcut="canvas-undo"
+				disabled={!history.canUndo}
+				onClick={history.undo}
+			>
+				<Undo2Icon />
+			</ToolButton>
+			<ToolButton
+				label="重做"
+				shortcut="canvas-redo"
+				disabled={!history.canRedo}
+				onClick={history.redo}
+			>
+				<Redo2Icon />
+			</ToolButton>
+			<ToolButton label="整理布局" shortcut="canvas-tidy" onClick={onTidy}>
+				<Wand2Icon />
+			</ToolButton>
+		</>
 	);
 }

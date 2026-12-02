@@ -6,6 +6,7 @@
 // （{@link LEGACY_AGENT_ROUTES}，判断在 {@link LegacyAgentAccess}）。带了凭据就一定检查：库里没有的、过期的、吊销的、用户停用的，
 // 一律 401。一处例外：吊销自己的凭据的三个接口，停用的用户的登录和个人令牌也认（{@link REVOKE_OWN_ROUTES}，#578），只能用来吊销自己的凭据。
 import { randomBytes } from "node:crypto";
+import type { AdminActionDone } from "@sfly/schema";
 import type { Clock } from "../clock.js";
 import { type ProjectId, parseProjectId, readableProjects } from "../projects/project-id.js";
 import { isUuid } from "../util/uuid.js";
@@ -566,9 +567,13 @@ export class AccessGuard {
 		return mine ? { ok: true, access } : notFound();
 	}
 
-	/** 平台管理员的写请求结束了：回填响应的状态码。进程在此之前退出的留空，表示结果未知。 */
-	async finishAdminWrite(id: string, status: number): Promise<void> {
-		await this.deps.store.completeAdminWrite(id, status);
+	/** 平台管理员的写请求结束了：回填响应的状态码和做了什么（#1089）。进程在此之前退出的留空，表示结果未知。 */
+	async finishAdminWrite(
+		id: string,
+		status: number,
+		done: AdminActionDone | undefined,
+	): Promise<void> {
+		await this.deps.store.completeAdminWrite(id, status, done);
 	}
 }
 
