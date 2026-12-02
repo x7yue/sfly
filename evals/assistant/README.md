@@ -493,7 +493,7 @@ pi 进程的环境里放一个每次随机生成的假令牌。每一项的结�
 `remote-tools/README.md`「本地和远程的语义差别」第 12、13 条）；别的每一步，含工具自检里没有预期的另外 5 个后台进程的步骤，
 都要和臂 A 逐字相同。
 第 9 题另外在助手镜像（Node 的 slim 镜像，只有助手服务、pi 和扩展）上试一次：用镜像里的 pi 和扩展跑一轮。断网的环境里也能跑（`up --offline --isolated`）。
-升级 pi 之后重跑它，对照上一次的结论。容器里那一半在 `container/rpcprobe_run.py`，结论在 `aeval/rpcprobe.py` 里算。
+升级 pi 之后重跑它，对照上一次的结论。容器里那一半的入口是 `container/rpcprobe_run.py`，实验在同目录的 `rpcprobe_pi.py`（RPC 客户端）、`rpcprobe_basic.py`（第 1–10 题）、`rpcprobe_interrupt.py`（第 11–17 题）；结论在 `aeval/rpcprobe.py` 里算，每题的判定在 `aeval/rpcprobe_judge.py`（第 1–10 题）、`aeval/rpcprobe_judge_interrupt.py`（第 11–17 题）。
 
 判定写的是现在的预期行为，行为变了结论就变：第 5、6、8 题工作台上的命令结束之前在跑、之后不在了才算消失，
 一直在是「不成立」，结束之前一次都没采到是「没跑完」（分不清「已经消失」和「没采到」）；第 6 题这一轮要被中止
