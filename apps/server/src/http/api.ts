@@ -48,6 +48,7 @@ import type { Preflight } from "../runs/preflight.js";
 import type { SdkWheel } from "../sdk/sdk-wheels.js";
 import type { HistoryRuns } from "../secrets/history-runs.js";
 import type { ProjectSecrets } from "../secrets/project-secrets.js";
+import type { AssistantReadiness } from "../sessions/assistant-readiness.js";
 import type { SessionService } from "../sessions/session-service.js";
 import { isLockTimeout, type SessionStore } from "../sessions/session-store.js";
 import { registerSse } from "../sse/sse.js";
@@ -104,8 +105,10 @@ export interface HttpApiDeps {
 	actions: TaskActions;
 	/** 助手会话和它的事件（src/sessions/，ADR 0027）。 */
 	sessions: SessionStore;
-	/** 会话的写和助手此刻能不能用（src/sessions/session-service.ts）。 */
+	/** 会话的写（src/sessions/session-service.ts）。 */
 	sessionService: SessionService;
+	/** 助手此刻能不能用（src/sessions/assistant-readiness.ts）：和会话服务拿的是同一个。 */
+	readiness: AssistantReadiness;
 	metrics: TaskMetrics;
 	metricQueries: MetricQueries;
 	retention: Retention;
@@ -205,6 +208,7 @@ export function buildHttpApi({
 	actions,
 	sessions,
 	sessionService,
+	readiness,
 	metrics,
 	metricQueries,
 	retention,
@@ -438,7 +442,13 @@ export function buildHttpApi({
 	});
 	registerMetricRoutes(app, { metrics, queries: metricQueries });
 	registerActionRoutes(app, { actions, sse });
-	registerSessionRoutes(app, { db: database.db, sessions, service: sessionService, sse });
+	registerSessionRoutes(app, {
+		db: database.db,
+		sessions,
+		service: sessionService,
+		readiness,
+		sse,
+	});
 	registerPendingOperationRoutes(app, { operations: pendingOperations });
 	registerArtifactRoutes(app, { artifacts, publicHttpUrl: publicConfig.httpUrl });
 	registerPackageRoutes(app, { packages, orchestrations });
