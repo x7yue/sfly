@@ -27,7 +27,7 @@ import {
 	NARROW_WINDOW,
 } from "./ChartWorkspace";
 import { chartsCompact } from "./chart-groups";
-import { timelineBodyMax } from "./detail-layout";
+import { panelCap, timelineBodyMax } from "./detail-layout";
 import { useLiveRun } from "./live-run";
 import { MonitorTopBar } from "./MonitorTopBar";
 import { openedScope } from "./monitor-scope";
@@ -48,9 +48,10 @@ import { attemptsSignature, useMetricCatalog } from "./use-run-metrics";
 import { VIEW_PANEL_ID, viewTabId } from "./ViewTabs";
 
 /**
- * 运行监控页（原型 #/monitor/:runId，全屏）：顶栏和两个视图——概览（默认，Overview.tsx：链路和关注项）与详情
+ * 运行监控页（原型 #/monitor/:runId，全屏）：顶栏和两个视图——概览（还在跑的运行默认打开，Overview.tsx：链路和关注项）与详情
  * （链路时间线、图表工作区（#42）、底部面板，原来的页面）。视图写在地址的 `view` 参数里，打开时按 monitor-view.ts 的
- * `initialView` 决定（失败和取消的运行先打开详情），用户在顶栏的标签页上切换时浏览器记住它。
+ * `initialView` 决定（失败和取消的运行先打开详情；成功的运行没有记住的视图时也打开详情，#811），用户在顶栏的标签页上
+ * 切换时浏览器记住它。
  * 运行中通过运行事件流实时更新（live-run.ts：运行视图、进度、指标增量）。
  * 时间线、图表与底部面板共用一份共享状态（monitor-state.tsx）：时间轴，加上看的范围（monitor-scope.ts 的状态机）。
  * 浏览器标签页标题显示运行状态与场景名；在页面上看着运行成功或被取消时弹出一次结果通知，
@@ -245,12 +246,16 @@ function DetailView({
 		CHARTS_MIN_HEIGHT,
 		Math.min(chartsReservedHeight(charts.firstChartTop, narrow), charts.content),
 	);
-	// 详情的可用高度（失败横幅以下，时间线、图表工作区、底部面板共用）：窗口矮的时候时间线主体最高是剩下的高度，
-	// 图表和底部面板的位置才留得出来（`timelineBodyMax`）；窗口高时它比视口的 30% 大，不起作用。
+	// 详情的可用高度（失败横幅以下，时间线、图表工作区、底部面板共用）：底部面板按内容定高度（最高 `panelCap`），
+	// 图表要留的高度定了，剩下的才是时间线的（`timelineBodyMax`）。面板报告它要的高度（`onWantedHeight`）。
 	const [rootRef, rootHeight] = useElementHeight<HTMLDivElement>();
 	const [bannerRef, bannerHeight] = useElementHeight<HTMLDivElement>();
+	const cap = panelCap(rootHeight);
+	const [panelWanted, setPanelWanted] = useState<number | null>(null);
 	const bodyMax =
-		rootHeight === 0 ? undefined : timelineBodyMax(rootHeight - bannerHeight, chartsReserved);
+		rootHeight === 0
+			? undefined
+			: timelineBodyMax(rootHeight - bannerHeight, chartsReserved, panelWanted ?? cap);
 	useEscapeClearsSelection();
 	useNextFailureShortcut(run);
 	return (
@@ -270,7 +275,13 @@ function DetailView({
 					compact={compact}
 					onContentHeight={setChartsHeights}
 				/>
-				<BottomPanel run={run} doc={doc} chartsReserved={chartsReserved} />
+				<BottomPanel
+					run={run}
+					doc={doc}
+					chartsReserved={chartsReserved}
+					cap={cap}
+					onWantedHeight={setPanelWanted}
+				/>
 			</div>
 		</div>
 	);

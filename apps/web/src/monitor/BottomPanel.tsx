@@ -63,7 +63,6 @@ import { Truncate } from "@/components/ui/truncate";
 import { ActionsTab } from "./ActionsTab";
 import { attemptAgentTimes } from "./attempt-clock";
 import { CHARTS_MIN_HEIGHT } from "./ChartWorkspace";
-import { PANEL_FLOOR } from "./detail-layout";
 import { Hint } from "./Hint";
 import { LogList, type LogPaging, type LogReveal } from "./LogList";
 import { LOG_TIME_KINDS, type LogTimeKind, setLogTimeKind, useLogTimeKind } from "./log-time-kind";
@@ -76,6 +75,7 @@ import {
 	useTimeAxis,
 } from "./monitor-state";
 import { type NodeRef, nodeKey } from "./node-ref";
+import { usePanelWanted } from "./panel-height";
 import { QueueWaitNote } from "./QueueWaitNote";
 import type { PanelTab } from "./run-link";
 import { runLineKey } from "./run-log-reader";
@@ -91,7 +91,6 @@ import {
 	stoppedSubflowLabel,
 } from "./run-model";
 import type { LoadedLine } from "./task-log-reader";
-import { MONITOR_TOPBAR_HEIGHT } from "./top-bar";
 import { type RunLogs, runLogDownloadPath, useRunLogs } from "./use-run-logs";
 import { type TaskLogs, taskLogDownloadPath, useTaskLogs } from "./use-task-logs";
 
@@ -114,11 +113,6 @@ const MIN_LEVELS: [MinLevel, string][] = [
 const levelsFrom = (min: MinLevel): LogLineView["level"][] =>
 	min === "all" ? [] : LOG_LEVELS.slice(LOG_LEVELS.indexOf(min));
 
-/**
- * 默认高度：监控页（窗口减去顶栏）高度的 28%，限制在 190–320px（`PANEL_FLOOR`），矮窗口里给图表工作区留出空间。
- * 拖动调整后用拖动的高度。
- */
-const DEFAULT_HEIGHT = `clamp(${PANEL_FLOOR}px, calc((100dvh - ${MONITOR_TOPBAR_HEIGHT}px) * 0.28), 320px)`;
 const COLLAPSED_HEIGHT = 37;
 
 // 控制面可能报出这里还不认识的种类（接口里是字符串），没有标签时照写种类。
@@ -134,20 +128,26 @@ const ERROR_KIND_LABEL: Record<ErrorKind, string> = {
  * 底部面板（原型 bpBody）：日志、动作、尝试、输入输出、产物五个页签，范围跟随时间线上选中的节点
  * （共享状态 scope，规则在 monitor-scope.ts）；没有选中节点时跟随图表工作区的节点筛选（共享状态 filter），两者都没有时是全部节点：
  * 日志页签把范围内节点的日志合并显示（#222、#224），点来源节点名切到这个节点的单节点日志。
- * 节点有多次尝试时可以切换尝试（默认最近一次）。上沿可以拖动调整高度，双击恢复默认（默认高度、按内容自动收起）。
+ * 节点有多次尝试时可以切换尝试（默认最近一次）。上沿可以拖动调整高度，双击恢复默认（按内容定高度、按内容自动收起）。
  * 页签与展开状态在共享状态里（顶栏的失败摘要会切到「尝试」页签）。用户还没有展开 / 收起、拖动或切换过页签时，
  * 日志页签没有内容（选中的节点还没开始、或日志加载完是空的）就自动收起，把高度让给图表；日志到了再自动展开。
- * 展开时占满图表工作区下面的全部高度（不低于默认高度），拖动调整后用拖动的高度。
+ * 展开时按内容定高度（内容排开要多高就多高，最高 `cap`，多出来的高度给时间线，#809），拖动调整后用拖动的高度。
  */
 export function BottomPanel({
 	run,
 	doc,
 	chartsReserved,
+	cap,
+	onWantedHeight,
 }: {
 	run: RunView;
 	doc: StoredOrchestrationDocument | undefined;
 	/** 图表工作区要留出的高度（px）：面板最高到容器的高度减去它，见 `CHARTS_RESERVED_HEIGHT`。 */
 	chartsReserved: number;
+	/** 默认版面里面板最高的高度（px，`panelCap`）：按内容定高度，内容比它高时停在这里、在里面滚动。 */
+	cap: number;
+	/** 面板要的高度（px）报告给详情：剩下的高度给时间线（`timelineBodyMax`）。 */
+	onWantedHeight: (height: number) => void;
 }) {
 	const zoom = useMonitor((s) => s.zoom);
 	const filter = useMonitor((s) => s.filter);
@@ -197,16 +197,18 @@ export function BottomPanel({
 	});
 	const logTimeKind = useLogTimeKind();
 
-	// 收起时只剩标签行；默认占满图表工作区下面剩下的高度；拖动以后是拖到的高度。默认的高度最高到图表工作区和底部面板
-	// 共有的高度减去图表要留的高度（`chartsReserved`）：窗口变矮、时间线调高时先压面板，图表至少有那么高；
-	// 窗口矮到两样都放不下时面板最矮是标签行（`minHeight`），图表再让到工具栏的高度，总在窗口里。
+	// 收起时只剩标签行；默认从内容的高度起（时间线、图表工作区都按内容排完还有剩的归面板，不在中间留空白）；拖动以后是拖到的高度。
+	// 默认的高度最高到图表工作区和底部面板共有的高度减去图表要留的高度（`chartsReserved`）：窗口变矮、时间线调高时先压面板，
+	// 图表至少有那么高；窗口矮到两样都放不下时面板最矮是标签行（`minHeight`），图表再让到工具栏的高度，总在窗口里。
 	const highest = `calc(100% - ${chartsReserved}px)`;
 	// 用户自己拖高的：拖是明确的选择（要看日志、动作表），只留图表工具栏的高度；预留的高度只管默认的版面。
 	const draggedHighest = `calc(100% - ${CHARTS_MIN_HEIGHT}px)`;
+	// 默认按内容定高度（#809）：内容排开要多高就多高，最高 `cap`；还没量出来时先用 `cap`。
+	const wanted = usePanelWanted(panel, collapsed ? COLLAPSED_HEIGHT : height, cap, onWantedHeight);
 	const style: React.CSSProperties = collapsed
 		? { height: COLLAPSED_HEIGHT }
 		: height === null
-			? { flex: `1 0 ${DEFAULT_HEIGHT}`, maxHeight: highest, minHeight: COLLAPSED_HEIGHT }
+			? { flex: `1 0 ${wanted}px`, maxHeight: highest, minHeight: COLLAPSED_HEIGHT }
 			: { height, maxHeight: draggedHighest, minHeight: COLLAPSED_HEIGHT };
 	// 「动作」页签上的个数：看着「动作」页签时由它的推送更新，没在看、任务还在执行时定时重新读。
 	const actionSummary = useActionSummary(
@@ -397,7 +399,7 @@ export function BottomPanel({
 }
 
 /**
- * 底部面板的范围：选中节点时是「范围：显示名称（节点 ID）」加上 `suffix`（第几次尝试、按时间范围过滤），
+ * 底部面板的范围：选中节点时是「范围：已选中 显示名称（节点 ID）」加上 `suffix`（第几次尝试、按时间范围过滤），
  * 放不下时只截断显示名称；没有选中节点时是 `children`（全部节点或跟随筛选）加上 `suffix`。
  */
 function ScopeLabel({
@@ -423,7 +425,8 @@ function ScopeLabel({
 	return (
 		<span className="inline-flex h-6 max-w-96 min-w-0 items-center rounded-md border border-border bg-raised pl-2 text-xs text-fg-1">
 			<span data-testid="bp-scope" className="flex min-w-0 whitespace-nowrap">
-				范围：
+				{/* 「已选中」和图表工具栏上同一个说法（#810）：底部面板看的是选中的节点，不是图表的节点筛选。 */}
+				{"范围：已选中\u00a0"}
 				{name && <Truncate parts={[member("node.display_name", name)]} />}
 				<span className="flex-none">
 					{name && "（"}
