@@ -1,30 +1,46 @@
 /**
- * 运行监控详情的竖直分配（docs/DESIGN-SYSTEM.md 6.7）里和时间线有关的几个数。
- * 时间线主体默认最高占视口的 30%（`TIMELINE_BODY_MAX`）；窗口矮的时候，它不能把图表和底部面板的位置占走：
- * 主体最高是「详情的可用高度（窗口减顶栏、失败横幅）减去时间线的标题行、图表要留的高度和底部面板的下限」之后剩下的
- * （`timelineBodyMax`），最少 `TIMELINE_BODY_MIN`。窗口高的时候这个剩下的比 30% 大，不起作用，时间线和以前一样。
+ * 运行监控详情的竖直分配（docs/DESIGN-SYSTEM.md 6.7）里的几个数。从上到下是时间线、图表工作区、底部面板：
+ * 底部面板按内容定高度，有上限（{@link panelCap}）；图表工作区要留的高度定了（`chartsReservedHeight`）；剩下的才是
+ * 时间线的（{@link timelineBodyMax}），时间线行不多时按内容的高度，再剩下的给图表工作区。
  */
 
 /** 时间线标题行（缩放、实时跟随、收起）的高度（px）。 */
-export const TIMELINE_HEADER_HEIGHT = 40;
+const TIMELINE_HEADER_HEIGHT = 40;
 
-/** 时间线主体的默认上限：视口的 30%，至少 150px、最多 420px（拖动调高也不超过 420px）。 */
+/** 时间线主体最高的高度（px）：默认的版面和拖动调高都不超过它。 */
 export const TIMELINE_BODY_MAX_PX = 420;
-export const TIMELINE_BODY_MAX = `clamp(150px, 30dvh, ${TIMELINE_BODY_MAX_PX}px)`;
 
 /** 窗口再矮，时间线主体也不低于这个高度（px，行多了在里面滚动）。 */
 export const TIMELINE_BODY_MIN = 120;
 
 /**
- * 底部面板在窗口矮时的下限（px）：1440×900 和 1280×800 下面板仍不低于它（更矮的窗口里它一直让到标签行）。
- * 取 190px：1280×800 下「动作」页签的表头和第一行要在面板里露出来（实测 168px 时第一行在面板之外），
- * 图表预留（300px）和面板下限定了，剩下的才是时间线的。
+ * 底部面板上限的下限（px）：1440×900 和 1280×800 下面板内容多时不低于它（更矮的窗口里它一直让到标签行）。
+ * 取 190px：1280×800 下「动作」页签的表头和第一行要在面板里露出来（实测 168px 时第一行在面板之外）。
  */
 export const PANEL_FLOOR = 190;
+/** 底部面板上限的上限（px）。 */
+const PANEL_CEILING = 320;
+/** 底部面板的上限占详情高度的比例。 */
+const PANEL_SHARE = 0.28;
+
+/**
+ * 底部面板最高的默认高度（px）：详情的高度（窗口减顶栏）的 28%，限制在 190–320px。面板按内容定高度，内容比它高时
+ * 停在这里、在里面滚动；拖动调整后用拖动的高度。
+ */
+export const panelCap = (detailHeight: number): number =>
+	Math.min(PANEL_CEILING, Math.max(PANEL_FLOOR, Math.round(detailHeight * PANEL_SHARE)));
 
 /**
  * 时间线主体最高的高度（px）：`available` 是详情的可用高度（失败横幅以下，时间线、图表、面板共用的高度），
- * `chartsReserved` 是图表工作区要留的高度。
+ * `chartsReserved` 是图表工作区要留的高度，`panel` 是底部面板按内容要的高度。面板只算到 {@link PANEL_FLOOR}：
+ * 面板内容少时让出来的给时间线；内容多时时间线先拿，面板在剩下的里面（最少 190px）滚动，不比改之前挤时间线。
+ * 最少 {@link TIMELINE_BODY_MIN}、最多 {@link TIMELINE_BODY_MAX_PX}。
  */
-export const timelineBodyMax = (available: number, chartsReserved: number): number =>
-	Math.max(TIMELINE_BODY_MIN, available - TIMELINE_HEADER_HEIGHT - chartsReserved - PANEL_FLOOR);
+export const timelineBodyMax = (available: number, chartsReserved: number, panel: number): number =>
+	Math.min(
+		TIMELINE_BODY_MAX_PX,
+		Math.max(
+			TIMELINE_BODY_MIN,
+			available - TIMELINE_HEADER_HEIGHT - chartsReserved - Math.min(panel, PANEL_FLOOR),
+		),
+	);

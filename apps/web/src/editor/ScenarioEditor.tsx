@@ -2,11 +2,8 @@ import {
 	ANNOTATION_TITLE_SPACE,
 	annotationBoxes,
 	annotationMembersOfSelection,
-	checkConnectionParts,
 	declaredOutputs,
 	documentWarnings,
-	insertAfter,
-	insertOnEdge,
 	nodeCardText,
 	nodeDisplayName,
 	type OrchestrationWarning,
@@ -14,7 +11,6 @@ import {
 	subflowLabels,
 	subflowRegions,
 	tidyLayout,
-	uniqueNodeId,
 } from "@sfly/orchestration";
 import {
 	type Annotation,
@@ -26,32 +22,19 @@ import {
 	type StoredNode,
 } from "@sfly/schema";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-	type Connection,
-	type Edge,
-	type OnConnectEnd,
-	ReactFlowProvider,
-	useEdgesState,
-	useNodesState,
-	useReactFlow,
-} from "@xyflow/react";
-import { Redo2Icon, Undo2Icon, Wand2Icon } from "lucide-react";
+import { ReactFlowProvider, useEdgesState, useNodesState, useReactFlow } from "@xyflow/react";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { ToolButton } from "#/components/canvas/CanvasDock";
 import type { AnnotationEdit, CanvasInfo } from "#/components/canvas/context";
 import { FlowCanvas } from "#/components/canvas/FlowCanvas";
 import {
 	applyDocument,
 	type DocMeta,
 	type DocNode,
-	type EdgeKind,
 	fromFlow,
 	layoutOf,
 	type SfEdge,
 	type SfNode,
 	toFlow,
-	toFlowEdge,
-	toFlowNode,
 } from "#/components/canvas/flow";
 import {
 	DOCK_SPACE,
@@ -78,11 +61,11 @@ import { notify } from "#/components/feedback/notify";
 import { useShortcut } from "#/components/shortcuts";
 import { apiQuery } from "#/lib/api";
 import { ACTION } from "#/lib/copy";
-import { joinMessages, messageParts, shownParts } from "#/lib/message-parts";
+import { joinMessages, messageParts } from "#/lib/message-parts";
 import { BACKGROUND_POLL_MS } from "#/lib/polling";
 import { useProject } from "#/lib/project";
 import { nodeNameParts } from "#/lib/run-names";
-import { fixed, type TextPart, untrustedPlain } from "#/lib/untrusted-text";
+import { fixed, untrustedPlain } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
 import { notifyInvalidatedPresets, splitPresetWarnings } from "#/presets/invalidated-toast";
 import { RunDrawer } from "#/run-drawer/RunDrawer";
@@ -95,13 +78,10 @@ import {
 	type AddItem,
 	type AddRequest,
 	addRequest,
-	idStem,
-	newDocNode,
 	newSubflowNameProblem,
 	packageGroups,
 	withRunStateInputs,
 } from "./add-node";
-import { companionSubflow } from "./add-subflow";
 import {
 	applyAnnotationDrop,
 	leaveAnnotation,
@@ -118,7 +98,13 @@ import {
 	useRegisteredBots,
 } from "./catalog";
 import { EditingSessionsBanner } from "./EditingSessionsBanner";
-import { type EditorMode, EditorTopLeft, EditorTopRight, TOP_GROUP_SPACE } from "./EditorChrome";
+import {
+	EditorDockTools,
+	type EditorMode,
+	EditorTopLeft,
+	EditorTopRight,
+	TOP_GROUP_SPACE,
+} from "./EditorChrome";
 import { EditorMenu } from "./EditorMenu";
 import { useEditHistory } from "./edit-history";
 import {
@@ -127,7 +113,6 @@ import {
 	fieldErrorKey,
 	useFieldDraftStore,
 } from "./field-drafts";
-import { freeCardSpot } from "./free-spot";
 import { focusField } from "./inspector/fields";
 import {
 	type FocusRequest,
@@ -138,6 +123,7 @@ import {
 import { useInspectorWidth } from "./inspector/inspector-width";
 import { OUTLINE_WIDTH, OutlinePanel } from "./OutlinePanel";
 import { canvasOutline } from "./outline";
+import { placeNewNode } from "./place-new-node";
 import { RemovedNodesBanner } from "./RemovedNodesBanner";
 import {
 	RunStateBadge,
@@ -148,6 +134,7 @@ import {
 import { useCanvasRun, useRunFlow } from "./run-state/use-canvas-run";
 import { useRunMotion } from "./run-state/use-run-motion";
 import { useUndoNotice } from "./undo-notice";
+import { useConnectionRules } from "./use-connection-rules";
 import { documentFieldErrors, type FieldError, warningsSummary } from "./validation";
 
 /** 检查器右边距。 */
@@ -207,9 +194,6 @@ function focusNewCard(id: string, frames = 30) {
 	if (card && getComputedStyle(card).visibility === "visible") card.focus();
 	else if (frames > 0) requestAnimationFrame(() => focusNewCard(id, frames - 1));
 }
-
-const edgeKindOf = (c: Connection | Edge): EdgeKind =>
-	c.sourceHandle === "dispatch" ? "dispatch" : "chain";
 
 function Editor({
 	orchestration,
@@ -385,57 +369,14 @@ function Editor({
 	);
 	const nodeOf = (id: string) => shownNodes.find((n) => n.id === id)?.data.node;
 
-	// —— 连线：只允许单入单出，规则与控制面共用（@sfly/orchestration） ——
 	const docRef = useRef(doc);
 	docRef.current = doc;
-	const connectionProblem = useCallback((c: Connection | Edge): TextPart[] | null => {
-		if ((c.sourceHandle ?? "chain") !== (c.targetHandle ?? "chain")) {
-			return [fixed`链端口只能连链端口，调度端口只能连调度端口`];
-		}
-		const edge = { from: c.source, to: c.target, kind: edgeKindOf(c) };
-		// 拒绝原因里的节点名（「显示名称（ID）」）各自是一段（#714）。
-		const problem = checkConnectionParts(docRef.current, edge);
-		return problem === null ? null : shownParts(problem);
-	}, []);
-	const isValidConnection = useCallback(
-		(c: Connection | Edge) => connectionProblem(c) === null,
-		[connectionProblem],
-	);
-	const onConnect = useCallback(
-		(c: Connection) => {
-			const problem = connectionProblem(c);
-			if (problem) {
-				notify.warning(problem);
-				return;
-			}
-			history.checkpoint();
-			setEdges((es) => [...es, toFlowEdge({ from: c.source, to: c.target, kind: edgeKindOf(c) })]);
-		},
-		[connectionProblem, setEdges, history.checkpoint],
+	const { isValidConnection, onConnect, onConnectEnd } = useConnectionRules(
+		docRef,
+		history.checkpoint,
+		setEdges,
 	);
 	const [adding, setAdding] = useState<AddRequest | null>(null);
-	/** 拖线松开在某个端口上但连线被拒绝时，提示原因；松开在空白处什么也不做（不再从这里加节点，#816）。 */
-	const onConnectEnd: OnConnectEnd = useCallback(
-		(_event, state) => {
-			if (!state.fromNode || !state.toNode) return;
-			if (state.isValid !== false) return;
-			const fromSource = state.fromHandle?.type !== "target";
-			const [source, target] = fromSource
-				? [state.fromNode, state.toNode]
-				: [state.toNode, state.fromNode];
-			const [sourceHandle, targetHandle] = fromSource
-				? [state.fromHandle?.id, state.toHandle?.id]
-				: [state.toHandle?.id, state.fromHandle?.id];
-			const problem = connectionProblem({
-				source: source.id,
-				target: target.id,
-				sourceHandle: sourceHandle ?? null,
-				targetHandle: targetHandle ?? null,
-			});
-			if (problem) notify.warning(problem);
-		},
-		[connectionProblem],
-	);
 
 	/**
 	 * 把画布上的一块（节点卡片、注释框连同框外上方 `above` 高的标题）放到没被检查器和大纲占住的那部分画布的中间：
@@ -629,49 +570,24 @@ function Editor({
 	const addNode = (item: AddItem) => {
 		const request: AddRequest = adding ?? {};
 		setAdding(null);
-		const id = uniqueNodeId(
-			idStem(item),
-			nodes.map((n) => n.id),
-		);
-		// 子流程入口只能由调度连线触发，不接在链上。
-		const after = item.kind === "subflow_entry" ? undefined : request.after;
-		let next: { nodes: SfNode[]; edges: SfEdge[] };
-		if (after !== undefined) {
-			// 接在 after 后面；它不是链尾时插在它和下一个节点之间，后面的节点让出位置。
-			const fresh = newDocNode(item, id) as StoredNode;
-			const edit = request.before
-				? insertOnEdge(doc, { from: after, to: request.before }, fresh)
-				: insertAfter(doc, after, fresh);
-			if (!edit.ok) {
-				notify.warning(messageParts(edit));
-				return;
-			}
-			next = applyDocument(nodes, edges, edit.doc);
-		} else {
-			// 不连线：放在视口中心，压住已有节点时错开。
-			const position = freeCardSpot(
-				viewportCenter(),
-				nodes.map((n) => n.position),
-				regionBoxes,
-			);
-			next = { nodes: [...nodes, toFlowNode(newDocNode(item, id), position)], edges };
+		const placed = placeNewNode(item, request, {
+			doc,
+			nodes,
+			edges,
+			regionBoxes,
+			center: viewportCenter,
+		});
+		if (!placed.ok) {
+			notify.warning(messageParts(placed));
+			return;
 		}
-		const position = next.nodes.find((n) => n.id === id)?.position ?? { x: 0, y: 0 };
-		if (item.kind === "async" && item.subflow !== undefined) {
-			// 勾选了「同时新建子流程」（#187）：子流程入口和调度连线一起加，同一步撤销。
-			const others = next.nodes.filter((n) => n.id !== id);
-			const subflow = companionSubflow({ id, position }, item.subflow, others);
-			next = {
-				nodes: [...next.nodes, subflow.node],
-				edges: [...next.edges, toFlowEdge(subflow.edge)],
-			};
-		}
+		const { id, after, position } = placed;
 		history.checkpoint();
 		if (item.kind === "package" && meta.packages[item.package] !== item.version) {
 			setMeta((m) => ({ ...m, packages: { ...m.packages, [item.package]: item.version } }));
 		}
-		setNodes(next.nodes);
-		setEdges(next.edges);
+		setNodes(placed.nodes);
+		setEdges(placed.edges);
 		setSelection(selectNode(id));
 		requestAnimationFrame(() => {
 			// 接在来源节点右侧的新节点可能在视口外：移到中央。
@@ -947,31 +863,7 @@ function Editor({
 							/>
 						)
 					}
-					dockTools={
-						running ? undefined : (
-							<>
-								<ToolButton
-									label={ACTION.undo}
-									shortcut="canvas-undo"
-									disabled={!history.canUndo}
-									onClick={history.undo}
-								>
-									<Undo2Icon />
-								</ToolButton>
-								<ToolButton
-									label="重做"
-									shortcut="canvas-redo"
-									disabled={!history.canRedo}
-									onClick={history.redo}
-								>
-									<Redo2Icon />
-								</ToolButton>
-								<ToolButton label="整理布局" shortcut="canvas-tidy" onClick={tidy}>
-									<Wand2Icon />
-								</ToolButton>
-							</>
-						)
-					}
+					dockTools={running ? undefined : <EditorDockTools history={history} onTidy={tidy} />}
 				>
 					{outlineOpen && (
 						<OutlinePanel

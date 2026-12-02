@@ -171,6 +171,7 @@ const REGIONS: Region[] = [
 			"编辑器：顶栏、大纲、添加节点菜单、节点菜单、注释框菜单、子流程的表单、正在改这个场景的会话",
 		files: [
 			"editor/ScenarioEditor.tsx",
+			"editor/use-connection-rules.ts",
 			"editor/EditorChrome.tsx",
 			"editor/OutlinePanel.tsx",
 			"editor/AddNodeMenu.tsx",
@@ -393,6 +394,7 @@ const REGIONS: Region[] = [
 		region: "图表和指标：运行监控的图表、节点包声明的指标、主指标",
 		files: [
 			"monitor/ChartWorkspace.tsx",
+			"monitor/PlatformGroup.tsx",
 			"monitor/NodeSummary.tsx",
 			"monitor/MetricChart.tsx",
 			"monitor/chart-groups.ts",
@@ -507,9 +509,17 @@ const REGIONS: Region[] = [
 	},
 	{
 		region:
-			"项目设置（#499）：成员的显示名称；平台管理员的操作里平台管理员的显示名称、经哪个令牌（令牌名）、资源的定位值（飞书机器人名、包名、Agent 名）",
+			"项目设置（#499）：成员的显示名称；平台管理员的操作里平台管理员的显示名称、经哪个令牌（令牌名）、资源的定位值（飞书机器人名、包名、Agent 名）、做了什么里的项目名和场景名（#1089）",
 		files: ["projects/members.tsx", "projects/admin-actions.tsx", "projects/admin-action-text.ts"],
-		fields: ["account.name", "token.name", "feishu_bot.name", "package.name", "agent.name"],
+		fields: [
+			"account.name",
+			"token.name",
+			"feishu_bot.name",
+			"package.name",
+			"agent.name",
+			"project.display_name",
+			"scenario.name",
+		],
 	},
 ];
 
@@ -520,6 +530,7 @@ const BARE_ALLOWED = new Map<string, string>([
 	["run-drawer/RunSummary.tsx: label.id", "链实例的短 ID，平台生成"],
 	["versions/ConflictDialog.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
 	["versions/DraftBanner.tsx: versioning.base.version", "场景版本号，平台生成的数字"],
+	["projects/admin-actions.tsx: done.version", "场景版本号，平台生成的数字"],
 	["docs/DocsPage.tsx: p.title", "随控制面发布的用户文档的标题"],
 	["dashboard/GettingStarted.tsx: step.title", "控制台自己的上手步骤"],
 	["components/account/AccountMenu.tsx: user.display_name", "当前登录的本人的显示名称"],

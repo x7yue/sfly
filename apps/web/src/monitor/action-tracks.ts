@@ -31,7 +31,6 @@ import type { TimeRange } from "./timeline-model";
 
 /** 两条轨道：最外层（第 0 层）的动作，和它们里面的子动作（第 1 层起，更深的也画在这一条）。 */
 export type TrackId = "top" | "child";
-export const TRACK_IDS: readonly TrackId[] = ["top", "child"];
 
 /** 每桶的像素宽度：一个桶里的两个动作画出来会挨在一起、分不开。 */
 const BUCKET_PX = 2;
@@ -172,6 +171,21 @@ export interface PreparedTracks {
 }
 
 const trackOf = (depth: number): TrackId => (depth === 0 ? "top" : "child");
+
+/**
+ * 要画的轨道：「动作」总在；「子动作」只在节点有嵌套的动作时画（读到了第 1 层起的动作，或者有落在那一层的只计数、
+ * 没读到的个数），只有一层动作的节点不留一条空轨道（#809）。
+ */
+export function shownTracks(prepared: PreparedTracks): readonly TrackId[] {
+	const child = prepared.tracks.child;
+	return child.items.length > 0 || child.countOnly.length > 0 || child.spread.length > 0
+		? ["top", "child"]
+		: ["top"];
+}
+
+/** 节点下面要画几行轨道（{@link shownTracks}）；节点没有动作（没有轨道）时是 0。 */
+export const trackRows = (prepared: PreparedTracks | undefined): number =>
+	prepared ? shownTracks(prepared).length : 0;
 
 type Summarized = RunningActionView | EndedActionView;
 

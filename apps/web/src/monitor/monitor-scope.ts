@@ -23,6 +23,8 @@ import { findNode, initialSelection } from "./run-model";
  * - 打开页面时只默认选中地址里的节点或第一个失败的节点（执行中的节点不默认选中）；地址里的页签、日志时刻照做。
  *   页面打开之后地址变了再应用一次，地址没变不重复应用；页面里自己的操作（点节点、切页签）不写回地址，所以同一个地址
  *   报告再多次也不会撤销它们。视图（概览、详情）不算地址里决定打开哪里的部分：切视图不重置选中的节点。
+ * - 动作、输入输出、产物三个页签只对一个节点有意义（{@link needsNode}，#1060）：没有选中节点时不切过去，
+ *   停在其中一个时取消选中回到日志；地址里给了它们却没有节点时看的是日志。
  * - 底部面板展开与否（{@link panelOpen}）：用户没展开 / 收起过、也没切过页签时，日志页签没有内容（选中的节点还没开始，
  *   或日志读完是空的）就收起，内容到了再展开；用户选过之后听用户的。日志有没有内容是读日志的人才知道的事实，
  *   不记在状态里，调用方读到以后直接传给 {@link panelOpen}。
@@ -80,8 +82,17 @@ export type ScopeEvent =
 	/** 用户展开 / 收起面板（拖动高度也算展开）；`null` 回到按内容自动决定。 */
 	| { type: "panel"; open: boolean | null };
 
-const select = (state: ScopeState, node: NodeRef | null): ScopeState =>
-	sameNode(node, state.selected) ? state : { ...state, selected: node, attempt: null };
+/**
+ * 只对一个节点有意义的页签（#1060）：动作、输入输出、产物。没有选中节点时它们不可点；停在其中一个时取消选中，回到日志。
+ */
+export const needsNode = (tab: PanelTab): boolean =>
+	tab === "actions" || tab === "io" || tab === "artifacts";
+
+const select = (state: ScopeState, node: NodeRef | null): ScopeState => {
+	if (sameNode(node, state.selected)) return state;
+	const tab = node === null && needsNode(state.tab) ? "logs" : state.tab;
+	return { ...state, selected: node, attempt: null, tab };
+};
 
 const showTab = (state: ScopeState, tab: PanelTab): ScopeState =>
 	state.tab === tab && state.open === true ? state : { ...state, tab, open: true };
@@ -144,7 +155,8 @@ export function reduceScope(state: ScopeState, event: ScopeEvent): ScopeState {
 				? state
 				: { ...state, attempt: null };
 		case "tab":
-			return showTab(state, event.tab);
+			// 没有选中节点时点只对节点有意义的页签：不切（界面上它不可点，这里再守一道）。
+			return state.selected === null && needsNode(event.tab) ? state : showTab(state, event.tab);
 		case "panel":
 			return state.open === event.open ? state : { ...state, open: event.open };
 	}
@@ -195,7 +207,8 @@ export function resolveScope(state: ScopeState, run: RunView): Scope {
 		selected: state.selected,
 		node,
 		attempt,
-		tab: state.tab,
+		// 地址里给了只对节点有意义的页签、却没有选中节点（也没有失败的节点）时，看的是日志。
+		tab: node === undefined && needsNode(state.tab) ? "logs" : state.tab,
 		locate:
 			moment && attempt !== undefined && attempt === located
 				? { at: moment.at, request: moment.request }

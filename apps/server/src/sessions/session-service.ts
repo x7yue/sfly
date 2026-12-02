@@ -1,25 +1,14 @@
 import { randomUUID } from "node:crypto";
 import {
 	ASSISTANT_STOP_WAIT_MS,
-	type AssistantHealth,
-	type PromptCommandBody,
-	type Readiness,
-	type ReadinessProblem,
-	type SessionErrorCode,
 	type SessionEventBody,
 	type SessionGrants,
 	type SessionView,
 } from "@sfly/schema";
-import { and, eq } from "drizzle-orm";
 import type { Actor } from "../actor.js";
-import { agentEndpoint } from "../agents/agent-endpoint.js";
-import type { AgentHub } from "../agents/agent-hub.js";
 import { type PeerTickets, sessionTicket } from "../agents/peer-tickets.js";
 import type { Clock } from "../clock.js";
-import type { Db } from "../db/database.js";
-import { agents } from "../db/schema.js";
 import type { ProjectId } from "../projects/project-id.js";
-import type { ProjectWorkbench } from "../projects/project-workbench.js";
 import { type AssistantClient, AssistantError } from "./assistant-client.js";
 import type { AssistantSetup } from "./assistant-config.js";
 import {
@@ -28,29 +17,13 @@ import {
 	failureEnd,
 	modelProblem,
 	promptMayHaveStarted,
-	publicMessage,
 } from "./assistant-failure.js";
+import type { AssistantReadiness, WorkbenchTarget } from "./assistant-readiness.js";
 import { commandEnv } from "./command-env.js";
+import { type Outcome, rejected } from "./session-outcome.js";
 import { effectiveTurn, type SessionRow, type SessionStore } from "./session-store.js";
 import { titleOf } from "./session-title.js";
 import { SESSION_TOKEN_TTL_MS } from "./session-tokens.js";
-import { capabilityAddress, type WorkbenchExposure } from "./workbench-exposure.js";
-
-/** 请求没有成功的原因：状态码、错误码（`SessionErrorCode`）和给人看的一句话。 */
-interface Rejection {
-	status: 409 | 503;
-	code: SessionErrorCode;
-	message: string;
-}
-
-export type Outcome<T> = { ok: true; value: T } | ({ ok: false } & Rejection);
-
-const rejected = (status: 409 | 503, code: SessionErrorCode, message: string): Outcome<never> => ({
-	ok: false,
-	status,
-	code,
-	message,
-});
 
 /**
  * 会话建于登录之前（没有发起人的用户，签发不了会话令牌）：不能再开始新的一轮（#547）。这样的会话只在开发和评测环境里有
@@ -70,9 +43,6 @@ function turnToken(token: string | undefined): string {
 
 /** 这一轮没有交到助手服务手上时，留着的插话的说明。 */
 const NOT_HANDED_OVER_STEER = "这句插话没有送到（这一轮没有交到助手服务手上），需要的话再说一次";
-
-/** 工作区在工作台上的路径。 */
-const WORKDIR = "/work";
 
 /**
  * 一个「在做」的会话多久没有持久事件，就当作这一轮中断了（毫秒）：一轮最长 20 分钟（#540），留出余量。
@@ -99,51 +69,29 @@ const ASSISTANT_RESTARTED_REASON =
 /** 控制面和助手服务断开太久、错过的事件已经补不回来时，在做的会话里写的 `events_lost` 提示。 */
 const EVENTS_LOST_MESSAGE = "控制面和助手服务断开太久，这一段过程没有记下";
 
-/**
- * 控制面和助手服务的事件流还没连上（刚启动、或断了正在退避重连，间隔 1 到 30 秒）时，就绪状态和新的一轮写的说明（#545）：这时开始一轮的话，
- * 助手服务发出的事件到不了控制面（持久的事件之后靠续传补回，但增量、工具输出这些不持久的就丢了），时间线上这一轮会缺东西
- * （#760 审查在离线整套里碰到过：这一轮没有工具调用）。所以事件流连上之前不开始新的一轮，就绪状态写助手服务连不上。
- */
-const EVENTS_NOT_CONNECTED_MESSAGE =
-	"助手服务的事件流还没有连上（控制面刚启动或正在重新连接），过几秒再试";
-
-/**
- * 项目没有登记工作台时的就绪状态说明（`workbench_not_set`）：只说缺什么。该找谁、怎么登记由会话页按种类写
- * （`apps/web/src/lib/copy.ts` 的 `SESSION.readinessHint.workbench_not_set`：请项目管理员登记，见部署文档「登记工作台」），
- * 这里不重复一遍。
- */
-const NO_WORKBENCH_MESSAGE = "没有登记工作台";
-
 /** 关闭时最多等后台的事收尾多久（毫秒）：它们在放弃等待，只有正在发出去的命令要等它回来或超时。 */
 const CLOSE_DRAIN_MS = 500;
 
-/** 助手服务的 `/health` 结果缓存多久（毫秒）：每次列出会话都问一遍太频繁；同时来的请求共用一次（见 `#assistantHealth`）。 */
-const HEALTH_TTL_MS = 5_000;
-
-/** `/health` 最多等多久（毫秒）：助手服务接了连接却不回话时，列出会话不能跟着卡 10 秒。 */
-const HEALTH_TIMEOUT_MS = 2_000;
-
 export interface SessionServiceDeps {
 	sessions: SessionStore;
-	db: Db;
-	hub: AgentHub;
 	clock: Clock;
 	/** 给每一轮签调用工作台用的票据（#504）。 */
 	peerTickets: Pick<PeerTickets, "sign">;
 	setup: AssistantSetup;
 	/** 助手配置好了才有。 */
 	client: AssistantClient | undefined;
-	/** 项目的工作台（Agent 的名字）：每次从库里读（`projects.workbench_agent`，`PUT /projects/:project/workbench` 登记，#549）。 */
-	workbench: Pick<ProjectWorkbench, "get">;
-	/** 工作台够得着的项目外 Agent（#498）：就绪状态里带上最近一次探测的结果。 */
-	exposure: Pick<WorkbenchExposure, "get">;
+	/**
+	 * 助手此刻能不能用（./assistant-readiness.ts）：建会话、说话、开始排队的之前用它挡掉起不了的一轮。和会话路由拿的是**同一个**
+	 * （`/health` 的缓存和「同时来的请求共用一次」靠只有一个实例）。
+	 */
+	readiness: AssistantReadiness;
 	/** 停止之后等助手服务带回结局的宽限（毫秒），默认 {@link STOP_GRACE_MS}。 */
 	stopGraceMs?: number;
 	/**
 	 * 控制面和助手服务的事件连接此刻连着没有（`AssistantConnection.connected`，没有配置助手服务时不传）。连不上期间助手服务那边
 	 * 这一轮可能还在做，安静不是出事了：兜底（{@link SessionService.expireStale}）这时不把在做的会话判成中断，等连上之后由 `hello` 说了算
 	 * （{@link SessionService.assistantRestarted}、{@link SessionService.assistantEventsLost}）。**没连上时也不开始新的一轮**：就绪状态写助手服务
-	 * 连不上、建会话和说话 503 `assistant_unavailable`（{@link EVENTS_NOT_CONNECTED_MESSAGE}）：这时助手服务发出的增量、工具输出到不了控制面。
+	 * 连不上、建会话和说话 503 `assistant_unavailable`（{@link AssistantReadiness.ready}）：这时助手服务发出的增量、工具输出到不了控制面。
 	 */
 	assistantConnected?: () => boolean;
 	/**
@@ -158,8 +106,6 @@ export interface SessionServiceDeps {
 	log?: (message: string, error?: unknown) => void;
 }
 
-type WorkbenchTarget = Omit<PromptCommandBody["workbench"], "ticket">;
-
 /** 一轮的 `prompt` 还没有得到 202 时，这一轮留着的插话（按说的先后）。 */
 interface HandOver {
 	turn: number;
@@ -167,7 +113,7 @@ interface HandOver {
 }
 
 /**
- * 会话的写（建会话、发话、停止、结束）和助手此刻能不能用：把一轮交给助手服务（`POST /sessions/:id/prompt`），
+ * 会话的写（建会话、发话、停止、结束）：把一轮交给助手服务（`POST /sessions/:id/prompt`），
  * 助手没有配置时都返回 503 `assistant_not_configured`（读接口照常）。一个项目同一时刻只跑一轮：
  * 在做的会话在库里至多一个（唯一约束）；项目里有别的会话在做时，新的一轮排队（`queued`），在做的那一轮结束时控制面
  * 开始排队时间最早的那个（#544；排队只在控制面，助手服务不知道项目）。在做时发话是插话（`steer`）。
@@ -180,10 +126,6 @@ interface HandOver {
  * （{@link STOP_GRACE_MS}）再补，期间项目的位置不空出来（{@link SessionService.#handOver}）。
  */
 export class SessionService {
-	#health: { at: number; result: { health: AssistantHealth } | { error: string } } | undefined;
-	/** 正在问的那一次 `/health`：同时来的请求等它，不各问一遍。 */
-	#healthAsking: Promise<{ health: AssistantHealth } | { error: string }> | undefined;
-
 	/** 后台在做的事（开始排队中的下一个会话）：关闭时等它们做完，测试也能等。 */
 	readonly #background = new Set<Promise<unknown>>();
 
@@ -275,168 +217,7 @@ export class SessionService {
 		]);
 	}
 
-	// ---- 就绪状态 ----
-
-	/** 事件流此刻连着没有；没有登记「事件连接状态」的（没有配置助手服务、或测试里没给）当作连着。 */
-	#eventsConnected(): boolean {
-		return this.deps.assistantConnected?.() ?? true;
-	}
-
-	/**
-	 * 助手服务的 `/health`（缓存 {@link HEALTH_TTL_MS}，最多等 {@link HEALTH_TIMEOUT_MS}，同时来的请求共用一次）；
-	 * 连不上时是原因。
-	 */
-	async #assistantHealth(fresh = false): Promise<{ health: AssistantHealth } | { error: string }> {
-		const { client, clock } = this.deps;
-		if (!client) return { error: "助手没有配置" };
-		const now = clock.now().getTime();
-		// `fresh`：开始排队的会话之前问的是此刻的状态，不用缓存也不和别人共用一次（缓存里的「能用」可能已经过期：队首刚因为连不上失败，
-		// 这条结局触发的下一次开始用的不能还是同一份缓存）。
-		if (!fresh) {
-			if (this.#health && now - this.#health.at < HEALTH_TTL_MS) return this.#health.result;
-			if (this.#healthAsking) return this.#healthAsking;
-		}
-		const asking = (async () => {
-			let result: { health: AssistantHealth } | { error: string };
-			try {
-				result = { health: await client.health(HEALTH_TIMEOUT_MS) };
-			} catch (error) {
-				this.deps.log?.("助手服务的 /health 没有正常回应", error);
-				result = { error: publicMessage(error) };
-			}
-			this.#health = { at: now, result };
-			return result;
-		})().finally(() => {
-			if (this.#healthAsking === asking) this.#healthAsking = undefined;
-		});
-		if (!fresh) this.#healthAsking = asking;
-		return asking;
-	}
-
-	/**
-	 * 工作台：能用时是这一轮的目标（Agent 名、能力端口的地址、工作区路径），不能用时是原因。`name` 是项目登记的工作台
-	 * （每次从库里读，`ProjectWorkbench.get`；没有登记是 undefined）。
-	 */
-	async #workbench(
-		project: ProjectId,
-		name: string | undefined,
-	): Promise<{ target: WorkbenchTarget } | { problem: ReadinessProblem }> {
-		const { hub, db } = this.deps;
-		if (!name) {
-			return {
-				problem: {
-					kind: "workbench_not_set",
-					message: NO_WORKBENCH_MESSAGE,
-				},
-			};
-		}
-		const [row] = await db
-			.select({ disabledAt: agents.disabledAt })
-			.from(agents)
-			.where(and(eq(agents.projectId, project), eq(agents.name, name)));
-		// 登记的工作台被停用了：停用的 Agent 连不上也不派发，写「已被停用」，不是「不在线」（项目管理员恢复它，或者换一台登记）。
-		if (row?.disabledAt) {
-			return {
-				problem: {
-					kind: "workbench_offline",
-					message: `工作台 ${name} 已被停用：让项目管理员恢复它，或者登记另一台 Agent 作为工作台`,
-				},
-			};
-		}
-		const connection = hub.connection({ project, name });
-		if (!connection) {
-			return { problem: { kind: "workbench_offline", message: `工作台 ${name} 不在线` } };
-		}
-		const address = capabilityAddress(connection);
-		if (address === undefined) {
-			const endpoint = agentEndpoint(connection.info);
-			return {
-				problem: {
-					kind: "workbench_offline",
-					message: `工作台 ${name} 的能力端口不可用：${endpoint.unavailable_reason ?? "没有上报地址"}`,
-				},
-			};
-		}
-		return { target: { name, address, workdir: WORKDIR } };
-	}
-
-	/**
-	 * 助手此刻能不能用（每次列出会话时算一次）：没配地址或密钥、助手服务连不上（`/health` 不通）、模型没有配置或连不上
-	 * （助手服务的 `/health` 里的 `model`，#548）、没有登记工作台、工作台不在线，原因都列出来；`workbench` 是登记的工作台的名字。
-	 */
-	async readiness(project: ProjectId): Promise<Readiness> {
-		const { setup } = this.deps;
-		const problems: ReadinessProblem[] = [];
-		if (!setup.configured) {
-			problems.push({ kind: "assistant_not_configured", message: `助手没有开启：${setup.reason}` });
-		} else {
-			const health = await this.#assistantHealth();
-			if ("error" in health) {
-				problems.push({ kind: "assistant_unreachable", message: health.error });
-			} else if (!this.#eventsConnected()) {
-				// `/health` 通、事件流没连上：控制面正在（重新）连接，这时开始的一轮会丢事件，见 {@link EVENTS_NOT_CONNECTED_MESSAGE}。
-				problems.push({ kind: "assistant_unreachable", message: EVENTS_NOT_CONNECTED_MESSAGE });
-			} else {
-				const model = modelProblem(health.health.model, this.deps.clock.now().getTime());
-				if (model) problems.push(model);
-			}
-		}
-		const registered = await this.deps.workbench.get(project);
-		const workbench = await this.#workbench(project, registered);
-		if ("problem" in workbench) problems.push(workbench.problem);
-		return {
-			ready: problems.length === 0,
-			problems,
-			workbench: registered ?? null,
-			exposure: this.deps.exposure.get(
-				project,
-				registered,
-				registered === undefined
-					? undefined
-					: this.deps.hub.connection({ project, name: registered }),
-			),
-		};
-	}
-
 	// ---- 写 ----
-
-	/**
-	 * 写接口的前提：助手配置好了（没配是 503 `assistant_not_configured`）、有可用的工作台（没有是 503 `assistant_unavailable`）、
-	 * 模型没有问题（助手服务的 `/health` 说没有配置或连不上，是 503 `model_unavailable`，写明原因，#548）：这三种都在写任何东西之前挡掉，
-	 * 不建会话、不写 `user_message`。助手服务的 `/health` 问不通时不拦：交给后面的 `prompt` 去失败，照旧报 `assistant_unavailable`。
-	 */
-	async #ready(
-		project: ProjectId,
-	): Promise<Outcome<{ client: AssistantClient; target: WorkbenchTarget }>> {
-		const { setup, client } = this.deps;
-		if (!setup.configured || !client) {
-			return rejected(
-				503,
-				"assistant_not_configured",
-				`助手没有开启：${setup.configured ? "" : setup.reason}`,
-			);
-		}
-		// 事件流没连上：不开始新的一轮（建会话、对空闲的会话说话、排队的轮到它都先过这里），不建会话、不写 `user_message`。
-		// 说明和就绪状态一致：助手服务的 `/health` 不通时写它不通的原因（密钥不一致、连不上……），通的话才写事件流还没连上。
-		if (!this.#eventsConnected()) {
-			const health = await this.#assistantHealth();
-			return rejected(
-				503,
-				"assistant_unavailable",
-				"error" in health ? health.error : EVENTS_NOT_CONNECTED_MESSAGE,
-			);
-		}
-		const workbench = await this.#workbench(project, await this.deps.workbench.get(project));
-		if ("problem" in workbench) {
-			return rejected(503, "assistant_unavailable", workbench.problem.message);
-		}
-		const health = await this.#assistantHealth();
-		if (!("error" in health)) {
-			const model = modelProblem(health.health.model, this.deps.clock.now().getTime());
-			if (model) return rejected(503, "model_unavailable", model.message);
-		}
-		return { ok: true, value: { client, target: workbench.target } };
-	}
 
 	/**
 	 * 新建会话：第一句话作为第一轮。建会话、写 `user_message`、写 `turn_started` 在一个事务里
@@ -456,7 +237,7 @@ export class SessionService {
 		// 建会话要有发起人的用户（会话令牌代他干活，`created_by_user_id` 从凭据取）：路由在这之前已经对不带凭据的请求回 401，
 		// 到这里没有用户是调用方的错，不是请求的错。
 		if (actor.userId === null) throw new Error("建会话要有发起人的用户：请求要带登录或个人令牌");
-		const ready = await this.#ready(project);
+		const ready = await this.deps.readiness.ready(project);
 		if (!ready.ok) return ready;
 		this.#unpause(project);
 		const messageId = randomUUID();
@@ -543,7 +324,7 @@ export class SessionService {
 				if (steered !== "retry") return steered;
 				continue;
 			}
-			const ready = await this.#ready(session.projectId);
+			const ready = await this.deps.readiness.ready(session.projectId);
 			if (!ready.ok) return ready;
 			this.#unpause(session.projectId);
 			const messageId = randomUUID();
@@ -658,21 +439,21 @@ export class SessionService {
 		// 它后面的留在队里：任何情况下一次最多失败队首一个。
 		// 没有排队的就什么也不问（每一轮结束都会来这里，不为它去问助手服务）。
 		if ((await sessions.queued(project)).length === 0) return;
-		const ready = await this.#ready(project);
+		const ready = await this.deps.readiness.ready(project);
 		if (!ready.ok) {
 			this.deps.log?.(`项目 ${project} 里排队的会话先不开始：${ready.message}`);
 			return;
 		}
 		// 不看 `/health` 里的进程数：它是活着的 pi 进程数，空闲常驻的也算（一个会话一个进程），到了上限时助手服务先关掉最久没用的空闲进程，
 		// 只有全都在做才回 503 `process_limit`；照进程数不开始的话，各做过一轮的会话一多，排队的就永远不开始了。
-		const health = await this.#assistantHealth(true);
+		const health = await this.deps.readiness.health(true);
 		if ("error" in health) {
 			this.deps.log?.(
 				`项目 ${project} 里排队的会话先不开始：助手服务的 /health 没有回应（${health.error}）`,
 			);
 			return;
 		}
-		// 模型没有配置或连不上（#548）：队首不白失败一次，留在队里等模型好了（兜底的扫描每分钟再来）。`#ready` 看的是缓存的 `/health`，
+		// 模型没有配置或连不上（#548）：队首不白失败一次，留在队里等模型好了（兜底的扫描每分钟再来）。`AssistantReadiness.ready` 看的是缓存的 `/health`，
 		// 缓存里的「能用」可能已经过期，这里用刚问的这一份再看一次。
 		const model = modelProblem(health.health.model, this.deps.clock.now().getTime());
 		if (model) {
@@ -977,7 +758,7 @@ export class SessionService {
 
 	/**
 	 * 事件连接连上了（`hello` 处理完、`AssistantConnection.connected` 已经是真，每次连上都调，包括控制面刚启动的第一次）：记下时刻，
-	 * 再开始排队的会话。事件流没连上时不开始新的一轮（{@link EVENTS_NOT_CONNECTED_MESSAGE}），所以控制面启动时的 `startWaiting`、
+	 * 再开始排队的会话。事件流没连上时不开始新的一轮（{@link AssistantReadiness.ready}），所以控制面启动时的 `startWaiting`、
 	 * 助手服务重启补结局触发的开始都发生在连上之前，被挡掉了；这里补一次，不让它们等一分钟后兜底的扫描。
 	 */
 	async onAssistantConnected(): Promise<void> {

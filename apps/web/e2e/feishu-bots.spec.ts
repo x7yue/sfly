@@ -204,10 +204,11 @@ test("发送测试消息失败：飞书的错误码翻译成中文原因和下�
 		],
 		[{ code: 19022 }, ["控制面的出口 IP 不在", "IP 白名单", "飞书错误码 19022"]],
 		[{ code: 19024 }, ["没有飞书群里这个机器人设置的关键词", "飞书错误码 19024"]],
-		[{ status: 400, code: 9499 }, ["请求格式不对", "飞书错误码 9499 · HTTP 400"]],
+		// 原因里已经写了错误码（「（错误码 9499）」、认不出的「飞书返回了错误码 N」）：小字只写 HTTP 状态码，错误码不写第二遍（#1079）。
+		[{ status: 400, code: 9499 }, ["请求格式不对（错误码 9499）", "HTTP 400"]],
 		[
 			{ code: 12345, msg: "something odd" },
-			["飞书返回了错误码 12345：something odd", "自定义机器人使用指南"],
+			["飞书返回了错误码 12345：something odd", "自定义机器人使用指南", "HTTP 200"],
 		],
 		// 飞书的错误说明里带着完整地址时，页面上也是打码的。
 		[{ code: 777, msg: `bad hook ${feishu.webhookUrl(SECRET)}` }, ["飞书返回了错误码 777"]],
@@ -216,6 +217,10 @@ test("发送测试消息失败：飞书的错误码翻译成中文原因和下�
 		await send.click();
 		for (const text of expected) await expect(result).toContainText(text);
 		await expect(result).not.toContainText(SECRET);
+		const code = "code" in reply ? reply.code : undefined;
+		await expect(result).toContainText(`错误码 ${code}`);
+		// 每个错误码在这一格里只出现一次。
+		expect((await result.textContent())?.split(`${code}`).length).toBe(2);
 	}
 });
 
@@ -323,6 +328,8 @@ test("删除前列出引用这个机器人的场景：每个场景可以点开�
 	);
 	await expect(used).toContainText("节点 start 的输入 bot、节点 end 的输入 bot");
 	await expect(dialog).toContainText("删除后这些节点的输入选的机器人不存在");
+	// 只有节点引用它：不写运行通知的那段（#1078）。
+	await expect(dialog).not.toContainText("运行通知的设置");
 
 	await dialog.getByRole("button", { name: "删除", exact: true }).click();
 	await expect(row(page, "压测群")).toHaveCount(0);

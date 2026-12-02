@@ -190,6 +190,8 @@ test("删除机器人前的引用列表里有运行通知的设置", async ({ pa
 	);
 	await expect(used).toContainText("运行通知（场景设置）");
 	await expect(dialog).toContainText("记为「未发送：机器人已删除」");
+	// 只有运行通知引用它：不写节点的输入被删掉之后的后果（#1078）。
+	await expect(dialog).not.toContainText("节点的输入");
 });
 
 test.describe("运行抽屉里的运行通知状态", () => {

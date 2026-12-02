@@ -24,7 +24,7 @@ import {
 	reasonOf,
 } from "../src/sessions/assistant-client.js";
 import { AssistantConnection } from "../src/sessions/assistant-connection.js";
-import { SessionService } from "../src/sessions/session-service.js";
+import { AssistantReadiness } from "../src/sessions/assistant-readiness.js";
 import { SessionNotFoundError, SessionStore } from "../src/sessions/session-store.js";
 import { TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
@@ -875,19 +875,17 @@ describe("连不上助手服务的说明：只有原因的种类，不带地址�
 				throw raw;
 			}) as typeof fetch,
 		});
-		const service = new SessionService({
-			sessions: { onTurnEnd: () => {} } as never,
+		const service = new AssistantReadiness({
 			db: undefined as never,
 			hub: undefined as never,
 			clock: new ManualClock(new Date("2026-01-01T00:00:00.000Z")),
-			peerTickets: { sign: () => "ticket" },
 			setup: { configured: true, config },
 			client,
 			workbench: { get: async () => undefined },
 			exposure: { get: () => null },
 			log: (message, error) => logs.push({ message, error }),
 		});
-		const readiness = await service.readiness("default" as ProjectId);
+		const readiness = await service.get("default" as ProjectId);
 		expect(readiness.problems).toContainEqual({
 			kind: "assistant_unreachable",
 			message: "连不上助手服务：连接被拒绝",
@@ -900,12 +898,10 @@ describe("连不上助手服务的说明：只有原因的种类，不带地址�
 
 	it("意外的错误（不是连不上、也不是助手服务的拒绝）：说明只有「助手服务出错」，原文只进日志", async () => {
 		const logs: unknown[] = [];
-		const service = new SessionService({
-			sessions: { onTurnEnd: () => {} } as never,
+		const service = new AssistantReadiness({
 			db: undefined as never,
 			hub: undefined as never,
 			clock: new ManualClock(new Date("2026-01-01T00:00:00.000Z")),
-			peerTickets: { sign: () => "ticket" },
 			setup: { configured: true, config },
 			client: {
 				health: async () => {
@@ -916,7 +912,7 @@ describe("连不上助手服务的说明：只有原因的种类，不带地址�
 			exposure: { get: () => null },
 			log: (_message, error) => logs.push(error),
 		});
-		const readiness = await service.readiness("default" as ProjectId);
+		const readiness = await service.get("default" as ProjectId);
 		expect(readiness.problems).toContainEqual({
 			kind: "assistant_unreachable",
 			message: "助手服务出错",

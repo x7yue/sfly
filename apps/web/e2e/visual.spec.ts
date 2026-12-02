@@ -2256,12 +2256,14 @@ test.describe("账号与登录", () => {
 			await seedTokens(page, clock);
 			await page.goto("/account/tokens");
 			await expect(page.locator('[data-token="laptop"]')).toBeVisible();
+			// 已吊销、已过期的收在下面（#1077）：点开之后一起拍。
+			await page.getByRole("button", { name: "已吊销或过期的 2 个" }).click();
 			await expect(page.locator('[data-token="试用"]')).toContainText("已过期");
 			await expect(page.locator('[data-token="old-script"]')).toContainText("已吊销");
 			await expect(page).toHaveScreenshot("tokens.png", { mask: [tokenPrefixes(page)] });
 		});
 
-		test("令牌页：1280 宽（用过的令牌、过期时间、六个范围：时间折成两行，表格不超出面板）", async ({
+		test("令牌页：1280 宽（用过的令牌、过期时间、全部范围：时间折成两行，表格不超出面板）", async ({
 			page,
 			clock,
 		}) => {
@@ -2846,4 +2848,11 @@ test("项目设置：成员（项目管理员看到的改角色、移除）和�
 	await expect(page.locator("[data-admin-action]")).toHaveCount(3);
 	await expect(page.locator("[data-admin-action]").first()).toContainText("被拒绝（404）");
 	await expect(page).toHaveScreenshot("project-settings.png", { fullPage: true });
+});
+
+test("项目设置：还没有平台管理员的操作时说明只写一次（#1089）", async ({ page }) => {
+	await page.goto("/p/default/settings");
+	const section = page.getByRole("region", { name: "平台管理员的操作" });
+	await expect(section.getByRole("region", { name: "还没有平台管理员的操作" })).toBeVisible();
+	await expect(page).toHaveScreenshot("project-settings-empty.png", { fullPage: true });
 });

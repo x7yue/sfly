@@ -1,5 +1,5 @@
 // 访问检查的输入和结果（./access-guard.ts）：一个请求里和检查有关的部分、通过时的身份、拒绝的几种说法。
-import type { ApprovableKind, RouteDef } from "@sfly/schema";
+import type { AdminActionDone, ApprovableKind, RouteDef } from "@sfly/schema";
 import type { ProjectRole } from "../db/schema.js";
 import { type ProjectId, PUBLIC_PROJECT } from "../projects/project-id.js";
 import type { Scope } from "./scopes.js";
@@ -30,6 +30,10 @@ export interface Access {
 	 * 请求结束时用它回填响应的状态码（{@link AccessGuard.finishAdminWrite}）。
 	 */
 	adminActionId: string | null;
+	/**
+	 * 这次写做了什么（#1089）：有 `adminActionId` 的请求，写入的那一处做成之后填（{@link noteAdminDone}），请求结束时和状态码一起回填。
+	 */
+	adminDone?: AdminActionDone;
 	/** 请求作用在哪个项目里；账号类接口不属于项目，没有。不属于项目的接口（system）不会带出 Access。 */
 	project: ProjectId | null;
 	/** 有用户的凭据：用户在这个项目里的角色（平台管理员不是成员时为 null）；其余为 null。 */
@@ -40,6 +44,19 @@ export interface Access {
 	 * 批准执行（#496）时批准放开的 Agent：批准的是「用没勾选的 Agent」，重放的触发在会话的勾选之外只多用这几台。其余凭据没有。
 	 */
 	approvedAgents?: readonly string[];
+}
+
+/**
+ * 平台管理员的写（有 `adminActionId` 的请求）做成之后，在写入的那一处记下做了什么（#1089），请求结束时和状态码一起存下。
+ * 别的请求什么也不做，`done` 也不调（算它可能要多读一次库，只为平台管理员的写读）；`done` 返回 undefined 时不记。
+ */
+export async function noteAdminDone(
+	access: Access | null | undefined,
+	done: () => AdminActionDone | undefined | Promise<AdminActionDone | undefined>,
+): Promise<void> {
+	if (access?.adminActionId == null) return;
+	const value = await done();
+	if (value !== undefined) access.adminDone = value;
 }
 
 /**
