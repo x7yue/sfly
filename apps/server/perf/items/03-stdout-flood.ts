@@ -27,7 +27,7 @@ import { AGENT_RSS_GROWTH_MB, STDOUT_LOG_MAX_MIB, STDOUT_MIB_PER_SECOND } from "
 const SECONDS = 15;
 const LINE_BYTES = 1024;
 const NODE_ID = "spew";
-/** Agent 每个流的日志副本：最多两个文件、每个 8 MiB（agent/src/logs.rs 的 LogCopy），合计即 docs/ARCHITECTURE.md §7.6 的 16 MiB。 */
+/** Agent 每个流的日志副本：最多两个文件、每个 8 MiB（agent/src/logs/lines.rs 的 LogCopy），合计即 docs/ARCHITECTURE.md §7.6 的 16 MiB。 */
 const LOG_COPY_MAX_FILES = 2;
 const LOG_COPY_MAX_MIB = STDOUT_LOG_MAX_MIB / LOG_COPY_MAX_FILES;
 

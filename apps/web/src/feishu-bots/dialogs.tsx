@@ -323,16 +323,19 @@ function BotReferences({ bot, enabled }: { bot: FeishuBotView; enabled: boolean 
 		);
 	}
 	const { scenarios } = references.data;
-	const notified = scenarios.some((s) => s.references.some((r) => r.kind === "run_notification"));
+	// 按引用的种类写后果（#1078）：节点的输入和运行通知被删掉机器人时的后果不一样，只写这次有的。
+	const used = (kind: FeishuBotReference["kind"]) =>
+		scenarios.some((s) => s.references.some((r) => r.kind === kind));
+	const byNodes = used("feishu_bot_input");
+	const notified = used("run_notification");
 	if (scenarios.length === 0) {
 		return <p className="m-0 text-xs text-fg-2">没有场景引用这个机器人。</p>;
 	}
 	return (
 		<div className="flex flex-col gap-1.5">
 			<p className="m-0 text-xs text-fg-2">
-				下面 {scenarios.length}{" "}
-				个场景的最新版本引用了这个机器人。删除后这些节点的输入选的机器人不存在，保存时会有警告，
-				触发时会被拦下。
+				下面 {scenarios.length} 个场景的最新版本引用了这个机器人。
+				{byNodes && "删除后这些节点的输入选的机器人不存在，保存时会有警告，触发时会被拦下。"}
 				{notified &&
 					"运行通知的设置不会被改动，运行结束时在运行抽屉里记为「未发送：机器人已删除」，运行不受影响。"}
 			</p>

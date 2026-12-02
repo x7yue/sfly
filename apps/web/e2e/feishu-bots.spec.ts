@@ -1,3 +1,4 @@
+import { signInAs } from "./agent-admin-support";
 import { type E2eFixtures, expect, test } from "./fixtures";
 import {
 	createFeishuBot,
@@ -327,6 +328,8 @@ test("删除前列出引用这个机器人的场景：每个场景可以点开�
 	);
 	await expect(used).toContainText("节点 start 的输入 bot、节点 end 的输入 bot");
 	await expect(dialog).toContainText("删除后这些节点的输入选的机器人不存在");
+	// 只有节点引用它：不写运行通知的那段（#1078）。
+	await expect(dialog).not.toContainText("运行通知的设置");
 
 	await dialog.getByRole("button", { name: "删除", exact: true }).click();
 	await expect(row(page, "压测群")).toHaveCount(0);
@@ -458,4 +461,50 @@ test("删除机器人：它还在排队的消息被丢弃，积压清零；同�
 	const bot = row(page, "压测群");
 	await expect(bot.getByRole("cell").nth(CELL.lastDelivery)).toHaveText("尚无投递");
 	await expect(bot.getByRole("cell").nth(CELL.backlog)).toHaveText("0");
+});
+
+test("没有「管理」范围的成员只看列表：不显示登记、替换、删除、发送测试消息和测试结果，页头写明要「管理」（#1074）", async ({
+	page,
+	controlPlane,
+	feishu,
+}) => {
+	const manageOnly = "登记、修改机器人和发送测试消息要项目的「管理」范围。";
+	// 空状态：编辑者、只读成员都没有「登记机器人」。
+	for (const [login, role] of [
+		["bob", "editor"],
+		["carol", "read_only"],
+	] as const) {
+		await signInAs(page.context(), controlPlane, { login, role });
+		await page.goto("/feishu-bots");
+		await expect(page.getByRole("region", { name: "还没有登记飞书机器人" })).toBeVisible();
+		await expect(page.getByText(manageOnly)).toBeVisible();
+		await expect(page.getByRole("button", { name: "登记机器人" })).toHaveCount(0);
+	}
+
+	await createFeishuBot(controlPlane, "压测群", feishu.webhookUrl(SECRET));
+	for (const [login, role] of [
+		["bob", "editor"],
+		["carol", "read_only"],
+	] as const) {
+		await signInAs(page.context(), controlPlane, { login, role });
+		await page.goto("/feishu-bots");
+		const bot = row(page, "压测群");
+		await expect(bot).toBeVisible();
+		await expect(bot.getByRole("cell").nth(CELL.webhook)).toContainText("4e5f");
+		await expect(page.getByRole("button", { name: "登记机器人" })).toHaveCount(0);
+		for (const name of ["发送测试消息", "替换地址", "删除"]) {
+			await expect(bot.getByRole("button", { name })).toHaveCount(0);
+		}
+		await expect(page.getByRole("columnheader", { name: "测试结果" })).toHaveCount(0);
+	}
+
+	// 项目管理员照旧都有，页头没有这句说明。
+	await signInAs(page.context(), controlPlane, { login: "dora", role: "project_admin" });
+	await page.goto("/feishu-bots");
+	const bot = row(page, "压测群");
+	for (const name of ["发送测试消息", "替换地址", "删除"]) {
+		await expect(bot.getByRole("button", { name })).toBeVisible();
+	}
+	await expect(page.getByRole("button", { name: "登记机器人" })).toBeVisible();
+	await expect(page.getByText(manageOnly)).toHaveCount(0);
 });

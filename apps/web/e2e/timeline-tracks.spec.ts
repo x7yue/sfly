@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
+import type { AssignedTask } from "../../server/test/support/fake-agent.js";
 import { actionTable } from "./actions-support";
 import { expect, test } from "./fixtures";
-import { openMonitor } from "./monitor-scenario";
+import { openMonitor, runningScenario } from "./monitor-scenario";
 import {
 	brush,
 	FAILED,
@@ -12,12 +13,12 @@ import {
 	tracksScenario,
 } from "./timeline-tracks-support";
 
-// 运行监控「详情」时间线上的动作轨道（规格 #345，#359）：有动作的节点下面多「动作」「子动作」两条轨道，
+// 运行监控「详情」时间线上的动作轨道（规格 #345，#359）：有动作的节点下面多「动作」轨道，有嵌套的动作时再多「子动作」（#809），
 // 全程看时太密的画成密度带，放大后一个个画出来；范围里的节点用白色短条标出，打开和换范围时滚到它。
 
 const panel = (page: Page) => page.getByRole("region", { name: "底部面板" });
 
-test("有动作的节点下面多两条轨道，随链一起收起；可访问名称概括轨道、指向下方的动作表", async ({
+test("有嵌套动作的节点下面多两条轨道，随链一起收起；可访问名称概括轨道、指向下方的动作表", async ({
 	page,
 	controlPlane,
 	connectAgent,
@@ -162,10 +163,10 @@ test("1280×800：版面分成几段，首屏就能看到动作表；收起时�
 	const table = actionTable(page);
 	await expect(table.getByRole("columnheader", { name: "开始" })).toBeInViewport();
 	await expect(table.locator("tr[data-action-id]").first()).toBeInViewport();
-	// 时间线主体最高是视口的 30%（800 的 30% 是 240px），刻度吸在主体顶端。
+	// 时间线主体拿的是图表预留（300px）和底部面板要的高度之外剩下的（#809），不超过 420px。
 	await expect
 		.poll(async () => (await timelineBody(page).boundingBox())?.height)
-		.toBeLessThanOrEqual(240);
+		.toBeLessThanOrEqual(420);
 
 	const bp = panel(page);
 	const bottom = async () => {
@@ -187,14 +188,77 @@ test("1280×800：版面分成几段，首屏就能看到动作表；收起时�
 	const below = async () =>
 		((await charts.boundingBox())?.height ?? 0) + ((await bp.boundingBox())?.height ?? 0);
 	const belowBefore = await below();
+	const bodyBefore = (await timelineBody(page).boundingBox())?.height ?? 0;
 	await timeline(page).getByRole("button", { name: "收起时间线" }).click();
 	await expect(timelineBody(page)).toBeHidden();
 	await expect(timeline(page).getByRole("button", { name: "展开时间线" })).toHaveAttribute(
 		"aria-expanded",
 		"false",
 	);
-	await expect.poll(below).toBeGreaterThan(belowBefore + 200);
+	await expect.poll(below).toBeGreaterThanOrEqual(belowBefore + bodyBefore - 2);
 	await expect.poll(bottom).toBeLessThanOrEqual(800);
 	await timeline(page).getByRole("button", { name: "展开时间线" }).click();
 	await expect(nodeRow(page, "verify")).toBeInViewport({ ratio: 1 });
+});
+
+test("只有一层动作的节点没有「子动作」轨道；图例只列这次运行里出现了的种类（#809）", async ({
+	page,
+	controlPlane,
+	connectAgent,
+	clock,
+}) => {
+	const running = await runningScenario(controlPlane, connectAgent, clock);
+	const { agent } = running;
+	const verify = running.tasks.verify as AssignedTask;
+	const start = clock.now().getTime() - 3_000;
+	agent.actions(verify, [
+		agent.actionStart(1, "连接撮合网关", start),
+		agent.actionEnd(1, "success", start + 400),
+		agent.actionStart(2, "预热", start + 500),
+		agent.actionEnd(2, "success", start + 1_500),
+	]);
+	const done = (id: number, name: string, from: number, to: number) => ({
+		id,
+		parent: null,
+		depth: 0,
+		name,
+		fields: {},
+		...agent.stamp(from),
+		end_ts: agent.stamp(to).ts,
+		end_mono: agent.stamp(to).mono,
+		result: "success" as const,
+		reason: null,
+	});
+	const name = (n: string) => ({
+		name: n,
+		total: 1,
+		failed: 0,
+		reported: 1,
+		capped_ts: null,
+		capped_mono: null,
+	});
+	agent.actionSummary(verify, {
+		total: 2,
+		reported: 2,
+		names: [name("连接撮合网关"), name("预热")],
+		running: [],
+		recent: [
+			done(2, "预热", start + 500, start + 1_500),
+			done(1, "连接撮合网关", start, start + 400),
+		],
+		recent_failed: [],
+	});
+	await agent.sync();
+	// 图例两套都显示的宽度（窄于 1536 时有动作轨道就只留动作轨道的图例）。
+	await page.setViewportSize({ width: 1600, height: 900 });
+	await openMonitor(page, clock, running.runId);
+
+	const tracks = tracksOf(page, "verify");
+	await expect(tracks.locator('[data-track="top"] [data-track-item]')).toHaveCount(2);
+	await expect(tracks.locator("[data-track]")).toHaveCount(1);
+	await expect(tracks.locator('[data-track="child"]')).toHaveCount(0);
+
+	// 这次运行里有完成、执行中、失败的尝试和排队，没有等待子流程结束、取消、停止；动作只有一般的动作。
+	const legend = timeline(page).getByRole("list", { name: "图例" }).getByRole("listitem");
+	await expect(legend).toHaveText(["完成", "执行中", "失败尝试", "排队", "动作"]);
 });
