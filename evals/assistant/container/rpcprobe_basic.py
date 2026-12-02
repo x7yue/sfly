@@ -1,3 +1,31 @@
+"""rpcprobe 第 1 到 10 题（#539）的实验，和第 11 到 17 题也用的辅助函数（入口 rpcprobe_run.py）。"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+from rpcprobe_pi import (
+    AGENT_DIR,
+    ROOT,
+    SESSIONS,
+    TOOLCHECK_PROMPT,
+    TURN_CONFIG_ENV,
+    WORKSPACE,
+    Record,
+    RpcPi,
+    dump_count,
+    dumped_requests,
+    rpc_command,
+    turn_config,
+)
+
 # ---- 问题 ----
 
 

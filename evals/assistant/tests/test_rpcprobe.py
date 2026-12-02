@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import rpcprobe_run as run
+import rpcprobe_basic
+import rpcprobe_pi
 from aeval import rpcprobe
 from aeval.rpcprobe import FAILS, HOLDS, PARTLY, UNFINISHED, judge
 
@@ -305,11 +306,11 @@ def test_models_json_points_at_the_local_fake_endpoint() -> None:
 def test_split_lines_only_on_lf_and_strips_cr() -> None:
     record = json.dumps({"text": "a b c"}, ensure_ascii=False).encode()
     stream = io.BufferedReader(io.BytesIO(record + b"\r\n" + b'{"x": 1}'))
-    assert list(run.split_lines(stream)) == [record, b'{"x": 1}']
+    assert list(rpcprobe_pi.split_lines(stream)) == [record, b'{"x": 1}']
 
 
 def test_rpc_command_is_the_assistant_service_command() -> None:
-    cmd = run.rpc_command("s1")
+    cmd = rpcprobe_pi.rpc_command("s1")
     for flag in (
         "--no-extensions",
         "--no-skills",
@@ -321,7 +322,7 @@ def test_rpc_command_is_the_assistant_service_command() -> None:
         assert flag in cmd
     assert cmd[cmd.index("--session-id") + 1] == "s1"
     assert cmd[cmd.index("--tools") + 1] == "read,bash,edit,write"
-    control = run.rpc_command("s1", drop=("--no-skills",), add=("--approve",))
+    control = rpcprobe_pi.rpc_command("s1", drop=("--no-skills",), add=("--approve",))
     assert "--no-skills" not in control and control[-1] == "--approve"
 
 
@@ -340,8 +341,10 @@ for line in sys.stdin:
 
 
 def test_rpc_pi_talks_to_a_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(run, "ROOT", tmp_path)
-    pi = run.RpcPi([sys.executable, "-c", FAKE_PI], cwd=str(tmp_path), stderr=tmp_path / "e.log")
+    monkeypatch.setattr(rpcprobe_pi, "ROOT", tmp_path)
+    pi = rpcprobe_pi.RpcPi(
+        [sys.executable, "-c", FAKE_PI], cwd=str(tmp_path), stderr=tmp_path / "e.log"
+    )
     assert pi.prompt_and_settle("你好", timeout=10)["data"] == {"disposition": "started"}
     state = pi.call({"type": "get_state"}, timeout=10)
     assert state["success"] is True and state["id"] == "probe-2"
@@ -353,7 +356,7 @@ def test_rpc_pi_talks_to_a_process(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
 
 def test_rpc_pi_wait_times_out(tmp_path: Path) -> None:
-    pi = run.RpcPi(
+    pi = rpcprobe_pi.RpcPi(
         [sys.executable, "-c", "import sys; sys.stdin.read()"],
         cwd=str(tmp_path),
         stderr=tmp_path / "e.log",
@@ -533,10 +536,10 @@ def test_tool_result_in_session_reads_whole_lines(tmp_path: Path) -> None:
         },
     }
     path.write_text(json.dumps(call) + "\n")
-    assert run.tool_result_in_session(path) is None  # 命令原文里的 slept 不算
+    assert rpcprobe_basic.tool_result_in_session(path) is None  # 命令原文里的 slept 不算
     path.write_text(json.dumps(call) + "\n" + json.dumps(result) + "\n")
-    assert run.tool_result_in_session(path) == "aborted"
-    assert run.tool_result_in_session(tmp_path / "missing.jsonl") is None
+    assert rpcprobe_basic.tool_result_in_session(path) == "aborted"
+    assert rpcprobe_basic.tool_result_in_session(tmp_path / "missing.jsonl") is None
 
 
 def test_q8_checks_the_session_file_ends_with_a_whole_line() -> None:

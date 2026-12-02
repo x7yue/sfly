@@ -1,3 +1,25 @@
+"""rpcprobe 第 11 到 17 题（#544）的实验：助手服务停止一轮、插话依赖的 pi 的行为
+（入口 rpcprobe_run.py）。
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+from rpcprobe_basic import (
+    _after_abort,
+    _messages,
+    _queue_updates,
+    _text,
+    _user_messages,
+    requests_text,
+    script_prompt,
+    wait_tool_started,
+)
+from rpcprobe_pi import Record, RpcPi, dump_count, dumped_requests, rpc_command
+
 # ---- 544-B 先测的七题（第 11 到 17 题）----
 # 助手服务停止一轮时接连写 clear_queue 和 abort、插话设成「一次全送」、
 # 按顺序认「送到」：动手之前先在真的 pi 上看。

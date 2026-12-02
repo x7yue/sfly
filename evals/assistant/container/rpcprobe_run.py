@@ -13,22 +13,27 @@ RPC 的读法照 pi 的文档：stdout 只按 LF 切记录（JSON 字符串里�
 不用按 Unicode 换行切行的读法。
 
 只用标准库，在工作台镜像自带的 python3 里运行。
+
+这是入口，只有问题表和 `main()`。实验在同目录的 rpcprobe_pi.py（RPC 客户端和路径常量）、
+rpcprobe_basic.py（第 1 到 10 题）、rpcprobe_interrupt.py（第 11 到 17 题）里：宿主机按
+aeval/rpcprobe.py 的 `SCRIPTS` 把它们逐个拷进探针容器的同一个目录，以脚本运行时同目录的文件
+直接 import。别的文件不要 import 这个入口：它以脚本运行时模块名是 `__main__`，再 import 一次
+会得到第二份。
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import shutil
-import signal
-import subprocess
 import sys
-import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
-from typing import IO, Any
+
+from rpcprobe_basic import q1, q2, q3, q4, q5, q6, q7, q8, q9, q10
+from rpcprobe_interrupt import q11, q12, q13, q14, q15, q16, q17
+from rpcprobe_pi import AGENT_DIR, DUMP, ROOT, SESSIONS, Record
 
 QUESTIONS: dict[str, Callable[[], Record]] = {
     "q1": q1,

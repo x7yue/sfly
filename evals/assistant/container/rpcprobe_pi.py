@@ -1,3 +1,19 @@
+"""rpcprobe 容器里那一半（入口 rpcprobe_run.py）的 RPC 客户端：路径常量、助手服务起 pi 的
+命令和环境、`RpcPi`（起一个 pi 的 RPC 进程，发命令、收事件）、读假模型端点存下的请求。
+路径常量只在这里定义。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import IO, Any
+
 ROOT = Path("/root/rpcprobe")
 AGENT_DIR = ROOT / "agent"
 SESSIONS = ROOT / "sessions"
