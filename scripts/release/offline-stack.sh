@@ -169,15 +169,19 @@ fi
 # ---- 假的模型端点照剧本做完一轮：事件顺序对，改动落在工作台的卷上 ----
 client session walkthrough || fail "会话的事件顺序不对"
 workbench() { docker exec "$prefix-wb" "$@"; }
-[[ $(workbench cat /work/notes/walk.md) == *"第二行（改过）"* ]] || fail "剧本写、改的文件不在工作台的 /work 里"
-[[ $(workbench stat -c %U /work/notes/walk.md) == workbench ]] || fail "文件的属主不是工作台的用户"
-[[ $(workbench git -C /work rev-list --count HEAD) -ge 1 ]] || fail "工作区没有被提交（/work 不是 git 仓库，或这一轮结束时没有提交）"
+# 每个会话一个工作区（#1134）：剧本写的 notes/walk.md 在会话自己的目录 /work/sessions/<会话 ID>/ 下。
+walk=$(workbench sh -c 'ls /work/sessions/*/notes/walk.md') || fail "剧本写的文件不在工作台的 /work/sessions/<会话 ID>/ 下"
+[[ $walk != *$'\n'* ]] || fail "不止一个会话的工作区里有 notes/walk.md：$walk"
+workspace=${walk%/notes/walk.md}
+[[ $(workbench cat "$walk") == *"第二行（改过）"* ]] || fail "剧本写、改的文件内容不对"
+[[ $(workbench stat -c %U "$walk") == workbench ]] || fail "文件的属主不是工作台的用户"
+[[ $(workbench git -C "$workspace" rev-list --count HEAD) -ge 1 ]] || fail "工作区没有被提交（$workspace 不是 git 仓库，或这一轮结束时没有提交）"
 workbench sh -c 'test -x ~/.local/bin/sfly && command -v sfly' >/dev/null || fail "工作台上没有 sfly 命令行"
 
 # 助手的命令（经工作台 Agent 的 exec 能力）看到的运行环境：用工作台的用户、家目录和工作区，sfly、uv、git、rg、fd、jq、python 都在 PATH 上，
 # 环境里没有 Agent 凭据（Agent 起的命令里去掉了 SFLY_TOKEN）也没有入口脚本自己的变量。
 checked=$(client session workbench-check --results) || fail "workbench-check 会话"
-for expected in user=workbench home=/home/workbench pwd=/work token-env=unset workbench-token-env=unset \
+for expected in user=workbench home=/home/workbench pwd=/work/sessions/ token-env=unset workbench-token-env=unset \
 	/home/workbench/.local/bin/sfly /home/workbench/.local/bin/uv /usr/bin/git /usr/bin/rg /usr/local/bin/fd /usr/bin/jq \
 	'Python 3.'; do
 	grep -qF -- "$expected" <<<"$checked" || fail "助手的命令看到的环境里没有「${expected}」：$(grep '^结果' <<<"$checked" | head -c 600)"
@@ -208,7 +212,7 @@ before=$(fingerprint)
 docker rm -f "$prefix-wb" >/dev/null
 start_workbench
 client ready 300 || fail "重建工作台之后助手没有就绪"
-[[ $(workbench cat /work/notes/walk.md) == *"第二行（改过）"* ]] || fail "重建工作台之后工作区里的文件不见了"
+[[ $(workbench cat "$walk") == *"第二行（改过）"* ]] || fail "重建工作台之后工作区里的文件不见了"
 [[ $(fingerprint) == "$before" ]] || fail "重建工作台之后 Agent 二进制变了：重装了"
 grep -q '已经装好，直接启动' <(docker logs "$prefix-wb" 2>&1) || fail "重建之后入口脚本没有说「已经装好，直接启动」"
 

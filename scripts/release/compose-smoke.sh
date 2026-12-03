@@ -180,7 +180,7 @@ client session walkthrough >/dev/null || fail "会话的事件顺序不对"
 # 助手的命令（经工作台 Agent 的 exec 能力）看到的运行环境：工作台的用户、家目录和工作区，工具都在 PATH 上，
 # 环境里没有 Agent 凭据，也没有入口脚本自己的变量。
 checked=$(client session workbench-check --results) || fail "workbench-check 会话"
-for expected in user=workbench home=/home/workbench pwd=/work token-env=unset workbench-token-env=unset \
+for expected in user=workbench home=/home/workbench pwd=/work/sessions/ token-env=unset workbench-token-env=unset \
 	/home/workbench/.local/bin/sfly /home/workbench/.local/bin/uv /usr/bin/git /usr/bin/rg /usr/local/bin/fd /usr/bin/jq \
 	'Python 3.'; do
 	grep -qF -- "$expected" <<<"$checked" || fail "助手的命令看到的环境里没有「${expected}」：$(grep '^结果' <<<"$checked" | head -c 600)"
@@ -193,7 +193,12 @@ grep '^结果' <<<"$checked" | head -c 700; echo
 workbench=$(compose --profile assistant ps -q sfly-workbench)
 [[ $(docker exec "$workbench" sfly --version) == "sfly $version" ]] || fail "工作台上 sfly 命令行的版本不是 $version"
 docker exec "$workbench" sh -c 'test -x ~/.local/bin/uv && test -f ~/.sfly/.workbench-installed' || fail "uv 或安装标记不在"
-[[ $(docker exec "$workbench" git -C /work rev-list --count HEAD) -ge 1 ]] || fail "工作区没有被提交"
+# 每个会话一个工作区（#1134）：/work/sessions/<会话 ID>，各是一个 git 仓库，每一轮结束都提交过（至少有初始化的那一个）。
+sessions=$(docker exec "$workbench" sh -c 'ls -d /work/sessions/*/ 2>/dev/null') || true
+[[ -n $sessions ]] || fail "工作台上没有会话的工作区（/work/sessions/<会话 ID>）"
+for dir in $sessions; do
+	[[ $(docker exec "$workbench" git -C "$dir" rev-list --count HEAD) -ge 1 ]] || fail "会话的工作区 $dir 没有被提交"
+done
 
 # 工作台到这里的峰值（装 Agent、做完会话）：用户文档「部署助手和工作台」的「工作台容器的资源」按它定上限（#763）。
 echo "工作台的峰值：内存 $(docker exec "$workbench" cat /sys/fs/cgroup/memory.peak) 字节，进程数 $(docker exec "$workbench" cat /sys/fs/cgroup/pids.peak)"
