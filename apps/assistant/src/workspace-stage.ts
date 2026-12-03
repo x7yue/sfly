@@ -3,14 +3,19 @@ import { NESTED_REPOS_MAX } from "@sfly/schema";
 
 /**
  * 暂存全部改动。工作区里嵌套的 git 仓库**还没有任何提交**时（`sfly init` 建的包就是这样，#1140），它没有 HEAD，记不成 `gitlink`，
- * `git add -A` 以 128 失败（`error: '<路径>/' does not have a commit checked out`），整个工作区都提交不了。只认这一种失败：
- * 把报出的路径（相对工作区、按字面）从暂存里排除再试，外层其余文件照常暂存；别的失败照常抛。返回被排除的路径（按出现的顺序）。
+ * `git add -A` 以 128 失败（`error: '<路径>/' does not have a commit checked out`），整个工作区都提交不了。
+ * 只认这一种失败：**退出码 128**、并且报错里点名了一个候选。**不从报错文本里切路径**（目录名里可以有换行，git 原样写进报错，
+ * 按行切会认不出或切错）：候选取自 git 的 NUL 分隔输出（`ls-files -z --others`：不进嵌套仓库，它们以 `<路径>/` 出现；
+ * 不带 `--directory`，免得它把只含一个嵌套仓库的目录折叠成外层目录），再把「`'<候选>/' does not have a commit checked out`」
+ * 当子串到报错里核对，只排除对上的（`:(exclude,literal)`），外层其余文件照常暂存。一个也对不上、或退出码不是 128，
+ * 一律交给 `fail` 抛原错误，不重试、不报告跳过。返回被排除的路径（按出现的顺序）。
  * 排除的路径以后有了提交，下一轮它就是普通的 `gitlink`（#786），不丢不重。
  */
-const NO_COMMIT_CHECKED_OUT = /^error: '(.+)\/' does not have a commit checked out$/gm;
 const STAGE_ROUNDS_MAX = 50;
-export async function stageAll<R extends { code: number; stderr: string }>(
-	run: (args: string[], env: Record<string, string>) => Promise<R>,
+/** 候选列表最多读这么多字节（读不完时认不出的就照原样抛错）。 */
+const CANDIDATES_MAX_BYTES = 8 * 1024 * 1024;
+export async function stageAll<R extends { code: number; stderr: string; stdout: Buffer }>(
+	run: (args: string[], env: Record<string, string>, keep?: number) => Promise<R>,
 	env: Record<string, string>,
 	fail: (result: R) => unknown,
 ): Promise<string[]> {
@@ -23,10 +28,22 @@ export async function stageAll<R extends { code: number; stderr: string }>(
 			env,
 		);
 		if (result.code === 0) return skipped;
-		const found = [...result.stderr.matchAll(NO_COMMIT_CHECKED_OUT)]
-			.map((m) => m[1] as string)
-			.filter((path) => !skipped.includes(path));
-		if (found.length === 0 || round >= STAGE_ROUNDS_MAX) {
+		let found: string[] = [];
+		if (result.code === 128 && round < STAGE_ROUNDS_MAX) {
+			const listed = await run(["ls-files", "-z", "--others"], env, CANDIDATES_MAX_BYTES);
+			if (listed.code === 0) {
+				found = listed.stdout
+					.toString("utf8")
+					.split("\0")
+					.filter((entry) => entry.endsWith("/"))
+					.map((entry) => entry.slice(0, -1))
+					.filter((path) => !skipped.includes(path))
+					.filter((path) =>
+						result.stderr.includes(`'${path}/' does not have a commit checked out`),
+					);
+			}
+		}
+		if (found.length === 0) {
 			fail(result);
 			throw new Error("git add 失败");
 		}

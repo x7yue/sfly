@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type AgentClient, connectAgent } from "../src/agent.js";
 import { commitChanges, ensureRepository } from "../src/workspace.js";
+import { stageAll } from "../src/workspace-stage.js";
 import { FakeWorkbench } from "./support/fake-workbench.js";
 import { safeGit } from "./support/git.js";
 
@@ -85,5 +86,84 @@ describe("还没有提交的嵌套仓库（#1140）", () => {
 		expect(outcome.result?.files.map((f) => f.path).sort()).toEqual(["c", "top.py"]);
 		expect(outcome.nested).toEqual({ paths: ["a", "pkgs/b"], more: false });
 		expect(tracked()).not.toContain("a/x.py");
+	});
+
+	it("目录名里有换行（git 把它原样写进报错）：候选路径取自 git 的 NUL 分隔输出，只排除对得上报错的；同名、相似的普通目录不排除", async () => {
+		const created = await ensureRepository(agent, workdir);
+		const lf = "two\nlines";
+		write(`${lf}/x.py`, "1\n");
+		safeGit(join(workdir, lf), "init", "-q", "-b", "main");
+		// 相似的普通目录（不是仓库）：名字的一部分、同名在别处。
+		write("two/t.py", "2\n");
+		write("lines/l.py", "3\n");
+		write("sub/lines/m.py", "4\n");
+		write("outer.txt", "o\n");
+		const outcome = await commit(created.recorded);
+		expect(outcome.nested).toEqual({ paths: [lf], more: false });
+		const files = outcome.result?.files.map((f) => f.path).sort();
+		expect(files).toEqual(["lines/l.py", "outer.txt", "sub/lines/m.py", "two/t.py"]);
+		expect(tracked()).toContain("outer.txt");
+		expect(tracked().some((p) => p.startsWith(lf))).toBe(false);
+	});
+
+	it("嵌套在没有别的文件的目录里的无提交仓库（git 的 --directory 会把它折叠掉）也认得出", async () => {
+		const created = await ensureRepository(agent, workdir);
+		write("a/b/x.py", "1\n");
+		safeGit(join(workdir, "a", "b"), "init", "-q", "-b", "main");
+		write("outer.txt", "o\n");
+		const outcome = await commit(created.recorded);
+		expect(outcome.nested).toEqual({ paths: ["a/b"], more: false });
+		expect(outcome.result?.files.map((f) => f.path)).toEqual(["outer.txt"]);
+	});
+});
+
+describe("stageAll 只在退出码 128 时才排除重试", () => {
+	const diagnosis =
+		"error: 'svc/' does not have a commit checked out\nfatal: adding files failed\n";
+	const reply = (code: number, stderr = "", stdout = "") => ({
+		code,
+		stderr,
+		stdout: Buffer.from(stdout),
+	});
+
+	it("第一次退出 1 加同样的诊断：直接转交原错误，只调用一次，不报告跳过", async () => {
+		const calls: string[][] = [];
+		const run = async (args: string[]) => {
+			calls.push(args);
+			return calls.length === 1 ? reply(1, diagnosis) : reply(0);
+		};
+		let failed: number | undefined;
+		await expect(
+			stageAll(run, {}, (r) => {
+				failed = r.code;
+				throw new Error("原错误");
+			}),
+		).rejects.toThrow("原错误");
+		expect(failed).toBe(1);
+		expect(calls).toEqual([["add", "-A"]]);
+	});
+
+	it("退出 128、诊断对得上候选（NUL 分隔的列表里以 / 结尾）：排除它再试", async () => {
+		const calls: string[][] = [];
+		const run = async (args: string[]) => {
+			calls.push(args);
+			if (args[0] === "ls-files") return reply(0, "", "outer.txt\0svc/\0");
+			return calls.filter((c) => c[0] === "add").length === 1 ? reply(128, diagnosis) : reply(0);
+		};
+		const skipped = await stageAll(run, {}, () => {
+			throw new Error("不该失败");
+		});
+		expect(skipped).toEqual(["svc"]);
+		expect(calls.at(-1)).toEqual(["add", "-A", "--", ".", ":(exclude,literal)svc"]);
+	});
+
+	it("退出 128、候选一个也对不上：照原样抛错", async () => {
+		const run = async (args: string[]) =>
+			args[0] === "ls-files" ? reply(0, "", "other/\0") : reply(128, diagnosis);
+		await expect(
+			stageAll(run, {}, () => {
+				throw new Error("原错误");
+			}),
+		).rejects.toThrow("原错误");
 	});
 });
