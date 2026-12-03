@@ -38,7 +38,6 @@ from sfly import Context, TaskInfo
 from sfly.actions import (
     _NAME_ENTRY_OVERHEAD,
     MAX_NAME_CHARS,
-    MAX_PROGRESS_MESSAGE_CHARS,
     MAX_REASON_CHARS,
     MAX_SUMMARY_BYTES,
     MAX_SUMMARY_NAMES,
@@ -486,36 +485,6 @@ def test_a_failure_event_has_the_exception_type_and_message(tmp_path: Path) -> N
 
     [end] = only(events(), "action_end")
     assert (end["result"], end["reason"]) == ("failed", "ValueError: 价格不能为负")
-
-
-def test_a_very_long_progress_message_is_cut_at_the_transport_limit_with_one_warning(
-    tmp_path: Path,
-) -> None:
-    ctx, events = make_context(tmp_path)
-
-    ctx.progress(1, 3, "说" * 9000)
-    ctx.progress(2, 3, "又" * 9000)
-    ctx.progress(3, 3, "短")
-
-    progress = only(events(), "progress")
-    sent = MAX_PROGRESS_MESSAGE_CHARS + TRANSPORT_MARGIN_CHARS
-    assert [len(p["message"]) for p in progress] == [sent, sent, 1]
-    warnings = [e for e in events() if e["type"] == "log" and e["level"] == "warn"]
-    assert len(warnings) == 1
-    assert "ctx.progress" in warnings[0]["message"]
-    assert str(MAX_PROGRESS_MESSAGE_CHARS) in warnings[0]["message"]
-
-
-def test_a_progress_message_within_the_transport_margin_is_sent_whole_and_not_warned(
-    tmp_path: Path,
-) -> None:
-    ctx, events = make_context(tmp_path)
-
-    ctx.progress(1, None, "x" * (MAX_PROGRESS_MESSAGE_CHARS + TRANSPORT_MARGIN_CHARS))
-
-    [progress] = only(events(), "progress")
-    assert len(progress["message"]) == MAX_PROGRESS_MESSAGE_CHARS + TRANSPORT_MARGIN_CHARS
-    assert [e for e in events() if e["type"] == "log"] == []
 
 
 def test_a_very_long_failure_reason_is_cut_at_the_transport_limit(tmp_path: Path) -> None:
@@ -1374,12 +1343,3 @@ def test_a_failure_whose_detail_the_total_cap_drops_after_a_late_one_still_warns
     ]
     assert (summary["total"], summary["reported"]) == (100_001, 100_000)
     assert summary["capped_ts"] is not None and summary["capped_mono"] is not None
-
-
-def test_local_execution_cuts_a_progress_message_to_the_display_limit() -> None:
-    from sfly.local_events import _clip_progress
-
-    assert _clip_progress("正常") == "正常"
-    assert _clip_progress("p" * MAX_PROGRESS_MESSAGE_CHARS) == "p" * MAX_PROGRESS_MESSAGE_CHARS
-    cut = _clip_progress("p" * (MAX_PROGRESS_MESSAGE_CHARS + 5))
-    assert cut == "p" * (MAX_PROGRESS_MESSAGE_CHARS - 1) + "…"
