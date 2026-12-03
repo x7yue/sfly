@@ -359,9 +359,8 @@ export class AgentHub {
 			{ code: "unauthenticated" | "permission_denied"; message: string } | undefined
 		>,
 		/**
-		 * 这次握手还有效吗（没被取消、没超时，#724）。**同步**判断，在会动现有连接或在线状态的每一步之前看：写库之前、写库之后发布
-		 * 新连接和关闭旧连接之前（这一次检查和发布、关闭之间没有 await）。已经失效的握手不能发布登记，也不能替换、关闭同名的旧连接
-		 * （事后再 detach 新连接，恢复不了已经被关掉的健康旧连接）。
+		 * 这次握手还有效吗（没被取消、没超时，#724）。**同步**判断，在会动现有连接或在线状态的每一步之前看：写库之前、写库的事务里提交之前的最后一步。已经失效的握手不能发布登记，也不能替换、关闭同名的旧连接（失效在提交之前发现，事务回滚）；
+		 * 提交的等待期间才失效的，登记已经合法完成，由调用方（网关）在拿到连接后按「登记好的连接马上断开」走 `detach`。
 		 */
 		stillValid: () => boolean = () => true,
 	): Promise<AgentConnection> {
@@ -385,10 +384,11 @@ export class AgentHub {
 				clockOffsetMs: offset.offsetMs,
 				clockOffsetMeasuredAt: offset.measuredAt,
 			};
-			// 登记记录的写入和「这次握手还有效吗」的检查在同一个事务里：失效就抛错回滚，库里的身份和资料（版本、端点、能力、认证方式、
-			// 时钟）保持原样——被拒的登记不能把没登记成功的连接的资料留给管理页。
-			const before = await this.deps.db.transaction(async (tx) => {
-				const [previous] = await tx.select().from(agents).where(agentIs(conn.ref));
+			// 登记记录的写入和「这次握手还有效吗」的检查在同一个事务里，检查是提交之前的最后一步：失效就抛错回滚，库里的身份和资料
+			// （版本、端点、能力、认证方式、时钟）保持原样，管理页（读库、不取登记锁）读不到没登记成功的连接。检查通过，提交出去的就是
+			// 一个合法登记的连接：它马上发布（提交和发布之间没有别的检查，也没有第二次写库）；提交的等待期间才失效的，网关在
+			// `attach` 返回后发现握手失效，走现有的下线路径（`detach`），和「登记好的连接马上断开」一样，不再把写之前的那一行写回去。
+			await this.deps.db.transaction(async (tx) => {
 				await tx
 					.insert(agents)
 					.values({
@@ -412,15 +412,7 @@ export class AgentHub {
 						},
 					});
 				if (!stillValid()) throw new HandshakeNoLongerValid();
-				return previous;
 			});
-			// 提交的等待期间这次握手才失效（事务里的检查已经过了）：不发布、不顶掉旧连接，把写之前的那一行原样放回去
-			// （之前没有这一行就删掉）。这一步之后到发布之间没有 await。
-			if (!stillValid()) {
-				if (before === undefined) await this.deps.db.delete(agents).where(agentIs(conn.ref));
-				else await this.deps.db.update(agents).set(before).where(agentIs(conn.ref));
-				throw new HandshakeNoLongerValid();
-			}
 			// 上线写进库之后才登记、顶掉旧连接：写库失败时表不变，旧表项（活着的或欠着离线的）原样留着。
 			this.#connections.set(agentKey(conn.ref), conn);
 			this.#belowMinimum.delete(agentKey(conn.ref));

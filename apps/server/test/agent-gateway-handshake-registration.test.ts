@@ -308,29 +308,147 @@ describe("AgentHub.attach 的 stillValid：写库期间失效也不发布、不�
 		expect(await viewOf("keep-offline")).toBe(beforeView);
 	});
 
-	it("提交的等待期间才失效（事务里的检查已经过了）：补偿把写之前的那一行原样放回去，旧连接不动", async () => {
-		const old = await online("commit-old");
-		const beforeRow = JSON.stringify(await rowOf("commit-old"));
-		const beforeView = await viewOf("commit-old");
-		let calls = 0;
-		await expect(attachWith("commit-old", () => ++calls <= 2)).rejects.toBeInstanceOf(
-			HandshakeNoLongerValid,
-		);
-		expect(JSON.stringify(await rowOf("commit-old"))).toBe(beforeRow);
-		expect(await viewOf("commit-old")).toBe(beforeView);
-		expect(hub.connection({ project: DEFAULT_PROJECT, name: "commit-old" })).toBe(old);
-		// 从没登记过的名字：补偿删掉这一行。
-		calls = 0;
-		await expect(attachWith("commit-new", () => ++calls <= 2)).rejects.toBeInstanceOf(
-			HandshakeNoLongerValid,
-		);
-		expect(await rowOf("commit-new")).toBeUndefined();
-	});
-
 	it("写库之前就失效：不写库、不动旧连接", async () => {
 		const old = await online("early-old");
 		await expect(attach("early-old", () => false)).rejects.toBeInstanceOf(HandshakeNoLongerValid);
 		expect(hub.connection({ project: DEFAULT_PROJECT, name: "early-old" })).toBe(old);
 		expect(old.closed).toBe(false);
+	});
+});
+
+describe("事务提交之后才失效：不再有第二次写，管理页读到的始终是已经登记的资料", () => {
+	const clock = new ManualClock(START);
+	let testDb: TestDatabase;
+	let database: ReturnType<typeof openDatabase>;
+	let hub: AgentHub;
+	// 控制写库：事务里最后一条语句之后、提交之前可以扣住；`update`（下线写）可以让它失败。
+	const control = { gate: undefined as Promise<void> | undefined, failUpdate: false };
+	beforeAll(async () => {
+		testDb = await createTestDatabase();
+		database = openDatabase(testDb.url, () => {});
+		await database.migrate();
+		const real = database.db;
+		const wrapped = new Proxy(real, {
+			get(target, prop) {
+				if (prop === "transaction") {
+					return (run: (tx: never) => Promise<unknown>, config?: never) =>
+						target.transaction(async (tx) => {
+							const result = await run(tx as never);
+							await control.gate;
+							return result;
+						}, config);
+				}
+				if (prop === "update") {
+					return (...args: [never]) => {
+						if (control.failUpdate) throw new Error("磁盘满了");
+						return target.update(...args);
+					};
+				}
+				const value = Reflect.get(target, prop, target);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+		hub = new AgentHub({ db: wrapped, clock, mutex: new Mutex(), version: "1.0.0" });
+	});
+	afterAll(async () => {
+		await database.close();
+		await testDb.drop();
+	});
+	afterEach(() => {
+		control.gate = undefined;
+		control.failUpdate = false;
+	});
+
+	const infoA = {
+		agent_version: "1.0.0",
+		os: "linux",
+		arch: "x86_64",
+		slots: 1,
+		installed_packages: [],
+		dev_packages: [],
+		capabilities: [],
+		source_address: "127.0.0.1",
+	};
+	const infoB = {
+		...infoA,
+		agent_version: "9.9.9",
+		os: "darwin",
+		slots: 7,
+		source_address: "10.9.9.9",
+	};
+	const reading = { agentTimeMs: Date.parse(START), monotonicMs: 1_000 };
+	const attach = (name: string, info: typeof infoA, stillValid?: () => boolean) =>
+		hub.attach(
+			DEFAULT_PROJECT,
+			name,
+			info,
+			new AsyncQueue(),
+			reading,
+			clock.now(),
+			{ kind: "none" },
+			undefined,
+			stillValid,
+		);
+	const online = async (name: string) => {
+		const conn = await attach(name, infoA);
+		conn.welcome(
+			create(ServerMessageSchema, { body: { case: "welcome", value: {} } }),
+			clock.now(),
+		);
+		return conn;
+	};
+	// 管理页读的是库（不取登记锁）：直接读，和 hub.find 的视图一致。
+	const view = async (name: string) => JSON.stringify(await hub.find(DEFAULT_PROJECT, name));
+	const refOf = (name: string) => ({ project: DEFAULT_PROJECT, name });
+
+	it("提交之后才失效、旧连接活着：提交之前读到的是旧资料；之后是已登记的新连接（旧连接被替换），下线之后离线，没有两个都在线", async () => {
+		const old = await online("late-a");
+		const before = await view("late-a");
+		let release: () => void = () => {};
+		control.gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let calls = 0;
+		// 前两次（写库之前、事务里提交之前的最后一次）有效，之后失效。
+		const attaching = attach("late-a", infoB, () => ++calls <= 2);
+		await eventually(() => expect(calls).toBe(2));
+		// 事务写完、没提交：管理页读到的仍是旧资料，内存里仍是旧连接。
+		expect(await view("late-a")).toBe(before);
+		expect(hub.connection(refOf("late-a"))).toBe(old);
+		release();
+		const conn = await attaching;
+		// 提交之后：已登记的连接发布了，旧连接按替换语义关掉，库里的资料就是这个连接的。
+		expect(old.closed).toBe(true);
+		expect(conn.closed).toBe(false);
+		// 还没推 Welcome：对别人（派发）仍不可见，所以不会有两个都在线的连接。
+		expect(hub.connection(refOf("late-a"))).toBeUndefined();
+		expect(JSON.parse(await view("late-a")).status).toBe("online");
+		expect(await view("late-a")).toContain("9.9.9");
+		// 网关发现握手失效：走现有的下线路径。
+		await hub.detach(conn);
+		expect(hub.connection(refOf("late-a"))).toBeUndefined();
+		const after = JSON.parse(await view("late-a"));
+		expect(after.status).toBe("offline");
+	});
+
+	it("提交之后才失效、从没登记过的名字：库里有这一行，是下线后的记录，不是在线", async () => {
+		let calls = 0;
+		const conn = await attach("late-b", infoB, () => ++calls <= 2);
+		await hub.detach(conn);
+		expect(hub.connection(refOf("late-b"))).toBeUndefined();
+		expect(JSON.parse(await view("late-b")).status).toBe("offline");
+	});
+
+	it("下线的写库失败：detach 抛错，已关闭的连接留在表里（库里仍是在线，等下一次重试）；写库恢复之后重试成功，库里变成离线", async () => {
+		let calls = 0;
+		const conn = await attach("late-c", infoB, () => ++calls <= 2);
+		control.failUpdate = true;
+		await expect(hub.detach(conn)).rejects.toThrow("磁盘满了");
+		expect(conn.closed).toBe(true);
+		expect(JSON.parse(await view("late-c")).status).toBe("online");
+		control.failUpdate = false;
+		await hub.detach(conn);
+		expect(hub.connection(refOf("late-c"))).toBeUndefined();
+		expect(JSON.parse(await view("late-c")).status).toBe("offline");
 	});
 });
