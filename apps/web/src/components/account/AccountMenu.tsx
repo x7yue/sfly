@@ -1,7 +1,7 @@
 import { authApi, type CurrentUser } from "@sfly/schema";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { KeyRoundIcon, LogOutIcon, ServerIcon, TicketIcon } from "lucide-react";
+import { KeyRoundIcon, LogOutIcon, ServerIcon, TicketIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { callApi } from "#/lib/api";
@@ -73,6 +73,13 @@ export function AccountMenu({ user }: { user: CurrentUser }) {
 						<TicketIcon />
 						{PAGE.tokens}
 					</DropdownMenuItem>
+					{user.is_platform_admin && (
+						// 用户管理（#1090）：和「系统信息」一样只给平台管理员，接口同样只认平台管理员。
+						<DropdownMenuItem onClick={() => void navigate({ to: "/admin/users" })}>
+							<UsersIcon />
+							{PAGE.users}
+						</DropdownMenuItem>
+					)}
 					{user.is_platform_admin && (
 						// 整个部署的状态（#503 历史运行迁移的进度）：只有平台管理员能看，接口同样只认平台管理员。
 						<DropdownMenuItem onClick={() => void navigate({ to: "/system" })}>
