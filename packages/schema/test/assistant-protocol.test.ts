@@ -16,6 +16,7 @@ import {
 	AssistantStreamRecord,
 	PERSISTED_SESSION_EVENT_TYPES,
 	PromptCommandBody,
+	SESSION_EVENT_LIMITS,
 	SESSION_MESSAGE_MAX_CHARS,
 	SessionEventBody,
 	SteerCommandBody,
@@ -430,5 +431,77 @@ describe("健康检查", () => {
 		expect(
 			AssistantHealth.safeParse({ ...health, processes: { active: -1, limit: 8 } }).success,
 		).toBe(false);
+	});
+});
+
+describe("platform（commit）事件的上限（#752）", () => {
+	const commit = (overrides: Record<string, unknown>) =>
+		AssistantEvent.safeParse({
+			type: "platform",
+			kind: "commit",
+			turn: 1,
+			hash: "3f1c2ab9d0e4",
+			files: [{ path: "a.txt", additions: 1, deletions: 0 }],
+			diff: "diff",
+			truncated: false,
+			...overrides,
+		});
+	const files = (count: number, path = (i: number) => `f${i}.txt`) =>
+		Array.from({ length: count }, (_, i) => ({ path: path(i), additions: 1, deletions: 0 }));
+
+	it("文件数到上限照收，多一个不收", () => {
+		expect(commit({ files: files(SESSION_EVENT_LIMITS.commitFiles) }).success).toBe(true);
+		expect(commit({ files: files(SESSION_EVENT_LIMITS.commitFiles + 1) }).success).toBe(false);
+	});
+
+	it("路径加起来超过助手服务提交时上限的两倍不收", () => {
+		const long = "p".repeat(SESSION_EVENT_LIMITS.commitFilePathBytes);
+		expect(commit({ files: files(2, () => long) }).success).toBe(true);
+		expect(commit({ files: files(3, () => long) }).success).toBe(false);
+	});
+
+	it("上限按 UTF-8 字节算，不是字符数：三个字节一个字的中文差异，字符数不到上限也超限", () => {
+		const bytes = SESSION_EVENT_LIMITS.commitDiffBytes;
+		const fits = "中".repeat(Math.floor(bytes / 3));
+		expect(new TextEncoder().encode(fits).length).toBeLessThanOrEqual(bytes);
+		expect(commit({ diff: fits }).success).toBe(true);
+		const over = "中".repeat(Math.floor(bytes / 3) + 1);
+		expect(over.length).toBeLessThan(bytes);
+		expect(commit({ diff: over }).success).toBe(false);
+	});
+
+	it("字节数和 TextEncoder 一致：ASCII、两字节、中文、成对的代理（表情）、不成对的代理", () => {
+		const diff = (text: string) => commit({ diff: text }).success;
+		const limit = SESSION_EVENT_LIMITS.commitDiffBytes;
+		for (const [unit, size] of [
+			["a", 1],
+			["é", 2],
+			["中", 3],
+			["😀", 4],
+			["\ud800", 3],
+		] as const) {
+			const fits = unit.repeat(Math.floor(limit / size));
+			const over = unit.repeat(Math.floor(limit / size) + 1);
+			expect(new TextEncoder().encode(fits).length).toBeLessThanOrEqual(limit);
+			expect(new TextEncoder().encode(over).length).toBeGreaterThan(limit);
+			expect([diff(fits), diff(over)], JSON.stringify(unit)).toEqual([true, false]);
+		}
+	});
+
+	it("路径合计也按 UTF-8 字节算：字符数不到上限的中文路径超限", () => {
+		const limit = 2 * SESSION_EVENT_LIMITS.commitFilePathBytes;
+		const one = "文".repeat(Math.floor(limit / 3)); // 恰好不超
+		expect(commit({ files: files(1, () => one) }).success).toBe(true);
+		expect(commit({ files: files(2, () => "文".repeat(Math.floor(limit / 6) + 1)) }).success).toBe(
+			false,
+		);
+		expect(2 * "文".repeat(Math.floor(limit / 6) + 1).length).toBeLessThan(limit);
+	});
+
+	it("差异到上限照收，多一个字符不收", () => {
+		expect(commit({ diff: "x".repeat(SESSION_EVENT_LIMITS.commitDiffBytes) }).success).toBe(true);
+		expect(commit({ diff: "x".repeat(SESSION_EVENT_LIMITS.commitDiffBytes + 1) }).success).toBe(
+			false,
+		);
 	});
 });
