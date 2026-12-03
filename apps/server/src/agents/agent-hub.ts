@@ -106,6 +106,13 @@ export class AgentConnectionRefused extends Error {
 	}
 }
 
+/** 握手在登记完成之前失效了（流取消、握手超时）：没有发布新连接，同名的旧连接原样在线。 */
+export class HandshakeNoLongerValid extends Error {
+	constructor() {
+		super("handshake no longer valid");
+	}
+}
+
 /** agents 表里的这台 Agent。 */
 const agentIs = ({ project, name }: AgentRef) =>
 	and(eq(agents.projectId, project), eq(agents.name, name));
@@ -351,10 +358,16 @@ export class AgentHub {
 		verify?: () => Promise<
 			{ code: "unauthenticated" | "permission_denied"; message: string } | undefined
 		>,
+		/**
+		 * 这次握手还有效吗（没被取消、没超时，#724）。**同步**判断，在会动现有连接或在线状态的每一步之前看：写库之前、写库的事务里提交之前的最后一步。已经失效的握手不能发布登记，也不能替换、关闭同名的旧连接（失效在提交之前发现，事务回滚）；
+		 * 提交的等待期间才失效的，登记已经合法完成，由调用方（网关）在拿到连接后按「登记好的连接马上断开」走 `detach`。
+		 */
+		stillValid: () => boolean = () => true,
 	): Promise<AgentConnection> {
 		return this.deps.mutex.run(async () => {
 			const refusal = await verify?.();
 			if (refusal !== undefined) throw new AgentConnectionRefused(refusal.message, refusal.code);
+			if (!stillValid()) throw new HandshakeNoLongerValid();
 			const clock = new ConnectionClock(this.deps.clock, helloClock, receivedAt);
 			const conn = new AgentConnection(name, info, outbox, clock, auth, project);
 			const old = this.#connections.get(agentKey(conn.ref));
@@ -371,28 +384,35 @@ export class AgentHub {
 				clockOffsetMs: offset.offsetMs,
 				clockOffsetMeasuredAt: offset.measuredAt,
 			};
-			await this.deps.db
-				.insert(agents)
-				.values({
-					name,
-					projectId: project,
-					info,
-					status: "online",
-					registeredAt: now,
-					lastSeenAt: now,
-					lastAuthKind: auth.kind,
-					...clockOffset,
-				})
-				.onConflictDoUpdate({
-					target: [agents.projectId, agents.name],
-					set: {
+			// 登记记录的写入和「这次握手还有效吗」的检查在同一个事务里，检查是提交之前的最后一步：失效就抛错回滚，库里的身份和资料
+			// （版本、端点、能力、认证方式、时钟）保持原样，管理页（读库、不取登记锁）读不到没登记成功的连接。检查通过，提交出去的就是
+			// 一个合法登记的连接：它马上发布（提交和发布之间没有别的检查，也没有第二次写库）；提交的等待期间才失效的，网关在
+			// `attach` 返回后发现握手失效，走现有的下线路径（`detach`），和「登记好的连接马上断开」一样，不再把写之前的那一行写回去。
+			await this.deps.db.transaction(async (tx) => {
+				await tx
+					.insert(agents)
+					.values({
+						name,
+						projectId: project,
 						info,
 						status: "online",
+						registeredAt: now,
 						lastSeenAt: now,
 						lastAuthKind: auth.kind,
 						...clockOffset,
-					},
-				});
+					})
+					.onConflictDoUpdate({
+						target: [agents.projectId, agents.name],
+						set: {
+							info,
+							status: "online",
+							lastSeenAt: now,
+							lastAuthKind: auth.kind,
+							...clockOffset,
+						},
+					});
+				if (!stillValid()) throw new HandshakeNoLongerValid();
+			});
 			// 上线写进库之后才登记、顶掉旧连接：写库失败时表不变，旧表项（活着的或欠着离线的）原样留着。
 			this.#connections.set(agentKey(conn.ref), conn);
 			this.#belowMinimum.delete(agentKey(conn.ref));
