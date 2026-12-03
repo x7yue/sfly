@@ -1,6 +1,7 @@
 // 工作区的提交（#546）：助手服务经能力端口在工作台上做 git 初始化和每一轮结束时的提交。假工作台在本机真的执行命令，
 // 所以这里跑的是真的 git：初始化、提交、模型布下陷阱时提交不执行它们、差异的截断和打码。
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SESSION_EVENT_LIMITS } from "@sfly/schema";
@@ -290,7 +291,7 @@ describe("旧基准里被排除的文件、同名的 gitlink、事件检查和�
 		model("add", "-A", "-f");
 		model("commit", "-q", "-m", "旧的，带着 .venv");
 		recorded = safeGit(workdir, "rev-parse", "HEAD").trim();
-		// 模型把依赖文件改了、暂存了，又改了一遍：旧基准里是 v1，HEAD 里是 v1，磁盘上是 v3。
+		// 模型把依赖文件改了、暂存了，又改了一遍：旧基准里是 v1，HEAD 里是 v2，磁盘上是 v3。
 		write("pkg/.venv/lib/dep.py", "v2\n");
 		model("add", "-f", "pkg/.venv/lib/dep.py");
 		model("commit", "-q", "-m", "又改了依赖");
@@ -333,6 +334,58 @@ describe("旧基准里被排除的文件、同名的 gitlink、事件检查和�
 		expect(outcome.result?.note).toContain("读不出来");
 		expect(outcome.result?.note).toContain(current.slice(0, 7));
 	});
+
+	it.skipIf(process.getuid?.() === 0)(
+		"过滤旧基准写不下（对象目录没有写权限）：这一轮不提交、基准保持原样（不退回 HEAD）；权限恢复后下一轮补记",
+		async () => {
+			write("keep.txt", "keep\n");
+			write("pkg/.venv/dep.py", "v1\n");
+			safeGit(workdir, "init", "-q", "-b", "main");
+			model("add", "-A", "-f");
+			model("commit", "-q", "-m", "旧的，带着 .venv");
+			const base = safeGit(workdir, "rev-parse", "HEAD").trim();
+			write("unreported.txt", "还没报的\n");
+			model("add", "-A");
+			model("commit", "-q", "-m", "用户自己的提交");
+			const head = safeGit(workdir, "rev-parse", "HEAD").trim();
+			// 过滤旧树会生成的那棵树的对象号：在一个临时对象目录里算出来（真仓库里还没有它），再把它的两位前缀目录建好并设成只读。
+			const objects = join(workdir, ".git", "objects");
+			const scratch = join(root, "scratch-objects");
+			mkdirSync(scratch);
+			const probe = {
+				GIT_INDEX_FILE: join(root, "probe-index"),
+				GIT_OBJECT_DIRECTORY: scratch,
+				GIT_ALTERNATE_OBJECT_DIRECTORIES: objects,
+			};
+			const gitWith = (env: Record<string, string>, ...args: string[]) =>
+				execFileSync("git", ["-C", workdir, ...args], {
+					encoding: "utf8",
+					env: { ...process.env, ...env },
+				});
+			gitWith(probe, "read-tree", base);
+			gitWith(probe, "rm", "-r", "-f", "-q", "--cached", "--", "pkg/.venv");
+			const filteredTree = gitWith(probe, "write-tree").trim();
+			const locked = join(objects, filteredTree.slice(0, 2));
+			mkdirSync(locked, { recursive: true });
+			chmodSync(locked, 0o555);
+			try {
+				// 旧基准读得出来、只是写不下过滤后的树：不当作旧基准读不出来，不退回 HEAD 比；这一轮当作提交失败（抛错），分支不动。
+				await expect(
+					commitChanges(agent, workdir, { message: MESSAGE, author: ALICE, recorded: base }),
+				).rejects.toThrow(/write-tree/);
+				expect(safeGit(workdir, "rev-parse", "HEAD").trim()).toBe(head);
+			} finally {
+				chmodSync(locked, 0o755);
+			}
+			const next = await commitChanges(agent, workdir, {
+				message: MESSAGE,
+				author: ALICE,
+				recorded: base,
+			});
+			expect(next.result?.files.map((f) => f.path)).toEqual(["unreported.txt"]);
+			expect(next.result?.note).toBeUndefined();
+		},
+	);
 
 	it("改动太多时不建提交对象：仓库里没有没人引用的提交", async () => {
 		write("a.txt", "one\n");

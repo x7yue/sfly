@@ -172,11 +172,7 @@ export class TurnWorkspace {
 		);
 	}
 
-	/**
-	 * 分支动之前把这一轮实际比较用的基准存下来，**存不下就抛错**（不像 {@link #remember} 只记日志）：抛出去的错让 `commitChanges`
-	 * 停在分支动之前（仓库里只多了没人引用的对象），这一轮和之前一样当作提交失败、改动留给下一轮。不然分支照常前移、这一轮又没发出事件，
-	 * 下一次没有旧基准，只能和已经前移的 `HEAD` 比，正好丢掉这一轮的改动（#752 第 2 轮）。存的就是已经存着的值时不重写。
-	 */
+	/** 分支动之前存下这一轮比较用的基准，存不下就抛错（这一轮当作提交失败、改动留给下一轮）；已存着同样的值不重写。 */
 	#persistBase(address: string, workdir: string, base: string): void {
 		if (this.deps.recorded.get(address, workdir) === base) return;
 		this.deps.recorded.set(address, workdir, base);

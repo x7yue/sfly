@@ -509,12 +509,18 @@ export async function commitChanges(
 		// 基准：平台上次记下的提交的树；没记过、读不出来就退回 HEAD 的树。两边按同一条规则排除（`.venv/` 这些旧提交里可能有）：
 		// 只排除新树的话，旧树里被排除的文件会被算成删除。
 		const baseIndex = { ...stage, GIT_INDEX_FILE: posix.join(scratch, "base-index") };
-		const filtered = async (id: string) => {
+		// 读树和写过滤结果分开：只有读不出来才算「旧基准不可用」，写不下（权限、磁盘满）照常往外抛。
+		const load = async (id: string) =>
 			must(await run(["read-tree", id], baseIndex), "git read-tree");
+		const finish = async () => {
 			await excludeFromIndex(run, baseIndex);
 			return must(await run(["write-tree"], baseIndex), "git write-tree")
 				.toString("utf8")
 				.trim();
+		};
+		const filtered = async (id: string) => {
+			await load(id);
+			return finish();
 		};
 		const recordedTree = await treeOf(run, objects, input.recorded);
 		const headTree = parent
@@ -522,21 +528,18 @@ export async function commitChanges(
 					.toString("utf8")
 					.trim()
 			: EMPTY_TREE;
-		// 平台上次记下的提交的树读得出来、过滤得了才用它：旧提交和顶层树还在、某个子树对象缺失时 `read-tree` 退出码非零，
-		// 和「记下的提交读不出来」一样退回和 HEAD 比（只认 git 的非零退出；取消、连不上工作台照样往外抛）。
+		// 平台上次记下的提交的树读不出来（对象缺、树坏，`read-tree` 退出码非零）就退回和 HEAD 比；过滤后写不下不算，照常抛错。
 		let useRecorded = recordedTree !== undefined;
-		let baseTree: string;
 		if (recordedTree !== undefined) {
 			try {
-				baseTree = await filtered(recordedTree);
+				await load(recordedTree);
 			} catch (error) {
 				if (!(error instanceof WorkspaceError)) throw error;
 				useRecorded = false;
-				baseTree = await filtered(headTree);
 			}
-		} else {
-			baseTree = await filtered(headTree);
 		}
+		if (!useRecorded) await load(headTree);
+		const baseTree = await finish();
 		if (tree === baseTree) {
 			const nested = await nestedRepositories(agent, {
 				args: stageFlags,
@@ -724,8 +727,7 @@ async function excludeFromIndex(
 	env: Record<string, string>,
 ): Promise<void> {
 	must(
-		// `-f`：私有的临时索引不依赖工作区和 HEAD，无条件拿掉。不带它时 git 要求索引里的内容和 HEAD 或工作区至少一边相同，
-		// 旧基准里跟踪的 `.venv` 文件后来被改过（和 HEAD、磁盘都不一样）就报错退出，连普通文件也记不下来（#752 第 2 轮）。
+		// `-f`：私有临时索引无条件拿掉；不带它时旧基准里被改过的 `.venv` 文件会让 git 报错退出。
 		await run(
 			["rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch", "--", ...EXCLUDED_FROM_COMMITS],
 			env,
