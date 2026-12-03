@@ -26,23 +26,20 @@ CROSS = TASKS["cross"]
 
 
 def test_only_the_platform_arm_plans_the_cross_task_and_says_so() -> None:
-    plan = cli.plan_sessions(["write", "cross"], ["m"], ["a", "b", "p"], 1)
+    plan = cli.plan_sessions(["write", "cross"], ["m"], ["a", "p"], 1)
     assert [(task, arm) for task, _, _, arm in plan] == [
         ("write", "a"),
-        ("write", "b"),
         ("write", "p"),
         ("cross", "p"),
     ]
     assert (
-        cli.skipped_note(["write", "cross"], ["a", "b"])
-        == "「跨机器」（cross）只在平台臂上跑：臂 a、b 跳过它"
+        cli.skipped_note(["write", "cross"], ["a"])
+        == "「跨机器」（cross）只在平台臂上跑：臂 a 跳过它"
     )
     assert cli.skipped_note(["write", "cross"], ["p"]) is None
     assert cli.skipped_note(["write"], ["a"]) is None
-    # 一个新模型的全部会话（campaign）只跑臂 A、臂 B：这道题一次也不排。
-    assert not any(
-        t == "cross" for t, *_ in cli.plan_sessions(cli.ROUND_TASKS, ["m"], ["a", "b"], 5)
-    )
+    # 一个新模型的全部会话（campaign）第一轮只跑臂 A：这道题一次也不排。
+    assert not any(t == "cross" for t, *_ in cli.plan_sessions(cli.ROUND_TASKS, ["m"], ["a"], 5))
 
 
 def test_the_reference_cannot_run_outside_a_platform_session() -> None:
