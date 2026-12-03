@@ -385,37 +385,40 @@ export class AgentHub {
 				clockOffsetMs: offset.offsetMs,
 				clockOffsetMeasuredAt: offset.measuredAt,
 			};
-			await this.deps.db
-				.insert(agents)
-				.values({
-					name,
-					projectId: project,
-					info,
-					status: "online",
-					registeredAt: now,
-					lastSeenAt: now,
-					lastAuthKind: auth.kind,
-					...clockOffset,
-				})
-				.onConflictDoUpdate({
-					target: [agents.projectId, agents.name],
-					set: {
+			// 登记记录的写入和「这次握手还有效吗」的检查在同一个事务里：失效就抛错回滚，库里的身份和资料（版本、端点、能力、认证方式、
+			// 时钟）保持原样——被拒的登记不能把没登记成功的连接的资料留给管理页。
+			const before = await this.deps.db.transaction(async (tx) => {
+				const [previous] = await tx.select().from(agents).where(agentIs(conn.ref));
+				await tx
+					.insert(agents)
+					.values({
+						name,
+						projectId: project,
 						info,
 						status: "online",
+						registeredAt: now,
 						lastSeenAt: now,
 						lastAuthKind: auth.kind,
 						...clockOffset,
-					},
-				});
-			// 写库期间这次握手失效了（取消、超时）：不发布、不顶掉旧连接。库里刚写的「在线」要恢复：旧连接还活着就已经是对的
-			// （同名的旧连接仍然在线），没有活着的旧连接才写回离线。这一步之后到发布之间没有 await。
+					})
+					.onConflictDoUpdate({
+						target: [agents.projectId, agents.name],
+						set: {
+							info,
+							status: "online",
+							lastSeenAt: now,
+							lastAuthKind: auth.kind,
+							...clockOffset,
+						},
+					});
+				if (!stillValid()) throw new HandshakeNoLongerValid();
+				return previous;
+			});
+			// 提交的等待期间这次握手才失效（事务里的检查已经过了）：不发布、不顶掉旧连接，把写之前的那一行原样放回去
+			// （之前没有这一行就删掉）。这一步之后到发布之间没有 await。
 			if (!stillValid()) {
-				if (!old || old.closed) {
-					await this.deps.db
-						.update(agents)
-						.set({ status: "offline", lastSeenAt: this.deps.clock.now() })
-						.where(agentIs(conn.ref));
-				}
+				if (before === undefined) await this.deps.db.delete(agents).where(agentIs(conn.ref));
+				else await this.deps.db.update(agents).set(before).where(agentIs(conn.ref));
 				throw new HandshakeNoLongerValid();
 			}
 			// 上线写进库之后才登记、顶掉旧连接：写库失败时表不变，旧表项（活着的或欠着离线的）原样留着。

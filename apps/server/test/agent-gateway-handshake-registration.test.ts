@@ -245,13 +245,86 @@ describe("AgentHub.attach 的 stillValid：写库期间失效也不发布、不�
 		expect(await statusOf("late-old")).toBe("online");
 	});
 
-	it("写库之后失效、没有旧连接：库里的在线写回离线，没有发布连接", async () => {
+	it("写库之后失效、从没登记过：库里没有这一行（不留下在线或离线的假记录），没有发布连接", async () => {
 		let calls = 0;
 		await expect(attach("late-new", () => ++calls === 1)).rejects.toBeInstanceOf(
 			HandshakeNoLongerValid,
 		);
 		expect(hub.connection({ project: DEFAULT_PROJECT, name: "late-new" })).toBeUndefined();
-		expect(await statusOf("late-new")).toBe("offline");
+		expect(await rowOf("late-new")).toBeUndefined();
+	});
+
+	// 被拒的登记不能留下它自己的资料：用和旧记录不同的版本信息、认证方式、时钟读数，比对拒绝前后的库行和管理视图。
+	const infoB = {
+		...info,
+		agent_version: "9.9.9",
+		os: "darwin",
+		arch: "aarch64",
+		slots: 7,
+		capabilities: [{ name: "gpu", version: 1 }],
+		source_address: "10.9.9.9",
+	};
+	const clockB = { agentTimeMs: Date.parse(START) + 5_000, monotonicMs: 2_000 };
+	const attachWith = (name: string, stillValid: () => boolean) =>
+		hub.attach(
+			DEFAULT_PROJECT,
+			name,
+			infoB,
+			new AsyncQueue(),
+			clockB,
+			new Date(clock.now().getTime() + 1_000),
+			{ kind: "shared" },
+			undefined,
+			stillValid,
+		);
+	const rowOf = (name: string) =>
+		database.db.query.agents.findFirst({ where: (a, { eq }) => eq(a.name, name) });
+	const viewOf = async (name: string) => JSON.stringify(await hub.find(DEFAULT_PROJECT, name));
+
+	it("写库之后失效、旧连接还活着：库行和管理视图和拒绝之前逐项一样（版本、端点、能力、认证方式、时钟都是旧的）", async () => {
+		const old = await online("keep-old");
+		const beforeRow = JSON.stringify(await rowOf("keep-old"));
+		const beforeView = await viewOf("keep-old");
+		let calls = 0;
+		await expect(attachWith("keep-old", () => ++calls === 1)).rejects.toBeInstanceOf(
+			HandshakeNoLongerValid,
+		);
+		expect(JSON.stringify(await rowOf("keep-old"))).toBe(beforeRow);
+		expect(await viewOf("keep-old")).toBe(beforeView);
+		expect(hub.connection({ project: DEFAULT_PROJECT, name: "keep-old" })).toBe(old);
+		expect(old.closed).toBe(false);
+	});
+
+	it("写库之后失效、没有活着的旧连接（库里是上次断开后的离线记录）：库行原样，不变成在线", async () => {
+		const old = await online("keep-offline");
+		await hub.detach(old);
+		const beforeRow = JSON.stringify(await rowOf("keep-offline"));
+		const beforeView = await viewOf("keep-offline");
+		let calls = 0;
+		await expect(attachWith("keep-offline", () => ++calls === 1)).rejects.toBeInstanceOf(
+			HandshakeNoLongerValid,
+		);
+		expect(JSON.stringify(await rowOf("keep-offline"))).toBe(beforeRow);
+		expect(await viewOf("keep-offline")).toBe(beforeView);
+	});
+
+	it("提交的等待期间才失效（事务里的检查已经过了）：补偿把写之前的那一行原样放回去，旧连接不动", async () => {
+		const old = await online("commit-old");
+		const beforeRow = JSON.stringify(await rowOf("commit-old"));
+		const beforeView = await viewOf("commit-old");
+		let calls = 0;
+		await expect(attachWith("commit-old", () => ++calls <= 2)).rejects.toBeInstanceOf(
+			HandshakeNoLongerValid,
+		);
+		expect(JSON.stringify(await rowOf("commit-old"))).toBe(beforeRow);
+		expect(await viewOf("commit-old")).toBe(beforeView);
+		expect(hub.connection({ project: DEFAULT_PROJECT, name: "commit-old" })).toBe(old);
+		// 从没登记过的名字：补偿删掉这一行。
+		calls = 0;
+		await expect(attachWith("commit-new", () => ++calls <= 2)).rejects.toBeInstanceOf(
+			HandshakeNoLongerValid,
+		);
+		expect(await rowOf("commit-new")).toBeUndefined();
 	});
 
 	it("写库之前就失效：不写库、不动旧连接", async () => {
