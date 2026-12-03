@@ -781,7 +781,7 @@ export class SessionManager {
 			onExit: (code, signal) => {
 				raw.end();
 				// 这次启动新建的设置目录、临时目录用完就删（不和别的进程、别的会话共用）。
-				cleanupLaunch(launch, startedFor.workdir);
+				cleanupLaunch(launch, startedFor.workdir, session.id);
 				this.#onExit(session, process, code, signal);
 			},
 		});

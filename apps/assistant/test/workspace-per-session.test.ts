@@ -44,15 +44,15 @@ const initialize = async () => {
 };
 
 describe("每个会话一个工作区（#1134，ADR 0035）", () => {
-	it("共用的旧工作区（/work）：下面的 sessions/ 是别的会话的工作区，不提交；.gitignore 里写 /sessions/；模型把 .gitignore 删了也一样", async () => {
+	it("共用的旧工作区（/work）：下面 sessions/<会话 ID> 是别的会话的工作区，不提交；.gitignore 里写这个形状的目录；模型把 .gitignore 删了也一样", async () => {
 		write("pkg/a.py", "print(1)\n");
 		const created = await ensureRepository(agent, workdir, { shared: true });
 		recorded = created.recorded;
-		expect(readFileSync(join(workdir, ".gitignore"), "utf8").split("\n")).toContain("/sessions/");
+		expect(readFileSync(join(workdir, ".gitignore"), "utf8")).toMatch(/^\/sessions\/\[0-9a-f\]/m);
 
 		// 另一个会话的工作区（它自己有仓库、有文件）出现在共用目录下。
-		write("sessions/other-id/svc-probe/probe.py", "别的会话的东西\n");
-		write("sessions/other-id/.agents/skills/s/SKILL.md", "skill\n");
+		write("sessions/0a1b2c3d-0000-4000-8000-000000000001/svc-probe/probe.py", "别的会话的东西\n");
+		write("sessions/0a1b2c3d-0000-4000-8000-000000000001/.agents/skills/s/SKILL.md", "skill\n");
 		write("pkg/b.py", "print(2)\n");
 		rmSync(join(workdir, ".gitignore"));
 		const outcome = await commitChanges(agent, workdir, {
@@ -63,6 +63,37 @@ describe("每个会话一个工作区（#1134，ADR 0035）", () => {
 		});
 		expect(outcome.result?.files.map((f) => f.path).sort()).toEqual([".gitignore", "pkg/b.py"]);
 		expect(tracked().some((path) => path.startsWith("sessions/"))).toBe(false);
+	});
+
+	it("升级前已有的 sessions/ 下的用户文件（旧仓库里已经提交）：只排除会话的目录（UUID 名），原有的文件继续跟踪、改动照常提交", async () => {
+		// 升级前：没有「共用」这回事，sessions/notes.txt 是用户自己的文件，已经提交。
+		write("sessions/notes.txt", "用户的笔记\n");
+		write("pkg/a.py", "print(1)\n");
+		const before = await ensureRepository(agent, workdir);
+		expect(tracked()).toContain("sessions/notes.txt");
+		// 升级之后：对原会话（共用的 /work）第一次说话；旁边有了新会话的目录。
+		const upgraded = await ensureRepository(agent, workdir, { shared: true });
+		const sessionDir = "sessions/0c9d6b0a-2f4e-4a53-9e6b-7d1f3a5c8e22";
+		write(`${sessionDir}/svc/probe.py`, "新会话的东西\n");
+		write("pkg/b.py", "print(2)\n");
+		const first = await commitChanges(agent, workdir, {
+			message: MESSAGE,
+			author: ALICE,
+			recorded: upgraded.recorded ?? before.recorded,
+			shared: true,
+		});
+		expect(first.result?.files.map((f) => f.path)).toEqual(["pkg/b.py"]);
+		expect(tracked()).toContain("sessions/notes.txt");
+		expect(tracked().some((path) => path.startsWith(sessionDir))).toBe(false);
+		// 之后改这个文件：照常提交，不是「不再跟踪」。
+		write("sessions/notes.txt", "用户的笔记（改过）\n");
+		const second = await commitChanges(agent, workdir, {
+			message: MESSAGE,
+			author: ALICE,
+			recorded: first.recorded,
+			shared: true,
+		});
+		expect(second.result?.files.map((f) => f.path)).toEqual(["sessions/notes.txt"]);
 	});
 
 	it("会话自己的工作区：里面的 sessions/ 目录是用户自己的，照常提交；.gitignore 里没有 /sessions/", async () => {

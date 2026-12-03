@@ -111,17 +111,22 @@ const GITIGNORE_LINES = ["/.agents/skills/", ".venv/", "__pycache__/", "dist/"] 
 
 /**
  * 升级前建的会话共用的工作区（#1134，ADR 0035）。每个新会话的工作区在它下面的 `sessions/<会话 ID>/`：这个旧的共用仓库不能把它们
- * 当成自己的内容提交（别的会话的文件进了这个会话的记录），所以只有它多排除 `sessions`、`.gitignore` 多写 `/sessions/`。
- * 新会话的工作区里的 `sessions` 是用户自己的目录，不排除。
+ * 当成自己的内容提交（别的会话的文件进了这个会话的记录），所以只有它多排除这些目录。排除的只是**会话 ID 形状的子目录**
+ * （服务端生成的 UUID），不是整个 `sessions`：升级前这个名字没有保留，旧仓库里可能已经提交了 `sessions/` 下用户自己的文件，
+ * 整个排除会让它们在下一次提交里变成删除。新会话的工作区里的 `sessions` 是用户自己的目录，不排除。
+ * （旧仓库里已经有一个恰好是 UUID 名字的子目录时，它会被当成会话目录排除；这种命名几乎不会出现，见部署文档。）
  */
 export const SHARED_WORKDIR = "/work";
 
+/** 会话 ID（UUID）形状的目录名的通配写法：git 的 `?`、`[0-9a-f]` 不跨 `/`，只匹配这一层。 */
+const SESSION_DIR_GLOB = `sessions/${[8, 4, 4, 4, 12].map((n) => "[0-9a-f]".repeat(n)).join("-")}`;
+
 const gitignoreLines = (shared: boolean | undefined): readonly string[] =>
-	shared ? [...GITIGNORE_LINES, "/sessions/"] : GITIGNORE_LINES;
+	shared ? [...GITIGNORE_LINES, `/${SESSION_DIR_GLOB}/`] : GITIGNORE_LINES;
 
 /** 暂存时显式排除的路径：不靠 `.gitignore`。命令在工作区根目录里执行，这是相对根的路径：只管根目录那一个。 */
 const excludedFromCommits = (shared: boolean | undefined): string[] =>
-	shared ? [".agents/skills", "sessions"] : [".agents/skills"];
+	shared ? [".agents/skills", `:(glob)${SESSION_DIR_GLOB}/**`] : [".agents/skills"];
 
 /** 空树的对象号（SHA-1）：属性来源、没有父提交时的「父树」。 */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";

@@ -184,9 +184,10 @@ def driver_summary(
     memory: dict[str, Any],
     *,
     deadline_passed: bool,
-    seconds: float,
+    seconds: float | None,
 ) -> dict[str, Any]:
-    """`driver.json` 的内容（和臂 A 的会话驱动写的同样的字段）。`seconds` 是评测这一侧量的用时。
+    """`driver.json` 的内容（和臂 A 的会话驱动写的同样的字段）。`seconds` 是评测这一侧量的用时
+    （从发出题目起），没发出题目时是 None（没计时）。
     轮数是平台数的模型调用次数，token 是平台的合计；结局里没有它们时（没等到、控制面补的结局）
     从 pi 的原始事件里数。"""
     tool_calls = tool_errors = turns = 0
@@ -226,7 +227,7 @@ def driver_summary(
     return {
         "exit_reason": exit_reason(turn_end, deadline_passed),
         "outcome": turn_end.get("outcome") if turn_end else None,
-        "wall_seconds": round(seconds, 1),
+        "wall_seconds": round(seconds, 1) if seconds is not None else None,
         "platform_duration_seconds": platform_seconds,
         "pi_peak_rss_mib": memory.get("peak_mib"),
         "pi_processes": memory.get("processes"),
@@ -545,7 +546,7 @@ def summarize_platform(
         raw_events,
         memory,
         deadline_passed=bool(platform.get("deadline_passed")),
-        seconds=float(seconds) if isinstance(seconds, (int, float)) else host_seconds,
+        seconds=float(seconds) if isinstance(seconds, (int, float)) else None,
     )
 
 

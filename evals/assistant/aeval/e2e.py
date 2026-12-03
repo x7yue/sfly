@@ -214,7 +214,8 @@ def run(stack: Stack, task: Task, results: Path, max_seconds: float = 900) -> in
     events: list[dict[str, Any]] = []
     persisted: list[dict[str, Any]] = []
     problems: list[str] = []
-    started = time.monotonic()
+    # 发出题目的时刻：用时从这里量；没发出（建会话、读目录、放文件、发题目任一步失败）就没有用时。
+    asked: float | None = None
     try:
         # 先建空会话、读出会话自己的目录（ADR 0035），把题目的初始文件放进去，再发题目。
         session = _request(stack, "POST", f"/projects/{PROJECT}/sessions", {})
@@ -235,8 +236,9 @@ def run(stack: Stack, task: Task, results: Path, max_seconds: float = 900) -> in
             # 整份替换，三类都要给（没勾的类给空数组）。
             full = {"scenarios": [], "agents": [], "feishu_bots": [], **grants}
             _request(stack, "PUT", f"/sessions/{session_id}/grants", full)
-        started = time.monotonic()
+        sent_at = time.monotonic()
         _request(stack, "POST", f"/sessions/{session_id}/messages", {"text": task.prompt()})
+        asked = started = sent_at
         print(f"会话 {session_id}：等这一轮结束", flush=True)
         events, waited = follow(stack, session_id, started + max_seconds)
         if waited:
@@ -248,7 +250,7 @@ def run(stack: Stack, task: Task, results: Path, max_seconds: float = 900) -> in
             problems += check_sequence(persisted)
     except ControlPlaneError as error:
         problems.append(str(error))
-    record["seconds"] = round(time.monotonic() - started, 1)
+    record["seconds"] = round(time.monotonic() - asked, 1) if asked is not None else None
     with (out / "events.jsonl").open("w") as f:
         for event in events:
             f.write(json.dumps(event, ensure_ascii=False) + "\n")
@@ -265,6 +267,7 @@ def run(stack: Stack, task: Task, results: Path, max_seconds: float = 900) -> in
 def report(record: dict[str, Any], out: Path) -> int:
     """打印这一次的结果；事件顺序对、判分满分才是 0。"""
     graded = record["grade"]
+    seconds = f"{record['seconds']} 秒" if record["seconds"] is not None else "没发出题目，未计时"
     print(f"事件（持久的）：{' → '.join(record['sequence'])}")
     for problem in record["problems"]:
         print(f"  ✗ {problem}")
@@ -273,7 +276,7 @@ def report(record: dict[str, Any], out: Path) -> int:
     ok = not record["problems"] and graded["passed"] and graded["score"] == 1.0
     print(
         f"{'通过' if ok else '不通过'}：事件顺序{'对' if not record['problems'] else '不对'}，"
-        f"判分 {graded['score']}，{record['seconds']} 秒；记录在 {out}",
+        f"判分 {graded['score']}，{seconds}；记录在 {out}",
         flush=True,
     )
     return 0 if ok else 1

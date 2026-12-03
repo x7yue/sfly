@@ -149,4 +149,55 @@ describe("每个会话一个工作区", () => {
 		await eventually(() => expect(assistant.prompts).toHaveLength(1));
 		expect(workdirOf(0)).toBe("/work");
 	});
+
+	const endTurn = (id: string, turn: number) =>
+		assistant.emit(id, 1, {
+			type: "turn_end",
+			turn,
+			outcome: "completed",
+			reason: "助手已完成",
+			steps: 1,
+			model_calls: 1,
+			duration_ms: 1,
+			usage: { input: 1, output: 1, cache_read: 0, cache_write: 0 },
+		});
+	const titleOf = async (id: string) =>
+		(await api.getJson<{ title: string }>(`/sessions/${id}`)).title;
+
+	it("正常建的会话，第一句话恰好是「新会话」：之后再说话不改名（看有没有说过话，不看标题的文字）", async () => {
+		const view = (await (
+			await api.post("/projects/default/sessions", { text: "新会话" }, "alice")
+		).json()) as SessionView;
+		await eventually(() => expect(assistant.prompts).toHaveLength(1));
+		endTurn(view.id, 1);
+		await eventually(async () =>
+			expect((await api.getJson<{ status: string }>(`/sessions/${view.id}`)).status).toBe("idle"),
+		);
+		const said = await api.post(`/sessions/${view.id}/messages`, { text: "继续" }, "alice");
+		expect(said.status).toBe(200);
+		await eventually(() => expect(assistant.prompts).toHaveLength(2));
+		expect(await titleOf(view.id)).toBe("新会话");
+	});
+
+	it("空会话的第一句话排了队、又被停止撤回：标题仍是第一句话，下一句话不再改它", async () => {
+		// 项目里已经有一个会话在做，空会话的第一句话只能排队。
+		await api.post("/projects/default/sessions", { text: "占位的会话" }, "bob");
+		await eventually(() => expect(assistant.prompts).toHaveLength(1));
+		const empty = (await (
+			await api.post("/projects/default/sessions", {}, "alice")
+		).json()) as SessionView;
+		const queued = await api.post(
+			`/sessions/${empty.id}/messages`,
+			{ text: "排队的第一句" },
+			"alice",
+		);
+		expect(queued.status).toBe(200);
+		expect(await titleOf(empty.id)).toBe("排队的第一句");
+		await api.post(`/sessions/${empty.id}/stop`, {}, "alice");
+		await eventually(async () =>
+			expect((await api.getJson<{ status: string }>(`/sessions/${empty.id}`)).status).toBe("idle"),
+		);
+		await api.post(`/sessions/${empty.id}/messages`, { text: "后来的话" }, "alice");
+		expect(await titleOf(empty.id)).toBe("排队的第一句");
+	});
 });

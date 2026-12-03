@@ -664,6 +664,8 @@ def test_e2e_reports_a_refused_session_in_one_line_and_still_writes_the_record(
     code, record, _ = _run(tmp_path, FakeTask())
     assert code == 1
     assert record["problems"] == [error] and record["session"] is None
+    # 没发出题目：没有答题用时（不是建会话、准备花的时间）。
+    assert record["seconds"] is None
     assert "Traceback" not in capsys.readouterr().out
 
 

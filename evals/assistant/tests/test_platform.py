@@ -416,10 +416,11 @@ def test_the_driver_waits_past_the_platforms_own_limit() -> None:
 def test_the_time_is_the_drivers_from_asking_to_the_outcome_not_the_hosts() -> None:
     platform = {**OK, "seconds": 2.5}
     assert summarize_platform(platform, [], MEMORY, host_seconds=40.0)["wall_seconds"] == 2.5
-    # 驱动没给出用时（没走到建会话、或者没有结果）时才用宿主机量的。
+    # 驱动没给出用时（没发出题目：建会话、读目录、放文件都不算答题）：没计时，不拿宿主机量的
+    # 整段（含建会话和等准备）当答题用时；驱动根本没有结果时同样不知道。
     no_time = {**OK, "seconds": None}
-    assert summarize_platform(no_time, [], MEMORY, host_seconds=40.0)["wall_seconds"] == 40.0
-    assert summarize_platform({}, [], MEMORY, host_seconds=41.0)["wall_seconds"] == 41.0
+    assert summarize_platform(no_time, [], MEMORY, host_seconds=40.0)["wall_seconds"] is None
+    assert summarize_platform({}, [], MEMORY, host_seconds=41.0)["wall_seconds"] is None
 
 
 def test_parse_hwm() -> None:

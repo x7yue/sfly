@@ -780,8 +780,13 @@ const newSessionWorkdir = (sessionId: string): string => `${SESSIONS_ROOT}/${ses
 const sessionWorkdir = (session: { workdir: string | null }): string =>
 	session.workdir ?? SHARED_WORKDIR;
 
-/** 没有第一句话建出来的会话还叫 {@link EMPTY_SESSION_TITLE}：第一次说话时换成这句话的标题，已经有别的标题的不动。 */
+/**
+ * 没有第一句话建出来的会话（标题还是 {@link EMPTY_SESSION_TITLE}）：第一次说话时换成这句话的标题。**要同时满足「会话里还没有任何用户的话」**：
+ * 只看标题的文字会把「第一句话恰好就是『新会话』」的正常会话（含升级前建的）在第二句话时改名。已经有别的标题的不动
+ * （第一句话排了队又被撤回时，标题已经是那句话，也不再改）。
+ */
 function firstTitle(user: SessionEventBody) {
 	const text = "text" in user && typeof user.text === "string" ? titleOf(user.text) : null;
-	return sql`case when ${sessions.title} = ${EMPTY_SESSION_TITLE} and ${text}::text is not null then ${text}::text else ${sessions.title} end`;
+	const spoken = sql`exists (select 1 from ${sessionEvents} where ${sessionEvents.sessionId} = ${sessions.id} and ${sessionEvents.type} = 'user_message')`;
+	return sql`case when ${sessions.title} = ${EMPTY_SESSION_TITLE} and not ${spoken} and ${text}::text is not null then ${text}::text else ${sessions.title} end`;
 }
