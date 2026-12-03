@@ -257,10 +257,17 @@ describe("提交", () => {
 			}
 		};
 
+		/** 改动文件太多，平台提交不了（#752）：模型自己提交，平台的基准记成它的提交。 */
+		const settleByModel = () => {
+			model("add", "-A");
+			model("commit", "-q", "-m", "m");
+			recorded = safeGit(workdir, "rev-parse", "HEAD").trim();
+		};
+
 		it("索引很大、唯一的嵌套仓库排在最后：照样找到（不按字节截断），不写「等」", async () => {
 			bulkFiles();
 			nestedRepo("zz-probe");
-			await commit();
+			settleByModel();
 			write("zz-probe/node.py", "print(2)\n");
 			expect((await outcome()).nested).toEqual({ paths: ["zz-probe"], more: false });
 		});
@@ -268,7 +275,7 @@ describe("提交", () => {
 		it("索引很大、唯一的嵌套仓库排在最前：只有一个，不写「等」", async () => {
 			bulkFiles();
 			nestedRepo("00-probe");
-			await commit();
+			settleByModel();
 			write("00-probe/node.py", "print(2)\n");
 			expect((await outcome()).nested).toEqual({ paths: ["00-probe"], more: false });
 		});
@@ -347,11 +354,8 @@ describe("提交", () => {
 		write(".git/info/exclude", "*.log\n");
 
 		const result = await commit();
-		expect(result?.files.map((f) => f.path)).toEqual([
-			".gitignore",
-			"keep.txt",
-			"pkg/.venv/lib.py",
-		]);
+		// pkg/.venv 也不提交（#752：平台自己排除）。
+		expect(result?.files.map((f) => f.path)).toEqual([".gitignore", "keep.txt"]);
 		expect(tracked().some((p) => p.startsWith(".agents/skills"))).toBe(false);
 		expect(tracked()).not.toContain("ignored.log");
 	});

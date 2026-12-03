@@ -126,6 +126,7 @@ export class SessionManager {
 			log: options.log,
 			logs: this.#logs,
 			emit: (session, turn, event) => this.#emit(session, turn, event),
+			finalize: (session, event) => storable(session.redactor.redactValue(event)),
 		});
 		this.#abortMarks = new AbortMarks(this.#clock);
 		mkdirSync(join(options.dataDir, "sessions"), { recursive: true });
@@ -1130,8 +1131,7 @@ export class SessionManager {
 	}
 
 	/**
-	 * 发 `platform`（`commit`）事件（有的话）和 `turn_end`，收尾，执行 `after`。没有改动、工作区里有嵌套仓库时 `turn_end` 带上它们的路径
-	 * （#786）。
+	 * 发提交的事件（`platform` 的 `commit`；改动太多时是 `commit_skipped` 提示）和 `turn_end`，收尾，执行 `after`；没有改动时 `turn_end` 带嵌套仓库的路径（#786）。
 	 */
 	#conclude(
 		session: Session,

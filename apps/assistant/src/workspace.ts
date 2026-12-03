@@ -59,6 +59,7 @@ import type { Redactor } from "./redact.js";
  * 4. **每次暂存之后都显式把根目录的 `.agents/skills` 从索引里拿掉**（助手服务每次拉起 pi 都把 skill 复制进去，不能进用户的仓库），
  *    不靠 `.gitignore`：`.gitignore` 在模型手里，它删了、改了、写了 `!.agents/skills/` 都一样。只管根目录那一个：命令在工作区根目录里
  *    执行，路径是相对根的；节点包里 `sfly init` 放进去的 `<包>/.agents/skills/` 是用户的东西，照常提交。
+ *    任何一层的 `.venv/`、`__pycache__/`、`dist/` 同样每次显式拿掉（{@link EXCLUDED_FROM_COMMITS}，#752）。
  *
  * ## 提交之后换索引
  *
@@ -94,7 +95,11 @@ import type { Redactor } from "./redact.js";
  *   （上面第三种）；`HEAD` 指到不存在的提交时平台提交不成（记日志、不发事件，每一轮都再试）。要防这些得把记录放到模型够不着的地方（#752 起）。
  * - 经过滤器管理的文件（git-lfs 一类）按工作区里的原样提交，不经过滤器。
  * - 提交进行中平台被放弃（期限到了、助手服务退出）：这一轮照常结束，`update-ref` 可能已经在工作台上做了、事件没发出去（换索引
- *   也可能没做，模型那边的索引是旧的）；这一轮的提交做成了、但这一轮已经结束（晚到的事件被丢）。这几个窗口很小，不处理（记日志）。
+ *   也可能没做，模型那边的索引是旧的）。**基准没有换**（换基准在调用方，提交成功之后才做），下一次提交按原来的基准算，把这个提交的
+ *   改动记进时间线（#752）；开始前补的提交做成了、但这一轮已经结束（晚到的事件被丢）时调用方同样不换基准（turn-workspace.ts 的 `prepare`）。
+ *   换索引没做成时模型那边的索引是旧的，和不换时一样。
+ * - 改动太多（文件数、路径总长超过 {@link SESSION_EVENT_LIMITS} 的 `commitFiles`、`commitFilePathBytes`，或文件统计读不完）：这一轮不提交
+ *   （{@link CommitOutcome.tooMany}），调用方发 `commit_skipped` 提示，改动留在工作区里，以后每一轮都按上次记下的算。
  *
  * 连不上工作台、git 不在、仓库坏了：抛 {@link WorkspaceError} 或工作台的错误，由调用方记日志；这一轮照常结束，留给下一轮开始前再试
  * （sessions.ts）。
@@ -109,8 +114,24 @@ const INITIAL_COMMIT_MESSAGE = "初始化工作区";
 /** 写进 `.gitignore` 的行（至少这些：uv 把虚拟环境建在节点包目录里，不忽略就会被提交）。 */
 const GITIGNORE_LINES = ["/.agents/skills/", ".venv/", "__pycache__/", "dist/"] as const;
 
-/** 暂存时显式排除的路径：不靠 `.gitignore`。命令在工作区根目录里执行，这是相对根的路径：只管根目录那一个。 */
-const EXCLUDED_FROM_COMMITS = ".agents/skills";
+/**
+ * 暂存时显式排除的路径：不靠 `.gitignore`（它在模型手里，删了、改了、写 `!.venv/` 都一样，#752）。命令在工作区根目录里执行：
+ * `.agents/skills` 是相对根的路径，只管根目录那一个；`.venv`、`__pycache__`、`dist` 是任何一层的同名目录（节点包在子目录里，uv 把
+ * 虚拟环境建在包目录里），写成 `:(glob)` 的路径规则，只认整段目录名（`distinct/` 不算）。
+ */
+const EXCLUDED_FROM_COMMITS = [
+	".agents/skills",
+	":(glob)**/.venv/**",
+	":(glob)**/__pycache__/**",
+	":(glob)**/dist/**",
+] as const;
+
+/**
+ * 目录本身是嵌套 git 仓库（`gitlink`）时，索引项就叫 `.venv`、`__pycache__`、`dist`，不是目录下的文件，上面的 `**\/名字/**` 匹配不到它：
+ * 另按名字找出这些项，是 `gitlink` 的才排除；同名的普通文件照常提交（#752）。
+ */
+const EXCLUDED_NAMES = [":(glob)**/.venv", ":(glob)**/__pycache__", ":(glob)**/dist"] as const;
+const EXCLUDED_NAME = /(^|\/)(\.venv|__pycache__|dist)$/;
 
 /** 空树的对象号（SHA-1）：属性来源、没有父提交时的「父树」。 */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -167,8 +188,18 @@ const SCRATCH_PREFIX = "/tmp/sfly-commit.";
 const CLEANUP_MS = 10_000;
 const ABANDONED_CLEANUP_MS = 500;
 
-/** 文件统计（`--numstat`）最多读这么多字节。 */
-const NUMSTAT_LIMIT_BYTES = 16 * 1024 * 1024;
+/**
+ * 文件统计（`--numstat`）最多读这么多字节：文件数的上限（{@link SESSION_EVENT_LIMITS} 的 `commitFiles`）乘每条记录的最大长度
+ * （路径 4096 字节加两个数）；读到这里还没完说明文件太多，这一轮不提交（{@link CommitOutcome.tooMany}）。
+ */
+const NUMSTAT_LIMIT_BYTES = SESSION_EVENT_LIMITS.commitFiles * (4096 + 48);
+
+/** 改动太多：这一轮不提交（{@link CommitOutcome.tooMany}），不是出错。 */
+class TooManyChanges extends Error {
+	constructor(readonly files: number | undefined) {
+		super("改动太多");
+	}
+}
 
 /** git 命令失败：消息给日志（带 git 的标准错误），不给模型和页面。 */
 class WorkspaceError extends Error {}
@@ -198,6 +229,17 @@ export interface CommitInput {
 	 * 没有记过传 undefined，退回和 `HEAD` 比。
 	 */
 	recorded?: string;
+	/**
+	 * 事件发出去之前的检查：拿到这一轮的统计和差异（提交对象还没建，`hash` 是占位），返回 false 就当改动太多（{@link CommitOutcome.tooMany}），
+	 * 不建提交对象、不动分支。调用方用它核对「打码之后真正要发送的事件」合规（打码会改变路径和差异的长度，#752）。
+	 */
+	accept?: (result: CommitResult) => boolean;
+	/**
+	 * 分支动之前（`update-ref` 之前）调用，参数是这一轮实际比较用的基准提交（平台上次记下的提交；没有有效基准、退回和 `HEAD` 比时是
+	 * 当时的 `HEAD`，还没有提交时是空树的对象号）。调用方在这里把它存成基准：之后这一轮被放弃（`update-ref` 进行中、事件发不出去），
+	 * 下一次提交还按它算，看得见这一轮留下的改动，不会和已经前移的 `HEAD` 比（#752）。
+	 */
+	beforeMove?: (base: string) => void;
 }
 
 /** 一个提交的结果：{@link commitEventBody} 把它做成事件。 */
@@ -221,6 +263,12 @@ export interface CommitOutcome {
 	 * （没有改动，`HEAD` 的树就是这一轮的树）。
 	 */
 	recorded: string | undefined;
+	/**
+	 * 改动太多（文件数超过 {@link SESSION_EVENT_LIMITS} 的 `commitFiles`、路径加起来超过 `commitFilePathBytes`，或者文件统计读不完，#752）：
+	 * 这一轮**没有提交**（提交对象、分支、基准都不动，`result` 是 undefined，`recorded` 是原来的），改动留在工作区里；调用方在时间线上发
+	 * `commit_skipped` 提示。`files` 是数出来的文件数（读不完时没有）。改动少下来之后下一轮照常提交，按上次记下的算，一并记下。
+	 */
+	tooMany?: { files?: number };
 	/** 提交成功之后把临时索引换到真的索引的位置没做成：原因（给日志）。做成了、或者没有提交时 undefined。 */
 	indexError?: string;
 	/**
@@ -451,27 +499,51 @@ export async function commitChanges(
 		const parent = current.code === 0 ? current.stdout.toString("utf8").trim() : undefined;
 
 		must(await run(["add", "-A"], stage), "git add");
-		// `.agents/skills` 不进提交，每次都显式从索引里拿掉，不靠 `.gitignore`（它在模型手里）。不用路径排除（`add -A -- . ':(exclude)…'`）：
+		// 不进提交的路径每次都显式从索引里拿掉，不靠 `.gitignore`（它在模型手里）。不用路径排除（`add -A -- . ':(exclude)…'`）：
 		// `.gitignore` 里也有这条时（初始化写进去的就有），git 把排除的路径当成「你明明点名了一个被忽略的路径」报错、退出码 1。
-		must(
-			await run(
-				["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", EXCLUDED_FROM_COMMITS],
-				stage,
-			),
-			"git rm --cached",
-		);
+		await excludeFromIndex(run, stage);
 		const tree = must(await run(["write-tree"], stage), "git write-tree")
 			.toString("utf8")
 			.trim();
 
-		// 基准：平台上次记下的提交的树；没记过、读不出来就退回 HEAD 的树。
+		// 基准：平台上次记下的提交的树；没记过、读不出来就退回 HEAD 的树。两边按同一条规则排除（`.venv/` 这些旧提交里可能有）：
+		// 只排除新树的话，旧树里被排除的文件会被算成删除。
+		const baseIndex = { ...stage, GIT_INDEX_FILE: posix.join(scratch, "base-index") };
+		// 读树和写过滤结果分开：只有读不出来才算「旧基准不可用」，写不下（权限、磁盘满）照常往外抛。
+		const load = async (id: string) =>
+			must(await run(["read-tree", id], baseIndex), "git read-tree");
+		const finish = async () => {
+			await excludeFromIndex(run, baseIndex);
+			return must(await run(["write-tree"], baseIndex), "git write-tree")
+				.toString("utf8")
+				.trim();
+		};
+		const filtered = async (id: string) => {
+			await load(id);
+			return finish();
+		};
 		const recordedTree = await treeOf(run, objects, input.recorded);
 		const headTree = parent
 			? must(await run(["rev-parse", `${parent}^{tree}`], objects), "git rev-parse")
 					.toString("utf8")
 					.trim()
 			: EMPTY_TREE;
-		const baseTree = recordedTree ?? headTree;
+		// 平台上次记下的提交的树读不出来（对象缺、树坏）才退回和 HEAD 比；索引或过滤后的树写不下不算，抛错、基准不动。
+		let useRecorded = recordedTree !== undefined;
+		if (recordedTree !== undefined) {
+			try {
+				await load(recordedTree);
+			} catch (error) {
+				if (!(error instanceof WorkspaceError)) throw error;
+				// `read-tree` 还要写私有索引：写不下（磁盘满、权限、文件大小上限）也是非零退出。不写索引地把这棵树的对象读一遍，
+				// 只有这次诊断正常结束并明确报告缺对象、树坏才退回；诊断被杀、启动不了、输出不认识都是「不知道」，抛原错。
+				const diagnosis = await run(["rev-list", "--objects", "--quiet", recordedTree], objects);
+				if (!reportsMissingObjects(diagnosis)) throw error;
+				useRecorded = false;
+			}
+		}
+		if (!useRecorded) await load(headTree);
+		const baseTree = await finish();
 		if (tree === baseTree) {
 			const nested = await nestedRepositories(agent, {
 				args: stageFlags,
@@ -481,11 +553,79 @@ export async function commitChanges(
 			});
 			return {
 				result: undefined,
-				recorded: recordedTree ? input.recorded : parent,
+				recorded: useRecorded ? input.recorded : parent,
 				...(nested && { nested }),
 			};
 		}
-		let note = recordedTree ? undefined : fallbackNote(input.recorded, parent);
+		let note = useRecorded ? undefined : fallbackNote(input.recorded, parent);
+		// 这一轮实际比较用的基准提交（见 CommitInput.beforeMove）。
+		let baseCommit = useRecorded ? (input.recorded as string) : (parent ?? EMPTY_TREE);
+
+		// 先取统计和差异、核对上限和调用方的检查，都过了才建提交对象：不提交的这一轮不留提交对象（只有没人引用的树和文件）。
+		let files: CommitFile[] = [];
+		let diff: Buffer = Buffer.alloc(0);
+		let diffComplete = true;
+		if (input.summary !== false) {
+			const limit = SESSION_EVENT_LIMITS.commitDiffBytes + (input.diffExtraBytes ?? 0);
+			const summarize = async (base: string) => {
+				const show = ["diff-tree", "-r", "--no-renames"];
+				const numstat = await run(
+					[...show, "--numstat", "-z", "--no-ext-diff", "--no-textconv", base, tree],
+					compare,
+					NUMSTAT_LIMIT_BYTES,
+				);
+				const changed = parseNumstat(must(numstat, "git diff-tree"), numstat.cut);
+				// 文件太多就不再取差异：这一轮不提交。
+				const pathBytes = changed.reduce((n, f) => n + Buffer.byteLength(f.path), 0);
+				if (
+					changed.length > SESSION_EVENT_LIMITS.commitFiles ||
+					pathBytes > SESSION_EVENT_LIMITS.commitFilePathBytes
+				) {
+					throw new TooManyChanges(changed.length);
+				}
+				const patch = await run(
+					[...show, "-p", "--no-color", "--no-ext-diff", "--no-textconv", base, tree],
+					compare,
+					limit + 1,
+				);
+				must(patch, "git diff-tree");
+				return {
+					files: changed,
+					diff: patch.stdout.subarray(0, limit),
+					complete: patch.stdout.length <= limit && !patch.cut,
+				};
+			};
+			try {
+				let summary: Awaited<ReturnType<typeof summarize>>;
+				try {
+					summary = await summarize(baseTree);
+				} catch (error) {
+					// 平台上次记下的提交的树在、但取差异要读的对象不在或被写坏了：和「记下的提交读不出来」一样退回和 HEAD 比，
+					// 不能让每一轮都为这个失败下去。别的错（工作台不回话、被放弃）不在这里处理。
+					if (!(error instanceof WorkspaceError) || !useRecorded) throw error;
+					// 同样只认肯定证据：再不写索引地读一遍基准的树，明确报告缺对象、树坏才退回；读得出来、被杀、启动不了都抛原错。
+					const diagnosis = await run(["rev-list", "--objects", "--quiet", baseTree], objects);
+					if (!reportsMissingObjects(diagnosis)) throw error;
+					useRecorded = false;
+					note = fallbackNote(input.recorded, parent);
+					baseCommit = parent ?? EMPTY_TREE;
+					summary = await summarize(await filtered(headTree));
+				}
+				files = summary.files;
+				diff = summary.diff;
+				diffComplete = summary.complete;
+				const draft = { hash: "0".repeat(40), files, diff, diffComplete, note };
+				if (input.accept && !input.accept(draft)) throw new TooManyChanges(files.length);
+			} catch (error) {
+				// 改动太多：这一轮不提交，分支和基准都不动（没有建提交对象）。
+				if (!(error instanceof TooManyChanges)) throw error;
+				return {
+					result: undefined,
+					recorded: useRecorded ? input.recorded : parent,
+					tooMany: error.files === undefined ? {} : { files: error.files },
+				};
+			}
+		}
 
 		const author = identity(input.author);
 		const hash = must(
@@ -505,46 +645,8 @@ export async function commitChanges(
 			.trim();
 		if (!OBJECT_ID.test(hash)) throw new WorkspaceError("git commit-tree 的输出认不出来");
 
-		let files: CommitFile[] = [];
-		let diff: Buffer = Buffer.alloc(0);
-		let diffComplete = true;
-		if (input.summary !== false) {
-			const limit = SESSION_EVENT_LIMITS.commitDiffBytes + (input.diffExtraBytes ?? 0);
-			const summarize = async (base: string) => {
-				const show = ["diff-tree", "-r", "--no-renames"];
-				const numstat = await run(
-					[...show, "--numstat", "-z", "--no-ext-diff", "--no-textconv", base, tree],
-					compare,
-					NUMSTAT_LIMIT_BYTES,
-				);
-				const changed = parseNumstat(must(numstat, "git diff-tree"), numstat.cut);
-				const patch = await run(
-					[...show, "-p", "--no-color", "--no-ext-diff", "--no-textconv", base, tree],
-					compare,
-					limit + 1,
-				);
-				must(patch, "git diff-tree");
-				return {
-					files: changed,
-					diff: patch.stdout.subarray(0, limit),
-					complete: patch.stdout.length <= limit && !patch.cut,
-				};
-			};
-			let summary: Awaited<ReturnType<typeof summarize>>;
-			try {
-				summary = await summarize(baseTree);
-			} catch (error) {
-				// 平台上次记下的提交的树在、但取差异要读的对象不在或被写坏了（git 退出码非零）：和「记下的提交读不出来」一样退回和 HEAD 比，
-				// 不能让每一轮都为这个失败下去。别的错（工作台不回话、被放弃）不在这里处理。
-				if (!(error instanceof WorkspaceError) || !recordedTree) throw error;
-				note = fallbackNote(input.recorded, parent);
-				summary = await summarize(headTree);
-			}
-			files = summary.files;
-			diff = summary.diff;
-			diffComplete = summary.complete;
-		}
-
+		// 基准在分支动之前存好：之后被放弃，下一次提交还按它算（见 CommitInput.beforeMove）。
+		input.beforeMove?.(baseCommit);
 		// 分支最后动：上面任何一步失败，仓库里只多了没人引用的对象。
 		must(
 			await git(agent, {
@@ -624,7 +726,65 @@ export async function nestedRepositories(
 }
 
 /**
- * 平台上次记下的提交的树的对象号；没记过、读不出来（提交不在、对象被写坏：`rev-parse` 退出码非零，任何一种）时 undefined。
+ * 把不进提交的路径从索引里拿掉（暂存出来的新树、读进来的旧树都用它）：根目录的 `.agents/skills`、任何一层 `.venv/`、`__pycache__/`、`dist/`
+ * 下的文件，和名字正好是这几个的 `gitlink`（嵌套的 git 仓库，它的索引项不是目录下的文件）。同名的普通文件照常保留。
+ */
+async function excludeFromIndex(
+	run: (args: string[], env: Record<string, string>, keep?: number) => Promise<GitResult>,
+	env: Record<string, string>,
+): Promise<void> {
+	must(
+		// `-f`：私有临时索引无条件拿掉；不带它时旧基准里被改过的 `.venv` 文件会让 git 报错退出。
+		await run(
+			["rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch", "--", ...EXCLUDED_FROM_COMMITS],
+			env,
+		),
+		"git rm --cached",
+	);
+	const named = must(
+		await run(["ls-files", "--stage", "-z", "--", ...EXCLUDED_NAMES], env, NUMSTAT_LIMIT_BYTES),
+		"git ls-files",
+	);
+	const links: string[] = [];
+	for (const record of named.toString("utf8").split("\0")) {
+		const tab = record.indexOf("\t");
+		if (tab < 0 || !record.startsWith("160000 ")) continue;
+		const path = record.slice(tab + 1);
+		if (EXCLUDED_NAME.test(path)) links.push(`:(literal)${path}`);
+	}
+	if (links.length > 0) {
+		must(
+			await run(["rm", "-f", "-q", "--cached", "--ignore-unmatch", "--", ...links], env),
+			"git rm --cached",
+		);
+	}
+}
+
+/** git 自己报告「对象缺失或损坏」时标准错误里的话（`LC_ALL=C`，英文原文）。 */
+const MISSING_OR_CORRUPT =
+	/\b(bad (tree|blob|commit|object)|missing (tree|blob|commit|object)|unable to read|is corrupt|unable to unpack|not a valid object)\b/i;
+
+/** I/O 或系统层面的错误（标准错误里的话，`LC_ALL=C`）：对象在不在不由它说了算，只能是「不知道」。 */
+const SYSTEM_ERROR =
+	/permission denied|input\/output error|i\/o error|too many open files|resource temporarily unavailable|no space left|operation not permitted|disk quota|out of memory|cannot allocate|no such device|stale file|interrupted system call|(?:cannot|can't|could not|unable to) open|read error/i;
+
+/**
+ * 肯定证据（三处判定共用，不各写各的）：这条 git 命令**正常结束**，并且明确说对象缺失或损坏：
+ * - 标准错误里只要有 I/O 或系统层面的错误（权限、读写出错、磁盘满……）就不算，即使同时有 bad、missing 的字样：权限恢复之后对象还在；
+ * - 退出码 128（git 自己的 `fatal`）加缺失、损坏的说明；
+ * - `silentExit1`（`rev-parse -q --verify`）：退出码 1 **并且标准错误为空**才是「不存在」，退出码 1 但标准错误有内容是「不知道」。
+ * 被信号杀掉是 128+信号，启动不了是 126、127，这些都不算。基准读不出来才退回和 HEAD 比，只认它：其余都是「不知道」，
+ * 不退回，调用方抛错，这一轮不提交、基准不动（下一轮按原来的基准补记）。
+ */
+const reportsMissingObjects = (result: GitResult, silentExit1 = false): boolean => {
+	if (SYSTEM_ERROR.test(result.stderr)) return false;
+	if (silentExit1 && result.code === 1) return result.stderr.trim() === "";
+	return result.code === 128 && MISSING_OR_CORRUPT.test(result.stderr);
+};
+
+/**
+ * 平台上次记下的提交的树的对象号；没记过、记的值不像对象号、**git 明确说这个对象不存在**（`rev-parse -q --verify` 的退出码 1 且标准错误为空，
+ * 或退出码 128 加缺失、损坏的说明，且没有权限等系统错误，见 {@link reportsMissingObjects}）时 undefined。别的失败（被信号杀掉、启动不了、输出不认识）抛错，不当成「没记过」。
  * 只读提交本身，不去远端取（`GIT_NO_LAZY_FETCH`）：缺的对象就是缺的。树里的对象在不在，取差异时才知道（见 {@link commitChanges}）。
  */
 async function treeOf(
@@ -634,9 +794,11 @@ async function treeOf(
 ): Promise<string | undefined> {
 	if (!recorded || !OBJECT_ID.test(recorded)) return undefined;
 	const found = await run(["rev-parse", "-q", "--verify", `${recorded}^{tree}`], objects);
-	if (found.code !== 0) return undefined;
-	const tree = found.stdout.toString("utf8").trim();
-	return OBJECT_ID.test(tree) ? tree : undefined;
+	if (reportsMissingObjects(found, true)) return undefined;
+	const tree = must(found, "git rev-parse").toString("utf8").trim();
+	if (!OBJECT_ID.test(tree))
+		throw new WorkspaceError(`git rev-parse 的输出不认识：${tree.slice(0, 80)}`);
+	return tree;
 }
 
 /**
@@ -689,7 +851,7 @@ function fallbackNote(recorded: string | undefined, head: string | undefined): s
 /** `--numstat -z` 的输出：每个文件 `增\t删\t路径\0`，二进制文件的增删是 `-`。 */
 function parseNumstat(output: Buffer, cut: boolean): CommitFile[] {
 	// 读了一半就不是完整的文件列表：宁可这次提交不记，也不记一份缺的。
-	if (cut) throw new WorkspaceError("改动的文件太多，文件统计超过了读取上限");
+	if (cut) throw new TooManyChanges(undefined);
 	const files: CommitFile[] = [];
 	for (const record of output.toString("utf8").split("\0")) {
 		if (record === "") continue;
