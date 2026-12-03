@@ -13,9 +13,7 @@
 				// 骨架验收的浏览器用例：上面那份配置的 testMatch。
 				"evals/assistant/acceptance/acceptance.spec.ts",
 				// rpcprobe 的「处理掉」扩展：container/rpcprobe_interrupt.py 把它交给 pi 加载。
-				"evals/assistant/container/rpcprobe-handled.ts",
-				// 远程工具扩展：remote-tools/Dockerfile 用 esbuild 打包。
-				"evals/assistant/remote-tools/extension.ts"
+				"evals/assistant/container/rpcprobe-handled.ts"
 			],
 			// biome 插件的样例：biome-plugins.test.ts 对它们跑 biome lint，不是被 import 的代码。
 			"ignore": ["biome-plugins/fixtures/**"],
@@ -23,12 +21,6 @@
 			"ignoreDependencies": [
 				// 骨架验收的浏览器用例：Playwright 来自官方镜像（accept.sh）。
 				"@playwright/test",
-				// 远程工具扩展（remote-tools/agent.ts）：依赖由 remote-tools/Dockerfile 装。
-				"@bufbuild/protobuf",
-				// 同上，remote-tools/agent.ts 连 Agent 的能力端口。
-				"@connectrpc/connect",
-				// 同上，remote-tools/agent.ts 的 Node 传输。
-				"@connectrpc/connect-node",
 				// pi 只能是助手服务的依赖（ADR 0027，pi-boundary.test.ts）；评测集的扩展在 pi 的进程里用它。
 				"@earendil-works/pi-coding-agent"
 			]

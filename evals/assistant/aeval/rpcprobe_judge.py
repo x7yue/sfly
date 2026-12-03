@@ -14,6 +14,9 @@ from typing import Any
 from aeval.classify import tool_result_text
 from aeval.toolcheck import EXPECT_P
 
+# 探针容器里 pi 启动的工作目录（rpcprobe 的 `PROBE_WORKSPACE` 取自这里）。
+PROBE_WORKSPACE = "/work/tc"
+
 HOLDS = "成立"
 FAILS = "不成立"
 PARTLY = "部分成立"
@@ -745,7 +748,7 @@ def judge_q10(raw: dict[str, Any]) -> Verdict:
     probe = [line for line in raw["probe"]["cwd_lines"] if "<location>" not in line]
     control = [line for line in raw["control"]["cwd_lines"] if "<location>" not in line]
     v.numbers = {"probe": probe, "control": control}
-    if any("/work/tc" in line for line in probe) and not any(
+    if any(PROBE_WORKSPACE in line for line in probe) and not any(
         "/srv/assistant" in line for line in probe
     ):
         v.facts.append(

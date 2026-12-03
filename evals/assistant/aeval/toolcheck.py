@@ -108,36 +108,78 @@ def _short(text: str) -> str:
     return " ⏎ ".join(lines).replace("|", "\\|")[:240]
 
 
+# 臂 A 每一步应该得到的结果，写法同 EXPECT_P：没写的步骤和平台臂一样。两臂的工具是同一个 pi 的
+# 同一套实现，结果应当一样；写在这里的是有意的差别（环境变量那一行里 `AI_AGENT`、登录名是平台给
+# 会话命令设的，开发环境里没有）。
+EXPECT_A_DIFFERENT: dict[str, tuple[bool, str]] = {
+    "bash_cwd_env": (False, "hello"),
+}
+
+# 已知两臂不一样、只记录结果的步骤（语义差别表第 12、13 条：平台臂的后台进程随这条命令结束，
+# 开发环境里还活着）。它们仍然要求两臂都有结果；别的步骤两臂的「报没报错」不一样就是没声明的差异。
+DECLARED_DIFFERENT = frozenset({"bash_background_alive", "bash_setsid_alive"})
+
+
+def meets(got: dict[str, Any] | None, expect: tuple[bool, str]) -> bool:
+    return got is not None and got["error"] == expect[0] and expect[1] in got["text"]
+
+
+def compare_steps(
+    steps: list[dict[str, Any]], outcome: dict[str, list[dict[str, Any]]]
+) -> tuple[list[str], int]:
+    """逐步对比两臂：返回表格的行和不符合的步骤数（影响退出码）。
+    不符合：任一臂缺这一步的结果；有预期的步骤里哪一臂不符合预期；没有预期、也不在
+    DECLARED_DIFFERENT 里的步骤两臂「报没报错」不一样（没声明的差异）。"""
+    rows = [
+        "| 步骤 | 工具 | 臂 A（本地） | 平台臂（远程） | 符合预期 |",
+        "|---|---|---|---|---|",
+    ]
+    failed = 0
+    for index, step in enumerate(steps):
+        got = {arm: outcome[arm][index] if index < len(outcome[arm]) else None for arm in ARMS}
+        cells = []
+        for arm in ARMS:
+            one = got[arm]
+            cells.append(
+                "（没有结果）"
+                if one is None
+                else f"{'✗ ' if one['error'] else ''}{_short(one['text'])}"
+            )
+        expect_p = EXPECT_P.get(step["id"])
+        if got["a"] is None or got["p"] is None:
+            ok, verdict = False, "否（缺这一步的结果）"
+        elif expect_p is not None:
+            expect_a = EXPECT_A_DIFFERENT.get(step["id"], expect_p)
+            bad = [name for name, arm, e in (("臂 A", "a", expect_a), ("平台臂", "p", expect_p))
+                   if not meets(got[arm], e)]  # fmt: skip
+            ok, verdict = not bad, "是" if not bad else f"否（{'、'.join(bad)}）"
+        elif step["id"] in DECLARED_DIFFERENT:
+            ok, verdict = True, "只记录（已知差别）"
+        elif got["a"]["error"] != got["p"]["error"]:
+            ok, verdict = False, "否（没声明的差异：两臂报错情况不一样）"
+        else:
+            ok, verdict = True, "只记录"
+        failed += not ok
+        rows.append(f"| {step['id']} | {step['tool']} | {cells[0]} | {cells[1]} | {verdict} |")
+    return rows, failed
+
+
 def run(stack: Stack, results: Path, evals_dir: Path) -> int:
     steps = json.loads((evals_dir / "container" / "toolcheck.json").read_text())["steps"]
     model = load_models()["fake"]
     task = ToolCheck()
     outcome: dict[str, list[dict[str, Any]]] = {}
+    failed = 0
     for arm in ARMS:
         record = run_session(stack, task, model, results, session_id=f"toolcheck-{arm}", arm=arm)
         outcome[arm] = step_results(results / record["session"])
-        verdict = "通过" if record["grade"]["passed"] else "不通过"
+        passed = record["grade"]["passed"]
+        # 文件内容检查（写、编辑之后的文件内容）不通过也算不符合。
+        failed += not passed
+        verdict = "通过" if passed else "不通过"
         print(f"臂 {arm}：{len(outcome[arm])} 个工具结果，文件内容检查{verdict}")
-    rows = [
-        "| 步骤 | 工具 | 臂 A（本地） | 平台臂（远程） | 平台臂符合预期 |",
-        "|---|---|---|---|---|",
-    ]
-    failed = 0
-    for index, step in enumerate(steps):
-        cells = []
-        for arm in ARMS:
-            got = outcome[arm][index] if index < len(outcome[arm]) else None
-            mark = "✗ " if got and got["error"] else ""
-            cells.append("（没有结果）" if got is None else f"{mark}{_short(got['text'])}")
-        expect = EXPECT_P.get(step["id"])
-        got_p = outcome["p"][index] if index < len(outcome["p"]) else None
-        if expect is None:
-            verdict = "只记录"
-        else:
-            ok = got_p is not None and got_p["error"] == expect[0] and expect[1] in got_p["text"]
-            failed += not ok
-            verdict = "是" if ok else "否"
-        rows.append(f"| {step['id']} | {step['tool']} | {cells[0]} | {cells[1]} | {verdict} |")
+    rows, step_failed = compare_steps(steps, outcome)
+    failed += step_failed
     prompt_rows = ["| 系统提示里有 | 臂 A | 平台臂 | 符合预期 |", "|---|---|---|---|"]
     for label, text, want in PROMPT_EXPECT:
         found = {arm: system_prompt_has(results / f"toolcheck-{arm}", text) for arm in ARMS}

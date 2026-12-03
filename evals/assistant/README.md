@@ -153,7 +153,7 @@ docker build -f apps/assistant/Dockerfile --build-arg NODE_MAJOR="$(cat .node-ve
 
 ### 平台臂（`--arm p`，#552）
 
-`run` 的第三个臂：题目经控制面的会话接口交给平台内的助手，量的是产品里的那条路。要先 `up --assistant`；断网的槽位也能跑。
+`run` 的另一个臂（和臂 A 对照）：题目经控制面的会话接口交给平台内的助手，量的是产品里的那条路。要先 `up --assistant`；断网的槽位也能跑。
 
 ```sh
 ./aeval.sh run --model fake --arm p --task write --task fix --task orchestrate --task cross
@@ -585,12 +585,16 @@ pi 进程的环境里放一个每次随机生成的假令牌。每一项的结�
 ```sh
 tar -xf sfly-aeval-offline-*.tar && cd sfly-aeval-offline-*
 docker load -i images.tar
-evals/aeval.sh up --offline --cache "$PWD/mirror-cache"     # 镜像站只用缓存
-# 或者用内网已有的镜像：--pypi-mirror <地址> --github-mirror <地址>
-（在 ~/.local/share/sfly/evals/models.json 里写上内网的模型，见上面「加一个模型」）
+# 助手镜像不在包里：在联网的机器上 docker save sfly-assistant:dev -o sfly-assistant.tar（构建见上面「平台的助手」），带过来：
+docker load -i sfly-assistant.tar
+# 在 ~/.local/share/sfly/evals/models.json 里写上内网的模型（见上面「加一个模型」），模型端点要在内网里可达
+evals/aeval.sh up --offline --cache "$PWD/mirror-cache" --assistant --assistant-model <内网模型>
+# 镜像站只用缓存；或者用内网已有的镜像：--pypi-mirror <地址> --github-mirror <地址>
 evals/aeval.sh campaign --model <内网模型>     # 第一轮、过线补跑、对照实验，见上面「一个新模型要跑的全部会话」
 evals/aeval.sh report ~/.local/share/sfly/evals/<日期>-<内网模型>
 ```
+
+`campaign` 的对照实验要平台臂，所以上面的 `up` 带 `--assistant`（只想验证离线包本身，不跑对照时去掉它和后面的助手镜像那一步，下一段）。
 
 验证离线包本身能用（不需要模型）：`up --offline --isolated` 把容器放进不通外网、也到不了宿主机的网络，并在网络里起一个假的模型端点（`container/fake_model.py`，照剧本执行参考答案），然后 `run --model fake --arm a`：每道题都应该通过（「跨机器」只在平台臂上跑，这一步跳过它）。离线包不带助手镜像，平台臂和 `toolcheck` 要另外 `docker load` 源码构建的控制面和助手镜像（见上面「平台的助手」）。
 

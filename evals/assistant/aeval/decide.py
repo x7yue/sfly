@@ -19,6 +19,8 @@ import statistics
 from collections import Counter
 from typing import Any
 
+from aeval.tasks.registry import TASKS
+
 # 标准要求的样本：两臂都跑的题，每题每臂 5 次（#443）。少于它也照算，但标明只作参考。
 # 3 道（写、修、编排）：跨机器（#795）、常驻只在平台臂上跑，不进两臂的对照。
 REQUIRED_TASKS = 3
@@ -34,6 +36,12 @@ VERDICTS = {
 
 def _arm(records: list[dict[str, Any]], model: str, arm: str) -> list[dict[str, Any]]:
     return [r for r in records if r["model"] == model and str(r.get("arm", "a")) == arm]
+
+
+def _platform_only(task: str) -> bool:
+    """这道题只在平台臂上跑（臂 A 跳过它）。不认识的题名按两臂都跑算。"""
+    found = TASKS.get(task)
+    return bool(found and found.platform_only)
 
 
 def limits_of(records: list[dict[str, Any]]) -> list[str]:
@@ -59,7 +67,9 @@ def decide(records: list[dict[str, Any]], model: str, remote: str = "p") -> dict
     `remote` 是和臂 A 比的那一臂。
     结果里按臂的字母分开（`a` 和 `remote`）。"""
     name = SHORT_NAMES[remote]
-    all_b = _arm(records, model, remote)
+    # 只在平台臂上跑的题（`platform_only`，例如 cross）臂 A 本来就不跑：留在汇总里，
+    # 不进对照（不然两臂的会话数永远对不上，#1126）。别的题臂 A 缺样本就是缺样本，仍然判定不成立。
+    all_b = [r for r in _arm(records, model, remote) if not _platform_only(r["task"])]
     tasks = sorted({r["task"] for r in all_b})
     # 只比两臂都跑了的题：臂 A 里多出来的题（例如只在第一轮跑过的）不算。
     all_a = [r for r in _arm(records, model, "a") if r["task"] in tasks]

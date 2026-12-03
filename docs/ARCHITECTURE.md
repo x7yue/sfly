@@ -654,7 +654,7 @@ Agent 的目标版本就是控制面的版本（Welcome 下发，高于或低于
   | 3 | 超时时能力端口返回 `DEADLINE_EXCEEDED` | 抛 pi 约定的 `timeout:<秒>`，命令工具照样写「Command timed out after N seconds」，进程树由 Agent 结束 | 无 |
   | 4 | 输出超过上限时 pi 把全文写到**自己本地**的临时文件，路径写进结果告诉模型 | 命令结束后把这个文件（只认 pi 在结构化字段里给出的、确实是 pi 自己的临时文件）按块传到工作台上的同一路径，模型用 `read` 读得到 | 只在命令结束时传；全文传两次 |
   | 5 | argv 不经 shell | 包 `bash -lc`：登录 shell 读 `~/.profile`，PATH 和人在工作台上用的一样 | 本地 pi 的命令继承启动 pi 的那个 shell 的环境 |
-  | 6 | 命令继承的是 Agent 进程的环境，不是 pi 的 | 只带这一轮配置文件（`turn.json`）里的环境变量：控制面给的 `SFLY_NICKNAME`、`AI_AGENT`，和 secret 的会话令牌 `SFLY_API_TOKEN`（每一轮一枚，见上面「会话令牌的签发、吊销和交给助手的办法」）；输出、文件内容交给 pi 之前按 secret 的值打码（见下面「secret 环境变量的值」） | pi 设给子进程的变量（`PI_*`）没有；模型读到的会话令牌是 `******`，命令里照常能用 |
+  | 6 | 命令继承的是 Agent 进程的环境，不是 pi 的 | 只带这一轮配置文件（`turn.json`）里的环境变量：控制面给的 `SFLY_LOGIN_NAME`（发起人的登录名）、`SFLY_SESSION_ID`、`SFLY_PROJECT`、`AI_AGENT`（固定是 `pi`），和 secret 的会话令牌 `SFLY_API_TOKEN`（每一轮一枚，见上面「会话令牌的签发、吊销和交给助手的办法」）；输出、文件内容交给 pi 之前按 secret 的值打码（见下面「secret 环境变量的值」） | pi 设给子进程的变量（`PI_*`）没有；模型读到的会话令牌是 `******`，命令里照常能用 |
   | 7 | skill、`AGENTS.md` 等上下文文件，pi 只在本地发现 | 平台不加载工作区里自带的：pi 带 `--no-skills --skill <工作区>/.agents/skills`、`--no-context-files`；镜像里的 skill 放在两边同一个位置（助手容器里的那份 pi 经 `--skill` 读，工作台上的那份每一轮开始时经能力端口写入），系统提示里写的 skill 路径在工作台上读得到；工作台上的 `AGENTS.md` 由模型自己用 `read` 读 | 工作区里自带的 skill 不进系统提示（有意的） |
   | 8 | 能力端口的错误是 gRPC 状态码 | 换成和本地文件系统一样的说法（`ENOENT`、`EACCES`、`EISDIR`），模型看到的和本地一样 | 其他错误写「失败：原因」 |
   | 9 | 判断是不是图片要读文件头 | 读前 16 个字节按魔数认 png、jpeg、gif、webp | 无 |

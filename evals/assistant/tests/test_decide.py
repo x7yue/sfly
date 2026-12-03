@@ -55,6 +55,39 @@ def test_tasks_only_in_arm_a_are_ignored() -> None:
     assert result["passed"] == {"a": 3, "p": 3}
 
 
+def test_platform_only_tasks_stay_in_the_summary_but_out_of_the_comparison() -> None:
+    # 默认 campaign：三道共同题每臂各 5 次，再加只在平台臂上跑的 cross 5 次（#1126）。
+    common = ("write", "fix", "orchestrate")
+    records = [session("a", t, True, 10) for t in common for _ in range(5)]
+    records += [session("p", t, True, 10) for t in common for _ in range(5)]
+    records += [session("p", "cross", True, 10) for _ in range(5)]
+    result = decide(records, "m")
+    assert result["balanced"] is True
+    assert result["tasks"] == sorted(common)
+    assert result["verdict"] == "平台臂没有明显变差"
+    assert result["enough_samples"] is True
+    # 只平台臂跑的题不进两臂的计数和通过数。
+    assert "cross" not in result["sessions"]["p"]
+    assert result["passed"] == {"a": 15, "p": 15}
+
+
+def test_a_common_task_missing_samples_still_gives_no_verdict_next_to_platform_only_tasks() -> None:
+    records = [session("a", "write", True, 10) for _ in range(4)]
+    records += [session("p", "write", True, 10) for _ in range(5)]
+    records += [session("p", "cross", True, 10) for _ in range(5)]
+    result = decide(records, "m")
+    assert result["balanced"] is False
+    assert result["verdict"] is None
+
+
+def test_a_non_platform_only_task_the_a_arm_never_ran_is_not_balanced() -> None:
+    # 臂 A 一次都没跑 fix（不是只在平台臂上跑的题）：缺样本，不能悄悄略过。
+    records = [session("a", "write", True, 10) for _ in range(5)]
+    records += [session("p", "write", True, 10) for _ in range(5)]
+    records += [session("p", "fix", True, 10) for _ in range(5)]
+    assert decide(records, "m")["verdict"] is None
+
+
 def test_exactly_one_fewer_pass_still_satisfies_criterion_one() -> None:
     records = [session("a", "write", True, 10)] * 5
     records += [session("p", "write", True, 10)] * 4 + [session("p", "write", False, 10, "其他")]
