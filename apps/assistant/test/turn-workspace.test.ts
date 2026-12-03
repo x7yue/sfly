@@ -154,3 +154,50 @@ it("打码之后真正要发送的事件超限：不提交（分支不动）、�
 	expect(done?.event).toMatchObject({ type: "notice", kind: "commit_skipped" });
 	expect(safeGit(workdir, "rev-parse", "HEAD").trim()).toBe(head);
 });
+
+it("没有有效基准、写基准失败（存储抛错）：分支不动，这一轮当作提交失败；存储恢复之后下一次还能记下这些改动", async () => {
+	const { events, recorded, workspace } = make();
+	git(workdir, "init", "-q", "-b", "main");
+	writeFileSync(join(workdir, "a.txt"), "a\n");
+	git(workdir, "add", "-A");
+	git(workdir, "-c", "user.name=m", "-c", "user.email=m@m.invalid", "commit", "-q", "-m", "已有");
+	const head = safeGit(workdir, "rev-parse", "HEAD").trim();
+	writeFileSync(join(workdir, "left.txt"), "left\n");
+	// 数据目录写不了：set 抛错。
+	const realSet = recorded.set.bind(recorded);
+	recorded.set = () => {
+		throw new Error("写不了数据目录");
+	};
+	await workspace.prepare(
+		session,
+		turnNumber(1, () => true),
+	);
+	// 分支没有前移：基准没存下就不能动分支。
+	expect(safeGit(workdir, "rev-parse", "HEAD").trim()).toBe(head);
+	expect(events).toEqual([]);
+	// 存储恢复：下一轮开始前的补提交照常记下 left.txt。
+	recorded.set = realSet;
+	await workspace.prepare(
+		session,
+		turnNumber(2, () => false),
+	);
+	expect(events).toHaveLength(1);
+	expect(events[0]).toMatchObject({ files: [{ path: "left.txt" }] });
+});
+
+it("基准存下之后读回来对不上（写进去的丢了）：同样不动分支", async () => {
+	const { events, recorded, workspace } = make();
+	git(workdir, "init", "-q", "-b", "main");
+	writeFileSync(join(workdir, "a.txt"), "a\n");
+	git(workdir, "add", "-A");
+	git(workdir, "-c", "user.name=m", "-c", "user.email=m@m.invalid", "commit", "-q", "-m", "已有");
+	const head = safeGit(workdir, "rev-parse", "HEAD").trim();
+	writeFileSync(join(workdir, "left.txt"), "left\n");
+	recorded.set = () => {};
+	await workspace.prepare(
+		session,
+		turnNumber(1, () => false),
+	);
+	expect(safeGit(workdir, "rev-parse", "HEAD").trim()).toBe(head);
+	expect(events).toEqual([]);
+});

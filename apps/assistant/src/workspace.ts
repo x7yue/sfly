@@ -522,7 +522,21 @@ export async function commitChanges(
 					.toString("utf8")
 					.trim()
 			: EMPTY_TREE;
-		const baseTree = await filtered(recordedTree ?? headTree);
+		// 平台上次记下的提交的树读得出来、过滤得了才用它：旧提交和顶层树还在、某个子树对象缺失时 `read-tree` 退出码非零，
+		// 和「记下的提交读不出来」一样退回和 HEAD 比（只认 git 的非零退出；取消、连不上工作台照样往外抛）。
+		let useRecorded = recordedTree !== undefined;
+		let baseTree: string;
+		if (recordedTree !== undefined) {
+			try {
+				baseTree = await filtered(recordedTree);
+			} catch (error) {
+				if (!(error instanceof WorkspaceError)) throw error;
+				useRecorded = false;
+				baseTree = await filtered(headTree);
+			}
+		} else {
+			baseTree = await filtered(headTree);
+		}
 		if (tree === baseTree) {
 			const nested = await nestedRepositories(agent, {
 				args: stageFlags,
@@ -532,13 +546,13 @@ export async function commitChanges(
 			});
 			return {
 				result: undefined,
-				recorded: recordedTree ? input.recorded : parent,
+				recorded: useRecorded ? input.recorded : parent,
 				...(nested && { nested }),
 			};
 		}
-		let note = recordedTree ? undefined : fallbackNote(input.recorded, parent);
+		let note = useRecorded ? undefined : fallbackNote(input.recorded, parent);
 		// 这一轮实际比较用的基准提交（见 CommitInput.beforeMove）。
-		let baseCommit = recordedTree ? (input.recorded as string) : (parent ?? EMPTY_TREE);
+		let baseCommit = useRecorded ? (input.recorded as string) : (parent ?? EMPTY_TREE);
 
 		// 先取统计和差异、核对上限和调用方的检查，都过了才建提交对象：不提交的这一轮不留提交对象（只有没人引用的树和文件）。
 		let files: CommitFile[] = [];
@@ -581,7 +595,8 @@ export async function commitChanges(
 				} catch (error) {
 					// 平台上次记下的提交的树在、但取差异要读的对象不在或被写坏了（git 退出码非零）：和「记下的提交读不出来」一样退回和 HEAD 比，
 					// 不能让每一轮都为这个失败下去。别的错（工作台不回话、被放弃）不在这里处理。
-					if (!(error instanceof WorkspaceError) || !recordedTree) throw error;
+					if (!(error instanceof WorkspaceError) || !useRecorded) throw error;
+					useRecorded = false;
 					note = fallbackNote(input.recorded, parent);
 					baseCommit = parent ?? EMPTY_TREE;
 					summary = await summarize(await filtered(headTree));
@@ -596,7 +611,7 @@ export async function commitChanges(
 				if (!(error instanceof TooManyChanges)) throw error;
 				return {
 					result: undefined,
-					recorded: recordedTree ? input.recorded : parent,
+					recorded: useRecorded ? input.recorded : parent,
 					tooMany: error.files === undefined ? {} : { files: error.files },
 				};
 			}
@@ -709,8 +724,10 @@ async function excludeFromIndex(
 	env: Record<string, string>,
 ): Promise<void> {
 	must(
+		// `-f`：私有的临时索引不依赖工作区和 HEAD，无条件拿掉。不带它时 git 要求索引里的内容和 HEAD 或工作区至少一边相同，
+		// 旧基准里跟踪的 `.venv` 文件后来被改过（和 HEAD、磁盘都不一样）就报错退出，连普通文件也记不下来（#752 第 2 轮）。
 		await run(
-			["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ...EXCLUDED_FROM_COMMITS],
+			["rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch", "--", ...EXCLUDED_FROM_COMMITS],
 			env,
 		),
 		"git rm --cached",
@@ -728,7 +745,7 @@ async function excludeFromIndex(
 	}
 	if (links.length > 0) {
 		must(
-			await run(["rm", "-q", "--cached", "--ignore-unmatch", "--", ...links], env),
+			await run(["rm", "-f", "-q", "--cached", "--ignore-unmatch", "--", ...links], env),
 			"git rm --cached",
 		);
 	}

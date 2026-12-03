@@ -100,7 +100,7 @@ export class TurnWorkspace {
 				diffExtraBytes: session.redactor.longestBytes,
 				recorded: this.deps.recorded.get(address, workdir),
 				accept: this.#acceptable(session, first ? 1 : turn.number - 1),
-				beforeMove: (base) => this.#remember(session, address, workdir, base),
+				beforeMove: (base) => this.#persistBase(address, workdir, base),
 			});
 			this.#logIndex(session, turn, outcome.indexError);
 			if (outcome.tooMany) {
@@ -170,6 +170,19 @@ export class TurnWorkspace {
 		this.deps.log(
 			`会话 ${session.id} 第 ${turn.number} 轮：提交已经做成，但把索引换到真的位置没做成（工作台上的 git status 会是旧的）：${this.deps.logs.forLog(session, error)}`,
 		);
+	}
+
+	/**
+	 * 分支动之前把这一轮实际比较用的基准存下来，**存不下就抛错**（不像 {@link #remember} 只记日志）：抛出去的错让 `commitChanges`
+	 * 停在分支动之前（仓库里只多了没人引用的对象），这一轮和之前一样当作提交失败、改动留给下一轮。不然分支照常前移、这一轮又没发出事件，
+	 * 下一次没有旧基准，只能和已经前移的 `HEAD` 比，正好丢掉这一轮的改动（#752 第 2 轮）。存的就是已经存着的值时不重写。
+	 */
+	#persistBase(address: string, workdir: string, base: string): void {
+		if (this.deps.recorded.get(address, workdir) === base) return;
+		this.deps.recorded.set(address, workdir, base);
+		if (this.deps.recorded.get(address, workdir) !== base) {
+			throw new Error("基准没有存下来（读回来的和写的不一样）");
+		}
 	}
 
 	/** 记下平台这一刻在这个工作区的提交（下一轮的基准）。写不了（数据目录满了）只记日志：下一轮退回和 `HEAD` 比。 */
@@ -244,7 +257,7 @@ export class TurnWorkspace {
 				diffExtraBytes: session.redactor.longestBytes,
 				recorded: this.deps.recorded.get(address, workdir),
 				accept: this.#acceptable(session, turn.number),
-				beforeMove: (base) => this.#remember(session, address, workdir, base),
+				beforeMove: (base) => this.#persistBase(address, workdir, base),
 			});
 			this.#logIndex(session, turn, outcome.indexError);
 			if (outcome.tooMany) {

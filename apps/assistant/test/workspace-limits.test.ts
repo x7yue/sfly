@@ -283,6 +283,57 @@ describe("旧基准里被排除的文件、同名的 gitlink、事件检查和�
 		expect(tracked()).toContain("other/dist");
 	});
 
+	it("旧基准里已经跟踪的 .venv 文件内容改了（和 HEAD、磁盘都不一样），另建一个普通文件：普通文件照常记下，不因排除旧文件报错", async () => {
+		write("pkg/.venv/lib/dep.py", "v1\n");
+		write("keep.txt", "keep\n");
+		safeGit(workdir, "init", "-q", "-b", "main");
+		model("add", "-A", "-f");
+		model("commit", "-q", "-m", "旧的，带着 .venv");
+		recorded = safeGit(workdir, "rev-parse", "HEAD").trim();
+		// 模型把依赖文件改了、暂存了，又改了一遍：旧基准里是 v1，HEAD 里是 v1，磁盘上是 v3。
+		write("pkg/.venv/lib/dep.py", "v2\n");
+		model("add", "-f", "pkg/.venv/lib/dep.py");
+		model("commit", "-q", "-m", "又改了依赖");
+		write("pkg/.venv/lib/dep.py", "v3\n");
+		write("report.txt", "report\n");
+		const outcome = await commitChanges(agent, workdir, {
+			message: MESSAGE,
+			author: ALICE,
+			recorded,
+		});
+		expect(outcome.result?.files.map((f) => f.path)).toEqual(["report.txt"]);
+	});
+
+	it("旧基准的提交和顶层树还在、某个子树对象缺失，当前 HEAD 完整：改和 HEAD 比（差异开头写明），不抛错；基准读到的提交号是 HEAD", async () => {
+		write("a.txt", "one\n");
+		write("sub/inner.txt", "inner\n");
+		safeGit(workdir, "init", "-q", "-b", "main");
+		model("add", "-A");
+		model("commit", "-q", "-m", "旧的");
+		// 旧基准要有一个只有它才有的子树：这个子树的对象之后被删了，而当前 HEAD 里没有它。
+		write("only-old/x.txt", "x\n");
+		model("add", "-A");
+		model("commit", "-q", "-m", "带独有子树的旧基准");
+		const oldWithUnique = safeGit(workdir, "rev-parse", "HEAD").trim();
+		const unique = safeGit(workdir, "rev-parse", `${oldWithUnique}:only-old`).trim();
+		safeGit(workdir, "rm", "-r", "-q", "only-old");
+		model("commit", "-q", "-m", "当前 HEAD，没有那个子树");
+		const current = safeGit(workdir, "rev-parse", "HEAD").trim();
+		// 删掉只有旧基准的子树对象。
+		rmSync(join(workdir, ".git", "objects", unique.slice(0, 2), unique.slice(2)), { force: true });
+		expect(() => safeGit(workdir, "cat-file", "-e", unique)).toThrow();
+		expect(safeGit(workdir, "rev-parse", `${oldWithUnique}^{tree}`).trim()).toMatch(/^[0-9a-f]+$/);
+		write("c.txt", "three\n");
+		const outcome = await commitChanges(agent, workdir, {
+			message: MESSAGE,
+			author: ALICE,
+			recorded: oldWithUnique,
+		});
+		expect(outcome.result?.files.map((f) => f.path)).toEqual(["c.txt"]);
+		expect(outcome.result?.note).toContain("读不出来");
+		expect(outcome.result?.note).toContain(current.slice(0, 7));
+	});
+
 	it("改动太多时不建提交对象：仓库里没有没人引用的提交", async () => {
 		write("a.txt", "one\n");
 		await initialize();
