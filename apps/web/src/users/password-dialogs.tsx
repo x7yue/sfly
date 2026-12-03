@@ -1,6 +1,6 @@
 import { domainKey, type UserView, usersApi } from "@sfly/schema";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { callApi } from "#/lib/api";
 import { memberPlain } from "#/lib/member-fields";
@@ -91,8 +91,9 @@ export function CreateUserDialog({
 		cleanup.current();
 		onOpenChange(false);
 	};
-	// 父组件直接把 open 改成 false（没经 close）：同样过期、清空（包括「进行中」，重开之后能再提交）。
-	useEffect(() => {
+	// 父组件直接把 open 改成 false（没经 close）：同样过期、清空（包括「进行中」，重开之后能再提交）。用布局 effect：在 DOM 提交之后、
+	// 绘制之前同步清空，不等普通 effect（退场的节点还挂着时框里不能还有密码）。
+	useLayoutEffect(() => {
 		if (!open) cleanup.current();
 	}, [open]);
 
@@ -255,7 +256,7 @@ export function ResetPasswordDialog({
 		cleanup.current();
 		onOpenChange(false);
 	};
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (!open) cleanup.current();
 	}, [open]);
 	const revalidate = () => {

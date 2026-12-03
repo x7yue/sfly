@@ -42,6 +42,9 @@ describe("带密码的弹窗不让密码进共享的缓存", () => {
 		expect(text.match(/gate\.current\.reset\(\)/g)).toHaveLength(2);
 		expect(text.match(/clearPasswords\(refs\)/g)).toHaveLength(2);
 		expect(text.match(/cleanup\.current\(\)/g)).toHaveLength(4);
+		// 父组件直接置 open=false 的清理在布局阶段（绘制之前），不是普通 effect。时机本身由 e2e 的「父组件直接把 open 置成 false」验证。
+		expect(text).not.toMatch(/\buseEffect\(/);
+		expect(text.match(/useLayoutEffect\(/g)).toHaveLength(2);
 	});
 
 	it("请求状态里只有「进行中」和给人看的一句话：不保存错误对象（带 details、cause）", () => {

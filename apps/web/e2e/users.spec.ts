@@ -412,3 +412,114 @@ for (const how of ["取消", "Esc"] as const) {
 		});
 	}
 }
+
+// 父组件直接把 open 置成 false（不经弹窗自己的 close）：关闭提交的那一刻（MutationObserver 的回调在 DOM 提交之后、绘制之前、
+// 普通的 useEffect 之前）两个密码框已经是空的，节点还挂着。页面上没有哪个按钮会这样关，所以从弹窗的 React fiber 往上找
+// 那个持有 `true` 的 open 状态，直接把它设成 false（等于父组件改了 prop）。
+for (const which of ["建用户", "重置密码"] as const) {
+	test(`${which}弹窗：父组件直接把 open 置成 false，关闭提交的那一刻两个密码框已经是空的，节点还挂着`, async ({
+		page,
+	}) => {
+		const typed = "typed-parent-closes-1";
+		await page.goto("/admin/users");
+		if (which === "建用户") {
+			await page.getByRole("button", { name: "建用户" }).click();
+			await fillNewUser(page, { login: "parentclose", name: "x", password: typed });
+		} else {
+			await page.locator('[data-user="tester"]').getByRole("button", { name: "重置密码" }).click();
+			const reset = page.getByRole("dialog", { name: /重置 .* 的密码/ });
+			await reset.getByLabel(/^新密码/).fill(typed);
+			await reset.getByLabel(/^再输入一遍新密码/).fill(typed);
+		}
+		const seen = await page.evaluate(
+			() =>
+				new Promise<{ before: string[]; atCommit: string[]; mounted: boolean; closedBy: string }>(
+					(resolve, reject) => {
+						type Hook = {
+							memoizedState: unknown;
+							next: Hook | null;
+							queue?: { dispatch?: (v: boolean) => void };
+						};
+						type Fiber = {
+							return: Fiber | null;
+							memoizedState: Hook | null;
+							memoizedProps: Record<string, unknown> | null;
+							tag: number;
+						};
+						const boxes = [
+							...document.querySelectorAll<HTMLInputElement>('input[type="password"]'),
+						];
+						const before = boxes.map((box) => box.value);
+						const dialog = boxes[0]?.closest('[role="dialog"]');
+						if (!dialog) return reject(new Error("没有弹窗"));
+						const key = Object.keys(dialog).find((k) => k.startsWith("__reactFiber$"));
+						// 先找到我们自己的弹窗组件（props 里有 open、onOpenChange，和 onCreated 或 user），再从它的父组件往上找 open 状态：
+						// 不能从弹窗的 DOM 往上直接找，中间的第三方组件里也有值为 true 的状态。
+						let own = (dialog as unknown as Record<string, Fiber>)[key as string] ?? null;
+						while (own) {
+							const props = own.memoizedProps;
+							if (
+								own.tag === 0 &&
+								props &&
+								props.open === true &&
+								typeof props.onOpenChange === "function" &&
+								("onCreated" in props || "user" in props)
+							)
+								break;
+							own = own.return;
+						}
+						if (!own) return reject(new Error("找不到我们自己的弹窗组件"));
+						let fiber: Fiber | null = own.return;
+						let dispatch: ((v: boolean) => void) | undefined;
+						// 往上找最近的、持有值为 true 的布尔状态（父组件里的 open）的函数组件。
+						for (; fiber && !dispatch; fiber = fiber.return) {
+							if (fiber.tag !== 0) continue;
+							for (let hook = fiber.memoizedState; hook; hook = hook.next) {
+								if (hook.memoizedState === true && hook.queue?.dispatch) {
+									dispatch = hook.queue.dispatch;
+									break;
+								}
+							}
+						}
+						if (!dispatch) return reject(new Error("找不到父组件的 open 状态"));
+						// 在这次渲染提交（含布局阶段）之后、普通 useEffect 之前读。调度器在一个任务里会接着跑下一个任务（包括提交里新排的 useEffect），
+						// 除非这个任务已经超过 5 毫秒：所以提交里的第一次 DOM 修改忙等 30 毫秒，让调度器在提交之后让出，useEffect 留到下一个宏任务；
+						// MutationObserver 的回调是这个宏任务结束时的微任务，正好看到「提交和布局阶段做完、useEffect 还没跑」的状态。
+						const slow = Node.prototype.removeChild;
+						const slowSet = Element.prototype.setAttribute;
+						let armed = true;
+						const stall = () => {
+							if (!armed) return;
+							armed = false;
+							const start = performance.now();
+							while (performance.now() - start < 30);
+							Node.prototype.removeChild = slow;
+							Element.prototype.setAttribute = slowSet;
+						};
+						Node.prototype.removeChild = function <T extends Node>(this: Node, child: T): T {
+							stall();
+							return slow.call(this, child) as T;
+						};
+						Element.prototype.setAttribute = function (this: Element, name: string, value: string) {
+							stall();
+							return slowSet.call(this, name, value);
+						};
+						const watcher = new MutationObserver(() => {
+							watcher.disconnect();
+							resolve({
+								before,
+								atCommit: boxes.map((box) => box.value),
+								mounted: boxes.every((box) => box.isConnected),
+								closedBy: "mutation",
+							});
+						});
+						watcher.observe(document.body, { attributes: true, childList: true, subtree: true });
+						dispatch(false);
+					},
+				),
+		);
+		expect(seen.before).toEqual([typed, typed]);
+		expect(seen.atCommit).toEqual(["", ""]);
+		expect(seen.mounted, "读的时候节点还挂着").toBe(true);
+	});
+}
