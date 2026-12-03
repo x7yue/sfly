@@ -487,8 +487,23 @@ export const CommitFile = z.object({
 });
 export type CommitFile = z.infer<typeof CommitFile>;
 
-/** 字符串的 UTF-8 字节数（浏览器和 Node 都有 `TextEncoder`，不用 `Buffer`）。 */
-const utf8Bytes = (text: string): number => new TextEncoder().encode(text).length;
+/** 字符串的 UTF-8 字节数（自己数：这个包的有些使用方没有 `TextEncoder` 和 `Buffer` 的类型；不成对的代理码元按 3 字节，和 Node 的编码一致）。 */
+function utf8Bytes(text: string): number {
+	let bytes = 0;
+	for (let i = 0; i < text.length; i += 1) {
+		const unit = text.charCodeAt(i);
+		if (unit < 0x80) bytes += 1;
+		else if (unit < 0x800) bytes += 2;
+		else if (unit >= 0xd800 && unit <= 0xdbff && i + 1 < text.length) {
+			const next = text.charCodeAt(i + 1);
+			if (next >= 0xdc00 && next <= 0xdfff) {
+				bytes += 4;
+				i += 1;
+			} else bytes += 3;
+		} else bytes += 3;
+	}
+	return bytes;
+}
 
 /**
  * 一轮结束时工作区的提交：提交号 `hash`、改了哪些文件、差异（超过 {@link SESSION_EVENT_LIMITS} 的

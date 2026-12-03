@@ -470,6 +470,24 @@ describe("platform（commit）事件的上限（#752）", () => {
 		expect(commit({ diff: over }).success).toBe(false);
 	});
 
+	it("字节数和 TextEncoder 一致：ASCII、两字节、中文、成对的代理（表情）、不成对的代理", () => {
+		const diff = (text: string) => commit({ diff: text }).success;
+		const limit = SESSION_EVENT_LIMITS.commitDiffBytes;
+		for (const [unit, size] of [
+			["a", 1],
+			["é", 2],
+			["中", 3],
+			["😀", 4],
+			["\ud800", 3],
+		] as const) {
+			const fits = unit.repeat(Math.floor(limit / size));
+			const over = unit.repeat(Math.floor(limit / size) + 1);
+			expect(new TextEncoder().encode(fits).length).toBeLessThanOrEqual(limit);
+			expect(new TextEncoder().encode(over).length).toBeGreaterThan(limit);
+			expect([diff(fits), diff(over)], JSON.stringify(unit)).toEqual([true, false]);
+		}
+	});
+
 	it("路径合计也按 UTF-8 字节算：字符数不到上限的中文路径超限", () => {
 		const limit = 2 * SESSION_EVENT_LIMITS.commitFilePathBytes;
 		const one = "文".repeat(Math.floor(limit / 3)); // 恰好不超
