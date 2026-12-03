@@ -1,16 +1,19 @@
-// 助手的话的解析预算（#769）的 Web Worker：用和页面同一套解析（react-markdown 加 remark-gfm、同样的脚注选项）把文字解析并渲染成 HTML 字符串，
+// 助手的话的解析预算（#769）的 Web Worker：用和页面同一份解析流水线（`markdown-pipeline.ts`：remark-gfm、`rehypeWrapText`、脚注选项）把文字解析、转换并渲染成 HTML 字符串（不含页面的自定义组件），
 // 只为量时间、看会不会出错；页面在主线程不拿它的结果（见 `markdown-budget.ts`）。超过预算页面直接把这个 Worker 结束掉，卡住的只是它。
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { FOOTNOTES } from "./markdown-footnotes";
+import { REHYPE_PLUGINS, REMARK_PLUGINS, REMARK_REHYPE_OPTIONS } from "./markdown-pipeline";
 
 export type BudgetRequest = { id: number; text: string };
 export type BudgetReply = { type: "ready" } | { type: "done"; id: number; ok: boolean };
 
 const render = (text: string) =>
 	renderToStaticMarkup(
-		<ReactMarkdown remarkPlugins={[remarkGfm]} remarkRehypeOptions={FOOTNOTES}>
+		<ReactMarkdown
+			remarkPlugins={REMARK_PLUGINS}
+			rehypePlugins={REHYPE_PLUGINS}
+			remarkRehypeOptions={REMARK_REHYPE_OPTIONS}
+		>
 			{text}
 		</ReactMarkdown>,
 	);

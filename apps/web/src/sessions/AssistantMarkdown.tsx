@@ -11,7 +11,6 @@ import {
 	useState,
 } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { UntrustedText } from "#/components/untrusted-text";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { untrustedPlain } from "#/lib/untrusted-text";
@@ -24,7 +23,14 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import { GATE_MIN_CHARS, sharedBudget } from "./markdown-budget";
-import { FOOTNOTES } from "./markdown-footnotes";
+import {
+	MAX_TREE_DEPTH,
+	MarkdownTooDeepError,
+	REHYPE_PLUGINS,
+	REMARK_PLUGINS,
+	REMARK_REHYPE_OPTIONS,
+	rehypeWrapText,
+} from "./markdown-pipeline";
 import { FollowContext } from "./timeline-follow";
 
 /**
@@ -75,7 +81,9 @@ export function AssistantMarkdown({
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 渲染出的文字（`shown`）变了才需要跟一次
 	useLayoutEffect(() => follow(), [shown, follow]);
 	const budgeted = useParseBudget(unsafe ? "" : shown);
-	if (unsafe || budgeted === null || !budgeted.ok) return <PlainText text={shown} />;
+	// 还在量（没有结论）：先显示纯文字，标 `data-pending`，和「量过了、超了预算」的最终状态分得开（e2e 据此区分等待和回退）。
+	if (budgeted === null) return <PlainText text={shown} pending />;
+	if (unsafe || !budgeted.ok) return <PlainText text={shown} />;
 	return (
 		<MarkdownBoundary text={budgeted.text} streaming={streaming}>
 			<Parsed text={budgeted.text} />
@@ -135,9 +143,13 @@ function useThrottledText(text: string, intervalMs: number): string {
 }
 
 /** 纯文字的显示（嵌套太深、渲染出错时）：保留换行，经 `UntrustedText`。 */
-function PlainText({ text }: { text: string }) {
+function PlainText({ text, pending }: { text: string; pending?: boolean }) {
 	return (
-		<div data-fallback="plain" className="whitespace-pre-wrap">
+		<div
+			data-fallback="plain"
+			data-pending={pending ? "true" : undefined}
+			className="whitespace-pre-wrap"
+		>
 			<UntrustedText text={text} mode="text" />
 		</div>
 	);
@@ -148,24 +160,16 @@ function Parsed({ text }: { text: string }) {
 	return useMemo(
 		() => (
 			<ReactMarkdown
-				remarkPlugins={[remarkGfm]}
-				rehypePlugins={[rehypeWrapText]}
+				remarkPlugins={REMARK_PLUGINS}
+				rehypePlugins={REHYPE_PLUGINS}
 				components={COMPONENTS}
-				remarkRehypeOptions={FOOTNOTES}
+				remarkRehypeOptions={REMARK_REHYPE_OPTIONS}
 			>
 				{text}
 			</ReactMarkdown>
 		),
 		[text],
 	);
-}
-
-/** 解析出来的树比 {@link MAX_TREE_DEPTH} 还深（{@link rehypeWrapText} 抛的）：不去渲染它。 */
-export class MarkdownTooDeepError extends Error {
-	constructor() {
-		super(`Markdown 的嵌套超过 ${MAX_TREE_DEPTH} 层`);
-		this.name = "MarkdownTooDeepError";
-	}
 }
 
 /**
@@ -292,60 +296,6 @@ export const tooManyOpenBrackets = (text: string): boolean => {
 	return images > MAX_IMAGE_OPENERS || brackets > MAX_OPEN_BRACKETS;
 };
 
-/** hast 树里的一个节点（只写这里用到的几项：不依赖 `@types/hast`）。 */
-interface HastNode {
-	type: string;
-	value?: string;
-	tagName?: string;
-	properties?: Record<string, unknown>;
-	children?: HastNode[];
-}
-
-/** 只有空格、制表符、换行的文字：表格和列表的元素之间的换行，react-markdown 自己会处理，不换成元素。 */
-const ONLY_WHITESPACE = /^[ \t\n\r]*$/;
-
-/**
- * 解析出来的树最深允许多少层（根是第 0 层）：正常的话列表嵌三五层、引用两三层，十来层；复审 #762 量到的几千层、一千多层会让浏览器崩。
- * 一层 `ul` 加一层 `li` 算两层，所以 64 层够嵌三十层的列表。
- */
-export const MAX_TREE_DEPTH = 64;
-
-/**
- * rehype 插件：把树里**所有**文字节点——包括 `raw`（react-markdown 不开 `rehype-raw` 时会把块级和行内的 HTML 当文字显示）——换成
- * `span` 元素，里面是那段文字；`span` 组件统一把它交给 `UntrustedText`。代码块（`pre` 里面）的文字不动，由 `pre` 自己显示。
- * 只有空白的文字不动。不递归（用栈）：树很深也不会爆栈。
- *
- * **同一趟遍历里量树的深度**：超过 {@link MAX_TREE_DEPTH} 抛 {@link MarkdownTooDeepError}（`AssistantMarkdown` 的错误边界接住，退回纯文字），
- * 不论这么深的树是怎么写出来的（行首的引用、脚注定义里的引用、别的什么），深的 DOM 一个都到不了浏览器。
- */
-export function rehypeWrapText() {
-	return (tree: HastNode) => {
-		const stack: [node: HastNode, inPre: boolean, depth: number][] = [[tree, false, 0]];
-		for (let top = stack.pop(); top !== undefined; top = stack.pop()) {
-			const [node, inPre, depth] = top;
-			const children = node.children;
-			if (!children) continue;
-			const insidePre = inPre || (node.type === "element" && node.tagName === "pre");
-			for (let i = 0; i < children.length; i += 1) {
-				const child = children[i] as HastNode;
-				if (child.type === "text" || child.type === "raw") {
-					const value = child.value ?? "";
-					if (insidePre || ONLY_WHITESPACE.test(value)) continue;
-					children[i] = {
-						type: "element",
-						tagName: "span",
-						properties: {},
-						children: [{ type: "text", value }],
-					};
-				} else if (child.children) {
-					if (depth + 1 > MAX_TREE_DEPTH) throw new MarkdownTooDeepError();
-					stack.push([child, insidePre, depth + 1]);
-				}
-			}
-		}
-	};
-}
-
 /** 链接的主机名；不是 http(s) 的绝对地址时为 null。 */
 export function linkHost(href: string | undefined): string | null {
 	if (href === undefined) return null;
@@ -469,3 +419,6 @@ const COMPONENTS: Components = {
 	th: ({ children }) => <TableHead>{children}</TableHead>,
 	td: ({ children }) => <TableCell>{children}</TableCell>,
 };
+
+// 测试和别处从这里取（定义在 markdown-pipeline.ts：Worker 和页面用同一份）。
+export { MarkdownTooDeepError, MAX_TREE_DEPTH, rehypeWrapText };

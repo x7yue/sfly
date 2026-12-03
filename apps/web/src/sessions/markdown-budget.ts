@@ -38,7 +38,7 @@ type Job = { text: string; resolvers: Set<(verdict: boolean | null) => void> };
 
 export function createBudget(
 	spawn: () => BudgetWorker,
-	options: { budgetMs?: number; startupMs?: number; now?: () => number } = {},
+	options: { budgetMs?: number; startupMs?: number } = {},
 ): Budget {
 	const budgetMs = options.budgetMs ?? BUDGET_MS;
 	const startupMs = options.startupMs ?? STARTUP_MS;

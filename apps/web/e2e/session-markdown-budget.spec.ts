@@ -44,9 +44,14 @@ test("解析预算（#769）：嵌套交替的强调、脚注里连写的 `>`（
 	await expect(messages).toHaveCount(3);
 	// 嵌套强调那条：只要求页面没被它卡住（下面的断言能在时限内做完）；脚注里连写的 `>` 那条必须退回纯文字。
 	await expect(messages.nth(0)).toContainText("a");
-	await expect(messages.nth(1).locator('[data-fallback="plain"]')).toBeVisible();
+	// 最终的回退状态：纯文字且不再是「还在量」（`data-pending`）。
+	await expect(
+		messages.nth(1).locator('[data-fallback="plain"]:not([data-pending])'),
+	).toBeVisible();
+	// 页面没被卡住：这时还能操作（输入框可点）。
+	await expect(page.getByRole("textbox", { name: "接着说" })).toBeEnabled();
 	await expect(messages.nth(2).locator("table").first()).toBeVisible({ timeout: 15_000 });
-	await expect(messages.nth(2).locator('[data-fallback="plain"]')).toHaveCount(0);
+	await expect(messages.nth(2).locator("[data-fallback=plain]")).toHaveCount(0);
 	await expect(messages.nth(2).locator("li").first()).toBeVisible();
 	// 两条病态的各自最多一个预算（1500 毫秒）加开销，整页十几秒内能用（耗时只作上限）。
 	expect(Date.now() - start).toBeLessThan(30_000);
