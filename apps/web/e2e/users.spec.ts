@@ -297,3 +297,73 @@ test("弹窗取消、关掉之后输入当场清掉（不等下次打开）：�
 	await expect(dialog.getByLabel(/^初始密码/)).toHaveValue("");
 	await expect(dialog.getByLabel(/^再输入一遍初始密码/)).toHaveValue("");
 });
+
+// 建用户的请求被扣住的时候（第 2 轮审查）：① 请求发出的那一刻两个密码框已经是空的；② 取消、重新打开、填一份新表之后，
+// 放行旧请求，旧请求的结果不碰新表单（成功不关它、失败不把错误写进去）；成功的话用户列表照样刷新。
+for (const outcome of ["success", "failure"] as const) {
+	test(`建用户的请求在途中取消、重新打开：旧请求${outcome === "success" ? "成功" : "失败"}之后新表单原样不动`, async ({
+		page,
+	}) => {
+		const password = "held-password-123";
+		let release: (() => void) | undefined;
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let atRequest: { password: string; again: string } | undefined;
+		await page.route(
+			(url) => url.pathname === "/api/users",
+			async (route) => {
+				if (route.request().method() !== "POST") return route.fallback();
+				// 请求到这里时，页面上的两个密码框是什么。
+				atRequest = await page.evaluate(() => {
+					const boxes = [...document.querySelectorAll<HTMLInputElement>('input[type="password"]')];
+					return { password: boxes[0]?.value ?? "?", again: boxes[1]?.value ?? "?" };
+				});
+				await held;
+				if (outcome === "failure") {
+					return route.fulfill({
+						status: 409,
+						contentType: "application/json",
+						body: JSON.stringify({ error: { code: "login_name_taken", message: "占用了" } }),
+					});
+				}
+				return route.fallback();
+			},
+		);
+		await page.goto("/admin/users");
+		await page.getByRole("button", { name: "建用户" }).click();
+		let dialog = await fillNewUser(page, { login: "heldone", name: "旧", password });
+		await dialog.getByRole("button", { name: "建用户" }).click();
+		await expect.poll(() => atRequest).toEqual({ password: "", again: "" });
+		// 请求还没回来：取消，重新打开，填一份新表。
+		await dialog.getByRole("button", { name: "取消" }).click();
+		await expect(dialog).toBeHidden();
+		await page.getByRole("button", { name: "建用户" }).click();
+		dialog = await fillNewUser(page, {
+			login: "newform",
+			name: "新",
+			password: "other-password-456",
+		});
+		const settled = page.waitForResponse(
+			(r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/users",
+		);
+		release?.();
+		await settled;
+		// 响应回到页面之后让页面处理完（两帧），再看新表单有没有被动过。
+		await page.evaluate(
+			() =>
+				new Promise<void>((done) =>
+					requestAnimationFrame(() => requestAnimationFrame(() => done())),
+				),
+		);
+		await expect(dialog).toBeVisible();
+		await expect(dialog.getByLabel("登录名")).toHaveValue("newform");
+		await expect(dialog.getByLabel("显示名")).toHaveValue("新");
+		await expect(dialog.getByLabel(/^初始密码/)).toHaveValue("other-password-456");
+		await expect(dialog.getByRole("alert")).toHaveCount(0);
+		if (outcome === "success") {
+			// 旧请求建成了：列表刷新后能看到，新表单还开着。
+			await expect(page.locator('[data-user="heldone"]')).toBeVisible();
+		}
+	});
+}

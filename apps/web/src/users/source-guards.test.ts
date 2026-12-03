@@ -25,15 +25,29 @@ describe("带密码的弹窗不让密码进共享的缓存", () => {
 		expect(text).toContain("callApi(usersApi.resetPassword");
 	});
 
-	it('提交之前先清掉密码的状态：setPassword("") 在 await callApi 之前', () => {
+	it("密码输入框非受控，密码不进组件状态：没有 setPassword / setAgain，PasswordFields 不给输入框 value", () => {
+		const dialogs = code(read("password-dialogs.tsx"));
+		expect(dialogs).not.toMatch(/\bsetPassword\b|\bsetAgain\b/);
+		expect(dialogs).not.toMatch(/const \[(password|again)\b/);
+		expect(code(read("PasswordFields.tsx"))).not.toMatch(/\bvalue=/);
+	});
+
+	it("提交经 submitSecret：取值清空在请求之前、过期的请求不碰界面（顺序和行为见 submit.test.ts）", () => {
 		const text = code(read("password-dialogs.tsx"));
-		for (const call of ["callApi(usersApi.create", "callApi(usersApi.resetPassword"]) {
-			const at = text.indexOf(call);
-			const before = text.slice(0, at);
-			expect(before.lastIndexOf('setPassword("")')).toBeGreaterThan(
-				before.lastIndexOf("const body"),
-			);
-		}
+		expect(text.match(/submitSecret\(/g)).toHaveLength(2);
+		expect(text.match(/takePasswords\(refs\)/g)).toHaveLength(2);
+		expect(text.match(/gate: gate\.current/g)).toHaveLength(2);
+		expect(text.match(/onStaleDone:/g)).toHaveLength(2);
+		// 取消、关掉的路径都让在做的请求过期。
+		expect(text.match(/gate\.current\.reset\(\)/g)?.length).toBeGreaterThanOrEqual(4);
+	});
+
+	it("请求状态里只有「进行中」和给人看的一句话：不保存错误对象（带 details、cause）", () => {
+		const text = code(read("password-dialogs.tsx"));
+		expect(text).not.toMatch(/error:\s*unknown|failed:\s*boolean|setRequest\(\{[^}]*\berror\b/);
+		expect(text).toContain("message: string | undefined");
+		// 捕获处换成一句话：describe 是 userActionError。
+		expect(text.match(/describe: \(error\) => userActionError\(/g)).toHaveLength(2);
 	});
 });
 

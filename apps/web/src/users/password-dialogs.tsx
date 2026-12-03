@@ -1,6 +1,6 @@
 import { domainKey, type UserView, usersApi } from "@sfly/schema";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { notify } from "#/components/feedback/notify";
 import { callApi } from "#/lib/api";
 import { memberPlain } from "#/lib/member-fields";
@@ -18,22 +18,22 @@ import {
 import { FormAlert, FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { displayNameProblem, loginNameProblem, passwordProblems, userActionError } from "./form";
-import { PasswordFields, usePasswordRefs } from "./PasswordFields";
+import { PasswordFields, peekPasswords, takePasswords, usePasswordRefs } from "./PasswordFields";
+import { RequestGate, submitSecret } from "./submit";
 
 /**
  * 带明文密码的两个弹窗（建用户、重置密码）。**这个文件里不用 `useMutation`**：它把调用的参数（variables）放进共享的 `MutationCache`
- * 的状态里，请求进行中、成功、失败之后都还在，清输入框清不掉缓存里那一份。这里直接 `callApi`，密码只存在于这次提交的闭包里：
- * 提交时先清掉输入框和组件状态、再发请求；请求的状态（进行中、失败的原因）另存，里面没有密码；取消、关掉弹窗、
- * 成功、失败都不留。`password-dialogs.test.ts` 守着这一点。
+ * 的状态里，请求进行中、成功、失败之后都还在，清输入框清不掉缓存里那一份。这里直接 `callApi`，密码输入框非受控：值只在输入框里，
+ * 提交时经 ref 读出、当场清空，之后才发请求，密码只存在于这次提交的闭包里（顺序、失败时留下什么、关闭重开之后旧请求的影响都在
+ * `submit.ts`，`submit.test.ts` 用可控的 Promise 验证）。请求的状态只有「进行中」和失败的一句话，原始异常不进组件状态。
  */
 
-/** 请求的状态：进行中、失败的原因（接口的错误，里面没有请求体）。 */
+/** 请求的状态：进行中、失败时给人看的一句话（不是错误对象：里面没有 details、cause，更没有请求体）。 */
 interface RequestState {
 	pending: boolean;
-	error: unknown;
-	failed: boolean;
+	message: string | undefined;
 }
-const IDLE: RequestState = { pending: false, error: undefined, failed: false };
+const IDLE: RequestState = { pending: false, message: undefined };
 
 /** 建、重置之后：用户列表重新获取。 */
 function useInvalidateUsers() {
@@ -55,11 +55,12 @@ export function CreateUserDialog({
 }) {
 	const [loginName, setLoginName] = useState("");
 	const [displayName, setDisplayName] = useState("");
-	const [password, setPassword] = useState("");
-	const [again, setAgain] = useState("");
 	const [platformAdmin, setPlatformAdmin] = useState(false);
 	const [submitted, setSubmitted] = useState(false);
 	const [request, setRequest] = useState<RequestState>(IDLE);
+	// 两个密码输入框的提示（只有提示文字，不存值）：输入时按输入框里的值重新算。
+	const [passwordShown, setPasswordShown] = useState<{ password?: string; again?: string }>({});
+	const gate = useRef(new RequestGate());
 	const loginInput = useRef<HTMLInputElement>(null);
 	const nameInput = useRef<HTMLInputElement>(null);
 	const refs = usePasswordRefs();
@@ -67,43 +68,52 @@ export function CreateUserDialog({
 	const clear = () => {
 		setLoginName("");
 		setDisplayName("");
-		setPassword("");
-		setAgain("");
 		setPlatformAdmin(false);
 		setSubmitted(false);
 		setRequest(IDLE);
+		setPasswordShown({});
 	};
-	// 取消、点遮罩、按 Esc、成功：都经这里，输入和请求状态当场清掉（不等下次打开）；弹窗只经它关。
+	// 取消、点遮罩、按 Esc、成功：都经这里，输入和请求状态当场清掉（不等下次打开），在做的请求变成过期的；弹窗只经它关。
 	const close = () => {
+		gate.current.reset();
 		clear();
 		onOpenChange(false);
 	};
+	// 父组件直接把 open 改成 false（没经 close）：在做的请求同样过期。
+	useEffect(() => {
+		if (!open) gate.current.reset();
+	}, [open]);
 
+	const revalidate = () => {
+		const typed = peekPasswords(refs);
+		setPasswordShown(passwordProblems(typed.password, typed.again));
+	};
 	const problems = {
 		login: loginNameProblem(loginName),
 		name: displayNameProblem(displayName),
-		...passwordProblems(password, again),
+		...passwordShown,
 	};
-	const submit = async () => {
-		// 密码只在这个闭包里；输入框和组件状态先清掉，再发请求（失败了也是清掉的，人再输一次）。
-		const body = {
-			login_name: loginName.trim(),
-			display_name: displayName.trim(),
-			password,
-			is_platform_admin: platformAdmin,
-		};
-		setPassword("");
-		setAgain("");
-		setRequest({ pending: true, error: undefined, failed: false });
-		try {
-			const user = await callApi(usersApi.create, { body });
-			close();
-			onCreated(user);
-			await invalidate();
-		} catch (error) {
-			setRequest({ pending: false, error, failed: true });
-		}
-	};
+	const submit = () =>
+		submitSecret({
+			gate: gate.current,
+			// 密码只在这次提交的闭包里：经 ref 读出、输入框当场清空，之后才发请求（失败了也是清掉的，人再输一次）。
+			take: () => ({
+				login_name: loginName.trim(),
+				display_name: displayName.trim(),
+				password: takePasswords(refs).password,
+				is_platform_admin: platformAdmin,
+			}),
+			send: (body) => callApi(usersApi.create, { body }),
+			describe: (error) => userActionError("create", error),
+			onStart: () => setRequest({ pending: true, message: undefined }),
+			onFailed: (message) => setRequest({ pending: false, message }),
+			onDone: (user) => {
+				close();
+				onCreated(user);
+				void invalidate();
+			},
+			onStaleDone: () => void invalidate(),
+		});
 	return (
 		<Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
 			<DialogContent className="w-[440px]">
@@ -112,10 +122,13 @@ export function CreateUserDialog({
 					onSubmit={(e) => {
 						e.preventDefault();
 						setSubmitted(true);
+						const typed = peekPasswords(refs);
+						const passwordNow = passwordProblems(typed.password, typed.again);
+						setPasswordShown(passwordNow);
 						if (problems.login) return loginInput.current?.focus();
 						if (problems.name) return nameInput.current?.focus();
-						if (problems.password) return refs.password.current?.focus();
-						if (problems.again) return refs.again.current?.focus();
+						if (passwordNow.password) return refs.password.current?.focus();
+						if (passwordNow.again) return refs.again.current?.focus();
 						void submit();
 					}}
 				>
@@ -158,10 +171,7 @@ export function CreateUserDialog({
 						</FormField>
 						<PasswordFields
 							label="初始密码"
-							password={password}
-							again={again}
-							onPassword={setPassword}
-							onAgain={setAgain}
+							onInput={revalidate}
 							problems={{
 								password: submitted ? problems.password : undefined,
 								again: submitted ? problems.again : undefined,
@@ -186,7 +196,7 @@ export function CreateUserDialog({
 								</span>
 							</span>
 						</label>
-						{request.failed && <FormAlert>{userActionError("create", request.error)}</FormAlert>}
+						{request.message && <FormAlert>{request.message}</FormAlert>}
 					</DialogBody>
 					<DialogFooter>
 						<Button variant="ghost" onClick={close}>
@@ -212,37 +222,44 @@ export function ResetPasswordDialog({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const [password, setPassword] = useState("");
-	const [again, setAgain] = useState("");
 	const [submitted, setSubmitted] = useState(false);
 	const [request, setRequest] = useState<RequestState>(IDLE);
+	const [problems, setProblems] = useState<{ password?: string; again?: string }>({});
+	const gate = useRef(new RequestGate());
 	const refs = usePasswordRefs();
 	const clear = () => {
-		setPassword("");
-		setAgain("");
 		setSubmitted(false);
 		setRequest(IDLE);
+		setProblems({});
 	};
 	const close = () => {
+		gate.current.reset();
 		clear();
 		onOpenChange(false);
 	};
-	const problems = passwordProblems(password, again);
-	const submit = async () => {
-		const body = { password };
-		setPassword("");
-		setAgain("");
-		setRequest({ pending: true, error: undefined, failed: false });
-		try {
-			await callApi(usersApi.resetPassword, { params: { id: user.id }, body });
-			close();
-			notify.success(
-				`已重置 ${memberPlain("account.name", user.display_name)} 的密码，他的登录已退出`,
-			);
-		} catch (error) {
-			setRequest({ pending: false, error, failed: true });
-		}
+	useEffect(() => {
+		if (!open) gate.current.reset();
+	}, [open]);
+	const revalidate = () => {
+		const typed = peekPasswords(refs);
+		setProblems(passwordProblems(typed.password, typed.again));
 	};
+	const done = `已重置 ${memberPlain("account.name", user.display_name)} 的密码，他的登录已退出`;
+	const submit = () =>
+		submitSecret({
+			gate: gate.current,
+			take: () => ({ password: takePasswords(refs).password }),
+			send: (body) => callApi(usersApi.resetPassword, { params: { id: user.id }, body }),
+			describe: (error) => userActionError("reset-password", error),
+			onStart: () => setRequest({ pending: true, message: undefined }),
+			onFailed: (message) => setRequest({ pending: false, message }),
+			onDone: () => {
+				close();
+				notify.success(done);
+			},
+			// 弹窗已经关过或重开过：重置照样成功了，告诉一声，不碰当前的表单。
+			onStaleDone: () => notify.success(done),
+		});
 	return (
 		<Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
 			<DialogContent className="w-[420px]">
@@ -251,8 +268,11 @@ export function ResetPasswordDialog({
 					onSubmit={(e) => {
 						e.preventDefault();
 						setSubmitted(true);
-						if (problems.password) refs.password.current?.focus();
-						else if (problems.again) refs.again.current?.focus();
+						const typed = peekPasswords(refs);
+						const now = passwordProblems(typed.password, typed.again);
+						setProblems(now);
+						if (now.password) refs.password.current?.focus();
+						else if (now.again) refs.again.current?.focus();
 						else void submit();
 					}}
 				>
@@ -266,10 +286,7 @@ export function ResetPasswordDialog({
 					<DialogBody>
 						<PasswordFields
 							label="新密码"
-							password={password}
-							again={again}
-							onPassword={setPassword}
-							onAgain={setAgain}
+							onInput={revalidate}
 							problems={{
 								password: submitted ? problems.password : undefined,
 								again: submitted ? problems.again : undefined,
@@ -277,9 +294,7 @@ export function ResetPasswordDialog({
 							passwordRef={refs.password}
 							againRef={refs.again}
 						/>
-						{request.failed && (
-							<FormAlert>{userActionError("reset-password", request.error)}</FormAlert>
-						)}
+						{request.message && <FormAlert>{request.message}</FormAlert>}
 					</DialogBody>
 					<DialogFooter>
 						<Button variant="ghost" onClick={close}>
