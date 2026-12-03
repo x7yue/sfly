@@ -32,6 +32,13 @@ export const SESSION_EVENT_LIMITS = {
 	toolResultBytes: 16 * 1024,
 	/** `platform`（`commit`）的差异。 */
 	commitDiffBytes: 64 * 1024,
+	/**
+	 * `platform`（`commit`）里 `files` 最多几个文件；超过的改动助手服务这一轮不提交（发 `commit_skipped` 提示），控制面也不收
+	 * 超过的事件（{@link PlatformCommitEvent}，#752）。
+	 */
+	commitFiles: 1000,
+	/** 助手服务提交时 `files` 里全部路径加起来最多这么多字节；超过同样算改动太多（控制面收的上限是它的两倍，留给打码的余量）。 */
+	commitFilePathBytes: 128 * 1024,
 	/** `snapshot.running_tool.output`：在跑的工具已经输出的最后一段。 */
 	runningToolOutputBytes: 16 * 1024,
 } as const;
@@ -121,11 +128,12 @@ export type ErrorClass = z.infer<typeof ErrorClass>;
  * 提示（`notice`）的种类。助手服务产生的：`retry` 正在重试、`retry_end` 重试结束、`compaction` 压缩了上下文、
  * `steer_dropped` 插话没有送到模型（停止、到了上限、结束会话时还没送到，或者这一轮因为别的原因结束了；每句各一条，**必须带**这句话的
  * `message_id`；插话命令回 409 或者没有得到 202、控制面自己补这一轮的结局时，没有确认送到的话的 `steer_dropped` 由控制面写，规则见
- * 助手服务协议「插话」一节）、`context_reset` 接不上之前的上下文，换成了一段摘要；
+ * 助手服务协议「插话」一节）、`context_reset` 接不上之前的上下文，换成了一段摘要、`commit_skipped` 这一轮工作区里的改动太多
+ * （文件数或路径总长超过 {@link SESSION_EVENT_LIMITS} 的 `commitFiles`、`commitFilePathBytes`），平台没有提交，改动还在工作区里（#752）；
  * 控制面产生的：`queue_cancelled` 排队中的话因停止没有交给助手（**必须带**这句话的 `message_id`；`message` 固定写「这句话排队时被取消了，
  * 没有交给助手」）、`events_lost` 控制面和助手服务断开太久，这一段过程没有记下。
  * 产生：`retry`、`retry_end`、`compaction` #540；`steer_dropped`、`queue_cancelled` #544；
- * `events_lost`、`context_reset` #545。
+ * `events_lost`、`context_reset` #545；`commit_skipped` #752。
  */
 export const NoticeKind = z.enum([
 	"retry",
@@ -135,6 +143,7 @@ export const NoticeKind = z.enum([
 	"queue_cancelled",
 	"events_lost",
 	"context_reset",
+	"commit_skipped",
 ]);
 export type NoticeKind = z.infer<typeof NoticeKind>;
 
@@ -145,6 +154,7 @@ export const AssistantNoticeKind = NoticeKind.extract([
 	"compaction",
 	"steer_dropped",
 	"context_reset",
+	"commit_skipped",
 ]);
 export type AssistantNoticeKind = z.infer<typeof AssistantNoticeKind>;
 
@@ -477,6 +487,24 @@ export const CommitFile = z.object({
 });
 export type CommitFile = z.infer<typeof CommitFile>;
 
+/** 字符串的 UTF-8 字节数（自己数：这个包的有些使用方没有 `TextEncoder` 和 `Buffer` 的类型；不成对的代理码元按 3 字节，和 Node 的编码一致）。 */
+function utf8Bytes(text: string): number {
+	let bytes = 0;
+	for (let i = 0; i < text.length; i += 1) {
+		const unit = text.charCodeAt(i);
+		if (unit < 0x80) bytes += 1;
+		else if (unit < 0x800) bytes += 2;
+		else if (unit >= 0xd800 && unit <= 0xdbff && i + 1 < text.length) {
+			const next = text.charCodeAt(i + 1);
+			if (next >= 0xdc00 && next <= 0xdfff) {
+				bytes += 4;
+				i += 1;
+			} else bytes += 3;
+		} else bytes += 3;
+	}
+	return bytes;
+}
+
 /**
  * 一轮结束时工作区的提交：提交号 `hash`、改了哪些文件、差异（超过 {@link SESSION_EVENT_LIMITS} 的
  * `commitDiffBytes` 只留头部，`truncated` 标出）。`turn` 是这个提交属于第几轮（被打断那一轮的补提交在下一轮的事件流里
@@ -487,8 +515,20 @@ export const PlatformCommitEvent = z.object({
 	kind: z.literal("commit"),
 	turn: z.int().min(1),
 	hash: z.string().min(1),
-	files: z.array(CommitFile),
-	diff: z.string(),
+	/** 最多 {@link SESSION_EVENT_LIMITS} 的 `commitFiles` 个，路径加起来不超过 `commitFilePathBytes` 的两倍（UTF-8 字节，#752）。 */
+	files: z
+		.array(CommitFile)
+		.max(SESSION_EVENT_LIMITS.commitFiles)
+		.refine(
+			(files) =>
+				files.reduce((total, file) => total + utf8Bytes(file.path), 0) <=
+				2 * SESSION_EVENT_LIMITS.commitFilePathBytes,
+			"文件路径加起来太长",
+		),
+	/** 最多 `commitDiffBytes` 个 UTF-8 字节（助手服务先截断再发；这里按字节验，不按 UTF-16 的长度）。 */
+	diff: z
+		.string()
+		.refine((text) => utf8Bytes(text) <= SESSION_EVENT_LIMITS.commitDiffBytes, "差异太长"),
 	truncated: z.boolean(),
 });
 

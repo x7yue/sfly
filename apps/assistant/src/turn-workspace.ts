@@ -1,4 +1,4 @@
-import type { AssistantEvent } from "@sfly/schema";
+import { type AssistantEvent, PlatformCommitEvent } from "@sfly/schema";
 import { WORKBENCH_UNREACHABLE, WorkbenchError } from "./agent.js";
 import type { Clock } from "./clock.js";
 import type { LogRedaction } from "./log-redaction.js";
@@ -10,6 +10,7 @@ import {
 } from "./session-options.js";
 import type { CommitRun, Session, Turn, TurnCommit } from "./session-state.js";
 import {
+	type CommitResult,
 	commitChanges,
 	commitEventBody,
 	ensureRepository,
@@ -31,6 +32,8 @@ export interface TurnWorkspaceDeps {
 	logs: LogRedaction;
 	/** 整理工作区时补提交的 `platform` 事件，按会话管理发事件的那条路发（打码、存得进去），在「这一轮还没结束」之后同步发出。 */
 	emit: (session: Session, turn: Turn, event: AssistantEvent) => void;
+	/** 事件发出去之前的最后一步（打码、去掉存不进库的字符）：提交前用它核对真正要发送的事件合规（#752）。 */
+	finalize: (session: Session, event: AssistantEvent) => AssistantEvent;
 }
 
 /**
@@ -101,11 +104,30 @@ export class TurnWorkspace {
 				diffExtraBytes: session.redactor.longestBytes,
 				recorded: this.deps.recorded.get(address, workdir),
 				shared: workdir === SHARED_WORKDIR,
+				accept: this.#acceptable(session, first ? 1 : turn.number - 1),
+				beforeMove: (base) => this.#persistBase(address, workdir, base),
 			});
-			this.#remember(session, address, workdir, outcome.recorded);
 			this.#logIndex(session, turn, outcome.indexError);
+			if (outcome.tooMany) {
+				// 改动太多：没有提交，工作区记成不干净；这一轮结束时的提交会遇到同样的情况，提示在那时发（一轮一条）。
+				this.setClean(turn, false);
+				this.deps.log(
+					`会话 ${session.id} 第 ${turn.number} 轮：开始前工作区里留下的改动太多，没有提交（${tooManyText(outcome.tooMany)}）`,
+				);
+				return;
+			}
+			if (outcome.result && turn.ended) {
+				// 提交做成了，但这一轮已经结束、事件发不出去（晚到的事件被丢）：**基准不换**，工作区记成不干净。下一轮开始前的提交
+				// 按原来的基准算，会把这些改动记进时间线（接在这个提交后面，是一个只记录的提交），不会留在仓库里、时间线上却没有（#752）。
+				this.setClean(turn, false);
+				this.deps.log(
+					`会话 ${session.id} 第 ${turn.number} 轮：开始前补的提交做成了，但这一轮已经结束：这些改动留给下一轮开始前记进时间线`,
+				);
+				return;
+			}
+			this.#remember(session, address, workdir, outcome.recorded);
 			this.setClean(turn, true);
-			if (outcome.result && !turn.ended) {
+			if (outcome.result) {
 				this.deps.emit(
 					session,
 					turn,
@@ -121,6 +143,17 @@ export class TurnWorkspace {
 			agent.close();
 			turn.prepare = undefined;
 		}
+	}
+
+	/**
+	 * 提交前的检查：打码、去掉存不进库的字符之后真正要发送的事件，过得了契约（文件数、路径和差异的字节上限）才提交。
+	 * 打码会改变路径和差异的长度，只靠助手一侧的上限留的余量保证不了；过不了按改动太多处理（不提交，基准不动）。
+	 */
+	#acceptable(session: Session, turn: number): (result: CommitResult) => boolean {
+		return (result) =>
+			PlatformCommitEvent.safeParse(
+				this.deps.finalize(session, commitEventBody(turn, result, session.redactor)),
+			).success;
 	}
 
 	#workspaceKey(turn: Turn): string {
@@ -142,6 +175,15 @@ export class TurnWorkspace {
 		this.deps.log(
 			`会话 ${session.id} 第 ${turn.number} 轮：提交已经做成，但把索引换到真的位置没做成（工作台上的 git status 会是旧的）：${this.deps.logs.forLog(session, error)}`,
 		);
+	}
+
+	/** 分支动之前存下这一轮比较用的基准，存不下就抛错（这一轮当作提交失败、改动留给下一轮）；已存着同样的值不重写。 */
+	#persistBase(address: string, workdir: string, base: string): void {
+		if (this.deps.recorded.get(address, workdir) === base) return;
+		this.deps.recorded.set(address, workdir, base);
+		if (this.deps.recorded.get(address, workdir) !== base) {
+			throw new Error("基准没有存下来（读回来的和写的不一样）");
+		}
 	}
 
 	/** 记下平台这一刻在这个工作区的提交（下一轮的基准）。写不了（数据目录满了）只记日志：下一轮退回和 `HEAD` 比。 */
@@ -216,9 +258,19 @@ export class TurnWorkspace {
 				diffExtraBytes: session.redactor.longestBytes,
 				recorded: this.deps.recorded.get(address, workdir),
 				shared: workdir === SHARED_WORKDIR,
+				accept: this.#acceptable(session, turn.number),
+				beforeMove: (base) => this.#persistBase(address, workdir, base),
 			});
-			this.#remember(session, address, workdir, outcome.recorded);
 			this.#logIndex(session, turn, outcome.indexError);
+			if (outcome.tooMany) {
+				// 改动太多：没有提交，基准不动；工作区记成不干净（下一轮开始前再试，改动少下来就记进去）。
+				this.setClean(turn, false);
+				this.deps.log(
+					`会话 ${session.id} 第 ${turn.number} 轮：工作区里的改动太多，没有提交（${tooManyText(outcome.tooMany)}）`,
+				);
+				return { event: tooManyNotice(outcome.tooMany) };
+			}
+			this.#remember(session, address, workdir, outcome.recorded);
 			this.setClean(turn, true);
 			return {
 				...(outcome.result && {
@@ -238,4 +290,19 @@ export class TurnWorkspace {
 			turn.commit = undefined;
 		}
 	}
+}
+
+/** 改动太多的说明（日志用）。 */
+function tooManyText(tooMany: { files?: number }): string {
+	return tooMany.files === undefined ? "文件统计读不完" : `${tooMany.files} 个文件`;
+}
+
+/** 改动太多、这一轮没有提交（#752）：时间线上的提示，在 `turn_end` 之前。 */
+function tooManyNotice(tooMany: { files?: number }): AssistantEvent {
+	const size = tooMany.files === undefined ? "文件太多" : `${tooMany.files} 个文件`;
+	return {
+		type: "notice",
+		kind: "commit_skipped",
+		message: `改动太多，没有提交（${size}，超过了平台一次能记的上限）：改动还在工作区里，清理之后下一轮会一起记下`,
+	};
 }

@@ -201,6 +201,7 @@ describe("会话事件", () => {
 			"queue_cancelled",
 			"events_lost",
 			"context_reset",
+			"commit_skipped",
 		]);
 		expect(AssistantNoticeKind.options).toEqual([
 			"retry",
@@ -208,6 +209,7 @@ describe("会话事件", () => {
 			"compaction",
 			"steer_dropped",
 			"context_reset",
+			"commit_skipped",
 		]);
 		expect(PlatformEventKind.options).toEqual(["commit", "scenario_version", "run"]);
 		expect(ErrorClass.options).toEqual([

@@ -1,6 +1,12 @@
 /** 会话管理（sessions.ts）里每个会话、每一轮的状态。 */
 
-import type { ErrorClass, PromptCommandBody, TurnLimit, TurnOutcome } from "@sfly/schema";
+import type {
+	AssistantEvent,
+	ErrorClass,
+	PromptCommandBody,
+	TurnLimit,
+	TurnOutcome,
+} from "@sfly/schema";
 import type { Timer } from "./clock.js";
 import type { PiProcess } from "./pi-process.js";
 import type { Redactor } from "./redact.js";
@@ -8,7 +14,6 @@ import type { SteerBook } from "./steers.js";
 import type { Transcript } from "./transcript.js";
 import type { TurnTranslator } from "./translate.js";
 import type { TurnWorkspace } from "./turn-workspace.js";
-import type { CommitEvent } from "./workspace.js";
 
 /** 助手服务结束这一轮的结局（停止、上限、结束会话、探不通工作台、等不到旧的进程……）。 */
 export interface Ending {
@@ -71,7 +76,8 @@ export interface Turn {
 
 /** 一轮结束时的提交（{@link TurnWorkspace.commit}）：要发的 `platform`（`commit`）事件，和没有改动时工作区里的嵌套仓库（#786）。 */
 export interface TurnCommit {
-	event?: CommitEvent;
+	/** 提交的 `platform` 事件；改动太多、这一轮没有提交时是 `commit_skipped` 提示（#752）。 */
+	event?: AssistantEvent;
 	nested?: { paths: string[]; more: boolean };
 }
 

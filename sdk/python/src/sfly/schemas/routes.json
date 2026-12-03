@@ -30654,7 +30654,8 @@
                         "steer_dropped",
                         "queue_cancelled",
                         "events_lost",
-                        "context_reset"
+                        "context_reset",
+                        "commit_skipped"
                       ]
                     },
                     "type": {
@@ -30864,6 +30865,7 @@
                           "minLength": 1
                         },
                         "files": {
+                          "maxItems": 1000,
                           "type": "array",
                           "items": {
                             "type": "object",
@@ -31923,7 +31925,8 @@
                 "steer_dropped",
                 "queue_cancelled",
                 "events_lost",
-                "context_reset"
+                "context_reset",
+                "commit_skipped"
               ]
             },
             "type": {
@@ -32140,6 +32143,7 @@
                   "minLength": 1
                 },
                 "files": {
+                  "maxItems": 1000,
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -32177,10 +32181,12 @@
                       "additions",
                       "deletions"
                     ]
-                  }
+                  },
+                  "description": "最多 `SESSION_EVENT_LIMITS` 的 `commitFiles` 个，路径加起来不超过 `commitFilePathBytes` 的两倍（UTF-8 字节，#752）。"
                 },
                 "diff": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "最多 `commitDiffBytes` 个 UTF-8 字节（助手服务先截断再发；这里按字节验，不按 UTF-16 的长度）。"
                 },
                 "truncated": {
                   "type": "boolean"
