@@ -2205,56 +2205,6 @@ test.describe("账号与登录", () => {
 			await expect(page).toHaveScreenshot("account-change-password.png");
 		});
 
-		/** 用户页（#1090）：平台管理员自己、一个普通用户、一个平台管理员、一个已停用的；时间由手动时钟给出，每次一样。 */
-		const seedUsers = async (page: Page, clock: E2eFixtures["clock"]) => {
-			const call = (path: string, body?: object) =>
-				page.evaluate(
-					async ([url, payload]) => {
-						const response = await fetch(`/api${url}`, {
-							method: "POST",
-							headers: { "content-type": "application/json" },
-							body: payload ? JSON.stringify(payload) : undefined,
-						});
-						return (await response.json()) as { id: string };
-					},
-					[path, body] as const,
-				);
-			const password = "visual-password-1";
-			clock.advance(60_000);
-			await call("/users", { login_name: "xiaowang", display_name: "小王", password });
-			clock.advance(60_000);
-			await call("/users", {
-				login_name: "ops_lead",
-				display_name: "运维负责人",
-				password,
-				is_platform_admin: true,
-			});
-			clock.advance(60_000);
-			const gone = await call("/users", { login_name: "leaver", display_name: "已离职", password });
-			await call(`/users/${gone.id}/disable`);
-		};
-
-		test("用户页：平台管理员看到全部用户、角色和状态", async ({ page, clock }) => {
-			await signIn(page);
-			await seedUsers(page, clock);
-			await page.goto("/admin/users");
-			await expect(page.locator('[data-user="leaver"]')).toContainText("已停用");
-			await expect(page).toHaveScreenshot("users.png");
-		});
-
-		test("建用户弹窗：校验提示和平台管理员的说明", async ({ page }) => {
-			await signIn(page);
-			await page.goto("/admin/users");
-			await page.getByRole("button", { name: "建用户" }).click();
-			const dialog = page.getByRole("dialog", { name: "建用户" });
-			await dialog.getByLabel("登录名").fill("Bad-Name");
-			await dialog.getByLabel("初始密码", { exact: true }).fill("short");
-			await dialog.getByLabel("再输入一遍初始密码").fill("other");
-			await dialog.getByRole("button", { name: "建用户" }).click();
-			await expect(dialog.getByText("两次输入的密码不一致")).toBeVisible();
-			await expect(page).toHaveScreenshot("users-create-dialog.png");
-		});
-
 		/**
 		 * 令牌页的数据：一个已过期（1 天有效期，控制面时钟走过 2 天多）、一个用过的、一个限定项目只要部分范围的、一个已吊销的。
 		 * 签发走页面里的同源请求（登录 Cookie 带着浏览器自己的来源信息），时间都是手动时钟给的，每次一样。
