@@ -26,6 +26,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import { currentActionOfTask } from "../actions/action-summary.js";
+import { progressMessage } from "../actions/action-text.js";
 import { clockOffsetView } from "../agents/agent-clock.js";
 import type { AgentWait } from "../agents/queue-wait.js";
 import { type Db, inSnapshot, type Tx } from "../db/database.js";
@@ -534,7 +535,10 @@ function attemptOf(row: BoardTaskRow, mask: Masker): RunAttempt {
 		queuedAt: row.queuedAt,
 		startedAt: row.startedAt,
 		endedAt: row.endedAt,
-		progress: row.progress && { ...row.progress, message: mask.text(row.progress.message) },
+		progress: row.progress && {
+			...row.progress,
+			message: progressMessage(row.progress.message, mask.secrets),
+		},
 	};
 }
 
