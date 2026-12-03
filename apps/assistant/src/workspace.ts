@@ -536,10 +536,9 @@ export async function commitChanges(
 			} catch (error) {
 				if (!(error instanceof WorkspaceError)) throw error;
 				// `read-tree` 还要写私有索引：写不下（磁盘满、权限、文件大小上限）也是非零退出。不写索引地把这棵树的对象读一遍，
-				// 读得出来就是索引的问题，抛原错、基准不动；读不出来才退回和 HEAD 比。
-				const objectsReadable =
-					(await run(["rev-list", "--objects", "--quiet", recordedTree], objects)).code === 0;
-				if (objectsReadable) throw error;
+				// 只有这次诊断正常结束并明确报告缺对象、树坏才退回；诊断被杀、启动不了、输出不认识都是「不知道」，抛原错。
+				const diagnosis = await run(["rev-list", "--objects", "--quiet", recordedTree], objects);
+				if (!reportsMissingObjects(diagnosis)) throw error;
 				useRecorded = false;
 			}
 		}
@@ -601,9 +600,12 @@ export async function commitChanges(
 				try {
 					summary = await summarize(baseTree);
 				} catch (error) {
-					// 平台上次记下的提交的树在、但取差异要读的对象不在或被写坏了（git 退出码非零）：和「记下的提交读不出来」一样退回和 HEAD 比，
+					// 平台上次记下的提交的树在、但取差异要读的对象不在或被写坏了：和「记下的提交读不出来」一样退回和 HEAD 比，
 					// 不能让每一轮都为这个失败下去。别的错（工作台不回话、被放弃）不在这里处理。
 					if (!(error instanceof WorkspaceError) || !useRecorded) throw error;
+					// 同样只认肯定证据：再不写索引地读一遍基准的树，明确报告缺对象、树坏才退回；读得出来、被杀、启动不了都抛原错。
+					const diagnosis = await run(["rev-list", "--objects", "--quiet", baseTree], objects);
+					if (!reportsMissingObjects(diagnosis)) throw error;
 					useRecorded = false;
 					note = fallbackNote(input.recorded, parent);
 					baseCommit = parent ?? EMPTY_TREE;
@@ -758,8 +760,21 @@ async function excludeFromIndex(
 	}
 }
 
+/** git 自己报告「对象缺失或损坏」时标准错误里的话（`LC_ALL=C`，英文原文）。 */
+const MISSING_OR_CORRUPT =
+	/\b(bad (tree|blob|commit|object)|missing (tree|blob|commit|object)|unable to read|is corrupt|unable to unpack|not a valid object)\b/i;
+
 /**
- * 平台上次记下的提交的树的对象号；没记过、读不出来（提交不在、对象被写坏：`rev-parse` 退出码非零，任何一种）时 undefined。
+ * 肯定证据：这条 git 命令**正常结束**（退出码 128 是 git 自己的 `fatal`；被信号杀掉是 128+信号，启动不了是 126、127，这些都不算），
+ * 并且标准错误明确说对象缺失或损坏。基准读不出来才退回和 HEAD 比，只认它：被杀、启动不了、退出码或输出不认识都是「不知道」，
+ * 不退回，调用方抛错，这一轮不提交、基准不动（下一轮按原来的基准补记）。
+ */
+const reportsMissingObjects = (result: GitResult): boolean =>
+	result.code === 128 && MISSING_OR_CORRUPT.test(result.stderr);
+
+/**
+ * 平台上次记下的提交的树的对象号；没记过、记的值不像对象号、**git 明确说这个对象不存在**（`rev-parse -q --verify` 的退出码 1，
+ * 或退出码 128 加缺失、损坏的说明）时 undefined。别的失败（被信号杀掉、启动不了、输出不认识）抛错，不当成「没记过」。
  * 只读提交本身，不去远端取（`GIT_NO_LAZY_FETCH`）：缺的对象就是缺的。树里的对象在不在，取差异时才知道（见 {@link commitChanges}）。
  */
 async function treeOf(
@@ -769,9 +784,11 @@ async function treeOf(
 ): Promise<string | undefined> {
 	if (!recorded || !OBJECT_ID.test(recorded)) return undefined;
 	const found = await run(["rev-parse", "-q", "--verify", `${recorded}^{tree}`], objects);
-	if (found.code !== 0) return undefined;
-	const tree = found.stdout.toString("utf8").trim();
-	return OBJECT_ID.test(tree) ? tree : undefined;
+	if (found.code === 1 || reportsMissingObjects(found)) return undefined;
+	const tree = must(found, "git rev-parse").toString("utf8").trim();
+	if (!OBJECT_ID.test(tree))
+		throw new WorkspaceError(`git rev-parse 的输出不认识：${tree.slice(0, 80)}`);
+	return tree;
 }
 
 /**
