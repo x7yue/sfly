@@ -106,7 +106,7 @@ def save(
         "name": credential.name,
         "saved_at": credential.saved_at,
     }
-    _write(target, {"version": _VERSION, "servers": servers})
+    write_private_json(target, {"version": _VERSION, "servers": servers})
     return target
 
 
@@ -119,16 +119,18 @@ def delete(server: str, path: Path | None = None) -> bool:
         return False
     del servers[_normalize(server)]
     if servers:
-        _write(target, {"version": _VERSION, "servers": servers})
+        write_private_json(target, {"version": _VERSION, "servers": servers})
     else:
         target.unlink(missing_ok=True)
     return True
 
 
-def _write(target: Path, data: Mapping[str, Any]) -> None:
+def write_private_json(target: Path, data: Mapping[str, Any]) -> None:
+    """把 JSON 整份写进只有属主可读的文件（0600，所在目录不存在时建出来、0700），
+    先写临时文件再换名：读的人不会读到写了一半的。登录时记下的项目（`project_record.py`）也这样写。"""
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     # 临时文件在同一个目录里，mkstemp 用 0600 创建；写完再换名：任何时刻文件都不是别人可读的。
-    fd, tmp = tempfile.mkstemp(prefix=".credentials-", dir=target.parent)
+    fd, tmp = tempfile.mkstemp(prefix=f".{target.stem}-", dir=target.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(data, handle, ensure_ascii=False, indent=2)
