@@ -32,27 +32,47 @@ test("解析预算（#769）：嵌套交替的强调、脚注里连写的 `>`（
 		),
 		{ type: "turn_end", turn: 1, outcome: "completed", reason: "", duration_ms: 1000 },
 	];
-	const start = Date.now();
 	const id = await seedSession(controlPlane.database.url, {
 		title: "解析预算",
 		status: "idle",
 		events,
 		at: new Date("2026-01-01T00:00:00Z"),
 	});
+	// 主线程的长任务（超过 50 毫秒的）：解析期间页面有没有被冻住。
+	await page.addInitScript(() => {
+		const tasks: number[] = [];
+		(window as unknown as { __longTasks: number[] }).__longTasks = tasks;
+		new PerformanceObserver((list) => {
+			for (const entry of list.getEntries()) tasks.push(Math.round(entry.duration));
+		}).observe({ entryTypes: ["longtask"] });
+	});
 	await page.goto(`/sessions/${id}`);
 	const messages = page.getByTestId("assistant-message");
 	await expect(messages).toHaveCount(3);
-	// 嵌套强调那条：只要求页面没被它卡住（下面的断言能在时限内做完）；脚注里连写的 `>` 那条必须退回纯文字。
-	await expect(messages.nth(0)).toContainText("a");
-	// 最终的回退状态：纯文字且不再是「还在量」（`data-pending`）。
-	await expect(
-		messages.nth(1).locator('[data-fallback="plain"]:not([data-pending])'),
-	).toBeVisible();
-	// 页面没被卡住：这时还能操作（输入框可点）。
-	await expect(page.getByRole("textbox", { name: "接着说" })).toBeEnabled();
+	// 解析期间页面有响应：这时（几条长话还在量）就能在输入框里打字，打字用的时间只作上限。
+	const typing = Date.now();
+	const composer = page.getByRole("textbox", { name: "接着说" });
+	await composer.fill("解析期间照样能打字");
+	await expect(composer).toHaveValue("解析期间照样能打字");
+	expect(Date.now() - typing, "解析期间打字").toBeLessThan(10_000);
+	// 第一条（嵌套强调）：限定时间内离开等待（`data-pending`）。现在的解析它是线性的，量得过就排版成段落，不必人为强制退回纯文字；
+	// 量不过（慢机器）退回纯文字也行。两种都只是「不再在等」，不是最终状态里夹着等待占位。
+	await expect(messages.nth(0).locator("[data-pending]")).toHaveCount(0, { timeout: 20_000 });
+	await expect(messages.nth(0).locator('p, [data-fallback="plain"]').first()).toBeVisible();
+	// 第二条（脚注里连写的 `>`）：最终是预算这一道拦下的纯文字（`timeout` 或 Worker 里 `error`），不是等待、
+	// 也不是行首检查（`static`）；等待占位已经离开。
+	const footnote = messages.nth(1).locator('[data-fallback="plain"]');
+	await expect(footnote).toBeVisible();
+	await expect(footnote).toHaveAttribute("data-reason", /^(timeout|error)$/, { timeout: 20_000 });
+	await expect(footnote).not.toHaveAttribute("data-pending", "true");
+	await expect(messages.nth(1)).toContainText("最里面");
+	// 正常的长 Markdown：排版出表格和列表，没有退回纯文字。
 	await expect(messages.nth(2).locator("table").first()).toBeVisible({ timeout: 15_000 });
 	await expect(messages.nth(2).locator("[data-fallback=plain]")).toHaveCount(0);
 	await expect(messages.nth(2).locator("li").first()).toBeVisible();
-	// 两条病态的各自最多一个预算（1500 毫秒）加开销，整页十几秒内能用（耗时只作上限）。
-	expect(Date.now() - start).toBeLessThan(30_000);
+	// 主线程最长的一次长任务远小于病态写法直接在主线程解析的时间（几秒到崩溃）：2 秒只作上限，不作断言区间。
+	const longest = await page.evaluate(() =>
+		Math.max(0, ...(window as unknown as { __longTasks: number[] }).__longTasks),
+	);
+	expect(longest, "主线程最长的长任务（毫秒）").toBeLessThan(2_000);
 });

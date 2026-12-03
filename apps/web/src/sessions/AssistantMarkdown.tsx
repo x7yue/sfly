@@ -22,7 +22,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import { GATE_MIN_CHARS, sharedBudget } from "./markdown-budget";
+import { type BudgetView, budgetView, GATE_MIN_CHARS, sharedBudget } from "./markdown-budget";
 import {
 	MAX_TREE_DEPTH,
 	MarkdownTooDeepError,
@@ -82,8 +82,9 @@ export function AssistantMarkdown({
 	useLayoutEffect(() => follow(), [shown, follow]);
 	const budgeted = useParseBudget(unsafe ? "" : shown);
 	// 还在量（没有结论）：先显示纯文字，标 `data-pending`，和「量过了、超了预算」的最终状态分得开（e2e 据此区分等待和回退）。
-	if (budgeted === null) return <PlainText text={shown} pending />;
-	if (unsafe || !budgeted.ok) return <PlainText text={shown} />;
+	if (budgeted === null) return <PlainText text={shown} reason="pending" />;
+	if (unsafe) return <PlainText text={shown} reason="static" />;
+	if (budgeted.verdict !== "ok") return <PlainText text={shown} reason={budgeted.verdict} />;
 	return (
 		<MarkdownBoundary text={budgeted.text} streaming={streaming}>
 			<Parsed text={budgeted.text} />
@@ -96,9 +97,9 @@ export function AssistantMarkdown({
  * （还没有结论是 null，先显示纯文字；逐字出现的文字又变长了，先量新的，旧的没开始量就撤掉）。
  * 短文字、没有 Worker 的环境、Worker 起不来：直接放行。
  */
-function useParseBudget(text: string): { text: string; ok: boolean } | null {
+function useParseBudget(text: string): BudgetView | null {
 	const budget = text.length >= GATE_MIN_CHARS ? sharedBudget() : null;
-	const [settled, setSettled] = useState<{ text: string; ok: boolean } | null>(null);
+	const [settled, setSettled] = useState<BudgetView | null>(null);
 	const known = budget?.cached(text);
 	useEffect(() => {
 		if (budget === null || known !== undefined) return;
@@ -106,16 +107,15 @@ function useParseBudget(text: string): { text: string; ok: boolean } | null {
 		const { verdict, cancel } = budget.check(text);
 		void verdict.then((result) => {
 			// null：Worker 起不来，不拦（靠静态的几道）。
-			if (alive) setSettled({ text, ok: result ?? true });
+			if (alive) setSettled({ text, verdict: result ?? "ok" });
 		});
 		return () => {
 			alive = false;
 			cancel();
 		};
 	}, [budget, text, known]);
-	if (budget === null) return { text, ok: true };
-	if (known !== undefined) return { text, ok: known };
-	return settled;
+	if (budget === null) return { text, verdict: "ok" };
+	return budgetView(text, known, settled);
 }
 
 /** 逐字出现的助手的话最多隔多少毫秒重新解析一次。 */
@@ -142,12 +142,16 @@ function useThrottledText(text: string, intervalMs: number): string {
 	return intervalMs === 0 ? text : shown;
 }
 
+/** 显示成纯文字的原因：还在量（`pending`，等待）、静态检查拦下（`static`）、超过解析预算（`timeout`）、Worker 里解析抛了错（`error`）；渲染出错的边界不带原因。 */
+type PlainReason = "pending" | "static" | "timeout" | "error";
+
 /** 纯文字的显示（嵌套太深、渲染出错时）：保留换行，经 `UntrustedText`。 */
-function PlainText({ text, pending }: { text: string; pending?: boolean }) {
+function PlainText({ text, reason }: { text: string; reason?: PlainReason }) {
 	return (
 		<div
 			data-fallback="plain"
-			data-pending={pending ? "true" : undefined}
+			data-pending={reason === "pending" ? "true" : undefined}
+			data-reason={reason}
 			className="whitespace-pre-wrap"
 		>
 			<UntrustedText text={text} mode="text" />

@@ -23,18 +23,21 @@ export interface BudgetWorker {
 	onerror: (() => void) | null;
 }
 
+/** 一段文字的结论：`ok` 在预算内解析完了；`timeout` 超过预算（Worker 被结束）；`error` Worker 里解析或转换抛了错（爆栈、树太深……）。后两种按纯文字显示。 */
+export type BudgetVerdict = "ok" | "timeout" | "error";
+
 export interface Budget {
 	/** 已经量过的结论；没量过是 undefined。 */
-	cached(text: string): boolean | undefined;
+	cached(text: string): BudgetVerdict | undefined;
 	/**
-	 * 量一下这段文字：`verdict` 兑现 true 是在预算内解析完了，false 是超时或解析出错（按纯文字显示），null 是 Worker 起不来（不拦）。
+	 * 量一下这段文字：`verdict` 兑现 {@link BudgetVerdict}，null 是 Worker 起不来（不拦）。
 	 * 同一时刻只有一个在量，别的按先后排队（同一段文字合在一起量一次）；`cancel` 把还没开始量的撤掉（页面上这一条的文字又变了、
 	 * 或者不显示了），已经在量的照量完（结论照样缓存）。**不会有「被顶掉」的情况**：一个会话页上有好几条长的话时每一条都要量。
 	 */
-	check(text: string): { verdict: Promise<boolean | null>; cancel(): void };
+	check(text: string): { verdict: Promise<BudgetVerdict | null>; cancel(): void };
 }
 
-type Job = { text: string; resolvers: Set<(verdict: boolean | null) => void> };
+type Job = { text: string; resolvers: Set<(verdict: BudgetVerdict | null) => void> };
 
 export function createBudget(
 	spawn: () => BudgetWorker,
@@ -42,14 +45,14 @@ export function createBudget(
 ): Budget {
 	const budgetMs = options.budgetMs ?? BUDGET_MS;
 	const startupMs = options.startupMs ?? STARTUP_MS;
-	const cache = new Map<string, boolean>();
+	const cache = new Map<string, BudgetVerdict>();
 	let worker: BudgetWorker | null = null;
 	let ready: Promise<boolean> | null = null;
 	let running: Job | null = null;
 	const waiting: Job[] = [];
 	let nextId = 0;
 
-	const remember = (text: string, verdict: boolean) => {
+	const remember = (text: string, verdict: BudgetVerdict) => {
 		cache.delete(text);
 		cache.set(text, verdict);
 		if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
@@ -87,10 +90,10 @@ export function createBudget(
 		return ready;
 	}
 
-	function measure(w: BudgetWorker, text: string): Promise<boolean> {
+	function measure(w: BudgetWorker, text: string): Promise<BudgetVerdict> {
 		nextId += 1;
 		const id = nextId;
-		return new Promise<boolean>((resolve) => {
+		return new Promise<BudgetVerdict>((resolve) => {
 			const timer = setTimeout(() => {
 				// 超时：结束这个 Worker（卡在平方级解析里的线程只能这样停），下一次再起一个。
 				w.terminate();
@@ -98,12 +101,12 @@ export function createBudget(
 					worker = null;
 					ready = null;
 				}
-				resolve(false);
+				resolve("timeout");
 			}, budgetMs);
 			w.onmessage = (event) => {
 				if (event.data.type !== "done" || event.data.id !== id) return;
 				clearTimeout(timer);
-				resolve(event.data.ok);
+				resolve(event.data.ok ? "ok" : "error");
 			};
 			w.onerror = () => {
 				clearTimeout(timer);
@@ -112,7 +115,7 @@ export function createBudget(
 					worker = null;
 					ready = null;
 				}
-				resolve(false);
+				resolve("error");
 			};
 			w.postMessage({ id, text });
 		});
@@ -121,7 +124,7 @@ export function createBudget(
 	async function pump(): Promise<void> {
 		for (let job = waiting.shift(); job !== undefined; job = waiting.shift()) {
 			running = job;
-			let verdict: boolean | null;
+			let verdict: BudgetVerdict | null;
 			if (!(await start()) || worker === null) {
 				verdict = null;
 			} else {
@@ -138,8 +141,8 @@ export function createBudget(
 		check(text) {
 			const known = cache.get(text);
 			if (known !== undefined) return { verdict: Promise.resolve(known), cancel() {} };
-			let resolve!: (verdict: boolean | null) => void;
-			const verdict = new Promise<boolean | null>((r) => {
+			let resolve!: (verdict: BudgetVerdict | null) => void;
+			const verdict = new Promise<BudgetVerdict | null>((r) => {
 				resolve = r;
 			});
 			const job =
@@ -161,6 +164,28 @@ export function createBudget(
 			};
 		},
 	};
+}
+
+/** 一条话此刻按什么显示：哪段文字（`text`）、什么结论。 */
+export interface BudgetView {
+	text: string;
+	verdict: BudgetVerdict;
+}
+
+/**
+ * 页面上一条话此刻的结论（纯函数，组件的 `useParseBudget` 用它，可以单测）：`known` 是**当前这段文字**已经量过的结论，`settled` 是这个组件
+ * 上一次收到的结论（可能是更早的文字的）。返回 null 是当前这段文字还在量：先显示标了 `data-pending` 的纯文字。
+ * 当前文字有结论就用它；当前文字没有结论、上一次是**别的文字**也没通过（`timeout`、`error`）时，不能沿用它（那会把还没量过的新文字
+ * 当成最终回退）：还是 null；上一次通过了（`ok`）就先照那一段（量过的）显示，逐字出现时不闪。
+ */
+export function budgetView(
+	text: string,
+	known: BudgetVerdict | undefined,
+	settled: BudgetView | null,
+): BudgetView | null {
+	if (known !== undefined) return { text, verdict: known };
+	if (settled?.text === text) return settled;
+	return settled?.verdict === "ok" ? settled : null;
 }
 
 let shared: Budget | null = null;

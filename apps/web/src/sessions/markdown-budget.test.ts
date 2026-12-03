@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type BudgetWorker, createBudget } from "./markdown-budget";
+import { type BudgetWorker, budgetView, createBudget } from "./markdown-budget";
 import type { BudgetReply, BudgetRequest } from "./markdown-budget.worker";
 
 /** 假的 Worker：`reply` 决定怎么回应一条请求（不回应就是卡住了）。 */
@@ -41,9 +41,9 @@ describe("解析预算", () => {
 			workers.push(w);
 			return w;
 		});
-		await expect(budget.check("正常的长文字").verdict).resolves.toBe(true);
-		expect(budget.cached("正常的长文字")).toBe(true);
-		await expect(budget.check("正常的长文字").verdict).resolves.toBe(true);
+		await expect(budget.check("正常的长文字").verdict).resolves.toBe("ok");
+		expect(budget.cached("正常的长文字")).toBe("ok");
+		await expect(budget.check("正常的长文字").verdict).resolves.toBe("ok");
 		expect(workers).toHaveLength(1);
 		expect(workers[0]?.received).toHaveLength(1);
 	});
@@ -62,16 +62,16 @@ describe("解析预算", () => {
 		await vi.advanceTimersByTimeAsync(199);
 		expect(workers[0]?.terminated).toBe(false);
 		await vi.advanceTimersByTimeAsync(2);
-		await expect(slow).resolves.toBe(false);
+		await expect(slow).resolves.toBe("timeout");
 		expect(workers[0]?.terminated).toBe(true);
-		expect(budget.cached("病态的写法")).toBe(false);
-		await expect(budget.check("正常的").verdict).resolves.toBe(true);
+		expect(budget.cached("病态的写法")).toBe("timeout");
+		await expect(budget.check("正常的").verdict).resolves.toBe("ok");
 		expect(workers).toHaveLength(2);
 	});
 
 	it("Worker 说解析出错（爆栈）：false", async () => {
 		const budget = createBudget(() => new FakeWorker(answers(false)));
-		await expect(budget.check("x").verdict).resolves.toBe(false);
+		await expect(budget.check("x").verdict).resolves.toBe("error");
 	});
 
 	it("预算从发出这段文字起算，不含 Worker 加载的时间", async () => {
@@ -85,7 +85,7 @@ describe("解析预算", () => {
 		);
 		const verdict = budget.check("x").verdict;
 		await vi.advanceTimersByTimeAsync(5001);
-		await expect(verdict).resolves.toBe(true);
+		await expect(verdict).resolves.toBe("ok");
 	});
 
 	it("好几段文字按先后排队，每一段都量（没有「被顶掉」的）：先量的超时不影响后面的", async () => {
@@ -106,9 +106,9 @@ describe("解析预算", () => {
 		const second = budget.check("b").verdict;
 		const third = budget.check("c").verdict;
 		await vi.advanceTimersByTimeAsync(201);
-		await expect(first).resolves.toBe(false);
-		await expect(second).resolves.toBe(true);
-		await expect(third).resolves.toBe(true);
+		await expect(first).resolves.toBe("timeout");
+		await expect(second).resolves.toBe("ok");
+		await expect(third).resolves.toBe("ok");
 	});
 
 	it("同一段文字同时有几个人要：合在一起量一次", async () => {
@@ -116,8 +116,8 @@ describe("解析预算", () => {
 		const budget = createBudget(() => w);
 		const one = budget.check("同一段");
 		const two = budget.check("同一段");
-		await expect(one.verdict).resolves.toBe(true);
-		await expect(two.verdict).resolves.toBe(true);
+		await expect(one.verdict).resolves.toBe("ok");
+		await expect(two.verdict).resolves.toBe("ok");
 		expect(w.received).toHaveLength(1);
 	});
 
@@ -134,7 +134,7 @@ describe("解析预算", () => {
 		running.cancel();
 		await vi.advanceTimersByTimeAsync(100);
 		expect(w.received.map((r) => r.text)).toEqual(["running"]);
-		expect(budget.cached("running")).toBe(true);
+		expect(budget.cached("running")).toBe("ok");
 		expect(budget.cached("queued")).toBeUndefined();
 	});
 
@@ -156,5 +156,53 @@ describe("解析预算", () => {
 		await vi.advanceTimersByTimeAsync(1001);
 		await expect(verdict).resolves.toBeNull();
 		expect(w.terminated).toBe(true);
+	});
+});
+
+describe("一条话此刻的结论（budgetView）：换了文字之后，没量过的新文字不能沿用上一段的结论", () => {
+	it("A 量过、超了预算；换成没量过的 B，Worker 还没答复：B 在等待（null），不是最终回退；B 通过之后用 B 的结论", async () => {
+		// 第一个 Worker 卡住（A 超时）；之后起的 Worker 对 B 先不答复，由测试放行。
+		const workers: FakeWorker[] = [];
+		let releaseB: (() => void) | undefined;
+		const budget = createBudget(
+			() => {
+				const w = new FakeWorker(
+					workers.length === 0
+						? hangs
+						: (r, send) => {
+								releaseB = () => send({ type: "done", id: r.id, ok: true });
+							},
+				);
+				workers.push(w);
+				return w;
+			},
+			{ budgetMs: 200 },
+		);
+		const a = budget.check("长文 A");
+		await vi.advanceTimersByTimeAsync(201);
+		await expect(a.verdict).resolves.toBe("timeout");
+		const settledA = { text: "长文 A", verdict: "timeout" as const };
+		// 当前文字是 A：结论就是 A 的。
+		expect(budgetView("长文 A", budget.cached("长文 A"), settledA)).toEqual(settledA);
+
+		// 换成 B：B 没有结论，沿用 A 的 timeout 就会把没量过的 B 当成最终回退。
+		const b = budget.check("长文 B");
+		await vi.advanceTimersByTimeAsync(0);
+		expect(budget.cached("长文 B")).toBeUndefined();
+		expect(budgetView("长文 B", budget.cached("长文 B"), settledA)).toBeNull();
+		releaseB?.();
+		await expect(b.verdict).resolves.toBe("ok");
+		expect(budgetView("长文 B", budget.cached("长文 B"), settledA)).toEqual({
+			text: "长文 B",
+			verdict: "ok",
+		});
+	});
+
+	it("上一段通过了：换成还没量过的新文字时先照上一段（逐字出现时不闪）；上一段是 error 同样不沿用", () => {
+		const ok = { text: "旧", verdict: "ok" as const };
+		expect(budgetView("新", undefined, ok)).toEqual(ok);
+		expect(budgetView("新", undefined, { text: "旧", verdict: "error" })).toBeNull();
+		expect(budgetView("新", undefined, null)).toBeNull();
+		expect(budgetView("新", "timeout", ok)).toEqual({ text: "新", verdict: "timeout" });
 	});
 });
