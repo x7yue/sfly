@@ -191,7 +191,10 @@ describe("握手的时限和认证、登记、上线互斥", () => {
 		session = undefined;
 	});
 
-	async function connectWithHello(c: ReturnType<typeof controlled>, trailing: Uint8Array = new Uint8Array()) {
+	async function connectWithHello(
+		c: ReturnType<typeof controlled>,
+		trailing: Uint8Array = new Uint8Array(),
+	) {
 		gateway = await startAgentGateway({
 			host: "127.0.0.1",
 			port: 0,
