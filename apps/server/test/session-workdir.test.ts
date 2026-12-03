@@ -100,6 +100,43 @@ describe("每个会话一个工作区", () => {
 		}
 	});
 
+	it("不带第一句话建会话（#1134）：201、空闲、没有事件、不碰助手服务、不占项目的位置；workdir 已定好并在读取里返回；第一次说话才开始第一轮，用的就是这个目录，标题换成这句话", async () => {
+		const created = await api.post("/projects/default/sessions", {}, "alice");
+		expect(created.status).toBe(201);
+		const view = (await created.json()) as SessionView;
+		expect(view).toMatchObject({
+			status: "idle",
+			title: "新会话",
+			workdir: `/work/sessions/${view.id}`,
+			queue_position: null,
+		});
+		expect(assistant.prompts).toHaveLength(0);
+		const detail = await api.getJson<{ events: unknown[]; workdir: string }>(
+			`/sessions/${view.id}`,
+		);
+		expect(detail.events).toEqual([]);
+		expect(detail.workdir).toBe(view.workdir);
+		// 不占项目的位置：另一个会话马上能开始第一轮。
+		const other = await api.post("/projects/default/sessions", { text: "别的会话的事" }, "bob");
+		expect(((await other.json()) as SessionView).status).toBe("running");
+		await eventually(() => expect(assistant.prompts).toHaveLength(1));
+	});
+
+	it("空会话第一次说话：开始第一轮，prompt 里的 workdir 就是读取里返回的那个，标题是这句话", async () => {
+		const created = await api.post("/projects/default/sessions", {}, "alice");
+		const view = (await created.json()) as SessionView;
+		const said = await api.post(`/sessions/${view.id}/messages`, { text: "修到通过" }, "alice");
+		expect(said.status).toBe(200);
+		await eventually(() => expect(assistant.prompts).toHaveLength(1));
+		expect(assistant.prompts[0]?.body).toMatchObject({
+			turn: 1,
+			text: "修到通过",
+			workbench: { workdir: view.workdir },
+		});
+		const after = await api.getJson<{ title: string; workdir: string }>(`/sessions/${view.id}`);
+		expect(after).toMatchObject({ title: "修到通过", workdir: view.workdir });
+	});
+
 	it("升级前建的会话（workdir 为空）：继续用共用的 /work", async () => {
 		const creator = await users.userId("tester");
 		const id = await seedSession(cp.database.url, {

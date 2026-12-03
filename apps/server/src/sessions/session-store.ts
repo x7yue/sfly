@@ -32,6 +32,7 @@ import {
 	type SessionRow,
 	violates,
 } from "./session-rows.js";
+import { titleOf } from "./session-title.js";
 import { issueSessionToken, revokeSessionTokens } from "./session-tokens.js";
 
 export {
@@ -119,6 +120,46 @@ export class SessionStore extends SessionEvents {
 			}
 			throw error;
 		}
+	}
+
+	/**
+	 * 新建一个空闲的会话，没有第一句话（#1134）：没有事件、不开始任何一轮、不占项目的「在做」位（状态是 `idle`），`workdir` 已经定好。
+	 * 勾选（`grants`）和建会话在同一个事务里核对、写下，核对不过抛 `GrantTargetsNotFoundError`，不留下会话。第一次对它说话
+	 * （{@link beginTurn}）才开始第一轮。
+	 */
+	async createIdle(input: {
+		project: ProjectId;
+		title: string;
+		createdBy: string;
+		createdByUserId: string | null;
+		grants?: SessionGrants | undefined;
+		useProjectSecrets?: boolean;
+	}): Promise<SessionRow> {
+		const id = randomUUID();
+		const now = this.deps.clock.now();
+		return this.deps.db.transaction(async (tx) => {
+			const [row] = await tx
+				.insert(sessions)
+				.values({
+					id,
+					projectId: input.project,
+					title: input.title,
+					status: "idle",
+					createdBy: input.createdBy,
+					createdByUserId: input.createdByUserId,
+					createdAt: now,
+					lastActivityAt: now,
+					useProjectSecrets: input.useProjectSecrets ?? false,
+					workdir: newSessionWorkdir(id),
+				})
+				.returning();
+			const session = row as SessionRow;
+			if (input.grants !== undefined) {
+				await lockGrantTargets(tx, input.project, input.grants);
+				await writeGrants(tx, session, input.grants);
+			}
+			return session;
+		});
 	}
 
 	/**
@@ -244,10 +285,12 @@ export class SessionStore extends SessionEvents {
 					// 事先的检查会因此跳过，这里照常开始一轮，签发不了令牌（#547 审查）。
 					if (session.createdByUserId === null) return { outcome: "no_author" as const };
 					const touched = sql`greatest(${sessions.lastActivityAt}, ${now.toISOString()}::timestamptz)`;
+					// 没有第一句话建出来的会话（#1134）：第一句话成为它的标题。
+					const title = firstTitle(user);
 					if (forceQueue || (await occupied(tx, project, sessionId))) {
 						const [row] = await tx
 							.update(sessions)
-							.set({ status: "queued", queuedAt: now, lastActivityAt: touched })
+							.set({ status: "queued", queuedAt: now, lastActivityAt: touched, title })
 							.where(eq(sessions.id, sessionId))
 							.returning();
 						const queued = (
@@ -261,6 +304,7 @@ export class SessionStore extends SessionEvents {
 							status: "running",
 							currentTurn: sql`${sessions.currentTurn} + 1`,
 							lastActivityAt: touched,
+							title,
 						})
 						.where(eq(sessions.id, sessionId))
 						.returning();
@@ -721,6 +765,9 @@ export class SessionStore extends SessionEvents {
  */
 
 /** 升级前建的会话共用的工作区。 */
+/** 没有第一句话建出来的会话的标题。 */
+export const EMPTY_SESSION_TITLE = "新会话";
+
 export const SHARED_WORKDIR = "/work";
 
 /** 每个会话的工作区所在的目录。 */
@@ -732,3 +779,9 @@ const newSessionWorkdir = (sessionId: string): string => `${SESSIONS_ROOT}/${ses
 /** 一个会话的工作区：没有记过的（升级前建的）是共用的 `/work`。 */
 const sessionWorkdir = (session: { workdir: string | null }): string =>
 	session.workdir ?? SHARED_WORKDIR;
+
+/** 没有第一句话建出来的会话还叫 {@link EMPTY_SESSION_TITLE}：第一次说话时换成这句话的标题，已经有别的标题的不动。 */
+function firstTitle(user: SessionEventBody) {
+	const text = "text" in user && typeof user.text === "string" ? titleOf(user.text) : null;
+	return sql`case when ${sessions.title} = ${EMPTY_SESSION_TITLE} and ${text}::text is not null then ${text}::text else ${sessions.title} end`;
+}

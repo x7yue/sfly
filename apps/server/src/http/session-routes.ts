@@ -23,6 +23,7 @@ import {
 import type { Outcome } from "../sessions/session-outcome.js";
 import type { SessionService } from "../sessions/session-service.js";
 import {
+	EMPTY_SESSION_TITLE,
 	SessionNotFoundError,
 	type SessionRow,
 	type SessionStore,
@@ -91,6 +92,7 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 			readiness: await readiness.get(row.projectId),
 			waiting_for: queue.waitingFor,
 			grants: await readGrants(db, row.id),
+			workdir: sessions.workdirOf(row),
 		};
 	};
 
@@ -120,13 +122,27 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 		if (lacking !== undefined) return sendError(reply, 403, "forbidden", lacking);
 		let created: Awaited<ReturnType<typeof service.create>>;
 		try {
-			created = await service.create(
-				project,
-				actor,
-				body.text,
-				grants,
-				body.use_project_secrets ?? false,
-			);
+			// 没有第一句话（#1134）：建一个空闲的会话，不碰助手服务、不占项目的位置；第一次说话才开始第一轮。
+			created =
+				body.text === undefined
+					? {
+							ok: true,
+							value: await sessions.createIdle({
+								project,
+								title: EMPTY_SESSION_TITLE,
+								createdBy: actor.name,
+								createdByUserId: actor.userId,
+								grants,
+								useProjectSecrets: body.use_project_secrets ?? false,
+							}),
+						}
+					: await service.create(
+							project,
+							actor,
+							body.text,
+							grants,
+							body.use_project_secrets ?? false,
+						);
 		} catch (error) {
 			if (error instanceof GrantTargetsNotFoundError) return grantsNotFound(reply, error);
 			throw error;
