@@ -555,3 +555,20 @@ def test_report_lists_unclassified_sessions_and_the_verdict_is_only_a_reference(
     assert "未归类（认不出是平台还是评测环境的问题" in text and "'paused'" in text
     verdict = next(line for line in text.splitlines() if "按事先定下的标准" in line)
     assert "只作参考" in verdict and "1 次会话未归类" in verdict
+
+
+def test_report_still_shows_the_decision_when_every_platform_session_was_voided(
+    tmp_path: Path,
+) -> None:
+    # 平台臂的会话全部作废（环境故障）：判定段不能整段消失、让人以为没有对照；写明判定不成立。
+    from aeval.report import render
+
+    records = [_session("a", "write", True, i) for i in (1, 2, 3)]
+    records += [_session("p", "write", True, i, invalid=True) for i in (1, 2, 3)]
+    for record in records:
+        (tmp_path / record["session"]).mkdir()
+        (tmp_path / record["session"] / "session.json").write_text(json.dumps(record))
+    text = render(tmp_path)
+    assert "臂 A 对平台臂" in text
+    assert "判定不成立" in text
+    assert "按事先定下的标准" not in text

@@ -73,12 +73,20 @@ def decide(records: list[dict[str, Any]], model: str, remote: str = "p") -> dict
     # 不进对照（不然两臂的会话数永远对不上，#1126），判定那一段写明它们没进对照（`excluded`）。
     # 计划内的共同题（COMPARED_TASKS）不能凭一臂的数据缩小范围：哪一臂整道题没有会话，
     # 这道题就是缺样本、判定不成立；计划之外的题（例如只在第一轮跑过的）只有两臂都有会话才比。
+    # 没进对照的题都列出来，写明原因（`excluded`）：只平台臂跑的，和计划之外、只有一臂有记录的。
     mine = [r for r in records if r["model"] == model]
-    excluded = sorted({r["task"] for r in mine if _platform_only(r["task"])})
     compared = [r for r in mine if not _platform_only(r["task"])]
     in_a = {r["task"] for r in compared if str(r.get("arm", "a")) == "a"}
     in_b = {r["task"] for r in compared if str(r.get("arm", "a")) == remote}
     tasks = sorted((set(COMPARED_TASKS) & (in_a | in_b)) | (in_a & in_b))
+    excluded = [
+        {"task": task, "reason": "platform_only"}
+        for task in sorted({r["task"] for r in mine if _platform_only(r["task"])})
+    ]
+    excluded += [{"task": task, "reason": "only_a"} for task in sorted(in_a - in_b - set(tasks))]
+    excluded += [
+        {"task": task, "reason": "only_remote"} for task in sorted(in_b - in_a - set(tasks))
+    ]
     all_b = [r for r in _arm(compared, model, remote) if r["task"] in tasks]
     all_a = [r for r in _arm(compared, model, "a") if r["task"] in tasks]
     invalid = {
@@ -89,7 +97,12 @@ def decide(records: list[dict[str, Any]], model: str, remote: str = "p") -> dict
     b = [r for r in all_b if not r.get("invalid")]
     counts_a = Counter(r["task"] for r in a)
     counts_b = Counter(r["task"] for r in b)
-    balanced = bool(tasks) and counts_a == counts_b
+    # 对照的每一道题（计划内的、或两臂都有记录的）两臂的**有效**会话数都要大于 0 而且相等：
+    # 按题数，不遍历 Counter 里碰巧有的键（一臂的作废记录或整道题缺失，
+    # 不能让两臂的有效计数里都没有这道题而被当成配平，#823 第 5 轮）。
+    balanced = bool(tasks) and all(
+        counts_a.get(task, 0) == counts_b.get(task, 0) > 0 for task in tasks
+    )
     passed_a = sum(r["grade"]["passed"] for r in a)
     passed_b = sum(r["grade"]["passed"] for r in b)
     turns_a = statistics.median(r["driver"]["turns"] for r in a) if a else None
@@ -118,7 +131,9 @@ def decide(records: list[dict[str, Any]], model: str, remote: str = "p") -> dict
     unclassified = sum(
         1 for r in all_b if r.get("invalid") and (r.get("failure") or {}).get("primary") == "未归类"
     )
-    enough = len(tasks) >= REQUIRED_TASKS and all(n >= REQUIRED_PER_TASK for n in counts_b.values())
+    enough = len(tasks) >= REQUIRED_TASKS and all(
+        min(counts_a.get(task, 0), counts_b.get(task, 0)) >= REQUIRED_PER_TASK for task in tasks
+    )
     return {
         "model": model,
         "remote": remote,
@@ -164,11 +179,15 @@ def render_decision(result: dict[str, Any]) -> str:
         "",
     ]
     if result["excluded"]:
-        names = "、".join(_task_name(t) for t in result["excluded"])
+        why = {
+            "platform_only": "只在平台臂上跑，臂 A 跳过它",
+            "only_a": "计划之外，只有臂 A 有记录",
+            "only_remote": f"计划之外，只有{SHORT_NAMES[b]}有记录",
+        }
         lines.append(
-            f"- 没进对照的题：{names}。只在平台臂上跑，臂 A 跳过它：它们在上面的汇总表里，"
-            "不算进两臂的会话数、通过数和三条标准"
+            "- 没进对照的题（它们在上面的汇总表里，不算进两臂的会话数、通过数和三条标准）："
         )
+        lines += [f"  - {_task_name(e['task'])}：{why[e['reason']]}" for e in result["excluded"]]
     for name, ok in result["criteria"].items():
         lines.append(f"- {'满足' if ok else '不满足'}：{name}")
     if result["verdict"] is None:

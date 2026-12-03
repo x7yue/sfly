@@ -90,9 +90,10 @@ def test_the_decision_says_which_tasks_were_left_out_of_the_comparison() -> None
     records = [session(arm, t, True, 10) for arm in ("a", "p") for t in common for _ in range(5)]
     records += [session("p", "cross", True, 10) for _ in range(5)]
     result = decide(records, "m")
-    assert result["excluded"] == ["cross"]
+    assert result["excluded"] == [{"task": "cross", "reason": "platform_only"}]
     text = render_decision(result)
-    assert "没进对照的题：「跨机器」（cross）" in text
+    assert "没进对照的题" in text
+    assert "「跨机器」（cross）：只在平台臂上跑，臂 A 跳过它" in text
     assert "（题目：fix、orchestrate、write）" in text
     # 没有只平台臂的题时不写这一句。
     plain = render_decision(decide([r for r in records if r["task"] != "cross"], "m"))
@@ -253,3 +254,80 @@ def test_the_three_tasks_both_arms_run_five_times_each_are_enough() -> None:
     assert decide(records, "m")["enough_samples"]
     two = [r for r in records if r["task"] != "orchestrate"]
     assert not decide(two, "m")["enough_samples"]
+
+
+def invalidated(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{**r, "invalid": True} for r in records]
+
+
+def samples(arm: str, task: str, count: int = 5) -> list[dict[str, Any]]:
+    return [session(arm, task, True, 10) for _ in range(count)]
+
+
+def test_a_planned_task_with_no_valid_session_in_either_arm_gives_no_verdict() -> None:
+    # write、orchestrate 每臂 5 次有效；臂 A 的 5 条 fix 都作废、平台臂没有 fix，另有 p 的 cross：
+    # 两臂的有效计数里都没有 fix，不能因此判样本充足、通过（#823 第 5 轮）。交换两臂同样。
+    base = [*samples("a", "write"), *samples("p", "write")]
+    base += [*samples("a", "orchestrate"), *samples("p", "orchestrate")]
+    base += samples("p", "cross")
+    for arm, other in (("a", "p"), ("p", "a")):
+        records = [*base, *invalidated(samples(arm, "fix"))]
+        result = decide(records, "m")
+        assert result["balanced"] is False, (arm, other)
+        assert result["enough_samples"] is False
+        assert result["verdict"] is None
+        assert "fix" in result["tasks"]
+
+
+def test_a_planned_task_whose_sessions_are_all_invalid_in_one_arm_gives_no_verdict() -> None:
+    common = ("write", "fix", "orchestrate")
+    full = [r for arm in ("a", "p") for t in common for r in samples(arm, t)]
+    assert decide(full, "m")["verdict"] == "平台臂没有明显变差"
+    for arm in ("a", "p"):
+        records = [r for r in full if not (r["arm"] == arm and r["task"] == "fix")]
+        records += invalidated(samples(arm, "fix"))
+        result = decide(records, "m")
+        assert result["verdict"] is None and result["enough_samples"] is False, arm
+
+
+def test_a_planned_task_never_run_in_either_arm_is_reference_only_not_a_blocker() -> None:
+    # 整道题两臂都没有任何记录（没跑过）：不是缺样本的对照，只是样本不足、只作参考（原来的约定）。
+    records = [r for arm in ("a", "p") for t in ("write", "fix") for r in samples(arm, t)]
+    result = decide(records, "m")
+    assert result["balanced"] is True and result["enough_samples"] is False
+    assert result["verdict"] is not None
+
+
+def test_valid_counts_must_be_equal_and_nonzero_for_every_compared_task() -> None:
+    common = ("write", "fix", "orchestrate")
+    full = [r for arm in ("a", "p") for t in common for r in samples(arm, t)]
+    result = decide(full, "m")
+    assert result["balanced"] and result["enough_samples"]
+    # 一条作废：两臂的有效数不等。
+    short = [r for r in full]
+    short[0] = {**short[0], "invalid": True}
+    assert decide(short, "m")["verdict"] is None
+
+
+def test_tasks_with_records_in_only_one_arm_outside_the_plan_are_listed_with_the_reason() -> None:
+    from aeval.decide import render_decision
+
+    common = ("write", "fix", "orchestrate")
+    full = [r for arm in ("a", "p") for t in common for r in samples(arm, t)]
+    full += samples("p", "cross")
+    # 臂 A 另有一道计划之外的 daemon：不参与对照，但判定那一段要写出来。
+    only_a = decide([*full, *samples("a", "daemon")], "m")
+    assert only_a["tasks"] == sorted(common)
+    assert {"task": "daemon", "reason": "only_a"} in only_a["excluded"]
+    assert {"task": "cross", "reason": "platform_only"} in only_a["excluded"]
+    text = render_decision(only_a)
+    assert "「常驻」（daemon）：计划之外，只有臂 A 有记录" in text
+    assert "「跨机器」（cross）：只在平台臂上跑，臂 A 跳过它" in text
+    # 只有平台臂有 daemon：同样列出，写明是平台臂。
+    only_p = decide([*full, *samples("p", "daemon")], "m")
+    assert {"task": "daemon", "reason": "only_remote"} in only_p["excluded"]
+    assert "「常驻」（daemon）：计划之外，只有平台臂有记录" in render_decision(only_p)
+    # 两臂都跑了的计划之外的题进对照，不在列表里。
+    both = decide([*full, *samples("a", "daemon"), *samples("p", "daemon")], "m")
+    assert "daemon" in both["tasks"]
+    assert all(e["task"] != "daemon" for e in both["excluded"])

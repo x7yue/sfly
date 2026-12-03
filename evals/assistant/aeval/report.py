@@ -127,7 +127,8 @@ def render(results: Path) -> str:
         body += "\n" + render_gate(counted, model) + "\n"
     all_for_decision = [r for r in records if r.get("task") != "toolcheck"]
     for remote in REMOTE_ARMS:
-        for model in sorted({r["model"] for r in counted if arm_of(r) == remote}):
+        # 作废的会话也算「这一臂跑过」：会话全部作废时判定段也要出现（写明判定不成立），不整段消失。
+        for model in sorted({r["model"] for r in records if arm_of(r) == remote}):
             body += "\n" + render_decision(decide(all_for_decision, model, remote)) + "\n"
             body += "".join(f"- {note}\n" for note in comparison_notes(remote))
     return body
