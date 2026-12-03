@@ -5,10 +5,10 @@ import { MESSAGE_IDS } from "./session-timeline-support";
 
 // 助手的话的解析预算（#769）：病态的 Markdown 在时限内退回纯文字，正常的长 Markdown 照常渲染。
 
-test("解析预算（#769）：嵌套交替的强调、脚注里连写的 `>`（解析是平方级）在时限内退回纯文字；正常的长 Markdown 照常渲染", async ({
-	page,
-	controlPlane,
-}) => {
+type ControlPlane = { database: { url: string } };
+
+// 三条助手的话：嵌套交替的强调、脚注里连写的 `>`、正常的长 Markdown。
+async function seedLongMessages(controlPlane: ControlPlane): Promise<string> {
 	const usage = { input: 1, output: 1, cache_read: 0, cache_write: 0 };
 	// 修之前：4000 层（28 KB）的强调 3.4 秒（现在的 react-markdown 解析它是线性的，几十毫秒，所以这一条只断言页面不被它卡住、不断言退回纯文字）、10 万个 `>`（脚注里）3.8 秒；两条都比 `AssistantMarkdown.tsx` 里行首和括号的静态检查认得出的写法更隐蔽。
 	const slow = [`${"*a **a ".repeat(4000)}`, `正文[^a]\n\n[^a]: ${">".repeat(100_000)} 最里面`];
@@ -32,24 +32,23 @@ test("解析预算（#769）：嵌套交替的强调、脚注里连写的 `>`（
 		),
 		{ type: "turn_end", turn: 1, outcome: "completed", reason: "", duration_ms: 1000 },
 	];
-	const id = await seedSession(controlPlane.database.url, {
+	return await seedSession(controlPlane.database.url, {
 		title: "解析预算",
 		status: "idle",
 		events,
 		at: new Date("2026-01-01T00:00:00Z"),
 	});
-	// 主线程的长任务（超过 50 毫秒的）：解析期间页面有没有被冻住。
-	await page.addInitScript(() => {
-		const tasks: number[] = [];
-		(window as unknown as { __longTasks: number[] }).__longTasks = tasks;
-		new PerformanceObserver((list) => {
-			for (const entry of list.getEntries()) tasks.push(Math.round(entry.duration));
-		}).observe({ entryTypes: ["longtask"] });
-	});
+}
+
+test("解析预算（#769）：解析还在等 Worker 的时候，输入框能打字、读回值", async ({
+	page,
+	controlPlane,
+}) => {
+	const id = await seedLongMessages(controlPlane);
 	// 扣住发给 Worker 的消息：页面确实在等 Worker 的结论时（`data-pending`）才打字，打完读回值，再放行。
 	// 只等消息数量对上不能证明输入发生在等待期间（三条可能已经量完）。
-	// （页面对每条的计时从发出消息起算，扣住的这段是几百毫秒的打字，远小于 1500 毫秒的预算；
-	// 真超了也只是先退回纯文字，下面第一条本来就接受。）
+	// 这个测试只断言输入和读回：扣住的这段也在消耗页面对每条的解析预算（从发出消息起算），放行时三条的结论
+	// （timeout / ok）不由这个测试判，最终渲染见下一个测试。
 	await page.addInitScript(() => {
 		const hold = window as unknown as {
 			__hold: boolean;
@@ -90,6 +89,24 @@ test("解析预算（#769）：嵌套交替的强调、脚注里连写的 `>`（
 	await page.evaluate(() =>
 		(window as unknown as { __releaseWorkers: () => void }).__releaseWorkers(),
 	);
+});
+
+test("解析预算（#769）：嵌套交替的强调在限定时间内离开等待；脚注里连写的 `>`（解析是平方级）最终退回纯文字；正常的长 Markdown 照常渲染；主线程没有长时间卡住", async ({
+	page,
+	controlPlane,
+}) => {
+	const id = await seedLongMessages(controlPlane);
+	// 主线程的长任务（超过 50 毫秒的）：解析期间页面有没有被冻住。
+	await page.addInitScript(() => {
+		const tasks: number[] = [];
+		(window as unknown as { __longTasks: number[] }).__longTasks = tasks;
+		new PerformanceObserver((list) => {
+			for (const entry of list.getEntries()) tasks.push(Math.round(entry.duration));
+		}).observe({ entryTypes: ["longtask"] });
+	});
+	await page.goto(`/sessions/${id}`);
+	const messages = page.getByTestId("assistant-message");
+	await expect(messages).toHaveCount(3);
 	// 第一条（嵌套强调）：限定时间内离开等待（`data-pending`）。现在的解析它是线性的，量得过就排版成段落，不必人为强制退回纯文字；
 	// 量不过（慢机器）退回纯文字也行。两种都只是「不再在等」，不是最终状态里夹着等待占位。
 	await expect(messages.nth(0).locator("[data-pending]")).toHaveCount(0, { timeout: 20_000 });
