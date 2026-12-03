@@ -149,6 +149,79 @@ describe("候选只列没被忽略、没被平台排除的（大 .venv 不把嵌
 	}, 120_000);
 });
 
+describe("暂存和候选用同一组平台排除（#1140 第 3 轮）", () => {
+	it(".gitignore 被删：被平台排除的 .venv/lib/pkg 里无提交的仓库不会让 add 退出 128；外层提交，没有该仓库及其内容", async () => {
+		const created = await ensureRepository(agent, workdir);
+		rmSync(join(workdir, ".gitignore"));
+		write(".venv/lib/pkg/mod.py", "1\n");
+		safeGit(join(workdir, ".venv", "lib", "pkg"), "init", "-q", "-b", "main");
+		write("outer.txt", "o\n");
+		const outcome = await commit(created.recorded);
+		expect(outcome.result?.files.map((f) => f.path).sort()).toEqual([".gitignore", "outer.txt"]);
+		expect(tracked()).toContain("outer.txt");
+		expect(tracked().some((p) => p.startsWith(".venv"))).toBe(false);
+		// 平台排除的目录不是「嵌套仓库提示」：它们压根不进暂存。
+		expect(outcome.nested).toBeUndefined();
+	});
+
+	it("平台排除目录里以前已被跟踪的文件：提交出来的树里没有它们，也不算成删除（和改动之前一致）", async () => {
+		write("keep.txt", "k\n");
+		write(".venv/lib/old.py", "old\n");
+		write("dist/old.js", "old\n");
+		write("a/__pycache__/m.pyc", "old\n");
+		// 旧历史里已经提交过它们（`-f` 绕过 .gitignore）。
+		safeGit(workdir, "init", "-q", "-b", "main");
+		safeGit(workdir, "add", "-f", "-A");
+		safeGit(
+			workdir,
+			"-c",
+			"user.name=m",
+			"-c",
+			"user.email=m@m.invalid",
+			"commit",
+			"-q",
+			"-m",
+			"旧",
+		);
+		const head = safeGit(workdir, "rev-parse", "HEAD").trim();
+		write("outer.txt", "o\n");
+		write(".venv/lib/old.py", "changed\n");
+		const outcome = await commit(head);
+		expect(outcome.result?.files.map((f) => f.path)).toEqual(["outer.txt"]);
+		expect(tracked()).toEqual(["keep.txt", "outer.txt"]);
+	});
+
+	it("共用的旧仓库里，别的会话目录里以前已被跟踪的文件：同样不进树、不算删除", async () => {
+		const sid = "sessions/0a1b2c3d-0000-4000-8000-000000000001";
+		write("keep.txt", "k\n");
+		write(`${sid}/f.py`, "old\n");
+		safeGit(workdir, "init", "-q", "-b", "main");
+		safeGit(workdir, "add", "-f", "-A");
+		safeGit(
+			workdir,
+			"-c",
+			"user.name=m",
+			"-c",
+			"user.email=m@m.invalid",
+			"commit",
+			"-q",
+			"-m",
+			"旧",
+		);
+		const head = safeGit(workdir, "rev-parse", "HEAD").trim();
+		write("outer.txt", "o\n");
+		write(`${sid}/f.py`, "changed\n");
+		const outcome = await commitChanges(agent, workdir, {
+			message: "一轮",
+			author: ALICE,
+			recorded: head,
+			shared: true,
+		});
+		expect(outcome.result?.files.map((f) => f.path)).toEqual(["outer.txt"]);
+		expect(tracked()).toEqual(["keep.txt", "outer.txt"]);
+	});
+});
+
 describe("stageAll 只在退出码 128 时才排除重试", () => {
 	const diagnosis =
 		"error: 'svc/' does not have a commit checked out\nfatal: adding files failed\n";

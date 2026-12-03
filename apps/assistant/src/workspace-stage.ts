@@ -12,39 +12,45 @@ import { NESTED_REPOS_MAX } from "@sfly/schema";
  * 排除的路径以后有了提交，下一轮它就是普通的 `gitlink`（#786），不丢不重。
  */
 const STAGE_ROUNDS_MAX = 50;
-/** 把「要排除的路径」换成 `:(exclude)` 路径规则（已有 `:(glob)` 前缀的加上 exclude）。 */
-const excludePathspec = (path: string): string =>
-	path.startsWith(":(glob)") ? `:(glob,exclude)${path.slice(7)}` : `:(exclude)${path}`;
+/** 把 `:(glob)…` 的路径规则换成 `:(glob,exclude)…`。 */
+const excludePathspec = (path: string): string => `:(glob,exclude)${path.slice(7)}`;
 /** 候选列表最多读这么多字节：读不完（仍超上限）时认不出的就照原样抛错、这一轮不提交（和 #1130「读不完不提交」一致）。 */
 const CANDIDATES_MAX_BYTES = 8 * 1024 * 1024;
 export async function stageAll<R extends { code: number; stderr: string; stdout: Buffer }>(
 	run: (args: string[], env: Record<string, string>, keep?: number) => Promise<R>,
 	env: Record<string, string>,
 	fail: (result: R) => unknown,
-	/** 平台自己排除的路径（`workspace-shared.ts` 的 `EXCLUDED_FROM_COMMITS`、共用旧仓库的会话目录）：候选里也不列。 */
+	/**
+	 * 平台自己排除的路径（`workspace-shared.ts` 的 `EXCLUDED_FROM_COMMITS`、共用旧仓库的会话目录）：暂存和候选都带，不进暂存也不进候选。
+	 * 只取 `:(glob)` 写法的：根目录的 `.agents/skills` 这种直接点名的路径，在被 `.gitignore` 忽略时 `add` 会因「点名了被忽略的路径」退出 1
+	 * （实测，`**\/` 开头的写法没有这个问题），它仍由后面从私有索引里拿掉的那一步处理，和以前一样。
+	 */
 	platformExcluded: readonly string[] = [],
 ): Promise<string[]> {
 	const skipped: string[] = [];
+	// 暂存和候选用同一组路径规则：被平台排除的目录根本不进暂存（里面无提交的仓库也就不会让 add 退出 128），也不进候选。
+	const platform = platformExcluded
+		.filter((path) => path.startsWith(":(glob)"))
+		.map(excludePathspec);
 	for (let round = 0; ; round++) {
 		const result = await run(
-			skipped.length === 0
+			skipped.length === 0 && platform.length === 0
 				? ["add", "-A"]
-				: ["add", "-A", "--", ".", ...skipped.map((path) => `:(exclude,literal)${path}`)],
+				: [
+						"add",
+						"-A",
+						"--",
+						".",
+						...platform,
+						...skipped.map((path) => `:(exclude,literal)${path}`),
+					],
 			env,
 		);
 		if (result.code === 0) return skipped;
 		let found: string[] = [];
 		if (result.code === 128 && round < STAGE_ROUNDS_MAX) {
 			const listed = await run(
-				[
-					"ls-files",
-					"-z",
-					"--others",
-					"--exclude-standard",
-					"--",
-					".",
-					...platformExcluded.map(excludePathspec),
-				],
+				["ls-files", "-z", "--others", "--exclude-standard", "--", ".", ...platform],
 				env,
 				CANDIDATES_MAX_BYTES,
 			);
