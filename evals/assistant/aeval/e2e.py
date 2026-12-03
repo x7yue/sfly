@@ -270,9 +270,10 @@ def run(stack: Stack, task: Task, results: Path, max_seconds: float = 900) -> in
         if taken is False:
             raise ControlPlaneError("发题的请求回了成功，读回里没有这条用户的话（没有收下）")
         if taken is None:
+            # 不知道有没有收下（评测自己的读取上限）：未计时，不当成平台的问题，不再等这一轮。
+            record["unknown_taken"] = True
             raise ControlPlaneError(
-                f"读回翻了 {READBACK_MAX_PAGES} 页还没覆盖这条话的序号："
-                "不知道是否收下，按未计时处理"
+                f"不知道是否收下：读回翻了 {READBACK_MAX_PAGES} 页还没覆盖这条话的序号，不读更多页"
             )
         asked = started = sent_at
         print(f"会话 {session_id}：等这一轮结束", flush=True)
@@ -303,7 +304,12 @@ def run(stack: Stack, task: Task, results: Path, max_seconds: float = 900) -> in
 def report(record: dict[str, Any], out: Path) -> int:
     """打印这一次的结果；事件顺序对、判分满分才是 0。"""
     graded = record["grade"]
-    seconds = f"{record['seconds']} 秒" if record["seconds"] is not None else "没发出题目，未计时"
+    if record["seconds"] is not None:
+        seconds = f"{record['seconds']} 秒"
+    elif record.get("unknown_taken"):
+        seconds = "未计时（不知道是否收下）"
+    else:
+        seconds = "没发出题目，未计时"
     print(f"事件（持久的）：{' → '.join(record['sequence'])}")
     for problem in record["problems"]:
         print(f"  ✗ {problem}")

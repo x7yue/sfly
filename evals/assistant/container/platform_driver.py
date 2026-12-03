@@ -80,6 +80,8 @@ CONTROL_PLANE = "control_plane"
 DEADLINE = "deadline"
 NO_OUTCOME_AFTER_STOP = "no_outcome_after_stop"
 EVALUATOR = "evaluator"
+# 读回翻到页数上限还没覆盖这条话的序号：不知道题目有没有收下（评测自己的读取上限，不是平台的问题）。
+UNKNOWN_TAKEN = "unknown_taken"
 SIGNAL = "signal"
 LOGIN = "login"
 NOT_READY = "not_ready"
@@ -117,6 +119,10 @@ class LoginError(ControlPlaneError):
 
 class RecordError(Exception):
     """写不进自己的事件记录（`platform-events.jsonl`，例如磁盘满了）：评测自己的问题，不当成事件流断了。"""
+
+
+class UnknownTakenError(Exception):
+    """读回翻到页数上限还没覆盖发出的那句话：不知道有没有收下，未计时、作废这个样本。"""
 
 
 class SeedError(Exception):
@@ -514,9 +520,8 @@ def run(
                         "发题的请求回了成功，读回里没有这条用户的话（没有收下）"
                     )
                 if taken is None:
-                    raise ControlPlaneError(
-                        f"读回翻了 {READBACK_MAX_PAGES} 页还没覆盖这条话的序号：不知道是否收下，"
-                        "按未计时处理"
+                    raise UnknownTakenError(
+                        f"读回翻了 {READBACK_MAX_PAGES} 页还没覆盖这条话的序号，不读更多页"
                     )
                 asked = sent_at
                 got, breaks = client.follow(session_id, asked + max_seconds, sink, events)
@@ -539,6 +544,8 @@ def run(
             problem(NOT_READY if error.not_ready else CONTROL_PLANE, str(error))
         except RecordError as error:
             problem(EVALUATOR, str(error))
+        except UnknownTakenError as error:
+            problem(UNKNOWN_TAKEN, f"不知道是否收下：{error}")
         except SeedError as error:
             problem(EVALUATOR, str(error))
         except Interrupted:

@@ -215,15 +215,23 @@ class FakeControlPlane:
             def _readback(self) -> None:
                 """读回会话：分页和真实控制面一样（没有 before 是最新的一页，往前翻用 before）。
                 `long-history`：这条话（seq 1）在前一页，最新一页是 seq 2…201、has_more 为真；
-                `endless-history`：每一页都说还有更早的，永远翻不到。"""
+                `endless-history`：翻 20 页也翻不到这条话（4001 条记录、每页 200）。"""
                 mode = owner.mode
                 before = int(self.path.split("before=")[1]) if "before=" in self.path else None
                 base = {"id": "s1", "workdir": "/work/sessions/s1"}
                 if mode in ("long-history", "endless-history") and owner.sent:
                     if mode == "endless-history":
-                        top = (before or 10_000) - 1
-                        events = [{"type": "assistant_message", "seq": n} for n in (top - 1, top)]
-                        return self._json(200, {**base, "events": events, "has_more": True})
+                        # 收下的话是 seq 1，共 4001 条记录（2…4001 是别的事件），每页 200 条，
+                        # 只返回严格小于 before 的：第 20 页是 2…201，seq 1 在第 21 页。
+                        older = [n for n in range(1, 4002) if before is None or n < before]
+                        page = older[-200:]
+                        events = [
+                            {"type": "user_message" if n == 1 else "assistant_message", "seq": n}
+                            for n in page
+                        ]
+                        return self._json(
+                            200, {**base, "events": events, "has_more": len(older) > len(page)}
+                        )
                     if before is None:
                         events = [{"type": "assistant_message", "seq": n} for n in range(2, 202)]
                         return self._json(200, {**base, "events": events, "has_more": True})

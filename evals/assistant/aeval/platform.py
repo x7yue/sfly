@@ -91,6 +91,8 @@ PROBLEM_CLASSES = {
     "no_outcome_after_stop": PLATFORM,
     "evaluator": ENVIRONMENT,
     "signal": ENVIRONMENT,
+    # 读回翻到页数上限还没确认题目收下了没有：评测自己的读取上限，作废这个样本，不是平台的失败。
+    "unknown_taken": ENVIRONMENT,
     # 管理员登录失败（开始前的检查里先判了，这里列出来是为了「认得出」）；建会话被 503 拒绝、
     # 原因是环境没准备好（模型没配置或连不上、助手服务的事件流还没连上）：环境故障，不是平台的错。
     "login": ENVIRONMENT,
@@ -100,6 +102,7 @@ PROBLEM_CLASSES = {
 ENVIRONMENT_LABELS = {
     "evaluator": "评测自己的问题",
     "signal": "评测自己的问题",
+    "unknown_taken": "未计时",
     "login": "管理员登录失败",
     "not_ready": "建会话时环境没有准备好",
 }

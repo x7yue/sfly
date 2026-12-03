@@ -242,11 +242,24 @@ def test_the_readback_pages_back_until_it_covers_the_seq_of_the_message(tmp_path
 
 def test_a_readback_that_never_reaches_the_message_is_unknown_and_not_timed(tmp_path: Path) -> None:
     """翻页有上限：翻不到（每页都说还有更早的）是「不知道」，按未计时处理，说明里写不知道、不说丢题。"""
+    from aeval.classify import INFRA
+    from aeval.session import judge
+    from aeval.tasks import Check
+
     record = drive("endless-history", tmp_path)
     assert record["seconds"] is None and record["turn_end"] is None
     assert "不知道" in " ".join(record["problems"]) and "没有收下" not in " ".join(
         record["problems"]
     )
+    assert ("GET", "/sessions/s1?before=2") not in record["calls"]  # 不读第 21 页
+    assert record["problem_kinds"] == ["unknown_taken"]
+    # 最终分类：不是平台的有效失败，是无效样本（原因写不知道是否收下），重跑；不追加失败检查。
+    fault = classify_platform(record)
+    assert fault is not None and fault[0] == ENVIRONMENT and "不知道是否收下" in fault[1]
+    goal = [Check("做成了", True)]
+    invalid, failure, checks = judge({"invalid": False, "primary": None}, goal, fault)
+    assert invalid is True and failure is not None and failure["primary"] == INFRA
+    assert checks == goal and not any("平台这一侧" in c.name for c in checks)
 
 
 def test_the_question_is_not_sent_when_the_host_could_not_put_the_files_in(
