@@ -47,6 +47,20 @@ export const EXCLUDED_FROM_COMMITS = [
 ] as const;
 
 /**
+ * 平台自己的忽略文件里的行（暂存和候选枚举用，`core.excludesFile` 指向它）：和上面平台排除的路径逐条等价——根目录的 `.agents/skills`、任何一层
+ * 的 `.venv`、`__pycache__`、`dist`、共用旧仓库的会话目录。走 git 的忽略机制而不是 `:(exclude)` 路径规则：路径规则点名了被用户的
+ * `.gitignore` 忽略的路径时 `git add` 会退出 1（#1140 第 3、4 轮实测，`.agents/skills`、`/sessions/` 各翻过一次）；被忽略的路径 `add -A`
+ * 不进入，也不报 128 或 1。已跟踪的文件不受忽略影响，由后面从私有索引拿掉排除路径的那一步处理。
+ */
+export const platformIgnoreLines = (shared: boolean | undefined): string[] => [
+	"/.agents/skills/",
+	".venv/",
+	"__pycache__/",
+	"dist/",
+	...(shared ? [`/${SESSION_DIR_GLOB}/`] : []),
+];
+
+/**
  * 目录本身是嵌套 git 仓库（`gitlink`）时，索引项就叫 `.venv`、`__pycache__`、`dist`，不是目录下的文件，上面的 `**\/名字/**` 匹配不到它：
  * 另按名字找出这些项，是 `gitlink` 的才排除；同名的普通文件照常提交（#752）。
  */

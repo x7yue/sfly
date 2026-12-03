@@ -10,7 +10,7 @@ import {
 import { AgentAnswer, type AgentClient } from "./agent.js";
 import type { Redactor } from "./redact.js";
 import * as excluded from "./workspace-shared.js";
-import { stageAll, withSkipped } from "./workspace-stage.js";
+import { platformIgnoreFlags, stageAll, withSkipped } from "./workspace-stage.js";
 
 /**
  * 工作区的 git（#546）：工作区（`/work`）是工作台上的一个 git 仓库，每一轮结束时由**平台**（助手服务，不经 pi、不经模型）提交，
@@ -487,12 +487,9 @@ export async function commitChanges(
 		if (current.code !== 0 && current.code !== 1) must(current, "git rev-parse HEAD");
 		const parent = current.code === 0 ? current.stdout.toString("utf8").trim() : undefined;
 
-		const skipped = await stageAll(run, stage, (result) => must(result, "git add"), [
-			...excluded.EXCLUDED_FROM_COMMITS,
-			...excluded.sessionExclusions(input.shared),
-		]);
-		// 不进提交的路径每次都显式从索引里拿掉，不靠 `.gitignore`（它在模型手里）。不用路径排除（`add -A -- . ':(exclude)…'`）：
-		// `.gitignore` 里也有这条时（初始化写进去的就有），git 把排除的路径当成「你明明点名了一个被忽略的路径」报错、退出码 1。
+		// 平台排除的目录走平台自己的忽略文件（不用 `:(exclude)` 路径规则，见 stageAll）；已跟踪的、旧基准里的由 `excludeFromIndex` 拿掉。
+		const flags = await platformIgnoreFlags(agent, [repo.exclude, scratch], input.shared, signal);
+		const skipped = await stageAll(run, stage, (r) => must(r, "git add"), flags);
 		await excludeFromIndex(run, stage, input.shared);
 		const tree = must(await run(["write-tree"], stage), "git write-tree")
 			.toString("utf8")
