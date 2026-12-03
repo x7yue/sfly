@@ -149,6 +149,7 @@ export async function startTestControlPlane(
 		| "agentMessageMaxBytes"
 		| "agentHandshakeTimeoutMs"
 		| "agentHandshakeMaxBytes"
+		| "agentHandshakeTimers"
 		| "agentMaxConnections"
 		| "agentMaxPrehandshakePerSource"
 	> = {},
@@ -229,6 +230,7 @@ export async function startTestControlPlane(
 			agentMessageMaxBytes: options.agentMessageMaxBytes,
 			agentHandshakeTimeoutMs: options.agentHandshakeTimeoutMs,
 			agentHandshakeMaxBytes: options.agentHandshakeMaxBytes,
+			agentHandshakeTimers: options.agentHandshakeTimers,
 			agentMaxConnections: options.agentMaxConnections,
 			agentMaxPrehandshakePerSource: options.agentMaxPrehandshakePerSource,
 			// 保留期清理也调快（只按注入的时钟判断是否到期）。

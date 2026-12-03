@@ -48,6 +48,23 @@ function rawConnection(url: string) {
 	return { session, closed, stream };
 }
 
+/** 手动触发的握手计时器：`fire(i)` 触发第 i 个登记的计时器（不管有没有被清掉，回调里自己再看握手有没有完成）。 */
+function manualTimers() {
+	const pending: Array<{ callback: () => void; ms: number; cleared: boolean }> = [];
+	return {
+		pending,
+		set(callback: () => void, ms: number) {
+			const entry = { callback, ms, cleared: false };
+			pending.push(entry);
+			return entry;
+		},
+		clear(handle: unknown) {
+			(handle as { cleared: boolean }).cleared = true;
+		},
+		fire: (index: number) => pending[index]?.callback(),
+	};
+}
+
 const within = (promise: Promise<unknown>, ms: number) =>
 	Promise.race([
 		promise.then(() => true),
@@ -89,9 +106,14 @@ describe("Agent 网关：握手之前的加固", () => {
 
 	describe("握手的时限", () => {
 		it("连上之后什么都不发：到时限被关掉，日志写来源地址和原因，没有别的内容", async () => {
-			await start({ agentHandshakeTimeoutMs: HANDSHAKE_TIMEOUT_MS });
+			// 时限由测试手动触发：没触发之前连接一直开着（不靠真实时间的下界），触发之后被关（真实时间只作等待的上限）。
+			const manual = manualTimers();
+			await start({ agentHandshakeTimeoutMs: HANDSHAKE_TIMEOUT_MS, agentHandshakeTimers: manual });
 			const connection = open();
-			expect(await within(connection.closed, HANDSHAKE_TIMEOUT_MS / 2)).toBe(false);
+			await eventually(() => expect(manual.pending).toHaveLength(1));
+			expect(manual.pending[0]?.ms).toBe(HANDSHAKE_TIMEOUT_MS);
+			expect(connection.session.destroyed).toBe(false);
+			manual.fire(0);
 			expect(await within(connection.closed, 5_000)).toBe(true);
 			await eventually(() =>
 				expect(lines("没有在时限内完成握手")).toEqual([
@@ -122,10 +144,13 @@ describe("Agent 网关：握手之前的加固", () => {
 		});
 
 		it("完成握手的 Agent 不受时限管：过了时限还连着，心跳照常", async () => {
-			await start({ agentHandshakeTimeoutMs: HANDSHAKE_TIMEOUT_MS });
+			const manual = manualTimers();
+			await start({ agentHandshakeTimeoutMs: HANDSHAKE_TIMEOUT_MS, agentHandshakeTimers: manual });
 			const agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-ok", slots: 1 });
 			agents.push(agent);
-			await new Promise((resolve) => setTimeout(resolve, HANDSHAKE_TIMEOUT_MS * 3));
+			// 握手完成时计时器已经清掉；就算它到点了，也不关这条连接。
+			expect(manual.pending[0]?.cleared).toBe(true);
+			manual.fire(0);
 			await agent.heartbeat();
 			expect(agent.ended).toBe(false);
 			expect(lines("没有在时限内完成握手")).toHaveLength(0);

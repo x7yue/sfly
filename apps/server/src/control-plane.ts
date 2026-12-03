@@ -640,6 +640,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			readMaxBytes: options.agentMessageMaxBytes,
 			handshakeTimeoutMs: options.agentHandshakeTimeoutMs,
 			handshakeMaxBytes: options.agentHandshakeMaxBytes,
+			handshakeTimers: options.agentHandshakeTimers,
 			maxConnections: options.agentMaxConnections,
 			maxPrehandshakePerSource: options.agentMaxPrehandshakePerSource,
 			// 只写原因和来源地址（没有认证、不知道是谁），不带任何内容；同一个来源同一个原因 10 秒写一行，带上省掉的次数。

@@ -101,7 +101,7 @@ const AGENT_HANDSHAKE_TIMEOUT_MS = 10_000;
 /**
  * 握手那一条消息（Hello）的大小上限（#724）：1 MiB，认证通过之后才用正常的上限（{@link AGENT_MESSAGE_MAX_BYTES}）。Hello 里是名称、版本、
  * 已装的节点包和开发包的清单、能力，几十到几百个节点包也只有几十 KiB。没有认证的连接不能让控制面为它留 80 MiB 的缓冲区：
- * 连接库按声明的长度收一条消息，所以在它之前先看一眼长度前缀（{@link guardFirstMessage}）。
+ * 连接库按声明的长度收一条消息，所以在它之前先看一眼长度前缀（{@link guardMessages}）。
  */
 const AGENT_HANDSHAKE_MAX_BYTES = 1024 * 1024;
 
@@ -117,6 +117,15 @@ const AGENT_MAX_CONNECTIONS = 4096;
  * 连接就释放。控制面重启时同一个代理后面的 Agent 会一起重连，所以数字留得宽。
  */
 const AGENT_MAX_PREHANDSHAKE_PER_SOURCE = 256;
+
+/** 握手时限用的计时器：和 `setTimeout`、`clearTimeout` 同形，测试里可以换成手动触发的。 */
+export interface HandshakeTimers {
+	set(callback: () => void, ms: number): unknown;
+	clear(handle: unknown): void;
+}
+
+/** 握手的时限到了、这条连接已经被关掉：还在进行的认证、登记不再继续。 */
+const handshakeExpiredError = () => new ConnectError("handshake timed out", Code.DeadlineExceeded);
 
 /** 握手之前就被拒绝或关闭的连接：只有来源地址和原因（没有认证，不知道是谁；不带任何消息的内容）。 */
 interface PreHandshakeRefusal {
@@ -159,6 +168,8 @@ export interface AgentGatewayOptions {
 	maxConnections?: number;
 	/** 同一个来源上同时没完成握手的连接数上限（默认 {@link AGENT_MAX_PREHANDSHAKE_PER_SOURCE}）。 */
 	maxPrehandshakePerSource?: number;
+	/** 握手时限的计时器（默认 `setTimeout`/`clearTimeout`）：测试里换成可以手动触发的，不靠真实的等待。 */
+	handshakeTimers?: HandshakeTimers;
 	/** 握手之前的连接被拒绝或关闭时调用（写一行日志用；调用方要按来源限频：没有认证的连接可以重复这件事）。 */
 	onPreHandshakeRefused?: (event: PreHandshakeRefusal) => void;
 	/** 控制面给人用的地址（拒绝版本太旧的 Agent 时，报错里的安装命令用它）。 */
@@ -177,7 +188,7 @@ const tooLargeMessage = (size: number, limit: number) =>
 	`message size ${size} is larger than configured readMaxBytes ${limit}`;
 
 /**
- * 连接库读请求流时遇到的「消息超过 `readMaxBytes`」（或 {@link guardFirstMessage} 对握手消息报的同样的错）：是的话返回声明的大小和当时的
+ * 连接库读请求流时遇到的「消息超过 `readMaxBytes`」（或 {@link guardMessages} 对握手消息报的同样的错）：是的话返回声明的大小和当时的
  * 上限，不是返回 null。库的错误文字是 `message size <声明的大小> is larger than configured readMaxBytes <上限>`，错误码 `resource_exhausted`。
  * 网关不接受压缩（`acceptCompression: []`），所以没有「解压之后才超限」这一种：大小总是线上的长度前缀声明的。
  */
@@ -193,33 +204,47 @@ function tooLargeSize(error: unknown): { size: number; limit: number } | null {
 const handshakeDoneKey = createContextKey<() => void>(() => {}, {
 	description: "agent connection handshake done",
 });
+/** 这条流的认证通过了：此后读请求体不再受握手的小上限管（见 {@link guardMessages}）。 */
+const authenticatedKey = createContextKey<() => void>(() => {}, {
+	description: "agent stream authenticated",
+});
+/** 握手的时限已经到了（连接被关）：之后这条流不能再登记、上线。 */
+const handshakeExpiredKey = createContextKey<() => boolean>(() => false, {
+	description: "agent connection handshake expired",
+});
 
 /**
- * 请求体的第一条消息（gRPC 的 5 字节前缀加内容）声明的长度超过 `max` 时让读请求体的人收到 `resource_exhausted`（和连接库超限时的
- * 错误一样），不先把它收下来。连接库的 `readMaxBytes` 对整条流是一个数：握手之后的消息要用大的，但握手那一条（Hello）不需要，
- * 在认证之前不该为它留那么大的缓冲区（#724）。第一条消息收完之后的数据原样放行。
+ * 请求体里每一条消息（gRPC 的 5 字节前缀加内容）声明的长度，在**认证通过之前**超过 `max` 时让读请求体的人收到 `resource_exhausted`
+ * （和连接库超限时的错误一样），不先把它收下来。连接库的 `readMaxBytes` 对整条流是一个数：认证之后的消息要用大的，但没有认证的
+ * 连接不该让控制面为它留那么大的缓冲区（#724）。放开的条件是**认证通过**（`authenticated()`），不是「第一条消息收完」：
+ * 第一条消息收完、认证还没做完的时候后面的内容照样可能已经到了（连接库按流读，Hello 之后紧跟着的下一条消息的长度前缀
+ * 和 Hello 可以在同一个数据块里），所以逐条看前缀，直到认证通过为止；认证通过之后原样放行。
  */
-async function* guardFirstMessage(
+export async function* guardMessages(
 	body: AsyncIterable<Uint8Array>,
 	max: number,
+	authenticated: () => boolean,
 ): AsyncGenerator<Uint8Array> {
 	const head = Buffer.alloc(5);
 	let got = 0;
-	let declared: number | undefined;
-	let payload = 0;
-	let done = false;
+	let remaining = 0;
 	for await (const chunk of body) {
-		if (!done) {
-			let i = 0;
-			while (got < 5 && i < chunk.length) head[got++] = chunk[i++] as number;
-			if (got === 5 && declared === undefined) {
-				declared = head.readUInt32BE(1);
-				if (declared > max) {
-					throw new ConnectError(tooLargeMessage(declared, max), Code.ResourceExhausted);
+		let i = 0;
+		while (i < chunk.length && !authenticated()) {
+			if (remaining > 0) {
+				const take = Math.min(remaining, chunk.length - i);
+				remaining -= take;
+				i += take;
+				continue;
+			}
+			head[got++] = chunk[i++] as number;
+			if (got === 5) {
+				got = 0;
+				remaining = head.readUInt32BE(1);
+				if (remaining > max) {
+					throw new ConnectError(tooLargeMessage(remaining, max), Code.ResourceExhausted);
 				}
 			}
-			payload += chunk.length - i;
-			if (declared !== undefined && payload >= declared) done = true;
 		}
 		yield chunk;
 	}
@@ -295,6 +320,10 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 					outcome.code === "unauthenticated" ? Code.Unauthenticated : Code.PermissionDenied,
 				);
 			}
+			// 认证通过：这条流之后的读请求体不再受握手的小上限管（#724）。握手的时限在认证的期间到了（连接已经关了）就到此为止，不登记。
+			context.values.get(authenticatedKey)();
+			const expired = context.values.get(handshakeExpiredKey);
+			if (expired()) throw handshakeExpiredError();
 
 			// 版本低于最低支持版本（上一个 Release，#436）：拒绝，报错里写怎么手动升级（它连不上也就不会自更新）。
 			// 在认证之后：只有认得出是哪个项目的哪台 Agent 才记到它的 Agent 页上，没有凭据的连接不能往别人的页面上写。
@@ -365,6 +394,12 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 				}
 				throw error;
 			}
+			// 握手的时限在登记的期间到了（连接已经关了，或者这条流已经取消）：登记已经做了的部分收回来，不上线、不调 onOnline。
+			// 这一步和下面的「握手完成」之间没有 await：时限的计时器要么在这之前触发（这里看得见），要么在握手完成之后（不再管这条连接）。
+			if (expired() || context.signal.aborted) {
+				await options.hub.detach(conn).catch((error) => options.onError?.(error));
+				throw handshakeExpiredError();
+			}
 			// 握手完成：从这里起这条连接是认证过的、登记上了的 Agent，不再受握手的时限和没握手的连接数管（#724）。
 			context.values.get(handshakeDoneKey)();
 			context.signal.addEventListener("abort", () => conn.close());
@@ -434,13 +469,21 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 	);
 	const maxPrehandshakePerSource =
 		options.maxPrehandshakePerSource ?? AGENT_MAX_PREHANDSHAKE_PER_SOURCE;
+	const timers: HandshakeTimers = options.handshakeTimers ?? {
+		set: (callback, ms) => setTimeout(callback, ms).unref(),
+		clear: (handle) => clearTimeout(handle as NodeJS.Timeout),
+	};
 	// 没完成握手的连接：来源、握手时限的计时器。完成握手、连接关了、被拒绝都从这里拿掉。
-	const pending = new Map<http2.ServerHttp2Session, { source: string; timer: NodeJS.Timeout }>();
+	const pending = new Map<http2.ServerHttp2Session, { source: string; timer: unknown }>();
+	// 握手时限到了、被关掉的连接：这条连接上还在进行的认证、登记完成之后不能再上线（{@link handshakeExpiredKey}）。
+	const expired = new WeakSet<http2.ServerHttp2Session>();
+	// 每个请求（一条流）的认证状态：读请求体的守卫（{@link guardMessages}）和服务实现共用。
+	const authenticatedStreams = new WeakSet<object>();
 	const pendingBySource = new Map<string, number>();
 	const settle = (session: http2.ServerHttp2Session) => {
 		const entry = pending.get(session);
 		if (entry === undefined) return;
-		clearTimeout(entry.timer);
+		timers.clear(entry.timer);
 		pending.delete(session);
 		const left = (pendingBySource.get(entry.source) ?? 1) - 1;
 		if (left <= 0) pendingBySource.delete(entry.source);
@@ -459,7 +502,9 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 			const session = (req as { stream?: { session?: http2.ServerHttp2Session } }).stream?.session;
 			return createContextValues()
 				.set(remoteAddressKey, req.socket.remoteAddress)
-				.set(handshakeDoneKey, () => session && settle(session));
+				.set(handshakeDoneKey, () => session && settle(session))
+				.set(authenticatedKey, () => authenticatedStreams.add(req))
+				.set(handshakeExpiredKey, () => session !== undefined && expired.has(session));
 		},
 	});
 	// 每条连接上同时能开的流数：一台 Agent 一条连接、一条 Session 流（重连是新连接），留一点余量。库和 Node 的默认是
@@ -467,13 +512,15 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 	const server = http2.createServer(
 		{ settings: { maxConcurrentStreams: AGENT_MAX_CONCURRENT_STREAMS } },
 		(req, res) => {
-			// 握手那一条消息的上限更小（见 {@link guardFirstMessage}）：连接库读请求体用的是 `req.iterator()`。
+			// 认证通过之前每一条消息的上限更小（见 {@link guardMessages}）：连接库读请求体用的是 `req.iterator()`。
 			const target = req as unknown as {
 				iterator: (options?: object) => AsyncIterable<Uint8Array>;
 			};
 			const original = target.iterator.bind(req);
 			target.iterator = (iteratorOptions) =>
-				guardFirstMessage(original(iteratorOptions), handshakeMaxBytes);
+				guardMessages(original(iteratorOptions), handshakeMaxBytes, () =>
+					authenticatedStreams.has(req),
+				);
 			handler(req, res);
 		},
 	);
@@ -500,12 +547,13 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 			settle(session);
 		});
 		// 握手的时限：到点还没完成握手就关掉（不发任何东西、只发半条消息、开了流不发 Hello 都一样）。
-		const timer = setTimeout(() => {
+		const timer = timers.set(() => {
 			if (!pending.has(session)) return;
+			// 先标记再关：认证、登记是异步的，这条连接上还在进行的握手完成之后看这个标记，不再上线。
+			expired.add(session);
 			options.onPreHandshakeRefused?.({ source, reason: "handshake_timeout" });
 			session.destroy();
 		}, handshakeTimeoutMs);
-		timer.unref();
 		pending.set(session, { source, timer });
 		pendingBySource.set(source, (pendingBySource.get(source) ?? 0) + 1);
 	});

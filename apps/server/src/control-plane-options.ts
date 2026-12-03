@@ -7,6 +7,7 @@ import type { ScryptParams } from "./auth/password.js";
 import type { PasswordGateOptions } from "./auth/password-gate.js";
 import type { Clock } from "./clock.js";
 import type { FeishuClientOptions } from "./feishu/feishu-client.js";
+import type { HandshakeTimers } from "./gateway/agent-gateway.js";
 import type { SessionRow } from "./sessions/session-store.js";
 import type { WorkbenchProbe } from "./sessions/workbench-exposure.js";
 
@@ -27,7 +28,9 @@ export interface ControlPlaneOptions extends FeishuClientOptions {
 	agentMessageMaxBytes?: number;
 	/** Agent 网关握手的时限（毫秒，默认 10 秒，#724）：测试里用短的试超时。 */
 	agentHandshakeTimeoutMs?: number;
-	/** 握手那一条消息最多多少字节（默认 1 MiB，#724）：测试里用小的试超限。 */
+	/** 握手时限的计时器（#724）：测试里换成手动触发的，不靠真实的等待。 */
+	agentHandshakeTimers?: HandshakeTimers;
+	/** 认证通过之前每一条消息最多多少字节（默认 1 MiB，#724）：测试里用小的试超限。 */
 	agentHandshakeMaxBytes?: number;
 	/** Agent 网关同时开着的连接数上限（默认 4096，#724）。 */
 	agentMaxConnections?: number;
