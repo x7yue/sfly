@@ -199,3 +199,31 @@ def test_only_routes_that_really_moved_get_the_hint(capsys: pytest.CaptureFixtur
     assert error["code"] != "route_moved"
     error = _moved(capsys, "GET", "/workbench")
     assert error["code"] != "route_moved"
+
+
+def test_describing_an_old_path_with_an_explicit_project_never_reads_the_project_record(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # 旧路径写明了项目（?project=public）：提示用不到「命令现在用的项目」，所以本机的项目记录
+    # 坏了也不挡着 --describe（#499）。和不带 --describe 的同一条调用结果一样。
+    from sfly.cli import credentials, main, project_record
+
+    monkeypatch.setenv("SFLY_HOME", str(tmp_path))
+    monkeypatch.setenv("SFLY_SERVER", "http://127.0.0.1:9")
+    monkeypatch.delenv("SFLY_PROJECT", raising=False)
+    monkeypatch.delenv("SFLY_API_TOKEN", raising=False)
+    credentials.save(
+        "http://127.0.0.1:9",
+        credentials.StoredCredential(
+            token="sfly_pat_" + "0" * 48, token_id="t1", login_name="a", name="n", saved_at=""
+        ),
+    )
+    record = project_record.record_path("http://127.0.0.1:9")
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text("{not json")
+    for extra in ([], ["--describe"]):
+        argv = ["api", *extra, "POST", "/packages?project=public", "--json"]
+        assert main(argv) == 2
+        error = json.loads(capsys.readouterr().err)["error"]
+        assert error["code"] == "route_moved", extra
+        assert error["next"].endswith("POST /projects/public/packages"), extra

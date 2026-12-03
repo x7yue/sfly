@@ -265,21 +265,21 @@ class TestWhichProject:
     ) -> None:
         server.projects = [project("alpha"), project("default")]
         self.save(server, "alpha")
-        unreadable(monkeypatch, project_record.record_path(server.url))
-        code, out, err = run(capsys, monkeypatch, "project", "list", "--json")
-        assert code == 2 and out == ""
-        assert json.loads(err)["error"]["code"] == "project_record_unreadable"
-        assert "Permission denied" in json.loads(err)["error"]["message"]
-        # SFLY_PROJECT 指定了项目时不读记录。
-        monkeypatch.setenv("SFLY_PROJECT", "alpha")
-        assert Client.from_options(None).project == "alpha"
-        monkeypatch.delenv("SFLY_PROJECT")
-        # sfly project use 整份替换记录（不读旧的），之后照常。
-        code, out, err = run(capsys, monkeypatch, "project", "use", "default")
-        assert code == 0, err
-        monkeypatch.undo()
-        monkeypatch.setenv("SFLY_HOME", str(home))
-        monkeypatch.setenv("SFLY_SERVER", server.url)
+        # 只在这一段里让读记录文件失败；出了这一段只还原这个补丁，环境（SFLY_HOME、SFLY_SERVER、没有
+        # SFLY_PROJECT 和 SFLY_API_TOKEN）仍然是 home 夹具设好的。
+        with monkeypatch.context() as unreadable_record:
+            unreadable(unreadable_record, project_record.record_path(server.url))
+            code, out, err = run(capsys, monkeypatch, "project", "list", "--json")
+            assert code == 2 and out == ""
+            assert json.loads(err)["error"]["code"] == "project_record_unreadable"
+            assert "Permission denied" in json.loads(err)["error"]["message"]
+            # SFLY_PROJECT 指定了项目时不读记录。
+            with monkeypatch.context() as pinned:
+                pinned.setenv("SFLY_PROJECT", "alpha")
+                assert Client.from_options(None).project == "alpha"
+            # sfly project use 整份替换记录（不读旧的），之后照常。
+            code, out, err = run(capsys, monkeypatch, "project", "use", "default")
+            assert code == 0, err
         assert Client.from_options(None).project == "default"
 
     def test_project_use_never_reads_the_old_record(
@@ -420,6 +420,29 @@ class TestLoginRecordsAProject:
         assert stored_project(server) == "default"
         assert next(answers) == "alpha"
 
+    def test_the_questions_text_from_the_server_is_made_printable(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # 提问里出现的服务端文字（项目标识、显示名、角色、提示里的默认项目）都先过 printable：
+        # CSI 去掉，双向控制字符、串序列的开头写成 \uXXXX，和别的命令输出服务端字段一样。
+        evil = "ev\x1b[2Jil\u202e"
+        server.projects = [
+            {"id": evil, "display_name": "名\x1b]0;t\x07字", "role": "r\u202eole", "scopes": []},
+            project("beta"),
+        ]
+        self.interactive(monkeypatch, [""])
+        argv = ("login", "--server", server.url, "--login-name", "alice", "--json")
+        code, out, err = run(capsys, monkeypatch, *argv)
+        assert code == 0, err
+        assert "\x1b" not in err and "\u202e" not in err and "\x07" not in err
+        assert "\\u202e" in err  # 写成看得见的转义
+        assert "命令默认用哪个项目？输入项目标识，直接回车是 evil\\u202e：" in err
+        assert "r\\u202eole" in err
+
     def test_a_numeric_project_id_is_taken_as_the_id_not_a_position(
         self,
         server: FakeServer,
@@ -520,6 +543,8 @@ class TestLoginRecordsAProject:
             {"projects": [{"id": "alpha", "display_name": "甲", "role": {"x": 1}}]},
             {"projects": [{"id": "alpha", "display_name": 7, "role": "editor"}]},
             {"projects": [{"id": "", "display_name": "甲", "role": None}]},
+            # 缺 role：契约要求字段存在（平台管理员不是成员时是 null），不能当成 null。
+            {"projects": [{"id": "alpha", "display_name": "甲"}]},
         ],
     )
     def test_a_malformed_project_list_keeps_the_login_and_says_so(

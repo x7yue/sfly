@@ -271,7 +271,7 @@ def _ask_project(projects: list[ProjectEntry], default: str) -> str | None:
             sys.stderr,
         )
     while True:
-        answer = _ask(f"命令默认用哪个项目？输入项目标识，直接回车是 {default}：")
+        answer = _ask(f"命令默认用哪个项目？输入项目标识，直接回车是 {printable(default)}：")
         if not answer:
             return default
         if answer in ids:

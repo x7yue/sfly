@@ -170,10 +170,15 @@ def _describe_route(session: Session, routes: Sequence[Route], target: Sequence[
             next="sfly api --list",
         )
     method, raw_path = target[0].upper(), target[1]
-    path, _ = _split_path(raw_path)
+    path, inline_query = _split_path(raw_path)
     resolution = resolve(routes, method, path)
     if resolution.route is None:
-        raise _not_in_manifest(routes, method, path, resolution, {}, lambda: session.client.project)
+        # 旧路径里写明的项目（?project=public）要带进迁移提示：
+        # 提示用不到「命令现在用的项目」时不读本机的项目记录。
+        query = _parse_query([], inline_query)
+        raise _not_in_manifest(
+            routes, method, path, resolution, query, lambda: session.client.project
+        )
     session.out.emit(resolution.route.to_json(), describe_route(resolution.route))
     return 0
 

@@ -91,8 +91,10 @@ def _projects(client: Client) -> list[ProjectEntry]:
     for item in raw:
         fields = item if isinstance(item, dict) else {}
         id_, name, role = fields.get("id"), fields.get("display_name"), fields.get("role")
+        # `role` 字段必须在（packages/schema/src/http/projects.ts）：
+        # 缺了不是「平台管理员不是成员」。
         if not (isinstance(id_, str) and id_ and isinstance(name, str)) or not (
-            role is None or isinstance(role, str)
+            "role" in fields and (role is None or isinstance(role, str))
         ):
             raise CliError(
                 "bad_response", "控制面返回的项目列表里有一项不是约定的形状（GET /projects）"
@@ -104,7 +106,7 @@ def _projects(client: Client) -> list[ProjectEntry]:
 def role_label(project: ProjectEntry) -> str:
     if project.role is None:
         return "平台管理员（不是成员）"
-    return ROLE_LABELS.get(project.role, project.role)
+    return ROLE_LABELS.get(project.role) or printable(project.role)
 
 
 def _list(session: Session, args: argparse.Namespace) -> None:
@@ -126,7 +128,7 @@ def _list(session: Session, args: argparse.Namespace) -> None:
     )
     rows = [{**p.as_json(), "current": p.id == client.project} for p in shown]
     more = more_note(hidden, len(projects), "个项目")
-    session.out.emit(rows, text, note=source if more is None else f"{more}\n{source}")
+    session.out.emit(rows, text, note=source if more is None else f"{source}\n{more}")
 
 
 def _use(session: Session, args: argparse.Namespace) -> None:
