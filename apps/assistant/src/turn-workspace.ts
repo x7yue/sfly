@@ -15,8 +15,8 @@ import {
 	commitEventBody,
 	ensureRepository,
 	PLATFORM_IDENTITY,
-	SHARED_WORKDIR,
 } from "./workspace.js";
+import { SHARED_WORKDIR } from "./workspace-shared.js";
 
 export interface TurnWorkspaceDeps {
 	/** 会话管理的时钟，和停止一轮的 T0 是同一个（提交的期限从 T0 算）。 */

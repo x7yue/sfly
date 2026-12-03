@@ -9,6 +9,7 @@ import {
 } from "@sfly/schema";
 import { AgentAnswer, type AgentClient } from "./agent.js";
 import type { Redactor } from "./redact.js";
+import { gitignoreLines, sessionExclusions } from "./workspace-shared.js";
 
 /**
  * 工作区的 git（#546）：工作区（`/work`）是工作台上的一个 git 仓库，每一轮结束时由**平台**（助手服务，不经 pi、不经模型）提交，
@@ -113,28 +114,6 @@ const INITIAL_COMMIT_MESSAGE = "初始化工作区";
 
 /** 写进 `.gitignore` 的行（至少这些：uv 把虚拟环境建在节点包目录里，不忽略就会被提交）。 */
 const GITIGNORE_LINES = ["/.agents/skills/", ".venv/", "__pycache__/", "dist/"] as const;
-
-/**
- * 升级前建的会话共用的工作区（#1134，ADR 0035）。每个新会话的工作区在它下面的 `sessions/<会话 ID>/`：这个旧的共用仓库不能把它们
- * 当成自己的内容提交（别的会话的文件进了这个会话的记录），所以只有它多排除这些目录。排除的只是**会话 ID 形状的子目录**
- * （服务端生成的 UUID），不是整个 `sessions`：升级前这个名字没有保留，旧仓库里可能已经提交了 `sessions/` 下用户自己的文件，
- * 整个排除会让它们在下一次提交里变成删除。新会话的工作区里的 `sessions` 是用户自己的目录，不排除。
- * （旧仓库里已经有一个恰好是 UUID 名字的子目录时，它会被当成会话目录排除；这种命名几乎不会出现，见部署文档。）
- */
-export const SHARED_WORKDIR = "/work";
-
-/** 会话 ID（UUID）形状的目录名的通配写法：git 的 `?`、`[0-9a-f]` 不跨 `/`，只匹配这一层。 */
-const SESSION_DIR_GLOB = `sessions/${[8, 4, 4, 4, 12].map((n) => "[0-9a-f]".repeat(n)).join("-")}`;
-
-const gitignoreLines = (shared: boolean | undefined): readonly string[] =>
-	shared ? [...GITIGNORE_LINES, `/${SESSION_DIR_GLOB}/`] : GITIGNORE_LINES;
-
-/**
- * 共用的旧仓库另外显式排除的路径（不靠 `.gitignore`）：会话目录本身是 git 仓库时，外层暂存的是目录名这一条 gitlink（160000），
- * 不是它下面的文件，所以目录本身和目录下的都要列。
- */
-const sessionExclusions = (shared: boolean | undefined): string[] =>
-	shared ? [`:(glob)${SESSION_DIR_GLOB}`, `:(glob)${SESSION_DIR_GLOB}/**`] : [];
 
 /**
  * 暂存时显式排除的路径：不靠 `.gitignore`（它在模型手里，删了、改了、写 `!.venv/` 都一样，#752）。命令在工作区根目录里执行：
@@ -246,7 +225,7 @@ export interface CommitInput {
 	diffExtraBytes?: number;
 	/** 初次提交不要文件统计和差异（没有人看）。默认要。 */
 	summary?: boolean;
-	/** 这是升级前建的会话共用的 `/work`（{@link SHARED_WORKDIR}）：它下面的 `sessions/` 是别的会话的工作区，不提交。默认不是。 */
+	/** 这是升级前建的会话共用的 `/work`（（`workspace-shared.ts` 的 `SHARED_WORKDIR`）：它下面的 `sessions/` 是别的会话的工作区，不提交。默认不是。 */
 	shared?: boolean;
 	/**
 	 * 平台上次在这个工作区记下的提交号（调用方按工作区存，见文件头「记什么」）：这一轮的树和它的树比。
@@ -476,7 +455,7 @@ async function writeGitignore(
 		if (!(error instanceof AgentAnswer && error.code === Code.NotFound)) throw error;
 	}
 	const have = new Set(current.split(/\r?\n/).map((line) => line.trim()));
-	const missing = gitignoreLines(shared).filter((line) => !have.has(line));
+	const missing = gitignoreLines(GITIGNORE_LINES, shared).filter((line) => !have.has(line));
 	if (missing.length === 0) return;
 	const lead = current === "" || current.endsWith("\n") ? current : `${current}\n`;
 	await agent.writeFile(path, Buffer.from(`${lead}${missing.join("\n")}\n`), signal);
