@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type AgentClient, connectAgent } from "../src/agent.js";
 import { commitChanges, ensureRepository, type WorkspaceAgent } from "../src/workspace.js";
 import { FakeWorkbench } from "./support/fake-workbench.js";
-import { safeGit } from "./support/git.js";
+import { gitEnv, safeGit } from "./support/git.js";
 
 let root: string;
 let workdir: string;
@@ -358,10 +358,7 @@ describe("旧基准里被排除的文件、同名的 gitlink、事件检查和�
 				GIT_ALTERNATE_OBJECT_DIRECTORIES: objects,
 			};
 			const gitWith = (env: Record<string, string>, ...args: string[]) =>
-				execFileSync("git", ["-C", workdir, ...args], {
-					encoding: "utf8",
-					env: { ...process.env, ...env },
-				});
+				execFileSync("git", ["-C", workdir, ...args], { encoding: "utf8", env: gitEnv(env) });
 			gitWith(probe, "read-tree", base);
 			gitWith(probe, "rm", "-r", "-f", "-q", "--cached", "--", "pkg/.venv");
 			const filteredTree = gitWith(probe, "write-tree").trim();
@@ -386,6 +383,47 @@ describe("旧基准里被排除的文件、同名的 gitlink、事件检查和�
 			expect(next.result?.note).toBeUndefined();
 		},
 	);
+
+	it("旧基准的对象都读得出来、只是私有索引写不下（旧树比 HEAD 大、单文件写入有上限）：不退回 HEAD、不推进基准，抛原错；上限去掉之后补记 91 条变化", async () => {
+		for (let i = 0; i < 90; i += 1) write(`old/f${i}.txt`, `${i}\n`);
+		safeGit(workdir, "init", "-q", "-b", "main");
+		model("add", "-A");
+		model("commit", "-q", "-m", "旧的，90 个文件");
+		const base = safeGit(workdir, "rev-parse", "HEAD").trim();
+		// 用户自己把它们都删了、加了一个新文件并提交：HEAD 的树只有一个文件，工作区和 HEAD 一样。
+		rmSync(join(workdir, "old"), { recursive: true });
+		write("unreported.txt", "还没报的\n");
+		model("add", "-A");
+		model("commit", "-q", "-m", "用户自己的提交");
+		const head = safeGit(workdir, "rev-parse", "HEAD").trim();
+		// git 的包装：只对基准用的那份私有索引（`.../base-index`）限制单个文件写入 2048 字节。旧树的索引写不下，HEAD 的写得下。
+		const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+		const shim = join(root, "shim");
+		mkdirSync(shim);
+		writeFileSync(
+			join(shim, "git"),
+			`#!/bin/sh\ntrap '' XFSZ\ncase "$GIT_INDEX_FILE" in */base-index) ulimit -f 4;; esac\nexec "${realGit}" "$@"\n`,
+			{ mode: 0o755 },
+		);
+		const path = process.env.PATH;
+		process.env.PATH = `${shim}:${path}`;
+		try {
+			await expect(
+				commitChanges(agent, workdir, { message: MESSAGE, author: ALICE, recorded: base }),
+			).rejects.toThrow(/read-tree/);
+			expect(safeGit(workdir, "rev-parse", "HEAD").trim()).toBe(head);
+		} finally {
+			process.env.PATH = path;
+		}
+		// 上限去掉之后下一轮：旧基准 → HEAD 的 91 条变化（90 个删除、1 个新增）补记。
+		const next = await commitChanges(agent, workdir, {
+			message: MESSAGE,
+			author: ALICE,
+			recorded: base,
+		});
+		expect(next.result?.files).toHaveLength(91);
+		expect(next.result?.note).toBeUndefined();
+	});
 
 	it("改动太多时不建提交对象：仓库里没有没人引用的提交", async () => {
 		write("a.txt", "one\n");

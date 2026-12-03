@@ -528,13 +528,18 @@ export async function commitChanges(
 					.toString("utf8")
 					.trim()
 			: EMPTY_TREE;
-		// 平台上次记下的提交的树读不出来（对象缺、树坏，`read-tree` 退出码非零）就退回和 HEAD 比；过滤后写不下不算，照常抛错。
+		// 平台上次记下的提交的树读不出来（对象缺、树坏）才退回和 HEAD 比；索引或过滤后的树写不下不算，抛错、基准不动。
 		let useRecorded = recordedTree !== undefined;
 		if (recordedTree !== undefined) {
 			try {
 				await load(recordedTree);
 			} catch (error) {
 				if (!(error instanceof WorkspaceError)) throw error;
+				// `read-tree` 还要写私有索引：写不下（磁盘满、权限、文件大小上限）也是非零退出。不写索引地把这棵树的对象读一遍，
+				// 读得出来就是索引的问题，抛原错、基准不动；读不出来才退回和 HEAD 比。
+				const objectsReadable =
+					(await run(["rev-list", "--objects", "--quiet", recordedTree], objects)).code === 0;
+				if (objectsReadable) throw error;
 				useRecorded = false;
 			}
 		}
