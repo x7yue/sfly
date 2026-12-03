@@ -115,7 +115,7 @@ export class SessionManager {
 		this.#settleMs = options.abortSettleMs ?? ASSISTANT_ABORT_SETTLE_MS;
 		this.#stopWaitMs = options.stopWaitMs ?? ASSISTANT_STOP_WAIT_MS;
 		this.#logs = new LogRedaction(options);
-		// 构造的先后和拆之前一样：RecordedCommits 在建 sessions/ 目录、清理上次留下的东西之前（它的构造不碰磁盘）。
+		// 构造的先后和拆之前一样：RecordedCommits 在建 sessions/ 目录之前（它的构造不碰磁盘）。
 		this.#workspace = new TurnWorkspace({
 			clock: this.#clock,
 			stopWaitMs: this.#stopWaitMs,
@@ -126,6 +126,7 @@ export class SessionManager {
 			log: options.log,
 			logs: this.#logs,
 			emit: (session, turn, event) => this.#emit(session, turn, event),
+			finalize: (session, event) => storable(session.redactor.redactValue(event)),
 		});
 		this.#abortMarks = new AbortMarks(this.#clock);
 		mkdirSync(join(options.dataDir, "sessions"), { recursive: true });

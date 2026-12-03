@@ -3,7 +3,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AssistantEvent } from "@sfly/schema";
+import { type AssistantEvent, SESSION_EVENT_LIMITS } from "@sfly/schema";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { connectAgent } from "../src/agent.js";
 import { realClock } from "../src/clock.js";
@@ -13,7 +13,7 @@ import { Redactor } from "../src/redact.js";
 import type { Session, Turn } from "../src/session-state.js";
 import { TurnWorkspace } from "../src/turn-workspace.js";
 import { FakeWorkbench } from "./support/fake-workbench.js";
-import { safeGit } from "./support/git.js";
+import { git, safeGit } from "./support/git.js";
 
 let root: string;
 let workdir: string;
@@ -43,20 +43,28 @@ const turnNumber = (number: number, ended: () => boolean): Turn =>
 		},
 	}) as unknown as Turn;
 
-it("补的提交做成了、这一轮已经结束（事件丢了）：基准不换，下一轮开始前把这些改动记进时间线", async () => {
+/** 助手服务的数据目录里存基准的地方、发出去的事件。`finalize` 默认原样，测试里换成改事件的。 */
+const make = (finalize: (event: AssistantEvent) => AssistantEvent = (event) => event) => {
 	const events: AssistantEvent[] = [];
+	mkdirSync(join(root, "recorded"), { recursive: true });
+	const recorded = new RecordedCommits(join(root, "recorded"));
 	const workspace = new TurnWorkspace({
 		clock: realClock,
 		stopWaitMs: 25_000,
 		commitBudgetMs: 30_000,
 		prepareBudgetMs: 30_000,
-		recorded: new RecordedCommits(join(root, "recorded")),
+		recorded,
 		connect: (address, ticket, log) => connectAgent(address, { ticket, log }),
 		log: () => {},
 		logs: new LogRedaction({ modelsFile: undefined, hostEnv: {}, log: () => {} } as never),
 		emit: (_session, _turn, event) => events.push(event),
+		finalize: (_session, event) => finalize(event),
 	});
-	mkdirSync(join(root, "recorded"));
+	return { events, recorded, workspace };
+};
+
+it("补的提交做成了、这一轮已经结束（事件丢了）：基准不换，下一轮开始前把这些改动记进时间线", async () => {
+	const { events, workspace } = make();
 	// 第 1 轮开始：初始化工作区。
 	await workspace.prepare(
 		session,
@@ -93,4 +101,57 @@ it("补的提交做成了、这一轮已经结束（事件丢了）：基准不�
 		turnNumber(4, () => false),
 	);
 	expect(events).toHaveLength(1);
+});
+
+it("没有有效基准（第一次接管已有的仓库）、补的提交做成但这一轮已经结束：存下的基准是当时的 HEAD，下一轮开始前看得见这些改动", async () => {
+	const { events, recorded, workspace } = make();
+	git(workdir, "init", "-q", "-b", "main");
+	writeFileSync(join(workdir, "a.txt"), "a\n");
+	git(workdir, "add", "-A");
+	git(workdir, "-c", "user.name=m", "-c", "user.email=m@m.invalid", "commit", "-q", "-m", "已有");
+	const head = safeGit(workdir, "rev-parse", "HEAD").trim();
+	writeFileSync(join(workdir, "left.txt"), "left\n");
+	const bench1 = bench.address;
+	expect(recorded.get(bench1, workdir)).toBeUndefined();
+	// 第 1 轮开始前补提交（没记过：退回和 HEAD 比），做成时这一轮已经结束：事件丢了。
+	await workspace.prepare(
+		session,
+		turnNumber(1, () => true),
+	);
+	expect(events).toEqual([]);
+	expect(safeGit(workdir, "rev-parse", "HEAD").trim()).not.toBe(head);
+	// 存下的是比较用的旧基准，不是前移之后的 HEAD。
+	expect(recorded.get(bench1, workdir)).toBe(head);
+	await workspace.prepare(
+		session,
+		turnNumber(2, () => false),
+	);
+	expect(events).toHaveLength(1);
+	expect(events[0]).toMatchObject({
+		kind: "commit",
+		files: [{ path: "left.txt", additions: 1, deletions: 0 }],
+	});
+});
+
+it("打码之后真正要发送的事件超限：不提交（分支不动）、返回改动太多，不是发出一个会被控制面丢掉的事件", async () => {
+	// finalize 把差异撑过字节上限（像打码把很短的值换成很长的掩码）：提交前就查出来。
+	const { workspace } = make((event) =>
+		event.type === "platform" && event.kind === "commit"
+			? { ...event, diff: "中".repeat(SESSION_EVENT_LIMITS.commitDiffBytes) }
+			: event,
+	);
+	await workspace.prepare(
+		session,
+		turnNumber(1, () => false),
+	);
+	writeFileSync(join(workdir, "b.txt"), "b\n");
+	const head = safeGit(workdir, "rev-parse", "HEAD").trim();
+	const done = await workspace.commit(
+		session,
+		turnNumber(2, () => false),
+		30_000,
+	);
+	expect(done?.tooMany).toBeDefined();
+	expect(done?.event).toBeUndefined();
+	expect(safeGit(workdir, "rev-parse", "HEAD").trim()).toBe(head);
 });

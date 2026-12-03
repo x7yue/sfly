@@ -460,6 +460,26 @@ describe("platform（commit）事件的上限（#752）", () => {
 		expect(commit({ files: files(3, () => long) }).success).toBe(false);
 	});
 
+	it("上限按 UTF-8 字节算，不是字符数：三个字节一个字的中文差异，字符数不到上限也超限", () => {
+		const bytes = SESSION_EVENT_LIMITS.commitDiffBytes;
+		const fits = "中".repeat(Math.floor(bytes / 3));
+		expect(new TextEncoder().encode(fits).length).toBeLessThanOrEqual(bytes);
+		expect(commit({ diff: fits }).success).toBe(true);
+		const over = "中".repeat(Math.floor(bytes / 3) + 1);
+		expect(over.length).toBeLessThan(bytes);
+		expect(commit({ diff: over }).success).toBe(false);
+	});
+
+	it("路径合计也按 UTF-8 字节算：字符数不到上限的中文路径超限", () => {
+		const limit = 2 * SESSION_EVENT_LIMITS.commitFilePathBytes;
+		const one = "文".repeat(Math.floor(limit / 3)); // 恰好不超
+		expect(commit({ files: files(1, () => one) }).success).toBe(true);
+		expect(commit({ files: files(2, () => "文".repeat(Math.floor(limit / 6) + 1)) }).success).toBe(
+			false,
+		);
+		expect(2 * "文".repeat(Math.floor(limit / 6) + 1).length).toBeLessThan(limit);
+	});
+
 	it("差异到上限照收，多一个字符不收", () => {
 		expect(commit({ diff: "x".repeat(SESSION_EVENT_LIMITS.commitDiffBytes) }).success).toBe(true);
 		expect(commit({ diff: "x".repeat(SESSION_EVENT_LIMITS.commitDiffBytes + 1) }).success).toBe(

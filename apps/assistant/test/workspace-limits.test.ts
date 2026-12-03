@@ -195,3 +195,186 @@ describe("提交被放弃的两个时间窗口（#752）", () => {
 		expect(result?.files.map((f) => f.path)).toEqual(["b.txt", "c.txt"]);
 	});
 });
+
+describe("旧基准里被排除的文件、同名的 gitlink、事件检查和无基准的放弃窗口（#752 第 1 轮审查）", () => {
+	const model = (...args: string[]) =>
+		safeGit(workdir, "-c", "user.name=m", "-c", "user.email=m@m.invalid", ...args);
+
+	/** 仓库里所有提交对象（包括没人引用的）的数量。 */
+	const commitObjects = () =>
+		safeGit(workdir, "cat-file", "--batch-all-objects", "--batch-check")
+			.split("\n")
+			.filter((line) => line.split(" ")[1] === "commit").length;
+
+	it("旧基准的树里有 1001 个 .venv 文件：新树去掉它们、加一个普通文件，只算这一个文件，不是 1002 条，也不算改动太多", async () => {
+		// 平台以前（或模型自己）提交过 .venv：基准的树里有这些文件。
+		write("pkg/node.py", "print(1)\n");
+		for (let i = 0; i < SESSION_EVENT_LIMITS.commitFiles + 1; i += 1) {
+			write(`pkg/.venv/lib/f${i}.py`, `${i}\n`);
+		}
+		safeGit(workdir, "init", "-q", "-b", "main");
+		model("add", "-A", "-f");
+		model("commit", "-q", "-m", "旧的提交，带着 .venv");
+		recorded = safeGit(workdir, "rev-parse", "HEAD").trim();
+		expect(tracked().filter((p) => p.includes(".venv/")).length).toBe(1001);
+		// 这一轮：.venv 还在磁盘上（被平台排除），加一个普通文件。
+		write("pkg/new.py", "print(2)\n");
+		const outcome = await commitChanges(agent, workdir, {
+			message: MESSAGE,
+			author: ALICE,
+			recorded,
+		});
+		expect(outcome.tooMany).toBeUndefined();
+		expect(outcome.result?.files.map((f) => f.path)).toEqual(["pkg/new.py"]);
+	});
+
+	it("旧基准里有 .venv、这一轮什么都没改：没有改动，不提交（被排除的文件不算删除）", async () => {
+		write("pkg/.venv/lib/x.py", "venv\n");
+		write("keep.txt", "keep\n");
+		safeGit(workdir, "init", "-q", "-b", "main");
+		model("add", "-A", "-f");
+		model("commit", "-q", "-m", "旧的");
+		recorded = safeGit(workdir, "rev-parse", "HEAD").trim();
+		const outcome = await commitChanges(agent, workdir, {
+			message: MESSAGE,
+			author: ALICE,
+			recorded,
+		});
+		expect(outcome.result).toBeUndefined();
+		expect(outcome.tooMany).toBeUndefined();
+	});
+
+	it("目录本身是嵌套仓库（gitlink）、名字正好是 dist 或 .venv：这一项被排除；别处同名的普通文件照常提交", async () => {
+		write("a.txt", "one\n");
+		await initialize();
+		for (const name of ["pkg/dist", "pkg/.venv"]) {
+			write(`${name}/x.py`, "1\n");
+			safeGit(join(workdir, name), "init", "-q", "-b", "main");
+			safeGit(
+				join(workdir, name),
+				"-c",
+				"user.name=m",
+				"-c",
+				"user.email=m@m.invalid",
+				"add",
+				"-A",
+			);
+			safeGit(
+				join(workdir, name),
+				"-c",
+				"user.name=m",
+				"-c",
+				"user.email=m@m.invalid",
+				"commit",
+				"-q",
+				"-m",
+				"i",
+			);
+		}
+		write("other/dist", "一个普通文件，名字叫 dist\n");
+		const outcome = await commitChanges(agent, workdir, {
+			message: MESSAGE,
+			author: ALICE,
+			recorded,
+		});
+		expect(outcome.result?.files.map((f) => f.path)).toEqual(["other/dist"]);
+		expect(tracked()).not.toContain("pkg/dist");
+		expect(tracked()).not.toContain("pkg/.venv");
+		expect(tracked()).toContain("other/dist");
+	});
+
+	it("改动太多时不建提交对象：仓库里没有没人引用的提交", async () => {
+		write("a.txt", "one\n");
+		await initialize();
+		for (let i = 0; i < SESSION_EVENT_LIMITS.commitFiles + 1; i += 1)
+			write(`bulk/f${i}.txt`, "x\n");
+		const before = commitObjects();
+		const outcome = await commitChanges(agent, workdir, {
+			message: MESSAGE,
+			author: ALICE,
+			recorded,
+		});
+		expect(outcome.tooMany).toBeDefined();
+		expect(commitObjects()).toBe(before);
+	});
+
+	it("调用方的检查不通过（打码之后的事件超限）：当作改动太多，不建提交、不动分支、不调 beforeMove", async () => {
+		write("a.txt", "one\n");
+		await initialize();
+		write("b.txt", "two\n");
+		const head = safeGit(workdir, "rev-parse", "HEAD").trim();
+		const moved: string[] = [];
+		const before = commitObjects();
+		const outcome = await commitChanges(agent, workdir, {
+			message: MESSAGE,
+			author: ALICE,
+			recorded,
+			accept: () => false,
+			beforeMove: (base) => moved.push(base),
+		});
+		expect(outcome.result).toBeUndefined();
+		expect(outcome.tooMany).toEqual({ files: 1 });
+		expect(safeGit(workdir, "rev-parse", "HEAD").trim()).toBe(head);
+		expect(moved).toEqual([]);
+		expect(commitObjects()).toBe(before);
+	});
+
+	it("没有有效基准（第一次接管已有的仓库）：分支动之前把实际比较用的基准（当时的 HEAD）交给调用方；放弃之后下一次用它比，看得见留下的改动", async () => {
+		write("a.txt", "one\n");
+		safeGit(workdir, "init", "-q", "-b", "main");
+		model("add", "-A");
+		model("commit", "-q", "-m", "已有的仓库");
+		const head = safeGit(workdir, "rev-parse", "HEAD").trim();
+		write("left.txt", "留下的改动\n");
+		// 没有记过：退回和 HEAD 比；update-ref 做完之后这一轮被放弃。
+		const bases: string[] = [];
+		const dropped: WorkspaceAgent = {
+			readFile: (...a) => agent.readFile(...a),
+			writeFile: (...a) => agent.writeFile(...a),
+			run: async (argv, options) => {
+				const code = await agent.run(argv, options);
+				if (argv.includes("update-ref")) throw new Error("放弃");
+				return code;
+			},
+		};
+		await expect(
+			commitChanges(dropped, workdir, {
+				message: MESSAGE,
+				author: ALICE,
+				recorded: undefined,
+				beforeMove: (base) => bases.push(base),
+			}),
+		).rejects.toThrow("放弃");
+		expect(bases).toEqual([head]);
+		// 调用方存下了它：下一次提交用它比，看得见 left.txt（HEAD 已经前移了，和它比会是「没有改动」）。
+		recorded = bases[0];
+		const result = await commit("下一轮");
+		expect(result?.files.map((f) => f.path)).toEqual(["left.txt"]);
+	});
+
+	it("还没有任何提交的仓库：基准是空树的对象号，放弃之后下一次用它比", async () => {
+		safeGit(workdir, "init", "-q", "-b", "main");
+		write("first.txt", "1\n");
+		const bases: string[] = [];
+		const dropped: WorkspaceAgent = {
+			readFile: (...a) => agent.readFile(...a),
+			writeFile: (...a) => agent.writeFile(...a),
+			run: async (argv, options) => {
+				const code = await agent.run(argv, options);
+				if (argv.includes("update-ref")) throw new Error("放弃");
+				return code;
+			},
+		};
+		await expect(
+			commitChanges(dropped, workdir, {
+				message: MESSAGE,
+				author: ALICE,
+				beforeMove: (base) => bases.push(base),
+			}),
+		).rejects.toThrow("放弃");
+		expect(bases).toEqual(["4b825dc642cb6eb9a060e54bf8d69288fbee4904"]);
+		recorded = bases[0];
+		const result = await commit("下一轮");
+		expect(result?.files.map((f) => f.path)).toEqual(["first.txt"]);
+	});
+});

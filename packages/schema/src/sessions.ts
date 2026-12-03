@@ -487,6 +487,9 @@ export const CommitFile = z.object({
 });
 export type CommitFile = z.infer<typeof CommitFile>;
 
+/** 字符串的 UTF-8 字节数（浏览器和 Node 都有 `TextEncoder`，不用 `Buffer`）。 */
+const utf8Bytes = (text: string): number => new TextEncoder().encode(text).length;
+
 /**
  * 一轮结束时工作区的提交：提交号 `hash`、改了哪些文件、差异（超过 {@link SESSION_EVENT_LIMITS} 的
  * `commitDiffBytes` 只留头部，`truncated` 标出）。`turn` 是这个提交属于第几轮（被打断那一轮的补提交在下一轮的事件流里
@@ -497,18 +500,20 @@ export const PlatformCommitEvent = z.object({
 	kind: z.literal("commit"),
 	turn: z.int().min(1),
 	hash: z.string().min(1),
-	/** 最多 {@link SESSION_EVENT_LIMITS} 的 `commitFiles` 个，路径加起来不超过 `commitFilePathBytes` 的两倍（#752）。 */
+	/** 最多 {@link SESSION_EVENT_LIMITS} 的 `commitFiles` 个，路径加起来不超过 `commitFilePathBytes` 的两倍（UTF-8 字节，#752）。 */
 	files: z
 		.array(CommitFile)
 		.max(SESSION_EVENT_LIMITS.commitFiles)
 		.refine(
 			(files) =>
-				files.reduce((total, file) => total + file.path.length, 0) <=
+				files.reduce((total, file) => total + utf8Bytes(file.path), 0) <=
 				2 * SESSION_EVENT_LIMITS.commitFilePathBytes,
 			"文件路径加起来太长",
 		),
-	/** 最多 `commitDiffBytes` 字节（助手服务先截断再发，所以字符数不会超过它）。 */
-	diff: z.string().max(SESSION_EVENT_LIMITS.commitDiffBytes),
+	/** 最多 `commitDiffBytes` 个 UTF-8 字节（助手服务先截断再发；这里按字节验，不按 UTF-16 的长度）。 */
+	diff: z
+		.string()
+		.refine((text) => utf8Bytes(text) <= SESSION_EVENT_LIMITS.commitDiffBytes, "差异太长"),
 	truncated: z.boolean(),
 });
 

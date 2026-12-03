@@ -1,4 +1,4 @@
-import type { AssistantEvent } from "@sfly/schema";
+import { type AssistantEvent, PlatformCommitEvent } from "@sfly/schema";
 import { WORKBENCH_UNREACHABLE, WorkbenchError } from "./agent.js";
 import type { Clock } from "./clock.js";
 import type { LogRedaction } from "./log-redaction.js";
@@ -10,6 +10,7 @@ import {
 } from "./session-options.js";
 import type { CommitRun, Session, Turn, TurnCommit } from "./session-state.js";
 import {
+	type CommitResult,
 	commitChanges,
 	commitEventBody,
 	ensureRepository,
@@ -30,6 +31,8 @@ export interface TurnWorkspaceDeps {
 	logs: LogRedaction;
 	/** 整理工作区时补提交的 `platform` 事件，按会话管理发事件的那条路发（打码、存得进去），在「这一轮还没结束」之后同步发出。 */
 	emit: (session: Session, turn: Turn, event: AssistantEvent) => void;
+	/** 事件发出去之前的最后一步（打码、去掉存不进库的字符）：提交前用它核对真正要发送的事件合规（#752）。 */
+	finalize: (session: Session, event: AssistantEvent) => AssistantEvent;
 }
 
 /**
@@ -96,6 +99,8 @@ export class TurnWorkspace {
 				signal: controller.signal,
 				diffExtraBytes: session.redactor.longestBytes,
 				recorded: this.deps.recorded.get(address, workdir),
+				accept: this.#acceptable(session, first ? 1 : turn.number - 1),
+				beforeMove: (base) => this.#remember(session, address, workdir, base),
 			});
 			this.#logIndex(session, turn, outcome.indexError);
 			if (outcome.tooMany) {
@@ -133,6 +138,17 @@ export class TurnWorkspace {
 			agent.close();
 			turn.prepare = undefined;
 		}
+	}
+
+	/**
+	 * 提交前的检查：打码、去掉存不进库的字符之后真正要发送的事件，过得了契约（文件数、路径和差异的字节上限）才提交。
+	 * 打码会改变路径和差异的长度，只靠助手一侧的上限留的余量保证不了；过不了按改动太多处理（不提交，基准不动）。
+	 */
+	#acceptable(session: Session, turn: number): (result: CommitResult) => boolean {
+		return (result) =>
+			PlatformCommitEvent.safeParse(
+				this.deps.finalize(session, commitEventBody(turn, result, session.redactor)),
+			).success;
 	}
 
 	#workspaceKey(turn: Turn): string {
@@ -227,6 +243,8 @@ export class TurnWorkspace {
 				signal: controller.signal,
 				diffExtraBytes: session.redactor.longestBytes,
 				recorded: this.deps.recorded.get(address, workdir),
+				accept: this.#acceptable(session, turn.number),
+				beforeMove: (base) => this.#remember(session, address, workdir, base),
 			});
 			this.#logIndex(session, turn, outcome.indexError);
 			if (outcome.tooMany) {

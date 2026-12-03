@@ -126,6 +126,13 @@ const EXCLUDED_FROM_COMMITS = [
 	":(glob)**/dist/**",
 ] as const;
 
+/**
+ * 目录本身是嵌套 git 仓库（`gitlink`）时，索引项就叫 `.venv`、`__pycache__`、`dist`，不是目录下的文件，上面的 `**\/名字/**` 匹配不到它：
+ * 另按名字找出这些项，是 `gitlink` 的才排除；同名的普通文件照常提交（#752）。
+ */
+const EXCLUDED_NAMES = [":(glob)**/.venv", ":(glob)**/__pycache__", ":(glob)**/dist"] as const;
+const EXCLUDED_NAME = /(^|\/)(\.venv|__pycache__|dist)$/;
+
 /** 空树的对象号（SHA-1）：属性来源、没有父提交时的「父树」。 */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
@@ -222,6 +229,17 @@ export interface CommitInput {
 	 * 没有记过传 undefined，退回和 `HEAD` 比。
 	 */
 	recorded?: string;
+	/**
+	 * 事件发出去之前的检查：拿到这一轮的统计和差异（提交对象还没建，`hash` 是占位），返回 false 就当改动太多（{@link CommitOutcome.tooMany}），
+	 * 不建提交对象、不动分支。调用方用它核对「打码之后真正要发送的事件」合规（打码会改变路径和差异的长度，#752）。
+	 */
+	accept?: (result: CommitResult) => boolean;
+	/**
+	 * 分支动之前（`update-ref` 之前）调用，参数是这一轮实际比较用的基准提交（平台上次记下的提交；没有有效基准、退回和 `HEAD` 比时是
+	 * 当时的 `HEAD`，还没有提交时是空树的对象号）。调用方在这里把它存成基准：之后这一轮被放弃（`update-ref` 进行中、事件发不出去），
+	 * 下一次提交还按它算，看得见这一轮留下的改动，不会和已经前移的 `HEAD` 比（#752）。
+	 */
+	beforeMove?: (base: string) => void;
 }
 
 /** 一个提交的结果：{@link commitEventBody} 把它做成事件。 */
@@ -481,27 +499,30 @@ export async function commitChanges(
 		const parent = current.code === 0 ? current.stdout.toString("utf8").trim() : undefined;
 
 		must(await run(["add", "-A"], stage), "git add");
-		// `.agents/skills` 不进提交，每次都显式从索引里拿掉，不靠 `.gitignore`（它在模型手里）。不用路径排除（`add -A -- . ':(exclude)…'`）：
+		// 不进提交的路径每次都显式从索引里拿掉，不靠 `.gitignore`（它在模型手里）。不用路径排除（`add -A -- . ':(exclude)…'`）：
 		// `.gitignore` 里也有这条时（初始化写进去的就有），git 把排除的路径当成「你明明点名了一个被忽略的路径」报错、退出码 1。
-		must(
-			await run(
-				["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ...EXCLUDED_FROM_COMMITS],
-				stage,
-			),
-			"git rm --cached",
-		);
+		await excludeFromIndex(run, stage);
 		const tree = must(await run(["write-tree"], stage), "git write-tree")
 			.toString("utf8")
 			.trim();
 
-		// 基准：平台上次记下的提交的树；没记过、读不出来就退回 HEAD 的树。
+		// 基准：平台上次记下的提交的树；没记过、读不出来就退回 HEAD 的树。两边按同一条规则排除（`.venv/` 这些旧提交里可能有）：
+		// 只排除新树的话，旧树里被排除的文件会被算成删除。
+		const baseIndex = { ...stage, GIT_INDEX_FILE: posix.join(scratch, "base-index") };
+		const filtered = async (id: string) => {
+			must(await run(["read-tree", id], baseIndex), "git read-tree");
+			await excludeFromIndex(run, baseIndex);
+			return must(await run(["write-tree"], baseIndex), "git write-tree")
+				.toString("utf8")
+				.trim();
+		};
 		const recordedTree = await treeOf(run, objects, input.recorded);
 		const headTree = parent
 			? must(await run(["rev-parse", `${parent}^{tree}`], objects), "git rev-parse")
 					.toString("utf8")
 					.trim()
 			: EMPTY_TREE;
-		const baseTree = recordedTree ?? headTree;
+		const baseTree = await filtered(recordedTree ?? headTree);
 		if (tree === baseTree) {
 			const nested = await nestedRepositories(agent, {
 				args: stageFlags,
@@ -516,25 +537,10 @@ export async function commitChanges(
 			};
 		}
 		let note = recordedTree ? undefined : fallbackNote(input.recorded, parent);
+		// 这一轮实际比较用的基准提交（见 CommitInput.beforeMove）。
+		let baseCommit = recordedTree ? (input.recorded as string) : (parent ?? EMPTY_TREE);
 
-		const author = identity(input.author);
-		const hash = must(
-			await run(
-				["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", oneLine(input.message)],
-				{
-					...objects,
-					GIT_AUTHOR_NAME: author.name,
-					GIT_AUTHOR_EMAIL: author.email,
-					GIT_COMMITTER_NAME: PLATFORM_IDENTITY.name,
-					GIT_COMMITTER_EMAIL: PLATFORM_IDENTITY.email,
-				},
-			),
-			"git commit-tree",
-		)
-			.toString("utf8")
-			.trim();
-		if (!OBJECT_ID.test(hash)) throw new WorkspaceError("git commit-tree 的输出认不出来");
-
+		// 先取统计和差异、核对上限和调用方的检查，都过了才建提交对象：不提交的这一轮不留提交对象（只有没人引用的树和文件）。
 		let files: CommitFile[] = [];
 		let diff: Buffer = Buffer.alloc(0);
 		let diffComplete = true;
@@ -577,13 +583,16 @@ export async function commitChanges(
 					// 不能让每一轮都为这个失败下去。别的错（工作台不回话、被放弃）不在这里处理。
 					if (!(error instanceof WorkspaceError) || !recordedTree) throw error;
 					note = fallbackNote(input.recorded, parent);
-					summary = await summarize(headTree);
+					baseCommit = parent ?? EMPTY_TREE;
+					summary = await summarize(await filtered(headTree));
 				}
 				files = summary.files;
 				diff = summary.diff;
 				diffComplete = summary.complete;
+				const draft = { hash: "0".repeat(40), files, diff, diffComplete, note };
+				if (input.accept && !input.accept(draft)) throw new TooManyChanges(files.length);
 			} catch (error) {
-				// 改动太多：这一轮不提交，分支和基准都不动（上面只多了一个没人引用的提交对象）。
+				// 改动太多：这一轮不提交，分支和基准都不动（没有建提交对象）。
 				if (!(error instanceof TooManyChanges)) throw error;
 				return {
 					result: undefined,
@@ -593,6 +602,26 @@ export async function commitChanges(
 			}
 		}
 
+		const author = identity(input.author);
+		const hash = must(
+			await run(
+				["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", oneLine(input.message)],
+				{
+					...objects,
+					GIT_AUTHOR_NAME: author.name,
+					GIT_AUTHOR_EMAIL: author.email,
+					GIT_COMMITTER_NAME: PLATFORM_IDENTITY.name,
+					GIT_COMMITTER_EMAIL: PLATFORM_IDENTITY.email,
+				},
+			),
+			"git commit-tree",
+		)
+			.toString("utf8")
+			.trim();
+		if (!OBJECT_ID.test(hash)) throw new WorkspaceError("git commit-tree 的输出认不出来");
+
+		// 基准在分支动之前存好：之后被放弃，下一次提交还按它算（见 CommitInput.beforeMove）。
+		input.beforeMove?.(baseCommit);
 		// 分支最后动：上面任何一步失败，仓库里只多了没人引用的对象。
 		must(
 			await git(agent, {
@@ -669,6 +698,40 @@ export async function nestedRepositories(
 	must({ code, stdout: Buffer.alloc(0), stderr, cut: false }, "git ls-files");
 	if (paths.length === 0) return undefined;
 	return { paths, more };
+}
+
+/**
+ * 把不进提交的路径从索引里拿掉（暂存出来的新树、读进来的旧树都用它）：根目录的 `.agents/skills`、任何一层 `.venv/`、`__pycache__/`、`dist/`
+ * 下的文件，和名字正好是这几个的 `gitlink`（嵌套的 git 仓库，它的索引项不是目录下的文件）。同名的普通文件照常保留。
+ */
+async function excludeFromIndex(
+	run: (args: string[], env: Record<string, string>, keep?: number) => Promise<GitResult>,
+	env: Record<string, string>,
+): Promise<void> {
+	must(
+		await run(
+			["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ...EXCLUDED_FROM_COMMITS],
+			env,
+		),
+		"git rm --cached",
+	);
+	const named = must(
+		await run(["ls-files", "--stage", "-z", "--", ...EXCLUDED_NAMES], env, NUMSTAT_LIMIT_BYTES),
+		"git ls-files",
+	);
+	const links: string[] = [];
+	for (const record of named.toString("utf8").split("\0")) {
+		const tab = record.indexOf("\t");
+		if (tab < 0 || !record.startsWith("160000 ")) continue;
+		const path = record.slice(tab + 1);
+		if (EXCLUDED_NAME.test(path)) links.push(`:(literal)${path}`);
+	}
+	if (links.length > 0) {
+		must(
+			await run(["rm", "-q", "--cached", "--ignore-unmatch", "--", ...links], env),
+			"git rm --cached",
+		);
+	}
 }
 
 /**
