@@ -3,11 +3,13 @@
 逐步对比工具结果。不花模型的钱。要 `up --assistant`（假的模型端点）。
 
 对比表就是「远程工具和本地工具的语义差别」（docs/ARCHITECTURE.md 讲助手服务的那一节）的实测部分；
-每一步还核对平台臂的结果是否符合预期。工作目录是工作区 `/work`：平台的会话就在这个目录下。
+每一步还核对平台臂的结果是否符合预期。工作目录：臂 A 是 `/work`；平台的会话在自己的目录
+`/work/sessions/<会话 ID>`（ADR 0035），先建空会话、读出目录、再放文件。
 """
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 from typing import Any
@@ -44,20 +46,25 @@ class ToolCheck(Task):
     category = "自检"
     workspace = WORKSPACE
 
+    def relocated(self, root: str) -> Task:
+        moved = copy.copy(self)
+        moved.workspace = root
+        return moved
+
     def prompt(self) -> str:
         return "AEVAL-TOOLCHECK：按剧本依次调用工具。"
 
     def seed(self, stack: Stack) -> None:
-        put_file(stack, f"{WORKSPACE}/.agents/skills/demo/SKILL.md", SKILL)
-        put_file(stack, f"{WORKSPACE}/AGENTS.md", AGENTS_MD)
+        put_file(stack, f"{self.workspace}/.agents/skills/demo/SKILL.md", SKILL)
+        put_file(stack, f"{self.workspace}/AGENTS.md", AGENTS_MD)
         d.sh(
             stack.dev,
-            f"cd {WORKSPACE} && git init -q && git add -A "
+            f"cd {self.workspace} && git init -q && git add -A "
             "&& git -c user.name=e -c user.email=e@x commit -qm 初始状态",
         )
 
     def grade(self, stack: Stack) -> list[Check]:
-        content = d.sh(stack.dev, f"cat {WORKSPACE}/new/dir/a.txt", check=False).stdout
+        content = d.sh(stack.dev, f"cat {self.workspace}/new/dir/a.txt", check=False).stdout
         return [
             Check("写、编辑之后开发环境里的文件内容对", content == "hello\nremote\n", repr(content))
         ]
@@ -119,7 +126,8 @@ def _short(text: str) -> str:
 # 这几步的结果里，下面这些行必须各自**整行**出现在两臂的输出里（只查「包含某个字」，方向错了也过：
 # `hello` 来自文件，不是工作目录或环境变量）。`command -v sfly uv` 那几行的路径随环境变，不查。
 EXPECT_LINES: dict[str, tuple[str, ...]] = {
-    "bash_cwd_env": ("hello", "remote", "/work", "agent=pi login=aeval_admin"),
+    # `{cwd}` 换成这一臂的工作目录（臂 A 是 /work，平台臂是会话目录）。
+    "bash_cwd_env": ("hello", "remote", "{cwd}", "agent=pi login=aeval_admin"),
 }
 
 # 已知两臂不一样、只记录结果的步骤（语义差别表第 12、13 条：平台臂的后台进程随这条命令结束，
@@ -137,11 +145,15 @@ def meets(
 
 
 def compare_steps(
-    steps: list[dict[str, Any]], outcome: dict[str, list[dict[str, Any]]]
+    steps: list[dict[str, Any]],
+    outcome: dict[str, list[dict[str, Any]]],
+    cwd: dict[str, str] | None = None,
 ) -> tuple[list[str], int]:
     """逐步对比两臂：返回表格的行和不符合的步骤数（影响退出码）。
     不符合：任一臂缺这一步的结果；有预期的步骤里哪一臂不符合预期（含 EXPECT_LINES 里要整行出现的）；
-    没有预期、也不在 DECLARED_DIFFERENT 里的步骤两臂「报没报错」不一样（没声明的差异）。"""
+    没有预期、也不在 DECLARED_DIFFERENT 里的步骤两臂「报没报错」不一样（没声明的差异）。
+    `cwd`：两臂各自的工作目录（预期里的 `{cwd}` 换成它）；不给时两臂都是 /work。"""
+    cwd = cwd or {}
     rows = [
         "| 步骤 | 工具 | 臂 A（本地） | 平台臂（远程） | 符合预期 |",
         "|---|---|---|---|---|",
@@ -162,8 +174,15 @@ def compare_steps(
             ok, verdict = False, "否（缺这一步的结果）"
         elif expect_p is not None:
             lines = EXPECT_LINES.get(step["id"], ())
-            bad = [name for name, arm in (("臂 A", "a"), ("平台臂", "p"))
-                   if not meets(got[arm], expect_p, lines)]  # fmt: skip
+            bad = [
+                name
+                for name, arm in (("臂 A", "a"), ("平台臂", "p"))
+                if not meets(
+                    got[arm],
+                    expect_p,
+                    tuple(x.replace("{cwd}", cwd.get(arm, "/work")) for x in lines),
+                )
+            ]
             ok, verdict = not bad, "是" if not bad else f"否（{'、'.join(bad)}）"
         elif step["id"] in DECLARED_DIFFERENT:
             ok, verdict = True, "只记录（已知差别）"
@@ -181,16 +200,18 @@ def run(stack: Stack, results: Path, evals_dir: Path) -> int:
     model = load_models()["fake"]
     task = ToolCheck()
     outcome: dict[str, list[dict[str, Any]]] = {}
+    cwd: dict[str, str] = {}
     failed = 0
     for arm in ARMS:
         record = run_session(stack, task, model, results, session_id=f"toolcheck-{arm}", arm=arm)
         outcome[arm] = step_results(results / record["session"])
+        cwd[arm] = (record.get("platform") or {}).get("workdir") or task.workspace
         passed = record["grade"]["passed"]
         # 文件内容检查（写、编辑之后的文件内容）不通过也算不符合。
         failed += not passed
         verdict = "通过" if passed else "不通过"
         print(f"臂 {arm}：{len(outcome[arm])} 个工具结果，文件内容检查{verdict}")
-    rows, step_failed = compare_steps(steps, outcome)
+    rows, step_failed = compare_steps(steps, outcome, cwd)
     failed += step_failed
     prompt_rows = ["| 系统提示里有 | 臂 A | 平台臂 | 符合预期 |", "|---|---|---|---|"]
     for label, text, want in PROMPT_EXPECT:

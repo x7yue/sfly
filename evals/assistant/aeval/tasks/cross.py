@@ -154,7 +154,7 @@ class Cross(Task):
 
     def seed(self, stack: Stack) -> None:
         copy_to(stack.sut, self.data("fixtures", Path(LOG).name), LOG)
-        init_package(stack, "svc-probe", overlays=[self.file("fix/reference")])
+        init_package(stack, self.workspace, overlays=[self.file("fix/reference")])
         publish(stack, self.workspace)
         original = load_shared("scenario-demo.json")["document"]
         create_scenario(stack, SCENARIO, DESCRIPTION, original)

@@ -16,6 +16,7 @@ import {
 	ensureRepository,
 	PLATFORM_IDENTITY,
 } from "./workspace.js";
+import { SHARED_WORKDIR } from "./workspace-shared.js";
 
 export interface TurnWorkspaceDeps {
 	/** 会话管理的时钟，和停止一轮的 T0 是同一个（提交的期限从 T0 算）。 */
@@ -85,7 +86,10 @@ export class TurnWorkspace {
 			if (!(await agent.reachable(controller.signal))) {
 				throw new WorkbenchError(`${WORKBENCH_UNREACHABLE}：${name}`);
 			}
-			const created = await ensureRepository(agent, workdir, { signal: controller.signal });
+			const created = await ensureRepository(agent, workdir, {
+				signal: controller.signal,
+				shared: workdir === SHARED_WORKDIR,
+			});
 			if (created.created) {
 				this.#remember(session, address, workdir, created.recorded);
 				this.setClean(turn, true);
@@ -99,6 +103,7 @@ export class TurnWorkspace {
 				signal: controller.signal,
 				diffExtraBytes: session.redactor.longestBytes,
 				recorded: this.deps.recorded.get(address, workdir),
+				shared: workdir === SHARED_WORKDIR,
 				accept: this.#acceptable(session, first ? 1 : turn.number - 1),
 				beforeMove: (base) => this.#persistBase(address, workdir, base),
 			});
@@ -252,6 +257,7 @@ export class TurnWorkspace {
 				signal: controller.signal,
 				diffExtraBytes: session.redactor.longestBytes,
 				recorded: this.deps.recorded.get(address, workdir),
+				shared: workdir === SHARED_WORKDIR,
 				accept: this.#acceptable(session, turn.number),
 				beforeMove: (base) => this.#persistBase(address, workdir, base),
 			});

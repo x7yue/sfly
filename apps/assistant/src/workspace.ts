@@ -9,6 +9,7 @@ import {
 } from "@sfly/schema";
 import { AgentAnswer, type AgentClient } from "./agent.js";
 import type { Redactor } from "./redact.js";
+import * as excluded from "./workspace-shared.js";
 
 /**
  * 工作区的 git（#546）：工作区（`/work`）是工作台上的一个 git 仓库，每一轮结束时由**平台**（助手服务，不经 pi、不经模型）提交，
@@ -114,25 +115,6 @@ const INITIAL_COMMIT_MESSAGE = "初始化工作区";
 /** 写进 `.gitignore` 的行（至少这些：uv 把虚拟环境建在节点包目录里，不忽略就会被提交）。 */
 const GITIGNORE_LINES = ["/.agents/skills/", ".venv/", "__pycache__/", "dist/"] as const;
 
-/**
- * 暂存时显式排除的路径：不靠 `.gitignore`（它在模型手里，删了、改了、写 `!.venv/` 都一样，#752）。命令在工作区根目录里执行：
- * `.agents/skills` 是相对根的路径，只管根目录那一个；`.venv`、`__pycache__`、`dist` 是任何一层的同名目录（节点包在子目录里，uv 把
- * 虚拟环境建在包目录里），写成 `:(glob)` 的路径规则，只认整段目录名（`distinct/` 不算）。
- */
-const EXCLUDED_FROM_COMMITS = [
-	".agents/skills",
-	":(glob)**/.venv/**",
-	":(glob)**/__pycache__/**",
-	":(glob)**/dist/**",
-] as const;
-
-/**
- * 目录本身是嵌套 git 仓库（`gitlink`）时，索引项就叫 `.venv`、`__pycache__`、`dist`，不是目录下的文件，上面的 `**\/名字/**` 匹配不到它：
- * 另按名字找出这些项，是 `gitlink` 的才排除；同名的普通文件照常提交（#752）。
- */
-const EXCLUDED_NAMES = [":(glob)**/.venv", ":(glob)**/__pycache__", ":(glob)**/dist"] as const;
-const EXCLUDED_NAME = /(^|\/)(\.venv|__pycache__|dist)$/;
-
 /** 空树的对象号（SHA-1）：属性来源、没有父提交时的「父树」。 */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
@@ -224,6 +206,8 @@ export interface CommitInput {
 	diffExtraBytes?: number;
 	/** 初次提交不要文件统计和差异（没有人看）。默认要。 */
 	summary?: boolean;
+	/** 这是升级前建的会话共用的 `/work`（（`workspace-shared.ts` 的 `SHARED_WORKDIR`）：它下面的 `sessions/` 是别的会话的工作区，不提交。默认不是。 */
+	shared?: boolean;
 	/**
 	 * 平台上次在这个工作区记下的提交号（调用方按工作区存，见文件头「记什么」）：这一轮的树和它的树比。
 	 * 没有记过传 undefined，退回和 `HEAD` 比。
@@ -414,9 +398,9 @@ async function findRepository(
 export async function ensureRepository(
 	agent: WorkspaceAgent,
 	workdir: string,
-	options: { signal?: AbortSignal } = {},
+	options: { signal?: AbortSignal; shared?: boolean } = {},
 ): Promise<{ created: boolean; recorded: string | undefined }> {
-	const { signal } = options;
+	const { signal, shared } = options;
 	if (await findRepository(agent, workdir, signal)) return { created: false, recorded: undefined };
 	must(
 		await git(agent, {
@@ -426,12 +410,13 @@ export async function ensureRepository(
 		}),
 		"git init",
 	);
-	await writeGitignore(agent, workdir, signal);
+	await writeGitignore(agent, workdir, signal, shared);
 	const { recorded } = await commitChanges(agent, workdir, {
 		message: INITIAL_COMMIT_MESSAGE,
 		author: PLATFORM_IDENTITY,
 		signal,
 		summary: false,
+		shared,
 	});
 	return { created: true, recorded };
 }
@@ -441,6 +426,7 @@ async function writeGitignore(
 	agent: WorkspaceAgent,
 	workdir: string,
 	signal: AbortSignal | undefined,
+	shared: boolean | undefined,
 ): Promise<void> {
 	const path = posix.join(workdir, ".gitignore");
 	let current = "";
@@ -450,7 +436,9 @@ async function writeGitignore(
 		if (!(error instanceof AgentAnswer && error.code === Code.NotFound)) throw error;
 	}
 	const have = new Set(current.split(/\r?\n/).map((line) => line.trim()));
-	const missing = GITIGNORE_LINES.filter((line) => !have.has(line));
+	const missing = excluded
+		.gitignoreLines(GITIGNORE_LINES, shared)
+		.filter((line) => !have.has(line));
 	if (missing.length === 0) return;
 	const lead = current === "" || current.endsWith("\n") ? current : `${current}\n`;
 	await agent.writeFile(path, Buffer.from(`${lead}${missing.join("\n")}\n`), signal);
@@ -501,7 +489,7 @@ export async function commitChanges(
 		must(await run(["add", "-A"], stage), "git add");
 		// 不进提交的路径每次都显式从索引里拿掉，不靠 `.gitignore`（它在模型手里）。不用路径排除（`add -A -- . ':(exclude)…'`）：
 		// `.gitignore` 里也有这条时（初始化写进去的就有），git 把排除的路径当成「你明明点名了一个被忽略的路径」报错、退出码 1。
-		await excludeFromIndex(run, stage);
+		await excludeFromIndex(run, stage, input.shared);
 		const tree = must(await run(["write-tree"], stage), "git write-tree")
 			.toString("utf8")
 			.trim();
@@ -513,7 +501,7 @@ export async function commitChanges(
 		const load = async (id: string) =>
 			must(await run(["read-tree", id], baseIndex), "git read-tree");
 		const finish = async () => {
-			await excludeFromIndex(run, baseIndex);
+			await excludeFromIndex(run, baseIndex, input.shared);
 			return must(await run(["write-tree"], baseIndex), "git write-tree")
 				.toString("utf8")
 				.trim();
@@ -732,17 +720,38 @@ export async function nestedRepositories(
 async function excludeFromIndex(
 	run: (args: string[], env: Record<string, string>, keep?: number) => Promise<GitResult>,
 	env: Record<string, string>,
+	shared?: boolean,
 ): Promise<void> {
 	must(
-		// `-f`：私有临时索引无条件拿掉；不带它时旧基准里被改过的 `.venv` 文件会让 git 报错退出。
 		await run(
-			["rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch", "--", ...EXCLUDED_FROM_COMMITS],
+			[
+				"rm",
+				"-r",
+				"-f",
+				"-q",
+				"--cached",
+				"--ignore-unmatch",
+				"--",
+				...excluded.EXCLUDED_FROM_COMMITS,
+				...excluded.sessionExclusions(shared),
+			],
 			env,
 		),
 		"git rm --cached",
 	);
 	const named = must(
-		await run(["ls-files", "--stage", "-z", "--", ...EXCLUDED_NAMES], env, NUMSTAT_LIMIT_BYTES),
+		await run(
+			[
+				"ls-files",
+				"--stage",
+				"-z",
+				"--",
+				...excluded.EXCLUDED_NAMES,
+				...(shared ? [excluded.SESSION_DIR_PATHSPEC] : []),
+			],
+			env,
+			NUMSTAT_LIMIT_BYTES,
+		),
 		"git ls-files",
 	);
 	const links: string[] = [];
@@ -750,7 +759,8 @@ async function excludeFromIndex(
 		const tab = record.indexOf("\t");
 		if (tab < 0 || !record.startsWith("160000 ")) continue;
 		const path = record.slice(tab + 1);
-		if (EXCLUDED_NAME.test(path)) links.push(`:(literal)${path}`);
+		if (excluded.EXCLUDED_NAME.test(path) || (shared && excluded.isSessionDirName(path)))
+			links.push(`:(literal)${path}`);
 	}
 	if (links.length > 0) {
 		must(

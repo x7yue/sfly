@@ -24,7 +24,7 @@ def good_outcome() -> dict[str, list[dict[str, Any]]]:
     arms: dict[str, list[dict[str, Any]]] = {"a": [], "p": []}
     for step in STEPS:
         expect = EXPECT_P.get(step["id"])
-        lines = "\n".join(EXPECT_LINES.get(step["id"], ()))
+        lines = "\n".join(x.replace("{cwd}", "/work") for x in EXPECT_LINES.get(step["id"], ()))
         text = f"{expect[1]}\n{lines}" if expect else "ok"
         for arm in arms:
             arms[arm].append(result(expect[0] if expect else False, text))

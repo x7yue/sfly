@@ -14,11 +14,12 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import shlex
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from aeval import docker as d
@@ -59,7 +60,8 @@ class Task:
     id = ""
     # 题目的类别：写、修、编排、跨机器、长日志。
     category = ""
-    # 助手的工作目录（开发环境容器里的节点包目录）。
+    # 题目的节点包目录（开发环境容器里）。类上写的是共用工作区 /work 下的位置（臂 A 的 pi 就从 /work
+    # 起）；平台臂每个会话有自己的目录（ADR 0035），`relocated` 换成会话目录下的位置。
     workspace = ""
     # 这道题用到的文件和目录（相对 tasks/）。只能用这里列出的：单测检查它们都被 git 跟踪，
     # 免得像 *.log 这样被 .gitignore 挡掉、干净的检出里题目起不来。
@@ -97,6 +99,12 @@ class Task:
     def data(self, *parts: str) -> Path:
         """这道题自己目录下的文件。"""
         return self.file("/".join([self.id, *parts]))
+
+    def relocated(self, root: str) -> Task:
+        """节点包目录改到 `root`（平台会话的工作目录）下，返回副本（两臂共用题目对象，不改它）。"""
+        moved = copy.copy(self)
+        moved.workspace = f"{root.rstrip('/')}/{PurePosixPath(self.workspace).name}"
+        return moved
 
     def seed(self, stack: Stack) -> None:
         raise NotImplementedError
@@ -145,14 +153,15 @@ def dev(stack: Stack, script: str, *, workdir: str | None = None, check: bool = 
     return d.sh(stack.dev, script, workdir=workdir, check=check, timeout=900)
 
 
-def init_package(stack: Stack, name: str, overlays: list[Path] | None = None) -> str:
-    """按用户文档 `sfly init` 一个节点包，依次叠上题目准备的源码（每个目录下的 src/ 和 tests/，
-    后面的覆盖前面的同名文件），`uv sync` 后提交成初始状态。"""
-    workspace = f"/work/{name}"
+def init_package(stack: Stack, workspace: str, overlays: list[Path] | None = None) -> str:
+    """按用户文档在 `workspace` 的上一级目录里 `sfly init` 一个节点包（目录名就是包名），依次叠上
+    题目准备的源码（每个目录下的 src/ 和 tests/，后面的覆盖前面的同名文件），`uv sync` 后提交成
+    初始状态。"""
+    root, name = str(PurePosixPath(workspace).parent), PurePosixPath(workspace).name
     script = [
         "git config --global user.name eval && git config --global user.email eval@example.invalid",
         "git config --global init.defaultBranch main",
-        f"mkdir -p /work && cd /work && sfly init {shlex.quote(name)}",
+        f"mkdir -p {shlex.quote(root)} && cd {shlex.quote(root)} && sfly init {shlex.quote(name)}",
         f"cd {shlex.quote(workspace)}",
     ]
     for index, overlay in enumerate(overlays or []):

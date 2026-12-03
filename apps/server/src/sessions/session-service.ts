@@ -648,8 +648,7 @@ export class SessionService {
 			});
 			throw error;
 		}
-		// 发 `prompt` 之前再看一眼：会话正在结束（这一轮刚开始、`prompt` 还没发出去时 `/end` 进来了）就不发：这一轮没有交给助手服务，
-		// 照停止结束它（留着的插话各补一条 `steer_dropped`，随这条结局写下），不留下一个在「正在结束」之后才发出的 `prompt`。
+		// 发 `prompt` 之前再看一眼：会话正在结束（`prompt` 还没发出去时 `/end` 进来了）就不发：这一轮没有交给助手服务，照停止结束它（留着的插话各补一条 `steer_dropped`，随这条结局写下），不留下一个在「正在结束」之后才发出的 `prompt`。
 		if (this.#endings.has(session.id)) {
 			if (this.#handOvers.get(session.id) === gate) this.#handOvers.delete(session.id);
 			gate.held.splice(0);
@@ -674,6 +673,7 @@ export class SessionService {
 				session: { title: session.title, created_by: session.createdBy },
 				workbench: {
 					...ready.target,
+					workdir: sessions.workdirOf(session),
 					ticket: sessionTicket(
 						this.deps.peerTickets,
 						session,

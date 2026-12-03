@@ -32,6 +32,7 @@ import {
 	type SessionRow,
 	violates,
 } from "./session-rows.js";
+import { titleOf } from "./session-title.js";
 import { issueSessionToken, revokeSessionTokens } from "./session-tokens.js";
 
 export {
@@ -59,6 +60,11 @@ const PROMOTE_CANDIDATES = 20;
  * `follow`）在基类 `SessionEvents`（./session-events.ts），读查询在 `SessionQueries`（./session-queries.ts）。
  */
 export class SessionStore extends SessionEvents {
+	/** 这个会话在工作台上的工作区目录（#1134，ADR 0035）。 */
+	workdirOf(session: { workdir: string | null }): string {
+		return sessionWorkdir(session);
+	}
+
 	/**
 	 * 会话令牌的写（触发、保存、恢复、复制）的事务里设置等行锁的上限（`SET LOCAL lock_timeout`，只在这个事务里有效）：超时这一次
 	 * 请求以明确的错误结束、事务回滚（{@link isLockTimeout}，HTTP 503）。放在事务的第一条语句。
@@ -117,6 +123,46 @@ export class SessionStore extends SessionEvents {
 	}
 
 	/**
+	 * 新建一个空闲的会话，没有第一句话（#1134）：没有事件、不开始任何一轮、不占项目的「在做」位（状态是 `idle`），`workdir` 已经定好。
+	 * 勾选（`grants`）和建会话在同一个事务里核对、写下，核对不过抛 `GrantTargetsNotFoundError`，不留下会话。第一次对它说话
+	 * （{@link beginTurn}）才开始第一轮。
+	 */
+	async createIdle(input: {
+		project: ProjectId;
+		title: string;
+		createdBy: string;
+		createdByUserId: string | null;
+		grants?: SessionGrants | undefined;
+		useProjectSecrets?: boolean;
+	}): Promise<SessionRow> {
+		const id = randomUUID();
+		const now = this.deps.clock.now();
+		return this.deps.db.transaction(async (tx) => {
+			const [row] = await tx
+				.insert(sessions)
+				.values({
+					id,
+					projectId: input.project,
+					title: input.title,
+					status: "idle",
+					createdBy: input.createdBy,
+					createdByUserId: input.createdByUserId,
+					createdAt: now,
+					lastActivityAt: now,
+					useProjectSecrets: input.useProjectSecrets ?? false,
+					workdir: newSessionWorkdir(id),
+				})
+				.returning();
+			const session = row as SessionRow;
+			if (input.grants !== undefined) {
+				await lockGrantTargets(tx, input.project, input.grants);
+				await writeGrants(tx, session, input.grants);
+			}
+			return session;
+		});
+	}
+
+	/**
 	 * 新建一个会话并开始它的第一轮：建会话、写 `user_message`、（项目里没有别的会话在做、也没有排队的时）写 `turn_started`，
 	 * **在一个事务里**：不会有「在做、但这一轮没有开始」的会话。项目里已经有别的会话在做（`running`）或在排队（`queued`，
 	 * 排队的先来，新来的不能插队）时，这个会话排队：状态是 `queued`、记下 `queued_at`、只写 `user_message`，结果是
@@ -163,6 +209,7 @@ export class SessionStore extends SessionEvents {
 							currentTurn: queue ? 0 : 1,
 							queuedAt: queue ? now : null,
 							useProjectSecrets: input.useProjectSecrets ?? false,
+							workdir: newSessionWorkdir(id),
 						})
 						.returning();
 					const session = row as SessionRow;
@@ -238,10 +285,12 @@ export class SessionStore extends SessionEvents {
 					// 事先的检查会因此跳过，这里照常开始一轮，签发不了令牌（#547 审查）。
 					if (session.createdByUserId === null) return { outcome: "no_author" as const };
 					const touched = sql`greatest(${sessions.lastActivityAt}, ${now.toISOString()}::timestamptz)`;
+					// 没有第一句话建出来的会话（#1134）：第一句话成为它的标题。
+					const title = firstTitle(user);
 					if (forceQueue || (await occupied(tx, project, sessionId))) {
 						const [row] = await tx
 							.update(sessions)
-							.set({ status: "queued", queuedAt: now, lastActivityAt: touched })
+							.set({ status: "queued", queuedAt: now, lastActivityAt: touched, title })
 							.where(eq(sessions.id, sessionId))
 							.returning();
 						const queued = (
@@ -255,6 +304,7 @@ export class SessionStore extends SessionEvents {
 							status: "running",
 							currentTurn: sql`${sessions.currentTurn} + 1`,
 							lastActivityAt: touched,
+							title,
 						})
 						.where(eq(sessions.id, sessionId))
 						.returning();
@@ -700,4 +750,43 @@ export class SessionStore extends SessionEvents {
 				});
 		});
 	}
+}
+
+/**
+ * 会话在工作台上的工作区目录（#1134，ADR 0035）：每个会话一个，同一个项目的两个会话不再共用一个工作区。
+ *
+ * - 新建的会话：`/work/sessions/<会话 ID>`（工作台的 `/work` 卷下，部署上不用动卷）。每一轮交给助手服务的 `workbench.workdir` 就是它：
+ *   pi 的工作目录、系统提示里的路径、skill 写到的位置、每轮结束时平台提交的仓库都是这个目录。
+ * - 升级前建的会话（`sessions.workdir` 为 null）：继续用共用的 `/work`，行为不变。它们仍然和别的旧会话共用一个工作区；
+ *   要隔离就新开会话。
+ *
+ * **这不是安全边界**：pi 在工作台上能执行任意命令，用绝对路径照样读得到别的会话的目录（见 ARCHITECTURE「工作区不是安全边界」）。
+ * 这里保证的是不被引导过去：cwd、上下文、skill、提交都只在这个会话自己的目录里。
+ */
+
+/** 升级前建的会话共用的工作区。 */
+/** 没有第一句话建出来的会话的标题。 */
+export const EMPTY_SESSION_TITLE = "新会话";
+
+export const SHARED_WORKDIR = "/work";
+
+/** 每个会话的工作区所在的目录。 */
+const SESSIONS_ROOT = `${SHARED_WORKDIR}/sessions`;
+
+/** 新会话的工作区。 */
+const newSessionWorkdir = (sessionId: string): string => `${SESSIONS_ROOT}/${sessionId}`;
+
+/** 一个会话的工作区：没有记过的（升级前建的）是共用的 `/work`。 */
+const sessionWorkdir = (session: { workdir: string | null }): string =>
+	session.workdir ?? SHARED_WORKDIR;
+
+/**
+ * 没有第一句话建出来的会话（标题还是 {@link EMPTY_SESSION_TITLE}）：第一次说话时换成这句话的标题。**要同时满足「会话里还没有任何用户的话」**：
+ * 只看标题的文字会把「第一句话恰好就是『新会话』」的正常会话（含升级前建的）在第二句话时改名。已经有别的标题的不动
+ * （第一句话排了队又被撤回时，标题已经是那句话，也不再改）。
+ */
+function firstTitle(user: SessionEventBody) {
+	const text = "text" in user && typeof user.text === "string" ? titleOf(user.text) : null;
+	const spoken = sql`exists (select 1 from ${sessionEvents} where ${sessionEvents.sessionId} = ${sessions.id} and ${sessionEvents.type} = 'user_message')`;
+	return sql`case when ${sessions.title} = ${EMPTY_SESSION_TITLE} and not ${spoken} and ${text}::text is not null then ${text}::text else ${sessions.title} end`;
 }

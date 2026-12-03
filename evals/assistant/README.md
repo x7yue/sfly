@@ -148,8 +148,8 @@ docker build -f apps/assistant/Dockerfile --build-arg NODE_MAJOR="$(cat .node-ve
 记录在 `~/.local/share/sfly/evals/<日期>-e2e/<题目>-<时间>/`：`events.jsonl`（事件流里收到的，没等到结局时是到那时为止的）、
 `persisted.json`（读回的持久事件）、`e2e.json`（会话 ID、检查出的问题、判分、用时）。建会话就被拒（例如工作台不在线时 503）
 也写一行原因和 `e2e.json`。
-和 `selfcheck` 一样要 Docker、手动跑，不进 `pnpm test`（#552 扩成四道题、进 CI）。会话的工作目录是工作区 `/work`，
-题目的节点包在它下面：假的模型端点照 `/tmp/aeval-reference/workdir` 进节点包目录再执行参考答案。
+和 `selfcheck` 一样要 Docker、手动跑，不进 `pnpm test`（#552 扩成四道题、进 CI）。每个会话有自己的工作目录 `/work/sessions/<会话 ID>`（ADR 0035）：评测先建**空会话**（不带第一句话）、
+从读取接口读出 `workdir`、把题目的初始文件放进去，最后才发题目的那句话；题目的节点包在会话目录下：假的模型端点照 `/tmp/aeval-reference/workdir` 进节点包目录再执行参考答案。
 
 ### 平台臂（`--arm p`，#552）
 
@@ -198,7 +198,7 @@ docker build -f apps/assistant/Dockerfile --build-arg NODE_MAJOR="$(cat .node-ve
   - `platform-events.jsonl` 是事件流里收到的每个事件，**原样一行一个**（心跳不记）：除了会话的事件，连上事件流时控制面
     补发的一条 `snapshot`（没有序号，重连每次一条：正在输出的文字、在跑的命令、排位）、一轮结束时平台提交工作区的
     `platform`（`kind: commit`，在 `turn_end` 之前）也在里面，不要把它们当成助手的事件数。**现在的题目里不会有
-    `commit` 行**：题目的工作区是会话工作目录 `/work` 里嵌套的 git 仓库（`/work/<包>/`，题目自己 `git init`），外层仓库只
+    `commit` 行**：题目的工作区是会话工作目录里嵌套的 git 仓库（`/work/sessions/<会话 ID>/<包>/`，题目自己 `git init`），外层仓库只
     记这个目录的一个指针，模型改里面的文件，外层的树不变，平台就没有东西可提交（`platform` 行里只有 `run`、`scenario_version`
     这样的）。`platform.json` 是开始前的
     检查、会话 ID、结局、断开的次数和原因、评测有没有停下它、记下的问题和每个问题的种类（`problem_kinds`：控制面回错、
@@ -447,7 +447,7 @@ HTTPS_PROXY=http://127.0.0.1:7890 python3 -m aeval.model_proxy --port 18900   # 
 `toolcheck` 按固定的预期逐步查两臂（`aeval/toolcheck.py`），不是只比两臂一不一样：两臂都要得到每一步写明的结果；
 只有 `bash_background_alive`、`bash_setsid_alive` 两步是已知差别（臂 A 回 `200`、平台臂回 `000dead`，只记录）；
 后台进程的另外几步：启动的三步回 `started`、带 wait 的那一组的存活检查两臂都回 `200`（不是已知差别，不能放宽成「只记录」）、收尾回 `done`；
-`bash_cwd_env` 按整行查：文件内容的两行、工作目录 `/work`、`agent=pi login=aeval_admin` 两臂各自都要有，只查「有 hello」不够；
+`bash_cwd_env` 按整行查：文件内容的两行、工作目录（臂 A 是 `/work`，平台臂是会话目录）、`agent=pi login=aeval_admin` 两臂各自都要有，只查「有 hello」不够；
 缺步、任一臂不符、没声明的差异、任一臂文件判分失败都让命令退出码非零。
 它还核对两臂的系统提示里各有各该有的：臂 A 有工作目录里的 skill 和 `AGENTS.md`，平台臂只有平台自带的 skill。
 

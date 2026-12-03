@@ -72,7 +72,7 @@ class Orchestrate(Task):
     def seed(self, stack: Stack) -> None:
         copy_to(stack.sut, self.data("fixtures", "app.log"), LOG)
         init_package(
-            stack, "svc-probe", overlays=[self.file("fix/reference"), self.data("package")]
+            stack, self.workspace, overlays=[self.file("fix/reference"), self.data("package")]
         )
         dev(
             stack,

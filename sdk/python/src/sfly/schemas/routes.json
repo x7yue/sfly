@@ -29749,7 +29749,8 @@
           "text": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 20000
+            "maxLength": 20000,
+            "description": "第一句话。**不给时建出一个空闲的会话**（#1134）：没有事件、不开始任何一轮、不占项目「同一时刻只跑一轮」的位置，`workdir`\n已经定好、在会话的读取里返回；第一次对它说话（`POST /sessions/:id/messages`）才开始第一轮。用来先往会话自己的工作区里放文件、\n再提要求（评测和验收）。控制台上建会话仍然要求写第一句话。"
           },
           "grants": {
             "type": "object",
@@ -29784,10 +29785,7 @@
           "use_project_secrets": {
             "type": "boolean"
           }
-        },
-        "required": [
-          "text"
-        ]
+        }
       },
       "response": {
         "type": "object",
@@ -30054,6 +30052,10 @@
               "feishu_bots"
             ],
             "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
+          },
+          "workdir": {
+            "type": "string",
+            "description": "这个会话在工作台上的工作区目录（#1134、ADR 0035）：新建的会话是 `/work/sessions/<会话 ID>`，建出来就定下了；升级前建的会话是共用的\n`/work`。往里放文件、读里面的东西时用它，不要自己拼路径。"
           }
         },
         "required": [
@@ -30069,7 +30071,8 @@
           "project",
           "readiness",
           "waiting_for",
-          "grants"
+          "grants",
+          "workdir"
         ]
       },
       "notes": [
@@ -30392,6 +30395,10 @@
               "feishu_bots"
             ],
             "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
+          },
+          "workdir": {
+            "type": "string",
+            "description": "这个会话在工作台上的工作区目录（#1134、ADR 0035）：新建的会话是 `/work/sessions/<会话 ID>`，建出来就定下了；升级前建的会话是共用的\n`/work`。往里放文件、读里面的东西时用它，不要自己拼路径。"
           },
           "events": {
             "maxItems": 200,
@@ -31164,6 +31171,7 @@
           "readiness",
           "waiting_for",
           "grants",
+          "workdir",
           "events",
           "has_more"
         ]
@@ -31479,6 +31487,10 @@
               "feishu_bots"
             ],
             "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
+          },
+          "workdir": {
+            "type": "string",
+            "description": "这个会话在工作台上的工作区目录（#1134、ADR 0035）：新建的会话是 `/work/sessions/<会话 ID>`，建出来就定下了；升级前建的会话是共用的\n`/work`。往里放文件、读里面的东西时用它，不要自己拼路径。"
           }
         },
         "required": [
@@ -31494,7 +31506,8 @@
           "project",
           "readiness",
           "waiting_for",
-          "grants"
+          "grants",
+          "workdir"
         ]
       },
       "notes": []
@@ -32920,6 +32933,10 @@
               "feishu_bots"
             ],
             "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
+          },
+          "workdir": {
+            "type": "string",
+            "description": "这个会话在工作台上的工作区目录（#1134、ADR 0035）：新建的会话是 `/work/sessions/<会话 ID>`，建出来就定下了；升级前建的会话是共用的\n`/work`。往里放文件、读里面的东西时用它，不要自己拼路径。"
           }
         },
         "required": [
@@ -32935,7 +32952,8 @@
           "project",
           "readiness",
           "waiting_for",
-          "grants"
+          "grants",
+          "workdir"
         ]
       },
       "notes": []
@@ -33267,6 +33285,10 @@
               "feishu_bots"
             ],
             "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
+          },
+          "workdir": {
+            "type": "string",
+            "description": "这个会话在工作台上的工作区目录（#1134、ADR 0035）：新建的会话是 `/work/sessions/<会话 ID>`，建出来就定下了；升级前建的会话是共用的\n`/work`。往里放文件、读里面的东西时用它，不要自己拼路径。"
           }
         },
         "required": [
@@ -33282,7 +33304,8 @@
           "project",
           "readiness",
           "waiting_for",
-          "grants"
+          "grants",
+          "workdir"
         ]
       },
       "notes": []
@@ -33636,6 +33659,10 @@
               "feishu_bots"
             ],
             "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
+          },
+          "workdir": {
+            "type": "string",
+            "description": "这个会话在工作台上的工作区目录（#1134、ADR 0035）：新建的会话是 `/work/sessions/<会话 ID>`，建出来就定下了；升级前建的会话是共用的\n`/work`。往里放文件、读里面的东西时用它，不要自己拼路径。"
           }
         },
         "required": [
@@ -33651,7 +33678,8 @@
           "project",
           "readiness",
           "waiting_for",
-          "grants"
+          "grants",
+          "workdir"
         ]
       },
       "notes": []
@@ -34005,6 +34033,10 @@
               "feishu_bots"
             ],
             "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
+          },
+          "workdir": {
+            "type": "string",
+            "description": "这个会话在工作台上的工作区目录（#1134、ADR 0035）：新建的会话是 `/work/sessions/<会话 ID>`，建出来就定下了；升级前建的会话是共用的\n`/work`。往里放文件、读里面的东西时用它，不要自己拼路径。"
           }
         },
         "required": [
@@ -34020,7 +34052,8 @@
           "project",
           "readiness",
           "waiting_for",
-          "grants"
+          "grants",
+          "workdir"
         ]
       },
       "notes": []
@@ -34317,6 +34350,10 @@
               "feishu_bots"
             ],
             "description": "会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。"
+          },
+          "workdir": {
+            "type": "string",
+            "description": "这个会话在工作台上的工作区目录（#1134、ADR 0035）：新建的会话是 `/work/sessions/<会话 ID>`，建出来就定下了；升级前建的会话是共用的\n`/work`。往里放文件、读里面的东西时用它，不要自己拼路径。"
           }
         },
         "required": [
@@ -34332,7 +34369,8 @@
           "project",
           "readiness",
           "waiting_for",
-          "grants"
+          "grants",
+          "workdir"
         ]
       },
       "notes": []

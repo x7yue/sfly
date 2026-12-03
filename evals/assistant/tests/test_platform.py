@@ -399,13 +399,9 @@ def test_without_the_admin_password_the_host_stops_before_starting_the_driver() 
         driver_env(cast("Stack", _AdminOnly(None)))
 
 
-def test_the_driver_gets_the_task_grants_as_an_argument_only_when_there_are_some() -> None:
-    """建会话时的勾选（#495）经 `--grants` 交给驱动；没有要勾的不带这个参数。"""
-    grants = {"scenarios": ["0c9d6b0a-2f4e-4a53-9e6b-7d1f3a5c8e22"]}
-    argv = driver_argv("mirror", "/r/p.md", "/r/run", 1200.0, grants)
-    assert json.loads(argv[argv.index("--grants") + 1]) == grants
+def test_the_driver_gets_no_grants_in_its_arguments() -> None:
+    """勾选（#495）放完文件才定（题目要改的场景是那时建的），经 `go` 文件交给驱动，不在参数里。"""
     assert "--grants" not in driver_argv("mirror", "/r/p.md", "/r/run", 1200.0)
-    assert "--grants" not in driver_argv("mirror", "/r/p.md", "/r/run", 1200.0, {})
 
 
 def test_the_driver_waits_past_the_platforms_own_limit() -> None:
@@ -420,10 +416,11 @@ def test_the_driver_waits_past_the_platforms_own_limit() -> None:
 def test_the_time_is_the_drivers_from_asking_to_the_outcome_not_the_hosts() -> None:
     platform = {**OK, "seconds": 2.5}
     assert summarize_platform(platform, [], MEMORY, host_seconds=40.0)["wall_seconds"] == 2.5
-    # 驱动没给出用时（没走到建会话、或者没有结果）时才用宿主机量的。
+    # 驱动没给出用时（没发出题目：建会话、读目录、放文件都不算答题）：没计时，不拿宿主机量的
+    # 整段（含建会话和等准备）当答题用时；驱动根本没有结果时同样不知道。
     no_time = {**OK, "seconds": None}
-    assert summarize_platform(no_time, [], MEMORY, host_seconds=40.0)["wall_seconds"] == 40.0
-    assert summarize_platform({}, [], MEMORY, host_seconds=41.0)["wall_seconds"] == 41.0
+    assert summarize_platform(no_time, [], MEMORY, host_seconds=40.0)["wall_seconds"] is None
+    assert summarize_platform({}, [], MEMORY, host_seconds=41.0)["wall_seconds"] is None
 
 
 def test_parse_hwm() -> None:

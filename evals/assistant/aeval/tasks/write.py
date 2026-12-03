@@ -51,7 +51,7 @@ class Write(Task):
 
     def seed(self, stack: Stack) -> None:
         copy_to(stack.dev, self.data("fixtures", "app.log"), "/fixtures/app.log")
-        init_package(stack, "svc-logs")
+        init_package(stack, self.workspace)
 
     def apply_breakage(self, stack: Stack) -> None:
         self.apply_reference(stack)

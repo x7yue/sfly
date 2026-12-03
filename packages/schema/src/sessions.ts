@@ -803,7 +803,12 @@ export type SessionGrantsInput = z.infer<typeof SessionGrantsInput>;
  * 和建会话在同一个事务里写下，核对不过时什么都不建；`use_project_secrets` 是「联调时可以使用项目密钥」（#497，不写是 false）。
  */
 export const CreateSessionBody = z.object({
-	text: SessionMessageText,
+	/**
+	 * 第一句话。**不给时建出一个空闲的会话**（#1134）：没有事件、不开始任何一轮、不占项目「同一时刻只跑一轮」的位置，`workdir`
+	 * 已经定好、在会话的读取里返回；第一次对它说话（`POST /sessions/:id/messages`）才开始第一轮。用来先往会话自己的工作区里放文件、
+	 * 再提要求（评测和验收）。控制台上建会话仍然要求写第一句话。
+	 */
+	text: SessionMessageText.optional(),
 	grants: SessionGrantsInput.optional(),
 	use_project_secrets: z.boolean().optional(),
 });
@@ -912,6 +917,11 @@ export const SessionView = SessionListItem.extend({
 	waiting_for: WaitingFor.nullable(),
 	/** 会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。 */
 	grants: SessionGrantsView,
+	/**
+	 * 这个会话在工作台上的工作区目录（#1134、ADR 0035）：新建的会话是 `/work/sessions/<会话 ID>`，建出来就定下了；升级前建的会话是共用的
+	 * `/work`。往里放文件、读里面的东西时用它，不要自己拼路径。
+	 */
+	workdir: z.string(),
 });
 export type SessionView = z.infer<typeof SessionView>;
 

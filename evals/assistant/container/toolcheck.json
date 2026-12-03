@@ -1,5 +1,5 @@
 {
-	"说明": "工具自检的剧本：假的模型端点收到带 AEVAL-TOOLCHECK 的提示时依次发出这些工具调用。{full_output} 换成上一个工具结果里「Full output: 路径」的路径。工作目录是工作区 /work。",
+	"说明": "工具自检的剧本：假的模型端点收到带 AEVAL-TOOLCHECK 的提示时依次发出这些工具调用。{full_output} 换成上一个工具结果里「Full output: 路径」的路径。工作目录：臂 A 是 /work，平台臂是会话自己的目录，所以路径写相对的。",
 	"steps": [
 		{
 			"id": "write_new_dir",
@@ -156,7 +156,7 @@
 			"id": "read_skill",
 			"tool": "read",
 			"args": {
-				"path": "/work/.agents/skills/demo/SKILL.md"
+				"path": ".agents/skills/demo/SKILL.md"
 			}
 		}
 	]

@@ -28,6 +28,11 @@ from aeval.tasks import Task, summarize
 from aeval.tasks.registry import TASKS
 
 
+def _seconds_text(seconds: object) -> str:
+    """答题用时的显示：没发出题目时没有用时。"""
+    return f"{seconds} 秒" if seconds is not None else "未计时"
+
+
 def _stack(args: argparse.Namespace) -> Stack:
     # 只有 up（和 pack）指定镜像；之后的命令（run、seed、reset……）重建控制面和工作台时
     # 沿用这个槽位起好的容器用的镜像，没有起过时用默认镜像。
@@ -561,7 +566,7 @@ def run_plan(
         )
         print(
             f"{record['session']}：{verdict}，得分 {record['grade']['score']}，"
-            f"{driver.get('turns')} 轮，{driver.get('wall_seconds')} 秒，"
+            f"{driver.get('turns')} 轮，{_seconds_text(driver.get('wall_seconds'))}，"
             f"内存峰值 {driver.get('pi_peak_rss_mib')} MiB",
             flush=True,
         )

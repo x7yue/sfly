@@ -60,7 +60,7 @@ def table(records: list[dict[str, Any]]) -> str:
         drivers = [r.get("driver") or {} for r in group]
         passed = sum(1 for r in group if r["grade"]["passed"])
         turns = [float(d["turns"]) for d in drivers if "turns" in d]
-        seconds = [float(d["wall_seconds"]) for d in drivers if "wall_seconds" in d]
+        seconds = [float(d["wall_seconds"]) for d in drivers if d.get("wall_seconds") is not None]
         tokens_in = [
             float(d["tokens"]["input"] + d["tokens"]["cache_read"] + d["tokens"]["cache_write"])
             for d in drivers
