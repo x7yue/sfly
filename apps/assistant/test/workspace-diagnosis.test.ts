@@ -2,7 +2,7 @@
 // 诊断被信号杀掉（137）、启动不了（127）、输出和退出码不认识、读索引写不下……一律是「不知道」：抛错、这一轮不提交、
 // recorded 不动，下一轮按原来的基准补记。真实 Git，经一个 git 包装脚本让某条命令按指定方式失败（没有杀任何真实进程）。
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -167,6 +167,40 @@ describe("别的退回 HEAD 的路径同样只认肯定证据", () => {
 				recorded: base,
 			});
 			expect(next.result?.files.map((f) => f.path).sort()).toEqual(["by-user.txt", "fresh.txt"]);
+			expect(next.result?.note).toBeUndefined();
+		});
+	}
+});
+
+// 对象临时没有读权限（真实 chmod）：Git 的失败里同时有系统层面的错误（Permission denied），哪怕还有 bad tree object 的字样，
+// 也不是「对象缺失」：不退回 HEAD，抛错、HEAD 不动，权限恢复后下一轮补记 91 条。root 下 chmod 拦不住读，跳过。
+describe.skipIf(process.getuid?.() === 0)("对象临时没有读权限：不当成对象缺失", () => {
+	const looseObject = (id: string) => join(workdir, ".git", "objects", id.slice(0, 2), id.slice(2));
+	for (const [what, pick] of [
+		["旧提交本身", (base: string) => base],
+		[
+			"旧基准独有的子树（old/）",
+			(base: string) => safeGit(workdir, "rev-parse", `${base}:old`).trim(),
+		],
+	] as const) {
+		it(`${what}没有读权限：抛错、HEAD 不动、恢复权限后下一轮补记 91 条`, async () => {
+			const { base, head } = ninetyVersusOne();
+			const file = looseObject(pick(base));
+			chmodSync(file, 0o000);
+			try {
+				await expect(
+					commitChanges(agent, workdir, { message: MESSAGE, author: ALICE, recorded: base }),
+				).rejects.toThrow();
+				expect(safeGit(workdir, "rev-parse", "HEAD").trim()).toBe(head);
+			} finally {
+				chmodSync(file, 0o444);
+			}
+			const next = await commitChanges(agent, workdir, {
+				message: MESSAGE,
+				author: ALICE,
+				recorded: base,
+			});
+			expect(next.result?.files).toHaveLength(91);
 			expect(next.result?.note).toBeUndefined();
 		});
 	}

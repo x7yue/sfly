@@ -764,17 +764,27 @@ async function excludeFromIndex(
 const MISSING_OR_CORRUPT =
 	/\b(bad (tree|blob|commit|object)|missing (tree|blob|commit|object)|unable to read|is corrupt|unable to unpack|not a valid object)\b/i;
 
-/**
- * 肯定证据：这条 git 命令**正常结束**（退出码 128 是 git 自己的 `fatal`；被信号杀掉是 128+信号，启动不了是 126、127，这些都不算），
- * 并且标准错误明确说对象缺失或损坏。基准读不出来才退回和 HEAD 比，只认它：被杀、启动不了、退出码或输出不认识都是「不知道」，
- * 不退回，调用方抛错，这一轮不提交、基准不动（下一轮按原来的基准补记）。
- */
-const reportsMissingObjects = (result: GitResult): boolean =>
-	result.code === 128 && MISSING_OR_CORRUPT.test(result.stderr);
+/** I/O 或系统层面的错误（标准错误里的话，`LC_ALL=C`）：对象在不在不由它说了算，只能是「不知道」。 */
+const SYSTEM_ERROR =
+	/permission denied|input\/output error|i\/o error|too many open files|resource temporarily unavailable|no space left|operation not permitted|disk quota|out of memory|cannot allocate|no such device|stale file|interrupted system call|(?:cannot|can't|could not|unable to) open|read error/i;
 
 /**
- * 平台上次记下的提交的树的对象号；没记过、记的值不像对象号、**git 明确说这个对象不存在**（`rev-parse -q --verify` 的退出码 1，
- * 或退出码 128 加缺失、损坏的说明）时 undefined。别的失败（被信号杀掉、启动不了、输出不认识）抛错，不当成「没记过」。
+ * 肯定证据（三处判定共用，不各写各的）：这条 git 命令**正常结束**，并且明确说对象缺失或损坏：
+ * - 标准错误里只要有 I/O 或系统层面的错误（权限、读写出错、磁盘满……）就不算，即使同时有 bad、missing 的字样：权限恢复之后对象还在；
+ * - 退出码 128（git 自己的 `fatal`）加缺失、损坏的说明；
+ * - `silentExit1`（`rev-parse -q --verify`）：退出码 1 **并且标准错误为空**才是「不存在」，退出码 1 但标准错误有内容是「不知道」。
+ * 被信号杀掉是 128+信号，启动不了是 126、127，这些都不算。基准读不出来才退回和 HEAD 比，只认它：其余都是「不知道」，
+ * 不退回，调用方抛错，这一轮不提交、基准不动（下一轮按原来的基准补记）。
+ */
+const reportsMissingObjects = (result: GitResult, silentExit1 = false): boolean => {
+	if (SYSTEM_ERROR.test(result.stderr)) return false;
+	if (silentExit1 && result.code === 1) return result.stderr.trim() === "";
+	return result.code === 128 && MISSING_OR_CORRUPT.test(result.stderr);
+};
+
+/**
+ * 平台上次记下的提交的树的对象号；没记过、记的值不像对象号、**git 明确说这个对象不存在**（`rev-parse -q --verify` 的退出码 1 且标准错误为空，
+ * 或退出码 128 加缺失、损坏的说明，且没有权限等系统错误，见 {@link reportsMissingObjects}）时 undefined。别的失败（被信号杀掉、启动不了、输出不认识）抛错，不当成「没记过」。
  * 只读提交本身，不去远端取（`GIT_NO_LAZY_FETCH`）：缺的对象就是缺的。树里的对象在不在，取差异时才知道（见 {@link commitChanges}）。
  */
 async function treeOf(
@@ -784,7 +794,7 @@ async function treeOf(
 ): Promise<string | undefined> {
 	if (!recorded || !OBJECT_ID.test(recorded)) return undefined;
 	const found = await run(["rev-parse", "-q", "--verify", `${recorded}^{tree}`], objects);
-	if (found.code === 1 || reportsMissingObjects(found)) return undefined;
+	if (reportsMissingObjects(found, true)) return undefined;
 	const tree = must(found, "git rev-parse").toString("utf8").trim();
 	if (!OBJECT_ID.test(tree))
 		throw new WorkspaceError(`git rev-parse 的输出不认识：${tree.slice(0, 80)}`);
