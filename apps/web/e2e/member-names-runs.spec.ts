@@ -207,7 +207,7 @@ test("运行抽屉、控制台、运行监控（概览、时间线、预设、�
 	clock.advance(1000);
 
 	await page.clock.setFixedTime(clock.now());
-	await page.goto("/");
+	await page.goto("/p/default/dashboard");
 	const running = page.getByRole("region", { name: "正在运行" });
 	await expect(running).toBeVisible();
 	for (const field of [NAME, SUBFLOW, SUB_NODE]) {
@@ -319,7 +319,7 @@ test("#714 评论里另外两处不可信文字：「立即更新失败」的原
 		exposure: null,
 		problems: [{ kind: "workbench_offline", message: "工作台的 Agent 不在线" }],
 	});
-	await page.goto("/sessions");
+	await page.goto("/");
 	const readiness = page.getByTestId("readiness");
 	await expect(readiness.getByTestId("readiness-problem")).toHaveCount(1);
 	await expectNoUnsafeText(page, readiness, "助手页的就绪状态：");

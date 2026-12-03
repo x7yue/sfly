@@ -130,10 +130,10 @@ test.describe("项目", () => {
 		const counts = page.getByRole("list", { name: "运行计数" });
 		const other = (project: "default" | "alpha") => (project === "default" ? "alpha" : "default");
 
-		await page.goto("/p/default");
+		await page.goto("/p/default/dashboard");
 		await expect(counts).toContainText("成功 1 ·");
 		await switchTo(page, "alpha");
-		await expect(page).toHaveURL(/\/p\/alpha$/);
+		await expect(page).toHaveURL(/\/p\/alpha\/dashboard$/);
 		await expect(counts).toContainText("成功 2 ·");
 
 		for (const project of ["alpha", "default"] as const) {
@@ -290,14 +290,14 @@ test.describe("项目", () => {
 		await page.keyboard.press("Escape");
 
 		// 运行抽屉：在 default 的控制台用「运行场景」打开 default 的场景，后退回 alpha，抽屉没了。
-		await page.goto("/p/alpha");
+		await page.goto("/p/alpha/dashboard");
 		await switchTo(page, "default");
-		await expect(page).toHaveURL(/\/p\/default$/);
+		await expect(page).toHaveURL(/\/p\/default\/dashboard$/);
 		await page.getByRole("button", { name: "运行场景" }).first().click();
 		await page.getByRole("option", { name: new RegExp(SCENARIO.default) }).click();
 		await expect(page.getByRole("dialog", { name: `运行 · ${SCENARIO.default}` })).toBeVisible();
 		await page.goBack();
-		await expect(page).toHaveURL(/\/p\/alpha$/);
+		await expect(page).toHaveURL(/\/p\/alpha\/dashboard$/);
 		await expect(page.getByRole("dialog")).toHaveCount(0);
 	});
 

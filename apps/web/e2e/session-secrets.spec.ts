@@ -238,7 +238,7 @@ test("新建会话时可以勾选：请求里带着 use_project_secrets，勾上
 		const { events: _events, has_more: _hasMore, ...view } = detail;
 		await fulfillJson(route, 201, view);
 	});
-	await page.goto("/sessions");
+	await page.goto("/");
 	await openPermissions(page);
 	const box = page.getByRole("checkbox", { name: LABEL });
 	await expect(box).not.toBeChecked();

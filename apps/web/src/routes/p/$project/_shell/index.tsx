@@ -1,171 +1,95 @@
-import { type DashboardView, dashboardApi } from "@sfly/schema";
+import { pendingOperationsApi, sessionsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { cn } from "cn";
-import { PlayIcon } from "lucide-react";
-import { useOverlays } from "#/components/app-shell/overlays";
-import { ErrorState } from "#/components/feedback/states";
-import { Page, PageHeader, Panel } from "#/components/page";
-import { AgentsPanel } from "#/dashboard/AgentsPanel";
-import { EndedPanel } from "#/dashboard/EndedPanel";
-import { GettingStarted } from "#/dashboard/GettingStarted";
-import { RunningRuns } from "#/dashboard/RunningRuns";
-import { ScenariosPanel } from "#/dashboard/ScenariosPanel";
+import { ErrorMessage } from "#/components/feedback/error-message";
+import { QueryView, TableSkeleton } from "#/components/feedback/states";
+import { useListNavigation } from "#/components/list-navigation";
+import { Page, PageHeader, Panel, SectionHeading } from "#/components/page";
 import { apiQuery } from "#/lib/api";
-import { ACTION, MESSAGE, PAGE, QUEUED_LABEL, RUN_STATUS_LABEL } from "#/lib/copy";
-import { formatClock } from "#/lib/format";
-import { NODE_STATUS } from "#/lib/node-status";
-import { LIVE_POLL_MS } from "#/lib/polling";
+import { PAGE, SESSION } from "#/lib/copy";
+import { BACKGROUND_POLL_MS, STATUS_POLL_MS } from "#/lib/polling";
 import { useProject } from "#/lib/project";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { NewSession } from "#/sessions/NewSession";
+import { pendingBySession } from "#/sessions/pending-operations";
+import { SessionList } from "#/sessions/SessionList";
 
 export const Route = createFileRoute("/p/$project/_shell/")({
-	staticData: { crumb: PAGE.dashboard },
-	component: Dashboard,
+	staticData: { crumb: PAGE.assistant },
+	component: AssistantPage,
 });
 
 /**
- * 控制台：此刻的实况墙（docs/ARCHITECTURE.md §7.2 的「控制台」）。页头一行是控制面时间、计数和「运行场景」；左栏是正在运行的运行块和最近结束，
- * 右栏是 Agent 的槽位和场景。数量多时的退化规则见 dashboard/wall-rules。
- * 环境里还没有运行过任何场景时只显示「开始使用」（原型 #/empty），页头也只剩标题和一句说明。
+ * 助手页，项目首页（#542、#553）：一个输入框（说一句话就开始一个会话，助手此刻能不能用写在输入框旁边，`NewSession`），和本项目的会话。
+ * 列表在窗口重新获得焦点时和建会话之后刷新，不开事件流；有会话在做或排队时每 5 秒重新查询，排队的位置前进了、做完的会话回到空闲
+ * 才看得到（#544）；别的时候每 10 秒（就绪状态里的探测结果，#498）。项目里待批准的操作另读一份（`pendingOperationsApi.listProject`），
+ * 有的会话在状态下面写「N 条待批准」（#1085）。
  */
-function Dashboard() {
+function AssistantPage() {
 	const project = useProject();
-	const dashboard = useQuery({
-		...apiQuery(dashboardApi.get, { params: { project } }),
-		refetchInterval: LIVE_POLL_MS,
+	const sessions = useQuery({
+		...apiQuery(sessionsApi.list, { params: { project } }),
+		refetchOnWindowFocus: true,
+		// 有会话在做或排队时每 5 秒重新查询；标签页在后台时不查（`refetchIntervalInBackground` 默认就是 false，写明白）；
+		// 没有在做或排队的会话时每 10 秒：就绪状态里工作台探测项目外 Agent 的结果（#498）一直开着的页面也要看得到。
+		refetchInterval: (query) =>
+			query.state.data?.sessions.some((s) => s.status === "running" || s.status === "queued")
+				? STATUS_POLL_MS
+				: BACKGROUND_POLL_MS,
+		refetchIntervalInBackground: false,
 	});
-	const overlays = useOverlays();
-	const data = dashboard.data;
-	const gettingStarted = data !== undefined && !data.setup.run.done;
-	// 第一次加载完成之前不显示按钮：全新环境里它马上又会消失。
-	const showActions = !gettingStarted && !dashboard.isPending;
+	// 各个会话待批准的操作（#1085）：会话列表的状态一列写「N 条待批准」。和列表一样窗口重新获得焦点时、每 10 秒重新读。
+	// 读不到时不挡列表，但在列表上面写明读不到（不当成都没有，#1099 第 1 轮）；缓存里上次读到的也不用。
+	const pending = useQuery({
+		...apiQuery(pendingOperationsApi.listProject, {
+			params: { project },
+			query: { status: "pending" },
+		}),
+		refetchOnWindowFocus: true,
+		refetchInterval: BACKGROUND_POLL_MS,
+		refetchIntervalInBackground: false,
+	});
+	useListNavigation();
 	return (
 		<Page>
-			<PageHeader
-				title={PAGE.dashboard}
-				description={
-					gettingStarted
-						? "这套环境还没有运行过场景。按顺序做完下面四步，控制台会换成正在运行的内容。"
-						: data && (
-								<span className="font-mono text-xs">
-									控制面时间 {formatClock(data.generated_at)}
-								</span>
-							)
+			<PageHeader title={PAGE.assistant} />
+			<QueryView
+				query={sessions}
+				loading={
+					<Panel>
+						<TableSkeleton columns={4} />
+					</Panel>
 				}
-				actions={
-					showActions && (
-						<>
-							{data && <RunCounts runs={data.runs} />}
-							<Button variant="default" onClick={() => overlays.open("run-scenario")}>
-								<PlayIcon />
-								{ACTION.runScenario}
-							</Button>
-						</>
-					)
-				}
-			/>
-			{data ? (
-				gettingStarted ? (
-					<GettingStarted setup={data.setup} />
-				) : (
-					<Wall data={data} />
-				)
-			) : dashboard.isError ? (
-				<ErrorState
-					title="无法加载控制台数据"
-					error={dashboard.error}
-					onRetry={() => dashboard.refetch()}
-				/>
-			) : (
-				<DashboardSkeleton />
-			)}
+				errorTitle="无法加载助手"
+			>
+				{(data) => (
+					<div className="flex flex-col gap-4">
+						<NewSession readiness={data.readiness} />
+						<section aria-labelledby="session-list-heading">
+							<SectionHeading level={2} id="session-list-heading">
+								{SESSION.list.heading}
+							</SectionHeading>
+							{pending.status === "error" && (
+								<output
+									data-testid="list-pending-error"
+									className="mb-2 block text-sm text-warn-fg"
+								>
+									{SESSION.operations.pendingListFailed}
+									<ErrorMessage error={pending.error} />
+								</output>
+							)}
+							<SessionList
+								sessions={data.sessions}
+								truncated={data.truncated}
+								pending={
+									pending.status === "success"
+										? pendingBySession(pending.data.operations)
+										: undefined
+								}
+							/>
+						</section>
+					</div>
+				)}
+			</QueryView>
 		</Page>
-	);
-}
-
-/** 页头右侧一行等宽的计数：此刻的运行中、执行中的任务、排队，以及最近 24 小时的成功、失败、取消。 */
-function RunCounts({ runs }: { runs: DashboardView["runs"] }) {
-	return (
-		<ul
-			aria-label="运行计数"
-			className="m-0 mr-2 flex list-none items-center gap-4 p-0 text-xs text-fg-3"
-		>
-			<Count label={RUN_STATUS_LABEL.running} value={runs.running} />
-			<Count label={`${NODE_STATUS.running.label}任务`} value={runs.running_tasks} />
-			<Count label={QUEUED_LABEL} value={runs.queued_tasks} />
-			<li aria-hidden className="h-3.5 w-px bg-border" />
-			<li>
-				最近 24 小时 <Count label={RUN_STATUS_LABEL.success} value={runs.success} inline />
-				{" · "}
-				{/* 数值为 0 时不着色：颜色只在有失败时传达信号。 */}
-				<Count
-					label={RUN_STATUS_LABEL.failed}
-					value={runs.failed}
-					inline
-					className={runs.failed > 0 ? "text-danger-fg" : undefined}
-				/>
-				{" · "}
-				{/* 按规格 #346 故事 17 写「取消」；`RUN_STATUS_LABEL.cancelled` 是状态词「已取消」。 */}
-				<Count label="取消" value={runs.cancelled} inline />
-			</li>
-		</ul>
-	);
-}
-
-function Count({
-	label,
-	value,
-	inline,
-	className,
-}: {
-	label: string;
-	value: number;
-	inline?: boolean;
-	className?: string;
-}) {
-	const content = (
-		<>
-			{label} <b className={cn("font-mono font-semibold text-fg-1", className)}>{value}</b>
-		</>
-	);
-	return inline ? <span>{content}</span> : <li>{content}</li>;
-}
-
-/** 两栏：左栏随宽度伸缩，右栏 352px（1360 以下 320px）。 */
-const WALL =
-	"grid grid-cols-[minmax(0,1fr)_22rem] items-start gap-3.5 max-[85rem]:grid-cols-[minmax(0,1fr)_20rem]";
-
-function Wall({ data }: { data: DashboardView }) {
-	return (
-		<div className={WALL}>
-			<div className="flex min-w-0 flex-col gap-3.5">
-				<RunningRuns runs={data.running_runs} />
-				<EndedPanel runs={data.recent_ended} generatedAt={data.generated_at} />
-			</div>
-			<div className="flex min-w-0 flex-col gap-3.5">
-				<AgentsPanel />
-				<ScenariosPanel />
-			</div>
-		</div>
-	);
-}
-
-function DashboardSkeleton() {
-	return (
-		<output aria-label={MESSAGE.loading} aria-busy="true" className={cn(WALL, "w-full")}>
-			{[0, 1].map((col) => (
-				<div key={col} className="flex flex-col gap-3.5">
-					{[0, 1].map((p) => (
-						<Panel key={p} className="px-3.5 py-4">
-							<Skeleton className="h-3 w-1/4" />
-							<Skeleton className="mt-4 h-3 w-3/4" />
-							<Skeleton className="mt-3 h-3 w-2/3" />
-						</Panel>
-					))}
-				</div>
-			))}
-		</output>
 	);
 }

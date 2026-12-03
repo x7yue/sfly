@@ -138,7 +138,7 @@ test("新建会话时勾选：请求里带着勾选（场景是 ID），没勾�
 		const { events: _events, has_more: _hasMore, ...view } = detail;
 		await fulfillJson(route, 201, view);
 	});
-	await page.goto("/sessions");
+	await page.goto("/");
 	// 默认收成一行摘要（#1083）：四组现在是什么，没有勾选 Agent 时写明后果；勾选和说明都不在页面上。
 	const summary = page.getByTestId("grants-summary-line");
 	await expect(summary).toHaveText(
@@ -427,7 +427,7 @@ test("首屏：助手页的会话列表、会话页右栏的成果都不被勾�
 		title: TITLE,
 		events: [...opening, closing],
 	});
-	await page.goto("/sessions");
+	await page.goto("/");
 	const list = page.getByRole("table", { name: "会话列表" });
 	await expect(list).toBeVisible();
 	expect((await list.boundingBox())?.y ?? 9999).toBeLessThan(900);
