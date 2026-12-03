@@ -900,3 +900,12 @@ def test_render_warns_when_the_assistant_pi_version_is_unknown() -> None:
 def test_render_without_the_product_info_is_unchanged() -> None:
     report = rpcprobe.render([], {"pi": "1.6.0", "node": "v26"})
     assert "助手镜像" not in report and "提醒" not in report
+
+
+def test_the_probe_container_gets_the_directory_the_probe_process_starts_in() -> None:
+    # toolcheck 的工作区改成 /work 之后，探针容器里建的目录没跟着改：第 1 题启动 pi 时找不到
+    # /work/tc。建目录、启动、判题里断言的是同一个路径（容器里的脚本不能 import aeval，这里对照）。
+    from aeval import rpcprobe_judge
+
+    assert rpcprobe.PROBE_WORKSPACE == rpcprobe_pi.WORKSPACE == rpcprobe_judge.PROBE_WORKSPACE
+    assert rpcprobe_pi.WORKSPACE in rpcprobe.probe_dirs_command().split()
