@@ -117,6 +117,38 @@ describe("还没有提交的嵌套仓库（#1140）", () => {
 	});
 });
 
+/** 一个大目录：文件多、路径长，`ls-files` 列出来超过候选列表的读取上限（8 MiB）。 */
+const bigDir = (dir: string) => {
+	const deep = join(workdir, dir, "d".repeat(120));
+	mkdirSync(deep, { recursive: true });
+	for (let i = 0; i < 30_000; i++) writeFileSync(join(deep, `${"f".repeat(150)}${i}`), "");
+};
+
+describe("候选只列没被忽略、没被平台排除的（大 .venv 不把嵌套仓库挤出读取上限）", () => {
+	it("被 .gitignore 忽略的大 .venv + 无提交嵌套仓库 svc + outer.txt：外层提交含 outer.txt，nested 有 svc", async () => {
+		const created = await ensureRepository(agent, workdir);
+		bigDir(".venv");
+		write("svc/a.py", "1\n");
+		safeGit(join(workdir, "svc"), "init", "-q", "-b", "main");
+		write("outer.txt", "o\n");
+		const outcome = await commit(created.recorded);
+		expect(outcome.result?.files.map((f) => f.path)).toEqual(["outer.txt"]);
+		expect(outcome.nested).toEqual({ paths: ["svc"], more: false });
+	}, 120_000);
+
+	it(".gitignore 被删、.venv 没被忽略但被平台排除：候选也不含它，结果一样", async () => {
+		const created = await ensureRepository(agent, workdir);
+		rmSync(join(workdir, ".gitignore"));
+		bigDir(".venv");
+		write("svc/a.py", "1\n");
+		safeGit(join(workdir, "svc"), "init", "-q", "-b", "main");
+		write("outer.txt", "o\n");
+		const outcome = await commit(created.recorded);
+		expect(outcome.result?.files.map((f) => f.path).sort()).toEqual([".gitignore", "outer.txt"]);
+		expect(outcome.nested).toEqual({ paths: ["svc"], more: false });
+	}, 120_000);
+});
+
 describe("stageAll 只在退出码 128 时才排除重试", () => {
 	const diagnosis =
 		"error: 'svc/' does not have a commit checked out\nfatal: adding files failed\n";

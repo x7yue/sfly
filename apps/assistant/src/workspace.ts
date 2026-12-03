@@ -487,7 +487,10 @@ export async function commitChanges(
 		if (current.code !== 0 && current.code !== 1) must(current, "git rev-parse HEAD");
 		const parent = current.code === 0 ? current.stdout.toString("utf8").trim() : undefined;
 
-		const skipped = await stageAll(run, stage, (result) => must(result, "git add"));
+		const skipped = await stageAll(run, stage, (result) => must(result, "git add"), [
+			...excluded.EXCLUDED_FROM_COMMITS,
+			...excluded.sessionExclusions(input.shared),
+		]);
 		// 不进提交的路径每次都显式从索引里拿掉，不靠 `.gitignore`（它在模型手里）。不用路径排除（`add -A -- . ':(exclude)…'`）：
 		// `.gitignore` 里也有这条时（初始化写进去的就有），git 把排除的路径当成「你明明点名了一个被忽略的路径」报错、退出码 1。
 		await excludeFromIndex(run, stage, input.shared);
