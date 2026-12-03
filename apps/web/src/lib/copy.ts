@@ -276,6 +276,7 @@ export const PAGE = {
 	projectTokens: "项目令牌",
 	projectSecrets: "项目密钥",
 	projectSettings: "项目设置",
+	users: "用户",
 	system: "系统信息",
 	editor: "编排画布",
 	monitor: "运行监控",
