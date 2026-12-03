@@ -12,8 +12,14 @@
    宿主机归环境故障。
 1. **开始前的检查**：`GET /projects/<项目>/sessions` 的 `readiness`（控制面可达、助手服务连上了、
    工作台在线）。没过就不建会话：这是评测环境没准备好（环境故障），不是平台的问题。
-2. `POST /projects/<项目>/sessions`，请求体是题目的那句话：建会话、开始第一轮。回应的 `status` 是
-   `queued` 时记下来（每次会话前环境都重建，不该排队；排了就按时限处理，原因写明是排队）。
+2. **先建空会话**（#1134，ADR 0035）：`POST /projects/<项目>/sessions` 不带第一句话，建出一个空闲的
+   会话；`GET /sessions/<ID>` 读出它的 `workdir`（会话自己的工作目录，不自己拼路径），输出一行
+   `{"event": "workdir", ...}`，在 `<out>/go` 出现之前不往下走：宿主机据此把题目的初始文件放进
+   这个目录，放好了写 `go`（一段 JSON：`{"ok": true, "grants": …}`；放文件失败写
+   `{"ok": false}`，驱动记问题、不发题目）。`grants` 是勾选，这时才 `PUT /sessions/<ID>/grants`：
+   题目要改的场景是放文件时才建的，建会话时还不存在（#495）。然后 `POST /sessions/<ID>/messages`
+   发题目的那句话开始第一轮；回应的 `status` 是 `queued` 时记下来
+   （每次会话前环境都重建，不该排队；排了就按时限处理，原因写明是排队）。
    **建会话被 503 拒绝、而且原因是环境没准备好**（`model_unavailable`：助手服务说模型没配置
    或连不上；`assistant_not_configured`；`assistant_unavailable` 并且说明是事件流还没连上）
    记成 `not_ready`，宿主机归环境故障（作废、`--fill` 重跑），不算平台的错；别的拒绝仍是
@@ -58,6 +64,8 @@ STOP_WAIT_SECONDS = 40.0
 READ_TIMEOUT_SECONDS = 45.0
 # 两次重连之间至少隔这么久（控制面重启之类的连不上时不空转）。
 RECONNECT_PAUSE_SECONDS = 1.0
+# 等宿主机把题目的初始文件放进会话目录（`go` 文件）最长多久；初始化节点包、`uv sync` 要几分钟。
+SEED_WAIT_SECONDS = 1200.0
 # 控制面的心跳事件名（`packages/schema` 的 `CONTROL_PLANE_TIME_EVENT`，
 # apps/server/src/sse/sse.ts 每 15 秒发一次）：不是会话的事件，不写进记录。
 HEARTBEAT_EVENT = "time"
@@ -109,6 +117,31 @@ class LoginError(ControlPlaneError):
 
 class RecordError(Exception):
     """写不进自己的事件记录（`platform-events.jsonl`，例如磁盘满了）：评测自己的问题，不当成事件流断了。"""
+
+
+class SeedError(Exception):
+    """宿主机没把题目的初始文件放进会话目录：评测自己的问题，不发题目。"""
+
+
+def full_grants(grants: dict[str, Any]) -> dict[str, Any]:
+    """`PUT /sessions/<ID>/grants` 整份替换，三类都要给（没勾的类给空数组）。"""
+    return {"scenarios": [], "agents": [], "feishu_bots": [], **grants}
+
+
+def wait_for_seed(go: Path, limit: float) -> dict[str, Any] | None:
+    """等宿主机在 `go` 里写 JSON（初始文件放好了）：`ok` 为真时返回它（带勾选）；放文件失败、
+    超过 `limit` 秒是 None。"""
+    deadline = time.monotonic() + limit
+    while time.monotonic() < deadline:
+        if go.exists():
+            try:
+                said = json.loads(go.read_text())
+            except ValueError:
+                time.sleep(0.1)  # 可能只写了一半
+                continue
+            return said if isinstance(said, dict) and said.get("ok") is True else None
+        time.sleep(0.5)
+    return None
 
 
 class Interrupted(BaseException):
@@ -383,7 +416,6 @@ def run(
     max_seconds: float,
     out: Path,
     say: Any,
-    grants: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """一次会话，见文件开头。`seconds` 是评测这一侧量的用时：
     从发出题目（建会话）到看到这一轮的结局，不含开始前的检查和结束会话；没等到结局时量到不再等为止。"""
@@ -398,6 +430,7 @@ def run(
         "problems": [],
         "problem_kinds": [],
         "seconds": None,
+        "workdir": None,
     }
 
     def problem(kind: str, text: str) -> None:
@@ -421,18 +454,30 @@ def run(
                 failed = precheck(client, project)
             record["precheck"] = "ok" if failed is None else client.scrub(failed)
             if failed is None:
-                asked = time.monotonic()
-                # 题目要改事先建好的场景时带上勾选（#495）：会话令牌只能改会话建的和勾选了的场景。
-                body: dict[str, Any] = {"text": prompt}
-                if grants:
-                    body["grants"] = grants
-                session = client.request("POST", f"/projects/{project}/sessions", body)
+                session = client.request("POST", f"/projects/{project}/sessions", {})
                 created = session.get("id") if isinstance(session, dict) else None
                 if not isinstance(created, str) or not created:
                     text = client.clip(json.dumps(session, ensure_ascii=False), 200)
                     raise ControlPlaneError(f"建会话的回应里没有会话 ID：{text}")
                 record["session"] = session_id = created
-                record["queued"] = session.get("status") == "queued"
+                # 工作目录从读取接口来，不自己拼；宿主机在这个目录里放好题目的文件，再发题目。
+                detail = client.request("GET", f"/sessions/{session_id}")
+                workdir = detail.get("workdir") if isinstance(detail, dict) else None
+                if not isinstance(workdir, str) or not workdir.startswith("/"):
+                    raise ControlPlaneError(f"读会话的回应里没有工作目录：{workdir!r}")
+                record["workdir"] = workdir
+                say({"event": "workdir", "workdir": workdir, "session": session_id})
+                seeded = wait_for_seed(out / "go", SEED_WAIT_SECONDS)
+                if seeded is None:
+                    raise SeedError("宿主机没有放好题目的初始文件（没等到 go，或放文件失败）")
+                # 题目要改事先建好的场景时勾选（#495）：会话令牌只能改会话建的和勾选了的场景。
+                if seeded.get("grants"):
+                    client.request(
+                        "PUT", f"/sessions/{session_id}/grants", full_grants(seeded["grants"])
+                    )
+                asked = time.monotonic()
+                sent = client.request("POST", f"/sessions/{session_id}/messages", {"text": prompt})
+                record["queued"] = isinstance(sent, dict) and sent.get("status") == "queued"
                 got, breaks = client.follow(session_id, asked + max_seconds, sink, events)
                 waited = time.monotonic()
                 record["stream_breaks"] += [client.scrub(b) for b in breaks]
@@ -452,6 +497,8 @@ def run(
         except ControlPlaneError as error:
             problem(NOT_READY if error.not_ready else CONTROL_PLANE, str(error))
         except RecordError as error:
+            problem(EVALUATOR, str(error))
+        except SeedError as error:
             problem(EVALUATOR, str(error))
         except Interrupted:
             problem(SIGNAL, "会话驱动被结束了（SIGTERM、SIGINT）")
@@ -485,10 +532,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--prompt-file", required=True)
     parser.add_argument("--max-seconds", type=float, required=True)
     parser.add_argument("--out", required=True)
-    parser.add_argument(
-        "--grants",
-        help="建会话时的勾选（JSON，`POST /projects/:project/sessions` 的 grants），不给就不勾选",
-    )
     args = parser.parse_args(argv)
 
     def interrupt(signum: int, frame: Any) -> None:
@@ -507,7 +550,6 @@ def main(argv: list[str] | None = None) -> int:
         args.max_seconds,
         Path(args.out),
         say,
-        json.loads(args.grants) if args.grants else None,
     )
     return 0 if record["session"] else 1
 

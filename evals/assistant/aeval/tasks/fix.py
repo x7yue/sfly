@@ -108,7 +108,7 @@ class Fix(Task):
     granted_agents = (DEV_AGENT,)
 
     def seed(self, stack: Stack) -> None:
-        init_package(stack, "svc-probe", overlays=[self.data("package")])
+        init_package(stack, self.workspace, overlays=[self.data("package")])
         publish(stack, self.workspace)
         original = load_shared("scenario-demo.json")["document"]
         create_scenario(stack, SCENARIO, DESCRIPTION, original)

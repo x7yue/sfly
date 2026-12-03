@@ -10,34 +10,27 @@ import re
 import signal
 import subprocess
 import sys
-import threading
 import time
-from collections.abc import Callable, Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import platform_driver
 import pytest
 from aeval.platform import ENVIRONMENT, PLATFORM, UNCLASSIFIED, classify_platform
+from fake_control_plane import (
+    COOKIE,
+    LOGIN_NAME,
+    PASSWORD,
+    STOPPED,
+    TURN_END,
+    FakeControlPlane,
+)
 from platform_driver import ADMIN_PASSWORD_ENV, HEARTBEAT_EVENT, Client, run, sse_events
 from polling import wait_for
-from serving import serve_in_background, stop_server
 
 DRIVER = Path(platform_driver.__file__)
-LOGIN_NAME = "aeval_admin"
-PASSWORD = "pw-3f9a-this-must-never-reach-a-file-or-stdout"
-COOKIE = "sfly_login=ck-8d21-neither-may-the-cookie"
-TURN_END = {"type": "turn_end", "seq": 4, "turn": 1, "outcome": "completed", "reason": "完成了"}
-STOPPED = {"type": "turn_end", "seq": 9, "turn": 1, "outcome": "stopped", "reason": "停"}
 CONTRACT = Path(__file__).resolve().parents[3] / "packages/schema/src/http/contract.ts"
-
-
-def straddle(prefix: str, secret: str, keep: int, limit: int, suffix: str = '"}}') -> str:
-    """一段文字：`secret` 从第 `limit - keep` 个字符开始，截到 `limit` 个字符时只剩它的前
-    `keep` 个字符（驱动先截断后打码时，前半截原样留下来；先打码后截断时整个被换掉）。"""
-    assert len(prefix) < limit - keep
-    return prefix + "A" * (limit - keep - len(prefix)) + secret + suffix
 
 
 def fragments(secret: str, text: str, size: int = 8) -> list[str]:
@@ -45,300 +38,6 @@ def fragments(secret: str, text: str, size: int = 8) -> list[str]:
     return [
         secret[i : i + size] for i in range(len(secret) - size + 1) if secret[i : i + size] in text
     ]
-
-
-def ev(body: dict[str, Any], name: str | None = None) -> str:
-    head = f"event: {name or body.get('type')}\n"
-    if "seq" in body:
-        head += f"id: {body['seq']}\n"
-    return head + f"data: {json.dumps(body, ensure_ascii=False)}\n\n"
-
-
-def heartbeat() -> str:
-    return ev({"time": "2026-11-25T00:00:00Z"}, "time")
-
-
-class FakeControlPlane:
-    """假的控制面。`mode`：
-    - `ok`：补发三个事件、一个心跳和 turn_end；
-    - `not-ready`：`readiness.ready` 是 false；
-    - `create-503`、`create-no-id`、`create-not-json`：建会话出错的三种；
-    - `break-once`：第一次连事件流发两个事件就断开，重连之后从断开处接着发到 turn_end；
-    - `heartbeats`：事件流只发心跳；收到 stop 之后的下一次连接发 `stopped` 的 turn_end；
-    - `silent`：事件流发了响应头之后一个字节都不来（直到 stop）；
-    - `queued`：建会话回 `status: queued`，之后只有心跳，stop 之后也没有结局；
-    - `ephemeral-end`：先一个不带序号的 turn_end，再一个带序号的；
-    - `self-stopped`：没有收到 stop，平台自己给了 `stopped` 的 turn_end；
-    - `odd-outcome`：turn_end 的结局不是契约里的值；
-    - `empty`：事件流只发一个心跳就结束（每次重连都这样），stop 之后发 `stopped` 的 turn_end。
-    - `login-401`、`login-no-cookie`：登录被拒绝（回应体里回显了密码）、登录成功但没有 Cookie；
-    - `precheck-echo`：开始前的检查回 500、回应体里回显了密码和 Cookie；
-    - `*-straddle`：回显的凭据**跨过驱动截断的那一个字符**（登录 401 的回应体 500、建会话 503 的
-      500、建会话回应不是 JSON 的 200、建会话回应没有 ID 的 200、就绪状态没过的 200、开始前的检查
-      500）：先截断后打码时前半截会留下；
-    - `readiness-missing-straddle`：就绪状态的回应里没有 `readiness`，回显跨过 200；
-    - `assistant-not-configured`：建会话回 503 `assistant_not_configured`；
-    - `snapshot-commit`：每次连上先发一条不带序号的 `snapshot`，第一次连接发到 seq 3 就断，
-      重连之后补
-      `platform`（`commit`，seq 4）和 `turn_end`（seq 5）；
-    - `create-500-model-unavailable`：建会话回 500（不是 503）、错误码是 `model_unavailable`；
-    - `model-unavailable`、`events-not-connected`、`assistant-start-failed`：建会话回 503，
-      错误码和说明照真实控制面（回应体里回显了密码和 Cookie，看记录里有没有）。
-    **和 dev 上的控制面一样要登录**：`POST /auth/login` 要 `sec-fetch-site: same-origin` 和对的
-    登录名密码，回 `Set-Cookie: sfly_login=…`；别的请求没有这个 Cookie 一律 401（建会话在 dev 上就是
-    这样）。
-    `stop_code`、`end_code`：stop、end 回什么状态码；`slow`：开始前的检查和 end 各慢这么多秒。"""
-
-    def __init__(
-        self, mode: str, stop_code: int = 202, end_code: int = 202, slow: float = 0
-    ) -> None:
-        self.mode = mode
-        self.stop_code = stop_code
-        self.end_code = end_code
-        self.slow = slow
-        self.calls: list[tuple[str, str]] = []
-        # 每个请求带的凭据：（方法、路径、cookie、sec-fetch-site）。
-        self.seen: list[tuple[str, str, str | None, str | None]] = []
-        self.created: list[Any] = []
-        self.stopped = threading.Event()
-        self.closing = threading.Event()
-        self.streams = 0
-        owner = self
-
-        class Handler(BaseHTTPRequestHandler):
-            protocol_version = "HTTP/1.1"
-
-            def log_message(self, *args: Any) -> None:
-                pass
-
-            def _json(self, status: int, body: Any, raw: bytes | None = None) -> None:
-                data = raw if raw is not None else json.dumps(body).encode()
-                self.send_response(status)
-                self.send_header("content-type", "application/json")
-                self.send_header("content-length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-
-            def _unauthorized(self) -> bool:
-                """没有登录 Cookie 的请求回 401（和 dev 上的控制面一样）；记下每个请求带了什么。"""
-                cookie = self.headers.get("cookie")
-                same = self.headers.get("sec-fetch-site")
-                owner.seen.append((self.command, self.path, cookie, same))
-                if cookie == COOKIE and same == "same-origin":
-                    return False
-                self._json(401, {"error": {"code": "unauthorized", "message": "要登录"}})
-                return True
-
-            def do_POST(self) -> None:
-                length = int(self.headers.get("content-length") or 0)
-                body = self.rfile.read(length).decode() if length else None
-                owner.calls.append(("POST", self.path))
-                mode = owner.mode
-                if self.path == "/auth/login":
-                    owner.seen.append(("POST", self.path, None, self.headers.get("sec-fetch-site")))
-                    sent = json.loads(body or "{}")
-                    good = sent == {"login_name": LOGIN_NAME, "password": PASSWORD}
-                    if self.headers.get("sec-fetch-site") != "same-origin" or not good:
-                        # 回应体里回显了请求的密码：看驱动写记录之前有没有把它换掉。
-                        text = f"登录名或密码不对：{sent.get('password')}"
-                        return self._json(401, {"error": {"code": "unauthorized", "message": text}})
-                    if mode == "login-401":
-                        return self._json(401, {"error": {"message": f"拒绝了 {PASSWORD}"}})
-                    if mode == "login-straddle":
-                        body = straddle('{"error": {"code": "x", "message": "', PASSWORD, 31, 500)
-                        return self._json(401, None, raw=body.encode())
-                    data = b"{}"
-                    self.send_response(200)
-                    self.send_header("content-type", "application/json")
-                    if mode != "login-no-cookie":
-                        self.send_header(
-                            "set-cookie", f"{COOKIE}; Path=/; HttpOnly; SameSite=Strict"
-                        )
-                    self.send_header("content-length", str(len(data)))
-                    self.end_headers()
-                    self.wfile.write(data)
-                    return
-                if self._unauthorized():
-                    return
-                if self.path == "/projects/default/sessions":
-                    owner.created.append(json.loads(body or "{}"))
-                    assert owner.created[-1]["text"] == "写一个节点"
-                    if mode == "create-503":
-                        return self._json(503, {"code": "assistant_unavailable"})
-                    if mode == "create-500-model-unavailable":
-                        # 不是 503：就算错误码对，也不是「环境没准备好」的拒绝。
-                        refusal = {"error": {"code": "model_unavailable", "message": "x"}}
-                        return self._json(500, refusal)
-                    if mode == "create-503-straddle":
-                        value = COOKIE.removeprefix("sfly_login=")
-                        body = straddle('{"error": {"code": "x", "message": "', value, 12, 500)
-                        return self._json(503, None, raw=body.encode())
-                    if mode == "create-503-not-ready-straddle":
-                        # 回应体是合法的 JSON，错误码是环境没准备好；凭据跨过 500 个字符的截断点：
-                        # 判「环境没准备好」看整个（打过码的）回应体，不看被截断的。
-                        value = COOKIE.removeprefix("sfly_login=")
-                        head = '{"error": {"code": "model_unavailable", "message": "'
-                        # 凭据之后还有很长的话：打码之后整个回应体仍比 500 个字符长，截断确实发生。
-                        body = straddle(head, value, 12, 500, "B" * 300 + '"}}')
-                        return self._json(503, None, raw=body.encode())
-                    if mode == "create-not-json-straddle":
-                        body = straddle("<html>", PASSWORD, 20, 200, "</html>")
-                        return self._json(201, None, raw=body.encode())
-                    if mode == "create-no-id-straddle":
-                        body = straddle('{"echo": "', PASSWORD, 20, 200, '"}')
-                        return self._json(201, None, raw=body.encode())
-                    if mode == "assistant-not-configured":
-                        refusal = {
-                            "error": {"code": "assistant_not_configured", "message": "助手没有开启"}
-                        }
-                        return self._json(503, refusal)
-                    echo = f"（回显：{PASSWORD} {COOKIE}）"
-                    for name, code, message in (
-                        ("model-unavailable", "model_unavailable", "没有配置模型：缺 MODEL_KEY"),
-                        (
-                            "events-not-connected",
-                            "assistant_unavailable",
-                            "助手服务的事件流还没有连上（控制面刚启动或正在重新连接），过几秒再试",
-                        ),
-                        (
-                            "assistant-start-failed",
-                            "assistant_unavailable",
-                            "助手服务起不了这一轮的进程",
-                        ),
-                    ):
-                        if mode == name:
-                            return self._json(
-                                503, {"error": {"code": code, "message": message + echo}}
-                            )
-                    if mode == "create-no-id":
-                        return self._json(201, {"status": "running"})
-                    if mode == "create-not-json":
-                        return self._json(201, None, raw=b"<html>oops</html>")
-                    status = "queued" if mode == "queued" else "running"
-                    return self._json(201, {"id": "s1", "status": status})
-                if self.path.endswith("/stop"):
-                    owner.stopped.set()
-                    return self._json(owner.stop_code, {"code": "x"})
-                if self.path.endswith("/end"):
-                    time.sleep(owner.slow)  # noqa: TID251 假的控制面：模拟回应慢
-                    return self._json(owner.end_code, {"code": "x"})
-                self._json(404, {})
-
-            def do_GET(self) -> None:
-                owner.calls.append(("GET", self.path))
-                if self._unauthorized():
-                    return
-                if self.path == "/projects/default/sessions":
-                    time.sleep(owner.slow)  # noqa: TID251 假的控制面：模拟回应慢
-                    if owner.mode == "readiness-straddle":
-                        head = '{"ready": false, "problems": [], "echo": "'
-                        echo = straddle(head, PASSWORD, 20, 200, '"}')
-                        return self._json(200, None, raw=('{"readiness": ' + echo + "}").encode())
-                    if owner.mode == "readiness-missing-straddle":
-                        echo = straddle('{"echo": "', PASSWORD, 20, 200, '"}')
-                        return self._json(200, None, raw=echo.encode())
-                    if owner.mode == "precheck-straddle":
-                        body = straddle('{"error": {"message": "', PASSWORD, 31, 500)
-                        return self._json(500, None, raw=body.encode())
-                    if owner.mode == "precheck-echo":
-                        # 开始前的检查出错、回应体里回显了凭据。
-                        return self._json(500, {"error": {"message": f"炸了 {PASSWORD} {COOKIE}"}})
-                    ready = owner.mode != "not-ready"
-                    problems = [] if ready else [{"message": "工作台不在线"}]
-                    return self._json(200, {"readiness": {"ready": ready, "problems": problems}})
-                self.send_response(200)
-                self.send_header("content-type", "text/event-stream")
-                self.end_headers()
-                try:
-                    for chunk in owner.stream(self.path):
-                        self.wfile.write(chunk.encode())
-                        self.wfile.flush()
-                except OSError:
-                    return
-                self.close_connection = True
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.server.daemon_threads = True
-        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
-        serve_in_background(self.server)
-
-    def stream(self, path: str) -> Iterator[str]:
-        self.streams += 1
-        yield "retry: 3000\n\n"
-        yield heartbeat()
-        if self.stopped.is_set():
-            if self.mode != "queued":
-                yield ev(STOPPED)
-            return
-        mode = self.mode
-        if mode == "ok":
-            yield ev({"type": "user_message", "seq": 1})
-            yield ev({"type": "turn_started", "seq": 2})
-            yield ev({"type": "assistant_delta", "text": "不持久的"})
-            yield ev({"type": "assistant_message", "seq": 3})
-            yield ev(TURN_END)
-            return
-        if mode == "self-stopped":
-            yield ev({"type": "user_message", "seq": 1})
-            yield ev(STOPPED)
-            return
-        if mode == "odd-outcome":
-            yield ev({**TURN_END, "outcome": "paused"})
-            return
-        if mode == "empty":
-            return
-        if mode == "ephemeral-end":
-            yield ev({"type": "turn_end", "turn": 1, "outcome": "completed"})
-            yield ev({"type": "user_message", "seq": 1})
-            yield ev(TURN_END)
-            return
-        if mode == "snapshot-commit":
-            after = int(path.split("after=")[1])
-            snap = {
-                "type": "snapshot",
-                "status": "running",
-                "partial_text": "",
-                "running_tool": None,
-            }
-            yield ev(snap, "snapshot")
-            events: list[dict[str, Any]] = [
-                {"type": "user_message", "seq": 1},
-                {"type": "turn_started", "seq": 2},
-                {"type": "assistant_message", "seq": 3},
-                {"type": "platform", "kind": "commit", "seq": 4},
-                TURN_END | {"seq": 5},
-            ]
-            for event in events:
-                if event["seq"] <= after:
-                    continue
-                yield ev(event)
-                if self.streams == 1 and event["seq"] == 3:
-                    return  # 第一次连接在这里断
-            return
-        if mode == "break-once":
-            if self.streams == 1:
-                yield ev({"type": "user_message", "seq": 1})
-                yield ev({"type": "turn_started", "seq": 2})
-                return
-            assert path.endswith("after=2"), path
-            yield ev({"type": "assistant_message", "seq": 3})
-            yield ev(TURN_END)
-            return
-        if mode == "silent":
-            until = time.monotonic() + 8
-            while not (self.stopped.is_set() or self.closing.is_set()) and time.monotonic() < until:
-                time.sleep(0.05)  # noqa: TID251 假的事件流：一直不说话，直到被停下或到时
-            return
-        yield ev({"type": "user_message", "seq": 1})
-        # 最多 8 秒（驱动该在时限那一刻自己断开；没断开的话，用例按用时判出来，不一直挂着）。
-        until = time.monotonic() + 8
-        while not (self.stopped.is_set() or self.closing.is_set()) and time.monotonic() < until:
-            yield heartbeat()
-            time.sleep(0.1)  # noqa: TID251 假的事件流：每 0.1 秒一次心跳
-
-    def close(self) -> None:
-        self.closing.set()
-        stop_server(self.server)
 
 
 @pytest.fixture(autouse=True)
@@ -358,6 +57,13 @@ def drive(
 ) -> dict[str, Any]:
     cp = FakeControlPlane(mode, **codes)
     said: list[dict[str, Any]] = []
+
+    def say(line: dict[str, Any]) -> None:
+        said.append(line)
+        if line.get("event") == "workdir":
+            # 宿主机放好了题目的文件（和勾选）
+            (tmp_path / "go").write_text(json.dumps({"ok": True, "grants": grants or {}}))
+
     try:
         started = time.monotonic()
         record = run(
@@ -366,8 +72,7 @@ def drive(
             "写一个节点",
             max_seconds,
             tmp_path,
-            said.append,
-            grants,
+            say,
         )
         record["took"] = time.monotonic() - started
     finally:
@@ -375,11 +80,19 @@ def drive(
     record["calls"] = cp.calls
     record["seen"] = cp.seen
     record["created"] = cp.created
+    record["sent"] = cp.sent
+    record["granted"] = cp.granted
     record["said"] = said
     # 不论怎么结束：都写了 platform.json、说了 done。
     assert json.loads((tmp_path / "platform.json").read_text())["problems"] == record["problems"]
-    assert [s["event"] for s in said] == ["done"]
+    assert [s["event"] for s in said if s["event"] != "workdir"] == ["done"]
     return record
+
+
+def released(out: Path) -> None:
+    """宿主机放好了题目的初始文件（驱动单独起成进程的用例里，提前写好 `go`）。"""
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "go").write_text(json.dumps({"ok": True}))
 
 
 def kinds(record: dict[str, Any]) -> list[str]:
@@ -392,7 +105,13 @@ def kinds(record: dict[str, Any]) -> list[str]:
 
 
 def gets(record: dict[str, Any]) -> int:
-    return len([p for m, p in record["calls"] if m == "GET" and p.startswith("/sessions/")])
+    return len(
+        [
+            p
+            for m, p in record["calls"]
+            if m == "GET" and p.startswith("/sessions/") and "/events" in p
+        ]
+    )
 
 
 def test_the_heartbeat_name_is_the_one_in_the_contract() -> None:
@@ -416,9 +135,14 @@ def test_ok_checks_first_waits_for_turn_end_and_ends_the_session(tmp_path: Path)
     assert kinds(record) == [
         "GET /projects/default/sessions",
         "POST /projects/default/sessions",
+        "GET /sessions/s1",
+        "POST /sessions/s1/messages",
         "GET /sessions/s1/events",
         "POST /sessions/s1/end",
     ]
+    # 题目的那句话在会话建好、读出工作目录之后才发。
+    assert record["sent"] == [{"text": "写一个节点"}]
+    assert record["workdir"] == "/work/sessions/s1"
     # 心跳不写进记录；不持久的事件照写。
     lines = (tmp_path / "platform-events.jsonl").read_text().splitlines()
     assert [json.loads(line)["type"] for line in lines] == [
@@ -431,13 +155,18 @@ def test_ok_checks_first_waits_for_turn_end_and_ends_the_session(tmp_path: Path)
     assert classify_platform(record) is None
 
 
-def test_the_session_is_created_with_the_grants_only_when_given(tmp_path: Path) -> None:
-    """题目要改事先建好的场景时，建会话带上勾选（#495）；没给就只有题目的那句话。"""
+def test_the_grants_come_after_the_files_and_only_when_given(tmp_path: Path) -> None:
+    """建会话是空请求体（不带题目的那句话，也不带勾选）；题目要改的场景是放文件时建的，勾选（#495）
+    在放完文件之后经 `PUT /sessions/<ID>/grants` 给，发题目之前；没有要勾的不发这个请求。"""
     grants = {"scenarios": ["0c9d6b0a-2f4e-4a53-9e6b-7d1f3a5c8e22"]}
     record = drive("ok", tmp_path / "granted", grants=grants)
-    assert record["created"] == [{"text": "写一个节点", "grants": grants}]
+    # 整份替换：没勾的类给空数组。
+    full = {"scenarios": grants["scenarios"], "agents": [], "feishu_bots": []}
+    assert record["created"] == [{}] and record["granted"] == [full]
+    order = kinds(record)
+    assert order.index("PUT /sessions/s1/grants") < order.index("POST /sessions/s1/messages")
     record = drive("ok", tmp_path / "plain")
-    assert record["created"] == [{"text": "写一个节点"}]
+    assert record["created"] == [{}] and record["granted"] == []
 
 
 def test_precheck_failure_is_an_environment_fault_and_creates_nothing(tmp_path: Path) -> None:
@@ -466,7 +195,8 @@ def test_a_rejected_or_bad_create_is_a_platform_fault(
     assert problem in record["problems"][0]
     assert kinds(record) == ["GET /projects/default/sessions", "POST /projects/default/sessions"]
     assert record["problem_kinds"] == ["control_plane"]
-    assert record["seconds"] is not None
+    # 用时从发出题目起量：建会话被拒绝时还没发题目，宿主机用自己量的。
+    assert record["seconds"] is None
     fault = classify_platform(record)
     assert fault is not None and fault[0] == PLATFORM and problem in fault[1]
 
@@ -476,11 +206,33 @@ def test_a_broken_stream_reconnects_from_the_last_seq_and_is_not_a_fault(tmp_pat
     assert record["turn_end"] == TURN_END
     assert record["stream_breaks"] == ["事件流结束了"]
     assert record["deadline_passed"] is False and record["problems"] == []
-    assert [p for m, p in record["calls"] if m == "GET"][1:] == [
+    assert [p for m, p in record["calls"] if m == "GET"][2:] == [
         "/sessions/s1/events?after=0",
         "/sessions/s1/events?after=2",
     ]
     assert classify_platform(record) is None
+
+
+def test_the_question_is_not_sent_when_the_host_could_not_put_the_files_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """宿主机放文件失败时写 `failed`：驱动不发题目，记成评测自己的问题，照常结束会话。"""
+    cp = FakeControlPlane("ok")
+    said: list[dict[str, Any]] = []
+
+    def say(line: dict[str, Any]) -> None:
+        said.append(line)
+        if line.get("event") == "workdir":
+            (tmp_path / "go").write_text(json.dumps({"ok": False}))
+
+    try:
+        record = run(Client(cp.url, LOGIN_NAME, PASSWORD), "default", "写", 10, tmp_path, say)
+    finally:
+        cp.close()
+    assert cp.sent == [] and record["turn_end"] is None
+    assert record["problem_kinds"] == ["evaluator"] and "初始文件" in record["problems"][0]
+    assert ("POST", "/sessions/s1/end") in cp.calls
+    assert record["seconds"] is None
 
 
 def test_only_heartbeats_until_the_deadline_stop_then_the_outcome_is_a_platform_fault(
@@ -657,6 +409,7 @@ def test_a_signal_ends_the_session_writes_the_record_and_is_an_environment_fault
 ) -> None:
     cp = FakeControlPlane("heartbeats")
     (tmp_path / "prompt.md").write_text("写一个节点")
+    released(tmp_path / "run")
     proc = subprocess.Popen(
         [sys.executable, str(DRIVER), "--cp", cp.url]
         + ["--login-name", LOGIN_NAME]
@@ -720,7 +473,7 @@ def test_every_request_after_the_login_carries_the_cookie_and_the_same_origin_he
     assert record["calls"][0] == ("POST", "/auth/login")
     assert record["seen"][0] == ("POST", "/auth/login", None, "same-origin")
     after = record["seen"][1:]
-    assert [m for m, *_ in after] == ["GET", "POST", "GET", "POST"]
+    assert [m for m, *_ in after] == ["GET", "POST", "GET", "POST", "GET", "POST"]
     assert all(cookie == COOKIE and same == "same-origin" for _, _, cookie, same in after)
 
 
@@ -732,14 +485,11 @@ def test_a_create_without_the_login_cookie_is_refused_like_on_dev() -> None:
     cp = FakeControlPlane("ok")
     try:
         with pytest.raises(ControlPlaneError, match="返回 401"):
-            Client(cp.url).request("POST", "/projects/default/sessions", {"text": "写一个节点"})
+            Client(cp.url).request("POST", "/projects/default/sessions", {})
         # 登录之后同一个请求成功。
         client = Client(cp.url, LOGIN_NAME, PASSWORD)
         client.login()
-        assert (
-            client.request("POST", "/projects/default/sessions", {"text": "写一个节点"})["id"]
-            == "s1"
-        )
+        assert client.request("POST", "/projects/default/sessions", {})["id"] == "s1"
     finally:
         cp.close()
 
@@ -855,6 +605,8 @@ def test_neither_the_password_nor_the_cookie_reaches_a_file_or_stdout(
 def test_the_driver_process_takes_the_password_from_the_environment_only(tmp_path: Path) -> None:
     cp = FakeControlPlane("ok")
     (tmp_path / "prompt.md").write_text("写一个节点")
+    released(tmp_path / "run")
+    released(tmp_path / "run2")
     argv = [sys.executable, str(DRIVER), "--cp", cp.url]
     argv += ["--login-name", LOGIN_NAME, "--prompt-file", str(tmp_path / "prompt.md")]
     argv += ["--max-seconds", "30", "--out", str(tmp_path / "run")]

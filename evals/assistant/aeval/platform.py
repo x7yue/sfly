@@ -53,6 +53,8 @@ PLATFORM_MAX_SECONDS = 1200.0
 DEADLINE_SLACK_SECONDS = 60.0
 # 会话驱动停下之后等结局的时间（platform_driver.STOP_WAIT_SECONDS），宿主机在它之外再留的余量。
 DRIVER_STOP_WAIT_SECONDS = 40.0
+# 放题目的初始文件最长多久（和驱动等 go 的 SEED_WAIT_SECONDS 一致）：这段时间不算在驱动的时限里。
+SEED_SECONDS = 1200.0
 HOST_SLACK_SECONDS = 120.0
 # 驱动用初始管理员登录（建会话只认用户的凭据，#547）：请求的身份是登录用户的**显示名**，
 # 所以控制面起来时把初始管理员的显示名设成臂 A 的名字（`aeval.env.ASSISTANT_NICKNAME`，
@@ -375,10 +377,15 @@ def copy_session_files(copy: Callable[[str, str], object], platform_id: str, out
 
 
 def read_driver(
-    lines: Iterable[str], timeout: float, on_timeout: Callable[[], None]
+    lines: Iterable[str],
+    timeout: float,
+    on_timeout: Callable[[], None],
+    on_workdir: Callable[[str], None] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """读会话驱动的输出，总共最多等 `timeout` 秒：到了调用 `on_timeout`（结束容器里的驱动，
-    它照常收尾），再等一会儿把剩下的读完。返回（`done` 那一行，全部输出）。"""
+    它照常收尾），再等一会儿把剩下的读完。返回（`done` 那一行，全部输出）。
+    驱动建好空会话、读出会话目录后输出 `workdir` 那一行：这时调用 `on_workdir(目录)`（放题目的
+    初始文件，放完驱动才发题目；读输出的线程在它返回之前不往下读，驱动那边在等）。"""
     found: dict[str, Any] = {}
     log: list[str] = []
 
@@ -391,6 +398,8 @@ def read_driver(
                 continue
             if isinstance(said, dict) and said.get("event") == "done":
                 found.update(said)
+            elif isinstance(said, dict) and said.get("event") == "workdir" and on_workdir:
+                on_workdir(str(said["workdir"]))
 
     reader = threading.Thread(target=read, daemon=True)
     reader.start()
@@ -423,13 +432,9 @@ def driver_argv(
     prompt: str,
     run_dir: str,
     budget: float,
-    grants: dict[str, list[str]] | None = None,
 ) -> list[str]:
     """宿主机起会话驱动的命令（在镜像站容器里）。管理员密码**不在参数里**：`-e 名字` 只写名字，
-    值在运行这条命令的进程的环境里（`driver_env`），`ps` 看得到的参数里没有它。
-    `grants` 是建会话时的勾选（`Task.session_grants`，场景 ID 和 Agent 名字，不是秘密），
-    没有就不带 `--grants`。"""
-    extra = ["--grants", json.dumps(grants, ensure_ascii=False)] if grants else []
+    值在运行这条命令的进程的环境里（`driver_env`），`ps` 看得到的参数里没有它。"""
     return [
         "docker",
         "exec",
@@ -446,7 +451,6 @@ def driver_argv(
         str(budget),
         "--out",
         run_dir,
-        *extra,
     ]
 
 
@@ -473,13 +477,14 @@ def run_driver(
     end_driver: Callable[[], None],
     start: Callable[[list[str]], subprocess.Popen[str]] | None = None,
     env: dict[str, str] | None = None,
+    on_workdir: Callable[[str], None] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """起会话驱动，读它的输出（总时限 `timeout`，到了结束容器里的驱动）。`env`：加给
     `docker exec` 进程的环境变量（管理员密码，`driver_env`）。宿主机这边被打断（Ctrl-C）时也
     结束容器里的驱动，不让它和 pi 在工作台上接着做。"""
     proc = (start or (lambda argv: _popen_driver(argv, env)))(argv)
     try:
-        return read_driver(proc.stdout or [], timeout, end_driver)
+        return read_driver(proc.stdout or [], timeout, end_driver, on_workdir)
     except BaseException:
         end_driver()
         raise
@@ -506,16 +511,17 @@ def run_session_driver(
     prompt: str,
     run_dir: str,
     end_driver: Callable[[], None],
-    grants: dict[str, list[str]] | None = None,
+    on_workdir: Callable[[str], None] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """在镜像站容器里跑这一次的会话驱动：命令（`driver_argv`，参数里没有密码）、管理员密码（`driver_env`，
     放在 `docker exec` 进程的环境里）、总时限都在这里定下来。"""
     budget = driver_budget()
     return run_driver(
-        driver_argv(mirror, prompt, run_dir, budget, grants),
-        budget + DRIVER_STOP_WAIT_SECONDS + HOST_SLACK_SECONDS,
+        driver_argv(mirror, prompt, run_dir, budget),
+        budget + SEED_SECONDS + DRIVER_STOP_WAIT_SECONDS + HOST_SLACK_SECONDS,
         end_driver,
         env=driver_env(stack),
+        on_workdir=on_workdir,
     )
 
 
@@ -568,12 +574,6 @@ def run_platform_session(
     out.mkdir(parents=True, exist_ok=True)
     stack.reset()
     check_endpoint(stack, model)
-    task.seed(stack)
-    if model.name == "fake" and f"{task.id}/reference" in task.files:
-        # 假的模型端点照剧本执行参考答案，只有这时参考答案才进开发环境容器。会话的工作目录是工作区
-        # /work，参考答案要在题目的节点包目录里执行（fake_model 读 workdir 这个文件）。
-        stage_reference(stack, task)
-        d.sh(stack.dev, f"printf '%s' {shlex.quote(task.workspace)} > {REFERENCE_DIR}/workdir")
     mirror = stack.name("mirror")
     run_dir = f"{DRIVER_OUT}/{session_id}"
     prompt = f"{run_dir}.prompt.md"
@@ -592,12 +592,40 @@ def run_platform_session(
     # 管理员的密码在 `reset` 之后才有（每次建库换一个）；取不到就在取样开始之前报错。
     driver_env(stack)
     sampler = PeakSampler(stack.assistant_container)
+    seeded: dict[str, Any] = {}
+
+    def seed_in(workdir: str) -> None:
+        # 驱动已经建好空会话、读出了会话目录：题目的初始文件放进这个目录，放好了才让驱动发题目。
+        try:
+            seeded["task"] = placed = task.relocated(workdir)
+            seeded["workdir"] = workdir
+            placed.seed(stack)
+            if model.name == "fake" and f"{task.id}/reference" in task.files:
+                # 假的模型端点照剧本执行参考答案，只有这时参考答案才进开发环境容器。会话的工作目录是
+                # 会话目录，参考答案要在题目的节点包目录里执行（fake_model 读 workdir 这个文件）。
+                stage_reference(stack, placed)
+                d.sh(
+                    stack.dev,
+                    f"printf '%s' {shlex.quote(placed.workspace)} > {REFERENCE_DIR}/workdir",
+                )
+            # 勾选在放完文件之后才查：题目要改的场景是放文件时建的（#495）。
+            verdict: dict[str, Any] = {"ok": True, "grants": placed.session_grants(stack)}
+        except BaseException as error:  # 放文件失败：告诉驱动别发题目，错误随后在宿主机重新抛出
+            seeded["error"] = error
+            verdict = {"ok": False}
+        d.sh(mirror, f"printf %s {shlex.quote(json.dumps(verdict))} > {run_dir}/go")
+
     try:
-        platform, log = run_session_driver(
-            stack, mirror, prompt, run_dir, end_driver, task.session_grants(stack)
-        )
+        platform, log = run_session_driver(stack, mirror, prompt, run_dir, end_driver, seed_in)
     finally:
         memory = sampler.stop()
+    if "error" in seeded:
+        raise seeded["error"]
+    if "task" not in seeded:
+        # 驱动没走到放文件那一步（登录、开始前的检查、建会话没过，都是环境故障）：记录照常写，
+        # 判分要有放好的初始状态，按共用工作区放一份。
+        task.seed(stack)
+        seeded["task"] = task
     host_seconds = time.monotonic() - started
     (out / "driver-stdout.log").write_text("".join(log))
     d.copy_out(mirror, f"{run_dir}/.", str(out), check=False)
@@ -613,7 +641,7 @@ def run_platform_session(
     (out / "driver.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))
     return finish_record(
         stack,
-        task,
+        seeded["task"],
         model,
         out,
         session_id=session_id,
@@ -623,7 +651,7 @@ def run_platform_session(
         driver_summary=summary,
         platform_fault=classify_platform(platform),
         extra={
-            "platform": platform_record(platform, summary),
+            "platform": {**platform_record(platform, summary), "workdir": seeded.get("workdir")},
             "assistant_pi": assistant_pi_version(stack),
         },
         before_grade=before_grade,

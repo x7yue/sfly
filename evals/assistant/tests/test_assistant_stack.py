@@ -480,10 +480,12 @@ class FakeTask(Task):
         return "做一件事"
 
     def seed(self, stack: Stack) -> None:
-        pass
+        self.seeded_in.append(self.workspace)
 
     def grade(self, stack: Stack) -> list[Check]:
         return [Check("做成了", self.passed)]
+
+    seeded_in: list[str] = []
 
 
 class FakeControlPlane:
@@ -516,7 +518,12 @@ class FakeControlPlane:
             before = int(path.split("before=")[1]) if "before=" in path else None
             older = [e for e in self.persisted if before is None or e["seq"] < before]
             page = older[-self.page_size :]
-            return {"events": page, "has_more": len(older) > len(page)}
+            # 读会话的回应带会话自己的工作目录（ADR 0035），翻页读事件用的是同一个接口。
+            return {
+                "workdir": "/work/sessions/s1",
+                "events": page,
+                "has_more": len(older) > len(page),
+            }
         return None
 
     page_size = 200
@@ -540,22 +547,44 @@ def test_e2e_passes_only_with_the_right_sequence_and_a_full_score(
     assert len((out / "events.jsonl").read_text().splitlines()) == len(GOOD)
 
 
+def test_e2e_creates_an_empty_session_seeds_its_directory_then_sends_the_question(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """先建空会话、读出会话的目录，题目的文件放进去，最后才发题目的那句话（#1134）。"""
+    control = FakeControlPlane(monkeypatch, (GOOD, None), GOOD)
+    task = FakeTask()
+    task.seeded_in = []
+    code, record, _ = _run(tmp_path, task)
+    assert code == 0, record["problems"]
+    assert control.bodies[0] == {}
+    assert task.seeded_in == ["/work/sessions/s1/pkg"] and record["workdir"] == "/work/sessions/s1"
+    sent = [c for c in control.calls if c[0] == "POST"]
+    assert sent == [
+        ("POST", "/projects/default/sessions"),
+        ("POST", "/sessions/s1/messages"),
+    ]
+    assert control.bodies[control.calls.index(sent[1])] == {"text": "做一件事"}
+
+
 def test_e2e_creates_the_session_with_the_task_grants(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """题目要改事先建好的场景时，建会话带上勾选（#495）；没有要勾的不带 grants。"""
+    """题目要改的场景是放文件时建的：勾选（#495）在放完文件之后、发题目之前给；没有要勾的不发。"""
     control = FakeControlPlane(monkeypatch, (GOOD, None), GOOD)
     task = FakeTask()
     monkeypatch.setattr(task, "session_grants", lambda stack: {"scenarios": ["sc-1"]})
     code, record, _ = _run(tmp_path, task)
     assert code == 0, record["problems"]
-    assert control.bodies[0]["grants"] == {"scenarios": ["sc-1"]}
+    assert control.bodies[0] == {}
+    put = control.calls.index(("PUT", "/sessions/s1/grants"))
+    assert control.bodies[put] == {"scenarios": ["sc-1"], "agents": [], "feishu_bots": []}
+    assert put < control.calls.index(("POST", "/sessions/s1/messages"))
 
     control = FakeControlPlane(monkeypatch, (GOOD, None), GOOD)
     plain = tmp_path / "plain"
     plain.mkdir()
     _run(plain, FakeTask())
-    assert "grants" not in control.bodies[0]
+    assert ("PUT", "/sessions/s1/grants") not in control.calls
 
 
 def test_task_session_grants_look_up_the_scenarios_by_name(

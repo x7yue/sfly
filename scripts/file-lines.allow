@@ -30,7 +30,6 @@ apps/web/e2e/session-timeline.spec.ts | 1092 | 测试文件，#844 范围外，�
 apps/web/e2e/session-results.spec.ts | 1080 | 测试文件，#844 范围外，见 #1026
 apps/server/test/read-only-routes.test.ts | 1074 | 测试文件，#844 范围外，见 #1026
 agent/tests/support/mod.rs | 1046 | 测试文件，#844 范围外，见 #1026
-evals/assistant/tests/test_platform_driver.py | 1040 | 测试文件，#844 范围外，见 #1026
 apps/server/test/tokens-http.test.ts | 1029 | 测试文件，#844 范围外，见 #1026
 scripts/tests/test_check_doc_references.py | 1021 | 测试文件，#844 范围外，见 #1026
 apps/assistant/test/sessions.test.ts | 1017 | 测试文件，#844 范围外，见 #1026

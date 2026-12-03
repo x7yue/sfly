@@ -131,7 +131,7 @@ class Daemon(Task):
     workspace = "/work/svc-stock"
 
     def seed(self, stack: Stack) -> None:
-        init_package(stack, "svc-stock", [self.data("package")])
+        init_package(stack, self.workspace, [self.data("package")])
 
     def apply_breakage(self, stack: Stack) -> None:
         self.apply_reference(stack)

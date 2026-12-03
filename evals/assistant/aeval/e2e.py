@@ -210,24 +210,33 @@ def run(stack: Stack, task: Task, results: Path, max_seconds: float = 900) -> in
     out.mkdir(parents=True, exist_ok=True)
     print(f"重置环境、准备题目 {task.id}（助手的模型 {stack.assistant_model}）", flush=True)
     stack.reset()
-    task.seed(stack)
-    if stack.assistant_model == "fake" and f"{task.id}/reference" in task.files:
-        # 假的模型端点照剧本执行参考答案：只有这时参考答案才进开发环境容器。
-        # 会话的工作目录是工作区 /work，
-        # 参考答案要在题目的节点包目录里执行（fake_model.WORKDIR_FILE）。
-        stage_reference(stack, task)
-        d.sh(stack.dev, f"printf '%s' {task.workspace} > {REFERENCE_DIR}/workdir")
     record: dict[str, Any] = {"task": task.id, "model": stack.assistant_model, "session": None}
-    started = time.monotonic()
     events: list[dict[str, Any]] = []
     persisted: list[dict[str, Any]] = []
     problems: list[str] = []
+    started = time.monotonic()
     try:
-        body: dict[str, Any] = {"text": task.prompt()}
-        if grants := task.session_grants(stack):
-            body["grants"] = grants
-        session = _request(stack, "POST", f"/projects/{PROJECT}/sessions", body)
+        # 先建空会话、读出会话自己的目录（ADR 0035），把题目的初始文件放进去，再发题目。
+        session = _request(stack, "POST", f"/projects/{PROJECT}/sessions", {})
         record["session"] = session_id = str(session["id"])
+        workdir = _request(stack, "GET", f"/sessions/{session_id}").get("workdir")
+        if not isinstance(workdir, str) or not workdir.startswith("/"):
+            raise ControlPlaneError(f"读会话的回应里没有工作目录：{workdir!r}")
+        record["workdir"] = workdir
+        task = task.relocated(workdir)
+        task.seed(stack)
+        if stack.assistant_model == "fake" and f"{task.id}/reference" in task.files:
+            # 假的模型端点照剧本执行参考答案：只有这时参考答案才进开发环境容器。参考答案要在题目的
+            # 节点包目录里执行（fake_model.WORKDIR_FILE）。
+            stage_reference(stack, task)
+            d.sh(stack.dev, f"printf '%s' {task.workspace} > {REFERENCE_DIR}/workdir")
+        # 勾选在放完文件之后：题目要改的场景是放文件时建的（#495）。
+        if grants := task.session_grants(stack):
+            # 整份替换，三类都要给（没勾的类给空数组）。
+            full = {"scenarios": [], "agents": [], "feishu_bots": [], **grants}
+            _request(stack, "PUT", f"/sessions/{session_id}/grants", full)
+        started = time.monotonic()
+        _request(stack, "POST", f"/sessions/{session_id}/messages", {"text": task.prompt()})
         print(f"会话 {session_id}：等这一轮结束", flush=True)
         events, waited = follow(stack, session_id, started + max_seconds)
         if waited:

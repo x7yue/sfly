@@ -399,13 +399,9 @@ def test_without_the_admin_password_the_host_stops_before_starting_the_driver() 
         driver_env(cast("Stack", _AdminOnly(None)))
 
 
-def test_the_driver_gets_the_task_grants_as_an_argument_only_when_there_are_some() -> None:
-    """建会话时的勾选（#495）经 `--grants` 交给驱动；没有要勾的不带这个参数。"""
-    grants = {"scenarios": ["0c9d6b0a-2f4e-4a53-9e6b-7d1f3a5c8e22"]}
-    argv = driver_argv("mirror", "/r/p.md", "/r/run", 1200.0, grants)
-    assert json.loads(argv[argv.index("--grants") + 1]) == grants
+def test_the_driver_gets_no_grants_in_its_arguments() -> None:
+    """勾选（#495）放完文件才定（题目要改的场景是那时建的），经 `go` 文件交给驱动，不在参数里。"""
     assert "--grants" not in driver_argv("mirror", "/r/p.md", "/r/run", 1200.0)
-    assert "--grants" not in driver_argv("mirror", "/r/p.md", "/r/run", 1200.0, {})
 
 
 def test_the_driver_waits_past_the_platforms_own_limit() -> None:
