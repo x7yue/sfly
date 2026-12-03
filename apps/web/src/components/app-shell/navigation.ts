@@ -20,7 +20,7 @@ export interface NavItem {
 	/** 项目下的页面都在 `/p/<项目>/…`（#499），去的是当前页面所在的项目（`navLink`）；文档不属于项目。 */
 	to:
 		| "/p/$project"
-		| "/p/$project/sessions"
+		| "/p/$project/dashboard"
 		| "/p/$project/orchestrations"
 		| "/p/$project/runs"
 		| "/p/$project/agents"
@@ -30,15 +30,23 @@ export interface NavItem {
 	label: string;
 	icon: LucideIcon;
 	shortcut: ShortcutId;
+	/** 这个前缀下的页面也算这一项（侧边栏高亮）：会话页在 `/p/<项目>/sessions/` 下，属于项目首页的「助手」。 */
+	nested?: string;
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
-	{ to: "/p/$project", label: PAGE.dashboard, icon: LayoutDashboardIcon, shortcut: "go-dashboard" },
 	{
-		to: "/p/$project/sessions",
+		to: "/p/$project",
 		label: PAGE.assistant,
 		icon: MessageSquareIcon,
 		shortcut: "go-assistant",
+		nested: "sessions",
+	},
+	{
+		to: "/p/$project/dashboard",
+		label: PAGE.dashboard,
+		icon: LayoutDashboardIcon,
+		shortcut: "go-dashboard",
 	},
 	{
 		to: "/p/$project/orchestrations",

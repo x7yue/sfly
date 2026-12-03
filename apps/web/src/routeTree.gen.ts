@@ -34,6 +34,7 @@ import { Route as ProjectsProjectSecretsRouteImport } from './routes/projects/$p
 import { Route as ProjectsProjectTokensRouteImport } from './routes/projects/$project/tokens'
 import { Route as PProjectShellIndexRouteImport } from './routes/p/$project/_shell/index'
 import { Route as PProjectShellAgentsRouteImport } from './routes/p/$project/_shell/agents'
+import { Route as PProjectShellDashboardRouteImport } from './routes/p/$project/_shell/dashboard'
 import { Route as PProjectShellFeishuBotsRouteImport } from './routes/p/$project/_shell/feishu-bots'
 import { Route as PProjectShellPackagesRouteImport } from './routes/p/$project/_shell/packages'
 import { Route as PProjectShellSecretsRouteImport } from './routes/p/$project/_shell/secrets'
@@ -171,6 +172,11 @@ const PProjectShellAgentsRoute = PProjectShellAgentsRouteImport.update({
   path: '/agents',
   getParentRoute: () => PProjectShellRoute,
 } as any)
+const PProjectShellDashboardRoute = PProjectShellDashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
+  getParentRoute: () => PProjectShellRoute,
+} as any)
 const PProjectShellFeishuBotsRoute = PProjectShellFeishuBotsRouteImport.update({
   id: '/feishu-bots',
   path: '/feishu-bots',
@@ -259,6 +265,7 @@ export interface FileRoutesByFullPath {
   '/projects/$project/tokens': typeof ProjectsProjectTokensRoute
   '/docs/': typeof ShellDocsIndexRoute
   '/p/$project/agents': typeof PProjectShellAgentsRoute
+  '/p/$project/dashboard': typeof PProjectShellDashboardRoute
   '/p/$project/feishu-bots': typeof PProjectShellFeishuBotsRoute
   '/p/$project/packages': typeof PProjectShellPackagesRoute
   '/p/$project/secrets': typeof PProjectShellSecretsRoute
@@ -296,6 +303,7 @@ export interface FileRoutesByTo {
   '/projects/$project/tokens': typeof ProjectsProjectTokensRoute
   '/docs': typeof ShellDocsIndexRoute
   '/p/$project/agents': typeof PProjectShellAgentsRoute
+  '/p/$project/dashboard': typeof PProjectShellDashboardRoute
   '/p/$project/feishu-bots': typeof PProjectShellFeishuBotsRoute
   '/p/$project/packages': typeof PProjectShellPackagesRoute
   '/p/$project/secrets': typeof PProjectShellSecretsRoute
@@ -335,6 +343,7 @@ export interface FileRoutesById {
   '/projects/$project/tokens': typeof ProjectsProjectTokensRoute
   '/_shell/docs/': typeof ShellDocsIndexRoute
   '/p/$project/_shell/agents': typeof PProjectShellAgentsRoute
+  '/p/$project/_shell/dashboard': typeof PProjectShellDashboardRoute
   '/p/$project/_shell/feishu-bots': typeof PProjectShellFeishuBotsRoute
   '/p/$project/_shell/packages': typeof PProjectShellPackagesRoute
   '/p/$project/_shell/secrets': typeof PProjectShellSecretsRoute
@@ -374,6 +383,7 @@ export interface FileRouteTypes {
     | '/projects/$project/tokens'
     | '/docs/'
     | '/p/$project/agents'
+    | '/p/$project/dashboard'
     | '/p/$project/feishu-bots'
     | '/p/$project/packages'
     | '/p/$project/secrets'
@@ -411,6 +421,7 @@ export interface FileRouteTypes {
     | '/projects/$project/tokens'
     | '/docs'
     | '/p/$project/agents'
+    | '/p/$project/dashboard'
     | '/p/$project/feishu-bots'
     | '/p/$project/packages'
     | '/p/$project/secrets'
@@ -449,6 +460,7 @@ export interface FileRouteTypes {
     | '/projects/$project/tokens'
     | '/_shell/docs/'
     | '/p/$project/_shell/agents'
+    | '/p/$project/_shell/dashboard'
     | '/p/$project/_shell/feishu-bots'
     | '/p/$project/_shell/packages'
     | '/p/$project/_shell/secrets'
@@ -661,6 +673,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PProjectShellAgentsRouteImport
       parentRoute: typeof PProjectShellRoute
     }
+    '/p/$project/_shell/dashboard': {
+      id: '/p/$project/_shell/dashboard'
+      path: '/dashboard'
+      fullPath: '/p/$project/dashboard'
+      preLoaderRoute: typeof PProjectShellDashboardRouteImport
+      parentRoute: typeof PProjectShellRoute
+    }
     '/p/$project/_shell/feishu-bots': {
       id: '/p/$project/_shell/feishu-bots'
       path: '/feishu-bots'
@@ -768,6 +787,7 @@ const ShellRouteWithChildren = ShellRoute._addFileChildren(ShellRouteChildren)
 
 interface PProjectShellRouteChildren {
   PProjectShellAgentsRoute: typeof PProjectShellAgentsRoute
+  PProjectShellDashboardRoute: typeof PProjectShellDashboardRoute
   PProjectShellFeishuBotsRoute: typeof PProjectShellFeishuBotsRoute
   PProjectShellPackagesRoute: typeof PProjectShellPackagesRoute
   PProjectShellSecretsRoute: typeof PProjectShellSecretsRoute
@@ -783,6 +803,7 @@ interface PProjectShellRouteChildren {
 
 const PProjectShellRouteChildren: PProjectShellRouteChildren = {
   PProjectShellAgentsRoute: PProjectShellAgentsRoute,
+  PProjectShellDashboardRoute: PProjectShellDashboardRoute,
   PProjectShellFeishuBotsRoute: PProjectShellFeishuBotsRoute,
   PProjectShellPackagesRoute: PProjectShellPackagesRoute,
   PProjectShellSecretsRoute: PProjectShellSecretsRoute,
