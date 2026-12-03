@@ -95,6 +95,37 @@ describe("历史运行的后台迁移", () => {
 		expect(await progress()).toMatchObject({ pending: 0, failed_runs: 0, failures: 0 });
 	});
 
+	it("升级之前存下的超长进度说明（#744 之前没有上限）：读出来和迁移重写之后都不超过 512 个字符，里面的 secret 值打码", async () => {
+		const { runId, sa } = await finishedRun();
+		const long = `${LATE} ${"进".repeat(2000)} 尾巴`;
+		await query(
+			"update tasks set progress = jsonb_set(progress, '{message}', to_jsonb($1::text)) where id = $2",
+			[long, sa.taskId],
+		);
+		const readMessage = async () => {
+			const run = await api.getJson<{
+				chains: Array<{
+					nodes: Array<{ attempts: Array<{ progress: { message: string } | null }> }>;
+				}>;
+			}>(`/runs/${runId}`);
+			return JSON.stringify(run).match(/"message":"([^"]*进进[^"]*)"/)?.[1];
+		};
+		// 读：没重写之前（库里是原文）也截到上限、打码。
+		const before = await readMessage();
+		expect(before, "运行视图里读得到这条进度说明").toBeDefined();
+		expect(Array.from(before as string).length).toBeLessThanOrEqual(512);
+		expect(before).not.toContain(LATE);
+		// 重写：迁移之后库里存下的就是截过的，不会把超长的原文重新存回。
+		await cp.current.historyRuns.sweep();
+		const [row] = await query<{ message: string }>(
+			"select progress->>'message' as message from tasks where id = $1",
+			[sa.taskId],
+		);
+		expect(Array.from(row?.message ?? "").length).toBeLessThanOrEqual(512);
+		expect(row?.message).not.toContain(LATE);
+		expect(row?.message.endsWith("…")).toBe(true);
+	});
+
 	it("一个运行迁移出错：同一轮的别的运行照常做完；失败在进度里看得到，原因不含值；重启之后下一轮做完，读出来和迁移之前一样", async () => {
 		const good = await finishedRun();
 		const bad = await finishedRun();

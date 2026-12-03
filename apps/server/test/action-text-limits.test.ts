@@ -76,19 +76,27 @@ describe("进度的说明文字（#744）：和失败原因一样先打码再截
 		expect(progressMessage(long, NO_SECRETS)).toBe(`${"p".repeat(progressMessageChars - 1)}…`);
 	});
 
-	it("secret 值正好跨在上限处：整个换成掩码，没有留下前半截", () => {
+	it("secret 值正好跨在上限处：整个换成一个掩码，前半截不留；上限之前的原文照留，末尾加「…」（逐字相等）", () => {
+		// 原文位置 502 到 531 是 SECRET（29 个字符），跨在 511（上限减 1）上。
 		const text = `${"p".repeat(progressMessageChars - 10)}${SECRET}${"q".repeat(50)}`;
-		const shown = progressMessage(text, set);
-		expect(Array.from(shown).length).toBeLessThanOrEqual(progressMessageChars);
-		expect(leaks(shown), shown.slice(-40)).toEqual([]);
-		expect(shown.endsWith("…")).toBe(true);
+		expect(progressMessage(text, set)).toBe(`${"p".repeat(progressMessageChars - 10)}${MASK}…`);
 	});
 
-	it("打码让文字变短，不会把上限之后的原文拉进上限以内", () => {
-		const text = `${SECRET}${"x".repeat(progressMessageChars)}tail-after-limit`;
-		const shown = progressMessage(text, set);
+	it("打码让文字变短，不会把上限之后的原文拉进上限以内：长 secret 在前、标记在原文的上限之后，按打码之后的长度截的话标记会露出来", () => {
+		const BIG = "B".repeat(300);
+		const big = secretSetOf([BIG]);
+		// 原文：300 个字符的 secret、400 个 x、标记。原文位置 700 以后才是标记；打码之后标记在输出的 406 处，不到 512。
+		const text = `${BIG}${"x".repeat(400)}tail-after-limit`;
+		const shown = progressMessage(text, big);
 		expect(shown).not.toContain("tail-after-limit");
-		expect(shown.startsWith(MASK)).toBe(true);
+		// 原文的前 511 个字符：300 个 secret 换成一个掩码，后面 211 个 x，再加「…」。
+		expect(shown).toBe(`${MASK}${"x".repeat(progressMessageChars - 1 - 300)}…`);
+	});
+
+	it("很多个短 secret 值：每个换成六个字符的掩码比原文长，输出也不超过上限", () => {
+		const short = secretSetOf(["ab"]);
+		const shown = progressMessage("ab".repeat(progressMessageChars), short);
+		expect(Array.from(shown).length).toBeLessThanOrEqual(progressMessageChars);
 	});
 });
 

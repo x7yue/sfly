@@ -9,9 +9,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from progress_nodes import long_progress
+
 from sfly import Context, TaskInfo
 from sfly.actions import MAX_PROGRESS_MESSAGE_CHARS, TRANSPORT_MARGIN_CHARS
-from sfly.local_events import _clip_progress
+from sfly.testing import run_node
 
 
 def make_context(tmp_path: Path) -> tuple[Context, Callable[[], list[dict[str, Any]]]]:
@@ -62,8 +64,15 @@ def test_a_progress_message_within_the_transport_margin_is_sent_whole_and_not_wa
     assert [e for e in events() if e["type"] == "log"] == []
 
 
-def test_local_execution_cuts_a_progress_message_to_the_display_limit() -> None:
-    assert _clip_progress("正常") == "正常"
-    assert _clip_progress("p" * MAX_PROGRESS_MESSAGE_CHARS) == "p" * MAX_PROGRESS_MESSAGE_CHARS
-    cut = _clip_progress("p" * (MAX_PROGRESS_MESSAGE_CHARS + 5))
-    assert cut == "p" * (MAX_PROGRESS_MESSAGE_CHARS - 1) + "…"
+def test_local_execution_records_a_progress_message_cut_to_the_display_limit() -> None:
+    """真的走 `sfly.testing.run_node`（本地执行读事件管道的路径）：
+    `Execution.progress` 里记下的是截到显示上限之后的样子。"""
+    result = run_node(long_progress)
+
+    assert result.status == "success", result.error
+    messages = [p.message for p in result.progress]
+    assert messages == [
+        "说" * (MAX_PROGRESS_MESSAGE_CHARS - 1) + "…",
+        "p" * MAX_PROGRESS_MESSAGE_CHARS,
+        "短",
+    ]
