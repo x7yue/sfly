@@ -228,7 +228,18 @@ class TestWhichProject:
 
     @pytest.mark.parametrize(
         "content",
-        ["{not json", "[]", '{"token_id": "t1", "project": 7}', '{"project": "alpha"}'],
+        [
+            "{not json",
+            "[]",
+            '{"server": "S", "token_id": "t1", "project": 7}',
+            '{"server": "S", "project": "alpha"}',
+            # token_id 对得上，别的字段缺了或类型不对：形状检查要完整。
+            '{"token_id": "t1", "project": "alpha"}',
+            '{"server": 7, "token_id": "t1", "project": "alpha"}',
+            '{"server": "S", "token_id": "t1"}',
+            '{"server": "S", "token_id": "t1", "project": ""}',
+            '{"server": "S", "token_id": 5, "project": "alpha"}',
+        ],
     )
     def test_a_broken_record_file_is_an_error_not_default(
         self, content: str, server: FakeServer, home: Path
@@ -237,7 +248,7 @@ class TestWhichProject:
         self.save(server, None)
         path = project_record.record_path(server.url)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content)
+        path.write_text(content.replace('"S"', json.dumps(server.url)))
         client = Client.from_options(None)
         with pytest.raises(project_record.RecordUnreadable) as raised:
             _ = client.project
@@ -270,6 +281,35 @@ class TestWhichProject:
         monkeypatch.setenv("SFLY_HOME", str(home))
         monkeypatch.setenv("SFLY_SERVER", server.url)
         assert Client.from_options(None).project == "default"
+
+    def test_project_use_never_reads_the_old_record(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # use 整份替换记录，不读旧的（读不了的旧记录靠它修好）：客户端初始化也不读。
+        server.projects = [project("alpha"), project("default")]
+        self.save(server, "alpha")
+        path = project_record.record_path(server.url)
+        reads: list[Path] = []
+        original = Path.read_text
+
+        def counting(self: Path, *args: Any, **kwargs: Any) -> str:
+            if self == path:
+                reads.append(self)
+            return original(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", counting)
+        code, _, err = run(capsys, monkeypatch, "project", "use", "default")
+        assert code == 0, err
+        assert len(reads) == 0
+        # 对照：要用到项目的命令照样读（读的是 use 写下的新记录）。
+        code, out, err = run(capsys, monkeypatch, "project", "list", "--json")
+        assert code == 0, err
+        assert len(reads) == 1
+        assert [p["id"] for p in json.loads(out) if p["current"]] == ["default"]
 
     def test_a_record_that_cannot_be_written_is_said_so(
         self,
@@ -608,6 +648,38 @@ class TestLoginRecordsAProject:
         assert ("DELETE", f"/account/tokens/{first.token_id}") in server.requests
         assert ("GET", "/projects") not in server.requests
         assert path.read_bytes() == before
+
+    def test_a_previous_record_that_is_not_utf8_says_what_the_next_command_will_do(
+        self,
+        server: FakeServer,
+        home: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # 记录文件不是 UTF-8：重新登录照常成功，但下一条不指定项目的命令会拒绝（不退回 default）。
+        # 登录说的话要和下一条命令的行为一致：不能说「命令先用 default」。
+        server.projects = [project("alpha"), project("default")]
+        code, _, err = login(capsys, monkeypatch)
+        assert code == 0, err
+        path = project_record.record_path(server.url)
+        path.write_bytes(b"\xff\xfe\x00 not utf-8")
+        server.issued_changes = {"id": "00000000-0000-4000-8000-000000000002"}
+        code, out, err = login(capsys, monkeypatch, "--json")
+        assert code == 0, err
+        assert json.loads(out)["project_unrecorded"]["code"] == "failed"
+        assert "不是 UTF-8" in err
+        assert "命令先用 default" not in err
+        assert "sfly project use" in err and "SFLY_PROJECT" in err
+        # 下一条命令：照说的那样拒绝。
+        code, out, next_err = run(capsys, monkeypatch, "project", "list", "--json")
+        assert code == 2 and out == ""
+        assert json.loads(next_err)["error"]["code"] == "project_record_unreadable"
+        # 提示里说的办法有用：sfly project use 换掉它，之后的命令照常。
+        code, _, err = run(capsys, monkeypatch, "project", "use", "alpha")
+        assert code == 0, err
+        code, out, err = run(capsys, monkeypatch, "project", "list", "--json")
+        assert code == 0, err
+        assert [p["id"] for p in json.loads(out) if p["current"]] == ["alpha"]
 
     def test_ctrl_c_while_reading_the_previous_project_keeps_the_new_login(
         self,

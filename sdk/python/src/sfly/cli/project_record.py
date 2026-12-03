@@ -75,13 +75,19 @@ def recorded(server: str, stored: credentials.StoredCredential | None) -> str | 
         data = json.loads(text)
     except ValueError:
         raise RecordUnreadable(path, "不是合法的 JSON") from None
-    if not isinstance(data, dict) or not isinstance(data.get("token_id"), str):
+    # 形状要完整：每个字段都查，缺了或类型不对都不当成「没记过」（不管 token_id 对不对得上）。
+    if not isinstance(data, dict):
         raise RecordUnreadable(path, "内容不是约定的形状")
-    if data["token_id"] != stored.token_id:
+    server_field, token_id, project = data.get("server"), data.get("token_id"), data.get("project")
+    if not (
+        isinstance(server_field, str)
+        and isinstance(token_id, str)
+        and isinstance(project, str)
+        and project
+    ):
+        raise RecordUnreadable(path, "内容不是约定的形状")
+    if token_id != stored.token_id:
         return None
-    project = data.get("project")
-    if not (isinstance(project, str) and project):
-        raise RecordUnreadable(path, "内容不是约定的形状")
     return project
 
 

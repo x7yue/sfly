@@ -243,6 +243,14 @@ def _project_note(chosen: LoginProject) -> str | None:
         )
     if chosen.outcome == "no_projects":
         return chosen.message
+    if chosen.outcome == "failed" and chosen.unreadable_next is not None:
+        # 记录文件读不了：命令不会退回 default，而是在用到项目时拒绝（Client.project），
+        # 这里说的要和下一条命令的行为一致。
+        return (
+            f"没有记下项目（{chosen.message}）：登录照常有效，"
+            "但这个文件修好之前，没设 SFLY_PROJECT 的命令用到项目时会报错；"
+            f"{chosen.unreadable_next}"
+        )
     if chosen.outcome == "failed":
         return (
             f"没有记下项目（{chosen.message}）：登录照常有效，命令先用 default；"

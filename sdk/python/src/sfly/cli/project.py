@@ -151,7 +151,7 @@ def _use(session: Session, args: argparse.Namespace) -> None:
         )
     project_record.record(client.server, stored.token_id, args.target)
     note = None
-    if client.project_source == "env":
+    if client.project_from_env:
         note = f"环境变量 {PROJECT_ENV}={client.project} 仍然优先：去掉它之后才用 {args.target}"
     session.out.emit(
         {"project": args.target},
@@ -176,6 +176,9 @@ class LoginProject:
     outcome: Literal["recorded", "unsupported", "no_projects", "failed"]
     project: str | None = None
     message: str | None = None
+    unreadable_next: str | None = None
+    """记下的项目读不了（{@link project_record.RecordUnreadable}）时的补救办法：
+    这时不指定项目的命令也会拒绝，不是「先用 default」。"""
 
     def unrecorded(self) -> dict[str, str] | None:
         """`sfly login --json` 的 `project_unrecorded`：没记下项目的原因；记下了、
@@ -199,6 +202,8 @@ def record_at_login(
         return _record_at_login(client, token_id, previous(), ask)
     except KeyboardInterrupt:
         return LoginProject("failed", message="记项目时中断了")
+    except project_record.RecordUnreadable as error:
+        return LoginProject("failed", message=error.message, unreadable_next=error.next)
     except CliError as error:
         return LoginProject("failed", message=error.message)
     except OSError as error:

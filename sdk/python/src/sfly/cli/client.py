@@ -32,10 +32,10 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from email.message import Message
-from functools import cache
+from functools import cache, partial
 from http.client import HTTPException, HTTPResponse
 from typing import IO, Any
 
@@ -322,6 +322,7 @@ class Client:
         session_id: str | None = None,
         project: str = DEFAULT_PROJECT,
         project_source: str = "default",
+        project_lookup: Callable[[], str | None] | None = None,
         ai_agent: str | None = None,
         stderr: IO[str] | None = None,
         timeout: float = 30.0,
@@ -332,10 +333,10 @@ class Client:
         self.session_id = session_id
         """令牌所属的会话（`SFLY_SESSION_ID`，工作台上控制面设好）：会话令牌的 `latest` 按它找。"""
         self._project = project
-        self.project_problem: CliError | None = None
-        """登录时记下的项目读不了（权限、内容坏了）：用到项目时报这个错，不退回 `default`。"""
-        self.project_source = project_source
-        """项目是从哪里来的：`env`（`SFLY_PROJECT`）、`login`（登录时记下的）或 `default`。"""
+        self._project_source = project_source
+        self._project_lookup = project_lookup
+        """读登录时记下的项目（读不了时抛 `RecordUnreadable`）；没有环境变量指定项目时才有。
+        用到项目的那一刻才读：不用项目的命令、`sfly project use`（整份替换记录）都不读它。"""
         self.sends_password = sends_password
         """要把账号密码发给控制面（`sfly login` 换令牌，不带令牌）：往明文地址发之前也提示。"""
         self.ai_agent = ai_agent
@@ -367,34 +368,49 @@ class Client:
                     "令牌可能已经泄露的话，sfly logout 后重新 sfly login",
                     sys.stderr,
                 )
-        project, source = environ.get(PROJECT_ENV, "").strip(), "env"
-        problem: CliError | None = None
+        project = environ.get(PROJECT_ENV, "").strip()
+        lookup: Callable[[], str | None] | None = None
         if not project and resolved is not None and resolved.stored is not None:
-            try:
-                project, source = project_record.recorded(url, resolved.stored) or "", "login"
-            except project_record.RecordUnreadable as error:
-                problem, source = error, "login"
-        if not project and problem is None:
-            project, source = DEFAULT_PROJECT, "default"
+            lookup = partial(project_record.recorded, url, resolved.stored)
         client = cls(
             url,
             token=resolved.token if resolved else None,
             session_id=environ.get(SESSION_ID_ENV, "").strip() or None,
-            project=project,
-            project_source=source,
+            project=project or DEFAULT_PROJECT,
+            project_source="env" if project else "default",
+            project_lookup=None if project else lookup,
             ai_agent=detect_ai_agent(environ),
         )
-        client.project_problem = problem
         return client
+
+    def _resolve_project(self) -> None:
+        """第一次用到项目时读登录时记下的（只读一次）；读不了时报错，不悄悄换成 `default`。"""
+        lookup = self._project_lookup
+        if lookup is None:
+            return
+        recorded = lookup()
+        self._project_lookup = None
+        if recorded:
+            self._project, self._project_source = recorded, "login"
 
     @property
     def project(self) -> str:
         """路径里的项目（`/projects/<项目>/…`）：`SFLY_PROJECT` > 登录时记下的 > `default`。
         记下的项目读不了时报错（不悄悄换成 `default`，命令会作用到另一个项目上）；
         用不到项目的命令不受影响。"""
-        if self.project_problem is not None:
-            raise self.project_problem
+        self._resolve_project()
         return self._project
+
+    @property
+    def project_source(self) -> str:
+        """项目是从哪里来的：`env`（`SFLY_PROJECT`）、`login`（登录时记下的）或 `default`。"""
+        self._resolve_project()
+        return self._project_source
+
+    @property
+    def project_from_env(self) -> bool:
+        """项目是 `SFLY_PROJECT` 指定的（不读登录时记下的）。"""
+        return self._project_lookup is None and self._project_source == "env"
 
     def headers(self) -> dict[str, str]:
         """每个请求都带的请求头：有令牌时是 `Authorization: Bearer`，身份由令牌决定。"""
