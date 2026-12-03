@@ -29,8 +29,8 @@ async function fillNewUser(
 	const dialog = page.getByRole("dialog", { name: "建用户" });
 	await dialog.getByLabel("登录名").fill(user.login);
 	await dialog.getByLabel("显示名").fill(user.name);
-	await dialog.getByLabel("初始密码", { exact: true }).fill(user.password);
-	await dialog.getByLabel("再输入一遍初始密码").fill(user.again ?? user.password);
+	await dialog.getByLabel(/^初始密码/).fill(user.password);
+	await dialog.getByLabel(/^再输入一遍初始密码/).fill(user.again ?? user.password);
 	return dialog;
 }
 
@@ -65,8 +65,8 @@ test("平台管理员：账号菜单进用户页，建用户、停用、恢复�
 	await expect(dialog.getByText("能建、停用用户和重置密码")).toBeVisible();
 
 	await dialog.getByLabel("登录名").fill("xiaowang");
-	await dialog.getByLabel("初始密码", { exact: true }).fill(password);
-	await dialog.getByLabel("再输入一遍初始密码").fill(password);
+	await dialog.getByLabel(/^初始密码/).fill(password);
+	await dialog.getByLabel(/^再输入一遍初始密码/).fill(password);
 	await dialog.getByRole("button", { name: "建用户" }).click();
 	await expect(dialog).toBeHidden();
 	await expect(table.locator('[data-user="xiaowang"]')).toContainText("普通用户");
@@ -80,11 +80,11 @@ test("平台管理员：账号菜单进用户页，建用户、停用、恢复�
 	// 重置密码：输两遍；之后旧密码不能登录、新的可以。
 	await table.locator('[data-user="xiaowang"]').getByRole("button", { name: "重置密码" }).click();
 	dialog = page.getByRole("dialog", { name: /重置 .* 的密码/ });
-	await dialog.getByLabel("新密码", { exact: true }).fill(reset);
-	await dialog.getByLabel("再输入一遍新密码").fill("not-the-same-1");
+	await dialog.getByLabel(/^新密码/).fill(reset);
+	await dialog.getByLabel(/^再输入一遍新密码/).fill("not-the-same-1");
 	await dialog.getByRole("button", { name: "重置密码" }).click();
 	await expect(dialog.getByText("两次输入的密码不一致")).toBeVisible();
-	await dialog.getByLabel("再输入一遍新密码").fill(reset);
+	await dialog.getByLabel(/^再输入一遍新密码/).fill(reset);
 	await dialog.getByRole("button", { name: "重置密码" }).click();
 	await expect(dialog).toBeHidden();
 	expect(await loginStatus(controlPlane, "xiaowang", password)).toBe(401);
@@ -138,15 +138,15 @@ test("停用自己、重置自己的密码：照控制面的原因说明，重�
 
 	await row.getByRole("button", { name: "重置密码" }).click();
 	const reset = page.getByRole("dialog", { name: /重置 .* 的密码/ });
-	await reset.getByLabel("新密码", { exact: true }).fill("whatever-password-1");
-	await reset.getByLabel("再输入一遍新密码").fill("whatever-password-1");
+	await reset.getByLabel(/^新密码/).fill("whatever-password-1");
+	await reset.getByLabel(/^再输入一遍新密码/).fill("whatever-password-1");
 	await reset.getByRole("button", { name: "重置密码" }).click();
 	const alert = reset.getByRole("alert");
 	await expect(alert).toContainText("不能重置自己的密码");
 	await expect(alert).toContainText("修改密码");
 	// 失败后不回显：两个密码框清空了，错误文字里没有密码。
-	await expect(reset.getByLabel("新密码", { exact: true })).toHaveValue("");
-	await expect(reset.getByLabel("再输入一遍新密码")).toHaveValue("");
+	await expect(reset.getByLabel(/^新密码/)).toHaveValue("");
+	await expect(reset.getByLabel(/^再输入一遍新密码/)).toHaveValue("");
 	await expect(alert).not.toContainText("whatever-password-1");
 });
 
@@ -159,8 +159,8 @@ test("建用户失败（登录名已经有人用）：写明原因，不回显�
 	const alert = dialog.getByRole("alert");
 	await expect(alert).toContainText("这个登录名已经有人用了");
 	await expect(alert).not.toContainText(password);
-	await expect(dialog.getByLabel("初始密码", { exact: true })).toHaveValue("");
-	await expect(dialog.getByLabel("再输入一遍初始密码")).toHaveValue("");
+	await expect(dialog.getByLabel(/^初始密码/)).toHaveValue("");
+	await expect(dialog.getByLabel(/^再输入一遍初始密码/)).toHaveValue("");
 	await expect(dialog.getByLabel("登录名")).toHaveValue("tester");
 	await expect(page.locator("body")).not.toContainText(password);
 	expect(page.url()).not.toContain(password);

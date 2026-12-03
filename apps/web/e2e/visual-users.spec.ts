@@ -12,8 +12,10 @@ async function seedUsers(page: Page, advance: (ms: number) => void) {
 			async ([url, payload]) => {
 				const response = await fetch(`/api${url}`, {
 					method: "POST",
-					headers: { "content-type": "application/json" },
-					body: payload ? JSON.stringify(payload) : undefined,
+					// 没有请求体时不带 content-type（带了控制面按 JSON 解析空体，回 400）。
+					...(payload
+						? { headers: { "content-type": "application/json" }, body: JSON.stringify(payload) }
+						: {}),
 				});
 				return (await response.json()) as { id: string };
 			},
@@ -47,8 +49,8 @@ test("建用户弹窗：校验提示和平台管理员的说明", async ({ page 
 	await page.getByRole("button", { name: "建用户" }).click();
 	const dialog = page.getByRole("dialog", { name: "建用户" });
 	await dialog.getByLabel("登录名").fill("Bad-Name");
-	await dialog.getByLabel("初始密码", { exact: true }).fill("short");
-	await dialog.getByLabel("再输入一遍初始密码").fill("other");
+	await dialog.getByLabel(/^初始密码/).fill("short");
+	await dialog.getByLabel(/^再输入一遍初始密码/).fill("other");
 	await dialog.getByRole("button", { name: "建用户" }).click();
 	await expect(dialog.getByText("两次输入的密码不一致")).toBeVisible();
 	await expect(page).toHaveScreenshot("users-create-dialog.png");
