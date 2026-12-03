@@ -22,7 +22,8 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import { CreateUserDialog, ResetPasswordDialog, SetDisabledDialog } from "./dialogs";
+import { SetDisabledDialog } from "./dialogs";
+import { CreateUserDialog, ResetPasswordDialog } from "./password-dialogs";
 
 /**
  * 用户管理（#1090，只给平台管理员；接口 `GET /users` 等同样只认平台管理员的登录）：列、建、停用和恢复、重置密码。
@@ -77,7 +78,10 @@ function CreatedNotice({ user, onDismiss }: { user: UserView; onDismiss: () => v
 		>
 			<span className="flex-1">
 				已建用户 <MemberText field="account.name" text={user.display_name} />（
-				<span className="font-mono">{user.login_name}</span>）。他还不属于任何项目：
+				<span className="font-mono">
+					<MemberText field="account.name" text={user.login_name} />
+				</span>
+				）。他还不属于任何项目：
 				<Link to="/p/$project/settings" params={{ project }} className={INLINE_LINK}>
 					去项目设置里把他加进项目
 				</Link>
@@ -126,7 +130,9 @@ function UserRow({ user }: { user: UserView }) {
 					<span className="truncate text-fg-1">
 						<MemberText field="account.name" text={user.display_name} />
 					</span>
-					<span className="font-mono text-xs text-fg-3">{user.login_name}</span>
+					<span className="font-mono text-xs text-fg-3">
+						<MemberText field="account.name" text={user.login_name} />
+					</span>
 					{isMe && <Badge>你</Badge>}
 				</span>
 			</TableCell>

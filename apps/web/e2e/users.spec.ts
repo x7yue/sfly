@@ -22,6 +22,41 @@ async function loginStatus(
 	return response.status;
 }
 
+/**
+ * 页面里共享的 TanStack Query 缓存（QueryClient）里所有 mutation 的内容（JSON）：从 React 的根 fiber 一路找到
+ * QueryClientProvider 的 `client`。清输入框清不掉的东西（比如把密码当 `mutate` 的参数时，它在 MutationCache 的 state 里）
+ * 在这里看得到；`count` 是缓存里 mutation 的个数（用来确认这个探针真的看得见 mutation，不是空查）。
+ */
+async function mutationCacheDump(page: Page): Promise<{ count: number; text: string }> {
+	return page.evaluate(() => {
+		const root = document.getElementById("app") as unknown as Record<string, unknown> | null;
+		const key = Object.keys(root ?? {}).find((k) => k.startsWith("__reactContainer$"));
+		type Fiber = {
+			child: Fiber | null;
+			sibling: Fiber | null;
+			memoizedProps?: { client?: unknown };
+		};
+		type Client = { getMutationCache(): { getAll(): Array<{ state: unknown; options: unknown }> } };
+		const hit: { client?: Client } = {};
+		const walk = (fiber: Fiber | null) => {
+			for (let f = fiber; f && !hit.client; f = f.sibling) {
+				const client = f.memoizedProps?.client as Client | undefined;
+				if (client && typeof client.getMutationCache === "function") hit.client = client;
+				walk(f.child);
+			}
+		};
+		walk(((root as Record<string, unknown>)[key as string] as Fiber) ?? null);
+		if (!hit.client) throw new Error("找不到 QueryClient");
+		const all = hit.client.getMutationCache().getAll();
+		return {
+			count: all.length,
+			text: JSON.stringify(
+				all.map((m) => ({ state: m.state, options: Object.keys(m.options as object) })),
+			),
+		};
+	});
+}
+
 async function fillNewUser(
 	page: Page,
 	user: { login: string; name: string; password: string; again?: string },
@@ -190,4 +225,75 @@ test("不是平台管理员：账号菜单里没有入口，直接打开页面�
 	// 服务端自己也拒绝：页面不是边界。
 	const direct = await page.request.get("/api/users");
 	expect(direct.status()).toBe(403);
+});
+
+test("密码不进共享的缓存：建用户、重置密码的成功和失败之后，TanStack Query 的 MutationCache 里都没有提交的密码", async ({
+	page,
+}) => {
+	const created = "cache-create-password-1";
+	const duplicate = "cache-duplicate-password-2";
+	const reset = "cache-reset-password-3";
+	const refused = "cache-refused-password-4";
+	await page.goto("/admin/users");
+	await expect(page.locator('[data-user="tester"]')).toBeVisible();
+	// 建用户成功。
+	await page.getByRole("button", { name: "建用户" }).click();
+	let dialog = await fillNewUser(page, { login: "cachey", name: "缓存", password: created });
+	await dialog.getByRole("button", { name: "建用户" }).click();
+	await expect(dialog).toBeHidden();
+	// 建用户失败（登录名重复）。
+	await page.getByRole("button", { name: "建用户" }).click();
+	dialog = await fillNewUser(page, { login: "cachey", name: "重名", password: duplicate });
+	await dialog.getByRole("button", { name: "建用户" }).click();
+	await expect(dialog.getByRole("alert")).toContainText("已经有人用了");
+	await dialog.getByRole("button", { name: "取消" }).click();
+	// 重置密码成功。
+	await page.locator('[data-user="cachey"]').getByRole("button", { name: "重置密码" }).click();
+	dialog = page.getByRole("dialog", { name: /重置 .* 的密码/ });
+	await dialog.getByLabel(/^新密码/).fill(reset);
+	await dialog.getByLabel(/^再输入一遍新密码/).fill(reset);
+	await dialog.getByRole("button", { name: "重置密码" }).click();
+	await expect(dialog).toBeHidden();
+	// 重置密码失败（不能重置自己的）。
+	await page.locator('[data-user="tester"]').getByRole("button", { name: "重置密码" }).click();
+	dialog = page.getByRole("dialog", { name: /重置 .* 的密码/ });
+	await dialog.getByLabel(/^新密码/).fill(refused);
+	await dialog.getByLabel(/^再输入一遍新密码/).fill(refused);
+	await dialog.getByRole("button", { name: "重置密码" }).click();
+	await expect(dialog.getByRole("alert")).toContainText("不能重置自己的密码");
+	// 弹窗开着的时候（失败之后）缓存里也没有；取消之后也没有。
+	let dump = await mutationCacheDump(page);
+	for (const secret of [created, duplicate, reset, refused])
+		expect(dump.text).not.toContain(secret);
+	await dialog.getByRole("button", { name: "取消" }).click();
+	// 探针确实看得见 mutation：停用、恢复走 useMutation（没有密码），缓存里应该多出来。
+	await page.locator('[data-user="cachey"]').getByRole("button", { name: "停用" }).click();
+	await page
+		.getByRole("dialog", { name: /停用 .*？/ })
+		.getByRole("button", { name: "停用" })
+		.click();
+	await expect(page.locator('[data-user="cachey"]')).toContainText("已停用");
+	dump = await mutationCacheDump(page);
+	expect(dump.count).toBeGreaterThan(0);
+	for (const secret of [created, duplicate, reset, refused])
+		expect(dump.text).not.toContain(secret);
+});
+
+test("弹窗取消、关掉之后输入当场清掉（不等下次打开）：重新打开时是空的，登录名和密码都不留", async ({
+	page,
+}) => {
+	await page.goto("/admin/users");
+	await page.getByRole("button", { name: "建用户" }).click();
+	let dialog = await fillNewUser(page, {
+		login: "gone",
+		name: "x",
+		password: "stay-gone-password-1",
+	});
+	await page.keyboard.press("Escape");
+	await expect(dialog).toBeHidden();
+	await page.getByRole("button", { name: "建用户" }).click();
+	dialog = page.getByRole("dialog", { name: "建用户" });
+	await expect(dialog.getByLabel("登录名")).toHaveValue("");
+	await expect(dialog.getByLabel(/^初始密码/)).toHaveValue("");
+	await expect(dialog.getByLabel(/^再输入一遍初始密码/)).toHaveValue("");
 });

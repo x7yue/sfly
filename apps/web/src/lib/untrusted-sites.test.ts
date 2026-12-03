@@ -510,8 +510,9 @@ const REGIONS: Region[] = [
 		fields: ["token.name", "project.display_name", "project.id"],
 	},
 	{
-		region: "用户管理页（#1090）：用户的显示名称",
-		files: ["users/UsersPanel.tsx", "users/dialogs.tsx"],
+		region:
+			"用户管理页（#1090）：用户的显示名称和登录名（服务端回传的，都经 MemberText 或 memberPlain）",
+		files: ["users/UsersPanel.tsx", "users/dialogs.tsx", "users/password-dialogs.tsx"],
 		fields: ["account.name"],
 	},
 	{
