@@ -32,6 +32,7 @@ import {
 	type AgentHub,
 	DEFAULT_SLOTS,
 	devPackageInfo,
+	HandshakeNoLongerValid,
 } from "../agents/agent-hub.js";
 import { belowMinimumAgentVersion, belowMinimumMessage } from "../agents/min-agent-version.js";
 import { AsyncQueue } from "../util/async-queue.js";
@@ -323,7 +324,9 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 			// 认证通过：这条流之后的读请求体不再受握手的小上限管（#724）。握手的时限在认证的期间到了（连接已经关了）就到此为止，不登记。
 			context.values.get(authenticatedKey)();
 			const expired = context.values.get(handshakeExpiredKey);
-			if (expired()) throw handshakeExpiredError();
+			// 握手还有效：没超时、这条流没被取消（认证是异步的，取消和超时都可能发生在它的期间）。登记之前、登记里面、登记之后都用它。
+			const valid = () => !expired() && !context.signal.aborted;
+			if (!valid()) throw handshakeExpiredError();
 
 			// 版本低于最低支持版本（上一个 Release，#436）：拒绝，报错里写怎么手动升级（它连不上也就不会自更新）。
 			// 在认证之后：只有认得出是哪个项目的哪台 Agent 才记到它的 Agent 页上，没有凭据的连接不能往别人的页面上写。
@@ -383,8 +386,11 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 					helloReceivedAt,
 					outcome.auth,
 					() => options.authenticator.recheck(outcome.auth, hello.name, outcome.project),
+					valid,
 				);
 			} catch (error) {
+				// 登记期间握手失效：hub 没有发布新连接、没有动同名的旧连接（见 AgentHub.attach 的 stillValid）。
+				if (error instanceof HandshakeNoLongerValid) throw handshakeExpiredError();
 				// 同名的、带 Agent 凭据的连接还活着（以旧方式连接的不能顶掉它，原连接不受影响），或者登记之前再看一遍时已经没有资格。
 				if (error instanceof AgentConnectionRefused) {
 					throw new ConnectError(
@@ -396,7 +402,7 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 			}
 			// 握手的时限在登记的期间到了（连接已经关了，或者这条流已经取消）：登记已经做了的部分收回来，不上线、不调 onOnline。
 			// 这一步和下面的「握手完成」之间没有 await：时限的计时器要么在这之前触发（这里看得见），要么在握手完成之后（不再管这条连接）。
-			if (expired() || context.signal.aborted) {
+			if (!valid()) {
 				await options.hub.detach(conn).catch((error) => options.onError?.(error));
 				throw handshakeExpiredError();
 			}

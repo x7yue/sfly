@@ -106,6 +106,13 @@ export class AgentConnectionRefused extends Error {
 	}
 }
 
+/** 握手在登记完成之前失效了（流取消、握手超时）：没有发布新连接，同名的旧连接原样在线。 */
+export class HandshakeNoLongerValid extends Error {
+	constructor() {
+		super("handshake no longer valid");
+	}
+}
+
 /** agents 表里的这台 Agent。 */
 const agentIs = ({ project, name }: AgentRef) =>
 	and(eq(agents.projectId, project), eq(agents.name, name));
@@ -351,10 +358,17 @@ export class AgentHub {
 		verify?: () => Promise<
 			{ code: "unauthenticated" | "permission_denied"; message: string } | undefined
 		>,
+		/**
+		 * 这次握手还有效吗（没被取消、没超时，#724）。**同步**判断，在会动现有连接或在线状态的每一步之前看：写库之前、写库之后发布
+		 * 新连接和关闭旧连接之前（这一次检查和发布、关闭之间没有 await）。已经失效的握手不能发布登记，也不能替换、关闭同名的旧连接
+		 * （事后再 detach 新连接，恢复不了已经被关掉的健康旧连接）。
+		 */
+		stillValid: () => boolean = () => true,
 	): Promise<AgentConnection> {
 		return this.deps.mutex.run(async () => {
 			const refusal = await verify?.();
 			if (refusal !== undefined) throw new AgentConnectionRefused(refusal.message, refusal.code);
+			if (!stillValid()) throw new HandshakeNoLongerValid();
 			const clock = new ConnectionClock(this.deps.clock, helloClock, receivedAt);
 			const conn = new AgentConnection(name, info, outbox, clock, auth, project);
 			const old = this.#connections.get(agentKey(conn.ref));
@@ -393,6 +407,17 @@ export class AgentHub {
 						...clockOffset,
 					},
 				});
+			// 写库期间这次握手失效了（取消、超时）：不发布、不顶掉旧连接。库里刚写的「在线」要恢复：旧连接还活着就已经是对的
+			// （同名的旧连接仍然在线），没有活着的旧连接才写回离线。这一步之后到发布之间没有 await。
+			if (!stillValid()) {
+				if (!old || old.closed) {
+					await this.deps.db
+						.update(agents)
+						.set({ status: "offline", lastSeenAt: this.deps.clock.now() })
+						.where(agentIs(conn.ref));
+				}
+				throw new HandshakeNoLongerValid();
+			}
 			// 上线写进库之后才登记、顶掉旧连接：写库失败时表不变，旧表项（活着的或欠着离线的）原样留着。
 			this.#connections.set(agentKey(conn.ref), conn);
 			this.#belowMinimum.delete(agentKey(conn.ref));
