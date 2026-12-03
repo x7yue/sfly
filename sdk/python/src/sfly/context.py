@@ -730,7 +730,13 @@ class Context:
         """上报进度：当前值、总数（未知时省略）和说明。Agent 端合并，每秒最多上报一次。
 
         `current`、`total` 是 NaN 或无穷时这一次上报被丢弃，并写一条警告日志（只写一次）：
-        JSON 里没有这些值。"""
+        JSON 里没有这些值。
+
+        说明最多 512 个字符（`MAX_PROGRESS_MESSAGE_CHARS`，显示的上限，由控制面先打码再截，
+        超过的留前 511 个字符、末尾加「…」）；SDK 只在比它多 4096 个字符
+        （`TRANSPORT_MARGIN_CHARS`）处截断，并警告一次：说明是给人看的一行状态，不是放日志的地方。"""
+        from sfly.actions import MAX_PROGRESS_MESSAGE_CHARS, TRANSPORT_MARGIN_CHARS
+
         if not (_is_finite(current) and _is_finite(total)):
             # 原因名和指标的 "non-finite" 不同：名叫 progress 的指标的警告不会被它盖住。
             self._warn_once(
@@ -740,13 +746,24 @@ class Context:
                 f"total={_shown(total)}，已丢弃",
             )
             return
+        text = str(message)
+        sent = MAX_PROGRESS_MESSAGE_CHARS + TRANSPORT_MARGIN_CHARS
+        if len(text) > sent:
+            self._warn_once(
+                "progress-message-too-long",
+                "progress",
+                f"ctx.progress 的说明最多 {MAX_PROGRESS_MESSAGE_CHARS} 个字符，"
+                f"实际 {len(text)} 个，已截断"
+                f"（控制台上只显示前 {MAX_PROGRESS_MESSAGE_CHARS - 1} 个字符）",
+            )
+            text = text[:sent]
         self._events.write(
             {
                 "type": "progress",
                 "ts": _now_ms(),
                 "current": current,
                 "total": total,
-                "message": str(message),
+                "message": text,
             }
         )
 

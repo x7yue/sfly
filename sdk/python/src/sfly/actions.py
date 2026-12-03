@@ -90,6 +90,11 @@ MAX_FIELDS = 8
 MAX_VALUE_CHARS = 256
 #: 失败原因最长的字符数，超过的截断：原因随摘要每秒发一次，不能无限长。
 MAX_REASON_CHARS = 4096
+#: 进度的说明文字（`ctx.progress` 的 `message`）最长的字符数
+#: （`ACTION_LIMITS.progressMessageChars`，#744）：控制台显示的是一行说明；
+#: 和失败原因一样由控制面先打码再截，SDK 只在比它多 `TRANSPORT_MARGIN_CHARS` 个字符处截断
+#: （并警告一次），本地执行（`sfly.local`）记下的是截到上限之后的样子。
+MAX_PROGRESS_MESSAGE_CHARS = 512
 #: SDK 发出的名称、字段的键和值、失败原因最多比上面的上限多这么多个字符（更长的才由 SDK 截断）：
 #: 控制面按原文的位置截到上限（先打码），所以每种写法（控制面认的原文、转义等，
 #: 转义的写法可以比值本身长）的长度不超过这个余量的 secret 值，不论落在哪里都能整个认出来；
