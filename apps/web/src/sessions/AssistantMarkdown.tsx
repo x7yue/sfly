@@ -23,6 +23,8 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { GATE_MIN_CHARS, sharedBudget } from "./markdown-budget";
+import { FOOTNOTES } from "./markdown-footnotes";
 import { FollowContext } from "./timeline-follow";
 
 /**
@@ -47,6 +49,9 @@ import { FollowContext } from "./timeline-follow";
  *   不论怎么写出来的，树深了就不去渲染，浏览器不会看到深的 DOM；③ 再包一个错误边界（{@link MarkdownBoundary}），② 抛的和别的原因让渲染
  *   抛的错都退回纯文字，只坏这一条，别的条目照常。失败过的这一条逐字出现时不每次都重试（每次重试是 0.1 到 0.4 秒的失败），整条消息到了再试一次。
  *   纯文字照样经 `UntrustedText`；
+ * - **解析有时间预算**（#769，`markdown-budget.ts`）：上面几道是按写法拦的，模型写得出来的病态写法不止这几种（嵌套交替的强调、脚注里连写的 `>` 解析也是平方级）。
+ *   通用的一道：长的文字（{@link GATE_MIN_CHARS} 个字符以上）先在 Web Worker 里用同一套解析试一遍，超过 200 毫秒就结束 Worker、这一条按纯文字显示；主线程只在 Worker 说
+ *   「在预算内解析完了」之后才自己解析。结论按文字缓存；Worker 起不来时不拦，靠上面几道；
  * - **脚注**的标题和「回到正文」写中文（默认是英文的 `Footnotes`、`Back to reference 1`）。
  *
  * **逐字出现**时每来一段增量，这一条要整条重新解析一遍（react-markdown 不做增量解析；20 KB 约二十几毫秒，一帧 16.7 毫秒放不下）：
@@ -69,12 +74,40 @@ export function AssistantMarkdown({
 	const follow = useContext(FollowContext);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 渲染出的文字（`shown`）变了才需要跟一次
 	useLayoutEffect(() => follow(), [shown, follow]);
-	if (unsafe) return <PlainText text={shown} />;
+	const budgeted = useParseBudget(unsafe ? "" : shown);
+	if (unsafe || budgeted === null || !budgeted.ok) return <PlainText text={shown} />;
 	return (
-		<MarkdownBoundary text={shown} streaming={streaming}>
-			<Parsed text={shown} />
+		<MarkdownBoundary text={budgeted.text} streaming={streaming}>
+			<Parsed text={budgeted.text} />
 		</MarkdownBoundary>
 	);
+}
+
+/**
+ * 解析预算（#769，`markdown-budget.ts`）：长的文字先在 Web Worker 里试解析，超过时限按纯文字显示。返回 `ok` 的那一段文字
+ * （量的时候逐字出现的文字又变长了，先照上一段量过的显示，量完再换）；还没有结论、或没量过任何一段是 null（先显示纯文字）。
+ * 短文字、没有 Worker 的环境、Worker 起不来：直接放行。
+ */
+function useParseBudget(text: string): { text: string; ok: boolean } | null {
+	const budget = text.length >= GATE_MIN_CHARS ? sharedBudget() : null;
+	const [settled, setSettled] = useState<{ text: string; ok: boolean } | null>(null);
+	const known = budget?.cached(text);
+	useEffect(() => {
+		if (budget === null || known !== undefined) return;
+		let alive = true;
+		void budget.check(text).then((verdict) => {
+			if (!alive) return;
+			// null：被更新的文字顶掉了，或 Worker 起不来（不拦）。
+			if (verdict === null && budget.cached(text) === undefined) setSettled({ text, ok: true });
+			else if (verdict !== null) setSettled({ text, ok: verdict });
+		});
+		return () => {
+			alive = false;
+		};
+	}, [budget, text, known]);
+	if (budget === null) return { text, ok: true };
+	if (known !== undefined) return { text, ok: known };
+	return settled;
 }
 
 /** 逐字出现的助手的话最多隔多少毫秒重新解析一次。 */
@@ -126,13 +159,6 @@ function Parsed({ text }: { text: string }) {
 		[text],
 	);
 }
-
-/** 脚注的标题和「回到正文」的说明：默认是英文，页面是中文的。 */
-const FOOTNOTES = {
-	footnoteLabel: "脚注",
-	footnoteBackLabel: (referenceIndex: number, rereferenceIndex: number) =>
-		`回到正文第 ${referenceIndex + 1} 处${rereferenceIndex > 1 ? `（第 ${rereferenceIndex} 次引用）` : ""}`,
-};
 
 /** 解析出来的树比 {@link MAX_TREE_DEPTH} 还深（{@link rehypeWrapText} 抛的）：不去渲染它。 */
 export class MarkdownTooDeepError extends Error {
