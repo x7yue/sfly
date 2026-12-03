@@ -1,6 +1,6 @@
 import { agentsApi, pendingOperationsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useMatches } from "@tanstack/react-router";
+import { Link, useLocation, useMatches } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
 	ChevronRightIcon,
@@ -57,6 +57,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 function Sidebar({ collapsed }: { collapsed: boolean }) {
 	const project = useProject();
+	const pathname = useLocation({ select: (l) => l.pathname });
 	const { open } = useOverlays();
 	const agents = useQuery({
 		...apiQuery(agentsApi.list, { params: { project } }),
@@ -81,7 +82,7 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 	const counts: Partial<Record<NavItem["to"], { text: string; label?: string; warn?: true }>> = {
 		"/p/$project/agents":
 			agents.data && agents.data.agents.length > 0 ? { text: `${online}/${enabled}` } : undefined,
-		"/p/$project/sessions": unknown
+		"/p/$project": unknown
 			? { text: "?", label: SESSION.operations.pendingUnknown }
 			: approvable !== null && approvable > 0
 				? {
@@ -115,6 +116,9 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 						<Link
 							{...navLink(item, project)}
 							activeOptions={{ exact: item.to === "/p/$project" }}
+							aria-current={
+								item.nested && pathname.split("/")[3] === item.nested ? "page" : undefined
+							}
 							className={cn("group", navItemClass(collapsed))}
 							activeProps={{ "aria-current": "page" }}
 						>

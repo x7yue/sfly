@@ -15,7 +15,7 @@ test("会话列表写出有待批准的操作的会话，侧边栏「助手」�
 }) => {
 	const { scenario, session, token } = await setup(controlPlane);
 	const operation = await submitSave(controlPlane, token, scenario);
-	await page.goto("/sessions");
+	await page.goto("/");
 	await expect(row(page, session).getByTestId("list-status")).toHaveText("空闲");
 	await expect(row(page, session).getByTestId("list-pending")).toHaveText("1 条待批准");
 	await expect(navCount(page)).toHaveText("11 条待批准");
@@ -26,7 +26,7 @@ test("会话列表写出有待批准的操作的会话，侧边栏「助手」�
 	await expect(navCount(page)).toContainText("1 条待批准");
 
 	await decide(controlPlane, session, operation.id, "approve");
-	await page.goto("/sessions");
+	await page.goto("/");
 	await expect(row(page, session).getByTestId("list-status")).toHaveText("空闲");
 	await expect(row(page, session).getByTestId("list-pending")).toHaveCount(0);
 	await expect(navCount(page)).toHaveCount(0);
@@ -40,7 +40,7 @@ test("只读成员：列表照样写「1 条待批准」，侧边栏不带数（
 	await submitSave(controlPlane, token, scenario);
 	await page.context().clearCookies();
 	await signInAs(page.context(), controlPlane, { login: "ops_reader", role: "read_only" });
-	await page.goto("/sessions");
+	await page.goto("/");
 	await expect(row(page, session).getByTestId("list-pending")).toHaveText("1 条待批准");
 	await expect(navCount(page)).toHaveCount(0);
 });
@@ -58,7 +58,7 @@ test("读不到待批准的操作（接口出错）：侧边栏写「?」并说�
 			body: JSON.stringify({ error: { code: "internal", message: "数据库连不上" } }),
 		}),
 	);
-	await page.goto("/sessions");
+	await page.goto("/");
 	// 出错要重试两次（间隔 1 秒）之后才定下来。
 	await expect(navCount(page)).toHaveText("?读不到待批准的操作，不知道有没有要你处理的", {
 		timeout: 10_000,
