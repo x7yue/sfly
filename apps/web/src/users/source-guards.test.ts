@@ -38,8 +38,10 @@ describe("带密码的弹窗不让密码进共享的缓存", () => {
 		expect(text.match(/takePasswords\(refs\)/g)).toHaveLength(2);
 		expect(text.match(/gate: gate\.current/g)).toHaveLength(2);
 		expect(text.match(/onStaleDone:/g)).toHaveLength(2);
-		// 取消、关掉的路径都让在做的请求过期。
-		expect(text.match(/gate\.current\.reset\(\)/g)?.length).toBeGreaterThanOrEqual(4);
+		// 关闭的每条路径（close、父组件直接置 open=false 的 effect）都经 cleanup：请求过期、两个密码框当场清空、状态清零。
+		expect(text.match(/gate\.current\.reset\(\)/g)).toHaveLength(2);
+		expect(text.match(/clearPasswords\(refs\)/g)).toHaveLength(2);
+		expect(text.match(/cleanup\.current\(\)/g)).toHaveLength(4);
 	});
 
 	it("请求状态里只有「进行中」和给人看的一句话：不保存错误对象（带 details、cause）", () => {

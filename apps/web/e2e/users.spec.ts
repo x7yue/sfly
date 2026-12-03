@@ -367,3 +367,48 @@ for (const outcome of ["success", "failure"] as const) {
 		}
 	});
 }
+
+// 关闭那一刻（不是等弹窗卸载、重新打开之后）两个密码框就是空的：退出动画期间节点还挂着，原值不能留在 DOM 里。
+// 在同一个同步步骤里触发关闭、读两个框：关闭处理（同步）已经做完、节点还没卸载。
+for (const how of ["取消", "Esc"] as const) {
+	for (const which of ["建用户", "重置密码"] as const) {
+		test(`${which}弹窗里填了密码、没提交就${how}：关闭处理完成时（节点还挂着）两个密码框已经是空的`, async ({
+			page,
+		}) => {
+			const typed = "typed-not-submitted-1";
+			await page.goto("/admin/users");
+			if (which === "建用户") {
+				await page.getByRole("button", { name: "建用户" }).click();
+				await fillNewUser(page, { login: "closing", name: "x", password: typed });
+			} else {
+				await page
+					.locator('[data-user="tester"]')
+					.getByRole("button", { name: "重置密码" })
+					.click();
+				const reset = page.getByRole("dialog", { name: /重置 .* 的密码/ });
+				await reset.getByLabel(/^新密码/).fill(typed);
+				await reset.getByLabel(/^再输入一遍新密码/).fill(typed);
+			}
+			const seen = await page.evaluate((how) => {
+				const boxes = [...document.querySelectorAll<HTMLInputElement>('input[type="password"]')];
+				const before = boxes.map((box) => box.value);
+				if (how === "取消") {
+					const cancel = [...document.querySelectorAll("button")].find(
+						(b) => b.textContent?.trim() === "取消",
+					);
+					cancel?.click();
+				} else {
+					boxes[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+				}
+				return {
+					before,
+					after: boxes.map((box) => box.value),
+					stillMounted: boxes.every((box) => box.isConnected),
+				};
+			}, how);
+			expect(seen.before).toEqual([typed, typed]);
+			expect(seen.after).toEqual(["", ""]);
+			expect(seen.stillMounted, "读的时候节点还挂着（不是卸载之后的新框）").toBe(true);
+		});
+	}
+}

@@ -63,9 +63,14 @@ export const peekPasswords = (refs: PasswordRefs) => ({
 	again: refs.again.current?.value ?? "",
 });
 
+/** 当场清空两个输入框（不读值）：关闭的每条路径都先调它，退出动画期间节点还挂着，原值不能留在 DOM 里。 */
+export function clearPasswords(refs: PasswordRefs) {
+	for (const input of [refs.password.current, refs.again.current]) if (input) input.value = "";
+}
+
 /** 读出两个输入框里的值并当场清空：提交时调，之后才发请求。 */
 export function takePasswords(refs: PasswordRefs) {
 	const taken = peekPasswords(refs);
-	for (const input of [refs.password.current, refs.again.current]) if (input) input.value = "";
+	clearPasswords(refs);
 	return taken;
 }

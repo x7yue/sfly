@@ -18,7 +18,13 @@ import {
 import { FormAlert, FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { displayNameProblem, loginNameProblem, passwordProblems, userActionError } from "./form";
-import { PasswordFields, peekPasswords, takePasswords, usePasswordRefs } from "./PasswordFields";
+import {
+	clearPasswords,
+	PasswordFields,
+	peekPasswords,
+	takePasswords,
+	usePasswordRefs,
+} from "./PasswordFields";
 import { RequestGate, submitSecret } from "./submit";
 
 /**
@@ -74,14 +80,20 @@ export function CreateUserDialog({
 		setPasswordShown({});
 	};
 	// 取消、点遮罩、按 Esc、成功：都经这里，输入和请求状态当场清掉（不等下次打开），在做的请求变成过期的；弹窗只经它关。
-	const close = () => {
+	// 关闭的清理：在做的请求过期、两个密码框当场清空（退出动画期间节点还挂着）、状态清零。每次渲染换成最新的，effect 里调它。
+	const cleanup = useRef(() => {});
+	cleanup.current = () => {
 		gate.current.reset();
+		clearPasswords(refs);
 		clear();
+	};
+	const close = () => {
+		cleanup.current();
 		onOpenChange(false);
 	};
-	// 父组件直接把 open 改成 false（没经 close）：在做的请求同样过期。
+	// 父组件直接把 open 改成 false（没经 close）：同样过期、清空（包括「进行中」，重开之后能再提交）。
 	useEffect(() => {
-		if (!open) gate.current.reset();
+		if (!open) cleanup.current();
 	}, [open]);
 
 	const revalidate = () => {
@@ -232,13 +244,19 @@ export function ResetPasswordDialog({
 		setRequest(IDLE);
 		setProblems({});
 	};
-	const close = () => {
+	// 关闭的清理：在做的请求过期、两个密码框当场清空（退出动画期间节点还挂着）、状态清零。每次渲染换成最新的，effect 里调它。
+	const cleanup = useRef(() => {});
+	cleanup.current = () => {
 		gate.current.reset();
+		clearPasswords(refs);
 		clear();
+	};
+	const close = () => {
+		cleanup.current();
 		onOpenChange(false);
 	};
 	useEffect(() => {
-		if (!open) gate.current.reset();
+		if (!open) cleanup.current();
 	}, [open]);
 	const revalidate = () => {
 		const typed = peekPasswords(refs);
