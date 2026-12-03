@@ -12,7 +12,10 @@ from pathlib import Path
 from typing import Any
 
 from aeval.classify import tool_result_text
-from aeval.toolcheck import EXPECT_B
+from aeval.toolcheck import EXPECT_P
+
+# 探针容器里 pi 启动的工作目录（rpcprobe 的 `PROBE_WORKSPACE` 取自这里）。
+PROBE_WORKSPACE = "/work/tc"
 
 HOLDS = "成立"
 FAILS = "不成立"
@@ -81,7 +84,7 @@ KNOWN_DIFFERENCES: dict[str, tuple[bool, str]] = {
     "bash_background_alive": (False, "dead"),
     "bash_setsid_alive": (False, "dead"),
 }
-DIFFERENCES_DOC = "evals/assistant/remote-tools/README.md「本地和远程的语义差别」第 12、13 条"
+DIFFERENCES_DOC = "docs/ARCHITECTURE.md「远程工具和本地工具的语义差别」第 12、13 条"
 
 
 def judge_q1(raw: dict[str, Any]) -> Verdict:
@@ -123,7 +126,7 @@ def judge_q1(raw: dict[str, Any]) -> Verdict:
             )
     unexpected = []
     for i, step in enumerate(steps):
-        expect = EXPECT_B.get(step["id"])
+        expect = EXPECT_P.get(step["id"])
         got = b[i] if i < len(b) else None
         if expect and not (got and got["error"] == expect[0] and expect[1] in got["text"]):
             unexpected.append(step["id"])
@@ -745,7 +748,7 @@ def judge_q10(raw: dict[str, Any]) -> Verdict:
     probe = [line for line in raw["probe"]["cwd_lines"] if "<location>" not in line]
     control = [line for line in raw["control"]["cwd_lines"] if "<location>" not in line]
     v.numbers = {"probe": probe, "control": control}
-    if any("/work/tc" in line for line in probe) and not any(
+    if any(PROBE_WORKSPACE in line for line in probe) and not any(
         "/srv/assistant" in line for line in probe
     ):
         v.facts.append(
