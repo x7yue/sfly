@@ -70,8 +70,11 @@ export function userActionError(action: UserAction, error: unknown): string {
 				return `${lead}：不能重置自己的密码，请用账号菜单里的「修改密码」`;
 			case "not_found":
 				return `${lead}：没有这个用户，刷新页面再看`;
-			default:
-				return `${lead}：${error.message}`;
+			default: {
+				// 写在 FormAlert 里（它把字符串当成别人写的文字处理）。
+				const reason = error.message;
+				return `${lead}：${reason}`;
+			}
 		}
 	}
 	return `${lead}：${errorText(error)}`;

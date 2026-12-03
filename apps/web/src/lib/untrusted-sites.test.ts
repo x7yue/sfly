@@ -510,6 +510,11 @@ const REGIONS: Region[] = [
 		fields: ["token.name", "project.display_name", "project.id"],
 	},
 	{
+		region: "用户管理页（#1090）：用户的显示名称",
+		files: ["users/UsersPanel.tsx", "users/dialogs.tsx"],
+		fields: ["account.name"],
+	},
+	{
 		region:
 			"项目设置（#499）：成员的显示名称；平台管理员的操作里平台管理员的显示名称、经哪个令牌（令牌名）、资源的定位值（飞书机器人名、包名、Agent 名）、做了什么里的项目名和场景名（#1089）",
 		files: ["projects/members.tsx", "projects/admin-actions.tsx", "projects/admin-action-text.ts"],
