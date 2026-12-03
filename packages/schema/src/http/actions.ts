@@ -9,7 +9,7 @@ import { endpoint, stream, Timestamp } from "./contract.js";
  */
 
 /**
- * 动作的上限（规格 #345）：名称、字段值、失败原因的长度由控制面执行：先把 secret 值打码、再截到上限（SDK 不知道哪些值是 secret，
+ * 动作的上限（规格 #345）：名称、字段值、失败原因（和进度的说明文字）的长度由控制面执行：先把 secret 值打码、再截到上限（SDK 不知道哪些值是 secret，
  * 在源头截断会把一个跨在截断处的 secret 值切成两半，#583），个数的上限 SDK 和控制面各执行一遍。
  * sdk/python/src/sfly/actions.py 里有同名的常量，界面上的说明和接口的注释写的也是这几个数。
  * 和 SDK 一致由 packages/schema/test/action-limits.test.ts 检查。
@@ -21,6 +21,11 @@ export const ACTION_LIMITS = {
 	valueChars: 256,
 	/** 失败原因最长的字符数。 */
 	reasonChars: 4096,
+	/**
+	 * 进度的说明文字（`ctx.progress` 的 `message`）最长的字符数（#744）：控制台和运行视图显示的是一行说明；和失败原因一样由控制面先打码再截，
+	 * 超过时留前 `progressMessageChars - 1` 个字符、末尾加「…」。SDK 只在比它多 `transportMargin` 个字符处截断。
+	 */
+	progressMessageChars: 512,
 	/**
 	 * SDK 发出的名称、字段值、失败原因最多比各自的上限多这么多个字符（更长的才由 SDK 截断，是传输的保护）：
 	 * 控制面按原文的位置截到上限（先打码），所以每种写法（原文、JSON 转义等，转义的写法可以比值本身长）的长度不超过它的 secret 值，

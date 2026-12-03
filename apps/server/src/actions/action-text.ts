@@ -22,7 +22,13 @@ import { indexAfterChars } from "../util/text.js";
  * 读取时（下面的 `masked…`）再按此刻的 secret 值打一遍、不再截断：之后才创建的子流程带来的完整的值也算。
  */
 
-const { nameChars, valueChars, reasonChars, fields: maxFields } = ACTION_LIMITS;
+const {
+	nameChars,
+	valueChars,
+	reasonChars,
+	progressMessageChars,
+	fields: maxFields,
+} = ACTION_LIMITS;
 
 /** 动作或标记的名称：打码，取原文的前 `nameChars` 个字符。 */
 export const actionName = (name: string, secrets: SecretSet): string =>
@@ -33,9 +39,17 @@ export const actionName = (name: string, secrets: SecretSet): string =>
  * 不按打码之后的长度算。
  */
 export function actionReason(reason: string, secrets: SecretSet): string {
-	return indexAfterChars(reason, reasonChars) < reason.length
-		? `${secrets.maskClipped(reason, reasonChars - 1)}…`
-		: secrets.maskClipped(reason, reasonChars);
+	return clippedText(reason, reasonChars, secrets);
+}
+
+/** 进度的说明文字（#744）：和失败原因同样的做法，上限是 `progressMessageChars`。 */
+export const progressMessage = (message: string, secrets: SecretSet): string =>
+	clippedText(message, progressMessageChars, secrets);
+
+function clippedText(text: string, limit: number, secrets: SecretSet): string {
+	return indexAfterChars(text, limit) < text.length
+		? `${secrets.maskClipped(text, limit - 1)}…`
+		: secrets.maskClipped(text, limit);
 }
 
 /** 一个字段：键和值里的 secret 值都打码，键取原文的前名称上限个字符、值取原文的前字段值上限个字符。 */

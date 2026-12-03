@@ -14,7 +14,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any, Literal
 
-from sfly.actions import MAX_NAME_CHARS, MAX_REASON_CHARS, MAX_VALUE_CHARS
+from sfly.actions import (
+    MAX_NAME_CHARS,
+    MAX_PROGRESS_MESSAGE_CHARS,
+    MAX_REASON_CHARS,
+    MAX_VALUE_CHARS,
+)
 from sfly.context import ACTION_RESULTS, ActionResult, monotonic_ms
 from sfly.feishu import raw_message_problem, text_message
 
@@ -353,6 +358,14 @@ def _fields(value: Any) -> dict[str, str]:
     return {str(k)[:MAX_NAME_CHARS]: str(v)[:MAX_VALUE_CHARS] for k, v in (value or {}).items()}
 
 
+def _clip_progress(text: str) -> str:
+    """进度的说明：和控制面一样，超过上限时留前 `MAX_PROGRESS_MESSAGE_CHARS - 1` 个字符，
+    末尾加「…」。"""
+    if len(text) <= MAX_PROGRESS_MESSAGE_CHARS:
+        return text
+    return text[: MAX_PROGRESS_MESSAGE_CHARS - 1] + "…"
+
+
 def _reason(value: Any) -> str | None:
     """失败的原因：和控制面一样，超过上限时留前 `MAX_REASON_CHARS - 1` 个字符、末尾加「…」。"""
     if value is None:
@@ -641,7 +654,7 @@ class _Pump:
             ts,
             float(event["current"]),
             None if total is None else float(total),
-            str(event.get("message", "")),
+            _clip_progress(str(event.get("message", ""))),
         )
         self._execution.progress.append(progress)
         if self._on_progress is not None:

@@ -7,6 +7,7 @@ import {
 	type TaskProgressView,
 } from "@sfly/schema";
 import { eq, inArray } from "drizzle-orm";
+import { progressMessage } from "../actions/action-text.js";
 import type { AgentConnection } from "../agents/agent-hub.js";
 import type { AgentRef } from "../agents/agent-ref.js";
 import type { Clock } from "../clock.js";
@@ -120,8 +121,9 @@ export function normalizeLogRow(row: Buffer): Buffer {
  */
 export function taskProgressView(stored: TaskProgress, secrets: SecretSet): TaskProgressView {
 	const { current, total, time } = stored;
-	// 写入时已经按那一刻的 secret 打过码；读取时再打一遍，之后才创建的子流程带来的 secret 也算（运行视图和 Agent 列表口径一样）。
-	const message = secrets.mask(stored.message);
+	// 写入时已经按那一刻的 secret 打过码、截过；读取时再来一遍，之后才创建的子流程带来的 secret 也算（运行视图和 Agent 列表口径一样）。
+	// 要截：升级之前存下的说明没有上限（可以是 600 字、几 MiB），新存下的也可能因为后来多出的短值换成更长的掩码而超过上限（#744）。
+	const message = progressMessage(stored.message, secrets);
 	return "agent_time" in stored
 		? { current, total, message, time, agent_time: stored.agent_time ?? null }
 		: { current, total, message, time: null, agent_time: time };
@@ -535,7 +537,7 @@ export class TaskLogs {
 					const value: TaskProgressView = {
 						current: progress.current,
 						total: progress.total ?? null,
-						message: secrets.mask(progress.message),
+						message: progressMessage(progress.message, secrets),
 						time: controlPlaneTime(progress.monotonicMs).toISOString(),
 						agent_time: agentTime(progress.timeUnixMs, agentTimeMs),
 					};
