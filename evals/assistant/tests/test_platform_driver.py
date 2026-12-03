@@ -231,6 +231,24 @@ def test_no_time_is_kept_unless_the_question_was_taken_in(
     assert ("POST", "/sessions/s1/end") in record["calls"]
 
 
+def test_the_readback_pages_back_until_it_covers_the_seq_of_the_message(tmp_path: Path) -> None:
+    """最新一页没有这条话（seq 1 在前一页，最新是 seq 2…201、还有更早的）：按 POST 返回的序号往前翻
+    （`before=`）到覆盖它，确认收下并计时；不能因为最新一页里没有就当成丢题。"""
+    record = drive("long-history", tmp_path)
+    assert record["problems"] == [] and record["seconds"] is not None
+    assert record["turn_end"] == TURN_END
+    assert ("GET", "/sessions/s1?before=2") in record["calls"]
+
+
+def test_a_readback_that_never_reaches_the_message_is_unknown_and_not_timed(tmp_path: Path) -> None:
+    """翻页有上限：翻不到（每页都说还有更早的）是「不知道」，按未计时处理，说明里写不知道、不说丢题。"""
+    record = drive("endless-history", tmp_path)
+    assert record["seconds"] is None and record["turn_end"] is None
+    assert "不知道" in " ".join(record["problems"]) and "没有收下" not in " ".join(
+        record["problems"]
+    )
+
+
 def test_the_question_is_not_sent_when_the_host_could_not_put_the_files_in(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

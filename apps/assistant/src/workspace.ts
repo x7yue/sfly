@@ -9,7 +9,7 @@ import {
 } from "@sfly/schema";
 import { AgentAnswer, type AgentClient } from "./agent.js";
 import type { Redactor } from "./redact.js";
-import { gitignoreLines, sessionExclusions } from "./workspace-shared.js";
+import * as excluded from "./workspace-shared.js";
 
 /**
  * 工作区的 git（#546）：工作区（`/work`）是工作台上的一个 git 仓库，每一轮结束时由**平台**（助手服务，不经 pi、不经模型）提交，
@@ -114,25 +114,6 @@ const INITIAL_COMMIT_MESSAGE = "初始化工作区";
 
 /** 写进 `.gitignore` 的行（至少这些：uv 把虚拟环境建在节点包目录里，不忽略就会被提交）。 */
 const GITIGNORE_LINES = ["/.agents/skills/", ".venv/", "__pycache__/", "dist/"] as const;
-
-/**
- * 暂存时显式排除的路径：不靠 `.gitignore`（它在模型手里，删了、改了、写 `!.venv/` 都一样，#752）。命令在工作区根目录里执行：
- * `.agents/skills` 是相对根的路径，只管根目录那一个；`.venv`、`__pycache__`、`dist` 是任何一层的同名目录（节点包在子目录里，uv 把
- * 虚拟环境建在包目录里），写成 `:(glob)` 的路径规则，只认整段目录名（`distinct/` 不算）。
- */
-const EXCLUDED_FROM_COMMITS = [
-	".agents/skills",
-	":(glob)**/.venv/**",
-	":(glob)**/__pycache__/**",
-	":(glob)**/dist/**",
-] as const;
-
-/**
- * 目录本身是嵌套 git 仓库（`gitlink`）时，索引项就叫 `.venv`、`__pycache__`、`dist`，不是目录下的文件，上面的 `**\/名字/**` 匹配不到它：
- * 另按名字找出这些项，是 `gitlink` 的才排除；同名的普通文件照常提交（#752）。
- */
-const EXCLUDED_NAMES = [":(glob)**/.venv", ":(glob)**/__pycache__", ":(glob)**/dist"] as const;
-const EXCLUDED_NAME = /(^|\/)(\.venv|__pycache__|dist)$/;
 
 /** 空树的对象号（SHA-1）：属性来源、没有父提交时的「父树」。 */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -455,7 +436,9 @@ async function writeGitignore(
 		if (!(error instanceof AgentAnswer && error.code === Code.NotFound)) throw error;
 	}
 	const have = new Set(current.split(/\r?\n/).map((line) => line.trim()));
-	const missing = gitignoreLines(GITIGNORE_LINES, shared).filter((line) => !have.has(line));
+	const missing = excluded
+		.gitignoreLines(GITIGNORE_LINES, shared)
+		.filter((line) => !have.has(line));
 	if (missing.length === 0) return;
 	const lead = current === "" || current.endsWith("\n") ? current : `${current}\n`;
 	await agent.writeFile(path, Buffer.from(`${lead}${missing.join("\n")}\n`), signal);
@@ -740,7 +723,6 @@ async function excludeFromIndex(
 	shared?: boolean,
 ): Promise<void> {
 	must(
-		// `-f`：私有临时索引无条件拿掉；不带它时旧基准里被改过的 `.venv` 文件、gitlink 会让 git 报错退出。
 		await run(
 			[
 				"rm",
@@ -750,15 +732,26 @@ async function excludeFromIndex(
 				"--cached",
 				"--ignore-unmatch",
 				"--",
-				...EXCLUDED_FROM_COMMITS,
-				...sessionExclusions(shared),
+				...excluded.EXCLUDED_FROM_COMMITS,
+				...excluded.sessionExclusions(shared),
 			],
 			env,
 		),
 		"git rm --cached",
 	);
 	const named = must(
-		await run(["ls-files", "--stage", "-z", "--", ...EXCLUDED_NAMES], env, NUMSTAT_LIMIT_BYTES),
+		await run(
+			[
+				"ls-files",
+				"--stage",
+				"-z",
+				"--",
+				...excluded.EXCLUDED_NAMES,
+				...(shared ? [excluded.SESSION_DIR_PATHSPEC] : []),
+			],
+			env,
+			NUMSTAT_LIMIT_BYTES,
+		),
 		"git ls-files",
 	);
 	const links: string[] = [];
@@ -766,7 +759,8 @@ async function excludeFromIndex(
 		const tab = record.indexOf("\t");
 		if (tab < 0 || !record.startsWith("160000 ")) continue;
 		const path = record.slice(tab + 1);
-		if (EXCLUDED_NAME.test(path)) links.push(`:(literal)${path}`);
+		if (excluded.EXCLUDED_NAME.test(path) || (shared && excluded.isSessionDirName(path)))
+			links.push(`:(literal)${path}`);
 	}
 	if (links.length > 0) {
 		must(

@@ -128,6 +128,33 @@ def full_grants(grants: dict[str, Any]) -> dict[str, Any]:
     return {"scenarios": [], "agents": [], "feishu_bots": [], **grants}
 
 
+# 读回确认收下时最多往前翻几页：翻到上限还没覆盖这条话的序号就是「不知道」
+# （按未计时处理，不当成丢题）。
+READBACK_MAX_PAGES = 20
+
+
+def message_taken(client: Client, session_id: str, seq: int | None) -> bool | None:
+    """题目那句话有没有收下：按发题请求返回的序号，在读回的持久事件里找这条用户的话。最新一页没覆盖到这个序号、
+    而且还有更早的记录（`has_more`）时用 `before=` 往前翻，直到覆盖它或没有更早的；翻页有上限
+    （`READBACK_MAX_PAGES`）：到了上限还没覆盖是 None（不知道）。True 收下了、False 没有。
+    回应里没有序号（旧控制面）时只看最新一页有没有用户的话。"""
+    before = ""
+    for _ in range(READBACK_MAX_PAGES):
+        page = client.request("GET", f"/sessions/{session_id}{before}")
+        events = page.get("events") if isinstance(page, dict) else None
+        if not isinstance(events, list):
+            return False
+        seqs = [e["seq"] for e in events if isinstance(e, dict) and isinstance(e.get("seq"), int)]
+        if seq is None:
+            return any(isinstance(e, dict) and e.get("type") == "user_message" for e in events)
+        if any(e.get("type") == "user_message" and e.get("seq") == seq for e in events):
+            return True
+        if not seqs or min(seqs) <= seq or not page.get("has_more"):
+            return False
+        before = f"?before={min(seqs)}"
+    return None
+
+
 def wait_for_seed(go: Path, limit: float) -> dict[str, Any] | None:
     """等宿主机在 `go` 里写 JSON（初始文件放好了）：`ok` 为真时返回它（带勾选）；放文件失败、
     超过 `limit` 秒是 None。"""
@@ -480,13 +507,16 @@ def run(
                 sent_at = time.monotonic()
                 sent = client.request("POST", f"/sessions/{session_id}/messages", {"text": prompt})
                 record["queued"] = isinstance(sent, dict) and sent.get("status") == "queued"
-                taken = client.request("GET", f"/sessions/{session_id}")
-                said = taken.get("events") if isinstance(taken, dict) else None
-                if not isinstance(said, list) or not any(
-                    isinstance(e, dict) and e.get("type") == "user_message" for e in said
-                ):
+                seq = sent.get("seq") if isinstance(sent, dict) else None
+                taken = message_taken(client, session_id, seq if isinstance(seq, int) else None)
+                if taken is False:
                     raise ControlPlaneError(
                         "发题的请求回了成功，读回里没有这条用户的话（没有收下）"
+                    )
+                if taken is None:
+                    raise ControlPlaneError(
+                        f"读回翻了 {READBACK_MAX_PAGES} 页还没覆盖这条话的序号：不知道是否收下，"
+                        "按未计时处理"
                     )
                 asked = sent_at
                 got, breaks = client.follow(session_id, asked + max_seconds, sink, events)

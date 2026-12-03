@@ -191,6 +191,32 @@ def persisted_events(stack: Stack, session_id: str) -> list[dict[str, Any]]:
         before = f"?before={events[0]['seq']}"
 
 
+# 读回确认收下时最多往前翻几页：翻到上限还没覆盖这条话的序号就是「不知道」
+# （按未计时处理，不当成丢题）。
+READBACK_MAX_PAGES = 20
+
+
+def message_taken(stack: Stack, session_id: str, seq: int | None) -> bool | None:
+    """题目那句话有没有收下：按发题请求返回的序号在读回的持久事件里找这条用户的话；最新一页没覆盖它、
+    而且还有更早的（`has_more`）就用 `before=` 往前翻，翻页有上限，到了还没覆盖是 None（不知道）。
+    回应里没有序号时只看最新一页有没有用户的话。规则和 `platform_driver.py` 的同名函数一样。"""
+    before = ""
+    for _ in range(READBACK_MAX_PAGES):
+        page = _request(stack, "GET", f"/sessions/{session_id}{before}")
+        events = page.get("events") if isinstance(page, dict) else None
+        if not isinstance(events, list):
+            return False
+        if seq is None:
+            return any(e.get("type") == "user_message" for e in events)
+        if any(e.get("type") == "user_message" and e.get("seq") == seq for e in events):
+            return True
+        seqs = [e["seq"] for e in events if isinstance(e.get("seq"), int)]
+        if not seqs or min(seqs) <= seq or not page.get("has_more"):
+            return False
+        before = f"?before={min(seqs)}"
+    return None
+
+
 def stop(stack: Stack, session_id: str) -> None:
     """没等到结局时停掉这个会话正在做的一轮：不让它一直跑到下一次 reset。"""
     try:
@@ -237,11 +263,17 @@ def run(stack: Stack, task: Task, results: Path, max_seconds: float = 900) -> in
             full = {"scenarios": [], "agents": [], "feishu_bots": [], **grants}
             _request(stack, "PUT", f"/sessions/{session_id}/grants", full)
         sent_at = time.monotonic()
-        _request(stack, "POST", f"/sessions/{session_id}/messages", {"text": task.prompt()})
-        # 只有题目确实收下了（请求成功、读回看得到这条用户的话）才开始计时。
-        taken = _request(stack, "GET", f"/sessions/{session_id}").get("events")
-        if not any(e.get("type") == "user_message" for e in taken or []):
+        sent = _request(stack, "POST", f"/sessions/{session_id}/messages", {"text": task.prompt()})
+        # 只有题目确实收下了（请求成功、读回按这条话的序号找得到）才开始计时。
+        seq = sent.get("seq") if isinstance(sent, dict) else None
+        taken = message_taken(stack, session_id, seq if isinstance(seq, int) else None)
+        if taken is False:
             raise ControlPlaneError("发题的请求回了成功，读回里没有这条用户的话（没有收下）")
+        if taken is None:
+            raise ControlPlaneError(
+                f"读回翻了 {READBACK_MAX_PAGES} 页还没覆盖这条话的序号："
+                "不知道是否收下，按未计时处理"
+            )
         asked = started = sent_at
         print(f"会话 {session_id}：等这一轮结束", flush=True)
         events, waited = follow(stack, session_id, started + max_seconds)

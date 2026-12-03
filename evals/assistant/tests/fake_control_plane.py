@@ -212,6 +212,29 @@ class FakeControlPlane:
                     return self._json(owner.end_code, {"code": "x"})
                 self._json(404, {})
 
+            def _readback(self) -> None:
+                """读回会话：分页和真实控制面一样（没有 before 是最新的一页，往前翻用 before）。
+                `long-history`：这条话（seq 1）在前一页，最新一页是 seq 2…201、has_more 为真；
+                `endless-history`：每一页都说还有更早的，永远翻不到。"""
+                mode = owner.mode
+                before = int(self.path.split("before=")[1]) if "before=" in self.path else None
+                base = {"id": "s1", "workdir": "/work/sessions/s1"}
+                if mode in ("long-history", "endless-history") and owner.sent:
+                    if mode == "endless-history":
+                        top = (before or 10_000) - 1
+                        events = [{"type": "assistant_message", "seq": n} for n in (top - 1, top)]
+                        return self._json(200, {**base, "events": events, "has_more": True})
+                    if before is None:
+                        events = [{"type": "assistant_message", "seq": n} for n in range(2, 202)]
+                        return self._json(200, {**base, "events": events, "has_more": True})
+                    return self._json(
+                        200,
+                        {**base, "events": [{"type": "user_message", "seq": 1}], "has_more": False},
+                    )
+                taken = bool(owner.sent) and mode != "message-lost"
+                events = [{"type": "user_message", "seq": 1}] if taken else []
+                return self._json(200, {**base, "events": events, "has_more": False})
+
             def do_PUT(self) -> None:
                 length = int(self.headers.get("content-length") or 0)
                 body = self.rfile.read(length).decode() if length else None
@@ -227,13 +250,8 @@ class FakeControlPlane:
                 owner.calls.append(("GET", self.path))
                 if self._unauthorized():
                     return
-                if self.path == "/sessions/s1":
-                    # 读回：收下了的话是第一条用户的事件（`message-lost`：请求回了成功、没有收下）。
-                    taken = bool(owner.sent) and owner.mode != "message-lost"
-                    events = [{"type": "user_message", "seq": 1}] if taken else []
-                    return self._json(
-                        200, {"id": "s1", "workdir": "/work/sessions/s1", "events": events}
-                    )
+                if self.path.startswith("/sessions/s1") and "/events" not in self.path:
+                    return self._readback()
                 if self.path == "/projects/default/sessions":
                     time.sleep(owner.slow)  # noqa: TID251 假的控制面：模拟回应慢
                     if owner.mode == "readiness-straddle":
@@ -277,7 +295,7 @@ class FakeControlPlane:
                 yield ev(STOPPED)
             return
         mode = self.mode
-        if mode == "ok":
+        if mode in ("ok", "long-history"):
             yield ev({"type": "user_message", "seq": 1})
             yield ev({"type": "turn_started", "seq": 2})
             yield ev({"type": "assistant_delta", "text": "不持久的"})

@@ -87,6 +87,25 @@ describe("每个会话一个工作区（#1134，ADR 0035）", () => {
 		expect(safeGit(workdir, "ls-tree", "-r", "HEAD")).not.toContain("sessions/");
 	});
 
+	it("旧仓库里以 UUID 命名的普通文件（不是目录）：只有 gitlink 才按会话目录排除，普通文件继续跟踪、改动照常提交", async () => {
+		const file = "sessions/0a1b2c3d-0000-4000-8000-000000000001";
+		write(file, "用户的文件，名字碰巧像会话 ID\n");
+		write("pkg/a.py", "print(1)\n");
+		await ensureRepository(agent, workdir);
+		expect(tracked()).toContain(file);
+		const upgraded = await ensureRepository(agent, workdir, { shared: true });
+		write(file, "改过了\n");
+		write("sessions/other.txt", "新文件\n");
+		const outcome = await commitChanges(agent, workdir, {
+			message: MESSAGE,
+			author: ALICE,
+			recorded: upgraded.recorded ?? safeGit(workdir, "rev-parse", "HEAD").trim(),
+			shared: true,
+		});
+		expect(outcome.result?.files.map((f) => f.path).sort()).toEqual([file, "sessions/other.txt"]);
+		expect(tracked()).toContain(file);
+	});
+
 	it("升级前已有的 sessions/ 下的用户文件（旧仓库里已经提交）：只排除会话的目录（UUID 名），原有的文件继续跟踪、改动照常提交", async () => {
 		// 升级前：没有「共用」这回事，sessions/notes.txt 是用户自己的文件，已经提交。
 		write("sessions/notes.txt", "用户的笔记\n");

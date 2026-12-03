@@ -1,4 +1,4 @@
-// 升级前建的会话共用的工作区（#1134，ADR 0035）的几条规则，从 `workspace.ts` 拆出来。
+// 提交时排除哪些路径（平台自己的、#752；升级前建的会话共用的工作区的会话目录，#1134，ADR 0035），从 `workspace.ts` 拆出来。
 
 /**
  * 升级前建的会话共用的工作区（#1134，ADR 0035）。每个新会话的工作区在它下面的 `sessions/<会话 ID>/`：这个旧的共用仓库不能把它们
@@ -19,8 +19,40 @@ export const gitignoreLines = (
 ): readonly string[] => (shared ? [...base, `/${SESSION_DIR_GLOB}/`] : base);
 
 /**
- * 共用的旧仓库另外显式排除的路径（不靠 `.gitignore`）：会话目录本身是 git 仓库时，外层暂存的是目录名这一条 gitlink（160000），
- * 不是它下面的文件，所以目录本身和目录下的都要列。
+ * 共用的旧仓库另外显式排除的路径（不靠 `.gitignore`）：会话目录下的文件（`…/**`）直接按路径排除。会话目录**本身**是 git 仓库时，
+ * 外层暂存的是目录名这一条 gitlink（160000）：它另外按索引项的模式找（{@link SESSION_DIR_PATHSPEC}、{@link isSessionDirName}），
+ * 只有 gitlink 才排除——旧仓库里恰好以 UUID 命名的普通文件照常跟踪。
  */
 export const sessionExclusions = (shared: boolean | undefined): string[] =>
-	shared ? [`:(glob)${SESSION_DIR_GLOB}`, `:(glob)${SESSION_DIR_GLOB}/**`] : [];
+	shared ? [`:(glob)${SESSION_DIR_GLOB}/**`] : [];
+
+/** 会话目录本身的路径规则（用来列出索引里这一层的项，再按模式挑出 gitlink）。 */
+export const SESSION_DIR_PATHSPEC = `:(glob)${SESSION_DIR_GLOB}`;
+
+const SESSION_DIR_NAME = /^sessions\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** 索引里的这条路径是不是会话目录的名字。 */
+export const isSessionDirName = (path: string): boolean => SESSION_DIR_NAME.test(path);
+
+/**
+ * 暂存时显式排除的路径：不靠 `.gitignore`（它在模型手里，删了、改了、写 `!.venv/` 都一样，#752）。命令在工作区根目录里执行：
+ * `.agents/skills` 是相对根的路径，只管根目录那一个；`.venv`、`__pycache__`、`dist` 是任何一层的同名目录（节点包在子目录里，uv 把
+ * 虚拟环境建在包目录里），写成 `:(glob)` 的路径规则，只认整段目录名（`distinct/` 不算）。
+ */
+export const EXCLUDED_FROM_COMMITS = [
+	".agents/skills",
+	":(glob)**/.venv/**",
+	":(glob)**/__pycache__/**",
+	":(glob)**/dist/**",
+] as const;
+
+/**
+ * 目录本身是嵌套 git 仓库（`gitlink`）时，索引项就叫 `.venv`、`__pycache__`、`dist`，不是目录下的文件，上面的 `**\/名字/**` 匹配不到它：
+ * 另按名字找出这些项，是 `gitlink` 的才排除；同名的普通文件照常提交（#752）。
+ */
+export const EXCLUDED_NAMES = [
+	":(glob)**/.venv",
+	":(glob)**/__pycache__",
+	":(glob)**/dist",
+] as const;
+export const EXCLUDED_NAME = /(^|\/)(\.venv|__pycache__|dist)$/;
