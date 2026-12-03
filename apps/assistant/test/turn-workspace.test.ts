@@ -151,7 +151,6 @@ it("打码之后真正要发送的事件超限：不提交（分支不动）、�
 		turnNumber(2, () => false),
 		30_000,
 	);
-	expect(done?.tooMany).toBeDefined();
-	expect(done?.event).toBeUndefined();
+	expect(done?.event).toMatchObject({ type: "notice", kind: "commit_skipped" });
 	expect(safeGit(workdir, "rev-parse", "HEAD").trim()).toBe(head);
 });

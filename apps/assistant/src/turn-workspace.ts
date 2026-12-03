@@ -253,7 +253,7 @@ export class TurnWorkspace {
 				this.deps.log(
 					`会话 ${session.id} 第 ${turn.number} 轮：工作区里的改动太多，没有提交（${tooManyText(outcome.tooMany)}）`,
 				);
-				return { tooMany: outcome.tooMany };
+				return { event: tooManyNotice(outcome.tooMany) };
 			}
 			this.#remember(session, address, workdir, outcome.recorded);
 			this.setClean(turn, true);
@@ -283,7 +283,7 @@ function tooManyText(tooMany: { files?: number }): string {
 }
 
 /** 改动太多、这一轮没有提交（#752）：时间线上的提示，在 `turn_end` 之前。 */
-export function tooManyNotice(tooMany: { files?: number }): AssistantEvent {
+function tooManyNotice(tooMany: { files?: number }): AssistantEvent {
 	const size = tooMany.files === undefined ? "文件太多" : `${tooMany.files} 个文件`;
 	return {
 		type: "notice",

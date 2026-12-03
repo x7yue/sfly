@@ -41,7 +41,7 @@ import { quote, type Steer, SteerBook } from "./steers.js";
 import { summarize, Transcript } from "./transcript.js";
 import { TurnTranslator } from "./translate.js";
 import type { TurnConfig } from "./turn-config.js";
-import { TurnWorkspace, tooManyNotice } from "./turn-workspace.js";
+import { TurnWorkspace } from "./turn-workspace.js";
 import type { UpstreamError } from "./upstream-error.js";
 
 // 拆到 session-options.ts 之前就从这里导出的名字。
@@ -115,7 +115,7 @@ export class SessionManager {
 		this.#settleMs = options.abortSettleMs ?? ASSISTANT_ABORT_SETTLE_MS;
 		this.#stopWaitMs = options.stopWaitMs ?? ASSISTANT_STOP_WAIT_MS;
 		this.#logs = new LogRedaction(options);
-		// 构造的先后和拆之前一样：RecordedCommits 在建 sessions/ 目录之前（它的构造不碰磁盘）。
+		// 构造的先后和拆之前一样：RecordedCommits 在建 sessions/ 目录、清理上次留下的东西之前（它的构造不碰磁盘）。
 		this.#workspace = new TurnWorkspace({
 			clock: this.#clock,
 			stopWaitMs: this.#stopWaitMs,
@@ -1131,7 +1131,7 @@ export class SessionManager {
 	}
 
 	/**
-	 * 发 `platform`（`commit`）事件（有的话，改动太多时是 `commit_skipped` 提示）和 `turn_end`，收尾，执行 `after`。没有改动、工作区里有嵌套仓库时 `turn_end` 带上它们的路径（#786）。
+	 * 发提交的事件（`platform` 的 `commit`；改动太多时是 `commit_skipped` 提示）和 `turn_end`，收尾，执行 `after`；没有改动时 `turn_end` 带嵌套仓库的路径（#786）。
 	 */
 	#conclude(
 		session: Session,
@@ -1141,7 +1141,6 @@ export class SessionManager {
 		after: (() => void) | undefined,
 	): void {
 		if (commit?.event) this.#emit(session, turn, commit.event);
-		if (commit?.tooMany) this.#emit(session, turn, tooManyNotice(commit.tooMany));
 		const nested = commit?.nested;
 		const t = turn.translator;
 		this.#emit(session, turn, {
