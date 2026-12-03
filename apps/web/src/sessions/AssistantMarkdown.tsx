@@ -50,7 +50,7 @@ import { FollowContext } from "./timeline-follow";
  *   抛的错都退回纯文字，只坏这一条，别的条目照常。失败过的这一条逐字出现时不每次都重试（每次重试是 0.1 到 0.4 秒的失败），整条消息到了再试一次。
  *   纯文字照样经 `UntrustedText`；
  * - **解析有时间预算**（#769，`markdown-budget.ts`）：上面几道是按写法拦的，模型写得出来的病态写法不止这几种（嵌套交替的强调、脚注里连写的 `>` 解析也是平方级）。
- *   通用的一道：长的文字（{@link GATE_MIN_CHARS} 个字符以上）先在 Web Worker 里用同一套解析试一遍，超过 500 毫秒就结束 Worker、这一条按纯文字显示；主线程只在 Worker 说
+ *   通用的一道：长的文字（{@link GATE_MIN_CHARS} 个字符以上）先在 Web Worker 里用同一套解析试一遍，超过 1500 毫秒就结束 Worker、这一条按纯文字显示；主线程只在 Worker 说
  *   「在预算内解析完了」之后才自己解析。结论按文字缓存；Worker 起不来时不拦，靠上面几道；
  * - **脚注**的标题和「回到正文」写中文（默认是英文的 `Footnotes`、`Back to reference 1`）。
  *

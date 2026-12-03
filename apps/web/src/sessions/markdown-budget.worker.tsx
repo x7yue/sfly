@@ -8,15 +8,28 @@ import { FOOTNOTES } from "./markdown-footnotes";
 export type BudgetRequest = { id: number; text: string };
 export type BudgetReply = { type: "ready" } | { type: "done"; id: number; ok: boolean };
 
+const render = (text: string) =>
+	renderToStaticMarkup(
+		<ReactMarkdown remarkPlugins={[remarkGfm]} remarkRehypeOptions={FOOTNOTES}>
+			{text}
+		</ReactMarkdown>,
+	);
+
+// 预热：刚起来的 Worker 第一次解析要编译、优化一遍，CPU 紧的时候这一遍比解析本身还久，会让一条正常的长文字超过预算。
+// 报告「ready」之前先用一小段带列表、表格、强调、脚注的文字走一遍；预算从发出文字起算，不含这一段。
+try {
+	render(
+		"# 标题\n\n- 一\n- *二* **三** `四` [五](https://example.com)\n\n| 列 | 值 |\n|---|---|\n| a | 1 |\n\n脚注[^1]\n\n[^1]: 说明",
+	);
+} catch {
+	// 预热出错不影响：后面每一条自己的结论照常给。
+}
+
 self.onmessage = (event: MessageEvent<BudgetRequest>) => {
 	const { id, text } = event.data;
 	let ok = true;
 	try {
-		renderToStaticMarkup(
-			<ReactMarkdown remarkPlugins={[remarkGfm]} remarkRehypeOptions={FOOTNOTES}>
-				{text}
-			</ReactMarkdown>,
-		);
+		render(text);
 	} catch {
 		// 爆栈、解析出错：和超时一样，这一条按纯文字显示。
 		ok = false;

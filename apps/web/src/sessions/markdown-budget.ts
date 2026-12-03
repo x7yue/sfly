@@ -7,8 +7,8 @@
 
 import type { BudgetReply, BudgetRequest } from "./markdown-budget.worker";
 
-/** 解析的时间预算（毫秒）：正常的 100 KB Markdown 热了之后约 116 毫秒（#769 量的）；Worker 刚起来、CPU 紧时慢几倍，所以留 500：卡的只是 Worker，页面不受影响，预算只决定一条话多久之内显示成排好版的样子。 */
-const BUDGET_MS = 500;
+/** 解析的时间预算（毫秒）：正常的 100 KB Markdown 热了之后约 116 毫秒（#769 量的）；Worker 刚起来、CPU 紧时慢几倍，所以留 1500（CI 的慢机器上 60 KB 的正常文字冷启动要几百毫秒；病态的写法要几秒到几十秒）：卡的只是 Worker，页面不受影响，预算只决定一条话多久之内显示成排好版的样子。 */
+const BUDGET_MS = 1500;
 /** 不到这么多个字符的文字不过预算这一关。 */
 export const GATE_MIN_CHARS = 4000;
 /** Worker 加载完（模块下载、初始化）最多等多久；不算在预算里。超过按「起不来」处理。 */
