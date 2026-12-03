@@ -50,7 +50,7 @@ import { FollowContext } from "./timeline-follow";
  *   抛的错都退回纯文字，只坏这一条，别的条目照常。失败过的这一条逐字出现时不每次都重试（每次重试是 0.1 到 0.4 秒的失败），整条消息到了再试一次。
  *   纯文字照样经 `UntrustedText`；
  * - **解析有时间预算**（#769，`markdown-budget.ts`）：上面几道是按写法拦的，模型写得出来的病态写法不止这几种（嵌套交替的强调、脚注里连写的 `>` 解析也是平方级）。
- *   通用的一道：长的文字（{@link GATE_MIN_CHARS} 个字符以上）先在 Web Worker 里用同一套解析试一遍，超过 200 毫秒就结束 Worker、这一条按纯文字显示；主线程只在 Worker 说
+ *   通用的一道：长的文字（{@link GATE_MIN_CHARS} 个字符以上）先在 Web Worker 里用同一套解析试一遍，超过 500 毫秒就结束 Worker、这一条按纯文字显示；主线程只在 Worker 说
  *   「在预算内解析完了」之后才自己解析。结论按文字缓存；Worker 起不来时不拦，靠上面几道；
  * - **脚注**的标题和「回到正文」写中文（默认是英文的 `Footnotes`、`Back to reference 1`）。
  *
@@ -85,7 +85,7 @@ export function AssistantMarkdown({
 
 /**
  * 解析预算（#769，`markdown-budget.ts`）：长的文字先在 Web Worker 里试解析，超过时限按纯文字显示。返回 `ok` 的那一段文字
- * （量的时候逐字出现的文字又变长了，先照上一段量过的显示，量完再换）；还没有结论、或没量过任何一段是 null（先显示纯文字）。
+ * （还没有结论是 null，先显示纯文字；逐字出现的文字又变长了，先量新的，旧的没开始量就撤掉）。
  * 短文字、没有 Worker 的环境、Worker 起不来：直接放行。
  */
 function useParseBudget(text: string): { text: string; ok: boolean } | null {
@@ -95,14 +95,14 @@ function useParseBudget(text: string): { text: string; ok: boolean } | null {
 	useEffect(() => {
 		if (budget === null || known !== undefined) return;
 		let alive = true;
-		void budget.check(text).then((verdict) => {
-			if (!alive) return;
-			// null：被更新的文字顶掉了，或 Worker 起不来（不拦）。
-			if (verdict === null && budget.cached(text) === undefined) setSettled({ text, ok: true });
-			else if (verdict !== null) setSettled({ text, ok: verdict });
+		const { verdict, cancel } = budget.check(text);
+		void verdict.then((result) => {
+			// null：Worker 起不来，不拦（靠静态的几道）。
+			if (alive) setSettled({ text, ok: result ?? true });
 		});
 		return () => {
 			alive = false;
+			cancel();
 		};
 	}, [budget, text, known]);
 	if (budget === null) return { text, ok: true };

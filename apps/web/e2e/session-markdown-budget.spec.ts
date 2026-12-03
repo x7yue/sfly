@@ -12,11 +12,11 @@ test("解析预算（#769）：嵌套交替的强调、脚注里连写的 `>`（
 	const usage = { input: 1, output: 1, cache_read: 0, cache_write: 0 };
 	// 修之前：4000 层（28 KB）的强调 3.4 秒、10 万个 `>`（脚注里）3.8 秒；两条都比 `AssistantMarkdown.tsx` 里行首和括号的静态检查认得出的写法更隐蔽。
 	const slow = [`${"*a **a ".repeat(4000)}`, `正文[^a]\n\n[^a]: ${">".repeat(100_000)} 最里面`];
-	// 正常的长 Markdown：约 100 KB，一百多个小节，有列表、行内代码、表格，渲染出来要有结构（不是纯文字）。
+	// 正常的长 Markdown：约 60 KB（字符数），七百个小节（再大一点在 CI 的慢机器上离 200 毫秒的预算太近），有列表、行内代码、表格，渲染出来要有结构（不是纯文字）。
 	const section = (i: number) =>
 		`## 第 ${i} 节\n\n这一节说明 \`item_${i}\` 的行为，**加粗**和*强调*。\n\n- 一\n- 二\n\n| 列 | 值 |\n|---|---|\n| a | ${i} |\n\n`;
-	const normal = Array.from({ length: 400 }, (_, i) => section(i)).join("");
-	expect(normal.length).toBeGreaterThan(60_000);
+	const normal = Array.from({ length: 700 }, (_, i) => section(i)).join("");
+	expect(normal.length).toBeGreaterThan(55_000);
 	const events: SessionEventBody[] = [
 		{
 			type: "user_message",
@@ -48,6 +48,6 @@ test("解析预算（#769）：嵌套交替的强调、脚注里连写的 `>`（
 	await expect(messages.nth(2).locator("table").first()).toBeVisible();
 	await expect(messages.nth(2).locator('[data-fallback="plain"]')).toHaveCount(0);
 	await expect(messages.nth(2).locator("li").first()).toBeVisible();
-	// 两条病态的各自最多一个预算（200 毫秒）加开销，整页几秒内能用（耗时只作上限）。
+	// 两条病态的各自最多一个预算（500 毫秒）加开销，整页几秒内能用（耗时只作上限）。
 	expect(Date.now() - start).toBeLessThan(15_000);
 });

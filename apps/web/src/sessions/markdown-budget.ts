@@ -7,8 +7,8 @@
 
 import type { BudgetReply, BudgetRequest } from "./markdown-budget.worker";
 
-/** 解析的时间预算（毫秒）：正常的 100 KB Markdown 约 116 毫秒（#769 量的）。 */
-const BUDGET_MS = 200;
+/** 解析的时间预算（毫秒）：正常的 100 KB Markdown 热了之后约 116 毫秒（#769 量的）；Worker 刚起来、CPU 紧时慢几倍，所以留 500：卡的只是 Worker，页面不受影响，预算只决定一条话多久之内显示成排好版的样子。 */
+const BUDGET_MS = 500;
 /** 不到这么多个字符的文字不过预算这一关。 */
 export const GATE_MIN_CHARS = 4000;
 /** Worker 加载完（模块下载、初始化）最多等多久；不算在预算里。超过按「起不来」处理。 */
@@ -27,13 +27,14 @@ export interface Budget {
 	/** 已经量过的结论；没量过是 undefined。 */
 	cached(text: string): boolean | undefined;
 	/**
-	 * 量一下这段文字：true 在预算内解析完了，false 超时或解析出错（按纯文字显示），null 被后来的请求顶掉了或 Worker 起不来（不拦）。
-	 * 同一时刻只有一个在量，排队的只留最新的一个。
+	 * 量一下这段文字：`verdict` 兑现 true 是在预算内解析完了，false 是超时或解析出错（按纯文字显示），null 是 Worker 起不来（不拦）。
+	 * 同一时刻只有一个在量，别的按先后排队（同一段文字合在一起量一次）；`cancel` 把还没开始量的撤掉（页面上这一条的文字又变了、
+	 * 或者不显示了），已经在量的照量完（结论照样缓存）。**不会有「被顶掉」的情况**：一个会话页上有好几条长的话时每一条都要量。
 	 */
-	check(text: string): Promise<boolean | null>;
+	check(text: string): { verdict: Promise<boolean | null>; cancel(): void };
 }
 
-type Job = { text: string; resolvers: ((verdict: boolean | null) => void)[] };
+type Job = { text: string; resolvers: Set<(verdict: boolean | null) => void> };
 
 export function createBudget(
 	spawn: () => BudgetWorker,
@@ -45,7 +46,7 @@ export function createBudget(
 	let worker: BudgetWorker | null = null;
 	let ready: Promise<boolean> | null = null;
 	let running: Job | null = null;
-	let waiting: Job | null = null;
+	const waiting: Job[] = [];
 	let nextId = 0;
 
 	const remember = (text: string, verdict: boolean) => {
@@ -118,9 +119,7 @@ export function createBudget(
 	}
 
 	async function pump(): Promise<void> {
-		while (waiting !== null) {
-			const job: Job = waiting;
-			waiting = null;
+		for (let job = waiting.shift(); job !== undefined; job = waiting.shift()) {
 			running = job;
 			let verdict: boolean | null;
 			if (!(await start()) || worker === null) {
@@ -138,17 +137,28 @@ export function createBudget(
 		cached: (text) => cache.get(text),
 		check(text) {
 			const known = cache.get(text);
-			if (known !== undefined) return Promise.resolve(known);
-			return new Promise((resolve) => {
-				if (running?.text === text) {
-					running.resolvers.push(resolve);
-					return;
-				}
-				// 排队的只留最新的：被顶掉的那个得到 null（页面已经在等更新的文字了）。
-				if (waiting !== null) for (const r of waiting.resolvers) r(null);
-				waiting = { text, resolvers: [resolve] };
-				if (running === null) void pump();
+			if (known !== undefined) return { verdict: Promise.resolve(known), cancel() {} };
+			let resolve!: (verdict: boolean | null) => void;
+			const verdict = new Promise<boolean | null>((r) => {
+				resolve = r;
 			});
+			const job =
+				running?.text === text
+					? running
+					: (waiting.find((j) => j.text === text) ?? { text, resolvers: new Set() });
+			job.resolvers.add(resolve);
+			if (job !== running && !waiting.includes(job)) {
+				waiting.push(job);
+				if (running === null) void pump();
+			}
+			return {
+				verdict,
+				cancel() {
+					job.resolvers.delete(resolve);
+					const at = waiting.indexOf(job);
+					if (at >= 0 && job.resolvers.size === 0) waiting.splice(at, 1);
+				},
+			};
 		},
 	};
 }
