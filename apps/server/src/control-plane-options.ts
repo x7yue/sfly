@@ -25,6 +25,14 @@ export interface ControlPlaneOptions extends FeishuClientOptions {
 	grpc?: ListenOptions;
 	/** Agent 网关收一条消息最多多少字节（默认 `AGENT_MESSAGE_MAX_BYTES`，80 MiB）：测试用小的上限试超限。 */
 	agentMessageMaxBytes?: number;
+	/** Agent 网关握手的时限（毫秒，默认 10 秒，#724）：测试里用短的试超时。 */
+	agentHandshakeTimeoutMs?: number;
+	/** 握手那一条消息最多多少字节（默认 1 MiB，#724）：测试里用小的试超限。 */
+	agentHandshakeMaxBytes?: number;
+	/** Agent 网关同时开着的连接数上限（默认 4096，#724）。 */
+	agentMaxConnections?: number;
+	/** 同一个来源上同时没完成握手的连接数上限（默认 256，#724）。 */
+	agentMaxPrehandshakePerSource?: number;
 	/**
 	 * 打开 Fastify 的日志和控制面自己的控制台输出；给 `{ stream }` 时 Fastify 的日志写进这个流（测试用它检查日志里
 	 * 没有哈希、令牌这类不该出现的内容），控制台输出照常。

@@ -630,12 +630,31 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	// 握手之前超限的日志的限频（同一个来源地址 10 秒一行，最多记 1000 个来源）。
 	const tooLargeLog = new SourceLogLimit(10_000, 1000);
 	const belowMinimumLog = new SourceLogLimit(10 * 60_000, 1000);
+	// 握手之前被拒绝、关闭的连接（时限到了、连接数超限，#724）：没有认证，可以不停地重复，所以按「原因加来源地址」限频，同样 10 秒一行。
+	const refusedLog = new SourceLogLimit(10_000, 1000);
 	let gateway: Awaited<ReturnType<typeof startAgentGateway>>;
 	try {
 		gateway = await startAgentGateway({
 			host: options.grpc?.host ?? "127.0.0.1",
 			port: options.grpc?.port ?? 0,
 			readMaxBytes: options.agentMessageMaxBytes,
+			handshakeTimeoutMs: options.agentHandshakeTimeoutMs,
+			handshakeMaxBytes: options.agentHandshakeMaxBytes,
+			maxConnections: options.agentMaxConnections,
+			maxPrehandshakePerSource: options.agentMaxPrehandshakePerSource,
+			// 只写原因和来源地址（没有认证、不知道是谁），不带任何内容；同一个来源同一个原因 10 秒写一行，带上省掉的次数。
+			onPreHandshakeRefused: ({ source, reason }) => {
+				const admitted = refusedLog.admit(`${reason} ${source}`, clock.now().getTime());
+				if (admitted === undefined) return;
+				const skipped =
+					admitted.suppressed > 0 ? `（这个来源地址之前还有 ${admitted.suppressed} 次没有写）` : "";
+				const what = {
+					handshake_timeout: "没有在时限内完成握手，关闭这条连接",
+					too_many_connections: "被拒绝：Agent 网关的连接数已到上限",
+					too_many_unauthenticated_from_source: "被拒绝：这个来源地址上还没完成握手的连接太多",
+				}[reason];
+				logError(`sfly: 来源地址 ${source} 的连接（握手之前）${what}${skipped}`);
+			},
 			// 只写是哪台 Agent（握手之前是来源地址）、声明的大小和上限，不带消息的任何内容。
 			// 握手之前的（没有认证）按来源地址限频：同一个来源在一个窗口里只写一行，带上这段时间里省掉的次数。
 			onMessageTooLarge: ({ agent, source, size, limit }) => {

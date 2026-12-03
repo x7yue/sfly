@@ -92,6 +92,38 @@ export const AGENT_MESSAGE_MAX_BYTES = 80 * 1024 * 1024;
  */
 export const AGENT_MAX_CONCURRENT_STREAMS = 4;
 
+/**
+ * 握手的时限（#724）：连上之后这么久还没有完成握手（发来合格的 Hello、认证通过、登记上）的连接被关掉，不论卡在哪一步：不发任何东西、
+ * 只发半条消息、开了流不发 Hello。真实的 Agent 连上就发 Hello，认证是一次查库，10 秒绰绰有余。
+ */
+const AGENT_HANDSHAKE_TIMEOUT_MS = 10_000;
+
+/**
+ * 握手那一条消息（Hello）的大小上限（#724）：1 MiB，认证通过之后才用正常的上限（{@link AGENT_MESSAGE_MAX_BYTES}）。Hello 里是名称、版本、
+ * 已装的节点包和开发包的清单、能力，几十到几百个节点包也只有几十 KiB。没有认证的连接不能让控制面为它留 80 MiB 的缓冲区：
+ * 连接库按声明的长度收一条消息，所以在它之前先看一眼长度前缀（{@link guardFirstMessage}）。
+ */
+const AGENT_HANDSHAKE_MAX_BYTES = 1024 * 1024;
+
+/**
+ * 同时开着的连接数上限（#724，`net.Server.maxConnections`）：超过的新连接在建立时就被丢掉，不进 HTTP/2。真实的 Agent 一台一条连接，
+ * 几千台也在它以内；它是兜底，防的是没有认证的连接把文件描述符和内存占满。部署上仍建议由前面的防火墙、代理只放内网的 Agent 进来
+ * （用户文档「部署控制面」）。
+ */
+const AGENT_MAX_CONNECTIONS = 4096;
+
+/**
+ * 同一个来源地址上同时还没完成握手的连接数上限（#724）：一个来源不能用没握手的连接把名额占满，让别的 Agent 连不上。握手的时限一到这些
+ * 连接就释放。控制面重启时同一个代理后面的 Agent 会一起重连，所以数字留得宽。
+ */
+const AGENT_MAX_PREHANDSHAKE_PER_SOURCE = 256;
+
+/** 握手之前就被拒绝或关闭的连接：只有来源地址和原因（没有认证，不知道是谁；不带任何消息的内容）。 */
+interface PreHandshakeRefusal {
+	source: string;
+	reason: "handshake_timeout" | "too_many_connections" | "too_many_unauthenticated_from_source";
+}
+
 /** 一条消息超过上限、这条连接被关闭：只有哪台 Agent、来源地址、声明的大小和上限，没有消息的任何内容。 */
 interface MessageTooLarge {
 	/** 哪台 Agent；握手（Hello）之前还不知道。 */
@@ -119,6 +151,16 @@ export interface AgentGatewayOptions {
 	readMaxBytes?: number;
 	/** 一条消息超过上限、这条连接被关闭时调用（写一行日志用）。 */
 	onMessageTooLarge?: (event: MessageTooLarge) => void;
+	/** 握手的时限（默认 {@link AGENT_HANDSHAKE_TIMEOUT_MS}）。 */
+	handshakeTimeoutMs?: number;
+	/** 握手那一条消息最多多少字节（默认 {@link AGENT_HANDSHAKE_MAX_BYTES}）。 */
+	handshakeMaxBytes?: number;
+	/** 同时开着的连接数上限（默认 {@link AGENT_MAX_CONNECTIONS}）。 */
+	maxConnections?: number;
+	/** 同一个来源上同时没完成握手的连接数上限（默认 {@link AGENT_MAX_PREHANDSHAKE_PER_SOURCE}）。 */
+	maxPrehandshakePerSource?: number;
+	/** 握手之前的连接被拒绝或关闭时调用（写一行日志用；调用方要按来源限频：没有认证的连接可以重复这件事）。 */
+	onPreHandshakeRefused?: (event: PreHandshakeRefusal) => void;
 	/** 控制面给人用的地址（拒绝版本太旧的 Agent 时，报错里的安装命令用它）。 */
 	controlPlaneUrl?: () => string;
 	/** 版本太旧的 Agent 握手被拒绝时调用（写一行日志用）。 */
@@ -130,17 +172,57 @@ const remoteAddressKey = createContextKey<string | undefined>(undefined, {
 	description: "agent connection source address",
 });
 
+/** 握手上限的错误：文字和连接库的一样，{@link tooLargeSize} 一并认得。 */
+const tooLargeMessage = (size: number, limit: number) =>
+	`message size ${size} is larger than configured readMaxBytes ${limit}`;
+
 /**
- * 连接库读请求流时遇到的「消息超过 `readMaxBytes`」：是的话返回声明的大小，不是返回 null。
- * 库的错误文字是 `message size <声明的大小> is larger than configured readMaxBytes <上限>`，错误码 `resource_exhausted`。
+ * 连接库读请求流时遇到的「消息超过 `readMaxBytes`」（或 {@link guardFirstMessage} 对握手消息报的同样的错）：是的话返回声明的大小和当时的
+ * 上限，不是返回 null。库的错误文字是 `message size <声明的大小> is larger than configured readMaxBytes <上限>`，错误码 `resource_exhausted`。
  * 网关不接受压缩（`acceptCompression: []`），所以没有「解压之后才超限」这一种：大小总是线上的长度前缀声明的。
  */
-function tooLargeSize(error: unknown): { size: number } | null {
+function tooLargeSize(error: unknown): { size: number; limit: number } | null {
 	if (!(error instanceof ConnectError) || error.code !== Code.ResourceExhausted) return null;
-	const size = /^message size (\d+) is larger than configured readMaxBytes /.exec(
+	const found = /^message size (\d+) is larger than configured readMaxBytes (\d+)/.exec(
 		error.rawMessage,
-	)?.[1];
-	return size === undefined ? null : { size: Number(size) };
+	);
+	return found ? { size: Number(found[1]), limit: Number(found[2]) } : null;
+}
+
+/** 握手完成时调用（清掉这条连接的握手时限、不再算没握手的连接）。 */
+const handshakeDoneKey = createContextKey<() => void>(() => {}, {
+	description: "agent connection handshake done",
+});
+
+/**
+ * 请求体的第一条消息（gRPC 的 5 字节前缀加内容）声明的长度超过 `max` 时让读请求体的人收到 `resource_exhausted`（和连接库超限时的
+ * 错误一样），不先把它收下来。连接库的 `readMaxBytes` 对整条流是一个数：握手之后的消息要用大的，但握手那一条（Hello）不需要，
+ * 在认证之前不该为它留那么大的缓冲区（#724）。第一条消息收完之后的数据原样放行。
+ */
+async function* guardFirstMessage(
+	body: AsyncIterable<Uint8Array>,
+	max: number,
+): AsyncGenerator<Uint8Array> {
+	const head = Buffer.alloc(5);
+	let got = 0;
+	let declared: number | undefined;
+	let payload = 0;
+	let done = false;
+	for await (const chunk of body) {
+		if (!done) {
+			let i = 0;
+			while (got < 5 && i < chunk.length) head[got++] = chunk[i++] as number;
+			if (got === 5 && declared === undefined) {
+				declared = head.readUInt32BE(1);
+				if (declared > max) {
+					throw new ConnectError(tooLargeMessage(declared, max), Code.ResourceExhausted);
+				}
+			}
+			payload += chunk.length - i;
+			if (declared !== undefined && payload >= declared) done = true;
+		}
+		yield chunk;
+	}
 }
 
 /** proto 的 RunningTask（Hello、Heartbeat 里 Agent 手上的任务）。 */
@@ -162,11 +244,12 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 		): AsyncIterable<ServerMessage> {
 			const inbound = requests[Symbol.asyncIterator]();
 			const source = sourceAddress(context.values.get(remoteAddressKey));
-			const limit = options.readMaxBytes ?? AGENT_MESSAGE_MAX_BYTES;
 			/** 读请求流时遇到消息超过上限：报告（只有哪台 Agent、来源地址、大小和上限）；是返回 true。 */
 			const reportTooLarge = (error: unknown, agent?: string): boolean => {
 				const found = tooLargeSize(error);
-				if (found) options.onMessageTooLarge?.({ agent, source, size: found.size, limit });
+				if (found) {
+					options.onMessageTooLarge?.({ agent, source, size: found.size, limit: found.limit });
+				}
 				return found !== null;
 			};
 			// 握手之前的第一条消息就超过上限：还不知道是哪台 Agent，写来源地址；这个错误本身就让流以 resource_exhausted 结束。
@@ -282,6 +365,8 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 				}
 				throw error;
 			}
+			// 握手完成：从这里起这条连接是认证过的、登记上了的 Agent，不再受握手的时限和没握手的连接数管（#724）。
+			context.values.get(handshakeDoneKey)();
 			context.signal.addEventListener("abort", () => conn.close());
 
 			// 入站消息在后台逐条处理；请求流结束或断线时注销连接。消息超过上限时记下这个错误：注销连接、出站队列结束之后，
@@ -341,6 +426,26 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 			`Agent 网关的 readMaxBytes 要是 1 到 4294967295 的整数，不是 ${readMaxBytes}`,
 		);
 	}
+	const handshakeTimeoutMs = options.handshakeTimeoutMs ?? AGENT_HANDSHAKE_TIMEOUT_MS;
+	// 握手那一条的上限不会比整条流的上限还大（部署者把整条流的上限设得更小时以它为准）。
+	const handshakeMaxBytes = Math.min(
+		options.handshakeMaxBytes ?? AGENT_HANDSHAKE_MAX_BYTES,
+		readMaxBytes,
+	);
+	const maxPrehandshakePerSource =
+		options.maxPrehandshakePerSource ?? AGENT_MAX_PREHANDSHAKE_PER_SOURCE;
+	// 没完成握手的连接：来源、握手时限的计时器。完成握手、连接关了、被拒绝都从这里拿掉。
+	const pending = new Map<http2.ServerHttp2Session, { source: string; timer: NodeJS.Timeout }>();
+	const pendingBySource = new Map<string, number>();
+	const settle = (session: http2.ServerHttp2Session) => {
+		const entry = pending.get(session);
+		if (entry === undefined) return;
+		clearTimeout(entry.timer);
+		pending.delete(session);
+		const left = (pendingBySource.get(entry.source) ?? 1) - 1;
+		if (left <= 0) pendingBySource.delete(entry.source);
+		else pendingBySource.set(entry.source, left);
+	};
 	const handler = connectNodeAdapter({
 		readMaxBytes,
 		// 不接受压缩（库默认接受 gzip 和 br）：压缩让一条线上很小的消息就把内存真的写到接近上限，而且在握手之前就能做。
@@ -350,18 +455,59 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 		routes(router) {
 			router.service(AgentGateway, gatewayService(options));
 		},
-		contextValues: (req) => createContextValues().set(remoteAddressKey, req.socket.remoteAddress),
+		contextValues: (req) => {
+			const session = (req as { stream?: { session?: http2.ServerHttp2Session } }).stream?.session;
+			return createContextValues()
+				.set(remoteAddressKey, req.socket.remoteAddress)
+				.set(handshakeDoneKey, () => session && settle(session));
+		},
 	});
 	// 每条连接上同时能开的流数：一台 Agent 一条连接、一条 Session 流（重连是新连接），留一点余量。库和 Node 的默认是
 	// 4294967295：一个没有认证的连接可以同时开几百条流、每条各声明一个接近上限的长度，按声明的长度留出的缓冲区就是这么多。
 	const server = http2.createServer(
 		{ settings: { maxConcurrentStreams: AGENT_MAX_CONCURRENT_STREAMS } },
-		handler,
+		(req, res) => {
+			// 握手那一条消息的上限更小（见 {@link guardFirstMessage}）：连接库读请求体用的是 `req.iterator()`。
+			const target = req as unknown as {
+				iterator: (options?: object) => AsyncIterable<Uint8Array>;
+			};
+			const original = target.iterator.bind(req);
+			target.iterator = (iteratorOptions) =>
+				guardFirstMessage(original(iteratorOptions), handshakeMaxBytes);
+			handler(req, res);
+		},
 	);
+	server.maxConnections = options.maxConnections ?? AGENT_MAX_CONNECTIONS;
+	// 超过连接数上限的新连接在建立时就被丢掉（Node 的 `drop` 事件）：没有 HTTP/2 的会话可言，只有来源地址。
+	server.on("drop", (data) => {
+		options.onPreHandshakeRefused?.({
+			source: sourceAddress(data?.remoteAddress),
+			reason: "too_many_connections",
+		});
+	});
 	const sessions = new Set<http2.ServerHttp2Session>();
 	server.on("session", (session) => {
+		const source = sourceAddress(session.socket.remoteAddress);
+		// 同一个来源上没握手的连接太多：这一条不要。
+		if ((pendingBySource.get(source) ?? 0) >= maxPrehandshakePerSource) {
+			options.onPreHandshakeRefused?.({ source, reason: "too_many_unauthenticated_from_source" });
+			session.destroy();
+			return;
+		}
 		sessions.add(session);
-		session.on("close", () => sessions.delete(session));
+		session.on("close", () => {
+			sessions.delete(session);
+			settle(session);
+		});
+		// 握手的时限：到点还没完成握手就关掉（不发任何东西、只发半条消息、开了流不发 Hello 都一样）。
+		const timer = setTimeout(() => {
+			if (!pending.has(session)) return;
+			options.onPreHandshakeRefused?.({ source, reason: "handshake_timeout" });
+			session.destroy();
+		}, handshakeTimeoutMs);
+		timer.unref();
+		pending.set(session, { source, timer });
+		pendingBySource.set(source, (pendingBySource.get(source) ?? 0) + 1);
 	});
 
 	// 监听不了时的说明只有变量名、端口和错误码（util/listen-error.ts）：Node 的报错会把监听地址原样带出来。
