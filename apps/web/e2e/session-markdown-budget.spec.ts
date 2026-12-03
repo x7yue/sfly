@@ -46,15 +46,50 @@ test("解析预算（#769）：嵌套交替的强调、脚注里连写的 `>`（
 			for (const entry of list.getEntries()) tasks.push(Math.round(entry.duration));
 		}).observe({ entryTypes: ["longtask"] });
 	});
+	// 扣住发给 Worker 的消息：页面确实在等 Worker 的结论时（`data-pending`）才打字，打完读回值，再放行。
+	// 只等消息数量对上不能证明输入发生在等待期间（三条可能已经量完）。
+	// （页面对每条的计时从发出消息起算，扣住的这段是几百毫秒的打字，远小于 1500 毫秒的预算；
+	// 真超了也只是先退回纯文字，下面第一条本来就接受。）
+	await page.addInitScript(() => {
+		const hold = window as unknown as {
+			__hold: boolean;
+			__held: Array<() => void>;
+			__releaseWorkers: () => void;
+		};
+		hold.__hold = true;
+		hold.__held = [];
+		const RealWorker = window.Worker;
+		window.Worker = class extends RealWorker {
+			constructor(url: string | URL, options?: WorkerOptions) {
+				super(url, options);
+				const post = this.postMessage.bind(this) as (...args: unknown[]) => void;
+				this.postMessage = ((...args: unknown[]) => {
+					if (hold.__hold) hold.__held.push(() => post(...args));
+					else post(...args);
+				}) as Worker["postMessage"];
+			}
+		};
+		hold.__releaseWorkers = () => {
+			hold.__hold = false;
+			for (const send of hold.__held.splice(0)) send();
+		};
+	});
 	await page.goto(`/sessions/${id}`);
 	const messages = page.getByTestId("assistant-message");
 	await expect(messages).toHaveCount(3);
-	// 解析期间页面有响应：这时（几条长话还在量）就能在输入框里打字，打字用的时间只作上限。
+	// 三条都在等 Worker（还没有任何结论）：这时输入。
+	const waiting = page.locator("[data-pending]");
+	await expect(waiting).toHaveCount(3);
 	const typing = Date.now();
 	const composer = page.getByRole("textbox", { name: "接着说" });
 	await composer.fill("解析期间照样能打字");
 	await expect(composer).toHaveValue("解析期间照样能打字");
+	// 读回值之后仍在等：输入确实发生在等待期间。
+	await expect(waiting).toHaveCount(3);
 	expect(Date.now() - typing, "解析期间打字").toBeLessThan(10_000);
+	await page.evaluate(() =>
+		(window as unknown as { __releaseWorkers: () => void }).__releaseWorkers(),
+	);
 	// 第一条（嵌套强调）：限定时间内离开等待（`data-pending`）。现在的解析它是线性的，量得过就排版成段落，不必人为强制退回纯文字；
 	// 量不过（慢机器）退回纯文字也行。两种都只是「不再在等」，不是最终状态里夹着等待占位。
 	await expect(messages.nth(0).locator("[data-pending]")).toHaveCount(0, { timeout: 20_000 });
