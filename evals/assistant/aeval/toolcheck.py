@@ -73,7 +73,8 @@ def step_results(session_dir: Path) -> list[dict[str, Any]]:
     return results
 
 
-# 平台臂每一步应该得到的结果：（应不应该报错，结果里应该包含的文字）。
+# 每一步应该得到的结果：（应不应该报错，结果里应该包含的文字）。两臂都按它查
+# （DECLARED_DIFFERENT 里的两步除外：同一个 pi、同一套工具，结果相同）；名字里的「P」是历史原因。
 EXPECT_P: dict[str, tuple[bool, str]] = {
     "write_new_dir": (False, "Successfully wrote"),
     "read_back": (False, "hello"),
@@ -86,6 +87,13 @@ EXPECT_P: dict[str, tuple[bool, str]] = {
     "bash_truncated": (False, "Full output:"),
     "read_full_output": (False, "5000"),
     "read_missing": (True, "ENOENT"),
+    # 后台进程：启动的三步和收尾各自只回一句；带 wait 的那一组启动之后，下一条命令里进程还活着
+    # （和前两组不同，那两组平台臂的进程随命令结束，见 DECLARED_DIFFERENT），两臂都是 200。
+    "bash_background": (False, "started"),
+    "bash_setsid_background": (False, "started"),
+    "bash_setsid_wait_background": (False, "started"),
+    "bash_setsid_wait_alive": (False, "200"),
+    "bash_cleanup": (False, "done"),
     # 平台不把工作区里的 skill 放进系统提示，但它还在工作台上，模型读得到。
     "read_skill": (False, "这份 skill 只在开发环境里"),
 }
@@ -108,11 +116,10 @@ def _short(text: str) -> str:
     return " ⏎ ".join(lines).replace("|", "\\|")[:240]
 
 
-# 臂 A 每一步应该得到的结果，写法同 EXPECT_P：没写的步骤和平台臂一样。两臂的工具是同一个 pi 的
-# 同一套实现，结果应当一样；写在这里的是有意的差别（环境变量那一行里 `AI_AGENT`、登录名是平台给
-# 会话命令设的，开发环境里没有）。
-EXPECT_A_DIFFERENT: dict[str, tuple[bool, str]] = {
-    "bash_cwd_env": (False, "hello"),
+# 这几步的结果里，下面这些行必须各自**整行**出现在两臂的输出里（只查「包含某个字」，方向错了也过：
+# `hello` 来自文件，不是工作目录或环境变量）。`command -v sfly uv` 那几行的路径随环境变，不查。
+EXPECT_LINES: dict[str, tuple[str, ...]] = {
+    "bash_cwd_env": ("hello", "remote", "/work", "agent=pi login=aeval_admin"),
 }
 
 # 已知两臂不一样、只记录结果的步骤（语义差别表第 12、13 条：平台臂的后台进程随这条命令结束，
@@ -120,16 +127,21 @@ EXPECT_A_DIFFERENT: dict[str, tuple[bool, str]] = {
 DECLARED_DIFFERENT = frozenset({"bash_background_alive", "bash_setsid_alive"})
 
 
-def meets(got: dict[str, Any] | None, expect: tuple[bool, str]) -> bool:
-    return got is not None and got["error"] == expect[0] and expect[1] in got["text"]
+def meets(
+    got: dict[str, Any] | None, expect: tuple[bool, str], lines: tuple[str, ...] = ()
+) -> bool:
+    if got is None or got["error"] != expect[0] or expect[1] not in got["text"]:
+        return False
+    have = {line.strip() for line in got["text"].splitlines()}
+    return all(line in have for line in lines)
 
 
 def compare_steps(
     steps: list[dict[str, Any]], outcome: dict[str, list[dict[str, Any]]]
 ) -> tuple[list[str], int]:
     """逐步对比两臂：返回表格的行和不符合的步骤数（影响退出码）。
-    不符合：任一臂缺这一步的结果；有预期的步骤里哪一臂不符合预期；没有预期、也不在
-    DECLARED_DIFFERENT 里的步骤两臂「报没报错」不一样（没声明的差异）。"""
+    不符合：任一臂缺这一步的结果；有预期的步骤里哪一臂不符合预期（含 EXPECT_LINES 里要整行出现的）；
+    没有预期、也不在 DECLARED_DIFFERENT 里的步骤两臂「报没报错」不一样（没声明的差异）。"""
     rows = [
         "| 步骤 | 工具 | 臂 A（本地） | 平台臂（远程） | 符合预期 |",
         "|---|---|---|---|---|",
@@ -149,9 +161,9 @@ def compare_steps(
         if got["a"] is None or got["p"] is None:
             ok, verdict = False, "否（缺这一步的结果）"
         elif expect_p is not None:
-            expect_a = EXPECT_A_DIFFERENT.get(step["id"], expect_p)
-            bad = [name for name, arm, e in (("臂 A", "a", expect_a), ("平台臂", "p", expect_p))
-                   if not meets(got[arm], e)]  # fmt: skip
+            lines = EXPECT_LINES.get(step["id"], ())
+            bad = [name for name, arm in (("臂 A", "a"), ("平台臂", "p"))
+                   if not meets(got[arm], expect_p, lines)]  # fmt: skip
             ok, verdict = not bad, "是" if not bad else f"否（{'、'.join(bad)}）"
         elif step["id"] in DECLARED_DIFFERENT:
             ok, verdict = True, "只记录（已知差别）"

@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from aeval import toolcheck
-from aeval.toolcheck import EXPECT_A_DIFFERENT, EXPECT_P, compare_steps
+from aeval.toolcheck import EXPECT_LINES, EXPECT_P, compare_steps
 
 STEPS = json.loads(
     (Path(toolcheck.__file__).parent.parent / "container" / "toolcheck.json").read_text()
@@ -20,13 +20,14 @@ def result(error: bool, text: str) -> dict[str, Any]:
 
 
 def good_outcome() -> dict[str, list[dict[str, Any]]]:
-    """两臂都符合预期：有预期的步骤放预期的文字，别的步骤两臂都不报错。"""
+    """两臂都符合预期：有预期的步骤放预期的文字（要整行出现的补上那几行），别的步骤两臂都不报错。"""
     arms: dict[str, list[dict[str, Any]]] = {"a": [], "p": []}
     for step in STEPS:
-        expect_p = EXPECT_P.get(step["id"])
-        expect_a = EXPECT_A_DIFFERENT.get(step["id"], expect_p)
-        arms["p"].append(result(*expect_p) if expect_p else result(False, "ok"))
-        arms["a"].append(result(*expect_a) if expect_a else result(False, "ok"))
+        expect = EXPECT_P.get(step["id"])
+        lines = "\n".join(EXPECT_LINES.get(step["id"], ()))
+        text = f"{expect[1]}\n{lines}" if expect else "ok"
+        for arm in arms:
+            arms[arm].append(result(expect[0] if expect else False, text))
     return arms
 
 
@@ -62,12 +63,21 @@ def test_platform_arm_not_as_expected_fails() -> None:
     assert failed == 1
 
 
-def test_an_undeclared_difference_fails() -> None:
+def test_a_step_that_is_not_as_expected_in_arm_a_fails_even_for_a_background_step() -> None:
     outcome = good_outcome()
     outcome["a"][index("bash_cleanup")] = result(True, "boom")
-    rows, failed = compare_steps(STEPS, outcome)
+    _, failed = compare_steps(STEPS, outcome)
     assert failed == 1
-    assert any("没声明的差异" in row for row in rows)
+
+
+def test_a_step_without_any_expectation_must_not_differ_in_whether_it_errors() -> None:
+    # 剧本以后加的步骤还没有预期、也没声明差别：两臂报错情况不一样就是没声明的差异。
+    steps = [{"id": "brand_new", "tool": "bash"}]
+    same = {"a": [result(False, "x")], "p": [result(False, "y")]}
+    assert compare_steps(steps, same)[1] == 0
+    differ = {"a": [result(True, "x")], "p": [result(False, "x")]}
+    rows, failed = compare_steps(steps, differ)
+    assert failed == 1 and any("没声明的差异" in row for row in rows)
 
 
 @pytest.mark.parametrize("step_id", sorted(toolcheck.DECLARED_DIFFERENT))
@@ -83,7 +93,10 @@ def test_the_declared_differences_are_only_recorded(step_id: str) -> None:
 def test_every_declared_difference_is_a_real_step() -> None:
     assert toolcheck.DECLARED_DIFFERENT <= {s["id"] for s in STEPS}
     assert set(EXPECT_P) <= {s["id"] for s in STEPS}
-    assert set(EXPECT_A_DIFFERENT) <= set(EXPECT_P)
+    assert set(EXPECT_LINES) <= set(EXPECT_P)
+    # 只有两步有已知的生命周期差别；它们不在有预期的步骤里，带 wait 的第三步在。
+    assert toolcheck.DECLARED_DIFFERENT.isdisjoint(EXPECT_P)
+    assert "bash_setsid_wait_alive" in EXPECT_P
 
 
 def run_with(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, passed: dict[str, bool]) -> int:
@@ -124,3 +137,34 @@ def test_run_exits_nonzero_when_the_file_grading_fails_in_either_arm(
 ) -> None:
     assert run_with(monkeypatch, tmp_path, {"a": False, "p": True}) == 1
     assert run_with(monkeypatch, tmp_path, {"a": True, "p": False}) == 1
+
+
+def test_the_setsid_wait_alive_step_is_not_a_declared_difference() -> None:
+    # 剧本以 curl 失败后 echo dead 收尾，两种业务结果都正常退出：
+    # A 是 200、平台臂是 000dead 不能算「只记录」。
+    outcome = good_outcome()
+    outcome["a"][index("bash_setsid_wait_alive")] = result(False, "200")
+    outcome["p"][index("bash_setsid_wait_alive")] = result(False, "000dead")
+    rows, failed = compare_steps(STEPS, outcome)
+    assert failed == 1
+    assert any("bash_setsid_wait_alive" in row and "否（平台臂）" in row for row in rows)
+
+
+def test_the_cwd_env_step_checks_the_lines_not_just_that_hello_appears() -> None:
+    # hello 来自文件内容，目录或环境错了也有：A 输出 hello、错的目录、错的 agent，平台臂是对的。
+    outcome = good_outcome()
+    outcome["a"][index("bash_cwd_env")] = result(False, "hello /unexpected agent=wrong")
+    outcome["p"][index("bash_cwd_env")] = result(False, "agent=pi login=aeval_admin")
+    rows, failed = compare_steps(STEPS, outcome)
+    assert failed >= 1
+    assert any("bash_cwd_env" in row and "否" in row for row in rows)
+
+
+@pytest.mark.parametrize("missing", ["/work", "agent=pi login=aeval_admin", "remote"])
+def test_each_stable_line_of_the_cwd_env_step_is_required_in_both_arms(missing: str) -> None:
+    for arm in ("a", "p"):
+        outcome = good_outcome()
+        step = outcome[arm][index("bash_cwd_env")]
+        step["text"] = "\n".join(x for x in step["text"].splitlines() if x != missing)
+        _, failed = compare_steps(STEPS, outcome)
+        assert failed == 1, (arm, missing)

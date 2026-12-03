@@ -25,6 +25,8 @@ from aeval.tasks.registry import TASKS
 # 3 道（写、修、编排）：跨机器（#795）、常驻只在平台臂上跑，不进两臂的对照。
 REQUIRED_TASKS = 3
 REQUIRED_PER_TASK = 5
+# 计划内的共同题（campaign 的 ROUND_TASKS 里不是 `platform_only` 的；tests/test_decide.py 对照）。
+COMPARED_TASKS = ("write", "fix", "orchestrate")
 
 # 各臂在表格和判定里的叫法。
 ARM_NAMES = {"a": "臂 A（本地）", "p": "平台臂"}
@@ -68,11 +70,17 @@ def decide(records: list[dict[str, Any]], model: str, remote: str = "p") -> dict
     结果里按臂的字母分开（`a` 和 `remote`）。"""
     name = SHORT_NAMES[remote]
     # 只在平台臂上跑的题（`platform_only`，例如 cross）臂 A 本来就不跑：留在汇总里，
-    # 不进对照（不然两臂的会话数永远对不上，#1126）。别的题臂 A 缺样本就是缺样本，仍然判定不成立。
-    all_b = [r for r in _arm(records, model, remote) if not _platform_only(r["task"])]
-    tasks = sorted({r["task"] for r in all_b})
-    # 只比两臂都跑了的题：臂 A 里多出来的题（例如只在第一轮跑过的）不算。
-    all_a = [r for r in _arm(records, model, "a") if r["task"] in tasks]
+    # 不进对照（不然两臂的会话数永远对不上，#1126），判定那一段写明它们没进对照（`excluded`）。
+    # 计划内的共同题（COMPARED_TASKS）不能凭一臂的数据缩小范围：哪一臂整道题没有会话，
+    # 这道题就是缺样本、判定不成立；计划之外的题（例如只在第一轮跑过的）只有两臂都有会话才比。
+    mine = [r for r in records if r["model"] == model]
+    excluded = sorted({r["task"] for r in mine if _platform_only(r["task"])})
+    compared = [r for r in mine if not _platform_only(r["task"])]
+    in_a = {r["task"] for r in compared if str(r.get("arm", "a")) == "a"}
+    in_b = {r["task"] for r in compared if str(r.get("arm", "a")) == remote}
+    tasks = sorted((set(COMPARED_TASKS) & (in_a | in_b)) | (in_a & in_b))
+    all_b = [r for r in _arm(compared, model, remote) if r["task"] in tasks]
+    all_a = [r for r in _arm(compared, model, "a") if r["task"] in tasks]
     invalid = {
         "a": sum(1 for r in all_a if r.get("invalid")),
         remote: sum(1 for r in all_b if r.get("invalid")),
@@ -115,6 +123,7 @@ def decide(records: list[dict[str, Any]], model: str, remote: str = "p") -> dict
         "model": model,
         "remote": remote,
         "tasks": tasks,
+        "excluded": excluded,
         "sessions": {"a": dict(counts_a), remote: dict(counts_b)},
         "balanced": balanced,
         "enough_samples": balanced and enough,
@@ -154,6 +163,12 @@ def render_decision(result: dict[str, Any]) -> str:
         f"| 失败分类 | {_counts(result['failures']['a'])} | {_counts(result['failures'][b])} |",
         "",
     ]
+    if result["excluded"]:
+        names = "、".join(_task_name(t) for t in result["excluded"])
+        lines.append(
+            f"- 没进对照的题：{names}。只在平台臂上跑，臂 A 跳过它：它们在上面的汇总表里，"
+            "不算进两臂的会话数、通过数和三条标准"
+        )
     for name, ok in result["criteria"].items():
         lines.append(f"- {'满足' if ok else '不满足'}：{name}")
     if result["verdict"] is None:
@@ -187,6 +202,11 @@ def render_decision(result: dict[str, Any]) -> str:
             "- 提醒：两臂作废的次数相差悬殊，上游的状态可能偏向了某一臂，看一下作废的时间和原因"
         )
     return "\n".join(lines)
+
+
+def _task_name(task: str) -> str:
+    found = TASKS.get(task)
+    return f"「{found.category}」（{task}）" if found else task
 
 
 def _counts(counter: dict[str, int]) -> str:

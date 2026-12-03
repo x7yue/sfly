@@ -47,12 +47,56 @@ def test_unbalanced_arms_give_no_verdict() -> None:
     assert decide(records, "m")["verdict"] is None
 
 
-def test_tasks_only_in_arm_a_are_ignored() -> None:
-    records = [session("a", "write", True, 10)] * 3 + [session("a", "fix", False, 10)] * 3
+def test_tasks_outside_the_plan_that_only_one_arm_has_are_ignored() -> None:
+    # 计划之外的题（例如只在第一轮跑过的）只有一臂有会话：不比。
+    records = [session("a", "write", True, 10)] * 3 + [session("a", "extra", False, 10)] * 3
     records += [session("p", "write", True, 10)] * 3
     result = decide(records, "m")
     assert result["tasks"] == ["write"]
     assert result["passed"] == {"a": 3, "p": 3}
+    # 两臂都有的计划之外的题照常比。
+    both = [*records, *[session("p", "extra", False, 10)] * 3]
+    assert decide(both, "m")["tasks"] == ["extra", "write"]
+
+
+def test_a_planned_task_the_platform_arm_never_ran_is_missing_samples_not_ignored() -> None:
+    # 计划内的共同题：平台臂整道题没有会话，不能因此把臂 A 的这道题一并排除而判成立。
+    common = ("write", "fix", "orchestrate")
+    full = [session(arm, t, True, 10) for arm in ("a", "p") for t in common for _ in range(5)]
+    assert decide(full, "m")["verdict"] == "平台臂没有明显变差"
+    without_p_fix = [r for r in full if not (r["arm"] == "p" and r["task"] == "fix")]
+    result = decide(without_p_fix, "m")
+    assert result["balanced"] is False and result["verdict"] is None
+    assert "fix" in result["tasks"]
+    # 臂 A 整道题没有、或各少一条，同样不成立。
+    without_a_fix = [r for r in full if not (r["arm"] == "a" and r["task"] == "fix")]
+    assert decide(without_a_fix, "m")["verdict"] is None
+    one_short = [r for r in full if r is not next(x for x in full if x["task"] == "fix")]
+    assert decide(one_short, "m")["verdict"] is None
+
+
+def test_the_compared_tasks_are_the_planned_ones_without_the_platform_only_ones() -> None:
+    from aeval.cli import ROUND_TASKS
+    from aeval.decide import COMPARED_TASKS
+    from aeval.tasks.registry import TASKS
+
+    assert list(COMPARED_TASKS) == [t for t in ROUND_TASKS if not TASKS[t].platform_only]
+
+
+def test_the_decision_says_which_tasks_were_left_out_of_the_comparison() -> None:
+    from aeval.decide import render_decision
+
+    common = ("write", "fix", "orchestrate")
+    records = [session(arm, t, True, 10) for arm in ("a", "p") for t in common for _ in range(5)]
+    records += [session("p", "cross", True, 10) for _ in range(5)]
+    result = decide(records, "m")
+    assert result["excluded"] == ["cross"]
+    text = render_decision(result)
+    assert "没进对照的题：「跨机器」（cross）" in text
+    assert "（题目：fix、orchestrate、write）" in text
+    # 没有只平台臂的题时不写这一句。
+    plain = render_decision(decide([r for r in records if r["task"] != "cross"], "m"))
+    assert "没进对照的题" not in plain
 
 
 def test_platform_only_tasks_stay_in_the_summary_but_out_of_the_comparison() -> None:
