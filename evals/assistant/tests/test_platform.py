@@ -572,3 +572,19 @@ def test_report_still_shows_the_decision_when_every_platform_session_was_voided(
     assert "臂 A 对平台臂" in text
     assert "判定不成立" in text
     assert "按事先定下的标准" not in text
+
+
+def test_report_with_only_toolcheck_records_has_no_comparison_section(tmp_path: Path) -> None:
+    # 结果目录里只有 toolcheck（两臂各一条成功）：没有对照实验的会话，不写判定段、不要求补样本。
+    from aeval.report import render
+
+    records = [
+        {**_session("a", "toolcheck", True, 1), "model": "fake"},
+        {**_session("p", "toolcheck", True, 1), "model": "fake"},
+    ]
+    for record in records:
+        (tmp_path / record["session"]).mkdir()
+        (tmp_path / record["session"] / "session.json").write_text(json.dumps(record))
+    text = render(tmp_path)
+    assert "对照实验" not in text
+    assert "判定不成立" not in text and "先补齐" not in text

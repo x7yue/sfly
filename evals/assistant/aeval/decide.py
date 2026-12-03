@@ -131,8 +131,11 @@ def decide(records: list[dict[str, Any]], model: str, remote: str = "p") -> dict
     unclassified = sum(
         1 for r in all_b if r.get("invalid") and (r.get("failure") or {}).get("primary") == "未归类"
     )
-    enough = len(tasks) >= REQUIRED_TASKS and all(
-        min(counts_a.get(task, 0), counts_b.get(task, 0)) >= REQUIRED_PER_TASK for task in tasks
+    # 「样本充足」只看计划内的三道题（COMPARED_TASKS）：每道两臂都有 REQUIRED_PER_TASK 次以上的
+    # 有效会话。计划之外、两臂都跑了的题可以进对照，但不能顶替缺的计划内的题。
+    enough = len(COMPARED_TASKS) >= REQUIRED_TASKS and all(
+        min(counts_a.get(task, 0), counts_b.get(task, 0)) >= REQUIRED_PER_TASK
+        for task in COMPARED_TASKS
     )
     return {
         "model": model,

@@ -331,3 +331,33 @@ def test_tasks_with_records_in_only_one_arm_outside_the_plan_are_listed_with_the
     both = decide([*full, *samples("a", "daemon"), *samples("p", "daemon")], "m")
     assert "daemon" in both["tasks"]
     assert all(e["task"] != "daemon" for e in both["excluded"])
+
+
+def test_a_planned_task_missing_cannot_be_replaced_by_an_unplanned_one_for_enough_samples() -> None:
+    # write、fix 每臂 5 次，完全没有 orchestrate；两臂另各跑 5 次计划外的 daemon：daemon 进对照，
+    # 但「样本充足」只看计划内的三道题，缺 orchestrate 照样只作参考（#823 第 6 轮）。
+    records = [r for arm in ("a", "p") for t in ("write", "fix") for r in samples(arm, t)]
+    plain = decide(records, "m")
+    assert plain["balanced"] is True and plain["enough_samples"] is False
+    with_daemon = [*records, *samples("a", "daemon"), *samples("p", "daemon")]
+    result = decide(with_daemon, "m")
+    assert "daemon" in result["tasks"]
+    assert result["balanced"] is True and result["verdict"] is not None
+    assert result["enough_samples"] is False
+    from aeval.decide import render_decision
+
+    assert "样本不足" in render_decision(result)
+    # 三道计划内的题齐了才算充足；多出来的 daemon 不影响。
+    full = [*with_daemon, *samples("a", "orchestrate"), *samples("p", "orchestrate")]
+    assert decide(full, "m")["enough_samples"] is True
+
+
+def test_enough_samples_needs_five_valid_sessions_on_both_arms_for_each_planned_task() -> None:
+    common = ("write", "fix", "orchestrate")
+    full = [r for arm in ("a", "p") for t in common for r in samples(arm, t)]
+    assert decide(full, "m")["enough_samples"] is True
+    four = [
+        r for arm in ("a", "p") for t in common for r in samples(arm, t, 4 if t == "fix" else 5)
+    ]
+    result = decide(four, "m")
+    assert result["balanced"] is True and result["enough_samples"] is False
