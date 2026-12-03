@@ -7,6 +7,7 @@ import {
 	type TaskProgressView,
 } from "@sfly/schema";
 import { eq, inArray } from "drizzle-orm";
+import { progressMessage } from "../actions/action-text.js";
 import type { AgentConnection } from "../agents/agent-hub.js";
 import type { AgentRef } from "../agents/agent-ref.js";
 import type { Clock } from "../clock.js";
@@ -535,7 +536,7 @@ export class TaskLogs {
 					const value: TaskProgressView = {
 						current: progress.current,
 						total: progress.total ?? null,
-						message: secrets.mask(progress.message),
+						message: progressMessage(progress.message, secrets),
 						time: controlPlaneTime(progress.monotonicMs).toISOString(),
 						agent_time: agentTime(progress.timeUnixMs, agentTimeMs),
 					};

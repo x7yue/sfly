@@ -4,7 +4,12 @@
 // 单元：action-text.ts 的写入函数（含随机的对照）；HTTP：假 Agent 按 SDK 的样子上报超过上限的文字。值都是明显的假值。
 import { ACTION_LIMITS, actionsApi, SECRET_MASK as MASK, runsApi } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { actionField, actionName, actionReason } from "../src/actions/action-text.js";
+import {
+	actionField,
+	actionName,
+	actionReason,
+	progressMessage,
+} from "../src/actions/action-text.js";
 import { NO_SECRETS, secretSetOf } from "../src/logs/secrets.js";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
@@ -13,7 +18,7 @@ import { publishPackage } from "./support/package-archive.js";
 import { leakedFragments } from "./support/secret-fragments.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
-const { nameChars, valueChars, reasonChars, transportMargin } = ACTION_LIMITS;
+const { nameChars, valueChars, reasonChars, progressMessageChars, transportMargin } = ACTION_LIMITS;
 const SECRET = "ZEBRA-secret-token-0123456789";
 /** secret 值里任何一段 4 个字符留在输出里，都说明值被切成了两半。 */
 const leaks = (text: string) => leakedFragments(text, [SECRET]);
@@ -55,6 +60,35 @@ describe("名称、字段值、失败原因：先打码再截到上限", () => {
 			`${"r".repeat(reasonChars - 1)}…`,
 		);
 		expect(actionName("短名称", NO_SECRETS)).toBe("短名称");
+	});
+});
+
+describe("进度的说明文字（#744）：和失败原因一样先打码再截到上限", () => {
+	const set = secretSetOf([SECRET]);
+
+	it("短的不动；超过上限的留前 N-1 个字符、末尾加「…」（有没有 secret 值都一样）", () => {
+		expect(progressMessage("第 3 步", set)).toBe("第 3 步");
+		expect(progressMessage("p".repeat(progressMessageChars), set)).toBe(
+			"p".repeat(progressMessageChars),
+		);
+		const long = "p".repeat(progressMessageChars + transportMargin);
+		expect(progressMessage(long, set)).toBe(`${"p".repeat(progressMessageChars - 1)}…`);
+		expect(progressMessage(long, NO_SECRETS)).toBe(`${"p".repeat(progressMessageChars - 1)}…`);
+	});
+
+	it("secret 值正好跨在上限处：整个换成掩码，没有留下前半截", () => {
+		const text = `${"p".repeat(progressMessageChars - 10)}${SECRET}${"q".repeat(50)}`;
+		const shown = progressMessage(text, set);
+		expect(Array.from(shown).length).toBeLessThanOrEqual(progressMessageChars);
+		expect(leaks(shown), shown.slice(-40)).toEqual([]);
+		expect(shown.endsWith("…")).toBe(true);
+	});
+
+	it("打码让文字变短，不会把上限之后的原文拉进上限以内", () => {
+		const text = `${SECRET}${"x".repeat(progressMessageChars)}tail-after-limit`;
+		const shown = progressMessage(text, set);
+		expect(shown).not.toContain("tail-after-limit");
+		expect(shown.startsWith(MASK)).toBe(true);
 	});
 });
 
