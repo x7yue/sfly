@@ -56,6 +56,11 @@ export const sessions = pgTable(
 		queuedAt: timestamptz("queued_at"),
 		/** 「联调时可以使用项目密钥」（#497）：人勾选；没勾选时会话令牌触发的运行不解析 secret 参数。 */
 		useProjectSecrets: boolean("use_project_secrets").notNull().default(false),
+		/**
+		 * 这个会话在工作台上的工作区目录（#1134，ADR 0035）：新建的会话是 `/work/sessions/<会话 ID>`，每一轮交给助手服务的
+		 * `workbench.workdir` 就是它。null 是升级前建的会话：它们继续用共用的 `/work`（见 `sessionWorkdir`）。
+		 */
+		workdir: text("workdir"),
 	},
 	(t) => [
 		check("sessions_current_turn", sql`${t.currentTurn} >= 0`),

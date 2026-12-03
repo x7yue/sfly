@@ -260,7 +260,7 @@ import {
  *   `platform`：`run`、`scenario_version` 是控制面在记下那条记录的事务里自己写的，助手服务发来整行不收。
  * - **一轮以任何结局结束**（完成、已停止、到了上限、模型不可用、其他错误、pi 进程退出）都尝试提交；**没有改动不提交、不发事件**；
  *   这一轮从没有把 `prompt` 交给 pi（登记之前就撞上中止记号、起不了 pi、写不了 skill）、助手服务退出、这一轮因为工作台连不上而失败时不提交。
- *   `diff` 超过 `SESSION_EVENT_LIMITS`（`sessions.ts`）的 `commitDiffBytes`（64 KB）只留开头，`truncated` 标出；`files` 是完整的。
+ *   `diff` 超过 `SESSION_EVENT_LIMITS`（`sessions.ts`）的 `commitDiffBytes`（64 KB）只留开头，`truncated` 标出；`files` 是完整的，但最多 `commitFiles`（1000）个、路径合计有上限（#752）：改动超过时这一轮**不提交**，在 `turn_end` 之前发一条 `notice`（`kind` 是 `commit_skipped`，「改动太多，没有提交」），改动留在工作区里。
  * - **提交不成不影响这一轮的结局**：连不上工作台、git 出错、等不到（提交最多 30 秒；停止一轮时还不能超过 T0 加 {@link ASSISTANT_STOP_WAIT_MS}
  *   之前 2 秒，剩下的时间不够就不做；提交进行中才收到停止或结束会话，期限缩到收到的那一刻加 {@link ASSISTANT_STOP_WAIT_MS} 减 2 秒；
  *   先问一声工作台还在不在也算在期限里，放弃之后删临时仓库最多等半秒）：这一轮照常结束，不发 `platform` 事件，改动留给下一轮。**提交占用的时间在「T0 到 `turn_end`」之内**，

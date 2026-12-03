@@ -20,7 +20,7 @@ import io
 import json
 import shlex
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from http.client import HTTPException
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
@@ -110,7 +110,7 @@ def _api(session: Session, args: argparse.Namespace) -> int:
     method, raw_path = args.target[0].upper(), args.target[1]
     path, inline_query = _split_path(raw_path)
     query = _parse_query(args.query, inline_query)
-    route, params = _locate(routes, method, path, query, session.client.project)
+    route, params = _locate(routes, method, path, query, lambda: session.client.project)
     problems = [
         *_check_params(route, params),
         *_check_query(route, query),
@@ -170,10 +170,15 @@ def _describe_route(session: Session, routes: Sequence[Route], target: Sequence[
             next="sfly api --list",
         )
     method, raw_path = target[0].upper(), target[1]
-    path, _ = _split_path(raw_path)
+    path, inline_query = _split_path(raw_path)
     resolution = resolve(routes, method, path)
     if resolution.route is None:
-        raise _not_in_manifest(routes, method, path, resolution, {}, session.client.project)
+        # 旧路径里写明的项目（?project=public）要带进迁移提示：
+        # 提示用不到「命令现在用的项目」时不读本机的项目记录。
+        query = _parse_query([], inline_query)
+        raise _not_in_manifest(
+            routes, method, path, resolution, query, lambda: session.client.project
+        )
     session.out.emit(resolution.route.to_json(), describe_route(resolution.route))
     return 0
 
@@ -210,7 +215,11 @@ def _split_path(raw: str) -> tuple[str, list[tuple[str, str]]]:
 
 
 def _locate(
-    routes: Sequence[Route], method: str, path: str, query: dict[str, str], project: str
+    routes: Sequence[Route],
+    method: str,
+    path: str,
+    query: dict[str, str],
+    project: Callable[[], str],
 ) -> tuple[Route, dict[str, str]]:
     resolution = resolve(routes, method, path)
     if resolution.route is not None:
@@ -257,9 +266,10 @@ _PROJECT_QUERY_ROUTES = frozenset({("POST", "/packages")})
 
 
 def _moved_route(
-    method: str, path: str, query: dict[str, str], project: str
+    method: str, path: str, query: dict[str, str], project: Callable[[], str]
 ) -> tuple[str, dict[str, str], bool] | None:
     """旧路由的新写法：新路径、剩下的查询参数、项目是不是取自旧写法的 `?project=`。
+    `project()` 是命令用的项目，只在要写进新路径时才取（取它可能要读本机的项目记录，读不了时报错）。
 
     不是搬过的旧路由时为 None。
     """
@@ -275,9 +285,8 @@ def _moved_route(
             continue
         rest = dict(query)
         from_query = (old_method, template) in _PROJECT_QUERY_ROUTES and bool(rest.get("project"))
-        if from_query:
-            project = rest.pop("project")
-        return f"/projects/{segment(project)}{path}", rest, from_query
+        chosen = rest.pop("project") if from_query else project()
+        return f"/projects/{segment(chosen)}{path}", rest, from_query
     return None
 
 
@@ -287,7 +296,7 @@ def _not_in_manifest(
     path: str,
     resolution: Resolution,
     query: dict[str, str],
-    project: str,
+    project: Callable[[], str],
 ) -> CliError:
     moved = _moved_route(method, path, query, project)
     if moved is not None and resolve(routes, method, moved[0]).route is not None:
@@ -296,7 +305,7 @@ def _not_in_manifest(
         where = (
             "项目取自旧写法的 ?project="
             if from_query
-            else "项目写在路径里，取 SFLY_PROJECT，默认是 default"
+            else "项目写在路径里，取 SFLY_PROJECT，其次 sfly login 时记下的项目，都没有时是 default"
         )
         return CliError(
             "route_moved",

@@ -590,7 +590,12 @@ export interface CountOnlyPeriod {
  * 和建会话在同一个事务里写下，核对不过时什么都不建；`use_project_secrets` 是「联调时可以使用项目密钥」（#497，不写是 false）。
  */
 export interface CreateSessionBody {
-	text: SessionMessageText;
+	/**
+	 * 第一句话。**不给时建出一个空闲的会话**（#1134）：没有事件、不开始任何一轮、不占项目「同一时刻只跑一轮」的位置，`workdir`
+	 * 已经定好、在会话的读取里返回；第一次对它说话（`POST /sessions/:id/messages`）才开始第一轮。用来先往会话自己的工作区里放文件、
+	 * 再提要求（评测和验收）。控制台上建会话仍然要求写第一句话。
+	 */
+	text?: SessionMessageText;
 	grants?: SessionGrantsInput;
 	use_project_secrets?: boolean;
 }
@@ -1627,13 +1632,14 @@ export interface NodeTypeView {
  * 提示（`notice`）的种类。助手服务产生的：`retry` 正在重试、`retry_end` 重试结束、`compaction` 压缩了上下文、
  * `steer_dropped` 插话没有送到模型（停止、到了上限、结束会话时还没送到，或者这一轮因为别的原因结束了；每句各一条，**必须带**这句话的
  * `message_id`；插话命令回 409 或者没有得到 202、控制面自己补这一轮的结局时，没有确认送到的话的 `steer_dropped` 由控制面写，规则见
- * 助手服务协议「插话」一节）、`context_reset` 接不上之前的上下文，换成了一段摘要；
+ * 助手服务协议「插话」一节）、`context_reset` 接不上之前的上下文，换成了一段摘要、`commit_skipped` 这一轮工作区里的改动太多
+ * （文件数或路径总长超过 `SESSION_EVENT_LIMITS` 的 `commitFiles`、`commitFilePathBytes`），平台没有提交，改动还在工作区里（#752）；
  * 控制面产生的：`queue_cancelled` 排队中的话因停止没有交给助手（**必须带**这句话的 `message_id`；`message` 固定写「这句话排队时被取消了，
  * 没有交给助手」）、`events_lost` 控制面和助手服务断开太久，这一段过程没有记下。
  * 产生：`retry`、`retry_end`、`compaction` #540；`steer_dropped`、`queue_cancelled` #544；
- * `events_lost`、`context_reset` #545。
+ * `events_lost`、`context_reset` #545；`commit_skipped` #752。
  */
-export type NoticeKind = "retry" | "retry_end" | "compaction" | "steer_dropped" | "queue_cancelled" | "events_lost" | "context_reset";
+export type NoticeKind = "retry" | "retry_end" | "compaction" | "steer_dropped" | "queue_cancelled" | "events_lost" | "context_reset" | "commit_skipped";
 
 /**
  * 待批准的操作的请求摘要（#496）：存操作时控制面按接口算好，批准人据此分开两条同一类的操作；请求体本身不返回。三种情况：
@@ -2084,7 +2090,9 @@ export type PersistedSessionEvent = {
 	kind: "commit";
 	turn: number;
 	hash: string;
+	/** 最多 `SESSION_EVENT_LIMITS` 的 `commitFiles` 个，路径加起来不超过 `commitFilePathBytes` 的两倍（UTF-8 字节，#752）。 */
 	files: CommitFile[];
+	/** 最多 `commitDiffBytes` 个 UTF-8 字节（助手服务先截断再发；这里按字节验，不按 UTF-16 的长度）。 */
 	diff: string;
 	truncated: boolean;
 	seq: number;
@@ -3337,6 +3345,11 @@ export interface SessionDetailResponse {
 	waiting_for: WaitingFor | null;
 	/** 会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。 */
 	grants: SessionGrantsView;
+	/**
+	 * 这个会话在工作台上的工作区目录（#1134、ADR 0035）：新建的会话是 `/work/sessions/<会话 ID>`，建出来就定下了；升级前建的会话是共用的
+	 * `/work`。往里放文件、读里面的东西时用它，不要自己拼路径。
+	 */
+	workdir: string;
 	events: PersistedSessionEvent[];
 	has_more: boolean;
 }
@@ -3484,6 +3497,11 @@ export interface SessionView {
 	waiting_for: WaitingFor | null;
 	/** 会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。 */
 	grants: SessionGrantsView;
+	/**
+	 * 这个会话在工作台上的工作区目录（#1134、ADR 0035）：新建的会话是 `/work/sessions/<会话 ID>`，建出来就定下了；升级前建的会话是共用的
+	 * `/work`。往里放文件、读里面的东西时用它，不要自己拼路径。
+	 */
+	workdir: string;
 }
 
 /**

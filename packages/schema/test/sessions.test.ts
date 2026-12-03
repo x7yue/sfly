@@ -201,6 +201,7 @@ describe("会话事件", () => {
 			"queue_cancelled",
 			"events_lost",
 			"context_reset",
+			"commit_skipped",
 		]);
 		expect(AssistantNoticeKind.options).toEqual([
 			"retry",
@@ -208,6 +209,7 @@ describe("会话事件", () => {
 			"compaction",
 			"steer_dropped",
 			"context_reset",
+			"commit_skipped",
 		]);
 		expect(PlatformEventKind.options).toEqual(["commit", "scenario_version", "run"]);
 		expect(ErrorClass.options).toEqual([
@@ -348,6 +350,7 @@ describe("会话接口的类型", () => {
 		const view = {
 			...listItem,
 			project: "default",
+			workdir: "/work/sessions/0c9d6b0a-2f4e-4a53-9e6b-7d1f3a5c8e22",
 			readiness: readyNow,
 			waiting_for: null,
 			grants: noGrants,
@@ -383,6 +386,7 @@ describe("会话接口的类型", () => {
 		const view = {
 			...listItem,
 			project: "default",
+			workdir: "/work/sessions/0c9d6b0a-2f4e-4a53-9e6b-7d1f3a5c8e22",
 			readiness: readyNow,
 			waiting_for: null,
 			grants: noGrants,
@@ -520,12 +524,14 @@ describe("会话接口的类型", () => {
 		expect(check({ ready: true, problems: [], workbench: "w", exposure: partial })).toBe(false);
 	});
 
-	it("新建会话和发话：只有 text，非空、不能只有空白、有长度上限", () => {
+	it("新建会话和发话：text 非空、不能只有空白、有长度上限；新建会话可以不带 text（空会话）", () => {
+		// 新建会话不带 text：建出空闲的会话，先往它的工作区放文件再提要求（#1134）；发话必须有 text。
+		expect(CreateSessionBody.parse({})).toEqual({});
+		expect(SendMessageBody.safeParse({}).success).toBe(false);
 		for (const schema of [CreateSessionBody, SendMessageBody]) {
 			expect(schema.parse({ text: "你好" })).toEqual({ text: "你好" });
 			expect(schema.safeParse({ text: "" }).success).toBe(false);
 			expect(schema.safeParse({ text: "  \n\t " }).success).toBe(false);
-			expect(schema.safeParse({}).success).toBe(false);
 			expect(schema.safeParse({ text: 3 }).success).toBe(false);
 			expect(schema.safeParse({ text: "x".repeat(SESSION_MESSAGE_MAX_CHARS) }).success).toBe(true);
 			expect(schema.safeParse({ text: "x".repeat(SESSION_MESSAGE_MAX_CHARS + 1) }).success).toBe(
@@ -538,6 +544,7 @@ describe("会话接口的类型", () => {
 		const view = {
 			...listItem,
 			project: "default",
+			workdir: "/work/sessions/0c9d6b0a-2f4e-4a53-9e6b-7d1f3a5c8e22",
 			readiness: readyNow,
 			waiting_for: null,
 			grants: noGrants,

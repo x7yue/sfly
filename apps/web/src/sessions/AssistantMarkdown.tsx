@@ -11,7 +11,6 @@ import {
 	useState,
 } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { UntrustedText } from "#/components/untrusted-text";
 import { INLINE_LINK } from "#/lib/inline-link";
 import { untrustedPlain } from "#/lib/untrusted-text";
@@ -23,6 +22,15 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { type BudgetView, budgetView, GATE_MIN_CHARS, sharedBudget } from "./markdown-budget";
+import {
+	MAX_TREE_DEPTH,
+	MarkdownTooDeepError,
+	REHYPE_PLUGINS,
+	REMARK_PLUGINS,
+	REMARK_REHYPE_OPTIONS,
+	rehypeWrapText,
+} from "./markdown-pipeline";
 import { FollowContext } from "./timeline-follow";
 
 /**
@@ -47,6 +55,9 @@ import { FollowContext } from "./timeline-follow";
  *   不论怎么写出来的，树深了就不去渲染，浏览器不会看到深的 DOM；③ 再包一个错误边界（{@link MarkdownBoundary}），② 抛的和别的原因让渲染
  *   抛的错都退回纯文字，只坏这一条，别的条目照常。失败过的这一条逐字出现时不每次都重试（每次重试是 0.1 到 0.4 秒的失败），整条消息到了再试一次。
  *   纯文字照样经 `UntrustedText`；
+ * - **解析有时间预算**（#769，`markdown-budget.ts`）：上面几道是按写法拦的，模型写得出来的病态写法不止这几种（嵌套交替的强调、脚注里连写的 `>` 解析也是平方级）。
+ *   通用的一道：长的文字（{@link GATE_MIN_CHARS} 个字符以上）先在 Web Worker 里用同一套解析试一遍，超过 1500 毫秒就结束 Worker、这一条按纯文字显示；主线程只在 Worker 说
+ *   「在预算内解析完了」之后才自己解析。结论按文字缓存；Worker 起不来时不拦，靠上面几道；
  * - **脚注**的标题和「回到正文」写中文（默认是英文的 `Footnotes`、`Back to reference 1`）。
  *
  * **逐字出现**时每来一段增量，这一条要整条重新解析一遍（react-markdown 不做增量解析；20 KB 约二十几毫秒，一帧 16.7 毫秒放不下）：
@@ -69,12 +80,42 @@ export function AssistantMarkdown({
 	const follow = useContext(FollowContext);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 渲染出的文字（`shown`）变了才需要跟一次
 	useLayoutEffect(() => follow(), [shown, follow]);
-	if (unsafe) return <PlainText text={shown} />;
+	const budgeted = useParseBudget(unsafe ? "" : shown);
+	// 还在量（没有结论）：先显示纯文字，标 `data-pending`，和「量过了、超了预算」的最终状态分得开（e2e 据此区分等待和回退）。
+	if (budgeted === null) return <PlainText text={shown} reason="pending" />;
+	if (unsafe) return <PlainText text={shown} reason="static" />;
+	if (budgeted.verdict !== "ok") return <PlainText text={shown} reason={budgeted.verdict} />;
 	return (
-		<MarkdownBoundary text={shown} streaming={streaming}>
-			<Parsed text={shown} />
+		<MarkdownBoundary text={budgeted.text} streaming={streaming}>
+			<Parsed text={budgeted.text} />
 		</MarkdownBoundary>
 	);
+}
+
+/**
+ * 解析预算（#769，`markdown-budget.ts`）：长的文字先在 Web Worker 里试解析，超过时限按纯文字显示。返回 `ok` 的那一段文字
+ * （还没有结论是 null，先显示纯文字；逐字出现的文字又变长了，先量新的，旧的没开始量就撤掉）。
+ * 短文字、没有 Worker 的环境、Worker 起不来：直接放行。
+ */
+function useParseBudget(text: string): BudgetView | null {
+	const budget = text.length >= GATE_MIN_CHARS ? sharedBudget() : null;
+	const [settled, setSettled] = useState<BudgetView | null>(null);
+	const known = budget?.cached(text);
+	useEffect(() => {
+		if (budget === null || known !== undefined) return;
+		let alive = true;
+		const { verdict, cancel } = budget.check(text);
+		void verdict.then((result) => {
+			// null：Worker 起不来，不拦（靠静态的几道）。
+			if (alive) setSettled({ text, verdict: result ?? "ok" });
+		});
+		return () => {
+			alive = false;
+			cancel();
+		};
+	}, [budget, text, known]);
+	if (budget === null) return { text, verdict: "ok" };
+	return budgetView(text, known, settled);
 }
 
 /** 逐字出现的助手的话最多隔多少毫秒重新解析一次。 */
@@ -101,10 +142,18 @@ function useThrottledText(text: string, intervalMs: number): string {
 	return intervalMs === 0 ? text : shown;
 }
 
+/** 显示成纯文字的原因：还在量（`pending`，等待）、静态检查拦下（`static`）、超过解析预算（`timeout`）、Worker 里解析抛了错（`error`）；渲染出错的边界不带原因。 */
+type PlainReason = "pending" | "static" | "timeout" | "error";
+
 /** 纯文字的显示（嵌套太深、渲染出错时）：保留换行，经 `UntrustedText`。 */
-function PlainText({ text }: { text: string }) {
+function PlainText({ text, reason }: { text: string; reason?: PlainReason }) {
 	return (
-		<div data-fallback="plain" className="whitespace-pre-wrap">
+		<div
+			data-fallback="plain"
+			data-pending={reason === "pending" ? "true" : undefined}
+			data-reason={reason}
+			className="whitespace-pre-wrap"
+		>
 			<UntrustedText text={text} mode="text" />
 		</div>
 	);
@@ -115,31 +164,16 @@ function Parsed({ text }: { text: string }) {
 	return useMemo(
 		() => (
 			<ReactMarkdown
-				remarkPlugins={[remarkGfm]}
-				rehypePlugins={[rehypeWrapText]}
+				remarkPlugins={REMARK_PLUGINS}
+				rehypePlugins={REHYPE_PLUGINS}
 				components={COMPONENTS}
-				remarkRehypeOptions={FOOTNOTES}
+				remarkRehypeOptions={REMARK_REHYPE_OPTIONS}
 			>
 				{text}
 			</ReactMarkdown>
 		),
 		[text],
 	);
-}
-
-/** 脚注的标题和「回到正文」的说明：默认是英文，页面是中文的。 */
-const FOOTNOTES = {
-	footnoteLabel: "脚注",
-	footnoteBackLabel: (referenceIndex: number, rereferenceIndex: number) =>
-		`回到正文第 ${referenceIndex + 1} 处${rereferenceIndex > 1 ? `（第 ${rereferenceIndex} 次引用）` : ""}`,
-};
-
-/** 解析出来的树比 {@link MAX_TREE_DEPTH} 还深（{@link rehypeWrapText} 抛的）：不去渲染它。 */
-export class MarkdownTooDeepError extends Error {
-	constructor() {
-		super(`Markdown 的嵌套超过 ${MAX_TREE_DEPTH} 层`);
-		this.name = "MarkdownTooDeepError";
-	}
 }
 
 /**
@@ -266,60 +300,6 @@ export const tooManyOpenBrackets = (text: string): boolean => {
 	return images > MAX_IMAGE_OPENERS || brackets > MAX_OPEN_BRACKETS;
 };
 
-/** hast 树里的一个节点（只写这里用到的几项：不依赖 `@types/hast`）。 */
-interface HastNode {
-	type: string;
-	value?: string;
-	tagName?: string;
-	properties?: Record<string, unknown>;
-	children?: HastNode[];
-}
-
-/** 只有空格、制表符、换行的文字：表格和列表的元素之间的换行，react-markdown 自己会处理，不换成元素。 */
-const ONLY_WHITESPACE = /^[ \t\n\r]*$/;
-
-/**
- * 解析出来的树最深允许多少层（根是第 0 层）：正常的话列表嵌三五层、引用两三层，十来层；复审 #762 量到的几千层、一千多层会让浏览器崩。
- * 一层 `ul` 加一层 `li` 算两层，所以 64 层够嵌三十层的列表。
- */
-export const MAX_TREE_DEPTH = 64;
-
-/**
- * rehype 插件：把树里**所有**文字节点——包括 `raw`（react-markdown 不开 `rehype-raw` 时会把块级和行内的 HTML 当文字显示）——换成
- * `span` 元素，里面是那段文字；`span` 组件统一把它交给 `UntrustedText`。代码块（`pre` 里面）的文字不动，由 `pre` 自己显示。
- * 只有空白的文字不动。不递归（用栈）：树很深也不会爆栈。
- *
- * **同一趟遍历里量树的深度**：超过 {@link MAX_TREE_DEPTH} 抛 {@link MarkdownTooDeepError}（`AssistantMarkdown` 的错误边界接住，退回纯文字），
- * 不论这么深的树是怎么写出来的（行首的引用、脚注定义里的引用、别的什么），深的 DOM 一个都到不了浏览器。
- */
-export function rehypeWrapText() {
-	return (tree: HastNode) => {
-		const stack: [node: HastNode, inPre: boolean, depth: number][] = [[tree, false, 0]];
-		for (let top = stack.pop(); top !== undefined; top = stack.pop()) {
-			const [node, inPre, depth] = top;
-			const children = node.children;
-			if (!children) continue;
-			const insidePre = inPre || (node.type === "element" && node.tagName === "pre");
-			for (let i = 0; i < children.length; i += 1) {
-				const child = children[i] as HastNode;
-				if (child.type === "text" || child.type === "raw") {
-					const value = child.value ?? "";
-					if (insidePre || ONLY_WHITESPACE.test(value)) continue;
-					children[i] = {
-						type: "element",
-						tagName: "span",
-						properties: {},
-						children: [{ type: "text", value }],
-					};
-				} else if (child.children) {
-					if (depth + 1 > MAX_TREE_DEPTH) throw new MarkdownTooDeepError();
-					stack.push([child, insidePre, depth + 1]);
-				}
-			}
-		}
-	};
-}
-
 /** 链接的主机名；不是 http(s) 的绝对地址时为 null。 */
 export function linkHost(href: string | undefined): string | null {
 	if (href === undefined) return null;
@@ -443,3 +423,6 @@ const COMPONENTS: Components = {
 	th: ({ children }) => <TableHead>{children}</TableHead>,
 	td: ({ children }) => <TableCell>{children}</TableCell>,
 };
+
+// 测试和别处从这里取（定义在 markdown-pipeline.ts：Worker 和页面用同一份）。
+export { MarkdownTooDeepError, MAX_TREE_DEPTH, rehypeWrapText };

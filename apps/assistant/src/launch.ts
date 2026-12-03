@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TURN_CONFIG_ENV } from "./launch-env.js";
@@ -145,4 +145,27 @@ export function prepareLaunch(options: {
 /** 写平台说明（每次启动写一次）。 */
 export function writeContextFile(path: string, workbench: string, workdir: string): void {
 	writeFileSync(path, platformPrompt(workbench, workdir), { mode: 0o600 });
+}
+
+/** 每个会话的工作区所在的目录（控制面的 `session-workdir.ts` 定的）。 */
+const SESSIONS_WORKDIR_ROOT = "/work/sessions";
+
+const SESSION_ID_FORMAT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * pi 进程退出之后：这次启动新建的设置目录、临时目录用完就删（不和别的进程、别的会话共用）；每个会话自己的工作区（#1134）在助手容器里
+ * 只有 skill 的副本，也删掉（下次启动再放），不随会话数一直涨。递归删的只能是**当前这个会话的准确目录**
+ * （`<根>/<会话 ID>`，字符串完全相等）：别的会话的目录、根本身、子目录、带 `..` 的写法、升级前建的会话共用的 `/work` 都不删；
+ * 会话 ID 不是 UUID 形状（协议只保证非空字符串）也不删。
+ */
+export function cleanupLaunch(
+	launch: { agentDir: string; tmpDir: string },
+	workdir: string,
+	sessionId: string,
+	sessionsRoot: string = SESSIONS_WORKDIR_ROOT,
+): void {
+	rmSync(launch.agentDir, { recursive: true, force: true });
+	rmSync(launch.tmpDir, { recursive: true, force: true });
+	if (SESSION_ID_FORMAT.test(sessionId) && workdir === `${sessionsRoot}/${sessionId}`)
+		rmSync(workdir, { recursive: true, force: true });
 }

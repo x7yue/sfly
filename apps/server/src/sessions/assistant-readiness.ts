@@ -11,10 +11,8 @@ import type { AssistantClient } from "./assistant-client.js";
 import type { AssistantSetup } from "./assistant-config.js";
 import { modelProblem, publicMessage } from "./assistant-failure.js";
 import { type Outcome, rejected } from "./session-outcome.js";
+import { SHARED_WORKDIR } from "./session-store.js";
 import { capabilityAddress, type WorkbenchExposure } from "./workbench-exposure.js";
-
-/** 工作区在工作台上的路径。 */
-const WORKDIR = "/work";
 
 /**
  * 控制面和助手服务的事件流还没连上（刚启动、或断了正在退避重连，间隔 1 到 30 秒）时，就绪状态和新的一轮写的说明（#545）：这时开始一轮的话，
@@ -155,7 +153,7 @@ export class AssistantReadiness {
 				},
 			};
 		}
-		return { target: { name, address, workdir: WORKDIR } };
+		return { target: { name, address, workdir: SHARED_WORKDIR } };
 	}
 
 	/**

@@ -14,7 +14,7 @@ import {
 import { AbortMarks } from "./abort-marks.js";
 import { WORKBENCH_UNREACHABLE } from "./agent.js";
 import { type Clock, realClock, type Timer } from "./clock.js";
-import { type LaunchPaths, prepareLaunch, writeContextFile } from "./launch.js";
+import { cleanupLaunch, type LaunchPaths, prepareLaunch, writeContextFile } from "./launch.js";
 import { LogRedaction } from "./log-redaction.js";
 import { describeError } from "./output.js";
 import { KILL_GRACE_MS, PiProcess } from "./pi-process.js";
@@ -126,6 +126,7 @@ export class SessionManager {
 			log: options.log,
 			logs: this.#logs,
 			emit: (session, turn, event) => this.#emit(session, turn, event),
+			finalize: (session, event) => storable(session.redactor.redactValue(event)),
 		});
 		this.#abortMarks = new AbortMarks(this.#clock);
 		mkdirSync(join(options.dataDir, "sessions"), { recursive: true });
@@ -781,8 +782,7 @@ export class SessionManager {
 			onExit: (code, signal) => {
 				raw.end();
 				// 这次启动新建的设置目录、临时目录用完就删（不和别的进程、别的会话共用）。
-				rmSync(launch.agentDir, { recursive: true, force: true });
-				rmSync(launch.tmpDir, { recursive: true, force: true });
+				cleanupLaunch(launch, startedFor.workdir, session.id);
 				this.#onExit(session, process, code, signal);
 			},
 		});
@@ -1130,8 +1130,7 @@ export class SessionManager {
 	}
 
 	/**
-	 * 发 `platform`（`commit`）事件（有的话）和 `turn_end`，收尾，执行 `after`。没有改动、工作区里有嵌套仓库时 `turn_end` 带上它们的路径
-	 * （#786）。
+	 * 发提交的事件（`platform` 的 `commit`；改动太多时是 `commit_skipped` 提示）和 `turn_end`，收尾，执行 `after`；没有改动时 `turn_end` 带嵌套仓库的路径（#786）。
 	 */
 	#conclude(
 		session: Session,

@@ -399,13 +399,9 @@ def test_without_the_admin_password_the_host_stops_before_starting_the_driver() 
         driver_env(cast("Stack", _AdminOnly(None)))
 
 
-def test_the_driver_gets_the_task_grants_as_an_argument_only_when_there_are_some() -> None:
-    """建会话时的勾选（#495）经 `--grants` 交给驱动；没有要勾的不带这个参数。"""
-    grants = {"scenarios": ["0c9d6b0a-2f4e-4a53-9e6b-7d1f3a5c8e22"]}
-    argv = driver_argv("mirror", "/r/p.md", "/r/run", 1200.0, grants)
-    assert json.loads(argv[argv.index("--grants") + 1]) == grants
+def test_the_driver_gets_no_grants_in_its_arguments() -> None:
+    """勾选（#495）放完文件才定（题目要改的场景是那时建的），经 `go` 文件交给驱动，不在参数里。"""
     assert "--grants" not in driver_argv("mirror", "/r/p.md", "/r/run", 1200.0)
-    assert "--grants" not in driver_argv("mirror", "/r/p.md", "/r/run", 1200.0, {})
 
 
 def test_the_driver_waits_past_the_platforms_own_limit() -> None:
@@ -420,10 +416,11 @@ def test_the_driver_waits_past_the_platforms_own_limit() -> None:
 def test_the_time_is_the_drivers_from_asking_to_the_outcome_not_the_hosts() -> None:
     platform = {**OK, "seconds": 2.5}
     assert summarize_platform(platform, [], MEMORY, host_seconds=40.0)["wall_seconds"] == 2.5
-    # 驱动没给出用时（没走到建会话、或者没有结果）时才用宿主机量的。
+    # 驱动没给出用时（没发出题目：建会话、读目录、放文件都不算答题）：没计时，不拿宿主机量的
+    # 整段（含建会话和等准备）当答题用时；驱动根本没有结果时同样不知道。
     no_time = {**OK, "seconds": None}
-    assert summarize_platform(no_time, [], MEMORY, host_seconds=40.0)["wall_seconds"] == 40.0
-    assert summarize_platform({}, [], MEMORY, host_seconds=41.0)["wall_seconds"] == 41.0
+    assert summarize_platform(no_time, [], MEMORY, host_seconds=40.0)["wall_seconds"] is None
+    assert summarize_platform({}, [], MEMORY, host_seconds=41.0)["wall_seconds"] is None
 
 
 def test_parse_hwm() -> None:
@@ -555,3 +552,36 @@ def test_report_lists_unclassified_sessions_and_the_verdict_is_only_a_reference(
     assert "未归类（认不出是平台还是评测环境的问题" in text and "'paused'" in text
     verdict = next(line for line in text.splitlines() if "按事先定下的标准" in line)
     assert "只作参考" in verdict and "1 次会话未归类" in verdict
+
+
+def test_report_still_shows_the_decision_when_every_platform_session_was_voided(
+    tmp_path: Path,
+) -> None:
+    # 平台臂的会话全部作废（环境故障）：判定段不能整段消失、让人以为没有对照；写明判定不成立。
+    from aeval.report import render
+
+    records = [_session("a", "write", True, i) for i in (1, 2, 3)]
+    records += [_session("p", "write", True, i, invalid=True) for i in (1, 2, 3)]
+    for record in records:
+        (tmp_path / record["session"]).mkdir()
+        (tmp_path / record["session"] / "session.json").write_text(json.dumps(record))
+    text = render(tmp_path)
+    assert "臂 A 对平台臂" in text
+    assert "判定不成立" in text
+    assert "按事先定下的标准" not in text
+
+
+def test_report_with_only_toolcheck_records_has_no_comparison_section(tmp_path: Path) -> None:
+    # 结果目录里只有 toolcheck（两臂各一条成功）：没有对照实验的会话，不写判定段、不要求补样本。
+    from aeval.report import render
+
+    records = [
+        {**_session("a", "toolcheck", True, 1), "model": "fake"},
+        {**_session("p", "toolcheck", True, 1), "model": "fake"},
+    ]
+    for record in records:
+        (tmp_path / record["session"]).mkdir()
+        (tmp_path / record["session"] / "session.json").write_text(json.dumps(record))
+    text = render(tmp_path)
+    assert "对照实验" not in text
+    assert "判定不成立" not in text and "先补齐" not in text

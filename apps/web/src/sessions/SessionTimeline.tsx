@@ -236,6 +236,7 @@ const NOTICE_ICON: Record<NoticeItem["noticeKind"], typeof InfoIcon> = {
 	queue_cancelled: CircleSlashIcon,
 	events_lost: UnplugIcon,
 	context_reset: HistoryIcon,
+	commit_skipped: CircleSlashIcon,
 };
 
 /** 提示：一行灰字，带小图标；文字是产生它的一方写的一句话（通知里可能引用了用户的话：别人写的文字）。 */

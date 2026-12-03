@@ -24,7 +24,8 @@ def load_records(results: Path) -> list[dict[str, Any]]:
     return records
 
 
-ARM_NAMES = {"a": "A 本地", "b": "B 远程", "p": "平台"}
+# 以前的结果目录里还有臂 B（#552 删掉的原型）的会话：照样列在表里，不再给它判定。
+ARM_NAMES = {"a": "A 本地", "b": "B 远程（原型，已删）", "p": "平台"}
 REMOTE_ARMS = [arm for arm in DECIDE_ARM_NAMES if arm != "a"]
 
 
@@ -59,7 +60,7 @@ def table(records: list[dict[str, Any]]) -> str:
         drivers = [r.get("driver") or {} for r in group]
         passed = sum(1 for r in group if r["grade"]["passed"])
         turns = [float(d["turns"]) for d in drivers if "turns" in d]
-        seconds = [float(d["wall_seconds"]) for d in drivers if "wall_seconds" in d]
+        seconds = [float(d["wall_seconds"]) for d in drivers if d.get("wall_seconds") is not None]
         tokens_in = [
             float(d["tokens"]["input"] + d["tokens"]["cache_read"] + d["tokens"]["cache_write"])
             for d in drivers
@@ -126,7 +127,10 @@ def render(results: Path) -> str:
         body += "\n" + render_gate(counted, model) + "\n"
     all_for_decision = [r for r in records if r.get("task") != "toolcheck"]
     for remote in REMOTE_ARMS:
-        for model in sorted({r["model"] for r in counted if arm_of(r) == remote}):
+        # 从对照用的记录（不含 toolcheck 的自检）里数这一臂跑过的模型，作废的也算：
+        # 真实的对照会话全部作废时判定段照样出现（写明判定不成立）；
+        # 只有 toolcheck 自检的结果目录没有对照实验，不写判定段、不要求补样本。
+        for model in sorted({r["model"] for r in all_for_decision if arm_of(r) == remote}):
             body += "\n" + render_decision(decide(all_for_decision, model, remote)) + "\n"
             body += "".join(f"- {note}\n" for note in comparison_notes(remote))
     return body

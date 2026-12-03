@@ -191,6 +191,32 @@ def persisted_events(stack: Stack, session_id: str) -> list[dict[str, Any]]:
         before = f"?before={events[0]['seq']}"
 
 
+# 读回确认收下时最多往前翻几页：翻到上限还没覆盖这条话的序号就是「不知道」
+# （按未计时处理，不当成丢题）。
+READBACK_MAX_PAGES = 20
+
+
+def message_taken(stack: Stack, session_id: str, seq: int | None) -> bool | None:
+    """题目那句话有没有收下：按发题请求返回的序号在读回的持久事件里找这条用户的话；最新一页没覆盖它、
+    而且还有更早的（`has_more`）就用 `before=` 往前翻，翻页有上限，到了还没覆盖是 None（不知道）。
+    回应里没有序号时只看最新一页有没有用户的话。规则和 `platform_driver.py` 的同名函数一样。"""
+    before = ""
+    for _ in range(READBACK_MAX_PAGES):
+        page = _request(stack, "GET", f"/sessions/{session_id}{before}")
+        events = page.get("events") if isinstance(page, dict) else None
+        if not isinstance(events, list):
+            return False
+        if seq is None:
+            return any(e.get("type") == "user_message" for e in events)
+        if any(e.get("type") == "user_message" and e.get("seq") == seq for e in events):
+            return True
+        seqs = [e["seq"] for e in events if isinstance(e.get("seq"), int)]
+        if not seqs or min(seqs) <= seq or not page.get("has_more"):
+            return False
+        before = f"?before={min(seqs)}"
+    return None
+
+
 def stop(stack: Stack, session_id: str) -> None:
     """没等到结局时停掉这个会话正在做的一轮：不让它一直跑到下一次 reset。"""
     try:
@@ -210,24 +236,46 @@ def run(stack: Stack, task: Task, results: Path, max_seconds: float = 900) -> in
     out.mkdir(parents=True, exist_ok=True)
     print(f"重置环境、准备题目 {task.id}（助手的模型 {stack.assistant_model}）", flush=True)
     stack.reset()
-    task.seed(stack)
-    if stack.assistant_model == "fake" and f"{task.id}/reference" in task.files:
-        # 假的模型端点照剧本执行参考答案：只有这时参考答案才进开发环境容器。
-        # 会话的工作目录是工作区 /work，
-        # 参考答案要在题目的节点包目录里执行（fake_model.WORKDIR_FILE）。
-        stage_reference(stack, task)
-        d.sh(stack.dev, f"printf '%s' {task.workspace} > {REFERENCE_DIR}/workdir")
     record: dict[str, Any] = {"task": task.id, "model": stack.assistant_model, "session": None}
-    started = time.monotonic()
     events: list[dict[str, Any]] = []
     persisted: list[dict[str, Any]] = []
     problems: list[str] = []
+    # 发出题目的时刻：用时从这里量；没发出（建会话、读目录、放文件、发题目任一步失败）就没有用时。
+    asked: float | None = None
     try:
-        body: dict[str, Any] = {"text": task.prompt()}
-        if grants := task.session_grants(stack):
-            body["grants"] = grants
-        session = _request(stack, "POST", f"/projects/{PROJECT}/sessions", body)
+        # 先建空会话、读出会话自己的目录（ADR 0035），把题目的初始文件放进去，再发题目。
+        session = _request(stack, "POST", f"/projects/{PROJECT}/sessions", {})
         record["session"] = session_id = str(session["id"])
+        workdir = _request(stack, "GET", f"/sessions/{session_id}").get("workdir")
+        if not isinstance(workdir, str) or not workdir.startswith("/"):
+            raise ControlPlaneError(f"读会话的回应里没有工作目录：{workdir!r}")
+        record["workdir"] = workdir
+        task = task.relocated(workdir)
+        task.seed(stack)
+        if stack.assistant_model == "fake" and f"{task.id}/reference" in task.files:
+            # 假的模型端点照剧本执行参考答案：只有这时参考答案才进开发环境容器。参考答案要在题目的
+            # 节点包目录里执行（fake_model.WORKDIR_FILE）。
+            stage_reference(stack, task)
+            d.sh(stack.dev, f"printf '%s' {task.workspace} > {REFERENCE_DIR}/workdir")
+        # 勾选在放完文件之后：题目要改的场景是放文件时建的（#495）。
+        if grants := task.session_grants(stack):
+            # 整份替换，三类都要给（没勾的类给空数组）。
+            full = {"scenarios": [], "agents": [], "feishu_bots": [], **grants}
+            _request(stack, "PUT", f"/sessions/{session_id}/grants", full)
+        sent_at = time.monotonic()
+        sent = _request(stack, "POST", f"/sessions/{session_id}/messages", {"text": task.prompt()})
+        # 只有题目确实收下了（请求成功、读回按这条话的序号找得到）才开始计时。
+        seq = sent.get("seq") if isinstance(sent, dict) else None
+        taken = message_taken(stack, session_id, seq if isinstance(seq, int) else None)
+        if taken is False:
+            raise ControlPlaneError("发题的请求回了成功，读回里没有这条用户的话（没有收下）")
+        if taken is None:
+            # 不知道有没有收下（评测自己的读取上限）：未计时，不当成平台的问题，不再等这一轮。
+            record["unknown_taken"] = True
+            raise ControlPlaneError(
+                f"不知道是否收下：读回翻了 {READBACK_MAX_PAGES} 页还没覆盖这条话的序号，不读更多页"
+            )
+        asked = started = sent_at
         print(f"会话 {session_id}：等这一轮结束", flush=True)
         events, waited = follow(stack, session_id, started + max_seconds)
         if waited:
@@ -239,7 +287,7 @@ def run(stack: Stack, task: Task, results: Path, max_seconds: float = 900) -> in
             problems += check_sequence(persisted)
     except ControlPlaneError as error:
         problems.append(str(error))
-    record["seconds"] = round(time.monotonic() - started, 1)
+    record["seconds"] = round(time.monotonic() - asked, 1) if asked is not None else None
     with (out / "events.jsonl").open("w") as f:
         for event in events:
             f.write(json.dumps(event, ensure_ascii=False) + "\n")
@@ -256,6 +304,12 @@ def run(stack: Stack, task: Task, results: Path, max_seconds: float = 900) -> in
 def report(record: dict[str, Any], out: Path) -> int:
     """打印这一次的结果；事件顺序对、判分满分才是 0。"""
     graded = record["grade"]
+    if record["seconds"] is not None:
+        seconds = f"{record['seconds']} 秒"
+    elif record.get("unknown_taken"):
+        seconds = "未计时（不知道是否收下）"
+    else:
+        seconds = "没发出题目，未计时"
     print(f"事件（持久的）：{' → '.join(record['sequence'])}")
     for problem in record["problems"]:
         print(f"  ✗ {problem}")
@@ -264,7 +318,7 @@ def report(record: dict[str, Any], out: Path) -> int:
     ok = not record["problems"] and graded["passed"] and graded["score"] == 1.0
     print(
         f"{'通过' if ok else '不通过'}：事件顺序{'对' if not record['problems'] else '不对'}，"
-        f"判分 {graded['score']}，{record['seconds']} 秒；记录在 {out}",
+        f"判分 {graded['score']}，{seconds}；记录在 {out}",
         flush=True,
     )
     return 0 if ok else 1

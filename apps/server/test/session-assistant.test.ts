@@ -192,7 +192,7 @@ describe("助手服务接上了：建会话、发话、停止、收回事件", (
 			workbench: {
 				name: WORKBENCH,
 				address: "10.0.0.5:7001",
-				workdir: "/work",
+				workdir: `/work/sessions/${view.id}`,
 				ticket: expect.any(String),
 			},
 			env: { SFLY_LOGIN_NAME: "alice", AI_AGENT: "pi" },
