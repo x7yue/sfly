@@ -39,9 +39,7 @@ def test_only_the_platform_arm_plans_the_cross_task_and_says_so() -> None:
     assert cli.skipped_note(["write", "cross"], ["p"]) is None
     assert cli.skipped_note(["write"], ["a"]) is None
     # 一个新模型的全部会话（campaign）第一轮只跑臂 A：这道题一次也不排。
-    assert not any(
-        t == "cross" for t, *_ in cli.plan_sessions(cli.ROUND_TASKS, ["m"], ["a"], 5)
-    )
+    assert not any(t == "cross" for t, *_ in cli.plan_sessions(cli.ROUND_TASKS, ["m"], ["a"], 5))
 
 
 def test_the_reference_cannot_run_outside_a_platform_session() -> None:

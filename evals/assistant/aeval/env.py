@@ -26,7 +26,7 @@ from typing import Any
 
 from aeval import docker as d
 from aeval import firewall
-from aeval.images import SOURCE_LABEL, image_source, needs_build, source_hash
+from aeval.images import SOURCE_LABEL, needs_build, source_hash
 
 EVALS_DIR = Path(__file__).resolve().parent.parent
 DATA_HOME = Path(os.environ.get("AEVAL_HOME", Path.home() / ".local/share/sfly/evals"))
