@@ -14,7 +14,7 @@ import {
 import { AbortMarks } from "./abort-marks.js";
 import { WORKBENCH_UNREACHABLE } from "./agent.js";
 import { type Clock, realClock, type Timer } from "./clock.js";
-import { type LaunchPaths, prepareLaunch, writeContextFile } from "./launch.js";
+import { cleanupLaunch, type LaunchPaths, prepareLaunch, writeContextFile } from "./launch.js";
 import { LogRedaction } from "./log-redaction.js";
 import { describeError } from "./output.js";
 import { KILL_GRACE_MS, PiProcess } from "./pi-process.js";
@@ -781,8 +781,7 @@ export class SessionManager {
 			onExit: (code, signal) => {
 				raw.end();
 				// 这次启动新建的设置目录、临时目录用完就删（不和别的进程、别的会话共用）。
-				rmSync(launch.agentDir, { recursive: true, force: true });
-				rmSync(launch.tmpDir, { recursive: true, force: true });
+				cleanupLaunch(launch, startedFor.workdir);
 				this.#onExit(session, process, code, signal);
 			},
 		});

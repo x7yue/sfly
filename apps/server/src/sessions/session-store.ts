@@ -59,6 +59,11 @@ const PROMOTE_CANDIDATES = 20;
  * `follow`）在基类 `SessionEvents`（./session-events.ts），读查询在 `SessionQueries`（./session-queries.ts）。
  */
 export class SessionStore extends SessionEvents {
+	/** 这个会话在工作台上的工作区目录（#1134，ADR 0035）。 */
+	workdirOf(session: { workdir: string | null }): string {
+		return sessionWorkdir(session);
+	}
+
 	/**
 	 * 会话令牌的写（触发、保存、恢复、复制）的事务里设置等行锁的上限（`SET LOCAL lock_timeout`，只在这个事务里有效）：超时这一次
 	 * 请求以明确的错误结束、事务回滚（{@link isLockTimeout}，HTTP 503）。放在事务的第一条语句。
@@ -163,6 +168,7 @@ export class SessionStore extends SessionEvents {
 							currentTurn: queue ? 0 : 1,
 							queuedAt: queue ? now : null,
 							useProjectSecrets: input.useProjectSecrets ?? false,
+							workdir: newSessionWorkdir(id),
 						})
 						.returning();
 					const session = row as SessionRow;
@@ -701,3 +707,28 @@ export class SessionStore extends SessionEvents {
 		});
 	}
 }
+
+/**
+ * 会话在工作台上的工作区目录（#1134，ADR 0035）：每个会话一个，同一个项目的两个会话不再共用一个工作区。
+ *
+ * - 新建的会话：`/work/sessions/<会话 ID>`（工作台的 `/work` 卷下，部署上不用动卷）。每一轮交给助手服务的 `workbench.workdir` 就是它：
+ *   pi 的工作目录、系统提示里的路径、skill 写到的位置、每轮结束时平台提交的仓库都是这个目录。
+ * - 升级前建的会话（`sessions.workdir` 为 null）：继续用共用的 `/work`，行为不变。它们仍然和别的旧会话共用一个工作区；
+ *   要隔离就新开会话。
+ *
+ * **这不是安全边界**：pi 在工作台上能执行任意命令，用绝对路径照样读得到别的会话的目录（见 ARCHITECTURE「工作区不是安全边界」）。
+ * 这里保证的是不被引导过去：cwd、上下文、skill、提交都只在这个会话自己的目录里。
+ */
+
+/** 升级前建的会话共用的工作区。 */
+export const SHARED_WORKDIR = "/work";
+
+/** 每个会话的工作区所在的目录。 */
+const SESSIONS_ROOT = `${SHARED_WORKDIR}/sessions`;
+
+/** 新会话的工作区。 */
+const newSessionWorkdir = (sessionId: string): string => `${SESSIONS_ROOT}/${sessionId}`;
+
+/** 一个会话的工作区：没有记过的（升级前建的）是共用的 `/work`。 */
+const sessionWorkdir = (session: { workdir: string | null }): string =>
+	session.workdir ?? SHARED_WORKDIR;

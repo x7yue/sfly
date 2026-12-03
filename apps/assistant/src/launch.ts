@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TURN_CONFIG_ENV } from "./launch-env.js";
@@ -145,4 +145,18 @@ export function prepareLaunch(options: {
 /** 写平台说明（每次启动写一次）。 */
 export function writeContextFile(path: string, workbench: string, workdir: string): void {
 	writeFileSync(path, platformPrompt(workbench, workdir), { mode: 0o600 });
+}
+
+/** 每个会话的工作区所在的目录（控制面的 `session-workdir.ts` 定的）。 */
+const SESSIONS_WORKDIR_ROOT = "/work/sessions";
+
+/**
+ * pi 进程退出之后：这次启动新建的设置目录、临时目录用完就删（不和别的进程、别的会话共用）；每个会话自己的工作区（#1134）在助手容器里
+ * 只有 skill 的副本，也删掉（下次启动再放），不随会话数一直涨。升级前建的会话共用的 `/work` 不删。
+ */
+export function cleanupLaunch(launch: { agentDir: string; tmpDir: string }, workdir: string): void {
+	rmSync(launch.agentDir, { recursive: true, force: true });
+	rmSync(launch.tmpDir, { recursive: true, force: true });
+	if (workdir.startsWith(`${SESSIONS_WORKDIR_ROOT}/`))
+		rmSync(workdir, { recursive: true, force: true });
 }

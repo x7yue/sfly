@@ -14,6 +14,7 @@ import {
 	commitEventBody,
 	ensureRepository,
 	PLATFORM_IDENTITY,
+	SHARED_WORKDIR,
 } from "./workspace.js";
 
 export interface TurnWorkspaceDeps {
@@ -82,7 +83,10 @@ export class TurnWorkspace {
 			if (!(await agent.reachable(controller.signal))) {
 				throw new WorkbenchError(`${WORKBENCH_UNREACHABLE}：${name}`);
 			}
-			const created = await ensureRepository(agent, workdir, { signal: controller.signal });
+			const created = await ensureRepository(agent, workdir, {
+				signal: controller.signal,
+				shared: workdir === SHARED_WORKDIR,
+			});
 			if (created.created) {
 				this.#remember(session, address, workdir, created.recorded);
 				this.setClean(turn, true);
@@ -96,6 +100,7 @@ export class TurnWorkspace {
 				signal: controller.signal,
 				diffExtraBytes: session.redactor.longestBytes,
 				recorded: this.deps.recorded.get(address, workdir),
+				shared: workdir === SHARED_WORKDIR,
 			});
 			this.#remember(session, address, workdir, outcome.recorded);
 			this.#logIndex(session, turn, outcome.indexError);
@@ -210,6 +215,7 @@ export class TurnWorkspace {
 				signal: controller.signal,
 				diffExtraBytes: session.redactor.longestBytes,
 				recorded: this.deps.recorded.get(address, workdir),
+				shared: workdir === SHARED_WORKDIR,
 			});
 			this.#remember(session, address, workdir, outcome.recorded);
 			this.#logIndex(session, turn, outcome.indexError);

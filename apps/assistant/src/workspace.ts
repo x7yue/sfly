@@ -109,8 +109,19 @@ const INITIAL_COMMIT_MESSAGE = "初始化工作区";
 /** 写进 `.gitignore` 的行（至少这些：uv 把虚拟环境建在节点包目录里，不忽略就会被提交）。 */
 const GITIGNORE_LINES = ["/.agents/skills/", ".venv/", "__pycache__/", "dist/"] as const;
 
+/**
+ * 升级前建的会话共用的工作区（#1134，ADR 0035）。每个新会话的工作区在它下面的 `sessions/<会话 ID>/`：这个旧的共用仓库不能把它们
+ * 当成自己的内容提交（别的会话的文件进了这个会话的记录），所以只有它多排除 `sessions`、`.gitignore` 多写 `/sessions/`。
+ * 新会话的工作区里的 `sessions` 是用户自己的目录，不排除。
+ */
+export const SHARED_WORKDIR = "/work";
+
+const gitignoreLines = (shared: boolean | undefined): readonly string[] =>
+	shared ? [...GITIGNORE_LINES, "/sessions/"] : GITIGNORE_LINES;
+
 /** 暂存时显式排除的路径：不靠 `.gitignore`。命令在工作区根目录里执行，这是相对根的路径：只管根目录那一个。 */
-const EXCLUDED_FROM_COMMITS = ".agents/skills";
+const excludedFromCommits = (shared: boolean | undefined): string[] =>
+	shared ? [".agents/skills", "sessions"] : [".agents/skills"];
 
 /** 空树的对象号（SHA-1）：属性来源、没有父提交时的「父树」。 */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -193,6 +204,8 @@ export interface CommitInput {
 	diffExtraBytes?: number;
 	/** 初次提交不要文件统计和差异（没有人看）。默认要。 */
 	summary?: boolean;
+	/** 这是升级前建的会话共用的 `/work`（{@link SHARED_WORKDIR}）：它下面的 `sessions/` 是别的会话的工作区，不提交。默认不是。 */
+	shared?: boolean;
 	/**
 	 * 平台上次在这个工作区记下的提交号（调用方按工作区存，见文件头「记什么」）：这一轮的树和它的树比。
 	 * 没有记过传 undefined，退回和 `HEAD` 比。
@@ -366,9 +379,9 @@ async function findRepository(
 export async function ensureRepository(
 	agent: WorkspaceAgent,
 	workdir: string,
-	options: { signal?: AbortSignal } = {},
+	options: { signal?: AbortSignal; shared?: boolean } = {},
 ): Promise<{ created: boolean; recorded: string | undefined }> {
-	const { signal } = options;
+	const { signal, shared } = options;
 	if (await findRepository(agent, workdir, signal)) return { created: false, recorded: undefined };
 	must(
 		await git(agent, {
@@ -378,12 +391,13 @@ export async function ensureRepository(
 		}),
 		"git init",
 	);
-	await writeGitignore(agent, workdir, signal);
+	await writeGitignore(agent, workdir, signal, shared);
 	const { recorded } = await commitChanges(agent, workdir, {
 		message: INITIAL_COMMIT_MESSAGE,
 		author: PLATFORM_IDENTITY,
 		signal,
 		summary: false,
+		shared,
 	});
 	return { created: true, recorded };
 }
@@ -393,6 +407,7 @@ async function writeGitignore(
 	agent: WorkspaceAgent,
 	workdir: string,
 	signal: AbortSignal | undefined,
+	shared: boolean | undefined,
 ): Promise<void> {
 	const path = posix.join(workdir, ".gitignore");
 	let current = "";
@@ -402,7 +417,7 @@ async function writeGitignore(
 		if (!(error instanceof AgentAnswer && error.code === Code.NotFound)) throw error;
 	}
 	const have = new Set(current.split(/\r?\n/).map((line) => line.trim()));
-	const missing = GITIGNORE_LINES.filter((line) => !have.has(line));
+	const missing = gitignoreLines(shared).filter((line) => !have.has(line));
 	if (missing.length === 0) return;
 	const lead = current === "" || current.endsWith("\n") ? current : `${current}\n`;
 	await agent.writeFile(path, Buffer.from(`${lead}${missing.join("\n")}\n`), signal);
@@ -455,7 +470,15 @@ export async function commitChanges(
 		// `.gitignore` 里也有这条时（初始化写进去的就有），git 把排除的路径当成「你明明点名了一个被忽略的路径」报错、退出码 1。
 		must(
 			await run(
-				["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", EXCLUDED_FROM_COMMITS],
+				[
+					"rm",
+					"-r",
+					"-q",
+					"--cached",
+					"--ignore-unmatch",
+					"--",
+					...excludedFromCommits(input.shared),
+				],
 				stage,
 			),
 			"git rm --cached",
