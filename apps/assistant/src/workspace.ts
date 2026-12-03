@@ -124,9 +124,14 @@ const SESSION_DIR_GLOB = `sessions/${[8, 4, 4, 4, 12].map((n) => "[0-9a-f]".repe
 const gitignoreLines = (shared: boolean | undefined): readonly string[] =>
 	shared ? [...GITIGNORE_LINES, `/${SESSION_DIR_GLOB}/`] : GITIGNORE_LINES;
 
-/** 暂存时显式排除的路径：不靠 `.gitignore`。命令在工作区根目录里执行，这是相对根的路径：只管根目录那一个。 */
+/**
+ * 暂存时显式排除的路径：不靠 `.gitignore`。命令在工作区根目录里执行，这是相对根的路径：只管根目录那一个。
+ * 会话目录本身是 git 仓库时，外层暂存的是目录名这一条 gitlink（160000），不是它下面的文件：目录本身和目录下的都要列。
+ */
 const excludedFromCommits = (shared: boolean | undefined): string[] =>
-	shared ? [".agents/skills", `:(glob)${SESSION_DIR_GLOB}/**`] : [".agents/skills"];
+	shared
+		? [".agents/skills", `:(glob)${SESSION_DIR_GLOB}`, `:(glob)${SESSION_DIR_GLOB}/**`]
+		: [".agents/skills"];
 
 /** 空树的对象号（SHA-1）：属性来源、没有父提交时的「父树」。 */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -479,6 +484,8 @@ export async function commitChanges(
 					"rm",
 					"-r",
 					"-q",
+					// 临时索引里本来就是平台刚暂存的：gitlink 的暂存内容和 HEAD、工作区都不同，不加 -f 会拒绝。
+					"-f",
 					"--cached",
 					"--ignore-unmatch",
 					"--",

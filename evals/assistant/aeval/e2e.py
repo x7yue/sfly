@@ -238,6 +238,10 @@ def run(stack: Stack, task: Task, results: Path, max_seconds: float = 900) -> in
             _request(stack, "PUT", f"/sessions/{session_id}/grants", full)
         sent_at = time.monotonic()
         _request(stack, "POST", f"/sessions/{session_id}/messages", {"text": task.prompt()})
+        # 只有题目确实收下了（请求成功、读回看得到这条用户的话）才开始计时。
+        taken = _request(stack, "GET", f"/sessions/{session_id}").get("events")
+        if not any(e.get("type") == "user_message" for e in taken or []):
+            raise ControlPlaneError("发题的请求回了成功，读回里没有这条用户的话（没有收下）")
         asked = started = sent_at
         print(f"会话 {session_id}：等这一轮结束", flush=True)
         events, waited = follow(stack, session_id, started + max_seconds)

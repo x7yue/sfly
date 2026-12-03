@@ -197,6 +197,10 @@ class FakeControlPlane:
                         return self._json(201, None, raw=b"<html>oops</html>")
                     return self._json(201, {"id": "s1", "status": "idle"})
                 if self.path == "/sessions/s1/messages":
+                    if mode == "message-409":
+                        # 发题的请求被拒：消息没有收下（实际收到 0 条）。
+                        refusal = {"error": {"code": "turn_running", "message": "这个会话在做"}}
+                        return self._json(409, refusal)
                     owner.sent.append(json.loads(body or "{}"))
                     result = {"seq": 1, **({"status": "queued"} if mode == "queued" else {})}
                     return self._json(202, result)
@@ -224,7 +228,12 @@ class FakeControlPlane:
                 if self._unauthorized():
                     return
                 if self.path == "/sessions/s1":
-                    return self._json(200, {"id": "s1", "workdir": "/work/sessions/s1"})
+                    # 读回：收下了的话是第一条用户的事件（`message-lost`：请求回了成功、没有收下）。
+                    taken = bool(owner.sent) and owner.mode != "message-lost"
+                    events = [{"type": "user_message", "seq": 1}] if taken else []
+                    return self._json(
+                        200, {"id": "s1", "workdir": "/work/sessions/s1", "events": events}
+                    )
                 if self.path == "/projects/default/sessions":
                     time.sleep(owner.slow)  # noqa: TID251 假的控制面：模拟回应慢
                     if owner.mode == "readiness-straddle":

@@ -65,6 +65,28 @@ describe("每个会话一个工作区（#1134，ADR 0035）", () => {
 		expect(tracked().some((path) => path.startsWith("sessions/"))).toBe(false);
 	});
 
+	it("新会话自己是 git 仓库（真的内层仓库）：共用的旧仓库不记它的 gitlink，不靠 .gitignore（模型把它删了也一样），也不进去提交", async () => {
+		write("pkg/a.py", "print(1)\n");
+		const created = await ensureRepository(agent, workdir, { shared: true });
+		recorded = created.recorded;
+		// 新会话的目录：助手服务给它 git init 并做初次提交，是真的子仓库。
+		const sessionDir = join(workdir, "sessions", "0a1b2c3d-0000-4000-8000-000000000001");
+		mkdirSync(sessionDir, { recursive: true });
+		writeFileSync(join(sessionDir, "mine.py"), "新会话的文件\n");
+		await ensureRepository(agent, sessionDir);
+		expect(safeGit(sessionDir, "rev-parse", "--git-dir").trim()).toBe(".git");
+		write("pkg/b.py", "print(2)\n");
+		rmSync(join(workdir, ".gitignore"));
+		const outcome = await commitChanges(agent, workdir, {
+			message: MESSAGE,
+			author: ALICE,
+			recorded,
+			shared: true,
+		});
+		expect(outcome.result?.files.map((f) => f.path).sort()).toEqual([".gitignore", "pkg/b.py"]);
+		expect(safeGit(workdir, "ls-tree", "-r", "HEAD")).not.toContain("sessions/");
+	});
+
 	it("升级前已有的 sessions/ 下的用户文件（旧仓库里已经提交）：只排除会话的目录（UUID 名），原有的文件继续跟踪、改动照常提交", async () => {
 		// 升级前：没有「共用」这回事，sessions/notes.txt 是用户自己的文件，已经提交。
 		write("sessions/notes.txt", "用户的笔记\n");

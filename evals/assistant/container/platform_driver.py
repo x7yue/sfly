@@ -475,9 +475,20 @@ def run(
                     client.request(
                         "PUT", f"/sessions/{session_id}/grants", full_grants(seeded["grants"])
                     )
-                asked = time.monotonic()
+                # 起点在发请求之前取，但只有题目确实收下了（请求成功、读回看得到这条用户的话）
+                # 才算开始计时：被拒（409……）、回了成功但没收下，都没有答题用时。
+                sent_at = time.monotonic()
                 sent = client.request("POST", f"/sessions/{session_id}/messages", {"text": prompt})
                 record["queued"] = isinstance(sent, dict) and sent.get("status") == "queued"
+                taken = client.request("GET", f"/sessions/{session_id}")
+                said = taken.get("events") if isinstance(taken, dict) else None
+                if not isinstance(said, list) or not any(
+                    isinstance(e, dict) and e.get("type") == "user_message" for e in said
+                ):
+                    raise ControlPlaneError(
+                        "发题的请求回了成功，读回里没有这条用户的话（没有收下）"
+                    )
+                asked = sent_at
                 got, breaks = client.follow(session_id, asked + max_seconds, sink, events)
                 waited = time.monotonic()
                 record["stream_breaks"] += [client.scrub(b) for b in breaks]

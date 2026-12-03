@@ -513,6 +513,12 @@ class FakeControlPlane:
             if self.create_error:
                 raise e2e.ControlPlaneError(self.create_error)
             return {"id": "s1"}
+        if method == "GET" and path == "/sessions/s1" and self.readback:
+            # 发题之后的第一次读回：刚收下的那句话（持久事件的分页另有用例）。
+            self.readback = False
+            return {"workdir": "/work/sessions/s1", "events": [_event(1, "user_message")]}
+        if method == "POST" and path == "/sessions/s1/messages":
+            self.readback = True
         if method == "GET" and path.startswith("/sessions/s1"):
             # 和控制面一样分页：没有 before 时是最新的一页，before 是序号，往前翻。
             before = int(path.split("before=")[1]) if "before=" in path else None
@@ -527,6 +533,7 @@ class FakeControlPlane:
         return None
 
     page_size = 200
+    readback = False
 
 
 def _run(tmp_path: Path, task: Task) -> tuple[int, dict[str, Any], Path]:

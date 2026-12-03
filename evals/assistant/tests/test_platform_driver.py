@@ -137,6 +137,7 @@ def test_ok_checks_first_waits_for_turn_end_and_ends_the_session(tmp_path: Path)
         "POST /projects/default/sessions",
         "GET /sessions/s1",
         "POST /sessions/s1/messages",
+        "GET /sessions/s1",
         "GET /sessions/s1/events",
         "POST /sessions/s1/end",
     ]
@@ -206,11 +207,28 @@ def test_a_broken_stream_reconnects_from_the_last_seq_and_is_not_a_fault(tmp_pat
     assert record["turn_end"] == TURN_END
     assert record["stream_breaks"] == ["事件流结束了"]
     assert record["deadline_passed"] is False and record["problems"] == []
-    assert [p for m, p in record["calls"] if m == "GET"][2:] == [
+    assert [p for m, p in record["calls"] if m == "GET"][3:] == [
         "/sessions/s1/events?after=0",
         "/sessions/s1/events?after=2",
     ]
     assert classify_platform(record) is None
+
+
+@pytest.mark.parametrize(
+    ("mode", "problem"), [("message-409", "返回 409"), ("message-lost", "没有收下")]
+)
+def test_no_time_is_kept_unless_the_question_was_taken_in(
+    mode: str, problem: str, tmp_path: Path
+) -> None:
+    """只有题目确实收下了（请求成功、读回看得到这条用户的话）才开始计时：发题请求被拒（409，实际收到
+    0 条）、请求回了成功但读回没有这条话，用时都是 None；汇总里也是没计时（不是 0.0 秒）。"""
+    from aeval.platform import summarize_platform
+
+    record = drive(mode, tmp_path)
+    assert record["seconds"] is None and record["turn_end"] is None
+    assert problem in " ".join(record["problems"]) and record["problem_kinds"] != []
+    assert summarize_platform(record, [], {}, host_seconds=40.0)["wall_seconds"] is None
+    assert ("POST", "/sessions/s1/end") in record["calls"]
 
 
 def test_the_question_is_not_sent_when_the_host_could_not_put_the_files_in(
@@ -473,7 +491,7 @@ def test_every_request_after_the_login_carries_the_cookie_and_the_same_origin_he
     assert record["calls"][0] == ("POST", "/auth/login")
     assert record["seen"][0] == ("POST", "/auth/login", None, "same-origin")
     after = record["seen"][1:]
-    assert [m for m, *_ in after] == ["GET", "POST", "GET", "POST", "GET", "POST"]
+    assert [m for m, *_ in after] == ["GET", "POST", "GET", "POST", "GET", "GET", "POST"]
     assert all(cookie == COOKIE and same == "same-origin" for _, _, cookie, same in after)
 
 
