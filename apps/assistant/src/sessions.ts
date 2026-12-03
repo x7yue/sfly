@@ -41,7 +41,7 @@ import { quote, type Steer, SteerBook } from "./steers.js";
 import { summarize, Transcript } from "./transcript.js";
 import { TurnTranslator } from "./translate.js";
 import type { TurnConfig } from "./turn-config.js";
-import { TurnWorkspace } from "./turn-workspace.js";
+import { TurnWorkspace, tooManyNotice } from "./turn-workspace.js";
 import type { UpstreamError } from "./upstream-error.js";
 
 // 拆到 session-options.ts 之前就从这里导出的名字。
@@ -1130,8 +1130,7 @@ export class SessionManager {
 	}
 
 	/**
-	 * 发 `platform`（`commit`）事件（有的话）和 `turn_end`，收尾，执行 `after`。没有改动、工作区里有嵌套仓库时 `turn_end` 带上它们的路径
-	 * （#786）。
+	 * 发 `platform`（`commit`）事件（有的话，改动太多时是 `commit_skipped` 提示）和 `turn_end`，收尾，执行 `after`。没有改动、工作区里有嵌套仓库时 `turn_end` 带上它们的路径（#786）。
 	 */
 	#conclude(
 		session: Session,
@@ -1141,6 +1140,7 @@ export class SessionManager {
 		after: (() => void) | undefined,
 	): void {
 		if (commit?.event) this.#emit(session, turn, commit.event);
+		if (commit?.tooMany) this.#emit(session, turn, tooManyNotice(commit.tooMany));
 		const nested = commit?.nested;
 		const t = turn.translator;
 		this.#emit(session, turn, {

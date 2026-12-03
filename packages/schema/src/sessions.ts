@@ -32,6 +32,13 @@ export const SESSION_EVENT_LIMITS = {
 	toolResultBytes: 16 * 1024,
 	/** `platform`（`commit`）的差异。 */
 	commitDiffBytes: 64 * 1024,
+	/**
+	 * `platform`（`commit`）里 `files` 最多几个文件；超过的改动助手服务这一轮不提交（发 `commit_skipped` 提示），控制面也不收
+	 * 超过的事件（{@link PlatformCommitEvent}，#752）。
+	 */
+	commitFiles: 1000,
+	/** 助手服务提交时 `files` 里全部路径加起来最多这么多字节；超过同样算改动太多（控制面收的上限是它的两倍，留给打码的余量）。 */
+	commitFilePathBytes: 128 * 1024,
 	/** `snapshot.running_tool.output`：在跑的工具已经输出的最后一段。 */
 	runningToolOutputBytes: 16 * 1024,
 } as const;
@@ -121,11 +128,12 @@ export type ErrorClass = z.infer<typeof ErrorClass>;
  * 提示（`notice`）的种类。助手服务产生的：`retry` 正在重试、`retry_end` 重试结束、`compaction` 压缩了上下文、
  * `steer_dropped` 插话没有送到模型（停止、到了上限、结束会话时还没送到，或者这一轮因为别的原因结束了；每句各一条，**必须带**这句话的
  * `message_id`；插话命令回 409 或者没有得到 202、控制面自己补这一轮的结局时，没有确认送到的话的 `steer_dropped` 由控制面写，规则见
- * 助手服务协议「插话」一节）、`context_reset` 接不上之前的上下文，换成了一段摘要；
+ * 助手服务协议「插话」一节）、`context_reset` 接不上之前的上下文，换成了一段摘要、`commit_skipped` 这一轮工作区里的改动太多
+ * （文件数或路径总长超过 {@link SESSION_EVENT_LIMITS} 的 `commitFiles`、`commitFilePathBytes`），平台没有提交，改动还在工作区里（#752）；
  * 控制面产生的：`queue_cancelled` 排队中的话因停止没有交给助手（**必须带**这句话的 `message_id`；`message` 固定写「这句话排队时被取消了，
  * 没有交给助手」）、`events_lost` 控制面和助手服务断开太久，这一段过程没有记下。
  * 产生：`retry`、`retry_end`、`compaction` #540；`steer_dropped`、`queue_cancelled` #544；
- * `events_lost`、`context_reset` #545。
+ * `events_lost`、`context_reset` #545；`commit_skipped` #752。
  */
 export const NoticeKind = z.enum([
 	"retry",
@@ -135,6 +143,7 @@ export const NoticeKind = z.enum([
 	"queue_cancelled",
 	"events_lost",
 	"context_reset",
+	"commit_skipped",
 ]);
 export type NoticeKind = z.infer<typeof NoticeKind>;
 
@@ -145,6 +154,7 @@ export const AssistantNoticeKind = NoticeKind.extract([
 	"compaction",
 	"steer_dropped",
 	"context_reset",
+	"commit_skipped",
 ]);
 export type AssistantNoticeKind = z.infer<typeof AssistantNoticeKind>;
 
@@ -487,8 +497,18 @@ export const PlatformCommitEvent = z.object({
 	kind: z.literal("commit"),
 	turn: z.int().min(1),
 	hash: z.string().min(1),
-	files: z.array(CommitFile),
-	diff: z.string(),
+	/** 最多 {@link SESSION_EVENT_LIMITS} 的 `commitFiles` 个，路径加起来不超过 `commitFilePathBytes` 的两倍（#752）。 */
+	files: z
+		.array(CommitFile)
+		.max(SESSION_EVENT_LIMITS.commitFiles)
+		.refine(
+			(files) =>
+				files.reduce((total, file) => total + file.path.length, 0) <=
+				2 * SESSION_EVENT_LIMITS.commitFilePathBytes,
+			"文件路径加起来太长",
+		),
+	/** 最多 `commitDiffBytes` 字节（助手服务先截断再发，所以字符数不会超过它）。 */
+	diff: z.string().max(SESSION_EVENT_LIMITS.commitDiffBytes),
 	truncated: z.boolean(),
 });
 

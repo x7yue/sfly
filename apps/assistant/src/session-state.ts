@@ -73,6 +73,8 @@ export interface Turn {
 export interface TurnCommit {
 	event?: CommitEvent;
 	nested?: { paths: string[]; more: boolean };
+	/** 改动太多，这一轮没有提交（#752）：时间线上发 `commit_skipped` 提示。`files` 是数出来的文件数（读不完时没有）。 */
+	tooMany?: { files?: number };
 }
 
 /** 一轮结束时在进行的提交：到了期限（`deadline`，时钟上的时刻）就取消；收到停止时期限可以缩短（{@link TurnWorkspace.shorten}）。 */

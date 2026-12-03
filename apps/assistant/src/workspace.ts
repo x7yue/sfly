@@ -59,6 +59,7 @@ import type { Redactor } from "./redact.js";
  * 4. **每次暂存之后都显式把根目录的 `.agents/skills` 从索引里拿掉**（助手服务每次拉起 pi 都把 skill 复制进去，不能进用户的仓库），
  *    不靠 `.gitignore`：`.gitignore` 在模型手里，它删了、改了、写了 `!.agents/skills/` 都一样。只管根目录那一个：命令在工作区根目录里
  *    执行，路径是相对根的；节点包里 `sfly init` 放进去的 `<包>/.agents/skills/` 是用户的东西，照常提交。
+ *    任何一层的 `.venv/`、`__pycache__/`、`dist/` 同样每次显式拿掉（{@link EXCLUDED_FROM_COMMITS}，#752）。
  *
  * ## 提交之后换索引
  *
@@ -94,7 +95,11 @@ import type { Redactor } from "./redact.js";
  *   （上面第三种）；`HEAD` 指到不存在的提交时平台提交不成（记日志、不发事件，每一轮都再试）。要防这些得把记录放到模型够不着的地方（#752 起）。
  * - 经过滤器管理的文件（git-lfs 一类）按工作区里的原样提交，不经过滤器。
  * - 提交进行中平台被放弃（期限到了、助手服务退出）：这一轮照常结束，`update-ref` 可能已经在工作台上做了、事件没发出去（换索引
- *   也可能没做，模型那边的索引是旧的）；这一轮的提交做成了、但这一轮已经结束（晚到的事件被丢）。这几个窗口很小，不处理（记日志）。
+ *   也可能没做，模型那边的索引是旧的）。**基准没有换**（换基准在调用方，提交成功之后才做），下一次提交按原来的基准算，把这个提交的
+ *   改动记进时间线（#752）；开始前补的提交做成了、但这一轮已经结束（晚到的事件被丢）时调用方同样不换基准（turn-workspace.ts 的 `prepare`）。
+ *   换索引没做成时模型那边的索引是旧的，和不换时一样。
+ * - 改动太多（文件数、路径总长超过 {@link SESSION_EVENT_LIMITS} 的 `commitFiles`、`commitFilePathBytes`，或文件统计读不完）：这一轮不提交
+ *   （{@link CommitOutcome.tooMany}），调用方发 `commit_skipped` 提示，改动留在工作区里，以后每一轮都按上次记下的算。
  *
  * 连不上工作台、git 不在、仓库坏了：抛 {@link WorkspaceError} 或工作台的错误，由调用方记日志；这一轮照常结束，留给下一轮开始前再试
  * （sessions.ts）。
@@ -109,8 +114,17 @@ const INITIAL_COMMIT_MESSAGE = "初始化工作区";
 /** 写进 `.gitignore` 的行（至少这些：uv 把虚拟环境建在节点包目录里，不忽略就会被提交）。 */
 const GITIGNORE_LINES = ["/.agents/skills/", ".venv/", "__pycache__/", "dist/"] as const;
 
-/** 暂存时显式排除的路径：不靠 `.gitignore`。命令在工作区根目录里执行，这是相对根的路径：只管根目录那一个。 */
-const EXCLUDED_FROM_COMMITS = ".agents/skills";
+/**
+ * 暂存时显式排除的路径：不靠 `.gitignore`（它在模型手里，删了、改了、写 `!.venv/` 都一样，#752）。命令在工作区根目录里执行：
+ * `.agents/skills` 是相对根的路径，只管根目录那一个；`.venv`、`__pycache__`、`dist` 是任何一层的同名目录（节点包在子目录里，uv 把
+ * 虚拟环境建在包目录里），写成 `:(glob)` 的路径规则，只认整段目录名（`distinct/` 不算）。
+ */
+const EXCLUDED_FROM_COMMITS = [
+	".agents/skills",
+	":(glob)**/.venv/**",
+	":(glob)**/__pycache__/**",
+	":(glob)**/dist/**",
+] as const;
 
 /** 空树的对象号（SHA-1）：属性来源、没有父提交时的「父树」。 */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -167,8 +181,18 @@ const SCRATCH_PREFIX = "/tmp/sfly-commit.";
 const CLEANUP_MS = 10_000;
 const ABANDONED_CLEANUP_MS = 500;
 
-/** 文件统计（`--numstat`）最多读这么多字节。 */
-const NUMSTAT_LIMIT_BYTES = 16 * 1024 * 1024;
+/**
+ * 文件统计（`--numstat`）最多读这么多字节：文件数的上限（{@link SESSION_EVENT_LIMITS} 的 `commitFiles`）乘每条记录的最大长度
+ * （路径 4096 字节加两个数）；读到这里还没完说明文件太多，这一轮不提交（{@link CommitOutcome.tooMany}）。
+ */
+const NUMSTAT_LIMIT_BYTES = SESSION_EVENT_LIMITS.commitFiles * (4096 + 48);
+
+/** 改动太多：这一轮不提交（{@link CommitOutcome.tooMany}），不是出错。 */
+class TooManyChanges extends Error {
+	constructor(readonly files: number | undefined) {
+		super("改动太多");
+	}
+}
 
 /** git 命令失败：消息给日志（带 git 的标准错误），不给模型和页面。 */
 class WorkspaceError extends Error {}
@@ -221,6 +245,12 @@ export interface CommitOutcome {
 	 * （没有改动，`HEAD` 的树就是这一轮的树）。
 	 */
 	recorded: string | undefined;
+	/**
+	 * 改动太多（文件数超过 {@link SESSION_EVENT_LIMITS} 的 `commitFiles`、路径加起来超过 `commitFilePathBytes`，或者文件统计读不完，#752）：
+	 * 这一轮**没有提交**（提交对象、分支、基准都不动，`result` 是 undefined，`recorded` 是原来的），改动留在工作区里；调用方在时间线上发
+	 * `commit_skipped` 提示。`files` 是数出来的文件数（读不完时没有）。改动少下来之后下一轮照常提交，按上次记下的算，一并记下。
+	 */
+	tooMany?: { files?: number };
 	/** 提交成功之后把临时索引换到真的索引的位置没做成：原因（给日志）。做成了、或者没有提交时 undefined。 */
 	indexError?: string;
 	/**
@@ -455,7 +485,7 @@ export async function commitChanges(
 		// `.gitignore` 里也有这条时（初始化写进去的就有），git 把排除的路径当成「你明明点名了一个被忽略的路径」报错、退出码 1。
 		must(
 			await run(
-				["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", EXCLUDED_FROM_COMMITS],
+				["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ...EXCLUDED_FROM_COMMITS],
 				stage,
 			),
 			"git rm --cached",
@@ -518,6 +548,14 @@ export async function commitChanges(
 					NUMSTAT_LIMIT_BYTES,
 				);
 				const changed = parseNumstat(must(numstat, "git diff-tree"), numstat.cut);
+				// 文件太多就不再取差异：这一轮不提交。
+				const pathBytes = changed.reduce((n, f) => n + Buffer.byteLength(f.path), 0);
+				if (
+					changed.length > SESSION_EVENT_LIMITS.commitFiles ||
+					pathBytes > SESSION_EVENT_LIMITS.commitFilePathBytes
+				) {
+					throw new TooManyChanges(changed.length);
+				}
 				const patch = await run(
 					[...show, "-p", "--no-color", "--no-ext-diff", "--no-textconv", base, tree],
 					compare,
@@ -530,19 +568,29 @@ export async function commitChanges(
 					complete: patch.stdout.length <= limit && !patch.cut,
 				};
 			};
-			let summary: Awaited<ReturnType<typeof summarize>>;
 			try {
-				summary = await summarize(baseTree);
+				let summary: Awaited<ReturnType<typeof summarize>>;
+				try {
+					summary = await summarize(baseTree);
+				} catch (error) {
+					// 平台上次记下的提交的树在、但取差异要读的对象不在或被写坏了（git 退出码非零）：和「记下的提交读不出来」一样退回和 HEAD 比，
+					// 不能让每一轮都为这个失败下去。别的错（工作台不回话、被放弃）不在这里处理。
+					if (!(error instanceof WorkspaceError) || !recordedTree) throw error;
+					note = fallbackNote(input.recorded, parent);
+					summary = await summarize(headTree);
+				}
+				files = summary.files;
+				diff = summary.diff;
+				diffComplete = summary.complete;
 			} catch (error) {
-				// 平台上次记下的提交的树在、但取差异要读的对象不在或被写坏了（git 退出码非零）：和「记下的提交读不出来」一样退回和 HEAD 比，
-				// 不能让每一轮都为这个失败下去。别的错（工作台不回话、被放弃）不在这里处理。
-				if (!(error instanceof WorkspaceError) || !recordedTree) throw error;
-				note = fallbackNote(input.recorded, parent);
-				summary = await summarize(headTree);
+				// 改动太多：这一轮不提交，分支和基准都不动（上面只多了一个没人引用的提交对象）。
+				if (!(error instanceof TooManyChanges)) throw error;
+				return {
+					result: undefined,
+					recorded: recordedTree ? input.recorded : parent,
+					tooMany: error.files === undefined ? {} : { files: error.files },
+				};
 			}
-			files = summary.files;
-			diff = summary.diff;
-			diffComplete = summary.complete;
 		}
 
 		// 分支最后动：上面任何一步失败，仓库里只多了没人引用的对象。
@@ -689,7 +737,7 @@ function fallbackNote(recorded: string | undefined, head: string | undefined): s
 /** `--numstat -z` 的输出：每个文件 `增\t删\t路径\0`，二进制文件的增删是 `-`。 */
 function parseNumstat(output: Buffer, cut: boolean): CommitFile[] {
 	// 读了一半就不是完整的文件列表：宁可这次提交不记，也不记一份缺的。
-	if (cut) throw new WorkspaceError("改动的文件太多，文件统计超过了读取上限");
+	if (cut) throw new TooManyChanges(undefined);
 	const files: CommitFile[] = [];
 	for (const record of output.toString("utf8").split("\0")) {
 		if (record === "") continue;

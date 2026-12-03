@@ -1618,7 +1618,9 @@ export interface Api {
 					kind: "commit";
 					turn: number;
 					hash: string;
+					/** 最多 `SESSION_EVENT_LIMITS` 的 `commitFiles` 个，路径加起来不超过 `commitFilePathBytes` 的两倍（#752）。 */
 					files: CommitFile[];
+					/** 最多 `commitDiffBytes` 字节（助手服务先截断再发，所以字符数不会超过它）。 */
 					diff: string;
 					truncated: boolean;
 					seq: number;

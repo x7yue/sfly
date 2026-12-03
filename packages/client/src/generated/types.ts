@@ -1627,13 +1627,14 @@ export interface NodeTypeView {
  * 提示（`notice`）的种类。助手服务产生的：`retry` 正在重试、`retry_end` 重试结束、`compaction` 压缩了上下文、
  * `steer_dropped` 插话没有送到模型（停止、到了上限、结束会话时还没送到，或者这一轮因为别的原因结束了；每句各一条，**必须带**这句话的
  * `message_id`；插话命令回 409 或者没有得到 202、控制面自己补这一轮的结局时，没有确认送到的话的 `steer_dropped` 由控制面写，规则见
- * 助手服务协议「插话」一节）、`context_reset` 接不上之前的上下文，换成了一段摘要；
+ * 助手服务协议「插话」一节）、`context_reset` 接不上之前的上下文，换成了一段摘要、`commit_skipped` 这一轮工作区里的改动太多
+ * （文件数或路径总长超过 `SESSION_EVENT_LIMITS` 的 `commitFiles`、`commitFilePathBytes`），平台没有提交，改动还在工作区里（#752）；
  * 控制面产生的：`queue_cancelled` 排队中的话因停止没有交给助手（**必须带**这句话的 `message_id`；`message` 固定写「这句话排队时被取消了，
  * 没有交给助手」）、`events_lost` 控制面和助手服务断开太久，这一段过程没有记下。
  * 产生：`retry`、`retry_end`、`compaction` #540；`steer_dropped`、`queue_cancelled` #544；
- * `events_lost`、`context_reset` #545。
+ * `events_lost`、`context_reset` #545；`commit_skipped` #752。
  */
-export type NoticeKind = "retry" | "retry_end" | "compaction" | "steer_dropped" | "queue_cancelled" | "events_lost" | "context_reset";
+export type NoticeKind = "retry" | "retry_end" | "compaction" | "steer_dropped" | "queue_cancelled" | "events_lost" | "context_reset" | "commit_skipped";
 
 /**
  * 待批准的操作的请求摘要（#496）：存操作时控制面按接口算好，批准人据此分开两条同一类的操作；请求体本身不返回。三种情况：
@@ -2084,7 +2085,9 @@ export type PersistedSessionEvent = {
 	kind: "commit";
 	turn: number;
 	hash: string;
+	/** 最多 `SESSION_EVENT_LIMITS` 的 `commitFiles` 个，路径加起来不超过 `commitFilePathBytes` 的两倍（#752）。 */
 	files: CommitFile[];
+	/** 最多 `commitDiffBytes` 字节（助手服务先截断再发，所以字符数不会超过它）。 */
 	diff: string;
 	truncated: boolean;
 	seq: number;

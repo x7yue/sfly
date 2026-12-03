@@ -196,6 +196,16 @@ export const eventSamples: readonly EventSample[] = [
 		inAssistantStream: true,
 	},
 	{
+		name: "notice：commit_skipped",
+		body: {
+			type: "notice",
+			kind: "commit_skipped",
+			message: "改动太多，没有提交（1200 个文件，超过了平台一次能记的上限）：改动还在工作区里",
+		},
+		optional: ["attempt", "max_attempts", "retry_delay_ms", "error_class"],
+		inAssistantStream: true,
+	},
+	{
 		name: "notice：queue_cancelled（控制面产生）",
 		body: {
 			type: "notice",

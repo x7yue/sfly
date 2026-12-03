@@ -97,10 +97,27 @@ export class TurnWorkspace {
 				diffExtraBytes: session.redactor.longestBytes,
 				recorded: this.deps.recorded.get(address, workdir),
 			});
-			this.#remember(session, address, workdir, outcome.recorded);
 			this.#logIndex(session, turn, outcome.indexError);
+			if (outcome.tooMany) {
+				// 改动太多：没有提交，工作区记成不干净；这一轮结束时的提交会遇到同样的情况，提示在那时发（一轮一条）。
+				this.setClean(turn, false);
+				this.deps.log(
+					`会话 ${session.id} 第 ${turn.number} 轮：开始前工作区里留下的改动太多，没有提交（${tooManyText(outcome.tooMany)}）`,
+				);
+				return;
+			}
+			if (outcome.result && turn.ended) {
+				// 提交做成了，但这一轮已经结束、事件发不出去（晚到的事件被丢）：**基准不换**，工作区记成不干净。下一轮开始前的提交
+				// 按原来的基准算，会把这些改动记进时间线（接在这个提交后面，是一个只记录的提交），不会留在仓库里、时间线上却没有（#752）。
+				this.setClean(turn, false);
+				this.deps.log(
+					`会话 ${session.id} 第 ${turn.number} 轮：开始前补的提交做成了，但这一轮已经结束：这些改动留给下一轮开始前记进时间线`,
+				);
+				return;
+			}
+			this.#remember(session, address, workdir, outcome.recorded);
 			this.setClean(turn, true);
-			if (outcome.result && !turn.ended) {
+			if (outcome.result) {
 				this.deps.emit(
 					session,
 					turn,
@@ -211,8 +228,16 @@ export class TurnWorkspace {
 				diffExtraBytes: session.redactor.longestBytes,
 				recorded: this.deps.recorded.get(address, workdir),
 			});
-			this.#remember(session, address, workdir, outcome.recorded);
 			this.#logIndex(session, turn, outcome.indexError);
+			if (outcome.tooMany) {
+				// 改动太多：没有提交，基准不动；工作区记成不干净（下一轮开始前再试，改动少下来就记进去）。
+				this.setClean(turn, false);
+				this.deps.log(
+					`会话 ${session.id} 第 ${turn.number} 轮：工作区里的改动太多，没有提交（${tooManyText(outcome.tooMany)}）`,
+				);
+				return { tooMany: outcome.tooMany };
+			}
+			this.#remember(session, address, workdir, outcome.recorded);
 			this.setClean(turn, true);
 			return {
 				...(outcome.result && {
@@ -232,4 +257,19 @@ export class TurnWorkspace {
 			turn.commit = undefined;
 		}
 	}
+}
+
+/** 改动太多的说明（日志用）。 */
+function tooManyText(tooMany: { files?: number }): string {
+	return tooMany.files === undefined ? "文件统计读不完" : `${tooMany.files} 个文件`;
+}
+
+/** 改动太多、这一轮没有提交（#752）：时间线上的提示，在 `turn_end` 之前。 */
+export function tooManyNotice(tooMany: { files?: number }): AssistantEvent {
+	const size = tooMany.files === undefined ? "文件太多" : `${tooMany.files} 个文件`;
+	return {
+		type: "notice",
+		kind: "commit_skipped",
+		message: `改动太多，没有提交（${size}，超过了平台一次能记的上限）：改动还在工作区里，清理之后下一轮会一起记下`,
+	};
 }

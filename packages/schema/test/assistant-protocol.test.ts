@@ -16,6 +16,7 @@ import {
 	AssistantStreamRecord,
 	PERSISTED_SESSION_EVENT_TYPES,
 	PromptCommandBody,
+	SESSION_EVENT_LIMITS,
 	SESSION_MESSAGE_MAX_CHARS,
 	SessionEventBody,
 	SteerCommandBody,
@@ -430,5 +431,39 @@ describe("健康检查", () => {
 		expect(
 			AssistantHealth.safeParse({ ...health, processes: { active: -1, limit: 8 } }).success,
 		).toBe(false);
+	});
+});
+
+describe("platform（commit）事件的上限（#752）", () => {
+	const commit = (overrides: Record<string, unknown>) =>
+		AssistantEvent.safeParse({
+			type: "platform",
+			kind: "commit",
+			turn: 1,
+			hash: "3f1c2ab9d0e4",
+			files: [{ path: "a.txt", additions: 1, deletions: 0 }],
+			diff: "diff",
+			truncated: false,
+			...overrides,
+		});
+	const files = (count: number, path = (i: number) => `f${i}.txt`) =>
+		Array.from({ length: count }, (_, i) => ({ path: path(i), additions: 1, deletions: 0 }));
+
+	it("文件数到上限照收，多一个不收", () => {
+		expect(commit({ files: files(SESSION_EVENT_LIMITS.commitFiles) }).success).toBe(true);
+		expect(commit({ files: files(SESSION_EVENT_LIMITS.commitFiles + 1) }).success).toBe(false);
+	});
+
+	it("路径加起来超过助手服务提交时上限的两倍不收", () => {
+		const long = "p".repeat(SESSION_EVENT_LIMITS.commitFilePathBytes);
+		expect(commit({ files: files(2, () => long) }).success).toBe(true);
+		expect(commit({ files: files(3, () => long) }).success).toBe(false);
+	});
+
+	it("差异到上限照收，多一个字符不收", () => {
+		expect(commit({ diff: "x".repeat(SESSION_EVENT_LIMITS.commitDiffBytes) }).success).toBe(true);
+		expect(commit({ diff: "x".repeat(SESSION_EVENT_LIMITS.commitDiffBytes + 1) }).success).toBe(
+			false,
+		);
 	});
 });
