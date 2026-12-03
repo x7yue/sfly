@@ -25,6 +25,7 @@ import { Route as RunsIdRouteImport } from './routes/runs/$id'
 import { Route as SessionsIndexRouteImport } from './routes/sessions/index'
 import { Route as SessionsIdRouteImport } from './routes/sessions/$id'
 import { Route as ShellAccountTokensRouteImport } from './routes/_shell/account/tokens'
+import { Route as ShellAdminUsersRouteImport } from './routes/_shell/admin/users'
 import { Route as ShellDocsIndexRouteImport } from './routes/_shell/docs/index'
 import { Route as ShellDocsPageRouteImport } from './routes/_shell/docs/$page'
 import { Route as OrchestrationsIdVersionsRouteImport } from './routes/orchestrations/$id_.versions'
@@ -123,6 +124,11 @@ const SessionsIdRoute = SessionsIdRouteImport.update({
 const ShellAccountTokensRoute = ShellAccountTokensRouteImport.update({
   id: '/account/tokens',
   path: '/account/tokens',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellAdminUsersRoute = ShellAdminUsersRouteImport.update({
+  id: '/admin/users',
+  path: '/admin/users',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellDocsIndexRoute = ShellDocsIndexRouteImport.update({
@@ -246,6 +252,7 @@ export interface FileRoutesByFullPath {
   '/runs/': typeof RunsIndexRoute
   '/sessions/': typeof SessionsIndexRoute
   '/account/tokens': typeof ShellAccountTokensRoute
+  '/admin/users': typeof ShellAdminUsersRoute
   '/docs/$page': typeof ShellDocsPageRoute
   '/orchestrations/$id/versions': typeof OrchestrationsIdVersionsRoute
   '/projects/$project/secrets': typeof ProjectsProjectSecretsRoute
@@ -282,6 +289,7 @@ export interface FileRoutesByTo {
   '/runs': typeof RunsIndexRoute
   '/sessions': typeof SessionsIndexRoute
   '/account/tokens': typeof ShellAccountTokensRoute
+  '/admin/users': typeof ShellAdminUsersRoute
   '/docs/$page': typeof ShellDocsPageRoute
   '/orchestrations/$id/versions': typeof OrchestrationsIdVersionsRoute
   '/projects/$project/secrets': typeof ProjectsProjectSecretsRoute
@@ -319,6 +327,7 @@ export interface FileRoutesById {
   '/runs/': typeof RunsIndexRoute
   '/sessions/': typeof SessionsIndexRoute
   '/_shell/account/tokens': typeof ShellAccountTokensRoute
+  '/_shell/admin/users': typeof ShellAdminUsersRoute
   '/_shell/docs/$page': typeof ShellDocsPageRoute
   '/orchestrations/$id_/versions': typeof OrchestrationsIdVersionsRoute
   '/p/$project/_shell': typeof PProjectShellRouteWithChildren
@@ -358,6 +367,7 @@ export interface FileRouteTypes {
     | '/runs/'
     | '/sessions/'
     | '/account/tokens'
+    | '/admin/users'
     | '/docs/$page'
     | '/orchestrations/$id/versions'
     | '/projects/$project/secrets'
@@ -394,6 +404,7 @@ export interface FileRouteTypes {
     | '/runs'
     | '/sessions'
     | '/account/tokens'
+    | '/admin/users'
     | '/docs/$page'
     | '/orchestrations/$id/versions'
     | '/projects/$project/secrets'
@@ -430,6 +441,7 @@ export interface FileRouteTypes {
     | '/runs/'
     | '/sessions/'
     | '/_shell/account/tokens'
+    | '/_shell/admin/users'
     | '/_shell/docs/$page'
     | '/orchestrations/$id_/versions'
     | '/p/$project/_shell'
@@ -586,6 +598,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellAccountTokensRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/_shell/admin/users': {
+      id: '/_shell/admin/users'
+      path: '/admin/users'
+      fullPath: '/admin/users'
+      preLoaderRoute: typeof ShellAdminUsersRouteImport
+      parentRoute: typeof ShellRoute
+    }
     '/_shell/docs/': {
       id: '/_shell/docs/'
       path: '/docs'
@@ -732,6 +751,7 @@ declare module '@tanstack/react-router' {
 interface ShellRouteChildren {
   ShellSystemRoute: typeof ShellSystemRoute
   ShellAccountTokensRoute: typeof ShellAccountTokensRoute
+  ShellAdminUsersRoute: typeof ShellAdminUsersRoute
   ShellDocsPageRoute: typeof ShellDocsPageRoute
   ShellDocsIndexRoute: typeof ShellDocsIndexRoute
 }
@@ -739,6 +759,7 @@ interface ShellRouteChildren {
 const ShellRouteChildren: ShellRouteChildren = {
   ShellSystemRoute: ShellSystemRoute,
   ShellAccountTokensRoute: ShellAccountTokensRoute,
+  ShellAdminUsersRoute: ShellAdminUsersRoute,
   ShellDocsPageRoute: ShellDocsPageRoute,
   ShellDocsIndexRoute: ShellDocsIndexRoute,
 }
