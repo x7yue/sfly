@@ -14,6 +14,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { StoredOrchestrationDocument } from "@sfly/schema";
 import { and, asc, count, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { progressMessage } from "../actions/action-text.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import {
@@ -281,7 +282,10 @@ export class HistoryRuns {
 				outputs: maskRecord(row.outputs, secrets),
 				errorMessage: textOrNull(row.errorMessage, secrets),
 				errorLocation: textOrNull(row.errorLocation, secrets),
-				progress: row.progress && { ...row.progress, message: secrets.mask(row.progress.message) },
+				progress: row.progress && {
+					...row.progress,
+					message: progressMessage(row.progress.message, secrets),
+				},
 				logIssues: row.logIssues && { ...row.logIssues, text: secrets.mask(row.logIssues.text) },
 			};
 			const { id, logPath, logBytes, ...before } = row;

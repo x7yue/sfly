@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from aeval import docker as d
+from aeval import rpcprobe_judge
 from aeval.classify import read_events
 from aeval.env import ASSISTANT_ENV, Stack
 from aeval.models import FAKE, Model, load_models
@@ -55,6 +56,9 @@ from aeval.toolcheck import ToolCheck
 
 PROBE_DIR = "/opt/aeval-probe"
 ROOT = "/root/rpcprobe"
+# 探针容器里 pi 启动的工作目录：和 container/rpcprobe_pi.py 的 `WORKSPACE`、判题里断言的路径是同一个
+# （tests/test_rpcprobe.py 对照）。和 toolcheck 的工作区（平台会话的 /work）无关，不跟着它改。
+PROBE_WORKSPACE = rpcprobe_judge.PROBE_WORKSPACE
 FAKE_PORT = 8101
 SCRIPTS = (
     "rpcprobe_run.py",
@@ -242,6 +246,11 @@ def arm_a_toolcheck(stack: Stack, results: Path) -> list[dict[str, Any]]:
     return [e for e in events if e.get("type") == "tool_execution_end"]
 
 
+def probe_dirs_command() -> str:
+    """探针容器里要先建好的目录：脚本、产物和 pi 启动的工作目录。"""
+    return f"mkdir -p {PROBE_DIR} {ROOT} {PROBE_WORKSPACE}"
+
+
 def prepare(stack: Stack, evals_dir: Path, results: Path) -> tuple[str, dict[str, str]]:
     """重置环境、准备工作区，重建探针容器，放好脚本、模型文件和产品的远程工具扩展，起假的模型端点。
     返回探针容器的名字和这次用的产品扩展的出处（`copy_product_extension`）。"""
@@ -255,7 +264,7 @@ def prepare(stack: Stack, evals_dir: Path, results: Path) -> tuple[str, dict[str
         hostname="rpcprobe",
         extra=["--memory", "2g"],
     )
-    d.sh(container, f"mkdir -p {PROBE_DIR} {ROOT} {ToolCheck.workspace}")
+    d.sh(container, probe_dirs_command())
     product = copy_product_extension(stack, container, results)
     for name in SCRIPTS:
         d.copy_in(str(evals_dir / "container" / name), container, f"{PROBE_DIR}/{name}")
