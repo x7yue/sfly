@@ -10,8 +10,8 @@ import type {
 	TurnOutcome,
 } from "@sfly/schema";
 import type { Clock, Timer } from "./clock.js";
-import type { PiProcess } from "./pi-process.js";
 import { Redactor } from "./redact.js";
+import type { PiOwner, SessionPi } from "./session-pi.js";
 import { SteerBook } from "./steers.js";
 import { Transcript } from "./transcript.js";
 import { TurnTranslator } from "./translate.js";
@@ -94,28 +94,14 @@ export interface Session {
 	id: string;
 	dir: string;
 	redactor: Redactor;
-	process: PiProcess | undefined;
-	/** 这个进程是按哪个工作台、哪个工作区起的：换了就重起。 */
-	startedFor: { workbench: string; workdir: string } | undefined;
-	/** 被关掉的进程退出之前：新进程等它。 */
-	closing: Promise<void> | undefined;
-	/** SIGKILL 之后还没退出、不再复用的旧进程（硬上限到了的那一轮的）：之后的一轮等它退出再起新的。 */
-	stuck: PiProcess | undefined;
-	/** 这个会话自己正在关的进程（回收、换工作区、`end`）：新的一轮要等它们退出再起 pi，所以算上限时和要起的新进程算一个。 */
-	closingOwn: Set<PiProcess>;
-	/**
-	 * 新起的、**恢复检查还没做完**的 pi（检查做完之前这一轮就被结束了留下的）：下一轮复用它之前先把检查补做完，不能直接交
-	 * `prompt`。检查做完（或者没有什么可检查的）就清成 undefined。
-	 */
-	unverified: PiProcess | undefined;
+	/** 这个会话的 pi 进程：现在的、正在退出的、恢复检查做没做、临时目录都在里面（session-pi.ts）。 */
+	pi: SessionPi;
 	/**
 	 * 恢复不了、换了新会话之后**欠着**的东西：`text` 是还没交给 pi 的摘要（只有 pi 接受了带它的 `prompt` 才清掉，没清掉之前
 	 * 每一轮都带着），`notice` 是还没发出的 `context_reset` 通知（发一次就清掉）。跟着会话走、不跟着进程：欠着的时候 pi 被关了、
 	 * 起了新的，新的也是空会话，照样要交。
 	 */
 	owed: { text: string | undefined; notice: string | undefined } | undefined;
-	/** 现在这个 pi 进程的临时目录（`TMPDIR`）。 */
-	tmpDir: string | undefined;
 	/** 「在做」的一轮（协议「一轮的状态」）；{@link stopping} 也在时它是「在等」的第 k 轮，还没开始。 */
 	turn: Turn | undefined;
 	/** 「在停止」的一轮（第 m 轮）。 */
@@ -129,22 +115,22 @@ export interface Session {
 }
 
 /** 一个会话第一次登记时的状态：建会话目录（`<数据目录>/sessions/<会话 ID>`，只有属主可进），没有进程、没有一轮。 */
-export function newSession(id: string, dataDir: string, clock: Clock): Session {
+export function newSession(
+	id: string,
+	dataDir: string,
+	clock: Clock,
+	createPi: (owner: PiOwner) => SessionPi,
+): Session {
 	const dir = join(dataDir, "sessions", id);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	const redactor = new Redactor();
 	return {
 		id,
 		dir,
-		redactor: new Redactor(),
-		process: undefined,
-		startedFor: undefined,
-		closing: undefined,
-		tmpDir: undefined,
+		redactor,
+		pi: createPi({ id, dir, redactor }),
 		turn: undefined,
 		stopping: undefined,
-		stuck: undefined,
-		closingOwn: new Set(),
-		unverified: undefined,
 		owed: undefined,
 		lastActive: clock.now(),
 		idleTimer: undefined,
