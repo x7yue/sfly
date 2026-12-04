@@ -17,7 +17,7 @@ import {
 	unsafeNameProblem,
 	withoutRemovedFields,
 } from "@sfly/schema";
-import { and, count, desc, eq, inArray, ne, or } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
 import type { Actor } from "../actor.js";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
@@ -160,9 +160,9 @@ async function insertVersion(tx: Tx, version: typeof orchestrationVersions.$infe
 	return tx.insert(orchestrationVersions).values(version).returning();
 }
 
-/** 归档的结果。`running`：还有 count 个运行中的运行，不能归档。 */
+/** 归档的结果。`running`：还有 count 个运行中的运行，不能归档。`changed`：原来没有归档（已归档的再归档照样成功，什么都不改）。 */
 export type ArchiveResult =
-	| { kind: "archived"; orchestration: OrchestrationView }
+	| { kind: "archived"; orchestration: OrchestrationView; changed: boolean }
 	| { kind: "not_found" }
 	| { kind: "running"; count: number };
 
@@ -170,8 +170,21 @@ export type ArchiveResult =
  * 修改场景设置的结果。`rejected`：关注项不合格（{@link FocusRejection}），或者改了名字、新名字过不了名字的那张表（#714，
  * `invalid_request`），什么都没有改。
  */
+/** 修改场景时可以改的几项（`PATCH /orchestrations/:id` 的请求体的键）。 */
+const SCENARIO_SETTINGS = ["name", "description", "run_notification", "focus_items"] as const;
+type ScenarioSetting = (typeof SCENARIO_SETTINGS)[number];
+
+/**
+ * 修改的结果：`changed` 是实际变了的几项（按 {@link SCENARIO_SETTINGS} 的顺序；写的和原来一样的不算），`previousName` 是改之前的名称
+ * （「平台管理员的操作」写改名用）。
+ */
 export type UpdateResult =
-	| { kind: "updated"; orchestration: OrchestrationView }
+	| {
+			kind: "updated";
+			orchestration: OrchestrationView;
+			changed: ScenarioSetting[];
+			previousName: string;
+	  }
 	| { kind: "not_found" }
 	| {
 			kind: "rejected";
@@ -395,7 +408,10 @@ export class OrchestrationStore {
 		const outcome = await this.deps.db.transaction(
 			async (
 				tx,
-			): Promise<{ row: OrchestrationRow } | Exclude<UpdateResult, { kind: "updated" }>> => {
+			): Promise<
+				| { row: OrchestrationRow; changed: ScenarioSetting[]; previousName: string }
+				| Exclude<UpdateResult, { kind: "updated" }>
+			> => {
 				const [row] = await tx
 					.select()
 					.from(orchestrations)
@@ -415,23 +431,40 @@ export class OrchestrationStore {
 						? undefined
 						: await replaceFocusItems(tx, row, changes.focus_items, actor, this.deps.clock.now());
 				if (focus?.kind === "rejected") return focus;
+				const notify = runNotifyColumns(changes.run_notification ?? {});
 				const set = {
 					...(changes.name === undefined ? {} : { name: changes.name }),
 					...(changes.description === undefined ? {} : { description: changes.description }),
-					...runNotifyColumns(changes.run_notification ?? {}),
+					...notify,
 					...(focus?.kind === "replaced" ? focus.columns : {}),
 				};
-				if (Object.keys(set).length === 0) return { row };
+				// 实际变了的几项：写的和锁住之后读到的一样的不算（关注项和现在一样时 `replaceFocusItems` 给 unchanged）。
+				const differs: Record<ScenarioSetting, boolean> = {
+					name: changes.name !== undefined && changes.name !== row.name,
+					description: changes.description !== undefined && changes.description !== row.description,
+					run_notification: Object.entries(notify).some(
+						([column, value]) => row[column as keyof typeof notify] !== value,
+					),
+					focus_items: focus?.kind === "replaced",
+				};
+				const changed = SCENARIO_SETTINGS.filter((setting) => differs[setting]);
+				const previousName = row.name;
+				if (Object.keys(set).length === 0) return { row, changed, previousName };
 				const [updated] = await tx
 					.update(orchestrations)
 					.set(set)
 					.where(eq(orchestrations.id, id))
 					.returning();
-				return { row: updated as OrchestrationRow };
+				return { row: updated as OrchestrationRow, changed, previousName };
 			},
 		);
 		return "row" in outcome
-			? { kind: "updated", orchestration: await this.#view(outcome.row, this.deps.db) }
+			? {
+					kind: "updated",
+					orchestration: await this.#view(outcome.row, this.deps.db),
+					changed: outcome.changed,
+					previousName: outcome.previousName,
+				}
 			: outcome;
 	}
 
@@ -452,7 +485,9 @@ export class OrchestrationStore {
 				.from(runs)
 				.where(and(eq(runs.orchestrationId, id), eq(runs.status, "running")));
 			if (running && running.n > 0) return { kind: "running", count: running.n };
-			if (row.archivedAt) return { kind: "archived", orchestration: await this.#view(row, tx) };
+			if (row.archivedAt) {
+				return { kind: "archived", orchestration: await this.#view(row, tx), changed: false };
+			}
 			const [updated] = await tx
 				.update(orchestrations)
 				.set({ archivedAt: this.deps.clock.now() })
@@ -461,18 +496,26 @@ export class OrchestrationStore {
 			return {
 				kind: "archived",
 				orchestration: await this.#view(updated as OrchestrationRow, tx),
+				changed: true,
 			};
 		});
 	}
 
-	/** 恢复已归档的场景。场景不存在时返回 undefined。 */
-	async unarchive(id: string): Promise<OrchestrationView | undefined> {
-		const [row] = await this.deps.db
+	/**
+	 * 恢复已归档的场景。场景不存在时返回 undefined；`changed` 是它原来确实是归档的（没归档的再恢复照样成功，什么都不改）。
+	 */
+	async unarchive(
+		id: string,
+	): Promise<{ orchestration: OrchestrationView; changed: boolean } | undefined> {
+		const [restored] = await this.deps.db
 			.update(orchestrations)
 			.set({ archivedAt: null })
-			.where(eq(orchestrations.id, id))
+			.where(and(eq(orchestrations.id, id), isNotNull(orchestrations.archivedAt)))
 			.returning();
-		return row && this.#view(row, this.deps.db);
+		const row = restored ?? (await this.#row(id));
+		return (
+			row && { orchestration: await this.#view(row, this.deps.db), changed: restored !== undefined }
+		);
 	}
 
 	async head(id: string): Promise<OrchestrationHeadView | undefined> {

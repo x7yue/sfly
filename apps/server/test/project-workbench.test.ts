@@ -204,6 +204,7 @@ describe("项目的工作台", () => {
 				project: DEFAULT_PROJECT,
 				agent: "wb-2",
 				previous: "wb-1",
+				changed: true,
 			});
 			expect(await column("default")).toBe("wb-2");
 		});
@@ -277,6 +278,7 @@ describe("项目的工作台", () => {
 				project: DEFAULT_PROJECT,
 				agent: "wb-1",
 				previous: null,
+				changed: true,
 			});
 			expect(await column("default")).toBe("wb-1");
 			expect(await workbench.get(DEFAULT_PROJECT)).toBe("wb-1");
@@ -285,11 +287,13 @@ describe("项目的工作台", () => {
 			expect(await workbench.register(DEFAULT_PROJECT, "wb-1", admin)).toMatchObject({
 				ok: true,
 				previous: null,
+				changed: false,
 			});
 			expect(await workbench.register(DEFAULT_PROJECT, "wb-2", admin)).toMatchObject({
 				ok: true,
 				agent: "wb-2",
 				previous: "wb-1",
+				changed: true,
 			});
 			expect(await workbench.get(DEFAULT_PROJECT)).toBe("wb-2");
 			expect(await workbench.credentialRequired()).toBe(true);

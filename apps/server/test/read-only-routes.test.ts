@@ -32,6 +32,7 @@ import { type AssignedTask, FakeAgent, LogLevel, LogSource } from "./support/fak
 import { putFocusItemsOk } from "./support/focus-items.js";
 import { packageArchive, packageMetadata, publishInit } from "./support/package-archive.js";
 import { createPresetOk, createRefPresetOk } from "./support/presets.js";
+import { seedAdminActions } from "./support/seed-admin-actions.js";
 import { persistedBodies, seedSession } from "./support/sessions.js";
 import { SseClient, type SseEvent } from "./support/sse-client.js";
 import { publishIntoPublicProject } from "./support/std-package.js";
@@ -1021,13 +1022,8 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 			"insert into session_feishu_bots (session_id, project_id, bot_name) values ($1, 'default', $2)",
 			[sessionId, bot.name],
 		);
-		// 平台管理员的一条操作记录（#499）：记录页的列表非空。由谁写的不要紧，直接写库。
-		await grants.query(
-			`insert into platform_admin_actions
-				(id, project_id, user_id, at, route, resource_kind, resource_id, token_name, member_role, status)
-			 select gen_random_uuid(), 'default', id, now(), 'PUT /projects/:project/members/:login_name',
-				'project', 'default', null, null, 200 from users limit 1`,
-		);
+		// 平台管理员的操作记录（#499、#1119）：记录页的列表和「做了什么」里的数组非空。
+		await seedAdminActions(grants, checked);
 	} finally {
 		await grants.end();
 	}

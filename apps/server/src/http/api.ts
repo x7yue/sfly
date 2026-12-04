@@ -417,7 +417,7 @@ export function buildHttpApi({
 	registerFeishuBotRoutes(app, { bots: feishuBots, client: feishu, db: database.db });
 	registerSecretRoutes(app, { secrets: projectSecrets });
 	registerOrchestrationRoutes(app, { db: database.db, orchestrations });
-	registerPresetRoutes(app, { presets });
+	registerPresetRoutes(app, { presets, orchestrations });
 	registerRunRoutes(app, {
 		db: database.db,
 		hub,
@@ -449,7 +449,7 @@ export function buildHttpApi({
 		readiness,
 		sse,
 	});
-	registerPendingOperationRoutes(app, { operations: pendingOperations });
+	registerPendingOperationRoutes(app, { operations: pendingOperations, sessions });
 	registerArtifactRoutes(app, { artifacts, publicHttpUrl: publicConfig.httpUrl });
 	registerPackageRoutes(app, { packages, orchestrations });
 	registerSessionBuildRoutes(app, { packages, sessions });

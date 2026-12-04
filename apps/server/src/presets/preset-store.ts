@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
 	type ParamDeclaration,
 	type PresetChanges,
@@ -43,8 +44,17 @@ function nameRejection(name: string, current?: string): PresetRejection | undefi
 }
 
 export type CreatePresetResult = { kind: "created"; preset: PresetView } | PresetRejection;
-export type UpdatePresetResult = { kind: "updated"; preset: PresetView } | PresetRejection;
-export type CopyPresetResult = { kind: "copied"; preset: PresetView } | PresetRejection;
+/**
+ * `previousName` 是改之前的名称（「平台管理员的操作」写改名用）；`changed`：名称、说明或预设参数和原来比确实变了
+ * （写的和原来一样的照样成功，「平台管理员的操作」不记）。
+ */
+export type UpdatePresetResult =
+	| { kind: "updated"; preset: PresetView; previousName: string; changed: boolean }
+	| PresetRejection;
+/** `sourceName` 是源预设的名称。 */
+export type CopyPresetResult =
+	| { kind: "copied"; preset: PresetView; sourceName: string }
+	| PresetRejection;
 
 /** 场景最新版本入口节点的参数声明；还没有版本时为空。 */
 export async function headDeclarations(
@@ -317,7 +327,20 @@ export class PresetStore {
 					})
 					.where(eq(runPresets.id, presetId))
 					.returning();
-				return { kind: "updated", preset: toPresetView(row as PresetRow, head.declarations) };
+				const changed =
+					(changes.name !== undefined && changes.name !== saved.name) ||
+					(changes.description !== undefined && changes.description !== saved.description) ||
+					(written !== undefined &&
+						!(
+							isDeepStrictEqual(written.values, saved.values) &&
+							isDeepStrictEqual(written.secretRefs, saved.secretRefs)
+						));
+				return {
+					kind: "updated",
+					preset: toPresetView(row as PresetRow, head.declarations),
+					previousName: saved.name,
+					changed,
+				};
 			});
 		} catch (error) {
 			if (isNameTaken(error)) return { kind: "name_taken" };
@@ -363,16 +386,22 @@ export class PresetStore {
 				newPresetRow(orchestrationId, fields, actor, this.deps.clock.now()),
 			);
 			if (!row) return { kind: "name_taken" };
-			return { kind: "copied", preset: toPresetView(row, head.declarations) };
+			return {
+				kind: "copied",
+				preset: toPresetView(row, head.declarations),
+				sourceName: source.name,
+			};
 		});
 	}
 
-	/** 删除运行预设；已有运行上记下的预设 ID、名称和预设参数的名单不受影响。预设不存在时返回 false。 */
-	async remove(orchestrationId: string, presetId: string): Promise<boolean> {
-		const removed = await this.deps.db
+	/**
+	 * 删除运行预设；已有运行上记下的预设 ID、名称和预设参数的名单不受影响。返回删掉的预设的名称，预设不存在时返回 undefined。
+	 */
+	async remove(orchestrationId: string, presetId: string): Promise<string | undefined> {
+		const [removed] = await this.deps.db
 			.delete(runPresets)
 			.where(and(eq(runPresets.id, presetId), eq(runPresets.orchestrationId, orchestrationId)))
-			.returning({ id: runPresets.id });
-		return removed.length > 0;
+			.returning({ name: runPresets.name });
+		return removed?.name;
 	}
 }

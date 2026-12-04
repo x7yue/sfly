@@ -18,6 +18,7 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { DoneText } from "./admin-action-done";
 import {
 	actionOutcome,
 	memberRoleText,
@@ -172,64 +173,6 @@ function DoneCell({ project, action }: { project: string; action: AdminActionVie
 			</Tooltip>
 		</span>
 	);
-}
-
-/** 做了什么的一句话：成员写的名字（项目名、场景名）按字段表、登录名按单行的不可信文字显示；场景链到它的编排画布。 */
-function DoneText({
-	project,
-	done,
-}: {
-	project: string;
-	done: NonNullable<AdminActionView["done"]>;
-}) {
-	const login = (name: string) => <UntrustedText text={name} mode="line" />;
-	const role = (r: keyof typeof PROJECTS.role) => PROJECTS.role[r];
-	switch (done.kind) {
-		case "project_created":
-			return (
-				<>
-					建了项目「
-					<MemberText field="project.display_name" text={done.display_name} />」
-				</>
-			);
-		case "member_added":
-			return (
-				<>
-					加了成员 {login(done.login_name)}（{role(done.role)}）
-				</>
-			);
-		case "member_role_changed":
-			return done.from === done.role ? (
-				<>
-					成员 {login(done.login_name)} 的角色没有变（{role(done.role)}）
-				</>
-			) : (
-				<>
-					把成员 {login(done.login_name)} 从{role(done.from)}改成{role(done.role)}
-				</>
-			);
-		case "member_removed":
-			return (
-				<>
-					移除了成员 {login(done.login_name)}（原来是{role(done.role)}）
-				</>
-			);
-		case "scenario_created":
-		case "scenario_version_saved":
-			return (
-				<>
-					{done.kind === "scenario_created" ? "建了场景「" : "保存了场景「"}
-					<Link
-						to="/p/$project/orchestrations/$id"
-						params={{ project, id: done.scenario_id }}
-						className="underline decoration-border underline-offset-2"
-					>
-						<MemberText field="scenario.name" text={done.name} />
-					</Link>
-					」{done.kind === "scenario_version_saved" && ` v${done.version}`}
-				</>
-			);
-	}
 }
 
 /** 作用在哪个资源上：场景、运行、会话链到它的页面（已经删掉的打开时照常说明），别的写类别和值。值按不可信的文字显示。 */

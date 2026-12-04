@@ -3,6 +3,7 @@
 import { SECRET_VALUE_MAX_BYTES, SecretName, secretsApi } from "@sfly/schema";
 import type { FastifyRequest } from "fastify";
 import type { Access } from "../auth/access-guard.js";
+import { noteAdminDone } from "../auth/access-result.js";
 import type { ProjectSecrets } from "../secrets/project-secrets.js";
 import { actorOf } from "./actor.js";
 import { contractRoute } from "./contract-route.js";
@@ -42,12 +43,20 @@ export function registerSecretRoutes(
 				`密钥的值（JSON 文本）有 ${result.bytes} 字节，超过上限 ${SECRET_VALUE_MAX_BYTES} 字节`,
 			);
 		}
+		await noteAdminDone(raw.access, () => ({
+			kind: "secret_set",
+			name: params.name,
+			created: result.created,
+		}));
 		return reply.code(result.created ? 201 : 200).send(result.view);
 	});
 
 	contractRoute(app, secretsApi.delete, async ({ params }, reply, raw) => {
 		const result = await secrets.delete(projectOf(raw), params.name);
-		if (result.ok) return reply.code(204).send();
+		if (result.ok) {
+			await noteAdminDone(raw.access, () => ({ kind: "secret_deleted", name: params.name }));
+			return reply.code(204).send();
+		}
 		if (result.reason === "not_found") {
 			return sendError(reply, 404, "not_found", "这个项目里没有这个密钥");
 		}

@@ -167,17 +167,25 @@ export class ProjectMembership {
 		});
 	}
 
-	/** 改显示名；项目不存在返回 undefined。 */
+	/** 改显示名，返回改之后的和改之前的（`previous`，「平台管理员的操作」写改名用）；项目不存在返回 undefined。 */
 	async rename(
 		project: ProjectId,
 		displayName: string,
-	): Promise<{ displayName: string } | undefined> {
-		const [row] = await this.#db
-			.update(projects)
-			.set({ displayName })
-			.where(eq(projects.id, project))
-			.returning({ displayName: projects.displayName });
-		return row;
+	): Promise<{ displayName: string; previous: string } | undefined> {
+		return this.#db.transaction(async (tx) => {
+			const [before] = await tx
+				.select({ displayName: projects.displayName })
+				.from(projects)
+				.where(eq(projects.id, project))
+				.for("update");
+			if (before === undefined) return undefined;
+			const [row] = await tx
+				.update(projects)
+				.set({ displayName })
+				.where(eq(projects.id, project))
+				.returning({ displayName: projects.displayName });
+			return row && { displayName: row.displayName, previous: before.displayName };
+		});
 	}
 
 	/** 项目的成员，按登录名排序。 */

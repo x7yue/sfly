@@ -1,5 +1,7 @@
-import { presetsApi } from "@sfly/schema";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import { type AdminActionDone, presetsApi } from "@sfly/schema";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { noteAdminDone } from "../auth/access-result.js";
+import type { OrchestrationStore } from "../orchestrations/orchestration-store.js";
 import type { PresetIssue } from "../presets/preset-input.js";
 import {
 	PRESET_NOT_FOUND,
@@ -60,8 +62,19 @@ function rejected(
  */
 export function registerPresetRoutes(
 	app: FastifyInstance,
-	{ presets }: { presets: PresetStore },
+	{ presets, orchestrations }: { presets: PresetStore; orchestrations: OrchestrationStore },
 ): void {
+	/** 平台管理员写了运行预设：记下是哪个场景的哪个预设（场景名只为他的写多读一次）。 */
+	const notePreset = (
+		raw: FastifyRequest,
+		scenarioId: string,
+		done: (scenario: { scenario_id: string; scenario_name: string }) => AdminActionDone,
+	) =>
+		noteAdminDone(raw.access, async () => {
+			const scenario = await orchestrations.get(scenarioId);
+			return done({ scenario_id: scenarioId, scenario_name: scenario?.name ?? scenarioId });
+		});
+
 	contractRoute(app, presetsApi.list, async ({ params }, reply) => {
 		const list = isUuid(params.id) ? await presets.list(params.id) : undefined;
 		return list ? { presets: list } : notFound(reply);
@@ -71,34 +84,56 @@ export function registerPresetRoutes(
 		const actor = actorOf(raw);
 		if (!isUuid(params.id)) return notFound(reply);
 		const result = await presets.create(params.id, body, actor);
-		return result.kind === "created"
-			? reply.code(201).send(result.preset)
-			: rejected(reply, result, notFound, body.name);
+		if (result.kind !== "created") return rejected(reply, result, notFound, body.name);
+		const { preset } = result;
+		await notePreset(raw, params.id, (of) => ({
+			kind: "preset_created",
+			...of,
+			name: preset.name,
+		}));
+		return reply.code(201).send(preset);
 	});
 
 	contractRoute(app, presetsApi.update, async ({ params, body }, reply, raw) => {
 		const actor = actorOf(raw);
 		if (!isUuid(params.id) || !isUuid(params.presetId)) return presetNotFound(reply);
 		const result = await presets.update(params.id, params.presetId, body, actor);
-		return result.kind === "updated"
-			? result.preset
-			: rejected(reply, result, presetNotFound, body.name ?? "");
+		if (result.kind !== "updated") return rejected(reply, result, presetNotFound, body.name ?? "");
+		const { preset, previousName, changed } = result;
+		// 写的和原来一样（什么都没变）不算做了什么。
+		if (changed) {
+			await notePreset(raw, params.id, (of) => ({
+				kind: "preset_updated",
+				...of,
+				name: preset.name,
+				from_name: previousName === preset.name ? null : previousName,
+			}));
+		}
+		return preset;
 	});
 
 	contractRoute(app, presetsApi.copy, async ({ params, body }, reply, raw) => {
 		const actor = actorOf(raw);
 		if (!isUuid(params.id) || !isUuid(params.presetId)) return presetNotFound(reply);
 		const result = await presets.copy(params.id, params.presetId, body.name, actor);
-		return result.kind === "copied"
-			? reply.code(201).send(result.preset)
-			: rejected(reply, result, presetNotFound, body.name);
+		if (result.kind !== "copied") return rejected(reply, result, presetNotFound, body.name);
+		const { preset, sourceName } = result;
+		await notePreset(raw, params.id, (of) => ({
+			kind: "preset_copied",
+			...of,
+			source_name: sourceName,
+			name: preset.name,
+		}));
+		return reply.code(201).send(preset);
 	});
 
-	contractRoute(app, presetsApi.remove, async ({ params }, reply) => {
+	contractRoute(app, presetsApi.remove, async ({ params }, reply, raw) => {
 		const removed =
 			isUuid(params.id) && isUuid(params.presetId)
 				? await presets.remove(params.id, params.presetId)
-				: false;
-		return removed ? reply.code(204).send() : presetNotFound(reply);
+				: undefined;
+		if (removed === undefined) return presetNotFound(reply);
+		await notePreset(raw, params.id, (of) => ({ kind: "preset_deleted", ...of, name: removed }));
+		return reply.code(204).send();
 	});
 }

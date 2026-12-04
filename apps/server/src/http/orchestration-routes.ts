@@ -141,6 +141,16 @@ export function registerOrchestrationRoutes(
 			return sendError(reply, 409, "secret_not_found", copied.message, { secrets: copied.names });
 		}
 		if (copied instanceof ReservedParamName) return rejectDocument(reply, copied.issues, DERIVED);
+		await noteAdminDone(raw.access, async () => {
+			const source = await orchestrations.get(params.id);
+			return {
+				kind: "scenario_copied",
+				scenario_id: params.id,
+				name: source?.name ?? params.id,
+				copy_id: copied.id,
+				copy_name: copied.name,
+			};
+		});
 		// 第 1 版是源场景最新版本的原样复制，不过保存时的检查：问题（升级前存下的超限的超时、排队超时……）在警告里带出来。
 		const first =
 			copied.head_version > 0 ? await orchestrations.getVersion(copied.id, 1) : undefined;
@@ -175,15 +185,28 @@ export function registerOrchestrationRoutes(
 			const { code, message, details } = result.rejection;
 			return sendError(reply, 400, code, message, details);
 		}
+		const { orchestration: updated, changed, previousName } = result;
+		// 只记实际变了的几项；写的和原来一样（全没变）的不算做了什么。
+		await noteAdminDone(raw.access, () =>
+			changed.length === 0
+				? undefined
+				: {
+						kind: "scenario_updated",
+						scenario_id: params.id,
+						name: updated.name,
+						from_name: changed.includes("name") ? previousName : null,
+						changed,
+					},
+		);
 		const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
-		const bot = result.orchestration.run_notification.bot;
+		const bot = updated.run_notification.bot;
 		return {
-			...result.orchestration,
+			...updated,
 			warnings: await runNotificationBotWarnings(db, project, bot),
 		};
 	});
 
-	contractRoute(app, orchestrationsApi.archive, async ({ params }, reply) => {
+	contractRoute(app, orchestrationsApi.archive, async ({ params }, reply, raw) => {
 		if (!isUuid(params.id)) return notFound(reply);
 		const result = await orchestrations.archive(params.id);
 		if (result.kind === "not_found") return notFound(reply);
@@ -196,12 +219,27 @@ export function registerOrchestrationRoutes(
 				{ running: result.count },
 			);
 		}
-		return result.orchestration;
+		const archived = result.orchestration;
+		// 已归档的再归档（什么都没改）不算做了什么。
+		await noteAdminDone(raw.access, () =>
+			result.changed
+				? { kind: "scenario_archived", scenario_id: archived.id, name: archived.name }
+				: undefined,
+		);
+		return archived;
 	});
 
-	contractRoute(app, orchestrationsApi.unarchive, async ({ params }, reply) => {
-		const restored = isUuid(params.id) ? await orchestrations.unarchive(params.id) : undefined;
-		return restored ?? notFound(reply);
+	contractRoute(app, orchestrationsApi.unarchive, async ({ params }, reply, raw) => {
+		const result = isUuid(params.id) ? await orchestrations.unarchive(params.id) : undefined;
+		if (!result) return notFound(reply);
+		const restored = result.orchestration;
+		// 没有归档的再恢复（什么都没改）不算做了什么。
+		await noteAdminDone(raw.access, () =>
+			result.changed
+				? { kind: "scenario_unarchived", scenario_id: restored.id, name: restored.name }
+				: undefined,
+		);
+		return restored;
 	});
 
 	/**

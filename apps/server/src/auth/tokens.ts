@@ -276,23 +276,36 @@ export class TokenService {
 
 	/** 吊销一个用户自己的个人令牌：不存在或不是他的返回 false；已经吊销的算成功（幂等）。 */
 	async revokePersonal(userId: string, tokenId: string): Promise<boolean> {
-		return this.#revoke(and(eq(apiTokens.kind, "personal"), eq(apiTokens.userId, userId)), tokenId);
+		const revoked = await this.#revoke(
+			and(eq(apiTokens.kind, "personal"), eq(apiTokens.userId, userId)),
+			tokenId,
+		);
+		return revoked !== undefined;
 	}
 
-	/** 吊销一个项目的项目令牌：不存在或不在这个项目里返回 false；已经吊销的算成功（幂等）。 */
-	async revokeProject(project: ProjectId, tokenId: string): Promise<boolean> {
+	/**
+	 * 吊销一个项目的项目令牌，返回令牌的名称和这一次是不是真的吊销了它（`changed`；「平台管理员的操作」只记真的吊销了的）：
+	 * 不存在或不在这个项目里返回 undefined；已经吊销的算成功（幂等），`changed` 为 false。
+	 */
+	revokeProject(
+		project: ProjectId,
+		tokenId: string,
+	): Promise<{ name: string; changed: boolean } | undefined> {
 		return this.#revoke(
 			and(eq(apiTokens.kind, "project"), eq(apiTokens.projectId, project)),
 			tokenId,
 		);
 	}
 
-	async #revoke(owned: SQL | undefined, tokenId: string): Promise<boolean> {
+	async #revoke(
+		owned: SQL | undefined,
+		tokenId: string,
+	): Promise<{ name: string; changed: boolean } | undefined> {
 		const [found] = await this.#db
-			.select({ id: apiTokens.id })
+			.select({ id: apiTokens.id, name: apiTokens.name })
 			.from(apiTokens)
 			.where(and(eq(apiTokens.id, tokenId), owned));
-		if (found === undefined) return false;
+		if (found === undefined) return undefined;
 		// 只记第一次吊销的时间；并发的两次吊销只有一次写成功，也只广播一次。
 		const revoked = await this.#db
 			.update(apiTokens)
@@ -300,6 +313,6 @@ export class TokenService {
 			.where(and(eq(apiTokens.id, tokenId), isNull(apiTokens.revokedAt)))
 			.returning({ id: apiTokens.id });
 		if (revoked.length > 0) this.#revocations.emit({ type: "token", tokenId });
-		return true;
+		return { name: found.name, changed: revoked.length > 0 };
 	}
 }

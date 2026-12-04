@@ -22010,6 +22010,26 @@
                           "properties": {
                             "kind": {
                               "type": "string",
+                              "const": "project_renamed"
+                            },
+                            "from": {
+                              "type": "string"
+                            },
+                            "display_name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "from",
+                            "display_name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
                               "const": "member_added"
                             },
                             "login_name": {
@@ -22094,6 +22114,104 @@
                           "properties": {
                             "kind": {
                               "type": "string",
+                              "const": "workbench_registered"
+                            },
+                            "agent": {
+                              "type": "string"
+                            },
+                            "previous": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "agent",
+                            "previous"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "secret_set"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "created": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "name",
+                            "created"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "secret_deleted"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "token_issued"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "scopes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "name",
+                            "scopes"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "token_revoked"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
                               "const": "scenario_created"
                             },
                             "scenario_id": {
@@ -22133,6 +22251,733 @@
                             "scenario_id",
                             "name",
                             "version"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "scenario_updated"
+                            },
+                            "scenario_id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "from_name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "changed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "name",
+                                  "description",
+                                  "run_notification",
+                                  "focus_items"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "scenario_id",
+                            "name",
+                            "from_name",
+                            "changed"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "scenario_copied"
+                            },
+                            "scenario_id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "copy_id": {
+                              "type": "string"
+                            },
+                            "copy_name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "scenario_id",
+                            "name",
+                            "copy_id",
+                            "copy_name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "scenario_archived"
+                            },
+                            "scenario_id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "scenario_id",
+                            "name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "scenario_unarchived"
+                            },
+                            "scenario_id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "scenario_id",
+                            "name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "preset_created"
+                            },
+                            "scenario_id": {
+                              "type": "string"
+                            },
+                            "scenario_name": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "scenario_id",
+                            "scenario_name",
+                            "name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "preset_updated"
+                            },
+                            "scenario_id": {
+                              "type": "string"
+                            },
+                            "scenario_name": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "from_name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "scenario_id",
+                            "scenario_name",
+                            "name",
+                            "from_name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "preset_copied"
+                            },
+                            "scenario_id": {
+                              "type": "string"
+                            },
+                            "scenario_name": {
+                              "type": "string"
+                            },
+                            "source_name": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "scenario_id",
+                            "scenario_name",
+                            "source_name",
+                            "name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "preset_deleted"
+                            },
+                            "scenario_id": {
+                              "type": "string"
+                            },
+                            "scenario_name": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "scenario_id",
+                            "scenario_name",
+                            "name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "run_triggered"
+                            },
+                            "scenario_id": {
+                              "type": "string"
+                            },
+                            "scenario_name": {
+                              "type": "string"
+                            },
+                            "run_id": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "scenario_id",
+                            "scenario_name",
+                            "run_id",
+                            "version"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "run_cancelled"
+                            },
+                            "scenario_id": {
+                              "type": "string"
+                            },
+                            "scenario_name": {
+                              "type": "string"
+                            },
+                            "run_id": {
+                              "type": "string"
+                            },
+                            "forced": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "scenario_id",
+                            "scenario_name",
+                            "run_id",
+                            "forced"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "agent_updated_now"
+                            },
+                            "agent": {
+                              "type": "string"
+                            },
+                            "terminated": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "agent",
+                            "terminated"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "agent_credential_issued"
+                            },
+                            "agent": {
+                              "type": "string"
+                            },
+                            "prefix": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "agent",
+                            "prefix"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "agent_credential_revoked"
+                            },
+                            "agent": {
+                              "type": "string"
+                            },
+                            "prefix": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "agent",
+                            "prefix"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "agent_disabled"
+                            },
+                            "agent": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "agent"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "agent_enabled"
+                            },
+                            "agent": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "agent"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "dev_agent_registered"
+                            },
+                            "agent": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "agent"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "dev_agent_revoked"
+                            },
+                            "agent": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "agent"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "feishu_bot_created"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "feishu_bot_webhook_replaced"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "feishu_bot_removed"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "feishu_bot_tested"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "ok": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "name",
+                            "ok"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "package_published"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "name",
+                            "version"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "session_created"
+                            },
+                            "session_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "session_id",
+                            "title"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "session_project_secrets_changed"
+                            },
+                            "session_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "use_project_secrets": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "session_id",
+                            "title",
+                            "use_project_secrets"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "session_message_sent"
+                            },
+                            "session_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "session_id",
+                            "title"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "session_stopped"
+                            },
+                            "session_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "session_id",
+                            "title"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "session_ended"
+                            },
+                            "session_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "session_id",
+                            "title"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "session_grants_replaced"
+                            },
+                            "session_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "session_id",
+                            "title"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "session_grant_changed"
+                            },
+                            "session_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "added": {
+                              "type": "boolean"
+                            },
+                            "grant": {
+                              "type": "string",
+                              "enum": [
+                                "scenarios",
+                                "agents",
+                                "feishu_bots"
+                              ]
+                            },
+                            "item": {
+                              "type": "string"
+                            },
+                            "item_name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "session_id",
+                            "title",
+                            "added",
+                            "grant",
+                            "item",
+                            "item_name"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "session_build_registered"
+                            },
+                            "session_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "session_id",
+                            "title",
+                            "name",
+                            "version"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "pending_operation_decided"
+                            },
+                            "session_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "approved": {
+                              "type": "boolean"
+                            },
+                            "operation": {
+                              "type": "string",
+                              "enum": [
+                                "scenario",
+                                "cancel_run",
+                                "agent",
+                                "publish"
+                              ]
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "pending",
+                                "executing",
+                                "succeeded",
+                                "failed",
+                                "rejected",
+                                "expired",
+                                "void"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "session_id",
+                            "title",
+                            "approved",
+                            "operation",
+                            "status"
                           ]
                         }
                       ]

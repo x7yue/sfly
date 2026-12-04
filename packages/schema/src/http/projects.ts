@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { APPROVABLE_KINDS, PENDING_OPERATION_STATUSES } from "../pending-operations.js";
 import { nameProblem, nameRefinement } from "../text-safety.js";
 import { LoginName } from "./accounts.js";
 import { AgentNameText } from "./agents.js";
@@ -77,13 +78,22 @@ const MemberParams = z.object({ project: z.string().min(1), login_name: LoginNam
  * 靠平台管理员的权限才通过的写。角色本来就够的写、所有读都不记。
  */
 /**
- * 平台管理员这次写**做了什么**（#1089）：写入的那一处在做成之后算好、和状态码一起存下的种类和对象，不是事后从接口模板推的。
- * 只有下面这几种写有；别的写、这之前的记录、没做成的（4xx）和结果未知的都是 null，页面照旧显示接口和资源。
- * 名称（场景名、项目名）是写下时的样子，之后改名不跟着变。
+ * 平台管理员这次写**做了什么**（#1089、#1119）：写入的那一处在做成之后算好、和状态码一起存下的种类和对象，不是事后从接口模板推的。
+ * 属于项目的每个写接口都有它记的种类（控制面的 `ADMIN_DONE_BY_ROUTE`，平台管理员走不到的接口写明原因放行）；
+ * 这之前的记录、没做成的（4xx）、结果未知的、写的和原来一样（幂等成功、实际什么都没改：改了等于没改的 `edits`、同名同值的修改、
+ * 已经归档的再归档、已经吊销的再吊销、已经勾上的再勾……）是 null，页面照旧显示接口和资源。
+ * 名称（场景名、预设名、会话标题……）是写下时的样子，之后改名不跟着变。
  */
+const ScenarioOf = { scenario_id: z.string(), scenario_name: z.string() };
+const SessionOf = { session_id: z.string(), title: z.string() };
+/** 会话勾选里的一类（`SessionGrants` 的键）。 */
+const GrantKind = z.enum(["scenarios", "agents", "feishu_bots"]);
 export const AdminActionDone = z.discriminatedUnion("kind", [
+	// ---- 项目和成员 ----
 	/** 建了这个项目（建项目时授予别人第一位项目管理员的那两条之一）。 */
 	z.object({ kind: z.literal("project_created"), display_name: z.string() }),
+	/** 改了项目的显示名（`from` 是改之前的）。 */
+	z.object({ kind: z.literal("project_renamed"), from: z.string(), display_name: z.string() }),
 	/** 加了成员（原来不是成员）。 */
 	z.object({ kind: z.literal("member_added"), login_name: z.string(), role: ProjectRoleName }),
 	/** 改了成员的角色（`from` 是改之前的）。 */
@@ -95,6 +105,24 @@ export const AdminActionDone = z.discriminatedUnion("kind", [
 	}),
 	/** 移除了成员。 */
 	z.object({ kind: z.literal("member_removed"), login_name: z.string(), role: ProjectRoleName }),
+	/** 登记了项目的工作台（`previous` 是原来登记的 Agent，没有为 null）。 */
+	z.object({
+		kind: z.literal("workbench_registered"),
+		agent: z.string(),
+		previous: z.string().nullable(),
+	}),
+	/**
+	 * 新建了项目密钥（`created`），或者重新设置了已有的项目密钥的值。不含值，也不记新值和原来的一不一样：那等于把值透露出一点给
+	 * 能看这一页的人（项目里的人都能看），所以写成「重新设置」，不说「改了」。
+	 */
+	z.object({ kind: z.literal("secret_set"), name: z.string(), created: z.boolean() }),
+	/** 删除了项目密钥。 */
+	z.object({ kind: z.literal("secret_deleted"), name: z.string() }),
+	/** 签发了项目令牌（名称和范围，不含原值）。 */
+	z.object({ kind: z.literal("token_issued"), name: z.string(), scopes: z.array(z.string()) }),
+	/** 吊销了项目令牌。 */
+	z.object({ kind: z.literal("token_revoked"), name: z.string() }),
+	// ---- 场景和运行预设 ----
 	/** 建了场景。 */
 	z.object({ kind: z.literal("scenario_created"), scenario_id: z.string(), name: z.string() }),
 	/** 存出了场景的一个新版本：保存版本（`versions`）、按操作改（`edits`）、恢复历史版本（`restore`）都是这一种（#1114）。 */
@@ -103,6 +131,142 @@ export const AdminActionDone = z.discriminatedUnion("kind", [
 		scenario_id: z.string(),
 		name: z.string(),
 		version: z.number().int(),
+	}),
+	/**
+	 * 改了场景的设置：`changed` 是这次实际变了的几项（写的和原来一样的不算，至少一项）；改了名称时 `from_name` 是原来的名称
+	 * （名称没变为 null），`name` 是改之后的。
+	 */
+	z.object({
+		kind: z.literal("scenario_updated"),
+		scenario_id: z.string(),
+		name: z.string(),
+		from_name: z.string().nullable(),
+		changed: z.array(z.enum(["name", "description", "run_notification", "focus_items"])),
+	}),
+	/** 复制了场景：源场景和副本。 */
+	z.object({
+		kind: z.literal("scenario_copied"),
+		scenario_id: z.string(),
+		name: z.string(),
+		copy_id: z.string(),
+		copy_name: z.string(),
+	}),
+	/** 归档了场景。 */
+	z.object({ kind: z.literal("scenario_archived"), scenario_id: z.string(), name: z.string() }),
+	/** 恢复了已归档的场景。 */
+	z.object({ kind: z.literal("scenario_unarchived"), scenario_id: z.string(), name: z.string() }),
+	/** 给场景建了运行预设。 */
+	z.object({ kind: z.literal("preset_created"), ...ScenarioOf, name: z.string() }),
+	/** 改了运行预设：改了名称时 `from_name` 是原来的名称（没改名为 null）。 */
+	z.object({
+		kind: z.literal("preset_updated"),
+		...ScenarioOf,
+		name: z.string(),
+		from_name: z.string().nullable(),
+	}),
+	/** 复制了运行预设：`source_name` 是源预设，`name` 是副本。 */
+	z.object({
+		kind: z.literal("preset_copied"),
+		...ScenarioOf,
+		source_name: z.string(),
+		name: z.string(),
+	}),
+	/** 删除了运行预设。 */
+	z.object({ kind: z.literal("preset_deleted"), ...ScenarioOf, name: z.string() }),
+	// ---- 运行 ----
+	/** 触发了场景这个版本的一次运行。 */
+	z.object({
+		kind: z.literal("run_triggered"),
+		...ScenarioOf,
+		run_id: z.string(),
+		version: z.number().int(),
+	}),
+	/** 取消了一次运行（`forced`：清理期间再次取消，即强制取消）。 */
+	z.object({
+		kind: z.literal("run_cancelled"),
+		...ScenarioOf,
+		run_id: z.string(),
+		forced: z.boolean(),
+	}),
+	// ---- Agent ----
+	/** 让正在更新的 Agent 立即更新，终止了它手上的 `terminated` 个任务。 */
+	z.object({
+		kind: z.literal("agent_updated_now"),
+		agent: z.string(),
+		terminated: z.number().int(),
+	}),
+	/** 为 Agent 签发了凭据（`prefix` 是凭据的前缀，不含原值）。 */
+	z.object({ kind: z.literal("agent_credential_issued"), agent: z.string(), prefix: z.string() }),
+	/** 吊销了 Agent 的凭据。 */
+	z.object({ kind: z.literal("agent_credential_revoked"), agent: z.string(), prefix: z.string() }),
+	/** 停用了 Agent。 */
+	z.object({ kind: z.literal("agent_disabled"), agent: z.string() }),
+	/** 恢复了停用的 Agent。 */
+	z.object({ kind: z.literal("agent_enabled"), agent: z.string() }),
+	/** 注册了自己的开发 Agent（名字由控制面生成）。 */
+	z.object({ kind: z.literal("dev_agent_registered"), agent: z.string() }),
+	/** 吊销了开发 Agent 的凭据。 */
+	z.object({ kind: z.literal("dev_agent_revoked"), agent: z.string() }),
+	// ---- 飞书机器人、节点包 ----
+	/** 登记了飞书机器人。 */
+	z.object({ kind: z.literal("feishu_bot_created"), name: z.string() }),
+	/**
+	 * 重新设置了飞书机器人的 Webhook 地址。地址不记，也不记新地址和原来的一不一样（地址相当于凭据，同上一条密钥的理由），
+	 * 所以写成「重新设置」，不说「换了」。
+	 */
+	z.object({ kind: z.literal("feishu_bot_webhook_replaced"), name: z.string() }),
+	/** 删除了飞书机器人。 */
+	z.object({ kind: z.literal("feishu_bot_removed"), name: z.string() }),
+	/** 给飞书机器人发了测试消息（`ok`：飞书收下了）。 */
+	z.object({ kind: z.literal("feishu_bot_tested"), name: z.string(), ok: z.boolean() }),
+	/** 发布了节点包的一个版本。 */
+	z.object({ kind: z.literal("package_published"), name: z.string(), version: z.string() }),
+	// ---- 会话 ----
+	/** 建了会话（`title` 是建好时的标题）。 */
+	z.object({ kind: z.literal("session_created"), ...SessionOf }),
+	/** 改了会话的「联调时可以使用项目密钥」。 */
+	z.object({
+		kind: z.literal("session_project_secrets_changed"),
+		...SessionOf,
+		use_project_secrets: z.boolean(),
+	}),
+	/** 在会话里说了一句话（不记内容）。 */
+	z.object({ kind: z.literal("session_message_sent"), ...SessionOf }),
+	/** 停止了会话正在做的一轮。 */
+	z.object({ kind: z.literal("session_stopped"), ...SessionOf }),
+	/** 结束了会话。 */
+	z.object({ kind: z.literal("session_ended"), ...SessionOf }),
+	/** 整份替换了会话的勾选。 */
+	z.object({ kind: z.literal("session_grants_replaced"), ...SessionOf }),
+	/**
+	 * 勾上（`added`）或去掉了会话勾选里的一项：`grant` 是哪一类，`item` 是请求里的那一项（场景是 ID），`item_name` 是显示的名字
+	 * （场景是场景名，找不到时和 `item` 一样；Agent、机器人就是名字）。
+	 */
+	z.object({
+		kind: z.literal("session_grant_changed"),
+		...SessionOf,
+		added: z.boolean(),
+		grant: GrantKind,
+		item: z.string(),
+		item_name: z.string(),
+	}),
+	/** 在会话下登记了会话构建。 */
+	z.object({
+		kind: z.literal("session_build_registered"),
+		...SessionOf,
+		name: z.string(),
+		version: z.string(),
+	}),
+	/**
+	 * 批准（`approved`）或拒绝了会话的一条待批准的操作：`operation` 是哪一种，`status` 是处理之后操作的状态
+	 * （批准的是执行的结果 `succeeded` / `failed`，拒绝的是 `rejected`）。
+	 */
+	z.object({
+		kind: z.literal("pending_operation_decided"),
+		...SessionOf,
+		approved: z.boolean(),
+		operation: z.enum(APPROVABLE_KINDS),
+		status: z.enum(PENDING_OPERATION_STATUSES),
 	}),
 ]);
 export type AdminActionDone = z.infer<typeof AdminActionDone>;

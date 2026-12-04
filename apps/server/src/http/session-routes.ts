@@ -1,4 +1,5 @@
 import {
+	type AdminActionDone,
 	grantLimitMessage,
 	SESSION_SEQ_MAX,
 	type SessionDetailResponse,
@@ -6,9 +7,12 @@ import {
 	sessionsApi,
 	type TurnOutcome,
 } from "@sfly/schema";
+import { eq } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { noteAdminDone } from "../auth/access-result.js";
 import { credentialRequiredMessage } from "../auth/access-rules.js";
 import type { Db } from "../db/database.js";
+import { orchestrations } from "../db/schema.js";
 import { parseProjectId } from "../projects/project-id.js";
 import type { AssistantReadiness } from "../sessions/assistant-readiness.js";
 import { FollowOverflowError } from "../sessions/follow.js";
@@ -96,6 +100,28 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 		};
 	};
 
+	/**
+	 * 平台管理员写了会话：记下是哪个会话和它此刻的标题（第一句话会给会话起标题，所以做成之后再读一次；只为他的写读）。
+	 */
+	const noteSession = (
+		request: FastifyRequest,
+		id: string,
+		done: (of: { session_id: string; title: string }) => AdminActionDone | Promise<AdminActionDone>,
+	) =>
+		noteAdminDone(request.access, async () => {
+			const row = await sessions.find(id);
+			return row === undefined ? undefined : done({ session_id: row.id, title: row.title });
+		});
+	/** 勾选里一项显示的名字：场景是场景名（找不到时用 ID），Agent、机器人就是名字。 */
+	const grantItemName = async (kind: GrantChange["kind"], item: string): Promise<string> => {
+		if (kind !== "scenarios") return item;
+		const [found] = await db
+			.select({ name: orchestrations.name })
+			.from(orchestrations)
+			.where(eq(orchestrations.id, item));
+		return found?.name ?? item;
+	};
+
 	contractRoute(app, sessionsApi.list, async ({ params }, reply) => {
 		const project = parseProjectId(params.project);
 		if (project === undefined || !(await sessions.projectExists(project))) {
@@ -148,6 +174,7 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 			throw error;
 		}
 		if (!created.ok) return refuse(reply, created);
+		await noteSession(request, created.value.id, (of) => ({ kind: "session_created", ...of }));
 		return reply.code(201).send(await view(created.value));
 	});
 
@@ -167,12 +194,23 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 	});
 
 	// 「联调时可以使用项目密钥」（#497）：会话的写要「凭据是人」（ADR 0032，访问检查已经拦下会话令牌和项目令牌）。
-	contractRoute(app, sessionsApi.update, async ({ params, body }, reply) => {
+	contractRoute(app, sessionsApi.update, async ({ params, body }, reply, request) => {
 		const found = await sessions.find(params.id);
 		if (!found) return sessionNotFound(reply);
 		const updated = await sessions.setUseProjectSecrets(found.id, body.use_project_secrets);
 		if (!updated) return sessionNotFound(reply);
-		return view(updated);
+		// 改成和原来一样的不算做了什么。
+		await noteAdminDone(request.access, () =>
+			updated.changed
+				? {
+						kind: "session_project_secrets_changed",
+						session_id: updated.row.id,
+						title: updated.row.title,
+						use_project_secrets: body.use_project_secrets,
+					}
+				: undefined,
+		);
+		return view(updated.row);
 	});
 
 	contractStream(app, sse, sessionsApi.events, async ({ params, query }, open, reply, request) => {
@@ -214,7 +252,9 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 		// 写的时候会话被删了（新建会话没接住、等结局的那段时间删掉的）：和一开始找不到一样，404。
 		try {
 			const said = await service.say(row, actor, body.text);
-			return said.ok ? said.value : refuse(reply, said);
+			if (!said.ok) return refuse(reply, said);
+			await noteSession(request, row.id, (of) => ({ kind: "session_message_sent", ...of }));
+			return said.value;
 		} catch (error) {
 			if (error instanceof SessionNotFoundError) return sessionNotFound(reply);
 			throw error;
@@ -225,13 +265,17 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 		const actor = actorOf(request);
 		const row = await sessions.find(params.id);
 		if (!row) return sessionNotFound(reply);
+		let ended: boolean;
 		try {
-			const ended = await service.end(row, actor);
-			if (!ended.ok) return refuse(reply, ended);
+			const outcome = await service.end(row, actor);
+			if (!outcome.ok) return refuse(reply, outcome);
+			ended = outcome.value;
 		} catch (error) {
 			if (error instanceof SessionNotFoundError) return sessionNotFound(reply);
 			throw error;
 		}
+		// 已经结束的再结束（什么都没改）不算做了什么。
+		if (ended) await noteSession(request, row.id, (of) => ({ kind: "session_ended", ...of }));
 		return view((await sessions.find(row.id)) ?? row);
 	});
 
@@ -246,15 +290,21 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 		const grants = normalizeGrants(body);
 		const lacking = grantScopeProblem(scopesOf(request), grants);
 		if (lacking !== undefined) return sendError(reply, 403, "forbidden", lacking);
+		let changed: boolean;
 		try {
 			const result = await sessions.replaceGrants(row, grants);
 			if (result === "ended") {
 				return sendError(reply, 409, "session_ended", "这个会话已经结束，勾选不能再改");
 			}
+			changed = result === "replaced";
 		} catch (error) {
 			if (error instanceof GrantTargetsNotFoundError) return grantsNotFound(reply, error);
 			if (error instanceof SessionNotFoundError) return sessionNotFound(reply);
 			throw error;
+		}
+		// 换成和原来一样的勾选不算做了什么。
+		if (changed) {
+			await noteSession(request, row.id, (of) => ({ kind: "session_grants_replaced", ...of }));
 		}
 		return view((await sessions.find(row.id)) ?? row);
 	});
@@ -280,6 +330,7 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 			const lacking = grantScopeProblem(scopesOf(request), grantsWith(params.kind, params.item));
 			if (lacking !== undefined) return sendError(reply, 403, "forbidden", lacking);
 		}
+		let changed: boolean;
 		try {
 			const result = await sessions.changeGrant(row, { kind: params.kind, item: params.item, add });
 			if (result === "ended") {
@@ -288,10 +339,22 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 			if (result === "limit") {
 				return sendError(reply, 400, "grant_limit", grantLimitMessage(params.kind));
 			}
+			changed = result === "changed";
 		} catch (error) {
 			if (error instanceof GrantTargetsNotFoundError) return grantsNotFound(reply, error);
 			if (error instanceof SessionNotFoundError) return sessionNotFound(reply);
 			throw error;
+		}
+		// 已经勾上的再勾、本来没有的去掉（幂等成功、什么都没改）不算做了什么。
+		if (changed) {
+			await noteSession(request, row.id, async (of) => ({
+				kind: "session_grant_changed",
+				...of,
+				added: add,
+				grant: params.kind,
+				item: params.item,
+				item_name: await grantItemName(params.kind, params.item),
+			}));
 		}
 		return view((await sessions.find(row.id)) ?? row);
 	};
@@ -302,16 +365,20 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 		changeGrant(request, reply, { id: params.id, kind: body.kind, item: body.item }, false),
 	);
 
-	contractRoute(app, sessionsApi.stop, async ({ params }, reply) => {
+	contractRoute(app, sessionsApi.stop, async ({ params }, reply, request) => {
 		const row = await sessions.find(params.id);
 		if (!row) return sessionNotFound(reply);
+		let stopped: boolean;
 		try {
-			const stopped = await service.stop(row);
-			if (!stopped.ok) return refuse(reply, stopped);
+			const outcome = await service.stop(row);
+			if (!outcome.ok) return refuse(reply, outcome);
+			stopped = outcome.value;
 		} catch (error) {
 			if (error instanceof SessionNotFoundError) return sessionNotFound(reply);
 			throw error;
 		}
+		// 空闲、已结束的会话没有什么可停的：不算做了什么。
+		if (stopped) await noteSession(request, row.id, (of) => ({ kind: "session_stopped", ...of }));
 		return view((await sessions.find(row.id)) ?? row);
 	});
 }
