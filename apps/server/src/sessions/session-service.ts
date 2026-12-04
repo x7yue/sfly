@@ -77,6 +77,10 @@ interface HandOver {
  * 登记之前就知道起不了，409、4xx 也是）、连接没建起来（被拒绝、域名解析不了）的，这一轮一定没有开始，马上补结局；别的 5xx、
  * 超时、连接在发出请求之后断了，这一轮可能已经开始，先补发带轮次的中止，等到助手服务带回结局或者到期
  * （{@link STOP_GRACE_MS}）再补，期间项目的位置不空出来（{@link SessionService.#handOver}）。
+ *
+ * 这个类留着交接、排队、停止、结束共用的那组状态（`#stopping`、`#handOvers`、`#endings`、`#paused`、`#waiters`、`#closing`、
+ * `#background`）和读写它们的方法：先后靠同一个对象同步改，不拆开。助手服务重启、断线之后对会话的收拾（兜底、连上的时刻、重启补结局、
+ * 缺口提示）自己的状态只有 `#connectedAt`，在 {@link SessionRecovery}（./session-recovery.ts），这里只留转发。
  */
 export class SessionService {
 	/** 后台在做的事（开始排队中的下一个会话）：关闭时等它们做完，测试也能等。 */

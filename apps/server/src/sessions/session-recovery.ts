@@ -66,7 +66,7 @@ export class SessionRecovery {
 
 	/**
 	 * 事件连接连上了（`hello` 处理完、`AssistantConnection.connected` 已经是真，每次连上都调，包括控制面刚启动的第一次）：记下时刻，
-	 * 再开始排队的会话。事件流没连上时不开始新的一轮（{@link AssistantReadiness.ready}），所以控制面启动时的 `startWaiting`、
+	 * 再开始排队的会话。事件流没连上时不开始新的一轮（`AssistantReadiness.ready`），所以控制面启动时的 `startWaiting`、
 	 * 助手服务重启补结局触发的开始都发生在连上之前，被挡掉了；这里补一次，不让它们等一分钟后兜底的扫描。
 	 */
 	async connected(startWaiting: () => Promise<unknown>): Promise<void> {

@@ -18,12 +18,12 @@ export interface SessionServiceDeps {
 	 * （`/health` 的缓存和「同时来的请求共用一次」靠只有一个实例）。
 	 */
 	readiness: AssistantReadiness;
-	/** 停止之后等助手服务带回结局的宽限（毫秒），默认 {@link STOP_GRACE_MS}。 */
+	/** 停止之后等助手服务带回结局的宽限（毫秒），默认 `STOP_GRACE_MS`（./session-service.ts）。 */
 	stopGraceMs?: number;
 	/**
 	 * 控制面和助手服务的事件连接此刻连着没有（`AssistantConnection.connected`，没有配置助手服务时不传）。连不上期间助手服务那边
-	 * 这一轮可能还在做，安静不是出事了：兜底（{@link SessionService.expireStale}）这时不把在做的会话判成中断，等连上之后由 `hello` 说了算
-	 * （{@link SessionService.assistantRestarted}、{@link SessionService.assistantEventsLost}）。**没连上时也不开始新的一轮**：就绪状态写助手服务
+	 * 这一轮可能还在做，安静不是出事了：兜底（`SessionService.expireStale`）这时不把在做的会话判成中断，等连上之后由 `hello` 说了算
+	 * （`SessionService.assistantRestarted`、`SessionService.assistantEventsLost`）。**没连上时也不开始新的一轮**：就绪状态写助手服务
 	 * 连不上、建会话和说话 503 `assistant_unavailable`（{@link AssistantReadiness.ready}）：这时助手服务发出的增量、工具输出到不了控制面。
 	 */
 	assistantConnected?: () => boolean;

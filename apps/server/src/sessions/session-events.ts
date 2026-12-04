@@ -586,7 +586,7 @@ export class SessionEvents extends SessionQueries {
 		// （session-snapshot.test.ts「快照的状态取自最后一次补发读库」）。
 		//
 		// **已知的边界（只影响排位，到下一次队列变化纠正）**：排位和在等谁（`queueState`）读的是这一次读库那一刻的库，而 `turn_queued` 由
-		// `SessionService.#announceQueue` 在会话的链**外**读库、发布：队列变化的事务提交之后、这一次读库之前，新的 `turn_queued` 已经发布
+		// `SessionService.#announceQueue`（`queue-announce.ts` 的 `announceQueue`）在会话的链**外**读库、发布：队列变化的事务提交之后、这一次读库之前，新的 `turn_queued` 已经发布
 		// 又进了缓冲时，缓冲先放、快照后放，快照带的排位可能比缓冲里的 `turn_queued` 旧（读库在提交之前）；页面停在旧排位，直到下一次队列变化。
 		// 状态本身不受影响：状态变化（`turn_started`、`turn_end` ……）都是持久事件，在链上依次落库、发布。
 		let base: SnapshotBase | undefined;
