@@ -1,4 +1,4 @@
-import { createWriteStream, mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
 	ASSISTANT_ABORT_SETTLE_MS,
@@ -11,20 +11,17 @@ import {
 } from "@sfly/schema";
 import { AbortMarks } from "./abort-marks.js";
 import { WORKBENCH_UNREACHABLE } from "./agent.js";
-import { type Clock, realClock, type Timer } from "./clock.js";
+import { type Clock, realClock } from "./clock.js";
 import {
 	cleanLeftovers,
-	cleanupLaunch,
 	type LaunchPaths,
 	launchPaths,
 	piTmpRoot,
-	prepareLaunch,
-	writeContextFile,
 	writeTurnConfig,
 } from "./launch.js";
 import { LogRedaction } from "./log-redaction.js";
 import { describeError } from "./output.js";
-import { KILL_GRACE_MS, PiProcess } from "./pi-process.js";
+import { PiPool } from "./pi-pool.js";
 import { hasPiSessionFiles, quarantine } from "./pi-session-files.js";
 import { RecordedCommits } from "./recorded-commits.js";
 import {
@@ -38,6 +35,7 @@ import {
 	type SessionManagerOptions,
 	TURN_LIMITS,
 } from "./session-options.js";
+import { SessionPi, type SessionPiDeps, type StartedFor } from "./session-pi.js";
 import {
 	type Ending,
 	newSession,
@@ -47,8 +45,8 @@ import {
 	type Turn,
 	type TurnCommit,
 } from "./session-state.js";
-import { emptyDir, queued, storable, workbenchUnreachable } from "./session-util.js";
-import { mirrorSkillsLocally, writeTurnSkills } from "./skills.js";
+import { queued, storable, workbenchUnreachable } from "./session-util.js";
+import { writeTurnSkills } from "./skills.js";
 import { StartError } from "./start-error.js";
 import { quote, type Steer } from "./steers.js";
 import { summarize } from "./transcript.js";
@@ -76,15 +74,9 @@ export {
  *   从决定结束的那一刻起算，先 `clear_queue`、`abort`，等 `agent_settled`，等不到才结束进程；插话按交出的顺序认送到，
  *   没送到的在 `turn_end` 之前各发一条 `steer_dropped`。依赖 pi 的几条行为是 rpcprobe 第 11 到 17 题实测过的（evals/assistant）。
  * - 每一轮的上限在这里执行，模型够不着：{@link TURN_LIMITS}。到了就照「停止一轮」结束这一轮，以 `limit` 结束；会话还能接着说。
- * - 同时活着的 pi 进程数有上限（{@link MAX_PROCESSES}）。到了上限时，先关掉最久没用的**空闲**进程（关 stdin：
- *   它没有在做的一轮，#539 第 8 题）；没有空闲的就拒绝（503 `process_limit`，控制面把这一轮记成 `failed`）。
- *   为了回收而关 stdin 只对空闲的进程做（一轮进行中关了，pi 不等这一轮做完）。
- * - **闲置回收**（#545）：会话没有在做的一轮（没有在做、在停止的，也没有排队的插话：它们都属于一轮，`turn_end` 发出之前这一轮就还在）、
- *   {@link IDLE_RECLAIM_MS} 没有收到发给它的命令（`prompt`、`steer`、`abort`、`end` 都算，最后一轮结束的时刻也算）就关掉它的 pi 进程，
- *   走和「到了上限关最久没用的空闲进程」同一条路（{@link SessionManager.#close}：关 stdin，10 秒后 SIGTERM，再 10 秒后 SIGKILL）。
- *   关到一半（stdin 已关、进程还没退出）来了新的命令：`prompt` 登记之后等旧进程退出再用同一条启动命令起新的（不往关掉的 stdin 写，
- *   不同时有两个 pi 写同一个会话文件），最多等 {@link ASSISTANT_STOP_WAIT_MS}，等不到这一轮以 `failed` 结束；别的命令照常回应
- *   （`steer` 因为没有一轮在做回 409）。
+ * - pi 进程的归属不在这里：每个会话的现在的进程、正在退出的进程、恢复检查做没做、临时目录在 {@link SessionPi}（session-pi.ts）；
+ *   同时活着的进程数的上限（{@link MAX_PROCESSES}）、到了上限关最久没用的空闲进程、闲置回收（#545，{@link IDLE_RECLAIM_MS}）在
+ *   {@link PiPool}（pi-pool.ts）。这里只在一轮的各个时刻问它们要不要起、能不能起、旧的退完了没有。
  * - **恢复**（#545）：下一条 `prompt` 到来、没有活着的进程时用同一条启动命令（`--session-dir` + `--session-id`）起 pi，pi 从会话文件
  *   恢复上下文。**pi 1.6.0 读不了会话文件时不报错退出，而是悄悄开一个空会话**（会话文件读不了、头部坏了、工作目录对不上、目录没了
  *   都是，#545 P 在真的 pi 上逐种试过），模型丢了上下文、人不知道。所以起来之后问一次 `get_state`：这个会话之前说过话
@@ -106,25 +98,36 @@ export type CommandResult =
 export class SessionManager {
 	readonly #sessions = new Map<string, Session>();
 	readonly #limits: { modelCalls: number; durationMs: number };
-	readonly #maxProcesses: number;
+	readonly #pool: PiPool;
+	readonly #piDeps: Omit<SessionPiDeps, "events">;
 	readonly #clock: Clock;
 	readonly #settleMs: number;
 	readonly #stopWaitMs: number;
 	readonly #logs: LogRedaction;
 	readonly #workspace: TurnWorkspace;
 	readonly #abortMarks: AbortMarks;
-	/** 正在关的 pi 进程（关 stdin 之后、退出之前）。 */
-	readonly #closing = new Set<PiProcess>();
 
 	/** 助手服务在退出：结束的一轮不再提交。 */
 	#shuttingDown = false;
 
 	constructor(private readonly options: SessionManagerOptions) {
 		this.#limits = options.limits ?? TURN_LIMITS;
-		this.#maxProcesses = options.maxProcesses ?? MAX_PROCESSES;
 		this.#clock = options.clock ?? realClock;
+		this.#pool = new PiPool({
+			sessions: this.#sessions,
+			maxProcesses: options.maxProcesses ?? MAX_PROCESSES,
+			clock: this.#clock,
+			log: options.log,
+		});
 		this.#settleMs = options.abortSettleMs ?? ASSISTANT_ABORT_SETTLE_MS;
 		this.#stopWaitMs = options.stopWaitMs ?? ASSISTANT_STOP_WAIT_MS;
+		this.#piDeps = {
+			options,
+			tmpRoot: this.tmpRoot,
+			clock: this.#clock,
+			stopWaitMs: this.#stopWaitMs,
+			log: options.log,
+		};
 		this.#logs = new LogRedaction(options);
 		// 构造的先后和拆之前一样：RecordedCommits 在建 sessions/ 目录、清理上次留下的东西之前（它的构造不碰磁盘）。
 		this.#workspace = new TurnWorkspace({
@@ -149,20 +152,13 @@ export class SessionManager {
 		return piTmpRoot(this.options.dataDir, this.options.tmpRoot);
 	}
 
-	/**
-	 * 算进上限的 pi 进程：活着的、正在关的（被关掉的空闲进程退出之前），以及一轮已经开始、进程还在起的（占一个位置，
-	 * 并发的几句话不会一起越过上限）。
-	 */
+	/** 算进上限的 pi 进程数（{@link PiPool.active}）。 */
 	get activeProcesses(): number {
-		let count = this.#closing.size;
-		for (const s of this.#sessions.values()) {
-			if (s.process ? !s.process.exited : s.turn && !s.turn.ended) count += 1;
-		}
-		return count;
+		return this.#pool.active;
 	}
 
 	get maxProcesses(): number {
-		return this.#maxProcesses;
+		return this.#pool.max;
 	}
 
 	/**
@@ -181,7 +177,7 @@ export class SessionManager {
 			return { ok: false, status: 400, code: "invalid_request", message: "会话 ID 不是 UUID" };
 		}
 		const session = this.#session(sessionId);
-		this.#touch(session);
+		this.#pool.touch(session);
 		if (body.turn <= this.#abortMarks.get(sessionId)) {
 			const turn = newTurn(session, body, this.#clock);
 			this.options.log(
@@ -198,15 +194,13 @@ export class SessionManager {
 		// 模型没有配置、或上次试连连不上：503，不登记、不起 pi（登记之前决定，和进程数满了一样）。
 		const blocked = this.options.modelGate?.();
 		if (blocked) return { ok: false, ...blocked };
-		const needsProcess = !session.stopping && (!session.process || session.process.exited);
-		// 这个会话自己正在关的旧进程算在 `activeProcesses` 里，但新的进程要等它退出才起（`#waitClosed`），两个不会同时活着：算一个。
-		const own = session.closingOwn.size;
-		if (needsProcess && this.activeProcesses - own >= this.#maxProcesses && !this.#evictIdle()) {
+		const needsProcess = !session.stopping && !session.pi.alive;
+		if (needsProcess && !this.#pool.admit(session)) {
 			return {
 				ok: false,
 				status: 503,
 				code: "process_limit",
-				message: `同时活着的 pi 进程已经有 ${this.#maxProcesses} 个，都在做（或者正在关）`,
+				message: `同时活着的 pi 进程已经有 ${this.#pool.max} 个，都在做（或者正在关）`,
 			};
 		}
 		session.redactor.add(Object.values(body.secret_env));
@@ -251,7 +245,7 @@ export class SessionManager {
 	 */
 	steer(sessionId: string, body: SteerCommandBody): CommandResult {
 		const session = this.#sessions.get(sessionId);
-		if (session) this.#touch(session);
+		if (session) this.#pool.touch(session);
 		const turn = session?.turn;
 		if (!session || !turn || turn.number !== body.turn || turn.stop || turn.ended) {
 			return {
@@ -275,7 +269,7 @@ export class SessionManager {
 	end(sessionId: string): void {
 		const session = this.#sessions.get(sessionId);
 		if (!session) return;
-		this.#touch(session);
+		this.#pool.touch(session);
 		const ending: Ending = { outcome: "stopped", reason: "会话结束了" };
 		if (session.stopping) {
 			if (session.stopping.stop) session.stopping.stop.closeAfter = true;
@@ -291,7 +285,7 @@ export class SessionManager {
 				return;
 			}
 		}
-		this.#close(session);
+		this.#pool.close(session);
 	}
 
 	/** 现在留着的记号数（测试用）。 */
@@ -301,7 +295,7 @@ export class SessionManager {
 
 	/** 这个会话现在的 pi 进程号（诊断和测试用）；没有活着的进程时 undefined。 */
 	pid(sessionId: string): number | undefined {
-		const process = this.#sessions.get(sessionId)?.process;
+		const process = this.#sessions.get(sessionId)?.pi.process;
 		return process && !process.exited ? process.pid : undefined;
 	}
 
@@ -313,7 +307,7 @@ export class SessionManager {
 	abort(sessionId: string, turn: number): void {
 		this.#abortMarks.raise(sessionId, turn);
 		const session = this.#sessions.get(sessionId);
-		if (session) this.#touch(session);
+		if (session) this.#pool.touch(session);
 		const current = session?.turn;
 		if (!session || !current || current.number > turn) return;
 		// 这一轮已经结束、提交还在进行：停止的期限从现在起算，提交的期限不能超过它。
@@ -327,10 +321,7 @@ export class SessionManager {
 	async shutdown(): Promise<void> {
 		// 退出时不提交（容器停止只给十几秒）：留给下一轮开始前。
 		this.#shuttingDown = true;
-		for (const session of this.#sessions.values()) {
-			this.#clock.clearTimeout(session.idleTimer);
-			session.idleTimer = undefined;
-		}
+		this.#pool.stop();
 		const ending: Ending = { outcome: "interrupted", reason: "助手服务停止了" };
 		const concluding: Array<Promise<void>> = [];
 		for (const session of this.#sessions.values()) {
@@ -344,19 +335,29 @@ export class SessionManager {
 			const active = session.stopping ?? session.turn;
 			if (!active || active.ended) continue;
 			if (!active.stop) this.#beginStop(session, active, ending);
-			if (!session.process || session.process.exited) this.#finish(session, active);
+			if (!session.pi.alive) this.#finish(session, active);
 		}
 		await Promise.all(concluding);
-		await Promise.all([
-			...[...this.#sessions.values()].map((session) => session.process?.terminate()),
-			...[...this.#closing].map((process) => process.terminate()),
-		]);
+		await Promise.all([...this.#sessions.values()].map((session) => session.pi.terminate()));
 	}
 
 	#session(id: string): Session {
 		let session = this.#sessions.get(id);
 		if (!session) {
-			session = newSession(id, this.options.dataDir, this.#clock);
+			const created: Session = newSession(
+				id,
+				this.options.dataDir,
+				this.#clock,
+				(owner) =>
+					new SessionPi(owner, {
+						...this.#piDeps,
+						events: {
+							record: (_process, record) => this.#onRecord(created, record),
+							exit: (_process, code, signal) => this.#onExit(created, code, signal),
+						},
+					}),
+			);
+			session = created;
 			this.#sessions.set(id, session);
 		}
 		return session;
@@ -378,39 +379,14 @@ export class SessionManager {
 		try {
 			if (writeConfig)
 				writeTurnConfig(this.#paths(session).turnConfig, body, session.redactor.values);
-			if (
-				session.process &&
-				!session.process.exited &&
-				(session.startedFor?.workbench !== wanted.workbench ||
-					session.startedFor?.workdir !== wanted.workdir)
-			) {
+			if (session.pi.alive && !session.pi.startedFor(wanted)) {
 				// 换了工作台或工作区：工具和系统提示里的路径是启动时定的，空闲的进程关掉重起。
-				this.#close(session);
+				this.#pool.close(session);
 			}
-			// 被关掉的进程退出之前不起新的：两个 pi 不同时写同一个会话文件。SIGKILL 之后还没退出的旧进程最多等
-			// ASSISTANT_STOP_WAIT_MS，等不到这一轮以 failed 结束（和在停止的一轮后面等的那一轮同一个说法）。
-			const stuck = session.stuck;
-			if (stuck && !stuck.exited) {
-				let timer: Timer | undefined;
-				const gaveUp = await Promise.race([
-					stuck.wait().then(() => false),
-					new Promise<boolean>((resolve) => {
-						timer = this.#clock.setTimeout(() => resolve(true), this.#stopWaitMs);
-					}),
-				]);
-				this.#clock.clearTimeout(timer);
-				if (turn.ended || turn.stop) return;
-				if (gaveUp) {
-					this.#end(session, turn, {
-						outcome: "failed",
-						reason: "上一轮的 pi 进程没有退出，所以这一轮没有开始",
-					});
-					return;
-				}
-			}
-			// 回收到一半的进程（关了 stdin、还没退出）也一样：等它退出再起新的，不往关掉的 stdin 写。
-			if (!(await this.#waitClosed(session, turn))) return;
-			if (!session.process || session.process.exited) {
+			// 旧的进程（回收到一半的、SIGKILL 之后还没退出的）退出之前不起新的：两个 pi 不同时写同一个会话文件，也不往关掉的 stdin 写。
+			if (!(await this.#waitRetired(session, turn))) return;
+			const live = session.pi.process;
+			if (!live || live.exited) {
 				const { name, address, ticket } = body.workbench;
 				const agent = this.options.connect(address, ticket, (line) =>
 					this.options.log(
@@ -419,13 +395,12 @@ export class SessionManager {
 				);
 				await writeTurnSkills(agent, this.options, { name, workdir: body.workbench.workdir });
 				if (turn.ended || turn.stop) return;
-				this.#spawn(session, wanted);
+				// 新起的进程在恢复检查做完之前是「没验过」的：这一轮在检查做完之前被结束时它留着，下一轮复用它时补做。
+				session.pi.spawn(wanted);
 				spawned = true;
-				// 新起的进程在恢复检查做完之前是「没验过」的：这一轮在检查做完之前被结束时它留在会话上，下一轮复用它时补做。
-				session.unverified = session.process;
 				await this.#setSteeringMode(session);
-			} else if (session.unverified !== session.process) {
-				const cleared = await session.process.request({ type: "clear_queue" });
+			} else if (!session.pi.unverified) {
+				const cleared = await live.request({ type: "clear_queue" });
 				const left = queued(cleared);
 				if (left > 0) {
 					this.options.log(
@@ -438,7 +413,7 @@ export class SessionManager {
 			if (!(await this.#restoreContext(session, turn, wanted))) return;
 			// 交给 pi 之前：工作区是 git 仓库（不是就初始化），上一轮没能提交的改动先单独提交。
 			await this.#workspace.prepare(session, turn);
-			const process = session.process;
+			const process = session.pi.process;
 			if (!process || process.exited || turn.ended || turn.stop) return;
 			turn.prompted = true;
 			// 这一轮开始改工作区了：做完提交之前它不算干净。
@@ -501,7 +476,7 @@ export class SessionManager {
 
 	/** 连着发的几句插话一次送完（协议「插话」，rpcprobe 第 14 题）。每个新起的 pi 都要设。 */
 	async #setSteeringMode(session: Session): Promise<void> {
-		const mode = await session.process?.request({ type: "set_steering_mode", mode: "all" });
+		const mode = await session.pi.process?.request({ type: "set_steering_mode", mode: "all" });
 		// 写不进去（进程没了）不记：读着像 pi 拒绝了；进程退出的那条路自己会记、会收尾。
 		if (mode && mode.success !== true && mode.gone !== true) {
 			this.options.log(
@@ -511,37 +486,22 @@ export class SessionManager {
 	}
 
 	/**
-	 * 等这个会话被关掉的进程退出（回收、换工作区、`end`）：返回 true 才能起新的 pi。返回 false：这一轮已经被结束或停止了，或者等了
-	 * {@link ASSISTANT_STOP_WAIT_MS} 旧进程还没退出（SIGKILL 之后也没有，只有卡在不可中断的状态才会），这一轮以 `failed` 结束。
-	 * 没有被关掉的进程时马上返回 true。
+	 * 等这个会话旧的 pi 进程退出（回收、换工作区、`end`、SIGKILL 之后还没退出的，{@link SessionPi.waitRetired}）：返回 true 才能
+	 * 起新的 pi。返回 false：这一轮已经被结束或停止了，或者等了 {@link ASSISTANT_STOP_WAIT_MS} 旧进程还没退出（SIGKILL 之后
+	 * 也没有，只有卡在不可中断的状态才会），这一轮以 `failed` 结束。没有旧的进程时马上返回 true。
 	 */
-	async #waitClosed(session: Session, turn: Turn): Promise<boolean> {
-		const closing = session.closing;
-		if (!closing) return !(turn.ended || turn.stop);
-		let timer: Timer | undefined;
-		const gaveUp = await Promise.race([
-			closing.then(() => false),
-			new Promise<boolean>((resolve) => {
-				timer = this.#clock.setTimeout(() => resolve(true), this.#stopWaitMs);
-			}),
-		]);
-		this.#clock.clearTimeout(timer);
-		if (turn.ended || turn.stop) return false;
-		if (gaveUp) {
-			this.#end(session, turn, {
-				outcome: "failed",
-				reason: "上一个 pi 进程（正在关闭）没有退出，所以这一轮没有开始",
-			});
-			return false;
-		}
-		return true;
+	async #waitRetired(session: Session, turn: Turn): Promise<boolean> {
+		const result = await session.pi.waitRetired(() => turn.ended || !!turn.stop);
+		if (result === "ready") return true;
+		if (result !== "cancelled") this.#end(session, turn, result);
+		return false;
 	}
 
 	/**
 	 * 这个进程有没有接上这个会话之前的上下文（见文件头「恢复」），做完检查之前不能交 `prompt`。返回 false：这一轮已经结束了
-	 * （被停止、进程退出、换不了新的会话），调用方什么也不做——**没检查完的进程留在 `session.unverified` 上，欠着的摘要留在
+	 * （被停止、进程退出、换不了新的会话），调用方什么也不做——**没检查完的进程留着、记成没验过（`session.pi.unverified`），欠着的摘要留在
 	 * `session.owed` 上**，下一轮接着做，不会悄悄丢上下文。
-	 * - 已经验过的进程（`session.unverified` 不是它）：什么也不做；
+	 * - 已经验过的进程（`session.pi.unverified` 不成立）：什么也不做；
 	 * - 已经欠着摘要的（上一次换了新会话、摘要没交出去）：新会话是空的是已知的，不再检查，也不再挪目录；
 	 * - 这个会话之前没有任何痕迹（对话记录里没有话、`pi-session/` 里没有文件）：没有可恢复的；
 	 * - 否则问 pi 的 `get_state`：回了 `messageCount` 而且不是 0：恢复好了；回得认不出：照常往下做、记日志（不能因为认不出
@@ -551,18 +511,14 @@ export class SessionManager {
 	 * 「之前有痕迹」看三样：对话记录里有话、读到的只是末尾一段（更早的没读，不能说没有）、`pi-session/` 里有文件（这个版本之前
 	 * 就有的会话没有对话记录：摘要是空的，也要让人知道上下文没了）。
 	 */
-	async #restoreContext(
-		session: Session,
-		turn: Turn,
-		startedFor: { workbench: string; workdir: string },
-	): Promise<boolean> {
-		const process = session.process;
-		if (session.unverified !== process) return this.#flushNotice(session, turn);
+	async #restoreContext(session: Session, turn: Turn, startedFor: StartedFor): Promise<boolean> {
+		const process = session.pi.process;
+		if (!session.pi.unverified) return this.#flushNotice(session, turn);
 		const history = session.transcript.read();
 		const traces =
 			history.entries.length > 0 || !history.complete || hasPiSessionFiles(session.dir);
 		if (!traces || session.owed !== undefined) {
-			session.unverified = undefined;
+			session.pi.verify(process);
 			return this.#flushNotice(session, turn);
 		}
 		const state = await process?.request({ type: "get_state" });
@@ -574,27 +530,26 @@ export class SessionManager {
 			this.options.log(
 				`会话 ${session.id} 第 ${turn.number} 轮：pi 的 get_state 没有给出 messageCount，认不出有没有接上之前的上下文，照常往下做`,
 			);
-			session.unverified = undefined;
+			session.pi.verify(process);
 			return true;
 		}
 		if (count > 0) {
-			session.unverified = undefined;
+			session.pi.verify(process);
 			return true;
 		}
 		// 之前说过话（或者留下过会话文件）、pi 起来之后会话却是空的：pi 读不了会话文件时不报错、悄悄开一个空会话。
 		this.options.log(
 			`会话 ${session.id} 第 ${turn.number} 轮：这个会话之前留下过 ${history.entries.length} 条话${history.complete ? "" : "（还有更早的没读）"}，pi 起来之后会话是空的（没有接上之前的上下文），换新的会话、带摘要`,
 		);
-		this.#close(session);
-		if (!(await this.#waitClosed(session, turn))) return false;
+		this.#pool.close(session);
+		if (!(await this.#waitRetired(session, turn))) return false;
 		try {
 			quarantine(session.dir);
 		} catch (error) {
 			throw new StartError("之前的上下文没能恢复，也换不了一个新的会话文件", error);
 		}
-		this.#spawn(session, startedFor);
 		// 新起的这个是空会话，已经知道了：不用再验；欠着摘要和通知，之后一定交出去（见 `owed`）。
-		session.unverified = undefined;
+		session.pi.spawn(startedFor, true);
 		const summary = summarize(history, turn.number);
 		session.owed = {
 			text: summary?.text,
@@ -631,98 +586,9 @@ export class SessionManager {
 		}
 	}
 
-	/** 这个会话收到了一条命令（或者一轮结束了）：空闲计时从这一刻重新算，也是「最久没用」的依据。 */
-	#touch(session: Session): void {
-		session.lastActive = this.#clock.now();
-	}
-
-	/** 有活着的 pi 进程、没有在做的、在停止的一轮：可以回收。 */
-	#isIdle(session: Session): boolean {
-		return !!session.process && !session.process.exited && !session.turn && !session.stopping;
-	}
-
-	/**
-	 * 空闲的进程挂上回收的计时（一轮结束时调用）：`lastActive` 加 {@link IDLE_RECLAIM_MS} 到点。之后收到命令时不动计时，到点时
-	 * {@link SessionManager.#idleDue} 看 `lastActive`：新了就按剩下的时间再挂。
-	 */
-	#armIdle(session: Session): void {
-		this.#clock.clearTimeout(session.idleTimer);
-		session.idleTimer = undefined;
-		if (this.#shuttingDown || !this.#isIdle(session)) return;
-		const wait = Math.max(0, session.lastActive + IDLE_RECLAIM_MS - this.#clock.now());
-		session.idleTimer = this.#clock.setTimeout(() => this.#idleDue(session), wait);
-	}
-
-	/** 回收的计时到了：还空闲、也确实有 {@link IDLE_RECLAIM_MS} 没收到命令才回收；有一轮在做或者来过命令的，不动或者按剩下的时间再挂。 */
-	#idleDue(session: Session): void {
-		session.idleTimer = undefined;
-		if (this.#shuttingDown || !this.#isIdle(session)) return;
-		if (this.#clock.now() - session.lastActive < IDLE_RECLAIM_MS) {
-			this.#armIdle(session);
-			return;
-		}
-		this.options.log(
-			`会话 ${session.id}：${IDLE_RECLAIM_MS / 60_000} 分钟没有收到命令，回收 pi 进程（下一条命令从会话文件恢复）`,
-		);
-		this.#close(session);
-	}
-
-	#spawn(session: Session, startedFor: { workbench: string; workdir: string }): void {
-		const paths = this.#paths(session, startedFor.workdir);
-		// 两边路径相同：助手容器里建同一个工作区（空的，镜像里有 /work），skill 放进同一个位置。
-		mkdirSync(startedFor.workdir, { recursive: true });
-		mirrorSkillsLocally(this.options.skillsDir, startedFor.workdir);
-		writeContextFile(paths.contextFile, startedFor.workbench, startedFor.workdir);
-		const launch = prepareLaunch({
-			sessionId: session.id,
-			paths,
-			dataDir: this.options.dataDir,
-			modelsFile: this.options.modelsFile,
-			model: this.options.model,
-			piArgv: this.options.piArgv,
-			hostEnv: this.options.hostEnv,
-			tmpRoot: this.tmpRoot,
-		});
-		session.startedFor = startedFor;
-		session.tmpDir = launch.tmpDir;
-		// pi 原始事件的副本（打过码，排查用）：异步写，`turn_end` 不等它落盘（#684）。它不在协议里、没有谁据它做决定，
-		// 等它会让每一轮的结局多一次磁盘往返、多一种失败；要读它的（测试、排查）等它写完再读。
-		const raw = createWriteStream(join(session.dir, "events.jsonl"), { flags: "a", mode: 0o600 });
-		raw.on("error", (error) =>
-			this.options.log(`会话 ${session.id}：写 events.jsonl 失败：${describeError(error)}`),
-		);
-		const stderr = session.redactor.stream();
-		const process = new PiProcess({
-			argv: launch.argv,
-			cwd: launch.cwd,
-			env: launch.env,
-			stderrPath: join(session.dir, "pi-stderr.log"),
-			// pi 的标准错误也是日志：写下之前打码。
-			filterStderr: { push: (text) => stderr.push(text), flush: () => stderr.flush() },
-			onStderrError: (error) =>
-				this.options.log(`会话 ${session.id}：写 pi-stderr.log 失败：${describeError(error)}`),
-			killGraceMs: this.options.killGraceMs,
-			clock: this.#clock,
-			onRecord: (record, line) => {
-				// 命令输出的每一次更新都是到这一刻为止的全部输出：不再整份存一遍（工具结束时的结果里有）。
-				if (record?.type !== "tool_execution_update") {
-					raw.write(`${session.redactor.redact(line)}\n`);
-				}
-				this.#onRecord(session, process, record);
-			},
-			onExit: (code, signal) => {
-				raw.end();
-				// 这次启动新建的设置目录、临时目录用完就删（不和别的进程、别的会话共用）。
-				cleanupLaunch(launch, startedFor.workdir, session.id);
-				this.#onExit(session, process, code, signal);
-			},
-		});
-		session.process = process;
-	}
-
 	/** 这一轮收下、还没交给 pi 的插话按收到的顺序交出去（写 `steer`），各自的回应到了再看 `disposition`。 */
 	#handOver(session: Session, turn: Turn): void {
-		const process = session.process;
+		const process = session.pi.process;
 		if (!process || process.exited) return;
 		for (const steer of turn.steers.takeHeld()) {
 			void process
@@ -756,14 +622,11 @@ export class SessionManager {
 		this.#emitQueue(session, turn);
 	}
 
-	#onRecord(
-		session: Session,
-		process: PiProcess,
-		record: Record<string, unknown> | undefined,
-	): void {
+	/** 现在的 pi 进程的一条记录（被关掉的、卡住的旧进程的不会到这里，{@link PiEvents}）。 */
+	#onRecord(session: Session, record: Record<string, unknown> | undefined): void {
 		// pi 此刻在做的一轮：有一轮在停止就是它（在等的那一轮还没交给 pi），否则是在做的那一轮。
 		const turn = session.stopping ?? session.turn;
-		if (!record || !turn || turn.ended || session.process !== process) return;
+		if (!record || !turn || turn.ended) return;
 		if (record.type === "agent_settled") turn.settledByPi = true;
 		const userMessage =
 			record.type === "message_end" &&
@@ -875,20 +738,9 @@ export class SessionManager {
 		}
 	}
 
-	#onExit(
-		session: Session,
-		process: PiProcess,
-		code: number | null,
-		signal: NodeJS.Signals | null,
-	): void {
-		this.#closing.delete(process);
-		session.closingOwn.delete(process);
-		if (session.unverified === process) session.unverified = undefined;
-		// 被关掉的进程（空闲、换了工作区）退出：和这个会话现在的一轮无关。
-		if (session.process !== process) return;
-		session.process = undefined;
-		this.#clock.clearTimeout(session.idleTimer);
-		session.idleTimer = undefined;
+	/** 现在的 pi 进程退出了（被关掉的旧进程退出和这个会话现在的一轮无关，不会到这里；账已经记完，{@link PiEvents}）。 */
+	#onExit(session: Session, code: number | null, signal: NodeJS.Signals | null): void {
+		this.#pool.disarm(session);
 		if (session.stopping && !session.stopping.ended) {
 			this.#finish(session, session.stopping);
 			return;
@@ -933,7 +785,7 @@ export class SessionManager {
 	#stop(session: Session, turn: Turn, ending: Ending): void {
 		if (turn.ended || turn.stop) return;
 		const stop = this.#beginStop(session, turn, ending);
-		const process = session.process;
+		const process = session.pi.process;
 		if (!turn.prompted || turn.settledByPi || !process || process.exited) {
 			this.#finish(session, turn);
 			return;
@@ -961,7 +813,7 @@ export class SessionManager {
 	#kill(session: Session, turn: Turn): void {
 		if (turn.ended || !turn.stop) return;
 		turn.stop.killing = true;
-		const process = session.process;
+		const process = session.pi.process;
 		this.options.log(
 			`会话 ${session.id} 第 ${turn.number} 轮：停止之后 ${this.#settleMs} 毫秒没有等到 pi 停下，结束 pi 进程`,
 		);
@@ -977,26 +829,16 @@ export class SessionManager {
 		const stop = turn.stop;
 		if (turn.ended || !stop) return;
 		for (const timer of stop.timers) this.#clock.clearTimeout(timer);
-		const stuck = stop.killing && session.process !== undefined && !session.process.exited;
+		// SIGKILL 之后还没退出的进程不再复用：挪到「正在退出」里，算进上限；之后的一轮等它退出（#start）。
+		const stuck = stop.killing && session.pi.abandon();
 		if (stuck) {
 			this.options.log(
 				`会话 ${session.id} 第 ${turn.number} 轮：SIGKILL 之后 pi 进程还没有退出，到了 ${this.#stopWaitMs} 毫秒照样结束这一轮`,
 			);
 		}
-		if (stuck && session.process) {
-			// SIGKILL 之后还没退出的进程不再复用：挪到「正在关」里，算进上限；之后的一轮等它退出（#start）。
-			const process = session.process;
-			session.process = undefined;
-			this.#closing.add(process);
-			session.closingOwn.add(process);
-			session.stuck = process;
-			session.closing = process.wait().finally(() => {
-				if (session.stuck === process) session.stuck = undefined;
-			});
-		}
 		// 这一轮的 `turn_end` 发出（含提交的时间）之后才关进程、开始在等的那一轮。
 		this.#end(session, turn, stop.ending, () => {
-			if (stop.closeAfter && !stuck) this.#close(session);
+			if (stop.closeAfter && !stuck) this.#pool.close(session);
 			const next = session.turn;
 			if (!next || next.ended) return;
 			if (stuck) {
@@ -1101,10 +943,10 @@ export class SessionManager {
 				this.options.log(`会话 ${session.id}：删这一轮的配置失败：${(error as Error).message}`);
 			}
 			// 这一轮命令的完整输出已经传到工作台上了：助手容器里的临时文件清掉（不占所有会话共用的磁盘）。
-			if (session.tmpDir) emptyDir(session.tmpDir);
+			session.pi.emptyTmp();
 		}
-		this.#touch(session);
-		this.#armIdle(session);
+		this.#pool.touch(session);
+		this.#pool.arm(session);
 		after?.();
 	}
 
@@ -1128,35 +970,6 @@ export class SessionManager {
 			kind: "steer_dropped",
 			message: `插话「${quote(steer.text)}」${why}`,
 			message_id: steer.messageId,
-		});
-	}
-
-	/** 关掉最久没用的空闲 pi 进程（没有在做、在停止的一轮，关 stdin 安全）；关了一个返回 true。 */
-	#evictIdle(): boolean {
-		const idle = [...this.#sessions.values()]
-			.filter((s) => s.process && !s.process.exited && !s.turn && !s.stopping)
-			.sort((a, b) => a.lastActive - b.lastActive)[0];
-		if (!idle?.process) return false;
-		this.#close(idle);
-		return true;
-	}
-
-	/**
-	 * 关掉这个会话的 pi 进程：**只用于空闲的进程**（关 stdin，#539 第 8 题；宽限之后 SIGTERM，再宽限之后 SIGKILL）；它不再是
-	 * 这个会话的进程，退出之前算进上限。闲置回收、到了上限关最久没用的空闲进程、换工作区、结束会话都走这一条。
-	 */
-	#close(session: Session): void {
-		this.#clock.clearTimeout(session.idleTimer);
-		session.idleTimer = undefined;
-		const process = session.process;
-		if (!process || process.exited) return;
-		session.process = undefined;
-		if (session.unverified === process) session.unverified = undefined;
-		this.#closing.add(process);
-		session.closingOwn.add(process);
-		const closed = process.close(this.options.killGraceMs ?? KILL_GRACE_MS);
-		session.closing = closed.finally(() => {
-			if (session.closing === closed) session.closing = undefined;
 		});
 	}
 }
