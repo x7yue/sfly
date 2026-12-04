@@ -114,6 +114,11 @@ export function registerProjectRoutes(
 		const project = pathProject(params);
 		const renamed = await membership.rename(project, body.display_name);
 		if (renamed === undefined) return sendError(reply, 404, "not_found", "没有这个项目");
+		await noteAdminDone(raw.access, () => ({
+			kind: "project_renamed",
+			from: renamed.previous,
+			display_name: renamed.displayName,
+		}));
 		const { role, scopes } = inProject(raw);
 		return { id: project, display_name: renamed.displayName, role, scopes: [...scopes] };
 	});

@@ -5,6 +5,7 @@
 import { type IssuedToken, SCOPE_LABELS, tokensApi } from "@sfly/schema";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { ACCESS_NOT_FOUND_MESSAGE, type Access } from "../auth/access-guard.js";
+import { noteAdminDone } from "../auth/access-result.js";
 import type { AccountService } from "../auth/accounts.js";
 import type { Scope } from "../auth/scopes.js";
 import { type IssueFailure, MAX_ACTIVE_TOKENS, type TokenService } from "../auth/tokens.js";
@@ -183,12 +184,20 @@ export function registerTokenRoutes(
 			access.scopes,
 			{ id: access.userId, displayName: access.name },
 		);
-		return result.ok ? issued(reply, result.issued) : refuseIssue(reply, result, body.name);
+		if (!result.ok) return refuseIssue(reply, result, body.name);
+		const { view } = result.issued;
+		await noteAdminDone(raw.access, () => ({
+			kind: "token_issued",
+			name: view.name,
+			scopes: [...view.scopes],
+		}));
+		return issued(reply, result.issued);
 	});
 
-	contractRoute(app, tokensApi.revokeProject, async ({ params }, reply, raw) =>
-		(await tokens.revokeProject(inProject(raw).project, params.id))
-			? reply.code(204).send()
-			: sendError(reply, 404, "not_found", "这个项目里没有这个令牌"),
-	);
+	contractRoute(app, tokensApi.revokeProject, async ({ params }, reply, raw) => {
+		const revoked = await tokens.revokeProject(inProject(raw).project, params.id);
+		if (revoked === undefined) return sendError(reply, 404, "not_found", "这个项目里没有这个令牌");
+		await noteAdminDone(raw.access, () => ({ kind: "token_revoked", name: revoked.name }));
+		return reply.code(204).send();
+	});
 }

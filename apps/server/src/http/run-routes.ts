@@ -1,7 +1,8 @@
-import { type MetricIncrement, runsApi } from "@sfly/schema";
-import type { FastifyInstance } from "fastify";
+import { type AdminActionDone, type MetricIncrement, type RunView, runsApi } from "@sfly/schema";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { AgentHub } from "../agents/agent-hub.js";
 import { agentWaits } from "../agents/queue-wait.js";
+import { noteAdminDone } from "../auth/access-result.js";
 import type { Db } from "../db/database.js";
 import { planRun } from "../engine/chain.js";
 import type { Engine } from "../engine/engine.js";
@@ -180,6 +181,22 @@ export function registerRunRoutes(
 		return { runs: await listRuns(deps.db, found.id) };
 	});
 
+	/** 平台管理员触发、取消了运行：记下是哪个场景（场景名只为他的写多读一次）的哪次运行。 */
+	const noteRun = (
+		request: FastifyRequest,
+		run: RunView | undefined,
+		done: (of: { scenario_id: string; scenario_name: string; run_id: string }) => AdminActionDone,
+	) =>
+		noteAdminDone(request.access, async () => {
+			if (run === undefined) return undefined;
+			const scenario = await deps.orchestrations.get(run.orchestration_id);
+			return done({
+				scenario_id: run.orchestration_id,
+				scenario_name: scenario?.name ?? run.orchestration_id,
+				run_id: run.id,
+			});
+		});
+
 	contractRoute(app, runsApi.trigger, async ({ params, body }, reply, request) => {
 		const actor = actorOf(request);
 		if (!isUuid(params.id)) return sendError(reply, 404, "not_found", "orchestration not found");
@@ -205,6 +222,11 @@ export function registerRunRoutes(
 			return sendError(reply, outcome.status, outcome.code, outcome.message, outcome.details);
 		}
 		const run = await viewOf(outcome.runId);
+		await noteRun(request, run, (of) => ({
+			kind: "run_triggered",
+			...of,
+			version: run?.orchestration_version ?? 0,
+		}));
 		return reply.code(201).send(run);
 	});
 
@@ -262,7 +284,14 @@ export function registerRunRoutes(
 		if (!isUuid(params.id)) return sendError(reply, 404, "not_found", "run not found");
 		const outcome = await deps.engine.cancel(params.id, actor);
 		if (!outcome.ok) return sendError(reply, outcome.status, outcome.code, outcome.message);
-		return (await viewOf(params.id)) ?? sendError(reply, 404, "not_found", "run not found");
+		const run = await viewOf(params.id);
+		if (!run) return sendError(reply, 404, "not_found", "run not found");
+		await noteRun(request, run, (of) => ({
+			kind: "run_cancelled",
+			...of,
+			forced: run.cancel?.forced_at != null,
+		}));
+		return run;
 	});
 
 	contractRoute(app, runsApi.get, async ({ params }, reply) => {

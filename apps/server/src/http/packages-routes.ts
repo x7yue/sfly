@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import type { Readable } from "node:stream";
 import { packagesApi } from "@sfly/schema";
 import { errorCodes, type FastifyInstance, type FastifyReply } from "fastify";
+import { noteAdminDone } from "../auth/access-result.js";
 import type { OrchestrationStore } from "../orchestrations/orchestration-store.js";
 import { packageLocks } from "../orchestrations/usage.js";
 import {
@@ -113,6 +114,11 @@ export function registerPackageRoutes(
 					new Uint8Array(req.body),
 					publisher ?? null,
 				);
+				await noteAdminDone(access, () => ({
+					kind: "package_published",
+					name: published.name,
+					version: published.version,
+				}));
 				reply.code(201);
 				return published;
 			} catch (error) {

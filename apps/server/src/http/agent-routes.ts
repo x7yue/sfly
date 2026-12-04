@@ -2,6 +2,7 @@ import { agentsApi, devAgentsApi } from "@sfly/schema";
 import type { FastifyInstance } from "fastify";
 import type { AgentCredentialService } from "../agents/agent-credentials.js";
 import type { AgentHub } from "../agents/agent-hub.js";
+import { noteAdminDone } from "../auth/access-result.js";
 import type { AccountService } from "../auth/accounts.js";
 import type { Engine } from "../engine/engine.js";
 import type { OrchestrationStore } from "../orchestrations/orchestration-store.js";
@@ -30,34 +31,57 @@ export function registerAgentRoutes(
 		accounts: AccountService;
 	},
 ): void {
-	contractRoute(app, agentsApi.updateNow, async ({ params }, reply) => {
+	contractRoute(app, agentsApi.updateNow, async ({ params }, reply, raw) => {
 		const outcome = await engine.updateNow(pathProject(params), params.name);
 		if (!outcome.ok) return sendError(reply, outcome.status, outcome.code, outcome.message);
+		await noteAdminDone(raw.access, () => ({
+			kind: "agent_updated_now",
+			agent: params.name,
+			terminated: outcome.terminated.length,
+		}));
 		return { terminated_tasks: outcome.terminated };
 	});
 	// ---- Agent 凭据：项目管理员（「管理」范围）签发、吊销；原值只在签发的响应里出现一次 ----
 	contractRoute(app, agentsApi.listCredentials, async ({ params }) => ({
 		credentials: await credentials.list(pathProject(params), params.name),
 	}));
-	contractRoute(app, agentsApi.issueCredential, async ({ params }, reply) =>
-		reply.code(201).send(await credentials.issue(pathProject(params), params.name)),
-	);
-	contractRoute(app, agentsApi.revokeCredential, async ({ params }, reply) => {
+	contractRoute(app, agentsApi.issueCredential, async ({ params }, reply, raw) => {
+		const issued = await credentials.issue(pathProject(params), params.name);
+		await noteAdminDone(raw.access, () => ({
+			kind: "agent_credential_issued",
+			agent: params.name,
+			prefix: issued.credential.prefix,
+		}));
+		return reply.code(201).send(issued);
+	});
+	contractRoute(app, agentsApi.revokeCredential, async ({ params }, reply, raw) => {
 		const result = await credentials.revoke(pathProject(params), params.name, params.id);
 		if (result === "not_found") {
 			return sendError(reply, 404, "not_found", "这台 Agent 没有这个凭据");
 		}
+		// 凭据的前缀只为平台管理员的写多读一次（吊销了哪一个）。
+		await noteAdminDone(raw.access, async () => {
+			const listed = await credentials.list(pathProject(params), params.name);
+			const revoked = listed.find((credential) => credential.id === params.id);
+			return {
+				kind: "agent_credential_revoked",
+				agent: params.name,
+				prefix: revoked?.prefix ?? "",
+			};
+		});
 		return reply.code(204).send();
 	});
 	// ---- 停用、恢复 ----
-	contractRoute(app, agentsApi.disable, async ({ params }, reply) => {
+	contractRoute(app, agentsApi.disable, async ({ params }, reply, raw) => {
 		const result = await hub.setDisabled(pathProject(params), params.name, true);
 		if (result === "not_found") return sendError(reply, 404, "not_found", "没有这台 Agent");
+		await noteAdminDone(raw.access, () => ({ kind: "agent_disabled", agent: params.name }));
 		return reply.code(204).send();
 	});
-	contractRoute(app, agentsApi.enable, async ({ params }, reply) => {
+	contractRoute(app, agentsApi.enable, async ({ params }, reply, raw) => {
 		const result = await hub.setDisabled(pathProject(params), params.name, false);
 		if (result === "not_found") return sendError(reply, 404, "not_found", "没有这台 Agent");
+		await noteAdminDone(raw.access, () => ({ kind: "agent_enabled", agent: params.name }));
 		return reply.code(204).send();
 	});
 	// ---- 我的开发 Agent：名字由控制面生成，只认有用户的人的凭据（访问检查保证），要「编辑」范围 ----
@@ -70,6 +94,7 @@ export function registerAgentRoutes(
 		}
 		const result = await credentials.issueDev(project, user, body.host);
 		if (result.ok) {
+			await noteAdminDone(raw.access, () => ({ kind: "dev_agent_registered", agent: result.name }));
 			return reply
 				.code(201)
 				.send({ name: result.name, credential: result.credential, token: result.token });
@@ -108,6 +133,7 @@ export function registerAgentRoutes(
 		if (result.kind === "forbidden") {
 			return sendError(reply, 403, "forbidden", "只能吊销自己的开发 Agent，或者需要「管理」范围");
 		}
+		await noteAdminDone(raw.access, () => ({ kind: "dev_agent_revoked", agent: params.name }));
 		return reply.code(204).send();
 	});
 	contractRoute(app, agentsApi.list, async ({ params }) => {

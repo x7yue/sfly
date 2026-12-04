@@ -1,5 +1,6 @@
 import { sessionBuildsApi } from "@sfly/schema";
 import type { FastifyInstance, FastifyReply } from "fastify";
+import { noteAdminDone } from "../auth/access-result.js";
 import { PackageError, type PackageRepository } from "../packages/package-repository.js";
 import type { SessionStore } from "../sessions/session-store.js";
 import { contractRoute } from "./contract-route.js";
@@ -49,6 +50,13 @@ export function registerSessionBuildRoutes(
 					publisher ?? null,
 					{ id: session.id },
 				);
+				await noteAdminDone(access, () => ({
+					kind: "session_build_registered",
+					session_id: session.id,
+					title: session.title,
+					name: registered.name,
+					version: registered.version,
+				}));
 				reply.code(201);
 				return {
 					name: registered.name,

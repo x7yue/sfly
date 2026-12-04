@@ -3,6 +3,7 @@
 // 登记的条件和竞争怎么处理见 src/projects/project-workbench.ts 的文件头。
 import { projectWorkbenchApi } from "@sfly/schema";
 import type { FastifyInstance } from "fastify";
+import { noteAdminDone } from "../auth/access-result.js";
 import { parseProjectId } from "../projects/project-id.js";
 import type { ProjectWorkbench } from "../projects/project-workbench.js";
 import { contractRoute } from "./contract-route.js";
@@ -19,6 +20,11 @@ export function registerProjectWorkbenchRoutes(
 			userId: raw.access?.userId ?? null,
 		});
 		if (outcome.ok) {
+			await noteAdminDone(raw.access, () => ({
+				kind: "workbench_registered",
+				agent: outcome.agent,
+				previous: outcome.previous,
+			}));
 			return { project: outcome.project, agent: outcome.agent, previous_agent: outcome.previous };
 		}
 		switch (outcome.reason) {

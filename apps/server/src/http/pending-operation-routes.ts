@@ -1,12 +1,18 @@
 // 待批准的操作的接口（#496）：契约在 packages/schema/src/http/pending-operations.ts。挂在会话下（资源类别 `session`）：项目归属、
 // 会话令牌只能读自己的会话、批准和拒绝只有人能做，都由访问检查管；处理的人要有这一种操作要的范围，在服务里查。
-import { pendingOperationsApi } from "@sfly/schema";
+import {
+	type PendingOperationDecision,
+	type PendingOperationView,
+	pendingOperationsApi,
+} from "@sfly/schema";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Access } from "../auth/access-guard.js";
+import { noteAdminDone } from "../auth/access-result.js";
 import {
 	DecisionRefused,
 	type PendingOperations,
 } from "../pending-operations/pending-operations.js";
+import type { SessionStore } from "../sessions/session-store.js";
 import { contractRoute } from "./contract-route.js";
 import { sendError } from "./errors.js";
 
@@ -26,8 +32,26 @@ const refused = (reply: FastifyReply, error: unknown) => {
 
 export function registerPendingOperationRoutes(
 	app: Parameters<typeof contractRoute>[0],
-	{ operations }: { operations: PendingOperations },
+	{ operations, sessions }: { operations: PendingOperations; sessions: SessionStore },
 ): void {
+	/** 平台管理员批准、拒绝了待批准的操作：记下是哪个会话（标题只为他的写多读一次）、哪一种、处理之后的状态。 */
+	const noteDecided = (
+		request: FastifyRequest,
+		operation: PendingOperationView,
+		approved: boolean,
+	) =>
+		noteAdminDone(request.access, async () => {
+			const session = await sessions.find(operation.session_id);
+			return {
+				kind: "pending_operation_decided",
+				session_id: operation.session_id,
+				title: session?.title ?? operation.session_id,
+				approved,
+				operation: operation.kind,
+				status: operation.status,
+			};
+		});
+
 	contractRoute(app, pendingOperationsApi.listSession, async ({ params, query }) => ({
 		operations: await operations.listSession(params.id, query.status),
 	}));
@@ -48,18 +72,24 @@ export function registerPendingOperationRoutes(
 	});
 
 	contractRoute(app, pendingOperationsApi.approve, async ({ params }, reply, raw) => {
+		let decision: PendingOperationDecision;
 		try {
-			return await operations.approve(params.id, params.operation, accessOf(raw));
+			decision = await operations.approve(params.id, params.operation, accessOf(raw));
 		} catch (error) {
 			return refused(reply, error);
 		}
+		await noteDecided(raw, decision.pending_operation, true);
+		return decision;
 	});
 
 	contractRoute(app, pendingOperationsApi.reject, async ({ params }, reply, raw) => {
+		let decision: PendingOperationDecision;
 		try {
-			return await operations.reject(params.id, params.operation, accessOf(raw));
+			decision = await operations.reject(params.id, params.operation, accessOf(raw));
 		} catch (error) {
 			return refused(reply, error);
 		}
+		await noteDecided(raw, decision.pending_operation, false);
+		return decision;
 	});
 }

@@ -1,5 +1,6 @@
 import { feishuBotsApi } from "@sfly/schema";
 import type { FastifyInstance, FastifyReply } from "fastify";
+import { noteAdminDone } from "../auth/access-result.js";
 import type { Db } from "../db/database.js";
 import { scenariosReferencingBot } from "../feishu/bot-references.js";
 import {
@@ -34,7 +35,7 @@ export function registerFeishuBotRoutes(
 		return { bots: list.map((bot) => toFeishuBotView(bot, backlogs.get(bot.name) ?? 0)) };
 	});
 
-	contractRoute(app, feishuBotsApi.create, async ({ params, body }, reply) => {
+	contractRoute(app, feishuBotsApi.create, async ({ params, body }, reply, raw) => {
 		const result = await bots.create(pathProject(params), body.name, body.webhook_url);
 		if (result.kind === "name_taken") {
 			return sendError(
@@ -44,16 +45,21 @@ export function registerFeishuBotRoutes(
 				`这个项目里已有飞书机器人「${body.name}」，名称不能重复`,
 			);
 		}
+		const { bot } = result;
+		await noteAdminDone(raw.access, () => ({ kind: "feishu_bot_created", name: bot.name }));
 		return reply
 			.code(201)
-			.send(toFeishuBotView(result.bot, await bots.backlog(pathProject(params), result.bot.name)));
+			.send(toFeishuBotView(bot, await bots.backlog(pathProject(params), bot.name)));
 	});
 
-	contractRoute(app, feishuBotsApi.replaceWebhook, async ({ params, body }, reply) => {
+	contractRoute(app, feishuBotsApi.replaceWebhook, async ({ params, body }, reply, raw) => {
 		const bot = await bots.replaceWebhookUrl(pathProject(params), params.name, body.webhook_url);
-		return bot
-			? toFeishuBotView(bot, await bots.backlog(pathProject(params), params.name))
-			: notFound(reply, params.name);
+		if (!bot) return notFound(reply, params.name);
+		await noteAdminDone(raw.access, () => ({
+			kind: "feishu_bot_webhook_replaced",
+			name: params.name,
+		}));
+		return toFeishuBotView(bot, await bots.backlog(pathProject(params), params.name));
 	});
 
 	contractRoute(app, feishuBotsApi.references, async ({ params }, reply) => {
@@ -61,14 +67,21 @@ export function registerFeishuBotRoutes(
 		return { scenarios: await scenariosReferencingBot(db, pathProject(params), params.name) };
 	});
 
-	contractRoute(app, feishuBotsApi.remove, async ({ params }, reply) => {
+	contractRoute(app, feishuBotsApi.remove, async ({ params }, reply, raw) => {
 		if (!(await bots.remove(pathProject(params), params.name))) return notFound(reply, params.name);
+		await noteAdminDone(raw.access, () => ({ kind: "feishu_bot_removed", name: params.name }));
 		return reply.code(204).send();
 	});
 
-	contractRoute(app, feishuBotsApi.test, async ({ params }, reply) => {
+	contractRoute(app, feishuBotsApi.test, async ({ params }, reply, raw) => {
 		const bot = await bots.get(pathProject(params), params.name);
 		if (!bot) return notFound(reply, params.name);
-		return toTestResult(await client.send(bot.webhookUrl, testMessage(bot.name)));
+		const result = toTestResult(await client.send(bot.webhookUrl, testMessage(bot.name)));
+		await noteAdminDone(raw.access, () => ({
+			kind: "feishu_bot_tested",
+			name: bot.name,
+			ok: result.ok,
+		}));
+		return result;
 	});
 }
