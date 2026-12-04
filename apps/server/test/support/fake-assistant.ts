@@ -92,6 +92,13 @@ export class FakeAssistant {
 	/** `steer` 处理完（收下了）、回应之前先等这么久（毫秒）：让测试在插话命令的回应还在路上时让别的事发生。 */
 	steerDelayMs = 0;
 	/**
+	 * 命令处理完、回应之前先等这个 promise（和上面三个 `*DelayMs` 一起生效：先等它、再等延迟）：测试用闸门扣住回应、做完要做的断言再放行，
+	 * 窗口开多久由测试决定，不靠睡多久（慢机器上睡出来的窗口会提前关上）。默认不用；用完要清回 `undefined`。
+	 */
+	promptHold: Promise<unknown> | undefined;
+	abortHold: Promise<unknown> | undefined;
+	steerHold: Promise<unknown> | undefined;
+	/**
 	 * 按协议「一轮的状态」的表记每个会话的状态（没有一轮 / 在做 / 在停止 / 在停止且有一轮在等），**默认开**：假助手服务只照协议的表，
 	 * 不照对实现的猜测（544-B 的助手服务要拿它做对照）。会话已经有一轮在做（包括登记着、在等的）时收到别的轮次的 `prompt` 回 409
 	 * `turn_running`；收到 `emit` 的这一轮的 `turn_end`，这一轮就不在做了（**`emit` 直接发的 `turn_end` 也守插话的不变式**：这一轮没送到的
@@ -517,6 +524,11 @@ export class FakeAssistant {
 		if (!command) return this.#error(res, { status: 404, code: "invalid_request" });
 		const sessionId = command[1] as string;
 		const wait = (ms: number) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : undefined);
+		/** 先等测试的闸门（`*Hold`，没有就不等）、再等延迟。 */
+		const held = async (hold: Promise<unknown> | undefined, ms: number) => {
+			if (hold) await hold;
+			await wait(ms);
+		};
 		// 每条命令：**先按状态做完它该做的事、再等延迟、再回应**（助手服务收到了、处理了，只是回应慢）；回错误的（`*Reply`）命令没有处理。
 		if (command[2] === "end") {
 			this.ends.push(sessionId);
@@ -560,7 +572,7 @@ export class FakeAssistant {
 			this.log.push(`steer:${sessionId}`);
 			const reply = this.steerReply(received);
 			if (reply) {
-				await wait(this.steerDelayMs);
+				await held(this.steerHold, this.steerDelayMs);
 				return this.#error(res, reply);
 			}
 			// 协议「插话」：只有 `turn` 那一轮「在做」（包括登记着、等旧的一轮结束的新一轮）才回 202；没有一轮、`turn` 那一轮在停止或者
@@ -568,7 +580,7 @@ export class FakeAssistant {
 			if (this.strictTurns) {
 				const turn = steer.data.turn;
 				if (this.#running.get(sessionId) !== turn && this.#pending.get(sessionId) !== turn) {
-					await wait(this.steerDelayMs);
+					await held(this.steerHold, this.steerDelayMs);
 					return this.#error(res, {
 						status: 409,
 						code: "no_turn_running",
@@ -587,10 +599,10 @@ export class FakeAssistant {
 				// 真的助手服务**先**发含这句话的 `steer_queue`、**再**回 202（收下、排进 pi 的队列、发队列、回应）：控制面先在事务里写
 				// `user_message` 再发命令、认 `steer_queue` 时不看 202，所以接得上；这里照真的来，回应慢（`steerDelayMs`）时队列早就到了。
 				this.emit(sessionId, turn, { type: "steer_queue", messages: [...queue] });
-				await wait(this.steerDelayMs);
+				await held(this.steerHold, this.steerDelayMs);
 				return this.#send(res, 202);
 			}
-			await wait(this.steerDelayMs);
+			await held(this.steerHold, this.steerDelayMs);
 			return this.#send(res, 202);
 		}
 		if (command[2] === "abort") {
@@ -615,7 +627,7 @@ export class FakeAssistant {
 			this.abortRequests.push({ sessionId, turn });
 			const reply = this.abortReply(sessionId, turn);
 			if (reply) {
-				await wait(this.abortDelayMs);
+				await held(this.abortHold, this.abortDelayMs);
 				return this.#error(res, reply);
 			}
 			// 协议：先把中止记号提到 N（只增不减），再按状态处理；回应不等这一轮的 `turn_end`。
@@ -634,7 +646,7 @@ export class FakeAssistant {
 					this.#stopTurn(sessionId, running, "用户停止了这一轮");
 				}
 			}
-			await wait(this.abortDelayMs);
+			await held(this.abortHold, this.abortDelayMs);
 			return this.#send(res, 202);
 		}
 		let json: unknown;
@@ -661,7 +673,7 @@ export class FakeAssistant {
 		const reply = this.promptReply(prompt);
 		if (reply) {
 			// 登记之前就拒绝（503 等）：没有登记、不会有任何事件。
-			await wait(this.promptDelayMs);
+			await held(this.promptHold, this.promptDelayMs);
 			return this.#error(res, reply);
 		}
 		// 轮次不大于中止记号的 `prompt`（过时的一轮）：先于「在做的回 409」判断，回 202、以 stopped 结束，不去做，**不清掉记号**；
@@ -675,7 +687,7 @@ export class FakeAssistant {
 			this.strictTurns &&
 			(this.#running.has(sessionId) || this.#pending.has(sessionId))
 		) {
-			await wait(this.promptDelayMs);
+			await held(this.promptHold, this.promptDelayMs);
 			return this.#error(res, {
 				status: 409,
 				code: "turn_running",
@@ -690,7 +702,7 @@ export class FakeAssistant {
 				this.#running.set(sessionId, parsed.data.turn);
 			}
 		}
-		await wait(this.promptDelayMs);
+		await held(this.promptHold, this.promptDelayMs);
 		// 收下了（这一轮真的登记了、开始了），回应却是错误：回应丢了或者出错（5xx）。控制面看到的是失败，不知道这一轮已经在做。
 		const late = this.promptAcceptedThenReply(prompt);
 		if (late) {
