@@ -1,5 +1,7 @@
-/** 会话管理（sessions.ts）里每个会话、每一轮的状态。 */
+/** 会话管理（sessions.ts）里每个会话、每一轮的状态，和它们刚登记时的样子（{@link newSession}、{@link newTurn}）。 */
 
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type {
 	AssistantEvent,
 	ErrorClass,
@@ -7,12 +9,12 @@ import type {
 	TurnLimit,
 	TurnOutcome,
 } from "@sfly/schema";
-import type { Timer } from "./clock.js";
+import type { Clock, Timer } from "./clock.js";
 import type { PiProcess } from "./pi-process.js";
-import type { Redactor } from "./redact.js";
-import type { SteerBook } from "./steers.js";
-import type { Transcript } from "./transcript.js";
-import type { TurnTranslator } from "./translate.js";
+import { Redactor } from "./redact.js";
+import { SteerBook } from "./steers.js";
+import { Transcript } from "./transcript.js";
+import { TurnTranslator } from "./translate.js";
 import type { TurnWorkspace } from "./turn-workspace.js";
 
 /** 助手服务结束这一轮的结局（停止、上限、结束会话、探不通工作台、等不到旧的进程……）。 */
@@ -124,4 +126,53 @@ export interface Session {
 	idleTimer: Timer | undefined;
 	/** 这个会话的对话记录（见 transcript.ts）。 */
 	transcript: Transcript;
+}
+
+/** 一个会话第一次登记时的状态：建会话目录（`<数据目录>/sessions/<会话 ID>`，只有属主可进），没有进程、没有一轮。 */
+export function newSession(id: string, dataDir: string, clock: Clock): Session {
+	const dir = join(dataDir, "sessions", id);
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	return {
+		id,
+		dir,
+		redactor: new Redactor(),
+		process: undefined,
+		startedFor: undefined,
+		closing: undefined,
+		tmpDir: undefined,
+		turn: undefined,
+		stopping: undefined,
+		stuck: undefined,
+		closingOwn: new Set(),
+		unverified: undefined,
+		owed: undefined,
+		lastActive: clock.now(),
+		idleTimer: undefined,
+		transcript: new Transcript(join(dir, "transcript.jsonl")),
+	};
+}
+
+/** 一轮刚收到 `prompt` 时的状态：什么都还没发生（没有计时、没有插话、没有在停止）。 */
+export function newTurn(session: Session, body: PromptCommandBody, clock: Clock): Turn {
+	return {
+		number: body.turn,
+		startedAt: clock.now(),
+		body,
+		translator: new TurnTranslator(session.redactor),
+		timer: undefined,
+		steers: new SteerBook(),
+		prompted: false,
+		accepted: false,
+		promptSeen: false,
+		settledByPi: false,
+		stop: undefined,
+		ended: false,
+		address: body.workbench.address,
+		workbenchName: body.workbench.name,
+		probing: false,
+		settled: undefined,
+		prepare: undefined,
+		commit: undefined,
+		concluding: undefined,
+	};
 }

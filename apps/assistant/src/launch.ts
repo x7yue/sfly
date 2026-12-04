@@ -1,9 +1,22 @@
-import { randomBytes } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { PromptCommandBody } from "@sfly/schema";
 import { TURN_CONFIG_ENV } from "./launch-env.js";
 import { modelEnvRefs } from "./models.js";
+import { DEFAULT_COMMAND_TIMEOUT_SECONDS } from "./session-options.js";
+import { workbenchSkillsDir } from "./skills.js";
+import type { TurnConfig } from "./turn-config.js";
 
 /**
  * pi 的启动命令和环境（#540「拉起 pi」，参数照 #539 第 1–4 题的结论）。同一条命令既新建也恢复会话。
@@ -19,6 +32,9 @@ import { modelEnvRefs } from "./models.js";
  *   两边路径相同：pi 的工作目录是这一轮的工作区在助手容器里的同名目录（里面只有助手服务复制的 skill），所以系统提示
  *   里写的工作目录、skill 的位置就是工作台上的，扩展不改系统提示（#539 第 10 题只证明了工作目录能改）；
  * - 每个进程自己的临时目录（`TMPDIR`）：命令的完整输出写在这里，一轮结束时清空、进程退出时删掉。
+ *
+ * 启动用到的文件和路径也在这里：每个会话的路径（{@link launchPaths}）、这一轮交给扩展的配置（{@link writeTurnConfig}）、
+ * 临时目录的根（{@link piTmpRoot}）、上次被强行结束时留下的东西（{@link cleanLeftovers}）。
  */
 
 /** pi 的包目录、命令行入口和版本。 */
@@ -58,6 +74,32 @@ export interface LaunchPaths {
 	turnConfig: string;
 	/** 平台说明（`--append-system-prompt`）。 */
 	contextFile: string;
+}
+
+/** `workdir`：这一轮的工作区。pi 在助手容器里同一个路径下运行，skill 也放在同一个位置（两边路径相同）。 */
+export function launchPaths(sessionDir: string, extension: string, workdir = ""): LaunchPaths {
+	return {
+		sessionDir,
+		cwd: workdir,
+		skillsDir: workbenchSkillsDir(workdir),
+		extension,
+		turnConfig: join(sessionDir, "turn.json"),
+		contextFile: join(sessionDir, "context.md"),
+	};
+}
+
+/** 这一轮交给扩展的配置：只有属主可读，这一轮结束时删掉。 */
+export function writeTurnConfig(path: string, body: PromptCommandBody, secrets: string[]): void {
+	const config: TurnConfig = {
+		address: body.workbench.address,
+		ticket: body.workbench.ticket,
+		workdir: body.workbench.workdir,
+		env: { ...body.env, ...body.secret_env },
+		defaultTimeoutSeconds: DEFAULT_COMMAND_TIMEOUT_SECONDS,
+		secrets,
+	};
+	rmSync(path, { force: true });
+	writeFileSync(path, JSON.stringify(config), { mode: 0o600 });
 }
 
 export interface Launch {
@@ -168,4 +210,26 @@ export function cleanupLaunch(
 	rmSync(launch.tmpDir, { recursive: true, force: true });
 	if (SESSION_ID_FORMAT.test(sessionId) && workdir === `${sessionsRoot}/${sessionId}`)
 		rmSync(workdir, { recursive: true, force: true });
+}
+
+/**
+ * pi 进程的临时目录都在这下面（每个进程一个，`TMPDIR`）；`override` 是 `SessionManagerOptions.tmpRoot`（session-options.ts），没给时按数据目录
+ * 算一个固定的位置（同一个数据目录总是同一个，不同数据目录互不干扰）。
+ */
+export function piTmpRoot(dataDir: string, override: string | undefined): string {
+	if (override) return override;
+	const instance = createHash("sha256").update(resolve(dataDir)).digest("hex");
+	return join(tmpdir(), `sfly-assistant-${instance.slice(0, 12)}`);
+}
+
+/**
+ * 上次（被强行结束时）留下的东西：每个 pi 进程的设置目录（里面有模型文件的副本）、每一轮的配置文件（里面有
+ * secret 环境变量的值的原文）、pi 的临时目录。正常退出时这些都已经删了；被 SIGKILL、容器被杀时会留下，启动时清掉。
+ */
+export function cleanLeftovers(dataDir: string, tmpRoot: string): void {
+	rmSync(join(dataDir, "agents"), { recursive: true, force: true });
+	rmSync(tmpRoot, { recursive: true, force: true });
+	for (const id of readdirSync(join(dataDir, "sessions"))) {
+		rmSync(join(dataDir, "sessions", id, "turn.json"), { force: true });
+	}
 }
