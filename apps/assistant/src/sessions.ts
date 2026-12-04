@@ -1,7 +1,5 @@
-import { createHash } from "node:crypto";
-import { createWriteStream, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { createWriteStream, mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import {
 	ASSISTANT_ABORT_SETTLE_MS,
 	ASSISTANT_STOP_WAIT_MS,
@@ -14,18 +12,25 @@ import {
 import { AbortMarks } from "./abort-marks.js";
 import { WORKBENCH_UNREACHABLE } from "./agent.js";
 import { type Clock, realClock, type Timer } from "./clock.js";
-import { cleanupLaunch, type LaunchPaths, prepareLaunch, writeContextFile } from "./launch.js";
+import {
+	cleanLeftovers,
+	cleanupLaunch,
+	type LaunchPaths,
+	launchPaths,
+	piTmpRoot,
+	prepareLaunch,
+	writeContextFile,
+	writeTurnConfig,
+} from "./launch.js";
 import { LogRedaction } from "./log-redaction.js";
 import { describeError } from "./output.js";
 import { KILL_GRACE_MS, PiProcess } from "./pi-process.js";
 import { hasPiSessionFiles, quarantine } from "./pi-session-files.js";
 import { RecordedCommits } from "./recorded-commits.js";
-import { Redactor } from "./redact.js";
 import {
 	ABORT_MARK_LIMIT,
 	ABORT_MARK_TTL_MS,
 	COMMIT_BUDGET_MS,
-	DEFAULT_COMMAND_TIMEOUT_SECONDS,
 	IDLE_RECLAIM_MS,
 	MAX_PROCESSES,
 	MIN_COMMIT_BUDGET_MS,
@@ -33,14 +38,20 @@ import {
 	type SessionManagerOptions,
 	TURN_LIMITS,
 } from "./session-options.js";
-import type { Ending, Session, Stopping, Turn, TurnCommit } from "./session-state.js";
+import {
+	type Ending,
+	newSession,
+	newTurn,
+	type Session,
+	type Stopping,
+	type Turn,
+	type TurnCommit,
+} from "./session-state.js";
 import { emptyDir, queued, storable, workbenchUnreachable } from "./session-util.js";
-import { mirrorSkillsLocally, workbenchSkillsDir, writeTurnSkills } from "./skills.js";
+import { mirrorSkillsLocally, writeTurnSkills } from "./skills.js";
 import { StartError } from "./start-error.js";
-import { quote, type Steer, SteerBook } from "./steers.js";
-import { summarize, Transcript } from "./transcript.js";
-import { TurnTranslator } from "./translate.js";
-import type { TurnConfig } from "./turn-config.js";
+import { quote, type Steer } from "./steers.js";
+import { summarize } from "./transcript.js";
 import { TurnWorkspace } from "./turn-workspace.js";
 import type { UpstreamError } from "./upstream-error.js";
 
@@ -130,27 +141,12 @@ export class SessionManager {
 		});
 		this.#abortMarks = new AbortMarks(this.#clock);
 		mkdirSync(join(options.dataDir, "sessions"), { recursive: true });
-		this.#cleanLeftovers();
-	}
-
-	/**
-	 * 上次（被强行结束时）留下的东西：每个 pi 进程的设置目录（里面有模型文件的副本）、每一轮的配置文件（里面有
-	 * secret 环境变量的值的原文）、pi 的临时目录。正常退出时这些都已经删了；被 SIGKILL、容器被杀时会留下，启动时清掉。
-	 */
-	#cleanLeftovers(): void {
-		const { dataDir } = this.options;
-		rmSync(join(dataDir, "agents"), { recursive: true, force: true });
-		rmSync(this.tmpRoot, { recursive: true, force: true });
-		for (const id of readdirSync(join(dataDir, "sessions"))) {
-			rmSync(join(dataDir, "sessions", id, "turn.json"), { force: true });
-		}
+		cleanLeftovers(options.dataDir, this.tmpRoot);
 	}
 
 	/** pi 进程的临时目录都在这下面（每个进程一个，`TMPDIR`）；见 {@link SessionManagerOptions.tmpRoot}。 */
 	get tmpRoot(): string {
-		if (this.options.tmpRoot) return this.options.tmpRoot;
-		const instance = createHash("sha256").update(resolve(this.options.dataDir)).digest("hex");
-		return join(tmpdir(), `sfly-assistant-${instance.slice(0, 12)}`);
+		return piTmpRoot(this.options.dataDir, this.options.tmpRoot);
 	}
 
 	/**
@@ -187,7 +183,7 @@ export class SessionManager {
 		const session = this.#session(sessionId);
 		this.#touch(session);
 		if (body.turn <= this.#abortMarks.get(sessionId)) {
-			const turn = this.#newTurn(session, body);
+			const turn = newTurn(session, body, this.#clock);
 			this.options.log(
 				`会话 ${session.id} 第 ${body.turn} 轮：到之前已经收到针对它的中止，直接结束`,
 			);
@@ -217,7 +213,7 @@ export class SessionManager {
 		if (!session.stopping) {
 			// 登记之前写这一轮的配置：写不了就 503，这一轮没有登记。有一轮在停止时那一轮还在用它，开始时再写（#start）。
 			try {
-				this.#writeTurnConfig(session, body);
+				writeTurnConfig(this.#paths(session).turnConfig, body, session.redactor.values);
 			} catch (error) {
 				return {
 					ok: false,
@@ -227,7 +223,7 @@ export class SessionManager {
 				};
 			}
 		}
-		const turn = this.#newTurn(session, body);
+		const turn = newTurn(session, body, this.#clock);
 		session.turn = turn;
 		turn.timer = this.#clock.setTimeout(
 			() =>
@@ -246,30 +242,6 @@ export class SessionManager {
 			void this.#start(session, turn, false);
 		}
 		return { ok: true };
-	}
-
-	#newTurn(session: Session, body: PromptCommandBody): Turn {
-		return {
-			number: body.turn,
-			startedAt: this.#clock.now(),
-			body,
-			translator: new TurnTranslator(session.redactor),
-			timer: undefined,
-			steers: new SteerBook(),
-			prompted: false,
-			accepted: false,
-			promptSeen: false,
-			settledByPi: false,
-			stop: undefined,
-			ended: false,
-			address: body.workbench.address,
-			workbenchName: body.workbench.name,
-			probing: false,
-			settled: undefined,
-			prepare: undefined,
-			commit: undefined,
-			concluding: undefined,
-		};
 	}
 
 	/**
@@ -384,56 +356,14 @@ export class SessionManager {
 	#session(id: string): Session {
 		let session = this.#sessions.get(id);
 		if (!session) {
-			const dir = join(this.options.dataDir, "sessions", id);
-			mkdirSync(dir, { recursive: true, mode: 0o700 });
-			session = {
-				id,
-				dir,
-				redactor: new Redactor(),
-				process: undefined,
-				startedFor: undefined,
-				closing: undefined,
-				tmpDir: undefined,
-				turn: undefined,
-				stopping: undefined,
-				stuck: undefined,
-				closingOwn: new Set(),
-				unverified: undefined,
-				owed: undefined,
-				lastActive: this.#clock.now(),
-				idleTimer: undefined,
-				transcript: new Transcript(join(dir, "transcript.jsonl")),
-			};
+			session = newSession(id, this.options.dataDir, this.#clock);
 			this.#sessions.set(id, session);
 		}
 		return session;
 	}
 
-	/** `workdir`：这一轮的工作区。pi 在助手容器里同一个路径下运行，skill 也放在同一个位置（两边路径相同）。 */
 	#paths(session: Session, workdir = ""): LaunchPaths {
-		return {
-			sessionDir: session.dir,
-			cwd: workdir,
-			skillsDir: workbenchSkillsDir(workdir),
-			extension: this.options.extension,
-			turnConfig: join(session.dir, "turn.json"),
-			contextFile: join(session.dir, "context.md"),
-		};
-	}
-
-	/** 这一轮交给扩展的配置：只有属主可读，这一轮结束时删掉。 */
-	#writeTurnConfig(session: Session, body: PromptCommandBody): void {
-		const config: TurnConfig = {
-			address: body.workbench.address,
-			ticket: body.workbench.ticket,
-			workdir: body.workbench.workdir,
-			env: { ...body.env, ...body.secret_env },
-			defaultTimeoutSeconds: DEFAULT_COMMAND_TIMEOUT_SECONDS,
-			secrets: session.redactor.values,
-		};
-		const path = this.#paths(session).turnConfig;
-		rmSync(path, { force: true });
-		writeFileSync(path, JSON.stringify(config), { mode: 0o600 });
+		return launchPaths(session.dir, this.options.extension, workdir);
 	}
 
 	/**
@@ -446,7 +376,8 @@ export class SessionManager {
 		const wanted = { workbench: body.workbench.name, workdir: body.workbench.workdir };
 		let spawned = false;
 		try {
-			if (writeConfig) this.#writeTurnConfig(session, body);
+			if (writeConfig)
+				writeTurnConfig(this.#paths(session).turnConfig, body, session.redactor.values);
 			if (
 				session.process &&
 				!session.process.exited &&
