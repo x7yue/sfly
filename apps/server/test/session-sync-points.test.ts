@@ -113,6 +113,9 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 		assistant.abortDelayMs = 0;
 		assistant.promptDelayMs = 0;
 		assistant.steerDelayMs = 0;
+		assistant.promptHold = undefined;
+		assistant.abortHold = undefined;
+		assistant.steerHold = undefined;
 		assistant.log.length = 0;
 		assistant.strictTurns = true;
 		assistant.health = () => assistant.healthy();
@@ -154,6 +157,27 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 				for (const run of held.splice(0)) run();
 			},
 			restore: () => spy.mockRestore(),
+		};
+	};
+
+	/**
+	 * 扣住第 1 轮的 prompt 的回应：助手服务收下了（这一轮已经登记、开始），回应被闸门扣着，放行（`replyPrompt()`）时回的是 500——收下了、
+	 * 回应出错，对控制面和回应超时一样是「结果未知」（`promptMayHaveStarted`）。先后由闸门定，不靠命令的超时期限和机器快慢。
+	 * `afterAccepted()`：prompt 到了之后调，之后的 prompt（第 2 轮）不再扣；已经在等的那个仍拿着刚才的闸门。
+	 */
+	const holdPrompt = () => {
+		const replied = gate();
+		assistant.promptHold = replied.opened;
+		assistant.promptAcceptedThenReply = (prompt) =>
+			prompt.body.turn === 1
+				? { status: 500, code: "start_failed", message: "回应出错了" }
+				: undefined;
+		return {
+			// 之后的 prompt（第 2 轮）不再扣；已经在等的那一个仍拿着刚才的闸门。
+			afterAccepted: () => {
+				assistant.promptHold = undefined;
+			},
+			replyPrompt: replied.open,
 		};
 	};
 
@@ -211,6 +235,10 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 		} finally {
 			assistant.promptDelayMs = 0;
 			assistant.abortDelayMs = 0;
+			assistant.promptHold = undefined;
+			assistant.abortHold = undefined;
+			assistant.steerHold = undefined;
+			assistant.promptAcceptedThenReply = () => undefined;
 			assistant.abortReply = () => undefined;
 			await planeWorkbench.disconnect();
 			await plane.close();
@@ -220,14 +248,22 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 	describe("停止", () => {
 		it("中止的回应还在路上时说话：这句话排在这一轮后面（不是插话）——「正在停止」在发出中止的 await 之前就记上了", async () => {
 			stopGrace(8_000);
-			assistant.stopSettleMs = 1_500; // 助手服务收到中止之后 1.5 秒才带回这一轮的结局
-			assistant.abortDelayMs = 800; // 它收下了中止、回应却晚 0.8 秒到
+			// 助手服务收下了中止，回应由闸门扣着；这一轮的结局也由测试发（不靠假助手服务睡多久再发），发言和排位的断言做完才放行。
+			assistant.strictTurns = false;
+			const abortReplied = gate();
+			assistant.abortHold = abortReplied.opened;
 			const first = await json<SessionView>(await create("第一件事"));
+			let ended = false;
+			const endFirst = () => {
+				if (ended) return;
+				ended = true;
+				assistant.emit(first.id, 1, turnEnd(1, "stopped"));
+			};
 			// 控制面自己补结局（宽限到期才会）要走 `appendTurnEnd`；助手服务带回的结局走的是另一条路，不经过它。
 			const supplied = vi.spyOn(cp.current.sessions, "appendTurnEnd");
 			try {
 				const stopping = api.postEmpty(`/sessions/${first.id}/stop`);
-				// 助手服务已经收到中止，回应还没回到控制面：这时记号要已经记上。
+				// 助手服务已经收到中止，回应被闸门扣着、没有回到控制面：这时记号要已经记上。
 				await eventually(async () => expect(assistant.aborts).toEqual([first.id]));
 				const said = await say(first.id, "中止的回应还没回来时说的话");
 				expect(said.status).toBe(200);
@@ -237,11 +273,15 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 					steer: false,
 				});
 				expect(await view(first.id)).toMatchObject({ status: "running", queue_position: 1 });
+				abortReplied.open(); // 断言都做完了：回应放行，助手服务带回这一轮的结局
+				endFirst();
 				expect((await stopping).status).toBe(200);
 				// 等的是「这一轮」的结局：第 1 轮结束、排着的话马上开始了第 2 轮（会话仍是在做）时，停止也算等到了，不是等到宽限
 				// 到期再由控制面补一条结局。到期才补的话 `appendTurnEnd` 会被调用（不看用了多久，慢机器上也一样）。
 				expect(supplied).not.toHaveBeenCalled();
 			} finally {
+				abortReplied.open();
+				endFirst(); // 断言抛错时也让停止结束
 				supplied.mockRestore();
 			}
 			await eventually(() =>
@@ -290,8 +330,15 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 
 		it("停止时撤排着的话没撤成（状态刚变）：按新的状态再来一次，排着的话照样被撤掉，不是照旧往下发中止", async () => {
 			stopGrace(5_000);
-			assistant.stopSettleMs = 1_000;
+			// 助手服务收下中止；这一轮的结局由测试在断言做完之后发（不靠假助手服务睡多久再发）。
+			assistant.strictTurns = false;
 			const first = await json<SessionView>(await create("第一件事"));
+			let ended = false;
+			const endFirst = () => {
+				if (ended) return;
+				ended = true;
+				assistant.emit(first.id, 1, turnEnd(1, "stopped"));
+			};
 			const firstStop = api.postEmpty(`/sessions/${first.id}/stop`);
 			await eventually(async () => expect(assistant.aborts).toEqual([first.id]));
 			expect((await say(first.id, "停止途中的话")).status).toBe(200);
@@ -302,9 +349,12 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 				.spyOn(store, "cancelQueued")
 				.mockResolvedValueOnce({ cancelled: false, status: "running" });
 			try {
-				expect((await api.postEmpty(`/sessions/${first.id}/stop`)).status).toBe(200);
-				expect(spy).toHaveBeenCalledTimes(2);
+				const secondStop = api.postEmpty(`/sessions/${first.id}/stop`);
+				await eventually(() => expect(spy).toHaveBeenCalledTimes(2));
+				endFirst(); // 撤的两次都做完了：助手服务带回这一轮的结局，两次停止都能返回
+				expect((await secondStop).status).toBe(200);
 			} finally {
+				endFirst(); // 断言抛错时也让停止结束
 				spy.mockRestore();
 			}
 			expect((await firstStop).status).toBe(200);
@@ -371,24 +421,26 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 	});
 
 	describe("更早一轮的 prompt 结果未知，回应超时晚到（这一轮的收尾和更新的一轮的停止叠在一起）", () => {
-		/** 助手服务回应命令的期限只有 600 毫秒的控制面：第 1 轮的 prompt 回应被拖到超时，晚于第 2 轮的开始。 */
+		/**
+		 * 第 1 轮的 prompt 助手服务收下了、回应被闸门扣着，晚于第 2 轮的开始才放行，放行时回的是 500（收下了、回应出错）：对控制面
+		 * 这和回应超时一样是「结果未知」（`promptMayHaveStarted`），先后由闸门定，不靠命令的超时期限和机器快慢。
+		 */
 		const withSlowPrompt = (
 			run: (ctx: { slowApi: ApiClient; slowCp: TestControlPlane }) => Promise<void>,
 		) =>
-			withPlane(
-				{ assistantCommandTimeoutMs: 600, sessionStopGraceMs: 10_000 },
-				({ plane, planeApi }) => run({ slowApi: planeApi, slowCp: plane }),
+			withPlane({ sessionStopGraceMs: 10_000 }, ({ plane, planeApi }) =>
+				run({ slowApi: planeApi, slowCp: plane }),
 			);
 
 		/**
-		 * 第 1 轮的 prompt 助手服务收下了、回应拖到控制面超时（结果未知），这期间第 1 轮结束、用户说话开始了第 2 轮。
-		 * 返回会话 ID 和还在路上的建会话请求（超时之后是 503）。
+		 * 第 1 轮的 prompt 助手服务收下了、回应被扣着（结果未知），这期间第 1 轮结束、用户说话开始了第 2 轮。
+		 * 返回会话 ID、还在路上的建会话请求（放行之后是 503）和放行第 1 轮 prompt 回应的 `replyPrompt`。
 		 */
 		const secondTurnWhileFirstPromptHangs = async (slowApi: ApiClient) => {
-			assistant.promptDelayMs = 3_000;
+			const hold = holdPrompt();
 			const creating = slowApi.post("/projects/default/sessions", { text: "第一件事" }, "alice");
 			await eventually(() => expect(assistant.prompts).toHaveLength(1));
-			assistant.promptDelayMs = 0;
+			hold.afterAccepted();
 			const id = assistant.prompts[0]?.sessionId ?? "";
 			assistant.emit(id, 1, turnEnd(1));
 			await eventually(async () =>
@@ -398,17 +450,18 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 				(await slowApi.post(`/sessions/${id}/messages`, { text: "第二件事" }, "alice")).status,
 			).toBe(200);
 			await eventually(() => expect(assistant.prompts.at(-1)?.body).toMatchObject({ turn: 2 }));
-			return { id, creating };
+			return { id, creating, replyPrompt: hold.replyPrompt };
 		};
 
 		it("第 2 轮在停止时，第 1 轮的收尾晚到：它不改第 2 轮「正在停止」的标记（标记只增、只摘自己那一轮），之后说的话仍排在后面", async () => {
 			await withSlowPrompt(async ({ slowApi, slowCp }) => {
 				// 助手服务不理中止：第 2 轮的结局由测试发。
 				assistant.abortReply = () => ({ status: 503, code: "start_failed", message: "没停住" });
-				const { id, creating } = await secondTurnWhileFirstPromptHangs(slowApi);
+				const { id, creating, replyPrompt } = await secondTurnWhileFirstPromptHangs(slowApi);
 				const stopping = slowApi.postEmpty(`/sessions/${id}/stop`);
 				await eventually(() => expect(assistant.aborts).toEqual([id]));
-				// 第 1 轮的 prompt 回应超时：结果未知，控制面把第 1 轮标成正在停止、补发带轮次的中止、等结局（第 1 轮早就结束了，马上有结果）。
+				// 第 1 轮的 prompt 回应放行（500）：结果未知，控制面把第 1 轮标成正在停止、补发带轮次的中止、等结局（第 1 轮早就结束了，马上有结果）。
+				replyPrompt();
 				expect((await creating).status).toBe(503);
 				await slowCp.current.sessionService.idle();
 				expect(assistant.abortRequests.map((a) => a.turn)).toEqual([2, 1]);
@@ -434,8 +487,11 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 
 		it("第 2 轮在做（没有停止），第 1 轮的补发中止还在路上：第 1 轮的标记不算第 2 轮正在停止，这时说的话是对第 2 轮的插话", async () => {
 			await withSlowPrompt(async ({ slowApi }) => {
-				const { id, creating } = await secondTurnWhileFirstPromptHangs(slowApi);
-				assistant.abortDelayMs = 1_500; // 补发的中止（第 1 轮）回应得慢：这期间第 1 轮的标记在
+				const { id, creating, replyPrompt } = await secondTurnWhileFirstPromptHangs(slowApi);
+				// 补发的中止（第 1 轮）的回应被闸门扣着：这期间第 1 轮的标记在，说话的断言做完才放行。
+				const abortReplied = gate();
+				assistant.abortHold = abortReplied.opened;
+				replyPrompt(); // 第 1 轮的 prompt 回应放行（500）：结果未知，控制面补发第 1 轮的中止
 				expect((await creating).status).toBe(503);
 				await eventually(() =>
 					expect(assistant.abortRequests).toEqual([{ sessionId: id, turn: 1 }]),
@@ -455,20 +511,21 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 					.filter((e) => e.type === "user_message")
 					.at(-1);
 				expect(spoken).toMatchObject({ steer: true });
+				abortReplied.open();
 				assistant.emit(id, 2, turnEnd(2));
 			});
 		}, 30_000);
 
 		it("prompt 结果未知：控制面为留着的插话写提示的当口，这一轮已经标成正在停止——这时说的话排在后面，不是插话", async () => {
 			await withSlowPrompt(async ({ slowApi, slowCp }) => {
-				assistant.promptDelayMs = 3_000; // 助手服务收下 prompt、回应很慢：控制面等 600 毫秒超时，结果未知
+				const hold = holdPrompt(); // 助手服务收下 prompt、回应被扣着：放行时是 500，结果未知
 				const creating = slowApi.post(
 					"/projects/default/sessions",
 					{ text: "冷启动很慢" },
 					"alice",
 				);
 				await eventually(() => expect(assistant.prompts).toHaveLength(1));
-				assistant.promptDelayMs = 0;
+				hold.afterAccepted();
 				const id = assistant.prompts[0]?.sessionId ?? "";
 				// 回应还没有来：说的话留着（门）。
 				expect(
@@ -494,7 +551,11 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 					return real(...args);
 				});
 				try {
-					await started; // 超时了：控制面正在为「留着的插话」写没有确认送到的提示
+					hold.replyPrompt(); // 回应放行（500）：结果未知
+					// 控制面正在为「留着的插话」写没有确认送到的提示（写库被拖在这里，创建请求要等它，不会先返回）；变异下门里的插话
+					// 没有被取走、根本没有这一步，创建请求先返回：在这里断言，不等到用例超时。
+					await Promise.race([started, creating]);
+					expect(calls, "控制面没有为留着的插话写提示（门里的插话没有被取走）").toBe(1);
 					const said = await slowApi.post(
 						`/sessions/${id}/messages`,
 						{ text: "提示写完之前说的话" },
@@ -509,6 +570,7 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 						.at(-1);
 					expect(spoken).toMatchObject({ text: "提示写完之前说的话", steer: false });
 				} finally {
+					hold.replyPrompt();
 					release();
 					spy.mockRestore();
 				}
@@ -521,23 +583,35 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 	describe("交接：门（#handOvers）", () => {
 		it("prompt 的 202 之后转发留着的插话期间新来的插话：排在留着的后面，按说的先后，一句不丢；排空之后新来的直接转发", async () => {
 			const first = await idleSession();
-			assistant.promptDelayMs = 600;
-			// 转发留着的插话时每句的回应要 400 毫秒：第一句在路上时又来一句。
-			assistant.steerDelayMs = 400;
+			// prompt 的 202 和转发留着的插话时每句的回应都由闸门扣着：窗口开多久由断言做完说了算，不靠睡多久。
+			const promptReplied = gate();
+			const steerReplied = gate();
+			assistant.promptHold = promptReplied.opened;
+			assistant.steerHold = steerReplied.opened;
 			const handing = say(first.id, "接着做");
 			await eventually(() => expect(assistant.prompts).toHaveLength(2));
 			expect((await say(first.id, "甲")).status).toBe(200);
 			expect((await say(first.id, "乙")).status).toBe(200);
 			expect(assistant.steers).toHaveLength(0);
-			await eventually(() => expect(assistant.steers.length).toBeGreaterThanOrEqual(1));
-			expect((await say(first.id, "丙")).status).toBe(200);
+			promptReplied.open(); // 202 放行：控制面开始按先后转发留着的插话，第一句的回应被扣着
+			await eventually(() => expect(assistant.steers).toHaveLength(1));
+			// 第一句在路上（回应没回来）时又来一句：要排在留着的后面。这句的回应也被扣着，变异下（直接转发）这个请求会卡住，所以不等它返回，
+			// 等它的 `user_message` 写下（这时它要么留在门里，要么已经被直接发出去了）。
+			const sayingC = say(first.id, "丙");
+			await eventually(async () =>
+				expect(
+					(await detail(first.id)).events.some((e) => e.type === "user_message" && e.text === "丙"),
+				).toBe(true),
+			);
+			steerReplied.open();
+			expect((await sayingC).status).toBe(200);
 			expect((await handing).status).toBe(200);
 			expect(assistant.steers.map((x) => [x.body.turn, x.body.text])).toEqual([
 				[2, "甲"],
 				[2, "乙"],
 				[2, "丙"],
 			]);
-			assistant.steerDelayMs = 0;
+			assistant.steerHold = undefined;
 			expect((await say(first.id, "丁")).status).toBe(200);
 			expect(assistant.steers.map((x) => x.body.text)).toEqual(["甲", "乙", "丙", "丁"]);
 		});
@@ -731,26 +805,24 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 		}, 30_000);
 
 		it("关闭时 prompt 的回应才超时（结果未知）：不标成补发中止、等结局的后台——助手服务不会收到补发的中止，库里什么也不写", async () => {
-			await withPlane(
-				{ assistantCommandTimeoutMs: 400, sessionStopGraceMs: 10_000 },
-				async ({ plane, planeApi }) => {
-					assistant.promptDelayMs = 3_000;
-					const creating = planeApi.post(
-						"/projects/default/sessions",
-						{ text: "冷启动很慢" },
-						"alice",
-					);
-					await eventually(() => expect(assistant.prompts).toHaveLength(1));
-					assistant.promptDelayMs = 0;
-					await plane.current.sessionService.close();
-					// 命令超时：结果未知；控制面在关闭，不补发中止。
-					expect((await creating).status).toBe(503);
-					// 屏障：补发中止是 `#later` 起的后台任务，在 `#handOver` 回 503 之前就已登记；`idle()` 等它做完（它的中止请求也发完了），
-					// 之后再断言没有中止发出去。
-					await plane.current.sessionService.idle();
-					expect(assistant.abortAttempts).toBe(0);
-				},
-			);
+			await withPlane({ sessionStopGraceMs: 10_000 }, async ({ plane, planeApi }) => {
+				const hold = holdPrompt();
+				const creating = planeApi.post(
+					"/projects/default/sessions",
+					{ text: "冷启动很慢" },
+					"alice",
+				);
+				await eventually(() => expect(assistant.prompts).toHaveLength(1));
+				hold.afterAccepted();
+				await plane.current.sessionService.close();
+				// 回应放行（500）：结果未知；控制面在关闭，不补发中止。
+				hold.replyPrompt();
+				expect((await creating).status).toBe(503);
+				// 屏障：补发中止是 `#later` 起的后台任务，在 `#handOver` 回 503 之前就已登记；`idle()` 等它做完（它的中止请求也发完了），
+				// 之后再断言没有中止发出去。
+				await plane.current.sessionService.idle();
+				expect(assistant.abortAttempts).toBe(0);
+			});
 		}, 30_000);
 
 		it("控制面补结局的写库进行中关闭：补完之后不再删会话（afterFailure 看到在关闭就不动库，连接池马上关了）", async () => {
@@ -818,7 +890,8 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 					}
 					return realName(found);
 				});
-				assistant.abortDelayMs = 1_500;
+				const abortReplied = gate();
+				assistant.abortHold = abortReplied.opened; // 结束乙的中止回应被扣着，结束一直在进行，直到断言做完
 				const ended = vi.spyOn(store, "appendTurnEnd");
 				try {
 					assistant.emit(a.id, 1, turnEnd(1));
@@ -832,8 +905,10 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 					await service.idle();
 					expect(ended).not.toHaveBeenCalled();
 					expect(assistant.prompts.map((p) => p.sessionId)).toEqual([a.id]);
+					abortReplied.open();
 					await ending;
 				} finally {
+					abortReplied.open();
 					release();
 					ended.mockRestore();
 					nameSpy.mockRestore();
