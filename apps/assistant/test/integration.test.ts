@@ -249,8 +249,14 @@ describe("真的 pi：工作台不回话、输出很大", () => {
 				{ text: "不该走到这里" },
 			]);
 			const id = crypto.randomUUID();
-			const started = Date.now();
 			await h.prompt(id, { text: "剧本：工作台不回话" });
+			// 计时从命令到了工作台起：在这之前是拉起真的 pi（冷启动），空闲时 1.6 秒，机器忙时 10 秒以上，和这里测的期限无关。
+			await eventually(
+				() =>
+					expect(h.workbench.runs.some((r) => r.argv.join(" ").includes("SILENT-NOW"))).toBe(true),
+				60_000,
+			);
+			const started = Date.now();
 			const end = await h.turnEnd(id, 1, 60_000);
 			expect(end).toMatchObject({ outcome: "failed" });
 			expect(end.reason).toContain("工作台连不上");
@@ -259,7 +265,8 @@ describe("真的 pi：工作台不回话、输出很大", () => {
 			// 写工作台的名字，不写它的地址（#640）；工具结果里也没有地址。
 			expect(end.reason).toContain("fake-workbench");
 			expect(h.events.lines.join("\n")).not.toContain(h.workbench.address);
-			// 命令的超时 1 秒 + 余量 20 秒 + 探测 5 秒，远小于 20 分钟的上限。
+			// 命令的超时 1 秒 + 余量 20 秒 + 期限到了之后扩展探一次 5 秒 + 助手服务又探一次 5 秒 = 31 秒（都是定时器，机器再忙也不变），
+			// 远小于 20 分钟的上限；40 秒留 9 秒给事件处理的延迟。
 			expect(Date.now() - started).toBeLessThan(40_000);
 		} finally {
 			h.workbench.silent = false;
