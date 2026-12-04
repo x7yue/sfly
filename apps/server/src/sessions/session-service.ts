@@ -6,11 +6,9 @@ import {
 	type SessionView,
 } from "@sfly/schema";
 import type { Actor } from "../actor.js";
-import { type PeerTickets, sessionTicket } from "../agents/peer-tickets.js";
-import type { Clock } from "../clock.js";
+import { sessionTicket } from "../agents/peer-tickets.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { type AssistantClient, AssistantError } from "./assistant-client.js";
-import type { AssistantSetup } from "./assistant-config.js";
 import {
 	assistantCannotStart,
 	describeFailure,
@@ -18,12 +16,16 @@ import {
 	modelProblem,
 	promptMayHaveStarted,
 } from "./assistant-failure.js";
-import type { AssistantReadiness, WorkbenchTarget } from "./assistant-readiness.js";
+import type { WorkbenchTarget } from "./assistant-readiness.js";
 import { commandEnv } from "./command-env.js";
+import { announceQueue } from "./queue-announce.js";
 import { type Outcome, rejected } from "./session-outcome.js";
+import { SessionRecovery } from "./session-recovery.js";
+import type { SessionServiceDeps } from "./session-service-deps.js";
 import { effectiveTurn, type SessionRow, type SessionStore } from "./session-store.js";
 import { titleOf } from "./session-title.js";
 import { SESSION_TOKEN_TTL_MS } from "./session-tokens.js";
+import { endTurn } from "./session-turn-end.js";
 
 /**
  * 会话建于登录之前（没有发起人的用户，签发不了会话令牌）：不能再开始新的一轮（#547）。这样的会话只在开发和评测环境里有
@@ -45,14 +47,6 @@ function turnToken(token: string | undefined): string {
 const NOT_HANDED_OVER_STEER = "这句插话没有送到（这一轮没有交到助手服务手上），需要的话再说一次";
 
 /**
- * 一个「在做」的会话多久没有持久事件，就当作这一轮中断了（毫秒）：一轮最长 20 分钟（#540），留出余量。
- * 控制面崩溃或重启、助手服务没有回话时，没有人会写这一轮的 `turn_end`，会话永远停在「在做」，
- * 这个项目就再也开不了新的一轮（同一个项目同一时刻只跑一轮）：这是兜底。断线之后的续传和助手服务重启之后的中断由事件连接的
- * `hello` 处理（#545，{@link SessionService.assistantRestarted}）；**事件连接连不上的时候兜底不动**：连不上不等于这一轮没在做。
- */
-const STALE_TURN_MS = 30 * 60 * 1000;
-
-/**
  * 停止一轮：从**第一次发出中止的那一刻**起，最多等多久助手服务把这一轮的结局（`turn_end`）带回来（毫秒）；到点还没有，
  * 由控制面结束这一轮。中止有没有得到 202 都一样：连不上、超时、5xx 的时候照样等到这个时间（助手服务那边这一轮可能还在做，
  * 没有结局不空出项目的位置），期间收到助手服务的 `turn_end` 就用它。**不短于助手服务停止一轮最晚的时间**
@@ -62,49 +56,8 @@ const STALE_TURN_MS = 30 * 60 * 1000;
  */
 export const STOP_GRACE_MS = ASSISTANT_STOP_WAIT_MS;
 
-/** 助手服务重启了，在做的会话补的 `interrupted` 的原因（协议和 #545 写定的这一句）。 */
-const ASSISTANT_RESTARTED_REASON =
-	"助手服务重启了；工作区和已经触发的运行不受影响，说一句话可以接着做";
-
-/** 控制面和助手服务断开太久、错过的事件已经补不回来时，在做的会话里写的 `events_lost` 提示。 */
-const EVENTS_LOST_MESSAGE = "控制面和助手服务断开太久，这一段过程没有记下";
-
 /** 关闭时最多等后台的事收尾多久（毫秒）：它们在放弃等待，只有正在发出去的命令要等它回来或超时。 */
 const CLOSE_DRAIN_MS = 500;
-
-export interface SessionServiceDeps {
-	sessions: SessionStore;
-	clock: Clock;
-	/** 给每一轮签调用工作台用的票据（#504）。 */
-	peerTickets: Pick<PeerTickets, "sign">;
-	setup: AssistantSetup;
-	/** 助手配置好了才有。 */
-	client: AssistantClient | undefined;
-	/**
-	 * 助手此刻能不能用（./assistant-readiness.ts）：建会话、说话、开始排队的之前用它挡掉起不了的一轮。和会话路由拿的是**同一个**
-	 * （`/health` 的缓存和「同时来的请求共用一次」靠只有一个实例）。
-	 */
-	readiness: AssistantReadiness;
-	/** 停止之后等助手服务带回结局的宽限（毫秒），默认 {@link STOP_GRACE_MS}。 */
-	stopGraceMs?: number;
-	/**
-	 * 控制面和助手服务的事件连接此刻连着没有（`AssistantConnection.connected`，没有配置助手服务时不传）。连不上期间助手服务那边
-	 * 这一轮可能还在做，安静不是出事了：兜底（{@link SessionService.expireStale}）这时不把在做的会话判成中断，等连上之后由 `hello` 说了算
-	 * （{@link SessionService.assistantRestarted}、{@link SessionService.assistantEventsLost}）。**没连上时也不开始新的一轮**：就绪状态写助手服务
-	 * 连不上、建会话和说话 503 `assistant_unavailable`（{@link AssistantReadiness.ready}）：这时助手服务发出的增量、工具输出到不了控制面。
-	 */
-	assistantConnected?: () => boolean;
-	/**
-	 * 会话结束（会话已经改成 `ended`、`session_ended` 已经写下）之后调用（#544 留好的接口）：尽力而为，抛的错只进日志，不影响结束。
-	 * 会话令牌的吊销不在这里：它在会话结束的事务里（{@link SessionStore.end}，#547），不靠一个事后的回调。
-	 */
-	onEnded?: (session: SessionRow) => Promise<void>;
-	/**
-	 * 助手服务出问题时写日志（连不上、拒绝、`/health` 不通……）：底层错误的原文（带着助手服务的地址和端口）只进这里，
-	 * 回给请求的人和写进就绪状态、`turn_end` 的只有稳定的一句说明。
-	 */
-	log?: (message: string, error?: unknown) => void;
-}
 
 /** 一轮的 `prompt` 还没有得到 202 时，这一轮留着的插话（按说的先后）。 */
 interface HandOver {
@@ -124,6 +77,10 @@ interface HandOver {
  * 登记之前就知道起不了，409、4xx 也是）、连接没建起来（被拒绝、域名解析不了）的，这一轮一定没有开始，马上补结局；别的 5xx、
  * 超时、连接在发出请求之后断了，这一轮可能已经开始，先补发带轮次的中止，等到助手服务带回结局或者到期
  * （{@link STOP_GRACE_MS}）再补，期间项目的位置不空出来（{@link SessionService.#handOver}）。
+ *
+ * 这个类留着交接、排队、停止、结束共用的那组状态（`#stopping`、`#handOvers`、`#endings`、`#paused`、`#waiters`、`#closing`、
+ * `#background`）和读写它们的方法：先后靠同一个对象同步改，不拆开。助手服务重启、断线之后对会话的收拾（兜底、连上的时刻、重启补结局、
+ * 缺口提示）自己的状态只有 `#connectedAt`，在 {@link SessionRecovery}（./session-recovery.ts），这里只留转发。
  */
 export class SessionService {
 	/** 后台在做的事（开始排队中的下一个会话）：关闭时等它们做完，测试也能等。 */
@@ -166,16 +123,18 @@ export class SessionService {
 	/** 等某个会话这一轮的结局的人（{@link SessionService.#settled}）：结局写下（`onTurnEnd`）和关闭时唤醒，不靠轮询。 */
 	readonly #waiters = new Map<string, Set<() => void>>();
 
-	/**
-	 * 事件连接最近一次连上（`hello` 处理完）的时刻（毫秒，控制面的时钟）：兜底的 30 分钟从它算起（{@link SessionService.expireStale}）。
-	 * 没连上过（或没有配置助手服务）时是 undefined。
-	 */
-	#connectedAt: number | undefined;
-
 	/** 控制面在关闭：后台的「补发中止、等结局」放弃等待，不为它们延长关闭的上限，也不在关闭时自己补结局。 */
 	#closing = false;
 
+	/** 助手服务重启、断线之后对会话的收拾（兜底、连上的时刻、重启补结局、缺口提示）：自己的状态，不碰上面这些（./session-recovery.ts）。 */
+	readonly #recovery: SessionRecovery;
+
 	constructor(private readonly deps: SessionServiceDeps) {
+		this.#recovery = new SessionRecovery({
+			sessions: deps.sessions,
+			clock: deps.clock,
+			...(deps.assistantConnected && { assistantConnected: deps.assistantConnected }),
+		});
 		// 一轮结束、项目的位置空出来了：叫醒在等这一轮结局的人，让排队的最早一个开始。不等它（交给助手服务最多等 10 秒），
 		// 错误自己记日志。
 		deps.sessions.onTurnEnd((project, sessionId) => {
@@ -524,29 +483,9 @@ export class SessionService {
 		return projects.length;
 	}
 
-	/**
-	 * 给项目里每个排队的会话推一条 `turn_queued`（不持久）：排第几、在等哪个会话和它的发起人。「排队的」包括排队中的，和停止途中说了话、
-	 * 排在这一轮后面的在做的会话（{@link SessionStore.queueOrder}，按说话的时刻排）。队列变化时调用（有会话排上队、有会话被停止或
-	 * 结束、排队的开始了）。**项目里没有会话在做时也推，`waiting_for` 是 null**（#545：排队的会话在等助手服务或工作台恢复、等下一次
-	 * 开始，没有「在等谁」可写；以前这时不推，别的标签页和别的人要等这一轮开始才看得到）。
-	 * **它不在会话的链上**（读库、发布都在链外）：事件流的快照取的排位可能比它新发布的 `turn_queued` 旧（见 `SessionStore.follow` 里的
-	 * 已知边界）：只影响排位，到下一次队列变化纠正。
-	 */
-	async #announceQueue(project: ProjectId): Promise<void> {
-		const { sessions } = this.deps;
-		const queued = await sessions.queueOrder(project);
-		if (queued.length === 0) return;
-		const running = await sessions.running(project);
-		const waitingFor = running
-			? { session_id: running.id, title: running.title, created_by: running.createdBy }
-			: null;
-		for (const [index, row] of queued.entries()) {
-			sessions.publish(row.id, {
-				type: "turn_queued",
-				position: index + 1,
-				waiting_for: waitingFor,
-			});
-		}
+	/** 给项目里每个排队的会话推一条 `turn_queued`（./queue-announce.ts）；不加 `async`，直接返回里面那个 promise。 */
+	#announceQueue(project: ProjectId): Promise<void> {
+		return announceQueue(this.deps.sessions, project);
 	}
 
 	/**
@@ -730,77 +669,28 @@ export class SessionService {
 		return { ok: true, value: { seq: 0 } };
 	}
 
-	/**
-	 * 兜底：在做的会话超过 {@link STALE_TURN_MS} 没有动静（按控制面自己的时钟记的 `last_activity_at`，助手服务的时钟偏了
-	 * 也不影响），补一条结局为 `interrupted` 的 `turn_end`，会话回到空闲，项目才能再开始新的一轮。控制面启动时和之后
-	 * 周期性地调用。返回补了几个。
-	 */
-	async expireStale(): Promise<number> {
-		const { sessions, clock } = this.deps;
-		// 连不上助手服务：安静是正常的，不判中断（见 `SessionServiceDeps.assistantConnected`）。
-		if (this.deps.assistantConnected && !this.deps.assistantConnected()) return 0;
-		const before = clock.now().getTime() - STALE_TURN_MS;
-		// 30 分钟按 max(最近的动静, 事件连接最近一次连上的时刻) 算：控制面停机很久（或断开很久）之后连上，助手服务那边这一段时间里做完的事件
-		// 还在补发的路上，会话的 `last_activity_at` 因此是旧的，不能在连上的下一刻就把它们判成中断，补发的结局随后又因为这一轮已经结束被丢掉
-		// （#764 审查的探针 P2）。连上之后 30 分钟内没有会话会被判中断；一轮最长 20 分钟，助手服务自己会结束它。
-		if (this.#connectedAt !== undefined && this.#connectedAt >= before) return 0;
-		const stale = await sessions.staleRunning(new Date(before));
-		for (const session of stale) {
-			await this.#endTurn(
-				session,
-				effectiveTurn(session),
-				"interrupted",
-				"这一轮超过 30 分钟没有收到助手服务的消息，按中断处理（控制面或助手服务可能重启过）",
-			);
-		}
-		return stale.length;
+	/** 兜底：超过 30 分钟没有动静的在做的会话按中断处理（`SessionRecovery.expireStale`，控制面启动时和之后周期性地调用）。返回补了几个。 */
+	expireStale(): Promise<number> {
+		return this.#recovery.expireStale();
 	}
 
 	/**
 	 * 事件连接连上了（`hello` 处理完、`AssistantConnection.connected` 已经是真，每次连上都调，包括控制面刚启动的第一次）：记下时刻，
-	 * 再开始排队的会话。事件流没连上时不开始新的一轮（{@link AssistantReadiness.ready}），所以控制面启动时的 `startWaiting`、
-	 * 助手服务重启补结局触发的开始都发生在连上之前，被挡掉了；这里补一次，不让它们等一分钟后兜底的扫描。
+	 * 再开始排队的会话（`SessionRecovery.connected`，先记时刻、再调 {@link SessionService.startWaiting}）：事件流没连上时不开始新的一轮
+	 * （`AssistantReadiness.ready`），控制面启动时的 `startWaiting` 和重启补结局触发的开始都被挡掉了，这里补一次。
 	 */
-	async onAssistantConnected(): Promise<void> {
-		this.#connectedAt = this.deps.clock.now().getTime();
-		await this.startWaiting();
+	onAssistantConnected(): Promise<void> {
+		return this.#recovery.connected(() => this.startWaiting());
 	}
 
-	/**
-	 * 助手服务重启了（事件连接的 `hello` 里的纪元和控制面记着的不同，#545）：pi 进程随助手服务结束，这些会话这一轮没有人会带回结局。
-	 * `candidates` 是连接断开那一刻在做的会话（会话 → 轮次）：只结束其中**还是同一轮**的——连接断开之后才开始的一轮是在新的助手服务上
-	 * 开始的（用户在助手服务回来、事件连接还没重连上的这段时间说了话），它没有被打断。没有 `candidates`（不知道）时一个也不结束，
-	 * 留给兜底。每个会话补一条 `interrupted` 的 `turn_end`、改回空闲（和一般的 `turn_end` 一样先为没有确认送到的插话补
-	 * `steer_dropped`），排队的接着开始（`onTurnEnd`，按 #544 的规则）；工作区和已经触发的运行不受影响，说一句话可以接着做。
-	 * 返回结束了几个。
-	 */
-	async assistantRestarted(candidates: ReadonlyMap<string, number> | undefined): Promise<number> {
-		if (candidates === undefined) return 0;
-		let ended = 0;
-		for (const session of await this.deps.sessions.allRunning()) {
-			const turn = effectiveTurn(session);
-			if (candidates.get(session.id) !== turn) continue;
-			await this.#endTurn(session, turn, "interrupted", ASSISTANT_RESTARTED_REASON);
-			ended++;
-		}
-		return ended;
+	/** 助手服务重启了：连接断开那一刻在做的同一轮以 `interrupted` 结束（`SessionRecovery.assistantRestarted`）。返回结束了几个。 */
+	assistantRestarted(candidates: ReadonlyMap<string, number> | undefined): Promise<number> {
+		return this.#recovery.assistantRestarted(candidates);
 	}
 
-	/**
-	 * 控制面和助手服务断开太久，错过的事件已经被助手服务挤出了缓冲（纪元相同、`hello.gap` 为真，#545）：在做的会话各补一条
-	 * `events_lost` 的提示，照常接着收。返回写了几条。
-	 */
-	async assistantEventsLost(): Promise<number> {
-		let written = 0;
-		for (const session of await this.deps.sessions.allRunning()) {
-			await this.deps.sessions.append(session.id, {
-				type: "notice",
-				kind: "events_lost",
-				message: EVENTS_LOST_MESSAGE,
-			});
-			written++;
-		}
-		return written;
+	/** 控制面和助手服务断开太久、错过的事件补不回来：在做的会话各写一条 `events_lost` 的提示（`SessionRecovery.assistantEventsLost`）。返回写了几条。 */
+	assistantEventsLost(): Promise<number> {
+		return this.#recovery.assistantEventsLost();
 	}
 
 	/**
@@ -852,7 +742,8 @@ export class SessionService {
 			}
 			const turn = effectiveTurn(current);
 			await this.#abortAndSettle(current.id, turn, client, () =>
-				this.#endTurn(
+				endTurn(
+					this.deps,
 					current,
 					turn,
 					"stopped",
@@ -1015,23 +906,6 @@ export class SessionService {
 				}
 			}
 		}
-	}
-
-	/** 控制面自己结束第 `turn` 轮：补一条 `turn_end`（会话回到空闲和它在同一个事务里；这一轮已经有结局时也照样改回空闲）。 */
-	async #endTurn(
-		session: SessionRow,
-		turn: number,
-		outcome: "stopped" | "interrupted",
-		reason: string,
-	): Promise<void> {
-		const { sessions, clock } = this.deps;
-		await sessions.appendTurnEnd(session.id, {
-			type: "turn_end",
-			turn,
-			outcome,
-			reason,
-			duration_ms: Math.max(0, clock.now().getTime() - session.lastActivityAt.getTime()),
-		});
 	}
 
 	async #configured(): Promise<Outcome<AssistantClient>> {
