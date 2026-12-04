@@ -73,10 +73,14 @@ describe("恢复不了换新会话：旧的空会话 pi 退出之后才起新的
 		const starts = records.filter((r) => r.type === "fake_env");
 		// 第 1 轮的、恢复检查里发现是空会话的、换了新会话之后的，三个 pi。
 		expect(starts).toHaveLength(3);
+		expect(peak, "任何时候最多一个活着的 pi（这一轮做完时旧的还在退出就是 2）").toBeLessThanOrEqual(
+			1,
+		);
 		const exiting = records.find((r) => r.type === "fake_exiting");
-		expect(exiting?.t).toBeDefined();
-		expect(starts[2]?.t).toBeGreaterThanOrEqual(exiting?.t as number);
-		expect(peak).toBeLessThanOrEqual(1);
+		expect(exiting?.t, "新 pi 起来、这一轮做完时，旧 pi 还没有退出").toBeDefined();
+		expect(starts[2]?.t, "新 pi 的启动不晚于旧 pi 的退出").toBeGreaterThanOrEqual(
+			exiting?.t as number,
+		);
 	}, 60_000);
 });
 
@@ -103,7 +107,7 @@ describe("结束会话：这一轮的 turn_end 发出之后才关 pi 的 stdin",
 		} finally {
 			unsubscribe();
 		}
-		expect(aliveAtTurnEnd).toBe(true);
+		expect(aliveAtTurnEnd, "turn_end 发出的那一刻 pi 已经被关了").toBe(true);
 		// turn_end 之后才关：进程退出，位置释放。
 		await eventually(() => expect(alive(pid)).toBe(false));
 		await eventually(() => expect(h.sessions.activeProcesses).toBe(0));
