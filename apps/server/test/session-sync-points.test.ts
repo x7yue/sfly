@@ -37,6 +37,15 @@ const turnEnd = (turn: number, outcome: "completed" | "stopped" = "completed"): 
 	usage: USAGE,
 });
 
+/** 手动放行的闸门：`opened` 在调用 `open()` 之后才 resolve。用例用它撑开窗口（拖住某一步、到点放行），不靠睡多久。 */
+const gate = () => {
+	let open: () => void = () => {};
+	const opened = new Promise<void>((resolve) => {
+		open = resolve;
+	});
+	return { opened, open };
+};
+
 /** 一个会话的当前行（直接读库）。 */
 async function row(cp: TestControlPlane, id: string) {
 	const client = new pg.Client({ connectionString: cp.database.url });
@@ -116,6 +125,38 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 			ms;
 	};
 
+	/**
+	 * 截下「停止等结局」的宽限计时：宽限设成 `GRACE_HELD_MS`（10 分钟），这么长的 `setTimeout` 只有等结局那一处会用，换成一个到不了的计时，
+	 * 宽限永远不会自己到期。用例断言「停止在宽限到期之前就返回了」，返回就只能来自结局写下时的叫醒，不看机器快慢。
+	 * `release()` 放走截下的计时（用例收尾用：变异下停止没有返回，放走它让停止结束）。
+	 */
+	const GRACE_HELD_MS = 600_000;
+	const holdGraceTimers = () => {
+		const real = globalThis.setTimeout as unknown as (
+			run: () => void,
+			ms?: number,
+			...rest: unknown[]
+		) => NodeJS.Timeout;
+		const held: Array<() => void> = [];
+		const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+			run: () => void,
+			ms?: number,
+			...rest: unknown[]
+		) => {
+			if (typeof ms === "number" && ms > GRACE_HELD_MS - 60_000 && ms <= GRACE_HELD_MS) {
+				held.push(run);
+				return real(() => {}, 2 ** 31 - 1).unref();
+			}
+			return real(run, ms, ...rest);
+		}) as unknown as typeof setTimeout);
+		return {
+			release: () => {
+				for (const run of held.splice(0)) run();
+			},
+			restore: () => spy.mockRestore(),
+		};
+	};
+
 	/** 控制面的时钟是手动的：每次建会话、说话之后走一秒，排队的先后（`queued_at`）才分得出来。 */
 	const tick = () => (cp.clock as ManualClock).advance(1_000);
 	const create = async (text: string, nickname = "alice") => {
@@ -178,25 +219,31 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 
 	describe("停止", () => {
 		it("中止的回应还在路上时说话：这句话排在这一轮后面（不是插话）——「正在停止」在发出中止的 await 之前就记上了", async () => {
-			stopGrace(5_000);
+			stopGrace(8_000);
 			assistant.stopSettleMs = 1_500; // 助手服务收到中止之后 1.5 秒才带回这一轮的结局
 			assistant.abortDelayMs = 800; // 它收下了中止、回应却晚 0.8 秒到
 			const first = await json<SessionView>(await create("第一件事"));
-			const startedAt = Date.now();
-			const stopping = api.postEmpty(`/sessions/${first.id}/stop`);
-			// 助手服务已经收到中止，回应还没回到控制面：这时记号要已经记上。
-			await eventually(async () => expect(assistant.aborts).toEqual([first.id]));
-			const said = await say(first.id, "中止的回应还没回来时说的话");
-			expect(said.status).toBe(200);
-			expect(assistant.steers).toHaveLength(0);
-			expect(await spokenLast(first.id)).toMatchObject({
-				text: "中止的回应还没回来时说的话",
-				steer: false,
-			});
-			expect(await view(first.id)).toMatchObject({ status: "running", queue_position: 1 });
-			expect((await stopping).status).toBe(200);
-			// 等的是「这一轮」的结局：第 1 轮结束、排着的话马上开始了第 2 轮（会话仍是在做）时，停止也算等到了，不是等满期限（5 秒）。
-			expect(Date.now() - startedAt).toBeLessThan(4_000);
+			// 控制面自己补结局（宽限到期才会）要走 `appendTurnEnd`；助手服务带回的结局走的是另一条路，不经过它。
+			const supplied = vi.spyOn(cp.current.sessions, "appendTurnEnd");
+			try {
+				const stopping = api.postEmpty(`/sessions/${first.id}/stop`);
+				// 助手服务已经收到中止，回应还没回到控制面：这时记号要已经记上。
+				await eventually(async () => expect(assistant.aborts).toEqual([first.id]));
+				const said = await say(first.id, "中止的回应还没回来时说的话");
+				expect(said.status).toBe(200);
+				expect(assistant.steers).toHaveLength(0);
+				expect(await spokenLast(first.id)).toMatchObject({
+					text: "中止的回应还没回来时说的话",
+					steer: false,
+				});
+				expect(await view(first.id)).toMatchObject({ status: "running", queue_position: 1 });
+				expect((await stopping).status).toBe(200);
+				// 等的是「这一轮」的结局：第 1 轮结束、排着的话马上开始了第 2 轮（会话仍是在做）时，停止也算等到了，不是等到宽限
+				// 到期再由控制面补一条结局。到期才补的话 `appendTurnEnd` 会被调用（不看用了多久，慢机器上也一样）。
+				expect(supplied).not.toHaveBeenCalled();
+			} finally {
+				supplied.mockRestore();
+			}
 			await eventually(() =>
 				expect(assistant.prompts.at(-1)).toMatchObject({
 					sessionId: first.id,
@@ -212,24 +259,24 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 			const first = await json<SessionView>(await create("第一件事"));
 			const store = cp.current.sessions;
 			const real = store.appendTurnEnd.bind(store);
-			let writing: () => void = () => {};
-			const inFlight = new Promise<void>((resolve) => {
-				writing = resolve;
-			});
+			const writing = gate();
+			const released = gate();
 			const spy = vi.spyOn(store, "appendTurnEnd").mockImplementation(async (id, body, at) => {
-				writing();
-				await new Promise((resolve) => setTimeout(resolve, 600));
+				writing.open();
+				await released.opened; // 写库拖在这里，直到测试说完话放行
 				return real(id, body, at);
 			});
 			try {
 				const stopping = api.postEmpty(`/sessions/${first.id}/stop`);
-				await inFlight; // 控制面开始补这一轮的结局了，库里还没写下
+				await writing.opened; // 控制面开始补这一轮的结局了，库里还没写下
 				const said = await say(first.id, "补结局时说的话");
 				expect(said.status).toBe(200);
 				expect(assistant.steers).toHaveLength(0);
 				expect(await spokenLast(first.id)).toMatchObject({ text: "补结局时说的话", steer: false });
+				released.open();
 				expect((await stopping).status).toBe(200);
 			} finally {
+				released.open();
 				spy.mockRestore();
 			}
 			// 补完结局之后这句话开始第 2 轮。
@@ -276,13 +323,14 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 		});
 
 		it("等结局先登记再读库：读库的当口这一轮的结局写下了，也被叫醒，不等满期限", async () => {
-			stopGrace(4_000);
+			stopGrace(GRACE_HELD_MS);
 			// 助手服务收下中止，但不带回结局（结局由测试在读库的当口写）。
 			assistant.abortReply = () => ({ status: 503, code: "start_failed", message: "没停住" });
 			const first = await json<SessionView>(await create("第一件事"));
 			const store = cp.current.sessions;
 			const real = store.find.bind(store);
 			let injected = false;
+			const grace = holdGraceTimers();
 			// 助手服务收到中止之后的第一次读库就是 `#settled` 的：读到结果之后、返回之前，这一轮的结局写下。
 			const spy = vi.spyOn(store, "find").mockImplementation(async (id) => {
 				const found = await real(id);
@@ -299,11 +347,21 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 				return found;
 			});
 			try {
-				const started = Date.now();
-				expect((await api.postEmpty(`/sessions/${first.id}/stop`)).status).toBe(200);
-				// 被叫醒、再读一次库看到这一轮结束了：马上返回，不是等到 4 秒的期限。
-				expect(Date.now() - started).toBeLessThan(2_000);
+				const stopping = api.postEmpty(`/sessions/${first.id}/stop`);
+				let returned = false;
+				void stopping.then(() => {
+					returned = true;
+				});
+				// 被叫醒、再读一次库看到这一轮结束了：停止就返回。宽限计时被截下来了，返回只能是叫醒带来的；叫醒没登记上的话（先读库、
+				// 再登记），这条结局既没读到也没叫醒谁，停止一直等下去。这里的 10 秒只是等的上限（正常几毫秒就返回），不是断言的区间。
+				await eventually(
+					() => expect(returned, "停止没有在宽限到期之前返回（结局写下时没有叫醒它）").toBe(true),
+					10_000,
+				);
+				expect((await stopping).status).toBe(200);
 			} finally {
+				grace.release(); // 没返回的（变异下）放走计时，让停止结束
+				grace.restore();
 				spy.mockRestore();
 			}
 			const ends = (await detail(first.id)).events.filter((e) => e.type === "turn_end");
@@ -687,7 +745,9 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 					await plane.current.sessionService.close();
 					// 命令超时：结果未知；控制面在关闭，不补发中止。
 					expect((await creating).status).toBe(503);
-					await new Promise((resolve) => setTimeout(resolve, 300));
+					// 屏障：补发中止是 `#later` 起的后台任务，在 `#handOver` 回 503 之前就已登记；`idle()` 等它做完（它的中止请求也发完了），
+					// 之后再断言没有中止发出去。
+					await plane.current.sessionService.idle();
 					expect(assistant.abortAttempts).toBe(0);
 				},
 			);
@@ -701,13 +761,11 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 					assistant.abortReply = () => ({ status: 503, code: "start_failed", message: "没停住" });
 					const store = plane.current.sessions;
 					const realEnd = store.appendTurnEnd.bind(store);
-					let writing: () => void = () => {};
-					const inFlight = new Promise<void>((resolve) => {
-						writing = resolve;
-					});
+					const writing = gate();
+					const released = gate();
 					const end = vi.spyOn(store, "appendTurnEnd").mockImplementation(async (...args) => {
-						writing();
-						await new Promise((resolve) => setTimeout(resolve, 700));
+						writing.open();
+						await released.opened; // 写库拖在这里，直到关闭生效之后放行
 						return realEnd(...args);
 					});
 					const deleted = vi.spyOn(store, "deleteUntouched");
@@ -719,12 +777,15 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 						);
 						await eventually(() => expect(assistant.prompts).toHaveLength(1));
 						assistant.promptDelayMs = 0;
-						await inFlight; // 等到期，控制面开始补结局，写库被拖住
-						await plane.current.sessionService.close();
+						await writing.opened; // 等到期，控制面开始补结局，写库被拖住
+						const closing = plane.current.sessionService.close(); // 关闭同步地生效（`#closing`），写库还没完成
+						released.open(); // 补结局的写库这才完成：之后的 `afterFailure` 要看到在关闭
+						await closing;
 						expect((await creating).status).toBe(503);
 						await plane.current.sessionService.idle();
 						expect(deleted).not.toHaveBeenCalled();
 					} finally {
+						released.open();
 						end.mockRestore();
 						deleted.mockRestore();
 					}
@@ -799,11 +860,15 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 			});
 			const holding = feed.serial(b.id, () => blocked);
 			const promote = vi.spyOn(store, "promoteNext");
+			const chained = vi.spyOn(feed, "serial");
 			try {
 				assistant.emit(a.id, 1, turnEnd(1));
 				await eventually(() => expect(promote).toHaveBeenCalled());
-				// 挑队首只是一次读库，等它做完、开始乙的那一步在链上排好（它进了链才有「链上再看一次」）。
-				await new Promise((resolve) => setTimeout(resolve, 300));
+				// 屏障：开始乙的那一步挑出乙之后才排到乙的链上（`feed.serial(乙)`，上面拖住链的那次在 spy 之前，不算）；它排上了才有
+				// 「链上再看一次」，这时再记「正在结束」。
+				await eventually(() =>
+					expect(chained.mock.calls.filter(([id]) => id === b.id)).toHaveLength(1),
+				);
 				const bRow = await store.find(b.id);
 				if (!bRow) throw new Error("会话不在");
 				const ending = service.end(bRow, actor); // 记上「正在结束」；撤乙排着的话也排在乙的链上
@@ -813,6 +878,7 @@ describe("停止协议状态机的同步点（控制面一侧）", () => {
 				await service.idle();
 			} finally {
 				open();
+				chained.mockRestore();
 				promote.mockRestore();
 			}
 			expect((await row(cp, b.id))?.status).toBe("ended");
