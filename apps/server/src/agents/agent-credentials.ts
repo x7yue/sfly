@@ -113,7 +113,10 @@ export class AgentCredentialService {
 		return { credential: view(row as CredentialRow, options.userName ?? null), token };
 	}
 
-	/** 吊销一台 Agent 的一个凭据：不存在（或不是这台 Agent 的）是 not_found，已经吊销的再吊销不变。 */
+	/**
+	 * 吊销一台 Agent 的一个凭据：不存在（或不是这台 Agent 的）是 not_found，已经吊销的再吊销不变（already_revoked）。
+	 * 是不是这一次吊销的按 UPDATE 实际改了几行定：两个并发的吊销都先读到还没吊销，也只有写成的那一个是 revoked。
+	 */
 	async revoke(
 		project: ProjectId,
 		agentName: string,
@@ -136,12 +139,13 @@ export class AgentCredentialService {
 			await this.deps.onRevoked?.([id]);
 			return "already_revoked";
 		}
-		await this.deps.db
+		const revoked = await this.deps.db
 			.update(agentCredentials)
 			.set({ revokedAt: this.deps.clock.now() })
-			.where(and(eq(agentCredentials.id, id), isNull(agentCredentials.revokedAt)));
+			.where(and(eq(agentCredentials.id, id), isNull(agentCredentials.revokedAt)))
+			.returning({ id: agentCredentials.id });
 		await this.deps.onRevoked?.([id]);
-		return "revoked";
+		return revoked.length > 0 ? "revoked" : "already_revoked";
 	}
 
 	/**
@@ -224,7 +228,8 @@ export class AgentCredentialService {
 
 	/**
 	 * 吊销一台开发 Agent 的凭据（它的全部有效凭据）：要是自己的，或者调用方有「管理」范围（`canManage`）。
-	 * 不是开发 Agent（没有用户的凭据）、没有这个名字：not_found；全都吊销过：already_revoked。
+	 * 不是开发 Agent（没有用户的凭据）、没有这个名字：not_found；全都吊销过：already_revoked。是不是这一次吊销的按 UPDATE
+	 * 实际改了几行定：并发的另一次吊销先写成了，这一次就是 already_revoked。
 	 */
 	async revokeDev(
 		project: ProjectId,
@@ -250,12 +255,13 @@ export class AgentCredentialService {
 			return { kind: "already_revoked" };
 		}
 		const ids = live.map((row) => row.id);
-		await this.deps.db
+		const revoked = await this.deps.db
 			.update(agentCredentials)
 			.set({ revokedAt: this.deps.clock.now() })
-			.where(and(inArray(agentCredentials.id, ids), isNull(agentCredentials.revokedAt)));
+			.where(and(inArray(agentCredentials.id, ids), isNull(agentCredentials.revokedAt)))
+			.returning({ id: agentCredentials.id });
 		// 本次查到的全部凭据都交给断开：之前吊销了、离线还没记上的同名连接一并处理。
 		await this.deps.onRevoked?.(rows.map((row) => row.id));
-		return { kind: "revoked" };
+		return { kind: revoked.length > 0 ? "revoked" : "already_revoked" };
 	}
 }
