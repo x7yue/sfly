@@ -1,11 +1,12 @@
 // 两个并发的吊销都先读到「还没吊销」（#1119 复审）：只有真的写成的那一个算吊销，「平台管理员的操作」里只有它写明做了什么，
 // 另一个照样 204、只有接口和状态码。Agent 凭据、开发 Agent、项目令牌三种吊销都核对。
 // 交错是确定的：另开一个事务锁住那一行（不改它），等两个请求的 UPDATE 都在这把锁上等着（它们之前的读已经做完、都读到没吊销），
-// 再提交放行。真实控制面和数据库。
+// 再提交放行。等待者只数被这个持锁连接挡住的（`support/lock-waits.ts`）：CI 里几个测试进程共用一个 PostgreSQL 实例。真实控制面和数据库。
 import type { AdminActionPage } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { bearer, loginCookie, TestAccounts } from "./support/credentials.js";
+import { backendPid, blockedBy } from "./support/lock-waits.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 type Headers = Record<string, string>;
@@ -45,24 +46,10 @@ describe("并发的吊销：只有写成的那一个算做了什么", () => {
 		await cp?.close();
 	});
 
-	/** 另开一个连接查：有几个 UPDATE `table` 的语句在等行锁。 */
-	const waitingUpdates = async (table: string) => {
-		const watcher = new pg.Client({ connectionString: cp.database.url });
-		await watcher.connect();
-		try {
-			const { rows } = await watcher.query(
-				"select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and query like $1",
-				[`update "${table}"%`],
-			);
-			return rows[0]?.n as number;
-		} finally {
-			await watcher.end();
-		}
-	};
-
 	/**
-	 * 锁住 `table` 里 `where` 选中的行，同时发两个 `fire()`；两个都在 UPDATE 上等着之后提交放行。返回两个响应的状态码，和这两次
-	 * 在「平台管理员的操作」里记下的 `done`（按 `route` 筛出最新的两条）。
+	 * 锁住 `table` 里 `where` 选中的行，同时发两个 `fire()`；等到恰好有两个会话在等这把锁（直接或间接，只数被这个持锁连接挡住的，
+	 * 别的测试库的同表写不算，`support/lock-waits.ts`）之后提交放行。返回两个响应的状态码，和这两次在「平台管理员的操作」里记下的
+	 * `done`（按 `route` 筛出最新的两条）。中途出错时先放锁，再等两个请求收尾，不让它们拖到下一例。
 	 */
 	const race = async (
 		table: string,
@@ -71,14 +58,25 @@ describe("并发的吊销：只有写成的那一个算做了什么", () => {
 		route: string,
 	) => {
 		const blocker = new pg.Client({ connectionString: cp.database.url });
+		// 看等待者的连接不在事务里（事务里的 pg_stat_activity 是事务开始时的快照）。
+		const observer = new pg.Client({ connectionString: cp.database.url });
 		await blocker.connect();
+		await observer.connect();
+		let requests: Promise<{ status: number }>[] = [];
+		let released = false;
+		const release = async () => {
+			if (released) return;
+			released = true;
+			await blocker.end().catch(() => {});
+		};
 		try {
+			const pid = await backendPid(blocker);
 			await blocker.query("begin");
 			await blocker.query(`select 1 from "${table}" where ${where} for update`);
-			const both = Promise.all([fire(), fire()]);
-			await expect.poll(() => waitingUpdates(table)).toBe(2);
+			requests = [fire(), fire()];
+			await expect.poll(() => blockedBy(observer, pid)).toBe(2);
 			await blocker.query("commit");
-			const statuses = (await both).map((res) => res.status);
+			const statuses = (await Promise.all(requests)).map((res) => res.status);
 			let done: unknown[] = [];
 			await vi.waitFor(async () => {
 				const page = (await call("GET", `/projects/${PROJECT}/admin-actions`, root))
@@ -88,8 +86,14 @@ describe("并发的吊销：只有写成的那一个算做了什么", () => {
 				done = mine.map((a) => a.done);
 			});
 			return { statuses, done };
+		} catch (error) {
+			// 先断开持锁的连接（锁随之释放），等两个请求做完，再报原来的错。
+			await release();
+			await Promise.allSettled(requests);
+			throw error;
 		} finally {
-			await blocker.end();
+			await release();
+			await observer.end();
 		}
 	};
 
