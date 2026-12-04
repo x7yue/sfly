@@ -23,6 +23,7 @@ import type { SessionServiceDeps } from "./session-service-deps.js";
 import { effectiveTurn, type SessionRow, type SessionStore } from "./session-store.js";
 import { titleOf } from "./session-title.js";
 import { SESSION_TOKEN_TTL_MS } from "./session-tokens.js";
+import { endTurn } from "./session-turn-end.js";
 
 /**
  * 会话建于登录之前（没有发起人的用户，签发不了会话令牌）：不能再开始新的一轮（#547）。这样的会话只在开发和评测环境里有
@@ -711,7 +712,8 @@ export class SessionService {
 		if (this.#connectedAt !== undefined && this.#connectedAt >= before) return 0;
 		const stale = await sessions.staleRunning(new Date(before));
 		for (const session of stale) {
-			await this.#endTurn(
+			await endTurn(
+				this.deps,
 				session,
 				effectiveTurn(session),
 				"interrupted",
@@ -745,7 +747,7 @@ export class SessionService {
 		for (const session of await this.deps.sessions.allRunning()) {
 			const turn = effectiveTurn(session);
 			if (candidates.get(session.id) !== turn) continue;
-			await this.#endTurn(session, turn, "interrupted", ASSISTANT_RESTARTED_REASON);
+			await endTurn(this.deps, session, turn, "interrupted", ASSISTANT_RESTARTED_REASON);
 			ended++;
 		}
 		return ended;
@@ -817,7 +819,8 @@ export class SessionService {
 			}
 			const turn = effectiveTurn(current);
 			await this.#abortAndSettle(current.id, turn, client, () =>
-				this.#endTurn(
+				endTurn(
+					this.deps,
 					current,
 					turn,
 					"stopped",
@@ -980,23 +983,6 @@ export class SessionService {
 				}
 			}
 		}
-	}
-
-	/** 控制面自己结束第 `turn` 轮：补一条 `turn_end`（会话回到空闲和它在同一个事务里；这一轮已经有结局时也照样改回空闲）。 */
-	async #endTurn(
-		session: SessionRow,
-		turn: number,
-		outcome: "stopped" | "interrupted",
-		reason: string,
-	): Promise<void> {
-		const { sessions, clock } = this.deps;
-		await sessions.appendTurnEnd(session.id, {
-			type: "turn_end",
-			turn,
-			outcome,
-			reason,
-			duration_ms: Math.max(0, clock.now().getTime() - session.lastActivityAt.getTime()),
-		});
 	}
 
 	async #configured(): Promise<Outcome<AssistantClient>> {
