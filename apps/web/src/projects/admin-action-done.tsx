@@ -125,7 +125,7 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 		case "secret_set":
 			return (
 				<>
-					{done.created ? "新建了项目密钥 " : "改了项目密钥 "}
+					{done.created ? "新建了项目密钥 " : "重新设置了项目密钥 "}
 					<span className="font-mono">
 						<MemberText field="secret.name" text={done.name} />
 					</span>
@@ -277,7 +277,7 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 		case "feishu_bot_created":
 			return <>登记了{bot(done.name)}</>;
 		case "feishu_bot_webhook_replaced":
-			return <>换了{bot(done.name)}的 Webhook 地址</>;
+			return <>重新设置了{bot(done.name)}的 Webhook 地址</>;
 		case "feishu_bot_removed":
 			return <>删除了{bot(done.name)}</>;
 		case "feishu_bot_tested":

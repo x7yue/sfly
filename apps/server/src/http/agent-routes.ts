@@ -59,8 +59,9 @@ export function registerAgentRoutes(
 		if (result === "not_found") {
 			return sendError(reply, 404, "not_found", "这台 Agent 没有这个凭据");
 		}
-		// 凭据的前缀只为平台管理员的写多读一次（吊销了哪一个）。
+		// 凭据的前缀只为平台管理员的写多读一次（吊销了哪一个）。已经吊销过的（什么都没改）不算做了什么。
 		await noteAdminDone(raw.access, async () => {
+			if (result !== "revoked") return undefined;
 			const listed = await credentials.list(pathProject(params), params.name);
 			const revoked = listed.find((credential) => credential.id === params.id);
 			return {
@@ -75,13 +76,19 @@ export function registerAgentRoutes(
 	contractRoute(app, agentsApi.disable, async ({ params }, reply, raw) => {
 		const result = await hub.setDisabled(pathProject(params), params.name, true);
 		if (result === "not_found") return sendError(reply, 404, "not_found", "没有这台 Agent");
-		await noteAdminDone(raw.access, () => ({ kind: "agent_disabled", agent: params.name }));
+		// 已经是这个状态的（什么都没改）不算做了什么。
+		await noteAdminDone(raw.access, () =>
+			result === "ok" ? { kind: "agent_disabled", agent: params.name } : undefined,
+		);
 		return reply.code(204).send();
 	});
 	contractRoute(app, agentsApi.enable, async ({ params }, reply, raw) => {
 		const result = await hub.setDisabled(pathProject(params), params.name, false);
 		if (result === "not_found") return sendError(reply, 404, "not_found", "没有这台 Agent");
-		await noteAdminDone(raw.access, () => ({ kind: "agent_enabled", agent: params.name }));
+		// 已经是这个状态的（什么都没改）不算做了什么。
+		await noteAdminDone(raw.access, () =>
+			result === "ok" ? { kind: "agent_enabled", agent: params.name } : undefined,
+		);
 		return reply.code(204).send();
 	});
 	// ---- 我的开发 Agent：名字由控制面生成，只认有用户的人的凭据（访问检查保证），要「编辑」范围 ----
@@ -133,7 +140,9 @@ export function registerAgentRoutes(
 		if (result.kind === "forbidden") {
 			return sendError(reply, 403, "forbidden", "只能吊销自己的开发 Agent，或者需要「管理」范围");
 		}
-		await noteAdminDone(raw.access, () => ({ kind: "dev_agent_revoked", agent: params.name }));
+		await noteAdminDone(raw.access, () =>
+			result.kind === "revoked" ? { kind: "dev_agent_revoked", agent: params.name } : undefined,
+		);
 		return reply.code(204).send();
 	});
 	contractRoute(app, agentsApi.list, async ({ params }) => {

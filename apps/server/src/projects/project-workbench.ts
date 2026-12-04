@@ -32,7 +32,8 @@ import type { Mutex } from "../util/mutex.js";
 import type { ProjectId } from "./project-id.js";
 
 export type RegisterWorkbenchOutcome =
-	| { ok: true; project: ProjectId; agent: string; previous: string | null }
+	/** `previous`：原来登记的另一台（没有、或者就是这一台时为 null）；`changed`：登记之前不是这一台。 */
+	| { ok: true; project: ProjectId; agent: string; previous: string | null; changed: boolean }
 	| { ok: false; reason: "project_not_found" }
 	/** 这个项目里没有这台 Agent（不存在，或者属于别的项目：说法一样）。 */
 	| { ok: false; reason: "agent_unknown" }
@@ -133,6 +134,7 @@ export class ProjectWorkbench {
 				project,
 				agent,
 				previous: current.agent === null || current.agent === agent ? null : current.agent,
+				changed: current.agent !== agent,
 			};
 		});
 	}

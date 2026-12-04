@@ -329,7 +329,7 @@ describe("平台管理员的操作记录", () => {
 		});
 	});
 
-	it("做了什么（#1119）：场景的设置、复制、归档和恢复，运行预设的建、改、复制、删，发布节点包，触发和取消运行，都写明对象", async () => {
+	it("做了什么（#1119）：场景的设置、复制、归档和恢复，运行预设的建、改、复制、删，发布节点包，触发和取消运行，都写明对象；只记实际变了的，和原来一样的写不算做了什么", async () => {
 		const root = (await outsiderAdmin(accounts, "iota", "root7")).headers;
 		const published = await plane().fetch("/projects/iota/packages", {
 			...publishInit(nodePackageArchive("stub", "1.0.0", { echo: [] })),
@@ -352,7 +352,10 @@ describe("平台管理员的操作记录", () => {
 		const at = `/orchestrations/${scenario}`;
 		await step("POST", `${at}/versions`, 201, { base_version: 0, document: PARAM_DOCUMENT });
 		await step("PATCH", at, 200, { name: "夜间回归 2", description: "每晚" });
+		// 关注项本来就是空的：只记实际变了的说明。
 		await step("PATCH", at, 200, { description: "每晚两点", focus_items: [] });
+		// 和原来一样的名称、说明（幂等成功、什么都没改）：只有接口和状态码，没有「做了什么」。
+		await step("PATCH", at, 200, { name: "夜间回归 2", description: "每晚两点" });
 		const copy = (await step("POST", `${at}/copy`, 201, { name: "夜间回归-副本" })).id as string;
 		const preset = (
 			await step("POST", `${at}/presets`, 201, {
@@ -362,6 +365,10 @@ describe("平台管理员的操作记录", () => {
 		).id as string;
 		await step("PATCH", `${at}/presets/${preset}`, 200, { name: "压测 B" });
 		await step("PATCH", `${at}/presets/${preset}`, 200, { description: "只改说明" });
+		await step("PATCH", `${at}/presets/${preset}`, 200, {
+			name: "压测 B",
+			params: [{ name: "host", value: "b" }],
+		}); // 和原来一样
 		const presetCopy = (await step("POST", `${at}/presets/${preset}/copy`, 201, { name: "压测 C" }))
 			.id as string;
 		await step("DELETE", `${at}/presets/${presetCopy}`, 204);
@@ -372,7 +379,9 @@ describe("平台管理员的操作记录", () => {
 			expect(status.status).toBe("cancelled");
 		});
 		await step("POST", `${at}/archive`, 200);
+		await step("POST", `${at}/archive`, 200); // 已经归档了
 		await step("POST", `${at}/unarchive`, 200);
+		await step("POST", `${at}/unarchive`, 200); // 没有归档
 
 		const of = { scenario_id: scenario, scenario_name: "夜间回归 2" };
 		const expected: [string, number, Done | null][] = [
@@ -410,9 +419,10 @@ describe("平台管理员的操作记录", () => {
 					scenario_id: scenario,
 					name: "夜间回归 2",
 					from_name: null,
-					changed: ["description", "focus_items"],
+					changed: ["description"],
 				},
 			],
+			["PATCH /orchestrations/:id", 200, null],
 			[
 				"POST /orchestrations/:id/copy",
 				201,
@@ -435,6 +445,7 @@ describe("平台管理员的操作记录", () => {
 				200,
 				{ kind: "preset_updated", ...of, name: "压测 B", from_name: null },
 			],
+			["PATCH /orchestrations/:id/presets/:presetId", 200, null],
 			[
 				"POST /orchestrations/:id/presets/:presetId/copy",
 				201,
@@ -456,16 +467,18 @@ describe("平台管理员的操作记录", () => {
 				200,
 				{ kind: "scenario_archived", scenario_id: scenario, name: "夜间回归 2" },
 			],
+			["POST /orchestrations/:id/archive", 200, null],
 			[
 				"POST /orchestrations/:id/unarchive",
 				200,
 				{ kind: "scenario_unarchived", scenario_id: scenario, name: "夜间回归 2" },
 			],
+			["POST /orchestrations/:id/unarchive", 200, null],
 		];
 		await vi.waitFor(async () => expect(await actions("iota", root)).toEqual(expected));
 	});
 
-	it("做了什么（#1119）：改项目的显示名，项目密钥的建、改、删，项目令牌的签发、吊销，飞书机器人的登记、换地址、测试、删除", async () => {
+	it("做了什么（#1119）：改项目的显示名，项目密钥的建、重新设置、删，项目令牌的签发、吊销，飞书机器人的登记、重设地址、测试、删除；和原来一样的写不算做了什么", async () => {
 		const { id: rootId, headers: root } = await outsiderAdmin(accounts, "kappa", "root8");
 		// 签发项目令牌只认登录（令牌不能签发令牌）。
 		const login = loginCookie(await accounts.login(rootId));
@@ -483,6 +496,7 @@ describe("平台管理员的操作记录", () => {
 		};
 		await step("PATCH", "/projects/kappa", 200, { display_name: "甲组" });
 		await step("PATCH", "/projects/kappa", 200, { display_name: "乙组" });
+		await step("PATCH", "/projects/kappa", 200, { display_name: "乙组" }); // 和原来一样，不算做了什么
 		await step("PUT", "/projects/kappa/secrets/DB_PASSWORD", 201, { value: "p1" });
 		await step("PUT", "/projects/kappa/secrets/DB_PASSWORD", 200, { value: "p2" });
 		await step("DELETE", "/projects/kappa/secrets/DB_PASSWORD", 204);
@@ -496,6 +510,7 @@ describe("平台管理员的操作记录", () => {
 			)
 		).id as string;
 		await step("DELETE", `/projects/kappa/tokens/${token}`, 204, undefined, login);
+		await step("DELETE", `/projects/kappa/tokens/${token}`, 204, undefined, login); // 已经吊销了
 		await step("POST", "/projects/kappa/feishu-bots", 201, {
 			name: "值班群",
 			webhook_url: feishu.webhookUrl("a"),
@@ -520,6 +535,7 @@ describe("平台管理员的操作记录", () => {
 					200,
 					{ kind: "project_renamed", from: "甲组", display_name: "乙组" },
 				],
+				["PATCH /projects/:project", 200, null],
 				[
 					"PUT /projects/:project/secrets/:name",
 					201,
@@ -541,6 +557,7 @@ describe("平台管理员的操作记录", () => {
 					{ kind: "token_issued", name: "巡检令牌", scopes: ["read", "run"] },
 				],
 				["DELETE /projects/:project/tokens/:id", 204, { kind: "token_revoked", name: "巡检令牌" }],
+				["DELETE /projects/:project/tokens/:id", 204, null],
 				[
 					"POST /projects/:project/feishu-bots",
 					201,
@@ -570,7 +587,7 @@ describe("平台管理员的操作记录", () => {
 		);
 	});
 
-	it("做了什么（#1119）：会话的建、改「联调时可以使用项目密钥」、改勾选、登记会话构建、说话、停止、结束，批准和拒绝待批准的操作，都写明是哪个会话", async () => {
+	it("做了什么（#1119）：会话的建、改「联调时可以使用项目密钥」、改勾选、登记会话构建、说话、停止、结束，批准和拒绝待批准的操作，都写明是哪个会话；和原来一样的写（幂等成功）不算做了什么", async () => {
 		const { headers: root } = await outsiderAdmin(accounts, "default", "root9");
 		const step = async (method: string, path: string, status: number, body?: unknown) => {
 			clock.advance(1000);
@@ -584,10 +601,17 @@ describe("平台管理员的操作记录", () => {
 		const session = (await step("POST", "/projects/default/sessions", 201, {})).id as string;
 		const title = (await call("GET", `/sessions/${session}`, root)).body as { title: string };
 		const at = `/sessions/${session}`;
+		const grants = { scenarios: [scenario], agents: [], feishu_bots: [] };
+		const item = { kind: "scenarios", item: scenario };
+		// 每一种写都再做一次和原来一样的（幂等成功、什么都没改）：只有接口和状态码，没有「做了什么」。
 		await step("PATCH", at, 200, { use_project_secrets: true });
-		await step("PUT", `${at}/grants`, 200, { scenarios: [], agents: [], feishu_bots: [] });
-		await step("POST", `${at}/grants/add`, 200, { kind: "scenarios", item: scenario });
-		await step("POST", `${at}/grants/remove`, 200, { kind: "scenarios", item: scenario });
+		await step("PATCH", at, 200, { use_project_secrets: true });
+		await step("PUT", `${at}/grants`, 200, grants);
+		await step("PUT", `${at}/grants`, 200, grants);
+		await step("POST", `${at}/grants/add`, 200, item); // 已经勾上了
+		await step("POST", `${at}/grants/remove`, 200, item);
+		await step("POST", `${at}/grants/remove`, 200, item); // 已经没有了
+		await step("POST", `${at}/grants/add`, 200, item);
 		clock.advance(1000);
 		const build = `1.0.0+${sessionBuildTag(session)}.1`;
 		const registered = await plane().fetch(`${at}/builds`, {
@@ -603,7 +627,9 @@ describe("平台管理员的操作记录", () => {
 		clock.advance(1000);
 		await step("POST", `${at}/messages`, 200, { text: "把联调用的场景跑一遍" });
 		await step("POST", `${at}/stop`, 200);
+		await step("POST", `${at}/stop`, 200); // 已经空闲，没有可停的
 		await step("POST", `${at}/end`, 200);
+		await step("POST", `${at}/end`, 200); // 已经结束了
 
 		// 编辑者的会话令牌越权保存场景：待批准的操作，平台管理员批准一条、拒绝一条。
 		const editorId = await accounts.user("default_editor");
@@ -631,6 +657,7 @@ describe("平台管理员的操作记录", () => {
 		// 第一句话给会话起了标题：之后的几条记的是那时的标题。
 		const named = { session_id: session, title: "把联调用的场景跑一遍" };
 		const theirs = { session_id: asked, title: "改联调用的场景" };
+		const granted = { grant: "scenarios", item: scenario, item_name: "联调用的" };
 		await vi.waitFor(async () => {
 			// 批准之后控制面以批准人（平台管理员）的身份重放原请求：那也是靠他的权限做的写，另记一条，写明存出的版本。
 			// 它和批准那一条是同一个时刻（时钟不走），两条的先后按随机的 ID：先拿出来单独核对。
@@ -653,30 +680,20 @@ describe("平台管理员的操作记录", () => {
 					200,
 					{ kind: "session_project_secrets_changed", ...mine, use_project_secrets: true },
 				],
+				["PATCH /sessions/:id", 200, null],
 				["PUT /sessions/:id/grants", 200, { kind: "session_grants_replaced", ...mine }],
-				[
-					"POST /sessions/:id/grants/add",
-					200,
-					{
-						kind: "session_grant_changed",
-						...mine,
-						added: true,
-						grant: "scenarios",
-						item: scenario,
-						item_name: "联调用的",
-					},
-				],
+				["PUT /sessions/:id/grants", 200, null],
+				["POST /sessions/:id/grants/add", 200, null],
 				[
 					"POST /sessions/:id/grants/remove",
 					200,
-					{
-						kind: "session_grant_changed",
-						...mine,
-						added: false,
-						grant: "scenarios",
-						item: scenario,
-						item_name: "联调用的",
-					},
+					{ kind: "session_grant_changed", ...mine, ...granted, added: false },
+				],
+				["POST /sessions/:id/grants/remove", 200, null],
+				[
+					"POST /sessions/:id/grants/add",
+					200,
+					{ kind: "session_grant_changed", ...mine, ...granted, added: true },
 				],
 				[
 					"POST /sessions/:id/builds",
@@ -685,7 +702,9 @@ describe("平台管理员的操作记录", () => {
 				],
 				["POST /sessions/:id/messages", 200, { kind: "session_message_sent", ...named }],
 				["POST /sessions/:id/stop", 200, { kind: "session_stopped", ...named }],
+				["POST /sessions/:id/stop", 200, null],
 				["POST /sessions/:id/end", 200, { kind: "session_ended", ...named }],
+				["POST /sessions/:id/end", 200, null],
 				[
 					"POST /sessions/:id/operations/:operation/approve",
 					200,
@@ -834,7 +853,7 @@ describe("平台管理员的操作记录：Agent 和工作台", () => {
 		await cp?.close();
 	});
 
-	it("做了什么（#1119）：签发、吊销 Agent 凭据，登记工作台，立即更新，停用、恢复 Agent，注册、吊销开发 Agent，都写明是哪台", async () => {
+	it("做了什么（#1119）：签发、吊销 Agent 凭据，登记工作台，立即更新，停用、恢复 Agent，注册、吊销开发 Agent，都写明是哪台；和原来一样的写不算做了什么", async () => {
 		const rootId = await accounts.user("root10", { admin: true });
 		const root = bearer(await accounts.personalToken(rootId));
 		const step = async (method: string, path: string, status: number, body?: unknown) => {
@@ -849,6 +868,8 @@ describe("平台管理员的操作记录：Agent 和工作台", () => {
 		};
 		agents.push(await FakeAgent.connect(cp.grpcUrl, { name: "wb", token: issued.token }));
 		await step("PUT", "/projects/default/workbench", 200, { agent: "wb" });
+		// 每一种写都再做一次和原来一样的（幂等成功、什么都没改）：只有接口和状态码，没有「做了什么」。
+		await step("PUT", "/projects/default/workbench", 200, { agent: "wb" });
 		// 版本和控制面不一致、正在等任务结束的 Agent：立即更新。
 		const old = await FakeAgent.connect(cp.grpcUrl, { name: "agent-old", agentVersion: "1.0.0" });
 		agents.push(old);
@@ -862,12 +883,17 @@ describe("平台管理员的操作记录：Agent 和工作台", () => {
 		await old.sync();
 		await step("POST", "/projects/default/agents/agent-old/update-now", 200);
 		await step("POST", "/projects/default/agents/agent-old/disable", 204);
+		await step("POST", "/projects/default/agents/agent-old/disable", 204);
+		await step("POST", "/projects/default/agents/agent-old/enable", 204);
 		await step("POST", "/projects/default/agents/agent-old/enable", 204);
 		const dev = (await step("POST", "/projects/default/dev-agents", 201, { host: "laptop" })) as {
 			name: string;
 		};
 		await step("DELETE", `/projects/default/dev-agents/${dev.name}`, 204);
-		await step("DELETE", `/projects/default/agents/wb/credentials/${issued.credential.id}`, 204);
+		await step("DELETE", `/projects/default/dev-agents/${dev.name}`, 204);
+		const credential = `/projects/default/agents/wb/credentials/${issued.credential.id}`;
+		await step("DELETE", credential, 204);
+		await step("DELETE", credential, 204);
 
 		await vi.waitFor(async () =>
 			expect(await actions("default", root)).toEqual([
@@ -881,6 +907,7 @@ describe("平台管理员的操作记录：Agent 和工作台", () => {
 					200,
 					{ kind: "workbench_registered", agent: "wb", previous: null },
 				],
+				["PUT /projects/:project/workbench", 200, null],
 				[
 					"POST /projects/:project/agents/:name/update-now",
 					200,
@@ -891,11 +918,13 @@ describe("平台管理员的操作记录：Agent 和工作台", () => {
 					204,
 					{ kind: "agent_disabled", agent: "agent-old" },
 				],
+				["POST /projects/:project/agents/:name/disable", 204, null],
 				[
 					"POST /projects/:project/agents/:name/enable",
 					204,
 					{ kind: "agent_enabled", agent: "agent-old" },
 				],
+				["POST /projects/:project/agents/:name/enable", 204, null],
 				[
 					"POST /projects/:project/dev-agents",
 					201,
@@ -906,11 +935,13 @@ describe("平台管理员的操作记录：Agent 和工作台", () => {
 					204,
 					{ kind: "dev_agent_revoked", agent: dev.name },
 				],
+				["DELETE /projects/:project/dev-agents/:name", 204, null],
 				[
 					"DELETE /projects/:project/agents/:name/credentials/:id",
 					204,
 					{ kind: "agent_credential_revoked", agent: "wb", prefix: issued.credential.prefix },
 				],
+				["DELETE /projects/:project/agents/:name/credentials/:id", 204, null],
 			]),
 		);
 	});

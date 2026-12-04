@@ -330,7 +330,7 @@ test.describe("项目设置", () => {
 			[{ kind: "secret_set", name: "DB_PASSWORD", created: true }, "新建了项目密钥 DB_PASSWORD"],
 			[
 				{ kind: "secret_set", name: "DB_PASSWORD", created: false },
-				"改了项目密钥 DB_PASSWORD 的值",
+				"重新设置了项目密钥 DB_PASSWORD 的值",
 			],
 			[{ kind: "secret_deleted", name: "DB_PASSWORD" }, "删除了项目密钥 DB_PASSWORD"],
 			[
@@ -434,7 +434,7 @@ test.describe("项目设置", () => {
 			[{ kind: "feishu_bot_created", name: "值班群" }, "登记了飞书机器人「值班群」"],
 			[
 				{ kind: "feishu_bot_webhook_replaced", name: "值班群" },
-				"换了飞书机器人「值班群」的 Webhook 地址",
+				"重新设置了飞书机器人「值班群」的 Webhook 地址",
 			],
 			[{ kind: "feishu_bot_removed", name: "值班群" }, "删除了飞书机器人「值班群」"],
 			[

@@ -113,15 +113,36 @@ export async function lockGrantTargets(
 	}
 }
 
-/** 把会话的勾选换成 `grants`（整份替换）。调用方已经核对过（{@link lockGrantTargets}），并持有会话那一行的锁或刚建出它。 */
+/**
+ * 把会话的勾选换成 `grants`（整份替换）。调用方已经核对过（{@link lockGrantTargets}），并持有会话那一行的锁或刚建出它。
+ * 返回和原来比有没有变（「平台管理员的操作」只记真的改了的）。
+ */
 export async function writeGrants(
 	tx: Tx,
 	session: { id: string; projectId: ProjectId },
 	grants: SessionGrants,
-): Promise<void> {
-	await tx.delete(sessionScenarios).where(eq(sessionScenarios.sessionId, session.id));
-	await tx.delete(sessionAgents).where(eq(sessionAgents.sessionId, session.id));
-	await tx.delete(sessionFeishuBots).where(eq(sessionFeishuBots.sessionId, session.id));
+): Promise<boolean> {
+	const scenarios = await tx
+		.delete(sessionScenarios)
+		.where(eq(sessionScenarios.sessionId, session.id))
+		.returning({ item: sessionScenarios.orchestrationId });
+	const agents = await tx
+		.delete(sessionAgents)
+		.where(eq(sessionAgents.sessionId, session.id))
+		.returning({ item: sessionAgents.agentName });
+	const bots = await tx
+		.delete(sessionFeishuBots)
+		.where(eq(sessionFeishuBots.sessionId, session.id))
+		.returning({ item: sessionFeishuBots.botName });
+	const same = (before: { item: string }[], after: readonly string[]) => {
+		const wanted = new Set(after);
+		return before.length === wanted.size && before.every((row) => wanted.has(row.item));
+	};
+	const changed = !(
+		same(scenarios, grants.scenarios) &&
+		same(agents, grants.agents) &&
+		same(bots, grants.feishu_bots)
+	);
 	const base = { sessionId: session.id, projectId: session.projectId };
 	if (grants.scenarios.length > 0) {
 		await tx
@@ -138,6 +159,7 @@ export async function writeGrants(
 			.insert(sessionFeishuBots)
 			.values(grants.feishu_bots.map((botName) => ({ ...base, botName })));
 	}
+	return changed;
 }
 
 /**
@@ -196,57 +218,63 @@ export async function grantWouldExceedLimit(
 
 /**
  * 勾上或去掉一项。调用方持有会话那一行的锁；勾上的那样东西已经核对过（{@link lockGrantTargets}）。已经是那样的什么都不做。
+ * 返回有没有真的改了（勾上了原来没有的、去掉了原来有的）：「平台管理员的操作」只记真的改了的。
  */
 export async function writeGrantChange(
 	tx: Tx,
 	session: { id: string; projectId: ProjectId },
 	change: GrantChange,
-): Promise<void> {
+): Promise<boolean> {
 	const base = { sessionId: session.id, projectId: session.projectId };
 	if (change.kind === "scenarios") {
-		if (change.add) {
-			await tx
-				.insert(sessionScenarios)
-				.values({ ...base, orchestrationId: change.item })
-				.onConflictDoNothing();
-		} else {
-			await tx
-				.delete(sessionScenarios)
+		const rows = change.add
+			? await tx
+					.insert(sessionScenarios)
+					.values({ ...base, orchestrationId: change.item })
+					.onConflictDoNothing()
+					.returning({ item: sessionScenarios.orchestrationId })
+			: await tx
+					.delete(sessionScenarios)
+					.where(
+						and(
+							eq(sessionScenarios.sessionId, session.id),
+							eq(sessionScenarios.orchestrationId, change.item),
+						),
+					)
+					.returning({ item: sessionScenarios.orchestrationId });
+		return rows.length > 0;
+	}
+	if (change.kind === "agents") {
+		const rows = change.add
+			? await tx
+					.insert(sessionAgents)
+					.values({ ...base, agentName: change.item })
+					.onConflictDoNothing()
+					.returning({ item: sessionAgents.agentName })
+			: await tx
+					.delete(sessionAgents)
+					.where(
+						and(eq(sessionAgents.sessionId, session.id), eq(sessionAgents.agentName, change.item)),
+					)
+					.returning({ item: sessionAgents.agentName });
+		return rows.length > 0;
+	}
+	const rows = change.add
+		? await tx
+				.insert(sessionFeishuBots)
+				.values({ ...base, botName: change.item })
+				.onConflictDoNothing()
+				.returning({ item: sessionFeishuBots.botName })
+		: await tx
+				.delete(sessionFeishuBots)
 				.where(
 					and(
-						eq(sessionScenarios.sessionId, session.id),
-						eq(sessionScenarios.orchestrationId, change.item),
+						eq(sessionFeishuBots.sessionId, session.id),
+						eq(sessionFeishuBots.botName, change.item),
 					),
-				);
-		}
-	} else if (change.kind === "agents") {
-		if (change.add) {
-			await tx
-				.insert(sessionAgents)
-				.values({ ...base, agentName: change.item })
-				.onConflictDoNothing();
-		} else {
-			await tx
-				.delete(sessionAgents)
-				.where(
-					and(eq(sessionAgents.sessionId, session.id), eq(sessionAgents.agentName, change.item)),
-				);
-		}
-	} else if (change.add) {
-		await tx
-			.insert(sessionFeishuBots)
-			.values({ ...base, botName: change.item })
-			.onConflictDoNothing();
-	} else {
-		await tx
-			.delete(sessionFeishuBots)
-			.where(
-				and(
-					eq(sessionFeishuBots.sessionId, session.id),
-					eq(sessionFeishuBots.botName, change.item),
-				),
-			);
-	}
+				)
+				.returning({ item: sessionFeishuBots.botName });
+	return rows.length > 0;
 }
 
 /** 会话的勾选（会话视图用）：场景带此刻的名字，按名字排；Agent、机器人按名字排。 */

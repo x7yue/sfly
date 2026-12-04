@@ -22,9 +22,6 @@ import { actorOf, sessionOf } from "./actor.js";
 import { contractRoute } from "./contract-route.js";
 import { sendError } from "./errors.js";
 
-/** 修改场景时可以改的几项（`PATCH /orchestrations/:id` 的请求体），按这个顺序写进「平台管理员的操作」。 */
-const SCENARIO_SETTINGS = ["name", "description", "run_notification", "focus_items"] as const;
-
 const notFound = (reply: FastifyReply) =>
 	sendError(reply, 404, "not_found", "orchestration not found");
 
@@ -180,11 +177,6 @@ export function registerOrchestrationRoutes(
 	// 关注项不合格时的错误码见契约的 update（focus_items_limit / focus_item_duplicate / focus_item_unknown_chart）。
 	contractRoute(app, orchestrationsApi.update, async ({ params, body }, reply, raw) => {
 		const actor = actorOf(raw);
-		// 平台管理员改了名称时「平台管理员的操作」要写原来的名称：只为他的写先读一次。
-		const before =
-			raw.access?.adminActionId != null && body.name !== undefined && isUuid(params.id)
-				? await orchestrations.get(params.id)
-				: undefined;
 		const result = isUuid(params.id)
 			? await orchestrations.update(params.id, body, actor)
 			: ({ kind: "not_found" } as const);
@@ -193,14 +185,19 @@ export function registerOrchestrationRoutes(
 			const { code, message, details } = result.rejection;
 			return sendError(reply, 400, code, message, details);
 		}
-		const updated = result.orchestration;
-		await noteAdminDone(raw.access, () => ({
-			kind: "scenario_updated",
-			scenario_id: params.id,
-			name: updated.name,
-			from_name: before !== undefined && before.name !== updated.name ? before.name : null,
-			changed: SCENARIO_SETTINGS.filter((field) => body[field] !== undefined),
-		}));
+		const { orchestration: updated, changed, previousName } = result;
+		// 只记实际变了的几项；写的和原来一样（全没变）的不算做了什么。
+		await noteAdminDone(raw.access, () =>
+			changed.length === 0
+				? undefined
+				: {
+						kind: "scenario_updated",
+						scenario_id: params.id,
+						name: updated.name,
+						from_name: changed.includes("name") ? previousName : null,
+						changed,
+					},
+		);
 		const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
 		const bot = updated.run_notification.bot;
 		return {
@@ -223,22 +220,25 @@ export function registerOrchestrationRoutes(
 			);
 		}
 		const archived = result.orchestration;
-		await noteAdminDone(raw.access, () => ({
-			kind: "scenario_archived",
-			scenario_id: archived.id,
-			name: archived.name,
-		}));
+		// 已归档的再归档（什么都没改）不算做了什么。
+		await noteAdminDone(raw.access, () =>
+			result.changed
+				? { kind: "scenario_archived", scenario_id: archived.id, name: archived.name }
+				: undefined,
+		);
 		return archived;
 	});
 
 	contractRoute(app, orchestrationsApi.unarchive, async ({ params }, reply, raw) => {
-		const restored = isUuid(params.id) ? await orchestrations.unarchive(params.id) : undefined;
-		if (!restored) return notFound(reply);
-		await noteAdminDone(raw.access, () => ({
-			kind: "scenario_unarchived",
-			scenario_id: restored.id,
-			name: restored.name,
-		}));
+		const result = isUuid(params.id) ? await orchestrations.unarchive(params.id) : undefined;
+		if (!result) return notFound(reply);
+		const restored = result.orchestration;
+		// 没有归档的再恢复（什么都没改）不算做了什么。
+		await noteAdminDone(raw.access, () =>
+			result.changed
+				? { kind: "scenario_unarchived", scenario_id: restored.id, name: restored.name }
+				: undefined,
+		);
 		return restored;
 	});
 

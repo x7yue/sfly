@@ -80,7 +80,8 @@ const MemberParams = z.object({ project: z.string().min(1), login_name: LoginNam
 /**
  * 平台管理员这次写**做了什么**（#1089、#1119）：写入的那一处在做成之后算好、和状态码一起存下的种类和对象，不是事后从接口模板推的。
  * 属于项目的每个写接口都有它记的种类（控制面的 `ADMIN_DONE_BY_ROUTE`，平台管理员走不到的接口写明原因放行）；
- * 这之前的记录、没做成的（4xx）、结果未知的、做了等于没做的（例如改了等于没改的 `edits`）是 null，页面照旧显示接口和资源。
+ * 这之前的记录、没做成的（4xx）、结果未知的、写的和原来一样（幂等成功、实际什么都没改：改了等于没改的 `edits`、同名同值的修改、
+ * 已经归档的再归档、已经吊销的再吊销、已经勾上的再勾……）是 null，页面照旧显示接口和资源。
  * 名称（场景名、预设名、会话标题……）是写下时的样子，之后改名不跟着变。
  */
 const ScenarioOf = { scenario_id: z.string(), scenario_name: z.string() };
@@ -110,7 +111,10 @@ export const AdminActionDone = z.discriminatedUnion("kind", [
 		agent: z.string(),
 		previous: z.string().nullable(),
 	}),
-	/** 新建了项目密钥（`created`），或者改了已有的项目密钥的值。不含值。 */
+	/**
+	 * 新建了项目密钥（`created`），或者重新设置了已有的项目密钥的值。不含值，也不记新值和原来的一不一样：那等于把值透露出一点给
+	 * 能看这一页的人（项目里的人都能看），所以写成「重新设置」，不说「改了」。
+	 */
 	z.object({ kind: z.literal("secret_set"), name: z.string(), created: z.boolean() }),
 	/** 删除了项目密钥。 */
 	z.object({ kind: z.literal("secret_deleted"), name: z.string() }),
@@ -129,7 +133,8 @@ export const AdminActionDone = z.discriminatedUnion("kind", [
 		version: z.number().int(),
 	}),
 	/**
-	 * 改了场景的设置：`changed` 是这次改了哪几项；改了名称时 `from_name` 是原来的名称（名称没变为 null），`name` 是改之后的。
+	 * 改了场景的设置：`changed` 是这次实际变了的几项（写的和原来一样的不算，至少一项）；改了名称时 `from_name` 是原来的名称
+	 * （名称没变为 null），`name` 是改之后的。
 	 */
 	z.object({
 		kind: z.literal("scenario_updated"),
@@ -205,7 +210,10 @@ export const AdminActionDone = z.discriminatedUnion("kind", [
 	// ---- 飞书机器人、节点包 ----
 	/** 登记了飞书机器人。 */
 	z.object({ kind: z.literal("feishu_bot_created"), name: z.string() }),
-	/** 换了飞书机器人的 Webhook 地址（地址不记）。 */
+	/**
+	 * 重新设置了飞书机器人的 Webhook 地址。地址不记，也不记新地址和原来的一不一样（地址相当于凭据，同上一条密钥的理由），
+	 * 所以写成「重新设置」，不说「换了」。
+	 */
 	z.object({ kind: z.literal("feishu_bot_webhook_replaced"), name: z.string() }),
 	/** 删除了飞书机器人。 */
 	z.object({ kind: z.literal("feishu_bot_removed"), name: z.string() }),

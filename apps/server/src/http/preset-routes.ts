@@ -99,13 +99,16 @@ export function registerPresetRoutes(
 		if (!isUuid(params.id) || !isUuid(params.presetId)) return presetNotFound(reply);
 		const result = await presets.update(params.id, params.presetId, body, actor);
 		if (result.kind !== "updated") return rejected(reply, result, presetNotFound, body.name ?? "");
-		const { preset, previousName } = result;
-		await notePreset(raw, params.id, (of) => ({
-			kind: "preset_updated",
-			...of,
-			name: preset.name,
-			from_name: previousName === preset.name ? null : previousName,
-		}));
+		const { preset, previousName, changed } = result;
+		// 写的和原来一样（什么都没变）不算做了什么。
+		if (changed) {
+			await notePreset(raw, params.id, (of) => ({
+				kind: "preset_updated",
+				...of,
+				name: preset.name,
+				from_name: previousName === preset.name ? null : previousName,
+			}));
+		}
 		return preset;
 	});
 

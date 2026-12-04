@@ -284,17 +284,23 @@ export class TokenService {
 	}
 
 	/**
-	 * 吊销一个项目的项目令牌，返回令牌的名称（「平台管理员的操作」写吊销了哪个用）：不存在或不在这个项目里返回 undefined；
-	 * 已经吊销的算成功（幂等）。
+	 * 吊销一个项目的项目令牌，返回令牌的名称和这一次是不是真的吊销了它（`changed`；「平台管理员的操作」只记真的吊销了的）：
+	 * 不存在或不在这个项目里返回 undefined；已经吊销的算成功（幂等），`changed` 为 false。
 	 */
-	revokeProject(project: ProjectId, tokenId: string): Promise<{ name: string } | undefined> {
+	revokeProject(
+		project: ProjectId,
+		tokenId: string,
+	): Promise<{ name: string; changed: boolean } | undefined> {
 		return this.#revoke(
 			and(eq(apiTokens.kind, "project"), eq(apiTokens.projectId, project)),
 			tokenId,
 		);
 	}
 
-	async #revoke(owned: SQL | undefined, tokenId: string): Promise<{ name: string } | undefined> {
+	async #revoke(
+		owned: SQL | undefined,
+		tokenId: string,
+	): Promise<{ name: string; changed: boolean } | undefined> {
 		const [found] = await this.#db
 			.select({ id: apiTokens.id, name: apiTokens.name })
 			.from(apiTokens)
@@ -307,6 +313,6 @@ export class TokenService {
 			.where(and(eq(apiTokens.id, tokenId), isNull(apiTokens.revokedAt)))
 			.returning({ id: apiTokens.id });
 		if (revoked.length > 0) this.#revocations.emit({ type: "token", tokenId });
-		return { name: found.name };
+		return { name: found.name, changed: revoked.length > 0 };
 	}
 }

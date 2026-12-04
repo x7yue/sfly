@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
 	type ParamDeclaration,
 	type PresetChanges,
@@ -43,9 +44,12 @@ function nameRejection(name: string, current?: string): PresetRejection | undefi
 }
 
 export type CreatePresetResult = { kind: "created"; preset: PresetView } | PresetRejection;
-/** `previousName` 是改之前的名称（「平台管理员的操作」写改名用）。 */
+/**
+ * `previousName` 是改之前的名称（「平台管理员的操作」写改名用）；`changed`：名称、说明或预设参数和原来比确实变了
+ * （写的和原来一样的照样成功，「平台管理员的操作」不记）。
+ */
 export type UpdatePresetResult =
-	| { kind: "updated"; preset: PresetView; previousName: string }
+	| { kind: "updated"; preset: PresetView; previousName: string; changed: boolean }
 	| PresetRejection;
 /** `sourceName` 是源预设的名称。 */
 export type CopyPresetResult =
@@ -323,10 +327,19 @@ export class PresetStore {
 					})
 					.where(eq(runPresets.id, presetId))
 					.returning();
+				const changed =
+					(changes.name !== undefined && changes.name !== saved.name) ||
+					(changes.description !== undefined && changes.description !== saved.description) ||
+					(written !== undefined &&
+						!(
+							isDeepStrictEqual(written.values, saved.values) &&
+							isDeepStrictEqual(written.secretRefs, saved.secretRefs)
+						));
 				return {
 					kind: "updated",
 					preset: toPresetView(row as PresetRow, head.declarations),
 					previousName: saved.name,
+					changed,
 				};
 			});
 		} catch (error) {

@@ -20,11 +20,12 @@ export function registerProjectWorkbenchRoutes(
 			userId: raw.access?.userId ?? null,
 		});
 		if (outcome.ok) {
-			await noteAdminDone(raw.access, () => ({
-				kind: "workbench_registered",
-				agent: outcome.agent,
-				previous: outcome.previous,
-			}));
+			// 登记的就是原来那一台（什么都没改）不算做了什么。
+			await noteAdminDone(raw.access, () =>
+				outcome.changed
+					? { kind: "workbench_registered", agent: outcome.agent, previous: outcome.previous }
+					: undefined,
+			);
 			return { project: outcome.project, agent: outcome.agent, previous_agent: outcome.previous };
 		}
 		switch (outcome.reason) {

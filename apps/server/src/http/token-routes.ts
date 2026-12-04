@@ -197,7 +197,10 @@ export function registerTokenRoutes(
 	contractRoute(app, tokensApi.revokeProject, async ({ params }, reply, raw) => {
 		const revoked = await tokens.revokeProject(inProject(raw).project, params.id);
 		if (revoked === undefined) return sendError(reply, 404, "not_found", "这个项目里没有这个令牌");
-		await noteAdminDone(raw.access, () => ({ kind: "token_revoked", name: revoked.name }));
+		// 已经吊销过的（什么都没改）不算做了什么。
+		await noteAdminDone(raw.access, () =>
+			revoked.changed ? { kind: "token_revoked", name: revoked.name } : undefined,
+		);
 		return reply.code(204).send();
 	});
 }

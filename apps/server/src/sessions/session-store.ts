@@ -75,13 +75,27 @@ export class SessionStore extends SessionEvents {
 	}
 
 	/** 改「联调时可以使用项目密钥」（#497）；会话不在了返回 undefined。 */
-	async setUseProjectSecrets(id: string, value: boolean): Promise<SessionRow | undefined> {
-		const [row] = await this.deps.db
-			.update(sessions)
-			.set({ useProjectSecrets: value })
-			.where(eq(sessions.id, id))
-			.returning();
-		return row;
+	/**
+	 * 改「联调时可以使用项目密钥」，返回改之后的会话和有没有真的变（原来就是这个值时 `changed` 为 false）；会话不存在返回 undefined。
+	 */
+	async setUseProjectSecrets(
+		id: string,
+		value: boolean,
+	): Promise<{ row: SessionRow; changed: boolean } | undefined> {
+		return this.deps.db.transaction(async (tx) => {
+			const [before] = await tx
+				.select({ value: sessions.useProjectSecrets })
+				.from(sessions)
+				.where(eq(sessions.id, id))
+				.for("update");
+			if (before === undefined) return undefined;
+			const [row] = await tx
+				.update(sessions)
+				.set({ useProjectSecrets: value })
+				.where(eq(sessions.id, id))
+				.returning();
+			return row && { row, changed: before.value !== value };
+		});
 	}
 
 	/**
@@ -649,18 +663,20 @@ export class SessionStore extends SessionEvents {
 	/**
 	 * 改会话的勾选（#495，整份替换）：先核对并锁住勾选的东西（{@link lockGrantTargets}，找不到的抛 `GrantTargetsNotFoundError`），
 	 * 最后锁会话那一行（和结束会话 {@link end} 锁同一行，互斥：结束之后不能再改，结束那一刻的勾选就是表里最后的样子），
-	 * 已结束的返回 `ended`，什么都不改。会话不存在抛 {@link SessionNotFoundError}。不写会话事件。
+	 * 已结束的返回 `ended`，什么都不改；换成和原来一样的返回 `unchanged`（「平台管理员的操作」不记）。会话不存在抛
+	 * {@link SessionNotFoundError}。不写会话事件。
 	 */
 	async replaceGrants(
 		session: Pick<SessionRow, "id" | "projectId">,
 		grants: SessionGrants,
-	): Promise<"replaced" | "ended"> {
+	): Promise<"replaced" | "unchanged" | "ended"> {
 		return this.deps.db.transaction(async (tx) => {
 			await lockGrantTargets(tx, session.projectId, grants);
 			const locked = await lockSession(tx, session.id);
 			if (locked.status === "ended") return "ended" as const;
-			await writeGrants(tx, locked, grants);
-			return "replaced" as const;
+			return (await writeGrants(tx, locked, grants))
+				? ("replaced" as const)
+				: ("unchanged" as const);
 		});
 	}
 
@@ -668,12 +684,13 @@ export class SessionStore extends SessionEvents {
 	 * 勾上或去掉会话勾选里的一项（#495，单项增减）：只改这一项，别的不动，两处同时各改各的不会互相覆盖。锁的先后和整份替换
 	 * （{@link replaceGrants}）一样：勾上时先核对并锁住那样东西（{@link lockGrantTargets}，找不到的抛 `GrantTargetsNotFoundError`），
 	 * 最后锁会话那一行（和结束会话互斥）；去掉时不核对那样东西（它可能已经删掉了，撤销总是做得成），只锁会话那一行。
-	 * 已经是那样的照样成功（幂等）。已结束的返回 `ended`，什么都不改。会话不存在抛 {@link SessionNotFoundError}。
+	 * 已经是那样的照样成功（幂等），返回 `unchanged`（「平台管理员的操作」不记）。已结束的返回 `ended`，什么都不改。
+	 * 会话不存在抛 {@link SessionNotFoundError}。
 	 */
 	async changeGrant(
 		session: Pick<SessionRow, "id" | "projectId">,
 		change: GrantChange,
-	): Promise<"changed" | "ended" | "limit"> {
+	): Promise<"changed" | "unchanged" | "ended" | "limit"> {
 		return this.deps.db.transaction(async (tx) => {
 			if (change.add) {
 				await lockGrantTargets(tx, session.projectId, grantsWith(change.kind, change.item));
@@ -685,8 +702,9 @@ export class SessionStore extends SessionEvents {
 			if (change.add && (await grantWouldExceedLimit(tx, locked.id, change))) {
 				return "limit" as const;
 			}
-			await writeGrantChange(tx, locked, change);
-			return "changed" as const;
+			return (await writeGrantChange(tx, locked, change))
+				? ("changed" as const)
+				: ("unchanged" as const);
 		});
 	}
 

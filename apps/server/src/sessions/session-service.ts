@@ -31,7 +31,7 @@ import { SESSION_TOKEN_TTL_MS } from "./session-tokens.js";
  */
 export const PREDATES_LOGIN_MESSAGE = "这个会话建于登录之前，请新建一个会话";
 const predatesLogin = () => rejected(409, "session_predates_login", PREDATES_LOGIN_MESSAGE);
-
+type Settled = Outcome<boolean>; // 停止、结束成功时的值：这一次有没有真的停下、结束了什么（空闲的、已经结束的是 false）
 /**
  * 这一轮开始时签发的会话令牌的原值。存储层在这一轮开始的事务里签发，会话有发起人的用户就一定有；没有是调用方先该拦住的
  * （建会话要带凭据、`say` 和 `#promote` 先看会话有没有发起人），到这里没有是代码错了，不是请求的错。
@@ -149,7 +149,7 @@ export class SessionService {
 	 * 结局一写下后台的开始就抢在移出队列之前把排着的话开成了新的一轮，一个正在被结束的会话又把一轮交给了助手服务。
 	 * **同一个会话同时只有一次结束在进行**：第二次 `/end` 等第一次的结果（两次都成功或都失败），不会因为自己出错就把第一次的记号摘掉。
 	 */
-	readonly #endings = new Map<string, Promise<Outcome<null>>>();
+	readonly #endings = new Map<string, Promise<Settled>>();
 
 	/**
 	 * **暂时不接着开始排队的会话**的项目：从队里开始的一轮，`prompt` 确定没开始、原因是连不上助手服务或者助手服务回 503（含 `process_limit`）
@@ -818,14 +818,14 @@ export class SessionService {
 	 *   （`SessionStore.append`）——这一轮已经结束、会话开始了下一轮，就不会把新的一轮结束掉。助手服务晚到的同一轮的结局不再记
 	 *   （同一轮的 `turn_end` 只记一条）。这一轮结束时项目的位置空出来，排队的最早一个开始（`SessionStore.onTurnEnd`）。
 	 */
-	async stop(session: SessionRow): Promise<Outcome<null>> {
+	async stop(session: SessionRow): Promise<Settled> {
 		const { sessions, client } = this.deps;
 		for (let attempt = 0; attempt < 3; attempt++) {
 			const current = (await sessions.find(session.id)) ?? session;
 			if (current.status === "queued") {
 				const cancelled = await sessions.cancelQueued(current.id);
 				if (cancelled.cancelled) await this.#announceQueue(current.projectId);
-				return { ok: true, value: null };
+				return { ok: true, value: cancelled.cancelled };
 			}
 			if (current.status !== "running") {
 				const configured = await this.#configured();
@@ -840,7 +840,7 @@ export class SessionService {
 						this.deps.log?.(`给空闲的会话 ${current.id} 补发中止没有成功`, error);
 					});
 				}
-				return { ok: true, value: null };
+				return { ok: true, value: false };
 			}
 			// 在做、而且已经有话排在这一轮后面（停止途中说了话、又点了一次停止）：把那句话移出队列（`queue_cancelled`）。停止就是「在做的
 			// 一轮停掉、排着的话撤掉」，三种状态一个说法。只撤**这次停止之前**就排着的：这次停止的等待期间说的话，是新的一轮的开头，照旧排在
@@ -861,7 +861,7 @@ export class SessionService {
 						: "用户停止；助手没有配置，没有谁会带回这一轮的结局，由控制面结束",
 				),
 			);
-			return { ok: true, value: null };
+			return { ok: true, value: true };
 		}
 		return rejected(409, "turn_running", "会话的状态一直在变，稍后再停止一次");
 	}
@@ -880,26 +880,26 @@ export class SessionService {
 	 * 出错就把第一次的记号摘掉。停止到写下 `session_ended` 之间会话又开始了一轮（说话和结束同时到）就再停一次，最多三次，还不行是
 	 * 409 `turn_running`。
 	 */
-	async end(session: SessionRow, actor: Actor): Promise<Outcome<null>> {
+	async end(session: SessionRow, actor: Actor): Promise<Settled> {
 		const configured = await this.#configured();
 		if (!configured.ok) return configured;
 		// 下面的读和写之间没有 `await`：两次调用不会各开一次。
 		const running = this.#endings.get(session.id);
-		if (running) return running;
+		if (running) return running.then((o) => (o.ok ? { ok: true, value: false } : o)); // 不是这一次结束的
 		// 一开始就记成「正在结束」：下面停止、等结局的这段时间，不为它开始任何一轮（排着的话、刚排进来的话都在这里移出队列），
 		// 对它说话回 409。没做成（出错、重试用尽）也要摘掉（只摘自己这一次的）。
-		const run: Promise<Outcome<null>> = this.#end(session, actor, configured.value).finally(() => {
+		const run: Promise<Settled> = this.#end(session, actor, configured.value).finally(() => {
 			if (this.#endings.get(session.id) === run) this.#endings.delete(session.id);
 		});
 		this.#endings.set(session.id, run);
 		return run;
 	}
 
-	async #end(session: SessionRow, actor: Actor, client: AssistantClient): Promise<Outcome<null>> {
+	async #end(session: SessionRow, actor: Actor, client: AssistantClient): Promise<Settled> {
 		const { sessions } = this.deps;
 		for (let attempt = 0; attempt < 3; attempt++) {
 			const current = (await sessions.find(session.id)) ?? session;
-			if (current.status === "ended") return { ok: true, value: null };
+			if (current.status === "ended") return { ok: true, value: false };
 			if (current.status === "running") {
 				await this.stop(current);
 				continue;
@@ -922,7 +922,7 @@ export class SessionService {
 			} catch (error) {
 				this.deps.log?.(`会话 ${current.id} 已经结束，但没能通知助手服务结束它的进程`, error);
 			}
-			return { ok: true, value: null };
+			return { ok: true, value: true };
 		}
 		return rejected(409, "turn_running", "会话又开始了一轮，先停止再结束");
 	}
