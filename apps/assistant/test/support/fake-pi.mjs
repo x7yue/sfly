@@ -53,8 +53,9 @@ process.stdin.on("data", (chunk) => {
 });
 // `ignore-term`：stdin 被关、收到 SIGTERM 都不退出（只有 SIGKILL 结束得了它）。
 let stubborn = false;
-// `slow-close`：stdin 被关之后过一会儿才退出（退出之前写一条带时间的记录）。
-let slowClose = false;
+// `slow-close`：stdin 被关之后过一会儿才退出（退出之前写一条带时间的记录）。prompt 的文字能打开它；会话文件目录里有 `fake-slow-close`
+// 时一起动就是开着的（恢复检查里被关掉的那个 pi 还没收到过 prompt，只能这样让它慢退出）。
+let slowClose = Boolean(sessionDir) && existsSync(join(sessionDir, "fake-slow-close"));
 process.stdin.on("end", () => {
 	out({ type: "fake_stdin_closed" });
 	if (slowClose) {
