@@ -106,7 +106,7 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 	const noteSession = (
 		request: FastifyRequest,
 		id: string,
-		done: (of: { session_id: string; title: string }) => AdminActionDone | undefined,
+		done: (of: { session_id: string; title: string }) => AdminActionDone | Promise<AdminActionDone>,
 	) =>
 		noteAdminDone(request.access, async () => {
 			const row = await sessions.find(id);
@@ -330,17 +330,13 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRouteDe
 			if (error instanceof SessionNotFoundError) return sessionNotFound(reply);
 			throw error;
 		}
-		const itemName =
-			request.access?.adminActionId == null
-				? params.item
-				: await grantItemName(params.kind, params.item);
-		await noteSession(request, row.id, (of) => ({
+		await noteSession(request, row.id, async (of) => ({
 			kind: "session_grant_changed",
 			...of,
 			added: add,
 			grant: params.kind,
 			item: params.item,
-			item_name: itemName,
+			item_name: await grantItemName(params.kind, params.item),
 		}));
 		return view((await sessions.find(row.id)) ?? row);
 	};
