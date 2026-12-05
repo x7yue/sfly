@@ -36,6 +36,8 @@ services:
       interval: 5s
       start_period: 60s
       start_interval: 1s
+    sysctls:
+      net.ipv4.ip_local_reserved_ports: "50052" # 原因见 docker-compose.yml 里 sfly-workbench-firewall 的同一项
     networks:
       default:
         aliases: [sfly-workbench-b]

@@ -146,7 +146,9 @@ token=$(client credential "$agent") || fail "给工作台签发 Agent 凭据"
 
 # ---- 工作台：和 compose 的 sfly-workbench 服务同样的环境变量和卷 ----
 start_workbench() {
+	# --sysctl：Agent 的 50052 在系统分配本地端口的范围里，被别的连接占着就绑不上（#1047）；留出来。
 	SFLY_WORKBENCH_TOKEN=$token docker run -d --init --name "$prefix-wb" --network "$network" \
+		--sysctl net.ipv4.ip_local_reserved_ports=50052 \
 		--network-alias sfly-workbench -v "$prefix-home:/home/workbench" -v "$prefix-work:/work" \
 		-e SFLY_WORKBENCH_URL=http://sfly:8080 -e SFLY_WORKBENCH_NAME="$agent" \
 		-e SFLY_WORKBENCH_PUBLIC_ADDRESS=sfly-workbench -e SFLY_WORKBENCH_TOKEN "$workbench_image" >/dev/null
