@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { LogLevel } from "../../server/test/support/fake-agent.js";
 import { renameArtifact } from "../../server/test/support/legacy-artifacts.js";
 import { seedSession } from "../../server/test/support/sessions.js";
@@ -7,7 +7,7 @@ import { addMenu, dock, editorDocument, inspector, nodeCard, openEditor } from "
 import { expect, test } from "./fixtures";
 import { FAILED_NODE, failedRun } from "./monitor-failure-scenario";
 import { logLine, metricPackage, openMonitor } from "./monitor-scenario";
-import { createScenario, publishPackage, scenarioUsing, triggerRun } from "./support";
+import { createScenario, holdApi, publishPackage, scenarioUsing, triggerRun } from "./support";
 import {
 	copiedTextOf,
 	expectNoUnsafeText,
@@ -30,15 +30,25 @@ const hostileText = (label: string) =>
 	`${label}${HOSTILE.bidi}gpj.exe ${HOSTILE.zeroWidth}隐藏${HOSTILE.escape}[31m`;
 
 /**
- * 写出来的字符里有这几个（按出现的顺序不限）。等到它们出现为止（#832：原来只读一次，页面的数据还没加载回来时读到的是空的）；
- * 同一页的 `expectNoUnsafeText` 放在它后面，查的是数据已经显示出来的页面，不是还没加载的空页面。
+ * 写出来的字符（`scope` 里，不给就是整页）里有这几个（按出现的顺序不限）。等到它们出现为止（#832、#740：原来只读一次，
+ * 页面的数据还没加载回来时读到的是空的）；同一页的 `expectNoUnsafeText` 放在它后面，查的是数据已经显示出来的页面，不是还没加载的空页面。
  */
-async function expectWrittenOut(page: Page, ...labels: string[]) {
+async function expectWrittenOutIn(page: Page, scope: Locator | undefined, ...labels: string[]) {
 	for (const label of labels) {
 		await expect
-			.poll(() => writtenOutOn(page), { message: `页面上写出来的字符里没有 ${label}` })
+			.poll(() => writtenOutOn(page, scope), { message: `页面上写出来的字符里没有 ${label}` })
 			.toContain(label);
 	}
+}
+
+const expectWrittenOut = (page: Page, ...labels: string[]) =>
+	expectWrittenOutIn(page, undefined, ...labels);
+
+/** 底部面板切到某个页签：点页签（和用户一样，不重新载入页面），等它选中。 */
+async function openPanelTab(page: Page, name: string | RegExp) {
+	const tab = page.getByRole("region", { name: "底部面板" }).getByRole("tab", { name });
+	await tab.click();
+	await expect(tab).toHaveAttribute("aria-selected", "true");
 }
 
 test("失败原因、出错位置、日志里的警告：概览、详情的各个页签、顶栏、控制台，都写出来而不是原样留下", async ({
@@ -64,19 +74,25 @@ test("失败原因、出错位置、日志里的警告：概览、详情的各�
 	await expectWrittenOut(page, BIDI, ZERO_WIDTH, ESCAPE);
 	await expectNoUnsafeText(page, undefined, "概览：");
 
-	// 详情：选中失败的节点，逐个页签（尝试里有失败原因和位置、日志里有 ERROR 和 WARN 行）。
-	for (const tab of ["attempts", "logs", "actions", "io", "artifacts"] as const) {
-		await openMonitor(page, clock, runId, FAILED_NODE, tab);
-		await expect(page.getByRole("region", { name: "底部面板" })).toBeVisible();
-		await expectNoUnsafeText(page, undefined, `详情的${tab}页签：`);
-	}
+	// 详情：选中失败的节点，逐个页签（尝试里有失败原因和位置、日志里有 ERROR 和 WARN 行）。页签内容出来之后再查整页。
 	await openMonitor(page, clock, runId, FAILED_NODE, "attempts");
+	await expect(page.getByRole("region", { name: "底部面板" })).toBeVisible();
 	await expectWrittenOut(page, BIDI, ZERO_WIDTH);
-	await openMonitor(page, clock, runId, FAILED_NODE, "logs");
+	await expectNoUnsafeText(page, undefined, "详情的attempts页签：");
+	await openPanelTab(page, "日志");
 	await expect(
 		page.getByRole("region", { name: "底部面板" }).getByRole("button").first(),
 	).toBeVisible();
 	await expectWrittenOut(page, BIDI);
+	await expectNoUnsafeText(page, undefined, "详情的logs页签：");
+	for (const [tab, name] of [
+		["actions", /^动作/],
+		["io", "输入输出"],
+		["artifacts", "产物"],
+	] as const) {
+		await openPanelTab(page, name);
+		await expectNoUnsafeText(page, undefined, `详情的${tab}页签：`);
+	}
 
 	// 顶栏的失败摘要（运行还在进行）：文字里和悬停提示里都没有。
 	const summary = page.getByRole("banner").getByTestId("run-failure");
@@ -157,23 +173,25 @@ test("任务的进度说明、动作的名称和字段和原因、日志、输�
 	await expect(page.getByRole("heading", { name: "链路", level: 2, exact: true })).toBeVisible();
 	await expectNoUnsafeText(page, undefined, "概览：");
 
-	// 详情：各个页签。
-	for (const tab of ["logs", "actions", "attempts", "io", "artifacts"] as const) {
-		await openMonitor(page, clock, runId, "probe", tab);
-		await expect(page.getByRole("region", { name: "底部面板" })).toBeVisible();
-		await expectNoUnsafeText(page, undefined, `详情的${tab}页签：`);
-	}
+	// 详情：各个页签。页签内容出来之后再查整页。
 	await openMonitor(page, clock, runId, "probe", "logs");
 	await expect(
 		page.getByRole("region", { name: "底部面板" }).getByRole("button").first(),
 	).toBeVisible();
 	await expectWrittenOut(page, BIDI, ZERO_WIDTH, ESCAPE);
-	await openMonitor(page, clock, runId, "probe", "actions");
+	await expectNoUnsafeText(page, undefined, "详情的logs页签：");
+	await openPanelTab(page, /^动作/);
 	await expect(page.getByTestId("action-table")).toBeVisible();
 	await expectWrittenOut(page, BIDI, ZERO_WIDTH);
-	await openMonitor(page, clock, runId, "probe", "artifacts");
+	await expectNoUnsafeText(page, undefined, "详情的actions页签：");
+	await openPanelTab(page, "尝试");
+	await expectNoUnsafeText(page, undefined, "详情的attempts页签：");
+	await openPanelTab(page, "输入输出");
+	await expectNoUnsafeText(page, undefined, "详情的io页签：");
+	await openPanelTab(page, "产物");
 	await expect(page.getByRole("list", { name: "产物" })).toBeVisible();
 	await expectWrittenOut(page, ZERO_WIDTH);
+	await expectNoUnsafeText(page, undefined, "详情的artifacts页签：");
 
 	// 任务成功：输出里的字符串带着控制字符（JSON 不会转义它们）。
 	await agent.succeed(probe, {
@@ -295,9 +313,11 @@ test("节点包的元信息：节点包页、添加节点的菜单、检查器�
 	});
 	const id = await createScenario(controlPlane, "日终数据处理", editorDocument);
 
-	// 节点包页。
+	// 节点包页：先扣住节点包列表，页面（标题）先画出来、列表后到（#740：只读一次的写法在这个顺序下读到空数组）。
+	const packages = await holdApi(page, "/projects/default/packages");
 	await page.goto("/packages");
 	await expect(page.getByRole("heading", { name: "节点包", level: 1 })).toBeVisible();
+	packages.release();
 	await expectWrittenOut(page, BIDI);
 	await expectNoUnsafeText(page, undefined, "节点包页：");
 
@@ -373,12 +393,18 @@ test("编辑器和画布：Agent 的名称（卡片的标签、检查器、下�
 		edges: [{ from: "entry", to: "upload", kind: "chain" }],
 		packages: { "demo-checks": "1.2.0" },
 	});
+	// 先扣住节点包列表和 Agent 列表：卡片先画出来、节点包里节点的标题和 Agent 的信息后到（#740）。
+	const catalog = [
+		await holdApi(page, "/projects/default/packages"),
+		await holdApi(page, "/projects/default/agents"),
+	];
 	await openEditor(page, id, "upload");
 	const card = nodeCard(page, "upload");
+	for (const held of catalog) held.release();
 
 	// 画布卡片：Agent 的标签、节点包里节点的标题；警告徽标的提示（提示：悬停打开一次）。
+	await expectWrittenOutIn(page, card, BIDI);
 	await expectNoUnsafeText(page, card, "卡片：");
-	expect(await writtenOutOn(page, card)).toContain(BIDI);
 	const badge = card.getByText(/警告/).first();
 	await expect(badge).toBeVisible();
 	await badge.hover();
@@ -391,11 +417,17 @@ test("编辑器和画布：Agent 的名称（卡片的标签、检查器、下�
 	await card.click();
 	await expect(inspector(page)).toBeVisible();
 	await expectNoUnsafeText(page, inspector(page), "检查器：");
-	const options = await inspector(page).locator("select option").allTextContents();
-	expect(options.join("\n"), "下拉里的选项").toContain("⟨U+202E⟩");
-	expect(
-		options.some((option) => option.startsWith("跟随默认") && option.includes("⟨U+202E⟩")),
-	).toBe(true);
+	const options = inspector(page).locator("select option");
+	await expect
+		.poll(async () => (await options.allTextContents()).join("\n"), { message: "下拉里的选项" })
+		.toContain("⟨U+202E⟩");
+	await expect
+		.poll(async () =>
+			(await options.allTextContents()).some(
+				(option) => option.startsWith("跟随默认") && option.includes("⟨U+202E⟩"),
+			),
+		)
+		.toBe(true);
 	await expectNoUnsafeText(page, undefined, "编辑器整页：");
 
 	// 提示：节点包页悬停有说明的输入名，提示里是说明的全文（多行的正文）。
@@ -404,8 +436,8 @@ test("编辑器和画布：Agent 的名称（卡片的标签、检查器、下�
 	await row.locator('[tabindex="0"]').first().hover();
 	const description = page.locator('[data-slot="tooltip-content"]');
 	await expect(description).toBeVisible();
+	await expectWrittenOutIn(page, description, BIDI);
 	await expectNoUnsafeText(page, description, "输入说明的提示：");
-	expect(await writtenOutOn(page, description)).toContain(BIDI);
 	await page.mouse.move(5, 5);
 });
 
@@ -422,8 +454,8 @@ test("下拉、加载失败：运行切换的下拉里读不出运行列表的�
 	await page.getByRole("button", { name: /切换运行/ }).click();
 	const menu = page.getByRole("menu");
 	await expect(menu).toContainText("无法加载");
+	await expectWrittenOutIn(page, menu, BIDI);
 	await expectNoUnsafeText(page, menu, "运行切换的下拉：");
-	expect(await writtenOutOn(page, menu)).toContain(BIDI);
 	await page.keyboard.press("Escape");
 
 	// 加载失败：列表页整页的错误状态（标题、原因、错误详情）。
@@ -436,8 +468,8 @@ test("下拉、加载失败：运行切换的下拉里读不出运行列表的�
 	await page.goto("/agents");
 	const alert = page.getByRole("alert").first();
 	await expect(alert).toBeVisible();
+	await expectWrittenOutIn(page, alert, BIDI);
 	await expectNoUnsafeText(page, undefined, "加载失败的页面：");
-	expect(await writtenOutOn(page, alert)).toContain(BIDI);
 });
 
 test("小块选中复制出去是带尖括号的 ⟨U+202E⟩，和原文里本来就写着的「U+202E」分得开", async ({
