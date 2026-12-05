@@ -14,6 +14,7 @@ import { defaultMigrationsDir } from "../../src/db/database.js";
 import { DEFAULT_PROJECT } from "../../src/projects/project-id.js";
 import { TestUsers } from "./credentials.js";
 import { registerControlPlaneClock, registerCredentialIssuer } from "./fake-agent.js";
+import { holdPorts } from "./hold-port.js";
 import { ManualClock } from "./manual-clock.js";
 import { prepareStartupTables } from "./migrations.js";
 import { registerCliCredentials } from "./sfly-cli.js";
@@ -348,11 +349,17 @@ export async function startTestControlPlane(
 			if (next && "migrationsDir" in next) migrationsDir = next.migrationsDir;
 			const ports = { http: portOf(current.httpUrl), grpc: portOf(current.grpcUrl) };
 			await current.close();
-			const old = dispatcher;
-			dispatcher = new Agent();
-			await old.destroy();
-			await whileDown?.();
-			current = await start(ports);
+			// 下线期间占着这两个端口，新实例监听上之后才放开：空着的端口会被本机别的出站连接占走（#486）。
+			const held = await holdPorts([ports.http, ports.grpc]);
+			try {
+				const old = dispatcher;
+				dispatcher = new Agent();
+				await old.destroy();
+				await whileDown?.();
+				current = await start(ports);
+			} finally {
+				await held.release();
+			}
 			unregister();
 			unregister = registerIssuer();
 			await settleAssistant();
