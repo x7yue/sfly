@@ -131,8 +131,11 @@ compose() {
 
 watcher=
 cleanup() {
+	local code=$?
 	[[ -n $watcher ]] && kill "$watcher" 2>/dev/null || true
 	[[ -e $out/compose.log ]] || compose --profile assistant logs --no-color >"$out/compose.log" 2>&1 || true
+	# 失败退出时 CI 会把这些日志上传（#1094）：和结尾一样先扫凭据，扫到就删掉这次的结果。
+	if [[ $code -ne 0 && -d $out ]]; then drop_if_leaked "$out"/*.log || true; fi
 	if [[ $keep == true ]]; then
 		log "留着环境：docker compose -p $project …（控制面 http://127.0.0.1:${http_port}）"
 	else
@@ -143,9 +146,55 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# 输出含凭据的文件（参数是文件或目录）：按值搜密码和 Agent 凭据、按格式搜令牌和 Cookie；空值和不存在的参数不搜，扫描出错就全部当有凭据。
+leaked_files() {
+	local values=() paths=() value path by_value='' by_format='' status_value=0 status_format=0
+	for value in "$admin_password" "$editor_password" "$token" "$sut_token" "$secret"; do
+		[[ -n $value ]] && values+=(-e "$value")
+	done
+	for path in "$@"; do
+		[[ -e $path ]] && paths+=("$path")
+	done
+	((${#paths[@]})) || return 0
+	if ((${#values[@]})); then
+		by_value=$(grep -rlaF "${values[@]}" "${paths[@]}" 2>/dev/null) || status_value=$?
+	fi
+	by_format=$(grep -rlaE 'sfly_(ses|pat|prj|agt|tsk)_[0-9a-f]{16}|sfly_login=[A-Za-z0-9_-]{8}' "${paths[@]}" 2>/dev/null) || status_format=$?
+	if ((status_value > 1 || status_format > 1)); then
+		echo "凭据扫描出错，没扫完的当作有凭据" >&2
+		printf '%s\n' "${paths[@]}"
+		return 0
+	fi
+	printf '%s\n%s\n' "$by_value" "$by_format" | sort -u | sed '/^$/d'
+}
+
+# 参数里有凭据就删掉这次的结果（$out）、返回 1。
+drop_if_leaked() {
+	local leaked
+	leaked=$(leaked_files "$@")
+	[[ -z $leaked ]] && return 0
+	echo "结果里有凭据，删掉这次的结果：$leaked" >&2
+	rm -rf "$out"
+	return 1
+}
+
+# 把一个日志的最后 n 行（默认 80）打进 job 日志，没有凭据才打：准备失败时命令自己的输出在日志文件里（#1094）。
+show_log() {
+	[[ -s $1 ]] || return 0
+	if [[ -n $(leaked_files "$1") ]]; then
+		echo "$1 里有凭据，不显示" >&2
+		return 0
+	fi
+	echo "--- $1（最后 ${2:-80} 行）" >&2
+	tail -n "${2:-80}" "$1" | cut -c1-300 >&2
+	echo "---" >&2
+}
+
+# 环境没准备好：每个服务最后 30 行日志先写进结果目录、扫过凭据才打进 job 日志（打出去的撤不回，公开的 job 日志里不能有凭据）。
 fail() {
 	echo "验收的环境没有准备好：$1" >&2
-	compose --profile assistant logs --tail 30 2>&1 | cut -c1-300 >&2 || true
+	compose --profile assistant logs --no-color --tail 30 >"$out/fail-tail.log" 2>&1 || true
+	show_log "$out/fail-tail.log" 400
 	exit 2
 }
 
@@ -206,7 +255,7 @@ uv sync -q
 uv run -q sfly publish
 sfly scenario create --name "demo 巡检" --description "$DESCRIPTION" --from /tmp/seed/scenario/demo.json
 EOF
-	fail "准备节点包和场景（$out/seed.log）"
+	{ show_log "$out/seed.log"; fail "准备节点包和场景（$out/seed.log）"; }
 log "环境准备好了，用时 $(($(date +%s) - started)) 秒"
 
 # ---- 控制目录：用例要做的容器操作 ----
@@ -270,18 +319,8 @@ compose --profile assistant logs --no-color >"$out/compose.log" 2>&1 || true
 peak=$(compose --profile assistant ps -q sfly-workbench)
 log "工作台的峰值：内存 $(docker exec "$peak" cat /sys/fs/cgroup/memory.peak) 字节，进程数 $(docker exec "$peak" cat /sys/fs/cgroup/pids.peak)"
 
-# 凭据不能出现在结果里：按值搜密码和 Agent 凭据，按格式搜令牌和登录 Cookie。
-leaked=$(
-	{
-		grep -rlaF -e "$admin_password" -e "$editor_password" -e "$token" -e "$sut_token" -e "$secret" "$out" || true
-		grep -rlaE 'sfly_(ses|pat|prj|agt|tsk)_[0-9a-f]{16}|sfly_login=[A-Za-z0-9_-]{8}' "$out" || true
-	} | sort -u
-)
-if [[ -n $leaked ]]; then
-	echo "结果里有凭据，删掉这次的结果：$leaked" >&2
-	rm -rf "$out"
-	exit 2
-fi
+# 凭据不能出现在结果里（结果要上传或贴出去）。
+drop_if_leaked "$out" || exit 2
 
 failed=$(grep -c '"ok": false\|"ok":false' "$out/results.jsonl" 2>/dev/null || true)
 log "结果：$out/summary.md（浏览器退出码 ${browser_code}，没过的行 ${failed:-0}，总用时 $((finished - started)) 秒）"
