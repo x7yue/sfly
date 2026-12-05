@@ -74,6 +74,9 @@ services:
     image: ghcr.io/x7yue/sfly-workbench:$tag
     init: true
     healthcheck: {disable: true}
+    # Agent 的 50052 在系统分配本地端口的范围里，被这个容器自己的出站连接占着就绑不上（#1047）；留出来。
+    sysctls:
+      net.ipv4.ip_local_reserved_ports: "50052"
     environment:
       SFLY_WORKBENCH_URL: http://sfly:8080
       SFLY_WORKBENCH_NAME: agent-b
