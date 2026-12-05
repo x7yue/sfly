@@ -19,7 +19,7 @@ import { type ProjectId, PUBLIC_PROJECT, readableProjects } from "../projects/pr
 import { archivePath } from "./archive-layout.js";
 import { type NodeTypeView, packageWithDefaultCharts } from "./default-charts.js";
 import { sameVersion } from "./pep440.js";
-import { listZipEntries, readZipEntry, ZipError } from "./zip-entry.js";
+import { countZipEntries, readZipEntry, ZipError } from "./zip-entry.js";
 
 /** 节点包归档内的元信息文件名（与 sfly CLI 一致）。 */
 const METADATA_FILE = "sfly-package.json";
@@ -172,9 +172,7 @@ function readPackageArchive(archive: Uint8Array): PackageMetadata {
 	let raw: Uint8Array | undefined;
 	let wheels: number;
 	try {
-		wheels = listZipEntries(archive).filter(
-			(entry) => !entry.name.includes("/") && entry.name.endsWith(".whl"),
-		).length;
+		wheels = countZipEntries(archive, (name) => !name.includes("/") && name.endsWith(".whl"));
 		raw = readZipEntry(archive, METADATA_FILE, MAX_METADATA_BYTES);
 	} catch (error) {
 		if (error instanceof ZipError) throw new PackageError("invalid_package", error.message);

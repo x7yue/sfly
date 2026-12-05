@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { deflateSync, strToU8, zipSync } from "fflate";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { MAX_METADATA_BYTES } from "../src/packages/package-repository.js";
-import { listZipEntries, readZipEntry, ZipError } from "../src/packages/zip-entry.js";
+import {
+	countZipEntries,
+	MAX_ZIP_ENTRIES,
+	readZipEntry,
+	ZipError,
+} from "../src/packages/zip-entry.js";
 import { packageArchive, packageMetadata, publishInit } from "./support/package-archive.js";
 import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -25,7 +30,6 @@ const archiveWith = (metadata: Uint8Array): Uint8Array =>
 
 const u32 = (view: DataView, at: number) => view.getUint32(at, true);
 
-/** 把条目在本地头和中央目录里自报的解压后大小改掉。 */
 function declareSize(archive: Uint8Array, name: string, size: number): Uint8Array {
 	const copy = archive.slice();
 	const view = new DataView(copy.buffer);
@@ -43,8 +47,35 @@ function declareSize(archive: Uint8Array, name: string, size: number): Uint8Arra
 	return copy;
 }
 
-/** 解压后 `bytes` 个字节、归档本身很小的元信息条目。 */
-const highRatio = (bytes: number): Uint8Array => archiveWith(new Uint8Array(bytes));
+const withFillers = (count: number): Uint8Array => {
+	const files: Record<string, Uint8Array> = { [METADATA]: paddedMetadata(1024), ...WHEEL };
+	for (let i = Object.keys(files).length; i < count; i++) files[`f${i}`] = new Uint8Array(0);
+	return zipSync(files, { mtime: new Date("2026-01-01T00:00:00Z") });
+};
+
+const directoryOnly = (count: number, declared: number): Uint8Array => {
+	const records = Buffer.alloc(count * 46);
+	for (let i = 0; i < count; i++) records.writeUInt32LE(0x02014b50, i * 46);
+	const zip64 = Buffer.alloc(56);
+	zip64.writeUInt32LE(0x06064b50, 0);
+	zip64.writeBigUInt64LE(44n, 4);
+	zip64.writeBigUInt64LE(BigInt(declared), 24);
+	zip64.writeBigUInt64LE(BigInt(declared), 32);
+	zip64.writeBigUInt64LE(BigInt(records.length), 40);
+	const locator = Buffer.alloc(20);
+	locator.writeUInt32LE(0x07064b50, 0);
+	locator.writeBigUInt64LE(BigInt(records.length), 8);
+	locator.writeUInt32LE(1, 16);
+	const end = Buffer.alloc(22);
+	end.writeUInt32LE(0x06054b50, 0);
+	end.writeUInt16LE(0xffff, 8);
+	end.writeUInt16LE(0xffff, 10);
+	end.writeUInt32LE(0xffffffff, 12);
+	end.writeUInt32LE(0xffffffff, 16);
+	return Buffer.concat([records, zip64, locator, end]);
+};
+
+const expanded = (bytes: number): Uint8Array => archiveWith(new Uint8Array(bytes));
 
 describe("节点包元信息的解压后大小", () => {
 	describe("读条目", () => {
@@ -72,7 +103,7 @@ describe("节点包元信息的解压后大小", () => {
 		});
 
 		it("条目头里自报的大小比实际小：按实际解压出来的字节数拒绝", () => {
-			const lying = declareSize(highRatio(64 * MIB), METADATA, 1024);
+			const lying = declareSize(expanded(64 * MIB), METADATA, 1024);
 			expect(() => readZipEntry(lying, METADATA, MAX_METADATA_BYTES)).toThrow(ZipError);
 		});
 
@@ -83,10 +114,37 @@ describe("节点包元信息的解压后大小", () => {
 			);
 		});
 
+		it("条目数恰好等于上限的归档读得出来，多一条的被拒", () => {
+			const atLimit = withFillers(MAX_ZIP_ENTRIES);
+			expect(readZipEntry(atLimit, METADATA, MAX_METADATA_BYTES)?.length).toBe(1024);
+			expect(countZipEntries(atLimit, (name) => name.endsWith(".whl"))).toBe(1);
+			const over = withFillers(MAX_ZIP_ENTRIES + 1);
+			expect(() => readZipEntry(over, METADATA, MAX_METADATA_BYTES)).toThrow(
+				expect.objectContaining({ kind: "too_many_entries" }),
+			);
+			expect(() => countZipEntries(over, () => true)).toThrow(
+				expect.objectContaining({ kind: "too_many_entries" }),
+			);
+		});
+
+		it("结束记录自报的条目数超过上限：不看目录就拒绝", () => {
+			const declared = withFillers(2).slice();
+			const end = declared.length - 22;
+			new DataView(declared.buffer).setUint16(end + 8, 0xffff, true);
+			expect(() => readZipEntry(declared, METADATA, MAX_METADATA_BYTES)).toThrow(
+				expect.objectContaining({ kind: "too_many_entries" }),
+			);
+			const empty = directoryOnly(0, 0xfffffff0);
+			expect(() => countZipEntries(empty, () => true)).toThrow(
+				expect.objectContaining({ kind: "too_many_entries" }),
+			);
+		});
+
 		it("没有这个条目时返回 undefined，列出的条目名和压缩方式照实", () => {
 			const archive = archiveWith(paddedMetadata(1024));
 			expect(readZipEntry(archive, "missing.json", MAX_METADATA_BYTES)).toBeUndefined();
-			expect(listZipEntries(archive).map((e) => e.name)).toEqual([METADATA, ...Object.keys(WHEEL)]);
+			expect(countZipEntries(archive, () => true)).toBe(2);
+			expect(countZipEntries(archive, (name) => name.endsWith(".whl"))).toBe(1);
 		});
 	});
 
@@ -114,8 +172,8 @@ describe("节点包元信息的解压后大小", () => {
 			});
 		});
 
-		it("归档很小、解压后远大于上限的包不能发布", async () => {
-			const archive = highRatio(256 * MIB);
+		it("解压后远大于上限的包不能发布", async () => {
+			const archive = expanded(256 * MIB);
 			expect(archive.length).toBeLessThan(2 * MIB);
 			const res = await publish(archive);
 			expect(res.status).toBe(400);
@@ -126,12 +184,20 @@ describe("节点包元信息的解压后大小", () => {
 
 		it("条目头里自报的大小作假的包不能发布", async () => {
 			for (const size of [0xfffffff0, 1024]) {
-				const res = await publish(declareSize(highRatio(64 * MIB), METADATA, size));
+				const res = await publish(declareSize(expanded(64 * MIB), METADATA, size));
 				expect(res.status).toBe(400);
 				expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
 					"invalid_package",
 				);
 			}
+		});
+
+		it("条目数超过上限的包不能发布", async () => {
+			const res = await publish(withFillers(MAX_ZIP_ENTRIES + 1));
+			expect(res.status).toBe(400);
+			expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+				"invalid_package",
+			);
 		});
 
 		it("上面这些被拒之后，正常的包还能发布", async () => {
@@ -163,7 +229,7 @@ describe("节点包元信息的解压后大小", () => {
 				{ encoding: "utf8" },
 			);
 			expect(child.status, child.stderr).toBe(0);
-			return JSON.parse(child.stdout) as { outcome: string; maxRssKb: number };
+			return JSON.parse(child.stdout) as { outcome: string; maxRssKb: number; rssBeforeKb: number };
 		};
 
 		it("解压后远大于上限的条目被拒，进程内存没有明显上涨", async () => {
@@ -171,11 +237,11 @@ describe("节点包元信息的解压后大小", () => {
 			expect(base.outcome).toBe("read:1024");
 			const budgetKb = 64 * 1024;
 
-			const bomb = await run("bomb", highRatio(1024 * MIB));
+			const bomb = await run("bomb", expanded(1024 * MIB));
 			expect(bomb.outcome).toBe("rejected:too_large");
 			expect(bomb.maxRssKb - base.maxRssKb).toBeLessThan(budgetKb);
 
-			const lyingLow = await run("low", declareSize(highRatio(256 * MIB), METADATA, 1024));
+			const lyingLow = await run("low", declareSize(expanded(256 * MIB), METADATA, 1024));
 			expect(lyingLow.outcome.startsWith("rejected:")).toBe(true);
 			expect(lyingLow.maxRssKb - base.maxRssKb).toBeLessThan(budgetKb);
 
@@ -185,6 +251,16 @@ describe("节点包元信息的解压后大小", () => {
 			);
 			expect(lyingHigh.outcome).toBe("rejected:too_large");
 			expect(lyingHigh.maxRssKb - base.maxRssKb).toBeLessThan(budgetKb);
+		});
+
+		it("中央目录的条目数很多：在建对象之前就拒绝，进程内存不随条目数增长", async () => {
+			const many = await run("many", directoryOnly(2_000_000, 2_000_000));
+			expect(many.outcome).toBe("rejected:too_many_entries");
+			expect(many.maxRssKb - many.rssBeforeKb).toBeLessThan(32 * 1024);
+
+			const declared = await run("declared", directoryOnly(0, 0xfffffff0));
+			expect(declared.outcome).toBe("rejected:too_many_entries");
+			expect(declared.maxRssKb - declared.rssBeforeKb).toBeLessThan(32 * 1024);
 		});
 	});
 });

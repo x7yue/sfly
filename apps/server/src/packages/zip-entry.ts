@@ -1,14 +1,14 @@
 import { Inflate, strFromU8 } from "fflate";
 
 /**
- * 从 zip 归档里按条目名取内容，解压后的大小有上限。
- *
- * `fflate` 的 `unzipSync` 按条目头里自报的原始大小先分配输出缓冲，头里写多大就先要多大的内存；
- * 这里改成：先看中央目录，再用流式的 Inflate 解压，按实际解压出来的字节数计数，超过就立即停止，
- * 输出缓冲的大小只取自已经通过上限检查的数。
+ * 从 zip 归档里按条目名取内容：先看中央目录（条目数有上限），再流式解压，
+ * 按实际解压出来的字节数计数，超过上限就停；输出缓冲只按已经通过上限检查的大小分配。
  */
 
-export type ZipErrorKind = "invalid" | "too_large";
+export type ZipErrorKind = "invalid" | "too_large" | "too_many_entries";
+
+/** 一份节点包归档里条目数的上限。`sfly build` 打的包恰好两条（元信息和 wheel）。 */
+export const MAX_ZIP_ENTRIES = 1024;
 
 export class ZipError extends Error {
 	readonly kind: ZipErrorKind;
@@ -20,7 +20,7 @@ export class ZipError extends Error {
 	}
 }
 
-export interface ZipEntryInfo {
+interface CentralEntry {
 	name: string;
 	/** 0 存储、8 deflate。 */
 	compression: number;
@@ -28,9 +28,6 @@ export interface ZipEntryInfo {
 	size: number;
 	/** 解压后的字节数（条目头自报，不可信）。 */
 	originalSize: number;
-}
-
-interface CentralEntry extends ZipEntryInfo {
 	offset: number;
 	/** 大小或偏移用了 zip64 的扩展字段。 */
 	zip64: boolean;
@@ -63,8 +60,11 @@ function findEnd(archive: Uint8Array): number {
 	throw invalid();
 }
 
-/** 中央目录里的所有条目，按它们在目录里的先后。 */
-function* centralEntries(archive: Uint8Array): Generator<CentralEntry> {
+/**
+ * 中央目录里的条目，按它们在目录里的先后，一个一个交出，不攒成数组。
+ * 条目总数取自结束记录，超过 `maxEntries` 时在交出第一个之前就拒绝。
+ */
+function* centralEntries(archive: Uint8Array, maxEntries: number): Generator<CentralEntry> {
 	const end = findEnd(archive);
 	let count = b2(archive, end + 8);
 	let at = b4(archive, end + 16);
@@ -74,6 +74,9 @@ function* centralEntries(archive: Uint8Array): Generator<CentralEntry> {
 			count = b4(archive, zip64End + 32);
 			at = b4(archive, zip64End + 48);
 		}
+	}
+	if (count > maxEntries) {
+		throw new ZipError("too_many_entries", `归档里的条目数超过 ${maxEntries}`);
 	}
 	for (let i = 0; i < count; i++) {
 		if (at + 46 > archive.length || b4(archive, at) !== CENTRAL_SIGNATURE) throw invalid();
@@ -97,26 +100,29 @@ function* centralEntries(archive: Uint8Array): Generator<CentralEntry> {
 	}
 }
 
-/** 归档里所有条目的名字和条目头（不解压）。 */
-export function listZipEntries(archive: Uint8Array): ZipEntryInfo[] {
-	const entries: ZipEntryInfo[] = [];
-	for (const { name, compression, size, originalSize } of centralEntries(archive)) {
-		entries.push({ name, compression, size, originalSize });
-	}
-	return entries;
+/** 名字满足 `matches` 的条目有几个（不解压，不保存条目）。 */
+export function countZipEntries(
+	archive: Uint8Array,
+	matches: (name: string) => boolean,
+	maxEntries = MAX_ZIP_ENTRIES,
+): number {
+	let count = 0;
+	for (const { name } of centralEntries(archive, maxEntries)) if (matches(name)) count++;
+	return count;
 }
 
 /**
  * 取名字叫 `name` 的条目的解压内容；没有这个条目时返回 undefined（同名有多个时取目录里最后一个）。
- * 解压后超过 `maxBytes`、条目头自报的大小超过 `maxBytes`、实际解压出来的字节数和自报的不一致，都抛 {@link ZipError}。
+ * 条目数超过 `maxEntries`、解压后超过 `maxBytes`、条目头自报的大小超过 `maxBytes`、实际解压出来的字节数和自报的不一致，都抛 {@link ZipError}。
  */
 export function readZipEntry(
 	archive: Uint8Array,
 	name: string,
 	maxBytes: number,
+	maxEntries = MAX_ZIP_ENTRIES,
 ): Uint8Array | undefined {
 	let found: CentralEntry | undefined;
-	for (const entry of centralEntries(archive)) if (entry.name === name) found = entry;
+	for (const entry of centralEntries(archive, maxEntries)) if (entry.name === name) found = entry;
 	if (found === undefined) return undefined;
 	if (found.zip64) throw invalid(`${name} 用了 zip64 的扩展字段，不支持`);
 	const { compression, size, originalSize, offset } = found;
@@ -137,7 +143,7 @@ const tooLarge = (name: string, maxBytes: number) =>
 	new ZipError("too_large", `${name} 解压后超过 ${maxBytes / (1024 * 1024)} MiB`);
 
 /**
- * 边解压边数：每次只送一小段压缩数据（一段最多展开约一千倍），输出超过 `expected` 立即停止。
+ * 分小段送入压缩数据，按实际解压出来的字节计数，超过 `expected` 就停。
  * `expected` 已经由调用方确认不超过上限，输出缓冲按它分配。
  */
 function inflateCounted(

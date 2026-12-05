@@ -5,7 +5,8 @@ const [, , archivePath, name, maxBytes] = process.argv;
 const { readZipEntry } = await import(
 	pathToFileURL(new URL("../../src/packages/zip-entry.ts", import.meta.url).pathname).href
 );
-const archive = new Uint8Array(readFileSync(archivePath));
+const archive = readFileSync(archivePath);
+const rssBeforeKb = Math.round(process.memoryUsage().rss / 1024);
 let outcome;
 try {
 	const entry = readZipEntry(archive, name, Number(maxBytes));
@@ -13,4 +14,6 @@ try {
 } catch (error) {
 	outcome = `rejected:${error?.kind ?? error?.name}`;
 }
-process.stdout.write(JSON.stringify({ outcome, maxRssKb: process.resourceUsage().maxRSS }));
+process.stdout.write(
+	JSON.stringify({ outcome, rssBeforeKb, maxRssKb: process.resourceUsage().maxRSS }),
+);
