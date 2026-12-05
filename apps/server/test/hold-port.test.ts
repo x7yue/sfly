@@ -35,8 +35,7 @@ async function listenOn(port: number): Promise<Server> {
 	return server;
 }
 
-// 控制面重启时旧端口空着的那段时间，系统会把它当本端端口分给本机别的出站连接（#486）：占着的端口不能被分走，
-// 但不能挡住新实例在同一个端口上监听，也不能让连它的人以为那里有服务。
+// 占着的端口不能被系统分给别的出站连接（#486），但不能挡住新实例监听，也不能让连它的人以为那里有服务。
 describe("holdPorts", () => {
 	it("占着的端口上没有服务：连它得到拒绝，和空着时一样", async () => {
 		const port = await freePort();

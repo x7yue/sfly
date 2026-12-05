@@ -1,12 +1,7 @@
 import { once } from "node:events";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 
-/**
- * 占住 127.0.0.1 上这几个端口，到 `release()` 为止（#486）：控制面重启时旧实例关掉、新实例要在同一个端口上再监听，中间隔着迁移和启动
- * （升级测试里要几秒），端口空着的这段时间，系统会把它当本端端口分给本机别的出站连接，新实例就监听不上（EADDRINUSE）。
- * 每个端口由一条本机连接的本端占着：显式绑定、没有监听，系统分端口（发起连接、`listen(0)`）时跳过它，连它的得到拒绝（和空着时一样）；
- * 占着的是已连接的 socket，同一个地址上的 `listen` 照样成功，所以不用在新实例监听之前放开，监听之后再 `release()`。
- */
+/** 占住 127.0.0.1 上这几个端口到 `release()`（#486）：每个端口由一条显式绑定的本机连接占着，不监听，新实例照样能在同一个端口上监听。 */
 export async function holdPorts(ports: number[]): Promise<{ release(): Promise<void> }> {
 	const peers: Socket[] = [];
 	const holders: Socket[] = [];

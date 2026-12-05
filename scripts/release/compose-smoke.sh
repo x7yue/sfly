@@ -27,8 +27,7 @@ version=$(bash scripts/release/version.sh check)
 admin_login=aeval_admin # 评测集里初始管理员的登录名：stack_e2e.py 复用评测集的函数
 admin_password=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 secret=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
-# 宿主机端口不取系统临时端口范围（Linux 32768–60999）里的：那里的端口没人占着时会被本机别的出站连接占走，compose 起不来（#486）。
-# HTTP 取 20000–29999，gRPC 取 10000–19999，两段不重叠。
+# 宿主机端口不取 Linux 临时端口范围（32768–60999）：那里没人占着的端口会被出站连接占走（#486）；HTTP、gRPC 分在 20000–29999、10000–19999。
 http_port=$((20000 + RANDOM % 10000))
 grpc_port=$((10000 + RANDOM % 10000))
 work_dir=$(mktemp -d)

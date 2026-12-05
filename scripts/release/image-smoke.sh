@@ -16,8 +16,7 @@ suffix=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 db=sfly_image_smoke_$suffix
 container=sfly-image-smoke-$suffix
 volume=sfly-image-smoke-$suffix
-# 端口不取系统临时端口范围（Linux 32768–60999）里的：那里的端口没人监听时会被本机别的出站连接占走，控制面启动时 EADDRINUSE（#486）。
-# HTTP 端口要写进镜像的健康检查，用 20000–29999；gRPC 端口冒烟里没人用，交给控制面自己选（0）。
+# HTTP 端口不取 Linux 临时端口范围（32768–60999）：那里没人监听的端口会被出站连接占走（#486）；gRPC 冒烟里没人用，交给控制面选（0）。
 http_port=$((20000 + RANDOM % 10000))
 # 初始管理员：项目里的接口不带凭据是 401（#494），登录之后读。密码是这一次随机的，只经环境变量名交给 docker、经标准输入交给 curl。
 admin_login=smoke_admin
