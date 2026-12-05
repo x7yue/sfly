@@ -17,6 +17,7 @@ import { DbAccessStore } from "../src/auth/access-store.js";
 import { hashPassword } from "../src/auth/password.js";
 import { runResetPassword } from "../src/auth/reset-password-cli.js";
 import { loginCookie, TestAccounts } from "./support/credentials.js";
+import { eventually } from "./support/eventually.js";
 import type { ManualClock } from "./support/manual-clock.js";
 import { seedTask } from "./support/seed-task.js";
 import { SseClient } from "./support/sse-client.js";
@@ -277,8 +278,7 @@ describe("打开着的事件流定期重新检查凭据", () => {
 			.id as string;
 		await client.end();
 		const first = await open(cookie);
-		// 扣住下一轮定期检查的查询（`first` 已经开着、核对已经做完，下一次查登录的一定是定期检查）：
-		// 它取了「现在打开着的流」之后停在发出查询之前，等测试放行；查询读完之后也停住，结果等测试放行才交回。
+		// 扣住下一轮定期检查的查询（`first` 已经开着、核对已经做完，下一次查登录的一定是定期检查）：发出查询之前停一次，结果交回之前停一次。
 		const original = DbAccessStore.prototype.liveCredentials;
 		const gate = () => {
 			let release!: () => void;
@@ -311,11 +311,8 @@ describe("打开着的事件流定期重新检查凭据", () => {
 			expect((await post(c, `/users/${id}/enable`, {}, loginCookie(admin))).status).toBe(200);
 			const again = await open(cookie);
 			resultBack.open();
-			// 到这里 `liveCredentials` 被调过两次：被扣住的这一轮、新流打开时的核对。之后的每一次都是又起了一轮定期检查，而下一轮要等
-			// 被扣住的这一轮收尾（它的结果已经应用过）才会起：第三次出现，或者新流已经被关了，就是该看的时候。
-			await vi.waitFor(() => expect(again.ended || spy.mock.calls.length >= 3).toBe(true), {
-				timeout: 5000,
-			});
+			// 被扣住的这一轮收尾之后才会起下一轮：`liveCredentials` 第三次被调（被扣住的一轮、新流打开时的核对、下一轮），或者新流已经被关了，就是该看的时候。
+			await eventually(() => expect(again.ended || spy.mock.calls.length >= 3).toBe(true), 5000);
 			expect(again.ended).toBe(false);
 			again.close();
 		} finally {
