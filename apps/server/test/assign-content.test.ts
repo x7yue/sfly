@@ -124,6 +124,10 @@ describe("派发内容", () => {
 		const inputs = { url: "http://target", n: 3 };
 		expect(result).toEqual({
 			ok: true,
+			wire: expect.objectContaining({ overflow: false }),
+			inputsScanWork: expect.any(Number),
+			stringifyChars: JSON.stringify(inputs).length,
+			refItems: 0,
 			inputs,
 			referencedFeishuBots: [],
 			assign: {

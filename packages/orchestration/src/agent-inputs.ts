@@ -1,6 +1,6 @@
 import type { NodeTypeMetadata, StoredOrchestrationDocument } from "@sfly/schema";
 import { dispatchAgentOf } from "./dev-node-types.js";
-import { inputsOfType, isInputOfType, namesInInputs } from "./input-types.js";
+import { isInputOfType } from "./input-types.js";
 import {
 	described,
 	type MessagePart,
@@ -31,26 +31,120 @@ export const AGENT_INPUT_TYPE = "agent";
 export const isAgentInput = (schema: JsonSchema): boolean =>
 	isInputOfType(schema, AGENT_INPUT_TYPE);
 
-/** 节点类型里「Agent」类型的输入名（按参数顺序）。 */
-export const agentInputs = (io: Io): string[] => inputsOfType(io, AGENT_INPUT_TYPE);
+/**
+ * 一个节点类型最多声明几个「Agent」类型的输入，也是一个任务引用 Agent 数的上限。超过的节点包不能发布，
+ * 已经发布的超过它的包版本：保存场景时警告、触发时阻断、派发时任务以 config_error 失败。
+ * `sfly build` 里有同值的常量（sdk/python/src/sfly/cli/scan.py），改它要一起改。
+ */
+export const MAX_AGENT_INPUTS = 64;
 
-/** 已解析的输入里，「Agent」类型的输入引用的 Agent：每个值不为空的字符串一项（null、其他类型留给类型检查）。 */
+/** 「Agent」类型的输入超过 {@link MAX_AGENT_INPUTS} 时的说明（发布、构建、保存、预检和派发共用）；没有超过时为 undefined。`count` 是数到的个数（数到上限加一就停，不是声明的真实个数）。 */
+export function agentInputLimitProblem(nodeLabel: string, count: number): string | undefined {
+	return count > MAX_AGENT_INPUTS ? messageText(agentInputLimitParts([nodeLabel])) : undefined;
+}
+
+/** {@link agentInputLimitProblem} 的说明各段（`node` 是节点名字的各段）。 */
+export const agentInputLimitParts = (node: readonly MessagePart[]): MessagePart[] =>
+	say`节点 ${node} 的「Agent」类型的输入超过上限 ${MAX_AGENT_INPUTS} 个`;
+
+/**
+ * 节点类型声明的「Agent」类型输入个数；数到 `limit + 1` 就返回（返回值大于 `limit` 即超限），不建数组。
+ * 工作量和扫过的声明数成正比，不随后面没扫的声明增长。
+ */
+export function countAgentInputs(io: Io, limit: number): number {
+	const properties = io.properties;
+	let count = 0;
+	for (const name in properties) {
+		if (!Object.hasOwn(properties, name)) continue;
+		const schema = properties[name];
+		if (schema !== undefined && isAgentInput(schema) && ++count > limit) return count;
+	}
+	return count;
+}
+
+/**
+ * 已解析的输入里，「Agent」类型的输入的非空字符串值个数（去重前）；数到 `limit + 1` 就返回，不建数组。
+ * 遍历的是节点上写的输入，按名字查声明，工作量和声明的输入个数无关。
+ */
+export function countReferencedAgents(
+	io: Io,
+	inputs: Record<string, unknown>,
+	limit: number,
+): number {
+	const properties = io.properties;
+	let count = 0;
+	for (const name in inputs) {
+		if (!Object.hasOwn(inputs, name)) continue;
+		const value = inputs[name];
+		if (typeof value !== "string" || value === "") continue;
+		if (!Object.hasOwn(properties, name)) continue;
+		const schema = properties[name];
+		if (schema !== undefined && isAgentInput(schema) && ++count > limit) return count;
+	}
+	return count;
+}
+
+/**
+ * 按声明顺序挑出至多 `MAX_AGENT_INPUTS + 1` 个「Agent」类型的输入名（`inputs` 给了就只要值是非空字符串的），
+ * 再按 `io.order`（函数参数顺序）排：order 里没有的排在后面，保持声明的先后。
+ */
+function boundedAgentInputNames(io: Io, inputs?: Record<string, unknown>): string[] {
+	const properties = io.properties;
+	const picked: string[] = [];
+	for (const name in properties) {
+		if (!Object.hasOwn(properties, name)) continue;
+		const schema = properties[name];
+		if (schema === undefined || !isAgentInput(schema)) continue;
+		if (inputs !== undefined) {
+			const value = inputs[name];
+			if (typeof value !== "string" || value === "") continue;
+		}
+		picked.push(name);
+		if (picked.length > MAX_AGENT_INPUTS) break;
+	}
+	const order = io.order;
+	if (picked.length < 2 || order === undefined || order.length === 0) return picked;
+	const wanted = new Set(picked);
+	const rank = new Map<string, number>();
+	for (let i = 0; i < order.length; i++) {
+		const name = order[i] as string;
+		if (wanted.has(name)) rank.set(name, i);
+	}
+	return picked
+		.map((name, i) => ({ name, key: rank.get(name) ?? order.length + i }))
+		.sort((a, b) => a.key - b.key)
+		.map((entry) => entry.name);
+}
+
+/** 节点类型里「Agent」类型的输入名（按参数顺序）；至多 {@link MAX_AGENT_INPUTS} + 1 个，多出的一个只是让调用方看到超了。 */
+export const agentInputs = (io: Io): string[] => boundedAgentInputNames(io);
+
+/**
+ * 已解析的输入里，「Agent」类型的输入引用的 Agent：每个值不为空的字符串一项（null、其他类型留给类型检查）。
+ * 至多 {@link MAX_AGENT_INPUTS} + 1 项。
+ */
 export function referencedAgents(
 	io: Io,
 	inputs: Record<string, unknown>,
 ): { input: string; agent: string }[] {
-	return namesInInputs(io, inputs, AGENT_INPUT_TYPE).map(({ input, name }) => ({
+	return boundedAgentInputNames(io, inputs).map((input) => ({
 		input,
-		agent: name,
+		agent: inputs[input] as string,
 	}));
 }
 
-export interface AgentInputWarning {
-	code: "agent_input_not_registered";
-	message: string;
-	node_id: string;
-	input: string;
-}
+export type AgentInputWarning =
+	| {
+			code: "agent_input_not_registered";
+			message: string;
+			node_id: string;
+			input: string;
+	  }
+	| {
+			code: "agent_inputs_too_many";
+			message: string;
+			node_id: string;
+	  };
 
 /**
  * 「Agent」类型的输入选的 Agent 没有注册过时的说明（静态检查、触发和派发时共用）。
@@ -96,6 +190,15 @@ export function agentInputWarnings(
 		if (node.kind !== "package") continue;
 		const type = nodeTypeOf(doc, node, catalog);
 		if (!type) continue;
+		if (countAgentInputs(type.inputs, MAX_AGENT_INPUTS) > MAX_AGENT_INPUTS) {
+			warnings.push(
+				described(
+					{ code: "agent_inputs_too_many" as const, node_id: node.id },
+					agentInputLimitParts(nodeNameParts(node)),
+				),
+			);
+			continue;
+		}
 		for (const { input, agent } of referencedAgents(type.inputs, node.inputs)) {
 			if (referencesIn(agent).length > 0 || agents.has(agent)) continue;
 			warnings.push(

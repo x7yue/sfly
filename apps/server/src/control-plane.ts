@@ -29,7 +29,7 @@ import { TokenService } from "./auth/tokens.js";
 import { BACKGROUND_INTERVALS_MS, backgroundInterval } from "./background-intervals.js";
 import { systemClock } from "./clock.js";
 import { EnvSettingsError, numericOptionProblems } from "./config/env-settings.js";
-import { gatewayUrlFrom } from "./config/url-setting.js";
+import { addressOptionProblems, gatewayUrlFrom } from "./config/url-setting.js";
 import type { ControlPlaneOptions } from "./control-plane-options.js";
 import { openDatabase } from "./db/database.js";
 import { loadUserDocs } from "./docs/user-docs.js";
@@ -127,6 +127,15 @@ export async function startControlPlane(options: ControlPlaneOptions): Promise<C
 	// `Infinity`、超过 2^53 − 1 的值下发时让派发出错；保留天数很大时清理的截止时间不是有效的时间，清理任务每分钟报错。
 	const optionProblems = numericOptionProblems(options);
 	if (optionProblems.length > 0) throw new EnvSettingsError(optionProblems, "选项");
+	const listenHost = options.http?.host ?? "127.0.0.1";
+	const addressProblems = addressOptionProblems({
+		publicHttpUrl: options.publicHttpUrl,
+		pypiMirror: options.pypiMirror,
+		githubReleaseMirror: options.githubReleaseMirror,
+		version: options.version ?? packageJson.version,
+		derivedPublicUrl: `http://${listenHost === "0.0.0.0" || listenHost === "::" ? hostname() : formatHost(listenHost)}:65535`,
+	});
+	if (addressProblems.length > 0) throw new EnvSettingsError(addressProblems, "选项");
 	try {
 		return await start(options);
 	} catch (error) {
@@ -150,6 +159,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	const logError = (what: string, error?: unknown): void => {
 		if (logger) printError(what, error);
 	};
+	const ackSkippedLog = new SourceLogLimit(10_000, 1000);
 	const database = openDatabase(
 		options.databaseUrl,
 		(error) => logError("postgres connection error:", error),
@@ -205,7 +215,13 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 				);
 			}
 		}
-		peerTickets = await PeerTickets.open(database.db, vault, clock.now());
+		peerTickets = await PeerTickets.open(database.db, vault, clock.now(), (event) => {
+			logError(
+				`sfly: 公布中的钥匙库里有 ${event.stored} 把，只公布 ${event.published} 把（保留签名钥匙 ${event.signingKid ?? "（没有）"}，其余取最新启用的）；` +
+					`被截掉的旧钥匙（最早的启用于 ${event.oldestDroppedActivatesAt.toISOString()}）签过的票据可能被 Agent 拒绝，` +
+					"用 rotate-peer-key --revoke-old 恢复",
+			);
+		});
 		// 共享令牌登记成默认项目的旧式 Agent 凭据（ADR 0029）。
 		await registerSharedAgentToken(database.db, clock, options.agentToken);
 	} catch (error) {
@@ -220,7 +236,9 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		await database.close();
 		throw error;
 	}
-	const sdkWheels = await loadSdkWheels(options.sdkWheelDir);
+	const sdkWheels = await loadSdkWheels(options.sdkWheelDir, (length) => {
+		if (logger) printWarning(`sfly: SDK wheel 目录里有文件名长达 ${length} 个字符的文件，已跳过`);
+	});
 	const clientTarballs = await loadClientTarballs(options.clientPackageDir);
 	let docs: Awaited<ReturnType<typeof loadUserDocs>>;
 	try {
@@ -357,6 +375,10 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 				artifactLimitBytes: options.artifactLimitBytes ?? DEFAULT_ARTIFACT_LIMIT_BYTES,
 			},
 			{ peers: peerTickets, clock },
+			{
+				wireBytes: options.dispatchHooks?.wireBytes,
+				limit: options.dispatchHooks?.limits?.messageBytes,
+			},
 		),
 		admitTrigger: createTriggerAdmission({
 			preflight,
@@ -373,6 +395,19 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		}),
 		leaseMs: options.leaseMs,
 		peerWelcome: createPeerWelcome(peerTickets, clock),
+		welcomeMaxBytes: options.welcomeMaxBytes,
+		hooks: options.dispatchHooks,
+		log: (message) => {
+			options.dispatchHooks?.log?.(message);
+			logError(message);
+		},
+		// 任务编号过长、没有回 Ack：只写 Agent 名和编号的字节数；同一台 Agent 10 秒一行。
+		onAckSkipped: ({ agent, bytes }) => {
+			const admitted = ackSkippedLog.admit(agent, clock.now().getTime());
+			if (admitted === undefined) return;
+			const skipped = admitted.suppressed > 0 ? `（之前还有 ${admitted.suppressed} 次没有写）` : "";
+			logError(`sfly: Agent ${agent} 上报的任务编号长 ${bytes} 字节，没有回 Ack${skipped}`);
+		},
 		agentEnvironment: createAgentEnvironment({
 			version,
 			sdkWheel: (agentVersion) => {
@@ -632,6 +667,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	const belowMinimumLog = new SourceLogLimit(10 * 60_000, 1000);
 	// 握手之前被拒绝、关闭的连接（时限到了、连接数超限，#724）：没有认证，可以不停地重复，所以按「原因加来源地址」限频，同样 10 秒一行。
 	const refusedLog = new SourceLogLimit(10_000, 1000);
+	// 被拒绝的握手：同一台 10 秒一行。
+	const rejectedLog = new SourceLogLimit(10_000, 1000);
 	let gateway: Awaited<ReturnType<typeof startAgentGateway>>;
 	try {
 		gateway = await startAgentGateway({
@@ -640,6 +677,13 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			readMaxBytes: options.agentMessageMaxBytes,
 			handshakeTimeoutMs: options.agentHandshakeTimeoutMs,
 			handshakeMaxBytes: options.agentHandshakeMaxBytes,
+			onSessionRejected: ({ agent, source, message }) => {
+				const admitted = rejectedLog.admit(`${agent} ${source}`, clock.now().getTime());
+				if (admitted === undefined) return;
+				const skipped =
+					admitted.suppressed > 0 ? `（之前还有 ${admitted.suppressed} 次没有写）` : "";
+				logError(`sfly: 拒绝了 Agent ${agent}（来源地址 ${source}）的握手：${message}${skipped}`);
+			},
 			handshakeTimers: options.agentHandshakeTimers,
 			maxConnections: options.agentMaxConnections,
 			maxPrehandshakePerSource: options.agentMaxPrehandshakePerSource,

@@ -1,12 +1,5 @@
-import { isDeepStrictEqual } from "node:util";
 import { create } from "@bufbuild/protobuf";
-import {
-	nameWithId,
-	nodeAgentNotRegistered,
-	nodeNameWithId,
-	referencesRunState,
-	shortId,
-} from "@sfly/orchestration";
+import { nameWithId, shortId } from "@sfly/orchestration";
 import {
 	type AgentMessage,
 	ErrorKind as ProtoErrorKind,
@@ -15,13 +8,8 @@ import {
 	TaskAction,
 	type TaskResult,
 } from "@sfly/proto";
-import {
-	lockedVersion,
-	type RunningTaskView,
-	type RunState,
-	type SlotHolderView,
-} from "@sfly/schema";
-import { and, asc, count, eq, inArray, isNotNull, isNull, lt, lte, or } from "drizzle-orm";
+import type { RunningTaskView, SlotHolderView } from "@sfly/schema";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, or } from "drizzle-orm";
 import type { ClockOffset } from "../agents/agent-clock.js";
 import type { AgentEnvironmentFor } from "../agents/agent-environment.js";
 import type { AgentConnection, AgentHub } from "../agents/agent-hub.js";
@@ -30,22 +18,20 @@ import { loadAgentTasks } from "../agents/agent-tasks.js";
 import { connectionBlock, freeSlots } from "../agents/dispatch-gate.js";
 import type { PeerWelcomeFor } from "../agents/peer-welcome.js";
 import { slotHolders } from "../agents/slot-holders.js";
-import { mintTaskCredential } from "../agents/task-credentials.js";
+import { buildWelcome, dispositionsFor, fitWelcome } from "../agents/welcome.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
-import { isDatabaseError } from "../db/errors.js";
 import { agents, chainInstances, type ErrorKind, ON_AGENT, runs, tasks } from "../db/schema.js";
 import { type RunningTaskRef, runningTaskRef } from "../gateway/agent-gateway.js";
 import type { ProjectId } from "../projects/project-id.js";
-import { workbenchOf } from "../projects/project-workbench.js";
 import { accepting, REPORT_RULES, rejectionOf, reportTask } from "../reports/report-admission.js";
-import { RunStateError, runStateForDispatch, type SelfNode } from "../runs/run-state-source.js";
-import { withheldNote } from "../runs/withheld-secrets.js";
-import { allowsSecretsOnWorkbench, workbenchDispatchProblem } from "../runs/workbench-secrets.js";
 import type { Mutex } from "../util/mutex.js";
 import { isUuid } from "../util/uuid.js";
-import type { AssignContent, AssignContentOf } from "./assign-content.js";
-import type { ChainPlan, PackageNode } from "./chain.js";
+import { sendAck } from "./ack.js";
+import type { AssignContentOf } from "./assign-content.js";
+import type { DispatchHooks } from "./dispatch-hooks.js";
+import { DEFAULT_DISPATCH_LIMITS } from "./dispatch-limits.js";
+import { QueueDispatcher } from "./dispatch-queue.js";
 import { failForeignAgentTasks } from "./foreign-agent-tasks.js";
 import type { Releases } from "./released.js";
 import { failRemovedWaits } from "./removed-nodes.js";
@@ -53,11 +39,9 @@ import {
 	anyTask,
 	type CancelOrder,
 	type ChainDriver,
-	type ChainRow,
 	cancelledFor,
 	endTask,
 	forced,
-	type RunRow,
 	type Step,
 	stoppedFor,
 	type TaskRow,
@@ -65,11 +49,6 @@ import {
 	tasksOf,
 } from "./step.js";
 import { platformTimeoutHint } from "./timeout-hint.js";
-import {
-	otherVersionsInUse,
-	recordVersionConflicts,
-	versionInUseMessage,
-} from "./version-conflict.js";
 import type { WriteMasking } from "./write-masking.js";
 
 /**
@@ -318,23 +297,56 @@ export interface DispatchDeps {
 	agentEnvironment: AgentEnvironmentFor;
 	/** Welcome 里校验能力端口票据要的：Agent 的项目、公钥、控制面时间（#504，src/agents/peer-welcome.ts）。 */
 	peerWelcome: PeerWelcomeFor;
+	/** Welcome 的大小上限；测试里换成很小的值。 */
+	welcomeMaxBytes?: number;
+	/** 没有回 Ack 时调用（写一行日志用；调用方按 Agent 限频）。 */
+	onAckSkipped?: (event: { agent: string; bytes: number }) => void;
 	/** 写入时打码（write-masking.ts）。 */
 	masking: WriteMasking;
 	/** 尝试离开 Agent 之手、删除运行的加密副本（released.ts）。 */
 	releases: Releases;
 	/** 运行的链接（控制台里的运行页），派发时版本冲突的说明里用（version-conflict.ts）。 */
 	runLink: (project: string, runId: string) => string;
+	/** 写一行日志（派发里的异常情形：后续事件出错、处理过的任务仍在排队、消息大小数得不一致）。 */
+	log?: (message: string) => void;
+	/** 测试用的注入口，默认不设（dispatch-hooks.ts）。 */
+	hooks?: DispatchHooks;
 }
 
 /** 任务派发协议的各个事件（见文件开头）。 */
 export class DispatchProtocol {
 	/** 上一次心跳没有上报的任务（{@link renewHeld}）。 */
 	readonly #heartbeats = new MissedHeartbeats();
+	/** 排队任务的派发（dispatch-queue.ts）。 */
+	readonly #rounds: QueueDispatcher;
 
 	constructor(
 		private readonly deps: DispatchDeps,
 		private readonly chain: ChainDriver,
-	) {}
+	) {
+		const hooks = deps.hooks ?? {};
+		const limits = { ...DEFAULT_DISPATCH_LIMITS, ...hooks.limits };
+		this.#rounds = new QueueDispatcher({
+			db: deps.db,
+			clock: deps.clock,
+			hub: deps.hub,
+			chain,
+			limits,
+			hooks,
+			log: deps.log ?? (() => {}),
+			timedOut: (step, task) => queueTimedOut(chain, step, task, deps.hub),
+			prepare: {
+				chain,
+				assignContent: deps.assignContent,
+				masking: deps.masking,
+				runLink: deps.runLink,
+				leaseFrom: (now) => this.#leaseFrom(now),
+				limits,
+				hooks,
+				onSizeMismatch: (event) => this.#rounds.logSizeMismatch(event),
+			},
+		});
+	}
 
 	get leaseMs(): number {
 		return this.deps.leaseMs ?? DEFAULT_LEASE_MS;
@@ -360,11 +372,7 @@ export class DispatchProtocol {
 					.for("update");
 				const kept = (t: RunningTaskRef) =>
 					running.some((r) => r.id === t.taskId && r.attempt === t.attempt);
-				const out = held.map((t) => ({
-					taskId: t.taskId,
-					attempt: t.attempt,
-					action: kept(t) ? TaskAction.CONTINUE : TaskAction.ABANDON,
-				}));
+				const out = dispositionsFor(held, kept);
 				this.#heartbeats.reset(conn.ref);
 				await renewHeld(this.chain, step, conn.ref, running, held, {
 					lease: this.#leaseFrom(step.now),
@@ -383,20 +391,16 @@ export class DispatchProtocol {
 			const environment = await this.deps.agentEnvironment(conn.info, {
 				withCredentials: conn.auth.kind === "agent",
 			});
-			conn.welcome(
-				create(ServerMessageSchema, {
-					body: {
-						case: "welcome",
-						value: {
-							dispositions,
-							heartbeatIntervalMs: Math.min(Math.round(this.leaseMs / 3), 0xffff_ffff),
-							...environment,
-							...this.deps.peerWelcome(conn.project),
-						},
-					},
+			const welcome = fitWelcome(
+				buildWelcome({
+					dispositions,
+					heartbeatIntervalMs: Math.min(Math.round(this.leaseMs / 3), 0xffff_ffff),
+					environment,
+					peer: this.deps.peerWelcome(conn.project),
 				}),
-				this.deps.clock.now(),
+				this.deps.welcomeMaxBytes,
 			);
+			if (conn.welcome(welcome, this.deps.clock.now()) !== "sent") return;
 			await this.#resendCancels(conn);
 		});
 	}
@@ -465,11 +469,7 @@ export class DispatchProtocol {
 					await this.deps.releases.acked(step, conn.ref, result);
 				});
 			}
-			conn.send(
-				create(ServerMessageSchema, {
-					body: { case: "ack", value: { taskId: result.taskId, attempt: result.attempt } },
-				}),
-			);
+			sendAck(conn, result, this.deps.onAckSkipped);
 		} else if (message.body.case === "started") {
 			const started = message.body.value;
 			const offset = conn.clock.offsetAt(started);
@@ -733,206 +733,10 @@ export class DispatchProtocol {
 	 * 把排队中的任务派发给已准备好环境的 Agent，直到槽位用满。调用方需持有锁。
 	 * 准备环境期间（Welcome 之后、第一次心跳之前）不派发，任务留在队列里、不计租约（#219）。
 	 * 版本与控制面不一致的 Agent 不派新任务（ADR 0014），任务留在队列里，等它更新后重新连上再派。
+	 * 按小批进行（dispatch-queue.ts）。
 	 */
-	async dispatch(agent: AgentRef): Promise<void> {
-		const conn = this.deps.hub.connection(agent);
-		// 能不能派发由 agents/dispatch-gate.ts 判断（页面上「排队中的任务在等什么」用的是同一段判断）。
-		if (!conn || connectionBlock(conn, this.deps.hub.versionMismatch(conn.info)) !== null) return;
-		await this.chain.step(async (step) => {
-			const [running] = await step.tx
-				.select({ n: count() })
-				.from(tasks)
-				.where(and(tasksOf(agent), inArray(tasks.status, ON_AGENT)));
-			let free = freeSlots(conn.info.slots, running?.n ?? 0);
-			if (free <= 0) return;
-			const queued = await step.tx
-				.select()
-				.from(tasks)
-				.where(and(tasksOf(agent), eq(tasks.status, "queued")))
-				.orderBy(asc(tasks.queuedAt), asc(tasks.seq))
-				.for("update");
-			if (queued.length === 0) return;
-			for (const task of queued) {
-				if (free <= 0) break;
-				// 周期扫描还没来得及处理的排队超时任务不再派发。
-				if (task.queueExpiresAt && task.queueExpiresAt <= step.now) {
-					// 这里连接已准备好、有空闲槽位：原因写的是槽位刚空出来（queueTimedOut 按派发同一段闸门判断）。
-					await queueTimedOut(this.chain, step, task, this.deps.hub);
-					continue;
-				}
-				const message = await this.#prepareAssign(step, conn, task);
-				if (!message) continue;
-				step.assigns.push({ conn, message });
-				free--;
-			}
-		});
-	}
-
-	/**
-	 * 把任务标记为 dispatched（派发即设租约）并返回要发给 Agent 的派发消息。派发什么由派发内容回答
-	 * （assign-content.ts）；它说不能派发、或者准备它的过程中出错时，任务以 config_error 或 env_error 失败（不重试），
-	 * 返回 undefined：一个任务准备不好不能卡住这台 Agent 上排在它后面的任务（见 {@link DispatchProtocol.#assignContent}）。
-	 */
-	async #prepareAssign(step: Step, conn: AgentConnection, task: TaskRow) {
-		const { run, chain, plan, index, node } = await this.chain.locate(step.tx, task);
-		if (node.kind !== "package") throw new Error(`task ${task.id} is not a package node`);
-		// 任务只派发给连接在这次运行所在的项目里的 Agent：别的项目的 Agent 和没有注册过一样，任务按配置错误失败
-		// （不重试），说明和入队时、预检时的一样。入队时已经核对过；这里是升级前已经入队的，和入队之后 Agent
-		// 才换了项目的。Agent 的项目从凭据得出（#492），所以**以连接的项目为准**，不是库里登记记录的项目：
-		// 连接的项目和登记一致由 `AgentHub.attach` 在锁里保证，这里是派发前的最后一道核对。
-		if (conn.project !== run.projectId) {
-			await this.chain.failTask(
-				step,
-				task,
-				"config_error",
-				nodeAgentNotRegistered(nodeNameWithId(node), conn.name),
-			);
-			return undefined;
-		}
-		const document = await this.chain.document(step.tx, run.orchestrationVersionId);
-		const packageVersion = lockedVersion(document.packages, node.package) ?? "";
-		// 这台 Agent 上同一个节点包的另一个版本正在执行：装上这个版本会换掉它的代码（#449）。预检拦过，这里是预检之后
-		// 别的运行先派发到这台 Agent 上的。任务以 env_error 失败、不重试，不发给 Agent。
-		const inUse = await otherVersionsInUse(step.tx, conn.ref, node.package, packageVersion);
-		if (inUse.length > 0) {
-			const message = versionInUseMessage(node, packageVersion, conn.name, inUse, {
-				now: step.now,
-				runLink: this.deps.runLink,
-			});
-			await recordVersionConflicts(step.tx, [
-				{
-					at: step.now,
-					stage: "dispatch",
-					projectId: run.projectId,
-					agentName: conn.name,
-					package: node.package,
-					version: packageVersion,
-					message,
-				},
-			]);
-			await this.chain.failTask(step, task, "env_error", message);
-			return undefined;
-		}
-		const content = await this.#assignContent(step, conn, task, {
-			run,
-			chain,
-			plan,
-			index,
-			node,
-			packageVersion,
-		});
-		if (!content.ok) {
-			let message = content.message;
-			if (content.inputs) {
-				const inputs = await this.deps.masking.record(step, run, content.inputs);
-				await step.tx.update(tasks).set({ inputs }).where(eq(tasks.id, task.id));
-				if (run.secretsWithheld) {
-					message += withheldNote(node.inputs, content.inputs, chain.params, plan.entry.params);
-				}
-			}
-			await this.chain.failTask(step, task, content.kind, message);
-			return undefined;
-		}
-
-		const inputs = await this.deps.masking.record(step, run, content.inputs);
-		// 带 secret 值的任务不派到工作台（#497）：输入打码前后不一样就是带着原值（secret 参数、经子流程参数传进来的、上游的原样输出）。
-		if (
-			!allowsSecretsOnWorkbench(run) &&
-			!isDeepStrictEqual(inputs, content.inputs) &&
-			conn.name === (await workbenchOf(step.tx, run.projectId))
-		) {
-			await step.tx.update(tasks).set({ inputs }).where(eq(tasks.id, task.id));
-			const problem = workbenchDispatchProblem(nodeNameWithId(node), conn.name);
-			await this.chain.failTask(step, task, "config_error", problem);
-			return undefined;
-		}
-
-		// 派发阶段（下载、安装、启动）：Agent 上报 TaskStarted 后才记为 running（#started）。
-		await step.tx
-			.update(tasks)
-			.set({
-				status: "dispatched",
-				inputs,
-				referencedFeishuBots: content.referencedFeishuBots,
-				leaseExpiresAt: this.#leaseFrom(step.now),
-			})
-			.where(eq(tasks.id, task.id));
-		step.touchedRuns.add(run.id);
-		// 任务凭据：只在这次尝试有效，SDK 下载产物用（ADR 0029「凭据」）；和「派发中」的状态在同一个事务里。
-		const taskToken = await mintTaskCredential(
-			step.tx,
-			{ id: task.id, projectId: run.projectId },
-			conn.credentialId,
-			step.now,
-		);
-		return create(ServerMessageSchema, {
-			body: { case: "assign", value: { ...content.assign, taskToken } },
-		});
-	}
-
-	/**
-	 * 回答这个任务的派发内容：本链的作用域、`${{ run.state }}`（ADR 0031：只在这个节点的输入里引用它时才读运行状态，
-	 * 读取和把这次尝试记为「准备中」在同一个事务里，没有引用它的节点的派发没有多出任何查询）、派发内容（assign-content.ts）。
-	 *
-	 * 准备这个任务的内容时出错，不能让整个派发的事务回滚：回滚之后这台 Agent 上排在它后面的任务全部派发不出去，
-	 * 每次扫描又从它开始重来。所以出错就让这个任务以 config_error 失败（不重试），错误信息写明原因，同一个事务里别的任务照常派发：
-	 * - 读运行状态：在保存点里读，数据库报错也只回滚到这里（事务不会中止），转成 {@link RunStateError}；
-	 * - 其余的 JS 错误（解析、序列化、元信息不合法……）：按「准备派发内容时出错：原因」失败；
-	 * - 没有保存点保护时数据库报错（事务已经中止，再写什么都会失败）原样抛出，不是这个任务的问题，和以前一样。
-	 */
-	async #assignContent(
-		step: Step,
-		conn: AgentConnection,
-		task: TaskRow,
-		at: {
-			run: RunRow;
-			chain: ChainRow;
-			plan: ChainPlan;
-			index: number;
-			node: PackageNode;
-			packageVersion: string;
-		},
-	): Promise<AssignContent> {
-		try {
-			const scope = await this.chain.scope(step, at.run, at.chain, at.plan, at.index);
-			if (referencesRunState(at.node.inputs)) {
-				scope.runState = await this.#runState(step.tx, at.run.id, {
-					chain_instance_id: at.chain.id,
-					node_id: at.node.id,
-				});
-			}
-			return await this.deps.assignContent(step.tx, {
-				task,
-				project: at.run.projectId,
-				node: at.node,
-				packageVersion: at.packageVersion,
-				scope,
-				target: conn,
-				grantedAgents: at.run.grantedAgents,
-			});
-		} catch (error) {
-			if (error instanceof RunStateError) {
-				return { ok: false, kind: "config_error", message: error.message };
-			}
-			if (isDatabaseError(error)) throw error;
-			return {
-				ok: false,
-				kind: "config_error",
-				message: `准备派发内容时出错：${rootMessage(error)}`,
-			};
-		}
-	}
-
-	/** 读这次运行此刻的状态：在保存点里读，出错（含数据库报错）时只回滚到保存点，转成 {@link RunStateError}。 */
-	async #runState(tx: Tx, runId: string, self: SelfNode): Promise<RunState> {
-		try {
-			return await tx.transaction((savepoint) => runStateForDispatch(savepoint, runId, self));
-		} catch (error) {
-			if (error instanceof RunStateError) throw error;
-			throw new RunStateError(
-				`解析 \${{ run.state }} 失败：读取这次运行的状态时出错：${rootMessage(error)}`,
-			);
-		}
+	dispatch(agent: AgentRef): Promise<void> {
+		return this.#rounds.dispatch(agent);
 	}
 
 	/**

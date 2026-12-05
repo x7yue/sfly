@@ -68,6 +68,16 @@ _INPUT_TYPES = (
 )
 
 
+#: 一个节点最多声明这么多个「Agent」类型的输入（`AgentName`）：和控制面发布节点包时的上限同值，
+#: 改它要一起改（packages/orchestration/src/agent-inputs.ts 的 `MAX_AGENT_INPUTS`）。
+MAX_AGENT_INPUTS = 64
+
+
+def _is_agent_input(prop: JsonSchema) -> bool:
+    options = [prop, *prop.get("anyOf", [])]
+    return any(isinstance(o, dict) and o.get("x-sfly-type") == "agent" for o in options)
+
+
 #: 输入（和输出字段）的说明最多这么多个 Unicode 字符；Python 的 `len` 数的就是 Unicode 字符。
 MAX_DOC_LENGTH = 500
 
@@ -282,6 +292,10 @@ def input_schema(fn: Any, label: str) -> JsonSchema:
         else:
             prop["default"] = _json_default(param.default, where)
         properties[param.name] = prop
+
+    agent_inputs = sum(1 for prop in properties.values() if _is_agent_input(prop))
+    if agent_inputs > MAX_AGENT_INPUTS:
+        raise ScanError(f"{label} 的「Agent」类型的输入超过上限 {MAX_AGENT_INPUTS} 个")
 
     schema: JsonSchema = {"type": "object", "properties": properties}
     if required:

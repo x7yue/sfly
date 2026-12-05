@@ -1,9 +1,12 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import {
+	agentInputLimitProblem,
 	referencedAgents as agentsInInputs,
+	countReferencedAgents,
 	effectiveTimeout,
 	InvalidReferenceError,
 	inputProblems,
+	MAX_AGENT_INPUTS,
 	nodeNameWithId,
 	nodeTimeoutProblem,
 	type ResolveScope,
@@ -11,7 +14,14 @@ import {
 	resolveInputs,
 } from "@sfly/orchestration";
 import type { AssignTaskSchema } from "@sfly/proto";
-import { DEV_VERSION, type PackageMetadata } from "@sfly/schema";
+import {
+	DEV_VERSION,
+	DiagnosticBudget,
+	MAX_SERVER_MESSAGE_BYTES,
+	type PackageMetadata,
+	scanJson,
+	TASK_TOKEN_LENGTH,
+} from "@sfly/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import type { PeerTickets } from "../agents/peer-tickets.js";
 import { artifactLimitForWire } from "../artifacts/artifact-store.js";
@@ -23,6 +33,14 @@ import { agentRequirementProblem } from "../packages/requires-agent.js";
 import { sdkRequirementProblem } from "../packages/requires-sdk.js";
 import { type ProjectId, readableProjects } from "../projects/project-id.js";
 import { agentAllowed } from "../sessions/session-grants.js";
+import {
+	type AssignFields,
+	assignTooLargeMessage,
+	assignWireBytes,
+	maxWireBody,
+	overflowedWire,
+	type WireCount,
+} from "./assign-size.js";
 import type { PackageNode } from "./chain.js";
 import { isAlways } from "./failures.js";
 import { resolveReferencedAgents } from "./referenced-agents.js";
@@ -49,6 +67,8 @@ export interface AssignRequest {
 	 * null 或不给时不限制。
 	 */
 	grantedAgents?: readonly string[] | null;
+	/** 诊断扫描共用的额度（dispatch-queue.ts）；不给时这次检查用自己的一份。 */
+	diagnostics?: DiagnosticBudget;
 }
 
 /**
@@ -60,6 +80,13 @@ export interface AssignRequest {
 export type AssignContent =
 	| {
 			ok: true;
+			/** 整条派发消息的大小（派发前检查数出来的）。 */
+			wire: WireCount;
+			/** 输入处理的工作量。 */
+			inputsScanWork: number;
+			stringifyChars: number;
+			/** 「Agent」类型输入里值非空的个数（去重前）。 */
+			refItems: number;
 			inputs: Record<string, unknown>;
 			referencedFeishuBots: string[];
 			assign: MessageInitShape<typeof AssignTaskSchema>;
@@ -69,6 +96,10 @@ export type AssignContent =
 			kind: "config_error" | "env_error";
 			message: string;
 			inputs?: Record<string, unknown>;
+			/** 因为消息太大失败时检查数过的大小；其它失败没有。 */
+			wire?: WireCount;
+			inputsScanWork?: number;
+			refItems?: number;
 	  };
 
 /**
@@ -89,12 +120,19 @@ export function createAssignContent(
 		artifactLimitBytes: number;
 	},
 	tickets: { peers: Pick<PeerTickets, "forTask">; clock: Clock },
+	options: {
+		/** 派发前数消息大小的函数和上限；只有测试替换。 */
+		wireBytes?: (assign: AssignFields, tokenBytes: number, limit: number) => WireCount;
+		limit?: number;
+	} = {},
 ): AssignContentOf {
+	const wireBytes = options.wireBytes ?? assignWireBytes;
+	const limit = options.limit ?? MAX_SERVER_MESSAGE_BYTES;
 	// 造这个函数时就换算（不合格的值在这里抛出，不留到派发时）：每个任务下发同一个上限。
 	const artifactLimit = artifactLimitForWire(urls.artifactLimitBytes);
 	return async (
 		tx,
-		{ task, project, node, packageVersion, scope, target, grantedAgents = null },
+		{ task, project, node, packageVersion, scope, target, grantedAgents = null, diagnostics },
 	) => {
 		let inputs: Record<string, unknown>;
 		try {
@@ -141,6 +179,10 @@ export function createAssignContent(
 			(sdkRequirementProblem(metadata, pkg, self) ?? agentRequirementProblem(metadata, pkg, self));
 		if (versionProblem) return { ok: false, kind: "env_error", message: versionProblem };
 		const type = metadata?.nodes?.find((n) => n.name === node.node);
+		// 引用的 Agent 个数有上限：先于任何按引用个数建数组、查库、签票据的工作。
+		const referencedItems = type ? countReferencedAgents(type.inputs, inputs, MAX_AGENT_INPUTS) : 0;
+		const tooMany = agentInputLimitProblem(nodeNameWithId(node), referencedItems);
+		if (tooMany !== undefined) return { ok: false, kind: "config_error", message: tooMany };
 		const problems = type ? inputProblems(type.inputs, inputs, { allowNull: isAlways(node) }) : [];
 		if (problems.length > 0) {
 			return { ok: false, kind: "config_error", message: problems.join("; "), inputs };
@@ -192,30 +234,63 @@ export function createAssignContent(
 			...agent,
 			ticket: tickets.peers.forTask(attempt, project, target.name, agent.name ?? "", now),
 		}));
+		const tooLarge = (wire: WireCount, inputsScanWork: number): AssignContent => {
+			const { message } = assignTooLargeMessage({
+				subject: `节点 ${nodeNameWithId(node)}`,
+				inputs,
+				budget: diagnostics ?? new DiagnosticBudget(2 * limit),
+				lowerBound: wire.lowerBound,
+				limit,
+			});
+			return {
+				ok: false,
+				kind: "config_error",
+				message,
+				wire,
+				inputsScanWork,
+				refItems: referencedItems,
+			};
+		};
+		// 放不进一条消息的输入不序列化，任务以 config_error 失败。
+		const scan = new DiagnosticBudget(maxWireBody(limit));
+		const inputsSize = scanJson(inputs, scan);
+		const inputsScanWork = scan.unitsRead + scan.nodes;
+		if (!inputsSize.complete) {
+			return tooLarge(overflowedWire(limit, inputsSize.bytes, 0), inputsScanWork);
+		}
+		const inputsJson = JSON.stringify(inputs);
+		const assign: AssignFields = {
+			taskId: task.id,
+			attempt: task.attempt,
+			package: node.package,
+			packageVersion,
+			node: node.node,
+			inputsJson,
+			// 场景里这个节点写的 → 节点类型声明的 → 平台默认的 1 小时（docs/SEMANTICS.md §3.3）。
+			timeoutSeconds,
+			runId: task.runId,
+			nodeId: node.id,
+			packageSha256: archive?.sha256 ?? "",
+			packageUrl: archive
+				? urls.packageArchiveUrl(archive.projectId, node.package, packageVersion)
+				: "",
+			artifactUploadUrl: urls.artifactUploadUrl(task.id),
+			artifactLimitBytes: artifactLimit,
+			referencedAgents,
+			referencedFeishuBots: bots,
+		};
+		// 整条消息超过 Agent 一次能收的大小：不派发，任务以 config_error 失败（不重试、不记输入）。
+		const wire = wireBytes(assign, TASK_TOKEN_LENGTH, limit);
+		if (wire.overflow) return tooLarge(wire, inputsScanWork);
 		return {
 			ok: true,
+			wire,
+			inputsScanWork,
+			stringifyChars: inputsJson.length,
+			refItems: referencedItems,
 			inputs,
 			referencedFeishuBots: bots,
-			assign: {
-				taskId: task.id,
-				attempt: task.attempt,
-				package: node.package,
-				packageVersion,
-				node: node.node,
-				inputsJson: JSON.stringify(inputs),
-				// 场景里这个节点写的 → 节点类型声明的 → 平台默认的 1 小时（docs/SEMANTICS.md §3.3）。
-				timeoutSeconds,
-				runId: task.runId,
-				nodeId: node.id,
-				packageSha256: archive?.sha256 ?? "",
-				packageUrl: archive
-					? urls.packageArchiveUrl(archive.projectId, node.package, packageVersion)
-					: "",
-				artifactUploadUrl: urls.artifactUploadUrl(task.id),
-				artifactLimitBytes: artifactLimit,
-				referencedAgents,
-				referencedFeishuBots: bots,
-			},
+			assign,
 		};
 	};
 }

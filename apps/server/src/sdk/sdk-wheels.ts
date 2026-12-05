@@ -11,7 +11,10 @@ export type SdkWheel = VersionedFile;
 const WHEEL = /^sfly-([0-9][^-]*)-py3-none-any\.whl$/;
 
 /** 目录里的 SDK 运行时 wheel；目录不存在时为空。 */
-export const loadSdkWheels = (dir: string | undefined) => loadVersionedFiles(dir, WHEEL);
+export const loadSdkWheels = (
+	dir: string | undefined,
+	onSkipped?: (filenameLength: number) => void,
+) => loadVersionedFiles(dir, WHEEL, onSkipped);
 
 /** SDK wheel 的下载地址（对 Agent 可见）。 */
 export const sdkWheelUrl = (publicHttpUrl: string, wheel: SdkWheel) =>

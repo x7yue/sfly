@@ -10,7 +10,7 @@ import {
 	randomBytes,
 	sign,
 } from "node:crypto";
-import { eq, lt } from "drizzle-orm";
+import { eq, lt, sql } from "drizzle-orm";
 import type { Db } from "../db/database.js";
 import { peerTicketKeys } from "../db/peer-ticket-schema.js";
 
@@ -24,6 +24,27 @@ export const TASK_TICKET_GRACE_MS = 10 * 60 * 1000;
 export const PUBLISH_LEAD_MS = 2 * 60 * 1000;
 /** 控制面多久看一次库里的钥匙：管理命令轮换之后，新公钥最晚这么久推给在线的 Agent。 */
 export const REFRESH_MS = 30 * 1000;
+
+/** 同时公布的钥匙最多这么多把（Welcome、PeerKeys 里的公钥；每把 54 字节）。 */
+const MAX_PUBLISHED_PEER_KEYS = 64;
+
+/** 公布中的钥匙已经有 {@link MAX_PUBLISHED_PEER_KEYS} 把时再轮换（不带 `--revoke-old`）。 */
+export class PeerKeyLimitError extends Error {
+	override readonly name = "PeerKeyLimitError";
+	constructor() {
+		super(
+			`公布中的钥匙已有 ${MAX_PUBLISHED_PEER_KEYS} 把（旧钥匙最长保留 7 天，短时间内轮换太多次）：用 --revoke-old 立即停用旧钥匙，或等旧钥匙停用后再轮换`,
+		);
+	}
+}
+
+/** 公布的钥匙被截到 {@link MAX_PUBLISHED_PEER_KEYS} 把时报告：库里有几把、公布几把、签名钥匙的编号、被截掉的最早启用时间。 */
+export interface PeerKeysTruncated {
+	readonly stored: number;
+	readonly published: number;
+	readonly signingKid: string | undefined;
+	readonly oldestDroppedActivatesAt: Date;
+}
 
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
@@ -144,23 +165,31 @@ export function signTicket(
 export class PeerTickets {
 	#keys: Key[];
 	readonly #privateKeys = new Map<string, KeyObject>();
+	/** 上一次报告截断时被截掉的钥匙编号：同一批不重复报告。 */
+	#truncationReported = "";
 
 	private constructor(
 		readonly db: Db,
 		readonly vaultKey: Buffer,
 		keys: Key[],
+		private readonly onTruncated?: (event: PeerKeysTruncated) => void,
 	) {
 		this.#keys = keys;
 	}
 
 	/** 读出库里的钥匙；一把可用的都没有（第一次启动）就生成一把，立即启用。 */
-	static async open(db: Db, vaultKey: Buffer, now: Date): Promise<PeerTickets> {
+	static async open(
+		db: Db,
+		vaultKey: Buffer,
+		now: Date,
+		onTruncated?: (event: PeerKeysTruncated) => void,
+	): Promise<PeerTickets> {
 		let keys = await db.select().from(peerTicketKeys);
 		if (signingKey(keys, now) === undefined) {
 			await db.insert(peerTicketKeys).values(generate(vaultKey, now, now));
 			keys = await db.select().from(peerTicketKeys);
 		}
-		return new PeerTickets(db, vaultKey, keys);
+		return new PeerTickets(db, vaultKey, keys, onTruncated);
 	}
 
 	/** 重新读库里的钥匙。返回此刻公布的公钥和读之前比有没有变（轮换、到了停用时间）。 */
@@ -176,12 +205,40 @@ export class PeerTickets {
 			.join(",");
 	}
 
-	/** 此刻公布的公钥（Welcome、PeerKeys）：没到停用时间的都算，包括轮换后还没启用的新钥匙。 */
+	/**
+	 * 此刻公布的公钥（Welcome、PeerKeys）：没到停用时间的都算，包括轮换后还没启用的新钥匙，按启用时间升序。
+	 * 最多 {@link MAX_PUBLISHED_PEER_KEYS} 把（`rotatePeerKey` 不会让库里超过它，这里兜底更旧版本写进去的超量）：
+	 * 超过时当前的签名钥匙一定保留，其余按启用时间从新到旧补满；被截掉的旧钥匙签过的票据在 Agent 那里验不过。
+	 */
 	published(now: Date): PublishedKey[] {
-		return this.#keys
+		const live = this.#keys
 			.filter((k) => published(k, now))
-			.sort((a, b) => a.activatesAt.getTime() - b.activatesAt.getTime())
-			.map((k) => ({ kid: k.kid, publicKey: new Uint8Array(k.publicKey) }));
+			.sort((a, b) => a.activatesAt.getTime() - b.activatesAt.getTime());
+		let chosen = live;
+		if (live.length > MAX_PUBLISHED_PEER_KEYS) {
+			const signing = signingKey(this.#keys, now);
+			const others = live.filter((k) => k !== signing);
+			const keep = new Set(
+				others.slice(others.length - (MAX_PUBLISHED_PEER_KEYS - (signing ? 1 : 0))),
+			);
+			if (signing) keep.add(signing);
+			chosen = live.filter((k) => keep.has(k));
+			this.#reportTruncated(live, chosen, signing);
+		}
+		return chosen.map((k) => ({ kid: k.kid, publicKey: new Uint8Array(k.publicKey) }));
+	}
+
+	#reportTruncated(live: readonly Key[], chosen: readonly Key[], signing: Key | undefined): void {
+		const dropped = live.filter((k) => !chosen.includes(k));
+		const signature = dropped.map((k) => k.kid).join(",");
+		if (signature === this.#truncationReported) return;
+		this.#truncationReported = signature;
+		this.onTruncated?.({
+			stored: live.length,
+			published: chosen.length,
+			signingKid: signing?.kid,
+			oldestDroppedActivatesAt: dropped[0]?.activatesAt ?? new Date(0),
+		});
 	}
 
 	/** 签一张票据。到期时间不超过签发后 {@link TICKET_MAX_MS}。 */
@@ -251,8 +308,14 @@ export async function rotatePeerKey(
 	const retiresAt = revokeOld ? now : new Date(activatesAt.getTime() + TICKET_MAX_MS);
 	const key = generate(vaultKey, activatesAt, now);
 	await db.transaction(async (tx) => {
+		// 先让所有轮换者排队、再读再数：后到的事务要看得到前一个事务刚插入的那一行。
+		await tx.execute(
+			sql`select pg_advisory_xact_lock(hashtextextended(${"sfly:peer_ticket_keys:rotate"}, 0))`,
+		);
 		const keys = await tx.select().from(peerTicketKeys).for("update");
-		for (const old of keys.filter((k) => published(k, now))) {
+		const live = keys.filter((k) => published(k, now));
+		if (!revokeOld && live.length >= MAX_PUBLISHED_PEER_KEYS) throw new PeerKeyLimitError();
+		for (const old of live) {
 			const until = old.retiresAt && old.retiresAt < retiresAt ? old.retiresAt : retiresAt;
 			await tx
 				.update(peerTicketKeys)
