@@ -157,6 +157,11 @@ jobs:
           SFLY_REQUIRE_KNIP: "1"
       - name: Typecheck
         run: pnpm typecheck:ts
+      # 比较的基线怎么取（#916）：scripts/proto-breaking.sh 的说明。要 buf，py 作业没有它，在这里跑；SFLY_REQUIRE_BUF=1：没有 buf 时失败，不跳过。
+      - name: Protobuf breaking check tests
+        run: uv run --locked pytest -v -rs scripts/tests/test_proto_breaking.py
+        env:
+          SFLY_REQUIRE_BUF: "1"
       - name: Protobuf breaking check
         run: pnpm proto:breaking
         env:

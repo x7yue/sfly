@@ -183,7 +183,7 @@ sfly-package.json     元信息：包名、版本、Python 版本要求、节点
 | `sfly dev <path>` | 让本机 Agent 以可编辑方式安装本地源码目录，注册为 `包名@dev` |
 | `sfly debug <节点>` | 本地调试：在当前项目环境里用 Agent 同一个执行器执行节点，不经过控制面和 Agent |
 
-`sfly dev` 通过 Agent 的本地 Unix socket（`--dev-socket`，默认 `$SFLY_HOME/work/agent.sock`，只在本机可访问）通知 Agent；这是 CLI 与本机 Agent 之间的本地接口，不经过控制面。
+`sfly dev` 通过 Agent 的本地 Unix socket（`--dev-socket`，默认 `$SFLY_HOME/work/agent.sock`，只在本机可访问）通知 Agent；这是 CLI 与本机 Agent 之间的本地接口，不经过控制面。本地 socket 在连上控制面之前就开了，而 uv 和共享 venv 要收到 Welcome 之后才准备：这段时间里（uv 或共享 venv 还不存在）`sfly dev` 等环境准备完成再加载，最多等 5 分钟，超时回「Agent 还在准备环境」（`agent/src/readiness.rs`，#1133）；uv 和共享 venv 都已经在时（重启、断线重连）不等。
 
 **操作平台的命令（#238）**：人和 AI 编程助手用同一套命令，经控制面根路径上的 HTTP 接口（与 `sfly publish` 相同）查看和操作平台。
 
