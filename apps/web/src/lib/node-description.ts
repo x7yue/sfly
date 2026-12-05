@@ -5,7 +5,7 @@
 export const descriptionParagraphs = (description: string | undefined): string[] =>
 	(description ?? "")
 		.split(/\n\s*\n/)
-		.map((paragraph) => paragraph.replace(/\s*\n\s*/g, " ").trim())
+		.map((paragraph) => paragraph.replace(/\s+/g, (run) => (run.includes("\n") ? " " : run)).trim())
 		.filter((paragraph) => paragraph !== "");
 
 /** 说明的第一段：菜单和节点包管理页在标题下面显示它；全文在检查器的「说明」页。 */
