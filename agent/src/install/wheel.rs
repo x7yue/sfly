@@ -1,5 +1,4 @@
-//! 节点包归档里的 wheel：取出它，检查它，读它的 METADATA（版本、Requires-Dist）。
-//! 从归档里读出来的字节都有上限（[`Limits`]），数的是实际读出来的。
+//! 节点包归档里的 wheel：取出它，检查它，读它的 METADATA（版本、Requires-Dist）；读出的字节有上限（[`Limits`]）。
 
 use std::fs::File;
 use std::io;
@@ -122,8 +121,7 @@ pub(super) fn extract_wheel(
     Ok(path)
 }
 
-/// 检查 wheel 里的文件数、每个文件和全部文件解压后的字节数：把每个文件解压一遍、只数字节不留内容，超过上限就停。
-/// 这些文件之后由 uv 解开写进共享 venv，在它动手之前先在这里设个上限。
+/// 在 uv 解开 wheel 之前检查它的文件数和解压后的大小，超过上限就停。
 pub(super) fn check_wheel(wheel: &Path, limits: &Limits) -> Result<(), String> {
     let mut file = File::open(wheel).map_err(|e| format!("读取 wheel 失败：{e}"))?;
     check_directory(&mut file, limits, "wheel")?;

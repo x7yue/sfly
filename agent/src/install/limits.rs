@@ -1,12 +1,8 @@
-//! 节点包归档的解压上限。
-//!
-//! 归档来自节点包的发布者，里面的大小、文件数都是它自己写的：条目头里自报的大小不作数，这里数的是实际读出来的字节，
-//! 超过上限就停下，不会按自报的大小先分配内存或磁盘。读 zip 之前先看结束记录里自报的文件数和目录大小
-//! （[`check_directory`]）：`zip` 打开归档时按它们建整张文件表。
+//! 节点包归档的解压上限：按实际读出的字节计数，超过就停。
 
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
-/// 上限。上限留了余量：样例包、测试包、标准包的实测值比它小几个数量级。
+/// 节点包归档的各项上限。
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     /// 下载下来的整个归档（压缩后的字节数）。控制面接收归档的上限也是它。
@@ -83,8 +79,7 @@ const END_SIGNATURE: [u8; 4] = *b"PK\x05\x06";
 const END_RECORD: usize = 22;
 const MAX_COMMENT: u64 = 65_535;
 
-/// 打开 zip 之前先看结束记录：自报的文件数、目录大小超过上限，或者用了 zip64 的扩展，就不打开。
-/// 结束记录后面最多跟 64 KiB 的注释，在这一段里出现的每一个结束记录的标记都看（`zip` 在这一段里找，找不到合适的会换前一个）。
+/// 打开 zip 之前先看结束记录，目录超过上限就不打开。
 pub(super) fn check_directory(
     reader: &mut (impl Read + Seek),
     limits: &Limits,
