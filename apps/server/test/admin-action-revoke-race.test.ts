@@ -60,9 +60,7 @@ describe("并发的吊销：只有写成的那一个算做了什么", () => {
 		const blocker = new pg.Client({ connectionString: cp.database.url });
 		// 看等待者的连接不在事务里（事务里的 pg_stat_activity 是事务开始时的快照）。
 		const observer = new pg.Client({ connectionString: cp.database.url });
-		await blocker.connect();
-		await observer.connect();
-		let requests: Promise<{ status: number }>[] = [];
+		let settled: Promise<unknown> = Promise.resolve();
 		let released = false;
 		const release = async () => {
 			if (released) return;
@@ -70,10 +68,15 @@ describe("并发的吊销：只有写成的那一个算做了什么", () => {
 			await blocker.end().catch(() => {});
 		};
 		try {
+			// 两次连接都在 try 里：第二次失败时 finally 也关掉已经连上的第一个（没连上的 end() 什么都不做）。
+			await blocker.connect();
+			await observer.connect();
 			const pid = await backendPid(blocker);
 			await blocker.query("begin");
 			await blocker.query(`select 1 from "${table}" where ${where} for update`);
-			requests = [fire(), fire()];
+			const requests = [fire(), fire()];
+			// 发起后立刻接上拒绝处理：轮询期间请求因网络错误提前失败，不算「未处理的拒绝」；放锁之后在 catch 里等它们收尾。
+			settled = Promise.allSettled(requests);
 			await expect.poll(() => blockedBy(observer, pid)).toBe(2);
 			await blocker.query("commit");
 			const statuses = (await Promise.all(requests)).map((res) => res.status);
@@ -89,11 +92,11 @@ describe("并发的吊销：只有写成的那一个算做了什么", () => {
 		} catch (error) {
 			// 先断开持锁的连接（锁随之释放），等两个请求做完，再报原来的错。
 			await release();
-			await Promise.allSettled(requests);
+			await settled;
 			throw error;
 		} finally {
 			await release();
-			await observer.end();
+			await observer.end().catch(() => {});
 		}
 	};
 
