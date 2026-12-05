@@ -5,6 +5,7 @@ import type { ParamDeclaration, StoredOrchestrationDocument } from "@sfly/schema
 import { eq } from "drizzle-orm";
 import { runs } from "../db/schema.js";
 import {
+	type MaskTally,
 	maskParams,
 	maskRecord,
 	type SecretSet,
@@ -219,9 +220,10 @@ export class WriteMasking {
 		step: Step,
 		run: RunRow,
 		value: Record<string, unknown>,
+		tally?: MaskTally,
 	): Promise<Record<string, unknown>> {
 		const set = await this.set(step, run);
-		return set ? maskRecord(value, set) : value;
+		return set ? maskRecord(value, set, tally) : value;
 	}
 
 	/** 错误信息、错误位置。 */

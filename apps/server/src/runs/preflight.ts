@@ -1,7 +1,10 @@
 import {
+	agentInputLimitProblem,
 	agentInputs,
 	blocksTrigger,
+	countAgentInputs,
 	feishuBotInputs,
+	MAX_AGENT_INPUTS,
 	nodeNameWithId,
 	referencedAgents,
 	referencesIn,
@@ -190,6 +193,7 @@ export function createPreflight(deps: {
 			}
 			const type = metadata.nodes.find((n) => n.name === node.node);
 			if (!type || metadata.requires_agent === undefined) continue;
+			if (countAgentInputs(type.inputs, MAX_AGENT_INPUTS) > MAX_AGENT_INPUTS) continue;
 			for (const { input, agent } of referencedAgents(type.inputs, node.inputs)) {
 				if (referencesIn(agent).length > 0) continue;
 				constants.push({
@@ -286,6 +290,7 @@ export function createParamsCheck(): ParamsCheck {
 	return async (db, project, doc, session, plan, params, origins) => {
 		const locked = await lockedPackages(db, project, doc, session);
 		const wanted: AgentReference[] = [];
+		const limitProblems: PreflightProblem[] = [];
 		const bots: BotToCheck[] = [];
 		// 触发时请求体里的值是请求体的样子，运行里从库里读回来的是 jsonb 的样子（对象的键重新排过）：算大小之前先变成库里读回来的样子，
 		// 触发时算的和运行里算的才是同一份值（#632）。预设、默认值、常量本来就是从库里读的。
@@ -299,11 +304,18 @@ export function createParamsCheck(): ParamsCheck {
 				const metadata = locked.get(node.package);
 				const type = metadata?.nodes.find((n) => n.name === node.node);
 				if (!metadata || !type) continue;
+				const tooMany = agentInputLimitProblem(
+					nodeNameWithId(node),
+					countAgentInputs(type.inputs, MAX_AGENT_INPUTS),
+				);
+				if (tooMany !== undefined) {
+					limitProblems.push({ code: "agent_inputs_too_many", message: tooMany, node_id: node.id });
+				}
 				const requirement = {
 					metadata,
 					pkg: { name: node.package, version: doc.packages[node.package] ?? "" },
 				};
-				for (const input of agentInputs(type.inputs)) {
+				for (const input of tooMany === undefined ? agentInputs(type.inputs) : []) {
 					const value = node.inputs[input];
 					if (typeof value !== "string" || referencesIn(value).length === 0) continue;
 					const agent = resolved(value, known);
@@ -339,6 +351,7 @@ export function createParamsCheck(): ParamsCheck {
 		const tooLarge =
 			fixedSecretSizeProblem(plan) ?? secretSizeProblem(chains, { kind: "trigger" }, secrets);
 		return [
+			...limitProblems,
 			...(await checkReferencedAgents(db, project, wanted)).problems,
 			...(await checkFeishuBots(db, project, bots)),
 			...paramInputTypeProblems(

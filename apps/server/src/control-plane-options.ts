@@ -1,4 +1,5 @@
 // 控制面的启动选项（startControlPlane，control-plane.ts）：main.ts 把环境变量换成它们交进来（config/env-settings.ts）。
+
 import type { FastifyServerOptions } from "fastify";
 import type { AgentBinaryFiles } from "./agent-binaries/agent-binaries.js";
 import type { InitialAdmin } from "./auth/bootstrap.js";
@@ -6,6 +7,7 @@ import type { LoginThrottleOptions } from "./auth/login-throttle.js";
 import type { ScryptParams } from "./auth/password.js";
 import type { PasswordGateOptions } from "./auth/password-gate.js";
 import type { Clock } from "./clock.js";
+import type { DispatchHooks } from "./engine/dispatch-hooks.js";
 import type { FeishuClientOptions } from "./feishu/feishu-client.js";
 import type { HandshakeTimers } from "./gateway/agent-gateway.js";
 import type { SessionRow } from "./sessions/session-store.js";
@@ -32,6 +34,10 @@ export interface ControlPlaneOptions extends FeishuClientOptions {
 	agentHandshakeTimers?: HandshakeTimers;
 	/** 认证通过之前每一条消息最多多少字节（默认 1 MiB，#724）：测试里用小的试超限。 */
 	agentHandshakeMaxBytes?: number;
+	/** Welcome 的大小上限；测试里换成很小的值。 */
+	welcomeMaxBytes?: number;
+	/** 派发的注入口（测试用，默认不设）：各项上限、检查和编码的替换、探针（engine/dispatch-hooks.ts）。 */
+	dispatchHooks?: DispatchHooks;
 	/** Agent 网关同时开着的连接数上限（默认 4096，#724）。 */
 	agentMaxConnections?: number;
 	/** 同一个来源上同时没完成握手的连接数上限（默认 256，#724）。 */

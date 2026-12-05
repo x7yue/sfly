@@ -27,6 +27,7 @@ import {
 	gatewayUrlFrom,
 	type HttpUrlRule,
 	httpUrlFromEnv,
+	MAX_ADDRESS_SETTING_CHARS,
 } from "./url-setting.js";
 
 /**
@@ -171,6 +172,7 @@ const PUBLIC_URL_RULE: HttpUrlRule = {
 	requirement:
 		"要写成带协议和主机的 http 或 https 地址（例如 https://sfly.example.com，不带用户名密码、? 和 #）",
 	strict: true,
+	maxChars: MAX_ADDRESS_SETTING_CHARS,
 };
 /** Agent 网关（gRPC）的对外地址：主机加端口。 */
 const PUBLIC_GRPC_URL_RULE: HttpUrlRule = {
@@ -189,6 +191,7 @@ const PYPI_MIRROR_RULE: HttpUrlRule = {
 	strict: false,
 	allowFile: true,
 	allowAbsolutePath: true,
+	maxChars: MAX_ADDRESS_SETTING_CHARS,
 };
 /**
  * GitHub Release 镜像：下发给 Agent 安装 uv（curl 下载安装脚本）、下载 Python（uv 的 `UV_PYTHON_INSTALL_MIRROR`）用，
@@ -199,6 +202,7 @@ const GITHUB_MIRROR_RULE: HttpUrlRule = {
 		"要写成 http 或 https 地址（例如 https://mirrors.ustc.edu.cn/github-release），或者 file:// 地址（本地目录，例如 file:///mnt/mirror/github-release）",
 	strict: false,
 	allowFile: true,
+	maxChars: MAX_ADDRESS_SETTING_CHARS,
 };
 
 /** 这一份检查读的字符串类环境变量（报错回显的测试按它逐个检查，新加的变量要进这张清单，也要进测试里的表）。 */

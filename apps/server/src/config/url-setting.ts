@@ -24,10 +24,24 @@ export interface HttpUrlRule {
 	readonly allowFile?: boolean;
 	/** true：也认绝对路径（`/mnt/mirror/pypi/simple`，uv 的 `--default-index` 认）。 */
 	readonly allowAbsolutePath?: boolean;
+	/** 地址最多多少个字符（UTF-16 码元）；不给就不限。放在所有写法检查之前，绝对路径和 `file://` 也受它管。 */
+	readonly maxChars?: number;
+}
+
+/** 能进 Welcome 的地址类设置，每个最多这么多个字符。 */
+export const MAX_ADDRESS_SETTING_CHARS = 2048;
+
+/** 地址超过 `limit` 个字符时的说明（不回显值）；没超过时是 undefined。 */
+function addressLengthProblem(length: number, limit: number): string | undefined {
+	return length > limit ? `不能超过 ${limit} 个字符` : undefined;
 }
 
 /** 地址不合要求的原因；合要求时是 undefined。 */
 function httpUrlProblem(text: string, rule: HttpUrlRule): string | undefined {
+	if (rule.maxChars !== undefined) {
+		const tooLong = addressLengthProblem(text.length, rule.maxChars);
+		if (tooLong !== undefined) return tooLong;
+	}
 	if (rule.allowAbsolutePath && text.startsWith("/")) return undefined;
 	const file = rule.allowFile === true && FILE_PREFIX.test(text);
 	if (!HTTP_PREFIX.test(text) && !file) {
@@ -123,4 +137,37 @@ export function databaseUrlFromEnv(raw: string | undefined): string {
  */
 export function gatewayUrlFrom(publicHttpUrl: string, port: number | string): string {
 	return `http://${new URL(publicHttpUrl).hostname}:${port}`;
+}
+
+/** 控制面版本号最多多少个码元（进 Welcome 的 `target_agent_version`）。 */
+const MAX_VERSION_CHARS = 128;
+
+/**
+ * 启动选项里能进 Welcome 的地址、版本号的长度检查（环境变量那条路径在 `readEnvSettings` 里按同一个上限检查）：
+ * `derivedPublicUrl` 是没配对外地址时按主机名拼出来的最终地址。写明选项名和上限，不回显值。
+ */
+export function addressOptionProblems(options: {
+	publicHttpUrl?: string | undefined;
+	pypiMirror?: string | undefined;
+	githubReleaseMirror?: string | undefined;
+	version?: string | undefined;
+	derivedPublicUrl: string;
+}): string[] {
+	const problems: string[] = [];
+	const finalUrl = (options.publicHttpUrl ?? options.derivedPublicUrl).replace(/\/+$/, "");
+	for (const [name, value] of [
+		["publicHttpUrl", finalUrl],
+		["pypiMirror", options.pypiMirror],
+		["githubReleaseMirror", options.githubReleaseMirror],
+	] as const) {
+		const problem =
+			value === undefined
+				? undefined
+				: addressLengthProblem(value.length, MAX_ADDRESS_SETTING_CHARS);
+		if (problem !== undefined) problems.push(`${name} ${problem}`);
+	}
+	if (options.version !== undefined && options.version.length > MAX_VERSION_CHARS) {
+		problems.push(`version 不能超过 ${MAX_VERSION_CHARS} 个字符`);
+	}
+	return problems;
 }

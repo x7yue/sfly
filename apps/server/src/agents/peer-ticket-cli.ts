@@ -13,7 +13,7 @@ import { vaultKey } from "../db/vault-schema.js";
 import { parseProjectId } from "../projects/project-id.js";
 import { openVaultKey } from "../secrets/vault-key.js";
 import { describeError } from "../util/output.js";
-import { PeerTickets, rotatePeerKey } from "./peer-tickets.js";
+import { PeerKeyLimitError, PeerTickets, rotatePeerKey } from "./peer-tickets.js";
 
 export const PEER_TICKET_LOG = "peer-tickets.log";
 const DEFAULT_MINUTES = 10;
@@ -72,7 +72,14 @@ export async function runPeerTicketCommand(
 			return 1;
 		}
 		if (parsed.kind === "rotate") {
-			const rotated = await rotatePeerKey(db, key, now(), parsed.revokeOld);
+			let rotated: Awaited<ReturnType<typeof rotatePeerKey>>;
+			try {
+				rotated = await rotatePeerKey(db, key, now(), parsed.revokeOld);
+			} catch (error) {
+				if (!(error instanceof PeerKeyLimitError)) throw error;
+				fail(`没有轮换：${error.message}`);
+				return 1;
+			}
 			io.stdout.write(
 				`新钥匙 ${rotated.kid} 在 ${rotated.activatesAt.toISOString()} 启用；旧钥匙在 ${rotated.retiresAt.toISOString()} 停用。` +
 					"在线的 Agent 最晚 30 秒后收到新公钥。\n",

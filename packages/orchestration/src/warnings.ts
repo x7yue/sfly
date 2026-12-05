@@ -121,6 +121,7 @@ export const DOCUMENT_WARNING_CODES = [
 	"input_not_declared",
 	"agent_not_registered",
 	"agent_input_not_registered",
+	"agent_inputs_too_many",
 	"feishu_bot_not_registered",
 	"node_kind_removed",
 	"annotation_unknown_node",

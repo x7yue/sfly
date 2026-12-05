@@ -16,7 +16,7 @@
 // 没有改这个索引：要收紧就是把它改成 `where kind = 'project'` 的部分索引，是一条迁移，和这个 PR 的主题无关，单独做。
 import { randomBytes, randomUUID } from "node:crypto";
 import { shortId } from "@sfly/orchestration";
-import { TOKEN_PREFIXES } from "@sfly/schema";
+import { TASK_TOKEN_RANDOM_BYTES, TOKEN_PREFIXES } from "@sfly/schema";
 import { hashCredential } from "../auth/credential-hash.js";
 import type { Tx } from "../db/database.js";
 import { apiTokens, ON_AGENT, type TaskStatus } from "../db/schema.js";
@@ -40,17 +40,22 @@ export const taskIsActive = (
 	!agent.agentDisabled &&
 	!agent.credentialRevoked;
 
+/** 生成一个任务凭据的原值：只调随机数，不碰数据库；长度固定（`TASK_TOKEN_LENGTH`）。 */
+export function newTaskToken(): string {
+	return `${TOKEN_PREFIXES.task}${randomBytes(TASK_TOKEN_RANDOM_BYTES).toString("hex")}`;
+}
+
 /**
- * 为一次任务尝试签发凭据（在派发的事务里）；返回原值，只随这条派发消息出去一次。`agentCredentialId` 是派发时这条连接用的
- * Agent 凭据（连接用旧方式时为 null）：任务凭据只在它没被吊销时有效。
+ * 把 {@link newTaskToken} 生成的凭据入库（在派发的事务里）。`agentCredentialId` 是派发时这条连接用的
+ * Agent 凭据（连接用旧方式时为 null）：任务凭据只在它没被吊销时有效。只写一行，不读任务的状态。
  */
-export async function mintTaskCredential(
+export async function insertTaskCredential(
 	tx: Tx,
 	task: { id: string; projectId: ProjectId },
+	token: string,
 	agentCredentialId: string | null,
 	now: Date,
-): Promise<string> {
-	const token = `${TOKEN_PREFIXES.task}${randomBytes(24).toString("hex")}`;
+): Promise<void> {
 	await tx.insert(apiTokens).values({
 		id: randomUUID(),
 		kind: "task",
@@ -63,5 +68,4 @@ export async function mintTaskCredential(
 		scopes: [],
 		createdAt: now,
 	});
-	return token;
 }
