@@ -101,12 +101,14 @@ export default definePerfItem({
 			[AT],
 		);
 		await client.query(
-			`insert into tasks (id, run_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at,
+			`insert into tasks (id, run_id, project_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at,
 				ended_at, inputs, outputs, error_kind, error_message)
-			select gen_random_uuid(), c.run_id, c.id, 'n' || g, 1, 'agent-a', 'failed', $1::timestamptz, $1::timestamptz,
+			select gen_random_uuid(), c.run_id, r.project_id, c.id, 'n' || g, 1, 'agent-a', 'failed', $1::timestamptz, $1::timestamptz,
 				$1::timestamptz, jsonb_build_object('text', 'login with ' || (c.params->>'token')),
 				jsonb_build_object('echo', c.params->>'token'), 'node_error', 'failed for ' || (c.params->>'token')
-			from chain_instances c, generate_series(1, $2::int) g`,
+			from chain_instances c
+			join runs r on r.id = c.run_id
+			cross join generate_series(1, $2::int) g`,
 			[AT, TASKS_PER_RUN],
 		);
 
@@ -175,9 +177,9 @@ export default definePerfItem({
 		out.end();
 		await once(out, "finish");
 		await client.query(
-			`insert into tasks (id, run_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at,
+			`insert into tasks (id, run_id, project_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at,
 				ended_at, log_path, log_bytes)
-			values ($1, $2, $3, 'n1', 1, 'agent-a', 'success', $4, $4, $4, $5, $6)`,
+			values ($1, $2, 'default', $3, 'n1', 1, 'agent-a', 'success', $4, $4, $4, $5, $6)`,
 			[task, run, chain, AT, logPath, written],
 		);
 		global.gc?.();
