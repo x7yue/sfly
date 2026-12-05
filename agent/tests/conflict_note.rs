@@ -512,9 +512,9 @@ async fn an_unreachable_index_gets_no_note() {
     assert!(!message.contains("依赖冲突："), "{message}");
 }
 
-/// 归档里的 wheel 是坏的（不是 zip）：读不出版本，不出新的错误，原来的错误不变样，不补说明。
+/// 归档里的 wheel 是坏的：在 uv 之前就被拒，安装失败，不补冲突说明。
 #[tokio::test]
-async fn a_broken_wheel_keeps_the_original_error_and_gets_no_note() {
+async fn a_broken_wheel_is_rejected_before_uv_and_gets_no_note() {
     let fixture = HttpFixture::start().await;
     add_to_index(&fixture, "sfly-base", "1.0", &[]);
     let user = publish(&fixture, "sfly-user", "1.0.0", &["sfly-base>=1"]);
@@ -548,9 +548,11 @@ async fn a_broken_wheel_keeps_the_original_error_and_gets_no_note() {
     .await;
 
     assert!(
-        message.starts_with("安装节点包 sfly-base@1.0.0 失败（uv "),
+        message.starts_with("节点包 sfly-base@1.0.0 的归档无效："),
         "{message}"
     );
+    assert!(message.contains("wheel"), "{message}");
+    assert!(!message.contains("（uv "), "{message}");
     assert!(!message.contains("依赖冲突："), "{message}");
 }
 

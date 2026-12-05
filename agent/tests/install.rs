@@ -6,9 +6,10 @@ mod support;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use sfly_agent::install::Limits;
 use sfly_agent::proto::{ErrorKind, InstallState, InstalledPackage, TaskResult, TaskStatus};
 use support::packages::{
-    HttpFixture, dependency_wheel, fresh_venv, package_task, publish, venv_of,
+    HttpFixture, dependency_wheel, fresh_venv, package_task, publish, sha256_hex, venv_of,
 };
 use support::{
     AgentOptions, AgentProcess, FakeControlPlane, credential_logging_uv, spawn_agent, stub_task,
@@ -297,6 +298,66 @@ async fn archive_with_wrong_sha256_fails_the_task_with_env_error_and_installs_no
     assert!(error.message.contains(&demo.sha256), "{}", error.message);
     let (failed, _) = cp
         .install_status("sfly-demo", "1.0.0", InstallState::Failed)
+        .await;
+    assert_eq!(failed.installed_packages, vec![]);
+}
+
+/// 节点包归档：一个 `sfly-package.json`，和一个里面有 `files` 个空文件的 wheel。
+fn archive_with_wheel_of_files(files: usize) -> Vec<u8> {
+    use std::io::Write as _;
+    let options = zip::write::SimpleFileOptions::default();
+    let mut wheel = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for index in 0..files {
+        wheel
+            .start_file(format!("sfly_many/f{index}.py"), options)
+            .unwrap();
+    }
+    let wheel = wheel.finish().unwrap().into_inner();
+    let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    archive.start_file("sfly-package.json", options).unwrap();
+    archive.write_all(b"{}").unwrap();
+    archive
+        .start_file("sfly_many-1.0.0-py3-none-any.whl", options)
+        .unwrap();
+    archive.write_all(&wheel).unwrap();
+    archive.finish().unwrap().into_inner()
+}
+
+#[tokio::test]
+async fn a_wheel_with_more_files_than_the_limit_fails_the_task_with_env_error_and_installs_nothing()
+{
+    let fixture = HttpFixture::start().await;
+    let archive = archive_with_wheel_of_files(Limits::STANDARD.entries + 1);
+    let sha256 = sha256_hex(&archive);
+    let url = fixture.put("/packages/sfly-many/versions/1.0.0/archive", archive);
+    let venv = fresh_venv(true);
+    let cp = FakeControlPlane::start().await;
+    let _agent = agent(&cp, "agent-many", &venv, &fixture);
+    cp.hello(0).await;
+
+    cp.assign(package_task(
+        "task-many",
+        "sfly-many",
+        "1.0.0",
+        "about",
+        json!({}),
+        (&url, &sha256),
+    ))
+    .await;
+
+    let (result, _) = cp.result("task-many").await;
+    assert_eq!(result.status(), TaskStatus::Failed);
+    let error = result.error.expect("error");
+    assert_eq!(error.kind(), ErrorKind::EnvError);
+    assert!(
+        error
+            .message
+            .contains(&format!("文件数超过 {}", Limits::STANDARD.entries)),
+        "{}",
+        error.message
+    );
+    let (failed, _) = cp
+        .install_status("sfly-many", "1.0.0", InstallState::Failed)
         .await;
     assert_eq!(failed.installed_packages, vec![]);
 }

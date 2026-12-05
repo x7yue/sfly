@@ -3,6 +3,8 @@
 //! 依赖从配置的 PyPI 镜像安装；平台自己的包（标准节点包 `sfly-std`）只从控制面的包索引取（[`index_args`]），
 //! 装之前先确认控制面的包索引直接回答了 `sfly-std`（[`Installer::check_package_index`]）。
 //!
+//! 归档的下载、解压、检查读出的字节有上限（[`Limits`]），按实际字节计数，超过就停。
+//!
 //! 共享 venv 里其他节点包声明的依赖（Requires-Dist）会和新 wheel 一起交给 uv 解析：
 //! 新包的依赖与它们冲突时 uv 解析失败、venv 保持原样，任务以 `env_error` 失败并带上完整的 uv 输出。
 //! 安装与启动新任务的互斥由调用方（`Runtime`）负责。
@@ -11,22 +13,25 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use sha2::{Digest, Sha256};
-
 use crate::proto::AssignTask;
 use crate::secret::{Secret, mask_userinfo};
 use crate::venv::SharedVenv;
 
 mod conflict;
+mod download;
 mod index;
+mod limits;
 mod requirements;
 mod test_support;
 mod wheel;
 
 use conflict::conflict_note;
+use download::{SaveError, save};
 use index::index_args;
+pub use limits::Limits;
+use limits::human_bytes;
 use requirements::same_name;
-use wheel::{extract_wheel, wheel_requires, wheel_version};
+use wheel::{check_wheel, extract_wheel, wheel_requires, wheel_version};
 
 /// 安装失败；`message` 是给任务详情看的完整说明（包含 uv 输出），`output` 是 uv 输出本身。
 #[derive(Debug)]
@@ -75,21 +80,24 @@ impl Installer {
                 "节点包 {label} 没有安装在共享 venv 中，控制面也没有提供下载地址"
             )));
         }
-        let archive = self.download(task, &label).await?;
         let dir = self.scratch.join(format!(
             "{}-{}-{}",
             task.package,
             task.package_version,
             std::process::id()
         ));
-        let result = self
-            .install_archive(&dir, archive, task, &label, others)
-            .await;
+        let result = self.install_archive(&dir, task, &label, others).await;
         let _ = tokio::fs::remove_dir_all(&dir).await;
         result
     }
 
-    async fn download(&self, task: &AssignTask, label: &str) -> Result<Vec<u8>, InstallError> {
+    /// 把任务要的归档下载到 `dir` 里，校验 sha256；返回归档的路径。
+    async fn download(
+        &self,
+        dir: &Path,
+        task: &AssignTask,
+        label: &str,
+    ) -> Result<PathBuf, InstallError> {
         let fail = |e: String| InstallError::new(format!("下载节点包 {label} 失败：{e}"));
         let mut request = self.http.get(&task.package_url);
         if let Some(token) = &self.token {
@@ -106,21 +114,31 @@ impl Installer {
                 response.status()
             )));
         }
-        let bytes = response.bytes().await.map_err(|e| fail(e.to_string()))?;
-        let actual = sha256_hex(&bytes);
+        let path = dir.join("package.sflypkg");
+        let actual = save(response, &path, Limits::STANDARD.archive_bytes)
+            .await
+            .map_err(|e| match e {
+                SaveError::TooLarge => fail(format!(
+                    "归档超过 {}",
+                    human_bytes(Limits::STANDARD.archive_bytes)
+                )),
+                SaveError::Read(e) => fail(e),
+                SaveError::Write(e) => {
+                    InstallError::new(format!("写入 {} 失败：{e}", path.display()))
+                }
+            })?;
         if !actual.eq_ignore_ascii_case(&task.package_sha256) {
             return Err(InstallError::new(format!(
                 "节点包 {label} 的 sha256 校验失败：期望 {}，实际 {actual}",
                 task.package_sha256
             )));
         }
-        Ok(bytes.to_vec())
+        Ok(path)
     }
 
     async fn install_archive(
         &self,
         dir: &Path,
-        archive: Vec<u8>,
         task: &AssignTask,
         label: &str,
         others: &BTreeMap<String, Vec<String>>,
@@ -129,12 +147,17 @@ impl Installer {
         tokio::fs::create_dir_all(dir)
             .await
             .map_err(|e| InstallError::new(format!("创建目录 {} 失败：{e}", dir.display())))?;
-        let (wheel_name, wheel) = extract_wheel(archive)
-            .map_err(|e| InstallError::new(format!("节点包 {label} 的归档无效：{e}")))?;
-        let wheel_path = dir.join(&wheel_name);
-        tokio::fs::write(&wheel_path, wheel)
-            .await
-            .map_err(|e| InstallError::new(format!("写入 {} 失败：{e}", dir.display())))?;
+        let archive = self.download(dir, task, label).await?;
+        let unpack_dir = dir.to_path_buf();
+        let wheel_path = tokio::task::spawn_blocking(move || {
+            let wheel = extract_wheel(&archive, &unpack_dir, &Limits::STANDARD)?;
+            let _ = std::fs::remove_file(&archive);
+            check_wheel(&wheel, &Limits::STANDARD)?;
+            Ok::<_, String>(wheel)
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()))
+        .map_err(|e| InstallError::new(format!("节点包 {label} 的归档无效：{e}")))?;
         self.uv_install(dir, label, &task.package, &wheel_path, others, false)
             .await
     }
@@ -245,11 +268,4 @@ impl Installer {
             })
         }
     }
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
