@@ -146,12 +146,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-fail() {
-	echo "验收的环境没有准备好：$1" >&2
-	compose --profile assistant logs --tail 30 2>&1 | cut -c1-300 >&2 || true
-	exit 2
-}
-
 # 凭据不能出现在要贴出去、上传的文件里：按值搜密码和 Agent 凭据，按格式搜令牌和登录 Cookie；参数是文件或目录，输出有凭据的文件。
 # 还没拿到的值（空的）不搜：空串会匹配每一行。
 leaked_files() {
@@ -175,16 +169,24 @@ drop_if_leaked() {
 	return 1
 }
 
-# 把一个日志的最后 80 行打进 job 日志（没有凭据才打）：准备失败时 `fail` 只带每个服务最后 30 行，看不到命令自己的输出（#1094）。
+# 把一个日志的最后 n 行（默认 80）打进 job 日志，没有凭据才打：准备失败时命令自己的输出在日志文件里（#1094）。
 show_log() {
 	[[ -s $1 ]] || return 0
 	if [[ -n $(leaked_files "$1") ]]; then
 		echo "$1 里有凭据，不显示" >&2
 		return 0
 	fi
-	echo "--- $1（最后 80 行）" >&2
-	tail -n 80 "$1" | cut -c1-300 >&2
+	echo "--- $1（最后 ${2:-80} 行）" >&2
+	tail -n "${2:-80}" "$1" | cut -c1-300 >&2
 	echo "---" >&2
+}
+
+# 环境没准备好：每个服务最后 30 行日志先写进结果目录、扫过凭据才打进 job 日志（打出去的撤不回，公开的 job 日志里不能有凭据）。
+fail() {
+	echo "验收的环境没有准备好：$1" >&2
+	compose --profile assistant logs --no-color --tail 30 >"$out/fail-tail.log" 2>&1 || true
+	show_log "$out/fail-tail.log" 400
+	exit 2
 }
 
 # 容器网络里的客户端：评测集的函数加 stack_e2e.py、accept_client.py。凭据经环境变量，命令行里只有名字。

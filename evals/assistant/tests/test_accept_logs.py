@@ -1,8 +1,7 @@
-"""acceptance/accept.sh 里扫凭据和打日志的函数（#1094）。
+"""acceptance/accept.sh 里扫凭据、打日志和 fail 的函数（#1094）。
 
-准备失败时 CI 要把日志打进 job 日志、上传成产物；上传之前扫过凭据，扫到就删掉这次的结果。
-函数就从脚本里取出来、在和脚本一样的 `set -euo pipefail` 下运行：
-脚本本身要起整套 compose，在这里跑不了。
+准备失败时日志要打进 job 日志、上传成产物：打出去、上传之前都先扫凭据，扫到就不打、删掉结果。
+函数从脚本里取出来、在和脚本一样的 `set -euo pipefail` 下运行：脚本要起整套 compose，在这里跑不了。
 """
 
 from __future__ import annotations
@@ -12,7 +11,7 @@ from pathlib import Path
 
 ACCEPT = Path(__file__).resolve().parents[1] / "acceptance" / "accept.sh"
 SCRIPT = ACCEPT.read_text()
-START = SCRIPT.index("leaked_files() {")
+START = SCRIPT.index("# 凭据不能出现在要贴出去、上传的文件里")
 FUNCTIONS = SCRIPT[START : SCRIPT.index("# 容器网络里的客户端")]
 
 ADMIN = "adminsecret0123456789abcdef0123"
@@ -115,3 +114,39 @@ def test_no_log_files_at_all_is_not_an_error(tmp_path: Path) -> None:
 
     assert result.returncode == 0
     assert out.exists()
+
+
+def test_fail_shows_the_service_logs_after_they_were_written_to_the_result_directory(
+    tmp_path: Path,
+) -> None:
+    out = results(tmp_path)
+
+    result = run(out, 'compose() { echo "sfly-1 | listening"; }\nfail "准备节点包和场景"')
+
+    assert result.returncode == 2
+    assert result.stderr.startswith("验收的环境没有准备好：准备节点包和场景\n")
+    assert "sfly-1 | listening" in result.stderr
+    assert (out / "fail-tail.log").read_text() == "sfly-1 | listening\n"
+
+
+def test_fail_never_prints_a_credential_the_services_logged(tmp_path: Path) -> None:
+    # 打出去的撤不回：服务日志里有凭据（按值、按格式各一条）时 fail 不打，文件留给结尾的扫描删。
+    out = results(tmp_path)
+    body = f'compose() {{ echo "sfly-1 | password {ADMIN}"; echo "sfly-1 | {TOKEN}"; }}\nfail "x"'
+
+    result = run(out, body)
+
+    assert result.returncode == 2
+    assert ADMIN not in result.stdout + result.stderr
+    assert TOKEN not in result.stdout + result.stderr
+    assert "不显示" in result.stderr
+    assert ADMIN in (out / "fail-tail.log").read_text()
+
+
+def test_fail_still_exits_when_the_service_logs_cannot_be_read(tmp_path: Path) -> None:
+    out = results(tmp_path)
+
+    result = run(out, "compose() { return 1; }\nfail x")
+
+    assert result.returncode == 2
+    assert "验收的环境没有准备好：x" in result.stderr
