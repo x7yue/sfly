@@ -15,3 +15,4 @@ sfly 的前端：纯 SPA（TanStack Router + TanStack Query、shadcn/ui on Base 
 | `pnpm typecheck` | 源码与 e2e 的类型检查 |
 
 视觉回归只在 Playwright 官方镜像里比对：在仓库根目录运行 `pnpm test:e2e:docker`（加 `--update-snapshots` 更新 `e2e/__screenshots__` 的基线）。
+在 macOS 上（Docker Desktop）一次跑全量视觉回归，偶尔有个别用例失败：「准备 page 30 秒超时」，或页面里有一个请求一直没有结束；失败的用例每次不同，换一遍就过，CI（Linux）上没有出现过。视觉全量偶发失败先单独重跑那条用例（`pnpm test:e2e:docker -g "用例名"`），单独重跑能过的就不是这次改动引起的。
