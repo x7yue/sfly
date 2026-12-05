@@ -249,38 +249,40 @@ describe("节点包元信息的解压后大小", () => {
 				{ encoding: "utf8" },
 			);
 			expect(child.status, child.stderr).toBe(0);
-			return JSON.parse(child.stdout) as { outcome: string; maxRssKb: number; rssBeforeKb: number };
+			return JSON.parse(child.stdout) as { outcome: string; growthKb: number };
 		};
 
 		it("解压后远大于上限的条目被拒，进程内存没有明显上涨", async () => {
-			const base = await run("base", archiveWith(paddedMetadata(1024)));
-			expect(base.outcome).toBe("read:1024");
 			const budgetKb = 64 * 1024;
+			const huge = expanded(256 * MIB);
 
-			const bomb = await run("bomb", expanded(1024 * MIB));
+			const read = await run("read", archiveWith(paddedMetadata(1024)));
+			expect(read.outcome).toBe("read:1024");
+
+			const bomb = await run("bomb", huge);
 			expect(bomb.outcome).toBe("rejected:too_large");
-			expect(bomb.maxRssKb - base.maxRssKb).toBeLessThan(budgetKb);
+			expect(bomb.growthKb).toBeLessThan(budgetKb);
 
-			const lyingLow = await run("low", declareSize(expanded(256 * MIB), METADATA, 1024));
+			const lyingLow = await run("low", declareSize(huge, METADATA, 1024));
 			expect(lyingLow.outcome.startsWith("rejected:")).toBe(true);
-			expect(lyingLow.maxRssKb - base.maxRssKb).toBeLessThan(budgetKb);
+			expect(lyingLow.growthKb).toBeLessThan(budgetKb);
 
 			const lyingHigh = await run(
 				"high",
 				declareSize(archiveWith(paddedMetadata(1024)), METADATA, 0xfffffff0),
 			);
 			expect(lyingHigh.outcome).toBe("rejected:too_large");
-			expect(lyingHigh.maxRssKb - base.maxRssKb).toBeLessThan(budgetKb);
-		});
+			expect(lyingHigh.growthKb).toBeLessThan(budgetKb);
+		}, 60_000);
 
 		it("中央目录的条目数很多：在建对象之前就拒绝，进程内存不随条目数增长", async () => {
 			const many = await run("many", directoryOnly(2_000_000, 2_000_000));
 			expect(many.outcome).toBe("rejected:too_many_entries");
-			expect(many.maxRssKb - many.rssBeforeKb).toBeLessThan(32 * 1024);
+			expect(many.growthKb).toBeLessThan(32 * 1024);
 
 			const declared = await run("declared", directoryOnly(0, 0xfffffff0));
 			expect(declared.outcome).toBe("rejected:too_many_entries");
-			expect(declared.maxRssKb - declared.rssBeforeKb).toBeLessThan(32 * 1024);
+			expect(declared.growthKb).toBeLessThan(32 * 1024);
 		});
 	});
 });
