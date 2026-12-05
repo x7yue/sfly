@@ -11,7 +11,7 @@ import {
 	sessionBuildTag,
 } from "@sfly/schema";
 import { and, asc, desc, eq, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8 } from "fflate";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import { nodePackages, sessions } from "../db/schema.js";
@@ -19,6 +19,7 @@ import { type ProjectId, PUBLIC_PROJECT, readableProjects } from "../projects/pr
 import { archivePath } from "./archive-layout.js";
 import { type NodeTypeView, packageWithDefaultCharts } from "./default-charts.js";
 import { sameVersion } from "./pep440.js";
+import { countZipEntries, readZipEntry, ZipError } from "./zip-entry.js";
 
 /** 节点包归档内的元信息文件名（与 sfly CLI 一致）。 */
 const METADATA_FILE = "sfly-package.json";
@@ -163,28 +164,24 @@ const toSummary = (row: Row): PackageVersionSummary => ({
 	})),
 });
 
+/** 发布时 `sfly-package.json` 解压后的字节数上限；超过的节点包不能发布。 */
+export const MAX_METADATA_BYTES = 8 * 1024 * 1024;
+
 /** 解析并校验节点包归档：根目录下恰好一个 sfly-package.json 和一个 wheel。 */
 function readPackageArchive(archive: Uint8Array): PackageMetadata {
-	const wheels: string[] = [];
-	let entries: Record<string, Uint8Array>;
+	let raw: Uint8Array | undefined;
+	let wheels: number;
 	try {
-		entries = unzipSync(archive, {
-			filter: (file) => {
-				if (!file.name.includes("/") && file.name.endsWith(".whl")) wheels.push(file.name);
-				return file.name === METADATA_FILE;
-			},
-		});
-	} catch {
-		throw new PackageError("invalid_package", "节点包不是有效的 zip 归档");
+		wheels = countZipEntries(archive, (name) => !name.includes("/") && name.endsWith(".whl"));
+		raw = readZipEntry(archive, METADATA_FILE, MAX_METADATA_BYTES);
+	} catch (error) {
+		if (error instanceof ZipError) throw new PackageError("invalid_package", error.message);
+		throw error;
 	}
 
-	const raw = entries[METADATA_FILE];
 	if (!raw) throw new PackageError("invalid_package", `节点包缺少 ${METADATA_FILE}`);
-	if (wheels.length !== 1) {
-		throw new PackageError(
-			"invalid_package",
-			`节点包必须恰好包含一个 wheel，实际 ${wheels.length} 个`,
-		);
+	if (wheels !== 1) {
+		throw new PackageError("invalid_package", `节点包必须恰好包含一个 wheel，实际 ${wheels} 个`);
 	}
 
 	let json: unknown;
