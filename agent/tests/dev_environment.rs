@@ -4,9 +4,10 @@
 mod support;
 
 use std::path::Path;
-use std::time::Duration;
-
-use support::{FakeControlPlane, SpawnAgent, WAIT, agent_command, python_interpreter};
+use support::{
+    AgentProcess, FakeControlPlane, SpawnAgent, WAIT, agent_command, capture_stderr,
+    python_interpreter,
+};
 
 fn dev_project(dir: &Path) -> std::path::PathBuf {
     let root = dir.join("project");
@@ -26,20 +27,24 @@ fn dev_project(dir: &Path) -> std::path::PathBuf {
 
 #[tokio::test]
 async fn sfly_dev_before_the_environment_is_prepared_waits_for_it_instead_of_failing() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("home");
+    let work_dir = tempfile::tempdir().unwrap();
+    let home = work_dir.path().join("home");
     let reserved = support::reserve_port();
     let port = reserved.local_addr().unwrap().port();
-    let cache = dir.path().join("uv-cache");
-    let _agent = agent_command(&home)
+    let cache = work_dir.path().join("uv-cache");
+    let child = agent_command(&home)
         .args(["--server", &format!("http://127.0.0.1:{port}")])
         .args(["--name", "agent-late", "--python", &python_interpreter()])
         .env("UV_CACHE_DIR", &cache)
+        .stderr(std::process::Stdio::piped())
         .spawn_agent();
+    let mut agent = AgentProcess { child, work_dir };
+    let stderr = capture_stderr(&mut agent);
+    let dir = agent.work_dir.path().to_path_buf();
     let socket = home.join("work/agent.sock");
     support::wait_for_path(&socket).await;
 
-    let project = dev_project(dir.path());
+    let project = dev_project(&dir);
     let dev = tokio::task::spawn_blocking({
         let (project, socket) = (project.clone(), socket.clone());
         move || {
@@ -54,7 +59,14 @@ async fn sfly_dev_before_the_environment_is_prepared_waits_for_it_instead_of_fai
         }
     });
     // 控制面还没上线：环境没有准备，`sfly dev` 在等，没有失败。
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    support::wait_until_within("sfly dev 进入等待", WAIT * 3, || {
+        stderr
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|line| line.contains("sfly dev 在等 Agent 准备环境"))
+    })
+    .await;
     assert!(!dev.is_finished(), "sfly dev 应该在等环境准备");
     assert!(!home.join("venv").exists());
 

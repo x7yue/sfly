@@ -369,7 +369,14 @@ impl Runtime {
     /// uv 和共享 venv 都已经在时（重启、断线重连）不等。
     async fn await_environment(&self) -> Result<(), String> {
         let present = self.uv.exists() && self.installer.venv.python().exists();
-        if present || self.readiness.wait(readiness::DEV_WAIT).await {
+        if present {
+            return Ok(());
+        }
+        eprintln!(
+            "sfly dev 在等 Agent 准备环境（uv、共享 venv），最多等 {} 秒",
+            readiness::DEV_WAIT.as_secs()
+        );
+        if self.readiness.wait(readiness::DEV_WAIT).await {
             return Ok(());
         }
         Err(format!(
