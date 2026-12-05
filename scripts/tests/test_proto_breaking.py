@@ -1,10 +1,4 @@
-"""scripts/proto-breaking.sh：protobuf 不兼容检查与基线的比较（#916）。
-
-在临时的 git 仓库里用真的 buf 比较。PR 在 CI 里签出的是 GitHub 事件触发时算好的合并提交，
-基底是那一刻的目标分支；目标分支在排队到签出的这段时间里又合入了别人的提交时，
-基线（目标分支现在的提交）比签出新：基线里有、签出里还没有的字段不是这个 PR 删的，不能报；
-这个 PR 真删了的字段照样要报。
-"""
+"""scripts/proto-breaking.sh：目标分支比签出新时不报别人加的字段，PR 真删的字段照样报（#916）。"""
 
 from __future__ import annotations
 
@@ -36,8 +30,7 @@ DELETED_VERSION = 'field "2" with name "version" on message "Welcome" was delete
 
 @pytest.fixture(autouse=True)
 def buf_installed() -> None:
-    """buf 装在根目录的 devDependencies 里。py 作业只装 Python 依赖，没有它时跳过；
-    CI 的 ts 作业两种依赖都装了，设 SFLY_REQUIRE_BUF=1 跑这些用例：没有 buf 时失败，不跳过。"""
+    """py 作业没有 buf 就跳过；ts 作业设 SFLY_REQUIRE_BUF=1，没有 buf 时失败。"""
     if BUF.exists():
         return
     if os.environ.get("SFLY_REQUIRE_BUF") == "1":
@@ -76,8 +69,7 @@ def repo(tmp_path: Path) -> Path:
 
 
 def merge_ref(repo: Path, base: str, change: str | None) -> None:
-    """像 GitHub 的 refs/pull/N/merge：在 base 上合入 PR 的一个提交，签出这个合并提交。
-    change 是 PR 对 proto 的改动（新的文件内容），None 表示 PR 只改了文档。"""
+    """像 refs/pull/N/merge：在 base 上合入 PR 的提交并签出（change 为 None 是只改文档）。"""
     git(repo, "checkout", "-q", "-b", "pr", base)
     if change is None:
         (repo / "README.md").write_text("文档\n")
@@ -89,8 +81,7 @@ def merge_ref(repo: Path, base: str, change: str | None) -> None:
 
 
 def stale_merge_ref(repo: Path, change: str | None) -> str:
-    """先在 dev 当时的提交上算好 PR 的合并提交，再让 dev 合入别人的提交（加一个字段），
-    最后签出合并提交。返回合并提交的基底，也就是 dev 前进之前的提交。"""
+    """合并提交算好之后 dev 又合入别人加的字段，再签出合并提交；返回合并提交的基底。"""
     base = git(repo, "rev-parse", "dev")
     merge_ref(repo, base, change)
     merged = git(repo, "rev-parse", "HEAD")
