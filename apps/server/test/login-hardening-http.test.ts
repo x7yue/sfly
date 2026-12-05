@@ -13,6 +13,7 @@ import { Readable, Writable } from "node:stream";
 import pg from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import packageJson from "../package.json" with { type: "json" };
+import { DbAccessStore } from "../src/auth/access-store.js";
 import { hashPassword } from "../src/auth/password.js";
 import { runResetPassword } from "../src/auth/reset-password-cli.js";
 import { loginCookie, TestAccounts } from "./support/credentials.js";
@@ -266,6 +267,62 @@ describe("打开着的事件流定期重新检查凭据", () => {
 		await new Promise((resolve) => setTimeout(resolve, 400));
 		expect(again.ended).toBe(false);
 		again.close();
+	});
+
+	it("停用又启用时恰好有一轮重新检查在查询中：它读到的是停用的那段时间，结果不能关掉启用后新打开的流（#1064）", async () => {
+		const { c, login, open, admin } = await setup();
+		const cookie = await login("xiaoming", "user-password-1");
+		const client = await db(c);
+		const id = (await client.query("select id from users where login_name = 'xiaoming'")).rows[0]
+			.id as string;
+		await client.end();
+		const first = await open(cookie);
+		// 扣住下一轮定期检查的查询（`first` 已经开着、核对已经做完，下一次查登录的一定是定期检查）：
+		// 它取了「现在打开着的流」之后停在发出查询之前，等测试放行；查询读完之后也停住，结果等测试放行才交回。
+		const original = DbAccessStore.prototype.liveCredentials;
+		const gate = () => {
+			let release!: () => void;
+			const opened = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			return { opened, open: release };
+		};
+		const roundStarted = gate();
+		const beforeQuery = gate();
+		const queried = gate();
+		const resultBack = gate();
+		const spy = vi.spyOn(DbAccessStore.prototype, "liveCredentials");
+		spy.mockImplementationOnce(async function (this: DbAccessStore, ids, now) {
+			roundStarted.open();
+			await beforeQuery.opened;
+			const live = await original.call(this, ids, now);
+			queried.open();
+			await resultBack.opened;
+			return live;
+		});
+		try {
+			await roundStarted.opened;
+			// 停用：进程内的通知关掉 `first`；放行查询，它读到的是停用的那段时间（登录无效）。
+			expect((await post(c, `/users/${id}/disable`, {}, loginCookie(admin))).status).toBe(200);
+			await waitEnded(first);
+			beforeQuery.open();
+			await queried.opened;
+			// 启用，用同一个登录（没被吊销）新打开一条流；这一轮的结果现在才交回：登录无效，但它说的是新流打开之前。
+			expect((await post(c, `/users/${id}/enable`, {}, loginCookie(admin))).status).toBe(200);
+			const again = await open(cookie);
+			resultBack.open();
+			// 到这里 `liveCredentials` 被调过两次：被扣住的这一轮、新流打开时的核对。之后的每一次都是又起了一轮定期检查，而下一轮要等
+			// 被扣住的这一轮收尾（它的结果已经应用过）才会起：第三次出现，或者新流已经被关了，就是该看的时候。
+			await vi.waitFor(() => expect(again.ended || spy.mock.calls.length >= 3).toBe(true), {
+				timeout: 5000,
+			});
+			expect(again.ended).toBe(false);
+			again.close();
+		} finally {
+			beforeQuery.open();
+			resultBack.open();
+			spy.mockRestore();
+		}
 	});
 });
 
