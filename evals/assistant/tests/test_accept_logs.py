@@ -6,8 +6,11 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
+
+import pytest
 
 ACCEPT = Path(__file__).resolve().parents[1] / "acceptance" / "accept.sh"
 SCRIPT = ACCEPT.read_text()
@@ -150,3 +153,51 @@ def test_fail_still_exits_when_the_service_logs_cannot_be_read(tmp_path: Path) -
 
     assert result.returncode == 2
     assert "验收的环境没有准备好：x" in result.stderr
+
+
+# 扫描本身出错（grep 返回 2）：没扫完，不能确认没有凭据，按有凭据处理。
+GREP_FAILS = "grep() { return 2; }\n"
+
+
+def test_a_log_is_not_shown_when_the_scan_itself_fails(tmp_path: Path) -> None:
+    out = results(tmp_path)
+    (out / "seed.log").write_text(f"login failed for password {ADMIN}\n")
+
+    result = run(out, GREP_FAILS + f'show_log "{out}/seed.log"')
+
+    assert result.returncode == 0
+    assert ADMIN not in result.stdout + result.stderr
+    assert "凭据扫描出错" in result.stderr
+    assert "不显示" in result.stderr
+
+
+def test_fail_prints_nothing_and_the_result_directory_goes_when_the_scan_fails(
+    tmp_path: Path,
+) -> None:
+    out = results(tmp_path)
+    body = (
+        GREP_FAILS
+        + f'compose() {{ echo "sfly-1 | password {ADMIN}"; }}\n'
+        + '(fail "x") || true\ndrop_if_leaked "$out"/*.log'
+    )
+
+    result = run(out, body)
+
+    assert result.returncode == 1
+    assert ADMIN not in result.stdout + result.stderr
+    assert "结果里有凭据，删掉这次的结果" in result.stderr
+    assert not out.exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root 读得了任何文件，造不出读不了的文件")
+def test_a_file_the_scan_cannot_read_counts_as_a_leak(tmp_path: Path) -> None:
+    out = results(tmp_path)
+    (out / "seed.log").write_text("没有凭据\n")
+    unreadable = out / "compose.log"
+    unreadable.write_text(f"sfly-1 | Authorization: {EDITOR}\n")
+    unreadable.chmod(0)
+
+    result = run(out, f'drop_if_leaked "{out}"')
+
+    assert result.returncode == 1
+    assert not out.exists()

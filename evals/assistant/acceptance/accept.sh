@@ -147,16 +147,27 @@ cleanup() {
 trap cleanup EXIT
 
 # 凭据不能出现在要贴出去、上传的文件里：按值搜密码和 Agent 凭据，按格式搜令牌和登录 Cookie；参数是文件或目录，输出有凭据的文件。
-# 还没拿到的值（空的）不搜：空串会匹配每一行。
+# 还没拿到的值（空的）不搜：空串会匹配每一行。不存在的参数不搜（通配符没匹配到时原样传进来）。
+# 扫描本身出错（grep 返回 2 以上：文件读不了等）时没扫完，不能确认没有凭据：把存在的参数全部当成有凭据输出。
 leaked_files() {
-	local values=() value
+	local values=() paths=() value path by_value='' by_format='' status_value=0 status_format=0
 	for value in "$admin_password" "$editor_password" "$token" "$sut_token" "$secret"; do
 		[[ -n $value ]] && values+=(-e "$value")
 	done
-	{
-		grep -rlaF "${values[@]}" "$@" 2>/dev/null || true
-		grep -rlaE 'sfly_(ses|pat|prj|agt|tsk)_[0-9a-f]{16}|sfly_login=[A-Za-z0-9_-]{8}' "$@" 2>/dev/null || true
-	} | sort -u
+	for path in "$@"; do
+		[[ -e $path ]] && paths+=("$path")
+	done
+	((${#paths[@]})) || return 0
+	if ((${#values[@]})); then
+		by_value=$(grep -rlaF "${values[@]}" "${paths[@]}" 2>/dev/null) || status_value=$?
+	fi
+	by_format=$(grep -rlaE 'sfly_(ses|pat|prj|agt|tsk)_[0-9a-f]{16}|sfly_login=[A-Za-z0-9_-]{8}' "${paths[@]}" 2>/dev/null) || status_format=$?
+	if ((status_value > 1 || status_format > 1)); then
+		echo "凭据扫描出错，没扫完的当作有凭据" >&2
+		printf '%s\n' "${paths[@]}"
+		return 0
+	fi
+	printf '%s\n%s\n' "$by_value" "$by_format" | sort -u | sed '/^$/d'
 }
 
 # 参数里有凭据就删掉这次的结果（$out）、返回 1。
