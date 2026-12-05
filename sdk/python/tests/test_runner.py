@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from polling import wait_for
+from polling import communicate_or_dump, wait_for
 
 from sfly import Cancelled, runner
 
@@ -839,7 +839,7 @@ def terminate(
         "SFLY_CANCEL": str(work / "cancel"),
     }
     proc = subprocess.Popen(
-        [sys.executable, "-m", "sfly.runner"],
+        [sys.executable, "-X", "faulthandler", "-m", "sfly.runner"],
         cwd=work,
         env=env,
         stderr=subprocess.PIPE,
@@ -848,7 +848,7 @@ def terminate(
     wait_for(ready.exists, 30, what="节点启动")
     (work / "cancel").write_text("")
     proc.terminate()
-    _, stderr = proc.communicate(timeout=10)
+    _, stderr = communicate_or_dump(proc)
     output = work / "output.json"
     parsed = json.loads(output.read_text(encoding="utf-8")) if output.exists() else None
     return Execution(proc.returncode, parsed, stderr)
