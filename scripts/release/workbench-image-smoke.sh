@@ -126,8 +126,9 @@ token=$(curl -fsS -b "$jar" "${json_post[@]}" -d '{}' "$base/projects/default/ag
 
 # 起工作台：和 compose 的 sfly-workbench 服务同样的环境变量和卷，凭据经环境变量名交给 docker。
 start_workbench() {
+	# --sysctl：Agent 的 50052 在系统分配本地端口的范围里，被别的连接占着就绪不了（#1047）；留出来。
 	SFLY_WORKBENCH_TOKEN=$token docker run -d --init --name "$wb" --network "$network" --network-alias sfly-workbench \
-		-v "$home_volume:/home/workbench" -v "$work_volume:/work" \
+		--sysctl net.ipv4.ip_local_reserved_ports=50052 -v "$home_volume:/home/workbench" -v "$work_volume:/work" \
 		-e SFLY_WORKBENCH_URL=http://sfly:8080 -e SFLY_WORKBENCH_NAME="$agent" \
 		-e SFLY_WORKBENCH_PUBLIC_ADDRESS=sfly-workbench -e SFLY_WORKBENCH_TOKEN "$workbench_image" >/dev/null
 }

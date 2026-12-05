@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,7 @@ from aeval.rpcprobe_judge import (
     judge_q9,
     judge_q10,
     parse_watch,
+    watch_settled,
 )
 from aeval.rpcprobe_judge_interrupt import (
     judge_q11,
@@ -184,6 +186,12 @@ TURN_CONFIG = {
     "secrets": [],
 }
 
+
+def turn_config(stack: Stack) -> dict[str, Any]:
+    """这一轮交给扩展的配置，带现签的票据（#504）；探针容器和助手镜像上那一半共用。"""
+    return {**TURN_CONFIG, "ticket": stack.peer_ticket()}
+
+
 # 产品的远程工具扩展在助手镜像里的位置，和放进探针容器的位置（container/rpcprobe_pi.py 的
 # EXTENSION）。
 PRODUCT_EXTENSION = "/app/dist/extension.mjs"
@@ -273,8 +281,7 @@ def prepare(stack: Stack, evals_dir: Path, results: Path) -> tuple[str, dict[str
     )
     d.docker(
         "exec", "-i", container, "sh", "-c", f"cat > {ROOT}/turn.json",
-        # 能力端口只接受控制面签的票据（#504）：reset 之后签。
-        input_text=json.dumps({**TURN_CONFIG, "ticket": stack.peer_ticket()}),
+        input_text=json.dumps(turn_config(stack)),
     )  # fmt: skip
     d.detach(
         container,
@@ -313,19 +320,52 @@ def stop_watch(stack: Stack) -> None:
     d.sh(stack.dev, "pkill -f '[r]pcprobe-watch.log' || true", check=False)
 
 
-def attach_watch(question: str, raw: dict[str, Any], samples: list[tuple[float, str]]) -> None:
-    """把「工作台上的命令多久之后消失」写进这题的观察里。"""
+# 中止或结束之后命令还在，等到这么久才判（判定里 10 秒是「不成立」，多采两秒）。
+WATCH_LIMIT_SECONDS = 12.0
+WATCH_POLL_SECONDS = 0.2
+
+
+def watch_targets(question: str, raw: dict[str, Any]) -> list[tuple[dict[str, Any], str, float]]:
+    """这题要看哪些命令：（写观察的字典, 命令里的记号, 起算时刻）。"""
     if question == "q5":
-        for variant in ("as_killed", "half_line"):
-            x = raw[variant]
-            x["workbench"] = gone_after(samples, "sleep 601", x["killed_at"])
-    elif question == "q6":
-        raw["workbench"] = gone_after(samples, "sleep 602", raw["abort_sent_at"])
-    elif question == "q8":
-        for variant, _ in Q8_VARIANTS:
-            if variant in raw:
-                x = raw[variant]
-                x["workbench"] = gone_after(samples, "sleep 6; echo", x["closed_at"])
+        return [
+            (raw[variant], "sleep 601", raw[variant]["killed_at"])
+            for variant in ("as_killed", "half_line")
+        ]
+    if question == "q6":
+        return [(raw, "sleep 602", raw["abort_sent_at"])]
+    if question == "q8":
+        return [
+            (raw[variant], "sleep 6; echo", raw[variant]["closed_at"])
+            for variant, _ in Q8_VARIANTS
+            if variant in raw
+        ]
+    return []
+
+
+def read_watch(
+    stack: Stack,
+    targets: list[tuple[dict[str, Any], str, float]],
+    *,
+    clock: Callable[[], float] = time.time,
+    sleep: Callable[[float], None] = time.sleep,
+) -> str:
+    """读采样记录，等到每条命令都有结论（`watch_settled`）；采样停了就等到时限再多 5 秒。"""
+    wanted = [(marker, since) for _, marker, since in targets]
+    deadline = max((since for _, since in wanted), default=0.0) + WATCH_LIMIT_SECONDS + 5
+    while True:
+        log = d.sh(stack.dev, f"cat {WATCH_LOG}").stdout
+        if watch_settled(parse_watch(log), wanted, WATCH_LIMIT_SECONDS) or clock() >= deadline:
+            return log
+        sleep(WATCH_POLL_SECONDS)
+
+
+def attach_watch(
+    targets: list[tuple[dict[str, Any], str, float]], samples: list[tuple[float, str]]
+) -> None:
+    """把「工作台上的命令多久之后消失」写进这题的观察里。"""
+    for holder, marker, since in targets:
+        holder["workbench"] = gone_after(samples, marker, since)
 
 
 # 助手镜像里的 pi：容器里没有 `pi` 命令，助手服务用 node 直接跑它（apps/assistant/src/main.ts）。
@@ -350,7 +390,7 @@ def slim_check(stack: Stack) -> dict[str, Any] | None:
     try:
         models = json.loads(models_json())
         models["providers"]["aeval"]["baseUrl"] = f"http://{probe_container(stack)}:{FAKE_PORT}/v1"
-        config = TURN_CONFIG
+        config = turn_config(stack)
         d.sh(name, f"mkdir -p /root/agent {ToolCheck.workspace}")
         for path, content in (("/root/agent/models.json", models), ("/root/turn.json", config)):
             d.docker(
@@ -425,10 +465,11 @@ def run(
         if question == "q1":
             raw["arm_a"] = arm_a
         if raw.get("ok"):
-            watch_log = d.sh(stack.dev, f"cat {WATCH_LOG}").stdout
+            targets = watch_targets(question, raw)
+            watch_log = read_watch(stack, targets)
             # 原始采样也进结果目录：「x 秒内消失」能复核。
             (results / "rpcprobe-watch.log").write_text(watch_log)
-            attach_watch(question, raw, parse_watch(watch_log))
+            attach_watch(targets, parse_watch(watch_log))
             if question == "q9":
                 raw["slim"] = slim_check(stack)
         (results / f"rpcprobe-{question}.json").write_text(json.dumps(raw, ensure_ascii=False))

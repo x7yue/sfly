@@ -366,6 +366,24 @@ def test_the_firewall_reads_the_control_plane_mirrors_and_the_extra_entries(tmp_
     assert python_mirror == environment(firewall)["SFLY_PYTHON_INSTALL_MIRROR"]
 
 
+def test_the_network_namespace_owner_reserves_the_agent_port(tmp_path: Path) -> None:
+    # 工作台的 Agent 监听 50052，在系统分配本地端口的范围里：同一个网络命名空间里别的出站连接
+    # 用着它、还在 TIME_WAIT 时 Agent 绑不上（#1047）。网络命名空间归出网名单那个服务，
+    # 留出来要写在它上面；工作台共用它的，设不了（Docker 不允许）。
+    b = {"SFLY_WORKBENCH_B_PROJECT": "beta", "SFLY_WORKBENCH_B_TOKEN": "t"}
+    services = render(
+        tmp_path,
+        {**REQUIRED, **ASSISTANT, **b},
+        "assistant",
+        files=WORKBENCH_B,
+    )["services"]
+    reserved = {"net.ipv4.ip_local_reserved_ports": "50052"}
+    assert services["sfly-workbench-firewall"]["sysctls"] == reserved
+    assert services["sfly-workbench-b-firewall"]["sysctls"] == reserved
+    assert "sysctls" not in services["sfly-workbench"]
+    assert "sysctls" not in services["sfly-workbench-b"]
+
+
 def test_the_workbench_has_memory_and_process_limits_and_cannot_gain_privileges(
     tmp_path: Path,
 ) -> None:

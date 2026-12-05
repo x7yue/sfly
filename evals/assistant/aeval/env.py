@@ -300,7 +300,13 @@ class Stack:
                 ["sleep", "infinity"],
                 hostname=role,
                 aliases=[role],
-                extra=["--memory", memory, "--add-host", "host.docker.internal:host-gateway"],
+                extra=[
+                    "--memory",
+                    memory,
+                    "--add-host",
+                    "host.docker.internal:host-gateway",
+                    *d.AGENT_PORT_RESERVED,
+                ],
             )
         # 评测目录不挂进这两台容器：里面有参考答案和看不到的断言，助手的命令够得着这两台。
         # 只复制这台要运行的脚本（ASSISTANT_SCRIPTS）。
