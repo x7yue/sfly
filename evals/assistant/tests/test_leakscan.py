@@ -15,6 +15,7 @@ from aeval.env import Stack
 
 REPO = Path(__file__).resolve().parents[3]
 SAVE_LOGS = ci.save_logs
+SAVE_AGENT_LOGS = ci.save_agent_logs
 PASSWORD = "0f3a9c1d2b7e4f8a9c0d1e2f3a4b5c6d"
 SESSION_TOKEN = "sfly_ses_" + "ab12" * 12
 COOKIE = "sfly_login=" + "Qx9_" * 11
@@ -87,7 +88,8 @@ def record(passed: bool, invalid: bool = False) -> dict[str, Any]:
 def fake_stack(monkeypatch: pytest.MonkeyPatch) -> Stack:
     stack = Stack(slot=9)
     stack.assistant_secret = "s" * 48
-    monkeypatch.setattr(ci, "save_logs", lambda stack, out: out.mkdir(parents=True))
+    monkeypatch.setattr(ci, "save_logs", lambda stack, out: out.mkdir(parents=True, exist_ok=True))
+    monkeypatch.setattr(ci, "save_agent_logs", lambda stack, out, task_id: None)
     monkeypatch.setattr(ci, "load_models", lambda: {"fake": object()})
     return stack
 
@@ -176,3 +178,30 @@ def test_both_segments_keep_their_own_container_logs(
         out = ci.logs_dir(tmp_path, tasks)
         for role in ci.LOG_ROLES:
             assert (out / f"{role}.log").read_text() == f"{name} {fake_stack.name(role)}\n"
+
+
+def test_a_failed_task_keeps_the_agent_logs_of_both_machines_before_the_next_one_clears_them(
+    fake_stack: Stack, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Agent 的日志在容器里的文件里，下一道题开始前重启 Agent 会清掉它（#1047）：没通过时马上取。
+    asked: list[tuple[str, str]] = []
+
+    def sh(container: str, script: str, **_: Any) -> subprocess.CompletedProcess[str]:
+        asked.append((container, script))
+        return subprocess.CompletedProcess(script, 0, f"{container} 的日志\n", "")
+
+    monkeypatch.setattr(ci, "save_agent_logs", SAVE_AGENT_LOGS)
+    monkeypatch.setattr(d, "sh", sh)
+    outcomes = {t: record(True) for t in ci.TASK_IDS}
+    outcomes["fix"] = record(False)
+    scripted(monkeypatch, outcomes)
+
+    assert ci.run(fake_stack, tmp_path, say=lambda _: None) == ci.FAILED
+
+    out = ci.logs_dir(tmp_path, ci.TASK_IDS)
+    assert sorted(path.name for path in out.glob("*-agent.log")) == [
+        "fix-dev-agent.log",
+        "fix-sut-agent.log",
+    ]
+    assert (out / "fix-dev-agent.log").read_text() == f"{fake_stack.dev} 的日志\n"
+    assert all("/var/log/sfly-agent.log" in script for _, script in asked)

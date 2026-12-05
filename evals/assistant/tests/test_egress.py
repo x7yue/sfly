@@ -102,6 +102,35 @@ def test_up_with_egress_puts_dev_in_the_firewalls_network_namespace(
     assert recorder.index(fw) < recorder.index(ready) < recorder.index(dev)
 
 
+RESERVE = ("--sysctl", "net.ipv4.ip_local_reserved_ports=50052")
+
+
+def has_reserved_agent_port(args: tuple[str, ...]) -> bool:
+    return any(args[i : i + 2] == RESERVE for i in range(len(args)))
+
+
+def test_the_containers_owning_a_network_namespace_reserve_the_agent_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Agent 的 50052 在系统分配本地端口的范围里，出站连接用着它时 Agent 绑不上（#1047）：
+    # 带出网名单时 dev 的 Agent 在 fw 的网络命名空间里（留在 fw 上，dev 自己设不了），
+    # 被测机自己有一个。
+    recorder = quiet(monkeypatch, set())
+    Stack(slot=9, egress=True).up(log=lambda _: None)
+    assert has_reserved_agent_port(recorder.run_args(FW))
+    assert not has_reserved_agent_port(recorder.run_args(DEV))
+    assert has_reserved_agent_port(recorder.run_args("sfly-aeval-9-sut"))
+
+
+def test_without_egress_both_agent_containers_reserve_the_agent_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = quiet(monkeypatch, set())
+    Stack(slot=9).up(log=lambda _: None)
+    assert has_reserved_agent_port(recorder.run_args(DEV))
+    assert has_reserved_agent_port(recorder.run_args("sfly-aeval-9-sut"))
+
+
 def test_up_without_egress_keeps_dev_on_the_slot_network_and_drops_an_old_firewall(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

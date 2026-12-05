@@ -124,6 +124,11 @@ services:
       interval: 5s
       start_period: 60s
       start_interval: 1s
+    # 工作台的 Agent 监听 50052（默认），它在系统分配本地端口的范围（32768–60999）里：这个网络命名空间里别的连接
+    # （健康检查的 curl、安装时的下载）恰好用过它、还在 60 秒的 TIME_WAIT 里时，Agent 绑不上，之后工作台的能力端口一直连不上
+    # （#1047）。留出来，系统不会再分配它；网络命名空间归这个服务，所以写在这里。
+    sysctls:
+      net.ipv4.ip_local_reserved_ports: "50052"
     networks:
       default:
         aliases: [sfly-workbench]
