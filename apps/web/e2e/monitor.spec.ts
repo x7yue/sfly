@@ -437,7 +437,8 @@ test("日志：级别筛选、点一行在时间轴上标出该时刻、实时�
 	await expect(older).toBeVisible();
 	// 不用 click()：它会先把按钮滚进视口，滚到顶部本身就会触发加载、按钮随即消失，点击落空。
 	await older.dispatchEvent("click");
-	await expect(older).toHaveCount(0);
+	// 点下去按钮就改叫「加载中」，这时这一页还没读回来：等它也没了再滚到顶，否则页后到会把视口拉回底部。
+	await expect(older.or(logs.getByRole("button", { name: "加载中" }))).toHaveCount(0);
 	await logs.evaluate((el) => {
 		el.scrollTop = 0;
 	});
