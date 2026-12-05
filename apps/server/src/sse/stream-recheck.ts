@@ -30,9 +30,12 @@ export interface StreamRecheckOptions {
  * **只关「这次查过的」凭据里查出已经失效的**：查询是异步的，等它回来的这段时间里可能有新的流打开（用的凭据不在这次查的名单里）；
  * 这些流不能按「不在有效名单里」关掉，它们等下一次检查。否则一条刚打开的、凭据完全有效的流会被误关
  * （CI 上偶发失败的原因：#596）。
+ *
+ * 查询之后才打开的流也不关，即使凭据在名单里：查询读到的是它打开之前的库（停用又启用、移出项目又加回来，#1064）；按 `identities()` 给出的身份对象认。
  */
 export async function recheckStreams({ sse, store, clock }: StreamRecheckOptions): Promise<number> {
 	const identities = sse.identities();
+	const checked = new Set(identities);
 	const loginIds = [...new Set(identities.flatMap((i) => (i.loginId === null ? [] : [i.loginId])))];
 	const tokenIds = [...new Set(identities.flatMap((i) => (i.tokenId === null ? [] : [i.tokenId])))];
 	const pairs = new Map<string, { project: ProjectId; userId: string }>();
@@ -49,6 +52,7 @@ export async function recheckStreams({ sse, store, clock }: StreamRecheckOptions
 	const checkedLogins = new Set(loginIds);
 	const checkedTokens = new Set(tokenIds);
 	return sse.closeWhere((stream) => {
+		if (!checked.has(stream)) return false;
 		const member =
 			stream.project === null || stream.userId === null
 				? undefined
