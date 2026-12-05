@@ -1670,15 +1670,15 @@ describe("助手服务接了请求却不回话：prompt 超时的结果是未知
 	});
 
 	it("新建会话时 prompt 结果未知、等结局期间别人对它说了话：会话不删（那句话不跟着没了），结局写下之后那句话开始第 2 轮；助手服务那边任何时刻只有一轮", async () => {
-		assistant.stopSettleMs = 800; // 这一轮在中止之后 800 毫秒才结束
+		setStopGrace(cp, 2_000); // 别人的话要在窗口（控制面的期限，默认 300 毫秒）里到，晚了会话已被删、回 404：放长，不靠机器的快慢
+		assistant.stopSettleMs = 2_500; // 这一轮在中止之后 2.5 秒才结束，比期限慢：到期由控制面补结局，「没碰过才删」在这里判断
 		assistant.promptDelayMs = 600;
-		let id: string | undefined;
 		// 这个 describe 里的用例共用一个库，前面的用例留下的会话还在：比较前后的差。
 		const before = await sessionCount(cp);
 		try {
 			const res = await api.post("/projects/default/sessions", { text: "冷启动很慢" });
 			expect(res.status).toBe(503);
-			id = assistant.prompts.at(-1)?.sessionId as string;
+			const id = assistant.prompts.at(-1)?.sessionId as string;
 			// 慢只慢第一个 `prompt`：之后那句话开始的第 2 轮的 `prompt` 照常回应（不然它也超时，又补发一次中止）。
 			assistant.promptDelayMs = 0;
 			expect((await sessionRow(cp, id))?.status).toBe("running");
