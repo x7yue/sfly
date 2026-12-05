@@ -11,7 +11,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { FeishuBots } from "../src/feishu/feishu-bots.js";
 import { openWebhookUrl, sealWebhookUrl } from "../src/feishu/webhook-vault.js";
 import type { ProjectId } from "../src/projects/project-id.js";
 import { VAULT_KEY_FILE } from "../src/secrets/vault-key.js";
@@ -90,6 +91,34 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 			sealWebhookUrl(key, project, name, url),
 		]);
 	};
+	/**
+	 * 记下机器人的每一次读：投递读到机器人之后才看时钟、决定发不发。搬走之前发出去、回应还没处理的读，读到的是搬走之前的机器人，
+	 * 时钟在它之后才被推进的话，这一轮投递照旧发给原来的地址（#731；运行中的控制面里没有搬走这回事，只有启动时的迁移，
+	 * 和机器人在请求发出之前被删除的那一小段一样，不是要改的行为）。所以动时钟之前要等这些读收尾：
+	 * 搬走之后才发出的读，读到的已经是新的状态。从控制面启动之前记起：搬走之前发出的读不能漏。
+	 */
+	const trackBotReads = () => {
+		const pending = new Set<Promise<unknown>>();
+		const read = FeishuBots.prototype.get;
+		const spy = vi.spyOn(FeishuBots.prototype, "get").mockImplementation(function (
+			this: FeishuBots,
+			...args: Parameters<FeishuBots["get"]>
+		) {
+			const result = read.apply(this, args);
+			pending.add(result);
+			const done = () => {
+				pending.delete(result);
+			};
+			result.then(done, done);
+			return result;
+		});
+		return {
+			settled: async () => {
+				await Promise.allSettled([...pending]);
+			},
+			stop: () => spy.mockRestore(),
+		};
+	};
 	const requestsTo = (token: string) =>
 		feishu.requests.filter((r) => r.path === `/open-apis/bot/v2/hook/${token}`);
 	const clock = () => cp.clock as ManualClock;
@@ -164,7 +193,9 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 		}
 	};
 
+	let botReads: ReturnType<typeof trackBotReads> | undefined;
 	beforeAll(async () => {
+		botReads = trackBotReads();
 		cp = await startTestControlPlane();
 		api = new ApiClient(cp);
 		accounts = new TestAccounts(cp.database.url);
@@ -197,6 +228,7 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 		await accounts?.close();
 		await feishu?.close();
 		await cp?.close();
+		botReads?.stop();
 	});
 
 	it("保存、检查、局部编辑（检查和保存）、恢复、复制、预检、触发（常量和入口参数）：别的项目的机器人和没有登记过的整份响应逐字相同（只换名字）", async () => {
@@ -339,6 +371,8 @@ describe("飞书机器人按项目隔离：整份响应、反方向、发送队�
 		await eventually(async () => expect((await message(seq)).attempts).toBe(1));
 		expect((await message(seq)).status).toBe("queued");
 		await moveBot("ops-move", "alpha");
+		// 搬走之前读了机器人的投递先收尾，再推进时钟：它们看到时钟推进了，就会把这条消息发给原来的地址。
+		await botReads?.settled();
 		clock().advance(2000);
 		await eventually(async () => expect((await message(seq)).status).toBe("discarded"));
 		expect(requestsTo(MOVE).length).toBe(1);
