@@ -406,6 +406,14 @@ jobs:
       - name: Skeleton acceptance
         if: ${{ matrix.part == 'accept' }}
         run: bash evals/assistant/acceptance/accept.sh --images smoke --out "$RUNNER_TEMP/accept"
+      # 准备阶段失败时看不到原因（seed.log 在 runner 上就丢了，#1094）：失败时把日志传上来；脚本退出前已按凭据扫过，扫到就删掉了整个目录。
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() && matrix.part == 'accept' }}
+        with:
+          name: accept-logs
+          path: ${{ runner.temp }}/accept/*.log
+          if-no-files-found: ignore
+          retention-days: 7
       # 助手评测集的平台臂（#552）：上面构建的控制面和助手镜像，假的模型端点，五道题各一次，经会话接口交给平台内的助手；
       # 分两段（#795）：先不带名单跑别的四道；再开着出网名单（--egress，用上面构建的部署工作台镜像，同一个 firewall.py）只跑「跨机器」。
       # 「编排」要在工作台上经 Agent 能力读被测机的日志，名单下必然被挡，所以不开着名单跑。
