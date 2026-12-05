@@ -77,9 +77,9 @@ export interface Sse {
 	open(request: FastifyRequest, reply: FastifyReply, setup: SseSetup): void;
 	/** 当前打开的流数量。 */
 	readonly size: number;
-	/** 关掉身份满足条件的流（登录被注销、用户被停用、被移出项目），返回关了几条。没有身份的流不会被关。 */
+	/** 关掉身份满足条件的流（登录被注销、用户被停用、被移出项目），返回关了几条。没有身份的流不会被关；`predicate` 收到的是 `identities()` 给出的同一个身份对象。 */
 	closeWhere(predicate: (identity: StreamIdentity) => boolean): number;
-	/** 现在打开着的、有身份的流的身份（不去重）：定期重新检查它们的凭据用。 */
+	/** 现在打开着的、有身份的流的身份（不去重）：定期重新检查它们的凭据用。每条流独享一个稳定的身份对象，据此能认出这次检查开始时就开着的流（#1064）。 */
 	identities(): StreamIdentity[];
 }
 
