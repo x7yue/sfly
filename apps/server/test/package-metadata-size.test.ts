@@ -53,15 +53,20 @@ const withFillers = (count: number): Uint8Array => {
 	return zipSync(files, { mtime: new Date("2026-01-01T00:00:00Z") });
 };
 
-const directoryOnly = (count: number, declared: number): Uint8Array => {
+const directoryOnly = (
+	count: number,
+	declared: number,
+	fields: { high?: number; size?: bigint; offset?: bigint } = {},
+): Uint8Array => {
 	const records = Buffer.alloc(count * 46);
 	for (let i = 0; i < count; i++) records.writeUInt32LE(0x02014b50, i * 46);
 	const zip64 = Buffer.alloc(56);
 	zip64.writeUInt32LE(0x06064b50, 0);
 	zip64.writeBigUInt64LE(44n, 4);
 	zip64.writeBigUInt64LE(BigInt(declared), 24);
-	zip64.writeBigUInt64LE(BigInt(declared), 32);
-	zip64.writeBigUInt64LE(BigInt(records.length), 40);
+	zip64.writeBigUInt64LE(BigInt(declared) + (BigInt(fields.high ?? 0) << 32n), 32);
+	zip64.writeBigUInt64LE(fields.size ?? BigInt(records.length), 40);
+	zip64.writeBigUInt64LE(fields.offset ?? 0n, 48);
 	const locator = Buffer.alloc(20);
 	locator.writeUInt32LE(0x07064b50, 0);
 	locator.writeBigUInt64LE(BigInt(records.length), 8);
@@ -138,6 +143,21 @@ describe("节点包元信息的解压后大小", () => {
 			expect(() => countZipEntries(empty, () => true)).toThrow(
 				expect.objectContaining({ kind: "too_many_entries" }),
 			);
+		});
+
+		it("zip64 结束记录里 8 字节字段的高 32 位非 0：不按低位放行", () => {
+			expect(countZipEntries(directoryOnly(2, 2), () => true)).toBe(2);
+			expect(() => countZipEntries(directoryOnly(2, 2, { high: 1 }), () => true)).toThrow(
+				expect.objectContaining({ kind: "too_many_entries" }),
+			);
+			expect(() => readZipEntry(directoryOnly(2, 2, { high: 1 }), METADATA, 1024)).toThrow(
+				expect.objectContaining({ kind: "too_many_entries" }),
+			);
+			for (const fields of [{ size: 1n << 32n }, { offset: 1n << 32n }]) {
+				expect(() => countZipEntries(directoryOnly(2, 2, fields), () => true)).toThrow(
+					expect.objectContaining({ kind: "invalid" }),
+				);
+			}
 		});
 
 		it("没有这个条目时返回 undefined，列出的条目名和压缩方式照实", () => {

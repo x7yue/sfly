@@ -50,6 +50,12 @@ const b4 = (d: Uint8Array, at: number): number =>
 	((d[at] ?? 0) | ((d[at + 1] ?? 0) << 8) | ((d[at + 2] ?? 0) << 16) | ((d[at + 3] ?? 0) << 24)) >>>
 	0;
 
+/** zip64 记录里的 8 字节字段；高 32 位非 0 的值一律不接受（`reject` 给出拒绝的错误）。 */
+const b8 = (d: Uint8Array, at: number, reject: () => ZipError): number => {
+	if (b4(d, at + 4) !== 0) throw reject();
+	return b4(d, at);
+};
+
 const invalid = (message = "节点包不是有效的 zip 归档") => new ZipError("invalid", message);
 
 function findEnd(archive: Uint8Array): number {
@@ -71,8 +77,10 @@ function* centralEntries(archive: Uint8Array, maxEntries: number): Generator<Cen
 	if (end >= 20 && b4(archive, end - 20) === ZIP64_LOCATOR_SIGNATURE) {
 		const zip64End = b4(archive, end - 12);
 		if (b4(archive, zip64End) === ZIP64_END_SIGNATURE) {
-			count = b4(archive, zip64End + 32);
-			at = b4(archive, zip64End + 48);
+			const tooMany = () => new ZipError("too_many_entries", `归档里的条目数超过 ${maxEntries}`);
+			count = b8(archive, zip64End + 32, tooMany);
+			b8(archive, zip64End + 40, () => invalid());
+			at = b8(archive, zip64End + 48, () => invalid());
 		}
 	}
 	if (count > maxEntries) {
