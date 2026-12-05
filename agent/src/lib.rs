@@ -31,6 +31,7 @@ pub mod metrics;
 pub mod peer;
 pub mod peer_auth;
 pub mod process_tree;
+mod readiness;
 pub mod retention;
 mod runtime;
 pub mod sdk;

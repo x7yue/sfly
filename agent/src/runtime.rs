@@ -14,7 +14,7 @@ use crate::proto::{
     AssignTask, ErrorKind, InstallState, InstallStatus, InstalledPackage, TaskResult, Welcome,
 };
 use crate::venv::{Installed, SharedVenv};
-use crate::{artifacts, calls, capabilities, executor, logs, retention, sdk, secret};
+use crate::{artifacts, calls, capabilities, executor, logs, readiness, retention, sdk, secret};
 
 /// 向标准输出写一条事件。
 pub(super) fn emit(event: serde_json::Value) {
@@ -110,6 +110,8 @@ pub(super) struct Runtime {
     pub(super) agent_socket: PathBuf,
     /// 节点调用另一台 Agent 的能力时用的连接（[`calls`]）。
     pub(super) peers: calls::Peers,
+    /// 本机环境（uv、共享 venv）是否已准备好（#1133）。
+    pub(super) readiness: crate::readiness::Readiness,
 }
 
 impl Runtime {
@@ -363,8 +365,24 @@ impl Runtime {
         }
     }
 
+    /// 环境还在准备（刚启动、uv 或共享 venv 还不存在）时，等它准备完成再加载开发版本（#1133）；
+    /// uv 和共享 venv 都已经在时（重启、断线重连）不等。
+    async fn await_environment(&self) -> Result<(), String> {
+        let present = self.uv.exists() && self.installer.venv.python().exists();
+        if present || self.readiness.wait(readiness::DEV_WAIT).await {
+            return Ok(());
+        }
+        Err(format!(
+            "Agent 还在准备环境（安装 uv、共享 venv），等了 {} 秒仍未完成，稍后再试；准备进度见 Agent 的日志",
+            readiness::DEV_WAIT.as_secs()
+        ))
+    }
+
     /// 处理 `sfly dev`：登记开发版本，以可编辑方式装进共享 venv（与启动新任务互斥），上报控制面。
     pub(super) async fn load_dev(&self, request: DevRequest) -> DevReply {
+        if let Err(message) = self.await_environment().await {
+            return DevReply::error(message);
+        }
         let _installing = self.gate.write().await;
         let (entry, wheel) = match self.dev.register(&request) {
             Ok(registered) => registered,
