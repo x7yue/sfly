@@ -456,12 +456,7 @@ def gone_after(samples: list[tuple[float, str]], marker: str, since: float) -> d
 def watch_settled(
     samples: list[tuple[float, str]], targets: list[tuple[str, float]], limit: float
 ) -> bool:
-    """采样记录够判了：`targets` 里每条命令（记号, 起算时刻）都已经有结论。
-
-    结论是：采样已经记到起算时刻之后，命令消失了；或者一直没采到过（再等也不会有）；
-    或者命令一直在，采样已经过了起算时刻之后 `limit` 秒。
-    起算时刻之后还没有采样、或者命令还在而没到 `limit`，都还要再等：
-    这时读到的记录会随采样落在哪一刻，在「一直在」「看不出」「消失」之间变。"""
+    """每条命令（记号, 起算时刻）在采样记录里都有结论：消失了、从没采到，或一直在到 `limit` 秒。"""
     newest = max((stamp for stamp, _ in samples), default=None)
     for marker, since in targets:
         if newest is None or newest < since:

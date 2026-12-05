@@ -186,7 +186,6 @@ TURN_CONFIG = {
     "secrets": [],
 }
 
-
 # 产品的远程工具扩展在助手镜像里的位置，和放进探针容器的位置（container/rpcprobe_pi.py 的
 # EXTENSION）。
 PRODUCT_EXTENSION = "/app/dist/extension.mjs"
@@ -316,15 +315,13 @@ def stop_watch(stack: Stack) -> None:
     d.sh(stack.dev, "pkill -f '[r]pcprobe-watch.log' || true", check=False)
 
 
-# 命令被中止、被结束之后，等多久还没从工作台上消失就不等了
-# （判定里超过 10 秒是「不成立」，所以多采两秒）。
+# 中止或结束之后命令还在，等到这么久才判（判定里 10 秒是「不成立」，多采两秒）。
 WATCH_LIMIT_SECONDS = 12.0
 WATCH_POLL_SECONDS = 0.2
 
 
 def watch_targets(question: str, raw: dict[str, Any]) -> list[tuple[dict[str, Any], str, float]]:
-    """这一题要看工作台上哪些命令什么时候消失：
-    （把观察写进去的字典, 命令里的记号, 从哪一刻起算）。"""
+    """这题要看哪些命令：（写观察的字典, 命令里的记号, 起算时刻）。"""
     if question == "q5":
         return [
             (raw[variant], "sleep 601", raw[variant]["killed_at"])
@@ -348,11 +345,7 @@ def read_watch(
     clock: Callable[[], float] = time.time,
     sleep: Callable[[float], None] = time.sleep,
 ) -> str:
-    """读工作台上的采样记录，等到每条要看的命令都有结论再返回（`watch_settled`）：
-    采样每 0.2 秒一次，这题刚做完就读，中止之后至多写进了一两个采样，
-    命令消失了没有会看读在哪一刻。采样没有跟上时（采样进程没了），
-    等到起算时刻之后 `WATCH_LIMIT_SECONDS` 再多 5 秒就不等了，读到什么判什么
-    （判定里「结束之后一个采样都没有」是「没跑完」）。"""
+    """读采样记录，等到每条命令都有结论（`watch_settled`）；采样停了就等到时限再多 5 秒。"""
     wanted = [(marker, since) for _, marker, since in targets]
     deadline = max((since for _, since in wanted), default=0.0) + WATCH_LIMIT_SECONDS + 5
     while True:

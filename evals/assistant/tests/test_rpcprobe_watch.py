@@ -1,10 +1,4 @@
-"""探针读工作台采样记录的时机（#1116）。
-
-工作台上每 0.2 秒采样一次，宿主机在一题做完之后读。命令被中止、被结束之后，
-读到的记录里命令消失了没有，取决于读的那一刻采样写到了哪：读早了会判成「不成立」
-（最后一个采样恰好落在中止的同一刻）或「没跑完」（中止之后一个采样都还没有）。
-这里用事先排好的采样记录把「读早了」固定下来，不靠运气。
-"""
+"""探针读工作台采样记录的时机（#1116）：用排好的采样记录固定「读早了」。"""
 
 from __future__ import annotations
 
@@ -61,8 +55,7 @@ class Clock:
 
 
 def scripted_reads(monkeypatch: pytest.MonkeyPatch, logs: list[str]) -> list[int]:
-    """每读一次工作台上的采样记录，给下一份（采样记录一点点长出来的样子）；最后一份重复给。
-    返回读了几次（列表里只有一个数，读一次加一）。"""
+    """每读一次采样记录给下一份，最后一份重复给；返回读了几次（只有一个数的列表）。"""
     reads = [0]
 
     def sh(_container: str, script: str, **_kwargs: Any) -> subprocess.CompletedProcess[str]:
@@ -86,7 +79,6 @@ def read_and_judge(
 
 
 def test_a_read_taken_at_the_instant_of_the_abort_judges_the_command_as_staying() -> None:
-    # 读早了的样子：修之前一次读完就判。
     raw = q6_raw()
     rpcprobe.attach_watch(rpcprobe.watch_targets("q6", raw), parse_watch(log(*RUNNING)))
     assert judge("q6", raw).verdict == FAILS
@@ -158,7 +150,6 @@ def test_a_command_that_stays_is_judged_after_the_limit_not_before(
 def test_a_command_that_was_never_sampled_is_not_waited_for(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 记录已经记到中止之后，命令一次都没采到：再等也不会有，判「没跑完」。
     clock = Clock(ABORT_AT + 0.5)
     verdict, reads = read_and_judge(
         monkeypatch, [log("99.8 ", "100.0 ", "100.2 ")], q6_raw(), clock
