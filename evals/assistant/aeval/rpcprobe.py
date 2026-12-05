@@ -186,8 +186,7 @@ TURN_CONFIG = {
 
 
 def turn_config(stack: Stack) -> dict[str, Any]:
-    """交给扩展的这一轮的配置，带上能力端口要的票据（#504）：探针容器和助手镜像上那一半用同一份，
-    `reset` 之后重新签。"""
+    """这一轮交给扩展的配置，带现签的票据（#504）；探针容器和助手镜像上那一半共用。"""
     return {**TURN_CONFIG, "ticket": stack.peer_ticket()}
 
 
