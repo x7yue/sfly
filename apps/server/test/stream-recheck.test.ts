@@ -1,5 +1,5 @@
-// 打开着的事件流定期重新检查凭据（src/sse/stream-recheck.ts）的一处竞态（#596）：重新检查先拿「现在打开着的流」的凭据去查库，
-// 查询是异步的，等它回来的这段时间里新打开的流（凭据不在这次查的名单里）不能被当成「凭据已失效」关掉。
+// 打开着的事件流定期重新检查凭据（src/sse/stream-recheck.ts）的竞态（#596、#1064）：重新检查先拿「现在打开着的流」的凭据去查库，
+// 查询是异步的，等它回来的这段时间里新打开的流（#596 凭据不在这次查的名单里、#1064 查询之后才打开）不能被当成「凭据已失效」关掉。
 // 不起 HTTP 服务、不连数据库：流和存储都是假的，查询的结果由测试放行，竞态的时机由测试定。
 import { httpContract } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
@@ -108,6 +108,58 @@ describe("重新检查打开着的流的凭据", () => {
 		await settle();
 		expect(queries[1]).toEqual({ loginIds: ["login-a", "login-b"], tokenIds: [] });
 		release({ loginIds: ["login-a", "login-b"], tokenIds: [] });
+		expect(await second).toBe(0);
+	});
+
+	it("停用又启用：查询读到的是停用的那段时间，它的结果不能关掉之后用同一个登录新打开的流；查询之前就开着的照样关（#1064）", async () => {
+		const sse = new FakeSse();
+		const { store, release } = gatedStore();
+		sse.open("停用前打开的", { userId: "u1", loginId: "login-a" });
+		const checking = run(sse, store);
+		await settle();
+		// 查询已经发出、结果还没回来：用户被停用（进程内的通知关掉他的流），又被启用，用同一个登录（没被吊销）重新打开了流。
+		sse.closeWhere((identity) => identity.userId === "u1");
+		sse.open("启用后新打开的", { userId: "u1", loginId: "login-a" });
+		sse.open("启用后新打开的，同一个登录的另一条", { userId: "u1", loginId: "login-a" });
+		// 查询读到的是停用的那段时间：登录 a 不算有效。
+		release({ loginIds: [], tokenIds: [] });
+		expect(await checking).toBe(0);
+		expect(sse.closedNames).toEqual(["停用前打开的"]);
+		// 下一次检查：启用之后登录是有效的，都不关。
+		const second = run(sse, store);
+		await settle();
+		release({ loginIds: ["login-a"], tokenIds: [] });
+		expect(await second).toBe(0);
+		expect(sse.closedNames).toEqual(["停用前打开的"]);
+
+		// 真的失效了、查询之前就开着的流照样被这次检查关掉（同一个登录查询之后才打开的不关，下一次再查）。
+		const third = run(sse, store);
+		await settle();
+		sse.open("查询期间打开的", { userId: "u1", loginId: "login-a" });
+		release({ loginIds: [], tokenIds: [] });
+		expect(await third).toBe(2);
+		expect(sse.closedNames).not.toContain("查询期间打开的");
+		const fourth = run(sse, store);
+		await settle();
+		release({ loginIds: [], tokenIds: [] });
+		expect(await fourth).toBe(1);
+		expect(sse.closedNames).toContain("查询期间打开的");
+	});
+
+	it("移出项目又加回来：查询读到的是不在项目里的那段时间，它的结果不能关掉之后新打开的流（#1064 同一类）", async () => {
+		const sse = new FakeSse();
+		const { store, release } = gatedStore();
+		sse.open("移出前打开的", { userId: "u1", loginId: "l1", project: "p" as ProjectId });
+		const checking = run(sse, store);
+		await settle();
+		sse.closeWhere((identity) => identity.userId === "u1" && identity.project === "p");
+		sse.open("加回来之后打开的", { userId: "u1", loginId: "l1", project: "p" as ProjectId });
+		release({ loginIds: ["l1"], tokenIds: [], members: [] });
+		expect(await checking).toBe(0);
+		expect(sse.closedNames).toEqual(["移出前打开的"]);
+		const second = run(sse, store);
+		await settle();
+		release({ loginIds: ["l1"], tokenIds: [], members: ["p/u1"] });
 		expect(await second).toBe(0);
 	});
 
