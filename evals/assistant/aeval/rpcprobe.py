@@ -184,6 +184,13 @@ TURN_CONFIG = {
     "secrets": [],
 }
 
+
+def turn_config(stack: Stack) -> dict[str, Any]:
+    """交给扩展的这一轮的配置，带上能力端口要的票据（#504）：探针容器和助手镜像上那一半用同一份，
+    `reset` 之后重新签。"""
+    return {**TURN_CONFIG, "ticket": stack.peer_ticket()}
+
+
 # 产品的远程工具扩展在助手镜像里的位置，和放进探针容器的位置（container/rpcprobe_pi.py 的
 # EXTENSION）。
 PRODUCT_EXTENSION = "/app/dist/extension.mjs"
@@ -273,8 +280,7 @@ def prepare(stack: Stack, evals_dir: Path, results: Path) -> tuple[str, dict[str
     )
     d.docker(
         "exec", "-i", container, "sh", "-c", f"cat > {ROOT}/turn.json",
-        # 能力端口只接受控制面签的票据（#504）：reset 之后签。
-        input_text=json.dumps({**TURN_CONFIG, "ticket": stack.peer_ticket()}),
+        input_text=json.dumps(turn_config(stack)),
     )  # fmt: skip
     d.detach(
         container,
@@ -350,7 +356,7 @@ def slim_check(stack: Stack) -> dict[str, Any] | None:
     try:
         models = json.loads(models_json())
         models["providers"]["aeval"]["baseUrl"] = f"http://{probe_container(stack)}:{FAKE_PORT}/v1"
-        config = TURN_CONFIG
+        config = turn_config(stack)
         d.sh(name, f"mkdir -p /root/agent {ToolCheck.workspace}")
         for path, content in (("/root/agent/models.json", models), ("/root/turn.json", config)):
             d.docker(
