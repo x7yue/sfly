@@ -41,9 +41,11 @@ def run(
     # 每次会话前 reset 都换一个管理员密码：每一个都要扫。
     secrets: list[str | None] = [stack.assistant_secret]
     failed: list[str] = []
+    current: str | None = None
     try:
         model = load_models()["fake"]
         for task_id in tasks:
+            current = task_id
             record = run_session(
                 stack, TASKS[task_id], model, results, session_id=f"{task_id}-fake-p", arm="p"
             )
@@ -60,6 +62,11 @@ def run(
         say(traceback.format_exc())
         secrets.append(stack.admin_password)
         failed.append("评测出错")
+        if current is not None:
+            try:
+                save_agent_logs(stack, logs_dir(results, tasks), current)
+            except Exception:
+                say(traceback.format_exc())
     if failed:
         save_logs(stack, logs_dir(results, tasks))
     leaks = leakscan.scan(results, secrets)

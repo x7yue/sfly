@@ -205,3 +205,39 @@ def test_a_failed_task_keeps_the_agent_logs_of_both_machines_before_the_next_one
     ]
     assert (out / "fix-dev-agent.log").read_text() == f"{fake_stack.dev} 的日志\n"
     assert all("/var/log/sfly-agent.log" in script for _, script in asked)
+
+
+def test_a_task_that_raises_keeps_the_agent_logs_of_both_machines(
+    fake_stack: Stack, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # 连不上、驱动出错时 run_session 抛异常：这一题的日志也要在下次重启 Agent 前取下来（#1047）。
+    def sh(container: str, script: str, **_: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(script, 0, f"{container} 的日志\n", "")
+
+    monkeypatch.setattr(ci, "save_agent_logs", SAVE_AGENT_LOGS)
+    monkeypatch.setattr(d, "sh", sh)
+    outcomes: dict[str, Any] = {t: record(True) for t in ci.TASK_IDS}
+    outcomes["fix"] = RuntimeError("工作台连不上")
+    scripted(monkeypatch, outcomes)
+
+    assert ci.run(fake_stack, tmp_path, say=lambda _: None) == ci.FAILED
+
+    out = ci.logs_dir(tmp_path, ci.TASK_IDS)
+    assert (out / "fix-dev-agent.log").read_text() == f"{fake_stack.dev} 的日志\n"
+    assert (out / "fix-sut-agent.log").read_text() == f"{fake_stack.sut} 的日志\n"
+
+
+def test_a_failure_to_save_the_agent_logs_does_not_skip_the_credential_scan(
+    fake_stack: Stack, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def broken(stack: Stack, out: Path, task_id: str) -> None:
+        raise OSError("docker 不可用")
+
+    monkeypatch.setattr(ci, "save_agent_logs", broken)
+    outcomes: dict[str, Any] = {t: record(True) for t in ci.TASK_IDS}
+    outcomes["write"] = RuntimeError("驱动出错")
+    scripted(monkeypatch, outcomes, leak="write")
+    lines: list[str] = []
+
+    assert ci.run(fake_stack, tmp_path, say=lines.append) == ci.LEAKED
+    assert any("docker 不可用" in line for line in lines)
