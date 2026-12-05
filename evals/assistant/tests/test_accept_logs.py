@@ -14,7 +14,7 @@ import pytest
 
 ACCEPT = Path(__file__).resolve().parents[1] / "acceptance" / "accept.sh"
 SCRIPT = ACCEPT.read_text()
-START = SCRIPT.index("# 凭据不能出现在要贴出去、上传的文件里")
+START = SCRIPT.index("# 输出含凭据的文件")
 FUNCTIONS = SCRIPT[START : SCRIPT.index("# 容器网络里的客户端")]
 
 ADMIN = "adminsecret0123456789abcdef0123"

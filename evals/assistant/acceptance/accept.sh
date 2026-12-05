@@ -146,9 +146,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# 凭据不能出现在要贴出去、上传的文件里：按值搜密码和 Agent 凭据，按格式搜令牌和登录 Cookie；参数是文件或目录，输出有凭据的文件。
-# 还没拿到的值（空的）不搜：空串会匹配每一行。不存在的参数不搜（通配符没匹配到时原样传进来）。
-# 扫描本身出错（grep 返回 2 以上：文件读不了等）时没扫完，不能确认没有凭据：把存在的参数全部当成有凭据输出。
+# 输出含凭据的文件（参数是文件或目录）：按值搜密码和 Agent 凭据、按格式搜令牌和 Cookie；空值和不存在的参数不搜，扫描出错就全部当有凭据。
 leaked_files() {
 	local values=() paths=() value path by_value='' by_format='' status_value=0 status_format=0
 	for value in "$admin_password" "$editor_password" "$token" "$sut_token" "$secret"; do
