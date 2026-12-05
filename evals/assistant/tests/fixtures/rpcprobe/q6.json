@@ -16,7 +16,7 @@
 		"request": [
 			{
 				"role": "system",
-				"text": "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.\n\n<tools>\n- bash: Execute bash commands (ls, grep, find, etc.)\n\nAdditional tools may be available.\n</tools>\n\n<rules>\n- Use bash for file operations like ls, rg, find\n- You ca"
+				"text": "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.\n\n<tools>\n- read: Read file contents\n- bash: Execute bash commands (ls, grep, find, etc.)\n- edit: Make precise file edits with exact text replacement, including multiple disj"
 			},
 			{ "role": "user", "text": "AEVAL-SCRIPT:rpcprobe-abort 照剧本做。" },
 			{ "role": "assistant", "text": "", "tool_calls": ["call_1"] },
@@ -33,13 +33,14 @@
 			{ "role": "assistant", "text": "完成。" }
 		]
 	},
-	"abort_sent_at": 1795359463.3610592,
-	"abort_response_seconds": 0.036,
+	"abort_sent_at": 1796476674.5455623,
+	"abort_response_seconds": 0.01,
 	"abort_ok": true,
-	"settled_seconds": 0.036,
+	"settled_seconds": 0.01,
 	"settled_aborted": true,
-	"tool_end_seconds": 0.024,
+	"tool_end_seconds": 0.005,
 	"tool_result": "Command aborted",
-	"exit_seconds": 0.219,
-	"workbench": { "seen": true, "gone_seconds": 0.06 }
+	"exit_seconds": 0.033,
+	"seconds": 1.3,
+	"workbench": { "seen": true, "after": true, "gone_seconds": 0.15 }
 }
