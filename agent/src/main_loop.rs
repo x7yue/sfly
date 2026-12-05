@@ -106,6 +106,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         scratch,
         agent_socket: std::path::absolute(&local_socket).unwrap_or_else(|_| local_socket.clone()),
         peers: calls::Peers::default(),
+        readiness: crate::readiness::Readiness::new(),
     });
     // 本地 socket 不可用时照常运行，只是不能用 sfly dev，节点也调用不了 Agent 能力（调用时报连不上本机 Agent）。
     match socket::serve(&local_socket, runtime.clone()) {
@@ -193,6 +194,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
                     }
                     return Err(error.into());
                 }
+                runtime.readiness.mark_ready();
                 config.trial.end(update::Attempt::Healthy);
                 // SDK 运行时与 Agent 版本不一致（或还没装）时，先从控制面下载安装，再开始接收任务。
                 runtime.ensure_sdk(&connection.welcome).await;
