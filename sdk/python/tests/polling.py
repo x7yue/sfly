@@ -43,11 +43,7 @@ def children_of(pid: int) -> list[str]:
 
 
 def communicate_or_dump(proc: subprocess.Popen[str], timeout: float = 10.0) -> tuple[str, str]:
-    """等 `proc` 退出，返回 `(stdout, stderr)`；`timeout` 秒内没退出就以 AssertionError 失败。
-
-    失败信息里写着它这时的子进程和 Python 调用栈：先记下子进程，再发 SIGABRT，以
-    `-X faulthandler` 启动的 Python 进程会把各线程的调用栈打到 stderr 再退出；最后把记下的
-    子进程杀掉，不留在后面。进程不是这样启动的，就只有子进程那一段。"""
+    """等 proc 退出；超时就带上它的子进程和调用栈失败（以 -X faulthandler 启动才有调用栈）。"""
     try:
         return proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
