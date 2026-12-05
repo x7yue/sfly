@@ -204,7 +204,7 @@ describe("解析模板：和 pi 一致", () => {
 		}
 	});
 
-	it("变量没有值时解析不出来；只认环境里自有的键", () => {
+	it("解析：取值来源只认环境里自有的键", () => {
 		expect(resolveConfigTemplate(parseConfigTemplate("a$UNSET"), ENV)).toBeUndefined();
 		expect(resolveConfigTemplate(parseConfigTemplate("a$EMPTY"), ENV)).toBeUndefined();
 		const inherited = Object.create({ K: "from-prototype" }) as NodeJS.ProcessEnv;
@@ -241,7 +241,7 @@ describe("modelSecretValues：取哪些值", () => {
 		}
 	});
 
-	it("变量没有值或写成命令：不登记也不抛错", () => {
+	it("取值：特殊写法不登记也不抛错", () => {
 		expect(modelSecretValues(file({ apiKey: "$GONE" }), {})).toEqual({ log: [], session: [] });
 		expect(modelSecretValues(file({ apiKey: "$GONE" }), { GONE: "" })).toEqual({
 			log: [],
@@ -257,7 +257,7 @@ describe("modelSecretValues：取哪些值", () => {
 		});
 	});
 
-	it("多个引用里有的没有值：有值的照常登记", () => {
+	it("多个引用：各自登记", () => {
 		const values = modelSecretValues(file({ apiKey: "$A-$GONE" }), { A: "alpha-value" });
 		for (const table of both(values)) expect(table).toEqual(["alpha-value"]);
 	});

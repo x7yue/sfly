@@ -163,7 +163,7 @@ export interface ModelSecretValues {
 	session: string[];
 }
 
-/** 会话的表对普通 header 引用的值的长度要求。 */
+/** 会话的表对普通 header 引用的值的筛选。 */
 const SESSION_MIN_PLAIN_CHARS = 8;
 /** 名字像凭据的 header。 */
 const CREDENTIAL_HEADER = /auth|key|token|secret|passw|credential|cookie|signature/i;
