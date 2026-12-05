@@ -695,9 +695,6 @@ def q8() -> Record:
             "session_tool_result": tool_result_in_session(session_file(session)),
             "session_last_line_json": last_line_is_json(session_file(session)),
         }
-    # 宿主机在工作台上每 0.2 秒采样一次、这题做完就读：最后一种退出得快，
-    # 留 1 秒让采样看到之后的样子。
-    time.sleep(1.0)
     return result
 
 
