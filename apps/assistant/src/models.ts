@@ -26,6 +26,87 @@ const NAME_PREFIX = /^[A-Za-z_][A-Za-z0-9_]*/;
  */
 const SHOWABLE_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/;
 
+/** 模板里的一段：字面的文字，或者一处环境变量引用。 */
+export type ConfigPart = { literal: string } | { env: string };
+
+/** 解析一个值（不看以 `!` 开头的命令）：各段，和 `${...}` 里不是合法变量名的个数。照 pi 的 `parseConfigValueTemplate` 逐行写。 */
+function scanTemplate(value: string): { parts: ConfigPart[]; invalidRefs: number } {
+	const parts: ConfigPart[] = [];
+	let invalidRefs = 0;
+	const literal = (text: string) => {
+		if (!text) return;
+		const last = parts[parts.length - 1];
+		if (last && "literal" in last) last.literal += text;
+		else parts.push({ literal: text });
+	};
+	let index = 0;
+	while (index < value.length) {
+		const dollar = value.indexOf("$", index);
+		if (dollar < 0) {
+			literal(value.slice(index));
+			break;
+		}
+		literal(value.slice(index, dollar));
+		const next = value[dollar + 1];
+		if (next === "$" || next === "!") {
+			literal(next);
+			index = dollar + 2;
+			continue;
+		}
+		if (next === "{") {
+			const end = value.indexOf("}", dollar + 2);
+			if (end < 0) {
+				literal("$");
+				index = dollar + 1;
+				continue;
+			}
+			const name = value.slice(dollar + 2, end);
+			if (NAME.test(name)) parts.push({ env: name });
+			else {
+				invalidRefs += 1;
+				literal(value.slice(dollar, end + 1));
+			}
+			index = end + 1;
+			continue;
+		}
+		const match = NAME_PREFIX.exec(value.slice(dollar + 1));
+		if (match) {
+			parts.push({ env: match[0] });
+			index = dollar + 1 + match[0].length;
+			continue;
+		}
+		literal("$");
+		index = dollar + 1;
+	}
+	return { parts, invalidRefs };
+}
+
+/** 一个值（`apiKey`、header 的值）按 pi 的模板规则分成的各段。 */
+export function parseConfigTemplate(value: string): ConfigPart[] {
+	return scanTemplate(value).parts;
+}
+
+/**
+ * 各段拼出的完整值。只认 `env` 里自有的键（#917），变量没有值（没设或空串）时整个值解析不出来，返回 undefined
+ * （和 pi 一致：`env?.[name] || process.env[name]`；pi 进程的环境里只有交给它的那些变量）。
+ */
+export function resolveConfigTemplate(
+	parts: readonly ConfigPart[],
+	env: NodeJS.ProcessEnv,
+): string | undefined {
+	let out = "";
+	for (const part of parts) {
+		if ("literal" in part) {
+			out += part.literal;
+			continue;
+		}
+		const value = Object.hasOwn(env, part.env) ? env[part.env] : undefined;
+		if (!value) return undefined;
+		out += value;
+	}
+	return out;
+}
+
 /** 一个值里引用的变量（照 pi 的模板规则）；认不出的写法记进 `problems`。 */
 function templateRefs(value: string, where: string, refs: ModelEnvRefs): void {
 	if (value.startsWith("!")) {
@@ -34,35 +115,18 @@ function templateRefs(value: string, where: string, refs: ModelEnvRefs): void {
 		);
 		return;
 	}
-	for (let i = value.indexOf("$"); i !== -1; i = value.indexOf("$", i + 1)) {
-		const next = value[i + 1];
-		if (next === "$" || next === "!") {
-			i += 1;
-			continue;
-		}
-		if (next === "{") {
-			const end = value.indexOf("}", i + 2);
-			if (end < 0) continue;
-			const name = value.slice(i + 2, end);
-			if (NAME.test(name)) {
-				refs.names.push(name);
-				refs.located.push({ name, where });
-			}
-			// 不回显 `${}` 里的内容：写错的地方可能放着密钥本身。
-			else
-				refs.problems.push(
-					`${where} 里有写成 \${...} 但不是合法变量名的引用（变量名只能有字母、数字、下划线；pi 会把它当成字面的文字）`,
-				);
-			i = end;
-			continue;
-		}
-		const match = NAME_PREFIX.exec(value.slice(i + 1));
-		if (match) {
-			refs.names.push(match[0]);
-			refs.located.push({ name: match[0], where });
-			i += match[0].length;
+	const { parts, invalidRefs } = scanTemplate(value);
+	for (const part of parts) {
+		if ("env" in part) {
+			refs.names.push(part.env);
+			refs.located.push({ name: part.env, where });
 		}
 	}
+	// 不回显 `${}` 里的内容：写错的地方可能放着密钥本身。
+	for (let i = 0; i < invalidRefs; i++)
+		refs.problems.push(
+			`${where} 里有写成 \${...} 但不是合法变量名的引用（变量名只能有字母、数字、下划线；pi 会把它当成字面的文字）`,
+		);
 }
 
 /** 模型文件里 `apiKey`、`headers` 的值引用的环境变量（提供方和模型两层都看）。 */
@@ -95,6 +159,83 @@ export function modelEnvRefs(modelsJson: string): ModelEnvRefs {
 	walk(parsed, "");
 	refs.names = [...new Set(refs.names)].sort();
 	return refs;
+}
+
+/** 要按值打码的模型密钥：写日志的表用 `log`，会话（事件、`events.jsonl`、`pi-stderr.log`、对话记录）的表用 `session`。 */
+export interface ModelSecretValues {
+	log: string[];
+	session: string[];
+}
+
+/** 会话的表里，普通 header 引用的值至少这么多个字符（`Array.from` 的长度）才收。 */
+const SESSION_MIN_PLAIN_CHARS = 8;
+/** 名字像凭据的 header：值按凭据处理。 */
+const CREDENTIAL_HEADER = /auth|key|token|secret|passw|credential|cookie|signature/i;
+/** 助手服务自己的配置：不交给 pi，pi 的环境里没有。 */
+const HOST_ONLY_PREFIX = "SFLY_ASSISTANT_";
+
+/**
+ * 模型文件里 `apiKey`、`headers` 位置要按值打码的值（提供方和模型两层都看）。`hostEnv` 是助手服务的环境（只认自有的键）。
+ * 以 `!` 开头的值（命令）不看。认不出的 JSON 返回空。
+ */
+export function modelSecretValues(
+	modelsJson: string,
+	hostEnv: NodeJS.ProcessEnv,
+): ModelSecretValues {
+	const log = new Set<string>();
+	const session = new Set<string>();
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(modelsJson);
+	} catch {
+		return { log: [], session: [] };
+	}
+	// pi 的环境里只有交给它的变量：拼出来的完整值按它的环境算。
+	const piEnv: NodeJS.ProcessEnv = Object.fromEntries(
+		Object.entries(hostEnv).filter(([name]) => !name.startsWith(HOST_ONLY_PREFIX)),
+	);
+	const take = (value: string, credential: boolean) => {
+		if (value.startsWith("!")) return;
+		const parts = parseConfigTemplate(value);
+		for (const part of parts) {
+			if (!("env" in part)) continue;
+			const ref = Object.hasOwn(hostEnv, part.env) ? (hostEnv[part.env] ?? "") : "";
+			if (ref === "") continue;
+			log.add(ref);
+			if (part.env.startsWith(HOST_ONLY_PREFIX)) continue;
+			if (credential || Array.from(ref).length >= SESSION_MIN_PLAIN_CHARS) session.add(ref);
+		}
+		if (!credential) return;
+		const full = resolveConfigTemplate(parts, piEnv);
+		if (full === undefined || full === "") return;
+		log.add(full);
+		session.add(full);
+		const scheme = /\s+/.exec(full);
+		if (scheme) {
+			const rest = full.slice(scheme.index + scheme[0].length);
+			if (rest !== "") {
+				log.add(rest);
+				session.add(rest);
+			}
+		}
+	};
+	const walk = (value: unknown) => {
+		if (Array.isArray(value)) {
+			for (const item of value) walk(item);
+			return;
+		}
+		if (!isRecord(value)) return;
+		for (const [key, item] of Object.entries(value)) {
+			if (key === "apiKey" && typeof item === "string") take(item, true);
+			else if (key === "headers" && isRecord(item)) {
+				for (const [header, v] of Object.entries(item)) {
+					if (typeof v === "string") take(v, CREDENTIAL_HEADER.test(header));
+				}
+			} else walk(item);
+		}
+	};
+	walk(parsed);
+	return { log: [...log], session: [...session] };
 }
 
 /** 模型端点：主机和端口（不带用户名密码、路径、参数），`tls` 是要不要握手（https）。 */

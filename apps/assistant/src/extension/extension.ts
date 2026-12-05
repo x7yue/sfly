@@ -31,6 +31,7 @@ import { type AgentClient, asFsError, connectAgent, TimeoutError } from "../agen
 import { TURN_CONFIG_ENV } from "../launch-env.js";
 import { Redactor } from "../redact.js";
 import { readTurnConfig, type TurnConfig } from "../turn-config.js";
+import { modelSnapshot } from "./model-snapshot.js";
 
 /** 建目录、查文件这类短命令的超时。 */
 const SHORT_TIMEOUT_MS = 30_000;
@@ -42,9 +43,13 @@ const SHORT_TIMEOUT_MS = 30_000;
  */
 export const OUTPUT_LIMIT_BYTES = 10 * 1024 * 1024;
 
-/** 这一轮要打码的值（secret 环境变量，会话里到现在为止的都算）。 */
-function redactorFor(config: TurnConfig): Redactor {
+/**
+ * 这一轮要打码的值：secret 环境变量（会话里到现在为止的都算），加上加载时读到的模型密钥的值
+ * （只用来打码，不当作环境变量的值交出去）。
+ */
+function redactorFor(config: TurnConfig, modelValues: readonly string[]): Redactor {
 	const redactor = new Redactor();
+	redactor.add(modelValues, { toExtension: false });
 	redactor.add(config.secrets ?? []);
 	return redactor;
 }
@@ -61,6 +66,8 @@ export interface ExtensionDeps {
 	tempDir?: string;
 	/** 建目录这类短命令的超时（默认 {@link SHORT_TIMEOUT_MS}，测试里改短）。 */
 	shortTimeoutMs?: number;
+	/** 模型密钥的值（默认加载时读一次，测试里直接给）。 */
+	modelSecrets?: string[];
 }
 
 /**
@@ -81,6 +88,7 @@ export function isPiTempFile(path: unknown, tempDir: string = tmpdir()): path is
 export function createRemoteTools(pi: ExtensionAPI, deps: ExtensionDeps): void {
 	const tempDir = deps.tempDir ?? tmpdir();
 	const short = deps.shortTimeoutMs ?? SHORT_TIMEOUT_MS;
+	const modelValues = deps.modelSecrets ?? modelSnapshot();
 	const clients = new Map<string, AgentClient>();
 	const agent = (): AgentClient => {
 		// 每一轮的票据不同（地址可能也不同）：按两者复用连接。
@@ -110,16 +118,17 @@ export function createRemoteTools(pi: ExtensionAPI, deps: ExtensionDeps): void {
 				workdir,
 			),
 			deps.config,
+			modelValues,
 		),
 	);
 	// 命令在工作台上执行，环境是这一轮的配置给的：pi 的 PI_* 会话变量不在那边，不让系统提示说「可以看 PI_* 变量」。
 	const bash = createBashToolDefinition(workdir, {
-		operations: bashOps(agent, deps.config),
+		operations: bashOps(agent, deps.config, modelValues),
 		exposeSessionEnvironment: false,
 	});
 	pi.registerTool(
 		atWorkdir(
-			createReadToolDefinition(workdir, { operations: readOps(agent, deps.config) }),
+			createReadToolDefinition(workdir, { operations: readOps(agent, deps.config, modelValues) }),
 			workdir,
 		),
 	);
@@ -170,19 +179,23 @@ function atWorkdir<T extends ToolDefinition<any, any, any>>(tool: T, workdir: st
 }
 
 /** 读的两种操作：整份读、按块读，交给 pi 之前都按值打码（导出给测试）。 */
-export function readOps(agent: () => AgentClient, config: () => TurnConfig): ReadOperations {
+export function readOps(
+	agent: () => AgentClient,
+	config: () => TurnConfig,
+	modelValues: readonly string[] = [],
+): ReadOperations {
 	return {
 		// 读到的内容交给 pi 之前就按值打码：pi 的截断、会话文件里都是打过码的。
 		readFile: async (path) => {
 			try {
-				return redactorFor(config()).redactBytes(await agent().readFile(path));
+				return redactorFor(config(), modelValues).redactBytes(await agent().readFile(path));
 			} catch (error) {
 				throw asFsError(error, "open", path);
 			}
 		},
 		createReadStream: (path, { signal }) => {
 			const chunks = agent().readChunks(path, signal);
-			const redact = redactorFor(config()).byteStream();
+			const redact = redactorFor(config(), modelValues).byteStream();
 			return (async function* () {
 				try {
 					for await (const chunk of chunks) {
@@ -257,15 +270,22 @@ function editOps(agent: () => AgentClient, cwd: string, short: number): EditOper
 function redactedResult<T extends ToolDefinition<any, any, any>>(
 	tool: T,
 	config: () => TurnConfig,
+	modelValues: readonly string[],
 ): T {
 	return {
 		...tool,
 		execute: async (id, params, signal, onUpdate, ctx) =>
-			redactorFor(config()).redactValue(await tool.execute(id, params, signal, onUpdate, ctx)),
+			redactorFor(config(), modelValues).redactValue(
+				await tool.execute(id, params, signal, onUpdate, ctx),
+			),
 	};
 }
 
-function bashOps(agent: () => AgentClient, config: () => TurnConfig): BashOperations {
+function bashOps(
+	agent: () => AgentClient,
+	config: () => TurnConfig,
+	modelValues: readonly string[],
+): BashOperations {
 	return {
 		exec: async (command, cwd, { onData, signal, timeout }) => {
 			// pi 给的环境（它自己进程的环境）不传过去：命令只带这一轮配置里的环境变量。
@@ -276,7 +296,7 @@ function bashOps(agent: () => AgentClient, config: () => TurnConfig): BashOperat
 			const seconds = Math.min(timeout ?? defaultTimeoutSeconds, defaultTimeoutSeconds);
 			// 输出交给 pi 之前就按值打码（值跨两块也认得出），并且有上限：pi 的截断、临时文件、会话文件里
 			// 都是打过码的，也不会先截断、后打码留下半截。
-			const redact = redactorFor(current).byteStream();
+			const redact = redactorFor(current, modelValues).byteStream();
 			let passed = 0;
 			let dropped = 0;
 			const give = (data: Buffer) => {

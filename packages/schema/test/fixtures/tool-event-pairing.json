@@ -1,0 +1,154 @@
+{
+	"single": [
+		{
+			"type": "tool_call",
+			"seq": 1,
+			"at": "2026-01-01T00:00:01.000Z",
+			"call_id": "******",
+			"tool": "command",
+			"title": "printf 一二三"
+		},
+		{ "type": "tool_output", "call_id": "******", "text": "一\n" },
+		{ "type": "tool_output", "call_id": "******", "text": "二\n" },
+		{ "type": "tool_output", "call_id": "******", "text": "三\n" },
+		{
+			"type": "tool_result",
+			"seq": 2,
+			"at": "2026-01-01T00:00:02.000Z",
+			"call_id": "******",
+			"is_error": false,
+			"text": "一\n二\n三\n",
+			"truncated": false,
+			"exit_code": 0,
+			"duration_ms": 5
+		}
+	],
+	"double": {
+		"sequential": [
+			{
+				"type": "tool_call",
+				"seq": 1,
+				"at": "2026-01-01T00:00:01.000Z",
+				"call_id": "******",
+				"tool": "command",
+				"title": "echo 甲"
+			},
+			{ "type": "tool_output", "call_id": "******", "text": "甲\n" },
+			{
+				"type": "tool_result",
+				"seq": 2,
+				"at": "2026-01-01T00:00:02.000Z",
+				"call_id": "******",
+				"is_error": false,
+				"text": "甲\n",
+				"truncated": false,
+				"exit_code": 0,
+				"duration_ms": 5
+			},
+			{
+				"type": "tool_call",
+				"seq": 3,
+				"at": "2026-01-01T00:00:03.000Z",
+				"call_id": "******",
+				"tool": "command",
+				"title": "echo 乙"
+			},
+			{ "type": "tool_output", "call_id": "******", "text": "乙\n" },
+			{
+				"type": "tool_result",
+				"seq": 4,
+				"at": "2026-01-01T00:00:04.000Z",
+				"call_id": "******",
+				"is_error": false,
+				"text": "乙\n",
+				"truncated": false,
+				"exit_code": 0,
+				"duration_ms": 5
+			}
+		],
+		"interleaved": [
+			{
+				"type": "tool_call",
+				"seq": 1,
+				"at": "2026-01-01T00:00:01.000Z",
+				"call_id": "******",
+				"tool": "command",
+				"title": "echo 甲"
+			},
+			{
+				"type": "tool_call",
+				"seq": 2,
+				"at": "2026-01-01T00:00:02.000Z",
+				"call_id": "******",
+				"tool": "command",
+				"title": "echo 乙"
+			},
+			{ "type": "tool_output", "call_id": "******", "text": "甲\n" },
+			{ "type": "tool_output", "call_id": "******", "text": "乙\n" },
+			{
+				"type": "tool_result",
+				"seq": 3,
+				"at": "2026-01-01T00:00:03.000Z",
+				"call_id": "******",
+				"is_error": false,
+				"text": "甲\n",
+				"truncated": false,
+				"exit_code": 0,
+				"duration_ms": 5
+			},
+			{
+				"type": "tool_result",
+				"seq": 4,
+				"at": "2026-01-01T00:00:04.000Z",
+				"call_id": "******",
+				"is_error": false,
+				"text": "乙\n",
+				"truncated": false,
+				"exit_code": 0,
+				"duration_ms": 5
+			}
+		]
+	},
+	"partial": [
+		{
+			"type": "tool_call",
+			"seq": 1,
+			"at": "2026-01-01T00:00:01.000Z",
+			"call_id": "c******1",
+			"tool": "command",
+			"title": "echo 甲"
+		},
+		{ "type": "tool_output", "call_id": "c******1", "text": "甲\n" },
+		{
+			"type": "tool_result",
+			"seq": 2,
+			"at": "2026-01-01T00:00:02.000Z",
+			"call_id": "c******1",
+			"is_error": false,
+			"text": "甲\n",
+			"truncated": false,
+			"exit_code": 0,
+			"duration_ms": 5
+		},
+		{
+			"type": "tool_call",
+			"seq": 3,
+			"at": "2026-01-01T00:00:03.000Z",
+			"call_id": "c******2",
+			"tool": "command",
+			"title": "echo 乙"
+		},
+		{ "type": "tool_output", "call_id": "c******2", "text": "乙\n" },
+		{
+			"type": "tool_result",
+			"seq": 4,
+			"at": "2026-01-01T00:00:04.000Z",
+			"call_id": "c******2",
+			"is_error": false,
+			"text": "乙\n",
+			"truncated": false,
+			"exit_code": 0,
+			"duration_ms": 5
+		}
+	]
+}

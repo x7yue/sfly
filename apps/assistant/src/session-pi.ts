@@ -9,6 +9,7 @@ import type { SessionManagerOptions } from "./session-options.js";
 import type { Ending } from "./session-state.js";
 import { emptyDir } from "./session-util.js";
 import { mirrorSkillsLocally } from "./skills.js";
+import { StartError } from "./start-error.js";
 
 /** pi 进程是按哪个工作台、哪个工作区起的：换了就重起。 */
 export interface StartedFor {
@@ -78,6 +79,8 @@ export interface SessionPiDeps {
 	/** 等旧进程退出的上限（协议的 `ASSISTANT_STOP_WAIT_MS`，测试里改短）。 */
 	stopWaitMs: number;
 	log: (message: string) => void;
+	/** 日志的模型密钥表（log-redaction.ts）：登记 pi 启动时用的那份模型文件里的值。 */
+	observeModelValues: (values: readonly string[]) => void;
 	events: PiEvents;
 }
 
@@ -158,6 +161,15 @@ export class SessionPi {
 			hostEnv: options.hostEnv,
 			tmpRoot: this.deps.tmpRoot,
 		});
+		// 模型密钥的值在 pi 起来之前登记（同步）：先会话的表（事件、`events.jsonl`、`pi-stderr.log`、对话记录共用的那一道），再日志的表。
+		// 会话的表登记不上就不启动 pi；日志的表登记出错只影响日志（不写原文），不拦启动。
+		try {
+			owner.redactor.add(launch.modelSecrets.session, { toExtension: false });
+		} catch (error) {
+			cleanupLaunch(launch, startedFor.workdir, owner.id);
+			throw new StartError("没能准备好按值打码的模型密钥，这一轮没有开始（原文记在日志里）", error);
+		}
+		this.deps.observeModelValues(launch.modelSecrets.log);
 		// pi 原始事件的副本（打过码，排查用）：异步写，`turn_end` 不等它落盘（#684）。它不在协议里、没有谁据它做决定，
 		// 等它会让每一轮的结局多一次磁盘往返、多一种失败；要读它的（测试、排查）等它写完再读。
 		const raw = createWriteStream(join(owner.dir, "events.jsonl"), { flags: "a", mode: 0o600 });

@@ -225,14 +225,15 @@ describe("模型的密钥不外传", () => {
 
 	it("准备按模型密钥的值打码时出错（Redactor.add 抛错）：记一行，之后的原文不写进日志，不会悄悄变成只按形状打码（#917 复审）", async () => {
 		const add = Redactor.prototype.add;
-		// 只让收模型密钥的那一次抛错（会话的 secret 环境变量照常加）。
+		// 只让日志的表收模型密钥的那一次抛错（会话的表、会话的 secret 环境变量照常加）。
 		const spy = vi.spyOn(Redactor.prototype, "add").mockImplementation(function (
 			this: Redactor,
 			values: Iterable<string>,
+			options?: { toExtension?: boolean },
 		) {
 			const list = [...values];
-			if (list.includes(KEY)) throw new TypeError("打码器坏了");
-			add.call(this, list);
+			if (options === undefined && list.includes(KEY)) throw new TypeError("打码器坏了");
+			add.call(this, list, options);
 		});
 		try {
 			const env = { PATH: process.env.PATH, FAKE_MODEL_KEY: KEY, SFLY_ASSISTANT_SECRET: SECRET };

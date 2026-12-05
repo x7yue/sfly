@@ -5,6 +5,8 @@ import { maskUrlCredentials } from "./url-credentials.js";
  * secret 环境变量（`PromptCommandBody.secret_env`）的值按值打码（#540 的要求）：助手服务发出的每一条事件、写下的
  * pi 原始事件（`events.jsonl`）和自己的日志，在出去之前过一遍。
  *
+ * 模型文件里的密钥的值也在这里按值打码（`toExtension: false` 加进来的那些：只用来打码，不进每一轮的配置文件）。
+ *
  * 规则（和控制面给 secret 参数打码的 `apps/server/src/logs/secrets.ts` 一致）：
  * - 认的写法：原文；放进 JSON 之后的转义写法（引号、反斜杠、换行转义）；非 ASCII 字符写成 `\uXXXX` 的写法；
  *   值有几行时，每一行（去掉两头空白后不少于 4 个字符的）单独也认（值被换行拆开、分几次打出来）。
@@ -20,13 +22,23 @@ export class Redactor {
 	#forms: string[] = [];
 	#formBytes: Buffer[] = [];
 	readonly #mask = Buffer.from(SECRET_MASK);
+	/** 要打码的全部值。 */
 	readonly #values = new Set<string>();
+	/** 其中交给扩展的那些（它在源头打码，见 {@link values}）。 */
+	readonly #extValues = new Set<string>();
 
-	/** 加进要打码的值（会话里每一轮的 `secret_env` 都加进来：pi 进程跨轮存活，模型可能在后面的轮里复述）。 */
-	add(values: Iterable<string>): void {
+	/**
+	 * 加进要打码的值（会话里每一轮的 `secret_env` 都加进来：pi 进程跨轮存活，模型可能在后面的轮里复述）。
+	 * `toExtension: false` 的值只用来打码，不进 {@link values}（不写进每一轮的配置文件）；同一个值之后再以 `toExtension`
+	 * 加进来时，照样进 {@link values}。
+	 */
+	add(values: Iterable<string>, options: { toExtension?: boolean } = {}): void {
+		const toExtension = options.toExtension ?? true;
 		let changed = false;
 		for (const value of values) {
-			if (value === "" || this.#values.has(value)) continue;
+			if (value === "") continue;
+			if (toExtension) this.#extValues.add(value);
+			if (this.#values.has(value)) continue;
 			this.#values.add(value);
 			changed = true;
 		}
@@ -37,9 +49,9 @@ export class Redactor {
 		this.#formBytes = this.#forms.map((f) => Buffer.from(f)).sort((a, b) => b.length - a.length);
 	}
 
-	/** 加进来过的值（交给扩展：它在源头打码）。 */
+	/** 加进来过的、要交给扩展的值（它在源头打码）。 */
 	get values(): string[] {
-		return [...this.#values];
+		return [...this.#extValues];
 	}
 
 	/** 有没有要打码的值。 */
