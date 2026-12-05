@@ -84,6 +84,8 @@ def start(stack: Stack) -> None:
             "/usr/local/bin/sfly-workbench-firewall",
             "--add-host",
             "host.docker.internal:host-gateway",
+            # dev 的 Agent 在这个网络命名空间里监听：端口归它。
+            *d.AGENT_PORT_RESERVED,
         ],
     )
     wait(stack)

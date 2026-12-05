@@ -13,6 +13,13 @@ class DockerError(RuntimeError):
     pass
 
 
+#: 装了 Agent 的容器要带上它（`docker run` 的参数）：Agent 默认监听 50052，它在系统分配本地端口的
+#: 范围（32768–60999）里。同一个网络命名空间里别的出站连接（健康检查的 curl、安装时的下载）
+#: 恰好用过它、还在 60 秒的 TIME_WAIT 里时，Agent 绑不上，能力端口一直连不上（#1047）。
+#: 留出来，系统就不会分配它。共用别的容器网络命名空间（`--network container:`）的容器不能带。
+AGENT_PORT_RESERVED = ("--sysctl", "net.ipv4.ip_local_reserved_ports=50052")
+
+
 def failure_reason(output: str) -> list[str]:
     """从 docker 的输出里取失败的原因。
 
