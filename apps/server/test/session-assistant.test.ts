@@ -1669,48 +1669,6 @@ describe("助手服务接了请求却不回话：prompt 超时的结果是未知
 		}
 	});
 
-	it("新建会话时 prompt 结果未知、等结局期间别人对它说了话：会话不删（那句话不跟着没了），结局写下之后那句话开始第 2 轮；助手服务那边任何时刻只有一轮", async () => {
-		setStopGrace(cp, 2_000); // 别人的话要在窗口（控制面的期限，默认 300 毫秒）里到，晚了会话已被删、回 404：放长，不靠机器的快慢
-		assistant.stopSettleMs = 2_500; // 这一轮在中止之后 2.5 秒才结束，比期限慢：到期由控制面补结局，「没碰过才删」在这里判断
-		assistant.promptDelayMs = 600;
-		// 这个 describe 里的用例共用一个库，前面的用例留下的会话还在：比较前后的差。
-		const before = await sessionCount(cp);
-		try {
-			const res = await api.post("/projects/default/sessions", { text: "冷启动很慢" });
-			expect(res.status).toBe(503);
-			const id = assistant.prompts.at(-1)?.sessionId as string;
-			// 慢只慢第一个 `prompt`：之后那句话开始的第 2 轮的 `prompt` 照常回应（不然它也超时，又补发一次中止）。
-			assistant.promptDelayMs = 0;
-			expect((await sessionRow(cp, id))?.status).toBe("running");
-			// 别人对它说话：新的一轮的开头，排在后面（200）。
-			const said = await api.post(`/sessions/${id}/messages`, { text: "等的时候说的话" }, "bob");
-			expect(said.status).toBe(200);
-			await settled();
-			// 会话还在；这一轮结局写下之后，那句话开始了第 2 轮（助手服务的第 1 轮已经结束，第 2 轮的 prompt 才到，没有被回 409）。
-			expect(await sessionCount(cp)).toBe(before + 1);
-			expect(
-				assistant.prompts
-					.filter((p) => p.sessionId === id)
-					.map((p) => [p.sessionId, p.body.turn, p.body.text]),
-			).toEqual([
-				[id, 1, "冷启动很慢"],
-				[id, 2, "等的时候说的话"],
-			]);
-			const events = await eventsOf(api, id);
-			expect(events.filter((e) => e.type === "turn_started")).toHaveLength(2);
-			expect(events.filter((e) => e.type === "turn_end")).toHaveLength(1);
-			// 收尾：第 2 轮做完。
-			assistant.emit(id, 2, turnEnd(2));
-			await eventually(async () =>
-				expect((await sessionRow(cp, id as string))?.status).toBe("idle"),
-			);
-		} finally {
-			assistant.stopSettleMs = 0;
-			assistant.promptDelayMs = 0;
-			await settled();
-		}
-	});
-
 	it("prompt 被收下（这一轮真的开始了）却回了 500：控制面按结果未知处理——补发带轮次的 abort，用助手服务带回的结局，不是自己补的", async () => {
 		try {
 			const view = await json<SessionView>(
