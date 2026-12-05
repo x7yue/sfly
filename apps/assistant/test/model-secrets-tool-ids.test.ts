@@ -1,5 +1,4 @@
-// 工具调用的标识按自由文本打码：真的助手服务、真的 pi、假的模型；事件的（类型，标识）次序和共用夹具
-// （packages/schema/test/fixtures/tool-event-pairing.json）一致。
+// 工具事件的标识：事件的（类型，标识）次序对照共用夹具 packages/schema/test/fixtures/tool-event-pairing.json。
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
@@ -23,7 +22,7 @@ interface Fixture {
 	double: { sequential: Pairing[]; interleaved: Pairing[] };
 	partial: Pairing[];
 }
-// 文件不在时直接抛错：不跳过，也没有写在测试里的替身。
+// 读夹具；文件不在时直接抛错。
 const fixture = JSON.parse(readFileSync(FIXTURE_PATH, "utf8")) as Fixture;
 
 const TOOL_TYPES = new Set(["tool_call", "tool_output", "tool_result"]);
@@ -49,7 +48,7 @@ describe("共用夹具", () => {
 		expect(fixture.partial).toHaveLength(6);
 	});
 
-	it("折叠之后的次序：单个调用、两个调用、部分打码", () => {
+	it("折叠之后的次序", () => {
 		expect(sequence(fixture.single as never)).toEqual([
 			"tool_call:******",
 			"tool_output:******",
@@ -74,8 +73,8 @@ describe("共用夹具", () => {
 	});
 });
 
-describe("快照里在跑的工具的标识", () => {
-	it("按会话事件的模式处理：当自由文本打码", () => {
+describe("快照里的工具标识", () => {
+	it("按会话事件的模式处理", () => {
 		const { shape } = compileShape(SessionEvent, PROTOCOL_PATHS);
 		const redactor = new Redactor();
 		redactor.add(["call_1"], { toExtension: false });
@@ -98,7 +97,7 @@ describe("快照里在跑的工具的标识", () => {
 // 真的 pi、假的模型
 // ---------------------------------------------------------------------------
 
-describe("工具调用的标识在公开的事件里", () => {
+describe("助手事件里的工具标识", () => {
 	let h: Harness | undefined;
 	afterEach(async () => {
 		await h?.close();
@@ -132,7 +131,7 @@ describe("工具调用的标识在公开的事件里", () => {
 		return harness.events.of(id).map((r) => r.event) as AssistantEventType[];
 	}
 
-	it("标识 A：三类事件的公开标识，次序和夹具一致，内部的配对不受影响", async () => {
+	it("标识 A：次序和夹具一致", async () => {
 		h = await start({ apiKey: "call_1" });
 		h.model.scripts.set("剧本 A", [
 			bash("printf 'one\\n'; sleep 1; printf 'two\\n'; sleep 1; printf 'three\\n'"),
@@ -146,7 +145,7 @@ describe("工具调用的标识在公开的事件里", () => {
 		const ids = new Set(tools.map((e) => (e as { call_id: string }).call_id));
 		expect(ids).toEqual(new Set(["******"]));
 		expect(sequence(events as never)).toEqual(sequence(fixture.single as never));
-		// 内部配对用的是原来的标识：输出不是空的，结果不是错误、带真实的输出。
+		// 结果的输出。
 		const joined = outputs.map((e) => (e as { text: string }).text).join("");
 		expect(joined.length).toBeGreaterThan(0);
 		expect(joined).toContain("one");
@@ -155,7 +154,7 @@ describe("工具调用的标识在公开的事件里", () => {
 		expect((result as { text: string }).text).toContain("three");
 	}, 180_000);
 
-	it("标识 B：两个调用，公开的标识，各自的结果和输出，次序和夹具一致", async () => {
+	it("标识 B：两个调用，次序和夹具一致", async () => {
 		h = await start({ apiKey: "call_1", headers: { "x-api-key": "call_2" } });
 		h.model.scripts.set("剧本 B", [
 			bash("printf 'first\\n'; sleep 0.5"),
@@ -177,7 +176,7 @@ describe("工具调用的标识在公开的事件里", () => {
 		expect(sequence(events as never)).toEqual(sequence(fixture.double.sequential as never));
 	}, 180_000);
 
-	it("标识 C：两个调用，公开的标识各不相同，次序和夹具一致", async () => {
+	it("标识 C：两个调用，标识各不相同，次序和夹具一致", async () => {
 		h = await start({ apiKey: "all_" });
 		h.model.scripts.set("剧本 C", [
 			bash("printf 'first\\n'; sleep 0.5"),

@@ -102,7 +102,7 @@ export interface Launch {
 	agentDir: string;
 	/** 这个进程的临时目录（`TMPDIR`）：一轮结束时清空，进程退出后删掉。 */
 	tmpDir: string;
-	/** 从复制给 pi 的那份模型文件里取出的、要按值打码的值（日志的表、会话的表各一份）。 */
+	/** 要按值打码的模型密钥的值（日志的表、会话的表各一份）。 */
 	modelSecrets: ModelSecretValues;
 }
 
@@ -123,7 +123,7 @@ export function prepareLaunch(options: {
 	tmpRoot: string;
 }): Launch {
 	const { sessionId, paths, hostEnv } = options;
-	// 模型文件只读一次：复制给 pi 的、找引用的变量、取要打码的值用的是同一份文本。
+	// 模型文件只读一次。
 	const modelsBytes = readFileSync(options.modelsFile);
 	const modelsText = modelsBytes.toString("utf8");
 	const modelSecrets = modelSecretValues(modelsText, hostEnv);

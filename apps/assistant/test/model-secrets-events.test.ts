@@ -1,4 +1,4 @@
-// 事件按值打码：按事件模式（助手事件、会话事件）处理，对照测试自己遍历模式得到的叶子清单。
+// 事件按值打码：按事件模式处理，对照测试自己遍历模式得到的叶子清单。
 import { join } from "node:path";
 import { AssistantEvent, SessionEvent } from "@sfly/schema";
 import { afterEach, describe, expect, it } from "vitest";
@@ -504,7 +504,7 @@ describe.each(TARGETS)("$name：样本", (target) => {
 });
 
 describe.each(TARGETS)("$name：逐个叶子", (target) => {
-	it("协议值不改写 A：协议、uuid、字面值、枚举的叶子，登记的值就是它自己的值时原样保留，事件仍过模式", () => {
+	it("协议叶子 A：保留，事件仍过模式", () => {
 		let checked = 0;
 		let expectedLeaves = 0;
 		for (const branch of target.branches) {
@@ -531,7 +531,7 @@ describe.each(TARGETS)("$name：逐个叶子", (target) => {
 		expect(checked).toBeGreaterThanOrEqual(expectedLeaves);
 	});
 
-	it("自由文本打码 A：自由的叶子里含有登记的值时打码，别的叶子不动", () => {
+	it("自由叶子 A：打码，别的叶子不动", () => {
 		let checked = 0;
 		let expectedLeaves = 0;
 		for (const branch of target.branches) {
@@ -551,7 +551,7 @@ describe.each(TARGETS)("$name：逐个叶子", (target) => {
 		expect(checked).toBe(expectedLeaves);
 	});
 
-	it("自由文本打码 B：自由的叶子打码之后事件仍过模式（时间字符串除外）", () => {
+	it("自由叶子 B：打码之后事件仍过模式", () => {
 		for (const branch of target.branches) {
 			const sample = target.samples[branch.label];
 			for (const leaf of branch.leaves) {
@@ -575,7 +575,7 @@ describe.each(TARGETS)("$name：逐个叶子", (target) => {
 describe.each(TARGETS)("$name：指名的情形", (target) => {
 	const sample = (label: string) => target.samples[label] as Record<string, unknown>;
 
-	it("协议值不改写 B：枚举 `outcome` 保留，普通字符串的 `outcome` 打码", () => {
+	it("协议叶子 B：`outcome`", () => {
 		const end = target.mask(masker("failed"), {
 			...sample("turn_end"),
 			outcome: "failed",
@@ -593,7 +593,7 @@ describe.each(TARGETS)("$name：指名的情形", (target) => {
 		}
 	});
 
-	it("协议值不改写 C：标识类的叶子里 uuid、枚举、字面值不动，哈希按登记不动", () => {
+	it("协议叶子 C：标识类的叶子", () => {
 		const commit = target.mask(masker(HASH), {
 			...sample("platform/commit"),
 			diff: `diff of ${HASH}`,
@@ -603,7 +603,7 @@ describe.each(TARGETS)("$name：指名的情形", (target) => {
 		expect(target.schema.safeParse(commit).success).toBe(true);
 	});
 
-	it("自由文本打码 C：工具调用的标识当自由文本（三种工具事件都是）", () => {
+	it("自由叶子 C：工具事件的标识", () => {
 		for (const label of ["tool_call", "tool_output", "tool_result"]) {
 			const event = { ...sample(label), call_id: "call_1" };
 			const out = target.mask(masker("call_1"), event);
@@ -612,7 +612,7 @@ describe.each(TARGETS)("$name：指名的情形", (target) => {
 		}
 	});
 
-	it("协议值不改写 D：同一个字符串在协议位置不动、在自由文本里打码（字面值）", () => {
+	it("协议叶子 D：字面值", () => {
 		const out = target.mask(masker("assistant_message"), {
 			...sample("assistant_message"),
 			text: "said assistant_message",
@@ -622,7 +622,7 @@ describe.each(TARGETS)("$name：指名的情形", (target) => {
 		expect(target.schema.safeParse(out).success).toBe(true);
 	});
 
-	it("协议值不改写 E：同一个字符串在协议位置不动、在自由文本里打码（枚举）", () => {
+	it("协议叶子 E：枚举", () => {
 		const end = target.mask(masker("completed"), {
 			...sample("turn_end"),
 			outcome: "completed",
@@ -667,7 +667,7 @@ describe("会话事件：标识类叶子", () => {
 	const maskSession = (value: string, event: unknown) =>
 		maskByShape(compiledSession.shape, event, masker(value)) as Record<string, unknown>;
 
-	it("协议值不改写 F：各种 uuid 字段登记了同样的值也不动，事件仍过模式", () => {
+	it("协议叶子 F：uuid 字段", () => {
 		const cases: Array<[label: string, path: string]> = [
 			["user_message", "message_id"],
 			["notice", "message_id"],
@@ -689,14 +689,14 @@ describe("会话事件：标识类叶子", () => {
 		}
 	});
 
-	it("协议值不改写 G：用户标识登记了同样的值也不动；同一个值写在别的文字里打码", () => {
+	it("协议叶子 G：用户标识", () => {
 		const out = maskSession("user-id-a", { ...all.user_message, text: "from user-id-a" });
 		expect(out.author_user_id).toBe("user-id-a");
 		expect(out.text).toBe(`from ${MASKED}`);
 		expect(SessionEvent.safeParse(out).success).toBe(true);
 	});
 
-	it("协议值不改写 H：uuid 登记了同样的值：uuid 字段不动，同一个串写在标题里打码", () => {
+	it("协议叶子 H：uuid 与标题", () => {
 		const id = uuid(2);
 		const queued = all.turn_queued as { waiting_for: Record<string, unknown> };
 		const out = maskSession(id, {
@@ -708,7 +708,7 @@ describe("会话事件：标识类叶子", () => {
 		expect(SessionEvent.safeParse(out).success).toBe(true);
 	});
 
-	it("自由文本打码 D：快照里在跑的工具的标识当自由文本", () => {
+	it("自由叶子 D：快照里的工具标识", () => {
 		const snapshot = all.snapshot as { running_tool: Record<string, unknown> };
 		const out = maskSession("call_1", {
 			...snapshot,
@@ -718,7 +718,7 @@ describe("会话事件：标识类叶子", () => {
 		expect(SessionEvent.safeParse(out).success).toBe(true);
 	});
 
-	it("自由文本打码 E：平台事件的 `kind` 不认识：整个值打码，报告一次", () => {
+	it("平台事件的 `kind` 不认识：整个值打码，报告一次", () => {
 		const fallbacks: string[] = [];
 		const out = maskByShape(
 			compiledSession.shape,
@@ -732,7 +732,7 @@ describe("会话事件：标识类叶子", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 模型文件里的请求头引用的值是 `assistant`
+// 请求头引用的值
 // ---------------------------------------------------------------------------
 
 describe("请求头引用的值和事件类型", () => {
@@ -742,7 +742,7 @@ describe("请求头引用的值和事件类型", () => {
 		h = undefined;
 	});
 
-	it("协议值不改写 I：事件类型不动、对话记录里有这句回答，文字里的完整值打码", async () => {
+	it("协议叶子 I：事件类型和对话记录", async () => {
 		const modelsFile = JSON.stringify({
 			providers: {
 				fake: {

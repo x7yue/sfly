@@ -1,4 +1,4 @@
-// 按模式打码（mask-shape）：形状的编法和按形状处理一个值，用手写的小模式逐项验证。
+// 按模式打码：编形状和按形状处理。
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { compileShape, maskByShape } from "../src/mask-shape.js";
@@ -71,7 +71,7 @@ describe("按形状打码：叶子", () => {
 		expect(out).toEqual({ a: "******", b: null, c: "******", d: "x******" });
 	});
 
-	it("按形状打码 D：带校验的字符串仍是字符串（打码），带校验的 uuid 仍是 uuid（保留）", () => {
+	it("按形状打码 D：带校验的字符串和 uuid", () => {
 		const schema = z.object({
 			s: z
 				.string()
@@ -85,7 +85,7 @@ describe("按形状打码：叶子", () => {
 		expect(unknownNodes).toEqual([]);
 	});
 
-	it("按形状打码 E：登记的协议路径上的字符串保留，别处同名字段仍打码", () => {
+	it("按形状打码 E：登记的协议路径", () => {
 		const schema = z.discriminatedUnion("type", [
 			z.object({ type: z.literal("one"), hash: z.string(), note: z.string() }),
 			z.object({ type: z.literal("two"), hash: z.string() }),
@@ -96,7 +96,7 @@ describe("按形状打码：叶子", () => {
 		expect(two.out).toEqual({ type: "two", hash: "******" });
 	});
 
-	it("按形状打码 F：值里有字面值字段的位置放了对象：整段打码并报告", () => {
+	it("按形状打码 F：位置对不上", () => {
 		const schema = z.object({ kind: z.literal("a"), text: z.string() });
 		const { out, fallbacks } = run(schema, { kind: { nested: VALUE }, text: "t" });
 		expect(JSON.stringify(out)).not.toContain(VALUE);
@@ -141,7 +141,7 @@ describe("按形状打码：容器", () => {
 		expect(protocol.out).toEqual({ type: "p", list: [{ ref: VALUE }] });
 	});
 
-	it("按形状打码 H：不是数组的位置放了数组以外的东西：整段打码并报告", () => {
+	it("按形状打码 H：数组位置", () => {
 		const schema = z.object({ items: z.array(z.string()) });
 		const { out, fallbacks } = run(schema, { items: { x: VALUE } });
 		expect(JSON.stringify(out)).not.toContain(VALUE);
@@ -149,14 +149,14 @@ describe("按形状打码：容器", () => {
 		expect(fallbacks[0]).toContain("items");
 	});
 
-	it("按形状打码 I：模式里没有的键：键和值都打码，并报告一次", () => {
+	it("按形状打码 I：模式里没有的键", () => {
 		const schema = z.object({ a: z.string() });
 		const { out, fallbacks } = run(schema, { a: "x", [`k-${VALUE}`]: { deep: [VALUE] } });
 		expect(out).toEqual({ a: "x", "k-******": { deep: ["******"] } });
 		expect(fallbacks).toHaveLength(1);
 	});
 
-	it("按形状打码 J：值不是对象：整段打码并报告", () => {
+	it("按形状打码 J：值不是对象", () => {
 		const schema = z.object({ a: z.string() });
 		const { out, fallbacks } = run(schema, [VALUE]);
 		expect(out).toEqual(["******"]);
@@ -166,7 +166,7 @@ describe("按形状打码：容器", () => {
 		expect(text.fallbacks).toHaveLength(1);
 	});
 
-	it("按形状打码 K：应该是字符串的位置放了对象：整段打码并报告", () => {
+	it("按形状打码 K：字符串位置", () => {
 		const schema = z.object({ a: z.string() });
 		const { out, fallbacks } = run(schema, { a: { b: VALUE } });
 		expect(JSON.stringify(out)).not.toContain(VALUE);
@@ -191,7 +191,7 @@ describe("按形状打码：联合", () => {
 		expect(run(schema, { type: "b", n: 3 }).out).toEqual({ type: "b", n: 3 });
 	});
 
-	it("按形状打码 N：选不到分支：整段打码并报告一次", () => {
+	it("按形状打码 N：选不到分支", () => {
 		const { out, fallbacks } = run(schema, { type: `x-${VALUE}`, text: VALUE }, [], VALUE);
 		expect(out).toEqual({ type: "x-******", text: "******" });
 		expect(fallbacks).toHaveLength(1);
@@ -217,7 +217,7 @@ describe("按形状打码：联合", () => {
 });
 
 describe("按形状打码：不认识的节点", () => {
-	it("按形状打码 P：不认识的节点登记位置，那里按自由文本处理", () => {
+	it("按形状打码 P：不认识的节点", () => {
 		const schema = z.discriminatedUnion("type", [
 			z.object({
 				type: z.literal("t"),
@@ -234,7 +234,7 @@ describe("按形状打码：不认识的节点", () => {
 		expect(fallbacks).toEqual([]);
 	});
 
-	it("按形状打码 Q：联合里有不是对象的选项：整个联合当不认识的节点", () => {
+	it("按形状打码 Q：联合里有非对象选项", () => {
 		const schema = z.object({ u: z.union([z.object({ a: z.string() }), z.string()]) });
 		const { out, unknownNodes } = run(schema, { u: { a: VALUE } });
 		expect(JSON.stringify(out)).not.toContain(VALUE);
@@ -242,7 +242,7 @@ describe("按形状打码：不认识的节点", () => {
 		expect(unknownNodes[0]).toContain("union");
 	});
 
-	it("按形状打码 R：带转换的字符串当不认识的节点", () => {
+	it("按形状打码 R：带转换的字符串", () => {
 		const schema = z.object({ s: z.string().transform((v) => v.trim()) });
 		const { out, unknownNodes } = run(schema, { s: VALUE });
 		expect(out).toEqual({ s: "******" });
@@ -263,7 +263,7 @@ describe("按事件模式处理：redactEvent", () => {
 		]);
 	});
 
-	it("按事件模式处理 C：有值时按事件模式处理，对不上的事件整段打码并报告", () => {
+	it("按事件模式处理 C：有值时按事件模式处理", () => {
 		const masked = redactEvent(masker(VALUE), { type: "assistant_delta", text: `a ${VALUE} b` });
 		expect(masked).toEqual({ type: "assistant_delta", text: "a ****** b" });
 		const fallbacks: string[] = [];

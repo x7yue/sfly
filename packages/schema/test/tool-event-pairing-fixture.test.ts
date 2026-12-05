@@ -1,5 +1,4 @@
-// 工具事件配对的共用夹具（fixtures/tool-event-pairing.json）：schema、控制面、前端、助手服务的测试读同一个文件。
-// 这里守文件本身：读得到、各组事件的数量和类型次序、每一条都过读的一方的 schema。
+// 工具事件配对的共用夹具（fixtures/tool-event-pairing.json）本身：读得到、各组事件的数量和类型次序、每条过 schema。
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -63,7 +62,7 @@ describe("工具事件标识配对的夹具", () => {
 		expect([...new Set(ids(fixture.partial))]).toEqual(["c******1", "c******2"]);
 	});
 
-	it("持久的事件序号从 1 起逐条加一，不持久的没有序号", () => {
+	it("事件序号", () => {
 		for (const [name, events] of groups) {
 			const persisted = events.filter((event) => event.type !== "tool_output");
 			expect(

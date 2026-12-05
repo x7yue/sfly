@@ -1,10 +1,6 @@
-/**
- * 按 zod 模式给一个值里的字符串打码：协议值（`literal`、`enum`、`uuid`，和登记过的标识）原样保留，别的字符串都是自由文本，
- * 按值打码。`compileShape` 把模式编成一棵形状树（编一次），`maskByShape` 按树处理一个值。对不上模式的地方（`union`
- * 选不到分支、模式里没有的键、不认识的节点）整段按自由文本打码，不抛、不放行，并通过 `onFallback` 报出位置（不带内容）。
- */
+/** 按 zod 模式给一个值里的字符串打码：`compileShape` 编形状树，`maskByShape` 按树处理。 */
 
-/** 打码用的东西：{@link Redactor} 满足它。 */
+/** 打码用的东西。 */
 export interface Masker {
 	redact(text: string): string;
 	readonly empty: boolean;
@@ -20,7 +16,7 @@ export type Shape =
 
 export interface CompiledShape {
 	shape: Shape;
-	/** 不认识的节点（每条是「分支:路径:种类」）：这些位置按自由文本处理。 */
+	/** 不认识的节点。 */
 	unknownNodes: string[];
 }
 
@@ -40,7 +36,7 @@ const PLAIN = new Set(["number", "int", "boolean", "null", "undefined", "bigint"
 
 const defOf = (node: unknown) => (node as ZodNode | undefined)?._zod?.def;
 
-/** 一个对象分支里的字面字段（判别用）。 */
+/** 一个对象分支里的字面字段。 */
 function literalsOf(shape: Record<string, unknown>): Array<[string, unknown]> {
 	const out: Array<[string, unknown]> = [];
 	for (const [key, node] of Object.entries(shape)) {
@@ -50,15 +46,13 @@ function literalsOf(shape: Record<string, unknown>): Array<[string, unknown]> {
 	return out;
 }
 
-/** 分支的名字（登记协议路径用）：`type`，有 `kind` 时 `type/kind`。 */
+/** 分支的名字。 */
 function labelOf(literals: Array<[string, unknown]>): string {
 	const pick = (key: string) => literals.find(([k]) => k === key)?.[1];
 	return [pick("type"), pick("kind")].filter((v) => typeof v === "string").join("/");
 }
 
-/**
- * 把模式编成形状树。`protocolPaths` 是登记为协议的普通字符串叶子，写成 `<分支>.<路径>`（分支见 {@link labelOf}，路径里数组写 `[]`）。
- */
+/** 把模式编成形状树。 */
 export function compileShape(schema: unknown, protocolPaths: ReadonlySet<string>): CompiledShape {
 	const unknownNodes: string[] = [];
 	const unknown = (branch: string, path: string, type: unknown): Shape => {
@@ -115,7 +109,7 @@ export function compileShape(schema: unknown, protocolPaths: ReadonlySet<string>
 const isObject = (value: unknown): value is Record<string, unknown> =>
 	value !== null && typeof value === "object" && !Array.isArray(value);
 
-/** 整个值里的字符串（含键）都打码。 */
+/** 整个值里的字符串都打码。 */
 function maskAll(masker: Masker, value: unknown): unknown {
 	if (typeof value === "string") return masker.redact(value);
 	if (Array.isArray(value)) return value.map((item) => maskAll(masker, item));
@@ -127,7 +121,7 @@ function maskAll(masker: Masker, value: unknown): unknown {
 	return value;
 }
 
-/** 按形状树给 `value` 里的字符串打码。`onFallback(位置)` 在整段按自由文本处理时调用（位置只有字段路径，没有内容）。 */
+/** 按形状树给 `value` 里的字符串打码。 */
 export function maskByShape(
 	shape: Shape,
 	value: unknown,

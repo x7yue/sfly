@@ -43,10 +43,7 @@ const SHORT_TIMEOUT_MS = 30_000;
  */
 export const OUTPUT_LIMIT_BYTES = 10 * 1024 * 1024;
 
-/**
- * 这一轮要打码的值：secret 环境变量（会话里到现在为止的都算），加上加载时读到的模型密钥的值
- * （只用来打码，不当作环境变量的值交出去）。
- */
+/** 这一轮要打码的值：secret 环境变量，加上模型密钥的值。 */
 function redactorFor(config: TurnConfig, modelValues: readonly string[]): Redactor {
 	const redactor = new Redactor();
 	redactor.add(modelValues, { toExtension: false });
@@ -66,7 +63,7 @@ export interface ExtensionDeps {
 	tempDir?: string;
 	/** 建目录这类短命令的超时（默认 {@link SHORT_TIMEOUT_MS}，测试里改短）。 */
 	shortTimeoutMs?: number;
-	/** 模型密钥的值（默认加载时读一次，测试里直接给）。 */
+	/** 模型密钥的值（默认加载时读一次）。 */
 	modelSecrets?: string[];
 }
 

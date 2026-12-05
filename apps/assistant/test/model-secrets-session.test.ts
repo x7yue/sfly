@@ -1,5 +1,4 @@
-// 模型密钥的值在一个会话里怎么登记、登记到哪里：SessionPi 起 pi 的顺序、两张表各自出错的后果、各个出口都打码、
-// 来源去重（只用来打码的值不交给扩展）。
+// 会话里模型密钥的值的登记：SessionPi 起 pi 的登记、各个出口的打码、配置文件的内容。
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +13,7 @@ import { eventually } from "./support/eventually.js";
 import { Harness } from "./support/harness.js";
 import { PiFixture } from "./support/pi-fixture.js";
 
-// 起进程的那一刻做什么、起了几个：真的 PiProcess 照常起，只在构造函数最前面（`super` 之前）插一步。
+// PiProcess 的包装：记下构造的次数，并提供构造时的回调。
 const spy = vi.hoisted(() => ({
 	count: 0,
 	onConstruct: undefined as undefined | (() => void),
@@ -48,7 +47,7 @@ beforeEach(() => {
 // SessionPi：起 pi 之前登记
 // ---------------------------------------------------------------------------
 
-describe("SessionPi 起进程的顺序和出错", () => {
+describe("SessionPi 登记", () => {
 	let f: PiFixture;
 	const spawned: SessionPi[] = [];
 	beforeEach(() => {
@@ -80,7 +79,7 @@ describe("SessionPi 起进程的顺序和出错", () => {
 		return { pi, owner, observed };
 	}
 
-	it("登记顺序 A：起进程的那一刻，会话的表和日志的表都已经登记（同步）", () => {
+	it("登记 A：两张表的登记在 pi 构造时已完成", () => {
 		const { pi, owner, observed } = build(fileWith("$KEY_A"), { KEY_A: KEY });
 		const seen: { session?: string; log?: boolean } = {};
 		spy.onConstruct = () => {
@@ -92,7 +91,7 @@ describe("SessionPi 起进程的顺序和出错", () => {
 		expect(seen).toEqual({ session: `x ${MASKED} y`, log: true });
 	});
 
-	it("登记顺序 B：登记的是起进程用的那份文件里的值，起了之后文件换了也不改已登记的", () => {
+	it("登记 B：登记的是起进程用的那份模型文件里的值", () => {
 		const { pi, owner, observed } = build(fileWith("$KEY_A"), { KEY_A: KEY, KEY_B });
 		pi.spawn(f.started);
 		writeFileSync(join(f.root, "models.json"), fileWith("$KEY_B"));
@@ -102,7 +101,7 @@ describe("SessionPi 起进程的顺序和出错", () => {
 		expect(owner.redactor.redact(KEY_B)).toBe(KEY_B);
 	});
 
-	it("登记顺序 C：起进程之后马上换文件：日志里之前登记的值照样打码，新文件引用的值也打码", () => {
+	it("登记 C：换模型文件之后，日志的打码覆盖新旧两份", () => {
 		const env = { KEY_A: KEY, KEY_B };
 		const logs: string[] = [];
 		const table = new LogRedaction({
@@ -120,7 +119,7 @@ describe("SessionPi 起进程的顺序和出错", () => {
 		expect(logs).toEqual([]);
 	});
 
-	it("登记顺序 D：同一个会话后起的进程：换了文件之后，新文件里的值也登记到会话的表", async () => {
+	it("登记 D：同一个会话再起 pi 时，会话的表登记新文件里的值", async () => {
 		const { pi, owner } = build(fileWith("$KEY_A"), { KEY_A: KEY, KEY_B });
 		pi.spawn(f.started);
 		await f.terminate(pi);
@@ -129,7 +128,7 @@ describe("SessionPi 起进程的顺序和出错", () => {
 		expect(owner.redactor.redact(`${KEY} ${KEY_B}`)).toBe(`${MASKED} ${MASKED}`);
 	});
 
-	it("会话的表登记不上：不起进程，清掉这次的设置目录和临时目录，抛出开始失败的错误（里面没有值）", () => {
+	it("会话的表登记失败：不起 pi，清理目录，抛出开始失败的错误", () => {
 		const { pi, observed } = build(fileWith("$KEY_A"), { KEY_A: KEY });
 		const add = Redactor.prototype.add;
 		vi.spyOn(Redactor.prototype, "add").mockImplementation(function (
@@ -158,7 +157,7 @@ describe("SessionPi 起进程的顺序和出错", () => {
 		expect(existsSync(f.tmpRoot) ? readdirSync(f.tmpRoot) : []).toEqual([]);
 	});
 
-	it("日志的表登记出错：只影响日志，进程照常起", () => {
+	it("日志的表登记失败：不影响起 pi", () => {
 		const logs: string[] = [];
 		const table = new LogRedaction({
 			modelsFile: join(f.root, "models.json"),
@@ -188,8 +187,8 @@ describe("SessionPi 起进程的顺序和出错", () => {
 // 来源去重
 // ---------------------------------------------------------------------------
 
-describe("同一个值的两种来源", () => {
-	it("模型值先、secret 环境变量后：交给扩展的值里有它", () => {
+describe("模型值和 secret 环境变量的登记", () => {
+	it("登记顺序一：交给扩展的值", () => {
 		const redactor = new Redactor();
 		redactor.add([KEY], { toExtension: false });
 		expect(redactor.values).toEqual([]);
@@ -198,7 +197,7 @@ describe("同一个值的两种来源", () => {
 		expect(redactor.redact(KEY)).toBe(MASKED);
 	});
 
-	it("secret 环境变量先、模型值后：交给扩展的值里仍有它", () => {
+	it("登记顺序二：交给扩展的值", () => {
 		const redactor = new Redactor();
 		redactor.add([KEY]);
 		redactor.add([KEY], { toExtension: false });
@@ -206,7 +205,7 @@ describe("同一个值的两种来源", () => {
 		expect(redactor.redact(KEY)).toBe(MASKED);
 	});
 
-	it("只有模型值：交给扩展的值里没有它，照样打码", () => {
+	it("只有模型值：交给扩展的值，打码照常", () => {
 		const redactor = new Redactor();
 		redactor.add([KEY], { toExtension: false });
 		expect(redactor.values).toEqual([]);
@@ -219,7 +218,7 @@ describe("同一个值的两种来源", () => {
 // 整个会话：真的 SessionManager、假的 pi
 // ---------------------------------------------------------------------------
 
-describe("会话里各个出口都按模型值打码", () => {
+describe("会话各出口按模型值打码", () => {
 	let h: Harness | undefined;
 	afterEach(async () => {
 		vi.restoreAllMocks();
@@ -241,16 +240,16 @@ describe("会话里各个出口都按模型值打码", () => {
 	const turnFile = (harness: Harness, id: string): TurnConfig =>
 		JSON.parse(readFileSync(sessionFile(harness, id, "turn.json"), "utf8")) as TurnConfig;
 
-	it("各出口 A：事件、pi 原始事件、日志、对话记录、标准错误记录、提交事件里都没有明文", async () => {
+	it("各出口 A：事件、pi 原始事件、日志、对话记录、标准错误记录、提交事件", async () => {
 		h = await start();
 		const id = crypto.randomUUID();
-		// 第 1 轮：模型的话和工具的输出里有这个值。
+		// 第 1 轮。
 		await h.prompt(id, { text: `secret:${KEY}` });
 		await h.turnEnd(id, 1);
-		// 第 2 轮：pi 的标准错误里有这个值（分两次写）。
+		// 第 2 轮。
 		await h.prompt(id, { turn: 2, text: `stderr:${KEY}` });
 		await h.turnEnd(id, 2);
-		// 第 3 轮：工作区里的文件名和内容有这个值。
+		// 第 3 轮。
 		await h.prompt(id, {
 			turn: 3,
 			text: `run:printf '%s\\n' ${KEY} > n-${KEY}.txt;;settle`,
@@ -293,7 +292,7 @@ describe("会话里各个出口都按模型值打码", () => {
 		expect(files["transcript.jsonl"]).toContain(MASKED);
 	}, 90_000);
 
-	it("来源去重 A：只有模型值的会话：这一轮的配置文件里没有它", async () => {
+	it("配置文件 A：只有模型值的会话", async () => {
 		h = await start();
 		const id = crypto.randomUUID();
 		await h.prompt(id, { text: "hang" });
@@ -307,7 +306,7 @@ describe("会话里各个出口都按模型值打码", () => {
 		await h.turnEnd(id, 1);
 	}, 60_000);
 
-	it("来源去重 B：先是模型值、后来的轮里同一个值又作为 secret 环境变量给的：配置文件里有它", async () => {
+	it("配置文件 B：两种来源分两轮给", async () => {
 		h = await start();
 		const id = crypto.randomUUID();
 		await h.prompt(id, { text: "settle" });
@@ -322,7 +321,7 @@ describe("会话里各个出口都按模型值打码", () => {
 		await h.turnEnd(id, 2);
 	}, 60_000);
 
-	it("来源去重 C：模型值和 secret 环境变量在同一轮给的：配置文件里有它（一份）", async () => {
+	it("配置文件 C：两种来源同一轮给", async () => {
 		h = await start();
 		const id = crypto.randomUUID();
 		await h.prompt(id, { text: "hang", secret_env: { TURN_TOKEN: KEY } });
@@ -336,7 +335,7 @@ describe("会话里各个出口都按模型值打码", () => {
 	}, 60_000);
 });
 
-describe("两张表各自出错的后果", () => {
+describe("两张表登记失败", () => {
 	let h: Harness | undefined;
 	afterEach(async () => {
 		vi.restoreAllMocks();
@@ -354,7 +353,7 @@ describe("两张表各自出错的后果", () => {
 			},
 		});
 
-	it("会话的表出错：这一轮没有开始（开始失败），不起 pi，提示和日志里没有值，设置目录清掉", async () => {
+	it("会话的表登记失败：这一轮开始失败，不起 pi", async () => {
 		const add = Redactor.prototype.add;
 		vi.spyOn(Redactor.prototype, "add").mockImplementation(function (
 			this: Redactor,
@@ -382,7 +381,7 @@ describe("两张表各自出错的后果", () => {
 		expect(existsSync(tmpRoot) ? readdirSync(tmpRoot) : []).toEqual([]);
 	}, 60_000);
 
-	it("日志的表出错：只是原文不写进日志，这一轮照常开始，事件和 events.jsonl 照样打码", async () => {
+	it("日志的表登记失败：这一轮照常开始，事件和 events.jsonl 打码照常", async () => {
 		const add = Redactor.prototype.add;
 		vi.spyOn(Redactor.prototype, "add").mockImplementation(function (
 			this: Redactor,

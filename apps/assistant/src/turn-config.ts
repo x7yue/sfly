@@ -18,7 +18,7 @@ export interface TurnConfig {
 	defaultTimeoutSeconds: number;
 	/**
 	 * 要打码的值：这个会话到现在为止每一轮的 secret 环境变量的值。扩展拿到工作台返回的命令输出、文件内容之后、交给 pi
-	 * 之前就按值打码。模型文件里密钥的值不在这里：扩展加载时自己从 pi 的配置目录读。
+	 * 之前就按值打码。模型密钥的值不在这里。
 	 */
 	secrets: string[];
 }

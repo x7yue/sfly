@@ -79,7 +79,7 @@ export interface SessionPiDeps {
 	/** 等旧进程退出的上限（协议的 `ASSISTANT_STOP_WAIT_MS`，测试里改短）。 */
 	stopWaitMs: number;
 	log: (message: string) => void;
-	/** 日志的模型密钥表（log-redaction.ts）：登记 pi 启动时用的那份模型文件里的值。 */
+	/** 把模型密钥的值登记进日志的表。 */
 	observeModelValues: (values: readonly string[]) => void;
 	events: PiEvents;
 }
@@ -161,8 +161,7 @@ export class SessionPi {
 			hostEnv: options.hostEnv,
 			tmpRoot: this.deps.tmpRoot,
 		});
-		// 模型密钥的值在 pi 起来之前登记（同步）：先会话的表（事件、`events.jsonl`、`pi-stderr.log`、对话记录共用的那一道），再日志的表。
-		// 会话的表登记不上就不启动 pi；日志的表登记出错只影响日志（不写原文），不拦启动。
+		// 启动 pi 之前登记模型密钥的值。
 		try {
 			owner.redactor.add(launch.modelSecrets.session, { toExtension: false });
 		} catch (error) {

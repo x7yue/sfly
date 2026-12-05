@@ -29,7 +29,7 @@ const SHOWABLE_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/;
 /** 模板里的一段：字面的文字，或者一处环境变量引用。 */
 export type ConfigPart = { literal: string } | { env: string };
 
-/** 解析一个值（不看以 `!` 开头的命令）：各段，和 `${...}` 里不是合法变量名的个数。照 pi 的 `parseConfigValueTemplate` 逐行写。 */
+/** 把一个值按 pi 的模板规则分段。 */
 function scanTemplate(value: string): { parts: ConfigPart[]; invalidRefs: number } {
 	const parts: ConfigPart[] = [];
 	let invalidRefs = 0;
@@ -86,10 +86,7 @@ export function parseConfigTemplate(value: string): ConfigPart[] {
 	return scanTemplate(value).parts;
 }
 
-/**
- * 各段拼出的完整值。只认 `env` 里自有的键（#917），变量没有值（没设或空串）时整个值解析不出来，返回 undefined
- * （和 pi 一致：`env?.[name] || process.env[name]`；pi 进程的环境里只有交给它的那些变量）。
- */
+/** 各段按给定环境拼出完整值，拼不出来返回 undefined。 */
 export function resolveConfigTemplate(
 	parts: readonly ConfigPart[],
 	env: NodeJS.ProcessEnv,
@@ -107,7 +104,7 @@ export function resolveConfigTemplate(
 	return out;
 }
 
-/** 一个值里引用的变量（照 pi 的模板规则）；认不出的写法记进 `problems`。 */
+/** 收集一个值里引用的变量，认不出的写法记进 `problems`。 */
 function templateRefs(value: string, where: string, refs: ModelEnvRefs): void {
 	if (value.startsWith("!")) {
 		refs.problems.push(
@@ -122,7 +119,6 @@ function templateRefs(value: string, where: string, refs: ModelEnvRefs): void {
 			refs.located.push({ name: part.env, where });
 		}
 	}
-	// 不回显 `${}` 里的内容：写错的地方可能放着密钥本身。
 	for (let i = 0; i < invalidRefs; i++)
 		refs.problems.push(
 			`${where} 里有写成 \${...} 但不是合法变量名的引用（变量名只能有字母、数字、下划线；pi 会把它当成字面的文字）`,
@@ -161,23 +157,20 @@ export function modelEnvRefs(modelsJson: string): ModelEnvRefs {
 	return refs;
 }
 
-/** 要按值打码的模型密钥：写日志的表用 `log`，会话（事件、`events.jsonl`、`pi-stderr.log`、对话记录）的表用 `session`。 */
+/** 要按值打码的模型密钥：日志的表用 `log`，会话的表用 `session`。 */
 export interface ModelSecretValues {
 	log: string[];
 	session: string[];
 }
 
-/** 会话的表里，普通 header 引用的值至少这么多个字符（`Array.from` 的长度）才收。 */
+/** 会话的表对普通 header 引用的值的长度要求。 */
 const SESSION_MIN_PLAIN_CHARS = 8;
-/** 名字像凭据的 header：值按凭据处理。 */
+/** 名字像凭据的 header。 */
 const CREDENTIAL_HEADER = /auth|key|token|secret|passw|credential|cookie|signature/i;
-/** 助手服务自己的配置：不交给 pi，pi 的环境里没有。 */
+/** 助手服务自己的配置的变量名前缀。 */
 const HOST_ONLY_PREFIX = "SFLY_ASSISTANT_";
 
-/**
- * 模型文件里 `apiKey`、`headers` 位置要按值打码的值（提供方和模型两层都看）。`hostEnv` 是助手服务的环境（只认自有的键）。
- * 以 `!` 开头的值（命令）不看。认不出的 JSON 返回空。
- */
+/** 取模型文件里 `apiKey`、`headers` 位置要按值打码的值。 */
 export function modelSecretValues(
 	modelsJson: string,
 	hostEnv: NodeJS.ProcessEnv,
@@ -190,7 +183,7 @@ export function modelSecretValues(
 	} catch {
 		return { log: [], session: [] };
 	}
-	// pi 的环境里只有交给它的变量：拼出来的完整值按它的环境算。
+	// pi 的环境。
 	const piEnv: NodeJS.ProcessEnv = Object.fromEntries(
 		Object.entries(hostEnv).filter(([name]) => !name.startsWith(HOST_ONLY_PREFIX)),
 	);

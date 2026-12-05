@@ -1,5 +1,4 @@
-// 工具事件的 call_id 经控制面（真数据库、真的 SessionStore）后的配对：事件取自共用夹具
-// packages/schema/test/fixtures/tool-event-pairing.json，持久的走落库发布、不持久的走发布，再读事件流和快照。
+// 工具事件的 call_id 经控制面（真数据库、真的 SessionStore）后的配对：事件取自共用夹具 packages/schema/test/fixtures/tool-event-pairing.json。
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -153,7 +152,7 @@ describe("工具事件标识配对（控制面）", () => {
 		const outputs = live.out.filter((e) => e.type === "tool_output");
 		expect(callIds(outputs)).toEqual([MASK, MASK, MASK]);
 
-		// 结果之前连上：快照里是这个调用和已经输出的全部文字；带着调用的序号重连也一样。
+		// 结果之前连上。
 		const snapshot = await snapshotOf(id);
 		expect(snapshot.running_tool).toMatchObject({ call_id: MASK, output: "一\n二\n三\n" });
 		expect((await snapshotOf(id, call?.seq ?? 0)).running_tool).toMatchObject({
@@ -164,7 +163,7 @@ describe("工具事件标识配对（控制面）", () => {
 		await play(id, turn, fixture.single.slice(4));
 		await eventually(() => expect(live.out.at(-1)).toMatchObject({ type: "tool_result" }));
 		live.stop();
-		// 结果之后：现场清空；从头补发读到的调用和结果的标识都是同一个值、次序不变。
+		// 结果之后补发。
 		const replay = open(id);
 		await eventually(() => expect(replay.snapshots()).toHaveLength(1));
 		replay.stop();
@@ -174,12 +173,12 @@ describe("工具事件标识配对（控制面）", () => {
 		expect(replay.snapshots()[0]?.running_tool).toBeNull();
 	});
 
-	it("标识配对 B：补发期间先到的输出和后到的结果", async () => {
+	it("标识配对 B：补发期间的输出和结果", async () => {
 		const { id, turn } = await running();
 		await play(id, turn, fixture.single);
 		const stored = (await fromDatabase(id)).filter((event) => event.type === "tool_result");
 		const result = stored[0] as PersistedSessionEvent;
-		// 订阅的一端手动驱动：补发读库期间，同一个调用的输出和结果（已落库）各到一次。
+		// 订阅的一端手动驱动。
 		const listeners = new Set<(event: SessionEvent) => void>();
 		const out: SessionEvent[] = [];
 		const stop = follow(

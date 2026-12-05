@@ -1,5 +1,4 @@
-// 工具事件的 call_id 在时间线里的配对：事件取自共用夹具 packages/schema/test/fixtures/tool-event-pairing.json，
-// 逐条 applyEvent，快照由夹具里的调用和输出拼出来。
+// 工具事件的 call_id 在时间线里的配对：事件取自共用夹具 packages/schema/test/fixtures/tool-event-pairing.json。
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { SessionEvent } from "@sfly/schema";
@@ -47,7 +46,7 @@ const snapshotOf = (events: Group, upTo: number): SessionEvent => {
 };
 
 describe("工具事件标识配对（时间线）", () => {
-	it("夹具文件存在、各组事件的数量不变，每一条都过会话事件的 schema", () => {
+	it("夹具文件存在、各组事件的数量不变，每一条都过 schema", () => {
 		expect(fixture.single).toHaveLength(5);
 		expect(fixture.double.sequential).toHaveLength(6);
 		expect(fixture.double.interleaved).toHaveLength(6);
@@ -62,7 +61,7 @@ describe("工具事件标识配对（时间线）", () => {
 		}
 	});
 
-	it("标识配对 A：一个调用只有一行，输出累积在这一行，结果落在同一行", () => {
+	it("标识配对 A：一个调用", () => {
 		const events = fixture.single;
 		const mid = run(events.slice(0, 4));
 		expect(tools(mid)).toHaveLength(1);
@@ -79,9 +78,9 @@ describe("工具事件标识配对（时间线）", () => {
 		});
 	});
 
-	it("标识配对 B：快照补出这一行，之后的输出和结果落在同一行；已有这一行时输出不重复", () => {
+	it("标识配对 B：快照", () => {
 		const events = fixture.single;
-		// 页面里还没有这个调用：只应用快照。
+		// 只应用快照。
 		const fromSnapshot = applyEvent(fresh(), snapshotOf(events, 3));
 		expect(tools(fromSnapshot)).toHaveLength(1);
 		expect(tools(fromSnapshot)[0]).toMatchObject({ callId: MASK, output: "一\n二\n" });
@@ -89,7 +88,7 @@ describe("工具事件标识配对（时间线）", () => {
 		expect(tools(resumed)).toHaveLength(1);
 		expect(tools(resumed)[0]).toMatchObject({ result: { text: "一\n二\n三\n" }, output: "" });
 
-		// 页面里已经有这一行和一部分输出：快照不重复它们。
+		// 先应用事件，再应用快照。
 		const known = run(events.slice(0, 3));
 		const merged = applyEvent(known, snapshotOf(events, 3));
 		expect(tools(merged)).toHaveLength(1);

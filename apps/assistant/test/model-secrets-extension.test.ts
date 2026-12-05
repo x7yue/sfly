@@ -1,5 +1,4 @@
-// 远程工具扩展里模型密钥的值按值打码：加载时读一次模型文件（model-snapshot），命令输出、读到的文件、传到工作台的完整输出
-// 交给 pi 之前都按值打码；这些值只用来打码，不写进这一轮的配置文件。
+// 远程工具扩展里模型密钥的值打码：model-snapshot 取值，各工具的输出按值打码。
 import {
 	existsSync,
 	mkdirSync,
@@ -20,7 +19,7 @@ import { modelsJson } from "./support/fake-model.js";
 import { FakeWorkbench } from "./support/fake-workbench.js";
 import { Harness } from "./support/harness.js";
 
-// 模型文件被读了几次（只记这个测试关心的文件名）。
+// 记录模型文件的读取。
 const reads = vi.hoisted(() => ({ paths: [] as string[] }));
 vi.mock("node:fs", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:fs")>();
@@ -121,7 +120,7 @@ describe("读模型文件取值", () => {
 		expect(modelSnapshot({ PI_CODING_AGENT_DIR: agentDir("{不是 JSON") })).toEqual([]);
 	});
 
-	it("模型快照 B：取会话那张表的值，助手服务自己的配置不要", () => {
+	it("模型快照 B：取会话的表的值", () => {
 		const dir = agentDir(
 			provider({
 				apiKey: "Bearer $KEY_A",
@@ -148,7 +147,7 @@ describe("读模型文件取值", () => {
 		expect(values).not.toContain("s".repeat(32));
 	});
 
-	it("模型快照 C：每次调用只读一次模型文件", () => {
+	it("模型快照 C：读取次数", () => {
 		const dir = agentDir(provider({ apiKey: "$KEY_A" }));
 		reads.paths.length = 0;
 		modelSnapshot({ PI_CODING_AGENT_DIR: dir, KEY_A: "key-a-value" });
@@ -160,8 +159,8 @@ describe("读模型文件取值", () => {
 // 工具输出
 // ---------------------------------------------------------------------------
 
-describe("注入的模型值在源头打码", () => {
-	it("模型值打码 A：命令的输出（值被拆在两块里）", async () => {
+describe("工具输出按模型值打码", () => {
+	it("模型值打码 A：命令输出", async () => {
 		const tool = register({ modelSecrets: [KEY] })("bash");
 		const { text } = await call(tool, {
 			command: "printf 'a sekret-'; sleep 0.3; printf 'value-0123 b'",
@@ -169,7 +168,7 @@ describe("注入的模型值在源头打码", () => {
 		expect(text).toBe(`a ${MASKED} b`);
 	});
 
-	it("模型值打码 B：读到的文件、按块读的文件、整份读的文件", async () => {
+	it("模型值打码 B：读文件", async () => {
 		const get = register({ modelSecrets: [KEY] });
 		writeFileSync(join(workdir, "s.txt"), `token=${KEY}\n`);
 		const read = await call(get("read"), { path: "s.txt" });
@@ -190,7 +189,7 @@ describe("注入的模型值在源头打码", () => {
 		expect(streamed).toBe(`token=${MASKED}\n`);
 	});
 
-	it("模型值打码 C：编辑工具的差异里没有明文，磁盘上的文件原样", async () => {
+	it("模型值打码 C：编辑工具", async () => {
 		const get = register({ modelSecrets: [KEY] });
 		writeFileSync(join(workdir, "e.txt"), `a\ntoken=${KEY}\nb\n`);
 		const edit = await call(get("edit"), {
@@ -201,7 +200,7 @@ describe("注入的模型值在源头打码", () => {
 		expect(readFileSync(join(workdir, "e.txt"), "utf8")).toBe(`a\ntoken=${KEY}\nc\n`);
 	});
 
-	it("模型值打码 D：很长的输出分成多块、结果被截断：交给 pi 的文字和传到工作台的完整输出里都没有明文", async () => {
+	it("模型值打码 D：大输出：交给 pi 的文字和传到工作台的完整输出", async () => {
 		const tool = register({ modelSecrets: [KEY] })("bash");
 		const { text, result } = await call(tool, {
 			command: "seq 1 4000; printf 'sekret-'; sleep 0.3; printf 'value-0123\\n'; seq 1 10",
@@ -219,22 +218,22 @@ describe("注入的模型值在源头打码", () => {
 		rmSync(full as string, { force: true });
 	}, 60_000);
 
-	it("模型值打码 E：这一轮配置里的 secret 环境变量的值也照样打码，两种值同时在", async () => {
+	it("模型值打码 E：和 secret 环境变量一起", async () => {
 		config = { ...config, secrets: ["turn-secret-value"] };
 		const tool = register({ modelSecrets: [KEY] })("bash");
 		const { text } = await call(tool, { command: `echo ${KEY} turn-secret-value` });
 		expect(text.trim()).toBe(`${MASKED} ${MASKED}`);
 	});
 
-	it("模型值打码 F：没有注入的值时，输出不受影响", async () => {
+	it("模型值打码 F：没有注入的值", async () => {
 		const tool = register({})("bash");
 		const { text } = await call(tool, { command: `echo ${KEY}` });
 		expect(text.trim()).toBe(KEY);
 	});
 });
 
-describe("默认从配置目录读", () => {
-	it("模型快照 D：加载时读一次：之后模型文件换了，已读到的值照样打码，新的不管", async () => {
+describe("默认从配置目录取值", () => {
+	it("模型快照 D：加载时取值", async () => {
 		const dir = agentDir(provider({ apiKey: "$KEY_A" }));
 		vi.stubEnv("PI_CODING_AGENT_DIR", dir);
 		vi.stubEnv("KEY_A", "key-a-first-value");
@@ -247,7 +246,7 @@ describe("默认从配置目录读", () => {
 		expect(text.trim()).toBe(`${MASKED} key-b-later-value`);
 	});
 
-	it("模型快照 E：没有配置目录时没有额外的值", async () => {
+	it("模型快照 E：没有配置目录", async () => {
 		vi.stubEnv("PI_CODING_AGENT_DIR", "");
 		const tool = register({})("bash");
 		const { text } = await call(tool, { command: "echo plain-text" });
@@ -259,14 +258,14 @@ describe("默认从配置目录读", () => {
 // 这一轮的配置文件
 // ---------------------------------------------------------------------------
 
-describe("这一轮的配置文件里没有模型值", () => {
+describe("这一轮的配置文件", () => {
 	let h: Harness | undefined;
 	afterEach(async () => {
 		await h?.close();
 		h = undefined;
 	});
 
-	it("配置文件 A：只有 secret 环境变量的值，没有模型文件里引用的值", async () => {
+	it("配置文件 A：内容", async () => {
 		const modelValue = "model-only-value-91";
 		const turnValue = "turn-secret-value-12";
 		const modelsFile = JSON.stringify({

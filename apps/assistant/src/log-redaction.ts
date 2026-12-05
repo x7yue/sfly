@@ -5,16 +5,12 @@ import type { SessionManagerOptions } from "./session-options.js";
 import type { Session } from "./session-state.js";
 
 /**
- * 写进助手服务日志的原文（上游的错误、工作台连接上的报错）先打码：按会话的 secret 环境变量的值、模型文件里 `apiKey`、`headers`
- * 位置的值（模型的密钥），再按形状。会话管理和工作区提交（turn-workspace.ts）共用一份。
- *
- * 模型密钥的表只增不减，跟着模型文件走：每个 pi 进程启动时把它用的那份文件里的值登记进来（{@link observeModelValues}），
- * 写日志时文件变了也同步一次。
+ * 写进助手服务日志的原文先打码：按会话的 secret 环境变量的值、模型密钥的值，再按形状。会话管理和工作区提交共用一份。
  */
 export class LogRedaction {
-	/** 模型密钥的表；`null`：登记的时候出错了，之后日志里不写原文。 */
+	/** 模型密钥的表。 */
 	#table: Redactor | null = new Redactor();
-	/** 上一次登记的模型文件内容：没变就不再算。 */
+	/** 上一次登记的模型文件内容。 */
 	#synced: string | undefined;
 
 	constructor(
@@ -42,7 +38,7 @@ export class LogRedaction {
 		});
 	}
 
-	/** 读当前的模型文件，内容和上次登记的不同就登记；读不了时保留已有的表。 */
+	/** 把当前模型文件里的值登记进表。 */
 	#sync(): void {
 		let text: string;
 		try {

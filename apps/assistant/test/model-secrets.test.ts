@@ -1,4 +1,4 @@
-// 模型文件里 `apiKey`、`headers` 位置的值按值打码（#751）：解析和取值（对照 pi 自己的解析）、日志的表、prepareLaunch 的一次读取。
+// 模型密钥按值打码：解析和取值、日志的表、prepareLaunch。
 import {
 	existsSync,
 	mkdirSync,
@@ -21,7 +21,7 @@ import {
 import { Redactor } from "../src/redact.js";
 import type { Session } from "../src/session-state.js";
 
-// 对 `node:fs` 的读取计数：prepareLaunch 里模型文件被读了几次、有没有走 copyFileSync。
+// 对 `node:fs` 的读取计数。
 const reads = vi.hoisted(() => ({
 	onRead: undefined as undefined | ((path: string) => void),
 	copies: 0,
@@ -65,7 +65,7 @@ const file = (provider: Record<string, unknown>): string =>
 // 解析：对照 pi 自己的 resolve-config-value
 // ---------------------------------------------------------------------------
 
-/** pi 包的目录（从命令行入口往上找 package.json）。 */
+/** pi 包的目录。 */
 function piDir(): string {
 	let dir = dirname(piPackage().cli);
 	while (!existsSync(join(dir, "package.json"))) {
@@ -80,7 +80,7 @@ interface PiResolve {
 	getConfigValueEnvVarNames(config: string): string[];
 }
 
-/** 读 pi 包里的解析实现：版本不是 1.6.0 或文件不在时明确失败（升级 pi 时回头核对期望）。 */
+/** 读 pi 包里的解析实现，版本或文件对不上时失败。 */
 async function piResolve(): Promise<PiResolve> {
 	const dir = piDir();
 	const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as {
@@ -122,7 +122,7 @@ const ENV: Record<string, string> = {
 };
 
 describe("解析模板：和 pi 一致", () => {
-	// pi 在自己的环境没有值时回头读 `process.env`：把对照用到的名字在这个测试进程里清掉。
+	// 清掉对照用到的变量名。
 	beforeEach(() => {
 		for (const name of [...Object.keys(ENV), "_", "UNSET", "bad name"]) vi.stubEnv(name, undefined);
 	});
@@ -168,7 +168,7 @@ describe("解析模板：和 pi 一致", () => {
 		"é$A",
 	];
 
-	it("语料逐条：解析出的值和 pi 的 resolveConfigValue 一样，引用的变量名也一样", async () => {
+	it("语料逐条：和 pi 的解析一致", async () => {
 		const pi = await piResolve();
 		for (const value of CORPUS) {
 			const ours = resolveConfigTemplate(parseConfigTemplate(value), ENV);
@@ -180,7 +180,7 @@ describe("解析模板：和 pi 一致", () => {
 		}
 	});
 
-	it("固定种子的随机串一千条：同上", async () => {
+	it("固定种子的随机串：和 pi 的解析一致", async () => {
 		const pi = await piResolve();
 		const next = seeded(751);
 		const alphabet = [..."$!{}XYZxyz_01 -"];
@@ -194,7 +194,7 @@ describe("解析模板：和 pi 一致", () => {
 		}
 	});
 
-	it("`modelEnvRefs` 找出的变量名和 pi 的一样", async () => {
+	it("`modelEnvRefs` 的变量名和 pi 一致", async () => {
 		const pi = await piResolve();
 		for (const value of CORPUS) {
 			const refs = modelEnvRefs(file({ apiKey: value, headers: { "X-H": value } }));
@@ -204,7 +204,7 @@ describe("解析模板：和 pi 一致", () => {
 		}
 	});
 
-	it("变量没有值（没设、空串）时整个值解析不出来；只认环境里自有的键", () => {
+	it("变量没有值时解析不出来；只认环境里自有的键", () => {
 		expect(resolveConfigTemplate(parseConfigTemplate("a$UNSET"), ENV)).toBeUndefined();
 		expect(resolveConfigTemplate(parseConfigTemplate("a$EMPTY"), ENV)).toBeUndefined();
 		const inherited = Object.create({ K: "from-prototype" }) as NodeJS.ProcessEnv;
@@ -219,20 +219,20 @@ describe("解析模板：和 pi 一致", () => {
 describe("modelSecretValues：取哪些值", () => {
 	const both = (values: { log: string[]; session: string[] }) => [values.log, values.session];
 
-	it("`apiKey` 里没有引用的字面值（含 `$$`）：按解析出的完整值登记", () => {
+	it("`apiKey` 的字面值：按解析出的完整值登记", () => {
 		const values = modelSecretValues(file({ apiKey: "pa$$word-1234" }), {});
 		for (const table of both(values)) expect(table).toContain("pa$word-1234");
 		for (const table of both(values)) expect(table).not.toContain("pa$$word-1234");
 	});
 
-	it("`Bearer $K`：引用的变量的值、拼好的完整值、空白后面的凭据部分都登记", () => {
+	it("`Bearer $K`：各部分的值都登记", () => {
 		const values = modelSecretValues(file({ apiKey: "Bearer $K" }), { K: "sk-xxx" });
 		for (const table of both(values)) {
 			expect(table).toEqual(expect.arrayContaining(["sk-xxx", "Bearer sk-xxx"]));
 		}
 	});
 
-	it("认证头整个放进环境变量（含方案前缀）：完整值和凭据部分都登记", () => {
+	it("认证头引用变量：各部分的值都登记", () => {
 		const values = modelSecretValues(file({ headers: { Authorization: "$AUTH" } }), {
 			AUTH: "Bearer sk-xxx",
 		});
@@ -241,7 +241,7 @@ describe("modelSecretValues：取哪些值", () => {
 		}
 	});
 
-	it("`apiKey` 引用的变量没有值：不登记；`!` 开头的命令：不登记也不抛错", () => {
+	it("变量没有值或写成命令：不登记也不抛错", () => {
 		expect(modelSecretValues(file({ apiKey: "$GONE" }), {})).toEqual({ log: [], session: [] });
 		expect(modelSecretValues(file({ apiKey: "$GONE" }), { GONE: "" })).toEqual({
 			log: [],
@@ -257,17 +257,17 @@ describe("modelSecretValues：取哪些值", () => {
 		});
 	});
 
-	it("引用的变量在拼出整串时有一个没有值：整串不登记，另一个有值的引用仍登记", () => {
+	it("多个引用里有的没有值：有值的照常登记", () => {
 		const values = modelSecretValues(file({ apiKey: "$A-$GONE" }), { A: "alpha-value" });
 		for (const table of both(values)) expect(table).toEqual(["alpha-value"]);
 	});
 
-	it("认不出的 JSON、没有 providers：空", () => {
+	it("认不出的 JSON、没有 providers：返回空", () => {
 		expect(modelSecretValues("{不是 JSON", { K: "sk-xxx" })).toEqual({ log: [], session: [] });
 		expect(modelSecretValues("{}", { K: "sk-xxx" })).toEqual({ log: [], session: [] });
 	});
 
-	it("模型那一层的 `apiKey`、`headers` 和提供方那一层一样处理", () => {
+	it("模型和提供方两层的 `apiKey`、`headers` 都处理", () => {
 		const text = JSON.stringify({
 			providers: {
 				p: {
@@ -281,19 +281,19 @@ describe("modelSecretValues：取哪些值", () => {
 		}
 	});
 
-	it("`baseUrl` 等别的位置里的引用：不登记", () => {
+	it("别的位置里的引用：不登记", () => {
 		const values = modelSecretValues(file({ baseUrl: "http://$GW_HOST/v1", apiKey: "k" }), {
 			GW_HOST: "gateway-host",
 		});
 		for (const table of both(values)) expect(table).not.toContain("gateway-host");
 	});
 
-	it("只认助手服务环境里自有的键（不读原型上的）", () => {
+	it("只认环境里自有的键", () => {
 		const text = file({ apiKey: "$toString", headers: { "x-api-key": "$constructor" } });
 		expect(modelSecretValues(text, {})).toEqual({ log: [], session: [] });
 	});
 
-	it("助手服务自己的配置（`SFLY_ASSISTANT_` 开头）：日志的表有，会话的表没有", () => {
+	it("助手服务自己的配置：两张表各自的取法", () => {
 		const values = modelSecretValues(file({ apiKey: "$SFLY_ASSISTANT_SECRET" }), {
 			SFLY_ASSISTANT_SECRET: "shared-secret-value",
 		});
@@ -308,7 +308,7 @@ describe("modelSecretValues：哪些值要登记到哪张表", () => {
 		values.session.includes(value),
 	];
 
-	it("凭据位置（`apiKey`、名字像凭据的 header）：短值也登记，两张表都有", () => {
+	it("凭据位置：两张表都登记", () => {
 		expect(has(modelSecretValues(file({ apiKey: "abcdefg" }), {}), "abcdefg")).toEqual([
 			true,
 			true,
@@ -324,7 +324,7 @@ describe("modelSecretValues：哪些值要登记到哪张表", () => {
 		).toEqual([true, true]);
 	});
 
-	it("名字像凭据的 header：每个关键词都认，不分大小写", () => {
+	it("凭据名字的 header：每个关键词都认", () => {
 		for (const name of [
 			"Authorization",
 			"X-API-KEY",
@@ -351,7 +351,7 @@ describe("modelSecretValues：哪些值要登记到哪张表", () => {
 		expect(has(values, "platform-infra")).toEqual([true, true]);
 	});
 
-	it("会话的表按字符数算：非 ASCII 值", () => {
+	it("会话的表：非 ASCII 值", () => {
 		const seven = "😀".repeat(7);
 		const eight = "😀".repeat(8);
 		const values = modelSecretValues(file({ headers: { "x-a": "$S", "x-b": "$E" } }), {
@@ -362,14 +362,14 @@ describe("modelSecretValues：哪些值要登记到哪张表", () => {
 		expect(has(values, eight)).toEqual([true, true]);
 	});
 
-	it("同一个值放在 `apiKey` 里：两张表都有", () => {
+	it("`apiKey` 里的值：两张表都有", () => {
 		expect(has(modelSecretValues(file({ apiKey: "$FIVE" }), { FIVE: "abcde" }), "abcde")).toEqual([
 			true,
 			true,
 		]);
 	});
 
-	it("普通 header 的字面值：两张表都没有；引用才登记", () => {
+	it("普通 header 的字面值和引用", () => {
 		const literal = modelSecretValues(file({ headers: { "x-team": "platform-infra" } }), {});
 		expect(literal).toEqual({ log: [], session: [] });
 		const custom = modelSecretValues(
@@ -383,7 +383,7 @@ describe("modelSecretValues：哪些值要登记到哪张表", () => {
 		expect(has(referenced, "referenced-secret")).toEqual([true, true]);
 	});
 
-	it("凭据位置的字面值带空白时，空白后面的部分也登记", () => {
+	it("凭据位置的字面值：各部分都登记", () => {
 		const values = modelSecretValues(
 			file({ headers: { Authorization: "Bearer sk-lit-0123456789" } }),
 			{},
@@ -408,7 +408,7 @@ describe("LogRedaction：日志的表跟着模型文件走", () => {
 		return { table, modelsFile, logs };
 	};
 
-	it("文件里引用的变量的值打码；文件改了之后新引用的值也打码，之前的仍打码（只增不减）", () => {
+	it("跟着模型文件登记，已登记的保留", () => {
 		const env = { KA: "key-aaaa-1111", KB: "key-bbbb-2222" };
 		const { table, modelsFile } = setup(file({ apiKey: "$KA" }), env);
 		const s = session();
@@ -419,7 +419,7 @@ describe("LogRedaction：日志的表跟着模型文件走", () => {
 		expect(table.forLog(s, "got key-aaaa-1111 and key-bbbb-2222")).toBe("got ****** and ******");
 	});
 
-	it("文件读不了（没了）：已经登记的值照样打码", () => {
+	it("文件读不了：已登记的值照样处理", () => {
 		const { table, modelsFile } = setup(file({ apiKey: "$KA" }), { KA: "key-aaaa-1111" });
 		const s = session();
 		expect(table.forLog(s, "x key-aaaa-1111")).toBe("x ******");
@@ -427,7 +427,7 @@ describe("LogRedaction：日志的表跟着模型文件走", () => {
 		expect(table.forLog(s, "x key-aaaa-1111")).toBe("x ******");
 	});
 
-	it("这个会话自己的 secret 环境变量的值也打码；形状（Authorization、地址里的凭据）照旧", () => {
+	it("会话的 secret 环境变量和形状规则照常处理", () => {
 		const { table } = setup(file({ apiKey: "$KA" }), { KA: "key-aaaa-1111" });
 		const s = session();
 		s.redactor.add(["tok-session-value"]);
@@ -440,14 +440,14 @@ describe("LogRedaction：日志的表跟着模型文件走", () => {
 		expect(out).not.toContain("abc.def");
 	});
 
-	it("`observeModelValues`：不读文件，直接登记交给它的值", () => {
+	it("`observeModelValues`：登记交给它的值", () => {
 		const { table } = setup("{}", {});
 		const s = session();
 		table.observeModelValues(["observed-value-1"]);
 		expect(table.forLog(s, "a observed-value-1 b")).toBe("a ****** b");
 	});
 
-	it("登记时出错：记一行（只有错误类型，没有值），之后原文不写进日志，之后的登记也不抛", () => {
+	it("登记出错：记一行，日志不写原文", () => {
 		const { table, logs } = setup(file({ apiKey: "$KA" }), { KA: "key-aaaa-1111" });
 		const s = session();
 		const add = vi.spyOn(Redactor.prototype, "add").mockImplementation(() => {
@@ -494,7 +494,7 @@ describe("prepareLaunch：用同一份模型文件", () => {
 			tmpRoot: join(dir, "tmp"),
 		});
 
-	it("文件被读一次：复制给 pi 的、引用的变量、要打码的值都来自这一次读到的内容", () => {
+	it("模型文件只读一次", () => {
 		const dir = tempDir();
 		mkdirSync(join(dir, "data"), { recursive: true });
 		const modelsFile = join(dir, "models.json");
@@ -505,7 +505,7 @@ describe("prepareLaunch：用同一份模型文件", () => {
 		reads.onRead = (path) => {
 			if (path !== modelsFile) return;
 			count += 1;
-			// 第一次读完之后文件被换掉：再读一次的话会读到换掉之后的内容。
+			// 换掉文件内容。
 			if (count === 1) writeFileSync(modelsFile, after);
 		};
 		const launch = launchWith(modelsFile, { KA: "key-aaaa-1111", KB: "key-bbbb-2222" }, dir);
@@ -521,7 +521,7 @@ describe("prepareLaunch：用同一份模型文件", () => {
 		expect(launch.env.KB).toBeUndefined();
 	});
 
-	it("写给 pi 的那份只有属主能读写（0600），内容和原文件逐字节一样", () => {
+	it("写给 pi 的模型文件：权限和内容", () => {
 		const dir = tempDir();
 		const modelsFile = join(dir, "models.json");
 		const bytes = Buffer.concat([Buffer.from(file({ apiKey: "$KA" })), Buffer.from([0x0a, 0xff])]);
@@ -532,7 +532,7 @@ describe("prepareLaunch：用同一份模型文件", () => {
 		expect(readFileSync(copy).equals(bytes)).toBe(true);
 	});
 
-	it("`launch.modelSecrets` 和对同一份文本、同一份环境直接取值的结果一样", () => {
+	it("`launch.modelSecrets` 和直接取值一致", () => {
 		const dir = tempDir();
 		const modelsFile = join(dir, "models.json");
 		const text = file({ apiKey: "Bearer $KA", headers: { "x-team": "$TEAM" } });

@@ -117,7 +117,7 @@ cat >"$work_dir/models.json" <<'EOF'
 EOF
 SFLY_ASSISTANT_SECRET=$secret docker run -d --init --name "$prefix-assistant" --network "$network" \
 	--network-alias sfly-assistant --memory 2g -v "$work_dir/models.json:/config/models.json:ro" \
-	-e SFLY_ASSISTANT_SECRET -e SFLY_ASSISTANT_MODEL=fake/fake -e FAKE_KEY=k "$assistant_image" >/dev/null
+	-e SFLY_ASSISTANT_SECRET -e SFLY_ASSISTANT_MODEL=fake/fake -e FAKE_KEY=fake-model-key "$assistant_image" >/dev/null
 
 # ---- 控制面：和 compose 一样，助手的地址、共享密钥（工作台由项目管理员登记，不在环境变量里）；镜像是网络里的镜像站 ----
 SFLY_ADMIN_PASSWORD=$admin_password SFLY_ASSISTANT_SECRET=$secret docker run -d --init --name "$prefix-cp" \
