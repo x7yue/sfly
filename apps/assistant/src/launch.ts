@@ -1,19 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
-import {
-	copyFileSync,
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PromptCommandBody } from "@sfly/schema";
 import { TURN_CONFIG_ENV } from "./launch-env.js";
-import { modelEnvRefs } from "./models.js";
+import { type ModelSecretValues, modelEnvRefs, modelSecretValues } from "./models.js";
 import { DEFAULT_COMMAND_TIMEOUT_SECONDS } from "./session-options.js";
 import { workbenchSkillsDir } from "./skills.js";
 import type { TurnConfig } from "./turn-config.js";
@@ -110,6 +102,8 @@ export interface Launch {
 	agentDir: string;
 	/** 这个进程的临时目录（`TMPDIR`）：一轮结束时清空，进程退出后删掉。 */
 	tmpDir: string;
+	/** 要按值打码的模型密钥的值（日志的表、会话的表各一份）。 */
+	modelSecrets: ModelSecretValues;
 }
 
 /**
@@ -129,20 +123,24 @@ export function prepareLaunch(options: {
 	tmpRoot: string;
 }): Launch {
 	const { sessionId, paths, hostEnv } = options;
+	// 模型文件只读一次。
+	const modelsBytes = readFileSync(options.modelsFile);
+	const modelsText = modelsBytes.toString("utf8");
+	const modelSecrets = modelSecretValues(modelsText, hostEnv);
 	const agentDir = join(
 		options.dataDir,
 		"agents",
 		`${sessionId}-${randomBytes(4).toString("hex")}`,
 	);
 	mkdirSync(agentDir, { recursive: true, mode: 0o700 });
-	copyFileSync(options.modelsFile, join(agentDir, "models.json"));
+	writeFileSync(join(agentDir, "models.json"), modelsBytes, { mode: 0o600 });
 	// 每个进程自己的临时目录：命令的完整输出（pi 的 pi-bash-*.log）写在这里，一轮结束时清空、进程退出时删掉。
 	const tmpDir = join(options.tmpRoot, basename(agentDir));
 	mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
 	// 模型文件引用的变量名可以是 `constructor`、`toString`、`__proto__`（#917）：只取助手服务环境里自有的键（没设的不会读到原型上的
 	// 函数），按条目收集、一次建出对象（往普通对象上按 `__proto__` 赋值改的是原型，变量就丢了）。
 	const modelEnv: [string, string][] = [];
-	for (const name of modelEnvRefs(readFileSync(options.modelsFile, "utf8")).names) {
+	for (const name of modelEnvRefs(modelsText).names) {
 		// 模型文件引用了助手服务自己的配置（共享密钥等）也不给：它们不是模型的密钥。
 		if (name.startsWith("SFLY_ASSISTANT_") || !Object.hasOwn(hostEnv, name)) continue;
 		const value = hostEnv[name];
@@ -181,7 +179,7 @@ export function prepareLaunch(options: {
 		sessionId,
 		...(options.model ? ["--model", options.model] : []),
 	];
-	return { argv, env, cwd: paths.cwd, agentDir, tmpDir };
+	return { argv, env, cwd: paths.cwd, agentDir, tmpDir, modelSecrets };
 }
 
 /** 写平台说明（每次启动写一次）。 */
