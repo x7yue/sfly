@@ -1,4 +1,5 @@
 import { SECRET_MASK } from "@sfly/schema";
+import { maskUrlCredentials } from "./url-credentials.js";
 
 /**
  * secret 环境变量（`PromptCommandBody.secret_env`）的值按值打码（#540 的要求）：助手服务发出的每一条事件、写下的
@@ -210,24 +211,27 @@ function walk(value: unknown, fn: (s: string) => string): unknown {
 export const LOG_TEXT_LIMIT = 500;
 
 /**
- * 不靠值、靠形状认出的凭据：`Authorization` 头（含 JSON 里的写法）、`Bearer` 后面的串、`x-api-key` 一类的头、
- * 地址里的用户名和密码。上游的错误体可能把请求头、带凭据的地址回显出来。
+ * 不靠值、靠形状认出的凭据：`Authorization` 头（含 JSON 里的写法）、`Bearer` 后面的串、`x-api-key` 一类的头。
+ * 上游的错误体可能把请求头回显出来。地址里的用户名和密码另有 {@link maskUrlCredentials}。
  */
 const CREDENTIAL_SHAPES: Array<[RegExp, string]> = [
 	[/(authorization["']?\s*[:=]\s*["']?)[^"'\r\n,}]+/gi, `$1${SECRET_MASK}`],
 	[/((?:x-)?api[-_]?key["']?\s*[:=]\s*["']?)[^"'\s,}]+/gi, `$1${SECRET_MASK}`],
 	[/\b(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, `$1${SECRET_MASK}`],
-	[/\b([a-z][a-z0-9+.-]*:\/\/)[^/\s:@]+:[^/\s@]+@/gi, `$1${SECRET_MASK}@`],
 ];
 
 /**
- * 一段原文写进助手服务的日志之前：按值打码（每个 `redactor`），再按形状打码，最后截到 {@link LOG_TEXT_LIMIT}
- * （先打码再截：截断不会把一个值切成认不出的半截）。
+ * 一段原文写进助手服务的日志之前：按值打码（每个 `redactor`，对整段文字，认的是完整的值），截到 {@link LOG_TEXT_LIMIT}，
+ * 再按形状打码（只对留下的前半段；截断点落在一个还没写完的地址密码里时，那一段也打码）。
+ * 形状里的值（`Authorization` 后面的串、`Bearer` 后面的串）截断后留下的前半截照样被打码；要有结尾才认的只有地址里的
+ * `用户名:密码@`，所以截断点落在它中间时按「到末尾为止」认。
  */
 export function forLog(text: string, redactors: Iterable<Redactor>): string {
 	let out = text;
 	for (const redactor of redactors) out = redactor.redact(out);
-	for (const [shape, replacement] of CREDENTIAL_SHAPES) out = out.replace(shape, replacement);
-	if (out.length <= LOG_TEXT_LIMIT) return out;
-	return `${out.slice(0, LOG_TEXT_LIMIT)}…（后面截掉了 ${out.length - LOG_TEXT_LIMIT} 个字符）`;
+	const cut = out.length > LOG_TEXT_LIMIT;
+	let head = cut ? out.slice(0, LOG_TEXT_LIMIT) : out;
+	for (const [shape, replacement] of CREDENTIAL_SHAPES) head = head.replace(shape, replacement);
+	head = maskUrlCredentials(head, cut);
+	return cut ? `${head}…（后面截掉了 ${out.length - LOG_TEXT_LIMIT} 个字符）` : head;
 }

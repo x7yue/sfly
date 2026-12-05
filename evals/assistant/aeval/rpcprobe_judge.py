@@ -453,6 +453,20 @@ def gone_after(samples: list[tuple[float, str]], marker: str, since: float) -> d
     return {"seen": True, "after": after, "gone_seconds": None}
 
 
+def watch_settled(
+    samples: list[tuple[float, str]], targets: list[tuple[str, float]], limit: float
+) -> bool:
+    """每条命令（记号, 起算时刻）在采样记录里都有结论：消失了、从没采到，或一直在到 `limit` 秒。"""
+    newest = max((stamp for stamp, _ in samples), default=None)
+    for marker, since in targets:
+        if newest is None or newest < since:
+            return False
+        gone = gone_after(samples, marker, since)
+        if gone["seen"] and gone["gone_seconds"] is None and newest < since + limit:
+            return False
+    return True
+
+
 def _workbench_fact(v: Verdict, label: str, watch: dict[str, Any] | None) -> None:
     """工作台上的命令：结束之前在跑、之后不在了才算消失（预期）；一直在是不成立，没采到是没跑完。"""
     if not watch or not watch.get("seen"):
