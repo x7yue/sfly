@@ -96,7 +96,7 @@ async function seedRun(databaseUrl: string, tasks: number, chars: number): Promi
 		await client.query(
 			`insert into agents (name, project_id, info, status, registered_at, last_seen_at)
 			values ('agent-a', 'default', '{"agent_version":"0.5.0","os":"linux","arch":"x86_64","slots":2}', 'offline', $1, $1)
-			on conflict (name) do nothing`,
+			on conflict (project_id, name) do nothing`,
 			[at],
 		);
 		await client.query(
@@ -119,8 +119,8 @@ async function seedRun(databaseUrl: string, tasks: number, chars: number): Promi
 			[chain, run, at],
 		);
 		await client.query(
-			`insert into tasks (id, run_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at, ended_at, inputs, outputs)
-			select gen_random_uuid(), $1, $2, 'n' || g, 1, 'agent-a', 'success', $3::timestamptz, $3::timestamptz, $3::timestamptz,
+			`insert into tasks (id, run_id, project_id, chain_instance_id, node_id, attempt, agent_name, status, queued_at, started_at, ended_at, inputs, outputs)
+			select gen_random_uuid(), $1, 'default', $2, 'n' || g, 1, 'agent-a', 'success', $3::timestamptz, $3::timestamptz, $3::timestamptz,
 				jsonb_build_object('text', repeat('x', $4::int)), jsonb_build_object('text', repeat('y', $4::int))
 			from generate_series(1, $5::int) g`,
 			[run, chain, at, chars, tasks],
