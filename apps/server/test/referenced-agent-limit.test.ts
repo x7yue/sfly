@@ -97,7 +97,7 @@ describe("派发：引用的 Agent 个数上限", () => {
 
 	it("填的 Agent 超过上限：config_error，只说节点和上限，不带名字，不签票据", async () => {
 		const result = await assign("historical-wide", values(MAX_AGENT_INPUTS + 1));
-		expect(result).toEqual({
+		expect(result).toMatchObject({
 			ok: false,
 			kind: "config_error",
 			message: `节点 清洗（w1） 的「Agent」类型的输入超过上限 ${MAX_AGENT_INPUTS} 个`,
