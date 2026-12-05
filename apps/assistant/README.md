@@ -76,7 +76,7 @@ docker build -f apps/assistant/Dockerfile --build-arg NODE_MAJOR="$(cat .node-ve
 
 export SFLY_ASSISTANT_SECRET="$(openssl rand -hex 24)"   # 至少 32 个字符；控制面那边配同一个
 docker run -d --name sfly-aeval-1-assistant --network sfly-aeval-1 --init --memory 2g \
-  -e SFLY_ASSISTANT_SECRET -e SFLY_ASSISTANT_MODEL=fake/fake -e FAKE_KEY=k \
+  -e SFLY_ASSISTANT_SECRET -e SFLY_ASSISTANT_MODEL=fake/fake -e FAKE_KEY=fake-model-key \
   -v /tmp/assistant-cfg/models.json:/config/models.json:ro \
   sfly-assistant:dev
 docker logs sfly-aeval-1-assistant      # 「助手服务在 :8090（pi 1.6.0）」

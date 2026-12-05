@@ -20,13 +20,19 @@ export class Redactor {
 	#forms: string[] = [];
 	#formBytes: Buffer[] = [];
 	readonly #mask = Buffer.from(SECRET_MASK);
+	/** 要打码的全部值。 */
 	readonly #values = new Set<string>();
+	/** 其中交给扩展的那些。 */
+	readonly #extValues = new Set<string>();
 
 	/** 加进要打码的值（会话里每一轮的 `secret_env` 都加进来：pi 进程跨轮存活，模型可能在后面的轮里复述）。 */
-	add(values: Iterable<string>): void {
+	add(values: Iterable<string>, options: { toExtension?: boolean } = {}): void {
+		const toExtension = options.toExtension ?? true;
 		let changed = false;
 		for (const value of values) {
-			if (value === "" || this.#values.has(value)) continue;
+			if (value === "") continue;
+			if (toExtension) this.#extValues.add(value);
+			if (this.#values.has(value)) continue;
 			this.#values.add(value);
 			changed = true;
 		}
@@ -37,9 +43,9 @@ export class Redactor {
 		this.#formBytes = this.#forms.map((f) => Buffer.from(f)).sort((a, b) => b.length - a.length);
 	}
 
-	/** 加进来过的值（交给扩展：它在源头打码）。 */
+	/** 加进来过的、要交给扩展的值。 */
 	get values(): string[] {
-		return [...this.#values];
+		return [...this.#extValues];
 	}
 
 	/** 有没有要打码的值。 */

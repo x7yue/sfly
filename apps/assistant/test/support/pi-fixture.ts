@@ -59,6 +59,7 @@ export class PiFixture {
 			stopWaitMs: ASSISTANT_STOP_WAIT_MS,
 			log: (message) => this.logs.push(message),
 			events,
+			observeModelValues: () => {},
 		};
 	}
 
