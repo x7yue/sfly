@@ -96,6 +96,8 @@ export type AssignContent =
 			kind: "config_error" | "env_error";
 			message: string;
 			inputs?: Record<string, unknown>;
+			/** 带着 `inputs` 失败时，输入序列化后的字节数。 */
+			inputsBytes?: number;
 			/** 因为消息太大失败时检查数过的大小；其它失败没有。 */
 			wire?: WireCount;
 			inputsScanWork?: number;
@@ -141,6 +143,21 @@ export function createAssignContent(
 			if (!(error instanceof InvalidReferenceError)) throw error;
 			return { ok: false, kind: "config_error", message: error.message };
 		}
+		// 放不进一条消息的输入：任务以 config_error 失败，不记输入。
+		const scan = new DiagnosticBudget(maxWireBody(limit));
+		const inputsSize = scanJson(inputs, scan);
+		const inputsScanWork = scan.unitsRead + scan.nodes;
+		if (!inputsSize.complete) {
+			const wire = overflowedWire(limit, inputsSize.bytes, 0);
+			const { message } = assignTooLargeMessage({
+				subject: `节点 ${nodeNameWithId(node)}`,
+				inputs,
+				budget: diagnostics ?? new DiagnosticBudget(2 * limit),
+				lowerBound: wire.lowerBound,
+				limit,
+			});
+			return { ok: false, kind: "config_error", message, wire, inputsScanWork };
+		}
 
 		// 包版本没有安装在 Agent 上时，Agent 按这里的地址下载并校验 sha256；控制面没有该版本时留空。
 		// 只认运行所在的项目和公共项目里的版本（和保存、触发时找包是同一个范围）：别的项目里同名同版本的包和没有发布过一样，
@@ -177,20 +194,40 @@ export function createAssignContent(
 		const versionProblem =
 			metadata &&
 			(sdkRequirementProblem(metadata, pkg, self) ?? agentRequirementProblem(metadata, pkg, self));
-		if (versionProblem) return { ok: false, kind: "env_error", message: versionProblem };
+		if (versionProblem) {
+			return { ok: false, kind: "env_error", message: versionProblem, inputsScanWork };
+		}
 		const type = metadata?.nodes?.find((n) => n.name === node.node);
 		// 引用的 Agent 个数有上限：先于任何按引用个数建数组、查库、签票据的工作。
 		const referencedItems = type ? countReferencedAgents(type.inputs, inputs, MAX_AGENT_INPUTS) : 0;
 		const tooMany = agentInputLimitProblem(nodeNameWithId(node), referencedItems);
-		if (tooMany !== undefined) return { ok: false, kind: "config_error", message: tooMany };
+		if (tooMany !== undefined) {
+			return { ok: false, kind: "config_error", message: tooMany, inputsScanWork };
+		}
 		const problems = type ? inputProblems(type.inputs, inputs, { allowNull: isAlways(node) }) : [];
 		if (problems.length > 0) {
-			return { ok: false, kind: "config_error", message: problems.join("; "), inputs };
+			return {
+				ok: false,
+				kind: "config_error",
+				message: problems.join("; "),
+				inputs,
+				inputsBytes: inputsSize.bytes,
+				inputsScanWork,
+			};
 		}
 		// 场景里这个节点写的超时超过 uint32（升级前保存的版本里可能有，保存时已经拦了）：下发会序列化失败、
 		// 拆掉这台 Agent 的连接，这个任务以配置错误失败（不重试），同一台 Agent 上的其他任务照常派发。
 		const timeoutProblem = nodeTimeoutProblem(nodeNameWithId(node), node.timeout);
-		if (timeoutProblem) return { ok: false, kind: "config_error", message: timeoutProblem, inputs };
+		if (timeoutProblem) {
+			return {
+				ok: false,
+				kind: "config_error",
+				message: timeoutProblem,
+				inputs,
+				inputsBytes: inputsSize.bytes,
+				inputsScanWork,
+			};
+		}
 		// 会话触发的运行只能用触发时会话勾选的 Agent（#495）：「Agent」类型的输入选的（值来自前面节点的输出的，触发时查不到）
 		// 按运行上的快照查，不在里面的不下发它的地址和票据，任务以配置错误失败（不重试）。
 		const ungranted = type
@@ -208,6 +245,8 @@ export function createAssignContent(
 				kind: "config_error",
 				message: `${message}：请会话的发起人在会话页勾选它，再重新触发`,
 				inputs,
+				inputsBytes: inputsSize.bytes,
+				inputsScanWork,
 			};
 		}
 		// 「Agent」类型的输入引用的 Agent：必须已注册，地址和端口随任务下发（ADR 0019）。
@@ -219,7 +258,14 @@ export function createAssignContent(
 				})
 			: { agents: [] };
 		if ("problems" in referenced) {
-			return { ok: false, kind: referenced.kind, message: referenced.problems.join("; "), inputs };
+			return {
+				ok: false,
+				kind: referenced.kind,
+				message: referenced.problems.join("; "),
+				inputs,
+				inputsBytes: inputsSize.bytes,
+				inputsScanWork,
+			};
 		}
 
 		// 「飞书机器人」类型的输入引用的机器人名单随任务下发，也记在任务上：ctx.notify 只能发给其中的机器人（ADR 0020）。
@@ -234,7 +280,7 @@ export function createAssignContent(
 			...agent,
 			ticket: tickets.peers.forTask(attempt, project, target.name, agent.name ?? "", now),
 		}));
-		const tooLarge = (wire: WireCount, inputsScanWork: number): AssignContent => {
+		const tooLarge = (wire: WireCount): AssignContent => {
 			const { message } = assignTooLargeMessage({
 				subject: `节点 ${nodeNameWithId(node)}`,
 				inputs,
@@ -251,13 +297,6 @@ export function createAssignContent(
 				refItems: referencedItems,
 			};
 		};
-		// 放不进一条消息的输入不序列化，任务以 config_error 失败。
-		const scan = new DiagnosticBudget(maxWireBody(limit));
-		const inputsSize = scanJson(inputs, scan);
-		const inputsScanWork = scan.unitsRead + scan.nodes;
-		if (!inputsSize.complete) {
-			return tooLarge(overflowedWire(limit, inputsSize.bytes, 0), inputsScanWork);
-		}
 		const inputsJson = JSON.stringify(inputs);
 		const assign: AssignFields = {
 			taskId: task.id,
@@ -281,7 +320,7 @@ export function createAssignContent(
 		};
 		// 整条消息超过 Agent 一次能收的大小：不派发，任务以 config_error 失败（不重试、不记输入）。
 		const wire = wireBytes(assign, TASK_TOKEN_LENGTH, limit);
-		if (wire.overflow) return tooLarge(wire, inputsScanWork);
+		if (wire.overflow) return tooLarge(wire);
 		return {
 			ok: true,
 			wire,

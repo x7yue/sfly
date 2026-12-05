@@ -905,11 +905,11 @@ export function maskRecord<T extends Record<string, unknown> | null | undefined>
 	if (!record) return record;
 	return unchangedOr(
 		record,
-		Object.entries(record).map(([key, value]) => [key, mask(value, secrets, tally)] as const),
+		entriesOf(record, tally).map(([key, value]) => [key, mask(value, secrets, tally)] as const),
 	);
 }
 
-/** 打码时访问过的值和文字的累计（单位：值个数加字符数，加上比较时写出的文字长度）；超过 `limit` 就抛出 {@link MaskWorkExceeded}。 */
+/** 打码时访问过的值、键和文字的累计（单位：个数加字符数，加上比较时写出的文字长度）；超过 `limit` 就抛出 {@link MaskWorkExceeded}。 */
 export interface MaskTally {
 	units: number;
 	limit: number;
@@ -920,6 +920,12 @@ export class MaskWorkExceeded extends Error {}
 function charge(tally: MaskTally, units: number): void {
 	tally.units += units;
 	if (tally.units > tally.limit) throw new MaskWorkExceeded();
+}
+
+/** 对象的键值对，键也计入工作量。 */
+function entriesOf(value: object, tally?: MaskTally): Array<[string, unknown]> {
+	if (tally) for (const key in value) if (Object.hasOwn(value, key)) charge(tally, key.length + 1);
+	return Object.entries(value);
 }
 
 function mask(value: unknown, secrets: SecretSet, tally?: MaskTally): unknown {
@@ -936,7 +942,7 @@ function mask(value: unknown, secrets: SecretSet, tally?: MaskTally): unknown {
 		}
 		return unchangedOr(
 			value,
-			Object.entries(value).map(([k, v]) => [k, mask(v, secrets, tally)] as const),
+			entriesOf(value, tally).map(([k, v]) => [k, mask(v, secrets, tally)] as const),
 		);
 	}
 	return value;

@@ -9,13 +9,13 @@ const DISPATCH_MAX_CONTENT_BYTES_PER_STEP = 16 * 1024 * 1024;
 /** 失败说明里逐输入列大小用的扫描额度（`DiagnosticBudget`）。 */
 const DIAGNOSTIC_SHARD_BYTES = 2 * MAX_SERVER_MESSAGE_BYTES;
 
-/** 写库前对一项输入的处理（打码、比较、序列化）相当于把它的打码工作量再乘这么多遍。 */
+/** 输入处理量的折算系数。 */
 export const POST_PASSES = 8;
 
-/** 一项输入打码处理的工作量上限。 */
+/** 一项输入的处理上限。 */
 const MASK_UNITS_PER_ITEM = 2 * MAX_SERVER_MESSAGE_BYTES;
 
-/** 一轮里写库前输入处理的累计上限：和消息累计大小按同一比例。 */
+/** 一轮里输入处理的上限。 */
 const POST_UNITS_PER_STEP = POST_PASSES * DISPATCH_MAX_CONTENT_BYTES_PER_STEP;
 
 /** 一轮里「Agent」类型输入的引用项累计上限。 */

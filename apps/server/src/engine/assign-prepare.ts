@@ -147,6 +147,7 @@ export async function prepareAssign(
 	if (content.ok) meter.stringifyChars += content.stringifyChars;
 	if (content.refItems !== undefined) meter.referenceItems += content.refItems;
 	if (content.wire) meter.accountedBytes += content.wire.bytes;
+	if (!content.ok && content.inputsBytes !== undefined) meter.accountedBytes += content.inputsBytes;
 	const tooMuch = () =>
 		fail(
 			"config_error",

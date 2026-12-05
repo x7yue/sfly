@@ -262,12 +262,32 @@ describe("派发内容", () => {
 
 	it("输入类型不符：config_error，带已解析的输入让调用方记在任务上", async () => {
 		const result = await assign({ node: node({ inputs: { url: 42 } }) });
-		expect(result).toEqual({
+		expect(result).toMatchObject({
 			ok: false,
 			kind: "config_error",
 			message: "输入 url 应为 string，实际是 42",
 			inputs: { url: 42 },
+			inputsBytes: JSON.stringify({ url: 42 }).length,
 		});
+	});
+
+	it("输入类型不符、输入又放不进一条消息：按消息太大失败，不带输入", async () => {
+		const small = createAssignContent(
+			{
+				packageArchiveUrl: () => "http://sfly.test/archive",
+				artifactUploadUrl: () => "http://sfly.test/artifact",
+				artifactLimitBytes: 5000,
+			},
+			TICKETS,
+			{ limit: 2_000 },
+		);
+		const many = Object.fromEntries(Array.from({ length: 1_000 }, (_, i) => [`k${i}`, 1]));
+		const result = await database.db.transaction((tx) =>
+			small(tx, request({ node: node({ inputs: { url: 42, ...many } }) })),
+		);
+		expect(result).toMatchObject({ ok: false, kind: "config_error" });
+		expect(result).not.toHaveProperty("inputs");
+		expect((result as { wire?: { overflow: boolean } }).wire?.overflow).toBe(true);
 	});
 
 	it("节点所在的 Agent 版本不满足节点包的要求：env_error，输入校验之前就失败，没有可记的输入", async () => {
