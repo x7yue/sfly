@@ -11,7 +11,8 @@
 # --dev 不给 --name 时，装好 sfly CLI 之后用你的登录（SFLY_API_TOKEN 或 sfly login）向控制面注册自己的开发 Agent
 # （sfly agent register-dev），名字（dev-<登录名>-<主机>）和凭据写进 agent.env。
 # 重新运行即重新安装：替换二进制，改写 agent.env 里由本脚本管理的键（其他行保留），
-# --dev 时把 sfly CLI 升级到控制面的版本；agent.env 里已有开发 Agent 的名字和凭据时沿用，不再注册。
+# --dev 时把 sfly CLI 升级到控制面的版本；agent.env 里已有开发 Agent 的名字和凭据、而且 agent.env 记的控制面地址和这一次的
+# 相同时沿用，不再注册。没有再传令牌时，agent.env 里原来的凭据同样只在控制面地址相同时沿用。
 #
 # 整个脚本都在函数里，最后一行才调用 main：curl | sh 的下载中途断开时，sh 读到的半截脚本什么也不执行。
 set -eu
@@ -78,9 +79,13 @@ usage() {
   --no-service       不注册 systemd 服务（测试、容器里用），只打印前台启动命令
   -h, --help         显示本帮助
 
-重新运行时 agent.env 里的其他键保留；没有传 --token、--slots、--listen-port、--public-address、
---no-auto-update，没有设置下面的镜像环境变量时沿用原来的值。--dev 重新运行时 agent.env 里已经有开发 Agent 的
-名字（dev- 开头）和 Agent 凭据（sfly_agt_ 开头）就沿用，不再注册；要换成新的：先 sfly agent revoke-dev <名字>
+重新运行时 agent.env 里的其他键保留；没有传 --slots、--listen-port、--public-address、--no-auto-update，
+没有设置下面的镜像环境变量时沿用原来的值。凭据（SFLY_TOKEN）要看控制面：这一次给了 --token 或 SFLY_TOKEN 就用它；
+没给时，agent.env 里记的控制面地址（SFLY_CONTROL_PLANE_URL）和这一次的相同才沿用原来的凭据；不同（换了域名、协议、
+端口或路径，或者 agent.env 里没有这个地址、写法认不出）就不沿用，安装失败，请用 --token 或 SFLY_TOKEN 重新给这台控制面的
+Agent 凭据。比较时协议和主机不分大小写，去掉默认端口（http 80、https 443）和一个末尾的 /，路径区分大小写。
+--dev 重新运行时 agent.env 里已经有开发 Agent 的名字（dev- 开头）和 Agent 凭据（sfly_agt_ 开头），并且控制面地址
+相同，就沿用，不再注册；地址不同就当作新的控制面，重新注册（要登录）。要换成新的：先 sfly agent revoke-dev <名字>
 （吊销之后才能重新注册），再删掉 agent.env 里的 SFLY_AGENT_NAME 和 SFLY_TOKEN 两行，重新运行。
 
 环境变量：
@@ -105,6 +110,18 @@ usage() {
                               镜像站封禁默认 User-Agent 时换成能看出机构或用途的值，例如 acme-lab-sfly/1.0。
                               同样写进 agent.env，Agent 安装和更新 uv 时也用它。
 EOF
+}
+
+# 用到令牌的步骤（解析参数、注册开发 Agent、写 agent.env）前后关掉 shell 追踪，之后还原到原来的状态。
+trace_state=
+trace_off() {
+	if [ -z "$trace_state" ]; then
+		case $- in *x*) trace_state=on ;; *) trace_state=off ;; esac
+	fi
+	{ set +x; } 2>/dev/null
+}
+trace_restore() {
+	if [ "$trace_state" = on ]; then set -x; fi
 }
 
 die() {
@@ -378,6 +395,112 @@ env_value() {
 		sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
 }
 
+# 控制面地址的比较：两个地址都能完整校验、规范写法逐字相同才算相同，认不出的写法一律算不同。
+# 比较过程不往标准输出、标准错误写任何东西。
+
+# 主机是不是合格的小写主机名（调用前已转小写）。
+cp_valid_name() {
+	cn_rest=$1
+	while :; do
+		cn_label=${cn_rest%%.*}
+		case $cn_label in '' | *[!abcdefghijklmnopqrstuvwxyz0123456789-]* | -* | *-) return 1 ;; esac
+		[ "${#cn_label}" -le 63 ] || return 1
+		case $cn_rest in
+		*.*) cn_rest=${cn_rest#*.} ;;
+		*) break ;;
+		esac
+	done
+}
+
+# 主机是不是四段十进制的 IPv4。
+cp_valid_ipv4() {
+	cv_rest=$1 cv_count=0
+	while :; do
+		cv_seg=${cv_rest%%.*}
+		case $cv_seg in '' | *[!0123456789]* | 0?*) return 1 ;; esac
+		[ "${#cv_seg}" -le 3 ] && [ "$cv_seg" -le 255 ] || return 1
+		cv_count=$((cv_count + 1))
+		case $cv_rest in
+		*.*) cv_rest=${cv_rest#*.} ;;
+		*) break ;;
+		esac
+	done
+	[ "$cv_count" -eq 4 ]
+}
+
+# 规范写法：成功时打印 `协议://主机[:端口]路径` 并返回 0；认不出的写法返回 1（什么也不打印）。
+cp_canonical() {
+	cp_url=$1
+	# 可打印 ASCII 里的一个白名单：空白、控制字符、非 ASCII、反斜杠、`@`、`?`、`#`、引号、`*` 等一律认不出。
+	case $cp_url in *[!][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._~:/%+,=-]*) return 1 ;; esac
+	case $cp_url in
+	[Hh][Tt][Tt][Pp]://*) cp_scheme=http cp_rest=${cp_url#[Hh][Tt][Tt][Pp]://} cp_default=80 ;;
+	[Hh][Tt][Tt][Pp][Ss]://*) cp_scheme=https cp_rest=${cp_url#[Hh][Tt][Tt][Pp][Ss]://} cp_default=443 ;;
+	*) return 1 ;;
+	esac
+	cp_auth=${cp_rest%%/*}
+	case $cp_rest in */*) cp_path=/${cp_rest#*/} ;; *) cp_path= ;; esac
+	case $cp_auth in
+	\[*)
+		# 方括号里的 IPv6：语法交给 python3 校验，规范写法里只许十六进制数字、冒号和点（不带区号 %）；后面只能是空或 :端口
+		case $cp_auth in *\]*) ;; *) return 1 ;; esac
+		cp_host=${cp_auth%%\]*}
+		cp_host=${cp_host#\[}
+		cp_after=${cp_auth#*\]}
+		case $cp_host in '') return 1 ;; esac
+		command -v python3 >/dev/null 2>&1 || return 1
+		cp_host=$(python3 -I -c 'import ipaddress,sys
+try:
+    print(ipaddress.IPv6Address(sys.argv[1]).compressed)
+except Exception:
+    sys.exit(1)' "$cp_host" 2>/dev/null) || return 1
+		case $cp_host in '' | *[!0123456789abcdef:.]*) return 1 ;; esac
+		cp_host=[$cp_host]
+		case $cp_after in
+		'') cp_port= ;;
+		:*) cp_port=${cp_after#:} ;;
+		*) return 1 ;;
+		esac
+		;;
+	*)
+		case $cp_auth in
+		*:*) cp_host=${cp_auth%%:*} cp_port=${cp_auth#*:} ;;
+		*) cp_host=$cp_auth cp_port= ;;
+		esac
+		cp_host=$(printf '%s' "$cp_host" | LC_ALL=C tr 'A-Z' 'a-z')
+		case $cp_host in '' | *[!abcdefghijklmnopqrstuvwxyz0123456789.-]*) return 1 ;; esac
+		# 最后一段是纯数字或 0x 开头：只当 IPv4 看，写法不严格就不认；否则当主机名
+		cp_last=${cp_host##*.}
+		case $cp_last in
+		*[!0123456789]* | '') case $cp_last in 0x*) cp_valid_ipv4 "$cp_host" || return 1 ;; *) cp_valid_name "$cp_host" || return 1 ;; esac ;;
+		*) cp_valid_ipv4 "$cp_host" || return 1 ;;
+		esac
+		;;
+	esac
+	# 端口：没写（冒号后面是空也不行）或 1–65535 的十进制整数，不带前导 0
+	case $cp_auth in
+	*:) return 1 ;;
+	esac
+	if [ -n "$cp_port" ]; then
+		case $cp_port in *[!0123456789]* | 0*) return 1 ;; esac
+		[ "${#cp_port}" -le 5 ] || return 1
+		[ "$cp_port" -ge 1 ] && [ "$cp_port" -le 65535 ] || return 1
+		[ "$cp_port" != "$cp_default" ] || cp_port=
+	fi
+	# 路径：去掉一个末尾的 /，去完还以 / 结尾（重复的末尾斜杠）就认不出；路径区分大小写，原样比
+	case $cp_path in */) cp_path=${cp_path%/} ;; esac
+	case $cp_path in */) return 1 ;; esac
+	case $cp_path in *[][]*) return 1 ;; esac
+	printf '%s://%s%s%s\n' "$cp_scheme" "$cp_host" "${cp_port:+:$cp_port}" "$cp_path"
+}
+
+# 两个地址是不是同一台控制面：两个都认得出、规范写法相同才是；别的一律不是。
+same_control_plane() {
+	cp_a=$(cp_canonical "$1") || return 1
+	cp_b=$(cp_canonical "$2") || return 1
+	[ "$cp_a" = "$cp_b" ]
+}
+
 # 原有 agent.env 里不由本脚本管理的行（去掉本脚本写的说明）。
 unmanaged_lines() {
 	[ -f "$env_file" ] || return 0
@@ -403,7 +526,12 @@ resolve_mirror_overrides() {
 # 写入 agent.env：本脚本管理的键按这次的参数写（没有传令牌、槽位数、端口、对外地址、--no-auto-update、没有设置镜像环境变量时
 # 沿用原来的值），其他行保留。配置文件里有令牌：只有当前用户可读。
 write_env_file() {
-	[ -n "$token" ] || token=$(env_value SFLY_TOKEN)
+	# 令牌的来源：这一次明确给的（--token、SFLY_TOKEN）直接用，不看原来的 agent.env；没给时才回退到 agent.env 里原来的，
+	# 而且只在它记的控制面地址和这一次的相同时。不同就不沿用、不写、不打印地址，安装失败。
+	if [ -z "$token" ] && [ -n "$(env_value SFLY_TOKEN)" ]; then
+		same_control_plane "$(env_value SFLY_CONTROL_PLANE_URL)" "$SFLY_URL" || die "已有的凭据属于另一个控制面，没有沿用，请重新提供"
+		token=$(env_value SFLY_TOKEN)
+	fi
 	[ -n "$slots" ] || slots=$(env_value SFLY_SLOTS)
 	[ -n "$listen_port" ] || listen_port=$(env_value SFLY_LISTEN_PORT)
 	[ -n "$public_address" ] || public_address=$(env_value SFLY_PUBLIC_ADDRESS)
@@ -511,9 +639,13 @@ register_dev_agent() {
 	dev-*)
 		case $existing_token in
 		"$AGENT_CREDENTIAL_PREFIX"?*)
-			name=$existing_name
-			echo "沿用 $env_file 里已有的开发 Agent ${name}（要换成新的：先 sfly agent revoke-dev ${name}，再删掉其中的 SFLY_AGENT_NAME 和 SFLY_TOKEN 两行，重新运行）"
-			return 0
+			if same_control_plane "$(env_value SFLY_CONTROL_PLANE_URL)" "$SFLY_URL"; then
+				name=$existing_name
+				echo "沿用 $env_file 里已有的开发 Agent ${name}（要换成新的：先 sfly agent revoke-dev ${name}，再删掉其中的 SFLY_AGENT_NAME 和 SFLY_TOKEN 两行，重新运行）"
+				return 0
+			fi
+			# 不沿用，也不把 agent.env 里的地址打出来；接着向这一次的控制面注册。
+			echo "已有的凭据属于另一个控制面，没有沿用，请重新提供"
 			;;
 		esac
 		;;
@@ -628,6 +760,7 @@ EOF
 
 main() {
 	parse_args "$@"
+	trace_restore
 	detect_platform
 	tmp=$bin/.sfly-agent.download.$$
 	uv_installer=$bin/.uv-installer.$$.sh
@@ -639,13 +772,18 @@ main() {
 	if [ "$dev_register" = 1 ]; then
 		# 开发 Agent 的名字和凭据要装好 sfly CLI 之后才拿得到：agent.env 在注册之后才写（失败时不留半截配置，重新运行即可）。
 		install_dev
+		trace_off
 		register_dev_agent
 		write_env_file
+		trace_restore
 	else
+		trace_off
 		write_env_file
+		trace_restore
 		if [ "$dev" = 1 ]; then install_dev; fi
 	fi
 	register_service
 }
 
+trace_off
 main "$@"
