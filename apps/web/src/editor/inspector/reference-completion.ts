@@ -1,15 +1,15 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 引用语法就是 ${{ ... }}，不是模板字符串
 import {
+	findReferences,
 	type NodeTypeLookup,
 	nodeNameWithId,
 	nodeTypeLookup,
 	type PackageCatalog,
-	REFERENCE,
 	type ReferenceOption,
 	referenceOptions,
 	referenceScope,
 	schemaDescription,
-	WHOLE_REFERENCE,
+	wholeReferenceText,
 } from "@sfly/orchestration";
 import type { StoredOrchestrationDocument } from "@sfly/schema";
 import { TERM } from "#/lib/copy";
@@ -107,7 +107,7 @@ export function moveActive(active: number, delta: 1 | -1, count: number): number
 
 /** 整个值恰好是一个引用时的表达式（与派发时的解析用同一条规则）。 */
 export const wholeReference = (value: unknown): string | undefined =>
-	typeof value === "string" ? WHOLE_REFERENCE.exec(value)?.[1] : undefined;
+	typeof value === "string" ? wholeReferenceText(value) : undefined;
 
 /** 合并后的输入框里的补全触发位置；braced 表示已经写了 `${`（否则只有一个 `$`）。 */
 export interface InlineTrigger extends CompletionTrigger {
@@ -129,8 +129,5 @@ export function inlineTrigger(before: string): InlineTrigger | null {
 
 /** 文本里每个引用 `${{ … }}` 的范围。 */
 export function referenceRanges(text: string): { from: number; to: number }[] {
-	return [...text.matchAll(REFERENCE)].map((m) => ({
-		from: m.index,
-		to: m.index + m[0].length,
-	}));
+	return findReferences(text).map((m) => ({ from: m.from, to: m.to }));
 }

@@ -8,10 +8,10 @@ import {
 } from "@sfly/schema";
 import { devRefreshHint } from "./dev-node-types.js";
 import { described, type MessagePart, named, nodeNameParts, say } from "./message-parts.js";
+import { findReferences } from "./reference-scan.js";
 import {
 	OUTPUT_PATH,
 	PARAM_PATH,
-	REFERENCE,
 	RUN_STATE_FIELD_HINT,
 	RUN_STATE_FIELD_PATH,
 	RUN_STATE_PATH,
@@ -205,8 +205,15 @@ export interface ReferenceWarning {
 /** 值里出现的全部引用路径（递归进入对象和数组）；`${{` 没有闭合时给出 null。 */
 export function referencesIn(value: unknown): (string | null)[] {
 	if (typeof value === "string") {
-		const paths = [...value.matchAll(REFERENCE)].map((m) => m[1] as string);
-		const rest = value.replace(REFERENCE, "");
+		const found = findReferences(value);
+		const paths = found.map((m) => m.path);
+		let rest = "";
+		let at = 0;
+		for (const m of found) {
+			rest += value.slice(at, m.from);
+			at = m.to;
+		}
+		rest += value.slice(at);
 		return rest.includes("${{") ? [...paths, null] : paths;
 	}
 	if (Array.isArray(value)) return value.flatMap(referencesIn);

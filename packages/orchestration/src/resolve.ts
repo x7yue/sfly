@@ -7,13 +7,13 @@ import {
 	scanJson,
 	unmeasurableJson,
 } from "@sfly/schema";
+import { wholeReferenceText } from "./reference-scan.js";
 import {
 	OUTPUT_PATH,
 	PARAM_PATH,
 	RUN_STATE_FIELD_HINT,
 	RUN_STATE_FIELD_PATH,
 	RUN_STATE_PATH,
-	WHOLE_REFERENCE,
 } from "./reference-syntax.js";
 
 /**
@@ -175,7 +175,7 @@ function lookup(path: string, scope: ResolveScope): unknown {
  * （`${{ a }}-${{ b }}`）不是整值引用，按字符串拼接。解析和其他要分辨整值引用的地方都用它，不各自配正则。
  */
 export function wholeReference(value: string): string | undefined {
-	const path = WHOLE_REFERENCE.exec(value)?.[1];
+	const path = wholeReferenceText(value);
 	return path === undefined || path.includes("}}") ? undefined : path;
 }
 
@@ -217,7 +217,7 @@ const isSpace = (code: number): boolean =>
 	code === 0xfeff;
 
 /**
- * 从 `from` 起找下一个引用，结果和 `REFERENCE` 正则一致：`${{`、空白、不含换行的路径、空白、第一个 `}}`。
+ * 从 `from` 起找下一个引用，结果和 `findReferences` 一致：`${{`、空白、不含换行的路径、空白、第一个 `}}`。
  */
 function nextReference(text: string, from: number, cursor: ScanCursor): Reference | undefined {
 	let start = from;
