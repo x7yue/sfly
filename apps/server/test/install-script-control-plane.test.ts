@@ -1,4 +1,4 @@
-// 安装脚本重新运行时的凭据来源和控制面地址的核对。
+// 安装脚本重新运行时的凭据处理。
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -20,11 +20,11 @@ const PRIOR_TOKEN = "sfly_agt_PRIORTOKEN0123456789abcdef";
 const NEW_TOKEN = "sfly_agt_NEWTOKEN0123456789abcdef";
 const PRIOR_ADDRESS = "http://prior.example:8080";
 const PRIOR_ADDRESS_WITH_PARTS = "http://u:pw-AUTHPART@prior.example:8080/?k=QUERYPART#FRAGPART";
-/** 这些都不许出现在任何输出、记录的调用参数里，也不许出现在新写的 agent.env 里。 */
+/** 这些不许出现在输出、记录的调用参数和新写的 agent.env 里。 */
 const MARKERS = ["prior.example", "PRIORTOKEN", "pw-AUTHPART", "QUERYPART", "FRAGPART"];
 const SENTENCE = "已有的凭据属于另一个控制面，没有沿用，请重新提供";
 
-describe("安装脚本：控制面地址与凭据来源", () => {
+describe("安装脚本：安装流程的凭据处理", () => {
 	const h = useInstallHarness();
 	beforeEach(async () => {
 		await installDevStubs(h);
@@ -32,7 +32,7 @@ describe("安装脚本：控制面地址与凭据来源", () => {
 
 	const run = (args: string[], env: Record<string, string> = {}) =>
 		h.install(args, { SFLY_HOME: sflyHomeOf(h), ...env });
-	/** 同一台控制面的另一种写法：协议大写、末尾多一个斜杠。 */
+	/** 同一台控制面的另一种写法。 */
 	const sameAddressVariant = () => `${h.cp.httpUrl.replace(/^http/, "HTTP")}/`;
 	const hasLine = async (line: string) => (await readAgentEnv(h)).split("\n").includes(line);
 	const hasTokenLine = async () =>
@@ -70,14 +70,14 @@ describe("安装脚本：控制面地址与凭据来源", () => {
 			expect(await hasLine(`SFLY_TOKEN=${PRIOR_TOKEN}`)).toBe(true);
 		});
 
-		it("O2 同一台、写法不同：沿用", async () => {
+		it("O2 同一台、另一种写法：沿用", async () => {
 			await plant(sameAddressVariant(), PRIOR_TOKEN);
 			const result = await run(["--name", "a1", "--no-service"]);
 			expect(result.code, result.stderr).toBe(0);
 			expect(await hasLine(`SFLY_TOKEN=${PRIOR_TOKEN}`)).toBe(true);
 		});
 
-		it("O2b 同一台、主机名大小写、默认端口、末尾斜杠都不同：沿用（脚本里的控制面地址换成主机名）", async () => {
+		it("O2b 同一台、另一种写法：沿用（脚本里的控制面地址换成主机名）", async () => {
 			await installDownloadStub(h);
 			await plant("HTTP://Sfly.Internal:80/", PRIOR_TOKEN);
 			const script = join(h.dir, "install.sh");
@@ -112,7 +112,7 @@ describe("安装脚本：控制面地址与凭据来源", () => {
 			expect(result.stdout + result.stderr).not.toContain(PRIOR_TOKEN);
 		});
 
-		it("O4 旧地址带用户名密码、查询和片段：失败、一句话、都不出现在输出里", async () => {
+		it("O4 旧地址写法较复杂：失败、一句话、都不出现在输出里", async () => {
 			const before = await plant(PRIOR_ADDRESS_WITH_PARTS, PRIOR_TOKEN);
 			const result = await run(["--name", "a1", "--no-service"]);
 			expect(result.code).not.toBe(0);
@@ -140,7 +140,7 @@ describe("安装脚本：控制面地址与凭据来源", () => {
 			expect(await markerSurfaces(result, true)).toEqual([]);
 		});
 
-		it("O7 agent.env 里没有地址：不同，失败、一句话", async () => {
+		it("O7 agent.env 缺少记录：失败、一句话", async () => {
 			const before = await plant(undefined, PRIOR_TOKEN);
 			const result = await run(["--name", "a1", "--no-service"]);
 			expect(result.code).not.toBe(0);
@@ -148,7 +148,7 @@ describe("安装脚本：控制面地址与凭据来源", () => {
 			expect(await readAgentEnv(h)).toBe(before);
 		});
 
-		it("O8 旧地址认不出：不同，失败、一句话，不打印认不出的内容", async () => {
+		it("O8 旧记录无法核对：失败、一句话，输出里没有旧记录的内容", async () => {
 			const before = await plant("not a url", PRIOR_TOKEN);
 			const result = await run(["--name", "a1", "--no-service"]);
 			expect(result.code).not.toBe(0);
@@ -173,7 +173,7 @@ describe("安装脚本：控制面地址与凭据来源", () => {
 			expect(await readAgentEnv(h)).not.toContain(PRIOR_TOKEN);
 		});
 
-		it("O10 原来没有令牌、地址换了、没给令牌：成功，没有令牌行", async () => {
+		it("O10 原来没有令牌、没给令牌：成功，没有令牌行", async () => {
 			await plant(PRIOR_ADDRESS);
 			const result = await run(["--name", "a1", "--no-service"]);
 			expect(result.code, result.stderr).toBe(0);
@@ -250,7 +250,7 @@ describe("安装脚本：控制面地址与凭据来源", () => {
 			expect(result.stdout.split("\n").some((l) => l.startsWith("沿用 "))).toBe(true);
 		});
 
-		it("D1b 同一台、写法不同（脚本里的控制面地址换成主机名）：沿用，不注册", async () => {
+		it("D1b 同一台、另一种写法（脚本里的控制面地址换成主机名）：沿用，不注册", async () => {
 			await installDownloadStub(h);
 			await plant("HTTPS://Sfly.Internal:443/");
 			const script = join(h.dir, "install.sh");
@@ -288,7 +288,7 @@ describe("安装脚本：控制面地址与凭据来源", () => {
 			expect(await readLog(h, "sfly.log")).toContain("register-dev");
 		});
 
-		it("D3 失败说明里的命令是一行子 shell，带 --dev 和控制面地址", async () => {
+		it("D3 失败说明里的命令是完整的一行，带 --dev 和控制面地址", async () => {
 			await plant(PRIOR_ADDRESS_WITH_PARTS);
 			const result = await run(["--dev", "--no-service"]);
 			expect(result.stderr).toContain(
@@ -297,7 +297,7 @@ describe("安装脚本：控制面地址与凭据来源", () => {
 			expect(result.stderr).not.toMatch(/^ *read -rs SFLY_API_TOKEN/m);
 		});
 
-		it("D4 agent.env 里没有地址：不沿用，注册", async () => {
+		it("D4 agent.env 缺少记录：不沿用，注册", async () => {
 			await plant(undefined);
 			const result = await run(["--dev", "--no-service"], personal);
 			expect(result.code, result.stderr).toBe(0);
@@ -314,7 +314,7 @@ describe("安装脚本：控制面地址与凭据来源", () => {
 			expect(result.stdout).not.toContain(SENTENCE);
 		});
 
-		it("D6 端口 80 对另一个端口：不同，注册", async () => {
+		it("D6 记录不匹配：不沿用，注册", async () => {
 			const url = new URL(h.cp.httpUrl);
 			await plant(`http://${url.hostname}:80`);
 			const result = await run(["--dev", "--no-service"], personal);

@@ -1,5 +1,5 @@
-// 安装命令的写法检查：取出文档代码块、脚本打印的文字、Python / TypeScript / Rust 源码里的字符串，逐个逻辑行判断写法。
-// 允许表（文件 + 完整规整文本 + 次数）只收「无法证明」的命中，「形式」问题不进允许表。
+// 安装命令的写法检查：取出文档、脚本和源码里的相关文字，逐个逻辑行检查。
+// 登记表按文件、完整规整文本和次数核对。
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
@@ -36,7 +36,7 @@ type Family = "md" | "sh" | "code";
 
 const supportDir = import.meta.dirname;
 
-// 不是字面量的位置（插值、变量、拼接里的非字面量）
+// 占位字符。
 const HOLE = "\uE000";
 const HOLE_SHOWN = "‹?›";
 const CRED = "SFLY_TOKEN|SFLY_API_TOKEN";
@@ -55,7 +55,7 @@ const RELEVANT: readonly ((line: string) => boolean)[] = [
 	(l) => /\bSFLY_(?:API_)?TOKEN\b/.test(l),
 ];
 
-// 未知插值或变量：占位字符、shell 的 $名字 / ${…} / $(…) / 位置参数、反引号、文档的 {{…}}、format 的 {…}、% 格式
+// 需要人工核对的写法。
 const HOLES: readonly (readonly [RegExp, "all" | Family])[] = [
 	[new RegExp(HOLE), "all"],
 	[/\$[A-Za-z_]/, "all"],
@@ -89,7 +89,7 @@ function checkLine(line: string, family: Family, accepted?: string[]): Problem[]
 	return problems;
 }
 
-// 子 shell 里的一行：read 前面紧挨着 `(`，`(` 前面是行首、空白或引号，不是 `$`；括号配对；里面是 read、export、curl 管道到 sh
+// 括号包住的一行写法的检查。
 function okSubshell(line: string, start: number, v: string): boolean {
 	let i = start - 1;
 	while (i >= 0 && /[ \t]/.test(line.charAt(i))) i--;
@@ -111,7 +111,7 @@ function okSubshell(line: string, start: number, v: string): boolean {
 	return BODY(v).test(line.slice(i + 1, end).trim());
 }
 
-// 经 ssh 的单引号一行：read 前面紧挨着单引号，这个字符串是 ssh 命令的参数，里面是 read、export、curl 管道到 sh
+// 经 ssh 运行的一行写法的检查。
 function okSsh(line: string, start: number, v: string): boolean {
 	if (line[start - 1] !== "'") return false;
 	const close = line.indexOf("'", start);
@@ -148,8 +148,7 @@ function* unitsFromMarkdown(src: string): Generator<Unit> {
 	if (fence) yield { line: startLine, text: buf.join("\n") };
 }
 
-// 脚本：先把行尾 `\` 的续行合成逻辑行（here-document 的正文不合，按原样交给后面统一处理），再取 here-document 的正文和
-// echo / printf / die 后面的全部实参；注释行和行尾注释不算。
+// 脚本：合并续行，取出打印的文字；注释不算。
 const ECHO =
 	/(?:^|[;&|(){!]|\bthen\b|\bdo\b|\belse\b)\s*(?:\d*>&?\S*\s+)*(?:echo|printf|die)\b(.*)$/;
 
@@ -207,7 +206,7 @@ function* unitsFromTs(src: string, file: string): Generator<Unit> {
 		ts.isAsExpression(n) ||
 		ts.isNonNullExpression(n) ||
 		ts.isSatisfiesExpression(n);
-	// 文字：字符串、模板（插值位置写成占位）、`+` 拼接（非字面量的一边写成占位）、字面量数组的 join；认不出任何字面量就不是文字
+	// 取出这个节点里的文字。
 	const textOf = (n: ts.Node, holes: ts.Node[]): string | undefined => {
 		if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) return n.text;
 		if (ts.isTemplateExpression(n)) {
@@ -289,7 +288,7 @@ function* unitsFromPython(file: string): Generator<Unit> {
 	yield* JSON.parse(raw) as Unit[];
 }
 
-// Rust：字符串字面量（普通、原始 r#"…"#）；行注释、块注释、文档注释不算；普通字符串里行尾的 `\` 吃掉换行和下一行的缩进
+// Rust：取出字符串；注释不算。
 function* unitsFromRust(src: string): Generator<Unit> {
 	let i = 0;
 	let line = 1;
@@ -351,7 +350,7 @@ function* unitsFromRust(src: string): Generator<Unit> {
 			continue;
 		}
 		if (src[i] === "'") {
-			// 字符字面量或生命周期：跳过
+			// 跳过。
 			const m = /^'(?:\\.[^']*|[^'\\])'/.exec(src.slice(i, i + 12));
 			if (m) {
 				adv(m[0].length);
@@ -362,7 +361,7 @@ function* unitsFromRust(src: string): Generator<Unit> {
 	}
 }
 
-/** 规整：占位字符换成看得见的 ‹?›，连续空白合成一个空格，去掉首尾空白。 */
+/** 规整：连续空白合成一个空格，去掉首尾空白。 */
 const normalize = (s: string): string => s.replaceAll(HOLE, HOLE_SHOWN).replace(/\s+/g, " ").trim();
 
 const familyOf = (ext: string): Family => (ext === ".md" ? "md" : ext === ".sh" ? "sh" : "code");
@@ -462,9 +461,9 @@ export function checkTree(root: string): { found: Finding[]; accepted: Record<st
 	return { found, accepted };
 }
 
-// ---- 允许表 ----
-// 只有「无法证明」可以进允许表；每一项是文件、完整规整文本（不截断）、次数；没有文件级条目。
-// 失败三种：陈旧项（允许表里有，实际没有或次数少了）、次数超了、新命中（允许表里没有）。「形式」问题永远是失败。
+// ---- 登记表 ----
+// 每一项是文件、完整规整文本、次数。
+// 失败三种：陈旧项、次数超了、新命中。
 export function applyAllow(found: Finding[], allow: AllowEntry[]): string[] {
 	const failures: string[] = [];
 	const key = (file: string, text: string): string => `${file}\u0000${text}`;

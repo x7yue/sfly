@@ -1,9 +1,6 @@
-"""`sfly login` 的交互输出都走控制终端（#743）：地址、登录名、项目列表、重问、
-http 地址的警告写到 `/dev/tty`，不写 stderr；不在终端里（脚本）时照旧写 stderr，
-`--json` 的 stdout 只有 JSON。
+"""`sfly login` 的登录提示的输出位置（#743）。
 
-在真的伪终端会话里跑真实的命令（子进程有控制终端，stdout、stderr 重定向到文件），
-对话由用例按提问文字一问一答。控制面是本地桩（只回答令牌、项目、吊销）。
+在终端会话里跑真实的命令，对话由用例按提问文字一问一答。控制面是本地桩（只回答令牌、项目、吊销）。
 """
 
 from __future__ import annotations
@@ -126,8 +123,8 @@ def stub() -> Iterator[Stub]:
 class Session:
     code: int
     terminal: str  # 终端上出现的全部（含键入的字符）
-    out: str  # 重定向的 stdout
-    err: str  # 重定向的 stderr
+    out: str  # 标准输出
+    err: str  # 标准错误
 
 
 Dialogue = list[tuple[str, str | None]]
@@ -142,7 +139,7 @@ def run_in_terminal(
     refuse: bool = False,
     timeout: float | None = None,
 ) -> Session:
-    """子进程的 stdin 是伪终端（有控制终端时 `/dev/tty` 也是它），stdout、stderr 写到文件。
+    """在终端会话里运行命令，标准输出、标准错误写到文件。
     `dialogue` 的每一项（等到出现的文字，随后发送的一行；None 只等不发）按顺序做。"""
     timeout = timeout or float(os.environ.get("T_TIMEOUT", "20"))
     master, slave = pty.openpty()
@@ -202,9 +199,9 @@ def run_in_terminal(
     return Session(code, seen, out_path.read_text("utf-8"), err_path.read_text("utf-8"))
 
 
-class TestPromptsGoToTheTerminal:
+class TestLoginPromptOutput:
     def test_address_prompt_when_no_server_is_given(self, tmp_path: Path, stub: Stub) -> None:
-        """没有 --server 时先问地址、登录名，再问密码；提问在终端上，不在 stderr。"""
+        """没有 --server 时先问地址、登录名，再问密码。"""
         session = run_in_terminal(
             tmp_path,
             ["login", "--name", "t"],
@@ -229,8 +226,8 @@ class TestPromptsGoToTheTerminal:
         assert session.code == 0, session
         assert "登录名：" in session.terminal and "登录名：" not in session.err
 
-    def test_project_list_and_retry_with_json_stdout_pure(self, tmp_path: Path, stub: Stub) -> None:
-        """项目列表、输错标识后的重问都在终端上；`--json` 的 stdout 整个是一个 JSON。"""
+    def test_project_list_and_retry_with_json_output(self, tmp_path: Path, stub: Stub) -> None:
+        """项目列表和重问的输出位置；`--json` 的输出整个是一个 JSON。"""
         session = run_in_terminal(
             tmp_path,
             ["login", "--server", stub.url, "--login-name", "alice", "--json"],
@@ -258,14 +255,12 @@ class TestPromptsGoToTheTerminal:
             "命令默认用哪个项目",
         ):
             assert text not in session.err, text
-        summary = json.loads(session.out)  # 整个 stdout 就是一个 JSON
+        summary = json.loads(session.out)
         assert summary["project"] == "alpha"
         for text in ("你能进这些项目", "项目alpha", "没有 nope", "命令默认用哪个项目", "密码"):
             assert text not in session.out, text
 
-    def test_plain_http_warning_comes_before_the_password_prompt_on_the_terminal(
-        self, tmp_path: Path
-    ) -> None:
+    def test_plain_http_warning_comes_before_the_password_prompt(self, tmp_path: Path) -> None:
         session = run_in_terminal(
             tmp_path,
             ["login", "--server", PLAIN_HTTP_ADDRESS, "--login-name", "alice"],
@@ -287,21 +282,20 @@ class TestPromptsGoToTheTerminal:
         assert "http 地址" not in session.terminal and "http 地址" not in session.err
 
 
-class TestNoControllingTerminal:
-    """stdin 是终端、但进程没有控制终端（`/dev/tty` 打不开）：交互的步骤报错并说不用终端的做法，
-    不退回 stderr、不退回标准输入。"""
+class TestNoTerminalAvailable:
+    """没有可用终端时，交互的步骤报错并说不用终端的做法。"""
 
     @pytest.mark.parametrize(
         "argv",
         [
-            ["login"],  # 要问地址
-            ["login", "--server", "http://127.0.0.1:1"],  # 要问登录名
-            ["login", "--server", "http://127.0.0.1:1", "--login-name", "alice"],  # 要问密码
-            ["login", "--server", PLAIN_HTTP_ADDRESS, "--login-name", "alice"],  # 要先出警告
+            ["login"],
+            ["login", "--server", "http://127.0.0.1:1"],
+            ["login", "--server", "http://127.0.0.1:1", "--login-name", "alice"],
+            ["login", "--server", PLAIN_HTTP_ADDRESS, "--login-name", "alice"],
         ],
         ids=["address", "login-name", "password", "plain-http-warning"],
     )
-    def test_interactive_steps_stop_with_the_non_interactive_way(
+    def test_interactive_steps_report_the_non_interactive_way(
         self, tmp_path: Path, argv: list[str]
     ) -> None:
         session = run_in_terminal(tmp_path, argv, [], controlling=False, refuse=True, timeout=10)
@@ -309,10 +303,10 @@ class TestNoControllingTerminal:
         assert "没有控制终端" in session.err and "--password-stdin" in session.err
         assert session.out == "" and session.terminal == ""
 
-    def test_without_a_terminal_file_a_missing_terminal_is_not_created(
+    def test_missing_terminal_is_not_created(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """没有 `/dev/tty` 时报错，不能因为写它而建出一个普通文件。"""
+        """没有终端时报错，不建出多余的文件。"""
         missing = tmp_path / "no-such-tty"
         monkeypatch.setattr("sfly.cli.login.TERMINAL", str(missing))
         monkeypatch.setattr("sfly.cli.login._interactive", lambda: True)
@@ -322,10 +316,8 @@ class TestNoControllingTerminal:
         assert not missing.exists()
 
 
-class TestNotInATerminalKeepsStderr:
-    def test_plain_http_warning_goes_to_stderr_and_json_stdout_stays_json(
-        self, tmp_path: Path, stub: Stub
-    ) -> None:
+class TestNonInteractiveOutput:
+    def test_plain_http_warning_and_json_output(self, tmp_path: Path, stub: Stub) -> None:
         env = {**os.environ, "SFLY_HOME": str(tmp_path / "home"), "T_CTTY": "0", "T_REFUSE": "1"}
         for name in ("SFLY_API_TOKEN", "SFLY_SERVER", "SFLY_CONTROL_PLANE_URL", "SFLY_PROJECT"):
             env.pop(name, None)
@@ -350,10 +342,10 @@ class TestNotInATerminalKeepsStderr:
             timeout=20,
         )
         assert done.returncode == 2, done
-        assert done.stderr.count("是 http 地址") == 1  # 非终端：照旧写 stderr，只一次
+        assert done.stderr.count("是 http 地址") == 1
         assert done.stdout == ""
 
-    def test_success_prints_only_json_on_stdout(self, tmp_path: Path, stub: Stub) -> None:
+    def test_success_prints_only_json(self, tmp_path: Path, stub: Stub) -> None:
         env = {**os.environ, "SFLY_HOME": str(tmp_path / "home"), "T_CTTY": "0", "T_REFUSE": "0"}
         for name in ("SFLY_API_TOKEN", "SFLY_SERVER", "SFLY_CONTROL_PLANE_URL", "SFLY_PROJECT"):
             env.pop(name, None)

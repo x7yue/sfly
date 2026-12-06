@@ -12,7 +12,7 @@ export const sflyHomeOf = (h: InstallHarness) => join(h.dir, "sfly");
 const agentEnvFileOf = (h: InstallHarness) => join(sflyHomeOf(h), "agent.env");
 
 /**
- * 开发安装用的桩：uv 记录参数；sfly 记录参数和它看到的凭据环境变量（`sfly.log`、`sfly-env.log`、`uv.log` 在测试的临时目录里），
+ * 开发安装用的桩：uv 和 sfly 记录各自的调用（记录文件在测试的临时目录里），
  * `agent register-dev` 在没有个人令牌也没有登录时以退出码 5 结束，否则打印注册得到的名字和凭据。
  */
 export async function installDevStubs(h: InstallHarness): Promise<void> {
@@ -73,8 +73,7 @@ case $url in */agent/binaries/1.2.3/x86_64) cp '${join(h.binDir, "x86")}' "$out"
 }
 
 /**
- * 在新的会话里（没有控制终端）用 `shell` 运行脚本文件，没有标准输入；
- * 环境只有 PATH（桩在前）、HOME、SFLY_HOME 和 `env`。
+ * 用 `shell` 运行脚本文件，没有标准输入；环境只有 PATH（桩在前）、HOME、SFLY_HOME 和 `env`。
  */
 export async function runScriptFile(
 	h: InstallHarness,

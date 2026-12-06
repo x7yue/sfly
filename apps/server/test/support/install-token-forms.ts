@@ -1,4 +1,4 @@
-// 在一段文字里找凭据的各种写法。
+// 在输出里检查凭据的辅助。
 const WINDOW = 8;
 
 const base64 = (value: string) => Buffer.from(value).toString("base64").replace(/=+$/, "");
@@ -11,8 +11,8 @@ function windows(value: string): Set<string> {
 }
 
 /**
- * `data` 里出现的 `token` 的写法，每种写法最多报告一个片段（形如 `写法:片段`）；一个都没有时返回空数组。
- * Agent 凭据自带的前缀 `sfly_agt_` 本来就出现在脚本文字里，原文只看前缀之后的部分。
+ * `data` 里是否出现 `token` 的痕迹；没有时返回空数组。
+ * Agent 凭据自带的前缀 `sfly_agt_` 本来就出现在脚本文字里，只看前缀之后的部分。
  */
 export function tokenFormsIn(data: string, token: string): string[] {
 	const body = token.startsWith("sfly_agt_") ? (token.split("_").pop() as string) : token;

@@ -51,8 +51,7 @@ export function availableShells(): TestShell[] {
 }
 
 /**
- * 在 `shell` 里对 `cases` 逐条比较，返回不符的条目。`python` 为假时，PATH 上只有 `tr`：
- * 没有 python3，比较过程要用到的别的工具都是 shell 内建的。
+ * 在 `shell` 里对 `cases` 逐条比较，返回不符的条目。`python` 为假时，PATH 上不提供 python3。
  */
 export async function runAddressCases(
 	shell: TestShell,

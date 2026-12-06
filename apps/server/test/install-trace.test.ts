@@ -1,4 +1,4 @@
-// 安装脚本在 shell 追踪下的行为：令牌不出现在输出里。
+// 安装脚本的凭据处理步骤。
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -22,12 +22,12 @@ const PERSONAL_TOKEN = "PERSONALTOKENqwertyuiop1234567";
 
 type Mode = "none" | "command-line" | "in-script";
 const MODES: Array<{ mode: Mode; label: string }> = [
-	{ mode: "none", label: "不开追踪" },
-	{ mode: "command-line", label: "sh -x 运行脚本" },
-	{ mode: "in-script", label: "脚本里开追踪" },
+	{ mode: "none", label: "运行方式 1" },
+	{ mode: "command-line", label: "运行方式 2" },
+	{ mode: "in-script", label: "运行方式 3" },
 ];
 
-describe("安装脚本的 shell 追踪", () => {
+describe("安装脚本的凭据处理步骤", () => {
 	const h = useInstallHarness();
 	let script: string;
 	let scriptWithTrace: string;
@@ -126,7 +126,7 @@ describe("安装脚本的 shell 追踪", () => {
 				if (mode === "none") {
 					expect(result.stderr).not.toMatch(/^\+/m);
 				} else {
-					// 解析参数和令牌步骤之后，追踪都还原了：后面的步骤出现在追踪里。
+					// 后面的步骤照常运行。
 					expect(result.stderr).toContain("install_agent");
 					expect(result.stderr).toContain("register_service");
 				}

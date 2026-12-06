@@ -10,8 +10,7 @@ const LABEL_63 = "a".repeat(63);
 const LABEL_64 = `${LABEL_63}a`;
 
 /**
- * 成对的地址和期望结果。`python` 为假时（PATH 上没有 python3）整类 IPv6 都按「不同」比较。
- * 「认不出」的写法对自己、对一个合法地址、反过来三个方向都是「不同」；合法的写法对自己是「相同」。
+ * 成对的地址和期望结果。`python` 为假时（PATH 上没有 python3）对应的用例按「不同」处理。
  */
 export function addressCases(options: { python: boolean }): AddressCase[] {
 	const cases: AddressCase[] = [];
@@ -29,7 +28,7 @@ export function addressCases(options: { python: boolean }): AddressCase[] {
 		for (const value of values) check("same", value, value);
 	};
 
-	// 大小写、默认端口、末尾斜杠
+	// 用例组 1
 	check("same", "http://sfly.internal:8080", "http://sfly.internal:8080/");
 	check("same", "HTTP://Sfly.Internal:80/", "http://sfly.internal");
 	check("same", "HtTpS://H.example:443", "https://h.example/");
@@ -40,7 +39,7 @@ export function addressCases(options: { python: boolean }): AddressCase[] {
 	check("same", "http://h-1.example-2.test", "http://H-1.EXAMPLE-2.TEST/");
 	good(HOST, `http://${LABEL_63}.example`, `http://a.${LABEL_63}`);
 
-	// 主机名：不合格的一律不同
+	// 用例组 2
 	bad(
 		"http://host-",
 		"http://-host",
@@ -70,7 +69,7 @@ export function addressCases(options: { python: boolean }): AddressCase[] {
 		"http:///path",
 	);
 
-	// 国际化域名：xn-- 按普通 ASCII 原样比，非 ASCII 一律不同
+	// 用例组 3
 	good("http://xn--bcher-kva.example", "http://xn--r8jz45g.jp");
 	check("same", "http://xn--bcher-kva.example", "HTTP://XN--BCHER-KVA.EXAMPLE/");
 	check("diff", "http://xn--bcher-kva.example", "http://bücher.example");
@@ -78,7 +77,7 @@ export function addressCases(options: { python: boolean }): AddressCase[] {
 	check("diff", "http://xn--bcher-kva.example", "http://xn--bcher-kvb.example");
 	check("diff", "http://xn--bcher-kva.example", "http://bucher.example");
 
-	// IPv4：只认四段十进制、无前导零
+	// 用例组 4
 	good(
 		"http://1.2.3.4a",
 		"http://127.0.0.1",
@@ -125,7 +124,7 @@ export function addressCases(options: { python: boolean }): AddressCase[] {
 	check("diff", "http://127.0.0.1", "http://0177.0.0.1");
 	check("diff", "http://127.0.0.1", "http://127.1");
 
-	// IPv6：交给 python3 的 ipaddress 解析，取 compressed
+	// 用例组 5
 	if (options.python) {
 		check("same", "HTTP://[2001:DB8::1]:80/", "http://[2001:db8::1]/");
 		check("same", "http://[::1]:8080/", "http://[::1]:8080");
@@ -209,7 +208,7 @@ export function addressCases(options: { python: boolean }): AddressCase[] {
 		"http://[::1.2.3.4.5]",
 	);
 
-	// 端口
+	// 用例组 6
 	check("diff", "https://h:80", "https://h");
 	check("diff", "http://h:443", "http://h");
 	check("diff", "http://h:8080", "http://h:8081");
@@ -231,7 +230,7 @@ export function addressCases(options: { python: boolean }): AddressCase[] {
 		"http://1.2.3.4:0",
 	);
 
-	// 路径、协议和其他写法
+	// 用例组 7
 	check("diff", HOST, "https://host");
 	check("diff", "http://host/path/A", "http://host/path/a");
 	check("diff", "http://host/a", "http://host/b");
@@ -290,8 +289,7 @@ const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 /**
  * 生成一个 POSIX sh 脚本：先加载 `functionsFile`（里面有 `same_control_plane`），逐条比较，
- * 每条打印一行 `序号 结果 标准输出是否非空 标准错误是否非空`（结果是 same 或 diff，后两项是 0 或 1）。
- * 比较过程自己的标准输出、标准错误重定向到 `outFile`、`errFile`，不混进结果。
+ * 每条打印一行结果；比较过程自己的输出写到 `outFile`、`errFile`，不混进结果。
  */
 export function addressDriverScript(
 	functionsFile: string,

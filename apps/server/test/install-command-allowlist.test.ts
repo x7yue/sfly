@@ -1,4 +1,4 @@
-// 安装命令写法检查的允许表：契约，以及对仓库里现有文件的结果。
+// 安装命令写法检查的登记表：契约，以及对仓库里现有文件的结果。
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -72,7 +72,7 @@ const CONTRACTS: Contract[] = [
 		expects: ["允许项失效，删除或更新：x.md 「t1」 允许 1 处，实际 0 处"],
 	},
 	{
-		name: "A06 允许表里同一项写了两次",
+		name: "A06 登记表里同一项写了两次",
 		found: [hit("x.md", "t1")],
 		allow: [entry("x.md", "t1"), entry("x.md", "t1")],
 		expects: ["允许项重复：x.md 「t1」"],
@@ -90,7 +90,7 @@ const CONTRACTS: Contract[] = [
 		expects: ["允许项不完整"],
 	},
 	{
-		name: "A09 写法不合格永远是失败，进了允许表也一样",
+		name: "A09 写法不合格永远是失败，进了登记表也一样",
 		found: [hit("x.md", "t1", 3, "形式")],
 		allow: [entry("x.md", "t1")],
 		expects: ["写法不合格：x.md:3 「t1」"],
@@ -103,7 +103,7 @@ const CONTRACTS: Contract[] = [
 	},
 ];
 
-describe("安装命令写法的允许表：契约", () => {
+describe("安装命令写法的登记表：契约", () => {
 	for (const c of CONTRACTS) {
 		it(c.name, () => {
 			const fails = applyAllow(c.found, c.allow);
@@ -126,13 +126,13 @@ const DOC = "docs/guide/install-agent.md";
 const SCRIPT = "apps/server/src/agent-binaries/install.sh";
 const DOC_COMMAND = "curl -fsSL {{SFLY_URL}}/install.sh | sh -s -- --dev\n";
 
-describe("安装命令写法的允许表：仓库里的文件", () => {
+describe("安装命令写法的登记表：仓库里的文件", () => {
 	let base: Finding[];
 	beforeAll(() => {
 		base = checkTree(repoRoot).found;
 	});
 
-	// 把一个文件改成 edit 之后的内容，其余文件照旧，再套允许表
+	// 把一个文件改成 edit 之后的内容，其余文件照旧，再套登记表
 	const withEdit = (rel: string, edit: (src: string) => string): string[] => {
 		const src = readFileSync(join(repoRoot, rel), "utf8");
 		const next = edit(src);

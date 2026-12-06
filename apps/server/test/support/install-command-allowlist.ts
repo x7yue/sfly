@@ -1,4 +1,4 @@
-// 安装命令写法检查的允许表：每项是文件、完整规整文本、次数；只收「无法证明」的命中。
+// 安装命令写法检查的登记表：每项是文件、完整规整文本、次数。
 import type { AllowEntry } from "./install-command-form.js";
 
 export const ALLOW: AllowEntry[] = [

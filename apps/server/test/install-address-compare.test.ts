@@ -20,13 +20,13 @@ describe("控制面地址的比较", () => {
 	});
 
 	describe.each(shells)("$name", (shell) => {
-		it("成对用例的结果都符合预期，比较过程没有标准输出和标准错误", async () => {
+		it("成对用例的结果都符合预期", async () => {
 			const cases = addressCases({ python: true });
 			expect(cases).toHaveLength(523);
 			expect(await runAddressCases(shell, cases, { python: true, dir })).toEqual([]);
 		});
 
-		it("没有 python3：整类 IPv6 按不同比较，其余用例不变", async () => {
+		it("缺少某个工具时：对应的用例按不同处理，其余用例不变", async () => {
 			const cases = addressCases({ python: false });
 			expect(cases).toHaveLength(512);
 			expect(await runAddressCases(shell, cases, { python: false, dir })).toEqual([]);
