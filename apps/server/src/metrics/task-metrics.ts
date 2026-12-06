@@ -28,7 +28,7 @@ import { admitReport, REPORT_RULES } from "../reports/report-admission.js";
 import { Topics } from "../sse/topics.js";
 import { isUuid } from "../util/uuid.js";
 import { labelsMatch } from "./labels.js";
-import { type MetricRetention, purgeRunMetrics } from "./metric-retention.js";
+import { lockMetricWrite, type MetricRetention, purgeRunMetrics } from "./metric-retention.js";
 import { nodeTypeOf } from "./node-types.js";
 
 /**
@@ -68,7 +68,7 @@ import { nodeTypeOf } from "./node-types.js";
  * （按 task_id + metric + labels + start_at upsert）；攒满后关闭，之后不再修改。任务结束时立即写入。
  *
  * ## 摘要
- * 每个「任务 × 序列」一行 `metric_series`（点数、最小、最大、总和、最新值、首尾的控制面时间和 Agent 时间），与段在同一个事务里更新；
+ * 每个「任务 × 序列」一行 `metric_series`（点数、最小、最大、总和、最新值、首尾的控制面时间和 Agent 时间），与段在同一个事务里更新（一个任务的写入分成若干块，每块一个事务）；
  * 任务行记录已写入的点数（不含内存里还没写库的点，崩溃后与摘要一致）、截断标记和 Agent 丢弃的点数。
  *
  * ## 上限
@@ -94,6 +94,8 @@ const DEFAULT_METRIC_LIMIT_BYTES = 50 * 1024 * 1024;
  * 不会每次周期写入都再失败一次。数据库暂时不可用时，下一次周期写入还能重试。
  */
 const MAX_WRITE_ATTEMPTS = 3;
+/** 一次写库事务里最多写的段数。 */
+const WRITE_CHUNK_SEGMENTS = 100;
 /** 没有未写入数据、这么久没收到上报的任务状态从内存中移除。 */
 const IDLE_MS = 5 * 60_000;
 
@@ -126,14 +128,29 @@ export interface UnwrittenSeries {
 	points: Point[];
 }
 
+/** 一个序列的摘要：点数、最小、最大、和、最后一个值、首尾时间（控制面时间和 Agent 时间）。 */
+interface Summary {
+	points: number;
+	min: number;
+	max: number;
+	sum: number;
+	last: number;
+	firstAt: number;
+	lastAt: number;
+	firstAgentAt: number;
+	lastAgentAt: number;
+}
+
 interface Series {
 	name: string;
 	/** 键已排序；不带标签时为 `{}`。 */
 	labels: Labels;
 	/** 摘要（含尚未写入的点）；没有点时 points 为 0。 */
 	points: number;
-	/** 其中已经写库的点数（`tasks.metric_points` 只计这些，与 `metric_series` 一致）。 */
-	written: number;
+	/** 已经写库的部分的摘要（与库里这个序列的 `metric_series` 一行相同）。 */
+	stored: Summary;
+	/** 第一个还没写完的段（攒满的第一个，没有就是当前段）里已经写库的点数；其余的段一个点也没写。 */
+	storedSeg: number;
 	min: number;
 	max: number;
 	sum: number;
@@ -504,14 +521,49 @@ export class TaskMetrics {
 		}
 	}
 
-	/** 写入这些序列攒满的段、当前段与摘要，以及任务的计数。 */
+	/** 写入这些序列的段、摘要和任务的计数：段按序分成块，每块一个事务；失败后重试只写还没写的部分。 */
 	async #writeOnce(state: TaskState, list: Series[]): Promise<void> {
-		const segments = list.flatMap((s) =>
-			[...s.closed, s.segment]
-				.filter((points) => points.length > 0)
-				.map((points) => ({ s, points })),
+		const items = list.flatMap((s) =>
+			[
+				...s.closed.map((points) => ({ s, points, current: false })),
+				{ s, points: s.segment, current: true },
+			]
+				.filter((item) => item.points.length > 0)
+				.map((item, j) => ({ ...item, skip: j === 0 ? s.storedSeg : 0 })),
 		);
+		const lastItem = new Map<Series, number>();
+		items.forEach((item, i) => {
+			lastItem.set(item.s, i);
+		});
+		for (let from = 0; from < Math.max(items.length, 1); from += WRITE_CHUNK_SEGMENTS) {
+			const to = from + WRITE_CHUNK_SEGMENTS;
+			const finishing = [...lastItem].filter(([, i]) => i >= from && i < to).map(([s]) => s);
+			if (await this.#writeChunk(state, items.slice(from, to), finishing)) {
+				// 运行已过保留期：丢弃内存中的点，之后收到的点也直接丢弃。
+				state.purged = true;
+				state.series = new Map();
+				state.countersDirty = false;
+				return;
+			}
+		}
+		state.countersDirty = false;
+	}
+
+	/** 一次写一个任务的一块序列；运行已过保留期（没有写）时返回 true。 */
+	async #writeChunk(
+		state: TaskState,
+		segments: Array<{ s: Series; points: Point[]; current: boolean; skip: number }>,
+		finishing: Series[],
+	): Promise<boolean> {
 		const starts = segments.map(({ points }) => (points[0] as Point).t);
+		// 这一块写下之后各序列在库里的摘要，事务提交之后才换进内存。
+		const next = new Map<Series, Summary>();
+		for (const { s, points, skip } of segments) {
+			const summary = next.get(s) ?? { ...s.stored };
+			for (const p of points.slice(skip)) foldPoint(summary, p);
+			next.set(s, summary);
+		}
+		const advanced = [...next].filter(([s, summary]) => summary.points > s.stored.points);
 		let expired = false;
 		const attempt = async () => {
 			// 有段落在已整天过期的日期（分区已经或将被保留期扫描删除，#32）：不重建分区，运行的数据已不完整，
@@ -519,75 +571,86 @@ export class TaskMetrics {
 			const stale = starts.some((t) => this.deps.retention.dayExpired(t));
 			if (!stale) for (const t of starts) await this.deps.retention.ensurePartition(t);
 			await this.deps.db.transaction(async (tx) => {
-				// 运行已过保留期（#32）就不再写回。锁住运行这一行，与保留期扫描（先标记再删摘要）互斥。
+				// 运行已过保留期（#32）就不再写回：先取写入锁，再读标记。
+				await lockMetricWrite(tx, state.runId, stale);
 				const [run] = await tx
 					.select({ purgedAt: runs.metricsPurgedAt })
 					.from(runs)
 					.where(eq(runs.id, state.runId))
-					.for(stale ? "update" : "share");
+					.for("key share");
 				expired = !run || run.purgedAt !== null;
 				if (!expired && stale) {
 					await purgeRunMetrics(tx, [state.runId], this.deps.clock.now());
 					expired = true;
 				}
 				if (expired) return;
-				for (const { s, points: segment } of segments) {
-					const start = segment[0];
-					const end = segment[segment.length - 1];
-					if (!start || !end) continue;
-					const values = segment.map((p) => p.value);
-					const mins = segment.map((p) => p.min);
-					const maxs = segment.map((p) => p.max);
-					const startAt = new Date(start.t * 1000);
-					await tx.execute(sql`
-						insert into metric_segments
-							(run_id, task_id, metric, labels, start_at, end_at, offsets, agent_offsets, "values", mins, maxs, points, min, max, avg, last)
-						values (
+				if (segments.length > 0) {
+					const rows = segments.map(({ s, points: segment }) => {
+						const start = segment[0] as Point;
+						const end = segment[segment.length - 1] as Point;
+						const values = segment.map((p) => p.value);
+						const mins = segment.map((p) => p.min);
+						const maxs = segment.map((p) => p.max);
+						return sql`(
 							${state.runId}, ${state.taskId}, ${s.name}, ${JSON.stringify(s.labels)}::jsonb,
-							${startAt.toISOString()}, ${new Date(end.t * 1000).toISOString()},
+							${new Date(start.t * 1000).toISOString()}::timestamptz, ${new Date(end.t * 1000).toISOString()}::timestamptz,
 							${sql.param(segment.map((p) => p.t - start.t))}::int4[],
 							${sql.param(agentOffsets(segment))}::int8[], ${sql.param(values)}::float8[],
 							${sql.param(mins)}::float8[], ${sql.param(maxs)}::float8[],
-							${segment.length}, ${Math.min(...mins)}, ${Math.max(...maxs)},
-							${values.reduce((a, b) => a + b, 0) / values.length}, ${end.value}
-						)
+							${segment.length}, ${Math.min(...mins)}::float8, ${Math.max(...maxs)}::float8,
+							${values.reduce((a, b) => a + b, 0) / values.length}::float8, ${end.value}::float8
+						)`;
+					});
+					await tx.execute(sql`
+						insert into metric_segments
+							(run_id, task_id, metric, labels, start_at, end_at, offsets, agent_offsets, "values", mins, maxs, points, min, max, avg, last)
+						values ${sql.join(rows, sql`, `)}
 						on conflict (task_id, metric, labels, start_at) do update set
 							end_at = excluded.end_at, offsets = excluded.offsets, agent_offsets = excluded.agent_offsets,
 							"values" = excluded."values",
 							mins = excluded.mins, maxs = excluded.maxs, points = excluded.points,
 							min = excluded.min, max = excluded.max, avg = excluded.avg, last = excluded.last`);
 				}
-				for (const s of list) {
-					const summary = {
-						points: s.points,
-						min: s.min,
-						max: s.max,
-						sum: s.sum,
-						last: s.last,
-						firstAt: new Date(s.firstAt * 1000),
-						lastAt: new Date(s.lastAt * 1000),
-						firstAgentAt: new Date(s.firstAgentAt * 1000),
-						lastAgentAt: new Date(s.lastAgentAt * 1000),
-					};
+				if (advanced.length > 0) {
 					await tx
 						.insert(metricSeries)
-						.values({
-							taskId: state.taskId,
-							runId: state.runId,
-							metric: s.name,
-							labels: s.labels,
-							...summary,
-						})
+						.values(
+							advanced.map(([s, summary]) => ({
+								taskId: state.taskId,
+								runId: state.runId,
+								metric: s.name,
+								labels: s.labels,
+								points: summary.points,
+								min: summary.min,
+								max: summary.max,
+								sum: summary.sum,
+								last: summary.last,
+								firstAt: new Date(summary.firstAt * 1000),
+								lastAt: new Date(summary.lastAt * 1000),
+								firstAgentAt: new Date(summary.firstAgentAt * 1000),
+								lastAgentAt: new Date(summary.lastAgentAt * 1000),
+							})),
+						)
 						.onConflictDoUpdate({
 							target: [metricSeries.taskId, metricSeries.metric, metricSeries.labels],
-							set: summary,
+							set: {
+								points: sql`excluded.points`,
+								min: sql`excluded.min`,
+								max: sql`excluded.max`,
+								sum: sql`excluded.sum`,
+								last: sql`excluded.last`,
+								firstAt: sql`excluded.first_at`,
+								lastAt: sql`excluded.last_at`,
+								firstAgentAt: sql`excluded.first_agent_at`,
+								lastAgentAt: sql`excluded.last_agent_at`,
+							},
 						});
 				}
 				await tx
 					.update(tasks)
 					.set({
 						metricPoints: [...state.series.values()].reduce(
-							(n, s) => n + (list.includes(s) ? s.points : s.written),
+							(n, s) => n + (next.get(s) ?? s.stored).points,
 							0,
 						),
 						metricTruncated: state.truncated,
@@ -606,17 +669,23 @@ export class TaskMetrics {
 			this.deps.retention.forgetPartitions(starts);
 			await attempt();
 		}
-		if (expired) {
-			// 丢弃内存中的点，之后收到的点也直接丢弃。
-			state.purged = true;
-			state.series = new Map();
+		if (expired) return true;
+		for (const [s, summary] of next) s.stored = summary;
+		// 这一块写下的攒满的段是各序列 `closed` 的前缀。
+		const committed = new Map<Series, number>();
+		for (const { s, current } of segments) {
+			if (!current) committed.set(s, (committed.get(s) ?? 0) + 1);
 		}
-		state.countersDirty = false;
-		for (const s of list) {
+		for (const [s, n] of committed) {
+			s.closed = s.closed.slice(n);
+			s.storedSeg = 0;
+		}
+		for (const s of finishing) {
 			s.dirtySince = undefined;
 			s.closed = [];
-			s.written = s.points;
+			s.storedSeg = s.segment.length;
 		}
+		return false;
 	}
 
 	#serial(taskId: string, work: () => Promise<void>): Promise<void> {
@@ -668,22 +737,27 @@ export class TaskMetrics {
 		const series = new Map<string, Series>();
 		for (const r of rows) {
 			const labels = sortedLabels(r.labels);
-			series.set(seriesKey(r.metric, labels), {
-				name: r.metric,
-				labels,
+			const summary: Summary = {
 				points: r.points,
-				written: r.points,
 				min: r.min,
 				max: r.max,
 				sum: r.sum,
 				last: r.last,
 				firstAt: r.firstAt.getTime() / 1000,
 				lastAt: r.lastAt.getTime() / 1000,
-				// 升级之前写入的摘要没有 Agent 时间：它的首尾时间就是 Agent 时间，没有可以和新点比较的控制面时间。
-				lastT: r.lastAgentAt === null ? Number.NEGATIVE_INFINITY : r.lastAt.getTime() / 1000,
-				...(r.lastAgentAt === null && { legacyStarts: new Set<number>() }),
+				// 升级之前写入的摘要没有 Agent 时间：它的首尾时间就是 Agent 时间。
 				firstAgentAt: (r.firstAgentAt ?? r.firstAt).getTime() / 1000,
 				lastAgentAt: (r.lastAgentAt ?? r.lastAt).getTime() / 1000,
+			};
+			series.set(seriesKey(r.metric, labels), {
+				name: r.metric,
+				labels,
+				...summary,
+				stored: { ...summary },
+				storedSeg: 0,
+				// 升级之前写入的摘要没有可以和新点比较的控制面时间。
+				lastT: r.lastAgentAt === null ? Number.NEGATIVE_INFINITY : r.lastAt.getTime() / 1000,
+				...(r.lastAgentAt === null && { legacyStarts: new Set<number>() }),
 				lastMono: undefined,
 				// 重启前没关闭的段不再续写：之后的点从新的一段开始。
 				segment: [],
@@ -786,7 +860,18 @@ function emptySeries(name: string, labels: Labels): Series {
 		name,
 		labels,
 		points: 0,
-		written: 0,
+		stored: {
+			points: 0,
+			min: Number.POSITIVE_INFINITY,
+			max: Number.NEGATIVE_INFINITY,
+			sum: 0,
+			last: 0,
+			firstAt: 0,
+			lastAt: 0,
+			firstAgentAt: 0,
+			lastAgentAt: 0,
+		},
+		storedSeg: 0,
 		min: Number.POSITIVE_INFINITY,
 		max: Number.NEGATIVE_INFINITY,
 		sum: 0,
@@ -804,24 +889,29 @@ function emptySeries(name: string, labels: Labels): Series {
 }
 
 function addPoint(series: Series, p: Point): void {
-	if (series.points === 0) {
-		series.firstAt = p.t;
-		series.lastAt = p.t;
-		series.firstAgentAt = p.agentT;
+	foldPoint(series, p);
+	series.lastT = p.t;
+	series.segment.push(p);
+}
+
+/** 把一个点并进摘要（序列的内存摘要和已写部分的摘要用同一套规则）。 */
+function foldPoint(a: Summary, p: Point): void {
+	if (a.points === 0) {
+		a.firstAt = p.t;
+		a.lastAt = p.t;
+		a.firstAgentAt = p.agentT;
 	} else {
 		// 通常 lastAt 就是这个点的时间（序列内严格递增）；取最小最大是为了序列里还有升级之前写入的数据
 		// （Agent 时间）时首尾时间能包住新旧数据。
-		series.firstAt = Math.min(series.firstAt, p.t);
-		series.lastAt = Math.max(series.lastAt, p.t);
+		a.firstAt = Math.min(a.firstAt, p.t);
+		a.lastAt = Math.max(a.lastAt, p.t);
 	}
-	series.points++;
-	series.min = Math.min(series.min, p.min);
-	series.max = Math.max(series.max, p.max);
-	series.sum += p.value;
-	series.last = p.value;
-	series.lastT = p.t;
-	series.lastAgentAt = p.agentT;
-	series.segment.push(p);
+	a.points++;
+	a.min = Math.min(a.min, p.min);
+	a.max = Math.max(a.max, p.max);
+	a.sum += p.value;
+	a.last = p.value;
+	a.lastAgentAt = p.agentT;
 }
 
 /**
