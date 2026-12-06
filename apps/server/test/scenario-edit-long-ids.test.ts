@@ -1,4 +1,4 @@
-// 局部编辑：场景里有很长的节点 ID、操作里写了很长的不存在的 ID。
+// 局部编辑的节点 ID 处理。
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openDatabase } from "../src/db/database.js";
 import { OrchestrationStore } from "../src/orchestrations/orchestration-store.js";

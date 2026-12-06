@@ -1,4 +1,4 @@
-// biome-ignore-all lint/style/useTemplate: 文字按片段拼接，写法固定
+// biome-ignore-all lint/style/useTemplate: 文字写法固定
 import {
 	CANDIDATE_COST,
 	LIST,
@@ -15,14 +15,14 @@ import {
 export const MAX_LISTED = 30;
 /** 报错里列出的名字合起来（含分隔符）的字符数。 */
 export const MAX_LISTED_CHARS = 2048;
-/** 一个包最多取回的已发布版本个数（数据库按发布时间倒序取）。 */
+/** 一个包最多列出的已发布版本个数。 */
 export const MAX_VERSIONS = 200;
-/** 版本号的最大长度；更长的在应用侧丢掉。 */
+/** 版本号的最大长度。 */
 export const VERSION_MAX_CHARS = 128;
-/** 每个版本号从数据库取回的字符数（比最大长度多一个，用来认出过长的版本号）。 */
+/** 版本号读取的字符数。 */
 export const VERSION_FETCH_CHARS = 129;
 
-/** 取一个名字之前先计一步。 */
+/** 取一个名字之前的检查。 */
 function step(prep: Meter): boolean {
 	if (prep.taken >= MAX_CANDIDATES) {
 		prep.out = true;
@@ -33,23 +33,23 @@ function step(prep: Meter): boolean {
 	return true;
 }
 
-/** 读到名字之后按它的长度计量。 */
+/** 读到名字之后的检查。 */
 function charge(prep: Meter, length: number): boolean {
 	return spend(prep, PREP, length);
 }
 
-/** 按下标读取的名字序列。 */
+/** 名字序列。 */
 export function sourceOf<T>(items: readonly T[], name: (item: T) => string): Source {
 	return { count: items.length, at: (index) => name(items[index] as T) };
 }
 
-/** 报错里列出的名字，前 `whole` 个是完整的名字。 */
+/** 报错里列出的名字。 */
 export interface Listed {
 	texts: string[];
 	whole: number;
 }
 
-/** 报错里列出的名字，计量记在传入的计量对象上。 */
+/** 报错里列出的名字，长度受控。 */
 export function listedNames<T>(
 	items: readonly T[],
 	text: (item: T) => string,
@@ -74,7 +74,7 @@ export function listedNames<T>(
 	return { texts, whole: texts.length };
 }
 
-/** 一个包已发布的版本，过长的版本号不要。 */
+/** 列出某个包可供选择的版本。 */
 export function takeVersions(rows: readonly string[], work: Meter): string[] {
 	const out: string[] = [];
 	const count = Math.min(rows.length, MAX_VERSIONS);
@@ -126,14 +126,14 @@ export function collectPackageNames(
 	return out;
 }
 
-/** 一次编辑请求的上下文：各包的版本、包名，和后面一起使用的计量对象。 */
+/** 一次编辑请求用到的版本和包名。 */
 export interface Prepared {
 	versions: string[][];
 	names: string[];
 	work: Meter;
 }
 
-/** 入口：建一个计量对象，取各个包的版本（从新到旧）并收集包名。 */
+/** 准备编辑请求用到的版本和包名。 */
 export function prepareNames(
 	versionRows: readonly (readonly string[])[],
 	published: readonly string[],

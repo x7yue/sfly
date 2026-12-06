@@ -1,12 +1,12 @@
-// 名字序列测试的辅助：只许下标读取的数组、数组方法的间谍、版本比较、固定种子的随机数。
+// 名字序列测试的辅助。
 
-/** 一个名字的计量种类编号：与 `newMeter` 里 `by` 数组的下标对应。 */
+/** 种类编号。 */
 export const KIND_NAME = 5;
 
-/** `newMeter` 里每一类的权重；总量等式用它们按类加权求和。 */
+/** 各类的权重。 */
 const WEIGHTS = [1, 1, 3, 1, 1, 1, 1, 1];
 
-/** 一个计量对象已用的总量，按每类的权重求和。 */
+/** 已用的总量。 */
 export function weighted(meter: { by: number[] }): number {
 	return meter.by.reduce((sum, used, kind) => sum + used * (WEIGHTS[kind] as number), 0);
 }
@@ -40,7 +40,7 @@ export interface ProbeStats {
 	methods: string[];
 }
 
-/** 只许下标读取和 length 的数组：任何方法访问都记下来，按下标读取的次数也记下来。 */
+/** 记录访问的数组。 */
 export function probeArray<T>(
 	length: number,
 	element: (index: number) => T,
@@ -81,7 +81,7 @@ export interface ArrayCall {
 	length: number;
 }
 
-/** 运行期间在 `Array.prototype` 上装间谍，记下被调用的方法和数组长度；结束后还原。 */
+/** 记录数组方法的调用。 */
 export function spyOnArrays<R>(
 	names: readonly ArrayMethod[],
 	run: () => R,

@@ -1,5 +1,5 @@
-// 对 candidates.ts 的结构检查：名字序列只按下标读、读 length，每个循环先计量，不整体映射、排序、过滤、切片、展开。
-// 规则：N0 名字表 / Q1 顶层清单 / Q2 可调用清单 / Q3 循环形态与首句 / Q4 数组参数的用法 / Q5 禁用语法 / Q6 几个函数体固定。
+// 对 candidates.ts 的结构检查。
+// 规则编号见各检查处。
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 
@@ -77,7 +77,7 @@ const LOOPS: Record<string, LoopSpec> = {
 	},
 };
 
-// 固定的函数体（规整空白后逐字比较）：计量只记在传进来的那个计量对象上，入口只建一个并交给下游，也原样返回。
+// 固定的函数体（规整空白后逐字比较）。
 const FIXED: Record<string, string> = {
 	step: "{if(prep.taken>=MAX_CANDIDATES){prep.out=true;returnfalse;}if(!spend(prep,PREP,1))returnfalse;prep.taken++;returntrue;}",
 	charge: "{returnspend(prep,PREP,length);}",
@@ -171,7 +171,7 @@ export function checkNames(text: string): Finding[] {
 	const missing = missingNames(sf);
 	if (missing.length > 0) return missing;
 
-	// Q1：顶层只许规定的导入、数字常量、接口、函数声明。
+	// Q1
 	const seen = new Set<string>();
 	for (const st of sf.statements) {
 		if (ts.isImportDeclaration(st)) {
@@ -217,7 +217,7 @@ export function checkNames(text: string): Finding[] {
 
 	(function visit(n: ts.Node) {
 		const fn = fnOf(n);
-		// Q5：禁用语法。
+		// Q5
 		if (
 			ts.isSpreadElement(n) ||
 			ts.isArrayBindingPattern(n) ||
@@ -235,7 +235,7 @@ export function checkNames(text: string): Finding[] {
 		)
 			push(n, "Q5", `语法 ${ts.SyntaxKind[n.kind]}`);
 
-		// Q3：每个循环的形态、次数和首句按函数写死。
+		// Q3
 		if (ts.isForStatement(n)) {
 			const rule = LOOPS[fn];
 			const cond = n.condition && norm(T(n.condition));
@@ -265,7 +265,7 @@ export function checkNames(text: string): Finding[] {
 			}
 		}
 
-		// Q2：只许调用清单里的函数。
+		// Q2
 		if (ts.isCallExpression(n)) {
 			const c = n.expression;
 			let ok = false;
@@ -293,7 +293,7 @@ export function checkNames(text: string): Finding[] {
 		if (ts.isNewExpression(n) && !(T(n.expression) === "Set" && fn === "collectPackageNames"))
 			push(n, "Q2", `new ${T(n.expression)}`);
 
-		// Q4：数组参数只许 .length 和下标读取。
+		// Q4
 		if (
 			(ts.isIdentifier(n) || ts.isPropertyAccessExpression(n)) &&
 			isArr(n) &&
@@ -317,7 +317,7 @@ export function checkNames(text: string): Finding[] {
 		ts.forEachChild(n, visit);
 	})(sf);
 
-	// Q6：几个函数体固定。
+	// Q6
 	for (const st of sf.statements) {
 		if (ts.isFunctionDeclaration(st) && st.name && st.body) {
 			const want = FIXED[st.name.text];

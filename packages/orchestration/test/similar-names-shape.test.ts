@@ -8,7 +8,7 @@ import {
 } from "./support/similar-names-check.js";
 import { NEGATIVES, POSITIVES } from "./support/similar-names-fixtures.js";
 
-// 名字序列文件的结构检查：真实文件通过，反例命中各自的规则，每条规则都有反例靠它才红。
+// 名字来源文件的结构检查。
 
 const show = (found: readonly Finding[]) => found.map((f) => `${f.rule} L${f.line} ${f.msg}`);
 const text = readTarget();

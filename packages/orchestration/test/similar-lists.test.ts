@@ -20,7 +20,7 @@ const chars = (list: readonly string[]) => list.reduce((a, s) => a + s.length, 0
 const edgeText = (e: { from: string; to: string; kind: string }) =>
 	`${e.from} → ${e.to}（${e.kind}）`;
 
-// 规模小时的旧写法：文字要逐字相同。
+// 旧写法的文字，逐字相同。
 const oldNamed = (id: string, ids: string[]) => {
 	const hint =
 		ids.length === 1
@@ -256,7 +256,7 @@ describe("P8", () => {
 	});
 });
 
-// 经 applyEditOperations：真实的报错路径上，名字列表都走同一个计量对象。
+// 经 applyEditOperations 的真实报错路径。
 describe("P9", () => {
 	type Doc = StoredOrchestrationDocument;
 	const io = (names: readonly string[], required: readonly string[] = []) => ({

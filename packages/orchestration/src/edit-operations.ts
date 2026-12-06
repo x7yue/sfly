@@ -47,13 +47,13 @@ type Node = StoredNode;
 export interface EditContext {
 	/** 节点包目录（`packageKey(包名, 版本)` → 节点类型；null 是没有这个版本，没有这个键是不知道，例如没有上报的开发版本）。 */
 	catalog: PackageCatalog;
-	/** 场景里还没有定下版本的包默认用哪个版本：最近发布的版本里最新的，没有发布过、有在线的 Agent 加载着开发版本时是 `dev`；控制面上没有这个包时 undefined。 */
+	/** 还没有锁定的包默认用哪个版本：最新发布的版本，没有发布过、有在线的 Agent 加载着开发版本时是 `dev`；控制面上没有这个包时 undefined。 */
 	defaultVersion(packageName: string): string | undefined;
 	/** 控制面上有的节点包名（发布过的，和在线的 Agent 加载着开发版本的）：包名写错时从里面找相近的。 */
 	packageNames: readonly string[];
-	/** 这个包最近发布的版本（从新到旧）：版本写错时列出来。 */
+	/** 这个包已发布的版本（从新到旧）：版本写错时列出来。 */
 	publishedVersions(packageName: string): readonly string[];
-	/** 这次编辑请求的计量对象：相近名字的计算和报错里列名字都记在它上面。 */
+	/** 这次编辑请求的记录。 */
 	work: Meter;
 }
 

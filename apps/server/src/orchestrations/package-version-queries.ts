@@ -5,18 +5,14 @@ import type { Db, Tx } from "../db/database.js";
 import { nodePackages } from "../db/schema.js";
 import type { ProjectId } from "../projects/project-id.js";
 
-/**
- * 局部编辑读节点包的三条查询：包名、一个包的版本、某个版本是否已发布。都只看正式版本（`session_id is null`）和这个场景读得到的项目。
- * 构造函数收 `db`，所以不连接数据库也能 `toSQL()` 看到语句（`drizzle.mock()`）。
- */
+/** 局部编辑读节点包的查询：包名、版本、某个版本是否已发布。 */
 
-// 和 `node_packages_published` 索引同一个顺序（drizzle 的 `.desc()` 在迁移里是 `DESC NULLS LAST`）。
 const newestFirst = [
 	sql`${nodePackages.publishedAt} desc nulls last`,
 	sql`${nodePackages.version} desc nulls last`,
 ];
 
-/** 已发布的包名（去重、按名字排）。 */
+/** 已发布的包名。 */
 export const buildPackageNamesQuery = (db: Db | Tx, projects: readonly ProjectId[]) =>
 	db
 		.selectDistinct({ name: nodePackages.name })
@@ -42,7 +38,7 @@ const versionsIn = (db: Db | Tx, project: ProjectId, name: string) =>
 		.orderBy(...newestFirst)
 		.limit(MAX_VERSIONS);
 
-/** 一个包最近发布的版本：每个项目一个分支，合在一起再取最近的。 */
+/** 列出某个包可供选择的版本。 */
 export function buildVersionsQuery(db: Db | Tx, projects: readonly ProjectId[], name: string) {
 	const [first, second, ...rest] = projects.map((project) => versionsIn(db, project, name));
 	if (first === undefined) throw new Error("没有可读的项目");

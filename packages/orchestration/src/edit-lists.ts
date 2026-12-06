@@ -1,4 +1,4 @@
-// biome-ignore-all lint/style/useTemplate: 文字按片段拼接，写法固定
+// biome-ignore-all lint/style/useTemplate: 文字写法固定
 import { listedNames } from "./candidates.js";
 import type { Meter } from "./similar-ids.js";
 
@@ -6,13 +6,13 @@ export interface NamedNode {
 	id: string;
 }
 
-/** 报错的文字，加上随报错给出的名字列表。 */
+/** 报错的文字和名字列表。 */
 export interface ListFail {
 	message: string;
 	list: string[];
 }
 
-/** 写的是某些节点的显示名称：给出它们的 ID。 */
+/** 写的是某些节点的显示名称：给出节点 ID。 */
 export function namedNodesFail(id: string, named: readonly NamedNode[], work: Meter): ListFail {
 	const listed = listedNames(named, (n) => n.id, work);
 	const list: string[] = [];
@@ -48,7 +48,7 @@ export function namedNodesFail(id: string, named: readonly NamedNode[], work: Me
 	};
 }
 
-/** 节点类型没有这个输入：列出声明了的输入名。 */
+/** 节点类型没有这个输入：列出已有的输入名。 */
 export function undeclaredInputFail(
 	label: string,
 	name: string,

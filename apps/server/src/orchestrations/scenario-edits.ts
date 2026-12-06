@@ -131,9 +131,9 @@ export async function editContext(
 		online: row.status === "online",
 		devPackages: new Map((row.info.dev_packages ?? []).map((p) => [p.name, p.metadata?.nodes])),
 	}));
-	// 本项目在线的 Agent 加载着开发包：没锁定时默认用 dev 的依据，也是包名写错时的线索（不列出别的项目的包名）。
+	// 本项目在线的 Agent 加载着的开发包：没锁定时默认用 dev 的依据，也是包名写错时的线索（不列出别的项目的包名）。
 	const devLoaded = (name: string) => reports.some((r) => r.online && r.devPackages.has(name));
-	// 这个场景读得到的已发布版本（版本写错时列出来）：每个用到的包读最近发布的一批。会话构建不算（不进默认版本，#795），
+	// 这个场景读得到的已发布版本（版本写错时列出来）。会话构建不算（不进默认版本，#795），
 	// 这个会话的会话构建只在锁定、加节点时写明了版本才查。
 	const published = (await buildPackageNamesQuery(db, projects)).map((row) => row.name);
 	const windows: string[][] = [];
@@ -189,7 +189,7 @@ export async function editContext(
 	};
 }
 
-/** 这个版本在这个场景读得到的范围里已发布（主键精确查找，不读版本列表）。 */
+/** 这个版本在这个场景读得到的范围里已发布。 */
 async function isPublished(
 	db: Db,
 	projects: readonly ProjectId[],

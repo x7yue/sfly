@@ -191,7 +191,7 @@ export function checkSimilarIds(text: string): Violation[] {
 		return "";
 	};
 
-	// ---- 名字表：缺名字时先报「是不是改了名」，其余规则不再往下查 ----
+	// ---- 名字表 ----
 	const missingName = (name: string) =>
 		`检查找不到预期的名字 ${name}：若是改了名，请同步改 ${CHECK_FILE} 里的名字表`;
 	const topNames = new Map<string, "function" | "const" | "interface">();
@@ -395,7 +395,7 @@ export function checkSimilarIds(text: string): Violation[] {
 				ctorCalls.push({ fn, pos: n.getStart(sf), size: T(n.arguments?.[0] as ts.Node), node: n });
 			}
 		}
-		// W1：字符串表达式只能出现在固定位置
+		// W1
 		if (
 			(ts.isIdentifier(n) ||
 				ts.isPropertyAccessExpression(n) ||
@@ -407,7 +407,7 @@ export function checkSimilarIds(text: string): Violation[] {
 		) {
 			stringUse(n, fn);
 		}
-		// W3：类型化数组
+		// W3
 		if (
 			(ts.isIdentifier(n) ||
 				ts.isPropertyAccessExpression(n) ||
@@ -543,7 +543,7 @@ export function checkSimilarIds(text: string): Violation[] {
 
 	visit(sf);
 
-	// W2：名字序列只在固定的两处被引用，全文件没有 for…of
+	// W2
 	{
 		const sim = funcs.get("similarWithWork");
 		const par = sim?.parameters.find((p) => T(p.name) === "source");
@@ -609,7 +609,7 @@ export function checkSimilarIds(text: string): Violation[] {
 		}
 	}
 
-	// R2：调用图无环
+	// R2
 	{
 		const state = new Map<string, number>();
 		const dfs = (f: string, path: string[]) => {
@@ -625,7 +625,7 @@ export function checkSimilarIds(text: string): Violation[] {
 		for (const f of funcs.keys()) dfs(f, []);
 	}
 
-	// C3：每个内置批量调用之前有对应的扣减
+	// C3
 	for (const c of ctorCalls) {
 		if (c.size === "TOP") continue;
 		const before = spendCalls.filter((s) => s.fn === c.fn && s.pos < c.pos);
@@ -672,7 +672,7 @@ export function checkSimilarIds(text: string): Violation[] {
 	};
 	walkNative(sf);
 
-	// H1：内层声明不得与外层可见的声明同名，也不得与顶层名字同名
+	// H1
 	for (const [name, f] of funcs) {
 		interface Decl {
 			id: ts.Identifier;

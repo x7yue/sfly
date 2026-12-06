@@ -1,4 +1,4 @@
-// 一个包有很多版本时局部编辑读到的版本：只取最近发布的一批、超长的版本号不要、按新到旧排；某个版本是否已发布不受这一批限制。
+// 局部编辑列出的某个包的版本。
 import { compareReleases, MAX_VERSIONS, packageKey } from "@sfly/orchestration";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Database, openDatabase } from "../src/db/database.js";
@@ -10,7 +10,7 @@ import { createTestDatabase, type TestDatabase } from "./support/test-database.j
 const LONGEST = 128;
 const BOTH = [DEFAULT_PROJECT, PUBLIC_PROJECT];
 const PACKAGE = "pkg_w";
-/** 本项目里有 500 个版本，第 i 个是 i 分钟前发布的；这几个版本号超长（前三个在最近发布的那一批里，最后一个不在）。 */
+/** 本项目里的一批版本，其中几个版本号很长。 */
 const LONG_AT = new Set([7, 120, 190, 450]);
 const longVersion = (i: number) => `1.${i}${"z".repeat(200)}`;
 const ownVersion = (i: number) => (LONG_AT.has(i) ? longVersion(i) : `1.${i}`);
@@ -20,7 +20,7 @@ let database: Database;
 
 const query = (sql: string, params: unknown[] = []) => database.pool.query(sql, params);
 
-/** 和库里的数据对应的期望：最近发布的一批里不超长的版本，从新到旧。 */
+/** 和库里的数据对应的期望版本。 */
 function expectedVersions(): string[] {
 	const rows = [
 		...Array.from({ length: 500 }, (_, k) => ({ version: ownVersion(k + 1), age: (k + 1) * 60 })),

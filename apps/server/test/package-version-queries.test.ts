@@ -1,4 +1,4 @@
-// 局部编辑读节点包的三条查询的形状：不连数据库，只看生成的语句和参数。
+// 局部编辑读节点包的查询的检查。
 import { MAX_CANDIDATES, MAX_VERSIONS, VERSION_FETCH_CHARS } from "@sfly/orchestration";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { describe, expect, it } from "vitest";
@@ -19,7 +19,7 @@ const publicOnly = buildVersionsQuery(db, [PUBLIC_PROJECT], "pkg_a").toSQL();
 const exists = buildVersionExistsQuery(db, BOTH, "pkg_a", "1.0.0").toSQL();
 
 const last = (query: { params: unknown[] }) => query.params[query.params.length - 1];
-/** 版本查询里每个括起来的分支（可以嵌一层括号，如 `left(...)`）。 */
+/** 拆出版本查询的各个部分。 */
 const branches = versions.sql.match(/\(select [^()]*(?:\([^()]*\)[^()]*)*\)/gi) ?? [];
 const count = (query: { params: unknown[] }, value: unknown) =>
 	query.params.filter((param) => param === value).length;

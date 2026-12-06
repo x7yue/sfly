@@ -1,4 +1,4 @@
-// 一个包最近发布的版本这条查询在真库里的执行计划：只经索引读最近的那一批，不读这个包的全部行。
+// 列出某个包可供选择的版本的查询，在真库里的检查。
 import { MAX_VERSIONS } from "@sfly/orchestration";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -31,7 +31,7 @@ beforeAll(async () => {
 	}
 	const columns = `(name, version, project_id, session_id, published_at, metadata, file_path, sha256, size)`;
 	const fixed = `'{"nodes":[]}'::jsonb, 'f', 's', 0`;
-	// 同一个包：两个项目各有数千个正式版本，外加数万个会话构建；还有数万行别的包。
+	// 同一个包有大量版本，另有其他数据。
 	await query(
 		`insert into node_packages ${columns}
 		 select 'pkg_a', '1.' || i, $1, null, now() - (i || ' minutes')::interval, ${fixed} from generate_series(1, 5000) i`,
@@ -63,7 +63,7 @@ afterAll(async () => {
 const db = drizzle.mock({ schema });
 const versionsSql = () => inlineParams(buildVersionsQuery(db, BOTH, "pkg_a").toSQL());
 
-/** 用 `definition` 这个索引（没有就不要索引）代替迁移里的那个，执行 `run`，之后把迁移里的索引原样建回来。 */
+/** 临时换一种索引定义执行 `run`，之后恢复迁移里的索引。 */
 async function withIndex<T>(definition: string | null, run: () => Promise<T>): Promise<T> {
 	const original = (await query("select indexdef from pg_indexes where indexname = $1", [INDEX]))
 		.rows[0]?.indexdef as string;

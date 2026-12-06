@@ -1,4 +1,4 @@
-// 真库上看查询的执行计划：把生成的语句（参数写成字面值）交给 `EXPLAIN (ANALYZE, FORMAT JSON)`，再逐个节点检查。
+// 真库上的查询计划检查辅助。
 import type pg from "pg";
 
 export interface PlanNode {
@@ -41,11 +41,7 @@ const walk = (
 	for (const child of node.Plans ?? []) walk(child, visit, [...parents, node]);
 };
 
-/**
- * 计划里不合格的地方，每条以检查编号开头：
- * E1 扫描只能是索引扫描；E2 只能用 `index`；E3 没有过滤（没有越过的行）；E4 每个扫描读的行数不超过 `rows`，并且有取前几行的节点盖在它上面；
- * E5 排序之下的扫描合计不超过 `2 * rows`。
- */
+/** 计划里不合格的地方，每条以检查编号开头。 */
 export function planFailures(plan: PlanNode, index: string, rows: number): string[] {
 	const fails: string[] = [];
 	walk(plan, (node, parents) => {
