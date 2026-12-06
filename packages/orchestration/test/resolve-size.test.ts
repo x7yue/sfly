@@ -79,6 +79,113 @@ describe("没有连接处合成字符时，记账的字节数就是解析结果�
 	});
 });
 
+describe("写法特殊的值：记账的字节数和 JSON.stringify 的结果逐项一致", () => {
+	function withHole(): unknown[] {
+		const array = [1, 0, 3];
+		delete array[1];
+		return array;
+	}
+	const noop = (): number => 1;
+	const cases: Array<[string, Record<string, unknown>, Record<string, unknown>?]> = [
+		["数组里的 undefined", { a: [undefined] }],
+		["数组里的函数和 symbol", { a: [noop, Symbol("s")] }],
+		["数组里夹着 undefined", { a: [1, undefined, "x", undefined, { b: [undefined] }] }],
+		["数组里的空位", { a: withHole() }],
+		["对象里的 undefined", { a: undefined }],
+		["对象里的函数和 symbol", { a: noop, b: Symbol("s") }],
+		["对象里被省略的属性在前、中、后", { a: undefined, b: 1, c: noop, d: "x", e: undefined }],
+		["全是被省略的属性", { a: undefined, b: noop, c: Symbol("s") }],
+		["嵌套", { a: [{ b: undefined, c: [undefined, { d: noop }] }], e: {} }],
+		[
+			"和引用混在一起",
+			{ a: undefined, b: "${{params.x}}", c: [undefined, "p${{params.x}}"] },
+			{ b: "值", c: [undefined, "p值"] },
+		],
+	];
+	it.each(cases)("%s", (_name, inputs, written) => {
+		const { result, budget } = resolveWith(inputs, { x: "值" });
+		// 引用换成值之后写成 JSON 的字节数。
+		expect(budget.used).toBe(realBytes(written ?? inputs));
+		expect(budget.used).toBe(realBytes(result));
+	});
+
+	it.each(cases)("%s：额度恰好等于字节数时通过，少 1 字节时停", (_name, inputs) => {
+		const params = { x: "值" };
+		const exact = resolveWith(inputs, params).budget.used;
+		expect(resolveWith(inputs, params, exact).budget.used).toBe(exact);
+		const budget = new ResolveBudget(exact - 1);
+		expect(() => resolveInputs(inputs, scopeOf(params), budget)).toThrow(InputsTooLargeError);
+	});
+
+	it("混合这些值的随机输入：每一组都和 JSON.stringify 一致", () => {
+		let seed = 987654;
+		const next = (): number => {
+			seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+			return seed / 0x7fffffff;
+		};
+		const strings = ["", "a", 'q"\\\n', "中文", "😀", "x".repeat(40)];
+		const leaf = (): unknown => {
+			switch (Math.floor(next() * 9)) {
+				case 0:
+					return undefined;
+				case 1:
+					return noop;
+				case 2:
+					return Symbol("s");
+				case 3:
+					return null;
+				case 4:
+					return next() < 0.5;
+				case 5:
+					return Math.floor(next() * 1e5) / 10;
+				default:
+					return strings[Math.floor(next() * strings.length)];
+			}
+		};
+		const build = (depth: number): unknown => {
+			if (depth === 0 || next() < 0.25) return leaf();
+			const size = Math.floor(next() * 5);
+			if (next() < 0.5) return Array.from({ length: size }, () => build(depth - 1));
+			const object: Record<string, unknown> = {};
+			for (let i = 0; i < size; i++)
+				object[`k${i}${strings[i % strings.length]}`] = build(depth - 1);
+			return object;
+		};
+		for (let i = 0; i < 300; i++) {
+			const inputs = { root: build(5), other: build(3) };
+			const exact = realBytes(inputs);
+			const { budget } = resolveWith(inputs, {}, exact);
+			expect(budget.used, `第 ${i} 组`).toBe(exact);
+			const tight = new ResolveBudget(exact - 1);
+			expect(() => resolveInputs(inputs, scopeOf({}), tight), `第 ${i} 组`).toThrow(
+				InputsTooLargeError,
+			);
+		}
+	});
+
+	it("bigint、带 toJSON 的对象、包装类型的对象：不能量，按超限处理", () => {
+		const bad: unknown[] = [
+			1n,
+			new Date(0),
+			{ toJSON: () => "x" },
+			new Number(1),
+			new String("s"),
+			new Boolean(true),
+		];
+		for (const value of bad) {
+			for (const inputs of [{ a: value }, { a: [value] }, { a: { b: value } }]) {
+				const budget = new ResolveBudget(LIMIT);
+				expect(() => resolveInputs(inputs, scopeOf({}), budget)).toThrow(InputsTooLargeError);
+				expect(budget.exhausted).toBe(true);
+			}
+			const viaReference = new ResolveBudget(LIMIT);
+			expect(() => resolveInputs({ a: REF }, scopeOf({ a: [value] }), viaReference)).toThrow(
+				InputsTooLargeError,
+			);
+		}
+	});
+});
+
 describe("上限的边界：恰好等于上限通过，多 1 字节就停", () => {
 	it.each([
 		["内嵌引用", { v: "p${{params.pad}}" }],

@@ -136,8 +136,24 @@ function* objectEntries(value: object): Generator<[string, unknown]> {
 	}
 }
 
-const skipped = (value: unknown): boolean =>
+/** `JSON.stringify` 在对象里省略整个属性、在数组里写成 `null` 的值。 */
+export const omittedInJson = (value: unknown): boolean =>
 	value === undefined || typeof value === "function" || typeof value === "symbol";
+
+/**
+ * 不去复现 `JSON.stringify` 写法的值：bigint（stringify 会抛错）、带 `toJSON` 的对象（Date 等）、包装类型的对象。
+ * 遇到它们按「不能量」处理：扫描停止，返回不完整的结果，调用方只能往拒绝的方向走。
+ */
+export function unmeasurableJson(value: unknown): boolean {
+	if (typeof value === "bigint") return true;
+	if (value === null || typeof value !== "object") return false;
+	return (
+		typeof (value as { toJSON?: unknown }).toJSON === "function" ||
+		value instanceof Number ||
+		value instanceof String ||
+		value instanceof Boolean
+	);
+}
 
 /**
  * 扫描 `value`，字节数记在 `budget` 上。额度不够时停止，返回已数到的下界。
@@ -167,15 +183,14 @@ export function scanJson(value: unknown, budget: DiagnosticBudget): JsonSize {
 	/** 值本身；容器时压栈。返回 false 表示额度用完。 */
 	const open = (v: unknown, inArray: boolean): boolean => {
 		budget.visit();
-		if (skipped(v)) return inArray ? take(4) : true;
+		if (omittedInJson(v)) return inArray ? take(4) : true;
 		if (v === null) return take(4);
+		if (unmeasurableJson(v)) return false;
 		switch (typeof v) {
 			case "boolean":
 				return take(v ? 4 : 5);
 			case "number":
 				return take(Number.isFinite(v) ? String(v).length : 4);
-			case "bigint":
-				return take(String(v).length);
 			case "string":
 				return text(v);
 			default: {
@@ -200,9 +215,9 @@ export function scanJson(value: unknown, budget: DiagnosticBudget): JsonSize {
 		}
 		const [key, child] = next.value;
 		const inArray = key === undefined;
-		if (!inArray && skipped(child)) {
+		// 对象里这样的属性整个省略（键、冒号、逗号都不写）。
+		if (!inArray && omittedInJson(child)) {
 			budget.visit();
-			if (!budget.take(1)) return stop();
 			continue;
 		}
 		if (!frame.first && !take(1)) return stop();

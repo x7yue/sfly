@@ -3,7 +3,9 @@ import {
 	type InputSizeSummary,
 	jsonRangeBytes,
 	jsonStringBytes,
+	omittedInJson,
 	scanJson,
+	unmeasurableJson,
 } from "@sfly/schema";
 import {
 	OUTPUT_PATH,
@@ -250,13 +252,14 @@ function nextReference(text: string, from: number, cursor: ScanCursor): Referenc
 	}
 }
 
-/** 一个标量写成 JSON 之后的字节数。 */
+/**
+ * 一个标量写成 JSON 之后的字节数（数组里的元素；对象里写成 `undefined`、函数、symbol 的属性整个省略，不会到这里）。
+ * `undefined`、函数、symbol 在数组里写成 `null`。
+ */
 function scalarBytes(value: unknown): number {
-	if (value === null) return 4;
+	if (value === null || omittedInJson(value)) return 4;
 	if (typeof value === "boolean") return value ? 4 : 5;
-	if (typeof value === "number") return Number.isFinite(value) ? String(value).length : 4;
-	if (typeof value === "bigint") return String(value).length;
-	return 1;
+	return Number.isFinite(value) ? String(value).length : 4;
 }
 
 /** 整值引用解出来的值写成 JSON 之后的字节数；放不下剩余额度时返回比额度大的数。 */
@@ -365,6 +368,7 @@ function resolveLeaf(budget: ResolveBudget, value: unknown, scope: ResolveScope)
 			);
 		}
 	} else {
+		if (unmeasurableJson(value)) throw budget.overflow();
 		bytes = scalarBytes(value);
 	}
 	budget.charge(bytes);
@@ -379,6 +383,7 @@ interface ContainerSize {
 
 /** 数组、对象的框架写成 JSON 之后的大小。只量：不记账、不分配，累计超过剩余额度就停。 */
 function measureContainer(budget: ResolveBudget, source: object): ContainerSize {
+	if (unmeasurableJson(source)) throw budget.overflow();
 	if (Array.isArray(source)) {
 		const count = source.length;
 		const bytes = count === 0 ? 2 : count + 1;
@@ -390,6 +395,8 @@ function measureContainer(budget: ResolveBudget, source: object): ContainerSize 
 	for (const key in source) {
 		if (!Object.hasOwn(source, key)) continue;
 		budget.visited++;
+		// 值是 undefined、函数、symbol 的属性写成 JSON 时整个省略：键、冒号、逗号都不算。
+		if (omittedInJson((source as Record<string, unknown>)[key])) continue;
 		budget.templateText(key.length);
 		const counted = jsonStringBytes(key, budget.remaining - bytes - 2);
 		budget.measured += counted.units;
@@ -455,7 +462,9 @@ function copyContainer(
 	budget.charge(size.bytes);
 	budget.onAllocate(size.count);
 	const array = Array.isArray(source);
-	const keys = array ? undefined : Object.keys(source);
+	const keys = array
+		? undefined
+		: Object.keys(source).filter((key) => !omittedInJson((source as Record<string, unknown>)[key]));
 	const target: unknown[] | Record<string, unknown> = array ? new Array(size.count) : {};
 	const top = stack.length === 0 && !array ? new TopInputs() : undefined;
 	stack.push({ source, target, keys, count: size.count, index: 0, startUsed, slot, top });
