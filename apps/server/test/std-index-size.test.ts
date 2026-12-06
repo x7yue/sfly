@@ -234,9 +234,16 @@ describe("子进程里整理索引", () => {
 	const run = async (label: string, archive: Uint8Array) => {
 		const path = join(dir, `${label}.sflypkg`);
 		await writeFile(path, archive);
+		// 固定子进程的内存回收方式，让两次读数可以比较。
 		const child = spawnSync(
 			process.execPath,
-			["--import", "tsx", join(import.meta.dirname, "support/std-index-child.mjs"), path],
+			[
+				"--no-concurrent-marking",
+				"--import",
+				"tsx",
+				join(import.meta.dirname, "support/std-index-child.mjs"),
+				path,
+			],
 			{ encoding: "utf8", cwd: join(import.meta.dirname, "..") },
 		);
 		expect(child.status, child.stderr).toBe(0);
