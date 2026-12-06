@@ -7,7 +7,7 @@ import {
 	resolveInputs,
 } from "../src/index.js";
 
-// 输入表达式的文字总长有上限：任何一次解析，成功或失败，处理过的表达式文字都不超过上限。
+// 输入表达式的长度限制：边界两侧的行为。
 
 const LIMIT = 1_000;
 const BIG = 1 << 28;
@@ -16,7 +16,7 @@ const scopeOf = (params: Record<string, unknown> = {}): ResolveScope => ({
 	earlierOutputs: new Map(),
 });
 
-/** 自己数：键和字符串值的长度之和。 */
+/** 辅助函数：期望值。 */
 function textLength(value: unknown): number {
 	if (typeof value === "string") return value.length;
 	if (value === null || typeof value !== "object") return 0;
@@ -30,40 +30,34 @@ function textLength(value: unknown): number {
 type Shape = (leaf: number) => Record<string, unknown>;
 
 const SHAPES: Array<[string, Shape]> = [
+	["输入（一）", (leaf) => ({ a: [...Array.from({ length: 20 }, () => "ab"), "x".repeat(leaf)] })],
+	["输入（二）", (leaf) => ({ a: "x".repeat(leaf) })],
 	[
-		"很多个小字符串",
-		(leaf) => ({ a: [...Array.from({ length: 20 }, () => "ab"), "x".repeat(leaf)] }),
-	],
-	["一个超大的字符串", (leaf) => ({ a: "x".repeat(leaf) })],
-	[
-		"很多个键",
+		"输入（三）",
 		(leaf) => ({
 			...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`key${i}`, 1])),
 			[`z${"z".repeat(leaf)}`]: 1,
 		}),
 	],
 	[
-		"深嵌套",
+		"输入（四）",
 		(leaf) => {
 			let value: unknown = "x".repeat(leaf);
 			for (let i = 0; i < 50; i++) value = { a: value };
 			return value as Record<string, unknown>;
 		},
 	],
-	[
-		"数组里很多个短字符串",
-		(leaf) => ({ a: [...Array.from({ length: 100 }, () => "x"), "y".repeat(leaf)] }),
-	],
+	["输入（五）", (leaf) => ({ a: [...Array.from({ length: 100 }, () => "x"), "y".repeat(leaf)] })],
 ];
 
-/** 让表达式文字总长恰为 `total`。 */
+/** 按形状生成指定长度的输入。 */
 function sized(shape: Shape, total: number): Record<string, unknown> {
 	const base = textLength(shape(0));
 	return shape(total - base);
 }
 
 describe.each(SHAPES)("%s", (_name, shape) => {
-	it("恰好等于上限通过，多一个字符被拒，被拒时处理过的文字不超过上限", () => {
+	it("边界两侧的行为", () => {
 		const exact = sized(shape, LIMIT);
 		expect(textLength(exact)).toBe(LIMIT);
 		const pass = new ResolveBudget(BIG, { templateLimit: LIMIT });
@@ -85,7 +79,7 @@ describe.each(SHAPES)("%s", (_name, shape) => {
 	});
 });
 
-describe("最紧的排布放在上限内", () => {
+describe("一组混合输入", () => {
 	const HIGH = "\ud800";
 	const LOW = "\udc00";
 	const dense = (n: number) => {
@@ -110,21 +104,21 @@ describe("最紧的排布放在上限内", () => {
 	};
 	const bound = (limit: number) => 8 * Math.floor((2 * limit) / 15);
 
-	it("多算不超过上界，且不少于 16n；真实字节不少于记账的三分之一", () => {
+	it("结果与预期一致", () => {
 		const { extra, real, used, n } = extraFor(INPUT_TEMPLATE_MAX_CHARS);
 		expect(extra).toBeLessThanOrEqual(bound(INPUT_TEMPLATE_MAX_CHARS));
 		expect(extra).toBeGreaterThanOrEqual(16 * n);
 		expect(real).toBeGreaterThanOrEqual(used / 3);
 	});
 
-	it("上限改成两倍：同样的上界断言不再成立", () => {
+	it("限制改变后结果与预期不同", () => {
 		const { extra } = extraFor(2 * INPUT_TEMPLATE_MAX_CHARS);
 		expect(extra).toBeGreaterThan(bound(INPUT_TEMPLATE_MAX_CHARS));
 	});
 });
 
-describe("超大的字面量", () => {
-	it("第一次比较就停，不逐字符读", () => {
+describe("较长的输入", () => {
+	it("超过限制时被拒绝", () => {
 		const huge = "x".repeat(50_000_000);
 		const budget = new ResolveBudget(BIG);
 		expect(() => resolveInputs({ a: huge }, scopeOf(), budget)).toThrow(InputsTooLargeError);
@@ -134,8 +128,8 @@ describe("超大的字面量", () => {
 	});
 });
 
-describe("共享的预算", () => {
-	it("每次解析重新数文字；记满之后的解析在数文字之前就停", () => {
+describe("同一个入口多次调用", () => {
+	it("每次调用独立判断，失败之后的调用同样失败", () => {
 		const budget = new ResolveBudget(BIG, { templateLimit: LIMIT });
 		resolveInputs({ a: "x".repeat(600) }, scopeOf(), budget);
 		expect(budget.templateChars).toBe(601);

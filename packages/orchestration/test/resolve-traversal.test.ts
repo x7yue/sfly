@@ -7,17 +7,17 @@ import {
 	resolveInputs,
 } from "../src/index.js";
 
-// 输入太大时在量的一遍就停：只数到够判断为止，不分配。
+// 输入超过限制时的行为。
 
-/** 预算。 */
+/** 限制。 */
 const SMALL_BUDGET = 1_024;
-/** 比预算大得多的个数。 */
+/** 超过限制很多的个数。 */
 const LARGE_COUNT = 10 * SMALL_BUDGET;
-/** 一个引用的个数。 */
+/** 引用的个数。 */
 const MANY_REFERENCES = 5 * SMALL_BUDGET;
-/** 一个很长的值的长度。 */
+/** 较长的值的长度。 */
 const LARGE_VALUE = 100 * SMALL_BUDGET;
-/** 计数的余量。 */
+/** 允许的误差。 */
 const SLACK = 16;
 
 const REF = "${{params.a}}";
@@ -28,7 +28,7 @@ const scopeOf = (params: Record<string, unknown>): ResolveScope => ({
 
 type Kind = "embeddedLong" | "embeddedShort" | "array" | "object" | "wholeList" | "wholeText";
 
-/** 生成一个解析后超过预算的输入，和它的参数。 */
+/** 生成一个超过限制的输入，和它的参数。 */
 function makeInput(kind: Kind): {
 	inputs: Record<string, unknown>;
 	params: Record<string, unknown>;
@@ -66,8 +66,7 @@ const KINDS: Kind[] = [
 type Fn = (this: unknown, ...args: unknown[]) => unknown;
 
 /**
- * 把内置方法换成会记长度的包装，返回恢复函数。不用 vi.spyOn：测试框架记录调用时自己也会用到数组方法，
- * 换掉它们会无限递归。包装里只用没被换掉的东西（Array.isArray、length、Function.prototype.apply）。
+ * 包装内置方法并记录调用，返回恢复函数。不用 vi.spyOn：它自己也会用到被包装的方法。
  */
 function record(
 	host: object,
@@ -90,7 +89,7 @@ function record(
 	};
 }
 
-describe("输入太大时在量的一遍就停", () => {
+describe("输入超过限制时被拒绝", () => {
 	it.each(KINDS)("%s", (kind) => {
 		const { inputs, params } = makeInput(kind);
 		const probes: number[] = [];
@@ -130,27 +129,27 @@ describe("输入太大时在量的一遍就停", () => {
 		expect(budget.used).toBe(SMALL_BUDGET);
 		expect(budget.measured).toBeLessThanOrEqual(SMALL_BUDGET + UTF8_CHUNK_UNITS);
 		expect(budget.visited).toBeLessThanOrEqual(SMALL_BUDGET + SLACK);
-		// 停之前只分配过外面那一层小容器，和输入多大无关。
+		// 结果与输入的大小无关。
 		expect(probes.reduce((n, size) => n + size, 0)).toBeLessThanOrEqual(SLACK);
 		expect(pushed).toBeLessThanOrEqual(SLACK);
 		expect(longest).toBeLessThanOrEqual(SMALL_BUDGET);
 	});
 });
 
-describe("预算够用时", () => {
-	it("探针的累计不超过记账，调用次数和自己数的一致", () => {
+describe("输入在限制之内时", () => {
+	it("回调的调用次数和统计与预期一致", () => {
 		const inputs = { a: [1, 2, 3], b: { c: `x${REF}` }, d: [], e: {}, f: `${REF}${REF}` };
 		const sizes: number[] = [];
 		const budget = new ResolveBudget(SMALL_BUDGET, { onAllocate: (size) => sizes.push(size) });
 		resolveInputs(inputs, scopeOf({ a: "v" }), budget);
-		// 容器：根、a、b、d、e 各一次；内嵌引用的字符串：b.c、f 各一次。
+		// 与输入的结构对应。
 		expect(sizes).toHaveLength(7);
 		expect(sizes.reduce((n, s) => n + s, 0)).toBeLessThanOrEqual(budget.used);
 	});
 });
 
-describe("每个容器恰好记一次账", () => {
-	/** 自己数：先序，容器是框架字节（括号、逗号、键加冒号），叶子是 JSON 字节。 */
+describe("每个容器的统计恰好一次", () => {
+	/** 期望值：按先序遍历。 */
 	function expectedCharges(value: unknown, out: number[]): void {
 		if (value !== null && typeof value === "object") {
 			const entries = Array.isArray(value)

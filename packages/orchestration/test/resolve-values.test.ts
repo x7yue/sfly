@@ -8,7 +8,7 @@ import {
 	resolveInputs,
 } from "../src/index.js";
 
-// 派发前解析节点输入：解析出来的输入按写成 JSON 的字节数记账，超过上限就停。
+// 节点输入的解析：引用被替换成实际值，超过限制时被拒绝。
 
 const LIMIT = 4 * 1024 * 1024;
 const HIGH = "\ud800";
@@ -20,7 +20,7 @@ const scopeOf = (params: Record<string, unknown>): ResolveScope => ({
 });
 const realBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
 
-/** 自己数出来的连接处：相邻两个片段，左边以高代理项结尾、右边以低代理项开头。 */
+/** 辅助函数：期望值。 */
 function seamsOf(fragments: readonly string[]): number {
 	const parts = fragments.filter((p) => p.length > 0);
 	let seams = 0;
@@ -34,7 +34,7 @@ function seamsOf(fragments: readonly string[]): number {
 
 const REF = "${{params.a}}";
 
-/** 最紧的排布：开头一个高代理项，n 个引用，引用之间夹字面量，结尾一个低代理项；模板共 15n 个字符。 */
+/** 生成一个混合输入。 */
 function dense(n: number): { template: string; fragments: string[] } {
 	const value = LOW + HIGH;
 	const fragments: string[] = [HIGH];
@@ -61,7 +61,7 @@ function resolveWith(
 	return { result: resolveInputs(inputs, scopeOf(params), budget), budget };
 }
 
-describe("没有连接处合成字符时，记账的字节数就是解析结果写成 JSON 的字节数", () => {
+describe("普通输入的结果与 JSON.stringify 一致", () => {
 	const cases: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
 		["普通输入", { a: "x", b: 1, c: true, d: null, e: [1, "two", { three: 3 }] }, {}],
 		["内嵌引用", { a: `前${REF}后` }, { a: "值" }],
@@ -79,7 +79,7 @@ describe("没有连接处合成字符时，记账的字节数就是解析结果�
 	});
 });
 
-describe("写法特殊的值：记账的字节数和 JSON.stringify 的结果逐项一致", () => {
+describe("写法特殊的值的结果与 JSON.stringify 一致", () => {
 	function withHole(): unknown[] {
 		const array = [1, 0, 3];
 		delete array[1];
@@ -104,12 +104,12 @@ describe("写法特殊的值：记账的字节数和 JSON.stringify 的结果逐
 	];
 	it.each(cases)("%s", (_name, inputs, written) => {
 		const { result, budget } = resolveWith(inputs, { x: "值" });
-		// 引用换成值之后写成 JSON 的字节数。
+		// 引用换成值之后的结果。
 		expect(budget.used).toBe(realBytes(written ?? inputs));
 		expect(budget.used).toBe(realBytes(result));
 	});
 
-	it.each(cases)("%s：额度恰好等于字节数时通过，少 1 字节时停", (_name, inputs) => {
+	it.each(cases)("%s：边界两侧的行为", (_name, inputs) => {
 		const params = { x: "值" };
 		const exact = resolveWith(inputs, params).budget.used;
 		expect(resolveWith(inputs, params, exact).budget.used).toBe(exact);
@@ -163,7 +163,7 @@ describe("写法特殊的值：记账的字节数和 JSON.stringify 的结果逐
 		}
 	});
 
-	it("bigint、带 toJSON 的对象、包装类型的对象：不能量，按超限处理", () => {
+	it("bigint、带 toJSON 的对象、包装类型的对象按超过限制处理", () => {
 		const bad: unknown[] = [
 			1n,
 			new Date(0),
@@ -186,7 +186,7 @@ describe("写法特殊的值：记账的字节数和 JSON.stringify 的结果逐
 	});
 });
 
-describe("上限的边界：恰好等于上限通过，多 1 字节就停", () => {
+describe("限制的边界", () => {
 	it.each([
 		["内嵌引用", { v: "p${{params.pad}}" }],
 		["整值引用", { v: "${{params.pad}}" }],
@@ -208,8 +208,8 @@ describe("上限的边界：恰好等于上限通过，多 1 字节就停", () =
 	});
 });
 
-describe("失败之后：记满、之后的解析立即停", () => {
-	it("used 记满到 limit，不超过", () => {
+describe("失败之后的行为", () => {
+	it("失败时 used 等于 limit", () => {
 		const budget = new ResolveBudget(100);
 		expect(() => resolveInputs({ a: "x".repeat(200) }, scopeOf({}), budget)).toThrow(
 			InputsTooLargeError,
@@ -218,7 +218,7 @@ describe("失败之后：记满、之后的解析立即停", () => {
 		expect(budget.exhausted).toBe(true);
 	});
 
-	it("同一份预算再解析：什么都不读、立即抛", () => {
+	it("同一份再解析：同样失败", () => {
 		const budget = new ResolveBudget(100);
 		expect(() => resolveInputs({ a: "x".repeat(200) }, scopeOf({}), budget)).toThrow();
 		const visited = budget.visited;
@@ -229,7 +229,7 @@ describe("失败之后：记满、之后的解析立即停", () => {
 		expect(budget.used).toBe(100);
 	});
 
-	it("没超限时多次解析共用预算：累加", () => {
+	it("未超过限制时多次解析的结果累加", () => {
 		const budget = new ResolveBudget(1000);
 		resolveInputs({ a: "x" }, scopeOf({}), budget);
 		const first = budget.used;
@@ -237,7 +237,7 @@ describe("失败之后：记满、之后的解析立即停", () => {
 		expect(budget.used).toBe(first * 2);
 	});
 
-	it("引用无效是另一类错误：不记满", () => {
+	it("引用无效是另一类错误", () => {
 		const budget = new ResolveBudget(1000);
 		expect(() => resolveInputs({ a: "${{params.nope}}" }, scopeOf({}), budget)).toThrow(
 			InvalidReferenceError,
@@ -246,17 +246,17 @@ describe("失败之后：记满、之后的解析立即停", () => {
 	});
 });
 
-describe("每个内嵌引用的字符串只记一次账", () => {
-	it("charge 对这个字符串只调一次", () => {
+describe("处理函数的调用次数", () => {
+	it("内嵌引用的字符串", () => {
 		const budget = new ResolveBudget(LIMIT);
 		const charge = vi.spyOn(budget, "charge");
 		resolveInputs({ a: `x${REF}y${REF}z` }, scopeOf({ a: "v" }), budget);
-		// 对象一次、字符串一次。
+		// 与输入的结构对应。
 		expect(charge).toHaveBeenCalledTimes(2);
 		expect(budget.used).toBe(realBytes({ a: "xvyvz" }));
 	});
 
-	it("整值引用、普通字符串、标量各记一次", () => {
+	it("整值引用、普通字符串、标量", () => {
 		const budget = new ResolveBudget(LIMIT);
 		const charge = vi.spyOn(budget, "charge");
 		resolveInputs({ a: REF, b: "s", c: 3 }, scopeOf({ a: [1] }), budget);
@@ -264,7 +264,7 @@ describe("每个内嵌引用的字符串只记一次账", () => {
 	});
 });
 
-describe("相邻片段合成一个字符的连接处：每个连接处多算 8 字节，多算的上界", () => {
+describe("含特殊字符的输入与对照结果一致", () => {
 	const countFor = (n: number) => {
 		const { template, fragments } = dense(n);
 		const budget = new ResolveBudget(1 << 28);
@@ -272,7 +272,7 @@ describe("相邻片段合成一个字符的连接处：每个连接处多算 8 �
 		return { template, fragments, budget, result };
 	};
 
-	it.each([1, 2, 1000])("n = %i：多算恰为 8 × 连接处数、连接处数 2n", (n) => {
+	it.each([1, 2, 1000])("n = %i：结果与对照一致", (n) => {
 		const { fragments, budget, result } = countFor(n);
 		const seams = seamsOf(fragments);
 		expect(seams).toBe(2 * n);
@@ -280,7 +280,7 @@ describe("相邻片段合成一个字符的连接处：每个连接处多算 8 �
 		expect(budget.used - realBytes(result)).toBe(16 * n);
 	});
 
-	it("最紧的样本：放在文字总长的上限里，多算等于上界", () => {
+	it("限制边界上的混合输入", () => {
 		const n = Math.floor((INPUT_TEMPLATE_MAX_CHARS - 1) / 15);
 		expect(n).toBe(69_905);
 		const { template, fragments, budget, result } = countFor(n);
@@ -294,7 +294,7 @@ describe("相邻片段合成一个字符的连接处：每个连接处多算 8 �
 		expect(realBytes(result)).toBeGreaterThanOrEqual(budget.used / 3);
 	});
 
-	it("空值引用隔开的字面量：连接处数不超过上界，且比最紧样本少得多", () => {
+	it("空值引用隔开的字面量", () => {
 		const gap = "${{params.empty}}";
 		const parts: string[] = [];
 		let template = "";
@@ -312,7 +312,7 @@ describe("相邻片段合成一个字符的连接处：每个连接处多算 8 �
 		expect(seams).toBeLessThan(Math.floor((2 * template.length) / 15));
 	});
 
-	it("随机：多算恰为 8 × 自己数的连接处数，且每个字符串的连接处数不超过上界", () => {
+	it("随机输入与对照一致", () => {
 		let seed = 12345;
 		const random = () => {
 			seed = (seed * 1103515245 + 12345) & 0x7fffffff;
@@ -344,14 +344,14 @@ describe("相邻片段合成一个字符的连接处：每个连接处多算 8 �
 	});
 });
 
-describe("连接处多算时边界上：边界上的两侧", () => {
+describe("含特殊字符的输入在边界两侧", () => {
 	const MAX_SEAM_REFS = Math.floor((INPUT_TEMPLATE_MAX_CHARS - 17) / 15);
 
 	function inputsFor(n: number) {
 		return { k: dense(n).template, p: "${{params.pad}}" };
 	}
 
-	it("可构造的最大连接处数下：真实字节 B − 8s 通过，多 1 字节被拒，窗口宽度恰为 8s", () => {
+	it("边界两侧的行为（一）", () => {
 		const n = MAX_SEAM_REFS;
 		expect(n).toBe(69_903);
 		const s = 2 * n;
@@ -376,8 +376,8 @@ describe("连接处多算时边界上：边界上的两侧", () => {
 	});
 });
 
-describe("没有连接处合成字符时的边界", () => {
-	it("真实字节恰为上限通过，多 1 字节被拒，被拒时 used 记满", () => {
+describe("普通输入在边界两侧", () => {
+	it("边界两侧的行为（二）", () => {
 		const lengthFor = (n: number) => ({ a: "x".repeat(n) });
 		const inputs = { k: `a${REF}` };
 		const overhead = realBytes(
@@ -397,8 +397,8 @@ describe("没有连接处合成字符时的边界", () => {
 	});
 });
 
-describe("输入表达式的文字总长上限", () => {
-	it("恰好等于上限通过，多 1 个字符被拒", () => {
+describe("输入表达式的长度限制", () => {
+	it("边界两侧的行为", () => {
 		const n = Math.floor((INPUT_TEMPLATE_MAX_CHARS - 1) / 15);
 		const pass = new ResolveBudget(1 << 28);
 		resolveInputs({ k: dense(n).template }, scopeOf({ a: "" }), pass);
@@ -417,7 +417,7 @@ describe("输入表达式的文字总长上限", () => {
 		expect(budget.templateChars).toBeLessThanOrEqual(INPUT_TEMPLATE_MAX_CHARS);
 	});
 
-	it("键也算，分在多个输入里的文字合起来算", () => {
+	it("键和多个输入里的表达式一起判断", () => {
 		const budget = new ResolveBudget(1 << 28, { templateLimit: 10 });
 		expect(() => resolveInputs({ ab: "cdef", gh: "ijk" }, scopeOf({}), budget)).toThrow(
 			InputsTooLargeError,
@@ -427,7 +427,7 @@ describe("输入表达式的文字总长上限", () => {
 		expect(ok.templateChars).toBe(10);
 	});
 
-	it("每次解析重新计数", () => {
+	it("每次调用独立判断", () => {
 		const budget = new ResolveBudget(1 << 28, { templateLimit: 10 });
 		resolveInputs({ ab: "cdef" }, scopeOf({}), budget);
 		resolveInputs({ ab: "cdef" }, scopeOf({}), budget);
@@ -435,8 +435,8 @@ describe("输入表达式的文字总长上限", () => {
 	});
 });
 
-describe("超限的错误：只带大小，不带值", () => {
-	it("列出已处理完的最大的几个顶层输入", () => {
+describe("超过限制的错误不带值", () => {
+	it("错误里带有输入概况", () => {
 		const budget = new ResolveBudget(2000);
 		let thrown: unknown;
 		try {
@@ -467,25 +467,24 @@ describe("超限的错误：只带大小，不带值", () => {
 	});
 });
 
-describe("分配之前先记账、再调用探针", () => {
-	it("内嵌引用的字符串：探针的参数是码元数，调用时已记账", () => {
+describe("测试回调", () => {
+	it("内嵌引用的字符串的回调", () => {
 		const seen: Array<{ size: number; used: number }> = [];
 		const budget = new ResolveBudget(LIMIT);
 		budget.onAllocate = (size) => seen.push({ size, used: budget.used });
 		resolveInputs({ k: `ab${REF}cd` }, scopeOf({ a: "XYZ" }), budget);
 		expect(seen.map((s) => s.size)).toEqual([1, 7]);
-		// 对象的框架记账之后调探针；字符串记账之后调探针。
 		expect(seen[1]?.used).toBe(budget.used);
 	});
 
-	it("容器：探针的参数是元素个数或键的个数", () => {
+	it("容器的回调", () => {
 		const sizes: number[] = [];
 		const budget = new ResolveBudget(LIMIT, { onAllocate: (size) => sizes.push(size) });
 		resolveInputs({ a: [1, 2, 3], b: { c: 1, d: 2 } }, scopeOf({}), budget);
 		expect(sizes).toEqual([2, 3, 2]);
 	});
 
-	it("探针的累计不超过记账的字节数", () => {
+	it("回调的累计与统计一致", () => {
 		let total = 0;
 		const budget = new ResolveBudget(LIMIT, { onAllocate: (size) => (total += size) });
 		resolveInputs({ a: [1, 2, 3], b: `x${REF}` }, scopeOf({ a: "yy" }), budget);

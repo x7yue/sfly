@@ -9,10 +9,9 @@ import type { PreflightProblem } from "./preflight.js";
 import { fixedSecretSizeProblem, secretSizeProblem, secretValueList } from "./secret-size.js";
 import type { TriggerPreset } from "./withheld-secrets.js";
 
-/** 预检最多检查的预设个数。 */
 const PREFLIGHT_PRESET_SCAN_MAX = 64;
 
-/** 预设里直接给的值也记进预算；记不下时返回 false，剩下的预设不再检查。 */
+/** 检查预设里直接给的值；不通过时返回 false，剩下的预设不再检查。 */
 function chargePresetValues(budget: ResolveBudget, values: Record<string, unknown>): boolean {
 	const size = jsonBytes(values, budget.remaining);
 	if (!size.complete) return false;

@@ -101,8 +101,7 @@ export function jsonStringBytes(value: string, max: number): BoundedBytes {
 }
 
 /**
- * `value` 的 `[from, to)` 段写成 JSON 之后的内容字节数（不含引号），按块数、超过 `max` 就停止。
- * 这一段的两端当作字符串的两端。
+ * `value` 的 `[from, to)` 段的 JSON 序列化结果（不含引号）。这一段的两端当作字符串的两端。
  */
 export function jsonRangeBytes(value: string, from: number, to: number, max: number): BoundedBytes {
 	const length = to - from;
@@ -141,8 +140,7 @@ export const omittedInJson = (value: unknown): boolean =>
 	value === undefined || typeof value === "function" || typeof value === "symbol";
 
 /**
- * 不去复现 `JSON.stringify` 写法的值：bigint（stringify 会抛错）、带 `toJSON` 的对象（Date 等）、包装类型的对象。
- * 遇到它们按「不能量」处理：扫描停止，返回不完整的结果，调用方只能往拒绝的方向走。
+ * 这里不处理的值：bigint（stringify 会抛错）、带 `toJSON` 的对象（Date 等）、包装类型的对象。
  */
 export function unmeasurableJson(value: unknown): boolean {
 	if (typeof value === "bigint") return true;
@@ -215,7 +213,7 @@ export function scanJson(value: unknown, budget: DiagnosticBudget): JsonSize {
 		}
 		const [key, child] = next.value;
 		const inArray = key === undefined;
-		// 对象里这样的属性整个省略（键、冒号、逗号都不写）。
+		// 对象里这样的属性整个省略。
 		if (!inArray && omittedInJson(child)) {
 			budget.visit();
 			continue;

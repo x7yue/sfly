@@ -8,7 +8,7 @@ import {
 	UTF8_CHUNK_UNITS,
 } from "../src/index.js";
 
-// 字符串和字符串片段写成 JSON 之后的字节数：和 `JSON.stringify` 的真实结果对照。
+// 字符串和字符串片段的 JSON 序列化结果：和 `JSON.stringify` 的真实结果对照。
 
 const bytesOf = (text: string): number => Buffer.byteLength(text);
 const NO_LIMIT = Number.MAX_SAFE_INTEGER;
@@ -34,13 +34,13 @@ const SAMPLES = [
 describe("jsonStringBytes", () => {
 	it.each(
 		SAMPLES.map((s, i) => [i, s] as const),
-	)("样本 %i 的字节数和 JSON.stringify 一致", (_i, text) => {
+	)("样本 %i 的结果和 JSON.stringify 一致", (_i, text) => {
 		const counted = jsonStringBytes(text, NO_LIMIT);
 		expect(counted.complete).toBe(true);
 		expect(counted.bytes).toBe(bytesOf(JSON.stringify(text)));
 	});
 
-	it("超过额度时停止，返回的是大于额度的下界", () => {
+	it("超过限制时结果不完整", () => {
 		const text = "a".repeat(UTF8_CHUNK_UNITS * 3);
 		const counted = jsonStringBytes(text, UTF8_CHUNK_UNITS);
 		expect(counted.complete).toBe(false);
@@ -50,7 +50,7 @@ describe("jsonStringBytes", () => {
 });
 
 describe("jsonRangeBytes", () => {
-	it("整段等于去掉两个引号的 JSON 字节数", () => {
+	it("整段的结果等于 JSON.stringify 去掉两个引号", () => {
 		for (const text of SAMPLES) {
 			const counted = jsonRangeBytes(text, 0, text.length, NO_LIMIT);
 			expect(counted.complete).toBe(true);
@@ -81,24 +81,24 @@ describe("jsonRangeBytes", () => {
 		}
 	});
 
-	it("空区间是 0 字节", () => {
+	it("空区间的结果为空", () => {
 		expect(jsonRangeBytes("abc", 2, 2, 0)).toEqual({ bytes: 0, units: 0, complete: true });
 	});
 
-	it("超过额度时停止", () => {
+	it("区间超过限制时结果不完整", () => {
 		const text = "a".repeat(UTF8_CHUNK_UNITS * 3);
 		const counted = jsonRangeBytes(text, 0, text.length, UTF8_CHUNK_UNITS);
 		expect(counted.complete).toBe(false);
 		expect(counted.units).toBeLessThanOrEqual(text.length);
 	});
 
-	it("区间的长度超过额度时一个码元也不读", () => {
+	it("区间的长度超过限制时结果不完整", () => {
 		const counted = jsonRangeBytes("a".repeat(100), 0, 100, 10);
 		expect(counted).toMatchObject({ complete: false, units: 0 });
 	});
 });
 
-// 整个值写成 JSON 之后的字节数：和 `JSON.stringify` 的真实结果逐项对照，包括写法特殊的值。
+// 整个值的 JSON 序列化结果：和 `JSON.stringify` 的真实结果逐项对照，包括写法特殊的值。
 
 const real = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
 
@@ -125,18 +125,18 @@ const VALUES: Array<[string, unknown]> = [
 ];
 
 describe("scanJson / jsonBytes", () => {
-	it.each(VALUES)("%s：字节数和 JSON.stringify 一致", (_name, value) => {
+	it.each(VALUES)("%s：结果和 JSON.stringify 一致", (_name, value) => {
 		const counted = jsonBytes(value, Number.MAX_SAFE_INTEGER);
 		expect(counted).toEqual({ bytes: real(value), complete: true });
 	});
 
-	it.each(VALUES)("%s：额度恰好等于字节数时完整，少 1 字节时不完整", (_name, value) => {
+	it.each(VALUES)("%s：边界两侧的结果", (_name, value) => {
 		const exact = real(value);
 		expect(jsonBytes(value, exact)).toEqual({ bytes: exact, complete: true });
 		expect(jsonBytes(value, exact - 1).complete).toBe(false);
 	});
 
-	it("扣掉的额度恰好是字节数（被省略的属性不多扣）", () => {
+	it("统计结果和真实结果一致（含被省略的属性）", () => {
 		for (const [, value] of VALUES) {
 			const budget = new DiagnosticBudget(real(value));
 			expect(scanJson(value, budget).complete).toBe(true);
@@ -144,7 +144,7 @@ describe("scanJson / jsonBytes", () => {
 		}
 	});
 
-	it("bigint、带 toJSON 的对象、包装类型的对象不能量：不完整，不会放行", () => {
+	it("bigint、带 toJSON 的对象、包装类型的对象的结果不完整", () => {
 		const unmeasurable: unknown[] = [
 			1n,
 			[1n],

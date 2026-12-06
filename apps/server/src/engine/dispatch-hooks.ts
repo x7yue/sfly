@@ -56,7 +56,7 @@ export interface DispatchHooks {
 	afterMask?: (tally: MaskTally, inputs: Record<string, unknown>) => void;
 	/** 解析任务输入之后（成功或失败）调用。 */
 	afterResolve?: (budget: ResolveBudget) => void;
-	/** 一次触发用的解析预算；给了就用它（测试用）。 */
+	/** 一次触发用的解析设置；给了就用它（测试用）。 */
 	newTriggerBudget?: () => ResolveBudget;
 	/** 控制面要写的一行错误日志；给了就先交给它（测试收集用）。 */
 	log?: (message: string) => void;

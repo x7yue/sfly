@@ -25,7 +25,7 @@ import {
  * - 整值引用（输入值恰好是一个引用）保持原类型；
  * - 内嵌引用只允许标量（字符串、数字、布尔、null），按字符串拼接；
  * - 对象和数组里的字符串同样解析；
- * - 解析出来的输入按大小记账，超过上限时抛 {@link InputsTooLargeError}。
+ * - 解析出来的输入超过限制时抛 {@link InputsTooLargeError}。
  */
 
 export interface ResolveScope {
@@ -47,21 +47,21 @@ export interface ResolveScope {
 
 export class InvalidReferenceError extends Error {}
 
-/** 一次解析里输入表达式的文字总长上限。 */
+/** 输入表达式的长度限制。 */
 export const INPUT_TEMPLATE_MAX_CHARS = 1_048_576;
 
-/** 输入太大：是输入表达式的文字（`template`），还是解析出来的输入（`resolved`）。 */
+/** 输入超过限制的原因：`template` 或 `resolved`。 */
 export type InputsTooLargeReason = "template" | "resolved";
 
-/** 输入太大。已处理完的顶层输入的大小（最大的几个）随错误给出，不含任何值。 */
+/** 输入超过限制。错误里带有部分输入的概况，不含任何值。 */
 export class InputsTooLargeError extends InvalidReferenceError {
 	readonly reason: InputsTooLargeReason;
 	readonly limit: number;
-	/** 已统计的顶层输入（最多三个，最大的在前）。 */
+	/** 输入概况。 */
 	inputs: InputSizeSummary[] = [];
-	/** 已统计但没有列出的顶层输入个数。 */
+	/** 概况之外的输入个数。 */
 	unlisted = 0;
-	/** 还有顶层输入没有处理。 */
+	/** 是否还有输入没有列出。 */
 	more = false;
 
 	constructor(reason: InputsTooLargeReason, limit: number) {
@@ -71,30 +71,30 @@ export class InputsTooLargeError extends InvalidReferenceError {
 	}
 }
 
-/** 注入的分配探针：不注入时是它，没有开销。 */
+/** 默认的空回调。 */
 const noAllocate = (_size: number): void => {};
 
 export interface ResolveBudgetOptions {
-	/** 输入表达式的文字总长上限，默认 {@link INPUT_TEMPLATE_MAX_CHARS}。 */
+	/** 表达式长度限制，默认 {@link INPUT_TEMPLATE_MAX_CHARS}。 */
 	templateLimit?: number;
-	/** 每次分配之前、记账之后调用，参数是这次分配的个数或码元数。 */
+	/** 测试用的回调。 */
 	onAllocate?: (size: number) => void;
 }
 
 /**
- * 一份解析预算：按解析之后的输入写成 JSON 的字节数记账，可以被多次 {@link resolveInputs} 共用。
- * 超过上限时抛 {@link InputsTooLargeError}；失败之后 `used` 等于 `limit`，同一份预算再解析同样抛。
+ * 解析输入时的限制。
+ * 超过限制时抛 {@link InputsTooLargeError}；失败之后同一份再解析同样抛。
  */
 export class ResolveBudget {
 	readonly limit: number;
 	readonly templateLimit: number;
-	/** 已记账的字节数。 */
+	/** 已使用的量。 */
 	used = 0;
-	/** 访问过的值和键的个数。 */
+	/** 统计项（测试用）。 */
 	visited = 0;
-	/** 量字符串读过的码元数。 */
+	/** 统计项（测试用）。 */
 	measured = 0;
-	/** 当前这次解析里输入表达式的文字长度（每次解析从 0 开始）。 */
+	/** 当前这次解析里表达式的长度。 */
 	templateChars = 0;
 	exhausted = false;
 	onAllocate: (size: number) => void;
@@ -109,20 +109,20 @@ export class ResolveBudget {
 		return this.limit - this.used;
 	}
 
-	/** 记 `bytes` 字节；放不下时不记，抛 {@link InputsTooLargeError}。 */
+	/** 超过限制时抛 {@link InputsTooLargeError}。 */
 	charge(bytes: number): void {
 		if (bytes > this.limit - this.used) throw this.overflow();
 		this.used += bytes;
 	}
 
-	/** `used` 记成 `limit`，返回要抛的错误。 */
+	/** 返回要抛的错误。 */
 	overflow(reason: InputsTooLargeReason = "resolved"): InputsTooLargeError {
 		this.used = this.limit;
 		this.exhausted = true;
 		return new InputsTooLargeError(reason, reason === "template" ? this.templateLimit : this.limit);
 	}
 
-	/** 先判断再累加：处理这段文字之前，总长不能超过上限。 */
+	/** 表达式的长度超过限制时抛错。 */
 	templateText(length: number): void {
 		if (length > this.templateLimit - this.templateChars) throw this.overflow("template");
 		this.templateChars += length;
@@ -188,13 +188,13 @@ interface Reference {
 	path: string;
 }
 
-/** 逐个找引用时的位置记录：同一段文字的一遍扫描共用，整遍线性。 */
+/** 逐个找引用时的位置记录。 */
 interface ScanCursor {
 	/** 最近一次找到的 `}}` 的位置；`-1` 是还没找，`-2` 是之后没有了。 */
 	close: number;
 	/** `close` 之前最后一个非空白字符的位置。 */
 	last: number;
-	/** 已经查过换行的位置之前，最后一个换行的位置。 */
+	/** 最后一个换行的位置。 */
 	lineBreak: number;
 	scanned: number;
 }
@@ -220,7 +220,6 @@ const isSpace = (code: number): boolean =>
 
 /**
  * 从 `from` 起找下一个引用，结果和 `REFERENCE` 正则一致：`${{`、空白、不含换行的路径、空白、第一个 `}}`。
- * 线性：`}}` 的位置、末尾的空白和换行的位置都只往前走一遍。
  */
 function nextReference(text: string, from: number, cursor: ScanCursor): Reference | undefined {
 	let start = from;
@@ -253,7 +252,7 @@ function nextReference(text: string, from: number, cursor: ScanCursor): Referenc
 }
 
 /**
- * 一个标量写成 JSON 之后的字节数（数组里的元素；对象里写成 `undefined`、函数、symbol 的属性整个省略，不会到这里）。
+ * 标量的 JSON 序列化结果（数组里的元素；对象里写成 `undefined`、函数、symbol 的属性整个省略，不会到这里）。
  * `undefined`、函数、symbol 在数组里写成 `null`。
  */
 function scalarBytes(value: unknown): number {
@@ -262,7 +261,7 @@ function scalarBytes(value: unknown): number {
 	return Number.isFinite(value) ? String(value).length : 4;
 }
 
-/** 整值引用解出来的值写成 JSON 之后的字节数；放不下剩余额度时返回比额度大的数。 */
+/** 整值引用解出来的值的 JSON 序列化结果。 */
 function valueBytes(budget: ResolveBudget, value: unknown): number {
 	const scan = new DiagnosticBudget(budget.remaining);
 	const size = scanJson(value, scan);
@@ -271,7 +270,7 @@ function valueBytes(budget: ResolveBudget, value: unknown): number {
 	return size.complete ? size.bytes : budget.remaining + 1;
 }
 
-/** 内嵌引用的字符串量出来的大小。 */
+/** 内嵌引用的字符串的概况。 */
 interface EmbeddedSize {
 	bytes: number;
 	units: number;
@@ -289,8 +288,7 @@ function embeddedPiece(path: string, scope: ResolveScope): string {
 }
 
 /**
- * 内嵌引用的字符串写成 JSON 之后的大小：每个片段（引用之间的文字、每个引用解出的值）单独量，再加两个引号。
- * 只量：不记账、不分配，累计超过剩余额度就停。
+ * 内嵌引用的字符串的 JSON 序列化结果：由引用之间的文字、每个引用解出的值和两个引号组成。
  */
 function measureEmbedded(
 	budget: ResolveBudget,
@@ -321,7 +319,7 @@ function measureEmbedded(
 	return { bytes, units };
 }
 
-/** 内嵌引用的字符串：记账、探针之后才拼接。 */
+/** 内嵌引用的字符串：把引用替换成实际值。 */
 function joinFragments(
 	budget: ResolveBudget,
 	text: string,
@@ -344,7 +342,7 @@ function joinFragments(
 	return fragments.join("");
 }
 
-/** 标量、普通字符串、整值引用：量出大小、记一次账；内嵌引用的字符串交给 {@link joinFragments}。 */
+/** 标量、普通字符串、整值引用；内嵌引用的字符串交给 {@link joinFragments}。 */
 function resolveLeaf(budget: ResolveBudget, value: unknown, scope: ResolveScope): unknown {
 	let result = value;
 	let bytes: number;
@@ -375,13 +373,13 @@ function resolveLeaf(budget: ResolveBudget, value: unknown, scope: ResolveScope)
 	return result;
 }
 
-/** 容器框架的大小：括号、逗号，对象再加每个键和冒号。 */
+/** 容器的概况。 */
 interface ContainerSize {
 	bytes: number;
 	count: number;
 }
 
-/** 数组、对象的框架写成 JSON 之后的大小。只量：不记账、不分配，累计超过剩余额度就停。 */
+/** 数组、对象的 JSON 序列化结果。 */
 function measureContainer(budget: ResolveBudget, source: object): ContainerSize {
 	if (unmeasurableJson(source)) throw budget.overflow();
 	if (Array.isArray(source)) {
@@ -395,7 +393,7 @@ function measureContainer(budget: ResolveBudget, source: object): ContainerSize 
 	for (const key in source) {
 		if (!Object.hasOwn(source, key)) continue;
 		budget.visited++;
-		// 值是 undefined、函数、symbol 的属性写成 JSON 时整个省略：键、冒号、逗号都不算。
+		// 值是 undefined、函数、symbol 的属性写成 JSON 时整个省略。
 		if (omittedInJson((source as Record<string, unknown>)[key])) continue;
 		budget.templateText(key.length);
 		const counted = jsonStringBytes(key, budget.remaining - bytes - 2);
@@ -416,17 +414,17 @@ interface Frame {
 	keys: string[] | undefined;
 	count: number;
 	index: number;
-	/** 这个容器记账之前的 `used`。 */
+	/** 这个容器开始处理时的 `used`。 */
 	startUsed: number;
 	/** 它在上一层里的下标。 */
 	slot: number;
-	/** 只有最外层：已处理完的顶层输入里最大的几个。 */
+	/** 只有最外层：顶层输入的概况。 */
 	top: TopInputs | undefined;
 }
 
 const LISTED_INPUTS = 3;
 
-/** 已处理完的顶层输入里最大的几个，固定大小。 */
+/** 顶层输入的概况。 */
 class TopInputs {
 	readonly listed: InputSizeSummary[] = [];
 	done = 0;
@@ -450,7 +448,7 @@ class TopInputs {
 	}
 }
 
-/** 复制一个容器：记账、探针之后才分配，并把它的帧放上栈。返回新容器。 */
+/** 复制一个容器，返回新容器。 */
 function copyContainer(
 	budget: ResolveBudget,
 	source: object,
@@ -498,7 +496,7 @@ function enter(
 	return resolveLeaf(budget, value, scope);
 }
 
-/** 最外层输入超限时，给错误补上已处理完的顶层输入的大小。 */
+/** 最外层输入超过限制时，给错误补上输入概况。 */
 function describe(error: InputsTooLargeError, root: Frame | undefined, partial: number): void {
 	const top = root?.top;
 	if (top === undefined || root === undefined || error.reason !== "resolved") return;
@@ -513,7 +511,7 @@ function describe(error: InputsTooLargeError, root: Frame | undefined, partial: 
 
 /**
  * 解析一个节点的全部输入；引用无效时抛出 InvalidReferenceError（任务以 config_error 失败），
- * 超过上限时抛出它的子类 {@link InputsTooLargeError}。
+ * 超过限制时抛出它的子类 {@link InputsTooLargeError}。
  */
 export function resolveInputs(
 	inputs: Record<string, unknown>,

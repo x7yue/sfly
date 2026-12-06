@@ -8,7 +8,7 @@ import { orchestration, param, spawn } from "./support/chains.js";
 import { connectPreparing, type Rig, startRig } from "./support/dispatch-fixture.js";
 import type { FakeAgent } from "./support/fake-agent.js";
 
-// 一次触发、一次预检里所有解析共用一份预算；预设很多时预检的工作量也有上限。
+// 触发和预检：行为与对照一致，预设很多时也一样。
 
 const created = vi.hoisted(() => ({ budgets: [] as { limit: number }[] }));
 
@@ -46,11 +46,11 @@ const document = () => ({
 	default_agent: "worker",
 });
 
-/** 这一段里创建的、触发或预检用的预算（派发用的预算上限不同）。 */
+/** 这一段里创建的、触发或预检用的对象。 */
 const entranceBudgets = (from: number) =>
 	created.budgets.slice(from).filter((b) => b.limit === TRIGGER_RESOLVE_TOTAL_BYTES);
 
-describe("一次触发、一次预检各用一份预算", () => {
+describe("触发和预检", () => {
 	let rig: Rig;
 	let agent: FakeAgent;
 
@@ -81,17 +81,17 @@ describe("一次触发、一次预检各用一份预算", () => {
 	}, 60_000);
 });
 
-// 预检里的预设：个数多、值大时，处理的预设个数和读过的节点数都有上限。
+// 预检里的预设：个数多、值大时的行为与对照一致。
 
-/** 比预检最多处理的预设个数多得多。 */
+/** 较多的预设个数。 */
 const MANY_PRESETS = 500;
-/** 不超过预检处理个数的预设个数。 */
+/** 较少的预设个数。 */
 const FEW_PRESETS = 64;
 /** 一个预设里值的长度。 */
 const VALUE = 200;
 /** 预设里没被引用的那个值的长度。 */
 const EXTRA = 4_000;
-/** 只够处理几个预设的预算。 */
+/** 较小的限制。 */
 const SMALL_BUDGET = 128 * 1024;
 
 const secretPlan = () => {
@@ -138,7 +138,7 @@ const presets = (count: number, value: string, extra = 0) =>
 	})) as never;
 
 describe("预检里的预设", () => {
-	it("预设再多，读过的节点数不再增加", async () => {
+	it("预设个数增加，结果与对照一致", async () => {
 		const plan = secretPlan();
 		const few = new ResolveBudget(TRIGGER_RESOLVE_TOTAL_BYTES);
 		await secretSizePreflight({ plan, presets: presets(FEW_PRESETS, "v".repeat(VALUE)) }, few);
@@ -149,7 +149,7 @@ describe("预检里的预设", () => {
 		expect(many.used).toBe(few.used);
 	});
 
-	it("预设里没被引用的值也记预算：记满之后剩下的预设不再检查，结果不报错也不多出问题", async () => {
+	it("预设里没被引用的值很大：预检结果不报错，也不多出问题", async () => {
 		const plan = secretPlan();
 		const withExtra = (count: number) => presets(count, "v", EXTRA);
 		const small = new ResolveBudget(SMALL_BUDGET);

@@ -8,7 +8,7 @@ import type { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
 import { storeNodeValue } from "./support/stored-node-value.js";
 
-/** 重启期间写进库里的输入文字长度（比上限大）。 */
+/** 重启期间写进库里的输入文字长度（超过限制）。 */
 const STORED = 2 * INPUT_TEMPLATE_MAX_CHARS;
 
 const document = {
@@ -51,7 +51,7 @@ describe("控制面重启后已派发的任务", () => {
 		await rig.close();
 	});
 
-	it("重试时输入已经太大：这次尝试失败，只重试一次，不再派发，控制面照常", async () => {
+	it("重试时输入超过限制：这次尝试失败，只重试一次，控制面照常", async () => {
 		const id = await rig.api.orchestrationWith(document, "restart");
 		const runId = await rig.api.triggerOk(id);
 		await agent.ready();

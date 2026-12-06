@@ -19,7 +19,7 @@ export interface Rig {
 	headCalls: { count: number };
 	/** 派发过程中生成任务令牌、精确编码消息的次数（空闲槽位为 0 时都不该发生）。 */
 	work: { tokens: number; encodes: number };
-	/** 每次解析任务输入之后的预算（成功、失败都有），按发生的先后。 */
+	/** 每次解析任务输入的结果（成功、失败都有），按发生的先后。 */
 	resolved: ResolveBudget[];
 	onRound: { current?: (stats: RoundStats) => void };
 	onHead: { current?: () => void };
@@ -33,7 +33,7 @@ export async function startRig(
 		limits?: Partial<DispatchLimits>;
 		cp?: Parameters<typeof startTestControlPlane>[0];
 		log?: string[];
-		/** 触发用的解析预算（不给时用默认的）。 */
+		/** 触发时用的解析设置（不给时用默认的）。 */
 		triggerBudget?: () => ResolveBudget;
 	} = {},
 ): Promise<Rig> {

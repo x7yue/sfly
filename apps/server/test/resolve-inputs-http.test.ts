@@ -7,24 +7,24 @@ import { eventually } from "./support/eventually.js";
 import type { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
 
-// 解析后的输入大小在上限边上：上限以内的交给后面的派发步骤，超过的在解析这一步就停。
+// 输入大小在限制两侧的行为：限制以内的照常运行，超过的以配置错误失败。
 
-/** 参数值的长度（同一个值被引用多次）。 */
+/** 参数值的长度。 */
 const PAD = 1_000_000;
 /** 引用的个数。 */
 const COPIES = 4;
-/** 离开上限一点点，后面的步骤也放得下。 */
+/** 与限制的差距。 */
 const MARGIN = 64 * 1024;
 
 const FIELDS = Array.from({ length: COPIES }, (_, i) => `f${i}`);
 const pad = "p".repeat(PAD);
 
-/** 解析之后的输入写成 JSON 的字节数，按填充文字的长度。 */
+/** 给定填充文字长度时的输入大小。 */
 const sizeWith = (fill: number): number =>
 	Buffer.byteLength(
 		JSON.stringify({ ...Object.fromEntries(FIELDS.map((f) => [f, pad])), fill: "x".repeat(fill) }),
 	);
-/** 让解析后的输入恰为 `target` 字节的填充文字长度。 */
+/** 让输入大小恰为 `target` 的填充文字长度。 */
 const fillFor = (target: number): number => target - sizeWith(0);
 
 const documentOf = (fill: number) => ({
@@ -50,7 +50,7 @@ const documentOf = (fill: number) => ({
 	packages: { typed: "1.0.0" },
 });
 
-describe("解析后的输入大小在上限边上", () => {
+describe("输入大小在限制两侧的行为", () => {
 	let rig: Rig;
 	let agent: FakeAgent;
 
@@ -78,7 +78,7 @@ describe("解析后的输入大小在上限边上", () => {
 		return { runId, resolvedBefore, roundsBefore };
 	};
 
-	it("输入大小比上限小一点：整条消息也放得下，照常派发", async () => {
+	it("输入略小于限制：照常派发", async () => {
 		const { runId, resolvedBefore } = await run(fillFor(MAX_SERVER_MESSAGE_BYTES - MARGIN));
 		const task = await agent.nextAssign({ timeoutMs: 60_000 });
 		expect(task.runId).toBe(runId);
@@ -87,7 +87,7 @@ describe("解析后的输入大小在上限边上", () => {
 		expect(budget?.exhausted).toBe(false);
 	}, 120_000);
 
-	it("输入大小恰好在上限：这一步通过，整条消息放不下，由后面的步骤拒绝", async () => {
+	it("输入大小恰好在限制处：任务以配置错误失败", async () => {
 		const { runId, resolvedBefore, roundsBefore } = await run(fillFor(MAX_SERVER_MESSAGE_BYTES));
 		await eventually(async () => {
 			expect((await rig.api.node(runId, "sink")).status).toBe("failed");
@@ -96,12 +96,11 @@ describe("解析后的输入大小在上限边上", () => {
 		const budget = rig.resolved.slice(resolvedBefore).at(-1);
 		expect(budget?.used).toBe(MAX_SERVER_MESSAGE_BYTES);
 		expect(budget?.exhausted).toBe(false);
-		// 走到了派发的后续步骤：数过输入。
 		expect(rig.rounds.slice(roundsBefore).some((s) => s.inputsScanWork > 0)).toBe(true);
 		await agent.expectNoAssign();
 	}, 120_000);
 
-	it("超过上限一个字节：在解析这一步就停，没有进入后面的步骤", async () => {
+	it("略大于限制：任务以配置错误失败", async () => {
 		const { runId, resolvedBefore, roundsBefore } = await run(
 			fillFor(MAX_SERVER_MESSAGE_BYTES) + 1,
 		);

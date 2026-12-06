@@ -8,11 +8,11 @@ import type { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
 import { storeNodeValue } from "./support/stored-node-value.js";
 
-/** 刚好放得进一次保存请求的输入文字长度（比上限略小）。 */
+/** 略小于限制的输入文字长度。 */
 const NEAR_LIMIT = INPUT_TEMPLATE_MAX_CHARS - 4096;
-/** 再追加这么多就超过上限。 */
+/** 追加之后超过限制的长度。 */
 const EXTRA = 8192;
-/** 存量版本里的输入文字长度（远大于上限）。 */
+/** 存量版本里的输入文字长度（超过限制）。 */
 const STORED = 3 * INPUT_TEMPLATE_MAX_CHARS;
 
 const documentOf = (inputs: Record<string, unknown>) => ({
@@ -29,7 +29,7 @@ const documentOf = (inputs: Record<string, unknown>) => ({
 	packages: { typed: "1.0.0" },
 });
 
-describe("节点输入在派发之前就处理完：输入太大的任务不进入后面的派发步骤", () => {
+describe("存量节点输入：超过限制的任务以配置错误失败", () => {
 	let rig: Rig;
 	let agent: FakeAgent;
 
@@ -51,8 +51,8 @@ describe("节点输入在派发之前就处理完：输入太大的任务不进�
 		await rig.close();
 	});
 
-	/** 触发一次运行，等节点失败，断言它没有进入派发之后的任何一步。 */
-	const expectStopsBeforeDispatch = async (scenario: string) => {
+	/** 触发一次运行，等节点失败，断言结果是配置错误、没有任务被下发。 */
+	const expectFailsWithConfigError = async (scenario: string) => {
 		const resolvedBefore = rig.resolved.length;
 		const tokens = rig.work.tokens;
 		const encodes = rig.work.encodes;
@@ -84,7 +84,7 @@ describe("节点输入在派发之前就处理完：输入太大的任务不进�
 			]),
 		).toHaveLength(0);
 
-		// 后面各步的工作量都是 0：没有生成令牌、没有编码、没有数过输入、没有构造消息。
+		// 没有额外的工作发生。
 		expect(rig.work.tokens).toBe(tokens);
 		expect(rig.work.encodes).toBe(encodes);
 		for (const round of rig.rounds.slice(roundsBefore)) {
@@ -95,13 +95,13 @@ describe("节点输入在派发之前就处理完：输入太大的任务不进�
 			expect(round.l2Bytes).toBe(0);
 			expect(round.maskUnits).toBe(0);
 		}
-		// 失败的那次解析把自己的预算记满了，之后没有再解析这个任务的输入。
+		// 这个任务只解析了一次。
 		const budgets = rig.resolved.slice(resolvedBefore);
 		expect(budgets).toHaveLength(1);
 		expect(budgets[0]?.used).toBe(budgets[0]?.limit);
 	};
 
-	it("输入文字略小于上限的节点照常派发", async () => {
+	it("输入文字略小于限制的节点照常派发", async () => {
 		const id = await rig.api.orchestrationWith(documentOf({ pad: "a".repeat(NEAR_LIMIT) }), "near");
 		const runId = await rig.api.triggerOk(id);
 		await agent.ready();
@@ -114,7 +114,7 @@ describe("节点输入在派发之前就处理完：输入太大的任务不进�
 		expect(round?.l1Units).toBeGreaterThan(0);
 	}, 60_000);
 
-	it("按操作改大之后的版本：节点失败，不进入派发的后续步骤", async () => {
+	it("按操作改大之后的版本：节点以配置错误失败", async () => {
 		const id = await rig.api.orchestrationWith(
 			documentOf({ pad: "a".repeat(NEAR_LIMIT) }),
 			"edited",
@@ -124,7 +124,7 @@ describe("节点输入在派发之前就处理完：输入太大的任务不进�
 			operations: [{ op: "set", node: "sink", field: "inputs.more", value: "b".repeat(EXTRA) }],
 		});
 		expect(edited.status, await edited.clone().text()).toBe(201);
-		await expectStopsBeforeDispatch(id);
+		await expectFailsWithConfigError(id);
 	}, 60_000);
 
 	it("复制出来的副本和恢复出来的版本同样处理", async () => {
@@ -137,7 +137,7 @@ describe("节点输入在派发之前就处理完：输入太大的任务不进�
 		const copied = await rig.api.post(`/orchestrations/${id}/copy`, { name: "copy" });
 		expect(copied.status, await copied.clone().text()).toBe(201);
 		const copyId = ((await copied.json()) as { id: string }).id;
-		await expectStopsBeforeDispatch(copyId);
+		await expectFailsWithConfigError(copyId);
 
 		const small = await rig.api.post(`/orchestrations/${id}/edits`, {
 			base_version: await rig.api.headVersion(id),
@@ -146,10 +146,10 @@ describe("节点输入在派发之前就处理完：输入太大的任务不进�
 		expect(small.status, await small.clone().text()).toBe(201);
 		const restored = await rig.api.post(`/orchestrations/${id}/versions/2/restore`, {});
 		expect(restored.status, await restored.clone().text()).toBe(201);
-		await expectStopsBeforeDispatch(id);
+		await expectFailsWithConfigError(id);
 	}, 120_000);
 
-	it("库里已有的版本：同样不进入派发的后续步骤，同批的其他任务照常派发", async () => {
+	it("库里已有的版本：同样以配置错误失败，同批的其他任务照常派发", async () => {
 		const stored = await rig.api.orchestrationWith(documentOf({ pad: "a" }), "stored");
 		await storeNodeValue(rig.cp.database.url, stored, "sink", "inputs", "pad", "a".repeat(STORED));
 		const normal = await rig.api.orchestrationWith(documentOf({ pad: "ok" }), "normal");
@@ -157,7 +157,7 @@ describe("节点输入在派发之前就处理完：输入太大的任务不进�
 		await agent.ready();
 		const task = await agent.nextAssign({ timeoutMs: 30_000 });
 		expect(task.runId).toBe(normalRun);
-		await expectStopsBeforeDispatch(stored);
+		await expectFailsWithConfigError(stored);
 	}, 60_000);
 
 	it("检查接口对输入很大的版本照常返回", async () => {

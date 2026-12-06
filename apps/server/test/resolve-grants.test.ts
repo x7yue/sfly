@@ -1,6 +1,6 @@
-// 会话触发的运行，触发时有一处输入的值查不出来（前面的映射已经把这次触发的解析预算用完），后来派发时才解析出
-// 一台没勾选的 Agent / 一个没勾选的飞书机器人：触发照常结束，派发时按运行上的勾选快照核对，没勾选的 Agent 不下发任何东西、
-// 任务以配置错误失败，响应、运行记录、日志里都没有它的名字；飞书机器人的有效性检查触发时跳过，发送时再核对。
+// 会话触发的运行，触发时有一处输入的值查不出来，后来才解析出一台没勾选的 Agent / 一个没勾选的飞书机器人：
+// 触发照常结束，按运行上的勾选快照核对，没勾选的 Agent 不下发任何东西、任务以配置错误失败，响应、运行记录、日志里
+// 都没有它的名字；飞书机器人的有效性检查触发时跳过，发送时再核对。
 // 真实控制面、真实 PostgreSQL、假 Agent、假飞书；会话和会话令牌直接写库造。
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -19,9 +19,9 @@ import { type FakeFeishu, startFakeFeishu } from "./support/fake-feishu.js";
 import { packageArchive, packageMetadata, publishInit } from "./support/package-archive.js";
 
 const JSON_HEADERS = { "content-type": "application/json" };
-/** 触发用的预算：小到前面那一处映射就把它用完。 */
+/** 触发时较小的限制。 */
 const TRIGGER_BUDGET = 64 * 1024;
-/** 前面那一处映射的长度（比触发的预算大，远小于派发的）。 */
+/** 前面那一处映射的长度（超过触发时的限制）。 */
 const FIRST = 96 * 1024;
 /** 只有一台没有勾选的 Agent / 一个机器人用到这个名字。 */
 const HIDDEN = "hidden-zq9x";
@@ -91,7 +91,7 @@ const document = (use: { package: string; node: string }) => ({
 	packages: { stub: "1.0.0", [use.package]: "1.0.0" },
 });
 
-describe("会话触发的运行：触发时查不出来的输入，派发时按勾选的快照核对", () => {
+describe("会话触发的运行：触发时查不出来的输入，之后按勾选的快照核对", () => {
 	let rig: Rig;
 	let budgets: ResolveBudget[];
 	let serverLog: string;
@@ -102,7 +102,7 @@ describe("会话触发的运行：触发时查不出来的输入，派发时按�
 	let hidden: FakeAgent;
 	let feishu: FakeFeishu;
 
-	/** 触发预算被用完的 rig（`exhausting`）或者默认预算的 rig。 */
+	/** 用较小限制的 rig（`exhausting`）或者默认限制的 rig。 */
 	const start = async (exhausting: boolean) => {
 		budgets = [];
 		serverLog = "";
@@ -172,7 +172,7 @@ describe("会话触发的运行：触发时查不出来的输入，派发时按�
 				[sessionId],
 			)
 		).length;
-	/** 触发的预算是在上限处用完的（前面那一处映射用完的），不是别的原因。 */
+	/** 触发时确实超过了限制，不是别的原因。 */
 	const exhausted = () => {
 		expect(budgets).toHaveLength(1);
 		expect(budgets[0]?.exhausted).toBe(true);
@@ -216,7 +216,7 @@ describe("会话触发的运行：触发时查不出来的输入，派发时按�
 	describe("没勾选的 Agent", () => {
 		const doc = () => document({ package: "pickers", node: "use" });
 
-		it("同一个场景、同样的参数：预算没有用完时触发就被拦下（403，不能批准）", async () => {
+		it("同一个场景、同样的参数：能查出来时触发就被拦下（403，不能批准）", async () => {
 			await start(false);
 			const id = await scenario(doc());
 			const { sessionId, token } = await session();
@@ -229,7 +229,7 @@ describe("会话触发的运行：触发时查不出来的输入，派发时按�
 			expect(budgets[0]?.exhausted).toBe(false);
 		}, 60_000);
 
-		it("触发的预算用完之后，取自 secret 参数的 Agent 查不出来：触发照常结束，派发时按快照拒绝，那台 Agent 什么都收不到", async () => {
+		it("触发时超过限制，取自 secret 参数的 Agent 查不出来：触发照常结束，之后按快照拒绝，那台 Agent 什么都收不到", async () => {
 			await start(true);
 			const id = await scenario(doc());
 			const { sessionId, token } = await session();
@@ -249,7 +249,7 @@ describe("会话触发的运行：触发时查不出来的输入，派发时按�
 			expect(use?.error?.message).toContain("不在触发时会话的勾选里");
 			expect(use?.attempts.map((a) => a.status)).toEqual(["failed"]);
 
-			// 没勾选的那台 Agent：没有收到任何派发；失败的任务没有租约、没有令牌。
+			// 没勾选的那台 Agent：什么都没收到。
 			await hidden.expectNoAssign();
 			const [task] = await taskRows(rig.cp.database.url, runId, "use");
 			expect(task?.status).toBe("failed");
