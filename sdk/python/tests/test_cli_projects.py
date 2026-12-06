@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import TerminalFile
 
 from sfly.cli import credentials, main, project_record
 from sfly.cli.client import Client
@@ -398,22 +399,25 @@ class TestLoginRecordsAProject:
         monkeypatch.setattr("builtins.input", lambda prompt="": next(it))
         return it
 
-    def test_in_a_terminal_several_projects_are_asked_for_by_id_on_stderr(
+    def test_in_a_terminal_several_projects_are_asked_for_by_id_on_the_terminal(
         self,
         server: FakeServer,
         home: Path,
+        terminal: TerminalFile,
         capsys: pytest.CaptureFixture[str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         server.projects = [project("alpha"), project("default")]
         answers = self.interactive(monkeypatch, ["nope", "", "alpha"])
         # 输错的标识重问，回车取提示里的 default；
-        # 列表和提问都在 stderr，--json 的 stdout 只有 JSON。
+        # 列表和提问都在终端上（不在 stderr），--json 的 stdout 只有 JSON。
         argv = ("login", "--server", server.url, "--login-name", "alice", "--json")
         code, out, err = run(capsys, monkeypatch, *argv)
         assert code == 0, err
         assert json.loads(out)["project"] == "default"
-        assert "alpha" in err and "没有 nope" in err and "命令默认用哪个项目" in err
+        shown = terminal.read()
+        assert "alpha" in shown and "没有 nope" in shown and "命令默认用哪个项目" in shown
+        assert "你能进这些项目" not in err and "没有 nope" not in err
         assert stored_project(server) == "default"
         # 再登录一次，上次记的还能进，不问（答案还剩 alpha 没用）。
         run(capsys, monkeypatch, *argv)
@@ -424,6 +428,7 @@ class TestLoginRecordsAProject:
         self,
         server: FakeServer,
         home: Path,
+        terminal: TerminalFile,
         capsys: pytest.CaptureFixture[str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -438,15 +443,17 @@ class TestLoginRecordsAProject:
         argv = ("login", "--server", server.url, "--login-name", "alice", "--json")
         code, out, err = run(capsys, monkeypatch, *argv)
         assert code == 0, err
-        assert "\x1b" not in err and "\u202e" not in err and "\x07" not in err
-        assert "\\u202e" in err  # 写成看得见的转义
-        assert "命令默认用哪个项目？输入项目标识，直接回车是 evil\\u202e：" in err
-        assert "r\\u202eole" in err
+        shown = terminal.read()
+        assert "\x1b" not in shown and "\u202e" not in shown and "\x07" not in shown
+        assert "\\u202e" in shown  # 写成看得见的转义
+        assert "命令默认用哪个项目？输入项目标识，直接回车是 evil\\u202e：" in shown
+        assert "r\\u202eole" in shown
 
     def test_a_numeric_project_id_is_taken_as_the_id_not_a_position(
         self,
         server: FakeServer,
         home: Path,
+        terminal: TerminalFile,
         capsys: pytest.CaptureFixture[str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -455,7 +462,7 @@ class TestLoginRecordsAProject:
         argv = ("login", "--server", server.url, "--login-name", "alice")
         code, _, err = run(capsys, monkeypatch, *argv)
         assert code == 0, err
-        assert "没有 1" in err
+        assert "没有 1" in terminal.read()
         assert stored_project(server) == "2"
 
     def test_logging_out_or_switching_login_while_choosing_never_touches_the_credentials(

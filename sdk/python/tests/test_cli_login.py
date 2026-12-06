@@ -22,6 +22,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
+from conftest import TerminalFile
 from serving import serve_in_background, stop_server
 
 import sfly.cli.client as client_module
@@ -990,20 +991,19 @@ class TestPlainHttpPasswordNote:
         self,
         home: Path,
         unreachable: list[str],
+        terminal: TerminalFile,
         capsys: pytest.CaptureFixture[str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """在终端里运行：先提示、再问密码（想放弃的人不用输完密码才看到）；发请求时不再重复。"""
-        import getpass
-
         asked: list[str] = []
 
         def fake_getpass(prompt: str = "") -> str:
-            asked.append(capsys.readouterr().err)  # 问密码的这一刻，标准错误里已经有什么
+            asked.append(terminal.read())  # 问密码的这一刻，终端上已经有什么
             return PASSWORD
 
         monkeypatch.setattr("sfly.cli.login._interactive", lambda: True)
-        monkeypatch.setattr(getpass, "getpass", fake_getpass)
+        monkeypatch.setattr("getpass.getpass", fake_getpass)
         code, _, err = run(
             capsys,
             monkeypatch,

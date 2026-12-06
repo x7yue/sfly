@@ -101,13 +101,13 @@ loginctl enable-linger "$(id -un)"
 
 在写节点包的机器上加 `--dev`，除了 Agent，再装好 uv（PATH 上没有时，装到 `~/.local/bin`）和 `sfly` 命令行 {{SFLY_VERSION}}（`uv tool install`，从控制面的 sfly 索引 `{{SFLY_URL}}/simple/` 安装）。**加 `--dev` 又不给 `--name` 时，这台 Agent 是你自己的开发 Agent**：装好 `sfly` 之后安装脚本用你的登录向控制面注册，名字由控制面按你的登录生成（`dev-<登录名>-<主机>`，主机是这台机器的主机名，不带域名，只留小写字母、数字和连字符），凭据记在你名下，一起写进 `agent.env`。名字里有你的登录名，所以不会和测试机上的 Agent、别人的开发 Agent 重名。
 
-注册要用你自己的身份，所以先准备好登录：在控制台账号菜单的「个人令牌」页签发一个个人令牌，读进环境变量（粘贴后回车，输入不显示）：
+注册要用你自己的身份，所以先准备好登录：在控制台账号菜单的「个人令牌」页签发一个个人令牌，再运行下面这一行：它会停下来等你粘贴令牌（粘贴后回车，输入不显示），然后运行安装脚本。写法的原因同「安装」一节：整条写成一行，放在括号（子 shell）里，装完之后你的交互 shell 里不留 `SFLY_API_TOKEN`（个人令牌的权限是整个账号）。要在 bash 里运行这一行：
 
 ```text
-read -rs SFLY_API_TOKEN && export SFLY_API_TOKEN
+(read -rs SFLY_API_TOKEN && export SFLY_API_TOKEN && curl -fsSL {{SFLY_URL}}/install.sh | sh -s -- --dev)
 ```
 
-然后运行：
+不想用个人令牌时，直接运行：
 
 ```sh
 curl -fsSL {{SFLY_URL}}/install.sh | sh -s -- --dev
@@ -115,9 +115,9 @@ curl -fsSL {{SFLY_URL}}/install.sh | sh -s -- --dev
 
 没有设置令牌时：在终端里运行，安装脚本让你 `sfly login`（问登录名和密码）再继续；没有终端（脚本、CI、不带 `-t` 的 ssh）就**直接失败**并写明怎么办，不会等着输入。失败时 Agent 二进制和 `sfly` 命令行已经装好，设置好令牌（或在这台机器上 `sfly login`）之后重新运行同一条命令即可。
 
-- **重新运行（升级）**：`agent.env` 里已经有开发 Agent 的名字（`dev-` 开头）和 **Agent 凭据**（`sfly_agt_` 开头）时沿用，不再注册（同一个人在同一个项目里用同一个主机名只能注册一次）；`agent.env` 里是共享令牌（旧版本装的）不算，照常注册新的。要换成新的：先 `sfly agent revoke-dev <名称>` 吊销旧凭据，再删掉 `agent.env` 里的 `SFLY_AGENT_NAME` 和 `SFLY_TOKEN` 两行，重新运行。
+- **重新运行（升级）**：`agent.env` 里已经有开发 Agent 的名字（`dev-` 开头）和 **Agent 凭据**（`sfly_agt_` 开头）时，安装前先核对已保存的凭据能否沿用；能沿用的不再注册（同一个人在同一个项目里用同一个主机名只能注册一次）；`agent.env` 里是共享令牌（旧版本装的）不算，照常注册新的。脚本提示不能沿用已保存的凭据时，按提示用 `--token`（或 `SFLY_TOKEN`）重新提供。要换成新的：先 `sfly agent revoke-dev <名称>` 吊销旧凭据，再删掉 `agent.env` 里的 `SFLY_AGENT_NAME` 和 `SFLY_TOKEN` 两行，重新运行。
 - **名字被占用**：注册时控制面回「已经有一台叫……」，安装脚本失败（Agent 二进制和 `sfly` 命令行已经装好，没有写 `agent.env`），写明办法，选一个后重新运行同一条命令：加 `--dev-host <另一个主机名>`，名字里「主机」那一段就用它（两台机器的主机名一样时用这个）；如果这个名字是你自己以前注册的开发 Agent（比如换了机器或删了 `agent.env`），先 `sfly agent revoke-dev <名称>` 吊销它再重新运行；如果它是旧版本 `--dev` 装的开发机的名字，请管理员为它签发凭据（`sfly agent credentials issue <名称>`），再用 `--dev --name <名称>` 重新运行，凭据经环境变量 `SFLY_TOKEN` 给。
-- **自己起名字**：`--dev --name <名称>` 照旧可用，这时不注册：`--token`（或 `SFLY_TOKEN`）要给管理员为这个名字签发的 Agent 凭据。
+- **自己起名字**：`--dev --name <名称>` 照旧可用，这时不注册：`--token`（或 `SFLY_TOKEN`）要给管理员为这个名字签发的 Agent 凭据；没给时，安装前核对 `agent.env` 里已保存的凭据能否沿用（见「配置与文件」）。
 - **旧版本装的**：以前 `--dev` 默认叫 `dev-<系统用户名>-<主机名>`、用共享令牌或没有凭据。重新运行现在的 `--dev` 会向控制面注册新的开发 Agent，名字是 `dev-<登录名>-<主机>`；旧名字那一行留在 Agent 列表里（离线），场景里选了旧名字的节点要改成新的。系统用户名恰好就是登录名、主机名也没变时，新名字和旧名字相同，控制面认为它是别人留下的（你名下没有过它的凭据），注册被拒绝，见上面的「名字被占用」：换 `--dev-host`，或者请管理员为旧名字签发凭据、用 `--dev --name <旧名称>` 保留旧名字。环境里还留着 `SFLY_TOKEN`（旧版本用来传共享令牌）时，`--dev` 不给 `--name` 会直接报错：先 `unset SFLY_TOKEN`，或者同时给 `--name`。
 
 安装脚本提示 `~/.local/bin` 不在 PATH 上时，把它加进 shell 配置（例如 `~/.bashrc`），当前终端里先执行：
@@ -189,7 +189,9 @@ sfly agent credentials revoke worker-1 <凭据 id>
 ~/.sfly/bin/sfly-agent --help
 ```
 
-改完 `agent.env` 后重启 Agent（`systemctl --user restart sfly-agent`）。重新运行安装脚本时只改写它管理的键（`SFLY_SERVER`、`SFLY_CONTROL_PLANE_URL`、`SFLY_AGENT_NAME`、`SFLY_TOKEN`、`SFLY_SLOTS`、`SFLY_LISTEN_PORT`、`SFLY_PUBLIC_ADDRESS`、`SFLY_NO_AUTO_UPDATE`、`SFLY_USER_AGENT`，以及镜像覆盖 `SFLY_INDEX_URL`、`SFLY_GITHUB_RELEASE_MIRROR`、`SFLY_PYTHON_INSTALL_MIRROR`），自己加的键保留；没有再传 `--token`、`--slots`、`--listen-port`、`--public-address`、`--no-auto-update`、没有再设置镜像环境变量时沿用原来的值。
+改完 `agent.env` 后重启 Agent（`systemctl --user restart sfly-agent`）。重新运行安装脚本时只改写它管理的键（`SFLY_SERVER`、`SFLY_CONTROL_PLANE_URL`、`SFLY_AGENT_NAME`、`SFLY_TOKEN`、`SFLY_SLOTS`、`SFLY_LISTEN_PORT`、`SFLY_PUBLIC_ADDRESS`、`SFLY_NO_AUTO_UPDATE`、`SFLY_USER_AGENT`，以及镜像覆盖 `SFLY_INDEX_URL`、`SFLY_GITHUB_RELEASE_MIRROR`、`SFLY_PYTHON_INSTALL_MIRROR`），自己加的键保留；没有再传 `--slots`、`--listen-port`、`--public-address`、`--no-auto-update`、没有再设置镜像环境变量时沿用原来的值。
+
+安装前会核对 `agent.env` 里已保存的凭据（`SFLY_TOKEN`）能否沿用。脚本提示不能沿用时，按提示用 `--token`（或 `SFLY_TOKEN`）重新提供，再运行同一条命令。
 
 任务目录里有任务的输入、输出、产物，以及标准输出 / 标准错误的副本 `stdout.log` / `stderr.log`（完整日志在控制面）。副本每个文件 8 MiB，写满后改名为 `stdout.log.1` / `stderr.log.1`（覆盖旧的）再写新文件，每个流最多占 16 MiB。任务结束、结果交给控制面后，任务目录默认保留 7 天：Agent 启动时和之后每小时删除超过保留期的目录。保留期按真实流逝的时长计算，修改 Agent 机器的系统时间不会让目录提前被删或一直不删；Agent 或机器重启后，已有的目录从启动时重新计时。用 `SFLY_TASK_DIR_RETENTION`（参数 `--task-dir-retention`）修改，例如在 `agent.env` 里加一行（改完重启 Agent）：
 
@@ -277,7 +279,7 @@ Agent 和控制面必须是同一个版本。控制面升级（或回滚）后�
 - 配置了不自动更新：安装时加 `--no-auto-update`（`agent.env` 里写入 `SFLY_NO_AUTO_UPDATE=1`；也可以自己写这一行再重启 Agent，值可以是 `1`/`true`/`yes`）。需要严格控制版本的机器这样设置，升级时自己重新运行安装命令，这个设置会保留；要恢复自动更新，删掉 `agent.env` 里的这一行再重启 Agent。
 - Agent 二进制不在 `$SFLY_HOME/bin`（默认 `~/.sfly/bin`）下（不是安装脚本安装的），或者这个目录不可写。
 
-手动升级就是重新运行安装命令，名称、凭据和原来一样。
+手动升级就是重新运行安装命令，名称、凭据和原来一样；脚本提示不能沿用已保存的凭据时，按提示重新提供（见「配置与文件」）。
 
 **最低支持的版本**：控制面只支持**上一个 Release** 起的 Agent（每次发版检查这一点；例如 0.5.0 的控制面支持 0.4.0 起的 Agent）。这是升级控制面之后旧 Agent 还能跑完手上的任务、再自动更新的范围（CI 的跨版本自更新测试保证它）。更旧的 Agent 连接时被拒绝（见「被控制面拒绝」），不能自动更新，要手动升级。所以**跳过一个以上的版本升级控制面之前，先把 Agent 升到控制面当前的版本**，或者升级之后到每台机器上手动升级。
 

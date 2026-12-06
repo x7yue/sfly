@@ -6,99 +6,24 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { makeTempDir } from "./support/temp-dir.js";
-import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
-
-/** 冒充 Agent 二进制的脚本：只回答 --version。 */
-const fakeAgent = (arch: string) => `#!/bin/sh\necho "sfly-agent 1.2.3 ${arch}"\n`;
-
-interface Run {
-	code: number;
-	stdout: string;
-	stderr: string;
-}
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { fakeAgent, type Run, useInstallHarness } from "./support/install-script-harness.js";
+import type { TestControlPlane } from "./support/test-control-plane.js";
 
 describe("install.sh", () => {
+	const harness = useInstallHarness();
+	const { stub, install, systemctlCalls } = harness;
 	let cp: TestControlPlane;
 	let binDir: string;
 	let dir: string;
 	let home: string;
 	let stubs: string;
-
-	beforeAll(async () => {
-		binDir = await makeTempDir("sfly-install-bin-");
-		await writeFile(join(binDir, "x86"), fakeAgent("x86_64"));
-		await writeFile(join(binDir, "arm"), fakeAgent("aarch64"));
-		cp = await startTestControlPlane({
-			version: "1.2.3",
-			agentBinaries: { x86_64: join(binDir, "x86"), aarch64: join(binDir, "arm") },
-		});
+	beforeAll(() => {
+		({ cp, binDir } = harness);
 	});
-	afterAll(async () => {
-		await cp?.close();
-		await rm(binDir, { recursive: true, force: true });
+	beforeEach(() => {
+		({ dir, home, stubs } = harness);
 	});
-
-	beforeEach(async () => {
-		dir = await makeTempDir("sfly-install-");
-		home = join(dir, "home");
-		stubs = join(dir, "stubs");
-		await mkdir(home, { recursive: true });
-		await mkdir(stubs);
-		// systemctl 的桩：记录参数。
-		// 同时记下它看到的环境（凭据不该在里面）。
-		await stub(
-			"systemctl",
-			`echo "$*" >> '${join(dir, "systemctl.log")}'; env >> '${join(dir, "systemctl-env.log")}'`,
-		);
-		// 默认是 x86_64 Linux 上的普通用户，与跑测试的机器无关（比如在 aarch64 上或以 root 跑测试）；
-		// 要别的架构或 root 的用例自己覆盖。
-		await stub(
-			"uname",
-			"case $1 in -m) echo x86_64 ;; -n) echo lab.example.com ;; *) echo Linux ;; esac",
-		);
-		await stub("id", "case $1 in -u) echo 1000 ;; -un) echo alice ;; esac");
-	});
-	afterEach(async () => {
-		await rm(dir, { recursive: true, force: true });
-	});
-
-	async function stub(name: string, body: string) {
-		const file = join(stubs, name);
-		await writeFile(file, `#!/bin/sh\n${body}\n`);
-		await chmod(file, 0o755);
-	}
-
-	/** `curl -fsSL <控制面>/install.sh | sh -s -- <参数>`。 */
-	async function install(args: string[], env: Record<string, string> = {}): Promise<Run> {
-		// 新的会话、没有控制终端（detached）：在开发者自己的终端里跑测试时，install.sh 也看不到 /dev/tty
-		// （--dev 没有登录时有终端就让人登录，没有就失败：这里要的是没有终端）。
-		const child = spawn(
-			"sh",
-			["-c", 'curl -fsSL "$0/install.sh" | sh -s -- "$@"', cp.httpUrl, ...args],
-			{
-				env: { PATH: `${stubs}:${process.env.PATH}`, HOME: home, ...env },
-				detached: true,
-				stdio: ["ignore", "pipe", "pipe"],
-			},
-		);
-		let stdout = "";
-		let stderr = "";
-		child.stdout.on("data", (chunk: Buffer) => {
-			stdout += chunk.toString();
-		});
-		child.stderr.on("data", (chunk: Buffer) => {
-			stderr += chunk.toString();
-		});
-		const code = await new Promise<number>((resolve) =>
-			child.once("close", (c) => resolve(c ?? -1)),
-		);
-		return { code, stdout, stderr };
-	}
-
-	const systemctlCalls = async () =>
-		(await readFile(join(dir, "systemctl.log"), "utf8").catch(() => "")).trim().split("\n");
 
 	it("跳过 systemd：下载本机架构的 Agent 到 SFLY_HOME/bin，写入 agent.env，打印前台启动命令", async () => {
 		const sflyHome = join(dir, "sfly");
