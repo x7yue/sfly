@@ -50,7 +50,6 @@ describe("会话没勾选项目密钥的运行：派发失败的任务分几轮�
 			...(body === undefined ? {} : { body: JSON.stringify(body) }),
 		});
 
-	/** 引用的写法允许两侧有空白。 */
 	const reference = (name: string) =>
 		`\${{${" ".repeat(PADDING)}params.${name}${" ".repeat(PADDING)}}}`;
 
@@ -91,7 +90,7 @@ describe("会话没勾选项目密钥的运行：派发失败的任务分几轮�
 		return id;
 	};
 
-	it("每个任务的失败说明都要处理场景里的引用：计入这一轮，每轮只处理一部分", async () => {
+	it("派发失败的任务也分几轮处理完", async () => {
 		const id = await scenario();
 		const runs: string[] = [];
 		for (let i = 0; i < TASKS; i++) {
