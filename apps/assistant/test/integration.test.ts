@@ -14,8 +14,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { OUTPUT_LIMIT_BYTES } from "../src/extension/extension.js";
 import { piPackage } from "../src/launch.js";
+import { OUTPUT_LIMIT_BYTES } from "../src/remote-tools.js";
 import { skillFiles } from "../src/skills.js";
 import { eventually } from "./support/eventually.js";
 import { Harness, skillsDir } from "./support/harness.js";

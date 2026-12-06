@@ -72,3 +72,41 @@ describe("prepareLaunch：模型文件引用的变量叫 toString、constructor�
 		]);
 	});
 });
+
+describe("prepareLaunch：启动参数（扩展、内置工具）", () => {
+	let dir: string;
+	let modelsFile: string;
+	beforeAll(() => {
+		dir = mkdtempSync(join(tmpdir(), "sfly-launch-argv-"));
+		modelsFile = join(dir, "models.json");
+		writeFileSync(
+			modelsFile,
+			JSON.stringify({ providers: { p: { apiKey: "$KEY", models: [{ id: "m" }] } } }),
+		);
+	});
+	afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+	it("参数里有 --no-extensions、--no-builtin-tools，没有 --tools", () => {
+		const { argv } = prepareLaunch({
+			sessionId: "s",
+			paths: {
+				sessionDir: join(dir, "session"),
+				cwd: dir,
+				skillsDir: join(dir, "skills"),
+				extension: join(dir, "extension.js"),
+				turnConfig: join(dir, "turn.json"),
+				contextFile: join(dir, "context.md"),
+			},
+			dataDir: join(dir, "data"),
+			modelsFile,
+			model: undefined,
+			piArgv: ["pi"],
+			hostEnv: { PATH: "/bin", KEY: "k" },
+			tmpRoot: join(dir, "tmp"),
+		});
+		expect(argv).toContain("--no-extensions");
+		expect(argv[argv.indexOf("-e") + 1]).toBe(join(dir, "extension.js"));
+		expect(argv).toContain("--no-builtin-tools");
+		expect(argv).not.toContain("--tools");
+	});
+});

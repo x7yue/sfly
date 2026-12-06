@@ -109,7 +109,7 @@ describe("拉起 pi", () => {
 				"--append-system-prompt",
 			]),
 		);
-		expect(started.argv[started.argv.indexOf("--tools") + 1]).toBe("read,bash,edit,write");
+		expect(started.argv).toContain("--no-builtin-tools");
 		expect(started.argv[started.argv.indexOf("--session-id") + 1]).toBe(id);
 		await harness.sessions.shutdown();
 		await eventually(() => expect(existsSync(agentDir)).toBe(false));

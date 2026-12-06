@@ -22,6 +22,7 @@ import {
 import { LogRedaction } from "./log-redaction.js";
 import { describeError } from "./output.js";
 import { PiPool } from "./pi-pool.js";
+import type { PiProcess } from "./pi-process.js";
 import { hasPiSessionFiles, quarantine } from "./pi-session-files.js";
 import { RecordedCommits } from "./recorded-commits.js";
 import { redactEvent } from "./redact-event.js";
@@ -49,6 +50,7 @@ import {
 import { queued, storable, workbenchUnreachable } from "./session-util.js";
 import { writeTurnSkills } from "./skills.js";
 import { StartError } from "./start-error.js";
+import { startupEnding, startupHeadLine } from "./startup-exit.js";
 import { quote, type Steer } from "./steers.js";
 import { summarize } from "./transcript.js";
 import { TurnWorkspace } from "./turn-workspace.js";
@@ -355,7 +357,7 @@ export class SessionManager {
 						...this.#piDeps,
 						events: {
 							record: (_process, record) => this.#onRecord(created, record),
-							exit: (_process, code, signal) => this.#onExit(created, code, signal),
+							exit: (process) => this.#onExit(created, process),
 						},
 					}),
 			);
@@ -400,6 +402,7 @@ export class SessionManager {
 				// 新起的进程在恢复检查做完之前是「没验过」的：这一轮在检查做完之前被结束时它留着，下一轮复用它时补做。
 				session.pi.spawn(wanted);
 				spawned = true;
+				turn.spawned = true;
 				await this.#setSteeringMode(session);
 			} else if (!session.pi.unverified) {
 				const cleared = await live.request({ type: "clear_queue" });
@@ -552,6 +555,7 @@ export class SessionManager {
 		}
 		// 新起的这个是空会话，已经知道了：不用再验；欠着摘要和通知，之后一定交出去（见 `owed`）。
 		session.pi.spawn(startedFor, true);
+		turn.spawned = true;
 		const summary = summarize(history, turn.number);
 		session.owed = {
 			text: summary?.text,
@@ -741,7 +745,7 @@ export class SessionManager {
 	}
 
 	/** 现在的 pi 进程退出了（被关掉的旧进程退出和这个会话现在的一轮无关，不会到这里；账已经记完，{@link PiEvents}）。 */
-	#onExit(session: Session, code: number | null, signal: NodeJS.Signals | null): void {
+	#onExit(session: Session, process: PiProcess): void {
 		this.#pool.disarm(session);
 		if (session.stopping && !session.stopping.ended) {
 			this.#finish(session, session.stopping);
@@ -749,8 +753,15 @@ export class SessionManager {
 		}
 		const turn = session.turn;
 		if (!turn || turn.ended) return;
-		const how = signal ? `信号 ${signal}` : `退出码 ${code}`;
+		const how = process.exitHow;
 		this.options.log(`会话 ${session.id} 第 ${turn.number} 轮里 pi 进程退出了（${how}）`);
+		if (turn.spawned && !turn.prompted) {
+			// 新起的 pi 在交 `prompt` 之前就退出：原因按标准错误开头的标记定（固定文字，不带 pi 的原文）。
+			const head = process.stderrHead;
+			this.options.log(startupHeadLine(session.id, turn.number, this.#logs.forLog(session, head)));
+			this.#end(session, turn, startupEnding(head, how));
+			return;
+		}
 		this.#end(session, turn, {
 			outcome: "interrupted",
 			reason: `pi 进程在这一轮里退出了（${how}）`,

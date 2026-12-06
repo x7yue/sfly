@@ -37,17 +37,24 @@ export const SECRET = "assistant-test-shared-secret-0123456789abcdef";
 const repoRoot = resolve(import.meta.dirname, "../../../..");
 export const skillsDir = join(repoRoot, "docs", "guide", "skills");
 
-let extensionPromise: Promise<string> | undefined;
-/** 打包好的远程工具扩展（每个测试进程打一次）。 */
-function extensionBundle(): Promise<string> {
-	extensionPromise ??= buildExtension(
-		join(mkdtempSync(join(tmpdir(), "sfly-assistant-ext-")), "extension.mjs"),
-	);
-	return extensionPromise;
+const extensionBundles = new Map<string, Promise<string>>();
+/** 打包好的远程工具扩展（每个测试进程、每个入口打一次；`entry` 缺省是产品的入口）。 */
+function extensionBundle(entry = ""): Promise<string> {
+	let bundle = extensionBundles.get(entry);
+	if (!bundle) {
+		bundle = buildExtension(
+			join(mkdtempSync(join(tmpdir(), "sfly-assistant-ext-")), "extension.mjs"),
+			entry === "" ? undefined : entry,
+		);
+		extensionBundles.set(entry, bundle);
+	}
+	return bundle;
 }
 
 export interface HarnessOptions {
 	piArgv?: string[];
+	/** 换一个扩展入口（测试里往处理函数注入故障用）；缺省是产品的入口。 */
+	extensionEntry?: string;
 	limits?: SessionManagerOptions["limits"];
 	maxProcesses?: number;
 	killGraceMs?: number;
@@ -139,7 +146,7 @@ export class Harness {
 			modelsFile,
 			model: selectedModel,
 			piArgv: options.piArgv ?? [process.execPath, piPackage().cli],
-			extension: await extensionBundle(),
+			extension: await extensionBundle(options.extensionEntry),
 			skillsDir,
 			hostEnv,
 			bus,

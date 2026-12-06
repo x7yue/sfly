@@ -658,7 +658,7 @@ describe("#677 审查补的", () => {
 			expect(events.at(-2)).toMatchObject({ message: "插话「写不进去」没有确认送到" });
 		});
 
-		it("新起的 pi 一起动就退出：set_steering_mode、prompt 都写不进去，这一轮 interrupted，不记「设插话的模式失败」", async () => {
+		it("新起的 pi 一起动就退出：set_steering_mode、prompt 都写不进去，这一轮 failed，不记「设插话的模式失败」", async () => {
 			const harness = await start({
 				piArgv: [process.execPath, join(import.meta.dirname, "support", "fake-pi-dies.mjs")],
 			});
@@ -666,7 +666,7 @@ describe("#677 审查补的", () => {
 			const steer = crypto.randomUUID();
 			expect((await harness.prompt(id, { text: "随便" })).status).toBe(202);
 			expect((await harness.steer(id, "先到的插话", 1, steer)).status).toBe(202);
-			expect(await harness.turnEnd(id, 1, 15_000)).toMatchObject({ outcome: "interrupted" });
+			expect(await harness.turnEnd(id, 1, 15_000)).toMatchObject({ outcome: "failed" });
 			const events = eventsOf(harness, id, 1);
 			expect(events.filter((e) => e.type === "turn_end")).toHaveLength(1);
 			expect(droppedIds(events)).toEqual([steer]);

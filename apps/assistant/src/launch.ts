@@ -14,7 +14,7 @@ import type { TurnConfig } from "./turn-config.js";
  * pi 的启动命令和环境（#540「拉起 pi」，参数照 #539 第 1–4 题的结论）。同一条命令既新建也恢复会话。
  *
  * - `--no-extensions -e <远程工具扩展>`：只加载平台的那一个扩展（#539 第 2 题）；
- * - `--tools read,bash,edit,write`：`grep`、`find`、`ls` 不经扩展，会在助手容器本地执行，不给；
+ * - `--no-builtin-tools`：pi 自带的工具一个都不启用，`read`、`bash`、`edit`、`write` 只由扩展注册的提供（`grep`、`find`、`ls` 不经扩展，会在助手容器本地执行，不给）；
  * - `--no-skills --skill <工作区>/.agents/skills`、`--no-context-files --append-system-prompt <平台说明>`、
  *   `--no-prompt-templates`：系统提示里只有给的东西（#539 第 3 题）；
  * - 设置目录（`PI_CODING_AGENT_DIR`）每次启动新建，里面只有模型文件，不和别的会话共用，进程退出后删掉：
@@ -163,8 +163,7 @@ export function prepareLaunch(options: {
 		"--no-extensions",
 		"-e",
 		paths.extension,
-		"--tools",
-		"read,bash,edit,write",
+		"--no-builtin-tools",
 		"--no-approve",
 		"--no-skills",
 		"--skill",

@@ -10,9 +10,10 @@ const nodeMajor = readFileSync(resolve(appDir, "..", "..", ".node-version"), "ut
 
 export async function buildExtension(
 	outfile = resolve(appDir, "dist", "extension.mjs"),
+	entry = resolve(appDir, "src", "extension", "extension.ts"),
 ): Promise<string> {
 	await build({
-		entryPoints: [resolve(appDir, "src", "extension", "extension.ts")],
+		entryPoints: [entry],
 		bundle: true,
 		platform: "node",
 		format: "esm",

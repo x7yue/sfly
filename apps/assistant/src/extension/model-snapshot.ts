@@ -7,15 +7,16 @@ import { modelSecretValues } from "../models.js";
 /** pi 的配置目录的环境变量。 */
 const AGENT_DIR_ENV = "PI_CODING_AGENT_DIR";
 
-/** 取模型密钥的值，读不到返回空。 */
-export function modelSnapshot(env: NodeJS.ProcessEnv = process.env): string[] {
+/** 取模型密钥的值。 */
+export function modelSnapshot(env: NodeJS.ProcessEnv): string[] {
 	const dir = env[AGENT_DIR_ENV];
-	if (!dir) return [];
+	if (!dir) throw new Error("config-unreadable");
 	let text: string;
 	try {
 		text = readFileSync(join(dir, "models.json"), "utf8");
+		JSON.parse(text);
 	} catch {
-		return [];
+		throw new Error("config-unreadable");
 	}
 	return modelSecretValues(text, env).session;
 }

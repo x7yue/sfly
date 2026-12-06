@@ -44,8 +44,12 @@
 				// 假的 pi：测试以 `node test/support/fake-pi*.mjs` 起子进程，不 import。
 				"test/support/fake-pi*.mjs",
 				// 远程工具扩展：scripts/build-extension.ts 用 esbuild 打包，pi 加载它的默认导出。
-				"src/extension/extension.ts"
-			]
+				"src/extension/extension.ts",
+				// 测试用的扩展入口：Harness 按路径打包，不 import。
+				"test/support/ext/*.ts"
+			],
+			// 扩展源码形式检查的夹具：extension-source.test.ts 按文件读进来交给检查，不是被 import 的代码。
+			"ignore": ["test/fixtures/extension-guard/**"]
 		},
 		"packages/schema": {
 			"ignoreIssues": {

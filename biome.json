@@ -16,7 +16,8 @@
 			"!apps/server/drizzle",
 			"!docs/prototype",
 			"!docs/perf",
-			"!biome-plugins/fixtures"
+			"!biome-plugins/fixtures",
+			"!apps/assistant/test/fixtures/extension-guard"
 		]
 	},
 	"formatter": {

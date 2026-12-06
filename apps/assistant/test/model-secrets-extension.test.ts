@@ -32,8 +32,9 @@ vi.mock("node:fs", async (importOriginal) => {
 	};
 });
 
-const { createRemoteTools, readOps } = await import("../src/extension/extension.js");
+const { createRemoteTools, readOps } = await import("../src/remote-tools.js");
 const { modelSnapshot } = await import("../src/extension/model-snapshot.js");
+const { default: loadExtension } = await import("../src/extension/extension.js");
 
 // biome-ignore lint/suspicious/noExplicitAny: 测试里按名字取注册的工具，参数各不相同。
 type AnyTool = ToolDefinition<any, any, any>;
@@ -94,8 +95,39 @@ function register(deps: { modelSecrets?: string[] }): (name: string) => AnyTool 
 		registerTool: (tool: AnyTool) => tools.set(tool.name, tool),
 		on: () => {},
 	} as unknown as ExtensionAPI;
-	createRemoteTools(pi, { config: () => config, connect: connectAgent, ...deps });
+	createRemoteTools(pi.registerTool, {
+		config: () => config,
+		connect: connectAgent,
+		modelSecrets: deps.modelSecrets ?? [],
+	});
 	return (name) => tools.get(name) as AnyTool;
+}
+
+/** 经扩展的入口加载（这一轮的配置写进文件），返回按名字取工具的函数。 */
+function load(): (name: string) => AnyTool {
+	const path = join(root, "turn.json");
+	writeFileSync(path, JSON.stringify(config));
+	vi.stubEnv("SFLY_ASSISTANT_TURN_CONFIG", path);
+	const tools = new Map<string, AnyTool>();
+	const pi = {
+		registerTool: (tool: AnyTool) => tools.set(tool.name, tool),
+		on: () => {},
+		getAllTools: () => [],
+		getActiveTools: () => [],
+		getThinkingLevel: () => "off",
+	} as unknown as ExtensionAPI;
+	loadExtension(pi);
+	return (name) => tools.get(name) as AnyTool;
+}
+
+/** 调用抛出的错误。 */
+function thrown(fn: () => unknown): Error {
+	try {
+		fn();
+	} catch (error) {
+		return error as Error;
+	}
+	throw new Error("没有抛出");
 }
 
 async function call(tool: AnyTool, params: Record<string, unknown>) {
@@ -111,13 +143,18 @@ async function call(tool: AnyTool, params: Record<string, unknown>) {
 // ---------------------------------------------------------------------------
 
 describe("读模型文件取值", () => {
-	it("模型快照 A：没有配置目录、目录里没有模型文件、读不了：都是空", () => {
-		expect(modelSnapshot({})).toEqual([]);
-		expect(modelSnapshot({ PI_CODING_AGENT_DIR: agentDir(undefined) })).toEqual([]);
-		expect(modelSnapshot({ PI_CODING_AGENT_DIR: join(tmpdir(), "sfly-no-such-dir-751") })).toEqual(
-			[],
-		);
-		expect(modelSnapshot({ PI_CODING_AGENT_DIR: agentDir("{不是 JSON") })).toEqual([]);
+	it("模型快照 A", () => {
+		for (const env of [
+			{},
+			{ PI_CODING_AGENT_DIR: "" },
+			{ PI_CODING_AGENT_DIR: agentDir(undefined) },
+			{ PI_CODING_AGENT_DIR: join(tmpdir(), "sfly-no-such-dir-751") },
+			{ PI_CODING_AGENT_DIR: agentDir("{不是 JSON") },
+		]) {
+			const error = thrown(() => modelSnapshot(env));
+			expect(error.message, JSON.stringify(env)).toBe("config-unreadable");
+			expect(error.cause, JSON.stringify(env)).toBeUndefined();
+		}
 	});
 
 	it("模型快照 B：取会话的表的值", () => {
@@ -238,7 +275,7 @@ describe("默认从配置目录取值", () => {
 		vi.stubEnv("PI_CODING_AGENT_DIR", dir);
 		vi.stubEnv("KEY_A", "key-a-first-value");
 		vi.stubEnv("KEY_B", "key-b-later-value");
-		const tool = register({})("bash");
+		const tool = load()("bash");
 		writeFileSync(join(dir, "models.json"), provider({ apiKey: "$KEY_B" }));
 		const { text } = await call(tool, {
 			command: "echo key-a-first-value key-b-later-value",
@@ -246,11 +283,11 @@ describe("默认从配置目录取值", () => {
 		expect(text.trim()).toBe(`${MASKED} key-b-later-value`);
 	});
 
-	it("模型快照 E：没有配置目录", async () => {
+	it("模型快照 E", () => {
 		vi.stubEnv("PI_CODING_AGENT_DIR", "");
-		const tool = register({})("bash");
-		const { text } = await call(tool, { command: "echo plain-text" });
-		expect(text.trim()).toBe("plain-text");
+		const error = thrown(() => load());
+		expect(error.message).toBe("init-failed");
+		expect(error.cause).toBeUndefined();
 	});
 });
 

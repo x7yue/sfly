@@ -1,4 +1,7 @@
-/** 按 zod 模式给一个值里的字符串打码：`compileShape` 编形状树，`maskByShape` 按树处理。 */
+/**
+ * 按形状树给一个值里的字符串打码：`compileShape` 从 zod 模式编出形状树，`maskByShape` 按树处理。
+ * 形状树也可以手写（没有模式的数据）。
+ */
 
 /** 打码用的东西。 */
 export interface Masker {
@@ -10,6 +13,8 @@ export type Shape =
 	| { kind: "keep" }
 	| { kind: "text" }
 	| { kind: "free" }
+	/** 取值在 `values` 里的字符串原样保留，其余字符串打码。 */
+	| { kind: "closed"; values: ReadonlySet<string> }
 	| { kind: "object"; fields: Map<string, Shape> }
 	| { kind: "array"; element: Shape }
 	| { kind: "union"; branches: Array<{ literals: Array<[string, unknown]>; shape: Shape }> };
@@ -140,6 +145,9 @@ export function maskByShape(
 			return maskAll(masker, value);
 		case "text":
 			if (typeof value === "string") return masker.redact(value);
+			return typeof value === "object" && value !== null ? fallback("不是字符串") : value;
+		case "closed":
+			if (typeof value === "string") return shape.values.has(value) ? value : masker.redact(value);
 			return typeof value === "object" && value !== null ? fallback("不是字符串") : value;
 		case "array":
 			if (!Array.isArray(value)) return fallback("不是数组");

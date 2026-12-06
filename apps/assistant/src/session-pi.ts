@@ -60,6 +60,12 @@ interface Retiring {
 	tmpDir: string;
 }
 
+/** `extension_error` 事件里的事件名：只取字符串，限制长度和字符；其余的字段一概不用。 */
+function extensionEventName(value: unknown): string {
+	if (typeof value !== "string" || !/^[A-Za-z0-9_.:-]{1,64}$/.test(value)) return "（不明）";
+	return value;
+}
+
 export interface SessionPiDeps {
 	/** 启动 pi 用到的几样（见 {@link SessionManagerOptions}）。 */
 	options: Pick<
@@ -191,6 +197,11 @@ export class SessionPi {
 				// 命令输出的每一次更新都是到这一刻为止的全部输出：不再整份存一遍（工具结束时的结果里有）。
 				if (record?.type !== "tool_execution_update") {
 					raw.write(`${owner.redactor.redact(line)}\n`);
+				}
+				if (record?.type === "extension_error") {
+					log(
+						`会话 ${owner.id}：pi 扩展的 \`${extensionEventName(record.event)}\` 处理函数抛错（原文不记）`,
+					);
 				}
 				if (this.#current?.process === process) this.deps.events.record(process, record);
 			},

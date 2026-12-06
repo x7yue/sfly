@@ -124,7 +124,7 @@ for (let buf = ""; ; ) {
   暂存在工作台 `/tmp` 的临时仓库里做，提交成功后把它的索引换到真的 `.git/index`：在工作台上 `git status` 是干净的。换不成只记日志（「把索引换到真的位置没做成」），
   这时 `git status` 会是旧的。
 - 助手容器里：`/work/proj/.agents/skills/` 是同一份（pi 从这里读），别的文件都在工作台上；
-  `/data/sessions/<会话 ID>/` 下是 pi 的原始事件 `events.jsonl`、`pi-stderr.log`、pi 的会话文件 `pi-session/`、助手服务自己记的对话 `transcript.jsonl`。
+  `/data/sessions/<会话 ID>/` 下是 pi 的原始事件 `events.jsonl`、`pi-stderr.log`、pi 的会话文件 `pi-session/`、助手服务自己记的对话 `transcript.jsonl`。助手服务在个别情形下会让当前内容只保留结构。
 - 发给模型的请求：`docker exec sfly-aeval-1-dev ls /tmp/fm/dump`。
 
 停止：一轮在做时 `POST /sessions/<会话 ID>/abort`，请求体带要结束的轮次 `{"turn": 1}`（没有时 400），轮次不大于它的、在做的那一轮以 `stopped` 结束，工作台上正在跑的命令随连接断开结束；那一轮还没到时记下，它到了直接以 `stopped` 结束；

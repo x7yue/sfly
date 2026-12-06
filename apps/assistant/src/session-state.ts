@@ -49,6 +49,8 @@ export interface Turn {
 	timer: Timer | undefined;
 	/** 这一轮的插话（steers.ts）。 */
 	steers: SteerBook;
+	/** 这一轮新起了 pi 进程（复用的旧进程不算）。 */
+	spawned: boolean;
 	/** 这一轮的 `prompt` 写给了 pi：停止时要 `clear_queue`、`abort`。 */
 	prompted: boolean;
 	/** pi 接受了 `prompt`：之后的插话直接交给 pi，之前收下的按收到的顺序交出去。 */
@@ -147,6 +149,7 @@ export function newTurn(session: Session, body: PromptCommandBody, clock: Clock)
 		translator: new TurnTranslator(session.redactor),
 		timer: undefined,
 		steers: new SteerBook(),
+		spawned: false,
 		prompted: false,
 		accepted: false,
 		promptSeen: false,

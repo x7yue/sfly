@@ -1,4 +1,4 @@
-// 远程工具扩展（src/extension/extension.ts）：两处要求和保留下来的适配。工具用 pi 自己的工具定义，
+// 远程工具扩展的工具（src/remote-tools.ts）：两处要求和保留下来的适配。工具用 pi 自己的工具定义，
 // 能力端口是假的工作台（本机临时目录里真的执行，或者对任何请求都返回给定的内容）。
 
 import { randomBytes } from "node:crypto";
@@ -29,7 +29,7 @@ import {
 	isPiTempFile,
 	OUTPUT_LIMIT_BYTES,
 	readOps,
-} from "../src/extension/extension.js";
+} from "../src/remote-tools.js";
 import type { TurnConfig } from "../src/turn-config.js";
 import {
 	FakeWorkbench,
@@ -47,7 +47,6 @@ let workbench: FakeWorkbench;
 let root: string;
 let workdir: string;
 let tools: Map<string, AnyTool>;
-let handlers: Map<string, (event: unknown) => unknown>;
 let config: TurnConfig;
 
 beforeAll(async () => {
@@ -78,12 +77,14 @@ beforeEach(() => {
 		secrets: [],
 	};
 	tools = new Map();
-	handlers = new Map();
 	const pi = {
 		registerTool: (tool: AnyTool) => tools.set(tool.name, tool),
-		on: (event: string, handler: (event: unknown) => unknown) => handlers.set(event, handler),
 	} as unknown as ExtensionAPI;
-	createRemoteTools(pi, { config: () => config, connect: connectAgent });
+	createRemoteTools(pi.registerTool, {
+		config: () => config,
+		connect: connectAgent,
+		modelSecrets: [],
+	});
 	return () => rmSync(root, { recursive: true, force: true });
 });
 
@@ -174,7 +175,15 @@ describe("要求 2：不根据工作台返回的内容在本机写任何文件",
 		const src = join(import.meta.dirname, "..", "src");
 		const modules = [
 			"extension/extension.ts",
+			"extension/compaction.ts",
+			"extension/log.ts",
 			"extension/model-snapshot.ts",
+			"extension/session-mask.ts",
+			"extension/tool-check.ts",
+			"extension/turn-state.ts",
+			"remote-tools.ts",
+			"process-env.ts",
+			"mask-shape.ts",
 			"models.ts",
 			"agent.ts",
 			"turn-config.ts",
@@ -207,10 +216,6 @@ describe("要求 2：不根据工作台返回的内容在本机写任何文件",
 				expect(modules, `${file} 引入了 ${imported[1]}`).toContain(resolved);
 			}
 		}
-	});
-
-	it("扩展不改系统提示：不订阅任何事件（两边路径相同，系统提示里的路径本来就是工作台上的）", () => {
-		expect([...handlers.keys()]).toEqual([]);
 	});
 });
 
@@ -288,7 +293,8 @@ function quickTools(address: string): Map<string, AnyTool> {
 		registerTool: (tool: AnyTool) => quick.set(tool.name, tool),
 		on: () => {},
 	} as unknown as ExtensionAPI;
-	createRemoteTools(pi, {
+	createRemoteTools(pi.registerTool, {
+		modelSecrets: [],
 		shortTimeoutMs: 300,
 		config: () => ({ ...config, address }),
 		connect: (a) =>
@@ -371,7 +377,8 @@ function toolsWith(address: string, extra: AgentOptions = {}) {
 		registerTool: (tool: AnyTool) => set.set(tool.name, tool),
 		on: () => {},
 	} as unknown as ExtensionAPI;
-	createRemoteTools(pi, {
+	createRemoteTools(pi.registerTool, {
+		modelSecrets: [],
 		shortTimeoutMs: 300,
 		config: () => ({ ...config, address }),
 		connect: (a) =>
@@ -540,7 +547,8 @@ describe("连接在命令进行中冻住：保活发现连接死了", () => {
 				registerTool: (tool: AnyTool) => tools.set(tool.name, tool),
 				on: () => {},
 			} as unknown as ExtensionAPI;
-			createRemoteTools(pi, {
+			createRemoteTools(pi.registerTool, {
+				modelSecrets: [],
 				config: () => ({ ...config, address: proxy.address }),
 				connect: (a) =>
 					connectAgent(a, { pingIntervalMs: 1_000, pingTimeoutMs: 1_000, probeDeadlineMs: 500 }),

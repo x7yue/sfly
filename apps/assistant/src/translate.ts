@@ -56,6 +56,7 @@ const IGNORED = new Set([
 	"summarization_retry_attempt_start",
 	"summarization_retry_finished",
 	"extension_ui_request",
+	"extension_error",
 ]);
 
 const ZERO_USAGE: TokenUsage = { input: 0, output: 0, cache_read: 0, cache_write: 0 };

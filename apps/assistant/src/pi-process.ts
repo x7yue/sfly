@@ -44,6 +44,9 @@ export interface PiProcessOptions {
 	onStderrError?: (error: Error) => void;
 }
 
+/** {@link PiProcess.stderrHead} 的字数上限。 */
+const STDERR_HEAD_CHARS = 2000;
+
 /** 进程没了（已经退出，或者写不进去）时 {@link PiProcess.request} 的回应。 */
 const GONE: Record<string, unknown> = Object.freeze({
 	type: "response",
@@ -60,6 +63,7 @@ export class PiProcess {
 	readonly #exited: Promise<void>;
 	readonly #waiting = new Map<string, (response: Record<string, unknown>) => void>();
 	#nextId = 0;
+	#stderrHead = "";
 	#exit: { code: number | null; signal: NodeJS.Signals | null } | undefined;
 
 	constructor(options: PiProcessOptions) {
@@ -97,7 +101,10 @@ export class PiProcess {
 		// 按 UTF-8 解码时不把一个字符切成两半（打码按字符比较）。
 		const decoder = new StringDecoder("utf8");
 		this.#child.stderr?.on("data", (chunk: Buffer) => {
-			this.#stderr.write(filter ? filter.push(decoder.write(chunk)) : chunk);
+			const text = decoder.write(chunk);
+			const written = filter ? filter.push(text) : text;
+			this.#keepHead(written);
+			this.#stderr.write(filter ? written : chunk);
 		});
 		// stdin 在 pi 退出后写不进去：错误由等待的调用方处理，这里不让它变成未处理的异常。
 		this.#child.stdin?.on("error", () => {});
@@ -111,7 +118,9 @@ export class PiProcess {
 				this.#exit = { code, signal };
 				for (const resolveWaiting of this.#waiting.values()) resolveWaiting(GONE);
 				this.#waiting.clear();
-				this.#stderr.end(filter ? filter.push(decoder.end()) + filter.flush() : "");
+				const rest = filter ? filter.push(decoder.end()) + filter.flush() : "";
+				this.#keepHead(rest);
+				this.#stderr.end(rest);
 				options.onExit(code, signal);
 				resolve();
 			});
@@ -120,6 +129,24 @@ export class PiProcess {
 
 	get pid(): number | undefined {
 		return this.#child.pid;
+	}
+
+	/** 标准错误的开头（写进文件的那份，已打码，至多 {@link STDERR_HEAD_CHARS} 个字符）。 */
+	get stderrHead(): string {
+		return this.#stderrHead;
+	}
+
+	/** 退出方式的说法：「信号 X」或「退出码 N」（还没退出时是空串）。 */
+	get exitHow(): string {
+		const exit = this.#exit;
+		if (!exit) return "";
+		return exit.signal ? `信号 ${exit.signal}` : `退出码 ${exit.code}`;
+	}
+
+	#keepHead(text: string): void {
+		if (this.#stderrHead.length < STDERR_HEAD_CHARS) {
+			this.#stderrHead = (this.#stderrHead + text).slice(0, STDERR_HEAD_CHARS);
+		}
 	}
 
 	get exited(): boolean {
