@@ -1,4 +1,4 @@
-import { nodeNameWithId } from "@sfly/orchestration";
+import { nodeNameWithId, type ResolveBudget } from "@sfly/orchestration";
 import { SECRET_MASK } from "@sfly/schema";
 import type { RunPlan } from "../engine/chain.js";
 import {
@@ -129,16 +129,19 @@ export function secretValueList(chains: readonly KnownParams[]): unknown[] {
  * 主链的入口参数、引用了主链入口参数的映射，触发时都可以换，不在这里：算的时候主链一个参数也不给，
  * 引用了入口参数的映射就解析不出来，不算。
  */
-function fixedSecretChains(plan: RunPlan): KnownParams[] {
-	return knownParams(plan, {}).filter(({ chain }) => chain !== plan.main);
+function fixedSecretChains(plan: RunPlan, budget: ResolveBudget): KnownParams[] {
+	return knownParams(plan, {}, budget).filter(({ chain }) => chain !== plan.main);
 }
 
 /**
  * 触发时改不了的值自己就超限：怎么触发都被拒，所以是阻断项（预检接口和触发时都是），说明指出要改场景。
  * 不建自动机，不经过值集合的缓存（{@link secretSetUncached}）。
  */
-export function fixedSecretSizeProblem(plan: RunPlan): PreflightProblem | undefined {
-	const chains = fixedSecretChains(plan);
+export function fixedSecretSizeProblem(
+	plan: RunPlan,
+	budget: ResolveBudget,
+): PreflightProblem | undefined {
+	const chains = fixedSecretChains(plan, budget);
 	const values = secretValueList(chains);
 	if (values.length === 0) return undefined;
 	return secretSizeProblem(chains, { kind: "fixed" }, secretSetUncached(values));

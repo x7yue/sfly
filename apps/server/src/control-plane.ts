@@ -383,6 +383,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			{
 				wireBytes: options.dispatchHooks?.wireBytes,
 				limit: options.dispatchHooks?.limits?.messageBytes,
+				afterResolve: options.dispatchHooks?.afterResolve,
 			},
 		),
 		admitTrigger: createTriggerAdmission({

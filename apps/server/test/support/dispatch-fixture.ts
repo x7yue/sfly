@@ -1,4 +1,5 @@
 import { toBinary } from "@bufbuild/protobuf";
+import type { ResolveBudget } from "@sfly/orchestration";
 import { ServerMessageSchema } from "@sfly/proto";
 import { newTaskToken } from "../../src/agents/task-credentials.js";
 import type { DispatchHooks, RoundStats } from "../../src/engine/dispatch-hooks.js";
@@ -18,6 +19,8 @@ export interface Rig {
 	headCalls: { count: number };
 	/** 派发过程中生成任务令牌、精确编码消息的次数（空闲槽位为 0 时都不该发生）。 */
 	work: { tokens: number; encodes: number };
+	/** 每次解析任务输入的记录（成功、失败都有），按发生的先后。 */
+	resolved: ResolveBudget[];
 	onRound: { current?: (stats: RoundStats) => void };
 	onHead: { current?: () => void };
 	onMask: { current?: Required<DispatchHooks>["afterMask"] };
@@ -30,12 +33,15 @@ export async function startRig(
 		limits?: Partial<DispatchLimits>;
 		cp?: Parameters<typeof startTestControlPlane>[0];
 		log?: string[];
+		/** 触发用的解析设置（不给时用默认的）。 */
+		triggerBudget?: () => ResolveBudget;
 	} = {},
 ): Promise<Rig> {
 	const rounds: RoundStats[] = [];
 	const pending: number[] = [];
 	const headCalls = { count: 0 };
 	const work = { tokens: 0, encodes: 0 };
+	const resolved: ResolveBudget[] = [];
 	const onRound: Rig["onRound"] = {};
 	const onHead: Rig["onHead"] = {};
 	const skipFail: Rig["skipFail"] = {};
@@ -63,6 +69,8 @@ export async function startRig(
 				return toBinary(ServerMessageSchema, message);
 			},
 			afterMask: (tally, inputs) => onMask.current?.(tally, inputs),
+			afterResolve: (budget) => resolved.push(budget),
+			newTriggerBudget: options.triggerBudget,
 			skipFailTask: (task) => skipFail.current?.(task.id) ?? false,
 			log: (message) => options.log?.push(message),
 			onContinuationScheduled: (_agent, size) => pending.push(size),
@@ -78,6 +86,7 @@ export async function startRig(
 		pending,
 		headCalls,
 		work,
+		resolved,
 		onRound,
 		onHead,
 		onMask,
