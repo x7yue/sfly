@@ -175,6 +175,10 @@ export const nodePackages = pgTable(
 		}).onDelete("restrict"),
 		// 列出一个会话的会话构建、回收时按会话找。
 		index("node_packages_session").on(t.sessionId).where(sql`${t.sessionId} is not null`),
+		// 列出某个包已发布的版本。
+		index("node_packages_published")
+			.on(t.projectId, t.name, t.publishedAt.desc(), t.version.desc())
+			.where(sql`${t.sessionId} is null`),
 	],
 );
 
