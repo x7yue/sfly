@@ -1,5 +1,4 @@
-// 整树检查的精确允许表。每项是 文件 + 规则 + 完整的规整后节点文本 + 必须命中的次数，没有通配。
-// 命中次数不符的项报「允许项失效，删除或更新」，表外的命中报「新增命中，未在允许表」。
+// 源码树检查的精确允许表：文件、规则、完整文本、次数。
 import type { AllowEntry } from "./reference-tree-check.js";
 
 export const ALLOW: readonly AllowEntry[] = [

@@ -1,5 +1,4 @@
-// 整树检查的夹具表：编号、必须命中的规则编号、代码字符串。
-// 红例必须红且命中指定的规则，绿例必须不红。每段代码按独立文件（模块）扫描。
+// 源码树检查的夹具表：编号、规则编号、代码。
 import type { Rule } from "./reference-tree-check.js";
 
 export interface Fixture {
@@ -17,7 +16,7 @@ const PRELUDE = "declare const s: string; declare const p: string; ";
 const BT = String.fromCharCode(96);
 const DS = String.fromCharCode(36);
 
-/** 引用起始写成转义形式的字面量、构造，以及转义字符写法的字面量。 */
+/** 转义写法的夹具。 */
 export const ESCAPED_RED: readonly Fixture[] = [
 	{ id: "B1", rules: ["L"], code: String.raw`const r = /\x24\x7b\x7b(.*?)\x7d\x7d/g;` },
 	{
@@ -34,12 +33,12 @@ export const ESCAPED_RED: readonly Fixture[] = [
 	{ id: "N-a", rules: ["L"], code: String.raw`const r = /\$\{\{\s*(.*?)\s*\}\}/g;` },
 	{ id: "N-b", rules: ["L"], code: String.raw`const r = /\$\{{(.*?)}}/g;` },
 ];
-/** 只靠按正则语义判断才红的编号（关掉这一步后变绿）。 */
+/** 变异 BM1 用的编号。 */
 export const BEHAVIOR_IDS: readonly string[] = ["B1", "B2", "B3", "B4"];
-/** 靠规整转义字符判断就红的编号（关掉按正则语义的判断后仍红）。 */
+/** 变异 BM1 用的编号。 */
 export const NORMALIZED_IDS: readonly string[] = ["N-a", "N-b"];
 
-/** 动态拼出的正则：插值无法静态求值，命中的都是「无法静态确定」。 */
+/** 动态构造的夹具。 */
 export const DYNAMIC_RED: readonly Fixture[] = [
 	{
 		id: "V1",
@@ -55,7 +54,7 @@ export const DYNAMIC_RED: readonly Fixture[] = [
 	{ id: "V4", rules: ["RV"], code: 'const make = RegExp; const r = make("x");' },
 ];
 
-/** 与引用语法无关的普通正则。 */
+/** 普通写法的绿例。 */
 export const ORDINARY_GREEN: readonly CodeOnly[] = [
 	{ id: "O1", code: String.raw`const t = /\$(\{(?:\{\s*)?)?([\w.-]*)$/;` },
 	{ id: "O2", code: String.raw`const a = /\{\{(.*?)\}\}/g;` },
@@ -170,7 +169,7 @@ export const RED_FIRST: readonly Fixture[] = [
 	},
 ];
 
-/** 红例：全局对象成员、八个方法名、首参与 Symbol 这几类规则的夹具。 */
+/** 红例。 */
 export const RED_SECOND: readonly Fixture[] = [
 	{ id: "R60", rules: ["RGN"], code: 'const f = globalThis.Function("return 1");' },
 	{ id: "R61", rules: ["RGN"], code: 'globalThis.eval("1");' },
@@ -303,6 +302,42 @@ export const RED_SECOND: readonly Fixture[] = [
 	},
 ];
 
+/** 红例。 */
+export const RED_THIRD: readonly Fixture[] = [
+	{
+		id: "R136",
+		rules: ["RE"],
+		code: `${PRELUDE} declare const k: "match" | undefined; s[k || "trim"](/a/);`,
+	},
+	{
+		id: "R137",
+		rules: ["RE"],
+		code: `${PRELUDE} declare const k: "match" | undefined; s[k ?? "trim"](/a/);`,
+	},
+	{ id: "R138", rules: ["RE"], code: `${PRELUDE} const k = "match"; s[k && "trim"](/a/);` },
+	{
+		id: "R140",
+		rules: ["C"],
+		code: "const String = { raw: (_s: TemplateStringsArray) => `x` }; const r = new RegExp(String.raw`abc`, `g`);",
+	},
+	{
+		id: "R141",
+		rules: ["C"],
+		code: "function f(String: { raw(s: TemplateStringsArray): string }) { return new RegExp(String.raw`abc`); }",
+	},
+	{
+		id: "R142",
+		rules: ["C"],
+		code: 'import { String } from "./other"; const r = new RegExp(String.raw`abc`);',
+	},
+	{ id: "R143", rules: ["C"], code: 'const r = new RegExp(String["raw"]`abc`);' },
+	{ id: "R144", rules: ["C"], code: "const r = new RegExp((0, String.raw)`abc`);" },
+];
+/** 变异 BM8 用的编号。 */
+export const RAW_SYMBOL_IDS: readonly string[] = ["R140", "R141", "R142"];
+/** 变异 BM7 用的编号。 */
+export const BRANCH_IDS: readonly string[] = ["R136", "R137", "R138"];
+
 /** 绿例：必须不红。 */
 export const GREEN: readonly CodeOnly[] = [
 	{ id: "G01", code: "declare const s: string; s.match(/a+/);" },
@@ -372,5 +407,10 @@ export const GREEN: readonly CodeOnly[] = [
 	{
 		id: "G23",
 		code: "const a = String(1); const b = String.raw`x`; const c = String.fromCharCode(65);",
+	},
+	{ id: "G24", code: "const r = new RegExp(String.raw`a+`, `g`); r.test(`aa`);" },
+	{
+		id: "G25",
+		code: `${PRELUDE} declare const k: "trim" | "slice"; s[k ?? "trim"]; s[k || "slice"]; s.trim();`,
 	},
 ];

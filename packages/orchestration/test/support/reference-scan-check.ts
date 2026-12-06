@@ -1,10 +1,4 @@
-// 对 reference-scan.ts 做结构检查：用 TypeScript 类型检查器按符号解析，只检查这一个文件。
-// 规则：X1 固定的顶层声明与签名；H1 遮蔽、arguments、重复声明；
-// R1 基本操作、入口、包装函数只能作为直接调用的被调用者，且标识符解析到顶层那一个声明，调用者受限；
-// A1 第一个实参必须是调用者自己的 text 形参；K1 token 实参必须是字符串字面量；
-// W1/W2 输入文字（text 形参的符号）只能按表使用；W3 其他函数的形参只能是 number/boolean/Work；
-// W5 cut 的结果只能是对象字面量的属性值，且该对象直接是 push 的实参或 return 的表达式；
-// B1–B5 全文件禁用清单。
+// 对 reference-scan.ts 的结构检查，规则编号见各检查处。
 import ts from "typescript";
 
 export interface Violation {
@@ -17,14 +11,14 @@ type Kind = "basic" | "entry" | "wrap";
 
 interface Spec {
 	kind: Kind;
-	/** text 之后的形参类型。 */
+	/** 其余形参类型。 */
 	params: string[];
 	ret: string;
-	/** 允许对 text 使用的方法（只对基本操作有意义）。 */
+	/** 允许的方法。 */
 	methods: string[];
 	/** 允许调用的函数。 */
 	calls: string[];
-	/** 第二个实参必须是字符串字面量。 */
+	/** 第二个实参的要求。 */
 	token: boolean;
 }
 
@@ -187,7 +181,7 @@ const isFn = (n: ts.Node): n is FnNode =>
 	ts.isGetAccessor(n) ||
 	ts.isSetAccessor(n);
 
-/** 一个节点声明的名字（标识符节点）。 */
+/** 声明的名字。 */
 function declNames(n: ts.Node): ts.Identifier[] {
 	const out: ts.Identifier[] = [];
 	const bind = (b: ts.BindingName): void => {
@@ -221,8 +215,7 @@ function declNames(n: ts.Node): ts.Identifier[] {
 }
 
 /**
- * 检查一个文件的文本，返回违规列表。disabled 里的规则编号不报告。
- * 文件只在内存里建一个不带标准库、不解析导入的单文件程序。
+ * 检查一个文件的文本，返回违规列表。
  */
 export function checkFile(
 	fileName: string,
@@ -274,7 +267,7 @@ export function checkFile(
 		return undefined;
 	};
 
-	// X1：顶层声明与签名
+	// X1
 	for (const [name, spec] of SPECS) {
 		const d = top.get(name);
 		if (!d) {
@@ -293,7 +286,7 @@ export function checkFile(
 		if (!d.type || norm(d.type.getText()) !== spec.ret) add("X1", d, `${name} 的返回类型不对`);
 	}
 
-	// H1：遮蔽、arguments、重复声明
+	// H1
 	const h1 = (n: ts.Node): void => {
 		if (ts.isIdentifier(n) && n.text === "arguments") add("H1", n, "不允许使用 arguments");
 		for (const id of declNames(n)) {
@@ -328,7 +321,7 @@ export function checkFile(
 			add("H1", s, `重复的顶层声明 ${s.name.text}`);
 	}
 
-	// 逐节点检查
+	// 逐节点
 	const visit = (n: ts.Node): void => {
 		// B 规则
 		if (n.kind === ts.SyntaxKind.RegularExpressionLiteral) add("B4", n, "不允许正则字面量");
@@ -351,7 +344,7 @@ export function checkFile(
 			if (STRING_SCAN.has(k)) add("B2", n, `不允许 ["${k}"]`);
 			if (k === "exec" || k === "test") add("B3", n, `不允许 ["${k}"]`);
 		}
-		// W3：其他函数的形参
+		// W3
 		if (
 			isFn(n) &&
 			!(
@@ -368,7 +361,7 @@ export function checkFile(
 					add("W3", p, `其他函数的形参类型不允许是 ${t ?? "（无）"}`);
 			}
 		}
-		// R1 / A1 / K1 / W5：对固定函数名的引用
+		// R1 / A1 / K1 / W5
 		if (
 			ts.isIdentifier(n) &&
 			SPECS.has(n.text) &&
@@ -388,7 +381,7 @@ export function checkFile(
 				const callerSpec = SPECS.get(caller.name);
 				const allowed = callerSpec?.calls ?? [];
 				if (!allowed.includes(n.text)) add("R1", n, `${caller.name} 不允许调用 ${n.text}`);
-				// 嵌套函数里的调用也算在这个顶层函数内，第一个实参仍要求是它自己的 text
+				// 嵌套函数里的调用。
 				const first = call.arguments[0];
 				const firstParam = caller.decl.parameters[0];
 				const holder = firstParam ? checker.getSymbolAtLocation(firstParam.name) : undefined;
@@ -428,7 +421,7 @@ export function checkFile(
 	};
 	visit(sf);
 
-	// W1 / W2：输入文字（固定函数的第一个形参的符号）
+	// W1 / W2
 	for (const [name, fn] of top) {
 		const spec = SPECS.get(name);
 		const body = fn.body;
@@ -467,7 +460,7 @@ export function checkFile(
 		};
 		walk(body);
 	}
-	// 包装函数：函数体恰好是一条 return 入口(text).属性
+	// 包装函数。
 	for (const [name, spec] of SPECS) {
 		if (spec.kind !== "wrap") continue;
 		const d = top.get(name);

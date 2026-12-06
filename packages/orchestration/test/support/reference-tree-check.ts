@@ -1,5 +1,4 @@
-// 整树检查：用 TypeScript 语法树和类型检查器判断一段代码是否会解析引用语法的正则，
-// 或者无法静态确定它是否在构造正则。规则编号见 RULES，每条规则都可以单独关掉（用于规则变异）。
+// 源码树检查。规则编号见 RULES，每条规则可单独关掉。
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,12 +49,16 @@ export interface Hit {
 }
 
 export interface ScanOptions {
-	/** 被关掉的规则集合。 */
+	/** 被关掉的规则。 */
 	off?: ReadonlySet<Rule>;
-	/** 为真时，按正则语义判断引用起始的那一步恒为假。 */
+	/** 变异开关。 */
 	behaviorOff?: boolean;
-	/** 为真时，模板里无法求值的插值（连同它后面的字面量段）当作一个空字符 NUL（变异用）。 */
+	/** 变异开关。 */
 	nulPlaceholder?: boolean;
+	/** 变异开关。 */
+	rightOnly?: boolean;
+	/** 变异开关。 */
+	rawByText?: boolean;
 }
 
 export const KIND_UNDECIDABLE = "无法静态确定";
@@ -76,7 +79,7 @@ const SKIP_DIR = new Set([
 	"e2e",
 ]);
 
-/** 列出 apps/星/src 与 packages/星/src 下所有非测试的代码文件。 */
+/** 列出要检查的文件。 */
 export function listTreeFiles(root: string): string[] {
 	const out: string[] = [];
 	const walk = (dir: string): void => {
@@ -100,7 +103,7 @@ export function listTreeFiles(root: string): string[] {
 	return out;
 }
 
-// ---- 按正则语义判断「会不会解析引用」----
+// ---- 判断 ----
 const normalize = (body: string): string => body.replace(/\\(.)/g, "$1").replace(/\[\$\]/g, "$");
 const PROBES = ["${{a}}", "x ${{ a.b }} y", "${{ a }}${{ b }}", "${{\n a \n}}"];
 const OPENER_ESCAPED = /\\\$\\?\{\\?\{/;
@@ -124,7 +127,7 @@ function semantic(pattern: string, flags: string, behaviorOff: boolean): boolean
 	);
 }
 
-// ---- 类型检查器程序：只有给定的文件集合与默认库（不解析导入、不带 @types）----
+// ---- 程序 ----
 const libCache = new Map<string, ts.SourceFile | undefined>();
 function makeProgram(files: ReadonlyMap<string, string>, oldProgram?: ts.Program): ts.Program {
 	const options: ts.CompilerOptions = {
@@ -180,7 +183,7 @@ const NAMES = new Set([
 	"exec",
 	"test",
 ]);
-/** 全局对象只许点号访问下面这些名字，都与正则无关。 */
+/** 封闭名单。 */
 const GLOBAL_MEMBER_OK: ReadonlySet<string> = new Set([
 	"localStorage",
 	"location",
@@ -211,7 +214,7 @@ function maybeString(t: ts.Type | undefined): boolean {
 	return false;
 }
 
-/** 类型检查器明确说是字符串（不含 any / unknown）。 */
+/** 类型是否明确是字符串。 */
 function definitelyString(t: ts.Type | undefined): boolean {
 	if (!t || (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) return false;
 	if ((t.flags & ts.TypeFlags.StringLike) !== 0 || t.symbol?.name === "String") return true;
@@ -224,7 +227,7 @@ function isStringCtorType(t: ts.Type | undefined): boolean {
 	return t.isUnionOrIntersection() && t.types.some(isStringCtorType);
 }
 
-/** 下标的键类型：数字，或字符串字面量（并集里没有八个方法名），不会取到方法名。 */
+/** 下标的键类型是否安全。 */
 function keyTypeSafe(t: ts.Type | undefined): boolean {
 	if (!t) return false;
 	if ((t.flags & (ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike)) !== 0) return true;
@@ -248,7 +251,7 @@ function inTypePosition(n: ts.Node): boolean {
 	return false;
 }
 
-/** 标识符是不是某个声明、属性名、标签等的名字位置（不是值的用法）。 */
+/** 标识符是否为名字位置。 */
 function isDeclName(n: ts.Node): boolean {
 	const p = n.parent;
 	if (!p) return false;
@@ -294,7 +297,7 @@ function isDeclName(n: ts.Node): boolean {
 	return false;
 }
 
-/** 在一个程序里扫一个文件。 */
+/** 检查一个文件。 */
 function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions = {}): Hit[] {
 	const checker = program.getTypeChecker();
 	const fileName = sf.fileName;
@@ -303,6 +306,8 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 	const off = (rule: Rule): boolean => disabled.has(rule);
 	const behaviorOff = options.behaviorOff ?? false;
 	const nulPlaceholder = options.nulPlaceholder ?? false;
+	const rightOnly = options.rightOnly ?? false;
+	const rawByText = options.rawByText ?? false;
 	const at = (n: ts.Node): number => sf.getLineAndCharacterOfPosition(n.getStart()).line + 1;
 	const push = (n: ts.Node, kind: string, rule: Rule, text?: string): void => {
 		found.push({
@@ -316,7 +321,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 	const parsesReference = (body: string, flags: string): boolean =>
 		normalize(body).includes("${{") || semantic(body, flags, behaviorOff);
 
-	// 名字在本文件里是不是「全局的那个」：没有声明，或声明全部在默认库里
+	// 名字是否指向全局的那个。
 	const isGlobal = (id: ts.Node): boolean => {
 		const sym = checker.getSymbolAtLocation(id);
 		if (!sym) return true;
@@ -380,6 +385,18 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 		}
 		return acc;
 	}
+	// 标签是否为默认库的 raw。
+	function isDefaultRaw(tag: ts.Expression): boolean {
+		if (rawByText) return tag.getText() === "String.raw";
+		return (
+			ts.isPropertyAccessExpression(tag) &&
+			!tag.questionDotToken &&
+			tag.name.text === "raw" &&
+			ts.isIdentifier(tag.expression) &&
+			tag.expression.text === "String" &&
+			isGlobal(tag.expression)
+		);
+	}
 	function staticText(e: ts.Expression): string | undefined {
 		if (ts.isStringLiteralLike(e)) return e.text;
 		if (ts.isTemplateExpression(e))
@@ -390,7 +407,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 			return a === undefined || b === undefined ? undefined : a + b;
 		}
 		if (ts.isIdentifier(e) && consts.has(e.text)) return consts.get(e.text);
-		if (ts.isTaggedTemplateExpression(e) && e.tag.getText() === "String.raw") {
+		if (ts.isTaggedTemplateExpression(e) && isDefaultRaw(e.tag)) {
 			if (ts.isNoSubstitutionTemplateLiteral(e.template)) return e.template.rawText;
 			return e.template.head.rawText === undefined
 				? undefined
@@ -402,7 +419,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 		const e = unwrap(n);
 		return ts.isIdentifier(e) && e.text === "RegExp" && isGlobal(e);
 	}
-	// 实参是本文件里的 const，且它的初始值是正则字面量或直接 new/调用全局 RegExp：那个正则在造出的地方已被判断，这里不重复判
+	// 实参是否为本文件里已判断过的常量。
 	const localRegexConst = (arg: ts.Expression): boolean => {
 		if (off("RMC") || !ts.isIdentifier(arg)) return false;
 		const d = localConst(arg);
@@ -414,7 +431,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 				isDirectGlobalRegExp(init.expression))
 		);
 	};
-	// 表达式可能取到的字符串值（有限集合）：字面量、条件 / ?? / || / && 的各分支、本文件单一声明 const、+ 拼接；任何一处不确定就返回 undefined
+	// 表达式可能的取值。
 	const possible = (expr: ts.Expression, depth = 0): string[] | undefined => {
 		if (depth > 6) return undefined;
 		const e = unwrap(expr);
@@ -432,8 +449,9 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 				k === ts.SyntaxKind.BarBarToken ||
 				k === ts.SyntaxKind.AmpersandAmpersandToken
 			) {
+				const a = rightOnly ? [] : possible(e.left, depth + 1);
 				const b = possible(e.right, depth + 1);
-				return b ? [...b] : undefined;
+				return a && b ? [...a, ...b] : undefined;
 			}
 			if (k === ts.SyntaxKind.PlusToken) {
 				const a = possible(e.left, depth + 1);
@@ -457,7 +475,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 		}
 		return undefined;
 	};
-	// 下标的键是「拼出来的」（取值不是有限集合）：+ 拼接、带插值模板、调用结果、标签模板；或本文件单一声明的 const，初始值是这些
+	// 下标的键是否为拼出来的。
 	const builtKey = (k: ts.Expression, depth = 0): boolean => {
 		const e = unwrap(k);
 		if (
@@ -484,7 +502,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 			checker.getTypeAtLocation(u)?.symbol?.name === "SymbolConstructor"
 		);
 	};
-	// 字符串字面量，或本文件里初始值是字符串字面量的 const（实参判断用）
+	// 字面量文本。
 	const literalText = (arg: ts.Expression): string | undefined => {
 		if (ts.isStringLiteralLike(arg)) return arg.text;
 		if (!ts.isIdentifier(arg)) return undefined;
@@ -493,7 +511,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 		const init = unwrap(d.initializer);
 		return ts.isStringLiteralLike(init) ? init.text : undefined;
 	};
-	// 对象字面量是不是解构赋值的目标
+	// 是否为解构赋值的目标。
 	const inAssignPattern = (node: ts.Node): boolean => {
 		let c: ts.Node = node;
 		for (;;) {
@@ -534,7 +552,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 	]);
 
 	(function visit(n: ts.Node): void {
-		// ===== 字面量、构造、字符串里的转义起始 =====
+		// ===== L / C / E =====
 		if (n.kind === ts.SyntaxKind.RegularExpressionLiteral) {
 			const t = n.getText();
 			const i = t.lastIndexOf("/");
@@ -565,7 +583,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 				push(n, KIND_ESCAPED_OPENER, "E", n.getText());
 		}
 
-		// RV/RW：标识符 RegExp 的值用法与符号解析（不是直接调用/new 全局那个 → 红）
+		// RV/RW
 		if (ts.isIdentifier(n) && n.text === "RegExp" && !isDeclName(n) && !inTypePosition(n)) {
 			const callee =
 				(ts.isNewExpression(n.parent) || ts.isCallExpression(n.parent)) &&
@@ -573,7 +591,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 			if (!callee && !off("RV")) push(n, KIND_UNDECIDABLE, "RV");
 			else if (callee && !isGlobal(n) && !off("RW")) push(n, KIND_UNDECIDABLE, "RW");
 		}
-		// RA：类型检查器——表达式的类型是 RegExpConstructor，且不是「直接调用/new 的全局标识符 RegExp」
+		// RA
 		if (
 			!off("RA") &&
 			(ts.isIdentifier(n)
@@ -591,14 +609,14 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 					ts.isSatisfiesExpression(n)) &&
 			!inTypePosition(n)
 		) {
-			// 标识符 RegExp 本身由 RV/RW 管，这里不重复
+			// 见 RV / RW。
 			if (!(ts.isIdentifier(n) && n.text === "RegExp") && isCtorType(checker.getTypeAtLocation(n)))
 				push(n, KIND_UNDECIDABLE, "RA");
 		}
-		// RN：属性名 RegExp（接收者类型不明时类型检查器看不到）
+		// RN
 		if (!off("RN") && ts.isPropertyAccessExpression(n) && n.name.text === "RegExp")
 			push(n, KIND_UNDECIDABLE, "RN");
-		// RR：Reflect、eval、Function（值位置）
+		// RR
 		if (
 			!off("RR") &&
 			ts.isIdentifier(n) &&
@@ -609,7 +627,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 		) {
 			push(n, KIND_UNDECIDABLE, "RR");
 		}
-		// RK：任何 .constructor 访问
+		// RK
 		if (
 			!off("RK") &&
 			((ts.isPropertyAccessExpression(n) && n.name.text === "constructor") ||
@@ -617,7 +635,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 		) {
 			push(n, KIND_UNDECIDABLE, "RK");
 		}
-		// RS：Symbol.species
+		// RS
 		if (
 			!off("RS") &&
 			((ts.isPropertyAccessExpression(n) && n.name.text === "species") ||
@@ -625,7 +643,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 		) {
 			push(n, KIND_UNDECIDABLE, "RS");
 		}
-		// RP：取原型
+		// RP
 		if (
 			!off("RP") &&
 			((ts.isPropertyAccessExpression(n) && PROTO_NAMES.has(n.name.text)) ||
@@ -635,7 +653,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 		) {
 			push(n, KIND_UNDECIDABLE, "RP");
 		}
-		// RT：字符串字面量是这些名字（非类型位置）
+		// RT
 		if (
 			!off("RT") &&
 			(ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) &&
@@ -646,8 +664,8 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 		) {
 			push(n, KIND_UNDECIDABLE, "RT");
 		}
-		// RG：全局对象只能作 `X.<名字>`（点号、不带 ?.）的接收者或 typeof 的操作数；传参、下标、解构、展开、别名一律红
-		// RGN：点号访问的名字不在封闭名单里一律红
+		// RG
+		// RGN
 		if (
 			!off("RG") &&
 			ts.isIdentifier(n) &&
@@ -663,9 +681,9 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 			else if (dotted && !off("RGN") && !GLOBAL_MEMBER_OK.has(p.name.text))
 				push(p, KIND_UNDECIDABLE, "RGN");
 		}
-		// RGW：with 语句一律红
+		// RGW
 		if (!off("RGW") && ts.isWithStatement(n)) push(n, KIND_UNDECIDABLE, "RGW");
-		// RSY：Symbol 只许作被调用者或点号接收者；点号 / 下标取到 match 等名字、下标键无法确定、被当值用，一律红
+		// RSY
 		if (!off("RSY")) {
 			if (
 				ts.isIdentifier(n) &&
@@ -693,7 +711,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 				if (st === undefined || NAMES.has(st)) push(n, KIND_UNDECIDABLE, "RSY");
 			}
 		}
-		// RMS：全局 String 只许被直接调用或作点号接收者（String.raw 等）；别名、传参、extends 一律红
+		// RMS
 		if (
 			!off("RMS") &&
 			ts.isIdentifier(n) &&
@@ -707,7 +725,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 			const recv = ts.isPropertyAccessExpression(p) && p.expression === n && !p.questionDotToken;
 			if (!callee && !recv) push(n, KIND_UNDECIDABLE, "RMS");
 		}
-		// RMP：String / RegExp / Symbol 构造器的 prototype
+		// RMP
 		if (!off("RMP")) {
 			let recvOf: ts.Expression | undefined;
 			let key: string | undefined;
@@ -727,8 +745,8 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 					push(n, KIND_UNDECIDABLE, "RMP");
 			}
 		}
-		// RM4：八个方法名上的 ?.（点号访问带 ?.，或调用带 ?.）
-		// RM3：八个方法名以点号直接方法调用以外的方式出现（取成值、call/apply/bind 的对象、赋值目标等）
+		// RM4
+		// RM3
 		if (
 			ts.isPropertyAccessExpression(n) &&
 			NAMES.has(n.name.text) &&
@@ -741,8 +759,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 				if (!off("RM4")) push(n, KIND_UNDECIDABLE, "RM4");
 			} else if (!isCallee && !off("RM3")) push(n, KIND_UNDECIDABLE, "RM3");
 		}
-		// RE：下标访问可能取到八个方法名：键的可能取值（有限集合，含拼接、模板、条件、本文件 const）里有这些名字；键的取值不是有限集合时，
-		// 接收者类型明确是字符串，或下标处在被调用者位置而接收者是字符串或类型不明，或键是拼出来的而接收者是字符串或类型不明
+		// RE
 		if (
 			!off("RE") &&
 			ts.isElementAccessExpression(n) &&
@@ -765,7 +782,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 				}
 			}
 		}
-		// RB：解构取到八个方法名（含计算键）
+		// RB
 		if (!off("RB")) {
 			const computedBad = (key: ts.ComputedPropertyName): boolean => {
 				const st = staticText(unwrap(key.expression));
@@ -788,7 +805,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 				if (check(n.name)) push(n, KIND_UNDECIDABLE, "RB");
 			}
 		}
-		// RM：隐式造正则的调用（直接调用）：match / matchAll / search 的参数看行为；replace / replaceAll / split 的首参只许字面量或本文件字面量 const
+		// RM
 		if (
 			ts.isCallExpression(n) &&
 			n.arguments.length >= 1 &&
@@ -802,18 +819,18 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 				const arg = unwrap(first);
 				const lit = literalText(arg);
 				if (arg.kind === ts.SyntaxKind.RegularExpressionLiteral) {
-					// 字面量由 L 管
+					// 见 L。
 				} else if (lit !== undefined) {
 					if (IMPLICIT.has(name) && !off("RM1") && parsesReference(lit, ""))
 						push(n, KIND_CONSTRUCT, "RM1");
 				} else if (localRegexConst(arg)) {
-					// 造出处已判
+					// 见 RMC。
 				} else if (IMPLICIT.has(name)) {
 					if (!off("RM2")) push(n, KIND_UNDECIDABLE, "RM2");
 				} else if (!off("RM5")) push(n, KIND_UNDECIDABLE, "RM5");
 			}
 		}
-		// RX：能在运行时执行动态代码、或造出别的全局环境的模块与加载方式：vm / module / worker_threads 的导入、require 调用、实参不是字符串字面量的 import()
+		// RX
 		if (!off("RX")) {
 			if (
 				(ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) &&
@@ -845,7 +862,7 @@ function scanFile(program: ts.Program, sf: ts.SourceFile, options: ScanOptions =
 	return found;
 }
 
-/** 给每段代码一个独立文件（模块，避免脚本文件的全局合并），一次建好程序，之后可以反复扫。 */
+/** 给每段代码一个独立文件，建好程序后可反复检查。 */
 export function makeCodeScanner(codes: ReadonlyMap<string, string>): {
 	scan: (id: string, options?: ScanOptions) => Hit[];
 } {
@@ -861,14 +878,14 @@ export function makeCodeScanner(codes: ReadonlyMap<string, string>): {
 	};
 }
 
-/** 扫一段代码，命中里的文件名固定为 a.ts。 */
+/** 检查一段代码。 */
 export function scanCode(code: string): Hit[] {
 	const hits = makeCodeScanner(new Map([["a", code]])).scan("a");
 	return hits.map((h) => ({ ...h, file: "a.ts" }));
 }
 
 const BATCH = 200;
-/** 扫整棵树：每 200 个文件建一个程序，命中里的文件名是相对仓库根的路径。 */
+/** 检查整棵树。 */
 export function scanTree(root: string = REPO_ROOT): { files: number; hits: Hit[] } {
 	const list = listTreeFiles(root);
 	const hits: Hit[] = [];

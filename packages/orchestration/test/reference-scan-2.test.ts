@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { findReferences, wholeReferenceText } from "../src/index.js";
 
-/** 20 万字符的各种形状；每种形状热身一次后取 5 次的中位数，要求在宽松的上限内完成。 */
+/** 各种形状的输入。 */
 const SHAPES: Record<string, (n: number) => string> = {
 	重复开头: (n) => "${{".repeat(n / 3),
 	空白堆叠: (n) => `\${{${" ".repeat(n)}`,
@@ -16,7 +16,7 @@ function median(values: number[]): number {
 	return [...values].sort((x, y) => x - y)[Math.floor(values.length / 2)] as number;
 }
 
-describe("20 万字符的输入在宽松上限内完成", () => {
+describe("各形状", () => {
 	for (const [name, make] of Object.entries(SHAPES)) {
 		it(`形状：${name}`, () => {
 			const text = make(200_000);

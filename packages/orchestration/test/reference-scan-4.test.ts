@@ -10,6 +10,7 @@ import {
 } from "./support/reference-tree-check.js";
 import {
 	BEHAVIOR_IDS,
+	BRANCH_IDS,
 	type CodeOnly,
 	DYNAMIC_RED,
 	ESCAPED_RED,
@@ -17,12 +18,20 @@ import {
 	GREEN,
 	NORMALIZED_IDS,
 	ORDINARY_GREEN,
+	RAW_SYMBOL_IDS,
 	RED_FIRST,
 	RED_SECOND,
+	RED_THIRD,
 } from "./support/reference-tree-fixtures.js";
 
 // 所有夹具放进同一个程序，每个夹具是一个独立文件；规则变异时复用这个程序，只重新扫描。
-const REDS: readonly Fixture[] = [...ESCAPED_RED, ...DYNAMIC_RED, ...RED_FIRST, ...RED_SECOND];
+const REDS: readonly Fixture[] = [
+	...ESCAPED_RED,
+	...DYNAMIC_RED,
+	...RED_FIRST,
+	...RED_SECOND,
+	...RED_THIRD,
+];
 const GREENS: readonly CodeOnly[] = [...ORDINARY_GREEN, ...GREEN];
 const ALL: readonly CodeOnly[] = [...REDS, ...GREENS];
 const codes = new Map(ALL.map((f) => [f.id, f.code]));
@@ -59,7 +68,7 @@ describe("夹具", () => {
 			expect(f.code.includes("${{")).toBe(false);
 		});
 	}
-	for (const f of [...RED_FIRST, ...RED_SECOND]) {
+	for (const f of [...RED_FIRST, ...RED_SECOND, ...RED_THIRD]) {
 		it(`${f.id} 类别`, () => {
 			expect((baseHits.get(f.id) ?? []).some((h) => h.kind === KIND_LITERAL)).toBe(false);
 		});
@@ -84,6 +93,21 @@ describe("行为判断变异", () => {
 		const now = redOf(scanAll({ behaviorOff: true }));
 		for (const id of BEHAVIOR_IDS) expect(now.get(id), id).toBe(false);
 		for (const id of NORMALIZED_IDS) expect(now.get(id), id).toBe(true);
+	});
+	it("BM7", () => {
+		const now = redOf(scanAll({ rightOnly: true }));
+		for (const id of BRANCH_IDS) {
+			expect(isRed(id), id).toBe(true);
+			expect(now.get(id), id).toBe(false);
+		}
+	});
+	it("BM8", () => {
+		const now = redOf(scanAll({ rawByText: true }));
+		for (const id of RAW_SYMBOL_IDS) {
+			expect(isRed(id), id).toBe(true);
+			expect(now.get(id), id).toBe(false);
+		}
+		for (const id of ["R143", "R144"]) expect(now.get(id), id).toBe(true);
 	});
 	it("BM2", () => {
 		const now = redOf(scanAll({ nulPlaceholder: true }));
