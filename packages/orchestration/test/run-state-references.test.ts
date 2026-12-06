@@ -6,6 +6,7 @@ import {
 	type NodeTypeIo,
 	type PackageCatalog,
 	packageKey,
+	ResolveBudget,
 	referenceOptions,
 	referencesRunState,
 	resolveInputs,
@@ -105,22 +106,26 @@ describe("解析：整值引用保持原类型，运行状态只在包节点的�
 
 	it("整值引用解析成运行状态本身（对象），对象和数组里的字符串引用同样解析", () => {
 		const scope = { params: {}, earlierOutputs: new Map(), runState: state };
-		expect(resolveInputs({ run: "${{ run.state }}", n: 1 }, scope)).toEqual({ run: state, n: 1 });
-		expect(resolveInputs({ list: ["${{ run.state }}"] }, scope)).toEqual({ list: [state] });
+		expect(
+			resolveInputs({ run: "${{ run.state }}", n: 1 }, scope, new ResolveBudget(1 << 20)),
+		).toEqual({ run: state, n: 1 });
+		expect(
+			resolveInputs({ list: ["${{ run.state }}"] }, scope, new ResolveBudget(1 << 20)),
+		).toEqual({ list: [state] });
 	});
 
 	it("夹在文字里：运行状态是对象，不能拼进字符串", () => {
 		const scope = { params: {}, earlierOutputs: new Map(), runState: state };
-		expect(() => resolveInputs({ text: "状态 ${{ run.state }}" }, scope)).toThrow(
-			InvalidReferenceError,
-		);
+		expect(() =>
+			resolveInputs({ text: "状态 ${{ run.state }}" }, scope, new ResolveBudget(1 << 20)),
+		).toThrow(InvalidReferenceError);
 	});
 
 	it("作用域里没有运行状态（异步任务节点的参数映射、等待节点）：报错，写明只能写在包节点的输入里", () => {
 		const scope = { params: {}, earlierOutputs: new Map() };
-		expect(() => resolveInputs({ run: "${{ run.state }}" }, scope)).toThrow(
-			/run\.state.*package node/,
-		);
+		expect(() =>
+			resolveInputs({ run: "${{ run.state }}" }, scope, new ResolveBudget(1 << 20)),
+		).toThrow(/run\.state.*package node/);
 	});
 });
 
@@ -157,12 +162,14 @@ describe("静态检查：run.state 的位置", () => {
 		);
 		expect(warning?.message).not.toContain("字段在节点里读");
 		const scope = { params: {}, earlierOutputs: new Map(), runState: {} };
-		expect(() => resolveInputs({ run: "${{ run.state.status }}" }, scope)).toThrow(
+		expect(() =>
+			resolveInputs({ run: "${{ run.state.status }}" }, scope, new ResolveBudget(1 << 20)),
+		).toThrow(
 			/expected params.<name>, nodes.<id>.outputs.<key> or run.state；运行状态只能整个引用，字段在节点里读/,
 		);
-		expect(() => resolveInputs({ run: "${{ env.HOME }}" }, scope)).toThrow(
-			/expected params.<name>, nodes.<id>.outputs.<key> or run.state$/,
-		);
+		expect(() =>
+			resolveInputs({ run: "${{ env.HOME }}" }, scope, new ResolveBudget(1 << 20)),
+		).toThrow(/expected params.<name>, nodes.<id>.outputs.<key> or run.state$/);
 	});
 
 	it("夹在文字里：警告，写明只能整值引用", () => {

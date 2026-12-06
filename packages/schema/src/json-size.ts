@@ -1,6 +1,6 @@
 /** 一份 JSON 数据序列化后的字节数，按 `JSON.stringify` 的规则算，不构造字符串。 */
 
-import { type BoundedBytes, boundedBytes, utf8Length } from "./utf8-bytes.js";
+import { type BoundedBytes, boundedBytes, UTF8_CHUNK_UNITS, utf8Length } from "./utf8-bytes.js";
 
 /** 一次扫描的结果：`complete` 为 false 时 `bytes` 是真实字节数的下界。 */
 export interface JsonSize {
@@ -95,10 +95,34 @@ function chunkBytes(value: string): number {
  * 一个字符串写成 JSON 之后的字节数（含两个引号），按块数、超过 `max` 就停止。每个码元至少一个字节，
  * 所以码元数加 2 已经超过 `max` 的不读。
  */
-function stringBytes(value: string, max: number): BoundedBytes {
+export function jsonStringBytes(value: string, max: number): BoundedBytes {
 	const counted = boundedBytes(value, max - 2, chunkBytes);
 	return { ...counted, bytes: counted.bytes + 2 };
 }
+
+/**
+ * `value` 的 `[from, to)` 段写成 JSON 之后的内容字节数（不含引号），按块数、超过 `max` 就停止。
+ * 这一段的两端当作字符串的两端。
+ */
+export function jsonRangeBytes(value: string, from: number, to: number, max: number): BoundedBytes {
+	const length = to - from;
+	if (length <= 0) return { bytes: 0, units: 0, complete: true };
+	if (length > max) return { bytes: length, units: 0, complete: false };
+	let bytes = 0;
+	let at = from;
+	while (at < to) {
+		let end = Math.min(to, at + UTF8_CHUNK_UNITS);
+		if (end < to && isHighUnit(value.charCodeAt(end - 1)) && isLowUnit(value.charCodeAt(end)))
+			end++;
+		bytes += chunkBytes(value.slice(at, end));
+		at = end;
+		if (bytes > max) return { bytes, units: at - from, complete: false };
+	}
+	return { bytes, units: length, complete: true };
+}
+
+const isHighUnit = (code: number): boolean => code >= 0xd800 && code <= 0xdbff;
+const isLowUnit = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
 
 type Frame = { entries: Iterator<[string | undefined, unknown]>; first: boolean };
 
@@ -132,7 +156,7 @@ export function scanJson(value: unknown, budget: DiagnosticBudget): JsonSize {
 		return true;
 	};
 	const text = (s: string): boolean => {
-		const counted = stringBytes(s, budget.remaining);
+		const counted = jsonStringBytes(s, budget.remaining);
 		budget.read(counted.units);
 		if (!counted.complete) {
 			bytes += counted.bytes;

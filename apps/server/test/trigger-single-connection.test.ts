@@ -2,6 +2,7 @@
 // 准入接在只有一个连接的连接池上：事务占着这个连接时，事务里再从连接池取连接会一直等下去（这里 1 秒后报错），
 // 同一个连接上并发的查询会排队（pg 会打弃用警告，pg@9 不再支持）。
 // 触发所需的数据（场景、节点包、Agent、运行预设）由另一个正常的控制面准备，准入直接连同一个数据库。
+import { ResolveBudget } from "@sfly/orchestration";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createParamsCheck, createPreflight } from "../src/runs/preflight.js";
 import { createTriggerAdmission, type TriggerRequest } from "../src/runs/trigger-admission.js";
@@ -83,7 +84,7 @@ describe("触发准入的读库", () => {
 			// 这里的请求都不引用项目密钥，准入不会去读它。
 			secrets: { values: async () => new Map() },
 		});
-		return single.db.transaction((tx) => admission(tx, id, request));
+		return single.db.transaction((tx) => admission(tx, id, request, new ResolveBudget(1 << 24)));
 	}
 
 	it("可以触发：预检和参数检查只用事务的连接、一条一条地读", async () => {

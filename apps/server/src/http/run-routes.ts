@@ -1,3 +1,4 @@
+import { ResolveBudget } from "@sfly/orchestration";
 import { type AdminActionDone, type MetricIncrement, type RunView, runsApi } from "@sfly/schema";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { AgentHub } from "../agents/agent-hub.js";
@@ -21,6 +22,7 @@ import {
 } from "../runs/default-secret-refs.js";
 import { type Preflight, preflightWarnings } from "../runs/preflight.js";
 import { rawScenario } from "../runs/raw-scenario.js";
+import { TRIGGER_RESOLVE_TOTAL_BYTES } from "../runs/resolve-limits.js";
 import { listRuns } from "../runs/run-list.js";
 import { getRunView, readTaskIo } from "../runs/run-read.js";
 import { secretLeafWarnings } from "../runs/secret-leaf-warnings.js";
@@ -129,7 +131,9 @@ export function registerRunRoutes(
 				: undefined;
 		const inputs = triggered &&
 			secretValues && { ...triggered, plan: withRefDefaults(triggered.plan, secretValues) };
-		const secretSize = inputs ? await secretSizePreflight(inputs) : { problems: [], warnings: [] };
+		const secretSize = inputs
+			? await secretSizePreflight(inputs, new ResolveBudget(TRIGGER_RESOLVE_TOTAL_BYTES))
+			: { problems: [], warnings: [] };
 		// 预设按这次触发用到的部分给出（不解析时去掉引用和现在声明为 secret 的值，能不能用也按它）：`stored` 里没有密钥的值。
 		const presets = (raw?.presets ?? []).map((row, i) =>
 			toPresetView({ ...row, ...(inputs?.presets[i]?.stored ?? {}) }, declarations),

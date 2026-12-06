@@ -1,3 +1,4 @@
+import type { ResolveBudget } from "@sfly/orchestration";
 import {
 	lockedVersion,
 	type ParamDeclaration,
@@ -112,6 +113,7 @@ export type TriggerAdmission = (
 	tx: Tx,
 	orchestrationId: string,
 	request: TriggerRequest,
+	budget: ResolveBudget,
 ) => Promise<AdmittedTrigger | TriggerRejection>;
 
 const NO_PRESET: AdmittedTrigger["runPreset"] = {
@@ -315,7 +317,7 @@ export function createTriggerAdmission(checks: {
 	paramsCheck: ParamsCheck;
 	secrets: Pick<ProjectSecrets, "values">;
 }): TriggerAdmission {
-	return async (tx, orchestrationId, request) => {
+	return async (tx, orchestrationId, request, budget) => {
 		const [orchestration] = await tx
 			.select()
 			.from(orchestrations)
@@ -362,6 +364,7 @@ export function createTriggerAdmission(checks: {
 			nodeTypes,
 			granted,
 			staticUses,
+			budget,
 		);
 		if (staticRefusal && !admitted.ok && admitted.code !== AGENT_NOT_GRANTED) {
 			return reject(403, AGENT_NOT_GRANTED, staticRefusal.message, {
@@ -381,6 +384,7 @@ export function createTriggerAdmission(checks: {
 		nodeTypes: Parameters<typeof staticAgentUses>[1],
 		granted: readonly string[] | null,
 		staticUses: readonly AgentUse[],
+		budget: ResolveBudget,
 	): Promise<AdmittedTrigger | TriggerRejection> {
 		const problems = [
 			...(await checks.preflight(
@@ -482,7 +486,7 @@ export function createTriggerAdmission(checks: {
 		// 「Agent」类型的输入引用入口参数的，按这次的实际值查勾选（值取自 secret 参数时说明里打码）；同样先于按参数值做的其它检查。
 		const checkedPlan = withPresetSecrets(effective, new Set(Object.keys(secretRefs)));
 		const paramRefusal = notGranted(
-			[...staticUses, ...paramAgentUses(checkedPlan, filled.params, nodeTypes)],
+			[...staticUses, ...paramAgentUses(checkedPlan, filled.params, nodeTypes, budget)],
 			granted,
 		);
 		if (paramRefusal) {
@@ -501,6 +505,7 @@ export function createTriggerAdmission(checks: {
 					presetName === null ? null : { name: presetName, params: new Set(presetParams ?? []) },
 				given: new Set([...Object.keys(request.params), ...Object.keys(request.secret_refs ?? {})]),
 			},
+			budget,
 		);
 		if (paramProblems.length > 0) {
 			return reject(

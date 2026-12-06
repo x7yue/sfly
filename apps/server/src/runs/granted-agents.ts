@@ -3,6 +3,7 @@ import {
 	countAgentInputs,
 	MAX_AGENT_INPUTS,
 	nodeNameWithId,
+	type ResolveBudget,
 	referencedAgents,
 	referencesIn,
 } from "@sfly/orchestration";
@@ -60,8 +61,9 @@ export function paramAgentUses(
 	plan: RunPlan,
 	params: Record<string, unknown>,
 	types: NodeTypes,
+	budget: ResolveBudget,
 ): AgentUse[] {
-	const chains = knownParams(plan, params);
+	const chains = knownParams(plan, params, budget);
 	const secrets = secretTexts(chains);
 	const uses: AgentUse[] = [];
 	for (const { chain, params: known, source } of chains) {
@@ -72,7 +74,7 @@ export function paramAgentUses(
 			for (const input of agentInputs(type.inputs)) {
 				const value = node.inputs[input];
 				if (typeof value !== "string" || referencesIn(value).length === 0) continue;
-				const actual = resolved(value, known);
+				const actual = resolved(value, known, budget);
 				if (actual === undefined) continue;
 				for (const { agent } of referencedAgents(type.inputs, { [input]: actual })) {
 					const shown = secrets.mask(agent);

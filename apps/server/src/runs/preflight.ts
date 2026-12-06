@@ -6,6 +6,7 @@ import {
 	feishuBotInputs,
 	MAX_AGENT_INPUTS,
 	nodeNameWithId,
+	type ResolveBudget,
 	referencedAgents,
 	referencesIn,
 } from "@sfly/orchestration";
@@ -275,6 +276,7 @@ export type ParamsCheck = (
 	plan: RunPlan,
 	params: Record<string, unknown>,
 	origins: ParamOrigins,
+	budget: ResolveBudget,
 ) => Promise<PreflightProblem[]>;
 
 /**
@@ -287,14 +289,14 @@ export type ParamsCheck = (
  * 主链和子流程都检查（{@link knownParams}）；引用了前面节点输出的值要到派发时才知道，这里跳过。
  */
 export function createParamsCheck(): ParamsCheck {
-	return async (db, project, doc, session, plan, params, origins) => {
+	return async (db, project, doc, session, plan, params, origins, budget) => {
 		const locked = await lockedPackages(db, project, doc, session);
 		const wanted: AgentReference[] = [];
 		const limitProblems: PreflightProblem[] = [];
 		const bots: BotToCheck[] = [];
 		// 触发时请求体里的值是请求体的样子，运行里从库里读回来的是 jsonb 的样子（对象的键重新排过）：算大小之前先变成库里读回来的样子，
 		// 触发时算的和运行里算的才是同一份值（#632）。预设、默认值、常量本来就是从库里读的。
-		const chains = knownParams(plan, asStoredJson(params) as Record<string, unknown>);
+		const chains = knownParams(plan, asStoredJson(params) as Record<string, unknown>, budget);
 		// 问题的说明里写出的值取自 secret 参数时打码（调用方给的值同样）：触发时的报错不回显 secret 的值。
 		const secrets = secretTexts(chains);
 		const shownOf = (value: string) => secrets.mask(value);
@@ -318,7 +320,7 @@ export function createParamsCheck(): ParamsCheck {
 				for (const input of tooMany === undefined ? agentInputs(type.inputs) : []) {
 					const value = node.inputs[input];
 					if (typeof value !== "string" || referencesIn(value).length === 0) continue;
-					const agent = resolved(value, known);
+					const agent = resolved(value, known, budget);
 					if (typeof agent === "string" && agent !== "")
 						wanted.push({
 							nodeId: node.id,
@@ -333,7 +335,7 @@ export function createParamsCheck(): ParamsCheck {
 				for (const input of feishuBotInputs(type.inputs)) {
 					const value = node.inputs[input];
 					if (typeof value !== "string" || referencesIn(value).length === 0) continue;
-					const bot = resolved(value, known);
+					const bot = resolved(value, known, budget);
 					if (typeof bot === "string" && bot !== "")
 						bots.push({
 							nodeId: node.id,
@@ -349,7 +351,8 @@ export function createParamsCheck(): ParamsCheck {
 		// 触发时改不了的值（子流程里的常量、子流程自己的默认值）自己就超限：怎么触发都被拒，说明里指出要改场景；
 		// 否则看这次触发的全部值。
 		const tooLarge =
-			fixedSecretSizeProblem(plan) ?? secretSizeProblem(chains, { kind: "trigger" }, secrets);
+			fixedSecretSizeProblem(plan, budget) ??
+			secretSizeProblem(chains, { kind: "trigger" }, secrets);
 		return [
 			...limitProblems,
 			...(await checkReferencedAgents(db, project, wanted)).problems,
@@ -359,6 +362,7 @@ export function createParamsCheck(): ParamsCheck {
 				chains,
 				await withDevNodeTypes(db, project, doc, locked),
 				origins,
+				budget,
 			),
 			...(tooLarge ? [tooLarge] : []),
 		];

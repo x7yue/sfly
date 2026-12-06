@@ -2,6 +2,7 @@ import {
 	describeSchema,
 	nodeNameWithId,
 	PARAM_PATH,
+	type ResolveBudget,
 	typeProblem,
 	WHOLE_REFERENCE,
 } from "@sfly/orchestration";
@@ -82,6 +83,7 @@ export function paramInputTypeProblems(
 	chains: readonly KnownParams[],
 	locked: ReadonlyMap<string, Pick<PackageMetadata, "nodes">>,
 	origins: ParamOrigins,
+	budget: ResolveBudget,
 ): PreflightProblem[] {
 	const problems: PreflightProblem[] = [];
 	const secrets = secretTexts(chains);
@@ -93,7 +95,7 @@ export function paramInputTypeProblems(
 			for (const [input, value] of Object.entries(node.inputs)) {
 				const name = wholeParamReference(value);
 				if (name === undefined) continue;
-				const actual = resolved(value, known.params);
+				const actual = resolved(value, known.params, budget);
 				if (actual === undefined || actual === null) continue;
 				const found = typeProblem(io, input, actual);
 				if (found === undefined) continue;

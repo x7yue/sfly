@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
+import { InputsTooLargeError, type ResolveBudget } from "@sfly/orchestration";
+import { jsonBytes } from "@sfly/schema";
 import type { RunPlan } from "../engine/chain.js";
 import { secretSetUncached } from "../logs/secrets.js";
 import { withPresetSecrets } from "../presets/preset-view.js";
@@ -6,6 +8,22 @@ import { knownParams } from "./known-params.js";
 import type { PreflightProblem } from "./preflight.js";
 import { fixedSecretSizeProblem, secretSizeProblem, secretValueList } from "./secret-size.js";
 import type { TriggerPreset } from "./withheld-secrets.js";
+
+/** 预检最多检查的预设个数。 */
+const PREFLIGHT_PRESET_SCAN_MAX = 64;
+
+/** 预设里直接给的值也记进预算；记不下时返回 false，剩下的预设不再检查。 */
+function chargePresetValues(budget: ResolveBudget, values: Record<string, unknown>): boolean {
+	const size = jsonBytes(values, budget.remaining);
+	if (!size.complete) return false;
+	try {
+		budget.charge(size.bytes);
+		return true;
+	} catch (error) {
+		if (error instanceof InputsTooLargeError) return false;
+		throw error;
+	}
+}
 
 /**
  * 预检里 secret 参数的值合计太大的检查（{@link secretSizeProblem}）。触发时按实际的值检查（{@link createParamsCheck}），
@@ -23,13 +41,16 @@ import type { TriggerPreset } from "./withheld-secrets.js";
  * 只看这次触发实际用的计划和预设值（{@link triggerInputs}，和触发准入同一个函数）：会话不解析 secret 参数时，去掉的默认值、常量和
  * 预设里的值不算，经整值引用传给子流程 secret 参数的普通值照样算。
  */
-export async function secretSizePreflight({
-	plan,
-	presets,
-}: {
-	plan: RunPlan;
-	presets: readonly TriggerPreset[];
-}): Promise<{
+export async function secretSizePreflight(
+	{
+		plan,
+		presets,
+	}: {
+		plan: RunPlan;
+		presets: readonly TriggerPreset[];
+	},
+	budget: ResolveBudget,
+): Promise<{
 	problems: PreflightProblem[];
 	warnings: PreflightProblem[];
 }> {
@@ -37,22 +58,23 @@ export async function secretSizePreflight({
 	const declared = [...plan.chains.values()].some((c) => c.entry.params.some((d) => d.secret));
 	if (!declared && presets.every((p) => p.secrets.size === 0)) return none;
 
-	const fixed = fixedSecretSizeProblem(plan);
+	const fixed = fixedSecretSizeProblem(plan, budget);
 	if (fixed) return { problems: [fixed], warnings: [] };
 
 	const declarations = plan.main.entry.params;
 	const defaults = Object.fromEntries(declarations.map((d) => [d.name, d.default ?? null]));
-	const defaultChains = knownParams(plan, defaults);
+	const defaultChains = knownParams(plan, defaults, budget);
 	const defaultValues = secretValueList(defaultChains);
 	// 算出来的 secret 值和只用默认值时完全相同的预设：用它们触发用的也是这些默认值，默认值的警告对它们同样适用。
 	const sameAsDefaults: string[] = [];
 	const fromPresets: PreflightProblem[] = [];
-	for (const preset of presets) {
+	for (const preset of presets.slice(0, PREFLIGHT_PRESET_SCAN_MAX)) {
 		// 失效的预设、引用的密钥没有了的预设不能用来触发。
 		if (preset.problems.length > 0 || preset.missing.length > 0) continue;
 		// 预设里引用了项目密钥的参数在这里同样是 secret：密钥的值算进合计，也列进来源。
+		if (!chargePresetValues(budget, preset.values)) break;
 		const marked = withPresetSecrets(plan, preset.secrets);
-		const chains = knownParams(marked, { ...defaults, ...preset.values });
+		const chains = knownParams(marked, { ...defaults, ...preset.values }, budget);
 		const values = secretValueList(chains);
 		if (isDeepStrictEqual(values, defaultValues)) {
 			sameAsDefaults.push(preset.id);
