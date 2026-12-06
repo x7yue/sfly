@@ -25,6 +25,30 @@ SELECT r.id,
 FROM runs r WHERE r.status = 'running'
 ON CONFLICT (run_id) DO UPDATE SET outputs_bytes = excluded.outputs_bytes`;
 
+/** 聚合子查询里不按运行状态限定的写法（只在最外层丢弃已结束的运行），作为读取范围检查的对照夹具。 */
+const UNRESTRICTED = `INSERT INTO run_quotas (run_id, outputs_bytes)
+SELECT r.id, coalesce(tb.n, 0) + coalesce(vb.n, 0)
+FROM runs r
+LEFT JOIN (SELECT c.run_id, sum(coalesce(octet_length(t.outputs::text), 0)
+                               + coalesce(octet_length(t.error_message), 0)
+                               + coalesce(octet_length(t.error_location), 0)) AS n
+           FROM chain_instances c JOIN tasks t ON t.chain_instance_id = c.id
+           WHERE t.outputs IS NOT NULL OR t.error_message IS NOT NULL OR t.error_location IS NOT NULL
+           GROUP BY c.run_id) tb ON tb.run_id = r.id
+LEFT JOIN (SELECT v.run_id, sum(octet_length(v.sealed)) AS n FROM run_vaults v GROUP BY v.run_id) vb
+  ON vb.run_id = r.id
+WHERE r.status = 'running'
+ON CONFLICT (run_id) DO UPDATE SET outputs_bytes = excluded.outputs_bytes`;
+
+/** 计划树里读指定表的节点的类型。 */
+function scansOf(node: unknown, table: string): string[] {
+	if (Array.isArray(node)) return node.flatMap((n) => scansOf(n, table));
+	if (typeof node !== "object" || node === null) return [];
+	const record = node as Record<string, unknown>;
+	const own = record["Relation Name"] === table ? [String(record["Node Type"])] : [];
+	return [...own, ...Object.values(record).flatMap((v) => scansOf(v, table))];
+}
+
 /** 计划树里有没有子计划节点（逐行执行的子查询）。 */
 function hasSubPlan(node: unknown): boolean {
 	if (Array.isArray(node)) return node.some(hasSubPlan);
@@ -176,6 +200,43 @@ describe("运行节点结果总量的列", () => {
 			expect(hasSubPlan(await plan(CORRELATED))).toBe(true);
 			const [, fill] = await statements();
 			expect(hasSubPlan(await plan(fill as string))).toBe(false);
+		});
+
+		it("已结束的运行很多时只读运行中的运行的任务；不限定运行状态的写法读全部任务（对照）", async () => {
+			// 把已结束的运行复制成很多份：运行、链实例、任务各复制一遍，id 换新的。
+			await sql(`
+					with rmap as (select gen_random_uuid() as new_id from generate_series(1, 600)),
+					r as (
+						insert into runs
+						select (jsonb_populate_record(null::runs, to_jsonb(r) || jsonb_build_object('id', m.new_id, 'status', 'success'))).*
+						from runs r, rmap m where r.id = '${ended}'
+						returning id
+					),
+					cmap as (
+						select c.id as old_id, gen_random_uuid() as new_id, r.id as new_run
+						from chain_instances c, r where c.run_id = '${ended}'
+					),
+					c as (
+						insert into chain_instances
+						select (jsonb_populate_record(null::chain_instances, to_jsonb(c) || jsonb_build_object('id', cm.new_id, 'run_id', cm.new_run))).*
+						from chain_instances c join cmap cm on cm.old_id = c.id
+						returning id
+					)
+					insert into tasks
+					select (jsonb_populate_record(null::tasks, to_jsonb(t) || jsonb_build_object('id', gen_random_uuid(), 'run_id', cm.new_run, 'chain_instance_id', cm.new_id))).*
+					from tasks t join cmap cm on cm.old_id = t.chain_instance_id
+					where exists (select 1 from c)`);
+			await sql("analyze runs");
+			await sql("analyze chain_instances");
+			await sql("analyze tasks");
+			const [{ n } = { n: "0" }] = await sql(
+				"select count(*)::text as n from tasks t join runs r on r.id = t.run_id where r.status = 'success'",
+			);
+			expect(Number(n)).toBeGreaterThan(1000);
+			const [, fill] = await statements();
+			expect(scansOf(await plan(fill as string), "tasks")).not.toContain("Seq Scan");
+			expect(scansOf(await plan(fill as string), "tasks").length).toBeGreaterThan(0);
+			expect(scansOf(await plan(UNRESTRICTED), "tasks")).toContain("Seq Scan");
 		});
 	});
 });

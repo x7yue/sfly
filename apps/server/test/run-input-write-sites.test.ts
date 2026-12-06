@@ -90,6 +90,9 @@ const ROUND5_WHY: Record<string, string> = {
 	"78-error-message-text-update": "静态文本同时提到 tasks 和 error_message",
 	"79-error-location-text-concat": "静态文本同时提到 tasks 和 error_location",
 	"80-error-message-spread-typed": "写 tasks.error_message",
+	"81-error-location-set": "写 tasks.error_location",
+	"82-error-location-text-update": "静态文本同时提到 tasks 和 error_location",
+	"83-error-location-spread-typed": "写 tasks.error_location",
 };
 
 const reds = (findings: Finding[]) => findings.filter((f) => f.kind === "red");
@@ -114,7 +117,7 @@ describe("写入点扫描：夹具", () => {
 
 	it("夹具齐全：基底之外每种写法一个文件", () => {
 		expect(cases[0]).toMatch(/^00-/);
-		expect(cases.length).toBeGreaterThanOrEqual(76);
+		expect(cases.length).toBeGreaterThanOrEqual(79);
 	});
 
 	it("基底文件里的合法写法全部通过，没有红", () => {
@@ -132,6 +135,17 @@ describe("写入点扫描：夹具", () => {
 			messages.some((m) => m.includes(why)),
 			messages.join("\n"),
 		).toBe(true);
+	});
+
+	it.each([
+		"inputs",
+		"outputs",
+		"error_message",
+		"error_location",
+	])("受计量的列 %s：只写这一列的夹具（属性、静态文本）都报红，信息点名这一列", (column) => {
+		const messages = reds(scanned).map((f) => f.why);
+		expect(messages.some((m) => m.includes(`写 tasks.${column}`))).toBe(true);
+		expect(messages.some((m) => m.includes(`静态文本同时提到 tasks 和 ${column}`))).toBe(true);
 	});
 
 	it("放行的写入点里新写的原始 SQL 照样按文本检查报红，不被写入点的放行盖过", () => {

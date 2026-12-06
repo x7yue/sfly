@@ -22,6 +22,8 @@ const entry = (): Node => ({ id: "entry", kind: "entry", params: [param("p")] })
 const stop = (id: string, subflow: string): Node => ({ id, kind: "stop_subflow", subflow });
 const message = (node: string, limit: number) =>
 	`节点 ${node} 的结果放不进这次运行的结果总量（上限 ${limit} 字节）。`;
+/** 固定的一句存下来的长度（它也计进总量）。 */
+const messageBytes = (node: string, limit: number) => Buffer.byteLength(message(node, limit));
 
 describe("运行的节点结果总量", () => {
 	let cp: TestControlPlane;
@@ -142,7 +144,7 @@ describe("运行的节点结果总量", () => {
 			expect(node.error?.kind).toBe("env_error");
 			expect(node.error?.message).toBe(message("go", EMPTY + spawnOut - 1));
 			expect((await api.run(run)).chains).toHaveLength(1);
-			expect(await used(run)).toBe(EMPTY);
+			expect(await used(run)).toBe(EMPTY + messageBytes("go", EMPTY + spawnOut - 1));
 		});
 
 		it("子流程入口的空结果和停止子流程节点的结果计入：恰好放得进时成功，少一个字节时停止节点以环境错误失败", async () => {
@@ -162,7 +164,7 @@ describe("运行的节点结果总量", () => {
 			const node = await api.node(run, "halt");
 			expect(node.error?.kind).toBe("env_error");
 			expect(node.error?.message).toBe(message("halt", before + status - 1));
-			expect(await used(run)).toBe(before);
+			expect(await used(run)).toBe(before + messageBytes("halt", before + status - 1));
 			expect(await outputsOf(run, "halt")).toEqual([null]);
 			await eventually(async () => expect((await api.run(run)).status).toBe("failed"));
 		});
@@ -189,7 +191,7 @@ describe("运行的节点结果总量", () => {
 		await agent.succeed(await agent.nextAssign(), raw);
 		await eventually(async () => expect((await api.node(over, "a")).status).toBe("failed"));
 		expect((await api.node(over, "a")).error?.kind).toBe("env_error");
-		expect(await used(over)).toBe(EMPTY);
+		expect(await used(over)).toBe(EMPTY + messageBytes("a", EMPTY + both - 1));
 		expect(await outputsOf(over, "a")).toEqual([null]);
 	});
 });

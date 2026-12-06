@@ -1,7 +1,7 @@
 // 运行存下的节点输入总量和结果总量（表 `run_quotas`）：这个文件里的函数是读写它的地方，节点输入、节点结果也经这里写入。
 // 每次写入前先原子地预留：预留不成功就不写，由调用方让节点失败。
 import { nodeNameWithId } from "@sfly/orchestration";
-import { jsonBytes, type StoredNode, utf8BytesWithin } from "@sfly/schema";
+import { jsonBytes, type StoredNode, shownName, utf8BytesWithin } from "@sfly/schema";
 import { eq, sql } from "drizzle-orm";
 import type { ClockOffset } from "../agents/agent-clock.js";
 import type { Tx } from "../db/database.js";
@@ -12,6 +12,9 @@ import { type ChainRow, endedFields, type RunRow, type Step, type TaskRow } from
 import { assertLiveStep } from "./step-guard.js";
 
 const MIB = 1024 * 1024;
+
+/** 固定的一句（结果放不进总量时失败任务存的文字）计入时的专用额外空间；普通结果和原文不能用。 */
+export const FIXED_TEXT_MARGIN_BYTES = 64 * 1024;
 
 /** 输入、结果两个总量的上限和测试注入口：`afterReserve` 在预留之后、写入之前调用。 */
 export interface RunQuota {
@@ -55,14 +58,15 @@ export function runInputQuotaMessage(args: {
 	mapping?: boolean;
 }): string {
 	const limit = limitText(args.limitBytes);
+	const node = shownName(args.node);
 	return args.mapping
-		? `节点 ${args.node}（参数映射）的参数放不进这次运行的节点输入总量（上限 ${limit}），没有启动子流程。`
-		: `节点 ${args.node} 的输入放不进这次运行的节点输入总量（上限 ${limit}），没有派发。`;
+		? `节点 ${node}（参数映射）的参数放不进这次运行的节点输入总量（上限 ${limit}），没有启动子流程。`
+		: `节点 ${node} 的输入放不进这次运行的节点输入总量（上限 ${limit}），没有派发。`;
 }
 
 /** 节点结果放不进运行的总量时，节点失败的说明：只写节点和当前生效的上限，不含结果的任何部分。 */
 export function runOutputQuotaMessage(args: { node: string; limitBytes: number }): string {
-	return `节点 ${args.node} 的结果放不进这次运行的结果总量（上限 ${limitText(args.limitBytes)}）。`;
+	return `节点 ${shownName(args.node)} 的结果放不进这次运行的结果总量（上限 ${limitText(args.limitBytes)}）。`;
 }
 
 /** 值序列化后的字节数；超过上限时只给一个大于上限的数。 */
@@ -311,8 +315,9 @@ const textBytes = (text: string | undefined, limitBytes: number): number =>
 
 /**
  * 已有任务带文字结束（失败、取消、停止），文字（打码后的、库里存的那一份）计进运行的结果总量，返回实际写下的错误类型
- * （取消、停止没有）：放得进就预留并原样写；放不进（失败）错误类型改成环境错误、文字改成固定的一句、位置置空，原文不写；
- * 放不进（取消、停止）状态不变、文字不写。没有文字的不预留。固定的一句本身不预留。
+ * （取消、停止没有）：放得进就预留并原样写；放不进（失败）错误类型改成环境错误、文字改成固定的一句、位置置空，原文不写，
+ * 固定的一句同样计入（{@link FIXED_TEXT_MARGIN_BYTES}），仍放不进就连它也不写（文字、位置都存空）；
+ * 放不进（取消、停止）状态不变、文字不写。没有文字的不预留。
  */
 export async function endTaskCounted(
 	step: Step,
@@ -324,26 +329,50 @@ export async function endTaskCounted(
 ): Promise<ErrorKind | undefined> {
 	assertLiveStep(step);
 	const limit = quota.outputLimitBytes;
+	const take = async (bytes: number, ceiling: number): Promise<boolean> => {
+		if (bytes === 0) return true;
+		const reserved = await reserve(
+			step.tx,
+			run.id,
+			{ inputs: 0, outputs: bytes },
+			{ ...quota, outputLimitBytes: ceiling },
+		);
+		if (reserved === true) await quota.afterReserve?.(run.id);
+		return reserved === true;
+	};
 	const bytes =
 		textBytes(end.message, limit) + (end.status === "failed" ? textBytes(end.location, limit) : 0);
-	const fits =
-		bytes === 0 || (await reserve(step.tx, run.id, { inputs: 0, outputs: bytes }, quota)) === true;
-	if (fits && bytes > 0) await quota.afterReserve?.(run.id);
-	const fixed = runOutputQuotaMessage({ node: nodeNameWithId(node), limitBytes: limit });
+	const fits = await take(bytes, limit);
 	const at = endedFields(step, end.endOffset);
-	const kind = end.status === "failed" ? (fits ? end.kind : "env_error") : undefined;
-	const fields =
-		end.status === "failed"
-			? {
-					status: end.status,
-					errorKind: kind,
-					errorMessage: fits ? end.message : fixed,
-					errorLocation: fits ? end.location || null : null,
-				}
-			: {
-					status: end.status,
-					...(end.message === undefined || !fits ? {} : { errorMessage: end.message }),
-				};
+	let fields: Partial<typeof tasks.$inferInsert>;
+	let kind: ErrorKind | undefined;
+	if (end.status !== "failed") {
+		fields = {
+			status: end.status,
+			...(end.message === undefined || !fits ? {} : { errorMessage: end.message }),
+		};
+	} else if (fits) {
+		kind = end.kind;
+		fields = {
+			status: end.status,
+			errorKind: kind,
+			errorMessage: end.message,
+			errorLocation: end.location || null,
+		};
+	} else {
+		kind = "env_error";
+		const fixed = runOutputQuotaMessage({ node: nodeNameWithId(node), limitBytes: limit });
+		const keptFixed = await take(
+			textBytes(fixed, limit + FIXED_TEXT_MARGIN_BYTES),
+			limit + FIXED_TEXT_MARGIN_BYTES,
+		);
+		fields = {
+			status: end.status,
+			errorKind: kind,
+			errorMessage: keptFixed ? fixed : null,
+			errorLocation: null,
+		};
+	}
 	await step.tx
 		.update(tasks)
 		.set({ ...fields, ...at })

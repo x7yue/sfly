@@ -4,7 +4,7 @@ import { jsonBytes, SECRET_MASK } from "@sfly/schema";
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { queryRows, taskRows } from "./support/assign-size-fixture.js";
-import { echo, type Node, orchestration, param } from "./support/chains.js";
+import { echo, type Node, orchestration, param, spawn } from "./support/chains.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
@@ -18,6 +18,8 @@ const TEXT = 60 + LOCATION.length;
 const TOKEN = "fake-token-4c1e9a7b";
 const fixed = (node: string, limit: number) =>
 	`节点 ${node} 的结果放不进这次运行的结果总量（上限 ${limit} 字节）。`;
+/** 固定的一句存下来的长度（它也计进总量）。 */
+const fixedBytes = (node: string, limit: number) => Buffer.byteLength(fixed(node, limit));
 
 const entry = (secret = false): Node => ({
 	id: "entry",
@@ -96,7 +98,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 				error_location: null,
 			},
 		]);
-		expect(await used(run)).toBe(EMPTY);
+		expect(await used(run)).toBe(EMPTY + fixedBytes("a", EMPTY + TEXT - 1));
 		const [leak] = await queryRows<{ n: string }>(
 			cp.database.url,
 			"select count(*)::text as n from tasks where error_message like '%éé%' or error_location like '%node.py%'",
@@ -135,7 +137,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 		await eventually(async () => expect((await api.node(run, "a")).status).toBe("failed"));
 		const rows = await stored(run, "a");
 		expect(rows.map((r) => r.error_kind)).toEqual(["node_error", "env_error"]);
-		expect(await used(run)).toBe(EMPTY + TEXT);
+		expect(await used(run)).toBe(EMPTY + TEXT + fixedBytes("a", EMPTY + TEXT + TEXT - 1));
 	});
 
 	it("取消带的文字放不进：状态仍是已取消，文字不存；放得进时照存", async () => {
@@ -197,7 +199,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 		await failWith(raw);
 		await eventually(async () => expect((await api.node(over, "a")).status).toBe("failed"));
 		expect((await stored(over, "a"))[0]?.error_kind).toBe("env_error");
-		expect(await used(over)).toBe(EMPTY);
+		expect(await used(over)).toBe(EMPTY + fixedBytes("a", EMPTY + bytes - 1));
 	});
 
 	it("服务端自己生成的短原因也一样：总量占满时配置错误换成固定的一句、环境错误", async () => {
@@ -215,6 +217,135 @@ describe("运行的节点结果总量里的失败文字", () => {
 		const node = await api.node(full, "a");
 		expect(node.error?.kind).toBe("env_error");
 		expect(node.error?.message).toBe(fixed("a", EMPTY));
-		expect(await used(full)).toBe(EMPTY);
+		expect(await used(full)).toBe(EMPTY + fixedBytes("a", EMPTY));
+	});
+
+	describe("固定的一句", () => {
+		const FIXED_MAX = 512;
+		const FIXED_RE = /^节点 .* 的结果放不进这次运行的结果总量（上限 \d+ 字节）。$/s;
+
+		const failFull = async (doc: ReturnType<typeof orchestration>, node: string) => {
+			await start(EMPTY);
+			const run = await api.triggerOk(await api.orchestrationWith(doc), { p: "x" });
+			await failWith("boom");
+			await eventually(async () => expect((await api.node(run, node)).status).toBe("failed"));
+			const [row] = await stored(run, node);
+			return { run, row };
+		};
+
+		it.each([
+			["超长的节点 ID", "n".repeat(5000)],
+			["含四字节字符的超长节点 ID", "𠮷".repeat(3000)],
+		])("%s：固定的一句先截短，字节数不超过上界，计数等于它占的字节", async (_name, id) => {
+			const doc = orchestration([[entry(), echo(id, {})]], []);
+			const { run, row } = await failFull(doc, id);
+			expect(row?.error_kind).toBe("env_error");
+			expect(row?.error_location).toBeNull();
+			expect(row?.error_message).toMatch(FIXED_RE);
+			expect(row?.error_message).toContain("…");
+			const bytes = Buffer.byteLength(row?.error_message ?? "");
+			expect(bytes).toBeLessThanOrEqual(FIXED_MAX);
+			expect(await used(run)).toBe(EMPTY + bytes);
+		});
+
+		it("超长的子流程名称：子流程入口节点放不进时同样截短", async () => {
+			const long = "子".repeat(5000);
+			const doc = orchestration(
+				[
+					[entry(), spawn("go")],
+					[{ id: "sub", kind: "subflow_entry", name: long, params: [param("x")] }],
+				],
+				[["go", "sub"]],
+			);
+			const spawnOut = jsonBytes({ chain_instance_id: "0".repeat(36) }, 1000).bytes;
+			await start(EMPTY + spawnOut);
+			const run = await api.triggerOk(await api.orchestrationWith(doc), { p: "x" });
+			await eventually(async () =>
+				expect((await stored(run, "sub"))[0]?.error_kind).toBe("env_error"),
+			);
+			const [row] = await stored(run, "sub");
+			expect(row?.error_kind).toBe("env_error");
+			expect(row?.error_message).toMatch(FIXED_RE);
+			const bytes = Buffer.byteLength(row?.error_message ?? "");
+			expect(bytes).toBeLessThanOrEqual(FIXED_MAX);
+			expect(await used(run)).toBe(EMPTY + spawnOut + bytes);
+		});
+	});
+
+	describe("服务端生成的失败文字随输入增长：长值的类型错误", () => {
+		const LONG = "z".repeat(50_000);
+		const OUT_A = jsonBytes({ v: LONG }, 1_000_000).bytes;
+		const strictDoc = (secret: boolean) => ({
+			...orchestration(
+				[
+					[
+						entry(secret),
+						echo("a", {}),
+						{
+							id: "b",
+							kind: "package",
+							package: "stub",
+							node: "strict",
+							inputs: { v: "${{ params.p }}-${{ nodes.a.outputs.v }}" },
+						} as Node,
+					],
+				],
+				[],
+			),
+			packages: { stub: "1.0.1" },
+		});
+		const startStrict = async (outputBytes: number) => {
+			await start(outputBytes);
+			await publishPackage(cp, "stub", "1.0.1", {
+				echo: ["v"],
+				strict: {
+					outputs: [],
+					inputs: { properties: { v: { type: "integer" } }, required: ["v"] },
+				},
+			});
+		};
+		const trigger = async (secret: boolean, value: string) => {
+			const run = await api.triggerOk(await api.orchestrationWith(strictDoc(secret)), { p: value });
+			await agent.succeed(await agent.nextAssign(), { v: LONG });
+			await eventually(async () => expect((await api.node(run, "b")).status).toBe("failed"));
+			return run;
+		};
+
+		it("放得进：整条说明计入，原样存", async () => {
+			await startStrict(10 * 1024 * 1024);
+			const run = await trigger(false, "x");
+			const [row] = await stored(run, "b");
+			expect(row?.error_kind).toBe("config_error");
+			const bytes = Buffer.byteLength(row?.error_message ?? "");
+			expect(bytes).toBeGreaterThan(LONG.length);
+			expect(await used(run)).toBe(EMPTY + OUT_A + bytes);
+		});
+
+		it("计的是打码之后存的那份：值里的 secret 换成掩码再计", async () => {
+			await startStrict(10 * 1024 * 1024);
+			const run = await trigger(true, TOKEN);
+			const [row] = await stored(run, "b");
+			expect(row?.error_message).toContain(SECRET_MASK);
+			expect(row?.error_message).not.toContain(TOKEN);
+			expect(await used(run)).toBe(EMPTY + OUT_A + Buffer.byteLength(row?.error_message ?? ""));
+		});
+
+		it("总量放不进：换成固定的一句、环境错误，长值的原文不落库", async () => {
+			const limit = EMPTY + OUT_A + 1000;
+			await startStrict(limit);
+			const run = await trigger(false, "x");
+			const [row] = await stored(run, "b");
+			expect(row).toEqual({
+				error_kind: "env_error",
+				error_message: fixed("b", limit),
+				error_location: null,
+			});
+			const [leak] = await queryRows<{ n: string }>(
+				cp.database.url,
+				"select count(*)::text as n from tasks where error_message like '%zzzzzzzz%'",
+			);
+			expect(leak?.n).toBe("0");
+			expect(await used(run)).toBe(EMPTY + OUT_A + fixedBytes("b", limit));
+		});
 	});
 });

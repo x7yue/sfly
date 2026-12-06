@@ -1,15 +1,19 @@
 // 运行节点结果总量的写入函数：边界、副本一起计、两个总量互不拦、放不进时什么都不写、事务不是当前互斥执行里的就拒绝。
 import { randomUUID } from "node:crypto";
-import { jsonBytes } from "@sfly/schema";
+import { jsonBytes, type StoredNode } from "@sfly/schema";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Database, openDatabase } from "../src/db/database.js";
 import { tasks } from "../src/db/schema.js";
 import {
+	endTaskCounted,
 	endTaskWithOutputs,
+	FIXED_TEXT_MARGIN_BYTES,
 	insertSubflowStart,
 	insertSucceededTask,
 	type RunQuota,
 	recordTaskInputs,
+	runInputQuotaMessage,
+	runOutputQuotaMessage,
 } from "../src/engine/run-input-quota.js";
 import type { Step } from "../src/engine/step.js";
 import { withLiveStep } from "../src/engine/step-guard.js";
@@ -272,6 +276,127 @@ describe("运行节点结果总量的写入函数", () => {
 				insertSubflowStart(s, { id: runId }, subflow(n), quota({ limitBytes: 2 * SIZE - 1 })),
 			);
 			expect(only).toEqual({ over: "inputs" });
+		});
+	});
+
+	describe("endTaskCounted", () => {
+		const longNode = (name: string) => ({ id: name, kind: "entry" }) as unknown as StoredNode;
+		const stored = async (ids: string[]) =>
+			queryRows<{ kind: string | null; message: string | null; location: string | null }>(
+				cp.database.url,
+				"select error_kind as kind, error_message as message, error_location as location from tasks where id = any($1::uuid[]) order by node_id",
+				[ids],
+			);
+
+		it("多个后续失败的文字：存下的文字合计和计数一致，存不下的存空", async () => {
+			await reset();
+			const limit = 2000;
+			await queryRows(
+				cp.database.url,
+				"insert into run_quotas (run_id, outputs_bytes) values ($1, $2)",
+				[runId, limit],
+			);
+			const node = longNode("节".repeat(500));
+			const ids: string[] = [];
+			for (let i = 0; i < 400; i++) {
+				const id = await running(`f${String(i).padStart(4, "0")}`);
+				ids.push(id);
+				const kind = await step((s) =>
+					endTaskCounted(
+						s,
+						{ id: runId },
+						node,
+						id,
+						{ status: "failed", kind: "node_error", message: "m", location: "l" },
+						quota({ outputLimitBytes: limit }),
+					),
+				);
+				expect(kind).toBe("env_error");
+			}
+			const rows = await stored(ids);
+			expect(rows.every((r) => r.kind === "env_error" && r.location === null)).toBe(true);
+			const kept = rows.filter((r) => r.message !== null);
+			const dropped = rows.filter((r) => r.message === null);
+			expect(kept.length).toBeGreaterThan(0);
+			expect(dropped.length).toBeGreaterThan(0);
+			expect(rows.slice(0, kept.length).every((r) => r.message !== null)).toBe(true);
+			const text = Buffer.byteLength(
+				runOutputQuotaMessage({ node: "节".repeat(500), limitBytes: limit }),
+			);
+			expect(kept.every((r) => Buffer.byteLength(r.message ?? "") === text)).toBe(true);
+			const total = kept.reduce((n, r) => n + Buffer.byteLength(r.message ?? ""), 0);
+			expect(await used()).toEqual([0, limit + total]);
+			expect(limit + total).toBeLessThanOrEqual(limit + FIXED_TEXT_MARGIN_BYTES);
+			expect(limit + total + text).toBeGreaterThan(limit + FIXED_TEXT_MARGIN_BYTES);
+		});
+
+		it("固定的一句：超长的节点名先截短，含四字节字符的名字也一样", () => {
+			for (const name of ["x".repeat(100_000), "𠮷".repeat(100_000), "节".repeat(65)]) {
+				const text = runOutputQuotaMessage({ node: name, limitBytes: 64 * 1024 * 1024 });
+				expect(Buffer.byteLength(text)).toBeLessThanOrEqual(512);
+				expect(text).toContain("…");
+				for (const mapping of [false, true]) {
+					const input = runInputQuotaMessage({ node: name, limitBytes: 4 * 1024 * 1024, mapping });
+					expect(Buffer.byteLength(input)).toBeLessThanOrEqual(512);
+					expect(input).toContain("…");
+				}
+			}
+		});
+
+		it("普通的失败文字和结果：计数已经超过时放不进", async () => {
+			await reset();
+			await queryRows(
+				cp.database.url,
+				"insert into run_quotas (run_id, outputs_bytes) values ($1, $2)",
+				[runId, 1000 + 10],
+			);
+			const id = await running("plain");
+			const kind = await step((s) =>
+				endTaskCounted(
+					s,
+					{ id: runId },
+					longNode("plain"),
+					id,
+					{ status: "failed", kind: "node_error", message: "m" },
+					quota({ outputLimitBytes: 1000 }),
+				),
+			);
+			expect(kind).toBe("env_error");
+			const ok = await running("plain2");
+			expect(
+				await step((s) =>
+					endTaskWithOutputs(
+						s,
+						{ id: runId },
+						ok,
+						{ outputs: {} },
+						quota({ outputLimitBytes: 1000 }),
+					),
+				),
+			).toBe(false);
+		});
+
+		it("取消、停止的文字放不进时不换固定的一句，状态不变", async () => {
+			await reset();
+			await queryRows(
+				cp.database.url,
+				"insert into run_quotas (run_id, outputs_bytes) values ($1, $2)",
+				[runId, 1000],
+			);
+			const id = await running("cancel");
+			const kind = await step((s) =>
+				endTaskCounted(
+					s,
+					{ id: runId },
+					longNode("cancel"),
+					id,
+					{ status: "cancelled", message: "m" },
+					quota({ outputLimitBytes: 1000 }),
+				),
+			);
+			expect(kind).toBeUndefined();
+			expect(await stored([id])).toEqual([{ kind: null, message: null, location: null }]);
+			expect(await used()).toEqual([0, 1000]);
 		});
 	});
 
