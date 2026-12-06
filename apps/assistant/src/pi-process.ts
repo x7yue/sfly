@@ -71,6 +71,9 @@ export class PiProcess {
 		this.#clock = options.clock ?? realClock;
 		this.#stderr = createWriteStream(options.stderrPath, { flags: "a", mode: 0o600 });
 		this.#stderr.on("error", (error) => options.onStderrError?.(error));
+		const stderrClosed = new Promise<void>((resolve) =>
+			this.#stderr.once("close", () => resolve()),
+		);
 		const [command, ...args] = options.argv;
 		if (!command) throw new Error("没有要执行的命令");
 		this.#child = spawn(command, args, {
@@ -122,7 +125,8 @@ export class PiProcess {
 				this.#keepHead(rest);
 				this.#stderr.end(rest);
 				options.onExit(code, signal);
-				resolve();
+				// 等标准错误的文件写完、关掉再算退出：读它的（测试、排查）等到进程退出就能读到全部内容。
+				void stderrClosed.then(resolve);
 			});
 		});
 	}
@@ -193,7 +197,7 @@ export class PiProcess {
 	 * 后两步只在它卡住时才会走到）。
 	 */
 	async close(graceMs = this.#grace): Promise<void> {
-		if (this.exited) return;
+		if (this.exited) return this.#exited;
 		this.#child.stdin?.end();
 		const term = this.#clock.setTimeout(() => {
 			if (!this.exited) this.#child.kill("SIGTERM");
@@ -211,7 +215,7 @@ export class PiProcess {
 
 	/** 先关 stdin，再 SIGTERM，宽限期之后还没退出就 SIGKILL；等它退出。 */
 	async terminate(): Promise<void> {
-		if (this.exited) return;
+		if (this.exited) return this.#exited;
 		this.#child.stdin?.end();
 		this.#child.kill("SIGTERM");
 		const timer = this.#clock.setTimeout(() => {
