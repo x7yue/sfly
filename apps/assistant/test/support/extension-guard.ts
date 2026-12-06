@@ -1,6 +1,6 @@
 // 扩展源码的形式检查。对一组源码建一个 TypeScript 程序（组内的相对导入照常解析，组外的导入不解析，不带标准库），
 // 用类型检查器按符号判断：入口和事件注册（S1）、pi 的用法（E1）、工厂的绑定（E2）、process / globalThis / global /
-// console 的写法（E3）、导入和动态代码（E4）、监听方法（E5），并检查 catch 参数（G1、G2）、promise 的失败回调（G3）、
+// console 的写法（E3）、导入和动态代码（E4）、监听方法（E5）、命名空间名字的出现位置（E6）、下标写入（E7），并检查 catch 参数（G1、G2）、promise 的失败回调（G3）、
 // 输出调用的实参（O1）和 throw 的写法（T1）。导入（改名、命名空间、默认）、再导出（含 `export *`）和命名空间的成员都由
 // 类型检查器的符号解析找到来源再判断。`guard` 用于扩展目录，`guardHost` 用于宿主侧的远程工具文件（只查 E1、E3、
 // E4 的动态代码部分、E5）。规则的说明和夹具在 extension-source.test.ts。
@@ -9,7 +9,20 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, posix, relative } from "node:path";
 import ts from "typescript";
 
-export type Rule = "S1" | "E1" | "E2" | "E3" | "E4" | "E5" | "G1" | "G2" | "G3" | "O1" | "T1";
+export type Rule =
+	| "S1"
+	| "E1"
+	| "E2"
+	| "E3"
+	| "E4"
+	| "E5"
+	| "E6"
+	| "E7"
+	| "G1"
+	| "G2"
+	| "G3"
+	| "O1"
+	| "T1";
 
 /**
  * 写法的类别：每条结果标上它属于哪几类，`mutate` 里列出的类别（或规则）下的结果不报。`import-source` 是经导入、再导出或
@@ -42,6 +55,8 @@ type Form =
 	| "factory-write"
 	| "factory-by-name"
 	| "factory-duplicate"
+	| "namespace-use"
+	| "element-write"
 	| "imports"
 	| "dynamic"
 	| "console-binding"
@@ -233,7 +248,7 @@ function declarationsNamed(sf: ts.SourceFile, name: string): ts.Node[] {
 	return out;
 }
 
-/** 节点处在被写入的位置：赋值、`++`/`--`、解构赋值的目标、`for-in/of` 的目标。 */
+/** 节点处在被写入的位置：赋值、`++`/`--`、`delete`、解构赋值的目标、`for-in/of` 的目标。 */
 function isWrite(node: ts.Node): boolean {
 	let n = node;
 	for (;;) {
@@ -269,7 +284,7 @@ function isWrite(node: ts.Node): boolean {
 			);
 		}
 		if (ts.isForInStatement(p) || ts.isForOfStatement(p)) return p.initializer === n;
-		return false;
+		return ts.isDeleteExpression(p);
 	}
 }
 
@@ -333,6 +348,15 @@ function analyze(
 	const declared = (id: ts.Identifier) => (symbolOf(id)?.declarations?.length ?? 0) > 0;
 	const isImportLike = (sym: ts.Symbol | undefined): sym is ts.Symbol =>
 		sym !== undefined && (sym.flags & ts.SymbolFlags.Alias) !== 0;
+	/** 名字是命名空间（`import * as m`，或经再导出、再导入拿到的组内文件）。 */
+	const isNamespaceBinding = (id: ts.Identifier): boolean => {
+		const own = symbolOf(id);
+		if (!isImportLike(own)) return false;
+		if (own.declarations?.some((d) => ts.isNamespaceImport(d) || ts.isNamespaceExport(d)))
+			return true;
+		const d = resolve(own)?.declarations?.[0];
+		return d !== undefined && ts.isSourceFile(d);
+	};
 	/** 导入、再导出（含 `export *`）的符号换成它最终指向的那个符号，由类型检查器解析。 */
 	const resolve = (sym: ts.Symbol | undefined): ts.Symbol | undefined =>
 		isImportLike(sym) ? checker.getAliasedSymbol(sym) : sym;
@@ -548,6 +572,18 @@ function analyze(
 			}
 		}
 		if (property) return;
+		// E6：命名空间的名字只作点号成员访问（或类型里的限定名）的对象，其他出现一律不许。
+		if (
+			extension &&
+			!isDeclarationName(id) &&
+			!ts.isNamespaceExport(id.parent) &&
+			isNamespaceBinding(id)
+		) {
+			const p = id.parent;
+			const dotted = ts.isPropertyAccessExpression(p) && p.expression === id && !p.questionDotToken;
+			const typeName = ts.isQualifiedName(p) && p.left === id;
+			if (!dotted && !typeName) add("E6", id, ["namespace-use"]);
+		}
 		// E4：动态代码。
 		if (DYNAMIC.has(id.text)) add("E4", id, ["dynamic"]);
 		// E3：全局对象只许 `process.stderr.write(…)` 与 `console.<方法>(…)`（宿主文件一种都不许，console 不查）。
@@ -652,6 +688,8 @@ function analyze(
 				}
 			}
 		}
+		// E7：下标访问不许作写入的目标（赋值、复合赋值、`++`/`--`、`delete`、解构赋值）。
+		if (extension && ts.isElementAccessExpression(n) && isWrite(n)) add("E7", n, ["element-write"]);
 		// E5：监听方法的属性、下标访问和解构，不论对象是谁（事件注册 `pi.on(…)` 那一处除外）。
 		if (
 			ts.isPropertyAccessExpression(n) &&

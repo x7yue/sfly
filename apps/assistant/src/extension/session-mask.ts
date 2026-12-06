@@ -219,11 +219,8 @@ const TOOL_RESULT_KEPT = [
 	"durationMs",
 ] as const;
 
-const copy = (from: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> => {
-	const out: Record<string, unknown> = {};
-	for (const key of keys) if (from[key] !== undefined) out[key] = from[key];
-	return out;
-};
+const copy = (from: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> =>
+	Object.fromEntries(keys.filter((key) => from[key] !== undefined).map((key) => [key, from[key]]));
 
 const keptToolName = (name: unknown, placeholder: string): unknown =>
 	typeof name === "string" && TOOL_NAME_SET.has(name) ? name : placeholder;

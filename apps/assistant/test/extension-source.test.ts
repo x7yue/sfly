@@ -3,7 +3,7 @@
 // 查什么：扩展目录（src/extension/）下的全部源码只用规定的写法。入口只有一个、事件注册只有 `pi.on("<字面量>", H)`
 // 一种，H 是带一个 try 的内联函数或目录内顶层函数声明的工厂（S1）；pi 只调清单里的方法（E1）；工厂是唯一的、不被改写的
 // 函数声明（E2）；process、globalThis、global、console 只有规定的写法（E3）；导入只有规定的模块、没有动态代码（E4）；
-// 没有其他监听方法（E5）；catch 不读异常（G1、G2）；promise 的失败回调是零参数的内联函数（G3）；输出调用的实参是字面量或
+// 没有其他监听方法（E5）；命名空间导入的名字只作点号成员访问的对象（E6）；没有下标写入（E7）；catch 不读异常（G1、G2）；promise 的失败回调是零参数的内联函数（G3）；输出调用的实参是字面量或
 // 封闭的 Code（O1）；throw 只抛字面量（T1）。pi、工厂、全局对象都经类型检查器按符号判断，不按名字文字。
 // 宿主侧的远程工具文件（src/remote-tools.ts）只查 E1、E3、E4 的动态代码部分和 E5。
 //
@@ -166,7 +166,28 @@ const EXPECTED: Record<string, readonly Rule[]> = {
 	P111: ["E2"],
 	P112: ["E3"],
 	P113: ["E2"],
-	...Object.fromEntries(range("N", 1, 35).map((id) => [id, []])),
+	P114: ["E6", "E7"],
+	P115: ["E6", "E7"],
+	P116: ["E6", "E7"],
+	P117: ["E2", "E6"],
+	P118: ["E6"],
+	P119: ["E4", "E6"],
+	P120: ["E6"],
+	P121: ["E6", "E7"],
+	P122: ["E6", "E7"],
+	P123: ["E6", "E7"],
+	P124: ["E6"],
+	P125: ["E6"],
+	P126: ["E6"],
+	P127: ["E6"],
+	P128: ["E6"],
+	P129: ["E7"],
+	P130: ["E7"],
+	P131: ["E7"],
+	P132: ["E7"],
+	P133: ["E7"],
+	P134: ["E7"],
+	...Object.fromEntries(range("N", 1, 38).map((id) => [id, []])),
 };
 
 /** 扩展目录的变异：放松的写法类别（或规则），和因此不再报的夹具。 */
@@ -217,6 +238,12 @@ const MUTATIONS: Record<string, readonly [readonly Mutation[], readonly string[]
 	MG32: [["E4"], ["P73", "P75", "P76", "P83", "P99", "P105"]],
 	MG33: [["E5"], ["P55", "P85", "P97", "P100", "P103", "P108"]],
 	MG34: [["import-source"], ["P100", "P108"]],
+	MG35: [["E6"], ["P118", "P120", ...range("P", 124, 128)]],
+	MG36: [["E7"], range("P", 129, 134)],
+	MG37: [
+		["E6", "E7"],
+		[...range("P", 114, 116), "P118", "P120", ...range("P", 121, 134)],
+	],
 };
 
 /** E1–E5 全关（工厂按名字解析）。 */
@@ -454,6 +481,14 @@ const SOURCE_MUTATIONS: Record<
 		"E1",
 		(files) =>
 			insert(files, "forward(pi);", "function forward(target: unknown) {\n\treturn target;\n}"),
+	],
+	SM9a: [
+		"E7",
+		(files) => append(files, 'const slots: Record<string, number> = {};\nslots["a"] = 1;'),
+	],
+	SM9b: [
+		"E6",
+		(files) => append(files, 'import * as space from "./log.js";\nconst bag = [space];'),
 	],
 };
 
