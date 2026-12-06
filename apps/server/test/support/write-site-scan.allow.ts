@@ -155,22 +155,20 @@ export const SQL_ALLOW: SqlAllowEntry[] = [
 		text: "sql.raw( `create table if not exists \"${partitionName(day)}\" partition of ${PARENT} ` + `for values from ('${from.toISOString()}') to ('${to.toISOString()}') ` + \"with (toast_tuple_target = 128)\", )",
 		count: 1,
 	},
-	// src/metrics/task-metrics.ts attempt：往 metric_segments 插入指标段；sql.param(…) 是数组值参数。
+	// src/metrics/task-metrics.ts attempt：往 metric_segments 插入指标段；rows 是同函数里按段拼出的值元组（只含值参数），不碰 tasks / chain_instances。
 	{
 		file: "src/metrics/task-metrics.ts",
 		fn: "attempt",
-		text: "sql.param(segment.map((p) => p.t - start.t))",
+		text: "sql.join(rows, sql`, `)",
 		count: 1,
 	},
+	// src/metrics/metric-retention.ts lockMetricPurge：按运行 ID 取建议锁的号；sql.param(ids) 是数组值参数，不碰 tasks / chain_instances。
 	{
-		file: "src/metrics/task-metrics.ts",
-		fn: "attempt",
-		text: "sql.param(agentOffsets(segment))",
+		file: "src/metrics/metric-retention.ts",
+		fn: "lockMetricPurge",
+		text: "sql.param(ids)",
 		count: 1,
 	},
-	{ file: "src/metrics/task-metrics.ts", fn: "attempt", text: "sql.param(values)", count: 1 },
-	{ file: "src/metrics/task-metrics.ts", fn: "attempt", text: "sql.param(mins)", count: 1 },
-	{ file: "src/metrics/task-metrics.ts", fn: "attempt", text: "sql.param(maxs)", count: 1 },
 	// src/metrics/metric-queries.ts #recent：读 metric_series / metric_segments；sql.join 的元素是指标名值参数。
 	{
 		file: "src/metrics/metric-queries.ts",
