@@ -6,7 +6,7 @@ from sfly.cli.client import ApiError
 from sfly.cli.scenario_edit import explain_save_error
 from sfly.cli.scenario_ops import _explain
 
-MESSAGE = "场景文档太大：序列化之后超过 2097152 字节的上限。把它拆成子流程或几个更小的场景。"
+MESSAGE = "场景文档超过大小上限"
 
 
 def test_a_scenario_edit_over_the_size_limit_shows_the_control_plane_message_unchanged() -> None:

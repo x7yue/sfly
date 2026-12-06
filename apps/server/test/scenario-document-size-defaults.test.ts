@@ -1,4 +1,4 @@
-// 场景文档的大小上限（#1200），用真实的上限常量：典型大小的文档照常通过，存量很大时放行的工作量只和上限有关。
+// 场景文档大小上限，用真实的上限常量。
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { OrchestrationDocument, SCENARIO_DOCUMENT_MAX_BYTES } from "@sfly/schema";
@@ -21,7 +21,7 @@ const L = SCENARIO_DOCUMENT_MAX_BYTES;
 const MiB = 1024 * 1024;
 const SLACK = 4096;
 
-/** 入口 → `count` 个各带 `each` 字节输入的包节点（链）。 */
+/** 入口接一串包节点。 */
 const chainOfNodes = (count: number, each: number) =>
 	OrchestrationDocument.parse({
 		nodes: [
@@ -83,7 +83,7 @@ describe("真实的上限", () => {
 	});
 	const countsOf = () => probe.of("count");
 
-	it("几百 KB 的场景照常保存、编辑；超过上限的编辑被拒，版本数不变，删节点的编辑仍然通过", async () => {
+	it("保存与编辑", async () => {
 		const id = await api.createOrchestration("典型");
 		const first = await save(id, paddedDocument(900_000), 0);
 		expect(first.status, await first.clone().text()).toBe(201);
@@ -104,7 +104,7 @@ describe("真实的上限", () => {
 		expect(await versionRows(cp, id)).toBe(3);
 	});
 
-	it("接近请求体上限的保存请求照常通过；超过请求体上限的是 413", async () => {
+	it("请求 1", async () => {
 		const id = await api.createOrchestration("大请求");
 		const document = paddedDocument(REQUEST_BODY_LIMIT_BYTES - 4096);
 		const body = JSON.stringify({ base_version: 0, document });
@@ -120,11 +120,11 @@ describe("真实的上限", () => {
 		expect(tooBig.status).toBe(413);
 	});
 
-	it("场景文档的上限不小于请求体上限的 2 倍：保存请求放得下的文档，组合起来不会撑破上限的两倍", () => {
+	it("上限对照", () => {
 		expect(SCENARIO_DOCUMENT_MAX_BYTES).toBeGreaterThanOrEqual(2 * REQUEST_BODY_LIMIT_BYTES);
 	});
 
-	it("被拒的编辑过程中，没有生成过不小于上限的字符串", async () => {
+	it("编辑被拒", async () => {
 		const id = await api.createOrchestration("不整串化");
 		await storeVersion(cp, id, OrchestrationDocument.parse(paddedDocument(1_500_000)));
 		const grown = await edit(id, [addNode(300_000, "pad")]);
@@ -146,8 +146,7 @@ describe("真实的上限", () => {
 		expect(Math.max(...lengths)).toBeLessThan(L);
 	});
 
-	describe("存量很大时放行的工作量只和上限有关", () => {
-		/** 计数的工作量不超过「数到哪就停」加一块的余量；事务里没有计数。 */
+	describe("存量文档", () => {
 		const expectBounded = () => {
 			const counts = countsOf();
 			expect(counts.length).toBeGreaterThan(0);
@@ -162,13 +161,12 @@ describe("真实的上限", () => {
 			}
 		};
 
-		it("几十 MiB 的存量：删节点把文档改小、恢复一个小版本，计数都有界", async () => {
+		it("存量文档 1", async () => {
 			const id = await api.createOrchestration("几十MiB");
 			await storeVersion(cp, id, chainOfNodes(3, MiB));
 			const bigHead = await storeVersion(cp, id, chainOfNodes(40, MiB));
 			expect(bigHead).toBe(2);
 
-			// 删到只剩 3 个节点：n 约 3 MiB，超过上限，但存量更大，允许。
 			probe.reset();
 			const removals = Array.from({ length: 37 }, (_, i) => ({
 				op: "remove_node",
@@ -179,7 +177,6 @@ describe("真实的上限", () => {
 			expectBounded();
 			expect(countsOf().some((count) => count.stopAfter > L)).toBe(true);
 
-			// 恢复第 1 个版本（约 3 MiB）：最新版本是上一步的结果，也约 3 MiB。
 			const again = await storeVersion(cp, id, chainOfNodes(40, MiB));
 			probe.reset();
 			const restored = await api.postEmpty(`/orchestrations/${id}/versions/1/restore`);
@@ -188,7 +185,7 @@ describe("真实的上限", () => {
 			expectBounded();
 		}, 120_000);
 
-		it("存量 4 MiB 和 40 MiB：量最新版本多读的单位数相差不超过一块", async () => {
+		it("存量文档 2", async () => {
 			const headUnits = async (headNodes: number) => {
 				const id = await api.createOrchestration(`存量${headNodes}`);
 				await storeVersion(cp, id, chainOfNodes(headNodes, MiB));
@@ -211,14 +208,14 @@ describe("真实的上限", () => {
 	});
 });
 
-describe("写版本表只有一个入口", () => {
+describe("版本写入", () => {
 	const files = (dir: string): string[] =>
 		readdirSync(dir).flatMap((name) => {
 			const path = join(dir, name);
 			return statSync(path).isDirectory() ? files(path) : path.endsWith(".ts") ? [path] : [];
 		});
 
-	it("src 里往版本表写入的只有 version-write.ts（插入）和 version-secret-move.ts（改写密钥引用）", () => {
+	it("版本写入出口", () => {
 		const root = join(import.meta.dirname, "..", "src");
 		const writers = files(root)
 			.filter((path) => !path.includes(`${join("src", "db", "migrations")}`))
@@ -235,6 +232,5 @@ describe("写版本表只有一个入口", () => {
 	});
 });
 
-// 只为用到的夹具不被当成多余的导入。
 void bytesOf;
 void documentWithUrl;

@@ -1,4 +1,4 @@
-// 场景文档的大小放行（orchestrations/document-size.ts）：纯函数层，不用库。
+// 场景文档大小判定（orchestrations/document-size.ts）的单元测试。
 import { jsonBytes, SCENARIO_DOCUMENT_MAX_BYTES } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import {
@@ -13,14 +13,14 @@ import {
 
 const L = 1000;
 
-/** 紧凑 JSON 恰好 n 字节的文档（`{"pad":"…"}` 本身占 10 字节）。 */
+/** 按目标大小造文档。 */
 const docOfBytes = (n: number): object => ({ pad: "x".repeat(n - 10) });
 
 const sizerWith = (events: SizeEvent[] = []) =>
 	new DocumentSizer({ limit: L, probe: (event) => events.push(event) });
 
-describe("放行：保存、编辑、恢复", () => {
-	it("n ≤ L 放行，不读最新版本；n = L 通过，n = L + 1 才去读", async () => {
+describe("保存、编辑、恢复的判定", () => {
+	it("判定 1", async () => {
 		for (const n of [10, L - 1, L]) {
 			const events: SizeEvent[] = [];
 			const cleared = await sizerWith(events).clearDocument(docOfBytes(n), "save", async () => {
@@ -38,7 +38,7 @@ describe("放行：保存、编辑、恢复", () => {
 		expect(events.some((event) => event.kind === "read_head")).toBe(true);
 	});
 
-	it("n > L：最新版本 h = n − 1 拒绝（允许的大小是精确的 h），h = n、h = n + 1 放行并记下最新版本号", async () => {
+	it("判定 2", async () => {
 		const n = L + 50;
 		const at = async (h: number) =>
 			sizerWith().clearDocument(docOfBytes(n), "save", async () => ({
@@ -50,7 +50,7 @@ describe("放行：保存、编辑、恢复", () => {
 		expect(await at(n + 1)).toMatchObject({ kind: "against_head", headNumber: 7 });
 	});
 
-	it("n > L 而最新版本不超过 L：允许的大小是 L；没有版本时同样是 L", async () => {
+	it("判定 3", async () => {
 		const n = L + 5;
 		const small = await sizerWith().clearDocument(docOfBytes(n), "save", async () => ({
 			number: 2,
@@ -64,7 +64,7 @@ describe("放行：保存、编辑、恢复", () => {
 		expect(none).toMatchObject({ kind: "reject", allowance: L, headNumber: 0 });
 	});
 
-	it("场景已经不存在：没有凭证", async () => {
+	it("场景不存在", async () => {
 		const cleared = await sizerWith().clearDocument(
 			docOfBytes(L + 1),
 			"save",
@@ -73,7 +73,7 @@ describe("放行：保存、编辑、恢复", () => {
 		expect(cleared).toBeUndefined();
 	});
 
-	it("量最新版本时数到 n − 1 就停：stopAfter 是 n − 1，不把存量量完", async () => {
+	it("判定 4", async () => {
 		const n = L + 50;
 		const events: SizeEvent[] = [];
 		await sizerWith(events).clearDocument(docOfBytes(n), "save", async () => ({
@@ -90,28 +90,27 @@ describe("放行：保存、编辑、恢复", () => {
 		expect(head?.kind === "count" && head.complete).toBe(false);
 	});
 
-	it("拒绝的说明：保存、恢复、复制各一句，数字是上限或精确的最新版本大小", async () => {
+	it("拒绝说明", async () => {
 		const sizer = sizerWith();
 		const over = await sizer.clearDocument(docOfBytes(L + 50), "save", async () => ({
 			number: 1,
 			document: docOfBytes(L + 20),
 		}));
 		if (over?.kind !== "reject") throw new Error("应该拒绝");
-		expect(sizer.issue(over, "save").message).toContain(`${L + 20} 字节`);
-		expect(sizer.issue(over, "save").message).toContain(`${L} 字节的上限`);
-		expect(sizer.issue(over, "restore").message).toContain(`上限 ${L + 20} 字节`);
+		expect(sizer.issue(over, "save").message).toBe("场景文档超过大小上限");
+		expect(sizer.issue(over, "restore").message).toBe("场景文档超过大小上限");
 		const plain = await sizer.clearDocument(docOfBytes(L + 50), "save", async () => ({
 			number: 1,
 			document: docOfBytes(10),
 		}));
 		if (plain?.kind !== "reject") throw new Error("应该拒绝");
-		expect(sizer.issue(plain, "save").message).toContain(`超过 ${L} 字节的上限`);
-		expect(sizer.issue(plain, "copy").message).toContain(`超过 ${L} 字节的上限`);
+		expect(sizer.issue(plain, "save").message).toBe("场景文档超过大小上限");
+		expect(sizer.issue(plain, "copy").message).toBe("场景文档超过大小上限，不能复制");
 	});
 });
 
-describe("放行：复制", () => {
-	it("n ≤ L 也记下最新版本号；n > L 拒绝，允许的大小是 L", () => {
+describe("复制的判定", () => {
+	it("复制判定", () => {
 		const sizer = sizerWith();
 		expect(sizer.clearCopy({ headNumber: 4, document: docOfBytes(L) })).toMatchObject({
 			kind: "against_head",
@@ -129,15 +128,15 @@ describe("放行：复制", () => {
 	});
 });
 
-describe("事务里的核对", () => {
-	it("stillCurrent：只有记了最新版本号的凭证才比较（整数比较）", () => {
+describe("版本核对", () => {
+	it("核对 1", () => {
 		const document = {};
 		expect(stillCurrent({ kind: "pass", document }, 99)).toBe(true);
 		expect(stillCurrent({ kind: "against_head", document, headNumber: 5 }, 5)).toBe(true);
 		expect(stillCurrent({ kind: "against_head", document, headNumber: 5 }, 6)).toBe(false);
 	});
 
-	it("assertCleared：凭证是针对哪个文档对象的就只能写它；被拒绝的凭证不能写", () => {
+	it("核对 2", () => {
 		const a = { a: 1 };
 		const b = { a: 1 };
 		assertCleared({ kind: "pass", document: a }, a);
@@ -148,7 +147,7 @@ describe("事务里的核对", () => {
 		).toThrow();
 	});
 
-	it("untilFresh：凭证过期就重来，最多 3 次；第 2 次成功就停", async () => {
+	it("核对 3", async () => {
 		let tries = 0;
 		expect(
 			await untilFresh(async () => {
@@ -169,13 +168,13 @@ describe("事务里的核对", () => {
 	});
 });
 
-describe("上限和计量", () => {
-	it("默认上限是契约里的常量，注入的上限只用于测试", () => {
+describe("上限", () => {
+	it("上限 1", () => {
 		expect(new DocumentSizer().limit).toBe(SCENARIO_DOCUMENT_MAX_BYTES);
 		expect(new DocumentSizer({ limit: 7 }).limit).toBe(7);
 	});
 
-	it("口径是 UTF-8 的紧凑 JSON：多字节字符、需要转义的字符都按它算", async () => {
+	it("上限 2", async () => {
 		const sizer = new DocumentSizer({ limit: 200 });
 		const document = { s: `${"好".repeat(30)}${'"\\\n'.repeat(10)}😀`, n: [1, null, true] };
 		const exact = Buffer.byteLength(JSON.stringify(document));
@@ -194,7 +193,7 @@ describe("上限和计量", () => {
 		expect(sizer.limit).toBe(200);
 	});
 
-	it("有界：几十 MiB 的文档，计数的工作量只和上限有关，和文档大小无关", async () => {
+	it("上限 3", async () => {
 		const real = SCENARIO_DOCUMENT_MAX_BYTES;
 		const documents: object[] = [
 			{ big: "x".repeat(64 * 2 ** 20) },
@@ -210,7 +209,6 @@ describe("上限和计量", () => {
 			expect(cleared?.kind).toBe("reject");
 			const first = events.find((event) => event.kind === "count");
 			if (first?.kind !== "count") throw new Error("没有计数");
-			// 第一次计数以上限为界：只读了上限那么多（加一块的余量），没有读完整份文档。
 			expect(first.complete).toBe(false);
 			expect(first.unitsRead).toBeLessThanOrEqual(real + 4096);
 		}

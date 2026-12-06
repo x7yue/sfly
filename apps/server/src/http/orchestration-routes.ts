@@ -26,7 +26,7 @@ import { sendError } from "./errors.js";
 const notFound = (reply: FastifyReply) =>
 	sendError(reply, 404, "not_found", "orchestration not found");
 
-/** 恢复、复制时放行用尽（最新版本连续变了几次）：409 `version_conflict`，没有 details。 */
+/** 409 `version_conflict`，没有 details。 */
 const versionConflict = (reply: FastifyReply) =>
 	sendError(reply, 409, "version_conflict", "版本冲突");
 

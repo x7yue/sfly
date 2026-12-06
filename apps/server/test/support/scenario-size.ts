@@ -1,19 +1,17 @@
-// 场景文档大小的测试夹具：造恰好 n 字节的文档、直接写库造存量、记录放行的探针。
+// 场景文档大小上限测试的夹具。
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import type { SizeEvent, SizeHooks } from "../../src/orchestrations/document-size.js";
 import type { ApiClient } from "./api-client.js";
 import type { TestControlPlane } from "./test-control-plane.js";
 
-/** 测试里注入的上限：文档只有几 KB，跑得快。 */
+/** 测试里注入的上限。 */
 export const SMALL_LIMIT = 6000;
 
-/** 文档的紧凑 JSON 字节数。 */
+/** 文档的大小。 */
 export const bytesOf = (document: unknown): number => Buffer.byteLength(JSON.stringify(document));
 
-/**
- * 入口 → 一个包节点的文档，填充放在节点的输入里；所有节点都带坐标，保存时不再补，存下来的就是这份（填充是 ASCII，字节数随填充线性增长）。
- */
+/** 入口加一个包节点的文档，`url` 是节点的输入。 */
 export const documentWithUrl = (url: string) => ({
 	nodes: [
 		{ id: "entry", kind: "entry", params: [], position: { x: 0, y: 0 } },
@@ -31,10 +29,10 @@ export const documentWithUrl = (url: string) => ({
 	annotations: [],
 });
 
-/** 填充 `pad` 个 ASCII 字符的文档。 */
+/** 节点输入长度为 `pad` 的文档。 */
 export const paddedDocument = (pad: number) => documentWithUrl("x".repeat(pad));
 
-/** 记录放行的探针，同时是注入的 `SizeHooks`（`after` 可以在放行之后、进事务之前做一件事）。 */
+/** 记录大小事件，同时提供注入的 `SizeHooks`。 */
 export class SizeProbe {
 	events: SizeEvent[] = [];
 	after: ((purpose: string) => Promise<void> | void) | undefined;
@@ -63,7 +61,7 @@ export class SizeProbe {
 	}
 }
 
-/** 开一个直连库的连接做一件事。 */
+/** 用直连库的连接做一件事。 */
 export async function withDb<T>(
 	cp: Pick<TestControlPlane, "database">,
 	work: (client: pg.Client) => Promise<T>,
@@ -77,7 +75,7 @@ export async function withDb<T>(
 	}
 }
 
-/** 直接写库：给场景加一个新版本并把 `head_version` 指过去（绕过大小检查，造存量）。返回版本号。 */
+/** 直接写库给场景加一个版本，返回版本号。 */
 export async function storeVersion(
 	cp: Pick<TestControlPlane, "database">,
 	scenario: string,
@@ -102,7 +100,7 @@ export async function storeVersion(
 	});
 }
 
-/** 库里这个场景的版本数。 */
+/** 场景的版本数。 */
 export const versionRows = async (cp: Pick<TestControlPlane, "database">, scenario: string) =>
 	withDb(cp, async (client) => {
 		const { rows } = await client.query<{ n: number }>(
@@ -112,7 +110,7 @@ export const versionRows = async (cp: Pick<TestControlPlane, "database">, scenar
 		return rows[0]?.n ?? 0;
 	});
 
-/** 库里的场景数。 */
+/** 场景数。 */
 export const scenarioRows = async (cp: Pick<TestControlPlane, "database">) =>
 	withDb(cp, async (client) => {
 		const { rows } = await client.query<{ n: number }>(
@@ -121,16 +119,13 @@ export const scenarioRows = async (cp: Pick<TestControlPlane, "database">) =>
 		return rows[0]?.n ?? 0;
 	});
 
-/** 存下来的 head 的字节数（读 head 接口里的文档）。 */
+/** 场景最新版本的文档大小。 */
 export async function headBytes(api: ApiClient, scenario: string): Promise<number> {
 	const head = await api.getJson<{ document: unknown }>(`/orchestrations/${scenario}/head`);
 	return bytesOf(head.document);
 }
 
-/**
- * 量出「填充为 0 的文档存下来是多少字节」，之后 `documentOfBytes(n)` 造出存下来恰好 n 字节的文档
- * （存下来的和提交的相比不变，只要节点都带坐标）。
- */
+/** 返回按目标大小造文档的函数。 */
 export async function calibrate(
 	api: ApiClient,
 ): Promise<(n: number) => ReturnType<typeof paddedDocument>> {

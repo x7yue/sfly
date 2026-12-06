@@ -178,7 +178,6 @@ export interface HttpApiDeps {
  */
 const MAX_PATH_PARAM_LENGTH = AGENT_NAME_MAX_LENGTH * 2;
 
-/** 一次请求的请求体上限（字节），和 Fastify 的默认值一样；场景文档的上限不低于它的 2 倍。 */
 export const REQUEST_BODY_LIMIT_BYTES = 1024 * 1024;
 
 const FILE_RESPONSE_HEADERS = [

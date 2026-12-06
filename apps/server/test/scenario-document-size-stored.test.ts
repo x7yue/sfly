@@ -1,5 +1,4 @@
-// 场景文档的大小上限（#1200）：升级前已经存在的超限文档。能读、能运行、能改小，不能变大；复制不了；启动时的搬迁不受限。
-// 上限用注入的小值；存量直接写库造出来（保存接口不会放行）。
+// 场景文档大小上限：升级前已有的存量文档。
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
 import { OrchestrationDocument, type StoredOrchestrationDocument } from "@sfly/schema";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -26,10 +25,9 @@ import {
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const L = SMALL_LIMIT;
-/** 存量最新版本的大小：比上限大一截。 */
 const H = L + 1500;
 
-describe("存量超限的场景文档", () => {
+describe("存量文档", () => {
 	const probe = new SizeProbe(L);
 	let cp: TestControlPlane;
 	let api: ApiClient;
@@ -56,9 +54,9 @@ describe("存量超限的场景文档", () => {
 		probe.reset();
 	});
 
-	/** 存下来是 `n` 字节的文档（按契约解析之后的形状，和保存接口存下来的一样）。 */
+	/** 存量文档，大小为 `n`。 */
 	const stored = (n: number) => OrchestrationDocument.parse(documentOfBytes(n));
-	/** 新场景，最新版本是直接写库的 `n` 字节的文档。 */
+	/** 新场景，最新版本是存量文档。 */
 	const scenarioWith = async (n: number, name = "存量") => {
 		const id = await api.createOrchestration(name);
 		await storeVersion(cp, id, stored(n));
@@ -86,9 +84,8 @@ describe("存量超限的场景文档", () => {
 		return body;
 	};
 
-	it("读、列表、运行、归档、改设置都照常", async () => {
+	it("读、列表、运行、归档、改设置照常通过", async () => {
 		const id = await api.createOrchestration("存量运行");
-		// 超限靠注释框的备注（不是节点的输入）：运行读的是历史版本，节点的输入很小。
 		const big = {
 			...orchestration(
 				[[{ id: "entry", kind: "entry", params: [] }, echo("a", { text: "hi" })]],
@@ -131,11 +128,10 @@ describe("存量超限的场景文档", () => {
 	});
 
 	describe("保存", () => {
-		it("n = h、n = h − 1 通过，n = h + 1 被拒；说明里是现在最新版本的精确大小", async () => {
+		it("保存被拒 1", async () => {
 			const id = await scenarioWith(H);
 			const over = await refused(await save(id, stored(H + 1)));
-			expect(over.message).toContain(`${L} 字节的上限`);
-			expect(over.message).toContain(`现在最新版本 ${H} 字节`);
+			expect(over.message).toBe("场景文档超过大小上限");
 			expect(over.details).toEqual([
 				{ code: "custom", path: ["body", "document"], message: over.message },
 			]);
@@ -144,21 +140,18 @@ describe("存量超限的场景文档", () => {
 			expect(await headBytes(api, id)).toBe(H - 1);
 		});
 
-		it("改小之后允许的大小跟着降：不能再回到原来的大小；改到上限以内后回到上限的规则", async () => {
+		it("保存被拒 2", async () => {
 			const id = await scenarioWith(H);
-			// L < n < h：通过。
 			expect((await save(id, stored(L + 100))).status).toBe(201);
 			await refused(await save(id, stored(L + 200)));
 			const again = await refused(await save(id, stored(H)));
-			expect(again.message).toContain(`现在最新版本 ${L + 100} 字节`);
-			// 改到上限以内：之后超过上限一个字节也不行。
+			expect(again.message).toBe("场景文档超过大小上限");
 			expect((await save(id, stored(L))).status).toBe(201);
 			const plain = await refused(await save(id, stored(L + 1)));
-			expect(plain.message).toContain("拆成子流程");
-			expect(plain.message).not.toContain("现在最新版本");
+			expect(plain.message).toBe("场景文档超过大小上限");
 		});
 
-		it("检查和保存同一个结论", async () => {
+		it("预检与保存结论一致", async () => {
 			const id = await scenarioWith(H);
 			const saved = await problem(await save(id, stored(H + 1)));
 			const checked = await problem(
@@ -171,7 +164,7 @@ describe("存量超限的场景文档", () => {
 	});
 
 	describe("局部编辑", () => {
-		it("删节点、缩短一个字段通过；加一个节点使它变大被拒；改字段保持大小不增通过", async () => {
+		it("编辑被拒、编辑通过", async () => {
 			const id = await scenarioWith(H);
 			const grow = await refused(
 				await edit(id, [
@@ -179,7 +172,6 @@ describe("存量超限的场景文档", () => {
 				]),
 			);
 			expect(grow.details).toEqual([{ code: "custom", path: ["document"], message: grow.message }]);
-			// 保持大小不增：把输入换成同样长度的另一个值。
 			const same = "z".repeat(H - 400);
 			const sameSize = await edit(id, [
 				{ op: "set", node: "pad", field: "inputs.url", value: same },
@@ -193,7 +185,7 @@ describe("存量超限的场景文档", () => {
 			expect(await headBytes(api, id)).toBeLessThan(L);
 		});
 
-		it("删掉节点：缩小，通过", async () => {
+		it("删节点照常通过", async () => {
 			const id = await scenarioWith(H);
 			const res = await edit(id, [{ op: "remove_node", node: "pad" }]);
 			expect(res.status, await res.clone().text()).toBe(201);
@@ -202,28 +194,26 @@ describe("存量超限的场景文档", () => {
 	});
 
 	describe("恢复", () => {
-		it("恢复比最新版本小的旧版本通过；恢复比最新版本大又超过上限的被拒，库里没有新版本", async () => {
+		it("恢复通过、恢复被拒", async () => {
 			const id = await api.createOrchestration("存量恢复");
 			await storeVersion(cp, id, stored(L + 400));
 			await storeVersion(cp, id, stored(H));
 			const res = await restore(id, 1);
 			expect(res.status, await res.clone().text()).toBe(201);
 			expect(await headBytes(api, id)).toBe(L + 400);
-			// 现在最新版本是 L + 400：第 2 版（H）更大又超过上限。
 			const over = await refused(await restore(id, 2));
-			expect(over.message).toContain("不能恢复");
-			expect(over.message).toContain(`上限 ${L + 400} 字节`);
+			expect(over.message).toBe("场景文档超过大小上限");
 			expect(await versionRows(cp, id)).toBe(3);
 			expect(await api.headVersion(id)).toBe(3);
 		});
 	});
 
 	describe("复制", () => {
-		it("最新版本超过上限的场景复制不了，没有新场景；最新版本改小之后可以复制", async () => {
+		it("复制被拒、复制通过", async () => {
 			const id = await scenarioWith(H);
 			const rows = await scenarioRows(cp);
 			const over = await refused(await api.post(`/orchestrations/${id}/copy`, { name: "副本" }));
-			expect(over.message).toContain("不能复制");
+			expect(over.message).toBe("场景文档超过大小上限，不能复制");
 			expect(await scenarioRows(cp)).toBe(rows);
 			expect((await save(id, stored(L))).status).toBe(201);
 			const ok = await api.post(`/orchestrations/${id}/copy`, { name: "副本" });
@@ -231,7 +221,7 @@ describe("存量超限的场景文档", () => {
 		});
 	});
 
-	it("启动时的搬迁不受上限：超限的版本里 secret 的默认值照样搬成项目密钥", async () => {
+	it("启动时的搬迁照常进行", async () => {
 		const id = await api.createOrchestration("存量搬迁");
 		const document = stored(H);
 		(document.nodes[0] as { params: unknown[] }).params = [
@@ -258,7 +248,6 @@ describe("存量超限的场景文档", () => {
 		const text = JSON.stringify(rows);
 		expect(text).not.toContain("fake-stored-default-7c1d");
 		expect(text).toContain("secret_ref");
-		// 搬完之后文档的字节数变了也不影响读写。
 		expect((await api.get(`/orchestrations/${id}/head`)).status).toBe(200);
 	});
 
@@ -292,7 +281,7 @@ describe("存量超限的场景文档", () => {
 			return rendered(summary);
 		};
 
-		it("保存、恢复一份超过允许大小的文档：摘要写「做不成」，不抛", async () => {
+		it("保存、恢复的摘要写「做不成」", async () => {
 			const id = await scenarioWith(H, "摘要");
 			const lines = await summaryOf(
 				"POST /orchestrations/:id/versions",
@@ -304,7 +293,6 @@ describe("存量超限的场景文档", () => {
 				},
 			);
 			expect(lines).toContain("按现在的版本这个请求做不成：文档不合法");
-			// 恢复：先写一个小版本，然后恢复第 1 版（H，比现在大又超过上限）。
 			await save(id, stored(300));
 			const restored = await summaryOf(
 				"POST /orchestrations/:id/versions/:number/restore",

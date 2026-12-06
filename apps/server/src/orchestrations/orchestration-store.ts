@@ -258,14 +258,14 @@ export class OrchestrationStore {
 			db: Db;
 			clock: Clock;
 			sessions: SessionStore;
-			/** 场景文档大小上限的注入口（测试用，默认不设）。 */
+			/** 场景文档大小上限的测试注入口。 */
 			size?: SizeHooks;
 		},
 	) {
 		this.#sizer = new DocumentSizer(deps.size);
 	}
 
-	/** 开一个事务（探针记下事务的开和关：事务里不数文档的大小）。 */
+	/** 开一个事务。 */
 	#transaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
 		return this.deps.db.transaction(async (tx) => {
 			this.#sizer.transaction("open");
@@ -277,22 +277,21 @@ export class OrchestrationStore {
 		});
 	}
 
-	/** 放行用的最新版本：场景和它的最新版本一次读出（场景不存在时 undefined）。 */
+	/** 场景的最新版本（场景不存在时 undefined）。 */
 	async #headOf(id: string) {
 		const read = await readSource(this.deps.db, id);
 		return read && { number: read.scenario.headVersion, document: read.head?.document };
 	}
 
 	/**
-	 * 局部编辑之后、整份解析之前的大小检查（整份解析会分配和文档同阶的对象）：最新版本在调用方手里（刚读出来的），不再读库。
-	 * 超过允许的大小时返回说明，否则 undefined；真正的放行在保存（{@link saveVersion}）里对最终的文档再做一次。
+	 * 局部编辑之后、整份解析之前的大小检查：超过上限时返回说明，否则 undefined。保存（{@link saveVersion}）里还会再查一次。
 	 */
 	async editSizeProblem(document: object, head: HeadOfScenario): Promise<string | undefined> {
 		const cleared = await this.#sizer.clearDocument(document, "save", async () => head);
 		return cleared?.kind === "reject" ? this.#sizer.issue(cleared, "save").message : undefined;
 	}
 
-	/** 这份文档现在作为新版本写进场景，会不会因为大小被拒（恢复的待批准摘要用，只读）。 */
+	/** 这份文档恢复为新版本会不会因为大小被拒（待批准摘要用）。 */
 	async exceedsSize(orchestrationId: string, document: object): Promise<boolean> {
 		const cleared = await this.#sizer.clearDocument(document, "restore", () =>
 			this.#headOf(orchestrationId),
@@ -300,7 +299,7 @@ export class OrchestrationStore {
 		return cleared?.kind === "reject";
 	}
 
-	/** 编辑起点已经过期（或放行用尽）时的结果：场景不存在时 not_found。 */
+	/** 版本冲突时的结果：场景不存在时 not_found。 */
 	async #conflictOf(
 		id: string,
 	): Promise<{ kind: "not_found" } | Awaited<ReturnType<typeof conflict>>> {
@@ -539,8 +538,7 @@ export class OrchestrationStore {
 	/**
 	 * 复制编排：新编排使用新名字，说明、运行通知设置、运行预设和关注项一起复制，源编排有版本时，以源编排最新版本的内容作为第 1 版（作者为复制的人）。
 	 * 关注项的最后修改记为复制的人（{@link copiedFocus}）。源编排不存在时返回 undefined；源预设引用的项目密钥刚被删掉时什么都不复制，
-	 * 返回 {@link SecretsGone}；源场景的最新版本不能成为新版本（超过大小上限等）时返回 {@link DocumentRejected}。
-	 * 源场景的最新版本在放行之后变了就重新放行，用完次数返回 {@link STALE}。
+	 * 返回 {@link SecretsGone}；源场景的最新版本不能成为新版本（超过大小上限等）时返回 {@link DocumentRejected}；版本冲突返回 {@link STALE}。
 	 */
 	async copy(
 		sourceId: string,
@@ -549,11 +547,10 @@ export class OrchestrationStore {
 	): Promise<OrchestrationView | SecretsGone | DocumentRejected | typeof STALE | undefined> {
 		const pending: AfterCommit = { announce: [] };
 		const copied = await untilFresh(async () => {
-			// 读源场景和它的最新版本：一条语句（版本号和文档是同一个版本）；放行在事务之前。
 			const read = await readSource(this.deps.db, sourceId);
 			if (!read) return undefined;
 			const head = read.head;
-			// 没有最新版本的源场景：不放行、不写第 1 版。
+			// 没有最新版本的源场景不写第 1 版。
 			const cleared =
 				head === undefined
 					? undefined
@@ -567,7 +564,6 @@ export class OrchestrationStore {
 			await this.#sizer.afterClearance("copy");
 			return this.#transaction(async (tx) => {
 				await this.#limitLockWait(tx, actor);
-				// 源场景行加共享锁：和保存、恢复的排他锁互斥，复制之间不互斥。
 				const [source] = await tx
 					.select()
 					.from(orchestrations)
@@ -699,7 +695,6 @@ export class OrchestrationStore {
 		const pending: AfterCommit = { announce: [] };
 		const prepared = prepareDocument(document);
 		const result = await untilFresh<SaveVersionResult>(async () => {
-			// 大小放行在事务之前、不持任何锁（{@link DocumentSizer.clearDocument}）；secret 参数写法不对的不用放行，事务里先报那个。
 			let cleared: Clearance | undefined;
 			if ("document" in prepared) {
 				cleared = await this.#sizer.clearDocument(prepared.document, "save", () =>
@@ -707,7 +702,7 @@ export class OrchestrationStore {
 				);
 				if (cleared === undefined) return { kind: "not_found" };
 				if (cleared.kind === "reject") {
-					// 编辑起点已经过期的，先报冲突（和事务里的先后一样）。
+					// 版本冲突
 					if (baseVersion !== cleared.headNumber) return this.#conflictOf(orchestrationId);
 					return { kind: "invalid_document", issues: [this.#sizer.issue(cleared, "save")] };
 				}
@@ -724,7 +719,6 @@ export class OrchestrationStore {
 				if (baseVersion !== orchestration.headVersion) {
 					return conflict(tx, orchestration);
 				}
-				// 放行时看到的最新版本不是现在的最新版本：事务回滚，事务之外重新放行（整数比较，锁里不量文档）。
 				if (cleared && !stillCurrent(cleared, orchestration.headVersion)) return STALE;
 				const previous =
 					orchestration.headVersion > 0
@@ -781,7 +775,7 @@ export class OrchestrationStore {
 				throw error;
 			});
 		});
-		// 放行用尽（最新版本连续变了几次）：和编辑起点过期一样，返回现在的最新版本。
+		// 版本冲突：返回现在的最新版本。
 		if (result === STALE) return this.#conflictOf(orchestrationId);
 		if (result.kind === "saved") for (const announce of pending.announce) announce();
 		return result;
@@ -813,7 +807,7 @@ export class OrchestrationStore {
 		}
 		const checked = prepared.document;
 		const before = previous?.document;
-		// 大小的放行和保存同一个判断（锁外，丢掉凭证）：检查和保存同一份请求体得到同样的错误。
+		// 大小和保存同一个判断。
 		const cleared = await this.#sizer.clearDocument(checked, "save", () =>
 			this.#headOf(orchestrationId),
 		);
@@ -867,8 +861,8 @@ export class OrchestrationStore {
 
 	/**
 	 * 恢复历史版本：用该版本的内容追加一个新版本（作者为恢复的人），不改写历史。
-	 * 编排或版本不存在时返回 undefined；版本里有叫 `__proto__` 的参数、或比场景现在的文档大又超过大小上限时不恢复，返回 {@link DocumentRejected}；
-	 * 最新版本在放行之后连续变了几次返回 {@link STALE}。
+	 * 编排或版本不存在时返回 undefined；版本里有叫 `__proto__` 的参数、或超过大小上限时不恢复，返回 {@link DocumentRejected}；
+	 * 版本冲突返回 {@link STALE}。
 	 */
 	async restoreVersion(
 		orchestrationId: string,
@@ -882,7 +876,6 @@ export class OrchestrationStore {
 	> {
 		const pending: AfterCommit = { announce: [] };
 		const result = await untilFresh(async () => {
-			// 被恢复的版本不可变：事务之前读出来、放行。
 			const source = await versionRow(this.deps.db, orchestrationId, number);
 			if (!source) return undefined;
 			const cleared = await this.#sizer.clearDocument(source.document, "restore", () =>

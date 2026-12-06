@@ -41,10 +41,8 @@ export async function lockRefs(
 }
 
 /**
- * 写一个新版本：控制面写 `orchestration_versions` 的唯一出口，保存（含局部编辑）、恢复旧版本、复制场景都经过这里。
- * 要带一张针对这份文档的放行凭证（{@link Clearance}，大小在事务之前、锁外核对过）；文档里有叫 `__proto__` 的入口参数时不写，
- * 抛出 {@link DocumentRejected}（事务回滚，调用方转成 400 `invalid_document`）：存量版本里的这个名字照常能读，只是不能经恢复、
- * 复制带进新版本。
+ * 写一个新版本：保存（含局部编辑）、恢复旧版本、复制场景都经过这里。
+ * 文档里有叫 `__proto__` 的入口参数时不写，抛出 {@link DocumentRejected}（调用方转成 400 `invalid_document`）。
  */
 export async function insertVersion(
 	tx: Tx,

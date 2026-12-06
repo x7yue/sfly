@@ -39,7 +39,6 @@ export interface ControlPlaneOptions extends FeishuClientOptions {
 	welcomeMaxBytes?: number;
 	/** 派发的注入口（测试用，默认不设）：各项上限、检查和编码的替换、探针（engine/dispatch-hooks.ts）。 */
 	dispatchHooks?: DispatchHooks;
-	/** 场景文档大小上限的注入口（测试用，默认不设）：上限、探针、放行之后的钩子（orchestrations/document-size.ts）。 */
 	scenarioSizeHooks?: SizeHooks;
 	/** Agent 网关同时开着的连接数上限（默认 4096，#724）。 */
 	agentMaxConnections?: number;
