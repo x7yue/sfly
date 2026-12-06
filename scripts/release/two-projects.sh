@@ -79,7 +79,7 @@ compose() {
 		SFLY_ADMIN_PASSWORD=$admin_password SFLY_ASSISTANT_SECRET=$secret SFLY_ASSISTANT_URL=$assistant_url \
 		SFLY_WORKBENCH_NAME=$agent SFLY_WORKBENCH_TOKEN=$token \
 		SFLY_WORKBENCH_B_PROJECT=$beta SFLY_WORKBENCH_B_NAME=$agent SFLY_WORKBENCH_B_TOKEN=$token_b \
-		SFLY_ASSISTANT_MODEL=fake/fake MODEL_API_KEY=k SFLY_ASSISTANT_MODELS_FILE=$work_dir/models.json \
+		SFLY_ASSISTANT_MODEL=fake/fake MODEL_API_KEY=fake-model-key SFLY_ASSISTANT_MODELS_FILE=$work_dir/models.json \
 		SFLY_PYPI_MIRROR=${SFLY_PYPI_MIRROR:-} SFLY_GITHUB_RELEASE_MIRROR=${SFLY_GITHUB_RELEASE_MIRROR:-} \
 		docker compose --env-file /dev/null -p "$project" -f deploy/docker-compose.yml \
 		-f deploy/docker-compose.workbench-b.yml -f "$work_dir/override.yml" "$@"

@@ -174,6 +174,8 @@ describe("要求 2：不根据工作台返回的内容在本机写任何文件",
 		const src = join(import.meta.dirname, "..", "src");
 		const modules = [
 			"extension/extension.ts",
+			"extension/model-snapshot.ts",
+			"models.ts",
 			"agent.ts",
 			"turn-config.ts",
 			"launch-env.ts",
@@ -182,7 +184,13 @@ describe("要求 2：不根据工作台返回的内容在本机写任何文件",
 			"output.ts",
 		];
 		// 只读的：读这一轮的配置（readFileSync），判断临时文件（realpathSync、statSync），按块读它传到工作台上（createReadStream）。
-		const allowed = new Set(["createReadStream", "readFileSync", "realpathSync", "statSync"]);
+		const allowed = new Set([
+			"createReadStream",
+			"existsSync",
+			"readFileSync",
+			"realpathSync",
+			"statSync",
+		]);
 		for (const file of modules) {
 			const text = readFileSync(join(src, file), "utf8");
 			expect(text, file).not.toMatch(/from "node:fs\/promises"|from "fs"|require\(/);

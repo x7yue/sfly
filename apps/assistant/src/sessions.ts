@@ -24,6 +24,7 @@ import { describeError } from "./output.js";
 import { PiPool } from "./pi-pool.js";
 import { hasPiSessionFiles, quarantine } from "./pi-session-files.js";
 import { RecordedCommits } from "./recorded-commits.js";
+import { redactEvent } from "./redact-event.js";
 import {
 	ABORT_MARK_LIMIT,
 	ABORT_MARK_TTL_MS,
@@ -84,7 +85,7 @@ export {
  *   `pi-session.broken/`（只留最近一份，排查用），起一个新的会话，把之前的话整理成摘要放在这一轮第一句前面（{@link summarize}），
  *   时间线补一条 `notice`（`context_reset`，**只写条数，没有对话原文**）。**摘要只进 pi：不进任何事件、日志，不发给控制面。**
  *   只认「一条也没恢复」；pi 自己跳过坏行、恢复了一部分时认不出来（pi 不告诉我们丢了几行）。
- * - secret 环境变量的值在发出事件、写下 pi 的原始事件、写日志之前按值打码（redact.ts）。
+ * - secret 环境变量和模型密钥的值按值打码（redact.ts、log-redaction.ts、redact-event.ts）。
  * - 工作区的提交（#546，workspace.ts）：一轮开始、把 `prompt` 交给 pi 之前，保证工作区是 git 仓库（不是就初始化），这一轮之前留下的
  *   改动（会话开始之前就在的、上一轮被打断或提交没做成的）先单独提交；一轮以任何结局结束时（`turn_end` 之前）提交这一轮的改动，
  *   发 `platform`（`commit`）事件。这一轮改了什么按平台上次记下的提交算（{@link RecordedCommits}），不看模型自己的 `HEAD`。
@@ -121,14 +122,15 @@ export class SessionManager {
 		});
 		this.#settleMs = options.abortSettleMs ?? ASSISTANT_ABORT_SETTLE_MS;
 		this.#stopWaitMs = options.stopWaitMs ?? ASSISTANT_STOP_WAIT_MS;
+		this.#logs = new LogRedaction(options);
 		this.#piDeps = {
 			options,
 			tmpRoot: this.tmpRoot,
 			clock: this.#clock,
 			stopWaitMs: this.#stopWaitMs,
 			log: options.log,
+			observeModelValues: (values) => this.#logs.observeModelValues(values),
 		};
-		this.#logs = new LogRedaction(options);
 		// 构造的先后和拆之前一样：RecordedCommits 在建 sessions/ 目录、清理上次留下的东西之前（它的构造不碰磁盘）。
 		this.#workspace = new TurnWorkspace({
 			clock: this.#clock,
@@ -140,7 +142,7 @@ export class SessionManager {
 			log: options.log,
 			logs: this.#logs,
 			emit: (session, turn, event) => this.#emit(session, turn, event),
-			finalize: (session, event) => storable(session.redactor.redactValue(event)),
+			finalize: (session, event) => storable(this.#redactEvent(session, event)),
 		});
 		this.#abortMarks = new AbortMarks(this.#clock);
 		mkdirSync(join(options.dataDir, "sessions"), { recursive: true });
@@ -950,9 +952,18 @@ export class SessionManager {
 		after?.();
 	}
 
+	/** 一条事件按值打码。 */
+	#redactEvent(session: Session, event: AssistantEvent): AssistantEvent {
+		return redactEvent(session.redactor, event, (where) =>
+			this.options.log(
+				`会话 ${session.id}：一条事件没有对上事件模式，整段按自由文本打码（${where}）`,
+			),
+		);
+	}
+
 	#emit(session: Session, turn: Turn, event: AssistantEvent): void {
 		// 先打码，再把 NUL 和不成对的代理字符换掉（控制面的数据库存不进去，存不进去这条事件就丢了）。
-		const out = storable(session.redactor.redactValue(event));
+		const out = storable(this.#redactEvent(session, event));
 		this.options.bus.emit(session.id, turn.number, out);
 		// 助手的整条消息也记进对话记录（发出去的就是打过码的那份）。
 		if (out.type === "assistant_message") this.#record(session, turn.number, "assistant", out.text);

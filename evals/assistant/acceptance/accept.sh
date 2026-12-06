@@ -123,7 +123,7 @@ compose() {
 		DATABASE_URL=postgres://sfly:sfly@db:5432/sfly SFLY_PUBLIC_URL=http://sfly.example.com:8080 \
 		SFLY_ADMIN_PASSWORD=$admin_password SFLY_ASSISTANT_SECRET=$secret SFLY_ASSISTANT_URL=$assistant_url \
 		SFLY_WORKBENCH_NAME=$agent SFLY_WORKBENCH_PROJECT=$project_name SFLY_WORKBENCH_TOKEN=$token SFLY_SUT_TOKEN=$sut_token \
-		SFLY_ASSISTANT_MODEL=$assistant_model MODEL_API_KEY=k SFLY_ASSISTANT_MODELS_FILE=$work_dir/models.json \
+		SFLY_ASSISTANT_MODEL=$assistant_model MODEL_API_KEY=fake-model-key SFLY_ASSISTANT_MODELS_FILE=$work_dir/models.json \
 		SFLY_PYPI_MIRROR=${SFLY_PYPI_MIRROR:-} SFLY_GITHUB_RELEASE_MIRROR=${SFLY_GITHUB_RELEASE_MIRROR:-} \
 		SFLY_WORKBENCH_EGRESS=sut:9000 \
 		docker compose --env-file /dev/null -p "$project" -f deploy/docker-compose.yml -f "$work_dir/override.yml" "$@"
