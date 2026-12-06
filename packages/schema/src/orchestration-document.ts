@@ -74,7 +74,7 @@ export const ParamDeclaration = z.strictObject({
 	 */
 	secret_ref: z.string().min(1).optional(),
 	/**
-	 * 一行说明：运行表单、子流程参数映射表单和命令行的参数表里显示。属于版本内容，和 `position` 一样；
+	 * 一行说明：触发表单、子流程参数映射表单和命令行的参数表里显示。属于版本内容，和 `position` 一样；
 	 * 只用于显示，不影响执行（docs/SEMANTICS.md §2.1）。
 	 */
 	description: optionalLine(PARAM_DESCRIPTION_MAX),
@@ -249,7 +249,7 @@ const documentShape = <N extends z.ZodType>(node: N) => ({
 	default_agent: z.string().min(1).optional(),
 	nodes: z.array(node),
 	edges: z.array(Edge).default([]),
-	/** 固定的节点包版本：包名 → 版本（`dev` 表示开发版本）。 */
+	/** 锁定的节点包版本：包名 → 版本（`dev` 表示开发版本）。 */
 	packages: z.record(PackageName, z.string().min(1)).default({}),
 	annotations: Annotations.default([]),
 });
@@ -361,7 +361,7 @@ const ParamDeclarationView = z.object({
 	required: z.boolean(),
 	secret: z.boolean(),
 	/**
-	 * 一行说明：运行表单、子流程参数映射表单和命令行的参数表里显示。属于版本内容，和 `position` 一样；
+	 * 一行说明：触发表单、子流程参数映射表单和命令行的参数表里显示。属于版本内容，和 `position` 一样；
 	 * 只用于显示，不影响执行（docs/SEMANTICS.md §2.1）。
 	 */
 	description: z.string().optional(),
@@ -421,7 +421,7 @@ export const StoredOrchestrationDocumentView = z.object({
 	...StoredOrchestrationDocument.shape,
 	nodes: z.array(StoredNodeView),
 	edges: z.array(EdgeView),
-	/** 固定的节点包版本：包名 → 版本（`dev` 表示开发版本）。 */
+	/** 锁定的节点包版本：包名 → 版本（`dev` 表示开发版本）。 */
 	packages: z.record(PackageName, z.string().min(1)),
 	annotations: z.array(AnnotationView),
 });
