@@ -7,7 +7,6 @@ import { eventually } from "./support/eventually.js";
 import type { FakeAgent } from "./support/fake-agent.js";
 import { storeNodeValue } from "./support/stored-node-value.js";
 
-/** 存量版本里参数映射的文字长度（超过限制）。 */
 const STORED = 2 * INPUT_TEMPLATE_MAX_CHARS;
 
 const subflowDocument = (mapping: string) => ({
@@ -30,7 +29,7 @@ const subflowDocument = (mapping: string) => ({
 	default_agent: "worker",
 });
 
-describe("子流程的参数映射：超过限制的映射以配置错误失败", () => {
+describe("子流程的参数映射", () => {
 	let rig: Rig;
 	let agent: FakeAgent;
 
@@ -43,7 +42,7 @@ describe("子流程的参数映射：超过限制的映射以配置错误失败"
 		await rig.close();
 	});
 
-	it("映射在限制以内：子流程照常创建，里面的节点照常运行", async () => {
+	it("子流程照常创建，里面的节点照常运行", async () => {
 		const id = await rig.api.orchestrationWith(subflowDocument("ok"), "small");
 		const runId = await rig.api.triggerOk(id);
 		await agent.ready();
@@ -51,7 +50,7 @@ describe("子流程的参数映射：超过限制的映射以配置错误失败"
 		expect(task.runId).toBe(runId);
 	}, 60_000);
 
-	it("映射超过限制的版本：触发照常成功，异步节点以配置错误失败，没有创建子流程", async () => {
+	it("触发照常成功，异步节点以配置错误失败，没有创建子流程", async () => {
 		const id = await rig.api.orchestrationWith(subflowDocument("ok"), "stored");
 		await storeNodeValue(rig.cp.database.url, id, "x", "params", "k", "a".repeat(STORED));
 		const triggered = await rig.api.trigger(id);
@@ -75,7 +74,7 @@ describe("子流程的参数映射：超过限制的映射以配置错误失败"
 		expect(rig.work.tokens).toBe(0);
 	}, 60_000);
 
-	it("预检接口对映射超过限制的版本照常返回", async () => {
+	it("预检接口照常返回", async () => {
 		const id = await rig.api.orchestrationWith(subflowDocument("ok"), "preflight");
 		await storeNodeValue(rig.cp.database.url, id, "x", "params", "k", "a".repeat(STORED));
 		const started = Date.now();

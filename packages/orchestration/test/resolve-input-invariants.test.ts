@@ -7,7 +7,7 @@ import {
 	resolveInputs,
 } from "../src/index.js";
 
-// 输入表达式的长度限制：边界两侧的行为。
+// 上限。
 
 const LIMIT = 1_000;
 const BIG = 1 << 28;
@@ -16,7 +16,6 @@ const scopeOf = (params: Record<string, unknown> = {}): ResolveScope => ({
 	earlierOutputs: new Map(),
 });
 
-/** 辅助函数：期望值。 */
 function textLength(value: unknown): number {
 	if (typeof value === "string") return value.length;
 	if (value === null || typeof value !== "object") return 0;
@@ -50,14 +49,13 @@ const SHAPES: Array<[string, Shape]> = [
 	["输入（五）", (leaf) => ({ a: [...Array.from({ length: 100 }, () => "x"), "y".repeat(leaf)] })],
 ];
 
-/** 按形状生成指定长度的输入。 */
 function sized(shape: Shape, total: number): Record<string, unknown> {
 	const base = textLength(shape(0));
 	return shape(total - base);
 }
 
 describe.each(SHAPES)("%s", (_name, shape) => {
-	it("边界两侧的行为", () => {
+	it("判定", () => {
 		const exact = sized(shape, LIMIT);
 		expect(textLength(exact)).toBe(LIMIT);
 		const pass = new ResolveBudget(BIG, { templateLimit: LIMIT });
@@ -111,14 +109,14 @@ describe("一组混合输入", () => {
 		expect(real).toBeGreaterThanOrEqual(used / 3);
 	});
 
-	it("限制改变后结果与预期不同", () => {
+	it("结果与预期不同", () => {
 		const { extra } = extraFor(2 * INPUT_TEMPLATE_MAX_CHARS);
 		expect(extra).toBeGreaterThan(bound(INPUT_TEMPLATE_MAX_CHARS));
 	});
 });
 
-describe("较长的输入", () => {
-	it("超过限制时被拒绝", () => {
+describe("单个输入", () => {
+	it("被拒", () => {
 		const huge = "x".repeat(50_000_000);
 		const budget = new ResolveBudget(BIG);
 		expect(() => resolveInputs({ a: huge }, scopeOf(), budget)).toThrow(InputsTooLargeError);
@@ -129,7 +127,7 @@ describe("较长的输入", () => {
 });
 
 describe("同一个入口多次调用", () => {
-	it("每次调用独立判断，失败之后的调用同样失败", () => {
+	it("每次调用独立，失败之后同样被拒", () => {
 		const budget = new ResolveBudget(BIG, { templateLimit: LIMIT });
 		resolveInputs({ a: "x".repeat(600) }, scopeOf(), budget);
 		expect(budget.templateChars).toBe(601);

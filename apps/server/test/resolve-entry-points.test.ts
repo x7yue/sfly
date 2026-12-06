@@ -8,7 +8,7 @@ import { orchestration, param, spawn } from "./support/chains.js";
 import { connectPreparing, type Rig, startRig } from "./support/dispatch-fixture.js";
 import type { FakeAgent } from "./support/fake-agent.js";
 
-// 触发和预检：行为与对照一致，预设很多时也一样。
+// 触发和预检。
 
 const created = vi.hoisted(() => ({ budgets: [] as { limit: number }[] }));
 
@@ -46,7 +46,6 @@ const document = () => ({
 	default_agent: "worker",
 });
 
-/** 这一段里创建的、触发或预检用的对象。 */
 const entranceBudgets = (from: number) =>
 	created.budgets.slice(from).filter((b) => b.limit === TRIGGER_RESOLVE_TOTAL_BYTES);
 
@@ -81,17 +80,12 @@ describe("触发和预检", () => {
 	}, 60_000);
 });
 
-// 预检里的预设：个数多、值大时的行为与对照一致。
+// 预检里的预设。
 
-/** 较多的预设个数。 */
 const MANY_PRESETS = 500;
-/** 较少的预设个数。 */
 const FEW_PRESETS = 64;
-/** 一个预设里值的长度。 */
 const VALUE = 200;
-/** 预设里没被引用的那个值的长度。 */
 const EXTRA = 4_000;
-/** 较小的限制。 */
 const SMALL_BUDGET = 128 * 1024;
 
 const secretPlan = () => {
@@ -138,7 +132,7 @@ const presets = (count: number, value: string, extra = 0) =>
 	})) as never;
 
 describe("预检里的预设", () => {
-	it("预设个数增加，结果与对照一致", async () => {
+	it("对照 1", async () => {
 		const plan = secretPlan();
 		const few = new ResolveBudget(TRIGGER_RESOLVE_TOTAL_BYTES);
 		await secretSizePreflight({ plan, presets: presets(FEW_PRESETS, "v".repeat(VALUE)) }, few);
@@ -149,7 +143,7 @@ describe("预检里的预设", () => {
 		expect(many.used).toBe(few.used);
 	});
 
-	it("预设里没被引用的值很大：预检结果不报错，也不多出问题", async () => {
+	it("对照 2", async () => {
 		const plan = secretPlan();
 		const withExtra = (count: number) => presets(count, "v", EXTRA);
 		const small = new ResolveBudget(SMALL_BUDGET);

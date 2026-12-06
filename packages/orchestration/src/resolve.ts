@@ -25,7 +25,7 @@ import {
  * - 整值引用（输入值恰好是一个引用）保持原类型；
  * - 内嵌引用只允许标量（字符串、数字、布尔、null），按字符串拼接；
  * - 对象和数组里的字符串同样解析；
- * - 解析出来的输入超过限制时抛 {@link InputsTooLargeError}。
+ * - 解析出来的输入超过上限时抛 {@link InputsTooLargeError}。
  */
 
 export interface ResolveScope {
@@ -47,13 +47,12 @@ export interface ResolveScope {
 
 export class InvalidReferenceError extends Error {}
 
-/** 输入表达式的长度限制。 */
 export const INPUT_TEMPLATE_MAX_CHARS = 1_048_576;
 
-/** 输入超过限制的原因：`template` 或 `resolved`。 */
+/** 错误的原因：`template` 或 `resolved`。 */
 export type InputsTooLargeReason = "template" | "resolved";
 
-/** 输入超过限制。错误里带有部分输入的概况，不含任何值。 */
+/** 输入超过上限。错误里不含任何值。 */
 export class InputsTooLargeError extends InvalidReferenceError {
 	readonly reason: InputsTooLargeReason;
 	readonly limit: number;
@@ -75,15 +74,15 @@ export class InputsTooLargeError extends InvalidReferenceError {
 const noAllocate = (_size: number): void => {};
 
 export interface ResolveBudgetOptions {
-	/** 表达式长度限制，默认 {@link INPUT_TEMPLATE_MAX_CHARS}。 */
+	/** 默认 {@link INPUT_TEMPLATE_MAX_CHARS}。 */
 	templateLimit?: number;
 	/** 测试用的回调。 */
 	onAllocate?: (size: number) => void;
 }
 
 /**
- * 解析输入时的限制。
- * 超过限制时抛 {@link InputsTooLargeError}；失败之后同一份再解析同样抛。
+ * 解析输入时的设置。
+ * 超过上限时抛 {@link InputsTooLargeError}；失败之后同一份再解析同样抛。
  */
 export class ResolveBudget {
 	readonly limit: number;
@@ -94,7 +93,6 @@ export class ResolveBudget {
 	visited = 0;
 	/** 统计项（测试用）。 */
 	measured = 0;
-	/** 当前这次解析里表达式的长度。 */
 	templateChars = 0;
 	exhausted = false;
 	onAllocate: (size: number) => void;
@@ -109,7 +107,7 @@ export class ResolveBudget {
 		return this.limit - this.used;
 	}
 
-	/** 超过限制时抛 {@link InputsTooLargeError}。 */
+	/** 超过上限时抛 {@link InputsTooLargeError}。 */
 	charge(bytes: number): void {
 		if (bytes > this.limit - this.used) throw this.overflow();
 		this.used += bytes;
@@ -122,7 +120,7 @@ export class ResolveBudget {
 		return new InputsTooLargeError(reason, reason === "template" ? this.templateLimit : this.limit);
 	}
 
-	/** 表达式的长度超过限制时抛错。 */
+	/** 超过上限时抛错。 */
 	templateText(length: number): void {
 		if (length > this.templateLimit - this.templateChars) throw this.overflow("template");
 		this.templateChars += length;
@@ -251,17 +249,14 @@ function nextReference(text: string, from: number, cursor: ScanCursor): Referenc
 	}
 }
 
-/**
- * 标量的 JSON 序列化结果（数组里的元素；对象里写成 `undefined`、函数、symbol 的属性整个省略，不会到这里）。
- * `undefined`、函数、symbol 在数组里写成 `null`。
- */
+/** 标量的结果。 */
 function scalarBytes(value: unknown): number {
 	if (value === null || omittedInJson(value)) return 4;
 	if (typeof value === "boolean") return value ? 4 : 5;
 	return Number.isFinite(value) ? String(value).length : 4;
 }
 
-/** 整值引用解出来的值的 JSON 序列化结果。 */
+/** 整值引用的结果。 */
 function valueBytes(budget: ResolveBudget, value: unknown): number {
 	const scan = new DiagnosticBudget(budget.remaining);
 	const size = scanJson(value, scan);
@@ -288,7 +283,7 @@ function embeddedPiece(path: string, scope: ResolveScope): string {
 }
 
 /**
- * 内嵌引用的字符串的 JSON 序列化结果：由引用之间的文字、每个引用解出的值和两个引号组成。
+ * 内嵌引用的字符串的结果。
  */
 function measureEmbedded(
 	budget: ResolveBudget,
@@ -379,7 +374,7 @@ interface ContainerSize {
 	count: number;
 }
 
-/** 数组、对象的 JSON 序列化结果。 */
+/** 数组、对象的结果。 */
 function measureContainer(budget: ResolveBudget, source: object): ContainerSize {
 	if (unmeasurableJson(source)) throw budget.overflow();
 	if (Array.isArray(source)) {
@@ -393,7 +388,6 @@ function measureContainer(budget: ResolveBudget, source: object): ContainerSize 
 	for (const key in source) {
 		if (!Object.hasOwn(source, key)) continue;
 		budget.visited++;
-		// 值是 undefined、函数、symbol 的属性写成 JSON 时整个省略。
 		if (omittedInJson((source as Record<string, unknown>)[key])) continue;
 		budget.templateText(key.length);
 		const counted = jsonStringBytes(key, budget.remaining - bytes - 2);
@@ -496,7 +490,7 @@ function enter(
 	return resolveLeaf(budget, value, scope);
 }
 
-/** 最外层输入超过限制时，给错误补上输入概况。 */
+/** 最外层输入超过上限时，给错误补上输入概况。 */
 function describe(error: InputsTooLargeError, root: Frame | undefined, partial: number): void {
 	const top = root?.top;
 	if (top === undefined || root === undefined || error.reason !== "resolved") return;
@@ -511,7 +505,7 @@ function describe(error: InputsTooLargeError, root: Frame | undefined, partial: 
 
 /**
  * 解析一个节点的全部输入；引用无效时抛出 InvalidReferenceError（任务以 config_error 失败），
- * 超过限制时抛出它的子类 {@link InputsTooLargeError}。
+ * 超过上限时抛出它的子类 {@link InputsTooLargeError}。
  */
 export function resolveInputs(
 	inputs: Record<string, unknown>,

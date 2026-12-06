@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-// 字符串处理函数里子串的使用符合约定。
+// 写法符合约定。
 
 const read = (name: string): string =>
 	readFileSync(fileURLToPath(new URL(`../src/${name}`, import.meta.url)), "utf8");
@@ -33,7 +33,6 @@ const METHOD_CALLS = new Set([
 	"map",
 	"filter",
 ]);
-/** 约定的写法：函数名 → 实参文字。 */
 const ALLOWED: Record<string, string> = {
 	jsonRangeBytes: "value.slice(at,end)",
 	boundedBytes: "value.slice(at,end)",
@@ -73,7 +72,6 @@ function scan(name: string, text: string): { found: Occurrence[]; ends: Map<stri
 	return { found, ends };
 }
 
-/** 违反约定的地方（空数组是都符合）。 */
 function violations(files: Record<string, string>): string[] {
 	const problems: string[] = [];
 	for (const [name, text] of Object.entries(files)) {
@@ -93,17 +91,17 @@ function violations(files: Record<string, string>): string[] {
 	return problems;
 }
 
-describe("字符串处理函数的写法", () => {
+describe("写法", () => {
 	it("符合约定", () => {
 		expect(violations(sources)).toEqual([]);
 	});
 
-	it("能找到约定的函数", () => {
+	it("约定的函数存在", () => {
 		const found = Object.entries(sources).flatMap(([name, text]) => scan(name, text).found);
 		expect(found.map((o) => o.fn).sort()).toEqual(["boundedBytes", "jsonRangeBytes"]);
 	});
 
-	it("范围的写法被改动时会被查出来", () => {
+	it("被改动时会被查出来 1", () => {
 		const text = sources["json-size.ts"].replace(
 			"chunkBytes(value.slice(at, end))",
 			"chunkBytes(value.slice(at, to))",
@@ -112,13 +110,13 @@ describe("字符串处理函数的写法", () => {
 		expect(violations({ ...sources, "json-size.ts": text }).length).toBeGreaterThan(0);
 	});
 
-	it("结束位置的写法被改动时会被查出来", () => {
+	it("被改动时会被查出来 2", () => {
 		const text = sources["json-size.ts"].replace("at + UTF8_CHUNK_UNITS", "to");
 		expect(text).not.toBe(sources["json-size.ts"]);
 		expect(violations({ ...sources, "json-size.ts": text }).length).toBeGreaterThan(0);
 	});
 
-	it("约定之外的函数里出现这类调用会被查出来", () => {
+	it("被改动时会被查出来 3", () => {
 		const text = `${sources["json-size.ts"]}\nfunction extra(value: string) { return value.split(""); }\n`;
 		expect(violations({ ...sources, "json-size.ts": text })).toContain(
 			"json-size.ts: extra 里出现 value.split",

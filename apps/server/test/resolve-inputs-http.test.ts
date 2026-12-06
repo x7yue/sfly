@@ -7,24 +7,19 @@ import { eventually } from "./support/eventually.js";
 import type { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
 
-// 输入大小在限制两侧的行为：限制以内的照常运行，超过的以配置错误失败。
+// 派发结果：照常派发或以配置错误失败。
 
-/** 参数值的长度。 */
 const PAD = 1_000_000;
-/** 引用的个数。 */
 const COPIES = 4;
-/** 与限制的差距。 */
 const MARGIN = 64 * 1024;
 
 const FIELDS = Array.from({ length: COPIES }, (_, i) => `f${i}`);
 const pad = "p".repeat(PAD);
 
-/** 给定填充文字长度时的输入大小。 */
 const sizeWith = (fill: number): number =>
 	Buffer.byteLength(
 		JSON.stringify({ ...Object.fromEntries(FIELDS.map((f) => [f, pad])), fill: "x".repeat(fill) }),
 	);
-/** 让输入大小恰为 `target` 的填充文字长度。 */
 const fillFor = (target: number): number => target - sizeWith(0);
 
 const documentOf = (fill: number) => ({
@@ -50,7 +45,7 @@ const documentOf = (fill: number) => ({
 	packages: { typed: "1.0.0" },
 });
 
-describe("输入大小在限制两侧的行为", () => {
+describe("派发结果", () => {
 	let rig: Rig;
 	let agent: FakeAgent;
 
@@ -78,7 +73,7 @@ describe("输入大小在限制两侧的行为", () => {
 		return { runId, resolvedBefore, roundsBefore };
 	};
 
-	it("输入略小于限制：照常派发", async () => {
+	it("照常派发", async () => {
 		const { runId, resolvedBefore } = await run(fillFor(MAX_SERVER_MESSAGE_BYTES - MARGIN));
 		const task = await agent.nextAssign({ timeoutMs: 60_000 });
 		expect(task.runId).toBe(runId);
@@ -87,7 +82,7 @@ describe("输入大小在限制两侧的行为", () => {
 		expect(budget?.exhausted).toBe(false);
 	}, 120_000);
 
-	it("输入大小恰好在限制处：任务以配置错误失败", async () => {
+	it("以配置错误失败 1", async () => {
 		const { runId, resolvedBefore, roundsBefore } = await run(fillFor(MAX_SERVER_MESSAGE_BYTES));
 		await eventually(async () => {
 			expect((await rig.api.node(runId, "sink")).status).toBe("failed");
@@ -100,7 +95,7 @@ describe("输入大小在限制两侧的行为", () => {
 		await agent.expectNoAssign();
 	}, 120_000);
 
-	it("略大于限制：任务以配置错误失败", async () => {
+	it("以配置错误失败 2", async () => {
 		const { runId, resolvedBefore, roundsBefore } = await run(
 			fillFor(MAX_SERVER_MESSAGE_BYTES) + 1,
 		);

@@ -84,7 +84,7 @@ describe("jsonBytes", () => {
 		expect(budget.spent).toBeLessThanOrEqual(5000);
 	});
 
-	it("undefined 成员在对象和数组里的序列化结果", () => {
+	it("成员的结果", () => {
 		const members: Record<string, undefined> = {};
 		for (let i = 0; i < 1000; i++) members[`k${i}`] = undefined;
 		const budget = new DiagnosticBudget(2);

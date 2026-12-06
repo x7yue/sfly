@@ -8,7 +8,7 @@ import {
 	resolveInputs,
 } from "../src/index.js";
 
-// 节点输入的解析：引用被替换成实际值，超过限制时被拒绝。
+// 节点输入的解析。
 
 const LIMIT = 4 * 1024 * 1024;
 const HIGH = "\ud800";
@@ -20,7 +20,6 @@ const scopeOf = (params: Record<string, unknown>): ResolveScope => ({
 });
 const realBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
 
-/** 辅助函数：期望值。 */
 function seamsOf(fragments: readonly string[]): number {
 	const parts = fragments.filter((p) => p.length > 0);
 	let seams = 0;
@@ -34,7 +33,6 @@ function seamsOf(fragments: readonly string[]): number {
 
 const REF = "${{params.a}}";
 
-/** 生成一个混合输入。 */
 function dense(n: number): { template: string; fragments: string[] } {
 	const value = LOW + HIGH;
 	const fragments: string[] = [HIGH];
@@ -61,7 +59,7 @@ function resolveWith(
 	return { result: resolveInputs(inputs, scopeOf(params), budget), budget };
 }
 
-describe("普通输入的结果与 JSON.stringify 一致", () => {
+describe("普通输入的结果", () => {
 	const cases: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
 		["普通输入", { a: "x", b: 1, c: true, d: null, e: [1, "two", { three: 3 }] }, {}],
 		["内嵌引用", { a: `前${REF}后` }, { a: "值" }],
@@ -79,7 +77,7 @@ describe("普通输入的结果与 JSON.stringify 一致", () => {
 	});
 });
 
-describe("写法特殊的值的结果与 JSON.stringify 一致", () => {
+describe("混合输入的结果 1", () => {
 	function withHole(): unknown[] {
 		const array = [1, 0, 3];
 		delete array[1];
@@ -87,29 +85,28 @@ describe("写法特殊的值的结果与 JSON.stringify 一致", () => {
 	}
 	const noop = (): number => 1;
 	const cases: Array<[string, Record<string, unknown>, Record<string, unknown>?]> = [
-		["数组里的 undefined", { a: [undefined] }],
-		["数组里的函数和 symbol", { a: [noop, Symbol("s")] }],
-		["数组里夹着 undefined", { a: [1, undefined, "x", undefined, { b: [undefined] }] }],
-		["数组里的空位", { a: withHole() }],
-		["对象里的 undefined", { a: undefined }],
-		["对象里的函数和 symbol", { a: noop, b: Symbol("s") }],
-		["对象里被省略的属性在前、中、后", { a: undefined, b: 1, c: noop, d: "x", e: undefined }],
-		["全是被省略的属性", { a: undefined, b: noop, c: Symbol("s") }],
-		["嵌套", { a: [{ b: undefined, c: [undefined, { d: noop }] }], e: {} }],
+		["对照 1", { a: [undefined] }],
+		["对照 2", { a: [noop, Symbol("s")] }],
+		["对照 3", { a: [1, undefined, "x", undefined, { b: [undefined] }] }],
+		["对照 4", { a: withHole() }],
+		["对照 5", { a: undefined }],
+		["对照 6", { a: noop, b: Symbol("s") }],
+		["对照 7", { a: undefined, b: 1, c: noop, d: "x", e: undefined }],
+		["对照 8", { a: undefined, b: noop, c: Symbol("s") }],
+		["对照 9", { a: [{ b: undefined, c: [undefined, { d: noop }] }], e: {} }],
 		[
-			"和引用混在一起",
+			"对照 10",
 			{ a: undefined, b: "${{params.x}}", c: [undefined, "p${{params.x}}"] },
 			{ b: "值", c: [undefined, "p值"] },
 		],
 	];
 	it.each(cases)("%s", (_name, inputs, written) => {
 		const { result, budget } = resolveWith(inputs, { x: "值" });
-		// 引用换成值之后的结果。
 		expect(budget.used).toBe(realBytes(written ?? inputs));
 		expect(budget.used).toBe(realBytes(result));
 	});
 
-	it.each(cases)("%s：边界两侧的行为", (_name, inputs) => {
+	it.each(cases)("%s：判定结果", (_name, inputs) => {
 		const params = { x: "值" };
 		const exact = resolveWith(inputs, params).budget.used;
 		expect(resolveWith(inputs, params, exact).budget.used).toBe(exact);
@@ -117,7 +114,7 @@ describe("写法特殊的值的结果与 JSON.stringify 一致", () => {
 		expect(() => resolveInputs(inputs, scopeOf(params), budget)).toThrow(InputsTooLargeError);
 	});
 
-	it("混合这些值的随机输入：每一组都和 JSON.stringify 一致", () => {
+	it("随机输入的结果与对照一致", () => {
 		let seed = 987654;
 		const next = (): number => {
 			seed = (seed * 1103515245 + 12345) & 0x7fffffff;
@@ -163,7 +160,7 @@ describe("写法特殊的值的结果与 JSON.stringify 一致", () => {
 		}
 	});
 
-	it("bigint、带 toJSON 的对象、包装类型的对象按超过限制处理", () => {
+	it("部分输入被拒", () => {
 		const bad: unknown[] = [
 			1n,
 			new Date(0),
@@ -186,7 +183,7 @@ describe("写法特殊的值的结果与 JSON.stringify 一致", () => {
 	});
 });
 
-describe("限制的边界", () => {
+describe("被拒的输入", () => {
 	it.each([
 		["内嵌引用", { v: "p${{params.pad}}" }],
 		["整值引用", { v: "${{params.pad}}" }],
@@ -208,8 +205,8 @@ describe("限制的边界", () => {
 	});
 });
 
-describe("失败之后的行为", () => {
-	it("失败时 used 等于 limit", () => {
+describe("失败之后", () => {
+	it("失败时被拒", () => {
 		const budget = new ResolveBudget(100);
 		expect(() => resolveInputs({ a: "x".repeat(200) }, scopeOf({}), budget)).toThrow(
 			InputsTooLargeError,
@@ -218,7 +215,7 @@ describe("失败之后的行为", () => {
 		expect(budget.exhausted).toBe(true);
 	});
 
-	it("同一份再解析：同样失败", () => {
+	it("失败之后同样被拒", () => {
 		const budget = new ResolveBudget(100);
 		expect(() => resolveInputs({ a: "x".repeat(200) }, scopeOf({}), budget)).toThrow();
 		const visited = budget.visited;
@@ -229,7 +226,7 @@ describe("失败之后的行为", () => {
 		expect(budget.used).toBe(100);
 	});
 
-	it("未超过限制时多次解析的结果累加", () => {
+	it("未被拒时多次调用", () => {
 		const budget = new ResolveBudget(1000);
 		resolveInputs({ a: "x" }, scopeOf({}), budget);
 		const first = budget.used;
@@ -246,17 +243,16 @@ describe("失败之后的行为", () => {
 	});
 });
 
-describe("处理函数的调用次数", () => {
-	it("内嵌引用的字符串", () => {
+describe("输入的处理", () => {
+	it("输入 1", () => {
 		const budget = new ResolveBudget(LIMIT);
 		const charge = vi.spyOn(budget, "charge");
 		resolveInputs({ a: `x${REF}y${REF}z` }, scopeOf({ a: "v" }), budget);
-		// 与输入的结构对应。
 		expect(charge).toHaveBeenCalledTimes(2);
 		expect(budget.used).toBe(realBytes({ a: "xvyvz" }));
 	});
 
-	it("整值引用、普通字符串、标量", () => {
+	it("输入 2", () => {
 		const budget = new ResolveBudget(LIMIT);
 		const charge = vi.spyOn(budget, "charge");
 		resolveInputs({ a: REF, b: "s", c: 3 }, scopeOf({ a: [1] }), budget);
@@ -264,7 +260,7 @@ describe("处理函数的调用次数", () => {
 	});
 });
 
-describe("含特殊字符的输入与对照结果一致", () => {
+describe("混合输入的结果 2", () => {
 	const countFor = (n: number) => {
 		const { template, fragments } = dense(n);
 		const budget = new ResolveBudget(1 << 28);
@@ -280,7 +276,7 @@ describe("含特殊字符的输入与对照结果一致", () => {
 		expect(budget.used - realBytes(result)).toBe(16 * n);
 	});
 
-	it("限制边界上的混合输入", () => {
+	it("混合输入 1", () => {
 		const n = Math.floor((INPUT_TEMPLATE_MAX_CHARS - 1) / 15);
 		expect(n).toBe(69_905);
 		const { template, fragments, budget, result } = countFor(n);
@@ -294,7 +290,7 @@ describe("含特殊字符的输入与对照结果一致", () => {
 		expect(realBytes(result)).toBeGreaterThanOrEqual(budget.used / 3);
 	});
 
-	it("空值引用隔开的字面量", () => {
+	it("混合输入 2", () => {
 		const gap = "${{params.empty}}";
 		const parts: string[] = [];
 		let template = "";
@@ -344,14 +340,14 @@ describe("含特殊字符的输入与对照结果一致", () => {
 	});
 });
 
-describe("含特殊字符的输入在边界两侧", () => {
+describe("混合输入的判定", () => {
 	const MAX_SEAM_REFS = Math.floor((INPUT_TEMPLATE_MAX_CHARS - 17) / 15);
 
 	function inputsFor(n: number) {
 		return { k: dense(n).template, p: "${{params.pad}}" };
 	}
 
-	it("边界两侧的行为（一）", () => {
+	it("判定 1", () => {
 		const n = MAX_SEAM_REFS;
 		expect(n).toBe(69_903);
 		const s = 2 * n;
@@ -376,8 +372,8 @@ describe("含特殊字符的输入在边界两侧", () => {
 	});
 });
 
-describe("普通输入在边界两侧", () => {
-	it("边界两侧的行为（二）", () => {
+describe("普通输入的判定", () => {
+	it("判定 2", () => {
 		const lengthFor = (n: number) => ({ a: "x".repeat(n) });
 		const inputs = { k: `a${REF}` };
 		const overhead = realBytes(
@@ -397,8 +393,8 @@ describe("普通输入在边界两侧", () => {
 	});
 });
 
-describe("输入表达式的长度限制", () => {
-	it("边界两侧的行为", () => {
+describe("上限", () => {
+	it("判定 3", () => {
 		const n = Math.floor((INPUT_TEMPLATE_MAX_CHARS - 1) / 15);
 		const pass = new ResolveBudget(1 << 28);
 		resolveInputs({ k: dense(n).template }, scopeOf({ a: "" }), pass);
@@ -417,7 +413,7 @@ describe("输入表达式的长度限制", () => {
 		expect(budget.templateChars).toBeLessThanOrEqual(INPUT_TEMPLATE_MAX_CHARS);
 	});
 
-	it("键和多个输入里的表达式一起判断", () => {
+	it("判定 4", () => {
 		const budget = new ResolveBudget(1 << 28, { templateLimit: 10 });
 		expect(() => resolveInputs({ ab: "cdef", gh: "ijk" }, scopeOf({}), budget)).toThrow(
 			InputsTooLargeError,
@@ -435,7 +431,7 @@ describe("输入表达式的长度限制", () => {
 	});
 });
 
-describe("超过限制的错误不带值", () => {
+describe("错误不带值", () => {
 	it("错误里带有输入概况", () => {
 		const budget = new ResolveBudget(2000);
 		let thrown: unknown;
@@ -467,8 +463,8 @@ describe("超过限制的错误不带值", () => {
 	});
 });
 
-describe("测试回调", () => {
-	it("内嵌引用的字符串的回调", () => {
+describe("附加检查", () => {
+	it("检查 1", () => {
 		const seen: Array<{ size: number; used: number }> = [];
 		const budget = new ResolveBudget(LIMIT);
 		budget.onAllocate = (size) => seen.push({ size, used: budget.used });
@@ -477,14 +473,14 @@ describe("测试回调", () => {
 		expect(seen[1]?.used).toBe(budget.used);
 	});
 
-	it("容器的回调", () => {
+	it("检查 2", () => {
 		const sizes: number[] = [];
 		const budget = new ResolveBudget(LIMIT, { onAllocate: (size) => sizes.push(size) });
 		resolveInputs({ a: [1, 2, 3], b: { c: 1, d: 2 } }, scopeOf({}), budget);
 		expect(sizes).toEqual([2, 3, 2]);
 	});
 
-	it("回调的累计与统计一致", () => {
+	it("检查 3", () => {
 		let total = 0;
 		const budget = new ResolveBudget(LIMIT, { onAllocate: (size) => (total += size) });
 		resolveInputs({ a: [1, 2, 3], b: `x${REF}` }, scopeOf({ a: "yy" }), budget);

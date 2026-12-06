@@ -5,7 +5,7 @@ import { InputsTooLargeError, type InvalidReferenceError } from "./resolve.js";
 export function referenceProblem(subject: string, error: InvalidReferenceError): string {
 	if (!(error instanceof InputsTooLargeError)) return error.message;
 	if (error.reason === "template") {
-		return `${subject}的输入太大，没有派发：输入里写的表达式太长，超过限制。\n把大段的内容放进产物或入口参数，输入里只写引用；或者把节点拆开。`;
+		return `${subject}的输入太大，没有派发：输入超过上限。`;
 	}
 	return inputsTooLargeMessage({
 		subject,

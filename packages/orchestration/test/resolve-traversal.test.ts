@@ -7,17 +7,12 @@ import {
 	resolveInputs,
 } from "../src/index.js";
 
-// 输入超过限制时的行为。
+// 输入的解析。
 
-/** 限制。 */
 const SMALL_BUDGET = 1_024;
-/** 超过限制很多的个数。 */
 const LARGE_COUNT = 10 * SMALL_BUDGET;
-/** 引用的个数。 */
 const MANY_REFERENCES = 5 * SMALL_BUDGET;
-/** 较长的值的长度。 */
 const LARGE_VALUE = 100 * SMALL_BUDGET;
-/** 允许的误差。 */
 const SLACK = 16;
 
 const REF = "${{params.a}}";
@@ -28,7 +23,6 @@ const scopeOf = (params: Record<string, unknown>): ResolveScope => ({
 
 type Kind = "embeddedLong" | "embeddedShort" | "array" | "object" | "wholeList" | "wholeText";
 
-/** 生成一个超过限制的输入，和它的参数。 */
 function makeInput(kind: Kind): {
 	inputs: Record<string, unknown>;
 	params: Record<string, unknown>;
@@ -65,9 +59,6 @@ const KINDS: Kind[] = [
 
 type Fn = (this: unknown, ...args: unknown[]) => unknown;
 
-/**
- * 包装内置方法并记录调用，返回恢复函数。不用 vi.spyOn：它自己也会用到被包装的方法。
- */
 function record(
 	host: object,
 	names: readonly string[],
@@ -89,7 +80,7 @@ function record(
 	};
 }
 
-describe("输入超过限制时被拒绝", () => {
+describe("被拒的输入", () => {
 	it.each(KINDS)("%s", (kind) => {
 		const { inputs, params } = makeInput(kind);
 		const probes: number[] = [];
@@ -129,27 +120,24 @@ describe("输入超过限制时被拒绝", () => {
 		expect(budget.used).toBe(SMALL_BUDGET);
 		expect(budget.measured).toBeLessThanOrEqual(SMALL_BUDGET + UTF8_CHUNK_UNITS);
 		expect(budget.visited).toBeLessThanOrEqual(SMALL_BUDGET + SLACK);
-		// 结果与输入的大小无关。
 		expect(probes.reduce((n, size) => n + size, 0)).toBeLessThanOrEqual(SLACK);
 		expect(pushed).toBeLessThanOrEqual(SLACK);
 		expect(longest).toBeLessThanOrEqual(SMALL_BUDGET);
 	});
 });
 
-describe("输入在限制之内时", () => {
-	it("回调的调用次数和统计与预期一致", () => {
+describe("普通输入", () => {
+	it("结果与预期一致", () => {
 		const inputs = { a: [1, 2, 3], b: { c: `x${REF}` }, d: [], e: {}, f: `${REF}${REF}` };
 		const sizes: number[] = [];
 		const budget = new ResolveBudget(SMALL_BUDGET, { onAllocate: (size) => sizes.push(size) });
 		resolveInputs(inputs, scopeOf({ a: "v" }), budget);
-		// 与输入的结构对应。
 		expect(sizes).toHaveLength(7);
 		expect(sizes.reduce((n, s) => n + s, 0)).toBeLessThanOrEqual(budget.used);
 	});
 });
 
-describe("每个容器的统计恰好一次", () => {
-	/** 期望值：按先序遍历。 */
+describe("混合输入", () => {
 	function expectedCharges(value: unknown, out: number[]): void {
 		if (value !== null && typeof value === "object") {
 			const entries = Array.isArray(value)
@@ -165,7 +153,7 @@ describe("每个容器的统计恰好一次", () => {
 		}
 	}
 
-	it("数组、对象、嵌套、空容器", () => {
+	it("结果与预期一致", () => {
 		const inputs = { a: [1, 2, 3], b: { c: [{ d: "s" }], 键: null }, e: [], f: {} };
 		const calls: number[] = [];
 		const charge = vi.spyOn(ResolveBudget.prototype, "charge");

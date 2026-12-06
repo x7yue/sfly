@@ -11,7 +11,7 @@ import type { TriggerPreset } from "./withheld-secrets.js";
 
 const PREFLIGHT_PRESET_SCAN_MAX = 64;
 
-/** 检查预设里直接给的值；不通过时返回 false，剩下的预设不再检查。 */
+/** 检查预设里直接给的值；不通过时返回 false。 */
 function chargePresetValues(budget: ResolveBudget, values: Record<string, unknown>): boolean {
 	const size = jsonBytes(values, budget.remaining);
 	if (!size.complete) return false;

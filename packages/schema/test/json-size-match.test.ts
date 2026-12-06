@@ -8,7 +8,7 @@ import {
 	UTF8_CHUNK_UNITS,
 } from "../src/index.js";
 
-// 字符串和字符串片段的 JSON 序列化结果：和 `JSON.stringify` 的真实结果对照。
+// 字符串和字符串片段的结果。
 
 const bytesOf = (text: string): number => Buffer.byteLength(text);
 const NO_LIMIT = Number.MAX_SAFE_INTEGER;
@@ -32,15 +32,13 @@ const SAMPLES = [
 ];
 
 describe("jsonStringBytes", () => {
-	it.each(
-		SAMPLES.map((s, i) => [i, s] as const),
-	)("样本 %i 的结果和 JSON.stringify 一致", (_i, text) => {
+	it.each(SAMPLES.map((s, i) => [i, s] as const))("样本 %i 的结果与序列化结果一致", (_i, text) => {
 		const counted = jsonStringBytes(text, NO_LIMIT);
 		expect(counted.complete).toBe(true);
 		expect(counted.bytes).toBe(bytesOf(JSON.stringify(text)));
 	});
 
-	it("超过限制时结果不完整", () => {
+	it("结果不完整", () => {
 		const text = "a".repeat(UTF8_CHUNK_UNITS * 3);
 		const counted = jsonStringBytes(text, UTF8_CHUNK_UNITS);
 		expect(counted.complete).toBe(false);
@@ -50,7 +48,7 @@ describe("jsonStringBytes", () => {
 });
 
 describe("jsonRangeBytes", () => {
-	it("整段的结果等于 JSON.stringify 去掉两个引号", () => {
+	it("整段的结果", () => {
 		for (const text of SAMPLES) {
 			const counted = jsonRangeBytes(text, 0, text.length, NO_LIMIT);
 			expect(counted.complete).toBe(true);
@@ -85,20 +83,20 @@ describe("jsonRangeBytes", () => {
 		expect(jsonRangeBytes("abc", 2, 2, 0)).toEqual({ bytes: 0, units: 0, complete: true });
 	});
 
-	it("区间超过限制时结果不完整", () => {
+	it("不完整 1", () => {
 		const text = "a".repeat(UTF8_CHUNK_UNITS * 3);
 		const counted = jsonRangeBytes(text, 0, text.length, UTF8_CHUNK_UNITS);
 		expect(counted.complete).toBe(false);
 		expect(counted.units).toBeLessThanOrEqual(text.length);
 	});
 
-	it("区间的长度超过限制时结果不完整", () => {
+	it("不完整 2", () => {
 		const counted = jsonRangeBytes("a".repeat(100), 0, 100, 10);
 		expect(counted).toMatchObject({ complete: false, units: 0 });
 	});
 });
 
-// 整个值的 JSON 序列化结果：和 `JSON.stringify` 的真实结果逐项对照，包括写法特殊的值。
+// 整个值的结果。
 
 const real = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
 
@@ -109,34 +107,34 @@ function withHole(): unknown[] {
 }
 
 const VALUES: Array<[string, unknown]> = [
-	["数组里的 undefined", [undefined]],
-	["数组里的函数", [() => 1]],
-	["数组里的 symbol", [Symbol("s")]],
-	["数组里 undefined 夹着别的值", [1, undefined, "a", undefined]],
-	["对象里的 undefined", { a: undefined }],
-	["对象里的函数", { a: () => 1 }],
-	["对象里的 symbol", { a: Symbol("s") }],
-	["对象里的 undefined 在前、中、后", { a: undefined, b: 1, c: undefined, d: "x", e: undefined }],
-	["全是被省略的属性", { a: undefined, b: () => 1, c: Symbol("s") }],
-	["嵌套里的被省略的属性", { a: [{ b: undefined, c: [undefined, { d: undefined }] }], e: {} }],
-	["数组里的空位", withHole()],
-	["普通值", { a: [1, "x", null, true, false, 1.5, -0, { b: [] }], c: {} }],
-	["不是有限数的数字", [Number.NaN, Number.POSITIVE_INFINITY, { a: Number.NEGATIVE_INFINITY }]],
+	["对照 1", [undefined]],
+	["对照 2", [() => 1]],
+	["对照 3", [Symbol("s")]],
+	["对照 4", [1, undefined, "a", undefined]],
+	["对照 5", { a: undefined }],
+	["对照 6", { a: () => 1 }],
+	["对照 7", { a: Symbol("s") }],
+	["对照 8", { a: undefined, b: 1, c: undefined, d: "x", e: undefined }],
+	["对照 9", { a: undefined, b: () => 1, c: Symbol("s") }],
+	["对照 10", { a: [{ b: undefined, c: [undefined, { d: undefined }] }], e: {} }],
+	["对照 11", withHole()],
+	["对照 12", { a: [1, "x", null, true, false, 1.5, -0, { b: [] }], c: {} }],
+	["对照 13", [Number.NaN, Number.POSITIVE_INFINITY, { a: Number.NEGATIVE_INFINITY }]],
 ];
 
 describe("scanJson / jsonBytes", () => {
-	it.each(VALUES)("%s：结果和 JSON.stringify 一致", (_name, value) => {
+	it.each(VALUES)("%s：与序列化结果一致", (_name, value) => {
 		const counted = jsonBytes(value, Number.MAX_SAFE_INTEGER);
 		expect(counted).toEqual({ bytes: real(value), complete: true });
 	});
 
-	it.each(VALUES)("%s：边界两侧的结果", (_name, value) => {
+	it.each(VALUES)("%s：带上限的结果", (_name, value) => {
 		const exact = real(value);
 		expect(jsonBytes(value, exact)).toEqual({ bytes: exact, complete: true });
 		expect(jsonBytes(value, exact - 1).complete).toBe(false);
 	});
 
-	it("统计结果和真实结果一致（含被省略的属性）", () => {
+	it("统计结果与真实结果一致", () => {
 		for (const [, value] of VALUES) {
 			const budget = new DiagnosticBudget(real(value));
 			expect(scanJson(value, budget).complete).toBe(true);
@@ -144,7 +142,7 @@ describe("scanJson / jsonBytes", () => {
 		}
 	});
 
-	it("bigint、带 toJSON 的对象、包装类型的对象的结果不完整", () => {
+	it("结果不完整", () => {
 		const unmeasurable: unknown[] = [
 			1n,
 			[1n],
@@ -165,7 +163,7 @@ describe("scanJson / jsonBytes", () => {
 		}
 	});
 
-	it("名字叫 toJSON 但不是函数的属性是普通数据", () => {
+	it("补充对照", () => {
 		const value = { toJSON: "x", a: [{ toJSON: 1 }] };
 		expect(jsonBytes(value, Number.MAX_SAFE_INTEGER)).toEqual({
 			bytes: real(value),
@@ -173,7 +171,7 @@ describe("scanJson / jsonBytes", () => {
 		});
 	});
 
-	it("混合各种值的随机对照", () => {
+	it("随机对照", () => {
 		let seed = 12345;
 		const next = (): number => {
 			seed = (seed * 1103515245 + 12345) & 0x7fffffff;
