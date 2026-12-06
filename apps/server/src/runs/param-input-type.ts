@@ -4,7 +4,7 @@ import {
 	PARAM_PATH,
 	type ResolveBudget,
 	typeProblem,
-	WHOLE_REFERENCE,
+	wholeReferenceText,
 } from "@sfly/orchestration";
 import type { PackageMetadata } from "@sfly/schema";
 import type { ChainPlan } from "../engine/chain.js";
@@ -26,7 +26,7 @@ export interface ParamOrigins {
 /** 值恰好是一个入口参数的整值引用（`${{ params.x }}`）时返回参数名；其他写法（常量、夹在文字里、引用节点输出）没有。 */
 function wholeParamReference(value: unknown): string | undefined {
 	if (typeof value !== "string") return undefined;
-	const path = WHOLE_REFERENCE.exec(value)?.[1];
+	const path = wholeReferenceText(value);
 	return path === undefined ? undefined : PARAM_PATH.exec(path)?.[1];
 }
 
