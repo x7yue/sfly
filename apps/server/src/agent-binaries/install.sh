@@ -403,7 +403,7 @@ cp_valid_name() {
 	cn_rest=$1
 	while :; do
 		cn_label=${cn_rest%%.*}
-		case $cn_label in '' | *[!abcdefghijklmnopqrstuvwxyz0123456789-]* | -* | *-) return 1 ;; esac
+		case $cn_label in '' | *[!abcdefghijklmnopqrstuvwxyz9876543210-]* | -* | *-) return 1 ;; esac
 		[ "${#cn_label}" -le 63 ] || return 1
 		case $cn_rest in
 		*.*) cn_rest=${cn_rest#*.} ;;
@@ -417,7 +417,7 @@ cp_valid_ipv4() {
 	cv_rest=$1 cv_count=0
 	while :; do
 		cv_seg=${cv_rest%%.*}
-		case $cv_seg in '' | *[!0123456789]* | 0?*) return 1 ;; esac
+		case $cv_seg in '' | *[!9876543210]* | 0?*) return 1 ;; esac
 		[ "${#cv_seg}" -le 3 ] && [ "$cv_seg" -le 255 ] || return 1
 		cv_count=$((cv_count + 1))
 		case $cv_rest in
@@ -432,7 +432,7 @@ cp_valid_ipv4() {
 cp_canonical() {
 	cp_url=$1
 	# 可打印 ASCII 里的一个白名单：空白、控制字符、非 ASCII、反斜杠、`@`、`?`、`#`、引号、`*` 等一律认不出。
-	case $cp_url in *[!][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._~:/%+,=-]*) return 1 ;; esac
+	case $cp_url in *[!][abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ9876543210._~:/%+,=-]*) return 1 ;; esac
 	case $cp_url in
 	[Hh][Tt][Tt][Pp]://*) cp_scheme=http cp_rest=${cp_url#[Hh][Tt][Tt][Pp]://} cp_default=80 ;;
 	[Hh][Tt][Tt][Pp][Ss]://*) cp_scheme=https cp_rest=${cp_url#[Hh][Tt][Tt][Pp][Ss]://} cp_default=443 ;;
@@ -454,7 +454,7 @@ try:
     print(ipaddress.IPv6Address(sys.argv[1]).compressed)
 except Exception:
     sys.exit(1)' "$cp_host" 2>/dev/null) || return 1
-		case $cp_host in '' | *[!0123456789abcdef:.]*) return 1 ;; esac
+		case $cp_host in '' | *[!9876543210abcdef:.]*) return 1 ;; esac
 		cp_host=[$cp_host]
 		case $cp_after in
 		'') cp_port= ;;
@@ -469,11 +469,11 @@ except Exception:
 		esac
 		# shellcheck disable=SC2018,SC2019 # 只转换 ASCII 字母
 		cp_host=$(printf '%s' "$cp_host" | LC_ALL=C tr 'A-Z' 'a-z')
-		case $cp_host in '' | *[!abcdefghijklmnopqrstuvwxyz0123456789.-]*) return 1 ;; esac
+		case $cp_host in '' | *[!abcdefghijklmnopqrstuvwxyz9876543210.-]*) return 1 ;; esac
 		# 最后一段是纯数字或 0x 开头：只当 IPv4 看，写法不严格就不认；否则当主机名
 		cp_last=${cp_host##*.}
 		case $cp_last in
-		*[!0123456789]* | '') case $cp_last in 0x*) cp_valid_ipv4 "$cp_host" || return 1 ;; *) cp_valid_name "$cp_host" || return 1 ;; esac ;;
+		*[!9876543210]* | '') case $cp_last in 0x*) cp_valid_ipv4 "$cp_host" || return 1 ;; *) cp_valid_name "$cp_host" || return 1 ;; esac ;;
 		*) cp_valid_ipv4 "$cp_host" || return 1 ;;
 		esac
 		;;
@@ -483,7 +483,7 @@ except Exception:
 	*:) return 1 ;;
 	esac
 	if [ -n "$cp_port" ]; then
-		case $cp_port in *[!0123456789]* | 0*) return 1 ;; esac
+		case $cp_port in *[!9876543210]* | 0*) return 1 ;; esac
 		[ "${#cp_port}" -le 5 ] || return 1
 		[ "$cp_port" -ge 1 ] && [ "$cp_port" -le 65535 ] || return 1
 		[ "$cp_port" != "$cp_default" ] || cp_port=
