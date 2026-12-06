@@ -178,6 +178,8 @@ export interface HttpApiDeps {
  */
 const MAX_PATH_PARAM_LENGTH = AGENT_NAME_MAX_LENGTH * 2;
 
+export const REQUEST_BODY_LIMIT_BYTES = 1024 * 1024;
+
 const FILE_RESPONSE_HEADERS = [
 	"content-type",
 	"content-length",
@@ -244,6 +246,7 @@ export function buildHttpApi({
 }: HttpApiDeps): FastifyInstance {
 	// 浏览器经同源的 /api/* 访问 API 与 SSE（ADR 0006），根路径上的 API 供 Agent、CLI 使用。
 	const app = Fastify({
+		bodyLimit: REQUEST_BODY_LIMIT_BYTES,
 		// 日志里的错误先去掉数据库查询的参数（src/util/safe-error.ts）：drizzle 的错误里带着参数，写 `users` 表出错时会带出密码哈希。
 		logger:
 			logger === false
