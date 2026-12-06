@@ -1,4 +1,4 @@
-import { MAX_AGENT_INPUTS } from "@sfly/orchestration";
+import { MAX_AGENT_INPUTS, ResolveBudget } from "@sfly/orchestration";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openDatabase } from "../src/db/database.js";
@@ -77,7 +77,9 @@ describe("触发时的参数检查（paramsCheck）：声明的「Agent」类型
 			paramsCheck: createParamsCheck(),
 			secrets: { values: async () => new Map() },
 		});
-		return database.db.transaction((tx) => admission(tx, id, { params: { src } }));
+		return database.db.transaction((tx) =>
+			admission(tx, id, { params: { src } }, new ResolveBudget(1 << 24)),
+		);
 	};
 
 	it("声明超过上限的节点包：触发被拒，问题带 agent_inputs_too_many 和节点，不带参数值", async () => {

@@ -1,7 +1,15 @@
 import {
+	DiagnosticBudget,
+	type InputSizeSummary,
+	jsonRangeBytes,
+	jsonStringBytes,
+	omittedInJson,
+	scanJson,
+	unmeasurableJson,
+} from "@sfly/schema";
+import {
 	OUTPUT_PATH,
 	PARAM_PATH,
-	REFERENCE,
 	RUN_STATE_FIELD_HINT,
 	RUN_STATE_FIELD_PATH,
 	RUN_STATE_PATH,
@@ -16,7 +24,8 @@ import {
  * - `${{ run.state }}`：这次运行此刻的状态（ADR 0031），只在包节点的输入里有；
  * - 整值引用（输入值恰好是一个引用）保持原类型；
  * - 内嵌引用只允许标量（字符串、数字、布尔、null），按字符串拼接；
- * - 对象和数组里的字符串同样解析。
+ * - 对象和数组里的字符串同样解析；
+ * - 解析出来的输入超过上限时抛 {@link InputsTooLargeError}。
  */
 
 export interface ResolveScope {
@@ -37,6 +46,86 @@ export interface ResolveScope {
 }
 
 export class InvalidReferenceError extends Error {}
+
+export const INPUT_TEMPLATE_MAX_CHARS = 1_048_576;
+
+/** 错误的原因：`template` 或 `resolved`。 */
+export type InputsTooLargeReason = "template" | "resolved";
+
+/** 输入超过上限。错误里不含任何值。 */
+export class InputsTooLargeError extends InvalidReferenceError {
+	readonly reason: InputsTooLargeReason;
+	readonly limit: number;
+	/** 输入概况。 */
+	inputs: InputSizeSummary[] = [];
+	/** 概况之外的输入个数。 */
+	unlisted = 0;
+	/** 是否还有输入没有列出。 */
+	more = false;
+
+	constructor(reason: InputsTooLargeReason, limit: number) {
+		super(reason === "template" ? "input expressions are too long" : "inputs are too large");
+		this.reason = reason;
+		this.limit = limit;
+	}
+}
+
+/** 默认的空回调。 */
+const noAllocate = (_size: number): void => {};
+
+export interface ResolveBudgetOptions {
+	/** 默认 {@link INPUT_TEMPLATE_MAX_CHARS}。 */
+	templateLimit?: number;
+	/** 测试用的回调。 */
+	onAllocate?: (size: number) => void;
+}
+
+/**
+ * 解析输入时的设置。
+ * 超过上限时抛 {@link InputsTooLargeError}；失败之后同一份再解析同样抛。
+ */
+export class ResolveBudget {
+	readonly limit: number;
+	readonly templateLimit: number;
+	/** 已使用的量。 */
+	used = 0;
+	/** 统计项（测试用）。 */
+	visited = 0;
+	/** 统计项（测试用）。 */
+	measured = 0;
+	templateChars = 0;
+	exhausted = false;
+	onAllocate: (size: number) => void;
+
+	constructor(limit: number, options: ResolveBudgetOptions = {}) {
+		this.limit = limit;
+		this.templateLimit = options.templateLimit ?? INPUT_TEMPLATE_MAX_CHARS;
+		this.onAllocate = options.onAllocate ?? noAllocate;
+	}
+
+	get remaining(): number {
+		return this.limit - this.used;
+	}
+
+	/** 超过上限时抛 {@link InputsTooLargeError}。 */
+	charge(bytes: number): void {
+		if (bytes > this.limit - this.used) throw this.overflow();
+		this.used += bytes;
+	}
+
+	/** 返回要抛的错误。 */
+	overflow(reason: InputsTooLargeReason = "resolved"): InputsTooLargeError {
+		this.used = this.limit;
+		this.exhausted = true;
+		return new InputsTooLargeError(reason, reason === "template" ? this.templateLimit : this.limit);
+	}
+
+	/** 超过上限时抛错。 */
+	templateText(length: number): void {
+		if (length > this.templateLimit - this.templateChars) throw this.overflow("template");
+		this.templateChars += length;
+	}
+}
 
 function lookup(path: string, scope: ResolveScope): unknown {
 	const param = PARAM_PATH.exec(path);
@@ -90,33 +179,375 @@ export function wholeReference(value: string): string | undefined {
 	return path === undefined || path.includes("}}") ? undefined : path;
 }
 
-function resolveString(value: string, scope: ResolveScope): unknown {
-	const whole = wholeReference(value);
-	if (whole !== undefined) return lookup(whole, scope);
-	return value.replace(REFERENCE, (_match, path: string) => {
-		const resolved = lookup(path, scope);
-		if (resolved !== null && typeof resolved === "object") {
-			throw new InvalidReferenceError(
-				`\${{ ${path} }}: embedded references must resolve to a scalar, got ${Array.isArray(resolved) ? "array" : "object"}`,
+/** 一个引用在文字里的位置（`end` 不含）和路径。 */
+interface Reference {
+	start: number;
+	end: number;
+	path: string;
+}
+
+/** 逐个找引用时的位置记录。 */
+interface ScanCursor {
+	/** 最近一次找到的 `}}` 的位置；`-1` 是还没找，`-2` 是之后没有了。 */
+	close: number;
+	/** `close` 之前最后一个非空白字符的位置。 */
+	last: number;
+	/** 最后一个换行的位置。 */
+	lineBreak: number;
+	scanned: number;
+}
+
+const newCursor = (): ScanCursor => ({ close: -1, last: -1, lineBreak: -1, scanned: 0 });
+
+const isLineBreak = (code: number): boolean =>
+	code === 10 || code === 13 || code === 0x2028 || code === 0x2029;
+
+/** 和正则 `\s` 一致的空白。 */
+const isSpace = (code: number): boolean =>
+	code === 32 ||
+	(code >= 9 && code <= 13) ||
+	code === 0xa0 ||
+	code === 0x1680 ||
+	(code >= 0x2000 && code <= 0x200a) ||
+	code === 0x2028 ||
+	code === 0x2029 ||
+	code === 0x202f ||
+	code === 0x205f ||
+	code === 0x3000 ||
+	code === 0xfeff;
+
+/**
+ * 从 `from` 起找下一个引用，结果和 `REFERENCE` 正则一致：`${{`、空白、不含换行的路径、空白、第一个 `}}`。
+ */
+function nextReference(text: string, from: number, cursor: ScanCursor): Reference | undefined {
+	let start = from;
+	for (;;) {
+		start = text.indexOf("${{", start);
+		if (start < 0 || cursor.close === -2) return undefined;
+		const open = start + 3;
+		if (cursor.close < open) {
+			const close = text.indexOf("}}", open);
+			if (close < 0) {
+				cursor.close = -2;
+				return undefined;
+			}
+			cursor.close = close;
+			let last = close - 1;
+			while (last >= 0 && isSpace(text.charCodeAt(last))) last--;
+			cursor.last = last;
+			for (; cursor.scanned <= last; cursor.scanned++) {
+				if (isLineBreak(text.charCodeAt(cursor.scanned))) cursor.lineBreak = cursor.scanned;
+			}
+		}
+		let first = open;
+		while (first < cursor.close && isSpace(text.charCodeAt(first))) first++;
+		if (first > cursor.last) return { start, end: cursor.close + 2, path: "" };
+		if (cursor.lineBreak < first) {
+			return { start, end: cursor.close + 2, path: text.slice(first, cursor.last + 1) };
+		}
+		start++;
+	}
+}
+
+/** 标量的结果。 */
+function scalarBytes(value: unknown): number {
+	if (value === null || omittedInJson(value)) return 4;
+	if (typeof value === "boolean") return value ? 4 : 5;
+	return Number.isFinite(value) ? String(value).length : 4;
+}
+
+/** 整值引用的结果。 */
+function valueBytes(budget: ResolveBudget, value: unknown): number {
+	const scan = new DiagnosticBudget(budget.remaining);
+	const size = scanJson(value, scan);
+	budget.visited += scan.nodes;
+	budget.measured += scan.unitsRead;
+	return size.complete ? size.bytes : budget.remaining + 1;
+}
+
+/** 内嵌引用的字符串的概况。 */
+interface EmbeddedSize {
+	bytes: number;
+	units: number;
+}
+
+/** 引用解出来的值要拼进字符串：只能是标量。 */
+function embeddedPiece(path: string, scope: ResolveScope): string {
+	const resolved = lookup(path, scope);
+	if (resolved !== null && typeof resolved === "object") {
+		throw new InvalidReferenceError(
+			`\${{ ${path} }}: embedded references must resolve to a scalar, got ${Array.isArray(resolved) ? "array" : "object"}`,
+		);
+	}
+	return String(resolved);
+}
+
+/**
+ * 内嵌引用的字符串的结果。
+ */
+function measureEmbedded(
+	budget: ResolveBudget,
+	text: string,
+	scope: ResolveScope,
+	first: Reference,
+	cursor: ScanCursor,
+): EmbeddedSize {
+	let bytes = 2;
+	let units = 0;
+	let at = 0;
+	const add = (value: string, from: number, to: number): void => {
+		const counted = jsonRangeBytes(value, from, to, budget.remaining - bytes);
+		budget.measured += counted.units;
+		if (!counted.complete) throw budget.overflow();
+		bytes += counted.bytes;
+		units += to - from;
+	};
+	for (let ref: Reference | undefined = first; ref !== undefined; ) {
+		budget.visited++;
+		add(text, at, ref.start);
+		const piece = embeddedPiece(ref.path, scope);
+		add(piece, 0, piece.length);
+		at = ref.end;
+		ref = nextReference(text, at, cursor);
+	}
+	add(text, at, text.length);
+	return { bytes, units };
+}
+
+/** 内嵌引用的字符串：把引用替换成实际值。 */
+function joinFragments(
+	budget: ResolveBudget,
+	text: string,
+	scope: ResolveScope,
+	size: EmbeddedSize,
+): string {
+	budget.charge(size.bytes);
+	budget.onAllocate(size.units);
+	const fragments: string[] = [];
+	const cursor = newCursor();
+	let at = 0;
+	for (let ref = nextReference(text, 0, cursor); ref !== undefined; ) {
+		if (ref.start > at) fragments.push(text.slice(at, ref.start));
+		const piece = embeddedPiece(ref.path, scope);
+		if (piece.length > 0) fragments.push(piece);
+		at = ref.end;
+		ref = nextReference(text, at, cursor);
+	}
+	if (at < text.length) fragments.push(text.slice(at));
+	return fragments.join("");
+}
+
+/** 标量、普通字符串、整值引用；内嵌引用的字符串交给 {@link joinFragments}。 */
+function resolveLeaf(budget: ResolveBudget, value: unknown, scope: ResolveScope): unknown {
+	let result = value;
+	let bytes: number;
+	if (typeof value === "string") {
+		budget.templateText(value.length);
+		const cursor = newCursor();
+		const first = nextReference(value, 0, cursor);
+		if (first === undefined) {
+			const counted = jsonStringBytes(value, budget.remaining);
+			budget.measured += counted.units;
+			bytes = counted.bytes;
+		} else if (first.start === 0 && first.end === value.length) {
+			result = lookup(first.path, scope);
+			bytes = valueBytes(budget, result);
+		} else {
+			return joinFragments(
+				budget,
+				value,
+				scope,
+				measureEmbedded(budget, value, scope, first, cursor),
 			);
 		}
-		return String(resolved);
-	});
-}
-
-function resolveValue(value: unknown, scope: ResolveScope): unknown {
-	if (typeof value === "string") return resolveString(value, scope);
-	if (Array.isArray(value)) return value.map((item) => resolveValue(item, scope));
-	if (value !== null && typeof value === "object") {
-		return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolveValue(v, scope)]));
+	} else {
+		if (unmeasurableJson(value)) throw budget.overflow();
+		bytes = scalarBytes(value);
 	}
-	return value;
+	budget.charge(bytes);
+	return result;
 }
 
-/** 解析一个节点的全部输入；引用无效时抛出 InvalidReferenceError（任务以 config_error 失败）。 */
+/** 容器的概况。 */
+interface ContainerSize {
+	bytes: number;
+	count: number;
+}
+
+/** 数组、对象的结果。 */
+function measureContainer(budget: ResolveBudget, source: object): ContainerSize {
+	if (unmeasurableJson(source)) throw budget.overflow();
+	if (Array.isArray(source)) {
+		const count = source.length;
+		const bytes = count === 0 ? 2 : count + 1;
+		if (bytes > budget.remaining) throw budget.overflow();
+		return { bytes, count };
+	}
+	let bytes = 2;
+	let count = 0;
+	for (const key in source) {
+		if (!Object.hasOwn(source, key)) continue;
+		budget.visited++;
+		if (omittedInJson((source as Record<string, unknown>)[key])) continue;
+		budget.templateText(key.length);
+		const counted = jsonStringBytes(key, budget.remaining - bytes - 2);
+		budget.measured += counted.units;
+		if (!counted.complete) throw budget.overflow();
+		bytes += counted.bytes + 1 + (count > 0 ? 1 : 0);
+		count++;
+		if (bytes > budget.remaining) throw budget.overflow();
+	}
+	return { bytes, count };
+}
+
+/** 正在复制的一个容器。 */
+interface Frame {
+	source: unknown;
+	target: unknown[] | Record<string, unknown>;
+	/** 对象的键；数组是 undefined。 */
+	keys: string[] | undefined;
+	count: number;
+	index: number;
+	/** 这个容器开始处理时的 `used`。 */
+	startUsed: number;
+	/** 它在上一层里的下标。 */
+	slot: number;
+	/** 只有最外层：顶层输入的概况。 */
+	top: TopInputs | undefined;
+}
+
+const LISTED_INPUTS = 3;
+
+/** 顶层输入的概况。 */
+class TopInputs {
+	readonly listed: InputSizeSummary[] = [];
+	done = 0;
+
+	offer(name: string, bytes: number): void {
+		this.done++;
+		if (this.listed.length === LISTED_INPUTS) {
+			const smallest = this.listed[LISTED_INPUTS - 1] as InputSizeSummary;
+			if (smallest.bytes >= bytes) return;
+			this.listed[LISTED_INPUTS - 1] = { name, bytes, exact: true };
+		} else {
+			this.listed[this.listed.length] = { name, bytes, exact: true };
+		}
+		for (let i = this.listed.length - 1; i > 0; i--) {
+			const above = this.listed[i - 1] as InputSizeSummary;
+			const here = this.listed[i] as InputSizeSummary;
+			if (above.bytes >= here.bytes) break;
+			this.listed[i - 1] = here;
+			this.listed[i] = above;
+		}
+	}
+}
+
+/** 复制一个容器，返回新容器。 */
+function copyContainer(
+	budget: ResolveBudget,
+	source: object,
+	size: ContainerSize,
+	stack: Frame[],
+	slot: number,
+): unknown[] | Record<string, unknown> {
+	const startUsed = budget.used;
+	budget.charge(size.bytes);
+	budget.onAllocate(size.count);
+	const array = Array.isArray(source);
+	const keys = array
+		? undefined
+		: Object.keys(source).filter((key) => !omittedInJson((source as Record<string, unknown>)[key]));
+	const target: unknown[] | Record<string, unknown> = array ? new Array(size.count) : {};
+	const top = stack.length === 0 && !array ? new TopInputs() : undefined;
+	stack.push({ source, target, keys, count: size.count, index: 0, startUsed, slot, top });
+	return target;
+}
+
+function store(frame: Frame, index: number, value: unknown): void {
+	const key = frame.keys?.[index];
+	if (key === undefined) (frame.target as unknown[])[index] = value;
+	else if (key === "__proto__") {
+		Object.defineProperty(frame.target, key, {
+			value,
+			enumerable: true,
+			writable: true,
+			configurable: true,
+		});
+	} else (frame.target as Record<string, unknown>)[key] = value;
+}
+
+function enter(
+	budget: ResolveBudget,
+	value: unknown,
+	scope: ResolveScope,
+	stack: Frame[],
+	slot: number,
+): unknown {
+	budget.visited++;
+	if (value !== null && typeof value === "object") {
+		return copyContainer(budget, value, measureContainer(budget, value), stack, slot);
+	}
+	return resolveLeaf(budget, value, scope);
+}
+
+/** 最外层输入超过上限时，给错误补上输入概况。 */
+function describe(error: InputsTooLargeError, root: Frame | undefined, partial: number): void {
+	const top = root?.top;
+	if (top === undefined || root === undefined || error.reason !== "resolved") return;
+	error.inputs = top.listed;
+	const failing = root.keys?.[root.index - 1];
+	if (failing !== undefined && root.index - 1 >= top.done) {
+		error.inputs[error.inputs.length] = { name: failing, bytes: partial, exact: false };
+	}
+	error.unlisted = Math.max(0, top.done - top.listed.length);
+	error.more = root.index < root.count;
+}
+
+/**
+ * 解析一个节点的全部输入；引用无效时抛出 InvalidReferenceError（任务以 config_error 失败），
+ * 超过上限时抛出它的子类 {@link InputsTooLargeError}。
+ */
 export function resolveInputs(
 	inputs: Record<string, unknown>,
 	scope: ResolveScope,
+	budget: ResolveBudget,
 ): Record<string, unknown> {
-	return resolveValue(inputs, scope) as Record<string, unknown>;
+	budget.templateChars = 0;
+	if (budget.exhausted) throw budget.overflow();
+	const stack: Frame[] = [];
+	let root: Frame | undefined;
+	let rootStart = budget.used;
+	try {
+		const result = enter(budget, inputs, scope, stack, 0);
+		root = stack[0];
+		while (stack.length > 0) {
+			const frame = stack[stack.length - 1] as Frame;
+			if (frame.index >= frame.count) {
+				stack.pop();
+				const parent = stack[stack.length - 1];
+				if (parent?.top !== undefined) {
+					parent.top.offer(parent.keys?.[frame.slot] as string, budget.used - frame.startUsed);
+				}
+				continue;
+			}
+			const index = frame.index++;
+			const key = frame.keys?.[index];
+			const child =
+				key === undefined
+					? (frame.source as unknown[])[index]
+					: (frame.source as Record<string, unknown>)[key];
+			if (frame.top !== undefined) rootStart = budget.used;
+			const resolved = enter(budget, child, scope, stack, index);
+			store(frame, index, resolved);
+			if (frame.top !== undefined && stack[stack.length - 1] === frame) {
+				frame.top.offer(key as string, budget.used - rootStart);
+			}
+		}
+		return result as Record<string, unknown>;
+	} catch (error) {
+		if (error instanceof InputsTooLargeError) {
+			describe(error, root, budget.limit - rootStart);
+		}
+		throw error;
+	}
 }

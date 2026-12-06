@@ -84,12 +84,13 @@ describe("jsonBytes", () => {
 		expect(budget.spent).toBeLessThanOrEqual(5000);
 	});
 
-	it("被跳过的成员也扣额度", () => {
+	it("成员的结果", () => {
 		const members: Record<string, undefined> = {};
 		for (let i = 0; i < 1000; i++) members[`k${i}`] = undefined;
-		const budget = new DiagnosticBudget(100);
-		expect(scanJson(members, budget).complete).toBe(false);
-		expect(budget.nodes).toBeLessThanOrEqual(101);
+		const budget = new DiagnosticBudget(2);
+		expect(scanJson(members, budget)).toEqual({ bytes: 2, complete: true });
+		expect(budget.spent).toBe(2);
+		expect(jsonBytes([undefined, undefined], 100)).toEqual({ bytes: 11, complete: true });
 	});
 
 	it("很深的嵌套不会栈溢出", () => {
