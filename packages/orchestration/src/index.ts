@@ -2,6 +2,13 @@ export * from "./agent-inputs.js";
 export * from "./annotation-members.js";
 export * from "./annotation-warnings.js";
 export * from "./annotations.js";
+export {
+	type AgentDev,
+	MAX_VERSIONS,
+	type Prepared,
+	prepareNames,
+	VERSION_FETCH_CHARS,
+} from "./candidates.js";
 export * from "./chain-edits.js";
 export * from "./chain-label.js";
 export * from "./dev-node-types.js";
@@ -26,5 +33,6 @@ export * from "./remove-nodes.js";
 export * from "./removed-nodes.js";
 export * from "./resolve.js";
 export * from "./run-state-references.js";
+export { MAX_CANDIDATES, type Meter } from "./similar-ids.js";
 export * from "./structure.js";
 export * from "./warnings.js";

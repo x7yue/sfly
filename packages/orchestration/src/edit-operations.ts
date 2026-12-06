@@ -16,14 +16,24 @@ import {
 	type StoredNode,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
+import { listedNames, sourceOf } from "./candidates.js";
 import { disconnectEdge, insertAfter } from "./chain-edits.js";
+import {
+	missingInputsFail,
+	namedNodesFail,
+	noEdgeFail,
+	undeclaredInputFail,
+} from "./edit-lists.js";
 import { describeSchema, orderedInputs } from "./inputs.js";
 import { nodeKindLabel, nodeNameBeforeId, nodeNameWithId } from "./node-display.js";
 import { uniqueNodeId } from "./node-id.js";
 import { type NodeTypeIo, type PackageCatalog, packageKey } from "./references.js";
 import { removeNodes } from "./remove-nodes.js";
 import { RUN_STATE_REFERENCE, runStateInputs } from "./run-state-references.js";
+import { type Meter, similarNodeIds } from "./similar-ids.js";
 import { checkConnection } from "./structure.js";
+
+export { similarNodeIds };
 
 /**
  * 场景的局部编辑（#470）：把一组操作（@sfly/schema 的 EditOperation）按顺序作用在文档上。
@@ -45,6 +55,8 @@ export interface EditContext {
 	packageNames: readonly string[];
 	/** 这个包已发布的版本（从新到旧）：版本写错时列出来。 */
 	publishedVersions(packageName: string): readonly string[];
+	/** 这次编辑请求的记录。 */
+	work: Meter;
 }
 
 export type EditOutcome = { ok: true; doc: Doc } | { ok: false; problem: EditOperationProblem };
@@ -108,11 +120,11 @@ function applyOne(doc: Doc, operation: EditOperation, context: EditContext): Ste
 		case "add_node":
 			return addNode(doc, operation, context);
 		case "remove_node":
-			return removeNode(doc, operation.node);
+			return removeNode(doc, operation.node, context.work);
 		case "connect":
-			return connect(doc, operation);
+			return connect(doc, operation, context.work);
 		case "disconnect":
-			return disconnect(doc, operation);
+			return disconnect(doc, operation, context.work);
 		case "set":
 			return setField(doc, operation, context);
 	}
@@ -120,74 +132,31 @@ function applyOne(doc: Doc, operation: EditOperation, context: EditContext): Ste
 
 // —— 节点 ID ——
 
-/** 两个字符串的编辑距离。 */
-function distance(a: string, b: string): number {
-	const row = Array.from({ length: b.length + 1 }, (_, i) => i);
-	for (let i = 1; i <= a.length; i++) {
-		let previous = row[0] as number;
-		row[0] = i;
-		for (let j = 1; j <= b.length; j++) {
-			const saved = row[j] as number;
-			row[j] = Math.min(
-				(row[j] as number) + 1,
-				(row[j - 1] as number) + 1,
-				previous + (a[i - 1] === b[j - 1] ? 0 : 1),
-			);
-			previous = saved;
-		}
-	}
-	return row[b.length] as number;
-}
-
-/** 比较时不看大小写和分隔符（`-`、`_`、空白）。 */
-const loose = (id: string) => id.toLowerCase().replace(/[-_\s]/g, "");
-
-/**
- * 和 `id` 相近的节点 ID（写错了一两个字、大小写或分隔符不同、只写了其中一段），最相近的在前，最多 5 个。
- */
-export function similarNodeIds(id: string, ids: Iterable<string>): string[] {
-	const wanted = loose(id);
-	const scored = [...ids].flatMap((candidate) => {
-		const other = loose(candidate);
-		const d = distance(wanted, other);
-		const close = d <= Math.max(2, Math.floor(wanted.length / 3));
-		// 只写了其中一段：短的那个至少 3 个字、占长的一半以上（entry 不算 entry_point_check 的近似）。
-		const [short, long] = wanted.length <= other.length ? [wanted, other] : [other, wanted];
-		const part = short.length >= 3 && short.length * 2 >= long.length && long.includes(short);
-		return close || part ? [{ candidate, d }] : [];
-	});
-	return scored
-		.sort((a, b) => a.d - b.d || (a.candidate < b.candidate ? -1 : 1))
-		.slice(0, 5)
-		.map((s) => s.candidate);
-}
-
 /**
  * 节点不存在：写的是某个节点的显示名称时直接给出它的 ID；否则列出相近的 ID，没有相近的就列出场景里全部的节点
  * （最多 30 个，写成「显示名称（ID）」；`choices` 里只有 ID）。
  */
-function unknownNode(doc: Doc, id: string): Step {
+function unknownNode(doc: Doc, id: string, work: Meter): Step {
 	const wanted = id.trim();
 	const named = doc.nodes.filter((n) => nodeNameBeforeId(n) === wanted);
 	if (named.length > 0) {
-		const ids = named.map((n) => n.id);
-		const hint =
-			ids.length === 1
-				? `节点 ID 写 ${ids[0]}`
-				: `有 ${ids.length} 个节点叫这个名字，节点 ID 写其中一个`;
-		return fail(`节点 ${id} 不存在：${id} 是节点 ${ids.join("、")} 的显示名称，${hint}`, {
-			similar: ids,
-		});
+		const failure = namedNodesFail(id, named, work);
+		return fail(failure.message, { similar: failure.list });
 	}
-	const ids = doc.nodes.map((n) => n.id);
-	const similar = similarNodeIds(id, ids);
+	const similar = similarNodeIds(
+		id,
+		sourceOf(doc.nodes, (n) => n.id),
+		work,
+	);
 	if (similar.length > 0) {
 		return fail(`节点 ${id} 不存在，相近的节点：${similar.join("、")}`, { similar });
 	}
-	const listed = doc.nodes.slice(0, 30);
-	return fail(`节点 ${id} 不存在，场景里的节点：${listed.map(nodeNameWithId).join("、")}`, {
+	const listed = listedNames(doc.nodes, nodeNameWithId, work);
+	if (listed.texts.length === 0 && doc.nodes.length > 0)
+		return fail(`节点 ${id} 不存在`, { similar });
+	return fail(`节点 ${id} 不存在，场景里的节点：${listed.texts.join("、")}`, {
 		similar,
-		choices: listed.map((n) => n.id),
+		choices: doc.nodes.slice(0, listed.whole).map((n) => n.id),
 	});
 }
 
@@ -222,23 +191,20 @@ function inputsProblem(
 	type: NodeTypeIo,
 	label: string,
 	inputs: Record<string, unknown>,
+	work: Meter,
 ): Step | null {
 	const declared = orderedInputs(type.inputs).map(([name]) => name);
 	const unknown = Object.keys(inputs).find((name) => !declared.includes(name));
 	if (unknown !== undefined) {
-		return fail(
-			`节点类型 ${label} 没有输入 ${unknown}，有：${declared.join("、") || "（没有输入）"}`,
-			{
-				choices: declared,
-			},
-		);
+		const failure = undeclaredInputFail(label, unknown, declared, work);
+		return fail(failure.message, { choices: failure.list });
 	}
 	const missing = orderedInputs(type.inputs)
 		.filter(([name]) => (type.inputs.required ?? []).includes(name) && !Object.hasOwn(inputs, name))
 		.map(([name, schema]) => ({ name, type: describeSchema(schema) }));
 	if (missing.length > 0) {
-		const listed = missing.map((m) => `${m.name}（${m.type}）`).join("、");
-		return fail(`节点类型 ${label} 缺少必填输入：${listed}`, { missing });
+		const failure = missingInputsFail(label, missing, work);
+		return fail(failure.message, { missing: failure.missing });
 	}
 	return null;
 }
@@ -253,21 +219,32 @@ function nodeType(
 	const types = context.catalog.get(packageKey(pkg, version));
 	if (types === undefined) return { type: undefined };
 	if (types === null) {
-		const choices = [...context.publishedVersions(pkg)];
+		const published = context.publishedVersions(pkg);
+		const listed = listedNames(published, (v) => v, context.work);
 		return fail(
 			`控制面上没有节点包版本 ${pkg}@${version}${
-				choices.length > 0 ? `，已发布的版本：${choices.join("、")}` : ""
+				listed.texts.length > 0 ? `，已发布的版本：${listed.texts.join("、")}` : ""
 			}`,
-			choices.length > 0 ? { choices } : {},
+			listed.whole > 0 ? { choices: published.slice(0, listed.whole) } : {},
 		);
 	}
 	const type = types.find((t) => t.name === node);
 	if (type) return { type };
-	const choices = types.map((t) => t.name);
-	return fail(`节点包 ${pkg}@${version} 里没有节点类型 ${node}，有：${choices.join("、")}`, {
-		choices,
-		similar: similarNodeIds(node, choices),
-	});
+	const similar = similarNodeIds(
+		node,
+		sourceOf(types, (t) => t.name),
+		context.work,
+	);
+	const listed = listedNames(types, (t) => t.name, context.work);
+	return fail(
+		`节点包 ${pkg}@${version} 里没有节点类型 ${node}${
+			listed.texts.length === 0 && types.length > 0 ? "" : `，有：${listed.texts.join("、")}`
+		}`,
+		{
+			choices: types.slice(0, listed.whole).map((t) => t.name),
+			similar,
+		},
+	);
 }
 
 const isStep = (value: object): value is Step => "ok" in value;
@@ -302,7 +279,7 @@ function addNode(
 		return fail(`节点 ID ${operation.id} 已存在`);
 	}
 	if (operation.after !== undefined && !findNode(doc, operation.after)) {
-		return unknownNode(doc, operation.after);
+		return unknownNode(doc, operation.after, context.work);
 	}
 	const locked = lockedVersion(doc.packages, pkg);
 	if (locked !== undefined && operation.version !== undefined && operation.version !== locked) {
@@ -312,7 +289,11 @@ function addNode(
 	}
 	const version = locked ?? operation.version ?? context.defaultVersion(pkg);
 	if (version === undefined) {
-		const similar = similarNodeIds(pkg, context.packageNames);
+		const similar = similarNodeIds(
+			pkg,
+			sourceOf(context.packageNames, (name) => name),
+			context.work,
+		);
 		return fail(
 			`控制面上没有节点包 ${pkg}：没有发布过，也没有在线的 Agent 加载着它的开发版本${
 				similar.length > 0 ? `；相近的包：${similar.join("、")}` : ""
@@ -330,7 +311,7 @@ function addNode(
 	);
 	const inputs = { ...filled.inputs, ...(operation.inputs ?? {}) };
 	if (found.type) {
-		const problem = inputsProblem(found.type, `${pkg}/${nodeName}`, inputs);
+		const problem = inputsProblem(found.type, `${pkg}/${nodeName}`, inputs, context.work);
 		if (problem) return problem;
 	}
 
@@ -358,9 +339,9 @@ function addNode(
 	return { ok: true, doc: { ...edit.doc, packages } };
 }
 
-function removeNode(doc: Doc, id: string): Step {
+function removeNode(doc: Doc, id: string, work: Meter): Step {
 	const node = findNode(doc, id);
-	if (!node) return unknownNode(doc, id);
+	if (!node) return unknownNode(doc, id, work);
 	if (node.kind === "subflow_entry") {
 		// 删掉入口，子流程里的节点就不在任何链上了；子流程的结构（这一版的局部编辑不做）用 pull / push 改。
 		return fail(
@@ -376,11 +357,11 @@ type EdgeOperation = Extract<EditOperation, { op: "connect" | "disconnect" }>;
 const edgeText = (e: { from: string; to: string; kind: string }) =>
 	`${e.from} → ${e.to}（${e.kind}）`;
 
-function connect(doc: Doc, operation: EdgeOperation): Step {
+function connect(doc: Doc, operation: EdgeOperation, work: Meter): Step {
 	const from = findNode(doc, operation.from);
-	if (!from) return unknownNode(doc, operation.from);
+	if (!from) return unknownNode(doc, operation.from, work);
 	const to = findNode(doc, operation.to);
-	if (!to) return unknownNode(doc, operation.to);
+	if (!to) return unknownNode(doc, operation.to, work);
 	const edge = { from: from.id, to: to.id, kind: operation.kind };
 	const problem = checkConnection(doc, edge);
 	if (problem) {
@@ -392,15 +373,13 @@ function connect(doc: Doc, operation: EdgeOperation): Step {
 	return { ok: true, doc: { ...doc, edges: [...doc.edges, edge] } };
 }
 
-function disconnect(doc: Doc, operation: EdgeOperation): Step {
-	if (!findNode(doc, operation.from)) return unknownNode(doc, operation.from);
-	if (!findNode(doc, operation.to)) return unknownNode(doc, operation.to);
+function disconnect(doc: Doc, operation: EdgeOperation, work: Meter): Step {
+	if (!findNode(doc, operation.from)) return unknownNode(doc, operation.from, work);
+	if (!findNode(doc, operation.to)) return unknownNode(doc, operation.to, work);
 	const next = disconnectEdge(doc, operation);
 	if (next !== doc) return { ok: true, doc: next };
 	const touching = doc.edges.filter((e) => e.from === operation.from || e.to === operation.from);
-	return fail(
-		`没有连线 ${edgeText(operation)}；${operation.from} 的连线：${touching.map(edgeText).join("、") || "没有"}`,
-	);
+	return fail(noEdgeFail(edgeText(operation), operation.from, touching, work).message);
 }
 
 /** 每种节点能改的字段（包节点还能改 `inputs.<输入名>`）。 */
@@ -425,7 +404,7 @@ function setField(
 	context: EditContext,
 ): Step {
 	const node = findNode(doc, operation.node);
-	if (!node) return unknownNode(doc, operation.node);
+	if (!node) return unknownNode(doc, operation.node, context.work);
 	if (isRemovedNodeKind(node.kind)) {
 		return fail(
 			`节点 ${nodeNameWithId(node)} 是${nodeKindLabel(node.kind)}，不能保存，先用 remove_node 删掉`,
@@ -460,10 +439,13 @@ function setField(
 			const declared = type ? orderedInputs(type.inputs).map(([n]) => n) : undefined;
 			// 节点上已经有的输入照常能改、能去掉（保存时不检查没有声明的输入）；新加的输入名要是节点类型声明了的，免得写错名字。
 			if (declared && !declared.includes(name) && !Object.hasOwn(node.inputs, name)) {
-				return fail(
-					`节点类型 ${node.package}/${node.node} 没有输入 ${name}，有：${declared.join("、") || "（没有输入）"}`,
-					{ choices: declared },
+				const failure = undeclaredInputFail(
+					`${node.package}/${node.node}`,
+					name,
+					declared,
+					context.work,
 				);
+				return fail(failure.message, { choices: failure.list });
 			}
 		}
 		next = { ...node, inputs };
