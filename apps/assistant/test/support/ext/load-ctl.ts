@@ -13,7 +13,7 @@ import { readTurnConfig } from "../../../src/turn-config.js";
 import { readSpec } from "./control.js";
 
 interface Spec {
-	/** 工厂函数的结果：抛错、退出进程、产品入口在模型文件读不到时、产品入口在没有配置路径时。 */
+	/** 工厂函数的结果：抛错、退出进程、产品入口（模型文件缺失）、产品入口（没有配置路径）。 */
 	fail?: "throw" | "exit" | "no-models" | "no-env";
 	/** 错误信息里附带的字符串。 */
 	carry?: string;

@@ -17,7 +17,7 @@ export const WINDOWS = windowsOf(VALUES);
 export const OMITTED = "内容未保存";
 export const MASK_FAILED = "内容未保存：打码失败";
 
-/** 固定文案：窗口不得出现在其中。 */
+/** 固定文案：不当作要打码的内容。 */
 export const FIXED_TEXTS = [
 	OMITTED,
 	MASK_FAILED,
