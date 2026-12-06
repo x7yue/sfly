@@ -467,6 +467,7 @@ except Exception:
 		*:*) cp_host=${cp_auth%%:*} cp_port=${cp_auth#*:} ;;
 		*) cp_host=$cp_auth cp_port= ;;
 		esac
+		# shellcheck disable=SC2018,SC2019 # 只转换 ASCII 字母
 		cp_host=$(printf '%s' "$cp_host" | LC_ALL=C tr 'A-Z' 'a-z')
 		case $cp_host in '' | *[!abcdefghijklmnopqrstuvwxyz0123456789.-]*) return 1 ;; esac
 		# 最后一段是纯数字或 0x 开头：只当 IPv4 看，写法不严格就不认；否则当主机名
