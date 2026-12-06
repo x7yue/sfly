@@ -543,8 +543,9 @@ register_dev_agent() {
 			cat >&2 <<EOF
 install.sh: 注册开发 Agent 要用你自己的身份（登录或个人令牌），这里没有，也没有终端可以问你。任选一个办法后重新运行同一条命令
 （Agent 二进制和 sfly CLI 已经装好，重新运行是幂等的）：
-  - 设置环境变量 SFLY_API_TOKEN（个人令牌：控制台的「令牌」页签发，或在别处 sfly login 后签发）：
-      read -rs SFLY_API_TOKEN && export SFLY_API_TOKEN
+  - 设置环境变量 SFLY_API_TOKEN（个人令牌：控制台的「令牌」页签发，或在别处 sfly login 后签发），下面整条命令写成一行
+    （原来命令里的其他参数照旧加在 --dev 后面）：
+      (read -rs SFLY_API_TOKEN && export SFLY_API_TOKEN && curl -fsSL $SFLY_URL/install.sh | sh -s -- --dev)
   - 在这台机器的终端里先登录：sfly login --server $SFLY_URL
   - 不用开发 Agent：不加 --dev 的 Agent 用管理员签发的 Agent 凭据（sfly agent credentials issue <名称>），
     要装开发工具的话同时给 --dev --name <名称> 和 SFLY_TOKEN
