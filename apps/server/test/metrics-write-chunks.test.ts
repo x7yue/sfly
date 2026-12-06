@@ -107,7 +107,7 @@ describe("指标写入", () => {
 		await eventually(async () => expect((await api.run(runId)).status).toBe("failed"), 3000);
 	});
 
-	it("指标写入与运行的更新同时进行：两边都完成，摘要完整", async () => {
+	it("运行更新期间指标照常写入，摘要完整", async () => {
 		const { runId, task } = await start();
 		agent.metrics(task, [["tps", at(1), 10]]);
 		const probe = await connectDb();
@@ -125,7 +125,7 @@ describe("指标写入", () => {
 		expect(await deadlocks(probe)).toBe(before);
 	});
 
-	it("同一运行上的指标写入互不等待", async () => {
+	it("同一运行上的指标写入照常完成", async () => {
 		const { runId, task } = await start();
 		const probe = await connectDb();
 		const holder = await connectDb();
@@ -140,7 +140,7 @@ describe("指标写入", () => {
 		await holder.query("rollback");
 	});
 
-	it("按天清理分区时先等已取到写入锁的事务结束", async () => {
+	it("按天清理分区在进行中的指标写入完成后进行，旧分区最终被删除", async () => {
 		const probe = await connectDb();
 		const holder = await connectDb();
 		const first = async () =>
@@ -245,7 +245,7 @@ describe("指标写入", () => {
 		);
 	};
 
-	it("一个任务的指标分批写入：单个序列", async () => {
+	it("大量指标点：单个序列写入完整", async () => {
 		const { runId, task } = await start();
 		const probe = await connectDb();
 		await logSegments(probe);
@@ -258,7 +258,7 @@ describe("指标写入", () => {
 		expect(await summedPoints(probe, runId)).toBe(250 * SEG + 50);
 	});
 
-	it("一个任务的指标分批写入：多个序列", async () => {
+	it("大量指标点：多个序列写入完整", async () => {
 		const { runId, task } = await start();
 		const probe = await connectDb();
 		await logSegments(probe);
@@ -275,7 +275,7 @@ describe("指标写入", () => {
 		expect(await summedPoints(probe, runId)).toBe(250 * SEG + 50 + SMALL_POINTS);
 	});
 
-	it("一个任务的指标分批写入：已提交的批与点数一致，其余批写完后全部到位", async () => {
+	it("大量指标点：写入中途读到的摘要与点数一致，写完后全部到位", async () => {
 		const { runId, task } = await start();
 		const probe = await connectDb();
 		const gate = await connectDb();
@@ -298,7 +298,7 @@ describe("指标写入", () => {
 		expect(await consistentPoints(probe, runId, task.taskId)).toBe(250 * SEG + 50 + SMALL_POINTS);
 	});
 
-	it("一个任务的指标分批写入：保留期清理在批之间生效", async () => {
+	it("大量指标点：写入中途保留期清理照常生效", async () => {
 		const { runId, task } = await start();
 		const db = openPurgeDb();
 		const probe = await connectDb();
@@ -333,7 +333,7 @@ describe("指标写入", () => {
 		expect(await seriesCount(probe, runId)).toBe(0);
 	});
 
-	it("一个任务的指标分批写入：失败后重来，点数不重复", async () => {
+	it("大量指标点：写入失败后重试，点数不重复", async () => {
 		const { runId, task } = await start();
 		const probe = await connectDb();
 		await logSegments(probe);
@@ -396,7 +396,7 @@ describe("指标写入", () => {
 			[runId, metric],
 		);
 
-	it("一个任务的指标分批写入：控制面重启后接着写", async () => {
+	it("大量指标点：控制面重启后继续写完", async () => {
 		const { runId, task } = await start();
 		const probe = await connectDb();
 		await logSegments(probe);
@@ -422,7 +422,7 @@ describe("指标写入", () => {
 		);
 	});
 
-	it("一个任务的指标分批写入：重复重启后点数一致", async () => {
+	it("大量指标点：重复重启后点数一致", async () => {
 		await agent.disconnect();
 		await cp.close();
 		await boot({ metricLimitBytes: 28 * 30_000 });
@@ -450,7 +450,7 @@ describe("指标写入", () => {
 		});
 	});
 
-	it("一个任务的指标分批写入：连续失败后点数一致", async () => {
+	it("大量指标点：连续失败后点数一致", async () => {
 		const { runId, task } = await start();
 		const probe = await connectDb();
 		await failAfter(probe, 100);
@@ -470,7 +470,7 @@ describe("指标写入", () => {
 		expect(await consistentPoints(probe, runId, task.taskId)).toBe(AFTER_FIRST + 7);
 		expect(await seriesPoints(probe, runId, "tps")).toBe(20 * SEG + 7);
 	});
-	it("一个任务的指标分批写入：当前段已写过一部分", async () => {
+	it("大量指标点：写到一半再继续，点数不重复", async () => {
 		const { runId, task } = await start();
 		const probe = await connectDb();
 		agent.metrics(task, longSeries("tps", 50));

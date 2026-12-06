@@ -164,11 +164,10 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /** 写指标与清理指标用的建议锁的第一个键。 */
 const METRIC_LOCK_CLASS = 0x6d657472;
-/** 运行按哈希分到的锁的个数。 */
 const METRIC_LOCK_BUCKETS = 64;
 const BUCKET_MASK = METRIC_LOCK_BUCKETS - 1;
 
-/** 写入取共享锁，保留期清理取独占锁，两者按运行分桶。 */
+/** 取锁次序：先取这把锁，再读或改运行的指标标记。 */
 export async function lockMetricWrite(tx: Tx, runId: string, exclusive: boolean): Promise<void> {
 	if (exclusive) {
 		await tx.execute(
@@ -181,7 +180,6 @@ export async function lockMetricWrite(tx: Tx, runId: string, exclusive: boolean)
 	}
 }
 
-/** 保留期清理取这些运行所在的独占锁，`"all"` 取全部。 */
 async function lockMetricPurge(tx: Tx, ids: string[] | "all"): Promise<void> {
 	let buckets: number[];
 	if (ids === "all") {

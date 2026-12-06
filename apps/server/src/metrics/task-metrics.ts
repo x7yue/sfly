@@ -68,7 +68,7 @@ import { nodeTypeOf } from "./node-types.js";
  * （按 task_id + metric + labels + start_at upsert）；攒满后关闭，之后不再修改。任务结束时立即写入。
  *
  * ## 摘要
- * 每个「任务 × 序列」一行 `metric_series`（点数、最小、最大、总和、最新值、首尾的控制面时间和 Agent 时间），与段在同一个事务里更新（一个任务的写入分成若干块，每块一个事务）；
+ * 每个「任务 × 序列」一行 `metric_series`（点数、最小、最大、总和、最新值、首尾的控制面时间和 Agent 时间），与段在同一个事务里更新；
  * 任务行记录已写入的点数（不含内存里还没写库的点，崩溃后与摘要一致）、截断标记和 Agent 丢弃的点数。
  *
  * ## 上限
@@ -94,7 +94,6 @@ const DEFAULT_METRIC_LIMIT_BYTES = 50 * 1024 * 1024;
  * 不会每次周期写入都再失败一次。数据库暂时不可用时，下一次周期写入还能重试。
  */
 const MAX_WRITE_ATTEMPTS = 3;
-/** 一次写库事务里最多写的段数。 */
 const WRITE_CHUNK_SEGMENTS = 100;
 /** 没有未写入数据、这么久没收到上报的任务状态从内存中移除。 */
 const IDLE_MS = 5 * 60_000;
@@ -128,7 +127,6 @@ export interface UnwrittenSeries {
 	points: Point[];
 }
 
-/** 一个序列的摘要：点数、最小、最大、和、最后一个值、首尾时间（控制面时间和 Agent 时间）。 */
 interface Summary {
 	points: number;
 	min: number;
@@ -147,9 +145,7 @@ interface Series {
 	labels: Labels;
 	/** 摘要（含尚未写入的点）；没有点时 points 为 0。 */
 	points: number;
-	/** 已经写库的部分的摘要（与库里这个序列的 `metric_series` 一行相同）。 */
 	stored: Summary;
-	/** 第一个还没写完的段（攒满的第一个，没有就是当前段）里已经写库的点数；其余的段一个点也没写。 */
 	storedSeg: number;
 	min: number;
 	max: number;
@@ -521,7 +517,6 @@ export class TaskMetrics {
 		}
 	}
 
-	/** 写入这些序列的段、摘要和任务的计数：段按序分成块，每块一个事务；失败后重试只写还没写的部分。 */
 	async #writeOnce(state: TaskState, list: Series[]): Promise<void> {
 		const items = list.flatMap((s) =>
 			[
@@ -549,14 +544,12 @@ export class TaskMetrics {
 		state.countersDirty = false;
 	}
 
-	/** 一次写一个任务的一块序列；运行已过保留期（没有写）时返回 true。 */
 	async #writeChunk(
 		state: TaskState,
 		segments: Array<{ s: Series; points: Point[]; current: boolean; skip: number }>,
 		finishing: Series[],
 	): Promise<boolean> {
 		const starts = segments.map(({ points }) => (points[0] as Point).t);
-		// 这一块写下之后各序列在库里的摘要，事务提交之后才换进内存。
 		const next = new Map<Series, Summary>();
 		for (const { s, points, skip } of segments) {
 			const summary = next.get(s) ?? { ...s.stored };
@@ -671,7 +664,6 @@ export class TaskMetrics {
 		}
 		if (expired) return true;
 		for (const [s, summary] of next) s.stored = summary;
-		// 这一块写下的攒满的段是各序列 `closed` 的前缀。
 		const committed = new Map<Series, number>();
 		for (const { s, current } of segments) {
 			if (!current) committed.set(s, (committed.get(s) ?? 0) + 1);
@@ -894,7 +886,6 @@ function addPoint(series: Series, p: Point): void {
 	series.segment.push(p);
 }
 
-/** 把一个点并进摘要（序列的内存摘要和已写部分的摘要用同一套规则）。 */
 function foldPoint(a: Summary, p: Point): void {
 	if (a.points === 0) {
 		a.firstAt = p.t;
