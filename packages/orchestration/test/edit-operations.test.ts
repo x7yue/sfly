@@ -13,9 +13,10 @@ import {
 	type PackageCatalog,
 	packageKey,
 	removeNodes,
-	similarNodeIds,
+	similarNodeIds as similarIn,
 	uniqueNodeId,
 } from "../src/index.js";
+import { newMeter, WORK_LIMIT } from "../src/similar-ids.js";
 
 // 场景的局部编辑（#470）：一组操作按顺序作用在文档上，用的是画布的编辑函数；有一个不合法时整组不生效。
 
@@ -99,6 +100,7 @@ const context = {
 	defaultVersion: (name: string) => ({ svc: "2.0.0", local: "dev" })[name],
 	packageNames: ["http", "svc", "local"],
 	publishedVersions: (name: string) => ({ http: ["1.0.0"], svc: ["2.0.0", "1.0.0"] })[name] ?? [],
+	work: newMeter(WORK_LIMIT),
 };
 
 const apply = (ops: EditOperationInput[], from = doc()) =>
@@ -577,6 +579,10 @@ describe("名字是原型上的名字（#917）", () => {
 		expect(Object.keys(nodeOf(removed, "report")?.inputs as object)).toEqual(["url", "toString"]);
 	});
 });
+
+// 数组形式的名字序列。
+const similarNodeIds = (id: string, ids: readonly string[]) =>
+	similarIn(id, { count: ids.length, at: (index) => ids[index] as string }, newMeter(WORK_LIMIT));
 
 describe("相近的节点 ID", () => {
 	const ids = ["entry", "fetch_data", "fetch_meta", "report", "check_1", "check_2"];
