@@ -30,7 +30,7 @@ import { isUuid } from "../util/uuid.js";
 import { sendAck } from "./ack.js";
 import type { AssignContentOf } from "./assign-content.js";
 import type { DispatchHooks } from "./dispatch-hooks.js";
-import { DEFAULT_DISPATCH_LIMITS } from "./dispatch-limits.js";
+import { DEFAULT_DISPATCH_LIMITS, runInputLimitOf } from "./dispatch-limits.js";
 import { QueueDispatcher } from "./dispatch-queue.js";
 import { failForeignAgentTasks } from "./foreign-agent-tasks.js";
 import type { Releases } from "./released.js";
@@ -311,6 +311,8 @@ export interface DispatchDeps {
 	log?: (message: string) => void;
 	/** 测试用的注入口，默认不设（dispatch-hooks.ts）。 */
 	hooks?: DispatchHooks;
+	/** 运行节点输入总量的上限（字节）。 */
+	runInputLimitBytes?: number;
 }
 
 /** 任务派发协议的各个事件（见文件开头）。 */
@@ -325,7 +327,11 @@ export class DispatchProtocol {
 		private readonly chain: ChainDriver,
 	) {
 		const hooks = deps.hooks ?? {};
-		const limits = { ...DEFAULT_DISPATCH_LIMITS, ...hooks.limits };
+		const limits = {
+			...DEFAULT_DISPATCH_LIMITS,
+			runInputBytes: runInputLimitOf(deps.runInputLimitBytes, undefined),
+			...hooks.limits,
+		};
 		this.#rounds = new QueueDispatcher({
 			db: deps.db,
 			clock: deps.clock,

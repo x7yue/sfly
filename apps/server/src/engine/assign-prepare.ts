@@ -3,12 +3,10 @@ import { create, toBinary } from "@bufbuild/protobuf";
 import { nodeAgentNotRegistered, nodeNameWithId, referencesRunState } from "@sfly/orchestration";
 import { type ServerMessage, ServerMessageSchema } from "@sfly/proto";
 import { type DiagnosticBudget, lockedVersion, type RunState } from "@sfly/schema";
-import { eq } from "drizzle-orm";
 import type { AgentConnection } from "../agents/agent-hub.js";
 import { insertTaskCredential, newTaskToken } from "../agents/task-credentials.js";
 import type { Tx } from "../db/database.js";
 import { isDatabaseError } from "../db/errors.js";
-import { tasks } from "../db/schema.js";
 import { MaskWorkExceeded } from "../logs/secrets.js";
 import { workbenchOf } from "../projects/project-workbench.js";
 import { RunStateError, runStateForDispatch, type SelfNode } from "../runs/run-state-source.js";
@@ -19,6 +17,7 @@ import { assignTooLargeMessage } from "./assign-size.js";
 import type { ChainPlan, PackageNode } from "./chain.js";
 import type { DispatchHooks } from "./dispatch-hooks.js";
 import type { DispatchLimits } from "./dispatch-limits.js";
+import { recordTaskInputs, runInputQuotaMessage } from "./run-input-quota.js";
 import type { ChainDriver, ChainRow, RunRow, Step, TaskRow } from "./step.js";
 import {
 	otherVersionsInUse,
@@ -92,6 +91,7 @@ export async function prepareAssign(
 		if (deps.hooks.skipFailTask?.(task)) return;
 		await chain.failTask(step, task, kind, message);
 	};
+	const quota = { limitBytes: deps.limits.runInputBytes, afterReserve: deps.hooks.afterReserve };
 	const located = await chain.locate(step.tx, task);
 	const { run, chain: chainRow, plan, index, node } = located;
 	if (node.kind !== "package") throw new Error(`task ${task.id} is not a package node`);
@@ -161,8 +161,10 @@ export async function prepareAssign(
 				await tooMuch();
 				return undefined;
 			}
-			const inputs = masked;
-			await step.tx.update(tasks).set({ inputs }).where(eq(tasks.id, task.id));
+			if (!(await recordTaskInputs(step, run, task.id, masked, quota))) {
+				await fail("config_error", quotaProblem(node, quota.limitBytes));
+				return undefined;
+			}
 			if (run.secretsWithheld) {
 				const work = { units: 0 };
 				message += withheldNote(
@@ -218,26 +220,33 @@ export async function prepareAssign(
 		return undefined;
 	}
 	// 带 secret 值的任务不派到工作台（#497）：输入打码前后不一样就是带着原值（secret 参数、经子流程参数传进来的、上游的原样输出）。
-	if (
+	const onWorkbench =
 		!allowsSecretsOnWorkbench(run) &&
 		!isDeepStrictEqual(inputs, content.inputs) &&
-		conn.name === (await workbenchOf(step.tx, run.projectId))
-	) {
-		await step.tx.update(tasks).set({ inputs }).where(eq(tasks.id, task.id));
+		conn.name === (await workbenchOf(step.tx, run.projectId));
+	// 派发阶段（下载、安装、启动）：Agent 上报 TaskStarted 后才记为 running。不派到工作台的，只记输入、任务失败。
+	const recorded = await recordTaskInputs(
+		step,
+		run,
+		task.id,
+		inputs,
+		quota,
+		onWorkbench
+			? {}
+			: {
+					status: "dispatched",
+					referencedFeishuBots: content.referencedFeishuBots,
+					leaseExpiresAt: deps.leaseFrom(step.now),
+				},
+	);
+	if (!recorded) {
+		await fail("config_error", quotaProblem(node, quota.limitBytes));
+		return undefined;
+	}
+	if (onWorkbench) {
 		await fail("config_error", workbenchDispatchProblem(nodeNameWithId(node), conn.name));
 		return undefined;
 	}
-
-	// 派发阶段（下载、安装、启动）：Agent 上报 TaskStarted 后才记为 running。
-	await step.tx
-		.update(tasks)
-		.set({
-			status: "dispatched",
-			inputs,
-			referencedFeishuBots: content.referencedFeishuBots,
-			leaseExpiresAt: deps.leaseFrom(step.now),
-		})
-		.where(eq(tasks.id, task.id));
 	step.touchedRuns.add(run.id);
 	await insertTaskCredential(
 		step.tx,
@@ -248,6 +257,9 @@ export async function prepareAssign(
 	);
 	return message;
 }
+
+const quotaProblem = (node: PackageNode, limitBytes: number): string =>
+	runInputQuotaMessage({ node: nodeNameWithId(node), limitBytes });
 
 /** 写入时打码任务输入，工作量记在 `meter` 上；超过一项的上限时返回 undefined。 */
 async function maskInputs(

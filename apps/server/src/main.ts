@@ -30,6 +30,7 @@
 //   SFLY_ARTIFACT_LIMIT_MB 单个任务产物的总大小上限（默认 1024），随任务下发给 Agent（#477）
 //   SFLY_METRIC_LIMIT_MB  单个任务指标数据的上限（默认 50，按点数折算），超出后停止写入
 //                    三个上限都是 MB（可以带小数），换算成字节后要在 1 到 2^53 − 1 之间
+//   SFLY_RUN_INPUT_LIMIT_MB 运行节点输入总量的上限（MB，可以带小数）
 //   数值类的变量都在启动时检查：不是数、不是有限的数、超出范围的，写明变量名、填的原文和范围，一次报完，不启动（#577）；
 //   端口（SFLY_HTTP_PORT、SFLY_GRPC_PORT）是 0 到 65535 的整数，0 让系统选一个空闲端口。
 //   字符串类的变量也在启动时和它们一起检查（#619、#651）：SFLY_TRUST_PROXY、SFLY_CORS_ORIGINS、SFLY_DEV_ORIGINS、

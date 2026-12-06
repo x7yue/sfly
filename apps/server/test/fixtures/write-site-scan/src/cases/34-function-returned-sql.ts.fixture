@@ -1,0 +1,16 @@
+import { sql, type SQL } from "drizzle-orm";
+import type { Db } from "../db";
+import * as schema from "../schema";
+import { chainInstances, tasks } from "../schema";
+declare const x: Record<string, unknown>;
+declare const tbl: string;
+declare const col: string;
+declare const frag: SQL;
+declare const parts: SQL[];
+declare const cond: boolean;
+declare function build(): SQL;
+declare const pool: { query(q: string): Promise<unknown> };
+void sql; void chainInstances; void tasks; void schema; void x; void tbl; void col; void frag; void parts; void cond; void build; void pool;
+export async function f(db: Db) {
+await db.execute(build());
+}

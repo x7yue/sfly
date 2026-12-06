@@ -62,6 +62,12 @@ import { chainInstanceId, taskId } from "./ids.js";
 import { fillParams } from "./params.js";
 import { removedNodeFailure } from "./removed-nodes.js";
 import {
+	insertSubflowStart,
+	insertTaskWithInputs,
+	quotaOf,
+	runInputQuotaMessage,
+} from "./run-input-quota.js";
+import {
 	AgentSet,
 	type ChainDriver,
 	type ChainRow,
@@ -79,6 +85,7 @@ import {
 	type TaskRow,
 	taskAgent,
 } from "./step.js";
+import { withLiveStep } from "./step-guard.js";
 import { recordVersionConflicts } from "./version-conflict.js";
 
 /**
@@ -402,7 +409,9 @@ export class Engine implements AgentSessionHandler {
 			notifications: noPendingNotifications(),
 			afterCommit: [],
 		};
-		const result = await this.deps.db.transaction((tx) => handle({ ...step, tx }));
+		const result = await this.deps.db.transaction((tx) =>
+			withLiveStep(tx, () => handle({ ...step, tx })),
+		);
 		this.#publish(step.touchedRuns);
 		// 提交之后的收尾（推送会话里的平台记录：交给会话的链、不等它；推送失败只记日志，后面的取消、派发照做）。
 		for (const after of step.afterCommit) after();
@@ -481,6 +490,21 @@ export class Engine implements AgentSessionHandler {
 		return { ...row, plan, index, node };
 	}
 
+	/** 节点没能开始：记一个不带输入的任务，以配置错误失败（不重试），返回 false（这条链不再往下走）。 */
+	async #failUnstarted(
+		step: Step,
+		base: ReturnType<typeof firstAttempt>,
+		message: string,
+	): Promise<false> {
+		const [task] = await step.tx
+			.insert(tasks)
+			.values({ ...base, status: "running", startedAt: step.now })
+			.onConflictDoNothing()
+			.returning();
+		if (task) await this.#failTask(step, task, "config_error", message);
+		return false;
+	}
+
 	/**
 	 * 还没开始的节点直接记成终态：这次推进里取消、停止、跳过的节点（{@link dispositionOf}），立即完成的入口节点和异步任务节点。
 	 * 终态的插入只经这里（已有任务的终态经 step.ts 的 `endTask`）；重放时同一个任务不会插入两次。
@@ -488,7 +512,6 @@ export class Engine implements AgentSessionHandler {
 	async #insertEnded(
 		step: Step,
 		row: ReturnType<typeof firstAttempt> & {
-			inputs?: Record<string, unknown>;
 			outputs?: Record<string, unknown>;
 			startedAt?: Date;
 		},
@@ -523,19 +546,7 @@ export class Engine implements AgentSessionHandler {
 			if (isRemovedNodeKind(node.kind)) {
 				// 引擎不再执行已移除种类的节点（ADR 0028）；只有升级前开始、还没跑完的运行会走到这里：
 				// 节点按配置错误失败（不重试），这条链后面的节点照常按失败的规则推进。
-				const [task] = await step.tx
-					.insert(tasks)
-					.values({ ...base, status: "running", startedAt: step.now })
-					.onConflictDoNothing()
-					.returning();
-				if (task) {
-					await this.#failTask(
-						step,
-						task,
-						"config_error",
-						removedNodeFailure({ ...node, kind: node.kind }),
-					);
-				}
+				await this.#failUnstarted(step, base, removedNodeFailure({ ...node, kind: node.kind }));
 				return;
 			}
 			if (node.kind === "stop_subflow") {
@@ -553,12 +564,7 @@ export class Engine implements AgentSessionHandler {
 				// 截止时间，这个节点按配置错误失败（不重试），这条链后面的节点照常按失败的规则推进。
 				const queueProblem = queueTimeoutProblem(nodeNameWithId(node), node.queue_timeout);
 				if (queueProblem) {
-					const [task] = await step.tx
-						.insert(tasks)
-						.values({ ...base, status: "running", startedAt: step.now })
-						.onConflictDoNothing()
-						.returning();
-					if (task) await this.#failTask(step, task, "config_error", queueProblem);
+					await this.#failUnstarted(step, base, queueProblem);
 					return;
 				}
 				const agentName = agentFor(document, node);
@@ -568,36 +574,20 @@ export class Engine implements AgentSessionHandler {
 				// 会话触发的运行只能派发到触发时勾选的 Agent（#495，`runs.granted_agents`）：触发准入拦在前面，走到这里的是子流程、
 				// 运行中途才派发的节点里不在勾选里的。任务不入队，按配置错误失败（不重试）。
 				if (!agentAllowed(run.grantedAgents, agentName)) {
-					const [task] = await step.tx
-						.insert(tasks)
-						.values({ ...base, status: "running", startedAt: step.now })
-						.onConflictDoNothing()
-						.returning();
-					if (task) {
-						await this.#failTask(
-							step,
-							task,
-							"config_error",
-							`这次运行是会话触发的，节点 ${nodeNameWithId(node)} 派发到的 Agent ${agentName} 不在触发时会话的勾选里：` +
-								"请会话的发起人在会话页勾选它，再重新触发",
-						);
-					}
+					await this.#failUnstarted(
+						step,
+						base,
+						`这次运行是会话触发的，节点 ${nodeNameWithId(node)} 派发到的 Agent ${agentName} 不在触发时会话的勾选里：` +
+							"请会话的发起人在会话页勾选它，再重新触发",
+					);
 					return;
 				}
 				if ((await agentsInProject(step.tx, run.projectId, [agentName])).length === 0) {
-					const [task] = await step.tx
-						.insert(tasks)
-						.values({ ...base, status: "running", startedAt: step.now })
-						.onConflictDoNothing()
-						.returning();
-					if (task) {
-						await this.#failTask(
-							step,
-							task,
-							"config_error",
-							nodeAgentNotRegistered(nodeNameWithId(node), agentName),
-						);
-					}
+					await this.#failUnstarted(
+						step,
+						base,
+						nodeAgentNotRegistered(nodeNameWithId(node), agentName),
+					);
 					return;
 				}
 				await step.tx
@@ -656,15 +646,7 @@ export class Engine implements AgentSessionHandler {
 			if (!(error instanceof InvalidReferenceError)) throw error;
 			problem = referenceProblem(`节点 ${nodeNameWithId(node)}（参数映射）`, error);
 		}
-		if (problem !== undefined) {
-			const [task] = await step.tx
-				.insert(tasks)
-				.values({ ...base, status: "running" })
-				.onConflictDoNothing()
-				.returning();
-			if (task) await this.#failTask(step, task, "config_error", problem);
-			return false;
-		}
+		if (problem !== undefined) return this.#failUnstarted(step, base, problem);
 
 		const childId = chainInstanceId(run.id, chain.id, node.id);
 		params = await this.deps.masking.chainParams(step, run, {
@@ -674,27 +656,35 @@ export class Engine implements AgentSessionHandler {
 			declarations: subflow.entry.params,
 			params,
 		});
-		const [child] = await step.tx
-			.insert(chainInstances)
-			.values({
-				id: childId,
-				runId: run.id,
-				chainId: subflow.entry.id,
-				parentChainInstanceId: chain.id,
-				asyncNodeId: node.id,
-				depth: chain.depth + 1,
-				params,
-				status: "running",
-				startedAt: step.now,
-			})
-			.onConflictDoNothing()
-			.returning();
-		await this.#insertEnded(
+		const quota = quotaOf(this.deps.runInputLimitBytes, this.deps.hooks);
+		const started = await insertSubflowStart(
 			step,
-			{ ...base, inputs: params, outputs: { chain_instance_id: childId } },
-			"success",
+			run,
+			{
+				chain: {
+					id: childId,
+					runId: run.id,
+					chainId: subflow.entry.id,
+					parentChainInstanceId: chain.id,
+					asyncNodeId: node.id,
+					depth: chain.depth + 1,
+					status: "running",
+					startedAt: step.now,
+				},
+				params,
+				task: { ...base, outputs: { chain_instance_id: childId } },
+			},
+			quota,
 		);
-		if (child) await this.#advance(step, run, child, 0);
+		if (!started) {
+			const message = runInputQuotaMessage({
+				node: nodeNameWithId(node),
+				limitBytes: quota.limitBytes,
+				mapping: true,
+			});
+			return this.#failUnstarted(step, base, message);
+		}
+		if (started.child) await this.#advance(step, run, started.child, 0);
 		return true;
 	}
 
@@ -712,11 +702,7 @@ export class Engine implements AgentSessionHandler {
 		chain: ChainRow,
 		node: StopSubflowNode,
 	): Promise<boolean> {
-		const base = {
-			...firstAttempt(run, chain, node.id, step.now),
-			startedAt: step.now,
-			inputs: { subflow: node.subflow },
-		};
+		const base = { ...firstAttempt(run, chain, node.id, step.now), startedAt: step.now };
 		const chains = await step.tx
 			.select()
 			.from(chainInstances)
@@ -727,11 +713,23 @@ export class Engine implements AgentSessionHandler {
 		// 未触发、或目标和它的各级下级都已结束时立即成功（docs/SEMANTICS.md §4.1 第 2 条）；目标结束但下级还在运行时仍要停止下级。
 		const ended = !target || subtree(chains, target).every((c) => c.status !== "running");
 		// 停止期间先记为 running：子流程在同一个事务里结束时 #settleStops 不会抢先推进这条链。
-		const [task] = await step.tx
-			.insert(tasks)
-			.values({ ...base, status: "running" })
-			.onConflictDoNothing()
-			.returning();
+		const quota = quotaOf(this.deps.runInputLimitBytes, this.deps.hooks);
+		const inserted = await insertTaskWithInputs(
+			step,
+			run,
+			base,
+			{ subflow: node.subflow },
+			"running",
+			quota,
+		);
+		if (inserted === "over") {
+			const message = runInputQuotaMessage({
+				node: nodeNameWithId(node),
+				limitBytes: quota.limitBytes,
+			});
+			return this.#failUnstarted(step, base, message);
+		}
+		const task = inserted === "exists" ? undefined : inserted;
 		if (ended) {
 			if (task) await succeedStop(step, task.id, target?.status ?? null);
 			return true;

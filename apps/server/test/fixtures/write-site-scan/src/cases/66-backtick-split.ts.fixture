@@ -1,0 +1,5 @@
+import { sql } from "drizzle-orm";
+export async function f(db: import("../db").Db) {
+await db.execute("UPDATE `tas``ks` SET `in``puts` = 1");
+}
+void sql;

@@ -39,6 +39,7 @@ import type { TaskLogs } from "../logs/task-logs.js";
 import type { TaskMetrics } from "../metrics/task-metrics.js";
 import { describeError } from "../util/output.js";
 import { isUuid } from "../util/uuid.js";
+import { rewriteEndedChainParams, rewriteEndedTaskContent } from "./ended-run-rewrite.js";
 import { maskActions, maskMetrics, same, textOrNull } from "./history-content.js";
 import type { RunSecrets } from "./run-secrets.js";
 
@@ -233,7 +234,7 @@ export class HistoryRuns {
 				secrets,
 			);
 			if (!same(params, chain.params)) {
-				await tx.update(chainInstances).set({ params }).where(eq(chainInstances.id, chain.id));
+				await rewriteEndedChainParams(tx, chain.id, params);
 			}
 		}
 		const entry = run.document.nodes.find((n) => n.kind === "entry")?.id ?? "";
@@ -297,8 +298,7 @@ export class HistoryRuns {
 					if (rewritten.bytes !== logBytes) changed.logBytes = rewritten.bytes;
 				}
 			}
-			if (Object.keys(changed).length > 0)
-				await tx.update(tasks).set(changed).where(eq(tasks.id, id));
+			if (Object.keys(changed).length > 0) await rewriteEndedTaskContent(tx, id, changed);
 		}
 		const ids = rows.map((r) => r.id);
 		if (ids.length === 0) return;

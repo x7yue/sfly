@@ -1,0 +1,12 @@
+import type { Db } from "./db";
+import { chainInstances } from "./schema";
+declare const x: Record<string, unknown>;
+export async function triggerRoot(db: Db) {
+	await db.insert(chainInstances).values({ id: "a", runId: "a", depth: 0, params: x });
+}
+export async function triggerNested(db: Db) {
+	await db.insert(chainInstances).values({ id: "a", runId: "a", depth: 1, params: x });
+}
+export async function triggerNoDepth(db: Db, depth: number) {
+	await db.insert(chainInstances).values({ id: "a", runId: "a", depth, params: x });
+}

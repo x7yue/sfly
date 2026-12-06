@@ -8,3 +8,6 @@ export const TASK_TOKEN_RANDOM_BYTES = 24;
 
 /** 任务凭据原值的字符数：下发消息里的令牌是固定长度。 */
 export const TASK_TOKEN_LENGTH = TOKEN_PREFIXES.task.length + 2 * TASK_TOKEN_RANDOM_BYTES;
+
+/** 运行节点输入总量的上限。 */
+export const DEFAULT_RUN_NODE_INPUT_LIMIT_BYTES = 64 * 1024 * 1024;

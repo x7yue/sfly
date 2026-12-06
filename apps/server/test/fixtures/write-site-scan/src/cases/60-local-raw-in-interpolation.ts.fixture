@@ -1,0 +1,6 @@
+import type { Db } from "../db";
+import { sql as s } from "drizzle-orm";
+export async function f(db: Db) {
+const sql = { raw: (s: string): string => s };
+await db.execute(s`select ${sql.raw("1")}`);
+}

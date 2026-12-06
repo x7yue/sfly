@@ -54,6 +54,8 @@ export interface DispatchHooks {
 	skipFailTask?: (task: TaskRow) => boolean;
 	/** 输入打码处理之后调用；可以往 `tally.units` 上加，超过上限的按超限处理（测试用）。 */
 	afterMask?: (tally: MaskTally, inputs: Record<string, unknown>) => void;
+	/** 预留运行节点输入总量之后、写入之前调用（测试用：在这里让写入失败，验证预留一起回滚）。 */
+	afterReserve?: (runId: string) => void | Promise<void>;
 	/** 解析任务输入之后（成功或失败）调用。 */
 	afterResolve?: (budget: ResolveBudget) => void;
 	/** 一次触发用的解析设置；给了就用它（测试用）。 */

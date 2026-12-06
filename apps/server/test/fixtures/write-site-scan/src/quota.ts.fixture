@@ -1,0 +1,7 @@
+import type { Db } from "./db";
+import { chainInstances, tasks } from "./schema";
+declare const x: Record<string, unknown>;
+export async function recordTaskInputs(db: Db) { await db.update(tasks).set({ inputs: x }); }
+export async function insertSubflowStart(db: Db) { await db.insert(chainInstances).values({ id: "a", runId: "a", depth: 1, params: x }); }
+export async function sneaky(db: Db) { await db.update(tasks).set({ inputs: x }); }
+export async function recordTaskInputsText(db: Db) { await db.execute("UPDATE tasks SET inputs = 1"); }

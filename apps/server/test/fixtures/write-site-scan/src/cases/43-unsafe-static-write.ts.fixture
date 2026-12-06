@@ -1,0 +1,4 @@
+declare const client: { unsafe(q: string): Promise<unknown> };
+export async function f() {
+await client.unsafe("UPDATE tasks SET inputs = 1");
+}
