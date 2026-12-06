@@ -18,6 +18,8 @@ export interface InputsTooLargeSummary {
 	inputs: readonly InputSizeSummary[];
 	/** 没有统计到的输入个数。 */
 	unlisted: number;
+	/** 还有没统计的输入，但没有数完，个数不明（和 `unlisted` 可以同时给）。 */
+	more?: boolean;
 }
 
 const MIB = 1024 * 1024;
@@ -36,7 +38,7 @@ const shownName = (name: string): string => {
  * 调用方只交大小摘要，不构造全部输入。
  */
 export function inputsTooLargeMessage(summary: InputsTooLargeSummary): string {
-	const { subject, of, size, exact, limit, inputs, unlisted } = summary;
+	const { subject, of, size, exact, limit, inputs, unlisted, more = false } = summary;
 	const atLeast = exact ? "" : "至少";
 	const what = of === "message" ? "派发消息" : "输入合计";
 	const head =
@@ -45,7 +47,12 @@ export function inputsTooLargeMessage(summary: InputsTooLargeSummary): string {
 	const fix =
 		"把大的数据存成产物（ctx.artifacts.save），输入里传产物引用；或者把节点拆开，每个只接需要的输出。";
 	if (inputs.length === 0) {
-		const detail = unlisted > 0 ? `没有逐输入列出（共 ${unlisted} 个输入）。` : "没有逐输入列出。";
+		const detail =
+			unlisted > 0
+				? `没有逐输入列出（共 ${unlisted} 个输入）。`
+				: more
+					? "没有逐输入列出（还有其他输入没有统计）。"
+					: "没有逐输入列出。";
 		return `${head}\n${detail}\n${fix}`;
 	}
 	const top = [...inputs]
@@ -53,6 +60,10 @@ export function inputsTooLargeMessage(summary: InputsTooLargeSummary): string {
 		.slice(0, SHOWN)
 		.map((i) => `${shownName(i.name)} ${i.exact ? "" : "至少 "}${mib(i.bytes)} MiB`)
 		.join("、");
+	if (more) {
+		const rest = unlisted > 0 ? `${unlisted} 个` : "其他";
+		return `${head}\n最大的几个：${top}（已统计 ${inputs.length} 个输入，另有${rest}输入没有统计）。\n${fix}`;
+	}
 	const total = inputs.length + unlisted;
 	const rest = unlisted > 0 ? `，另有 ${unlisted} 个输入没有统计` : "";
 	return `${head}\n最大的几个：${top}（共 ${total} 个输入${rest}）。\n${fix}`;

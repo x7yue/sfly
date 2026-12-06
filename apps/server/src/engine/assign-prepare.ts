@@ -164,7 +164,15 @@ export async function prepareAssign(
 			const inputs = masked;
 			await step.tx.update(tasks).set({ inputs }).where(eq(tasks.id, task.id));
 			if (run.secretsWithheld) {
-				message += withheldNote(node.inputs, content.inputs, chainRow.params, plan.entry.params);
+				const work = { units: 0 };
+				message += withheldNote(
+					node.inputs,
+					content.inputs,
+					chainRow.params,
+					plan.entry.params,
+					work,
+				);
+				meter.accountedBytes += work.units;
 			}
 		}
 		await fail(content.kind, message);

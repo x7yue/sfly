@@ -101,6 +101,8 @@ describe("派发：引用的 Agent 个数上限", () => {
 			ok: false,
 			kind: "config_error",
 			message: `节点 清洗（w1） 的「Agent」类型的输入超过上限 ${MAX_AGENT_INPUTS} 个`,
+			// 量过的输入字节数交给一轮的累计。
+			inputsBytes: Buffer.byteLength(JSON.stringify(values(MAX_AGENT_INPUTS + 1))),
 		});
 		expect(signed).toEqual([]);
 	});

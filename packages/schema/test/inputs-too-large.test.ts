@@ -82,4 +82,25 @@ describe("inputsTooLargeMessage", () => {
 		expect(text).not.toContain(name);
 		expect(text).toContain("…");
 	});
+
+	it("没有数完时只提示还有其他输入没有统计，不写个数", () => {
+		const listed = inputsTooLargeMessage({
+			...base,
+			size: 5 * MIB,
+			exact: true,
+			inputs: [{ name: "a", bytes: MIB, exact: true }],
+			unlisted: 0,
+			more: true,
+		});
+		expect(listed).toContain("已统计 1 个输入，另有其他输入没有统计");
+		const none = inputsTooLargeMessage({
+			...base,
+			size: 5 * MIB,
+			exact: true,
+			inputs: [],
+			unlisted: 0,
+			more: true,
+		});
+		expect(none).toContain("还有其他输入没有统计");
+	});
 });

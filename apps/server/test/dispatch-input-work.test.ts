@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { queryRows, REF_P, sinkDocument, taskRows } from "./support/assign-size-fixture.js";
 import { connectPreparing, type Rig, startRig } from "./support/dispatch-fixture.js";
 import { eventually } from "./support/eventually.js";
-import type { FakeAgent } from "./support/fake-agent.js";
-import { publishPackage } from "./support/package-archive.js";
+import { FakeAgent } from "./support/fake-agent.js";
+import { packageMetadata, publishPackage } from "./support/package-archive.js";
 
 const ITEM_LIMIT = 10_000;
 const MESSAGE_BYTES = 200_000;
@@ -106,11 +106,8 @@ describe("任务输入的处理：处理不了的任务以 config_error 失败�
 		expect(rounds.reduce((n, s) => n + s.items, 0)).toBe(TASKS);
 	}, 60_000);
 
-	/**
-	 * 节点 a 输出数字 `v`；节点 sink 有 `keys` 个值很小的输入，另有一个声明为字符串、接 a 的输出的输入 `must`：
-	 * a 完成之后，sink 的输入校验不过，任务带着输入失败。
-	 */
-	const startWithKeys = async (keys: number, limits: Record<string, number> = {}, slots = 10) => {
+	/** 带着输入失败的场景：节点 sink 的输入 `must` 接节点 a 的输出，类型不符。 */
+	const startFailing = async (size: number, limits: Record<string, number> = {}, slots = 10) => {
 		rig = await startRig({ limits: { messageBytes: MESSAGE_BYTES, ...limits } });
 		await publishPackage(rig.cp, "typed", "1.0.0", {
 			echo: {
@@ -120,7 +117,7 @@ describe("任务输入的处理：处理不了的任务以 config_error 失败�
 		});
 		agent = await connectPreparing(rig, "worker", slots);
 		other = await connectPreparing(rig, "worker-b", slots);
-		const inputs = Object.fromEntries(Array.from({ length: keys }, (_, i) => [`v${i}`, "x"]));
+		const inputs = Object.fromEntries(Array.from({ length: size }, (_, i) => [`v${i}`, "x"]));
 		return rig.api.orchestrationWith(
 			{
 				default_agent: "worker",
@@ -146,7 +143,7 @@ describe("任务输入的处理：处理不了的任务以 config_error 失败�
 		);
 	};
 
-	/** 触发 `count` 次，每次的节点 a 都完成（输出数字）之后，sink 的任务才一起开始处理；返回运行的 ID。 */
+	/** 触发 `count` 次，等前面的节点都完成；返回运行的 ID。 */
 	const runThrough = async (id: string, count: number) => {
 		const runs: string[] = [];
 		for (let i = 0; i < count; i++) runs.push(await rig.api.triggerOk(id, {}));
@@ -158,7 +155,7 @@ describe("任务输入的处理：处理不了的任务以 config_error 失败�
 	};
 
 	it("带着输入失败的任务，输入比一条消息能放的大：不记录输入、不处理它", async () => {
-		const id = await startWithKeys(20_000);
+		const id = await startFailing(20_000);
 		let masked = 0;
 		rig.onMask.current = () => {
 			masked++;
@@ -180,10 +177,10 @@ describe("任务输入的处理：处理不了的任务以 config_error 失败�
 		expect(masked).toBe(1);
 	}, 60_000);
 
-	it("带着输入失败的任务，键很多、值很小：记录输入，计入这一轮的处理量，排队很多时分几轮处理", async () => {
+	it("带着输入失败的任务：记录输入，计入这一轮的处理量，分几轮处理", async () => {
 		const KEYS = 4_000;
 		const TASKS = 6;
-		const id = await startWithKeys(KEYS, { contentBytes: 90_000 });
+		const id = await startFailing(KEYS, { contentBytes: 90_000 });
 		const runs = await runThrough(id, TASKS);
 		await eventually(async () => {
 			for (const run of runs) expect((await rig.api.node(run, "sink")).status).toBe("failed");
@@ -196,9 +193,60 @@ describe("任务输入的处理：处理不了的任务以 config_error 失败�
 		expect(rounds.length).toBeGreaterThan(1);
 		for (const round of rounds) {
 			expect(round.items).toBeLessThanOrEqual(2);
-			// 每个键的长度也计入了。
+			// 都计入了。
 			expect(round.maskUnits).toBeGreaterThanOrEqual(round.items * KEYS * 7);
 			expect(round.accountedBytes).toBeGreaterThanOrEqual(round.items * KEYS * 10);
+		}
+		expect(rounds.reduce((n, s) => n + s.items, 0)).toBe(TASKS);
+	}, 60_000);
+
+	it("节点包的版本要求不满足而失败的任务：输入量也计入这一轮的累计，分几轮处理", async () => {
+		const TASKS = 6;
+		const SIZE = 30_000;
+		rig = await startRig({ limits: { messageBytes: MESSAGE_BYTES, contentBytes: 90_000 } });
+		const metadata = packageMetadata({ name: "demo-dev", version: "dev", requires_sdk: ">=99" });
+		agent = await FakeAgent.connect(
+			rig.cp.grpcUrl,
+			{
+				name: "worker",
+				slots: 10,
+				devPackages: [
+					{ name: "demo-dev", source: "/src/demo-dev", metadataJson: JSON.stringify(metadata) },
+				],
+			},
+			{ preparing: true },
+		);
+		const id = await rig.api.orchestrationWith(
+			{
+				default_agent: "worker",
+				nodes: [
+					{ id: "entry", kind: "entry", params: [{ name: "p", type: "string" }] },
+					{
+						id: "p",
+						kind: "package",
+						package: "demo-dev",
+						node: "ping",
+						inputs: { host: "${{ params.p }}" },
+					},
+				],
+				edges: [{ from: "entry", to: "p", kind: "chain" }],
+				packages: { "demo-dev": "dev" },
+			},
+			"versions",
+		);
+		const runs: string[] = [];
+		for (let i = 0; i < TASKS; i++) runs.push(await rig.api.triggerOk(id, { p: "a".repeat(SIZE) }));
+		await agent.ready();
+		await eventually(async () => {
+			for (const run of runs) expect((await rig.api.node(run, "p")).status).toBe("failed");
+		}, 30_000);
+		const first = await rig.api.node(runs[0] as string, "p");
+		expect(first.error?.kind).toBe("env_error");
+		const rounds = rig.rounds.filter((s) => s.items > 0);
+		expect(rounds.length).toBeGreaterThan(1);
+		for (const round of rounds) {
+			expect(round.items).toBeLessThanOrEqual(4);
+			expect(round.accountedBytes).toBeGreaterThanOrEqual(round.items * SIZE);
 		}
 		expect(rounds.reduce((n, s) => n + s.items, 0)).toBe(TASKS);
 	}, 60_000);

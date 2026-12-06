@@ -909,7 +909,7 @@ export function maskRecord<T extends Record<string, unknown> | null | undefined>
 	);
 }
 
-/** 打码时访问过的值、键和文字的累计（单位：个数加字符数，加上比较时写出的文字长度）；超过 `limit` 就抛出 {@link MaskWorkExceeded}。 */
+/** 打码的工作量累计；超过 `limit` 就抛出 {@link MaskWorkExceeded}。 */
 export interface MaskTally {
 	units: number;
 	limit: number;
@@ -922,7 +922,7 @@ function charge(tally: MaskTally, units: number): void {
 	if (tally.units > tally.limit) throw new MaskWorkExceeded();
 }
 
-/** 对象的键值对，键也计入工作量。 */
+/** 对象的键值对。 */
 function entriesOf(value: object, tally?: MaskTally): Array<[string, unknown]> {
 	if (tally) for (const key in value) if (Object.hasOwn(value, key)) charge(tally, key.length + 1);
 	return Object.entries(value);

@@ -96,7 +96,7 @@ export type AssignContent =
 			kind: "config_error" | "env_error";
 			message: string;
 			inputs?: Record<string, unknown>;
-			/** 带着 `inputs` 失败时，输入序列化后的字节数。 */
+			/** 量过输入时（不论是否带着 `inputs` 失败），输入序列化后的字节数。 */
 			inputsBytes?: number;
 			/** 因为消息太大失败时检查数过的大小；其它失败没有。 */
 			wire?: WireCount;
@@ -195,14 +195,26 @@ export function createAssignContent(
 			metadata &&
 			(sdkRequirementProblem(metadata, pkg, self) ?? agentRequirementProblem(metadata, pkg, self));
 		if (versionProblem) {
-			return { ok: false, kind: "env_error", message: versionProblem, inputsScanWork };
+			return {
+				ok: false,
+				kind: "env_error",
+				message: versionProblem,
+				inputsBytes: inputsSize.bytes,
+				inputsScanWork,
+			};
 		}
 		const type = metadata?.nodes?.find((n) => n.name === node.node);
 		// 引用的 Agent 个数有上限：先于任何按引用个数建数组、查库、签票据的工作。
 		const referencedItems = type ? countReferencedAgents(type.inputs, inputs, MAX_AGENT_INPUTS) : 0;
 		const tooMany = agentInputLimitProblem(nodeNameWithId(node), referencedItems);
 		if (tooMany !== undefined) {
-			return { ok: false, kind: "config_error", message: tooMany, inputsScanWork };
+			return {
+				ok: false,
+				kind: "config_error",
+				message: tooMany,
+				inputsBytes: inputsSize.bytes,
+				inputsScanWork,
+			};
 		}
 		const problems = type ? inputProblems(type.inputs, inputs, { allowNull: isAlways(node) }) : [];
 		if (problems.length > 0) {

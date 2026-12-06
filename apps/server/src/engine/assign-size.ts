@@ -177,12 +177,13 @@ export function assignWireBytes(
 export interface DiagnosticOutcome {
 	message: string;
 	listed: number;
-	unlisted: number;
+	/** 额度用完时还有没统计的输入：不再往下数，个数不明。 */
+	more: boolean;
 }
 
 /**
  * 派发消息超限的失败说明：逐个输入的大小（只列大小，没有值）。逐输入扫描共用 `budget`，
- * 额度用完之后不再扫描，只报没统计到的个数。
+ * 额度用完就停止枚举，只提示还有其他输入没有统计。
  */
 export function assignTooLargeMessage(options: {
 	subject: string;
@@ -202,12 +203,12 @@ export function assignTooLargeMessage(options: {
 		limit = MAX_SERVER_MESSAGE_BYTES,
 	} = options;
 	const sizes: InputSizeSummary[] = [];
-	let unlisted = 0;
+	let more = false;
 	for (const name in inputs) {
 		if (!Object.hasOwn(inputs, name)) continue;
 		if (budget.exhausted) {
-			unlisted++;
-			continue;
+			more = true;
+			break;
 		}
 		const size = scanJson(inputs[name], budget);
 		sizes.push({ name, bytes: size.bytes, exact: size.complete });
@@ -219,7 +220,8 @@ export function assignTooLargeMessage(options: {
 		exact,
 		limit,
 		inputs: sizes,
-		unlisted,
+		unlisted: 0,
+		more,
 	});
-	return { message, listed: sizes.length, unlisted };
+	return { message, listed: sizes.length, more };
 }

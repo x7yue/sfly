@@ -307,20 +307,43 @@ export function withheldNote(
 	inputs: Record<string, unknown>,
 	chainParams: Record<string, unknown>,
 	declarations: readonly ParamDeclaration[],
+	/** 这次处理的工作量记在这里。 */
+	work: { units: number } = { units: 0 },
 ): string {
-	const names = declarations
+	const candidates: string[] = [];
+	for (const d of declarations) {
+		work.units++;
 		// 只认自有的键（#917）：参数名是 `toString` 这类名字、链的参数里没有它时，不读原型上的函数。
-		.filter(
-			(d) =>
-				d.secret &&
-				((Object.hasOwn(chainParams, d.name) ? chainParams[d.name] : null) ?? null) === null,
+		if (
+			d.secret &&
+			((Object.hasOwn(chainParams, d.name) ? chainParams[d.name] : null) ?? null) === null
 		)
-		.map((d) => d.name)
-		.filter((name) =>
-			Object.entries(nodeInputs).some(
-				([input, value]) =>
-					inputs[input] === null && referencesIn(value).includes(`params.${name}`),
-			),
-		);
+			candidates.push(d.name);
+	}
+	if (candidates.length === 0) return "";
+	// 收集取自这些参数的引用，再按声明的顺序取名字。
+	const wanted = new Set(candidates.map((name) => `params.${name}`));
+	const referenced = new Set<string>();
+	const entries = Object.entries(nodeInputs);
+	work.units += entries.length;
+	for (const [input, value] of entries) {
+		if (referenced.size === wanted.size) break;
+		if (inputs[input] !== null) continue;
+		const stack: unknown[] = [value];
+		while (stack.length > 0) {
+			const item = stack.pop();
+			work.units++;
+			if (typeof item === "string") {
+				work.units += item.length;
+				for (const path of referencesIn(item))
+					if (path !== null && wanted.has(path)) referenced.add(path);
+			} else if (Array.isArray(item)) {
+				for (const child of item) stack.push(child);
+			} else if (item !== null && typeof item === "object") {
+				for (const child of Object.values(item)) stack.push(child);
+			}
+		}
+	}
+	const names = candidates.filter((name) => referenced.has(`params.${name}`));
 	return names.length === 0 ? "" : `（${WITHHELD_REASON}：${names.join("、")} 是 null）`;
 }
