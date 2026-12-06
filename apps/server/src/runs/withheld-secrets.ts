@@ -321,7 +321,7 @@ export function withheldNote(
 			candidates.push(d.name);
 	}
 	if (candidates.length === 0) return "";
-	// 收集取自这些参数的引用，再按声明的顺序取名字。
+	// 按声明的顺序列出名字。
 	const wanted = new Set(candidates.map((name) => `params.${name}`));
 	const referenced = new Set<string>();
 	const entries = Object.entries(nodeInputs);

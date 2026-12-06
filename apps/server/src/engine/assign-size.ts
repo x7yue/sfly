@@ -177,13 +177,12 @@ export function assignWireBytes(
 export interface DiagnosticOutcome {
 	message: string;
 	listed: number;
-	/** 额度用完时还有没统计的输入：不再往下数，个数不明。 */
+	/** 还有其他输入没有列出。 */
 	more: boolean;
 }
 
 /**
- * 派发消息超限的失败说明：逐个输入的大小（只列大小，没有值）。逐输入扫描共用 `budget`，
- * 额度用完就停止枚举，只提示还有其他输入没有统计。
+ * 派发消息超限的失败说明：逐个输入的大小（只列大小，没有值）。
  */
 export function assignTooLargeMessage(options: {
 	subject: string;

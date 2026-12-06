@@ -83,7 +83,7 @@ describe("inputsTooLargeMessage", () => {
 		expect(text).toContain("…");
 	});
 
-	it("没有数完时只提示还有其他输入没有统计，不写个数", () => {
+	it("还有其他输入没有列出时的说明", () => {
 		const listed = inputsTooLargeMessage({
 			...base,
 			size: 5 * MIB,

@@ -18,7 +18,7 @@ export interface InputsTooLargeSummary {
 	inputs: readonly InputSizeSummary[];
 	/** 没有统计到的输入个数。 */
 	unlisted: number;
-	/** 还有没统计的输入，但没有数完，个数不明（和 `unlisted` 可以同时给）。 */
+	/** 还有其他输入没有列出。 */
 	more?: boolean;
 }
 
