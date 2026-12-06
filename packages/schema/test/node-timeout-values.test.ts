@@ -88,7 +88,7 @@ describe("保存和检查：节点的超时、排队超时不合格", () => {
 			document: document({ id: "a", timeout: 4294967295, queue_timeout: 1, retries: -1 }),
 		};
 
-		// 说明只提 retries 的问题，不把合格的 timeout、queue_timeout 当问题。
+		// 节点的重试次数不合格的情形。
 		const message = messageOf("saveVersion", body);
 		expect(message).toContain("retries");
 		expect(message).not.toContain("timeout");

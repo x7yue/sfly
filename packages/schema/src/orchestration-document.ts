@@ -160,9 +160,6 @@ export const PackageNode = z.strictObject({
 	// 上限（NODE_TIMEOUT_MAX_SECONDS，派发给 Agent 的超时是 uint32）只在保存时检查（OrchestrationDocument 的 superRefine）：
 	// 读版本不拦，升级前保存的版本里可以已经有更大的值，读出来要能处理（派发时以配置错误失败）。JSON Schema 里写成 `maximum`。
 	timeout: z.number().int().positive().optional().meta({ maximum: NODE_TIMEOUT_MAX_SECONDS }),
-	/** 0 到 100 之间的整数（保存时检查上限）。 */
-	// 上限（NODE_RETRIES_MAX）同 timeout，只在保存时检查（OrchestrationDocument 的 superRefine）：读版本不拦，
-	// 升级前保存的版本里可以已经有更大的值，读出来要能处理（预检阻断触发，派发时以配置错误失败）。JSON Schema 里写成 `maximum`。
 	retries: z.number().int().nonnegative().optional().meta({ maximum: NODE_RETRIES_MAX }),
 	/** 秒，1 到 4294967295 之间的整数（保存时检查上限，#559）。 */
 	// 上限（QUEUE_TIMEOUT_MAX_SECONDS，保证排队截止时间是有效的时间）同 timeout，也只在保存时检查（OrchestrationDocument 的

@@ -318,7 +318,7 @@ export interface DispatchDeps {
 	hooks?: DispatchHooks;
 	/** 运行节点输入总量的上限（字节）。 */
 	runInputLimitBytes?: number;
-	/** 运行节点结果总量的上限（字节）。 */
+	/** 运行节点结果记账的上限。 */
 	runOutputLimitBytes?: number;
 }
 
@@ -328,7 +328,7 @@ export class DispatchProtocol {
 	readonly #heartbeats = new MissedHeartbeats();
 	/** 排队任务的派发（dispatch-queue.ts）。 */
 	readonly #rounds: QueueDispatcher;
-	/** 运行存下的节点输入、结果总量的上限（run-input-quota.ts）。 */
+	/** 运行的节点输入、结果记账（run-input-quota.ts）。 */
 	readonly #quota: RunQuota;
 
 	constructor(
@@ -639,7 +639,6 @@ export class DispatchProtocol {
 			await this.chain.advance(step, run, chain, index + 1);
 			return;
 		}
-		// 结果放不进运行的结果总量：什么都没写，节点以环境错误失败（不重试）。
 		const limitBytes = this.#quota.outputLimitBytes;
 		const message = runOutputQuotaMessage({ node: nodeNameWithId(node), limitBytes });
 		await this.chain.failTask(step, task, "env_error", message, { endOffset });

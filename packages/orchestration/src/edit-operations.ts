@@ -483,10 +483,7 @@ function setField(
 	return { ok: true, doc: { ...doc, nodes: doc.nodes.map((n) => (n === node ? parsed.data : n)) } };
 }
 
-/**
- * 节点的超时（#534）、排队超时（#559）、重试次数超过上限：和保存同一句话。节点的 schema 只管是正整数，上限在文档一级检查，
- * 这里先拦下，好写明是第几个操作。
- */
+/** 节点的超时、排队超时、重试次数的检查。 */
 function timeoutProblem(node: Node): Step | null {
 	if (node.kind !== "package") return null;
 	const label = node.display_name ? `${node.display_name}（${node.id}）` : node.id;

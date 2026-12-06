@@ -1,4 +1,4 @@
-"""场景里节点的重试次数有上限：本地检查和控制面保存、检查说同一句话。"""
+"""场景节点重试次数的本地检查。"""
 
 from __future__ import annotations
 
@@ -23,12 +23,12 @@ def _document(retries: object) -> dict[str, object]:
     }
 
 
-def test_the_limit_matches_the_control_plane() -> None:
+def test_cli_retries_basic_case() -> None:
     assert MAX_RETRIES == 100
 
 
 @pytest.mark.parametrize("retries", [101, 1000, 9_007_199_254_740_991])
-def test_retries_over_the_limit_are_reported_with_the_node_the_field_and_the_range(
+def test_cli_retries_scenario_2(
     retries: int,
 ) -> None:
     assert _document_problems(_document(retries)) == [
@@ -39,5 +39,5 @@ def test_retries_over_the_limit_are_reported_with_the_node_the_field_and_the_ran
 
 
 @pytest.mark.parametrize("retries", [0, 1, 100])
-def test_retries_within_the_limit_are_accepted(retries: int) -> None:
+def test_cli_retries_scenario_3(retries: int) -> None:
     assert _document_problems(_document(retries)) == []

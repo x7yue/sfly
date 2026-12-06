@@ -454,7 +454,7 @@ export class Engine implements AgentSessionHandler {
 		return { ...row, plan, index, node };
 	}
 
-	/** 节点没能开始：记一个不带输入的任务，以配置错误（`kind`）失败（不重试），返回 false（这条链不再往下走）。 */
+	/** 节点没能开始：记一个不带输入的任务并使其失败，返回 false（这条链不再往下走）。 */
 	async #failUnstarted(
 		step: Step,
 		base: ReturnType<typeof firstAttempt>,
@@ -472,7 +472,7 @@ export class Engine implements AgentSessionHandler {
 
 	/**
 	 * 还没开始的节点直接记成终态：这次推进里取消、停止、跳过的节点（{@link dispositionOf}），立即完成的入口节点和异步任务节点。
-	 * 终态的插入只经这里（已有任务的终态经 step.ts 的 `endTask`，带结果的经 run-input-quota.ts）；重放时同一个任务不会插入两次。
+	 * 终态的插入只经这里（已有任务的终态经 step.ts 的 `endTask`）；重放时同一个任务不会插入两次。
 	 */
 	async #insertEnded(
 		step: Step,
@@ -564,7 +564,7 @@ export class Engine implements AgentSessionHandler {
 				step.touchedAgents.add({ project: run.projectId, name: agentName });
 				return;
 			}
-			// 入口节点 / 子流程入口节点：链实例创建时立即完成，结果是空的，也记进运行的结果总量。
+			// 入口节点 / 子流程入口节点：链实例创建时立即完成。
 			const quota = configuredQuota(this.deps);
 			const entry = await insertSucceededTask(
 				step,
@@ -754,10 +754,7 @@ export class Engine implements AgentSessionHandler {
 		return this.#succeedStop(step, run, task, node, status);
 	}
 
-	/**
-	 * 停止子流程节点的任务成功完成，结果记进运行的结果总量：status 是目标子流程的最终状态（未触发时为 null）。
-	 * 放不进时节点以环境错误失败（{@link #failTask} 已经推进了这条链），返回 false。
-	 */
+	/** 停止子流程节点的任务成功完成，记下它的结果。 */
 	async #succeedStop(
 		step: Step,
 		run: RunRow,

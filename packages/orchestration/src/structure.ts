@@ -451,7 +451,7 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 			);
 		}
 	}
-	// 节点写的超时超过派发能下发的范围、排队超时和重试次数超过上限（升级前保存的版本里可能有）：保存时已经拒绝，这里挡住触发、给画布一条警告。
+	// 节点的超时、排队超时、重试次数不合格时给一条警告。
 	for (const node of doc.nodes) {
 		if (node.kind !== "package") continue;
 		const problem = nodeTimeoutProblem(nodeNameWithId(node), node.timeout);

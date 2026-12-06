@@ -1,5 +1,4 @@
-// 运行存下的节点结果总量：上限的边界、放不进时节点以环境错误失败（不重试）、各写入处、打码时原样副本一起计。
-// HTTP API + 讲真实 gRPC 的假 Agent + 真实 PostgreSQL。
+// 运行的节点结果总量。
 import { jsonBytes, SECRET_MASK } from "@sfly/schema";
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
@@ -11,10 +10,10 @@ import { publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const P = "x".repeat(100);
-/** 每个 echo 节点交出的结果 `{ v: P }` 的字节数。 */
+/** 每个 echo 节点交出的结果的大小。 */
 const OUT = { v: P };
 const SIZE = jsonBytes(OUT, 1000).bytes;
-/** 入口节点的结果 `{}`。 */
+/** 入口节点的结果的大小。 */
 const EMPTY = jsonBytes({}, 1000).bytes;
 const TOKEN = "fake-token-4c1e9a7b";
 
@@ -22,7 +21,7 @@ const entry = (): Node => ({ id: "entry", kind: "entry", params: [param("p")] })
 const stop = (id: string, subflow: string): Node => ({ id, kind: "stop_subflow", subflow });
 const message = (node: string, limit: number) =>
 	`节点 ${node} 的结果放不进这次运行的结果总量（上限 ${limit} 字节）。`;
-/** 固定的一句存下来的长度（它也计进总量）。 */
+/** 失败文字的大小。 */
 const messageBytes = (node: string, limit: number) => Buffer.byteLength(message(node, limit));
 
 describe("运行的节点结果总量", () => {
@@ -64,7 +63,7 @@ describe("运行的节点结果总量", () => {
 	const chain = (extra: Record<string, unknown> = {}) =>
 		orchestration([[entry(), { ...echo("a", {}), ...extra }, echo("b", {})]], []);
 
-	it("上限恰好等于入口结果加节点结果：记下并计入；少一个字节：节点以环境错误失败，结果没有存", async () => {
+	it("结果记账：边界 1", async () => {
 		await start(EMPTY + SIZE);
 		const ok = await api.triggerOk(await api.orchestrationWith(chain()), { p: "x" });
 		await agent.succeed(await agent.nextAssign(), OUT);
@@ -81,15 +80,13 @@ describe("运行的节点结果总量", () => {
 		const node = await api.node(run, "a");
 		expect(node.error?.kind).toBe("env_error");
 		expect(node.error?.message).toBe(message("a", EMPTY + SIZE - 1));
-		// 失败文字（固定的一句）放得进，计进总量。
 		expect(await used(run)).toBe(EMPTY + Buffer.byteLength(message("a", EMPTY + SIZE - 1)));
 		expect(await outputsOf(run, "a")).toEqual([null]);
-		// 失败之后的普通节点跳过，运行以失败结束。
 		await eventually(async () => expect((await api.run(run)).status).toBe("failed"));
 		expect((await api.node(run, "b")).status).toBe("skipped");
 	});
 
-	it("环境错误不重试：有重试次数的节点只有一次尝试", async () => {
+	it("结果记账：重试 1", async () => {
 		await start(EMPTY + SIZE - 1);
 		const run = await api.triggerOk(await api.orchestrationWith(chain({ retries: 2 })), {
 			p: "x",
@@ -100,7 +97,7 @@ describe("运行的节点结果总量", () => {
 		expect(await taskRows(cp.database.url, run, "a")).toHaveLength(1);
 	});
 
-	it("结果放得进时有重试次数的节点照常重试：失败的尝试不占结果总量", async () => {
+	it("结果记账：重试 2", async () => {
 		await start(EMPTY + SIZE);
 		const run = await api.triggerOk(await api.orchestrationWith(chain({ retries: 1 })), {
 			p: "x",
@@ -111,7 +108,7 @@ describe("运行的节点结果总量", () => {
 		expect(await taskRows(cp.database.url, run, "a")).toHaveLength(2);
 	});
 
-	it("入口节点的空结果也计入，放不进时入口节点以环境错误失败", async () => {
+	it("结果记账：入口", async () => {
 		await start(EMPTY - 1);
 		const run = await api.triggerOk(await api.orchestrationWith(chain()), { p: "x" });
 		await eventually(async () => expect((await api.run(run)).status).toBe("failed"));
@@ -136,7 +133,7 @@ describe("运行的节点结果总量", () => {
 			);
 		const spawnOut = jsonBytes({ chain_instance_id: "0".repeat(36) }, 1000).bytes;
 
-		it("启动子流程的任务结果 {chain_instance_id} 计入：放不进时节点以环境错误失败，没有子流程实例", async () => {
+		it("结果记账：子流程 1", async () => {
 			await start(EMPTY + spawnOut - 1);
 			const run = await api.triggerOk(await api.orchestrationWith(withStop()), { p: "x" });
 			await eventually(async () => expect((await api.node(run, "go")).status).toBe("failed"));
@@ -147,7 +144,7 @@ describe("运行的节点结果总量", () => {
 			expect(await used(run)).toBe(EMPTY + messageBytes("go", EMPTY + spawnOut - 1));
 		});
 
-		it("子流程入口的空结果和停止子流程节点的结果计入：恰好放得进时成功，少一个字节时停止节点以环境错误失败", async () => {
+		it("结果记账：子流程 2", async () => {
 			const status = jsonBytes({ status: "success" }, 1000).bytes;
 			const before = EMPTY + spawnOut + EMPTY;
 			await start(before + status);
@@ -170,7 +167,7 @@ describe("运行的节点结果总量", () => {
 		});
 	});
 
-	it("写入时打码：打码后存的一份和副本里原样的一份都计入，放不进时副本也不写", async () => {
+	it("结果记账：边界 2", async () => {
 		const raw = { v: `https://x.test/?t=${TOKEN}` };
 		const masked = { v: `https://x.test/?t=${SECRET_MASK}` };
 		const both = jsonBytes(raw, 1000).bytes + jsonBytes(masked, 1000).bytes;

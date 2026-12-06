@@ -81,9 +81,9 @@ function valuesKnownAtTrigger(
 
 /** 节点输出打码的结果（{@link WriteMasking.outputs}）。 */
 export interface MaskedOutputs {
-	/** 打码后的，存进 `tasks.outputs`。 */
+	/** 打码后的输出。 */
 	outputs: Record<string, unknown>;
-	/** 打码后和原样不一样时，留在副本里的原样的一份：`value` 是它，`keep()` 写进副本。 */
+	/** 副本里原样的一份。 */
 	copy?: { value: Record<string, unknown>; keep(): Promise<void> };
 }
 
@@ -205,10 +205,7 @@ export class WriteMasking {
 		return params;
 	}
 
-	/**
-	 * 节点的输出：`outputs` 是打码后的（存进 `tasks.outputs`）；和打码后不一样时，原样的一份留在副本里给下游解析：
-	 * `copy.value` 是这一份，`copy.keep()` 把它写进副本。这里只算，不写：写之前要先过运行的结果总量（run-input-quota.ts）。
-	 */
+	/** 节点的输出打码：返回打码后的输出，和打码后不一样时同时给出原样的一份。 */
 	async outputs(
 		step: Step,
 		run: RunRow,

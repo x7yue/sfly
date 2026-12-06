@@ -13,11 +13,7 @@ import type { ChainRow, RunRow, Step, TaskRow } from "./step.js";
  */
 export const queueTimeoutMs = (node: PackageNode) => effectiveQueueTimeout(node) * 1000;
 
-/**
- * 失败的任务可重试且还有重试次数时，在同一个 Agent 上排队下一次尝试（attempt + 1），返回 true；否则返回 false。
- * 已被停止的链不再重试（docs/SEMANTICS.md §4.1 第 4 条）。排队超时不合格的节点（升级前保存的版本里可能有）第一次尝试就没有排上队，
- * 走不到这里；防御性地不为它重试。
- */
+/** 失败的任务还有重试次数时，在同一个 Agent 上排队下一次尝试，返回是否排上。 */
 export async function queueRetry(
 	step: Step,
 	run: RunRow,

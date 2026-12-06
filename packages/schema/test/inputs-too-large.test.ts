@@ -105,16 +105,16 @@ describe("inputsTooLargeMessage", () => {
 	});
 });
 
-describe("shownName", () => {
+describe("节点显示名", () => {
 	const bytes = (text: string) => new TextEncoder().encode(text).length;
 
-	it("短名字原样；过长的截断并加省略号", () => {
+	it("节点显示名：基本情形", () => {
 		expect(shownName("sink")).toBe("sink");
 		expect(shownName("x".repeat(64))).toBe("x".repeat(64));
 		expect(shownName("x".repeat(65))).toBe(`${"x".repeat(64)}…`);
 	});
 
-	it("四字节字符的长名字也截短，不截断半个字符", () => {
+	it("节点显示名：场景 2", () => {
 		for (const name of ["𠮷".repeat(64), "𠮷".repeat(10_000), "节".repeat(500), "a𠮷".repeat(40)]) {
 			const shown = shownName(name);
 			expect(bytes(shown)).toBeLessThanOrEqual(SHOWN_NAME_MAX_BYTES);
@@ -125,7 +125,7 @@ describe("shownName", () => {
 		expect(shownName("𠮷".repeat(65))).toBe(`${"𠮷".repeat(63)}…`);
 	});
 
-	it("inputsTooLargeMessage 里的主语和输入名都经它：说明保持简短", () => {
+	it("节点显示名：节点输入总量说明", () => {
 		const text = inputsTooLargeMessage({
 			subject: `节点 ${"节".repeat(100_000)}`,
 			of: "message",

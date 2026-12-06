@@ -7,7 +7,7 @@ import {
 	StoredOrchestrationDocument,
 } from "../src/index.js";
 
-// 场景里节点的重试次数有上限：保存时拦下，读库时不拦（升级前保存的版本里可能已经有更大的值，读出来要能处理）。
+// 节点重试次数的校验夹具。
 const document = (retries: unknown, extra: Record<string, unknown> = {}) => ({
 	default_agent: "a",
 	nodes: [
@@ -18,14 +18,14 @@ const document = (retries: unknown, extra: Record<string, unknown> = {}) => ({
 	packages: { p: "1.0.0" },
 });
 
-describe("场景里节点的重试次数上限", () => {
-	it("保存：0、1 和上限本身可以", () => {
+describe("场景里节点的重试次数", () => {
+	it("重试次数的校验：基本情形", () => {
 		for (const ok of [0, 1, NODE_RETRIES_MAX]) {
 			expect(OrchestrationDocument.safeParse(document(ok)).success, String(ok)).toBe(true);
 		}
 	});
 
-	it("保存：超过上限被拒绝，错误信息写明是哪个节点、字段、范围、实际是多少，位置指到这个节点的 retries", () => {
+	it("重试次数的校验：场景 2", () => {
 		const parsed = OrchestrationDocument.safeParse(document(NODE_RETRIES_MAX + 1));
 
 		expect(parsed.success).toBe(false);
@@ -35,7 +35,7 @@ describe("场景里节点的重试次数上限", () => {
 		expect(issues[0]?.message).toBe("节点 work：retries 必须是 0 到 100 之间的整数，实际是 101");
 	});
 
-	it("保存：很大的值也是同一句；节点有显示名称时写「显示名称（节点 ID）」", () => {
+	it("重试次数的校验：场景 3", () => {
 		const parsed = OrchestrationDocument.safeParse(
 			document(Number.MAX_SAFE_INTEGER, { display_name: "重试很多次" }),
 		);
@@ -45,13 +45,13 @@ describe("场景里节点的重试次数上限", () => {
 		);
 	});
 
-	it("保存：原来的限制照旧（负数、小数、字符串、null）", () => {
+	it("重试次数的校验：场景 4", () => {
 		for (const bad of [-1, 2.5, "3", null, true]) {
 			expect(OrchestrationDocument.safeParse(document(bad)).success, String(bad)).toBe(false);
 		}
 	});
 
-	it("保存：超时、排队超时、重试次数都超限时各报一条，互不影响", () => {
+	it("重试次数的校验：场景 5", () => {
 		const parsed = OrchestrationDocument.safeParse(
 			document(NODE_RETRIES_MAX + 1, { timeout: 5_000_000_000, queue_timeout: 5_000_000_000 }),
 		);
@@ -63,14 +63,14 @@ describe("场景里节点的重试次数上限", () => {
 		]);
 	});
 
-	it("读库：超过上限的值照常读出来（旧版本里可能有）", () => {
+	it("重试次数的校验：场景 6", () => {
 		const parsed = StoredOrchestrationDocument.safeParse(document(1000));
 
 		expect(parsed.success).toBe(true);
 		expect(parsed.data?.nodes[1]).toMatchObject({ retries: 1000, always: false, inputs: {} });
 	});
 
-	it("isNodeRetries：0 到上限的整数合格，其余不合格", () => {
+	it("重试次数的校验：场景 7", () => {
 		for (const ok of [0, 1, 50, NODE_RETRIES_MAX]) expect(isNodeRetries(ok), String(ok)).toBe(true);
 		for (const bad of [
 			-1,
@@ -88,7 +88,7 @@ describe("场景里节点的重试次数上限", () => {
 		}
 	});
 
-	it("说明写明字段名 retries 和范围", () => {
+	it("重试次数的校验：场景 8", () => {
 		expect(nodeRetriesMessage("n", -1)).toBe(
 			"节点 n：retries 必须是 0 到 100 之间的整数，实际是 -1",
 		);

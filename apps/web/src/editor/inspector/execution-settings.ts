@@ -5,7 +5,7 @@ import {
 	QUEUE_TIMEOUT_MAX_SECONDS,
 } from "@sfly/schema";
 
-/** 包节点的执行设置：超时、重试次数、排队超时（取值范围和保存时的检查一致）。 */
+/** 包节点的执行设置：超时、重试次数、排队超时。 */
 export const SETTINGS = [
 	{
 		key: "timeout",
@@ -35,7 +35,7 @@ export const SETTINGS = [
 	},
 ] as const;
 
-/** 输入的数超过这一项的上限时的错误提示，没超过时为 undefined。 */
+/** 输入的数超出这一项范围时的错误提示。 */
 export function settingBoundError(
 	setting: { max?: number; unit?: string },
 	n: number,

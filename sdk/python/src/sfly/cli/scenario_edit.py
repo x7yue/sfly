@@ -540,11 +540,10 @@ def _document_problems(document: Any) -> list[str]:
     return [f"  {where[key]}: {message}" for key in sorted(found) for message in sorted(found[key])]
 
 
-#: 写了不合格的值时换成和控制面同一句中文的节点字段：
-#: 场景里节点写的超时（#476）、排队超时（#559）和重试次数。
+#: 写了不合格的值时换成和控制面同一句中文的节点字段。
 _LIMITED_NODE_FIELDS = ("timeout", "queue_timeout", "retries")
 
-#: 节点的重试次数的上限，和控制面的 `NODE_RETRIES_MAX` 一致。
+#: 节点重试次数的上限。
 MAX_RETRIES = 100
 
 

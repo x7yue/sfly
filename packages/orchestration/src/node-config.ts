@@ -69,12 +69,7 @@ export function queueTimeoutProblem(label: string, written: unknown): string | u
 	return queueTimeoutMessage(label, written);
 }
 
-/**
- * 场景里这个节点写的重试次数不合格（不是 0 到 100 之间的整数）时的说明，没写（`undefined`）或合格时为 undefined；
- * 写了 `null` 和别的不合格的值一样报出来（口径同 {@link nodeTimeoutProblem}）。
- * 派发时以配置错误失败（不重试）、触发前的预检阻断、画布的警告用同一句；保存时更早被拒绝，
- * 这里管的是升级前保存的、已经在库里的值。`label` 是节点（`显示名称（节点 ID）`）。
- */
+/** 节点的重试次数不合格时的说明，没写或合格时为 undefined。`label` 是节点显示名。 */
 export function nodeRetriesProblem(label: string, written: unknown): string | undefined {
 	if (written === undefined || isNodeRetries(written)) return undefined;
 	return nodeRetriesMessage(label, written);

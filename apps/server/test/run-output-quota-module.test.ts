@@ -1,4 +1,4 @@
-// 运行节点结果总量的写入函数：边界、副本一起计、两个总量互不拦、放不进时什么都不写、事务不是当前互斥执行里的就拒绝。
+// 运行节点结果总量的写入函数。
 import { randomUUID } from "node:crypto";
 import { jsonBytes, type StoredNode } from "@sfly/schema";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -56,7 +56,7 @@ describe("运行节点结果总量的写入函数", () => {
 			),
 		);
 
-	/** 当前运行的 [输入, 结果] 计数；没有这一行是 undefined。 */
+	/** 当前运行的输入和结果计数。 */
 	const used = async (): Promise<[number, number] | undefined> => {
 		const rows = await queryRows<{ i: string; o: string }>(
 			cp.database.url,
@@ -110,7 +110,7 @@ describe("运行节点结果总量的写入函数", () => {
 	});
 
 	describe("endTaskWithOutputs", () => {
-		it("上限恰好等于结果的大小：记下并预留；少一个字节：什么都不写，计数不变", async () => {
+		it("结果记账：边界 1", async () => {
 			await reset();
 			const ok = await running("o1");
 			const exact = quota({ outputLimitBytes: SIZE });
@@ -121,7 +121,6 @@ describe("运行节点结果总量的写入函数", () => {
 			expect(await row(ok)).toMatchObject({ status: "success", outputs: VALUE });
 			const over = await running("o2");
 			const less = quota({ outputLimitBytes: SIZE });
-			// 计数已经是 SIZE：再放一份就超过上限。
 			expect(
 				await step((s) => endTaskWithOutputs(s, { id: runId }, over, { outputs: VALUE }, less)),
 			).toBe(false);
@@ -129,7 +128,7 @@ describe("运行节点结果总量的写入函数", () => {
 			expect(await row(over)).toMatchObject({ status: "running", outputs: null });
 		});
 
-		it("副本里原样的一份一起计，放得进才写副本；放不进时不写副本", async () => {
+		it("结果记账：边界 2", async () => {
 			await reset();
 			const kept: string[] = [];
 			const copy = { value: VALUE, keep: async () => void kept.push("kept") };
@@ -156,7 +155,7 @@ describe("运行节点结果总量的写入函数", () => {
 			expect(await row(second)).toMatchObject({ status: "running" });
 		});
 
-		it("预留之后写入之前出错：整个事务回滚，副本没有写", async () => {
+		it("结果记账：事务", async () => {
 			await reset();
 			const id = await running("r1");
 			const kept: string[] = [];
@@ -175,8 +174,8 @@ describe("运行节点结果总量的写入函数", () => {
 		});
 	});
 
-	describe("两个总量互不拦", () => {
-		it("输入的计数已经超过（调小了上限）：只记结果的写入照常放行", async () => {
+	describe("输入总量和结果总量", () => {
+		it("两个总量：场景 1", async () => {
 			await reset();
 			await queryRows(
 				cp.database.url,
@@ -191,7 +190,7 @@ describe("运行节点结果总量的写入函数", () => {
 			expect(await used()).toEqual([1000, SIZE]);
 		});
 
-		it("结果的计数已经超过：只记输入的写入照常放行", async () => {
+		it("两个总量：场景 2", async () => {
 			await reset();
 			await queryRows(
 				cp.database.url,
@@ -205,7 +204,7 @@ describe("运行节点结果总量的写入函数", () => {
 			expect((await row(id))?.status).toBe("running");
 		});
 
-		it("两个总量都在上限里才预留；一个放不进时另一个也不加", async () => {
+		it("两个总量：场景 3", async () => {
 			await reset();
 			const n = { child: randomUUID(), task: randomUUID(), node: "z3" };
 			const out = await step((s) =>
@@ -226,7 +225,7 @@ describe("运行节点结果总量的写入函数", () => {
 	describe("insertSucceededTask", () => {
 		const entry = (id: string, node: string) => ({ ...taskRow(id, node), startedAt: new Date() });
 
-		it("新插入：预留结果；重放：什么都不预留；放不进：撤销插入", async () => {
+		it("结果记账：新增与重放", async () => {
 			await reset();
 			const id = randomUUID();
 			const q = quota({ outputLimitBytes: SIZE });
@@ -249,7 +248,7 @@ describe("运行节点结果总量的写入函数", () => {
 	});
 
 	describe("insertSubflowStart", () => {
-		it("任务的结果记进结果总量，只对真正插入的任务预留", async () => {
+		it("子流程入口：场景 1", async () => {
 			await reset();
 			const n = { child: randomUUID(), task: randomUUID(), node: "s1" };
 			const q = quota();
@@ -259,7 +258,7 @@ describe("运行节点结果总量的写入函数", () => {
 			expect(await used()).toEqual([2 * SIZE, SIZE]);
 		});
 
-		it("输入放不进时说是输入，输入和结果都放不进时也是输入；计数不变", async () => {
+		it("子流程入口：场景 2", async () => {
 			await reset();
 			const n = { child: randomUUID(), task: randomUUID(), node: "s2" };
 			const out = await step((s) =>
@@ -288,7 +287,7 @@ describe("运行节点结果总量的写入函数", () => {
 				[ids],
 			);
 
-		it("多个后续失败的文字：存下的文字合计和计数一致，存不下的存空", async () => {
+		it("失败文字记账：场景 1", async () => {
 			await reset();
 			const limit = 2000;
 			await queryRows(
@@ -330,7 +329,7 @@ describe("运行节点结果总量的写入函数", () => {
 			expect(limit + total + text).toBeGreaterThan(limit + FIXED_TEXT_MARGIN_BYTES);
 		});
 
-		it("固定的一句：超长的节点名先截短，含四字节字符的名字也一样", () => {
+		it("失败文字记账：节点显示名", () => {
 			for (const name of ["x".repeat(100_000), "𠮷".repeat(100_000), "节".repeat(65)]) {
 				const text = runOutputQuotaMessage({ node: name, limitBytes: 64 * 1024 * 1024 });
 				expect(Buffer.byteLength(text)).toBeLessThanOrEqual(512);
@@ -343,7 +342,7 @@ describe("运行节点结果总量的写入函数", () => {
 			}
 		});
 
-		it("普通的失败文字和结果：计数已经超过时放不进", async () => {
+		it("失败文字记账：场景 2", async () => {
 			await reset();
 			await queryRows(
 				cp.database.url,
@@ -376,7 +375,7 @@ describe("运行节点结果总量的写入函数", () => {
 			).toBe(false);
 		});
 
-		it("取消、停止的文字放不进时不换固定的一句，状态不变", async () => {
+		it("失败文字记账：取消与停止", async () => {
 			await reset();
 			await queryRows(
 				cp.database.url,
@@ -400,8 +399,8 @@ describe("运行节点结果总量的写入函数", () => {
 		});
 	});
 
-	describe("不是当前互斥执行里的状态迁移", () => {
-		it("没有登记的事务：记结果的写入函数都拒绝，什么都不写", async () => {
+	describe("事务检查", () => {
+		it("事务检查：场景 1", async () => {
 			await reset();
 			await database.db.transaction(async (tx) => {
 				const bare = { tx, now: new Date() } as unknown as Step;

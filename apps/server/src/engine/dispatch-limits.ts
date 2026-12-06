@@ -37,7 +37,7 @@ export interface DispatchLimits {
 	messageBytes: number;
 	/** 运行存下的节点输入总量的上限。 */
 	runInputBytes: number;
-	/** 运行存下的节点结果总量的上限。 */
+	/** 运行节点结果记账的上限。 */
 	runOutputBytes: number;
 }
 
@@ -59,7 +59,7 @@ export const runInputLimitOf = (
 	hooks: { limits?: Partial<DispatchLimits> } | undefined,
 ): number => hooks?.limits?.runInputBytes ?? configured ?? DEFAULT_DISPATCH_LIMITS.runInputBytes;
 
-/** 运行节点结果总量的上限。 */
+/** 运行节点结果记账的上限。 */
 export const runOutputLimitOf = (
 	configured: number | undefined,
 	hooks: { limits?: Partial<DispatchLimits> } | undefined,

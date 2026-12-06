@@ -4,7 +4,7 @@ import { chainInstances, runs, tasks } from "../db/schema.js";
 
 /**
  * 已结束运行里任务内容的重写（history-runs.ts）：只改状态不是 running 的运行的任务。
- * 这是对已有内容原样打码，不新增节点输入和结果，所以不占运行节点输入、结果的总量。
+ * 这是对已有内容原样打码，不新增节点输入和结果，所以不占运行节点输入、结果的记账。
  */
 export async function rewriteEndedTaskContent(
 	tx: Tx,

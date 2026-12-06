@@ -137,12 +137,7 @@ describe("写入点扫描：夹具", () => {
 		).toBe(true);
 	});
 
-	it.each([
-		"inputs",
-		"outputs",
-		"error_message",
-		"error_location",
-	])("受计量的列 %s：只写这一列的夹具（属性、静态文本）都报红，信息点名这一列", (column) => {
+	it.each(["inputs", "outputs", "error_message", "error_location"])("各列的夹具：%s", (column) => {
 		const messages = reds(scanned).map((f) => f.why);
 		expect(messages.some((m) => m.includes(`写 tasks.${column}`))).toBe(true);
 		expect(messages.some((m) => m.includes(`静态文本同时提到 tasks 和 ${column}`))).toBe(true);
@@ -239,7 +234,7 @@ describe("写入点扫描：真实源码", () => {
 		});
 	}, 120_000);
 
-	it("没有红：写 tasks.inputs、tasks.outputs 和 chain_instances.params 的位置都在放行表里，放行表里的项都还对得上", () => {
+	it("真实源码的写入点：放行表", () => {
 		expect(reds(scanned).map((f) => `${f.at} ${f.fn}: ${f.why}`)).toEqual([]);
 	});
 
@@ -285,7 +280,7 @@ describe("写入点扫描：真实源码", () => {
 		expect(importers("ended-run-rewrite")).toEqual(["src/secrets/history-runs.ts"]);
 	});
 
-	it("引擎里记终态任务的行类型不含 inputs、outputs、errorMessage、errorLocation，这条路径写不了输入、结果和失败文字", () => {
+	it("引擎里记终态任务的行类型", () => {
 		const { checker } = project;
 		const engine = sourceFiles().find((sf) => sf.fileName.endsWith("src/engine/engine.ts"));
 		expect(engine).toBeDefined();
@@ -307,7 +302,7 @@ describe("写入点扫描：真实源码", () => {
 		}
 	});
 
-	it("已有任务的终态（endTask）不带结果也不带文字：成功和带文字的终态只经记账模块", () => {
+	it("已有任务的终态（endTask）的类型", () => {
 		const { checker } = project;
 		const step = sourceFiles().find((sf) => sf.fileName.endsWith("src/engine/step.ts"));
 		expect(step).toBeDefined();

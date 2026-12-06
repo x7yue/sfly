@@ -28,17 +28,13 @@ const NAME_SHOWN_CHARS = 64;
 
 const mib = (bytes: number): string => (bytes / MIB).toFixed(2);
 
-/** 说明里显示的名字的长度封顶（UTF-8，含省略号）。 */
 export const SHOWN_NAME_MAX_BYTES = 256;
 
 const ELLIPSIS = "…";
 const ELLIPSIS_BYTES = 3;
 const encoder = new TextEncoder();
 
-/**
- * 说明里显示的名字（节点、输入的名字）：过长时截短，超出的部分换成省略号。节点 ID、子流程名称本身没有别的长度限制，
- * 写进说明之前都经这里。
- */
+/** 说明里显示的名字（节点、输入的名字）。 */
 export function shownName(name: string): string {
 	const chars = Array.from(name);
 	const base = chars.length > NAME_SHOWN_CHARS ? chars.slice(0, NAME_SHOWN_CHARS) : chars;

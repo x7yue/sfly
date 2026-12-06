@@ -1,5 +1,4 @@
-// 运行存下的节点结果总量：节点失败、取消带的文字（和位置）也计入；放得进照常存，放不进时按固定的一句、环境错误存（失败）
-// 或不存文字（取消），原文不落库。HTTP API + 讲真实 gRPC 的假 Agent + 真实 PostgreSQL。
+// 运行节点结果总量里的失败文字。
 import { jsonBytes, SECRET_MASK } from "@sfly/schema";
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
@@ -11,14 +10,14 @@ import { publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const EMPTY = jsonBytes({}, 1000).bytes;
-/** 二字节的字符 30 个：60 字节；字符数是 30。 */
+/** 失败文字用的字符串。 */
 const MESSAGE = "é".repeat(30);
 const LOCATION = "src/node.py:12";
 const TEXT = 60 + LOCATION.length;
 const TOKEN = "fake-token-4c1e9a7b";
 const fixed = (node: string, limit: number) =>
 	`节点 ${node} 的结果放不进这次运行的结果总量（上限 ${limit} 字节）。`;
-/** 固定的一句存下来的长度（它也计进总量）。 */
+/** 失败文字的大小。 */
 const fixedBytes = (node: string, limit: number) => Buffer.byteLength(fixed(node, limit));
 
 const entry = (secret = false): Node => ({
@@ -75,7 +74,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 	const failWith = async (message: string, location = LOCATION) =>
 		agent.fail(await agent.nextAssign(), message, undefined, undefined, location);
 
-	it("上限恰好等于文字的字节数：原样存并计入（按字节，不是字符数）；少一个字节：固定的一句、环境错误、位置置空，原文不落库", async () => {
+	it("失败文字记账：边界", async () => {
 		await start(EMPTY + TEXT);
 		const ok = await api.triggerOk(await api.orchestrationWith(withNode()), { p: "x" });
 		await failWith(MESSAGE);
@@ -106,7 +105,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 		expect(leak?.n).toBe("0");
 	});
 
-	it("环境错误不重试：有重试次数的节点放不进时只有一次尝试；放得进的失败照常重试", async () => {
+	it("失败文字记账：重试", async () => {
 		await start(EMPTY + TEXT - 1);
 		const run = await api.triggerOk(await api.orchestrationWith(withNode({ retries: 2 })), {
 			p: "x",
@@ -127,7 +126,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 		expect(second.attempt).toBe(2);
 	});
 
-	it("同一个运行里几次失败的文字累计：放不进的那次不增加计数", async () => {
+	it("失败文字记账：累计", async () => {
 		await start(EMPTY + TEXT + TEXT - 1);
 		const run = await api.triggerOk(await api.orchestrationWith(withNode({ retries: 1 })), {
 			p: "x",
@@ -140,7 +139,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 		expect(await used(run)).toBe(EMPTY + TEXT + fixedBytes("a", EMPTY + TEXT + TEXT - 1));
 	});
 
-	it("取消带的文字放不进：状态仍是已取消，文字不存；放得进时照存", async () => {
+	it("失败文字记账：取消", async () => {
 		await start(EMPTY + 59);
 		const run = await api.triggerOk(await api.orchestrationWith(withNode()), { p: "x" });
 		const task = await agent.nextAssign();
@@ -167,7 +166,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 		expect(await used(ok)).toBe(EMPTY + 60);
 	});
 
-	it("没有文字的失败不预留：总量已满时错误类型也不变", async () => {
+	it("失败文字记账：失败路径", async () => {
 		await start(EMPTY);
 		const run = await api.triggerOk(await api.orchestrationWith(withNode()), { p: "x" });
 		await failWith("", "");
@@ -176,7 +175,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 		expect(await used(run)).toBe(EMPTY);
 	});
 
-	it("计的是打码之后存的那份：恰好等于打码后的字节数时放得进，少一个字节放不进", async () => {
+	it("失败文字记账：场景 1", async () => {
 		const raw = `t=${TOKEN} ${MESSAGE}`;
 		const masked = `t=${SECRET_MASK} ${MESSAGE}`;
 		const bytes = Buffer.byteLength(masked) + LOCATION.length;
@@ -202,7 +201,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 		expect(await used(over)).toBe(EMPTY + fixedBytes("a", EMPTY + bytes - 1));
 	});
 
-	it("服务端自己生成的短原因也一样：总量占满时配置错误换成固定的一句、环境错误", async () => {
+	it("失败文字记账：场景 2", async () => {
 		const big = orchestration([[entry(), echo("a", { v: "${{ params.p }}" })]], []);
 		await start(EMPTY + 100_000, 10);
 		const open = await api.triggerOk(await api.orchestrationWith(big), { p: "x".repeat(50) });
@@ -220,7 +219,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 		expect(await used(full)).toBe(EMPTY + fixedBytes("a", EMPTY));
 	});
 
-	describe("固定的一句", () => {
+	describe("失败文字：节点显示名", () => {
 		const FIXED_MAX = 512;
 		const FIXED_RE = /^节点 .* 的结果放不进这次运行的结果总量（上限 \d+ 字节）。$/s;
 
@@ -234,9 +233,9 @@ describe("运行的节点结果总量里的失败文字", () => {
 		};
 
 		it.each([
-			["超长的节点 ID", "n".repeat(5000)],
-			["含四字节字符的超长节点 ID", "𠮷".repeat(3000)],
-		])("%s：固定的一句先截短，字节数不超过上界，计数等于它占的字节", async (_name, id) => {
+			["场景 1", "n".repeat(5000)],
+			["场景 2", "𠮷".repeat(3000)],
+		])("%s", async (_name, id) => {
 			const doc = orchestration([[entry(), echo(id, {})]], []);
 			const { run, row } = await failFull(doc, id);
 			expect(row?.error_kind).toBe("env_error");
@@ -248,7 +247,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 			expect(await used(run)).toBe(EMPTY + bytes);
 		});
 
-		it("超长的子流程名称：子流程入口节点放不进时同样截短", async () => {
+		it("节点显示名：子流程入口", async () => {
 			const long = "子".repeat(5000);
 			const doc = orchestration(
 				[
@@ -272,7 +271,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 		});
 	});
 
-	describe("服务端生成的失败文字随输入增长：长值的类型错误", () => {
+	describe("服务端生成的失败文字", () => {
 		const LONG = "z".repeat(50_000);
 		const OUT_A = jsonBytes({ v: LONG }, 1_000_000).bytes;
 		const strictDoc = (secret: boolean) => ({
@@ -311,7 +310,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 			return run;
 		};
 
-		it("放得进：整条说明计入，原样存", async () => {
+		it("服务端生成的失败文字：场景 1", async () => {
 			await startStrict(10 * 1024 * 1024);
 			const run = await trigger(false, "x");
 			const [row] = await stored(run, "b");
@@ -321,7 +320,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 			expect(await used(run)).toBe(EMPTY + OUT_A + bytes);
 		});
 
-		it("计的是打码之后存的那份：值里的 secret 换成掩码再计", async () => {
+		it("服务端生成的失败文字：场景 2", async () => {
 			await startStrict(10 * 1024 * 1024);
 			const run = await trigger(true, TOKEN);
 			const [row] = await stored(run, "b");
@@ -330,7 +329,7 @@ describe("运行的节点结果总量里的失败文字", () => {
 			expect(await used(run)).toBe(EMPTY + OUT_A + Buffer.byteLength(row?.error_message ?? ""));
 		});
 
-		it("总量放不进：换成固定的一句、环境错误，长值的原文不落库", async () => {
+		it("服务端生成的失败文字：场景 3", async () => {
 			const limit = EMPTY + OUT_A + 1000;
 			await startStrict(limit);
 			const run = await trigger(false, "x");

@@ -12,5 +12,5 @@ export const TASK_TOKEN_LENGTH = TOKEN_PREFIXES.task.length + 2 * TASK_TOKEN_RAN
 /** 运行节点输入总量的上限。 */
 export const DEFAULT_RUN_NODE_INPUT_LIMIT_BYTES = 64 * 1024 * 1024;
 
-/** 运行存下的节点结果总量的上限。 */
+/** 运行节点结果记账的上限。 */
 export const DEFAULT_RUN_NODE_OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024;

@@ -1,6 +1,4 @@
-// 节点的重试次数有上限：保存和检查拒绝（400，同一句话）；库里已有的超限版本在触发前的预检里报配置错误；
-// 已经触发的运行走到这个节点时它以 config_error 失败（不重试、不派发）；上限以内的最大值照常重试。
-// HTTP API + 讲真实 gRPC 的假 Agent + 真实 PostgreSQL。
+// 节点的重试次数。
 import { NODE_RETRIES_MAX } from "@sfly/schema";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -16,7 +14,7 @@ const MESSAGE = (label: string, actual: number = TOO_MANY) =>
 
 type NodeSpec = { id: string; retries?: number; display_name?: string };
 
-describe("节点的重试次数上限", () => {
+describe("节点的重试次数", () => {
 	let cp: TestControlPlane;
 	let api: ApiClient;
 	const agents: FakeAgent[] = [];
@@ -50,7 +48,7 @@ describe("节点的重试次数上限", () => {
 		packages: { stub: "1.0.0" },
 	});
 
-	/** 绕过保存校验，把已保存的版本里节点 `nodeId` 的重试次数改成 `value`：模拟升级前保存的版本。 */
+	/** 改写已保存版本里某个节点的重试次数。 */
 	const tamper = async (orchestrationId: string, nodeId: string, value: number) => {
 		const client = new pg.Client({ connectionString: cp.database.url });
 		await client.connect();
@@ -74,7 +72,7 @@ describe("节点的重试次数上限", () => {
 	};
 
 	describe("保存和检查", () => {
-		it("保存时被拒绝（400），错误信息写明是哪个节点、字段、范围、实际是多少", async () => {
+		it("保存：场景 1", async () => {
 			const id = await api.createOrchestration("重试超限");
 			const res = await api.post(`/orchestrations/${id}/versions`, {
 				base_version: 0,
@@ -86,7 +84,7 @@ describe("节点的重试次数上限", () => {
 			expect(body.error.message).toContain(MESSAGE("重试很多次（a）"));
 		});
 
-		it("检查（POST /check，sfly scenario check）和保存一样：400，同一句错误信息，没有保存", async () => {
+		it("检查：场景 1", async () => {
 			const id = await api.createOrchestration("重试超限检查");
 			const checked = await api.post(`/orchestrations/${id}/check`, {
 				document: scenario({ id: "a", retries: TOO_MANY }),
@@ -101,7 +99,7 @@ describe("节点的重试次数上限", () => {
 			).toHaveLength(0);
 		});
 
-		it("scenario edit 把别的字段改成合法值，但文档里已经有超限的重试次数：同样 400", async () => {
+		it("编辑：场景 1", async () => {
 			const id = await api.orchestrationWith(scenario({ id: "a", retries: 2 }));
 			await tamper(id, "a", TOO_MANY);
 			await cp.restart();
@@ -114,7 +112,7 @@ describe("节点的重试次数上限", () => {
 			expect(JSON.stringify(await res.json())).toContain(MESSAGE("a"));
 		});
 
-		it("上限本身可以保存，超过一的不行", async () => {
+		it("保存：场景 2", async () => {
 			const id = await api.orchestrationWith(scenario({ id: "a", retries: NODE_RETRIES_MAX }));
 			const head = await api.getJson<{ document: { nodes: Array<Record<string, unknown>> } }>(
 				`/orchestrations/${id}/head`,
@@ -130,8 +128,8 @@ describe("节点的重试次数上限", () => {
 		});
 	});
 
-	describe("库里已有的超限版本（升级前保存的）", () => {
-		it("读得出来；触发前的预检阻断，指到这个节点的 retries；触发被拒绝（400）", async () => {
+	describe("已保存版本中的重试次数", () => {
+		it("已保存版本：场景 1", async () => {
 			const id = await api.orchestrationWith(scenario({ id: "a", retries: 2 }));
 			await connect();
 			await tamper(id, "a", TOO_MANY);
@@ -154,7 +152,7 @@ describe("节点的重试次数上限", () => {
 			expect((await api.trigger(id)).status).toBe(400);
 		});
 
-		it("已经触发、前一个节点还在排队时版本里的值被改成超限：到这个节点时它以配置错误失败，没有派发，也不重试", async () => {
+		it("已保存版本：场景 2", async () => {
 			const id = await api.orchestrationWith(scenario({ id: "a" }, { id: "b", retries: 2 }));
 			await (await connect()).disconnect();
 			agents.length = 0;
@@ -177,13 +175,13 @@ describe("节点的重试次数上限", () => {
 			await agent.expectNoAssign();
 		});
 
-		it("失败后要重试，但版本里的重试次数是超限的值：下一次尝试在派发时以配置错误结束（有限次，不循环）", async () => {
+		it("已保存版本：场景 3", async () => {
 			const id = await api.orchestrationWith(scenario({ id: "a", retries: 2 }));
 			const first = await connect();
 			const runId = await api.triggerOk(id);
-			const assign = await first.nextAssign(); // 第一次尝试已经派发（升级前的运行）
+			const assign = await first.nextAssign();
 			await first.started(assign);
-			// 控制面停着的时候，把版本里的值改成超限；重启后 Agent 带着正在跑的任务重连，任务继续。
+			// 重启控制面时改写版本。
 			await cp.restart(() => tamper(id, "a", TOO_MANY));
 			agents.length = 0;
 			const agent = await FakeAgent.connect(cp.grpcUrl, {
@@ -204,8 +202,8 @@ describe("节点的重试次数上限", () => {
 		});
 	});
 
-	describe("上限以内", () => {
-		it("重试次数是上限的节点，失败后照常重试", async () => {
+	describe("重试", () => {
+		it("重试：场景 1", async () => {
 			const id = await api.orchestrationWith(scenario({ id: "a", retries: NODE_RETRIES_MAX }));
 			const agent = await connect();
 			const runId = await api.triggerOk(id);

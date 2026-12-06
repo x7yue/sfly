@@ -99,7 +99,7 @@ export const onAgent = (task: TaskRow) => (ON_AGENT as readonly string[]).includ
 const endClockOffset = (offset: ClockOffset | undefined) =>
 	offset ? { endClockOffsetMs: offset.offsetMs, endClockOffsetMeasuredAt: offset.measuredAt } : {};
 
-/** 任务结束时一起写的结束时间和时钟偏差（{@link endTask}、`endTaskWithOutputs`）。 */
+/** 任务结束时一起写的结束时间和时钟偏差。 */
 export const endedFields = (step: Step, endOffset: ClockOffset | undefined) => ({
 	endedAt: step.now,
 	...endClockOffset(endOffset),
@@ -143,15 +143,15 @@ export const cancelledFor = (run: RunRow, node: StoredNode | undefined) =>
 export const stoppedFor = (chain: ChainRow, node: StoredNode | undefined) =>
 	chain.stopTaskId !== null && (!node || !isAlways(node));
 
-/** 任务结束时写下的、不带文字也不带结果的终态（{@link endTask}）。带结果、带文字的终态经 `run-input-quota.ts` 写。 */
+/** 任务结束时写下的终态（{@link endTask}）。 */
 export interface TaskEnd {
 	status: "cancelled" | "stopped";
 	endOffset?: ClockOffset;
 }
 
 /**
- * 写下一个已有任务的、不带文字也不带结果的终态：已有任务（排过队、在 Agent 上执行过、或者内置节点已经开始的）的终态
- * 只经这里和 `run-input-quota.ts` 写（结束时间取这一步的时刻）。还没开始的节点直接记成终态是 Engine 的 `#insertEnded`。
+ * 写下一个已有任务的终态（结束时间取这一步的时刻）。
+ * 还没开始的节点直接记成终态是 Engine 的 `#insertEnded`。
  */
 export async function endTask(step: Step, taskId: string, end: TaskEnd): Promise<void> {
 	await step.tx

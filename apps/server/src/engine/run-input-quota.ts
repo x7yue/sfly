@@ -1,5 +1,4 @@
-// 运行存下的节点输入总量和结果总量（表 `run_quotas`）：这个文件里的函数是读写它的地方，节点输入、节点结果也经这里写入。
-// 每次写入前先原子地预留：预留不成功就不写，由调用方让节点失败。
+// 运行的节点输入和结果记账（表 `run_quotas`）：这个文件里的函数读写它。
 import { nodeNameWithId } from "@sfly/orchestration";
 import { jsonBytes, type StoredNode, shownName, utf8BytesWithin } from "@sfly/schema";
 import { eq, sql } from "drizzle-orm";
@@ -13,17 +12,16 @@ import { assertLiveStep } from "./step-guard.js";
 
 const MIB = 1024 * 1024;
 
-/** 固定的一句（结果放不进总量时失败任务存的文字）计入时的专用额外空间；普通结果和原文不能用。 */
 export const FIXED_TEXT_MARGIN_BYTES = 64 * 1024;
 
-/** 输入、结果两个总量的上限和测试注入口：`afterReserve` 在预留之后、写入之前调用。 */
+/** 节点输入、结果记账的上限和测试注入口。 */
 export interface RunQuota {
 	limitBytes: number;
 	outputLimitBytes: number;
 	afterReserve?: ((runId: string) => void | Promise<void>) | undefined;
 }
 
-/** 运行节点输入、结果总量的上限（派发的各项上限里取）和测试注入口。 */
+/** 运行记账的上限和测试注入口。 */
 export const quotaOf = (
 	limits: Pick<DispatchLimits, "runInputBytes" | "runOutputBytes">,
 	hooks: Pick<DispatchHooks, "afterReserve"> | undefined,
@@ -33,7 +31,7 @@ export const quotaOf = (
 	afterReserve: hooks?.afterReserve,
 });
 
-/** 同上，从配置的值（没有就用默认）和测试里换掉的上限取。 */
+/** 按配置取运行记账的上限。 */
 export const configuredQuota = (deps: {
 	runInputLimitBytes?: number | undefined;
 	runOutputLimitBytes?: number | undefined;
@@ -64,7 +62,7 @@ export function runInputQuotaMessage(args: {
 		: `节点 ${node} 的输入放不进这次运行的节点输入总量（上限 ${limit}），没有派发。`;
 }
 
-/** 节点结果放不进运行的总量时，节点失败的说明：只写节点和当前生效的上限，不含结果的任何部分。 */
+/** 节点结果记账不成功时，节点失败的说明。 */
 export function runOutputQuotaMessage(args: { node: string; limitBytes: number }): string {
 	return `节点 ${shownName(args.node)} 的结果放不进这次运行的结果总量（上限 ${limitText(args.limitBytes)}）。`;
 }
@@ -75,19 +73,16 @@ function sizeOf(value: unknown, limitBytes: number): number {
 	return size.complete ? size.bytes : limitBytes + 1;
 }
 
-/** 一次预留要加的量。 */
+/** 一次记账的量。 */
 interface Reservation {
 	inputs: number;
 	outputs: number;
 }
 
-/** 放不进的是哪个总量。 */
+/** 记账的两类：节点输入和节点结果。 */
 export type Over = "inputs" | "outputs";
 
-/**
- * 检查并预留：两个量都在各自上限以内就加到运行的计数上并返回 true，否则不改计数、返回放不进的那个总量。
- * 一个量是 0 时不看它的上限：输入的上限调小之后，不能因此拦下只记结果的写入，反过来也一样。
- */
+/** 记账：成功返回 true，否则返回超出的那一类。 */
 async function reserve(
 	tx: Tx,
 	runId: string,
@@ -107,7 +102,6 @@ async function reserve(
 		AND (${outputs}::bigint = 0 OR ${runQuotas.outputsBytes} + ${outputs}::bigint <= ${quota.outputLimitBytes}::bigint)
 		RETURNING ${sql.identifier("run_id")}`);
 	if (result.rows.length > 0) return true;
-	// 没预留成功时这一行（语句已经锁住它）的计数还是原来的，据此看是哪个总量放不下。
 	const [used] = await tx.select().from(runQuotas).where(eq(runQuotas.runId, runId));
 	return amount.inputs > 0 && (used?.inputsBytes ?? 0) + amount.inputs > quota.limitBytes
 		? "inputs"
@@ -187,11 +181,7 @@ export async function insertTaskWithInputs(
 	return out === REJECT ? "over" : out;
 }
 
-/**
- * 启动一个子流程实例：子流程实例的参数和异步任务节点的任务各存一份，任务的结果 `{chain_instance_id}` 也算进结果总量；
- * 只对真正插入的行预留，输入和结果在同一条语句里预留。总量放不下时撤销两次插入，返回放不进的总量 `{ over }`。
- * `child` 是新插入的子流程实例（重放时没有）。
- */
+/** 启动一个子流程实例：记下子流程实例的参数、异步任务节点的任务和它的结果。 */
 export async function insertSubflowStart(
 	step: Step,
 	run: Pick<RunRow, "id">,
@@ -241,10 +231,7 @@ export async function insertSubflowStart(
 	return out === REJECT ? { over } : out;
 }
 
-/**
- * 插入一个立即成功的任务（入口节点，结果 `{}`）：任务已经存在（重放）时什么都不做、不预留，返回 "exists"；
- * 插入了就把结果预留进结果总量，放不进时撤销这次插入，返回 "over"。
- */
+/** 插入一个立即成功的任务（入口节点）。 */
 export async function insertSucceededTask(
 	step: Step,
 	run: Pick<RunRow, "id">,
@@ -268,17 +255,14 @@ export async function insertSucceededTask(
 	return out === REJECT ? "over" : out;
 }
 
-/**
- * 已有任务成功结束，记下它的结果：结果（打码后存的一份，和打码后不一样时副本里原样的一份）放得进运行的结果总量就预留、
- * 写进副本和任务行，返回 true；放不进就什么都不写，返回 false（调用方让节点以环境错误失败）。
- */
+/** 已有任务成功结束，记下它的结果。 */
 export async function endTaskWithOutputs(
 	step: Step,
 	run: Pick<RunRow, "id">,
 	taskId: string,
 	end: {
 		outputs: Record<string, unknown>;
-		/** 副本里原样的一份：`value` 一起计入总量，`keep()` 在预留之后写进副本。 */
+		/** 副本里原样的一份。 */
 		copy?: { value: Record<string, unknown>; keep(): Promise<void> } | undefined;
 		endOffset?: ClockOffset | undefined;
 	},
@@ -298,7 +282,7 @@ export async function endTaskWithOutputs(
 	return true;
 }
 
-/** 带失败文字的终态：失败带类型、文字（和位置），取消、停止的文字可有可无。 */
+/** 带失败文字的终态。 */
 export type TaskEndText =
 	| {
 			status: "failed";
@@ -309,16 +293,10 @@ export type TaskEndText =
 	  }
 	| { status: "cancelled" | "stopped"; message?: string; endOffset?: ClockOffset };
 
-/** 文字的字节数；空串和没有都是 0。 */
 const textBytes = (text: string | undefined, limitBytes: number): number =>
 	text ? utf8BytesWithin(text, limitBytes).bytes : 0;
 
-/**
- * 已有任务带文字结束（失败、取消、停止），文字（打码后的、库里存的那一份）计进运行的结果总量，返回实际写下的错误类型
- * （取消、停止没有）：放得进就预留并原样写；放不进（失败）错误类型改成环境错误、文字改成固定的一句、位置置空，原文不写，
- * 固定的一句同样计入（{@link FIXED_TEXT_MARGIN_BYTES}），仍放不进就连它也不写（文字、位置都存空）；
- * 放不进（取消、停止）状态不变、文字不写。没有文字的不预留。
- */
+/** 已有任务带文字结束（失败、取消、停止），记下它的失败文字，返回实际写下的错误类型。 */
 export async function endTaskCounted(
 	step: Step,
 	run: Pick<RunRow, "id">,

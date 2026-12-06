@@ -252,7 +252,7 @@ export function createAssignContent(
 				inputsScanWork,
 			};
 		}
-		// 重试次数超过上限（升级前保存的版本里可能有，保存时已经拦了）：同样以配置错误失败，不重试，不进入下面的派发。
+		// 重试次数不合格的节点失败。
 		const retriesProblem = nodeRetriesProblem(nodeNameWithId(node), node.retries);
 		if (retriesProblem) {
 			return {

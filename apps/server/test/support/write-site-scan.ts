@@ -1,4 +1,4 @@
-// 写入点扫描：用 TypeScript 的类型检查器解析符号，找出所有写 `tasks.inputs`、`tasks.outputs`、`chain_instances.params` 的位置
+// 写入点扫描：用 TypeScript 的类型检查器解析符号，找出所有写受计量列的位置
 // （drizzle 的 update/insert 构建器，以及 execute/query/unsafe 的原始 SQL）。只认类型，不看语法形态：别名、解构、泛型都解析到表。
 // 判不出来的一律当作「无法证明」报红；放行表按（文件，函数）放行写入点，按（文件，函数，片段文本，次数）放行「无法证明」的 SQL 片段。
 import { readdirSync } from "node:fs";
@@ -80,7 +80,7 @@ export interface ScanOptions {
 	sqlAllow?: SqlAllowEntry[];
 }
 
-/** 受计量的表和列：每列有两个名字，`prop` 是 drizzle 表定义里的属性名（类型检查用），`column` 是 SQL 里的列名（文本检查用）。 */
+/** 受计量的表和列，每列有表定义里的属性名和 SQL 里的列名。 */
 interface Metered {
 	prop: string;
 	column: string;
@@ -217,7 +217,7 @@ export function scanWriteSites(options: ScanOptions): Finding[] {
 		findings.push({ at: loc(sf, node), fn, kind, why });
 	}
 
-	/** 参数里会不会写受计量的列：返回 "ok" | "hit"（类型里有这一列）| 原因（无法证明）。 */
+	/** 判断参数会不会写受计量的列。 */
 	function typeProves(expr: ts.Expression, col: string): string {
 		let e = expr;
 		while (ts.isParenthesizedExpression(e)) e = e.expression;

@@ -1,5 +1,4 @@
-// 运行节点结果总量：结果的预留停在写入之前时，同一运行上的取消和指标写入照常完成，没有新增的死锁。
-// HTTP API + 讲真实 gRPC 的假 Agent + 真实 PostgreSQL。
+// 运行节点结果总量：同一运行上的并发路径。
 import { jsonBytes } from "@sfly/schema";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
@@ -14,11 +13,11 @@ const OUT = { v: "y".repeat(60) };
 const SIZE = jsonBytes(OUT, 1000).bytes;
 const EMPTY = jsonBytes({}, 1000).bytes;
 
-describe("结果预留停在写入之前", () => {
+describe("同一运行上的并发", () => {
 	let cp: TestControlPlane;
 	let api: ApiClient;
 	let agent: FakeAgent;
-	/** 开着时，下一次预留之后停在这里（`reached` 到达），直到 `release()`。 */
+	/** 并发测试用的停顿点。 */
 	let gate: { reached: Promise<void>; release: () => void; hit: () => void; held: Promise<void> };
 	let armed = false;
 
@@ -76,7 +75,7 @@ describe("结果预留停在写入之前", () => {
 			)[0]?.n,
 		);
 
-	it("同一运行上的取消：两边都完成，计数等于入口结果加已记下的节点结果", async () => {
+	it("并发：取消", async () => {
 		const doc = orchestration(
 			[[{ id: "entry", kind: "entry", params: [param("p")] }, echo("a"), echo("b")]],
 			[],
@@ -100,7 +99,7 @@ describe("结果预留停在写入之前", () => {
 		expect(await used(run)).toBe(EMPTY + SIZE);
 	});
 
-	it("同一运行上的指标写入：两边都完成，指标照常写入", async () => {
+	it("并发：指标写入", async () => {
 		const doc = orchestration(
 			[
 				[{ id: "entry", kind: "entry", params: [] }, spawn("go"), echo("b"), echo("c")],

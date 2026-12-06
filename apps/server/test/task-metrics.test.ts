@@ -585,7 +585,7 @@ const LATER_COLUMNS: [string, string, string][] = [
 	// 0036（经哪个会话，#547）：运行和场景版本记着会话。当前代码触发运行、保存版本时都写 session_id。
 	["runs", "session_id", "uuid"],
 	["orchestration_versions", "session_id", "uuid"],
-	// 0044、0060（会话的勾选，#495）：当前代码新建、复制场景时写 session_id，触发运行时写 granted_agents（派发时读它）。
+	// 0044、0060（会话的勾选，#495）。
 	["orchestrations", "session_id", "uuid"],
 	["runs", "granted_agents", "text[]"],
 	["run_quotas", "outputs_bytes", "bigint DEFAULT 0 NOT NULL"],

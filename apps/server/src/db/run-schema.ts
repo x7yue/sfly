@@ -231,7 +231,7 @@ export const chainInstances = pgTable(
 	(t) => [index("chain_instances_run").on(t.runId)],
 );
 
-/** 运行存下的节点输入、结果总量（字节）：没有指向运行的外键，只有 `engine/run-input-quota.ts` 读写。 */
+/** 运行的节点输入、结果记账：没有指向运行的外键，只有 `engine/run-input-quota.ts` 读写。 */
 export const runQuotas = pgTable("run_quotas", {
 	runId: uuid("run_id").primaryKey(),
 	inputsBytes: bigint("inputs_bytes", { mode: "number" }).notNull().default(0),

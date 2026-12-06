@@ -264,7 +264,7 @@ const FIXTURES: Record<OrchestrationWarning["code"], Doc | { single: string }> =
 		[entry(), work("w1", { queue_timeout: 9_000_000_000_000 }), work("w2", { queue_timeout: 0 })],
 		chain("entry", "w1", "w2"),
 	),
-	// 每个节点最多一条（节点自己写的重试次数只有一个字段），指向不同的节点
+	// 重试次数的警告
 	retries_out_of_range: doc(
 		[entry(), work("w1", { retries: 1000 }), work("w2", { retries: -1 })],
 		chain("entry", "w1", "w2"),
