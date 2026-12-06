@@ -88,8 +88,10 @@ describe("保存和检查：节点的超时、排队超时不合格", () => {
 			document: document({ id: "a", timeout: 4294967295, queue_timeout: 1, retries: -1 }),
 		};
 
-		// retries 是别的问题：说明回到笼统的那一句，不把合格的 timeout、queue_timeout 当问题。
-		expect(messageOf("saveVersion", body)).toBe("document does not match the orchestration schema");
+		// 节点的重试次数不合格的情形。
+		const message = messageOf("saveVersion", body);
+		expect(message).toContain("retries");
+		expect(message).not.toContain("timeout");
 	});
 
 	it("不是包节点（别的种类写了 timeout）不按包节点的说明报", () => {

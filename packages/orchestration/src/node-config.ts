@@ -1,6 +1,8 @@
 import {
+	isNodeRetries,
 	isNodeTimeout,
 	isQueueTimeout,
+	nodeRetriesMessage,
 	nodeTimeoutMessage,
 	type OrchestrationNode,
 	queueTimeoutMessage,
@@ -65,6 +67,12 @@ export function effectiveQueueTimeout(node: { queue_timeout?: number | undefined
 export function queueTimeoutProblem(label: string, written: unknown): string | undefined {
 	if (written === undefined || isQueueTimeout(written)) return undefined;
 	return queueTimeoutMessage(label, written);
+}
+
+/** 节点的重试次数不合格时的说明，没写或合格时为 undefined。`label` 是节点显示名。 */
+export function nodeRetriesProblem(label: string, written: unknown): string | undefined {
+	if (written === undefined || isNodeRetries(written)) return undefined;
+	return nodeRetriesMessage(label, written);
 }
 
 /** 任务失败的错误类型（docs/SEMANTICS.md §3.3）。 */

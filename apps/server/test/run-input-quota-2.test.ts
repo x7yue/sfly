@@ -67,9 +67,7 @@ describe("同一运行上同时到达的预留", () => {
 								{ id: runId },
 								id,
 								VALUE,
-								{
-									limitBytes,
-								},
+								{ limitBytes, outputLimitBytes: 1 << 30 },
 							),
 						),
 					),

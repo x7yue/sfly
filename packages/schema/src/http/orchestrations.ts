@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { optionalLine } from "../display-text.js";
+import { isNodeRetries, nodeRetriesMessage } from "../node-retries.js";
 import { isNodeTimeout, nodeTimeoutMessage } from "../node-timeout.js";
 import {
 	OrchestrationDocument,
@@ -32,7 +33,7 @@ import { FeishuBotName } from "./feishu-bots.js";
  */
 
 /**
- * 保存的文档里节点写的超时、排队超时不合格的说明（每个这样的节点和字段一句，写明是哪个节点、字段、范围、实际的值，
+ * 保存的文档里节点写的超时、排队超时、重试次数不合格的说明（每个这样的节点和字段一句，写明是哪个节点、字段、范围、实际的值，
  * #476、#559、#576）：超过上限的、0、负数、小数、字符串……都是同一种说明，不只说「文档不符合 schema」。
  */
 function timeoutMessages(nodes: unknown): string[] {
@@ -44,12 +45,16 @@ function timeoutMessages(nodes: unknown): string[] {
 		const label = name ? `${name}（${id}）` : id;
 		const timeout = "timeout" in n ? n.timeout : undefined;
 		const queueTimeout = "queue_timeout" in n ? n.queue_timeout : undefined;
+		const retries = "retries" in n ? n.retries : undefined;
 		return [
 			...(timeout !== undefined && !isNodeTimeout(timeout)
 				? [nodeTimeoutMessage(label, timeout)]
 				: []),
 			...(queueTimeout !== undefined && !isQueueTimeout(queueTimeout)
 				? [queueTimeoutMessage(label, queueTimeout)]
+				: []),
+			...(retries !== undefined && !isNodeRetries(retries)
+				? [nodeRetriesMessage(label, retries)]
 				: []),
 		];
 	});
@@ -781,8 +786,8 @@ export const orchestrationsApi = {
 	/**
 	 * 恢复历史版本：用它的内容追加一个新版本（不改写历史），返回 201 与保存相同的响应。
 	 * 恢复不检查编辑起点：恢复后其他人基于旧版本的保存会得到 409。
-	 * 恢复也不过保存时的检查：升级前保存的版本里超限的超时、排队超时照样恢复（#576），响应的 `warnings` 里每个这样的字段一条
-	 * （`timeout_out_of_range`、`queue_timeout_out_of_range`）；要保存任何改动之前先把它们改成合格的值。
+	 * 恢复也不过保存时的检查：升级前保存的版本里超限的超时、排队超时、重试次数照样恢复（#576），响应的 `warnings` 里每个这样的字段一条
+	 * （`timeout_out_of_range`、`queue_timeout_out_of_range`、`retries_out_of_range`）；要保存任何改动之前先把它们改成合格的值。
 	 * 例外是入口参数叫 `__proto__` 的版本（升级前保存的）：新版本不允许这个名字，不恢复，400 `invalid_document`。
 	 * 场景文档有大小上限，超过时 400 `invalid_document`。版本冲突时 409 `version_conflict`（没有 details）。
 	 */

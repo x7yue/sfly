@@ -84,7 +84,7 @@ describe("运行的节点输入总量", () => {
 		expect(node.error?.message).toContain(`${SIZE - 1} 字节`);
 		const [row] = await taskRows(cp.database.url, run, "a");
 		expect(row?.inputs).toBeNull();
-		expect(await used(run)).toBeUndefined();
+		expect(await used(run)).toBe(0);
 	});
 
 	it("控制面选项给的上限生效，整数 MiB 的上限在错误里写 MiB", async () => {
@@ -229,7 +229,7 @@ describe("运行的节点输入总量", () => {
 		expect(node.error?.message).toContain(`${2 * params - 1} 字节`);
 		const view = await api.run(run);
 		expect(view.chains).toHaveLength(1);
-		expect(await used(run)).toBeUndefined();
+		expect(await used(run)).toBe(0);
 		const children = await queryRows(
 			cp.database.url,
 			"select 1 from chain_instances where run_id = $1 and depth > 0",

@@ -99,6 +99,12 @@ export const onAgent = (task: TaskRow) => (ON_AGENT as readonly string[]).includ
 const endClockOffset = (offset: ClockOffset | undefined) =>
 	offset ? { endClockOffsetMs: offset.offsetMs, endClockOffsetMeasuredAt: offset.measuredAt } : {};
 
+/** 任务结束时一起写的结束时间和时钟偏差。 */
+export const endedFields = (step: Step, endOffset: ClockOffset | undefined) => ({
+	endedAt: step.now,
+	...endClockOffset(endOffset),
+});
+
 /** 运行是否已被取消；强制取消时 always 节点也不再执行（docs/SEMANTICS.md §3.4）。 */
 export const cancelling = (run: RunRow) => run.cancelRequestedAt !== null;
 export const forced = (run: RunRow) => run.cancelForcedAt !== null;
@@ -138,40 +144,19 @@ export const stoppedFor = (chain: ChainRow, node: StoredNode | undefined) =>
 	chain.stopTaskId !== null && (!node || !isAlways(node));
 
 /** 任务结束时写下的终态（{@link endTask}）。 */
-export type TaskEnd =
-	| { status: "success"; outputs: Record<string, unknown>; endOffset?: ClockOffset }
-	| {
-			status: "failed";
-			kind: ErrorKind;
-			message: string;
-			location?: string | undefined;
-			endOffset?: ClockOffset;
-	  }
-	| { status: "cancelled" | "stopped"; message?: string; endOffset?: ClockOffset };
+export interface TaskEnd {
+	status: "cancelled" | "stopped";
+	endOffset?: ClockOffset;
+}
 
 /**
- * 写下一个已有任务的终态：已有任务（排过队、在 Agent 上执行过、或者内置节点已经开始的）的终态只经这里写（结束时间取这一步的时刻）。
+ * 写下一个已有任务的终态（结束时间取这一步的时刻）。
  * 还没开始的节点直接记成终态是 Engine 的 `#insertEnded`。
  */
 export async function endTask(step: Step, taskId: string, end: TaskEnd): Promise<void> {
-	const ended = { endedAt: step.now, ...endClockOffset(end.endOffset) };
-	const fields =
-		end.status === "success"
-			? { status: end.status, outputs: end.outputs }
-			: end.status === "failed"
-				? {
-						status: end.status,
-						errorKind: end.kind,
-						errorMessage: end.message,
-						errorLocation: end.location || null,
-					}
-				: {
-						status: end.status,
-						...(end.message === undefined ? {} : { errorMessage: end.message }),
-					};
 	await step.tx
 		.update(tasks)
-		.set({ ...fields, ...ended })
+		.set({ status: end.status, ...endedFields(step, end.endOffset) })
 		.where(eq(tasks.id, taskId));
 }
 

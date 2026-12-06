@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inputsTooLargeMessage } from "../src/inputs-too-large.js";
+import { inputsTooLargeMessage, SHOWN_NAME_MAX_BYTES, shownName } from "../src/inputs-too-large.js";
 
 const base = { subject: "节点 sink（pkg/sink）", of: "message", limit: 4_194_304 } as const;
 const MIB = 1024 * 1024;
@@ -102,5 +102,39 @@ describe("inputsTooLargeMessage", () => {
 			more: true,
 		});
 		expect(none).toContain("还有其他输入没有统计");
+	});
+});
+
+describe("节点显示名", () => {
+	const bytes = (text: string) => new TextEncoder().encode(text).length;
+
+	it("节点显示名：基本情形", () => {
+		expect(shownName("sink")).toBe("sink");
+		expect(shownName("x".repeat(64))).toBe("x".repeat(64));
+		expect(shownName("x".repeat(65))).toBe(`${"x".repeat(64)}…`);
+	});
+
+	it("节点显示名：场景 2", () => {
+		for (const name of ["𠮷".repeat(64), "𠮷".repeat(10_000), "节".repeat(500), "a𠮷".repeat(40)]) {
+			const shown = shownName(name);
+			expect(bytes(shown)).toBeLessThanOrEqual(SHOWN_NAME_MAX_BYTES);
+			expect(shown).not.toContain("\uFFFD");
+			expect(Array.from(shown).length).toBeLessThanOrEqual(65);
+		}
+		expect(shownName("𠮷".repeat(64))).toBe("𠮷".repeat(64));
+		expect(shownName("𠮷".repeat(65))).toBe(`${"𠮷".repeat(63)}…`);
+	});
+
+	it("节点显示名：节点输入总量说明", () => {
+		const text = inputsTooLargeMessage({
+			subject: `节点 ${"节".repeat(100_000)}`,
+			of: "message",
+			size: 10,
+			exact: true,
+			limit: 5,
+			inputs: [{ name: "𠮷".repeat(100_000), bytes: 10, exact: true }],
+			unlisted: 0,
+		});
+		expect(bytes(text)).toBeLessThan(1500);
 	});
 });

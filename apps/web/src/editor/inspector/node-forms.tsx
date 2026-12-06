@@ -1,10 +1,8 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 引用语法就是 ${{ ... }}，不是模板字符串
 import {
 	dispatchTarget,
-	NODE_DEFAULTS,
 	type NodeTypeIo,
 	orderedInputs,
-	RETRYABLE_ERROR_KINDS,
 	schemaDescription,
 	stopCandidates,
 } from "@sfly/orchestration";
@@ -12,9 +10,7 @@ import {
 	type AgentView,
 	DEV_VERSION,
 	type FeishuBotView,
-	NODE_TIMEOUT_MAX_SECONDS,
 	type PackageSummary,
-	QUEUE_TIMEOUT_MAX_SECONDS,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { useRef } from "react";
@@ -33,6 +29,7 @@ import { Switch } from "@/components/ui/switch";
 import { agentsWithDev, type FormPending } from "../catalog";
 import { draftKey, useFieldErrors, useParsedField } from "../field-drafts";
 import { AgentSelect } from "./AgentSelect";
+import { SETTINGS, settingBoundError } from "./execution-settings";
 import { Field, SectionTitle } from "./fields";
 import {
 	InsertReferenceGlyph,
@@ -198,32 +195,6 @@ export function PackageParams({
 	);
 }
 
-const SETTINGS = [
-	{
-		key: "timeout",
-		label: "超时",
-		min: 1,
-		max: NODE_TIMEOUT_MAX_SECONDS,
-		placeholder: `${NODE_DEFAULTS.timeout}（默认，秒）`,
-		help: "从任务开始运行时计时",
-	},
-	{
-		key: "retries",
-		label: "重试次数",
-		min: 0,
-		placeholder: `${NODE_DEFAULTS.retries}（默认）`,
-		help: `只对 ${RETRYABLE_ERROR_KINDS.join(" / ")} 重试`,
-	},
-	{
-		key: "queue_timeout",
-		label: "排队超时",
-		min: 1,
-		max: QUEUE_TIMEOUT_MAX_SECONDS,
-		placeholder: `${NODE_DEFAULTS.queue_timeout}（默认，秒）`,
-		help: "等待 Agent 空闲槽位的最长时间",
-	},
-] as const;
-
 /** 执行设置：超时、重试次数、排队超时（包节点），always（包节点、停止子流程）。 */
 export function ExecutionSettings({
 	id,
@@ -293,7 +264,14 @@ function SettingField({
 	onChange,
 }: {
 	fieldKey: string;
-	setting: { label: string; min: number; max?: number; placeholder: string; help: string };
+	setting: {
+		label: string;
+		min: number;
+		max?: number;
+		unit?: string;
+		placeholder: string;
+		help: string;
+	};
 	value: number | undefined;
 	/** 这个字段已存下来的值有什么问题（来自检查的警告）；输入时的错误（`field.error`）优先。 */
 	problems: readonly string[];
@@ -309,9 +287,8 @@ function SettingField({
 			if (!Number.isInteger(n) || n < setting.min) {
 				return { error: setting.min > 0 ? "需要正整数" : "需要非负整数" };
 			}
-			if (setting.max !== undefined && n > setting.max) {
-				return { error: `不能超过 ${setting.max}（秒）` };
-			}
+			const bound = settingBoundError(setting, n);
+			if (bound !== undefined) return { error: bound };
 			return { value: n };
 		},
 		onChange,

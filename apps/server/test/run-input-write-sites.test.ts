@@ -22,6 +22,9 @@ const REAL_ALLOW = [
 	`${QUOTA}:recordTaskInputs`,
 	`${QUOTA}:insertTaskWithInputs`,
 	`${QUOTA}:insertSubflowStart`,
+	`${QUOTA}:insertSucceededTask`,
+	`${QUOTA}:endTaskWithOutputs`,
+	`${QUOTA}:endTaskCounted`,
 	`${REWRITE}:rewriteEndedTaskContent+where-runs`,
 	`${REWRITE}:rewriteEndedChainParams+where-runs`,
 	"src/engine/engine.ts:trigger+depth-zero",
@@ -76,6 +79,20 @@ const ROUND5_WHY: Record<string, string> = {
 	"67-wrapped-pieces": NAMES_TASKS,
 	"68-literal-inside-unproven-call": NAMES_TASKS,
 	"69-line-comments-split-names": NAMES_TASKS,
+	"70-outputs-direct-set": "写 tasks.outputs",
+	"71-outputs-insert": "写 tasks.outputs",
+	"72-outputs-computed-key": "写 tasks.outputs",
+	"73-outputs-text-update": "静态文本同时提到 tasks 和 outputs",
+	"74-outputs-text-concat": "静态文本同时提到 tasks 和 outputs",
+	"75-outputs-spread-typed": "写 tasks.outputs",
+	"76-error-message-set": "写 tasks.error_message",
+	"77-error-location-insert": "写 tasks.error_location",
+	"78-error-message-text-update": "静态文本同时提到 tasks 和 error_message",
+	"79-error-location-text-concat": "静态文本同时提到 tasks 和 error_location",
+	"80-error-message-spread-typed": "写 tasks.error_message",
+	"81-error-location-set": "写 tasks.error_location",
+	"82-error-location-text-update": "静态文本同时提到 tasks 和 error_location",
+	"83-error-location-spread-typed": "写 tasks.error_location",
 };
 
 const reds = (findings: Finding[]) => findings.filter((f) => f.kind === "red");
@@ -100,7 +117,7 @@ describe("写入点扫描：夹具", () => {
 
 	it("夹具齐全：基底之外每种写法一个文件", () => {
 		expect(cases[0]).toMatch(/^00-/);
-		expect(cases.length).toBeGreaterThanOrEqual(70);
+		expect(cases.length).toBeGreaterThanOrEqual(79);
 	});
 
 	it("基底文件里的合法写法全部通过，没有红", () => {
@@ -118,6 +135,12 @@ describe("写入点扫描：夹具", () => {
 			messages.some((m) => m.includes(why)),
 			messages.join("\n"),
 		).toBe(true);
+	});
+
+	it.each(["inputs", "outputs", "error_message", "error_location"])("各列的夹具：%s", (column) => {
+		const messages = reds(scanned).map((f) => f.why);
+		expect(messages.some((m) => m.includes(`写 tasks.${column}`))).toBe(true);
+		expect(messages.some((m) => m.includes(`静态文本同时提到 tasks 和 ${column}`))).toBe(true);
 	});
 
 	it("放行的写入点里新写的原始 SQL 照样按文本检查报红，不被写入点的放行盖过", () => {
@@ -211,7 +234,7 @@ describe("写入点扫描：真实源码", () => {
 		});
 	}, 120_000);
 
-	it("没有红：写 tasks.inputs 和 chain_instances.params 的位置都在放行表里，放行表里的项都还对得上", () => {
+	it("真实源码的写入点：放行表", () => {
 		expect(reds(scanned).map((f) => `${f.at} ${f.fn}: ${f.why}`)).toEqual([]);
 	});
 
@@ -221,7 +244,10 @@ describe("写入点扫描：真实源码", () => {
 			.map((f) => `${f.at.split(":")[0]}:${f.fn}`);
 		expect([...new Set(writes)].sort()).toEqual(
 			[
+				`${QUOTA}:endTaskWithOutputs`,
+				`${QUOTA}:endTaskCounted`,
 				`${QUOTA}:insertSubflowStart`,
+				`${QUOTA}:insertSucceededTask`,
 				`${QUOTA}:insertTaskWithInputs`,
 				`${QUOTA}:recordTaskInputs`,
 				`${REWRITE}:rewriteEndedChainParams`,
@@ -254,7 +280,7 @@ describe("写入点扫描：真实源码", () => {
 		expect(importers("ended-run-rewrite")).toEqual(["src/secrets/history-runs.ts"]);
 	});
 
-	it("引擎里记终态任务的行类型不含 inputs，这条路径写不了输入", () => {
+	it("引擎里记终态任务的行类型", () => {
 		const { checker } = project;
 		const engine = sourceFiles().find((sf) => sf.fileName.endsWith("src/engine/engine.ts"));
 		expect(engine).toBeDefined();
@@ -269,6 +295,39 @@ describe("写入点扫描：真实源码", () => {
 		const type = checker.getTypeAtLocation(row as ts.ParameterDeclaration);
 		const parts = type.isIntersection() || type.isUnion() ? type.types : [type];
 		expect(parts.some((t) => t.getStringIndexType() !== undefined)).toBe(false);
-		for (const t of parts) expect(checker.getPropertyOfType(t, "inputs")).toBeUndefined();
+		for (const t of parts) {
+			for (const name of ["inputs", "outputs", "errorMessage", "errorLocation"]) {
+				expect(checker.getPropertyOfType(t, name)).toBeUndefined();
+			}
+		}
+	});
+
+	it("已有任务的终态（endTask）的类型", () => {
+		const { checker } = project;
+		const step = sourceFiles().find((sf) => sf.fileName.endsWith("src/engine/step.ts"));
+		expect(step).toBeDefined();
+		let end: ts.ParameterDeclaration | undefined;
+		const visit = (node: ts.Node) => {
+			if (ts.isFunctionDeclaration(node) && node.name?.text === "endTask") {
+				end = node.parameters.find((p) => p.name.getText() === "end");
+			}
+			ts.forEachChild(node, visit);
+		};
+		if (step) visit(step);
+		expect(end).toBeDefined();
+		const type = checker.getTypeAtLocation(end as ts.ParameterDeclaration);
+		const parts = type.isUnion() ? type.types : [type];
+		for (const t of parts) {
+			for (const name of ["outputs", "kind", "message", "location"]) {
+				expect(checker.getPropertyOfType(t, name)).toBeUndefined();
+			}
+			expect(t.getStringIndexType()).toBeUndefined();
+		}
+		const statuses = parts.map((t) =>
+			checker.typeToString(
+				checker.getTypeOfSymbol(checker.getPropertyOfType(t, "status") as ts.Symbol),
+			),
+		);
+		expect(statuses).not.toContain('"success"');
 	});
 });

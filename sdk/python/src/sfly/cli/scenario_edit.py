@@ -540,14 +540,17 @@ def _document_problems(document: Any) -> list[str]:
     return [f"  {where[key]}: {message}" for key in sorted(found) for message in sorted(found[key])]
 
 
-#: 写了不合格的值时换成和控制面同一句中文的节点字段：场景里节点写的超时（#476）和排队超时（#559）。
-_LIMITED_NODE_FIELDS = ("timeout", "queue_timeout")
+#: 写了不合格的值时换成和控制面同一句中文的节点字段。
+_LIMITED_NODE_FIELDS = ("timeout", "queue_timeout", "retries")
+
+#: 节点重试次数的上限。
+MAX_RETRIES = 100
 
 
 def _message(error: ValidationError, document: Any) -> str:
-    """JSON Schema 的错误信息；节点的 `timeout`、`queue_timeout` 不合格（超过上限、0、负数、小数、
-    字符串……）时换成和控制面、`sfly build` 同一句中文（写明是哪个节点、字段、范围、实际的值，
-    #476、#559、#576）。"""
+    """JSON Schema 的错误信息；节点的 `timeout`、`queue_timeout`、`retries` 不合格
+    （超过上限、0、负数、小数、字符串……）时换成和控制面、`sfly build` 同一句中文
+    （写明是哪个节点、字段、范围、实际的值，#476、#559、#576）。"""
     path = list(error.absolute_path)
     nodes = document.get("nodes") if isinstance(document, dict) else None
     if (
@@ -565,6 +568,11 @@ def _message(error: ValidationError, document: Any) -> str:
         node_id = node_id if isinstance(node_id, str) else "?"
         name = node.get("display_name")
         label = f"{name}（{node_id}）" if isinstance(name, str) and name else node_id
+        if path[2] == "retries":
+            return (
+                f"节点 {label}：retries 必须是 0 到 {MAX_RETRIES} 之间的整数，"
+                f"实际是 {value_text(error.instance)}"
+            )
         return (
             f"节点 {label}：{path[2]} 必须是 1 到 {MAX_TIMEOUT_SECONDS} 之间的正整数（秒），"
             f"实际是 {value_text(error.instance)}"

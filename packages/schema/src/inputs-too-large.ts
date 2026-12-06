@@ -28,10 +28,25 @@ const NAME_SHOWN_CHARS = 64;
 
 const mib = (bytes: number): string => (bytes / MIB).toFixed(2);
 
-const shownName = (name: string): string => {
+export const SHOWN_NAME_MAX_BYTES = 256;
+
+const ELLIPSIS = "…";
+const ELLIPSIS_BYTES = 3;
+const encoder = new TextEncoder();
+
+/** 说明里显示的名字（节点、输入的名字）。 */
+export function shownName(name: string): string {
 	const chars = Array.from(name);
-	return chars.length > NAME_SHOWN_CHARS ? `${chars.slice(0, NAME_SHOWN_CHARS).join("")}…` : name;
-};
+	const base = chars.length > NAME_SHOWN_CHARS ? chars.slice(0, NAME_SHOWN_CHARS) : chars;
+	let bytes = encoder.encode(base.join("")).length;
+	const cut = chars.length > base.length;
+	if (!cut && bytes <= SHOWN_NAME_MAX_BYTES) return name;
+	while (bytes + ELLIPSIS_BYTES > SHOWN_NAME_MAX_BYTES) {
+		const last = base.pop() ?? "";
+		bytes -= encoder.encode(last).length;
+	}
+	return `${base.join("")}${ELLIPSIS}`;
+}
 
 /**
  * 输入太大时的失败说明：只有大小，没有任何值。派发前的检查（apps/server）和解析输入时的字节检查共用这一份文字，
@@ -42,7 +57,7 @@ export function inputsTooLargeMessage(summary: InputsTooLargeSummary): string {
 	const atLeast = exact ? "" : "至少";
 	const what = of === "message" ? "派发消息" : "输入合计";
 	const head =
-		`${subject}的输入太大，没有派发：${what}${atLeast} ${size} 字节（约 ${mib(size)} MiB），` +
+		`${shownName(subject)}的输入太大，没有派发：${what}${atLeast} ${size} 字节（约 ${mib(size)} MiB），` +
 		`超过上限 ${limit} 字节（${mib(limit)} MiB，Agent 一次最多收这么多）。`;
 	const fix =
 		"把大的数据存成产物（ctx.artifacts.save），输入里传产物引用；或者把节点拆开，每个只接需要的输出。";

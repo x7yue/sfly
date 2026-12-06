@@ -8643,9 +8643,9 @@
                               "exclusiveMinimum": 0
                             },
                             "retries": {
+                              "maximum": 100,
                               "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
+                              "minimum": 0
                             },
                             "queue_timeout": {
                               "maximum": 4294967295,
@@ -9213,9 +9213,9 @@
                           "exclusiveMinimum": 0
                         },
                         "retries": {
+                          "maximum": 100,
                           "type": "integer",
-                          "minimum": 0,
-                          "maximum": 9007199254740991
+                          "minimum": 0
                         },
                         "queue_timeout": {
                           "maximum": 4294967295,
@@ -9752,9 +9752,9 @@
                                   "exclusiveMinimum": 0
                                 },
                                 "retries": {
+                                  "maximum": 100,
                                   "type": "integer",
-                                  "minimum": 0,
-                                  "maximum": 9007199254740991
+                                  "minimum": 0
                                 },
                                 "queue_timeout": {
                                   "maximum": 4294967295,
@@ -10620,9 +10620,9 @@
                           "exclusiveMinimum": 0
                         },
                         "retries": {
+                          "maximum": 100,
                           "type": "integer",
-                          "minimum": 0,
-                          "maximum": 9007199254740991
+                          "minimum": 0
                         },
                         "queue_timeout": {
                           "maximum": 4294967295,
@@ -11658,9 +11658,9 @@
                       "exclusiveMinimum": 0
                     },
                     "retries": {
+                      "maximum": 100,
                       "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
+                      "minimum": 0
                     },
                     "queue_timeout": {
                       "maximum": 4294967295,
@@ -12181,9 +12181,9 @@
                                   "exclusiveMinimum": 0
                                 },
                                 "retries": {
+                                  "maximum": 100,
                                   "type": "integer",
-                                  "minimum": 0,
-                                  "maximum": 9007199254740991
+                                  "minimum": 0
                                 },
                                 "queue_timeout": {
                                   "maximum": 4294967295,
@@ -13081,9 +13081,9 @@
                       "exclusiveMinimum": 0
                     },
                     "retries": {
+                      "maximum": 100,
                       "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
+                      "minimum": 0
                     },
                     "queue_timeout": {
                       "maximum": 4294967295,
@@ -14111,9 +14111,9 @@
                               "exclusiveMinimum": 0
                             },
                             "retries": {
+                              "maximum": 100,
                               "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
+                              "minimum": 0
                             },
                             "queue_timeout": {
                               "maximum": 4294967295,
@@ -14724,9 +14724,9 @@
                                   "exclusiveMinimum": 0
                                 },
                                 "retries": {
+                                  "maximum": 100,
                                   "type": "integer",
-                                  "minimum": 0,
-                                  "maximum": 9007199254740991
+                                  "minimum": 0
                                 },
                                 "queue_timeout": {
                                   "maximum": 4294967295,
