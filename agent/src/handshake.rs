@@ -13,6 +13,9 @@ use crate::proto::{
 };
 use crate::{capabilities, clock, environment, secret};
 
+/// Agent 收一条消息的大小上限，和控制面一侧的 `MAX_SERVER_MESSAGE_BYTES` 保持一致。
+pub const MAX_SERVER_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
+
 /// 已完成握手的连接。
 pub struct Connection {
     pub welcome: Welcome,
@@ -51,7 +54,8 @@ pub async fn connect(config: &Config, content: HelloContent) -> anyhow::Result<C
                 "connect to control plane at {}",
                 secret::without_userinfo(&config.server)
             )
-        })?;
+        })?
+        .max_decoding_message_size(MAX_SERVER_MESSAGE_BYTES);
 
     let (outbound, rx) = mpsc::channel(64);
     let now = clock::Reading::now();

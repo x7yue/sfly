@@ -496,14 +496,18 @@ export class SecretSet {
 	 * 算标准写法要排序、写出全部文本，读取运行时每个对象和数组都问一遍，所以先用便宜的办法排除：元素或键的个数，
 	 * 再是紧凑写法的长度（排序不改变长度），都对得上才算标准写法再比。
 	 */
-	equalsContainer(value: object): boolean {
+	equalsContainer(value: object, tally?: MaskTally): boolean {
 		if (this.containers.size === 0) return false;
 		if (this.#shapesKnown) {
 			const size = Array.isArray(value) ? value.length : definedKeys(value);
 			if (!(Array.isArray(value) ? this.#arraySizes : this.#objectSizes).has(size)) return false;
-			if (!this.#containerLengths.has(JSON.stringify(value).length)) return false;
+			const length = JSON.stringify(value).length;
+			if (tally) charge(tally, length);
+			if (!this.#containerLengths.has(length)) return false;
 		}
-		return this.containers.has(canonicalJson(value));
+		const canonical = canonicalJson(value);
+		if (tally) charge(tally, canonical.length);
+		return this.containers.has(canonical);
 	}
 
 	/**
@@ -896,28 +900,49 @@ export function maskParams(
 export function maskRecord<T extends Record<string, unknown> | null | undefined>(
 	record: T,
 	secrets: SecretSet,
+	tally?: MaskTally,
 ): T {
 	if (!record) return record;
 	return unchangedOr(
 		record,
-		Object.entries(record).map(([key, value]) => [key, mask(value, secrets)] as const),
+		entriesOf(record, tally).map(([key, value]) => [key, mask(value, secrets, tally)] as const),
 	);
 }
 
-function mask(value: unknown, secrets: SecretSet): unknown {
+/** 打码的工作量累计；超过 `limit` 就抛出 {@link MaskWorkExceeded}。 */
+export interface MaskTally {
+	units: number;
+	limit: number;
+}
+
+export class MaskWorkExceeded extends Error {}
+
+function charge(tally: MaskTally, units: number): void {
+	tally.units += units;
+	if (tally.units > tally.limit) throw new MaskWorkExceeded();
+}
+
+/** 对象的键值对。 */
+function entriesOf(value: object, tally?: MaskTally): Array<[string, unknown]> {
+	if (tally) for (const key in value) if (Object.hasOwn(value, key)) charge(tally, key.length + 1);
+	return Object.entries(value);
+}
+
+function mask(value: unknown, secrets: SecretSet, tally?: MaskTally): unknown {
+	if (tally) charge(tally, typeof value === "string" ? value.length + 1 : 1);
 	if (typeof value === "string") return secrets.mask(value);
 	if (typeof value === "number" || typeof value === "boolean") {
 		return secrets.scalars.has(jsonText(value)) ? SECRET_MASK : value;
 	}
 	if (value !== null && typeof value === "object") {
-		if (secrets.equalsContainer(value)) return SECRET_MASK;
+		if (secrets.equalsContainer(value, tally)) return SECRET_MASK;
 		if (Array.isArray(value)) {
-			const items = value.map((item) => mask(item, secrets));
+			const items = value.map((item) => mask(item, secrets, tally));
 			return items.every((item, i) => item === value[i]) ? value : items;
 		}
 		return unchangedOr(
 			value,
-			Object.entries(value).map(([k, v]) => [k, mask(v, secrets)] as const),
+			entriesOf(value, tally).map(([k, v]) => [k, mask(v, secrets, tally)] as const),
 		);
 	}
 	return value;

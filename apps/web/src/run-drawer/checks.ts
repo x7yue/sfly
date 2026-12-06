@@ -47,6 +47,7 @@ const AGENT_CODES = new Set([
 	"agent_not_registered",
 	"agent_disabled",
 	"agent_input_not_registered",
+	"agent_inputs_too_many",
 	"sdk_version_unsatisfied",
 	"agent_version_unsatisfied",
 	// 节点派发到的 Agent 上，同一个节点包的另一个版本正在执行（#449）。

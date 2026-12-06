@@ -35,6 +35,7 @@ import {
 	HandshakeNoLongerValid,
 } from "../agents/agent-hub.js";
 import { belowMinimumAgentVersion, belowMinimumMessage } from "../agents/min-agent-version.js";
+import { AgentSessionRejected } from "../agents/welcome.js";
 import { AsyncQueue } from "../util/async-queue.js";
 import { listening } from "../util/listen-error.js";
 import { storable } from "./storable.js";
@@ -164,8 +165,10 @@ export interface AgentGatewayOptions {
 	onMessageTooLarge?: (event: MessageTooLarge) => void;
 	/** 握手的时限（默认 {@link AGENT_HANDSHAKE_TIMEOUT_MS}）。 */
 	handshakeTimeoutMs?: number;
-	/** 握手那一条消息最多多少字节（默认 {@link AGENT_HANDSHAKE_MAX_BYTES}）。 */
+	/** 握手那一条消息的大小上限（默认 {@link AGENT_HANDSHAKE_MAX_BYTES}，也是能设的最大值）。 */
 	handshakeMaxBytes?: number;
+	/** 握手被控制面拒绝时调用（写一行日志用；调用方要按来源限频）。 */
+	onSessionRejected?: (event: { agent: string; source: string; message: string }) => void;
 	/** 同时开着的连接数上限（默认 {@link AGENT_MAX_CONNECTIONS}）。 */
 	maxConnections?: number;
 	/** 同一个来源上同时没完成握手的连接数上限（默认 {@link AGENT_MAX_PREHANDSHAKE_PER_SOURCE}）。 */
@@ -414,6 +417,7 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 			// 入站消息在后台逐条处理；请求流结束或断线时注销连接。消息超过上限时记下这个错误：注销连接、出站队列结束之后，
 			// 这条流以它（resource_exhausted）结束，Agent 看得到明确的错误，不是悄悄断开。
 			let tooLarge: unknown;
+			let rejection: AgentSessionRejected | undefined;
 			void (async () => {
 				try {
 					const running = hello.runningTasks.map(runningTaskRef);
@@ -442,7 +446,14 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 						}
 					}
 				} catch (error) {
-					if (reportTooLarge(error, hello.name)) tooLarge = error;
+					if (error instanceof AgentSessionRejected) {
+						rejection = error;
+						options.onSessionRejected?.({
+							agent: hello.name,
+							source,
+							message: error.message,
+						});
+					} else if (reportTooLarge(error, hello.name)) tooLarge = error;
 					else if (!conn.closed) options.onError?.(error);
 				} finally {
 					await options.hub.detach(conn).catch((error) => options.onError?.(error));
@@ -450,6 +461,7 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 			})();
 
 			yield* outbox;
+			if (rejection) throw new ConnectError(rejection.message, rejection.code);
 			if (tooLarge) throw tooLarge;
 		},
 	};
@@ -466,6 +478,14 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 	if (!Number.isSafeInteger(readMaxBytes) || readMaxBytes < 1 || readMaxBytes > 0xffffffff) {
 		throw new RangeError(
 			`Agent 网关的 readMaxBytes 要是 1 到 4294967295 的整数，不是 ${readMaxBytes}`,
+		);
+	}
+	if (
+		options.handshakeMaxBytes !== undefined &&
+		options.handshakeMaxBytes > AGENT_HANDSHAKE_MAX_BYTES
+	) {
+		throw new RangeError(
+			`Agent 网关的 handshakeMaxBytes 不能超过 ${AGENT_HANDSHAKE_MAX_BYTES}，不是 ${options.handshakeMaxBytes}`,
 		);
 	}
 	const handshakeTimeoutMs = options.handshakeTimeoutMs ?? AGENT_HANDSHAKE_TIMEOUT_MS;

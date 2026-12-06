@@ -1,5 +1,5 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
-import { agentNotRegistered, referencedAgents } from "@sfly/orchestration";
+import { agentInputLimitProblem, agentNotRegistered, referencedAgents } from "@sfly/orchestration";
 import type { ReferencedAgentSchema } from "@sfly/proto";
 import type { NodeTypeMetadata, PackageMetadata } from "@sfly/schema";
 import { agentEndpoint } from "../agents/agent-endpoint.js";
@@ -101,7 +101,10 @@ export async function resolveReferencedAgents(
 ): Promise<
 	{ agents: ReferencedAgentInit[] } | { problems: string[]; kind: "config_error" | "env_error" }
 > {
-	const wanted = referencedAgents(io, inputs).map((r) => ({ ...r, nodeId, requirement }));
+	const refs = referencedAgents(io, inputs);
+	const tooMany = agentInputLimitProblem(nodeId, refs.length);
+	if (tooMany !== undefined) return { problems: [tooMany], kind: "config_error" };
+	const wanted = refs.map((r) => ({ ...r, nodeId, requirement }));
 	const { problems, infos } = await checkReferencedAgents(tx, project, wanted);
 	const unregistered = problems.filter((p) => p.code === "agent_input_not_registered");
 	if (unregistered.length > 0) {

@@ -1,9 +1,11 @@
+import { toBinary } from "@bufbuild/protobuf";
 import {
 	type AgentUpdate,
 	AgentUpdateState,
 	InstallState,
 	type InstallStatus,
 	type ServerMessage,
+	ServerMessageSchema,
 } from "@sfly/proto";
 import type {
 	AgentEndpointView,
@@ -12,6 +14,7 @@ import type {
 	RejectedAgentView,
 	RunningTaskView,
 } from "@sfly/schema";
+import { MAX_SERVER_MESSAGE_BYTES } from "@sfly/schema";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
@@ -165,9 +168,10 @@ export class AgentConnection {
 	}
 
 	/** 推送 Welcome（控制面时间 `at`），Agent 开始准备环境。 */
-	welcome(message: ServerMessage, at: Date): void {
-		this.send(message);
-		this.#phase = { name: "preparing", since: at };
+	welcome(message: ServerMessage, at: Date): SendOutcome {
+		const outcome = this.send(message);
+		if (outcome === "sent") this.#phase = { name: "preparing", since: at };
+		return outcome;
 	}
 
 	/** Agent 发来心跳：Welcome 之后的第一次表示它已准备好环境。返回这次是否刚刚准备好。 */
@@ -177,9 +181,14 @@ export class AgentConnection {
 		return true;
 	}
 
-	/** 推送一条消息；连接已关闭时返回 false。 */
-	send(message: ServerMessage): boolean {
-		return this.outbox.push(message);
+	/**
+	 * 推送一条消息。连接已关闭返回 "closed"；消息编码后超过 {@link MAX_SERVER_MESSAGE_BYTES} 时不入队，返回 "too_large"。
+	 */
+	send(message: ServerMessage): SendOutcome {
+		if (this.outbox.ended) return "closed";
+		if (toBinary(ServerMessageSchema, message).byteLength > MAX_SERVER_MESSAGE_BYTES)
+			return "too_large";
+		return this.outbox.push(message) ? "sent" : "closed";
 	}
 
 	/** 结束出站流（控制面主动关闭连接）。 */
@@ -191,6 +200,9 @@ export class AgentConnection {
 		return this.outbox.ended;
 	}
 }
+
+/** {@link AgentConnection.send} 的结果。 */
+export type SendOutcome = "sent" | "closed" | "too_large";
 
 /** 还没上报过更新状态时的取值。 */
 const NO_UPDATE: AgentUpdateInfo = { state: "none", remaining_tasks: 0, reason: "" };

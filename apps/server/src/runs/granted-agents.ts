@@ -1,4 +1,11 @@
-import { agentInputs, nodeNameWithId, referencedAgents, referencesIn } from "@sfly/orchestration";
+import {
+	agentInputs,
+	countAgentInputs,
+	MAX_AGENT_INPUTS,
+	nodeNameWithId,
+	referencedAgents,
+	referencesIn,
+} from "@sfly/orchestration";
 import type { PackageMetadata, StoredOrchestrationDocument } from "@sfly/schema";
 import { agentFor, type RunPlan } from "../engine/chain.js";
 import { agentAllowed } from "../sessions/session-grants.js";
@@ -36,7 +43,7 @@ export function staticAgentUses(doc: StoredOrchestrationDocument, types: NodeTyp
 		if (target)
 			uses.push({ agent: target, shown: target, use: `节点 ${name} 派发到 Agent ${target}` });
 		const type = types.get(node.package)?.nodes.find((n) => n.name === node.node);
-		if (!type) continue;
+		if (!type || countAgentInputs(type.inputs, MAX_AGENT_INPUTS) > MAX_AGENT_INPUTS) continue;
 		for (const { input, agent } of referencedAgents(type.inputs, node.inputs)) {
 			if (referencesIn(agent).length > 0) continue;
 			uses.push({ agent, shown: agent, use: `节点 ${name} 的输入 ${input} 选择了 Agent ${agent}` });
@@ -61,7 +68,7 @@ export function paramAgentUses(
 		for (const node of chain.nodes) {
 			if (node.kind !== "package") continue;
 			const type = types.get(node.package)?.nodes.find((n) => n.name === node.node);
-			if (!type) continue;
+			if (!type || countAgentInputs(type.inputs, MAX_AGENT_INPUTS) > MAX_AGENT_INPUTS) continue;
 			for (const input of agentInputs(type.inputs)) {
 				const value = node.inputs[input];
 				if (typeof value !== "string" || referencesIn(value).length === 0) continue;

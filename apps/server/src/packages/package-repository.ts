@@ -1,7 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { newestVersion } from "@sfly/orchestration";
+import {
+	agentInputLimitProblem,
+	countAgentInputs,
+	MAX_AGENT_INPUTS,
+	newestVersion,
+} from "@sfly/orchestration";
 import {
 	hasSessionBuildTag,
 	isSessionBuildOf,
@@ -202,6 +207,11 @@ function readPackageArchive(archive: Uint8Array): PackageMetadata {
 	}
 	const seen = new Set<string>();
 	for (const node of parsed.data.nodes) {
+		const tooMany = agentInputLimitProblem(
+			node.name,
+			countAgentInputs(node.inputs, MAX_AGENT_INPUTS),
+		);
+		if (tooMany !== undefined) throw new PackageError("invalid_package", tooMany);
 		if (seen.has(node.name)) {
 			throw new PackageError("invalid_package", `节点名 ${node.name} 重复`);
 		}

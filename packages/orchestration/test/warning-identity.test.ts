@@ -39,6 +39,18 @@ const catalog: PackageCatalog = new Map([
 				),
 				outputs: io({ out: {} }),
 			},
+			{
+				name: "wide",
+				inputs: io(
+					Object.fromEntries(
+						Array.from({ length: 65 }, (_, i) => [
+							`ag${i}`,
+							{ type: "string", "x-sfly-type": "agent" },
+						]),
+					),
+				),
+				outputs: io({ out: {} }),
+			},
 		],
 	],
 	[packageKey("gone", "1.0.0"), null],
@@ -443,6 +455,11 @@ const FIXTURES: Record<OrchestrationWarning["code"], Doc | { single: string }> =
 			}),
 		],
 		chain("entry", "w1"),
+	),
+	// 两个包节点用同一个声明超限的节点类型：靠 node_id 分开
+	agent_inputs_too_many: doc(
+		[entry(), work("w1", { node: "wide", inputs: {} }), work("w2", { node: "wide", inputs: {} })],
+		chain("entry", "w1", "w2"),
 	),
 	feishu_bot_not_registered: doc(
 		[
