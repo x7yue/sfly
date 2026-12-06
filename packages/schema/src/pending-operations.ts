@@ -58,8 +58,8 @@ export const PENDING_OPERATIONS_PER_SESSION = 20;
  * 控制台按不可信的文字逐段显示，每段在自己的边界上处理（不先拼成句子）。
  */
 export const SummarySegment = z.union([
-	z.strictObject({ text: z.string() }),
-	z.strictObject({ member: z.string() }),
+	z.object({ text: z.string() }),
+	z.object({ member: z.string() }),
 ]);
 
 /**
@@ -71,16 +71,16 @@ export const SummarySegment = z.union([
  * - `none`：这类操作没有摘要，或者是有摘要之前存下的操作。
  */
 export const OperationSummary = z.discriminatedUnion("state", [
-	z.strictObject({
+	z.object({
 		state: z.literal("computed"),
 		lines: z.array(z.array(SummarySegment)),
 	}),
-	z.strictObject({
+	z.object({
 		state: z.literal("unavailable"),
 		/** `calculation_failed`：算的时候出错了（服务端日志里有这条操作的 ID）。 */
 		reason: z.enum(["calculation_failed"]),
 	}),
-	z.strictObject({ state: z.literal("none") }),
+	z.object({ state: z.literal("none") }),
 ]);
 
 /** 一条待批准的操作。请求体不在这里（可能很大、可能是上传的归档）：控制台和命令行看方法、路径和种类。 */

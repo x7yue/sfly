@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ChartView, MetricDeclaration, MetricName } from "../package-metadata.js";
+import { ChartView, MetricDeclarationView, MetricName } from "../package-metadata.js";
 import { endpoint, Timestamp } from "./contract.js";
 
 /**
@@ -97,7 +97,7 @@ export const CatalogNode = z.object({
 	/** 锁定的节点包版本；`dev` 时声明取任务所在 Agent 当前加载的源码。 */
 	version: z.string(),
 	/** 节点类型声明的指标；找不到节点类型（例如 dev 包已卸载）时为空。 */
-	metrics: z.array(MetricDeclaration),
+	metrics: z.array(MetricDeclarationView),
 	/** 声明的图表在前，之后是为没被任何图表引用的指标生成的默认图表。 */
 	charts: z.array(ChartView),
 	primary_metric: MetricName.nullable(),

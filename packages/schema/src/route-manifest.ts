@@ -165,7 +165,7 @@ function exportPart(
 /**
  * 导出响应（或 SSE 事件 data）的 JSON Schema，按输出方向：只描述形状，不记 `notes`（响应不做校验，契约约定 3）。
  * zod 把没写 strict 的对象导成封闭的（`additionalProperties: false`），而响应允许控制面先加字段，
- * 所以去掉它；写了 `strictObject` 的（场景文档）保留。
+ * 所以去掉它；写了 `strictObject` 的保持原样，响应里不应有，由 `response-schemas.test.ts` 检查。
  */
 function exportResponse(schema: z.ZodType): Record<string, unknown> {
 	return exportSchema(schema, "output", (ctx) => {
