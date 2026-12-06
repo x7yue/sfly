@@ -17,5 +17,5 @@ export async function green(db: Db, base: { status: string }, id: string, x: Rec
 	await db.execute(s.raw("drop table if exists scratch"));
 	await db.execute(s`select ${s.join([s`1`, s`2`], s`, `)}`);
 	const t2 = tasks;
-	await db.update(t2).set({ outputs: x });
+	await db.update(t2).set({ runId: id });
 }

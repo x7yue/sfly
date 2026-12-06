@@ -28,6 +28,11 @@ import {
 	runInputLimitMessage,
 } from "./run-input-limit.js";
 import {
+	isRunOutputLimit,
+	runOutputLimitBytesFromMb,
+	runOutputLimitMessage,
+} from "./run-output-limit.js";
+import {
 	databaseUrlFromEnv,
 	gatewayUrlFrom,
 	type HttpUrlRule,
@@ -236,6 +241,7 @@ export const NUMERIC_ENV_NAMES = [
 	"SFLY_ARTIFACT_LIMIT_MB",
 	"SFLY_METRIC_LIMIT_MB",
 	"SFLY_RUN_INPUT_LIMIT_MB",
+	"SFLY_RUN_OUTPUT_LIMIT_MB",
 	"SFLY_LOGIN_IDLE_HOURS",
 	"SFLY_BACKGROUND_MIN_INTERVAL_SECONDS",
 	"SFLY_HTTP_PORT",
@@ -252,6 +258,7 @@ type PassedSettingKey =
 	| "artifactLimitBytes"
 	| "metricLimitBytes"
 	| "runInputLimitBytes"
+	| "runOutputLimitBytes"
 	| "loginIdleMs"
 	| "backgroundMinIntervalMs"
 	| "databaseUrl"
@@ -384,6 +391,10 @@ export function readEnvSettings(env: Readonly<Record<string, string | undefined>
 			() => runInputLimitBytesFromMb("SFLY_RUN_INPUT_LIMIT_MB", env.SFLY_RUN_INPUT_LIMIT_MB),
 			undefined,
 		),
+		runOutputLimitBytes: read(
+			() => runOutputLimitBytesFromMb("SFLY_RUN_OUTPUT_LIMIT_MB", env.SFLY_RUN_OUTPUT_LIMIT_MB),
+			undefined,
+		),
 		loginIdleMs: read(
 			() => loginIdleMsFromEnv("SFLY_LOGIN_IDLE_HOURS", env.SFLY_LOGIN_IDLE_HOURS),
 			undefined,
@@ -449,6 +460,7 @@ export function numericOptionProblems(options: {
 	artifactLimitBytes?: number | undefined;
 	metricLimitBytes?: number | undefined;
 	runInputLimitBytes?: number | undefined;
+	runOutputLimitBytes?: number | undefined;
 	loginIdleMs?: number | undefined;
 	backgroundMinIntervalMs?: number | undefined;
 }): string[] {
@@ -478,5 +490,11 @@ export function numericOptionProblems(options: {
 		check(value, isByteLimit, (source, actual) => byteLimitMessage(source, what, actual), name);
 	}
 	check(options.runInputLimitBytes, isRunInputLimit, runInputLimitMessage, "runInputLimitBytes");
+	check(
+		options.runOutputLimitBytes,
+		isRunOutputLimit,
+		runOutputLimitMessage,
+		"runOutputLimitBytes",
+	);
 	return problems;
 }

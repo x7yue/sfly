@@ -17,7 +17,7 @@ import { assignTooLargeMessage } from "./assign-size.js";
 import type { ChainPlan, PackageNode } from "./chain.js";
 import type { DispatchHooks } from "./dispatch-hooks.js";
 import type { DispatchLimits } from "./dispatch-limits.js";
-import { recordTaskInputs, runInputQuotaMessage } from "./run-input-quota.js";
+import { quotaOf, recordTaskInputs, runInputQuotaMessage } from "./run-input-quota.js";
 import type { ChainDriver, ChainRow, RunRow, Step, TaskRow } from "./step.js";
 import {
 	otherVersionsInUse,
@@ -91,7 +91,7 @@ export async function prepareAssign(
 		if (deps.hooks.skipFailTask?.(task)) return;
 		await chain.failTask(step, task, kind, message);
 	};
-	const quota = { limitBytes: deps.limits.runInputBytes, afterReserve: deps.hooks.afterReserve };
+	const quota = quotaOf(deps.limits, deps.hooks);
 	const located = await chain.locate(step.tx, task);
 	const { run, chain: chainRow, plan, index, node } = located;
 	if (node.kind !== "package") throw new Error(`task ${task.id} is not a package node`);

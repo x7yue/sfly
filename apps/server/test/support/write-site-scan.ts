@@ -1,4 +1,4 @@
-// 写入点扫描：用 TypeScript 的类型检查器解析符号，找出所有写 `tasks.inputs`、`chain_instances.params` 的位置
+// 写入点扫描：用 TypeScript 的类型检查器解析符号，找出所有写 `tasks.inputs`、`tasks.outputs`、`chain_instances.params` 的位置
 // （drizzle 的 update/insert 构建器，以及 execute/query/unsafe 的原始 SQL）。只认类型，不看语法形态：别名、解构、泛型都解析到表。
 // 判不出来的一律当作「无法证明」报红；放行表按（文件，函数）放行写入点，按（文件，函数，片段文本，次数）放行「无法证明」的 SQL 片段。
 import { readdirSync } from "node:fs";
@@ -80,8 +80,18 @@ export interface ScanOptions {
 	sqlAllow?: SqlAllowEntry[];
 }
 
-/** 受计量的表和列。 */
-const TARGETS: Record<string, string> = { tasks: "inputs", chain_instances: "params" };
+/** 受计量的表和列：每列有两个名字，`prop` 是 drizzle 表定义里的属性名（类型检查用），`column` 是 SQL 里的列名（文本检查用）。 */
+interface Metered {
+	prop: string;
+	column: string;
+}
+const TARGETS: Record<string, readonly Metered[]> = {
+	tasks: [
+		{ prop: "inputs", column: "inputs" },
+		{ prop: "outputs", column: "outputs" },
+	],
+	chain_instances: [{ prop: "params", column: "params" }],
+};
 
 export function scanWriteSites(options: ScanOptions): Finding[] {
 	const { root } = options;
@@ -524,17 +534,22 @@ export function scanWriteSites(options: ScanOptions): Finding[] {
 		}
 		return out;
 	}
-	const METERED_NAMES = [...Object.keys(TARGETS), ...Object.values(TARGETS)];
+	const METERED_NAMES = [
+		...Object.keys(TARGETS),
+		...Object.values(TARGETS).flatMap((list) => list.map((m) => m.column)),
+	];
 	/** 一段重建出来的文本里，有没有写受计量列的迹象：返回命中的原因，没有返回 undefined。 */
 	function textHit(text: string): { kind: "names" | "slot"; why: string } | undefined {
 		const unquote = (t: string) => t.toLowerCase().replace(/["`]/g, "");
 		for (const variant of [unquote(text), unquote(stripComments(text))]) {
-			for (const [table, column] of Object.entries(TARGETS)) {
-				if (
-					new RegExp(`\\b${table}\\b`).test(variant) &&
-					new RegExp(`\\b${column}\\b`).test(variant)
-				) {
-					return { kind: "names", why: `静态文本同时提到 ${table} 和 ${column}` };
+			for (const [table, list] of Object.entries(TARGETS)) {
+				for (const { column } of list) {
+					if (
+						new RegExp(`\\b${table}\\b`).test(variant) &&
+						new RegExp(`\\b${column}\\b`).test(variant)
+					) {
+						return { kind: "names", why: `静态文本同时提到 ${table} 和 ${column}` };
+					}
 				}
 			}
 			for (let at = variant.indexOf(SLOT); at !== -1; at = variant.indexOf(SLOT, at + 1)) {
@@ -556,7 +571,7 @@ export function scanWriteSites(options: ScanOptions): Finding[] {
 			return;
 		}
 		if (!(name in TARGETS)) return;
-		const col = TARGETS[name] as string;
+		const targets = TARGETS[name] as readonly Metered[];
 		const kind = method === "update" ? "set" : "values";
 		const p1 = call.parent;
 		if (
@@ -577,19 +592,21 @@ export function scanWriteSites(options: ScanOptions): Finding[] {
 			return;
 		}
 		const valueArg = p1.parent.arguments[0] as ts.Expression;
-		const r = classifyValues(valueArg, col);
-		if (r === "ok") {
-			add(sf, call, "ok", `${method}(${name}).${kind}(已证明不含 ${col})`);
+		for (const { prop, column } of targets) {
+			const r = classifyValues(valueArg, prop);
+			if (r === "ok") continue;
+			add(
+				sf,
+				call,
+				"red",
+				r === "inputs" || r.endsWith("含 inputs")
+					? `写 ${name}.${column}（${method}；${r}）`
+					: `${method}(${name}).${kind}(…)：${r}`,
+			);
 			return;
 		}
-		add(
-			sf,
-			call,
-			"red",
-			r === "inputs" || r.endsWith("含 inputs")
-				? `写 ${name}.${col}（${method}；${r}）`
-				: `${method}(${name}).${kind}(…)：${r}`,
-		);
+		const names = targets.map((m) => m.column).join("、");
+		add(sf, call, "ok", `${method}(${name}).${kind}(已证明不含 ${names})`);
 	}
 
 	function sqlSink(sf: ts.SourceFile, node: ts.CallExpression, name: string): void {

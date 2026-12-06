@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { nameWithId, shortId } from "@sfly/orchestration";
+import { nameWithId, nodeNameWithId, shortId } from "@sfly/orchestration";
 import {
 	type AgentMessage,
 	ErrorKind as ProtoErrorKind,
@@ -30,17 +30,22 @@ import { isUuid } from "../util/uuid.js";
 import { sendAck } from "./ack.js";
 import type { AssignContentOf } from "./assign-content.js";
 import type { DispatchHooks } from "./dispatch-hooks.js";
-import { DEFAULT_DISPATCH_LIMITS, runInputLimitOf } from "./dispatch-limits.js";
+import { DEFAULT_DISPATCH_LIMITS, runInputLimitOf, runOutputLimitOf } from "./dispatch-limits.js";
 import { QueueDispatcher } from "./dispatch-queue.js";
 import { failForeignAgentTasks } from "./foreign-agent-tasks.js";
 import type { Releases } from "./released.js";
 import { failRemovedWaits } from "./removed-nodes.js";
 import {
+	endTaskWithOutputs,
+	quotaOf,
+	type RunQuota,
+	runOutputQuotaMessage,
+} from "./run-input-quota.js";
+import {
 	anyTask,
 	type CancelOrder,
 	type ChainDriver,
 	cancelledFor,
-	endTask,
 	forced,
 	type Step,
 	stoppedFor,
@@ -313,6 +318,8 @@ export interface DispatchDeps {
 	hooks?: DispatchHooks;
 	/** 运行节点输入总量的上限（字节）。 */
 	runInputLimitBytes?: number;
+	/** 运行节点结果总量的上限（字节）。 */
+	runOutputLimitBytes?: number;
 }
 
 /** 任务派发协议的各个事件（见文件开头）。 */
@@ -321,6 +328,8 @@ export class DispatchProtocol {
 	readonly #heartbeats = new MissedHeartbeats();
 	/** 排队任务的派发（dispatch-queue.ts）。 */
 	readonly #rounds: QueueDispatcher;
+	/** 运行存下的节点输入、结果总量的上限（run-input-quota.ts）。 */
+	readonly #quota: RunQuota;
 
 	constructor(
 		private readonly deps: DispatchDeps,
@@ -330,8 +339,10 @@ export class DispatchProtocol {
 		const limits = {
 			...DEFAULT_DISPATCH_LIMITS,
 			runInputBytes: runInputLimitOf(deps.runInputLimitBytes, undefined),
+			runOutputBytes: runOutputLimitOf(deps.runOutputLimitBytes, undefined),
 			...hooks.limits,
 		};
+		this.#quota = quotaOf(limits, hooks);
 		this.#rounds = new QueueDispatcher({
 			db: deps.db,
 			clock: deps.clock,
@@ -617,18 +628,21 @@ export class DispatchProtocol {
 			});
 			return;
 		}
-		const { run, chain, index } = await this.chain.locate(step.tx, task);
-		await endTask(step, task.id, {
-			status: "success",
-			outputs: await this.deps.masking.outputs(
-				step,
-				run,
-				task.id,
-				outputs as Record<string, unknown>,
-			),
-			endOffset,
-		});
-		await this.chain.advance(step, run, chain, index + 1);
+		const { run, chain, index, node } = await this.chain.locate(step.tx, task);
+		const masked = await this.deps.masking.outputs(
+			step,
+			run,
+			task.id,
+			outputs as Record<string, unknown>,
+		);
+		if (await endTaskWithOutputs(step, run, task.id, { ...masked, endOffset }, this.#quota)) {
+			await this.chain.advance(step, run, chain, index + 1);
+			return;
+		}
+		// 结果放不进运行的结果总量：什么都没写，节点以环境错误失败（不重试）。
+		const limitBytes = this.#quota.outputLimitBytes;
+		const message = runOutputQuotaMessage({ node: nodeNameWithId(node), limitBytes });
+		await this.chain.failTask(step, task, "env_error", message, { endOffset });
 	}
 
 	/** 超时失败的错误信息：用的是平台默认的超时时，Agent 报的原文后面另起一行补一句怎么办（timeout-hint.ts）。 */

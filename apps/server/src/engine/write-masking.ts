@@ -79,6 +79,14 @@ function valuesKnownAtTrigger(
 	return values;
 }
 
+/** 节点输出打码的结果（{@link WriteMasking.outputs}）。 */
+export interface MaskedOutputs {
+	/** 打码后的，存进 `tasks.outputs`。 */
+	outputs: Record<string, unknown>;
+	/** 打码后和原样不一样时，留在副本里的原样的一份：`value` 是它，`keep()` 写进副本。 */
+	copy?: { value: Record<string, unknown>; keep(): Promise<void> };
+}
+
 /** 引擎写进库之前打码；不在写入时打码的运行原样返回。 */
 export class WriteMasking {
 	constructor(
@@ -197,23 +205,32 @@ export class WriteMasking {
 		return params;
 	}
 
-	/** 节点的输出：返回打码后的（存进 `tasks.outputs`），和打码后不一样时原样的一份留在副本里给下游解析。 */
+	/**
+	 * 节点的输出：`outputs` 是打码后的（存进 `tasks.outputs`）；和打码后不一样时，原样的一份留在副本里给下游解析：
+	 * `copy.value` 是这一份，`copy.keep()` 把它写进副本。这里只算，不写：写之前要先过运行的结果总量（run-input-quota.ts）。
+	 */
 	async outputs(
 		step: Step,
 		run: RunRow,
 		taskId: string,
 		outputs: Record<string, unknown>,
-	): Promise<Record<string, unknown>> {
-		if (!run.maskedOnWrite) return outputs;
+	): Promise<MaskedOutputs> {
+		if (!run.maskedOnWrite) return { outputs };
 		const vault = await this.secrets.vault(step, run.id);
 		const raw = stored(outputs);
 		const masked = maskRecord(raw, secretSetOf(vault.values));
-		if (masked === raw) return outputs;
-		await this.secrets.write(step, run.id, {
-			...vault,
-			outputs: { ...vault.outputs, [taskId]: raw },
-		});
-		return masked;
+		if (masked === raw) return { outputs };
+		return {
+			outputs: masked,
+			copy: {
+				value: raw,
+				keep: () =>
+					this.secrets.write(step, run.id, {
+						...vault,
+						outputs: { ...vault.outputs, [taskId]: raw },
+					}),
+			},
+		};
 	}
 
 	/** 这次运行此刻的值集合；不在写入时打码的运行是 undefined。 */

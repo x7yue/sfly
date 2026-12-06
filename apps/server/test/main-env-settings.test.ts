@@ -401,6 +401,7 @@ const SHAPES: Record<EnvName, readonly string[]> = {
 	SFLY_ARTIFACT_LIMIT_MB: numberShapes(),
 	SFLY_METRIC_LIMIT_MB: numberShapes(),
 	SFLY_RUN_INPUT_LIMIT_MB: numberShapes(),
+	SFLY_RUN_OUTPUT_LIMIT_MB: numberShapes(),
 	SFLY_LOGIN_IDLE_HOURS: numberShapes(),
 	SFLY_BACKGROUND_MIN_INTERVAL_SECONDS: numberShapes(),
 	SFLY_HTTP_PORT: numberShapes(),

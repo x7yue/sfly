@@ -22,6 +22,8 @@ const REAL_ALLOW = [
 	`${QUOTA}:recordTaskInputs`,
 	`${QUOTA}:insertTaskWithInputs`,
 	`${QUOTA}:insertSubflowStart`,
+	`${QUOTA}:insertSucceededTask`,
+	`${QUOTA}:endTaskWithOutputs`,
 	`${REWRITE}:rewriteEndedTaskContent+where-runs`,
 	`${REWRITE}:rewriteEndedChainParams+where-runs`,
 	"src/engine/engine.ts:trigger+depth-zero",
@@ -76,6 +78,12 @@ const ROUND5_WHY: Record<string, string> = {
 	"67-wrapped-pieces": NAMES_TASKS,
 	"68-literal-inside-unproven-call": NAMES_TASKS,
 	"69-line-comments-split-names": NAMES_TASKS,
+	"70-outputs-direct-set": "写 tasks.outputs",
+	"71-outputs-insert": "写 tasks.outputs",
+	"72-outputs-computed-key": "写 tasks.outputs",
+	"73-outputs-text-update": "静态文本同时提到 tasks 和 outputs",
+	"74-outputs-text-concat": "静态文本同时提到 tasks 和 outputs",
+	"75-outputs-spread-typed": "写 tasks.outputs",
 };
 
 const reds = (findings: Finding[]) => findings.filter((f) => f.kind === "red");
@@ -100,7 +108,7 @@ describe("写入点扫描：夹具", () => {
 
 	it("夹具齐全：基底之外每种写法一个文件", () => {
 		expect(cases[0]).toMatch(/^00-/);
-		expect(cases.length).toBeGreaterThanOrEqual(70);
+		expect(cases.length).toBeGreaterThanOrEqual(76);
 	});
 
 	it("基底文件里的合法写法全部通过，没有红", () => {
@@ -211,7 +219,7 @@ describe("写入点扫描：真实源码", () => {
 		});
 	}, 120_000);
 
-	it("没有红：写 tasks.inputs 和 chain_instances.params 的位置都在放行表里，放行表里的项都还对得上", () => {
+	it("没有红：写 tasks.inputs、tasks.outputs 和 chain_instances.params 的位置都在放行表里，放行表里的项都还对得上", () => {
 		expect(reds(scanned).map((f) => `${f.at} ${f.fn}: ${f.why}`)).toEqual([]);
 	});
 
@@ -221,7 +229,9 @@ describe("写入点扫描：真实源码", () => {
 			.map((f) => `${f.at.split(":")[0]}:${f.fn}`);
 		expect([...new Set(writes)].sort()).toEqual(
 			[
+				`${QUOTA}:endTaskWithOutputs`,
 				`${QUOTA}:insertSubflowStart`,
+				`${QUOTA}:insertSucceededTask`,
 				`${QUOTA}:insertTaskWithInputs`,
 				`${QUOTA}:recordTaskInputs`,
 				`${REWRITE}:rewriteEndedChainParams`,
@@ -254,7 +264,7 @@ describe("写入点扫描：真实源码", () => {
 		expect(importers("ended-run-rewrite")).toEqual(["src/secrets/history-runs.ts"]);
 	});
 
-	it("引擎里记终态任务的行类型不含 inputs，这条路径写不了输入", () => {
+	it("引擎里记终态任务的行类型不含 inputs、outputs，这条路径写不了输入和结果", () => {
 		const { checker } = project;
 		const engine = sourceFiles().find((sf) => sf.fileName.endsWith("src/engine/engine.ts"));
 		expect(engine).toBeDefined();
@@ -269,6 +279,36 @@ describe("写入点扫描：真实源码", () => {
 		const type = checker.getTypeAtLocation(row as ts.ParameterDeclaration);
 		const parts = type.isIntersection() || type.isUnion() ? type.types : [type];
 		expect(parts.some((t) => t.getStringIndexType() !== undefined)).toBe(false);
-		for (const t of parts) expect(checker.getPropertyOfType(t, "inputs")).toBeUndefined();
+		for (const t of parts) {
+			expect(checker.getPropertyOfType(t, "inputs")).toBeUndefined();
+			expect(checker.getPropertyOfType(t, "outputs")).toBeUndefined();
+		}
+	});
+
+	it("已有任务的终态（endTask）不带结果：成功的终态只经记账模块", () => {
+		const { checker } = project;
+		const step = sourceFiles().find((sf) => sf.fileName.endsWith("src/engine/step.ts"));
+		expect(step).toBeDefined();
+		let end: ts.ParameterDeclaration | undefined;
+		const visit = (node: ts.Node) => {
+			if (ts.isFunctionDeclaration(node) && node.name?.text === "endTask") {
+				end = node.parameters.find((p) => p.name.getText() === "end");
+			}
+			ts.forEachChild(node, visit);
+		};
+		if (step) visit(step);
+		expect(end).toBeDefined();
+		const type = checker.getTypeAtLocation(end as ts.ParameterDeclaration);
+		const parts = type.isUnion() ? type.types : [type];
+		for (const t of parts) {
+			expect(checker.getPropertyOfType(t, "outputs")).toBeUndefined();
+			expect(t.getStringIndexType()).toBeUndefined();
+		}
+		const statuses = parts.map((t) =>
+			checker.typeToString(
+				checker.getTypeOfSymbol(checker.getPropertyOfType(t, "status") as ts.Symbol),
+			),
+		);
+		expect(statuses).not.toContain('"success"');
 	});
 });

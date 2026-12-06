@@ -25,6 +25,8 @@ import { startTestControlPlane, type TestControlPlane } from "./support/test-con
 
 const VALUE = { x: "y".repeat(50) };
 const SIZE = jsonBytes(VALUE, 1000).bytes;
+/** 结果总量的上限：这个文件的用例不碰它。 */
+const OUT = 1 << 30;
 
 describe("运行节点输入总量的写入函数", () => {
 	let cp: TestControlPlane;
@@ -89,8 +91,12 @@ describe("运行节点输入总量的写入函数", () => {
 			startedAt: new Date(),
 		},
 		params: VALUE,
-		task: { ...taskRow(n.task, n.node), outputs: {} },
+		task: taskRow(n.task, n.node),
+		outputs: {},
 	});
+	/** 启动子流程的结果里新插入的子流程实例。 */
+	const childOf = (out: Awaited<ReturnType<typeof insertSubflowStart>>) =>
+		"child" in out ? out.child : undefined;
 	const count = async (table: "tasks" | "chain_instances", id: string) =>
 		(await queryRows(cp.database.url, `select 1 from ${table} where id = $1`, [id])).length;
 
@@ -98,7 +104,7 @@ describe("运行节点输入总量的写入函数", () => {
 		it("插入并预留；同一行重放时返回 exists，不再预留；放不进时撤销插入", async () => {
 			await reset();
 			const id = randomUUID();
-			const quota = { limitBytes: 2 * SIZE };
+			const quota = { limitBytes: 2 * SIZE, outputLimitBytes: OUT };
 			const first = await step((s) =>
 				insertTaskWithInputs(s, { id: runId }, taskRow(id, "n1"), VALUE, "running", quota),
 			);
@@ -130,9 +136,9 @@ describe("运行节点输入总量的写入函数", () => {
 		it("两行都是新插入的：预留两份；重放：什么都不预留", async () => {
 			await reset();
 			const n = { child: randomUUID(), task: randomUUID(), node: "go1" };
-			const quota = { limitBytes: 10 * SIZE };
+			const quota = { limitBytes: 10 * SIZE, outputLimitBytes: OUT };
 			const first = await step((s) => insertSubflowStart(s, { id: runId }, subflow(n), quota));
-			expect(first?.child?.id).toBe(n.child);
+			expect(childOf(first)?.id).toBe(n.child);
 			expect(await used()).toBe(2 * SIZE);
 			const again = await step((s) => insertSubflowStart(s, { id: runId }, subflow(n), quota));
 			expect(again).toEqual({ child: undefined });
@@ -142,7 +148,7 @@ describe("运行节点输入总量的写入函数", () => {
 		it("只有一行是新插入的：只预留一份", async () => {
 			await reset();
 			const n = { child: randomUUID(), task: randomUUID(), node: "go2" };
-			const quota = { limitBytes: 10 * SIZE };
+			const quota = { limitBytes: 10 * SIZE, outputLimitBytes: OUT };
 			await step((s) =>
 				s.tx.insert(tasks).values({
 					...subflow(n).task,
@@ -151,16 +157,16 @@ describe("运行节点输入总量的写入函数", () => {
 				}),
 			);
 			const out = await step((s) => insertSubflowStart(s, { id: runId }, subflow(n), quota));
-			expect(out?.child?.id).toBe(n.child);
+			expect(childOf(out)?.id).toBe(n.child);
 			expect(await used()).toBe(SIZE);
 		});
 
 		it("放不进：两次插入都撤销，计数不变", async () => {
 			await reset();
 			const n = { child: randomUUID(), task: randomUUID(), node: "go3" };
-			const quota = { limitBytes: 2 * SIZE - 1 };
+			const quota = { limitBytes: 2 * SIZE - 1, outputLimitBytes: OUT };
 			const out = await step((s) => insertSubflowStart(s, { id: runId }, subflow(n), quota));
-			expect(out).toBeUndefined();
+			expect(out).toEqual({ over: "inputs" });
 			expect(await count("chain_instances", n.child)).toBe(0);
 			expect(await count("tasks", n.task)).toBe(0);
 			expect(await used()).toBeUndefined();
@@ -171,6 +177,7 @@ describe("运行节点输入总量的写入函数", () => {
 			const n = { child: randomUUID(), task: randomUUID(), node: "go4" };
 			const quota = {
 				limitBytes: 10 * SIZE,
+				outputLimitBytes: OUT,
 				afterReserve: () => {
 					throw new Error("injected");
 				},
@@ -185,7 +192,7 @@ describe("运行节点输入总量的写入函数", () => {
 
 	describe("不是当前互斥执行里的状态迁移", () => {
 		const row = () => ({ id: runId });
-		const quota = { limitBytes: 10 * SIZE };
+		const quota = { limitBytes: 10 * SIZE, outputLimitBytes: OUT };
 
 		it("没有登记的事务：每个写入函数都拒绝，什么都不写", async () => {
 			await reset();

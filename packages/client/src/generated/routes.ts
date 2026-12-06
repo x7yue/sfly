@@ -772,8 +772,8 @@ export interface Api {
 		 *
 		 * 恢复历史版本：用它的内容追加一个新版本（不改写历史），返回 201 与保存相同的响应。
 		 * 恢复不检查编辑起点：恢复后其他人基于旧版本的保存会得到 409。
-		 * 恢复也不过保存时的检查：升级前保存的版本里超限的超时、排队超时照样恢复（#576），响应的 `warnings` 里每个这样的字段一条
-		 * （`timeout_out_of_range`、`queue_timeout_out_of_range`）；要保存任何改动之前先把它们改成合格的值。
+		 * 恢复也不过保存时的检查：升级前保存的版本里超限的超时、排队超时、重试次数照样恢复（#576），响应的 `warnings` 里每个这样的字段一条
+		 * （`timeout_out_of_range`、`queue_timeout_out_of_range`、`retries_out_of_range`）；要保存任何改动之前先把它们改成合格的值。
 		 * 例外是入口参数叫 `__proto__` 的版本（升级前保存的）：新版本不允许这个名字，不恢复，400 `invalid_document`。
 		 * 场景文档有大小上限，超过时 400 `invalid_document`。版本冲突时 409 `version_conflict`（没有 details）。
 		 */

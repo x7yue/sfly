@@ -11,7 +11,7 @@ import {
 	say,
 	withHead,
 } from "./message-parts.js";
-import { nodeTimeoutProblem, queueTimeoutProblem } from "./node-config.js";
+import { nodeRetriesProblem, nodeTimeoutProblem, queueTimeoutProblem } from "./node-config.js";
 import { nodeNameWithId } from "./node-display.js";
 
 /**
@@ -42,6 +42,8 @@ type StructureNode = {
 	timeout?: number | undefined;
 	/** 包节点写的排队超时（秒）。 */
 	queue_timeout?: number | undefined;
+	/** 包节点写的重试次数。 */
+	retries?: number | undefined;
 } & (
 	| {
 			kind: "subflow_entry";
@@ -73,7 +75,8 @@ export type StructureWarningCode =
 	| "orphan_node"
 	| "missing_agent"
 	| "timeout_out_of_range"
-	| "queue_timeout_out_of_range";
+	| "queue_timeout_out_of_range"
+	| "retries_out_of_range";
 
 export interface StructureWarning {
 	code: StructureWarningCode;
@@ -448,7 +451,7 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 			);
 		}
 	}
-	// 节点写的超时超过派发能下发的范围、排队超时超过上限（升级前保存的版本里可能有）：保存时已经拒绝，这里挡住触发、给画布一条警告。
+	// 节点写的超时超过派发能下发的范围、排队超时和重试次数超过上限（升级前保存的版本里可能有）：保存时已经拒绝，这里挡住触发、给画布一条警告。
 	for (const node of doc.nodes) {
 		if (node.kind !== "package") continue;
 		const problem = nodeTimeoutProblem(nodeNameWithId(node), node.timeout);
@@ -458,6 +461,9 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 		const queueProblem = queueTimeoutProblem(nodeNameWithId(node), node.queue_timeout);
 		if (queueProblem)
 			warn("queue_timeout_out_of_range", withHead(queueProblem, head), node.id, "queue_timeout");
+		const retriesProblem = nodeRetriesProblem(nodeNameWithId(node), node.retries);
+		if (retriesProblem)
+			warn("retries_out_of_range", withHead(retriesProblem, head), node.id, "retries");
 	}
 	return warnings;
 }

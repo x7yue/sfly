@@ -62,10 +62,13 @@ import { chainInstanceId, taskId } from "./ids.js";
 import { fillParams } from "./params.js";
 import { removedNodeFailure } from "./removed-nodes.js";
 import {
+	configuredQuota,
+	endTaskWithOutputs,
 	insertSubflowStart,
+	insertSucceededTask,
 	insertTaskWithInputs,
-	quotaOf,
 	runInputQuotaMessage,
+	runOutputQuotaMessage,
 } from "./run-input-quota.js";
 import {
 	AgentSet,
@@ -86,6 +89,7 @@ import {
 	taskAgent,
 } from "./step.js";
 import { withLiveStep } from "./step-guard.js";
+import { ancestry, stopOutputs, stopResult, subtree } from "./stop-subflow.js";
 import { recordVersionConflicts } from "./version-conflict.js";
 
 /**
@@ -102,39 +106,6 @@ export type CancelOutcome =
 	| { ok: false; status: 404 | 409; code: string; message: string };
 
 export type { UpdateNowOutcome } from "./dispatch-protocol.js";
-
-/**
- * 停止子流程节点的输出（docs/SEMANTICS.md §4.1 第 5 条）：子流程的最终结果 success | failed，未触发时为 null。
- * 运行被取消时子流程以 cancelled 结束，它没有成功完成，输出 failed。
- */
-const stopOutputs = (status: ChainRow["status"] | null) => ({
-	status: status === null ? null : status === "success" ? "success" : "failed",
-});
-
-/** 停止子流程节点的任务成功完成：status 是目标子流程的最终状态（未触发时为 null）。 */
-const succeedStop = (step: Step, taskId: string, status: ChainRow["status"] | null) =>
-	endTask(step, taskId, { status: "success", outputs: stopOutputs(status) });
-
-/** 链实例 root 和它直接或间接触发的子流程实例（chains 是同一次运行的全部链实例），按深度排列。 */
-function subtree(chains: ChainRow[], root: ChainRow): ChainRow[] {
-	const out = [root];
-	for (let i = 0; i < out.length; i++) {
-		const parent = out[i];
-		out.push(...chains.filter((c) => c.parentChainInstanceId === parent?.id));
-	}
-	return out;
-}
-
-/** 链实例和它的各级上级链实例（chains 是同一次运行的全部链实例）。 */
-function ancestry(chains: ChainRow[], chain: ChainRow): ChainRow[] {
-	const out: ChainRow[] = [];
-	for (let c: ChainRow | undefined = chain; c; ) {
-		const current: ChainRow = c;
-		out.push(current);
-		c = chains.find((p) => p.id === current.parentChainInstanceId);
-	}
-	return out;
-}
 
 /**
  * 引擎：PostgreSQL 之上的链状态机（docs/SEMANTICS.md §3）。
@@ -490,31 +461,29 @@ export class Engine implements AgentSessionHandler {
 		return { ...row, plan, index, node };
 	}
 
-	/** 节点没能开始：记一个不带输入的任务，以配置错误失败（不重试），返回 false（这条链不再往下走）。 */
+	/** 节点没能开始：记一个不带输入的任务，以配置错误（`kind`）失败（不重试），返回 false（这条链不再往下走）。 */
 	async #failUnstarted(
 		step: Step,
 		base: ReturnType<typeof firstAttempt>,
 		message: string,
+		kind: "config_error" | "env_error" = "config_error",
 	): Promise<false> {
 		const [task] = await step.tx
 			.insert(tasks)
 			.values({ ...base, status: "running", startedAt: step.now })
 			.onConflictDoNothing()
 			.returning();
-		if (task) await this.#failTask(step, task, "config_error", message);
+		if (task) await this.#failTask(step, task, kind, message);
 		return false;
 	}
 
 	/**
 	 * 还没开始的节点直接记成终态：这次推进里取消、停止、跳过的节点（{@link dispositionOf}），立即完成的入口节点和异步任务节点。
-	 * 终态的插入只经这里（已有任务的终态经 step.ts 的 `endTask`）；重放时同一个任务不会插入两次。
+	 * 终态的插入只经这里（已有任务的终态经 step.ts 的 `endTask`，带结果的经 run-input-quota.ts）；重放时同一个任务不会插入两次。
 	 */
 	async #insertEnded(
 		step: Step,
-		row: ReturnType<typeof firstAttempt> & {
-			outputs?: Record<string, unknown>;
-			startedAt?: Date;
-		},
+		row: ReturnType<typeof firstAttempt>,
 		status: "success" | "cancelled" | "stopped" | "skipped",
 	): Promise<void> {
 		await step.tx
@@ -602,8 +571,23 @@ export class Engine implements AgentSessionHandler {
 				step.touchedAgents.add({ project: run.projectId, name: agentName });
 				return;
 			}
-			// 入口节点 / 子流程入口节点：链实例创建时立即完成。
-			await this.#insertEnded(step, { ...base, outputs: {}, startedAt: step.now }, "success");
+			// 入口节点 / 子流程入口节点：链实例创建时立即完成，结果是空的，也记进运行的结果总量。
+			const quota = configuredQuota(this.deps);
+			const entry = await insertSucceededTask(
+				step,
+				run,
+				{ ...base, startedAt: step.now },
+				{},
+				quota,
+			);
+			if (entry === "over") {
+				const message = runOutputQuotaMessage({
+					node: nodeNameWithId(node),
+					limitBytes: quota.outputLimitBytes,
+				});
+				await this.#failUnstarted(step, base, message, "env_error");
+				return;
+			}
 		}
 		await this.#finishChain(
 			step,
@@ -656,7 +640,7 @@ export class Engine implements AgentSessionHandler {
 			declarations: subflow.entry.params,
 			params,
 		});
-		const quota = quotaOf(this.deps.runInputLimitBytes, this.deps.hooks);
+		const quota = configuredQuota(this.deps);
 		const started = await insertSubflowStart(
 			step,
 			run,
@@ -672,17 +656,31 @@ export class Engine implements AgentSessionHandler {
 					startedAt: step.now,
 				},
 				params,
-				task: { ...base, outputs: { chain_instance_id: childId } },
+				task: base,
+				outputs: { chain_instance_id: childId },
 			},
 			quota,
 		);
-		if (!started) {
-			const message = runInputQuotaMessage({
-				node: nodeNameWithId(node),
-				limitBytes: quota.limitBytes,
-				mapping: true,
-			});
-			return this.#failUnstarted(step, base, message);
+		if ("over" in started) {
+			return started.over === "inputs"
+				? this.#failUnstarted(
+						step,
+						base,
+						runInputQuotaMessage({
+							node: nodeNameWithId(node),
+							limitBytes: quota.limitBytes,
+							mapping: true,
+						}),
+					)
+				: this.#failUnstarted(
+						step,
+						base,
+						runOutputQuotaMessage({
+							node: nodeNameWithId(node),
+							limitBytes: quota.outputLimitBytes,
+						}),
+						"env_error",
+					);
 		}
 		if (started.child) await this.#advance(step, run, started.child, 0);
 		return true;
@@ -713,7 +711,7 @@ export class Engine implements AgentSessionHandler {
 		// 未触发、或目标和它的各级下级都已结束时立即成功（docs/SEMANTICS.md §4.1 第 2 条）；目标结束但下级还在运行时仍要停止下级。
 		const ended = !target || subtree(chains, target).every((c) => c.status !== "running");
 		// 停止期间先记为 running：子流程在同一个事务里结束时 #settleStops 不会抢先推进这条链。
-		const quota = quotaOf(this.deps.runInputLimitBytes, this.deps.hooks);
+		const quota = configuredQuota(this.deps);
 		const inserted = await insertTaskWithInputs(
 			step,
 			run,
@@ -731,8 +729,7 @@ export class Engine implements AgentSessionHandler {
 		}
 		const task = inserted === "exists" ? undefined : inserted;
 		if (ended) {
-			if (task) await succeedStop(step, task.id, target?.status ?? null);
-			return true;
+			return task ? this.#succeedStop(step, run, task, node, target?.status ?? null) : true;
 		}
 		if (!task) return false;
 		// 运行已被取消时不再停止（docs/SEMANTICS.md §4.1 第 6 条）：子流程按取消的规则结束，这里只等它们结束。
@@ -756,13 +753,32 @@ export class Engine implements AgentSessionHandler {
 			const row = stopped.find((r) => r.id === c.id);
 			if (row) await this.#stopChain(step, run, row);
 		}
-		const status = await this.#stopResult(step.tx, run, node.subflow);
+		const status = await stopResult(step.tx, run, node.subflow);
 		if (status === undefined) {
 			await step.tx.update(tasks).set({ status: "waiting" }).where(eq(tasks.id, task.id));
 			return false;
 		}
-		await succeedStop(step, task.id, status);
-		return true;
+		return this.#succeedStop(step, run, task, node, status);
+	}
+
+	/**
+	 * 停止子流程节点的任务成功完成，结果记进运行的结果总量：status 是目标子流程的最终状态（未触发时为 null）。
+	 * 放不进时节点以环境错误失败（{@link #failTask} 已经推进了这条链），返回 false。
+	 */
+	async #succeedStop(
+		step: Step,
+		run: RunRow,
+		task: TaskRow,
+		node: StopSubflowNode,
+		status: ChainRow["status"] | null,
+	): Promise<boolean> {
+		const quota = configuredQuota(this.deps);
+		const outputs = stopOutputs(status);
+		if (await endTaskWithOutputs(step, run, task.id, { outputs }, quota)) return true;
+		const limitBytes = quota.outputLimitBytes;
+		const message = runOutputQuotaMessage({ node: nodeNameWithId(node), limitBytes });
+		await this.#failTask(step, task, "env_error", message);
+		return false;
 	}
 
 	/**
@@ -799,22 +815,6 @@ export class Engine implements AgentSessionHandler {
 	}
 
 	/**
-	 * 停止子流程节点等待的子流程（子流程入口 ID 为 subflow 的实例和它的各级下级实例）是否都已结束：
-	 * 都结束时返回该子流程的最终状态，否则 undefined。
-	 */
-	async #stopResult(
-		tx: Tx,
-		run: RunRow,
-		subflow: string | undefined,
-	): Promise<ChainRow["status"] | undefined> {
-		const chains = await tx.select().from(chainInstances).where(eq(chainInstances.runId, run.id));
-		const target = chains.find((c) => c.chainId === subflow);
-		if (!target) throw new Error(`run ${run.id}: stopped subflow ${subflow} has no instance`);
-		if (subtree(chains, target).some((c) => c.status === "running")) return undefined;
-		return target.status;
-	}
-
-	/**
 	 * 链实例结束后：等待它或它的某个上级子流程结束的停止子流程节点，在等待的子流程都已结束时成功，所在的链继续推进。
 	 */
 	async #settleStops(step: Step, run: RunRow, ended: ChainRow): Promise<void> {
@@ -838,10 +838,11 @@ export class Engine implements AgentSessionHandler {
 		for (const task of waiting) {
 			const located = await this.#locate(step.tx, task);
 			if (located.node.kind !== "stop_subflow") continue;
-			const status = await this.#stopResult(step.tx, run, located.node.subflow);
+			const status = await stopResult(step.tx, run, located.node.subflow);
 			if (status === undefined) continue;
-			await succeedStop(step, task.id, status);
-			await this.#advance(step, located.run, located.chain, located.index + 1);
+			if (await this.#succeedStop(step, located.run, task, located.node, status)) {
+				await this.#advance(step, located.run, located.chain, located.index + 1);
+			}
 		}
 	}
 

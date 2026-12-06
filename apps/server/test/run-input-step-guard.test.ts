@@ -127,6 +127,7 @@ describe("预留的顺序", () => {
 				withLiveStep(tx, () =>
 					recordTaskInputs(stepOf(tx), { id: runId }, id, VALUE, {
 						limitBytes,
+						outputLimitBytes: 1 << 30,
 						afterReserve: afterReserve ? () => afterReserve(tx) : undefined,
 					}),
 				),

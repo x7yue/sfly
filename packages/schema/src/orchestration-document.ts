@@ -5,6 +5,7 @@ import {
 	optionalNameLine,
 	requiredNameLine,
 } from "./display-text.js";
+import { NODE_RETRIES_MAX, nodeRetriesMessage } from "./node-retries.js";
 import { NODE_TIMEOUT_MAX_SECONDS, nodeTimeoutMessage } from "./node-timeout.js";
 import { NodeName, PackageName } from "./package-metadata.js";
 import { QUEUE_TIMEOUT_MAX_SECONDS, queueTimeoutMessage } from "./queue-timeout.js";
@@ -159,7 +160,10 @@ export const PackageNode = z.strictObject({
 	// 上限（NODE_TIMEOUT_MAX_SECONDS，派发给 Agent 的超时是 uint32）只在保存时检查（OrchestrationDocument 的 superRefine）：
 	// 读版本不拦，升级前保存的版本里可以已经有更大的值，读出来要能处理（派发时以配置错误失败）。JSON Schema 里写成 `maximum`。
 	timeout: z.number().int().positive().optional().meta({ maximum: NODE_TIMEOUT_MAX_SECONDS }),
-	retries: z.number().int().nonnegative().optional(),
+	/** 0 到 100 之间的整数（保存时检查上限）。 */
+	// 上限（NODE_RETRIES_MAX）同 timeout，只在保存时检查（OrchestrationDocument 的 superRefine）：读版本不拦，
+	// 升级前保存的版本里可以已经有更大的值，读出来要能处理（预检阻断触发，派发时以配置错误失败）。JSON Schema 里写成 `maximum`。
+	retries: z.number().int().nonnegative().optional().meta({ maximum: NODE_RETRIES_MAX }),
 	/** 秒，1 到 4294967295 之间的整数（保存时检查上限，#559）。 */
 	// 上限（QUEUE_TIMEOUT_MAX_SECONDS，保证排队截止时间是有效的时间）同 timeout，也只在保存时检查（OrchestrationDocument 的
 	// superRefine），读版本不拦：升级前保存的版本里可以已经有更大的值，读出来要能处理（预检阻断触发，排队时以配置错误失败）。
@@ -304,6 +308,18 @@ export const OrchestrationDocument = z
 					code: "custom",
 					path: ["nodes", i, "timeout"],
 					message: nodeTimeoutMessage(label, node.timeout),
+				});
+			}
+			if (
+				node.kind === "package" &&
+				node.retries !== undefined &&
+				node.retries > NODE_RETRIES_MAX
+			) {
+				const label = node.display_name ? `${node.display_name}（${node.id}）` : node.id;
+				ctx.addIssue({
+					code: "custom",
+					path: ["nodes", i, "retries"],
+					message: nodeRetriesMessage(label, node.retries),
 				});
 			}
 			// 排队超时同理（#559）：排队截止时间要是有效的时间。

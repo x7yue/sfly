@@ -74,6 +74,8 @@ export interface ControlPlaneOptions extends FeishuClientOptions {
 	metricLimitBytes?: number;
 	/** 运行节点输入总量的上限（字节）。 */
 	runInputLimitBytes?: number;
+	/** 运行节点结果总量的上限（字节）。 */
+	runOutputLimitBytes?: number;
 	/** 指标写入的扫描间隔，默认 1 秒；当前段攒了多久（约 10 秒）才写只按注入的时钟判断（#29）。 */
 	metricFlushIntervalMs?: number;
 	/** 单个任务产物的总大小上限（字节），默认 1 GB（#18）。 */
