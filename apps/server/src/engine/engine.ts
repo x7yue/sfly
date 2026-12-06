@@ -5,11 +5,18 @@ import {
 	nodeAgentNotRegistered,
 	nodeNameWithId,
 	queueTimeoutProblem,
+	ResolveBudget,
 	type ResolveScope,
+	referenceProblem,
 	resolveInputs,
 } from "@sfly/orchestration";
 import type { AgentMessage } from "@sfly/proto";
-import { ACTIVE_STATUSES, isRemovedNodeKind, type StoredOrchestrationDocument } from "@sfly/schema";
+import {
+	ACTIVE_STATUSES,
+	isRemovedNodeKind,
+	MAX_SERVER_MESSAGE_BYTES,
+	type StoredOrchestrationDocument,
+} from "@sfly/schema";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Actor } from "../actor.js";
 import type { ClockOffset } from "../agents/agent-clock.js";
@@ -29,6 +36,7 @@ import {
 } from "../feishu/engine-notifications.js";
 import type { AgentSessionHandler, RunningTaskRef } from "../gateway/agent-gateway.js";
 import type { ProjectId } from "../projects/project-id.js";
+import { triggerBudget } from "../runs/resolve-limits.js";
 import type {
 	TriggerAdmission,
 	TriggerRejection,
@@ -203,6 +211,7 @@ export class Engine implements AgentSessionHandler {
 	 * （src/runs/trigger-admission.ts，在这个事务里读）；可以时在同一个事务里创建运行和主链实例并开始推进。
 	 */
 	trigger(orchestrationId: string, request: TriggerRequest, actor: Actor): Promise<TriggerOutcome> {
+		const budget = triggerBudget(this.deps.hooks?.newTriggerBudget);
 		return this.#event(async (step) => {
 			// 会话令牌的触发：事务里等行锁有上限（超时回滚、HTTP 503），不让没想到的等待变成永远卡住。
 			if (actor.sessionId !== null) await this.deps.sessions.limitWriteLockWait(step.tx);
@@ -215,7 +224,7 @@ export class Engine implements AgentSessionHandler {
 				sessionGranted === null || actor.approvedAgents === undefined
 					? sessionGranted
 					: [...new Set([...sessionGranted, ...actor.approvedAgents])].sort();
-			const admitted = await this.deps.admitTrigger(step.tx, orchestrationId, {
+			const admission = {
 				...request,
 				grantedAgents: granted,
 				withholdSecrets,
@@ -223,7 +232,8 @@ export class Engine implements AgentSessionHandler {
 					sessionId: actor.sessionId,
 					secretsWithheld: withholdSecrets,
 				}),
-			});
+			};
+			const admitted = await this.deps.admitTrigger(step.tx, orchestrationId, admission, budget);
 			if (!admitted.ok) {
 				// 版本冲突的拒绝要计数（#449）：这一步没有别的写入，提交的只有这几行。
 				await recordVersionConflicts(
@@ -243,6 +253,7 @@ export class Engine implements AgentSessionHandler {
 				chainInstanceId: mainId,
 				params,
 				refs: Object.keys(secretRefs),
+				budget,
 			});
 			const [run] = await step.tx
 				.insert(runs)
@@ -633,7 +644,8 @@ export class Engine implements AgentSessionHandler {
 		let problem: string | undefined;
 		let params: Record<string, unknown> = {};
 		try {
-			const given = resolveInputs(node.params, await this.#scope(step, run, chain, plan, index));
+			const scope = await this.#scope(step, run, chain, plan, index);
+			const given = resolveInputs(node.params, scope, new ResolveBudget(MAX_SERVER_MESSAGE_BYTES));
 			const mapped = await this.deps.masking.refDefaults(step, run, subflow.entry.params, given);
 			const filled = fillParams(subflow.entry.params, mapped);
 			if ("errors" in filled) {
@@ -642,7 +654,7 @@ export class Engine implements AgentSessionHandler {
 			} else params = filled.params;
 		} catch (error) {
 			if (!(error instanceof InvalidReferenceError)) throw error;
-			problem = error.message;
+			problem = referenceProblem(`节点 ${nodeNameWithId(node)}（参数映射）`, error);
 		}
 		if (problem !== undefined) {
 			const [task] = await step.tx

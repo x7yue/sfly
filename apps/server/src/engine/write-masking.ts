@@ -1,6 +1,11 @@
 // 写入时打码（#505，ADR 0029「密钥」）：引擎写进库的参数、输入、输出、错误先按运行的原值集合打码，原值留在运行的加密副本里，
 // 解析引用时从副本取回。没有标记的运行（`runs.masked_on_write`）原样写，照旧在读取时打码。
-import { InvalidReferenceError, type ResolveScope, resolveInputs } from "@sfly/orchestration";
+import {
+	InvalidReferenceError,
+	type ResolveBudget,
+	type ResolveScope,
+	resolveInputs,
+} from "@sfly/orchestration";
 import type { ParamDeclaration, StoredOrchestrationDocument } from "@sfly/schema";
 import { eq } from "drizzle-orm";
 import { runs } from "../db/schema.js";
@@ -47,6 +52,7 @@ function valuesKnownAtTrigger(
 	document: StoredOrchestrationDocument,
 	plan: RunPlan,
 	params: Record<string, unknown>,
+	budget: ResolveBudget,
 ): unknown[] {
 	const values = secretParamValues(plan.main.entry.params, params);
 	for (const chain of plan.chains.values()) {
@@ -62,7 +68,7 @@ function valuesKnownAtTrigger(
 			for (const [name, expression] of Object.entries(node.params)) {
 				if (!secret.has(name)) continue;
 				try {
-					const value = resolveInputs({ value: expression }, scope).value;
+					const value = resolveInputs({ value: expression }, scope, budget).value;
 					if (value !== undefined && value !== null) values.push(value);
 				} catch {
 					// 引用了上游输出或子流程自己的参数：创建子流程实例时才知道。
@@ -95,13 +101,14 @@ export class WriteMasking {
 		 * （声明不是 secret 的也一样）；但不存进副本的参数原值，派发时按引用取当时的值（{@link rawScope}）。
 		 */
 		refs: readonly string[];
+		budget: ResolveBudget;
 	}): { params: Record<string, unknown>; oversize: boolean; vault: RunVault } {
 		const empty: RunVault = { values: [], params: {}, outputs: {} };
 		const raw = stored(at.params);
 		const names = new Set([...secretParamNames(at.document, at.plan.main.entry.id), ...at.refs]);
 		const referenced = at.refs.flatMap((name) => (raw[name] == null ? [] : [raw[name]]));
 		const vault = withValues(empty, [
-			...valuesKnownAtTrigger(at.document, at.plan, raw),
+			...valuesKnownAtTrigger(at.document, at.plan, raw, at.budget),
 			...referenced,
 		]);
 		const set = secretSetOf(vault.values);

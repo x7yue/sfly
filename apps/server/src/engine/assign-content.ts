@@ -9,8 +9,10 @@ import {
 	MAX_AGENT_INPUTS,
 	nodeNameWithId,
 	nodeTimeoutProblem,
+	ResolveBudget,
 	type ResolveScope,
 	referencedFeishuBots,
+	referenceProblem,
 	resolveInputs,
 } from "@sfly/orchestration";
 import type { AssignTaskSchema } from "@sfly/proto";
@@ -126,6 +128,8 @@ export function createAssignContent(
 		/** 派发前数消息大小的函数和上限；只有测试替换。 */
 		wireBytes?: (assign: AssignFields, tokenBytes: number, limit: number) => WireCount;
 		limit?: number;
+		/** 解析输入之后（成功或失败）调用；只有测试用。 */
+		afterResolve?: (budget: ResolveBudget) => void;
 	} = {},
 ): AssignContentOf {
 	const wireBytes = options.wireBytes ?? assignWireBytes;
@@ -137,11 +141,18 @@ export function createAssignContent(
 		{ task, project, node, packageVersion, scope, target, grantedAgents = null, diagnostics },
 	) => {
 		let inputs: Record<string, unknown>;
+		const budget = new ResolveBudget(MAX_SERVER_MESSAGE_BYTES);
 		try {
-			inputs = resolveInputs(node.inputs, scope);
+			inputs = resolveInputs(node.inputs, scope, budget);
 		} catch (error) {
 			if (!(error instanceof InvalidReferenceError)) throw error;
-			return { ok: false, kind: "config_error", message: error.message };
+			return {
+				ok: false,
+				kind: "config_error",
+				message: referenceProblem(`节点 ${nodeNameWithId(node)}`, error),
+			};
+		} finally {
+			options.afterResolve?.(budget);
 		}
 		// 放不进一条消息的输入：任务以 config_error 失败，不记输入。
 		const scan = new DiagnosticBudget(maxWireBody(limit));

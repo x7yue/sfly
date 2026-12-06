@@ -1,7 +1,7 @@
 // 触发前检查：入口参数的实际取值整个接到一个节点输入上（`${{ params.x }}`），值不符合输入的类型（#421，docs/SEMANTICS.md §6）：
 // 比如小数接到 integer 输入，派发到那个节点才会以 config_error 失败（「输入 x 应为 integer，实际是 8.5」），触发前就拒绝。
 // 取值有三个来源：触发时给的值、运行预设里的值、默认值；子流程里取自异步任务节点传入的值。判断和派发时是同一个（typeProblem）。
-import { inputProblems } from "@sfly/orchestration";
+import { inputProblems, ResolveBudget } from "@sfly/orchestration";
 import type { OrchestrationDocument } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { planRun } from "../src/engine/chain.js";
@@ -278,9 +278,10 @@ describe("入口参数的值接到输入：和派发时的校验是同一个判�
 		if ("errors" in plan) throw new Error(plan.errors.join("; "));
 		return paramInputTypeProblems(
 			plan.main,
-			knownParams(plan, { n: value }),
+			knownParams(plan, { n: value }, new ResolveBudget(1 << 20)),
 			metadata as never,
 			origins,
+			new ResolveBudget(1 << 20),
 		);
 	};
 

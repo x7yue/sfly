@@ -279,6 +279,9 @@ importers:
         specifier: workspace:*
         version: link:../schema
     devDependencies:
+      '@types/node':
+        specifier: ^26.0.0
+        version: 26.6.6
       typescript:
         specifier: ^6.0.2
         version: 6.0.3

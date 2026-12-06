@@ -1,5 +1,6 @@
 // 入口参数名是原型上的名字（#917 第三部分）：constructor、toString 这类名字合参数名的规则，升级前保存的版本里还可能有
 // __proto__（#910 之后新版本不许）。按参数名读普通对象只认自有的键，按参数名建对象一次建出（不往普通对象上按名字赋值）。
+import { ResolveBudget } from "@sfly/orchestration";
 import { describe, expect, it } from "vitest";
 import { planRun } from "../src/engine/chain.js";
 import { fillParams } from "../src/engine/params.js";
@@ -84,7 +85,9 @@ describe("升级前保存的版本里叫 __proto__ 的参数", () => {
 		const plan = withSubflow([
 			{ name: "__proto__", type: "json", required: false, secret: false, default: { a: 1 } },
 		]);
-		const sub = knownParams(plan, {}).find((k) => k.chain.entry.id === "sub");
+		const sub = knownParams(plan, {}, new ResolveBudget(1 << 20)).find(
+			(k) => k.chain.entry.id === "sub",
+		);
 		expect(sub && Object.getOwnPropertyDescriptor(sub.params, "__proto__")?.value).toEqual({
 			a: 1,
 		});

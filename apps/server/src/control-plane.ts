@@ -286,7 +286,12 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			writeLockTimeoutMs: options.sessionWriteLockTimeoutMs,
 		}),
 	});
-	const orchestrations = new OrchestrationStore({ db: database.db, clock, sessions });
+	const orchestrations = new OrchestrationStore({
+		db: database.db,
+		clock,
+		sessions,
+		size: options.scenarioSizeHooks,
+	});
 	let publicHttpUrl = "";
 	const mirrors: Mirrors = { pypi: options.pypiMirror, githubRelease: options.githubReleaseMirror };
 	// 不用登录就能读的地方（/install.sh、/sdk/project-settings）用去掉用户名和密码的地址（#755）；去不干净的那个当没配，打一条警告
@@ -378,6 +383,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			{
 				wireBytes: options.dispatchHooks?.wireBytes,
 				limit: options.dispatchHooks?.limits?.messageBytes,
+				afterResolve: options.dispatchHooks?.afterResolve,
 			},
 		),
 		admitTrigger: createTriggerAdmission({
