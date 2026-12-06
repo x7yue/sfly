@@ -24,6 +24,7 @@ const REAL_ALLOW = [
 	`${QUOTA}:insertSubflowStart`,
 	`${QUOTA}:insertSucceededTask`,
 	`${QUOTA}:endTaskWithOutputs`,
+	`${QUOTA}:endTaskCounted`,
 	`${REWRITE}:rewriteEndedTaskContent+where-runs`,
 	`${REWRITE}:rewriteEndedChainParams+where-runs`,
 	"src/engine/engine.ts:trigger+depth-zero",
@@ -84,6 +85,11 @@ const ROUND5_WHY: Record<string, string> = {
 	"73-outputs-text-update": "静态文本同时提到 tasks 和 outputs",
 	"74-outputs-text-concat": "静态文本同时提到 tasks 和 outputs",
 	"75-outputs-spread-typed": "写 tasks.outputs",
+	"76-error-message-set": "写 tasks.error_message",
+	"77-error-location-insert": "写 tasks.error_location",
+	"78-error-message-text-update": "静态文本同时提到 tasks 和 error_message",
+	"79-error-location-text-concat": "静态文本同时提到 tasks 和 error_location",
+	"80-error-message-spread-typed": "写 tasks.error_message",
 };
 
 const reds = (findings: Finding[]) => findings.filter((f) => f.kind === "red");
@@ -230,6 +236,7 @@ describe("写入点扫描：真实源码", () => {
 		expect([...new Set(writes)].sort()).toEqual(
 			[
 				`${QUOTA}:endTaskWithOutputs`,
+				`${QUOTA}:endTaskCounted`,
 				`${QUOTA}:insertSubflowStart`,
 				`${QUOTA}:insertSucceededTask`,
 				`${QUOTA}:insertTaskWithInputs`,
@@ -264,7 +271,7 @@ describe("写入点扫描：真实源码", () => {
 		expect(importers("ended-run-rewrite")).toEqual(["src/secrets/history-runs.ts"]);
 	});
 
-	it("引擎里记终态任务的行类型不含 inputs、outputs，这条路径写不了输入和结果", () => {
+	it("引擎里记终态任务的行类型不含 inputs、outputs、errorMessage、errorLocation，这条路径写不了输入、结果和失败文字", () => {
 		const { checker } = project;
 		const engine = sourceFiles().find((sf) => sf.fileName.endsWith("src/engine/engine.ts"));
 		expect(engine).toBeDefined();
@@ -280,12 +287,13 @@ describe("写入点扫描：真实源码", () => {
 		const parts = type.isIntersection() || type.isUnion() ? type.types : [type];
 		expect(parts.some((t) => t.getStringIndexType() !== undefined)).toBe(false);
 		for (const t of parts) {
-			expect(checker.getPropertyOfType(t, "inputs")).toBeUndefined();
-			expect(checker.getPropertyOfType(t, "outputs")).toBeUndefined();
+			for (const name of ["inputs", "outputs", "errorMessage", "errorLocation"]) {
+				expect(checker.getPropertyOfType(t, name)).toBeUndefined();
+			}
 		}
 	});
 
-	it("已有任务的终态（endTask）不带结果：成功的终态只经记账模块", () => {
+	it("已有任务的终态（endTask）不带结果也不带文字：成功和带文字的终态只经记账模块", () => {
 		const { checker } = project;
 		const step = sourceFiles().find((sf) => sf.fileName.endsWith("src/engine/step.ts"));
 		expect(step).toBeDefined();
@@ -301,7 +309,9 @@ describe("写入点扫描：真实源码", () => {
 		const type = checker.getTypeAtLocation(end as ts.ParameterDeclaration);
 		const parts = type.isUnion() ? type.types : [type];
 		for (const t of parts) {
-			expect(checker.getPropertyOfType(t, "outputs")).toBeUndefined();
+			for (const name of ["outputs", "kind", "message", "location"]) {
+				expect(checker.getPropertyOfType(t, name)).toBeUndefined();
+			}
 			expect(t.getStringIndexType()).toBeUndefined();
 		}
 		const statuses = parts.map((t) =>

@@ -1,10 +1,11 @@
 // 运行存下的节点输入总量和结果总量（表 `run_quotas`）：这个文件里的函数是读写它的地方，节点输入、节点结果也经这里写入。
 // 每次写入前先原子地预留：预留不成功就不写，由调用方让节点失败。
-import { jsonBytes } from "@sfly/schema";
+import { nodeNameWithId } from "@sfly/orchestration";
+import { jsonBytes, type StoredNode, utf8BytesWithin } from "@sfly/schema";
 import { eq, sql } from "drizzle-orm";
 import type { ClockOffset } from "../agents/agent-clock.js";
 import type { Tx } from "../db/database.js";
-import { chainInstances, runQuotas, tasks } from "../db/schema.js";
+import { chainInstances, type ErrorKind, runQuotas, tasks } from "../db/schema.js";
 import type { DispatchHooks } from "./dispatch-hooks.js";
 import { type DispatchLimits, runInputLimitOf, runOutputLimitOf } from "./dispatch-limits.js";
 import { type ChainRow, endedFields, type RunRow, type Step, type TaskRow } from "./step.js";
@@ -291,4 +292,61 @@ export async function endTaskWithOutputs(
 		.set({ status: "success", outputs: end.outputs, ...endedFields(step, end.endOffset) })
 		.where(eq(tasks.id, taskId));
 	return true;
+}
+
+/** 带失败文字的终态：失败带类型、文字（和位置），取消、停止的文字可有可无。 */
+export type TaskEndText =
+	| {
+			status: "failed";
+			kind: ErrorKind;
+			message: string;
+			location?: string | undefined;
+			endOffset?: ClockOffset | undefined;
+	  }
+	| { status: "cancelled" | "stopped"; message?: string; endOffset?: ClockOffset };
+
+/** 文字的字节数；空串和没有都是 0。 */
+const textBytes = (text: string | undefined, limitBytes: number): number =>
+	text ? utf8BytesWithin(text, limitBytes).bytes : 0;
+
+/**
+ * 已有任务带文字结束（失败、取消、停止），文字（打码后的、库里存的那一份）计进运行的结果总量，返回实际写下的错误类型
+ * （取消、停止没有）：放得进就预留并原样写；放不进（失败）错误类型改成环境错误、文字改成固定的一句、位置置空，原文不写；
+ * 放不进（取消、停止）状态不变、文字不写。没有文字的不预留。固定的一句本身不预留。
+ */
+export async function endTaskCounted(
+	step: Step,
+	run: Pick<RunRow, "id">,
+	node: StoredNode,
+	taskId: string,
+	end: TaskEndText,
+	quota: RunQuota,
+): Promise<ErrorKind | undefined> {
+	assertLiveStep(step);
+	const limit = quota.outputLimitBytes;
+	const bytes =
+		textBytes(end.message, limit) + (end.status === "failed" ? textBytes(end.location, limit) : 0);
+	const fits =
+		bytes === 0 || (await reserve(step.tx, run.id, { inputs: 0, outputs: bytes }, quota)) === true;
+	if (fits && bytes > 0) await quota.afterReserve?.(run.id);
+	const fixed = runOutputQuotaMessage({ node: nodeNameWithId(node), limitBytes: limit });
+	const at = endedFields(step, end.endOffset);
+	const kind = end.status === "failed" ? (fits ? end.kind : "env_error") : undefined;
+	const fields =
+		end.status === "failed"
+			? {
+					status: end.status,
+					errorKind: kind,
+					errorMessage: fits ? end.message : fixed,
+					errorLocation: fits ? end.location || null : null,
+				}
+			: {
+					status: end.status,
+					...(end.message === undefined || !fits ? {} : { errorMessage: end.message }),
+				};
+	await step.tx
+		.update(tasks)
+		.set({ ...fields, ...at })
+		.where(eq(tasks.id, taskId));
+	return kind;
 }

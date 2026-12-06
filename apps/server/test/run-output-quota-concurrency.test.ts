@@ -94,7 +94,7 @@ describe("结果预留停在写入之前", () => {
 		expect(res.status).toBe(200);
 		const b = await agent.nextAssign();
 		await agent.nextCancel();
-		await agent.cancelled(b);
+		await agent.cancelled(b, "");
 		await eventually(async () => expect((await api.run(run)).status).toBe("cancelled"));
 		expect(await stalled()).toBe(before);
 		expect(await used(run)).toBe(EMPTY + SIZE);

@@ -143,37 +143,20 @@ export const cancelledFor = (run: RunRow, node: StoredNode | undefined) =>
 export const stoppedFor = (chain: ChainRow, node: StoredNode | undefined) =>
 	chain.stopTaskId !== null && (!node || !isAlways(node));
 
-/** 任务结束时写下的终态（{@link endTask}）；成功带结果，经 `run-input-quota.ts` 的 `endTaskWithOutputs` 写。 */
-export type TaskEnd =
-	| {
-			status: "failed";
-			kind: ErrorKind;
-			message: string;
-			location?: string | undefined;
-			endOffset?: ClockOffset;
-	  }
-	| { status: "cancelled" | "stopped"; message?: string; endOffset?: ClockOffset };
+/** 任务结束时写下的、不带文字也不带结果的终态（{@link endTask}）。带结果、带文字的终态经 `run-input-quota.ts` 写。 */
+export interface TaskEnd {
+	status: "cancelled" | "stopped";
+	endOffset?: ClockOffset;
+}
 
 /**
- * 写下一个已有任务的终态：已有任务（排过队、在 Agent 上执行过、或者内置节点已经开始的）的终态只经这里写（结束时间取这一步的时刻）。
- * 还没开始的节点直接记成终态是 Engine 的 `#insertEnded`。
+ * 写下一个已有任务的、不带文字也不带结果的终态：已有任务（排过队、在 Agent 上执行过、或者内置节点已经开始的）的终态
+ * 只经这里和 `run-input-quota.ts` 写（结束时间取这一步的时刻）。还没开始的节点直接记成终态是 Engine 的 `#insertEnded`。
  */
 export async function endTask(step: Step, taskId: string, end: TaskEnd): Promise<void> {
-	const fields =
-		end.status === "failed"
-			? {
-					status: end.status,
-					errorKind: end.kind,
-					errorMessage: end.message,
-					errorLocation: end.location || null,
-				}
-			: {
-					status: end.status,
-					...(end.message === undefined ? {} : { errorMessage: end.message }),
-				};
 	await step.tx
 		.update(tasks)
-		.set({ ...fields, ...endedFields(step, end.endOffset) })
+		.set({ status: end.status, ...endedFields(step, end.endOffset) })
 		.where(eq(tasks.id, taskId));
 }
 

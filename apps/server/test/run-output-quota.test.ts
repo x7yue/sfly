@@ -79,7 +79,8 @@ describe("运行的节点结果总量", () => {
 		const node = await api.node(run, "a");
 		expect(node.error?.kind).toBe("env_error");
 		expect(node.error?.message).toBe(message("a", EMPTY + SIZE - 1));
-		expect(await used(run)).toBe(EMPTY);
+		// 失败文字（固定的一句）放得进，计进总量。
+		expect(await used(run)).toBe(EMPTY + Buffer.byteLength(message("a", EMPTY + SIZE - 1)));
 		expect(await outputsOf(run, "a")).toEqual([null]);
 		// 失败之后的普通节点跳过，运行以失败结束。
 		await eventually(async () => expect((await api.run(run)).status).toBe("failed"));
@@ -102,7 +103,7 @@ describe("运行的节点结果总量", () => {
 		const run = await api.triggerOk(await api.orchestrationWith(chain({ retries: 1 })), {
 			p: "x",
 		});
-		await agent.fail(await agent.nextAssign());
+		await agent.fail(await agent.nextAssign(), "");
 		await agent.succeed(await agent.nextAssign(), OUT);
 		await eventually(async () => expect(await used(run)).toBe(EMPTY + SIZE));
 		expect(await taskRows(cp.database.url, run, "a")).toHaveLength(2);

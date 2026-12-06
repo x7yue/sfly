@@ -89,6 +89,8 @@ const TARGETS: Record<string, readonly Metered[]> = {
 	tasks: [
 		{ prop: "inputs", column: "inputs" },
 		{ prop: "outputs", column: "outputs" },
+		{ prop: "errorMessage", column: "error_message" },
+		{ prop: "errorLocation", column: "error_location" },
 	],
 	chain_instances: [{ prop: "params", column: "params" }],
 };
@@ -215,7 +217,7 @@ export function scanWriteSites(options: ScanOptions): Finding[] {
 		findings.push({ at: loc(sf, node), fn, kind, why });
 	}
 
-	/** 参数里会不会写受计量的列：返回 "ok" | "inputs" | 原因（无法证明）。 */
+	/** 参数里会不会写受计量的列：返回 "ok" | "hit"（类型里有这一列）| 原因（无法证明）。 */
 	function typeProves(expr: ts.Expression, col: string): string {
 		let e = expr;
 		while (ts.isParenthesizedExpression(e)) e = e.expression;
@@ -230,7 +232,7 @@ export function scanWriteSites(options: ScanOptions): Finding[] {
 			if (part.getStringIndexType() || part.getNumberIndexType()) {
 				return "类型有索引签名（不封闭），无法证明";
 			}
-			if (checker.getPropertyOfType(part, col)) return "inputs";
+			if (checker.getPropertyOfType(part, col)) return "hit";
 		}
 		return "ok";
 	}
@@ -247,19 +249,19 @@ export function scanWriteSites(options: ScanOptions): Finding[] {
 			for (const p of expr.properties) {
 				if (ts.isSpreadAssignment(p)) {
 					const r = typeProves(p.expression, col);
-					if (r !== "ok") return r === "inputs" ? "展开的操作数类型含 inputs" : `展开：${r}`;
+					if (r !== "ok") return r === "hit" ? `展开的操作数类型含 ${col}` : `展开：${r}`;
 					continue;
 				}
 				if (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) {
 					const nm = p.name;
 					if (ts.isComputedPropertyName(nm)) {
 						if (ts.isStringLiteralLike(nm.expression)) {
-							if (nm.expression.text === col) return "inputs";
+							if (nm.expression.text === col) return "hit";
 							continue;
 						}
 						return "动态键";
 					}
-					if ((nm as ts.Identifier).text === col) return "inputs";
+					if ((nm as ts.Identifier).text === col) return "hit";
 				} else return "方法或访问器";
 			}
 			return "ok";
@@ -599,8 +601,8 @@ export function scanWriteSites(options: ScanOptions): Finding[] {
 				sf,
 				call,
 				"red",
-				r === "inputs" || r.endsWith("含 inputs")
-					? `写 ${name}.${column}（${method}；${r}）`
+				r === "hit" || r.startsWith("展开的操作数类型含 ")
+					? `写 ${name}.${column}（${method}${r === "hit" ? "" : `；${r}`}）`
 					: `${method}(${name}).${kind}(…)：${r}`,
 			);
 			return;

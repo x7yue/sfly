@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-	effectiveQueueTimeout,
 	InvalidReferenceError,
 	nodeAgentNotRegistered,
 	nodeNameWithId,
@@ -51,18 +50,19 @@ import {
 	type AsyncTaskNode,
 	agentFor,
 	type ChainPlan,
-	type PackageNode,
 	planRun,
 	type RunPlan,
 	type StopSubflowNode,
 } from "./chain.js";
 import { type DispatchDeps, DispatchProtocol, type UpdateNowOutcome } from "./dispatch-protocol.js";
-import { hasFinalFailure, isAlways, shouldRetry } from "./failures.js";
-import { chainInstanceId, taskId } from "./ids.js";
+import { hasFinalFailure, isAlways } from "./failures.js";
+import { chainInstanceId } from "./ids.js";
 import { fillParams } from "./params.js";
 import { removedNodeFailure } from "./removed-nodes.js";
+import { queueRetry, queueTimeoutMs } from "./retry-attempt.js";
 import {
 	configuredQuota,
+	endTaskCounted,
 	endTaskWithOutputs,
 	insertSubflowStart,
 	insertSucceededTask,
@@ -91,13 +91,6 @@ import {
 import { withLiveStep } from "./step-guard.js";
 import { ancestry, stopOutputs, stopResult, subtree } from "./stop-subflow.js";
 import { recordVersionConflicts } from "./version-conflict.js";
-
-/**
- * 节点进入 queued 后最多排队多久（docs/SEMANTICS.md §3.3 queue_timeout，默认 10 分钟）。
- * 场景里写的值不合格时（升级前保存的版本里可能有，#559）用默认值：调用方先用 {@link queueTimeoutProblem} 拦下，
- * 这里保证算出的截止时间永远是有效的时间，不会因为一个写错的数字抛出 Invalid time value。
- */
-const queueTimeoutMs = (node: PackageNode) => effectiveQueueTimeout(node) * 1000;
 
 export type TriggerOutcome = { ok: true; runId: string } | TriggerRejection;
 
@@ -953,47 +946,36 @@ export class Engine implements AgentSessionHandler {
 		location = await this.deps.masking.text(step, run, location);
 		step.touchedRuns.add(run.id);
 		const disposition = dispositionOf(run, chain, node);
+		const quota = configuredQuota(this.deps);
 		if (disposition === "cancelled") {
-			await endTask(step, task.id, { status: "cancelled", message, endOffset });
+			await endTaskCounted(
+				step,
+				run,
+				node,
+				task.id,
+				{ status: "cancelled", message, endOffset },
+				quota,
+			);
 			await this.#advance(step, run, chain, index + 1);
 			return;
 		}
 		const stopped = disposition === "stopped";
 		if (stopped && (cancelled || kind === "agent_lost")) {
-			await endTask(step, task.id, { status: "stopped", message, endOffset });
+			await endTaskCounted(
+				step,
+				run,
+				node,
+				task.id,
+				{ status: "stopped", message, endOffset },
+				quota,
+			);
 			await this.#advance(step, run, chain, index + 1);
 			return;
 		}
-		await endTask(step, task.id, { status: "failed", kind, message, location, endOffset });
+		const ended = { status: "failed", kind, message, location, endOffset } as const;
+		kind = (await endTaskCounted(step, run, node, task.id, ended, quota)) ?? kind;
 		// 已被停止的链不再派发新的尝试：这次失败就是节点的最终结果（docs/SEMANTICS.md §4.1 第 4 条），后面的普通节点记为 stopped。
-		// 排队超时不合格的节点（升级前保存的版本里可能有）第一次尝试就没有排上队，走不到这里；防御性地不为它重试。
-		if (
-			!stopped &&
-			task.agentName &&
-			shouldRetry(node, kind, task.attempt) &&
-			(node.kind !== "package" ||
-				queueTimeoutProblem(nodeNameWithId(node), node.queue_timeout) === undefined)
-		) {
-			const attempt = task.attempt + 1;
-			await step.tx
-				.insert(tasks)
-				.values({
-					id: taskId(chain.id, task.nodeId, attempt),
-					runId: run.id,
-					projectId: run.projectId,
-					chainInstanceId: chain.id,
-					nodeId: task.nodeId,
-					attempt,
-					agentName: task.agentName,
-					status: "queued",
-					queuedAt: step.now,
-					queueExpiresAt:
-						node.kind === "package" ? new Date(step.now.getTime() + queueTimeoutMs(node)) : null,
-				})
-				.onConflictDoNothing();
-			step.touchedAgents.add({ project: run.projectId, name: task.agentName });
-			return;
-		}
+		if (await queueRetry(step, run, chain, task, node, kind, stopped)) return;
 		await this.#advance(step, run, chain, index + 1);
 	}
 }

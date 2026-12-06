@@ -56,10 +56,10 @@ describe("运行节点结果总量的列", () => {
 				[runId],
 			)
 		).map((r) => [Number(r.i), Number(r.o)]);
-	/** 一个运行里已存结果的口径：任务的结果，加上加密副本。 */
+	/** 一个运行里已存结果的口径：任务的结果和失败文字，加上加密副本。 */
 	const storedBytes = async (runId: string): Promise<number> => {
 		const [row] = await sql(
-			`select coalesce((select sum(octet_length(t.outputs::text)) from tasks t where t.run_id = $1 and t.outputs is not null), 0)
+			`select coalesce((select sum(coalesce(octet_length(t.outputs::text), 0) + coalesce(octet_length(t.error_message), 0) + coalesce(octet_length(t.error_location), 0)) from tasks t where t.run_id = $1), 0)
 			      + coalesce((select sum(octet_length(v.sealed)) from run_vaults v where v.run_id = $1), 0) as n`,
 			[runId],
 		);
@@ -100,6 +100,11 @@ describe("运行节点结果总量的列", () => {
 			"insert into run_vaults (run_id, sealed) values ($1, decode(repeat('ab', $2::int), 'hex')) on conflict (run_id) do update set sealed = excluded.sealed",
 			[sealed, SEALED],
 		);
+		// 一个任务有失败文字：30 个两字节字符和 3 字节的位置，是 63 个字节。
+		await sql(
+			"update tasks set status = 'failed', error_kind = 'node_error', error_message = repeat('é', 30), error_location = 'loc' where id = (select id from tasks where run_id = $1 and outputs is null order by id limit 1)",
+			[live],
+		);
 		counted = (await used(live))[0]?.[1] as number;
 	}, 60_000);
 	afterAll(async () => {
@@ -136,6 +141,17 @@ describe("运行节点结果总量的列", () => {
 		expect(await used(ended)).toEqual([]);
 		// 库里的度量不小于运行时记下的数。
 		expect((await used(live))[0]?.[1]).toBeGreaterThanOrEqual(counted);
+	});
+
+	it("回填：失败文字按存下的字节数计（精确值，多字节字符按字节），加在结果和加密副本之上", async () => {
+		const [, fill] = await statements();
+		await sql("delete from run_quotas");
+		await sql(fill as string);
+		const [row] = await sql(
+			"select coalesce(sum(octet_length(outputs::text)), 0) + coalesce((select sum(octet_length(sealed)) from run_vaults where run_id = $1), 0) as n from tasks where run_id = $1",
+			[live],
+		);
+		expect((await used(live))[0]?.[1]).toBe(Number(row?.n) + 63);
 	});
 
 	it("已有一行时只改结果那一列，输入那一列不动；再执行一遍结果不变", async () => {
