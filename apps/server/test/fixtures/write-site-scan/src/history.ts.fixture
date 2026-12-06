@@ -1,0 +1,9 @@
+import { eq, exists, and, ne } from "drizzle-orm";
+import type { Db } from "./db";
+import { runs, tasks } from "./schema";
+declare const x: Record<string, unknown>;
+declare const patch: Partial<typeof tasks.$inferInsert>;
+export async function rewriteEnded(db: Db, id: string) {
+	await db.update(tasks).set(patch).where(and(eq(tasks.id, id), exists(db.select().from(runs).where(and(eq(runs.id, tasks.runId), ne(runs.status, "running"))))));
+}
+export async function rewriteNoCondition(db: Db, id: string) { await db.update(tasks).set({ inputs: x }).where(eq(tasks.id, id)); }

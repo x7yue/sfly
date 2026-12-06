@@ -1,4 +1,4 @@
-import { MAX_SERVER_MESSAGE_BYTES } from "@sfly/schema";
+import { DEFAULT_RUN_NODE_INPUT_LIMIT_BYTES, MAX_SERVER_MESSAGE_BYTES } from "@sfly/schema";
 
 /** 一轮最多处理多少个排队任务。 */
 const DISPATCH_MAX_ATTEMPTS_PER_STEP = 32;
@@ -31,6 +31,8 @@ export interface DispatchLimits {
 	postUnits: number;
 	/** 一条派发消息编码后最多多少字节（Agent 一次能收的大小）。 */
 	messageBytes: number;
+	/** 运行存下的节点输入总量的上限。 */
+	runInputBytes: number;
 }
 
 export const DEFAULT_DISPATCH_LIMITS: DispatchLimits = {
@@ -41,4 +43,11 @@ export const DEFAULT_DISPATCH_LIMITS: DispatchLimits = {
 	maskUnits: MASK_UNITS_PER_ITEM,
 	postUnits: POST_UNITS_PER_STEP,
 	messageBytes: MAX_SERVER_MESSAGE_BYTES,
+	runInputBytes: DEFAULT_RUN_NODE_INPUT_LIMIT_BYTES,
 };
+
+/** 运行节点输入总量的上限。 */
+export const runInputLimitOf = (
+	configured: number | undefined,
+	hooks: { limits?: Partial<DispatchLimits> } | undefined,
+): number => hooks?.limits?.runInputBytes ?? configured ?? DEFAULT_DISPATCH_LIMITS.runInputBytes;

@@ -1,0 +1,5 @@
+import type { SQL } from "drizzle-orm";
+export async function f(db: import("../db").Db) {
+await db.execute(build("UPDATE tasks SET inputs = 1"));
+}
+declare function build(text: string): SQL;

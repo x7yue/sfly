@@ -1,0 +1,5 @@
+import { jsonb, pgTable, text, uuid, integer } from "drizzle-orm/pg-core";
+export const runs = pgTable("runs", { id: uuid("id").primaryKey(), status: text("status").notNull(), params: jsonb("params").$type<Record<string, unknown>>() });
+export const tasks = pgTable("tasks", { id: uuid("id").primaryKey(), runId: uuid("run_id").notNull(), status: text("status").notNull(), inputs: jsonb("inputs").$type<Record<string, unknown>>(), outputs: jsonb("outputs").$type<Record<string, unknown>>() });
+export const chainInstances = pgTable("chain_instances", { id: uuid("id").primaryKey(), runId: uuid("run_id").notNull(), depth: integer("depth").notNull(), params: jsonb("params").$type<Record<string, unknown>>().notNull() });
+export type TaskInsert = typeof tasks.$inferInsert;

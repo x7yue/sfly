@@ -1,0 +1,19 @@
+import { sql, type SQL } from "drizzle-orm";
+import type { Db } from "./db";
+declare const frag: SQL;
+declare const other: SQL;
+declare const changed: SQL;
+export async function allowedOk(db: Db) { await db.execute(sql`select ${frag}, ${frag}`); }
+export async function allowedNew(db: Db) { await db.execute(sql`select ${frag}, ${other}`); }
+export async function allowedStale(db: Db) { await db.execute(sql`select 1`); }
+export async function allowedCount(db: Db) { await db.execute(sql`select ${frag}`); }
+export async function allowedTextChanged(db: Db) { await db.execute(sql`select ${changed}`); }
+export async function unlisted(db: Db) { await db.execute(sql`select ${frag}`); }
+declare const colName: string;
+export async function allowedWriteTasks(db: Db) { await db.execute(sql`UPDATE tasks SET inputs = ${frag}`); }
+export async function allowedWriteChain(db: Db) { await db.execute(sql`UPDATE chain_instances SET params = ${frag}`); }
+export async function allowedWriteRaw(db: Db) { await db.execute(sql.raw(`update tasks set inputs = ${colName}`)); }
+export async function allowedControl(db: Db) { await db.execute(sql`select ${frag} from tasks where status = 'done'`); }
+declare const x: string;
+export async function allowedConcat(db: Db) { await db.execute("UPDATE tas" + "ks SET in" + "puts = 1"); }
+export async function allowedSlot(db: Db) { await db.execute("tas" + x + "ks"); }

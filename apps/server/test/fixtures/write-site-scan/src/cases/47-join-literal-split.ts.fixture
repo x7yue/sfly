@@ -1,0 +1,5 @@
+import { sql } from "drizzle-orm";
+import type { Db } from "../db";
+export async function f(db: Db) {
+await db.execute(sql`UPDATE ${sql.join([sql.raw("tas"), sql.raw("ks")])} SET ${sql.join([sql.raw("in"), sql.raw("puts")])} = 1`);
+}

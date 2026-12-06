@@ -1,0 +1,2 @@
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+export type Db = PgDatabase<PgQueryResultHKT>;

@@ -1,0 +1,5 @@
+declare const client: { unsafe(q: string): Promise<unknown> };
+declare const tbl: string;
+export async function f() {
+await client.unsafe(tbl);
+}

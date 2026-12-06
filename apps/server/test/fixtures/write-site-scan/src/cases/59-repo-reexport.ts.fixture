@@ -1,0 +1,5 @@
+import type { Db } from "../db";
+import { sql } from "../reexport";
+export async function f(db: Db) {
+await db.execute(sql`select 1`);
+}

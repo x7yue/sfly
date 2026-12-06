@@ -1,0 +1,6 @@
+import type { Db } from "../db";
+import { sql as s } from "drizzle-orm";
+declare function local(s: TemplateStringsArray): string;
+export async function f(db: Db) {
+await db.execute(s`select ${local`1`}`);
+}

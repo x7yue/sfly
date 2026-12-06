@@ -592,8 +592,7 @@ const LATER_COLUMNS: [string, string, string][] = [
 ];
 
 /**
- * 0012 之后的迁移新建、当前代码会读的表：表名和建表的迁移文件（保存场景时的静态检查读 feishu_bots，
- * 运行视图和 Agent 列表读 task_action_summaries，任务的动作明细读 task_actions、task_action_names）。
+ * 0012 之后的迁移新建、当前代码会读写的表：表名和建表的迁移文件（保存场景时的静态检查读 feishu_bots，运行视图和 Agent 列表读 task_action_summaries，任务的动作明细读 task_actions、task_action_names，运行的节点输入记账读写 run_quotas）。
  * 只取文件里提到这张表的语句：同一个文件里加在别的表上的列在 {@link LATER_COLUMNS} 里。
  */
 const LATER_TABLES: [string, string][] = [
@@ -601,6 +600,7 @@ const LATER_TABLES: [string, string][] = [
 	["task_action_summaries", "0026_action_summaries.sql"],
 	["task_actions", "0029_action_details.sql"],
 	["task_action_names", "0029_action_details.sql"],
+	["run_quotas", "0071_run_quotas.sql"],
 ];
 
 describe("迁移前的指标数据", () => {

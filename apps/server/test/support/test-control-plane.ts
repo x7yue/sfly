@@ -155,6 +155,7 @@ export async function startTestControlPlane(
 		| "agentMaxPrehandshakePerSource"
 		| "welcomeMaxBytes"
 		| "dispatchHooks"
+		| "runInputLimitBytes"
 		| "scenarioSizeHooks"
 	> = {},
 ): Promise<TestControlPlane> {
@@ -175,6 +176,7 @@ export async function startTestControlPlane(
 			logLimitBytes: options.logLimitBytes,
 			logScanBytes: options.logScanBytes,
 			metricLimitBytes: options.metricLimitBytes,
+			runInputLimitBytes: options.runInputLimitBytes,
 			// 指标写入扫描（#29）同样调快。
 			metricFlushIntervalMs: 20,
 			artifactLimitBytes: options.artifactLimitBytes,

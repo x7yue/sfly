@@ -1,0 +1,7 @@
+import { sql } from "drizzle-orm";
+import type { Db } from "../db";
+declare const x: string;
+export async function f(db: Db) {
+await db.execute(x + "ks SET v = 1");
+}
+void sql;

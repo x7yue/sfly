@@ -1,0 +1,74 @@
+[
+ {
+  "file": "src/sqlallow.ts",
+  "fn": "allowedOk",
+  "text": "frag",
+  "count": 2
+ },
+ {
+  "file": "src/sqlallow.ts",
+  "fn": "allowedNew",
+  "text": "frag",
+  "count": 1
+ },
+ {
+  "file": "src/sqlallow.ts",
+  "fn": "allowedStale",
+  "text": "frag",
+  "count": 1
+ },
+ {
+  "file": "src/sqlallow.ts",
+  "fn": "allowedCount",
+  "text": "frag",
+  "count": 2
+ },
+ {
+  "file": "src/sqlallow.ts",
+  "fn": "allowedTextChanged",
+  "text": "frag",
+  "count": 1
+ },
+ {
+  "file": "src/sqlallow.ts",
+  "fn": "gone",
+  "text": "frag",
+  "count": 1
+ },
+ {
+  "file": "src/sqlallow.ts",
+  "fn": "allowedWriteTasks",
+  "text": "frag",
+  "count": 1
+ },
+ {
+  "file": "src/sqlallow.ts",
+  "fn": "allowedWriteChain",
+  "text": "frag",
+  "count": 1
+ },
+ {
+  "file": "src/sqlallow.ts",
+  "fn": "allowedControl",
+  "text": "frag",
+  "count": 1
+ },
+ {
+  "file": "src/sqlallow.ts",
+  "fn": "allowedWriteRaw",
+  "text": "sql.raw(`update tasks set inputs = ${colName}`)",
+  "count": 1
+ },
+ {
+  "file": "src/sqlallow.ts",
+  "fn": "allowedConcat",
+  "text": "\"UPDATE tas\" + \"ks SET in\" + \"puts = 1\"",
+  "count": 1
+ },
+ {
+  "file": "src/sqlallow.ts",
+  "fn": "allowedSlot",
+  "text": "\"tas\" + x + \"ks\"",
+  "count": 1
+ }
+]

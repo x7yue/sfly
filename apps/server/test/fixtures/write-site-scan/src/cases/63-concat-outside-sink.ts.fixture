@@ -1,0 +1,2 @@
+import { sql } from "drizzle-orm";
+export const q = "UPDATE tas" + "ks SET in" + "puts = 1";

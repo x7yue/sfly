@@ -1,0 +1,21 @@
+import { eq, sql, sql as s } from "drizzle-orm";
+import type { Db } from "../db";
+import { chainInstances, runs, tasks } from "../schema";
+export async function green(db: Db, base: { status: string }, id: string, x: Record<string, unknown>) {
+	await db.update(tasks).set({ status: "done" }).where(eq(tasks.id, id));
+	await db.update(tasks).set({ ...base, status: "x" });
+	await db.insert(tasks).values({ id, runId: id, status: "queued" });
+	await db.update(chainInstances).set({ depth: 1 });
+	await db.execute(sql.raw("drop table if exists scratch"));
+	await db.execute(sql`select ${x} as v, ${id}::uuid`);
+	await db.execute(sql`select ${tasks.status} from ${tasks} where ${tasks.id} = ${id}`);
+	await db.execute(sql`select ${sql`1`} + ${sql.identifier("one")}`);
+	await db.execute(sql`select ${sql.join([sql`1`, sql`2`], sql`, `)}`);
+	await db.update(runs).set({ params: x });
+	await db.select().from(tasks).where(sql`${tasks.inputs} ->> 'subflow' = 'a'`);
+	await db.execute(s`select ${x} as v, ${s.identifier("one")}`);
+	await db.execute(s.raw("drop table if exists scratch"));
+	await db.execute(s`select ${s.join([s`1`, s`2`], s`, `)}`);
+	const t2 = tasks;
+	await db.update(t2).set({ outputs: x });
+}

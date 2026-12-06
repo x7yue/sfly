@@ -1,0 +1,4 @@
+import type { Db } from "../db";
+export async function f(db: Db, sql: { raw(s: string): import("drizzle-orm").SQL }) {
+await db.execute(sql.raw("select 1"));
+}
