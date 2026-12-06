@@ -15,6 +15,7 @@ export * from "./http/index.js";
 export * from "./inputs-too-large.js";
 export * from "./json-size.js";
 export * from "./metric-format.js";
+export * from "./node-retries.js";
 export * from "./node-timeout.js";
 export * from "./orchestration-document.js";
 export * from "./package-metadata.js";

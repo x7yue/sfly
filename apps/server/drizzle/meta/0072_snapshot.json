@@ -1,5 +1,5 @@
 {
-  "id": "a853de5e-24df-40c6-a720-40284a5f971d",
+  "id": "62642346-1f98-45d8-8bed-e85ac61dd576",
   "prevId": "2808c011-69f3-4c97-ac27-9fb08ab32008",
   "version": "7",
   "dialect": "postgresql",
@@ -1135,40 +1135,6 @@
           ],
           "isUnique": false,
           "where": "\"node_packages\".\"session_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "node_packages_published": {
-          "name": "node_packages_published",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "name",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "published_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            },
-            {
-              "expression": "version",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"node_packages\".\"session_id\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -2805,6 +2771,13 @@
         },
         "inputs_bytes": {
           "name": "inputs_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "outputs_bytes": {
+          "name": "outputs_bytes",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true,

@@ -1,0 +1,13 @@
+import { sql } from "drizzle-orm";
+import type { Db } from "../db";
+import * as schema from "../schema";
+import { chainInstances, tasks } from "../schema";
+declare const x: Record<string, unknown>;
+declare const patch: Record<string, unknown>;
+declare const key: string;
+declare const rows: schema.TaskInsert[];
+void sql; void chainInstances; void tasks; void patch; void key; void rows; void schema;
+declare const row: { outputs?: Record<string, unknown>; status: string };
+export async function f(db: Db) {
+await db.update(tasks).set({ ...row });
+}

@@ -373,6 +373,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		hub,
 		sessions,
 		runInputLimitBytes: options.runInputLimitBytes,
+		runOutputLimitBytes: options.runOutputLimitBytes,
 		assignContent: createAssignContent(
 			{
 				packageArchiveUrl: (project, name, version) =>

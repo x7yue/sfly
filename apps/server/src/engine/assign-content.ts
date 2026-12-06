@@ -8,6 +8,7 @@ import {
 	inputProblems,
 	MAX_AGENT_INPUTS,
 	nodeNameWithId,
+	nodeRetriesProblem,
 	nodeTimeoutProblem,
 	ResolveBudget,
 	type ResolveScope,
@@ -246,6 +247,18 @@ export function createAssignContent(
 				ok: false,
 				kind: "config_error",
 				message: timeoutProblem,
+				inputs,
+				inputsBytes: inputsSize.bytes,
+				inputsScanWork,
+			};
+		}
+		// 重试次数不合格的节点失败。
+		const retriesProblem = nodeRetriesProblem(nodeNameWithId(node), node.retries);
+		if (retriesProblem) {
+			return {
+				ok: false,
+				kind: "config_error",
+				message: retriesProblem,
 				inputs,
 				inputsBytes: inputsSize.bytes,
 				inputsScanWork,

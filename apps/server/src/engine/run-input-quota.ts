@@ -1,30 +1,52 @@
-// 运行存下的节点输入总量（表 `run_quotas`）：这个文件里的函数是读写它的地方，节点输入也经这里写入。
-// 每次写入前先原子地预留：预留不成功就不写，由调用方让节点以配置错误失败。
-import { jsonBytes } from "@sfly/schema";
+// 运行的节点输入和结果记账（表 `run_quotas`）：这个文件里的函数读写它。
+import { nodeNameWithId } from "@sfly/orchestration";
+import { jsonBytes, type StoredNode, shownName, utf8BytesWithin } from "@sfly/schema";
 import { eq, sql } from "drizzle-orm";
+import type { ClockOffset } from "../agents/agent-clock.js";
 import type { Tx } from "../db/database.js";
-import { chainInstances, runQuotas, tasks } from "../db/schema.js";
+import { chainInstances, type ErrorKind, runQuotas, tasks } from "../db/schema.js";
 import type { DispatchHooks } from "./dispatch-hooks.js";
-import { runInputLimitOf } from "./dispatch-limits.js";
-import type { ChainRow, RunRow, Step, TaskRow } from "./step.js";
+import { type DispatchLimits, runInputLimitOf, runOutputLimitOf } from "./dispatch-limits.js";
+import { type ChainRow, endedFields, type RunRow, type Step, type TaskRow } from "./step.js";
 import { assertLiveStep } from "./step-guard.js";
 
 const MIB = 1024 * 1024;
 
-/** 上限和测试注入口：`afterReserve` 在预留之后、写入之前调用。 */
-export interface RunInputQuota {
+export const FIXED_TEXT_MARGIN_BYTES = 64 * 1024;
+
+/** 节点输入、结果记账的上限和测试注入口。 */
+export interface RunQuota {
 	limitBytes: number;
+	outputLimitBytes: number;
 	afterReserve?: ((runId: string) => void | Promise<void>) | undefined;
 }
 
-/** 运行节点输入总量的上限和测试注入口。 */
+/** 运行记账的上限和测试注入口。 */
 export const quotaOf = (
-	configured: number | undefined,
-	hooks: DispatchHooks | undefined,
-): RunInputQuota => ({
-	limitBytes: runInputLimitOf(configured, hooks),
+	limits: Pick<DispatchLimits, "runInputBytes" | "runOutputBytes">,
+	hooks: Pick<DispatchHooks, "afterReserve"> | undefined,
+): RunQuota => ({
+	limitBytes: limits.runInputBytes,
+	outputLimitBytes: limits.runOutputBytes,
 	afterReserve: hooks?.afterReserve,
 });
+
+/** 按配置取运行记账的上限。 */
+export const configuredQuota = (deps: {
+	runInputLimitBytes?: number | undefined;
+	runOutputLimitBytes?: number | undefined;
+	hooks?: DispatchHooks | undefined;
+}): RunQuota =>
+	quotaOf(
+		{
+			runInputBytes: runInputLimitOf(deps.runInputLimitBytes, deps.hooks),
+			runOutputBytes: runOutputLimitOf(deps.runOutputLimitBytes, deps.hooks),
+		},
+		deps.hooks,
+	);
+
+const limitText = (limitBytes: number) =>
+	limitBytes % MIB === 0 ? `${limitBytes / MIB} MiB` : `${limitBytes} 字节`;
 
 /** 节点输入放不进运行的总量时，节点失败的说明：只写节点和当前生效的上限。 */
 export function runInputQuotaMessage(args: {
@@ -33,11 +55,16 @@ export function runInputQuotaMessage(args: {
 	/** 子流程的参数映射（没有启动子流程）。 */
 	mapping?: boolean;
 }): string {
-	const limit =
-		args.limitBytes % MIB === 0 ? `${args.limitBytes / MIB} MiB` : `${args.limitBytes} 字节`;
+	const limit = limitText(args.limitBytes);
+	const node = shownName(args.node);
 	return args.mapping
-		? `节点 ${args.node}（参数映射）的参数放不进这次运行的节点输入总量（上限 ${limit}），没有启动子流程。`
-		: `节点 ${args.node} 的输入放不进这次运行的节点输入总量（上限 ${limit}），没有派发。`;
+		? `节点 ${node}（参数映射）的参数放不进这次运行的节点输入总量（上限 ${limit}），没有启动子流程。`
+		: `节点 ${node} 的输入放不进这次运行的节点输入总量（上限 ${limit}），没有派发。`;
+}
+
+/** 节点结果记账不成功时，节点失败的说明。 */
+export function runOutputQuotaMessage(args: { node: string; limitBytes: number }): string {
+	return `节点 ${shownName(args.node)} 的结果放不进这次运行的结果总量（上限 ${limitText(args.limitBytes)}）。`;
 }
 
 /** 值序列化后的字节数；超过上限时只给一个大于上限的数。 */
@@ -46,16 +73,39 @@ function sizeOf(value: unknown, limitBytes: number): number {
 	return size.complete ? size.bytes : limitBytes + 1;
 }
 
-/** 检查并预留 `bytes`：在上限以内就加到运行的计数上并返回 true，否则不改计数、返回 false。 */
-async function reserve(tx: Tx, runId: string, bytes: number, limitBytes: number): Promise<boolean> {
+/** 一次记账的量。 */
+interface Reservation {
+	inputs: number;
+	outputs: number;
+}
+
+/** 记账的两类：节点输入和节点结果。 */
+export type Over = "inputs" | "outputs";
+
+/** 记账：成功返回 true，否则返回超出的那一类。 */
+async function reserve(
+	tx: Tx,
+	runId: string,
+	amount: Reservation,
+	quota: RunQuota,
+): Promise<true | Over> {
+	const { inputs, outputs } = amount;
 	const result = await tx.execute(sql`
-		INSERT INTO ${runQuotas} (${sql.identifier("run_id")}, ${sql.identifier("inputs_bytes")})
-		SELECT ${runId}::uuid, ${bytes}::bigint WHERE ${bytes}::bigint <= ${limitBytes}::bigint
+		INSERT INTO ${runQuotas} (${sql.identifier("run_id")}, ${sql.identifier("inputs_bytes")}, ${sql.identifier("outputs_bytes")})
+		SELECT ${runId}::uuid, ${inputs}::bigint, ${outputs}::bigint
+		WHERE (${inputs}::bigint = 0 OR ${inputs}::bigint <= ${quota.limitBytes}::bigint)
+		AND (${outputs}::bigint = 0 OR ${outputs}::bigint <= ${quota.outputLimitBytes}::bigint)
 		ON CONFLICT (${sql.identifier("run_id")}) DO UPDATE
-		SET ${sql.identifier("inputs_bytes")} = ${runQuotas.inputsBytes} + ${bytes}::bigint
-		WHERE ${runQuotas.inputsBytes} + ${bytes}::bigint <= ${limitBytes}::bigint
-		RETURNING ${sql.identifier("inputs_bytes")}`);
-	return result.rows.length > 0;
+		SET ${sql.identifier("inputs_bytes")} = ${runQuotas.inputsBytes} + ${inputs}::bigint,
+			${sql.identifier("outputs_bytes")} = ${runQuotas.outputsBytes} + ${outputs}::bigint
+		WHERE (${inputs}::bigint = 0 OR ${runQuotas.inputsBytes} + ${inputs}::bigint <= ${quota.limitBytes}::bigint)
+		AND (${outputs}::bigint = 0 OR ${runQuotas.outputsBytes} + ${outputs}::bigint <= ${quota.outputLimitBytes}::bigint)
+		RETURNING ${sql.identifier("run_id")}`);
+	if (result.rows.length > 0) return true;
+	const [used] = await tx.select().from(runQuotas).where(eq(runQuotas.runId, runId));
+	return amount.inputs > 0 && (used?.inputsBytes ?? 0) + amount.inputs > quota.limitBytes
+		? "inputs"
+		: "outputs";
 }
 
 const REJECT = Symbol("reject");
@@ -89,13 +139,12 @@ export async function recordTaskInputs(
 	run: Pick<RunRow, "id">,
 	taskId: string,
 	inputs: Record<string, unknown>,
-	quota: RunInputQuota,
+	quota: RunQuota,
 	extra: Partial<typeof tasks.$inferInsert> = {},
 ): Promise<boolean> {
 	assertLiveStep(step);
-	if (!(await reserve(step.tx, run.id, sizeOf(inputs, quota.limitBytes), quota.limitBytes))) {
-		return false;
-	}
+	const amount = { inputs: sizeOf(inputs, quota.limitBytes), outputs: 0 };
+	if ((await reserve(step.tx, run.id, amount, quota)) !== true) return false;
 	await quota.afterReserve?.(run.id);
 	await step.tx
 		.update(tasks)
@@ -114,7 +163,7 @@ export async function insertTaskWithInputs(
 	row: Omit<typeof tasks.$inferInsert, "inputs" | "status">,
 	inputs: Record<string, unknown>,
 	status: typeof tasks.$inferInsert.status,
-	quota: RunInputQuota,
+	quota: RunQuota,
 ): Promise<TaskRow | "exists" | "over"> {
 	assertLiveStep(step);
 	const out = await inSavepoint<TaskRow | "exists">(step, async (savepoint) => {
@@ -124,30 +173,30 @@ export async function insertTaskWithInputs(
 			.onConflictDoNothing()
 			.returning();
 		if (!task) return "exists";
-		const ok = await reserve(savepoint, run.id, sizeOf(inputs, quota.limitBytes), quota.limitBytes);
-		if (!ok) return REJECT;
+		const amount = { inputs: sizeOf(inputs, quota.limitBytes), outputs: 0 };
+		if ((await reserve(savepoint, run.id, amount, quota)) !== true) return REJECT;
 		await quota.afterReserve?.(run.id);
 		return task;
 	});
 	return out === REJECT ? "over" : out;
 }
 
-/**
- * 启动一个子流程实例：子流程实例的参数和异步任务节点的任务各存一份，只对真正插入的行预留；
- * 总量放不下时撤销两次插入，返回 undefined。`child` 是新插入的子流程实例（重放时没有）。
- */
+/** 启动一个子流程实例：记下子流程实例的参数、异步任务节点的任务和它的结果。 */
 export async function insertSubflowStart(
 	step: Step,
 	run: Pick<RunRow, "id">,
 	args: {
 		chain: Omit<typeof chainInstances.$inferInsert, "params">;
 		params: Record<string, unknown>;
-		task: Omit<typeof tasks.$inferInsert, "inputs" | "status" | "endedAt">;
+		task: Omit<typeof tasks.$inferInsert, "inputs" | "outputs" | "status" | "endedAt">;
+		outputs: Record<string, unknown>;
 	},
-	quota: RunInputQuota,
-): Promise<{ child: ChainRow | undefined } | undefined> {
+	quota: RunQuota,
+): Promise<{ child: ChainRow | undefined } | { over: Over }> {
 	assertLiveStep(step);
 	const size = sizeOf(args.params, quota.limitBytes);
+	const outputSize = sizeOf(args.outputs, quota.outputLimitBytes);
+	let over: Over = "inputs";
 	const out = await inSavepoint<{ child: ChainRow | undefined }>(step, async (savepoint) => {
 		const [child] = await savepoint
 			.insert(chainInstances)
@@ -156,15 +205,155 @@ export async function insertSubflowStart(
 			.returning();
 		const [task] = await savepoint
 			.insert(tasks)
-			.values({ ...args.task, inputs: args.params, status: "success", endedAt: step.now })
+			.values({
+				...args.task,
+				inputs: args.params,
+				outputs: args.outputs,
+				status: "success",
+				endedAt: step.now,
+			})
 			.onConflictDoNothing()
 			.returning();
-		const copies = (child ? 1 : 0) + (task ? 1 : 0);
-		if (copies > 0) {
-			if (!(await reserve(savepoint, run.id, size * copies, quota.limitBytes))) return REJECT;
+		const amount = {
+			inputs: size * ((child ? 1 : 0) + (task ? 1 : 0)),
+			outputs: task ? outputSize : 0,
+		};
+		if (amount.inputs > 0 || amount.outputs > 0) {
+			const reserved = await reserve(savepoint, run.id, amount, quota);
+			if (reserved !== true) {
+				over = reserved;
+				return REJECT;
+			}
 			await quota.afterReserve?.(run.id);
 		}
 		return { child };
 	});
-	return out === REJECT ? undefined : out;
+	return out === REJECT ? { over } : out;
+}
+
+/** 插入一个立即成功的任务（入口节点）。 */
+export async function insertSucceededTask(
+	step: Step,
+	run: Pick<RunRow, "id">,
+	row: Omit<typeof tasks.$inferInsert, "outputs" | "status" | "endedAt">,
+	outputs: Record<string, unknown>,
+	quota: RunQuota,
+): Promise<"inserted" | "exists" | "over"> {
+	assertLiveStep(step);
+	const out = await inSavepoint<"inserted" | "exists">(step, async (savepoint) => {
+		const [task] = await savepoint
+			.insert(tasks)
+			.values({ ...row, outputs, status: "success", endedAt: step.now })
+			.onConflictDoNothing()
+			.returning({ id: tasks.id });
+		if (!task) return "exists";
+		const amount = { inputs: 0, outputs: sizeOf(outputs, quota.outputLimitBytes) };
+		if ((await reserve(savepoint, run.id, amount, quota)) !== true) return REJECT;
+		await quota.afterReserve?.(run.id);
+		return "inserted";
+	});
+	return out === REJECT ? "over" : out;
+}
+
+/** 已有任务成功结束，记下它的结果。 */
+export async function endTaskWithOutputs(
+	step: Step,
+	run: Pick<RunRow, "id">,
+	taskId: string,
+	end: {
+		outputs: Record<string, unknown>;
+		/** 副本里原样的一份。 */
+		copy?: { value: Record<string, unknown>; keep(): Promise<void> } | undefined;
+		endOffset?: ClockOffset | undefined;
+	},
+	quota: RunQuota,
+): Promise<boolean> {
+	assertLiveStep(step);
+	const bytes =
+		sizeOf(end.outputs, quota.outputLimitBytes) +
+		(end.copy ? sizeOf(end.copy.value, quota.outputLimitBytes) : 0);
+	if ((await reserve(step.tx, run.id, { inputs: 0, outputs: bytes }, quota)) !== true) return false;
+	await quota.afterReserve?.(run.id);
+	await end.copy?.keep();
+	await step.tx
+		.update(tasks)
+		.set({ status: "success", outputs: end.outputs, ...endedFields(step, end.endOffset) })
+		.where(eq(tasks.id, taskId));
+	return true;
+}
+
+/** 带失败文字的终态。 */
+export type TaskEndText =
+	| {
+			status: "failed";
+			kind: ErrorKind;
+			message: string;
+			location?: string | undefined;
+			endOffset?: ClockOffset | undefined;
+	  }
+	| { status: "cancelled" | "stopped"; message?: string; endOffset?: ClockOffset };
+
+const textBytes = (text: string | undefined, limitBytes: number): number =>
+	text ? utf8BytesWithin(text, limitBytes).bytes : 0;
+
+/** 已有任务带文字结束（失败、取消、停止），记下它的失败文字，返回实际写下的错误类型。 */
+export async function endTaskCounted(
+	step: Step,
+	run: Pick<RunRow, "id">,
+	node: StoredNode,
+	taskId: string,
+	end: TaskEndText,
+	quota: RunQuota,
+): Promise<ErrorKind | undefined> {
+	assertLiveStep(step);
+	const limit = quota.outputLimitBytes;
+	const take = async (bytes: number, ceiling: number): Promise<boolean> => {
+		if (bytes === 0) return true;
+		const reserved = await reserve(
+			step.tx,
+			run.id,
+			{ inputs: 0, outputs: bytes },
+			{ ...quota, outputLimitBytes: ceiling },
+		);
+		if (reserved === true) await quota.afterReserve?.(run.id);
+		return reserved === true;
+	};
+	const bytes =
+		textBytes(end.message, limit) + (end.status === "failed" ? textBytes(end.location, limit) : 0);
+	const fits = await take(bytes, limit);
+	const at = endedFields(step, end.endOffset);
+	let fields: Partial<typeof tasks.$inferInsert>;
+	let kind: ErrorKind | undefined;
+	if (end.status !== "failed") {
+		fields = {
+			status: end.status,
+			...(end.message === undefined || !fits ? {} : { errorMessage: end.message }),
+		};
+	} else if (fits) {
+		kind = end.kind;
+		fields = {
+			status: end.status,
+			errorKind: kind,
+			errorMessage: end.message,
+			errorLocation: end.location || null,
+		};
+	} else {
+		kind = "env_error";
+		const fixed = runOutputQuotaMessage({ node: nodeNameWithId(node), limitBytes: limit });
+		const keptFixed = await take(
+			textBytes(fixed, limit + FIXED_TEXT_MARGIN_BYTES),
+			limit + FIXED_TEXT_MARGIN_BYTES,
+		);
+		fields = {
+			status: end.status,
+			errorKind: kind,
+			errorMessage: keptFixed ? fixed : null,
+			errorLocation: null,
+		};
+	}
+	await step.tx
+		.update(tasks)
+		.set({ ...fields, ...at })
+		.where(eq(tasks.id, taskId));
+	return kind;
 }

@@ -29,7 +29,7 @@ import socket
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import IO, Any
 
 from sfly.cli import credentials, project_record
 from sfly.cli.client import ApiError, Client, check_address, without_userinfo
@@ -123,9 +123,28 @@ def _interactive() -> bool:
     return sys.stdin.isatty()
 
 
+TERMINAL = "/dev/tty"
+"""交互步骤（提问、项目列表、重问、http 地址的警告）的输出口：控制终端。"""
+
+NO_TERMINAL_NEXT = (
+    "加 --server 和 --login-name 把地址、登录名写在命令里，"
+    "密码用 --password-stdin 从标准输入读，或者直接设环境变量 SFLY_API_TOKEN"
+)
+
+
+def _terminal() -> IO[str]:
+    """打开控制终端写；没有控制终端时报错，并说不用终端的做法。"""
+    try:
+        fd = os.open(TERMINAL, os.O_WRONLY | os.O_APPEND | os.O_NOCTTY)
+    except OSError:
+        raise CliError("no_terminal", f"没有控制终端，没法在这里提问：{NO_TERMINAL_NEXT}") from None
+    return os.fdopen(fd, "w", encoding="utf-8")
+
+
 def _ask(prompt: str) -> str:
-    """在终端里问一句：提问写到 stderr（stdout 只放结果，`--json` 时是 JSON）。"""
-    write(prompt, sys.stderr, end="", flush=True)
+    """在终端里问一句：提问写到控制终端（stdout 只放结果，`--json` 时是 JSON）。"""
+    with _terminal() as tty:
+        write(prompt, tty, end="", flush=True)
     try:
         return input().strip()
     except EOFError:
@@ -170,7 +189,10 @@ def _login(args: argparse.Namespace, out: Output) -> int:
     # 这次换令牌发出去的是账号密码：地址是不是明文的 `http://`，在读密码之前就告诉他（交互时先出提示、再问密码，
     # 想放弃的人不用输完密码才知道）；客户端记着已经提示过，发请求时不再重复。
     client = _anonymous(url)
-    client.note_plain_http()
+    if _interactive():
+        # 交互时警告写到控制终端；非交互时由客户端在发请求之前写到 stderr。
+        with _terminal() as tty:
+            client.note_plain_http(tty)
     password = _read_password(args)
     name = (args.name or f"sfly-cli@{socket.gethostname()}")[:_NAME_MAX]
 
@@ -261,22 +283,24 @@ def _project_note(chosen: LoginProject) -> str | None:
 
 def _ask_project(projects: list[ProjectEntry], default: str) -> str | None:
     """在终端里问命令默认用哪个项目：输入项目标识（不收序号：标识本身可以是数字，序号会和它混），
-    直接回车是 `default`。列表和提问都写到 stderr，不混进 stdout（`--json` 的输出）。"""
+    直接回车是 `default`。列表和提问都写到控制终端，不混进 stdout（`--json` 的输出）。"""
     ids = [p.id for p in projects]
-    write("你能进这些项目：", sys.stderr)
-    for project in projects:
-        write(
-            f"  {printable(project.id)}  {printable(project.display_name)}"
-            f"（{role_label(project)}）",
-            sys.stderr,
-        )
+    with _terminal() as tty:
+        write("你能进这些项目：", tty)
+        for project in projects:
+            write(
+                f"  {printable(project.id)}  {printable(project.display_name)}"
+                f"（{role_label(project)}）",
+                tty,
+            )
     while True:
         answer = _ask(f"命令默认用哪个项目？输入项目标识，直接回车是 {printable(default)}：")
         if not answer:
             return default
         if answer in ids:
             return answer
-        write(f"没有 {printable(answer)}：输入上面列出的项目标识", sys.stderr)
+        with _terminal() as tty:
+            write(f"没有 {printable(answer)}：输入上面列出的项目标识", tty)
 
 
 def _issue(client: Client, body: dict[str, Any], *, retry_suffix: bool) -> Issued:
