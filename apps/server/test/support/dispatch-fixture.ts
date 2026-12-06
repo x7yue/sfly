@@ -33,6 +33,8 @@ export async function startRig(
 		limits?: Partial<DispatchLimits>;
 		cp?: Parameters<typeof startTestControlPlane>[0];
 		log?: string[];
+		/** 触发用的解析预算（不给时用默认的）。 */
+		triggerBudget?: () => ResolveBudget;
 	} = {},
 ): Promise<Rig> {
 	const rounds: RoundStats[] = [];
@@ -68,6 +70,7 @@ export async function startRig(
 			},
 			afterMask: (tally, inputs) => onMask.current?.(tally, inputs),
 			afterResolve: (budget) => resolved.push(budget),
+			newTriggerBudget: options.triggerBudget,
 			skipFailTask: (task) => skipFail.current?.(task.id) ?? false,
 			log: (message) => options.log?.push(message),
 			onContinuationScheduled: (_agent, size) => pending.push(size),

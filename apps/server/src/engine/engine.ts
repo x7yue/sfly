@@ -36,7 +36,7 @@ import {
 } from "../feishu/engine-notifications.js";
 import type { AgentSessionHandler, RunningTaskRef } from "../gateway/agent-gateway.js";
 import type { ProjectId } from "../projects/project-id.js";
-import { TRIGGER_RESOLVE_TOTAL_BYTES } from "../runs/resolve-limits.js";
+import { triggerBudget } from "../runs/resolve-limits.js";
 import type {
 	TriggerAdmission,
 	TriggerRejection,
@@ -211,7 +211,7 @@ export class Engine implements AgentSessionHandler {
 	 * （src/runs/trigger-admission.ts，在这个事务里读）；可以时在同一个事务里创建运行和主链实例并开始推进。
 	 */
 	trigger(orchestrationId: string, request: TriggerRequest, actor: Actor): Promise<TriggerOutcome> {
-		const budget = new ResolveBudget(TRIGGER_RESOLVE_TOTAL_BYTES);
+		const budget = triggerBudget(this.deps.hooks?.newTriggerBudget);
 		return this.#event(async (step) => {
 			// 会话令牌的触发：事务里等行锁有上限（超时回滚、HTTP 503），不让没想到的等待变成永远卡住。
 			if (actor.sessionId !== null) await this.deps.sessions.limitWriteLockWait(step.tx);
