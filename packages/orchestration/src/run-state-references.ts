@@ -3,7 +3,8 @@ import type { NodeTypeMetadata, StoredOrchestrationDocument } from "@sfly/schema
 import { isInputOfType } from "./input-marker.js";
 import { inputsOfType } from "./input-types.js";
 import { described, named, nodeNameParts, say } from "./message-parts.js";
-import { REFERENCE, RUN_STATE_PATH, WHOLE_REFERENCE } from "./reference-syntax.js";
+import { findReferences, wholeReferenceText } from "./reference-scan.js";
+import { RUN_STATE_PATH } from "./reference-syntax.js";
 import { nodeTypeOf, type PackageCatalog, referableValues } from "./references.js";
 
 /**
@@ -39,16 +40,16 @@ const isRunStatePath = (path: string) => RUN_STATE_PATH.test(path);
 /** 整个值恰好是 `${{ run.state }}`。 */
 export function isWholeRunState(value: unknown): boolean {
 	if (typeof value !== "string") return false;
-	const whole = WHOLE_REFERENCE.exec(value);
-	return whole !== null && !whole[1]?.includes("}}") && isRunStatePath(whole[1] as string);
+	const path = wholeReferenceText(value);
+	return path !== undefined && !path.includes("}}") && isRunStatePath(path);
 }
 
 /** 值里（递归进入对象和数组）每一处对 `run.state` 的引用：整值引用，或夹在文字里（`whole` 为 false）。 */
 export function runStateUses(value: unknown): { whole: boolean }[] {
 	if (typeof value === "string") {
 		if (isWholeRunState(value)) return [{ whole: true }];
-		return [...value.matchAll(REFERENCE)]
-			.filter((m) => isRunStatePath(m[1] as string))
+		return findReferences(value)
+			.filter((m) => isRunStatePath(m.path))
 			.map(() => ({ whole: false }));
 	}
 	if (Array.isArray(value)) return value.flatMap(runStateUses);

@@ -183,6 +183,11 @@ describe("引用补全", () => {
 			{ from: 2, to: 15 },
 			{ from: 16, to: 40 },
 		]);
+		expect(referenceRanges("${{ a\nb }} ${{ c }}")).toEqual([{ from: 11, to: 19 }]);
+		expect(referenceRanges("${{ a\n}}${{b}}")).toEqual([
+			{ from: 0, to: 8 },
+			{ from: 8, to: 14 },
+		]);
 	});
 
 	it("输入 $ 触发的补全不预选：按过方向键才有选中项；「插入引用」触发的预选第一项", () => {
@@ -200,6 +205,8 @@ describe("引用补全", () => {
 		expect(wholeReference("${{ params.url }}")).toBe("params.url");
 		expect(wholeReference("${{nodes.fetch.outputs.status}}")).toBe("nodes.fetch.outputs.status");
 		expect(wholeReference("x ${{ params.url }}")).toBeUndefined();
+		expect(wholeReference("${{ a\n}}")).toBe("a");
+		expect(wholeReference("${{ a\nb }}")).toBeUndefined();
 		expect(wholeReference(200)).toBeUndefined();
 		expect(wholeReference(undefined)).toBeUndefined();
 	});
