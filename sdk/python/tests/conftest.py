@@ -109,3 +109,25 @@ def sigterm_after(monkeypatch: pytest.MonkeyPatch) -> Callable[[Any, str], None]
         monkeypatch.setattr(owner, name, wrapper, raising=False)
 
     return patch
+
+
+class TerminalFile:
+    """代替 `/dev/tty` 的临时文件：登录的提问、列表、警告写到这里，用例读它。"""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def read(self) -> str:
+        return self.path.read_text(encoding="utf-8")
+
+
+@pytest.fixture(autouse=True)
+def terminal(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> TerminalFile:
+    """`sfly.cli.login.TERMINAL` 指到临时文件（只有「在终端里」的用例才会写它）；
+    文件不放在用例自己的 `tmp_path` 里，免得影响对那个目录内容的断言。"""
+    path = tmp_path_factory.mktemp("terminal") / "tty"
+    path.write_text("", encoding="utf-8")
+    monkeypatch.setattr("sfly.cli.login.TERMINAL", str(path))
+    return TerminalFile(path)
