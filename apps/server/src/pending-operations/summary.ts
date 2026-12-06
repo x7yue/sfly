@@ -134,8 +134,11 @@ async function linesOf(deps: SummaryDeps, request: SummaryRequest): Promise<Line
 						)
 				: [];
 			if (source === undefined) return [header, ...cannot(["没有这个版本"])];
-			// 恢复把那个版本的文档原样追加成新版本（`restoreVersion`）：只核对叫 `__proto__` 的参数（`insertVersion`），不补坐标。
-			if (reservedParamIssues(source.document).length > 0) {
+			// 恢复把那个版本的文档原样追加成新版本（`restoreVersion`）：只核对叫 `__proto__` 的参数（`insertVersion`）和大小，不补坐标。
+			if (
+				reservedParamIssues(source.document).length > 0 ||
+				(await deps.orchestrations.exceedsSize(id, source.document))
+			) {
 				return [header, ...rejected("invalid_document")];
 			}
 			return [header, ...diffLines(diffDocuments(scenario.baseline, source.document))];

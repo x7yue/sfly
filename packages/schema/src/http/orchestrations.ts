@@ -566,7 +566,7 @@ export const orchestrationsApi = {
 	 * 不是最新版本时返回 409 `version_conflict`（details 见 VersionConflictDetails）。
 	 * 请求体不符合契约时用更具体的错误码：缺 base_version 返回 400 `base_version_required`，
 	 * 其余（文档不合法、base_version 不是非负整数）返回 400 `invalid_document`；文档里有已移除种类的节点（ADR 0028）时，
-	 * 错误信息写明哪些节点、怎么替换。
+	 * 错误信息写明哪些节点、怎么替换。场景文档有大小上限，超过时 400 `invalid_document`。
 	 *
 	 * **名字过名字的那张表**（#714）：节点的显示名称、子流程的名称、注释框的标题，这次新写的或改了的（和上一个版本里同一个节点、注释框的
 	 * 同一项不一样的）不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符，不合格时 400 `invalid_document`，写明是哪一项、第几个
@@ -686,7 +686,8 @@ export const orchestrationsApi = {
 	 * - base_version 不是最新版本时 409 `version_conflict`（和保存一样，details 见 VersionConflictDetails）；
 	 *   缺 base_version 时 400 `base_version_required`；
 	 * - 编辑之后的文档不合法时 400 `invalid_document`（例如最新版本里还有已移除种类的节点），
-	 *   secret 参数的写法不对时 400 `secret_param_default`，和保存一样。
+	 *   secret 参数的写法不对时 400 `secret_param_default`，和保存一样；
+	 * - 场景文档有大小上限，超过时 400 `invalid_document`。
 	 *
 	 * 之后的检查和保存完全一样：`warnings` 和保存时相同，每条带 `existing`（改动之前就有，见 CheckedWarningView），
 	 * 新节点没有坐标时按整理布局补上（接在节点后面的放在它右侧一列，和画布一样）。
@@ -783,6 +784,7 @@ export const orchestrationsApi = {
 	 * 恢复也不过保存时的检查：升级前保存的版本里超限的超时、排队超时照样恢复（#576），响应的 `warnings` 里每个这样的字段一条
 	 * （`timeout_out_of_range`、`queue_timeout_out_of_range`）；要保存任何改动之前先把它们改成合格的值。
 	 * 例外是入口参数叫 `__proto__` 的版本（升级前保存的）：新版本不允许这个名字，不恢复，400 `invalid_document`。
+	 * 场景文档有大小上限，超过时 400 `invalid_document`。版本冲突时 409 `version_conflict`（没有 details）。
 	 */
 	restoreVersion: endpoint({
 		method: "POST",
@@ -889,6 +891,7 @@ export const orchestrationsApi = {
 	 * 运行预设引用的项目密钥在复制的同时被删掉时整个不复制：409 `secret_not_found`，details 是 `{ secrets }`（密钥名），重新复制即可。
 	 * 源场景的最新版本里有叫 `__proto__` 的入口参数（升级前保存的）时不复制：400 `invalid_document`（新版本不允许这个名字）。
 	 * 新名字和新建时一样过名字的那张表（#714），不合格时 400 `invalid_request`；第 1 版里的节点名字原样带过去，不查。
+	 * 场景文档有大小上限，超过时 400 `invalid_document`。版本冲突时 409 `version_conflict`（没有 details）。
 	 */
 	copy: endpoint({
 		method: "POST",

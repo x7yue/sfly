@@ -7,9 +7,10 @@ import { runNotificationBotWarnings } from "../feishu/bot-checks.js";
 import { listOrchestrationSummaries } from "../orchestrations/orchestration-list.js";
 import {
 	type CheckVersionResult,
+	DocumentRejected,
 	type OrchestrationStore,
-	ReservedParamName,
 	type SaveVersionResult,
+	STALE,
 } from "../orchestrations/orchestration-store.js";
 import { type PreparedEdits, prepareEdits } from "../orchestrations/scenario-edits.js";
 import { describeSecretDefaultProblem } from "../orchestrations/secret-defaults.js";
@@ -24,6 +25,10 @@ import { sendError } from "./errors.js";
 
 const notFound = (reply: FastifyReply) =>
 	sendError(reply, 404, "not_found", "orchestration not found");
+
+/** 恢复、复制时放行用尽（最新版本连续变了几次）：409 `version_conflict`，没有 details。 */
+const versionConflict = (reply: FastifyReply) =>
+	sendError(reply, 409, "version_conflict", "版本冲突");
 
 /** 文档在哪里：`invalid_document` 的位置接在它后面（{@link registerOrchestrationRoutes} 里的 `rejectDocument`）。 */
 type DocumentAt = readonly string[];
@@ -92,7 +97,7 @@ export function registerOrchestrationRoutes(
 	 */
 	const rejectDocument = (
 		reply: FastifyReply,
-		issues: ReservedParamName["issues"],
+		issues: DocumentRejected["issues"],
 		documentAt: DocumentAt,
 	) =>
 		sendError(
@@ -137,10 +142,11 @@ export function registerOrchestrationRoutes(
 			? await orchestrations.copy(params.id, body.name, actor)
 			: undefined;
 		if (!copied) return notFound(reply);
+		if (copied === STALE) return versionConflict(reply);
 		if (copied instanceof SecretsGone) {
 			return sendError(reply, 409, "secret_not_found", copied.message, { secrets: copied.names });
 		}
-		if (copied instanceof ReservedParamName) return rejectDocument(reply, copied.issues, DERIVED);
+		if (copied instanceof DocumentRejected) return rejectDocument(reply, copied.issues, DERIVED);
 		await noteAdminDone(raw.access, async () => {
 			const source = await orchestrations.get(params.id);
 			return {
@@ -399,7 +405,8 @@ export function registerOrchestrationRoutes(
 				? await orchestrations.restoreVersion(params.id, number, actor)
 				: undefined;
 		if (!restored) return versionNotFound(reply);
-		if (restored instanceof ReservedParamName)
+		if (restored === STALE) return versionConflict(reply);
+		if (restored instanceof DocumentRejected)
 			return rejectDocument(reply, restored.issues, DERIVED);
 		const { version, previous } = restored;
 		await noteVersionSaved(raw, params.id, version.number);

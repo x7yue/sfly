@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ensureLayout, fillMissingPositions } from "@sfly/orchestration";
+import { ensureLayout } from "@sfly/orchestration";
 import type {
 	FocusItemInput,
 	OrchestrationBase,
@@ -11,34 +11,36 @@ import type {
 	StoredOrchestrationDocument,
 	VersionCheckView,
 } from "@sfly/schema";
-import {
-	documentNameIssues,
-	reservedParamIssues,
-	unsafeNameProblem,
-	withoutRemovedFields,
-} from "@sfly/schema";
-import { and, count, desc, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
+import { documentNameIssues, reservedParamIssues, unsafeNameProblem } from "@sfly/schema";
+import { and, count, desc, eq, isNotNull } from "drizzle-orm";
 import type { Actor } from "../actor.js";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
-import {
-	orchestrations,
-	orchestrationVersions,
-	runs,
-	sessionScenarios,
-	sessions,
-} from "../db/schema.js";
+import { orchestrations, orchestrationVersions, runs } from "../db/schema.js";
 import type { FocusRejection } from "../focus/focus-list.js";
 import { copiedFocus, focusFields, replaceFocusItems } from "../focus/focus-settings.js";
 import { copyPresets, SecretsGone } from "../presets/preset-store.js";
 import type { ProjectId } from "../projects/project-id.js";
-import { lockSecrets, secretNamesIn } from "../secrets/project-secrets.js";
+import { secretNamesIn } from "../secrets/project-secrets.js";
 import { sessionRefs, withSession } from "../sessions/session-ref.js";
 import type { SessionStore } from "../sessions/session-store.js";
-import { secretParamProblems, secretRefsIn } from "./secret-defaults.js";
+import {
+	type Clearance,
+	DocumentRejected,
+	DocumentSizer,
+	type HeadOfScenario,
+	type SizeHooks,
+	STALE,
+	stillCurrent,
+	untilFresh,
+} from "./document-size.js";
+import { editingSessions } from "./editing-sessions.js";
+import { readSource } from "./scenario-source.js";
 import { newWarnings, versionCheck } from "./version-check.js";
+import { insertVersion, lockRefs, prepareDocument } from "./version-write.js";
 
 export type { OrchestrationView };
+export { DocumentRejected, STALE };
 
 /**
  * 一个场景版本的视图：场景文档离开存储层的唯一一处（{@link toVersionView}）。版本里没有 secret 的原值（secret 参数的默认值只能引用
@@ -95,8 +97,8 @@ export type SaveVersionResult =
 	| { kind: "secret_param_rejected"; problems: SecretDefaultProblem[] }
 	/** 带 `strict` 保存，这次改动新带进来了警告：没有保存，`check` 和检查的结果一样。 */
 	| { kind: "strict_rejected"; check: VersionCheckView }
-	/** 文档不能成为新版本（入口参数叫 `__proto__`，{@link insertVersion}）：没有保存。 */
-	| { kind: "invalid_document"; issues: ReservedParamName["issues"] };
+	/** 文档不能成为新版本（入口参数叫 `__proto__`、超过大小上限，{@link insertVersion}）：没有保存。 */
+	| { kind: "invalid_document"; issues: DocumentRejected["issues"] };
 
 /**
  * 检查一份文档的结果（{@link OrchestrationStore.checkVersion}）：和保存的结果一一对应，只是不追加版本。
@@ -111,54 +113,6 @@ export type CheckVersionResult =
 			previous: StoredOrchestrationDocument | undefined;
 	  }
 	| Exclude<SaveVersionResult, { kind: "saved" | "strict_rejected" }>;
-
-/**
- * 保存之前对上传的文档做的处理，保存和检查共用：收下的已移除字段（空的 `sticky_notes`，ADR 0028）不存进新版本；
- * secret 参数的写法不对（{@link secretParamProblems}）时返回问题清单；没有坐标的节点按整理布局补上（命令行和 API 上传的节点可以不写坐标）。
- */
-function prepareDocument(
-	document: OrchestrationDocument,
-): { document: OrchestrationDocument } | { problems: SecretDefaultProblem[] } {
-	const problems = secretParamProblems(document);
-	if (problems.length > 0) return { problems };
-	return { document: fillMissingPositions(withoutRemovedFields(document)) };
-}
-
-/**
- * 给这几份文档里引用的密钥加共享锁（{@link lockSecrets}），返回其中项目里有的（锁住了的）名字。保存、恢复、复制场景都在追加版本的事务里调，
- * 第一份是要成为最新版本的文档。删除密钥先给这一行加排他锁、再看最新版本里的引用，两边总有一个等另一个提交。
- * 在写下引用的事务里，「密钥在不在」只认这里的结果：加锁那一刻没有、之后才建好的密钥没被锁住，按没有算，不再另查一遍。
- * 引用了项目里没有的密钥照常保存（保存时只提醒，严格保存不保存）。
- */
-async function lockRefs(
-	tx: Tx,
-	project: ProjectId,
-	...documents: Array<Parameters<typeof secretRefsIn>[0] | undefined>
-): Promise<Set<string>> {
-	const names = [
-		...new Set(documents.flatMap((doc) => (doc ? secretRefsIn(doc).map((ref) => ref.secret) : []))),
-	];
-	const missing = new Set(await lockSecrets(tx, project, names));
-	return new Set(names.filter((name) => !missing.has(name)));
-}
-
-/** 文档不能成为新版本：入口参数叫 `__proto__`（`reservedParamIssues`）。`issues` 指出位置和原因。 */
-export class ReservedParamName extends Error {
-	constructor(readonly issues: ReturnType<typeof reservedParamIssues>) {
-		super(issues.map((issue) => issue.message).join("；"));
-	}
-}
-
-/**
- * 写一个新版本：控制面写 `orchestration_versions` 的唯一出口，保存（含局部编辑）、恢复旧版本、复制场景都经过这里。文档里有叫
- * `__proto__` 的入口参数时不写，抛出 {@link ReservedParamName}（事务回滚，调用方转成 400 `invalid_document`）：存量版本里的这个名字
- * 照常能读，只是不能经恢复、复制带进新版本。
- */
-async function insertVersion(tx: Tx, version: typeof orchestrationVersions.$inferInsert) {
-	const issues = reservedParamIssues(version.document);
-	if (issues.length > 0) throw new ReservedParamName(issues);
-	return tx.insert(orchestrationVersions).values(version).returning();
-}
 
 /** 归档的结果。`running`：还有 count 个运行中的运行，不能归档。`changed`：原来没有归档（已归档的再归档照样成功，什么都不改）。 */
 export type ArchiveResult =
@@ -287,29 +241,6 @@ async function sessionOfVersion(db: Db | Tx, row: VersionRow): Promise<SessionRe
 }
 
 /**
- * 正在改这个场景的会话（场景视图的 `editing_sessions`，#495）：没有结束、而且能写这个场景的会话——场景是它建的
- * （`orchestrations.session_id`），或者在它的勾选里（`session_scenarios`）；最近活动在前。只看库，不看请求。
- */
-async function editingSessions(db: Db | Tx, row: OrchestrationRow): Promise<SessionRef[]> {
-	const granted = db
-		.select({ id: sessionScenarios.sessionId })
-		.from(sessionScenarios)
-		.where(eq(sessionScenarios.orchestrationId, row.id));
-	return db
-		.select({ id: sessions.id, title: sessions.title })
-		.from(sessions)
-		.where(
-			and(
-				ne(sessions.status, "ended"),
-				row.sessionId === null
-					? inArray(sessions.id, granted)
-					: or(eq(sessions.id, row.sessionId), inArray(sessions.id, granted)),
-			),
-		)
-		.orderBy(desc(sessions.lastActivityAt), desc(sessions.id));
-}
-
-/**
  * 场景与场景版本的存取。版本只追加、不修改。每个场景属于一个项目（ADR 0029）：新建要传项目，按项目取（`getInProject`）
  * 和列最新版本文档（`rawHeadDocuments`）要传项目。按场景 ID 的其余方法不传项目：ID 全库唯一，项目从场景本身得出
  * （契约路由的检查，#489），场景属于哪个项目由检查负责。
@@ -320,7 +251,62 @@ interface AfterCommit {
 }
 
 export class OrchestrationStore {
-	constructor(private readonly deps: { db: Db; clock: Clock; sessions: SessionStore }) {}
+	readonly #sizer: DocumentSizer;
+
+	constructor(
+		private readonly deps: {
+			db: Db;
+			clock: Clock;
+			sessions: SessionStore;
+			/** 场景文档大小上限的注入口（测试用，默认不设）。 */
+			size?: SizeHooks;
+		},
+	) {
+		this.#sizer = new DocumentSizer(deps.size);
+	}
+
+	/** 开一个事务（探针记下事务的开和关：事务里不数文档的大小）。 */
+	#transaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+		return this.deps.db.transaction(async (tx) => {
+			this.#sizer.transaction("open");
+			try {
+				return await work(tx);
+			} finally {
+				this.#sizer.transaction("close");
+			}
+		});
+	}
+
+	/** 放行用的最新版本：场景和它的最新版本一次读出（场景不存在时 undefined）。 */
+	async #headOf(id: string) {
+		const read = await readSource(this.deps.db, id);
+		return read && { number: read.scenario.headVersion, document: read.head?.document };
+	}
+
+	/**
+	 * 局部编辑之后、整份解析之前的大小检查（整份解析会分配和文档同阶的对象）：最新版本在调用方手里（刚读出来的），不再读库。
+	 * 超过允许的大小时返回说明，否则 undefined；真正的放行在保存（{@link saveVersion}）里对最终的文档再做一次。
+	 */
+	async editSizeProblem(document: object, head: HeadOfScenario): Promise<string | undefined> {
+		const cleared = await this.#sizer.clearDocument(document, "save", async () => head);
+		return cleared?.kind === "reject" ? this.#sizer.issue(cleared, "save").message : undefined;
+	}
+
+	/** 这份文档现在作为新版本写进场景，会不会因为大小被拒（恢复的待批准摘要用，只读）。 */
+	async exceedsSize(orchestrationId: string, document: object): Promise<boolean> {
+		const cleared = await this.#sizer.clearDocument(document, "restore", () =>
+			this.#headOf(orchestrationId),
+		);
+		return cleared?.kind === "reject";
+	}
+
+	/** 编辑起点已经过期（或放行用尽）时的结果：场景不存在时 not_found。 */
+	async #conflictOf(
+		id: string,
+	): Promise<{ kind: "not_found" } | Awaited<ReturnType<typeof conflict>>> {
+		const row = await this.#row(id);
+		return row ? conflict(this.deps.db, row) : { kind: "not_found" };
+	}
 
 	/**
 	 * 会话令牌的写（保存、恢复、复制）：事务里等行锁有上限（超时回滚、HTTP 503），不让没想到的等待变成永远卡住。
@@ -553,31 +539,42 @@ export class OrchestrationStore {
 	/**
 	 * 复制编排：新编排使用新名字，说明、运行通知设置、运行预设和关注项一起复制，源编排有版本时，以源编排最新版本的内容作为第 1 版（作者为复制的人）。
 	 * 关注项的最后修改记为复制的人（{@link copiedFocus}）。源编排不存在时返回 undefined；源预设引用的项目密钥刚被删掉时什么都不复制，
-	 * 返回 {@link SecretsGone}。
+	 * 返回 {@link SecretsGone}；源场景的最新版本不能成为新版本（超过大小上限等）时返回 {@link DocumentRejected}。
+	 * 源场景的最新版本在放行之后变了就重新放行，用完次数返回 {@link STALE}。
 	 */
 	async copy(
 		sourceId: string,
 		name: string,
 		actor: Actor,
-	): Promise<OrchestrationView | SecretsGone | ReservedParamName | undefined> {
+	): Promise<OrchestrationView | SecretsGone | DocumentRejected | typeof STALE | undefined> {
 		const pending: AfterCommit = { announce: [] };
-		const copied = await this.deps.db
-			.transaction(async (tx) => {
+		const copied = await untilFresh(async () => {
+			// 读源场景和它的最新版本：一条语句（版本号和文档是同一个版本）；放行在事务之前。
+			const read = await readSource(this.deps.db, sourceId);
+			if (!read) return undefined;
+			const head = read.head;
+			// 没有最新版本的源场景：不放行、不写第 1 版。
+			const cleared =
+				head === undefined
+					? undefined
+					: this.#sizer.clearCopy({
+							headNumber: read.scenario.headVersion,
+							document: head.document,
+						});
+			if (cleared?.kind === "reject") {
+				return new DocumentRejected([this.#sizer.issue(cleared, "copy")]);
+			}
+			await this.#sizer.afterClearance("copy");
+			return this.#transaction(async (tx) => {
 				await this.#limitLockWait(tx, actor);
+				// 源场景行加共享锁：和保存、恢复的排他锁互斥，复制之间不互斥。
 				const [source] = await tx
 					.select()
 					.from(orchestrations)
-					.where(eq(orchestrations.id, sourceId));
+					.where(eq(orchestrations.id, sourceId))
+					.for("share");
 				if (!source) return undefined;
-				const [head] = await tx
-					.select()
-					.from(orchestrationVersions)
-					.where(
-						and(
-							eq(orchestrationVersions.orchestrationId, sourceId),
-							eq(orchestrationVersions.number, source.headVersion),
-						),
-					);
+				if (source.headVersion !== read.scenario.headVersion) return STALE;
 				const now = this.deps.clock.now();
 				const id = randomUUID();
 				const [row] = await tx
@@ -600,32 +597,38 @@ export class OrchestrationStore {
 						sessionId: actor.sessionId,
 					})
 					.returning();
-				if (head) {
+				if (head && cleared) {
 					await lockRefs(tx, source.projectId, head.document);
-					await insertVersion(tx, {
-						id: randomUUID(),
-						orchestrationId: id,
-						number: 1,
-						document: head.document,
-						author: actor.name,
-						authorUserId: actor.userId,
-						authorVia: actor.via,
-						authorToken: actor.token,
-						sessionId: actor.sessionId,
-						createdAt: now,
-					});
+					await insertVersion(
+						tx,
+						{
+							id: randomUUID(),
+							orchestrationId: id,
+							number: 1,
+							document: head.document,
+							author: actor.name,
+							authorUserId: actor.userId,
+							authorVia: actor.via,
+							authorToken: actor.token,
+							sessionId: actor.sessionId,
+							createdAt: now,
+						},
+						cleared,
+					);
 				}
 				await copyPresets(tx, source.projectId, sourceId, id, actor, now);
 				// 平台记录放在事务的最后（会话那一行的锁是最后拿的一把）。
 				if (head) await this.#recordForSession(tx, actor, { id, name }, 1, pending);
 				return row as OrchestrationRow;
-			})
-			// 源预设引用的密钥刚被删掉（`copyPresets`）、源场景的最新版本不能成为新版本（`insertVersion`）：事务已经回滚，什么都没复制。
-			.catch((error: unknown) => {
-				if (error instanceof SecretsGone || error instanceof ReservedParamName) return error;
+			}).catch((error: unknown) => {
+				// 源预设引用的密钥刚被删掉（`copyPresets`）、源场景的最新版本不能成为新版本（`insertVersion`）：事务已经回滚，什么都没复制。
+				if (error instanceof SecretsGone || error instanceof DocumentRejected) return error;
 				throw error;
 			});
-		if (copied instanceof SecretsGone || copied instanceof ReservedParamName) return copied;
+		});
+		if (copied === STALE || copied instanceof SecretsGone || copied instanceof DocumentRejected) {
+			return copied;
+		}
 		for (const announce of pending.announce) announce();
 		return copied && this.#view(copied, this.deps.db);
 	}
@@ -694,8 +697,23 @@ export class OrchestrationStore {
 		options: { strict?: boolean } = {},
 	): Promise<SaveVersionResult> {
 		const pending: AfterCommit = { announce: [] };
-		const result = await this.deps.db
-			.transaction(async (tx): Promise<SaveVersionResult> => {
+		const prepared = prepareDocument(document);
+		const result = await untilFresh<SaveVersionResult>(async () => {
+			// 大小放行在事务之前、不持任何锁（{@link DocumentSizer.clearDocument}）；secret 参数写法不对的不用放行，事务里先报那个。
+			let cleared: Clearance | undefined;
+			if ("document" in prepared) {
+				cleared = await this.#sizer.clearDocument(prepared.document, "save", () =>
+					this.#headOf(orchestrationId),
+				);
+				if (cleared === undefined) return { kind: "not_found" };
+				if (cleared.kind === "reject") {
+					// 编辑起点已经过期的，先报冲突（和事务里的先后一样）。
+					if (baseVersion !== cleared.headNumber) return this.#conflictOf(orchestrationId);
+					return { kind: "invalid_document", issues: [this.#sizer.issue(cleared, "save")] };
+				}
+				await this.#sizer.afterClearance("save");
+			}
+			return this.#transaction(async (tx): Promise<SaveVersionResult | typeof STALE> => {
 				await this.#limitLockWait(tx, actor);
 				const [orchestration] = await tx
 					.select()
@@ -706,13 +724,17 @@ export class OrchestrationStore {
 				if (baseVersion !== orchestration.headVersion) {
 					return conflict(tx, orchestration);
 				}
+				// 放行时看到的最新版本不是现在的最新版本：事务回滚，事务之外重新放行（整数比较，锁里不量文档）。
+				if (cleared && !stillCurrent(cleared, orchestration.headVersion)) return STALE;
 				const previous =
 					orchestration.headVersion > 0
 						? await versionRow(tx, orchestrationId, orchestration.headVersion)
 						: undefined;
-				const prepared = prepareDocument(document);
-				if ("problems" in prepared) {
-					return { kind: "secret_param_rejected", problems: prepared.problems };
+				if (!("document" in prepared) || !cleared) {
+					return {
+						kind: "secret_param_rejected",
+						problems: "problems" in prepared ? prepared.problems : [],
+					};
 				}
 				const before = previous?.document;
 				// 新写的或改了的名字过名字的那张表（#714）：和上一个版本一样的旧名字照样带过去。参数名 `__proto__` 也在这里先查
@@ -743,15 +765,24 @@ export class OrchestrationStore {
 				}
 				return {
 					kind: "saved",
-					version: await this.#append(tx, orchestration, prepared.document, actor, pending),
+					version: await this.#append(
+						tx,
+						orchestration,
+						prepared.document,
+						actor,
+						pending,
+						cleared,
+					),
 					previous: before,
 				};
-			})
-			.catch((error: unknown): SaveVersionResult => {
-				if (error instanceof ReservedParamName)
+			}).catch((error: unknown): SaveVersionResult => {
+				if (error instanceof DocumentRejected)
 					return { kind: "invalid_document", issues: error.issues };
 				throw error;
 			});
+		});
+		// 放行用尽（最新版本连续变了几次）：和编辑起点过期一样，返回现在的最新版本。
+		if (result === STALE) return this.#conflictOf(orchestrationId);
 		if (result.kind === "saved") for (const announce of pending.announce) announce();
 		return result;
 	}
@@ -782,6 +813,14 @@ export class OrchestrationStore {
 		}
 		const checked = prepared.document;
 		const before = previous?.document;
+		// 大小的放行和保存同一个判断（锁外，丢掉凭证）：检查和保存同一份请求体得到同样的错误。
+		const cleared = await this.#sizer.clearDocument(checked, "save", () =>
+			this.#headOf(orchestrationId),
+		);
+		if (cleared === undefined) return { kind: "not_found" };
+		if (cleared.kind === "reject") {
+			return { kind: "invalid_document", issues: [this.#sizer.issue(cleared, "save")] };
+		}
 		// 和保存同一个判断（保存时在 `insertVersion` 里，名字在保存的事务里）：检查和保存同一份请求体得到同样的错误。
 		const issues = [...documentNameIssues(checked, before), ...reservedParamIssues(checked)];
 		if (issues.length > 0) return { kind: "invalid_document", issues };
@@ -828,7 +867,8 @@ export class OrchestrationStore {
 
 	/**
 	 * 恢复历史版本：用该版本的内容追加一个新版本（作者为恢复的人），不改写历史。
-	 * 编排或版本不存在时返回 undefined；版本里有叫 `__proto__` 的参数时不恢复，返回 {@link ReservedParamName}。
+	 * 编排或版本不存在时返回 undefined；版本里有叫 `__proto__` 的参数、或比场景现在的文档大又超过大小上限时不恢复，返回 {@link DocumentRejected}；
+	 * 最新版本在放行之后连续变了几次返回 {@link STALE}。
 	 */
 	async restoreVersion(
 		orchestrationId: string,
@@ -836,35 +876,55 @@ export class OrchestrationStore {
 		actor: Actor,
 	): Promise<
 		| { version: OrchestrationVersionView; previous: StoredOrchestrationDocument | undefined }
-		| ReservedParamName
+		| DocumentRejected
+		| typeof STALE
 		| undefined
 	> {
 		const pending: AfterCommit = { announce: [] };
-		const result = await this.deps.db
-			.transaction(async (tx) => {
-				await this.#limitLockWait(tx, actor);
-				const [orchestration] = await tx
-					.select()
-					.from(orchestrations)
-					.where(eq(orchestrations.id, orchestrationId))
-					.for("update");
-				if (!orchestration) return undefined;
-				const source = await versionRow(tx, orchestrationId, number);
-				if (!source) return undefined;
-				const previous = await versionRow(tx, orchestrationId, orchestration.headVersion);
-				await lockRefs(tx, orchestration.projectId, source.document);
-				return {
-					version: await this.#append(tx, orchestration, source.document, actor, pending),
-					previous: previous?.document,
-				};
-			})
-			// 存量版本里有叫 `__proto__` 的参数（`insertVersion`）：不恢复，事务已经回滚。
-			.catch((error: unknown) => {
-				if (error instanceof ReservedParamName) return error;
-				throw error;
-			});
-		if (result instanceof ReservedParamName) return result;
-		for (const announce of pending.announce) announce();
+		const result = await untilFresh(async () => {
+			// 被恢复的版本不可变：事务之前读出来、放行。
+			const source = await versionRow(this.deps.db, orchestrationId, number);
+			if (!source) return undefined;
+			const cleared = await this.#sizer.clearDocument(source.document, "restore", () =>
+				this.#headOf(orchestrationId),
+			);
+			if (cleared === undefined) return undefined;
+			if (cleared.kind === "reject")
+				return new DocumentRejected([this.#sizer.issue(cleared, "restore")]);
+			await this.#sizer.afterClearance("restore");
+			return (
+				this.#transaction(async (tx) => {
+					await this.#limitLockWait(tx, actor);
+					const [orchestration] = await tx
+						.select()
+						.from(orchestrations)
+						.where(eq(orchestrations.id, orchestrationId))
+						.for("update");
+					if (!orchestration) return undefined;
+					if (!stillCurrent(cleared, orchestration.headVersion)) return STALE;
+					const previous = await versionRow(tx, orchestrationId, orchestration.headVersion);
+					await lockRefs(tx, orchestration.projectId, source.document);
+					return {
+						version: await this.#append(
+							tx,
+							orchestration,
+							source.document,
+							actor,
+							pending,
+							cleared,
+						),
+						previous: previous?.document,
+					};
+				})
+					// 存量版本里有叫 `__proto__` 的参数（`insertVersion`）：不恢复，事务已经回滚。
+					.catch((error: unknown) => {
+						if (error instanceof DocumentRejected) return error;
+						throw error;
+					})
+			);
+		});
+		if (result === STALE || result instanceof DocumentRejected) return result;
+		if (result) for (const announce of pending.announce) announce();
 		return result;
 	}
 
@@ -875,20 +935,25 @@ export class OrchestrationStore {
 		document: StoredOrchestrationDocument,
 		actor: Actor,
 		pending: AfterCommit,
+		cleared: Clearance,
 	): Promise<OrchestrationVersionView> {
 		const number = orchestration.headVersion + 1;
-		const [row] = await insertVersion(tx, {
-			id: randomUUID(),
-			orchestrationId: orchestration.id,
-			number,
-			document,
-			author: actor.name,
-			authorUserId: actor.userId,
-			authorVia: actor.via,
-			authorToken: actor.token,
-			sessionId: actor.sessionId,
-			createdAt: this.deps.clock.now(),
-		});
+		const [row] = await insertVersion(
+			tx,
+			{
+				id: randomUUID(),
+				orchestrationId: orchestration.id,
+				number,
+				document,
+				author: actor.name,
+				authorUserId: actor.userId,
+				authorVia: actor.via,
+				authorToken: actor.token,
+				sessionId: actor.sessionId,
+				createdAt: this.deps.clock.now(),
+			},
+			cleared,
+		);
 		await tx
 			.update(orchestrations)
 			.set({ headVersion: number })
