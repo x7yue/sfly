@@ -42,6 +42,8 @@ function scan(
 	};
 	for (const check of (def.checks ?? []) as { _zod: { def: { check: string } } }[]) {
 		if (check._zod.def.check === "custom") add("refine");
+		// `.trim()`、`.toLowerCase()` 这类：改写收到的值，和转换一样。
+		if (check._zod.def.check === "overwrite") add("transform");
 	}
 	const next = (child: unknown, suffix: string): void =>
 		scan(child as z.ZodType, `${where}${suffix}`, hits, exempt, used, seen);
@@ -207,6 +209,8 @@ describe("响应的 zod schema", () => {
 			["default", z.string().default("x")],
 			["default", z.array(z.string()).prefault([])],
 			["catch", z.string().catch("x")],
+			["transform", z.string().trim()],
+			["transform", z.object({ a: z.string().toLowerCase().optional() })],
 			["refine", z.string().refine((s) => s.length > 0)],
 			["refine", z.object({ a: z.string() }).superRefine(() => {})],
 			["strictObject", z.array(z.union([z.object({ a: z.strictObject({}) })]))],

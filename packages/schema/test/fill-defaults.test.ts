@@ -126,6 +126,11 @@ describe("补缺：已有的值和不认识的字段原样保留", () => {
 		expect(c.edges).toStrictEqual([]);
 		expect(c.packages).toStrictEqual({});
 		expect((c.nodes as Json[])[0]?.params).toStrictEqual({});
+		// 默认值本身带嵌套的任意值（走不到递归的叶子）：每次补出来的是各自独立的一份。
+		const nested = z.object({ g: z.object({ blob: z.unknown() }).default({ blob: { list: [] } }) });
+		const first = fillSchemaDefaults(nested, {}) as { g: { blob: { list: string[] } } };
+		first.g.blob.list.push("changed");
+		expect(fillSchemaDefaults(nested, {})).toStrictEqual({ g: { blob: { list: [] } } });
 		expect(StoredOrchestrationDocument.parse({ nodes: [] })).toStrictEqual({
 			nodes: [],
 			edges: [],
@@ -369,6 +374,14 @@ describe("补缺：遍历的每个分支", () => {
 			}),
 			{},
 		);
+	});
+
+	it("optional、nullable、readonly 包着的对象：里面的默认值也补", () => {
+		const inner = z.object({ q: z.string().default("q") });
+		same(z.object({ a: inner.optional() }), { a: {} });
+		same(z.object({ a: inner.nullable() }), { a: {} });
+		same(z.object({ a: inner.readonly() }), { a: {} });
+		same(z.object({ a: inner.nullable().optional() }), { a: {} });
 	});
 
 	it("nullable 的 null 不算缺", () => {
