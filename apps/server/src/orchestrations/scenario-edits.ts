@@ -7,6 +7,7 @@ import {
 	newestVersion,
 	packageKey,
 	devNodeTypes as pickDevNodeTypes,
+	prepareNames,
 } from "@sfly/orchestration";
 import {
 	DEV_VERSION,
@@ -19,14 +20,17 @@ import {
 	removedNodesMessage,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
-import { and, inArray, isNull } from "drizzle-orm";
 import type { z } from "zod";
 import { agentsInProject } from "../agents/project-agents.js";
 import type { Db } from "../db/database.js";
-import { nodePackages } from "../db/schema.js";
 import { findPackageVersion } from "../packages/package-repository.js";
 import { type ProjectId, readableProjects } from "../projects/project-id.js";
 import type { OrchestrationStore, VersionSummary } from "./orchestration-store.js";
+import {
+	buildPackageNamesQuery,
+	buildVersionExistsQuery,
+	buildVersionsQuery,
+} from "./package-version-queries.js";
 
 /**
  * 场景的局部编辑（#470）在控制面这一侧：读最新版本，把操作作用上去
@@ -111,7 +115,7 @@ export async function prepareEdits(
  * 只看用到这个包的节点派发到的 Agent——文档里已有的节点，加上这组操作加的节点和改了 Agent 的节点——都在线、都加载了、
  * 内容相同才用，否则当作不知道（相关检查跳过）。只看这个场景所在项目的 Agent：别的项目的 Agent 上报的东西不进报错。
  */
-async function editContext(
+export async function editContext(
 	db: Db,
 	project: ProjectId,
 	doc: StoredOrchestrationDocument,
@@ -120,35 +124,40 @@ async function editContext(
 ): Promise<EditContext> {
 	const projects = readableProjects(project);
 	const adds = operations.flatMap((op) => (op.op === "add_node" ? [op] : []));
-	const names = new Set([...Object.keys(doc.packages), ...adds.map((op) => op.package)]);
+	const names = [...new Set([...Object.keys(doc.packages), ...adds.map((op) => op.package)])];
 	const projectAgents = await agentsInProject(db, project);
 	const reports: AgentDevReport[] = projectAgents.map((row) => ({
 		name: row.name,
 		online: row.status === "online",
 		devPackages: new Map((row.info.dev_packages ?? []).map((p) => [p.name, p.metadata?.nodes])),
 	}));
-	// 本项目在线的 Agent 加载着的开发包：没锁定时默认用 dev 的依据，也是包名写错时的线索（不列出别的项目的包名）。
-	const devHere = new Set(
-		reports.filter((r) => r.online).flatMap((r) => [...r.devPackages.keys()]),
-	);
-	// 这个场景读得到的已发布版本（版本写错时列出来）：一次读完，行数是已发布的版本数。会话构建不算（不进默认版本，#795），
+	// 本项目在线的 Agent 加载着开发包：没锁定时默认用 dev 的依据，也是包名写错时的线索（不列出别的项目的包名）。
+	const devLoaded = (name: string) => reports.some((r) => r.online && r.devPackages.has(name));
+	// 这个场景读得到的已发布版本（版本写错时列出来）：每个用到的包读最近发布的一批。会话构建不算（不进默认版本，#795），
 	// 这个会话的会话构建只在锁定、加节点时写明了版本才查。
-	const releases = new Map<string, string[]>();
-	for (const row of await db
-		.select({ name: nodePackages.name, version: nodePackages.version })
-		.from(nodePackages)
-		.where(and(inArray(nodePackages.projectId, projects), isNull(nodePackages.sessionId)))) {
-		releases.set(row.name, [...(releases.get(row.name) ?? []), row.version]);
+	const published = (await buildPackageNamesQuery(db, projects)).map((row) => row.name);
+	const windows: string[][] = [];
+	for (const name of names) {
+		windows.push((await buildVersionsQuery(db, projects, name)).map((row) => row.version));
 	}
-	for (const versions of releases.values()) versions.sort((a, b) => compareReleases(b, a));
+	const prepared = prepareNames(
+		windows,
+		published,
+		projectAgents.map((row) => ({
+			online: row.status === "online",
+			dev: row.info.dev_packages ?? [],
+		})),
+		(a, b) => compareReleases(b, a),
+	);
+	const releases = new Map(names.map((name, i) => [name, prepared.versions[i] ?? []]));
 	const devTypes = pickDevNodeTypes(dispatchView(doc, operations), reports);
 	const catalog = new Map<string, readonly NodeTypeIo[] | null>();
 	const defaults = new Map<string, string | undefined>();
 	for (const name of names) {
 		// 默认版本、版本写错时的线索和节点类型都在这个场景读得到的范围里找（本项目的和公共项目的包），
 		// 和保存时的检查（document-checks.ts）、预检是同一个范围（`findPackageVersion`）。
-		const published = releases.get(name) ?? [];
-		const fallback = newestVersion(published) ?? (devHere.has(name) ? DEV_VERSION : undefined);
+		const newest = newestVersion(releases.get(name) ?? []);
+		const fallback = newest ?? (devLoaded(name) ? DEV_VERSION : undefined);
 		defaults.set(name, fallback);
 		const wanted = new Set(
 			[
@@ -164,7 +173,8 @@ async function editContext(
 				continue;
 			}
 			const found =
-				published.includes(version) || (session !== null && isSessionBuildOf(version, session))
+				(await isPublished(db, projects, name, version)) ||
+				(session !== null && isSessionBuildOf(version, session))
 					? await findPackageVersion(db, project, name, version, { session })
 					: undefined;
 			catalog.set(packageKey(name, version), found ? found.metadata.nodes : null);
@@ -173,9 +183,20 @@ async function editContext(
 	return {
 		catalog,
 		defaultVersion: (name) => defaults.get(name),
-		packageNames: [...new Set([...releases.keys(), ...devHere])].sort(),
+		packageNames: prepared.names,
 		publishedVersions: (name) => releases.get(name) ?? [],
+		work: prepared.work,
 	};
+}
+
+/** 这个版本在这个场景读得到的范围里已发布（主键精确查找，不读版本列表）。 */
+async function isPublished(
+	db: Db,
+	projects: readonly ProjectId[],
+	name: string,
+	version: string,
+): Promise<boolean> {
+	return (await buildVersionExistsQuery(db, projects, name, version)).length > 0;
 }
 
 /**
