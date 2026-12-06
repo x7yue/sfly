@@ -445,7 +445,7 @@ class Client:
             self._owner_name = str(listing["user"]["display_name"])
         return self._owner_name
 
-    def note_plain_http(self) -> None:
+    def note_plain_http(self, to: IO[str] | None = None) -> None:
         """带着令牌、或者要发账号密码（`sfly login`）往不是本机的 `http://` 地址发请求：提示一次
         （令牌和密码在网络上是明文）。第一次 `sfly login` 还没有令牌，发出去的是密码，也要提示。
         每个请求发出之前都会调用；`sfly login` 在读密码**之前**先调用一次，
@@ -462,7 +462,7 @@ class Client:
         write(
             f"警告：{self.shown_server} 是 http 地址，{what}会以明文发送，网络上的人看得到："
             "有条件的话用 https 地址访问控制面",
-            self._stderr or sys.stderr,
+            to or self._stderr or sys.stderr,
         )
 
     def url(self, path: str, query: Mapping[str, Any] | None = None) -> str:

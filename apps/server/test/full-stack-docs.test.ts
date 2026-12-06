@@ -54,6 +54,7 @@ const TOOLS = [
 	"sed",
 	"sha256sum",
 	"tar",
+	"tr",
 	"uname",
 ];
 
