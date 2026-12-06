@@ -19,8 +19,9 @@ import { scenariosReferencingBot } from "../src/feishu/bot-references.js";
 import { FeishuBots } from "../src/feishu/feishu-bots.js";
 import { listOrchestrationSummaries } from "../src/orchestrations/orchestration-list.js";
 import {
+	DocumentRejected,
 	OrchestrationStore,
-	ReservedParamName,
+	STALE,
 } from "../src/orchestrations/orchestration-store.js";
 import { createPackageRepository, PackageError } from "../src/packages/package-repository.js";
 import { SecretsGone } from "../src/presets/preset-store.js";
@@ -157,7 +158,12 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 
 	it("场景：新建的场景属于传入的项目，复制出的副本和源场景在同一个项目里", async () => {
 		const copied = await scenarios.copy(b.scenario, "场景b的副本", ACTOR);
-		if (!copied || copied instanceof SecretsGone || copied instanceof ReservedParamName)
+		if (
+			!copied ||
+			copied === STALE ||
+			copied instanceof SecretsGone ||
+			copied instanceof DocumentRejected
+		)
 			throw new Error("复制场景没有成功");
 		expect(await scenarios.getInProject(OTHER, copied?.id ?? "")).toBeDefined();
 		expect(await scenarios.getInProject(DEFAULT_PROJECT, copied?.id ?? "")).toBeUndefined();

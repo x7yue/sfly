@@ -81,6 +81,15 @@ export async function prepareEdits(
 		await editContext(db, project, head.document, operations, session),
 	);
 	if (!outcome.ok) return { kind: "invalid_operation", problem: outcome.problem };
+	// 整份解析之前先看大小。
+	const tooLarge = await orchestrations.editSizeProblem(outcome.doc, head);
+	if (tooLarge !== undefined) {
+		return {
+			kind: "invalid_document",
+			message: tooLarge,
+			issues: [{ code: "custom", path: ["document"], message: tooLarge }],
+		};
+	}
 	const parsed = OrchestrationDocument.safeParse(outcome.doc);
 	if (!parsed.success) {
 		const removed = removedNodesIn(outcome.doc);
