@@ -1,8 +1,9 @@
-import { Inflate, strFromU8 } from "fflate";
+import { inflateRawSync } from "node:zlib";
+import { strFromU8 } from "fflate";
 
 /**
- * 从 zip 归档里按条目名取内容：先看中央目录（条目数有上限），再流式解压，
- * 按实际解压出来的字节数计数，超过上限就停；输出缓冲只按已经通过上限检查的大小分配。
+ * 从 zip 归档里按条目名取内容：先看中央目录（条目数有上限），再解压，
+ * 解压出来的字节数超过上限就停。
  */
 
 export type ZipErrorKind = "invalid" | "too_large" | "too_many_entries";
@@ -42,8 +43,6 @@ const UTF8_FLAG = 2048;
 const ZIP64_MARKER = 0xffffffff;
 /** 结束记录后面的注释最长 65535 字节。 */
 const END_SEARCH_BYTES = 22 + 65535;
-const MIN_PUSH_BYTES = 1024;
-const MAX_PUSH_BYTES = 64 * 1024;
 
 const b2 = (d: Uint8Array, at: number): number => (d[at] ?? 0) | ((d[at + 1] ?? 0) << 8);
 const b4 = (d: Uint8Array, at: number): number =>
@@ -151,8 +150,7 @@ const tooLarge = (name: string, maxBytes: number) =>
 	new ZipError("too_large", `${name} 解压后超过 ${maxBytes / (1024 * 1024)} MiB`);
 
 /**
- * 分小段送入压缩数据，按实际解压出来的字节计数，超过 `expected` 就停。
- * `expected` 已经由调用方确认不超过上限，输出缓冲按它分配。
+ * 解压；输出超过 `maxBytes` 就停，解出的字节数必须等于条目头自报的 `expected`。
  */
 function inflateCounted(
 	data: Uint8Array,
@@ -160,30 +158,21 @@ function inflateCounted(
 	expected: number,
 	maxBytes: number,
 ): Uint8Array {
-	const out = new Uint8Array(expected);
-	if (expected === 0 && data.length === 0) return out;
-	let written = 0;
-	let finished = false;
-	const inflate = new Inflate((chunk, final) => {
-		if (written + chunk.length > expected) {
-			throw written + chunk.length > maxBytes
+	if (expected === 0 && data.length === 0) return new Uint8Array(0);
+	const bound = Math.min(maxBytes, expected + 1);
+	let out: Buffer;
+	try {
+		out = inflateRawSync(data, { maxOutputLength: bound });
+	} catch (error) {
+		const code = (error as { code?: unknown }).code;
+		if (code === "ERR_BUFFER_TOO_LARGE") {
+			throw bound === maxBytes
 				? tooLarge(name, maxBytes)
 				: invalid(`${name} 解压出来的大小和条目头里写的不一致`);
 		}
-		out.set(chunk, written);
-		written += chunk.length;
-		if (final) finished = true;
-	});
-	const step = Math.min(MAX_PUSH_BYTES, Math.max(MIN_PUSH_BYTES, Math.floor(maxBytes / 1024)));
-	try {
-		for (let at = 0; at < data.length && !finished; at += step) {
-			inflate.push(data.subarray(at, at + step), at + step >= data.length);
-		}
-	} catch (error) {
-		if (error instanceof ZipError) throw error;
+		if (code === "Z_BUF_ERROR") throw invalid(`${name} 的压缩数据不完整`);
 		throw invalid(`${name} 的压缩数据损坏`);
 	}
-	if (!finished) throw invalid(`${name} 的压缩数据不完整`);
-	if (written !== expected) throw invalid(`${name} 解压出来的大小和条目头里写的不一致`);
-	return out;
+	if (out.length !== expected) throw invalid(`${name} 解压出来的大小和条目头里写的不一致`);
+	return new Uint8Array(out.buffer, out.byteOffset, out.length);
 }
