@@ -1,5 +1,5 @@
 // 关键处理里数据库操作的检查（mutex-db-calls.test.ts）：用 TypeScript 的类型检查器按符号核，不看文本。
-import { relative } from "node:path";
+import { join, relative } from "node:path";
 import ts from "typescript";
 import type {
 	Binding,
