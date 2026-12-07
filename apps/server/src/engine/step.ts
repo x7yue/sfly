@@ -69,13 +69,14 @@ export interface ChainDriver {
 	document(tx: Tx, versionId: string): Promise<StoredOrchestrationDocument>;
 	/** 链实例的执行计划。 */
 	plan(tx: Tx, run: RunRow, chain: ChainRow): Promise<ChainPlan>;
-	/** 链上第 index 个节点解析输入用的作用域（入口参数、上游输出、子流程参数）。 */
+	/** 链上第 index 个节点解析 `inputs` 用的作用域（入口参数、上游输出、子流程参数）。 */
 	scope(
 		step: Step,
 		run: RunRow,
 		chain: ChainRow,
 		plan: ChainPlan,
 		index: number,
+		inputs: Record<string, unknown>,
 	): Promise<ResolveScope>;
 	/** 从链上第 index 个节点开始推进。 */
 	advance(step: Step, run: RunRow, chain: ChainRow, index: number): Promise<void>;

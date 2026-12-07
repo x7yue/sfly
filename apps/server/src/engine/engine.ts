@@ -55,6 +55,7 @@ import {
 	type StopSubflowNode,
 } from "./chain.js";
 import { type DispatchDeps, DispatchProtocol, type UpdateNowOutcome } from "./dispatch-protocol.js";
+import { loadEarlierOutputs } from "./earlier-outputs.js";
 import { hasFinalFailure, isAlways } from "./failures.js";
 import { chainInstanceId } from "./ids.js";
 import { fillParams } from "./params.js";
@@ -146,7 +147,8 @@ export class Engine implements AgentSessionHandler {
 		locate: (tx, task) => this.#locate(tx, task),
 		document: (tx, versionId) => this.#document(tx, versionId),
 		plan: (tx, run, chain) => this.#plan(tx, run, chain),
-		scope: (step, run, chain, plan, index) => this.#scope(step, run, chain, plan, index),
+		scope: (step, run, chain, plan, index, inputs) =>
+			this.#scope(step, run, chain, plan, index, inputs),
 		advance: (step, run, chain, index) => this.#advance(step, run, chain, index),
 		failTask: (step, task, kind, message, options) =>
 			this.#failTask(step, task, kind, message, options),
@@ -611,7 +613,7 @@ export class Engine implements AgentSessionHandler {
 		let problem: string | undefined;
 		let params: Record<string, unknown> = {};
 		try {
-			const scope = await this.#scope(step, run, chain, plan, index);
+			const scope = await this.#scope(step, run, chain, plan, index, node.params);
 			const given = resolveInputs(node.params, scope, new ResolveBudget(MAX_SERVER_MESSAGE_BYTES));
 			const mapped = await this.deps.masking.refDefaults(step, run, subflow.entry.params, given);
 			const filled = fillParams(subflow.entry.params, mapped);
@@ -847,27 +849,18 @@ export class Engine implements AgentSessionHandler {
 		chain: ChainRow,
 		plan: ChainPlan,
 		index: number,
+		inputs: Record<string, unknown>,
 	): Promise<ResolveScope> {
 		const earlierIds = plan.nodes.slice(0, index).map((n) => n.id);
-		const done = earlierIds.length
-			? await step.tx
-					.select({ id: tasks.id, nodeId: tasks.nodeId, outputs: tasks.outputs })
-					.from(tasks)
-					.where(
-						and(
-							eq(tasks.chainInstanceId, chain.id),
-							inArray(tasks.nodeId, earlierIds),
-							eq(tasks.status, "success"),
-						),
-					)
-			: [];
-		const earlierOutputs = new Map(done.map((d) => [d.nodeId, d.outputs ?? {}]));
 		const node = plan.nodes[index];
 		const missingAsNull = node !== undefined && isAlways(node);
-		if (missingAsNull) {
-			for (const id of earlierIds) if (!earlierOutputs.has(id)) earlierOutputs.set(id, {});
-		}
-		const taskIds = new Map(done.map((d) => [d.nodeId, d.id]));
+		const { earlierOutputs, taskIds } = await loadEarlierOutputs(
+			step.tx,
+			chain.id,
+			earlierIds,
+			inputs,
+			missingAsNull,
+		);
 		const scope = { params: chain.params, earlierOutputs, missingAsNull };
 		return this.deps.masking.rawScope(step, run, chain.id, scope, taskIds);
 	}

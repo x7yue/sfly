@@ -28,6 +28,7 @@ export * from "./reading-order.js";
 export * from "./reference-problem.js";
 export { findReferences, type ReferenceMatch, wholeReferenceText } from "./reference-scan.js";
 export * from "./reference-syntax.js";
+export * from "./referenced-nodes.js";
 export * from "./references.js";
 export * from "./remove-nodes.js";
 export * from "./removed-nodes.js";
