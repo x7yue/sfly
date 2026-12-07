@@ -309,7 +309,7 @@ async function assignContentOf(
 	diagnostics: DiagnosticBudget,
 ): Promise<AssignContent> {
 	try {
-		const scope = await deps.chain.scope(step, at.run, at.chain, at.plan, at.index);
+		const scope = await deps.chain.scope(step, at.run, at.chain, at.plan, at.index, at.node.inputs);
 		if (referencesRunState(at.node.inputs)) {
 			scope.runState = await runStateOf(step.tx, at.run.id, {
 				chain_instance_id: at.chain.id,
