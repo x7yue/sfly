@@ -1,10 +1,9 @@
 // 节点输入引用前面节点的输出。
 import { InvalidReferenceError, ResolveBudget, resolveInputs } from "@sfly/orchestration";
 import { MAX_SERVER_MESSAGE_BYTES, SECRET_MASK } from "@sfly/schema";
-import { drizzle } from "drizzle-orm/node-postgres";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { openDatabase } from "../src/db/database.js";
-import * as schema from "../src/db/schema.js";
+import { databaseOn, openDatabase } from "../src/db/database.js";
+import { CheckedPool } from "../src/db/transaction-context.js";
 import { loadEarlierOutputs } from "../src/engine/earlier-outputs.js";
 import { ApiClient } from "./support/api-client.js";
 import { queryRows } from "./support/assign-size-fixture.js";
@@ -282,18 +281,25 @@ describe("前面节点的输出", () => {
 		const chainId = await finishedChain();
 		const rows = await queryRows<{ id: string; node_id: string }>(
 			cp.database.url,
-			"select id, node_id from tasks where chain_instance_id = $1 and status = 'success'",
+			"select id, node_id from tasks where chain_instance_id = $1 and status = 'success' and node_id <> 'entry'",
 			[chainId],
 		);
 		const taskOf = new Map(rows.map((row) => [row.node_id, row.id]));
 		expect([...taskOf.keys()].sort()).toEqual(Object.keys(SUCCEEDED));
 
 		const queries: Array<{ sql: string; params: unknown[] }> = [];
-		const database = openDatabase(cp.database.url, () => {});
-		const logged = drizzle(database.pool, {
-			schema,
-			logger: { logQuery: (sql, params) => queries.push({ sql, params }) },
+		const pool = new CheckedPool({ connectionString: cp.database.url, max: 1 });
+		pool.on("connect", (client) => {
+			const send = client.query.bind(client) as (...args: unknown[]) => unknown;
+			client.query = ((...args: unknown[]) => {
+				const config = args[0] as string | { text?: string; values?: unknown[] };
+				const sql = typeof config === "string" ? config : (config.text ?? "");
+				const given = args[1] ?? (typeof config === "string" ? undefined : config.values);
+				queries.push({ sql, params: Array.isArray(given) ? given : [] });
+				return send(...args);
+			}) as typeof client.query;
 		});
+		const db = databaseOn(pool);
 		try {
 			let checked = 0;
 			for (let index = 0; index <= NODES.length; index++) {
@@ -305,7 +311,7 @@ describe("前面节点的输出", () => {
 						const present = always ? wanted : done;
 						const label = JSON.stringify([index, always, sample.inputs]);
 						queries.length = 0;
-						const loaded = await logged.transaction((tx) =>
+						const loaded = await db.transaction((tx) =>
 							loadEarlierOutputs(tx, chainId, earlierIds, sample.inputs, always),
 						);
 						expect(Object.fromEntries(loaded.earlierOutputs), label).toEqual(
@@ -323,7 +329,7 @@ describe("前面节点的输出", () => {
 			}
 			expect(checked).toBeGreaterThan(500);
 		} finally {
-			await database.close();
+			await pool.end();
 		}
 	}, 120_000);
 
