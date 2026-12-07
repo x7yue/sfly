@@ -5,11 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../src/db/database.js";
 import { loadEarlierOutputs } from "../src/engine/earlier-outputs.js";
 import { ApiClient } from "./support/api-client.js";
+import { queryRows } from "./support/assign-size-fixture.js";
 import { echo, orchestration, param, spawn } from "./support/chains.js";
 import { modelEarlierOutputs } from "./support/earlier-outputs-model.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
-import { queryRows } from "./support/assign-size-fixture.js";
 import { publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
