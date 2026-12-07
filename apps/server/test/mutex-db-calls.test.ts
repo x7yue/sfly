@@ -18,9 +18,9 @@ const REAL: Registries = {
 		"src/feishu/feishu-delivery.ts:FeishuDelivery.wake": `${LATER}：起投递循环、立即返回，不等投递`,
 		"src/secrets/run-secrets.ts:RunSecrets.#bump": `${LATER}：提交之后给进程内缓存换代，同步，没有数据库`,
 		"src/secrets/run-secrets.ts:RunSecrets.#remember": `${LATER}：提交之后换进程内缓存里的副本，同步，没有数据库`,
-		"src/engine/dispatch-protocol.ts:MissedHeartbeats.record": `${LATER}：提交之后记下没上报心跳的任务，只改内存`,
-		"src/engine/dispatch-protocol.ts:MissedHeartbeats.reset": `${LATER}：提交之后清掉记录，只改内存`,
-		"src/agents/agent-hub.ts:AgentConnection.heartbeat": `${LATER}：提交之后把连接标为准备好，只改内存`,
+		"src/engine/dispatch-protocol.ts:MissedHeartbeats.record": `${LATER}：记下没上报心跳的任务，只改内存`,
+		"src/engine/dispatch-protocol.ts:MissedHeartbeats.reset": `${LATER}：清掉记录，只改内存`,
+		"src/agents/agent-hub.ts:AgentConnection.heartbeat": `${LATER}：把连接标为准备好，只改内存`,
 		"src/sessions/session-events.ts:SessionEvents.announce": `${LATER}：交给会话的推送链（void），不等它`,
 	},
 	members: {
@@ -130,7 +130,7 @@ describe("检查本身（夹具）", () => {
 			.sort();
 
 	it("找得到全部关键处理和事务", () => {
-		expect(scan.roots.length).toBe(23);
+		expect(scan.roots.length).toBe(25);
 		expect(scan.transactionRoots.length).toBe(5);
 	});
 
@@ -247,6 +247,18 @@ describe("检查本身（夹具）", () => {
 	it("从容器里取出的函数报红", () => {
 		expect(whys("21-container-function")).toEqual([
 			"mutex 解析不到实现的调用没有登记，无法证明不碰数据库：src/cases/21-container-function.ts:Case21.#handlers",
+		]);
+	});
+
+	it("先取出再调用的容器里的函数报红", () => {
+		expect(whys("24-container-value")).toEqual([
+			"mutex 解析不到实现的调用没有登记，无法证明不碰数据库：src/cases/24-container-value.ts:Case24.run:this.#handlers.get(name)",
+		]);
+	});
+
+	it("存下来的函数类型来自标准库时仍要登记", () => {
+		expect(whys("25-stored-library-typed")).toEqual([
+			"mutex 解析不到实现的调用没有登记，无法证明不碰数据库：src/cases/25-stored-library-typed.ts:Case25.#callback",
 		]);
 	});
 

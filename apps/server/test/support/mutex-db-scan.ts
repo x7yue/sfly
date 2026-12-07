@@ -421,7 +421,12 @@ export function scanMutexDb(project: Project, root: string, registries: Registri
 		if (branches(callee) || paramOf(callee)) return targetsOfValue(callee, env);
 		const decl = checker.getResolvedSignature(call)?.declaration;
 		if (decl && !ts.isJSDocSignature(decl)) {
-			if (!inSrc(decl)) return [{ kind: "lib" }];
+			if (!inSrc(decl)) {
+				// 签名在 src 外：被调的是 src 里存下来的函数时，按它的来源查。
+				const own = symbolDecl(callee);
+				const stored = ts.isCallExpression(call) && own && inSrc(own) && !ts.isClassLike(own);
+				return stored ? targetsOfValue(callee, env) : [{ kind: "lib" }];
+			}
 			if (ts.isClassLike(decl)) return [{ kind: "class", node: decl }];
 			const impl = implOf(decl);
 			if (impl) return [{ kind: "fn", node: impl, env }];
@@ -783,16 +788,14 @@ export function scanMutexDb(project: Project, root: string, registries: Registri
 		};
 		if (targets.some(isMutexRun)) {
 			const nested =
-				w.check === "mutex"
-					? "关键处理里又进 Mutex.run：它不可重入"
-					: "事务的回调里够得着 Mutex.run";
+				w.check === "mutex" ? "关键处理里又进了 Mutex.run" : "事务的回调里够得着 Mutex.run";
 			red(w, call, nested, path);
 			return true;
 		}
 		if (targets.some(isEngineTx)) {
 			use(w, "functions", ENGINE_TRANSACTION, undefined, path, false);
 			visitArgs();
-			// 回调在它开的事务里：关键处理的这一遍也往里走，里面不用事务、另借连接的报红；反向那一遍从这个回调另起。
+			// 回调的内容也按这一遍的规则检查。
 			if (w.check === "mutex" && args[1]) {
 				for (const t of targetsOfValue(args[1], env)) {
 					if (t.kind === "fn") walkFn(t.node, path, w, t.env, call);

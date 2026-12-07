@@ -154,8 +154,13 @@ export class Engine implements AgentSessionHandler {
 	};
 
 	/** Agent 握手完成：交给派发协议（{@link DispatchProtocol.onOnline}）。 */
-	onOnline(conn: AgentConnection, held: RunningTaskRef[]): Promise<void> {
-		return this.#protocol.onOnline(conn, held);
+	async onOnline(conn: AgentConnection, held: RunningTaskRef[]): Promise<void> {
+		await this.deps.hooks?.beforeOnline?.(conn.ref);
+		try {
+			await this.#protocol.onOnline(conn, held);
+		} finally {
+			this.deps.hooks?.afterOnline?.(conn.ref);
+		}
 	}
 
 	/** Agent 的结果、TaskStarted、心跳：交给派发协议（{@link DispatchProtocol.onMessage}）。 */

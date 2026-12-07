@@ -106,12 +106,18 @@ describe("繁忙时一次处理里的每一步数据库操作都会结束", () =
 			expect(await rowsWritten()).toBe(0);
 			// 全部连接可以同时借出，也都能还回去。
 			const total = database.pool.totalCount;
-			const all = await within(
+			await within(
 				OUTER_MS,
-				Promise.all(Array.from({ length: max() }, () => database.pool.connect())),
+				Promise.all(
+					Array.from({ length: max() }, () =>
+						database.pool.connect().then((client) => {
+							held.push(client);
+						}),
+					),
+				),
 			);
 			expect(database.pool.idleCount).toBe(0);
-			for (const client of all) client.release();
+			for (const client of held.splice(0)) client.release();
 			expect(database.pool.totalCount).toBe(total);
 			expect(database.pool.idleCount).toBe(total);
 			expect(database.pool.waitingCount).toBe(0);

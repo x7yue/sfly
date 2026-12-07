@@ -62,6 +62,10 @@ export interface DispatchHooks {
 	newTriggerBudget?: () => ResolveBudget;
 	/** 控制面要写的一行错误日志；给了就先交给它（测试收集用）。 */
 	log?: (message: string) => void;
+	/** Agent 上线之前调用（测试用）。 */
+	beforeOnline?: (agent: AgentRef) => void | Promise<void>;
+	/** Agent 上线处理结束之后调用，不管成功与否（测试用）。 */
+	afterOnline?: (agent: AgentRef) => void;
 	/** 登记了一个后续事件之后调用，参数是此刻已登记、还没开始的个数。 */
 	onContinuationScheduled?: (agent: AgentRef, pending: number) => void;
 }

@@ -290,7 +290,7 @@ async function maskInputs(
  *
  * 准备这个任务的内容时出错，不能让整个派发的事务回滚：回滚之后这台 Agent 上排在它后面的任务全部派发不出去，
  * 每次扫描又从它开始重来。所以出错就让这个任务以 config_error 失败（不重试），错误信息写明原因，同一个事务里别的任务照常派发：
- * - 读运行状态：在保存点里读，数据库报错也只回滚到这里（事务不会中止），转成 {@link RunStateError}（繁忙类错误原样传出）；
+ * - 读运行状态：读不到时转成 {@link RunStateError}（繁忙类错误原样传出）；
  * - 其余的 JS 错误（解析、序列化、元信息不合法……）：按「准备派发内容时出错：原因」失败；
  * - 没有保存点保护时数据库报错（事务已经中止，再写什么都会失败）原样抛出，不是这个任务的问题，和以前一样。
  */
@@ -340,7 +340,7 @@ async function assignContentOf(
 	}
 }
 
-/** 读这次运行此刻的状态：在保存点里读，出错时只回滚到保存点，转成 {@link RunStateError}；繁忙类错误原样传出。 */
+/** 读这次运行此刻的状态：读不到时转成 {@link RunStateError}，繁忙类错误原样传出。 */
 async function runStateOf(tx: Tx, runId: string, self: SelfNode): Promise<RunState> {
 	try {
 		return await tx.transaction((savepoint) => runStateForDispatch(savepoint, runId, self));

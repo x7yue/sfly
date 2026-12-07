@@ -10,10 +10,10 @@ import { DEFAULT_PROJECT } from "../src/projects/project-id.js";
 
 const agentOf = (name: string): AgentRef => ({ project: DEFAULT_PROJECT, name });
 
-/** 数据库报「繁忙」的错误（锁等待超时）。 */
+/** 数据库报「繁忙」的错误。 */
 const busyError = () => Object.assign(new Error("busy"), { code: "55P03" });
 
-/** 派发一台 Agent 要走一次 `chain.step`；补派要走一次 `chain.event`。两者都按台记数。 */
+/** 按台记下派发和补派的次数。 */
 function setup() {
 	const steps = new Map<string, number>();
 	const events: string[] = [];

@@ -142,7 +142,7 @@ describe("控制面繁忙时 Agent 登记里的数据库操作", () => {
 		await hold.release();
 	});
 
-	it("繁忙时吊销凭据没记上的离线记录：再发一次吊销补成离线", async () => {
+	it("繁忙时吊销凭据没记上的离线记录：放开后原连接结束，记录补成离线", async () => {
 		const issued = await cp.current.agentCredentials.issue(DEFAULT_PROJECT, "a1");
 		vi.spyOn(console, "log").mockImplementation(() => {});
 		const agent = await connect("a1", issued.token);
@@ -152,8 +152,9 @@ describe("控制面繁忙时 Agent 登记里的数据库操作", () => {
 		await eventually(() => expect(agent.ended).toBe(true));
 		expect(await statusOf("a1")).toBe("online");
 
+		// 放开之后原连接结束：记录由这一次连接结束补成离线，不再发管理请求。
 		await hold.release();
-		expect((await cp.fetch(path, { method: "DELETE" })).status).toBe(204);
+		await agent.disconnect();
 		await eventually(async () => expect(await statusOf("a1")).toBe("offline"));
 	});
 

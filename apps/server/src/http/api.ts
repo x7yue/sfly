@@ -379,7 +379,7 @@ export function buildHttpApi({
 		// 会话令牌的写等行锁超过上限（src/sessions/session-rows.ts 的 DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS）：事务已经回滚，这一次没有生效，
 		// 让对方稍后重试；不是控制面出错，不写错误日志里的堆栈，只记一行警告。
 		if (isLockTimeout(error)) {
-			request.log.warn("session write: lock wait timed out");
+			request.log.warn("database busy");
 			reply.header("retry-after", 1);
 			return sendError(
 				reply,
