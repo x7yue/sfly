@@ -59,7 +59,6 @@ const SUCCEEDED: Record<string, Record<string, unknown>> = {
 	f: { v: "F" },
 };
 
-/** 前面节点 a 的输出 v 取这个长度的文字时，输入恰好装得下的最大长度。 */
 function largestFitting(inputs: Record<string, unknown>): number {
 	const fits = (length: number): boolean => {
 		const earlierOutputs = new Map([["a", { v: "x".repeat(length) }]]);
@@ -85,7 +84,6 @@ function largestFitting(inputs: Record<string, unknown>): number {
 	return low;
 }
 
-/** 每个键都引用前面节点 a 的输出 v。 */
 function manyRefs(times: number): Record<string, unknown> {
 	return Object.fromEntries(
 		Array.from({ length: times }, (_, i) => [`n${i}`, "${{ nodes.a.outputs.v }}"]),
@@ -547,6 +545,43 @@ describe("前面节点的输出", () => {
 		expect((stored?.outputs.v.length ?? 0) * 5).toBeGreaterThan(MAX_SERVER_MESSAGE_BYTES);
 	}, 60_000);
 
+	it("前面节点的输出里有密钥：装得下的子流程输入照常派发", async () => {
+		const token = "q";
+		const text = token.repeat(150_000);
+		const id = await api.orchestrationWith(
+			orchestration(
+				[
+					[
+						{ id: "entry", kind: "entry", params: [param("token", { secret: true })] },
+						echo("a"),
+						spawn("x", { k: "${{ nodes.a.outputs.v }}".repeat(5) }),
+					],
+					[
+						{ id: "sub", kind: "subflow_entry", name: "S", params: [param("k")] },
+						echo("s1", { k: "${{ params.k }}" }),
+					],
+				],
+				[["x", "sub"]],
+			),
+			"spawn-secret",
+		);
+		const runId = await api.triggerOk(id, { token });
+		await agent.succeed(await agent.nextAssign(), { v: text });
+		const inner = await agent.nextAssign();
+		expect(inner).toMatchObject({ nodeId: "s1" });
+		expect(inner.inputs).toEqual({ k: text.repeat(5) });
+		await agent.succeed(inner, {});
+		await eventually(async () => expect((await api.run(runId)).status).toBe("success"));
+		expect((await api.node(runId, "x")).status).toBe("success");
+		const [stored] = await queryRows<{ outputs: { v: string } }>(
+			cp.database.url,
+			"select outputs from tasks where run_id = $1 and node_id = 'a'",
+			[runId],
+		);
+		expect(stored?.outputs.v).toBe(SECRET_MASK.repeat(text.length));
+		expect((stored?.outputs.v.length ?? 0) * 5).toBeGreaterThan(MAX_SERVER_MESSAGE_BYTES);
+	}, 60_000);
+
 	it("输入大小在上限两侧：两条派发出口都照常处理", async () => {
 		const reference = "${{ nodes.a.outputs.v }}";
 		const nodeInputs = manyRefs(5);
@@ -618,21 +653,34 @@ describe("前面节点的输出", () => {
 		await agent.expectNoAssign();
 	}, 120_000);
 
-	it("引用无效又输入太大：完整的作用域先报无效引用，派发先报输入太大", async () => {
+	it("引用无效且输入太大：派发先报输入太大", async () => {
 		const text = "x".repeat(900_000);
-		const inputs = { bad: "${{ nodes.a.outputs.w }}", ...manyRefs(5) };
+		const id = await api.orchestrationWith(
+			chain([
+				{ id: "a" },
+				{ id: "first", inputs: { b: "${{ nodes.a.outputs.w }}", ...manyRefs(5) } },
+			]),
+			"package",
+		);
+		const [saved] = await queryRows<{ document: { nodes: Array<Record<string, unknown>> } }>(
+			cp.database.url,
+			"select document from orchestration_versions where orchestration_id = $1 and number = 1",
+			[id],
+		);
+		const inputs = saved?.document.nodes.find((node) => node.id === "first")?.inputs as Record<
+			string,
+			unknown
+		>;
+		expect(Object.keys(inputs)[0]).toBe("b");
 		const full = {
 			params: {},
 			earlierOutputs: new Map([["a", { v: text }]]),
 			missingAsNull: false,
 		};
-		const budget = new ResolveBudget(MAX_SERVER_MESSAGE_BYTES);
-		expect(() => resolveInputs(inputs, full, budget)).toThrow("is missing");
-
-		const id = await api.orchestrationWith(
-			chain([{ id: "a" }, { id: "first", inputs }]),
-			"package",
+		expect(() => resolveInputs(inputs, full, new ResolveBudget(MAX_SERVER_MESSAGE_BYTES))).toThrow(
+			"is missing",
 		);
+
 		const runId = await api.triggerOk(id);
 		await agent.succeed(await agent.nextAssign(), { v: text });
 		await eventually(async () => expect((await api.node(runId, "first")).status).toBe("failed"));

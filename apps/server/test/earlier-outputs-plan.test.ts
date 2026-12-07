@@ -15,6 +15,10 @@ interface PlanNode {
 	"Function Name"?: string;
 	"Actual Rows": number;
 	"Actual Loops": number;
+	"CTE Name"?: string;
+	"Rows Removed by Filter"?: number;
+	"Rows Removed by Join Filter"?: number;
+	"Rows Removed by Index Recheck"?: number;
 	"Shared Hit Blocks"?: number;
 	"Shared Read Blocks"?: number;
 	Plans?: PlanNode[];
@@ -24,19 +28,21 @@ function nodesOf(plan: PlanNode): PlanNode[] {
 	return [plan, ...(plan.Plans ?? []).flatMap(nodesOf)];
 }
 
-/** 语句读取的量。 */
 const readOf = (node: PlanNode): number =>
 	(node["Shared Hit Blocks"] ?? 0) + (node["Shared Read Blocks"] ?? 0);
 
-/** 同一份输出给若干个成功任务。 */
 const SEED_BIG = `insert into tasks (id, run_id, chain_instance_id, node_id, attempt, project_id, status, queued_at, outputs)
 	select gen_random_uuid(), $1, $2, 'n0', g, 'default', 'success', now(), o.v
 	from generate_series(1, $3::int) g,
 		(select jsonb_object_agg('k' || k, repeat(k::text, 4)) as v from generate_series(0, 3999) k) o`;
 
-/** 每个成功任务的输出各读一遍。 */
 const READ_ONCE =
 	"select count(jsonb_typeof(outputs)) from tasks where chain_instance_id = $1 and status = 'success'";
+
+const removedOf = (node: PlanNode): number =>
+	(node["Rows Removed by Filter"] ?? 0) +
+	(node["Rows Removed by Join Filter"] ?? 0) +
+	(node["Rows Removed by Index Recheck"] ?? 0);
 
 const KEYS = 10;
 const SCANS = ["Function Scan", "CTE Scan", "Seq Scan", "Values Scan", "Result"];
@@ -117,11 +123,23 @@ describe("前面节点的输出：读取语句的执行计划", () => {
 			(node) => SCANS.includes(node["Node Type"]) && node["Function Name"] !== "jsonb_each_text",
 		);
 		const reads = all.filter((node) => node["Relation Name"] === "tasks");
+		const dropped = sum(
+			all.filter((node) => node["Relation Name"] !== "tasks"),
+			(node) => removedOf(node) * node["Actual Loops"],
+		);
+		const repeated = all.filter(
+			(node) =>
+				node["CTE Name"] !== undefined &&
+				node["Actual Rows"] + removedOf(node) > 1 &&
+				node["Actual Loops"] > 1,
+		).length;
 		return {
 			expected: count * KEYS,
 			expanded: sum(expand, rowsOf),
 			others: sum(others, rowsOf),
 			readLoops: sum(reads, (node) => node["Actual Loops"]),
+			dropped,
+			repeated,
 			reads: reads.length,
 		};
 	}
@@ -132,12 +150,14 @@ describe("前面节点的输出：读取语句的执行计划", () => {
 			expect(seen.expanded).toBeGreaterThan(0);
 			expect(seen.expanded).toBeLessThanOrEqual(2 * seen.expected + 100);
 			expect(seen.others).toBeLessThanOrEqual(16 * seen.expected + 1000);
+			expect(seen.dropped, `${count}`).toBeLessThanOrEqual(2 * seen.expected + 100);
+			expect(seen.repeated, `${count}`).toBe(0);
 			expect(seen.reads).toBeGreaterThan(0);
 			expect(seen.readLoops).toBeLessThanOrEqual(1);
 		}
 	}, 120_000);
 
-	it("引用很多键时照常读取", async () => {
+	it("读取语句的执行计划符合预期（二）", async () => {
 		const refsOf = (count: number) =>
 			new Map([["n0", new Map(Array.from({ length: count }, (_, k) => [`k${k}`, 1] as const))]]);
 		for (const tasksCount of [1, 30]) {

@@ -427,23 +427,35 @@ describe("前面节点的输出：取值", () => {
 		expect(over.loaded.over).toBe("resolved");
 		expect(over.main).toHaveLength(1);
 
-		await clear();
 		const count = 100;
-		await seed("n0", { exp: Array.from({ length: count }, () => 5e-324) });
-		const [text] = await queryRows<{ size: string }>(
-			cp.database.url,
-			"select octet_length((outputs -> 'exp')::text)::text as size from tasks where chain_instance_id = $1 and node_id = 'n0'",
-			[chain],
-		);
-		const size = Number(text?.size);
+		const textSizeOf = async (exp: string): Promise<number> => {
+			await clear();
+			await seed("n0", { exp: [1] });
+			await queryRows(
+				cp.database.url,
+				"update tasks set outputs = jsonb_build_object('exp', $2::jsonb) where chain_instance_id = $1 and node_id = 'n0'",
+				[chain, exp],
+			);
+			const [text] = await queryRows<{ size: string }>(
+				cp.database.url,
+				"select octet_length((outputs -> 'exp')::text)::text as size from tasks where chain_instance_id = $1 and node_id = 'n0'",
+				[chain],
+			);
+			return Number(text?.size);
+		};
+		const tiny = Array.from({ length: count }, () => "5e-324");
+		const size = await textSizeOf(`[${tiny.join(",")}]`);
 		expect(size % TEXT_SIZE_FACTOR).toBe(0);
 		const limit = size / TEXT_SIZE_FACTOR;
 		const atLimit = await observe({ v: ref("n0", "exp") }, { limit });
 		expect(atLimit.loaded.over).toBeUndefined();
 		expect(atLimit.main).toHaveLength(1);
-		const below = await observe({ v: ref("n0", "exp") }, { limit: limit - 1 });
-		expect(below.loaded.over).toBe("resolved");
-		expect(below.main).toHaveLength(1);
+
+		const larger = await textSizeOf(`[${[...tiny.slice(1), "5e-325"].join(",")}]`);
+		expect(larger).toBe(size + 1);
+		const overBy = await observe({ v: ref("n0", "exp") }, { limit });
+		expect(overBy.loaded.over).toBe("resolved");
+		expect(overBy.main).toHaveLength(1);
 	}, 60_000);
 
 	it("真实解析的上限：恰好装得下和刚好装不下", async () => {
@@ -477,6 +489,35 @@ describe("前面节点的输出：取值", () => {
 			expect(less.actual.error).toMatch(/^too-large:resolved/);
 			expect(less.loaded.over).toBeUndefined();
 		}
+	}, 60_000);
+
+	it("读取前面节点的输出时返回的行", async () => {
+		await clear();
+		const n0 = await seed("n0", { a: 1, b: "s", c: null });
+		const n1 = await seed("n1", { a: "t" });
+		const n2 = await seed("n2", null);
+		await seed("n3", { a: "unused" });
+		const inputs = {
+			x: [ref("n0", "a"), ref("n0", "b"), ref("n0", "a")],
+			y: `p ${ref("n0", "c")} ${ref("n1", "a")}`,
+			z: [ref("n1", "zz"), ref("n2", "a")],
+		};
+		const seen = await observe(inputs, { always: true });
+		expect(seen.loaded.over).toBeUndefined();
+		expect(seen.main).toHaveLength(1);
+		const rows = [...(seen.main[0]?.rows ?? [])].sort((p, q) =>
+			`${p[2]}/${p[3]}` < `${q[2]}/${q[3]}` ? -1 : 1,
+		);
+		expect(rows).toEqual([
+			[false, n0, "n0", "a", true, "1"],
+			[false, n0, "n0", "b", true, '"s"'],
+			[false, n0, "n0", "c", true, "null"],
+			[false, n1, "n1", "a", true, '"t"'],
+			[false, n1, "n1", "zz", false, null],
+			[false, n2, "n2", "a", false, null],
+		]);
+		const bytes = rows.reduce((sum, row) => sum + Buffer.byteLength(String(row[VALUE] ?? "")), 0);
+		expect(bytes).toBe(1 + 3 + 4 + 3);
 	}, 60_000);
 
 	it("有副本的任务照常处理", async () => {
