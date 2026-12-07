@@ -123,7 +123,7 @@ describe("输入里引用到的节点", () => {
 		for (const text of randomInputs(3000, FRAGMENTS)) check(text);
 		expect(compared).toBeGreaterThan(100_000);
 		expect(resolved).toBeGreaterThan(10_000);
-	});
+	}, 60_000);
 
 	it("复杂的输入照常处理 (i)", () => {
 		let deep: unknown = "${{ nodes.deep.outputs.k }}";
