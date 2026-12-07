@@ -471,7 +471,7 @@ describe("繁忙时的等待", () => {
 	});
 
 	it("别的客户端足够多时，新客户端的握手来不及完成", async () => {
-		const others = 24;
+		const others = 20;
 		const { grantedAt } = await simulate(others);
 		const guarantee = READ_MS + (rounds(others, DEFAULT_AUTH_SLOTS.slots) + 1) * HOLD_MS;
 		expect(guarantee).toBeGreaterThan(T_MS);

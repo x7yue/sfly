@@ -14,7 +14,7 @@ export const DEFAULT_AUTH_SLOTS = {
 export const DEFAULT_AUTH_WAITS = {
 	borrowMs: 250,
 	statementMs: 250,
-	epsilonMs: 100,
+	epsilonMs: 235,
 } as const;
 
 export const authHoldMaxMs = (
