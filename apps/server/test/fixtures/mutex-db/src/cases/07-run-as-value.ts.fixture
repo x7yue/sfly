@@ -1,4 +1,4 @@
-// Mutex.run 被当作值拿走：找不到起点，报红。
+// Mutex.run 被当作值拿走：报红。
 import type { Mutex } from "../util/mutex.js";
 
 export class Case07 {

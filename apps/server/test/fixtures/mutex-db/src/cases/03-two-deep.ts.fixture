@@ -1,4 +1,4 @@
-// 关键处理往下两层调用里的 db.select：报红，经过的函数写在路径里。
+// 往下两层调用里的数据库查询：报红，路径写出经过的函数。
 import type { Db } from "../db/database.js";
 import { items } from "../db/schema.js";
 import type { Mutex } from "../util/mutex.js";

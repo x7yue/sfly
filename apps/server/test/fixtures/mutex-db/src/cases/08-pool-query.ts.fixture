@@ -1,4 +1,4 @@
-// 关键处理里直接在 pg.Pool 上查询：报红。
+// 关键处理里直接在连接池上查询：报红。
 import type { Database } from "../db/database.js";
 import type { Mutex } from "../util/mutex.js";
 

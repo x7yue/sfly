@@ -34,8 +34,6 @@ export interface Scan {
 	transactionRoots: string[];
 	/** 用到的登记行：`functions:键`、`members:键`。 */
 	used: Set<string>;
-	/** 反向那一遍用到的成员登记行（判不出来、靠理由放行的）。 */
-	undecided: Set<string>;
 	/** 生产代码里引用这个函数的地方所在的函数（不含声明、导入导出）。 */
 	referencedIn(file: string, name: string): string[];
 }

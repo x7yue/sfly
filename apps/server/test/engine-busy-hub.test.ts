@@ -1,5 +1,7 @@
 // 控制面繁忙时 Agent 登记里的数据库操作：握手、吊销凭据、停用、心跳、安装和更新上报、下线，都会结束，不拖住其它处理。
 // 模拟别的处理正在改某台 Agent 的记录。
+
+import { Writable } from "node:stream";
 import { Code, ConnectError } from "@connectrpc/connect";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -137,14 +139,85 @@ describe("控制面繁忙时 Agent 登记里的数据库操作", () => {
 		expect(busyLines).toHaveLength(1);
 		await expectMutexFree("a2");
 
-		// 放开之后，再碰到这个名字的操作把记录补成离线（已吊销的凭据再吊销也算）。
 		await hold.release();
-		const again = await cp.fetch(
-			`/projects/default/agents/a1/credentials/${issued.credential.id}`,
-			{ method: "DELETE" },
-		);
-		expect(again.status).toBe(204);
+	});
+
+	it("繁忙时吊销凭据没记上的离线记录：再发一次吊销补成离线", async () => {
+		const issued = await cp.current.agentCredentials.issue(DEFAULT_PROJECT, "a1");
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		const agent = await connect("a1", issued.token);
+		const hold = await holdRow("a1");
+		const path = `/projects/default/agents/a1/credentials/${issued.credential.id}`;
+		expect((await within(OUTER_MS, cp.fetch(path, { method: "DELETE" }))).status).toBe(204);
+		await eventually(() => expect(agent.ended).toBe(true));
+		expect(await statusOf("a1")).toBe("online");
+
+		await hold.release();
+		expect((await cp.fetch(path, { method: "DELETE" })).status).toBe(204);
 		await eventually(async () => expect(await statusOf("a1")).toBe("offline"));
+	});
+
+	it("连接结束时记录只被短暂占着：下线写入等到放开，记录写成离线", async () => {
+		const agent = await connect("a1");
+		const hold = await holdRow("a1");
+		await agent.disconnect();
+		await new Promise((resolve) => setTimeout(resolve, LIMIT_MS / 3));
+		await hold.release();
+		await eventually(async () => expect(await statusOf("a1")).toBe("offline"));
+	});
+
+	it("停用用户时一批 Agent 里第一台的下线写入出错（不是繁忙）：另一台照常下线，出错记进日志", async () => {
+		await cp.close();
+		cp = await startTestControlPlane({
+			initialAdmin: ADMIN,
+			engineWaits: { lockTimeoutMs: LIMIT_MS, statementTimeoutMs: 5000, borrowTimeoutMs: LIMIT_MS },
+			logger: { stream: new Writable({ write: (_chunk, _encoding, done) => done() }) },
+		});
+		const login = await cp.fetch("/auth/login", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ login_name: ADMIN.loginName, password: ADMIN.password }),
+		});
+		const cookie = /sfly_login=([^;]*)/.exec(login.headers.get("set-cookie") ?? "")?.[1] ?? "";
+		const accounts = new TestAccounts(cp.database.url);
+		try {
+			const owner = await accounts.user("alice");
+			const first = await cp.current.agentCredentials.issue(DEFAULT_PROJECT, "a1", {
+				userId: owner,
+				userName: "alice",
+			});
+			const second = await cp.current.agentCredentials.issue(DEFAULT_PROJECT, "a2", {
+				userId: owner,
+				userName: "alice",
+			});
+			const a1 = await connect("a1", first.token);
+			const a2 = await connect("a2", second.token);
+			const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+			await sql(`
+				create function fail_offline() returns trigger language plpgsql as $$
+				begin
+					raise exception 'offline write refused' using errcode = 'P0001';
+				end $$;
+				create trigger fail_offline before update on agents
+					for each row when (new.name = 'a1' and new.status = 'offline') execute function fail_offline();
+			`);
+			const res = await within(
+				OUTER_MS * 4,
+				cp.fetch(`/users/${owner}/disable`, { method: "POST", headers: loginCookie(cookie) }),
+			);
+			// 停用本身成功；一批里 a1 的下线写入出错，a2 照常下线，出错记在日志里。
+			expect(res.status).toBe(200);
+			await eventually(() => expect(a1.ended && a2.ended).toBe(true));
+			await eventually(async () => expect(await statusOf("a2")).toBe("offline"));
+			expect(await statusOf("a1")).toBe("online");
+			await eventually(() =>
+				expect(
+					errors.mock.calls.some((call) => String(call[0]).includes("断开他的开发 Agent 失败")),
+				).toBe(true),
+			);
+		} finally {
+			await accounts.close();
+		}
 	});
 
 	it("繁忙时停用同一用户的两台 Agent 的连接：遇到繁忙就停，放开后两行都补齐", async () => {

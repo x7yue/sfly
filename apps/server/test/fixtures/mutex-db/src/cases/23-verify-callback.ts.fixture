@@ -1,0 +1,37 @@
+// 登记时的复核回调：传事务的不报红，漏传事务、落到默认的 Db 上的报红。
+import type { Db, Tx } from "../db/database.js";
+import { engineTransaction } from "../db/engine-waits.js";
+import { items } from "../db/schema.js";
+import type { Mutex } from "../util/mutex.js";
+
+class Hub23 {
+	constructor(private readonly deps: { db: Db; mutex: Mutex }) {}
+
+	attach(verify?: (tx: Tx) => Promise<void>): Promise<void> {
+		return this.deps.mutex.run(() =>
+			engineTransaction(this.deps.db, async (tx) => {
+				await verify?.(tx);
+			}),
+		);
+	}
+}
+
+class Auth23 {
+	constructor(private readonly deps: { db: Db }) {}
+
+	async recheck(db: Db | Tx = this.deps.db): Promise<void> {
+		await db.select().from(items);
+	}
+}
+
+export class Gateway23 {
+	constructor(private readonly deps: { hub: Hub23; auth: Auth23 }) {}
+
+	good(): Promise<void> {
+		return this.deps.hub.attach((tx) => this.deps.auth.recheck(tx));
+	}
+
+	bad(): Promise<void> {
+		return this.deps.hub.attach(() => this.deps.auth.recheck());
+	}
+}

@@ -40,7 +40,7 @@ async function limitEngineWaits(tx: Tx, waits: EngineWaits): Promise<void> {
 	);
 }
 
-/** 引擎和 Agent 登记里的数据库调用都经这里；回调收到的就是同一个事务对象。 */
+/** 引擎和 Agent 登记里的数据库调用都经这里。 */
 export function engineTransaction<T>(db: Db, work: (tx: Tx) => Promise<T>): Promise<T> {
 	const waits = configured.get(db) ?? DEFAULT_ENGINE_WAITS;
 	return withBorrowLimit(waits.borrowTimeoutMs, () =>

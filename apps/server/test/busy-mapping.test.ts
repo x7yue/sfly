@@ -1,4 +1,5 @@
 // 繁忙时的提示和任务结果处理：哪些数据库错误算「繁忙」，HTTP 怎么回，Agent 的结果怎么处理。
+import { Writable } from "node:stream";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -134,8 +135,48 @@ describe("繁忙时的提示和任务结果处理：整机", () => {
 		const { error } = await body(res);
 		expect(error.code).toBe("server_busy");
 		expect(error.message).toBe(REQUEST_NOT_COMPLETED_MESSAGE);
+		expect(error.message).toBe("这一次请求没有在时限内完成，没有生效");
 		expectNoDatabaseText(error.message);
 		expect(Number((await sql("select count(*) as n from runs")).rows[0].n)).toBe(0);
+	});
+
+	it("拿不到数据库连接：同一句、不带稍后重试的提示，这一次没有生效", async () => {
+		const lines: string[] = [];
+		const stream = new Writable({
+			write(chunk, _encoding, done) {
+				lines.push(String(chunk));
+				done();
+			},
+		});
+		let armed = false;
+		await cp.close();
+		cp = await startTestControlPlane({
+			engineWaits: { lockTimeoutMs: 300, statementTimeoutMs: 1000, borrowTimeoutMs: 300 },
+			scenarioSizeHooks: {
+				afterClearance: () => {
+					if (armed) throw new BorrowTimeoutError();
+				},
+			},
+			logger: { stream },
+		});
+		api = new ApiClient(cp);
+		const id = await api.orchestrationWith(singleNode());
+		armed = true;
+
+		const res = await within(
+			5000,
+			api.post(`/orchestrations/${id}/versions`, { base_version: 1, document: singleNode() }),
+		);
+		expect(res.status).toBe(503);
+		expect(res.headers.get("retry-after")).toBeNull();
+		const { error } = await body(res);
+		expect(error.code).toBe("server_busy");
+		expect(error.message).toBe("这一次请求没有在时限内完成，没有生效");
+		expectNoDatabaseText(error.message);
+		expect(lines.some((line) => line.includes("borrow timed out"))).toBe(true);
+		expect(Number((await sql("select count(*) as n from orchestration_versions")).rows[0].n)).toBe(
+			1,
+		);
 	});
 
 	it("另一种繁忙情形：和语句没有执行完同一句，这一次没有生效", async () => {

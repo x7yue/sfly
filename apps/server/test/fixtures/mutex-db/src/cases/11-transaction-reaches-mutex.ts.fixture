@@ -1,4 +1,4 @@
-// 事务的回调里够得着 Mutex.run：直接调用的、往下一层调用的都报红。
+// 事务里进了关键处理：报红。
 import type { Db } from "../db/database.js";
 import { engineTransaction } from "../db/engine-waits.js";
 import { items } from "../db/schema.js";

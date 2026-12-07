@@ -1,5 +1,8 @@
 // 控制面繁忙时引擎的各条处理：触发、取消、结果、开始和心跳、周期扫描、提交之后的派发，都会结束，不拖住其它处理。
 // 模拟别的处理正在改某一行。
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient } from "./support/api-client.js";
@@ -14,6 +17,7 @@ import { startTestControlPlane, type TestControlPlane } from "./support/test-con
 const LIMIT_MS = 300;
 const GRACE_MS = 1500;
 const OUTER_MS = LIMIT_MS * 5;
+const HANDSHAKE_MS = 3000;
 
 interface Waits {
 	lockTimeoutMs: number;
@@ -118,6 +122,30 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		}>;
 	const errorCode = async (res: Response) =>
 		((await res.clone().json()) as { error: { code: string } }).error.code;
+	const waitingOnLocks = async () =>
+		Number(
+			(
+				await sql(
+					"select count(*) as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
+				)
+			).rows[0].n,
+		);
+	/** 之后改任务的事务在提交时报繁忙；`failCommits(false)` 恢复。 */
+	const failCommits = async (armed: boolean) => {
+		await sql(`create table if not exists commit_fault (armed boolean not null)`);
+		await sql(`delete from commit_fault`);
+		await sql(`insert into commit_fault values ($1)`, [armed]);
+		await sql(`create or replace function commit_fault() returns trigger language plpgsql as $$
+			begin
+				if exists (select 1 from commit_fault where armed) then
+					raise exception 'injected' using errcode = '55P03';
+				end if;
+				return null;
+			end $$`);
+		await sql(`drop trigger if exists commit_fault on tasks`);
+		await sql(`create constraint trigger commit_fault after update on tasks
+			deferrable initially deferred for each row execute function commit_fault()`);
+	};
 
 	it("触发遇到繁忙：失败，没有运行和任务；别的触发不受牵连；空闲后成功", async () => {
 		const blocked = await api.orchestrationWith(chain([{ id: "a" }]), "blocked");
@@ -135,11 +163,17 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		expect(second.status).toBe(201);
 		expect(Date.now() - started).toBeLessThan(2 * LIMIT_MS + GRACE_MS);
 		expect(await count("runs")).toBe(1);
+		// 这一次触发没有留下任务；别的读取照常。
+		expect((await sql("select distinct run_id from tasks")).rows).toHaveLength(1);
+		expect((await api.get("/projects/default/sessions")).status).toBe(200);
 
 		await held.release();
 		const again = await api.trigger(blocked);
 		expect(again.status).toBe(201);
 		expect(await count("runs")).toBe(2);
+		await eventually(async () =>
+			expect((await sql("select distinct run_id from tasks")).rows).toHaveLength(2),
+		);
 	});
 
 	it("取消遇到繁忙：失败，运行没有变化；空闲后取消得到的是优雅取消", async () => {
@@ -152,6 +186,9 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		const res = await within(OUTER_MS, api.cancel(runId));
 		expect(res.status).toBe(503);
 		expect(Date.now() - started).toBeLessThan(2 * LIMIT_MS + GRACE_MS);
+		// 取消没有生效的这段时间里，别的触发照常开始新的运行。
+		const other = await api.orchestrationWith(chain([{ id: "a" }]), "other");
+		expect((await api.trigger(other)).status).toBe(201);
 		const run = (await sql("select cancel_requested_at, cancel_forced_at from runs")).rows[0];
 		expect(run.cancel_requested_at).toBeNull();
 		expect(run.cancel_forced_at).toBeNull();
@@ -161,6 +198,9 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		const view = await api.cancelOk(runId);
 		expect(view.cancel).toMatchObject({ forced_at: null });
 		expect(await agent.nextCancel()).toMatchObject({ taskId: a.taskId, force: false });
+		// 新的运行照常分到任务。
+		const next = await agent.nextAssign();
+		expect(next.taskId).not.toBe(a.taskId);
 	});
 
 	it("结果遇到繁忙：流被关闭，任务保持运行、不记节点错误、不消耗重试；空闲后重发成功一次", async () => {
@@ -270,7 +310,7 @@ describe("控制面繁忙时引擎的各条处理", () => {
 			runId,
 		]);
 
-		// 租约过期；第一轮扫描碰到繁忙，之后手动时钟不动、退让期不结束。
+		// 租约过期，第一轮扫描没有做成。
 		(cp.clock as ManualClock).advance(60 * 60_000);
 		await eventually(() => expect(sweepFailures()).toBe(1), 5000);
 		await new Promise((resolve) => setTimeout(resolve, 600));
@@ -286,6 +326,166 @@ describe("控制面繁忙时引擎的各条处理", () => {
 			}),
 		);
 		expect(sweepFailures()).toBe(1);
+	});
+
+	it("周期扫描碰到繁忙后，隔满一段时间才再扫描", async () => {
+		await boot(DEFAULT_WAITS, { logger: true });
+		const failures = vi.spyOn(console, "error").mockImplementation(() => {});
+		const sweepFailures = () =>
+			failures.mock.calls.filter((call) => String(call[0]).startsWith("sweep failed:")).length;
+		const id = await api.orchestrationWith(chain([{ id: "a" }]));
+		const runId = await api.triggerOk(id);
+		const a = await agent.nextAssign();
+		await agent.started(a);
+		const held = await hold("select 1 from tasks where run_id = $1 and node_id = 'a' for update", [
+			runId,
+		]);
+		const clock = cp.clock as ManualClock;
+
+		// 租约过期，这一轮扫描没有做成。
+		clock.advance(60 * 60_000);
+		await eventually(async () => expect(await waitingOnLocks()).toBeGreaterThan(0), 5000);
+		clock.advance(1500);
+		await eventually(() => expect(sweepFailures()).toBe(1), 5000);
+
+		// 从失败算起时间还不够：不再扫描。
+		clock.advance(1000);
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		expect(sweepFailures()).toBe(1);
+
+		// 从失败算起时间够了：再扫描一次，这次成功。
+		await held.release();
+		clock.advance(1500);
+		await eventually(async () =>
+			expect((await taskRows(runId, "a"))[0]).toMatchObject({
+				status: "failed",
+				error_kind: "agent_lost",
+			}),
+		);
+		expect(sweepFailures()).toBe(1);
+	});
+
+	it("心跳没有写成功：连续两次没上报才判丢失，只数提交了的心跳", async () => {
+		const first = await api.orchestrationWith(chain([{ id: "a" }]), "first");
+		const second = await api.orchestrationWith(chain([{ id: "b" }]), "second");
+		const runA = await api.triggerOk(first);
+		await api.triggerOk(second);
+		await agent.nextAssign();
+		const b = await agent.nextAssign();
+
+		// 只报 b：这一次提交不成功，不算没上报 a 的第一次。
+		await failCommits(true);
+		await within(OUTER_MS * 2, failureOf(agent.heartbeat([b])));
+		await failCommits(false);
+		await agent.heartbeat([b]);
+		expect((await taskRows(runA, "a"))[0]).toMatchObject({ status: "running", error_kind: null });
+
+		// 提交成功的第二次没上报：这时才判丢失。
+		await agent.heartbeat([b]);
+		await eventually(async () =>
+			expect((await taskRows(runA, "a"))[0]).toMatchObject({
+				status: "failed",
+				error_kind: "agent_lost",
+			}),
+		);
+	});
+
+	it("准备好后的第一次心跳没有提交成功：下一次心跳仍是第一次，排队的任务照常派出去", async () => {
+		const first = await api.orchestrationWith(chain([{ id: "a" }]), "first");
+		const second = await api.orchestrationWith(chain([{ id: "q" }]), "second");
+		const runOne = await api.triggerOk(first);
+		const a = await agent.nextAssign();
+		const hello = {
+			name: "agent-a",
+			slots: 4,
+			runningTasks: [{ taskId: a.taskId, attempt: a.attempt, started: true }],
+		};
+		// 重新连上、还没准备好：排队的任务先不派发。
+		const again = await FakeAgent.connect(cp.grpcUrl, hello, { preparing: true });
+		extra.push(again);
+		const runTwo = await api.triggerOk(second);
+		await again.expectNoAssign();
+		expect((await taskRows(runTwo, "q"))[0]).toMatchObject({ status: "queued" });
+
+		await failCommits(true);
+		await within(OUTER_MS * 2, failureOf(again.heartbeat()));
+		await again.expectNoAssign();
+		expect((await taskRows(runTwo, "q"))[0]).toMatchObject({ status: "queued" });
+
+		await failCommits(false);
+		await again.heartbeat();
+		const q = await again.nextAssign({ timeoutMs: 5000 });
+		expect(q.nodeId).toBe("q");
+		expect(await taskRows(runTwo, "q")).toHaveLength(1);
+		expect((await taskRows(runOne, "a"))[0]).toMatchObject({ status: "running" });
+	});
+
+	it("准备派发时读运行状态碰到繁忙：任务仍在排队，空闲后派出去，只派一次", async () => {
+		await publishPackage(cp, "report", "1.0.0", {
+			run_summary: {
+				outputs: [],
+				inputs: {
+					properties: { run: { type: "object", "x-sfly-type": "run_state" } },
+					required: ["run"],
+				},
+			},
+		});
+		const preparing = await FakeAgent.connect(
+			cp.grpcUrl,
+			{ name: "agent-p", slots: 4 },
+			{ preparing: true },
+		);
+		extra.push(preparing);
+		const id = await api.orchestrationWith(
+			{
+				default_agent: "agent-p",
+				nodes: [
+					{ id: "entry", kind: "entry", params: [] },
+					{
+						id: "s",
+						kind: "package",
+						package: "report",
+						node: "run_summary",
+						inputs: { run: "${{ run.state }}" },
+					},
+				],
+				edges: [{ from: "entry", to: "s", kind: "chain" }],
+				packages: { report: "1.0.0" },
+			},
+			"summary",
+		);
+		const runId = await api.triggerOk(id);
+		// 运行属于一个会话：读运行状态时要读会话。
+		const accounts = new TestAccounts(cp.database.url);
+		try {
+			const editor = await accounts.user("editor1");
+			await accounts.member("default", editor, "editor");
+			await accounts.sessionToken(editor, "default");
+		} finally {
+			await accounts.close();
+		}
+		await sql("update runs set session_id = (select id from sessions limit 1) where id = $1", [
+			runId,
+		]);
+		expect((await taskRows(runId, "s"))[0]).toMatchObject({ status: "queued" });
+
+		const held = await hold("lock table sessions in access exclusive mode");
+		await within(OUTER_MS * 2, preparing.heartbeat());
+		await preparing.expectNoAssign();
+		expect(await taskRows(runId, "s")).toMatchObject([
+			{ attempt: 1, status: "queued", error_kind: null },
+		]);
+
+		await held.release();
+		const s = await preparing.nextAssign({ timeoutMs: 5000 });
+		expect(s.nodeId).toBe("s");
+		await preparing.expectNoAssign();
+		expect(await taskRows(runId, "s")).toMatchObject([{ attempt: 1, error_kind: null }]);
+		expect(
+			preparing.received.filter(
+				(m) => m.body.case === "assign" && m.body.value.taskId === s.taskId,
+			),
+		).toHaveLength(1);
 	});
 
 	it("提交之后的派发碰到繁忙：事件照常成功，空闲后下一轮把排队的任务派出去", async () => {
@@ -374,16 +574,21 @@ describe("控制面繁忙时引擎的各条处理", () => {
 			expect(await taskRows(runId, "a")).toMatchObject([{ attempt: 1, status: "running" }]);
 		}
 		expect((await taskRows(runId, "a"))[0]?.error_kind).toBeNull();
+		// 被拒的这几次里：没有收到 Ack，也没有再派发一次。
+		const assignsOf = (who: FakeAgent) =>
+			who.received.filter((m) => m.body.case === "assign" && m.body.value.taskId === a.taskId);
+		const acksOf = (who: FakeAgent) =>
+			who.received.filter((m) => m.body.case === "ack" && m.body.value.taskId === a.taskId);
+		expect(acksOf(agent)).toHaveLength(0);
+		expect(assignsOf(agent)).toHaveLength(1);
 
 		await held.release();
 		const again = await FakeAgent.connect(cp.grpcUrl, hello);
 		extra.push(again);
 		expect(again.dispositions[a.taskId]).toBe("continue");
 		await again.succeed(a);
-		const acks = again.received.filter(
-			(m) => m.body.case === "ack" && m.body.value.taskId === a.taskId,
-		);
-		expect(acks).toHaveLength(1);
+		expect(acksOf(again)).toHaveLength(1);
+		expect(assignsOf(again)).toHaveLength(0);
 		expect(await taskRows(runId, "a")).toMatchObject([{ attempt: 1, status: "success" }]);
 		expect((await again.nextAssign()).nodeId).toBe("b");
 	});
@@ -438,7 +643,7 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		]);
 		await within(OUTER_MS * 2, agent.succeed(a));
 
-		// 没放开就重启：内存里记着的待派发没有了，Agent 再连上之后由它和扫描接着派发。
+		// 没放开就重启，Agent 再连上之后任务照常派发。
 		await cp.restart();
 		const hello = { name: "agent-a", slots: 1 };
 		const during = await within(
@@ -462,6 +667,112 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		expect(await taskRows(runTwo, "q")).toMatchObject([{ attempt: 1 }]);
 		await live.expectNoAssign();
 	});
+
+	it("同一台 Agent 上一个任务的租约过期：重连时它被放弃，另一个任务继续并成功", async () => {
+		const first = await api.orchestrationWith(chain([{ id: "a", retries: 3 }]), "first");
+		const second = await api.orchestrationWith(chain([{ id: "b" }]), "second");
+		const clock = cp.clock as ManualClock;
+		const runA = await api.triggerOk(first);
+		const a = await agent.nextAssign();
+		await agent.started(a);
+		clock.advance(20_000);
+		const runB = await api.triggerOk(second);
+		const b = await agent.nextAssign();
+		await agent.started(b);
+
+		// 只有先开始的那个任务过了租约。
+		clock.advance(15_000);
+		await eventually(async () =>
+			expect((await taskRows(runA, "a"))[0]).toMatchObject({
+				attempt: 1,
+				status: "failed",
+				error_kind: "agent_lost",
+			}),
+		);
+		expect((await taskRows(runB, "b"))[0]).toMatchObject({ status: "running" });
+
+		const again = await FakeAgent.connect(cp.grpcUrl, {
+			name: "agent-a",
+			slots: 4,
+			runningTasks: [a, b].map((t) => ({ taskId: t.taskId, attempt: t.attempt, started: true })),
+		});
+		extra.push(again);
+		expect(again.dispositions[a.taskId]).toBe("abandon");
+		expect(again.dispositions[b.taskId]).toBe("continue");
+		await again.succeed(b);
+		await eventually(async () => expect((await api.run(runB)).status).toBe("success"));
+	});
+
+	it("重连的握手遇到繁忙：没有发 Welcome，任务保持原样；放开后连得上", async () => {
+		const file = join(tmpdir(), `dev-b-1185-open-${process.pid}.log`);
+		vi.stubEnv("SFLY_POOL_IN_TRANSACTION_LOG", file);
+		try {
+			const id = await api.orchestrationWith(chain([{ id: "a", retries: 3 }]));
+			const runId = await api.triggerOk(id);
+			const a = await agent.nextAssign();
+			await agent.started(a);
+			const held = await hold(
+				"select 1 from tasks where run_id = $1 and node_id = 'a' for update",
+				[runId],
+			);
+			const hello = {
+				name: "agent-a",
+				slots: 4,
+				runningTasks: [{ taskId: a.taskId, attempt: a.attempt, started: true }],
+			};
+			writeFileSync(file, "");
+			expect(
+				await within(OUTER_MS * 2, failureOf(FakeAgent.connect(cp.grpcUrl, hello))),
+			).toBeDefined();
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			// 握手失败时没有重复的数据库操作。
+			const opened = readFileSync(file, "utf8")
+				.split("\n")
+				.filter((line) => line.startsWith('{"open"'))
+				.map((line) => (JSON.parse(line) as { open: string }).open.split(":")[0] ?? "")
+				.filter(
+					(site) => site.startsWith("src/agents/agent-hub") || site.startsWith("src/engine/"),
+				);
+			expect(opened.sort()).toEqual([
+				"src/agents/agent-hub.ts",
+				"src/agents/agent-hub.ts",
+				"src/engine/engine.ts",
+			]);
+			expect(await taskRows(runId, "a")).toMatchObject([{ attempt: 1, status: "running" }]);
+
+			await held.release();
+			const again = await FakeAgent.connect(cp.grpcUrl, hello);
+			extra.push(again);
+			expect(again.dispositions[a.taskId]).toBe("continue");
+		} finally {
+			vi.unstubAllEnvs();
+			rmSync(file, { force: true });
+		}
+	});
+
+	it("控制面重启后 Agent 一直没有回来：排队的任务到时间照常失败", async () => {
+		await boot(DEFAULT_WAITS, { slots: 1 });
+		const first = await api.orchestrationWith(chain([{ id: "a" }]), "first");
+		const second = await api.orchestrationWith(chain([{ id: "q", queue_timeout: 60 }]), "second");
+		await api.triggerOk(first);
+		await agent.nextAssign();
+		const runTwo = await api.triggerOk(second);
+		await eventually(async () =>
+			expect((await taskRows(runTwo, "q"))[0]).toMatchObject({ status: "queued" }),
+		);
+
+		await agent.disconnect();
+		await cp.restart();
+		(cp.clock as ManualClock).advance(61_000);
+		await eventually(async () =>
+			expect((await taskRows(runTwo, "q"))[0]).toMatchObject({
+				status: "failed",
+				error_kind: "env_error",
+			}),
+		);
+		expect((await taskRows(runTwo, "q"))[0]?.error_message ?? "").toContain("排队超过 60 秒");
+		expect(await taskRows(runTwo, "q")).toHaveLength(1);
+	});
 });
 
 describe("拿不到数据库连接时引擎的处理", () => {
@@ -473,7 +784,10 @@ describe("拿不到数据库连接时引擎的处理", () => {
 	const extra: FakeAgent[] = [];
 
 	beforeEach(async () => {
-		cp = await startTestControlPlane({ engineWaits: DEFAULT_WAITS });
+		cp = await startTestControlPlane({
+			engineWaits: DEFAULT_WAITS,
+			agentHandshakeTimeoutMs: HANDSHAKE_MS,
+		});
 		api = new ApiClient(cp);
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["v"] });
 		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 4 });
@@ -583,5 +897,29 @@ describe("拿不到数据库连接时引擎的处理", () => {
 		} finally {
 			await other.disconnect();
 		}
+	});
+
+	it("拿不到数据库连接时，重连的 Agent 连不上、登记不变、没有收到 Welcome；空闲后连得上", async () => {
+		// 先连一次再断开，之后用同一份凭据重连。
+		const first = await FakeAgent.connect(cp.grpcUrl, { name: "agent-c", slots: 2 });
+		await first.disconnect();
+		const registered = async () =>
+			(await sql("select status, info->>'slots' as slots from agents where name = 'agent-c'")).rows;
+		expect(await registered()).toEqual([{ status: "offline", slots: "2" }]);
+		const id = await api.orchestrationWith(chain([{ id: "a" }]));
+		await exhaust(id);
+
+		const refused = await within(
+			HANDSHAKE_MS * 3,
+			failureOf(FakeAgent.connect(cp.grpcUrl, { name: "agent-c", slots: 3 })),
+		);
+		expect(refused).toBeDefined();
+		expect(await registered()).toEqual([{ status: "offline", slots: "2" }]);
+
+		await release();
+		const joined = await FakeAgent.connect(cp.grpcUrl, { name: "agent-c", slots: 3 });
+		extra.push(joined);
+		expect(joined.welcome).toBeDefined();
+		expect(await registered()).toEqual([{ status: "online", slots: "3" }]);
 	});
 });

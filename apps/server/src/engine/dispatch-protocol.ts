@@ -104,11 +104,15 @@ async function extendForRecovery(db: Db, grace: Date): Promise<void> {
 class MissedHeartbeats {
 	#missed = new Map<string, Set<string>>();
 
-	/** 记下这次没有上报的任务，返回上一次也没有上报的那些。 */
-	record(agent: AgentRef, missing: string[]): Set<string> {
+	/** 这次没有上报的任务里，上一次也没有上报的那些（不改记录）。 */
+	repeated(agent: AgentRef, missing: string[]): Set<string> {
 		const before = this.#missed.get(agentKey(agent)) ?? new Set();
-		this.#missed.set(agentKey(agent), new Set(missing));
 		return new Set(missing.filter((key) => before.has(key)));
+	}
+
+	/** 记下这次没有上报的任务。 */
+	record(agent: AgentRef, missing: string[]): void {
+		this.#missed.set(agentKey(agent), new Set(missing));
 	}
 
 	reset(agent: AgentRef): void {
@@ -146,9 +150,11 @@ async function renewHeld(
 			);
 	}
 	const missing = mine.filter((t) => !reported.has(keyOf(t)));
-	const lost = options.suspects
-		? options.suspects.record(agent, missing.map(keyOf))
-		: new Set(missing.map(keyOf));
+	const missingKeys = missing.map(keyOf);
+	const { suspects } = options;
+	const lost = suspects ? suspects.repeated(agent, missingKeys) : new Set(missingKeys);
+	// 记录要等这一次事件提交之后再改：事务回滚时保持原样。
+	if (suspects) step.afterCommit.push(() => suspects.record(agent, missingKeys));
 	for (const task of missing) {
 		if (lost.has(keyOf(task))) await agentLost(driver, step, task, options.missing);
 	}
@@ -400,7 +406,7 @@ export class DispatchProtocol {
 				const kept = (t: RunningTaskRef) =>
 					running.some((r) => r.id === t.taskId && r.attempt === t.attempt);
 				const out = dispositionsFor(held, kept);
-				this.#heartbeats.reset(conn.ref);
+				step.afterCommit.push(() => this.#heartbeats.reset(conn.ref));
 				await renewHeld(this.chain, step, conn.ref, running, held, {
 					lease: this.#leaseFrom(step.now),
 					missing: "重新连接时没有上报这个任务",
@@ -521,7 +527,11 @@ export class DispatchProtocol {
 					await this.deps.releases.heartbeat(step, conn.ref, held);
 				}
 				// Welcome 之后的第一次心跳：Agent 已准备好环境，提交后立即派发排队中的任务（#219）。
-				if (conn.heartbeat()) step.touchedAgents.add(conn.ref);
+				// 准备好的标记等提交之后再设：事务回滚时下一次心跳仍是第一次。
+				if (conn.preparingSince !== undefined) {
+					step.touchedAgents.add(conn.ref);
+					step.afterCommit.push(() => conn.heartbeat());
+				}
 			});
 			// 不带更新状态的心跳不改变已保存的状态。
 			if (update) await this.deps.hub.recordUpdate(conn, update);
@@ -802,7 +812,7 @@ export class DispatchProtocol {
 			await this.#rounds.redispatchDeferred();
 			return await expireTasks(this.chain, this.deps.db, now, this.deps.hub);
 		} catch (error) {
-			if (isBusy(error)) this.#idleUntil = now.getTime() + ENGINE_LOCK_TIMEOUT_MS;
+			if (isBusy(error)) this.#idleUntil = this.deps.clock.now().getTime() + ENGINE_LOCK_TIMEOUT_MS;
 			throw error;
 		}
 	}

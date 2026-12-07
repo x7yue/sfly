@@ -1,4 +1,4 @@
-// 注入的接口成员登记过：不报红。
+// 登记过的成员：不报红。
 import type { Mutex } from "../util/mutex.js";
 
 export interface Hooks10 {

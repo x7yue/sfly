@@ -1,4 +1,4 @@
-// 放进 afterCommit 的闭包是提交之后另起的：不往下走，它直接调用的登记过，不报红。
+// 提交之后才做的数据库操作：登记过的不报红。
 import type { Db } from "../db/database.js";
 import { items } from "../db/schema.js";
 import type { Mutex } from "../util/mutex.js";

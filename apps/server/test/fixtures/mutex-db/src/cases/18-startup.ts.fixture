@@ -1,4 +1,4 @@
-// 起点所在的函数登记为启动时跑一次：不往下走，不报红。
+// 启动时只跑一次的处理：不报红。
 import type { Db } from "../db/database.js";
 import { items } from "../db/schema.js";
 import type { Mutex } from "../util/mutex.js";

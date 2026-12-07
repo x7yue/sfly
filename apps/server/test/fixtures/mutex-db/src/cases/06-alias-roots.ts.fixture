@@ -1,4 +1,4 @@
-// 换了名字导入的 Mutex、存进变量的 Mutex、解构出来的 run 都是起点：里面直接在 Db 上的调用报红。
+// 换了写法拿到的 Mutex 同样检查：里面直接更新数据库的报红。
 import type { Db } from "../db/database.js";
 import { items } from "../db/schema.js";
 import type { Mutex as Lock } from "../util/mutex.js";

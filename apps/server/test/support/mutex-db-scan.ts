@@ -326,7 +326,9 @@ export function scanMutexDb(project: Project, root: string, registries: Registri
 		if (param) {
 			const bound = env.get(param);
 			if (!bound) return [memberTarget(param, param)];
-			if (!bound.value || depth >= 8) return [];
+			if (!bound.value) return [];
+			// 往上追得太深还没追到：来源不明，按没登记处理。
+			if (depth >= 8) return [memberTarget(param)];
 			return targetsOfValue(bound.value.expr, bound.value.env, depth + 1);
 		}
 		const decl = symbolDecl(e);
@@ -391,11 +393,10 @@ export function scanMutexDb(project: Project, root: string, registries: Registri
 		const out: Target[] = [];
 		for (const t of targetsOfCall(call, env)) {
 			if (t.kind === "member") out.push({ kind: "member", key: `${t.key}() 返回的函数` });
-			// 库函数返回的函数（比如从 Map 里取出来的）和调用库函数一样看待。
-			if (t.kind !== "fn") {
-				if (t.kind !== "member") out.push({ kind: "lib" });
-				continue;
-			}
+			// 库函数返回的函数（比如从 Map 里取出来的）来源不明，按没登记处理。
+			if (t.kind === "lib")
+				out.push({ kind: "member", key: `${outerKey(call)}:${call.getText().slice(0, 60)}` });
+			if (t.kind !== "fn") continue;
 			const inner = bind(t.node, call.arguments, env, t.env);
 			const body = t.node.body;
 			if (!body) continue;
@@ -576,7 +577,6 @@ export function scanMutexDb(project: Project, root: string, registries: Registri
 	// ---- 往下走 ----
 	const reds: Finding[] = [];
 	const used = new Set<string>();
-	const undecided = new Set<string>();
 	const red = (w: Walk, node: ts.Node, why: string, path: string[]) => {
 		const at = loc(node);
 		if (!reds.some((f) => f.at === at && f.why === why)) {
@@ -599,7 +599,6 @@ export function scanMutexDb(project: Project, root: string, registries: Registri
 		later: boolean,
 	) => {
 		used.add(`${kind}:${key}`);
-		if (w.check === "transaction" && kind === "members") undecided.add(key);
 		const reason = registries[kind][key] ?? "";
 		if (
 			!later &&
@@ -783,20 +782,23 @@ export function scanMutexDb(project: Project, root: string, registries: Registri
 			for (const a of args) if (!isFnWithBody(unwrap(a))) visit(a, path, w, env);
 		};
 		if (targets.some(isMutexRun)) {
-			red(
-				w,
-				call,
+			const nested =
 				w.check === "mutex"
 					? "关键处理里又进 Mutex.run：它不可重入"
-					: "事务的回调里够得着 Mutex.run",
-				path,
-			);
+					: "事务的回调里够得着 Mutex.run";
+			red(w, call, nested, path);
 			return true;
 		}
 		if (targets.some(isEngineTx)) {
-			// 回调在它开的事务里：是反向那一遍的起点，这里不往下走。
 			use(w, "functions", ENGINE_TRANSACTION, undefined, path, false);
 			visitArgs();
+			// 回调在它开的事务里：关键处理的这一遍也往里走，里面不用事务、另借连接的报红；反向那一遍从这个回调另起。
+			if (w.check === "mutex" && args[1]) {
+				for (const t of targetsOfValue(args[1], env)) {
+					if (t.kind === "fn") walkFn(t.node, path, w, t.env, call);
+					else if (t.kind === "member") member(t, call, path, w, [], env);
+				}
+			}
 			return true;
 		}
 		if (
@@ -814,6 +816,15 @@ export function scanMutexDb(project: Project, root: string, registries: Registri
 		const store = lib && ts.isPropertyAccessExpression(callee) && STORES.has(callee.name.text);
 		if (timer || store) {
 			visit(callee, path, w, env);
+			// 存进集合的函数：集合登记过才算提交之后另起。
+			const holder = store ? symbolDecl(callee.expression) : undefined;
+			const row = holder && memberRow(memberKey(holder));
+			const keeps = args.some(
+				(a) => isFnWithBody(unwrap(a)) || isFnType(checker.getTypeAtLocation(a)),
+			);
+			const why = `存下来的函数没有登记：${callee.getText().replace(/\s+/g, "")}`;
+			if (row) use(w, "members", row, call, path, true);
+			else if (store && keeps) red(w, call, why, path);
 			for (const a of args) {
 				const e = unwrap(a);
 				if (isFnWithBody(e)) deferredBody(e, path, w, env);
@@ -982,5 +993,5 @@ export function scanMutexDb(project: Project, root: string, registries: Registri
 		return out;
 	};
 
-	return { reds, roots, transactionRoots, used, undecided, referencedIn };
+	return { reds, roots, transactionRoots, used, referencedIn };
 }

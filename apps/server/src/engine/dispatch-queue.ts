@@ -81,15 +81,15 @@ export class QueueDispatcher {
 
 	/** 对没派发成的 Agent 各发一个事件，让提交之后的派发再做一次；还是没做成的会再被记下。 */
 	async redispatchDeferred(): Promise<void> {
-		const agents = [...this.#deferred.values()];
-		this.#deferred.clear();
-		for (const agent of agents) {
+		// 一项一项来：做成一项才算一项；没做成的和还没轮到的都留着，下一轮再做。
+		for (const [key, agent] of [...this.#deferred]) {
+			this.#deferred.delete(key);
 			try {
 				await this.deps.chain.event(async (step) => {
 					step.touchedAgents.add(agent);
 				});
 			} catch (error) {
-				this.#deferred.set(agentKey(agent), agent);
+				this.#deferred.set(key, agent);
 				throw error;
 			}
 		}

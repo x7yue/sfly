@@ -1,0 +1,14 @@
+// 关键处理里调用从容器里取出的函数：报红。
+import type { Mutex } from "../util/mutex.js";
+
+export class Case21 {
+	readonly #handlers = new Map<string, () => Promise<void>>();
+
+	constructor(private readonly deps: { mutex: Mutex }) {}
+
+	async run(name: string): Promise<void> {
+		await this.deps.mutex.run(async () => {
+			await this.#handlers.get(name)?.();
+		});
+	}
+}

@@ -152,7 +152,7 @@ interface BorrowScope {
 
 const borrowScopes = new AsyncLocalStorage<BorrowScope>();
 
-/** 范围内每一次要连接（`connect` 的两种写法和 `query`）拿不到时以 {@link BorrowTimeoutError} 失败；`work` 结束之后遗留的异步工作、范围之外的调用不受影响。 */
+/** 范围内要连接拿不到时以 {@link BorrowTimeoutError} 失败。 */
 export async function withBorrowLimit<T>(ms: number, work: () => Promise<T>): Promise<T> {
 	const scope: BorrowScope = { ms, active: true };
 	try {
@@ -162,7 +162,7 @@ export async function withBorrowLimit<T>(ms: number, work: () => Promise<T>): Pr
 	}
 }
 
-/** 一次 `connect`：回调和 promise 两种写法都认；晚到的连接立即释放。 */
+/** 一次 `connect`。 */
 function limitedConnect(
 	ms: number,
 	// biome-ignore lint/suspicious/noExplicitAny: 转交 pg.Pool.connect，参数和返回值原样

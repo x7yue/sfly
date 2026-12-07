@@ -122,7 +122,7 @@ describe("吊销、停用时记为离线（#878）", () => {
 		按名吊销: async (c) => {
 			await failedOffline(c, 2, () => expect(revokeByName(c)).rejects.toThrow(/update "agents"/));
 		},
-		// 停用的三步在同一个事务里：写离线失败时整个事务回滚、连接不关，所以没有随后的 detach，只失败一次。
+		// 停用失败时整个操作回滚，连接不关。
 		停用: async (c) => {
 			await failedOffline(c, 1, async () => expect(await disable(c.name)).toBe(500));
 		},
