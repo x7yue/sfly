@@ -76,9 +76,7 @@ export function earlierOutputsQuery(
 	const outputs = sql`(select (case when jsonb_typeof(m.v) = 'object' then m.v else '{}'::jsonb end) as v from (select (${tasks.outputs} || '{}'::jsonb) as v offset 0) m offset 0) as o`;
 	const picks = tx
 		.select({
-			sub: sql<unknown>`jsonb_object_agg(g.key, o.v -> g.key) filter (where o.v ? g.key)`.as(
-				"sub",
-			),
+			sub: sql<unknown>`jsonb_object_agg(g.key, o.v -> g.key) filter (where o.v ? g.key)`.as("sub"),
 		})
 		.from(sql`${outputs}, jsonb_each_text(${refsRow.json} -> ${tasks.nodeId}) as g(key, cnt)`)
 		.where(
