@@ -75,6 +75,8 @@ location / {
 }
 ```
 
+Agent 与控制面之间的每一跳（防火墙、NAT、负载均衡、反向代理）不要把空闲超时设得很短，并放行连接上的 HTTP/2 探测帧。
+
 日志下载（`GET /runs/:id/logs/download`、`GET /tasks/:id/logs/download`）靠 `proxy_http_version 1.1` 才分得出「没下完」：控制面在下载的过程中发现日志文件被删除、被截短，会断开连接。代理用 HTTP/1.0 连控制面时（nginx 1.29.7 之前 `proxy_http_version` 的默认值就是 1.0）响应靠关闭连接来结束，断开和正常结束分不出来，客户端拿到的文件只有断开之前的行，也不报错；用上面的示例（`proxy_http_version 1.1`）就看得出来（curl 退出码非 0，命令行 `sfly run logs --all` 报 `download_incomplete`）。命令行另外按响应头 `x-sfly-log-expect`（范围内有日志的任务数、各任务最后一个序号之和，大小固定）核对：代理用 HTTP/1.0 时，命令行也看得出没下完（浏览器的下载是普通下载，不核对；旧的控制面没有这个头，不核对）。
 
 ## 登录与反向代理
