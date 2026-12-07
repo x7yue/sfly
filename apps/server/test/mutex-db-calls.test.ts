@@ -1130,8 +1130,7 @@ describe("Mutex.run 的回调和事务的回调", () => {
 		expect(scan.transactionRoots.length, "找不到事务回调的起点").toBeGreaterThan(0);
 		const reds = scan.reds.filter((f) => f.check === "transaction");
 		const undecided = [...scan.undecided].map((key) => `- ${key}：${REAL.members[key]}`);
-		const title =
-			"engineTransaction 和 db.transaction 的回调里够得着 Mutex.run，或者判不出来：";
+		const title = "engineTransaction 和 db.transaction 的回调里够得着 Mutex.run，或者判不出来：";
 		const message = [
 			report(title, reds),
 			"这一遍判不出、靠登记的理由放行的：",
