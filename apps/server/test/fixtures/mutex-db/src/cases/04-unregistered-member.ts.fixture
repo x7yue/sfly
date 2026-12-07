@@ -1,0 +1,16 @@
+// 关键处理里调用注入的接口成员，src 里找不到实现、也没有登记：报红。
+import type { Mutex } from "../util/mutex.js";
+
+export interface Hooks04 {
+	onDone(): Promise<void>;
+}
+
+export class Case04 {
+	constructor(private readonly deps: { mutex: Mutex; hooks: Hooks04 }) {}
+
+	async finish(): Promise<void> {
+		await this.deps.mutex.run(async () => {
+			await this.deps.hooks.onDone();
+		});
+	}
+}

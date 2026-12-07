@@ -40,6 +40,7 @@ import {
 } from "../agents/agent-hub.js";
 import { belowMinimumAgentVersion, belowMinimumMessage } from "../agents/min-agent-version.js";
 import { AgentSessionRejected } from "../agents/welcome.js";
+import { HANDSHAKE_BUSY_MESSAGE, isBusy } from "../db/engine-waits.js";
 import { AsyncQueue } from "../util/async-queue.js";
 import { listening } from "../util/listen-error.js";
 import { safeErrorCode } from "./safe-error-code.js";
@@ -398,7 +399,7 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 					helloClock,
 					helloReceivedAt,
 					outcome.auth,
-					() => options.authenticator.recheck(outcome.auth, hello.name, outcome.project),
+					(tx) => options.authenticator.recheck(outcome.auth, hello.name, outcome.project, tx),
 					valid,
 				);
 			} catch (error) {
@@ -411,6 +412,7 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 						error.code === "unauthenticated" ? Code.Unauthenticated : Code.PermissionDenied,
 					);
 				}
+				if (isBusy(error)) throw new ConnectError(HANDSHAKE_BUSY_MESSAGE, Code.Unavailable);
 				throw error;
 			}
 			// 握手的时限在登记的期间到了（连接已经关了，或者这条流已经取消）：登记已经做了的部分收回来，不上线、不调 onOnline。

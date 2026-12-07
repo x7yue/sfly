@@ -158,6 +158,7 @@ export async function startTestControlPlane(
 		| "runInputLimitBytes"
 		| "runOutputLimitBytes"
 		| "scenarioSizeHooks"
+		| "engineWaits"
 	> = {},
 ): Promise<TestControlPlane> {
 	if (options.template !== undefined && options.migrationsDir !== undefined) {
@@ -244,6 +245,7 @@ export async function startTestControlPlane(
 			welcomeMaxBytes: options.welcomeMaxBytes,
 			dispatchHooks: options.dispatchHooks,
 			scenarioSizeHooks: options.scenarioSizeHooks,
+			engineWaits: options.engineWaits,
 			// 保留期清理也调快（只按注入的时钟判断是否到期）。
 			retentionSweepIntervalMs: 20,
 			// 历史运行的后台迁移默认不自己跑（很多测试直接写库造「之前的运行」，看读取时打码）：要它的测试直接调 `historyRuns.sweep()`。

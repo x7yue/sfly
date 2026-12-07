@@ -1,0 +1,21 @@
+// 形参是 Db | Tx 的函数按这次传进来的算：传事务的不报红，传 Db 的报红。
+import type { Db, Tx } from "../db/database.js";
+import { items } from "../db/schema.js";
+import type { Mutex } from "../util/mutex.js";
+
+async function countItems(db: Db | Tx): Promise<number> {
+	const rows = await db.select().from(items);
+	return rows.length;
+}
+
+export class Case13 {
+	constructor(private readonly deps: { db: Db; tx: Tx; mutex: Mutex }) {}
+
+	async withTx(): Promise<number> {
+		return this.deps.mutex.run(() => countItems(this.deps.tx));
+	}
+
+	async withDb(): Promise<number> {
+		return this.deps.mutex.run(() => countItems(this.deps.db));
+	}
+}

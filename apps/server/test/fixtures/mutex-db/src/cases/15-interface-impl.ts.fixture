@@ -1,0 +1,24 @@
+// 接口成员在 src 里找得到实现：往实现里走，里面直接在 Db 上的调用报红。
+import type { Db } from "../db/database.js";
+import { items } from "../db/schema.js";
+import type { Mutex } from "../util/mutex.js";
+
+export interface Loader15 {
+	load(): Promise<void>;
+}
+
+export function makeLoader15(db: Db): Loader15 {
+	return {
+		load: async () => {
+			await db.select().from(items);
+		},
+	};
+}
+
+export class Case15 {
+	constructor(private readonly deps: { mutex: Mutex; loader: Loader15 }) {}
+
+	async refresh(): Promise<void> {
+		await this.deps.mutex.run(() => this.deps.loader.load());
+	}
+}

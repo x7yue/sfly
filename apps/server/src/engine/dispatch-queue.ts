@@ -5,6 +5,7 @@ import { type AgentRef, agentKey } from "../agents/agent-ref.js";
 import { connectionBlock, freeSlots } from "../agents/dispatch-gate.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
+import { engineTransaction, isBusy } from "../db/engine-waits.js";
 import { ON_AGENT, tasks } from "../db/schema.js";
 import { SourceLogLimit } from "../gateway/source-log-limit.js";
 import { type PrepareDeps, prepareAssign, type RoundMeter } from "./assign-prepare.js";
@@ -57,6 +58,8 @@ export class QueueDispatcher {
 	readonly #again = new Set<string>();
 	/** 已登记、还没开始的后续事件。 */
 	readonly #pending = new Set<string>();
+	/** 提交之后的派发没做成（数据库繁忙）的 Agent：周期扫描每一轮再派发一次。 */
+	readonly #deferred = new Map<string, AgentRef>();
 	readonly #logs = new SourceLogLimit(60_000, 1000);
 
 	constructor(private readonly deps: QueueDeps) {}
@@ -67,6 +70,41 @@ export class QueueDispatcher {
 	}
 
 	async dispatch(agent: AgentRef): Promise<void> {
+		try {
+			await this.#dispatch(agent);
+		} catch (error) {
+			// 事件已经提交：数据库繁忙不能让它被说成失败，记下这台 Agent，之后重派。
+			if (!isBusy(error)) throw error;
+			this.#defer(agent);
+		}
+	}
+
+	/** 对没派发成的 Agent 各发一个事件，让提交之后的派发再做一次；还是没做成的会再被记下。 */
+	async redispatchDeferred(): Promise<void> {
+		const agents = [...this.#deferred.values()];
+		this.#deferred.clear();
+		for (const agent of agents) {
+			try {
+				await this.deps.chain.event(async (step) => {
+					step.touchedAgents.add(agent);
+				});
+			} catch (error) {
+				this.#deferred.set(agentKey(agent), agent);
+				throw error;
+			}
+		}
+	}
+
+	#defer(agent: AgentRef): void {
+		const key = agentKey(agent);
+		this.#deferred.set(key, agent);
+		const admitted = this.#logs.admit(`busy:${key}`, this.deps.clock.now().getTime());
+		if (admitted === undefined) return;
+		const skipped = admitted.suppressed > 0 ? `（之前还有 ${admitted.suppressed} 次没有写）` : "";
+		this.deps.log(`sfly: Agent ${agent.name} 的派发没有做成：控制面繁忙，稍后重试${skipped}`);
+	}
+
+	async #dispatch(agent: AgentRef): Promise<void> {
 		const { hub } = this.deps;
 		const conn = hub.connection(agent);
 		// 能不能派发由 agents/dispatch-gate.ts 判断（页面上「排队中的任务在等什么」用的是同一段判断）。
@@ -168,10 +206,12 @@ export class QueueDispatcher {
 
 	/** 处理过的任务有没有还在排队的（某个失败分支漏了 `failTask`）：有就不再登记后续事件，免得空转。 */
 	async #stuck(agent: AgentRef, ids: string[]): Promise<boolean> {
-		const rows = await this.deps.db
-			.select({ id: tasks.id })
-			.from(tasks)
-			.where(and(inArray(tasks.id, ids), eq(tasks.status, "queued")));
+		const rows = await engineTransaction(this.deps.db, (tx) =>
+			tx
+				.select({ id: tasks.id })
+				.from(tasks)
+				.where(and(inArray(tasks.id, ids), eq(tasks.status, "queued"))),
+		);
 		if (rows.length === 0) return false;
 		const admitted = this.#logs.admit(`stuck:${agentKey(agent)}`, this.deps.clock.now().getTime());
 		if (admitted !== undefined) {
@@ -194,6 +234,7 @@ export class QueueDispatcher {
 			})
 			.catch((error: unknown) => {
 				this.#pending.delete(key);
+				if (isBusy(error)) this.#deferred.set(key, agent);
 				this.deps.log(
 					`sfly: 派发后续事件出错（Agent ${agent.name}）：${error instanceof Error ? error.name : "Error"}`,
 				);

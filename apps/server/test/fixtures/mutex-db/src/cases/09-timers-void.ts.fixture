@@ -1,0 +1,21 @@
+// 定时器里的、void 另起的不往下走：定时器里直接在 Db 上的调用、登记过的 void 调用都不报红。
+import type { Db } from "../db/database.js";
+import { items } from "../db/schema.js";
+import type { Mutex } from "../util/mutex.js";
+
+export class Case09 {
+	constructor(private readonly deps: { db: Db; mutex: Mutex }) {}
+
+	async schedule(): Promise<void> {
+		await this.deps.mutex.run(async () => {
+			setTimeout(() => {
+				void this.deps.db.update(items).set({ name: "later" });
+			}, 10);
+			void this.#later();
+		});
+	}
+
+	async #later(): Promise<void> {
+		await this.deps.db.delete(items);
+	}
+}

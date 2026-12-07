@@ -21,6 +21,14 @@ import { slotHolders } from "../agents/slot-holders.js";
 import { buildWelcome, dispositionsFor, fitWelcome } from "../agents/welcome.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
+import {
+	ENGINE_LOCK_TIMEOUT_MS,
+	engineTransaction,
+	isBorrowTimeout,
+	isBusy,
+	isContention,
+	isStatementTimeout,
+} from "../db/engine-waits.js";
 import { agents, chainInstances, type ErrorKind, ON_AGENT, runs, tasks } from "../db/schema.js";
 import { type RunningTaskRef, runningTaskRef } from "../gateway/agent-gateway.js";
 import type { ProjectId } from "../projects/project-id.js";
@@ -326,6 +334,8 @@ export interface DispatchDeps {
 export class DispatchProtocol {
 	/** 上一次心跳没有上报的任务（{@link renewHeld}）。 */
 	readonly #heartbeats = new MissedHeartbeats();
+	/** 周期扫描在这个时刻之前不做事（上一轮碰到数据库繁忙之后隔一段再来）。 */
+	#idleUntil = 0;
 	/** 排队任务的派发（dispatch-queue.ts）。 */
 	readonly #rounds: QueueDispatcher;
 	/** 运行的节点输入、结果记账（run-input-quota.ts）。 */
@@ -426,30 +436,35 @@ export class DispatchProtocol {
 	 * Agent 重新连上时，对它上面仍在运行、但所属运行已被取消或所在子流程已被停止的任务重发取消指令（断线期间可能没收到）。
 	 */
 	async #resendCancels(conn: AgentConnection): Promise<void> {
-		const rows = await this.deps.db
-			.select({ task: tasks, run: runs, chain: chainInstances })
-			.from(tasks)
-			.innerJoin(runs, eq(runs.id, tasks.runId))
-			.innerJoin(chainInstances, eq(chainInstances.id, tasks.chainInstanceId))
-			.where(
-				and(
-					tasksOf(conn.ref),
-					inArray(tasks.status, ON_AGENT),
-					or(isNotNull(runs.cancelRequestedAt), isNotNull(chainInstances.stopTaskId)),
-				),
-			);
-		for (const { task, run, chain } of rows) {
-			const plan = await this.deps.db.transaction((tx) => this.chain.plan(tx, run, chain));
-			const node = plan.nodes.find((n) => n.id === task.nodeId);
-			const cancelled = cancelledFor(run, node);
-			if (!cancelled && !stoppedFor(chain, node)) continue;
-			this.sendCancel({
-				agent: conn.ref,
-				taskId: task.id,
-				attempt: task.attempt,
-				force: cancelled && forced(run),
-			});
-		}
+		const orders = await engineTransaction(this.deps.db, async (tx) => {
+			const rows = await tx
+				.select({ task: tasks, run: runs, chain: chainInstances })
+				.from(tasks)
+				.innerJoin(runs, eq(runs.id, tasks.runId))
+				.innerJoin(chainInstances, eq(chainInstances.id, tasks.chainInstanceId))
+				.where(
+					and(
+						tasksOf(conn.ref),
+						inArray(tasks.status, ON_AGENT),
+						or(isNotNull(runs.cancelRequestedAt), isNotNull(chainInstances.stopTaskId)),
+					),
+				);
+			const found: CancelOrder[] = [];
+			for (const { task, run, chain } of rows) {
+				const plan = await this.chain.plan(tx, run, chain);
+				const node = plan.nodes.find((n) => n.id === task.nodeId);
+				const cancelled = cancelledFor(run, node);
+				if (!cancelled && !stoppedFor(chain, node)) continue;
+				found.push({
+					agent: conn.ref,
+					taskId: task.id,
+					attempt: task.attempt,
+					force: cancelled && forced(run),
+				});
+			}
+			return found;
+		});
+		for (const order of orders) this.sendCancel(order);
 	}
 
 	sendCancel(order: CancelOrder): void {
@@ -473,15 +488,20 @@ export class DispatchProtocol {
 					await this.deps.releases.acked(step, conn.ref, result);
 				});
 			} catch (error) {
+				// 数据库繁忙不是这份结果的问题：照常抛出，结果没有落定，Agent 没收到 Ack 会再发。
+				if (isContention(error) || isBorrowTimeout(error)) throw error;
 				// 结果写不进数据库（例如数据库拒绝其中的内容）：这次尝试以 node_error 结束（#207）。否则 Agent 收不到 Ack，
 				// 重连后重发同一条结果，任务一直停在运行中。连这一步也失败时（数据库不可用）照常抛出，由 Agent 重连后重发。
+				// 保存没有做完的：重做也一样，以 env_error 结束、不重试。
+				const slow = isStatementTimeout(error);
 				await this.chain.event(async (step) => {
 					await this.#rejectResult(
 						step,
 						conn.ref,
 						result,
-						`控制面无法保存任务结果：${rootMessage(error)}`,
+						slow ? "控制面保存任务结果没有完成" : `控制面无法保存任务结果：${rootMessage(error)}`,
 						offset,
+						slow ? "env_error" : "node_error",
 					);
 					await this.deps.releases.acked(step, conn.ref, result);
 				});
@@ -685,10 +705,11 @@ export class DispatchProtocol {
 		result: TaskResult,
 		message: string,
 		endOffset?: ClockOffset,
+		kind: ErrorKind = "node_error",
 	): Promise<void> {
 		const task = await this.#resultTask(step, agent, result);
 		if (!task) return;
-		await this.chain.failTask(step, task, "node_error", message, {
+		await this.chain.failTask(step, task, kind, message, {
 			cancelled: result.status === ProtoTaskStatus.CANCELLED,
 			endOffset,
 		});
@@ -772,7 +793,17 @@ export class DispatchProtocol {
 	}
 
 	/** 周期扫描：租约过期（agent_lost）与排队超时（env_error），返回失败的任务数（模块级的 {@link expireTasks}）。 */
-	expireTasks(): Promise<number> {
-		return expireTasks(this.chain, this.deps.db, this.deps.clock.now(), this.deps.hub);
+	async expireTasks(): Promise<number> {
+		const now = this.deps.clock.now();
+		// 上一轮碰到繁忙：隔一段再来。
+		if (this.#idleUntil > now.getTime()) return 0;
+		try {
+			// 提交之后没派发成的 Agent 在这里补派，排在「没有到期任务就返回」之前。
+			await this.#rounds.redispatchDeferred();
+			return await expireTasks(this.chain, this.deps.db, now, this.deps.hub);
+		} catch (error) {
+			if (isBusy(error)) this.#idleUntil = now.getTime() + ENGINE_LOCK_TIMEOUT_MS;
+			throw error;
+		}
 	}
 }

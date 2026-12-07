@@ -17,7 +17,8 @@ import type {
 import { MAX_SERVER_MESSAGE_BYTES } from "@sfly/schema";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Clock } from "../clock.js";
-import type { Db } from "../db/database.js";
+import type { Db, Tx } from "../db/database.js";
+import { engineTransaction, isBusy } from "../db/engine-waits.js";
 import {
 	type AgentAuthKind,
 	type AgentInfo,
@@ -367,9 +368,9 @@ export class AgentHub {
 		receivedAt: Date = this.deps.clock.now(),
 		auth: AgentAuth = { kind: "none" },
 		/** 登记之前、在锁里再看一遍这次连接还有没有资格（认身份和登记之间凭据、用户、Agent 可能变了）；返回原因表示拒绝。 */
-		verify?: () => Promise<
-			{ code: "unauthenticated" | "permission_denied"; message: string } | undefined
-		>,
+		verify?: (
+			tx: Tx,
+		) => Promise<{ code: "unauthenticated" | "permission_denied"; message: string } | undefined>,
 		/**
 		 * 这次握手还有效吗（没被取消、没超时，#724）。**同步**判断，在会动现有连接或在线状态的每一步之前看：写库之前、写库的事务里提交之前的最后一步。已经失效的握手不能发布登记，也不能替换、关闭同名的旧连接（失效在提交之前发现，事务回滚）；
 		 * 提交的等待期间才失效的，登记已经合法完成，由调用方（网关）在拿到连接后按「登记好的连接马上断开」走 `detach`。
@@ -377,30 +378,30 @@ export class AgentHub {
 		stillValid: () => boolean = () => true,
 	): Promise<AgentConnection> {
 		return this.deps.mutex.run(async () => {
-			const refusal = await verify?.();
-			if (refusal !== undefined) throw new AgentConnectionRefused(refusal.message, refusal.code);
-			if (!stillValid()) throw new HandshakeNoLongerValid();
 			const clock = new ConnectionClock(this.deps.clock, helloClock, receivedAt);
 			const conn = new AgentConnection(name, info, outbox, clock, auth, project);
 			const old = this.#connections.get(agentKey(conn.ref));
-			// 同名的新连接顶掉旧连接（让断电、断网后重启的 Agent 马上连得上，旧连接要等传输层发现才结束）。例外：
-			// 以旧方式连接（共享令牌、没有凭据）的，不能顶掉还活着的带 Agent 凭据的连接（ADR 0029「迁移与过渡」）。
-			if (old && !old.closed && old.credentialId !== null && auth.kind !== "agent") {
-				throw new AgentConnectionRefused(
-					`Agent「${name}」已经带着 Agent 凭据连着：以旧方式连接（共享令牌或没有凭据）的不能顶掉它`,
-				);
-			}
 			const now = this.deps.clock.now();
 			const offset = measureClockOffset(helloClock, receivedAt);
 			const clockOffset = {
 				clockOffsetMs: offset.offsetMs,
 				clockOffsetMeasuredAt: offset.measuredAt,
 			};
-			// 登记记录的写入和「这次握手还有效吗」的检查在同一个事务里，检查是提交之前的最后一步：失效就抛错回滚，库里的身份和资料
+			// 再确认、登记记录的写入和「这次握手还有效吗」的检查在同一个事务里，检查是提交之前的最后一步：失效就抛错回滚，库里的身份和资料
 			// （版本、端点、能力、认证方式、时钟）保持原样，管理页（读库、不取登记锁）读不到没登记成功的连接。检查通过，提交出去的就是
 			// 一个合法登记的连接：它马上发布（提交和发布之间没有别的检查，也没有第二次写库）；提交的等待期间才失效的，网关在
 			// `attach` 返回后发现握手失效，走现有的下线路径（`detach`），和「登记好的连接马上断开」一样，不再把写之前的那一行写回去。
-			await this.deps.db.transaction(async (tx) => {
+			await engineTransaction(this.deps.db, async (tx) => {
+				const refusal = await verify?.(tx);
+				if (refusal !== undefined) throw new AgentConnectionRefused(refusal.message, refusal.code);
+				if (!stillValid()) throw new HandshakeNoLongerValid();
+				// 同名的新连接顶掉旧连接（让断电、断网后重启的 Agent 马上连得上，旧连接要等传输层发现才结束）。例外：
+				// 以旧方式连接（共享令牌、没有凭据）的，不能顶掉还活着的带 Agent 凭据的连接（ADR 0029「迁移与过渡」）。
+				if (old && !old.closed && old.credentialId !== null && auth.kind !== "agent") {
+					throw new AgentConnectionRefused(
+						`Agent「${name}」已经带着 Agent 凭据连着：以旧方式连接（共享令牌或没有凭据）的不能顶掉它`,
+					);
+				}
 				await tx
 					.insert(agents)
 					.values({
@@ -443,10 +444,12 @@ export class AgentHub {
 			const note = conn.clock.recalibrate(reading.monotonicMs, receivedAt);
 			if (note) printInfo(recalibrationLine(conn.name, note));
 			const offset = measureClockOffset(reading, receivedAt);
-			await this.deps.db
-				.update(agents)
-				.set({ clockOffsetMs: offset.offsetMs, clockOffsetMeasuredAt: offset.measuredAt })
-				.where(agentIs(conn.ref));
+			await engineTransaction(this.deps.db, (tx) =>
+				tx
+					.update(agents)
+					.set({ clockOffsetMs: offset.offsetMs, clockOffsetMeasuredAt: offset.measuredAt })
+					.where(agentIs(conn.ref)),
+			);
 		});
 	}
 
@@ -459,7 +462,7 @@ export class AgentHub {
 		if (!state) return;
 		await this.deps.mutex.run(async () => {
 			if (!this.#current(conn)) return;
-			conn.info = {
+			const info = {
 				...conn.info,
 				installed_packages: status.installedPackages.map((p) => ({
 					name: p.name,
@@ -473,10 +476,11 @@ export class AgentHub {
 				},
 				dev_packages: status.devPackages.map(devPackageInfo),
 			};
-			await this.deps.db
-				.update(agents)
-				.set({ info: conn.info, lastSeenAt: this.deps.clock.now() })
-				.where(agentIs(conn.ref));
+			// 写进库之后才改内存里的信息：这次没写成（数据库繁忙）时，下一次上报照常再写。
+			await engineTransaction(this.deps.db, (tx) =>
+				tx.update(agents).set({ info, lastSeenAt: this.deps.clock.now() }).where(agentIs(conn.ref)),
+			);
+			conn.info = info;
 		});
 	}
 
@@ -498,11 +502,11 @@ export class AgentHub {
 				old.reason === update.reason
 			)
 				return;
-			conn.info = { ...conn.info, update };
-			await this.deps.db
-				.update(agents)
-				.set({ info: conn.info, lastSeenAt: this.deps.clock.now() })
-				.where(agentIs(conn.ref));
+			const info = { ...conn.info, update };
+			await engineTransaction(this.deps.db, (tx) =>
+				tx.update(agents).set({ info, lastSeenAt: this.deps.clock.now() }).where(agentIs(conn.ref)),
+			);
+			conn.info = info;
 		});
 	}
 
@@ -523,11 +527,21 @@ export class AgentHub {
 	async #drop(conn: AgentConnection): Promise<void> {
 		conn.close();
 		if (!this.#current(conn)) return;
-		await this.deps.db
+		await engineTransaction(this.deps.db, (tx) => this.#dropIn(tx, conn));
+		this.#forget(conn);
+	}
+
+	/** 把这台 Agent 在库里记为离线（只写库，不动连接和表）。 */
+	#dropIn(tx: Tx, conn: AgentConnection) {
+		return tx
 			.update(agents)
 			.set({ status: "offline", lastSeenAt: this.deps.clock.now() })
 			.where(agentIs(conn.ref));
-		this.#connections.delete(agentKey(conn.ref));
+	}
+
+	/** 离线已经写进库：从表里删掉这个连接（它已经被同名新连接替换时不动）。 */
+	#forget(conn: AgentConnection): void {
+		if (this.#current(conn)) this.#connections.delete(agentKey(conn.ref));
 	}
 
 	/** 这个项目里注册过的 Agent（不论是否在线）。 */
@@ -619,7 +633,16 @@ export class AgentHub {
 			for (const conn of targets) conn.close();
 			const errors: unknown[] = [];
 			for (const conn of targets) {
-				await this.#drop(conn).catch((error: unknown) => errors.push(error));
+				try {
+					await this.#drop(conn);
+				} catch (error) {
+					// 数据库繁忙：连接已经断开，没记上的离线留在表里，之后碰到这个名字的操作补上；吊销本身照常成功。
+					if (isBusy(error)) {
+						printInfo("sfly: 吊销凭据后有 Agent 的离线记录没有写上：控制面繁忙，稍后补上");
+						break;
+					}
+					errors.push(error);
+				}
 			}
 			if (errors.length === 1) throw errors[0];
 			if (errors.length > 1)
@@ -637,22 +660,30 @@ export class AgentHub {
 		disabled: boolean,
 	): Promise<"ok" | "unchanged" | "not_found"> {
 		return this.deps.mutex.run(async () => {
-			const [row] = await this.deps.db
-				.select({ disabledAt: agents.disabledAt })
-				.from(agents)
-				.where(and(eq(agents.name, name), eq(agents.projectId, project)));
-			if (!row) return "not_found";
-			const unchanged = (row.disabledAt !== null) === disabled;
-			if (!unchanged) {
-				await this.deps.db
-					.update(agents)
-					.set({ disabledAt: disabled ? this.deps.clock.now() : null })
-					.where(agentIs({ project, name }));
-			}
+			// 三条写在同一个事务里：要么全部生效，要么全部没有生效；连接提交之后才断开、才从表里删。
 			// 表里有这台就断开、记离线；重复停用碰到上次没记上的（已关闭的表项）就是重试。
 			const conn = this.#connections.get(agentKey({ project, name }));
-			if (disabled && conn) await this.#drop(conn);
-			return unchanged ? "unchanged" : "ok";
+			const result = await engineTransaction(this.deps.db, async (tx) => {
+				const [row] = await tx
+					.select({ disabledAt: agents.disabledAt })
+					.from(agents)
+					.where(and(eq(agents.name, name), eq(agents.projectId, project)));
+				if (!row) return "not_found" as const;
+				const unchanged = (row.disabledAt !== null) === disabled;
+				if (!unchanged) {
+					await tx
+						.update(agents)
+						.set({ disabledAt: disabled ? this.deps.clock.now() : null })
+						.where(agentIs({ project, name }));
+				}
+				if (disabled && conn) await this.#dropIn(tx, conn);
+				return unchanged ? ("unchanged" as const) : ("ok" as const);
+			});
+			if (result !== "not_found" && disabled && conn) {
+				conn.close();
+				this.#forget(conn);
+			}
+			return result;
 		});
 	}
 

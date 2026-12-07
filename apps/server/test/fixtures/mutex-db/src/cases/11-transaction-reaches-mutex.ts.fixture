@@ -1,0 +1,26 @@
+// 事务的回调里够得着 Mutex.run：直接调用的、往下一层调用的都报红。
+import type { Db } from "../db/database.js";
+import { engineTransaction } from "../db/engine-waits.js";
+import { items } from "../db/schema.js";
+import type { Mutex } from "../util/mutex.js";
+
+export class Case11 {
+	constructor(private readonly deps: { db: Db; mutex: Mutex }) {}
+
+	async direct(): Promise<void> {
+		await engineTransaction(this.deps.db, async (tx) => {
+			await tx.select().from(items);
+			await this.deps.mutex.run(async () => {});
+		});
+	}
+
+	async nested(): Promise<void> {
+		await this.deps.db.transaction(async () => {
+			await this.#locked();
+		});
+	}
+
+	async #locked(): Promise<void> {
+		await this.deps.mutex.run(async () => {});
+	}
+}

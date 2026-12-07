@@ -1,0 +1,24 @@
+// 登记为「提交之后另起」的函数：void 另起的不报红，在关键处理里被 await 的报红。
+import type { Db } from "../db/database.js";
+import { items } from "../db/schema.js";
+import type { Mutex } from "../util/mutex.js";
+
+export class Case17 {
+	constructor(private readonly deps: { db: Db; mutex: Mutex }) {}
+
+	async detached(): Promise<void> {
+		await this.deps.mutex.run(async () => {
+			void this.#flush();
+		});
+	}
+
+	async awaited(): Promise<void> {
+		await this.deps.mutex.run(async () => {
+			await this.#flush();
+		});
+	}
+
+	async #flush(): Promise<void> {
+		await this.deps.db.delete(items);
+	}
+}

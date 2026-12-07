@@ -1,0 +1,13 @@
+// 关键处理里直接在 pg.Pool 上查询：报红。
+import type { Database } from "../db/database.js";
+import type { Mutex } from "../util/mutex.js";
+
+export class Case08 {
+	constructor(private readonly deps: { database: Database; mutex: Mutex }) {}
+
+	async ping(): Promise<void> {
+		await this.deps.mutex.run(async () => {
+			await this.deps.database.pool.query("select 1");
+		});
+	}
+}

@@ -24,6 +24,7 @@ import { PasswordGateAborted, PasswordGateBusy } from "../auth/password-gate.js"
 import type { TokenService } from "../auth/tokens.js";
 import type { Clock } from "../clock.js";
 import type { Database } from "../db/database.js";
+import { isBorrowTimeout, isBusy, REQUEST_NOT_COMPLETED_MESSAGE } from "../db/engine-waits.js";
 import type { UserDocs } from "../docs/user-docs.js";
 import type { ClientTarball } from "../downloads/client-tarballs.js";
 import type { Engine } from "../engine/engine.js";
@@ -381,6 +382,11 @@ export function buildHttpApi({
 				"server_busy",
 				"这一次请求等锁超时（同一个会话或场景上有别的写没有做完），没有生效，请稍后重试",
 			);
+		}
+		// 繁忙类错误（src/db/engine-waits.ts）：事务已经回滚，这一次没有生效。不带 `Retry-After`。
+		if (isBusy(error)) {
+			request.log.warn(isBorrowTimeout(error) ? "borrow timed out" : "database busy");
+			return sendError(reply, 503, "server_busy", REQUEST_NOT_COMPLETED_MESSAGE);
 		}
 		// 客户端在排队等着验证密码时断开了（src/auth/password-gate.ts）：没有去验证，响应也没人收，不是错误，不写错误日志。
 		if (error instanceof PasswordGateAborted) return reply.code(499).send();

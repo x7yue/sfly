@@ -1,0 +1,8 @@
+// 登记表里有一行，没有哪一遍用到它（这个成员不在任何起点下面被调用）：这一行算过时。
+export interface Gone16 {
+	missing(): void;
+}
+
+export function outside(gone: Gone16): void {
+	gone.missing();
+}

@@ -32,6 +32,7 @@ import { EnvSettingsError, numericOptionProblems } from "./config/env-settings.j
 import { addressOptionProblems, gatewayUrlFrom } from "./config/url-setting.js";
 import type { ControlPlaneOptions } from "./control-plane-options.js";
 import { openDatabase } from "./db/database.js";
+import { configureEngineWaits } from "./db/engine-waits.js";
 import { loadUserDocs } from "./docs/user-docs.js";
 import { loadClientTarballs } from "./downloads/client-tarballs.js";
 import { createAssignContent } from "./engine/assign-content.js";
@@ -171,6 +172,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			onCloseTimeout: (error) => logError("database pool shutdown:", error),
 		},
 	);
+
+	if (options.engineWaits) configureEngineWaits(database.db, options.engineWaits);
 
 	let runSecrets: RunSecrets;
 	let projectSecrets: ProjectSecrets;
@@ -772,7 +775,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			authenticator: new AgentAuthenticator({
 				db: database.db,
 				clock,
-				requireAgentCredential: () => workbench.credentialRequired(),
+				requireAgentCredential: (handle) => workbench.credentialRequired(handle),
 			}),
 			onError: sessionError,
 		});
