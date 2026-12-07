@@ -1,5 +1,5 @@
 /**
- * 控制面一侧的连接保活：每个 HTTP/2 会话一个探测循环，定期发一个 PING，应答没有按时回来就销毁这个会话
+ * 控制面一侧的连接保活：每个 HTTP/2 会话一个探测循环，定期探测，应答没有按时回来就销毁这个会话
  * （之后走现有的断线路径，见 ./agent-gateway.ts）。不查库，不属于周期任务。
  *
  * 回调绑定的是会话对象，不是 Agent 名：循环只持有这一个会话，只销毁它。同名新连接登记之后，旧会话迟到的超时不会关掉新连接。
@@ -12,7 +12,7 @@ import type { SourceLogLimit } from "./source-log-limit.js";
 export const KEEPALIVE_INTERVAL_MS = 10_000;
 /** 一次探测等应答的时间（控制面自己没有及时处理的时间不算）。 */
 export const KEEPALIVE_TIMEOUT_MS = 10_000;
-/** 单次探测的最长等待：不论观测怎么说都销毁，防止观测本身出错而一直不判。 */
+/** 单次探测的最长等待：不论观测怎么说都销毁。 */
 export const PROBE_HARD_CAP_MS = 60_000;
 
 /** 保活要用到的会话的几个方法（`http2.ServerHttp2Session` 的子集，测试里换成假的）。 */
@@ -114,7 +114,7 @@ export function startSessionKeepalive(
 	schedule();
 }
 
-/** 保活销毁了一条连接时写的那一行日志：同一个来源 10 秒一行，带上省掉的次数。 */
+/** 保活销毁了一条连接时写的那一行日志：同一个来源不重复刷屏，带上省掉的次数。 */
 export function keepaliveLog(
 	limit: SourceLogLimit,
 	log: (message: string) => void,

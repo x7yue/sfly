@@ -1,8 +1,7 @@
 //! Agent 与控制面之间的连接保活（#730）：连接静默中断（对端不再应答、也没有任何错误）之后 Agent 自己发现并重连；
 //! 健康的沉默连接不重连；握手中途静默中断也会重连；连接方式（消息大小上限、构造语义）没有被改变。
 //!
-//! 静默中断用一个进程内的 TCP 代理造出来：开关翻开后，第一条连接两个方向的字节都只收不转，不回 RST、不关；
-//! 之后的连接照常转发。
+//! 静默中断用一个进程内的 TCP 代理造出来：开关翻开后，第一条连接收下字节但不再转发；之后的连接照常转发。
 #![cfg(unix)]
 
 mod support;
@@ -26,10 +25,10 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status, Streaming};
 
-/// 缩短后的探测间隔和超时（毫秒），经隐藏参数交给 Agent 二进制。
+/// 缩短后的探测间隔和超时（毫秒），经只给测试用的参数交给 Agent 二进制。
 const INTERVAL_MS: &str = "300";
 const TIMEOUT_MS: &str = "600";
-/// 一次发现加一次重连在这个时间内必须完成（实际不到两秒；上界只防测试挂死，不是断言的依据）。
+/// 发现并重连的等待上界，只防测试挂死。
 const RECONNECT_WITHIN: Duration = Duration::from_secs(10);
 
 fn short_link() -> Link {
@@ -42,15 +41,14 @@ fn short_link() -> Link {
 
 // ───────────────────────── 静默中断的代理 ─────────────────────────
 
-/// 数服务端方向的 HTTP/2 响应头：模式 A 要等响应头已经转发给客户端（流已经打开）才让连接静默，
-/// 否则这次失败会落成「流没打开」的另一种形状。只看帧头（9 字节），不解析内容。
+/// 数服务端方向已经转发给客户端的响应头：要等流已经打开才让连接静默，否则落成另一种失败。
 #[derive(Default)]
 struct HeadWatcher {
     buffer: Vec<u8>,
 }
 
 impl HeadWatcher {
-    /// 喂进一段服务端发来的字节；返回其中完整出现的、属于某条流的 HEADERS 帧个数。
+    /// 喂进一段服务端发来的字节；返回其中完整出现的响应头个数。
     fn push(&mut self, data: &[u8]) -> usize {
         self.buffer.extend_from_slice(data);
         let mut heads = 0;
@@ -217,7 +215,7 @@ async fn a_healthy_silent_stream_is_not_reconnected_and_stays_usable() {
     cp.hello(0).await;
     cp.ready().await;
 
-    // 假控制面沉默的时间远超过 探测间隔 + 超时（它的 HTTP/2 会自己应答探测）。
+    // 假控制面沉默了很久，但它会自己应答探测。
     tokio::time::sleep(Duration::from_millis(2500)).await;
     assert_eq!(hello_count(&cp), 1, "没有重连");
 
@@ -358,7 +356,7 @@ async fn connect_through_silent_proxy(mode: Mode) -> anyhow::Error {
     };
     let attempt = tokio::spawn(async move { connect(&config, HelloContent::default()).await });
     go_silent_after_hello(mode, &proxy, &hellos).await;
-    // 有界：探测间隔 + 超时之内（实际不到一秒）；上界只防挂死。
+    // 有界返回；上界只防挂死。
     let joined = tokio::time::timeout(Duration::from_secs(5), attempt)
         .await
         .expect("connect 没有在有界时间内返回");
@@ -441,7 +439,7 @@ async fn a_handshake_that_goes_silent_before_the_stream_opened_is_retried() {
 
 // ───────────────────────── 连接方式没有被改变 ─────────────────────────
 
-/// 一条比默认上限小、比测试消息小的上限，和一条大于它的消息。
+/// 构造一条指定大小的派发消息。
 fn assign_of_bytes(total: usize) -> server_message::Body {
     let mut task = stub_task("task-big", "echo", json!({}));
     task.inputs_json = format!("{{\"pad\":\"{}\"}}", "a".repeat(total));
@@ -453,7 +451,7 @@ async fn the_configured_message_limit_is_what_connect_uses() {
     const TWO_MIB: usize = 2 * 1024 * 1024;
     let cp = FakeControlPlane::start().await;
 
-    // 上限覆盖成 1 MiB：2 MiB 的消息被拒。
+    // 把上限调小：超过它的消息被拒。
     let config = Config {
         link: Link {
             max_message_bytes: 1024 * 1024,
@@ -468,7 +466,7 @@ async fn the_configured_message_limit_is_what_connect_uses() {
     let refused = connection.inbound.message().await.unwrap_err();
     assert_eq!(refused.code(), tonic::Code::OutOfRange, "{refused:?}");
 
-    // 默认上限（4 MiB）：同一条消息被收下。
+    // 默认上限：同一条消息被收下。
     let config = Config::new(cp.url.clone(), "agent-default-limit");
     let mut connection = connect(&config, HelloContent::default())
         .await
@@ -482,16 +480,15 @@ async fn the_configured_message_limit_is_what_connect_uses() {
 }
 
 #[test]
-fn the_default_message_limit_is_four_mebibytes() {
+fn the_default_message_limit_is_unchanged() {
     assert_eq!(Link::default().max_message_bytes, 4_194_304);
 }
 
-const USER: &str = "r4user";
-const PASSWORD: &str = "r4pass-7c2e91";
+const USER: &str = "credential-user";
+const PASSWORD: &str = "credential-pass-7c2e91";
 
-/// 基线（改动前的代码）上量出来的行为，这里钉住，改写 `connect` 不能改变它：
-/// 这个构建没有启用 tonic 的 TLS，`https://` 地址和 `http://` 一样按明文拨号（对明文的假控制面能连上）；
-/// 对端不是 gRPC 服务时，错误是「打开流失败」，链上带传输层错误（所以 `unreachable()` 判真）。
+/// 连接地址的现有行为，这里钉住，改写 `connect` 不能改变它：`http://` 和 `https://` 地址的连接结果，
+/// 以及对端不是 gRPC 服务时的错误。
 #[tokio::test]
 async fn http_and_https_addresses_behave_as_before() {
     let cp = FakeControlPlane::start().await;

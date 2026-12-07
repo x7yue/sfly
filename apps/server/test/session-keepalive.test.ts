@@ -65,7 +65,7 @@ describe("连接保活的探测循环", () => {
 	});
 
 	it("探测期间有一段时间没有被及时处理：扣掉之后满了才销毁", () => {
-		// PING 在 10 s 发出；它之后的 2 s 到 5 s 没有被及时处理。
+		// 探测发出之后有一段时间没有被及时处理。
 		const { clock, session } = setup(new ScriptedTiming([[12_000, 15_000]]));
 		clock.advance(INTERVAL);
 		clock.advance(TIMEOUT + 2_999);
@@ -75,12 +75,12 @@ describe("连接保活的探测循环", () => {
 	});
 
 	it("探测期间的长时间无响应不算探测失败：不销毁，应答在恢复之后到仍然健康", () => {
-		// PING 在 10 s 发出，截止 20 s；11 s 到 22 s 没有被及时处理，超时回调在 22 s 才被处理。
+		// 探测发出之后很长一段时间没有被及时处理，超时回调很晚才被处理。
 		const { clock, session } = setup(new ScriptedTiming([[11_000, 22_000]]));
 		clock.advance(INTERVAL);
 		clock.jumpTo(22_000);
 		expect(session.destroyed).toBe(false);
-		// 扣掉之后剩 1 s：还要再等 9 s，不是马上销毁，也不是永远不判。
+		// 扣掉之后时间还不够：还要再等，不是马上销毁，也不是永远不判。
 		expect(clock.pending).toBe(1);
 		clock.jumpTo(22_100);
 		session.ack(0);
@@ -97,11 +97,11 @@ describe("连接保活的探测循环", () => {
 		expect(clock.pending).toBe(1);
 		clock.advance(INTERVAL);
 		expect(session.pings).toHaveLength(2);
-		// 第 2 轮在途：它的超时定时器还在。
+		// 新一轮在途：它的超时定时器还在。
 		expect(clock.pending).toBe(1);
 		session.ack(0);
 		expect(clock.pending).toBe(1);
-		// 第 2 轮仍然在它的时限销毁（旧应答没有把它的定时器清掉）。
+		// 新一轮仍然在它的时限销毁（旧应答没有把它的定时器清掉）。
 		clock.advance(TIMEOUT);
 		expect(session.destroyed).toBe(true);
 	});

@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { AgentAuthenticator } from "../src/agents/agent-auth.js";
 import { AgentCredentialService } from "../src/agents/agent-credentials.js";
 import { AgentHub } from "../src/agents/agent-hub.js";
+import { connectionBlock } from "../src/agents/dispatch-gate.js";
 import { openDatabase } from "../src/db/database.js";
 import {
 	type AgentGatewayServer,
@@ -29,7 +30,7 @@ import { createTestDatabase, type TestDatabase } from "./support/test-database.j
 const INTERVAL_MS = 150;
 const TIMEOUT_MS = 300;
 
-/** 数探测间隔定时器被设了多少次（每一轮探测应答之后设一次），再交给真实的时钟。 */
+/** 数探测间隔定时器被设了多少次，再交给真实的时钟。 */
 function countingClock(intervalMs: number) {
 	const counter = { rounds: 0 };
 	const clock: KeepaliveClock = {
@@ -155,7 +156,7 @@ describe("Agent 网关的连接保活", () => {
 		);
 		cleanups.push(() => agent.disconnect());
 
-		// 探测来回了好几轮（每一轮应答之后才会设下一轮的定时器）。
+		// 探测来回了多次。
 		await eventually(() => expect(counter.rounds).toBeGreaterThanOrEqual(8), 8000);
 
 		expect(destroyed).toEqual([]);
@@ -227,6 +228,9 @@ describe("Agent 网关的连接保活", () => {
 		cleanups.push(() => fresh.disconnect());
 		const newConnection = hub.connection(ref("replaced"));
 		expect(newConnection).not.toBe(oldConnection);
+		// 新连接准备好环境（和引擎收到第一次心跳时一样），派发的闸门放行它。
+		expect(newConnection?.heartbeat()).toBe(true);
+		expect(connectionBlock(newConnection, false)).toBeNull();
 		const setsBefore = rounds.acked;
 
 		// 两边都发出探测；新连接的应答真的回来，旧连接的不会。
@@ -236,13 +240,16 @@ describe("Agent 网关的连接保活", () => {
 		probeClock.advance(1500);
 
 		await eventually(() => expect(destroyed).toHaveLength(1));
-		// 新连接照常收得到控制面推的消息（销毁的是别的会话时，这条消息才到得了）。
-		const before = fresh.received.length;
-		newConnection?.outbox.push(
-			create(ServerMessageSchema, { body: { case: "welcome", value: {} } }),
-		);
-		await eventually(() => expect(fresh.received.length).toBeGreaterThan(before));
+		// 同一条新连接仍然准备好、闸门仍然放行，并且经连接的发送收得到控制面推的消息
+		// （销毁的是别的会话时，这条消息才到得了）。
 		expect(hub.connection(ref("replaced"))).toBe(newConnection);
+		expect(newConnection?.ready).toBe(true);
+		expect(connectionBlock(hub.connection(ref("replaced")), false)).toBeNull();
+		const before = fresh.received.length;
+		expect(
+			newConnection?.send(create(ServerMessageSchema, { body: { case: "welcome", value: {} } })),
+		).toBe("sent");
+		await eventually(() => expect(fresh.received.length).toBeGreaterThan(before));
 		expect(newConnection?.closed).toBe(false);
 		expect(await statusOf("replaced")).toBe("online");
 	});
@@ -258,7 +265,7 @@ describe("Agent 网关的连接保活", () => {
 			},
 			clear: (handle) => probeClock.clear(handle),
 		};
-		// 探测在 1000 发出，到 7000 才被处理。
+		// 探测发出之后很久才被处理。
 		const { gateway, destroyed } = await startGateway({
 			keepalive: {
 				intervalMs: 1000,

@@ -372,8 +372,7 @@ fn unreachable(error: &anyhow::Error) -> bool {
     })
 }
 
-/// 流打开之后连接中途断了：tonic 在本地生成带原因的 `Unknown` 状态，链上没有 `transport::Error`；
-/// 控制面自己发回来的状态没有原因。
+/// 连接中途断了时 tonic 在本地生成的、带原因的状态；控制面自己发回来的状态没有原因。
 fn from_transport(status: &tonic::Status) -> bool {
     std::error::Error::source(status).is_some()
 }
@@ -491,7 +490,7 @@ mod tests {
         assert!(rejection(&anyhow::anyhow!("connect refused")).is_none());
     }
 
-    /// 连接中途静默中断时 tonic 在本地生成的状态：`Unknown`，带传输层的原因。
+    /// 连接中途断了时在本地生成的状态，带传输层的原因。
     fn local_status_with_cause() -> tonic::Status {
         let mut status =
             tonic::Status::unknown("h2 protocol error: error reading a body from connection");

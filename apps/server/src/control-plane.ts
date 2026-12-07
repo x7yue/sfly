@@ -724,7 +724,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 					`sfly: ${agent === undefined ? `来源地址 ${source} 的连接（握手之前）` : `Agent ${agent}`}发来的消息超过上限（声明 ${size} 字节，上限 ${limit} 字节），关闭这条连接${skipped}`,
 				);
 			},
-			// 保活销毁了没有应答的连接：同一个来源 10 秒一行。
+			// 保活销毁了没有应答的连接：写一行日志，同一个来源不重复刷屏。
 			onKeepaliveDestroyed: keepaliveLog(new SourceLogLimit(10_000, 1000), logError, () =>
 				clock.now().getTime(),
 			),

@@ -368,7 +368,7 @@ impl ShutdownSignals {
     }
 }
 
-/// 三个只给测试用的时间参数（毫秒）换成 [`sfly_agent::Link`]；0 毫秒会让探测立刻超时，至少 1 毫秒。
+/// 三个只给测试用的时间参数换成 [`sfly_agent::Link`]；取值不会是零。
 fn link_from(
     keepalive_interval_ms: u64,
     keepalive_timeout_ms: u64,
@@ -387,7 +387,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zero_millisecond_link_values_are_raised_to_one() {
+    fn zero_link_values_are_raised() {
         let link = link_from(0, 0, 0);
         assert_eq!(link.keepalive_interval, Duration::from_millis(1));
         assert_eq!(link.keepalive_timeout, Duration::from_millis(1));

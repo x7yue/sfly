@@ -1,5 +1,5 @@
-// 真实的 HTTP/2 客户端和网关自己的保活同时在一条已认证的空闲流上跑：客户端每 5 秒发一个 PING，连续四轮，
-// 每个都有应答、没有 GOAWAY、会话上没有错误；之后同一条流还能收到控制面推的消息。
+// 真实的 HTTP/2 客户端和网关自己的保活同时在一条已认证的空闲流上跑：客户端的每个探测都有应答，
+// 没有 GOAWAY、会话上没有错误；之后同一条流还能收到控制面推的消息。
 import { connect as connectHttp2 } from "node:http2";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { AgentMessageSchema, ServerMessageSchema } from "@sfly/proto";
@@ -21,7 +21,7 @@ const NAME = "ping-compat";
 const CLIENT_PING_INTERVAL_MS = 5000;
 const CLIENT_PING_ROUNDS = 4;
 
-/** gRPC 的一条消息：1 字节标志、4 字节长度、内容。 */
+/** 把内容封成 gRPC 的一条消息。 */
 function frame(payload: Uint8Array): Buffer {
 	const bytes = Buffer.alloc(5 + payload.length);
 	bytes.writeUInt32BE(payload.length, 1);
@@ -47,7 +47,7 @@ describe("真实的 HTTP/2 探测和网关保活并存", () => {
 			port: 0,
 			hub,
 			authenticator: new AgentAuthenticator({ db: database.db, clock }),
-			// 网关自己的探测在这四轮里也在跑。
+			// 网关自己的探测在这期间也在跑。
 			keepalive: { intervalMs: 2000, timeoutMs: 2000 },
 		});
 		token = (
@@ -60,7 +60,7 @@ describe("真实的 HTTP/2 探测和网关保活并存", () => {
 		await testDb.drop();
 	});
 
-	// 用例自己的超时：四轮每轮 5 秒，比全局的 20 秒长。
+	// 用例自己的超时：比全局的长。
 	it("客户端的每个 PING 都有应答，没有 GOAWAY 和错误，流之后仍然可用", async () => {
 		const session = connectHttp2(new URL(gateway.url));
 		const events: string[] = [];

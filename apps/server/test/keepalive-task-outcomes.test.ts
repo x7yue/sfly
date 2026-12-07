@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_PROJECT } from "../src/projects/project-id.js";
 import { ApiClient } from "./support/api-client.js";
+import { queryRows } from "./support/assign-size-fixture.js";
 import { eventually } from "./support/eventually.js";
 import {
 	type AssignedTask,
@@ -19,6 +20,8 @@ import { startTestControlPlane, type TestControlPlane } from "./support/test-con
 const SECOND = 1000;
 /** 控制面默认的任务租约。 */
 const LEASE = 30 * SECOND;
+/** 节点默认的排队时限。 */
+const QUEUE_TIMEOUT = 10 * 60 * SECOND;
 
 const orchestration = {
 	default_agent: "agent-a",
@@ -84,6 +87,15 @@ describe("连接丢失之后任务的结局", () => {
 		const { agents: list } = (await res.json()) as { agents: { name: string; status: string }[] };
 		return list.find((a) => a.name === "agent-a")?.status;
 	};
+	/** 这次运行里节点 a 最近一次尝试的租约到期时间（毫秒）。 */
+	const leaseOf = async (runId: string) => {
+		const [row] = await queryRows<{ lease_expires_at: Date | null }>(
+			cp.database.url,
+			"select lease_expires_at from tasks where run_id = $1 and node_id = 'a' order by attempt desc limit 1",
+			[runId],
+		);
+		return row?.lease_expires_at?.getTime();
+	};
 	const attempts = async (runId: string) =>
 		(await api.node(runId, "a")).attempts.map((t) => [t.attempt, t.status, t.error?.kind]);
 
@@ -91,12 +103,16 @@ describe("连接丢失之后任务的结局", () => {
 		const agent = await connect();
 		const runId = await api.triggerOk(await api.orchestrationWith(orchestration));
 		const task = await agent.nextAssign();
+		const leaseBefore = await leaseOf(runId);
 		await lose(agent);
 
 		clock.advance(LEASE - 5 * SECOND);
-		const back = await connect([task]);
+		// 重连之后先不发心跳：此刻租约只可能是 Hello 续的。
+		const back = await connect([task], { preparing: true });
 		expect(back.dispositions[task.taskId]).toBe("continue");
-		// 重连的心跳续了约：再过一个租约减一点也不过期。
+		expect(await leaseOf(runId)).toBe(clock.now().getTime() + LEASE);
+		expect(await leaseOf(runId)).toBeGreaterThan(leaseBefore ?? Number.POSITIVE_INFINITY);
+		await back.ready();
 		clock.advance(LEASE - 5 * SECOND);
 		await back.heartbeat();
 		clock.advance(LEASE - 5 * SECOND);
@@ -108,7 +124,7 @@ describe("连接丢失之后任务的结局", () => {
 		expect(await attempts(runId)).toHaveLength(1);
 	});
 
-	it("租约先过期、扫描先到：以 agent_lost 失败并排第 2 次尝试；之后重连的 Hello 放弃第 1 次，第 2 次在准备好之后才派发", async () => {
+	it("租约先过期、扫描先到：以 agent_lost 失败并排下一次尝试；之后重连的 Hello 放弃旧的尝试，新的尝试在准备好之后才派发", async () => {
 		const agent = await connect();
 		const runId = await api.triggerOk(await api.orchestrationWith(orchestration));
 		const first = await agent.nextAssign();
@@ -140,7 +156,7 @@ describe("连接丢失之后任务的结局", () => {
 		await agent.expectNoAssign();
 		await lose(agent);
 
-		// 租约一秒也没有过：第 1 次尝试立即判丢，第 2 次在 Agent 准备好之前一直排着。
+		// 租约一秒也没有过：旧的尝试立即判丢，新的尝试在 Agent 准备好之前一直排着。
 		const back = await connect([], { preparing: true });
 		await eventually(async () =>
 			expect(await attempts(runId)).toEqual([
@@ -159,12 +175,16 @@ describe("连接丢失之后任务的结局", () => {
 		const task = await first.nextAssign();
 		await lose(first);
 
-		// 重连后还在准备环境（没有发过心跳）：过了几个租约，任务仍然是第 1 次尝试、在运行。
+		// 重连后还在准备环境（没有发过心跳）：过了几个租约，任务仍然是原来的尝试、在运行。
 		const preparing = await connect([task], { preparing: true });
 		expect(preparing.dispositions[task.taskId]).toBe("continue");
-		clock.advance(2 * LEASE + SECOND);
-		await preparing.expectNoCancel();
+		// 另一个排队的任务排到了超时：同一次周期扫描会处理它。它失败，就说明这次扫描已经完成、并且看过了准备中的任务。
+		const control = await api.triggerOk(await api.orchestrationWith(orchestration));
+		expect(await attempts(control)).toEqual([[1, "queued", undefined]]);
+		clock.advance(QUEUE_TIMEOUT + SECOND);
+		await eventually(async () => expect((await attempts(control))[0]?.[1]).toBe("failed"));
 		expect(await attempts(runId)).toEqual([[1, "running", undefined]]);
+		await preparing.expectNoCancel();
 
 		// 准备环境时又丢了连接：不再算准备中，过一个租约照常判丢。
 		await lose(preparing);
