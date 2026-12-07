@@ -534,7 +534,7 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 	router.service(AgentGateway, gatewayService(options));
 	const routes = new Map(router.handlers.map((route) => [route.requestPath, route] as const));
 	const contextValues = (req: http2.Http2ServerRequest) => {
-		const session = req.stream.session;
+		const session = req.stream.session as http2.ServerHttp2Session | undefined;
 		return createContextValues()
 			.set(remoteAddressKey, req.socket.remoteAddress)
 			.set(handshakeDoneKey, () => session && settle(session))
