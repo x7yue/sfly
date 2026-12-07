@@ -5,9 +5,7 @@ import {
 	nodeNameWithId,
 	queueTimeoutProblem,
 	ResolveBudget,
-	type ResolveScope,
 	referenceProblem,
-	resolveInputs,
 } from "@sfly/orchestration";
 import type { AgentMessage } from "@sfly/proto";
 import {
@@ -55,7 +53,7 @@ import {
 	type StopSubflowNode,
 } from "./chain.js";
 import { type DispatchDeps, DispatchProtocol, type UpdateNowOutcome } from "./dispatch-protocol.js";
-import { loadEarlierOutputs } from "./earlier-outputs.js";
+import { type EarlierScope, loadEarlierOutputs, resolveInputsIn } from "./earlier-outputs.js";
 import { hasFinalFailure, isAlways } from "./failures.js";
 import { chainInstanceId } from "./ids.js";
 import { fillParams } from "./params.js";
@@ -614,7 +612,11 @@ export class Engine implements AgentSessionHandler {
 		let params: Record<string, unknown> = {};
 		try {
 			const scope = await this.#scope(step, run, chain, plan, index, node.params);
-			const given = resolveInputs(node.params, scope, new ResolveBudget(MAX_SERVER_MESSAGE_BYTES));
+			const given = resolveInputsIn(
+				node.params,
+				scope,
+				new ResolveBudget(MAX_SERVER_MESSAGE_BYTES),
+			);
 			const mapped = await this.deps.masking.refDefaults(step, run, subflow.entry.params, given);
 			const filled = fillParams(subflow.entry.params, mapped);
 			if ("errors" in filled) {
@@ -850,11 +852,11 @@ export class Engine implements AgentSessionHandler {
 		plan: ChainPlan,
 		index: number,
 		inputs: Record<string, unknown>,
-	): Promise<ResolveScope> {
+	): Promise<EarlierScope> {
 		const earlierIds = plan.nodes.slice(0, index).map((n) => n.id);
 		const node = plan.nodes[index];
 		const missingAsNull = node !== undefined && isAlways(node);
-		const { earlierOutputs, taskIds } = await loadEarlierOutputs(
+		const { earlierOutputs, taskIds, over } = await loadEarlierOutputs(
 			step.tx,
 			chain.id,
 			earlierIds,
@@ -862,7 +864,7 @@ export class Engine implements AgentSessionHandler {
 			missingAsNull,
 		);
 		const scope = { params: chain.params, earlierOutputs, missingAsNull };
-		return this.deps.masking.rawScope(step, run, chain.id, scope, taskIds);
+		return { ...(await this.deps.masking.rawScope(step, run, chain.id, scope, taskIds)), over };
 	}
 
 	/** 链上是否已有节点最终失败（含 always 节点）。 */

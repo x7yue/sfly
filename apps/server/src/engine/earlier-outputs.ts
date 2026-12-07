@@ -1,14 +1,161 @@
 // 前面节点的输出：派发时给输入解析用的作用域。
-import { referencedNodeIds } from "@sfly/orchestration";
-import { and, eq, inArray } from "drizzle-orm";
+import {
+	type InputsTooLargeReason,
+	type ResolveBudget,
+	type ResolveScope,
+	referencedOutputKeys,
+	resolveInputs,
+} from "@sfly/orchestration";
+import { MAX_SERVER_MESSAGE_BYTES } from "@sfly/schema";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Tx } from "../db/database.js";
 import { tasks } from "../db/schema.js";
+
+/** 取值见 earlier-outputs-sizes.test.ts。 */
+export const VALUE_SIZE_BASE = 8;
+export const VALUE_SIZE_DIVISOR = 8;
+export const TEXT_SIZE_FACTOR = 8;
 
 export interface EarlierOutputs {
 	/** 节点 ID → 输出；没有输出的是空对象。 */
 	earlierOutputs: Map<string, Record<string, unknown>>;
 	/** 节点 ID → 成功的任务 ID。 */
 	taskIds: Map<string, string>;
+	/** 这个输入装不下。 */
+	over: InputsTooLargeReason | undefined;
+}
+
+export interface EarlierScope extends ResolveScope {
+	/** 这个输入装不下：派发按「输入太大」失败。 */
+	readonly over?: InputsTooLargeReason | undefined;
+}
+
+/** 解析输入；`scope.over` 有值时按「输入太大」失败。 */
+export function resolveInputsIn(
+	inputs: Record<string, unknown>,
+	scope: EarlierScope,
+	budget: ResolveBudget,
+): Record<string, unknown> {
+	if (scope.over !== undefined) throw budget.overflow(scope.over);
+	return resolveInputs(inputs, scope, budget);
+}
+
+/** 数据库能存的键。 */
+function storable(key: string): boolean {
+	for (let i = 0; i < key.length; i++) {
+		const code = key.charCodeAt(i);
+		if (code === 0) return false;
+		if (code >= 0xd800 && code <= 0xdbff) {
+			const next = key.charCodeAt(i + 1);
+			if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+			i++;
+		} else if (code >= 0xdc00 && code <= 0xdfff) return false;
+	}
+	return true;
+}
+
+/**
+ * 被引用的 (节点, 键) 的值。
+ */
+function earlierOutputsQuery(
+	tx: Tx,
+	chainInstanceId: string,
+	refs: ReadonlyMap<string, ReadonlyMap<string, number>>,
+	limit: number,
+) {
+	const wire = Object.fromEntries(
+		[...refs].map(([node, keys]) => [node, Object.fromEntries(keys)]),
+	);
+	const textCap = limit * TEXT_SIZE_FACTOR;
+
+	// 带别名的列在 CTE 之间不带表名，所以别名在整条语句里不重名。
+	const wanted = tx.$with("wanted").as(
+		tx
+			.select({
+				nodeId: sql<string>`n.key`.as("wanted_node"),
+				key: sql<string>`k.key`.as("wanted_key"),
+				cnt: sql<string>`k.cnt::bigint`.as("wanted_cnt"),
+			})
+			.from(sql`jsonb_each(${JSON.stringify(wire)}::jsonb) as n(key, val)`)
+			.crossJoinLateral(sql`jsonb_each_text(n.val) as k(key, cnt)`),
+	);
+	const picks = tx
+		.select({ sub: sql<unknown>`jsonb_object_agg(e.key, e.value)`.as("sub") })
+		.from(
+			sql`jsonb_each(case when jsonb_typeof(${tasks.outputs}) = 'object' then ${tasks.outputs} else '{}'::jsonb end) as e`,
+		)
+		.where(
+			inArray(
+				sql`e.key`,
+				tx.select({ key: wanted.key }).from(wanted).where(eq(wanted.nodeId, tasks.nodeId)),
+			),
+		)
+		.as("s");
+	const perTask = tx.$with("per_task").as(
+		tx
+			.select({ id: tasks.id, nodeId: tasks.nodeId, sub: picks.sub })
+			.from(tasks)
+			.crossJoinLateral(picks)
+			.where(
+				and(
+					eq(tasks.chainInstanceId, chainInstanceId),
+					eq(tasks.status, "success"),
+					inArray(tasks.nodeId, tx.select({ nodeId: wanted.nodeId }).from(wanted)),
+				),
+			),
+	);
+	const picked = tx.$with("picked").as(
+		tx
+			.select({
+				id: sql<string>`${perTask.id}::text`.as("id"),
+				nodeId: perTask.nodeId,
+				key: wanted.key,
+				cnt: wanted.cnt,
+				present: sql<boolean>`coalesce(${perTask.sub} ? ${wanted.key}, false)`.as("present"),
+				v: sql<unknown>`${perTask.sub} -> ${wanted.key}`.as("v"),
+			})
+			.from(perTask)
+			.innerJoin(wanted, eq(perTask.nodeId, wanted.nodeId)),
+	);
+	const sized = tx.$with("sized").as(
+		tx
+			.select({
+				id: picked.id,
+				nodeId: picked.nodeId,
+				key: picked.key,
+				cnt: picked.cnt,
+				present: picked.present,
+				vt: sql<string | null>`${picked.v}::text`.as("vt"),
+				lb: sql<number>`case when not ${picked.present} then 0
+					when jsonb_typeof(${picked.v}) = 'string' then octet_length(${picked.v} #>> '{}')
+					when jsonb_typeof(${picked.v}) in ('array', 'object')
+						then greatest(0, (pg_column_size(${picked.v}) - ${VALUE_SIZE_BASE}::int) / ${VALUE_SIZE_DIVISOR}::int)
+					when jsonb_typeof(${picked.v}) = 'number' then 1
+					else 4 end`.as("lb"),
+			})
+			.from(picked),
+	);
+	const totals = tx.$with("totals").as(
+		tx
+			.select({
+				lbsum: sql<string>`coalesce(sum(${sized.cnt} * ${sized.lb}), 0)`.as("lbsum"),
+				tsum: sql<string>`coalesce(sum(octet_length(${sized.vt})), 0)`.as("tsum"),
+			})
+			.from(sized),
+	);
+	const over = sql<boolean>`(${totals.lbsum} > ${limit}::bigint or ${totals.tsum} > ${textCap}::bigint)`;
+	return tx
+		.with(wanted, perTask, picked, sized, totals)
+		.select({
+			over: over.as("over"),
+			id: sized.id,
+			nodeId: sized.nodeId,
+			key: sized.key,
+			present: sized.present,
+			vt: sized.vt,
+		})
+		.from(totals)
+		.leftJoin(sized, sql`not ${over}`);
 }
 
 /**
@@ -21,24 +168,66 @@ export async function loadEarlierOutputs(
 	earlierIds: readonly string[],
 	inputs: Record<string, unknown>,
 	missingAsNull: boolean,
+	limit: number = MAX_SERVER_MESSAGE_BYTES,
 ): Promise<EarlierOutputs> {
-	const referenced = referencedNodeIds(inputs);
-	const nodeIds = earlierIds.filter((id) => referenced.has(id));
-	const done = nodeIds.length
-		? await tx
-				.select({ id: tasks.id, nodeId: tasks.nodeId, outputs: tasks.outputs })
-				.from(tasks)
-				.where(
-					and(
-						eq(tasks.chainInstanceId, chainInstanceId),
-						inArray(tasks.nodeId, [...nodeIds]),
-						eq(tasks.status, "success"),
-					),
-				)
-		: [];
-	const earlierOutputs = new Map(done.map((d) => [d.nodeId, d.outputs ?? {}]));
-	if (missingAsNull) {
-		for (const id of nodeIds) if (!earlierOutputs.has(id)) earlierOutputs.set(id, {});
+	const earlierOutputs = new Map<string, Record<string, unknown>>();
+	const taskIds = new Map<string, string>();
+	const referenced = referencedOutputKeys(inputs);
+	if (referenced.over !== undefined) return { earlierOutputs, taskIds, over: referenced.over };
+
+	const earlier = new Set(earlierIds);
+	const wanted = new Map<string, Map<string, number>>();
+	// 只确认节点有没有成功的任务。
+	const bare: string[] = [];
+	for (const [node, keys] of referenced.nodes) {
+		if (!earlier.has(node)) continue;
+		const kept = new Map([...keys].filter(([key]) => storable(key)));
+		if (kept.size > 0) wanted.set(node, kept);
+		else bare.push(node);
 	}
-	return { earlierOutputs, taskIds: new Map(done.map((d) => [d.nodeId, d.id])) };
+
+	if (wanted.size > 0) {
+		const rows = await earlierOutputsQuery(tx, chainInstanceId, wanted, limit);
+		if (rows.some((row) => row.over)) return { earlierOutputs, taskIds, over: "resolved" };
+		for (const row of rows) {
+			if (row.id === null) continue;
+			const node = row.nodeId as string;
+			let target = earlierOutputs.get(node);
+			if (target === undefined) {
+				target = {};
+				earlierOutputs.set(node, target);
+				taskIds.set(node, row.id);
+			}
+			if (row.present === true) {
+				Object.defineProperty(target, row.key as string, {
+					value: JSON.parse(row.vt as string),
+					enumerable: true,
+					writable: true,
+					configurable: true,
+				});
+			}
+		}
+	}
+	if (bare.length > 0) {
+		const done = await tx
+			.select({ id: tasks.id, nodeId: tasks.nodeId })
+			.from(tasks)
+			.where(
+				and(
+					eq(tasks.chainInstanceId, chainInstanceId),
+					eq(tasks.status, "success"),
+					inArray(tasks.nodeId, bare),
+				),
+			);
+		for (const row of done) {
+			earlierOutputs.set(row.nodeId, {});
+			taskIds.set(row.nodeId, row.id);
+		}
+	}
+	if (missingAsNull) {
+		for (const node of [...wanted.keys(), ...bare]) {
+			if (!earlierOutputs.has(node)) earlierOutputs.set(node, {});
+		}
+	}
+	return { earlierOutputs, taskIds, over: undefined };
 }

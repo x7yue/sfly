@@ -6,6 +6,7 @@ import {
 	ResolveBudget,
 	type ResolveScope,
 	referencedNodeIds,
+	referencedOutputKeys,
 	resolveInputs,
 } from "../src/index.js";
 import { everyShortInput, randomInputs } from "./support/reference-inputs.js";
@@ -29,6 +30,8 @@ const ids = (inputs: unknown, limit?: number): string[] =>
 
 class Asked extends Map<string, Record<string, unknown>> {
 	readonly ids = new Set<string>();
+	/** 节点 → 键 → 被查的次数。 */
+	readonly keys = new Map<string, Map<string, number>>();
 	readonly known: ReadonlySet<string> | undefined;
 	constructor(known?: ReadonlySet<string>) {
 		super();
@@ -36,7 +39,18 @@ class Asked extends Map<string, Record<string, unknown>> {
 	}
 	override get(id: string): Record<string, unknown> | undefined {
 		this.ids.add(id);
-		return this.known === undefined || this.known.has(id) ? {} : undefined;
+		if (this.known !== undefined && !this.known.has(id)) return undefined;
+		const keys = this.keys.get(id) ?? new Map<string, number>();
+		this.keys.set(id, keys);
+		return new Proxy(
+			{},
+			{
+				getOwnPropertyDescriptor: (_target, key) => {
+					if (typeof key === "string") keys.set(key, (keys.get(key) ?? 0) + 1);
+					return undefined;
+				},
+			},
+		);
 	}
 }
 
@@ -44,7 +58,11 @@ function resolveAsked(
 	inputs: Record<string, unknown>,
 	limit = INPUT_TEMPLATE_MAX_CHARS,
 	known?: ReadonlySet<string>,
-): { ids: Set<string>; error: Error | undefined } {
+): {
+	ids: Set<string>;
+	keys: Map<string, Map<string, number>>;
+	error: Error | undefined;
+} {
 	const earlierOutputs = new Asked(known);
 	const params = new Proxy(
 		{},
@@ -61,10 +79,14 @@ function resolveAsked(
 		if (!(error instanceof InvalidReferenceError)) throw error;
 		failed = error;
 	}
-	return { ids: earlierOutputs.ids, error: failed };
+	return { ids: earlierOutputs.ids, keys: earlierOutputs.keys, error: failed };
 }
 
 const KNOWN: ReadonlySet<string> = new Set(["a", "b", "c", "d"]);
+
+/** 节点 → 键 → 次数，排好序方便比较。 */
+const flat = (nodes: Map<string, Map<string, number>>): string[] =>
+	[...nodes].flatMap(([node, keys]) => [...keys].map(([key, n]) => `${node}.${key}=${n}`)).sort();
 
 /** 存在的前面节点是 `nodes` 时的解析结果：值，或错误的类型和说明。 */
 function outcome(inputs: Record<string, unknown>, nodes: Iterable<string>, limit: number): string {
@@ -130,6 +152,53 @@ describe("输入里引用到的节点", () => {
 		expect(ids({ v: "${{ nodes.a.outputs.k }} y }}" })).toEqual(["a"]);
 		expect(ids({ v: "${{ nodes.__proto__.outputs.constructor }}" })).toEqual(["__proto__"]);
 	});
+
+	it("列出输入里引用到的节点和键 (i)", () => {
+		const keys = (inputs: unknown): string[] => flat(referencedOutputKeys(inputs).nodes);
+		expect(keys({ v: "${{ nodes.a.outputs.k }}" })).toEqual(["a.k=1"]);
+		const several = "x ${{ nodes.a.outputs.k }} y ${{ nodes.b.outputs.k }} ${{nodes.a.outputs.z}}";
+		expect(keys({ v: several })).toEqual(["a.k=1", "a.z=1", "b.k=1"]);
+		const nested = ["${{ nodes.c.outputs.k }}", { w: ["${{ nodes.c.outputs.m }}-1"] }];
+		expect(keys({ v: nested })).toEqual(["c.k=1", "c.m=1"]);
+		expect(keys({ v: "${{ params.a }}", w: "${{ run.state }}", x: 1, y: null })).toEqual([]);
+		expect(keys({ "${{ nodes.a.outputs.k }}": "x" })).toEqual([]);
+		const special = ["__proto__", "constructor", "toString", "a-b", "é"];
+		const text = special.map((key) => `\${{ nodes.n.outputs.${key} }}`);
+		expect(keys({ v: text })).toEqual(special.map((key) => `n.${key}=1`).sort());
+		expect(referencedOutputKeys({ v: "${{ nodes.a.outputs.k }}" }).over).toBeUndefined();
+	});
+
+	it("列出输入里引用到的节点和键 (ii)", () => {
+		let compared = 0;
+		let resolved = 0;
+		const check = (text: string): void => {
+			for (const input of shapes(text)) {
+				const wanted = referencedOutputKeys(input);
+				const asked = resolveAsked(input);
+				const label = JSON.stringify(input);
+				expect([...wanted.nodes.keys()].sort(), label).toEqual(
+					[...referencedNodeIds(input)].sort(),
+				);
+				for (const [node, keys] of asked.keys) {
+					for (const [key, count] of keys) {
+						const listed = wanted.nodes.get(node)?.get(key) ?? 0;
+						expect(count, `${label} ${node}.${key}`).toBeLessThanOrEqual(listed);
+					}
+				}
+				if (asked.error === undefined) {
+					expect(flat(wanted.nodes), label).toEqual(flat(asked.keys));
+					resolved++;
+				}
+				compared++;
+			}
+		};
+		for (const text of everyShortInput(5, FRAGMENTS)) check(text);
+		for (const text of randomInputs(3000, FRAGMENTS)) check(text);
+		const same = Array.from({ length: 7 }, () => ref("a"));
+		expect(flat(referencedOutputKeys({ v: same }).nodes)).toEqual(["a.k=7"]);
+		expect(compared).toBeGreaterThan(100_000);
+		expect(resolved).toBeGreaterThan(10_000);
+	}, 60_000);
 
 	it("不合法的引用", () => {
 		const bad = [

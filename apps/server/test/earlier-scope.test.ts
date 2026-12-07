@@ -1,10 +1,18 @@
 // 节点输入引用前面节点的输出。
-import { InvalidReferenceError, ResolveBudget, resolveInputs } from "@sfly/orchestration";
+import {
+	InputsTooLargeError,
+	InvalidReferenceError,
+	ResolveBudget,
+} from "@sfly/orchestration";
 import { MAX_SERVER_MESSAGE_BYTES, SECRET_MASK } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { databaseOn, openDatabase } from "../src/db/database.js";
 import { CheckedPool } from "../src/db/transaction-context.js";
-import { loadEarlierOutputs } from "../src/engine/earlier-outputs.js";
+import {
+	type EarlierScope,
+	loadEarlierOutputs,
+	resolveInputsIn,
+} from "../src/engine/earlier-outputs.js";
 import { ApiClient } from "./support/api-client.js";
 import { queryRows } from "./support/assign-size-fixture.js";
 import { echo, orchestration, param, spawn } from "./support/chains.js";
@@ -21,6 +29,7 @@ interface ScopeCase {
 	earlierOutputs: Map<string, Record<string, unknown>>;
 	taskIds: Map<string, string>;
 	always: boolean;
+	over?: EarlierScope["over"];
 }
 
 /** 入口节点 + 若干 stub/echo 包节点串成的单链。 */
@@ -49,11 +58,9 @@ const SUCCEEDED: Record<string, Record<string, unknown>> = {
 	f: { v: "F" },
 };
 
-const isNode = (value: unknown): boolean => typeof value === "string" && NODES.includes(value);
-
 interface Sample {
-	/** 输入里引用到的节点。 */
-	refs: string[];
+	/** 输入里引用到的（节点，键），每处引用一项。 */
+	uses: Array<[string, string]>;
 	inputs: Record<string, unknown>;
 }
 
@@ -61,21 +68,43 @@ function samples(): Sample[] {
 	const ref = (node: string, key: string) => `\${{ nodes.${node}.outputs.${key} }}`;
 	const names = [...NODES, "ghost"];
 	const result: Sample[] = [
-		{ refs: [], inputs: { x: 1 } },
-		{ refs: [], inputs: { "${{ nodes.a.outputs.v }}": "x" } },
+		{ uses: [], inputs: { x: 1 } },
+		{ uses: [], inputs: { "${{ nodes.a.outputs.v }}": "x" } },
 	];
 	const all: Record<string, unknown> = {};
+	const allUses: Array<[string, string]> = [];
 	for (const node of names) {
 		for (const key of ["v", "w", "missing"]) {
-			result.push({ refs: [node], inputs: { x: ref(node, key) } });
-			result.push({ refs: [node], inputs: { x: `p ${ref(node, key)} q` } });
-			result.push({ refs: [node], inputs: { x: [{ y: ref(node, key) }] } });
+			result.push({ uses: [[node, key]], inputs: { x: ref(node, key) } });
+			result.push({ uses: [[node, key]], inputs: { x: `p ${ref(node, key)} q` } });
+			result.push({ uses: [[node, key]], inputs: { x: [{ y: ref(node, key) }] } });
 			all[`${node}_${key}`] = ref(node, key);
+			allUses.push([node, key]);
 		}
 	}
-	result.push({ refs: names, inputs: all });
-	result.push({ refs: ["a", "c"], inputs: { x: ref("a", "v"), y: [ref("c", "w")] } });
-	result.push({ refs: ["b", "d"], inputs: { x: `p ${ref("b", "v")}`, y: { z: ref("d", "w") } } });
+	result.push({ uses: allUses, inputs: all });
+	result.push({
+		uses: [
+			["a", "v"],
+			["c", "w"],
+		],
+		inputs: { x: ref("a", "v"), y: [ref("c", "w")] },
+	});
+	result.push({
+		uses: [
+			["b", "v"],
+			["d", "w"],
+		],
+		inputs: { x: `p ${ref("b", "v")}`, y: { z: ref("d", "w") } },
+	});
+	result.push({
+		uses: [
+			["a", "v"],
+			["a", "v"],
+			["a", "w"],
+		],
+		inputs: { x: ref("a", "v"), y: `${ref("a", "v")}${ref("a", "w")}` },
+	});
 	return result;
 }
 
@@ -238,10 +267,10 @@ describe("前面节点的输出", () => {
 		const chainId = await finishedChain();
 		const outcome = (inputs: Record<string, unknown>, scope: ScopeCase): string => {
 			try {
-				const { earlierOutputs, always } = scope;
-				const given = { params: {}, earlierOutputs, missingAsNull: always };
+				const { earlierOutputs, always, over } = scope;
+				const given = { params: {}, earlierOutputs, missingAsNull: always, over };
 				const budget = new ResolveBudget(MAX_SERVER_MESSAGE_BYTES);
-				return JSON.stringify({ value: resolveInputs(inputs, given, budget) });
+				return JSON.stringify({ value: resolveInputsIn(inputs, given, budget) });
 			} catch (error) {
 				if (!(error instanceof InvalidReferenceError)) throw error;
 				return JSON.stringify({ error: error.message });
@@ -306,23 +335,47 @@ describe("前面节点的输出", () => {
 				const earlierIds = NODES.slice(0, index);
 				for (const always of [false, true]) {
 					for (const sample of samples()) {
-						const wanted = earlierIds.filter((node) => sample.refs.includes(node));
+						const usedNodes = [...new Set(sample.uses.map(([node]) => node))];
+						const wanted = earlierIds.filter((node) => usedNodes.includes(node));
 						const done = wanted.filter((node) => node in SUCCEEDED);
 						const present = always ? wanted : done;
 						const label = JSON.stringify([index, always, sample.inputs]);
+						// 期望的输出。
+						const keysOf = (node: string): string[] =>
+							sample.uses.filter(([used]) => used === node).map(([, key]) => key);
+						const expectedOutputs = Object.fromEntries(
+							present.map((node) => {
+								const have = SUCCEEDED[node] ?? {};
+								const keys = keysOf(node).filter((key) => Object.hasOwn(have, key));
+								return [node, Object.fromEntries(keys.map((key) => [key, have[key]]))];
+							}),
+						);
+						// 期望的引用次数。
+						const counts: Record<string, Record<string, number>> = {};
+						for (const [node, key] of sample.uses) {
+							if (!earlierIds.includes(node)) continue;
+							const keys = counts[node] ?? {};
+							keys[key] = (keys[key] ?? 0) + 1;
+							counts[node] = keys;
+						}
 						queries.length = 0;
 						const loaded = await db.transaction((tx) =>
 							loadEarlierOutputs(tx, chainId, earlierIds, sample.inputs, always),
 						);
-						expect(Object.fromEntries(loaded.earlierOutputs), label).toEqual(
-							Object.fromEntries(present.map((node) => [node, SUCCEEDED[node] ?? {}])),
-						);
+						expect(Object.fromEntries(loaded.earlierOutputs), label).toEqual(expectedOutputs);
 						expect(Object.fromEntries(loaded.taskIds), label).toEqual(
 							Object.fromEntries(done.map((node) => [node, taskOf.get(node)])),
 						);
+						expect(loaded.over, label).toBeUndefined();
 						const reads = queries.filter((query) => query.sql.includes('from "tasks"'));
-						const asked = reads.map((read) => read.params.filter(isNode));
-						expect(asked, label).toEqual(wanted.length === 0 ? [] : [wanted]);
+						expect(reads.length, label).toBe(wanted.length === 0 ? 0 : 1);
+						const asked = reads.flatMap((read) =>
+							read.params.filter((param) => typeof param === "string" && param.startsWith("{")),
+						);
+						expect(
+							asked.map((param) => JSON.parse(param as string)),
+							label,
+						).toEqual(wanted.length === 0 ? [] : [counts]);
 						checked++;
 					}
 				}
@@ -332,6 +385,75 @@ describe("前面节点的输出", () => {
 			await pool.end();
 		}
 	}, 120_000);
+
+	it("输入太大时这一步以配置错误失败", async () => {
+		const text = "x".repeat(900_000);
+		const refs = (times: number) =>
+			Object.fromEntries(
+				Array.from({ length: times }, (_, i) => [`n${i}`, "${{ nodes.a.outputs.v }}"]),
+			);
+		const id = await api.orchestrationWith(
+			chain([
+				{ id: "a" },
+				{ id: "fits", inputs: refs(3) },
+				// 同时有缺失的输出：先报输入太大。
+				{ id: "big", inputs: { ...refs(5), bad: "${{ nodes.a.outputs.w }}" } },
+			]),
+			"package",
+		);
+		const runId = await api.triggerOk(id);
+		await agent.succeed(await agent.nextAssign(), { v: text });
+		const fits = await agent.nextAssign();
+		expect(fits).toMatchObject({ nodeId: "fits" });
+		expect(fits.inputs).toEqual({ n0: text, n1: text, n2: text });
+		await agent.succeed(fits, {});
+		await eventually(async () => expect((await api.node(runId, "big")).status).toBe("failed"));
+		const big = await api.node(runId, "big");
+		expect(big.error?.kind).toBe("config_error");
+		expect(big.error?.message).toContain("输入太大");
+		expect(big.error?.message).not.toContain("is missing");
+		expect(big.error?.message).not.toContain("最大的几个");
+		expect(big.error?.message).not.toContain("xxxx");
+		await agent.expectNoAssign();
+		const tasks = await queryRows<{ inputs: unknown }>(
+			cp.database.url,
+			"select inputs from tasks where run_id = $1 and node_id = 'big'",
+			[runId],
+		);
+		expect(tasks).toEqual([{ inputs: null }]);
+
+		const document = {
+			...orchestration(
+				[
+					[
+						{ id: "entry", kind: "entry", params: [] },
+						echo("a"),
+						spawn("x", { k: "${{ nodes.a.outputs.v }}".repeat(5) }),
+					],
+					[{ id: "sub", kind: "subflow_entry", name: "S", params: [param("k")] }, echo("s1")],
+				],
+				[["x", "sub"]],
+			),
+			default_agent: "agent-a",
+		};
+		const spawned = await api.triggerOk(await api.orchestrationWith(document, "spawn"));
+		await agent.succeed(await agent.nextAssign(), { v: text });
+		await eventually(async () => expect((await api.node(spawned, "x")).status).toBe("failed"));
+		const x = await api.node(spawned, "x");
+		expect(x.error?.kind).toBe("config_error");
+		expect(x.error?.message).toContain("输入太大");
+		expect(x.error?.message).not.toContain("最大的几个");
+		await agent.expectNoAssign();
+		expect((await api.run(spawned)).chains.map((c) => c.chain_id)).not.toContain("sub");
+
+		const scope = {
+			params: {},
+			earlierOutputs: new Map(),
+			over: "resolved",
+		} satisfies EarlierScope;
+		const budget = new ResolveBudget(MAX_SERVER_MESSAGE_BYTES);
+		expect(() => resolveInputsIn({ v: 1 }, scope, budget)).toThrow(InputsTooLargeError);
+	}, 60_000);
 
 	it("前面节点的输出里有密钥：引用到的取到原值，没引用的节点不受影响", async () => {
 		const token = "fake-token-8d21c5";

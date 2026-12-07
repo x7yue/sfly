@@ -1,4 +1,3 @@
-import type { ResolveScope } from "@sfly/orchestration";
 import type { ServerMessage } from "@sfly/proto";
 import type { StoredNode, StoredOrchestrationDocument } from "@sfly/schema";
 import { and, eq, type SQL } from "drizzle-orm";
@@ -10,6 +9,7 @@ import { type chainInstances, type ErrorKind, ON_AGENT, type runs, tasks } from 
 import type { PendingNotifications } from "../feishu/engine-notifications.js";
 import type { ProjectId } from "../projects/project-id.js";
 import type { ChainPlan } from "./chain.js";
+import type { EarlierScope } from "./earlier-outputs.js";
 import { isAlways } from "./failures.js";
 import { taskId } from "./ids.js";
 
@@ -77,7 +77,7 @@ export interface ChainDriver {
 		plan: ChainPlan,
 		index: number,
 		inputs: Record<string, unknown>,
-	): Promise<ResolveScope>;
+	): Promise<EarlierScope>;
 	/** 从链上第 index 个节点开始推进。 */
 	advance(step: Step, run: RunRow, chain: ChainRow, index: number): Promise<void>;
 	/**
