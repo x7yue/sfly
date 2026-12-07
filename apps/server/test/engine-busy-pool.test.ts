@@ -104,7 +104,7 @@ describe("繁忙时一次处理里的每一步数据库操作都会结束", () =
 		);
 
 	for (const borrow of Object.values(second)) {
-		it("一次处理里再要数据库连接拿不到时：失败，之后恢复", async () => {
+		it("繁忙时一次处理失败，之后恢复", async () => {
 			vi.stubEnv(POOL_IN_TRANSACTION_ENV, "");
 			await database.pool.query("create table busy_probe (n int)");
 			await occupy(max() - 1);
@@ -136,7 +136,7 @@ describe("繁忙时一次处理里的每一步数据库操作都会结束", () =
 			expect(await rowsWritten()).toBe(2);
 		});
 
-		it("测试环境里一次处理里再要数据库连接：直接报错，不用等", async () => {
+		it("测试环境里这种失败是直接报错，不用等", async () => {
 			vi.stubEnv(POOL_IN_TRANSACTION_ENV, "throw");
 			await occupy(max() - 1);
 			const started = Date.now();

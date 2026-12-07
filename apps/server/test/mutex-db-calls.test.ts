@@ -250,19 +250,19 @@ describe("检查本身（夹具）", () => {
 		]);
 	});
 
-	it("取出来再调用的函数没有登记时报红", () => {
+	it("没有登记的函数报红", () => {
 		expect(whys("24-container-value")).toEqual([
 			"mutex 解析不到实现的调用没有登记，无法证明不碰数据库：src/cases/24-container-value.ts:Case24.run:this.#handlers.get(name)",
 		]);
 	});
 
-	it("存下来的回调没有登记时报红", () => {
+	it("没有登记的回调报红", () => {
 		expect(whys("25-stored-library-typed")).toEqual([
 			"mutex 解析不到实现的调用没有登记，无法证明不碰数据库：src/cases/25-stored-library-typed.ts:Case25.#callback",
 		]);
 	});
 
-	it("直接从集合里取出来调用的函数没有登记时报红", () => {
+	it("没有登记的函数值报红", () => {
 		expect(whys("26-direct-element")).toEqual([
 			"mutex 解析不到实现的调用没有登记，无法证明不碰数据库：src/cases/26-direct-element.ts:15:this.#callbacks[0]",
 		]);

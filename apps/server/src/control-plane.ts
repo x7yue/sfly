@@ -108,7 +108,7 @@ export interface ControlPlane {
 	readonly agentCredentials: AgentCredentialService;
 	/** 引擎的取消、触发和 Agent 上线（测试直接调用）。 */
 	readonly engine: Pick<Engine, "cancel" | "trigger" | "onOnline">;
-	/** 引擎的互斥（测试排一个不碰数据库的空操作，看前面的处理放开了没有）。 */
+	/** 引擎处理的排队入口（测试用）。 */
 	readonly engineMutex: Pick<Mutex, "run">;
 	/** 历史运行的后台迁移（#503）：测试直接做一轮、读进度。 */
 	readonly historyRuns: Pick<HistoryRuns, "sweep" | "progress">;

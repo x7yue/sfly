@@ -12,6 +12,7 @@ describe("Agent 上线处理的观测回调", () => {
 	let before: (() => void | Promise<void>) | undefined;
 	let after: (() => void) | undefined;
 	let logged: string[] = [];
+	let logFails = false;
 
 	beforeAll(async () => {
 		cp = await startTestControlPlane({
@@ -20,6 +21,7 @@ describe("Agent 上线处理的观测回调", () => {
 				afterOnline: () => after?.(),
 				log: (message) => {
 					logged.push(message);
+					if (logFails) throw new Error("log");
 				},
 			},
 		});
@@ -29,6 +31,7 @@ describe("Agent 上线处理的观测回调", () => {
 		before = undefined;
 		after = undefined;
 		logged = [];
+		logFails = false;
 	});
 	afterAll(async () => {
 		await cp.close();
@@ -51,7 +54,29 @@ describe("Agent 上线处理的观测回调", () => {
 		};
 		await expect(cp.current.engine.onOnline(CONN, [])).resolves.toBeUndefined();
 		expect(logged).toHaveLength(1);
-		expect(logged[0]).toContain("after");
+		// 日志里没有回调的错误文字。
+		expect(logged).toEqual(["sfly: 上线之后的回调出错"]);
+	});
+
+	it("记日志也出错：原处理成功仍成功", async () => {
+		vi.spyOn(DispatchProtocol.prototype, "onOnline").mockResolvedValue(undefined);
+		logFails = true;
+		after = () => {
+			throw new Error("after");
+		};
+		await expect(cp.current.engine.onOnline(CONN, [])).resolves.toBeUndefined();
+		expect(logged).toHaveLength(1);
+	});
+
+	it("记日志也出错：原处理失败仍抛原来的错误", async () => {
+		const original = new Error("original");
+		vi.spyOn(DispatchProtocol.prototype, "onOnline").mockRejectedValue(original);
+		logFails = true;
+		after = () => {
+			throw new Error("after");
+		};
+		await expect(cp.current.engine.onOnline(CONN, [])).rejects.toBe(original);
+		expect(logged).toHaveLength(1);
 	});
 
 	it("开始回调出错：上线处理没有做，结束回调照常调用，抛出的是开始回调的错误", async () => {

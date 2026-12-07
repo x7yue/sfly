@@ -69,3 +69,6 @@ export interface DispatchHooks {
 	/** 登记了一个后续事件之后调用，参数是此刻已登记、还没开始的个数。 */
 	onContinuationScheduled?: (agent: AgentRef, pending: number) => void;
 }
+
+/** 上线处理前后的两个回调。 */
+export type OnlineHooks = Pick<DispatchHooks, "beforeOnline" | "afterOnline">;

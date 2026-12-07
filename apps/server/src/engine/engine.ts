@@ -53,7 +53,7 @@ import {
 	type RunPlan,
 	type StopSubflowNode,
 } from "./chain.js";
-import type { DispatchHooks } from "./dispatch-hooks.js";
+import type { OnlineHooks } from "./dispatch-hooks.js";
 import { type DispatchDeps, DispatchProtocol, type UpdateNowOutcome } from "./dispatch-protocol.js";
 import { type EarlierScope, loadEarlierOutputs, resolveInputsIn } from "./earlier-outputs.js";
 import { hasFinalFailure, isAlways } from "./failures.js";
@@ -161,19 +161,19 @@ export class Engine implements AgentSessionHandler {
 		return this.#onlineObserved(conn, held, hooks);
 	}
 
-	async #onlineObserved(
-		conn: AgentConnection,
-		held: RunningTaskRef[],
-		hooks: Pick<DispatchHooks, "beforeOnline" | "afterOnline">,
-	): Promise<void> {
+	async #onlineObserved(conn: AgentConnection, held: RunningTaskRef[], hooks: OnlineHooks) {
 		try {
 			await hooks.beforeOnline?.(conn.ref);
 			await this.#protocol.onOnline(conn, held);
 		} finally {
 			try {
 				hooks.afterOnline?.(conn.ref);
-			} catch (error) {
-				this.deps.log?.(`sfly: 上线之后的回调出错：${String(error)}`);
+			} catch {
+				try {
+					this.deps.log?.("sfly: 上线之后的回调出错");
+				} catch {
+					// 记日志出错也不影响上线的结果。
+				}
 			}
 		}
 	}

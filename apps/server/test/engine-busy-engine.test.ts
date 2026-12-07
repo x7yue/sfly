@@ -392,7 +392,7 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		);
 	});
 
-	it("准备好后的第一次心跳没有处理成功时，排队的任务仍在排队，下一次心跳后派出去", async () => {
+	it("心跳没有处理成功时，排队的任务之后照常派出去", async () => {
 		const first = await api.orchestrationWith(chain([{ id: "a" }]), "first");
 		const second = await api.orchestrationWith(chain([{ id: "q" }]), "second");
 		const runOne = await api.triggerOk(first);
@@ -705,8 +705,7 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		await eventually(async () => expect((await api.run(runB)).status).toBe("success"));
 	});
 
-	it("重连的握手遇到繁忙：没有发 Welcome，任务保持原样；放开后连得上", async () => {
-		// 每次上线处理自己的数据库事务：从它开始到它结束，按这一次调用算。
+	it("重连的握手遇到繁忙：连接失败，任务保持原样；放开后连得上", async () => {
 		interface Online {
 			opened: number;
 			ended: boolean;

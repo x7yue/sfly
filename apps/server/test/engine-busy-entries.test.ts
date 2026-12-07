@@ -82,13 +82,16 @@ describe("拿不到数据库连接时引擎入口的处理", () => {
 		onlineEnds = [];
 	});
 	afterEach(async () => {
-		openGate?.();
-		await lock?.release();
-		await Promise.allSettled(saves);
-		await Promise.all(extra.splice(0).map((a) => a.disconnect()));
-		await agent.disconnect();
-		await cp.close();
-		restoreObserver?.();
+		try {
+			openGate?.();
+			await lock?.release();
+			await Promise.allSettled(saves);
+			await Promise.all(extra.splice(0).map((a) => a.disconnect()));
+			await agent.disconnect();
+			await cp.close();
+		} finally {
+			restoreObserver?.();
+		}
 	});
 
 	const sql = async (text: string, params: unknown[] = []) => {
@@ -194,7 +197,6 @@ describe("拿不到数据库连接时引擎入口的处理", () => {
 		expect(await written()).toMatchObject({ n: 0 });
 		await exhaust(second);
 
-		// 指标写入开的事务数（写入失败会记一条错误日志）。
 		metricOpened = 0;
 		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
@@ -249,7 +251,6 @@ describe("拿不到数据库连接时引擎入口的处理", () => {
 		const started = Date.now();
 		openGate?.();
 		const refused = await within(OUTER_MS * 4, attempt);
-		// 没收到 Welcome，流由服务端结束；不是客户端自己等超时。
 		expect(String(refused)).toContain("ended");
 		expect(String(refused)).not.toContain("within");
 		expect(onlineEnds).toEqual(["agent-c"]);
