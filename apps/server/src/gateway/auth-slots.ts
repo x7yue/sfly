@@ -29,7 +29,7 @@ export interface AuthSlotTimers {
 
 export type AuthSlotRefusal = "expired" | "cancelled";
 
-export class AuthSlotError extends Error {
+class AuthSlotError extends Error {
 	constructor(readonly reason: AuthSlotRefusal) {
 		super(reason);
 		this.name = "AuthSlotError";

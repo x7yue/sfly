@@ -13,7 +13,7 @@ export type ReaderViolation = "same-chunk" | "while-waiting" | "at-authenticated
 const violations = new WeakSet<ConnectError>();
 const sizeRefusals = new WeakMap<ConnectError, { size: number; limit: number }>();
 
-export function handshakeViolation(): ConnectError {
+function handshakeViolation(): ConnectError {
 	const error = new ConnectError("invalid handshake", Code.Aborted);
 	violations.add(error);
 	return error;

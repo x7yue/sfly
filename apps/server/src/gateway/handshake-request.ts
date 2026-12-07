@@ -19,11 +19,11 @@ export interface SlotRequestLike {
 	cancel(): void;
 }
 
-export interface SlotsLike {
+interface SlotsLike {
 	request(request: { source: string; size: number; deadlineAt: number }): SlotRequestLike;
 }
 
-export interface BudgetStreamLike {
+interface BudgetStreamLike {
 	begin(declared: number): boolean;
 	read(bytes: number): boolean;
 	reserveDecode(size: number): boolean;

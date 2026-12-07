@@ -19,7 +19,7 @@ export const HELLO_TOKEN_BYTES = 512;
 
 const TASK_ID_BYTES = 64;
 
-export type Over =
+type Over =
 	| "empty"
 	| "clip"
 	| "clipEnds"
@@ -125,7 +125,7 @@ export function limitRunningTasks<T>(tasks: readonly T[], slots: number): readon
 	return tasks.length > max ? tasks.slice(0, max) : tasks;
 }
 
-export type AggregateOver = "keepFirst" | "dropRecord";
+type AggregateOver = "keepFirst" | "dropRecord";
 
 export interface AggregateLimit {
 	max: number;
@@ -134,7 +134,7 @@ export interface AggregateLimit {
 
 const a = (max: number, over: AggregateOver): AggregateLimit => ({ max, over });
 
-export const PACKAGES_MAX = 4096;
+const PACKAGES_MAX = 4096;
 export const PACKAGE_TEXT_BUDGET = 8 * MIB;
 export const LOG_BATCH_TEXT_BYTES = 8 * MIB;
 

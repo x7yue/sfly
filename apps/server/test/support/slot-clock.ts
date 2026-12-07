@@ -67,7 +67,7 @@ export const settle = async (): Promise<void> => {
 	for (let i = 0; i < 4; i++) await Promise.resolve();
 };
 
-export type Outcome = "pending" | "granted" | "expired" | "cancelled";
+type Outcome = "pending" | "granted" | "expired" | "cancelled";
 
 export interface Watched {
 	outcome: Outcome;
