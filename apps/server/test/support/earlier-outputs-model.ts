@@ -8,7 +8,7 @@ export interface ModelScope {
 	taskIds: Map<string, string>;
 }
 
-/** 朴素写法：前面每个已成功的节点都取。 */
+/** 作为对照的作用域。 */
 export async function modelEarlierOutputs(
 	tx: Tx,
 	chainInstanceId: string,

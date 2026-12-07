@@ -1,8 +1,10 @@
 // 节点输入引用前面节点的输出。
 import { InvalidReferenceError, ResolveBudget, resolveInputs } from "@sfly/orchestration";
-import { MAX_SERVER_MESSAGE_BYTES } from "@sfly/schema";
+import { MAX_SERVER_MESSAGE_BYTES, SECRET_MASK } from "@sfly/schema";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../src/db/database.js";
+import * as schema from "../src/db/schema.js";
 import { loadEarlierOutputs } from "../src/engine/earlier-outputs.js";
 import { ApiClient } from "./support/api-client.js";
 import { queryRows } from "./support/assign-size-fixture.js";
@@ -13,7 +15,7 @@ import { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
-/** stub@1.0.0 的 echo 节点声明的输出键。 */
+/** echo 节点声明的输出键。 */
 const OUTPUTS = ["v", "w", "missing"];
 
 interface ScopeCase {
@@ -23,9 +25,12 @@ interface ScopeCase {
 }
 
 /** 入口节点 + 若干 stub/echo 包节点串成的单链。 */
-function chain(nodes: Array<Record<string, unknown>>): Record<string, unknown> {
+function chain(
+	nodes: Array<Record<string, unknown>>,
+	entryParams: Array<Record<string, unknown>> = [],
+): Record<string, unknown> {
 	const all: Array<Record<string, unknown>> = [
-		{ id: "entry", kind: "entry", params: [] },
+		{ id: "entry", kind: "entry", params: entryParams },
 		...nodes.map((n) => ({ kind: "package", package: "stub", node: "echo", ...n })),
 	];
 	return {
@@ -34,6 +39,45 @@ function chain(nodes: Array<Record<string, unknown>>): Record<string, unknown> {
 		edges: all.slice(1).map((n, i) => ({ from: all[i]?.id, to: n.id, kind: "chain" })),
 		packages: { stub: "1.0.0" },
 	};
+}
+
+const NODES = ["a", "b", "c", "d", "e", "f"];
+/** 成功的节点和它们的输出：b 失败，d 被跳过（c、e、f 是 always 节点）。 */
+const SUCCEEDED: Record<string, Record<string, unknown>> = {
+	a: { v: 1, w: "A" },
+	c: { v: null, w: "C" },
+	e: {},
+	f: { v: "F" },
+};
+
+const isNode = (value: unknown): boolean => typeof value === "string" && NODES.includes(value);
+
+interface Sample {
+	/** 输入里引用到的节点。 */
+	refs: string[];
+	inputs: Record<string, unknown>;
+}
+
+function samples(): Sample[] {
+	const ref = (node: string, key: string) => `\${{ nodes.${node}.outputs.${key} }}`;
+	const names = [...NODES, "ghost"];
+	const result: Sample[] = [
+		{ refs: [], inputs: { x: 1 } },
+		{ refs: [], inputs: { "${{ nodes.a.outputs.v }}": "x" } },
+	];
+	const all: Record<string, unknown> = {};
+	for (const node of names) {
+		for (const key of ["v", "w", "missing"]) {
+			result.push({ refs: [node], inputs: { x: ref(node, key) } });
+			result.push({ refs: [node], inputs: { x: `p ${ref(node, key)} q` } });
+			result.push({ refs: [node], inputs: { x: [{ y: ref(node, key) }] } });
+			all[`${node}_${key}`] = ref(node, key);
+		}
+	}
+	result.push({ refs: names, inputs: all });
+	result.push({ refs: ["a", "c"], inputs: { x: ref("a", "v"), y: [ref("c", "w")] } });
+	result.push({ refs: ["b", "d"], inputs: { x: `p ${ref("b", "v")}`, y: { z: ref("d", "w") } } });
+	return result;
 }
 
 describe("前面节点的输出", () => {
@@ -164,8 +208,8 @@ describe("前面节点的输出", () => {
 		expect((await api.run(runId)).chains.map((c) => c.chain_id)).not.toContain("sub");
 	});
 
-	it("每个位置的解析结果与预期一致", async () => {
-		const nodes = ["a", "b", "c", "d", "e", "f"];
+	/** 依次完成一条链（a、c、e、f 成功，b 失败，d 被跳过），返回链实例的 ID。 */
+	const finishedChain = async (): Promise<string> => {
 		const id = await api.orchestrationWith(
 			chain([
 				{ id: "a" },
@@ -183,21 +227,16 @@ describe("前面节点的输出", () => {
 		await agent.succeed(await agent.nextAssign(), {});
 		await agent.succeed(await agent.nextAssign(), { v: "F" });
 		await agent.expectNoAssign();
+		const [instance] = await queryRows<{ id: string }>(
+			cp.database.url,
+			"select id from chain_instances where run_id = $1",
+			[runId],
+		);
+		return instance?.id as string;
+	};
 
-		const ref = (node: string, key: string) => `\${{ nodes.${node}.outputs.${key} }}`;
-		const names = [...nodes, "ghost"];
-		const samples: Array<Record<string, unknown>> = [{ x: 1 }];
-		const all: Record<string, unknown> = {};
-		for (const node of names) {
-			for (const key of ["v", "w", "missing"]) {
-				samples.push({ x: ref(node, key) });
-				samples.push({ x: `p ${ref(node, key)} q` });
-				samples.push({ x: [{ y: ref(node, key) }] });
-				all[`${node}_${key}`] = ref(node, key);
-			}
-		}
-		samples.push(all);
-
+	it("每个位置的解析结果与预期一致", async () => {
+		const chainId = await finishedChain();
 		const outcome = (inputs: Record<string, unknown>, scope: ScopeCase): string => {
 			try {
 				const { earlierOutputs, always } = scope;
@@ -212,22 +251,15 @@ describe("前面节点的输出", () => {
 
 		const database = openDatabase(cp.database.url, () => {});
 		try {
-			const [instance] = await queryRows<{ id: string }>(
-				cp.database.url,
-				"select id from chain_instances where run_id = $1",
-				[runId],
-			);
-			const chainId = instance?.id as string;
 			let values = 0;
 			let errors = 0;
-			for (let index = 0; index <= nodes.length; index++) {
-				const earlierIds = nodes.slice(0, index);
+			for (let index = 0; index <= NODES.length; index++) {
+				const earlierIds = NODES.slice(0, index);
 				for (const always of [false, true]) {
-					for (const inputs of samples) {
+					for (const { inputs } of samples()) {
 						const { expected, actual } = await database.db.transaction(async (tx) => {
 							const model = await modelEarlierOutputs(tx, chainId, earlierIds, always);
 							const loaded = await loadEarlierOutputs(tx, chainId, earlierIds, inputs, always);
-							for (const [node, task] of loaded.taskIds) expect(model.taskIds.get(node)).toBe(task);
 							return {
 								expected: outcome(inputs, { ...model, always }),
 								actual: outcome(inputs, { ...loaded, always }),
@@ -245,4 +277,87 @@ describe("前面节点的输出", () => {
 			await database.close();
 		}
 	}, 120_000);
+
+	it("每个位置取到的前面节点与预期一致", async () => {
+		const chainId = await finishedChain();
+		const rows = await queryRows<{ id: string; node_id: string }>(
+			cp.database.url,
+			"select id, node_id from tasks where chain_instance_id = $1 and status = 'success'",
+			[chainId],
+		);
+		const taskOf = new Map(rows.map((row) => [row.node_id, row.id]));
+		expect([...taskOf.keys()].sort()).toEqual(Object.keys(SUCCEEDED));
+
+		const queries: Array<{ sql: string; params: unknown[] }> = [];
+		const database = openDatabase(cp.database.url, () => {});
+		const logged = drizzle(database.pool, {
+			schema,
+			logger: { logQuery: (sql, params) => queries.push({ sql, params }) },
+		});
+		try {
+			let checked = 0;
+			for (let index = 0; index <= NODES.length; index++) {
+				const earlierIds = NODES.slice(0, index);
+				for (const always of [false, true]) {
+					for (const sample of samples()) {
+						const wanted = earlierIds.filter((node) => sample.refs.includes(node));
+						const done = wanted.filter((node) => node in SUCCEEDED);
+						const present = always ? wanted : done;
+						const label = JSON.stringify([index, always, sample.inputs]);
+						queries.length = 0;
+						const loaded = await logged.transaction((tx) =>
+							loadEarlierOutputs(tx, chainId, earlierIds, sample.inputs, always),
+						);
+						expect(Object.fromEntries(loaded.earlierOutputs), label).toEqual(
+							Object.fromEntries(present.map((node) => [node, SUCCEEDED[node] ?? {}])),
+						);
+						expect(Object.fromEntries(loaded.taskIds), label).toEqual(
+							Object.fromEntries(done.map((node) => [node, taskOf.get(node)])),
+						);
+						const reads = queries.filter((query) => query.sql.includes('from "tasks"'));
+						const asked = reads.map((read) => read.params.filter(isNode));
+						expect(asked, label).toEqual(wanted.length === 0 ? [] : [wanted]);
+						checked++;
+					}
+				}
+			}
+			expect(checked).toBeGreaterThan(500);
+		} finally {
+			await database.close();
+		}
+	}, 120_000);
+
+	it("前面节点的输出里有密钥：引用到的取到原值，没引用的节点不受影响", async () => {
+		const token = "fake-token-8d21c5";
+		const url = (value: string) => `https://x.test/?t=${value}`;
+		const id = await api.orchestrationWith(
+			chain(
+				[
+					{ id: "a", inputs: { text: "${{ params.token }}" } },
+					{ id: "u", inputs: { text: "${{ params.token }}" } },
+					{ id: "b", inputs: { text: "${{ nodes.a.outputs.v }}" } },
+					{ id: "c", inputs: { n: "plain" } },
+					{ id: "d", inputs: { x: "p ${{ nodes.u.outputs.v }}", y: "${{ nodes.a.outputs.w }}" } },
+				],
+				[param("token", { secret: true })],
+			),
+		);
+		const runId = await api.triggerOk(id, { token });
+		await agent.succeed(await agent.nextAssign(), { v: url(token), w: token });
+		await agent.succeed(await agent.nextAssign(), { v: `u:${token}` });
+		const b = await agent.nextAssign();
+		expect(b.inputs).toEqual({ text: url(token) });
+		await agent.succeed(b, {});
+		const c = await agent.nextAssign();
+		expect(c.inputs).toEqual({ n: "plain" });
+		await agent.succeed(c, {});
+		const d = await agent.nextAssign();
+		expect(d.inputs).toEqual({ x: `p u:${token}`, y: token });
+		const [stored] = await queryRows<{ outputs: Record<string, unknown> }>(
+			cp.database.url,
+			"select outputs from tasks where run_id = $1 and node_id = 'a'",
+			[runId],
+		);
+		expect(stored?.outputs).toEqual({ v: url(SECRET_MASK), w: SECRET_MASK });
+	});
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
 	INPUT_TEMPLATE_MAX_CHARS,
+	InputsTooLargeError,
 	InvalidReferenceError,
 	ResolveBudget,
 	type ResolveScope,
@@ -23,19 +24,28 @@ vi.mock("../src/reference-scan.js", async (importOriginal) => {
 
 // 输入里引用到的节点。
 
-const ids = (inputs: unknown): string[] => [...referencedNodeIds(inputs)].sort();
+const ids = (inputs: unknown, limit?: number): string[] =>
+	[...referencedNodeIds(inputs, limit)].sort();
 
-/** 记录解析时向前面节点的输出要过哪些节点；参数一律存在，缺失的输出按空处理。 */
 class Asked extends Map<string, Record<string, unknown>> {
 	readonly ids = new Set<string>();
-	override get(id: string): Record<string, unknown> {
+	readonly known: ReadonlySet<string> | undefined;
+	constructor(known?: ReadonlySet<string>) {
+		super();
+		this.known = known;
+	}
+	override get(id: string): Record<string, unknown> | undefined {
 		this.ids.add(id);
-		return {};
+		return this.known === undefined || this.known.has(id) ? {} : undefined;
 	}
 }
 
-function resolveAsked(inputs: Record<string, unknown>): { ids: Set<string>; failed: boolean } {
-	const earlierOutputs = new Asked();
+function resolveAsked(
+	inputs: Record<string, unknown>,
+	limit = INPUT_TEMPLATE_MAX_CHARS,
+	known?: ReadonlySet<string>,
+): { ids: Set<string>; error: Error | undefined } {
+	const earlierOutputs = new Asked(known);
 	const params = new Proxy(
 		{},
 		{
@@ -44,15 +54,46 @@ function resolveAsked(inputs: Record<string, unknown>): { ids: Set<string>; fail
 		},
 	);
 	const scope: ResolveScope = { params, earlierOutputs, missingAsNull: true, runState: {} };
-	let failed = false;
+	let failed: Error | undefined;
 	try {
-		resolveInputs(inputs, scope, new ResolveBudget(1 << 26));
+		resolveInputs(inputs, scope, new ResolveBudget(1 << 26, { templateLimit: limit }));
 	} catch (error) {
 		if (!(error instanceof InvalidReferenceError)) throw error;
-		failed = true;
+		failed = error;
 	}
-	return { ids: earlierOutputs.ids, failed };
+	return { ids: earlierOutputs.ids, error: failed };
 }
+
+const KNOWN: ReadonlySet<string> = new Set(["a", "b", "c", "d"]);
+
+/** 存在的前面节点是 `nodes` 时的解析结果：值，或错误的类型和说明。 */
+function outcome(inputs: Record<string, unknown>, nodes: Iterable<string>, limit: number): string {
+	const earlierOutputs = new Map([...nodes].map((id) => [id, { k: `out-${id}` }]));
+	const scope: ResolveScope = { params: {}, earlierOutputs, missingAsNull: true, runState: {} };
+	try {
+		const budget = new ResolveBudget(1 << 26, { templateLimit: limit });
+		return JSON.stringify({ value: resolveInputs(inputs, scope, budget) });
+	} catch (error) {
+		if (!(error instanceof InvalidReferenceError)) throw error;
+		return `${error.constructor.name}: ${error.message}`;
+	}
+}
+
+function check(inputs: Record<string, unknown>, limit: number, known: ReadonlySet<string> = KNOWN) {
+	scan.calls = 0;
+	const listed = referencedNodeIds(inputs, limit);
+	const scanned = scan.calls;
+	const asked = resolveAsked(inputs, limit, known);
+	for (const id of asked.ids) expect(listed.has(id), `${id} ${limit}`).toBe(true);
+	const given = [...known].filter((id) => listed.has(id));
+	expect(outcome(inputs, given, limit), JSON.stringify([limit, inputs])).toBe(
+		outcome(inputs, known, limit),
+	);
+	return { listed: [...listed].sort(), asked: [...asked.ids].sort(), error: asked.error, scanned };
+}
+
+const ref = (id: string): string => `\${{ nodes.${id}.outputs.k }}`;
+const embedded = (id: string): string => `p ${ref(id)}`;
 
 const FRAGMENTS = [
 	"${{",
@@ -112,7 +153,7 @@ describe("输入里引用到的节点", () => {
 				const wanted = referencedNodeIds(input);
 				const asked = resolveAsked(input);
 				for (const id of asked.ids) expect(wanted.has(id), JSON.stringify(input)).toBe(true);
-				if (!asked.failed) {
+				if (asked.error === undefined) {
 					expect([...wanted].sort(), JSON.stringify(input)).toEqual([...asked.ids].sort());
 					resolved++;
 				}
@@ -144,10 +185,83 @@ describe("输入里引用到的节点", () => {
 		expect(ids({ v: holey })).toEqual(["f"]);
 	});
 
-	it("每个字符串只扫描一次", () => {
+	it("复杂的输入照常处理 (iii)", () => {
 		const strings = Array.from({ length: 50 }, (_, i) => `a \${{ nodes.n${i % 5}.outputs.k }} b`);
 		scan.calls = 0;
 		referencedNodeIds({ v: strings });
 		expect(scan.calls).toBe(strings.length);
 	});
+
+	it("长文字的输入照常处理 (i)", () => {
+		const inputs = { v: [embedded("a"), embedded("b")] };
+		const exact = 1 + 2 * embedded("a").length;
+		const fits = check(inputs, exact);
+		expect(fits).toMatchObject({ listed: ["a", "b"], asked: ["a", "b"], scanned: 2 });
+		expect(fits.error).toBeUndefined();
+		const over = check(inputs, exact - 1);
+		expect(over).toMatchObject({ listed: ["a"], asked: ["a"], scanned: 1 });
+		expect(over.error).toBeInstanceOf(InputsTooLargeError);
+	});
+
+	it("长文字的输入照常处理 (ii)", () => {
+		const long = `${"y".repeat(80)}${ref("b")}`;
+		const result = check({ v: [embedded("a"), long, embedded("c")] }, 60);
+		expect(result).toMatchObject({ listed: ["a"], asked: ["a"], scanned: 1 });
+		expect(result.error).toBeInstanceOf(InputsTooLargeError);
+	});
+
+	it("长文字的输入照常处理 (iii)", () => {
+		const inputs = { v: [embedded("a"), embedded("b"), embedded("c"), embedded("d")] };
+		const three = 1 + 3 * embedded("a").length;
+		const result = check(inputs, three);
+		expect(result).toMatchObject({ listed: ["a", "b", "c"], asked: ["a", "b", "c"], scanned: 3 });
+		expect(result.error).toBeInstanceOf(InputsTooLargeError);
+		const all = check(inputs, three + embedded("d").length);
+		expect(all).toMatchObject({ listed: ["a", "b", "c", "d"], scanned: 4 });
+		expect(all.error).toBeUndefined();
+	});
+
+	it("长文字的输入照常处理 (iv)", () => {
+		const inputs = { first: embedded("a"), second: embedded("b") };
+		const keys = "first".length + "second".length;
+		const noRoom = check(inputs, keys - 1);
+		expect(noRoom).toMatchObject({ listed: [], asked: [], scanned: 0 });
+		expect(noRoom.error).toBeInstanceOf(InputsTooLargeError);
+		const one = check(inputs, keys + embedded("a").length);
+		expect(one).toMatchObject({ listed: ["a"], asked: ["a"], scanned: 1 });
+		const both = check(inputs, keys + 2 * embedded("a").length);
+		expect(both).toMatchObject({ listed: ["a", "b"], scanned: 2 });
+		expect(both.error).toBeUndefined();
+	});
+
+	it("长文字的输入照常处理 (v)", () => {
+		const known = new Set(["a"]);
+		const long = `${"y".repeat(100)}${ref("a")}`;
+		const result = check({ v: [embedded("ghost"), long] }, 60, known);
+		expect(result).toMatchObject({ listed: ["ghost"], asked: ["ghost"], scanned: 1 });
+		expect(result.error).not.toBeInstanceOf(InputsTooLargeError);
+		expect(result.error?.message).toContain("nodes.ghost is not an earlier node");
+	});
+
+	it("长文字的输入照常处理 (vi)", () => {
+		const nested = {
+			v: { p: embedded("a"), q: [embedded("b"), [embedded("c")]] },
+			w: embedded("d"),
+		};
+		const order = ["a", "b", "c", "d"];
+		for (let limit = 0; limit <= 130; limit++) {
+			const result = check(nested, limit);
+			expect(result.listed, String(limit)).toEqual(result.asked);
+			expect(result.listed, String(limit)).toEqual(order.slice(0, result.listed.length).sort());
+		}
+	});
+
+	it("长文字的输入照常处理 (vii)", () => {
+		const limits = [2, 6, 13, 30];
+		let index = 0;
+		for (const text of everyShortInput(4, FRAGMENTS)) {
+			for (const input of shapes(text)) check(input, limits[index++ % limits.length] as number);
+		}
+		expect(index).toBeGreaterThan(20_000);
+	}, 60_000);
 });
