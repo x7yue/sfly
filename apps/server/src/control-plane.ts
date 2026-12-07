@@ -677,7 +677,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	const refusedLog = new SourceLogLimit(10_000, 1000);
 	// 被拒绝的握手：同一台 10 秒一行。
 	const rejectedLog = new SourceLogLimit(10_000, 1000);
-	// 监听成功之后服务器对象上的错误（接受连接时的系统错误）：只写错误码，同一个错误码按时间窗口只写一行；进程照常运行。
+	// 监听成功之后服务器对象上的错误（接受连接时的系统错误）：只写错误码，同一个错误码按时间窗口只写一行。
 	const acceptError = (error: Error) => {
 		const raw = (error as NodeJS.ErrnoException).code;
 		const code = typeof raw === "string" && /^[A-Z0-9_]{1,32}$/.test(raw) ? raw : "未知";

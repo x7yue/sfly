@@ -1,7 +1,7 @@
 // 对外监听的入口收到处理不了的请求：只影响这一条请求，控制面照常运行，已经连上的 Agent 照常工作。
 // 每个用例用真的控制面和真的网络连接，请求的字节由测试自己写。
 
-import { connect as connectHttp2 } from "node:http2";
+import { type ClientHttp2Session, connect as connectHttp2, Http2ServerResponse } from "node:http2";
 import { connect as connectNet, Server } from "node:net";
 import { Writable } from "node:stream";
 import {
@@ -19,7 +19,7 @@ import { FakeAgent } from "./support/fake-agent.js";
 import { ManualClock } from "./support/manual-clock.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
-/** 测试期间进程里没有被捕获的异常和被拒绝的 promise（暂时拿掉别的监听者，测完放回去）。 */
+/** 收集测试期间没有被处理的错误。 */
 function watchEscapes() {
 	const escaped: unknown[] = [];
 	const exceptionListeners = process.listeners("uncaughtException");
@@ -84,6 +84,89 @@ function agentRequest(url: string, headers: Record<string, string>): Promise<str
 		});
 		request.end(Buffer.alloc(5));
 	});
+}
+
+/** 一条流的结果。 */
+interface StreamResult {
+	ended: boolean;
+	status?: number;
+	grpcStatus?: string;
+}
+
+/** 在已经建立的连接上开一条流，用给定的头；返回它是怎么结束的、收到了什么。 */
+function openStream(
+	session: ClientHttp2Session,
+	headers: Record<string, string>,
+): Promise<StreamResult> {
+	return new Promise((resolve) => {
+		const result: StreamResult = { ended: false };
+		const timer = setTimeout(() => resolve(result), 2_000);
+		const stream = session.request({
+			":method": "POST",
+			":path": "/sfly.agent.v1.AgentGateway/Session",
+			"content-type": "application/grpc",
+			te: "trailers",
+			...headers,
+		});
+		const grpcStatus = (received: Record<string, unknown>) => {
+			const value = received["grpc-status"];
+			if (typeof value === "string") result.grpcStatus = value;
+		};
+		stream.on("error", () => {});
+		stream.on("response", (received) => {
+			result.status = Number(received[":status"]);
+			grpcStatus(received);
+		});
+		stream.on("trailers", grpcStatus);
+		stream.on("close", () => {
+			clearTimeout(timer);
+			result.ended = true;
+			resolve(result);
+		});
+		stream.end(Buffer.alloc(5));
+	});
+}
+
+/** 让下一个响应在写出时失败一次（控制面自己的处理失败，和请求的内容无关）。返回的对象用来还原。 */
+function failNextResponse() {
+	return vi.spyOn(Http2ServerResponse.prototype, "writeHead").mockImplementationOnce(() => {
+		throw new Error("controlled failure");
+	});
+}
+
+/**
+ * 同一条连接上：先是一条被拒绝的流，再是正常的流；返回各自的结果和连接是否还开着。
+ * `failOnce` 时被拒绝的那一条是控制面自己的处理失败，不是请求的内容。
+ */
+async function sameConnection(
+	url: string,
+	rejectedHeaders: Record<string, string>,
+	failOnce = false,
+) {
+	const session = connectHttp2(new URL(url));
+	session.on("error", () => {});
+	try {
+		let rejected: StreamResult;
+		let normal: StreamResult;
+		if (failOnce) {
+			const spy = failNextResponse();
+			try {
+				rejected = await openStream(session, rejectedHeaders);
+			} finally {
+				spy.mockRestore();
+			}
+			normal = await openStream(session, {});
+		} else {
+			[rejected, normal] = await Promise.all([
+				openStream(session, rejectedHeaders),
+				openStream(session, {}),
+			]);
+		}
+		const later = await openStream(session, {});
+		return { rejected, normal, later, open: !session.closed && !session.destroyed };
+	} finally {
+		session.destroy();
+	}
 }
 
 const request = (target: string, headers: string[] = [], method = "GET", body = "") =>
@@ -164,7 +247,7 @@ describe("入口收到处理不了的请求：只影响这一条请求，控制�
 		];
 		it.each(
 			shapes,
-		)("入口收到处理不了的请求（%s）：这一条请求被关掉，控制面和已连上的 Agent 照常", async (_name, headers) => {
+		)("入口收到处理不了的请求：只关掉这一条请求，控制面和已连上的 Agent 照常 (%#)", async (_name, headers) => {
 			const outcome = await agentRequest(cp.grpcUrl, headers);
 			expect(watch.escaped).toEqual([]);
 			expect(outcome).not.toBe("超时");
@@ -180,6 +263,48 @@ describe("入口收到处理不了的请求：只影响这一条请求，控制�
 					.split("\n")
 					.filter((l) => l.includes("处理不了")),
 			).toHaveLength(1);
+		});
+	});
+
+	describe("同一条连接上", () => {
+		it("一条请求被拒绝：同一条连接上的别的请求照常收发", async () => {
+			const out = await sameConnection(cp.grpcUrl, { ":authority": "::1:80" });
+			expect(out.rejected.ended).toBe(true);
+			expect(out.rejected.status).toBeUndefined();
+			expect(out.normal.status).toBe(200);
+			expect(out.normal.grpcStatus).toBeDefined();
+			expect(out.later.status).toBe(200);
+			expect(out.open).toBe(true);
+			await expectRunning();
+		});
+
+		it("一条请求的处理失败：同一条连接上的别的请求照常收发", async () => {
+			const out = await sameConnection(cp.grpcUrl, {}, true);
+			expect(out.rejected.ended).toBe(true);
+			expect(out.rejected.status).toBeUndefined();
+			expect(out.normal.status).toBe(200);
+			expect(out.normal.grpcStatus).toBeDefined();
+			expect(out.later.status).toBe(200);
+			expect(out.open).toBe(true);
+			await expectRunning();
+		});
+
+		it("一条请求的处理失败：这一条请求结束，日志里这个时间窗口只写一行，控制面和已连上的 Agent 照常", async () => {
+			clock.advance(60_000);
+			for (let i = 0; i < 20; i++) {
+				const spy = failNextResponse();
+				try {
+					expect(await agentRequest(cp.grpcUrl, {})).toBe("请求结束");
+				} finally {
+					spy.mockRestore();
+				}
+			}
+			const text = logged();
+			expect(text.split("\n").filter((l) => l.includes("处理不了"))).toHaveLength(1);
+			expect(text).not.toContain("controlled failure");
+			expect(text).not.toContain("handler for rpc");
+			expect(watch.escaped).toEqual([]);
+			await expectRunning();
 		});
 	});
 
@@ -280,7 +405,7 @@ describe("入口收到处理不了的请求：只影响这一条请求，控制�
 		const names = shapes([]).map(([name]) => name);
 		it.each(
 			names,
-		)("入口收到处理不了的请求（%s），带凭据和不带凭据各一次：控制面和已连上的 Agent 照常", async (name) => {
+		)("入口收到处理不了的请求，带凭据和不带凭据各一次：控制面和已连上的 Agent 照常 (%#)", async (name) => {
 			const port = Number(new URL(cp.httpUrl).port);
 			for (const credentials of [[], await auth()]) {
 				const bytes = shapes(credentials).find(([n]) => n === name)?.[1] ?? "";
@@ -290,7 +415,7 @@ describe("入口收到处理不了的请求：只影响这一条请求，控制�
 			await expectRunning();
 		});
 	});
-	describe("接受连接时出了系统错误", () => {
+	describe("服务器对象上出了错", () => {
 		const accept = () =>
 			Object.assign(new Error("accept EMFILE"), { code: "EMFILE", errno: -24, syscall: "accept" });
 		const entries: Array<[string, () => Server]> = [
@@ -300,7 +425,7 @@ describe("入口收到处理不了的请求：只影响这一条请求，控制�
 
 		it.each(
 			entries,
-		)("%s：进程不退出，只记一行，控制面和已连上的 Agent 照常，新的 Agent 能连上", async (_name, server) => {
+		)("%s：只记一行，控制面和已连上的 Agent 照常，新的 Agent 能连上", async (_name, server) => {
 			clock.advance(60_000);
 			expect(() => server().emit("error", accept())).not.toThrow();
 			expect(watch.escaped).toEqual([]);
