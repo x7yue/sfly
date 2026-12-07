@@ -544,7 +544,7 @@ describe("前面节点的输出", () => {
 			[runId],
 		);
 		expect(stored?.outputs.v).toBe(SECRET_MASK.repeat(text.length));
-		expect(stored?.outputs.v.length * 5).toBeGreaterThan(MAX_SERVER_MESSAGE_BYTES);
+		expect((stored?.outputs.v.length ?? 0) * 5).toBeGreaterThan(MAX_SERVER_MESSAGE_BYTES);
 	}, 60_000);
 
 	it("输入大小在上限两侧：两条派发出口都照常处理", async () => {
@@ -579,7 +579,7 @@ describe("前面节点的输出", () => {
 		const edge = await agent.nextAssign();
 		expect(edge).toMatchObject({ nodeId: "edge" });
 		await agent.succeed(edge, {});
-		await eventually(async () => expect((await api.run(fitsNode)).status).toBe("succeeded"));
+		await eventually(async () => expect((await api.run(fitsNode)).status).toBe("success"));
 
 		const edgeLimit = await api.triggerOk(nodeId);
 		await agent.succeed(await agent.nextAssign(), { v: "x".repeat(nodeLength) });
@@ -609,7 +609,7 @@ describe("前面节点的输出", () => {
 		const inner = await agent.nextAssign();
 		expect(inner).toMatchObject({ nodeId: "s1" });
 		await agent.succeed(inner, {});
-		await eventually(async () => expect((await api.run(fitsSpawn)).status).toBe("succeeded"));
+		await eventually(async () => expect((await api.run(fitsSpawn)).status).toBe("success"));
 
 		const overSpawn = await api.triggerOk(spawnId);
 		await agent.succeed(await agent.nextAssign(), { v: "x".repeat(spawnLength + 1) });
