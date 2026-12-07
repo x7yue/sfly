@@ -4,12 +4,16 @@ import { create } from "@bufbuild/protobuf";
 import {
 	Code,
 	ConnectError,
+	createConnectRouter,
 	createContextKey,
 	createContextValues,
 	type HandlerContext,
 	type ServiceImpl,
 } from "@connectrpc/connect";
-import { connectNodeAdapter } from "@connectrpc/connect-node";
+import {
+	universalRequestFromNodeRequest,
+	universalResponseToNodeResponse,
+} from "@connectrpc/connect-node";
 import {
 	AgentGateway,
 	type AgentMessage,
@@ -39,6 +43,7 @@ import { AgentSessionRejected } from "../agents/welcome.js";
 import { AsyncQueue } from "../util/async-queue.js";
 import { listening } from "../util/listen-error.js";
 import { type ProbeTiming, realKeepaliveClock, startProbeTiming } from "./probe-timing.js";
+import { safeErrorCode } from "./safe-error-code.js";
 import {
 	KEEPALIVE_INTERVAL_MS,
 	KEEPALIVE_TIMEOUT_MS,
@@ -185,6 +190,10 @@ export interface AgentGatewayOptions {
 	handshakeTimers?: HandshakeTimers;
 	/** 握手之前的连接被拒绝或关闭时调用（写一行日志用；调用方要按来源限频：没有认证的连接可以重复这件事）。 */
 	onPreHandshakeRefused?: (event: PreHandshakeRefusal) => void;
+	/** 一条请求处理不了、只关掉这一条请求时调用（写一行日志用；调用方要按来源限频）。 */
+	onRequestRejected?: (event: { source: string; code: string }) => void;
+	/** 监听成功之后，服务器对象上出了错（接受连接时的系统错误）时调用（写一行日志用；调用方要限频）。 */
+	onServerError?: (error: Error) => void;
 	/** 控制面给人用的地址（拒绝版本太旧的 Agent 时，报错里的安装命令用它）。 */
 	controlPlaneUrl?: () => string;
 	/** 版本太旧的 Agent 握手被拒绝时调用（写一行日志用）。 */
@@ -528,29 +537,58 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 		if (left <= 0) pendingBySource.delete(entry.source);
 		else pendingBySource.set(entry.source, left);
 	};
-	const handler = connectNodeAdapter({
+	const router = createConnectRouter({
 		readMaxBytes,
 		// 不接受压缩（库默认接受 gzip 和 br）：压缩让一条线上很小的消息就把内存真的写到接近上限，而且在握手之前就能做。
 		// 不压缩的时候，只发长度前缀的流按声明的长度留出的缓冲区没有写过，不占物理内存。Agent 从不压缩（tonic 没开压缩特性）。
 		// 带 `grpc-encoding` 的请求以 unimplemented 拒绝，不解压。
 		acceptCompression: [],
-		routes(router) {
-			router.service(AgentGateway, gatewayService(options));
-		},
-		contextValues: (req) => {
-			const session = (req as { stream?: { session?: http2.ServerHttp2Session } }).stream?.session;
-			return createContextValues()
-				.set(remoteAddressKey, req.socket.remoteAddress)
-				.set(handshakeDoneKey, () => session && settle(session))
-				.set(authenticatedKey, () => authenticatedStreams.add(req))
-				.set(handshakeExpiredKey, () => session !== undefined && expired.has(session));
-		},
 	});
+	router.service(AgentGateway, gatewayService(options));
+	const routes = new Map(router.handlers.map((route) => [route.requestPath, route] as const));
+	const contextValues = (req: http2.Http2ServerRequest) => {
+		const session = req.stream.session as http2.ServerHttp2Session | undefined;
+		return createContextValues()
+			.set(remoteAddressKey, req.socket.remoteAddress)
+			.set(handshakeDoneKey, () => session && settle(session))
+			.set(authenticatedKey, () => authenticatedStreams.add(req))
+			.set(handshakeExpiredKey, () => session !== undefined && expired.has(session));
+	};
+	/**
+	 * 处理不了的请求只结束这一条流，不影响这条连接上的别的请求和别的连接；经调用方的回调记一行（只有来源地址和错误码）。
+	 * 来源地址是请求开始时读到的（失败时流可能已经不在连接上，读不到）；错误码经 {@link safeErrorCode} 过滤。
+	 */
+	const rejectRequest = (req: http2.Http2ServerRequest, source: string, reason: unknown) => {
+		options.onRequestRejected?.({ source, code: safeErrorCode(reason) });
+		if (!req.stream.closed) req.stream.close(http2.constants.NGHTTP2_PROTOCOL_ERROR);
+	};
+	/** 处理一条请求；失败（同步的、异步的）都经 {@link rejectRequest}，来源地址是调用方在请求开始时读到的。 */
+	const handler = (
+		req: http2.Http2ServerRequest,
+		res: http2.Http2ServerResponse,
+		source: string,
+	) => {
+		const route = routes.get(req.url.split("?", 2)[0] ?? "");
+		if (route === undefined) {
+			res.writeHead(404);
+			res.end();
+			return;
+		}
+		route(universalRequestFromNodeRequest(req, res, undefined, contextValues(req)))
+			.then((reply) => universalResponseToNodeResponse(reply, res))
+			.catch((reason: unknown) => {
+				// 对端取消不算失败。
+				if (ConnectError.from(reason).code === Code.Aborted) return;
+				rejectRequest(req, source, reason);
+			});
+	};
 	// 每条连接上同时能开的流数：一台 Agent 一条连接、一条 Session 流（重连是新连接），留一点余量。库和 Node 的默认是
 	// 4294967295：一个没有认证的连接可以同时开几百条流、每条各声明一个接近上限的长度，按声明的长度留出的缓冲区就是这么多。
 	const server = http2.createServer(
 		{ settings: { maxConcurrentStreams: AGENT_MAX_CONCURRENT_STREAMS } },
 		(req, res) => {
+			// 请求一开始就读来源地址：之后失败时用它，不再去读连接。
+			const source = sourceAddress(req.socket.remoteAddress);
 			// 认证通过之前每一条消息的上限更小（见 {@link guardMessages}）：连接库读请求体用的是 `req.iterator()`。
 			const target = req as unknown as {
 				iterator: (options?: object) => AsyncIterable<Uint8Array>;
@@ -560,7 +598,11 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 				guardMessages(original(iteratorOptions), handshakeMaxBytes, () =>
 					authenticatedStreams.has(req),
 				);
-			handler(req, res);
+			try {
+				handler(req, res, source);
+			} catch (reason) {
+				rejectRequest(req, source, reason);
+			}
 		},
 	);
 	server.maxConnections = options.maxConnections ?? AGENT_MAX_CONNECTIONS;
@@ -622,6 +664,8 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 				server.once("error", reject);
 				server.listen(options.port, options.host, () => {
 					server.off("error", reject);
+					// 监听成功之后的错误也写一行日志。
+					server.on("error", (error) => options.onServerError?.(error));
 					resolve();
 				});
 			}),
