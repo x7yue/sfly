@@ -15,12 +15,28 @@ interface PlanNode {
 	"Function Name"?: string;
 	"Actual Rows": number;
 	"Actual Loops": number;
+	"Shared Hit Blocks"?: number;
+	"Shared Read Blocks"?: number;
 	Plans?: PlanNode[];
 }
 
 function nodesOf(plan: PlanNode): PlanNode[] {
 	return [plan, ...(plan.Plans ?? []).flatMap(nodesOf)];
 }
+
+/** 语句读取的量。 */
+const readOf = (node: PlanNode): number =>
+	(node["Shared Hit Blocks"] ?? 0) + (node["Shared Read Blocks"] ?? 0);
+
+/** 同一份输出给若干个成功任务。 */
+const SEED_BIG = `insert into tasks (id, run_id, chain_instance_id, node_id, attempt, project_id, status, queued_at, outputs)
+	select gen_random_uuid(), $1, $2, 'n0', g, 'default', 'success', now(), o.v
+	from generate_series(1, $3::int) g,
+		(select jsonb_object_agg('k' || k, repeat(k::text, 4)) as v from generate_series(0, 3999) k) o`;
+
+/** 每个成功任务的输出各读一遍。 */
+const READ_ONCE =
+	"select count(jsonb_typeof(outputs)) from tasks where chain_instance_id = $1 and status = 'success'";
 
 const KEYS = 10;
 const SCANS = ["Function Scan", "CTE Scan", "Seq Scan", "Values Scan", "Result"];
@@ -50,6 +66,23 @@ describe("前面节点的输出：读取语句的执行计划", () => {
 		await cp?.close();
 	});
 
+	/** 任意查询的执行计划。 */
+	async function explain(text: string, params: unknown[]): Promise<PlanNode> {
+		const { rows } = await client.query(
+			`explain (analyze, buffers, format json, costs off, timing off) ${text}`,
+			params,
+		);
+		return (rows[0]?.["QUERY PLAN"] as Array<{ Plan: PlanNode }>)[0]?.Plan as PlanNode;
+	}
+
+	/** 读取语句的执行计划。 */
+	async function planOf(refs: Map<string, Map<string, number>>): Promise<PlanNode> {
+		const built = await database.db.transaction(async (tx) =>
+			earlierOutputsQuery(tx, chain, refs, new Set(), 1 << 22).toSQL(),
+		);
+		return explain(built.sql, built.params as unknown[]);
+	}
+
 	/** 某个任务数下，语句的执行计划。 */
 	async function work(count: number) {
 		await client.query("delete from tasks where chain_instance_id = $1", [chain]);
@@ -74,14 +107,7 @@ describe("前面节点的输出：读取语句的执行计划", () => {
 				new Map(keys.map((key) => [key, 1] as const)),
 			]),
 		);
-		const built = await database.db.transaction(async (tx) =>
-			earlierOutputsQuery(tx, chain, refs, new Set(), 1 << 22).toSQL(),
-		);
-		const { rows } = await client.query(
-			`explain (analyze, format json, costs off, timing off) ${built.sql}`,
-			built.params as unknown[],
-		);
-		const plan = (rows[0]?.["QUERY PLAN"] as Array<{ Plan: PlanNode }>)[0]?.Plan as PlanNode;
+		const plan = await planOf(refs);
 		const all = nodesOf(plan);
 		const sum = (list: PlanNode[], pick: (node: PlanNode) => number) =>
 			list.reduce((acc, node) => acc + pick(node), 0);
@@ -108,6 +134,26 @@ describe("前面节点的输出：读取语句的执行计划", () => {
 			expect(seen.others).toBeLessThanOrEqual(16 * seen.expected + 1000);
 			expect(seen.reads).toBeGreaterThan(0);
 			expect(seen.readLoops).toBeLessThanOrEqual(1);
+		}
+	}, 120_000);
+
+	it("引用很多键时照常读取", async () => {
+		const refsOf = (count: number) =>
+			new Map([["n0", new Map(Array.from({ length: count }, (_, k) => [`k${k}`, 1] as const))]]);
+		for (const tasksCount of [1, 30]) {
+			await client.query("delete from tasks where chain_instance_id = $1", [chain]);
+			await client.query(SEED_BIG, [runId, chain, tasksCount]);
+			const plain = await explain(READ_ONCE, [chain]);
+			const once = readOf(plain);
+			for (const referenced of [200, 2000]) {
+				const plan = await planOf(refsOf(referenced));
+				const expanded = nodesOf(plan)
+					.filter((node) => node["Function Name"] === "jsonb_each_text")
+					.reduce((acc, node) => acc + node["Actual Rows"] * node["Actual Loops"], 0);
+				expect(expanded).toBeLessThanOrEqual(2 * tasksCount * referenced + 100);
+				const amount = readOf(plan);
+				expect(amount, `${tasksCount}/${referenced}`).toBeLessThanOrEqual(2 * once + 50);
+			}
 		}
 	}, 120_000);
 });

@@ -72,14 +72,15 @@ export function earlierOutputsQuery(
 				.select({ json: sql<unknown>`${JSON.stringify(wire)}::jsonb`.as("wire_json") })
 				.from(sql`(select 1) as one`),
 		);
-	const outputs = sql`(case when jsonb_typeof(${tasks.outputs}) = 'object' then ${tasks.outputs} else '{}'::jsonb end)`;
+	// 保留这一层，见 earlier-outputs-plan 测试。
+	const outputs = sql`(select (case when jsonb_typeof(m.v) = 'object' then m.v else '{}'::jsonb end) as v from (select (${tasks.outputs} || '{}'::jsonb) as v offset 0) m offset 0) as o`;
 	const picks = tx
 		.select({
-			sub: sql<unknown>`jsonb_object_agg(g.key, ${outputs} -> g.key) filter (where ${outputs} ? g.key)`.as(
+			sub: sql<unknown>`jsonb_object_agg(g.key, o.v -> g.key) filter (where o.v ? g.key)`.as(
 				"sub",
 			),
 		})
-		.from(sql`jsonb_each_text(${refsRow.json} -> ${tasks.nodeId}) as g(key, cnt)`)
+		.from(sql`${outputs}, jsonb_each_text(${refsRow.json} -> ${tasks.nodeId}) as g(key, cnt)`)
 		.where(
 			sql`${tasks.id}::text not in (select jsonb_array_elements_text(${JSON.stringify([...copied])}::jsonb))`,
 		)
