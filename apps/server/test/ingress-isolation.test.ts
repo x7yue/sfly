@@ -336,7 +336,7 @@ describe("入口收到处理不了的请求：只影响这一条请求，控制�
 				.filter((l) => l.includes("处理不了"));
 
 		it.each([
-			["系统错误码", Object.assign(new Error("secret-text"), { code: "ECONNRESET" }), "ECONNRESET"],
+			["系统错误码", Object.assign(new Error("secret-text"), { code: "EPIPE" }), "EPIPE"],
 			[
 				"不合规的错误码",
 				Object.assign(new Error("secret-text"), { code: "bad code: token=secret-text" }),

@@ -1,5 +1,5 @@
 /** 没有可以安全写进日志的错误码时用的固定类别。 */
-export const UNKNOWN_ERROR_CODE = "未知";
+const UNKNOWN_ERROR_CODE = "未知";
 
 /**
  * 错误里可以写进日志的部分：只有系统错误码（大写字母、数字、下划线，最长 32 个字符，如 `EMFILE`），
