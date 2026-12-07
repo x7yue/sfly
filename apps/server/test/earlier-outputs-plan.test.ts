@@ -150,8 +150,8 @@ describe("前面节点的输出：读取语句的执行计划", () => {
 			expect(seen.expanded).toBeGreaterThan(0);
 			expect(seen.expanded).toBeLessThanOrEqual(2 * seen.expected + 100);
 			expect(seen.others).toBeLessThanOrEqual(16 * seen.expected + 1000);
-			expect(seen.dropped, `${count}`).toBeLessThanOrEqual(2 * seen.expected + 100);
-			expect(seen.repeated, `${count}`).toBe(0);
+			expect(seen.dropped).toBeLessThanOrEqual(2 * seen.expected + 100);
+			expect(seen.repeated).toBe(0);
 			expect(seen.reads).toBeGreaterThan(0);
 			expect(seen.readLoops).toBeLessThanOrEqual(1);
 		}
