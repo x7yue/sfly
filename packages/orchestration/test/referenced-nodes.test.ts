@@ -192,7 +192,7 @@ describe("输入里引用到的节点", () => {
 		expect(scan.calls).toBe(strings.length);
 	});
 
-	it("长文字的输入照常处理 (i)", () => {
+	it("输入按预期处理 (i)", () => {
 		const inputs = { v: [embedded("a"), embedded("b")] };
 		const exact = 1 + 2 * embedded("a").length;
 		const fits = check(inputs, exact);
@@ -203,14 +203,14 @@ describe("输入里引用到的节点", () => {
 		expect(over.error).toBeInstanceOf(InputsTooLargeError);
 	});
 
-	it("长文字的输入照常处理 (ii)", () => {
+	it("输入按预期处理 (ii)", () => {
 		const long = `${"y".repeat(80)}${ref("b")}`;
 		const result = check({ v: [embedded("a"), long, embedded("c")] }, 60);
 		expect(result).toMatchObject({ listed: ["a"], asked: ["a"], scanned: 1 });
 		expect(result.error).toBeInstanceOf(InputsTooLargeError);
 	});
 
-	it("长文字的输入照常处理 (iii)", () => {
+	it("输入按预期处理 (iii)", () => {
 		const inputs = { v: [embedded("a"), embedded("b"), embedded("c"), embedded("d")] };
 		const three = 1 + 3 * embedded("a").length;
 		const result = check(inputs, three);
@@ -221,7 +221,7 @@ describe("输入里引用到的节点", () => {
 		expect(all.error).toBeUndefined();
 	});
 
-	it("长文字的输入照常处理 (iv)", () => {
+	it("输入按预期处理 (iv)", () => {
 		const inputs = { first: embedded("a"), second: embedded("b") };
 		const keys = "first".length + "second".length;
 		const noRoom = check(inputs, keys - 1);
@@ -234,7 +234,7 @@ describe("输入里引用到的节点", () => {
 		expect(both.error).toBeUndefined();
 	});
 
-	it("长文字的输入照常处理 (v)", () => {
+	it("输入按预期处理 (v)", () => {
 		const known = new Set(["a"]);
 		const long = `${"y".repeat(100)}${ref("a")}`;
 		const result = check({ v: [embedded("ghost"), long] }, 60, known);
@@ -243,7 +243,7 @@ describe("输入里引用到的节点", () => {
 		expect(result.error?.message).toContain("nodes.ghost is not an earlier node");
 	});
 
-	it("长文字的输入照常处理 (vi)", () => {
+	it("输入按预期处理 (vi)", () => {
 		const nested = {
 			v: { p: embedded("a"), q: [embedded("b"), [embedded("c")]] },
 			w: embedded("d"),
@@ -256,7 +256,7 @@ describe("输入里引用到的节点", () => {
 		}
 	});
 
-	it("长文字的输入照常处理 (vii)", () => {
+	it("输入按预期处理 (vii)", () => {
 		const limits = [2, 6, 13, 30];
 		let index = 0;
 		for (const text of everyShortInput(4, FRAGMENTS)) {

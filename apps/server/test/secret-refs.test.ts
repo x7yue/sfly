@@ -197,7 +197,7 @@ describe("触发请求引用项目密钥", () => {
 		await agent.expectNoAssign();
 	});
 
-	/** 入口参数 token（secret）；a 之后接 b，b 的输入是 `inputs`；a 完成之后（可选地）删掉密钥，返回 b 的任务。 */
+	/** 入口参数 token（secret）；a 之后接 b，b 的输入是 `inputs`；收到 a 的派发后（可选地）删掉密钥，返回 b 的任务。 */
 	const nextAfterDelete = async (inputs: Record<string, unknown>, deleteSecret: boolean) => {
 		await setSecret("db-password", VALUE);
 		const id = await scenario(
