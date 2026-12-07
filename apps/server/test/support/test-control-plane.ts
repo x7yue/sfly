@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import pg from "pg";
 import { Agent } from "undici";
 import packageJson from "../../package.json" with { type: "json" };
+import type { InstallStatusTimers } from "../../src/agents/install-status-writer.js";
 import type { Clock } from "../../src/clock.js";
 import {
 	type ControlPlane,
@@ -64,6 +65,12 @@ export interface TestControlPlane {
 }
 
 const portOf = (url: string) => Number(new URL(url).port);
+
+// 安装状态的上报马上记下来；要看连续上报怎么记的测试自己给。
+const PROMPT_INSTALL_STATUS: InstallStatusTimers = {
+	set: (callback) => setTimeout(callback, 0).unref(),
+	clear: (handle) => clearTimeout(handle as NodeJS.Timeout),
+};
 
 /**
  * 在独立的临时数据库和临时数据目录上启动一个真实的控制面，HTTP 与 gRPC 都监听随机端口。
@@ -241,7 +248,7 @@ export async function startTestControlPlane(
 			agentHandshakeTimeoutMs: options.agentHandshakeTimeoutMs,
 			agentHandshakeMaxBytes: options.agentHandshakeMaxBytes,
 			agentHandshakeTimers: options.agentHandshakeTimers,
-			installStatusTimers: options.installStatusTimers,
+			installStatusTimers: options.installStatusTimers ?? PROMPT_INSTALL_STATUS,
 			agentMaxConnections: options.agentMaxConnections,
 			agentMaxPrehandshakePerSource: options.agentMaxPrehandshakePerSource,
 			welcomeMaxBytes: options.welcomeMaxBytes,

@@ -2,7 +2,7 @@
 
 import type { FastifyServerOptions } from "fastify";
 import type { AgentBinaryFiles } from "./agent-binaries/agent-binaries.js";
-import type { InstallStatusTimers } from "./agents/agent-hub.js";
+import type { InstallStatusTimers } from "./agents/install-status-writer.js";
 import type { InitialAdmin } from "./auth/bootstrap.js";
 import type { LoginThrottleOptions } from "./auth/login-throttle.js";
 import type { ScryptParams } from "./auth/password.js";

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { toBinary } from "@bufbuild/protobuf";
 import {
 	type AgentUpdate,
@@ -16,7 +15,7 @@ import type {
 	RunningTaskView,
 } from "@sfly/schema";
 import { MAX_SERVER_MESSAGE_BYTES } from "@sfly/schema";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import { engineTransaction, isBusy } from "../db/engine-waits.js";
@@ -27,12 +26,14 @@ import {
 	type AgentUpdateInfo,
 	agents,
 	type CapabilityInfo,
+	type ConnectionInfo,
 	type DevPackageInfo,
 	type InstalledPackage,
 	type InstallProgress,
 	ON_AGENT,
 	tasks,
 } from "../db/schema.js";
+import { limitOf, quotaOf } from "../gateway/field-quota.js";
 import { devMetadataWithDefaultCharts } from "../packages/default-charts.js";
 import { DEFAULT_PROJECT, type ProjectId } from "../projects/project-id.js";
 import type { AsyncQueue } from "../util/async-queue.js";
@@ -50,21 +51,10 @@ import {
 import { agentEndpoint } from "./agent-endpoint.js";
 import { type AgentRef, agentKey } from "./agent-ref.js";
 import { loadAgentTasks, tasksInProject } from "./agent-tasks.js";
+import { type InstallStatusTimers, InstallStatusWriter } from "./install-status-writer.js";
 import { MIN_AGENT_VERSION } from "./min-agent-version.js";
 
-/** proto 的 DevPackage 转成存储形式：metadata_json 解析为对象（不是 JSON 对象时为 null）。 */
-export function devPackageInfo(p: { name: string; source: string; metadataJson: string }) {
-	let metadata: Record<string, unknown> | null = null;
-	try {
-		const parsed: unknown = JSON.parse(p.metadataJson);
-		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-			metadata = parsed as Record<string, unknown>;
-		}
-	} catch {
-		// 保持 null
-	}
-	return { name: p.name, source: p.source, metadata } satisfies DevPackageInfo;
-}
+export { devPackageInfo } from "./install-status-writer.js";
 
 /** proto 的安装状态转成存储形式；没有对应的（未指定）不记。 */
 const INSTALL_STATES: Partial<Record<InstallState, InstallProgress["state"]>> = {
@@ -125,7 +115,7 @@ const agentIs = ({ project, name }: AgentRef) =>
 export class AgentConnection {
 	constructor(
 		readonly name: string,
-		public info: AgentInfo,
+		public info: ConnectionInfo,
 		readonly outbox: AsyncQueue<ServerMessage>,
 		/** 这次连接的「单调时钟读数 → 控制面时间」对应关系（ADR 0018）：日志、进度、指标、任务事件共用。 */
 		readonly clock: ConnectionClock,
@@ -248,57 +238,31 @@ export interface AgentView {
 	disabled_at: string | null;
 }
 
-export const INSTALL_STATUS_MIN_INTERVAL_MS = 1000;
+const jsonText = (bytes: number) => 2 + 6 * bytes;
+const JSON_NUMBER = 24;
 
-export interface InstallStatusTimers {
-	set(callback: () => void, ms: number): unknown;
-	clear(handle: unknown): void;
-}
+export const CONNECTION_INFO_MAX_BYTES =
+	1024 +
+	jsonText(quotaOf("Hello.agent_version")) +
+	jsonText(quotaOf("Hello.os")) +
+	jsonText(quotaOf("Hello.arch")) +
+	JSON_NUMBER +
+	jsonText(quotaOf("InstallStatus.package")) +
+	jsonText(quotaOf("InstallStatus.version")) +
+	jsonText(quotaOf("InstallStatus.task_id")) +
+	jsonText(32) +
+	jsonText(quotaOf("AgentUpdate.reason")) +
+	jsonText(32) +
+	JSON_NUMBER +
+	limitOf("Hello.capabilities") * (jsonText(quotaOf("Capability.name")) + JSON_NUMBER + 32) +
+	JSON_NUMBER +
+	jsonText(quotaOf("PeerEndpoint.public_address")) +
+	jsonText(quotaOf("PeerEndpoint.listen_error")) +
+	jsonText(quotaOf("PeerEndpoint.public_address"));
 
-interface InstallReport {
-	status: InstallStatus;
-	state: InstallProgress["state"];
-	digest: string;
-}
-
-interface InstallWrites {
-	timer: unknown;
-	pending: InstallReport | undefined;
-	digest: string | undefined;
-}
-
-function installDigest(status: InstallStatus, state: InstallProgress["state"]): string {
-	const hash = createHash("sha256");
-	const feed = (s: string) => hash.update(`${s.length}:${s};`);
-	feed(state);
-	feed(status.package);
-	feed(status.version);
-	feed(status.taskId);
-	for (const p of status.installedPackages) {
-		feed(p.name);
-		feed(p.version);
-	}
-	hash.update("|");
-	for (const p of status.devPackages) {
-		feed(p.name);
-		feed(p.source);
-		feed(p.metadataJson);
-	}
-	return hash.digest("hex");
-}
-
-function shapeInstall(report: InstallReport) {
-	const { status } = report;
-	return {
-		installed_packages: status.installedPackages.map((p) => ({ name: p.name, version: p.version })),
-		install: {
-			package: status.package,
-			version: status.version,
-			state: report.state,
-			task_id: status.taskId,
-		} satisfies InstallProgress,
-		dev_packages: status.devPackages.map(devPackageInfo),
-	};
+function connectionInfo(info: AgentInfo): ConnectionInfo {
+	const { installed_packages: _installed, dev_packages: _dev, ...rest } = info;
+	return rest;
 }
 
 /**
@@ -331,15 +295,14 @@ export class AgentHub {
 			onError?: (what: string, error: unknown) => void;
 		},
 	) {
-		this.#timers = deps.installStatusTimers ?? {
-			set: (callback, ms) => setTimeout(callback, ms).unref(),
-			clear: (handle) => clearTimeout(handle as NodeJS.Timeout),
-		};
+		this.#installs = new InstallStatusWriter<AgentConnection>({
+			write: (conn, patch, install) => this.#writeInstall(conn, patch, install),
+			...(deps.installStatusTimers === undefined ? {} : { timers: deps.installStatusTimers }),
+			onError: (error) => deps.onError?.("安装状态没有写进数据库", error),
+		});
 	}
 
-	#installs = new Map<AgentConnection, InstallWrites>();
-
-	#timers: InstallStatusTimers;
+	readonly #installs: InstallStatusWriter<AgentConnection>;
 
 	/** 最低支持的 Agent 版本：更旧的握手时被拒绝（网关）。 */
 	get minAgentVersion(): string {
@@ -444,7 +407,7 @@ export class AgentHub {
 	): Promise<AgentConnection> {
 		return this.deps.mutex.run(async () => {
 			const clock = new ConnectionClock(this.deps.clock, helloClock, receivedAt);
-			const conn = new AgentConnection(name, info, outbox, clock, auth, project);
+			const conn = new AgentConnection(name, connectionInfo(info), outbox, clock, auth, project);
 			const old = this.#connections.get(agentKey(conn.ref));
 			const now = this.deps.clock.now();
 			const offset = measureClockOffset(helloClock, receivedAt);
@@ -496,7 +459,7 @@ export class AgentHub {
 			this.#belowMinimum.delete(agentKey(conn.ref));
 			if (old) {
 				old.close();
-				this.#clearInstall(old);
+				this.#installs.forget(old);
 			}
 			return conn;
 		});
@@ -527,59 +490,27 @@ export class AgentHub {
 	 */
 	async recordInstall(conn: AgentConnection, status: InstallStatus): Promise<void> {
 		const state = INSTALL_STATES[status.state];
-		if (!state || !this.#current(conn)) return;
-		const report: InstallReport = { status, state, digest: installDigest(status, state) };
-		let writes = this.#installs.get(conn);
-		if (writes === undefined) {
-			writes = { timer: undefined, pending: undefined, digest: undefined };
-			this.#installs.set(conn, writes);
-		}
-		if (writes.timer !== undefined) {
-			writes.pending = report;
-			return;
-		}
-		if (report.digest === writes.digest) return;
-		this.#startInstallWindow(conn, writes);
-		await this.#writeInstall(conn, writes, report);
+		if (!state || conn.closed || !this.#current(conn)) return;
+		await this.#installs.submit(conn, status, state);
 	}
 
-	#startInstallWindow(conn: AgentConnection, writes: InstallWrites): void {
-		writes.timer = this.#timers.set(() => {
-			if (this.#installs.get(conn) !== writes) return;
-			writes.timer = undefined;
-			const pending = writes.pending;
-			writes.pending = undefined;
-			if (pending === undefined || pending.digest === writes.digest || !this.#current(conn)) return;
-			this.#startInstallWindow(conn, writes);
-			this.#writeInstall(conn, writes, pending).catch((error: unknown) =>
-				this.deps.onError?.("安装状态没有写进数据库", error),
-			);
-		}, INSTALL_STATUS_MIN_INTERVAL_MS);
-	}
-
-	async #writeInstall(
-		conn: AgentConnection,
-		writes: InstallWrites,
-		report: InstallReport,
-	): Promise<void> {
-		const shaped = shapeInstall(report);
-		await this.deps.mutex.run(async () => {
-			if (!this.#current(conn)) return;
-			const info = { ...conn.info, ...shaped };
+	#writeInstall(conn: AgentConnection, patch: string, install: InstallProgress): Promise<boolean> {
+		return this.deps.mutex.run(async () => {
+			if (!this.#current(conn)) return false;
 			// 写进库之后才改内存里的信息：这次没写成（数据库繁忙）时，下一次上报照常再写。
-			await engineTransaction(this.deps.db, (tx) =>
-				tx.update(agents).set({ info, lastSeenAt: this.deps.clock.now() }).where(agentIs(conn.ref)),
-			);
-			conn.info = info;
-			writes.digest = report.digest;
+			await this.#mergeInfo(conn, patch);
+			conn.info = { ...conn.info, install };
+			return true;
 		});
 	}
 
-	#clearInstall(conn: AgentConnection): void {
-		const writes = this.#installs.get(conn);
-		if (writes === undefined) return;
-		if (writes.timer !== undefined) this.#timers.clear(writes.timer);
-		this.#installs.delete(conn);
+	#mergeInfo(conn: AgentConnection, patch: string) {
+		return engineTransaction(this.deps.db, (tx) =>
+			tx
+				.update(agents)
+				.set({ info: sql`${agents.info} || ${patch}::jsonb`, lastSeenAt: this.deps.clock.now() })
+				.where(agentIs(conn.ref)),
+		);
 	}
 
 	/** Agent 在 Heartbeat 中上报更新状态（ADR 0014）：只在变化时写库。旧连接的上报忽略。 */
@@ -591,6 +522,7 @@ export class AgentHub {
 			remaining_tasks: report.remainingTasks,
 			reason: report.reason,
 		};
+		const patch = JSON.stringify({ update });
 		await this.deps.mutex.run(async () => {
 			if (!this.#current(conn)) return;
 			const old = conn.info.update ?? NO_UPDATE;
@@ -600,11 +532,8 @@ export class AgentHub {
 				old.reason === update.reason
 			)
 				return;
-			const info = { ...conn.info, update };
-			await engineTransaction(this.deps.db, (tx) =>
-				tx.update(agents).set({ info, lastSeenAt: this.deps.clock.now() }).where(agentIs(conn.ref)),
-			);
-			conn.info = info;
+			await this.#mergeInfo(conn, patch);
+			conn.info = { ...conn.info, update };
 		});
 	}
 
@@ -624,7 +553,7 @@ export class AgentHub {
 	 */
 	async #drop(conn: AgentConnection): Promise<void> {
 		conn.close();
-		this.#clearInstall(conn);
+		this.#installs.forget(conn);
 		if (!this.#current(conn)) return;
 		await engineTransaction(this.deps.db, (tx) => this.#dropIn(tx, conn));
 		this.#forget(conn);
@@ -780,7 +709,7 @@ export class AgentHub {
 			});
 			if (result !== "not_found" && disabled && conn) {
 				conn.close();
-				this.#clearInstall(conn);
+				this.#installs.forget(conn);
 				this.#forget(conn);
 			}
 			return result;
@@ -796,7 +725,7 @@ export class AgentHub {
 	closeAll(): void {
 		for (const conn of this.#connections.values()) conn.close();
 		this.#connections.clear();
-		for (const conn of [...this.#installs.keys()]) this.#clearInstall(conn);
+		this.#installs.close();
 	}
 }
 

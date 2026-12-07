@@ -687,6 +687,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	// 握手之前超限的日志的限频（同一个来源地址 10 秒一行，最多记 1000 个来源）。
 	const tooLargeLog = new SourceLogLimit(10_000, 1000);
 	const belowMinimumLog = new SourceLogLimit(10 * 60_000, 1000);
+	const limitedLog = new SourceLogLimit(10_000, 1000);
 	// 握手之前被拒绝、关闭的连接（时限到了、连接数超限，#724）：没有认证，可以不停地重复，所以按「原因加来源地址」限频，同样 10 秒一行。
 	const refusedLog = new SourceLogLimit(10_000, 1000);
 	// 被拒绝的握手：同一台 10 秒一行。
@@ -773,6 +774,19 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 				const admitted = belowMinimumLog.admit(`${project}/${agent}`, clock.now().getTime());
 				if (admitted === undefined) return;
 				if (logger) printWarning(`sfly: 项目 ${project} 的${message}`);
+			},
+			// 不带任务编号、键和值；同一台 Agent 的同一种情况不重复写，跳过的次数带在下一行里。
+			onListLimited: ({ project, agent, what }) => {
+				const admitted = limitedLog.admit(`${project}/${agent} ${what}`, clock.now().getTime());
+				if (admitted === undefined || !logger) return;
+				const skipped =
+					admitted.suppressed > 0 ? `（之前还有 ${admitted.suppressed} 次没有写）` : "";
+				const text = {
+					running_tasks: "上报的运行中的任务超过上限，多出的当作没有上报",
+					action_fields: "动作字段超过上限，多出的已丢弃",
+					metric_labels: "指标点的标签个数超过上限，这些点已丢弃",
+				}[what];
+				printWarning(`sfly: 项目 ${project} 的 Agent ${agent}：${text}${skipped}`);
 			},
 			// 日志、进度、指标、ctx.notify 的通知、动作摘要和安装状态不改变运行状态，不经过引擎（src/logs/task-logs.ts、
 			// src/metrics/task-metrics.ts、src/feishu/task-notifications.ts、src/actions/task-actions.ts、src/agents/agent-hub.ts）。

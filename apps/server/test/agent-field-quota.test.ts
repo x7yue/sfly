@@ -1,8 +1,15 @@
 // Agent 发来的标识、文字和列表有大小限制：超过的被清空、截断或不收，正常大小的原样通过。
 import { create } from "@bufbuild/protobuf";
-import { type AgentMessage, AgentMessageSchema, TaskStatus } from "@sfly/proto";
-import { metricsApi } from "@sfly/schema";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+	type AgentMessage,
+	AgentMessageSchema,
+	LogLevel,
+	LogSource,
+	TaskStatus,
+} from "@sfly/proto";
+import { logsApi, metricsApi } from "@sfly/schema";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WriteMasking } from "../src/engine/write-masking.js";
 import {
 	AGGREGATE_LIMITS,
 	DROPPED_POINTS_MAX,
@@ -13,8 +20,11 @@ import {
 	SLOTS_CEILING,
 } from "../src/gateway/field-quota.js";
 import { type ClampNote, droppedLines, storable } from "../src/gateway/storable.js";
+import { currentHold } from "../src/util/mutex.js";
 import { ApiClient } from "./support/api-client.js";
+import { captureOutput } from "./support/capture-output.js";
 import { ErrorKind, FakeAgent } from "./support/fake-agent.js";
+import type { ManualClock } from "./support/manual-clock.js";
 import { publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
@@ -583,6 +593,93 @@ describe("经过控制面的字段上限", () => {
 		expect(agent.ended).toBe(false);
 	});
 
+	it("太长的失败信息和出错位置写下时只处理留下的部分", async () => {
+		const agent = await connect();
+		const seen: Array<{ length: number; held: boolean }> = [];
+		const original = WriteMasking.prototype.text;
+		const spy = vi.spyOn(WriteMasking.prototype, "text").mockImplementation(function (
+			this: WriteMasking,
+			...args: Parameters<WriteMasking["text"]>
+		) {
+			seen.push({ length: args[2]?.length ?? 0, held: currentHold.getStore()?.open === true });
+			return original.apply(this, args);
+		});
+		try {
+			const runId = await api.triggerOk(
+				await api.orchestrationWith({
+					default_agent: "agent-a",
+					nodes: [
+						{ id: "entry", kind: "entry", params: [] },
+						{ id: "a", kind: "package", package: "stub", node: "echo" },
+					],
+					edges: [{ from: "entry", to: "a", kind: "chain" }],
+					packages: { stub: "1.0.0" },
+				}),
+			);
+			const a = await agent.nextAssign();
+			const max = quotaOf("TaskError.message");
+			await agent.fail(
+				a,
+				`HEAD${"m".repeat(8 * max)}TAIL`,
+				ErrorKind.NODE_ERROR,
+				undefined,
+				"l".repeat(8 * quotaOf("TaskError.location")),
+			);
+			expect((await api.run(runId)).status).toBe("failed");
+		} finally {
+			spy.mockRestore();
+		}
+		const held = seen.filter((s) => s.held);
+		expect(held.length).toBeGreaterThan(0);
+		expect(Math.max(...held.map((s) => s.length))).toBeLessThanOrEqual(
+			quotaOf("TaskError.message"),
+		);
+		expect(agent.ended).toBe(false);
+	});
+
+	it("一批日志多到收不下时只收前面的行，后面接一行不含内容的说明", async () => {
+		const agent = await connect();
+		const orchestration = {
+			default_agent: "agent-a",
+			nodes: [
+				{ id: "entry", kind: "entry", params: [] },
+				{ id: "a", kind: "package", package: "stub", node: "echo" },
+			],
+			edges: [{ from: "entry", to: "a", kind: "chain" }],
+			packages: { stub: "1.0.0" },
+		};
+		await api.triggerOk(await api.orchestrationWith(orchestration));
+		const task = await agent.nextAssign();
+		const max = limitOf("LogBatch.lines");
+		const batch = {
+			taskId: task.taskId,
+			attempt: task.attempt,
+			lines: Array.from({ length: 5 * max }, (_, i) => ({
+				seq: BigInt(i + 1),
+				timeUnixMs: BigInt(Date.UTC(2026, 0, 1)),
+				source: LogSource.STDOUT,
+				level: LogLevel.INFO,
+				text: `line-${i + 1}`,
+			})),
+		};
+		agent.send({ case: "logs", value: batch });
+		agent.send({ case: "logs", value: batch });
+		await agent.sync();
+
+		const page = async (query: string) =>
+			logsApi.page.response.parse(
+				await (await cp.fetch(`/tasks/${task.taskId}/logs?${query}`)).json(),
+			).lines;
+		const system = await page("source=system");
+		expect(system.map((l) => [l.seq, l.level])).toEqual([[max + 1, "warn"]]);
+		expect(system[0]?.text).not.toContain("line-");
+		const latest = await page(`limit=${max}`);
+		expect(latest.at(-1)?.seq).toBe(max + 1);
+		expect(latest.at(-2)).toMatchObject({ seq: max, source: "stdout", text: `line-${max}` });
+		await agent.succeed(task);
+		expect(agent.ended).toBe(false);
+	});
+
 	it("标签个数超过上限的指标点被丢弃并计入丢点数", async () => {
 		const agent = await connect();
 		const orchestration = {
@@ -625,5 +722,110 @@ describe("经过控制面的字段上限", () => {
 		]);
 		expect(only?.dropped_points).toBe(2);
 		expect(agent.ended).toBe(false);
+	});
+});
+
+describe("列表超过上限时控制面的日志", () => {
+	let cp: TestControlPlane;
+	let api: ApiClient;
+	let agent: FakeAgent;
+	let output: ReturnType<typeof captureOutput>;
+
+	beforeEach(async () => {
+		output = captureOutput();
+		cp = await startTestControlPlane({ logger: true });
+		api = new ApiClient(cp);
+		await publishPackage(cp, "stub", "1.0.0", { echo: ["v"] });
+		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 4 }, { clock: cp.clock });
+	});
+
+	afterEach(async () => {
+		output.restore();
+		await agent.disconnect();
+		await cp.close();
+	});
+
+	const notes = () => output.lines().filter((line) => line.includes("Agent agent-a："));
+
+	it("动作字段、指标标签或运行中的任务太多时，每条消息写一行说明，不带键、值和任务编号", async () => {
+		await api.triggerOk(
+			await api.orchestrationWith({
+				default_agent: "agent-a",
+				nodes: [
+					{ id: "entry", kind: "entry", params: [] },
+					{ id: "a", kind: "package", package: "stub", node: "echo" },
+				],
+				edges: [{ from: "entry", to: "a", kind: "chain" }],
+				packages: { stub: "1.0.0" },
+			}),
+		);
+		const task = await agent.nextAssign();
+		const at = cp.clock.now().getTime();
+		const fields = Object.fromEntries(
+			Array.from({ length: limitOf("ActionStart.fields") + 1 }, (_, i) => [
+				`hidden-key-${i}`,
+				`hidden-value-${i}`,
+			]),
+		);
+		const overFields = () => [
+			agent.actionStart(1, "login", at, { fields }),
+			agent.actionMark(2, "mark", at, { fields }),
+		];
+		agent.actions(task, overFields());
+		agent.metrics(task, [
+			{
+				name: "conn_tps",
+				labels: Object.fromEntries(
+					Array.from({ length: limitOf("MetricPoint.labels") + 1 }, (_, i) => [
+						`hidden-key-${i}`,
+						"hidden-value",
+					]),
+				),
+				timeUnixS: BigInt(Math.floor(at / 1000)),
+				value: 1,
+				min: 1,
+				max: 1,
+			},
+		]);
+		await agent.heartbeat(Array.from({ length: runningTasksLimit(4) + 1 }, () => task));
+
+		expect(notes()).toEqual([
+			"sfly: 项目 default 的 Agent agent-a：动作字段超过上限，多出的已丢弃",
+			"sfly: 项目 default 的 Agent agent-a：指标点的标签个数超过上限，这些点已丢弃",
+			"sfly: 项目 default 的 Agent agent-a：上报的运行中的任务超过上限，多出的当作没有上报",
+		]);
+		expect(output.text()).not.toContain("hidden");
+		expect(output.text()).not.toContain(task.taskId);
+
+		agent.actions(task, overFields());
+		await agent.sync();
+		expect(notes()).toHaveLength(3);
+		(cp.clock as ManualClock).advance(10_000);
+		agent.actions(task, overFields());
+		await agent.sync();
+		expect(notes().at(-1)).toBe(
+			"sfly: 项目 default 的 Agent agent-a：动作字段超过上限，多出的已丢弃（之前还有 1 次没有写）",
+		);
+		expect(agent.ended).toBe(false);
+	});
+
+	it("握手时运行中的任务太多：写一行说明，不带任务编号", async () => {
+		const tasks = Array.from({ length: runningTasksLimit(4) + 1 }, (_, i) => ({
+			taskId: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+			attempt: 1,
+		}));
+		const other = await FakeAgent.connect(
+			cp.grpcUrl,
+			{ name: "agent-b", slots: 4, runningTasks: tasks },
+			{ clock: cp.clock },
+		);
+		try {
+			expect(output.lines().filter((line) => line.includes("Agent agent-b："))).toEqual([
+				"sfly: 项目 default 的 Agent agent-b：上报的运行中的任务超过上限，多出的当作没有上报",
+			]);
+			expect(output.text()).not.toContain("00000000-0000-4000");
+		} finally {
+			await other.disconnect();
+		}
 	});
 });

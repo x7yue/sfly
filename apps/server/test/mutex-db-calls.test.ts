@@ -22,6 +22,7 @@ const REAL: Registries = {
 		"src/engine/dispatch-protocol.ts:MissedHeartbeats.reset": `${LATER}：清掉记录，只改内存`,
 		"src/agents/agent-hub.ts:AgentConnection.heartbeat": `${LATER}：把连接标为准备好，只改内存`,
 		"src/sessions/session-events.ts:SessionEvents.announce": `${LATER}：交给会话的推送链（void），不等它`,
+		"src/agents/install-status-writer.ts:InstallStatusWriter.#forgotten": `${LATER}：连接结束后放下它没写的安装状态、接着处理别的连接的，不等它`,
 	},
 	members: {
 		"src/agents/agent-auth.ts:now": "没有数据库：读时钟",

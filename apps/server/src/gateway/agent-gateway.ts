@@ -61,7 +61,26 @@ import {
 	type HandshakeTimers,
 } from "./handshake-request.js";
 import { safeErrorCode } from "./safe-error-code.js";
-import { storable } from "./storable.js";
+import { type ClampNote, storable } from "./storable.js";
+
+const LIMITED_LISTS = {
+	"Hello.running_tasks": "running_tasks",
+	"Heartbeat.running_tasks": "running_tasks",
+	"ActionStart.fields": "action_fields",
+	"ActionEnd.fields": "action_fields",
+	"ActionMark.fields": "action_fields",
+	"MetricPoint.labels": "metric_labels",
+} as const satisfies Record<string, string>;
+
+type LimitedList = (typeof LIMITED_LISTS)[keyof typeof LIMITED_LISTS];
+
+function limitedList(notes: readonly ClampNote[]): LimitedList | undefined {
+	for (const { field } of notes) {
+		if (Object.hasOwn(LIMITED_LISTS, field))
+			return LIMITED_LISTS[field as keyof typeof LIMITED_LISTS];
+	}
+	return undefined;
+}
 
 export interface AgentGatewayServer {
 	/** 形如 http://127.0.0.1:50051，供 Agent 连接（h2c）。 */
@@ -213,6 +232,8 @@ export interface AgentGatewayOptions {
 	controlPlaneUrl?: () => string;
 	/** 版本太旧的 Agent 握手被拒绝时调用（写一行日志用）。 */
 	onBelowMinimum?: (event: { project: string; agent: string; message: string }) => void;
+	/** 握手之后 Agent 发来的一条消息里运行中的任务、动作字段或指标标签太多、多出的没有收下时调用（写一行日志用；调用方要限频）。 */
+	onListLimited?: (event: { project: string; agent: string; what: LimitedList }) => void;
 }
 
 /** 这次连接的来源地址（ADR 0019：没有显式配置对外地址的 Agent 以它为对外地址）。 */
@@ -285,13 +306,22 @@ function gatewayService(
 			let helloReceivedAt: ReturnType<AgentHub["now"]>;
 			let hello: Hello;
 			let outcome: Extract<AuthOutcome, { ok: true }>;
+			let helloLimited: LimitedList | undefined;
 			try {
 				// 握手之前的第一条消息就超过上限：还不知道是哪台 Agent，写来源地址；这个错误本身就让流以对应的状态结束。
 				const first = await inbound.next().catch((error: unknown) => {
 					reportTooLarge(error);
 					throw error;
 				});
-				const greeting = first.done ? undefined : storable(first.value);
+				const greeting = first.done
+					? undefined
+					: storable(
+							first.value,
+							options.onListLimited &&
+								((notes) => {
+									helloLimited = limitedList(notes);
+								}),
+						);
 				if (greeting?.body.case !== "hello") {
 					throw new ConnectError("first message must be Hello", Code.InvalidArgument);
 				}
@@ -446,6 +476,9 @@ function gatewayService(
 			// 握手完成：从这里起这条连接是认证过的、登记上了的 Agent，不再受握手的时限和没握手的连接数管（#724）。
 			context.values.get(handshakeDoneKey)();
 			context.signal.addEventListener("abort", () => conn.close());
+			if (helloLimited !== undefined) {
+				options.onListLimited?.({ project: conn.project, agent: conn.name, what: helloLimited });
+			}
 
 			// 入站消息在后台逐条处理；请求流结束或断线时注销连接。消息超过上限时记下这个错误：注销连接、出站队列结束之后，
 			// 这条流以它（resource_exhausted）结束，Agent 看得到明确的错误，不是悄悄断开。
@@ -463,15 +496,26 @@ function gatewayService(
 					for (;;) {
 						const next = await inbound.next();
 						if (next.done || conn.closed) break;
-						const message = storable(next.value);
+						let limited: LimitedList | undefined;
+						const message = storable(
+							next.value,
+							options.onListLimited &&
+								((notes) => {
+									limited = limitedList(notes);
+								}),
+						);
 						try {
 							if (message.body.case === "heartbeat") {
-								message.body.value.runningTasks = [
-									...limitRunningTasks(message.body.value.runningTasks, conn.info.slots),
-								];
+								const reported = message.body.value.runningTasks;
+								const kept = limitRunningTasks(reported, conn.info.slots);
+								if (kept.length < reported.length) limited ??= "running_tasks";
+								message.body.value.runningTasks = [...kept];
 								// 每次心跳更新时钟偏差；没带读数的心跳（协议里的 0）不改变保存的值。
 								const reading = agentClockReading(message.body.value);
 								if (reading) await options.hub.recordClock(conn, reading, options.hub.now());
+							}
+							if (limited !== undefined) {
+								options.onListLimited?.({ project: conn.project, agent: conn.name, what: limited });
 							}
 							await options.handler?.onMessage(conn, message);
 						} catch (error) {

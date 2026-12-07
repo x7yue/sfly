@@ -6,7 +6,7 @@ import {
 	type PackageMetadata,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
-import { agentsInProject } from "../agents/project-agents.js";
+import { agentDevNodes } from "../agents/project-agents.js";
 import type { Db, Tx } from "../db/database.js";
 import { type NodeTypeView, withDefaultCharts } from "../packages/default-charts.js";
 import { findPackageMetadata } from "../packages/package-repository.js";
@@ -39,18 +39,18 @@ export async function nodeTypeOf(
 	const node = document.nodes.find((n) => n.id === nodeId);
 	if (node?.kind !== "package") return undefined;
 	const version = lockedVersion(document.packages, node.package) ?? "";
-	let metadata: PackageMetadata | undefined;
+	let nodes: PackageMetadata["nodes"] | undefined;
 	if (version === DEV_VERSION) {
 		if (agentName) {
-			const [agent] = await agentsInProject(db, project, [agentName]);
-			metadata = agent?.info.dev_packages?.find((p) => p.name === node.package)?.metadata as
-				| PackageMetadata
+			const [agent] = await agentDevNodes(db, project, [agentName]);
+			nodes = (agent?.devPackages.find((p) => p.name === node.package)?.nodes ?? undefined) as
+				| PackageMetadata["nodes"]
 				| undefined;
 		}
 	} else {
-		metadata = await findPackageMetadata(db, project, node.package, version, "any");
+		nodes = (await findPackageMetadata(db, project, node.package, version, "any"))?.nodes;
 	}
-	const type = metadata?.nodes?.find((n) => n.name === node.node);
+	const type = nodes?.find((n) => n.name === node.node);
 	return { package: node.package, node: node.node, version, type };
 }
 

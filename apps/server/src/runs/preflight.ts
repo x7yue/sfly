@@ -15,7 +15,7 @@ import {
 	type PackageMetadata,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
-import { agentsInProject } from "../agents/project-agents.js";
+import { agentStates } from "../agents/project-agents.js";
 import type { Db, Tx } from "../db/database.js";
 import { agentFor, type PackageNode, planRun, type RunPlan } from "../engine/chain.js";
 import { type AgentReference, checkReferencedAgents } from "../engine/referenced-agents.js";
@@ -147,7 +147,7 @@ export function createPreflight(deps: {
 		const names = [...new Set(wanted.values())];
 		// 已登记的（含停用的）：停用的 Agent 连不上、不参与派发，预检要说清楚；别的项目的 Agent 和不存在一样（ADR 0029）。
 		const known = new Map(
-			(await agentsInProject(db, project, names)).map((r) => [r.name, r.disabledAt !== null]),
+			(await agentStates(db, project, names)).map((r) => [r.name, r.disabledAt !== null]),
 		);
 		const nodeById = new Map(doc.nodes.map((n) => [n.id, n]));
 		for (const [nodeId, agent] of wanted) {
