@@ -11,10 +11,8 @@ import {
 	nodeRetriesProblem,
 	nodeTimeoutProblem,
 	ResolveBudget,
-	type ResolveScope,
 	referencedFeishuBots,
 	referenceProblem,
-	resolveInputs,
 } from "@sfly/orchestration";
 import type { AssignTaskSchema } from "@sfly/proto";
 import {
@@ -45,6 +43,7 @@ import {
 	type WireCount,
 } from "./assign-size.js";
 import type { PackageNode } from "./chain.js";
+import { type EarlierScope, resolveInputsIn } from "./earlier-outputs.js";
 import { isAlways } from "./failures.js";
 import { resolveReferencedAgents } from "./referenced-agents.js";
 import type { TaskRow } from "./step.js";
@@ -63,7 +62,7 @@ export interface AssignRequest {
 	/** 场景版本锁定的这个节点包的版本；没有锁定时为空串。 */
 	packageVersion: string;
 	/** 解析这个节点输入里的引用用的作用域（本链的入口参数和前面已成功节点的输出）。 */
-	scope: ResolveScope;
+	scope: EarlierScope;
 	target: AssignTarget;
 	/**
 	 * 会话触发的运行可以用的 Agent（`runs.granted_agents`，#495）：「Agent」类型的输入选的 Agent 不在里面时任务以 config_error 失败。
@@ -144,7 +143,7 @@ export function createAssignContent(
 		let inputs: Record<string, unknown>;
 		const budget = new ResolveBudget(MAX_SERVER_MESSAGE_BYTES);
 		try {
-			inputs = resolveInputs(node.inputs, scope, budget);
+			inputs = resolveInputsIn(node.inputs, scope, budget);
 		} catch (error) {
 			if (!(error instanceof InvalidReferenceError)) throw error;
 			return {

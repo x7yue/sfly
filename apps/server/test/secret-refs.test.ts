@@ -198,7 +198,11 @@ describe("触发请求引用项目密钥", () => {
 	});
 
 	/** 入口参数 token（secret）；a 之后接 b，b 的输入是 `inputs`；收到 a 的派发后（可选地）删掉密钥，返回 b 的任务。 */
-	const nextAfterDelete = async (inputs: Record<string, unknown>, deleteSecret: boolean) => {
+	const nextAfterDelete = async (
+		inputs: Record<string, unknown>,
+		deleteSecret: boolean,
+		outputs: Record<string, unknown> = {},
+	) => {
 		await setSecret("db-password", VALUE);
 		const id = await scenario(
 			orchestration(
@@ -221,7 +225,7 @@ describe("触发请求引用项目密钥", () => {
 			const removed = await send(admin, "DELETE", "/projects/default/secrets/db-password");
 			expect(removed.status).toBe(204);
 		}
-		await agent.succeed(a, {});
+		await agent.succeed(a, outputs);
 		await eventually(async () => expect((await runView(run.id)).status).toBe("failed"));
 		await agent.expectNoAssign();
 		const [b] = await query<{ error_kind: string; error_message: string }>(
@@ -244,6 +248,20 @@ describe("触发请求引用项目密钥", () => {
 		expect(deleted?.error_message).toContain("参数 token 引用的项目密钥 db-password 已经删除");
 		expect(deleted?.error_message).not.toContain("is missing");
 	});
+
+	it("密钥在派发之前被删掉：输入太大时，先报密钥", async () => {
+		const inputs = Object.fromEntries(
+			Array.from({ length: 5 }, (_, i) => [`n${i}`, "${{ nodes.a.outputs.spare }}"]),
+		);
+		const spare = "x".repeat(900_000);
+		const deleted = await nextAfterDelete(inputs, true, { spare });
+		expect(deleted?.error_kind).toBe("config_error");
+		expect(deleted?.error_message).toContain("参数 token 引用的项目密钥 db-password 已经删除");
+		expect(deleted?.error_message).not.toContain("输入太大");
+		const present = await nextAfterDelete(inputs, false, { spare });
+		expect(present?.error_kind).toBe("config_error");
+		expect(present?.error_message).toContain("输入太大");
+	}, 60_000);
 
 	it("输入引用了缺失的输出：密钥都在时报缺失的输出", async () => {
 		const present = await nextAfterDelete({ n: "${{ nodes.a.outputs.spare }}" }, false);
