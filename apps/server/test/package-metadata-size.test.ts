@@ -188,8 +188,9 @@ describe("节点包元信息的解压后大小", () => {
 		it("压缩数据本身损坏：按数据损坏拒绝", () => {
 			const text = Buffer.from("sfly ".repeat(2000));
 			const broken = Buffer.from(deflateRawSync(text));
-			broken[2] ^= 0x55;
-			broken[Math.floor(broken.length / 2)] ^= 0xff;
+			const flip = (at: number, mask: number) => broken.writeUInt8(broken.readUInt8(at) ^ mask, at);
+			flip(2, 0x55);
+			flip(Math.floor(broken.length / 2), 0xff);
 			expect(() =>
 				readZipEntry(rawArchive(broken, text.length), METADATA, MAX_METADATA_BYTES),
 			).toThrow(
