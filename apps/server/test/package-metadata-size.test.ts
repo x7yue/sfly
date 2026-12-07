@@ -76,7 +76,6 @@ const directoryOnly = (
 	return Buffer.concat([records, zip64, locator, end]);
 };
 
-/** 手工拼一个只有一个条目的归档：压缩数据和条目头里自报的原始大小都由调用方给。 */
 const rawArchive = (compressed: Uint8Array, claimed: number): Uint8Array => {
 	const name = Buffer.from(METADATA);
 	const local = Buffer.alloc(30 + name.length);
@@ -146,7 +145,7 @@ describe("节点包元信息的解压后大小", () => {
 			);
 		});
 
-		it("条目头里写的大小恰好等于上限、实际解出来更多：按超过上限拒绝", () => {
+		it("条目超过限制时被拒绝", () => {
 			const lying = declareSize(
 				archiveWith(paddedMetadata(MAX_METADATA_BYTES + 1)),
 				METADATA,
@@ -157,21 +156,21 @@ describe("节点包元信息的解压后大小", () => {
 			);
 		});
 
-		it("实际解出来比条目头里写的多、但没超过上限：按大小不一致拒绝", () => {
+		it("条目大小不符时被拒绝（一）", () => {
 			const lying = declareSize(archiveWith(paddedMetadata(10 * 1024)), METADATA, 1024);
 			expect(() => readZipEntry(lying, METADATA, MAX_METADATA_BYTES)).toThrow(
 				expect.objectContaining({ kind: "invalid", message: expect.stringContaining("不一致") }),
 			);
 		});
 
-		it("实际解出来比条目头里写的少：按大小不一致拒绝", () => {
+		it("条目大小不符时被拒绝（二）", () => {
 			const lying = declareSize(archiveWith(paddedMetadata(1024)), METADATA, 2048);
 			expect(() => readZipEntry(lying, METADATA, MAX_METADATA_BYTES)).toThrow(
 				expect.objectContaining({ kind: "invalid", message: expect.stringContaining("不一致") }),
 			);
 		});
 
-		it("压缩数据被截断，或没有结束块：按数据不完整拒绝", () => {
+		it("压缩内容不完整时报告原因", () => {
 			const text = Buffer.from("sfly ".repeat(2000));
 			const whole = deflateRawSync(text);
 			const truncated = whole.subarray(0, whole.length - 3);
@@ -185,7 +184,7 @@ describe("节点包元信息的解压后大小", () => {
 			}
 		});
 
-		it("压缩数据本身损坏：按数据损坏拒绝", () => {
+		it("压缩内容损坏时报告原因", () => {
 			const text = Buffer.from("sfly ".repeat(2000));
 			const broken = Buffer.from(deflateRawSync(text));
 			const flip = (at: number, mask: number) => broken.writeUInt8(broken.readUInt8(at) ^ mask, at);
@@ -198,7 +197,7 @@ describe("节点包元信息的解压后大小", () => {
 			);
 		});
 
-		it("压缩流结束之后多出来的字节被忽略，解出的内容仍须和条目头里写的大小一致", () => {
+		it("兼容的归档仍能读出", () => {
 			const text = Buffer.from("sfly ".repeat(2000));
 			const stream = deflateRawSync(text);
 			const second = deflateRawSync(Buffer.from("more"));

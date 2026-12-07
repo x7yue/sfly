@@ -1,10 +1,7 @@
 import { inflateRawSync } from "node:zlib";
 import { strFromU8 } from "fflate";
 
-/**
- * 从 zip 归档里按条目名取内容：先看中央目录（条目数有上限），再解压，
- * 解压出来的字节数超过上限就停。
- */
+/** 读取指定的节点包条目。 */
 
 export type ZipErrorKind = "invalid" | "too_large" | "too_many_entries";
 
@@ -149,9 +146,7 @@ export function readZipEntry(
 const tooLarge = (name: string, maxBytes: number) =>
 	new ZipError("too_large", `${name} 解压后超过 ${maxBytes / (1024 * 1024)} MiB`);
 
-/**
- * 解压；输出超过 `maxBytes` 就停，解出的字节数必须等于条目头自报的 `expected`。
- */
+/** 解压并校验条目内容。 */
 function inflateCounted(
 	data: Uint8Array,
 	name: string,
