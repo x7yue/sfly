@@ -25,6 +25,7 @@ import {
 import type { ActionResult } from "@sfly/schema";
 import packageJson from "../../package.json" with { type: "json" };
 import type { ActionSummaryEvent } from "../../src/actions/action-summary.js";
+import { limitOf } from "../../src/gateway/field-quota.js";
 import { sortKeysDeep } from "./secret-forms.js";
 
 /**
@@ -547,26 +548,29 @@ export class FakeAgent {
 		});
 	}
 
-	/** 发送一批日志（#10）：每行 `[seq, text]` 或完整的 LogLine 字段；控制面不回 Ack。 */
+	/** 发送一批日志（#10）：每行 `[seq, text]` 或完整的 LogLine 字段；控制面不回 Ack。超过一条消息能放的行数时分成几条发。 */
 	logs(task: TaskRef, lines: Array<[number, string] | LogLineInit>): void {
-		this.send({
-			case: "logs",
-			value: {
-				taskId: task.taskId,
-				attempt: task.attempt,
-				lines: lines.map((line) =>
-					Array.isArray(line)
-						? {
-								seq: BigInt(line[0]),
-								timeUnixMs: BigInt(Date.UTC(2026, 0, 1)),
-								source: LogSource.STDOUT,
-								level: LogLevel.INFO,
-								text: line[1],
-							}
-						: line,
-				),
-			},
-		});
+		const perMessage = limitOf("LogBatch.lines");
+		for (let from = 0; from === 0 || from < lines.length; from += perMessage) {
+			this.send({
+				case: "logs",
+				value: {
+					taskId: task.taskId,
+					attempt: task.attempt,
+					lines: lines.slice(from, from + perMessage).map((line) =>
+						Array.isArray(line)
+							? {
+									seq: BigInt(line[0]),
+									timeUnixMs: BigInt(Date.UTC(2026, 0, 1)),
+									source: LogSource.STDOUT,
+									level: LogLevel.INFO,
+									text: line[1],
+								}
+							: line,
+					),
+				},
+			});
+		}
 	}
 
 	/** 上报任务进度（#10）；控制面不回 Ack。 */
@@ -596,24 +600,28 @@ export class FakeAgent {
 		points: Array<[string, number, number] | MetricPointInit>,
 		droppedPoints = 0,
 	): void {
-		this.send({
-			case: "metrics",
-			value: {
-				taskId: task.taskId,
-				attempt: task.attempt,
-				droppedPoints: BigInt(droppedPoints),
-				points: points.map((p) => {
-					const point: MetricPointInit = Array.isArray(p)
-						? { name: p[0], timeUnixS: BigInt(p[1]), value: p[2], min: p[2], max: p[2] }
-						: p;
-					if (this.#monotonicShiftMs === undefined || point.monotonicMs !== undefined) return point;
-					return {
-						...point,
-						monotonicMs: this.monotonicAt(Number(point.timeUnixS ?? 0n) * 1000),
-					};
-				}),
-			},
-		});
+		const perMessage = limitOf("MetricBatch.points");
+		for (let from = 0; from === 0 || from < points.length; from += perMessage) {
+			this.send({
+				case: "metrics",
+				value: {
+					taskId: task.taskId,
+					attempt: task.attempt,
+					droppedPoints: BigInt(from === 0 ? droppedPoints : 0),
+					points: points.slice(from, from + perMessage).map((p) => {
+						const point: MetricPointInit = Array.isArray(p)
+							? { name: p[0], timeUnixS: BigInt(p[1]), value: p[2], min: p[2], max: p[2] }
+							: p;
+						if (this.#monotonicShiftMs === undefined || point.monotonicMs !== undefined)
+							return point;
+						return {
+							...point,
+							monotonicMs: this.monotonicAt(Number(point.timeUnixS ?? 0n) * 1000),
+						};
+					}),
+				},
+			});
+		}
 	}
 
 	/**
@@ -651,13 +659,20 @@ export class FakeAgent {
 
 	/**
 	 * 上报一批动作和标记的明细（规格 #345，ActionBatch）：事件用 {@link actionStart}、{@link actionEnd}、
-	 * {@link actionMark} 写，按事件管道里的先后排列。控制面不回 Ack，要等它处理完用 {@link sync}。
+	 * {@link actionMark} 写，按事件管道里的先后排列；超过一条消息能放的个数时分成几条发。控制面不回 Ack，要等它处理完用 {@link sync}。
 	 */
 	actions(task: TaskRef, events: ActionEventInit[]): void {
-		this.send({
-			case: "actions",
-			value: { taskId: task.taskId, attempt: task.attempt, events },
-		});
+		const perMessage = limitOf("ActionBatch.events");
+		for (let from = 0; from === 0 || from < events.length; from += perMessage) {
+			this.send({
+				case: "actions",
+				value: {
+					taskId: task.taskId,
+					attempt: task.attempt,
+					events: events.slice(from, from + perMessage),
+				},
+			});
+		}
 	}
 
 	/** 一个动作开始（`action_start`）；`late` 是超过每种名称的上限、因为失败才补发的开始。 */

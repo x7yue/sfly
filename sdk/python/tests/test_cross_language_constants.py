@@ -39,7 +39,7 @@ def _query_maximum(path: str, field: str = "limit") -> int:
 
 
 def test_output_limit_is_the_same_in_the_runner_the_agent_and_the_control_plane() -> None:
-    server = _ts("apps/server/src/engine/output-limit.ts", "MAX_OUTPUT_BYTES")
+    server = _ts("packages/schema/src/package-limits.ts", "MAX_OUTPUT_BYTES")
     assert runner.MAX_OUTPUT_BYTES == server
     rust = _constant("agent/src/executor.rs", r"^pub const MAX_OUTPUT_BYTES: usize = ([\d_ *]+);")
     assert runner.MAX_OUTPUT_BYTES == rust
