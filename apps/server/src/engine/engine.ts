@@ -6,7 +6,6 @@ import {
 	queueTimeoutProblem,
 	ResolveBudget,
 	type ResolveScope,
-	referencedNodeIds,
 	referenceProblem,
 	resolveInputs,
 } from "@sfly/orchestration";
@@ -852,17 +851,14 @@ export class Engine implements AgentSessionHandler {
 		index: number,
 		inputs: Record<string, unknown>,
 	): Promise<ResolveScope> {
-		const referenced = referencedNodeIds(inputs);
-		const earlierIds = plan.nodes
-			.slice(0, index)
-			.map((n) => n.id)
-			.filter((id) => referenced.has(id));
+		const earlierIds = plan.nodes.slice(0, index).map((n) => n.id);
 		const node = plan.nodes[index];
 		const missingAsNull = node !== undefined && isAlways(node);
 		const { earlierOutputs, taskIds } = await loadEarlierOutputs(
 			step.tx,
 			chain.id,
 			earlierIds,
+			inputs,
 			missingAsNull,
 		);
 		const scope = { params: chain.params, earlierOutputs, missingAsNull };

@@ -1,14 +1,26 @@
 // 节点输入引用前面节点的输出。
+import { InvalidReferenceError, ResolveBudget, resolveInputs } from "@sfly/orchestration";
+import { MAX_SERVER_MESSAGE_BYTES } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { openDatabase } from "../src/db/database.js";
+import { loadEarlierOutputs } from "../src/engine/earlier-outputs.js";
 import { ApiClient } from "./support/api-client.js";
 import { echo, orchestration, param, spawn } from "./support/chains.js";
+import { modelEarlierOutputs } from "./support/earlier-outputs-model.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
+import { queryRows } from "./support/assign-size-fixture.js";
 import { publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 /** stub@1.0.0 的 echo 节点声明的输出键。 */
 const OUTPUTS = ["v", "w", "missing"];
+
+interface ScopeCase {
+	earlierOutputs: Map<string, Record<string, unknown>>;
+	taskIds: Map<string, string>;
+	always: boolean;
+}
 
 /** 入口节点 + 若干 stub/echo 包节点串成的单链。 */
 function chain(nodes: Array<Record<string, unknown>>): Record<string, unknown> {
@@ -151,4 +163,86 @@ describe("前面节点的输出", () => {
 		await agent.expectNoAssign();
 		expect((await api.run(runId)).chains.map((c) => c.chain_id)).not.toContain("sub");
 	});
+
+	it("每个位置的解析结果与预期一致", async () => {
+		const nodes = ["a", "b", "c", "d", "e", "f"];
+		const id = await api.orchestrationWith(
+			chain([
+				{ id: "a" },
+				{ id: "b" },
+				{ id: "c", always: true },
+				{ id: "d" },
+				{ id: "e", always: true },
+				{ id: "f", always: true },
+			]),
+		);
+		const runId = await api.triggerOk(id);
+		await agent.succeed(await agent.nextAssign(), { v: 1, w: "A" });
+		await agent.fail(await agent.nextAssign(), "boom");
+		await agent.succeed(await agent.nextAssign(), { v: null, w: "C" });
+		await agent.succeed(await agent.nextAssign(), {});
+		await agent.succeed(await agent.nextAssign(), { v: "F" });
+		await agent.expectNoAssign();
+
+		const ref = (node: string, key: string) => `\${{ nodes.${node}.outputs.${key} }}`;
+		const names = [...nodes, "ghost"];
+		const samples: Array<Record<string, unknown>> = [{ x: 1 }];
+		const all: Record<string, unknown> = {};
+		for (const node of names) {
+			for (const key of ["v", "w", "missing"]) {
+				samples.push({ x: ref(node, key) });
+				samples.push({ x: `p ${ref(node, key)} q` });
+				samples.push({ x: [{ y: ref(node, key) }] });
+				all[`${node}_${key}`] = ref(node, key);
+			}
+		}
+		samples.push(all);
+
+		const outcome = (inputs: Record<string, unknown>, scope: ScopeCase): string => {
+			try {
+				const { earlierOutputs, always } = scope;
+				const given = { params: {}, earlierOutputs, missingAsNull: always };
+				const budget = new ResolveBudget(MAX_SERVER_MESSAGE_BYTES);
+				return JSON.stringify({ value: resolveInputs(inputs, given, budget) });
+			} catch (error) {
+				if (!(error instanceof InvalidReferenceError)) throw error;
+				return JSON.stringify({ error: error.message });
+			}
+		};
+
+		const database = openDatabase(cp.database.url, () => {});
+		try {
+			const [instance] = await queryRows<{ id: string }>(
+				cp.database.url,
+				"select id from chain_instances where run_id = $1",
+				[runId],
+			);
+			const chainId = instance?.id as string;
+			let values = 0;
+			let errors = 0;
+			for (let index = 0; index <= nodes.length; index++) {
+				const earlierIds = nodes.slice(0, index);
+				for (const always of [false, true]) {
+					for (const inputs of samples) {
+						const { expected, actual } = await database.db.transaction(async (tx) => {
+							const model = await modelEarlierOutputs(tx, chainId, earlierIds, always);
+							const loaded = await loadEarlierOutputs(tx, chainId, earlierIds, inputs, always);
+							for (const [node, task] of loaded.taskIds) expect(model.taskIds.get(node)).toBe(task);
+							return {
+								expected: outcome(inputs, { ...model, always }),
+								actual: outcome(inputs, { ...loaded, always }),
+							};
+						});
+						expect(actual, JSON.stringify([index, always, inputs])).toBe(expected);
+						if (expected.startsWith('{"value"')) values++;
+						else errors++;
+					}
+				}
+			}
+			expect(values).toBeGreaterThan(100);
+			expect(errors).toBeGreaterThan(100);
+		} finally {
+			await database.close();
+		}
+	}, 120_000);
 });
