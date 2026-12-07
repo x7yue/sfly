@@ -345,6 +345,34 @@ describe("入口收到处理不了的请求：只影响这一条请求，控制�
 			["不是字符串的错误码", Object.assign(new Error("secret-text"), { code: 13 }), "未知"],
 			["没有错误码", new Error("secret-text"), "未知"],
 			["抛出的不是错误对象", "secret-text", "未知"],
+			[
+				"包了一层的系统错误码",
+				Object.assign(new Error("secret-text"), {
+					code: 13,
+					cause: Object.assign(new Error("secret-text"), { code: "EMFILE" }),
+				}),
+				"EMFILE",
+			],
+			[
+				"包了两层、外层的错误码不合规",
+				Object.assign(new Error("secret-text"), {
+					code: "bad code: token=secret-text",
+					cause: Object.assign(new Error("secret-text"), {
+						code: 13,
+						cause: Object.assign(new Error("secret-text"), { code: "ECONNABORTED" }),
+					}),
+				}),
+				"ECONNABORTED",
+			],
+			[
+				"cause 指回自己",
+				(() => {
+					const looped: Error & { cause?: unknown } = new Error("secret-text");
+					looped.cause = looped;
+					return looped;
+				})(),
+				"未知",
+			],
 		])("处理失败时这条流已经不在连接上（%s）：来源地址是请求开始时的，错误码是过滤过的，没有错误的内容", async (_name, thrown, code) => {
 			clock.advance(60_000);
 			const seen: Array<string | undefined> = [];
