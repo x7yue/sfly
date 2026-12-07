@@ -547,7 +547,7 @@ describe("前面节点的输出", () => {
 		expect(stored?.outputs.v.length * 5).toBeGreaterThan(MAX_SERVER_MESSAGE_BYTES);
 	}, 60_000);
 
-	it("输入大小恰好在上限上：两条派发出口都照常处理", async () => {
+	it("输入大小在上限两侧：两条派发出口都照常处理", async () => {
 		const reference = "${{ nodes.a.outputs.v }}";
 		const nodeInputs = manyRefs(5);
 		const spawnInputs = { k: reference.repeat(5) };
@@ -575,11 +575,20 @@ describe("前面节点的输出", () => {
 		);
 
 		const fitsNode = await api.triggerOk(nodeId);
-		await agent.succeed(await agent.nextAssign(), { v: "x".repeat(nodeLength) });
+		await agent.succeed(await agent.nextAssign(), { v: "x".repeat(100_000) });
 		const edge = await agent.nextAssign();
 		expect(edge).toMatchObject({ nodeId: "edge" });
 		await agent.succeed(edge, {});
 		await eventually(async () => expect((await api.run(fitsNode)).status).toBe("succeeded"));
+
+		const edgeLimit = await api.triggerOk(nodeId);
+		await agent.succeed(await agent.nextAssign(), { v: "x".repeat(nodeLength) });
+		await eventually(async () => expect((await api.node(edgeLimit, "edge")).status).toBe("failed"));
+		const atLimit = (await api.node(edgeLimit, "edge")).error;
+		expect({ kind: atLimit?.kind, message: atLimit?.message }).toEqual({
+			kind: "config_error",
+			message: expect.stringContaining("派发消息"),
+		});
 
 		const overNode = await api.triggerOk(nodeId);
 		await agent.succeed(await agent.nextAssign(), { v: "x".repeat(nodeLength + 1) });
@@ -589,6 +598,14 @@ describe("前面节点的输出", () => {
 
 		const fitsSpawn = await api.triggerOk(spawnId);
 		await agent.succeed(await agent.nextAssign(), { v: "x".repeat(spawnLength) });
+		await eventually(async () =>
+			expect(["success", "failed"]).toContain((await api.node(fitsSpawn, "x")).status),
+		);
+		const spawned = await api.node(fitsSpawn, "x");
+		expect({ status: spawned.status, message: spawned.error?.message }).toEqual({
+			status: "success",
+			message: undefined,
+		});
 		const inner = await agent.nextAssign();
 		expect(inner).toMatchObject({ nodeId: "s1" });
 		await agent.succeed(inner, {});
