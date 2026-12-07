@@ -47,6 +47,7 @@ import { FeishuDelivery } from "./feishu/feishu-delivery.js";
 import { TaskNotifications } from "./feishu/task-notifications.js";
 import { sealWebhookUrls } from "./feishu/webhook-vault.js";
 import { startAgentGateway } from "./gateway/agent-gateway.js";
+import { safeErrorCode } from "./gateway/safe-error-code.js";
 import { SourceLogLimit } from "./gateway/source-log-limit.js";
 import { buildHttpApi } from "./http/api.js";
 import { loadWebApp } from "./http/web-app.js";
@@ -679,8 +680,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	const rejectedLog = new SourceLogLimit(10_000, 1000);
 	// 监听成功之后服务器对象上的错误（接受连接时的系统错误）：只写错误码，同一个错误码按时间窗口只写一行。
 	const acceptError = (error: Error) => {
-		const raw = (error as NodeJS.ErrnoException).code;
-		const code = typeof raw === "string" && /^[A-Z0-9_]{1,32}$/.test(raw) ? raw : "未知";
+		const code = safeErrorCode(error);
 		const admitted = refusedLog.admit(`accept ${code}`, clock.now().getTime());
 		if (admitted === undefined) return;
 		const skipped = admitted.suppressed > 0 ? `（之前还有 ${admitted.suppressed} 次没有写）` : "";
@@ -718,13 +718,13 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 				}[reason];
 				logError(`sfly: 来源地址 ${source} 的连接（握手之前）${what}${skipped}`);
 			},
-			// 只写来源地址，不带请求的内容；同一个来源按时间窗口只写一行，带上省掉的次数。
-			onRequestRejected: ({ source }) => {
+			// 只写来源地址和错误码（已过滤，见 safeErrorCode），不带请求的内容和错误的文字；同一个来源按时间窗口只写一行，带上省掉的次数。
+			onRequestRejected: ({ source, code }) => {
 				const admitted = refusedLog.admit(`request ${source}`, clock.now().getTime());
 				if (admitted === undefined) return;
 				const skipped =
 					admitted.suppressed > 0 ? `（这个来源地址之前还有 ${admitted.suppressed} 次没有写）` : "";
-				logError(`sfly: 来源地址 ${source} 的一条请求处理不了，关闭这条请求${skipped}`);
+				logError(`sfly: 来源地址 ${source} 的一条请求处理不了（${code}），关闭这条请求${skipped}`);
 			},
 			// 只写是哪台 Agent（握手之前是来源地址）、声明的大小和上限，不带消息的任何内容。
 			// 握手之前的（没有认证）按来源地址限频：同一个来源在一个窗口里只写一行，带上这段时间里省掉的次数。

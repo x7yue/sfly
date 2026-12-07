@@ -127,10 +127,19 @@ function openStream(
 	});
 }
 
-/** 让下一个响应在写出时失败一次（控制面自己的处理失败，和请求的内容无关）。返回的对象用来还原。 */
-function failNextResponse() {
-	return vi.spyOn(Http2ServerResponse.prototype, "writeHead").mockImplementationOnce(() => {
-		throw new Error("controlled failure");
+/**
+ * 让下一个响应在写出时失败一次（控制面自己的处理失败，和请求的内容无关）。返回的对象用来还原。
+ * `error` 是抛出的值；`before` 在抛出之前调用（用来把这条流先从连接上拿掉）。
+ */
+function failNextResponse(
+	error: unknown = new Error("controlled failure"),
+	before?: (res: Http2ServerResponse) => void,
+) {
+	return vi.spyOn(Http2ServerResponse.prototype, "writeHead").mockImplementationOnce(function (
+		this: Http2ServerResponse,
+	) {
+		before?.(this);
+		throw error;
 	});
 }
 
@@ -247,7 +256,7 @@ describe("入口收到处理不了的请求：只影响这一条请求，控制�
 		];
 		it.each(
 			shapes,
-		)("入口收到处理不了的请求：只关掉这一条请求，控制面和已连上的 Agent 照常 (%#)", async (_name, headers) => {
+		)("入口收到处理不了的请求：只关掉这一条请求，控制面和已连上的 Agent 照常", async (_name, headers) => {
 			const outcome = await agentRequest(cp.grpcUrl, headers);
 			expect(watch.escaped).toEqual([]);
 			expect(outcome).not.toBe("超时");
@@ -305,6 +314,73 @@ describe("入口收到处理不了的请求：只影响这一条请求，控制�
 			expect(text).not.toContain("handler for rpc");
 			expect(watch.escaped).toEqual([]);
 			await expectRunning();
+		});
+	});
+
+	describe("请求失败的日志：只有来源地址和错误码", () => {
+		/** 在新开的连接上发一条请求；返回控制面看到的来源地址（本机这一端的地址）和这条流的结果。 */
+		const requestFrom = async (headers: Record<string, string>) => {
+			const session = connectHttp2(new URL(cp.grpcUrl));
+			session.on("error", () => {});
+			try {
+				await new Promise<void>((resolve) => session.once("connect", () => resolve()));
+				const source = (session.socket.localAddress ?? "").replace(/^::ffff:/i, "");
+				return { source, result: await openStream(session, headers) };
+			} finally {
+				session.destroy();
+			}
+		};
+		const lines = () =>
+			logged()
+				.split("\n")
+				.filter((l) => l.includes("处理不了"));
+
+		it.each([
+			["系统错误码", Object.assign(new Error("secret-text"), { code: "ECONNRESET" }), "ECONNRESET"],
+			[
+				"不合规的错误码",
+				Object.assign(new Error("secret-text"), { code: "bad code: token=secret-text" }),
+				"未知",
+			],
+			["不是字符串的错误码", Object.assign(new Error("secret-text"), { code: 13 }), "未知"],
+			["没有错误码", new Error("secret-text"), "未知"],
+			["抛出的不是错误对象", "secret-text", "未知"],
+		])("处理失败时这条流已经不在连接上（%s）：来源地址是请求开始时的，错误码是过滤过的，没有错误的内容", async (_name, thrown, code) => {
+			clock.advance(60_000);
+			const seen: Array<string | undefined> = [];
+			const spy = failNextResponse(thrown, (res) => {
+				res.stream.destroy();
+				seen.push(res.req.socket.remoteAddress);
+			});
+			let out: Awaited<ReturnType<typeof requestFrom>>;
+			try {
+				out = await requestFrom({});
+			} finally {
+				spy.mockRestore();
+			}
+			// 失败的时候连接上已经读不到来源地址。
+			expect(seen).toEqual([undefined]);
+			expect(out.source).not.toBe("");
+			expect(lines()).toHaveLength(1);
+			expect(lines()[0]).toContain(`来源地址 ${out.source} 的一条请求处理不了（${code}）`);
+			const text = logged();
+			expect(text).not.toContain("secret-text");
+			expect(text).not.toContain("controlled failure");
+			expect(text).not.toContain("ingress-isolation");
+			expect(watch.escaped).toEqual([]);
+		});
+
+		it("请求在开始处理时就失败（同步的那一支）：来源地址和错误码一样，没有错误的内容", async () => {
+			clock.advance(60_000);
+			const out = await requestFrom({ ":authority": "::1:80" });
+			expect(out.result.ended).toBe(true);
+			expect(out.source).not.toBe("");
+			expect(lines()).toHaveLength(1);
+			expect(lines()[0]).toContain(`来源地址 ${out.source} 的一条请求处理不了（ERR_INVALID_URL）`);
+			const text = logged();
+			expect(text).not.toContain("Invalid URL");
+			expect(text).not.toContain("::1:80");
+			expect(watch.escaped).toEqual([]);
 		});
 	});
 
@@ -405,7 +481,7 @@ describe("入口收到处理不了的请求：只影响这一条请求，控制�
 		const names = shapes([]).map(([name]) => name);
 		it.each(
 			names,
-		)("入口收到处理不了的请求，带凭据和不带凭据各一次：控制面和已连上的 Agent 照常 (%#)", async (name) => {
+		)("入口收到处理不了的请求，带凭据和不带凭据各一次：控制面和已连上的 Agent 照常", async (name) => {
 			const port = Number(new URL(cp.httpUrl).port);
 			for (const credentials of [[], await auth()]) {
 				const bytes = shapes(credentials).find(([n]) => n === name)?.[1] ?? "";
