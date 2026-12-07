@@ -373,7 +373,7 @@ describe("入口收到处理不了的请求：只影响这一条请求，控制�
 				})(),
 				"未知",
 			],
-		])("处理失败时这条流已经不在连接上（%s）：来源地址是请求开始时的，错误码是过滤过的，没有错误的内容", async (_name, thrown, code) => {
+		])("请求失败时，日志保留来源地址和错误类别", async (_name, thrown, code) => {
 			clock.advance(60_000);
 			const seen: Array<string | undefined> = [];
 			const spy = failNextResponse(thrown, (res) => {
