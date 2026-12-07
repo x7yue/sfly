@@ -10,6 +10,7 @@ import { NODE_TIMEOUT_MAX_SECONDS, nodeTimeoutMessage } from "./node-timeout.js"
 import { NodeName, PackageName } from "./package-metadata.js";
 import { QUEUE_TIMEOUT_MAX_SECONDS, queueTimeoutMessage } from "./queue-timeout.js";
 import { REMOVED_NODE_KIND_NAMES } from "./removed-nodes.js";
+import { fillSchemaDefaults } from "./schema-defaults.js";
 
 /**
  * 场景文档：一个场景版本的内容（docs/SEMANTICS.md）。
@@ -342,6 +343,109 @@ export const OrchestrationDocument = z
  * 保存不接受这些占位：把读到的文档原样传回保存之前，先过滤掉 `RemovedNode`。
  */
 export const StoredOrchestrationDocument = documentOf(StoredNode);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 响应里的视图：形状和上面各 schema 解析之后的输出相同，但不封闭、不带转换和附加校验。
+// ---------------------------------------------------------------------------------------------------------------------
+const PositionView = z.object({ x: z.number(), y: z.number() });
+const baseView = {
+	/** 布局属于版本内容。 */
+	position: PositionView.optional(),
+	/** 备注：多行说明，写这个节点做什么、为什么这样配置。属于版本内容，只用于显示，不影响执行（docs/SEMANTICS.md §1.5）。 */
+	note: z.string().optional(),
+};
+const displayNameView = { display_name: z.string().optional() };
+
+const ParamDeclarationView = z.object({
+	...ParamDeclaration.shape,
+	required: z.boolean(),
+	secret: z.boolean(),
+	/**
+	 * 一行说明：触发表单、子流程参数映射表单和命令行的参数表里显示。属于版本内容，和 `position` 一样；
+	 * 只用于显示，不影响执行（docs/SEMANTICS.md §2.1）。
+	 */
+	description: z.string().optional(),
+});
+
+const EntryNodeView = z.object({
+	...EntryNode.shape,
+	...baseView,
+	...displayNameView,
+	params: z.array(ParamDeclarationView),
+});
+const SubflowEntryNodeView = z.object({
+	...SubflowEntryNode.shape,
+	...baseView,
+	params: z.array(ParamDeclarationView),
+});
+const AsyncTaskNodeView = z.object({
+	...AsyncTaskNode.shape,
+	...baseView,
+	...displayNameView,
+	/** 子流程参数映射：子流程入口参数名 → 值。 */
+	params: InputValues,
+});
+const StopSubflowNodeView = z.object({
+	...StopSubflowNode.shape,
+	...baseView,
+	...displayNameView,
+	always: z.boolean(),
+});
+const PackageNodeView = z.object({
+	...PackageNode.shape,
+	...baseView,
+	...displayNameView,
+	always: z.boolean(),
+	inputs: InputValues,
+});
+const OrchestrationNodeView = z.discriminatedUnion("kind", [
+	EntryNodeView,
+	SubflowEntryNodeView,
+	AsyncTaskNodeView,
+	StopSubflowNodeView,
+	PackageNodeView,
+]);
+const RemovedNodeView = z.object({ ...RemovedNode.shape, position: PositionView.optional() });
+const StoredNodeView = z.union([OrchestrationNodeView, RemovedNodeView]);
+const EdgeView = z.object(Edge.shape);
+const AnnotationView = z.object({
+	...Annotation.shape,
+	title: z.string(),
+	note: z.string().optional(),
+	/** 成员节点的节点 ID。 */
+	nodes: z.array(z.string().min(1)),
+	/** 成员子流程：子流程入口的节点 ID（和停止子流程节点一样，子流程改名不影响）。 */
+	subflows: z.array(z.string().min(1)),
+});
+export const StoredOrchestrationDocumentView = z.object({
+	...StoredOrchestrationDocument.shape,
+	nodes: z.array(StoredNodeView),
+	edges: z.array(EdgeView),
+	/** 锁定的节点包版本：包名 → 版本（`dev` 表示开发版本）。 */
+	packages: z.record(PackageName, z.string().min(1)),
+	annotations: z.array(AnnotationView),
+});
+
+/** 场景文档族的响应视图，键是它描述的那个 schema 的名字（生成的类型沿用这些名字）。 */
+export const documentViewNames = {
+	ParamDeclaration: ParamDeclarationView,
+	EntryNode: EntryNodeView,
+	SubflowEntryNode: SubflowEntryNodeView,
+	AsyncTaskNode: AsyncTaskNodeView,
+	StopSubflowNode: StopSubflowNodeView,
+	PackageNode: PackageNodeView,
+	OrchestrationNode: OrchestrationNodeView,
+	RemovedNode: RemovedNodeView,
+	StoredNode: StoredNodeView,
+	Edge: EdgeView,
+	Annotation: AnnotationView,
+	StoredOrchestrationDocument: StoredOrchestrationDocumentView,
+} as const;
+
+/** 读到的文档里缺的默认字段补上（只补缺的，已有的值和不认识的字段原样保留）。 */
+export function fillStoredDocumentDefaults(stored: unknown): StoredOrchestrationDocument {
+	return fillSchemaDefaults(StoredOrchestrationDocument, stored) as StoredOrchestrationDocument;
+}
 
 export type ParamDeclaration = z.infer<typeof ParamDeclaration>;
 export type OrchestrationDocument = z.infer<typeof OrchestrationDocument>;

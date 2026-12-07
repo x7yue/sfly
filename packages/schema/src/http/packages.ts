@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
 	ChartView,
+	MAX_METRICS,
+	MetricDeclarationView,
 	NodeName,
 	NodeTypeMetadata,
 	PackageMetadata,
@@ -14,6 +16,13 @@ import { download, endpoint, ProjectParams, Timestamp } from "./contract.js";
 /** 查询 API 返回的节点类型：图表含控制面为没被引用的指标生成的默认图表（default=true）。 */
 export const NodeTypeView = z.object({
 	...NodeTypeMetadata.shape,
+	/**
+	 * 节点类型的说明：节点函数的文档字符串（去掉缩进，可以多段），显示在「添加节点」菜单（第一段）、
+	 * 节点包管理页（第一段）和检查器的「说明」页（全文）。只用于显示；没有文档字符串时没有这个字段。
+	 */
+	description: z.string().optional(),
+	/** 节点运行时上报的指标；早于指标功能构建的节点包没有这个字段。 */
+	metrics: z.array(MetricDeclarationView).max(MAX_METRICS).optional(),
 	charts: z.array(ChartView).optional(),
 });
 

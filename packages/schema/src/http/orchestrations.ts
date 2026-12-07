@@ -5,7 +5,7 @@ import { isNodeTimeout, nodeTimeoutMessage } from "../node-timeout.js";
 import {
 	OrchestrationDocument,
 	STORED_NODE_KINDS,
-	StoredOrchestrationDocument,
+	StoredOrchestrationDocumentView,
 } from "../orchestration-document.js";
 import { ChartDeclaration } from "../package-metadata.js";
 import { orPending } from "../pending-operations.js";
@@ -243,7 +243,7 @@ export const OrchestrationHeadView = z.object({
 	/** 最新版本经哪个会话保存（会话令牌保存的，#495）；没有版本、不是会话保存的没有这个字段。 */
 	session: SessionRef.optional(),
 	created_at: Timestamp.nullable(),
-	document: StoredOrchestrationDocument,
+	document: StoredOrchestrationDocumentView,
 });
 
 export const VersionSummaryView = z.object({
@@ -268,7 +268,7 @@ export const OrchestrationVersionView = z.object({
 	/** 经哪个会话保存（会话令牌保存的，#547）；不是会话保存的没有这个字段。 */
 	session: SessionRef.optional(),
 	created_at: Timestamp,
-	document: StoredOrchestrationDocument,
+	document: StoredOrchestrationDocumentView,
 });
 
 /**

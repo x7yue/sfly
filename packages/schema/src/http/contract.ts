@@ -13,6 +13,8 @@ import type { ApprovableKind } from "../pending-operations.js";
  * 2. 字段名与 JSON 一致，用 snake_case；时间用 `Timestamp`（ISO 8601 字符串）。
  * 3. 响应 schema 只描述形状：用 `z.object`（不用 strict，允许控制面先加字段），
  *    不用 transform / default / coerce——生产环境前端不解析响应，解析前后必须相同。
+ *    响应里也不用封闭对象（`z.strictObject`）：`packages/schema/test/response-schemas.test.ts` 逐个检查。
+ *    要让响应沿用保存校验里带转换或封闭的 schema 时，另写一个响应视图（见 orchestration-document.ts 里的 `XxxView`）。
  * 4. 请求（params / query / body）可以用 coerce、default；控制面拿到的是解析后的值，
  *    校验失败统一返回 400 `invalid_request`，`details` 为 zod 的 issues。
  *    含 NUL（`\u0000`）的输入由控制面在校验前统一拦下：路径参数 404 `not_found`，查询参数与 JSON 请求体 400 `invalid_request`。

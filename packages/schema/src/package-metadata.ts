@@ -241,7 +241,10 @@ export const PackageMetadata = z
  * 节点包查询 API 返回的图表：声明的图表（default=false）之后，是控制面为没被任何图表引用的
  * 指标生成的默认图表（default=true）。
  */
-export const ChartView = ChartDeclaration.extend({ default: z.boolean() });
+export const ChartView = z.object({ ...ChartDeclaration.shape, default: z.boolean() });
+
+/** 响应里的指标声明：形状和 {@link MetricDeclaration} 相同，不封闭。 */
+export const MetricDeclarationView = z.object(MetricDeclaration.shape);
 
 export type PackageMetadata = z.infer<typeof PackageMetadata>;
 export type ChartView = z.infer<typeof ChartView>;

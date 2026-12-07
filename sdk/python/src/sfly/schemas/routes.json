@@ -6880,8 +6880,7 @@
                       "name",
                       "unit",
                       "kind"
-                    ],
-                    "additionalProperties": false
+                    ]
                   }
                 },
                 "charts": {
@@ -6919,8 +6918,7 @@
                       "type",
                       "metrics",
                       "default"
-                    ],
-                    "additionalProperties": false
+                    ]
                   }
                 },
                 "primary_metric": {
@@ -8331,8 +8329,7 @@
                               "required": [
                                 "x",
                                 "y"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             "note": {
                               "type": "string"
@@ -8364,11 +8361,9 @@
                                   },
                                   "default": {},
                                   "required": {
-                                    "default": false,
                                     "type": "boolean"
                                   },
                                   "secret": {
-                                    "default": false,
                                     "type": "boolean"
                                   },
                                   "secret_ref": {
@@ -8384,8 +8379,7 @@
                                   "type",
                                   "required",
                                   "secret"
-                                ],
-                                "additionalProperties": false
+                                ]
                               }
                             }
                           },
@@ -8393,8 +8387,7 @@
                             "id",
                             "kind",
                             "params"
-                          ],
-                          "additionalProperties": false
+                          ]
                         },
                         {
                           "type": "object",
@@ -8416,8 +8409,7 @@
                               "required": [
                                 "x",
                                 "y"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             "note": {
                               "type": "string"
@@ -8449,11 +8441,9 @@
                                   },
                                   "default": {},
                                   "required": {
-                                    "default": false,
                                     "type": "boolean"
                                   },
                                   "secret": {
-                                    "default": false,
                                     "type": "boolean"
                                   },
                                   "secret_ref": {
@@ -8469,8 +8459,7 @@
                                   "type",
                                   "required",
                                   "secret"
-                                ],
-                                "additionalProperties": false
+                                ]
                               }
                             }
                           },
@@ -8479,8 +8468,7 @@
                             "kind",
                             "name",
                             "params"
-                          ],
-                          "additionalProperties": false
+                          ]
                         },
                         {
                           "type": "object",
@@ -8502,8 +8490,7 @@
                               "required": [
                                 "x",
                                 "y"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             "note": {
                               "type": "string"
@@ -8516,7 +8503,6 @@
                               "const": "async"
                             },
                             "params": {
-                              "default": {},
                               "type": "object",
                               "propertyNames": {
                                 "type": "string"
@@ -8528,8 +8514,7 @@
                             "id",
                             "kind",
                             "params"
-                          ],
-                          "additionalProperties": false
+                          ]
                         },
                         {
                           "type": "object",
@@ -8551,8 +8536,7 @@
                               "required": [
                                 "x",
                                 "y"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             "note": {
                               "type": "string"
@@ -8565,7 +8549,6 @@
                               "const": "stop_subflow"
                             },
                             "always": {
-                              "default": false,
                               "type": "boolean"
                             },
                             "subflow": {
@@ -8577,8 +8560,7 @@
                             "id",
                             "kind",
                             "always"
-                          ],
-                          "additionalProperties": false
+                          ]
                         },
                         {
                           "type": "object",
@@ -8600,8 +8582,7 @@
                               "required": [
                                 "x",
                                 "y"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             "note": {
                               "type": "string"
@@ -8614,7 +8595,6 @@
                               "const": "package"
                             },
                             "always": {
-                              "default": false,
                               "type": "boolean"
                             },
                             "package": {
@@ -8630,7 +8610,6 @@
                               "minLength": 1
                             },
                             "inputs": {
-                              "default": {},
                               "type": "object",
                               "propertyNames": {
                                 "type": "string"
@@ -8660,8 +8639,7 @@
                             "package",
                             "node",
                             "inputs"
-                          ],
-                          "additionalProperties": false
+                          ]
                         }
                       ]
                     },
@@ -8693,8 +8671,7 @@
                           "required": [
                             "x",
                             "y"
-                          ],
-                          "additionalProperties": false
+                          ]
                         },
                         "note": {
                           "type": "string"
@@ -8712,7 +8689,6 @@
                 }
               },
               "edges": {
-                "default": [],
                 "type": "array",
                 "items": {
                   "type": "object",
@@ -8737,12 +8713,10 @@
                     "from",
                     "to",
                     "kind"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               },
               "packages": {
-                "default": {},
                 "type": "object",
                 "propertyNames": {
                   "type": "string",
@@ -8754,7 +8728,6 @@
                 }
               },
               "annotations": {
-                "default": [],
                 "type": "array",
                 "items": {
                   "type": "object",
@@ -8781,7 +8754,6 @@
                       ]
                     },
                     "nodes": {
-                      "default": [],
                       "type": "array",
                       "items": {
                         "type": "string",
@@ -8789,7 +8761,6 @@
                       }
                     },
                     "subflows": {
-                      "default": [],
                       "type": "array",
                       "items": {
                         "type": "string",
@@ -8802,8 +8773,7 @@
                     "title",
                     "nodes",
                     "subflows"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               }
             },
@@ -8812,8 +8782,7 @@
               "edges",
               "packages",
               "annotations"
-            ],
-            "additionalProperties": false
+            ]
           }
         },
         "required": [
@@ -9440,8 +9409,7 @@
                                   "required": [
                                     "x",
                                     "y"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -9473,11 +9441,9 @@
                                       },
                                       "default": {},
                                       "required": {
-                                        "default": false,
                                         "type": "boolean"
                                       },
                                       "secret": {
-                                        "default": false,
                                         "type": "boolean"
                                       },
                                       "secret_ref": {
@@ -9493,8 +9459,7 @@
                                       "type",
                                       "required",
                                       "secret"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 }
                               },
@@ -9502,8 +9467,7 @@
                                 "id",
                                 "kind",
                                 "params"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             {
                               "type": "object",
@@ -9525,8 +9489,7 @@
                                   "required": [
                                     "x",
                                     "y"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -9558,11 +9521,9 @@
                                       },
                                       "default": {},
                                       "required": {
-                                        "default": false,
                                         "type": "boolean"
                                       },
                                       "secret": {
-                                        "default": false,
                                         "type": "boolean"
                                       },
                                       "secret_ref": {
@@ -9578,8 +9539,7 @@
                                       "type",
                                       "required",
                                       "secret"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 }
                               },
@@ -9588,8 +9548,7 @@
                                 "kind",
                                 "name",
                                 "params"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             {
                               "type": "object",
@@ -9611,8 +9570,7 @@
                                   "required": [
                                     "x",
                                     "y"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -9625,7 +9583,6 @@
                                   "const": "async"
                                 },
                                 "params": {
-                                  "default": {},
                                   "type": "object",
                                   "propertyNames": {
                                     "type": "string"
@@ -9637,8 +9594,7 @@
                                 "id",
                                 "kind",
                                 "params"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             {
                               "type": "object",
@@ -9660,8 +9616,7 @@
                                   "required": [
                                     "x",
                                     "y"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -9674,7 +9629,6 @@
                                   "const": "stop_subflow"
                                 },
                                 "always": {
-                                  "default": false,
                                   "type": "boolean"
                                 },
                                 "subflow": {
@@ -9686,8 +9640,7 @@
                                 "id",
                                 "kind",
                                 "always"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             {
                               "type": "object",
@@ -9709,8 +9662,7 @@
                                   "required": [
                                     "x",
                                     "y"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -9723,7 +9675,6 @@
                                   "const": "package"
                                 },
                                 "always": {
-                                  "default": false,
                                   "type": "boolean"
                                 },
                                 "package": {
@@ -9739,7 +9690,6 @@
                                   "minLength": 1
                                 },
                                 "inputs": {
-                                  "default": {},
                                   "type": "object",
                                   "propertyNames": {
                                     "type": "string"
@@ -9769,8 +9719,7 @@
                                 "package",
                                 "node",
                                 "inputs"
-                              ],
-                              "additionalProperties": false
+                              ]
                             }
                           ]
                         },
@@ -9802,8 +9751,7 @@
                               "required": [
                                 "x",
                                 "y"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             "note": {
                               "type": "string"
@@ -9821,7 +9769,6 @@
                     }
                   },
                   "edges": {
-                    "default": [],
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -9846,12 +9793,10 @@
                         "from",
                         "to",
                         "kind"
-                      ],
-                      "additionalProperties": false
+                      ]
                     }
                   },
                   "packages": {
-                    "default": {},
                     "type": "object",
                     "propertyNames": {
                       "type": "string",
@@ -9863,7 +9808,6 @@
                     }
                   },
                   "annotations": {
-                    "default": [],
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -9890,7 +9834,6 @@
                           ]
                         },
                         "nodes": {
-                          "default": [],
                           "type": "array",
                           "items": {
                             "type": "string",
@@ -9898,7 +9841,6 @@
                           }
                         },
                         "subflows": {
-                          "default": [],
                           "type": "array",
                           "items": {
                             "type": "string",
@@ -9911,8 +9853,7 @@
                         "title",
                         "nodes",
                         "subflows"
-                      ],
-                      "additionalProperties": false
+                      ]
                     }
                   }
                 },
@@ -9921,8 +9862,7 @@
                   "edges",
                   "packages",
                   "annotations"
-                ],
-                "additionalProperties": false
+                ]
               },
               "warnings": {
                 "type": "array",
@@ -10028,8 +9968,7 @@
                                     },
                                     "required": [
                                       "text"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   },
                                   {
                                     "type": "object",
@@ -10040,8 +9979,7 @@
                                     },
                                     "required": [
                                       "member"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 ]
                               }
@@ -10051,8 +9989,7 @@
                         "required": [
                           "state",
                           "lines"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -10071,8 +10008,7 @@
                         "required": [
                           "state",
                           "reason"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -10084,8 +10020,7 @@
                         },
                         "required": [
                           "state"
-                        ],
-                        "additionalProperties": false
+                        ]
                       }
                     ]
                   },
@@ -11869,8 +11804,7 @@
                                   "required": [
                                     "x",
                                     "y"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -11902,11 +11836,9 @@
                                       },
                                       "default": {},
                                       "required": {
-                                        "default": false,
                                         "type": "boolean"
                                       },
                                       "secret": {
-                                        "default": false,
                                         "type": "boolean"
                                       },
                                       "secret_ref": {
@@ -11922,8 +11854,7 @@
                                       "type",
                                       "required",
                                       "secret"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 }
                               },
@@ -11931,8 +11862,7 @@
                                 "id",
                                 "kind",
                                 "params"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             {
                               "type": "object",
@@ -11954,8 +11884,7 @@
                                   "required": [
                                     "x",
                                     "y"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -11987,11 +11916,9 @@
                                       },
                                       "default": {},
                                       "required": {
-                                        "default": false,
                                         "type": "boolean"
                                       },
                                       "secret": {
-                                        "default": false,
                                         "type": "boolean"
                                       },
                                       "secret_ref": {
@@ -12007,8 +11934,7 @@
                                       "type",
                                       "required",
                                       "secret"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 }
                               },
@@ -12017,8 +11943,7 @@
                                 "kind",
                                 "name",
                                 "params"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             {
                               "type": "object",
@@ -12040,8 +11965,7 @@
                                   "required": [
                                     "x",
                                     "y"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -12054,7 +11978,6 @@
                                   "const": "async"
                                 },
                                 "params": {
-                                  "default": {},
                                   "type": "object",
                                   "propertyNames": {
                                     "type": "string"
@@ -12066,8 +11989,7 @@
                                 "id",
                                 "kind",
                                 "params"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             {
                               "type": "object",
@@ -12089,8 +12011,7 @@
                                   "required": [
                                     "x",
                                     "y"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -12103,7 +12024,6 @@
                                   "const": "stop_subflow"
                                 },
                                 "always": {
-                                  "default": false,
                                   "type": "boolean"
                                 },
                                 "subflow": {
@@ -12115,8 +12035,7 @@
                                 "id",
                                 "kind",
                                 "always"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             {
                               "type": "object",
@@ -12138,8 +12057,7 @@
                                   "required": [
                                     "x",
                                     "y"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -12152,7 +12070,6 @@
                                   "const": "package"
                                 },
                                 "always": {
-                                  "default": false,
                                   "type": "boolean"
                                 },
                                 "package": {
@@ -12168,7 +12085,6 @@
                                   "minLength": 1
                                 },
                                 "inputs": {
-                                  "default": {},
                                   "type": "object",
                                   "propertyNames": {
                                     "type": "string"
@@ -12198,8 +12114,7 @@
                                 "package",
                                 "node",
                                 "inputs"
-                              ],
-                              "additionalProperties": false
+                              ]
                             }
                           ]
                         },
@@ -12231,8 +12146,7 @@
                               "required": [
                                 "x",
                                 "y"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             "note": {
                               "type": "string"
@@ -12250,7 +12164,6 @@
                     }
                   },
                   "edges": {
-                    "default": [],
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -12275,12 +12188,10 @@
                         "from",
                         "to",
                         "kind"
-                      ],
-                      "additionalProperties": false
+                      ]
                     }
                   },
                   "packages": {
-                    "default": {},
                     "type": "object",
                     "propertyNames": {
                       "type": "string",
@@ -12292,7 +12203,6 @@
                     }
                   },
                   "annotations": {
-                    "default": [],
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -12319,7 +12229,6 @@
                           ]
                         },
                         "nodes": {
-                          "default": [],
                           "type": "array",
                           "items": {
                             "type": "string",
@@ -12327,7 +12236,6 @@
                           }
                         },
                         "subflows": {
-                          "default": [],
                           "type": "array",
                           "items": {
                             "type": "string",
@@ -12340,8 +12248,7 @@
                         "title",
                         "nodes",
                         "subflows"
-                      ],
-                      "additionalProperties": false
+                      ]
                     }
                   }
                 },
@@ -12350,8 +12257,7 @@
                   "edges",
                   "packages",
                   "annotations"
-                ],
-                "additionalProperties": false
+                ]
               },
               "warnings": {
                 "type": "array",
@@ -12798,8 +12704,7 @@
                                     },
                                     "required": [
                                       "text"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   },
                                   {
                                     "type": "object",
@@ -12810,8 +12715,7 @@
                                     },
                                     "required": [
                                       "member"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 ]
                               }
@@ -12821,8 +12725,7 @@
                         "required": [
                           "state",
                           "lines"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -12841,8 +12744,7 @@
                         "required": [
                           "state",
                           "reason"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -12854,8 +12756,7 @@
                         },
                         "required": [
                           "state"
-                        ],
-                        "additionalProperties": false
+                        ]
                       }
                     ]
                   },
@@ -13799,8 +13700,7 @@
                               "required": [
                                 "x",
                                 "y"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             "note": {
                               "type": "string"
@@ -13832,11 +13732,9 @@
                                   },
                                   "default": {},
                                   "required": {
-                                    "default": false,
                                     "type": "boolean"
                                   },
                                   "secret": {
-                                    "default": false,
                                     "type": "boolean"
                                   },
                                   "secret_ref": {
@@ -13852,8 +13750,7 @@
                                   "type",
                                   "required",
                                   "secret"
-                                ],
-                                "additionalProperties": false
+                                ]
                               }
                             }
                           },
@@ -13861,8 +13758,7 @@
                             "id",
                             "kind",
                             "params"
-                          ],
-                          "additionalProperties": false
+                          ]
                         },
                         {
                           "type": "object",
@@ -13884,8 +13780,7 @@
                               "required": [
                                 "x",
                                 "y"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             "note": {
                               "type": "string"
@@ -13917,11 +13812,9 @@
                                   },
                                   "default": {},
                                   "required": {
-                                    "default": false,
                                     "type": "boolean"
                                   },
                                   "secret": {
-                                    "default": false,
                                     "type": "boolean"
                                   },
                                   "secret_ref": {
@@ -13937,8 +13830,7 @@
                                   "type",
                                   "required",
                                   "secret"
-                                ],
-                                "additionalProperties": false
+                                ]
                               }
                             }
                           },
@@ -13947,8 +13839,7 @@
                             "kind",
                             "name",
                             "params"
-                          ],
-                          "additionalProperties": false
+                          ]
                         },
                         {
                           "type": "object",
@@ -13970,8 +13861,7 @@
                               "required": [
                                 "x",
                                 "y"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             "note": {
                               "type": "string"
@@ -13984,7 +13874,6 @@
                               "const": "async"
                             },
                             "params": {
-                              "default": {},
                               "type": "object",
                               "propertyNames": {
                                 "type": "string"
@@ -13996,8 +13885,7 @@
                             "id",
                             "kind",
                             "params"
-                          ],
-                          "additionalProperties": false
+                          ]
                         },
                         {
                           "type": "object",
@@ -14019,8 +13907,7 @@
                               "required": [
                                 "x",
                                 "y"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             "note": {
                               "type": "string"
@@ -14033,7 +13920,6 @@
                               "const": "stop_subflow"
                             },
                             "always": {
-                              "default": false,
                               "type": "boolean"
                             },
                             "subflow": {
@@ -14045,8 +13931,7 @@
                             "id",
                             "kind",
                             "always"
-                          ],
-                          "additionalProperties": false
+                          ]
                         },
                         {
                           "type": "object",
@@ -14068,8 +13953,7 @@
                               "required": [
                                 "x",
                                 "y"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             "note": {
                               "type": "string"
@@ -14082,7 +13966,6 @@
                               "const": "package"
                             },
                             "always": {
-                              "default": false,
                               "type": "boolean"
                             },
                             "package": {
@@ -14098,7 +13981,6 @@
                               "minLength": 1
                             },
                             "inputs": {
-                              "default": {},
                               "type": "object",
                               "propertyNames": {
                                 "type": "string"
@@ -14128,8 +14010,7 @@
                             "package",
                             "node",
                             "inputs"
-                          ],
-                          "additionalProperties": false
+                          ]
                         }
                       ]
                     },
@@ -14161,8 +14042,7 @@
                           "required": [
                             "x",
                             "y"
-                          ],
-                          "additionalProperties": false
+                          ]
                         },
                         "note": {
                           "type": "string"
@@ -14180,7 +14060,6 @@
                 }
               },
               "edges": {
-                "default": [],
                 "type": "array",
                 "items": {
                   "type": "object",
@@ -14205,12 +14084,10 @@
                     "from",
                     "to",
                     "kind"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               },
               "packages": {
-                "default": {},
                 "type": "object",
                 "propertyNames": {
                   "type": "string",
@@ -14222,7 +14099,6 @@
                 }
               },
               "annotations": {
-                "default": [],
                 "type": "array",
                 "items": {
                   "type": "object",
@@ -14249,7 +14125,6 @@
                       ]
                     },
                     "nodes": {
-                      "default": [],
                       "type": "array",
                       "items": {
                         "type": "string",
@@ -14257,7 +14132,6 @@
                       }
                     },
                     "subflows": {
-                      "default": [],
                       "type": "array",
                       "items": {
                         "type": "string",
@@ -14270,8 +14144,7 @@
                     "title",
                     "nodes",
                     "subflows"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               }
             },
@@ -14280,8 +14153,7 @@
               "edges",
               "packages",
               "annotations"
-            ],
-            "additionalProperties": false
+            ]
           }
         },
         "required": [
@@ -14412,8 +14284,7 @@
                                   "required": [
                                     "x",
                                     "y"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -14445,11 +14316,9 @@
                                       },
                                       "default": {},
                                       "required": {
-                                        "default": false,
                                         "type": "boolean"
                                       },
                                       "secret": {
-                                        "default": false,
                                         "type": "boolean"
                                       },
                                       "secret_ref": {
@@ -14465,8 +14334,7 @@
                                       "type",
                                       "required",
                                       "secret"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 }
                               },
@@ -14474,8 +14342,7 @@
                                 "id",
                                 "kind",
                                 "params"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             {
                               "type": "object",
@@ -14497,8 +14364,7 @@
                                   "required": [
                                     "x",
                                     "y"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -14530,11 +14396,9 @@
                                       },
                                       "default": {},
                                       "required": {
-                                        "default": false,
                                         "type": "boolean"
                                       },
                                       "secret": {
-                                        "default": false,
                                         "type": "boolean"
                                       },
                                       "secret_ref": {
@@ -14550,8 +14414,7 @@
                                       "type",
                                       "required",
                                       "secret"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 }
                               },
@@ -14560,8 +14423,7 @@
                                 "kind",
                                 "name",
                                 "params"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             {
                               "type": "object",
@@ -14583,8 +14445,7 @@
                                   "required": [
                                     "x",
                                     "y"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -14597,7 +14458,6 @@
                                   "const": "async"
                                 },
                                 "params": {
-                                  "default": {},
                                   "type": "object",
                                   "propertyNames": {
                                     "type": "string"
@@ -14609,8 +14469,7 @@
                                 "id",
                                 "kind",
                                 "params"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             {
                               "type": "object",
@@ -14632,8 +14491,7 @@
                                   "required": [
                                     "x",
                                     "y"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -14646,7 +14504,6 @@
                                   "const": "stop_subflow"
                                 },
                                 "always": {
-                                  "default": false,
                                   "type": "boolean"
                                 },
                                 "subflow": {
@@ -14658,8 +14515,7 @@
                                 "id",
                                 "kind",
                                 "always"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             {
                               "type": "object",
@@ -14681,8 +14537,7 @@
                                   "required": [
                                     "x",
                                     "y"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "note": {
                                   "type": "string"
@@ -14695,7 +14550,6 @@
                                   "const": "package"
                                 },
                                 "always": {
-                                  "default": false,
                                   "type": "boolean"
                                 },
                                 "package": {
@@ -14711,7 +14565,6 @@
                                   "minLength": 1
                                 },
                                 "inputs": {
-                                  "default": {},
                                   "type": "object",
                                   "propertyNames": {
                                     "type": "string"
@@ -14741,8 +14594,7 @@
                                 "package",
                                 "node",
                                 "inputs"
-                              ],
-                              "additionalProperties": false
+                              ]
                             }
                           ]
                         },
@@ -14774,8 +14626,7 @@
                               "required": [
                                 "x",
                                 "y"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             "note": {
                               "type": "string"
@@ -14793,7 +14644,6 @@
                     }
                   },
                   "edges": {
-                    "default": [],
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -14818,12 +14668,10 @@
                         "from",
                         "to",
                         "kind"
-                      ],
-                      "additionalProperties": false
+                      ]
                     }
                   },
                   "packages": {
-                    "default": {},
                     "type": "object",
                     "propertyNames": {
                       "type": "string",
@@ -14835,7 +14683,6 @@
                     }
                   },
                   "annotations": {
-                    "default": [],
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -14862,7 +14709,6 @@
                           ]
                         },
                         "nodes": {
-                          "default": [],
                           "type": "array",
                           "items": {
                             "type": "string",
@@ -14870,7 +14716,6 @@
                           }
                         },
                         "subflows": {
-                          "default": [],
                           "type": "array",
                           "items": {
                             "type": "string",
@@ -14883,8 +14728,7 @@
                         "title",
                         "nodes",
                         "subflows"
-                      ],
-                      "additionalProperties": false
+                      ]
                     }
                   }
                 },
@@ -14893,8 +14737,7 @@
                   "edges",
                   "packages",
                   "annotations"
-                ],
-                "additionalProperties": false
+                ]
               },
               "warnings": {
                 "type": "array",
@@ -15000,8 +14843,7 @@
                                     },
                                     "required": [
                                       "text"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   },
                                   {
                                     "type": "object",
@@ -15012,8 +14854,7 @@
                                     },
                                     "required": [
                                       "member"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 ]
                               }
@@ -15023,8 +14864,7 @@
                         "required": [
                           "state",
                           "lines"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -15043,8 +14883,7 @@
                         "required": [
                           "state",
                           "reason"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -15056,8 +14895,7 @@
                         },
                         "required": [
                           "state"
-                        ],
-                        "additionalProperties": false
+                        ]
                       }
                     ]
                   },
@@ -15909,8 +15747,7 @@
                                     },
                                     "required": [
                                       "text"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   },
                                   {
                                     "type": "object",
@@ -15921,8 +15758,7 @@
                                     },
                                     "required": [
                                       "member"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 ]
                               }
@@ -15932,8 +15768,7 @@
                         "required": [
                           "state",
                           "lines"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -15952,8 +15787,7 @@
                         "required": [
                           "state",
                           "reason"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -15965,8 +15799,7 @@
                         },
                         "required": [
                           "state"
-                        ],
-                        "additionalProperties": false
+                        ]
                       }
                     ]
                   },
@@ -17043,8 +16876,7 @@
                                     },
                                     "required": [
                                       "text"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   },
                                   {
                                     "type": "object",
@@ -17055,8 +16887,7 @@
                                     },
                                     "required": [
                                       "member"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 ]
                               }
@@ -17066,8 +16897,7 @@
                         "required": [
                           "state",
                           "lines"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -17086,8 +16916,7 @@
                         "required": [
                           "state",
                           "reason"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -17099,8 +16928,7 @@
                         },
                         "required": [
                           "state"
-                        ],
-                        "additionalProperties": false
+                        ]
                       }
                     ]
                   },
@@ -17692,8 +17520,7 @@
                           "name",
                           "unit",
                           "kind"
-                        ],
-                        "additionalProperties": false
+                        ]
                       }
                     },
                     "charts": {
@@ -17731,8 +17558,7 @@
                           "type",
                           "metrics",
                           "default"
-                        ],
-                        "additionalProperties": false
+                        ]
                       }
                     },
                     "primary_metric": {
@@ -17956,8 +17782,7 @@
                 "name",
                 "unit",
                 "kind"
-              ],
-              "additionalProperties": false
+              ]
             },
             "description": "节点运行时上报的指标；早于指标功能构建的节点包没有这个字段。"
           },
@@ -17996,8 +17821,7 @@
                 "type",
                 "metrics",
                 "default"
-              ],
-              "additionalProperties": false
+              ]
             }
           },
           "primary_metric": {
@@ -18236,8 +18060,7 @@
                               "name",
                               "unit",
                               "kind"
-                            ],
-                            "additionalProperties": false
+                            ]
                           }
                         },
                         "charts": {
@@ -18275,8 +18098,7 @@
                               "type",
                               "metrics",
                               "default"
-                            ],
-                            "additionalProperties": false
+                            ]
                           }
                         },
                         "primary_metric": {
@@ -18373,8 +18195,7 @@
                                     },
                                     "required": [
                                       "text"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   },
                                   {
                                     "type": "object",
@@ -18385,8 +18206,7 @@
                                     },
                                     "required": [
                                       "member"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 ]
                               }
@@ -18396,8 +18216,7 @@
                         "required": [
                           "state",
                           "lines"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -18416,8 +18235,7 @@
                         "required": [
                           "state",
                           "reason"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -18429,8 +18247,7 @@
                         },
                         "required": [
                           "state"
-                        ],
-                        "additionalProperties": false
+                        ]
                       }
                     ]
                   },
@@ -18690,8 +18507,7 @@
                                   },
                                   "required": [
                                     "text"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 {
                                   "type": "object",
@@ -18702,8 +18518,7 @@
                                   },
                                   "required": [
                                     "member"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 }
                               ]
                             }
@@ -18713,8 +18528,7 @@
                       "required": [
                         "state",
                         "lines"
-                      ],
-                      "additionalProperties": false
+                      ]
                     },
                     {
                       "type": "object",
@@ -18733,8 +18547,7 @@
                       "required": [
                         "state",
                         "reason"
-                      ],
-                      "additionalProperties": false
+                      ]
                     },
                     {
                       "type": "object",
@@ -18746,8 +18559,7 @@
                       },
                       "required": [
                         "state"
-                      ],
-                      "additionalProperties": false
+                      ]
                     }
                   ]
                 },
@@ -18962,8 +18774,7 @@
                                   },
                                   "required": [
                                     "text"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 {
                                   "type": "object",
@@ -18974,8 +18785,7 @@
                                   },
                                   "required": [
                                     "member"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 }
                               ]
                             }
@@ -18985,8 +18795,7 @@
                       "required": [
                         "state",
                         "lines"
-                      ],
-                      "additionalProperties": false
+                      ]
                     },
                     {
                       "type": "object",
@@ -19005,8 +18814,7 @@
                       "required": [
                         "state",
                         "reason"
-                      ],
-                      "additionalProperties": false
+                      ]
                     },
                     {
                       "type": "object",
@@ -19018,8 +18826,7 @@
                       },
                       "required": [
                         "state"
-                      ],
-                      "additionalProperties": false
+                      ]
                     }
                   ]
                 },
@@ -19222,8 +19029,7 @@
                             },
                             "required": [
                               "text"
-                            ],
-                            "additionalProperties": false
+                            ]
                           },
                           {
                             "type": "object",
@@ -19234,8 +19040,7 @@
                             },
                             "required": [
                               "member"
-                            ],
-                            "additionalProperties": false
+                            ]
                           }
                         ]
                       }
@@ -19245,8 +19050,7 @@
                 "required": [
                   "state",
                   "lines"
-                ],
-                "additionalProperties": false
+                ]
               },
               {
                 "type": "object",
@@ -19265,8 +19069,7 @@
                 "required": [
                   "state",
                   "reason"
-                ],
-                "additionalProperties": false
+                ]
               },
               {
                 "type": "object",
@@ -19278,8 +19081,7 @@
                 },
                 "required": [
                   "state"
-                ],
-                "additionalProperties": false
+                ]
               }
             ],
             "description": "这个请求要做什么（`OperationSummary`）。"
@@ -19483,8 +19285,7 @@
                                 },
                                 "required": [
                                   "text"
-                                ],
-                                "additionalProperties": false
+                                ]
                               },
                               {
                                 "type": "object",
@@ -19495,8 +19296,7 @@
                                 },
                                 "required": [
                                   "member"
-                                ],
-                                "additionalProperties": false
+                                ]
                               }
                             ]
                           }
@@ -19506,8 +19306,7 @@
                     "required": [
                       "state",
                       "lines"
-                    ],
-                    "additionalProperties": false
+                    ]
                   },
                   {
                     "type": "object",
@@ -19526,8 +19325,7 @@
                     "required": [
                       "state",
                       "reason"
-                    ],
-                    "additionalProperties": false
+                    ]
                   },
                   {
                     "type": "object",
@@ -19539,8 +19337,7 @@
                     },
                     "required": [
                       "state"
-                    ],
-                    "additionalProperties": false
+                    ]
                   }
                 ]
               },
@@ -19752,8 +19549,7 @@
                                 },
                                 "required": [
                                   "text"
-                                ],
-                                "additionalProperties": false
+                                ]
                               },
                               {
                                 "type": "object",
@@ -19764,8 +19560,7 @@
                                 },
                                 "required": [
                                   "member"
-                                ],
-                                "additionalProperties": false
+                                ]
                               }
                             ]
                           }
@@ -19775,8 +19570,7 @@
                     "required": [
                       "state",
                       "lines"
-                    ],
-                    "additionalProperties": false
+                    ]
                   },
                   {
                     "type": "object",
@@ -19795,8 +19589,7 @@
                     "required": [
                       "state",
                       "reason"
-                    ],
-                    "additionalProperties": false
+                    ]
                   },
                   {
                     "type": "object",
@@ -19808,8 +19601,7 @@
                     },
                     "required": [
                       "state"
-                    ],
-                    "additionalProperties": false
+                    ]
                   }
                 ]
               },
@@ -20326,8 +20118,7 @@
                                     },
                                     "required": [
                                       "text"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   },
                                   {
                                     "type": "object",
@@ -20338,8 +20129,7 @@
                                     },
                                     "required": [
                                       "member"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 ]
                               }
@@ -20349,8 +20139,7 @@
                         "required": [
                           "state",
                           "lines"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -20369,8 +20158,7 @@
                         "required": [
                           "state",
                           "reason"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -20382,8 +20170,7 @@
                         },
                         "required": [
                           "state"
-                        ],
-                        "additionalProperties": false
+                        ]
                       }
                     ]
                   },
@@ -20762,8 +20549,7 @@
                                     },
                                     "required": [
                                       "text"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   },
                                   {
                                     "type": "object",
@@ -20774,8 +20560,7 @@
                                     },
                                     "required": [
                                       "member"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 ]
                               }
@@ -20785,8 +20570,7 @@
                         "required": [
                           "state",
                           "lines"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -20805,8 +20589,7 @@
                         "required": [
                           "state",
                           "reason"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -20818,8 +20601,7 @@
                         },
                         "required": [
                           "state"
-                        ],
-                        "additionalProperties": false
+                        ]
                       }
                     ]
                   },
@@ -21176,8 +20958,7 @@
                                     },
                                     "required": [
                                       "text"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   },
                                   {
                                     "type": "object",
@@ -21188,8 +20969,7 @@
                                     },
                                     "required": [
                                       "member"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 ]
                               }
@@ -21199,8 +20979,7 @@
                         "required": [
                           "state",
                           "lines"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -21219,8 +20998,7 @@
                         "required": [
                           "state",
                           "reason"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -21232,8 +21010,7 @@
                         },
                         "required": [
                           "state"
-                        ],
-                        "additionalProperties": false
+                        ]
                       }
                     ]
                   },
@@ -26453,8 +26230,7 @@
                                     },
                                     "required": [
                                       "text"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   },
                                   {
                                     "type": "object",
@@ -26465,8 +26241,7 @@
                                     },
                                     "required": [
                                       "member"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 ]
                               }
@@ -26476,8 +26251,7 @@
                         "required": [
                           "state",
                           "lines"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -26496,8 +26270,7 @@
                         "required": [
                           "state",
                           "reason"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -26509,8 +26282,7 @@
                         },
                         "required": [
                           "state"
-                        ],
-                        "additionalProperties": false
+                        ]
                       }
                     ]
                   },
@@ -28558,8 +28330,7 @@
                                     },
                                     "required": [
                                       "text"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   },
                                   {
                                     "type": "object",
@@ -28570,8 +28341,7 @@
                                     },
                                     "required": [
                                       "member"
-                                    ],
-                                    "additionalProperties": false
+                                    ]
                                   }
                                 ]
                               }
@@ -28581,8 +28351,7 @@
                         "required": [
                           "state",
                           "lines"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -28601,8 +28370,7 @@
                         "required": [
                           "state",
                           "reason"
-                        ],
-                        "additionalProperties": false
+                        ]
                       },
                       {
                         "type": "object",
@@ -28614,8 +28382,7 @@
                         },
                         "required": [
                           "state"
-                        ],
-                        "additionalProperties": false
+                        ]
                       }
                     ]
                   },

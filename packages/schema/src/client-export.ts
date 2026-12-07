@@ -136,9 +136,14 @@ export function buildClientExport(
 	const parts = partsOf(routes);
 
 	const names = z.registry<{ id: string }>();
+	const viewNames = (contract.responseViewNames ?? {}) as Record<string, z.ZodType>;
+	const views = new Set<unknown>(Object.values(viewNames));
 	for (const [name, value] of Object.entries(contract)) {
-		if (value instanceof z.ZodType && !names.has(value)) names.add(value, { id: name });
+		if (value instanceof z.ZodType && !views.has(value) && !names.has(value)) {
+			names.add(value, { id: name });
+		}
 	}
+	for (const [id, view] of Object.entries(viewNames)) names.add(view, { id });
 	const registered = new Set(Object.keys(contract));
 	const input = convert(parts, "input", names);
 	const output = convert(parts, "output", names);
@@ -170,7 +175,12 @@ export function buildClientExport(
 	const roots = new Map<string, string>();
 	const stopAt = new Set<string>();
 	for (const id of Object.keys(output.defs)) {
-		roots.set(id, `z.output<typeof C.${id}>`);
+		roots.set(
+			id,
+			id in viewNames
+				? `z.output<(typeof C.responseViewNames)[${JSON.stringify(id)}]>`
+				: `z.output<typeof C.${id}>`,
+		);
 		stopAt.add(id);
 	}
 	for (const id of Object.keys(input.defs)) {

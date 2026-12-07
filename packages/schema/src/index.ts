@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { RunState } from "./http/run-summary.js";
-import { OrchestrationDocument } from "./orchestration-document.js";
-import { PackageMetadata } from "./package-metadata.js";
+import { documentViewNames, OrchestrationDocument } from "./orchestration-document.js";
+import { MetricDeclarationView, PackageMetadata } from "./package-metadata.js";
 
 export * from "./artifact-url.js";
 export * from "./assign-limit.js";
@@ -46,3 +46,9 @@ export const exportedSchemas = {
 export function toJsonSchema(schema: z.ZodType): Record<string, unknown> {
 	return z.toJSONSchema(schema, { io: "input", target: "draft-2020-12" });
 }
+
+/** 响应视图（不封闭、不带转换）在生成的类型里用的名字：它描述的那个 schema 的名字。 */
+export const responseViewNames = {
+	...documentViewNames,
+	MetricDeclaration: MetricDeclarationView,
+} as const;
