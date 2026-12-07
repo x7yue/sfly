@@ -19,17 +19,12 @@ interface PlanNode {
 	"Rows Removed by Filter"?: number;
 	"Rows Removed by Join Filter"?: number;
 	"Rows Removed by Index Recheck"?: number;
-	"Shared Hit Blocks"?: number;
-	"Shared Read Blocks"?: number;
 	Plans?: PlanNode[];
 }
 
 function nodesOf(plan: PlanNode): PlanNode[] {
 	return [plan, ...(plan.Plans ?? []).flatMap(nodesOf)];
 }
-
-const readOf = (node: PlanNode): number =>
-	(node["Shared Hit Blocks"] ?? 0) + (node["Shared Read Blocks"] ?? 0);
 
 const SEED_BIG = `insert into tasks (id, run_id, chain_instance_id, node_id, attempt, project_id, status, queued_at, outputs)
 	select gen_random_uuid(), $1, $2, 'n0', g, 'default', 'success', now(), o.v
@@ -79,6 +74,33 @@ describe("前面节点的输出：读取语句的执行计划", () => {
 			params,
 		);
 		return (rows[0]?.["QUERY PLAN"] as Array<{ Plan: PlanNode }>)[0]?.Plan as PlanNode;
+	}
+
+	/** 运行 run，并数它读了 tasks 自己的存储（堆、索引、大字段表及其索引）多少块；系统目录等别的表不计。 */
+	async function withTasksReads<T>(run: () => Promise<T>): Promise<{ result: T; reads: number }> {
+		const count = async (): Promise<number> => {
+			const { rows } = await client.query(
+				`with t as (select oid, reltoastrelid from pg_class where oid = 'tasks'::regclass)
+				 select 'heap' as part, coalesce(pg_stat_get_xact_blocks_fetched(t.oid), 0)::int as n from t
+				 union all
+				 select 'index', coalesce(sum(pg_stat_get_xact_blocks_fetched(i.indexrelid)), 0)::int
+					from pg_index i, t where i.indrelid = t.oid
+				 union all
+				 select 'toast', coalesce(pg_stat_get_xact_blocks_fetched(t.reltoastrelid), 0)::int from t
+				 union all
+				 select 'toast_index', coalesce(sum(pg_stat_get_xact_blocks_fetched(i.indexrelid)), 0)::int
+					from pg_index i, t where i.indrelid = t.reltoastrelid`,
+			);
+			return rows.reduce((sum, row) => sum + (row.n as number), 0);
+		};
+		await client.query("begin");
+		try {
+			const before = await count();
+			const result = await run();
+			return { result, reads: (await count()) - before };
+		} finally {
+			await client.query("rollback");
+		}
 	}
 
 	/** 读取语句的执行计划。 */
@@ -163,15 +185,15 @@ describe("前面节点的输出：读取语句的执行计划", () => {
 		for (const tasksCount of [1, 30]) {
 			await client.query("delete from tasks where chain_instance_id = $1", [chain]);
 			await client.query(SEED_BIG, [runId, chain, tasksCount]);
-			const plain = await explain(READ_ONCE, [chain]);
-			const once = readOf(plain);
+			const { reads: once } = await withTasksReads(() => explain(READ_ONCE, [chain]));
 			for (const referenced of [200, 2000]) {
-				const plan = await planOf(refsOf(referenced));
+				const { result: plan, reads: amount } = await withTasksReads(() =>
+					planOf(refsOf(referenced)),
+				);
 				const expanded = nodesOf(plan)
 					.filter((node) => node["Function Name"] === "jsonb_each_text")
 					.reduce((acc, node) => acc + node["Actual Rows"] * node["Actual Loops"], 0);
 				expect(expanded).toBeLessThanOrEqual(2 * tasksCount * referenced + 100);
-				const amount = readOf(plan);
 				expect(amount, `${tasksCount}/${referenced}`).toBeLessThanOrEqual(2 * once + 50);
 			}
 		}
