@@ -1,9 +1,5 @@
 // 节点输入引用前面节点的输出。
-import {
-	InputsTooLargeError,
-	InvalidReferenceError,
-	ResolveBudget,
-} from "@sfly/orchestration";
+import { InputsTooLargeError, InvalidReferenceError, ResolveBudget } from "@sfly/orchestration";
 import { MAX_SERVER_MESSAGE_BYTES, SECRET_MASK } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { databaseOn, openDatabase } from "../src/db/database.js";

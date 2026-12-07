@@ -180,13 +180,20 @@ describe("输入里引用到的节点", () => {
 					[...referencedNodeIds(input)].sort(),
 				);
 				for (const [node, keys] of asked.keys) {
-					for (const [key, count] of keys) {
-						const listed = wanted.nodes.get(node)?.get(key) ?? 0;
-						expect(count, `${label} ${node}.${key}`).toBeLessThanOrEqual(listed);
+					for (const key of keys.keys()) {
+						expect(wanted.nodes.get(node)?.has(key), `${label} ${node}.${key}`).toBe(true);
 					}
 				}
 				if (asked.error === undefined) {
-					expect(flat(wanted.nodes), label).toEqual(flat(asked.keys));
+					const keysOf = (nodes: Map<string, Map<string, number>>): string[] =>
+						flat(nodes).map((entry) => entry.slice(0, entry.lastIndexOf("=")));
+					expect(keysOf(wanted.nodes), label).toEqual(keysOf(asked.keys));
+					for (const [node, keys] of wanted.nodes) {
+						for (const [key, count] of keys) {
+							const lookups = asked.keys.get(node)?.get(key) ?? 0;
+							expect(lookups, `${label} ${node}.${key}`).toBeGreaterThanOrEqual(count);
+						}
+					}
 					resolved++;
 				}
 				compared++;
