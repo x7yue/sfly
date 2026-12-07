@@ -47,6 +47,7 @@ import { FeishuDelivery } from "./feishu/feishu-delivery.js";
 import { TaskNotifications } from "./feishu/task-notifications.js";
 import { sealWebhookUrls } from "./feishu/webhook-vault.js";
 import { startAgentGateway } from "./gateway/agent-gateway.js";
+import { keepaliveLog } from "./gateway/session-keepalive.js";
 import { SourceLogLimit } from "./gateway/source-log-limit.js";
 import { buildHttpApi } from "./http/api.js";
 import { loadWebApp } from "./http/web-app.js";
@@ -723,6 +724,10 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 					`sfly: ${agent === undefined ? `来源地址 ${source} 的连接（握手之前）` : `Agent ${agent}`}发来的消息超过上限（声明 ${size} 字节，上限 ${limit} 字节），关闭这条连接${skipped}`,
 				);
 			},
+			// 保活销毁了没有应答的连接：同一个来源 10 秒一行。
+			onKeepaliveDestroyed: keepaliveLog(new SourceLogLimit(10_000, 1000), logError, () =>
+				clock.now().getTime(),
+			),
 			hub,
 			controlPlaneUrl: () => publicHttpUrl,
 			// 版本太旧的 Agent 退避重连，每次都会被拒：同一台 10 分钟写一行。
