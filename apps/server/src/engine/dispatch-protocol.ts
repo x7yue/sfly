@@ -153,7 +153,6 @@ async function renewHeld(
 	const missingKeys = missing.map(keyOf);
 	const { suspects } = options;
 	const lost = suspects ? suspects.repeated(agent, missingKeys) : new Set(missingKeys);
-	// 提交之后再记。
 	if (suspects) step.afterCommit.push(() => suspects.record(agent, missingKeys));
 	for (const task of missing) {
 		if (lost.has(keyOf(task))) await agentLost(driver, step, task, options.missing);
@@ -527,7 +526,6 @@ export class DispatchProtocol {
 					await this.deps.releases.heartbeat(step, conn.ref, held);
 				}
 				// Welcome 之后的第一次心跳：Agent 已准备好环境，提交后立即派发排队中的任务（#219）。
-				// 提交之后再标。
 				if (conn.preparingSince !== undefined) {
 					step.touchedAgents.add(conn.ref);
 					step.afterCommit.push(() => conn.heartbeat());

@@ -422,10 +422,11 @@ export function scanMutexDb(project: Project, root: string, registries: Registri
 		const decl = checker.getResolvedSignature(call)?.declaration;
 		if (decl && !ts.isJSDocSignature(decl)) {
 			if (!inSrc(decl)) {
-				// 签名在 src 外：被调的是 src 里存下来的函数时，按它的来源查。
-				const own = symbolDecl(callee);
-				const stored = ts.isCallExpression(call) && own && inSrc(own) && !ts.isClassLike(own);
-				return stored ? targetsOfValue(callee, env) : [{ kind: "lib" }];
+				// 签名在 src 外：库里的函数算库；src 里存下来的、没有自己声明的函数值，按它的来源查。
+				const fromLib = !ts.isCallExpression(call) || callee.kind === ts.SyntaxKind.SuperKeyword;
+				const own = fromLib ? undefined : symbolDecl(callee);
+				const known = fromLib || (own && (!inSrc(own) || ts.isClassLike(own)));
+				return known ? [{ kind: "lib" }] : targetsOfValue(callee, env);
 			}
 			if (ts.isClassLike(decl)) return [{ kind: "class", node: decl }];
 			const impl = implOf(decl);
@@ -980,7 +981,6 @@ export function scanMutexDb(project: Project, root: string, registries: Registri
 			else if (t.kind === "member") member(t, node, label, txWalk, [], EMPTY);
 		}
 	});
-
 	drain();
 
 	const referencedIn = (file: string, name: string): string[] => {

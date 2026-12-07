@@ -1,8 +1,6 @@
 // 控制面繁忙时引擎的各条处理：触发、取消、结果、开始和心跳、周期扫描、提交之后的派发，都会结束，不拖住其它处理。
 // 模拟别的处理正在改某一行。
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { AsyncLocalStorage } from "node:async_hooks";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DispatchHooks } from "../src/engine/dispatch-hooks.js";
@@ -14,6 +12,7 @@ import type { ManualClock } from "./support/manual-clock.js";
 import { publishPackage } from "./support/package-archive.js";
 import { holdRows, type RowHold, within } from "./support/row-hold.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
+import { observeTransactions } from "./support/transaction-observer.js";
 
 const LIMIT_MS = 300;
 const GRACE_MS = 1500;
@@ -368,7 +367,7 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		expect(sweepFailures()).toBe(1);
 	});
 
-	it("心跳没有处理成功：连续两次没上报才判丢失，只数处理成功的心跳", async () => {
+	it("心跳没有处理成功时，没有上报的任务不会因此被判为 Agent 丢失", async () => {
 		const first = await api.orchestrationWith(chain([{ id: "a" }]), "first");
 		const second = await api.orchestrationWith(chain([{ id: "b" }]), "second");
 		const runA = await api.triggerOk(first);
@@ -376,14 +375,14 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		await agent.nextAssign();
 		const b = await agent.nextAssign();
 
-		// 只报 b：这一次没处理成功，不算没上报 a 的第一次。
+		// 只报 b。
 		await failCommits(true);
 		await within(OUTER_MS * 2, failureOf(agent.heartbeat([b])));
 		await failCommits(false);
 		await agent.heartbeat([b]);
 		expect((await taskRows(runA, "a"))[0]).toMatchObject({ status: "running", error_kind: null });
 
-		// 处理成功的第二次没上报：这时才判丢失。
+		// 之后又一次没上报 a：判为 Agent 丢失。
 		await agent.heartbeat([b]);
 		await eventually(async () =>
 			expect((await taskRows(runA, "a"))[0]).toMatchObject({
@@ -393,7 +392,7 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		);
 	});
 
-	it("准备好后的第一次心跳没有处理成功：下一次心跳仍算第一次，排队的任务照常派出去", async () => {
+	it("准备好后的第一次心跳没有处理成功时，排队的任务仍在排队，下一次心跳后派出去", async () => {
 		const first = await api.orchestrationWith(chain([{ id: "a" }]), "first");
 		const second = await api.orchestrationWith(chain([{ id: "q" }]), "second");
 		const runOne = await api.triggerOk(first);
@@ -573,24 +572,25 @@ describe("控制面繁忙时引擎的各条处理", () => {
 
 		// 结果一直记不上：每次重连后重发都被拒。
 		await failCommits(true, "new.status = 'success'");
+		const senders = [agent];
 		let sender = agent;
 		for (let i = 0; i < 3; i++) {
 			expect(await within(OUTER_MS * 2, failureOf(sender.succeed(a)))).toBeDefined();
 			expect(acksOf(sender)).toHaveLength(0);
 			sender = await FakeAgent.connect(cp.grpcUrl, hello);
 			extra.push(sender);
+			senders.push(sender);
 			expect(sender.dispositions[a.taskId]).toBe("continue");
 			expect(await taskRows(runId, "a")).toMatchObject([
 				{ attempt: 1, status: "running", error_kind: null },
 			]);
-			expect(assignsOf(sender)).toHaveLength(0);
 		}
-		expect(assignsOf(agent)).toHaveLength(1);
 
 		await failCommits(false);
 		await sender.succeed(a);
 		expect(acksOf(sender)).toHaveLength(1);
-		expect(assignsOf(sender)).toHaveLength(0);
+		// 这个任务一共只派发过一次：原来的连接一次，之后每次重连都没有。
+		expect(senders.map((who) => assignsOf(who).length)).toEqual([1, 0, 0, 0]);
 		expect(await taskRows(runId, "a")).toMatchObject([{ attempt: 1, status: "success" }]);
 		expect((await sender.nextAssign()).nodeId).toBe("b");
 	});
@@ -706,26 +706,31 @@ describe("控制面繁忙时引擎的各条处理", () => {
 	});
 
 	it("重连的握手遇到繁忙：没有发 Welcome，任务保持原样；放开后连得上", async () => {
-		const file = join(tmpdir(), `dev-b-1185-open-${process.pid}.log`);
-		let window: string[] = [];
-		let ends = 0;
-		await boot(DEFAULT_WAITS, {
-			dispatchHooks: {
-				beforeOnline: () => {
-					writeFileSync(file, "");
-				},
-				afterOnline: () => {
-					ends++;
-					window = readFileSync(file, "utf8")
-						.split("\n")
-						.filter((line) => line.startsWith('{"open"'))
-						.map((line) => (JSON.parse(line) as { open: string }).open.split(":")[0] ?? "")
-						.filter((site) => site.startsWith("src/agents/") || site.startsWith("src/engine/"));
-				},
-			},
+		// 每次上线处理自己的数据库事务：从它开始到它结束，按这一次调用算。
+		interface Online {
+			opened: number;
+			ended: boolean;
+		}
+		const current = new AsyncLocalStorage<Online>();
+		const calls: Online[] = [];
+		const restore = observeTransactions(() => {
+			const call = current.getStore();
+			if (call && !call.ended) call.opened++;
 		});
-		vi.stubEnv("SFLY_POOL_IN_TRANSACTION_LOG", file);
 		try {
+			await boot(DEFAULT_WAITS, {
+				dispatchHooks: {
+					beforeOnline: () => {
+						const call: Online = { opened: 0, ended: false };
+						calls.push(call);
+						current.enterWith(call);
+					},
+					afterOnline: () => {
+						const call = current.getStore();
+						if (call) call.ended = true;
+					},
+				},
+			});
 			const id = await api.orchestrationWith(chain([{ id: "a", retries: 3 }]));
 			const runId = await api.triggerOk(id);
 			const a = await agent.nextAssign();
@@ -739,13 +744,15 @@ describe("控制面繁忙时引擎的各条处理", () => {
 				slots: 4,
 				runningTasks: [{ taskId: a.taskId, attempt: a.attempt, started: true }],
 			};
-			const before = ends;
+			const before = calls.length;
 			expect(
 				await within(OUTER_MS * 2, failureOf(FakeAgent.connect(cp.grpcUrl, hello))),
 			).toBeDefined();
-			await eventually(() => expect(ends).toBe(before + 1));
-			// 这一次上线处理只做了一次数据库操作。
-			expect(window).toEqual(["src/engine/engine.ts"]);
+			await eventually(() => {
+				expect(calls).toHaveLength(before + 1);
+				expect(calls[before]?.ended).toBe(true);
+			});
+			expect(calls[before]?.opened).toBe(1);
 			expect(await taskRows(runId, "a")).toMatchObject([{ attempt: 1, status: "running" }]);
 
 			await held.release();
@@ -753,8 +760,7 @@ describe("控制面繁忙时引擎的各条处理", () => {
 			extra.push(again);
 			expect(again.dispositions[a.taskId]).toBe("continue");
 		} finally {
-			vi.unstubAllEnvs();
-			rmSync(file, { force: true });
+			restore();
 		}
 	});
 

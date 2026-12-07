@@ -53,6 +53,7 @@ import {
 	type RunPlan,
 	type StopSubflowNode,
 } from "./chain.js";
+import type { DispatchHooks } from "./dispatch-hooks.js";
 import { type DispatchDeps, DispatchProtocol, type UpdateNowOutcome } from "./dispatch-protocol.js";
 import { type EarlierScope, loadEarlierOutputs, resolveInputsIn } from "./earlier-outputs.js";
 import { hasFinalFailure, isAlways } from "./failures.js";
@@ -154,12 +155,26 @@ export class Engine implements AgentSessionHandler {
 	};
 
 	/** Agent 握手完成：交给派发协议（{@link DispatchProtocol.onOnline}）。 */
-	async onOnline(conn: AgentConnection, held: RunningTaskRef[]): Promise<void> {
-		await this.deps.hooks?.beforeOnline?.(conn.ref);
+	onOnline(conn: AgentConnection, held: RunningTaskRef[]): Promise<void> {
+		const hooks = this.deps.hooks;
+		if (!hooks?.beforeOnline && !hooks?.afterOnline) return this.#protocol.onOnline(conn, held);
+		return this.#onlineObserved(conn, held, hooks);
+	}
+
+	async #onlineObserved(
+		conn: AgentConnection,
+		held: RunningTaskRef[],
+		hooks: Pick<DispatchHooks, "beforeOnline" | "afterOnline">,
+	): Promise<void> {
 		try {
+			await hooks.beforeOnline?.(conn.ref);
 			await this.#protocol.onOnline(conn, held);
 		} finally {
-			this.deps.hooks?.afterOnline?.(conn.ref);
+			try {
+				hooks.afterOnline?.(conn.ref);
+			} catch (error) {
+				this.deps.log?.(`sfly: 上线之后的回调出错：${String(error)}`);
+			}
 		}
 	}
 

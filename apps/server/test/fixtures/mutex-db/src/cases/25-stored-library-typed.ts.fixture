@@ -1,4 +1,4 @@
-// 关键处理里调用存下来的函数，函数的类型来自标准库：报红。
+// 关键处理里调用没有登记的函数：报红。
 import type { Mutex } from "../util/mutex.js";
 
 export class Case25 {

@@ -106,8 +106,10 @@ export interface ControlPlane {
 	readonly assistantConnected: () => boolean;
 	/** Agent 凭据和开发 Agent（src/agents/agent-credentials.ts）：测试用它给假 Agent 签发凭据。 */
 	readonly agentCredentials: AgentCredentialService;
-	/** 引擎的取消和触发（测试直接调用）。 */
-	readonly engine: Pick<Engine, "cancel" | "trigger">;
+	/** 引擎的取消、触发和 Agent 上线（测试直接调用）。 */
+	readonly engine: Pick<Engine, "cancel" | "trigger" | "onOnline">;
+	/** 引擎的互斥（测试排一个不碰数据库的空操作，看前面的处理放开了没有）。 */
+	readonly engineMutex: Pick<Mutex, "run">;
 	/** 历史运行的后台迁移（#503）：测试直接做一轮、读进度。 */
 	readonly historyRuns: Pick<HistoryRuns, "sweep" | "progress">;
 	/** 造批准执行的票据（#496，测试用：证明票据只能用一次、只认说好的接口，外面伪造不出来）。 */
@@ -924,6 +926,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		assistantConnected: () => assistantConnection?.connected ?? false,
 		agentCredentials,
 		engine,
+		engineMutex: mutex,
 		historyRuns,
 		sweepPendingArchives: async () => (await api.pendingOperations?.sweepArchives()) ?? 0,
 		approvals: {

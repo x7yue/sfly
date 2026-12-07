@@ -28,6 +28,9 @@ describe("繁忙时一次处理里的每一步数据库操作都会结束", () =
 	let testDb: TestDatabase;
 	let database: Database;
 	let held: pg.PoolClient[] = [];
+	/** 收尾开始之后才借到的连接立即还回去；收尾等这些借用都有了结果。 */
+	let closing = false;
+	let borrowing: Array<Promise<unknown>> = [];
 
 	beforeEach(async () => {
 		testDb = await createTestDatabase("sfly_busy_pool");
@@ -38,15 +41,29 @@ describe("繁忙时一次处理里的每一步数据库操作都会结束", () =
 			borrowTimeoutMs: LIMIT_MS,
 		});
 		held = [];
+		closing = false;
+		borrowing = [];
 	});
 	afterEach(async () => {
 		vi.unstubAllEnvs();
+		closing = true;
+		for (const client of held.splice(0)) client.release();
+		await Promise.allSettled(borrowing);
 		for (const client of held.splice(0)) client.release();
 		await database.close();
 		await testDb.drop();
 	});
 
 	const max = () => (database.pool as unknown as { options: { max: number } }).options.max;
+	const borrowAll = () =>
+		Array.from({ length: max() }, () => {
+			const borrowed = database.pool.connect().then((client) => {
+				if (closing) client.release();
+				else held.push(client);
+			});
+			borrowing.push(borrowed);
+			return borrowed;
+		});
 	const occupy = async (count: number) => {
 		for (let i = 0; i < count; i++) held.push(await database.pool.connect());
 	};
@@ -86,8 +103,8 @@ describe("繁忙时一次处理里的每一步数据库操作都会结束", () =
 			}),
 		);
 
-	for (const [index, borrow] of Object.values(second).entries()) {
-		it(`一次处理里再要数据库连接拿不到时（第 ${index + 1} 种）：失败，之后恢复`, async () => {
+	for (const borrow of Object.values(second)) {
+		it("一次处理里再要数据库连接拿不到时：失败，之后恢复", async () => {
 			vi.stubEnv(POOL_IN_TRANSACTION_ENV, "");
 			await database.pool.query("create table busy_probe (n int)");
 			await occupy(max() - 1);
@@ -106,16 +123,7 @@ describe("繁忙时一次处理里的每一步数据库操作都会结束", () =
 			expect(await rowsWritten()).toBe(0);
 			// 全部连接可以同时借出，也都能还回去。
 			const total = database.pool.totalCount;
-			await within(
-				OUTER_MS,
-				Promise.all(
-					Array.from({ length: max() }, () =>
-						database.pool.connect().then((client) => {
-							held.push(client);
-						}),
-					),
-				),
-			);
+			await within(OUTER_MS, Promise.all(borrowAll()));
 			expect(database.pool.idleCount).toBe(0);
 			for (const client of held.splice(0)) client.release();
 			expect(database.pool.totalCount).toBe(total);
@@ -128,7 +136,7 @@ describe("繁忙时一次处理里的每一步数据库操作都会结束", () =
 			expect(await rowsWritten()).toBe(2);
 		});
 
-		it(`一次处理里再要数据库连接拿不到时（第 ${index + 1} 种，测试环境）：直接报错，不用等`, async () => {
+		it("测试环境里一次处理里再要数据库连接：直接报错，不用等", async () => {
 			vi.stubEnv(POOL_IN_TRANSACTION_ENV, "throw");
 			await occupy(max() - 1);
 			const started = Date.now();

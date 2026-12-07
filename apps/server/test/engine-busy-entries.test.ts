@@ -1,6 +1,7 @@
 // 拿不到数据库连接时引擎入口的处理：取消、触发和 Agent 上线都会结束，之后恢复；触发在等待时别的读取照常完成。
+import { Writable } from "node:stream";
 import pg from "pg";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Actor } from "../src/actor.js";
 import { isBorrowTimeout } from "../src/db/engine-waits.js";
 import { ApiClient } from "./support/api-client.js";
@@ -10,6 +11,7 @@ import type { ManualClock } from "./support/manual-clock.js";
 import { publishPackage } from "./support/package-archive.js";
 import { holdRows, type RowHold, within } from "./support/row-hold.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
+import { observeTransactions } from "./support/transaction-observer.js";
 
 const LIMIT_MS = 300;
 const GRACE_MS = 1500;
@@ -45,11 +47,19 @@ describe("拿不到数据库连接时引擎入口的处理", () => {
 	const extra: FakeAgent[] = [];
 	/** 上线处理开始之前等它：`undefined` 时不等。 */
 	let gate: Promise<void> | undefined;
+	let openGate: (() => void) | undefined;
 	let onlineEnds: string[] = [];
+	/** 指标写入开了几个事务（只在指标写入的用例里数）。 */
+	let metricOpened = 0;
+	let restoreObserver: (() => void) | undefined;
 
 	beforeEach(async () => {
+		restoreObserver = observeTransactions(() => {
+			if ((new Error().stack ?? "").includes("/metrics/task-metrics")) metricOpened++;
+		});
 		cp = await startTestControlPlane({
 			engineWaits: WAITS,
+			logger: { stream: new Writable({ write: (_chunk, _encoding, done) => done() }) },
 			dispatchHooks: {
 				beforeOnline: async (who) => {
 					if (who.name === "agent-c") await gate;
@@ -68,14 +78,17 @@ describe("拿不到数据库连接时引擎入口的处理", () => {
 		lock = undefined;
 		saves = [];
 		gate = undefined;
+		openGate = undefined;
 		onlineEnds = [];
 	});
 	afterEach(async () => {
+		openGate?.();
 		await lock?.release();
 		await Promise.allSettled(saves);
 		await Promise.all(extra.splice(0).map((a) => a.disconnect()));
 		await agent.disconnect();
 		await cp.close();
+		restoreObserver?.();
 	});
 
 	const sql = async (text: string, params: unknown[] = []) => {
@@ -129,14 +142,23 @@ describe("拿不到数据库连接时引擎入口的处理", () => {
 			OUTER_MS * 2,
 			failureOf(cp.current.engine.cancel(runId, ACTOR)),
 		);
+		expect(isBorrowTimeout(cancelFailure)).toBe(true);
+		// 不碰数据库的操作照常完成。
+		await within(
+			GRACE_MS,
+			cp.current.engineMutex.run(async () => {}),
+		);
 		const triggerFailure = await within(
 			OUTER_MS * 2,
 			failureOf(cp.current.engine.trigger(other, { params: {} }, ACTOR)),
 		);
-		expect(isBorrowTimeout(cancelFailure)).toBe(true);
 		expect(isBorrowTimeout(triggerFailure)).toBe(true);
-		// 前后相接，都在放开之前结束。
-		expect(Date.now() - started).toBeLessThan(4 * LIMIT_MS + GRACE_MS);
+		await within(
+			GRACE_MS,
+			cp.current.engineMutex.run(async () => {}),
+		);
+		// 都在放开之前结束。
+		expect(Date.now() - started).toBeLessThan(4 * LIMIT_MS + 2 * GRACE_MS);
 		expect(await runRow(runId)).toEqual({ cancel_requested_at: null, cancel_forced_at: null });
 		expect(Number((await sql("select count(*) as n from runs")).rows[0].n)).toBe(1);
 		await agent.expectNoCancel();
@@ -161,7 +183,6 @@ describe("拿不到数据库连接时引擎入口的处理", () => {
 		const second = await api.orchestrationWith(single("a"), "second");
 		const nowS = Math.floor(cp.clock.now().getTime() / 1000);
 		agent.metrics(a, [{ name: "tps", timeUnixS: BigInt(nowS), value: 5, min: 5, max: 5 }]);
-		// 心跳排在指标后面：它处理完，指标已经收下。
 		await agent.heartbeat([a]);
 		const written = async () =>
 			(
@@ -173,23 +194,43 @@ describe("拿不到数据库连接时引擎入口的处理", () => {
 		expect(await written()).toMatchObject({ n: 0 });
 		await exhaust(second);
 
-		(cp.clock as ManualClock).advance(11_000);
-		await new Promise((resolve) => setTimeout(resolve, 3 * LIMIT_MS));
-		expect(await written()).toMatchObject({ n: 0 });
+		// 指标写入开的事务数（写入失败会记一条错误日志）。
+		metricOpened = 0;
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			(cp.clock as ManualClock).advance(11_000);
+			await eventually(() => expect(metricOpened).toBe(1), 10_000);
+			await new Promise((resolve) => setTimeout(resolve, 3 * LIMIT_MS));
+			// 这一次写入一直在等：没有写进去，也没有失败、没有重试。
+			expect(await written()).toMatchObject({ n: 0 });
+			expect(metricOpened).toBe(1);
+			expect(errors).not.toHaveBeenCalled();
 
-		await release();
-		await eventually(async () => expect(await written()).toMatchObject({ n: 1, last: 5 }), 10_000);
+			await release();
+			await eventually(
+				async () => expect(await written()).toMatchObject({ n: 1, last: 5 }),
+				10_000,
+			);
+			expect(metricOpened).toBe(1);
+			expect(errors).not.toHaveBeenCalled();
+		} finally {
+			errors.mockRestore();
+		}
 	});
 
 	it("上线处理拿不到数据库连接：没有发 Welcome、流结束；空闲后同一身份连得上", async () => {
 		// 先连一次再断开，之后用同一份凭据重连。
 		await (await FakeAgent.connect(cp.grpcUrl, { name: "agent-c", slots: 2 })).disconnect();
 		onlineEnds = [];
-		let open!: () => void;
 		gate = new Promise<void>((resolve) => {
-			open = resolve;
+			openGate = resolve;
 		});
-		const attempt = FakeAgent.connect(cp.grpcUrl, { name: "agent-c", slots: 3 }).then(
+		// 收到 Welcome 就算连上。
+		const attempt = FakeAgent.connect(
+			cp.grpcUrl,
+			{ name: "agent-c", slots: 3 },
+			{ preparing: true },
+		).then(
 			(connected) => {
 				extra.push(connected);
 				return undefined;
@@ -198,7 +239,7 @@ describe("拿不到数据库连接时引擎入口的处理", () => {
 		);
 		const registered = async () =>
 			(await sql("select status, info->>'slots' as slots from agents where name = 'agent-c'")).rows;
-		// 登记已经完成、上线处理还没开始。
+		// 记录已经写成。
 		await eventually(async () =>
 			expect(await registered()).toEqual([{ status: "online", slots: "3" }]),
 		);
@@ -206,9 +247,11 @@ describe("拿不到数据库连接时引擎入口的处理", () => {
 		await exhaust(await api.orchestrationWith(single("a")));
 
 		const started = Date.now();
-		open();
+		openGate?.();
 		const refused = await within(OUTER_MS * 4, attempt);
-		expect(refused).toBeDefined();
+		// 没收到 Welcome，流由服务端结束；不是客户端自己等超时。
+		expect(String(refused)).toContain("ended");
+		expect(String(refused)).not.toContain("within");
 		expect(onlineEnds).toEqual(["agent-c"]);
 		expect(Date.now() - started).toBeLessThan(2 * LIMIT_MS + GRACE_MS);
 

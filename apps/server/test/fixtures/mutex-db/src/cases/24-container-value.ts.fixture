@@ -1,4 +1,4 @@
-// 关键处理里调用先从容器里取出、再调用的函数：报红。
+// 关键处理里调用没有登记的函数：报红。
 import type { Mutex } from "../util/mutex.js";
 
 export class Case24 {
