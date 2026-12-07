@@ -31,7 +31,7 @@ const ids = (inputs: unknown, limit?: number): string[] =>
 class Asked extends Map<string, Record<string, unknown>> {
 	readonly ids = new Set<string>();
 	/** 节点 → 键 → 被查的次数。 */
-	readonly keys = new Map<string, Map<string, number>>();
+	readonly looked = new Map<string, Map<string, number>>();
 	readonly known: ReadonlySet<string> | undefined;
 	constructor(known?: ReadonlySet<string>) {
 		super();
@@ -40,8 +40,8 @@ class Asked extends Map<string, Record<string, unknown>> {
 	override get(id: string): Record<string, unknown> | undefined {
 		this.ids.add(id);
 		if (this.known !== undefined && !this.known.has(id)) return undefined;
-		const keys = this.keys.get(id) ?? new Map<string, number>();
-		this.keys.set(id, keys);
+		const keys = this.looked.get(id) ?? new Map<string, number>();
+		this.looked.set(id, keys);
 		return new Proxy(
 			{},
 			{
@@ -60,7 +60,7 @@ function resolveAsked(
 	known?: ReadonlySet<string>,
 ): {
 	ids: Set<string>;
-	keys: Map<string, Map<string, number>>;
+	looked: Map<string, Map<string, number>>;
 	error: Error | undefined;
 } {
 	const earlierOutputs = new Asked(known);
@@ -79,7 +79,7 @@ function resolveAsked(
 		if (!(error instanceof InvalidReferenceError)) throw error;
 		failed = error;
 	}
-	return { ids: earlierOutputs.ids, keys: earlierOutputs.keys, error: failed };
+	return { ids: earlierOutputs.ids, looked: earlierOutputs.looked, error: failed };
 }
 
 const KNOWN: ReadonlySet<string> = new Set(["a", "b", "c", "d"]);
@@ -179,7 +179,7 @@ describe("输入里引用到的节点", () => {
 				expect([...wanted.nodes.keys()].sort(), label).toEqual(
 					[...referencedNodeIds(input)].sort(),
 				);
-				for (const [node, keys] of asked.keys) {
+				for (const [node, keys] of asked.looked) {
 					for (const key of keys.keys()) {
 						expect(wanted.nodes.get(node)?.has(key), `${label} ${node}.${key}`).toBe(true);
 					}
@@ -187,10 +187,10 @@ describe("输入里引用到的节点", () => {
 				if (asked.error === undefined) {
 					const keysOf = (nodes: Map<string, Map<string, number>>): string[] =>
 						flat(nodes).map((entry) => entry.slice(0, entry.lastIndexOf("=")));
-					expect(keysOf(wanted.nodes), label).toEqual(keysOf(asked.keys));
+					expect(keysOf(wanted.nodes), label).toEqual(keysOf(asked.looked));
 					for (const [node, keys] of wanted.nodes) {
 						for (const [key, count] of keys) {
-							const lookups = asked.keys.get(node)?.get(key) ?? 0;
+							const lookups = asked.looked.get(node)?.get(key) ?? 0;
 							expect(lookups, `${label} ${node}.${key}`).toBeGreaterThanOrEqual(count);
 						}
 					}
