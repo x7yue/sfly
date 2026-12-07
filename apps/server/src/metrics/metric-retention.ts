@@ -112,7 +112,8 @@ export class MetricRetention {
 			if (day === undefined || !this.#dayExpired(day, now)) continue;
 			this.#partitions.delete(day);
 			await this.deps.db.transaction(async (tx) => {
-				// 先锁住分区（之后不会再有写入），把在这里有数据的运行标为已过保留期，再删除分区。
+				// 先取全部清理锁，再锁住分区，把在这里有数据的运行标为已过保留期，再删除分区。
+				await lockMetricPurge(tx, "all");
 				await tx.execute(sql.raw(`lock table "${name}" in access exclusive mode`));
 				const { rows: affected } = await tx.execute<{ run_id: string }>(
 					sql.raw(`select distinct run_id from "${name}"`),
@@ -161,12 +162,43 @@ export class MetricRetention {
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-/**
- * 把这些运行标记为指标已过保留期并删除它们的摘要（已标记的不变）。先标记再删摘要：写入指标时会锁住运行这一行
- * 并检查标记（见 TaskMetrics），这样不会有迟到的点写回。
- */
+/** 写指标与清理指标用的建议锁的第一个键。 */
+const METRIC_LOCK_CLASS = 0x6d657472;
+const METRIC_LOCK_BUCKETS = 64;
+const BUCKET_MASK = METRIC_LOCK_BUCKETS - 1;
+
+/** 取锁次序：先取这把锁，再读或改运行的指标标记。 */
+export async function lockMetricWrite(tx: Tx, runId: string, exclusive: boolean): Promise<void> {
+	if (exclusive) {
+		await tx.execute(
+			sql`select pg_advisory_xact_lock(${METRIC_LOCK_CLASS}, hashtext(${runId}) & ${BUCKET_MASK})`,
+		);
+	} else {
+		await tx.execute(
+			sql`select pg_advisory_xact_lock_shared(${METRIC_LOCK_CLASS}, hashtext(${runId}) & ${BUCKET_MASK})`,
+		);
+	}
+}
+
+async function lockMetricPurge(tx: Tx, ids: string[] | "all"): Promise<void> {
+	let buckets: number[];
+	if (ids === "all") {
+		buckets = Array.from({ length: METRIC_LOCK_BUCKETS }, (_, i) => i);
+	} else {
+		const { rows } = await tx.execute<{ b: number }>(
+			sql`select distinct hashtext(id) & ${BUCKET_MASK} as b from unnest(${sql.param(ids)}::text[]) as id order by b`,
+		);
+		buckets = rows.map((r) => r.b);
+	}
+	for (const b of buckets) {
+		await tx.execute(sql`select pg_advisory_xact_lock(${METRIC_LOCK_CLASS}, ${b})`);
+	}
+}
+
+/** 把这些运行标记为指标已过保留期并删除它们的摘要（已标记的不变）：先取清理锁，再标记。 */
 export async function purgeRunMetrics(tx: Tx, ids: string[], at: Date): Promise<void> {
 	if (ids.length === 0) return;
+	await lockMetricPurge(tx, ids);
 	await tx
 		.update(runs)
 		.set({ metricsPurgedAt: at })
