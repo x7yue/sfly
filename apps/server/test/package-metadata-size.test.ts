@@ -1,15 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { constants, deflateRawSync } from "node:zlib";
 import { deflateSync, strToU8, zipSync } from "fflate";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { MAX_METADATA_BYTES } from "../src/packages/package-repository.js";
-import {
-	countZipEntries,
-	MAX_ZIP_ENTRIES,
-	readZipEntry,
-	ZipError,
-} from "../src/packages/zip-entry.js";
+import { countZipEntries, MAX_ZIP_ENTRIES, readZipEntry } from "../src/packages/zip-entry.js";
 import { packageArchive, packageMetadata, publishInit } from "./support/package-archive.js";
 import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -80,6 +76,34 @@ const directoryOnly = (
 	return Buffer.concat([records, zip64, locator, end]);
 };
 
+const rawArchive = (compressed: Uint8Array, claimed: number): Uint8Array => {
+	const name = Buffer.from(METADATA);
+	const local = Buffer.alloc(30 + name.length);
+	local.writeUInt32LE(0x04034b50, 0);
+	local.writeUInt16LE(20, 4);
+	local.writeUInt16LE(8, 8);
+	local.writeUInt32LE(compressed.length, 18);
+	local.writeUInt32LE(claimed, 22);
+	local.writeUInt16LE(name.length, 26);
+	name.copy(local, 30);
+	const central = Buffer.alloc(46 + name.length);
+	central.writeUInt32LE(0x02014b50, 0);
+	central.writeUInt16LE(20, 4);
+	central.writeUInt16LE(20, 6);
+	central.writeUInt16LE(8, 10);
+	central.writeUInt32LE(compressed.length, 20);
+	central.writeUInt32LE(claimed, 24);
+	central.writeUInt16LE(name.length, 28);
+	name.copy(central, 46);
+	const end = Buffer.alloc(22);
+	end.writeUInt32LE(0x06054b50, 0);
+	end.writeUInt16LE(1, 8);
+	end.writeUInt16LE(1, 10);
+	end.writeUInt32LE(central.length, 12);
+	end.writeUInt32LE(local.length + compressed.length, 16);
+	return new Uint8Array(Buffer.concat([local, compressed, central, end]));
+};
+
 const expanded = (bytes: number): Uint8Array => archiveWith(new Uint8Array(bytes));
 
 describe("节点包元信息的解压后大小", () => {
@@ -109,12 +133,81 @@ describe("节点包元信息的解压后大小", () => {
 
 		it("条目头里自报的大小比实际小：按实际解压出来的字节数拒绝", () => {
 			const lying = declareSize(expanded(64 * MIB), METADATA, 1024);
-			expect(() => readZipEntry(lying, METADATA, MAX_METADATA_BYTES)).toThrow(ZipError);
+			expect(() => readZipEntry(lying, METADATA, MAX_METADATA_BYTES)).toThrow(
+				expect.objectContaining({ kind: "invalid" }),
+			);
 		});
 
 		it("条目头里自报的大小和实际差一个字节也拒绝", () => {
 			const lying = declareSize(archiveWith(paddedMetadata(1024)), METADATA, 1023);
 			expect(() => readZipEntry(lying, METADATA, MAX_METADATA_BYTES)).toThrow(
+				expect.objectContaining({ kind: "invalid" }),
+			);
+		});
+
+		it("条目超过限制时被拒绝", () => {
+			const lying = declareSize(
+				archiveWith(paddedMetadata(MAX_METADATA_BYTES + 1)),
+				METADATA,
+				MAX_METADATA_BYTES,
+			);
+			expect(() => readZipEntry(lying, METADATA, MAX_METADATA_BYTES)).toThrow(
+				expect.objectContaining({ kind: "too_large" }),
+			);
+		});
+
+		it("条目大小不符时被拒绝（一）", () => {
+			const lying = declareSize(archiveWith(paddedMetadata(10 * 1024)), METADATA, 1024);
+			expect(() => readZipEntry(lying, METADATA, MAX_METADATA_BYTES)).toThrow(
+				expect.objectContaining({ kind: "invalid", message: expect.stringContaining("不一致") }),
+			);
+		});
+
+		it("条目大小不符时被拒绝（二）", () => {
+			const lying = declareSize(archiveWith(paddedMetadata(1024)), METADATA, 2048);
+			expect(() => readZipEntry(lying, METADATA, MAX_METADATA_BYTES)).toThrow(
+				expect.objectContaining({ kind: "invalid", message: expect.stringContaining("不一致") }),
+			);
+		});
+
+		it("压缩内容不完整时报告原因", () => {
+			const text = Buffer.from("sfly ".repeat(2000));
+			const whole = deflateRawSync(text);
+			const truncated = whole.subarray(0, whole.length - 3);
+			const unfinished = deflateRawSync(text, { finishFlush: constants.Z_SYNC_FLUSH });
+			for (const data of [truncated, unfinished]) {
+				expect(() =>
+					readZipEntry(rawArchive(data, text.length), METADATA, MAX_METADATA_BYTES),
+				).toThrow(
+					expect.objectContaining({ kind: "invalid", message: expect.stringContaining("不完整") }),
+				);
+			}
+		});
+
+		it("压缩内容损坏时报告原因", () => {
+			const text = Buffer.from("sfly ".repeat(2000));
+			const broken = Buffer.from(deflateRawSync(text));
+			const flip = (at: number, mask: number) => broken.writeUInt8(broken.readUInt8(at) ^ mask, at);
+			flip(2, 0x55);
+			flip(Math.floor(broken.length / 2), 0xff);
+			expect(() =>
+				readZipEntry(rawArchive(broken, text.length), METADATA, MAX_METADATA_BYTES),
+			).toThrow(
+				expect.objectContaining({ kind: "invalid", message: expect.stringContaining("损坏") }),
+			);
+		});
+
+		it("兼容的归档仍能读出", () => {
+			const text = Buffer.from("sfly ".repeat(2000));
+			const stream = deflateRawSync(text);
+			const second = deflateRawSync(Buffer.from("more"));
+			for (const trailing of [Buffer.alloc(5), Buffer.alloc(100, 0xa5), second]) {
+				const archive = rawArchive(Buffer.concat([stream, trailing]), text.length);
+				const read = readZipEntry(archive, METADATA, MAX_METADATA_BYTES);
+				expect(Buffer.from(read ?? []).equals(text)).toBe(true);
+			}
+			const both = rawArchive(Buffer.concat([stream, second]), text.length + 4);
+			expect(() => readZipEntry(both, METADATA, MAX_METADATA_BYTES)).toThrow(
 				expect.objectContaining({ kind: "invalid" }),
 			);
 		});
