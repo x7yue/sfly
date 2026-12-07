@@ -21,6 +21,7 @@ import { ApiClient } from "./support/api-client.js";
 import { queryRows } from "./support/assign-size-fixture.js";
 import { orchestration } from "./support/chains.js";
 import { modelEarlierOutputs } from "./support/earlier-outputs-model.js";
+import { recordStatements, type Statement } from "./support/statement-rows.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const LIMIT = MAX_SERVER_MESSAGE_BYTES;
@@ -47,6 +48,28 @@ interface Observation {
 	loaded: EarlierOutputs;
 	model: Result;
 	actual: Result;
+	/** 读取前面节点的输出的那条语句。 */
+	main: Statement[];
+	/** 碰了 tasks 的语句。 */
+	reads: Statement[];
+}
+
+/** 语句返回的列的位置。 */
+const OVER = 0;
+const VALUE = 5;
+
+/** 核对这条语句真实返回的行。 */
+function checkRows(statement: Statement, over: boolean, limit: number): void {
+	if (over) {
+		expect(statement.rows).toHaveLength(1);
+		expect(statement.rows[0]?.[OVER]).toBe(true);
+		expect(statement.rows[0]?.slice(1).every((cell) => cell === null)).toBe(true);
+		return;
+	}
+	expect(statement.rows.every((row) => row[OVER] === false)).toBe(true);
+	const values = statement.rows.map((row) => Buffer.byteLength(String(row[VALUE] ?? "")));
+	const bytes = values.reduce((sum, size) => sum + size, 0);
+	expect(bytes).toBeLessThanOrEqual(TEXT_SIZE_FACTOR * limit);
 }
 
 describe("前面节点的输出：取值", () => {
@@ -71,10 +94,11 @@ describe("前面节点的输出：取值", () => {
 		await cp?.close();
 	});
 
-	async function seed(node: string, outputs: Record<string, unknown> | null): Promise<void> {
+	async function seed(node: string, outputs: Record<string, unknown> | null): Promise<string> {
 		seeded.add(node);
+		const id = randomUUID();
 		await database.db.insert(tasks).values({
-			id: randomUUID(),
+			id,
 			runId,
 			chainInstanceId: chain,
 			nodeId: node,
@@ -84,6 +108,7 @@ describe("前面节点的输出：取值", () => {
 			queuedAt: new Date(),
 			...(outputs === null ? {} : { outputs }),
 		});
+		return id;
 	}
 	async function clear(): Promise<void> {
 		await queryRows(cp.database.url, "delete from tasks where chain_instance_id = $1", [chain]);
@@ -93,14 +118,21 @@ describe("前面节点的输出：取值", () => {
 	/** 两种作用域下的解析结果。 */
 	async function observe(
 		inputs: Record<string, unknown>,
-		options: { limit?: number; always?: boolean } = {},
+		options: { limit?: number; always?: boolean; copied?: ReadonlySet<string> } = {},
 	): Promise<Observation> {
-		const { limit = LIMIT, always = false } = options;
+		const { limit = LIMIT, always = false, copied } = options;
 		const earlierIds = [...seeded, "ghost"];
-		const { model, loaded } = await database.db.transaction(async (tx) => ({
-			model: await modelEarlierOutputs(tx, chain, earlierIds, always),
-			loaded: await loadEarlierOutputs(tx, chain, earlierIds, inputs, always, limit),
-		}));
+		const { model, loaded, statements } = await database.db.transaction(async (tx) => {
+			const model = await modelEarlierOutputs(tx, chain, earlierIds, always);
+			const read = await recordStatements(() =>
+				loadEarlierOutputs(tx, chain, earlierIds, inputs, always, { limit, copied }),
+			);
+			return { model, loaded: read.value, statements: read.statements };
+		});
+		const mine = statements.filter((statement) => statement.values.includes(chain));
+		const main = mine.filter((statement) => statement.text.includes("jsonb_each_text("));
+		const reads = mine.filter((statement) => statement.text.includes('"tasks"'));
+		for (const statement of main) checkRows(statement, loaded.over === "resolved", limit);
 		const run = (
 			earlierOutputs: Map<string, Record<string, unknown>>,
 			over?: InputsTooLargeReason,
@@ -116,16 +148,19 @@ describe("前面节点的输出：取值", () => {
 			loaded,
 			model: run(model.earlierOutputs),
 			actual: run(loaded.earlierOutputs, loaded.over),
+			main,
+			reads,
 		};
 	}
 
 	/** 两种作用域下的解析结果一致。 */
 	async function same(
 		inputs: Record<string, unknown>,
-		options?: { limit?: number; always?: boolean },
+		options?: { limit?: number; always?: boolean; copied?: ReadonlySet<string> },
 	) {
 		const seen = await observe(inputs, options);
 		expect(seen.actual).toEqual(seen.model);
+		expect(seen.main.length).toBeLessThanOrEqual(1);
 		return seen;
 	}
 
@@ -146,11 +181,13 @@ describe("前面节点的输出：取值", () => {
 		const fits = await same(inputs, { limit: 10_000 });
 		expect(fits.actual.value).toBeDefined();
 		expect(fits.loaded.over).toBeUndefined();
+		expect(fits.main).toHaveLength(1);
 		for (let n = 0; n < nodes; n++) {
 			expect(Object.keys(fits.loaded.earlierOutputs.get(`n${n}`) ?? {})).toHaveLength(keys);
 		}
 		const small = await same(inputs, { limit: 1_500 });
 		expect(small.loaded.over).toBe("resolved");
+		expect(small.main).toHaveLength(1);
 		expect(small.loaded.earlierOutputs.size).toBe(0);
 		expect(small.actual.error).toMatch(/^too-large:resolved/);
 	}, 120_000);
@@ -161,6 +198,7 @@ describe("前面节点的输出：取值", () => {
 		const many = (key: string, times: number) => ({ a: refsTo("n0", key, times) });
 		const within = await same(many("text", 50), { limit: 100_000 });
 		expect(within.loaded.over).toBeUndefined();
+		expect(within.main).toHaveLength(1);
 		for (const [key, times, limit] of [
 			["text", 50, 30_000],
 			["one", 300, 200],
@@ -169,6 +207,7 @@ describe("前面节点的输出：取值", () => {
 		] as const) {
 			const seen = await same(many(key, times), { limit });
 			expect(seen.loaded.over, key).toBe("resolved");
+			expect(seen.main, key).toHaveLength(1);
 			expect(seen.actual.error, key).toMatch(/^too-large:resolved/);
 		}
 		const ok = await same(many("one", 300), { limit: 10_000 });
@@ -269,12 +308,15 @@ describe("前面节点的输出：取值", () => {
 		for (const input of inputs) {
 			const seen = await same(input);
 			expect(seen.loaded.over).toBe("template");
+			expect(seen.main).toHaveLength(0);
+			expect(seen.reads).toHaveLength(0);
 			expect(seen.loaded.earlierOutputs.size).toBe(0);
 			expect(seen.actual.error).toMatch(/^too-large:template/);
 		}
 		const room = INPUT_TEMPLATE_MAX_CHARS - 2 - ref("n0", "k").length;
 		const fits = await same({ v: ref("n0", "k"), w: "x".repeat(room) });
 		expect(fits.loaded.over).toBeUndefined();
+		expect(fits.main).toHaveLength(1);
 	}, 60_000);
 
 	it("读取前面节点的输出时结果正确 (iv)", async () => {
@@ -288,6 +330,7 @@ describe("前面节点的输出：取值", () => {
 		expect(four.actual.error).toMatch(/^too-large:resolved/);
 		const five = await same(times(5), { limit: 40_000 });
 		expect(five.loaded.over).toBe("resolved");
+		expect(five.main).toHaveLength(1);
 	}, 60_000);
 
 	it("读取前面节点的输出时结果正确 (v)", async () => {
@@ -342,6 +385,7 @@ describe("前面节点的输出：取值", () => {
 		await seed("n0", { exp: Array.from({ length: count }, () => 5e-324) });
 		const seen = await same({ v: ref("n0", "exp") }, { limit });
 		expect(seen.loaded.over).toBeUndefined();
+		expect(seen.main).toHaveLength(1);
 		expect(seen.actual.value).toBeDefined();
 		const [text] = await queryRows<{ size: string }>(
 			cp.database.url,
@@ -358,6 +402,8 @@ describe("前面节点的输出：取值", () => {
 		await seed("n0", { exp: Array.from({ length: count }, () => 5e-324) });
 		const seen = await observe({ v: ref("n0", "exp") }, { limit });
 		expect(seen.loaded.over).toBe("resolved");
+		expect(seen.main).toHaveLength(1);
+		expect(seen.model.value).toBeDefined();
 		expect(seen.loaded.earlierOutputs.size).toBe(0);
 		expect(seen.actual.error).toMatch(/^too-large:resolved/);
 		const [text] = await queryRows<{ size: string }>(
@@ -367,4 +413,92 @@ describe("前面节点的输出：取值", () => {
 		);
 		expect(Number(text?.size)).toBeGreaterThan(TEXT_SIZE_FACTOR * limit);
 	}, 120_000);
+
+	it("输入太大的判断恰好在上限上", async () => {
+		await clear();
+		const length = 1000;
+		const times = 4;
+		await seed("n0", { s: "y".repeat(length) });
+		const inputs = { v: refsTo("n0", "s", times) };
+		const exact = await same(inputs, { limit: times * length });
+		expect(exact.loaded.over).toBeUndefined();
+		expect(exact.main).toHaveLength(1);
+		const over = await observe(inputs, { limit: times * length - 1 });
+		expect(over.loaded.over).toBe("resolved");
+		expect(over.main).toHaveLength(1);
+
+		await clear();
+		const count = 100;
+		await seed("n0", { exp: Array.from({ length: count }, () => 5e-324) });
+		const [text] = await queryRows<{ size: string }>(
+			cp.database.url,
+			"select octet_length((outputs -> 'exp')::text)::text as size from tasks where chain_instance_id = $1 and node_id = 'n0'",
+			[chain],
+		);
+		const size = Number(text?.size);
+		expect(size % TEXT_SIZE_FACTOR).toBe(0);
+		const limit = size / TEXT_SIZE_FACTOR;
+		const atLimit = await observe({ v: ref("n0", "exp") }, { limit });
+		expect(atLimit.loaded.over).toBeUndefined();
+		expect(atLimit.main).toHaveLength(1);
+		const below = await observe({ v: ref("n0", "exp") }, { limit: limit - 1 });
+		expect(below.loaded.over).toBe("resolved");
+		expect(below.main).toHaveLength(1);
+	}, 60_000);
+
+	it("真实解析的上限：恰好装得下和刚好装不下", async () => {
+		await clear();
+		await seed("n0", { s: "y".repeat(1000) });
+		const shapesOf = [
+			{ v: refsTo("n0", "s", 3) },
+			{ v: `p ${refsTo("n0", "s", 3).join(" ")}` },
+			{ a: ref("n0", "s"), b: [ref("n0", "s"), { c: ref("n0", "s") }] },
+		];
+		for (const inputs of shapesOf) {
+			const first = await observe(inputs);
+			let low = 0;
+			let high = LIMIT;
+			while (low < high) {
+				const mid = Math.floor((low + high) / 2);
+				const fitsAt = resolved(() =>
+					resolveInputsIn(
+						inputs,
+						{ params: {}, earlierOutputs: first.loaded.earlierOutputs, missingAsNull: false },
+						new ResolveBudget(mid),
+					),
+				).value;
+				if (fitsAt === undefined) low = mid + 1;
+				else high = mid;
+			}
+			const fits = await same(inputs, { limit: low });
+			expect(fits.actual.value).toBeDefined();
+			expect(fits.loaded.over).toBeUndefined();
+			const less = await same(inputs, { limit: low - 1 });
+			expect(less.actual.error).toMatch(/^too-large:resolved/);
+			expect(less.loaded.over).toBeUndefined();
+		}
+	}, 60_000);
+
+	it("有副本的任务照常处理", async () => {
+		await clear();
+		const copied = await seed("n0", { s: "y".repeat(5000) });
+		const other = await seed("n1", { s: "z".repeat(5000) });
+		const inputs = { v: refsTo("n0", "s", 5) };
+		const limit = 1000;
+		const full = await observe(inputs, { limit });
+		expect(full.loaded.over).toBe("resolved");
+
+		const held = await observe(inputs, { limit, copied: new Set([copied]) });
+		expect(held.loaded.over).toBeUndefined();
+		expect(held.main).toHaveLength(1);
+		expect(held.main[0]?.rows.every((row) => row[VALUE] === null)).toBe(true);
+		expect(held.loaded.earlierOutputs.get("n0")).toEqual({});
+		expect(held.loaded.taskIds.get("n0")).toBe(copied);
+
+		const unrelated = await observe(inputs, { limit, copied: new Set([other, randomUUID()]) });
+		expect(unrelated.loaded.over).toBe("resolved");
+		const fine = await same({ v: ref("n0", "s") }, { copied: new Set([other]) });
+		expect(fine.loaded.over).toBeUndefined();
+		expect(fine.loaded.earlierOutputs.get("n0")).toEqual({ s: "y".repeat(5000) });
+	}, 60_000);
 });

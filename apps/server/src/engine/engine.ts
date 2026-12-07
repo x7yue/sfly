@@ -856,15 +856,20 @@ export class Engine implements AgentSessionHandler {
 		const earlierIds = plan.nodes.slice(0, index).map((n) => n.id);
 		const node = plan.nodes[index];
 		const missingAsNull = node !== undefined && isAlways(node);
+		const vault = await this.deps.masking.vaultOf(step, run);
 		const { earlierOutputs, taskIds, over } = await loadEarlierOutputs(
 			step.tx,
 			chain.id,
 			earlierIds,
 			inputs,
 			missingAsNull,
+			{ copied: new Set(Object.keys(vault?.outputs ?? {})) },
 		);
 		const scope = { params: chain.params, earlierOutputs, missingAsNull };
-		return { ...(await this.deps.masking.rawScope(step, run, chain.id, scope, taskIds)), over };
+		return {
+			...(await this.deps.masking.rawScope(step, run, chain.id, scope, taskIds, vault)),
+			over,
+		};
 	}
 
 	/** 链上是否已有节点最终失败（含 always 节点）。 */

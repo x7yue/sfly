@@ -30,7 +30,6 @@ const ids = (inputs: unknown, limit?: number): string[] =>
 
 class Asked extends Map<string, Record<string, unknown>> {
 	readonly ids = new Set<string>();
-	/** 节点 → 键 → 被查的次数。 */
 	readonly looked = new Map<string, Map<string, number>>();
 	readonly known: ReadonlySet<string> | undefined;
 	constructor(known?: ReadonlySet<string>) {
@@ -84,7 +83,7 @@ function resolveAsked(
 
 const KNOWN: ReadonlySet<string> = new Set(["a", "b", "c", "d"]);
 
-/** 节点 → 键 → 次数，排好序方便比较。 */
+/** 排好序方便比较。 */
 const flat = (nodes: Map<string, Map<string, number>>): string[] =>
 	[...nodes].flatMap(([node, keys]) => [...keys].map(([key, n]) => `${node}.${key}=${n}`)).sort();
 
@@ -203,6 +202,8 @@ describe("输入里引用到的节点", () => {
 		for (const text of randomInputs(3000, FRAGMENTS)) check(text);
 		const same = Array.from({ length: 7 }, () => ref("a"));
 		expect(flat(referencedOutputKeys({ v: same }).nodes)).toEqual(["a.k=7"]);
+		const inline = `${ref("a")} and ${ref("a")}, ${ref("a")} ${ref("b")}`;
+		expect(flat(referencedOutputKeys({ v: inline }).nodes)).toEqual(["a.k=3", "b.k=1"]);
 		expect(compared).toBeGreaterThan(100_000);
 		expect(resolved).toBeGreaterThan(10_000);
 	}, 60_000);

@@ -230,6 +230,11 @@ export class WriteMasking {
 		};
 	}
 
+	/** 这次运行此刻的副本；不在写入时打码的运行是 undefined。 */
+	async vaultOf(step: Step, run: RunRow): Promise<RunVault | undefined> {
+		return run.maskedOnWrite ? this.secrets.vault(step, run.id) : undefined;
+	}
+
 	/** 这次运行此刻的值集合；不在写入时打码的运行是 undefined。 */
 	async set(step: Step, run: RunRow): Promise<SecretSet | undefined> {
 		if (!run.maskedOnWrite) return undefined;
@@ -265,9 +270,9 @@ export class WriteMasking {
 		chainInstanceId: string,
 		scope: ResolveScope,
 		taskIds: ReadonlyMap<string, string>,
+		vault: RunVault | undefined,
 	): Promise<ResolveScope> {
-		if (!run.maskedOnWrite) return scope;
-		const vault = await this.secrets.vault(step, run.id);
+		if (vault === undefined) return scope;
 		const earlierOutputs = new Map(scope.earlierOutputs);
 		for (const [nodeId, taskId] of taskIds) {
 			const raw = vault.outputs[taskId];

@@ -26,11 +26,10 @@ export interface EarlierOutputs {
 }
 
 export interface EarlierScope extends ResolveScope {
-	/** 这个输入装不下：派发按「输入太大」失败。 */
 	readonly over?: InputsTooLargeReason | undefined;
 }
 
-/** 解析输入；`scope.over` 有值时按「输入太大」失败。 */
+/** 解析输入。 */
 export function resolveInputsIn(
 	inputs: Record<string, unknown>,
 	scope: EarlierScope,
@@ -54,13 +53,11 @@ function storable(key: string): boolean {
 	return true;
 }
 
-/**
- * 被引用的 (节点, 键) 的值。
- */
-function earlierOutputsQuery(
+export function earlierOutputsQuery(
 	tx: Tx,
 	chainInstanceId: string,
 	refs: ReadonlyMap<string, ReadonlyMap<string, number>>,
+	copied: ReadonlySet<string>,
 	limit: number,
 ) {
 	const wire = Object.fromEntries(
@@ -68,39 +65,32 @@ function earlierOutputsQuery(
 	);
 	const textCap = limit * TEXT_SIZE_FACTOR;
 
-	// 带别名的列在 CTE 之间不带表名，所以别名在整条语句里不重名。
-	const wanted = tx.$with("wanted").as(
-		tx
-			.select({
-				nodeId: sql<string>`n.key`.as("wanted_node"),
-				key: sql<string>`k.key`.as("wanted_key"),
-				cnt: sql<string>`k.cnt::bigint`.as("wanted_cnt"),
-			})
-			.from(sql`jsonb_each(${JSON.stringify(wire)}::jsonb) as n(key, val)`)
-			.crossJoinLateral(sql`jsonb_each_text(n.val) as k(key, cnt)`),
-	);
+	const refsRow = tx
+		.$with("wire")
+		.as(tx.select({ json: sql<unknown>`${JSON.stringify(wire)}::jsonb`.as("wire_json") }));
+	const outputs = sql`(case when jsonb_typeof(${tasks.outputs}) = 'object' then ${tasks.outputs} else '{}'::jsonb end)`;
 	const picks = tx
-		.select({ sub: sql<unknown>`jsonb_object_agg(e.key, e.value)`.as("sub") })
-		.from(
-			sql`jsonb_each(case when jsonb_typeof(${tasks.outputs}) = 'object' then ${tasks.outputs} else '{}'::jsonb end) as e`,
-		)
-		.where(
-			inArray(
-				sql`e.key`,
-				tx.select({ key: wanted.key }).from(wanted).where(eq(wanted.nodeId, tasks.nodeId)),
+		.select({
+			sub: sql<unknown>`jsonb_object_agg(g.key, ${outputs} -> g.key) filter (where ${outputs} ? g.key)`.as(
+				"sub",
 			),
+		})
+		.from(sql`jsonb_each_text(${refsRow.json} -> ${tasks.nodeId}) as g(key, cnt)`)
+		.where(
+			sql`${tasks.id}::text not in (select jsonb_array_elements_text(${JSON.stringify([...copied])}::jsonb))`,
 		)
 		.as("s");
 	const perTask = tx.$with("per_task").as(
 		tx
 			.select({ id: tasks.id, nodeId: tasks.nodeId, sub: picks.sub })
 			.from(tasks)
+			.crossJoin(refsRow)
 			.crossJoinLateral(picks)
 			.where(
 				and(
 					eq(tasks.chainInstanceId, chainInstanceId),
 					eq(tasks.status, "success"),
-					inArray(tasks.nodeId, tx.select({ nodeId: wanted.nodeId }).from(wanted)),
+					sql`${refsRow.json} ? ${tasks.nodeId}`,
 				),
 			),
 	);
@@ -109,13 +99,14 @@ function earlierOutputsQuery(
 			.select({
 				id: sql<string>`${perTask.id}::text`.as("id"),
 				nodeId: perTask.nodeId,
-				key: wanted.key,
-				cnt: wanted.cnt,
-				present: sql<boolean>`coalesce(${perTask.sub} ? ${wanted.key}, false)`.as("present"),
-				v: sql<unknown>`${perTask.sub} -> ${wanted.key}`.as("v"),
+				key: sql<string>`h.key`.as("pick_key"),
+				cnt: sql<string>`h.cnt::bigint`.as("pick_cnt"),
+				present: sql<boolean>`coalesce(${perTask.sub} ? h.key, false)`.as("present"),
+				v: sql<unknown>`${perTask.sub} -> h.key`.as("v"),
 			})
 			.from(perTask)
-			.innerJoin(wanted, eq(perTask.nodeId, wanted.nodeId)),
+			.crossJoin(refsRow)
+			.crossJoinLateral(sql`jsonb_each_text(${refsRow.json} -> ${perTask.nodeId}) as h(key, cnt)`),
 	);
 	const sized = tx.$with("sized").as(
 		tx
@@ -145,7 +136,7 @@ function earlierOutputsQuery(
 	);
 	const over = sql<boolean>`(${totals.lbsum} > ${limit}::bigint or ${totals.tsum} > ${textCap}::bigint)`;
 	return tx
-		.with(wanted, perTask, picked, sized, totals)
+		.with(refsRow, perTask, picked, sized, totals)
 		.select({
 			over: over.as("over"),
 			id: sized.id,
@@ -168,8 +159,9 @@ export async function loadEarlierOutputs(
 	earlierIds: readonly string[],
 	inputs: Record<string, unknown>,
 	missingAsNull: boolean,
-	limit: number = MAX_SERVER_MESSAGE_BYTES,
+	options: { limit?: number; copied?: ReadonlySet<string> } = {},
 ): Promise<EarlierOutputs> {
+	const { limit = MAX_SERVER_MESSAGE_BYTES, copied = new Set<string>() } = options;
 	const earlierOutputs = new Map<string, Record<string, unknown>>();
 	const taskIds = new Map<string, string>();
 	const referenced = referencedOutputKeys(inputs);
@@ -177,7 +169,6 @@ export async function loadEarlierOutputs(
 
 	const earlier = new Set(earlierIds);
 	const wanted = new Map<string, Map<string, number>>();
-	// 只确认节点有没有成功的任务。
 	const bare: string[] = [];
 	for (const [node, keys] of referenced.nodes) {
 		if (!earlier.has(node)) continue;
@@ -187,7 +178,7 @@ export async function loadEarlierOutputs(
 	}
 
 	if (wanted.size > 0) {
-		const rows = await earlierOutputsQuery(tx, chainInstanceId, wanted, limit);
+		const rows = await earlierOutputsQuery(tx, chainInstanceId, wanted, copied, limit);
 		if (rows.some((row) => row.over)) return { earlierOutputs, taskIds, over: "resolved" };
 		for (const row of rows) {
 			if (row.id === null) continue;

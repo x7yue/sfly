@@ -5,7 +5,7 @@ import { INPUT_TEMPLATE_MAX_CHARS, wholeReference } from "./resolve.js";
 
 /** 输入里引用到的输出。 */
 export interface ReferencedOutputKeys {
-	/** 节点 ID → 输出键 → 引用次数。 */
+	/** 节点 ID → 输出键。 */
 	readonly nodes: Map<string, Map<string, number>>;
 	/** 输入超过上限。 */
 	readonly over: "template" | undefined;

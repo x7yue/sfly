@@ -61,43 +61,43 @@ function randomValue(rand: () => number, depth: number, adversarial: boolean): u
 	return o;
 }
 
-const FIXED: [string, unknown][] = [
-	["empty array", []],
-	["empty object", {}],
-	["empty string", ""],
-	["zero", 0],
-	["negative zero", -0],
-	["true", true],
-	["false", false],
-	["null", null],
-	["5e-324", 5e-324],
-	["1e308", 1e308],
-	["-1.7976931348623157e308", -1.7976931348623157e308],
-	["1e21", 1e21],
-	["1e-7", 1e-7],
-	["control chars", "\u0001\u0002\u0003\u0004\u0005"],
-	["quotes", '"""\\\\\\'],
-	["multi-byte", "字".repeat(100)],
-	["emoji", "😀".repeat(100)],
-	["zeros x 5000", Array.from({ length: 5000 }, () => 0)],
-	["ones x 5000", Array.from({ length: 5000 }, () => 1)],
-	["floats x 2000", Array.from({ length: 2000 }, (_, i) => i / 7)],
-	["5e-324 x 2000", Array.from({ length: 2000 }, () => 5e-324)],
-	["1e308 x 2000", Array.from({ length: 2000 }, () => 1e308)],
-	["1e-7 x 2000", Array.from({ length: 2000 }, () => 1.5e-7)],
-	["empty arrays x 3000", Array.from({ length: 3000 }, () => [])],
-	["empty objects x 3000", Array.from({ length: 3000 }, () => ({}))],
-	["nulls x 5000", Array.from({ length: 5000 }, () => null)],
-	["trues x 5000", Array.from({ length: 5000 }, () => true)],
-	["short strings x 5000", Array.from({ length: 5000 }, () => "a")],
-	["control strings x 3000", Array.from({ length: 3000 }, () => "\u0001")],
-	["object short keys", Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`k${i}`, i]))],
+const FIXED: [boolean, unknown][] = [
+	[false, []],
+	[false, {}],
+	[false, ""],
+	[false, 0],
+	[false, -0],
+	[false, true],
+	[false, false],
+	[false, null],
+	[true, 5e-324],
+	[true, 1e308],
+	[true, -1.7976931348623157e308],
+	[false, 1e21],
+	[false, 1e-7],
+	[false, "\u0001\u0002\u0003\u0004\u0005"],
+	[false, '"""\\\\\\'],
+	[false, "字".repeat(100)],
+	[false, "😀".repeat(100)],
+	[false, Array.from({ length: 5000 }, () => 0)],
+	[false, Array.from({ length: 5000 }, () => 1)],
+	[false, Array.from({ length: 2000 }, (_, i) => i / 7)],
+	[true, Array.from({ length: 2000 }, () => 5e-324)],
+	[true, Array.from({ length: 2000 }, () => 1e308)],
+	[false, Array.from({ length: 2000 }, () => 1.5e-7)],
+	[false, Array.from({ length: 3000 }, () => [])],
+	[false, Array.from({ length: 3000 }, () => ({}))],
+	[false, Array.from({ length: 5000 }, () => null)],
+	[false, Array.from({ length: 5000 }, () => true)],
+	[false, Array.from({ length: 5000 }, () => "a")],
+	[false, Array.from({ length: 3000 }, () => "\u0001")],
+	[false, Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`k${i}`, i]))],
 	[
-		"object single-char keys",
+		false,
 		Object.fromEntries(Array.from({ length: 800 }, (_, i) => [String.fromCharCode(0x4e00 + i), 0])),
 	],
 	[
-		"nested depth 200",
+		false,
 		(() => {
 			let v: unknown = 0;
 			for (let i = 0; i < 200; i++) v = [v];
@@ -105,24 +105,16 @@ const FIXED: [string, unknown][] = [
 		})(),
 	],
 	[
-		"nested objects depth 100",
+		false,
 		(() => {
 			let v: unknown = 0;
 			for (let i = 0; i < 100; i++) v = { a: v };
 			return v;
 		})(),
 	],
-	["long key", { ["k".repeat(5000)]: 1 }],
-	["array of small objects", Array.from({ length: 2000 }, (_, i) => ({ a: i, b: "x", c: null }))],
+	[false, { ["k".repeat(5000)]: 1 }],
+	[false, Array.from({ length: 2000 }, (_, i) => ({ a: i, b: "x", c: null }))],
 ];
-
-const ADVERSARIAL = new Set([
-	"5e-324",
-	"1e308",
-	"-1.7976931348623157e308",
-	"5e-324 x 2000",
-	"1e308 x 2000",
-]);
 
 interface Sample {
 	name: string;
@@ -174,11 +166,12 @@ describe("能成功的输入不会被判成太大", () => {
 	}
 
 	it("固定样本", async () => {
-		for (const [name, value] of FIXED) {
+		for (const [index, [special, value]] of FIXED.entries()) {
+			const name = `样本 ${index + 1}`;
 			const sample = await measure(name, value);
 			expect(sample.judged, name).toBeLessThanOrEqual(sample.measured);
 			expect(sample.size, name).toBe(sample.fresh);
-			if (!ADVERSARIAL.has(name)) {
+			if (!special) {
 				expect(sample.text, name).toBeLessThanOrEqual(TEXT_SIZE_FACTOR * sample.measured);
 			}
 		}

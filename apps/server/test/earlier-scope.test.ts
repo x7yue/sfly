@@ -1,5 +1,10 @@
 // 节点输入引用前面节点的输出。
-import { InputsTooLargeError, InvalidReferenceError, ResolveBudget } from "@sfly/orchestration";
+import {
+	InputsTooLargeError,
+	InvalidReferenceError,
+	ResolveBudget,
+	resolveInputs,
+} from "@sfly/orchestration";
 import { MAX_SERVER_MESSAGE_BYTES, SECRET_MASK } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { databaseOn, openDatabase } from "../src/db/database.js";
@@ -54,8 +59,40 @@ const SUCCEEDED: Record<string, Record<string, unknown>> = {
 	f: { v: "F" },
 };
 
+/** 前面节点 a 的输出 v 取这个长度的文字时，输入恰好装得下的最大长度。 */
+function largestFitting(inputs: Record<string, unknown>): number {
+	const fits = (length: number): boolean => {
+		const earlierOutputs = new Map([["a", { v: "x".repeat(length) }]]);
+		try {
+			resolveInputs(
+				inputs,
+				{ params: {}, earlierOutputs, missingAsNull: false },
+				new ResolveBudget(MAX_SERVER_MESSAGE_BYTES),
+			);
+			return true;
+		} catch (error) {
+			if (error instanceof InputsTooLargeError) return false;
+			throw error;
+		}
+	};
+	let low = 0;
+	let high = MAX_SERVER_MESSAGE_BYTES;
+	while (low < high) {
+		const mid = Math.ceil((low + high) / 2);
+		if (fits(mid)) low = mid;
+		else high = mid - 1;
+	}
+	return low;
+}
+
+/** 每个键都引用前面节点 a 的输出 v。 */
+function manyRefs(times: number): Record<string, unknown> {
+	return Object.fromEntries(
+		Array.from({ length: times }, (_, i) => [`n${i}`, "${{ nodes.a.outputs.v }}"]),
+	);
+}
+
 interface Sample {
-	/** 输入里引用到的（节点，键），每处引用一项。 */
 	uses: Array<[string, string]>;
 	inputs: Record<string, unknown>;
 }
@@ -346,7 +383,6 @@ describe("前面节点的输出", () => {
 								return [node, Object.fromEntries(keys.map((key) => [key, have[key]]))];
 							}),
 						);
-						// 期望的引用次数。
 						const counts: Record<string, Record<string, number>> = {};
 						for (const [node, key] of sample.uses) {
 							if (!earlierIds.includes(node)) continue;
@@ -484,4 +520,133 @@ describe("前面节点的输出", () => {
 		);
 		expect(stored?.outputs).toEqual({ v: url(SECRET_MASK), w: SECRET_MASK });
 	});
+
+	it("前面节点的输出里有密钥：装得下的输入照常派发", async () => {
+		const token = "q";
+		const text = token.repeat(150_000);
+		const refs = manyRefs(5);
+		const id = await api.orchestrationWith(
+			chain(
+				[{ id: "a" }, { id: "u" }, { id: "b", inputs: refs }],
+				[param("token", { secret: true })],
+			),
+		);
+		const runId = await api.triggerOk(id, { token });
+		await agent.succeed(await agent.nextAssign(), { v: text });
+		await agent.succeed(await agent.nextAssign(), { v: token });
+		const b = await agent.nextAssign();
+		expect(b).toMatchObject({ nodeId: "b" });
+		expect(b.inputs).toEqual(Object.fromEntries(Object.keys(refs).map((key) => [key, text])));
+		await agent.succeed(b, {});
+		const [stored] = await queryRows<{ outputs: { v: string } }>(
+			cp.database.url,
+			"select outputs from tasks where run_id = $1 and node_id = 'a'",
+			[runId],
+		);
+		expect(stored?.outputs.v).toBe(SECRET_MASK.repeat(text.length));
+		expect(stored?.outputs.v.length * 5).toBeGreaterThan(MAX_SERVER_MESSAGE_BYTES);
+	}, 60_000);
+
+	it("输入大小恰好在上限上：两条派发出口都照常处理", async () => {
+		const reference = "${{ nodes.a.outputs.v }}";
+		const nodeInputs = manyRefs(5);
+		const spawnInputs = { k: reference.repeat(5) };
+		const nodeLength = largestFitting(nodeInputs);
+		const spawnLength = largestFitting(spawnInputs);
+		expect(nodeLength).toBeGreaterThan(100_000);
+		expect(spawnLength).toBeGreaterThan(100_000);
+
+		const nodeId = await api.orchestrationWith(
+			chain([{ id: "a" }, { id: "edge", inputs: nodeInputs }]),
+			"package",
+		);
+		const spawnId = await api.orchestrationWith(
+			{
+				...orchestration(
+					[
+						[
+							{ id: "entry", kind: "entry", params: [] },
+							echo("a"),
+							spawn("x", spawnInputs),
+						],
+						[{ id: "sub", kind: "subflow_entry", name: "S", params: [param("k")] }, echo("s1")],
+					],
+					[["x", "sub"]],
+				),
+				default_agent: "agent-a",
+			},
+			"spawn",
+		);
+
+		const fitsNode = await api.triggerOk(nodeId);
+		await agent.succeed(await agent.nextAssign(), { v: "x".repeat(nodeLength) });
+		const edge = await agent.nextAssign();
+		expect(edge).toMatchObject({ nodeId: "edge" });
+		await agent.succeed(edge, {});
+		await eventually(async () => expect((await api.run(fitsNode)).status).toBe("succeeded"));
+
+		const overNode = await api.triggerOk(nodeId);
+		await agent.succeed(await agent.nextAssign(), { v: "x".repeat(nodeLength + 1) });
+		await eventually(async () => expect((await api.node(overNode, "edge")).status).toBe("failed"));
+		expect((await api.node(overNode, "edge")).error?.message).toContain("输入太大");
+		await agent.expectNoAssign();
+
+		const fitsSpawn = await api.triggerOk(spawnId);
+		await agent.succeed(await agent.nextAssign(), { v: "x".repeat(spawnLength) });
+		const inner = await agent.nextAssign();
+		expect(inner).toMatchObject({ nodeId: "s1" });
+		await agent.succeed(inner, {});
+		await eventually(async () => expect((await api.run(fitsSpawn)).status).toBe("succeeded"));
+
+		const overSpawn = await api.triggerOk(spawnId);
+		await agent.succeed(await agent.nextAssign(), { v: "x".repeat(spawnLength + 1) });
+		await eventually(async () => expect((await api.node(overSpawn, "x")).status).toBe("failed"));
+		expect((await api.node(overSpawn, "x")).error?.message).toContain("输入太大");
+		await agent.expectNoAssign();
+	}, 120_000);
+
+	it("引用无效又输入太大：完整的作用域先报无效引用，派发先报输入太大", async () => {
+		const text = "x".repeat(900_000);
+		const inputs = { bad: "${{ nodes.a.outputs.w }}", ...manyRefs(5) };
+		const full = {
+			params: {},
+			earlierOutputs: new Map([["a", { v: text }]]),
+			missingAsNull: false,
+		};
+		const budget = new ResolveBudget(MAX_SERVER_MESSAGE_BYTES);
+		expect(() => resolveInputs(inputs, full, budget)).toThrow("is missing");
+
+		const id = await api.orchestrationWith(
+			chain([{ id: "a" }, { id: "first", inputs }]),
+			"package",
+		);
+		const runId = await api.triggerOk(id);
+		await agent.succeed(await agent.nextAssign(), { v: text });
+		await eventually(async () => expect((await api.node(runId, "first")).status).toBe("failed"));
+		const message = (await api.node(runId, "first")).error?.message;
+		expect(message).toContain("输入太大");
+		expect(message).not.toContain("is missing");
+		await agent.expectNoAssign();
+	}, 60_000);
+
+	it("输入太大又有引用的密钥已删：先报密钥已删除", async () => {
+		const text = "x".repeat(900_000);
+		await api.setSecret("db-password", "fake-ref-4c1d9e");
+		const id = await api.orchestrationWith(
+			chain(
+				[{ id: "a" }, { id: "big", inputs: manyRefs(5) }],
+				[param("token", { secret: true, secret_ref: "db-password" })],
+			),
+			"package",
+		);
+		const runId = await api.triggerOk(id);
+		const first = await agent.nextAssign();
+		await queryRows(cp.database.url, "delete from project_secrets where name = 'db-password'");
+		await agent.succeed(first, { v: text });
+		await eventually(async () => expect((await api.node(runId, "big")).status).toBe("failed"));
+		const message = (await api.node(runId, "big")).error?.message;
+		expect(message).toContain("已经删除");
+		expect(message).not.toContain("输入太大");
+		await agent.expectNoAssign();
+	}, 60_000);
 });
