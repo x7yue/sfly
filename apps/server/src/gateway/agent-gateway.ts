@@ -177,6 +177,10 @@ export interface AgentGatewayOptions {
 	handshakeTimers?: HandshakeTimers;
 	/** 握手之前的连接被拒绝或关闭时调用（写一行日志用；调用方要按来源限频：没有认证的连接可以重复这件事）。 */
 	onPreHandshakeRefused?: (event: PreHandshakeRefusal) => void;
+	/** 一条请求处理不了、只关掉这一条请求时调用（写一行日志用；调用方要按来源限频）。 */
+	onRequestRejected?: (event: { source: string }) => void;
+	/** 监听成功之后，服务器对象上出了错（接受连接时的系统错误）时调用（写一行日志用；调用方要限频）。出错不退出进程。 */
+	onServerError?: (error: Error) => void;
 	/** 控制面给人用的地址（拒绝版本太旧的 Agent 时，报错里的安装命令用它）。 */
 	controlPlaneUrl?: () => string;
 	/** 版本太旧的 Agent 握手被拒绝时调用（写一行日志用）。 */
@@ -548,7 +552,13 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 				guardMessages(original(iteratorOptions), handshakeMaxBytes, () =>
 					authenticatedStreams.has(req),
 				);
-			handler(req, res);
+			try {
+				handler(req, res);
+			} catch {
+				// 处理不了的请求只关掉它自己，不影响这条连接上的别的请求和别的连接。
+				options.onRequestRejected?.({ source: sourceAddress(req.socket.remoteAddress) });
+				req.stream.close(http2.constants.NGHTTP2_PROTOCOL_ERROR);
+			}
 		},
 	);
 	server.maxConnections = options.maxConnections ?? AGENT_MAX_CONNECTIONS;
@@ -594,6 +604,8 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 				server.once("error", reject);
 				server.listen(options.port, options.host, () => {
 					server.off("error", reject);
+					// 监听成功之后挂上 `error` 监听：服务器对象上的错误只记一行，不让进程退出。
+					server.on("error", (error) => options.onServerError?.(error));
 					resolve();
 				});
 			}),

@@ -677,6 +677,16 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	const refusedLog = new SourceLogLimit(10_000, 1000);
 	// 被拒绝的握手：同一台 10 秒一行。
 	const rejectedLog = new SourceLogLimit(10_000, 1000);
+	// 监听成功之后服务器对象上的错误（接受连接时的系统错误）：只写错误码，同一个错误码按时间窗口只写一行；进程照常运行。
+	const acceptError = (error: Error) => {
+		const raw = (error as NodeJS.ErrnoException).code;
+		const code = typeof raw === "string" && /^[A-Z0-9_]{1,32}$/.test(raw) ? raw : "未知";
+		const admitted = refusedLog.admit(`accept ${code}`, clock.now().getTime());
+		if (admitted === undefined) return;
+		const skipped = admitted.suppressed > 0 ? `（之前还有 ${admitted.suppressed} 次没有写）` : "";
+		logError(`sfly: 接受连接时出错（${code}），这一次连接没有建立${skipped}`);
+	};
+	api.server.on("error", acceptError);
 	let gateway: Awaited<ReturnType<typeof startAgentGateway>>;
 	try {
 		gateway = await startAgentGateway({
@@ -708,6 +718,14 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 				}[reason];
 				logError(`sfly: 来源地址 ${source} 的连接（握手之前）${what}${skipped}`);
 			},
+			// 只写来源地址，不带请求的内容；同一个来源按时间窗口只写一行，带上省掉的次数。
+			onRequestRejected: ({ source }) => {
+				const admitted = refusedLog.admit(`request ${source}`, clock.now().getTime());
+				if (admitted === undefined) return;
+				const skipped =
+					admitted.suppressed > 0 ? `（这个来源地址之前还有 ${admitted.suppressed} 次没有写）` : "";
+				logError(`sfly: 来源地址 ${source} 的一条请求处理不了，关闭这条请求${skipped}`);
+			},
 			// 只写是哪台 Agent（握手之前是来源地址）、声明的大小和上限，不带消息的任何内容。
 			// 握手之前的（没有认证）按来源地址限频：同一个来源在一个窗口里只写一行，带上这段时间里省掉的次数。
 			onMessageTooLarge: ({ agent, source, size, limit }) => {
@@ -723,6 +741,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 					`sfly: ${agent === undefined ? `来源地址 ${source} 的连接（握手之前）` : `Agent ${agent}`}发来的消息超过上限（声明 ${size} 字节，上限 ${limit} 字节），关闭这条连接${skipped}`,
 				);
 			},
+			onServerError: acceptError,
 			hub,
 			controlPlaneUrl: () => publicHttpUrl,
 			// 版本太旧的 Agent 退避重连，每次都会被拒：同一台 10 分钟写一行。
