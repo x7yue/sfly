@@ -2,6 +2,7 @@
 
 import type { FastifyServerOptions } from "fastify";
 import type { AgentBinaryFiles } from "./agent-binaries/agent-binaries.js";
+import type { InstallStatusTimers } from "./agents/agent-hub.js";
 import type { InitialAdmin } from "./auth/bootstrap.js";
 import type { LoginThrottleOptions } from "./auth/login-throttle.js";
 import type { ScryptParams } from "./auth/password.js";
@@ -11,6 +12,8 @@ import type { EngineWaits } from "./db/engine-waits.js";
 import type { DispatchHooks } from "./engine/dispatch-hooks.js";
 import type { FeishuClientOptions } from "./feishu/feishu-client.js";
 import type { HandshakeTimers } from "./gateway/agent-gateway.js";
+import type { AuthSlots } from "./gateway/auth-slots.js";
+import type { ConnectionBudget } from "./gateway/connection-budget.js";
 import type { SizeHooks } from "./orchestrations/document-size.js";
 import type { SessionRow } from "./sessions/session-store.js";
 import type { WorkbenchProbe } from "./sessions/workbench-exposure.js";
@@ -34,6 +37,9 @@ export interface ControlPlaneOptions extends FeishuClientOptions {
 	agentHandshakeTimeoutMs?: number;
 	/** 握手时限的计时器（#724）：测试里换成手动触发的，不靠真实的等待。 */
 	agentHandshakeTimers?: HandshakeTimers;
+	installStatusTimers?: InstallStatusTimers;
+	agentAuthSlots?: AuthSlots;
+	agentConnectionBudget?: ConnectionBudget;
 	/** 认证通过之前每一条消息最多多少字节（默认 1 MiB，#724）：测试里用小的试超限。 */
 	agentHandshakeMaxBytes?: number;
 	/** Welcome 的大小上限；测试里换成很小的值。 */

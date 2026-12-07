@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { toBinary } from "@bufbuild/protobuf";
 import {
 	type AgentUpdate,
@@ -247,6 +248,59 @@ export interface AgentView {
 	disabled_at: string | null;
 }
 
+export const INSTALL_STATUS_MIN_INTERVAL_MS = 1000;
+
+export interface InstallStatusTimers {
+	set(callback: () => void, ms: number): unknown;
+	clear(handle: unknown): void;
+}
+
+interface InstallReport {
+	status: InstallStatus;
+	state: InstallProgress["state"];
+	digest: string;
+}
+
+interface InstallWrites {
+	timer: unknown;
+	pending: InstallReport | undefined;
+	digest: string | undefined;
+}
+
+function installDigest(status: InstallStatus, state: InstallProgress["state"]): string {
+	const hash = createHash("sha256");
+	const feed = (s: string) => hash.update(`${s.length}:${s};`);
+	feed(state);
+	feed(status.package);
+	feed(status.version);
+	feed(status.taskId);
+	for (const p of status.installedPackages) {
+		feed(p.name);
+		feed(p.version);
+	}
+	hash.update("|");
+	for (const p of status.devPackages) {
+		feed(p.name);
+		feed(p.source);
+		feed(p.metadataJson);
+	}
+	return hash.digest("hex");
+}
+
+function shapeInstall(report: InstallReport) {
+	const { status } = report;
+	return {
+		installed_packages: status.installedPackages.map((p) => ({ name: p.name, version: p.version })),
+		install: {
+			package: status.package,
+			version: status.version,
+			state: report.state,
+			task_id: status.taskId,
+		} satisfies InstallProgress,
+		dev_packages: status.devPackages.map(devPackageInfo),
+	};
+}
+
 /**
  * Agent 注册表：按名称维护当前连接（同名重新连接时替换旧连接），
  * 并把注册信息、在线状态写入 agents 表。
@@ -273,8 +327,19 @@ export class AgentHub {
 			version: string;
 			/** 最低支持的 Agent 版本（#436）；默认 {@link MIN_AGENT_VERSION}，只有固定了版本号的测试（截图）改它。 */
 			minAgentVersion?: string;
+			installStatusTimers?: InstallStatusTimers;
+			onError?: (what: string, error: unknown) => void;
 		},
-	) {}
+	) {
+		this.#timers = deps.installStatusTimers ?? {
+			set: (callback, ms) => setTimeout(callback, ms).unref(),
+			clear: (handle) => clearTimeout(handle as NodeJS.Timeout),
+		};
+	}
+
+	#installs = new Map<AgentConnection, InstallWrites>();
+
+	#timers: InstallStatusTimers;
 
 	/** 最低支持的 Agent 版本：更旧的握手时被拒绝（网关）。 */
 	get minAgentVersion(): string {
@@ -429,7 +494,10 @@ export class AgentHub {
 			// 上线写进库之后才登记、顶掉旧连接：写库失败时表不变，旧表项（活着的或欠着离线的）原样留着。
 			this.#connections.set(agentKey(conn.ref), conn);
 			this.#belowMinimum.delete(agentKey(conn.ref));
-			old?.close();
+			if (old) {
+				old.close();
+				this.#clearInstall(old);
+			}
 			return conn;
 		});
 	}
@@ -459,29 +527,59 @@ export class AgentHub {
 	 */
 	async recordInstall(conn: AgentConnection, status: InstallStatus): Promise<void> {
 		const state = INSTALL_STATES[status.state];
-		if (!state) return;
+		if (!state || !this.#current(conn)) return;
+		const report: InstallReport = { status, state, digest: installDigest(status, state) };
+		let writes = this.#installs.get(conn);
+		if (writes === undefined) {
+			writes = { timer: undefined, pending: undefined, digest: undefined };
+			this.#installs.set(conn, writes);
+		}
+		if (writes.timer !== undefined) {
+			writes.pending = report;
+			return;
+		}
+		if (report.digest === writes.digest) return;
+		this.#startInstallWindow(conn, writes);
+		await this.#writeInstall(conn, writes, report);
+	}
+
+	#startInstallWindow(conn: AgentConnection, writes: InstallWrites): void {
+		writes.timer = this.#timers.set(() => {
+			if (this.#installs.get(conn) !== writes) return;
+			writes.timer = undefined;
+			const pending = writes.pending;
+			writes.pending = undefined;
+			if (pending === undefined || pending.digest === writes.digest || !this.#current(conn)) return;
+			this.#startInstallWindow(conn, writes);
+			this.#writeInstall(conn, writes, pending).catch((error: unknown) =>
+				this.deps.onError?.("安装状态没有写进数据库", error),
+			);
+		}, INSTALL_STATUS_MIN_INTERVAL_MS);
+	}
+
+	async #writeInstall(
+		conn: AgentConnection,
+		writes: InstallWrites,
+		report: InstallReport,
+	): Promise<void> {
+		const shaped = shapeInstall(report);
 		await this.deps.mutex.run(async () => {
 			if (!this.#current(conn)) return;
-			const info = {
-				...conn.info,
-				installed_packages: status.installedPackages.map((p) => ({
-					name: p.name,
-					version: p.version,
-				})),
-				install: {
-					package: status.package,
-					version: status.version,
-					state,
-					task_id: status.taskId,
-				},
-				dev_packages: status.devPackages.map(devPackageInfo),
-			};
+			const info = { ...conn.info, ...shaped };
 			// 写进库之后才改内存里的信息：这次没写成（数据库繁忙）时，下一次上报照常再写。
 			await engineTransaction(this.deps.db, (tx) =>
 				tx.update(agents).set({ info, lastSeenAt: this.deps.clock.now() }).where(agentIs(conn.ref)),
 			);
 			conn.info = info;
+			writes.digest = report.digest;
 		});
+	}
+
+	#clearInstall(conn: AgentConnection): void {
+		const writes = this.#installs.get(conn);
+		if (writes === undefined) return;
+		if (writes.timer !== undefined) this.#timers.clear(writes.timer);
+		this.#installs.delete(conn);
 	}
 
 	/** Agent 在 Heartbeat 中上报更新状态（ADR 0014）：只在变化时写库。旧连接的上报忽略。 */
@@ -526,6 +624,7 @@ export class AgentHub {
 	 */
 	async #drop(conn: AgentConnection): Promise<void> {
 		conn.close();
+		this.#clearInstall(conn);
 		if (!this.#current(conn)) return;
 		await engineTransaction(this.deps.db, (tx) => this.#dropIn(tx, conn));
 		this.#forget(conn);
@@ -681,6 +780,7 @@ export class AgentHub {
 			});
 			if (result !== "not_found" && disabled && conn) {
 				conn.close();
+				this.#clearInstall(conn);
 				this.#forget(conn);
 			}
 			return result;
@@ -696,6 +796,7 @@ export class AgentHub {
 	closeAll(): void {
 		for (const conn of this.#connections.values()) conn.close();
 		this.#connections.clear();
+		for (const conn of [...this.#installs.keys()]) this.#clearInstall(conn);
 	}
 }
 

@@ -24,6 +24,7 @@ const REAL: Registries = {
 		"src/sessions/session-events.ts:SessionEvents.announce": `${LATER}：交给会话的推送链（void），不等它`,
 	},
 	members: {
+		"src/agents/agent-auth.ts:now": "没有数据库：读时钟",
 		"src/engine/step.ts:ChainDriver.event": `${LATER}：派发的后续事件，自己进 Mutex.run；只在 void 里另起、不等它`,
 		"src/engine/step.ts:Step.afterCommit": `${LATER}：回调是 () => void、这里不等；放回调的地方都在 step 的事务里，反向那一遍检查它们直接调用的`,
 		"src/runs/run-read.ts:planOf:plans.get(version.id)": "没有数据库：只读内存里的函数表",
@@ -98,6 +99,7 @@ describe("关键处理和事务", () => {
 		expect(scan.referencedIn(WAITS_FILE, "limitEngineWaits")).toEqual([ENGINE_TRANSACTION]);
 		expect(scan.referencedIn("src/db/transaction-context.ts", "withBorrowLimit")).toEqual([
 			ENGINE_TRANSACTION,
+			"src/db/auth-transaction.ts:authTransaction",
 		]);
 	});
 });

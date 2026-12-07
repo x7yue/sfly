@@ -1,0 +1,67 @@
+// 处理握手认证时借用数据库连接。
+
+export interface GateTicket {
+	settle(): void;
+}
+
+export interface Orphan {
+	pid: number;
+	destroyedAt: number;
+}
+
+export interface DbTimers {
+	set(callback: () => void, ms: number): unknown;
+	clear(handle: unknown): void;
+}
+
+export const REAL_DB_TIMERS: DbTimers = {
+	set: (callback, ms) => setTimeout(callback, ms),
+	clear: (handle) => clearTimeout(handle as NodeJS.Timeout),
+};
+
+export class AuthBorrowGate {
+	outstanding = 0;
+	readonly #orphans = new Map<number, Orphan>();
+	readonly #watchers = new Set<() => void>();
+
+	constructor(readonly max: number) {}
+
+	get orphans(): number {
+		return this.#orphans.size;
+	}
+
+	get busy(): boolean {
+		return this.outstanding + this.orphans >= this.max;
+	}
+
+	place(): GateTicket | undefined {
+		if (this.busy) return undefined;
+		this.outstanding += 1;
+		let settled = false;
+		return {
+			settle: () => {
+				if (settled) return;
+				settled = true;
+				this.outstanding -= 1;
+			},
+		};
+	}
+
+	addOrphan(pid: number, destroyedAt: number): void {
+		this.#orphans.set(pid, { pid, destroyedAt });
+		for (const watcher of this.#watchers) watcher();
+	}
+
+	orphanList(): Orphan[] {
+		return [...this.#orphans.values()];
+	}
+
+	removeOrphan(pid: number): boolean {
+		return this.#orphans.delete(pid);
+	}
+
+	watch(watcher: () => void): () => void {
+		this.#watchers.add(watcher);
+		return () => this.#watchers.delete(watcher);
+	}
+}

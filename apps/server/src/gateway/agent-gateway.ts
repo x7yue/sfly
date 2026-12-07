@@ -17,6 +17,7 @@ import {
 import {
 	AgentGateway,
 	type AgentMessage,
+	type Hello,
 	type ServerMessage,
 	ServerMessageSchema,
 } from "@sfly/proto";
@@ -27,7 +28,7 @@ import {
 	isDotSegment,
 	nameProblem,
 } from "@sfly/schema";
-import type { AgentAuthenticator } from "../agents/agent-auth.js";
+import type { AgentAuthenticator, AuthOutcome } from "../agents/agent-auth.js";
 import { agentClockReading } from "../agents/agent-clock.js";
 import { sourceAddress } from "../agents/agent-endpoint.js";
 import {
@@ -40,9 +41,25 @@ import {
 } from "../agents/agent-hub.js";
 import { belowMinimumAgentVersion, belowMinimumMessage } from "../agents/min-agent-version.js";
 import { AgentSessionRejected } from "../agents/welcome.js";
+import { isAuthBusy } from "../db/auth-transaction.js";
 import { HANDSHAKE_BUSY_MESSAGE, isBusy } from "../db/engine-waits.js";
 import { AsyncQueue } from "../util/async-queue.js";
 import { listening } from "../util/listen-error.js";
+import { AuthSlots, DEFAULT_AUTH_SLOTS } from "./auth-slots.js";
+import { HELLO_TOO_LARGE_MESSAGE } from "./busy-message.js";
+import { ConnectionBudget } from "./connection-budget.js";
+import {
+	HELLO_NAME_BYTES,
+	HELLO_TOKEN_BYTES,
+	limitRunningTasks,
+	withinBytes,
+} from "./field-quota.js";
+import { helloSizeRefusal } from "./framed-hello-reader.js";
+import {
+	type HandshakeRefusal,
+	HandshakeRequest,
+	type HandshakeTimers,
+} from "./handshake-request.js";
 import { safeErrorCode } from "./safe-error-code.js";
 import { storable } from "./storable.js";
 
@@ -110,9 +127,11 @@ const AGENT_HANDSHAKE_TIMEOUT_MS = 10_000;
 /**
  * 握手那一条消息（Hello）的大小上限（#724）：1 MiB，认证通过之后才用正常的上限（{@link AGENT_MESSAGE_MAX_BYTES}）。Hello 里是名称、版本、
  * 已装的节点包和开发包的清单、能力，几十到几百个节点包也只有几十 KiB。没有认证的连接不能让控制面为它留 80 MiB 的缓冲区：
- * 连接库按声明的长度收一条消息，所以在它之前先看一眼长度前缀（{@link guardMessages}）。
+ * 连接库按声明的长度收一条消息，所以在它之前先看一眼长度前缀（{@link FramedHelloReader}）。
  */
 const AGENT_HANDSHAKE_MAX_BYTES = 1024 * 1024;
+
+const HANDSHAKE_CLOSE_MS = 100;
 
 /**
  * 同时开着的连接数上限（#724，`net.Server.maxConnections`）：超过的新连接在建立时就被丢掉，不进 HTTP/2。真实的 Agent 一台一条连接，
@@ -127,11 +146,7 @@ const AGENT_MAX_CONNECTIONS = 4096;
  */
 const AGENT_MAX_PREHANDSHAKE_PER_SOURCE = 256;
 
-/** 握手时限用的计时器：和 `setTimeout`、`clearTimeout` 同形，测试里可以换成手动触发的。 */
-export interface HandshakeTimers {
-	set(callback: () => void, ms: number): unknown;
-	clear(handle: unknown): void;
-}
+export type { HandshakeTimers };
 
 /** 握手的时限到了、这条连接已经被关掉：还在进行的认证、登记不再继续。 */
 const handshakeExpiredError = () => new ConnectError("handshake timed out", Code.DeadlineExceeded);
@@ -139,7 +154,11 @@ const handshakeExpiredError = () => new ConnectError("handshake timed out", Code
 /** 握手之前就被拒绝或关闭的连接：只有来源地址和原因（没有认证，不知道是谁；不带任何消息的内容）。 */
 interface PreHandshakeRefusal {
 	source: string;
-	reason: "handshake_timeout" | "too_many_connections" | "too_many_unauthenticated_from_source";
+	reason:
+		| "handshake_timeout"
+		| "too_many_connections"
+		| "too_many_unauthenticated_from_source"
+		| HandshakeRefusal;
 }
 
 /** 一条消息超过上限、这条连接被关闭：只有哪台 Agent、来源地址、声明的大小和上限，没有消息的任何内容。 */
@@ -181,6 +200,9 @@ export interface AgentGatewayOptions {
 	maxPrehandshakePerSource?: number;
 	/** 握手时限的计时器（默认 `setTimeout`/`clearTimeout`）：测试里换成可以手动触发的，不靠真实的等待。 */
 	handshakeTimers?: HandshakeTimers;
+	authSlots?: AuthSlots;
+	connectionBudget?: ConnectionBudget;
+	now?: () => number;
 	/** 握手之前的连接被拒绝或关闭时调用（写一行日志用；调用方要按来源限频：没有认证的连接可以重复这件事）。 */
 	onPreHandshakeRefused?: (event: PreHandshakeRefusal) => void;
 	/** 一条请求处理不了、只关掉这一条请求时调用（写一行日志用；调用方要按来源限频）。 */
@@ -203,11 +225,13 @@ const tooLargeMessage = (size: number, limit: number) =>
 	`message size ${size} is larger than configured readMaxBytes ${limit}`;
 
 /**
- * 连接库读请求流时遇到的「消息超过 `readMaxBytes`」（或 {@link guardMessages} 对握手消息报的同样的错）：是的话返回声明的大小和当时的
+ * 连接库读请求流时遇到的「消息超过 `readMaxBytes`」（或第一条消息的读取对握手消息报的同样的错）：是的话返回声明的大小和当时的
  * 上限，不是返回 null。库的错误文字是 `message size <声明的大小> is larger than configured readMaxBytes <上限>`，错误码 `resource_exhausted`。
  * 网关不接受压缩（`acceptCompression: []`），所以没有「解压之后才超限」这一种：大小总是线上的长度前缀声明的。
  */
 function tooLargeSize(error: unknown): { size: number; limit: number } | null {
+	const refusal = helloSizeRefusal(error);
+	if (refusal !== undefined) return refusal;
 	if (!(error instanceof ConnectError) || error.code !== Code.ResourceExhausted) return null;
 	const found = /^message size (\d+) is larger than configured readMaxBytes (\d+)/.exec(
 		error.rawMessage,
@@ -219,51 +243,13 @@ function tooLargeSize(error: unknown): { size: number; limit: number } | null {
 const handshakeDoneKey = createContextKey<() => void>(() => {}, {
 	description: "agent connection handshake done",
 });
-/** 这条流的认证通过了：此后读请求体不再受握手的小上限管（见 {@link guardMessages}）。 */
-const authenticatedKey = createContextKey<() => void>(() => {}, {
-	description: "agent stream authenticated",
+const handshakeRequestKey = createContextKey<HandshakeRequest | undefined>(undefined, {
+	description: "agent handshake request",
 });
 /** 握手的时限已经到了（连接被关）：之后这条流不能再登记、上线。 */
 const handshakeExpiredKey = createContextKey<() => boolean>(() => false, {
 	description: "agent connection handshake expired",
 });
-
-/**
- * 请求体里每一条消息（gRPC 的 5 字节前缀加内容）声明的长度，在**认证通过之前**超过 `max` 时让读请求体的人收到 `resource_exhausted`
- * （和连接库超限时的错误一样），不先把它收下来。连接库的 `readMaxBytes` 对整条流是一个数：认证之后的消息要用大的，但没有认证的
- * 连接不该让控制面为它留那么大的缓冲区（#724）。放开的条件是**认证通过**（`authenticated()`），不是「第一条消息收完」：
- * 第一条消息收完、认证还没做完的时候后面的内容照样可能已经到了（连接库按流读，Hello 之后紧跟着的下一条消息的长度前缀
- * 和 Hello 可以在同一个数据块里），所以逐条看前缀，直到认证通过为止；认证通过之后原样放行。
- */
-export async function* guardMessages(
-	body: AsyncIterable<Uint8Array>,
-	max: number,
-	authenticated: () => boolean,
-): AsyncGenerator<Uint8Array> {
-	const head = Buffer.alloc(5);
-	let got = 0;
-	let remaining = 0;
-	for await (const chunk of body) {
-		let i = 0;
-		while (i < chunk.length && !authenticated()) {
-			if (remaining > 0) {
-				const take = Math.min(remaining, chunk.length - i);
-				remaining -= take;
-				i += take;
-				continue;
-			}
-			head[got++] = chunk[i++] as number;
-			if (got === 5) {
-				got = 0;
-				remaining = head.readUInt32BE(1);
-				if (remaining > max) {
-					throw new ConnectError(tooLargeMessage(remaining, max), Code.ResourceExhausted);
-				}
-			}
-		}
-		yield chunk;
-	}
-}
 
 /** proto 的 RunningTask（Hello、Heartbeat 里 Agent 手上的任务）。 */
 export const runningTaskRef = (t: { taskId: string; attempt: number; started: boolean }) => ({
@@ -276,7 +262,10 @@ export const runningTaskRef = (t: { taskId: string; attempt: number; started: bo
  * Agent 网关服务实现：每个 Session 调用是一个 Agent 的双向流。
  * 第一条消息必须是 Hello；握手后出站消息走连接自己的队列，控制面可以随时推送。
  */
-function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentGateway> {
+function gatewayService(
+	options: AgentGatewayOptions,
+	authGate: AuthSlots["gate"],
+): ServiceImpl<typeof AgentGateway> {
 	return {
 		async *session(
 			requests: AsyncIterable<AgentMessage>,
@@ -284,6 +273,7 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 		): AsyncIterable<ServerMessage> {
 			const inbound = requests[Symbol.asyncIterator]();
 			const source = sourceAddress(context.values.get(remoteAddressKey));
+			const request = context.values.get(handshakeRequestKey);
 			/** 读请求流时遇到消息超过上限：报告（只有哪台 Agent、来源地址、大小和上限）；是返回 true。 */
 			const reportTooLarge = (error: unknown, agent?: string): boolean => {
 				const found = tooLargeSize(error);
@@ -292,54 +282,86 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 				}
 				return found !== null;
 			};
-			// 握手之前的第一条消息就超过上限：还不知道是哪台 Agent，写来源地址；这个错误本身就让流以 resource_exhausted 结束。
-			const first = await inbound.next().catch((error: unknown) => {
-				reportTooLarge(error);
-				throw error;
-			});
-			const greeting = first.done ? undefined : storable(first.value);
-			if (greeting?.body.case !== "hello") {
-				throw new ConnectError("first message must be Hello", Code.InvalidArgument);
+			let helloReceivedAt: ReturnType<AgentHub["now"]>;
+			let hello: Hello;
+			let outcome: Extract<AuthOutcome, { ok: true }>;
+			try {
+				// 握手之前的第一条消息就超过上限：还不知道是哪台 Agent，写来源地址；这个错误本身就让流以对应的状态结束。
+				const first = await inbound.next().catch((error: unknown) => {
+					reportTooLarge(error);
+					throw error;
+				});
+				const greeting = first.done ? undefined : storable(first.value);
+				if (greeting?.body.case !== "hello") {
+					throw new ConnectError("first message must be Hello", Code.InvalidArgument);
+				}
+				// 收到 Hello 的控制面时间：这次连接的折算关系和第一次时钟偏差都按它算（ADR 0018）。
+				helloReceivedAt = options.hub.now();
+				hello = greeting.body.value;
+				if (!hello.name) throw new ConnectError("Hello.name is required", Code.InvalidArgument);
+				// Agent 的名称是身份，显示在命令行、控制台和场景里：和令牌的名称、显示名同一个检查（#670），不合格的连接不让上来。
+				// 这一步在认证之前：认证拒绝连接的报错里带着 Hello 的名称（回给 Agent、Agent 每次重连都打到自己的标准错误上），
+				// 不合格的名称不能经它们原样回显出去；报错本身只说是哪一类问题，不带名称。
+				if (!withinBytes(hello.name, HELLO_NAME_BYTES)) {
+					throw new ConnectError(
+						`Hello.name 不合格：Agent 的名称不能超过 ${AGENT_NAME_MAX_LENGTH} 个字符`,
+						Code.InvalidArgument,
+					);
+				}
+				if (!withinBytes(hello.token, HELLO_TOKEN_BYTES)) {
+					throw new ConnectError("invalid agent token", Code.Unauthenticated);
+				}
+				const nameIssue = nameProblem(hello.name);
+				if (nameIssue !== undefined) {
+					throw new ConnectError(
+						`Hello.name 不合格：${describeNameProblem("Agent 的名称", nameIssue)}`,
+						Code.InvalidArgument,
+					);
+				}
+				if (isDotSegment(hello.name)) {
+					throw new ConnectError(
+						`Hello.name 不合格：${dotSegmentMessage("Agent 的名称")}`,
+						Code.InvalidArgument,
+					);
+				}
+				if ([...hello.name].length > AGENT_NAME_MAX_LENGTH) {
+					throw new ConnectError(
+						`Hello.name 不合格：Agent 的名称不能超过 ${AGENT_NAME_MAX_LENGTH} 个字符`,
+						Code.InvalidArgument,
+					);
+				}
+				// 项目和名字从凭据得出：Agent 凭据按台签发，Hello.name 和它不一致、吊销的、停用的 Agent 都在这里拒绝。
+				const deadline = request?.beginAuth();
+				let authenticated: AuthOutcome;
+				try {
+					authenticated = await options.authenticator.authenticate(
+						hello.token,
+						hello.name,
+						request === undefined
+							? undefined
+							: { signal: request.signal, gate: authGate, deadline },
+					);
+				} catch (error) {
+					if (request?.settled) throw handshakeExpiredError();
+					if (isAuthBusy(error)) {
+						throw new ConnectError(HANDSHAKE_BUSY_MESSAGE, Code.Unavailable);
+					}
+					throw error;
+				}
+				if (!authenticated.ok) {
+					throw new ConnectError(
+						authenticated.message,
+						authenticated.code === "unauthenticated" ? Code.Unauthenticated : Code.PermissionDenied,
+					);
+				}
+				if (request !== undefined && !request.markAuthenticated()) throw handshakeExpiredError();
+				outcome = authenticated;
+			} finally {
+				request?.endAuth();
 			}
-			// 收到 Hello 的控制面时间：这次连接的折算关系和第一次时钟偏差都按它算（ADR 0018）。
-			const helloReceivedAt = options.hub.now();
-			const hello = greeting.body.value;
-			if (!hello.name) throw new ConnectError("Hello.name is required", Code.InvalidArgument);
-			// Agent 的名称是身份，显示在命令行、控制台和场景里：和令牌的名称、显示名同一个检查（#670），不合格的连接不让上来。
-			// 这一步在认证之前：认证拒绝连接的报错里带着 Hello 的名称（回给 Agent、Agent 每次重连都打到自己的标准错误上），
-			// 不合格的名称不能经它们原样回显出去；报错本身只说是哪一类问题，不带名称。
-			const nameIssue = nameProblem(hello.name);
-			if (nameIssue !== undefined) {
-				throw new ConnectError(
-					`Hello.name 不合格：${describeNameProblem("Agent 的名称", nameIssue)}`,
-					Code.InvalidArgument,
-				);
-			}
-			if (isDotSegment(hello.name)) {
-				throw new ConnectError(
-					`Hello.name 不合格：${dotSegmentMessage("Agent 的名称")}`,
-					Code.InvalidArgument,
-				);
-			}
-			if ([...hello.name].length > AGENT_NAME_MAX_LENGTH) {
-				throw new ConnectError(
-					`Hello.name 不合格：Agent 的名称不能超过 ${AGENT_NAME_MAX_LENGTH} 个字符`,
-					Code.InvalidArgument,
-				);
-			}
-			// 项目和名字从凭据得出：Agent 凭据按台签发，Hello.name 和它不一致、吊销的、停用的 Agent 都在这里拒绝。
-			const outcome = await options.authenticator.authenticate(hello.token, hello.name);
-			if (!outcome.ok) {
-				throw new ConnectError(
-					outcome.message,
-					outcome.code === "unauthenticated" ? Code.Unauthenticated : Code.PermissionDenied,
-				);
-			}
-			// 认证通过：这条流之后的读请求体不再受握手的小上限管（#724）。握手的时限在认证的期间到了（连接已经关了）就到此为止，不登记。
-			context.values.get(authenticatedKey)();
 			const expired = context.values.get(handshakeExpiredKey);
 			// 握手还有效：没超时、这条流没被取消（认证是异步的，取消和超时都可能发生在它的期间）。登记之前、登记里面、登记之后都用它。
-			const valid = () => !expired() && !context.signal.aborted;
+			const valid = () => !expired() && !context.signal.aborted && request?.settled !== true;
 			if (!valid()) throw handshakeExpiredError();
 
 			// 版本低于最低支持版本（上一个 Release，#436）：拒绝，报错里写怎么手动升级（它连不上也就不会自更新）。
@@ -444,6 +466,9 @@ function gatewayService(options: AgentGatewayOptions): ServiceImpl<typeof AgentG
 						const message = storable(next.value);
 						try {
 							if (message.body.case === "heartbeat") {
+								message.body.value.runningTasks = [
+									...limitRunningTasks(message.body.value.runningTasks, conn.info.slots),
+								];
 								// 每次心跳更新时钟偏差；没带读数的心跳（协议里的 0）不改变保存的值。
 								const reading = agentClockReading(message.body.value);
 								if (reading) await options.hub.recordClock(conn, reading, options.hub.now());
@@ -515,8 +540,12 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 	const pending = new Map<http2.ServerHttp2Session, { source: string; timer: unknown }>();
 	// 握手时限到了、被关掉的连接：这条连接上还在进行的认证、登记完成之后不能再上线（{@link handshakeExpiredKey}）。
 	const expired = new WeakSet<http2.ServerHttp2Session>();
-	// 每个请求（一条流）的认证状态：读请求体的守卫（{@link guardMessages}）和服务实现共用。
-	const authenticatedStreams = new WeakSet<object>();
+	const now = options.now ?? (() => performance.now());
+	const slots =
+		options.authSlots ??
+		new AuthSlots({ ...DEFAULT_AUTH_SLOTS, now, timers: options.handshakeTimers });
+	const budget = options.connectionBudget ?? new ConnectionBudget();
+	const requests = new WeakMap<http2.Http2ServerRequest, HandshakeRequest>();
 	const pendingBySource = new Map<string, number>();
 	const settle = (session: http2.ServerHttp2Session) => {
 		const entry = pending.get(session);
@@ -534,14 +563,14 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 		// 带 `grpc-encoding` 的请求以 unimplemented 拒绝，不解压。
 		acceptCompression: [],
 	});
-	router.service(AgentGateway, gatewayService(options));
+	router.service(AgentGateway, gatewayService(options, slots.gate));
 	const routes = new Map(router.handlers.map((route) => [route.requestPath, route] as const));
 	const contextValues = (req: http2.Http2ServerRequest) => {
 		const session = req.stream.session as http2.ServerHttp2Session | undefined;
 		return createContextValues()
 			.set(remoteAddressKey, req.socket.remoteAddress)
 			.set(handshakeDoneKey, () => session && settle(session))
-			.set(authenticatedKey, () => authenticatedStreams.add(req))
+			.set(handshakeRequestKey, requests.get(req))
 			.set(handshakeExpiredKey, () => session !== undefined && expired.has(session));
 	};
 	/**
@@ -579,15 +608,38 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 		(req, res) => {
 			// 请求一开始就读来源地址：之后失败时用它，不再去读连接。
 			const source = sourceAddress(req.socket.remoteAddress);
-			// 认证通过之前每一条消息的上限更小（见 {@link guardMessages}）：连接库读请求体用的是 `req.iterator()`。
+			// 连接库读请求体用的是 `req.iterator()`。
 			const target = req as unknown as {
 				iterator: (options?: object) => AsyncIterable<Uint8Array>;
 			};
 			const original = target.iterator.bind(req);
-			target.iterator = (iteratorOptions) =>
-				guardMessages(original(iteratorOptions), handshakeMaxBytes, () =>
-					authenticatedStreams.has(req),
-				);
+			let iteratorOptions: object | undefined;
+			const request = new HandshakeRequest({
+				req,
+				res,
+				source,
+				now,
+				timers,
+				requestMs: handshakeTimeoutMs,
+				closeMs: HANDSHAKE_CLOSE_MS,
+				slots,
+				budget: budget.stream(source),
+				body: () => original(iteratorOptions),
+				reader: {
+					readMaxBytes: handshakeMaxBytes,
+					helloMaxBytes: Math.min(budget.helloMaxBytes, handshakeMaxBytes),
+					tooLargeMessage,
+					helloTooLargeMessage: HELLO_TOO_LARGE_MESSAGE,
+				},
+				reject: rejectRequest,
+				onRefused: ({ source: from, reason }) =>
+					options.onPreHandshakeRefused?.({ source: from, reason }),
+			});
+			requests.set(req, request);
+			target.iterator = (iterOptions) => {
+				iteratorOptions = iterOptions;
+				return request.reader.iterator();
+			};
 			try {
 				handler(req, res, source);
 			} catch (reason) {

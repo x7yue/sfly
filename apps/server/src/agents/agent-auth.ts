@@ -19,6 +19,8 @@ import { TOKEN_PREFIXES } from "@sfly/schema";
 import { and, asc, eq, isNull, ne, or } from "drizzle-orm";
 import { hashCredential } from "../auth/credential-hash.js";
 import type { Clock } from "../clock.js";
+import type { AuthBorrowGate, DbTimers } from "../db/auth-gate.js";
+import { AuthCheck, authTransaction } from "../db/auth-transaction.js";
 import type { Db, Tx } from "../db/database.js";
 import { agentCredentials, agents, users } from "../db/schema.js";
 import { DEFAULT_PROJECT, type ProjectId } from "../projects/project-id.js";
@@ -79,6 +81,18 @@ const CREDENTIAL_REQUIRED =
 	"控制面已经登记了工作台，只接受 Agent 凭据：共享令牌和没有凭据的连接都不再接受，让项目管理员为这台 Agent 签发 Agent 凭据" +
 	"（用户文档「安装 Agent」的「Agent 凭据」一节：登记工作台之后）";
 
+const DEFAULT_AUTH_BORROW_MS = 250;
+const DEFAULT_AUTH_STATEMENT_MS = 250;
+
+export interface AuthenticateOptions {
+	gate?: AuthBorrowGate;
+	deadline?: number;
+	signal?: AbortSignal;
+	waits?: { borrowMs: number; statementMs: number };
+	now?: () => number;
+	timers?: DbTimers;
+}
+
 export class AgentAuthenticator {
 	constructor(
 		private readonly deps: {
@@ -94,13 +108,42 @@ export class AgentAuthenticator {
 	) {}
 
 	/** 认 Hello 里的凭据；通过时记下凭据的最后使用时间。 */
-	async authenticate(token: string | undefined, name: string): Promise<AuthOutcome> {
-		const { db } = this.deps;
+	async authenticate(
+		token: string | undefined,
+		name: string,
+		options?: AuthenticateOptions,
+	): Promise<AuthOutcome> {
+		if (options?.gate === undefined || options.deadline === undefined) {
+			return this.#authenticate(this.deps.db, new AuthCheck(), token, name);
+		}
+		const { gate, deadline, signal, waits, now, timers } = options;
+		return authTransaction(
+			this.deps.db,
+			{
+				deadline,
+				gate,
+				borrowMs: waits?.borrowMs ?? DEFAULT_AUTH_BORROW_MS,
+				statementMs: waits?.statementMs ?? DEFAULT_AUTH_STATEMENT_MS,
+				...(signal === undefined ? {} : { signal }),
+				...(now === undefined ? {} : { now }),
+				...(timers === undefined ? {} : { timers }),
+			},
+			(tx, check) => this.#authenticate(tx, check, token, name),
+		);
+	}
+
+	async #authenticate(
+		db: Db | Tx,
+		check: AuthCheck,
+		token: string | undefined,
+		name: string,
+	): Promise<AuthOutcome> {
 		const presented = token ?? "";
 		let auth: AgentAuth = { kind: "none" };
 		let project: ProjectId = DEFAULT_PROJECT;
 		let used: string | undefined;
 
+		await check.step();
 		const [shared] = await db
 			.select({ id: agentCredentials.id })
 			.from(agentCredentials)
@@ -109,6 +152,7 @@ export class AgentAuthenticator {
 		const sharedConfigured = shared !== undefined;
 
 		if (presented !== "") {
+			await check.step();
 			const [credential] = await db
 				.select()
 				.from(agentCredentials)
@@ -116,7 +160,10 @@ export class AgentAuthenticator {
 			if (credential) {
 				if (credential.revokedAt !== null) return refuse("unauthenticated", REVOKED);
 				if (credential.kind === "agent") {
-					if (credential.userId !== null && (await this.#ownerDisabled(credential.userId))) {
+					if (
+						credential.userId !== null &&
+						(await this.#ownerDisabled(credential.userId, db, check))
+					) {
 						return refuse("unauthenticated", OWNER_DISABLED);
 					}
 					if (credential.agentName !== name) {
@@ -137,7 +184,8 @@ export class AgentAuthenticator {
 			// 控制面没有配置共享令牌、带的也不是 Agent 凭据：旧版本照旧接受（当作没有凭据）。
 		} else if (sharedConfigured) {
 			// 登记工作台之后共享令牌也不再接受：这时「需要带令牌或 Agent 凭据」会误导，写只接受 Agent 凭据。
-			if (await this.deps.requireAgentCredential?.()) {
+			await check.step();
+			if (await this.deps.requireAgentCredential?.(db)) {
 				return refuse("unauthenticated", CREDENTIAL_REQUIRED);
 			}
 			return refuse(
@@ -146,13 +194,17 @@ export class AgentAuthenticator {
 			);
 		}
 
-		if (auth.kind !== "agent" && (await this.deps.requireAgentCredential?.())) {
-			return refuse("unauthenticated", CREDENTIAL_REQUIRED);
+		if (auth.kind !== "agent") {
+			await check.step();
+			if (await this.deps.requireAgentCredential?.(db)) {
+				return refuse("unauthenticated", CREDENTIAL_REQUIRED);
+			}
 		}
 
-		const refusal = await this.#standing(auth, name, project);
+		const refusal = await this.#standing(auth, name, project, db, check);
 		if (refusal !== undefined) return { ok: false, ...refusal };
 		if (used !== undefined) {
+			await check.step();
 			await db
 				.update(agentCredentials)
 				.set({ lastUsedAt: this.deps.clock.now() })
@@ -184,11 +236,14 @@ export class AgentAuthenticator {
 			if (credential === undefined || credential.revokedAt !== null) {
 				return { code: "unauthenticated", message: REVOKED };
 			}
-			if (credential.userId !== null && (await this.#ownerDisabled(credential.userId, db))) {
+			if (
+				credential.userId !== null &&
+				(await this.#ownerDisabled(credential.userId, db, new AuthCheck()))
+			) {
 				return { code: "unauthenticated", message: OWNER_DISABLED };
 			}
 		}
-		return this.#standing(auth, name, project, db);
+		return this.#standing(auth, name, project, db, new AuthCheck());
 	}
 
 	/**
@@ -203,13 +258,16 @@ export class AgentAuthenticator {
 		auth: AgentAuth,
 		name: string,
 		project: ProjectId,
-		db: Db | Tx = this.deps.db,
+		db: Db | Tx,
+		check: AuthCheck,
 	): Promise<Refusal | undefined> {
+		await check.step();
 		const [existing] = await db
 			.select({ disabledAt: agents.disabledAt })
 			.from(agents)
 			.where(and(eq(agents.projectId, project), eq(agents.name, name)));
 		if (auth.kind !== "agent") {
+			await check.step();
 			const [credential] = await db
 				.select({ id: agentCredentials.id })
 				.from(agentCredentials)
@@ -233,7 +291,8 @@ export class AgentAuthenticator {
 		return undefined;
 	}
 
-	async #ownerDisabled(userId: string, db: Db | Tx = this.deps.db): Promise<boolean> {
+	async #ownerDisabled(userId: string, db: Db | Tx, check: AuthCheck): Promise<boolean> {
+		await check.step();
 		const [owner] = await db
 			.select({ disabledAt: users.disabledAt })
 			.from(users)

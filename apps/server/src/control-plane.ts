@@ -33,6 +33,7 @@ import { addressOptionProblems, gatewayUrlFrom } from "./config/url-setting.js";
 import type { ControlPlaneOptions } from "./control-plane-options.js";
 import { openDatabase } from "./db/database.js";
 import { configureEngineWaits } from "./db/engine-waits.js";
+import { OrphanReaper, reaperConnection } from "./db/orphan-reaper.js";
 import { loadUserDocs } from "./docs/user-docs.js";
 import { loadClientTarballs } from "./downloads/client-tarballs.js";
 import { createAssignContent } from "./engine/assign-content.js";
@@ -48,6 +49,7 @@ import { FeishuDelivery } from "./feishu/feishu-delivery.js";
 import { TaskNotifications } from "./feishu/task-notifications.js";
 import { sealWebhookUrls } from "./feishu/webhook-vault.js";
 import { startAgentGateway } from "./gateway/agent-gateway.js";
+import { AuthSlots } from "./gateway/auth-slots.js";
 import { safeErrorCode } from "./gateway/safe-error-code.js";
 import { SourceLogLimit } from "./gateway/source-log-limit.js";
 import { buildHttpApi } from "./http/api.js";
@@ -274,6 +276,10 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		mutex,
 		version,
 		...(options.minAgentVersion === undefined ? {} : { minAgentVersion: options.minAgentVersion }),
+		...(options.installStatusTimers === undefined
+			? {}
+			: { installStatusTimers: options.installStatusTimers }),
+		onError: logError,
 	});
 	// 项目的工作台（`projects.workbench_agent`，#549）：登记在引擎的锁里和连接的登记互斥；任何项目登记了工作台，Hello 就只认 Agent 凭据。
 	const workbench = new ProjectWorkbench({ db: database.db, mutex });
@@ -694,6 +700,12 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		logError(`sfly: 接受连接时出错（${code}），这一次连接没有建立${skipped}`);
 	};
 	api.server.on("error", acceptError);
+	const authSlots = options.agentAuthSlots ?? new AuthSlots();
+	const orphanReaper = new OrphanReaper({
+		gate: authSlots.gate,
+		open: reaperConnection(options.databaseUrl),
+		onLog: (message) => logError(`sfly: ${message}`),
+	});
 	let gateway: Awaited<ReturnType<typeof startAgentGateway>>;
 	try {
 		gateway = await startAgentGateway({
@@ -710,6 +722,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 				logError(`sfly: 拒绝了 Agent ${agent}（来源地址 ${source}）的握手：${message}${skipped}`);
 			},
 			handshakeTimers: options.agentHandshakeTimers,
+			authSlots,
+			connectionBudget: options.agentConnectionBudget,
 			maxConnections: options.agentMaxConnections,
 			maxPrehandshakePerSource: options.agentMaxPrehandshakePerSource,
 			// 只写原因和来源地址（没有认证、不知道是谁），不带任何内容；同一个来源同一个原因 10 秒写一行，带上省掉的次数。
@@ -722,6 +736,9 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 					handshake_timeout: "没有在时限内完成握手，关闭这条连接",
 					too_many_connections: "被拒绝：Agent 网关的连接数已到上限",
 					too_many_unauthenticated_from_source: "被拒绝：这个来源地址上还没完成握手的连接太多",
+					connection_budget_full: "被拒绝：控制面暂时繁忙",
+					request_expired: "没有完成握手，关闭这条请求",
+					auth_expired: "没有完成握手，关闭这条请求",
 				}[reason];
 				logError(`sfly: 来源地址 ${source} 的连接（握手之前）${what}${skipped}`);
 			},
@@ -784,6 +801,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			onError: sessionError,
 		});
 	} catch (error) {
+		await orphanReaper.close();
 		feishuDelivery.close();
 		await feishu.close();
 		await api.close();
@@ -904,6 +922,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		await metricRetention.idle();
 		hub.closeAll();
 		await gateway.close();
+		await orphanReaper.close();
 		// 正常关闭时写入内存里尚未写库的指标。
 		await metrics.close().catch(fail("metric flush"));
 		// 等待已排队的状态变更（例如 Agent 下线）落库后再关闭连接池。

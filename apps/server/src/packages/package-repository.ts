@@ -10,6 +10,7 @@ import {
 import {
 	hasSessionBuildTag,
 	isSessionBuildOf,
+	MAX_METADATA_BYTES,
 	PackageMetadata,
 	reservedIoNames,
 	type SessionBuildView,
@@ -169,8 +170,7 @@ const toSummary = (row: Row): PackageVersionSummary => ({
 	})),
 });
 
-/** 发布时 `sfly-package.json` 解压后的字节数上限；超过的节点包不能发布。 */
-export const MAX_METADATA_BYTES = 8 * 1024 * 1024;
+export { MAX_METADATA_BYTES };
 
 /** 解析并校验节点包归档：根目录下恰好一个 sfly-package.json 和一个 wheel。 */
 function readPackageArchive(archive: Uint8Array): PackageMetadata {

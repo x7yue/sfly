@@ -151,6 +151,7 @@ export async function startTestControlPlane(
 		| "agentHandshakeTimeoutMs"
 		| "agentHandshakeMaxBytes"
 		| "agentHandshakeTimers"
+		| "installStatusTimers"
 		| "agentMaxConnections"
 		| "agentMaxPrehandshakePerSource"
 		| "welcomeMaxBytes"
@@ -240,6 +241,7 @@ export async function startTestControlPlane(
 			agentHandshakeTimeoutMs: options.agentHandshakeTimeoutMs,
 			agentHandshakeMaxBytes: options.agentHandshakeMaxBytes,
 			agentHandshakeTimers: options.agentHandshakeTimers,
+			installStatusTimers: options.installStatusTimers,
 			agentMaxConnections: options.agentMaxConnections,
 			agentMaxPrehandshakePerSource: options.agentMaxPrehandshakePerSource,
 			welcomeMaxBytes: options.welcomeMaxBytes,

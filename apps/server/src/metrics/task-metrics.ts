@@ -22,6 +22,7 @@ import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
 import { metricSeries, orchestrationVersions, runs, tasks } from "../db/schema.js";
 import { taskAgent } from "../engine/step.js";
+import { quotaOf, withinBytes } from "../gateway/field-quota.js";
 import type { SecretSet } from "../logs/secrets.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { admitReport, REPORT_RULES } from "../reports/report-admission.js";
@@ -299,7 +300,7 @@ export class TaskMetrics {
 		const now = this.deps.clock.now().getTime();
 		state.lastSeen = now;
 		if (batch.droppedPoints > 0n) {
-			state.dropped += Number(batch.droppedPoints);
+			state.dropped = Math.min(state.dropped + Number(batch.droppedPoints), DROPPED_COUNT_MAX);
 			state.countersDirty = true;
 		}
 		const accepted: MetricPointView[] = [];
@@ -307,6 +308,11 @@ export class TaskMetrics {
 			const reported = batch.points[i] as MetricBatch["points"][number];
 			const keys = state.declared.get(reported.name);
 			if (keys === undefined) continue;
+			if (!labelValuesWithin(reported.labels)) {
+				state.dropped++;
+				state.countersDirty = true;
+				continue;
+			}
 			const labels = maskedLabels(reported.labels, secrets);
 			const p = labels === reported.labels ? reported : { ...reported, labels };
 			if (!labelsMatch(p.labels, keys)) {
@@ -948,6 +954,16 @@ function summaryTimes(
 		first_agent_time: row.firstAgentAt.toISOString(),
 		last_agent_time: row.lastAgentAt.toISOString(),
 	};
+}
+
+const DROPPED_COUNT_MAX = Number.MAX_SAFE_INTEGER;
+
+function labelValuesWithin(labels: Labels): boolean {
+	const max = quotaOf("MetricPoint.labels.value");
+	for (const key in labels) {
+		if (!withinBytes(labels[key] as string, max)) return false;
+	}
+	return true;
 }
 
 /** 标签的值打码之后；没有变化时是原来的对象。 */

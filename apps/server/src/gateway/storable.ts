@@ -1,24 +1,65 @@
-import type {
-	ActionBatch,
-	ActionEvent,
-	ActionField,
-	AgentMessage,
-	Capability,
-	DevPackage,
-	Hello,
-	InstalledPackage,
-	MetricBatch,
-	MetricPoint,
-	PeerEndpoint,
+import {
+	type ActionBatch,
+	type ActionEvent,
+	type ActionField,
+	type AgentMessage,
+	type Capability,
+	type DevPackage,
+	type Hello,
+	type InstalledPackage,
+	type LogBatch,
+	type LogLine,
+	type MetricBatch,
+	type MetricPoint,
+	type PeerEndpoint,
+	type RunningTask,
+	TaskStatus,
 } from "@sfly/proto";
-import { escapeUnsafeCharacters, nameProblem } from "@sfly/schema";
+import { escapeUnsafeCharacters, nameProblem, utf8Length } from "@sfly/schema";
+import {
+	type AggregateKey,
+	clipBytes,
+	clipEnds,
+	DROPPED_POINTS_MAX,
+	type FieldKey,
+	HELLO_NAME_BYTES,
+	ID_CHARS,
+	LOG_BATCH_TEXT_BYTES,
+	limitOf,
+	PACKAGE_TEXT_BUDGET,
+	quotaOf,
+	runningTasksLimit,
+	SLOTS_CEILING,
+	withinBytes,
+} from "./field-quota.js";
 
 // Agent 自报的文字怎么过表（逐个字段的归类、旧值怎么显示）：docs/SEMANTICS.md §2.5.1。
+// 各字段的大小限制：./field-quota.ts。
 
 const NUL = "\u0000";
 const REPLACEMENT = "\uFFFD";
 /** JSON 文本里 NUL 的写法（JSON 不允许原样的控制字符）。 */
 const ESCAPED_NUL = "\\u0000";
+const ELLIPSIS = "…";
+const ERROR_CUT_MARKER = "\n…（内容太长，中间一部分没有保留）…\n";
+const LOG_CUT_MARKER = "…（这一行太长，后面的没有记录）";
+
+export interface ClampNote {
+	field: string;
+	count: number;
+}
+
+let clamps: Map<string, number> | undefined;
+
+function noted(field: string, count = 1): void {
+	if (clamps) clamps.set(field, (clamps.get(field) ?? 0) + count);
+}
+
+const droppedLineCounts = new WeakMap<object, number>();
+
+export function droppedLines(batch: LogBatch): number {
+	return droppedLineCounts.get(batch) ?? 0;
+}
 
 /**
  * Agent 上报的字符串里的 NUL（U+0000）换成 U+FFFD（#207，docs/SEMANTICS.md §2.5）。
@@ -48,8 +89,23 @@ const ESCAPED_NUL = "\\u0000";
  *
  * 只检查（`includes`），不含 NUL 的部分原样返回、不复制：日志批次直接返回，指标每个点只多检查名称和标签。
  */
-export function storable(message: AgentMessage): AgentMessage {
-	const body = storableBody(message.body);
+export function storable(
+	message: AgentMessage,
+	onClamp?: (notes: ClampNote[]) => void,
+): AgentMessage {
+	const outer = clamps;
+	clamps = onClamp ? new Map() : undefined;
+	let body: AgentMessage["body"];
+	let collected: Map<string, number> | undefined;
+	try {
+		body = storableBody(message.body);
+	} finally {
+		collected = clamps;
+		clamps = outer;
+	}
+	if (onClamp && collected && collected.size > 0) {
+		onClamp([...collected].map(([field, count]) => ({ field, count })));
+	}
 	return body === message.body ? message : { ...message, body };
 }
 
@@ -58,19 +114,30 @@ function storableBody(body: AgentMessage["body"]): AgentMessage["body"] {
 		case "hello":
 			return replaced(body, hello(body.value));
 		case "heartbeat": {
-			const { update } = body.value;
-			if (!update) return body;
+			const hb = body.value;
+			const runningTasks = list(cap(hb.runningTasks, "Heartbeat.running_tasks"), runningTask);
 			// 更新失败的原因：长的自由文字（给人读的原因），和监听失败的原因同一类（docs/SEMANTICS.md §2.5.1）。
-			const reason = freeText(text(update.reason));
-			if (reason === update.reason) return body;
-			return { ...body, value: { ...body.value, update: { ...update, reason } } };
+			const reason =
+				hb.update &&
+				freeText(hb.update.reason, quotaOf("AgentUpdate.reason"), "AgentUpdate.reason");
+			if (runningTasks === hb.runningTasks && reason === hb.update?.reason) return body;
+			const update = hb.update && { ...hb.update, reason: reason as string };
+			return { ...body, value: { ...hb, runningTasks, update } };
 		}
+		case "started": {
+			const taskId = idOf(body.value.taskId, "TaskStarted.task_id");
+			return taskId === body.value.taskId ? body : { ...body, value: { ...body.value, taskId } };
+		}
+		case "logs":
+			return replaced(body, logBatch(body.value));
 		case "result": {
 			const result = body.value;
-			const outputsJson = json(result.outputsJson);
-			const message = result.error && text(result.error.message);
-			const location = result.error && text(result.error.location);
+			const taskId = idOf(result.taskId, "TaskResult.task_id");
+			const outputsJson = outputsOf(result.status, result.outputsJson);
+			const message = result.error && clippedEnds(result.error.message);
+			const location = result.error && clippedText(result.error.location, "TaskError.location");
 			if (
+				taskId === result.taskId &&
 				outputsJson === result.outputsJson &&
 				message === result.error?.message &&
 				location === result.error?.location
@@ -81,21 +148,31 @@ function storableBody(body: AgentMessage["body"]): AgentMessage["body"] {
 				result.error && message !== undefined && location !== undefined
 					? { ...result.error, message, location }
 					: undefined;
-			return { ...body, value: { ...result, outputsJson, error } };
+			return { ...body, value: { ...result, taskId, outputsJson, error } };
 		}
 		case "progress": {
-			const message = text(body.value.message);
-			if (message === body.value.message) return body;
-			return { ...body, value: { ...body.value, message } };
+			const taskId = idOf(body.value.taskId, "Progress.task_id");
+			const message = clippedText(body.value.message, "Progress.message");
+			if (taskId === body.value.taskId && message === body.value.message) return body;
+			return { ...body, value: { ...body.value, taskId, message } };
 		}
 		case "install": {
 			const status = body.value;
 			// 包名、版本、任务 ID：短的标识类（docs/SEMANTICS.md §2.5.1）。
-			const pkg = shortId(text(status.package), SHORT_MAX.name);
-			const version = shortId(text(status.version), SHORT_MAX.short);
-			const taskId = shortId(text(status.taskId), SHORT_MAX.short);
-			const installedPackages = list(status.installedPackages, installed);
-			const devPackages = list(status.devPackages, devPackage);
+			const pkg = shortId(status.package, "InstallStatus.package", ID_CHARS.name);
+			const version = shortId(status.version, "InstallStatus.version", ID_CHARS.short);
+			const taskId = shortId(status.taskId, "InstallStatus.task_id", ID_CHARS.short);
+			const budget = { left: PACKAGE_TEXT_BUDGET };
+			const installedPackages = packageList(
+				cap(status.installedPackages, "InstallStatus.installed_packages"),
+				budget,
+				installed,
+			);
+			const devPackages = packageList(
+				cap(status.devPackages, "InstallStatus.dev_packages"),
+				budget,
+				devPackage,
+			);
 			if (
 				pkg === status.package &&
 				version === status.version &&
@@ -113,13 +190,17 @@ function storableBody(body: AgentMessage["body"]): AgentMessage["body"] {
 		case "metrics":
 			return replaced(body, metrics(body.value));
 		case "notification":
-			return replaced(body, eventJsonOf(body.value));
+			return replaced(
+				body,
+				eventJsonOf(body.value, "Notification.task_id", "Notification.event_json"),
+			);
 		case "actionSummary":
-			return replaced(body, eventJsonOf(body.value));
+			return replaced(
+				body,
+				eventJsonOf(body.value, "ActionSummary.task_id", "ActionSummary.event_json"),
+			);
 		case "actions":
 			return replaced(body, actionBatch(body.value));
-		case "started":
-		case "logs":
 		case undefined:
 			return body;
 		default:
@@ -131,10 +212,49 @@ function replaced<B extends { value: unknown }>(body: B, value: B["value"]): B {
 	return value === body.value ? body : { ...body, value };
 }
 
+function idOf(value: string, key: FieldKey): string {
+	if (withinBytes(value, quotaOf(key))) return value;
+	noted(key);
+	return "";
+}
+
 /** 带 `event_json`（事件管道里那一行原文）的消息：Notification、ActionSummary。 */
-function eventJsonOf<M extends { eventJson: string }>(message: M): M {
-	const eventJson = json(message.eventJson);
-	return eventJson === message.eventJson ? message : { ...message, eventJson };
+function eventJsonOf<M extends { taskId: string; eventJson: string }>(
+	message: M,
+	taskKey: FieldKey,
+	key: FieldKey,
+): M {
+	const taskId = idOf(message.taskId, taskKey);
+	let eventJson = message.eventJson;
+	if (withinBytes(eventJson, quotaOf(key))) {
+		eventJson = json(eventJson);
+	} else {
+		noted(key);
+		eventJson = "";
+	}
+	return taskId === message.taskId && eventJson === message.eventJson
+		? message
+		: { ...message, taskId, eventJson };
+}
+
+function outputsOf(status: TaskStatus, outputsJson: string): string {
+	if (status !== TaskStatus.SUCCESS) return "";
+	return withinBytes(outputsJson, quotaOf("TaskResult.outputs_json"))
+		? json(outputsJson)
+		: outputsJson;
+}
+
+function clippedEnds(value: string): string {
+	const max = quotaOf("TaskError.message");
+	const clipped = clipEnds(value, max, ERROR_CUT_MARKER);
+	if (clipped !== value) noted("TaskError.message");
+	return text(clipped);
+}
+
+function clippedText(value: string, key: FieldKey): string {
+	const clipped = clipBytes(value, quotaOf(key), ELLIPSIS);
+	if (clipped !== value) noted(key);
+	return text(clipped);
 }
 
 /**
@@ -145,19 +265,35 @@ function eventJsonOf<M extends { eventJson: string }>(message: M): M {
  *   表里的字符写成看得见的 `\uXXXX`，超过上限的截断、末尾加「…」。
  * 逐个字段的归类见 docs/SEMANTICS.md §2.5.1。
  */
-const SHORT_MAX = { short: 64, name: 128, address: 255 } as const;
 /** 长的自由文字的长度上限（字符数）。 */
 const FREE_TEXT_MAX = 2048;
 
-function shortId(value: string, max: number): string {
-	return [...value].length <= max && nameProblem(value) === undefined ? value : "";
+function shortId(value: string, key: FieldKey, chars: number): string {
+	if (!withinBytes(value, quotaOf(key))) {
+		noted(key);
+		return "";
+	}
+	const t = text(value);
+	return (t.length <= chars || [...t].length <= chars) && nameProblem(t) === undefined ? t : "";
 }
 
-function freeText(value: string): string {
-	const chars = [...value];
-	const clipped =
-		chars.length > FREE_TEXT_MAX ? `${chars.slice(0, FREE_TEXT_MAX).join("")}…` : value;
-	return escapeUnsafeCharacters(clipped);
+function freeText(value: string, maxBytes: number, key: FieldKey): string {
+	let v = value;
+	let clipped = false;
+	if (!withinBytes(v, maxBytes)) {
+		v = clipBytes(v, maxBytes);
+		clipped = true;
+	}
+	v = text(v);
+	if (v.length > FREE_TEXT_MAX) {
+		const chars = [...v];
+		if (chars.length > FREE_TEXT_MAX) {
+			v = chars.slice(0, FREE_TEXT_MAX).join("");
+			clipped = true;
+		}
+	}
+	if (clipped) noted(key);
+	return escapeUnsafeCharacters(clipped ? `${v}${ELLIPSIS}` : v);
 }
 
 /** 开发包元信息（JSON 文本）嵌套的层数上限：超过的整个按不合法处理（记成空），不递归到栈溢出、也不让连接因此连不上。 */
@@ -198,22 +334,18 @@ function freeJson(s: string): string {
 	} catch {
 		return s;
 	}
+	const maxBytes = quotaOf("DevPackage.source");
 	let changed = false;
+	const clean = (v: string): string => {
+		const cleaned = freeText(v, maxBytes, "DevPackage.source");
+		if (cleaned !== v) changed = true;
+		return cleaned;
+	};
 	const walk = (v: unknown): unknown => {
-		if (typeof v === "string") {
-			const cleaned = freeText(v);
-			if (cleaned !== v) changed = true;
-			return cleaned;
-		}
+		if (typeof v === "string") return clean(v);
 		if (Array.isArray(v)) return v.map(walk);
 		if (v !== null && typeof v === "object") {
-			return Object.fromEntries(
-				Object.entries(v).map(([key, item]) => {
-					const cleanedKey = freeText(key);
-					if (cleanedKey !== key) changed = true;
-					return [cleanedKey, walk(item)];
-				}),
-			);
+			return Object.fromEntries(Object.entries(v).map(([key, item]) => [clean(key), walk(item)]));
 		}
 		return v;
 	};
@@ -223,26 +355,42 @@ function freeJson(s: string): string {
 
 /** 开发包元信息：嵌套超过 {@link METADATA_MAX_DEPTH} 层的记成空（后面的 `json()` 换掉转义的 NUL 和 `freeJson` 都要递归），其余照常处理。 */
 function metadata(s: string): string {
+	if (!withinBytes(s, quotaOf("DevPackage.metadata_json"))) {
+		noted("DevPackage.metadata_json");
+		return "";
+	}
 	return jsonDepth(s) > METADATA_MAX_DEPTH ? "" : freeJson(json(s));
 }
 
 function hello(h: Hello): Hello {
-	const name = text(h.name);
-	const agentVersion = shortId(text(h.agentVersion), SHORT_MAX.short);
-	const os = shortId(text(h.os), SHORT_MAX.short);
-	const arch = shortId(text(h.arch), SHORT_MAX.short);
-	const installedPackages = list(h.installedPackages, installed);
-	const devPackages = list(h.devPackages, devPackage);
-	const capabilities = list(h.capabilities, capability);
+	const name = withinBytes(h.name, HELLO_NAME_BYTES) ? text(h.name) : h.name;
+	const agentVersion = shortId(h.agentVersion, "Hello.agent_version", ID_CHARS.short);
+	const os = shortId(h.os, "Hello.os", ID_CHARS.short);
+	const arch = shortId(h.arch, "Hello.arch", ID_CHARS.short);
+	const slots = Math.min(h.slots, SLOTS_CEILING);
+	const budget = { left: PACKAGE_TEXT_BUDGET };
+	const installedPackages = packageList(
+		cap(h.installedPackages, "Hello.installed_packages"),
+		budget,
+		installed,
+	);
+	const devPackages = packageList(cap(h.devPackages, "Hello.dev_packages"), budget, devPackage);
+	const capabilities = list(cap(h.capabilities, "Hello.capabilities"), capability);
+	const runningTasks = list(
+		cap(h.runningTasks, "Hello.running_tasks", runningTasksLimit(slots)),
+		runningTask,
+	);
 	const peer = h.peer && peerEndpoint(h.peer);
 	if (
 		name === h.name &&
 		agentVersion === h.agentVersion &&
 		os === h.os &&
 		arch === h.arch &&
+		slots === h.slots &&
 		installedPackages === h.installedPackages &&
 		devPackages === h.devPackages &&
 		capabilities === h.capabilities &&
+		runningTasks === h.runningTasks &&
 		peer === h.peer
 	) {
 		return h;
@@ -253,81 +401,228 @@ function hello(h: Hello): Hello {
 		agentVersion,
 		os,
 		arch,
+		slots,
 		installedPackages,
 		devPackages,
 		capabilities,
+		runningTasks,
 		peer,
 	};
 }
 
 function capability(c: Capability): Capability {
-	const name = shortId(text(c.name), SHORT_MAX.short);
+	const name = shortId(c.name, "Capability.name", ID_CHARS.short);
 	return name === c.name ? c : { ...c, name };
 }
 
+function runningTask(t: RunningTask): RunningTask {
+	const taskId = idOf(t.taskId, "RunningTask.task_id");
+	return taskId === t.taskId ? t : { ...t, taskId };
+}
+
 function peerEndpoint(p: PeerEndpoint): PeerEndpoint {
-	const publicAddress = shortId(text(p.publicAddress), SHORT_MAX.address);
-	const listenError = freeText(text(p.listenError));
+	const publicAddress = shortId(p.publicAddress, "PeerEndpoint.public_address", ID_CHARS.address);
+	const listenError = freeText(
+		p.listenError,
+		quotaOf("PeerEndpoint.listen_error"),
+		"PeerEndpoint.listen_error",
+	);
 	return publicAddress === p.publicAddress && listenError === p.listenError
 		? p
 		: { ...p, publicAddress, listenError };
 }
 
-function installed(p: InstalledPackage): InstalledPackage {
-	const name = shortId(text(p.name), SHORT_MAX.name);
-	const version = shortId(text(p.version), SHORT_MAX.short);
+interface PackageBudget {
+	left: number;
+}
+
+function installed(p: InstalledPackage, budget: PackageBudget): InstalledPackage | undefined {
+	if (p.name.length + p.version.length > budget.left) return undefined;
+	const name = shortId(p.name, "InstalledPackage.name", ID_CHARS.name);
+	const version = shortId(p.version, "InstalledPackage.version", ID_CHARS.short);
+	const cost = utf8Length(name) + utf8Length(version);
+	if (cost > budget.left) return undefined;
+	budget.left -= cost;
 	return name === p.name && version === p.version ? p : { ...p, name, version };
 }
 
-function devPackage(p: DevPackage): DevPackage {
-	const name = shortId(text(p.name), SHORT_MAX.name);
-	const source = freeText(text(p.source));
+function devPackage(p: DevPackage, budget: PackageBudget): DevPackage | undefined {
+	const metadataFloor =
+		p.metadataJson.length <= quotaOf("DevPackage.metadata_json") ? p.metadataJson.length : 0;
+	if (p.name.length + metadataFloor > budget.left) return undefined;
+	const name = shortId(p.name, "DevPackage.name", ID_CHARS.name);
+	const source = freeText(p.source, quotaOf("DevPackage.source"), "DevPackage.source");
 	const metadataJson = metadata(p.metadataJson);
+	const cost = utf8Length(name) + utf8Length(source) + utf8Length(metadataJson);
+	if (cost > budget.left) return undefined;
+	budget.left -= cost;
 	return name === p.name && source === p.source && metadataJson === p.metadataJson
 		? p
 		: { ...p, name, source, metadataJson };
 }
 
-function metrics(batch: MetricBatch): MetricBatch {
-	const points = list(batch.points, point);
-	return points === batch.points ? batch : { ...batch, points };
+function packageList<T>(
+	items: T[],
+	budget: PackageBudget,
+	clean: (item: T, budget: PackageBudget) => T | undefined,
+): T[] {
+	let out: T[] | undefined;
+	for (let i = 0; i < items.length; i++) {
+		const item = items[i] as T;
+		const cleaned = clean(item, budget);
+		if (cleaned === item) {
+			out?.push(item);
+			continue;
+		}
+		out ??= items.slice(0, i);
+		if (cleaned !== undefined) out.push(cleaned);
+		else noted("PackageText");
+	}
+	return out ?? items;
 }
 
-function point(p: MetricPoint): MetricPoint {
-	const name = text(p.name);
+function logBatch(batch: LogBatch): LogBatch {
+	const taskId = idOf(batch.taskId, "LogBatch.task_id");
+	const lines = cap(batch.lines, "LogBatch.lines");
+	let dropped = batch.lines.length - lines.length;
+	let left = LOG_BATCH_TEXT_BYTES;
+	let out: LogLine[] | undefined;
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i] as LogLine;
+		const cleaned = logLine(line);
+		const bytes = utf8Length(cleaned.text);
+		if (bytes > left) {
+			dropped += lines.length - i;
+			out ??= lines.slice(0, i);
+			noted("LogBatch.lines", lines.length - i);
+			break;
+		}
+		left -= bytes;
+		if (cleaned !== line) out ??= lines.slice(0, i);
+		out?.push(cleaned);
+	}
+	const kept = out ?? lines;
+	if (kept === batch.lines && taskId === batch.taskId) return batch;
+	const result = { ...batch, taskId, lines: kept };
+	if (dropped > 0) droppedLineCounts.set(result, dropped);
+	return result;
+}
+
+function logLine(line: LogLine): LogLine {
+	let { text: body, before, after } = line;
+	if (!withinBytes(body, quotaOf("LogLine.text"))) {
+		body = clipBytes(body, quotaOf("LogLine.text"), LOG_CUT_MARKER);
+		before = "";
+		after = "";
+		noted("LogLine.text");
+	} else {
+		if (!withinBytes(before, quotaOf("LogLine.before"))) {
+			before = "";
+			noted("LogLine.before");
+		}
+		if (!withinBytes(after, quotaOf("LogLine.after"))) {
+			after = "";
+			noted("LogLine.after");
+		}
+	}
+	return body === line.text && before === line.before && after === line.after
+		? line
+		: { ...line, text: body, before, after };
+}
+
+function metrics(batch: MetricBatch): MetricBatch {
+	const points = cap(batch.points, "MetricBatch.points");
+	let dropped = batch.points.length - points.length;
+	let out: MetricPoint[] | undefined;
+	for (let i = 0; i < points.length; i++) {
+		const p = points[i] as MetricPoint;
+		const cleaned = point(p);
+		if (cleaned === p) {
+			out?.push(p);
+			continue;
+		}
+		out ??= points.slice(0, i);
+		if (cleaned !== undefined) out.push(cleaned);
+		else dropped++;
+	}
+	const kept = out ?? points;
+	const reported =
+		batch.droppedPoints > BigInt(DROPPED_POINTS_MAX)
+			? BigInt(DROPPED_POINTS_MAX)
+			: batch.droppedPoints;
+	if (kept === batch.points && reported === batch.droppedPoints) return batch;
+	return { ...batch, points: kept, droppedPoints: reported + BigInt(dropped) };
+}
+
+function point(p: MetricPoint): MetricPoint | undefined {
+	let name = p.name;
+	if (withinBytes(name, quotaOf("MetricPoint.name"))) {
+		name = text(name);
+	} else {
+		name = "";
+		noted("MetricPoint.name");
+	}
 	const labels = labelMap(p.labels);
+	if (labels === undefined) return undefined;
 	return name === p.name && labels === p.labels ? p : { ...p, name, labels };
 }
 
-function labelMap(labels: Record<string, string>): Record<string, string> {
+/**
+ * 值太长的原样留着（不在这里逐字符处理），由收指标的地方在打码之前丢掉这个点。
+ */
+function labelMap(labels: Record<string, string>): Record<string, string> | undefined {
+	const maxKeys = limitOf("MetricPoint.labels");
+	const keyBytes = quotaOf("MetricPoint.labels.key");
+	const valueBytes = quotaOf("MetricPoint.labels.value");
+	let count = 0;
+	let changed = false;
 	for (const key in labels) {
-		if (key.includes(NUL) || (labels[key] as string).includes(NUL)) {
-			// 一次建出对象（#917）：标签键可以叫 `__proto__`，写 `copy[key]` 会把它丢掉。
-			return Object.fromEntries(Object.entries(labels).map(([k, v]) => [text(k), text(v)]));
+		if (++count > maxKeys) {
+			noted("MetricPoint.labels");
+			return undefined;
+		}
+		const value = labels[key] as string;
+		if (
+			!withinBytes(key, keyBytes) ||
+			key.includes(NUL) ||
+			(withinBytes(value, valueBytes) && value.includes(NUL))
+		) {
+			changed = true;
 		}
 	}
-	return labels;
+	if (!changed) return labels;
+	// 一次建出对象（#917）：标签键可以叫 `__proto__`，写 `copy[key]` 会把它丢掉。
+	return Object.fromEntries(
+		Object.entries(labels).map(([k, v]) => [
+			withinBytes(k, keyBytes) ? text(k) : "",
+			withinBytes(v, valueBytes) ? text(v) : v,
+		]),
+	);
 }
 
 function actionBatch(batch: ActionBatch): ActionBatch {
-	const events = list(batch.events, actionEvent);
-	return events === batch.events ? batch : { ...batch, events };
+	const taskId = idOf(batch.taskId, "ActionBatch.task_id");
+	const events = list(cap(batch.events, "ActionBatch.events"), actionEvent);
+	return events === batch.events && taskId === batch.taskId ? batch : { ...batch, taskId, events };
 }
 
 function actionEvent(e: ActionEvent): ActionEvent {
 	const { kind } = e;
 	switch (kind.case) {
 		case "start": {
-			const value = named(kind.value);
+			const value = named(kind.value, "ActionStart.name", "ActionStart.fields");
 			return value === kind.value ? e : { ...e, kind: { case: "start", value } };
 		}
 		case "mark": {
-			const value = named(kind.value);
+			const value = named(kind.value, "ActionMark.name", "ActionMark.fields");
 			return value === kind.value ? e : { ...e, kind: { case: "mark", value } };
 		}
 		case "end": {
-			const reason = kind.value.reason === undefined ? undefined : text(kind.value.reason);
-			const fields = list(kind.value.fields, actionField);
+			const reason =
+				kind.value.reason === undefined
+					? undefined
+					: clippedText(kind.value.reason, "ActionEnd.reason");
+			const fields = list(cap(kind.value.fields, "ActionEnd.fields"), actionField);
 			if (reason === kind.value.reason && fields === kind.value.fields) return e;
 			return { ...e, kind: { case: "end", value: { ...kind.value, reason, fields } } };
 		}
@@ -339,16 +634,26 @@ function actionEvent(e: ActionEvent): ActionEvent {
 }
 
 /** 动作开始、标记：名称和字段。 */
-function named<V extends { name: string; fields: ActionField[] }>(v: V): V {
-	const name = text(v.name);
-	const fields = list(v.fields, actionField);
+function named<V extends { name: string; fields: ActionField[] }>(
+	v: V,
+	nameKey: FieldKey,
+	fieldsKey: AggregateKey,
+): V {
+	const name = clippedText(v.name, nameKey);
+	const fields = list(cap(v.fields, fieldsKey), actionField);
 	return name === v.name && fields === v.fields ? v : { ...v, name, fields };
 }
 
 function actionField(f: ActionField): ActionField {
-	const key = text(f.key);
-	const value = text(f.value);
+	const key = clippedText(f.key, "ActionField.key");
+	const value = clippedText(f.value, "ActionField.value");
 	return key === f.key && value === f.value ? f : { ...f, key, value };
+}
+
+function cap<T>(items: T[], key: AggregateKey, max: number = limitOf(key)): T[] {
+	if (items.length <= max) return items;
+	noted(key, items.length - max);
+	return items.slice(0, max);
 }
 
 /** 每一项都没变时返回原数组。 */
