@@ -6,8 +6,8 @@ import { isBorrowTimeout, withBorrowLimit } from "./transaction-context.js";
 export { BorrowTimeoutError, isBorrowTimeout } from "./transaction-context.js";
 
 export const ENGINE_LOCK_TIMEOUT_MS = 2_000;
-export const ENGINE_STATEMENT_TIMEOUT_MS = 30_000;
-export const ENGINE_BORROW_TIMEOUT_MS = 2_000;
+const ENGINE_STATEMENT_TIMEOUT_MS = 30_000;
+const ENGINE_BORROW_TIMEOUT_MS = 2_000;
 
 /** 握手时数据库繁忙：固定的一句，不带数据库的文字。 */
 export const HANDSHAKE_BUSY_MESSAGE = "控制面暂时繁忙，请稍后重试";
@@ -34,7 +34,7 @@ export function configureEngineWaits(db: Db, waits: Partial<EngineWaits>): void 
 }
 
 /** 事务的第一条语句：只对这个事务生效，提交或回滚后自动恢复。 */
-export async function limitEngineWaits(tx: Tx, waits: EngineWaits): Promise<void> {
+async function limitEngineWaits(tx: Tx, waits: EngineWaits): Promise<void> {
 	await tx.execute(
 		sql`select set_config('lock_timeout', ${`${waits.lockTimeoutMs}ms`}, true), set_config('statement_timeout', ${`${waits.statementTimeoutMs}ms`}, true)`,
 	);
