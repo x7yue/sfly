@@ -122,8 +122,9 @@ describe("吊销、停用时记为离线（#878）", () => {
 		按名吊销: async (c) => {
 			await failedOffline(c, 2, () => expect(revokeByName(c)).rejects.toThrow(/update "agents"/));
 		},
+		// 停用失败时整个操作回滚，连接不关。
 		停用: async (c) => {
-			await failedOffline(c, 2, async () => expect(await disable(c.name)).toBe(500));
+			await failedOffline(c, 1, async () => expect(await disable(c.name)).toBe(500));
 		},
 		"Agent 断开，同名的新连接（换了凭据）登记时写在线也失败": async (c) => {
 			await failedOffline(c, 1, () => c.agent.disconnect());

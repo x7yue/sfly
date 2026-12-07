@@ -7,6 +7,7 @@ import type { LoginThrottleOptions } from "./auth/login-throttle.js";
 import type { ScryptParams } from "./auth/password.js";
 import type { PasswordGateOptions } from "./auth/password-gate.js";
 import type { Clock } from "./clock.js";
+import type { EngineWaits } from "./db/engine-waits.js";
 import type { DispatchHooks } from "./engine/dispatch-hooks.js";
 import type { FeishuClientOptions } from "./feishu/feishu-client.js";
 import type { HandshakeTimers } from "./gateway/agent-gateway.js";
@@ -40,6 +41,8 @@ export interface ControlPlaneOptions extends FeishuClientOptions {
 	/** 派发的注入口（测试用，默认不设）：各项上限、检查和编码的替换、探针（engine/dispatch-hooks.ts）。 */
 	dispatchHooks?: DispatchHooks;
 	scenarioSizeHooks?: SizeHooks;
+	/** 引擎和 Agent 登记里数据库调用的几项参数（测试用，默认不设）。 */
+	engineWaits?: Partial<EngineWaits>;
 	/** Agent 网关同时开着的连接数上限（默认 4096，#724）。 */
 	agentMaxConnections?: number;
 	/** 同一个来源上同时没完成握手的连接数上限（默认 256，#724）。 */

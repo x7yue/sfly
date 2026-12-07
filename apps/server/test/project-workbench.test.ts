@@ -49,7 +49,7 @@ describe("项目的工作台", () => {
 		authenticator = new AgentAuthenticator({
 			db,
 			clock,
-			requireAgentCredential: () => workbench.credentialRequired(),
+			requireAgentCredential: (handle) => workbench.credentialRequired(handle),
 		});
 		credentials = new AgentCredentialService({
 			db,
@@ -71,7 +71,7 @@ describe("项目的工作台", () => {
 			{ agentTimeMs: clock.now().getTime(), monotonicMs: 1 },
 			clock.now(),
 			auth,
-			() => authenticator.recheck(auth, name, project),
+			(tx) => authenticator.recheck(auth, name, project, tx),
 		);
 	/** 把一台 Agent 登记进库（不做连接前的再确认）：「没有凭据」的连接只接受已登记过的名字，新名字要这样先放进去。 */
 	const seed = (name: string, auth: AgentAuth) =>
@@ -308,7 +308,7 @@ describe("项目的工作台", () => {
 			const after = new AgentAuthenticator({
 				db: database.db,
 				clock,
-				requireAgentCredential: () => restarted.credentialRequired(),
+				requireAgentCredential: (handle) => restarted.credentialRequired(handle),
 			});
 			await registerSharedAgentToken(database.db, clock, "s3cret");
 			expect(await after.authenticate("s3cret", "anyone")).toMatchObject({

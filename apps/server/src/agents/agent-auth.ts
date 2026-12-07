@@ -19,7 +19,7 @@ import { TOKEN_PREFIXES } from "@sfly/schema";
 import { and, asc, eq, isNull, ne, or } from "drizzle-orm";
 import { hashCredential } from "../auth/credential-hash.js";
 import type { Clock } from "../clock.js";
-import type { Db } from "../db/database.js";
+import type { Db, Tx } from "../db/database.js";
 import { agentCredentials, agents, users } from "../db/schema.js";
 import { DEFAULT_PROJECT, type ProjectId } from "../projects/project-id.js";
 
@@ -61,7 +61,7 @@ export const notRegisteredHere = (name: string): string =>
  * （ADR 0029「迁移与过渡」，登记那一步在 #549，有没换的就拒绝并列出它们）。只签发过、没用它连上过的不算换了；停用的不算。
  */
 export async function agentsNotOnCredentials(
-	db: Db,
+	db: Db | Tx,
 ): Promise<{ name: string; projectId: string }[]> {
 	return db
 		.select({ name: agents.name, projectId: agents.projectId })
@@ -89,7 +89,7 @@ export class AgentAuthenticator {
 			 * 只接受 Agent 凭据，共享令牌和没有凭据的连接都拒绝
 			 * （共享令牌不发给工作台，但工作台在网络上够得着控制面，别处泄露的共享令牌就能冒充一台还没换凭据的 Agent）。
 			 */
-			requireAgentCredential?: () => boolean | Promise<boolean>;
+			requireAgentCredential?: (handle?: Db | Tx) => boolean | Promise<boolean>;
 		},
 	) {}
 
@@ -166,9 +166,14 @@ export class AgentAuthenticator {
 	 * 所属用户可能被停用、这台 Agent 可能被停用；吊销和停用时断开已登记的连接也在同一把锁里（`closeByCredentials`、`setDisabled`），
 	 * 所以不论谁先，不会有一条已经被取消资格的连接留在连接表里。返回 undefined 表示没有问题。
 	 */
-	async recheck(auth: AgentAuth, name: string, project: ProjectId): Promise<Refusal | undefined> {
-		const { db } = this.deps;
-		if (auth.kind !== "agent" && (await this.deps.requireAgentCredential?.())) {
+	async recheck(
+		auth: AgentAuth,
+		name: string,
+		project: ProjectId,
+		/** 登记的事务：再确认的读都在它里面。 */
+		db: Db | Tx = this.deps.db,
+	): Promise<Refusal | undefined> {
+		if (auth.kind !== "agent" && (await this.deps.requireAgentCredential?.(db))) {
 			return { code: "unauthenticated", message: CREDENTIAL_REQUIRED };
 		}
 		if (auth.kind === "agent") {
@@ -179,11 +184,11 @@ export class AgentAuthenticator {
 			if (credential === undefined || credential.revokedAt !== null) {
 				return { code: "unauthenticated", message: REVOKED };
 			}
-			if (credential.userId !== null && (await this.#ownerDisabled(credential.userId))) {
+			if (credential.userId !== null && (await this.#ownerDisabled(credential.userId, db))) {
 				return { code: "unauthenticated", message: OWNER_DISABLED };
 			}
 		}
-		return this.#standing(auth, name, project);
+		return this.#standing(auth, name, project, db);
 	}
 
 	/**
@@ -194,8 +199,12 @@ export class AgentAuthenticator {
 	 * 3. 没有凭据的连接，名字还没有登记：同一句话（过渡版本只接受已登记过的名字）。
 	 * 通过返回 undefined。
 	 */
-	async #standing(auth: AgentAuth, name: string, project: ProjectId): Promise<Refusal | undefined> {
-		const { db } = this.deps;
+	async #standing(
+		auth: AgentAuth,
+		name: string,
+		project: ProjectId,
+		db: Db | Tx = this.deps.db,
+	): Promise<Refusal | undefined> {
 		const [existing] = await db
 			.select({ disabledAt: agents.disabledAt })
 			.from(agents)
@@ -224,8 +233,8 @@ export class AgentAuthenticator {
 		return undefined;
 	}
 
-	async #ownerDisabled(userId: string): Promise<boolean> {
-		const [owner] = await this.deps.db
+	async #ownerDisabled(userId: string, db: Db | Tx = this.deps.db): Promise<boolean> {
+		const [owner] = await db
 			.select({ disabledAt: users.disabledAt })
 			.from(users)
 			.where(eq(users.id, userId));

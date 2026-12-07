@@ -20,6 +20,7 @@ import type { ClockOffset } from "../agents/agent-clock.js";
 import type { AgentConnection } from "../agents/agent-hub.js";
 import { agentsInProject } from "../agents/project-agents.js";
 import type { Tx } from "../db/database.js";
+import { engineTransaction } from "../db/engine-waits.js";
 import {
 	chainInstances,
 	type ErrorKind,
@@ -52,6 +53,7 @@ import {
 	type RunPlan,
 	type StopSubflowNode,
 } from "./chain.js";
+import type { OnlineHooks } from "./dispatch-hooks.js";
 import { type DispatchDeps, DispatchProtocol, type UpdateNowOutcome } from "./dispatch-protocol.js";
 import { type EarlierScope, loadEarlierOutputs, resolveInputsIn } from "./earlier-outputs.js";
 import { hasFinalFailure, isAlways } from "./failures.js";
@@ -154,7 +156,26 @@ export class Engine implements AgentSessionHandler {
 
 	/** Agent 握手完成：交给派发协议（{@link DispatchProtocol.onOnline}）。 */
 	onOnline(conn: AgentConnection, held: RunningTaskRef[]): Promise<void> {
-		return this.#protocol.onOnline(conn, held);
+		const hooks = this.deps.hooks;
+		if (!hooks?.beforeOnline && !hooks?.afterOnline) return this.#protocol.onOnline(conn, held);
+		return this.#onlineObserved(conn, held, hooks);
+	}
+
+	async #onlineObserved(conn: AgentConnection, held: RunningTaskRef[], hooks: OnlineHooks) {
+		try {
+			await hooks.beforeOnline?.(conn.ref);
+			await this.#protocol.onOnline(conn, held);
+		} finally {
+			try {
+				hooks.afterOnline?.(conn.ref);
+			} catch {
+				try {
+					this.deps.log?.("sfly: 上线之后的回调出错");
+				} catch {
+					// 记日志出错也不影响上线的结果。
+				}
+			}
+		}
 	}
 
 	/** Agent 的结果、TaskStarted、心跳：交给派发协议（{@link DispatchProtocol.onMessage}）。 */
@@ -184,8 +205,6 @@ export class Engine implements AgentSessionHandler {
 	trigger(orchestrationId: string, request: TriggerRequest, actor: Actor): Promise<TriggerOutcome> {
 		const budget = triggerBudget(this.deps.hooks?.newTriggerBudget);
 		return this.#event(async (step) => {
-			// 会话令牌的触发：事务里等行锁有上限（超时回滚、HTTP 503），不让没想到的等待变成永远卡住。
-			if (actor.sessionId !== null) await this.deps.sessions.limitWriteLockWait(step.tx);
 			// 会话没勾选「联调时可以使用项目密钥」时这次运行不解析 secret 参数（#497），按会话此刻的勾选定下、记在运行上。
 			const withholdSecrets = await withholdsSecrets(step.tx, actor.sessionId);
 			// 会话触发的运行只能用会话此刻勾选的 Agent（#495）：快照记在运行上，派发时按它核对，之后改勾选不影响这次运行。
@@ -373,7 +392,7 @@ export class Engine implements AgentSessionHandler {
 			notifications: noPendingNotifications(),
 			afterCommit: [],
 		};
-		const result = await this.deps.db.transaction((tx) =>
+		const result = await engineTransaction(this.deps.db, (tx) =>
 			withLiveStep(tx, () => handle({ ...step, tx })),
 		);
 		this.#publish(step.touchedRuns);

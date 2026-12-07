@@ -1,0 +1,8 @@
+// 登记表里没有用到的一行：算过时。
+export interface Gone16 {
+	missing(): void;
+}
+
+export function outside(gone: Gone16): void {
+	gone.missing();
+}

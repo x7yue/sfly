@@ -1,0 +1,40 @@
+// 关键处理里调用的函数来源追不到：报红。
+import type { Mutex } from "../util/mutex.js";
+
+export class Case20 {
+	constructor(private readonly deps: { mutex: Mutex }) {}
+
+	async run(): Promise<void> {
+		await this.deps.mutex.run(async () => {
+			await this.#p1(async () => {});
+		});
+	}
+
+	#p1(cb: () => Promise<void>): Promise<void> {
+		return this.#p2(cb);
+	}
+	#p2(cb: () => Promise<void>): Promise<void> {
+		return this.#p3(cb);
+	}
+	#p3(cb: () => Promise<void>): Promise<void> {
+		return this.#p4(cb);
+	}
+	#p4(cb: () => Promise<void>): Promise<void> {
+		return this.#p5(cb);
+	}
+	#p5(cb: () => Promise<void>): Promise<void> {
+		return this.#p6(cb);
+	}
+	#p6(cb: () => Promise<void>): Promise<void> {
+		return this.#p7(cb);
+	}
+	#p7(cb: () => Promise<void>): Promise<void> {
+		return this.#p8(cb);
+	}
+	#p8(cb: () => Promise<void>): Promise<void> {
+		return this.#p9(cb);
+	}
+	#p9(cb: () => Promise<void>): Promise<void> {
+		return cb();
+	}
+}

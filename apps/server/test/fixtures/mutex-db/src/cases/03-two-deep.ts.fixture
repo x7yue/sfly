@@ -1,0 +1,21 @@
+// 往下两层调用里的数据库查询：报红，路径写出经过的函数。
+import type { Db } from "../db/database.js";
+import { items } from "../db/schema.js";
+import type { Mutex } from "../util/mutex.js";
+
+export class Case03 {
+	constructor(private readonly deps: { db: Db; mutex: Mutex }) {}
+
+	async count(): Promise<number> {
+		return this.deps.mutex.run(() => this.#outer());
+	}
+
+	async #outer(): Promise<number> {
+		return this.#inner();
+	}
+
+	async #inner(): Promise<number> {
+		const rows = await this.deps.db.select().from(items);
+		return rows.length;
+	}
+}

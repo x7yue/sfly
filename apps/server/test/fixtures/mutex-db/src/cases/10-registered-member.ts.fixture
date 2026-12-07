@@ -1,0 +1,16 @@
+// 登记过的成员：不报红。
+import type { Mutex } from "../util/mutex.js";
+
+export interface Hooks10 {
+	onDone(): Promise<void>;
+}
+
+export class Case10 {
+	constructor(private readonly deps: { mutex: Mutex; hooks: Hooks10 }) {}
+
+	async finish(): Promise<void> {
+		await this.deps.mutex.run(async () => {
+			await this.deps.hooks.onDone();
+		});
+	}
+}

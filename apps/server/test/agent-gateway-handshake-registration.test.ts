@@ -333,7 +333,19 @@ describe("事务提交之后才失效：不再有第二次写，管理页读到�
 				if (prop === "transaction") {
 					return (run: (tx: never) => Promise<unknown>, config?: never) =>
 						target.transaction(async (tx) => {
-							const result = await run(tx as never);
+							const guarded = new Proxy(tx, {
+								get(inner, prop) {
+									if (prop === "update") {
+										return (...args: [never]) => {
+											if (control.failUpdate) throw new Error("磁盘满了");
+											return inner.update(...args);
+										};
+									}
+									const value = Reflect.get(inner, prop, inner);
+									return typeof value === "function" ? value.bind(inner) : value;
+								},
+							});
+							const result = await run(guarded as never);
 							await control.gate;
 							return result;
 						}, config);

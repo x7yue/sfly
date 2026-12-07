@@ -6,6 +6,7 @@ import { type DiagnosticBudget, lockedVersion, type RunState } from "@sfly/schem
 import type { AgentConnection } from "../agents/agent-hub.js";
 import { insertTaskCredential, newTaskToken } from "../agents/task-credentials.js";
 import type { Tx } from "../db/database.js";
+import { isBusy } from "../db/engine-waits.js";
 import { isDatabaseError } from "../db/errors.js";
 import { MaskWorkExceeded } from "../logs/secrets.js";
 import { workbenchOf } from "../projects/project-workbench.js";
@@ -289,7 +290,7 @@ async function maskInputs(
  *
  * 准备这个任务的内容时出错，不能让整个派发的事务回滚：回滚之后这台 Agent 上排在它后面的任务全部派发不出去，
  * 每次扫描又从它开始重来。所以出错就让这个任务以 config_error 失败（不重试），错误信息写明原因，同一个事务里别的任务照常派发：
- * - 读运行状态：在保存点里读，数据库报错也只回滚到这里（事务不会中止），转成 {@link RunStateError}；
+ * - 读运行状态：读不到时转成 {@link RunStateError}（繁忙类错误原样传出）；
  * - 其余的 JS 错误（解析、序列化、元信息不合法……）：按「准备派发内容时出错：原因」失败；
  * - 没有保存点保护时数据库报错（事务已经中止，再写什么都会失败）原样抛出，不是这个任务的问题，和以前一样。
  */
@@ -330,7 +331,7 @@ async function assignContentOf(
 		if (error instanceof RunStateError) {
 			return { ok: false, kind: "config_error", message: error.message };
 		}
-		if (isDatabaseError(error)) throw error;
+		if (isDatabaseError(error) || isBusy(error)) throw error;
 		return {
 			ok: false,
 			kind: "config_error",
@@ -339,12 +340,12 @@ async function assignContentOf(
 	}
 }
 
-/** 读这次运行此刻的状态：在保存点里读，出错（含数据库报错）时只回滚到保存点，转成 {@link RunStateError}。 */
+/** 读这次运行此刻的状态：读不到时转成 {@link RunStateError}，繁忙类错误原样传出。 */
 async function runStateOf(tx: Tx, runId: string, self: SelfNode): Promise<RunState> {
 	try {
 		return await tx.transaction((savepoint) => runStateForDispatch(savepoint, runId, self));
 	} catch (error) {
-		if (error instanceof RunStateError) throw error;
+		if (error instanceof RunStateError || isBusy(error)) throw error;
 		throw new RunStateError(
 			`解析 \${{ run.state }} 失败：读取这次运行的状态时出错：${rootMessage(error)}`,
 		);

@@ -128,6 +128,85 @@ function detected(kind: PoolInTransaction["kind"]): void {
 	for (const handler of handlers) handler(event);
 }
 
+/** 这一次没拿到连接，什么都没有发生。 */
+export class BorrowTimeoutError extends Error {
+	constructor() {
+		super("borrow timed out");
+		this.name = "BorrowTimeoutError";
+	}
+}
+
+/** 沿着 `cause` 找 {@link BorrowTimeoutError}（drizzle 把底层的错误包了一层）。 */
+export function isBorrowTimeout(error: unknown): boolean {
+	for (let e: unknown = error; e instanceof Error; e = e.cause) {
+		if (e instanceof BorrowTimeoutError) return true;
+	}
+	return false;
+}
+
+/** `withBorrowLimit` 的范围：`work` 结束时 `active` 变成 false。 */
+interface BorrowScope {
+	ms: number;
+	active: boolean;
+}
+
+const borrowScopes = new AsyncLocalStorage<BorrowScope>();
+
+/** 范围内要连接拿不到时以 {@link BorrowTimeoutError} 失败。 */
+export async function withBorrowLimit<T>(ms: number, work: () => Promise<T>): Promise<T> {
+	const scope: BorrowScope = { ms, active: true };
+	try {
+		return await borrowScopes.run(scope, work);
+	} finally {
+		scope.active = false;
+	}
+}
+
+/** 一次 `connect`。 */
+function limitedConnect(
+	ms: number,
+	// biome-ignore lint/suspicious/noExplicitAny: 转交 pg.Pool.connect，参数和返回值原样
+	connect: (...a: any[]) => any,
+	// biome-ignore lint/suspicious/noExplicitAny: 同上
+	args: any[],
+	// biome-ignore lint/suspicious/noExplicitAny: 同上
+): any {
+	const callback =
+		typeof args[0] === "function" ? (args[0] as (...a: unknown[]) => void) : undefined;
+	let settled = false;
+	let timer: NodeJS.Timeout | undefined;
+	const finish = (): boolean => {
+		if (settled) return false;
+		settled = true;
+		clearTimeout(timer);
+		return true;
+	};
+	if (callback) {
+		timer = setTimeout(() => {
+			if (finish()) callback(new BorrowTimeoutError(), undefined, () => {});
+		}, ms);
+		connect((error: Error | undefined, client: pg.PoolClient | undefined, done: () => void) => {
+			if (finish()) callback(error, client, done);
+			else if (!error) done();
+		});
+		return undefined;
+	}
+	return new Promise<pg.PoolClient>((resolve, reject) => {
+		timer = setTimeout(() => {
+			if (finish()) reject(new BorrowTimeoutError());
+		}, ms);
+		(connect() as Promise<pg.PoolClient>).then(
+			(client) => {
+				if (finish()) resolve(client);
+				else client.release();
+			},
+			(error: unknown) => {
+				if (finish()) reject(error);
+			},
+		);
+	});
+}
+
 /**
  * 连接池：`query`、`connect` 要连接时，当前的异步上下文在进行中的事务里就报出来（{@link detected}）。drizzle 认连接池用的是
  * `instanceof pg.Pool`，子类照样当连接池用（开事务时先 `connect` 借一条连接）。
@@ -152,7 +231,9 @@ export class CheckedPool extends pg.Pool {
 	override connect(...args: any[]): any {
 		if (!this.#insideQuery && inTransaction()) detected("connect");
 		// biome-ignore lint/suspicious/noExplicitAny: 同上
-		return (super.connect as (...a: any[]) => any)(...args);
+		const connect = (...a: any[]) => (super.connect as (...b: any[]) => any)(...a);
+		const scope = borrowScopes.getStore();
+		return scope?.active ? limitedConnect(scope.ms, connect, args) : connect(...args);
 	}
 }
 

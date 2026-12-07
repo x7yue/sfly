@@ -32,6 +32,7 @@ import { EnvSettingsError, numericOptionProblems } from "./config/env-settings.j
 import { addressOptionProblems, gatewayUrlFrom } from "./config/url-setting.js";
 import type { ControlPlaneOptions } from "./control-plane-options.js";
 import { openDatabase } from "./db/database.js";
+import { configureEngineWaits } from "./db/engine-waits.js";
 import { loadUserDocs } from "./docs/user-docs.js";
 import { loadClientTarballs } from "./downloads/client-tarballs.js";
 import { createAssignContent } from "./engine/assign-content.js";
@@ -105,6 +106,10 @@ export interface ControlPlane {
 	readonly assistantConnected: () => boolean;
 	/** Agent 凭据和开发 Agent（src/agents/agent-credentials.ts）：测试用它给假 Agent 签发凭据。 */
 	readonly agentCredentials: AgentCredentialService;
+	/** 引擎的取消、触发和 Agent 上线（测试直接调用）。 */
+	readonly engine: Pick<Engine, "cancel" | "trigger" | "onOnline">;
+	/** 引擎处理的排队入口（测试用）。 */
+	readonly engineMutex: Pick<Mutex, "run">;
 	/** 历史运行的后台迁移（#503）：测试直接做一轮、读进度。 */
 	readonly historyRuns: Pick<HistoryRuns, "sweep" | "progress">;
 	/** 造批准执行的票据（#496，测试用：证明票据只能用一次、只认说好的接口，外面伪造不出来）。 */
@@ -171,6 +176,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			onCloseTimeout: (error) => logError("database pool shutdown:", error),
 		},
 	);
+
+	if (options.engineWaits) configureEngineWaits(database.db, options.engineWaits);
 
 	let runSecrets: RunSecrets;
 	let projectSecrets: ProjectSecrets;
@@ -772,7 +779,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			authenticator: new AgentAuthenticator({
 				db: database.db,
 				clock,
-				requireAgentCredential: () => workbench.credentialRequired(),
+				requireAgentCredential: (handle) => workbench.credentialRequired(handle),
 			}),
 			onError: sessionError,
 		});
@@ -918,6 +925,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		sessionService,
 		assistantConnected: () => assistantConnection?.connected ?? false,
 		agentCredentials,
+		engine,
+		engineMutex: mutex,
 		historyRuns,
 		sweepPendingArchives: async () => (await api.pendingOperations?.sweepArchives()) ?? 0,
 		approvals: {

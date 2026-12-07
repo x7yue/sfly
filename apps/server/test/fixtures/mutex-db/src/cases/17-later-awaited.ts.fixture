@@ -1,0 +1,24 @@
+// 登记为提交之后做的操作：稍后再做的不报红，在关键处理里被等待的报红。
+import type { Db } from "../db/database.js";
+import { items } from "../db/schema.js";
+import type { Mutex } from "../util/mutex.js";
+
+export class Case17 {
+	constructor(private readonly deps: { db: Db; mutex: Mutex }) {}
+
+	async detached(): Promise<void> {
+		await this.deps.mutex.run(async () => {
+			void this.#flush();
+		});
+	}
+
+	async awaited(): Promise<void> {
+		await this.deps.mutex.run(async () => {
+			await this.#flush();
+		});
+	}
+
+	async #flush(): Promise<void> {
+		await this.deps.db.delete(items);
+	}
+}
