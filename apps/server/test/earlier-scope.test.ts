@@ -564,11 +564,7 @@ describe("前面节点的输出", () => {
 			{
 				...orchestration(
 					[
-						[
-							{ id: "entry", kind: "entry", params: [] },
-							echo("a"),
-							spawn("x", spawnInputs),
-						],
+						[{ id: "entry", kind: "entry", params: [] }, echo("a"), spawn("x", spawnInputs)],
 						[{ id: "sub", kind: "subflow_entry", name: "S", params: [param("k")] }, echo("s1")],
 					],
 					[["x", "sub"]],

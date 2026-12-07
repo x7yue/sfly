@@ -65,9 +65,11 @@ export function earlierOutputsQuery(
 	);
 	const textCap = limit * TEXT_SIZE_FACTOR;
 
-	const refsRow = tx
-		.$with("wire")
-		.as(tx.select({ json: sql<unknown>`${JSON.stringify(wire)}::jsonb`.as("wire_json") }));
+	const refsRow = tx.$with("wire").as(
+		tx
+			.select({ json: sql<unknown>`${JSON.stringify(wire)}::jsonb`.as("wire_json") })
+			.from(sql`(select 1) as one`),
+	);
 	const outputs = sql`(case when jsonb_typeof(${tasks.outputs}) = 'object' then ${tasks.outputs} else '{}'::jsonb end)`;
 	const picks = tx
 		.select({
