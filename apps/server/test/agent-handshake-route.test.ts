@@ -183,7 +183,7 @@ describe("无效的握手被拒绝，同一条连接上的其它流照常工作"
 		violator.write(
 			Buffer.concat([helloMessage("agent-b", token ?? "", clock.now()), Buffer.from([7, 7])]),
 		);
-		// 流没有按时关闭时不再等，直接判失败，清理交给 afterEach。
+		// 流没有按时关闭时不再等，直接判失败。
 		const closedInTime = await Promise.race([
 			closed.then(() => true),
 			new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000)),
