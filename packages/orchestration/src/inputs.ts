@@ -342,6 +342,10 @@ function undeclaredInputMessage(
 	return say`${listed}；${advice}${refresh}`;
 }
 
+/** 名字短的在前，一样长的按字符比。 */
+const byLengthThenText = (a: string, b: string): number =>
+	a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+
 export interface InputWarning {
 	code: "input_required" | "input_type_mismatch" | "input_not_declared";
 	message: string;
@@ -371,7 +375,7 @@ export function inputWarnings(
 		let required = 0;
 		let lastRequired: object | undefined;
 		const requiredNames = requiredInputsExceptType(type.inputs, "run_state");
-		for (const input of requiredNames) {
+		for (const [index, input] of requiredNames.entries()) {
 			if (Object.hasOwn(node.inputs, input)) continue;
 			if (++required > WARNING_GENERATION_LIMIT) break;
 			warnings.push(
@@ -385,7 +389,10 @@ export function inputWarnings(
 					say`节点 ${nodeNameParts(node)} 的必填输入 ${named("input.name", input)} 没有填写`,
 				),
 			);
-			lastRequired = setFullName(warnings.at(-1) as object, input);
+			lastRequired = setFullName(warnings.at(-1) as object, input, {
+				owner: requiredNames,
+				index,
+			});
 		}
 		if (lastRequired && required > WARNING_GENERATION_LIMIT) {
 			// 没逐条生成的那些记在最后一条上。
@@ -395,17 +402,15 @@ export function inputWarnings(
 			setMergedCount(lastRequired, requiredNames.length - given - WARNING_GENERATION_LIMIT + 1);
 		}
 		const undeclared = new Set(undeclaredInputs(type.inputs, node.inputs));
-		let notDeclared = 0;
+		// 没声明的输入多于逐条列的上限时，列哪些只看名字，和写的先后无关（库里取出来的文档里先后会变）。
+		let listed: ReadonlySet<string> | undefined;
+		if (undeclared.size > WARNING_GENERATION_LIMIT) {
+			listed = new Set([...undeclared].sort(byLengthThenText).slice(0, WARNING_GENERATION_LIMIT));
+		}
 		let lastNotDeclared: object | undefined;
 		for (const [input, value] of Object.entries(node.inputs)) {
 			if (undeclared.has(input)) {
-				// 没声明的输入最多逐条列到上限。
-				if (++notDeclared > WARNING_GENERATION_LIMIT) {
-					// 没逐条生成的那些记在最后一条上。
-					if (lastNotDeclared)
-						setMergedCount(lastNotDeclared, notDeclared - WARNING_GENERATION_LIMIT + 1);
-					continue;
-				}
+				if (listed && !listed.has(input)) continue;
 				warnings.push(
 					described(
 						{
@@ -441,6 +446,9 @@ export function inputWarnings(
 				),
 			);
 		}
+		// 没逐条列出的那些记在最后一条上。
+		if (listed && lastNotDeclared)
+			setMergedCount(lastNotDeclared, undeclared.size - WARNING_GENERATION_LIMIT + 1);
 	}
 	return warnings;
 }

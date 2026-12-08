@@ -95,7 +95,7 @@ const groupKey = (w: {
 	annotation_id?: string | undefined;
 }) => JSON.stringify([w.code, w.node_id ?? null, w.annotation_id ?? null]);
 
-/** 一组警告的合计：条数（合并后的那一条算它代表的条数）和各条指纹之和（和顺序无关）。 */
+/** 一组警告的合计：条数（合并后的那一条算它代表的条数）和各条的标记。 */
 interface GroupSum {
 	count: number;
 	print: Fingerprint;
@@ -130,7 +130,7 @@ const groupIsExisting = (now: GroupSum | undefined, before: GroupSum | undefined
  * 给新文档的警告加上 `existing`：最新版本（`previous`）里有没有同一条。最新版本的警告对着它自己跑同样的静态检查和
  * 引用了不存在的密钥的提醒（会失效的运行预设说的就是这次改动，不算已有）；同一个对象上同一种警告有几条，最新版本里有几条就有几条算已有。
  * 逐条列出的警告按「同一条警告」的键和条数对。同一组警告有合并的（新文档里或最新版本里）时，整组一起比：
- * 合计条数更多、或条数一样但各条的指纹之和不同（改好一条又多了一条）算新增，条数更少、或完全一样才算已有；
+ * 条数更多、或条数一样但内容不同（改好一条又多了一条）算新增，条数更少、或完全一样才算已有；
  * 整组算新增时，逐条列出的仍各自按键对，合并的那一条算新增。
  * `secrets` 和新文档用的是同一份（{@link versionWarnings}）。
  */

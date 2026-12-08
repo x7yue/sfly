@@ -667,7 +667,7 @@ class ChainIndex {
 
 	/**
 	 * 对每个起点，`candidates` 里（按给定的顺序）第一个在它的走法上的节点；一个也没有的起点不在结果里。
-	 * 结果和逐个查一样；耗时随文档大小增长。
+	 * 结果和逐个查一样。
 	 */
 	firstWalked(
 		candidates: readonly string[],
@@ -747,7 +747,7 @@ class ChainIndex {
 
 	/**
 	 * 回答所有停止子流程节点的问题：「直接或间接触发」是节点之间沿「下一个」和调度连线的可达关系。
-	 * 结果和逐个查一样；耗时随文档大小增长。
+	 * 结果和逐个查一样。
 	 */
 	#answerStops(ids: readonly string[], stops: ReadonlyMap<string, string>, meter?: ChainMeter) {
 		if (stops.size === 0) return;

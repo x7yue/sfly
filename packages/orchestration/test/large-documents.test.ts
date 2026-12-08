@@ -354,7 +354,7 @@ describe("和停止子流程有关的大文档", () => {
 				const targets = new Set(
 					doc.nodes.filter((n) => n.kind === "stop_subflow").map((n) => n.subflow),
 				).size;
-				const bound = 2 * (doc.nodes.length + doc.edges.length) * Math.ceil(targets / 32);
+				const bound = (doc.nodes.length + doc.edges.length) * Math.ceil(targets / 32);
 				return { ...meter, bound, targets };
 			};
 			const small = measure(250);

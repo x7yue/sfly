@@ -138,6 +138,8 @@ interface ChainIndex {
 	outgoing: ReadonlyMap<string, readonly string[]>;
 	incoming: ReadonlyMap<string, number>;
 	walked: Map<string, string>;
+	/** 每个起点 ID 排出的结果：ID 相同的起点排出的链一样（连线按 ID 找），只有起点自己不同。 */
+	starts: Map<string, { nodes: StoredNode[]; failed: boolean }>;
 }
 
 function indexChains(document: StoredOrchestrationDocument): ChainIndex {
@@ -151,10 +153,27 @@ function indexChains(document: StoredOrchestrationDocument): ChainIndex {
 		else outgoing.set(edge.from, [edge.to]);
 		incoming.set(edge.to, (incoming.get(edge.to) ?? 0) + 1);
 	}
-	return { byId, outgoing, incoming, walked: new Map() };
+	return { byId, outgoing, incoming, walked: new Map(), starts: new Map() };
 }
 
 function walkChain(
+	document: StoredOrchestrationDocument,
+	entry: EntryNode | SubflowEntryNode,
+	allowRemoved: boolean,
+	index: ChainIndex,
+): { nodes: StoredNode[] } | { errors: string[] } {
+	// 起点的 ID 相同的，链和第一个一样，只有起点自己不同；问题已经由第一个报告。
+	const first = index.starts.get(entry.id);
+	if (first) return first.failed ? { errors: [] } : { nodes: [entry, ...first.nodes.slice(1)] };
+	const walked = walkFresh(document, entry, allowRemoved, index);
+	index.starts.set(entry.id, {
+		nodes: "nodes" in walked ? walked.nodes : [],
+		failed: "errors" in walked,
+	});
+	return walked;
+}
+
+function walkFresh(
 	document: StoredOrchestrationDocument,
 	entry: EntryNode | SubflowEntryNode,
 	allowRemoved: boolean,

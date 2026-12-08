@@ -111,7 +111,7 @@ export function limitWarnings<
 		seen: number;
 		/** 合并掉的那些警告各代表几条（本身是合并结果的算它代表的条数）。 */
 		merged: number;
-		/** 合并掉的那些警告的指纹之和。 */
+		/** 合并掉的那些警告的标记。 */
 		print: Fingerprint;
 		/** 合并后的那一条，在 `result` 里的位置。 */
 		summary: number;

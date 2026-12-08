@@ -2,7 +2,7 @@ import type { RunPlan } from "../engine/chain.js";
 
 /**
  * 在「子流程调度子流程」的环上的子流程入口（含调度自己的）：只有它们往下算出来的东西会受「现在这条路上有哪些子流程」影响。
- * 嵌套很深也能算。
+ * 很大的场景也能算。
  */
 export function chainsOnDispatchCycle(plan: RunPlan): ReadonlySet<string> {
 	const edges = new Map<string, string[]>();

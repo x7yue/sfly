@@ -35,7 +35,7 @@ export function slotDemand(
 	const cyclic = chainsOnDispatchCycle(plan);
 	for (const agent of agents) {
 		const worst = worstMoment(plan, defaultAgent, agent, cyclic, meter);
-		// 太大算不完（访问次数到了上限）时这台 Agent 不给提醒：只是提醒，不影响触发。
+		// 场景太大算不完时这台 Agent 不给提醒：只是提醒，不影响触发。
 		if (worst !== undefined && worst.length > 0) demand.set(agent, worst);
 	}
 	return demand;
@@ -66,9 +66,9 @@ interface Pass {
 }
 
 /**
- * 主链和它触发的子流程，在 `agent` 上最坏的那一刻各有一个任务的链；访问次数到上限时 undefined。
+ * 主链和它触发的子流程，在 `agent` 上最坏的那一刻各有一个任务的链；场景太大算不完时 undefined。
  *
- * 嵌套很深也能算；同样的情形不重复计算，结果不变。
+ * 很大的场景也能算；同样的情形不重复计算，结果不变。
  */
 function worstMoment(
 	plan: RunPlan,

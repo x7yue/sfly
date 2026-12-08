@@ -74,6 +74,12 @@ export const referencesRunState = (value: unknown): boolean => runStateUses(valu
 
 const NONE: ReadonlySet<string> = new Set();
 
+/** 要检查的一个输入：名字，以及名字是声明里的一项时它所在的位置。 */
+interface CheckedInput {
+	name: string;
+	source?: { owner: object; index: number };
+}
+
 /**
  * 「运行状态」类型的输入里要检查的：节点上写了的，加上必填而没写的（没写的可选输入不用看），按参数顺序。没写的必填输入
  * 最多逐条列到上限。
@@ -81,16 +87,16 @@ const NONE: ReadonlySet<string> = new Set();
 function runStateInputsToCheck(
 	io: Io,
 	inputs: Record<string, unknown>,
-): { names: string[]; skipped: number } {
+): { names: CheckedInput[]; skipped: number } {
 	const typed = inputSetOfType(io, RUN_STATE_INPUT_TYPE);
-	const names: string[] = [];
-	for (const name of Object.keys(inputs)) if (typed.has(name)) names.push(name);
+	const names: CheckedInput[] = [];
+	for (const name of Object.keys(inputs)) if (typed.has(name)) names.push({ name });
 	let missing = 0;
 	const required = requiredInputsOfType(io, RUN_STATE_INPUT_TYPE);
-	for (const name of required) {
+	for (const [index, name] of required.entries()) {
 		if (Object.hasOwn(inputs, name)) continue;
 		if (++missing > WARNING_GENERATION_LIMIT) break;
-		names.push(name);
+		names.push({ name, source: { owner: required, index } });
 	}
 	// 没逐条检查的必填输入有几个。
 	let skipped = 0;
@@ -102,7 +108,7 @@ function runStateInputsToCheck(
 	}
 	const ranks = inputRankOfType(io, RUN_STATE_INPUT_TYPE);
 	return {
-		names: names.sort((a, b) => (ranks.get(a) as number) - (ranks.get(b) as number)),
+		names: names.sort((a, b) => (ranks.get(a.name) as number) - (ranks.get(b.name) as number)),
 		skipped,
 	};
 }
@@ -138,7 +144,7 @@ export function runStateWarnings(
 				? runStateInputsToCheck(type.inputs, node.inputs)
 				: { names: [], skipped: 0 };
 			let lastMissing: object | undefined;
-			for (const input of names) {
+			for (const { name: input, source } of names) {
 				typed.add(input);
 				const given = Object.hasOwn(node.inputs, input);
 				const value = node.inputs[input];
@@ -157,7 +163,7 @@ export function runStateWarnings(
 							say`节点 ${name} 的输入 ${named("input.name", input)} 要接这次运行的状态，填 ${RUN_STATE_REFERENCE}`,
 						),
 					);
-					lastMissing = setFullName(warnings.at(-1) as object, input);
+					lastMissing = setFullName(warnings.at(-1) as object, input, source);
 					continue;
 				}
 				warnings.push(

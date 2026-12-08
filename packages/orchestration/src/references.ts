@@ -20,7 +20,9 @@ import {
 import {
 	clipText,
 	NAME_MAX_CHARS,
+	printTextOf,
 	setFullName,
+	setInputPrint,
 	setMergedCount,
 	WARNING_GENERATION_LIMIT,
 } from "./warning-limits.js";
@@ -375,19 +377,25 @@ export function referenceWarnings(
 		const params = paramNamesOf(start, paramSets);
 		for (const [input, value] of values) {
 			const where = say`节点 ${nodeNameParts(node)} 的输入 ${named("input.name", input)}`;
-			const warn = (code: ReferenceWarningCode, message: MessagePart[], target?: string) =>
+			let inputPrint: string | undefined;
+			const warn = (code: ReferenceWarningCode, message: MessagePart[], target?: string) => {
+				inputPrint ??= printTextOf(input);
 				warnings.push(
-					described(
-						{
-							code,
+					setInputPrint(
+						described(
+							{
+								code,
 
-							node_id: node.id,
-							input,
-							...(target === undefined ? {} : { target }),
-						},
-						message,
+								node_id: node.id,
+								input,
+								...(target === undefined ? {} : { target }),
+							},
+							message,
+						),
+						inputPrint,
 					),
 				);
+			};
 			for (const path of referencesIn(value)) {
 				if (path === null) {
 					warn("reference_invalid", say`${where} 中有没有闭合的引用 \${{`);
@@ -611,7 +619,7 @@ export function subflowParamWarnings(doc: StoredOrchestrationDocument): Referenc
 		// 没映射的参数最多逐条列到上限。
 		let missing = 0;
 		let lastMissing: object | undefined;
-		for (const param of required) {
+		for (const [index, param] of required.entries()) {
 			if (Object.hasOwn(node.params, param.name)) continue;
 			if (++missing > WARNING_GENERATION_LIMIT) break;
 			// 参数名是子流程声明的（可能很长）：`input` 字段和句子里一样只留前面一段。
@@ -626,7 +634,7 @@ export function subflowParamWarnings(doc: StoredOrchestrationDocument): Referenc
 					say`节点 ${nodeNameParts(node)} 没有映射子流程 ${nodeNameParts(subflow)} 的必填参数 ${named("param.name", param.name)}`,
 				),
 			);
-			lastMissing = setFullName(warnings.at(-1) as object, param.name);
+			lastMissing = setFullName(warnings.at(-1) as object, param.name, { owner: required, index });
 		}
 		if (lastMissing && missing > WARNING_GENERATION_LIMIT) {
 			// 没逐条生成的那些记在最后一条上。

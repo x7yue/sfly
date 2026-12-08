@@ -171,6 +171,27 @@ describe("结果与另一种写法一致", () => {
 			),
 		],
 		[
+			"情形七",
+			planOf(
+				[
+					[{ id: "entry", kind: "entry", params: [] }, spawn("go1", {}), spawn("go2", {})],
+					[
+						{ id: "s1", kind: "subflow_entry", name: "s1", params: [param("k", { default: "a" })] },
+						spawn("x", {}),
+					],
+					[
+						{ id: "s2", kind: "subflow_entry", name: "s2", params: [param("k", { default: "b" })] },
+						echo("p2"),
+					],
+				],
+				[
+					["go1", "s1"],
+					["go2", "s2"],
+					["x", "s2"],
+				],
+			),
+		],
+		[
 			"情形六",
 			planOf(
 				[
@@ -212,5 +233,79 @@ describe("结果与另一种写法一致", () => {
 			at = before.findIndex((b, i) => i >= at && keyOf(b) === keyOf(known)) + 1;
 			expect(at).toBeGreaterThan(0);
 		}
+	});
+});
+
+describe("很大的场景：触发时的参数检查照常完成", () => {
+	function bigDefault(fan: number, size: number): RunPlan {
+		const main: Node[] = [{ id: "entry", kind: "entry", params: [] }];
+		const a: Node[] = [sub("sa")];
+		const dispatch: Array<[string, string]> = [];
+		for (let i = 0; i < fan; i++) {
+			main.push(spawn(`m${i}`, { k: "v" }));
+			dispatch.push([`m${i}`, "sa"]);
+			a.push(spawn(`a${i}`, {}));
+			dispatch.push([`a${i}`, "sb"]);
+		}
+		const b: Node[] = [
+			{
+				id: "sb",
+				kind: "subflow_entry",
+				name: "sb",
+				params: [param("big", { default: "z".repeat(size) })],
+			},
+			echo("pb"),
+		];
+		return planOf([main, a, b], dispatch);
+	}
+
+	function ring(depth: number): RunPlan {
+		const chains: Node[][] = [
+			[{ id: "entry", kind: "entry", params: [] }, spawn("go", { k: "v" })],
+		];
+		const dispatch: Array<[string, string]> = [["go", "r0"]];
+		for (let i = 0; i < depth; i++) {
+			chains.push([
+				sub(`r${i}`),
+				spawn(`x${i}`, { k: "${{ params.k }}" }),
+				spawn(`y${i}`, { k: "${{ params.k }}" }),
+			]);
+			dispatch.push([`x${i}`, `r${(i + 1) % depth}`], [`y${i}`, `r${(i + 1) % depth}`]);
+		}
+		return planOf(chains, dispatch);
+	}
+
+	const keyed = (plan: RunPlan) => {
+		const meter: KnownMeter = { visits: 0, keyChars: 0 };
+		const found = knownParams(plan, { k: "v" }, budget(), meter);
+		return { found, visits: meter.visits, keyChars: meter.keyChars ?? 0 };
+	};
+
+	it("情形一", () => {
+		const small = keyed(bigDefault(20, 1_000));
+		const large = keyed(bigDefault(20, 200_000));
+		expect(large.found.length).toBe(small.found.length);
+		expect(large.keyChars / small.keyChars).toBeLessThan(1.5);
+	});
+
+	it("情形二", () => {
+		const small = keyed(bigDefault(20, 50_000));
+		const large = keyed(bigDefault(80, 50_000));
+		expect(large.keyChars / large.visits / (small.keyChars / small.visits)).toBeLessThan(1.5);
+	});
+
+	it("情形三", () => {
+		const short = keyed(ring(10));
+		const long = keyed(ring(40));
+		expect(long.found.length).toBeGreaterThan(short.found.length);
+		expect(long.keyChars / long.visits / (short.keyChars / short.visits)).toBeLessThan(1.5);
+	});
+
+	it("情形四", () => {
+		// 结果和另一种写法一致。
+		const plan = ring(4);
+		const after = knownParams(plan, { k: "v" }, budget());
+		const before = reference(plan, { k: "v" });
+		expect(new Set(after.map(keyOf))).toEqual(new Set(before.map(keyOf)));
 	});
 });

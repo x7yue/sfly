@@ -128,7 +128,7 @@ describe("严格保存：同一处的同一种警告很多", () => {
 				expect(await versionCount(id)).toBe(2);
 			});
 
-			it("原来有很多条，改掉靠前的一条、同时在后面多写一条（条数不变）：不保存，响应里有新增的警告", async () => {
+			it("原来有很多条，改掉靠前的一条、同时在后面多写一条：不保存，响应里有新增的警告", async () => {
 				const id = await api.orchestrationWith(
 					documentWith(kind.extra(COUNT)),
 					`严格保存-${name}-一改一增`,
@@ -152,6 +152,40 @@ describe("严格保存：同一处的同一种警告很多", () => {
 			});
 		});
 	}
+
+	describe("没声明的输入：写的先后和库里取出来的不同", () => {
+		// 名字长短不一，从长到短写；库里取出来是从短到长。
+		const inputsOf = (extra: string[] = []) =>
+			Object.fromEntries(
+				[...Array.from({ length: 30 }, (_, i) => "y".repeat(30 - i)), ...extra].map((name) => [
+					name,
+					"v",
+				]),
+			);
+
+		it("原样再保存：没有新增，保存成功", async () => {
+			const id = await api.orchestrationWith(
+				documentWith({ inputs: inputsOf() }),
+				"严格保存-顺序-原样",
+			);
+			const res = await strictSave(id, documentWith({ inputs: inputsOf() }));
+			expect(res.status, await res.text()).toBe(201);
+		});
+
+		it("再多写一个没声明的输入：不保存，响应里有新增的警告", async () => {
+			const id = await api.orchestrationWith(
+				documentWith({ inputs: inputsOf() }),
+				"严格保存-顺序-多一个",
+			);
+			const res = await strictSave(id, documentWith({ inputs: inputsOf(["n".repeat(31)]) }));
+			const text = await res.text();
+			expect(res.status, text).toBe(400);
+			const details = orchestrationsApi.check.response.parse(JSON.parse(text).error.details);
+			const mine = details.warnings.filter((w) => w.code === "input_not_declared");
+			expect(mine.some((w) => !w.existing)).toBe(true);
+			expect(await versionCount(id)).toBe(1);
+		});
+	});
 
 	describe("名字很长的参数", () => {
 		const PREFIX = "p".repeat(100);

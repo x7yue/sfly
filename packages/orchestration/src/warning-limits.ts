@@ -24,10 +24,14 @@ export function setMergedCount<T extends object>(w: T, count: number): T {
 	return w;
 }
 
-/** 一段文字的指纹。耗时随文字长度增长。 */
+/** 一段文字的标记（比较新旧警告时用）。 */
 export type Fingerprint = readonly [number, number];
 
+/** 测试用：处理过的名字的总长度。 */
+export const fingerprintWork = { chars: 0 };
+
 export function fingerprintOf(text: string): Fingerprint {
+	fingerprintWork.chars += text.length;
 	let a = 0x811c9dc5;
 	let b = 0x9e3779b9;
 	for (let i = 0; i < text.length; i++) {
@@ -39,7 +43,7 @@ export function fingerprintOf(text: string): Fingerprint {
 	return [a >>> 0, (b ^ text.length) >>> 0];
 }
 
-/** 指纹相加：和相加的顺序无关。 */
+/** 把两个标记合在一起。 */
 export const addFingerprints = (x: Fingerprint, y: Fingerprint): Fingerprint => [
 	(x[0] + y[0]) >>> 0,
 	(x[1] + y[1]) >>> 0,
@@ -47,34 +51,75 @@ export const addFingerprints = (x: Fingerprint, y: Fingerprint): Fingerprint => 
 
 export const NO_FINGERPRINT: Fingerprint = [0, 0];
 
-// 被截断显示的名字，完整名字的指纹：比较新旧警告时用，两个只在被截掉的部分不同的名字不会当成同一个。
+const hexOf = ([x, y]: Fingerprint): string => `${x.toString(16)}.${y.toString(16)}`;
+
+// 被截断显示的名字的完整形式的标记：比较新旧警告时用，两个只在被截掉的部分不同的名字不会当成同一个。
 const FULL_NAME = new WeakMap<object, string>();
 
-/** 登记这条警告里（被截断显示的）完整名字。 */
-export function setFullName<T extends object>(w: T, name: string): T {
-	const [x, y] = fingerprintOf(name);
-	FULL_NAME.set(w, `${x.toString(16)}.${y.toString(16)}`);
+// 声明里的名字的标记，按名字所在的声明记下。
+const DECLARED_PRINTS = new WeakMap<object, Map<number, string>>();
+
+/** 登记这条警告里（被截断显示的）完整名字；名字是声明里的一项时传 `source`（那一项所在的对象和位置）。 */
+export function setFullName<T extends object>(
+	w: T,
+	name: string,
+	source?: { owner: object; index: number },
+): T {
+	let print: string | undefined;
+	if (source) {
+		let known = DECLARED_PRINTS.get(source.owner);
+		if (!known) {
+			known = new Map();
+			DECLARED_PRINTS.set(source.owner, known);
+		}
+		print = known.get(source.index);
+		if (print === undefined) {
+			print = hexOf(fingerprintOf(name));
+			known.set(source.index, print);
+		}
+	} else {
+		print = hexOf(fingerprintOf(name));
+	}
+	FULL_NAME.set(w, print);
 	return w;
 }
 
-/** {@link setFullName} 登记的完整名字的指纹文字；没登记的是 undefined。 */
+/** {@link setFullName} 登记的完整名字的标记；没登记的是 undefined。 */
 export const fullNameOf = (w: object): string | undefined => FULL_NAME.get(w);
 
-// 合并后的那一条所代表的那些警告的指纹之和。
+// 警告里输入名的标记：比较新旧警告时用。
+const INPUT_PRINT = new WeakMap<object, string>();
+
+/** 登记这条警告里 `input` 字段的标记。 */
+export function setInputPrint<T extends object>(w: T, print: string): T {
+	INPUT_PRINT.set(w, print);
+	return w;
+}
+
+/** 一个名字的标记。 */
+export const printTextOf = (name: string): string => hexOf(fingerprintOf(name));
+
+// 合并后的那一条所代表的各条警告的标记。
 const REPRESENTED_PRINTS = new WeakMap<object, Fingerprint>();
 
-/** 一条警告所代表的警告的指纹之和：合并后的那一条是被它代表的各条之和，其他的是它自己的（不含节点和种类：同一组里都一样）。 */
+/** 一条警告所代表的警告的标记：合并后的那一条是被它代表的各条的，其他的是它自己的（不含节点和种类：同一组里都一样）。 */
 export function printOf(w: {
 	input?: string | undefined;
 	target?: string | undefined;
 }): Fingerprint {
 	return (
 		REPRESENTED_PRINTS.get(w) ??
-		fingerprintOf(JSON.stringify([w.input ?? null, fullNameOf(w) ?? null, w.target ?? null]))
+		fingerprintOf(
+			JSON.stringify([
+				INPUT_PRINT.get(w) ?? w.input ?? null,
+				fullNameOf(w) ?? null,
+				w.target ?? null,
+			]),
+		)
 	);
 }
 
-/** 登记这条警告所代表的警告的指纹之和。 */
+/** 登记这条警告所代表的警告的标记。 */
 export function setPrint<T extends object>(w: T, print: Fingerprint): T {
 	REPRESENTED_PRINTS.set(w, print);
 	return w;

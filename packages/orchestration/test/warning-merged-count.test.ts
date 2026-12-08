@@ -118,7 +118,7 @@ describe("合并后的那一条代表的条数", () => {
 	});
 });
 
-describe("合并后的警告：同一组里各条的指纹", () => {
+describe("合并后的警告：同一组里各条的区别", () => {
 	const subflowDoc = (paramName: string) =>
 		OrchestrationDocument.parse({
 			nodes: [
@@ -143,7 +143,41 @@ describe("合并后的警告：同一组里各条的指纹", () => {
 		const prefix = "p".repeat(100);
 		const [a] = missing(subflowDoc(`${prefix}1`));
 		const [b] = missing(subflowDoc(`${prefix}2`));
-		expect;
+		expect(warningIdentity(a as WarningLocation)).not.toBe(warningIdentity(b as WarningLocation));
+	});
+
+	// 声明里的名字很长、前面一段相同：换成另一个名字，警告不会当成同一条（节点包的必填输入、运行状态输入各一处）。
+	const typedCatalog = (inputName: string, schema: Record<string, unknown>): PackageCatalog =>
+		new Map<string, NodeTypeIo[]>([
+			[
+				packageKey("demo", "1.0.0"),
+				[
+					{
+						name: "fetch",
+						inputs: {
+							type: "object",
+							properties: { [inputName]: schema },
+							required: [inputName],
+						},
+						outputs: { type: "object", properties: {} },
+					},
+				],
+			],
+		]);
+	const missingFor = (inputName: string, schema: Record<string, unknown>, code: string) => {
+		const doc = chain([{ id: "a", kind: "package", package: "demo", node: "fetch", inputs: {} }]);
+		return documentWarnings(doc, typedCatalog(inputName, schema), {
+			agents: new Set(["a"]),
+		}).filter((w) => w.code === code);
+	};
+	it.each([
+		["必填的输入没写", { type: "string" }, "input_required"],
+		["要接运行状态的输入没接", RUN, "input_run_state_missing"],
+	] as const)("%s：前面一段相同、后面不同的两个长名字，不会当成同一条警告", (_name, schema, code) => {
+		const prefix = "q".repeat(100);
+		const [a] = missingFor(`${prefix}1`, schema, code);
+		const [b] = missingFor(`${prefix}2`, schema, code);
+		expect(a).toBeDefined();
 		expect(warningIdentity(a as WarningLocation)).not.toBe(warningIdentity(b as WarningLocation));
 	});
 
@@ -153,7 +187,7 @@ describe("合并后的警告：同一组里各条的指纹", () => {
 		expect(warningIdentity(a as WarningLocation)).toBe(warningIdentity(b as WarningLocation));
 	});
 
-	it("合并后的那一条：和顺序无关，内容不同指纹就不同", () => {
+	it("合并后的那一条：写的先后不同、内容相同时一样，内容不同时不一样", () => {
 		const build = (order: number[]) =>
 			Object.fromEntries(order.map((i) => [`x${i}`, "v"])) as Record<string, string>;
 		const sumOf = (inputs: Record<string, string>) => {
@@ -169,5 +203,36 @@ describe("合并后的警告：同一组里各条的指纹", () => {
 		const all = Array.from({ length: 22 }, (_, i) => i);
 		expect(sumOf(build(all))).toEqual(sumOf(build([...all].reverse())));
 		expect(sumOf(build(all))).not.toEqual(sumOf(build([...all.slice(0, 21), 99])));
+	});
+});
+
+describe("没声明的输入很多：合计和写的先后无关", () => {
+	const totals = (names: string[]) => {
+		const inputs = Object.fromEntries(names.map((name) => [name, "v"]));
+		const doc = chain([{ id: "a", kind: "package", package: "demo", node: "fetch", inputs }]);
+		const found = documentWarnings(doc, catalog, { agents: new Set(["a"]) }).filter(
+			(w) => w.code === "input_not_declared" && w.node_id === "a",
+		);
+		return {
+			count: found.reduce((sum, w) => sum + mergedCount(w), 0),
+			print: found.reduce<Fingerprint>(
+				(sum, w) => addFingerprints(sum, printOf(w as { input?: string })),
+				NO_FINGERPRINT,
+			),
+		};
+	};
+
+	it("同样的输入换一种写的先后，条数和内容的合计一样", () => {
+		const names = Array.from({ length: 40 }, (_, i) => "y".repeat(i + 1));
+		const a = totals(names);
+		const b = totals([...names].reverse());
+		expect(a.count).toBe(40);
+		expect(b).toEqual(a);
+	});
+
+	it("换掉其中一个输入，合计不一样", () => {
+		const names = Array.from({ length: 40 }, (_, i) => "y".repeat(i + 1));
+		const other = [...names.slice(0, 5), "z".repeat(3), ...names.slice(6)];
+		expect(totals(other)).not.toEqual(totals(names));
 	});
 });
