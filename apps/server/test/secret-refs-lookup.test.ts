@@ -54,7 +54,7 @@ function presetReads(count: number): number {
 }
 
 describe("触发前检查：引用项目密钥时的参数查找", () => {
-	it("引用条数和预设固定的参数个数一起变大，检查依然正常完成", () => {
+	it("请求变大，检查依然正常完成", () => {
 		const small = presetReads(100);
 		const large = presetReads(400);
 		expect(large / small).toBeLessThan(5);
@@ -77,7 +77,12 @@ describe("触发前检查：引用项目密钥时的参数查找", () => {
 
 	it("结果与原来一致", () => {
 		const decl = declared(["a", "b", "c", "dup", "dup"]);
-		const cases: { refs: Refs; presets: string[]; given: Record<string, unknown> }[] = [
+		const cases: {
+			refs: Refs;
+			presets: string[];
+			given: Record<string, unknown>;
+			declared?: string[];
+		}[] = [
 			// 没有问题。
 			{ refs: [["a", "s1"]], presets: [], given: {} },
 			// 同时命中「预设固定」和「没有声明」：先报预设固定，哪怕没声明的排在前面。
@@ -123,6 +128,10 @@ describe("触发前检查：引用项目密钥时的参数查找", () => {
 				presets: [],
 				given: {},
 			},
+			// 没有声明、同时给了值：只报没有声明。
+			{ refs: [["nope", "s1"]], presets: [], given: { nope: 1 } },
+			// 已声明、名字像对象自带的键、没给值：没有问题。
+			{ refs: [["constructor", "s1"]], presets: [], given: {}, declared: ["constructor"] },
 			// 预设固定为空，没有声明。
 			{
 				refs: [
@@ -133,11 +142,20 @@ describe("触发前检查：引用项目密钥时的参数查找", () => {
 				given: {},
 			},
 		];
-		for (const { refs, presets, given } of cases) {
-			expect(secretRefProblems(refs, decl, presets, given)).toEqual(
-				secretRefProblemsBefore(refs, decl, presets, given),
+		for (const { refs, presets, given, declared: extra } of cases) {
+			const all = extra ? declared(extra) : decl;
+			expect(secretRefProblems(refs, all, presets, given)).toEqual(
+				secretRefProblemsBefore(refs, all, presets, given),
 			);
 		}
+		// 已声明、名字像对象自带的键、没给值：没有问题。
+		expect(
+			secretRefProblems([["constructor", "s1"]], declared(["constructor"]), [], {}),
+		).toBeUndefined();
+		// 没有声明、同时给了值：只报没有声明。
+		expect(secretRefProblems([["nope", "s1"]], decl, [], { nope: 1 })).toEqual({
+			problems: ["参数 nope 没有声明，不能引用密钥"],
+		});
 		// 几个固定的结果：第一个出错的参数是哪个不变。
 		expect(
 			secretRefProblems(

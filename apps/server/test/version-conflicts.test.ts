@@ -1,5 +1,5 @@
 // 触发前检查：从预检问题里挑出版本冲突时按节点 ID 找节点；文档变大时依然正常完成，每个节点 ID 最多读一次，结果与原来一致。
-import type { StoredOrchestrationDocument } from "@sfly/schema";
+import { lockedVersion, type StoredOrchestrationDocument } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import { agentFor } from "../src/engine/chain.js";
 import type { ProjectId } from "../src/projects/project-id.js";
@@ -30,7 +30,6 @@ function docOf(count: number) {
 	return { reads, doc };
 }
 
-/** 每个问题都指到靠后的节点。 */
 function problemsOf(count: number, code = IN_USE): Problem[] {
 	return Array.from({ length: count }, (_, i) => ({
 		code,
@@ -47,7 +46,7 @@ function idsRead(count: number): number {
 	return reads.ids;
 }
 
-/** 原来的写法：每个问题先按节点 ID 找，再看问题码。 */
+/** 原来的写法。 */
 function versionConflictsBefore(
 	projectId: ProjectId,
 	doc: StoredOrchestrationDocument,
@@ -61,7 +60,7 @@ function versionConflictsBefore(
 				projectId,
 				agentName: agentFor(doc, node),
 				package: node.package,
-				version: doc.packages[node.package] ?? "",
+				version: lockedVersion(doc.packages, node.package) ?? "",
 				message: p.message,
 			},
 		];
@@ -69,7 +68,7 @@ function versionConflictsBefore(
 }
 
 describe("触发前检查：版本冲突的节点查找", () => {
-	it("问题条数和节点数一起变大，检查依然正常完成", () => {
+	it("文档变大，检查依然正常完成", () => {
 		const small = idsRead(100);
 		const large = idsRead(400);
 		expect(large / small).toBeLessThan(5);
@@ -99,6 +98,7 @@ describe("触发前检查：版本冲突的节点查找", () => {
 					inputs: {},
 					agent: "agent-c",
 				},
+				{ id: "ctor", kind: "package", package: "constructor", node: "run", inputs: {} },
 			],
 		} as unknown as StoredOrchestrationDocument;
 		const problems: Problem[] = [
@@ -110,6 +110,7 @@ describe("触发前检查：版本冲突的节点查找", () => {
 			{ code: IN_USE, message: "包没有锁定版本", node_id: "free" },
 			{ code: IN_USE, message: "指定了 Agent", node_id: "last" },
 			{ code: IN_USE, message: "重名节点又一次", node_id: "dup" },
+			{ code: IN_USE, message: "包名像对象自带的键", node_id: "ctor" },
 		];
 		const before = versionConflictsBefore(PROJECT, doc, problems);
 		const after = versionConflicts(PROJECT, doc, problems);
@@ -120,6 +121,7 @@ describe("触发前检查：版本冲突的节点查找", () => {
 			["包没有锁定版本", "unlocked", "agent-a", ""],
 			["指定了 Agent", "other", "agent-c", "2.0.0"],
 			["重名节点又一次", "stub", "agent-a", "1.0.0"],
+			["包名像对象自带的键", "constructor", "agent-a", ""],
 		]);
 		expect(versionConflicts(PROJECT, doc, [])).toEqual([]);
 	});
