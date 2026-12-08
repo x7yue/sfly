@@ -6,6 +6,7 @@ import {
 	blocksTrigger,
 	documentWarnings,
 	MAX_AGENT_INPUTS,
+	MAX_SAME_WARNINGS,
 	type NodeTypeIo,
 	type PackageCatalog,
 	packageKey,
@@ -106,6 +107,7 @@ describe("保存时的警告", () => {
 		const warnings = warningsFor(typeWith(MAX_AGENT_INPUTS));
 		expect(warnings.some((w) => w.code === "agent_inputs_too_many")).toBe(false);
 		expect(warnings.every((w) => w.code === "agent_input_not_registered")).toBe(true);
-		expect(warnings).toHaveLength(MAX_AGENT_INPUTS);
+		// 同一个节点上同一种警告超过上限时，合并成一条。
+		expect(warnings).toHaveLength(MAX_SAME_WARNINGS + 1);
 	});
 });

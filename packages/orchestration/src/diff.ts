@@ -161,14 +161,20 @@ function normalize(input: DiffableDocument): NormalDoc {
 const own = (record: object, key: string): unknown =>
 	Object.hasOwn(record, key) ? (record as Record<string, unknown>)[key] : undefined;
 
-function equal(a: unknown, b: unknown): boolean {
-	if (a === b) return true;
-	if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-	if (Array.isArray(a) !== Array.isArray(b)) return false;
-	const ka = Object.keys(a).filter((k) => own(a, k) !== undefined);
-	const kb = Object.keys(b).filter((k) => own(b, k) !== undefined);
-	if (ka.length !== kb.length) return false;
-	return ka.every((k) => equal(own(a, k), own(b, k)));
+function equal(left: unknown, right: unknown): boolean {
+	// 待比的一对，逐对处理。
+	const todo: [unknown, unknown][] = [[left, right]];
+	while (todo.length > 0) {
+		const [a, b] = todo.pop() as [unknown, unknown];
+		if (a === b) continue;
+		if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+		if (Array.isArray(a) !== Array.isArray(b)) return false;
+		const ka = Object.keys(a).filter((k) => own(a, k) !== undefined);
+		const kb = Object.keys(b).filter((k) => own(b, k) !== undefined);
+		if (ka.length !== kb.length) return false;
+		for (const k of ka) todo.push([own(a, k), own(b, k)]);
+	}
+	return true;
 }
 
 /** 按键比较两个记录，键的顺序：先 before 中的，再 after 新增的；`kind` 是这些键的值是哪一种字段，键记在 `key`。 */

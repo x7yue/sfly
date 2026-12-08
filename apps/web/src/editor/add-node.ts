@@ -114,7 +114,9 @@ export function recentItems(
 
 /** 输入 schema 里「运行状态」类型的输入名；Agent 上报的元信息不可信，schema 格式不对时按没有处理。 */
 const runStateInputsOf = (inputs: NodeTypeIo["inputs"]): string[] =>
-	typeof inputs.properties === "object" && inputs.properties !== null ? runStateInputs(inputs) : [];
+	typeof inputs.properties === "object" && inputs.properties !== null
+		? [...runStateInputs(inputs)]
+		: [];
 
 /** dev 版本的节点类型（Agent 上报的元信息）：菜单项用的名称、说明，以及「运行状态」类型的输入。 */
 const devItems = (agents: AgentView[], name: string) =>

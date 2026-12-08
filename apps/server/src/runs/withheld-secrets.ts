@@ -9,12 +9,13 @@ import type { Db, Tx } from "../db/database.js";
 import { sessions } from "../db/schema.js";
 import type { ChainPlan, RunPlan } from "../engine/chain.js";
 import {
+	declaredParams,
 	type PresetProblem,
 	presetProblems,
 	presetRefs,
 	type StoredPreset,
 } from "../presets/preset-validity.js";
-import { type PresetRow, presetSecretNames } from "../presets/preset-view.js";
+import { type PresetRow, secretDeclaredNames } from "../presets/preset-view.js";
 
 export const SECRETS_WITHHELD = "secret_params_withheld";
 
@@ -50,6 +51,16 @@ export function planFor(plan: RunPlan, withheld: boolean): RunPlan {
  */
 function withheldPlan(plan: RunPlan): RunPlan {
 	const converted = new Map<ChainPlan, ChainPlan>();
+	// 每个子流程的 secret 参数名。
+	const secretNames = new Map<ChainPlan, ReadonlySet<string>>();
+	const secretsOf = (sub: ChainPlan): ReadonlySet<string> => {
+		let names = secretNames.get(sub);
+		if (!names) {
+			names = secretDeclaredNames(sub.entry.params);
+			secretNames.set(sub, names);
+		}
+		return names;
+	};
 	const convert = (chain: ChainPlan): ChainPlan => {
 		const known = converted.get(chain);
 		if (known) return known;
@@ -62,7 +73,7 @@ function withheldPlan(plan: RunPlan): RunPlan {
 				if (node.kind !== "async") return node;
 				const sub = plan.chains.get(plan.dispatch.get(node.id) ?? "");
 				return sub
-					? { ...node, params: withoutSecretConstants(node.params, sub.entry.params) }
+					? { ...node, params: withoutSecretConstants(node.params, secretsOf(sub)) }
 					: node;
 			}),
 		};
@@ -147,11 +158,13 @@ export function triggerInputs(
 	secretValues: ReadonlyMap<string, unknown>,
 ): TriggerInputs {
 	const effective = planFor(plan, withheld);
-	const declarations = effective.main.entry.params;
+	const declarations = declaredParams(effective.main.entry.params);
+	// 声明按名字、按 secret 与否整理，每个预设只看自己的值。
+	const secretDeclared = secretDeclaredNames(effective.main.entry.params);
 	return {
 		plan: effective,
 		presets: presets.map((preset) => {
-			const stored = presetUsed(preset, declarations, withheld);
+			const stored = presetUsed(preset, secretDeclared, withheld);
 			const refs = Object.entries(presetRefs(stored));
 			const resolved = refs.filter(([, secret]) => secretValues.has(secret));
 			return {
@@ -178,19 +191,21 @@ export function triggerInputs(
 }
 
 /**
- * 这次触发用这个预设时用到的部分：不解析 secret 参数时去掉预设里按 secret 对待的（{@link presetSecretNames}：引用，和现在声明为 secret
+ * 这次触发用这个预设时用到的部分：不解析 secret 参数时去掉预设里按 secret 对待的（引用，和现在声明为 secret
  * 的参数上存的普通值），否则原样。触发准入和预检都经 {@link triggerInputs} 用它，预设能不能用、固定哪些参数、大小和短值警告都按它算。
  */
 function presetUsed(
 	preset: StoredPreset,
-	declarations: readonly ParamDeclaration[],
+	secretDeclared: ReadonlySet<string>,
 	withheld: boolean,
 ): StoredPreset {
-	if (!withheld) return { values: preset.values, secretRefs: presetRefs(preset) };
-	const secrets = presetSecretNames(preset, declarations);
+	const refs = presetRefs(preset);
+	if (!withheld) return { values: preset.values, secretRefs: refs };
 	return {
 		values: Object.fromEntries(
-			Object.entries(preset.values).filter(([name]) => !secrets.has(name)),
+			Object.entries(preset.values).filter(
+				([name]) => !secretDeclared.has(name) && !Object.hasOwn(refs, name),
+			),
 		),
 		secretRefs: {},
 	};
@@ -199,9 +214,8 @@ function presetUsed(
 /** 异步任务节点传给子流程的值里，传给 secret 参数的只在整个值就是一个引用时保留（{@link isWholeReference}），其余去掉。 */
 function withoutSecretConstants(
 	mapping: Record<string, unknown>,
-	declarations: readonly ParamDeclaration[],
+	secrets: ReadonlySet<string>,
 ): Record<string, unknown> {
-	const secrets = new Set(declarations.filter((d) => d.secret).map((d) => d.name));
 	return Object.fromEntries(
 		Object.entries(mapping).filter(
 			([name, value]) => !secrets.has(name) || isWholeReference(value),
@@ -263,24 +277,93 @@ function withheldWarnings(plan: RunPlan): string[] {
 	return [...main, ...sub];
 }
 
-/** 子流程入口的 secret 参数里，由场景里内嵌的值（默认值、异步任务节点传的不是整值引用的值）提供的。 */
-function fixedSubflowSecrets(
+/** 测试用：{@link fixedSubflowSecrets} 做了多少事。 */
+export interface FixedMeter {
+	/** 看过的（节点、参数）个数。 */
+	units: number;
+}
+
+/**
+ * 子流程入口的 secret 参数里，由场景里内嵌的值（默认值、异步任务节点传的不是整值引用的值）提供的。
+ * 由默认值提供的参数，说明里没有节点，同一个子流程被很多节点调度时说明也一样，只给一条。
+ * 次序：按异步任务节点出现的先后；一个子流程由默认值提供的参数排在调度它的第一个节点之后，按声明的顺序。
+ */
+export function fixedSubflowSecrets(
 	plan: RunPlan,
+	meter: FixedMeter = { units: 0 },
 ): { subflow: string; param: ParamDeclaration; source: string }[] {
 	const found: { subflow: string; param: ParamDeclaration; source: string }[] = [];
+	// 每个子流程：secret 参数（按名字找、按声明的顺序），调度它的节点个数，每个参数被几个节点传了值。
+	const subflows = new Map<
+		ChainPlan,
+		{
+			secrets: Map<string, { param: ParamDeclaration; at: number }>;
+			nodes: number;
+			mapped: Map<string, number>;
+		}
+	>();
+	const infoOf = (sub: ChainPlan) => {
+		let info = subflows.get(sub);
+		if (!info) {
+			const secrets = new Map<string, { param: ParamDeclaration; at: number }>();
+			sub.entry.params.forEach((param, at) => {
+				meter.units++;
+				if (param.secret && !secrets.has(param.name)) secrets.set(param.name, { param, at });
+			});
+			info = { secrets, nodes: 0, mapped: new Map() };
+			subflows.set(sub, info);
+		}
+		return info;
+	};
+	// 统计：每个子流程有几个节点调度、每个 secret 参数被几个节点传了值。
+	const dispatching: { node: Extract<StoredNode, { kind: "async" }>; sub: ChainPlan }[] = [];
 	for (const chain of plan.chains.values()) {
 		for (const node of chain.nodes) {
 			if (node.kind !== "async") continue;
 			const sub = plan.chains.get(plan.dispatch.get(node.id) ?? "");
 			if (!sub) continue;
-			for (const param of sub.entry.params) {
-				if (!param.secret) continue;
-				const source = fixedSource(node, param);
-				if (source !== undefined) found.push({ subflow: nodeNameWithId(sub.entry), param, source });
+			const info = infoOf(sub);
+			info.nodes++;
+			for (const name of Object.keys(node.params)) {
+				meter.units++;
+				if (info.secrets.has(name)) info.mapped.set(name, (info.mapped.get(name) ?? 0) + 1);
 			}
+			dispatching.push({ node, sub });
+		}
+	}
+	// 按节点出现的先后给出说明。
+	const defaultsDone = new Set<ChainPlan>();
+	for (const { node, sub } of dispatching) {
+		const info = infoOf(sub);
+		const own: { param: ParamDeclaration; at: number; source: string }[] = [];
+		for (const name of Object.keys(node.params)) {
+			meter.units++;
+			const declared = info.secrets.get(name);
+			if (!declared) continue;
+			const source = fixedSource(node, declared.param);
+			if (source !== undefined) own.push({ ...declared, source });
+		}
+		own.sort((a, b) => a.at - b.at);
+		for (const { param, source } of own) {
+			found.push({ subflow: nodeNameWithId(sub.entry), param, source });
+		}
+		if (defaultsDone.has(sub)) continue;
+		defaultsDone.add(sub);
+		for (const { param } of info.secrets.values()) {
+			meter.units++;
+			// 有节点没给这个参数传值：它取自己的默认值（由所有调度它的节点共用同一句说明）。
+			if ((info.mapped.get(param.name) ?? 0) >= info.nodes) continue;
+			const source = defaultSource(param);
+			if (source !== undefined) found.push({ subflow: nodeNameWithId(sub.entry), param, source });
 		}
 	}
 	return found;
+}
+
+/** 子流程的这个 secret 参数没有节点传的值时，取自己的默认值：有默认值（或默认值引用了项目密钥）时说是哪一种，否则 undefined。 */
+function defaultSource(d: ParamDeclaration): string | undefined {
+	if (d.secret_ref !== undefined) return `它自己的默认值（引用项目密钥 ${d.secret_ref}）`;
+	return d.default == null ? undefined : "它自己的默认值";
 }
 
 /** 子流程的这个 secret 参数由场景里内嵌的值提供时，说是哪一种；由整值引用提供或者没有值时 undefined。 */
@@ -290,10 +373,7 @@ function fixedSource(
 ): string | undefined {
 	// 只认自有的键（#917）：没映射的 `constructor` 这类参数名会读到原型上的函数，当成传了常量。
 	const mapped = Object.hasOwn(node.params, d.name) ? node.params[d.name] : undefined;
-	if (mapped === undefined) {
-		if (d.secret_ref !== undefined) return `它自己的默认值（引用项目密钥 ${d.secret_ref}）`;
-		return d.default == null ? undefined : "它自己的默认值";
-	}
+	if (mapped === undefined) return defaultSource(d);
 	if (mapped === null || isWholeReference(mapped)) return undefined;
 	return `异步任务节点 ${node.id} 传的值（不是整值引用的都当作常量）`;
 }

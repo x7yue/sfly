@@ -1,4 +1,9 @@
-import { feishuBotNotRegistered } from "@sfly/orchestration";
+import {
+	clipText,
+	feishuBotNotRegistered,
+	NAME_MAX_CHARS,
+	VALUE_MAX_CHARS,
+} from "@sfly/orchestration";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Db, Tx } from "../db/database.js";
 import { feishuBots } from "../db/schema.js";
@@ -67,7 +72,12 @@ export async function checkFeishuBots(
 		.filter((r) => !registered.has(r.bot))
 		.map(({ nodeId, node, input, bot, shown = bot, source }) => ({
 			code: "feishu_bot_not_registered",
-			message: `${feishuBotNotRegistered(node, shown, input)}${source === undefined ? "" : `（${source}）`}`,
+			// 说明里的节点、输入、机器人名称都可能很长：每一个只留前面一段。
+			message: `${feishuBotNotRegistered(
+				clipText(node, 2 * NAME_MAX_CHARS + 2),
+				clipText(shown, NAME_MAX_CHARS),
+				clipText(input, NAME_MAX_CHARS),
+			)}${source === undefined ? "" : `（${clipText(source, VALUE_MAX_CHARS)}）`}`,
 			node_id: nodeId,
 		}));
 }

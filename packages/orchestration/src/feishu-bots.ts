@@ -33,7 +33,8 @@ export const isFeishuBotInput = (schema: JsonSchema): boolean =>
 	isInputOfType(schema, FEISHU_BOT_INPUT_TYPE);
 
 /** 节点类型里「飞书机器人」类型的输入名（按参数顺序）。 */
-export const feishuBotInputs = (io: Io): string[] => inputsOfType(io, FEISHU_BOT_INPUT_TYPE);
+export const feishuBotInputs = (io: Io): readonly string[] =>
+	inputsOfType(io, FEISHU_BOT_INPUT_TYPE);
 
 /** 已解析的输入里，「飞书机器人」类型的输入引用的机器人：每个值不为空的字符串一项（null、其他类型留给类型检查）。 */
 export function referencedFeishuBots(

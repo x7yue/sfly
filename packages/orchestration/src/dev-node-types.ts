@@ -51,20 +51,29 @@ export function reportedNodeTypes(raw: unknown): NodeTypeIo[] | undefined {
 }
 
 /** 两份 JSON 内容是否相同（对象不看键的顺序，数组看顺序）。运行抽屉比较 JSON 参数和默认值时也用它（#1086）。 */
-export function sameJson(a: unknown, b: unknown): boolean {
-	if (a === b) return true;
-	if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-	if (Array.isArray(a) !== Array.isArray(b)) return false;
-	if (Array.isArray(a) && Array.isArray(b)) {
-		return a.length === b.length && a.every((item, i) => sameJson(item, b[i]));
+export function sameJson(left: unknown, right: unknown): boolean {
+	// 待比的一对，逐对处理。
+	const todo: [unknown, unknown][] = [[left, right]];
+	while (todo.length > 0) {
+		const [a, b] = todo.pop() as [unknown, unknown];
+		if (a === b) continue;
+		if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+		if (Array.isArray(a) !== Array.isArray(b)) return false;
+		if (Array.isArray(a) && Array.isArray(b)) {
+			if (a.length !== b.length) return false;
+			for (let i = 0; i < a.length; i++) todo.push([a[i], b[i]]);
+			continue;
+		}
+		const x = a as Record<string, unknown>;
+		const y = b as Record<string, unknown>;
+		const keys = Object.keys(x);
+		if (keys.length !== Object.keys(y).length) return false;
+		for (const key of keys) {
+			if (!Object.hasOwn(y, key)) return false;
+			todo.push([x[key], y[key]]);
+		}
 	}
-	const left = a as Record<string, unknown>;
-	const right = b as Record<string, unknown>;
-	const keys = Object.keys(left);
-	return (
-		keys.length === Object.keys(right).length &&
-		keys.every((key) => Object.hasOwn(right, key) && sameJson(left[key], right[key]))
-	);
+	return true;
 }
 
 /**

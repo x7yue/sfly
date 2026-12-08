@@ -36,4 +36,5 @@ export * from "./resolve.js";
 export * from "./run-state-references.js";
 export { MAX_CANDIDATES, type Meter } from "./similar-ids.js";
 export * from "./structure.js";
+export * from "./warning-limits.js";
 export * from "./warnings.js";

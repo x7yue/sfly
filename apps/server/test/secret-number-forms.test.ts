@@ -6,12 +6,8 @@
 // serdeNumber 的规则绑在 serde_json 的版本上：serde_json 升级后写法变了，Agent 一端先红，红了就要改 serdeNumber。
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import {
-	SECRET_MASK as MASK,
-	pythonNumber,
-	secretSetOf,
-	serdeNumber,
-} from "../src/logs/secrets.js";
+import { pythonNumber, serdeNumber } from "../src/logs/number-forms.js";
+import { SECRET_MASK as MASK, secretSetOf } from "../src/logs/secrets.js";
 import { pythonNumberText } from "./support/secret-forms.js";
 
 interface Case {
