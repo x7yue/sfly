@@ -12,7 +12,7 @@ import { admitReport, REPORT_RULES, reportTask } from "../reports/report-admissi
 import { sessionNotifyProblem } from "../sessions/session-notify.js";
 import { feishuBotGone, registeredBots } from "./bot-checks.js";
 import type { FeishuDelivery } from "./feishu-delivery.js";
-import { enqueueFeishuMessage } from "./feishu-queue.js";
+import { enqueueFeishuMessage, lockReferencedRows } from "./feishu-queue.js";
 import { rawMessage, textMessage } from "./messages.js";
 
 /**
@@ -132,6 +132,8 @@ export class TaskNotifications {
 		if ("problem" in message) return message.problem;
 		const { body } = message;
 		const queued = await this.deps.db.transaction(async (tx) => {
+			// 次序：先处理运行行、任务行，最后才入队（见 enqueueFeishuMessage）。
+			await lockReferencedRows(tx, { runId, taskId: notification.taskId });
 			if (!(await registeredBots(tx, project, [event.bot])).has(event.bot)) {
 				return feishuBotGone(secrets.mask(event.bot));
 			}

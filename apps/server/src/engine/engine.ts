@@ -88,6 +88,7 @@ import {
 	stoppedFor,
 	type TaskRow,
 	taskAgent,
+	withBeforeCommit,
 } from "./step.js";
 import { withLiveStep } from "./step-guard.js";
 import { ancestry, stopOutputs, stopResult, subtree } from "./stop-subflow.js";
@@ -390,10 +391,11 @@ export class Engine implements AgentSessionHandler {
 			cancels: [],
 			assigns: [],
 			notifications: noPendingNotifications(),
+			beforeCommit: [],
 			afterCommit: [],
 		};
 		const result = await engineTransaction(this.deps.db, (tx) =>
-			withLiveStep(tx, () => handle({ ...step, tx })),
+			withLiveStep(tx, () => withBeforeCommit({ ...step, tx }, handle)),
 		);
 		this.#publish(step.touchedRuns);
 		// 提交之后的收尾（推送会话里的平台记录：交给会话的链、不等它；推送失败只记日志，后面的取消、派发照做）。

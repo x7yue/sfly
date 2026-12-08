@@ -33,6 +33,7 @@ import { addressOptionProblems, gatewayUrlFrom } from "./config/url-setting.js";
 import type { ControlPlaneOptions } from "./control-plane-options.js";
 import { openDatabase } from "./db/database.js";
 import { configureEngineWaits } from "./db/engine-waits.js";
+import { configureWriteLockTimeout } from "./db/write-waits.js";
 import { loadUserDocs } from "./docs/user-docs.js";
 import { loadClientTarballs } from "./downloads/client-tarballs.js";
 import { createAssignContent } from "./engine/assign-content.js";
@@ -178,6 +179,9 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	);
 
 	if (options.engineWaits) configureEngineWaits(database.db, options.engineWaits);
+	if (options.sessionWriteLockTimeoutMs !== undefined) {
+		configureWriteLockTimeout(database.db, options.sessionWriteLockTimeoutMs);
+	}
 
 	let runSecrets: RunSecrets;
 	let projectSecrets: ProjectSecrets;
@@ -290,9 +294,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		onTokensRevoked: (tokenIds) => {
 			for (const tokenId of tokenIds) revocations.emit({ type: "token", tokenId });
 		},
-		...(options.sessionWriteLockTimeoutMs !== undefined && {
-			writeLockTimeoutMs: options.sessionWriteLockTimeoutMs,
-		}),
 	});
 	const orchestrations = new OrchestrationStore({
 		db: database.db,

@@ -19,8 +19,9 @@ import {
 	isByteLimit,
 	MAX_BYTE_LIMIT,
 } from "../config/byte-limit.js";
-import type { Db } from "../db/database.js";
+import type { Db, Tx } from "../db/database.js";
 import { artifacts, runs, tasks } from "../db/schema.js";
+import { limitWriteLockWait } from "../db/write-waits.js";
 import {
 	accepting,
 	CHECKED_BY_CREDENTIAL,
@@ -166,6 +167,11 @@ export class ArtifactStore {
 	/** 现在有几个任务的上传在做或者排队（队列用完就删，空闲时是 0）：给测试看队列的条目有没有删干净。 */
 	get pendingTasks(): number {
 		return this.#queues.size;
+	}
+
+	/** 写事务的第一条语句（{@link limitWriteLockWait}）：别的写没有做完时，这一次请求回滚。 */
+	#limitLockWait(tx: Tx): Promise<void> {
+		return limitWriteLockWait(this.deps.db, tx);
 	}
 
 	/**
@@ -363,6 +369,7 @@ export class ArtifactStore {
 				agentModifiedAt,
 			};
 			await this.deps.db.transaction(async (tx) => {
+				await this.#limitLockWait(tx);
 				const [run] = await tx
 					.select({ purgedAt: runs.purgedAt })
 					.from(runs)

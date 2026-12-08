@@ -17,6 +17,7 @@ import type { Actor } from "../actor.js";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
 import { orchestrations, orchestrationVersions, runs } from "../db/schema.js";
+import { limitWriteLockWait } from "../db/write-waits.js";
 import type { FocusRejection } from "../focus/focus-list.js";
 import { copiedFocus, focusFields, replaceFocusItems } from "../focus/focus-settings.js";
 import { copyPresets, SecretsGone } from "../presets/preset-store.js";
@@ -307,12 +308,9 @@ export class OrchestrationStore {
 		return row ? conflict(this.deps.db, row) : { kind: "not_found" };
 	}
 
-	/**
-	 * 会话令牌的写（保存、恢复、复制）：事务里等行锁有上限（超时回滚、HTTP 503），不让没想到的等待变成永远卡住。
-	 * 放在事务的第一条语句。不是会话令牌的写什么都不做。
-	 */
-	async #limitLockWait(tx: Tx, actor: Actor): Promise<void> {
-		if (actor.sessionId !== null) await this.deps.sessions.limitWriteLockWait(tx);
+	/** 写事务的第一条语句（{@link limitWriteLockWait}）：别的写没有做完时，这一次请求回滚、HTTP 503。 */
+	#limitLockWait(tx: Tx): Promise<void> {
+		return limitWriteLockWait(this.deps.db, tx);
 	}
 
 	/**
@@ -397,6 +395,7 @@ export class OrchestrationStore {
 				| { row: OrchestrationRow; changed: ScenarioSetting[]; previousName: string }
 				| Exclude<UpdateResult, { kind: "updated" }>
 			> => {
+				await this.#limitLockWait(tx);
 				const [row] = await tx
 					.select()
 					.from(orchestrations)
@@ -459,6 +458,7 @@ export class OrchestrationStore {
 	 */
 	archive(id: string): Promise<ArchiveResult> {
 		return this.deps.db.transaction(async (tx): Promise<ArchiveResult> => {
+			await this.#limitLockWait(tx);
 			const [row] = await tx
 				.select()
 				.from(orchestrations)
@@ -563,7 +563,7 @@ export class OrchestrationStore {
 			}
 			await this.#sizer.afterClearance("copy");
 			return this.#transaction(async (tx) => {
-				await this.#limitLockWait(tx, actor);
+				await this.#limitLockWait(tx);
 				const [source] = await tx
 					.select()
 					.from(orchestrations)
@@ -709,7 +709,7 @@ export class OrchestrationStore {
 				await this.#sizer.afterClearance("save");
 			}
 			return this.#transaction(async (tx): Promise<SaveVersionResult | typeof STALE> => {
-				await this.#limitLockWait(tx, actor);
+				await this.#limitLockWait(tx);
 				const [orchestration] = await tx
 					.select()
 					.from(orchestrations)
@@ -887,7 +887,7 @@ export class OrchestrationStore {
 			await this.#sizer.afterClearance("restore");
 			return (
 				this.#transaction(async (tx) => {
-					await this.#limitLockWait(tx, actor);
+					await this.#limitLockWait(tx);
 					const [orchestration] = await tx
 						.select()
 						.from(orchestrations)

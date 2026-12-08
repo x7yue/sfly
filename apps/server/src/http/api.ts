@@ -376,7 +376,7 @@ export function buildHttpApi({
 			reply.header("retry-after", Math.max(1, Math.ceil(error.retryAfterMs / 1000)));
 			return sendError(reply, 503, "server_busy", error.message);
 		}
-		// 会话令牌的写等行锁超过上限（src/sessions/session-rows.ts 的 DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS）：事务已经回滚，这一次没有生效，
+		// 请求里的写没等到别的写做完（src/db/write-waits.ts）：事务已经回滚，这一次没有生效，
 		// 让对方稍后重试；不是控制面出错，不写错误日志里的堆栈，只记一行警告。
 		if (isLockTimeout(error)) {
 			request.log.warn("database busy");
@@ -385,7 +385,7 @@ export function buildHttpApi({
 				reply,
 				503,
 				"server_busy",
-				"这一次请求等锁超时（同一个会话或场景上有别的写没有做完），没有生效，请稍后重试",
+				"这一次请求等锁超时（有别的写没有做完），没有生效，请稍后重试",
 			);
 		}
 		// 繁忙类错误（src/db/engine-waits.ts）：事务已经回滚，这一次没有生效。不带 `Retry-After`。

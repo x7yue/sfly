@@ -12,7 +12,7 @@ import type { RunRow, Step } from "../engine/step.js";
 import { readNodeError, readRuns } from "../runs/run-read.js";
 import { sessionNotifyProblem } from "../sessions/session-notify.js";
 import { registeredBots } from "./bot-checks.js";
-import { enqueueFeishuMessage } from "./feishu-queue.js";
+import type { NewFeishuMessage } from "./feishu-queue.js";
 import {
 	type CardColor,
 	type CardElement,
@@ -152,28 +152,35 @@ async function firstFailure(step: Step, run: RunRow): Promise<FirstFailure | und
 	};
 }
 
+/** 准备好、等着入队的一条运行通知。 */
+export interface PreparedRunNotification {
+	message: NewFeishuMessage;
+	runId: string;
+	bot: string;
+}
+
 /**
  * 运行刚结束（在写入最终状态的事务里调用）：读场景当前的运行通知设置，选了机器人而且满足触发条件的（失败，或者
- * 失败和取消），把卡片写进发送队列并在运行上记下发给哪个机器人（提交后由调用方唤醒投递）。成功的运行不发。
- * 机器人已经不存在（或卡片超过 20 KB）时不入队，在运行上记下「未发送」的原因：通知不会拦住运行。
+ * 失败和取消），拼好卡片，返回要入队的消息（入队和在运行上记下发给哪个机器人，由调用方在事务的最后做）。成功的运行不发。
+ * 机器人已经不存在（或卡片超过 20 KB）时不入队，在运行上记下「未发送」的原因：通知不会拦住运行；这时返回 undefined。
  * 这里的任何一步出错（不认识的触发条件、读失败原因、拼卡片）都会抛出：调用方（{@link EngineNotifications.runFinished}）
  * 在保存点里调用它，接住错误、记一条日志，这次不发，运行照常结束。
  */
-export async function enqueueRunNotification(
+export async function prepareRunNotification(
 	step: Step,
 	input: {
 		run: RunRow;
 		status: FinishedStatus;
 		runUrl: string | undefined;
 	},
-): Promise<void> {
+): Promise<PreparedRunNotification | undefined> {
 	const { run, status } = input;
 	const [scenario] = await step.tx
 		.select()
 		.from(orchestrations)
 		.where(eq(orchestrations.id, run.orchestrationId));
 	const bot = scenario?.runNotifyBot;
-	if (!scenario || bot == null) return;
+	if (!scenario || bot == null) return undefined;
 	const sendsOn = SENDS_ON[scenario.runNotifyTrigger];
 	if (sendsOn === undefined) {
 		// 列上有约束，正常写不进别的值；真遇到了（约束被拿掉、旧版本写进来的）也不能让运行结束失败：由调用方记一条日志。
@@ -181,9 +188,9 @@ export async function enqueueRunNotification(
 			`场景 ${scenario.id} 的运行通知触发条件 ${JSON.stringify(scenario.runNotifyTrigger)} 不认识，这次不发`,
 		);
 	}
-	if (!sendsOn.includes(status)) return;
+	if (!sendsOn.includes(status)) return undefined;
 	// SENDS_ON 里没有成功：走到这里的只有失败和取消。
-	if (status === "success") return;
+	if (status === "success") return undefined;
 
 	const record = (notSent: string | null) =>
 		step.tx
@@ -193,13 +200,13 @@ export async function enqueueRunNotification(
 	if (!(await registeredBots(step.tx, run.projectId, [bot])).has(bot)) {
 		// 「未发送：机器人已删除」是规格定下的说法（运行抽屉写成「「<机器人>」机器人已删除」），不用任务日志里的整句。
 		await record("机器人已删除");
-		return;
+		return undefined;
 	}
 	// 会话触发的运行只往会话此刻勾选了的机器人发，发起人此刻还要有「运行」范围（#495）。
 	const refused = await sessionNotifyProblem(step.tx, run, bot);
 	if (refused) {
 		await record(refused.notSent);
-		return;
+		return undefined;
 	}
 	const card = runNotificationCard({
 		title: scenario.runNotifyTitle || scenario.name,
@@ -213,16 +220,18 @@ export async function enqueueRunNotification(
 	});
 	if ("error" in card) {
 		await record(`卡片超过飞书 ${FEISHU_BODY_LIMIT_LABEL} 的上限`);
-		return;
+		return undefined;
 	}
-	await enqueueFeishuMessage(step.tx, {
-		project: run.projectId,
-		botName: bot,
-		source: "run_notification",
+	return {
+		bot,
 		runId: run.id,
-		body: card.body,
-		now: step.now,
-	});
-	await record(null);
-	step.notifications.queued = true;
+		message: {
+			project: run.projectId,
+			botName: bot,
+			source: "run_notification",
+			runId: run.id,
+			body: card.body,
+			now: step.now,
+		},
+	};
 }

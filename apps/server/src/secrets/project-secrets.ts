@@ -10,6 +10,7 @@ import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import { orchestrations, orchestrationVersions, runPresets } from "../db/schema.js";
 import { projectSecrets } from "../db/vault-schema.js";
+import { limitWriteLockWait } from "../db/write-waits.js";
 import { secretRefsIn } from "../orchestrations/secret-defaults.js";
 import { presetRefs } from "../presets/preset-validity.js";
 import type { ProjectId } from "../projects/project-id.js";
@@ -156,6 +157,11 @@ export class ProjectSecrets {
 		this.#key = deps.key;
 	}
 
+	/** 写事务的第一条语句（{@link limitWriteLockWait}）：别的写没有做完时，这一次请求回滚。 */
+	#limitLockWait(tx: Tx): Promise<void> {
+		return limitWriteLockWait(this.deps.db, tx);
+	}
+
 	/** 项目里的密钥，按名字排序；只有名字、设置的时间和人、引用它的地方。 */
 	async list(project: ProjectId): Promise<SecretView[]> {
 		const rows = await this.deps.db
@@ -256,6 +262,7 @@ export class ProjectSecrets {
 	 */
 	delete(project: ProjectId, name: string): Promise<DeleteSecretResult> {
 		return this.deps.db.transaction(async (tx): Promise<DeleteSecretResult> => {
+			await this.#limitLockWait(tx);
 			const [row] = await tx
 				.select({ id: projectSecrets.id })
 				.from(projectSecrets)

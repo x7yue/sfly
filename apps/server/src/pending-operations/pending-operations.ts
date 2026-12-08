@@ -22,6 +22,7 @@ import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import { isStorageError } from "../db/errors.js";
 import { pendingOperations, projectMembers, sessions, users } from "../db/schema.js";
+import { limitWriteLockWait } from "../db/write-waits.js";
 import type { OrchestrationStore } from "../orchestrations/orchestration-store.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { open, seal } from "../secrets/seal.js";
@@ -146,6 +147,11 @@ export class PendingOperations {
 		return this.deps.archives;
 	}
 
+	/** 写事务的第一条语句（{@link limitWriteLockWait}）：别的写没有做完时，这一次请求回滚。 */
+	#limitLockWait(tx: Tx): Promise<void> {
+		return limitWriteLockWait(this.deps.db, tx);
+	}
+
 	/**
 	 * 删掉没有对应的待批准、执行中的操作的归档（启动时和周期清理调；刚写的不动，见 `PendingArchives.sweep`）。返回删了几个。
 	 */
@@ -247,6 +253,7 @@ export class PendingOperations {
 			summary = { state: "unavailable", reason: "calculation_failed" };
 		}
 		const result = await this.deps.db.transaction(async (tx) => {
+			await this.#limitLockWait(tx);
 			const [session] = await tx
 				.select({ status: sessions.status })
 				.from(sessions)
@@ -385,6 +392,7 @@ export class PendingOperations {
 	async reject(sessionId: string, id: string, approver: Access): Promise<PendingOperationDecision> {
 		const result = await this.deps.db.transaction(
 			async (tx): Promise<Refusal | { row: Row; event: PersistedSessionEvent }> => {
+				await this.#limitLockWait(tx);
 				const locked = await this.#lockPending(tx, sessionId, id, approver);
 				if ("refused" in locked) return locked;
 				const [updated] = await tx
@@ -427,6 +435,7 @@ export class PendingOperations {
 		if (app === undefined) throw new Error("待批准的操作还没有接上应用（attach）");
 		const decided = await this.deps.db.transaction(
 			async (tx): Promise<Refusal | { row: Row; event: PersistedSessionEvent; title: string }> => {
+				await this.#limitLockWait(tx);
 				const locked = await this.#lockPending(tx, sessionId, id, approver);
 				if ("refused" in locked) return locked;
 				const lost = await this.#requesterLost(tx, locked.row);
@@ -488,6 +497,7 @@ export class PendingOperations {
 		outcome: Pick<Row, "status" | "resultStatus" | "outcome">,
 	): Promise<boolean> {
 		const done = await this.deps.db.transaction(async (tx) => {
+			await this.#limitLockWait(tx);
 			await tx
 				.select({ id: sessions.id })
 				.from(sessions)

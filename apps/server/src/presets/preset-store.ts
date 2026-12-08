@@ -12,6 +12,7 @@ import type { Actor } from "../actor.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import { orchestrations, orchestrationVersions, runPresets } from "../db/schema.js";
+import { limitWriteLockWait } from "../db/write-waits.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { lockSecrets, type ProjectSecrets } from "../secrets/project-secrets.js";
 import { checkPresetParams, type PresetIssue } from "./preset-input.js";
@@ -233,6 +234,11 @@ export class PresetStore {
 		return issues.length > 0 ? { issues } : checked;
 	}
 
+	/** 写事务的第一条语句（{@link limitWriteLockWait}）：别的写没有做完时，这一次请求回滚。 */
+	#limitLockWait(tx: Tx): Promise<void> {
+		return limitWriteLockWait(this.deps.db, tx);
+	}
+
 	/** 场景的运行预设，按名称排序，对照给出的入口参数声明（预检传入它这次检查用的最新版本）。 */
 	async viewsFor(
 		orchestrationId: string,
@@ -266,6 +272,7 @@ export class PresetStore {
 		actor: Actor,
 	): Promise<CreatePresetResult> {
 		return this.deps.db.transaction(async (tx): Promise<CreatePresetResult> => {
+			await this.#limitLockWait(tx);
 			const head = await lockedHead(tx, orchestrationId);
 			if (!head) return { kind: "not_found" };
 			const badName = nameRejection(input.name);
@@ -299,6 +306,7 @@ export class PresetStore {
 	): Promise<UpdatePresetResult> {
 		try {
 			return await this.deps.db.transaction(async (tx): Promise<UpdatePresetResult> => {
+				await this.#limitLockWait(tx);
 				const head = await lockedHead(tx, orchestrationId);
 				const saved = head && (await findPreset(tx, orchestrationId, presetId, { lock: true }));
 				if (!head || !saved) return { kind: "not_found" };
@@ -356,6 +364,7 @@ export class PresetStore {
 		actor: Actor,
 	): Promise<CopyPresetResult> {
 		return this.deps.db.transaction(async (tx): Promise<CopyPresetResult> => {
+			await this.#limitLockWait(tx);
 			const head = await lockedHead(tx, orchestrationId);
 			const source = head && (await findPreset(tx, orchestrationId, presetId));
 			if (!head || !source) return { kind: "not_found" };

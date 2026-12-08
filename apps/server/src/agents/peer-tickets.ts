@@ -13,6 +13,7 @@ import {
 import { eq, lt, sql } from "drizzle-orm";
 import type { Db } from "../db/database.js";
 import { peerTicketKeys } from "../db/peer-ticket-schema.js";
+import { limitWriteLockWait } from "../db/write-waits.js";
 
 /** 票据里 `typ` 的值：和别的 JWT 区分开（RFC 8725 §3.11）。 */
 export const PEER_TICKET_TYPE = "sfly-peer+jwt";
@@ -308,6 +309,7 @@ export async function rotatePeerKey(
 	const retiresAt = revokeOld ? now : new Date(activatesAt.getTime() + TICKET_MAX_MS);
 	const key = generate(vaultKey, activatesAt, now);
 	await db.transaction(async (tx) => {
+		await limitWriteLockWait(db, tx);
 		// 先让所有轮换者排队、再读再数：后到的事务要看得到前一个事务刚插入的那一行。
 		await tx.execute(
 			sql`select pg_advisory_xact_lock(hashtextextended(${"sfly:peer_ticket_keys:rotate"}, 0))`,

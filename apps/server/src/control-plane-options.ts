@@ -206,6 +206,6 @@ export interface ControlPlaneOptions extends FeishuClientOptions {
 	passwordGate?: PasswordGateOptions;
 	/** 打开着的事件流多久重新检查一次它的凭据（毫秒，src/http/api.ts），默认 30 秒；测试里调小。 */
 	streamRecheckMs?: number;
-	/** 会话令牌的写（触发、保存、恢复、复制）的事务里等行锁最多等多久（毫秒，src/sessions/session-store.ts），默认 5 秒；测试里调小。 */
+	/** 请求里的写事务等别的写多久（毫秒，src/db/write-waits.ts）；测试里调小。 */
 	sessionWriteLockTimeoutMs?: number;
 }
