@@ -33,6 +33,7 @@ import { addressOptionProblems, gatewayUrlFrom } from "./config/url-setting.js";
 import type { ControlPlaneOptions } from "./control-plane-options.js";
 import { openDatabase } from "./db/database.js";
 import { configureEngineWaits } from "./db/engine-waits.js";
+import { OrphanReaper, reaperConnection } from "./db/orphan-reaper.js";
 import { configureWriteLockTimeout } from "./db/write-waits.js";
 import { loadUserDocs } from "./docs/user-docs.js";
 import { loadClientTarballs } from "./downloads/client-tarballs.js";
@@ -49,6 +50,7 @@ import { FeishuDelivery } from "./feishu/feishu-delivery.js";
 import { TaskNotifications } from "./feishu/task-notifications.js";
 import { sealWebhookUrls } from "./feishu/webhook-vault.js";
 import { startAgentGateway } from "./gateway/agent-gateway.js";
+import { AuthSlots } from "./gateway/auth-slots.js";
 import { safeErrorCode } from "./gateway/safe-error-code.js";
 import { SourceLogLimit } from "./gateway/source-log-limit.js";
 import { buildHttpApi } from "./http/api.js";
@@ -113,6 +115,8 @@ export interface ControlPlane {
 	readonly engineMutex: Pick<Mutex, "run">;
 	/** 历史运行的后台迁移（#503）：测试直接做一轮、读进度。 */
 	readonly historyRuns: Pick<HistoryRuns, "sweep" | "progress">;
+	/** 日志和产物的保留期清理（#18）：测试直接做一轮。 */
+	readonly retention: Pick<Retention, "sweep">;
 	/** 造批准执行的票据（#496，测试用：证明票据只能用一次、只认说好的接口，外面伪造不出来）。 */
 	readonly approvals: { issue(grant: ApprovalGrant): string };
 	/** 清理待批准的发布留下的归档（#496，周期清理的那一步；测试直接做一轮）：返回删了几个。 */
@@ -278,6 +282,10 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		mutex,
 		version,
 		...(options.minAgentVersion === undefined ? {} : { minAgentVersion: options.minAgentVersion }),
+		...(options.installStatusTimers === undefined
+			? {}
+			: { installStatusTimers: options.installStatusTimers }),
+		onError: logError,
 	});
 	// 项目的工作台（`projects.workbench_agent`，#549）：登记在引擎的锁里和连接的登记互斥；任何项目登记了工作台，Hello 就只认 Agent 凭据。
 	const workbench = new ProjectWorkbench({ db: database.db, mutex });
@@ -357,6 +365,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		db: database.db,
 		clock,
 		retentionDays: options.metricRetentionDays,
+		onPostponed: () => logError("sfly: 指标的清理推迟到下一轮"),
 	});
 	const metrics = new TaskMetrics({
 		secrets: (runId, work) => logs.withRunSecrets(runId, work),
@@ -474,6 +483,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		dataDir: options.dataDir,
 		retentionDays: options.retentionDays,
 		purgeWaitMs: options.purgeWaitMs,
+		onPostponed: (runId) => logError(`sfly: 保留期清理推迟了运行 ${runId}`),
 		deletingVault: (runId, work) => runSecrets.deleting(runId, work),
 	});
 	// 历史运行的后台迁移（#503）：分批做，不阻塞启动；成功的只记数量，失败的记运行 ID 和原因、下一轮再试。
@@ -682,6 +692,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	// 握手之前超限的日志的限频（同一个来源地址 10 秒一行，最多记 1000 个来源）。
 	const tooLargeLog = new SourceLogLimit(10_000, 1000);
 	const belowMinimumLog = new SourceLogLimit(10 * 60_000, 1000);
+	const limitedLog = new SourceLogLimit(10_000, 1000);
 	// 握手之前被拒绝、关闭的连接（时限到了、连接数超限，#724）：没有认证，可以不停地重复，所以按「原因加来源地址」限频，同样 10 秒一行。
 	const refusedLog = new SourceLogLimit(10_000, 1000);
 	// 被拒绝的握手：同一台 10 秒一行。
@@ -695,6 +706,12 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		logError(`sfly: 接受连接时出错（${code}），这一次连接没有建立${skipped}`);
 	};
 	api.server.on("error", acceptError);
+	const authSlots = options.agentAuthSlots ?? new AuthSlots();
+	const orphanReaper = new OrphanReaper({
+		gate: authSlots.gate,
+		open: reaperConnection(options.databaseUrl),
+		onLog: (message) => logError(`sfly: ${message}`),
+	});
 	let gateway: Awaited<ReturnType<typeof startAgentGateway>>;
 	try {
 		gateway = await startAgentGateway({
@@ -711,6 +728,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 				logError(`sfly: 拒绝了 Agent ${agent}（来源地址 ${source}）的握手：${message}${skipped}`);
 			},
 			handshakeTimers: options.agentHandshakeTimers,
+			authSlots,
+			connectionBudget: options.agentConnectionBudget,
 			maxConnections: options.agentMaxConnections,
 			maxPrehandshakePerSource: options.agentMaxPrehandshakePerSource,
 			// 只写原因和来源地址（没有认证、不知道是谁），不带任何内容；同一个来源同一个原因 10 秒写一行，带上省掉的次数。
@@ -723,6 +742,9 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 					handshake_timeout: "没有在时限内完成握手，关闭这条连接",
 					too_many_connections: "被拒绝：Agent 网关的连接数已到上限",
 					too_many_unauthenticated_from_source: "被拒绝：这个来源地址上还没完成握手的连接太多",
+					connection_budget_full: "被拒绝：控制面暂时繁忙",
+					request_expired: "没有完成握手，关闭这条请求",
+					auth_expired: "没有完成握手，关闭这条请求",
 				}[reason];
 				logError(`sfly: 来源地址 ${source} 的连接（握手之前）${what}${skipped}`);
 			},
@@ -758,6 +780,20 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 				if (admitted === undefined) return;
 				if (logger) printWarning(`sfly: 项目 ${project} 的${message}`);
 			},
+			// 不带任务编号、键和值；同一台 Agent 的同一种情况不重复写，跳过的次数带在下一行里。
+			onListLimited: ({ project, agent, what }) => {
+				const admitted = limitedLog.admit(`${project}/${agent} ${what}`, clock.now().getTime());
+				if (admitted === undefined || !logger) return;
+				const skipped =
+					admitted.suppressed > 0 ? `（之前还有 ${admitted.suppressed} 次没有写）` : "";
+				const text = {
+					running_tasks: "上报的运行中的任务超过上限，多出的当作没有上报",
+					action_events: "动作事件超过上限，多出的已丢弃",
+					action_fields: "动作字段超过上限，多出的已丢弃",
+					metric_labels: "指标点的标签个数超过上限，这些点已丢弃",
+				}[what];
+				printWarning(`sfly: 项目 ${project} 的 Agent ${agent}：${text}${skipped}`);
+			},
 			// 日志、进度、指标、ctx.notify 的通知、动作摘要和安装状态不改变运行状态，不经过引擎（src/logs/task-logs.ts、
 			// src/metrics/task-metrics.ts、src/feishu/task-notifications.ts、src/actions/task-actions.ts、src/agents/agent-hub.ts）。
 			handler: {
@@ -785,6 +821,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			onError: sessionError,
 		});
 	} catch (error) {
+		await orphanReaper.close();
 		feishuDelivery.close();
 		await feishu.close();
 		await api.close();
@@ -906,6 +943,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		await metricRetention.idle();
 		hub.closeAll();
 		await gateway.close();
+		await orphanReaper.close();
 		// 正常关闭时写入内存里尚未写库的指标。
 		await metrics.close().catch(fail("metric flush"));
 		// 等待已排队的状态变更（例如 Agent 下线）落库后再关闭连接池。
@@ -930,6 +968,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		engine,
 		engineMutex: mutex,
 		historyRuns,
+		retention,
 		sweepPendingArchives: async () => (await api.pendingOperations?.sweepArchives()) ?? 0,
 		approvals: {
 			issue: (grant) => {

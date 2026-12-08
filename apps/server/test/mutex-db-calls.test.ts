@@ -24,8 +24,10 @@ const REAL: Registries = {
 		"src/engine/dispatch-protocol.ts:MissedHeartbeats.reset": `${LATER}：清掉记录，只改内存`,
 		"src/agents/agent-hub.ts:AgentConnection.heartbeat": `${LATER}：把连接标为准备好，只改内存`,
 		"src/sessions/session-events.ts:SessionEvents.announce": `${LATER}：交给会话的推送链（void），不等它`,
+		"src/agents/install-status-writer.ts:InstallStatusWriter.#forgotten": `${LATER}：连接结束后放下它没写的安装状态、接着处理别的连接的，不等它`,
 	},
 	members: {
+		"src/agents/agent-auth.ts:now": "没有数据库：读时钟",
 		"src/engine/step.ts:ChainDriver.event": `${LATER}：派发的后续事件，自己进 Mutex.run；只在 void 里另起、不等它`,
 		"src/engine/step.ts:Step.beforeCommit":
 			"事务提交之前在这个 step 的事务里做：数据库操作都经 step.tx，不进 Mutex.run",
@@ -34,8 +36,9 @@ const REAL: Registries = {
 		"src/runs/run-read.ts:plans": "没有数据库：内存里的函数表",
 		"src/secrets/run-secrets.ts:InStep.afterCommit": `${LATER}：回调放进提交之后的列表`,
 		"src/orchestrations/orchestration-store.ts:AfterCommit.announce": `${LATER}：回调放进提交之后的列表`,
-		"src/gateway/agent-gateway.ts:{}.session:context.values.get(handshakeExpiredKey)":
-			"没有数据库：握手是否还有效的判断，只读内存",
+		"src/gateway/agent-gateway.ts:valid": "没有数据库：握手是否还有效的判断，只读内存",
+		"src/agents/agent-hub.ts:AgentConnection.onClosed":
+			"没有数据库：连接第一次关闭时放下它没写的安装状态（attach 里给的），只改内存",
 		"src/sse/topics.ts:Topics.#listeners": `${LATER}：订阅者（SSE 推送）收到通知后另起读库（void、serial），不等它`,
 		"src/engine/dispatch-hooks.ts:DispatchHooks.*":
 			"测试钩子：生产里不传（control-plane-options.ts 的 dispatchHooks 只有测试给）",
@@ -102,6 +105,7 @@ describe("关键处理和事务", () => {
 		expect(scan.referencedIn(WAITS_FILE, "limitEngineWaits")).toEqual([ENGINE_TRANSACTION]);
 		expect(scan.referencedIn("src/db/transaction-context.ts", "withBorrowLimit")).toEqual([
 			ENGINE_TRANSACTION,
+			"src/db/auth-transaction.ts:authTransaction",
 		]);
 	});
 });

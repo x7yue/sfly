@@ -956,7 +956,7 @@ describe("值是对象或数组的 json 类型 secret 参数", () => {
 						]);
 						await agent.succeed(a, { echoed: value, text: `x ${printed} y` });
 						const b = await agent.nextAssign();
-						await agent.fail(b, `bad ${printed}`, undefined, undefined, `load 第 3 行 ${printed}`);
+						await agent.fail(b, `bad ${printed}`, undefined, undefined, "load 第 3 行");
 
 						// 日志存下了两行（不能因为打码出错丢日志），第一行已打码。
 						expect(await logTexts(api, a.taskId, 2), name).toEqual([

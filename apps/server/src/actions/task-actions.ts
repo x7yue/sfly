@@ -148,13 +148,16 @@ export class TaskActions {
 						status: tasks.status,
 					},
 					purgedAt: runs.purgedAt,
+					purgeStartedAt: runs.purgeStartedAt,
 					current: taskActionSummaries.currentAction,
 				})
 				.from(tasks)
 				.innerJoin(runs, eq(runs.id, tasks.runId))
 				.leftJoin(taskActionSummaries, eq(taskActionSummaries.taskId, tasks.id))
 				.where(eq(tasks.id, taskId));
-			return row && { ...reportTask(row.task, row.purgedAt), current: row.current };
+			return (
+				row && { ...reportTask(row.task, row.purgedAt ?? row.purgeStartedAt), current: row.current }
+			);
 		};
 		// 准入（`reports/report-admission.ts`）：任务已经不在执行时不再更新（和明细一样，之后才到的只可能是断线补发），摘要停在
 		// 任务结束前的最后一份；这里先看一眼省掉打码，写入前在事务里再确认一次。拿着运行的闸门写：加密副本已经删除时丢弃、计数。
@@ -217,6 +220,7 @@ export class TaskActions {
 						agentName: tasks.agentName,
 					},
 					purgedAt: runs.purgedAt,
+					purgeStartedAt: runs.purgeStartedAt,
 					details: tasks.actionDetails,
 					rev: tasks.actionRev,
 					capped: tasks.actionCapped,
@@ -226,7 +230,7 @@ export class TaskActions {
 				.where(eq(tasks.id, taskId));
 			return (
 				row && {
-					...reportTask(row.task, row.purgedAt),
+					...reportTask(row.task, row.purgedAt ?? row.purgeStartedAt),
 					details: row.details,
 					rev: row.rev,
 					capped: row.capped,
@@ -353,6 +357,7 @@ export class TaskActions {
 				runId: tasks.runId,
 				rev: tasks.actionRev,
 				purgedAt: runs.purgedAt,
+				purgeStartedAt: runs.purgeStartedAt,
 				names: sql<ActionNameCount[] | null>`${taskActionSummaries.summary} -> 'names'`,
 				cappedAt: sql<string | null>`${taskActionSummaries.summary} ->> 'capped_at'`,
 			})
@@ -362,7 +367,7 @@ export class TaskActions {
 			.where(eq(tasks.id, taskId));
 		if (!task) return undefined;
 		const empty = { task_id: taskId, actions: [], before: null, count_only: [], rev: task.rev };
-		if (task.purgedAt !== null) return { ...empty, expired: true };
+		if (task.purgedAt !== null || task.purgeStartedAt !== null) return { ...empty, expired: true };
 		const { before, limit, name, failed } = request;
 		const [rows, dropped] = await Promise.all([
 			db
@@ -560,6 +565,7 @@ export class TaskActions {
 				...TASK_END_COLUMNS,
 				actionCapped: tasks.actionCapped,
 				purgedAt: runs.purgedAt,
+				purgeStartedAt: runs.purgeStartedAt,
 				summary: taskActionSummaries.summary,
 			})
 			.from(tasks)
@@ -572,7 +578,7 @@ export class TaskActions {
 				end: taskEndOf(row),
 				summary: row.summary,
 				actionCapped: row.actionCapped,
-				expired: row.purgedAt !== null,
+				expired: row.purgedAt !== null || row.purgeStartedAt !== null,
 			}
 		);
 	}

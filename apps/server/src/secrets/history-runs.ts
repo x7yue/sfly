@@ -207,6 +207,7 @@ export class HistoryRuns {
 				maskedOnWrite: runs.maskedOnWrite,
 				params: runs.params,
 				purgedAt: runs.purgedAt,
+				purgeStartedAt: runs.purgeStartedAt,
 				document: orchestrationVersions.document,
 			})
 			.from(runs)
@@ -226,7 +227,15 @@ export class HistoryRuns {
 			.where(eq(chainInstances.runId, runId));
 		const secrets = secretValues(run.document, chains);
 		const oversize = secrets.oversize;
-		await this.#maskContent(tx, runId, run.document, run.purgedAt, chains, secrets, files);
+		await this.#maskContent(
+			tx,
+			runId,
+			run.document,
+			run.purgedAt ?? run.purgeStartedAt,
+			chains,
+			secrets,
+			files,
+		);
 		for (const chain of chains) {
 			const params = maskParams(
 				chain.params,

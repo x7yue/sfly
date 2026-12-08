@@ -2,6 +2,7 @@
 // 派发前控制面比较两者，不满足时任务以 env_error 失败、提示升级 Agent。触发前预检比较的是控制面版本：控制面只给
 // 同版本的 Agent 派任务（ADR 0014），旧 Agent 会先自更新到控制面的版本，所以提示如实写控制面版本、请升级控制面。
 // 早于 #79 构建的节点包没有这个字段，行为不变（其余测试里的节点包都没有它）。
+import { InstallState } from "@sfly/proto";
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
@@ -73,6 +74,50 @@ describe("最低 SDK 版本", () => {
 		expect((await api.run(runId)).status).toBe("failed");
 		// 版本不满足时在校验输入之前就失败：尝试上没有记输入。
 		expect((await api.node(runId, "p")).attempts[0]?.inputs).toBeNull();
+	});
+
+	it("开发模式加载的节点包在连接之后才上报时，同样按它需要的 SDK 版本以 env_error 失败", async () => {
+		// 1188-I8
+		await start();
+		const metadata = packageMetadata({ name: "demo-dev", version: "dev", requires_sdk: ">=1.1" });
+		const agent = await connect({ name: "agent-a" });
+		agent.send({
+			case: "install",
+			value: {
+				package: "demo-dev",
+				version: "dev",
+				state: InstallState.INSTALLED,
+				devPackages: [
+					{ name: "demo-dev", source: "/src/demo-dev", metadataJson: JSON.stringify(metadata) },
+				],
+			},
+		});
+		await agent.sync();
+		const runId = await api.triggerOk(await api.orchestrationWith(document("demo-dev", "dev")));
+
+		await eventually(async () => {
+			const node = await api.node(runId, "p");
+			expect(node.status).toBe("failed");
+			expect(node.error?.kind).toBe("env_error");
+			expect(node.error?.message).toBe(
+				"节点包 demo-dev@dev 需要 SDK >=1.1，Agent agent-a 的版本是 1.0.0：请升级 Agent",
+			);
+		});
+		await agent.expectNoAssign();
+	});
+
+	it("开发模式加载的节点包上报的元信息不可用时，照常派发", async () => {
+		// 1188-I8
+		await start();
+		const agent = await connect({
+			name: "agent-a",
+			devPackages: [{ name: "demo-dev", source: "/src/demo-dev", metadataJson: "不是 JSON" }],
+		});
+		const runId = await api.triggerOk(await api.orchestrationWith(document("demo-dev", "dev")));
+
+		const assign = await agent.nextAssign();
+		await agent.succeed(assign, {});
+		await eventually(async () => expect((await api.node(runId, "p")).status).toBe("success"));
 	});
 
 	it("满足要求时照常派发", async () => {

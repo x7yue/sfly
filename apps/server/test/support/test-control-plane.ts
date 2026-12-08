@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import pg from "pg";
 import { Agent } from "undici";
 import packageJson from "../../package.json" with { type: "json" };
+import type { InstallStatusTimers } from "../../src/agents/install-status-writer.js";
 import type { Clock } from "../../src/clock.js";
 import {
 	type ControlPlane,
@@ -65,6 +66,12 @@ export interface TestControlPlane {
 
 const portOf = (url: string) => Number(new URL(url).port);
 
+// 安装状态的上报马上记下来；要看连续上报怎么记的测试自己给。
+const PROMPT_INSTALL_STATUS: InstallStatusTimers = {
+	set: (callback) => setTimeout(callback, 0).unref(),
+	clear: (handle) => clearTimeout(handle as NodeJS.Timeout),
+};
+
 /**
  * 在独立的临时数据库和临时数据目录上启动一个真实的控制面，HTTP 与 gRPC 都监听随机端口。
  * 默认注入 ManualClock，可以传入自己的时钟；agentToken 为共享注册令牌（默认不校验）。
@@ -108,6 +115,7 @@ export async function startTestControlPlane(
 		| "artifactUploadIdleMs"
 		| "retentionDays"
 		| "purgeWaitMs"
+		| "retentionSweepIntervalMs"
 		| "metricRetentionDays"
 		| "leaseMs"
 		| "sseHeartbeatMs"
@@ -151,6 +159,7 @@ export async function startTestControlPlane(
 		| "agentHandshakeTimeoutMs"
 		| "agentHandshakeMaxBytes"
 		| "agentHandshakeTimers"
+		| "installStatusTimers"
 		| "agentMaxConnections"
 		| "agentMaxPrehandshakePerSource"
 		| "welcomeMaxBytes"
@@ -240,6 +249,7 @@ export async function startTestControlPlane(
 			agentHandshakeTimeoutMs: options.agentHandshakeTimeoutMs,
 			agentHandshakeMaxBytes: options.agentHandshakeMaxBytes,
 			agentHandshakeTimers: options.agentHandshakeTimers,
+			installStatusTimers: options.installStatusTimers ?? PROMPT_INSTALL_STATUS,
 			agentMaxConnections: options.agentMaxConnections,
 			agentMaxPrehandshakePerSource: options.agentMaxPrehandshakePerSource,
 			welcomeMaxBytes: options.welcomeMaxBytes,
@@ -247,7 +257,7 @@ export async function startTestControlPlane(
 			scenarioSizeHooks: options.scenarioSizeHooks,
 			engineWaits: options.engineWaits,
 			// 保留期清理也调快（只按注入的时钟判断是否到期）。
-			retentionSweepIntervalMs: 20,
+			retentionSweepIntervalMs: options.retentionSweepIntervalMs ?? 20,
 			// 历史运行的后台迁移默认不自己跑（很多测试直接写库造「之前的运行」，看读取时打码）：要它的测试直接调 `historyRuns.sweep()`。
 			historyRunsSweepIntervalMs: 2_000_000_000,
 			// 飞书发送队列的周期扫描同样调快。

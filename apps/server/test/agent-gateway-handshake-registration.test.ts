@@ -157,8 +157,11 @@ describe("握手在登记前失效：同名的旧连接不能被动", () => {
 	it("握手超时发生在认证之后、登记期间：旧连接仍然在线、还能收消息（不被替换、不被关闭）", async () => {
 		const { agent, conn } = await oldOnline();
 		const { release, handshake } = await newHandshakeHeldInRegistration();
-		// 新握手的计时器是最后登记的那个：时限到了，连接被关。
-		timers.at(-1)?.callback();
+		// 新握手超时，连接被关。
+		timers
+			.filter((entry) => !entry.cleared)
+			.at(-1)
+			?.callback();
 		release();
 		await expect(handshake).rejects.toBeDefined();
 		await oldStillServing(agent, conn);
