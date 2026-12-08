@@ -1,14 +1,9 @@
 import type { ResolveBudget } from "@sfly/orchestration";
-import {
-	lockedVersion,
-	type ParamDeclaration,
-	SECRET_MASK,
-	type StoredOrchestrationDocument,
-} from "@sfly/schema";
+import { type ParamDeclaration, SECRET_MASK, type StoredOrchestrationDocument } from "@sfly/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Tx } from "../db/database.js";
 import { agents, orchestrations, orchestrationVersions } from "../db/schema.js";
-import { agentFor, planRun, type RunPlan } from "../engine/chain.js";
+import { planRun, type RunPlan } from "../engine/chain.js";
 import { fillParams, placeholderParams, withPresetValues } from "../engine/params.js";
 import type { RunRow } from "../engine/step.js";
 import { findPreset, PRESET_NOT_FOUND } from "../presets/preset-store.js";
@@ -30,6 +25,8 @@ import {
 	staticAgentUses,
 } from "./granted-agents.js";
 import { nodeTypesOf, type ParamsCheck, type Preflight } from "./preflight.js";
+import { secretRefProblems } from "./secret-refs.js";
+import { type VersionConflict, versionConflicts } from "./version-conflicts.js";
 import {
 	planFor,
 	presetSecretsToResolve,
@@ -71,15 +68,6 @@ export interface TriggerRejection {
 	approvableAgents?: string[];
 	/** 预检因为版本冲突（`package_version_in_use`）阻断时，要记下的拒绝（不进响应，`engine.ts` 的 trigger 写进库）。 */
 	versionConflicts?: VersionConflict[];
-}
-
-/** 预检阻断的一次版本冲突：哪个项目、哪台 Agent、哪个节点包的哪个版本，和给用户的说明。 */
-interface VersionConflict {
-	projectId: ProjectId;
-	agentName: string;
-	package: string;
-	version: string;
-	message: string;
 }
 
 /** 可以触发：运行用什么版本、什么计划、什么入口参数，以及运行上记下的预设。 */
@@ -150,27 +138,6 @@ function reject(
 	return details === undefined
 		? { ok: false, status, code, message }
 		: { ok: false, status, code, message, details };
-}
-
-/** 预检的问题里版本冲突的那些：按问题指到的节点得出 Agent、节点包和版本（`preflight.ts` 的 `versionsInUseProblems`）。 */
-function versionConflicts(
-	projectId: ProjectId,
-	doc: StoredOrchestrationDocument,
-	problems: readonly { code: string; message: string; node_id?: string }[],
-): VersionConflict[] {
-	return problems.flatMap((p) => {
-		const node = doc.nodes.find((n) => n.id === p.node_id);
-		if (p.code !== "package_version_in_use" || node?.kind !== "package") return [];
-		return [
-			{
-				projectId,
-				agentName: agentFor(doc, node),
-				package: node.package,
-				version: lockedVersion(doc.packages, node.package) ?? "",
-				message: p.message,
-			},
-		];
-	});
 }
 
 const invalidOrchestration = (problems: readonly { message: string }[]) =>
@@ -276,24 +243,18 @@ async function resolveSecretRefs(
 		);
 		return reject(400, SECRETS_WITHHELD, problems.join("; "), problems);
 	}
-	const locked = refs.find(([param]) => presetParams.includes(param));
-	if (locked) {
+	const checked = secretRefProblems(refs, declarations, presetParams, request.params);
+	if (checked && "locked" in checked) {
 		return reject(
 			400,
 			"preset_param_locked",
-			`参数 ${locked[0]} 由运行预设固定，请求里不要引用密钥给它`,
-			{ param: locked[0] },
+			`参数 ${checked.locked[0]} 由运行预设固定，请求里不要引用密钥给它`,
+			{ param: checked.locked[0] },
 		);
 	}
-	const problems = refs.flatMap(([param]) => {
-		if (!declarations.some((d) => d.name === param))
-			return [`参数 ${param} 没有声明，不能引用密钥`];
-		if (Object.hasOwn(request.params, param)) {
-			return [`参数 ${param} 不能同时在 params 里给值、又在 secret_refs 里引用密钥`];
-		}
-		return [];
-	});
-	if (problems.length > 0) return reject(400, "invalid_params", problems.join("; "), problems);
+	if (checked) {
+		return reject(400, "invalid_params", checked.problems.join("; "), checked.problems);
+	}
 	const found = await secrets.values(tx, project, [...new Set(refs.map(([, name]) => name))]);
 	const missing = refs.filter(([, name]) => !found.has(name));
 	if (missing.length > 0) {
