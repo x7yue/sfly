@@ -2,7 +2,7 @@
  * 和 `JSON.stringify(value)` 写出同样的文字（键按 `Object.keys` 的顺序，值写不出来的键不写、数组里的项写成 null，
  * 整个值写不出来时是 undefined）。值是从 JSON 读来的，不处理 `toJSON`。
  */
-export function jsonText(root: unknown): string | undefined {
+function jsonText(root: unknown): string | undefined {
 	if (unwritable(root)) return undefined;
 	const todo: ({ text: string } | { value: unknown })[] = [{ value: root }];
 	const out: string[] = [];
