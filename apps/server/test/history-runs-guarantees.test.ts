@@ -323,7 +323,7 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 			expect(await readFile(file, "utf8")).not.toContain(LATE);
 		});
 
-		it("保留期清理已经开始处理的运行：库里照常打码；日志文件不再改写，读日志、日志流和运行摘要只显示已过期", async () => {
+		it("保留期清理处理的运行：库里照常打码；日志文件不再改写，读日志、日志流和运行摘要只显示已过期", async () => {
 			const { runId, sa } = await finishedHistoryRun(api, agent);
 			const [row] = await query<{ log_path: string }>("select log_path from tasks where id = $1", [
 				sa.taskId,
@@ -342,14 +342,11 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 				expect(JSON.parse(runPage)).toMatchObject({ expired: true, lines: [] });
 				expect(summary.failed_tasks[0]?.logs).toMatchObject({ expired: true, lines: [] });
 				const stream = await SseClient.open(cp, `/tasks/${sa.taskId}/logs/events`);
-				await new Promise((resolve) => setTimeout(resolve, 300));
-				const events = stream.received.filter(
-					(e) =>
-						e.event !== "time" &&
-						!(e.event === "logs" && (e.data as { lines: unknown[] }).lines.length === 0),
-				);
+				// 已过期的日志流一定会发一个没有内容的 logs 事件：等到它，就是流上这次连接的全部内容。
+				const empty = await stream.next("logs");
 				stream.close();
-				expect(events).toEqual([]);
+				expect(empty.data).toMatchObject({ lines: [] });
+				expect(stream.received.filter((e) => e.event !== "time")).toEqual([empty]);
 				for (const text of [taskPage, runPage, JSON.stringify(summary.failed_tasks)]) {
 					expect(text).not.toContain(LATE);
 				}

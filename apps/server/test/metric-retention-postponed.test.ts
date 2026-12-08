@@ -1,5 +1,5 @@
-// 指标清理暂时做不了（分区或运行正被占用、删分区没有成功）时，这一轮什么都不改，之后的下一轮可以完成；别处的指标写入不受影响。
-// 清理用自己的时钟和实例（控制面自己的清理用的是另一个时钟，不会到期）；用另外的数据库连接占着分区或运行，做出暂时做不了的情况。
+// 指标清理推迟或没有完成时，运行的指标摘要和过期状态保持原样，下一次清理可以完成；别处的指标写入照常完成。
+// 清理用自己的时钟和实例，不是控制面自带的那一个。
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openDatabase } from "../src/db/database.js";
@@ -29,7 +29,7 @@ const latch = () => {
 	return { opened, open };
 };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-/** 一件本该很快有结果的事：卡住时尽早失败（这个上限只用来判失败，不是通过的条件）。 */
+/** 一件本该有结果的事：卡住时失败。 */
 const promptly = <T>(promise: Promise<T>, what: string, ms = 20_000): Promise<T> =>
 	Promise.race([
 		promise,
@@ -44,7 +44,7 @@ const reasonOf = (error: unknown): string =>
 		: String(error);
 const OLD_PARTITION = "metric_segments_20260101";
 
-/** 一个控制面、一个假 Agent 和自己的数据库连接；每组用例各用一套（分区删了就没有了）。 */
+/** 一个控制面、一个假 Agent 和自己的数据库连接；每组用例各用一套。 */
 function useEnvironment() {
 	const env = {} as {
 		cp: Awaited<ReturnType<typeof startTestControlPlane>>;
@@ -70,7 +70,7 @@ function useEnvironment() {
 	});
 	const postponed: number[] = [];
 
-	/** 清理的实例：时钟在较晚的一天，更早那一天的分区和结束在那一天的运行都已过期。 */
+	/** 清理的实例：时钟在较晚的一天，更早那一天结束的运行都已过期。 */
 	const retention = (now = "2026-02-15T00:00:00.000Z") =>
 		new MetricRetention({
 			db: env.database.db,
@@ -99,7 +99,7 @@ function useEnvironment() {
 	const summaryView = async (runId: string) =>
 		(await (await env.cp.fetch(`/runs/${runId}/metrics/summary`)).json()) as { expired: boolean };
 
-	/** 一个运行，上报一个指标点并成功结束：更早那一天的分区里有它的数据，摘要也写好了。 */
+	/** 一个运行，上报一个指标点并成功结束，摘要写好了。 */
 	const finishedRun = async () => {
 		const api = new ApiClient(env.cp);
 		const runId = await api.triggerOk(await api.orchestrationWith(DOC));
@@ -109,7 +109,7 @@ function useEnvironment() {
 		await eventually(async () => expect(await summaries(runId)).toBeGreaterThan(0));
 		return runId;
 	};
-	/** 一个还在运行、已经上报了指标点的运行：结束时才写库（见 `finishing`）。 */
+	/** 一个还在运行、已经上报了指标点的运行。 */
 	const runningRun = async () => {
 		const api = new ApiClient(env.cp);
 		const runId = await api.triggerOk(await api.orchestrationWith(DOC));
@@ -117,7 +117,7 @@ function useEnvironment() {
 		env.agent.metrics(task, [["tps", Math.floor(env.cp.clock.now().getTime() / 1000) + 1, 10]]);
 		return { runId, task };
 	};
-	/** 有几个数据库连接正在等（`advisory`：指标写入在等清理；`relation`：清理在等分区）。 */
+	/** 数据库里有几个连接在等待。 */
 	const waitingOn = async (lock: "advisory" | "relation") =>
 		(
 			await env.database.pool.query(
@@ -153,10 +153,10 @@ function useEnvironment() {
 	};
 }
 
-describe("指标清理暂时做不了", () => {
+describe("指标清理推迟后下次完成", () => {
 	const t = useEnvironment();
 
-	it("要删的分区暂时用不了：这一轮什么都没改；这期间的指标写入等到这一轮放弃之后照常完成；之后的下一轮做完", async () => {
+	it("指标清理推迟：这一次没有改动任何指标，同时结束的运行照常写入指标；下一次清理完成", async () => {
 		const old = await t.finishedRun();
 		const live = await t.runningRun();
 		expect(await t.partitions()).toContain(OLD_PARTITION);
@@ -167,12 +167,12 @@ describe("指标清理暂时做不了", () => {
 		let finishing: Promise<unknown> = Promise.resolve();
 		try {
 			const sweeping = t.retention().sweep();
-			// 清理在等分区；这时这个运行结束，它的指标写入也在等，要等到清理放弃。
+			// 清理进行时，另一个运行结束。
 			await eventually(async () => expect(await t.waitingOn("relation")).toBeGreaterThan(0));
 			finishing = t.env.agent.succeed(live.task);
 			await eventually(async () => expect(await t.waitingOn("advisory")).toBeGreaterThan(0));
 			expect(await t.summaries(live.runId)).toBe(0);
-			await promptly(sweeping, "指标清理"); // 分区一直被占着：清理自己放弃，不是等到占用结束
+			await promptly(sweeping, "指标清理"); // 这一次清理推迟，不会一直等下去
 			expect(t.postponed.length).toBe(before + 1);
 
 			expect(await t.partitions()).toContain(OLD_PARTITION);
@@ -196,13 +196,13 @@ describe("指标清理暂时做不了", () => {
 	}, 60_000);
 });
 
-describe("指标清理删分区没有成功", () => {
+describe("指标清理没有完成", () => {
 	const t = useEnvironment();
 
-	it("删分区失败：指标摘要、过期状态和旧分区都保持原样（没有只做了一半）；解除之后的下一轮做完", async () => {
+	it("指标清理没有完成：指标摘要和过期状态保持原样；下一次清理完成", async () => {
 		const runId = await t.finishedRun();
 		const blocker = await t.client();
-		// 有视图依赖这个分区时，删分区会失败（这是清理的最后一步）。
+		// 做出清理没有完成的情况。
 		await blocker.query(`create view old_partition_view as select * from ${OLD_PARTITION}`);
 		const before = t.postponed.length;
 		try {
@@ -214,7 +214,7 @@ describe("指标清理删分区没有成功", () => {
 					(error: unknown) => reasonOf(error),
 				);
 			expect(failure).toMatch(/depend/);
-			expect(t.postponed.length).toBe(before); // 不是暂时做不了，是失败
+			expect(t.postponed.length).toBe(before); // 没有完成，不是推迟
 			expect(await t.partitions()).toContain(OLD_PARTITION);
 			expect(await t.purgedAt(runId)).toBeNull();
 			expect(await t.summaries(runId)).toBeGreaterThan(0);
@@ -232,12 +232,12 @@ describe("指标清理删分区没有成功", () => {
 	}, 60_000);
 });
 
-describe("指标清理等不到运行", () => {
+describe("运行结束时的指标写入与清理", () => {
 	const t = useEnvironment();
 
-	it("运行结束的指标写入正占着：这一轮放弃，下一轮做完；占着的一方不受影响", async () => {
+	it("运行结束时指标还在写入：这一次清理推迟，下一次完成，写入不受影响", async () => {
 		const runId = await t.finishedRun();
-		// 清理的时钟定在这样一天：运行已过保留期，它所在的分区还没有。
+		// 清理的时钟定在运行已过保留期的那一天。
 		const now = "2026-01-31T12:00:00.000Z";
 		const writing = latch();
 		const taken = latch();
@@ -246,11 +246,11 @@ describe("指标清理等不到运行", () => {
 			taken.open();
 			await writing.opened;
 		});
-		await promptly(taken.opened, "占住指标写入");
+		await promptly(taken.opened, "指标写入开始");
 		const before = t.postponed.length;
 		try {
 			await promptly(t.retention(now).sweep(), "指标清理");
-			expect(t.postponed.length).toBe(before + 1); // 等不到，放弃这一轮
+			expect(t.postponed.length).toBe(before + 1); // 这一次清理推迟
 			expect(await t.purgedAt(runId)).toBeNull();
 			expect(await t.summaries(runId)).toBeGreaterThan(0);
 		} finally {
@@ -263,14 +263,14 @@ describe("指标清理等不到运行", () => {
 		expect(t.postponed.length).toBe(before + 1);
 		expect(await t.purgedAt(runId)).not.toBeNull();
 		expect(await t.summaries(runId)).toBe(0);
-		expect(await t.partitions()).toContain(OLD_PARTITION); // 分区还没到期
+		expect(await t.partitions()).toContain(OLD_PARTITION); // 旧数据还没到期
 	}, 60_000);
 });
 
-describe("指标清理遇到正被占用的运行", () => {
+describe("清理与运行同时推进", () => {
 	const t = useEnvironment();
 
-	it("有一个运行正被占用、另一个运行同时被推进：清理这一批什么都不做，双方都完成、不互相卡住；之后的下一轮做完", async () => {
+	it("一个运行正在推进、另一个同时更新：这一批清理推迟，双方都完成；下一次清理完成", async () => {
 		const held = await t.finishedRun();
 		const free = await t.finishedRun();
 		const holder = await t.client();
@@ -282,7 +282,7 @@ describe("指标清理遇到正被占用的运行", () => {
 			await t.env.database.pool.query("select ended_at from runs where id = $1", [free])
 		).rows[0].ended_at as Date;
 		try {
-			// 清理和另一个事务同时进行：这个事务占着第一个运行，又去改第二个运行。
+			// 清理和另一个运行的更新同时进行。
 			const advancing = holder.query(
 				"update runs set ended_at = ended_at + interval '1 second' where id = $1",
 				[free],
@@ -291,7 +291,7 @@ describe("指标清理遇到正被占用的运行", () => {
 			await promptly(Promise.all([advancing, sweeping]), "清理和运行的推进");
 			await holder.query("commit");
 
-			expect(t.postponed.length).toBe(before); // 没有等：不是放弃，是这一批直接不做
+			expect(t.postponed.length).toBe(before); // 这一批清理推迟
 			expect(await t.partitions()).toContain(OLD_PARTITION);
 			for (const runId of [held, free]) {
 				expect(await t.purgedAt(runId)).toBeNull();

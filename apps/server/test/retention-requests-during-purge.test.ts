@@ -1,15 +1,18 @@
-// 保留期清理进行期间，别的请求（取消运行、上传产物、读日志）立即得到结果，清理开始后日志和产物显示已过期；
-// 清理出错或推迟的运行，下一次可以完成；一个运行暂时处理不了时，其他运行照常清理。
-// 把删除目录换成会停住（或会失败）的钩子，让次序确定；走真实的 HTTP、数据库和控制面自己的清理。
+// 保留期清理进行中，别的请求（取消运行、上传产物、读日志）照常立即得到结果，日志和产物显示已过期；
+// 一次清理没有做完、或者一个运行暂时处理不了时，其他运行照常清理，下一次清理完成。
+// 走真实的 HTTP、数据库和控制面自己的清理。
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-/** 会停住的钩子：删 `path` 时调 `reached`，等 `release` 才继续（`release` 失败时这次删除失败）。 */
+/** 目录删除的控制点：删 `path` 时通知 `reached`，等 `release` 之后才继续，删完通知 `done`。 */
 const hooks = vi.hoisted(() => ({
-	rm: new Map<string, { reached: () => void; release: Promise<void> }>(),
+	rm: new Map<
+		string,
+		{ reached: () => void; release: Promise<void>; done?: (() => void) | undefined }
+	>(),
 }));
 
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -20,6 +23,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 			hooks.rm.delete(String(path));
 			hook.reached();
 			await hook.release;
+			await actual.rm(path, options);
+			hook.done?.();
+			return;
 		}
 		return actual.rm(path, options);
 	};
@@ -60,7 +66,7 @@ const latch = () => {
 	});
 	return { opened, open, fail };
 };
-/** 等一个本该马上有结果的请求：卡住时尽早失败（这个上限只用来判失败，不是通过的条件）。 */
+/** 等一个本该有结果的请求：卡住时失败。 */
 const promptly = <T>(promise: Promise<T>, what: string, ms = 15_000): Promise<T> =>
 	Promise.race([
 		promise,
@@ -68,11 +74,8 @@ const promptly = <T>(promise: Promise<T>, what: string, ms = 15_000): Promise<T>
 			throw new Error(`${what}没有及时得到结果`);
 		}),
 	]);
-/** 这段时间里有没有完成：没有完成说明它在等（只用于「还没结束」这类否定的判断）。 */
-const settled = <T>(promise: Promise<T>, ms = 300) =>
-	Promise.race([promise.then(() => "done" as const), sleep(ms).then(() => "pending" as const)]);
 
-describe("保留期清理进行期间", () => {
+describe("保留期清理进行中的请求", () => {
 	let cp: Awaited<ReturnType<typeof startTestControlPlane>>;
 	let agent: Awaited<ReturnType<typeof FakeAgent.connect>>;
 	let api: InstanceType<typeof ApiClient>;
@@ -80,7 +83,7 @@ describe("保留期清理进行期间", () => {
 	let scenario: string;
 
 	beforeAll(async () => {
-		// 控制面自己的清理这里不会处理这些运行：清理只由用例自己调；要清理的运行把结束时间改到很久以前。
+		// 清理只由用例自己调用。
 		cp = await startTestControlPlane({
 			artifactLimitBytes: 1000,
 			retentionDays: 36_500,
@@ -126,10 +129,7 @@ describe("保留期清理进行期间", () => {
 		(await database.pool.query("select log_seq::int as n from tasks where id = $1", [taskId]))
 			.rows[0].n as number;
 
-	/**
-	 * 一个真正结束的运行（强制取消），有日志、一项已经存下的产物，结束时间改到很久以前（清理会处理它）。
-	 * 取消了的任务仍然接收产物，所以产物先存下、再让任务上报取消。
-	 */
+	/** 一个已经结束的运行（取消），有日志和一项产物，结束时间改到很久以前（清理会处理它）。 */
 	const dueRun = async () => {
 		const runId = await api.triggerOk(scenario);
 		const task = await agent.nextAssign();
@@ -152,7 +152,7 @@ describe("保留期清理进行期间", () => {
 				runId,
 			])
 		).rows[0] as { purge_started_at: Date | null; purged_at: Date | null };
-	/** 清理有没有留着没结束的数据库操作。 */
+	/** 清理有没有留着没完成的数据库操作。 */
 	const purgeIdleInTransaction = async () =>
 		(
 			await database.pool.query(
@@ -161,23 +161,24 @@ describe("保留期清理进行期间", () => {
 					and query ilike '%purge%'`,
 			)
 		).rows[0].n as number;
-	/** 让删这个运行的某个目录时停住；返回「已经停在这里」和「放行」。 */
-	const stallAt = (dir: "logs" | "artifacts", runId: string) => {
+	/** 让这个运行的某个目录的删除先停下，等测试放行。 */
+	const stallAt = (dir: "logs" | "artifacts", runId: string, done?: () => void) => {
 		const reached = latch();
 		const release = latch();
 		hooks.rm.set(join(cp.dataDir, dir, runId), {
 			reached: reached.open,
 			release: release.opened,
+			done,
 		});
 		return { reached: reached.opened, release };
 	};
 
-	it("删目录期间：取消、上传产物、读日志立即得到结果，日志和产物已显示过期；放行之后记录和文件都清掉", async () => {
+	it("清理进行中：取消、上传产物、读日志立即得到结果，日志和产物显示已过期；清理完成后记录和文件都清掉", async () => {
 		const { runId, task, taskId } = await dueRun();
 		const waiting = vi.spyOn(Retention.prototype, "isPurgedAfterWait");
 		const stall = stallAt("artifacts", runId);
 		const sweeping = sweep();
-		await stall.reached; // 删产物目录停住了，清理还没有结束
+		await stall.reached; // 清理进行中
 		try {
 			const half = await markers(runId);
 			expect(half.purge_started_at).not.toBeNull();
@@ -188,7 +189,7 @@ describe("保留期清理进行期间", () => {
 			expect(cancelled.status).toBe(409);
 			expect(await cancelled.json()).toMatchObject({ error: { code: "run_not_running" } });
 
-			// 取消了的任务本来接收产物：现在被拒绝，只是因为清理已经开始。
+			// 这个运行正在清理，上传被拒绝。
 			const late = await promptly(upload(taskId, "late.bin"), "上传");
 			expect(late).toMatchObject({ ok: false, status: 409, code: "task_not_running" });
 			const listed = await promptly(
@@ -203,7 +204,7 @@ describe("保留期清理进行期间", () => {
 			expect(page).toMatchObject({ expired: true, lines: [] });
 			expect(waiting).not.toHaveBeenCalled();
 
-			// Agent 这时迟到的日志：清理做完之后才轮到它，那时不再写回。
+			// Agent 这时发来的日志：清理完成后不会写回。
 			agent.logs(task, [[4, "迟到的日志"]]);
 		} finally {
 			stall.release.open();
@@ -218,20 +219,26 @@ describe("保留期清理进行期间", () => {
 		expect(await logSeq(taskId)).toBe(3);
 	}, 60_000);
 
-	it("两个目录里一个删失败、另一个还没删完：这一次清理要等另一个结束才报出错误；下一次接着做完", async () => {
+	it("一次清理没有做完：这一次清理报出错误，下一次接着做完", async () => {
 		const { runId } = await dueRun();
+		const events: string[] = [];
 		const failing = stallAt("artifacts", runId);
-		const slow = stallAt("logs", runId);
-		const failed = sweep().then(
-			() => "ok",
-			(error: Error) => error.message,
-		);
+		const slow = stallAt("logs", runId, () => events.push("日志目录删完"));
+		const failed = sweep()
+			.then(
+				() => "ok",
+				(error: Error) => error.message,
+			)
+			.then((message) => {
+				events.push("清理结束");
+				return message;
+			});
 		await Promise.all([failing.reached, slow.reached]);
 		failing.release.fail(new Error("删除没有成功"));
-		expect(await settled(failed)).toBe("pending");
-		expect(await exists(join(cp.dataDir, "logs", runId))).toBe(true);
 		slow.release.open();
 		expect(await failed).toBe("删除没有成功");
+		// 另一个目录删完之后，这一次清理才结束。
+		expect(events).toEqual(["日志目录删完", "清理结束"]);
 
 		const half = await markers(runId);
 		expect(half.purge_started_at).not.toBeNull();
@@ -243,14 +250,14 @@ describe("保留期清理进行期间", () => {
 		expect(await exists(join(cp.dataDir, "logs", runId))).toBe(false);
 	}, 60_000);
 
-	it("清理的最后一步暂时做不了：这个运行推迟，其他运行照常清理；下一次接着做完", async () => {
+	it("清理进行中一个运行暂时处理不了：这个运行推迟，其他运行照常清理；下一次清理完成", async () => {
 		const held = await dueRun();
 		const other = await dueRun();
 		const stall = stallAt("artifacts", held.runId);
 		const holder = new pg.Client({ connectionString: cp.database.url });
 		await holder.connect();
 		const sweeping = sweep();
-		await stall.reached; // 这个运行已经开始清理、目录还没删完：这时占住它
+		await stall.reached; // 这个运行正在清理：这时另一个连接在处理它
 		await holder.query("begin");
 		await holder.query("select id from runs where id = $1 for update", [held.runId]);
 		let started: Date | null = null;
@@ -271,7 +278,7 @@ describe("保留期清理进行期间", () => {
 		expect(done.purge_started_at).toEqual(started);
 	}, 60_000);
 
-	it("清理一开始就处理不了一个运行：只推迟这一个（记一行），其余照常做；下一次做完", async () => {
+	it("清理之前一个运行暂时处理不了：只推迟这个运行，其余运行照常清理；下一次清理完成", async () => {
 		const held = await dueRun();
 		const other = await dueRun();
 		const holder = new pg.Client({ connectionString: cp.database.url });

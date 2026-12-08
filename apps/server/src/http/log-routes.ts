@@ -206,6 +206,8 @@ export function registerLogRoutes(
 								file_problems_total: problems.length,
 							});
 						},
+						// 发出之前再看一次保留期清理：已经开始就不补发。
+						purgedNow: () => deps.isPurged(runId),
 					},
 					(event) => {
 						const id = encodeRunLogLiveCursor(event.at);
@@ -311,6 +313,11 @@ export function registerLogRoutes(
 			if ((error as NodeJS.ErrnoException).code === "ENOENT") return gone("missing");
 			throw error;
 		}
+		// 响应开始之前再看一次保留期清理：已经开始就回答已过期，并关掉文件。
+		if (await deps.isPurged(info.runId)) {
+			source.destroy();
+			return sendError(reply, 410, "expired", PURGED);
+		}
 		headers();
 		return reply.send(normalizeLogStream(source, mask, size, taskId));
 	});
@@ -358,7 +365,14 @@ export function registerLogRoutes(
 			});
 			void deps.logs
 				.tail(taskId, sent)
-				.then((tail) => {
+				.then(async (tail) => {
+					// 发出之前再看一次保留期清理：已经开始就只发一个没有内容的事件，不推送。
+					if (info && (await deps.isPurged(info.runId))) {
+						unsubscribe();
+						buffered = undefined;
+						stream.send("logs", { task_id: taskId, lines: [], offset: info.bytes });
+						return;
+					}
 					stream.send("logs", tail, tail.lines.at(-1)?.seq);
 					sent = Math.max(sent, tail.lines.at(-1)?.seq ?? 0);
 					for (const chunk of buffered ?? []) send(chunk);

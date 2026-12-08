@@ -452,7 +452,13 @@ export function buildHttpApi({
 	});
 	registerRunListRoutes(app, { db: database.db });
 	registerRunFocusRoutes(app, { db: database.db, clock, queries: metricQueries });
-	registerRunSummaryRoutes(app, { db: database.db, clock, queries: metricQueries, logs });
+	registerRunSummaryRoutes(app, {
+		db: database.db,
+		clock,
+		queries: metricQueries,
+		logs,
+		isPurged: (runId) => retention.isPurged(runId),
+	});
 	registerLogRoutes(app, {
 		logs,
 		runLogs: new RunLogs({ db: database.db, logs, scanBytes: logScanBytes }),

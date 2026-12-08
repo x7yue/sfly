@@ -32,6 +32,8 @@ import { runStateSource } from "./run-state-source.js";
 export interface RunReportDeps extends RunFocusDeps {
 	/** 一次运行全部任务的日志文件概况（一次查询）。 */
 	logs: Pick<TaskLogs, "describeRun" | "logMask">;
+	/** 这次运行的保留期清理开始了吗（已经开始或已经完成）。 */
+	isPurged: (runId: string) => Promise<boolean>;
 }
 
 type ReadChain = RunReadFull["chains"][number];
@@ -46,20 +48,33 @@ export async function buildRunReport(
 	if (!read) return undefined;
 	const failed = failedTasksOf(read);
 	const listed = failed.slice(0, RUN_REPORT_LIMITS.failedTasks);
-	const logs = await taskLogTails(deps, read, listed);
+	// 保留期清理开始之后，日志和动作都显示已过期：判断用读取时的运行行，不再另查。
+	const cleared = read.run.purgedAt !== null || read.run.purgeStartedAt !== null;
+	const logs = cleared ? expiredTails(listed) : await taskLogTails(deps, read, listed);
+	const failedActions = cleared ? [] : await failedActionsOf(deps.db, read);
 	const { run } = read;
-	return {
+	const report = {
 		...projectRunState(runStateSource(read)),
 		project: run.projectId,
 		...withSession(read.session),
 		duration_ms: run.endedAt ? Math.max(0, run.endedAt.getTime() - run.startedAt.getTime()) : null,
 		failed_tasks: listed.map((task) => failedTaskView(read, task, logs)),
 		failed_tasks_total: failed.length,
-		failed_actions: await failedActionsOf(deps.db, read),
+		failed_actions: failedActions,
 		attention_items: await attentionItemsOf(deps, read),
 		secrets_oversize: read.secretsOversize,
 		late_reports_dropped: read.run.lateReportsDropped,
 	};
+	// 回答之前再看一次保留期清理：已经开始就整份按已过期回答，不带日志和动作。
+	if (!cleared && (await deps.isPurged(runId))) {
+		const expired = expiredTails(listed);
+		return {
+			...report,
+			failed_tasks: listed.map((task) => failedTaskView(read, task, expired)),
+			failed_actions: [],
+		};
+	}
+	return report;
 }
 
 /** 失败的任务：节点的一次失败的尝试。 */
@@ -84,6 +99,19 @@ function failedTasksOf(read: RunReadFull): FailedTask[] {
 	);
 }
 
+/** 保留期清理开始之后失败的任务的日志：没有行，只说已过期。 */
+function expiredTails(
+	listed: readonly FailedTask[],
+): Map<string, NonNullable<RunReportFailedTask["logs"]>> {
+	return new Map(
+		listed.flatMap(({ attempt }) =>
+			attempt
+				? [[attempt.taskId, { lines: [], earlier: false, expired: true, missing: false }] as const]
+				: [],
+		),
+	);
+}
+
 /** 失败的任务的日志尾部：任务 ID → 日志。日志文件概况一次查询，每个任务读一次文件的尾部。 */
 async function taskLogTails(
 	deps: RunReportDeps,
@@ -93,12 +121,6 @@ async function taskLogTails(
 	const tails = new Map<string, NonNullable<RunReportFailedTask["logs"]>>();
 	const attempts = listed.flatMap(({ attempt }) => (attempt ? [attempt] : []));
 	if (attempts.length === 0) return tails;
-	// 保留期清理开始后，日志显示已过期；判断用读取时的运行行，不再另查。
-	if (read.run.purgedAt !== null || read.run.purgeStartedAt !== null) {
-		for (const { taskId } of attempts)
-			tails.set(taskId, { lines: [], earlier: false, expired: true, missing: false });
-		return tails;
-	}
 	const infos = await deps.logs.describeRun(read.run.id);
 	// 读日志时的打码（log-mask.ts）：每个读日志的出口都按这次运行此刻的 secret 值打码，这里和其他读日志的地方是同一个口径。
 	const mask = await deps.logs.logMask(read.run.id);

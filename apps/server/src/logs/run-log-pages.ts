@@ -99,6 +99,8 @@ export interface RunLogFollow {
 	 * （连上之前再读一遍运行视图和每个文件会让连接变慢，#734 的审查）；没有问题时不调用。它返回之后才补发，所以事件在第一批 `logs` 之前。
 	 */
 	onProblems?: (problems: FileProblem[]) => Promise<void>;
+	/** 发出补发的行之前再看一次保留期清理：已经开始就不补发，之后也不推送。 */
+	purgedNow?: () => Promise<boolean>;
 }
 
 /** 实时推送的一次推送，`at` 是推送到的位置。 */
@@ -309,7 +311,13 @@ export class RunLogs {
 				for (const line of read[i] ?? []) if (shown(line)) lines.push(runLogLine(s, line));
 				sent.set(s.log.order, s.log.seq);
 			});
-			if (lines.length > 0) emit({ kind: "lines", lines, at: new Map(sent) });
+			if (lines.length > 0) {
+				if (await request.purgedNow?.()) {
+					stopped = true;
+					return;
+				}
+				emit({ kind: "lines", lines, at: new Map(sent) });
+			}
 		});
 		const unsubscribe = this.deps.logs.runLines.subscribe(runId, (chunk) =>
 			serial(async () => {

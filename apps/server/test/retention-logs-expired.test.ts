@@ -1,5 +1,5 @@
-// 保留期清理开始处理一个运行之后，它的日志、产物和动作都显示已过期：读到的只有「已过期」，没有旧内容，也不会等；
-// 清理没有做完时也一样。清理开始之后，系统写的日志行和 Agent 迟到的日志都不再写回已清理的目录。走真实的文件、HTTP、SSE 和数据库。
+// 保留期清理处理一个运行之后，它的日志、产物和动作都显示已过期：读到的只有「已过期」，没有旧内容；
+// 清理没有做完时也一样。清理之后，系统写的日志行和 Agent 发来的日志都不再写回已清理的目录。走真实的文件、HTTP、SSE 和数据库。
 import { rmSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import { Retention } from "../src/retention/retention.js";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
 import { ErrorKind, FakeAgent, type TaskRef } from "./support/fake-agent.js";
+import { ManualClock } from "./support/manual-clock.js";
 import { publishPackage } from "./support/package-archive.js";
 import { writeRecordedLogs } from "./support/recorded-logs.js";
 import { SseClient } from "./support/sse-client.js";
@@ -28,10 +29,13 @@ const DOC = {
 	edges: [{ from: "entry", to: "a", kind: "chain" }],
 	packages: { stub: "1.0.0" },
 };
-/** 日志里的旧内容（`writeRecordedLogs` 写的行）：已过期之后的任何响应里都不该出现。 */
+/** 日志里的旧内容（`writeRecordedLogs` 写的行）：已过期的响应里都不该出现。 */
 const OLD_TEXT = "第 1 行";
+/** 失败动作里的占位内容：已过期的运行摘要里不该出现。 */
+const ACTION_TEXT = "占位的失败原因";
 
-describe("保留期清理开始之后，日志、产物和动作显示已过期", () => {
+describe("保留期清理开始后日志、产物和动作显示已过期", () => {
+	const clock = new ManualClock();
 	let cp: Awaited<ReturnType<typeof startTestControlPlane>>;
 	let agent: Awaited<ReturnType<typeof FakeAgent.connect>>;
 	let api: InstanceType<typeof ApiClient>;
@@ -39,8 +43,13 @@ describe("保留期清理开始之后，日志、产物和动作显示已过期"
 	let scenario: string;
 
 	beforeAll(async () => {
-		// 控制面自己的清理这里不会处理这些运行：开始清理由用例自己模拟。
-		cp = await startTestControlPlane({ artifactLimitBytes: 1000, retentionDays: 36_500 });
+		// 清理只由用例自己触发。
+		cp = await startTestControlPlane({
+			clock,
+			artifactLimitBytes: 1000,
+			retentionDays: 36_500,
+			sseHeartbeatMs: 20,
+		});
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["text"] });
 		agent = await FakeAgent.connect(
 			cp.grpcUrl,
@@ -63,21 +72,8 @@ describe("保留期清理开始之后，日志、产物和动作显示已过期"
 	const sql = (text: string, args: unknown[] = []) => database.pool.query(text, args);
 	const text = async (path: string) => (await cp.fetch(path)).text();
 	const json = async <T>(path: string) => (await cp.fetch(path)).json() as Promise<T>;
-	const settledWithin = async (promise: Promise<unknown>, ms: number) => {
-		let done = false;
-		void promise.then(
-			() => {
-				done = true;
-			},
-			() => {
-				done = true;
-			},
-		);
-		await new Promise((resolve) => setTimeout(resolve, ms));
-		return done;
-	};
 
-	/** 一个有日志、一个动作、一项产物的运行，任务已经失败、运行已经结束。 */
+	/** 一个有日志、一个失败动作、一项产物的运行，任务已经失败、运行已经结束。 */
 	const endedRun = async () => {
 		const runId = await api.triggerOk(scenario);
 		const task = await agent.nextAssign();
@@ -85,12 +81,36 @@ describe("保留期清理开始之后，日志、产物和动作显示已过期"
 		const now = cp.clock.now().getTime();
 		agent.actions(task, [
 			agent.actionStart(1, "call", now + 1_000),
-			agent.actionEnd(1, "failed", now + 2_000, { reason: "no" }),
+			agent.actionEnd(1, "failed", now + 2_000, { reason: ACTION_TEXT }),
 		]);
 		await eventually(async () => {
 			expect(
 				(await json<{ actions: unknown[] }>(`/tasks/${task.taskId}/actions`)).actions,
 			).toHaveLength(1);
+		});
+		const endedAt = now + 2_000;
+		agent.actionSummary(task, {
+			total: 1,
+			reported: 1,
+			recent_failed: [
+				{
+					id: 1,
+					parent: null,
+					depth: 0,
+					name: "call",
+					fields: {},
+					...agent.stamp(now + 1_000),
+					end_ts: endedAt,
+					end_mono: agent.stamp(endedAt).mono,
+					result: "failed",
+					reason: ACTION_TEXT,
+				},
+			],
+		});
+		await eventually(async () => {
+			expect((await json<{ total: number }>(`/tasks/${task.taskId}/actions/summary`)).total).toBe(
+				1,
+			);
 		});
 		const body = new PassThrough();
 		body.end(Buffer.alloc(10, 1));
@@ -105,23 +125,28 @@ describe("保留期清理开始之后，日志、产物和动作显示已过期"
 		await eventually(async () => expect((await api.run(runId)).ended_at).not.toBeNull());
 		return { runId, task, taskId: task.taskId, dir: join(cp.dataDir, "logs", runId) };
 	};
-	const startMarker = (runId: string) =>
+	const startPurge = (runId: string) =>
 		sql("update runs set purge_started_at = now() where id = $1", [runId]);
-	/** 连着的流连上之后收到的带内容的事件（不算周期性的 `time`，也不算没有内容的 `logs`）。 */
-	const eventsOf = async (stream: SseClient) => {
-		await new Promise((resolve) => setTimeout(resolve, 300));
-		return stream.received.filter(
-			(e) =>
-				e.event !== "time" &&
-				!(e.event === "logs" && (e.data as { lines: unknown[] }).lines.length === 0),
-		);
+	/**
+	 * 流上这一刻之前写出的内容都已经收到：服务端一直在发带时间的事件，时钟推进之后收到的第一个带新时间的事件，
+	 * 一定排在这之前写出的所有内容之后。
+	 */
+	const received = async (stream: SseClient) => {
+		clock.advance(1);
+		const mark = clock.now().getTime();
+		for (;;) {
+			const beat = await stream.next<{ time: string }>("time");
+			if (Date.parse(beat.data.time) >= mark) break;
+		}
+		return stream.received.filter((e) => e.event !== "time");
 	};
 
-	it("清理开始、目录和记录还在：任务日志页、两种流、两种下载、运行摘要、产物清单和动作都只显示已过期，没有旧内容", async () => {
+	it("任务日志页、日志流、日志下载、运行摘要、产物清单和动作都只显示已过期，没有旧内容", async () => {
 		const { runId, taskId } = await endedRun();
-		// 开始之前：这些都读得到内容，也读得到流的回放。
-		const live = (await json<{ live_after: string }>(`/runs/${runId}/logs`)).live_after;
+		// 清理之前：这些都读得到内容，也读得到流的回放。
 		expect((await json<{ lines: unknown[] }>(`/tasks/${taskId}/logs`)).lines).toHaveLength(2);
+		const before = await json<{ failed_actions: unknown[] }>(`/runs/${runId}/summary`);
+		expect(JSON.stringify(before.failed_actions)).toContain(ACTION_TEXT);
 		expect(
 			(await json<{ artifacts: unknown[] }>(`/tasks/${taskId}/artifacts`)).artifacts,
 		).toHaveLength(1);
@@ -129,9 +154,9 @@ describe("保留期清理开始之后，日志、产物和动作显示已过期"
 		await control.next("logs");
 		control.close();
 
-		await startMarker(runId);
+		await startPurge(runId);
 		const waiting = vi.spyOn(Retention.prototype, "isPurgedAfterWait");
-		// 另一个连接持着运行的行：读的一方不该去等它。
+		// 另一个连接在处理这个运行：读的一方不等它。
 		const holder = new pg.Client({ connectionString: cp.database.url });
 		await holder.connect();
 		await holder.query("begin");
@@ -156,19 +181,27 @@ describe("保留期清理开始之后，日志、产物和动作显示已过期"
 				expect(await res.text()).not.toContain(OLD_TEXT);
 			}
 			const taskStream = await SseClient.open(cp, `/tasks/${taskId}/logs/events`);
-			const runStream = await SseClient.open(
-				cp,
-				`/runs/${runId}/logs/events?after=${encodeURIComponent(live)}`,
-			);
-			expect(await eventsOf(taskStream)).toEqual([]);
-			expect(await eventsOf(runStream)).toEqual([]);
+			const runStream = await SseClient.open(cp, `/runs/${runId}/logs/events`);
+			// 日志流：任务日志流只收到一个没有内容的 logs 事件，运行日志流什么都没有收到。
+			expect(await received(taskStream)).toMatchObject([{ event: "logs", data: { lines: [] } }]);
+			expect(await received(runStream)).toEqual([]);
 			taskStream.close();
 			runStream.close();
 
 			const summary = await text(`/runs/${runId}/summary`);
 			expect(summary).not.toContain(OLD_TEXT);
-			const failed = (JSON.parse(summary) as { failed_tasks: { logs: unknown }[] }).failed_tasks;
-			expect(failed[0]?.logs).toEqual({ lines: [], earlier: false, expired: true, missing: false });
+			expect(summary).not.toContain(ACTION_TEXT);
+			const report = JSON.parse(summary) as {
+				failed_tasks: { logs: unknown }[];
+				failed_actions: unknown[];
+			};
+			expect(report.failed_tasks[0]?.logs).toEqual({
+				lines: [],
+				earlier: false,
+				expired: true,
+				missing: false,
+			});
+			expect(report.failed_actions).toEqual([]);
 
 			const artifacts = await json<{ expired: boolean; artifacts: unknown[] }>(
 				`/tasks/${taskId}/artifacts`,
@@ -186,10 +219,9 @@ describe("保留期清理开始之后，日志、产物和动作显示已过期"
 		}
 	}, 60_000);
 
-	it("清理开始、目录已经删掉：六个读日志的出口都马上显示已过期，不进入核对，不等", async () => {
+	it("日志目录已经不在：读日志的各处都马上显示已过期", async () => {
 		const { runId, taskId, dir } = await endedRun();
-		const live = (await json<{ live_after: string }>(`/runs/${runId}/logs`)).live_after;
-		await startMarker(runId);
+		await startPurge(runId);
 		rmSync(dir, { recursive: true, force: true });
 		const waiting = vi.spyOn(Retention.prototype, "isPurgedAfterWait");
 		const holder = new pg.Client({ connectionString: cp.database.url });
@@ -203,12 +235,9 @@ describe("保留期清理开始之后，日志、产物和动作显示已过期"
 				cp.fetch(`/tasks/${taskId}/logs/download`),
 				cp.fetch(`/runs/${runId}/logs/download`),
 			];
-			const streams = [
-				SseClient.open(cp, `/tasks/${taskId}/logs/events`),
-				SseClient.open(cp, `/runs/${runId}/logs/events?after=${encodeURIComponent(live)}`),
-			];
-			expect(await settledWithin(Promise.all([...reads, ...streams]), 1_000)).toBe(true);
 			const [taskPage, runPage, taskDownload, runDownload] = await Promise.all(reads);
+			const taskStream = await SseClient.open(cp, `/tasks/${taskId}/logs/events`);
+			const runStream = await SseClient.open(cp, `/runs/${runId}/logs/events`);
 			expect(await taskPage?.json()).toMatchObject({ expired: true, file_problem: null });
 			expect(await runPage?.json()).toMatchObject({
 				expired: true,
@@ -217,10 +246,10 @@ describe("保留期清理开始之后，日志、产物和动作显示已过期"
 			});
 			expect(taskDownload?.status).toBe(410);
 			expect(runDownload?.status).toBe(410);
-			for (const stream of await Promise.all(streams)) {
-				expect(await eventsOf(stream)).toEqual([]);
-				stream.close();
-			}
+			expect(await received(taskStream)).toMatchObject([{ event: "logs", data: { lines: [] } }]);
+			expect(await received(runStream)).toEqual([]);
+			taskStream.close();
+			runStream.close();
 			expect(waiting).not.toHaveBeenCalled();
 		} finally {
 			await holder.query("rollback");
@@ -228,7 +257,86 @@ describe("保留期清理开始之后，日志、产物和动作显示已过期"
 		}
 	}, 60_000);
 
-	describe("清理开始之后的写入", () => {
+	describe("请求处理期间运行被清理", () => {
+		/** 让运行在这次请求处理期间开始清理；返回「请求已经处理到最后一步」。 */
+		const purgedWhileReading = (runId: string, commitBefore: number) => {
+			const actual = Retention.prototype.isPurged;
+			let calls = 0;
+			let done: () => void = () => {};
+			const rechecked = new Promise<void>((resolve, reject) => {
+				done = resolve;
+				setTimeout(() => reject(new Error("请求没有处理到最后一步")), 10_000).unref();
+			});
+			vi.spyOn(Retention.prototype, "isPurged").mockImplementation(async function (
+				this: Retention,
+				id: string,
+			) {
+				if (id !== runId) return actual.call(this, id);
+				calls += 1;
+				if (calls === commitBefore) await startPurge(runId);
+				const result = await actual.call(this, id);
+				if (calls === commitBefore) done();
+				return result;
+			});
+			return rechecked;
+		};
+		/** 让这次请求接着做的事先做完。 */
+		const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+		it("任务日志流：请求处理期间运行被清理，只收到一个没有内容的 logs 事件", async () => {
+			const { runId, taskId } = await endedRun();
+			const rechecked = purgedWhileReading(runId, 2);
+			const stream = await SseClient.open(cp, `/tasks/${taskId}/logs/events`);
+			await rechecked;
+			await settle();
+			const events = await received(stream);
+			stream.close();
+			expect(events).toMatchObject([{ event: "logs", data: { lines: [] } }]);
+			expect(JSON.stringify(events)).not.toContain(OLD_TEXT);
+		}, 60_000);
+
+		it("运行日志流：请求处理期间运行被清理，没有回放也没有推送", async () => {
+			const { runId } = await endedRun();
+			const rechecked = purgedWhileReading(runId, 2);
+			const stream = await SseClient.open(cp, `/runs/${runId}/logs/events`);
+			await rechecked;
+			await settle();
+			const events = await received(stream);
+			stream.close();
+			expect(events).toEqual([]);
+		}, 60_000);
+
+		it("运行摘要：请求处理期间运行被清理，整份摘要按已过期回答", async () => {
+			const { runId } = await endedRun();
+			const rechecked = purgedWhileReading(runId, 1);
+			const summary = await text(`/runs/${runId}/summary`);
+			await rechecked;
+			expect(summary).not.toContain(OLD_TEXT);
+			expect(summary).not.toContain(ACTION_TEXT);
+			const report = JSON.parse(summary) as {
+				failed_tasks: { logs: unknown }[];
+				failed_actions: unknown[];
+			};
+			expect(report.failed_tasks[0]?.logs).toEqual({
+				lines: [],
+				earlier: false,
+				expired: true,
+				missing: false,
+			});
+			expect(report.failed_actions).toEqual([]);
+		}, 60_000);
+
+		it("任务日志下载：请求处理期间运行被清理，回答已过期，没有内容", async () => {
+			const { runId, taskId } = await endedRun();
+			const rechecked = purgedWhileReading(runId, 2);
+			const res = await cp.fetch(`/tasks/${taskId}/logs/download`);
+			await rechecked;
+			expect(res.status).toBe(410);
+			expect(await res.text()).not.toContain(OLD_TEXT);
+		}, 60_000);
+	});
+
+	describe("保留期清理之后的写入", () => {
 		const gone = (path: string) =>
 			lstat(path).then(
 				() => false,
@@ -265,18 +373,18 @@ describe("保留期清理开始之后，日志、产物和动作显示已过期"
 			});
 
 		it.each([
-			["开始清理", "purge_started_at"],
+			["清理进行中", "purge_started_at"],
 			["清理完成", "purged_at"],
 		])(
-			"%s之后：系统写的行和 Agent 迟到的日志都不再写，目录不会重新出现，日志计数不增长",
+			"%s：系统写的行和 Agent 发来的日志都不再写入，日志目录不会重新出现",
 			async (_name, column) => {
 				const { runId, taskId, task, dir } = await runningRun();
 				const before = await logCounts(taskId);
 				await sql(`update runs set ${column} = now() where id = $1`, [runId]);
 				rmSync(dir, { recursive: true, force: true });
 
-				await ownLogs().appendSystem(taskId, "warn", "迟到的系统行");
-				agent.logs(task, [[3, "迟到的日志"]]);
+				await ownLogs().appendSystem(taskId, "warn", "清理后的系统行");
+				agent.logs(task, [[3, "清理后的日志"]]);
 				await agent.sync();
 
 				expect(await gone(dir)).toBe(true);
@@ -285,7 +393,7 @@ describe("保留期清理开始之后，日志、产物和动作显示已过期"
 			60_000,
 		);
 
-		it("只删过加密副本、没有开始清理的运行：系统写的行照常写入", async () => {
+		it("没有清理过的运行：系统写的行照常写入", async () => {
 			const { taskId } = await runningRun();
 			const before = await logCounts(taskId);
 			await ownLogs().appendSystem(taskId, "warn", "系统行");
