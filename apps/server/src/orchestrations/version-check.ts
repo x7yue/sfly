@@ -10,6 +10,7 @@ import {
 import type { Db, Tx } from "../db/database.js";
 import { presetInvalidatedWarnings } from "../presets/preset-invalidation.js";
 import type { ProjectId } from "../projects/project-id.js";
+import { serializeError } from "../util/safe-error.js";
 import { checkDocument } from "./document-checks.js";
 import { secretRefUnknownWarnings } from "./secret-defaults.js";
 
@@ -36,6 +37,24 @@ export async function versionWarnings(
 		...(await presetInvalidatedWarnings(db, orchestrationId, previous, document)),
 		...secretRefUnknownWarnings(document, secrets),
 	];
+}
+
+/** 记一条错误日志的地方（请求的 `log`）。 */
+export interface ErrorLog {
+	error(fields: unknown, message: string): void;
+}
+
+/**
+ * 已经存下的版本的警告（保存、恢复、复制、局部编辑提交之后）：警告只是提示，算不出来时记日志、给空的列表，
+ * 版本已经存下，响应照常是成功的；不能因为提示算不出来，让一份已经存下的文档回错误。
+ */
+export async function savedWarnings<T>(log: ErrorLog, compute: () => Promise<T[]>): Promise<T[]> {
+	try {
+		return await compute();
+	} catch (error) {
+		log.error(serializeError(error), "版本已经保存，但它的警告没有算出来");
+		return [];
+	}
 }
 
 /**
@@ -92,18 +111,23 @@ export async function versionCheck(
 	previous: StoredOrchestrationDocument | undefined,
 	diffBase: StoredOrchestrationDocument,
 	secrets: ReadonlySet<string>,
+	/** 版本已经存下（局部编辑提交之后）时给：警告算不出来按 {@link savedWarnings} 处理。 */
+	saved?: ErrorLog,
 ): Promise<VersionCheckView> {
-	const warnings = await versionWarnings(
-		db,
-		project,
-		session,
-		orchestrationId,
-		document,
-		previous,
-		secrets,
-	);
+	const checked = async () => {
+		const warnings = await versionWarnings(
+			db,
+			project,
+			session,
+			orchestrationId,
+			document,
+			previous,
+			secrets,
+		);
+		return flagExistingWarnings(db, project, session, warnings, previous, secrets);
+	};
 	return {
-		warnings: await flagExistingWarnings(db, project, session, warnings, previous, secrets),
+		warnings: saved ? await savedWarnings(saved, checked) : await checked(),
 		diff: versionDiff(diffBase, document),
 	};
 }

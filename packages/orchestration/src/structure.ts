@@ -114,10 +114,17 @@ function indexEdges<N extends ChainShapeDocument["nodes"][number]>(doc: {
 	const into = { chain: new Map<string, string[]>(), dispatch: new Map<string, string[]>() };
 	for (const edge of doc.edges) {
 		if (!byId.has(edge.from) || !byId.has(edge.to)) continue;
-		out[edge.kind].set(edge.from, [...(out[edge.kind].get(edge.from) ?? []), edge.to]);
-		into[edge.kind].set(edge.to, [...(into[edge.kind].get(edge.to) ?? []), edge.from]);
+		append(out[edge.kind], edge.from, edge.to);
+		append(into[edge.kind], edge.to, edge.from);
 	}
 	return { byId, out, into };
+}
+
+/** 往 `key` 对应的列表末尾加一项（没有列表时先建）。 */
+function append<V>(map: Map<string, V[]>, key: string, value: V): void {
+	const list = map.get(key);
+	if (list) list.push(value);
+	else map.set(key, [value]);
 }
 
 /** 有效的调度连线：从异步任务节点连到子流程入口节点。 */
@@ -133,7 +140,7 @@ function reaches(out: Map<string, string[]>, start: string, target: string): boo
 		if (id === target) return true;
 		if (seen.has(id)) continue;
 		seen.add(id);
-		stack.push(...(out.get(id) ?? []));
+		for (const next of out.get(id) ?? []) stack.push(next);
 	}
 	return false;
 }
@@ -261,18 +268,29 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 	}
 
 	// 环：沿链上的出线做深度优先搜索，遇到回边时在回边指向的节点上报告。
+	// 每个节点和每条连线只看一次。
 	const state = new Map<string, "visiting" | "done">();
 	const cyclic = new Set<string>();
-	const visit = (id: string) => {
-		state.set(id, "visiting");
-		for (const next of out.chain.get(id) ?? []) {
+	for (const node of doc.nodes) {
+		if (state.has(node.id)) continue;
+		const path: { id: string; lines: readonly string[]; at: number }[] = [];
+		const enter = (id: string) => {
+			state.set(id, "visiting");
+			path.push({ id, lines: out.chain.get(id) ?? [], at: 0 });
+		};
+		enter(node.id);
+		for (let top = path[path.length - 1]; top; top = path[path.length - 1]) {
+			const next = top.lines[top.at++];
+			if (next === undefined) {
+				state.set(top.id, "done");
+				path.pop();
+				continue;
+			}
 			const s = state.get(next);
 			if (s === "visiting") cyclic.add(next);
-			else if (s === undefined) visit(next);
+			else if (s === undefined) enter(next);
 		}
-		state.set(id, "done");
-	};
-	for (const node of doc.nodes) if (!state.has(node.id)) visit(node.id);
+	}
 	for (const node of doc.nodes) {
 		if (cyclic.has(node.id)) warn("cycle", say`链在节点 ${nodeNameParts(node)} 处形成环`, node.id);
 	}
@@ -327,7 +345,7 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 	for (const node of subflows) {
 		const name = subflowName(node);
 		if (name === "") continue;
-		byName.set(name, [...(byName.get(name) ?? []), node.id]);
+		append(byName, name, node.id);
 	}
 	for (const node of subflows) {
 		const name = subflowName(node);
@@ -355,7 +373,7 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 	}
 
 	// 停止子流程节点的引用（docs/SEMANTICS.md §4.1 第 1 条）：只能停止本链在它之前触发的子流程及其下级子流程。
-	const members = chainMembers(doc);
+	const chains = new ChainIndex(doc, out.chain, (id) => validDispatch(id, "out"));
 	for (const node of doc.nodes) {
 		if (node.kind !== "stop_subflow") continue;
 		if (!node.subflow) {
@@ -378,12 +396,12 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 			);
 			continue;
 		}
-		const own = chainOf(members, node.id);
+		const own = chains.chainOf(node.id);
 		// 不在任何链上的节点由孤立节点检查报告。
-		if (!own || candidatesOf(doc, members, node.id).includes(target.id)) continue;
+		if (!own || chains.triggeredBefore(own, node.id, target.id)) continue;
 		const name = subflowName(target);
 		const subflowParts = name ? named("subflow.name", name) : named("node.id", target.id);
-		const trigger = validDispatch(target.id, "into").find((id) => own.includes(id));
+		const trigger = validDispatch(target.id, "into").find((id) => own.positions.has(id));
 		if (trigger !== undefined) {
 			warn(
 				"stop_subflow_before_trigger",
@@ -404,15 +422,16 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 	}
 
 	// 嵌套深度：从入口节点（第 0 层）出发，沿链走到异步任务节点，再沿调度连线进入下一层子流程。
+	// 链上的节点只走一次：再次走到已经走过的节点，它和后面的节点触发的子流程在更早（不更深）的一层已经排进了队列。
 	const depthOf = new Map<string, number>();
+	const walked = new Set<string>();
 	const queue: [string, number][] = entries.map((e) => [e.id, 0]);
-	while (queue.length > 0) {
-		const [start, depth] = queue.shift() as [string, number];
+	for (let head = 0; head < queue.length; head++) {
+		const [start, depth] = queue[head] as [string, number];
 		if (depthOf.has(start)) continue;
 		depthOf.set(start, depth);
-		const seen = new Set<string>();
-		for (let id: string | undefined = start; id !== undefined && !seen.has(id); ) {
-			seen.add(id);
+		for (let id: string | undefined = start; id !== undefined && !walked.has(id); ) {
+			walked.add(id);
 			for (const sub of validDispatch(id, "out")) queue.push([sub, depth + 1]);
 			id = (out.chain.get(id) ?? [])[0];
 		}
@@ -435,7 +454,7 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 		const id = stack.pop() as string;
 		if (onChain.has(id)) continue;
 		onChain.add(id);
-		stack.push(...(out.chain.get(id) ?? []));
+		for (const next of out.chain.get(id) ?? []) stack.push(next);
 	}
 	for (const node of doc.nodes) {
 		if (!onChain.has(node.id))
@@ -487,14 +506,118 @@ function candidatesOf(
 			isValidDispatch(byId, { from: id, to, kind: "dispatch" }),
 		);
 	const result: string[] = [];
+	const found = new Set<string>();
 	const queue = own.slice(0, own.indexOf(nodeId)).flatMap(triggered);
-	while (queue.length > 0) {
-		const sub = queue.shift() as string;
-		if (result.includes(sub)) continue;
+	for (let head = 0; head < queue.length; head++) {
+		const sub = queue[head] as string;
+		if (found.has(sub)) continue;
+		found.add(sub);
 		result.push(sub);
-		for (const id of members.get(sub) ?? []) queue.push(...triggered(id));
+		for (const id of members.get(sub) ?? []) for (const next of triggered(id)) queue.push(next);
 	}
 	return result;
+}
+
+/**
+ * 结构检查用的链索引：每个节点在哪条链上、在链上的第几位，以及一条链在某个位置之前触发（直接或间接）了哪些子流程。
+ * 和 {@link chainMembers} 同一套走法（沿每个节点的第一条出线走到头或走回已经走过的节点），但不把每条链都列出来：
+ * 多条链接到同一段后面时，列出来是它们长度之和，这里每个节点只记一次。
+ */
+class ChainIndex {
+	/** 节点 → 第一条经过它的链的起点（起点按节点在文档里的顺序）。 */
+	readonly #owner = new Map<string, string>();
+	readonly #chains = new Map<string, Chain>();
+	/** 子流程 → 它的链上每个节点触发的子流程（按链上顺序）。 */
+	readonly #triggers = new Map<string, string[]>();
+
+	constructor(
+		doc: ChainShapeDocument,
+		private readonly out: ReadonlyMap<string, readonly string[]>,
+		private readonly triggered: (id: string) => readonly string[],
+	) {
+		for (const node of doc.nodes) {
+			if (!isStart(node)) continue;
+			// 走到已经属于前一条链的节点就停：从那里往后的路和那条链一样。
+			for (
+				let id: string | undefined = node.id;
+				id !== undefined && !this.#owner.has(id);
+				id = this.#next(id)
+			) {
+				this.#owner.set(id, node.id);
+			}
+		}
+	}
+
+	#next(id: string): string | undefined {
+		return (this.out.get(id) ?? [])[0];
+	}
+
+	/** 节点所在的第一条链；不在任何链上时为 undefined。 */
+	chainOf(nodeId: string): Chain | undefined {
+		const start = this.#owner.get(nodeId);
+		if (start === undefined) return undefined;
+		let chain = this.#chains.get(start);
+		if (!chain) {
+			const positions = new Map<string, number>();
+			const order: string[] = [];
+			for (let id: string | undefined = start; id !== undefined && !positions.has(id); ) {
+				positions.set(id, order.length);
+				order.push(id);
+				id = this.#next(id);
+			}
+			chain = { order, positions };
+			this.#chains.set(start, chain);
+		}
+		return chain;
+	}
+
+	/** 这条链上排在 `nodeId` 前面的异步任务节点，直接或间接触发了 `target` 吗？ */
+	triggeredBefore(chain: Chain, nodeId: string, target: string): boolean {
+		chain.reachedAt ??= this.#reachedAt(chain);
+		const at = chain.reachedAt.get(target);
+		return at !== undefined && at < (chain.positions.get(nodeId) as number);
+	}
+
+	/** 子流程 → 链上第几位的节点（直接或间接）第一次触发了它。 */
+	#reachedAt(chain: Chain): Map<string, number> {
+		const reached = new Map<string, number>();
+		chain.order.forEach((id, position) => {
+			const queue = [...this.triggered(id)];
+			for (let head = 0; head < queue.length; head++) {
+				const sub = queue[head] as string;
+				if (reached.has(sub)) continue;
+				reached.set(sub, position);
+				for (const next of this.#triggersOf(sub)) queue.push(next);
+			}
+		});
+		return reached;
+	}
+
+	#triggersOf(sub: string): string[] {
+		let result = this.#triggers.get(sub);
+		if (!result) {
+			result = [];
+			const seen = new Set<string>();
+			for (
+				let id: string | undefined = sub;
+				id !== undefined && !seen.has(id);
+				id = this.#next(id)
+			) {
+				seen.add(id);
+				for (const next of this.triggered(id)) result.push(next);
+			}
+			this.#triggers.set(sub, result);
+		}
+		return result;
+	}
+}
+
+/** 一条链：节点按链上顺序，和每个节点在链上的位置。 */
+interface Chain {
+	order: string[];
+	positions: Map<string, number>;
+	/** {@link ChainIndex.triggeredBefore} 第一次问的时候算出来。 */
+	reachedAt?: Map<string, number>;
 }
 
 /**

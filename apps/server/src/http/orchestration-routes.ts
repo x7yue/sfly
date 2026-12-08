@@ -14,7 +14,12 @@ import {
 } from "../orchestrations/orchestration-store.js";
 import { type PreparedEdits, prepareEdits } from "../orchestrations/scenario-edits.js";
 import { describeSecretDefaultProblem } from "../orchestrations/secret-defaults.js";
-import { versionCheck, versionDiff, versionWarnings } from "../orchestrations/version-check.js";
+import {
+	savedWarnings,
+	versionCheck,
+	versionDiff,
+	versionWarnings,
+} from "../orchestrations/version-check.js";
 import { SecretsGone } from "../presets/preset-store.js";
 import { DEFAULT_PROJECT, pathProject } from "../projects/project-id.js";
 import { secretNamesIn } from "../secrets/project-secrets.js";
@@ -162,14 +167,16 @@ export function registerOrchestrationRoutes(
 			copied.head_version > 0 ? await orchestrations.getVersion(copied.id, 1) : undefined;
 		const project = (await orchestrations.projectOf(copied.id)) ?? DEFAULT_PROJECT;
 		const warnings = first
-			? await versionWarnings(
-					db,
-					project,
-					actor.sessionId,
-					copied.id,
-					first.document,
-					undefined,
-					await secretNamesIn(db, project),
+			? await savedWarnings(raw.log, async () =>
+					versionWarnings(
+						db,
+						project,
+						actor.sessionId,
+						copied.id,
+						first.document,
+						undefined,
+						await secretNamesIn(db, project),
+					),
 				)
 			: [];
 		return reply.code(201).send({ ...copied, warnings });
@@ -275,14 +282,16 @@ export function registerOrchestrationRoutes(
 		// （docs/SEMANTICS.md §1.2、§2.4、§6）。先设状态码再返回响应：响应在类型上受契约约束。
 		reply.code(201);
 		const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
-		const warnings = await versionWarnings(
-			db,
-			project,
-			actor.sessionId,
-			params.id,
-			saved.document,
-			result.previous,
-			await secretNamesIn(db, project),
+		const warnings = await savedWarnings(raw.log, async () =>
+			versionWarnings(
+				db,
+				project,
+				actor.sessionId,
+				params.id,
+				saved.document,
+				result.previous,
+				await secretNamesIn(db, project),
+			),
 		);
 		return { ...saved, warnings };
 	});
@@ -343,6 +352,7 @@ export function registerOrchestrationRoutes(
 				prepared.document,
 				prepared.base,
 				actor.sessionId,
+				raw.log,
 			);
 			if (checked.kind !== "checked") return rejectVersion(reply, checked, prepared.base, DERIVED);
 			if (isEmptyDiff(checked.check.diff)) {
@@ -370,6 +380,7 @@ export function registerOrchestrationRoutes(
 			result.previous,
 			prepared.before,
 			await secretNamesIn(db, project),
+			raw.log,
 		);
 		return { ...saved, ...check };
 	});
@@ -411,14 +422,16 @@ export function registerOrchestrationRoutes(
 		const { version, previous } = restored;
 		await noteVersionSaved(raw, params.id, version.number);
 		const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
-		const warnings = await versionWarnings(
-			db,
-			project,
-			actor.sessionId,
-			params.id,
-			version.document,
-			previous,
-			await secretNamesIn(db, project),
+		const warnings = await savedWarnings(raw.log, async () =>
+			versionWarnings(
+				db,
+				project,
+				actor.sessionId,
+				params.id,
+				version.document,
+				previous,
+				await secretNamesIn(db, project),
+			),
 		);
 		return reply.code(201).send({ ...version, warnings });
 	});

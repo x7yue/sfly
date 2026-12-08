@@ -107,6 +107,7 @@ import {
 } from "./EditorChrome";
 import { EditorMenu } from "./EditorMenu";
 import { useEditHistory } from "./edit-history";
+import { editorWarnings } from "./editor-warnings";
 import {
 	annotationFieldKey,
 	FieldDraftsProvider,
@@ -274,7 +275,10 @@ function Editor({
 	const registered = useRegisteredAgents(agents.data?.agents);
 	const registeredBots = useRegisteredBots(bots.data?.bots);
 	const warnings = useMemo(
-		() => documentWarnings(doc, catalog, { agents: registered, feishuBots: registeredBots }),
+		() =>
+			editorWarnings(() =>
+				documentWarnings(doc, catalog, { agents: registered, feishuBots: registeredBots }),
+			),
 		[doc, catalog, registered, registeredBots],
 	);
 	const versioning = useVersionedDraft(orchestration.id, start, doc);

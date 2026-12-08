@@ -122,6 +122,69 @@ export function referenceScope(doc: StoredOrchestrationDocument, nodeId: string)
 	return { start: undefined, earlier: [] };
 }
 
+/**
+ * 整份文档里每个节点的引用范围，一次算好（{@link referenceScope} 一次只算一个节点）：本链的起点，以及一个节点是不是排在另一个节点前面。
+ * 链的前驱是唯一的（同一个节点有几条入线时取第一条），沿前驱往回走到起点；沿途重复走到自己（成环）或走不到起点的节点没有范围。
+ */
+export class ReferenceScopes {
+	readonly #byId: Map<string, StoredNode>;
+	/** 节点 → 它的起点（只有走得到起点的节点才有；起点自己的起点是它自己）。 */
+	readonly #start = new Map<string, StoredNode>();
+	/** 前驱树上的进出次序：`a` 是 `b` 的祖先，当且仅当 `a` 先进后出。 */
+	readonly #entered = new Map<string, number>();
+	readonly #left = new Map<string, number>();
+
+	constructor(doc: Pick<StoredOrchestrationDocument, "nodes" | "edges">) {
+		this.#byId = new Map(doc.nodes.map((n) => [n.id, n]));
+		const children = new Map<string, string[]>();
+		const previous = new Set<string>();
+		for (const edge of doc.edges) {
+			if (edge.kind !== "chain" || !this.#byId.has(edge.from) || previous.has(edge.to)) continue;
+			previous.add(edge.to);
+			const list = children.get(edge.from);
+			if (list) list.push(edge.to);
+			else children.set(edge.from, [edge.to]);
+		}
+		// 起点不往回走：从每个起点出发，沿「谁把我当前驱」往后走一遍就是它的链（树），进出次序和起点都在这一遍里记下。
+		let clock = 0;
+		for (const root of this.#byId.values()) {
+			if (root.kind !== "entry" && root.kind !== "subflow_entry") continue;
+			if (this.#entered.has(root.id)) continue;
+			this.#start.set(root.id, root);
+			this.#entered.set(root.id, clock++);
+			const path: { id: string; next: number }[] = [{ id: root.id, next: 0 }];
+			for (let top = path[0]; top; top = path[path.length - 1]) {
+				const child = children.get(top.id)?.[top.next++];
+				if (child === undefined) {
+					this.#left.set(top.id, clock++);
+					path.pop();
+					continue;
+				}
+				// 起点不当别人的后代；已经走过的不再走（成环时回到链上的节点）。
+				if (this.#entered.has(child)) continue;
+				const node = this.#byId.get(child);
+				if (!node || node.kind === "entry" || node.kind === "subflow_entry") continue;
+				this.#start.set(child, root);
+				this.#entered.set(child, clock++);
+				path.push({ id: child, next: 0 });
+			}
+		}
+	}
+
+	/** 节点所在链的起点；节点不在从起点开始的链上时为 undefined。 */
+	startOf(nodeId: string): ReferenceScope["start"] {
+		return this.#start.get(nodeId) as ReferenceScope["start"];
+	}
+
+	/** `target` 是不是本链上排在 `nodeId` 前面的节点。 */
+	isEarlier(target: string, nodeId: string): boolean {
+		const a = this.#entered.get(target);
+		const b = this.#entered.get(nodeId);
+		if (a === undefined || b === undefined || target === nodeId) return false;
+		return a < b && (this.#left.get(nodeId) as number) < (this.#left.get(target) as number);
+	}
+}
+
 export interface ReferenceOption {
 	/** 引用路径，例如 `params.url`、`nodes.a.outputs.body`。 */
 	expression: string;
@@ -241,12 +304,12 @@ export function referenceWarnings(
 ): ReferenceWarning[] {
 	const warnings: ReferenceWarning[] = [];
 	const nodeById = new Map(doc.nodes.map((n) => [n.id, n]));
+	const scopes = new ReferenceScopes(doc);
 	for (const node of doc.nodes) {
 		const values = referableValues(node);
 		if (values.length === 0) continue;
-		const { start, earlier } = referenceScope(doc, node.id);
+		const start = scopes.startOf(node.id);
 		const params = new Set(start?.params.map((p) => p.name) ?? []);
-		const earlierById = new Map(earlier.map((n) => [n.id, n]));
 		for (const [input, value] of values) {
 			const where = say`节点 ${nodeNameParts(node)} 的输入 ${named("input.name", input)}`;
 			const warn = (code: ReferenceWarningCode, message: MessagePart[], target?: string) =>
@@ -293,8 +356,9 @@ export function referenceWarnings(
 					continue;
 				}
 				const [, target, key] = output as unknown as [string, string, string];
-				const targetNode = earlierById.get(target);
 				const declaredNode = nodeById.get(target);
+				const targetNode =
+					declaredNode && scopes.isEarlier(target, node.id) ? declaredNode : undefined;
 				if (!declaredNode) {
 					warn(
 						"reference_unknown_node",
