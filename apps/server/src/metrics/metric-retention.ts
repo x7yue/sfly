@@ -2,9 +2,12 @@ import { and, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
 import { metricSeries, runs } from "../db/schema.js";
+import { isLockTimeout } from "../sessions/session-rows.js";
 
 /** 指标的默认保留期：30 天（与日志、产物的保留期分开配置）。 */
 const DEFAULT_METRIC_RETENTION_DAYS = 30;
+/** 清理的每个事务最多等多久（毫秒）：等不到就留到下一轮。 */
+const DEFAULT_SWEEP_WAIT_MS = 3_000;
 /** 除了今天，提前创建之后几天的分区。 */
 const PARTITION_DAYS_AHEAD = 2;
 
@@ -43,6 +46,10 @@ export class MetricRetention {
 			clock: Clock;
 			/** 保留天数，默认 {@link DEFAULT_METRIC_RETENTION_DAYS}。 */
 			retentionDays?: number;
+			/** 清理的每个事务最多等多久（毫秒），默认 {@link DEFAULT_SWEEP_WAIT_MS}。 */
+			sweepWaitMs?: number;
+			/** 这一轮清理因为等不到而留到下一轮时调用。 */
+			onPostponed?: () => void;
 		},
 	) {}
 
@@ -87,7 +94,7 @@ export class MetricRetention {
 
 	/** 提前创建分区、删除过期分区、判定过期的运行；上一次扫描还没结束时等它结束。 */
 	sweep(): Promise<void> {
-		this.#sweeping ??= this.#sweep().finally(() => {
+		this.#sweeping ??= this.#sweepRound().finally(() => {
 			this.#sweeping = undefined;
 		});
 		return this.#sweeping;
@@ -96,6 +103,22 @@ export class MetricRetention {
 	/** 等正在进行的扫描结束（关闭控制面前调用）。 */
 	async idle(): Promise<void> {
 		await this.#sweeping?.catch(() => {});
+	}
+
+	async #sweepRound(): Promise<void> {
+		try {
+			await this.#sweep();
+		} catch (error) {
+			// 留到下一轮（清理的每一步都可以重做）；别的错误照常抛出。
+			if (!isLockTimeout(error)) throw error;
+			this.deps.onPostponed?.();
+		}
+	}
+
+	/** 清理的每一步等不到就留到下一轮。 */
+	async #limitWait(tx: Tx): Promise<void> {
+		const waitMs = this.deps.sweepWaitMs ?? DEFAULT_SWEEP_WAIT_MS;
+		await tx.execute(sql`select set_config('lock_timeout', ${`${waitMs}ms`}, true)`);
 	}
 
 	async #sweep(): Promise<void> {
@@ -112,17 +135,20 @@ export class MetricRetention {
 			if (day === undefined || !this.#dayExpired(day, now)) continue;
 			this.#partitions.delete(day);
 			await this.deps.db.transaction(async (tx) => {
+				await this.#limitWait(tx);
 				// 先取全部清理锁，再锁住分区，把在这里有数据的运行标为已过保留期，再删除分区。
 				await lockMetricPurge(tx, "all");
 				await tx.execute(sql.raw(`lock table "${name}" in access exclusive mode`));
 				const { rows: affected } = await tx.execute<{ run_id: string }>(
 					sql.raw(`select distinct run_id from "${name}"`),
 				);
-				await purgeRunMetrics(
+				const done = await purgeRunMetrics(
 					tx,
 					affected.map((r) => r.run_id),
 					new Date(now),
+					{ skipLocked: true },
 				);
+				if (!done) return; // 这个分区留到下一轮
 				await tx.execute(sql.raw(`drop table "${name}"`));
 			});
 		}
@@ -133,7 +159,10 @@ export class MetricRetention {
 			.limit(BATCH);
 		if (due.length === 0) return;
 		const ids = due.map((r) => r.id);
-		await this.deps.db.transaction((tx) => purgeRunMetrics(tx, ids, new Date(now)));
+		await this.deps.db.transaction(async (tx) => {
+			await this.#limitWait(tx);
+			await purgeRunMetrics(tx, ids, new Date(now), { skipLocked: true });
+		});
 	}
 
 	#ensure(day: number): Promise<void> {
@@ -195,15 +224,32 @@ async function lockMetricPurge(tx: Tx, ids: string[] | "all"): Promise<void> {
 	}
 }
 
-/** 把这些运行标记为指标已过保留期并删除它们的摘要（已标记的不变）：先取清理锁，再标记。 */
-export async function purgeRunMetrics(tx: Tx, ids: string[], at: Date): Promise<void> {
-	if (ids.length === 0) return;
+/**
+ * 把这些运行标记为指标已过保留期并删除它们的摘要（已标记的不变）：先取清理锁，再标记。
+ * `skipLocked`：有运行此刻正在被使用时，这一批什么都不改、返回 false，留到下一轮。
+ */
+export async function purgeRunMetrics(
+	tx: Tx,
+	ids: string[],
+	at: Date,
+	options: { skipLocked?: boolean } = {},
+): Promise<boolean> {
+	if (ids.length === 0) return true;
 	await lockMetricPurge(tx, ids);
-	await tx
-		.update(runs)
-		.set({ metricsPurgedAt: at })
-		.where(and(inArray(runs.id, ids), isNull(runs.metricsPurgedAt)));
+	const pending = and(inArray(runs.id, ids), isNull(runs.metricsPurgedAt));
+	if (options.skipLocked) {
+		const wanted = await tx.select({ id: runs.id }).from(runs).where(pending);
+		const locked = await tx
+			.select({ id: runs.id })
+			.from(runs)
+			.where(pending)
+			.orderBy(runs.id)
+			.for("no key update", { skipLocked: true });
+		if (locked.length < wanted.length) return false;
+	}
+	await tx.update(runs).set({ metricsPurgedAt: at }).where(pending);
 	await tx.delete(metricSeries).where(inArray(metricSeries.runId, ids));
+	return true;
 }
 
 /** 毫秒时间戳所在那一天（UTC）的零点。 */

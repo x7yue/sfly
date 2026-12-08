@@ -114,6 +114,8 @@ export interface ControlPlane {
 	readonly engineMutex: Pick<Mutex, "run">;
 	/** 历史运行的后台迁移（#503）：测试直接做一轮、读进度。 */
 	readonly historyRuns: Pick<HistoryRuns, "sweep" | "progress">;
+	/** 日志和产物的保留期清理（#18）：测试直接做一轮。 */
+	readonly retention: Pick<Retention, "sweep">;
 	/** 造批准执行的票据（#496，测试用：证明票据只能用一次、只认说好的接口，外面伪造不出来）。 */
 	readonly approvals: { issue(grant: ApprovalGrant): string };
 	/** 清理待批准的发布留下的归档（#496，周期清理的那一步；测试直接做一轮）：返回删了几个。 */
@@ -362,6 +364,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		db: database.db,
 		clock,
 		retentionDays: options.metricRetentionDays,
+		onPostponed: () => logError("sfly: 指标的清理推迟到下一轮"),
 	});
 	const metrics = new TaskMetrics({
 		secrets: (runId, work) => logs.withRunSecrets(runId, work),
@@ -479,6 +482,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		dataDir: options.dataDir,
 		retentionDays: options.retentionDays,
 		purgeWaitMs: options.purgeWaitMs,
+		onPostponed: (runId) => logError(`sfly: 保留期清理推迟了运行 ${runId}`),
 		deletingVault: (runId, work) => runSecrets.deleting(runId, work),
 	});
 	// 历史运行的后台迁移（#503）：分批做，不阻塞启动；成功的只记数量，失败的记运行 ID 和原因、下一轮再试。
@@ -962,6 +966,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		engine,
 		engineMutex: mutex,
 		historyRuns,
+		retention,
 		sweepPendingArchives: async () => (await api.pendingOperations?.sweepArchives()) ?? 0,
 		approvals: {
 			issue: (grant) => {

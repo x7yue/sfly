@@ -99,6 +99,10 @@ export interface RunLogFollow {
 	 * （连上之前再读一遍运行视图和每个文件会让连接变慢，#734 的审查）；没有问题时不调用。它返回之后才补发，所以事件在第一批 `logs` 之前。
 	 */
 	onProblems?: (problems: FileProblem[]) => Promise<void>;
+	/** 保留期清理已经开始的运行什么都不发（含 `onProblems`），之后也不推送；参数是这次有没有日志文件的问题。 */
+	purgedNow?: (withProblems: boolean) => Promise<boolean>;
+	/** 每一项处理完时调用；只给测试观察用。 */
+	settled?: () => void;
 }
 
 /** 实时推送的一次推送，`at` 是推送到的位置。 */
@@ -279,37 +283,40 @@ export class RunLogs {
 					if (stopped) return;
 					stopped = true;
 					onError(error);
-				});
+				})
+				.then(() => request.settled?.());
 		};
 
 		// 先排上补发再订阅（同步完成，中间不会有发布）：补发时取的快照之后写入的行，都排在补发之后按序号去重。
 		serial(async () => {
 			const streams = await learn();
-			if (request.onProblems) {
-				const found = await problemsOf(streams);
-				if (found.length > 0) {
-					await request.onProblems(
-						found.map(({ task, reason }) => ({ origin: task.origin, problem: reason })),
-					);
-				}
-			}
+			const found = request.onProblems ? await problemsOf(streams) : [];
 			const sentSeq = (s: TaskStream) => sent.get(s.log.order) ?? 0;
 			const behind = streams.filter((s) => s.log.seq > sentSeq(s));
 			const missed = behind.reduce((n, s) => n + s.log.seq - sentSeq(s), 0);
-			if (missed > REPLAY_LINES) {
-				for (const s of behind) sent.set(s.log.order, s.log.seq);
-				emit({ kind: "reload", at: new Map(sent) });
+			const reload = missed > REPLAY_LINES;
+			const lines: RunLogLine[] = [];
+			if (!reload) {
+				// 补发的是文件里已经写下的行：按此刻的 secret 值再打一遍（订阅之后新写的行写入时就是按新名单打的码）。
+				const mask = await this.deps.logs.logMask(runId);
+				const read = await mapOpenFiles(behind, (s) => linesAfterSeq(s, sentSeq(s), mask));
+				behind.forEach((s, i) => {
+					for (const line of read[i] ?? []) if (shown(line)) lines.push(runLogLine(s, line));
+				});
+			}
+			for (const s of behind) sent.set(s.log.order, s.log.seq);
+			// 已过期的运行什么都不发，也不推送。
+			if (await request.purgedNow?.(found.length > 0)) {
+				stopped = true;
 				return;
 			}
-			// 补发的是文件里已经写下的行：按此刻的 secret 值再打一遍（订阅之后新写的行写入时就是按新名单打的码）。
-			const mask = await this.deps.logs.logMask(runId);
-			const read = await mapOpenFiles(behind, (s) => linesAfterSeq(s, sentSeq(s), mask));
-			const lines: RunLogLine[] = [];
-			behind.forEach((s, i) => {
-				for (const line of read[i] ?? []) if (shown(line)) lines.push(runLogLine(s, line));
-				sent.set(s.log.order, s.log.seq);
-			});
-			if (lines.length > 0) emit({ kind: "lines", lines, at: new Map(sent) });
+			if (found.length > 0) {
+				await request.onProblems?.(
+					found.map(({ task, reason }) => ({ origin: task.origin, problem: reason })),
+				);
+			}
+			if (reload) emit({ kind: "reload", at: new Map(sent) });
+			else if (lines.length > 0) emit({ kind: "lines", lines, at: new Map(sent) });
 		});
 		const unsubscribe = this.deps.logs.runLines.subscribe(runId, (chunk) =>
 			serial(async () => {

@@ -5,13 +5,15 @@
 // 清理提交之后才变成 `expired`。改成只在认出了文件的问题之后，用 `FOR KEY SHARE` 再读一次（等清理提交）：六条路（两种页、两种流、
 // 两种下载）都回 `expired`、没有一条说文件有问题；等待有上界，等不到按「正在清理」回 `expired`；没有问题的请求不多查、不等。
 // 走真实的文件、真实的 HTTP、真实的 SSE，清理用另一个数据库连接持着 `FOR UPDATE` 模拟（事务里先锁、再删目录、最后写 `purged_at` 提交）。
-import { rmSync } from "node:fs";
+import { rmSync, truncateSync } from "node:fs";
 import { join } from "node:path";
 import { logsApi } from "@sfly/schema";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { TaskLogs } from "../src/logs/task-logs.js";
 import { ApiClient } from "./support/api-client.js";
 import { FakeAgent } from "./support/fake-agent.js";
+import { tapSubscriptions } from "./support/live-log-taps.js";
 import { publishPackage } from "./support/package-archive.js";
 import { writeRecordedLogs } from "./support/recorded-logs.js";
 import { SseClient } from "./support/sse-client.js";
@@ -235,6 +237,42 @@ describe("等保留期清理提交的上界（#734）", () => {
 		await agent?.disconnect();
 		await cp?.close();
 	});
+	afterEach(() => vi.restoreAllMocks());
+
+	it("保留期清理进行中时连上任务日志流：只收到一个没有内容的事件，没有订阅，之后写入的行也不推送", async () => {
+		const runId = await api.triggerOk(scenario);
+		const task = await agent.nextAssign();
+		await writeRecordedLogs(cp, agent, task, 2);
+		const page = (await (await cp.fetch(`/tasks/${task.taskId}/logs`)).json()) as {
+			lines: Array<{ seq: number }>;
+		};
+		const later = {
+			task_id: task.taskId,
+			lines: page.lines.map((l) => ({ ...l, seq: l.seq + 100_000 })),
+			offset: 0,
+		};
+		const taps = tapSubscriptions();
+		// 已判按过期处理的连接只收到一个没有内容的事件，不读日志。
+		const tail = vi.spyOn(TaskLogs.prototype, "tail").mockRejectedValue(new Error("不该读日志"));
+		const lock = await holdRunLock(cp.database.url, runId);
+		const file = join(cp.dataDir, "logs", runId, `${task.taskId}.jsonl`);
+		truncateSync(file, Buffer.byteLength(`${JSON.stringify(page.lines[0])}\n`));
+		try {
+			const stream = await SseClient.open(cp, `/tasks/${task.taskId}/logs/events`);
+			try {
+				const first = await stream.next<{ lines: unknown[] }>("logs");
+				expect(first.data.lines).toEqual([]);
+				expect(tail).not.toHaveBeenCalled();
+				expect(taps.has(task.taskId)).toBe(false);
+				taps.publish(task.taskId, later);
+				expect(await eventsAfter(stream, 600)).toEqual(["logs"]);
+			} finally {
+				stream.close();
+			}
+		} finally {
+			await lock.abort();
+		}
+	}, 60_000);
 
 	it("锁一直不放：认出问题的请求最多等上界，然后按「正在清理」回 expired（六条路都在上界之内回来）", async () => {
 		const runId = await api.triggerOk(scenario);
