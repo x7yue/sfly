@@ -198,16 +198,16 @@ export function registerLogRoutes(
 						filter: levelFilter(query),
 						after: from,
 						// 连上时说一次范围内有哪些任务的日志文件有问题（#721）：在 `follow` 的第一步里查（复用它列任务的那一次），
-						// 在补发之前发；保留期清理正在删的不说（#734 的审查）。
+						// 在补发之前发。
 						onProblems: async (problems) => {
-							if (await deps.isPurgedAfterWait(runId)) return;
 							stream.send("file_problems", {
 								file_problems: listedProblems(problems),
 								file_problems_total: problems.length,
 							});
 						},
-						// 发出之前再看一次保留期清理：已经开始就不补发。
-						purgedNow: () => deps.isPurged(runId),
+						// 已过期的运行不发内容，也不说文件的问题（#734 的审查）。
+						purgedNow: (withProblems) =>
+							withProblems ? deps.isPurgedAfterWait(runId) : deps.isPurged(runId),
 					},
 					(event) => {
 						const id = encodeRunLogLiveCursor(event.at);
@@ -297,6 +297,8 @@ export function registerLogRoutes(
 					formatLogExpect({ tasks: info.seq > 0 ? 1 : 0, lastSeqSum: info.seq }),
 				);
 		if (size === undefined || size === 0) {
+			// 已过期的任务日志无法下载。
+			if (await deps.isPurged(info.runId)) return sendError(reply, 410, "expired", PURGED);
 			headers();
 			return reply.send("");
 		}
@@ -305,21 +307,24 @@ export function registerLogRoutes(
 		const mask = await deps.logs.logMask(info.runId);
 		// 读的过程中文件被截短（读到的字节数不到 `size`）：错误落到响应流上，响应已经开始时连接被断开，客户端看得出没下完（#669）。
 		const source = createReadStream(info.file, { start: 0, end: size - 1 });
-		// 打开文件在响应开始之前：检查通过之后、打开之前文件被删了，也是 410，不是响应还没开始就出错的 500。
+		let handedOver = false;
 		try {
-			await once(source, "open");
-		} catch (error) {
-			source.destroy();
-			if ((error as NodeJS.ErrnoException).code === "ENOENT") return gone("missing");
-			throw error;
+			// 打开文件在响应开始之前：检查通过之后、打开之前文件被删了，也是 410，不是响应还没开始就出错的 500。
+			try {
+				await once(source, "open");
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code === "ENOENT") return gone("missing");
+				throw error;
+			}
+			// 已过期的任务日志无法下载。
+			if (await deps.isPurged(info.runId)) return sendError(reply, 410, "expired", PURGED);
+			headers();
+			const body = normalizeLogStream(source, mask, size, taskId);
+			handedOver = true;
+			return reply.send(body);
+		} finally {
+			if (!handedOver) source.destroy();
 		}
-		// 响应开始之前再看一次保留期清理：已经开始就回答已过期，并关掉文件。
-		if (await deps.isPurged(info.runId)) {
-			source.destroy();
-			return sendError(reply, 410, "expired", PURGED);
-		}
-		headers();
-		return reply.send(normalizeLogStream(source, mask, size, taskId));
 	});
 
 	contractStream(app, deps.sse, logsApi.events, async ({ params, query }, open, reply, request) => {
@@ -339,7 +344,6 @@ export function registerLogRoutes(
 				stream.send("logs", { task_id: taskId, lines: [], offset: info?.bytes ?? 0 });
 				return undefined;
 			}
-			if (problem) stream.send("file_problem", { file_problem: problem });
 			const resume = Number(stream.lastEventId);
 			const known = Number(query.after_seq);
 			let sent = Math.max(
@@ -366,13 +370,17 @@ export function registerLogRoutes(
 			void deps.logs
 				.tail(taskId, sent)
 				.then(async (tail) => {
-					// 发出之前再看一次保留期清理：已经开始就只发一个没有内容的事件，不推送。
-					if (info && (await deps.isPurged(info.runId))) {
+					// 已过期的只发一个没有内容的事件，不推送；文件的问题也不说。
+					if (
+						info &&
+						(await (problem ? deps.isPurgedAfterWait(info.runId) : deps.isPurged(info.runId)))
+					) {
 						unsubscribe();
 						buffered = undefined;
 						stream.send("logs", { task_id: taskId, lines: [], offset: info.bytes });
 						return;
 					}
+					if (problem) stream.send("file_problem", { file_problem: problem });
 					stream.send("logs", tail, tail.lines.at(-1)?.seq);
 					sent = Math.max(sent, tail.lines.at(-1)?.seq ?? 0);
 					for (const chunk of buffered ?? []) send(chunk);

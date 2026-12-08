@@ -44,7 +44,6 @@ const reasonOf = (error: unknown): string =>
 		: String(error);
 const OLD_PARTITION = "metric_segments_20260101";
 
-/** 一个控制面、一个假 Agent 和自己的数据库连接；每组用例各用一套。 */
 function useEnvironment() {
 	const env = {} as {
 		cp: Awaited<ReturnType<typeof startTestControlPlane>>;
@@ -70,7 +69,6 @@ function useEnvironment() {
 	});
 	const postponed: number[] = [];
 
-	/** 清理的实例：时钟在较晚的一天，更早那一天结束的运行都已过期。 */
 	const retention = (now = "2026-02-15T00:00:00.000Z") =>
 		new MetricRetention({
 			db: env.database.db,

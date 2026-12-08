@@ -7,7 +7,6 @@ import { PassThrough } from "node:stream";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-/** 目录删除的控制点：删 `path` 时通知 `reached`，等 `release` 之后才继续，删完通知 `done`。 */
 const hooks = vi.hoisted(() => ({
 	rm: new Map<
 		string,

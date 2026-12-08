@@ -5,7 +5,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SecretMigrationView } from "@sfly/schema";
 import pg from "pg";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultMigrationsDir } from "../src/db/database.js";
 import { loginCookie, TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
@@ -18,7 +18,9 @@ import {
 	storedText,
 } from "./support/history-runs.js";
 import { LegacyRunsApi } from "./support/legacy-run.js";
+import { businessEvents, tapSubscriptions } from "./support/live-log-taps.js";
 import { backendPid, blockedBy } from "./support/lock-waits.js";
+import type { ManualClock } from "./support/manual-clock.js";
 import { SseClient } from "./support/sse-client.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
@@ -66,7 +68,7 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 			expect(rows).toHaveLength(n);
 		});
 	const start = async (slots = 4) => {
-		cp = await startTestControlPlane();
+		cp = await startTestControlPlane({ sseHeartbeatMs: 20 });
 		api = new LegacyRunsApi(cp);
 		await publishHistoryPackages(cp);
 		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots }, { clock: cp.clock });
@@ -75,6 +77,7 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 	};
 
 	afterEach(async () => {
+		vi.restoreAllMocks();
 		await sql.end();
 		await agent.disconnect();
 		await cp.close();
@@ -331,6 +334,14 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 			const file = join(cp.dataDir, row?.log_path ?? "");
 			const before = await readFile(file, "utf8");
 			expect(before).toContain(LATE);
+			const earlier = (await cp.fetch(`/tasks/${sa.taskId}/logs`).then((r) => r.json())) as {
+				lines: Array<{ seq: number }>;
+			};
+			const later = {
+				task_id: sa.taskId,
+				lines: earlier.lines.map((l) => ({ ...l, seq: l.seq + 100_000 })),
+				offset: 0,
+			};
 			await query("update runs set purge_started_at = now() where id = $1", [runId]);
 			const expectExpired = async () => {
 				const taskPage = await cp.fetch(`/tasks/${sa.taskId}/logs`).then((r) => r.text());
@@ -341,12 +352,16 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 				expect(JSON.parse(taskPage)).toMatchObject({ expired: true, lines: [] });
 				expect(JSON.parse(runPage)).toMatchObject({ expired: true, lines: [] });
 				expect(summary.failed_tasks[0]?.logs).toMatchObject({ expired: true, lines: [] });
+				const taps = tapSubscriptions();
 				const stream = await SseClient.open(cp, `/tasks/${sa.taskId}/logs/events`);
-				// 已过期的日志流一定会发一个没有内容的 logs 事件：等到它，就是流上这次连接的全部内容。
 				const empty = await stream.next("logs");
+				expect(taps.has(sa.taskId)).toBe(false);
+				// 之后写入的行也不推送。
+				taps.publish(sa.taskId, later);
+				const events = await businessEvents(stream, cp.clock as ManualClock);
 				stream.close();
 				expect(empty.data).toMatchObject({ lines: [] });
-				expect(stream.received.filter((e) => e.event !== "time")).toEqual([empty]);
+				expect(events).toEqual([empty]);
 				for (const text of [taskPage, runPage, JSON.stringify(summary.failed_tasks)]) {
 					expect(text).not.toContain(LATE);
 				}

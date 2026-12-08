@@ -1,6 +1,7 @@
 // 保留期清理处理一个运行之后，它的日志、产物和动作都显示已过期：读到的只有「已过期」，没有旧内容；
 // 清理没有做完时也一样。清理之后，系统写的日志行和 Agent 发来的日志都不再写回已清理的目录。走真实的文件、HTTP、SSE 和数据库。
-import { rmSync } from "node:fs";
+import { once } from "node:events";
+import { type ReadStream, rmSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -14,11 +15,24 @@ import { Retention } from "../src/retention/retention.js";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
 import { ErrorKind, FakeAgent, type TaskRef } from "./support/fake-agent.js";
+import { businessEvents, observeRunLogQueue, tapSubscriptions } from "./support/live-log-taps.js";
 import { ManualClock } from "./support/manual-clock.js";
 import { publishPackage } from "./support/package-archive.js";
 import { writeRecordedLogs } from "./support/recorded-logs.js";
 import { SseClient } from "./support/sse-client.js";
 import { startTestControlPlane } from "./support/test-control-plane.js";
+
+/** 服务端打开过的文件读取流。 */
+const opened = vi.hoisted(() => ({ streams: [] as ReadStream[] }));
+vi.mock("node:fs", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("node:fs")>();
+	const createReadStream = (...args: Parameters<typeof actual.createReadStream>) => {
+		const stream = actual.createReadStream(...args);
+		opened.streams.push(stream);
+		return stream;
+	};
+	return { ...actual, default: { ...actual, createReadStream }, createReadStream };
+});
 
 const DOC = {
 	default_agent: "agent-a",
@@ -74,10 +88,10 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 	const json = async <T>(path: string) => (await cp.fetch(path)).json() as Promise<T>;
 
 	/** 一个有日志、一个失败动作、一项产物的运行，任务已经失败、运行已经结束。 */
-	const endedRun = async () => {
+	const endedRun = async (logLines = 2) => {
 		const runId = await api.triggerOk(scenario);
 		const task = await agent.nextAssign();
-		await writeRecordedLogs(cp, agent, task, 2);
+		await writeRecordedLogs(cp, agent, task, logLines);
 		const now = cp.clock.now().getTime();
 		agent.actions(task, [
 			agent.actionStart(1, "call", now + 1_000),
@@ -127,18 +141,14 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 	};
 	const startPurge = (runId: string) =>
 		sql("update runs set purge_started_at = now() where id = $1", [runId]);
-	/**
-	 * 流上这一刻之前写出的内容都已经收到：服务端一直在发带时间的事件，时钟推进之后收到的第一个带新时间的事件，
-	 * 一定排在这之前写出的所有内容之后。
-	 */
-	const received = async (stream: SseClient) => {
-		clock.advance(1);
-		const mark = clock.now().getTime();
-		for (;;) {
-			const beat = await stream.next<{ time: string }>("time");
-			if (Date.parse(beat.data.time) >= mark) break;
-		}
-		return stream.received.filter((e) => e.event !== "time");
+	/** 之后写入的一批行：序号接在已有的行之后，内容照已有的行。 */
+	const laterBatch = async (taskId: string) => {
+		const page = await json<{ lines: Array<{ seq: number }> }>(`/tasks/${taskId}/logs`);
+		return {
+			task_id: taskId,
+			lines: page.lines.map((l) => ({ ...l, seq: l.seq + 100_000, level: "error" })),
+			offset: 0,
+		};
 	};
 
 	it("任务日志页、日志流、日志下载、运行摘要、产物清单和动作都只显示已过期，没有旧内容", async () => {
@@ -153,6 +163,7 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 		const control = await SseClient.open(cp, `/tasks/${taskId}/logs/events`);
 		await control.next("logs");
 		control.close();
+		const later = await laterBatch(taskId);
 
 		await startPurge(runId);
 		const waiting = vi.spyOn(Retention.prototype, "isPurgedAfterWait");
@@ -180,11 +191,18 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 				expect(res.status).toBe(410);
 				expect(await res.text()).not.toContain(OLD_TEXT);
 			}
+			const taps = tapSubscriptions();
 			const taskStream = await SseClient.open(cp, `/tasks/${taskId}/logs/events`);
 			const runStream = await SseClient.open(cp, `/runs/${runId}/logs/events`);
-			// 日志流：任务日志流只收到一个没有内容的 logs 事件，运行日志流什么都没有收到。
-			expect(await received(taskStream)).toMatchObject([{ event: "logs", data: { lines: [] } }]);
-			expect(await received(runStream)).toEqual([]);
+			// 日志流：任务日志流只收到一个没有内容的 logs 事件，运行日志流什么都没有收到；之后写入的行也不推送。
+			await taskStream.next("logs");
+			expect([taps.has(taskId), taps.has(runId)]).toEqual([false, false]);
+			taps.publish(taskId, later);
+			taps.publish(runId, later);
+			expect(await businessEvents(taskStream, clock)).toMatchObject([
+				{ event: "logs", data: { lines: [] } },
+			]);
+			expect(await businessEvents(runStream, clock)).toEqual([]);
 			taskStream.close();
 			runStream.close();
 
@@ -221,6 +239,7 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 
 	it("日志目录已经不在：读日志的各处都马上显示已过期", async () => {
 		const { runId, taskId, dir } = await endedRun();
+		const later = await laterBatch(taskId);
 		await startPurge(runId);
 		rmSync(dir, { recursive: true, force: true });
 		const waiting = vi.spyOn(Retention.prototype, "isPurgedAfterWait");
@@ -236,6 +255,7 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 				cp.fetch(`/runs/${runId}/logs/download`),
 			];
 			const [taskPage, runPage, taskDownload, runDownload] = await Promise.all(reads);
+			const taps = tapSubscriptions();
 			const taskStream = await SseClient.open(cp, `/tasks/${taskId}/logs/events`);
 			const runStream = await SseClient.open(cp, `/runs/${runId}/logs/events`);
 			expect(await taskPage?.json()).toMatchObject({ expired: true, file_problem: null });
@@ -246,8 +266,14 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 			});
 			expect(taskDownload?.status).toBe(410);
 			expect(runDownload?.status).toBe(410);
-			expect(await received(taskStream)).toMatchObject([{ event: "logs", data: { lines: [] } }]);
-			expect(await received(runStream)).toEqual([]);
+			await taskStream.next("logs");
+			expect([taps.has(taskId), taps.has(runId)]).toEqual([false, false]);
+			taps.publish(taskId, later);
+			taps.publish(runId, later);
+			expect(await businessEvents(taskStream, clock)).toMatchObject([
+				{ event: "logs", data: { lines: [] } },
+			]);
+			expect(await businessEvents(runStream, clock)).toEqual([]);
 			taskStream.close();
 			runStream.close();
 			expect(waiting).not.toHaveBeenCalled();
@@ -258,7 +284,7 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 	}, 60_000);
 
 	describe("请求处理期间运行被清理", () => {
-		/** 让运行在这次请求处理期间开始清理；返回「请求已经处理到最后一步」。 */
+		/** 让运行在这次请求的第 `commitBefore` 次保留期查询之前开始清理；返回「这次查询已经返回」。 */
 		const purgedWhileReading = (runId: string, commitBefore: number) => {
 			const actual = Retention.prototype.isPurged;
 			let calls = 0;
@@ -280,30 +306,75 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 			});
 			return rechecked;
 		};
-		/** 让这次请求接着做的事先做完。 */
-		const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-		it("任务日志流：请求处理期间运行被清理，只收到一个没有内容的 logs 事件", async () => {
+		it("任务日志流：请求处理期间运行被清理，只收到一个没有内容的 logs 事件，之后写入的行也不推送", async () => {
 			const { runId, taskId } = await endedRun();
+			const later = await laterBatch(taskId);
+			const taps = tapSubscriptions();
 			const rechecked = purgedWhileReading(runId, 2);
 			const stream = await SseClient.open(cp, `/tasks/${taskId}/logs/events`);
 			await rechecked;
-			await settle();
-			const events = await received(stream);
+			await stream.next("logs");
+			expect(taps.has(taskId)).toBe(false);
+			taps.publish(taskId, later);
+			const events = await businessEvents(stream, clock);
 			stream.close();
 			expect(events).toMatchObject([{ event: "logs", data: { lines: [] } }]);
 			expect(JSON.stringify(events)).not.toContain(OLD_TEXT);
 		}, 60_000);
 
-		it("运行日志流：请求处理期间运行被清理，没有回放也没有推送", async () => {
-			const { runId } = await endedRun();
-			const rechecked = purgedWhileReading(runId, 2);
+		it.each([
+			["有行可补发", 2, async () => ""],
+			["要补发的行太多", 5_001, async () => ""],
+			["筛选后没有可发的行", 2, async () => "level=error"],
+			[
+				"已经追平",
+				2,
+				async (runId: string) => {
+					const control = await SseClient.open(cp, `/runs/${runId}/logs/events`);
+					const { id } = await control.next("logs");
+					control.close();
+					return `after=${encodeURIComponent(id ?? "")}`;
+				},
+			],
+		])(
+			"运行日志流：请求处理期间运行被清理，%s也没有任何事件，之后写入的行也不推送",
+			async (_name, logLines, queryOf) => {
+				const { runId, taskId } = await endedRun(logLines);
+				const query = await queryOf(runId);
+				const later = await laterBatch(taskId);
+				const taps = tapSubscriptions();
+				const queueDone = observeRunLogQueue();
+				const rechecked = purgedWhileReading(runId, 2);
+				const stream = await SseClient.open(cp, `/runs/${runId}/logs/events?${query}`);
+				await rechecked;
+				await queueDone(1);
+				taps.publish(runId, later);
+				await queueDone(2);
+				const events = await businessEvents(stream, clock);
+				stream.close();
+				expect(events).toEqual([]);
+			},
+			120_000,
+		);
+
+		it.each([2, 40])("运行日志流：日志有 %i 行时，保留期的查询次数相同", async (logLines) => {
+			const { runId } = await endedRun(logLines);
+			const actual = Retention.prototype.isPurged;
+			let calls = 0;
+			vi.spyOn(Retention.prototype, "isPurged").mockImplementation(async function (
+				this: Retention,
+				id: string,
+			) {
+				if (id === runId) calls += 1;
+				return actual.call(this, id);
+			});
+			const queueDone = observeRunLogQueue();
 			const stream = await SseClient.open(cp, `/runs/${runId}/logs/events`);
-			await rechecked;
-			await settle();
-			const events = await received(stream);
+			await stream.next("logs");
+			await queueDone(1);
 			stream.close();
-			expect(events).toEqual([]);
+			expect(calls).toBe(2);
 		}, 60_000);
 
 		it("运行摘要：请求处理期间运行被清理，整份摘要按已过期回答", async () => {
@@ -333,6 +404,41 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 			await rechecked;
 			expect(res.status).toBe(410);
 			expect(await res.text()).not.toContain(OLD_TEXT);
+		}, 60_000);
+
+		it("任务日志下载：没有日志的任务在请求处理期间被清理，回答已过期", async () => {
+			const runId = await api.triggerOk(scenario);
+			const task: TaskRef = await agent.nextAssign();
+			const rechecked = purgedWhileReading(runId, 2);
+			const res = await cp.fetch(`/tasks/${task.taskId}/logs/download`);
+			await rechecked;
+			expect(res.status).toBe(410);
+		}, 60_000);
+
+		it("任务日志下载：保留期查询失败时回答服务端错误，打开的日志文件被关闭", async () => {
+			const { runId, taskId } = await endedRun();
+			const file = join(cp.dataDir, "logs", runId, `${taskId}.jsonl`);
+			const actual = Retention.prototype.isPurged;
+			let calls = 0;
+			vi.spyOn(Retention.prototype, "isPurged").mockImplementation(async function (
+				this: Retention,
+				id: string,
+			) {
+				if (id === runId) {
+					calls += 1;
+					if (calls === 2) throw new Error("查询失败");
+				}
+				return actual.call(this, id);
+			});
+			const before = opened.streams.length;
+			const res = await cp.fetch(`/tasks/${taskId}/logs/download`);
+			expect(res.status).toBe(500);
+			await res.text();
+			const files = opened.streams.slice(before).filter((s) => s.path === file);
+			expect(files).toHaveLength(1);
+			const [source] = files as [ReadStream];
+			expect(source.destroyed).toBe(true);
+			if (!source.closed) await once(source, "close");
 		}, 60_000);
 	});
 
