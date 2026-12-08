@@ -1,10 +1,8 @@
+import { create, toBinary } from "@bufbuild/protobuf";
+import { AgentMessageSchema } from "@sfly/proto";
 import { describe, expect, it } from "vitest";
-import {
-	AuthSlots,
-	authHoldMaxMs,
-	DEFAULT_AUTH_SLOTS,
-	DEFAULT_AUTH_WAITS,
-} from "../src/gateway/auth-slots.js";
+import { DEFAULT_AUTH_WAITS } from "../src/db/auth-transaction.js";
+import { AuthSlots, authHoldMaxMs, DEFAULT_AUTH_SLOTS } from "../src/gateway/auth-slots.js";
 import {
 	CONNECTION_DECODE_FACTOR,
 	ConnectionBudget,
@@ -19,10 +17,48 @@ const MiB = 1024 * 1024;
 const { floorBytes, sharedBytes, perSourceBytes, smallMessageBytes } = DEFAULT_CONNECTION_BUDGET;
 const FACTOR = CONNECTION_DECODE_FACTOR;
 const HELLO_MAX = Math.floor(perSourceBytes / FACTOR);
-const TYPICAL_HELLO_FRAME = 7178;
+const TYPICAL_HELLO_FRAME = typicalHelloBytes();
 const PREFIX = 5;
 const T_MS = gatewayConstant("AGENT_HANDSHAKE_TIMEOUT_MS");
 const SAME_SOURCE_CONNECTIONS = gatewayConstant("AGENT_MAX_PREHANDSHAKE_PER_SOURCE");
+
+/** 典型的握手：30 个已装包、1 个带元信息的开发包、2 个任务，按线上同样的方式编码。 */
+function typicalHelloBytes(): number {
+	const metadata = `{"pad":"${"x".repeat(5977 - 10)}"}`;
+	const body = create(AgentMessageSchema, {
+		body: {
+			case: "hello",
+			value: {
+				name: "agent-01",
+				token: `sfly_${"a".repeat(48)}`,
+				agentVersion: "0.6.0",
+				os: "linux",
+				arch: "x86_64",
+				slots: 4,
+				installedPackages: Array.from({ length: 30 }, (_, i) => ({
+					name: `sfly-node-package-${i}`,
+					version: "1.2.3",
+				})),
+				devPackages: [
+					{ name: "dev-pkg-0", source: "/home/user/work/dev-pkg-0", metadataJson: metadata },
+				],
+				runningTasks: [0, 1].map((i) => ({
+					taskId: `123e4567-e89b-12d3-a456-42661417${String(i).padStart(4, "0")}`,
+					attempt: 1,
+					started: true,
+				})),
+				agentTimeUnixMs: 1n,
+				monotonicMs: 1n,
+				capabilities: [
+					{ name: "files", version: 1 },
+					{ name: "exec", version: 1 },
+				],
+				peer: { port: 7000, publicAddress: "agent-01.example.internal" },
+			},
+		},
+	});
+	return toBinary(AgentMessageSchema, body).length;
+}
 
 const small = { floorBytes: 100, sharedBytes: 300, smallMessageBytes: 10, perSourceBytes: 250 };
 
@@ -42,7 +78,7 @@ describe("握手的内存占用", () => {
 		expect(budget.sourceCount).toBe(0);
 	});
 
-	it("握手处理所需的内存在握手被受理之后才占用", () => {
+	it("正常的握手可以完成", () => {
 		const budget = new ConnectionBudget();
 		const claim = budget.stream("a");
 		const d = 7000;
@@ -57,7 +93,7 @@ describe("握手的内存占用", () => {
 		expect(budget.used).toBe(0);
 	});
 
-	it("读取可以分多次，没读完的内容只按实际读到的部分算", () => {
+	it("分几次到达的握手也能完成", () => {
 		const budget = new ConnectionBudget();
 		const claim = budget.stream("a");
 		claim.begin(100_000);
@@ -95,7 +131,7 @@ describe("握手的内存占用", () => {
 		expect(budget.sourceCount).toBe(0);
 	});
 
-	it("同一条握手处理所需的内存只占用一次", () => {
+	it("同一条握手重复处理不会多占用", () => {
 		const budget = new ConnectionBudget();
 		const claim = budget.stream("a");
 		claim.begin(1000);
@@ -123,7 +159,7 @@ describe("握手的内存占用", () => {
 		expect(() => claim.begin(-1)).toThrow();
 	});
 
-	it("处理所需的内存占用失败时不留下任何占用", () => {
+	it("握手被拒绝时不留下占用", () => {
 		const budget = new ConnectionBudget({
 			floorBytes: 0,
 			sharedBytes: 1000,
@@ -144,7 +180,7 @@ describe("握手的内存占用", () => {
 		expect(budget.used).toBe(0);
 	});
 
-	it("处理所需的内存整块占用", () => {
+	it("较大的握手也能完成", () => {
 		const budget = new ConnectionBudget(small);
 		const filler = budget.stream("f");
 		filler.begin(1);
@@ -162,7 +198,7 @@ describe("握手的内存占用", () => {
 		expect(budget.sharedUsed).toBe(5 * (FACTOR - 1) + (FACTOR - 1));
 	});
 
-	it("较大的握手不会占用留给普通握手的内存", () => {
+	it("较大的握手不影响普通握手", () => {
 		const budget = new ConnectionBudget({
 			floorBytes: 1000,
 			sharedBytes: 1000,
@@ -184,7 +220,7 @@ describe("握手的内存占用", () => {
 		expect(budget.floorUsed).toBe(10 * (FACTOR - 1));
 	});
 
-	it("没有先说明大小的读取按较大的握手处理", () => {
+	it("没有说明大小的握手不能绕过限制", () => {
 		const budget = new ConnectionBudget(small);
 		const claim = budget.stream("a");
 		expect(claim.read(20)).toBe(true);
@@ -192,7 +228,7 @@ describe("握手的内存占用", () => {
 		expect(budget.sharedUsed).toBe(20);
 	});
 
-	it("较大的握手把内存用尽后普通握手仍能完成", () => {
+	it("较大的握手占满后普通握手仍能完成", () => {
 		const budget = new ConnectionBudget({
 			floorBytes: 100,
 			sharedBytes: 100,
@@ -215,7 +251,7 @@ describe("握手的内存占用", () => {
 		expect(budget.used).toBe(106);
 	});
 
-	it("单个客户端合计的占用有上限", () => {
+	it("单个客户端不能占满", () => {
 		const budget = new ConnectionBudget(small);
 		const first = budget.stream("a");
 		const second = budget.stream("a");
@@ -259,6 +295,32 @@ describe("握手的内存占用", () => {
 	});
 });
 
+describe("典型的握手", () => {
+	it("与推算时用的大小一致", () => {
+		expect(TYPICAL_HELLO_FRAME).toBe(7178);
+	});
+
+	it("典型的握手按实际编码的大小处理，仍能完成", async () => {
+		const slotsRun = new AuthSlots();
+		const request = slotsRun.request({
+			source: "typical",
+			size: TYPICAL_HELLO_FRAME,
+			deadlineAt: performance.now() + 5000,
+		});
+		const grant = await request.granted;
+		expect(grant.large).toBe(false);
+		expect(TYPICAL_HELLO_FRAME).toBeLessThanOrEqual(smallMessageBytes);
+		const budget = new ConnectionBudget();
+		const claim = budget.stream("typical");
+		claim.begin(TYPICAL_HELLO_FRAME);
+		expect(claim.read(PREFIX + TYPICAL_HELLO_FRAME)).toBe(true);
+		expect(claim.reserveDecode(TYPICAL_HELLO_FRAME)).toBe(true);
+		expect(budget.used).toBe(PREFIX + TYPICAL_HELLO_FRAME * FACTOR);
+		claim.release();
+		grant.release();
+	});
+});
+
 describe("默认配置下的承受能力", () => {
 	const { slots, reservedSmall } = DEFAULT_AUTH_SLOTS;
 	const largeSlots = slots - reservedSmall;
@@ -285,29 +347,29 @@ describe("默认配置下的承受能力", () => {
 		expect(lifeMaxS).toBeGreaterThan(holdMaxS);
 	});
 
-	it("默认配置下全部内存用满需要足够多的客户端", () => {
+	it("默认配置下全部握手不会被少量客户端占满", () => {
 		expect(Math.ceil(fullAccounted / perSourceBytes)).toBeGreaterThanOrEqual(16);
 	});
 
-	it("默认配置下较大的握手无法进入时需要足够多的客户端", () => {
+	it("默认配置下较大的握手不会被少量客户端占满", () => {
 		expect(Math.ceil(largeAccounted / perSourceBytes)).toBeGreaterThanOrEqual(12);
 	});
 
-	it("默认配置下让所有握手都进不来所需的流量达到要求", () => {
+	it("默认配置下全部握手不会被低流量占满", () => {
 		expect(lowerBound(fullAccounted)).toBeGreaterThanOrEqual(40);
 	});
 
-	it("默认配置下让较大的握手进不来所需的流量达到要求", () => {
+	it("默认配置下较大的握手不会被低流量占满", () => {
 		expect(lowerBound(largeAccounted)).toBeGreaterThanOrEqual(30);
 	});
 
-	it("留给普通握手的内存足够同一客户端的全部连接", () => {
+	it("同一客户端的多条连接都能完成握手", () => {
 		expect(floorBytes / (FACTOR * TYPICAL_HELLO_FRAME)).toBeGreaterThanOrEqual(
 			SAME_SOURCE_CONNECTIONS,
 		);
 	});
 
-	it("同时处理的几条握手占用的内存总和不超过推算值", async () => {
+	it("同时进行的握手占用的总量在预期内", async () => {
 		expect(m2).toBeLessThanOrEqual(sharedBytes / 4);
 		const clock = new SlotClock();
 		const slotsRun = new AuthSlots({ ...DEFAULT_AUTH_SLOTS, now: clock.now, timers: clock.timers });

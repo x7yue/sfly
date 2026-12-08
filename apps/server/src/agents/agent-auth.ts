@@ -20,7 +20,7 @@ import { and, asc, eq, isNull, ne, or } from "drizzle-orm";
 import { hashCredential } from "../auth/credential-hash.js";
 import type { Clock } from "../clock.js";
 import type { AuthBorrowGate, DbTimers } from "../db/auth-gate.js";
-import { AuthCheck, authTransaction } from "../db/auth-transaction.js";
+import { AuthCheck, authTransaction, DEFAULT_AUTH_WAITS } from "../db/auth-transaction.js";
 import type { Db, Tx } from "../db/database.js";
 import { agentCredentials, agents, users } from "../db/schema.js";
 import { DEFAULT_PROJECT, type ProjectId } from "../projects/project-id.js";
@@ -81,9 +81,6 @@ const CREDENTIAL_REQUIRED =
 	"控制面已经登记了工作台，只接受 Agent 凭据：共享令牌和没有凭据的连接都不再接受，让项目管理员为这台 Agent 签发 Agent 凭据" +
 	"（用户文档「安装 Agent」的「Agent 凭据」一节：登记工作台之后）";
 
-const DEFAULT_AUTH_BORROW_MS = 250;
-const DEFAULT_AUTH_STATEMENT_MS = 250;
-
 export interface AuthenticateOptions {
 	gate?: AuthBorrowGate;
 	deadline?: number;
@@ -122,8 +119,8 @@ export class AgentAuthenticator {
 			{
 				deadline,
 				gate,
-				borrowMs: waits?.borrowMs ?? DEFAULT_AUTH_BORROW_MS,
-				statementMs: waits?.statementMs ?? DEFAULT_AUTH_STATEMENT_MS,
+				borrowMs: waits?.borrowMs ?? DEFAULT_AUTH_WAITS.borrowMs,
+				statementMs: waits?.statementMs ?? DEFAULT_AUTH_WAITS.statementMs,
 				...(signal === undefined ? {} : { signal }),
 				...(now === undefined ? {} : { now }),
 				...(timers === undefined ? {} : { timers }),

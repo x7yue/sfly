@@ -209,7 +209,7 @@ describe("握手的受理", () => {
 		expect(slots.inUseLarge).toBe(slots.largeLimit);
 	});
 
-	it("较大的握手在排队时，腾出来的机会先给普通握手", async () => {
+	it("较大的握手排队时普通握手仍能完成", async () => {
 		const { ask, take } = setup();
 		const l1 = await take("l1", LARGE);
 		await take("l2", LARGE);
@@ -428,11 +428,23 @@ describe("繁忙时的等待", () => {
 		const deadlineAt = clock.now() + T_MS - READ_MS;
 		const grantedAt = new Map<string, number>();
 		const entries: Asked[] = [];
+		let requestExpired = false;
+		clock.timers.set(() => {
+			requestExpired = true;
+		}, T_MS - READ_MS);
+		let completedAt: number | undefined;
+		let completedInTime: boolean | undefined;
 		const watchGrant = (source: string, entry: Asked) => {
 			entry.request.granted.then(
 				(grant) => {
 					grantedAt.set(source, clock.now());
-					clock.timers.set(() => grant.release(), HOLD_MS);
+					clock.timers.set(() => {
+						if (source === "mine") {
+							completedAt = clock.now();
+							completedInTime = !requestExpired;
+						}
+						grant.release();
+					}, HOLD_MS);
 				},
 				() => {},
 			);
@@ -455,13 +467,28 @@ describe("繁忙时的等待", () => {
 			clock.advanceTo(next);
 			await settle();
 		}
-		return { mine, grantedAt: grantedAt.get("mine"), slots };
+		for (let guard = 0; guard < 10_000 && completedAt === undefined; guard++) {
+			const next = clock.nextAt;
+			if (next === undefined) break;
+			clock.advanceTo(next);
+			await settle();
+		}
+		return {
+			mine,
+			grantedAt: grantedAt.get("mine"),
+			completedAt,
+			completedInTime,
+			expired: () => requestExpired,
+			slots,
+		};
 	};
 
 	it("别的客户端都在等时，新客户端的握手也能及时完成", async () => {
 		const others = 15;
-		const { mine, grantedAt } = await simulate(others);
+		const { mine, grantedAt, completedAt, completedInTime } = await simulate(others);
 		expect(mine.state.outcome).toBe("granted");
+		expect(completedInTime).toBe(true);
+		expect(completedAt).toBe((grantedAt as number) + HOLD_MS);
 		const bound = rounds(others, DEFAULT_AUTH_SLOTS.slots) * HOLD_MS;
 		expect(grantedAt).toBeLessThanOrEqual(bound);
 		const completion = (grantedAt as number) + HOLD_MS + READ_MS;
@@ -472,7 +499,9 @@ describe("繁忙时的等待", () => {
 
 	it("别的客户端足够多时，新客户端的握手来不及完成", async () => {
 		const others = 20;
-		const { grantedAt } = await simulate(others);
+		const { grantedAt, completedInTime, expired } = await simulate(others);
+		expect(expired()).toBe(true);
+		expect(completedInTime).not.toBe(true);
 		const guarantee = READ_MS + (rounds(others, DEFAULT_AUTH_SLOTS.slots) + 1) * HOLD_MS;
 		expect(guarantee).toBeGreaterThan(T_MS);
 		expect(grantedAt).toBeLessThanOrEqual(rounds(others, DEFAULT_AUTH_SLOTS.slots) * HOLD_MS);

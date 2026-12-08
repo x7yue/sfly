@@ -1,6 +1,6 @@
 import { type ClientHttp2Session, connect as connectHttp2 } from "node:http2";
 import { create, toBinary } from "@bufbuild/protobuf";
-import { AgentMessageSchema } from "@sfly/proto";
+import { type AgentMessage, AgentMessageSchema } from "@sfly/proto";
 import { vi } from "vitest";
 import type { AgentAuthenticator, AuthOutcome } from "../../src/agents/agent-auth.js";
 import type { AgentConnection, AgentHub } from "../../src/agents/agent-hub.js";
@@ -43,11 +43,18 @@ export function setup(options: {
 	budget?: ConstructorParameters<typeof ConnectionBudget>[0];
 	handshakeTimeoutMs?: number;
 	handshakeMaxBytes?: number;
+	authenticate?: (
+		token: string,
+		name: string,
+		context?: { signal: AbortSignal; gate?: AuthSlots["gate"] },
+	) => Promise<AuthOutcome>;
 }) {
 	const holds = new Map<string, () => void>();
 	const calls: string[] = [];
 	const online: string[] = [];
 	const messages: number[] = [];
+	const received: AgentMessage[] = [];
+	const rejected: string[] = [];
 	const connection = {
 		closed: false,
 		info: { slots: 1 },
@@ -66,9 +73,10 @@ export function setup(options: {
 		authenticate: (
 			token: string,
 			_name: string,
-			context?: { signal: AbortSignal },
+			context?: { signal: AbortSignal; gate?: AuthSlots["gate"] },
 		): Promise<AuthOutcome> => {
 			calls.push(token);
+			if (options.authenticate !== undefined) return options.authenticate(token, _name, context);
 			const ok = { ok: true, auth: { kind: "none" }, project: "default" } as AuthOutcome;
 			if (!token.startsWith("hold")) return Promise.resolve(ok);
 			return new Promise<AuthOutcome>((resolve, reject) => {
@@ -78,19 +86,24 @@ export function setup(options: {
 		},
 	} as unknown as AgentAuthenticator;
 	const sessions: ClientHttp2Session[] = [];
+	const slots = new AuthSlots({
+		...(options.slots === undefined ? {} : { slots: options.slots }),
+		...(options.reservedSmall === undefined ? {} : { reservedSmall: options.reservedSmall }),
+		authWindowMs: WINDOW_MS,
+	});
+	const budget = new ConnectionBudget(options.budget);
 	let gateway: AgentGatewayServer | undefined;
 	const client = {
+		slots,
+		budget,
 		holds,
 		calls,
 		online,
 		messages,
+		received,
+		rejected,
 		hub,
 		async start() {
-			const slotOptions = {
-				...(options.slots === undefined ? {} : { slots: options.slots }),
-				...(options.reservedSmall === undefined ? {} : { reservedSmall: options.reservedSmall }),
-				authWindowMs: WINDOW_MS,
-			};
 			gateway = await startAgentGateway({
 				host: "::",
 				port: 0,
@@ -101,18 +114,20 @@ export function setup(options: {
 						online.push("online");
 						void conn;
 					},
-					onMessage: async (_conn, received) => {
+					onMessage: async (_conn, message) => {
+						received.push(message);
 						messages.push(
-							received.body.case === "logs"
-								? received.body.value.lines.length
-								: received.body.case === "heartbeat"
-									? received.body.value.runningTasks.length
+							message.body.case === "logs"
+								? message.body.value.lines.length
+								: message.body.case === "heartbeat"
+									? message.body.value.runningTasks.length
 									: 0,
 						);
 					},
 				},
-				authSlots: new AuthSlots(slotOptions),
-				connectionBudget: new ConnectionBudget(options.budget),
+				onRequestRejected: ({ code }) => rejected.push(code),
+				authSlots: slots,
+				connectionBudget: budget,
 				handshakeTimeoutMs: options.handshakeTimeoutMs ?? 5000,
 				handshakeMaxBytes: options.handshakeMaxBytes ?? 1024 * 1024,
 			});

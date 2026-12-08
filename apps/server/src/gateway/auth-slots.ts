@@ -1,5 +1,6 @@
 // 处理 Agent 握手请求。
 import { AuthBorrowGate } from "../db/auth-gate.js";
+import { DEFAULT_AUTH_WAITS } from "../db/auth-transaction.js";
 import { DB_POOL_MAX } from "../db/database.js";
 import { CONNECTION_SMALL_MESSAGE_BYTES } from "./connection-budget.js";
 
@@ -9,12 +10,6 @@ export const DEFAULT_AUTH_SLOTS = {
 	slots: 4,
 	reservedSmall: 2,
 	authWindowMs: 1000,
-} as const;
-
-export const DEFAULT_AUTH_WAITS = {
-	borrowMs: 250,
-	statementMs: 250,
-	epsilonMs: 235,
 } as const;
 
 export const authHoldMaxMs = (
@@ -115,6 +110,11 @@ export class AuthSlots {
 
 	get inUseLarge(): number {
 		return this.#inUseLarge;
+	}
+
+	/** 借用数据库连接的名额已经用满：新的握手不再排队。 */
+	get busy(): boolean {
+		return this.gate.busy;
 	}
 
 	get largeLimit(): number {

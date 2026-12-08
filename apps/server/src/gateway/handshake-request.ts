@@ -20,6 +20,7 @@ export interface SlotRequestLike {
 }
 
 interface SlotsLike {
+	readonly busy: boolean;
 	request(request: { source: string; size: number; deadlineAt: number }): SlotRequestLike;
 }
 
@@ -33,6 +34,20 @@ interface BudgetStreamLike {
 export type FinalizeReason = "expired" | "violation" | "refused" | "closed";
 
 export type HandshakeRefusal = "connection_budget_full" | "request_expired" | "auth_expired";
+
+/** 握手结束时这条流上实际发生的事。 */
+export type ResponseOutcome =
+	| "unavailable-written"
+	| "stream-closed"
+	| "write-failed"
+	| "already-gone"
+	| "not-written";
+
+export interface HandshakeFinalized {
+	source: string;
+	reason: FinalizeReason;
+	response: ResponseOutcome;
+}
 
 class InvalidHandshake extends Error {
 	readonly code = "INVALID_HANDSHAKE";
@@ -55,6 +70,8 @@ export interface HandshakeRequestDeps {
 	>;
 	reject: (req: http2.Http2ServerRequest, source: string, reason: unknown) => void;
 	onRefused?: (event: { source: string; reason: HandshakeRefusal }) => void;
+	/** 握手结束时恰好调用一次，带着这条流上实际发生的事。 */
+	onFinalized?: (event: HandshakeFinalized) => void;
 }
 
 const aborted = () => new ConnectError("handshake ended", Code.Aborted);
@@ -64,6 +81,8 @@ export class HandshakeRequest {
 	readonly reader: FramedHelloReader;
 	readonly deadlineAt: number;
 	settled = false;
+	/** 握手自己有没有、怎样结束了这条流的响应；没结束时是 undefined。 */
+	response: ResponseOutcome | undefined;
 	authRunning = false;
 	authenticated = false;
 	readonly #deps: HandshakeRequestDeps;
@@ -82,11 +101,13 @@ export class HandshakeRequest {
 			begin: (declared) => deps.budget.begin(declared),
 			charge: (bytes) => deps.budget.read(bytes),
 			admit: (size) => this.#admit(size),
-			queuedBytes: () => deps.req.readableLength,
+			takeQueued: () => {
+				const chunk: unknown = deps.req.read();
+				return chunk instanceof Uint8Array ? chunk.length : 0;
+			},
 			onViolation: () => this.finalize("violation"),
 			onBudgetRefused: () => {
-				deps.onRefused?.({ source: deps.source, reason: "connection_budget_full" });
-				this.finalize("refused");
+				this.finalize("refused", "connection_budget_full");
 				return new ConnectError(HANDSHAKE_BUSY_MESSAGE, Code.Unavailable);
 			},
 		});
@@ -110,44 +131,69 @@ export class HandshakeRequest {
 
 	endAuth(): void {
 		this.authRunning = false;
+		this.controller.abort();
 		this.#releaseAdmission();
 	}
 
 	markAuthenticated(): boolean {
 		if (this.settled) return false;
-		if (this.#deps.now() >= this.deadlineAt) {
+		const now = this.#deps.now();
+		if (now >= this.deadlineAt) {
 			this.#expire("request_expired");
+			return false;
+		}
+		const grantDeadlineAt = this.#grant?.deadlineAt;
+		if (grantDeadlineAt !== undefined && now >= grantDeadlineAt) {
+			this.#expire("auth_expired");
 			return false;
 		}
 		if (!this.reader.markAuthenticated()) return false;
 		this.authenticated = true;
 		this.#clearTimers();
+		this.controller.abort();
 		return true;
 	}
 
-	finalize(reason: FinalizeReason): void {
+	/** 连接库把响应写到这条流上：握手已经自己回复了这条流时，之后的写入失败不再当作新的失败。 */
+	async deliver(write: () => Promise<void>): Promise<void> {
+		if (this.response !== undefined && this.response !== "not-written") return;
+		try {
+			await write();
+		} catch (error) {
+			if (this.response !== undefined && this.response !== "not-written") return;
+			throw error;
+		}
+	}
+
+	finalize(reason: FinalizeReason, refusal?: HandshakeRefusal): void {
 		if (this.settled) return;
 		this.settled = true;
 		this.#clearTimers();
+		let response: ResponseOutcome = "not-written";
 		if (reason === "violation") {
 			this.#deps.reject(this.#deps.req, this.#deps.source, new InvalidHandshake());
 		} else if (reason === "expired") {
-			this.#respondUnavailable();
+			response = this.#respondUnavailable();
+		}
+		this.response = response;
+		if (refusal !== undefined && response !== "already-gone") {
+			this.#deps.onRefused?.({ source: this.#deps.source, reason: refusal });
 		}
 		this.controller.abort();
 		this.#slotRequest?.cancel();
 		this.reader.close();
 		if (!this.authRunning) this.#releaseAdmission();
+		this.#deps.onFinalized?.({ source: this.#deps.source, reason, response });
 	}
 
 	#expire(refusal: HandshakeRefusal): void {
 		if (this.settled || this.authenticated) return;
-		this.#deps.onRefused?.({ source: this.#deps.source, reason: refusal });
-		this.finalize("expired");
+		this.finalize("expired", refusal);
 	}
 
 	async #admit(size: number): Promise<void> {
 		if (this.settled) throw aborted();
+		if (this.#deps.slots.busy) this.#refuseBusy();
 		const request = this.#deps.slots.request({
 			source: this.#deps.source,
 			size,
@@ -169,11 +215,12 @@ export class HandshakeRequest {
 			() => this.#expire("auth_expired"),
 			Math.max(0, grant.deadlineAt - this.#deps.now()),
 		);
-		if (!this.#deps.budget.reserveDecode(size)) {
-			this.#deps.onRefused?.({ source: this.#deps.source, reason: "connection_budget_full" });
-			this.finalize("refused");
-			throw new ConnectError(HANDSHAKE_BUSY_MESSAGE, Code.Unavailable);
-		}
+		if (!this.#deps.budget.reserveDecode(size)) this.#refuseBusy();
+	}
+
+	#refuseBusy(): never {
+		this.finalize("refused", "connection_budget_full");
+		throw new ConnectError(HANDSHAKE_BUSY_MESSAGE, Code.Unavailable);
 	}
 
 	#clearTimers(): void {
@@ -193,10 +240,11 @@ export class HandshakeRequest {
 		grant?.release();
 	}
 
-	#respondUnavailable(): void {
+	#respondUnavailable(): ResponseOutcome {
 		const { req, res, closeMs, timers } = this.#deps;
 		const stream = req.stream;
-		if (stream.destroyed || stream.closed) return;
+		if (stream.destroyed || stream.closed) return "already-gone";
+		let failed = false;
 		const grpc = String(req.headers["content-type"] ?? "").startsWith("application/grpc");
 		const plain = !String(req.headers["content-type"] ?? "").startsWith("application/grpc-web");
 		if (!res.headersSent && !res.writableEnded && grpc && plain) {
@@ -212,12 +260,14 @@ export class HandshakeRequest {
 					timers.clear(done);
 					this.#closeStream(http2.constants.NGHTTP2_NO_ERROR);
 				});
-				return;
+				return "unavailable-written";
 			} catch {
 				// 写不出去：只能关流。
+				failed = true;
 			}
 		}
 		this.#closeStream(http2.constants.NGHTTP2_CANCEL);
+		return failed ? "write-failed" : "stream-closed";
 	}
 
 	#closeStream(code: number): void {

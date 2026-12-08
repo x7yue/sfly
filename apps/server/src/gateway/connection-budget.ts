@@ -1,4 +1,4 @@
-// 握手之前的连接内存记账。
+// 登记请求的占用。
 export const CONNECTION_DECODE_FACTOR = 48;
 export const CONNECTION_SMALL_MESSAGE_BYTES = 64 * 1024;
 

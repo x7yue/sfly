@@ -183,9 +183,17 @@ export class AgentConnection {
 		return this.outbox.push(message) ? "sent" : "closed";
 	}
 
+	/** 连接第一次被关闭时调用一次（控制面主动关闭、对端断开都经过 {@link close}）。 */
+	onClosed: (() => void) | undefined;
+
 	/** 结束出站流（控制面主动关闭连接）。 */
 	close(): void {
+		const first = !this.outbox.ended;
 		this.outbox.end();
+		if (!first) return;
+		const notify = this.onClosed;
+		this.onClosed = undefined;
+		notify?.();
 	}
 
 	get closed(): boolean {
@@ -292,17 +300,27 @@ export class AgentHub {
 			/** 最低支持的 Agent 版本（#436）；默认 {@link MIN_AGENT_VERSION}，只有固定了版本号的测试（截图）改它。 */
 			minAgentVersion?: string;
 			installStatusTimers?: InstallStatusTimers;
+			/** 待写的安装状态占用内存的总额：只有测试改它。 */
+			installStatusBudgetBytes?: number;
 			onError?: (what: string, error: unknown) => void;
 		},
 	) {
 		this.#installs = new InstallStatusWriter<AgentConnection>({
 			write: (conn, patch, install) => this.#writeInstall(conn, patch, install),
 			...(deps.installStatusTimers === undefined ? {} : { timers: deps.installStatusTimers }),
+			...(deps.installStatusBudgetBytes === undefined
+				? {}
+				: { budgetBytes: deps.installStatusBudgetBytes }),
 			onError: (error) => deps.onError?.("安装状态没有写进数据库", error),
 		});
 	}
 
 	readonly #installs: InstallStatusWriter<AgentConnection>;
+
+	/** 待写的安装状态占用的内存和排队情况（测试用）。 */
+	installStatusStats(): ReturnType<InstallStatusWriter<AgentConnection>["stats"]> {
+		return this.#installs.stats();
+	}
 
 	/** 最低支持的 Agent 版本：更旧的握手时被拒绝（网关）。 */
 	get minAgentVersion(): string {
@@ -408,6 +426,7 @@ export class AgentHub {
 		return this.deps.mutex.run(async () => {
 			const clock = new ConnectionClock(this.deps.clock, helloClock, receivedAt);
 			const conn = new AgentConnection(name, connectionInfo(info), outbox, clock, auth, project);
+			conn.onClosed = () => this.#installs.forget(conn);
 			const old = this.#connections.get(agentKey(conn.ref));
 			const now = this.deps.clock.now();
 			const offset = measureClockOffset(helloClock, receivedAt);
@@ -496,7 +515,7 @@ export class AgentHub {
 
 	#writeInstall(conn: AgentConnection, patch: string, install: InstallProgress): Promise<boolean> {
 		return this.deps.mutex.run(async () => {
-			if (!this.#current(conn)) return false;
+			if (conn.closed || !this.#current(conn)) return false;
 			// 写进库之后才改内存里的信息：这次没写成（数据库繁忙）时，下一次上报照常再写。
 			await this.#mergeInfo(conn, patch);
 			conn.info = { ...conn.info, install };

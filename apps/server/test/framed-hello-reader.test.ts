@@ -67,7 +67,11 @@ function setup(
 					state.releaseAdmit = resolve;
 				});
 			}),
-		queuedBytes: () => state.queued,
+		takeQueued: () => {
+			const taken = state.queued;
+			state.queued = 0;
+			return taken;
+		},
 		onViolation: (point) => state.violations.push(point),
 		onBudgetRefused: () => new ConnectError("busy", Code.Unavailable),
 	});
@@ -79,7 +83,7 @@ const settle = async () => {
 };
 
 describe("握手的第一条消息只被交出一次", () => {
-	it("消息分几块到达：交出的内容恰好是整条消息", async () => {
+	it("握手分几块到达也能完成", async () => {
 		const whole = frame(300);
 		const s = setup(source(whole.subarray(0, 3), whole.subarray(3, 100), whole.subarray(100)));
 		const delivered: number[] = [];
@@ -100,7 +104,7 @@ describe("握手的第一条消息只被交出一次", () => {
 		expect(s.violations).toEqual([]);
 	});
 
-	it("长度为零的消息也只交出前缀", async () => {
+	it("内容为空的握手也能完成", async () => {
 		const s = setup(source(frame(0)));
 		const run = (async () => {
 			for await (const _ of s.reader.iterator());
@@ -114,7 +118,7 @@ describe("握手的第一条消息只被交出一次", () => {
 		await run;
 	});
 
-	it("认证之后其余的内容照常交出", async () => {
+	it("认证之后的内容照常收下", async () => {
 		const s = setup(source(frame(10), Buffer.from([1, 2, 3])));
 		const delivered: number[] = [];
 		const run = (async () => {
@@ -130,7 +134,7 @@ describe("握手的第一条消息只被交出一次", () => {
 });
 
 describe("无效的握手被拒绝", () => {
-	it("同一块里多出的内容：发现于这一块，没有交出任何内容", async () => {
+	it("无效的握手被拒绝（一）", async () => {
 		const s = setup(source(Buffer.concat([frame(20), Buffer.from([7])])));
 		const delivered: number[] = [];
 		const error = await (async () => {
@@ -144,7 +148,7 @@ describe("无效的握手被拒绝", () => {
 		expect(s.admitted).toEqual([]);
 	});
 
-	it("等待期间又到了内容：被发现，没有交出最后一块", async () => {
+	it("无效的握手被拒绝（二）", async () => {
 		const s = setup(source(frame(20)));
 		const delivered: number[] = [];
 		const run = (async () => {
@@ -161,7 +165,7 @@ describe("无效的握手被拒绝", () => {
 		expect(s.reader.markAuthenticated()).toBe(false);
 	});
 
-	it("认证通过的那一刻多出内容：发现于这一刻，不能继续", async () => {
+	it("无效的握手被拒绝（三）", async () => {
 		const s = setup(source(frame(20)));
 		const run = (async () => {
 			for await (const _ of s.reader.iterator());
@@ -178,7 +182,7 @@ describe("无效的握手被拒绝", () => {
 		await run;
 	});
 
-	it("同一个违规只通知一次", async () => {
+	it("无效的握手只被拒绝一次", async () => {
 		const s = setup(source(frame(20)));
 		const run = (async () => {
 			for await (const _ of s.reader.iterator());
@@ -195,7 +199,7 @@ describe("无效的握手被拒绝", () => {
 });
 
 describe("太大的握手被明确拒绝", () => {
-	it("太大的握手按声明的大小分别以 resource_exhausted 或 failed_precondition 拒绝，只读到前缀", async () => {
+	it("太大的握手被明确拒绝", async () => {
 		const prefixOnly = (declared: number) => frame(0, declared).subarray(0, 5);
 		const old = setup(source(prefixOnly(READ_MAX + 1)));
 		const oldError = await (async () => {
@@ -228,7 +232,7 @@ describe("太大的握手被明确拒绝", () => {
 		await run;
 	});
 
-	it("前缀跨块也按声明的大小拒绝", async () => {
+	it("太大的握手分几块到达也被拒绝", async () => {
 		const bad = frame(0, HELLO_MAX + 1);
 		const s = setup(source(bad.subarray(0, 2), bad.subarray(2, 5)));
 		const error = await (async () => {
@@ -248,7 +252,7 @@ describe("繁忙时的握手被拒绝而不是被卡住", () => {
 		expect(s.admitted).toEqual([]);
 	});
 
-	it("握手还没被受理时流被关掉：不再交出任何字节", async () => {
+	it("握手还没开始处理时连接被关掉，握手结束", async () => {
 		const s = setup(source(frame(50)));
 		const delivered: number[] = [];
 		const run = (async () => {

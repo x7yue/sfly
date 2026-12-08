@@ -1,6 +1,11 @@
 import { Code } from "@connectrpc/connect";
-import { afterEach, describe, expect, it } from "vitest";
+import pg from "pg";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AuthOutcome } from "../src/agents/agent-auth.js";
+import { CheckedPool, withBorrowLimit } from "../src/db/transaction-context.js";
+import { AGENT_MESSAGE_MAX_BYTES } from "../src/gateway/agent-gateway.js";
 import { HELLO_TOO_LARGE_MESSAGE } from "../src/gateway/busy-message.js";
+import { LOG_BATCH_TEXT_BYTES } from "../src/gateway/field-quota.js";
 import { eventually } from "./support/eventually.js";
 import { frame, hello, message, settle, setup } from "./support/handshake-harness.js";
 
@@ -70,6 +75,8 @@ describe("握手遇到繁忙", () => {
 		const status = await stuck.status;
 		expect(status?.code).toBe(String(Code.Unavailable));
 		expect(status?.message).toBe(BUSY);
+		await settle();
+		expect(t.rejected).toEqual([]);
 		t.open("127.0.0.1", hello("a2", "go-2"));
 		await eventually(() => expect(t.online).toHaveLength(1));
 	});
@@ -103,12 +110,18 @@ describe("握手遇到繁忙", () => {
 		const busy = await retry.status;
 		expect(busy?.code).toBe(String(Code.Unavailable));
 		expect(busy?.message).toBe(BUSY);
+		const stillTooLarge = t.open("::1", frame(new Uint8Array(0), 48 * small * 2).subarray(0, 5));
+		const permanent = await stillTooLarge.status;
+		expect(permanent?.code).toBe(String(Code.FailedPrecondition));
+		expect(permanent?.message).toBe(HELLO_TOO_LARGE_MESSAGE);
+		expect(t.online).toHaveLength(0);
 		holder.request.close();
 		await eventually(async () => {
 			const again = t.open("::1", pad("b1", "go-c"));
+			await eventually(() => expect(t.online).toHaveLength(1), 1000);
 			again.request.close();
-			expect(t.calls).toContain("go-c");
 		}, 4000);
+		expect(t.calls).toContain("go-c");
 	});
 
 	it("无效的握手被拒绝", async () => {
@@ -137,22 +150,106 @@ describe("握手遇到繁忙", () => {
 		expect(t.hub.attach).toHaveBeenCalledTimes(1);
 	});
 
-	it("认证后较大的合法消息照常收下", async () => {
+	it("数据库繁忙时新的握手立刻得到繁忙的回应", async () => {
+		const pool = new CheckedPool({ max: 1, connectionString: "postgres://127.0.0.1:1/none" });
+		const connect = vi.spyOn(pg.Pool.prototype, "connect");
+		const t = use(
+			setup({
+				slots: 2,
+				reservedSmall: 1,
+				authenticate: async (_token, _name, context) => {
+					await withBorrowLimit(500, () => pool.connect(), context?.gate);
+					return { ok: true, auth: { kind: "none" }, project: "default" } as AuthOutcome;
+				},
+			}),
+		);
+		await t.start();
+		t.slots.gate.addOrphan(101, 0);
+		t.slots.gate.addOrphan(102, 0);
+		expect(t.slots.gate.busy).toBe(true);
+		const request = vi.spyOn(t.slots, "request");
+
+		const client = t.open("127.0.0.1", hello("a1", "go-1"));
+		const status = await client.status;
+
+		expect(status?.code).toBe(String(Code.Unavailable));
+		expect(status?.message).toBe(BUSY);
+		expect(request).not.toHaveBeenCalled();
+		expect({ waiting: t.slots.waiting, inUse: t.slots.inUse }).toEqual({ waiting: 0, inUse: 0 });
+		expect(t.calls).toEqual([]);
+		expect(connect).not.toHaveBeenCalled();
+		expect({ waiting: pool.waitingCount, total: pool.totalCount }).toEqual({
+			waiting: 0,
+			total: 0,
+		});
+		expect(t.slots.gate.outstanding).toBe(0);
+		await pool.end();
+	});
+
+	it("认证到期、连接已经结束时，没退出的认证仍占着名额和内存，退出后才归还", async () => {
+		let finish: (() => void) | undefined;
+		const t = use(
+			setup({
+				slots: 1,
+				reservedSmall: 0,
+				authenticate: () =>
+					new Promise<AuthOutcome>((resolve) => {
+						finish = () =>
+							resolve({ ok: true, auth: { kind: "none" }, project: "default" } as AuthOutcome);
+					}),
+			}),
+		);
+		await t.start();
+		const client = t.open("127.0.0.1", hello("a1", "stuck-1"));
+		const status = await client.status;
+		expect(status?.code).toBe(String(Code.Unavailable));
+		expect(status?.message).toBe(BUSY);
+		await settle();
+		expect(t.slots.inUse).toBe(1);
+		expect(t.budget.used).toBeGreaterThan(0);
+		expect(t.online).toHaveLength(0);
+
+		finish?.();
+		await eventually(() => expect(t.slots.inUse).toBe(0));
+		expect(t.budget.used).toBe(0);
+		expect(t.online).toHaveLength(0);
+	});
+
+	it("认证后接近上限的合法消息照常收下，内容完整", async () => {
 		const t = use(setup({ slots: 1, reservedSmall: 0 }));
 		await t.start();
 		const client = t.open("127.0.0.1", hello("a1", "go-1"));
 		await eventually(() => expect(t.online).toHaveLength(1));
-		const line = { seq: 1n, text: "x".repeat(60_000) };
+		// 还没升级的 Agent 能发出的最大的一批：1000 行、每行 64 KiB，每行末尾带自己的序号。
+		const lines = Array.from({ length: 1000 }, (_, i) => ({
+			seq: BigInt(i + 1),
+			text: `${"x".repeat(64 * 1024 - 8)}${String(i).padStart(8, "0")}`,
+		}));
 		const logs = frame(
-			message({
-				body: {
-					case: "logs",
-					value: { taskId: "t", attempt: 1, lines: Array.from({ length: 30 }, () => line) },
-				},
-			}),
+			message({ body: { case: "logs", value: { taskId: "t", attempt: 1, lines } } }),
 		);
-		expect(logs.length).toBeGreaterThan(1024 * 1024);
+		expect(logs.length).toBeGreaterThan(62 * 1024 * 1024);
+		expect(logs.length).toBeLessThanOrEqual(AGENT_MESSAGE_MAX_BYTES);
 		client.request.write(logs);
-		await eventually(() => expect(t.messages).toEqual([30]));
-	});
+		// 整条消息都收下了；每个字段的上限照常生效：一批日志最多留下这么多字节的文字，留下的行都是完整的。
+		const kept = LOG_BATCH_TEXT_BYTES / (64 * 1024);
+		await eventually(() => expect(t.messages).toEqual([kept]), 30_000);
+		const body = t.received[0]?.body;
+		expect(body?.case).toBe("logs");
+		const got = body?.case === "logs" ? body.value : undefined;
+		expect(got?.taskId).toBe("t");
+		expect(got?.attempt).toBe(1);
+		expect(got?.lines.map((line) => line.seq)).toEqual(
+			lines.slice(0, kept).map((line) => line.seq),
+		);
+		expect(got?.lines.map((line) => line.text)).toEqual(
+			lines.slice(0, kept).map((line) => line.text),
+		);
+		// 之后的消息照常收下，流没有断。
+		client.request.write(
+			frame(message({ body: { case: "heartbeat", value: { runningTasks: [] } } })),
+		);
+		await eventually(() => expect(t.messages).toEqual([kept, 0]));
+		expect(t.rejected).toEqual([]);
+	}, 60_000);
 });

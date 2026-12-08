@@ -47,7 +47,7 @@ import { AsyncQueue } from "../util/async-queue.js";
 import { listening } from "../util/listen-error.js";
 import { AuthSlots, DEFAULT_AUTH_SLOTS } from "./auth-slots.js";
 import { HELLO_TOO_LARGE_MESSAGE } from "./busy-message.js";
-import { ConnectionBudget } from "./connection-budget.js";
+import { ConnectionBudget, GATEWAY_BINARY_OPTIONS } from "./connection-budget.js";
 import {
 	HELLO_NAME_BYTES,
 	HELLO_TOKEN_BYTES,
@@ -66,6 +66,7 @@ import { type ClampNote, storable } from "./storable.js";
 const LIMITED_LISTS = {
 	"Hello.running_tasks": "running_tasks",
 	"Heartbeat.running_tasks": "running_tasks",
+	"ActionBatch.events": "action_events",
 	"ActionStart.fields": "action_fields",
 	"ActionEnd.fields": "action_fields",
 	"ActionMark.fields": "action_fields",
@@ -279,6 +280,222 @@ export const runningTaskRef = (t: { taskId: string; attempt: number; started: bo
 	started: t.started,
 });
 
+interface HandshakeArgs {
+	options: AgentGatewayOptions;
+	authGate: AuthSlots["gate"];
+	inbound: AsyncIterator<AgentMessage>;
+	request: HandshakeRequest | undefined;
+	context: HandlerContext;
+	source: string;
+	valid: () => boolean;
+	reportTooLarge: (error: unknown, agent?: string) => boolean;
+}
+
+/** 握手完成之后在线期间还要用的：连接、出站队列、名称和 Hello 里的运行中任务（完整的 Hello 不留）。 */
+interface Online {
+	conn: AgentConnection;
+	outbox: AsyncQueue<ServerMessage>;
+	name: string;
+	running: RunningTaskRef[];
+	limited: LimitedList | undefined;
+}
+
+function dropHelloContents(hello: Hello): void {
+	hello.token = "";
+	hello.installedPackages = [];
+	hello.devPackages = [];
+	hello.capabilities = [];
+	hello.runningTasks = [];
+}
+
+/** 读 Hello、认证、登记：完整的 Hello 只在这个函数里可达。 */
+async function handshake(args: HandshakeArgs): Promise<Online> {
+	const { options, authGate, inbound, request, context, source, valid, reportTooLarge } = args;
+	let helloReceivedAt: ReturnType<AgentHub["now"]>;
+	let hello: Hello;
+	let received: Hello | undefined;
+	let helloName: string;
+	let helloRunning: RunningTaskRef[];
+	let outcome: Extract<AuthOutcome, { ok: true }>;
+	let helloLimited: LimitedList | undefined;
+	try {
+		// 握手之前的第一条消息就超过上限：还不知道是哪台 Agent，写来源地址；这个错误本身就让流以对应的状态结束。
+		const first = await inbound.next().catch((error: unknown) => {
+			reportTooLarge(error);
+			throw error;
+		});
+		const greeting = first.done
+			? undefined
+			: storable(
+					first.value,
+					options.onListLimited &&
+						((notes) => {
+							helloLimited = limitedList(notes);
+						}),
+				);
+		if (greeting?.body.case !== "hello") {
+			throw new ConnectError("first message must be Hello", Code.InvalidArgument);
+		}
+		// 收到 Hello 的控制面时间：这次连接的折算关系和第一次时钟偏差都按它算（ADR 0018）。
+		helloReceivedAt = options.hub.now();
+		hello = greeting.body.value;
+		received = first.done || first.value.body.case !== "hello" ? undefined : first.value.body.value;
+		helloName = hello.name;
+		helloRunning = hello.runningTasks.map(runningTaskRef);
+		if (!hello.name) throw new ConnectError("Hello.name is required", Code.InvalidArgument);
+		// Agent 的名称是身份，显示在命令行、控制台和场景里：和令牌的名称、显示名同一个检查（#670），不合格的连接不让上来。
+		// 这一步在认证之前：认证拒绝连接的报错里带着 Hello 的名称（回给 Agent、Agent 每次重连都打到自己的标准错误上），
+		// 不合格的名称不能经它们原样回显出去；报错本身只说是哪一类问题，不带名称。
+		if (!withinBytes(hello.name, HELLO_NAME_BYTES)) {
+			throw new ConnectError(
+				`Hello.name 不合格：Agent 的名称不能超过 ${AGENT_NAME_MAX_LENGTH} 个字符`,
+				Code.InvalidArgument,
+			);
+		}
+		if (!withinBytes(hello.token, HELLO_TOKEN_BYTES)) {
+			throw new ConnectError("invalid agent token", Code.Unauthenticated);
+		}
+		const nameIssue = nameProblem(hello.name);
+		if (nameIssue !== undefined) {
+			throw new ConnectError(
+				`Hello.name 不合格：${describeNameProblem("Agent 的名称", nameIssue)}`,
+				Code.InvalidArgument,
+			);
+		}
+		if (isDotSegment(hello.name)) {
+			throw new ConnectError(
+				`Hello.name 不合格：${dotSegmentMessage("Agent 的名称")}`,
+				Code.InvalidArgument,
+			);
+		}
+		if ([...hello.name].length > AGENT_NAME_MAX_LENGTH) {
+			throw new ConnectError(
+				`Hello.name 不合格：Agent 的名称不能超过 ${AGENT_NAME_MAX_LENGTH} 个字符`,
+				Code.InvalidArgument,
+			);
+		}
+		// 项目和名字从凭据得出：Agent 凭据按台签发，Hello.name 和它不一致、吊销的、停用的 Agent 都在这里拒绝。
+		const deadline = request?.beginAuth();
+		let authenticated: AuthOutcome;
+		try {
+			authenticated = await options.authenticator.authenticate(
+				hello.token,
+				hello.name,
+				request === undefined ? undefined : { signal: request.signal, gate: authGate, deadline },
+			);
+		} catch (error) {
+			if (request?.settled) throw handshakeExpiredError();
+			if (isAuthBusy(error)) {
+				throw new ConnectError(HANDSHAKE_BUSY_MESSAGE, Code.Unavailable);
+			}
+			throw error;
+		}
+		if (!authenticated.ok) {
+			throw new ConnectError(
+				authenticated.message,
+				authenticated.code === "unauthenticated" ? Code.Unauthenticated : Code.PermissionDenied,
+			);
+		}
+		if (request !== undefined && !request.markAuthenticated()) throw handshakeExpiredError();
+		outcome = authenticated;
+	} finally {
+		request?.endAuth();
+	}
+	if (!valid()) throw handshakeExpiredError();
+
+	// 版本低于最低支持版本（上一个 Release，#436）：拒绝，报错里写怎么手动升级（它连不上也就不会自更新）。
+	// 在认证之后：只有认得出是哪个项目的哪台 Agent 才记到它的 Agent 页上，没有凭据的连接不能往别人的页面上写。
+	if (belowMinimumAgentVersion(hello.agentVersion, options.hub.minAgentVersion)) {
+		const message = belowMinimumMessage(
+			hello.name,
+			hello.agentVersion,
+			options.controlPlaneUrl?.() ?? "<控制面地址>",
+			options.hub.minAgentVersion,
+		);
+		options.hub.recordBelowMinimum(
+			{ project: outcome.project, name: hello.name },
+			hello.agentVersion,
+			message,
+		);
+		options.onBelowMinimum?.({ project: outcome.project, agent: hello.name, message });
+		throw new ConnectError(message, Code.FailedPrecondition);
+	}
+
+	// 最低支持的版本起每条 Hello 都带时钟读数：没带的不是正常的 Agent，这次连接的时间没法折算，不让上来。
+	const helloClock = agentClockReading(hello);
+	if (helloClock === undefined) {
+		throw new ConnectError(
+			"Hello 没有带时钟读数（monotonic_ms 为 0）：不是控制面支持的 Agent 版本",
+			Code.InvalidArgument,
+		);
+	}
+
+	const outbox = new AsyncQueue<ServerMessage>();
+	let conn: AgentConnection;
+	try {
+		conn = await options.hub.attach(
+			outcome.project,
+			hello.name,
+			{
+				agent_version: hello.agentVersion,
+				os: hello.os,
+				arch: hello.arch,
+				slots: hello.slots > 0 ? hello.slots : DEFAULT_SLOTS,
+				installed_packages: hello.installedPackages.map((p) => ({
+					name: p.name,
+					version: p.version,
+				})),
+				dev_packages: hello.devPackages.map(devPackageInfo),
+				capabilities: hello.capabilities.map((c) => ({ name: c.name, version: c.version })),
+				...(hello.peer && {
+					peer: {
+						port: hello.peer.port,
+						public_address: hello.peer.publicAddress,
+						listen_error: hello.peer.listenError,
+					},
+				}),
+				source_address: source,
+			},
+			outbox,
+			helloClock,
+			helloReceivedAt,
+			outcome.auth,
+			(tx) => options.authenticator.recheck(outcome.auth, helloName, outcome.project, tx),
+			valid,
+		);
+	} catch (error) {
+		// 登记期间握手失效：hub 没有发布新连接、没有动同名的旧连接（见 AgentHub.attach 的 stillValid）。
+		if (error instanceof HandshakeNoLongerValid) throw handshakeExpiredError();
+		// 同名的、带 Agent 凭据的连接还活着（以旧方式连接的不能顶掉它，原连接不受影响），或者登记之前再看一遍时已经没有资格。
+		if (error instanceof AgentConnectionRefused) {
+			throw new ConnectError(
+				error.message,
+				error.code === "unauthenticated" ? Code.Unauthenticated : Code.PermissionDenied,
+			);
+		}
+		if (isBusy(error)) throw new ConnectError(HANDSHAKE_BUSY_MESSAGE, Code.Unavailable);
+		throw error;
+	}
+	// 握手的时限在登记的期间到了（连接已经关了，或者这条流已经取消）：登记已经做了的部分收回来，不上线、不调 onOnline。
+	// 这一步和下面的「握手完成」之间没有 await：时限的计时器要么在这之前触发（这里看得见），要么在握手完成之后（不再管这条连接）。
+	if (!valid()) {
+		await options.hub.detach(conn).catch((error) => options.onError?.(error));
+		throw handshakeExpiredError();
+	}
+	// 握手完成：从这里起这条连接是认证过的、登记上了的 Agent，不再受握手的时限和没握手的连接数管（#724）。
+	context.values.get(handshakeDoneKey)();
+	context.signal.addEventListener("abort", () => conn.close());
+	// 握手收到的清单和令牌不再需要：流的读取一侧可能还在引用刚收到的那条消息，清掉大的部分，不让它留到下一条消息到来。
+	for (const message of new Set([hello, received])) if (message) dropHelloContents(message);
+	return {
+		conn,
+		outbox,
+		name: helloName,
+		running: helloRunning,
+		limited: helloLimited,
+	};
+}
+
 /**
  * Agent 网关服务实现：每个 Session 调用是一个 Agent 的双向流。
  * 第一条消息必须是 Hello；握手后出站消息走连接自己的队列，控制面可以随时推送。
@@ -303,181 +520,24 @@ function gatewayService(
 				}
 				return found !== null;
 			};
-			let helloReceivedAt: ReturnType<AgentHub["now"]>;
-			let hello: Hello;
-			let outcome: Extract<AuthOutcome, { ok: true }>;
-			let helloLimited: LimitedList | undefined;
-			try {
-				// 握手之前的第一条消息就超过上限：还不知道是哪台 Agent，写来源地址；这个错误本身就让流以对应的状态结束。
-				const first = await inbound.next().catch((error: unknown) => {
-					reportTooLarge(error);
-					throw error;
-				});
-				const greeting = first.done
-					? undefined
-					: storable(
-							first.value,
-							options.onListLimited &&
-								((notes) => {
-									helloLimited = limitedList(notes);
-								}),
-						);
-				if (greeting?.body.case !== "hello") {
-					throw new ConnectError("first message must be Hello", Code.InvalidArgument);
-				}
-				// 收到 Hello 的控制面时间：这次连接的折算关系和第一次时钟偏差都按它算（ADR 0018）。
-				helloReceivedAt = options.hub.now();
-				hello = greeting.body.value;
-				if (!hello.name) throw new ConnectError("Hello.name is required", Code.InvalidArgument);
-				// Agent 的名称是身份，显示在命令行、控制台和场景里：和令牌的名称、显示名同一个检查（#670），不合格的连接不让上来。
-				// 这一步在认证之前：认证拒绝连接的报错里带着 Hello 的名称（回给 Agent、Agent 每次重连都打到自己的标准错误上），
-				// 不合格的名称不能经它们原样回显出去；报错本身只说是哪一类问题，不带名称。
-				if (!withinBytes(hello.name, HELLO_NAME_BYTES)) {
-					throw new ConnectError(
-						`Hello.name 不合格：Agent 的名称不能超过 ${AGENT_NAME_MAX_LENGTH} 个字符`,
-						Code.InvalidArgument,
-					);
-				}
-				if (!withinBytes(hello.token, HELLO_TOKEN_BYTES)) {
-					throw new ConnectError("invalid agent token", Code.Unauthenticated);
-				}
-				const nameIssue = nameProblem(hello.name);
-				if (nameIssue !== undefined) {
-					throw new ConnectError(
-						`Hello.name 不合格：${describeNameProblem("Agent 的名称", nameIssue)}`,
-						Code.InvalidArgument,
-					);
-				}
-				if (isDotSegment(hello.name)) {
-					throw new ConnectError(
-						`Hello.name 不合格：${dotSegmentMessage("Agent 的名称")}`,
-						Code.InvalidArgument,
-					);
-				}
-				if ([...hello.name].length > AGENT_NAME_MAX_LENGTH) {
-					throw new ConnectError(
-						`Hello.name 不合格：Agent 的名称不能超过 ${AGENT_NAME_MAX_LENGTH} 个字符`,
-						Code.InvalidArgument,
-					);
-				}
-				// 项目和名字从凭据得出：Agent 凭据按台签发，Hello.name 和它不一致、吊销的、停用的 Agent 都在这里拒绝。
-				const deadline = request?.beginAuth();
-				let authenticated: AuthOutcome;
-				try {
-					authenticated = await options.authenticator.authenticate(
-						hello.token,
-						hello.name,
-						request === undefined
-							? undefined
-							: { signal: request.signal, gate: authGate, deadline },
-					);
-				} catch (error) {
-					if (request?.settled) throw handshakeExpiredError();
-					if (isAuthBusy(error)) {
-						throw new ConnectError(HANDSHAKE_BUSY_MESSAGE, Code.Unavailable);
-					}
-					throw error;
-				}
-				if (!authenticated.ok) {
-					throw new ConnectError(
-						authenticated.message,
-						authenticated.code === "unauthenticated" ? Code.Unauthenticated : Code.PermissionDenied,
-					);
-				}
-				if (request !== undefined && !request.markAuthenticated()) throw handshakeExpiredError();
-				outcome = authenticated;
-			} finally {
-				request?.endAuth();
-			}
 			const expired = context.values.get(handshakeExpiredKey);
 			// 握手还有效：没超时、这条流没被取消（认证是异步的，取消和超时都可能发生在它的期间）。登记之前、登记里面、登记之后都用它。
 			const valid = () => !expired() && !context.signal.aborted && request?.settled !== true;
-			if (!valid()) throw handshakeExpiredError();
-
-			// 版本低于最低支持版本（上一个 Release，#436）：拒绝，报错里写怎么手动升级（它连不上也就不会自更新）。
-			// 在认证之后：只有认得出是哪个项目的哪台 Agent 才记到它的 Agent 页上，没有凭据的连接不能往别人的页面上写。
-			if (belowMinimumAgentVersion(hello.agentVersion, options.hub.minAgentVersion)) {
-				const message = belowMinimumMessage(
-					hello.name,
-					hello.agentVersion,
-					options.controlPlaneUrl?.() ?? "<控制面地址>",
-					options.hub.minAgentVersion,
-				);
-				options.hub.recordBelowMinimum(
-					{ project: outcome.project, name: hello.name },
-					hello.agentVersion,
-					message,
-				);
-				options.onBelowMinimum?.({ project: outcome.project, agent: hello.name, message });
-				throw new ConnectError(message, Code.FailedPrecondition);
-			}
-
-			// 最低支持的版本起每条 Hello 都带时钟读数：没带的不是正常的 Agent，这次连接的时间没法折算，不让上来。
-			const helloClock = agentClockReading(hello);
-			if (helloClock === undefined) {
-				throw new ConnectError(
-					"Hello 没有带时钟读数（monotonic_ms 为 0）：不是控制面支持的 Agent 版本",
-					Code.InvalidArgument,
-				);
-			}
-
-			const outbox = new AsyncQueue<ServerMessage>();
-			let conn: AgentConnection;
-			try {
-				conn = await options.hub.attach(
-					outcome.project,
-					hello.name,
-					{
-						agent_version: hello.agentVersion,
-						os: hello.os,
-						arch: hello.arch,
-						slots: hello.slots > 0 ? hello.slots : DEFAULT_SLOTS,
-						installed_packages: hello.installedPackages.map((p) => ({
-							name: p.name,
-							version: p.version,
-						})),
-						dev_packages: hello.devPackages.map(devPackageInfo),
-						capabilities: hello.capabilities.map((c) => ({ name: c.name, version: c.version })),
-						...(hello.peer && {
-							peer: {
-								port: hello.peer.port,
-								public_address: hello.peer.publicAddress,
-								listen_error: hello.peer.listenError,
-							},
-						}),
-						source_address: source,
-					},
-					outbox,
-					helloClock,
-					helloReceivedAt,
-					outcome.auth,
-					(tx) => options.authenticator.recheck(outcome.auth, hello.name, outcome.project, tx),
-					valid,
-				);
-			} catch (error) {
-				// 登记期间握手失效：hub 没有发布新连接、没有动同名的旧连接（见 AgentHub.attach 的 stillValid）。
-				if (error instanceof HandshakeNoLongerValid) throw handshakeExpiredError();
-				// 同名的、带 Agent 凭据的连接还活着（以旧方式连接的不能顶掉它，原连接不受影响），或者登记之前再看一遍时已经没有资格。
-				if (error instanceof AgentConnectionRefused) {
-					throw new ConnectError(
-						error.message,
-						error.code === "unauthenticated" ? Code.Unauthenticated : Code.PermissionDenied,
-					);
-				}
-				if (isBusy(error)) throw new ConnectError(HANDSHAKE_BUSY_MESSAGE, Code.Unavailable);
-				throw error;
-			}
-			// 握手的时限在登记的期间到了（连接已经关了，或者这条流已经取消）：登记已经做了的部分收回来，不上线、不调 onOnline。
-			// 这一步和下面的「握手完成」之间没有 await：时限的计时器要么在这之前触发（这里看得见），要么在握手完成之后（不再管这条连接）。
-			if (!valid()) {
-				await options.hub.detach(conn).catch((error) => options.onError?.(error));
-				throw handshakeExpiredError();
-			}
-			// 握手完成：从这里起这条连接是认证过的、登记上了的 Agent，不再受握手的时限和没握手的连接数管（#724）。
-			context.values.get(handshakeDoneKey)();
-			context.signal.addEventListener("abort", () => conn.close());
-			if (helloLimited !== undefined) {
-				options.onListLimited?.({ project: conn.project, agent: conn.name, what: helloLimited });
+			// 握手要用到完整的 Hello（名称、清单、令牌），都在 {@link handshake} 里用完；之后在线期间的循环只带这几个字段。
+			const online = await handshake({
+				options,
+				authGate,
+				inbound,
+				request,
+				context,
+				source,
+				valid,
+				reportTooLarge,
+			});
+			const { conn, outbox, running } = online;
+			const helloName = online.name;
+			if (online.limited !== undefined) {
+				options.onListLimited?.({ project: conn.project, agent: conn.name, what: online.limited });
 			}
 
 			// 入站消息在后台逐条处理；请求流结束或断线时注销连接。消息超过上限时记下这个错误：注销连接、出站队列结束之后，
@@ -486,7 +546,6 @@ function gatewayService(
 			let rejection: AgentSessionRejected | undefined;
 			void (async () => {
 				try {
-					const running = hello.runningTasks.map(runningTaskRef);
 					if (options.handler) await options.handler.onOnline(conn, running);
 					else
 						conn.welcome(
@@ -529,11 +588,11 @@ function gatewayService(
 					if (error instanceof AgentSessionRejected) {
 						rejection = error;
 						options.onSessionRejected?.({
-							agent: hello.name,
+							agent: helloName,
 							source,
 							message: error.message,
 						});
-					} else if (reportTooLarge(error, hello.name)) tooLarge = error;
+					} else if (reportTooLarge(error, helloName)) tooLarge = error;
 					else if (!conn.closed) options.onError?.(error);
 				} finally {
 					await options.hub.detach(conn).catch((error) => options.onError?.(error));
@@ -602,6 +661,7 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 	};
 	const router = createConnectRouter({
 		readMaxBytes,
+		binaryOptions: GATEWAY_BINARY_OPTIONS,
 		// 不接受压缩（库默认接受 gzip 和 br）：压缩让一条线上很小的消息就把内存真的写到接近上限，而且在握手之前就能做。
 		// 不压缩的时候，只发长度前缀的流按声明的长度留出的缓冲区没有写过，不占物理内存。Agent 从不压缩（tonic 没开压缩特性）。
 		// 带 `grpc-encoding` 的请求以 unimplemented 拒绝，不解压。
@@ -637,8 +697,12 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 			res.end();
 			return;
 		}
+		const owner = requests.get(req);
 		route(universalRequestFromNodeRequest(req, res, undefined, contextValues(req)))
-			.then((reply) => universalResponseToNodeResponse(reply, res))
+			.then((reply) => {
+				const write = () => universalResponseToNodeResponse(reply, res);
+				return owner === undefined ? write() : owner.deliver(write);
+			})
 			.catch((reason: unknown) => {
 				// 对端取消不算失败。
 				if (ConnectError.from(reason).code === Code.Aborted) return;

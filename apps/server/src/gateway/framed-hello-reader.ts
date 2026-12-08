@@ -42,7 +42,8 @@ export interface FramedHelloReaderOptions {
 	begin: (declared: number) => boolean;
 	charge: (bytes: number) => boolean;
 	admit: (size: number) => Promise<void>;
-	queuedBytes: () => number;
+	/** 把这条流上已经排进来、还没有被读走的字节读走，返回读走了多少字节。 */
+	takeQueued: () => number;
 	onViolation: (point: ReaderViolation) => void;
 	onBudgetRefused: () => ConnectError;
 }
@@ -51,6 +52,8 @@ export class FramedHelloReader {
 	state: ReaderState = "waiting-for-frame";
 	violation: ReaderViolation | undefined;
 	deliveredBytes = 0;
+	/** 认证之前，除了交给连接库的字节，又从流上读走的字节。 */
+	takenBytes = 0;
 	readonly #options: FramedHelloReaderOptions;
 	#settle: (authenticated: boolean) => void = () => {};
 	readonly #authenticated: Promise<boolean>;
@@ -65,7 +68,7 @@ export class FramedHelloReader {
 	markAuthenticated(): boolean {
 		if (this.state === "authenticated") return true;
 		if (this.state !== "decoding") return false;
-		if (this.#options.queuedBytes() > 0) {
+		if (this.#take() > 0) {
 			this.#violate("at-authenticated");
 			return false;
 		}
@@ -140,7 +143,7 @@ export class FramedHelloReader {
 				this.state = "waiting-for-slot";
 				await options.admit(declared);
 				if (this.state !== "waiting-for-slot") return;
-				if (options.queuedBytes() > 0) {
+				if (this.#take() > 0) {
 					this.#violate("while-waiting");
 					throw handshakeViolation();
 				}
@@ -167,6 +170,12 @@ export class FramedHelloReader {
 		}
 		this.state = "closed";
 		this.#settle(false);
+	}
+
+	#take(): number {
+		const taken = this.#options.takeQueued();
+		this.takenBytes += taken;
+		return taken;
 	}
 
 	#violate(point: ReaderViolation): void {
