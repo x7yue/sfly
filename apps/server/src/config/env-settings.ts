@@ -15,6 +15,12 @@
 import { LOGIN_TOUCH_INTERVAL_MS } from "../auth/access-guard.js";
 import { parseInitialAdmin } from "../auth/bootstrap.js";
 import type { ControlPlaneOptions } from "../control-plane.js";
+import {
+	AGENT_MAX_PREHANDSHAKE,
+	AGENT_MAX_PREHANDSHAKE_PER_SOURCE,
+	MAX_PREHANDSHAKE_SETTING,
+	prehandshakeLimitProblem,
+} from "../gateway/prehandshake-limits.js";
 import { parseCorsOrigins } from "../http/cors.js";
 import { parseTrustProxy } from "../http/trust-proxy.js";
 import { byteLimitBytesFromMb, byteLimitMessage, isByteLimit } from "./byte-limit.js";
@@ -177,6 +183,18 @@ function portFromEnv(name: string, raw: string | undefined, fallback: number): n
 	return port;
 }
 
+/** 把环境变量 `name` 的原文变成没握手的连接数上限（1 到 {@link MAX_PREHANDSHAKE_SETTING} 的整数）；没设置时是 undefined（用默认值）。 */
+function prehandshakeLimitFromEnv(name: string, raw: string | undefined): number | undefined {
+	if (isUnset(raw)) return undefined;
+	const value = /^\d+$/.test(raw.trim()) ? Number(raw) : Number.NaN;
+	if (!Number.isInteger(value) || value < 1 || value > MAX_PREHANDSHAKE_SETTING) {
+		throw new Error(
+			`${name} 不合法：必须是 1 到 ${MAX_PREHANDSHAKE_SETTING} 之间的整数，只认不带符号的十进制整数，实际是 ${echoNumber(raw)}`,
+		);
+	}
+	return value;
+}
+
 /** 对外地址（HTTP）：写进 Agent 的配置、通知卡片的链接，后面拼路径。 */
 const PUBLIC_URL_RULE: HttpUrlRule = {
 	requirement:
@@ -246,6 +264,8 @@ export const NUMERIC_ENV_NAMES = [
 	"SFLY_BACKGROUND_MIN_INTERVAL_SECONDS",
 	"SFLY_HTTP_PORT",
 	"SFLY_GRPC_PORT",
+	"SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE",
+	"SFLY_AGENT_MAX_PREHANDSHAKE",
 ] as const;
 type StringEnvName = (typeof STRING_ENV_NAMES)[number];
 
@@ -270,7 +290,9 @@ type PassedSettingKey =
 	| "publicGrpcUrl"
 	| "pypiMirror"
 	| "githubReleaseMirror"
-	| "agentToken";
+	| "agentToken"
+	| "agentMaxPrehandshakePerSource"
+	| "agentMaxPrehandshake";
 
 /**
  * 环境变量换成的设置；没设置的项是 undefined（用各自的默认值）。端口（`httpPort`、`grpcPort`）另外传（`main.ts` 把它们放进
@@ -337,6 +359,14 @@ export function readEnvSettings(env: Readonly<Record<string, string | undefined>
 			problems.push(error instanceof Error ? error.message : String(error));
 			return fallback;
 		}
+	};
+	// 没握手的连接数的两个上限：任何一个读不出来（已经报了）就不比它们的关系。
+	let limitsReadable = true;
+	const readLimit = (name: string, raw: string | undefined): number | undefined => {
+		const before = problems.length;
+		const value = read(() => prehandshakeLimitFromEnv(name, raw), undefined);
+		if (problems.length !== before) limitsReadable = false;
+		return value;
 	};
 	/** 读字符串类变量只经过它：变量名要在 {@link STRING_ENV_NAMES} 里（新加的变量要进这张清单，也要进回显测试里的表）。 */
 	const text = (name: StringEnvName): string | undefined => env[name];
@@ -444,7 +474,24 @@ export function readEnvSettings(env: Readonly<Record<string, string | undefined>
 			undefined,
 		),
 		agentToken: read(() => agentTokenFromEnv(text("SFLY_AGENT_TOKEN")), undefined),
+		agentMaxPrehandshakePerSource: readLimit(
+			"SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE",
+			env.SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE,
+		),
+		agentMaxPrehandshake: readLimit("SFLY_AGENT_MAX_PREHANDSHAKE", env.SFLY_AGENT_MAX_PREHANDSHAKE),
 	};
+	// 两个上限的关系：用最终生效的值（没配的用默认值）比；两个里有不合法的已经报过了，不再叠一条。
+	if (limitsReadable) {
+		const limitProblem = prehandshakeLimitProblem(
+			settings.agentMaxPrehandshake ?? AGENT_MAX_PREHANDSHAKE,
+			settings.agentMaxPrehandshakePerSource ?? AGENT_MAX_PREHANDSHAKE_PER_SOURCE,
+			{
+				total: "SFLY_AGENT_MAX_PREHANDSHAKE",
+				perSource: "SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE",
+			},
+		);
+		if (limitProblem !== undefined) problems.push(limitProblem);
+	}
 	if (problems.length > 0) throw new EnvSettingsError(problems);
 	return settings;
 }

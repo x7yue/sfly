@@ -60,6 +60,11 @@ import {
 	HandshakeRequest,
 	type HandshakeTimers,
 } from "./handshake-request.js";
+import {
+	AGENT_MAX_PREHANDSHAKE,
+	AGENT_MAX_PREHANDSHAKE_PER_SOURCE,
+	prehandshakeLimitProblem,
+} from "./prehandshake-limits.js";
 import { type ProbeTiming, realKeepaliveClock, startProbeTiming } from "./probe-timing.js";
 import { safeErrorCode } from "./safe-error-code.js";
 import {
@@ -141,10 +146,13 @@ export interface RunningTaskRef {
 export const AGENT_MESSAGE_MAX_BYTES = 80 * 1024 * 1024;
 
 /**
- * 一条连接上同时能开的流数（HTTP/2 的 `SETTINGS_MAX_CONCURRENT_STREAMS`）：4。真实 Agent 和测试里的假 Agent 每条连接只开一条
- * Session 流；重连是新连接，旧连接上的流不占新连接的名额。留 3 条余量只是不让一个多开一条流的客户端立刻被拒。
+ * 一条连接上同时能处理的请求数：刚连上、还没完成握手时一个，完成握手之后放开到这个数。真实 Agent 和测试里的假 Agent 每条连接只开一个
+ * Session 请求；重连是新连接，旧连接上的请求不占新连接的名额。
  */
 export const AGENT_MAX_CONCURRENT_STREAMS = 4;
+
+/** 刚连上时同时能处理的请求数；完成握手之后放开到 {@link AGENT_MAX_CONCURRENT_STREAMS}。 */
+const AGENT_INITIAL_CONCURRENT_STREAMS = 1;
 
 /**
  * 握手的时限（#724）：连上之后这么久还没有完成握手（发来合格的 Hello、认证通过、登记上）的连接被关掉，不论卡在哪一步：不发任何东西、
@@ -159,6 +167,9 @@ const AGENT_HANDSHAKE_TIMEOUT_MS = 10_000;
  */
 const AGENT_HANDSHAKE_MAX_BYTES = 1024 * 1024;
 
+/** 握手没通过、已经回复的请求上，最多再收下（收下就丢掉）这么多字节；再多就断开连接。 */
+export const AGENT_AFTER_REPLY_READ_BYTES = AGENT_HANDSHAKE_MAX_BYTES * 2;
+
 const HANDSHAKE_CLOSE_MS = 100;
 
 /**
@@ -167,12 +178,6 @@ const HANDSHAKE_CLOSE_MS = 100;
  * （用户文档「部署控制面」）。
  */
 const AGENT_MAX_CONNECTIONS = 4096;
-
-/**
- * 同一个来源地址上同时还没完成握手的连接数上限（#724）：一个来源不能用没握手的连接把名额占满，让别的 Agent 连不上。握手的时限一到这些
- * 连接就释放。控制面重启时同一个代理后面的 Agent 会一起重连，所以数字留得宽。
- */
-const AGENT_MAX_PREHANDSHAKE_PER_SOURCE = 256;
 
 export type { HandshakeTimers };
 
@@ -185,6 +190,7 @@ interface PreHandshakeRefusal {
 	reason:
 		| "handshake_timeout"
 		| "too_many_connections"
+		| "too_many_unauthenticated"
 		| "too_many_unauthenticated_from_source"
 		| HandshakeRefusal;
 }
@@ -226,6 +232,8 @@ export interface AgentGatewayOptions {
 	maxConnections?: number;
 	/** 同一个来源上同时没完成握手的连接数上限（默认 {@link AGENT_MAX_PREHANDSHAKE_PER_SOURCE}）。 */
 	maxPrehandshakePerSource?: number;
+	/** 所有来源合计同时没完成握手的连接数上限（默认 {@link AGENT_MAX_PREHANDSHAKE}）。 */
+	maxPrehandshake?: number;
 	/** 握手时限的计时器（默认 `setTimeout`/`clearTimeout`）：测试里换成可以手动触发的，不靠真实的等待。 */
 	handshakeTimers?: HandshakeTimers;
 	authSlots?: AuthSlots;
@@ -653,6 +661,20 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 	);
 	const maxPrehandshakePerSource =
 		options.maxPrehandshakePerSource ?? AGENT_MAX_PREHANDSHAKE_PER_SOURCE;
+	const maxPrehandshake = options.maxPrehandshake ?? AGENT_MAX_PREHANDSHAKE;
+	for (const [name, value] of [
+		["maxPrehandshakePerSource", maxPrehandshakePerSource],
+		["maxPrehandshake", maxPrehandshake],
+	] as const) {
+		if (!Number.isSafeInteger(value) || value < 1) {
+			throw new RangeError(`Agent 网关的 ${name} 要是不小于 1 的整数，不是 ${value}`);
+		}
+	}
+	const limitProblem = prehandshakeLimitProblem(maxPrehandshake, maxPrehandshakePerSource, {
+		total: "maxPrehandshake",
+		perSource: "maxPrehandshakePerSource",
+	});
+	if (limitProblem !== undefined) throw new RangeError(`Agent 网关的 ${limitProblem}`);
 	const timers: HandshakeTimers = options.handshakeTimers ?? {
 		set: (callback, ms) => setTimeout(callback, ms).unref(),
 		clear: (handle) => clearTimeout(handle as NodeJS.Timeout),
@@ -668,14 +690,25 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 	const budget = options.connectionBudget ?? new ConnectionBudget();
 	const requests = new WeakMap<http2.Http2ServerRequest, HandshakeRequest>();
 	const pendingBySource = new Map<string, number>();
-	const settle = (session: http2.ServerHttp2Session) => {
+	const settle = (session: http2.ServerHttp2Session): boolean => {
 		const entry = pending.get(session);
-		if (entry === undefined) return;
+		if (entry === undefined) return false;
 		timers.clear(entry.timer);
 		pending.delete(session);
 		const left = (pendingBySource.get(entry.source) ?? 1) - 1;
 		if (left <= 0) pendingBySource.delete(entry.source);
 		else pendingBySource.set(entry.source, left);
+		return true;
+	};
+	/** 握手完成：这条连接不再算没握手的；第一次完成时放开同时能处理的请求数（出错不影响握手）。 */
+	const completeHandshake = (session: http2.ServerHttp2Session) => {
+		if (!settle(session)) return;
+		if (session.destroyed || session.closed) return;
+		try {
+			session.settings({ maxConcurrentStreams: AGENT_MAX_CONCURRENT_STREAMS });
+		} catch {
+			// 这条连接继续只处理一个请求：官方 Agent 本来就只开一个。
+		}
 	};
 	const router = createConnectRouter({
 		readMaxBytes,
@@ -691,7 +724,7 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 		const session = req.stream.session as http2.ServerHttp2Session | undefined;
 		return createContextValues()
 			.set(remoteAddressKey, req.socket.remoteAddress)
-			.set(handshakeDoneKey, () => session && settle(session))
+			.set(handshakeDoneKey, () => session && completeHandshake(session))
 			.set(handshakeRequestKey, requests.get(req))
 			.set(handshakeExpiredKey, () => session !== undefined && expired.has(session));
 	};
@@ -701,6 +734,12 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 	 */
 	const rejectRequest = (req: http2.Http2ServerRequest, source: string, reason: unknown) => {
 		options.onRequestRejected?.({ source, code: safeErrorCode(reason) });
+		// 还没完成过握手的连接上只会有这一个请求：整条连接断开，不依赖只结束这个请求的通知发得出去。
+		const session = req.stream.session as http2.ServerHttp2Session | undefined;
+		if (session !== undefined && pending.has(session)) {
+			session.destroy();
+			return;
+		}
 		if (!req.stream.closed) req.stream.close(http2.constants.NGHTTP2_PROTOCOL_ERROR);
 	};
 	/** 处理一条请求；失败（同步的、异步的）都经 {@link rejectRequest}，来源地址是调用方在请求开始时读到的。 */
@@ -727,10 +766,9 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 				rejectRequest(req, source, reason);
 			});
 	};
-	// 每条连接上同时能开的流数：一台 Agent 一条连接、一条 Session 流（重连是新连接），留一点余量。库和 Node 的默认是
-	// 4294967295：一个没有认证的连接可以同时开几百条流、每条各声明一个接近上限的长度，按声明的长度留出的缓冲区就是这么多。
+	// 每条连接上同时能处理的请求数：刚连上时一个，完成握手之后才放开。
 	const server = http2.createServer(
-		{ settings: { maxConcurrentStreams: AGENT_MAX_CONCURRENT_STREAMS } },
+		{ settings: { maxConcurrentStreams: AGENT_INITIAL_CONCURRENT_STREAMS } },
 		(req, res) => {
 			// 请求一开始就读来源地址：之后失败时用它，不再去读连接。
 			const source = sourceAddress(req.socket.remoteAddress);
@@ -757,6 +795,7 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 					tooLargeMessage,
 					helloTooLargeMessage: HELLO_TOO_LARGE_MESSAGE,
 				},
+				afterReplyBytes: AGENT_AFTER_REPLY_READ_BYTES,
 				reject: rejectRequest,
 				onRefused: ({ source: from, reason }) =>
 					options.onPreHandshakeRefused?.({ source: from, reason }),
@@ -796,6 +835,12 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 		// 同一个来源上没握手的连接太多：这一条不要。
 		if ((pendingBySource.get(source) ?? 0) >= maxPrehandshakePerSource) {
 			options.onPreHandshakeRefused?.({ source, reason: "too_many_unauthenticated_from_source" });
+			session.destroy();
+			return;
+		}
+		// 所有来源合计没握手的连接太多：这一条不要，已经在握手的不受影响。
+		if (pending.size >= maxPrehandshake) {
+			options.onPreHandshakeRefused?.({ source, reason: "too_many_unauthenticated" });
 			session.destroy();
 			return;
 		}

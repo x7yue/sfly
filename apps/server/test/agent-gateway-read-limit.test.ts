@@ -12,6 +12,7 @@ import { Code } from "@connectrpc/connect";
 import { AgentMessageSchema } from "@sfly/proto";
 import type { LogLineView } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import packageJson from "../package.json" with { type: "json" };
 import {
 	AGENT_MAX_CONCURRENT_STREAMS,
 	AGENT_MESSAGE_MAX_BYTES,
@@ -19,7 +20,13 @@ import {
 } from "../src/gateway/agent-gateway.js";
 import { ApiClient } from "./support/api-client.js";
 import { eventually } from "./support/eventually.js";
-import { ErrorKind, FakeAgent, TaskStatus } from "./support/fake-agent.js";
+import {
+	agentClock,
+	credentialFor,
+	ErrorKind,
+	FakeAgent,
+	TaskStatus,
+} from "./support/fake-agent.js";
 import { benchDocument, publishBench } from "./support/focus-items.js";
 import { ManualClock } from "./support/manual-clock.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -326,13 +333,49 @@ describe("Agent 网关：单条消息的大小上限", () => {
 		});
 	});
 
-	it("每条连接上同时能开的流数有上限（服务端 SETTINGS）", async () => {
+	it("刚连上时同时只处理一个请求", async () => {
 		const raw = rawStream(cp.grpcUrl);
 		try {
 			const settings = await new Promise<{ maxConcurrentStreams?: number }>((resolve) => {
 				raw.session.once("remoteSettings", resolve);
 			});
-			expect(settings.maxConcurrentStreams).toBe(AGENT_MAX_CONCURRENT_STREAMS);
+			expect(settings.maxConcurrentStreams).toBe(1);
+		} finally {
+			raw.close();
+		}
+	});
+
+	it("连上之后同时能处理的请求数恢复", async () => {
+		const token = await credentialFor(cp.grpcUrl, "agent-settings");
+		const raw = rawStream(cp.grpcUrl);
+		const seen: Array<number | undefined> = [];
+		raw.session.on("remoteSettings", (settings) => seen.push(settings.maxConcurrentStreams));
+		try {
+			raw.request.write(
+				frame(
+					0,
+					Buffer.from(
+						toBinary(
+							AgentMessageSchema,
+							create(AgentMessageSchema, {
+								body: {
+									case: "hello",
+									value: {
+										name: "agent-settings",
+										slots: 1,
+										token,
+										agentVersion: packageJson.version,
+										...agentClock(clock.now(), 1_000),
+									},
+								},
+							}),
+						),
+					),
+				),
+			);
+			// 读走服务端的回复：不读的话这条连接关不掉。
+			raw.request.resume();
+			await eventually(() => expect(seen).toEqual([1, AGENT_MAX_CONCURRENT_STREAMS]));
 			expect(AGENT_MAX_CONCURRENT_STREAMS).toBeLessThanOrEqual(8);
 		} finally {
 			raw.close();

@@ -55,7 +55,7 @@ describe("真实连接上的握手", () => {
 		expect(deliveredBeforeWait).toBeLessThan(whole.length);
 
 		stream.write(Buffer.from([1, 2, 3]));
-		await eventually(() => expect(seen.req?.readableLength).toBe(3));
+		await eventually(() => expect(seen.request?.reader.takenBytes).toBe(3));
 		seen.grant?.();
 		await eventually(() => expect(seen.done).toBe(true));
 
@@ -79,7 +79,7 @@ describe("真实连接上的握手", () => {
 		expect(sum(seen.delivered)).toBe(whole.length);
 
 		stream.write(Buffer.from([9, 9]));
-		await eventually(() => expect(seen.req?.readableLength).toBe(2));
+		await eventually(() => expect(seen.request?.reader.takenBytes).toBe(2));
 		expect(seen.request?.markAuthenticated()).toBe(false);
 
 		expect(seen.request?.reader.violation).toBe("at-authenticated");

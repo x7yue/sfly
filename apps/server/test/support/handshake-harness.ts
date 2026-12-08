@@ -10,7 +10,11 @@ import { vi } from "vitest";
 import type { AgentAuthenticator, AuthOutcome } from "../../src/agents/agent-auth.js";
 import type { AgentConnection, AgentHub } from "../../src/agents/agent-hub.js";
 import { AuthAborted } from "../../src/db/auth-transaction.js";
-import { type AgentGatewayServer, startAgentGateway } from "../../src/gateway/agent-gateway.js";
+import {
+	type AgentGatewayOptions,
+	type AgentGatewayServer,
+	startAgentGateway,
+} from "../../src/gateway/agent-gateway.js";
 import { AuthSlots } from "../../src/gateway/auth-slots.js";
 import { ConnectionBudget } from "../../src/gateway/connection-budget.js";
 import type { AsyncQueue } from "../../src/util/async-queue.js";
@@ -39,6 +43,7 @@ export function hello(name: string, token: string, os = ""): Buffer {
 }
 
 export interface Client {
+	session: ClientHttp2Session;
 	request: ReturnType<ClientHttp2Session["request"]>;
 	status: Promise<{ code: string; message: string } | undefined>;
 	/** 客户端从这条流上解码出来的每一条消息。 */
@@ -54,6 +59,8 @@ export function setup(options: {
 	handshakeTimeoutMs?: number;
 	handshakeMaxBytes?: number;
 	authWindowMs?: number;
+	/** 直接交给网关的选项（盖过上面的）：测试里换连接数上限、计时器等。 */
+	gateway?: Partial<AgentGatewayOptions>;
 	authenticate?: (
 		token: string,
 		name: string,
@@ -98,6 +105,14 @@ export function setup(options: {
 			calls.push(token);
 			if (options.authenticate !== undefined) return options.authenticate(token, _name, context);
 			const ok = { ok: true, auth: { kind: "none" }, project: "default" } as AuthOutcome;
+			// "reject-" 开头的令牌：认证不通过。
+			if (token.startsWith("reject-")) {
+				return Promise.resolve({
+					ok: false,
+					code: "unauthenticated",
+					message: "invalid agent token",
+				} as AuthOutcome);
+			}
 			if (!token.startsWith("hold")) return Promise.resolve(ok);
 			return new Promise<AuthOutcome>((resolve, reject) => {
 				holds.set(token, () => resolve(ok));
@@ -155,10 +170,15 @@ export function setup(options: {
 				connectionBudget: budget,
 				handshakeTimeoutMs: options.handshakeTimeoutMs ?? 5000,
 				handshakeMaxBytes: options.handshakeMaxBytes ?? 1024 * 1024,
+				...options.gateway,
 			});
 			return gateway;
 		},
-		open(from: "127.0.0.1" | "::1", first: Buffer | undefined): Client {
+		open(
+			from: "127.0.0.1" | "::1",
+			first: Buffer | undefined,
+			headers: Record<string, string> = {},
+		): Client {
 			const port = new URL(gateway?.url ?? "").port;
 			const session = connectHttp2(
 				from === "::1" ? `http://[::1]:${port}` : `http://127.0.0.1:${port}`,
@@ -171,6 +191,7 @@ export function setup(options: {
 				":path": "/sfly.agent.v1.AgentGateway/Session",
 				"content-type": "application/grpc",
 				te: "trailers",
+				...headers,
 			});
 			request.on("error", () => {});
 			const messages: ServerMessage[] = [];
@@ -198,6 +219,7 @@ export function setup(options: {
 				request.on("close", () => resolve(undefined));
 			});
 			return {
+				session,
 				request,
 				status,
 				messages,

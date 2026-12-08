@@ -406,6 +406,8 @@ const SHAPES: Record<EnvName, readonly string[]> = {
 	SFLY_BACKGROUND_MIN_INTERVAL_SECONDS: numberShapes(),
 	SFLY_HTTP_PORT: numberShapes(),
 	SFLY_GRPC_PORT: numberShapes(),
+	SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE: numberShapes(),
+	SFLY_AGENT_MAX_PREHANDSHAKE: numberShapes(),
 };
 
 /** 监听地址填的形状：都不是 IP 或主机名。 */

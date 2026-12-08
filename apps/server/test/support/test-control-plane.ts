@@ -162,6 +162,7 @@ export async function startTestControlPlane(
 		| "installStatusTimers"
 		| "agentMaxConnections"
 		| "agentMaxPrehandshakePerSource"
+		| "agentMaxPrehandshake"
 		| "welcomeMaxBytes"
 		| "dispatchHooks"
 		| "runInputLimitBytes"
@@ -252,6 +253,7 @@ export async function startTestControlPlane(
 			installStatusTimers: options.installStatusTimers ?? PROMPT_INSTALL_STATUS,
 			agentMaxConnections: options.agentMaxConnections,
 			agentMaxPrehandshakePerSource: options.agentMaxPrehandshakePerSource,
+			agentMaxPrehandshake: options.agentMaxPrehandshake,
 			welcomeMaxBytes: options.welcomeMaxBytes,
 			dispatchHooks: options.dispatchHooks,
 			scenarioSizeHooks: options.scenarioSizeHooks,

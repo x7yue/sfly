@@ -51,6 +51,7 @@ import { TaskNotifications } from "./feishu/task-notifications.js";
 import { sealWebhookUrls } from "./feishu/webhook-vault.js";
 import { startAgentGateway } from "./gateway/agent-gateway.js";
 import { AuthSlots } from "./gateway/auth-slots.js";
+import { connectionRefusalLog } from "./gateway/refusal-summary.js";
 import { safeErrorCode } from "./gateway/safe-error-code.js";
 import { keepaliveLog } from "./gateway/session-keepalive.js";
 import { SourceLogLimit } from "./gateway/source-log-limit.js";
@@ -696,6 +697,8 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	const limitedLog = new SourceLogLimit(10_000, 1000);
 	// 握手之前被拒绝、关闭的连接（时限到了、连接数超限，#724）：没有认证，可以不停地重复，所以按「原因加来源地址」限频，同样 10 秒一行。
 	const refusedLog = new SourceLogLimit(10_000, 1000);
+	// 总连接数满、总的没握手的连接数满：不分来源，10 秒一行汇总各原因的条数。
+	const refusalSummary = connectionRefusalLog(options.agentHandshakeTimers, logError);
 	// 被拒绝的握手：同一台 10 秒一行。
 	const rejectedLog = new SourceLogLimit(10_000, 1000);
 	// 监听成功之后服务器对象上的错误（接受连接时的系统错误）：只写错误码，同一个错误码按时间窗口只写一行。
@@ -733,15 +736,16 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			connectionBudget: options.agentConnectionBudget,
 			maxConnections: options.agentMaxConnections,
 			maxPrehandshakePerSource: options.agentMaxPrehandshakePerSource,
+			maxPrehandshake: options.agentMaxPrehandshake,
 			// 只写原因和来源地址（没有认证、不知道是谁），不带任何内容；同一个来源同一个原因 10 秒写一行，带上省掉的次数。
 			onPreHandshakeRefused: ({ source, reason }) => {
+				if (refusalSummary.take(reason)) return;
 				const admitted = refusedLog.admit(`${reason} ${source}`, clock.now().getTime());
 				if (admitted === undefined) return;
 				const skipped =
 					admitted.suppressed > 0 ? `（这个来源地址之前还有 ${admitted.suppressed} 次没有写）` : "";
 				const what = {
 					handshake_timeout: "没有在时限内完成握手，关闭这条连接",
-					too_many_connections: "被拒绝：Agent 网关的连接数已到上限",
 					too_many_unauthenticated_from_source: "被拒绝：这个来源地址上还没完成握手的连接太多",
 					connection_budget_full: "被拒绝：控制面暂时繁忙",
 					request_expired: "没有完成握手，关闭这条请求",
@@ -948,6 +952,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		await metricRetention.idle();
 		hub.closeAll();
 		await gateway.close();
+		refusalSummary.close();
 		await orphanReaper.close();
 		// 正常关闭时写入内存里尚未写库的指标。
 		await metrics.close().catch(fail("metric flush"));

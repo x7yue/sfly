@@ -10,6 +10,7 @@ import {
 	DEFAULT_CONNECTION_BUDGET,
 	GATEWAY_BINARY_OPTIONS,
 } from "../src/gateway/connection-budget.js";
+import { AGENT_MAX_PREHANDSHAKE_PER_SOURCE } from "../src/gateway/prehandshake-limits.js";
 import { gatewayConstant } from "./support/gateway-source-constant.js";
 import { SlotClock, settle } from "./support/slot-clock.js";
 
@@ -20,7 +21,7 @@ const HELLO_MAX = Math.floor(perSourceBytes / FACTOR);
 const TYPICAL_HELLO_FRAME = typicalHelloBytes();
 const PREFIX = 5;
 const T_MS = gatewayConstant("AGENT_HANDSHAKE_TIMEOUT_MS");
-const SAME_SOURCE_CONNECTIONS = gatewayConstant("AGENT_MAX_PREHANDSHAKE_PER_SOURCE");
+const SAME_SOURCE_CONNECTIONS = AGENT_MAX_PREHANDSHAKE_PER_SOURCE;
 
 /** 一个普通 Agent 的握手，按线上同样的方式编码。 */
 function typicalHelloBytes(): number {
