@@ -60,7 +60,15 @@ import {
 	HandshakeRequest,
 	type HandshakeTimers,
 } from "./handshake-request.js";
+import { type ProbeTiming, realKeepaliveClock, startProbeTiming } from "./probe-timing.js";
 import { safeErrorCode } from "./safe-error-code.js";
+import {
+	KEEPALIVE_INTERVAL_MS,
+	KEEPALIVE_TIMEOUT_MS,
+	type KeepaliveOptions,
+	PROBE_HARD_CAP_MS,
+	startSessionKeepalive,
+} from "./session-keepalive.js";
 import { type ClampNote, storable } from "./storable.js";
 
 const LIMITED_LISTS = {
@@ -233,6 +241,10 @@ export interface AgentGatewayOptions {
 	controlPlaneUrl?: () => string;
 	/** 版本太旧的 Agent 握手被拒绝时调用（写一行日志用）。 */
 	onBelowMinimum?: (event: { project: string; agent: string; message: string }) => void;
+	/** 连接保活（默认值见 ./session-keepalive.ts）；测试里缩短间隔、换成手动推进的时钟。 */
+	keepalive?: KeepaliveOptions;
+	/** 保活因为对端没有应答而销毁一条连接时调用（写一行日志用；调用方要按来源限频）。 */
+	onKeepaliveDestroyed?: (event: { source: string }) => void;
 	/** 握手之后 Agent 发来的一条消息里运行中的任务、动作字段或指标标签太多、多出的没有收下时调用（写一行日志用；调用方要限频）。 */
 	onListLimited?: (event: { project: string; agent: string; what: LimitedList }) => void;
 }
@@ -770,6 +782,15 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 		});
 	});
 	const sessions = new Set<http2.ServerHttp2Session>();
+	const keepaliveSettings = {
+		intervalMs: options.keepalive?.intervalMs ?? KEEPALIVE_INTERVAL_MS,
+		timeoutMs: options.keepalive?.timeoutMs ?? KEEPALIVE_TIMEOUT_MS,
+		hardCapMs: PROBE_HARD_CAP_MS,
+		clock: options.keepalive?.clock ?? realKeepaliveClock,
+	};
+	// 观测探测的处理延迟：监听成功之后才开始，关闭时停（连接都在这之后才会来）。
+	let timing: { awakeMs(from: number, to: number): number } | undefined = options.keepalive?.timing;
+	let probeTiming: ProbeTiming | undefined;
 	server.on("session", (session) => {
 		const source = sourceAddress(session.socket.remoteAddress);
 		// 同一个来源上没握手的连接太多：这一条不要。
@@ -793,6 +814,13 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 		}, handshakeTimeoutMs);
 		pending.set(session, { source, timer });
 		pendingBySource.set(source, (pendingBySource.get(source) ?? 0) + 1);
+		// 连接保活：对没握手的连接也一样。
+		startSessionKeepalive(
+			session,
+			timing ?? { awakeMs: (from, to) => to - from },
+			keepaliveSettings,
+			() => options.onKeepaliveDestroyed?.({ source }),
+		);
 	});
 
 	// 监听不了时的说明只有变量名、端口和错误码（util/listen-error.ts）：Node 的报错会把监听地址原样带出来。
@@ -811,12 +839,17 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 			}),
 	);
 	const { port } = server.address() as AddressInfo;
+	if (timing === undefined) {
+		probeTiming = startProbeTiming(keepaliveSettings.clock, PROBE_HARD_CAP_MS * 2);
+		timing = probeTiming;
+	}
 
 	return {
 		url: `http://${formatHost(options.host)}:${port}`,
 		async close() {
 			const closed = new Promise<void>((resolve) => server.close(() => resolve()));
 			for (const session of sessions) session.destroy();
+			probeTiming?.stop();
 			await closed;
 		},
 	};

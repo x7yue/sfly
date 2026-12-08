@@ -5,12 +5,12 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::Streaming;
 
-use crate::Config;
 use crate::proto::agent_gateway_client::AgentGatewayClient;
 use crate::proto::{
     AgentMessage, DevPackage, Hello, InstalledPackage, PeerEndpoint, RunningTask, ServerMessage,
     Welcome, agent_message, server_message,
 };
+use crate::{Config, Link};
 use crate::{capabilities, clock, environment, secret};
 
 /// Agent 收一条消息的大小上限，和控制面一侧的 `MAX_SERVER_MESSAGE_BYTES` 保持一致。
@@ -38,6 +38,19 @@ pub struct HelloContent {
     pub peer: Option<PeerEndpoint>,
 }
 
+/// 连接控制面的端点：保活和建连超时按 [`Link`]。
+///
+/// 沿用生成代码的构造入口 `Endpoint::new`（不用 `from_shared`），连接方式只在 [`Link`] 里调整。
+fn endpoint(
+    server: &str,
+    link: &Link,
+) -> Result<tonic::transport::Endpoint, tonic::transport::Error> {
+    Ok(tonic::transport::Endpoint::new(server.to_string())?
+        .connect_timeout(link.connect_timeout)
+        .http2_keep_alive_interval(link.keepalive_interval)
+        .keep_alive_timeout(link.keepalive_timeout))
+}
+
 /// 连接控制面，发送 Hello（带上已安装的节点包、开发版本和手上的任务）并等待 Welcome。
 pub async fn connect(config: &Config, content: HelloContent) -> anyhow::Result<Connection> {
     config.register_known_addresses();
@@ -47,15 +60,17 @@ pub async fn connect(config: &Config, content: HelloContent) -> anyhow::Result<C
         running_tasks,
         peer,
     } = content;
-    let mut client = AgentGatewayClient::connect(config.server.clone())
+    let link = &config.link;
+    let channel = async { endpoint(&config.server, link)?.connect().await }
         .await
         .with_context(|| {
             format!(
                 "connect to control plane at {}",
                 secret::without_userinfo(&config.server)
             )
-        })?
-        .max_decoding_message_size(MAX_SERVER_MESSAGE_BYTES);
+        })?;
+    let mut client =
+        AgentGatewayClient::new(channel).max_decoding_message_size(link.max_message_bytes);
 
     let (outbound, rx) = mpsc::channel(64);
     let now = clock::Reading::now();
@@ -104,5 +119,31 @@ pub async fn connect(config: &Config, content: HelloContent) -> anyhow::Result<C
         }
         Some(other) => bail!("expected Welcome, got {other:?}"),
         None => bail!("control plane closed the stream before Welcome"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn the_production_endpoint_has_the_connect_timeout() {
+        let endpoint = endpoint("http://127.0.0.1:50051", &Link::default()).unwrap();
+        assert_eq!(
+            endpoint.get_connect_timeout(),
+            Some(Duration::from_secs(10))
+        );
+    }
+
+    #[test]
+    fn the_connect_timeout_comes_from_the_link() {
+        let link = Link {
+            connect_timeout: Duration::from_secs(3),
+            ..Link::default()
+        };
+        let endpoint = endpoint("http://127.0.0.1:50051", &link).unwrap();
+        assert_eq!(endpoint.get_connect_timeout(), Some(Duration::from_secs(3)));
     }
 }

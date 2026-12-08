@@ -83,6 +83,26 @@ pub const REJECTED_RETRY_MAX: Duration = Duration::from_secs(300);
 /// Welcome 没有给出心跳间隔时的默认值（控制面默认租约 30 秒的三分之一）。
 pub const DEFAULT_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(10);
 
+/// 连接控制面的方式：HTTP/2 保活的间隔和超时、建连超时、收一条消息的大小上限。
+#[derive(Debug, Clone)]
+pub struct Link {
+    pub keepalive_interval: Duration,
+    pub keepalive_timeout: Duration,
+    pub connect_timeout: Duration,
+    pub max_message_bytes: usize,
+}
+
+impl Default for Link {
+    fn default() -> Self {
+        Self {
+            keepalive_interval: Duration::from_secs(5),
+            keepalive_timeout: Duration::from_secs(10),
+            connect_timeout: Duration::from_secs(10),
+            max_message_bytes: handshake::MAX_SERVER_MESSAGE_BYTES,
+        }
+    }
+}
+
 /// Agent 配置。
 ///
 /// `Debug` 是手写的（见下）：控制面地址（`server`）可以带用户名和密码，被 `{:?}` 打印时换成掩码（#733）；
@@ -139,6 +159,8 @@ pub struct Config {
     pub log_forward_rate: u64,
     /// 连上之后撑过这么久才算连得稳、重连的等待才回到最短（默认 [`STABLE_CONNECTION`]，测试里改短）。
     pub stable_connection: Duration,
+    /// 连接控制面的方式（[`Link`]）。
+    pub link: Link,
     /// 自更新下载新二进制时每次读取的超时（[`update::DEFAULT_READ_TIMEOUT`]）。
     pub update_read_timeout: Duration,
     /// 上传一个产物的请求没有进展多久算卡住（[`artifacts::DEFAULT_IDLE_TIMEOUT`]）。
@@ -188,6 +210,7 @@ impl std::fmt::Debug for Config {
             metric_queue_points,
             log_forward_rate,
             stable_connection,
+            link,
             update_read_timeout,
             upload_idle_timeout,
             version,
@@ -222,6 +245,7 @@ impl std::fmt::Debug for Config {
             .field("metric_queue_points", metric_queue_points)
             .field("log_forward_rate", log_forward_rate)
             .field("stable_connection", stable_connection)
+            .field("link", link)
             .field("update_read_timeout", update_read_timeout)
             .field("upload_idle_timeout", upload_idle_timeout)
             .field("version", version)
@@ -264,6 +288,7 @@ impl Config {
             metric_queue_points: metrics::DEFAULT_METRIC_QUEUE_POINTS,
             log_forward_rate: 0,
             stable_connection: STABLE_CONNECTION,
+            link: Link::default(),
             update_read_timeout: update::DEFAULT_READ_TIMEOUT,
             upload_idle_timeout: artifacts::DEFAULT_IDLE_TIMEOUT,
             version: AGENT_VERSION.to_string(),

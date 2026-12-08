@@ -368,8 +368,13 @@ fn unreachable(error: &anyhow::Error) -> bool {
     error.chain().any(|e| {
         e.downcast_ref::<tonic::transport::Error>().is_some()
             || e.downcast_ref::<tonic::Status>()
-                .is_some_and(|s| s.code() == tonic::Code::Unavailable)
+                .is_some_and(|s| s.code() == tonic::Code::Unavailable || from_transport(s))
     })
+}
+
+/// 连接中途断了时 tonic 在本地生成的、带原因的状态；控制面自己发回来的状态没有原因。
+fn from_transport(status: &tonic::Status) -> bool {
+    std::error::Error::source(status).is_some()
 }
 
 /// 准备 uv（Agent 管理的 uv 不存在时从镜像安装）和共享 venv（不存在时创建）；已经准备好时只检查 uv 能运行。
@@ -483,6 +488,51 @@ mod tests {
             assert!(rejection(&error).is_none(), "{code:?}");
         }
         assert!(rejection(&anyhow::anyhow!("connect refused")).is_none());
+    }
+
+    /// 连接中途断了时在本地生成的状态，带传输层的原因。
+    fn local_status_with_cause() -> tonic::Status {
+        let mut status =
+            tonic::Status::unknown("h2 protocol error: error reading a body from connection");
+        status.set_source(std::sync::Arc::new(std::io::Error::from(
+            std::io::ErrorKind::BrokenPipe,
+        )));
+        status
+    }
+
+    #[test]
+    fn a_silently_broken_connection_counts_as_unreachable() {
+        let error = anyhow::Error::new(local_status_with_cause()).context("wait for welcome");
+        assert!(unreachable(&error));
+    }
+
+    #[test]
+    fn a_status_sent_by_the_control_plane_is_not_unreachable() {
+        // 控制面自己发回来的状态没有原因，哪怕代码是 Unknown。
+        let error =
+            anyhow::Error::new(status(tonic::Code::Unknown, "x")).context("open agent stream");
+        assert!(!unreachable(&error));
+        for code in [
+            tonic::Code::Unauthenticated,
+            tonic::Code::PermissionDenied,
+            tonic::Code::FailedPrecondition,
+        ] {
+            let error = anyhow::Error::new(status(code, "no")).context("wait for welcome");
+            assert!(!unreachable(&error), "{code:?}");
+        }
+    }
+
+    #[test]
+    fn unavailable_and_transport_errors_stay_unreachable() {
+        let error =
+            anyhow::Error::new(status(tonic::Code::Unavailable, "x")).context("open agent stream");
+        assert!(unreachable(&error));
+        let transport = tonic::transport::Endpoint::new("not a url")
+            .map(|_| ())
+            .unwrap_err();
+        let error = anyhow::Error::new(transport).context("connect to control plane");
+        assert!(unreachable(&error));
+        assert!(!unreachable(&anyhow::anyhow!("plain")));
     }
 
     #[test]

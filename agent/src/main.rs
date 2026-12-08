@@ -134,6 +134,13 @@ struct Args {
     /// 只在测试中使用：连上之后撑过这么多毫秒才算连得稳、重连的等待才回到最短。
     #[arg(long, env = "SFLY_STABLE_CONNECTION_MS", default_value_t = sfly_agent::STABLE_CONNECTION.as_millis() as u64, hide = true)]
     stable_connection_ms: u64,
+    /// 只在测试中使用：缩短连接探测的间隔和超时、建连超时（毫秒）。
+    #[arg(long, env = "SFLY_KEEPALIVE_INTERVAL_MS", default_value_t = sfly_agent::Link::default().keepalive_interval.as_millis() as u64, hide = true)]
+    keepalive_interval_ms: u64,
+    #[arg(long, env = "SFLY_KEEPALIVE_TIMEOUT_MS", default_value_t = sfly_agent::Link::default().keepalive_timeout.as_millis() as u64, hide = true)]
+    keepalive_timeout_ms: u64,
+    #[arg(long, env = "SFLY_CONNECT_TIMEOUT_MS", default_value_t = sfly_agent::Link::default().connect_timeout.as_millis() as u64, hide = true)]
+    connect_timeout_ms: u64,
     /// 自更新下载新二进制时，连接建立后等待数据的超时秒数（每次读取）；超时算「更新失败」，下一次握手后重试。
     #[arg(long, env = "SFLY_UPDATE_READ_TIMEOUT", default_value_t = sfly_agent::update::DEFAULT_READ_TIMEOUT.as_secs(), hide = true)]
     update_read_timeout: u64,
@@ -277,6 +284,11 @@ async fn main() -> anyhow::Result<()> {
         metric_queue_points: args.metric_queue_points,
         log_forward_rate: args.log_forward_rate,
         stable_connection: Duration::from_millis(args.stable_connection_ms),
+        link: link_from(
+            args.keepalive_interval_ms,
+            args.keepalive_timeout_ms,
+            args.connect_timeout_ms,
+        ),
         update_read_timeout: Duration::from_secs(args.update_read_timeout),
         // 0 秒会让每次上传一开始就算卡住、每次都失败：至少 1 秒（和 rejected_retry_* 一样）。
         upload_idle_timeout: Duration::from_secs(args.upload_idle_timeout.max(1)),
@@ -353,5 +365,49 @@ impl ShutdownSignals {
         }
         #[cfg(not(unix))]
         let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+/// 三个只给测试用的时间参数换成 [`sfly_agent::Link`]；取值不会是零。
+fn link_from(
+    keepalive_interval_ms: u64,
+    keepalive_timeout_ms: u64,
+    connect_timeout_ms: u64,
+) -> sfly_agent::Link {
+    sfly_agent::Link {
+        keepalive_interval: Duration::from_millis(keepalive_interval_ms.max(1)),
+        keepalive_timeout: Duration::from_millis(keepalive_timeout_ms.max(1)),
+        connect_timeout: Duration::from_millis(connect_timeout_ms.max(1)),
+        ..sfly_agent::Link::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_link_values_are_raised() {
+        let link = link_from(0, 0, 0);
+        assert_eq!(link.keepalive_interval, Duration::from_millis(1));
+        assert_eq!(link.keepalive_timeout, Duration::from_millis(1));
+        assert_eq!(link.connect_timeout, Duration::from_millis(1));
+        assert_eq!(
+            link.max_message_bytes,
+            sfly_agent::Link::default().max_message_bytes
+        );
+    }
+
+    #[test]
+    fn the_defaults_become_the_default_link() {
+        let default = sfly_agent::Link::default();
+        let link = link_from(
+            default.keepalive_interval.as_millis() as u64,
+            default.keepalive_timeout.as_millis() as u64,
+            default.connect_timeout.as_millis() as u64,
+        );
+        assert_eq!(link.keepalive_interval, default.keepalive_interval);
+        assert_eq!(link.keepalive_timeout, default.keepalive_timeout);
+        assert_eq!(link.connect_timeout, default.connect_timeout);
     }
 }
