@@ -21,6 +21,7 @@ import { strFromU8 } from "fflate";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import { nodePackages, sessions } from "../db/schema.js";
+import { limitWriteLockWait } from "../db/write-waits.js";
 import { type ProjectId, PUBLIC_PROJECT, readableProjects } from "../projects/project-id.js";
 import { archivePath } from "./archive-layout.js";
 import { type NodeTypeView, packageWithDefaultCharts } from "./default-charts.js";
@@ -307,6 +308,7 @@ export function createPackageRepository({ db, clock, dataDir }: PackageRepositor
 			const filePath = archivePath(project, metadata.name, metadata.version);
 
 			return db.transaction(async (tx) => {
+				await limitWriteLockWait(db, tx);
 				if (session) {
 					const [row] = await tx
 						.select({ status: sessions.status })

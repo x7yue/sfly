@@ -51,7 +51,7 @@ export interface ErrorBody {
  * 在调用它的 describe 里登记准备和收尾的钩子（和原来写在 describe 里一样），返回控制面、用户和辅助。
  * 控制面和用户在 beforeAll 之后才有，用 getter 取。
  */
-export function pendingOpsPlane() {
+export function pendingOpsPlane(options: Parameters<typeof startTestControlPlane>[0] = {}) {
 	let cp: TestControlPlane;
 	let accounts: TestAccounts;
 	let db: pg.Client;
@@ -65,7 +65,7 @@ export function pendingOpsPlane() {
 	let betaToken: string;
 
 	beforeAll(async () => {
-		cp = await startTestControlPlane();
+		cp = await startTestControlPlane(options);
 		accounts = new TestAccounts(cp.database.url);
 		db = new pg.Client({ connectionString: cp.database.url });
 		await db.connect();

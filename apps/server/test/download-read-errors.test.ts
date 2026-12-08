@@ -4,7 +4,7 @@
 // 真正让控制面进程退出的复现见 `process-stream-errors.test.ts`。
 // 造「读不了」：stat 能过、打开能过、读时出错（文件被换成同名的目录，EISDIR），和权限、被清理到一半一样是读的时候才出错，
 // 不依赖测试是不是以 root 运行；Agent 二进制的下载在响应之前会检查它是不是普通文件，所以那一条用没有读权限（EACCES）。
-import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { logsApi } from "@sfly/schema";
@@ -124,7 +124,9 @@ describe("下载文件时文件读不了", () => {
 		const before = await cp.fetch(path);
 		expect(before.status).toBe(200);
 		expect(await before.text()).toBe("产物的字节");
-		await breakFile(join(cp.dataDir, "artifacts", runId, task.taskId, "report.json"));
+		const versions = join(cp.dataDir, "artifacts", runId, ".versions", task.taskId);
+		const [stored] = await readdir(versions);
+		await breakFile(join(versions, stored as string));
 		await failsAlone(path);
 	});
 
