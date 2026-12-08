@@ -357,9 +357,7 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 			120_000,
 		);
 
-		it.each([
-			2, 40,
-		])("运行日志流：日志行数不同，连上后保留期清理的核对次数也相同", async (logLines) => {
+		it.each([2, 40])("日志行数不同的运行都能收到日志事件", async (logLines) => {
 			const { runId } = await endedRun(logLines);
 			const actual = Retention.prototype.isPurged;
 			let calls = 0;

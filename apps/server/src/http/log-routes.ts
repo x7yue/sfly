@@ -343,8 +343,8 @@ export function registerLogRoutes(
 			expiring = true;
 		}
 		open((stream) => {
-			// 保留期清理开始之后只回一个没有内容的事件，不回放、不推送。
-			if (purged) {
+			// 保留期清理开始之后（含按已过期处理的）只回一个没有内容的事件，不订阅、不回放、不推送。
+			if (purged || expiring) {
 				stream.send("logs", { task_id: taskId, lines: [], offset: info?.bytes ?? 0 });
 				return undefined;
 			}
@@ -374,11 +374,10 @@ export function registerLogRoutes(
 			void deps.logs
 				.tail(taskId, sent)
 				.then(async (tail) => {
-					// 已过期的只发一个没有内容的事件，不推送；文件的问题也不说。
+					// 回放期间才过期的：只发一个没有内容的事件，不推送；文件的问题也不说。
 					if (
 						info &&
-						(expiring ||
-							(await (problem ? deps.isPurgedAfterWait(info.runId) : deps.isPurged(info.runId))))
+						(await (problem ? deps.isPurgedAfterWait(info.runId) : deps.isPurged(info.runId)))
 					) {
 						unsubscribe();
 						buffered = undefined;

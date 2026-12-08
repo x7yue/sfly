@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { logsApi } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { TaskLogs } from "../src/logs/task-logs.js";
 import { ApiClient } from "./support/api-client.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { tapSubscriptions } from "./support/live-log-taps.js";
@@ -251,6 +252,8 @@ describe("等保留期清理提交的上界（#734）", () => {
 			offset: 0,
 		};
 		const taps = tapSubscriptions();
+		// 已判按过期处理的连接只收到一个没有内容的事件，不读日志。
+		const tail = vi.spyOn(TaskLogs.prototype, "tail").mockRejectedValue(new Error("不该读日志"));
 		const lock = await holdRunLock(cp.database.url, runId);
 		const file = join(cp.dataDir, "logs", runId, `${task.taskId}.jsonl`);
 		truncateSync(file, Buffer.byteLength(`${JSON.stringify(page.lines[0])}\n`));
@@ -259,6 +262,7 @@ describe("等保留期清理提交的上界（#734）", () => {
 			try {
 				const first = await stream.next<{ lines: unknown[] }>("logs");
 				expect(first.data.lines).toEqual([]);
+				expect(tail).not.toHaveBeenCalled();
 				expect(taps.has(task.taskId)).toBe(false);
 				taps.publish(task.taskId, later);
 				expect(await eventsAfter(stream, 600)).toEqual(["logs"]);
