@@ -15,7 +15,7 @@ import {
 	type RunningTask,
 	TaskStatus,
 } from "@sfly/proto";
-import { escapeUnsafeCharacters, nameProblem, utf8Length } from "@sfly/schema";
+import { escapeUnsafeCharacters, nameProblem, utf8BytesWithin, utf8Length } from "@sfly/schema";
 import {
 	type AggregateKey,
 	clipBytes,
@@ -26,10 +26,11 @@ import {
 	ID_CHARS,
 	LOG_BATCH_TEXT_BYTES,
 	limitOf,
+	PACKAGE_PARSE_BUDGET,
 	PACKAGE_TEXT_BUDGET,
 	quotaOf,
+	REPLACED_NUL_BYTES,
 	runningTasksLimit,
-	SLOTS_CEILING,
 	withinBytes,
 } from "./field-quota.js";
 
@@ -162,7 +163,7 @@ function storableBody(body: AgentMessage["body"]): AgentMessage["body"] {
 			const pkg = shortId(status.package, "InstallStatus.package", ID_CHARS.name);
 			const version = shortId(status.version, "InstallStatus.version", ID_CHARS.short);
 			const taskId = shortId(status.taskId, "InstallStatus.task_id", ID_CHARS.short);
-			const budget = { left: PACKAGE_TEXT_BUDGET };
+			const budget = packageBudget();
 			const installedPackages = packageList(
 				cap(status.installedPackages, "InstallStatus.installed_packages"),
 				budget,
@@ -228,6 +229,10 @@ function eventJsonOf<M extends { taskId: string; eventJson: string }>(
 	let eventJson = message.eventJson;
 	if (withinBytes(eventJson, quotaOf(key))) {
 		eventJson = json(eventJson);
+		if (!withinBytes(eventJson, quotaOf(key))) {
+			noted(key);
+			eventJson = "";
+		}
 	} else {
 		noted(key);
 		eventJson = "";
@@ -246,13 +251,13 @@ function outputsOf(status: TaskStatus, outputsJson: string): string {
 
 function clippedEnds(value: string): string {
 	const max = quotaOf("TaskError.message");
-	const clipped = clipEnds(value, max, ERROR_CUT_MARKER);
+	const clipped = clipEnds(value, max, ERROR_CUT_MARKER, REPLACED_NUL_BYTES);
 	if (clipped !== value) noted("TaskError.message");
 	return text(clipped);
 }
 
 function clippedText(value: string, key: FieldKey): string {
-	const clipped = clipBytes(value, quotaOf(key), ELLIPSIS);
+	const clipped = clipBytes(value, quotaOf(key), ELLIPSIS, REPLACED_NUL_BYTES);
 	if (clipped !== value) noted(key);
 	return text(clipped);
 }
@@ -284,7 +289,6 @@ function freeText(value: string, maxBytes: number, key: FieldKey): string {
 		v = clipBytes(v, maxBytes);
 		clipped = true;
 	}
-	v = text(v);
 	if (v.length > FREE_TEXT_MAX) {
 		const chars = [...v];
 		if (chars.length > FREE_TEXT_MAX) {
@@ -292,8 +296,29 @@ function freeText(value: string, maxBytes: number, key: FieldKey): string {
 			clipped = true;
 		}
 	}
-	if (clipped) noted(key);
-	return escapeUnsafeCharacters(clipped ? `${v}${ELLIPSIS}` : v);
+	// 上限按最终写下的样子算：NUL 换成替换字符、表里的字符写成 \uXXXX 之后，加上末尾的「…」也不超过。
+	const shown = shownText(v);
+	if (!clipped && withinBytes(shown, maxBytes)) return shown;
+	noted(key);
+	return `${shownPrefix(v, maxBytes - utf8Length(ELLIPSIS))}${ELLIPSIS}`;
+}
+
+/** 自由文字最终写下的样子。 */
+function shownText(s: string): string {
+	return escapeUnsafeCharacters(text(s));
+}
+
+/** `s` 开头的完整字符，写成 {@link shownText} 的样子后不超过 `budget` 个字节的最长一段。 */
+function shownPrefix(s: string, budget: number): string {
+	let out = "";
+	let bytes = 0;
+	for (const character of s) {
+		const shown = shownText(character);
+		bytes += utf8Length(shown);
+		if (bytes > budget) break;
+		out += shown;
+	}
+	return out;
 }
 
 /** 开发包元信息（JSON 文本）嵌套的层数上限：超过的整个按不合法处理（记成空），不递归到栈溢出、也不让连接因此连不上。 */
@@ -322,8 +347,8 @@ function jsonDepth(s: string): number {
 }
 
 /**
- * 开发包元信息（JSON 文本）里的字符串（键和值）按长的自由文字处理：键或值任何一个变了都重新序列化（只有键有问题、
- * 值都正常时也算）；没有变化、不是合法 JSON 时原样返回。递归处理，嵌套的层数由调用方（{@link metadata}）先限制。
+ * 开发包元信息（JSON 文本）里的字符串（键和值）按长的自由文字处理（含 NUL 的换成替换字符）：键或值任何一个变了都重新序列化
+ * （只有键有问题、值都正常时也算）；没有变化、不是合法 JSON 时原样返回。只解析一次。递归处理，嵌套的层数由调用方（{@link metadata}）先限制。
  * `__proto__` 这样的键也原样留着（用 `Object.fromEntries` 建对象，写 `out[key]` 会把它当成原型丢掉）。
  */
 function freeJson(s: string): string {
@@ -353,13 +378,25 @@ function freeJson(s: string): string {
 	return changed ? JSON.stringify(walked) : s;
 }
 
-/** 开发包元信息：嵌套超过 {@link METADATA_MAX_DEPTH} 层的记成空（后面的 `json()` 换掉转义的 NUL 和 `freeJson` 都要递归），其余照常处理。 */
-function metadata(s: string): string {
-	if (!withinBytes(s, quotaOf("DevPackage.metadata_json"))) {
+/**
+ * 开发包元信息：先按这条消息送去解析的合计预算记账（解析和数嵌套层数都算，之后这一项有没有被留下都不退还），
+ * 预算不够时返回 undefined（这一项不要）；嵌套超过 {@link METADATA_MAX_DEPTH} 层的记成空，其余照常处理。
+ * 处理之后的结果也要不超过元信息的上限，超过的记成空。
+ */
+function metadata(s: string, budget: PackageBudget): string | undefined {
+	const max = quotaOf("DevPackage.metadata_json");
+	const measured = utf8BytesWithin(s, max);
+	if (!measured.complete) {
 		noted("DevPackage.metadata_json");
 		return "";
 	}
-	return jsonDepth(s) > METADATA_MAX_DEPTH ? "" : freeJson(json(s));
+	if (measured.bytes > budget.parse) return undefined;
+	budget.parse -= measured.bytes;
+	if (jsonDepth(s) > METADATA_MAX_DEPTH) return "";
+	const out = freeJson(s);
+	if (withinBytes(out, max)) return out;
+	noted("DevPackage.metadata_json");
+	return "";
 }
 
 function hello(h: Hello): Hello {
@@ -367,8 +404,7 @@ function hello(h: Hello): Hello {
 	const agentVersion = shortId(h.agentVersion, "Hello.agent_version", ID_CHARS.short);
 	const os = shortId(h.os, "Hello.os", ID_CHARS.short);
 	const arch = shortId(h.arch, "Hello.arch", ID_CHARS.short);
-	const slots = Math.min(h.slots, SLOTS_CEILING);
-	const budget = { left: PACKAGE_TEXT_BUDGET };
+	const budget = packageBudget();
 	const installedPackages = packageList(
 		cap(h.installedPackages, "Hello.installed_packages"),
 		budget,
@@ -377,7 +413,7 @@ function hello(h: Hello): Hello {
 	const devPackages = packageList(cap(h.devPackages, "Hello.dev_packages"), budget, devPackage);
 	const capabilities = list(cap(h.capabilities, "Hello.capabilities"), capability);
 	const runningTasks = list(
-		cap(h.runningTasks, "Hello.running_tasks", runningTasksLimit(slots)),
+		cap(h.runningTasks, "Hello.running_tasks", runningTasksLimit(h.slots)),
 		runningTask,
 	);
 	const peer = h.peer && peerEndpoint(h.peer);
@@ -386,7 +422,6 @@ function hello(h: Hello): Hello {
 		agentVersion === h.agentVersion &&
 		os === h.os &&
 		arch === h.arch &&
-		slots === h.slots &&
 		installedPackages === h.installedPackages &&
 		devPackages === h.devPackages &&
 		capabilities === h.capabilities &&
@@ -401,7 +436,6 @@ function hello(h: Hello): Hello {
 		agentVersion,
 		os,
 		arch,
-		slots,
 		installedPackages,
 		devPackages,
 		capabilities,
@@ -433,7 +467,14 @@ function peerEndpoint(p: PeerEndpoint): PeerEndpoint {
 }
 
 interface PackageBudget {
+	/** 还能留下的文字字节数（留下的项按处理之后的样子算）。 */
 	left: number;
+	/** 还能送去解析的原始字节数（送去解析的项按原始大小算，不管之后有没有被留下）。 */
+	parse: number;
+}
+
+function packageBudget(): PackageBudget {
+	return { left: PACKAGE_TEXT_BUDGET, parse: PACKAGE_PARSE_BUDGET };
 }
 
 function installed(p: InstalledPackage, budget: PackageBudget): InstalledPackage | undefined {
@@ -452,7 +493,8 @@ function devPackage(p: DevPackage, budget: PackageBudget): DevPackage | undefine
 	if (p.name.length + metadataFloor > budget.left) return undefined;
 	const name = shortId(p.name, "DevPackage.name", ID_CHARS.name);
 	const source = freeText(p.source, quotaOf("DevPackage.source"), "DevPackage.source");
-	const metadataJson = metadata(p.metadataJson);
+	const metadataJson = metadata(p.metadataJson, budget);
+	if (metadataJson === undefined) return undefined;
 	const cost = utf8Length(name) + utf8Length(source) + utf8Length(metadataJson);
 	if (cost > budget.left) return undefined;
 	budget.left -= cost;
@@ -531,6 +573,7 @@ function logLine(line: LogLine): LogLine {
 }
 
 function metrics(batch: MetricBatch): MetricBatch {
+	const taskId = idOf(batch.taskId, "MetricBatch.task_id");
 	const points = cap(batch.points, "MetricBatch.points");
 	let dropped = batch.points.length - points.length;
 	let out: MetricPoint[] | undefined;
@@ -550,13 +593,15 @@ function metrics(batch: MetricBatch): MetricBatch {
 		batch.droppedPoints > BigInt(DROPPED_POINTS_MAX)
 			? BigInt(DROPPED_POINTS_MAX)
 			: batch.droppedPoints;
-	if (kept === batch.points && reported === batch.droppedPoints) return batch;
-	return { ...batch, points: kept, droppedPoints: reported + BigInt(dropped) };
+	if (kept === batch.points && reported === batch.droppedPoints && taskId === batch.taskId) {
+		return batch;
+	}
+	return { ...batch, taskId, points: kept, droppedPoints: reported + BigInt(dropped) };
 }
 
 function point(p: MetricPoint): MetricPoint | undefined {
 	let name = p.name;
-	if (withinBytes(name, quotaOf("MetricPoint.name"))) {
+	if (withinBytes(name, quotaOf("MetricPoint.name"), REPLACED_NUL_BYTES)) {
 		name = text(name);
 	} else {
 		name = "";
@@ -568,7 +613,8 @@ function point(p: MetricPoint): MetricPoint | undefined {
 }
 
 /**
- * 值太长的原样留着（不在这里逐字符处理），由收指标的地方在打码之前丢掉这个点。
+ * 标签值太长（按换掉 NUL 之后的样子算）的点整个不要，不逐个字符处理；键太长的换成空串。
+ * 个数超过上限时在第一个多出的键处就停，不读后面的键。
  */
 function labelMap(labels: Record<string, string>): Record<string, string> | undefined {
 	const maxKeys = limitOf("MetricPoint.labels");
@@ -582,11 +628,14 @@ function labelMap(labels: Record<string, string>): Record<string, string> | unde
 			return undefined;
 		}
 		const value = labels[key] as string;
-		if (
-			!withinBytes(key, keyBytes) ||
-			key.includes(NUL) ||
-			(withinBytes(value, valueBytes) && value.includes(NUL))
-		) {
+		if (!withinBytes(value, valueBytes, REPLACED_NUL_BYTES)) {
+			noted("MetricPoint.labels.value");
+			return undefined;
+		}
+		if (!withinBytes(key, keyBytes, REPLACED_NUL_BYTES)) {
+			noted("MetricPoint.labels.key");
+			changed = true;
+		} else if (key.includes(NUL) || value.includes(NUL)) {
 			changed = true;
 		}
 	}
@@ -594,8 +643,8 @@ function labelMap(labels: Record<string, string>): Record<string, string> | unde
 	// 一次建出对象（#917）：标签键可以叫 `__proto__`，写 `copy[key]` 会把它丢掉。
 	return Object.fromEntries(
 		Object.entries(labels).map(([k, v]) => [
-			withinBytes(k, keyBytes) ? text(k) : "",
-			withinBytes(v, valueBytes) ? text(v) : v,
+			withinBytes(k, keyBytes, REPLACED_NUL_BYTES) ? text(k) : "",
+			text(v),
 		]),
 	);
 }

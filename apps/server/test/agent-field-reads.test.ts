@@ -410,3 +410,55 @@ describe("整份读 Agent 登记信息的地方", () => {
 		expect(found.sort()).toEqual(["agents/agent-hub.ts:find", "agents/agent-hub.ts:list"]);
 	});
 });
+
+describe("历史上报的槽位数", () => {
+	const HISTORY = "delta" as ProjectId;
+	const reported: Record<string, number | undefined> = {
+		small: 4,
+		"int-edge": 2 ** 31 - 1,
+		"over-int": 2 ** 31,
+		"uint-max": 0xffff_ffff,
+		unreported: undefined,
+	};
+	const names = Object.keys(reported);
+
+	beforeAll(async () => {
+		await database.pool.query(
+			"insert into projects (id, display_name, created_at) values ($1, $1, $2)",
+			[HISTORY, AT],
+		);
+		for (const [name, slots] of Object.entries(reported)) {
+			await register(HISTORY, name, {
+				agent_version: "1.0.0",
+				os: "linux",
+				arch: "x86_64",
+				...(slots === undefined ? {} : { slots }),
+			});
+		}
+	});
+
+	it("槽位数大于有符号 32 位整数的历史数据也能读取，值不变", async () => {
+		const rows = await agentSlots(database.db, HISTORY, names);
+		expect(byName(rows)).toEqual(
+			byName(names.map((name) => ({ name, slots: reported[name] ?? null }))),
+		);
+		expect(await agentSlots(database.db, HISTORY, ["over-int"])).toEqual([
+			{ name: "over-int", slots: 2 ** 31 },
+		]);
+	});
+
+	it("触发前的检查读到这样的槽位数时不报错，也不误报槽位不足", async () => {
+		for (const agent of names) {
+			const scenario = {
+				default_agent: agent,
+				nodes: [
+					{ id: "entry", kind: "entry", params: [] },
+					{ id: "p", kind: "package", package: "demo", node: "ping", inputs: {} },
+				],
+				edges: [{ from: "entry", to: "p", kind: "chain" }],
+				packages: { demo: "1.0.0" },
+			} as unknown as StoredOrchestrationDocument;
+			expect(await slotShortWarnings(database.db, HISTORY, scenario), agent).toEqual([]);
+		}
+	});
+});

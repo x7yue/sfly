@@ -96,7 +96,7 @@ describe("按大小截断", () => {
 });
 
 describe("运行中任务的个数上限", () => {
-	it("按并发数换算，没报并发数的按下限，并发数很大的封顶", () => {
+	it("超出上限的任务个数按上限处理", () => {
 		const floor = runningTasksLimit(0);
 		expect(runningTasksLimit(4)).toBe(floor);
 		expect(runningTasksLimit(SLOTS_CEILING)).toBe(RUNNING_TASKS_MAX);

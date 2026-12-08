@@ -37,7 +37,7 @@ export async function agentStates(
 		.where(inProject(project, names));
 }
 
-/** 这几台 Agent 最近一次上报的槽位数。 */
+/** 这几台 Agent 最近一次上报的槽位数（上报的值可以是任何无符号 32 位整数）。 */
 export async function agentSlots(
 	db: Db | Tx,
 	project: ProjectId,
@@ -45,7 +45,10 @@ export async function agentSlots(
 ): Promise<{ name: string; slots: number | null }[]> {
 	if (names.length === 0) return [];
 	return db
-		.select({ name: agents.name, slots: sql<number | null>`(${agents.info} ->> 'slots')::int` })
+		.select({
+			name: agents.name,
+			slots: sql<number | null>`(${agents.info} ->> 'slots')::bigint`.mapWith(Number),
+		})
 		.from(agents)
 		.where(inProject(project, names));
 }

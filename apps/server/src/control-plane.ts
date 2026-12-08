@@ -783,6 +783,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 					admitted.suppressed > 0 ? `（之前还有 ${admitted.suppressed} 次没有写）` : "";
 				const text = {
 					running_tasks: "上报的运行中的任务超过上限，多出的当作没有上报",
+					action_events: "动作事件超过上限，多出的已丢弃",
 					action_fields: "动作字段超过上限，多出的已丢弃",
 					metric_labels: "指标点的标签个数超过上限，这些点已丢弃",
 				}[what];

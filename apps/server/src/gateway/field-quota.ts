@@ -136,6 +136,8 @@ const a = (max: number, over: AggregateOver): AggregateLimit => ({ max, over });
 
 const PACKAGES_MAX = 4096;
 export const PACKAGE_TEXT_BUDGET = 8 * MIB;
+/** 一条消息里送去解析的开发包元信息，原始字节合计的上限。 */
+export const PACKAGE_PARSE_BUDGET = 8 * MIB;
 export const LOG_BATCH_TEXT_BYTES = 8 * MIB;
 
 export const AGGREGATE_LIMITS = {
@@ -175,7 +177,7 @@ const ATTEMPT = "尝试次数，只用来和已有的任务对应";
 const FINITE_ONLY = "使用前检查是有限的数";
 
 export const NUMERIC_FIELDS: Record<string, NumericDisposition> = {
-	"Hello.slots": { kind: "bounded", max: SLOTS_CEILING, reason: "按上限折算" },
+	"Hello.slots": plain("原值保留用于派发；只在算列表个数上限时折算"),
 	"Hello.agent_time_unix_ms": plain(CLOCK_VALUE),
 	"Hello.monotonic_ms": plain(CLOCK_VALUE),
 	"Capability.version": plain(FIXED_WIDTH),
@@ -226,14 +228,33 @@ export const NUMERIC_FIELDS: Record<string, NumericDisposition> = {
 	"TaskResult.monotonic_ms": plain(CLOCK_VALUE),
 };
 
-export function withinBytes(s: string, max: number): boolean {
-	return utf8BytesWithin(s, max).complete;
+const NUL = "\u0000";
+
+/** 字符串里的 NUL（U+0000）个数，数到超过 `stopAfter` 就停。 */
+function nulCount(s: string, stopAfter: number): number {
+	let count = 0;
+	for (let at = s.indexOf(NUL); at !== -1 && count <= stopAfter; at = s.indexOf(NUL, at + 1))
+		count++;
+	return count;
+}
+
+/** NUL 换成 U+FFFD 之后占的字节数（比原来的 NUL 多）。 */
+export const REPLACED_NUL_BYTES = 3;
+
+/**
+ * 不超过 `max` 个字节。`nulBytes` 是一个 NUL 算几个字节：要在 NUL 换成 U+FFFD 之后的样子上守住上限时传
+ * {@link REPLACED_NUL_BYTES}，默认按原样算。
+ */
+export function withinBytes(s: string, max: number, nulBytes = 1): boolean {
+	if (nulBytes === 1 || !s.includes(NUL)) return utf8BytesWithin(s, max).complete;
+	const extra = (nulBytes - 1) * nulCount(s, Math.ceil(max / (nulBytes - 1)));
+	return extra <= max && utf8BytesWithin(s, max - extra).complete;
 }
 
 const isHigh = (code: number): boolean => code >= 0xd800 && code <= 0xdbff;
 const isLow = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
 
-function headEnd(s: string, budget: number): number {
+function headEnd(s: string, budget: number, nulBytes: number): number {
 	const n = s.length;
 	let bytes = 0;
 	let i = 0;
@@ -241,7 +262,8 @@ function headEnd(s: string, budget: number): number {
 		const c = s.charCodeAt(i);
 		let width = 3;
 		let step = 1;
-		if (c < 0x80) width = 1;
+		if (c === 0) width = nulBytes;
+		else if (c < 0x80) width = 1;
 		else if (c < 0x800) width = 2;
 		else if (isHigh(c) && i + 1 < n && isLow(s.charCodeAt(i + 1))) {
 			width = 4;
@@ -254,14 +276,15 @@ function headEnd(s: string, budget: number): number {
 	return i;
 }
 
-function tailStart(s: string, budget: number): number {
+function tailStart(s: string, budget: number, nulBytes: number): number {
 	let bytes = 0;
 	let i = s.length;
 	while (i > 0) {
 		const c = s.charCodeAt(i - 1);
 		let width = 3;
 		let step = 1;
-		if (c < 0x80) width = 1;
+		if (c === 0) width = nulBytes;
+		else if (c < 0x80) width = 1;
 		else if (c < 0x800) width = 2;
 		else if (isLow(c) && i - 2 >= 0 && isHigh(s.charCodeAt(i - 2))) {
 			width = 4;
@@ -278,17 +301,19 @@ function detached(s: string): string {
 	return s.length < 16 ? s : Buffer.from(s, "utf8").toString("utf8");
 }
 
-export function clipBytes(s: string, max: number, marker = ""): string {
-	if (withinBytes(s, max)) return s;
+/** 超过 `max` 个字节时留开头、末尾接 `marker`，结果不超过 `max`；`nulBytes` 见 {@link withinBytes}。 */
+export function clipBytes(s: string, max: number, marker = "", nulBytes = 1): string {
+	if (withinBytes(s, max, nulBytes)) return s;
 	const budget = Math.max(0, max - utf8Length(marker));
-	return detached(s.slice(0, headEnd(s, budget))) + marker;
+	return detached(s.slice(0, headEnd(s, budget, nulBytes))) + marker;
 }
 
-export function clipEnds(s: string, max: number, marker: string): string {
-	if (withinBytes(s, max)) return s;
+/** 超过 `max` 个字节时留开头和结尾、中间换成 `marker`，结果不超过 `max`；`nulBytes` 见 {@link withinBytes}。 */
+export function clipEnds(s: string, max: number, marker: string, nulBytes = 1): string {
+	if (withinBytes(s, max, nulBytes)) return s;
 	const budget = Math.max(0, max - utf8Length(marker));
 	const headBudget = Math.floor(budget / 2);
-	const head = s.slice(0, headEnd(s, headBudget));
-	const start = Math.max(head.length, tailStart(s, budget - headBudget));
+	const head = s.slice(0, headEnd(s, headBudget, nulBytes));
+	const start = Math.max(head.length, tailStart(s, budget - headBudget, nulBytes));
 	return detached(head) + marker + detached(s.slice(start));
 }

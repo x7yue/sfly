@@ -78,14 +78,15 @@ describe("握手里的标识和文字", () => {
 		expect(hello({ [field]: "linux" })[field]).toBe("linux");
 	});
 
-	it("太长的能力名换成空串，过大的并发数按上限算", () => {
+	it("太长的能力名换成空串，过大的并发数原值保留", () => {
 		const out = hello({
 			slots: SLOTS_CEILING * 3,
 			capabilities: [{ name: over(quotaOf("Capability.name")), version: 2 }],
 		});
 		expect(out.capabilities[0]?.name).toBe("");
 		expect(out.capabilities[0]?.version).toBe(2);
-		expect(out.slots).toBe(SLOTS_CEILING);
+		expect(out.slots).toBe(SLOTS_CEILING * 3);
+		expect(hello({ slots: 0xffff_ffff }).slots).toBe(0xffff_ffff);
 	});
 
 	it("太长的名称原样留给网关拒绝", () => {
@@ -138,6 +139,13 @@ describe("握手里的标识和文字", () => {
 		});
 		expect(large.runningTasks).toHaveLength(runningTasksLimit(SLOTS_CEILING));
 		expect(runningTasksLimit(SLOTS_CEILING)).toBeGreaterThan(runningTasksLimit(4));
+		// 并发数比折算的上界还大时，个数上限按折算后的算，并发数本身不变。
+		const huge = hello({
+			slots: SLOTS_CEILING * 3,
+			runningTasks: tasks(runningTasksLimit(SLOTS_CEILING * 3) + 3),
+		});
+		expect(huge.runningTasks).toHaveLength(runningTasksLimit(SLOTS_CEILING));
+		expect(huge.slots).toBe(SLOTS_CEILING * 3);
 	});
 
 	it("运行中的任务的任务 ID 太长时换成空串", () => {
@@ -355,8 +363,7 @@ describe("指标批次", () => {
 		expect(out.droppedPoints).toBe(4n);
 	});
 
-	it("太长的指标名和标签键换成空串，太长的标签值原样留给收指标的地方丢掉", () => {
-		const value = over(quotaOf("MetricPoint.labels.value"));
+	it("太长的指标名和标签键换成空串，标签值太长的点不要并计入丢点数", () => {
 		const out = metrics({
 			taskId: TASK,
 			points: [
@@ -364,12 +371,14 @@ describe("指标批次", () => {
 					{ [over(quotaOf("MetricPoint.labels.key"))]: "v" },
 					over(quotaOf("MetricPoint.name")),
 				),
-				point({ host: value }),
+				point({ host: over(quotaOf("MetricPoint.labels.value")) }),
+				point({ host: "ok" }),
 			],
 		});
-		expect(out.points[0]?.name).toBe("");
+		expect(out.points.map((p) => p.name)).toEqual(["", "tps"]);
 		expect(Object.keys(out.points[0]?.labels ?? {})).toEqual([""]);
-		expect(out.points[1]?.labels.host).toBe(value);
+		expect(out.points[1]?.labels).toEqual({ host: "ok" });
+		expect(out.droppedPoints).toBe(1n);
 	});
 
 	it("丢点数很大时按上限算", () => {
@@ -593,17 +602,24 @@ describe("经过控制面的字段上限", () => {
 		expect(agent.ended).toBe(false);
 	});
 
-	it("太长的失败信息和出错位置写下时只处理留下的部分", async () => {
+	it("太长的失败信息和出错位置写下时，每个字段各自只处理留下的部分", async () => {
 		const agent = await connect();
-		const seen: Array<{ length: number; held: boolean }> = [];
+		const seen: Array<{ bytes: number; text: string; held: boolean }> = [];
 		const original = WriteMasking.prototype.text;
 		const spy = vi.spyOn(WriteMasking.prototype, "text").mockImplementation(function (
 			this: WriteMasking,
 			...args: Parameters<WriteMasking["text"]>
 		) {
-			seen.push({ length: args[2]?.length ?? 0, held: currentHold.getStore()?.open === true });
+			const text = args[2] ?? "";
+			seen.push({
+				bytes: Buffer.byteLength(text),
+				text: text.slice(0, 5),
+				held: currentHold.getStore()?.open === true,
+			});
 			return original.apply(this, args);
 		});
+		const messageMax = quotaOf("TaskError.message");
+		const locationMax = quotaOf("TaskError.location");
 		try {
 			const runId = await api.triggerOk(
 				await api.orchestrationWith({
@@ -617,23 +633,22 @@ describe("经过控制面的字段上限", () => {
 				}),
 			);
 			const a = await agent.nextAssign();
-			const max = quotaOf("TaskError.message");
-			await agent.fail(
-				a,
-				`HEAD${"m".repeat(8 * max)}TAIL`,
-				ErrorKind.NODE_ERROR,
-				undefined,
-				"l".repeat(8 * quotaOf("TaskError.location")),
-			);
+			// 开头结尾各留一段；中间有替换后变长的字符（NUL 换成替换字符）和多字节字符。
+			const wide = `${"\u0000".repeat(messageMax)}${"😀".repeat(messageMax)}`;
+			// 位置的上限比失败信息的小得多：替换后变长的字符也不能让它超过自己的上限。
+			const where = `LOC:${"\u0000".repeat(locationMax)}${"你".repeat(locationMax)}`;
+			await agent.fail(a, `HEAD${wide}TAIL`, ErrorKind.NODE_ERROR, undefined, where);
 			expect((await api.run(runId)).status).toBe("failed");
 		} finally {
 			spy.mockRestore();
 		}
 		const held = seen.filter((s) => s.held);
-		expect(held.length).toBeGreaterThan(0);
-		expect(Math.max(...held.map((s) => s.length))).toBeLessThanOrEqual(
-			quotaOf("TaskError.message"),
-		);
+		const ofMessage = held.filter((s) => s.text.startsWith("HEAD"));
+		const ofLocation = held.filter((s) => s.text.startsWith("LOC:"));
+		expect(ofMessage.length).toBeGreaterThan(0);
+		expect(ofLocation.length).toBeGreaterThan(0);
+		for (const call of ofMessage) expect(call.bytes).toBeLessThanOrEqual(messageMax);
+		for (const call of ofLocation) expect(call.bytes).toBeLessThanOrEqual(locationMax);
 		expect(agent.ended).toBe(false);
 	});
 
