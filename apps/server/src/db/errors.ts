@@ -37,3 +37,12 @@ function isConnectionError(error: unknown): boolean {
 export function isStorageError(error: unknown): boolean {
 	return isDatabaseError(error) || isConnectionError(error);
 }
+
+/** 数据库明确回了错误、事务一定没有提交时为真；结果不明时为假。 */
+export function isRolledBackError(error: unknown): boolean {
+	for (let e: unknown = error; e instanceof Error; e = e.cause) {
+		const code = String((e as { code?: unknown }).code ?? "");
+		if (/^[0-9A-Z]{5}$/.test(code)) return !/^(08|57|58)/.test(code);
+	}
+	return false;
+}

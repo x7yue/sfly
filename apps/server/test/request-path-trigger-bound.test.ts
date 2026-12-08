@@ -109,7 +109,7 @@ describe("触发运行：会话令牌和普通用户的结果一致", () => {
 		expect(await runCount()).toBe(before);
 	});
 
-	it("放开之后两种触发都成功，创建运行的事务里生效的是触发自己的上限", async () => {
+	it("放开之后两种触发都成功", async () => {
 		for (const headers of [bearer(sessionToken), {}]) {
 			const res = await trigger(headers);
 			expect(res.status, await res.clone().text()).toBe(201);

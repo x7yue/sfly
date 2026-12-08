@@ -1,4 +1,4 @@
-import { createReadStream } from "node:fs";
+import { type FileHandle, open } from "node:fs/promises";
 import { posix } from "node:path";
 import type { Readable } from "node:stream";
 import { AGENT_MODIFIED_MS_HEADER, artifactsApi } from "@sfly/schema";
@@ -106,10 +106,30 @@ export function registerArtifactRoutes(
 			return sendError(reply, 410, "expired", "artifacts of this run were removed after retention");
 		}
 		if (!found) return sendError(reply, 404, "not_found", "artifact not found");
+		const opened = await openArtifact(deps.artifacts, found);
+		if (opened === "expired") {
+			return sendError(reply, 410, "expired", "artifacts of this run were removed after retention");
+		}
+		if (!opened) return sendError(reply, 404, "not_found", "artifact not found");
 		return reply
 			.header("content-type", artifactsApi.download.contentType)
-			.header("content-length", found.size)
-			.header("content-disposition", attachment(posix.basename(found.name)))
-			.send(createReadStream(found.file));
+			.header("content-length", opened.record.size)
+			.header("content-disposition", attachment(posix.basename(opened.record.name)))
+			.send(opened.file.createReadStream());
 	});
+}
+
+/** 打开产物的文件；产物刚被新上传覆盖时，交付现在这一版。 */
+async function openArtifact(
+	artifacts: ArtifactStore,
+	found: ArtifactRow,
+): Promise<{ record: ArtifactRow; file: FileHandle } | "expired" | undefined> {
+	try {
+		return { record: found, file: await open(found.file, "r") };
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+	}
+	const current = await artifacts.get(found.taskId, found.name);
+	if (current === "expired" || current === undefined) return current;
+	return { record: current, file: await open(current.file, "r") };
 }

@@ -1,8 +1,8 @@
 // 写数据库时要先取得独占的地方都登记过（#1185）：新增一处、或者某个文件里的个数变了，这个测试就红，提示作者回来决定这一处归哪一类。
-// 读源码的测试：数每个文件里（不算注释行）这类写法的行数，和下面的登记表对照；
-// 请求里的每一处还要核对它所在事务的第一条语句，引擎里的每一处核对它锁的是哪张表。
+// 读源码的测试：数每个文件里（不算注释行）这类写法的行数，和下面的登记表对照；每一类另有各自的核对，见各个用例。
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const SRC = join(import.meta.dirname, "../src");
@@ -162,24 +162,80 @@ function ownerOf(lines: string[], i: number): string {
 	return "?";
 }
 
-/** 第 i 行所在的事务：返回事务回调里的第一条语句；不在一个 `transaction(` 回调里返回 undefined。 */
-function transactionHead(lines: string[], i: number): string | undefined {
-	for (let j = i; j >= 0; j--) {
-		const call = (lines[j] as string).match(/\b(?:transaction|engineTransaction)\(/);
-		if (!call) continue;
-		let depth = 0;
-		for (let k = j; k <= i; k++) {
-			const text = k === j ? (lines[k] as string).slice(call.index) : (lines[k] as string);
-			for (const c of text) depth += c === "{" ? 1 : c === "}" ? -1 : 0;
-		}
-		if (depth <= 0) continue;
-		let k = j;
-		while (k < lines.length && !/(=>|\))\s*\{\s*$/.test(lines[k] as string)) k++;
-		k++;
-		while (k < lines.length && !(lines[k] as string).trim()) k++;
-		return (lines[k] as string).trim();
+const trees = new Map<string, ts.SourceFile>();
+/** 文件的语法树（注释不在树里）。 */
+function treeOf(file: string): ts.SourceFile {
+	let tree = trees.get(file);
+	if (!tree) {
+		tree = ts.createSourceFile(
+			file,
+			readFileSync(join(SRC, file), "utf8"),
+			ts.ScriptTarget.Latest,
+			true,
+		);
+		trees.set(file, tree);
 	}
-	return undefined;
+	return tree;
+}
+
+/** 调用的是谁：`f(…)` 的 `f`，`a.b(…)` 的 `b`（私有方法带 `#`）。 */
+const calleeName = (call: ts.CallExpression): string | undefined =>
+	ts.isIdentifier(call.expression) || ts.isPrivateIdentifier(call.expression)
+		? call.expression.text
+		: ts.isPropertyAccessExpression(call.expression)
+			? call.expression.name.text
+			: undefined;
+
+/** 按出现的先后列出 `root` 里的调用（先外层再里层；不进入嵌套的函数）。 */
+function callsIn(root: ts.Node): ts.CallExpression[] {
+	const found: ts.CallExpression[] = [];
+	const visit = (node: ts.Node) => {
+		if (ts.isFunctionLike(node) && node !== root) return;
+		if (ts.isCallExpression(node)) found.push(node);
+		ts.forEachChild(node, visit);
+	};
+	visit(root);
+	return found;
+}
+
+/** 按出现的先后列出 `root` 里的全部调用（包括嵌套的回调里的）。 */
+function allCalls(root: ts.Node): ts.CallExpression[] {
+	const found: ts.CallExpression[] = [];
+	const visit = (node: ts.Node) => {
+		if (ts.isCallExpression(node)) found.push(node);
+		ts.forEachChild(node, visit);
+	};
+	visit(root);
+	return found;
+}
+
+/**
+ * 第 i 行所在的事务：返回事务回调里**真正被调用的第一个函数**（语法树里的第一个调用：注释、只是引用一下名字不算）；
+ * 不在一个 `transaction(` 回调里返回 undefined；回调里没有调用时返回空串。
+ */
+function transactionHead(file: string, i: number): string | undefined {
+	const tree = treeOf(file);
+	const line = (linesOf(file)[i] as string).search(/\S/);
+	const at = tree.getPositionOfLineAndCharacter(i, Math.max(line, 0));
+	let callback: ts.Node | undefined;
+	const visit = (node: ts.Node) => {
+		if (at < node.getStart(tree) || at >= node.getEnd()) return;
+		if (
+			ts.isCallExpression(node) &&
+			["transaction", "#transaction", "engineTransaction"].includes(calleeName(node) ?? "")
+		) {
+			const fn = node.arguments.find(
+				(a) => ts.isFunctionLike(a) && at >= a.getStart(tree) && at < a.getEnd(),
+			);
+			if (fn) callback = fn;
+		}
+		ts.forEachChild(node, visit);
+	};
+	visit(tree);
+	if (!callback) return undefined;
+	const body = (callback as ts.FunctionLikeDeclaration).body;
+	const first = body ? callsIn(body)[0] : undefined;
+	return first ? (calleeName(first) ?? first.expression.getText(tree)) : "";
 }
 
 /** 调用 name 的地方：（文件、行号）；定义本身和注释不算。 */
@@ -206,7 +262,7 @@ function callSites(name: string, only?: RegExp): Array<[string, number]> {
 /** 第 i 行的事务（或者它所在函数的每个调用方的事务）是以设置等待上限开头的；返回不合格的位置。 */
 function unlimited(file: string, i: number, depth = 4): string[] {
 	const lines = linesOf(file);
-	const head = transactionHead(lines, i);
+	const head = transactionHead(file, i);
 	if (head !== undefined) return LIMIT.test(head) ? [] : [`${file}:${i + 1} 事务以「${head}」开头`];
 	const owner = ownerOf(lines, i);
 	if (owner === "?") return [`${file}:${i + 1} 找不到所在的函数`];
@@ -248,13 +304,13 @@ describe("取得独占的地方都登记过", () => {
 		expect(found).toEqual(Object.keys(REQUEST_SITES).sort());
 	});
 
-	it("请求里的每一处：所在的事务（经共享函数取行的，每个调用方的事务）以设置等待上限开头", () => {
+	it("请求里的每一处：所在的事务（共享函数则是每个调用方的事务）一开始就设置限时", () => {
 		const bad: string[] = [];
 		for (const [key, places] of lockSites(filesOfKind("request"))) {
 			const site = REQUEST_SITES[key];
 			if (site === undefined || site === "own") {
 				for (const [file, i] of places) {
-					const head = transactionHead(linesOf(file), i);
+					const head = transactionHead(file, i);
 					if (head === undefined || !LIMIT.test(head)) bad.push(`${key} 的事务以「${head}」开头`);
 				}
 			} else if ("callers" in site) {
@@ -277,7 +333,7 @@ describe("取得独占的地方都登记过", () => {
 			if (REQUEST_SITES[key] === undefined || typeof REQUEST_SITES[key] === "string") continue;
 			if (!("unbounded" in (REQUEST_SITES[key] as object))) continue;
 			for (const [file, i] of places) {
-				expect(transactionHead(linesOf(file), i), key).not.toMatch(LIMIT);
+				expect(transactionHead(file, i), key).not.toMatch(LIMIT);
 			}
 		}
 	});
@@ -290,7 +346,7 @@ describe("取得独占的地方都登记过", () => {
 		}
 	});
 
-	it("引擎里每一处取行锁的站点都登记了锁的是哪张表", () => {
+	it("引擎里的每一处写都登记了表", () => {
 		const sites = lockSites(filesOfKind("inEngine"));
 		const tables: Record<string, string> = {};
 		for (const [key, places] of sites) {
@@ -313,17 +369,43 @@ describe("取得独占的地方都登记过", () => {
 		expect(tables).toEqual(ENGINE_SITES);
 	});
 
-	it("引擎里取运行行的站点和次序与登记一致", () => {
-		const text = readFileSync(join(SRC, "engine/engine.ts"), "utf8");
-		const start = text.indexOf("\tcancel(runId: string, actor: Actor)");
-		expect(start).toBeGreaterThan(0);
-		const end = text.indexOf("\n\t/**", start);
-		const body = text.slice(start, end);
-		const runLock = body.indexOf('.from(runs).where(eq(runs.id, runId)).for("update")');
-		expect(runLock).toBeGreaterThan(0);
-		for (const later of ["#cancelChain(", "#stopSubflow(", "#stopChain(", "#settleStops("]) {
-			const at = body.indexOf(later);
-			if (at >= 0) expect(at, later).toBeGreaterThan(runLock);
+	it("引擎里的每一处按登记的次序处理（缺了要检查的调用就红，不跳过）", () => {
+		const tree = treeOf("engine/engine.ts");
+		const method = (name: string): ts.MethodDeclaration => {
+			let found: ts.MethodDeclaration | undefined;
+			const visit = (node: ts.Node) => {
+				if (ts.isMethodDeclaration(node) && node.name.getText(tree) === name) found = node;
+				ts.forEachChild(node, visit);
+			};
+			visit(tree);
+			if (!found) throw new Error(`engine.ts 里找不到 ${name}`);
+			return found;
+		};
+		/** 方法里 `.from(表)…for("update")` 的调用。 */
+		const lockOn = (owner: ts.MethodDeclaration, table: string) =>
+			allCalls(owner).filter(
+				(call) =>
+					calleeName(call) === "for" &&
+					call.arguments.length === 1 &&
+					ts.isStringLiteralLike(call.arguments[0] as ts.Expression) &&
+					(call.arguments[0] as ts.StringLiteral).text === "update" &&
+					call.expression.getText(tree).includes(`.from(${table})`),
+			);
+		const checks: Array<{ owner: string; table: string; later: string }> = [
+			{ owner: "cancel", table: "runs", later: "#cancelChain" },
+			{ owner: "#stopSubflow", table: "chainInstances", later: "#stopChain" },
+		];
+		for (const { owner, table, later } of checks) {
+			const m = method(owner);
+			const locks = lockOn(m, table);
+			const calls = allCalls(m).filter((call) => calleeName(call) === later);
+			expect(locks.length, `${owner} 里取 ${table} 行的调用`).toBeGreaterThan(0);
+			expect(calls.length, `${owner} 里对 ${later} 的调用`).toBeGreaterThan(0);
+			for (const call of calls) {
+				expect(call.getStart(tree), `${later} 在 ${owner} 取 ${table} 行之后`).toBeGreaterThan(
+					(locks[0] as ts.CallExpression).getStart(tree),
+				);
+			}
 		}
 		const strong = Object.entries(ENGINE_SITES)
 			.filter(([, table]) => table === "runs")

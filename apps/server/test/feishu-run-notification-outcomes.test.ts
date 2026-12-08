@@ -103,7 +103,7 @@ describe("运行通知入队的各种结果", () => {
 
 	it.each([
 		["没等到别的写做完", "55P03"],
-		["被数据库中止", "40P01"],
+		["写入没有完成", "40P01"],
 	])("数据库繁忙（%s）：运行没有结束、没有消息；之后再来一次，运行结束、消息入队", async (_name, code) => {
 		const { runId } = await queuedRun(await scenario("订单压测"));
 		await mode(code);

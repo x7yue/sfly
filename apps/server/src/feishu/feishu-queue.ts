@@ -31,8 +31,7 @@ export interface NewFeishuMessage {
  * 两者会并发。入队前先拿这个机器人（项目 + 名字）的事务级咨询锁，到事务结束才释放：同一个机器人的入队事务一个接一个，
  * `seq` 的顺序就是提交的顺序；不同机器人的锁不同，互不等待。
  *
- * 次序：先处理这条消息引用的运行行、任务行（{@link lockReferencedRows}，运行在前、任务在后），最后才入队；一个事务给几个机器人入队时，
- * 先处理全部引用的行，再按机器人的键从小到大依次入队。
+ * 先取运行、任务的行，再取队列的排他项；顺序与引擎一致，不要换。
  */
 export async function enqueueFeishuMessage(tx: Tx, message: NewFeishuMessage): Promise<void> {
 	await tx.execute(
@@ -49,10 +48,6 @@ export async function enqueueFeishuMessage(tx: Tx, message: NewFeishuMessage): P
 	});
 }
 
-/**
- * 入队之前先取这条消息引用的行：运行在前、任务在后（次序固定：运行在前、任务在后，最后才入队）。
- * 引用的行不存在时什么都不取，由随后的插入按外键报错。
- */
 export async function lockReferencedRows(
 	tx: Tx,
 	refs: { runId?: string | undefined; taskId?: string | undefined },

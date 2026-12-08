@@ -20,6 +20,7 @@ import {
 	MAX_BYTE_LIMIT,
 } from "../config/byte-limit.js";
 import type { Db, Tx } from "../db/database.js";
+import { isRolledBackError } from "../db/errors.js";
 import { artifacts, runs, tasks } from "../db/schema.js";
 import { limitWriteLockWait } from "../db/write-waits.js";
 import {
@@ -142,7 +143,7 @@ export type SaveOutcome =
  *   在读请求体之前就拒绝，没带长度时读到超过为止。上限随任务下发给 Agent（AssignTask.artifact_limit_bytes，#477）。
  * - 文件在 Agent 上的修改时间（Agent 时间，ADR 0018）原样保存，不做范围检查，也不参与任何判断；可以为空。
  * - 文件在 `<数据目录>/artifacts/<run_id>/.versions/<task_id>/<版本 UUID>`，按运行分目录，保留期清理整目录删除（src/retention）；
- *   同名覆盖写成新的版本文件、提交后删旧的，记账没成时原来的产物原样还在。
+ *   覆盖上传没有成功时，原来的产物原样可用。
  * - **同一个任务的上传一个接一个做**（#588）：「这个任务的合计还剩多少」的检查和写入、记账在同一段互斥里，并发上传时合计不会
  *   超过上限，超出的那一份得到和顺序上传时同样的拒绝。互斥在进程里：控制面是单进程设计（同一个数据库只能运行一个实例）。
  *   **任务状态也是轮到时才查**：同一个任务排在别的上传后面的那一份，轮到它时任务已经成功或失败结束了，被拒绝（409），和任务
@@ -299,14 +300,14 @@ export class ArtifactStore {
 			};
 		}
 
-		// 每次上传写成一个新的版本文件（路径里有新的 UUID，不会和已有的产物重名）：已提交的记录始终指向它自己的那份文件，
-		// 记账没成时原来的产物原样还在。
 		const relative = join("artifacts", task.runId, VERSIONS_DIR, taskId, randomUUID());
 		const file = join(this.deps.dataDir, relative);
 		const tmp = join(this.deps.dataDir, "artifacts", UPLOAD_TEMP_DIR, `.upload-${randomUUID()}`);
 		let out: Writable | undefined;
 		/** 改名（临时文件换成这一次的版本文件）做过了、事务里的记账还没成：出错时要把它删掉（原来的产物没有动过）。 */
 		let renamed = false;
+		/** 事务里的语句都做完了（提交已经发出）。 */
+		let commitSent = false;
 		/** 这个产物名以前上传过：提交之后删掉它原来的那份文件。 */
 		let previousPath: string | undefined;
 		/** 事务里核对到这个运行已经被保留期清理了：不改名、不记账。 */
@@ -406,6 +407,7 @@ export class ArtifactStore {
 							agentModifiedAt: row.agentModifiedAt,
 						},
 					});
+				commitSent = true;
 			});
 			if (purged) {
 				await rm(tmp, { force: true });
@@ -429,9 +431,7 @@ export class ArtifactStore {
 			// 的上传队列一直卡着，但那时文件系统已经不能用了，成功的路径同样卡在它上面，所以不另设时限。
 			if (out) await closed(out);
 			await rm(tmp, { force: true });
-			// 改名之后事务没成（记账失败、提交失败）：这一次的版本文件没有记录，删掉；原来的产物没有动过。
-			// 提交结果不明（连接断了）时记录可能已经指向它：查得到指向它就保留，查不到结果也保留，留给保留期清理。
-			if (renamed && (await this.#notCommitted(taskId, name, relative))) {
+			if (renamed && (!commitSent || isRolledBackError(error))) {
 				await rm(file, { force: true });
 			}
 			if (idle) {
@@ -486,19 +486,6 @@ export class ArtifactStore {
 		if (!row) return undefined;
 		if (row.purgedAt !== null) return "expired";
 		return row.artifact ? this.#view(row.artifact) : undefined;
-	}
-
-	/** 这个产物名现在的记录没有指向 `relative`；查不到结果时按「可能已经指向」处理。 */
-	async #notCommitted(taskId: string, name: string, relative: string): Promise<boolean> {
-		try {
-			const [current] = await this.deps.db
-				.select({ path: artifacts.path })
-				.from(artifacts)
-				.where(and(eq(artifacts.taskId, taskId), eq(artifacts.name, name)));
-			return current?.path !== relative;
-		} catch {
-			return false;
-		}
 	}
 
 	get #limit(): number {

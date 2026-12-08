@@ -1,6 +1,5 @@
 // 飞书消息入队和别的事务同时进行时，两边都能做完（#1185）。
-// 次序：先处理消息引用的全部行（运行在前、任务在后），最后才入队。
-// 前两组：每个场景先确认夹具有效，再验证两边都能做完；最后一组走真实的任务通知和取消请求。
+// 每个场景里两边都能做完；最后几组走真实的任务通知和取消请求。
 import { sql } from "drizzle-orm";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -124,7 +123,6 @@ describe("飞书消息入队和别的写同时进行", () => {
 		body: { msg_type: "text", content: { text: `m-${runId.slice(0, 4)}` } },
 		now: cp.clock.now(),
 	});
-	/** 等到数据库里至少有 n 个连接在等锁。 */
 	const waiting = (n: number) =>
 		eventually(async () => {
 			const { rows } = await admin.query<{ n: number }>(
@@ -181,7 +179,7 @@ describe("飞书消息入队和别的写同时进行", () => {
 		}, 30_000);
 	});
 
-	describe("一个事务给第一个运行入队、再改第二个运行，另一个事务在通知第二个运行", () => {
+	describe("一个事务给两个运行入队，另一个事务在通知其中一个", () => {
 		it("对照：夹具有效（二）", async () => {
 			const first = target(0);
 			const second = target(1);
