@@ -117,7 +117,7 @@ class FakeServer {
 			if (this.terminateReply === "silent") return new Promise(() => {});
 			if (this.terminateReply === "error") return Promise.reject(answeredError());
 			this.terminated.push(pids);
-			// 和真实的服务器一样：只结束号码和启动时刻都对得上的后端。
+			// 和真实的服务器一样：只结束标识对得上的连接。
 			const started = values[1] as string[];
 			const ended = pids.filter(
 				(pid, i) => this.alive.has(pid) && (this.generation.get(pid) ?? "g1") === started[i],
@@ -407,7 +407,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		expect(server.alive.has(7)).toBe(true);
 	});
 
-	it("同一代的后端照常结束", async () => {
+	it("标识对得上的连接照常结束", async () => {
 		const { gate, timers, server } = setup(2);
 		server.alive.add(7);
 		server.generation.set(7, "g2");
@@ -417,7 +417,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		expect(server.alive.has(7)).toBe(false);
 	});
 
-	it("登记时没有取到身份的，以第一次核到的为准，之后换了一代就不结束", async () => {
+	it("登记时没有取到身份的，以第一次核到的为准，之后标识变了就不结束", async () => {
 		const { gate, timers, server } = setup(2);
 		server.alive.add(7);
 		server.generation.set(7, "g1");
@@ -760,7 +760,7 @@ describe("遗留连接的清理（真实的数据库，数据库没有回音）"
 		expect(gate.outstanding).toBe(0);
 		expect(gate.orphans).toBe(n);
 		expect(gate.busy).toBe(true);
-		// 登记里带着每个遗留连接自己的后端启动时刻。
+		// 登记里带着每个遗留连接自己的标识。
 		expect(
 			gate
 				.orphanList()
@@ -910,7 +910,7 @@ describe("遗留连接的清理（真实的数据库，数据库没有回音）"
 		closers.push(() => client.end().catch(() => {}));
 		const gate = new AuthBorrowGate(2);
 		const registered = "0.000001";
-		// 核实查询这一步仍然认为是登记的那一代；结束请求发到真实的数据库。
+		// 核实查询这一步仍然认为标识对得上；结束请求发到真实的数据库。
 		const { counts } = reaperAt(gate, (inner) => ({
 			close: inner.close,
 			query: (text, values) =>
@@ -924,7 +924,7 @@ describe("遗留连接的清理（真实的数据库，数据库没有回音）"
 		expect((await client.query("select 1 as one")).rows[0]?.one).toBe(1);
 	});
 
-	it("同一代的后端被结束，登记释放", async () => {
+	it("标识对得上的连接被结束，登记释放", async () => {
 		const { client, backend } = await connectedBackend(testDb.url);
 		closers.push(() => client.end().catch(() => {}));
 		const gate = new AuthBorrowGate(2);

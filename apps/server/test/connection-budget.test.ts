@@ -220,7 +220,7 @@ describe("握手的内存占用", () => {
 		expect(budget.floorUsed).toBe(10 * (FACTOR - 1));
 	});
 
-	it("没有说明大小的握手不能绕过限制", () => {
+	it("没有说明大小的握手照常处理", () => {
 		const budget = new ConnectionBudget(small);
 		const claim = budget.stream("a");
 		expect(claim.read(20)).toBe(true);
@@ -228,7 +228,7 @@ describe("握手的内存占用", () => {
 		expect(budget.sharedUsed).toBe(20);
 	});
 
-	it("较大的握手占满后普通握手仍能完成", () => {
+	it("较大的握手很多时，普通握手仍能完成", () => {
 		const budget = new ConnectionBudget({
 			floorBytes: 100,
 			sharedBytes: 100,
@@ -251,7 +251,7 @@ describe("握手的内存占用", () => {
 		expect(budget.used).toBe(106);
 	});
 
-	it("单个客户端不能占满", () => {
+	it("其他客户端的握手仍能完成", () => {
 		const budget = new ConnectionBudget(small);
 		const first = budget.stream("a");
 		const second = budget.stream("a");
@@ -347,19 +347,19 @@ describe("默认配置下的承受能力", () => {
 		expect(lifeMaxS).toBeGreaterThan(holdMaxS);
 	});
 
-	it("默认配置下全部握手不会被少量客户端占满", () => {
+	it("默认配置下握手仍能完成（一）", () => {
 		expect(Math.ceil(fullAccounted / perSourceBytes)).toBeGreaterThanOrEqual(16);
 	});
 
-	it("默认配置下较大的握手不会被少量客户端占满", () => {
+	it("默认配置下握手仍能完成（二）", () => {
 		expect(Math.ceil(largeAccounted / perSourceBytes)).toBeGreaterThanOrEqual(12);
 	});
 
-	it("默认配置下全部握手不会被低流量占满", () => {
+	it("默认配置下握手仍能完成（三）", () => {
 		expect(lowerBound(fullAccounted)).toBeGreaterThanOrEqual(40);
 	});
 
-	it("默认配置下较大的握手不会被低流量占满", () => {
+	it("默认配置下握手仍能完成（四）", () => {
 		expect(lowerBound(largeAccounted)).toBeGreaterThanOrEqual(30);
 	});
 

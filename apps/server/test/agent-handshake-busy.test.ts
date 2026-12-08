@@ -186,7 +186,7 @@ describe("握手遇到繁忙", () => {
 		await pool.end();
 	});
 
-	it("认证到期、连接已经结束时，没退出的认证仍占着名额和内存，退出后才归还", async () => {
+	it("认证结束之后才归还名额和内存", async () => {
 		let finish: (() => void) | undefined;
 		const t = use(
 			setup({
@@ -215,7 +215,7 @@ describe("握手遇到繁忙", () => {
 		expect(t.online).toHaveLength(0);
 	});
 
-	it("认证后接近上限的合法消息照常收下，内容完整", async () => {
+	it("认证后接近上限的合法消息整条收下，留下的行完整，之后照常", async () => {
 		const t = use(setup({ slots: 1, reservedSmall: 0 }));
 		await t.start();
 		const client = t.open("127.0.0.1", hello("a1", "go-1"));

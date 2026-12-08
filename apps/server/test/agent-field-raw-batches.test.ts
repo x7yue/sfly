@@ -14,6 +14,19 @@ import type { ManualClock } from "./support/manual-clock.js";
 import { publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
+const checked = vi.hoisted(() => ({ names: 0 }));
+
+vi.mock("@sfly/schema", async (importOriginal) => {
+	const original = await importOriginal<typeof import("@sfly/schema")>();
+	return {
+		...original,
+		nameProblem: (...args: Parameters<typeof original.nameProblem>) => {
+			checked.names += 1;
+			return original.nameProblem(...args);
+		},
+	};
+});
+
 const ECHO = {
 	default_agent: "agent-a",
 	nodes: [
@@ -344,10 +357,15 @@ describe("握手里由网关拒绝的字段", () => {
 
 	it("太长的名称拒绝连接，报错里没有名称", async () => {
 		const name = "n".repeat(HELLO_NAME_BYTES + 1);
+		const before = checked.names;
+		await rejected({ name: "bad name!", token: "" });
+		const forShortName = checked.names - before;
 		const error = await rejected({ name, token: "" });
 		expect(error).toBeInstanceOf(Error);
 		expect(error?.message).toContain("Hello.name 不合格");
 		expect(error?.message).not.toContain(name);
+		// 太长的名称在更早的一步就被拒绝（检查的次数比普通的不合格名称少一次）。
+		expect(checked.names - before - forShortName).toBe(forShortName - 1);
 	});
 
 	it("太长的凭据拒绝连接，报错里没有凭据", async () => {
