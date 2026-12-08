@@ -68,6 +68,7 @@ export interface HandshakeRequestDeps {
 		FramedHelloReaderOptions,
 		"readMaxBytes" | "helloMaxBytes" | "tooLargeMessage" | "helloTooLargeMessage"
 	>;
+	afterReplyBytes: number;
 	reject: (req: http2.Http2ServerRequest, source: string, reason: unknown) => void;
 	onRefused?: (event: { source: string; reason: HandshakeRefusal }) => void;
 	/** 握手结束时恰好调用一次，带着这条流上实际发生的事。 */
@@ -91,6 +92,8 @@ export class HandshakeRequest {
 	#slotRequest: SlotRequestLike | undefined;
 	#grant: SlotGrantLike | undefined;
 	#budgetReleased = false;
+	#onReadable = () => this.reader.onArrival();
+	#afterListener: (() => void) | undefined;
 
 	constructor(deps: HandshakeRequestDeps) {
 		this.#deps = deps;
@@ -101,9 +104,10 @@ export class HandshakeRequest {
 			begin: (declared) => deps.budget.begin(declared),
 			charge: (bytes) => deps.budget.read(bytes),
 			admit: (size) => this.#admit(size),
-			takeQueued: () => {
-				const chunk: unknown = deps.req.read();
-				return chunk instanceof Uint8Array ? chunk.length : 0;
+			takeQueued: () => this.#readQueued(),
+			watch: (on) => {
+				if (on) deps.req.on("readable", this.#onReadable);
+				else deps.req.off("readable", this.#onReadable);
 			},
 			onViolation: () => this.finalize("violation"),
 			onBudgetRefused: () => {
@@ -133,6 +137,8 @@ export class HandshakeRequest {
 		this.authRunning = false;
 		this.controller.abort();
 		this.#releaseAdmission();
+		// 没通过：回复由连接库写（或握手自己已经回复了），写出去、请求关闭之前再来的字节同样不留着。
+		if (!this.authenticated) this.#watchAfterReply();
 	}
 
 	markAuthenticated(): boolean {
@@ -185,8 +191,39 @@ export class HandshakeRequest {
 		this.controller.abort();
 		this.#slotRequest?.cancel();
 		this.reader.close();
+		if (reason === "refused" || reason === "expired") this.#watchAfterReply();
 		if (!this.authRunning) this.#releaseAdmission();
 		this.#deps.onFinalized?.({ source: this.#deps.source, reason, response });
+	}
+
+	#readQueued(): number {
+		const chunk: unknown = this.#deps.req.read();
+		return chunk instanceof Uint8Array ? chunk.length : 0;
+	}
+
+	/** 回复已经写（或在写）、这个请求还没关：这期间到的字节不留着。 */
+	#watchAfterReply(): void {
+		const { req, source } = this.#deps;
+		if (req.stream.destroyed || req.stream.closed || this.#afterListener !== undefined) return;
+		let allowed = Math.min(
+			this.reader.unread ?? Number.POSITIVE_INFINITY,
+			this.#deps.afterReplyBytes,
+		);
+		const stop = () => {
+			req.off("readable", listener);
+			req.stream.off("close", stop);
+			this.#afterListener = undefined;
+		};
+		const listener = () => {
+			for (let taken = this.#readQueued(); taken > 0; taken = this.#readQueued()) allowed -= taken;
+			if (allowed >= 0) return;
+			stop();
+			this.#deps.reject(req, source, new InvalidHandshake());
+		};
+		this.#afterListener = stop;
+		req.on("readable", listener);
+		req.stream.once("close", stop);
+		listener();
 	}
 
 	#expire(refusal: HandshakeRefusal): void {

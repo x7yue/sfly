@@ -579,6 +579,8 @@ describe("数值类的说明里回显什么（echo.ts：像数的、不超过 12
 		["SFLY_BACKGROUND_MIN_INTERVAL_SECONDS"],
 		["SFLY_HTTP_PORT"],
 		["SFLY_GRPC_PORT"],
+		["SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE"],
+		["SFLY_AGENT_MAX_PREHANDSHAKE"],
 	])("%s：超过 12 个字符的数（可能是一串数字的令牌）、别的变量的值都不回显，只说有多少个字符", (name) => {
 		const long = "9".repeat(13);
 		const tooLong = oneProblem({ [name]: long });

@@ -53,6 +53,9 @@
 //   SFLY_BACKGROUND_MIN_INTERVAL_SECONDS 后台定期任务的最短间隔（秒，0.25 到 3600，可以带小数；默认不设：各个任务按自己的间隔，
 //                    最频繁的是任务租约过期每 0.25 秒、飞书通知的兜底和指标写入每秒）：比它短的按它，长的不变。想少查几次数据库、
 //                    不在意这些事晚几秒的部署可以设大；代价是任务超时的判定、飞书通知的兜底、指标落库最多晚这么久（src/background-intervals.ts）
+//   SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE、SFLY_AGENT_MAX_PREHANDSHAKE Agent 连接数的两个限制（1 到 4096 的整数，默认 128 和 1024）：
+//                    同一个来源地址上、所有来源合计同时还没完成握手的连接数上限；后者不小于前者的 8 倍，不合理时启动失败。
+//                    网关前面有反向代理、很多 Agent 在同一个出口后面时按机群的大小调（docs/guide/deploy.md）
 //   SFLY_DEV_ORIGINS 开发时也算同源的来源，逗号分隔，例如 http://localhost:3000（vite 开发服务器）：登录 Cookie 的跨站检查用，
 //                    生产里不要设置（可选）。同源的判断见 src/auth/cross-site.ts：配置了 SFLY_PUBLIC_URL 时以它为准
 //   SFLY_TRUST_PROXY 信任反向代理带来的 X-Forwarded-For，登录限速用它里面的来源地址（可选）。取的是可信代理之前的那个地址

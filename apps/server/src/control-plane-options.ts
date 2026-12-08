@@ -51,8 +51,10 @@ export interface ControlPlaneOptions extends FeishuClientOptions {
 	engineWaits?: Partial<EngineWaits>;
 	/** Agent 网关同时开着的连接数上限（默认 4096，#724）。 */
 	agentMaxConnections?: number;
-	/** 同一个来源上同时没完成握手的连接数上限（默认 256，#724）。 */
+	/** 同一个来源上同时没完成握手的连接数上限（默认 128，#724；环境变量 SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE）。 */
 	agentMaxPrehandshakePerSource?: number;
+	/** 所有来源合计同时没完成握手的连接数上限（默认 1024；环境变量 SFLY_AGENT_MAX_PREHANDSHAKE；不小于每来源上限的 8 倍，启动时检查）。 */
+	agentMaxPrehandshake?: number;
 	/**
 	 * 打开 Fastify 的日志和控制面自己的控制台输出；给 `{ stream }` 时 Fastify 的日志写进这个流（测试用它检查日志里
 	 * 没有哈希、令牌这类不该出现的内容），控制台输出照常。

@@ -35,6 +35,8 @@ docker compose up -d
 
 运行节点输入总量的上限由 `SFLY_RUN_INPUT_LIMIT_MB` 设置，运行节点结果总量的上限由 `SFLY_RUN_OUTPUT_LIMIT_MB` 设置（都是 MB，可以带小数）。
 
+Agent 连接数的两个限制（`SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE`，默认 128；`SFLY_AGENT_MAX_PREHANDSHAKE`，默认 1024）：前者限制同一个来源地址上同时还没完成握手的连接数，后者限制所有来源合计的，用途是限制还没完成握手的连接能占用的资源，一般不用改。网关前面有反向代理，或很多 Agent 在同一个出口后面时，它们共用同一个来源：控制面重启后它们一起重连，每一轮最多进来前者那么多，机群比这个数大时一部分 Agent 要多等几轮才连上。这种情形把前者调大，并把后者调到不小于前者的 8 倍。两个值不合理（后者小于前者的 8 倍）时控制面启动就报错，写明变量名和两个当前值。调大会让控制面为这些连接多占内存，调多少要看机器的内存。
+
 初始管理员（`SFLY_ADMIN_LOGIN`、`SFLY_ADMIN_PASSWORD`）有意不在 compose 里传，说明在 `deploy/.env.example`。compose 里 `.env` 的 `SFLY_HTTP_PORT`、`SFLY_GRPC_PORT` 只是宿主机端口的映射，控制面看不到；端口的空串用默认端口。
 
 ### 地址类的变量

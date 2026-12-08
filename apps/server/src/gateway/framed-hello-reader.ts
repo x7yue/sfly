@@ -44,6 +44,8 @@ export interface FramedHelloReaderOptions {
 	admit: (size: number) => Promise<void>;
 	/** 把这条流上已经排进来、还没有被读走的字节读走，返回读走了多少字节。 */
 	takeQueued: () => number;
+	/** 读口进入、离开「不读数据」的状态时调用：调用方在这期间盯着有没有新字节到达，到了就调 {@link FramedHelloReader.onArrival}。 */
+	watch?: (on: boolean) => void;
 	onViolation: (point: ReaderViolation) => void;
 	onBudgetRefused: () => ConnectError;
 }
@@ -57,6 +59,11 @@ export class FramedHelloReader {
 	readonly #options: FramedHelloReaderOptions;
 	#settle: (authenticated: boolean) => void = () => {};
 	readonly #authenticated: Promise<boolean>;
+	#watching = false;
+	/** 已经读进来的字节（含已经交出去的）。 */
+	#pulled = 0;
+	/** 第一条消息在读进来的内容里结束的位置；还不知道时是 -1。 */
+	#messageEnd = -1;
 
 	constructor(options: FramedHelloReaderOptions) {
 		this.#options = options;
@@ -72,9 +79,23 @@ export class FramedHelloReader {
 			this.#violate("at-authenticated");
 			return false;
 		}
+		this.#watch(false);
 		this.state = "authenticated";
 		this.#settle(true);
 		return true;
+	}
+
+	/** 第一条消息还没读进来的字节数：还不知道它有多长时是 undefined，读过了它的结尾时是负数。 */
+	get unread(): number | undefined {
+		return this.#messageEnd < 0 ? undefined : this.#messageEnd - this.#pulled;
+	}
+
+	/** 不读数据的状态下又有字节到达：读走它，读到了就按违规处理。 */
+	onArrival(): void {
+		if (this.state !== "waiting-for-slot" && this.state !== "decoding") return;
+		if (this.#take() > 0) {
+			this.#violate(this.state === "decoding" ? "at-authenticated" : "while-waiting");
+		}
 	}
 
 	async *iterator(): AsyncGenerator<Uint8Array> {
@@ -91,10 +112,12 @@ export class FramedHelloReader {
 				const next = await it.next();
 				if (next.done) return;
 				const chunk = next.value;
+				this.#pulled += chunk.length;
 				let offset = 0;
 				while (got < 5 && offset < chunk.length) prefix[got++] = chunk[offset++] as number;
 				if (got === 5 && total < 0) {
 					declared = prefix.readUInt32BE(1);
+					this.#messageEnd = 5 + declared;
 					if (declared > options.readMaxBytes) {
 						throw sizeRefused(
 							options.tooLargeMessage(declared, options.readMaxBytes),
@@ -141,6 +164,11 @@ export class FramedHelloReader {
 					continue;
 				}
 				this.state = "waiting-for-slot";
+				this.#watch(true);
+				if (this.#take() > 0) {
+					this.#violate("while-waiting");
+					throw handshakeViolation();
+				}
 				await options.admit(declared);
 				if (this.state !== "waiting-for-slot") return;
 				if (this.#take() > 0) {
@@ -168,8 +196,15 @@ export class FramedHelloReader {
 			this.#settle(true);
 			return;
 		}
+		this.#watch(false);
 		this.state = "closed";
 		this.#settle(false);
+	}
+
+	#watch(on: boolean): void {
+		if (this.#watching === on) return;
+		this.#watching = on;
+		this.#options.watch?.(on);
 	}
 
 	#take(): number {
@@ -181,6 +216,7 @@ export class FramedHelloReader {
 	#violate(point: ReaderViolation): void {
 		if (this.violation !== undefined) return;
 		this.violation = point;
+		this.#watch(false);
 		this.state = "closed";
 		this.#settle(false);
 		this.#options.onViolation(point);

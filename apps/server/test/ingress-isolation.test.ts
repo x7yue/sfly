@@ -1,9 +1,12 @@
-// 对外监听的入口收到处理不了的请求：只影响这一条请求，控制面照常运行，已经连上的 Agent 照常工作。
+// 对外监听的入口收到处理不了的请求：完成握手之后的连接上只影响这一条请求，完成握手之前的连接被关掉；
+// 控制面照常运行，已经连上的 Agent 照常工作。
 // 每个用例用真的控制面和真的网络连接，请求的字节由测试自己写。
 
 import { type ClientHttp2Session, connect as connectHttp2, Http2ServerResponse } from "node:http2";
 import { connect as connectNet, Server } from "node:net";
 import { Writable } from "node:stream";
+import { create, toBinary } from "@bufbuild/protobuf";
+import { AgentMessageSchema } from "@sfly/proto";
 import {
 	afterAll,
 	afterEach,
@@ -15,7 +18,9 @@ import {
 	type MockInstance,
 	vi,
 } from "vitest";
-import { FakeAgent } from "./support/fake-agent.js";
+import packageJson from "../package.json" with { type: "json" };
+import { AGENT_MAX_CONCURRENT_STREAMS } from "../src/gateway/agent-gateway.js";
+import { agentClock, credentialFor, FakeAgent } from "./support/fake-agent.js";
 import { ManualClock } from "./support/manual-clock.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
@@ -143,18 +148,69 @@ function failNextResponse(
 	});
 }
 
+/** 一条 Agent 连接的请求头。 */
+const SESSION_HEADERS = {
+	":method": "POST",
+	":path": "/sfly.agent.v1.AgentGateway/Session",
+	"content-type": "application/grpc",
+	te: "trailers",
+};
+
 /**
- * 同一条连接上：先是一条被拒绝的流，再是正常的流；返回各自的结果和连接是否还开着。
+ * 在这条连接上完成握手，返回握手的那条请求和是否完成；完成时服务端已放开同时处理的请求数，客户端也已确认，
+ * 之后在这条连接上可以同时发几条请求。
+ */
+async function handshakeOn(session: ClientHttp2Session, url: string, name: string, now: Date) {
+	const token = await credentialFor(url, name);
+	const done = new Promise<boolean>((resolve) => {
+		const timer = setTimeout(() => resolve(false), 2_000);
+		session.on("remoteSettings", (settings) => {
+			if (settings.maxConcurrentStreams !== AGENT_MAX_CONCURRENT_STREAMS) return;
+			clearTimeout(timer);
+			resolve(true);
+		});
+	});
+	const hello = session.request(SESSION_HEADERS);
+	hello.on("error", () => {});
+	// 读走服务端的回复：不读的话这条连接关不掉。
+	hello.resume();
+	const body = toBinary(
+		AgentMessageSchema,
+		create(AgentMessageSchema, {
+			body: {
+				case: "hello",
+				value: {
+					name,
+					slots: 1,
+					token,
+					agentVersion: packageJson.version,
+					...agentClock(now, 1_000),
+				},
+			},
+		}),
+	);
+	const bytes = Buffer.alloc(5 + body.length);
+	bytes.writeUInt32BE(body.length, 1);
+	Buffer.from(body).copy(bytes, 5);
+	hello.write(bytes);
+	return { hello, completed: await done };
+}
+
+/**
+ * 同一条连接上：先完成握手，再是一条被拒绝的流和正常的流；返回各自的结果和连接是否还开着。
  * `failOnce` 时被拒绝的那一条是控制面自己的处理失败，不是请求的内容。
  */
 async function sameConnection(
 	url: string,
+	name: string,
+	now: Date,
 	rejectedHeaders: Record<string, string>,
 	failOnce = false,
 ) {
 	const session = connectHttp2(new URL(url));
 	session.on("error", () => {});
 	try {
+		const { hello, completed } = await handshakeOn(session, url, name, now);
 		let rejected: StreamResult;
 		let normal: StreamResult;
 		if (failOnce) {
@@ -172,16 +228,63 @@ async function sameConnection(
 			]);
 		}
 		const later = await openStream(session, {});
-		return { rejected, normal, later, open: !session.closed && !session.destroyed };
+		return {
+			completed,
+			rejected,
+			normal,
+			later,
+			open: !session.closed && !session.destroyed,
+			agent: !hello.closed,
+		};
 	} finally {
 		session.destroy();
+	}
+}
+
+/**
+ * 还没完成握手的连接上：一条被拒绝的流；返回它的结果、这条连接是否被关掉，以及之后新开的连接能否完成握手。
+ * `failOnce` 时被拒绝的那一条是控制面自己的处理失败，不是请求的内容。
+ */
+async function beforeHandshake(
+	url: string,
+	name: string,
+	now: Date,
+	rejectedHeaders: Record<string, string>,
+	failOnce = false,
+) {
+	const session = connectHttp2(new URL(url));
+	session.on("error", () => {});
+	let fresh: ClientHttp2Session | undefined;
+	try {
+		const closed = new Promise<boolean>((resolve) => {
+			const timer = setTimeout(() => resolve(false), 1_000);
+			session.once("close", () => {
+				clearTimeout(timer);
+				resolve(true);
+			});
+		});
+		const spy = failOnce ? failNextResponse() : undefined;
+		let rejected: StreamResult;
+		try {
+			rejected = await openStream(session, rejectedHeaders);
+		} finally {
+			spy?.mockRestore();
+		}
+		const wasClosed = await closed;
+		fresh = connectHttp2(new URL(url));
+		fresh.on("error", () => {});
+		const { hello, completed } = await handshakeOn(fresh, url, name, now);
+		return { rejected, closed: wasClosed, completed, agent: !hello.closed };
+	} finally {
+		session.destroy();
+		fresh?.destroy();
 	}
 }
 
 const request = (target: string, headers: string[] = [], method = "GET", body = "") =>
 	`${method} ${target} HTTP/1.1\r\nHost: 127.0.0.1\r\n${headers.map((h) => `${h}\r\n`).join("")}Content-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`;
 
-describe("入口收到处理不了的请求：只影响这一条请求，控制面和已连上的 Agent 照常", () => {
+describe("入口收到处理不了的请求：控制面和已连上的 Agent 照常", () => {
 	let cp: TestControlPlane;
 	let clock: ManualClock;
 	let errors: MockInstance<typeof console.error>;
@@ -276,25 +379,55 @@ describe("入口收到处理不了的请求：只影响这一条请求，控制�
 	});
 
 	describe("同一条连接上", () => {
-		it("一条请求被拒绝：同一条连接上的别的请求照常收发", async () => {
-			const out = await sameConnection(cp.grpcUrl, { ":authority": "::1:80" });
+		it("完成握手之后的连接上，一条请求被拒绝：同一条连接上的别的请求照常收发", async () => {
+			const out = await sameConnection(cp.grpcUrl, "agent-same-1", clock.now(), {
+				":authority": "::1:80",
+			});
+			expect(out.completed).toBe(true);
 			expect(out.rejected.ended).toBe(true);
 			expect(out.rejected.status).toBeUndefined();
 			expect(out.normal.status).toBe(200);
 			expect(out.normal.grpcStatus).toBeDefined();
 			expect(out.later.status).toBe(200);
 			expect(out.open).toBe(true);
+			expect(out.agent).toBe(true);
 			await expectRunning();
 		});
 
-		it("一条请求的处理失败：同一条连接上的别的请求照常收发", async () => {
-			const out = await sameConnection(cp.grpcUrl, {}, true);
+		it("完成握手之后的连接上，一条请求的处理失败：同一条连接上的别的请求照常收发", async () => {
+			const out = await sameConnection(cp.grpcUrl, "agent-same-2", clock.now(), {}, true);
+			expect(out.completed).toBe(true);
 			expect(out.rejected.ended).toBe(true);
 			expect(out.rejected.status).toBeUndefined();
 			expect(out.normal.status).toBe(200);
 			expect(out.normal.grpcStatus).toBeDefined();
 			expect(out.later.status).toBe(200);
 			expect(out.open).toBe(true);
+			expect(out.agent).toBe(true);
+			await expectRunning();
+		});
+
+		it("完成握手之前的连接上，一条请求被拒绝：这条连接被关掉，之后新开的连接照常完成握手", async () => {
+			const out = await beforeHandshake(cp.grpcUrl, "agent-fresh-1", clock.now(), {
+				":authority": "::1:80",
+			});
+			expect(out.rejected.ended).toBe(true);
+			expect(out.rejected.status).toBeUndefined();
+			expect(out.closed).toBe(true);
+			expect(out.completed).toBe(true);
+			expect(out.agent).toBe(true);
+			expect(watch.escaped).toEqual([]);
+			await expectRunning();
+		});
+
+		it("完成握手之前的连接上，一条请求的处理失败：这条连接被关掉，之后新开的连接照常完成握手", async () => {
+			const out = await beforeHandshake(cp.grpcUrl, "agent-fresh-2", clock.now(), {}, true);
+			expect(out.rejected.ended).toBe(true);
+			expect(out.rejected.status).toBeUndefined();
+			expect(out.closed).toBe(true);
+			expect(out.completed).toBe(true);
+			expect(out.agent).toBe(true);
+			expect(watch.escaped).toEqual([]);
 			await expectRunning();
 		});
 

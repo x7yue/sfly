@@ -215,8 +215,13 @@ describe("Agent 网关：握手之前的加固", () => {
 	});
 
 	describe("连接数上限", () => {
-		it("同时开着的连接数到了上限：新的连接被丢掉，已有的不受影响；日志按来源限频", async () => {
-			await start({ agentMaxConnections: 3, agentHandshakeTimeoutMs: 60_000 });
+		it("同时开着的连接数到了上限：新的连接被丢掉，已有的不受影响；日志不随条数增长，每个时间段一行带条数", async () => {
+			const manual = manualTimers();
+			await start({
+				agentMaxConnections: 3,
+				agentHandshakeTimeoutMs: 60_000,
+				agentHandshakeTimers: manual,
+			});
 			const first = [open(), open(), open()];
 			await Promise.all(
 				first.map(
@@ -226,16 +231,24 @@ describe("Agent 网关：握手之前的加固", () => {
 			const extra = [open(), open(), open(), open(), open()];
 			for (const c of extra) expect(await within(c.closed, 5_000)).toBe(true);
 			expect(first.every((c) => !c.session.destroyed && !c.session.closed)).toBe(true);
-			await eventually(() => expect(lines("连接数已到上限")).toHaveLength(1));
-			expect(lines("连接数已到上限")[0]).toMatch(
-				/^sfly: 来源地址 \S+ 的连接（握手之前）被拒绝：Agent 网关的连接数已到上限$/,
-			);
-			// 下一个窗口的第一行带上省掉的次数。
-			clock.advance(REFUSED_LOG_WINDOW_MS);
+			// 这个时间段到点才写：只有一行，行里的条数等于实际被丢掉的条数。
+			const summaryTimers = () => manual.pending.filter((t) => t.ms === REFUSED_LOG_WINDOW_MS);
+			await eventually(() => expect(summaryTimers()).toHaveLength(1));
+			expect(lines("连接数已到上限")).toHaveLength(0);
+			summaryTimers()[0]?.callback();
+			expect(lines("连接数已到上限")).toEqual([
+				"sfly: 最近 10 秒内被拒绝的新连接：Agent 网关的连接数已到上限 5 条",
+			]);
+			// 已有的连接不受影响；下一个时间段有新的被丢掉时再写一行。
 			const another = open();
 			expect(await within(another.closed, 5_000)).toBe(true);
-			await eventually(() => expect(lines("连接数已到上限")).toHaveLength(2));
-			expect(lines("连接数已到上限")[1]).toMatch(/（这个来源地址之前还有 \d+ 次没有写）$/);
+			await eventually(() => expect(summaryTimers()).toHaveLength(2));
+			summaryTimers()[1]?.callback();
+			expect(lines("连接数已到上限")).toHaveLength(2);
+			expect(lines("连接数已到上限")[1]).toBe(
+				"sfly: 最近 10 秒内被拒绝的新连接：Agent 网关的连接数已到上限 1 条",
+			);
+			expect(first.every((c) => !c.session.destroyed && !c.session.closed)).toBe(true);
 		});
 
 		it("同一个来源上没握手的连接太多：多出的被丢掉；完成握手的不算在里面，到了时限的也释放", async () => {

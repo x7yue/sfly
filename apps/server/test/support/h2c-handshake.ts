@@ -1,5 +1,6 @@
 import http2 from "node:http2";
 import type { AddressInfo } from "node:net";
+import { AGENT_AFTER_REPLY_READ_BYTES } from "../../src/gateway/agent-gateway.js";
 import {
 	type HandshakeFinalized,
 	type HandshakeRefusal,
@@ -87,6 +88,7 @@ export async function startFixture(options: FixtureOptions = {}) {
 			},
 			requestMs: options.requestMs ?? 5000,
 			closeMs: options.closeMs ?? 200,
+			afterReplyBytes: AGENT_AFTER_REPLY_READ_BYTES,
 			slots: options.slots ?? {
 				busy: options.busy ?? false,
 				request: (): SlotRequestLike => {

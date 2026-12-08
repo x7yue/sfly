@@ -32,6 +32,9 @@ services:
       # 时要设它（控制面看不到端口映射）；写法见 .env.example。
       SFLY_PUBLIC_GRPC_URL: ${SFLY_PUBLIC_GRPC_URL:-}
       SFLY_AGENT_TOKEN: ${SFLY_AGENT_TOKEN:-}
+      # Agent 连接数的两个限制（留空用默认值，用途和怎么调见 .env.example）。
+      SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE: ${SFLY_AGENT_MAX_PREHANDSHAKE_PER_SOURCE:-}
+      SFLY_AGENT_MAX_PREHANDSHAKE: ${SFLY_AGENT_MAX_PREHANDSHAKE:-}
       # 下发给 Agent 的镜像（ADR 0012）：PyPI 镜像用于安装节点包依赖，GitHub Release 镜像用于安装 uv、下载 Python。
       # 留空时 Agent 用 uv 的官方来源；中科大镜像的写法见 .env.example。
       SFLY_PYPI_MIRROR: ${SFLY_PYPI_MIRROR:-}
