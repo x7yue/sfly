@@ -1,6 +1,6 @@
 import { nodeNameWithId } from "@sfly/orchestration";
 import { DEV_VERSION, type StoredOrchestrationDocument } from "@sfly/schema";
-import { agentsInProject } from "../agents/project-agents.js";
+import { agentDevNames } from "../agents/project-agents.js";
 import type { Db, Tx } from "../db/database.js";
 import { agentFor } from "../engine/chain.js";
 import type { ProjectId } from "../projects/project-id.js";
@@ -57,10 +57,8 @@ async function loadedDevPackages(
 	db: Db | Tx,
 	project: ProjectId,
 ): Promise<Map<string, Set<string>>> {
-	const rows = (await agentsInProject(db, project)).filter((r) => r.status === "online");
-	return new Map(
-		rows.map((r) => [r.name, new Set((r.info.dev_packages ?? []).map((p) => p.name))]),
-	);
+	const rows = (await agentDevNames(db, project)).filter((r) => r.status === "online");
+	return new Map(rows.map((r) => [r.name, new Set(r.devNames)]));
 }
 
 /** {@link devPackageProblems}：读在线 Agent 的开发版本。`db` 由调用方传，触发准入在事务里传事务对象。 */

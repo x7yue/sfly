@@ -2,6 +2,7 @@ import {
 	type AgentDevReport,
 	applyEditOperations,
 	compareReleases,
+	devPackageTargets,
 	type EditContext,
 	type NodeTypeIo,
 	newestVersion,
@@ -21,7 +22,7 @@ import {
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
 import type { z } from "zod";
-import { agentsInProject } from "../agents/project-agents.js";
+import { agentDevNames, agentDevNodes } from "../agents/project-agents.js";
 import type { Db } from "../db/database.js";
 import { findPackageVersion } from "../packages/package-repository.js";
 import { type ProjectId, readableProjects } from "../projects/project-id.js";
@@ -125,14 +126,10 @@ export async function editContext(
 	const projects = readableProjects(project);
 	const adds = operations.flatMap((op) => (op.op === "add_node" ? [op] : []));
 	const names = [...new Set([...Object.keys(doc.packages), ...adds.map((op) => op.package)])];
-	const projectAgents = await agentsInProject(db, project);
-	const reports: AgentDevReport[] = projectAgents.map((row) => ({
-		name: row.name,
-		online: row.status === "online",
-		devPackages: new Map((row.info.dev_packages ?? []).map((p) => [p.name, p.metadata?.nodes])),
-	}));
+	const projectAgents = await agentDevNames(db, project);
 	// 本项目在线的 Agent 加载着的开发包：没锁定时默认用 dev 的依据，也是包名写错时的线索（不列出别的项目的包名）。
-	const devLoaded = (name: string) => reports.some((r) => r.online && r.devPackages.has(name));
+	const devLoaded = (name: string) =>
+		projectAgents.some((r) => r.status === "online" && r.devNames.includes(name));
 	// 这个场景读得到的已发布版本（版本写错时列出来）。会话构建不算（不进默认版本，#795），
 	// 这个会话的会话构建只在锁定、加节点时写明了版本才查。
 	const published = (await buildPackageNamesQuery(db, projects)).map((row) => row.name);
@@ -145,12 +142,21 @@ export async function editContext(
 		published,
 		projectAgents.map((row) => ({
 			online: row.status === "online",
-			dev: row.info.dev_packages ?? [],
+			dev: row.devNames.map((name) => ({ name })),
 		})),
 		(a, b) => compareReleases(b, a),
 	);
 	const releases = new Map(names.map((name, i) => [name, prepared.versions[i] ?? []]));
-	const devTypes = pickDevNodeTypes(dispatchView(doc, operations), reports);
+	const view = dispatchView(doc, operations);
+	const targets = new Set<string>();
+	for (const agents of devPackageTargets(view).values())
+		for (const name of agents ?? []) targets.add(name);
+	const reports: AgentDevReport[] = (await agentDevNodes(db, project, [...targets])).map((row) => ({
+		name: row.name,
+		online: row.status === "online",
+		devPackages: new Map(row.devPackages.map((p) => [p.name, p.nodes ?? undefined])),
+	}));
+	const devTypes = pickDevNodeTypes(view, reports);
 	const catalog = new Map<string, readonly NodeTypeIo[] | null>();
 	const defaults = new Map<string, string | undefined>();
 	for (const name of names) {
