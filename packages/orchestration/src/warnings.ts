@@ -24,7 +24,17 @@ import {
 import { type RemovedNodeWarning, removedNodeWarnings } from "./removed-nodes.js";
 import { type RunStateWarning, runStateWarnings } from "./run-state-references.js";
 import { type StructureWarning, structureWarnings } from "./structure.js";
-import { MAX_SAME_WARNINGS, mergedCount, setMergedCount } from "./warning-limits.js";
+import {
+	addFingerprints,
+	type Fingerprint,
+	fullNameOf,
+	MAX_SAME_WARNINGS,
+	mergedCount,
+	NO_FINGERPRINT,
+	printOf,
+	setMergedCount,
+	setPrint,
+} from "./warning-limits.js";
 
 /** 指着节点或整个场景的警告：没有 `annotation_id`，和注释框的警告（`AnnotationWarning`）区分开。 */
 type NodeWarning = (
@@ -101,6 +111,8 @@ export function limitWarnings<
 		seen: number;
 		/** 合并掉的那些警告各代表几条（本身是合并结果的算它代表的条数）。 */
 		merged: number;
+		/** 合并掉的那些警告的指纹之和。 */
+		print: Fingerprint;
 		/** 合并后的那一条，在 `result` 里的位置。 */
 		summary: number;
 	}
@@ -118,7 +130,7 @@ export function limitWarnings<
 		}
 		let group = byAnnotation.get(w.annotation_id);
 		if (!group) {
-			group = { total: 0, seen: 0, merged: 0, summary: -1 };
+			group = { total: 0, seen: 0, merged: 0, print: NO_FINGERPRINT, summary: -1 };
 			byAnnotation.set(w.annotation_id, group);
 		}
 		return group;
@@ -143,6 +155,7 @@ export function limitWarnings<
 			return;
 		}
 		group.merged += mergedCount(w);
+		group.print = addFingerprints(group.print, printOf(w as { input?: string; target?: string }));
 		if (index === MAX_SAME_WARNINGS) {
 			const { message: _message, ...location } = w;
 			const parts: MessagePart[] = [...messagePartsOf(w), MERGED_NOTE];
@@ -154,7 +167,11 @@ export function limitWarnings<
 	for (const byNode of groups.values())
 		for (const byAnnotation of byNode.values())
 			for (const group of byAnnotation.values())
-				if (group.summary >= 0) setMergedCount(result[group.summary] as object, group.merged);
+				if (group.summary >= 0) {
+					const summary = result[group.summary] as object;
+					setMergedCount(summary, group.merged);
+					setPrint(summary, group.print);
+				}
 	return result;
 }
 
@@ -241,4 +258,5 @@ export const warningIdentity = (w: WarningLocation): string =>
 		w.input ?? null,
 		w.annotation_id ?? null,
 		w.target ?? null,
+		fullNameOf(w) ?? null,
 	]);

@@ -20,6 +20,7 @@ import {
 import {
 	clipText,
 	NAME_MAX_CHARS,
+	setFullName,
 	setMergedCount,
 	WARNING_GENERATION_LIMIT,
 } from "./warning-limits.js";
@@ -625,7 +626,7 @@ export function subflowParamWarnings(doc: StoredOrchestrationDocument): Referenc
 					say`节点 ${nodeNameParts(node)} 没有映射子流程 ${nodeNameParts(subflow)} 的必填参数 ${named("param.name", param.name)}`,
 				),
 			);
-			lastMissing = warnings.at(-1);
+			lastMissing = setFullName(warnings.at(-1) as object, param.name);
 		}
 		if (lastMissing && missing > WARNING_GENERATION_LIMIT) {
 			// 没逐条生成的那些记在最后一条上。

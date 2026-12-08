@@ -23,6 +23,7 @@ import {
 	clipText,
 	DECLARED_LISTED_MAX,
 	NAME_MAX_CHARS,
+	setFullName,
 	setMergedCount,
 	VALUE_MAX_CHARS,
 	WARNING_GENERATION_LIMIT,
@@ -384,7 +385,7 @@ export function inputWarnings(
 					say`节点 ${nodeNameParts(node)} 的必填输入 ${named("input.name", input)} 没有填写`,
 				),
 			);
-			lastRequired = warnings.at(-1);
+			lastRequired = setFullName(warnings.at(-1) as object, input);
 		}
 		if (lastRequired && required > WARNING_GENERATION_LIMIT) {
 			// 没逐条生成的那些记在最后一条上。

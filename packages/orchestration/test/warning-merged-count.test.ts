@@ -1,12 +1,18 @@
 import { OrchestrationDocument } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import {
+	addFingerprints,
 	documentWarnings,
+	type Fingerprint,
 	MAX_SAME_WARNINGS,
 	mergedCount,
+	NO_FINGERPRINT,
 	type NodeTypeIo,
 	type PackageCatalog,
 	packageKey,
+	printOf,
+	type WarningLocation,
+	warningIdentity,
 } from "../src/index.js";
 
 // 同一个节点上同一种警告很多时，合并后的那一条记着它代表几条（严格保存比较新旧警告时用），多一条、少一条都看得出来。
@@ -109,5 +115,59 @@ describe("合并后的那一条代表的条数", () => {
 			],
 		});
 		expect(represented(doc, "subflow_param_missing", "spawn")).toBe(25 - MAX_SAME_WARNINGS);
+	});
+});
+
+describe("合并后的警告：同一组里各条的指纹", () => {
+	const subflowDoc = (paramName: string) =>
+		OrchestrationDocument.parse({
+			nodes: [
+				{ id: "entry", kind: "entry" },
+				{ id: "spawn", kind: "async" },
+				{
+					id: "sub",
+					kind: "subflow_entry",
+					name: "s",
+					params: [{ name: paramName, type: "string", required: true }],
+				},
+			],
+			edges: [
+				{ from: "entry", to: "spawn", kind: "chain" },
+				{ from: "spawn", to: "sub", kind: "dispatch" },
+			],
+		});
+	const missing = (doc: ReturnType<typeof subflowDoc>) =>
+		documentWarnings(doc, new Map()).filter((w) => w.code === "subflow_param_missing");
+
+	it("前面一段相同、后面不同的两个长名字，不会当成同一条警告", () => {
+		const prefix = "p".repeat(100);
+		const [a] = missing(subflowDoc(`${prefix}1`));
+		const [b] = missing(subflowDoc(`${prefix}2`));
+		expect;
+		expect(warningIdentity(a as WarningLocation)).not.toBe(warningIdentity(b as WarningLocation));
+	});
+
+	it("短名字：同一条警告的键不变", () => {
+		const [a] = missing(subflowDoc("p"));
+		const [b] = missing(subflowDoc("p"));
+		expect(warningIdentity(a as WarningLocation)).toBe(warningIdentity(b as WarningLocation));
+	});
+
+	it("合并后的那一条：和顺序无关，内容不同指纹就不同", () => {
+		const build = (order: number[]) =>
+			Object.fromEntries(order.map((i) => [`x${i}`, "v"])) as Record<string, string>;
+		const sumOf = (inputs: Record<string, string>) => {
+			const doc = chain([{ id: "a", kind: "package", package: "demo", node: "fetch", inputs }]);
+			const found = documentWarnings(doc, catalog, { agents: new Set(["a"]) }).filter(
+				(w) => w.code === "input_not_declared" && w.node_id === "a",
+			);
+			return found.reduce<Fingerprint>(
+				(sum, w) => addFingerprints(sum, printOf(w as { input?: string })),
+				NO_FINGERPRINT,
+			);
+		};
+		const all = Array.from({ length: 22 }, (_, i) => i);
+		expect(sumOf(build(all))).toEqual(sumOf(build([...all].reverse())));
+		expect(sumOf(build(all))).not.toEqual(sumOf(build([...all.slice(0, 21), 99])));
 	});
 });

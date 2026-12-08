@@ -1,7 +1,11 @@
 import {
+	addFingerprints,
 	diffDocuments,
+	type Fingerprint,
 	limitWarnings,
 	mergedCount,
+	NO_FINGERPRINT,
+	printOf,
 	warningIdentity as warningKey,
 } from "@sfly/orchestration";
 import {
@@ -91,19 +95,43 @@ const groupKey = (w: {
 	annotation_id?: string | undefined;
 }) => JSON.stringify([w.code, w.node_id ?? null, w.annotation_id ?? null]);
 
-/** 每组警告合计有几条（合并后的那一条算它代表的条数）。 */
-function groupTotals(warnings: readonly DocumentWarningView[]): Map<string, number> {
-	const totals = new Map<string, number>();
-	for (const w of warnings)
-		totals.set(groupKey(w), (totals.get(groupKey(w)) ?? 0) + mergedCount(w));
-	return totals;
+/** 一组警告的合计：条数（合并后的那一条算它代表的条数）和各条指纹之和（和顺序无关）。 */
+interface GroupSum {
+	count: number;
+	print: Fingerprint;
 }
+
+/** 只算 `keys` 里的那几组。 */
+function groupSums(
+	warnings: readonly DocumentWarningView[],
+	keys: ReadonlySet<string>,
+): Map<string, GroupSum> {
+	const sums = new Map<string, GroupSum>();
+	for (const w of warnings) {
+		const key = groupKey(w);
+		if (!keys.has(key)) continue;
+		const sum = sums.get(key) ?? { count: 0, print: NO_FINGERPRINT };
+		sum.count += mergedCount(w);
+		sum.print = addFingerprints(sum.print, printOf(w));
+		sums.set(key, sum);
+	}
+	return sums;
+}
+
+/** 最新版本里这一组和新文档里的比：多了、或者条数一样但有不同的，算新增；少了（只是改好了几条）、一样的，算已有。 */
+const groupIsExisting = (now: GroupSum | undefined, before: GroupSum | undefined): boolean => {
+	if (!now) return true;
+	if (!before) return false;
+	if (now.count !== before.count) return now.count < before.count;
+	return now.print[0] === before.print[0] && now.print[1] === before.print[1];
+};
 
 /**
  * 给新文档的警告加上 `existing`：最新版本（`previous`）里有没有同一条。最新版本的警告对着它自己跑同样的静态检查和
  * 引用了不存在的密钥的提醒（会失效的运行预设说的就是这次改动，不算已有）；同一个对象上同一种警告有几条，最新版本里有几条就有几条算已有。
- * 逐条列出的警告按「同一条警告」的键和条数对；合并后的那一条（代表后面没有逐条列出的那些）不能这样对，它的键只是被合并的第一条的：
- * 同一组警告的合计条数比最新版本里同一组的多，它就算新增，不多（改好了几条、或者原样）才算已有。
+ * 逐条列出的警告按「同一条警告」的键和条数对。同一组警告有合并的（新文档里或最新版本里）时，整组一起比：
+ * 合计条数更多、或条数一样但各条的指纹之和不同（改好一条又多了一条）算新增，条数更少、或完全一样才算已有；
+ * 整组算新增时，逐条列出的仍各自按键对，合并的那一条算新增。
  * `secrets` 和新文档用的是同一份（{@link versionWarnings}）。
  */
 async function flagExistingWarnings(
@@ -122,18 +150,21 @@ async function flagExistingWarnings(
 		: [];
 	const remaining = new Map<string, number>();
 	for (const w of before) remaining.set(warningKey(w), (remaining.get(warningKey(w)) ?? 0) + 1);
-	const totalsBefore = groupTotals(before);
-	const totalsNow = groupTotals(warnings);
+	const merged = new Set<string>();
+	for (const w of [...warnings, ...before]) if (mergedCount(w) > 1) merged.add(groupKey(w));
+	const sumsNow = groupSums(warnings, merged);
+	const sumsBefore = groupSums(before, merged);
+	const groupExisting = new Map<string, boolean>();
+	for (const key of merged)
+		groupExisting.set(key, groupIsExisting(sumsNow.get(key), sumsBefore.get(key)));
 	return warnings.map((w) => {
 		if (w.code === PRESET_INVALIDATED_WARNING) return { ...w, existing: false };
-		if (mergedCount(w) > 1) {
-			const key = groupKey(w);
-			return { ...w, existing: (totalsNow.get(key) ?? 0) <= (totalsBefore.get(key) ?? 0) };
-		}
-		const key = warningKey(w);
-		const left = remaining.get(key) ?? 0;
+		if (groupExisting.get(groupKey(w)) === true) return { ...w, existing: true };
+		if (mergedCount(w) > 1) return { ...w, existing: false };
+		const wKey = warningKey(w);
+		const left = remaining.get(wKey) ?? 0;
 		const existing = left > 0;
-		if (existing) remaining.set(key, left - 1);
+		if (existing) remaining.set(wKey, left - 1);
 		return { ...w, existing };
 	});
 }

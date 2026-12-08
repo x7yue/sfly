@@ -29,6 +29,14 @@ const KINDS = {
 					.map((i) => [`x${i}`, "v"]),
 			),
 		}),
+		// 删掉靠前的一条，在最后多写一条。
+		swapped: (count: number) => ({
+			inputs: Object.fromEntries(
+				Array.from({ length: count + 1 }, (_, i) => i)
+					.filter((i) => i !== 3)
+					.map((i) => [`x${i}`, "v"]),
+			),
+		}),
 	},
 	引用了不存在的节点: {
 		code: "reference_unknown_node",
@@ -40,6 +48,14 @@ const KINDS = {
 		without: (count: number) => ({
 			inputs: {
 				url: Array.from({ length: count }, (_, i) => i)
+					.filter((i) => i !== 3)
+					.map((i) => `\${{ nodes.z${i}.outputs.body }}`)
+					.join(","),
+			},
+		}),
+		swapped: (count: number) => ({
+			inputs: {
+				url: Array.from({ length: count + 1 }, (_, i) => i)
 					.filter((i) => i !== 3)
 					.map((i) => `\${{ nodes.z${i}.outputs.body }}`)
 					.join(","),
@@ -112,6 +128,20 @@ describe("严格保存：同一处的同一种警告很多", () => {
 				expect(await versionCount(id)).toBe(2);
 			});
 
+			it("原来有很多条，改掉靠前的一条、同时在后面多写一条（条数不变）：不保存，响应里有新增的警告", async () => {
+				const id = await api.orchestrationWith(
+					documentWith(kind.extra(COUNT)),
+					`严格保存-${name}-一改一增`,
+				);
+				const res = await strictSave(id, documentWith(kind.swapped(COUNT)));
+				const text = await res.text();
+				expect(res.status, text).toBe(400);
+				const details = orchestrationsApi.check.response.parse(JSON.parse(text).error.details);
+				const mine = details.warnings.filter((w) => w.code === kind.code && w.node_id === "a");
+				expect(mine.some((w) => !w.existing)).toBe(true);
+				expect(await versionCount(id)).toBe(1);
+			});
+
 			it("原来有很多条，原样再保存：没有新增，保存成功", async () => {
 				const id = await api.orchestrationWith(
 					documentWith(kind.extra(COUNT)),
@@ -122,4 +152,49 @@ describe("严格保存：同一处的同一种警告很多", () => {
 			});
 		});
 	}
+
+	describe("名字很长的参数", () => {
+		const PREFIX = "p".repeat(100);
+		const subflowDocument = (paramName: string) => ({
+			default_agent: "agent-a",
+			packages: {},
+			nodes: [
+				{ id: "entry", kind: "entry" },
+				{ id: "spawn", kind: "async" },
+				{
+					id: "sub",
+					kind: "subflow_entry",
+					name: "s",
+					params: [{ name: paramName, type: "string", required: true }],
+				},
+			],
+			edges: [
+				{ from: "entry", to: "spawn", kind: "chain" },
+				{ from: "spawn", to: "sub", kind: "dispatch" },
+			],
+		});
+
+		it("原样再保存：没有新增，保存成功", async () => {
+			const id = await api.orchestrationWith(
+				subflowDocument(`${PREFIX}1`),
+				"严格保存-长参数名-原样",
+			);
+			const res = await strictSave(id, subflowDocument(`${PREFIX}1`));
+			expect(res.status, await res.text()).toBe(201);
+		});
+
+		it("换成前面一段相同、后面不同的另一个名字：不保存，响应里有新增的警告", async () => {
+			const id = await api.orchestrationWith(
+				subflowDocument(`${PREFIX}1`),
+				"严格保存-长参数名-换名",
+			);
+			const res = await strictSave(id, subflowDocument(`${PREFIX}2`));
+			const text = await res.text();
+			expect(res.status, text).toBe(400);
+			const details = orchestrationsApi.check.response.parse(JSON.parse(text).error.details);
+			const mine = details.warnings.filter((w) => w.code === "subflow_param_missing");
+			expect(mine.some((w) => !w.existing)).toBe(true);
+			expect(await versionCount(id)).toBe(1);
+		});
+	});
 });

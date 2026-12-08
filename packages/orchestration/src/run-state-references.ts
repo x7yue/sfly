@@ -16,6 +16,7 @@ import { nodeTypeOf, type PackageCatalog, referableValues } from "./references.j
 import {
 	clipText,
 	NAME_MAX_CHARS,
+	setFullName,
 	setMergedCount,
 	WARNING_GENERATION_LIMIT,
 } from "./warning-limits.js";
@@ -156,7 +157,7 @@ export function runStateWarnings(
 							say`节点 ${name} 的输入 ${named("input.name", input)} 要接这次运行的状态，填 ${RUN_STATE_REFERENCE}`,
 						),
 					);
-					lastMissing = warnings.at(-1);
+					lastMissing = setFullName(warnings.at(-1) as object, input);
 					continue;
 				}
 				warnings.push(
