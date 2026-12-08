@@ -197,8 +197,7 @@ export function registerLogRoutes(
 						scope: query.nodes,
 						filter: levelFilter(query),
 						after: from,
-						// 连上时说一次范围内有哪些任务的日志文件有问题（#721）：在 `follow` 的第一步里查（复用它列任务的那一次），
-						// 在补发之前发。
+						// 连上时说一次范围内有哪些任务的日志文件有问题（#721）。
 						onProblems: async (problems) => {
 							stream.send("file_problems", {
 								file_problems: listedProblems(problems),
@@ -320,8 +319,9 @@ export function registerLogRoutes(
 			if (await deps.isPurged(info.runId)) return sendError(reply, 410, "expired", PURGED);
 			headers();
 			const body = normalizeLogStream(source, mask, size, taskId);
+			const sent = reply.send(body);
 			handedOver = true;
-			return reply.send(body);
+			return sent;
 		} finally {
 			if (!handedOver) source.destroy();
 		}
@@ -336,8 +336,12 @@ export function registerLogRoutes(
 		const info = await deps.logs.describe(taskId);
 		const purged = info !== undefined && (await deps.isPurged(info.runId));
 		let problem = info && !purged ? await taskFileProblem(info) : null;
-		// 保留期清理正在删（删着目录、还没提交 `purged_at`）的不说（#734 的审查）。
-		if (info && problem && (await deps.isPurgedAfterWait(info.runId))) problem = null;
+		// 保留期清理还在进行的，按已过期处理（#734 的审查）。
+		let expiring = false;
+		if (info && problem && (await deps.isPurgedAfterWait(info.runId))) {
+			problem = null;
+			expiring = true;
+		}
 		open((stream) => {
 			// 保留期清理开始之后只回一个没有内容的事件，不回放、不推送。
 			if (purged) {
@@ -373,7 +377,8 @@ export function registerLogRoutes(
 					// 已过期的只发一个没有内容的事件，不推送；文件的问题也不说。
 					if (
 						info &&
-						(await (problem ? deps.isPurgedAfterWait(info.runId) : deps.isPurged(info.runId)))
+						(expiring ||
+							(await (problem ? deps.isPurgedAfterWait(info.runId) : deps.isPurged(info.runId))))
 					) {
 						unsubscribe();
 						buffered = undefined;

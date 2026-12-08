@@ -101,7 +101,7 @@ export interface RunLogFollow {
 	onProblems?: (problems: FileProblem[]) => Promise<void>;
 	/** 保留期清理已经开始的运行什么都不发（含 `onProblems`），之后也不推送；参数是这次有没有日志文件的问题。 */
 	purgedNow?: (withProblems: boolean) => Promise<boolean>;
-	/** 队列里每一项处理完（包括因已停止而跳过的）时调用；只给测试观察用，不传时没有任何行为。 */
+	/** 每一项处理完时调用；只给测试观察用。 */
 	settled?: () => void;
 }
 

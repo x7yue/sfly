@@ -1,10 +1,11 @@
 // 保留期清理处理一个运行之后，它的日志、产物和动作都显示已过期：读到的只有「已过期」，没有旧内容；
 // 清理没有做完时也一样。清理之后，系统写的日志行和 Agent 发来的日志都不再写回已清理的目录。走真实的文件、HTTP、SSE 和数据库。
 import { once } from "node:events";
-import { type ReadStream, rmSync } from "node:fs";
+import { appendFileSync, type ReadStream, readFileSync, rmSync } from "node:fs";
 import { lstat } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join } from "node:path";
-import { PassThrough } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { logsApi } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -141,7 +142,6 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 	};
 	const startPurge = (runId: string) =>
 		sql("update runs set purge_started_at = now() where id = $1", [runId]);
-	/** 之后写入的一批行：序号接在已有的行之后，内容照已有的行。 */
 	const laterBatch = async (taskId: string) => {
 		const page = await json<{ lines: Array<{ seq: number }> }>(`/tasks/${taskId}/logs`);
 		return {
@@ -284,7 +284,6 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 	}, 60_000);
 
 	describe("请求处理期间运行被清理", () => {
-		/** 让运行在这次请求的第 `commitBefore` 次保留期查询之前开始清理；返回「这次查询已经返回」。 */
 		const purgedWhileReading = (runId: string, commitBefore: number) => {
 			const actual = Retention.prototype.isPurged;
 			let calls = 0;
@@ -358,7 +357,9 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 			120_000,
 		);
 
-		it.each([2, 40])("运行日志流：日志有 %i 行时，保留期的查询次数相同", async (logLines) => {
+		it.each([
+			2, 40,
+		])("运行日志流：日志行数不同，连上后保留期清理的核对次数也相同", async (logLines) => {
 			const { runId } = await endedRun(logLines);
 			const actual = Retention.prototype.isPurged;
 			let calls = 0;
@@ -441,6 +442,29 @@ describe("保留期清理开始后日志、产物和动作显示已过期", () =
 			if (!source.closed) await once(source, "close");
 		}, 60_000);
 	});
+
+	it("任务日志下载：响应不接收日志流时回答服务端错误，打开的日志文件被关闭", async () => {
+		const { runId, taskId } = await endedRun();
+		const file = join(cp.dataDir, "logs", runId, `${taskId}.jsonl`);
+		appendFileSync(file, readFileSync(file, "utf8").repeat(20_000));
+		const reply = createRequire(import.meta.url)("fastify/lib/reply.js") as {
+			prototype: { send: (this: unknown, payload: unknown) => unknown };
+		};
+		const actual = reply.prototype.send;
+		vi.spyOn(reply.prototype, "send").mockImplementation(function (this: unknown, payload) {
+			if (payload instanceof Readable) throw new Error("响应不接收");
+			return actual.call(this, payload);
+		});
+		const before = opened.streams.length;
+		const res = await cp.fetch(`/tasks/${taskId}/logs/download`);
+		expect(res.status).toBe(500);
+		await res.text();
+		const files = opened.streams.slice(before).filter((s) => s.path === file);
+		expect(files).toHaveLength(1);
+		const [source] = files as [ReadStream];
+		expect(source.destroyed).toBe(true);
+		if (!source.closed) await once(source, "close");
+	}, 60_000);
 
 	describe("保留期清理之后的写入", () => {
 		const gone = (path: string) =>

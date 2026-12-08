@@ -15,10 +15,7 @@ export async function businessEvents(stream: SseClient, clock: ManualClock): Pro
 	return stream.received.filter((e) => e.event !== "time");
 }
 
-/**
- * 记下之后新建的订阅（它所在的 Topics 和主题）：测试可以往同一个主题发布一批行，只有仍然订阅着的一方收得到；
- * 返回的 `has` 说明这个主题此刻有没有订阅（取消订阅之后为 false）。
- */
+/** 观察日志流的订阅：`has` 说明某个主题此刻有没有订阅，`publish` 往这个主题发布一批行。 */
 export function tapSubscriptions() {
 	const actual = Topics.prototype.subscribe;
 	const live: Array<{ topics: Topics<unknown>; topic: string; active: boolean }> = [];
@@ -43,7 +40,7 @@ export function tapSubscriptions() {
 	};
 }
 
-/** 运行日志流的队列每处理完一项（含因已停止而跳过的）就计一次：返回等到至少 `n` 项的函数。 */
+/** 等运行日志流处理完第 `n` 项的函数。 */
 export function observeRunLogQueue() {
 	const actual = RunLogs.prototype.follow;
 	let done = 0;
