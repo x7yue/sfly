@@ -1,5 +1,5 @@
 // 无效的握手被拒绝，同一条连接上已经认证的流照常工作。
-import { connect as connectHttp2 } from "node:http2";
+import { connect as connectHttp2, constants as http2Constants } from "node:http2";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { AgentMessageSchema, type ServerMessage, ServerMessageSchema } from "@sfly/proto";
 import pg from "pg";
@@ -12,7 +12,8 @@ import { ManualClock } from "./support/manual-clock.js";
 import { publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
-const decodes = vi.hoisted(() => ({ count: 0 }));
+// 只统计入站消息的解码次数；其余读取单独记，用来确认没有漏算。
+const decodes = vi.hoisted(() => ({ inbound: 0, outbound: 0, other: 0 }));
 
 vi.mock("../src/gateway/connection-budget.js", async (original) => {
 	const actual = await original<typeof import("../src/gateway/connection-budget.js")>();
@@ -20,7 +21,17 @@ vi.mock("../src/gateway/connection-budget.js", async (original) => {
 		...actual,
 		GATEWAY_BINARY_OPTIONS: {
 			get readUnknownFields() {
-				decodes.count += 1;
+				// 计数异常增长时立刻失败。
+				if (decodes.inbound + decodes.outbound + decodes.other >= 500) {
+					throw new Error("选项读取次数异常");
+				}
+				const limit = Error.stackTraceLimit;
+				Error.stackTraceLimit = 8;
+				const stack = new Error().stack ?? "";
+				Error.stackTraceLimit = limit;
+				if (stack.includes("makeReadContext")) decodes.inbound += 1;
+				else if (stack.includes("makeWriteOptions")) decodes.outbound += 1;
+				else decodes.other += 1;
 				return false;
 			},
 		},
@@ -66,15 +77,22 @@ describe("无效的握手被拒绝，同一条连接上的其它流照常工作"
 	let api: ApiClient;
 	let clock: ManualClock;
 	const sessions: ReturnType<typeof connectHttp2>[] = [];
+	const streams: ReturnType<ReturnType<typeof connectHttp2>["request"]>[] = [];
 
 	beforeEach(async () => {
-		decodes.count = 0;
+		decodes.inbound = 0;
+		decodes.outbound = 0;
+		decodes.other = 0;
 		clock = new ManualClock();
 		cp = await startTestControlPlane({ clock });
 		api = new ApiClient(cp);
 		await publishPackage(cp, "stub", "1.0.0", { echo: [] });
 	});
 	afterEach(async () => {
+		// 先取消还开着的流再销毁连接，测试失败时清理也能正常结束。
+		for (const stream of streams.splice(0)) {
+			if (!stream.closed) stream.close(http2Constants.NGHTTP2_CANCEL);
+		}
 		for (const session of sessions.splice(0)) session.destroy();
 		await cp.close();
 	});
@@ -105,6 +123,7 @@ describe("无效的握手被拒绝，同一条连接上的其它流照常工作"
 				te: "trailers",
 			});
 			stream.on("error", () => {});
+			streams.push(stream);
 			return stream;
 		};
 
@@ -137,9 +156,25 @@ describe("无效的握手被拒绝，同一条连接上的其它流照常工作"
 			}),
 		);
 		await eventually(async () => expect(await lease(taskId)).toBeGreaterThan(0));
+
+		// 对照：一条合法的入站消息被处理后，计数会增加。
+		const leaseBeforeControl = await lease(taskId);
+		const inboundBeforeControl = decodes.inbound;
+		clock.advance(10_000);
+		sibling.write(
+			message({
+				body: {
+					case: "heartbeat",
+					value: { runningTasks: [{ taskId, attempt: 1, started: false }] },
+				},
+			}),
+		);
+		await eventually(async () => expect(await lease(taskId)).toBeGreaterThan(leaseBeforeControl));
+		expect(decodes.inbound).toBeGreaterThan(inboundBeforeControl);
+		expect(decodes.outbound).toBeGreaterThan(0);
+		expect(decodes.other).toBe(0);
 		const before = await lease(taskId);
-		const decodedBefore = decodes.count;
-		expect(decodedBefore).toBeGreaterThan(0);
+		const decodedBefore = decodes.inbound;
 
 		const violator = open();
 		let violatorBytes = 0;
@@ -156,13 +191,21 @@ describe("无效的握手被拒绝，同一条连接上的其它流照常工作"
 		violator.write(
 			Buffer.concat([helloMessage("agent-b", token ?? "", clock.now()), Buffer.from([7, 7])]),
 		);
-		await closed;
+		// 流没有按时关闭时不再等，直接判失败。
+		const closedInTime = await Promise.race([
+			closed.then(() => true),
+			new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000)),
+		]);
+		if (!closedInTime) violator.destroy();
 
+		expect(decodes.inbound).toBe(decodedBefore);
+		expect(closedInTime).toBe(true);
 		expect(violatorBytes).toBe(0);
 		const refusedByStatus = status !== undefined && /^(?:[1-9]|1[0-6])$/.test(status);
 		const refusedByReset = violator.rstCode !== undefined && violator.rstCode > 0;
 		expect(refusedByStatus || refusedByReset).toBe(true);
-		expect(decodes.count).toBe(decodedBefore);
+		expect(decodes.inbound).toBe(decodedBefore);
+		expect(decodes.other).toBe(0);
 		const list = (await (await cp.fetch("/projects/default/agents")).json()) as {
 			agents: Array<{ name: string; online?: boolean }>;
 		};
