@@ -2,9 +2,12 @@ import {
 	agentInputLimitProblem,
 	agentInputs,
 	blocksTrigger,
+	clipText,
 	countAgentInputs,
 	feishuBotInputs,
+	limitWarnings,
 	MAX_AGENT_INPUTS,
+	NAME_MAX_CHARS,
 	nodeNameWithId,
 	type ResolveBudget,
 	referencedAgents,
@@ -159,7 +162,7 @@ export function createPreflight(deps: {
 			// 停用的 Agent 连不上、不参与派发（ADR 0029「迁移与过渡」）：触发了任务也只会排到超时，不如在这里说清楚。
 			problems.push({
 				code: "agent_disabled",
-				message: `节点 ${shown} 派发到的 Agent ${agent} 已被停用：让项目管理员恢复它，或把节点换到别的 Agent`,
+				message: `节点 ${shown} 派发到的 Agent ${clipText(agent, NAME_MAX_CHARS)} 已被停用：让项目管理员恢复它，或把节点换到别的 Agent`,
 				node_id: nodeId,
 			});
 		}
@@ -184,7 +187,12 @@ export function createPreflight(deps: {
 					node_id: node.id,
 				});
 			}
-			const own = controlPlaneAgentProblem(metadata, pkg, wanted.get(node.id) ?? "", deps.version);
+			const own = controlPlaneAgentProblem(
+				metadata,
+				pkg,
+				clipText(wanted.get(node.id) ?? "", NAME_MAX_CHARS),
+				deps.version,
+			);
 			if (own) {
 				problems.push({
 					code: "agent_version_unsatisfied",
@@ -217,7 +225,8 @@ export function createPreflight(deps: {
 				for (const message of plan.errors) problems.push({ code: "not_supported", message });
 			}
 		}
-		return problems;
+		// 同一个节点上同一种问题很多时，逐条列到上限，其余合并成一条（和保存时的警告同一个规则）。
+		return limitWarnings(problems);
 	};
 }
 

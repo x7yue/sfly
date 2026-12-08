@@ -5,7 +5,7 @@ import {
 	type PackageCatalog,
 	packageKey,
 } from "@sfly/orchestration";
-import { DEV_VERSION, type StoredOrchestrationDocument } from "@sfly/schema";
+import { DEV_VERSION, lockedVersion, type StoredOrchestrationDocument } from "@sfly/schema";
 import { agentsInProject } from "../agents/project-agents.js";
 import type { Db, Tx } from "../db/database.js";
 import { registeredBots } from "../feishu/bot-checks.js";
@@ -14,7 +14,9 @@ import type { ProjectId } from "../projects/project-id.js";
 import { devNodeTypes } from "./dev-node-types.js";
 
 /**
- * 文档锁定的节点包版本的元信息（不存在的版本为 null）。一个版本一个版本地读：`db` 可能是事务对象。
+ * 文档里有节点用到的节点包版本的元信息（不存在的版本为 null）。只读有节点用的：锁定了、却没有节点用的包，检查用不到它的
+ * 元信息（只有包节点会查目录）；一个包名读一次。
+ * 一个版本一个版本地读：`db` 可能是事务对象。
  * 已发布的包按场景所在的项目找：本项目发布的和公共项目里的，别的项目里发布的和不存在一样。
  * 开发版本取节点派发到的 Agent 上报的元信息（{@link devNodeTypes}，只看本项目的 Agent）；
  * 不知道它的节点类型时没有这一项，相关检查跳过。
@@ -26,8 +28,13 @@ async function packageCatalogFor(
 	session: string | null,
 ): Promise<PackageCatalog> {
 	const catalog = new Map<string, readonly NodeTypeIo[] | null>();
-	for (const [name, version] of Object.entries(doc.packages)) {
-		if (version === DEV_VERSION) continue;
+	const used = new Set<string>();
+	for (const node of doc.nodes) {
+		if (node.kind === "package") used.add(node.package);
+	}
+	for (const name of used) {
+		const version = lockedVersion(doc.packages, name);
+		if (version === undefined || version === DEV_VERSION) continue;
 		const found = await findPackageVersion(db, project, name, version, { session });
 		catalog.set(packageKey(name, version), found ? found.metadata.nodes : null);
 	}

@@ -1,6 +1,5 @@
 import type { NodeTypeMetadata } from "@sfly/schema";
-import { isInputOfType } from "./input-marker.js";
-import { orderedInputs } from "./inputs.js";
+import { inputSetOfType, inputsOfType } from "./input-tables.js";
 
 /**
  * 扩展输入类型（`sfly build` 在输入 schema 里标记）：`{"type": "string", "x-sfly-type": "<类型>"}`，
@@ -13,21 +12,24 @@ type Io = NodeTypeMetadata["inputs"];
 
 export { isInputOfType } from "./input-marker.js";
 
-/** 节点类型里某个扩展类型的输入名（按参数顺序）。 */
-export function inputsOfType(io: Io, type: string): string[] {
-	return orderedInputs(io)
-		.filter(([, schema]) => isInputOfType(schema, type))
-		.map(([name]) => name);
-}
+export { inputsOfType } from "./input-tables.js";
 
-/** 已解析的输入里，某个扩展类型的输入的值：每个值不为空的字符串一项（null、其他类型留给类型检查）。 */
+/**
+ * 已解析的输入里，某个扩展类型的输入的值：每个值不为空的字符串一项（null、其他类型留给类型检查），按节点类型里参数的顺序。
+ */
 export function namesInInputs(
 	io: Io,
 	inputs: Record<string, unknown>,
 	type: string,
 ): { input: string; name: string }[] {
-	return inputsOfType(io, type).flatMap((input) => {
+	const typed = inputSetOfType(io, type);
+	const found: { input: string; name: string }[] = [];
+	for (const input of Object.keys(inputs)) {
+		if (!typed.has(input)) continue;
 		const value = inputs[input];
-		return typeof value === "string" && value !== "" ? [{ input, name: value }] : [];
-	});
+		if (typeof value === "string" && value !== "") found.push({ input, name: value });
+	}
+	if (found.length < 2) return found;
+	const rank = new Map(inputsOfType(io, type).map((name, i) => [name, i]));
+	return found.sort((a, b) => (rank.get(a.input) as number) - (rank.get(b.input) as number));
 }

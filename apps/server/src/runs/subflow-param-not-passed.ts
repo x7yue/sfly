@@ -1,4 +1,14 @@
-import { nodeNameWithId, PARAM_PATH, referableValues, referencesIn } from "@sfly/orchestration";
+import {
+	clipText,
+	limitWarnings,
+	messageText,
+	NAME_MAX_CHARS,
+	nodeNameParts,
+	PARAM_PATH,
+	referableValues,
+	referencesIn,
+	WARNING_GENERATION_LIMIT,
+} from "@sfly/orchestration";
 import type { StoredNode, StoredOrchestrationDocument } from "@sfly/schema";
 import { planRun } from "../engine/chain.js";
 import type { PreflightProblem } from "./preflight.js";
@@ -6,12 +16,20 @@ import type { PreflightProblem } from "./preflight.js";
 /** 用到参数的节点最多列出几个，多出来的写个数。 */
 const LISTED_NODES = 3;
 
-/** 节点的输入里有没有引用本链的入口参数 `name`（`${{ params.name }}`，整值或夹在文字里都算）。 */
-function usesParam(node: StoredNode, name: string): boolean {
-	return referableValues(node).some(([, value]) =>
-		referencesIn(value).some((path) => path !== null && PARAM_PATH.exec(path)?.[1] === name),
-	);
+/** 节点的输入里引用了本链的哪些入口参数（`${{ params.name }}`，整值或夹在文字里都算）。 */
+function paramsUsedBy(node: StoredNode): Set<string> {
+	const used = new Set<string>();
+	for (const [, value] of referableValues(node)) {
+		for (const path of referencesIn(value)) {
+			const name = path === null ? undefined : PARAM_PATH.exec(path)?.[1];
+			if (name !== undefined) used.add(name);
+		}
+	}
+	return used;
 }
+
+/** 警告文字里的节点：「显示名称（节点 ID）」，名字太长的截断（和保存时的警告一样）。 */
+const labelOf = (node: StoredNode): string => messageText(nodeNameParts(node));
 
 /**
  * 异步任务节点没有给子流程的参数传值，而子流程里有节点用到了它（docs/SEMANTICS.md §6 触发前的预检，警告，不阻断触发）：
@@ -27,10 +45,29 @@ export function subflowParamNotPassedWarnings(
 	const plan = planRun(doc);
 	if ("errors" in plan) return [];
 	const warnings: PreflightProblem[] = [];
+	// 每个子流程「参数名 → 用到它的节点」（链上的顺序）。
+	const usersOf = new Map<string, Map<string, StoredNode[]>>();
+	const usersIn = (subflow: { entry: StoredNode; nodes: readonly StoredNode[] }) => {
+		let users = usersOf.get(subflow.entry.id);
+		if (!users) {
+			users = new Map();
+			for (const n of subflow.nodes) {
+				for (const name of paramsUsedBy(n)) {
+					const list = users.get(name);
+					if (list) list.push(n);
+					else users.set(name, [n]);
+				}
+			}
+			usersOf.set(subflow.entry.id, users);
+		}
+		return users;
+	};
+	const clip = (name: string) => clipText(name, NAME_MAX_CHARS);
 	for (const node of doc.nodes) {
 		if (node.kind !== "async") continue;
 		const subflow = plan.chains.get(plan.dispatch.get(node.id) ?? "");
 		if (!subflow) continue;
+		let found = 0;
 		for (const decl of subflow.entry.params) {
 			// `default: null` 和没有默认值一样：取到的是 null（fillParams）。默认值引用项目密钥的有值（#503）。
 			if (
@@ -40,18 +77,21 @@ export function subflowParamNotPassedWarnings(
 				Object.hasOwn(node.params, decl.name)
 			)
 				continue;
-			const users = subflow.nodes.filter((n) => usesParam(n, decl.name)).map(nodeNameWithId);
-			if (users.length === 0) continue;
+			const users = usersIn(subflow).get(decl.name);
+			if (users === undefined) continue;
+			// 同一个节点上这种警告很多时合并成一条（{@link limitWarnings}）。
+			if (++found > WARNING_GENERATION_LIMIT) break;
 			const listed =
 				users.length > LISTED_NODES
-					? `${users.slice(0, LISTED_NODES).join("、")} 等 ${users.length} 个节点`
-					: users.join("、");
+					? `${users.slice(0, LISTED_NODES).map(labelOf).join("、")} 等 ${users.length} 个节点`
+					: users.map(labelOf).join("、");
+			const name = clip(decl.name);
 			warnings.push({
 				code: "subflow_param_not_passed",
-				message: `节点 ${nodeNameWithId(node)} 没有给子流程 ${nodeNameWithId(subflow.entry)} 的参数 ${decl.name} 传值，子流程里的节点 ${listed} 用到了它，拿到的会是空值（null）：在这个节点的参数映射里给 ${decl.name} 传值，或者在子流程入口节点给它设默认值`,
+				message: `节点 ${labelOf(node)} 没有给子流程 ${labelOf(subflow.entry)} 的参数 ${name} 传值，子流程里的节点 ${listed} 用到了它，拿到的会是空值（null）：在这个节点的参数映射里给 ${name} 传值，或者在子流程入口节点给它设默认值`,
 				node_id: node.id,
 			});
 		}
 	}
-	return warnings;
+	return limitWarnings(warnings);
 }

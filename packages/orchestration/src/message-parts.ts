@@ -1,4 +1,5 @@
 import { type NamedNode, nameBeforeId, nodeNameBeforeId } from "./node-display.js";
+import { clipText, NAME_MAX_CHARS, VALUE_MAX_CHARS } from "./warning-limits.js";
 
 // 拒绝原因、警告这类写给用户看的句子里拼着成员写的名字（节点 ID、显示名称、注释框的标题……）。句子照旧是一个字符串
 // （控制面、命令行、契约里的 `message` 都用它），另外给出**各段**（`parts`）：固定的文字是字符串，成员写的值是 `{ field, text }`。
@@ -32,7 +33,14 @@ export interface NamePart {
 /** 句子的一段：固定的文字，或成员写的值。 */
 export type MessagePart = string | NamePart;
 
-export const named = (field: MessageField, text: string): NamePart => ({ field, text });
+/**
+ * 句子里成员写的值。名字没有长度上限（节点 ID、子流程名称、输入名……），句子里只留前面一段：名字最长 {@link NAME_MAX_CHARS}
+ * 个字符、写的值最长 {@link VALUE_MAX_CHARS} 个，超出的截断并加「…」。警告的 `node_id`、`input`、`target` 字段仍是完整的名字。
+ */
+export const named = (field: MessageField, text: string): NamePart => ({
+	field,
+	text: clipText(text, field === "value" ? VALUE_MAX_CHARS : NAME_MAX_CHARS),
+});
 
 /** 各段拼成句子（和原来的字符串写法一字不差）。 */
 export const messageText = (parts: readonly MessagePart[]): string =>

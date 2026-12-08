@@ -1,11 +1,19 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 引用语法就是 ${{ ... }}，不是模板字符串
 import type { NodeTypeMetadata, StoredOrchestrationDocument } from "@sfly/schema";
+import { stringLeaves } from "./bounded-recursion.js";
 import { isInputOfType } from "./input-marker.js";
+import {
+	inputRankOfType,
+	inputSetOfType,
+	requiredInputSet,
+	requiredInputsOfType,
+} from "./input-tables.js";
 import { inputsOfType } from "./input-types.js";
 import { described, named, nodeNameParts, say } from "./message-parts.js";
 import { findReferences, wholeReferenceText } from "./reference-scan.js";
 import { RUN_STATE_PATH } from "./reference-syntax.js";
 import { nodeTypeOf, type PackageCatalog, referableValues } from "./references.js";
+import { WARNING_GENERATION_LIMIT } from "./warning-limits.js";
 
 /**
  * 运行状态的引用 `${{ run.state }}`（docs/SEMANTICS.md §2.7，ADR 0031）：派发时解析成这次运行此刻的状态
@@ -33,7 +41,7 @@ export const isRunStateInput = (schema: Record<string, unknown>): boolean =>
 	isInputOfType(schema, RUN_STATE_INPUT_TYPE);
 
 /** 节点类型里「运行状态」类型的输入名（按参数顺序）。 */
-export const runStateInputs = (io: Io): string[] => inputsOfType(io, RUN_STATE_INPUT_TYPE);
+export const runStateInputs = (io: Io): readonly string[] => inputsOfType(io, RUN_STATE_INPUT_TYPE);
 
 const isRunStatePath = (path: string) => RUN_STATE_PATH.test(path);
 
@@ -46,21 +54,37 @@ export function isWholeRunState(value: unknown): boolean {
 
 /** 值里（递归进入对象和数组）每一处对 `run.state` 的引用：整值引用，或夹在文字里（`whole` 为 false）。 */
 export function runStateUses(value: unknown): { whole: boolean }[] {
-	if (typeof value === "string") {
-		if (isWholeRunState(value)) return [{ whole: true }];
-		return findReferences(value)
-			.filter((m) => isRunStatePath(m.path))
-			.map(() => ({ whole: false }));
+	const uses: { whole: boolean }[] = [];
+	for (const text of stringLeaves(value)) {
+		if (isWholeRunState(text)) uses.push({ whole: true });
+		else
+			for (const m of findReferences(text)) if (isRunStatePath(m.path)) uses.push({ whole: false });
 	}
-	if (Array.isArray(value)) return value.flatMap(runStateUses);
-	if (value !== null && typeof value === "object") {
-		return Object.values(value).flatMap(runStateUses);
-	}
-	return [];
+	return uses;
 }
 
 /** 值里有没有引用 `run.state`（引擎只在节点的输入里出现它时才读运行状态）。 */
 export const referencesRunState = (value: unknown): boolean => runStateUses(value).length > 0;
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * 「运行状态」类型的输入里要检查的：节点上写了的，加上必填而没写的（没写的可选输入不用看），按参数顺序。没写的必填输入
+ * 最多逐条列到上限。
+ */
+function runStateInputsToCheck(io: Io, inputs: Record<string, unknown>): string[] {
+	const typed = inputSetOfType(io, RUN_STATE_INPUT_TYPE);
+	const names: string[] = [];
+	for (const name of Object.keys(inputs)) if (typed.has(name)) names.push(name);
+	let missing = 0;
+	for (const name of requiredInputsOfType(io, RUN_STATE_INPUT_TYPE)) {
+		if (Object.hasOwn(inputs, name)) continue;
+		if (++missing > WARNING_GENERATION_LIMIT) break;
+		names.push(name);
+	}
+	const ranks = inputRankOfType(io, RUN_STATE_INPUT_TYPE);
+	return names.sort((a, b) => (ranks.get(a) as number) - (ranks.get(b) as number));
+}
 
 export interface RunStateWarning {
 	code:
@@ -88,8 +112,8 @@ export function runStateWarnings(
 		const typed = new Set<string>();
 		if (node.kind === "package") {
 			const type = nodeTypeOf(doc, node, catalog);
-			const required = new Set(type?.inputs.required ?? []);
-			for (const input of type ? runStateInputs(type.inputs) : []) {
+			const required = type ? requiredInputSet(type.inputs) : NONE;
+			for (const input of type ? runStateInputsToCheck(type.inputs, node.inputs) : []) {
 				typed.add(input);
 				const given = Object.hasOwn(node.inputs, input);
 				const value = node.inputs[input];

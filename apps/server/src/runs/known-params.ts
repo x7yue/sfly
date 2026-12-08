@@ -27,32 +27,39 @@ export function knownParams(
 	budget: ResolveBudget,
 ): KnownParams[] {
 	const found: KnownParams[] = [];
-	const visit = (known: KnownParams, path: ReadonlySet<string>) => {
-		found.push(known);
-		for (const node of known.chain.nodes) {
-			if (node.kind !== "async") continue;
-			const subflow = plan.chains.get(plan.dispatch.get(node.id) ?? "");
-			if (!subflow || path.has(subflow.entry.id)) continue;
-			// 按条目收集、一次建出对象（#917）：升级前保存的版本里可能有叫 `__proto__` 的参数。
-			const entries: [string, unknown][] = [];
-			for (const decl of subflow.entry.params) {
-				const value = Object.hasOwn(node.params, decl.name)
-					? resolved(node.params[decl.name], known.params, budget)
-					: (decl.default ?? null);
-				if (value !== undefined) entries.push([decl.name, value]);
-			}
-			const passed: Record<string, unknown> = Object.fromEntries(entries);
-			visit(
-				{
-					chain: subflow,
-					params: passed,
-					source: `取自子流程的参数，由异步任务节点 ${nodeNameWithId(node)} 传入`,
-				},
-				new Set([...path, subflow.entry.id]),
-			);
+	// 逐个子流程处理（嵌套很深时也一样，`nesting_too_deep` 只是警告）。
+	// `path` 是现在这条路上的子流程（进入时加、退出时删）；先序、一个子流程被几个异步任务节点调度时的顺序都不变。
+	const path = new Set([plan.main.entry.id]);
+	const root: KnownParams = { chain: plan.main, params, source: "取自入口参数" };
+	found.push(root);
+	const stack: { known: KnownParams; at: number }[] = [{ known: root, at: 0 }];
+	for (let top = stack[stack.length - 1]; top; top = stack[stack.length - 1]) {
+		const node = top.known.chain.nodes[top.at++];
+		if (node === undefined) {
+			path.delete(top.known.chain.entry.id);
+			stack.pop();
+			continue;
 		}
-	};
-	visit({ chain: plan.main, params, source: "取自入口参数" }, new Set([plan.main.entry.id]));
+		if (node.kind !== "async") continue;
+		const subflow = plan.chains.get(plan.dispatch.get(node.id) ?? "");
+		if (!subflow || path.has(subflow.entry.id)) continue;
+		// 按条目收集、一次建出对象（#917）：升级前保存的版本里可能有叫 `__proto__` 的参数。
+		const entries: [string, unknown][] = [];
+		for (const decl of subflow.entry.params) {
+			const value = Object.hasOwn(node.params, decl.name)
+				? resolved(node.params[decl.name], top.known.params, budget)
+				: (decl.default ?? null);
+			if (value !== undefined) entries.push([decl.name, value]);
+		}
+		const next: KnownParams = {
+			chain: subflow,
+			params: Object.fromEntries(entries),
+			source: `取自子流程的参数，由异步任务节点 ${nodeNameWithId(node)} 传入`,
+		};
+		found.push(next);
+		path.add(subflow.entry.id);
+		stack.push({ known: next, at: 0 });
+	}
 	return found;
 }
 

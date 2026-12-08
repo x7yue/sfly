@@ -52,6 +52,23 @@ export const agentInputLimitParts = (node: readonly MessagePart[]): MessagePart[
  * 工作量和扫过的声明数成正比，不随后面没扫的声明增长。
  */
 export function countAgentInputs(io: Io, limit: number): number {
+	let known = agentCounts.get(io);
+	if (!known) {
+		known = new Map();
+		agentCounts.set(io, known);
+	}
+	let count = known.get(limit);
+	if (count === undefined) {
+		count = scanAgentInputs(io, limit);
+		known.set(limit, count);
+	}
+	return count;
+}
+
+/** 数过的结果，按节点类型的输入声明缓存。 */
+const agentCounts = new WeakMap<Io, Map<number, number>>();
+
+function scanAgentInputs(io: Io, limit: number): number {
 	const properties = io.properties;
 	let count = 0;
 	for (const name in properties) {
@@ -89,18 +106,21 @@ export function countReferencedAgents(
  * 再按 `io.order`（函数参数顺序）排：order 里没有的排在后面，保持声明的先后。
  */
 function boundedAgentInputNames(io: Io, inputs?: Record<string, unknown>): string[] {
-	const properties = io.properties;
-	const picked: string[] = [];
-	for (const name in properties) {
-		if (!Object.hasOwn(properties, name)) continue;
-		const schema = properties[name];
-		if (schema === undefined || !isAgentInput(schema)) continue;
-		if (inputs !== undefined) {
+	const declared = agentDeclarations(io);
+	let picked: string[];
+	if (inputs === undefined) {
+		picked = [...declared.names];
+	} else if (declared.complete) {
+		// 声明的「Agent」类型输入已经全在表里：只看节点上写的输入。
+		const wanted = new Set<string>();
+		for (const name in inputs) {
+			if (!Object.hasOwn(inputs, name)) continue;
 			const value = inputs[name];
-			if (typeof value !== "string" || value === "") continue;
+			if (typeof value === "string" && value !== "") wanted.add(name);
 		}
-		picked.push(name);
-		if (picked.length > MAX_AGENT_INPUTS) break;
+		picked = declared.names.filter((name) => wanted.has(name));
+	} else {
+		picked = scanAgentNames(io, inputs);
 	}
 	const order = io.order;
 	if (picked.length < 2 || order === undefined || order.length === 0) return picked;
@@ -114,6 +134,37 @@ function boundedAgentInputNames(io: Io, inputs?: Record<string, unknown>): strin
 		.map((name, i) => ({ name, key: rank.get(name) ?? order.length + i }))
 		.sort((a, b) => a.key - b.key)
 		.map((entry) => entry.name);
+}
+
+/** 按声明顺序挑出至多 `MAX_AGENT_INPUTS + 1` 个「Agent」类型的输入名；`inputs` 给了就只要值是非空字符串的。 */
+function scanAgentNames(io: Io, inputs?: Record<string, unknown>): string[] {
+	const properties = io.properties;
+	const picked: string[] = [];
+	for (const name in properties) {
+		if (!Object.hasOwn(properties, name)) continue;
+		const schema = properties[name];
+		if (schema === undefined || !isAgentInput(schema)) continue;
+		if (inputs !== undefined) {
+			const value = inputs[name];
+			if (typeof value !== "string" || value === "") continue;
+		}
+		picked.push(name);
+		if (picked.length > MAX_AGENT_INPUTS) break;
+	}
+	return picked;
+}
+
+/** 声明里「Agent」类型的输入名（声明的先后，至多 `MAX_AGENT_INPUTS + 1` 个）；`complete`：声明里的这类输入没有被截掉。 */
+const agentDeclared = new WeakMap<Io, { names: readonly string[]; complete: boolean }>();
+
+function agentDeclarations(io: Io): { names: readonly string[]; complete: boolean } {
+	let known = agentDeclared.get(io);
+	if (!known) {
+		const names = scanAgentNames(io);
+		known = { names, complete: names.length <= MAX_AGENT_INPUTS };
+		agentDeclared.set(io, known);
+	}
+	return known;
 }
 
 /** 节点类型里「Agent」类型的输入名（按参数顺序）；至多 {@link MAX_AGENT_INPUTS} + 1 个，多出的一个只是让调用方看到超了。 */

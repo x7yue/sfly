@@ -13,6 +13,7 @@ import {
 } from "./message-parts.js";
 import { nodeRetriesProblem, nodeTimeoutProblem, queueTimeoutProblem } from "./node-config.js";
 import { nodeNameWithId } from "./node-display.js";
+import { DECLARED_LISTED_MAX } from "./warning-limits.js";
 
 /**
  * 编排的结构规则（docs/SEMANTICS.md §1.2）。保存时只产生警告，触发时必须全部通过。
@@ -190,7 +191,11 @@ export function checkConnection(doc: StructureDocument, edge: StructureEdge): st
 }
 
 /** 结构检查：返回全部警告（顺序固定：按规则分类，同类按节点 / 连线在文档中的顺序）。 */
-export function structureWarnings(doc: StructureDocument): StructureWarning[] {
+export function structureWarnings(
+	doc: StructureDocument,
+	/** 测试用。 */
+	meter?: ChainMeter,
+): StructureWarning[] {
 	const warnings: StructureWarning[] = [];
 	const warn = (
 		code: StructureWarningCode,
@@ -268,7 +273,6 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 	}
 
 	// 环：沿链上的出线做深度优先搜索，遇到回边时在回边指向的节点上报告。
-	// 每个节点和每条连线只看一次。
 	const state = new Map<string, "visiting" | "done">();
 	const cyclic = new Set<string>();
 	for (const node of doc.nodes) {
@@ -295,18 +299,18 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 		if (cyclic.has(node.id)) warn("cycle", say`链在节点 ${nodeNameParts(node)} 处形成环`, node.id);
 	}
 
-	const validDispatch = (id: string, direction: "out" | "into") =>
-		((direction === "out" ? out : into).dispatch.get(id) ?? []).filter((other) =>
-			isValidDispatch(
-				byId,
-				direction === "out"
-					? { from: id, to: other, kind: "dispatch" }
-					: { from: other, to: id, kind: "dispatch" },
-			),
-		);
+	// 有效的调度连线按两端分别整理（保持连线在文档里的顺序）。
+	const validOut = new Map<string, string[]>();
+	const validInto = new Map<string, string[]>();
+	for (const edge of doc.edges) {
+		if (edge.kind !== "dispatch" || !byId.has(edge.from) || !byId.has(edge.to)) continue;
+		if (!isValidDispatch(byId, edge)) continue;
+		append(validOut, edge.from, edge.to);
+		append(validInto, edge.to, edge.from);
+	}
 	for (const node of doc.nodes) {
 		if (node.kind !== "async") continue;
-		const n = validDispatch(node.id, "out").length;
+		const n = count(validOut, node.id);
 		if (n === 0) {
 			warn(
 				"async_without_dispatch",
@@ -323,7 +327,7 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 	}
 	for (const node of doc.nodes) {
 		if (node.kind !== "subflow_entry") continue;
-		const n = validDispatch(node.id, "into").length;
+		const n = count(validInto, node.id);
 		if (n === 0) {
 			warn(
 				"subflow_not_triggered",
@@ -362,10 +366,11 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 		if (same.length > 1) {
 			warn(
 				"subflow_name_duplicate",
+				// 重名的很多时只列前面的，写明一共几个。
 				say`子流程名称「${named("subflow.name", name)}」重复（子流程入口节点 ${joined(
-					same.map((id) => [named("node.id", id)]),
+					same.slice(0, DECLARED_LISTED_MAX).map((id) => [named("node.id", id)]),
 					"、",
-				)}）`,
+				)}${same.length > DECLARED_LISTED_MAX ? ` 等 ${same.length} 个` : ""}）`,
 				node.id,
 				"name",
 			);
@@ -373,7 +378,16 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 	}
 
 	// 停止子流程节点的引用（docs/SEMANTICS.md §4.1 第 1 条）：只能停止本链在它之前触发的子流程及其下级子流程。
-	const chains = new ChainIndex(doc, out.chain, (id) => validDispatch(id, "out"));
+	const stops = new Map<string, string>();
+	for (const node of doc.nodes) {
+		if (
+			node.kind === "stop_subflow" &&
+			node.subflow &&
+			byId.get(node.subflow)?.kind === "subflow_entry"
+		)
+			stops.set(node.id, node.subflow);
+	}
+	const chains = new ChainIndex(doc, out.chain, validOut, stops, meter);
 	for (const node of doc.nodes) {
 		if (node.kind !== "stop_subflow") continue;
 		if (!node.subflow) {
@@ -398,10 +412,10 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 		}
 		const own = chains.chainOf(node.id);
 		// 不在任何链上的节点由孤立节点检查报告。
-		if (!own || chains.triggeredBefore(own, node.id, target.id)) continue;
+		if (own === undefined || chains.triggeredBefore(node.id)) continue;
 		const name = subflowName(target);
 		const subflowParts = name ? named("subflow.name", name) : named("node.id", target.id);
-		const trigger = validDispatch(target.id, "into").find((id) => own.positions.has(id));
+		const trigger = (validInto.get(target.id) ?? []).find((id) => chains.walks(own, id));
 		if (trigger !== undefined) {
 			warn(
 				"stop_subflow_before_trigger",
@@ -422,7 +436,7 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 	}
 
 	// 嵌套深度：从入口节点（第 0 层）出发，沿链走到异步任务节点，再沿调度连线进入下一层子流程。
-	// 链上的节点只走一次：再次走到已经走过的节点，它和后面的节点触发的子流程在更早（不更深）的一层已经排进了队列。
+	// 走回已经处理过的节点时不再重复处理：它和后面的节点触发的子流程已经排进了队列。
 	const depthOf = new Map<string, number>();
 	const walked = new Set<string>();
 	const queue: [string, number][] = entries.map((e) => [e.id, 0]);
@@ -432,7 +446,7 @@ export function structureWarnings(doc: StructureDocument): StructureWarning[] {
 		depthOf.set(start, depth);
 		for (let id: string | undefined = start; id !== undefined && !walked.has(id); ) {
 			walked.add(id);
-			for (const sub of validDispatch(id, "out")) queue.push([sub, depth + 1]);
+			for (const sub of validOut.get(id) ?? []) queue.push([sub, depth + 1]);
 			id = (out.chain.get(id) ?? [])[0];
 		}
 	}
@@ -519,106 +533,294 @@ function candidatesOf(
 }
 
 /**
- * 结构检查用的链索引：每个节点在哪条链上、在链上的第几位，以及一条链在某个位置之前触发（直接或间接）了哪些子流程。
- * 和 {@link chainMembers} 同一套走法（沿每个节点的第一条出线走到头或走回已经走过的节点），但不把每条链都列出来：
- * 多条链接到同一段后面时，列出来是它们长度之和，这里每个节点只记一次。
+ * 结构检查用的链索引：每个节点归第一条走到它的链（起点按节点在文档里的顺序），链的走法是沿每个节点的第一条出线走到头
+ * 或走回已经走过的节点（和 {@link chainMembers} 一样）。
+ *
+ * 回答两个问题：
+ * - 一条链上排在某个位置之前的异步任务节点，直接或间接触发了哪些子流程；
+ * - 一个节点在不在一条链的走法上。
  */
 class ChainIndex {
-	/** 节点 → 第一条经过它的链的起点（起点按节点在文档里的顺序）。 */
+	readonly #next: (id: string) => string | undefined;
+	/** 节点 → 第一条走到它的链的起点。 */
 	readonly #owner = new Map<string, string>();
-	readonly #chains = new Map<string, Chain>();
-	/** 子流程 → 它的链上每个节点触发的子流程（按链上顺序）。 */
-	readonly #triggers = new Map<string, string[]>();
+	/** 节点 → 它在自己那条链上自己那一段里的第几位。 */
+	readonly #at = new Map<string, number>();
+	/** 起点 → 它那一段（不含接上去的前面的链已经走过的节点）。 */
+	readonly #segments = new Map<string, string[]>();
+	/** 停止子流程节点 → 本链上排在它前面的异步任务节点直接或间接触发过它要停止的子流程吗。 */
+	readonly #stopped = new Map<string, boolean>();
+	// 「下一个」连成的节点关系：先后编号、每个节点的根、环上的节点属于哪个环。
+	readonly #tin = new Map<string, number>();
+	readonly #tout = new Map<string, number>();
+	readonly #root = new Map<string, string>();
+	readonly #cycle = new Map<string, number>();
 
 	constructor(
 		doc: ChainShapeDocument,
-		private readonly out: ReadonlyMap<string, readonly string[]>,
-		private readonly triggered: (id: string) => readonly string[],
+		out: ReadonlyMap<string, readonly string[]>,
+		private readonly triggered: ReadonlyMap<string, readonly string[]>,
+		/** 停止子流程节点 → 它要停止的子流程入口（只有目标存在的）。 */
+		stops: ReadonlyMap<string, string>,
+		/** 测试用。 */
+		meter?: ChainMeter,
 	) {
+		this.#next = (id) => (out.get(id) ?? [])[0];
 		for (const node of doc.nodes) {
 			if (!isStart(node)) continue;
-			// 走到已经属于前一条链的节点就停：从那里往后的路和那条链一样。
-			for (
-				let id: string | undefined = node.id;
-				id !== undefined && !this.#owner.has(id);
-				id = this.#next(id)
-			) {
+			// 走到已经属于前一条链的节点就停：从那里往后的路和那条链相同。
+			const segment: string[] = [];
+			for (let id = node.id as string | undefined; id !== undefined && !this.#owner.has(id); ) {
 				this.#owner.set(id, node.id);
-			}
-		}
-	}
-
-	#next(id: string): string | undefined {
-		return (this.out.get(id) ?? [])[0];
-	}
-
-	/** 节点所在的第一条链；不在任何链上时为 undefined。 */
-	chainOf(nodeId: string): Chain | undefined {
-		const start = this.#owner.get(nodeId);
-		if (start === undefined) return undefined;
-		let chain = this.#chains.get(start);
-		if (!chain) {
-			const positions = new Map<string, number>();
-			const order: string[] = [];
-			for (let id: string | undefined = start; id !== undefined && !positions.has(id); ) {
-				positions.set(id, order.length);
-				order.push(id);
+				this.#at.set(id, segment.length);
+				segment.push(id);
 				id = this.#next(id);
 			}
-			chain = { order, positions };
-			this.#chains.set(start, chain);
+			this.#segments.set(node.id, segment);
 		}
-		return chain;
+		this.#indexWalks(doc.nodes.map((n) => n.id));
+		this.#answerStops(
+			doc.nodes.map((n) => n.id),
+			stops,
+			meter,
+		);
 	}
 
-	/** 这条链上排在 `nodeId` 前面的异步任务节点，直接或间接触发了 `target` 吗？ */
-	triggeredBefore(chain: Chain, nodeId: string, target: string): boolean {
-		chain.reachedAt ??= this.#reachedAt(chain);
-		const at = chain.reachedAt.get(target);
-		return at !== undefined && at < (chain.positions.get(nodeId) as number);
-	}
-
-	/** 子流程 → 链上第几位的节点（直接或间接）第一次触发了它。 */
-	#reachedAt(chain: Chain): Map<string, number> {
-		const reached = new Map<string, number>();
-		chain.order.forEach((id, position) => {
-			const queue = [...this.triggered(id)];
-			for (let head = 0; head < queue.length; head++) {
-				const sub = queue[head] as string;
-				if (reached.has(sub)) continue;
-				reached.set(sub, position);
-				for (const next of this.#triggersOf(sub)) queue.push(next);
+	/** 整理「下一个」的节点关系：找出环，给其余的节点编号。 */
+	#indexWalks(ids: readonly string[]): void {
+		const state = new Map<string, "path" | "done">();
+		let cycles = 0;
+		for (const first of ids) {
+			if (state.has(first)) continue;
+			const path: string[] = [];
+			for (let id = first as string | undefined; id !== undefined; id = this.#next(id)) {
+				const s = state.get(id);
+				if (s === "path") {
+					for (let i = path.indexOf(id); i < path.length; i++) {
+						this.#cycle.set(path[i] as string, cycles);
+					}
+					cycles++;
+					break;
+				}
+				if (s === "done") break;
+				state.set(id, "path");
+				path.push(id);
 			}
-		});
-		return reached;
-	}
-
-	#triggersOf(sub: string): string[] {
-		let result = this.#triggers.get(sub);
-		if (!result) {
-			result = [];
-			const seen = new Set<string>();
-			for (
-				let id: string | undefined = sub;
-				id !== undefined && !seen.has(id);
-				id = this.#next(id)
-			) {
-				seen.add(id);
-				for (const next of this.triggered(id)) result.push(next);
-			}
-			this.#triggers.set(sub, result);
+			for (const id of path) state.set(id, "done");
 		}
-		return result;
+		const children = new Map<string, string[]>();
+		const roots: string[] = [];
+		for (const id of ids) {
+			const next = this.#next(id);
+			if (next === undefined || this.#cycle.has(id)) roots.push(id);
+			else append(children, next, id);
+		}
+		let clock = 0;
+		for (const root of roots) {
+			const stack: { id: string; at: number }[] = [{ id: root, at: 0 }];
+			this.#tin.set(root, clock++);
+			this.#root.set(root, root);
+			for (let top = stack[stack.length - 1]; top; top = stack[stack.length - 1]) {
+				const child = (children.get(top.id) ?? [])[top.at++];
+				if (child === undefined) {
+					this.#tout.set(top.id, clock);
+					stack.pop();
+					continue;
+				}
+				this.#tin.set(child, clock++);
+				this.#root.set(child, root);
+				stack.push({ id: child, at: 0 });
+			}
+		}
+	}
+
+	/** 节点所在的第一条链的起点；不在任何链上时为 undefined。 */
+	chainOf(nodeId: string): string | undefined {
+		return this.#owner.get(nodeId);
+	}
+
+	/** `nodeId` 在不在从 `start` 出发沿链走到的节点里（含 `start` 自己）。 */
+	walks(start: string, nodeId: string): boolean {
+		const group = this.#cycle.get(nodeId);
+		if (group !== undefined) return this.#cycle.get(this.#root.get(start) as string) === group;
+		const from = this.#tin.get(start) as number;
+		return (this.#tin.get(nodeId) as number) <= from && from < (this.#tout.get(nodeId) as number);
+	}
+
+	/** 停止子流程节点 `stopId` 要停止的子流程，是本链上排在它前面的异步任务节点直接或间接触发的吗？ */
+	triggeredBefore(stopId: string): boolean {
+		return this.#stopped.get(stopId) === true;
+	}
+
+	/**
+	 * 回答所有停止子流程节点的问题：「直接或间接触发」是节点之间沿「下一个」和调度连线的可达关系，所有停止节点放在一起算，
+	 * 不为每条链、每个目标各走一遍。
+	 */
+	#answerStops(ids: readonly string[], stops: ReadonlyMap<string, string>, meter?: ChainMeter) {
+		if (stops.size === 0) return;
+		const targets = [...new Set(stops.values())];
+		const { component, groups } = this.#components(ids, meter);
+		if (meter) meter.components = groups.length;
+		const size = meter?.batch ?? STOP_BATCH;
+		// 被停止的子流程分批算。
+		for (let from = 0; from < targets.length; from += size) {
+			const bit = new Map<string, number>();
+			for (const target of targets.slice(from, from + size)) bit.set(target, bit.size);
+			const words = (bit.size + 31) >>> 5;
+			let allocated = 0;
+			const merge = (into: Uint32Array, source: Uint32Array) => {
+				if (meter) meter.words += words;
+				for (let i = 0; i < words; i++) into[i] = (into[i] as number) | (source[i] as number);
+			};
+			const fresh = () => {
+				allocated += words;
+				return new Uint32Array(words);
+			};
+			const rows: (Uint32Array | undefined)[] = [];
+			for (const members of groups) {
+				rows.push(this.#rowOf(members, rows.length, component, rows, bit, fresh, merge, meter));
+			}
+			if (meter) {
+				meter.batches++;
+				meter.vectorWords = Math.max(meter.vectorWords, allocated);
+			}
+			// 每条有停止节点的链：从前往后累计前面的异步任务节点触发的子流程。
+			const seen = new Uint32Array(words);
+			for (const segment of this.#segments.values()) {
+				let last = -1;
+				segment.forEach((id, position) => {
+					const target = stops.get(id);
+					if (target !== undefined && bit.has(target)) last = position;
+				});
+				if (last < 0) continue;
+				seen.fill(0);
+				for (let position = 0; position <= last; position++) {
+					if (meter) meter.visits++;
+					const id = segment[position] as string;
+					const target = stops.get(id);
+					const own = target === undefined ? undefined : bit.get(target);
+					if (own !== undefined) {
+						this.#stopped.set(id, (((seen[own >>> 5] as number) >>> (own & 31)) & 1) === 1);
+					}
+					for (const sub of this.#dispatched(id)) {
+						const b = bit.get(sub);
+						if (b !== undefined) seen[b >>> 5] = (seen[b >>> 5] as number) | (1 << (b & 31));
+						const row = rows[component.get(sub) as number];
+						if (row) merge(seen, row);
+					}
+				}
+			}
+		}
+	}
+
+	/** 沿「下一个」和调度连线互相能走到的节点分成一组；组按「后面的先出」的顺序排列。 */
+	#components(ids: readonly string[], meter?: ChainMeter) {
+		const component = new Map<string, number>();
+		const groups: string[][] = [];
+		const successor = (id: string, k: number): string | undefined =>
+			k === 0 ? this.#next(id) : (this.#dispatched(id)[k - 1] as string | undefined);
+		const order = new Map<string, number>();
+		const low = new Map<string, number>();
+		const stack: string[] = [];
+		const open = new Set<string>();
+		let clock = 0;
+		for (const first of ids) {
+			if (order.has(first)) continue;
+			const frames: { id: string; k: number }[] = [{ id: first, k: 0 }];
+			order.set(first, clock);
+			low.set(first, clock++);
+			stack.push(first);
+			open.add(first);
+			for (let top = frames[frames.length - 1]; top; top = frames[frames.length - 1]) {
+				if (meter) meter.visits++;
+				if (top.k < 1 + this.#dispatched(top.id).length) {
+					const next = successor(top.id, top.k++);
+					if (next === undefined) continue;
+					if (!order.has(next)) {
+						order.set(next, clock);
+						low.set(next, clock++);
+						stack.push(next);
+						open.add(next);
+						frames.push({ id: next, k: 0 });
+					} else if (open.has(next)) {
+						low.set(top.id, Math.min(low.get(top.id) as number, order.get(next) as number));
+					}
+					continue;
+				}
+				frames.pop();
+				const parent = frames[frames.length - 1];
+				if (parent) {
+					low.set(parent.id, Math.min(low.get(parent.id) as number, low.get(top.id) as number));
+				}
+				if (low.get(top.id) !== order.get(top.id)) continue;
+				const members: string[] = [];
+				for (let id = stack.pop() as string; ; id = stack.pop() as string) {
+					open.delete(id);
+					component.set(id, groups.length);
+					members.push(id);
+					if (id === top.id) break;
+				}
+				groups.push(members);
+			}
+		}
+		return { component, groups };
+	}
+
+	#dispatched(id: string): readonly string[] {
+		return this.triggered.get(id) ?? [];
+	}
+
+	/** 一组互相能走到的节点往后能触发的子流程（这一批里被停止节点指向的那些）；没有时为 undefined。 */
+	#rowOf(
+		members: readonly string[],
+		own: number,
+		component: ReadonlyMap<string, number>,
+		rows: readonly (Uint32Array | undefined)[],
+		bit: ReadonlyMap<string, number>,
+		fresh: () => Uint32Array,
+		merge: (into: Uint32Array, from: Uint32Array) => void,
+		meter?: ChainMeter,
+	): Uint32Array | undefined {
+		let direct: Uint32Array | undefined;
+		const later = new Set<Uint32Array>();
+		for (const id of members) {
+			for (const sub of this.#dispatched(id)) {
+				const b = bit.get(sub);
+				if (b === undefined) continue;
+				direct ??= fresh();
+				direct[b >>> 5] = (direct[b >>> 5] as number) | (1 << (b & 31));
+			}
+			const around = [this.#next(id), ...this.#dispatched(id)];
+			for (const to of around) {
+				const c = to === undefined ? undefined : component.get(to);
+				if (c === undefined || c === own) continue;
+				const row = rows[c];
+				if (row) later.add(row);
+			}
+		}
+		if (meter) meter.visits += members.length;
+		if (!direct && later.size === 1) return [...later][0];
+		if (!direct && later.size === 0) return undefined;
+		const row = direct ?? fresh();
+		for (const from of later) merge(row, from);
+		return row;
 	}
 }
 
-/** 一条链：节点按链上顺序，和每个节点在链上的位置。 */
-interface Chain {
-	order: string[];
-	positions: Map<string, number>;
-	/** {@link ChainIndex.triggeredBefore} 第一次问的时候算出来。 */
-	reachedAt?: Map<string, number>;
-}
+/** 一批最多处理多少个被停止的子流程。 */
+export const STOP_BATCH = 1024;
+
+/** 测试用：链索引做了多少事。 */
+export type ChainMeter = {
+	visits: number;
+	words: number;
+	components: number;
+	batches: number;
+	/** 一批里向量占的字数（各批取最大）。 */
+	vectorWords: number;
+	/** 覆盖一批的大小。 */
+	batch?: number;
+};
 
 /**
  * 停止子流程节点可以停止的子流程（docs/SEMANTICS.md §4.1 第 1 条）：本链上排在它前面的异步任务节点直接触发的子流程，

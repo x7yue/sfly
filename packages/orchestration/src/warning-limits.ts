@@ -1,0 +1,30 @@
+/**
+ * 警告里的上限：
+ * - 同一个节点（或注释框）上同一种警告，最多逐条列 {@link MAX_SAME_WARNINGS} 条，再多的合并成一条；
+ * - 文字里嵌的名字最长 {@link NAME_MAX_CHARS} 个字符（写的值最长 {@link VALUE_MAX_CHARS}），超出的截断；
+ * - 「声明的输入有……」最多列 {@link DECLARED_LISTED_MAX} 个名字。
+ */
+
+/** 同一个节点（或注释框）上同一种警告逐条列出的上限。超过的合并成一条，给出的位置是被合并的第一条的位置。 */
+export const MAX_SAME_WARNINGS = 20;
+
+/** 检查时同一个节点上同一种警告最多算到这么多条就不再往下算（够 {@link limitWarnings} 判断「超过了」）。 */
+export const WARNING_GENERATION_LIMIT = MAX_SAME_WARNINGS + 2;
+
+/** 警告文字里嵌的名字（节点 ID、名称、输入名、参数名……）最多保留的字符数。 */
+export const NAME_MAX_CHARS = 80;
+
+/** 警告文字里嵌的写的值（输入的常量）最多保留的字符数。 */
+export const VALUE_MAX_CHARS = 200;
+
+/** 「声明的输入有……」最多列出的名字个数。 */
+export const DECLARED_LISTED_MAX = 30;
+
+/** 截断：超过 `max` 个字符的保留前面 `max` 个，后面加「…」（不把一对代理项拆开）。 */
+export function clipText(text: string, max: number): string {
+	if (text.length <= max) return text;
+	let end = max;
+	const last = text.charCodeAt(end - 1);
+	if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+	return `${text.slice(0, end)}…`;
+}

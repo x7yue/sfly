@@ -1,4 +1,5 @@
 import {
+	clipText,
 	describeSchema,
 	nodeNameWithId,
 	PARAM_PATH,
@@ -11,6 +12,9 @@ import type { ChainPlan } from "../engine/chain.js";
 import { maskValue, SECRET_MASK } from "../logs/secrets.js";
 import { type KnownParams, resolved, secretTexts } from "./known-params.js";
 import type { PreflightProblem } from "./preflight.js";
+
+/** 说明里「输入……应为……，实际是……」这一句最多保留的字符数。 */
+const PROBLEM_MAX_CHARS = 400;
 
 /**
  * 主链的入口参数的值从哪来（写进问题的说明）：触发请求里给的、运行预设固定的、都没有就是声明的默认值。
@@ -102,10 +106,13 @@ export function paramInputTypeProblems(
 				const expected = describeSchema(io.properties[input] ?? {});
 				// secret 的值不出现在说明里：判断照旧，只是把「实际是 …」里的值换成掩码。整个值就是 secret 值时写成 ******；
 				// secret 值夹在文字里、放在对象里经参数映射传进来时，值只是一部分，按子串打码（和机器人、Agent 名称的说明一致）。
-				const problem =
+				// 先打码再截断：被截断的位置上不会留下 secret 值的前半段。
+				const problem = clipText(
 					maskValue(actual, secrets) === SECRET_MASK
 						? `输入 ${input} 应为 ${expected}，实际是 ${SECRET_MASK}`
-						: secrets.mask(found);
+						: secrets.mask(found),
+					PROBLEM_MAX_CHARS,
+				);
 				const { where, next } = whereAndNext(known, main, name, expected, origins);
 				problems.push({
 					code: "param_input_type_mismatch",

@@ -20,5 +20,8 @@ describe("编辑器里的警告", () => {
 		};
 		expect(editorWarnings(failing)).toEqual([]);
 		expect(log).toHaveBeenCalledTimes(1);
+		// 日志只有一句话：不带错误对象（没有错误类型和调用栈），也不带错误的文字。
+		const args = log.mock.calls[0] ?? [];
+		expect(args).toEqual(["场景的警告没有算出来，编辑器里暂时不显示警告"]);
 	});
 });

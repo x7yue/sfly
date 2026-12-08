@@ -91,4 +91,18 @@ describe("asStoredJson：和 PostgreSQL 的 jsonb 读回来的一致", () => {
 		};
 		for (let i = 0; i < 300; i++) await same(make(3));
 	});
+
+	it("嵌套很深的值（对象和数组交替）也能处理，层数和叶子不变", () => {
+		const depth = 200_000;
+		let value: unknown = "leaf";
+		for (let i = 0; i < depth; i++) value = i % 2 === 0 ? { bb: value, a: i } : [value, -0];
+		let stored = asStoredJson(value);
+		let seen = 0;
+		while (typeof stored === "object" && stored !== null) {
+			stored = Array.isArray(stored) ? stored[0] : (stored as Record<string, unknown>).bb;
+			seen++;
+		}
+		expect(seen).toBe(depth);
+		expect(stored).toBe("leaf");
+	});
 });

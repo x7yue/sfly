@@ -1,4 +1,4 @@
-import { diffDocuments, warningIdentity as warningKey } from "@sfly/orchestration";
+import { diffDocuments, limitWarnings, warningIdentity as warningKey } from "@sfly/orchestration";
 import {
 	type CheckedWarningView,
 	type DocumentDiffView,
@@ -10,7 +10,6 @@ import {
 import type { Db, Tx } from "../db/database.js";
 import { presetInvalidatedWarnings } from "../presets/preset-invalidation.js";
 import type { ProjectId } from "../projects/project-id.js";
-import { serializeError } from "../util/safe-error.js";
 import { checkDocument } from "./document-checks.js";
 import { secretRefUnknownWarnings } from "./secret-defaults.js";
 
@@ -32,11 +31,12 @@ export async function versionWarnings(
 	previous: StoredOrchestrationDocument | undefined,
 	secrets: ReadonlySet<string>,
 ): Promise<DocumentWarningView[]> {
-	return [
+	// 合在一起再限一次：同一个节点上同一种警告逐条列的条数有上限（文档检查那一份已经限过，这里补上另外两类）。
+	return limitWarnings([
 		...(await checkDocument(db, project, document, session)),
 		...(await presetInvalidatedWarnings(db, orchestrationId, previous, document)),
 		...secretRefUnknownWarnings(document, secrets),
-	];
+	]);
 }
 
 /** 记一条错误日志的地方（请求的 `log`）。 */
@@ -44,15 +44,27 @@ export interface ErrorLog {
 	error(fields: unknown, message: string): void;
 }
 
+/** 警告算不出来时记日志的位置：版本已经存下（保存、恢复、复制、局部编辑提交之后），还是还没存（局部编辑提交之前的检查）。 */
+export type WarningStage = "saved" | "unsaved";
+
+const FAILED_TEXT: Record<WarningStage, string> = {
+	saved: "版本已经保存，它的警告没有算出来",
+	unsaved: "版本还没有保存，这一步的警告没有算出来",
+};
+
 /**
- * 已经存下的版本的警告（保存、恢复、复制、局部编辑提交之后）：警告只是提示，算不出来时记日志、给空的列表，
- * 版本已经存下，响应照常是成功的；不能因为提示算不出来，让一份已经存下的文档回错误。
+ * 警告只是提示：算不出来时记日志、给空的列表，响应照常是成功的；不能因为提示算不出来，让一份已经存下的文档回错误。
+ * 日志只记发生在哪一步（`stage`）；请求的 `log` 带着请求编号，对得上同一个请求的其他日志。
  */
-export async function savedWarnings<T>(log: ErrorLog, compute: () => Promise<T[]>): Promise<T[]> {
+export async function savedWarnings<T>(
+	log: ErrorLog,
+	compute: () => Promise<T[]>,
+	stage: WarningStage = "saved",
+): Promise<T[]> {
 	try {
 		return await compute();
-	} catch (error) {
-		log.error(serializeError(error), "版本已经保存，但它的警告没有算出来");
+	} catch {
+		log.error({ stage }, FAILED_TEXT[stage]);
 		return [];
 	}
 }
@@ -81,10 +93,10 @@ async function flagExistingWarnings(
 	secrets: ReadonlySet<string>,
 ): Promise<CheckedWarningView[]> {
 	const before = previous
-		? [
+		? limitWarnings([
 				...(await checkDocument(db, project, previous, session)),
 				...secretRefUnknownWarnings(previous, secrets),
-			]
+			])
 		: [];
 	const remaining = new Map<string, number>();
 	for (const w of before) remaining.set(warningKey(w), (remaining.get(warningKey(w)) ?? 0) + 1);
@@ -111,25 +123,37 @@ export async function versionCheck(
 	previous: StoredOrchestrationDocument | undefined,
 	diffBase: StoredOrchestrationDocument,
 	secrets: ReadonlySet<string>,
-	/** 版本已经存下（局部编辑提交之后）时给：警告算不出来按 {@link savedWarnings} 处理。 */
-	saved?: ErrorLog,
+	/** 给了：警告算不出来时按 {@link savedWarnings}（还没保存的那一步）处理。 */
+	tolerant?: ErrorLog,
 ): Promise<VersionCheckView> {
-	const checked = async () => {
-		const warnings = await versionWarnings(
-			db,
-			project,
-			session,
-			orchestrationId,
-			document,
-			previous,
-			secrets,
-		);
-		return flagExistingWarnings(db, project, session, warnings, previous, secrets);
-	};
+	const checked = () =>
+		checkedWarnings(db, project, session, orchestrationId, document, previous, secrets);
 	return {
-		warnings: saved ? await savedWarnings(saved, checked) : await checked(),
+		warnings: tolerant ? await savedWarnings(tolerant, checked, "unsaved") : await checked(),
 		diff: versionDiff(diffBase, document),
 	};
+}
+
+/** {@link versionCheck} 的警告部分：新文档的警告，每条带 `existing`。 */
+export async function checkedWarnings(
+	db: Db | Tx,
+	project: ProjectId,
+	session: string | null,
+	orchestrationId: string,
+	document: StoredOrchestrationDocument,
+	previous: StoredOrchestrationDocument | undefined,
+	secrets: ReadonlySet<string>,
+): Promise<CheckedWarningView[]> {
+	const warnings = await versionWarnings(
+		db,
+		project,
+		session,
+		orchestrationId,
+		document,
+		previous,
+		secrets,
+	);
+	return flagExistingWarnings(db, project, session, warnings, previous, secrets);
 }
 
 /** 这次改动新带进来的警告（`strict` 和 `sfly scenario check` 的退出码只看它们）。 */

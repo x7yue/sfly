@@ -62,8 +62,10 @@ export function planRun(
 	const starts = document.nodes.filter(
 		(n): n is EntryNode | SubflowEntryNode => n.kind === "entry" || n.kind === "subflow_entry",
 	);
+	// 连线按两端整理好，所有起点共用。
+	const index = indexChains(document);
 	for (const start of starts) {
-		const plan = planChain(document, start, options.allowRemoved ?? false);
+		const plan = planChain(document, start, options.allowRemoved ?? false, index);
 		if ("errors" in plan) errors.push(...plan.errors);
 		else chains.set(start.id, plan);
 	}
@@ -73,16 +75,22 @@ export function planRun(
 		if (dispatch.has(edge.from)) errors.push(`node ${edge.from} has more than one dispatch edge`);
 		dispatch.set(edge.from, edge.to);
 	}
+	// 按 ID 找节点：重复的 ID 取第一个（和逐个 `find` 一样）。
+	const firstById = new Map<string, StoredNode>();
+	for (const node of document.nodes) if (!firstById.has(node.id)) firstById.set(node.id, node);
 	for (const node of document.nodes) {
 		if (node.kind !== "async") continue;
 		const target = dispatch.get(node.id);
-		if (!target || document.nodes.find((n) => n.id === target)?.kind !== "subflow_entry") {
+		if (!target || firstById.get(target)?.kind !== "subflow_entry") {
 			errors.push(`node ${node.id}: async task node must dispatch to a subflow entry node`);
 		}
 	}
 	for (const node of document.nodes) {
 		if (node.kind !== "stop_subflow") continue;
-		if (document.nodes.find((n) => n.id === node.subflow)?.kind !== "subflow_entry") {
+		if (
+			(node.subflow === undefined ? undefined : firstById.get(node.subflow))?.kind !==
+			"subflow_entry"
+		) {
 			errors.push(`node ${node.id}: stop subflow node must select a subflow entry node`);
 		}
 	}
@@ -97,8 +105,9 @@ function planChain(
 	document: StoredOrchestrationDocument,
 	entry: EntryNode | SubflowEntryNode,
 	allowRemoved = false,
+	index: ChainIndex = indexChains(document),
 ): ChainPlan | { errors: string[] } {
-	const walked = walkChain(document, entry, allowRemoved);
+	const walked = walkChain(document, entry, allowRemoved, index);
 	return "errors" in walked ? walked : { entry, nodes: walked.nodes };
 }
 
@@ -110,29 +119,44 @@ export function chainsForReading(
 	document: StoredOrchestrationDocument,
 ): ReadonlyMap<string, readonly StoredNode[]> | undefined {
 	const chains = new Map<string, readonly StoredNode[]>();
+	const index = indexChains(document);
 	for (const start of document.nodes) {
 		if (start.kind !== "entry" && start.kind !== "subflow_entry") continue;
-		const walked = walkChain(document, start, true);
+		const walked = walkChain(document, start, true, index);
 		if ("errors" in walked) return undefined;
 		chains.set(start.id, walked.nodes);
 	}
 	return chains;
 }
 
-function walkChain(
-	document: StoredOrchestrationDocument,
-	entry: EntryNode | SubflowEntryNode,
-	allowRemoved: boolean,
-): { nodes: StoredNode[] } | { errors: string[] } {
-	const errors: string[] = [];
+/** 排链用的索引：按 ID 找节点（重复的 ID 取最后一个）、每个节点的链上出线和入线个数。 */
+interface ChainIndex {
+	byId: ReadonlyMap<string, StoredNode>;
+	outgoing: ReadonlyMap<string, readonly string[]>;
+	incoming: ReadonlyMap<string, number>;
+}
+
+function indexChains(document: StoredOrchestrationDocument): ChainIndex {
 	const byId = new Map(document.nodes.map((n) => [n.id, n]));
 	const outgoing = new Map<string, string[]>();
 	const incoming = new Map<string, number>();
 	for (const edge of document.edges) {
 		if (edge.kind !== "chain") continue;
-		outgoing.set(edge.from, [...(outgoing.get(edge.from) ?? []), edge.to]);
+		const list = outgoing.get(edge.from);
+		if (list) list.push(edge.to);
+		else outgoing.set(edge.from, [edge.to]);
 		incoming.set(edge.to, (incoming.get(edge.to) ?? 0) + 1);
 	}
+	return { byId, outgoing, incoming };
+}
+
+function walkChain(
+	document: StoredOrchestrationDocument,
+	entry: EntryNode | SubflowEntryNode,
+	allowRemoved: boolean,
+	{ byId, outgoing, incoming }: ChainIndex,
+): { nodes: StoredNode[] } | { errors: string[] } {
+	const errors: string[] = [];
 
 	const nodes: StoredNode[] = [];
 	const seen = new Set<string>();
@@ -147,7 +171,7 @@ function walkChain(
 		if ((incoming.get(current.id) ?? 0) > (current === entry ? 0 : 1)) {
 			errors.push(`node ${current.id} has more than one incoming chain edge`);
 		}
-		const next: string[] = outgoing.get(current.id) ?? [];
+		const next: readonly string[] = outgoing.get(current.id) ?? [];
 		if (next.length > 1) {
 			errors.push(`node ${current.id} has more than one outgoing chain edge`);
 			break;

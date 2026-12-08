@@ -13,6 +13,7 @@ import {
 } from "./annotation-warnings.js";
 import { type FeishuBotWarning, feishuBotInputWarnings } from "./feishu-bots.js";
 import { type InputWarning, inputWarnings } from "./inputs.js";
+import { described, type MessagePart, messagePartsOf } from "./message-parts.js";
 import {
 	type PackageCatalog,
 	packageWarnings,
@@ -23,6 +24,7 @@ import {
 import { type RemovedNodeWarning, removedNodeWarnings } from "./removed-nodes.js";
 import { type RunStateWarning, runStateWarnings } from "./run-state-references.js";
 import { type StructureWarning, structureWarnings } from "./structure.js";
+import { MAX_SAME_WARNINGS } from "./warning-limits.js";
 
 /** 指着节点或整个场景的警告：没有 `annotation_id`，和注释框的警告（`AnnotationWarning`）区分开。 */
 type NodeWarning = (
@@ -60,7 +62,7 @@ export function documentWarnings(
 		nodeAgents?: boolean;
 	} = {},
 ): OrchestrationWarning[] {
-	return [
+	return limitWarnings([
 		...structureWarnings(doc),
 		...packageWarnings(doc, catalog),
 		...referenceWarnings(doc, catalog),
@@ -72,7 +74,52 @@ export function documentWarnings(
 		...subflowParamWarnings(doc),
 		...removedNodeWarnings(doc),
 		...annotationWarnings(doc),
-	];
+	]);
+}
+
+/** 合并后的那一条警告文字末尾的说明。 */
+const MERGED_NOTE = `（同一处的这类警告超过 ${MAX_SAME_WARNINGS} 条，这一条代表它和后面没有逐条列出的）`;
+
+/**
+ * 同一个节点（或注释框）上同一种警告最多逐条列 {@link MAX_SAME_WARNINGS} 条；超过的从第 {@link MAX_SAME_WARNINGS} + 1 条起
+ * 合并成一条：位置（`node_id`、`input`、`target`、`annotation_id`）是被合并的第一条的，文字是它的文字加上
+ * 一句说明（文字里的名字各段保持原样，界面照常按段显示）。种类不变，按种类或位置跳转的做法不受影响。
+ * 合并后这一处正好 {@link MAX_SAME_WARNINGS} + 1 条，再过一遍不会变（刚好 {@link MAX_SAME_WARNINGS} + 1 条的本来就不合并：
+ * 合并了也是 {@link MAX_SAME_WARNINGS} + 1 条）。顺序：保留的和合并后的那一条仍在原来的位置。
+ */
+export function limitWarnings<
+	W extends {
+		code: string;
+		message: string;
+		node_id?: string | undefined;
+		annotation_id?: string | undefined;
+	},
+>(warnings: readonly W[]): W[] {
+	const total = new Map<string, number>();
+	const keyOf = (w: W) => JSON.stringify([w.code, w.node_id ?? null, w.annotation_id ?? null]);
+	for (const w of warnings) {
+		const key = keyOf(w);
+		total.set(key, (total.get(key) ?? 0) + 1);
+	}
+	const seen = new Map<string, number>();
+	const result: W[] = [];
+	for (const w of warnings) {
+		const key = keyOf(w);
+		// 刚好多一条的不合并（合并了也是这么多条）。
+		if ((total.get(key) as number) <= MAX_SAME_WARNINGS + 1) {
+			result.push(w);
+			continue;
+		}
+		const index = seen.get(key) ?? 0;
+		seen.set(key, index + 1);
+		if (index < MAX_SAME_WARNINGS) result.push(w);
+		else if (index === MAX_SAME_WARNINGS) {
+			const { message: _message, ...location } = w;
+			const parts: MessagePart[] = [...messagePartsOf(w), MERGED_NOTE];
+			result.push(described(location, parts) as unknown as W);
+		}
+	}
+	return result;
 }
 
 /**

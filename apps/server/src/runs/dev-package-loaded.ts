@@ -1,4 +1,4 @@
-import { nodeNameWithId } from "@sfly/orchestration";
+import { clipText, messageText, NAME_MAX_CHARS, nodeNameParts } from "@sfly/orchestration";
 import { DEV_VERSION, type StoredOrchestrationDocument } from "@sfly/schema";
 import { agentsInProject } from "../agents/project-agents.js";
 import type { Db, Tx } from "../db/database.js";
@@ -27,16 +27,26 @@ function devPackageProblems(
 	loaded: LoadedDevPackages,
 ): PreflightProblem[] {
 	const problems: PreflightProblem[] = [];
+	const clip = (name: string) => clipText(name, NAME_MAX_CHARS);
+	// 每个包：加载了它的在线 Agent 的名称（排好序）。判断过的节点所在的 Agent 一定不在里面。
+	const loaders = new Map<string, string[]>();
+	const loadersOf = (pkg: string) => {
+		let names = loaders.get(pkg);
+		if (!names) {
+			names = [];
+			for (const [name, packages] of loaded) if (packages.has(pkg)) names.push(name);
+			names.sort();
+			loaders.set(pkg, names);
+		}
+		return names;
+	};
 	for (const node of doc.nodes) {
 		if (node.kind !== "package" || doc.packages[node.package] !== DEV_VERSION) continue;
 		const agent = agentFor(doc, node);
 		const here = loaded.get(agent);
 		if (here === undefined || here.has(node.package)) continue;
-		const others = [...loaded]
-			.filter(([name, packages]) => name !== agent && packages.has(node.package))
-			.map(([name]) => name)
-			.sort();
-		const listed = others.slice(0, LISTED_LOADERS).join("、");
+		const others = loadersOf(node.package);
+		const listed = others.slice(0, LISTED_LOADERS).map(clip).join("、");
 		const alternative =
 			others.length === 0
 				? ""
@@ -45,7 +55,7 @@ function devPackageProblems(
 					}`;
 		problems.push({
 			code: "dev_package_not_loaded",
-			message: `节点 ${nodeNameWithId(node)} 用的是开发版本 ${node.package}@${DEV_VERSION}，但它派发到的 Agent ${agent} 没有加载：在 ${agent} 所在的机器上、节点包源码目录下运行 sfly dev 加载它${alternative}`,
+			message: `节点 ${messageText(nodeNameParts(node))} 用的是开发版本 ${clip(node.package)}@${DEV_VERSION}，但它派发到的 Agent ${clip(agent)} 没有加载：在 ${clip(agent)} 所在的机器上、节点包源码目录下运行 sfly dev 加载它${alternative}`,
 			node_id: node.id,
 		});
 	}
