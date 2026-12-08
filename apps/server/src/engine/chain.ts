@@ -129,11 +129,15 @@ export function chainsForReading(
 	return chains;
 }
 
-/** 排链用的索引：按 ID 找节点（重复的 ID 取最后一个）、每个节点的链上出线和入线个数。 */
+/**
+ * 排链用的索引：按 ID 找节点（重复的 ID 取最后一个）、每个节点的链上出线和入线个数，
+ * 以及已经排进某条链的节点（节点 ID → 那条链的起点）。
+ */
 interface ChainIndex {
 	byId: ReadonlyMap<string, StoredNode>;
 	outgoing: ReadonlyMap<string, readonly string[]>;
 	incoming: ReadonlyMap<string, number>;
+	walked: Map<string, string>;
 }
 
 function indexChains(document: StoredOrchestrationDocument): ChainIndex {
@@ -147,26 +151,35 @@ function indexChains(document: StoredOrchestrationDocument): ChainIndex {
 		else outgoing.set(edge.from, [edge.to]);
 		incoming.set(edge.to, (incoming.get(edge.to) ?? 0) + 1);
 	}
-	return { byId, outgoing, incoming };
+	return { byId, outgoing, incoming, walked: new Map() };
 }
 
 function walkChain(
 	document: StoredOrchestrationDocument,
 	entry: EntryNode | SubflowEntryNode,
 	allowRemoved: boolean,
-	{ byId, outgoing, incoming }: ChainIndex,
+	{ byId, outgoing, incoming, walked }: ChainIndex,
 ): { nodes: StoredNode[] } | { errors: string[] } {
 	const errors: string[] = [];
 
 	const nodes: StoredNode[] = [];
-	const seen = new Set<string>();
 	let current: StoredNode | undefined = entry;
 	while (current) {
-		if (seen.has(current.id)) {
+		const earlier = walked.get(current.id);
+		if (earlier === entry.id) {
 			errors.push(`chain contains a cycle at node ${current.id}`);
 			break;
 		}
-		seen.add(current.id);
+		// 别的起点已经走过这个节点：从这里往后的节点和问题已经由那条链报告过，不再重复走。
+		// 多条链走到同一个节点时，那个节点有不止一条入线，已经在第一次走到时报告。
+		// 这个起点自己有入线时（它在别的链上）在下面单独报告。
+		if (earlier !== undefined) {
+			if (current === entry && (incoming.get(current.id) ?? 0) > 0) {
+				errors.push(`node ${current.id} has more than one incoming chain edge`);
+			}
+			break;
+		}
+		walked.set(current.id, entry.id);
 		nodes.push(current);
 		if ((incoming.get(current.id) ?? 0) > (current === entry ? 0 : 1)) {
 			errors.push(`node ${current.id} has more than one incoming chain edge`);

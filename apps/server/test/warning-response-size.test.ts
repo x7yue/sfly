@@ -29,7 +29,6 @@ const documentOf = (nodes: Json[], edges: Json[]) => ({
 	packages: { demo: "1.0.0", wide: "1.0.0", req: "1.0.0", multi: "1.0.0" },
 });
 
-/** 节点 ID 很长、每个节点带很多输入。 */
 function longIds() {
 	const { nodes, edges } = chained(
 		Array.from({ length: 30 }, (_, i) => ({
@@ -48,7 +47,6 @@ function longIds() {
 	return documentOf(nodes, edges);
 }
 
-/** 很多节点停止同一个名字很长的子流程。 */
 function longSubflowName() {
 	const { nodes, edges } = chained(
 		Array.from({ length: 200 }, (_, i) => ({ id: `x${i}`, kind: "stop_subflow", subflow: "sf" })),
@@ -57,7 +55,6 @@ function longSubflowName() {
 	return documentOf(nodes, edges);
 }
 
-/** 节点类型声明了很多输入（名字很长），文档里每个节点又写了很多没有声明的输入。 */
 function manyDeclared() {
 	const { nodes, edges } = chained(
 		Array.from({ length: 30 }, (_, i) => ({
@@ -71,7 +68,6 @@ function manyDeclared() {
 	return documentOf(nodes, edges);
 }
 
-/** 声明的输入名很长、用的是汉字，文档里只有一个节点，没声明的输入很多。 */
 function multiByteDeclared() {
 	const { nodes, edges } = chained([
 		{
@@ -85,7 +81,6 @@ function multiByteDeclared() {
 	return documentOf(nodes, edges);
 }
 
-/** 节点类型有很多必填的输入，文档里的节点什么也没写。 */
 function manyRequired() {
 	const { nodes, edges } = chained(
 		Array.from({ length: 100 }, (_, i) => ({
@@ -150,14 +145,14 @@ describe("警告很多、名称很长的文档", () => {
 		await cp?.close();
 	});
 
-	const constructions: [string, () => Json][] = [
-		["节点 ID 很长、节点带很多输入", longIds],
-		["很多节点引用同一个名字很长的子流程", longSubflowName],
-		["类型声明了很多输入、文档里又有很多没声明的输入", manyDeclared],
-		["类型声明的输入名很长、用的是汉字", multiByteDeclared],
-		["类型有很多必填的输入、文档里的节点什么也没写", manyRequired],
+	const cases: [string, () => Json][] = [
+		["情形一", longIds],
+		["情形二", longSubflowName],
+		["情形三", manyDeclared],
+		["情形四", multiByteDeclared],
+		["情形五", manyRequired],
 	];
-	for (const [name, build] of constructions) {
+	for (const [name, build] of cases) {
 		it(`${name}：警告合并成摘要，名称和名单只显示一部分，保存、检查、预检照常完成`, async () => {
 			const document = build();
 			const size = bytesOf(document);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { editDistance } from "../src/edit-distance.js";
 
-/** 另一种写法：整张表的动态规划（相邻颠倒算一次改动），结果截到 max + 1。 */
+/** 另一种写法（相邻颠倒算一次改动），结果截到 max + 1。 */
 function full(a: string, b: string, max: number): number {
 	const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) =>
 		Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)),
@@ -32,7 +32,7 @@ function rng(seed: number) {
 }
 
 describe("名字的编辑距离", () => {
-	it("随机的短名字上，和整张表的算法一致", () => {
+	it("随机的短名字上，和另一种写法的结果一致", () => {
 		const next = rng(7);
 		const letters = "abc";
 		const word = () =>

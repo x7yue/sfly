@@ -4,7 +4,7 @@ import { jsonBytes } from "@sfly/schema";
 import type { RunPlan } from "../engine/chain.js";
 import { secretSetUncached } from "../logs/secrets.js";
 import { withPresetSecrets } from "../presets/preset-view.js";
-import { knownParams } from "./known-params.js";
+import { type KnownMeter, knownParams } from "./known-params.js";
 import type { PreflightProblem } from "./preflight.js";
 import { fixedSecretSizeProblem, secretSizeProblem, secretValueList } from "./secret-size.js";
 import type { TriggerPreset } from "./withheld-secrets.js";
@@ -44,9 +44,12 @@ export async function secretSizePreflight(
 	{
 		plan,
 		presets,
+		meter,
 	}: {
 		plan: RunPlan;
 		presets: readonly TriggerPreset[];
+		/** 测试用：算了多少。 */
+		meter?: KnownMeter;
 	},
 	budget: ResolveBudget,
 ): Promise<{
@@ -57,12 +60,12 @@ export async function secretSizePreflight(
 	const declared = [...plan.chains.values()].some((c) => c.entry.params.some((d) => d.secret));
 	if (!declared && presets.every((p) => p.secrets.size === 0)) return none;
 
-	const fixed = fixedSecretSizeProblem(plan, budget);
+	const fixed = fixedSecretSizeProblem(plan, budget, meter);
 	if (fixed) return { problems: [fixed], warnings: [] };
 
 	const declarations = plan.main.entry.params;
 	const defaults = Object.fromEntries(declarations.map((d) => [d.name, d.default ?? null]));
-	const defaultChains = knownParams(plan, defaults, budget);
+	const defaultChains = knownParams(plan, defaults, budget, meter);
 	const defaultValues = secretValueList(defaultChains);
 	// 算出来的 secret 值和只用默认值时完全相同的预设：用它们触发用的也是这些默认值，默认值的警告对它们同样适用。
 	const sameAsDefaults: string[] = [];
@@ -73,7 +76,7 @@ export async function secretSizePreflight(
 		// 预设里引用了项目密钥的参数在这里同样是 secret：密钥的值算进合计，也列进来源。
 		if (!chargePresetValues(budget, preset.values)) break;
 		const marked = withPresetSecrets(plan, preset.secrets);
-		const chains = knownParams(marked, { ...defaults, ...preset.values }, budget);
+		const chains = knownParams(marked, { ...defaults, ...preset.values }, budget, meter);
 		const values = secretValueList(chains);
 		if (isDeepStrictEqual(values, defaultValues)) {
 			sameAsDefaults.push(preset.id);

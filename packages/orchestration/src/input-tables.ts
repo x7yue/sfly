@@ -14,6 +14,7 @@ interface Table {
 	typedSets: Map<string, ReadonlySet<string>>;
 	typedRanks: Map<string, ReadonlyMap<string, number>>;
 	requiredTyped: Map<string, readonly string[]>;
+	requiredExcept: Map<string, readonly string[]>;
 	required?: ReadonlySet<string>;
 }
 
@@ -27,6 +28,7 @@ function tableOf(io: Io): Table {
 			typedSets: new Map(),
 			typedRanks: new Map(),
 			requiredTyped: new Map(),
+			requiredExcept: new Map(),
 		};
 		tables.set(io, table);
 	}
@@ -96,6 +98,18 @@ export function requiredInputsOfType(io: Io, type: string): readonly string[] {
 		const required = requiredInputSet(io);
 		names = inputsOfType(io, type).filter((name) => required.has(name));
 		table.requiredTyped.set(type, names);
+	}
+	return names;
+}
+
+/** 必填的输入里，不是某个扩展类型的那些（按声明的顺序）。 */
+export function requiredInputsExceptType(io: Io, type: string): readonly string[] {
+	const table = tableOf(io);
+	let names = table.requiredExcept.get(type);
+	if (!names) {
+		const typed = inputSetOfType(io, type);
+		names = (io.required ?? []).filter((name) => !typed.has(name));
+		table.requiredExcept.set(type, names);
 	}
 	return names;
 }

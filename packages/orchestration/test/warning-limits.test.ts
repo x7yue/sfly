@@ -1,11 +1,13 @@
 import { OrchestrationDocument } from "@sfly/schema";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	clipText,
 	DECLARED_LISTED_MAX,
+	DOCUMENT_WARNING_CODES,
 	documentWarnings,
 	limitWarnings,
 	MAX_SAME_WARNINGS,
+	mergedCount,
 	messagePartsOf,
 	NAME_MAX_CHARS,
 	type NodeTypeIo,
@@ -103,6 +105,144 @@ describe("同一处的同一种警告很多时", () => {
 	});
 });
 
+describe("名字很长、警告很多时的处理", () => {
+	it("警告很多、节点 ID 很长：合并后的结果不变，处理正常完成", () => {
+		const id = "n".repeat(100_000);
+		const input = [
+			...DOCUMENT_WARNING_CODES.flatMap((code) =>
+				Array.from({ length: MAX_SAME_WARNINGS + 5 }, (_, i) => warn(code, id, `${code} ${i}`)),
+			),
+			...DOCUMENT_WARNING_CODES.map((code) => warn(code, "short")),
+		];
+		const stringify = JSON.stringify;
+		let generated = 0;
+		const spy = vi.spyOn(JSON, "stringify").mockImplementation((...args) => {
+			const text = (stringify as (...a: unknown[]) => string)(...args);
+			generated += text?.length ?? 0;
+			return text;
+		});
+		let out: ReturnType<typeof limitWarnings<(typeof input)[number]>>;
+		try {
+			out = limitWarnings(input);
+		} finally {
+			spy.mockRestore();
+		}
+		// 处理中生成的文字量和文档大小同一个数量级。
+		expect(generated / id.length).toBeLessThan(5);
+		// 每种警告留前面的一部分加合并的一条；别的节点的不受影响。
+		expect(out.filter((w) => w.node_id === id)).toHaveLength(
+			DOCUMENT_WARNING_CODES.length * (MAX_SAME_WARNINGS + 1),
+		);
+		expect(out.filter((w) => w.node_id === "short")).toHaveLength(DOCUMENT_WARNING_CODES.length);
+	});
+
+	it("合并后的那一条记着它代表几条，没合并的和复制出来的都算一条", () => {
+		const input = Array.from({ length: MAX_SAME_WARNINGS + 7 }, (_, i) => warn("x", "a", `${i}`));
+		const out = limitWarnings(input);
+		expect(mergedCount(out[MAX_SAME_WARNINGS] as object)).toBe(7);
+		expect(mergedCount(out[0] as object)).toBe(1);
+		expect(mergedCount({ ...(out[MAX_SAME_WARNINGS] as object) })).toBe(1);
+		// 合并过的再和别的一起合并：代表的条数累加。
+		const again = limitWarnings([
+			...out,
+			...Array.from({ length: 3 }, (_, i) => warn("x", "a", `+${i}`)),
+		]);
+		expect(again).toHaveLength(MAX_SAME_WARNINGS + 1);
+		expect(mergedCount(again[MAX_SAME_WARNINGS] as object)).toBe(7 + 3);
+	});
+});
+
+describe("节点包和子流程声明的名字、类型很长时", () => {
+	const LONG = 20_000;
+	const longNames = (prefix: string, count: number) =>
+		Array.from({ length: count }, (_, i) => `${prefix.repeat(LONG)}${i}`);
+
+	const nodesOf = (count: number, inputs?: Record<string, unknown>) =>
+		chained(
+			Array.from({ length: count }, (_, i) => ({
+				id: `p${i}`,
+				kind: "package",
+				package: "demo",
+				node: "fetch",
+				...(inputs ? { inputs } : {}),
+			})),
+		);
+	const typeOf = (inputs: Record<string, unknown>): NodeTypeIo => ({
+		name: "fetch",
+		inputs: { type: "object", ...inputs } as never,
+		outputs: { type: "object", properties: { body: {} } },
+	});
+	const ratio = (doc: ReturnType<typeof make>, catalog: PackageCatalog) =>
+		bytes(documentWarnings(doc, catalog, { agents: new Set(["a"]) })) / bytes(doc);
+
+	it("必填的输入名很长时：警告里的输入名只留前面一段", () => {
+		const names = longNames("r", 30);
+		const type = typeOf({
+			properties: Object.fromEntries(names.map((name) => [name, { type: "string" }])),
+			required: names,
+		});
+		const { nodes, edges } = nodesOf(50);
+		const found = documentWarnings(make(nodes, edges), catalogOf(type), { agents: new Set(["a"]) });
+		const mine = found.filter((w) => w.code === "input_required" && w.node_id === "p0");
+		expect(mine).toHaveLength(MAX_SAME_WARNINGS + 1);
+		for (const w of mine)
+			expect((w as { input: string }).input.length).toBeLessThanOrEqual(NAME_MAX_CHARS + 1);
+		expect(ratio(make(nodes, edges), catalogOf(type))).toBeLessThanOrEqual(MAX_RATIO);
+	});
+
+	it("要接运行状态的输入名很长时：警告里的输入名只留前面一段", () => {
+		const names = longNames("s", 30);
+		const run = { type: "object", "x-sfly-type": "run_state" };
+		const type = typeOf({
+			properties: Object.fromEntries(names.map((name) => [name, run])),
+			required: names,
+		});
+		const { nodes, edges } = nodesOf(50);
+		const found = documentWarnings(make(nodes, edges), catalogOf(type), { agents: new Set(["a"]) });
+		const mine = found.filter((w) => w.code === "input_run_state_missing" && w.node_id === "p0");
+		expect(mine).toHaveLength(MAX_SAME_WARNINGS + 1);
+		for (const w of mine)
+			expect((w as { input: string }).input.length).toBeLessThanOrEqual(NAME_MAX_CHARS + 1);
+		expect(ratio(make(nodes, edges), catalogOf(type))).toBeLessThanOrEqual(MAX_RATIO);
+	});
+
+	it("声明的类型很长时：说明里的类型只留前面一段", () => {
+		const choices = Array.from({ length: 5000 }, (_, i) => `choice${i}`);
+		const names = Array.from({ length: 25 }, (_, i) => `a${i}`);
+		const type = typeOf({
+			properties: Object.fromEntries(names.map((name) => [name, { enum: choices }])),
+		});
+		const { nodes, edges } = nodesOf(30, Object.fromEntries(names.map((name) => [name, "none"])));
+		const found = documentWarnings(make(nodes, edges), catalogOf(type), { agents: new Set(["a"]) });
+		const mine = found.filter((w) => w.code === "input_type_mismatch" && w.node_id === "p0");
+		expect(mine).toHaveLength(MAX_SAME_WARNINGS + 1);
+		for (const w of mine) expect(w.message.length).toBeLessThan(VALUE_MAX_CHARS * 3);
+		expect(ratio(make(nodes, edges), catalogOf(type))).toBeLessThanOrEqual(MAX_RATIO);
+	});
+
+	it("子流程声明的必填参数名很长时：警告里的参数名只留前面一段", () => {
+		const names = longNames("p", 5);
+		const { nodes, edges } = chained(
+			Array.from({ length: 100 }, (_, i) => ({ id: `s${i}`, kind: "async", params: {} })),
+		);
+		nodes.push({
+			id: "sf",
+			kind: "subflow_entry",
+			name: "子流程",
+			params: names.map((name) => ({ name, type: "string", required: true })),
+		});
+		for (let i = 0; i < 100; i++) edges.push({ from: `s${i}`, to: "sf", kind: "dispatch" });
+		const doc = make(nodes, edges);
+		const found = documentWarnings(doc, new Map() as PackageCatalog);
+		const mine = found.filter((w) => w.code === "subflow_param_missing" && w.node_id === "s0");
+		expect(mine).toHaveLength(names.length);
+		for (const w of mine)
+			expect((w as { input: string }).input.length).toBeLessThanOrEqual(NAME_MAX_CHARS + 1);
+		// 警告里的参数名只留前面一段，响应大小和文档大小同一个数量级。
+		expect(bytes(found) / bytes(doc)).toBeLessThanOrEqual(30);
+	});
+});
+
 describe("警告里嵌的名字", () => {
 	it("不超过上限的原样写出，超过的截断并加省略号", () => {
 		expect(clipText("a".repeat(NAME_MAX_CHARS), NAME_MAX_CHARS)).toBe("a".repeat(NAME_MAX_CHARS));
@@ -113,7 +253,7 @@ describe("警告里嵌的名字", () => {
 		expect(VALUE_MAX_CHARS).toBeGreaterThan(NAME_MAX_CHARS);
 	});
 
-	it("很长的节点 ID：文字里只留前面一段，`node_id` 字段仍是完整的 ID", () => {
+	it("节点 ID 很长时：文字里只留前面一段，`node_id` 字段仍是完整的 ID", () => {
 		const id = "n".repeat(NAME_MAX_CHARS * 4);
 		const { nodes, edges } = chained([
 			{ id, kind: "package", package: "demo", node: "fetch", inputs: { missing: "x" } },
@@ -150,7 +290,7 @@ describe("子流程重名", () => {
 			expect(w.message).toBe("子流程名称「同名」重复（子流程入口节点 s0、s1、s2）");
 	});
 
-	it("重名的很多时，名单只列前面一部分并写明一共几个；警告码和位置不变", () => {
+	it("重名的很多时：名单只列前面一部分并写明一共几个；警告码和位置不变", () => {
 		const total = DECLARED_LISTED_MAX * 4;
 		const found = duplicates(total);
 		expect(found).toHaveLength(total);
@@ -162,8 +302,7 @@ describe("子流程重名", () => {
 	});
 });
 
-describe("警告很多、名称很长时", () => {
-	/** 文档里一个节点带很多输入，节点 ID 很长。 */
+describe("名称很长、警告很多时的响应", () => {
 	function longIds() {
 		const { nodes, edges } = chained(
 			Array.from({ length: 30 }, (_, i) => ({
@@ -182,7 +321,6 @@ describe("警告很多、名称很长时", () => {
 		return { doc: make(nodes, edges), catalog: catalogOf(fetchType(["url"])) };
 	}
 
-	/** 很多节点停止同一个名字很长的子流程。 */
 	function longSubflowName() {
 		const { nodes, edges } = chained(
 			Array.from({ length: 200 }, (_, i) => ({ id: `x${i}`, kind: "stop_subflow", subflow: "sf" })),
@@ -191,7 +329,6 @@ describe("警告很多、名称很长时", () => {
 		return { doc: make(nodes, edges), catalog: new Map() as PackageCatalog };
 	}
 
-	/** 节点类型声明了很多输入（名字很长），文档里每个节点又写了很多没有声明的输入。 */
 	function manyDeclared(declaredNames?: string[], nodeCount = 30) {
 		const names = declaredNames ?? Array.from({ length: 100 }, (_, i) => `${i}`);
 		const { nodes, edges } = chained(
@@ -209,7 +346,6 @@ describe("警告很多、名称很长时", () => {
 		};
 	}
 
-	/** 声明的输入名很长、用的是占多个字节的字符；文档里只有一个节点。 */
 	function multiByteDeclared(char: string) {
 		const names = Array.from(
 			{ length: 100 },
@@ -219,7 +355,6 @@ describe("警告很多、名称很长时", () => {
 		return manyDeclared(names, 1);
 	}
 
-	/** 节点类型有很多必填的输入，文档里的节点什么也没写。 */
 	function manyRequired() {
 		const type = fetchType([]);
 		const required = Array.from({ length: 200 }, (_, i) => `${"r".repeat(100)}${i}`);
@@ -239,7 +374,6 @@ describe("警告很多、名称很长时", () => {
 		return { doc: make(nodes, edges), catalog: catalogOf(type) };
 	}
 
-	/** 输入名很长（和声明的名字只差一个字符），很多个节点。 */
 	function longInputNames() {
 		const declared = "u".repeat(100_000);
 		const { nodes, edges } = chained(
@@ -257,13 +391,13 @@ describe("警告很多、名称很长时", () => {
 	}
 
 	const cases: [string, () => { doc: ReturnType<typeof make>; catalog: PackageCatalog }][] = [
-		["节点 ID 很长、节点带很多输入", longIds],
-		["很多节点引用同一个名字很长的子流程", longSubflowName],
-		["类型声明了很多输入、文档里又有很多没声明的输入", () => manyDeclared()],
-		["类型声明的输入名很长、用的是汉字", () => multiByteDeclared("中")],
-		["类型声明的输入名很长、用的是更少见的汉字", () => multiByteDeclared("\u{20000}")],
-		["类型有很多必填的输入、文档里的节点什么也没写", manyRequired],
-		["输入名很长、和声明的名字只差一个字符", longInputNames],
+		["情形一", longIds],
+		["情形二", longSubflowName],
+		["情形三", () => manyDeclared()],
+		["情形四", () => multiByteDeclared("中")],
+		["情形五", () => multiByteDeclared("\u{20000}")],
+		["情形六", manyRequired],
+		["情形七", longInputNames],
 	];
 	for (const [name, build] of cases) {
 		it(`${name}：警告合并成摘要，名称和名单只显示一部分`, () => {
@@ -274,7 +408,7 @@ describe("警告很多、名称很长时", () => {
 		});
 	}
 
-	it("没声明的输入的警告：声明的输入名单只列前面一部分，写明一共几个；警告码和位置不变", () => {
+	it("没声明的输入的警告：声明的输入名单只列前面一部分并写明一共几个；警告码和位置不变", () => {
 		const { doc, catalog } = manyDeclared();
 		const found = documentWarnings(doc, catalog, { agents: new Set(["a"]) }).filter(
 			(w) => w.node_id === "p0" && w.code === "input_not_declared",

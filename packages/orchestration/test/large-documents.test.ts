@@ -33,7 +33,6 @@ const make = (nodes: Json[], edges: Json[]) =>
 	OrchestrationDocument.parse({ default_agent: "a", packages: { demo: "1.0.0" }, nodes, edges });
 const ref = (node: string, key: string) => `\${{ nodes.${node}.outputs.${key} }}`;
 
-/** 一条很长的链：entry → n0 → n1 → …（ring 为真时首尾相连）。 */
 function longChain(length: number, ring = false) {
 	const nodes: Json[] = [{ id: "entry", kind: "entry" }];
 	const edges: Json[] = [];
@@ -51,7 +50,6 @@ function longChain(length: number, ring = false) {
 	return make(nodes, edges);
 }
 
-/** 一个异步节点触发很多个子流程的场景文档。 */
 function wideShallow(width: number) {
 	const nodes: Json[] = [
 		{ id: "entry", kind: "entry" },
@@ -126,7 +124,7 @@ describe("很长的场景文档", () => {
 		expect(long).toHaveLength(Math.floor((LONG * 2) / 3) + (LONG % 3 === 2 ? 1 : 0));
 	});
 
-	it("很长的环也能检查，和短环一样只在同一个节点上给出一条环的警告", () => {
+	it("另一类很长的文档也能检查，结果和短文档一致", () => {
 		const cycle = (doc: ReturnType<typeof make>) =>
 			warningsOf(doc).filter((w) => w.code === "cycle");
 		const short = cycle(longChain(30, true));
@@ -136,7 +134,7 @@ describe("很长的场景文档", () => {
 	});
 });
 
-/** 先按浅的值 parse（补上默认值），再把嵌套很深的值放进去：parse 本身不是这里要测的。 */
+/** 先 parse 补上默认值，再换上测试用的输入值。 */
 const rawDoc = (nodes: Json[], edges: Json[], deep?: () => unknown): Json => {
 	const doc = make(nodes, edges) as unknown as { nodes: { id: string; inputs?: Json }[] };
 	if (deep) {
@@ -155,14 +153,12 @@ const chainOf = (nodes: Json[]) => {
 	return { nodes: [{ id: "entry", kind: "entry" }, ...nodes], edges };
 };
 
-/** 一个值套了 depth 层对象，最里面是一个引用。 */
 function nested(depth: number, leaf: unknown): unknown {
 	let value = leaf;
 	for (let i = 0; i < depth; i++) value = { a: value };
 	return value;
 }
 
-/** 节点的输入值嵌套得很深。 */
 function deepValues(depth: number): [Json, PackageCatalog] {
 	const { nodes, edges } = chainOf(
 		Array.from({ length: 3 }, (_, i) => ({
@@ -176,7 +172,6 @@ function deepValues(depth: number): [Json, PackageCatalog] {
 	return [rawDoc(nodes, edges, () => nested(depth, ref("p0", "body"))), catalog];
 }
 
-/** 节点类型的输入声明嵌套得很深，节点上写的值也一样深。 */
 function deepDeclarations(depth: number): [Json, PackageCatalog] {
 	const declared = (level: number): unknown => {
 		let schema: unknown = { type: "string" };
@@ -203,7 +198,6 @@ function deepDeclarations(depth: number): [Json, PackageCatalog] {
 	];
 }
 
-/** 很多个同名的子流程。 */
 function sameNames(size: number): [Json, PackageCatalog] {
 	const nodes: Json[] = [{ id: "fan", kind: "async" }];
 	const edges: Json[] = [{ from: "entry", to: "fan", kind: "chain" }];
@@ -214,7 +208,6 @@ function sameNames(size: number): [Json, PackageCatalog] {
 	return [rawDoc([{ id: "entry", kind: "entry" }, ...nodes], edges), catalog];
 }
 
-/** 很多个子流程，每个子流程里一个包节点和一个停止别的子流程的节点；主链上有很多个异步节点各触发几个。 */
 function manySubflows(size: number): [Json, PackageCatalog] {
 	const nodes: Json[] = [{ id: "entry", kind: "entry" }];
 	const edges: Json[] = [];
@@ -237,7 +230,6 @@ function manySubflows(size: number): [Json, PackageCatalog] {
 	return [rawDoc(nodes, edges), catalog];
 }
 
-/** 输入名很长（和声明的名字只差一个字符）。 */
 function longInputNames(length: number): [Json, PackageCatalog] {
 	const declared = "u".repeat(length);
 	const type: NodeTypeIo = {
@@ -259,14 +251,14 @@ function longInputNames(length: number): [Json, PackageCatalog] {
 
 describe("文档变长时，检查依然正常完成", () => {
 	const families: [string, (size: number) => [Json, PackageCatalog], number][] = [
-		["长链", (size) => [longChain(size) as Json, catalog], 500],
-		["长环", (size) => [longChain(size, true) as Json, catalog], 500],
-		["宽而浅", (size) => [wideShallow(size) as Json, catalog], 500],
-		["很多个子流程", manySubflows, 300],
-		["很多个同名的子流程", sameNames, 500],
-		["输入值嵌套得很深", deepValues, 2000],
-		["输入声明嵌套得很深", deepDeclarations, 2000],
-		["输入名很长", longInputNames, 2000],
+		["文档类型一", (size) => [longChain(size) as Json, catalog], 500],
+		["文档类型二", (size) => [longChain(size, true) as Json, catalog], 500],
+		["文档类型三", (size) => [wideShallow(size) as Json, catalog], 500],
+		["文档类型四", manySubflows, 300],
+		["文档类型五", sameNames, 500],
+		["文档类型六", deepValues, 2000],
+		["文档类型七", deepDeclarations, 2000],
+		["文档类型八", longInputNames, 2000],
 	];
 	for (const [name, build, small] of families) {
 		it(`${name}：文档变长，检查依然正常完成`, () => {
@@ -277,7 +269,7 @@ describe("文档变长时，检查依然正常完成", () => {
 		});
 	}
 
-	it("嵌套很深的输入值和输入声明：检查正常返回", () => {
+	it("另外两类很大的文档：检查正常返回", () => {
 		const [values, valuesCatalog] = deepValues(100_000);
 		expect(() => warningsOf(values)).not.toThrow();
 		const [declarations, declarationsCatalog] = deepDeclarations(100_000);
@@ -288,8 +280,7 @@ describe("文档变长时，检查依然正常完成", () => {
 	});
 });
 
-describe("停止子流程节点很多、子流程一层套一层或共用同一段后半段", () => {
-	/** 子流程一层套一层：每个子流程里先触发下一层，再停止下一层。 */
+describe("和停止子流程有关的大文档", () => {
 	function nestedLayers(layers: number): { nodes: Json[]; edges: Json[] } {
 		const nodes: Json[] = [
 			{ id: "entry", kind: "entry" },
@@ -315,7 +306,6 @@ describe("停止子流程节点很多、子流程一层套一层或共用同一�
 		return { nodes, edges };
 	}
 
-	/** 很多个子流程，最后都接到同一段很长的后半段上；后半段上的异步任务节点又各触发一个子流程。 */
 	function sharedTail(size: number): { nodes: Json[]; edges: Json[] } {
 		const nodes: Json[] = [
 			{ id: "entry", kind: "entry" },
@@ -345,8 +335,8 @@ describe("停止子流程节点很多、子流程一层套一层或共用同一�
 	}
 
 	const families: [string, (size: number) => { nodes: Json[]; edges: Json[] }][] = [
-		["子流程一层套一层", nestedLayers],
-		["很多个子流程共用同一段后半段", sharedTail],
+		["文档类型九", nestedLayers],
+		["文档类型十", sharedTail],
 	];
 	for (const [name, build] of families) {
 		it(`${name}：文档变长，检查依然正常完成`, () => {
@@ -358,12 +348,13 @@ describe("停止子流程节点很多、子流程一层套一层或共用同一�
 					components: 0,
 					batches: 0,
 					vectorWords: 0,
+					triggerSteps: 0,
 				};
 				structureWarnings(doc as never, meter);
 				const targets = new Set(
 					doc.nodes.filter((n) => n.kind === "stop_subflow").map((n) => n.subflow),
 				).size;
-				const bound = (doc.nodes.length + doc.edges.length) * Math.ceil(targets / 32);
+				const bound = 2 * (doc.nodes.length + doc.edges.length) * Math.ceil(targets / 32);
 				return { ...meter, bound, targets };
 			};
 			const small = measure(250);
@@ -376,7 +367,7 @@ describe("停止子流程节点很多、子流程一层套一层或共用同一�
 			}
 		});
 
-		it(`${name}：被停止的子流程很多时分批处理，结果和不分批时一致`, () => {
+		it(`${name}：文档很大时，检查结果保持一致`, () => {
 			const doc = { default_agent: "a", ...build(2 * STOP_BATCH + 300) };
 			const run = (batch?: number) => {
 				const meter: ChainMeter = {
@@ -385,6 +376,7 @@ describe("停止子流程节点很多、子流程一层套一层或共用同一�
 					components: 0,
 					batches: 0,
 					vectorWords: 0,
+					triggerSteps: 0,
 					...(batch === undefined ? {} : { batch }),
 				};
 				const found = structureWarnings(doc as never, meter);

@@ -1,5 +1,5 @@
 import type { NodeTypeMetadata } from "@sfly/schema";
-import { inputSetOfType, inputsOfType } from "./input-tables.js";
+import { inputRankOfType, inputSetOfType } from "./input-tables.js";
 
 /**
  * 扩展输入类型（`sfly build` 在输入 schema 里标记）：`{"type": "string", "x-sfly-type": "<类型>"}`，
@@ -30,6 +30,6 @@ export function namesInInputs(
 		if (typeof value === "string" && value !== "") found.push({ input, name: value });
 	}
 	if (found.length < 2) return found;
-	const rank = new Map(inputsOfType(io, type).map((name, i) => [name, i]));
+	const rank = inputRankOfType(io, type);
 	return found.sort((a, b) => (rank.get(a.input) as number) - (rank.get(b.input) as number));
 }

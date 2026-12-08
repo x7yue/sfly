@@ -7,7 +7,6 @@ import { publishPackage } from "./support/package-archive.js";
 import { bytesOf, storeVersion, versionRows } from "./support/scenario-size.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
-/** 一条很长的链：entry → n0 → n1 → …，每个节点的输入引用上一个节点的输出。 */
 function chainDocument(length: number) {
 	const nodes: Record<string, unknown>[] = [{ id: "entry", kind: "entry" }];
 	const edges: Record<string, unknown>[] = [];
@@ -29,7 +28,7 @@ function chainDocument(length: number) {
 	return { default_agent: "agent-a", nodes, edges, packages: { demo: "1.0.0" } };
 }
 
-/** 给定大小内最长的链。 */
+/** 给定大小内最长的文档。 */
 function longestChain(limit: number) {
 	let low = 1;
 	let high = Math.ceil(limit / 40);
@@ -41,7 +40,6 @@ function longestChain(limit: number) {
 	return chainDocument(low);
 }
 
-/** 保存请求的外壳（`base_version`、`strict` 等）占的字节。 */
 const ENVELOPE_BYTES = 200;
 
 describe("很长的场景文档", () => {
@@ -64,7 +62,7 @@ describe("很长的场景文档", () => {
 		await cp?.close();
 	});
 
-	it("测试用的长文档是允许保存的最长的那一类", () => {
+	it("测试用的长文档接近允许保存的上限", () => {
 		expect(bytesOf(document)).toBeGreaterThan(REQUEST_BODY_LIMIT_BYTES * 0.9);
 	});
 
@@ -119,14 +117,13 @@ describe("很长的场景文档", () => {
 	}, 120_000);
 });
 
-describe("嵌套很深的输入值和输入声明", () => {
+describe("很大的输入值和输入声明", () => {
 	let cp: TestControlPlane;
 	let api: ApiClient;
 	let agent: FakeAgent;
 	const DEPTH = 400;
 	const FREE_DEPTH = 2500;
 
-	/** 套了 depth 层对象的值，最里面是 leaf。 */
 	const nested = (depth: number, leaf: unknown) => {
 		let value = leaf;
 		for (let i = 0; i < depth; i++) value = { a: value };
@@ -166,7 +163,7 @@ describe("嵌套很深的输入值和输入声明", () => {
 
 	it("符合声明的值：保存、严格保存、检查、预检和触发都正常完成，没有警告", async () => {
 		const document = documentWith(nested(DEPTH, "x"), nested(FREE_DEPTH, "x"));
-		const id = await api.createOrchestration("深层的值");
+		const id = await api.createOrchestration("很大的值");
 		const saved = await api.post(`/orchestrations/${id}/versions`, { base_version: 0, document });
 		expect(saved.status, await saved.clone().text()).toBe(201);
 		expect(((await saved.json()) as { warnings: unknown[] }).warnings).toEqual([]);
@@ -185,7 +182,7 @@ describe("嵌套很深的输入值和输入声明", () => {
 
 	it("符合声明的值：触发正常完成", async () => {
 		const document = documentWith(nested(DEPTH, "x"), nested(DEPTH, "x"));
-		const id = await api.createOrchestration("深层的值触发");
+		const id = await api.createOrchestration("很大的值触发");
 		const saved = await api.post(`/orchestrations/${id}/versions`, { base_version: 0, document });
 		expect(saved.status, await saved.clone().text()).toBe(201);
 		const run = await api.trigger(id);
@@ -194,7 +191,7 @@ describe("嵌套很深的输入值和输入声明", () => {
 
 	it("不符合声明的值：警告、严格保存和预检照常按检查结果回答", async () => {
 		const document = documentWith(nested(DEPTH, 5), nested(FREE_DEPTH, 5));
-		const id = await api.createOrchestration("深层的值不符");
+		const id = await api.createOrchestration("很大的值不符");
 		const strict = await api.post(`/orchestrations/${id}/versions`, {
 			base_version: 0,
 			document,
@@ -215,11 +212,10 @@ describe("嵌套很深的输入值和输入声明", () => {
 	}, 120_000);
 });
 
-describe("直接写进库里的很长的场景文档", () => {
+describe("直接写进库里的更长的场景文档", () => {
 	let cp: TestControlPlane;
 	let api: ApiClient;
 	let agent: FakeAgent;
-	// 库里已有的文档可以比一次请求能保存的更长。
 	const legacy = longestChain(1536 * 1024);
 
 	beforeAll(async () => {

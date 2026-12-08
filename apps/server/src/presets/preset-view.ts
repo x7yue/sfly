@@ -20,34 +20,23 @@ export function presetParamNames(
 	declarations: readonly ParamDeclaration[],
 ): string[] {
 	const names = new Set([...Object.keys(preset.values), ...Object.keys(presetRefs(preset))]);
+	const declaredNames = new Set(declarations.map((d) => d.name));
 	const declared = declarations.map((d) => d.name).filter((name) => names.has(name));
-	const undeclared = [...names].filter((name) => !declarations.some((d) => d.name === name)).sort();
+	const undeclared = [...names].filter((name) => !declaredNames.has(name)).sort();
 	return [...declared, ...undeclared];
 }
 
-/**
- * 这个预设里按 secret 对待的参数名：引用了项目密钥的，和最新版本里声明为 secret 的（预设里存的是普通的值时预设失效，见
- * `preset-validity.ts`）。不解析 secret 参数时去掉的（`withheld-secrets.ts`）、触发时锁定的都按它。
- */
-export function presetSecretNames(
-	preset: Pick<PresetRow, "secretRefs">,
-	declarations: readonly ParamDeclaration[],
-): Set<string> {
-	return new Set([
-		...Object.keys(presetRefs(preset)),
-		...declarations.filter((d) => d.secret).map((d) => d.name),
-	]);
-}
+/** 入口参数里声明为 secret 的参数名。 */
+export const secretDeclaredNames = (declarations: readonly ParamDeclaration[]): Set<string> =>
+	new Set(declarations.filter((d) => d.secret).map((d) => d.name));
 
 /**
  * 用这个预设触发时的计划：主链入口里预设按 secret 对待的参数（引用了项目密钥的）在声明上也标成 secret，
  * 触发时的值集合、说明里的打码、大小检查和它列出的来源都按它算。返回新的对象，原计划不变。
  */
 export function withPresetSecrets(plan: RunPlan, secrets: ReadonlySet<string>): RunPlan {
-	if (
-		![...secrets].some((name) => plan.main.entry.params.some((d) => d.name === name && !d.secret))
-	)
-		return plan;
+	const plain = new Set(plan.main.entry.params.filter((d) => !d.secret).map((d) => d.name));
+	if (![...secrets].some((name) => plain.has(name))) return plan;
 	const main: ChainPlan = {
 		...plan.main,
 		entry: {

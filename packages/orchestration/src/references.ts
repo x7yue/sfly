@@ -17,7 +17,12 @@ import {
 	RUN_STATE_FIELD_PATH,
 	RUN_STATE_PATH,
 } from "./reference-syntax.js";
-import { WARNING_GENERATION_LIMIT } from "./warning-limits.js";
+import {
+	clipText,
+	NAME_MAX_CHARS,
+	setMergedCount,
+	WARNING_GENERATION_LIMIT,
+} from "./warning-limits.js";
 
 /**
  * 引用（docs/SEMANTICS.md §2）：`${{ params.<name> }}`、`${{ nodes.<id>.outputs.<key> }}` 和 `${{ run.state }}`。
@@ -569,6 +574,7 @@ export function subflowParamWarnings(doc: StoredOrchestrationDocument): Referenc
 	// 每个子流程入口声明的参数名、必须映射的参数（必填、没有默认值）。
 	const declaredNames = new Map<SubflowEntry, ReadonlySet<string>>();
 	const mustMap = new Map<SubflowEntry, readonly SubflowEntry["params"][number][]>();
+	const mustNames = new Map<SubflowEntry, ReadonlySet<string>>();
 	for (const node of doc.nodes) {
 		if (node.kind !== "async") continue;
 		const subflow = targets.get(node.id);
@@ -599,23 +605,34 @@ export function subflowParamWarnings(doc: StoredOrchestrationDocument): Referenc
 				(p) => p.required && p.default === undefined && p.secret_ref === undefined,
 			);
 			mustMap.set(subflow, required);
+			mustNames.set(subflow, new Set(required.map((p) => p.name)));
 		}
 		// 没映射的参数最多逐条列到上限。
 		let missing = 0;
+		let lastMissing: object | undefined;
 		for (const param of required) {
 			if (Object.hasOwn(node.params, param.name)) continue;
 			if (++missing > WARNING_GENERATION_LIMIT) break;
+			// 参数名是子流程声明的（可能很长）：`input` 字段和句子里一样只留前面一段。
 			warnings.push(
 				described(
 					{
 						code: "subflow_param_missing",
 
 						node_id: node.id,
-						input: param.name,
+						input: clipText(param.name, NAME_MAX_CHARS),
 					},
 					say`节点 ${nodeNameParts(node)} 没有映射子流程 ${nodeNameParts(subflow)} 的必填参数 ${named("param.name", param.name)}`,
 				),
 			);
+			lastMissing = warnings.at(-1);
+		}
+		if (lastMissing && missing > WARNING_GENERATION_LIMIT) {
+			// 没逐条生成的那些记在最后一条上。
+			const names = mustNames.get(subflow) as ReadonlySet<string>;
+			let given = 0;
+			for (const key of Object.keys(node.params)) if (names.has(key)) given++;
+			setMergedCount(lastMissing, required.length - given - WARNING_GENERATION_LIMIT + 1);
 		}
 	}
 	return warnings;

@@ -84,6 +84,9 @@ export const nodeNameParts = (node: NamedNode): MessagePart[] =>
 		node.kind === "subflow_entry" ? "subflow.name" : "node.display_name",
 	);
 
+/** 节点的「显示名称（节点 ID）」写成一个字符串，名字各自只留前面一段（{@link named}）：控制面写给用户的句子里用，不用 {@link nodeNameWithId}（名字不截断）。 */
+export const nodeNameText = (node: NamedNode): string => messageText(nodeNameParts(node));
+
 /**
  * 别处写好的句子以 `head` 拼成的文字开头时，换成 `head` 的各段加上剩下的文字；不是时整句是一段。给已经写成字符串的句子
  * （共用的超时说明这类）补上开头那个名字的边界用。

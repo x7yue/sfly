@@ -8,7 +8,7 @@ import {
 	limitWarnings,
 	MAX_AGENT_INPUTS,
 	NAME_MAX_CHARS,
-	nodeNameWithId,
+	nodeNameText,
 	type ResolveBudget,
 	referencedAgents,
 	referencesIn,
@@ -26,7 +26,7 @@ import { otherVersionsInUse, versionInUseMessage } from "../engine/version-confl
 import { type BotToCheck, checkFeishuBots } from "../feishu/bot-checks.js";
 import { devNodeTypes } from "../orchestrations/dev-node-types.js";
 import { checkDocument } from "../orchestrations/document-checks.js";
-import { findPackageVersion } from "../packages/package-repository.js";
+import { nodeTypeNamed } from "../packages/node-type-index.js";
 import { controlPlaneAgentProblem } from "../packages/requires-agent.js";
 import { controlPlaneSdkProblem } from "../packages/requires-sdk.js";
 import type { ProjectId } from "../projects/project-id.js";
@@ -34,6 +34,7 @@ import { workbenchOf } from "../projects/project-workbench.js";
 import { asStoredJson } from "../util/jsonb.js";
 import { checkDevPackagesLoaded } from "./dev-package-loaded.js";
 import { knownParams, resolved, secretTexts } from "./known-params.js";
+import { lockedPackages } from "./locked-packages.js";
 import { type ParamOrigins, paramInputTypeProblems } from "./param-input-type.js";
 import { fixedSecretSizeProblem, secretSizeProblem } from "./secret-size.js";
 import { subflowParamNotPassedWarnings } from "./subflow-param-not-passed.js";
@@ -69,21 +70,6 @@ export type Preflight = (
 	/** 能不能把带 secret 值的任务派到工作台（#497）：勾选了「联调时可以使用项目密钥」的会话触发（或读预检）时为 true。 */
 	secretsOnWorkbench: boolean,
 ) => Promise<PreflightProblem[]>;
-
-/** 文档锁定的节点包版本的元信息（包名 → 元信息；控制面没有这个版本的不在里面）。每个包查一次，一个一个地查。 */
-async function lockedPackages(
-	db: Db | Tx,
-	project: ProjectId,
-	doc: StoredOrchestrationDocument,
-	session: string | null,
-): Promise<Map<string, PackageMetadata>> {
-	const locked = new Map<string, PackageMetadata>();
-	for (const [name, version] of Object.entries(doc.packages)) {
-		const published = await findPackageVersion(db, project, name, version, { session });
-		if (published) locked.set(name, published.metadata);
-	}
-	return locked;
-}
 
 /** 文档锁定的节点包版本的元信息，再加上锁定开发版本的包的节点类型（节点派发到的 Agent 上报的，不知道的不在里面）。 */
 async function withDevNodeTypes(
@@ -158,7 +144,7 @@ export function createPreflight(deps: {
 			// 没有注册过的由文档的静态检查（`agent_not_registered`，上面的 checkDocument）指出，这里只补停用的。
 			if (disabled !== true) continue;
 			const node = nodeById.get(nodeId);
-			const shown = node ? nodeNameWithId(node) : nodeId;
+			const shown = node ? nodeNameText(node) : nodeId;
 			// 停用的 Agent 连不上、不参与派发（ADR 0029「迁移与过渡」）：触发了任务也只会排到超时，不如在这里说清楚。
 			problems.push({
 				code: "agent_disabled",
@@ -174,40 +160,50 @@ export function createPreflight(deps: {
 		const locked = await lockedPackages(db, project, doc, session);
 		// 「Agent」类型的输入的常量；引用入口参数的在触发时按实际值检查（createParamsCheck）。
 		const constants: AgentReference[] = [];
+		// SDK 版本的结论只和包有关。
+		const sdkProblems = new Map<string, string | undefined>();
+		// 控制面版本不满足包要求的 Agent 版本时，说明里带节点所在的 Agent 名。
+		const agentProblems = new Map<string, string | undefined>();
 		for (const node of doc.nodes) {
 			if (node.kind !== "package" || !wanted.has(node.id)) continue;
 			const metadata = locked.get(node.package);
 			if (!metadata) continue;
 			const pkg = { name: node.package, version: doc.packages[node.package] ?? "" };
-			const sdk = controlPlaneSdkProblem(metadata, pkg, deps.version);
+			if (!sdkProblems.has(node.package)) {
+				sdkProblems.set(node.package, controlPlaneSdkProblem(metadata, pkg, deps.version));
+			}
+			const sdk = sdkProblems.get(node.package);
 			if (sdk) {
 				problems.push({
 					code: "sdk_version_unsatisfied",
-					message: `节点 ${nodeNameWithId(node)}：${sdk}`,
+					message: `节点 ${nodeNameText(node)}：${sdk}`,
 					node_id: node.id,
 				});
 			}
-			const own = controlPlaneAgentProblem(
-				metadata,
-				pkg,
-				clipText(wanted.get(node.id) ?? "", NAME_MAX_CHARS),
-				deps.version,
-			);
+			const agentName = clipText(wanted.get(node.id) ?? "", NAME_MAX_CHARS);
+			const agentKey = JSON.stringify([node.package, agentName]);
+			if (!agentProblems.has(agentKey)) {
+				agentProblems.set(
+					agentKey,
+					controlPlaneAgentProblem(metadata, pkg, agentName, deps.version),
+				);
+			}
+			const own = agentProblems.get(agentKey);
 			if (own) {
 				problems.push({
 					code: "agent_version_unsatisfied",
-					message: `节点 ${nodeNameWithId(node)}：${own}`,
+					message: `节点 ${nodeNameText(node)}：${own}`,
 					node_id: node.id,
 				});
 			}
-			const type = metadata.nodes.find((n) => n.name === node.node);
+			const type = nodeTypeNamed(metadata.nodes, node.node);
 			if (!type || metadata.requires_agent === undefined) continue;
 			if (countAgentInputs(type.inputs, MAX_AGENT_INPUTS) > MAX_AGENT_INPUTS) continue;
 			for (const { input, agent } of referencedAgents(type.inputs, node.inputs)) {
 				if (referencesIn(agent).length > 0) continue;
 				constants.push({
 					nodeId: node.id,
-					node: nodeNameWithId(node),
+					node: nodeNameText(node),
 					input,
 					agent,
 					requirement: { metadata, pkg },
@@ -313,10 +309,10 @@ export function createParamsCheck(): ParamsCheck {
 			for (const node of chain.nodes) {
 				if (node.kind !== "package") continue;
 				const metadata = locked.get(node.package);
-				const type = metadata?.nodes.find((n) => n.name === node.node);
+				const type = metadata && nodeTypeNamed(metadata.nodes, node.node);
 				if (!metadata || !type) continue;
 				const tooMany = agentInputLimitProblem(
-					nodeNameWithId(node),
+					nodeNameText(node),
 					countAgentInputs(type.inputs, MAX_AGENT_INPUTS),
 				);
 				if (tooMany !== undefined) {
@@ -333,7 +329,7 @@ export function createParamsCheck(): ParamsCheck {
 					if (typeof agent === "string" && agent !== "")
 						wanted.push({
 							nodeId: node.id,
-							node: nodeNameWithId(node),
+							node: nodeNameText(node),
 							input,
 							agent,
 							shown: shownOf(agent),
@@ -348,7 +344,7 @@ export function createParamsCheck(): ParamsCheck {
 					if (typeof bot === "string" && bot !== "")
 						bots.push({
 							nodeId: node.id,
-							node: nodeNameWithId(node),
+							node: nodeNameText(node),
 							input,
 							bot,
 							shown: shownOf(bot),
@@ -362,7 +358,8 @@ export function createParamsCheck(): ParamsCheck {
 		const tooLarge =
 			fixedSecretSizeProblem(plan, budget) ??
 			secretSizeProblem(chains, { kind: "trigger" }, secrets);
-		return [
+		// 同一个节点上同一种问题很多时，逐条列到上限，其余合并成一条（和保存时的警告、预检的问题同一个规则）。
+		return limitWarnings([
 			...limitProblems,
 			...(await checkReferencedAgents(db, project, wanted)).problems,
 			...(await checkFeishuBots(db, project, bots)),
@@ -374,6 +371,6 @@ export function createParamsCheck(): ParamsCheck {
 				budget,
 			),
 			...(tooLarge ? [tooLarge] : []),
-		];
+		]);
 	};
 }

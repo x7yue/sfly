@@ -24,7 +24,7 @@ import {
 import { type RemovedNodeWarning, removedNodeWarnings } from "./removed-nodes.js";
 import { type RunStateWarning, runStateWarnings } from "./run-state-references.js";
 import { type StructureWarning, structureWarnings } from "./structure.js";
-import { MAX_SAME_WARNINGS } from "./warning-limits.js";
+import { MAX_SAME_WARNINGS, mergedCount, setMergedCount } from "./warning-limits.js";
 
 /** 指着节点或整个场景的警告：没有 `annotation_id`，和注释框的警告（`AnnotationWarning`）区分开。 */
 type NodeWarning = (
@@ -95,30 +95,66 @@ export function limitWarnings<
 		annotation_id?: string | undefined;
 	},
 >(warnings: readonly W[]): W[] {
-	const total = new Map<string, number>();
-	const keyOf = (w: W) => JSON.stringify([w.code, w.node_id ?? null, w.annotation_id ?? null]);
-	for (const w of warnings) {
-		const key = keyOf(w);
-		total.set(key, (total.get(key) ?? 0) + 1);
+	// 按（种类、节点、注释框）分组。
+	interface Group {
+		total: number;
+		seen: number;
+		/** 合并掉的那些警告各代表几条（本身是合并结果的算它代表的条数）。 */
+		merged: number;
+		/** 合并后的那一条，在 `result` 里的位置。 */
+		summary: number;
 	}
-	const seen = new Map<string, number>();
-	const result: W[] = [];
-	for (const w of warnings) {
-		const key = keyOf(w);
-		// 刚好多一条的不合并（合并了也是这么多条）。
-		if ((total.get(key) as number) <= MAX_SAME_WARNINGS + 1) {
-			result.push(w);
-			continue;
+	const groups = new Map<string, Map<string | undefined, Map<string | undefined, Group>>>();
+	const groupOf = (w: W): Group => {
+		let byNode = groups.get(w.code);
+		if (!byNode) {
+			byNode = new Map();
+			groups.set(w.code, byNode);
 		}
-		const index = seen.get(key) ?? 0;
-		seen.set(key, index + 1);
-		if (index < MAX_SAME_WARNINGS) result.push(w);
-		else if (index === MAX_SAME_WARNINGS) {
+		let byAnnotation = byNode.get(w.node_id);
+		if (!byAnnotation) {
+			byAnnotation = new Map();
+			byNode.set(w.node_id, byAnnotation);
+		}
+		let group = byAnnotation.get(w.annotation_id);
+		if (!group) {
+			group = { total: 0, seen: 0, merged: 0, summary: -1 };
+			byAnnotation.set(w.annotation_id, group);
+		}
+		return group;
+	};
+	const found: Group[] = warnings.map((w) => {
+		const group = groupOf(w);
+		group.total += 1;
+		return group;
+	});
+	const result: W[] = [];
+	warnings.forEach((w, i) => {
+		const group = found[i] as Group;
+		// 刚好多一条的不合并（合并了也是这么多条）。
+		if (group.total <= MAX_SAME_WARNINGS + 1) {
+			result.push(w);
+			return;
+		}
+		const index = group.seen;
+		group.seen += 1;
+		if (index < MAX_SAME_WARNINGS) {
+			result.push(w);
+			return;
+		}
+		group.merged += mergedCount(w);
+		if (index === MAX_SAME_WARNINGS) {
 			const { message: _message, ...location } = w;
 			const parts: MessagePart[] = [...messagePartsOf(w), MERGED_NOTE];
+			group.summary = result.length;
 			result.push(described(location, parts) as unknown as W);
 		}
-	}
+	});
+	// 合并后的那一条代表多少条，登记在它上面（{@link mergedCount}）；要等整组数完才知道。
+	for (const byNode of groups.values())
+		for (const byAnnotation of byNode.values())
+			for (const group of byAnnotation.values())
+				if (group.summary >= 0) setMergedCount(result[group.summary] as object, group.merged);
 	return result;
 }
 

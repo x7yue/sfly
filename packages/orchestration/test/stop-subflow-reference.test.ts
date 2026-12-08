@@ -23,7 +23,7 @@ const KINDS = [
 	"package",
 ] as const;
 
-/** 随机的小文档：节点种类、链和调度连线都随便连，有重名的子流程、空的和不存在的目标、环和共用的后半段。 */
+/** 随机的小文档。 */
 function randomDocument(seed: number) {
 	const next = rng(seed);
 	const count = 3 + Math.floor(next() * 22);
@@ -111,13 +111,14 @@ describe("停止子流程节点的警告", () => {
 			}
 			const want = expected(doc);
 			expect([...actual].sort(), `seed ${seed}`).toEqual([...want].sort());
-			// 被停止的子流程分很小的几批处理，结果不变。
+			// 换一种内部设置，结果不变。
 			const batched = structureWarnings(doc as never, {
 				visits: 0,
 				words: 0,
 				components: 0,
 				batches: 0,
 				vectorWords: 0,
+				triggerSteps: 0,
 				batch: 2,
 			});
 			expect(batched, `seed ${seed}`).toEqual(structureWarnings(doc as never));

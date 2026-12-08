@@ -2,7 +2,12 @@ import type { NodeTypeMetadata, StoredOrchestrationDocument } from "@sfly/schema
 import { runTask, type Task } from "./bounded-recursion.js";
 import { devRefreshHint } from "./dev-node-types.js";
 import { editDistance } from "./edit-distance.js";
-import { inputSetOfType, orderedInputs } from "./input-tables.js";
+import {
+	inputSetOfType,
+	orderedInputs,
+	requiredInputSet,
+	requiredInputsExceptType,
+} from "./input-tables.js";
 import { show } from "./json-text.js";
 import {
 	described,
@@ -14,7 +19,14 @@ import {
 	say,
 } from "./message-parts.js";
 import { nodeTypeOf, type PackageCatalog, referencesIn } from "./references.js";
-import { DECLARED_LISTED_MAX, WARNING_GENERATION_LIMIT } from "./warning-limits.js";
+import {
+	clipText,
+	DECLARED_LISTED_MAX,
+	NAME_MAX_CHARS,
+	setMergedCount,
+	VALUE_MAX_CHARS,
+	WARNING_GENERATION_LIMIT,
+} from "./warning-limits.js";
 
 /**
  * 包节点输入的校验（docs/SEMANTICS.md §3.3 config_error「参数校验失败」）：按节点类型的输入 schema
@@ -137,6 +149,18 @@ export function typeProblem(io: Io, name: string, value: unknown): string | unde
 	return parts === undefined ? undefined : messageText(parts);
 }
 
+const clippedDescriptions = new WeakMap<object, string>();
+
+/** 警告里的 {@link describeSchema}：节点包声明的类型可以很长（备选值很多），和警告里别的写的值一样只留前面一段。 */
+function clippedDescription(schema: JsonSchema): string {
+	let text = clippedDescriptions.get(schema);
+	if (text === undefined) {
+		text = clipText(describeSchema(schema), VALUE_MAX_CHARS);
+		clippedDescriptions.set(schema, text);
+	}
+	return text;
+}
+
 /** {@link typeProblem} 的各段：输入名、写的值各自一段。警告用它（`clip`：写的值太长时截断，和警告里别的名字一样）。 */
 export function typeProblemParts(
 	io: Io,
@@ -147,7 +171,7 @@ export function typeProblemParts(
 	const schema = io.properties[name];
 	if (!schema || matchesSchema(schema, value)) return undefined;
 	const shown = show(value);
-	return say`输入 ${named("input.name", name)} 应为 ${describeSchema(schema)}，实际是 ${
+	return say`输入 ${named("input.name", name)} 应为 ${clip ? clippedDescription(schema) : describeSchema(schema)}，实际是 ${
 		clip ? named("value", shown) : { field: "value" as const, text: shown }
 	}`;
 }
@@ -185,28 +209,88 @@ function closestName(
 	declared: readonly string[],
 	lowerOf: (candidate: string) => string,
 ): string | undefined {
-	let best: { name: string; distance: number } | undefined;
-	for (const candidate of declared) {
-		const other = lowerOf(candidate);
+	return closestOf(
+		lower,
+		declared.length,
+		(i) => declared[i] as string,
+		(i) => lowerOf(declared[i] as string),
+	);
+}
+
+/** 第 0 到 count − 1 个候选里最像 `lower` 的名字（差得一样近时取靠前的）。 */
+function closestOf(
+	lower: string,
+	count: number,
+	nameAt: (i: number) => string,
+	lowerAt: (i: number) => string,
+): string | undefined {
+	let best: { at: number; distance: number } | undefined;
+	for (let i = 0; i < count; i++) {
+		const other = lowerAt(i);
 		const allowed = Math.max(lower.length, other.length) >= 8 ? 2 : 1;
 		const distance = editDistance(lower, other, allowed);
 		if (distance > allowed || distance >= Math.min(lower.length, other.length)) continue;
-		if (best === undefined || distance < best.distance) best = { name: candidate, distance };
+		if (best === undefined || distance < best.distance) best = { at: i, distance };
 	}
-	return best?.name;
+	return best === undefined ? undefined : nameAt(best.at);
 }
 
-/** 节点类型里声明的输入名的小写写法，。 */
-const loweredNames = new WeakMap<Io, Map<string, string>>();
+/** 同一种长度的候选最多拿多少个和写错的名字比（再多的不比，只是少了一条「是不是想写」的猜测）。 */
+const MAX_SUGGESTION_CANDIDATES = 256;
 
-function lowerOfDeclared(io: Io): (name: string) => string {
-	let lowered = loweredNames.get(io);
-	if (!lowered) {
-		lowered = new Map(orderedInputs(io).map(([name]) => [name, name.toLowerCase()]));
-		loweredNames.set(io, lowered);
+/** 声明的输入名（声明的先后）、它们的小写写法、按小写写法的长度分的组。 */
+interface DeclaredNames {
+	names: readonly string[];
+	lowered: readonly string[];
+	byLength: ReadonlyMap<number, readonly number[]>;
+}
+
+const declaredNames = new WeakMap<Io, DeclaredNames>();
+
+function declaredNamesOf(io: Io): DeclaredNames {
+	let known = declaredNames.get(io);
+	if (!known) {
+		const names = orderedInputs(io).map(([name]) => name);
+		const lowered = names.map((name) => name.toLowerCase());
+		const byLength = new Map<number, number[]>();
+		lowered.forEach((name, i) => {
+			const group = byLength.get(name.length);
+			if (group) group.push(i);
+			else byLength.set(name.length, [i]);
+		});
+		known = { names, lowered, byLength };
+		declaredNames.set(io, known);
 	}
-	const known = lowered;
-	return (name) => known.get(name) ?? name.toLowerCase();
+	return known;
+}
+
+/**
+ * 写错的输入名最像哪个声明了、节点上还没写的输入（规则同 {@link similarInput}）。只比长度相差不超过 2 的名字，
+ * 每种长度最多比 {@link MAX_SUGGESTION_CANDIDATES} 个。
+ */
+function similarFreeInput(
+	io: Io,
+	written: Record<string, unknown>,
+	input: string,
+): string | undefined {
+	const { names, lowered, byLength } = declaredNamesOf(io);
+	const lower = input.toLowerCase();
+	const eligible: number[] = [];
+	for (let length = lower.length - 2; length <= lower.length + 2; length++) {
+		let taken = 0;
+		for (const i of byLength.get(length) ?? []) {
+			if (Object.hasOwn(written, names[i] as string)) continue;
+			eligible.push(i);
+			if (++taken >= MAX_SUGGESTION_CANDIDATES) break;
+		}
+	}
+	eligible.sort((x, y) => x - y);
+	return closestOf(
+		lower,
+		eligible.length,
+		(k) => names[eligible[k] as number] as string,
+		(k) => lowered[eligible[k] as number] as string,
+	);
 }
 
 /**
@@ -244,13 +328,14 @@ function undeclaredInputMessage(
 		ordered.length > DECLARED_LISTED_MAX ? ` 等 ${ordered.length} 个` : ""
 	}`;
 	// 已经写了的输入不再建议（它们是对的）；声明的输入都已经写在节点上了，就只能删掉这个。
-	const free: string[] = [];
-	for (const [name] of ordered) if (!Object.hasOwn(node.inputs, name)) free.push(name);
-	const similar = closestName(input.toLowerCase(), free, lowerOfDeclared(io));
+	const similar = similarFreeInput(io, node.inputs, input);
+	let writtenDeclared = 0;
+	for (const name of Object.keys(node.inputs))
+		if (Object.hasOwn(io.properties, name)) writtenDeclared++;
 	const advice =
 		similar !== undefined
 			? say`是不是想写 ${named("input.name", similar)}？`
-			: free.length === 0
+			: writtenDeclared >= ordered.length
 				? ["删掉这个输入"]
 				: ["改成其中一个，或者删掉这个输入"];
 	return say`${listed}；${advice}${refresh}`;
@@ -283,8 +368,10 @@ export function inputWarnings(
 		const owned = (name: string) => runState.has(name);
 		// 必填的输入最多逐条列到上限。
 		let required = 0;
-		for (const input of type.inputs.required ?? []) {
-			if (Object.hasOwn(node.inputs, input) || owned(input)) continue;
+		let lastRequired: object | undefined;
+		const requiredNames = requiredInputsExceptType(type.inputs, "run_state");
+		for (const input of requiredNames) {
+			if (Object.hasOwn(node.inputs, input)) continue;
 			if (++required > WARNING_GENERATION_LIMIT) break;
 			warnings.push(
 				described(
@@ -292,18 +379,32 @@ export function inputWarnings(
 						code: "input_required",
 
 						node_id: node.id,
-						input,
+						input: clipText(input, NAME_MAX_CHARS),
 					},
 					say`节点 ${nodeNameParts(node)} 的必填输入 ${named("input.name", input)} 没有填写`,
 				),
 			);
+			lastRequired = warnings.at(-1);
+		}
+		if (lastRequired && required > WARNING_GENERATION_LIMIT) {
+			// 没逐条生成的那些记在最后一条上。
+			const all = requiredInputSet(type.inputs);
+			let given = 0;
+			for (const key of Object.keys(node.inputs)) if (all.has(key) && !owned(key)) given++;
+			setMergedCount(lastRequired, requiredNames.length - given - WARNING_GENERATION_LIMIT + 1);
 		}
 		const undeclared = new Set(undeclaredInputs(type.inputs, node.inputs));
 		let notDeclared = 0;
+		let lastNotDeclared: object | undefined;
 		for (const [input, value] of Object.entries(node.inputs)) {
 			if (undeclared.has(input)) {
 				// 没声明的输入最多逐条列到上限。
-				if (++notDeclared > WARNING_GENERATION_LIMIT) continue;
+				if (++notDeclared > WARNING_GENERATION_LIMIT) {
+					// 没逐条生成的那些记在最后一条上。
+					if (lastNotDeclared)
+						setMergedCount(lastNotDeclared, notDeclared - WARNING_GENERATION_LIMIT + 1);
+					continue;
+				}
 				warnings.push(
 					described(
 						{
@@ -321,6 +422,7 @@ export function inputWarnings(
 						),
 					),
 				);
+				lastNotDeclared = warnings.at(-1);
 				continue;
 			}
 			if (referencesIn(value).length > 0 || owned(input)) continue;

@@ -1,4 +1,9 @@
-import { diffDocuments, limitWarnings, warningIdentity as warningKey } from "@sfly/orchestration";
+import {
+	diffDocuments,
+	limitWarnings,
+	mergedCount,
+	warningIdentity as warningKey,
+} from "@sfly/orchestration";
 import {
 	type CheckedWarningView,
 	type DocumentDiffView,
@@ -79,9 +84,26 @@ export function versionDiff(
 	return diffDocuments(before, after);
 }
 
+/** 同一个节点（或注释框）上同一种警告的标识，和 `limitWarnings` 合并时一致。 */
+const groupKey = (w: {
+	code: string;
+	node_id?: string | undefined;
+	annotation_id?: string | undefined;
+}) => JSON.stringify([w.code, w.node_id ?? null, w.annotation_id ?? null]);
+
+/** 每组警告合计有几条（合并后的那一条算它代表的条数）。 */
+function groupTotals(warnings: readonly DocumentWarningView[]): Map<string, number> {
+	const totals = new Map<string, number>();
+	for (const w of warnings)
+		totals.set(groupKey(w), (totals.get(groupKey(w)) ?? 0) + mergedCount(w));
+	return totals;
+}
+
 /**
  * 给新文档的警告加上 `existing`：最新版本（`previous`）里有没有同一条。最新版本的警告对着它自己跑同样的静态检查和
  * 引用了不存在的密钥的提醒（会失效的运行预设说的就是这次改动，不算已有）；同一个对象上同一种警告有几条，最新版本里有几条就有几条算已有。
+ * 逐条列出的警告按「同一条警告」的键和条数对；合并后的那一条（代表后面没有逐条列出的那些）不能这样对，它的键只是被合并的第一条的：
+ * 同一组警告的合计条数比最新版本里同一组的多，它就算新增，不多（改好了几条、或者原样）才算已有。
  * `secrets` 和新文档用的是同一份（{@link versionWarnings}）。
  */
 async function flagExistingWarnings(
@@ -100,10 +122,17 @@ async function flagExistingWarnings(
 		: [];
 	const remaining = new Map<string, number>();
 	for (const w of before) remaining.set(warningKey(w), (remaining.get(warningKey(w)) ?? 0) + 1);
+	const totalsBefore = groupTotals(before);
+	const totalsNow = groupTotals(warnings);
 	return warnings.map((w) => {
+		if (w.code === PRESET_INVALIDATED_WARNING) return { ...w, existing: false };
+		if (mergedCount(w) > 1) {
+			const key = groupKey(w);
+			return { ...w, existing: (totalsNow.get(key) ?? 0) <= (totalsBefore.get(key) ?? 0) };
+		}
 		const key = warningKey(w);
 		const left = remaining.get(key) ?? 0;
-		const existing = w.code !== PRESET_INVALIDATED_WARNING && left > 0;
+		const existing = left > 0;
 		if (existing) remaining.set(key, left - 1);
 		return { ...w, existing };
 	});

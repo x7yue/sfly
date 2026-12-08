@@ -388,6 +388,25 @@ export function structureWarnings(
 			stops.set(node.id, node.subflow);
 	}
 	const chains = new ChainIndex(doc, out.chain, validOut, stops, meter);
+	// 需要「在触发之前」或「不是本链触发」警告的停止节点：它所在的链、要停止的子流程。
+	const stopped = (node: StructureNode) => {
+		const target = node.subflow ? byId.get(node.subflow) : undefined;
+		if (target?.kind !== "subflow_entry") return undefined;
+		const own = chains.chainOf(node.id);
+		// 不在任何链上的节点由孤立节点检查报告。
+		if (own === undefined || chains.triggeredBefore(node.id)) return undefined;
+		return { target, own };
+	};
+	// 每个被停止的子流程：触发它的节点里，第一个在各条链走法上的。
+	const asking = new Map<string, string[]>();
+	for (const node of doc.nodes) {
+		const found = node.kind === "stop_subflow" ? stopped(node) : undefined;
+		if (found) append(asking, found.target.id, found.own);
+	}
+	const firstTrigger = new Map<string, Map<string, string>>();
+	for (const [targetId, owns] of asking) {
+		firstTrigger.set(targetId, chains.firstWalked(validInto.get(targetId) ?? [], owns, meter));
+	}
 	for (const node of doc.nodes) {
 		if (node.kind !== "stop_subflow") continue;
 		if (!node.subflow) {
@@ -410,12 +429,11 @@ export function structureWarnings(
 			);
 			continue;
 		}
-		const own = chains.chainOf(node.id);
-		// 不在任何链上的节点由孤立节点检查报告。
-		if (own === undefined || chains.triggeredBefore(node.id)) continue;
+		const found = stopped(node);
+		if (!found) continue;
 		const name = subflowName(target);
 		const subflowParts = name ? named("subflow.name", name) : named("node.id", target.id);
-		const trigger = (validInto.get(target.id) ?? []).find((id) => chains.walks(own, id));
+		const trigger = firstTrigger.get(target.id)?.get(found.own);
 		if (trigger !== undefined) {
 			warn(
 				"stop_subflow_before_trigger",
@@ -550,7 +568,7 @@ class ChainIndex {
 	readonly #segments = new Map<string, string[]>();
 	/** 停止子流程节点 → 本链上排在它前面的异步任务节点直接或间接触发过它要停止的子流程吗。 */
 	readonly #stopped = new Map<string, boolean>();
-	// 「下一个」连成的节点关系：先后编号、每个节点的根、环上的节点属于哪个环。
+	// 判断「在不在走法上」用的索引。
 	readonly #tin = new Map<string, number>();
 	readonly #tout = new Map<string, number>();
 	readonly #root = new Map<string, string>();
@@ -586,7 +604,7 @@ class ChainIndex {
 		);
 	}
 
-	/** 整理「下一个」的节点关系：找出环，给其余的节点编号。 */
+	/** 建立判断「在不在走法上」用的索引。 */
 	#indexWalks(ids: readonly string[]): void {
 		const state = new Map<string, "path" | "done">();
 		let cycles = 0;
@@ -647,14 +665,89 @@ class ChainIndex {
 		return (this.#tin.get(nodeId) as number) <= from && from < (this.#tout.get(nodeId) as number);
 	}
 
+	/**
+	 * 对每个起点，`candidates` 里（按给定的顺序）第一个在它的走法上的节点；一个也没有的起点不在结果里。
+	 * 结果和逐个查一样；耗时随文档大小增长。
+	 */
+	firstWalked(
+		candidates: readonly string[],
+		starts: readonly string[],
+		meter?: ChainMeter,
+	): Map<string, string> {
+		const found = new Map<string, string>();
+		const order = [...new Set(starts)].sort(
+			(a, b) => (this.#tin.get(a) as number) - (this.#tin.get(b) as number),
+		);
+		const tins = order.map((id) => this.#tin.get(id) as number);
+		const free = Array.from({ length: order.length + 1 }, (_, i) => i);
+		const skip = (i: number): number => {
+			let root = i;
+			while (free[root] !== root) root = free[root] as number;
+			while (free[i] !== root) {
+				const next = free[i] as number;
+				free[i] = root;
+				i = next;
+			}
+			return root;
+		};
+		const lowerBound = (value: number): number => {
+			let lo = 0;
+			let hi = tins.length;
+			while (lo < hi) {
+				const mid = (lo + hi) >>> 1;
+				if ((tins[mid] as number) < value) lo = mid + 1;
+				else hi = mid;
+			}
+			return lo;
+		};
+		const byCycle = new Map<number, number[]>();
+		order.forEach((id, i) => {
+			const group = this.#cycle.get(this.#root.get(id) as string);
+			if (group === undefined) return;
+			const list = byCycle.get(group);
+			if (list) list.push(i);
+			else byCycle.set(group, [i]);
+		});
+		let left = order.length;
+		const assign = (i: number, candidate: string) => {
+			if (meter) meter.triggerSteps++;
+			found.set(order[i] as string, candidate);
+			free[i] = i + 1;
+			left--;
+		};
+		const done = new Set<string>();
+		const doneCycles = new Set<number>();
+		for (const candidate of candidates) {
+			if (left === 0) break;
+			if (done.has(candidate)) continue;
+			done.add(candidate);
+			if (meter) meter.triggerSteps++;
+			const group = this.#cycle.get(candidate);
+			if (group !== undefined) {
+				if (doneCycles.has(group)) continue;
+				doneCycles.add(group);
+				for (const i of byCycle.get(group) ?? []) {
+					if (meter) meter.triggerSteps++;
+					if (skip(i) === i) assign(i, candidate);
+				}
+				continue;
+			}
+			const end = lowerBound(this.#tout.get(candidate) as number);
+			for (let i = skip(lowerBound(this.#tin.get(candidate) as number)); i < end; i = skip(i + 1)) {
+				assign(i, candidate);
+			}
+		}
+		return found;
+	}
+
 	/** 停止子流程节点 `stopId` 要停止的子流程，是本链上排在它前面的异步任务节点直接或间接触发的吗？ */
 	triggeredBefore(stopId: string): boolean {
 		return this.#stopped.get(stopId) === true;
 	}
 
 	/**
-	 * 回答所有停止子流程节点的问题：「直接或间接触发」是节点之间沿「下一个」和调度连线的可达关系，所有停止节点放在一起算，
-	 * 不为每条链、每个目标各走一遍。
+	 * 回答所有停止子流程节点的问题：「直接或间接触发」是节点之间沿「下一个」和调度连线的可达关系。
+	 * 结果和逐个查一样；耗时随文档大小增长。
 	 */
 	#answerStops(ids: readonly string[], stops: ReadonlyMap<string, string>, meter?: ChainMeter) {
 		if (stops.size === 0) return;
@@ -662,7 +755,6 @@ class ChainIndex {
 		const { component, groups } = this.#components(ids, meter);
 		if (meter) meter.components = groups.length;
 		const size = meter?.batch ?? STOP_BATCH;
-		// 被停止的子流程分批算。
 		for (let from = 0; from < targets.length; from += size) {
 			const bit = new Map<string, number>();
 			for (const target of targets.slice(from, from + size)) bit.set(target, bit.size);
@@ -713,7 +805,7 @@ class ChainIndex {
 		}
 	}
 
-	/** 沿「下一个」和调度连线互相能走到的节点分成一组；组按「后面的先出」的顺序排列。 */
+	/** 沿「下一个」和调度连线互相能走到的节点分成一组。 */
 	#components(ids: readonly string[], meter?: ChainMeter) {
 		const component = new Map<string, number>();
 		const groups: string[][] = [];
@@ -770,7 +862,7 @@ class ChainIndex {
 		return this.triggered.get(id) ?? [];
 	}
 
-	/** 一组互相能走到的节点往后能触发的子流程（这一批里被停止节点指向的那些）；没有时为 undefined。 */
+	/** 一组互相能走到的节点往后能触发的子流程（被停止节点指向的那些）；没有时为 undefined。 */
 	#rowOf(
 		members: readonly string[],
 		own: number,
@@ -807,7 +899,7 @@ class ChainIndex {
 	}
 }
 
-/** 一批最多处理多少个被停止的子流程。 */
+/** 内部处理单位的大小。 */
 export const STOP_BATCH = 1024;
 
 /** 测试用：链索引做了多少事。 */
@@ -816,9 +908,11 @@ export type ChainMeter = {
 	words: number;
 	components: number;
 	batches: number;
-	/** 一批里向量占的字数（各批取最大）。 */
+	/** 找停止子流程节点之前的触发者时处理的候选和起点个数。 */
+	triggerSteps: number;
+	/** 内部占用的空间（取最大）。 */
 	vectorWords: number;
-	/** 覆盖一批的大小。 */
+	/** 覆盖处理单位的大小。 */
 	batch?: number;
 };
 
