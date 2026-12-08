@@ -729,12 +729,13 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 			.set(handshakeExpiredKey, () => session !== undefined && expired.has(session));
 	};
 	/**
-	 * 处理不了的请求只结束这一条流，不影响这条连接上的别的请求和别的连接；经调用方的回调记一行（只有来源地址和错误码）。
+	 * 处理不了的请求：完成握手之后的连接上只结束这一个请求，这条连接上别的请求和别的连接不受影响；完成握手之前的连接整条断开。
+	 * 经调用方的回调记一行（只有来源地址和错误码）。
 	 * 来源地址是请求开始时读到的（失败时流可能已经不在连接上，读不到）；错误码经 {@link safeErrorCode} 过滤。
 	 */
 	const rejectRequest = (req: http2.Http2ServerRequest, source: string, reason: unknown) => {
 		options.onRequestRejected?.({ source, code: safeErrorCode(reason) });
-		// 还没完成过握手的连接上只会有这一个请求：整条连接断开，不依赖只结束这个请求的通知发得出去。
+		// 还没完成过握手的连接：整条连接断开，不依赖只结束这个请求的通知发得出去。
 		const session = req.stream.session as http2.ServerHttp2Session | undefined;
 		if (session !== undefined && pending.has(session)) {
 			session.destroy();
