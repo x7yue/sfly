@@ -8,7 +8,7 @@ import {
 	secretSetUncached,
 	secretValueChars,
 } from "../logs/secrets.js";
-import { type KnownParams, knownParams } from "./known-params.js";
+import { type KnownMeter, type KnownParams, knownParams } from "./known-params.js";
 import type { PreflightProblem } from "./preflight.js";
 
 /**
@@ -129,8 +129,12 @@ export function secretValueList(chains: readonly KnownParams[]): unknown[] {
  * 主链的入口参数、引用了主链入口参数的映射，触发时都可以换，不在这里：算的时候主链一个参数也不给，
  * 引用了入口参数的映射就解析不出来，不算。
  */
-function fixedSecretChains(plan: RunPlan, budget: ResolveBudget): KnownParams[] {
-	return knownParams(plan, {}, budget).filter(({ chain }) => chain !== plan.main);
+function fixedSecretChains(
+	plan: RunPlan,
+	budget: ResolveBudget,
+	meter?: KnownMeter,
+): KnownParams[] {
+	return knownParams(plan, {}, budget, meter).filter(({ chain }) => chain !== plan.main);
 }
 
 /**
@@ -140,8 +144,9 @@ function fixedSecretChains(plan: RunPlan, budget: ResolveBudget): KnownParams[] 
 export function fixedSecretSizeProblem(
 	plan: RunPlan,
 	budget: ResolveBudget,
+	meter?: KnownMeter,
 ): PreflightProblem | undefined {
-	const chains = fixedSecretChains(plan, budget);
+	const chains = fixedSecretChains(plan, budget, meter);
 	const values = secretValueList(chains);
 	if (values.length === 0) return undefined;
 	return secretSizeProblem(chains, { kind: "fixed" }, secretSetUncached(values));

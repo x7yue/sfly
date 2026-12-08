@@ -7,24 +7,57 @@
  * 和真的库对拍的用例：`test/jsonb-order.test.ts`。
  */
 export function asStoredJson(value: unknown): unknown {
-	if (Array.isArray(value)) return value.map(asStoredJson);
-	if (typeof value === "number") return Object.is(value, -0) ? 0 : value;
-	if (value === null || typeof value !== "object") return value;
-	const entries = Object.entries(value as Record<string, unknown>).map(([key, item]) => ({
-		key,
-		bytes: Buffer.from(key, "utf8"),
-		item,
-	}));
-	entries.sort((a, b) => a.bytes.length - b.bytes.length || Buffer.compare(a.bytes, b.bytes));
-	const stored: Record<string, unknown> = {};
-	for (const { key, item } of entries) {
-		// 和 JSON.parse 一样用数据属性写入：键是 `__proto__` 时也是自己的属性。
-		Object.defineProperty(stored, key, {
-			value: asStoredJson(item),
-			enumerable: true,
-			writable: true,
-			configurable: true,
-		});
+	const leaf = (v: unknown) => (typeof v === "number" && Object.is(v, -0) ? 0 : v);
+	if (value === null || typeof value !== "object") return leaf(value);
+	// 逐层处理，嵌套再深也一样。
+	// 每一层：待转换的成员（数组的元素，或排好序的对象成员）、转换到第几个、已经转换好的结果。
+	interface Frame {
+		items: readonly unknown[];
+		keys: readonly string[] | undefined;
+		at: number;
+		out: unknown[] | Record<string, unknown>;
 	}
-	return stored;
+	const open = (container: object): Frame => {
+		if (Array.isArray(container)) return { items: container, keys: undefined, at: 0, out: [] };
+		const entries = Object.entries(container as Record<string, unknown>).map(([key, item]) => ({
+			key,
+			bytes: Buffer.from(key, "utf8"),
+			item,
+		}));
+		entries.sort((a, b) => a.bytes.length - b.bytes.length || Buffer.compare(a.bytes, b.bytes));
+		return {
+			items: entries.map((e) => e.item),
+			keys: entries.map((e) => e.key),
+			at: 0,
+			out: {},
+		};
+	};
+	const deliver = (frame: Frame, converted: unknown) => {
+		if (frame.keys === undefined) (frame.out as unknown[]).push(converted);
+		else {
+			// 和 JSON.parse 一样用数据属性写入：键是 `__proto__` 时也是自己的属性。
+			Object.defineProperty(frame.out, frame.keys[frame.at] as string, {
+				value: converted,
+				enumerable: true,
+				writable: true,
+				configurable: true,
+			});
+		}
+		frame.at++;
+	};
+	const stack: Frame[] = [open(value)];
+	for (;;) {
+		const top = stack[stack.length - 1] as Frame;
+		if (top.at >= top.items.length) {
+			stack.pop();
+			const done = top.out;
+			const parent = stack[stack.length - 1];
+			if (parent === undefined) return done;
+			deliver(parent, done);
+			continue;
+		}
+		const item = top.items[top.at];
+		if (item !== null && typeof item === "object") stack.push(open(item));
+		else deliver(top, leaf(item));
+	}
 }

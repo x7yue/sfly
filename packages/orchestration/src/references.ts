@@ -6,6 +6,7 @@ import {
 	type StoredNode,
 	type StoredOrchestrationDocument,
 } from "@sfly/schema";
+import { stringLeaves } from "./bounded-recursion.js";
 import { devRefreshHint } from "./dev-node-types.js";
 import { described, type MessagePart, named, nodeNameParts, say } from "./message-parts.js";
 import { findReferences } from "./reference-scan.js";
@@ -16,6 +17,15 @@ import {
 	RUN_STATE_FIELD_PATH,
 	RUN_STATE_PATH,
 } from "./reference-syntax.js";
+import {
+	clipText,
+	NAME_MAX_CHARS,
+	printTextOf,
+	setFullName,
+	setInputPrint,
+	setMergedCount,
+	WARNING_GENERATION_LIMIT,
+} from "./warning-limits.js";
 
 /**
  * 引用（docs/SEMANTICS.md §2）：`${{ params.<name> }}`、`${{ nodes.<id>.outputs.<key> }}` 和 `${{ run.state }}`。
@@ -57,7 +67,20 @@ export function nodeTypeOf(
 	if (version === undefined) return null;
 	const types = catalog.get(packageKey(node.package, version));
 	if (types === undefined) return undefined;
-	return types?.find((t) => t.name === node.node) ?? null;
+	return types === null ? null : (typeNamed(types, node.node) ?? null);
+}
+
+/** 一个包版本的节点类型按名字查（同名的取第一个）。 */
+const typeIndexes = new WeakMap<readonly NodeTypeIo[], Map<string, NodeTypeIo>>();
+
+function typeNamed(types: readonly NodeTypeIo[], name: string): NodeTypeIo | undefined {
+	let index = typeIndexes.get(types);
+	if (!index) {
+		index = new Map();
+		for (const type of types) if (!index.has(type.name)) index.set(type.name, type);
+		typeIndexes.set(types, index);
+	}
+	return index.get(name);
 }
 
 /**
@@ -84,11 +107,38 @@ export function declaredOutputs(
 	node: StoredNode,
 	catalog: PackageCatalog | NodeTypeLookup,
 ): string[] | undefined {
+	return outputTable(doc, node, catalog)?.keys as string[] | undefined;
+}
+
+interface OutputTable {
+	keys: readonly string[];
+	has: (key: string) => boolean;
+}
+
+/** 一个节点类型声明的输出（引用检查问「有没有这个输出键」用）。 */
+const outputTables = new WeakMap<object, OutputTable>();
+
+function outputTable(
+	doc: StoredOrchestrationDocument,
+	node: StoredNode,
+	catalog: PackageCatalog | NodeTypeLookup,
+): OutputTable | undefined {
 	// 已移除种类的节点不知道有哪些输出：不检查对它的引用，节点本身有 node_kind_removed 警告。
 	if (isRemovedNodeKind(node.kind)) return undefined;
-	if (node.kind !== "package") return BUILTIN_OUTPUTS[node.kind];
+	if (node.kind !== "package") {
+		const keys = BUILTIN_OUTPUTS[node.kind];
+		return { keys, has: (key) => keys.includes(key) };
+	}
 	const type = nodeTypeLookup(doc, catalog)(node);
-	return type ? Object.keys(type.outputs.properties) : undefined;
+	if (!type) return undefined;
+	let table = outputTables.get(type.outputs.properties);
+	if (!table) {
+		const keys = Object.keys(type.outputs.properties);
+		const set = new Set(keys);
+		table = { keys, has: (key) => set.has(key) };
+		outputTables.set(type.outputs.properties, table);
+	}
+	return table;
 }
 
 /** 一个节点能看到的引用范围：本链的入口参数，以及本链上排在它前面的节点（按链上顺序）。 */
@@ -120,6 +170,69 @@ export function referenceScope(doc: StoredOrchestrationDocument, nodeId: string)
 		}
 	}
 	return { start: undefined, earlier: [] };
+}
+
+/**
+ * 整份文档里每个节点的引用范围（{@link referenceScope} 一次只算一个节点）：本链的起点，以及一个节点是不是排在另一个节点前面。
+ * 链的前驱是唯一的（同一个节点有几条入线时取第一条），沿前驱往回走到起点；沿途重复走到自己（成环）或走不到起点的节点没有范围。
+ */
+export class ReferenceScopes {
+	readonly #byId: Map<string, StoredNode>;
+	/** 节点 → 它的起点（只有走得到起点的节点才有；起点自己的起点是它自己）。 */
+	readonly #start = new Map<string, StoredNode>();
+	/** 前驱关系里的先后编号：`a` 是 `b` 的祖先，当且仅当 `a` 先进后出。 */
+	readonly #entered = new Map<string, number>();
+	readonly #left = new Map<string, number>();
+
+	constructor(doc: Pick<StoredOrchestrationDocument, "nodes" | "edges">) {
+		this.#byId = new Map(doc.nodes.map((n) => [n.id, n]));
+		const children = new Map<string, string[]>();
+		const previous = new Set<string>();
+		for (const edge of doc.edges) {
+			if (edge.kind !== "chain" || !this.#byId.has(edge.from) || previous.has(edge.to)) continue;
+			previous.add(edge.to);
+			const list = children.get(edge.from);
+			if (list) list.push(edge.to);
+			else children.set(edge.from, [edge.to]);
+		}
+		// 从每个起点出发，沿「谁把我当前驱」往后走就是它的链，编号和起点在这一遍里记下。
+		let clock = 0;
+		for (const root of this.#byId.values()) {
+			if (root.kind !== "entry" && root.kind !== "subflow_entry") continue;
+			if (this.#entered.has(root.id)) continue;
+			this.#start.set(root.id, root);
+			this.#entered.set(root.id, clock++);
+			const path: { id: string; next: number }[] = [{ id: root.id, next: 0 }];
+			for (let top = path[0]; top; top = path[path.length - 1]) {
+				const child = children.get(top.id)?.[top.next++];
+				if (child === undefined) {
+					this.#left.set(top.id, clock++);
+					path.pop();
+					continue;
+				}
+				// 起点不当别人的后代；已经走过的不再走（成环时回到链上的节点）。
+				if (this.#entered.has(child)) continue;
+				const node = this.#byId.get(child);
+				if (!node || node.kind === "entry" || node.kind === "subflow_entry") continue;
+				this.#start.set(child, root);
+				this.#entered.set(child, clock++);
+				path.push({ id: child, next: 0 });
+			}
+		}
+	}
+
+	/** 节点所在链的起点；节点不在从起点开始的链上时为 undefined。 */
+	startOf(nodeId: string): ReferenceScope["start"] {
+		return this.#start.get(nodeId) as ReferenceScope["start"];
+	}
+
+	/** `target` 是不是本链上排在 `nodeId` 前面的节点。 */
+	isEarlier(target: string, nodeId: string): boolean {
+		const a = this.#entered.get(target);
+		const b = this.#entered.get(nodeId);
+		if (a === undefined || b === undefined || target === nodeId) return false;
+		return a < b && (this.#left.get(nodeId) as number) < (this.#left.get(target) as number);
+	}
 }
 
 export interface ReferenceOption {
@@ -204,22 +317,20 @@ export interface ReferenceWarning {
 
 /** 值里出现的全部引用路径（递归进入对象和数组）；`${{` 没有闭合时给出 null。 */
 export function referencesIn(value: unknown): (string | null)[] {
-	if (typeof value === "string") {
-		const found = findReferences(value);
-		const paths = found.map((m) => m.path);
+	const result: (string | null)[] = [];
+	for (const text of stringLeaves(value)) {
+		const found = findReferences(text);
+		for (const m of found) result.push(m.path);
 		let rest = "";
 		let at = 0;
 		for (const m of found) {
-			rest += value.slice(at, m.from);
+			rest += text.slice(at, m.from);
 			at = m.to;
 		}
-		rest += value.slice(at);
-		return rest.includes("${{") ? [...paths, null] : paths;
+		rest += text.slice(at);
+		if (rest.includes("${{")) result.push(null);
 	}
-	if (Array.isArray(value)) return value.flatMap(referencesIn);
-	if (value !== null && typeof value === "object")
-		return Object.values(value).flatMap(referencesIn);
-	return [];
+	return result;
 }
 
 /** 节点里可以写引用的值：输入名 → 值（引用检查和判断一个入口参数有没有被用到都读它）。 */
@@ -234,6 +345,21 @@ export function referableValues(node: StoredNode): [string, unknown][] {
 	}
 }
 
+const NO_PARAMS: ReadonlySet<string> = new Set();
+
+function paramNamesOf(
+	start: { params: readonly { name: string }[] } | undefined,
+	cache: Map<object, ReadonlySet<string>>,
+): ReadonlySet<string> {
+	if (!start) return NO_PARAMS;
+	let names = cache.get(start);
+	if (!names) {
+		names = new Set(start.params.map((p) => p.name));
+		cache.set(start, names);
+	}
+	return names;
+}
+
 /** 引用检查：引用的参数要在本链入口声明，引用的节点要在本链上当前节点之前，输出键要已声明。 */
 export function referenceWarnings(
 	doc: StoredOrchestrationDocument,
@@ -241,27 +367,35 @@ export function referenceWarnings(
 ): ReferenceWarning[] {
 	const warnings: ReferenceWarning[] = [];
 	const nodeById = new Map(doc.nodes.map((n) => [n.id, n]));
+	const scopes = new ReferenceScopes(doc);
+	// 每个入口（子流程入口）声明的参数名。
+	const paramSets = new Map<object, ReadonlySet<string>>();
 	for (const node of doc.nodes) {
 		const values = referableValues(node);
 		if (values.length === 0) continue;
-		const { start, earlier } = referenceScope(doc, node.id);
-		const params = new Set(start?.params.map((p) => p.name) ?? []);
-		const earlierById = new Map(earlier.map((n) => [n.id, n]));
+		const start = scopes.startOf(node.id);
+		const params = paramNamesOf(start, paramSets);
 		for (const [input, value] of values) {
 			const where = say`节点 ${nodeNameParts(node)} 的输入 ${named("input.name", input)}`;
-			const warn = (code: ReferenceWarningCode, message: MessagePart[], target?: string) =>
+			let inputPrint: string | undefined;
+			const warn = (code: ReferenceWarningCode, message: MessagePart[], target?: string) => {
+				inputPrint ??= printTextOf(input);
 				warnings.push(
-					described(
-						{
-							code,
+					setInputPrint(
+						described(
+							{
+								code,
 
-							node_id: node.id,
-							input,
-							...(target === undefined ? {} : { target }),
-						},
-						message,
+								node_id: node.id,
+								input,
+								...(target === undefined ? {} : { target }),
+							},
+							message,
+						),
+						inputPrint,
 					),
 				);
+			};
 			for (const path of referencesIn(value)) {
 				if (path === null) {
 					warn("reference_invalid", say`${where} 中有没有闭合的引用 \${{`);
@@ -293,8 +427,9 @@ export function referenceWarnings(
 					continue;
 				}
 				const [, target, key] = output as unknown as [string, string, string];
-				const targetNode = earlierById.get(target);
 				const declaredNode = nodeById.get(target);
+				const targetNode =
+					declaredNode && scopes.isEarlier(target, node.id) ? declaredNode : undefined;
 				if (!declaredNode) {
 					warn(
 						"reference_unknown_node",
@@ -308,8 +443,8 @@ export function referenceWarnings(
 						path,
 					);
 				} else {
-					const declared = declaredOutputs(doc, targetNode, catalog);
-					if (declared && !declared.includes(key)) {
+					const declared = outputTable(doc, targetNode, catalog);
+					if (declared && !declared.has(key)) {
 						warn(
 							"reference_unknown_output",
 							say`${where} 引用的输出键 ${named("input.name", key)} 没有在节点 ${nodeNameParts(targetNode)} 的节点类型中声明${
@@ -384,7 +519,7 @@ export function packageWarnings(
 					say`节点 ${nodeNameParts(node)} 锁定的节点包版本 ${named("package.name", node.package)}@${named("package.version", version)} 不存在`,
 				),
 			);
-		} else if (types && !types.some((t) => t.name === node.node)) {
+		} else if (types && typeNamed(types, node.node) === undefined) {
 			warnings.push(
 				described(
 					{
@@ -405,11 +540,31 @@ export function packageWarnings(
 	return warnings;
 }
 
+type SubflowEntry = Extract<OrchestrationNode, { kind: "subflow_entry" }>;
+
+/**
+ * 每个异步任务节点的调度连线连到的子流程入口节点：按连线的先后，第一条连到子流程入口节点的调度连线（同一个 ID 有几个节点时取
+ * 第一个）。
+ */
+export function dispatchTargets(
+	doc: Pick<StoredOrchestrationDocument, "nodes" | "edges">,
+): Map<string, SubflowEntry> {
+	const byId = new Map<string, StoredNode>();
+	for (const node of doc.nodes) if (!byId.has(node.id)) byId.set(node.id, node);
+	const targets = new Map<string, SubflowEntry>();
+	for (const edge of doc.edges) {
+		if (edge.kind !== "dispatch" || targets.has(edge.from)) continue;
+		const target = byId.get(edge.to);
+		if (target?.kind === "subflow_entry") targets.set(edge.from, target);
+	}
+	return targets;
+}
+
 /** 异步任务节点的调度连线连到的子流程入口节点。 */
 export function dispatchTarget(
 	doc: StoredOrchestrationDocument,
 	asyncNodeId: string,
-): Extract<OrchestrationNode, { kind: "subflow_entry" }> | undefined {
+): SubflowEntry | undefined {
 	for (const edge of doc.edges) {
 		if (edge.kind !== "dispatch" || edge.from !== asyncNodeId) continue;
 		const target = doc.nodes.find((n) => n.id === edge.to);
@@ -424,11 +579,20 @@ export function dispatchTarget(
  */
 export function subflowParamWarnings(doc: StoredOrchestrationDocument): ReferenceWarning[] {
 	const warnings: ReferenceWarning[] = [];
+	const targets = dispatchTargets(doc);
+	// 每个子流程入口声明的参数名、必须映射的参数（必填、没有默认值）。
+	const declaredNames = new Map<SubflowEntry, ReadonlySet<string>>();
+	const mustMap = new Map<SubflowEntry, readonly SubflowEntry["params"][number][]>();
+	const mustNames = new Map<SubflowEntry, ReadonlySet<string>>();
 	for (const node of doc.nodes) {
 		if (node.kind !== "async") continue;
-		const subflow = dispatchTarget(doc, node.id);
+		const subflow = targets.get(node.id);
 		if (!subflow) continue;
-		const declared = new Set(subflow.params.map((p) => p.name));
+		let declared = declaredNames.get(subflow);
+		if (!declared) {
+			declared = new Set(subflow.params.map((p) => p.name));
+			declaredNames.set(subflow, declared);
+		}
 		for (const name of Object.keys(node.params)) {
 			if (declared.has(name)) continue;
 			warnings.push(
@@ -443,26 +607,41 @@ export function subflowParamWarnings(doc: StoredOrchestrationDocument): Referenc
 				),
 			);
 		}
-		for (const param of subflow.params) {
+		let required = mustMap.get(subflow);
+		if (!required) {
 			// 默认值引用项目密钥（`secret_ref`，#503）的也算有默认值。
-			if (
-				!param.required ||
-				param.default !== undefined ||
-				param.secret_ref !== undefined ||
-				Object.hasOwn(node.params, param.name)
-			)
-				continue;
+			required = subflow.params.filter(
+				(p) => p.required && p.default === undefined && p.secret_ref === undefined,
+			);
+			mustMap.set(subflow, required);
+			mustNames.set(subflow, new Set(required.map((p) => p.name)));
+		}
+		// 没映射的参数最多逐条列到上限。
+		let missing = 0;
+		let lastMissing: object | undefined;
+		for (const [index, param] of required.entries()) {
+			if (Object.hasOwn(node.params, param.name)) continue;
+			if (++missing > WARNING_GENERATION_LIMIT) break;
+			// 参数名是子流程声明的（可能很长）：`input` 字段和句子里一样只留前面一段。
 			warnings.push(
 				described(
 					{
 						code: "subflow_param_missing",
 
 						node_id: node.id,
-						input: param.name,
+						input: clipText(param.name, NAME_MAX_CHARS),
 					},
 					say`节点 ${nodeNameParts(node)} 没有映射子流程 ${nodeNameParts(subflow)} 的必填参数 ${named("param.name", param.name)}`,
 				),
 			);
+			lastMissing = setFullName(warnings.at(-1) as object, param.name, { owner: required, index });
+		}
+		if (lastMissing && missing > WARNING_GENERATION_LIMIT) {
+			// 没逐条生成的那些记在最后一条上。
+			const names = mustNames.get(subflow) as ReadonlySet<string>;
+			let given = 0;
+			for (const key of Object.keys(node.params)) if (names.has(key)) given++;
+			setMergedCount(lastMissing, required.length - given - WARNING_GENERATION_LIMIT + 1);
 		}
 	}
 	return warnings;

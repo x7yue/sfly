@@ -37,7 +37,7 @@ import {
 } from "./document-size.js";
 import { editingSessions } from "./editing-sessions.js";
 import { readSource } from "./scenario-source.js";
-import { newWarnings, versionCheck } from "./version-check.js";
+import { type ErrorLog, newWarnings, versionCheck } from "./version-check.js";
 import { insertVersion, lockRefs, prepareDocument } from "./version-write.js";
 
 export type { OrchestrationView };
@@ -791,6 +791,8 @@ export class OrchestrationStore {
 		baseVersion: number | undefined,
 		/** 检查的人所在的会话：保存出来的版本会属于它（`checkDocument`）。 */
 		session: string | null,
+		/** 给了：警告算不出来时记日志、警告留空（后面还要保存的局部编辑用，见 {@link savedWarnings}）。 */
+		tolerant?: ErrorLog,
 	): Promise<CheckVersionResult> {
 		const orchestration = await this.#row(orchestrationId);
 		if (!orchestration) return { kind: "not_found" };
@@ -830,6 +832,7 @@ export class OrchestrationStore {
 				before ?? initialDocument(),
 				// 只检查、不保存：只是提示，不加锁。
 				await secretNamesIn(this.deps.db, orchestration.projectId),
+				tolerant,
 			),
 			document: checked,
 			previous: before,

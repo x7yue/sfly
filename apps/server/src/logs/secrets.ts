@@ -13,6 +13,7 @@ import {
 	scanSpans,
 	totalChars,
 } from "./aho-corasick.js";
+import { pythonNumber, serdeNumber } from "./number-forms.js";
 
 /**
  * secret 参数的值在日志和运行视图里替换成的掩码（docs/SEMANTICS.md §2.1：secret 参数在界面和日志中打码显示）。
@@ -169,14 +170,20 @@ function longLines(text: string): string[] {
 type Leaf = string | number | boolean;
 
 function leavesOf(value: unknown, into: Leaf[]): void {
-	if (typeof value === "string") {
-		if (value !== "") into.push(value);
-	} else if (typeof value === "number" || typeof value === "boolean") {
-		into.push(value);
-	} else if (Array.isArray(value)) {
-		for (const item of value) leavesOf(item, into);
-	} else if (value !== null && typeof value === "object") {
-		for (const item of Object.values(value)) leavesOf(item, into);
+	// 值很大时也能处理；顺序不变。
+	const pending: unknown[] = [value];
+	while (pending.length > 0) {
+		const item = pending.pop();
+		if (typeof item === "string") {
+			if (item !== "") into.push(item);
+		} else if (typeof item === "number" || typeof item === "boolean") {
+			into.push(item);
+		} else if (Array.isArray(item)) {
+			for (let i = item.length - 1; i >= 0; i--) pending.push(item[i]);
+		} else if (item !== null && typeof item === "object") {
+			const children = Object.values(item);
+			for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]);
+		}
 	}
 }
 
@@ -221,68 +228,6 @@ export function compareUtf8(a: string, b: string): number {
 		if (x !== y) return sortableUnit(x) - sortableUnit(y);
 	}
 	return a.length - b.length;
-}
-
-/** 64 位整数的范围：Agent 的 serde_json 把控制面写出的整数文本落在这个范围里的当整数，超出的当浮点。 */
-const I64_MIN = -(2n ** 63n);
-const U64_MAX = 2n ** 64n - 1n;
-
-/** Python `repr(float)` 的写法（`json.dumps` 写浮点用它）：十进制小数点在第 `point` 位数字之后，`point` 不大于 -4 或大于 16 时用科学计数法。 */
-function pythonFloat(n: number): string {
-	const sign = n < 0 ? "-" : "";
-	// toExponential() 不给位数时是能还原这个数的最短的位数，和 Python repr 的位数一样，只是写法不同。
-	const [mantissa = "", exponentText = "0"] = Math.abs(n).toExponential().split("e");
-	const digits = mantissa.replace(".", "");
-	const exponent = Number(exponentText);
-	const point = exponent + 1;
-	if (point <= -4 || point > 16) {
-		const head = digits.length === 1 ? digits : `${digits[0]}.${digits.slice(1)}`;
-		const abs = Math.abs(exponent);
-		return `${sign}${head}e${exponent < 0 ? "-" : "+"}${abs < 10 ? `0${abs}` : abs}`;
-	}
-	if (point <= 0) return `${sign}0.${"0".repeat(-point)}${digits}`;
-	if (point >= digits.length) return `${sign}${digits}${"0".repeat(point - digits.length)}.0`;
-	return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
-}
-
-/**
- * 一个数字被节点（Python）打印出来的写法（`json.dumps`、`repr`、`print`）。控制面写给 Agent 的是 JS 的 `JSON.stringify`，
- * Agent 的 serde_json 解析再写成 task.json，Python 的 SDK 用 `json.loads` 读进来，所以：
- * 控制面写出的整数文本落在 64 位整数范围里的，是整数，Python 打印的和控制面写的一样；超出范围的（小于 1e21 时控制面写成
- * 一长串数字）serde_json 按浮点解析，Python 写成科学计数法（`9.876543210987654e+19`）；带小数的，Python 用 `repr(float)`，
- * 绝对值在 1e-9 到 1e-4 之间时和 JS 不同（`0.00001` 写成 `1e-05`）。三端的用例表是 `testdata/number-form-cases.json`。
- */
-export function pythonNumber(n: number): string {
-	const text = jsonText(n);
-	if (!Number.isFinite(n)) return text;
-	if (/^-?\d+$/.test(text)) {
-		const whole = BigInt(text);
-		if (whole >= I64_MIN && whole <= U64_MAX) return text;
-	}
-	return pythonFloat(n);
-}
-
-/**
- * Agent（`serde_json`）把一个数字写进 task.json 的写法：节点读 `SFLY_TASK` 指向的文件再原样打印它的文本时，看到的是这种写法。
- * Agent 把控制面写的数字文本解析成 `serde_json::Value` 再写出：
- * 64 位整数范围里的整数是整数，写法和控制面一样；超出范围的按浮点解析，写法和 Python 一样（{@link pythonNumber}）；
- * 带小数的，serde 的科学计数法**不补零**，只在绝对值小于 1e-5 时才用（和 JS 一样 1e-7 写成 `1e-7`，但 JS 到 1e-7 才换科学计数法）：
- * 绝对值在 [1e-6, 1e-5) 的数，控制面写 `0.000001`，serde 写 `1e-6`（Python 写 `1e-06`），是第三种写法；其余和控制面一样。
- *
- * **这条规则绑在 serde_json 的版本上**（用例表 `testdata/number-form-cases.json` 的 `serde` 列是真实 serde_json 的输出）：
- * serde_json 升级后写法变了，Agent 一端的断言（`agent/tests/number_forms.rs`）先红，红了就要改这里并更新表里的 `serde` 列。
- */
-export function serdeNumber(n: number): string {
-	const text = jsonText(n);
-	if (!Number.isFinite(n)) return text;
-	if (/^-?\d+$/.test(text)) {
-		const whole = BigInt(text);
-		if (whole >= I64_MIN && whole <= U64_MAX) return text;
-		return pythonNumber(n);
-	}
-	const abs = Math.abs(n);
-	if (abs >= 1e-6 && abs < 1e-5) return n.toExponential();
-	return text;
 }
 
 /** 把值写成 JSON 文本的一种写法。 */
@@ -928,24 +873,75 @@ function entriesOf(value: object, tally?: MaskTally): Array<[string, unknown]> {
 	return Object.entries(value);
 }
 
-function mask(value: unknown, secrets: SecretSet, tally?: MaskTally): unknown {
+/** 一个对象或数组的打码进度。 */
+interface MaskFrame {
+	original: object;
+	/** 对象的键（数组没有）。 */
+	keys: string[] | undefined;
+	children: unknown[];
+	out: unknown[];
+}
+
+/** 打码一个值的第一步。 */
+function beginMask(
+	value: unknown,
+	secrets: SecretSet,
+	tally: MaskTally | undefined,
+): { result: unknown } | { frame: MaskFrame } {
 	if (tally) charge(tally, typeof value === "string" ? value.length + 1 : 1);
-	if (typeof value === "string") return secrets.mask(value);
+	if (typeof value === "string") return { result: secrets.mask(value) };
 	if (typeof value === "number" || typeof value === "boolean") {
-		return secrets.scalars.has(jsonText(value)) ? SECRET_MASK : value;
+		return { result: secrets.scalars.has(jsonText(value)) ? SECRET_MASK : value };
 	}
 	if (value !== null && typeof value === "object") {
-		if (secrets.equalsContainer(value, tally)) return SECRET_MASK;
+		if (secrets.equalsContainer(value, tally)) return { result: SECRET_MASK };
 		if (Array.isArray(value)) {
-			const items = value.map((item) => mask(item, secrets, tally));
-			return items.every((item, i) => item === value[i]) ? value : items;
+			return { frame: { original: value, keys: undefined, children: value, out: [] } };
 		}
-		return unchangedOr(
-			value,
-			entriesOf(value, tally).map(([k, v]) => [k, mask(v, secrets, tally)] as const),
-		);
+		const entries = entriesOf(value, tally);
+		return {
+			frame: {
+				original: value,
+				keys: entries.map(([key]) => key),
+				children: entries.map(([, child]) => child),
+				out: [],
+			},
+		};
 	}
-	return value;
+	return { result: value };
+}
+
+/** 没有任何一个值变化就是原来的，不复制。 */
+function endMask(frame: MaskFrame): unknown {
+	const { original, keys, out } = frame;
+	if (keys === undefined) {
+		return out.every((item, i) => item === (original as unknown[])[i]) ? original : out;
+	}
+	return unchangedOr(
+		original,
+		keys.map((key, i) => [key, out[i]] as const),
+	);
+}
+
+/** 值很大时也能处理，结果与原来一致。 */
+function mask(value: unknown, secrets: SecretSet, tally?: MaskTally): unknown {
+	const first = beginMask(value, secrets, tally);
+	if ("result" in first) return first.result;
+	const stack: MaskFrame[] = [first.frame];
+	for (let top = stack[stack.length - 1]; top; top = stack[stack.length - 1]) {
+		if (top.out.length < top.children.length) {
+			const next = beginMask(top.children[top.out.length], secrets, tally);
+			if ("result" in next) top.out.push(next.result);
+			else stack.push(next.frame);
+			continue;
+		}
+		stack.pop();
+		const result = endMask(top);
+		const parent = stack[stack.length - 1];
+		if (!parent) return result;
+		parent.out.push(result);
+	}
+	return undefined;
 }
 
 /**

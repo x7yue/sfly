@@ -52,6 +52,23 @@ export const agentInputLimitParts = (node: readonly MessagePart[]): MessagePart[
  * 工作量和扫过的声明数成正比，不随后面没扫的声明增长。
  */
 export function countAgentInputs(io: Io, limit: number): number {
+	let known = agentCounts.get(io);
+	if (!known) {
+		known = new Map();
+		agentCounts.set(io, known);
+	}
+	let count = known.get(limit);
+	if (count === undefined) {
+		count = scanAgentInputs(io, limit);
+		known.set(limit, count);
+	}
+	return count;
+}
+
+/** 数过的结果，按节点类型的输入声明缓存。 */
+const agentCounts = new WeakMap<Io, Map<number, number>>();
+
+function scanAgentInputs(io: Io, limit: number): number {
 	const properties = io.properties;
 	let count = 0;
 	for (const name in properties) {
@@ -87,33 +104,98 @@ export function countReferencedAgents(
 /**
  * 按声明顺序挑出至多 `MAX_AGENT_INPUTS + 1` 个「Agent」类型的输入名（`inputs` 给了就只要值是非空字符串的），
  * 再按 `io.order`（函数参数顺序）排：order 里没有的排在后面，保持声明的先后。
+ * 给了 `inputs` 时只看节点上写的输入，按名字查声明的位置。
  */
 function boundedAgentInputNames(io: Io, inputs?: Record<string, unknown>): string[] {
+	const declared = agentDeclarations(io);
+	let picked: string[];
+	if (inputs === undefined) {
+		picked = [...declared.names];
+	} else {
+		const position = agentPositions(io, declared);
+		const found: string[] = [];
+		for (const name in inputs) {
+			if (!Object.hasOwn(inputs, name)) continue;
+			const value = inputs[name];
+			if (typeof value === "string" && value !== "" && position.has(name)) found.push(name);
+		}
+		found.sort((a, b) => (position.get(a) as number) - (position.get(b) as number));
+		picked = found.length > MAX_AGENT_INPUTS + 1 ? found.slice(0, MAX_AGENT_INPUTS + 1) : found;
+	}
+	const order = io.order;
+	if (picked.length < 2 || order === undefined || order.length === 0) return picked;
+	const rank = orderRanks(io, order);
+	return picked
+		.map((name, i) => ({ name, key: rank.get(name) ?? order.length + i }))
+		.sort((a, b) => a.key - b.key)
+		.map((entry) => entry.name);
+}
+
+/** `io.order` 里每个名字排第几。 */
+const orderRank = new WeakMap<Io, ReadonlyMap<string, number>>();
+
+function orderRanks(io: Io, order: readonly string[]): ReadonlyMap<string, number> {
+	let ranks = orderRank.get(io);
+	if (!ranks) {
+		const made = new Map<string, number>();
+		for (let i = 0; i < order.length; i++) made.set(order[i] as string, i);
+		ranks = made;
+		orderRank.set(io, ranks);
+	}
+	return ranks;
+}
+
+/** 按声明顺序挑出至多 `MAX_AGENT_INPUTS + 1` 个「Agent」类型的输入名。 */
+function scanAgentNames(io: Io): string[] {
 	const properties = io.properties;
 	const picked: string[] = [];
 	for (const name in properties) {
 		if (!Object.hasOwn(properties, name)) continue;
 		const schema = properties[name];
 		if (schema === undefined || !isAgentInput(schema)) continue;
-		if (inputs !== undefined) {
-			const value = inputs[name];
-			if (typeof value !== "string" || value === "") continue;
-		}
 		picked.push(name);
 		if (picked.length > MAX_AGENT_INPUTS) break;
 	}
-	const order = io.order;
-	if (picked.length < 2 || order === undefined || order.length === 0) return picked;
-	const wanted = new Set(picked);
-	const rank = new Map<string, number>();
-	for (let i = 0; i < order.length; i++) {
-		const name = order[i] as string;
-		if (wanted.has(name)) rank.set(name, i);
+	return picked;
+}
+
+/** 声明里「Agent」类型的输入名（声明的先后，至多 `MAX_AGENT_INPUTS + 1` 个）；`complete`：声明里的这类输入没有被截掉。 */
+const agentDeclared = new WeakMap<Io, { names: readonly string[]; complete: boolean }>();
+
+function agentDeclarations(io: Io): { names: readonly string[]; complete: boolean } {
+	let known = agentDeclared.get(io);
+	if (!known) {
+		const names = scanAgentNames(io);
+		known = { names, complete: names.length <= MAX_AGENT_INPUTS };
+		agentDeclared.set(io, known);
 	}
-	return picked
-		.map((name, i) => ({ name, key: rank.get(name) ?? order.length + i }))
-		.sort((a, b) => a.key - b.key)
-		.map((entry) => entry.name);
+	return known;
+}
+
+/** 「Agent」类型的输入名在声明里排第几（全部，不截断）。 */
+const agentPosition = new WeakMap<Io, ReadonlyMap<string, number>>();
+
+function agentPositions(
+	io: Io,
+	declared: { names: readonly string[]; complete: boolean },
+): ReadonlyMap<string, number> {
+	let position = agentPosition.get(io);
+	if (!position) {
+		const made = new Map<string, number>();
+		if (declared.complete) {
+			for (let i = 0; i < declared.names.length; i++) made.set(declared.names[i] as string, i);
+		} else {
+			const properties = io.properties;
+			for (const name in properties) {
+				if (!Object.hasOwn(properties, name)) continue;
+				const schema = properties[name];
+				if (schema !== undefined && isAgentInput(schema)) made.set(name, made.size);
+			}
+		}
+		position = made;
+		agentPosition.set(io, position);
+	}
+	return position;
 }
 
 /** 节点类型里「Agent」类型的输入名（按参数顺序）；至多 {@link MAX_AGENT_INPUTS} + 1 个，多出的一个只是让调用方看到超了。 */

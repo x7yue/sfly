@@ -1,5 +1,12 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
-import { agentInputLimitProblem, agentNotRegistered, referencedAgents } from "@sfly/orchestration";
+import {
+	agentInputLimitProblem,
+	agentNotRegistered,
+	clipText,
+	NAME_MAX_CHARS,
+	referencedAgents,
+	VALUE_MAX_CHARS,
+} from "@sfly/orchestration";
 import type { ReferencedAgentSchema } from "@sfly/proto";
 import type { NodeTypeMetadata, PackageMetadata } from "@sfly/schema";
 import { agentEndpoint } from "../agents/agent-endpoint.js";
@@ -63,14 +70,18 @@ export async function checkReferencedAgents(
 	const problems = references.flatMap(
 		({
 			nodeId,
-			node = nodeId,
-			input,
+			node: nodeText = nodeId,
+			input: inputName,
 			agent,
-			shown = agent,
+			shown: shownName = agent,
 			requirement,
 			source,
 		}): ReferencedAgentProblem[] => {
-			const from = source === undefined ? "" : `（${source}）`;
+			// 说明里的节点、输入、Agent 名称都可能很长（文档、节点包、触发时的值写的）：每一个只留前面一段。
+			const node = clipText(nodeText, 2 * NAME_MAX_CHARS + 2);
+			const input = clipText(inputName, NAME_MAX_CHARS);
+			const shown = clipText(shownName, NAME_MAX_CHARS);
+			const from = source === undefined ? "" : `（${clipText(source, VALUE_MAX_CHARS)}）`;
 			const info = infos.get(agent);
 			if (info === undefined) {
 				const message = `${agentNotRegistered(node, input, shown)}${from}`;

@@ -1,4 +1,13 @@
-import { diffDocuments, warningIdentity as warningKey } from "@sfly/orchestration";
+import {
+	addFingerprints,
+	diffDocuments,
+	type Fingerprint,
+	limitWarnings,
+	mergedCount,
+	NO_FINGERPRINT,
+	printOf,
+	warningIdentity as warningKey,
+} from "@sfly/orchestration";
 import {
 	type CheckedWarningView,
 	type DocumentDiffView,
@@ -31,11 +40,42 @@ export async function versionWarnings(
 	previous: StoredOrchestrationDocument | undefined,
 	secrets: ReadonlySet<string>,
 ): Promise<DocumentWarningView[]> {
-	return [
+	// 合在一起再限一次：同一个节点上同一种警告逐条列的条数有上限（文档检查那一份已经限过，这里补上另外两类）。
+	return limitWarnings([
 		...(await checkDocument(db, project, document, session)),
 		...(await presetInvalidatedWarnings(db, orchestrationId, previous, document)),
 		...secretRefUnknownWarnings(document, secrets),
-	];
+	]);
+}
+
+/** 记一条错误日志的地方（请求的 `log`）。 */
+export interface ErrorLog {
+	error(fields: unknown, message: string): void;
+}
+
+/** 警告算不出来时记日志的位置：版本已经存下（保存、恢复、复制、局部编辑提交之后），还是还没存（局部编辑提交之前的检查）。 */
+export type WarningStage = "saved" | "unsaved";
+
+const FAILED_TEXT: Record<WarningStage, string> = {
+	saved: "版本已经保存，它的警告没有算出来",
+	unsaved: "版本还没有保存，这一步的警告没有算出来",
+};
+
+/**
+ * 警告只是提示：算不出来时记日志、给空的列表，响应照常是成功的；不能因为提示算不出来，让一份已经存下的文档回错误。
+ * 日志只记发生在哪一步（`stage`）；请求的 `log` 带着请求编号，对得上同一个请求的其他日志。
+ */
+export async function savedWarnings<T>(
+	log: ErrorLog,
+	compute: () => Promise<T[]>,
+	stage: WarningStage = "saved",
+): Promise<T[]> {
+	try {
+		return await compute();
+	} catch {
+		log.error({ stage }, FAILED_TEXT[stage]);
+		return [];
+	}
 }
 
 /**
@@ -48,9 +88,50 @@ export function versionDiff(
 	return diffDocuments(before, after);
 }
 
+/** 同一个节点（或注释框）上同一种警告的标识，和 `limitWarnings` 合并时一致。 */
+const groupKey = (w: {
+	code: string;
+	node_id?: string | undefined;
+	annotation_id?: string | undefined;
+}) => JSON.stringify([w.code, w.node_id ?? null, w.annotation_id ?? null]);
+
+/** 一组警告的合计：条数（合并后的那一条算它代表的条数）和各条的标记。 */
+interface GroupSum {
+	count: number;
+	print: Fingerprint;
+}
+
+/** 只算 `keys` 里的那几组。 */
+function groupSums(
+	warnings: readonly DocumentWarningView[],
+	keys: ReadonlySet<string>,
+): Map<string, GroupSum> {
+	const sums = new Map<string, GroupSum>();
+	for (const w of warnings) {
+		const key = groupKey(w);
+		if (!keys.has(key)) continue;
+		const sum = sums.get(key) ?? { count: 0, print: NO_FINGERPRINT };
+		sum.count += mergedCount(w);
+		sum.print = addFingerprints(sum.print, printOf(w));
+		sums.set(key, sum);
+	}
+	return sums;
+}
+
+/** 最新版本里这一组和新文档里的比：多了、或者条数一样但有不同的，算新增；少了（只是改好了几条）、一样的，算已有。 */
+const groupIsExisting = (now: GroupSum | undefined, before: GroupSum | undefined): boolean => {
+	if (!now) return true;
+	if (!before) return false;
+	if (now.count !== before.count) return now.count < before.count;
+	return now.print[0] === before.print[0] && now.print[1] === before.print[1];
+};
+
 /**
  * 给新文档的警告加上 `existing`：最新版本（`previous`）里有没有同一条。最新版本的警告对着它自己跑同样的静态检查和
  * 引用了不存在的密钥的提醒（会失效的运行预设说的就是这次改动，不算已有）；同一个对象上同一种警告有几条，最新版本里有几条就有几条算已有。
+ * 逐条列出的警告按「同一条警告」的键和条数对。同一组警告有合并的（新文档里或最新版本里）时，整组一起比：
+ * 条数更多、或条数一样但内容不同（改好一条又多了一条）算新增，条数更少、或完全一样才算已有；
+ * 整组算新增时，逐条列出的仍各自按键对，合并的那一条算新增。
  * `secrets` 和新文档用的是同一份（{@link versionWarnings}）。
  */
 async function flagExistingWarnings(
@@ -62,18 +143,28 @@ async function flagExistingWarnings(
 	secrets: ReadonlySet<string>,
 ): Promise<CheckedWarningView[]> {
 	const before = previous
-		? [
+		? limitWarnings([
 				...(await checkDocument(db, project, previous, session)),
 				...secretRefUnknownWarnings(previous, secrets),
-			]
+			])
 		: [];
 	const remaining = new Map<string, number>();
 	for (const w of before) remaining.set(warningKey(w), (remaining.get(warningKey(w)) ?? 0) + 1);
+	const merged = new Set<string>();
+	for (const w of [...warnings, ...before]) if (mergedCount(w) > 1) merged.add(groupKey(w));
+	const sumsNow = groupSums(warnings, merged);
+	const sumsBefore = groupSums(before, merged);
+	const groupExisting = new Map<string, boolean>();
+	for (const key of merged)
+		groupExisting.set(key, groupIsExisting(sumsNow.get(key), sumsBefore.get(key)));
 	return warnings.map((w) => {
-		const key = warningKey(w);
-		const left = remaining.get(key) ?? 0;
-		const existing = w.code !== PRESET_INVALIDATED_WARNING && left > 0;
-		if (existing) remaining.set(key, left - 1);
+		if (w.code === PRESET_INVALIDATED_WARNING) return { ...w, existing: false };
+		if (groupExisting.get(groupKey(w)) === true) return { ...w, existing: true };
+		if (mergedCount(w) > 1) return { ...w, existing: false };
+		const wKey = warningKey(w);
+		const left = remaining.get(wKey) ?? 0;
+		const existing = left > 0;
+		if (existing) remaining.set(wKey, left - 1);
 		return { ...w, existing };
 	});
 }
@@ -92,7 +183,27 @@ export async function versionCheck(
 	previous: StoredOrchestrationDocument | undefined,
 	diffBase: StoredOrchestrationDocument,
 	secrets: ReadonlySet<string>,
+	/** 给了：警告算不出来时按 {@link savedWarnings}（还没保存的那一步）处理。 */
+	tolerant?: ErrorLog,
 ): Promise<VersionCheckView> {
+	const checked = () =>
+		checkedWarnings(db, project, session, orchestrationId, document, previous, secrets);
+	return {
+		warnings: tolerant ? await savedWarnings(tolerant, checked, "unsaved") : await checked(),
+		diff: versionDiff(diffBase, document),
+	};
+}
+
+/** {@link versionCheck} 的警告部分：新文档的警告，每条带 `existing`。 */
+export async function checkedWarnings(
+	db: Db | Tx,
+	project: ProjectId,
+	session: string | null,
+	orchestrationId: string,
+	document: StoredOrchestrationDocument,
+	previous: StoredOrchestrationDocument | undefined,
+	secrets: ReadonlySet<string>,
+): Promise<CheckedWarningView[]> {
 	const warnings = await versionWarnings(
 		db,
 		project,
@@ -102,10 +213,7 @@ export async function versionCheck(
 		previous,
 		secrets,
 	);
-	return {
-		warnings: await flagExistingWarnings(db, project, session, warnings, previous, secrets),
-		diff: versionDiff(diffBase, document),
-	};
+	return flagExistingWarnings(db, project, session, warnings, previous, secrets);
 }
 
 /** 这次改动新带进来的警告（`strict` 和 `sfly scenario check` 的退出码只看它们）。 */

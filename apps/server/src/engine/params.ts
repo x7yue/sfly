@@ -20,7 +20,7 @@ export function matchesParamType(type: ParamDeclaration["type"], value: unknown)
 
 /**
  * 用运行预设的值填入预设参数（ADR 0024「锁定由控制面执行」），之后照常补默认值、检查类型（{@link fillParams}）。
- * 传入的值里给 secret 预设参数（`secrets`：这个预设里按 secret 对待的，`presetSecretNames`，ADR 0033）传了任何值、或给其他预设参数
+ * 传入的值里给 secret 预设参数（`secrets`：这个预设里按 secret 对待的，预设里的引用和现在声明为 secret 的参数，ADR 0033）传了任何值、或给其他预设参数
  * 传了和预设不同的值（按 JSON 深比较）时返回那个参数名；其他预设参数传相同的值照常接受。
  * secret 即使传相同的值也拒绝：否则调用方可以反复猜，从接受还是拒绝推断出原值。
  */

@@ -2,8 +2,9 @@ import { dispatchAgentOf, nodeNameWithId } from "@sfly/orchestration";
 import type { StoredOrchestrationDocument } from "@sfly/schema";
 import { agentSlots } from "../agents/project-agents.js";
 import type { Db, Tx } from "../db/database.js";
-import { planRun, type RunPlan } from "../engine/chain.js";
+import { type ChainPlan, planRun, type RunPlan } from "../engine/chain.js";
 import type { ProjectId } from "../projects/project-id.js";
+import { chainsOnDispatchCycle } from "./dispatch-cycles.js";
 import type { PreflightProblem } from "./preflight.js";
 
 /**
@@ -20,6 +21,7 @@ import type { PreflightProblem } from "./preflight.js";
 export function slotDemand(
 	plan: RunPlan,
 	defaultAgent: string | undefined,
+	meter: SlotMeter = { visits: 0 },
 ): Map<string, readonly string[]> {
 	const agents = new Set<string>();
 	for (const chain of [plan.main, ...plan.chains.values()]) {
@@ -30,47 +32,117 @@ export function slotDemand(
 		}
 	}
 	const demand = new Map<string, readonly string[]>();
+	const cyclic = chainsOnDispatchCycle(plan);
 	for (const agent of agents) {
-		const worst = worstMoment(plan, defaultAgent, agent, plan.main.entry.id, new Set());
-		if (worst.length > 0) demand.set(agent, worst);
+		const worst = worstMoment(plan, defaultAgent, agent, cyclic, meter);
+		// 场景太大算不完时这台 Agent 不给提醒：只是提醒，不影响触发。
+		if (worst !== undefined && worst.length > 0) demand.set(agent, worst);
 	}
 	return demand;
 }
 
-/** 链 `chainId` 和它触发的子流程，在 `agent` 上最坏的那一刻各有一个任务的链。`running` 是正在往下算的链（防止子流程触发自己）。 */
+/** 测试用：{@link slotDemand} 做了多少事。 */
+export interface SlotMeter {
+	/** 处理过的（链上的节点）个数，所有 Agent 加在一起。 */
+	visits: number;
+}
+
+/** 一次最多处理多少个（链上的）节点；超过时剩下的 Agent 不给提醒。 */
+export const SLOT_VISITS_MAX = 2_000_000;
+
+/** 一条链在算的过程。 */
+interface Pass {
+	id: string;
+	chain: ChainPlan;
+	/** 下一个要看的节点。 */
+	at: number;
+	/** 这条链触发了、还没停掉的子流程 → 它（连同它触发的）最坏的那一刻。 */
+	active: Map<string, string[]>;
+	worst: string[];
+	/** 正在算的子流程（算完填进 `active`）。 */
+	waiting: string | undefined;
+	/** 本次结果在记录里的键。 */
+	key: string;
+}
+
+/**
+ * 主链和它触发的子流程，在 `agent` 上最坏的那一刻各有一个任务的链；场景太大算不完时 undefined。
+ *
+ * 很大的场景也能算；同样的情形不重复计算，结果不变。
+ */
 function worstMoment(
 	plan: RunPlan,
 	defaultAgent: string | undefined,
 	agent: string,
-	chainId: string,
-	running: ReadonlySet<string>,
-): string[] {
-	const chain = chainId === plan.main.entry.id ? plan.main : plan.chains.get(chainId);
-	if (!chain) return [];
-	const inside = new Set([...running, chainId]);
-	// 这条链触发了、还没停掉的子流程 → 它（连同它触发的）最坏的那一刻。
-	const active = new Map<string, string[]>();
-	let worst: string[] = [];
-	for (const node of chain.nodes) {
-		if (node.kind === "async") {
-			const subflow = plan.dispatch.get(node.id);
-			if (subflow !== undefined && !inside.has(subflow)) {
-				active.set(subflow, worstMoment(plan, defaultAgent, agent, subflow, inside));
-			}
-		} else if (node.kind === "stop_subflow" && node.subflow !== undefined) {
-			active.delete(node.subflow);
-		}
+	cyclic: ReadonlySet<string>,
+	meter: SlotMeter,
+): string[] | undefined {
+	const done = new Map<string, string[]>();
+	// 现在这条路上的链；`cyclicPath` 是其中在环上的。
+	const path = new Set<string>();
+	const cyclicPath: string[] = [];
+	const stack: Pass[] = [];
+	// 开始算一条链：算过的直接给结果；没有这条链是 []；否则开始算它，返回 undefined。
+	const enter = (id: string): string[] | undefined => {
+		const chain = id === plan.main.entry.id ? plan.main : plan.chains.get(id);
+		if (!chain) return [];
+		const key = `${id}\u0000${[...cyclicPath].sort().join("\u0001")}`;
+		const known = done.get(key);
+		if (known) return known;
+		path.add(id);
+		if (cyclic.has(id)) cyclicPath.push(id);
+		stack.push({ id, chain, at: 0, active: new Map(), worst: [], waiting: undefined, key });
+		return undefined;
+	};
+	// 看完一个节点：停止子流程节点停掉它们，再看这一刻的需要。
+	const finish = (top: Pass, node: ChainPlan["nodes"][number]): boolean => {
+		if (++meter.visits > SLOT_VISITS_MAX) return false;
+		top.at++;
+		if (node.kind === "stop_subflow" && node.subflow !== undefined) top.active.delete(node.subflow);
 		const here = new Set<string>();
 		if (
 			node.kind === "package" &&
 			dispatchAgentOf({ default_agent: defaultAgent }, node) === agent
 		) {
-			here.add(chainId);
+			here.add(top.id);
 		}
-		for (const chains of active.values()) for (const id of chains) here.add(id);
-		if (here.size > worst.length) worst = [...here];
+		for (const chains of top.active.values()) for (const id of chains) here.add(id);
+		if (here.size > top.worst.length) top.worst = [...here];
+		return true;
+	};
+	const first = enter(plan.main.entry.id);
+	if (first !== undefined) return first;
+	for (let top = stack[stack.length - 1]; top; top = stack[stack.length - 1]) {
+		const node = top.chain.nodes[top.at];
+		if (node === undefined) {
+			// 这条链算完了：记下来，交给触发它的链。
+			stack.pop();
+			path.delete(top.id);
+			if (cyclic.has(top.id)) cyclicPath.pop();
+			done.set(top.key, top.worst);
+			const parent = stack[stack.length - 1];
+			if (!parent) return top.worst;
+			const waiting = parent.waiting;
+			parent.waiting = undefined;
+			if (waiting !== undefined) parent.active.set(waiting, top.worst);
+			if (!finish(parent, parent.chain.nodes[parent.at] as ChainPlan["nodes"][number]))
+				return undefined;
+			continue;
+		}
+		if (node.kind === "async") {
+			const subflow = plan.dispatch.get(node.id);
+			if (subflow !== undefined && !path.has(subflow)) {
+				const done = enter(subflow);
+				if (done === undefined) {
+					top.waiting = subflow;
+					continue;
+				}
+				top.active.set(subflow, done);
+			}
+		}
+		if (!finish(top, node)) return undefined;
 	}
-	return worst;
+	return undefined;
 }
 
 /**
