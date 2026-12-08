@@ -141,7 +141,7 @@ export class TaskNotifications {
 		const queued = await this.deps.db
 			.transaction(async (tx) => {
 				await this.#limitLockWait(tx);
-				// 先取运行、任务的行，再取队列的排他项；顺序与引擎一致，不要换。
+				// 入队前先取引用的行。
 				await lockReferencedRows(tx, { runId, taskId: notification.taskId });
 				if (!(await registeredBots(tx, project, [event.bot])).has(event.bot)) {
 					return feishuBotGone(secrets.mask(event.bot));

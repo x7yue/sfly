@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-/** 打开这个路径之前做的事（做一次）：这里是上传一份新版本、等它完成。 */
 const hooks = vi.hoisted(() => ({
 	before: undefined as { path: string; act: () => Promise<void> } | undefined,
 }));
@@ -95,7 +94,7 @@ describe("下载产物时它被覆盖", () => {
 		);
 	};
 
-	it("下载打开文件之前它被覆盖：拿到的是新的完整版本，长度、内容和记录的摘要都对得上", async () => {
+	it("下载时产物被覆盖：拿到的是新的完整版本，长度、内容和记录的摘要都对得上", async () => {
 		const name = "report.bin";
 		const original = Buffer.alloc(300, 1);
 		const replacement = Buffer.alloc(700, 2);

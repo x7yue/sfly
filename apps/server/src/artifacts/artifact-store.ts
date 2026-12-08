@@ -11,7 +11,7 @@ import {
 	POSITION_FROM_START,
 	withoutEdgeWhitespace,
 } from "@sfly/schema";
-import { and, eq, ne, sum } from "drizzle-orm";
+import { and, eq, ne, sql, sum } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import {
 	byteLimitBytesFromMb,
@@ -20,7 +20,7 @@ import {
 	MAX_BYTE_LIMIT,
 } from "../config/byte-limit.js";
 import type { Db, Tx } from "../db/database.js";
-import { isRolledBackError } from "../db/errors.js";
+import { isCommitRejected } from "../db/errors.js";
 import { artifacts, runs, tasks } from "../db/schema.js";
 import { limitWriteLockWait } from "../db/write-waits.js";
 import {
@@ -85,7 +85,7 @@ const MAX_NAME_LENGTH = 1024;
  */
 const UPLOAD_TEMP_DIR = ".uploading";
 
-/** 产物的版本文件放在 `artifacts/<运行 ID>/.versions/<任务 ID>/` 下，文件名是每次上传新生成的 UUID；保留期清理整个运行目录一起删。 */
+/** 产物版本文件所在的子目录名；保留期清理整个运行目录一起删。 */
 const VERSIONS_DIR = ".versions";
 
 /** 写入流关闭了（文件描述符已经还给系统，文件如果要建已经建出来了）；已经关闭的立即返回。 */
@@ -102,6 +102,26 @@ function closed(stream: Writable): Promise<void> {
  * 自己的重试就排在后面永远没有响应，任务收不了尾（#588）。是常量，不做成配置；排队的不另设时限：轮到哪一份，哪一份开始计时。
  */
 const UPLOAD_IDLE_TIMEOUT_MS = 60_000;
+
+/** 一条数据库连接的后端：进程号会被系统重用，所以连启动时间一起记。 */
+interface BackendId {
+	pid: number;
+	started: string;
+}
+
+/** 结局不明的上传留下的版本文件。 */
+interface Unresolved {
+	taskId: string;
+	name: string;
+	relative: string;
+	/** 这个产物名上传之前记录指向的版本文件（第一次上传时没有）。 */
+	previous: string | undefined;
+	backend: BackendId;
+	attempts: number;
+}
+
+/** 每份文件最多核对几轮（周期任务一轮一次）。 */
+const MAX_RECLAIM_ATTEMPTS = 30;
 
 export interface ArtifactRow {
 	taskId: string;
@@ -142,8 +162,7 @@ export type SaveOutcome =
  * - 单个任务的产物总大小不超过 `limitBytes`（默认 1 GB），超出时整个文件被拒绝（413）：请求带了长度（`declaredBytes`）时
  *   在读请求体之前就拒绝，没带长度时读到超过为止。上限随任务下发给 Agent（AssignTask.artifact_limit_bytes，#477）。
  * - 文件在 Agent 上的修改时间（Agent 时间，ADR 0018）原样保存，不做范围检查，也不参与任何判断；可以为空。
- * - 文件在 `<数据目录>/artifacts/<run_id>/.versions/<task_id>/<版本 UUID>`，按运行分目录，保留期清理整目录删除（src/retention）；
- *   覆盖上传没有成功时，原来的产物原样可用。
+ * - 覆盖上传没有成功时，原来的产物原样可用。文件按运行分目录，保留期清理整目录删除（src/retention）。
  * - **同一个任务的上传一个接一个做**（#588）：「这个任务的合计还剩多少」的检查和写入、记账在同一段互斥里，并发上传时合计不会
  *   超过上限，超出的那一份得到和顺序上传时同样的拒绝。互斥在进程里：控制面是单进程设计（同一个数据库只能运行一个实例）。
  *   **任务状态也是轮到时才查**：同一个任务排在别的上传后面的那一份，轮到它时任务已经成功或失败结束了，被拒绝（409），和任务
@@ -172,6 +191,55 @@ export class ArtifactStore {
 	/** 现在有几个任务的上传在做或者排队（队列用完就删，空闲时是 0）：给测试看队列的条目有没有删干净。 */
 	get pendingTasks(): number {
 		return this.#queues.size;
+	}
+
+	/** 结局不明的上传（键是版本文件的相对路径）：只在内存里；进程重启后丢失的，由运行的保留期清理整目录删除。 */
+	readonly #unresolved = new Map<string, Unresolved>();
+
+	/** 现在有几个结局不明、还没有核对完的上传。 */
+	get unresolvedUploads(): number {
+		return this.#unresolved.size;
+	}
+
+	/**
+	 * 核对结局不明的上传留下的版本文件，返回这一轮核对完的个数；周期任务调用。
+	 * 原来那条连接的后端还在，事务可能没有结束，下一轮再看；后端已经不在、事务一定结束了：有记录指向的保留，没有的删掉。
+	 * 在这个任务的上传队列里做，和同一个任务的别的上传不会交错；每份文件只核对 {@link MAX_RECLAIM_ATTEMPTS} 轮，
+	 * 用完了放弃，由运行的保留期清理整目录删除。
+	 */
+	async reclaimUnresolved(): Promise<number> {
+		let settled = 0;
+		for (const entry of [...this.#unresolved.values()]) {
+			const done = await this.#exclusive(entry.taskId, () => this.#reclaim(entry)).catch(
+				() => false,
+			);
+			if (done) {
+				this.#unresolved.delete(entry.relative);
+				settled++;
+			} else if (++entry.attempts >= MAX_RECLAIM_ATTEMPTS) {
+				this.#unresolved.delete(entry.relative);
+			}
+		}
+		return settled;
+	}
+
+	/** 核对一份：true 表示这份已经处理完（保留或已删），false 表示事务可能还没有结束。 */
+	async #reclaim(entry: Unresolved): Promise<boolean> {
+		const { rows: alive } = await this.deps.db.execute(
+			sql`select 1 from pg_stat_activity where pid = ${entry.backend.pid} and backend_start::text = ${entry.backend.started}`,
+		);
+		if (alive.length > 0) return false;
+		// 这个产物名现在指向哪份文件：新旧两份里记录没有指向的删掉（有记录指向的，读得出来，不能动）。
+		const [current] = await this.deps.db
+			.select({ path: artifacts.path })
+			.from(artifacts)
+			.where(and(eq(artifacts.taskId, entry.taskId), eq(artifacts.name, entry.name)));
+		for (const version of [entry.relative, entry.previous]) {
+			if (version !== undefined && version !== current?.path) {
+				await rm(join(this.deps.dataDir, version), { force: true });
+			}
+		}
+		return true;
 	}
 
 	/** 写事务的第一条语句（{@link limitWriteLockWait}）：别的写没有做完时，这一次请求回滚。 */
@@ -304,10 +372,12 @@ export class ArtifactStore {
 		const file = join(this.deps.dataDir, relative);
 		const tmp = join(this.deps.dataDir, "artifacts", UPLOAD_TEMP_DIR, `.upload-${randomUUID()}`);
 		let out: Writable | undefined;
-		/** 改名（临时文件换成这一次的版本文件）做过了、事务里的记账还没成：出错时要把它删掉（原来的产物没有动过）。 */
+		/** 版本文件已经落盘、事务还没有确定结局：出错时按结局处理它（删除，或留给 {@link ArtifactStore.reclaimUnresolved}）。 */
 		let renamed = false;
-		/** 事务里的语句都做完了（提交已经发出）。 */
+		/** 事务里的语句都做完了：之后的错误可能来自提交，不能当作没有提交。 */
 		let commitSent = false;
+		/** 这个事务所在连接的后端（进程号和启动时间）；结局不明时靠它确认事务已经结束。 */
+		let backend: BackendId | undefined;
 		/** 这个产物名以前上传过：提交之后删掉它原来的那份文件。 */
 		let previousPath: string | undefined;
 		/** 事务里核对到这个运行已经被保留期清理了：不改名、不记账。 */
@@ -391,6 +461,11 @@ export class ArtifactStore {
 					.from(artifacts)
 					.where(and(eq(artifacts.taskId, taskId), eq(artifacts.name, name)));
 				previousPath = previous?.path;
+				const { rows } = await tx.execute<{ pid: number; started: string }>(
+					sql`select pid, backend_start::text as started from pg_stat_activity where pid = pg_backend_pid()`,
+				);
+				const own = rows[0];
+				if (own) backend = { pid: Number(own.pid), started: own.started };
 				await mkdir(dirname(file), { recursive: true });
 				await rename(tmp, file);
 				renamed = true;
@@ -431,8 +506,21 @@ export class ArtifactStore {
 			// 的上传队列一直卡着，但那时文件系统已经不能用了，成功的路径同样卡在它上面，所以不另设时限。
 			if (out) await closed(out);
 			await rm(tmp, { force: true });
-			if (renamed && (!commitSent || isRolledBackError(error))) {
-				await rm(file, { force: true });
+			if (renamed) {
+				if (!commitSent || isCommitRejected(error)) {
+					// 能确定没有提交：版本文件没有记录指向它，立刻删（原来的产物没有动过）。
+					await rm(file, { force: true });
+				} else if (backend) {
+					// 结局不明（连接断了、不是数据库对提交的明确答复）：文件先留着，等确认事务结束后按记录核对。
+					this.#unresolved.set(relative, {
+						taskId,
+						name,
+						relative,
+						previous: previousPath,
+						backend,
+						attempts: 0,
+					});
+				}
 			}
 			if (idle) {
 				return {

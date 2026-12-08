@@ -1,3 +1,4 @@
+import type { ReadStream } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { posix } from "node:path";
 import type { Readable } from "node:stream";
@@ -111,11 +112,20 @@ export function registerArtifactRoutes(
 			return sendError(reply, 410, "expired", "artifacts of this run were removed after retention");
 		}
 		if (!opened) return sendError(reply, 404, "not_found", "artifact not found");
-		return reply
-			.header("content-type", artifactsApi.download.contentType)
-			.header("content-length", opened.record.size)
-			.header("content-disposition", attachment(posix.basename(opened.record.name)))
-			.send(opened.file.createReadStream());
+		// 响应接过流之前出错：关掉流和文件；接过之后由框架管。
+		let stream: ReadStream | undefined;
+		try {
+			reply
+				.header("content-type", artifactsApi.download.contentType)
+				.header("content-length", opened.record.size)
+				.header("content-disposition", attachment(posix.basename(opened.record.name)));
+			stream = opened.file.createReadStream();
+			return reply.send(stream);
+		} catch (error) {
+			stream?.destroy();
+			await opened.file.close().catch(() => undefined);
+			throw error;
+		}
 	});
 }
 

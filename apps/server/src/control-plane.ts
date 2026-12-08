@@ -864,6 +864,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 				await metricRetention.sweep().catch(fail("metric retention sweep"));
 				await sessionBuildReclaim.sweep().catch(fail("session build reclaim"));
 				await api.pendingOperations?.sweepArchives().catch(fail("pending archive sweep"));
+				await artifacts.reclaimUnresolved().catch(fail("artifact reclaim"));
 				await retention.sweep();
 			},
 			fail("retention sweep"),

@@ -56,7 +56,10 @@ const REGISTRY: Record<string, [number, Kind]> = {
 
 const LOCK = /\.for\(|pg_advisory_xact_lock|lock table|for update|skip locked/i;
 /** 事务的第一条语句：设置等待上限。 */
-const LIMIT = /limitWriteLockWait|#?limitLockWait/;
+const LIMIT_NAMES = new Set(["limitWriteLockWait", "limitLockWait", "#limitLockWait"]);
+const isLimit = (head: string) => LIMIT_NAMES.has(head);
+/** 源码行里出现这些名字（整个名字，不是更长名字的一部分）。 */
+const LIMIT_WORD = /(?<![\w])#?(?:limitWriteLockWait|limitLockWait)(?![\w])/;
 
 /**
  * 请求里每一处取锁的站点（文件 :: 所在的函数）：
@@ -163,7 +166,7 @@ function ownerOf(lines: string[], i: number): string {
 }
 
 const trees = new Map<string, ts.SourceFile>();
-/** 文件的语法树（注释不在树里）。 */
+/** 文件的语法树。 */
 function treeOf(file: string): ts.SourceFile {
 	let tree = trees.get(file);
 	if (!tree) {
@@ -186,7 +189,7 @@ const calleeName = (call: ts.CallExpression): string | undefined =>
 			? call.expression.name.text
 			: undefined;
 
-/** 按出现的先后列出 `root` 里的调用（先外层再里层；不进入嵌套的函数）。 */
+/** 列出 `root` 里的调用（不含嵌套的函数里的）。 */
 function callsIn(root: ts.Node): ts.CallExpression[] {
 	const found: ts.CallExpression[] = [];
 	const visit = (node: ts.Node) => {
@@ -198,7 +201,7 @@ function callsIn(root: ts.Node): ts.CallExpression[] {
 	return found;
 }
 
-/** 按出现的先后列出 `root` 里的全部调用（包括嵌套的回调里的）。 */
+/** 列出 `root` 里的全部调用。 */
 function allCalls(root: ts.Node): ts.CallExpression[] {
 	const found: ts.CallExpression[] = [];
 	const visit = (node: ts.Node) => {
@@ -209,10 +212,23 @@ function allCalls(root: ts.Node): ts.CallExpression[] {
 	return found;
 }
 
-/**
- * 第 i 行所在的事务：返回事务回调里**真正被调用的第一个函数**（语法树里的第一个调用：注释、只是引用一下名字不算）；
- * 不在一个 `transaction(` 回调里返回 undefined；回调里没有调用时返回空串。
- */
+/** 回调里第一个带调用的语句直接等待的那个调用的名字；不是这个写法时返回一段说明。 */
+function headOf(body: ts.ConciseBody, tree: ts.SourceFile): string {
+	if (!ts.isBlock(body)) return "（表达式体）";
+	for (const statement of body.statements) {
+		if (callsIn(statement).length === 0) continue;
+		const awaited = ts.isExpressionStatement(statement) ? statement.expression : undefined;
+		const call = awaited && ts.isAwaitExpression(awaited) ? awaited.expression : undefined;
+		if (!call || !ts.isCallExpression(call) || call.flags & ts.NodeFlags.OptionalChain) {
+			return `（不是直接等待一个调用的语句：${statement.getText(tree).slice(0, 40)}）`;
+		}
+		if (callsIn(call).length !== 1) return "（接收者或实参里先执行了别的调用）";
+		return calleeName(call) ?? "（调用的不是名字）";
+	}
+	return "";
+}
+
+/** 第 i 行所在的事务回调的 {@link headOf}；不在事务回调里为 undefined。 */
 function transactionHead(file: string, i: number): string | undefined {
 	const tree = treeOf(file);
 	const line = (linesOf(file)[i] as string).search(/\S/);
@@ -234,8 +250,84 @@ function transactionHead(file: string, i: number): string | undefined {
 	visit(tree);
 	if (!callback) return undefined;
 	const body = (callback as ts.FunctionLikeDeclaration).body;
-	const first = body ? callsIn(body)[0] : undefined;
-	return first ? (calleeName(first) ?? first.expression.getText(tree)) : "";
+	return body ? headOf(body, tree) : "";
+}
+
+/** 是不是 `table` 的取行调用。 */
+function isRowLock(call: ts.CallExpression, table: string, tree: ts.SourceFile): boolean {
+	const only = (c: ts.CallExpression) => (c.arguments.length === 1 ? c.arguments[0] : undefined);
+	const last = only(call);
+	if (
+		calleeName(call) !== "for" ||
+		!last ||
+		!ts.isStringLiteralLike(last) ||
+		last.text !== "update"
+	) {
+		return false;
+	}
+	let from = false;
+	let node: ts.Expression = call.expression;
+	while (ts.isCallExpression(node) || ts.isPropertyAccessExpression(node)) {
+		if (ts.isCallExpression(node)) {
+			const arg = only(node);
+			if (calleeName(node) === "from" && arg && arg.getText(tree) === table) from = true;
+			node = node.expression;
+		} else node = node.expression;
+	}
+	return from;
+}
+
+/** 方法里「先取 `table` 的行、再调用 `later`」不成立的地方（空表示成立）。 */
+function lockBeforeProblems(source: string, owner: string, table: string, later: string): string[] {
+	const tree = ts.createSourceFile("x.ts", source, ts.ScriptTarget.Latest, true);
+	let method: ts.MethodDeclaration | undefined;
+	const find = (node: ts.Node) => {
+		if (ts.isMethodDeclaration(node) && node.name.getText(tree) === owner) method = node;
+		ts.forEachChild(node, find);
+	};
+	find(tree);
+	if (!method?.body) return [`找不到方法 ${owner}`];
+	let block: ts.Block = method.body;
+	const only = block.statements.length === 1 ? block.statements[0] : undefined;
+	if (
+		only &&
+		ts.isReturnStatement(only) &&
+		only.expression &&
+		ts.isCallExpression(only.expression)
+	) {
+		const wrapped = only.expression;
+		const fn = wrapped.arguments[0];
+		if (
+			calleeName(wrapped) === "#event" &&
+			fn &&
+			ts.isFunctionLike(fn) &&
+			fn.body &&
+			ts.isBlock(fn.body)
+		) {
+			block = fn.body;
+		}
+	}
+	const index = block.statements.findIndex((statement) =>
+		allCalls(statement).some((call) => isRowLock(call, table, tree)),
+	);
+	if (index < 0) return [`${owner} 里没有取 ${table} 行的调用`];
+	const statement = block.statements[index] as ts.Statement;
+	const lock = ts.isVariableStatement(statement)
+		? statement.declarationList.declarations.length === 1
+			? statement.declarationList.declarations[0]?.initializer
+			: undefined
+		: ts.isExpressionStatement(statement)
+			? statement.expression
+			: undefined;
+	const awaited = lock && ts.isAwaitExpression(lock) ? lock.expression : undefined;
+	if (!awaited || !ts.isCallExpression(awaited) || !isRowLock(awaited, table, tree)) {
+		return [`${owner} 里取 ${table} 行的调用不是直接等待的语句`];
+	}
+	const calls = allCalls(method.body).filter((call) => calleeName(call) === later);
+	if (calls.length === 0) return [`${owner} 里没有对 ${later} 的调用`];
+	return calls
+		.filter((call) => call.getStart(tree) < statement.getEnd())
+		.map(() => `${owner} 里 ${later} 在取 ${table} 行之前`);
 }
 
 /** 调用 name 的地方：（文件、行号）；定义本身和注释不算。 */
@@ -263,7 +355,7 @@ function callSites(name: string, only?: RegExp): Array<[string, number]> {
 function unlimited(file: string, i: number, depth = 4): string[] {
 	const lines = linesOf(file);
 	const head = transactionHead(file, i);
-	if (head !== undefined) return LIMIT.test(head) ? [] : [`${file}:${i + 1} 事务以「${head}」开头`];
+	if (head !== undefined) return isLimit(head) ? [] : [`${file}:${i + 1} 事务以「${head}」开头`];
 	const owner = ownerOf(lines, i);
 	if (owner === "?") return [`${file}:${i + 1} 找不到所在的函数`];
 	if (!(owner in HOPS))
@@ -304,14 +396,14 @@ describe("取得独占的地方都登记过", () => {
 		expect(found).toEqual(Object.keys(REQUEST_SITES).sort());
 	});
 
-	it("请求里的每一处：所在的事务（共享函数则是每个调用方的事务）一开始就设置限时", () => {
+	it("请求里的每一处事务都设置了限时", () => {
 		const bad: string[] = [];
 		for (const [key, places] of lockSites(filesOfKind("request"))) {
 			const site = REQUEST_SITES[key];
 			if (site === undefined || site === "own") {
 				for (const [file, i] of places) {
 					const head = transactionHead(file, i);
-					if (head === undefined || !LIMIT.test(head)) bad.push(`${key} 的事务以「${head}」开头`);
+					if (head === undefined || !isLimit(head)) bad.push(`${key} 的事务以「${head}」开头`);
 				}
 			} else if ("callers" in site) {
 				const callers = callSites(site.callers, site.only);
@@ -333,7 +425,7 @@ describe("取得独占的地方都登记过", () => {
 			if (REQUEST_SITES[key] === undefined || typeof REQUEST_SITES[key] === "string") continue;
 			if (!("unbounded" in (REQUEST_SITES[key] as object))) continue;
 			for (const [file, i] of places) {
-				expect(transactionHead(file, i), key).not.toMatch(LIMIT);
+				expect(isLimit(transactionHead(file, i) ?? ""), key).toBe(false);
 			}
 		}
 	});
@@ -341,7 +433,7 @@ describe("取得独占的地方都登记过", () => {
 	it("别的类别的文件不设请求里的等待上限", () => {
 		for (const [file, [, kind]] of Object.entries(REGISTRY)) {
 			if (kind === "request") continue;
-			const uses = codeLines(join(SRC, file)).some((line) => LIMIT.test(line));
+			const uses = codeLines(join(SRC, file)).some((line) => LIMIT_WORD.test(line));
 			expect(uses, `${file}（${KINDS[kind]}）`).toBe(false);
 		}
 	});
@@ -369,43 +461,14 @@ describe("取得独占的地方都登记过", () => {
 		expect(tables).toEqual(ENGINE_SITES);
 	});
 
-	it("引擎里的每一处按登记的次序处理（缺了要检查的调用就红，不跳过）", () => {
-		const tree = treeOf("engine/engine.ts");
-		const method = (name: string): ts.MethodDeclaration => {
-			let found: ts.MethodDeclaration | undefined;
-			const visit = (node: ts.Node) => {
-				if (ts.isMethodDeclaration(node) && node.name.getText(tree) === name) found = node;
-				ts.forEachChild(node, visit);
-			};
-			visit(tree);
-			if (!found) throw new Error(`engine.ts 里找不到 ${name}`);
-			return found;
-		};
-		/** 方法里 `.from(表)…for("update")` 的调用。 */
-		const lockOn = (owner: ts.MethodDeclaration, table: string) =>
-			allCalls(owner).filter(
-				(call) =>
-					calleeName(call) === "for" &&
-					call.arguments.length === 1 &&
-					ts.isStringLiteralLike(call.arguments[0] as ts.Expression) &&
-					(call.arguments[0] as ts.StringLiteral).text === "update" &&
-					call.expression.getText(tree).includes(`.from(${table})`),
-			);
+	it("引擎里的每一处按登记的次序处理", () => {
+		const source = readFileSync(join(SRC, "engine/engine.ts"), "utf8");
 		const checks: Array<{ owner: string; table: string; later: string }> = [
 			{ owner: "cancel", table: "runs", later: "#cancelChain" },
 			{ owner: "#stopSubflow", table: "chainInstances", later: "#stopChain" },
 		];
 		for (const { owner, table, later } of checks) {
-			const m = method(owner);
-			const locks = lockOn(m, table);
-			const calls = allCalls(m).filter((call) => calleeName(call) === later);
-			expect(locks.length, `${owner} 里取 ${table} 行的调用`).toBeGreaterThan(0);
-			expect(calls.length, `${owner} 里对 ${later} 的调用`).toBeGreaterThan(0);
-			for (const call of calls) {
-				expect(call.getStart(tree), `${later} 在 ${owner} 取 ${table} 行之后`).toBeGreaterThan(
-					(locks[0] as ts.CallExpression).getStart(tree),
-				);
-			}
+			expect(lockBeforeProblems(source, owner, table, later), owner).toEqual([]);
 		}
 		const strong = Object.entries(ENGINE_SITES)
 			.filter(([, table]) => table === "runs")
@@ -453,5 +516,96 @@ describe("取得独占的地方都登记过", () => {
 		expect(limit).toBeGreaterThan(0);
 		expect(rows).toBeGreaterThan(limit);
 		expect(notify.indexOf("enqueueFeishuMessage(tx")).toBeGreaterThan(rows);
+	});
+});
+
+describe("检查本身：写法不对时会红", () => {
+	/** `body` 是事务回调的源码。 */
+	const headOfSource = (body: string): string => {
+		const tree = ts.createSourceFile(
+			"x.ts",
+			`const f = async (tx: unknown) => {\n${body}\n};`,
+			ts.ScriptTarget.Latest,
+			true,
+		);
+		let found = "";
+		const visit = (node: ts.Node) => {
+			if (ts.isArrowFunction(node) && node.body && ts.isBlock(node.body) && !found) {
+				found = headOf(node.body, tree);
+				return;
+			}
+			ts.forEachChild(node, visit);
+		};
+		visit(tree);
+		return found;
+	};
+
+	it("限时调用是第一个带调用的语句、直接等待：合格", () => {
+		expect(isLimit(headOfSource("await this.#limitLockWait(tx);\nawait tx.select();"))).toBe(true);
+		expect(isLimit(headOfSource("const a = 1;\nawait limitWriteLockWait(db, tx);"))).toBe(true);
+	});
+
+	it.each([
+		[
+			"条件跳过（放在条件分支里）",
+			"if (flag) {\n await this.#limitLockWait(tx);\n}\nawait tx.select();",
+		],
+		["条件跳过（逻辑与）", "flag && (await this.#limitLockWait(tx));\nawait tx.select();"],
+		["条件跳过（可选调用）", "await this?.#limitLockWait(tx);\nawait tx.select();"],
+		["没有等待", "this.#limitLockWait(tx);\nawait tx.select();"],
+		["接收者里先执行了别的调用", "await build().limitWriteLockWait(db, tx);"],
+		["实参里先执行了别的调用", "await limitWriteLockWait(db, prepare());"],
+		["在别的调用的实参里先求值", "await run(this.#limitLockWait(tx));"],
+		["前面先做了别的调用", "const rows = await tx.select();\nawait this.#limitLockWait(tx);"],
+		[
+			"只是写在没有执行的函数里",
+			"const later = async () => {\n await this.#limitLockWait(tx);\n};\nawait tx.select();",
+		],
+		["名字只是更长名字的一部分", "await this.#limitLockWaitSoon(tx);"],
+		["名字只是更长名字的一部分（前面多了字）", "await mylimitWriteLockWait(db, tx);"],
+	])("%s：不算限时", (_label, body) => {
+		expect(isLimit(headOfSource(body))).toBe(false);
+	});
+
+	const ENGINE = (inner: string) =>
+		`class E {\n async cancel() {\n return this.#event(async (step) => {\n${inner}\n });\n }\n}`;
+	const LOCK =
+		'const [run] = await step.tx.select().from(runs).where(eq(runs.id, id)).for("update");';
+
+	it("先取行、再调用：合格", () => {
+		const source = ENGINE(`${LOCK}\nfor (const c of chains) await this.#cancelChain(step, c);`);
+		expect(lockBeforeProblems(source, "cancel", "runs", "#cancelChain")).toEqual([]);
+	});
+
+	it.each([
+		["条件跳过（取行在条件分支里）", `if (flag) {\n ${LOCK}\n}\nawait this.#cancelChain(step);`],
+		[
+			"取行写在没有执行的函数里",
+			`const unused = async () => {\n ${LOCK}\n};\nawait this.#cancelChain(step);`,
+		],
+		[
+			"取行没有等待",
+			`const rows = step.tx.select().from(runs).for("update");\nawait this.#cancelChain(step);`,
+		],
+		["先调用、后取行", `await this.#cancelChain(step);\n${LOCK}`],
+		[
+			"调用藏在更早的没有执行的函数里",
+			`const early = () => this.#cancelChain(step);\n${LOCK}\nawait this.#cancelChain(step);`,
+		],
+		[
+			"表不对",
+			'const [run] = await step.tx.select().from(runsLog).for("update");\nawait this.#cancelChain(step);',
+		],
+		[
+			"表名只是更长名字的一部分",
+			'const [run] = await step.tx.select().from(runs2).for("update");\nawait this.#cancelChain(step);',
+		],
+		[
+			"不是更新锁",
+			'const [run] = await step.tx.select().from(runs).for("share");\nawait this.#cancelChain(step);',
+		],
+		["调用的名字只是更长名字的一部分", `${LOCK}\nawait this.#cancelChainLater(step);`],
+	])("%s：红", (_label, inner) => {
+		expect(lockBeforeProblems(ENGINE(inner), "cancel", "runs", "#cancelChain")).not.toEqual([]);
 	});
 });
