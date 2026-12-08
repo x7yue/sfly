@@ -6,7 +6,7 @@ import { connect as connectHttp2 } from "node:http2";
 import { createServer } from "node:net";
 import { create } from "@bufbuild/protobuf";
 import { ServerMessageSchema } from "@sfly/proto";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentAuthenticator } from "../src/agents/agent-auth.js";
 import { AgentCredentialService } from "../src/agents/agent-credentials.js";
 import { AgentHub } from "../src/agents/agent-hub.js";
@@ -218,6 +218,15 @@ describe("Agent 网关的连接保活", () => {
 		});
 		const { proxy } = await connectThroughProxy(gateway, issue, "replaced");
 		const oldConnection = hub.connection(ref("replaced"));
+		// 旧流的收尾（关连接、解除登记）从 detach 进来：记下旧连接的这一次，用来等它收完。
+		const oldDetached: Promise<void>[] = [];
+		const detach = hub.detach.bind(hub);
+		const detachSpy = vi.spyOn(hub, "detach").mockImplementation((conn) => {
+			const done = detach(conn);
+			if (conn === oldConnection) oldDetached.push(done);
+			return done;
+		});
+		cleanups.push(() => detachSpy.mockRestore());
 		proxy.goSilent();
 		// 新连接顶掉旧连接：它们各有一个探测循环。
 		const fresh = await FakeAgent.connect(
@@ -240,8 +249,10 @@ describe("Agent 网关的连接保活", () => {
 		probeClock.advance(1500);
 
 		await eventually(() => expect(destroyed).toHaveLength(1));
-		// 同一条新连接仍然准备好、闸门仍然放行，并且经连接的发送收得到控制面推的消息
-		// （销毁的是别的会话时，这条消息才到得了）。
+		// 等旧流收完。
+		await eventually(() => expect(oldDetached).toHaveLength(1));
+		await oldDetached[0];
+		// 旧流收尾之后，同一条新连接仍然准备好、闸门放行，控制面推的消息也到得了。
 		expect(hub.connection(ref("replaced"))).toBe(newConnection);
 		expect(newConnection?.ready).toBe(true);
 		expect(connectionBlock(hub.connection(ref("replaced")), false)).toBeNull();
