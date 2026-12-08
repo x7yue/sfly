@@ -343,7 +343,11 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 				expect(summary.failed_tasks[0]?.logs).toMatchObject({ expired: true, lines: [] });
 				const stream = await SseClient.open(cp, `/tasks/${sa.taskId}/logs/events`);
 				await new Promise((resolve) => setTimeout(resolve, 300));
-				const events = stream.received.filter((e) => e.event !== "time");
+				const events = stream.received.filter(
+					(e) =>
+						e.event !== "time" &&
+						!(e.event === "logs" && (e.data as { lines: unknown[] }).lines.length === 0),
+				);
 				stream.close();
 				expect(events).toEqual([]);
 				for (const text of [taskPage, runPage, JSON.stringify(summary.failed_tasks)]) {

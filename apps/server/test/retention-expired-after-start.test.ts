@@ -107,10 +107,14 @@ describe("保留期清理开始之后，日志、产物和动作显示已过期"
 	};
 	const startMarker = (runId: string) =>
 		sql("update runs set purge_started_at = now() where id = $1", [runId]);
-	/** 连着的流（连上之后收到的事件，不算周期性的 `time`）。 */
+	/** 连着的流连上之后收到的带内容的事件（不算周期性的 `time`，也不算没有内容的 `logs`）。 */
 	const eventsOf = async (stream: SseClient) => {
 		await new Promise((resolve) => setTimeout(resolve, 300));
-		return stream.received.filter((e) => e.event !== "time");
+		return stream.received.filter(
+			(e) =>
+				e.event !== "time" &&
+				!(e.event === "logs" && (e.data as { lines: unknown[] }).lines.length === 0),
+		);
 	};
 
 	it("清理开始、目录和记录还在：任务日志页、两种流、两种下载、运行摘要、产物清单和动作都只显示已过期，没有旧内容", async () => {

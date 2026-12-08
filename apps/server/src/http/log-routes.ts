@@ -327,8 +327,11 @@ export function registerLogRoutes(
 		// 保留期清理正在删（删着目录、还没提交 `purged_at`）的不说（#734 的审查）。
 		if (info && problem && (await deps.isPurgedAfterWait(info.runId))) problem = null;
 		open((stream) => {
-			// 保留期清理开始之后只保持连接，不回放、不推送。
-			if (purged) return undefined;
+			// 保留期清理开始之后只回一个没有内容的事件，不回放、不推送。
+			if (purged) {
+				stream.send("logs", { task_id: taskId, lines: [], offset: info?.bytes ?? 0 });
+				return undefined;
+			}
 			if (problem) stream.send("file_problem", { file_problem: problem });
 			const resume = Number(stream.lastEventId);
 			const known = Number(query.after_seq);
