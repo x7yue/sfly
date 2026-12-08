@@ -60,7 +60,7 @@ export class Retention {
 		return (this.deps.retentionDays ?? DEFAULT_RETENTION_DAYS) * 24 * 60 * 60 * 1000;
 	}
 
-	/** 清理到期的运行，返回清理了几个；上一次扫描还没结束时等它结束。 */
+	/** 清理到期的运行，返回这一轮清理完成了几个；上一次扫描还没结束时等它结束。 */
 	sweep(): Promise<number> {
 		this.#sweeping ??= this.#sweep().finally(() => {
 			this.#sweeping = undefined;
@@ -84,13 +84,12 @@ export class Retention {
 
 	/**
 	 * 日志文件有问题（不见了、变短了）、而 {@link isPurged} 还说没清理时，再核对一次这个运行是不是正在被清理（#734 的审查）：
-	 * 再读一次运行的标记（产物上传核对运行有没有被清理用的是同一个办法）；没有问题的请求不多查任何东西。
-	 * 清理开始处理一个运行时马上写下 `purge_started_at`，所以清理期间 {@link isPurged} 已经读得到，一般走不到这里。
+	 * 没有问题的请求不多查任何东西；清理已经开始时直接回「已清理」。
 	 *
-	 * **等待有上界**（{@link DEFAULT_PURGE_WAIT_MS}）：等不到就按「已清理」处理（回 `expired`）；
-	 * 读到的两个标记都是空的，说明清理没有写上（出错回滚），文件真的不在了，照常说文件的问题。
+	 * 等不到结果就按「已清理」处理（回 `expired`）；核对到没有在清理，文件真的不在了，照常说文件的问题。
 	 */
-	isPurgedAfterWait(runId: string): Promise<boolean> {
+	async isPurgedAfterWait(runId: string): Promise<boolean> {
+		if (await this.isPurged(runId)) return true;
 		// 同一个运行同时有很多读日志的请求在等时共用一次核对：每个等着的核对占着一个数据库连接（连接池只有 10 个），
 		// 一批请求各占一个，会把连接池占满、挡住别的请求。后来的请求拿到的是这一次核对的结果。
 		const running = this.#waiting.get(runId);
@@ -129,8 +128,13 @@ export class Retention {
 		let handled = 0;
 		for (const { id } of due) {
 			try {
-				await this.deps.deletingVault(id, () => this.#purge(id, now));
-				handled++;
+				let done = false;
+				await this.deps.deletingVault(id, async () => {
+					const outcome = await this.#purge(id, now);
+					done = outcome.done;
+					return outcome.vaultDeleted;
+				});
+				if (done) handled++;
 			} catch (error) {
 				// 这一个留到下一轮（清理的每一步都可以重做）；别的错误照常抛出。
 				if (!isLockTimeout(error)) throw error;
@@ -141,28 +145,28 @@ export class Retention {
 	}
 
 	/**
-	 * 清理一个运行，返回删没删它的加密副本。分三步，每一步的数据库事务都很短：
-	 * 1. 写下 `purge_started_at`：从这一刻起，上传产物、读日志和产物都按已清理处理；
-	 * 2. 删日志和产物目录（不在事务里；删除是幂等的，中途出错或进程被杀，下一次扫描从头再做）；
-	 * 3. 删记录、写 `purged_at`。
+	 * 清理一个运行：返回这一轮有没有清理完成、删没删它的加密副本。中途出错时，下一次扫描接着做完。
+	 * 两个目录都删完（不管成败）才结束，出错时报第一个错误。
 	 */
-	async #purge(id: string, now: Date): Promise<boolean> {
-		if (!(await this.#start(id, now))) return false;
-		await Promise.all(
+	async #purge(id: string, now: Date): Promise<{ done: boolean; vaultDeleted: boolean }> {
+		if (!(await this.#start(id, now))) return { done: false, vaultDeleted: false };
+		const removals = await Promise.allSettled(
 			["logs", "artifacts"].map((dir) =>
 				rm(join(this.deps.dataDir, dir, id), { recursive: true, force: true }),
 			),
 		);
-		return this.#finish(id, now);
+		for (const removal of removals) if (removal.status === "rejected") throw removal.reason;
+		const finished = await this.#finish(id, now);
+		return { done: finished !== undefined, vaultDeleted: finished === true };
 	}
 
-	/** 清理的每个事务都限定等待的时间；等不到就留到下一轮。 */
+	/** 清理的每一步等不到就留到下一轮。 */
 	async #limitWait(tx: Tx): Promise<void> {
 		const waitMs = this.deps.purgeWaitMs ?? DEFAULT_PURGE_WAIT_MS;
 		await tx.execute(sql`select set_config('lock_timeout', ${`${waitMs}ms`}, true)`);
 	}
 
-	/** 第一步：写下 `purge_started_at`，之后的上传和读都读到标记。已清理时返回 false。 */
+	/** 开始清理：记下开始的时间，之后日志和产物都显示已过期。已清理时返回 false。 */
 	#start(id: string, now: Date): Promise<boolean> {
 		return this.deps.db.transaction(async (tx) => {
 			await this.#limitWait(tx);
@@ -180,8 +184,8 @@ export class Retention {
 		});
 	}
 
-	/** 第三步：删记录、标记已清理，一起提交。 */
-	#finish(id: string, now: Date): Promise<boolean> {
+	/** 删记录、记下已清理；已清理时返回 undefined，否则返回删没删加密副本。 */
+	#finish(id: string, now: Date): Promise<boolean | undefined> {
 		return this.deps.db.transaction(async (tx) => {
 			await this.#limitWait(tx);
 			const [locked] = await tx
@@ -189,7 +193,7 @@ export class Retention {
 				.from(runs)
 				.where(eq(runs.id, id))
 				.for("update");
-			if (!locked || locked.purgedAt !== null) return false;
+			if (!locked || locked.purgedAt !== null) return undefined;
 			const runTasks = tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.runId, id));
 			await tx.delete(taskActions).where(inArray(taskActions.taskId, runTasks));
 			await tx.delete(taskActionNames).where(inArray(taskActionNames.taskId, runTasks));

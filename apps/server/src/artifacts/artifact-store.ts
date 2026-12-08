@@ -352,8 +352,7 @@ export class ArtifactStore {
 				out,
 			);
 			// 改名和记账在同一个事务里，事务先锁住运行这一行（`FOR KEY SHARE`）并核对它没有被保留期清理（#649 的审查）：
-			// 保留期清理（`Retention`）开始处理一个运行时先写下 `purge_started_at`，所以两边不会交错——
-			// 要么上传先完成（之后文件和行一起删），要么清理先写下标记、这里读到之后不改名也不记账。
+			// 保留期清理开始处理一个运行之后，上传不再改名、不记账；在这之前完成的上传，文件和记录随清理一起删除。
 			// 不然上传进行中运行被清理时，文件会落进已经清理过的运行目录、库里多一行，之后没有人再删。
 			// `KEY SHARE` 只和 `FOR UPDATE` 冲突：引擎对运行行的普通更新（`UPDATE`、`FOR NO KEY UPDATE`）不等它，插产物行的外键本来就要
 			// 在运行行和任务行上拿这把锁，所以没有新增的等待关系。
@@ -460,10 +459,13 @@ export class ArtifactStore {
 			.innerJoin(runs, eq(runs.id, tasks.runId))
 			.where(eq(tasks.id, taskId));
 		if (!task) return undefined;
+		// 保留期清理开始之后，产物显示已过期：清单是空的。
+		if (task.purgedAt !== null || task.purgeStartedAt !== null)
+			return { runId: task.runId, expired: true, artifacts: [] };
 		const rows = await this.deps.db.select().from(artifacts).where(eq(artifacts.taskId, taskId));
 		return {
 			runId: task.runId,
-			expired: task.purgedAt !== null || task.purgeStartedAt !== null,
+			expired: false,
 			artifacts: rows
 				.map((r) => this.#view(r))
 				.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),

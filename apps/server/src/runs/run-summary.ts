@@ -93,8 +93,8 @@ async function taskLogTails(
 	const tails = new Map<string, NonNullable<RunReportFailedTask["logs"]>>();
 	const attempts = listed.flatMap(({ attempt }) => (attempt ? [attempt] : []));
 	if (attempts.length === 0) return tails;
-	// 清理之后文件已经不在；判断用读取时的运行行，不再另查。
-	if (read.run.purgedAt !== null) {
+	// 保留期清理开始后，日志显示已过期；判断用读取时的运行行，不再另查。
+	if (read.run.purgedAt !== null || read.run.purgeStartedAt !== null) {
 		for (const { taskId } of attempts)
 			tails.set(taskId, { lines: [], earlier: false, expired: true, missing: false });
 		return tails;

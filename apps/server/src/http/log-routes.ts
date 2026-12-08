@@ -105,6 +105,8 @@ export function registerLogRoutes(
 		}
 		const { limit, nodes: scope } = query;
 		const filter = levelFilter(query);
+		// 保留期清理开始之后按已过期回答，不再进入核对。
+		const cleared = isUuid(params.id) && (await deps.isPurged(params.id));
 		const page = isUuid(params.id)
 			? await deps.runLogs.page(
 					params.id,
@@ -115,7 +117,7 @@ export function registerLogRoutes(
 			: undefined;
 		if (!page) return sendError(reply, 404, "not_found", "run not found");
 		// 清理之后文件已经不在，读出来本来就是空的；判断放在读取之后，读取期间被清理也不会返回半页。
-		let expired = await deps.isPurged(params.id);
+		let expired = cleared || (await deps.isPurged(params.id));
 		// 认出了文件的问题：保留期清理正在删（删着目录、还没提交 `purged_at`）的话，是 `expired`，不是「文件不在了」。
 		if (!expired && page.fileProblems.length > 0) expired = await deps.isPurgedAfterWait(params.id);
 		const start = new Map<number, number>();
@@ -140,6 +142,8 @@ export function registerLogRoutes(
 		let rows: AsyncGenerator<string> | undefined;
 		let first: IteratorResult<string> | undefined;
 		let expect = "";
+		if (isUuid(params.id) && (await deps.isPurged(params.id)))
+			return sendError(reply, 410, "expired", PURGED);
 		try {
 			const read = isUuid(params.id)
 				? await deps.runLogs.readAll(params.id, query.nodes)
@@ -152,7 +156,8 @@ export function registerLogRoutes(
 		} catch (error) {
 			if (!(error instanceof LogFilesGoneError)) throw error;
 			// 过了保留期的运行文件本来就被清理了（清理正在删、还没提交的也算）：这是「保留期清理」，说明不变，不是异常，先判断。
-			if (await deps.isPurgedAfterWait(params.id)) return sendError(reply, 410, "expired", PURGED);
+			if ((await deps.isPurged(params.id)) || (await deps.isPurgedAfterWait(params.id)))
+				return sendError(reply, 410, "expired", PURGED);
 			// 范围内有任务的日志文件不见了、变短了：不能照常 200 给一份缺内容的下载（#669）。
 			request.log.warn({ run: params.id, tasks: error.tasks }, error.message);
 			return sendError(reply, 410, "expired", GONE_RUN, error.details);
@@ -223,6 +228,8 @@ export function registerLogRoutes(
 		const setOf = <T>(values: T[] | undefined) => (values ? new Set(values) : undefined);
 		const filter: LogFilter = { levels: setOf(query.level), sources: setOf(query.source) };
 		const { after, before, limit, at } = query;
+		// 保留期清理开始之后，日志显示已过期：不读文件，不带行和定位。
+		if (await deps.isPurged(info.runId)) return expiredTaskPage(params.id, info);
 		// 读取时按这次运行此刻的 secret 值再打一遍码（早于子流程创建写下的行，log-mask.ts）。
 		const mask = await deps.logs.logMask(info.runId);
 		const located =
@@ -237,14 +244,13 @@ export function registerLogRoutes(
 					? { direction: "forward", after, limit, filter, mask }
 					: { direction: "backward", before, limit, filter, mask },
 			));
-		// 文件不在了、变短了（#721）：页里说明，不当成「没有日志」；已过保留期的运行文件本来就被清理了，`expired` 已经说了。
-		let expired = await deps.isPurged(info.runId);
-		let fileProblem = expired ? null : await taskFileProblem(info);
-		// 认出了文件的问题：保留期清理正在删（删着目录、还没提交 `purged_at`）的话，是 `expired`，不是「文件不在了」。
-		if (fileProblem && (await deps.isPurgedAfterWait(info.runId))) {
-			expired = true;
-			fileProblem = null;
-		}
+		// 读取期间清理开始了：同样只回过期。
+		if (await deps.isPurged(info.runId)) return expiredTaskPage(params.id, info);
+		// 文件不在了、变短了（#721）：页里说明，不当成「没有日志」。
+		const fileProblem = await taskFileProblem(info);
+		// 认出了文件的问题：保留期清理正在删的话，是 `expired`，不是「文件不在了」。
+		if (fileProblem && (await deps.isPurgedAfterWait(info.runId)))
+			return expiredTaskPage(params.id, info);
 		return {
 			task_id: params.id,
 			lines: page.lines,
@@ -253,7 +259,7 @@ export function registerLogRoutes(
 			size: page.size,
 			last_seq: info.seq,
 			truncated: info.truncated,
-			expired,
+			expired: false,
 			file_problem: fileProblem,
 			locate: located ? { at_offset: located.atOffset, exact_seq: located.exactSeq } : null,
 		};
@@ -316,10 +322,13 @@ export function registerLogRoutes(
 		}
 		// 连上时说一次日志文件有没有问题（#721）；已过保留期的运行不说，连着期间才出的问题也不报。
 		const info = await deps.logs.describe(taskId);
-		let problem = info && !(await deps.isPurged(info.runId)) ? await taskFileProblem(info) : null;
+		const purged = info !== undefined && (await deps.isPurged(info.runId));
+		let problem = info && !purged ? await taskFileProblem(info) : null;
 		// 保留期清理正在删（删着目录、还没提交 `purged_at`）的不说（#734 的审查）。
 		if (info && problem && (await deps.isPurgedAfterWait(info.runId))) problem = null;
 		open((stream) => {
+			// 保留期清理开始之后只保持连接，不回放、不推送。
+			if (purged) return undefined;
 			if (problem) stream.send("file_problem", { file_problem: problem });
 			const resume = Number(stream.lastEventId);
 			const known = Number(query.after_seq);
@@ -360,6 +369,22 @@ export function registerLogRoutes(
 		});
 		return undefined;
 	});
+}
+
+/** 保留期清理开始之后的任务日志页：没有行、没有定位，只说已过期。 */
+function expiredTaskPage(taskId: string, info: { seq: number; truncated: boolean }) {
+	return {
+		task_id: taskId,
+		lines: [],
+		start: 0,
+		end: 0,
+		size: 0,
+		last_seq: info.seq,
+		truncated: info.truncated,
+		expired: true,
+		file_problem: null,
+		locate: null,
+	};
 }
 
 /** 这个任务日志文件的问题（#721）：不见了、比数据库记的短；没有问题时为 null。和下载是同一个判断。 */

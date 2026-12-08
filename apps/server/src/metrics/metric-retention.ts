@@ -115,7 +115,7 @@ export class MetricRetention {
 		}
 	}
 
-	/** 清理的每个事务的第一条语句：限定等待的时间。 */
+	/** 清理的每一步等不到就留到下一轮。 */
 	async #limitWait(tx: Tx): Promise<void> {
 		const waitMs = this.deps.sweepWaitMs ?? DEFAULT_SWEEP_WAIT_MS;
 		await tx.execute(sql`select set_config('lock_timeout', ${`${waitMs}ms`}, true)`);
@@ -226,7 +226,7 @@ async function lockMetricPurge(tx: Tx, ids: string[] | "all"): Promise<void> {
 
 /**
  * 把这些运行标记为指标已过保留期并删除它们的摘要（已标记的不变）：先取清理锁，再标记。
- * `skipLocked`：有运行此刻被别处占用时，什么都不做、返回 false，调用方留到下一轮。
+ * `skipLocked`：有运行此刻正在被使用时，这一批什么都不改、返回 false，留到下一轮。
  */
 export async function purgeRunMetrics(
 	tx: Tx,

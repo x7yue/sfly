@@ -112,6 +112,8 @@ export interface ControlPlane {
 	readonly engineMutex: Pick<Mutex, "run">;
 	/** 历史运行的后台迁移（#503）：测试直接做一轮、读进度。 */
 	readonly historyRuns: Pick<HistoryRuns, "sweep" | "progress">;
+	/** 日志和产物的保留期清理（#18）：测试直接做一轮。 */
+	readonly retention: Pick<Retention, "sweep">;
 	/** 造批准执行的票据（#496，测试用：证明票据只能用一次、只认说好的接口，外面伪造不出来）。 */
 	readonly approvals: { issue(grant: ApprovalGrant): string };
 	/** 清理待批准的发布留下的归档（#496，周期清理的那一步；测试直接做一轮）：返回删了几个。 */
@@ -930,6 +932,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		engine,
 		engineMutex: mutex,
 		historyRuns,
+		retention,
 		sweepPendingArchives: async () => (await api.pendingOperations?.sweepArchives()) ?? 0,
 		approvals: {
 			issue: (grant) => {

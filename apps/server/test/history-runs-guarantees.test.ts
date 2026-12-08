@@ -19,6 +19,7 @@ import {
 } from "./support/history-runs.js";
 import { LegacyRunsApi } from "./support/legacy-run.js";
 import { backendPid, blockedBy } from "./support/lock-waits.js";
+import { SseClient } from "./support/sse-client.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 /** 令牌形状的字符串（`TOKEN_VALUE_PATTERN`）：读取时打码一律按格式盖住，没有 secret 参数的运行也一样。 */
@@ -37,6 +38,20 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 	const masked = async (runId: string) =>
 		(await query<{ m: boolean }>("select masked_on_write as m from runs where id = $1", [runId]))[0]
 			?.m;
+	/** 库里哪些表（含指标的分区）的行里还有这段文字（不看日志文件）。 */
+	const tablesHolding = async (text: string) => {
+		const found: string[] = [];
+		for (const { name } of await query<{ name: string }>(
+			"select tablename as name from pg_tables where schemaname = 'public'",
+		)) {
+			const [hit] = await query<{ n: number }>(
+				`select count(*)::int as n from "${name}" t where t::text like $1`,
+				[`%${text}%`],
+			);
+			if ((hit?.n ?? 0) > 0) found.push(name);
+		}
+		return found;
+	};
 	/** 这个任务在这张表里的标签组合，按文字排序。 */
 	const labelsIn = async (table: string, taskId: string) =>
 		(
@@ -308,18 +323,40 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 			expect(await readFile(file, "utf8")).not.toContain(LATE);
 		});
 
-		it("保留期清理已经开始处理的运行：库里照常打码，日志文件不再改写", async () => {
+		it("保留期清理已经开始处理的运行：库里照常打码；日志文件不再改写，读日志、日志流和运行摘要只显示已过期", async () => {
 			const { runId, sa } = await finishedHistoryRun(api, agent);
 			const [row] = await query<{ log_path: string }>("select log_path from tasks where id = $1", [
 				sa.taskId,
 			]);
 			const file = join(cp.dataDir, row?.log_path ?? "");
 			const before = await readFile(file, "utf8");
+			expect(before).toContain(LATE);
 			await query("update runs set purge_started_at = now() where id = $1", [runId]);
+			const expectExpired = async () => {
+				const taskPage = await cp.fetch(`/tasks/${sa.taskId}/logs`).then((r) => r.text());
+				const runPage = await cp.fetch(`/runs/${runId}/logs`).then((r) => r.text());
+				const summary = (await cp.fetch(`/runs/${runId}/summary`).then((r) => r.json())) as {
+					failed_tasks: { logs: unknown }[];
+				};
+				expect(JSON.parse(taskPage)).toMatchObject({ expired: true, lines: [] });
+				expect(JSON.parse(runPage)).toMatchObject({ expired: true, lines: [] });
+				expect(summary.failed_tasks[0]?.logs).toMatchObject({ expired: true, lines: [] });
+				const stream = await SseClient.open(cp, `/tasks/${sa.taskId}/logs/events`);
+				await new Promise((resolve) => setTimeout(resolve, 300));
+				const events = stream.received.filter((e) => e.event !== "time");
+				stream.close();
+				expect(events).toEqual([]);
+				for (const text of [taskPage, runPage, JSON.stringify(summary.failed_tasks)]) {
+					expect(text).not.toContain(LATE);
+				}
+			};
+			await expectExpired();
 			await cp.current.historyRuns.sweep();
 			expect(await masked(runId)).toBe(true);
+			expect(await tablesHolding(LATE)).toEqual([]); // 库里的各个字段确实打了码
 			expect(await readFile(file, "utf8")).toBe(before);
 			expect((await readdir(join(file, ".."))).filter((f) => f.endsWith(".orig"))).toEqual([]);
+			await expectExpired();
 		});
 
 		it("上次在提交之后、删掉原文件之前退出，留下的 .orig（里面是原文）：重启之后的第一轮删掉", async () => {
