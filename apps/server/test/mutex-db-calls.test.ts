@@ -12,6 +12,8 @@ const FIXTURE = join(import.meta.dirname, "fixtures/mutex-db");
 const REAL: Registries = {
 	functions: {
 		[ENGINE_TRANSACTION]: "它自己开事务",
+		"src/feishu/engine-notifications.ts:EngineNotifications.#flush":
+			"事务提交之前在这个 step 的事务里做：数据库操作都经 step.tx，不进 Mutex.run",
 		"src/engine/dispatch-protocol.ts:DispatchProtocol.recover":
 			"启动：开始接受连接和请求之前跑一次（control-plane.ts），没有别的处理在等它",
 		"src/engine/released.ts:Releases.#deleteLater": `${LATER}：删除运行的加密副本，放进 afterCommit，不等它`,
@@ -27,6 +29,8 @@ const REAL: Registries = {
 	members: {
 		"src/agents/agent-auth.ts:now": "没有数据库：读时钟",
 		"src/engine/step.ts:ChainDriver.event": `${LATER}：派发的后续事件，自己进 Mutex.run；只在 void 里另起、不等它`,
+		"src/engine/step.ts:Step.beforeCommit":
+			"事务提交之前在这个 step 的事务里做：数据库操作都经 step.tx，不进 Mutex.run",
 		"src/engine/step.ts:Step.afterCommit": `${LATER}：回调是 () => void、这里不等；放回调的地方都在 step 的事务里，反向那一遍检查它们直接调用的`,
 		"src/runs/run-read.ts:planOf:plans.get(version.id)": "没有数据库：只读内存里的函数表",
 		"src/runs/run-read.ts:plans": "没有数据库：内存里的函数表",

@@ -267,20 +267,22 @@ describe("上传被拒绝或出错之后不留临时文件", () => {
 			60_000,
 		);
 
-		it("名字和别的产物的目录冲突（400）：请求体收完了，改名那一步出错，也不留", async () => {
+		it("请求体收完了，存放产物的目录建不出来：错误照常抛出，也不留", async () => {
 			slowOpen.ms = OPEN_MS;
 			const store = storeWith();
-			expect((await store.save(taskId, "conflict", Readable.from([Buffer.alloc(10)]))).ok).toBe(
-				true,
-			);
-
-			const outcome = await store.save(
+			const { rows } = await database.pool.query("select run_id from tasks where id = $1", [
 				taskId,
-				"conflict/inner.bin",
-				Readable.from([Buffer.alloc(10)]),
-			);
-
-			expect(outcome).toMatchObject({ ok: false, status: 400, code: "invalid_artifact_name" });
+			]);
+			const runDir = join(cp.dataDir, "artifacts", rows[0].run_id as string);
+			await mkdir(runDir, { recursive: true });
+			await writeFile(join(runDir, ".versions"), "x");
+			try {
+				await expect(
+					store.save(taskId, "blocked.bin", Readable.from([Buffer.alloc(10)])),
+				).rejects.toThrow();
+			} finally {
+				await rm(join(runDir, ".versions"), { force: true });
+			}
 			await sleep(OPEN_MS * 3);
 			expect(await leftovers()).toEqual([]);
 		}, 60_000);

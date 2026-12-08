@@ -9,6 +9,7 @@ import {
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { Tx } from "../db/database.js";
 import { pendingOperations, sessionEvents, sessions } from "../db/schema.js";
+import { limitWriteLockWait } from "../db/write-waits.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { SessionEvents } from "./session-events.js";
 import {
@@ -21,9 +22,7 @@ import {
 } from "./session-grants.js";
 import {
 	CONTROL_PLANE_ONLY_EVENTS,
-	DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS,
 	effectiveTurn,
-	isLockTimeout,
 	lockSession,
 	occupied,
 	ProjectBusyError,
@@ -65,13 +64,9 @@ export class SessionStore extends SessionEvents {
 		return sessionWorkdir(session);
 	}
 
-	/**
-	 * 会话令牌的写（触发、保存、恢复、复制）的事务里设置等行锁的上限（`SET LOCAL lock_timeout`，只在这个事务里有效）：超时这一次
-	 * 请求以明确的错误结束、事务回滚（{@link isLockTimeout}，HTTP 503）。放在事务的第一条语句。
-	 */
-	async limitWriteLockWait(tx: Tx): Promise<void> {
-		const ms = this.deps.writeLockTimeoutMs ?? DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS;
-		await tx.execute(sql`select set_config('lock_timeout', ${`${ms}ms`}, true)`);
+	/** 写事务的第一条语句（{@link limitWriteLockWait}）：别的写没有做完时，这一次请求回滚。 */
+	#limitLockWait(tx: Tx): Promise<void> {
+		return limitWriteLockWait(this.deps.db, tx);
 	}
 
 	/** 改「联调时可以使用项目密钥」（#497）；会话不在了返回 undefined。 */
@@ -83,6 +78,7 @@ export class SessionStore extends SessionEvents {
 		value: boolean,
 	): Promise<{ row: SessionRow; changed: boolean } | undefined> {
 		return this.deps.db.transaction(async (tx) => {
+			await this.#limitLockWait(tx);
 			const [before] = await tx
 				.select({ value: sessions.useProjectSecrets })
 				.from(sessions)
@@ -152,6 +148,7 @@ export class SessionStore extends SessionEvents {
 		const id = randomUUID();
 		const now = this.deps.clock.now();
 		return this.deps.db.transaction(async (tx) => {
+			await this.#limitLockWait(tx);
 			const [row] = await tx
 				.insert(sessions)
 				.values({
@@ -208,6 +205,7 @@ export class SessionStore extends SessionEvents {
 			const now = this.deps.clock.now();
 			const attempt = (forceQueue: boolean) =>
 				this.deps.db.transaction(async (tx) => {
+					await this.#limitLockWait(tx);
 					const queue = forceQueue || (await occupied(tx, input.project, id));
 					const [row] = await tx
 						.insert(sessions)
@@ -671,6 +669,7 @@ export class SessionStore extends SessionEvents {
 		grants: SessionGrants,
 	): Promise<"replaced" | "unchanged" | "ended"> {
 		return this.deps.db.transaction(async (tx) => {
+			await this.#limitLockWait(tx);
 			await lockGrantTargets(tx, session.projectId, grants);
 			const locked = await lockSession(tx, session.id);
 			if (locked.status === "ended") return "ended" as const;
@@ -692,6 +691,7 @@ export class SessionStore extends SessionEvents {
 		change: GrantChange,
 	): Promise<"changed" | "unchanged" | "ended" | "limit"> {
 		return this.deps.db.transaction(async (tx) => {
+			await this.#limitLockWait(tx);
 			if (change.add) {
 				await lockGrantTargets(tx, session.projectId, grantsWith(change.kind, change.item));
 			}

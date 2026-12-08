@@ -6,6 +6,7 @@ import { and, asc, count, eq, isNull, ne, sql } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
 import { logins, type ProjectRole, projectMembers, users } from "../db/schema.js";
+import { limitWriteLockWait } from "../db/write-waits.js";
 import { DEFAULT_PROJECT, type ProjectId } from "../projects/project-id.js";
 import { DEFAULT_LOGIN_IDLE_MS } from "./access-guard.js";
 import { hashCredential } from "./credential-hash.js";
@@ -189,6 +190,7 @@ export class AccountService {
 		passwordHash: string;
 	}): Promise<UserRecord | undefined> {
 		return this.#db.transaction(async (tx) => {
+			await limitWriteLockWait(this.#db, tx);
 			await tx.execute(sql`select pg_advisory_xact_lock(${SETUP_LOCK})`);
 			const [row] = await tx.select({ n: count() }).from(users);
 			if ((row?.n ?? 0) > 0) return undefined;

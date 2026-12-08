@@ -12,8 +12,9 @@ import {
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { hashCredential } from "../auth/credential-hash.js";
 import type { Clock } from "../clock.js";
-import type { Db } from "../db/database.js";
+import type { Db, Tx } from "../db/database.js";
 import { agentCredentials, agents, users } from "../db/schema.js";
+import { limitWriteLockWait } from "../db/write-waits.js";
 import type { ProjectId } from "../projects/project-id.js";
 
 /** 随机字符的字节数：和令牌一样，48 个十六进制字符。 */
@@ -73,6 +74,11 @@ export class AgentCredentialService {
 			)
 			.orderBy(desc(agentCredentials.createdAt), desc(agentCredentials.id));
 		return rows.map((row) => view(row.credential, row.user));
+	}
+
+	/** 写事务的第一条语句（{@link limitWriteLockWait}）：别的写没有做完时，这一次请求回滚。 */
+	#limitLockWait(tx: Tx): Promise<void> {
+		return limitWriteLockWait(this.deps.db, tx);
 	}
 
 	/** 记在这个用户名下的有效凭据（开发 Agent 的）：用户被停用时，用它们连着的连接要断开。 */
@@ -168,6 +174,7 @@ export class AgentCredentialService {
 		if (name.length > DEV_AGENT_NAME_MAX) return { ok: false, reason: "name_too_long", name };
 		const token = newSecret();
 		return this.deps.db.transaction(async (tx) => {
+			await this.#limitLockWait(tx);
 			// 同名的并发注册串行：检查和插入之间，别的注册不能插进来。
 			await tx.execute(
 				sql`select pg_advisory_xact_lock(hashtext(${`dev-agent:${project}/${name}`}))`,

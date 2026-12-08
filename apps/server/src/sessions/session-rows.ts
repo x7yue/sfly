@@ -156,12 +156,6 @@ export async function lockSession(tx: Tx, sessionId: string): Promise<SessionRow
 	return session;
 }
 
-/**
- * 会话令牌的写（触发、保存、恢复、复制）的事务里，等行锁最多等多久（毫秒）：超时这一次请求以明确的错误结束、事务回滚
- * （{@link isLockTimeout}，HTTP 503），不让任何一种没想到的等待变成永远卡住。正常时这些路径只等别的事务提交，毫秒级。
- */
-export const DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS = 5_000;
-
 /** 这个错误是不是「等锁超时」（PostgreSQL 的 `lock_not_available`，沿着 `cause` 找：drizzle 把数据库错误包了一层）。 */
 export function isLockTimeout(error: unknown): boolean {
 	for (let e: unknown = error; e instanceof Error; e = e.cause) {
@@ -199,8 +193,6 @@ export interface SessionStoreDeps {
 	 * 打开着的事件流（控制面里的 `RevocationBus`）。不等它，抛的错只记日志。
 	 */
 	onTokensRevoked?: (tokenIds: readonly string[]) => void;
-	/** 会话令牌的写的事务里等行锁最多等多久（毫秒），默认 {@link DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS}；测试里调小。 */
-	writeLockTimeoutMs?: number;
 	/** 推送指针多到这个数时顺手清掉闲置的，默认 1000；测试里调小，验证清理只清闲置的、不清还在用的。 */
 	cursorSweepSize?: number;
 	/** 推送指针闲置多久（毫秒）可以清掉，默认 10 分钟（写事务最长也只等锁等待的上限，远小于它）；测试里调小。 */

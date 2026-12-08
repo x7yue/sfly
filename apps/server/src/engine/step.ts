@@ -33,6 +33,8 @@ export interface Step {
 	assigns: Array<{ conn: AgentConnection; message: ServerMessage }>;
 	/** 飞书通知在事务里留下的、提交后才能做的收尾（唤醒投递；src/feishu/engine-notifications.ts）。 */
 	notifications: PendingNotifications;
+	/** 处理完之后、事务提交之前做的收尾，依次执行；出错就整个事务回滚（飞书通知入队，src/feishu/engine-notifications.ts）。 */
+	beforeCommit: Array<(step: Step) => Promise<void>>;
 	/** 事务提交之后才能做的收尾（推送会话里的平台记录：订阅的一方收到时库里要读得到它）；不等它们，不抛出。 */
 	afterCommit: Array<() => void>;
 }
@@ -203,4 +205,14 @@ export const tasksOf = (agent: AgentRef): SQL | undefined =>
 export async function anyTask(db: Db, where: SQL | undefined): Promise<boolean> {
 	const [row] = await db.select({ id: tasks.id }).from(tasks).where(where).limit(1);
 	return row !== undefined;
+}
+
+/** 处理这一步，再依次做事务提交之前的收尾（{@link Step.beforeCommit}）；收尾出错就整个事务回滚。 */
+export async function withBeforeCommit<T>(
+	step: Step,
+	handle: (step: Step) => Promise<T>,
+): Promise<T> {
+	const done = await handle(step);
+	for (const last of step.beforeCommit) await last(step);
+	return done;
 }

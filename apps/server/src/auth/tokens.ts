@@ -9,6 +9,7 @@ import { and, desc, eq, gt, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
 import { apiTokens, projectMembers, projects, users } from "../db/schema.js";
+import { limitWriteLockWait } from "../db/write-waits.js";
 import { type ProjectId, parseProjectId } from "../projects/project-id.js";
 import { hashCredential } from "./credential-hash.js";
 import type { RevocationBus } from "./revocations.js";
@@ -207,6 +208,7 @@ export class TokenService {
 		const now = this.#clock.now();
 		const secret = newSecret(TOKEN_PREFIXES[input.kind]);
 		return this.#db.transaction(async (tx) => {
+			await limitWriteLockWait(this.#db, tx);
 			// 同一个所有者的签发串行化：名字和数量的检查之后、插入之前，别的签发不能插进来。
 			await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`token:${input.owner}`}))`);
 			const active = await tx

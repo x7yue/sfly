@@ -1,12 +1,17 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { isContention, isStatementTimeout } from "../db/engine-waits.js";
+import { runs } from "../db/schema.js";
 import type { RunRow, Step } from "../engine/step.js";
 import type { FeishuDelivery } from "./feishu-delivery.js";
-import { enqueueRunNotification } from "./run-notification.js";
+import { botKey, enqueueFeishuMessage, lockReferencedRows } from "./feishu-queue.js";
+import { type PreparedRunNotification, prepareRunNotification } from "./run-notification.js";
 
 /** 一个 step 在事务里留下的、要等提交之后才能做的飞书通知收尾。 */
 export interface PendingNotifications {
 	/** 这个事务往飞书发送队列里写了消息：提交后唤醒投递。 */
 	queued: boolean;
+	/** 准备好、要在事务的最后入队的运行通知（{@link EngineNotifications.runFinished}）。 */
+	outbox: PreparedRunNotification[];
 }
 
 /** 事务还能不能继续用：一条最轻的查询。 */
@@ -19,7 +24,7 @@ async function usable(tx: Step["tx"]): Promise<boolean> {
 	}
 }
 
-export const noPendingNotifications = (): PendingNotifications => ({ queued: false });
+export const noPendingNotifications = (): PendingNotifications => ({ queued: false, outbox: [] });
 
 /** 运行结束了：运行和它的最终状态（「查看运行」链接、第一个失败的节点和失败原因都按这个运行读）。 */
 export interface FinishedRun {
@@ -56,19 +61,56 @@ export class EngineNotifications {
 	 * 也要另开事务写发送队列，运行结束和入队不再是一个整体（#232 定下的：同一个事务里，重启时不会漏发也不会重复发）。
 	 */
 	async runFinished(step: Step, finished: FinishedRun): Promise<void> {
+		let prepared: PreparedRunNotification | undefined;
 		try {
 			await step.tx.transaction(async (savepoint) => {
-				await enqueueRunNotification(
+				prepared = await prepareRunNotification(
 					{ ...step, tx: savepoint },
 					{ ...finished, runUrl: this.deps.runUrl(finished.run.projectId, finished.run.id) },
 				);
 			});
 		} catch (error) {
-			// 通知自己的错：保存点已经回滚，事务还能用。连接断了这类错不是通知自己的：回滚保存点都失败，整个事务已经没了，
-			// 往外抛，由已有的处理接手（事件处理失败，Agent 的流被关，它重连后重发结果）；这时不能记「这次不发」，
-			// 因为运行结束的事务没有提交，不是「不发、运行照常结束」。用一条最轻的查询判断事务还能不能用。
-			if (!(await usable(step.tx))) throw error;
-			this.deps.onError(error, finished.run.id);
+			await this.#failed(step, error, finished.run.id);
+			return;
+		}
+		// 入队放到事务的最后（{@link EngineNotifications.#flush}）：到那时这个 step 要取的行都取过了。
+		if (prepared === undefined) return;
+		step.notifications.outbox.push(prepared);
+		if (step.notifications.outbox.length === 1) step.beforeCommit.push((last) => this.#flush(last));
+	}
+
+	/**
+	 * 通知自己的错：保存点已经回滚，事务还能用。连接断了这类错不是通知自己的：回滚保存点都失败，整个事务已经没了，
+	 * 往外抛，由已有的处理接手（事件处理失败）；这时不能记「这次不发」，
+	 * 因为运行结束的事务没有提交，不是「不发、运行照常结束」。用一条最轻的查询判断事务还能不能用。
+	 * 数据库繁忙（没等到别的写做完、被数据库中止、语句没执行完）也不是通知自己的错：往外抛，整个事件回滚，之后重来，通知随运行结束一起重新准备。
+	 */
+	async #failed(step: Step, error: unknown, runId: string): Promise<void> {
+		if (isContention(error) || isStatementTimeout(error)) throw error;
+		if (!(await usable(step.tx))) throw error;
+		this.deps.onError(error, runId);
+	}
+
+	/** 先取全部引用的行（运行在前、任务在后），最后才入队；一条出错只影响它自己。 */
+	async #flush(step: Step): Promise<void> {
+		const outbox = [...step.notifications.outbox].sort((a, b) =>
+			compareKeys(botKey(a.message.project, a.bot), botKey(b.message.project, b.bot)),
+		);
+		step.notifications.outbox.length = 0;
+		for (const { message } of outbox) await lockReferencedRows(step.tx, message);
+		for (const { message, bot, runId } of outbox) {
+			try {
+				await step.tx.transaction(async (savepoint) => {
+					await enqueueFeishuMessage(savepoint, message);
+					await savepoint
+						.update(runs)
+						.set({ notificationBot: bot, notificationNotSent: null })
+						.where(eq(runs.id, runId));
+				});
+				step.notifications.queued = true;
+			} catch (error) {
+				await this.#failed(step, error, runId);
+			}
 		}
 	}
 
@@ -76,4 +118,8 @@ export class EngineNotifications {
 	async committed(pending: PendingNotifications): Promise<void> {
 		if (pending.queued) this.deps.delivery.wake();
 	}
+}
+
+function compareKeys(a: string, b: string): number {
+	return a < b ? -1 : a > b ? 1 : 0;
 }

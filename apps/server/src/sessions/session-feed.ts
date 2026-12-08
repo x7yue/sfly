@@ -2,7 +2,7 @@ import type { PersistedSessionEvent, SessionEvent } from "@sfly/schema";
 import { Topics } from "../sse/topics.js";
 import { REPLAY_BATCH } from "./follow.js";
 import { LiveStates } from "./live-state.js";
-import { DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS, type SessionStoreDeps } from "./session-rows.js";
+import type { SessionStoreDeps } from "./session-rows.js";
 
 /**
  * 一个会话的推送指针（{@link SessionFeed.#cursors}）：`published` 是已经推送到的序号；`registered` 是登记过的最大序号
@@ -23,7 +23,7 @@ const CURSOR_SWEEP_SIZE = 1_000;
  * 用同一个序号），所以在途的指针也闲置超过这个时间就清（远远超过一次写的时间，这样的指针不是在途，是留下来的）。
  */
 const CURSOR_PENDING_MS = 60 * 60_000;
-/** 闲置多久（毫秒）的推送指针可以清掉：写事务最长也只等 {@link DEFAULT_SESSION_WRITE_LOCK_TIMEOUT_MS}，远小于它（{@link SessionStoreDeps.cursorIdleMs}）。 */
+/** 闲置多久（毫秒）的推送指针可以清掉：写事务等别的写的时间（`DEFAULT_WRITE_LOCK_TIMEOUT_MS`）远小于它（{@link SessionStoreDeps.cursorIdleMs}）。 */
 const CURSOR_IDLE_MS = 10 * 60_000;
 
 export class SessionFeed {

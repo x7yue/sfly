@@ -22,6 +22,7 @@ import {
 	projects,
 	users,
 } from "../db/schema.js";
+import { limitWriteLockWait } from "../db/write-waits.js";
 import type { ProjectId } from "./project-id.js";
 
 /** 一个人能进的一个项目，和他在里面的角色、此刻的范围。 */
@@ -173,6 +174,7 @@ export class ProjectMembership {
 		displayName: string,
 	): Promise<{ displayName: string; previous: string } | undefined> {
 		return this.#db.transaction(async (tx) => {
+			await limitWriteLockWait(this.#db, tx);
 			const [before] = await tx
 				.select({ displayName: projects.displayName })
 				.from(projects)
@@ -196,6 +198,7 @@ export class ProjectMembership {
 	/** 把用户加进项目或改他的角色（幂等）。降级最后一位项目管理员拒绝。 */
 	async put(project: ProjectId, loginName: string, role: ProjectRole): Promise<MemberPut> {
 		return this.#db.transaction(async (tx) => {
+			await limitWriteLockWait(this.#db, tx);
 			await lockProject(tx, project);
 			const [user] = await tx
 				.select({ id: users.id })
@@ -243,6 +246,7 @@ export class ProjectMembership {
 
 	async #remove(project: ProjectId, loginName: string): Promise<MemberChange> {
 		return this.#db.transaction(async (tx) => {
+			await limitWriteLockWait(this.#db, tx);
 			await lockProject(tx, project);
 			const [member] = (await memberRows(tx, project)).filter((m) => m.loginName === loginName);
 			if (member === undefined) return { ok: false, reason: "member_not_found" };

@@ -1,6 +1,6 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Tx } from "../db/database.js";
-import { type FeishuMessageSource, feishuMessages } from "../db/schema.js";
+import { type FeishuMessageSource, feishuMessages, runs, tasks } from "../db/schema.js";
 import type { ProjectId } from "../projects/project-id.js";
 
 /** 一个机器人在投递循环、限速和入队的锁里的键：项目 + 名字（#502）。项目标识里没有 `/`，拼起来不会混。 */
@@ -27,13 +27,11 @@ export interface NewFeishuMessage {
  * 让投递循环马上看到它；不调用也会在下一次周期扫描时投递。
  *
  * 同一个机器人的消息按提交的先后投递：`seq` 在 INSERT 时分配，投递取最小的可见 `seq`，所以后分配 `seq` 的消息
- * 不能比先分配的先提交。引擎在 step 的事务里入队（持有引擎的互斥锁），`ctx.notify` 在自己的事务里入队（不经过引擎），
+ * 不能比先分配的先提交。引擎在 step 的事务里入队，`ctx.notify` 在自己的事务里入队（不经过引擎），
  * 两者会并发。入队前先拿这个机器人（项目 + 名字）的事务级咨询锁，到事务结束才释放：同一个机器人的入队事务一个接一个，
  * `seq` 的顺序就是提交的顺序；不同机器人的锁不同，互不等待。
  *
- * 一个事务可以给几个机器人入队（引擎的 step 里有几个运行同时结束，运行通知各发给各的机器人），锁按遇到的顺序拿，没法事先排序。
- * 不会死锁：同时拿多把锁的只有引擎的 step，它们被引擎的互斥锁串行化；其余入队（`ctx.notify`）的事务只拿一把锁，
- * 拿到之后不再等任何锁，所以不存在互相等待的环。
+ * 先取运行、任务的行，再取队列的排他项；顺序与引擎一致，不要换。
  */
 export async function enqueueFeishuMessage(tx: Tx, message: NewFeishuMessage): Promise<void> {
 	await tx.execute(
@@ -48,4 +46,16 @@ export async function enqueueFeishuMessage(tx: Tx, message: NewFeishuMessage): P
 		body: message.body,
 		enqueuedAt: message.now,
 	});
+}
+
+export async function lockReferencedRows(
+	tx: Tx,
+	refs: { runId?: string | undefined; taskId?: string | undefined },
+): Promise<void> {
+	if (refs.runId !== undefined) {
+		await tx.select({ id: runs.id }).from(runs).where(eq(runs.id, refs.runId)).for("key share");
+	}
+	if (refs.taskId !== undefined) {
+		await tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.id, refs.taskId)).for("key share");
+	}
 }
