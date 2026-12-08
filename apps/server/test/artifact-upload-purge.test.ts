@@ -1,10 +1,9 @@
 // 上传进行中，这个运行被保留期清理（#649 的审查，P13）：文件和产物的行都不能留下。
 //
-// 上传的最后一步（改名成产物、记账）和保留期清理（删文件、删产物行、标记已清理）都在运行这一行的锁下做：上传 `FOR KEY SHARE`、
-// 清理 `FOR UPDATE`，两边不会交错。没有这把锁时：运行目录被清理之后上传才改名，文件落进已经清理过的运行目录、库里多一行，
-// 之后没有人再删（清理只扫还没标记的运行）。
+// 上传的最后一步（改名成产物、记账）和保留期清理（标记、删文件、删产物行、标记已清理）不会交错。没有这样的保证时：
+// 运行目录被清理之后上传才改名，文件落进已经清理过的运行目录、库里多一行，之后没有人再删（清理只扫还没标记的运行）。
 // 几个次序靠把 `rename`（上传）和 `rm`（清理）换成会停住的钩子做出来，次序是确定的：
-// - 清理拿着锁、`rm` 停住时上传到了：上传等清理提交，之后读到「已清理」，409，不改名也不记账；
+// - 清理正在删文件、`rm` 停住时上传到了：上传立即得到 409，不改名也不记账；
 // - 上传拿着锁、改名停住时清理来了：清理等上传提交，之后连它存下的文件和行一起删；
 // - 改名之后记账失败（数据库里的触发器让插入报错）：已经改名过去的文件删掉，没有行的文件不留。
 import { lstat, readdir } from "node:fs/promises";
@@ -163,7 +162,7 @@ describe("上传进行中运行被保留期清理", () => {
 		expect(await leftovers()).toEqual([]);
 	}, 60_000);
 
-	it("清理拿着锁、正在删文件时，一份已经传完的上传到了：它等清理提交，之后读到「已清理」：409，不改名、不记账", async () => {
+	it("清理正在删文件时，一份已经传完的上传到了：立即 409，不改名、不记账", async () => {
 		const { runId, taskId } = freshRun();
 		const store = storeWith();
 		await markDue(runId);
@@ -175,7 +174,7 @@ describe("上传进行中运行被保留期清理", () => {
 			release: release.opened,
 		};
 		const sweeping = retention().sweep();
-		await reached.opened; // 清理已经在锁里、删产物目录的那一步停住了，还没有提交
+		await reached.opened; // 清理在删产物目录的那一步停住了，还没有结束
 
 		const saving = store.save(
 			taskId,
@@ -187,8 +186,8 @@ describe("上传进行中运行被保留期清理", () => {
 			})(),
 		);
 
-		// 上传的前半（写临时文件）做得完，最后一步要等清理提交：这时还没有结果。
-		expect(await settled(saving)).toBe("pending");
+		// 清理还没结束，上传已经被拒绝。
+		expect(await settled(saving)).toBe("done");
 		expect(await exists(join(cp.dataDir, "artifacts", runId))).toBe(false);
 		release.open();
 		await sweeping;

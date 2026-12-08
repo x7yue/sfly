@@ -308,6 +308,20 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 			expect(await readFile(file, "utf8")).not.toContain(LATE);
 		});
 
+		it("保留期清理已经开始处理的运行：库里照常打码，日志文件不再改写", async () => {
+			const { runId, sa } = await finishedHistoryRun(api, agent);
+			const [row] = await query<{ log_path: string }>("select log_path from tasks where id = $1", [
+				sa.taskId,
+			]);
+			const file = join(cp.dataDir, row?.log_path ?? "");
+			const before = await readFile(file, "utf8");
+			await query("update runs set purge_started_at = now() where id = $1", [runId]);
+			await cp.current.historyRuns.sweep();
+			expect(await masked(runId)).toBe(true);
+			expect(await readFile(file, "utf8")).toBe(before);
+			expect((await readdir(join(file, ".."))).filter((f) => f.endsWith(".orig"))).toEqual([]);
+		});
+
 		it("上次在提交之后、删掉原文件之前退出，留下的 .orig（里面是原文）：重启之后的第一轮删掉", async () => {
 			const done = await finishedHistoryRun(api, agent);
 			await cp.current.historyRuns.sweep();

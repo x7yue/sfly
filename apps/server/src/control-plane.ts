@@ -356,6 +356,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		db: database.db,
 		clock,
 		retentionDays: options.metricRetentionDays,
+		onPostponed: () => logError("sfly: 指标的清理推迟到下一轮"),
 	});
 	const metrics = new TaskMetrics({
 		secrets: (runId, work) => logs.withRunSecrets(runId, work),
@@ -473,6 +474,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		dataDir: options.dataDir,
 		retentionDays: options.retentionDays,
 		purgeWaitMs: options.purgeWaitMs,
+		onPostponed: (runId) => logError(`sfly: 保留期清理推迟了运行 ${runId}`),
 		deletingVault: (runId, work) => runSecrets.deleting(runId, work),
 	});
 	// 历史运行的后台迁移（#503）：分批做，不阻塞启动；成功的只记数量，失败的记运行 ID 和原因、下一轮再试。

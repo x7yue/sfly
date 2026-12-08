@@ -253,6 +253,7 @@ export class ArtifactStore {
 				agentName: tasks.agentName,
 				startedAt: tasks.startedAt,
 				purgedAt: runs.purgedAt,
+				purgeStartedAt: runs.purgeStartedAt,
 			})
 			.from(tasks)
 			.innerJoin(runs, eq(runs.id, tasks.runId))
@@ -261,7 +262,12 @@ export class ArtifactStore {
 		// 准入的判断（`reports/report-admission.ts` 的产物那条规则）：没过保留期、还在接收产物的状态。归属由凭据检查过。
 		const rule = REPORT_RULES.artifact;
 		if (
-			rejectionOf(rule, reportTask(task, task.purgedAt), CHECKED_BY_CREDENTIAL, {}) ||
+			rejectionOf(
+				rule,
+				reportTask(task, task.purgedAt ?? task.purgeStartedAt),
+				CHECKED_BY_CREDENTIAL,
+				{},
+			) ||
 			!accepting(rule, task)
 		) {
 			return {
@@ -346,8 +352,8 @@ export class ArtifactStore {
 				out,
 			);
 			// 改名和记账在同一个事务里，事务先锁住运行这一行（`FOR KEY SHARE`）并核对它没有被保留期清理（#649 的审查）：
-			// 保留期清理（`Retention`）在 `FOR UPDATE` 的锁下删文件、删产物行、标记已清理，所以两边不会交错——要么上传先拿到锁、
-			// 改名和记账提交之后清理才删（文件和行一起没了），要么清理先拿到锁、提交之后这里读到「已清理」、不改名也不记账。
+			// 保留期清理（`Retention`）开始处理一个运行时先写下 `purge_started_at`，所以两边不会交错——
+			// 要么上传先完成（之后文件和行一起删），要么清理先写下标记、这里读到之后不改名也不记账。
 			// 不然上传进行中运行被清理时，文件会落进已经清理过的运行目录、库里多一行，之后没有人再删。
 			// `KEY SHARE` 只和 `FOR UPDATE` 冲突：引擎对运行行的普通更新（`UPDATE`、`FOR NO KEY UPDATE`）不等它，插产物行的外键本来就要
 			// 在运行行和任务行上拿这把锁，所以没有新增的等待关系。
@@ -364,11 +370,11 @@ export class ArtifactStore {
 			};
 			await this.deps.db.transaction(async (tx) => {
 				const [run] = await tx
-					.select({ purgedAt: runs.purgedAt })
+					.select({ purgedAt: runs.purgedAt, purgeStartedAt: runs.purgeStartedAt })
 					.from(runs)
 					.where(eq(runs.id, task.runId))
 					.for("key share");
-				if (!run || run.purgedAt !== null) {
+				if (!run || run.purgedAt !== null || run.purgeStartedAt !== null) {
 					purged = true;
 					return;
 				}
@@ -449,7 +455,7 @@ export class ArtifactStore {
 		taskId: string,
 	): Promise<{ runId: string; expired: boolean; artifacts: ArtifactRow[] } | undefined> {
 		const [task] = await this.deps.db
-			.select({ runId: tasks.runId, purgedAt: runs.purgedAt })
+			.select({ runId: tasks.runId, purgedAt: runs.purgedAt, purgeStartedAt: runs.purgeStartedAt })
 			.from(tasks)
 			.innerJoin(runs, eq(runs.id, tasks.runId))
 			.where(eq(tasks.id, taskId));
@@ -457,7 +463,7 @@ export class ArtifactStore {
 		const rows = await this.deps.db.select().from(artifacts).where(eq(artifacts.taskId, taskId));
 		return {
 			runId: task.runId,
-			expired: task.purgedAt !== null,
+			expired: task.purgedAt !== null || task.purgeStartedAt !== null,
 			artifacts: rows
 				.map((r) => this.#view(r))
 				.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
@@ -467,13 +473,13 @@ export class ArtifactStore {
 	/** 某个产物；不存在时为 undefined，所属运行已过保留期被清理时为 "expired"。 */
 	async get(taskId: string, name: string): Promise<ArtifactRow | "expired" | undefined> {
 		const [row] = await this.deps.db
-			.select({ artifact: artifacts, purgedAt: runs.purgedAt })
+			.select({ artifact: artifacts, purgedAt: runs.purgedAt, purgeStartedAt: runs.purgeStartedAt })
 			.from(tasks)
 			.innerJoin(runs, eq(runs.id, tasks.runId))
 			.leftJoin(artifacts, and(eq(artifacts.taskId, tasks.id), eq(artifacts.name, name)))
 			.where(eq(tasks.id, taskId));
 		if (!row) return undefined;
-		if (row.purgedAt !== null) return "expired";
+		if (row.purgedAt !== null || row.purgeStartedAt !== null) return "expired";
 		return row.artifact ? this.#view(row.artifact) : undefined;
 	}
 
