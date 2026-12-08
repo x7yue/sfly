@@ -91,7 +91,6 @@ describe("连接断开时没来得及记录的安装状态", () => {
 			.where(and(eq(agentRows.projectId, DEFAULT_PROJECT), eq(agentRows.name, name)));
 		return row?.info.install?.version;
 	};
-	/** 数据库的写入暂时不完成，直到调用返回的函数。 */
 	const blockWrites = () => {
 		const held = new Promise<void>((resolve) => {
 			release = resolve;

@@ -126,10 +126,11 @@ describe("握手遇到繁忙", () => {
 		holder.request.close();
 		await eventually(async () => {
 			const again = t.open("::1", pad("b1", "go-c"));
-			await eventually(() => expect(t.online).toHaveLength(1), 1000);
+			await eventually(() => expect(again.welcomed()).toBe(true), 1000);
 			again.request.close();
 		}, 4000);
 		expect(t.calls).toContain("go-c");
+		expect(t.online).toHaveLength(1);
 	});
 
 	it("无效的握手被拒绝", async () => {

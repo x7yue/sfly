@@ -519,12 +519,12 @@ describe("InstallStatus.task_id：按处理之后的字节数判断上限", () =
 	const run = probeOf(key);
 	const max = quotaOf(key);
 
-	it.each([-1, 0, 1, 2])("上限附近的 NUL（%i）：最终的字节数不超过上限", (delta) => {
+	it.each([-1, 0, 1, 2])("含 NUL 的值（%i），最终的字节数不超过上限", (delta) => {
 		const value = "\u0000".repeat(Math.floor(max / 3) + delta);
 		expect(bytes(run(value).out)).toBeLessThanOrEqual(max);
 	});
 
-	it("处理之后超过上限的记成空串并报告", () => {
+	it("超过上限的值记成空串并报告", () => {
 		const value = "\u0000".repeat(Math.floor(max / 3) + 1);
 		expect(bytes(value)).toBeLessThanOrEqual(max);
 		const { out, notes } = run(value);

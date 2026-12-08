@@ -253,7 +253,7 @@ export class OrphanReaper {
 				this.#forget(orphan);
 				continue;
 			}
-			// 只认原连接上取得的标识：对不上的不动，登记释放。
+			// 号码已换成别的连接。
 			const { started } = orphan;
 			if (started !== undefined && started !== now) {
 				this.#forget(orphan);
@@ -267,7 +267,7 @@ export class OrphanReaper {
 				}
 			}
 			if (started === undefined) {
-				// 没有取到标识的不结束，只保留登记。
+				// 身份未知，保留登记。
 				if (!this.#stuck.has(orphan)) this.#stuck.set(orphan, 0);
 				continue;
 			}
@@ -291,6 +291,7 @@ export class OrphanReaper {
 
 	#unanswered(orphans: Orphan[], delay: number): number {
 		for (const orphan of orphans) {
+			if (orphan.started === undefined) continue;
 			const rounds = (this.#unverifiable.get(orphan) ?? 0) + 1;
 			if (rounds >= this.#settings.answeredErrorRounds) {
 				this.#log("数据库核实不了遗留的连接，不再等它们");

@@ -1,4 +1,4 @@
-// 无效的握手被拒绝，同一条 HTTP/2 连接上已经认证的流照常工作。真实的路由、真实的 Welcome、真实的派发。
+// 无效的握手被拒绝，同一条连接上已经认证的流照常工作。
 import { connect as connectHttp2 } from "node:http2";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { AgentMessageSchema, type ServerMessage, ServerMessageSchema } from "@sfly/proto";
@@ -12,18 +12,18 @@ import { ManualClock } from "./support/manual-clock.js";
 import { publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
-const decoded = vi.hoisted(() => [] as string[]);
+const decodes = vi.hoisted(() => ({ count: 0 }));
 
-vi.mock("../src/gateway/storable.js", async (original) => {
-	const actual = await original<typeof import("../src/gateway/storable.js")>();
+vi.mock("../src/gateway/connection-budget.js", async (original) => {
+	const actual = await original<typeof import("../src/gateway/connection-budget.js")>();
 	return {
 		...actual,
-		storable: ((...args: Parameters<typeof actual.storable>) => {
-			const result = actual.storable(...args);
-			const body = result.body;
-			decoded.push(body.case === "hello" ? `hello:${body.value.name}` : String(body.case));
-			return result;
-		}) as typeof actual.storable,
+		GATEWAY_BINARY_OPTIONS: {
+			get readUnknownFields() {
+				decodes.count += 1;
+				return false;
+			},
+		},
 	};
 });
 
@@ -68,7 +68,7 @@ describe("无效的握手被拒绝，同一条连接上的其它流照常工作"
 	const sessions: ReturnType<typeof connectHttp2>[] = [];
 
 	beforeEach(async () => {
-		decoded.length = 0;
+		decodes.count = 0;
 		clock = new ManualClock();
 		cp = await startTestControlPlane({ clock });
 		api = new ApiClient(cp);
@@ -108,7 +108,6 @@ describe("无效的握手被拒绝，同一条连接上的其它流照常工作"
 			return stream;
 		};
 
-		// 已认证的流：真实的 Welcome、真实的派发。
 		const received: ServerMessage[] = [];
 		let pending = Buffer.alloc(0);
 		const sibling = open();
@@ -139,20 +138,20 @@ describe("无效的握手被拒绝，同一条连接上的其它流照常工作"
 		);
 		await eventually(async () => expect(await lease(taskId)).toBeGreaterThan(0));
 		const before = await lease(taskId);
+		const decodedBefore = decodes.count;
+		expect(decodedBefore).toBeGreaterThan(0);
 
-		// 同一条连接上的另一条流：无效的握手。
 		const violator = open();
 		let violatorBytes = 0;
 		let status: string | undefined;
 		violator.on("data", (chunk: Buffer) => {
 			violatorBytes += chunk.length;
 		});
-		violator.on("response", (headers) => {
-			status = String(headers["grpc-status"]);
-		});
-		violator.on("trailers", (trailers) => {
-			status = String(trailers["grpc-status"]);
-		});
+		const noteStatus = (headers: Record<string, unknown>) => {
+			if (headers["grpc-status"] !== undefined) status = String(headers["grpc-status"]);
+		};
+		violator.on("response", noteStatus);
+		violator.on("trailers", noteStatus);
 		const closed = new Promise<void>((resolve) => violator.on("close", () => resolve()));
 		violator.write(
 			Buffer.concat([helloMessage("agent-b", token ?? "", clock.now()), Buffer.from([7, 7])]),
@@ -160,16 +159,15 @@ describe("无效的握手被拒绝，同一条连接上的其它流照常工作"
 		await closed;
 
 		expect(violatorBytes).toBe(0);
-		expect(status === undefined ? violator.rstCode : status).not.toBe(
-			status === undefined ? 0 : "0",
-		);
-		expect(decoded.filter((entry) => entry.startsWith("hello:"))).toEqual(["hello:agent-a"]);
+		const refusedByStatus = status !== undefined && /^(?:[1-9]|1[0-6])$/.test(status);
+		const refusedByReset = violator.rstCode !== undefined && violator.rstCode > 0;
+		expect(refusedByStatus || refusedByReset).toBe(true);
+		expect(decodes.count).toBe(decodedBefore);
 		const list = (await (await cp.fetch("/projects/default/agents")).json()) as {
 			agents: Array<{ name: string; online?: boolean }>;
 		};
 		expect(list.agents.map((a) => a.name)).not.toContain("agent-b");
 
-		// 已认证的流照常续约：时间往后走了，下一次心跳把到期时间续到更晚。
 		clock.advance(10_000);
 		sibling.write(
 			message({

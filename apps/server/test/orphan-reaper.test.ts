@@ -447,6 +447,21 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		expect(server.terminated).toEqual([]);
 	});
 
+	it("身份未知的遗留数据库连接，退出之前不会被提前释放", async () => {
+		const { gate, timers, server } = setup(2, { answeredErrorRounds: 5 });
+		server.alive.add(7);
+		server.checkScript = [...Array.from({ length: 12 }, () => "error" as const), "ok"];
+		gate.addOrphan(7, 0);
+		await runUntil(timers, () => server.checks >= 12, 600_000, 25);
+		expect(gate.orphans).toBe(1);
+		expect(gate.busy).toBe(false);
+		await run(timers, 500, 25);
+		expect(gate.orphans).toBe(1);
+		server.alive.delete(7);
+		await runUntil(timers, () => gate.orphans === 0, 5_000);
+		expect(server.terminated).toEqual([]);
+	});
+
 	it("登记时没有取到身份的连接一直在，只偶尔记日志，不放弃", async () => {
 		const { gate, timers, server, logs } = setup(2, { intervalMs: 1_000 });
 		server.alive.add(7);

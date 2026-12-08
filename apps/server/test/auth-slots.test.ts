@@ -467,7 +467,6 @@ describe("繁忙时的等待", () => {
 							grantedAt.set("mine", clock.now());
 							const handshake = started.seen.request;
 							handshake?.beginAuth();
-							// 认证用满名额的有效期，在有效期的最后一刻完成。
 							clock.timers.set(() => {
 								authenticated = handshake?.markAuthenticated();
 							}, DEFAULT_AUTH_SLOTS.authWindowMs - 1);

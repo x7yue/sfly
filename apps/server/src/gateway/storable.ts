@@ -378,7 +378,7 @@ function freeJson(s: string): string {
 	return changed ? JSON.stringify(walked) : s;
 }
 
-/** 开发包元信息：超出这条消息的合计预算的不要（返回 undefined）；嵌套太深或处理之后仍超过上限的记成空，其余照常处理。 */
+/** 开发包元信息的整理。 */
 function metadata(s: string, budget: PackageBudget): string | undefined {
 	const max = quotaOf("DevPackage.metadata_json");
 	const measured = utf8BytesWithin(s, max);

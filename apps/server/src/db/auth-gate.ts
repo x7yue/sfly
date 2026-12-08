@@ -58,7 +58,7 @@ export class AuthBorrowGate {
 		return [...this.#orphans.values()];
 	}
 
-	/** 只清掉这一条登记；同号已经换成新的登记时不动它。 */
+	/** 移除这一条登记。 */
 	removeOrphan(orphan: Orphan): boolean {
 		if (this.#orphans.get(orphan.pid) !== orphan) return false;
 		return this.#orphans.delete(orphan.pid);

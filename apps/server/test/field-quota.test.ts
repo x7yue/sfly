@@ -86,7 +86,7 @@ describe("按大小截断", () => {
 		}
 	});
 
-	it("长度已经超过上限的字符串不再查找 NUL", () => {
+	it("过长的字符串判为超限", () => {
 		const spies = [vi.spyOn(String.prototype, "includes"), vi.spyOn(String.prototype, "indexOf")];
 		const result = withinBytes("a".repeat(10_000), 100, 3);
 		const calls = spies.map((spy) => spy.mock.calls.length);

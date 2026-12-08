@@ -1,7 +1,6 @@
 // 握手完成之后，在线的连接不再持有握手收到的内容。
 import v8 from "node:v8";
 import vm from "node:vm";
-import type { Hello } from "@sfly/proto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { eventually } from "./support/eventually.js";
 import { frame, message, setup } from "./support/handshake-harness.js";
@@ -90,24 +89,13 @@ describe("握手之后在线的连接", () => {
 		expect(seen.refs.get("原始 Hello")).toBeDefined();
 		expect(seen.refs.get("原始 peer")).toBeDefined();
 		expect(seen.refs.get("整形后的 peer")).toBeDefined();
+		client.request.write(frame(message({ body: { case: "heartbeat", value: {} } })));
+		await eventually(() => expect(t.received.map((m) => m.body.case)).toContain("heartbeat"));
 		await collect();
-		const alive = [...seen.refs].filter(([, ref]) => ref.deref() !== undefined);
-		// 读取一侧可能还拿着刚收到的那条消息本身：它在也行，但里面不再有握手收到的内容。
-		const shells = alive.filter(([label]) => label.endsWith("Hello"));
-		const others = alive.filter(([label]) => !label.endsWith("Hello")).map(([label]) => label);
-		expect(others).toEqual([]);
-		for (const [, ref] of shells) {
-			const left = ref.deref() as Hello;
-			expect(left.token).toBe("");
-			expect(left.os).toBe("");
-			expect(left.arch).toBe("");
-			expect(left.agentVersion).toBe("");
-			expect(left.peer).toBeUndefined();
-			expect(left.installedPackages).toEqual([]);
-			expect(left.devPackages).toEqual([]);
-			expect(left.capabilities).toEqual([]);
-			expect(left.runningTasks).toEqual([]);
-		}
+		const alive = [...seen.refs]
+			.filter(([, ref]) => ref.deref() !== undefined)
+			.map(([label]) => label);
+		expect(alive).toEqual([]);
 		client.request.close();
 	});
 });
