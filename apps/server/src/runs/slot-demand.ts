@@ -1,6 +1,6 @@
 import { dispatchAgentOf, nodeNameWithId } from "@sfly/orchestration";
 import type { StoredOrchestrationDocument } from "@sfly/schema";
-import { agentsInProject } from "../agents/project-agents.js";
+import { agentSlots } from "../agents/project-agents.js";
 import type { Db, Tx } from "../db/database.js";
 import { planRun, type RunPlan } from "../engine/chain.js";
 import type { ProjectId } from "../projects/project-id.js";
@@ -88,7 +88,7 @@ export async function slotShortWarnings(
 	const demand = slotDemand(plan, doc.default_agent);
 	if (demand.size === 0) return [];
 	const registered = new Map(
-		(await agentsInProject(db, project, [...demand.keys()])).map((a) => [a.name, a.info.slots]),
+		(await agentSlots(db, project, [...demand.keys()])).map((a) => [a.name, a.slots ?? undefined]),
 	);
 	const warnings: PreflightProblem[] = [];
 	for (const [agent, chains] of demand) {

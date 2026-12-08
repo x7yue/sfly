@@ -13,7 +13,7 @@ apps/server/test/access-guard.test.ts | 2019 | 测试文件，#844 范围外，�
 apps/web/src/sessions/timeline.test.ts | 1496 | 测试文件，#844 范围外，见 #1026
 sdk/python/tests/test_actions.py | 1345 | 测试文件，#844 范围外，见 #1026
 agent/tests/update.rs | 1282 | 测试文件，#844 范围外，见 #1026
-apps/server/test/task-metrics.test.ts | 1206 | 测试文件，#844 范围外，见 #1026
+apps/server/test/task-metrics.test.ts | 1062 | 测试文件，#844 范围外，见 #1026
 apps/server/test/assistant-connection.test.ts | 1185 | 测试文件，#844 范围外，见 #1026
 apps/server/test/run-log-pages.test.ts | 1182 | 测试文件，#844 范围外，见 #1026
 apps/web/e2e/agents.spec.ts | 1177 | 测试文件，#844 范围外，见 #1026

@@ -44,6 +44,9 @@ export interface AgentInfo {
 	source_address?: string;
 }
 
+/** 连接上记着的 Agent 信息：不含节点包清单。 */
+export type ConnectionInfo = Omit<AgentInfo, "installed_packages" | "dev_packages">;
+
 /** 一项 Agent 能力（@sfly/schema 的 CapabilityView）。 */
 export interface CapabilityInfo {
 	name: string;

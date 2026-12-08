@@ -98,7 +98,7 @@ describe("日志和产物的保留期", () => {
 
 		clock().advance(2000);
 		await eventually(async () => expect((await logPage(task)).expired).toBe(true));
-		expect(await taskCredentialRows(task)).toBe(0);
+		await eventually(async () => expect(await taskCredentialRows(task)).toBe(0));
 		expect((await logPage(task)).lines).toEqual([]);
 		expect(await artifactList(task)).toMatchObject({ artifacts: [], expired: true });
 		const download = await cp.fetch(`/tasks/${task.taskId}/artifacts/report.txt`);

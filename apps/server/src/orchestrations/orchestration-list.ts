@@ -5,7 +5,7 @@ import type {
 	StoredOrchestrationDocument,
 } from "@sfly/schema";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
-import { agentsInProject } from "../agents/project-agents.js";
+import { agentStates } from "../agents/project-agents.js";
 import type { Db } from "../db/database.js";
 import { agents, orchestrations, orchestrationVersions, runs, tasks } from "../db/schema.js";
 import type { ProjectId } from "../projects/project-id.js";
@@ -48,7 +48,7 @@ export async function referencedAgentStatus(
 	if (refs.length === 0) return [];
 	const status = new Map(
 		(
-			await agentsInProject(
+			await agentStates(
 				db,
 				project,
 				refs.map((a) => a.name),

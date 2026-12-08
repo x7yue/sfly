@@ -25,10 +25,11 @@ import {
 } from "@sfly/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import type { PeerTickets } from "../agents/peer-tickets.js";
+import { agentDevPackageMetadata } from "../agents/project-agents.js";
 import { artifactLimitForWire } from "../artifacts/artifact-store.js";
 import type { Clock } from "../clock.js";
 import type { Tx } from "../db/database.js";
-import { type AgentInfo, nodePackages } from "../db/schema.js";
+import { type ConnectionInfo, nodePackages } from "../db/schema.js";
 import { ownProjectFirst } from "../packages/package-repository.js";
 import { agentRequirementProblem } from "../packages/requires-agent.js";
 import { sdkRequirementProblem } from "../packages/requires-sdk.js";
@@ -48,10 +49,10 @@ import { isAlways } from "./failures.js";
 import { resolveReferencedAgents } from "./referenced-agents.js";
 import type { TaskRow } from "./step.js";
 
-/** 这次尝试派给的 Agent：名称、版本，以及它以开发模式加载的节点包（开发版本的元信息由它上报）。 */
+/** 这次尝试派给的 Agent：名称和版本（开发版本的元信息由它上报，需要时读库）。 */
 interface AssignTarget {
 	name: string;
-	info: Pick<AgentInfo, "agent_version" | "dev_packages">;
+	info: Pick<ConnectionInfo, "agent_version">;
 }
 
 export interface AssignRequest {
@@ -193,10 +194,12 @@ export function createAssignContent(
 		const metadata =
 			archive?.metadata ??
 			(packageVersion === DEV_VERSION
-				? (target.info.dev_packages?.find((p) => p.name === node.package)?.metadata as
-						| PackageMetadata
-						| null
-						| undefined)
+				? ((await agentDevPackageMetadata(
+						tx,
+						project,
+						target.name,
+						node.package,
+					)) as PackageMetadata | null)
 				: undefined);
 		// 节点包需要的 SDK 比 Agent 上的新：在 Agent 上运行只会得到难以理解的错误（#79）。
 		const pkg = { name: node.package, version: packageVersion };

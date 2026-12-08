@@ -21,6 +21,7 @@ import {
 	tasks,
 } from "../db/schema.js";
 import { taskAgent } from "../engine/step.js";
+import { droppedLines } from "../gateway/storable.js";
 import { type Admitted, admitReport, REPORT_RULES } from "../reports/report-admission.js";
 import type { RunSecrets } from "../secrets/run-secrets.js";
 import { Topics } from "../sse/topics.js";
@@ -75,6 +76,7 @@ import {
  * ## 上限（#18）
  * 单个任务的日志文件不超过 `limitBytes`（默认 200 MB）：放不下的第一行换成一行截断标记
  * （source `system`、level `warn`，序号沿用被丢弃的那一行），之后的行全部丢弃，`tasks.log_truncated` 置为 true。
+ * Agent 一批上报的行多到收不下时，收下的行后面接一行说明（source `system`、level `warn`，不含内容），每批最多一行。
  *
  * 日志和进度都不经过引擎的互斥锁（不改变运行状态）；同一个任务的追加按到达顺序串行执行。
  */
@@ -168,6 +170,7 @@ const TAIL_LINES = 500;
 const DEFAULT_LOG_LIMIT_BYTES = 200 * 1024 * 1024;
 /** `tasks.log_issues` 里最近一条 WARN / ERROR 的正文最多记多少个字符（Unicode 码点）。 */
 export const LOG_ISSUE_TEXT_CHARS = 500;
+const DROPPED_LINES_NOTICE = "这一批日志太多，后面的行没有记录";
 
 /** 缓存的任务状态数上限。 */
 const CACHE_LIMIT = 1000;
@@ -354,22 +357,35 @@ export class TaskLogs {
 	/** 追加一批日志（经准入，{@link TaskLogs.#admit}）；同一任务的追加串行执行。 */
 	#append(conn: AgentConnection, batch: LogBatch, receivedAt: Date): Promise<void> {
 		return this.#serial(batch.taskId, async () => {
-			await this.#admit(conn, REPORT_RULES.logs, batch, receivedAt, (admitted) =>
-				this.#writeMasked(
-					batch.taskId,
-					admitted.task,
-					batch.lines.map((line) => ({
-						agentSeq: Number(line.seq),
-						timeMs: admitted.controlPlaneTime(line.monotonicMs).getTime(),
-						agent_time: agentTime(line.timeUnixMs, admitted.agentTimeMs),
-						source: SOURCES[line.source] ?? "stdout",
-						level: LEVELS[line.level] ?? "info",
-						text: line.text,
-						context: contextOf(line),
-					})),
-					admitted.secrets,
-				),
-			);
+			await this.#admit(conn, REPORT_RULES.logs, batch, receivedAt, async (admitted) => {
+				// 保留期清理开始之后，这个运行的日志不再写。
+				if (await this.#cleared(admitted.task.runId)) return;
+				const lines: NewLine[] = batch.lines.map((line) => ({
+					agentSeq: Number(line.seq),
+					timeMs: admitted.controlPlaneTime(line.monotonicMs).getTime(),
+					agent_time: agentTime(line.timeUnixMs, admitted.agentTimeMs),
+					source: SOURCES[line.source] ?? "stdout",
+					level: LEVELS[line.level] ?? "info",
+					text: line.text,
+					context: contextOf(line),
+				}));
+				const last = lines.at(-1);
+				if (
+					droppedLines(batch) > 0 &&
+					last?.agentSeq != null &&
+					last.agentSeq > admitted.task.agentSeq
+				) {
+					lines.push({
+						agentSeq: null,
+						timeMs: last.timeMs,
+						agent_time: null,
+						source: "system",
+						level: "warn",
+						text: DROPPED_LINES_NOTICE,
+					});
+				}
+				await this.#writeMasked(batch.taskId, admitted.task, lines, admitted.secrets);
+			});
 		});
 	}
 
@@ -407,12 +423,30 @@ export class TaskLogs {
 		// 值集合（和它的自动机）归值集合的缓存管（按字节数限大小，{@link secretSetOf}），任务状态留着它就管不住了。
 		// 写入时打码的运行，加密副本已经删除（#505）：Agent 迟到的行丢弃、计数；控制面自己写的行（投递结果等）照常写，它们不含原值。
 		if (written.every((e) => e.agentSeq === null)) {
-			await this.#writeMasked(taskId, state, written, await this.controlPlaneSecrets(state.runId));
+			// 保留期清理开始之后不再写（目录不会重新出现）；只删过加密副本、还没清理的运行照常写。
+			await this.deps.runSecrets.shared(state.runId, async () => {
+				if (await this.#cleared(state.runId)) return;
+				await this.#writeMasked(
+					taskId,
+					state,
+					written,
+					await this.controlPlaneSecrets(state.runId),
+				);
+			});
 			return;
 		}
 		await this.withRunSecrets(state.runId, (secrets) =>
 			this.#writeMasked(taskId, state, written, secrets),
 		);
+	}
+
+	/** 保留期清理是否已经开始处理这个运行。 */
+	async #cleared(runId: string): Promise<boolean> {
+		const [row] = await this.deps.db
+			.select({ purgedAt: runs.purgedAt, purgeStartedAt: runs.purgeStartedAt })
+			.from(runs)
+			.where(eq(runs.id, runId));
+		return row !== undefined && (row.purgedAt !== null || row.purgeStartedAt !== null);
 	}
 
 	async #writeMasked(

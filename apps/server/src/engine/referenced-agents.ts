@@ -3,7 +3,7 @@ import { agentInputLimitProblem, agentNotRegistered, referencedAgents } from "@s
 import type { ReferencedAgentSchema } from "@sfly/proto";
 import type { NodeTypeMetadata, PackageMetadata } from "@sfly/schema";
 import { agentEndpoint } from "../agents/agent-endpoint.js";
-import { agentsInProject } from "../agents/project-agents.js";
+import { agentReferenceInfo } from "../agents/project-agents.js";
 import type { Db, Tx } from "../db/database.js";
 import type { AgentInfo } from "../db/schema.js";
 import { referencedAgentProblem } from "../packages/requires-agent.js";
@@ -52,10 +52,13 @@ export async function checkReferencedAgents(
 	db: Db | Tx,
 	project: ProjectId,
 	references: readonly AgentReference[],
-): Promise<{ problems: ReferencedAgentProblem[]; infos: Map<string, AgentInfo> }> {
+): Promise<{
+	problems: ReferencedAgentProblem[];
+	infos: Map<string, Pick<AgentInfo, "agent_version" | "peer" | "source_address">>;
+}> {
 	const names = [...new Set(references.map((r) => r.agent))];
 	if (names.length === 0) return { problems: [], infos: new Map() };
-	const rows = await agentsInProject(db, project, names);
+	const rows = await agentReferenceInfo(db, project, names);
 	const infos = new Map(rows.map((r) => [r.name, r.info]));
 	const problems = references.flatMap(
 		({
