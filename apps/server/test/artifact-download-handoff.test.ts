@@ -9,7 +9,7 @@ import type { AccessGuard } from "../src/auth/access-guard.js";
 import { installAccessGuard } from "../src/http/access.js";
 import { makeTempDir } from "./support/temp-dir.js";
 
-/** 路由打开的文件，按打开的先后；`createReadStream` 可以按用例换成会抛错的。 */
+/** 路由打开的文件，按打开的先后。 */
 const opened = vi.hoisted(() => ({
 	handles: [] as FileHandle[],
 	failStream: false,
@@ -60,11 +60,11 @@ describe("下载产物：响应接过文件流之前出错", () => {
 			check: async () => ({ ok: true, access: {} }),
 			finishAdminWrite: async () => {},
 		} as unknown as AccessGuard);
-		// 响应替身：`send` 或设头同步抛错。
+		// 响应替身。
 		app.addHook("onRequest", async (_request, reply) => {
 			const send = reply.send.bind(reply);
 			const header = reply.header.bind(reply);
-			// 只抛这一次：之后框架自己回错误响应还要用 `send`、`header`。
+			// 只抛一次。
 			if (sabotage === "send") {
 				reply.send = ((payload: unknown) => {
 					handed.push(payload as Readable);

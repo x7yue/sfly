@@ -41,16 +41,16 @@ describe("覆盖上传时数据库连接断开", () => {
 	beforeAll(async () => {
 		cp = await startTestControlPlane({ artifactLimitBytes: 1000, retentionDays: 36_500 });
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["text"] });
-		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 4 });
+		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 6 });
 		const api = new ApiClient(cp);
 		const scenario = await api.orchestrationWith(DOC);
-		for (let i = 0; i < 4; i++) {
+		for (let i = 0; i < 6; i++) {
 			const runId = await api.triggerOk(scenario);
 			tasks.push({ runId, taskId: (await agent.nextAssign()).taskId });
 		}
 		database = openDatabase(cp.database.url, () => {});
 		proxy = await PgProxy.start(cp.database.url);
-		// 提交时由数据库拒绝：延迟到提交时检查的约束触发器，按产物名决定回哪个错误码（真的服务端答复，不是替身）。
+		// 让数据库在提交时回指定的答复（按产物名）。
 		const admin = new pg.Client({ connectionString: cp.database.url });
 		await admin.connect();
 		try {
@@ -59,6 +59,7 @@ describe("覆盖上传时数据库连接断开", () => {
 				begin
 					if new.name = 'reject-40001.bin' then raise exception 'rejected' using errcode = '40001'; end if;
 					if new.name = 'reject-40003.bin' then raise exception 'unknown' using errcode = '40003'; end if;
+					if new.name = 'late-40003.bin' and new.size > 5 then raise exception 'unknown' using errcode = '40003'; end if;
 					return new;
 				end $$`);
 			await admin.query(`
@@ -77,7 +78,7 @@ describe("覆盖上传时数据库连接断开", () => {
 
 	const store = (db: ReturnType<typeof openDatabase>) =>
 		new ArtifactStore({ db: db.db, clock: cp.clock, dataDir: cp.dataDir, limitBytes: 1000 });
-	// 不带「借出去的连接断了就结束连接池」的处理（生产里那样处理后进程会退出，内存里待核对的也随之没有）：这里要接着用同一个库核对。
+	// 这里的连接断开后接着用同一个库核对，不退出进程。
 	const lossyDb = () => openDatabase(proxy.urlFor(cp.database.url), () => {});
 	/** 这个任务的版本文件（文件名）。 */
 	const versions = async (runId: string, taskId: string) =>
@@ -173,5 +174,75 @@ describe("覆盖上传时数据库连接断开", () => {
 			await lossy.close();
 		}
 		expect(await versions(runId, taskId)).toEqual([]);
+	}, 60_000);
+
+	it("这个任务的上传还没结束时，这一份留到下一轮；队列空出来后下一轮核对", async () => {
+		const { runId, taskId } = tasks[next++] ?? { runId: "", taskId: "" };
+		const original = Buffer.alloc(5, 1);
+		const replacement = Buffer.alloc(7, 2);
+		expect((await store(database).save(taskId, "out.bin", bodyOf(original))).ok).toBe(true);
+		const lossy = lossyDb();
+		const lossyStore = store(lossy);
+		const held = new PassThrough();
+		let heldSave: Promise<unknown> | undefined;
+		try {
+			proxy.arm(/^insert into "artifacts"/, "commit-after");
+			await lossyStore.save(taskId, "out.bin", bodyOf(replacement)).catch(() => {});
+			expect(lossyStore.unresolvedUploads).toBe(1);
+
+			// 同一个任务的另一份上传一直占着队列。
+			held.write(Buffer.alloc(1, 9));
+			heldSave = lossyStore.save(taskId, "held.bin", held);
+			expect(lossyStore.pendingTasks).toBe(1);
+			const round = await Promise.race([
+				lossyStore.reclaimUnresolved(),
+				new Promise<string>((resolve) => setTimeout(() => resolve("blocked"), 3000)),
+			]);
+			expect(round).toBe(0);
+			expect(lossyStore.unresolvedUploads).toBe(1);
+			expect(await versions(runId, taskId)).toHaveLength(2);
+
+			// 队列空出来之后，下一轮核对。
+			held.end();
+			expect(((await heldSave) as { ok: boolean }).ok).toBe(true);
+			await settle(lossyStore);
+		} finally {
+			held.end();
+			await heldSave?.catch(() => {});
+			await lossy.close();
+		}
+		const kept = await store(database).get(taskId, "out.bin");
+		if (kept === "expired" || kept === undefined) throw new Error("产物不见了");
+		expect(await readFile(kept.file)).toEqual(replacement);
+		expect(await versions(runId, taskId)).toHaveLength(2);
+	}, 60_000);
+
+	it("原连接一直还在：核对满 30 轮就放弃登记，文件一份不删，记录指向的读得出来", async () => {
+		const { runId, taskId } = tasks[next++] ?? { runId: "", taskId: "" };
+		const original = Buffer.alloc(5, 1);
+		expect((await store(database).save(taskId, "late-40003.bin", bodyOf(original))).ok).toBe(true);
+		const lossy = lossyDb();
+		const lossyStore = store(lossy);
+		try {
+			// 提交时回了完成情况不明的错误，原连接还在。
+			await lossyStore.save(taskId, "late-40003.bin", bodyOf(Buffer.alloc(7, 2))).catch(() => {});
+			expect(lossyStore.unresolvedUploads).toBe(1);
+			expect(await versions(runId, taskId)).toHaveLength(2);
+
+			for (let round = 1; round < 30; round++) {
+				expect(await lossyStore.reclaimUnresolved()).toBe(0);
+				expect(lossyStore.unresolvedUploads).toBe(1);
+			}
+			// 第 30 轮：放弃，只去掉登记。
+			expect(await lossyStore.reclaimUnresolved()).toBe(0);
+			expect(lossyStore.unresolvedUploads).toBe(0);
+			expect(await versions(runId, taskId)).toHaveLength(2);
+		} finally {
+			await lossy.close();
+		}
+		const kept = await store(database).get(taskId, "late-40003.bin");
+		if (kept === "expired" || kept === undefined) throw new Error("产物不见了");
+		expect(kept.size).toBe(5);
+		expect(await readFile(kept.file)).toEqual(original);
 	}, 60_000);
 });

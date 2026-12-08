@@ -204,12 +204,13 @@ export class ArtifactStore {
 	/**
 	 * 核对结局不明的上传留下的版本文件，返回这一轮核对完的个数；周期任务调用。
 	 * 原来那条连接的后端还在，事务可能没有结束，下一轮再看；后端已经不在、事务一定结束了：有记录指向的保留，没有的删掉。
-	 * 在这个任务的上传队列里做，和同一个任务的别的上传不会交错；每份文件只核对 {@link MAX_RECLAIM_ATTEMPTS} 轮，
-	 * 用完了放弃，由运行的保留期清理整目录删除。
+	 * 在这个任务的上传队列里做，和同一个任务的别的上传不会交错；这个任务的上传队列正忙就跳过、留到下一轮；跳过的不算一轮。每份文件只核对 {@link MAX_RECLAIM_ATTEMPTS} 轮，
+	 * 用完了只放弃登记、不动文件，由运行的保留期清理整目录删除。
 	 */
 	async reclaimUnresolved(): Promise<number> {
 		let settled = 0;
 		for (const entry of [...this.#unresolved.values()]) {
+			if (this.#queues.has(entry.taskId)) continue;
 			const done = await this.#exclusive(entry.taskId, () => this.#reclaim(entry)).catch(
 				() => false,
 			);
