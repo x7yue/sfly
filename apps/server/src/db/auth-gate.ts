@@ -58,8 +58,10 @@ export class AuthBorrowGate {
 		return [...this.#orphans.values()];
 	}
 
-	removeOrphan(pid: number): boolean {
-		return this.#orphans.delete(pid);
+	/** 只清掉这一条登记；同号已经换成新的登记时不动它。 */
+	removeOrphan(orphan: Orphan): boolean {
+		if (this.#orphans.get(orphan.pid) !== orphan) return false;
+		return this.#orphans.delete(orphan.pid);
 	}
 
 	watch(watcher: () => void): () => void {

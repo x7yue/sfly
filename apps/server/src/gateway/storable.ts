@@ -274,7 +274,7 @@ function clippedText(value: string, key: FieldKey): string {
 const FREE_TEXT_MAX = 2048;
 
 function shortId(value: string, key: FieldKey, chars: number): string {
-	if (!withinBytes(value, quotaOf(key))) {
+	if (!withinBytes(value, quotaOf(key), REPLACED_NUL_BYTES)) {
 		noted(key);
 		return "";
 	}
@@ -378,11 +378,7 @@ function freeJson(s: string): string {
 	return changed ? JSON.stringify(walked) : s;
 }
 
-/**
- * 开发包元信息：先按这条消息送去解析的合计预算记账（解析和数嵌套层数都算，之后这一项有没有被留下都不退还），
- * 预算不够时返回 undefined（这一项不要）；嵌套超过 {@link METADATA_MAX_DEPTH} 层的记成空，其余照常处理。
- * 处理之后的结果也要不超过元信息的上限，超过的记成空。
- */
+/** 开发包元信息：超出这条消息的合计预算的不要（返回 undefined）；嵌套太深或处理之后仍超过上限的记成空，其余照常处理。 */
 function metadata(s: string, budget: PackageBudget): string | undefined {
 	const max = quotaOf("DevPackage.metadata_json");
 	const measured = utf8BytesWithin(s, max);

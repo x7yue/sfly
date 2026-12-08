@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AuthBorrowGate } from "../src/db/auth-gate.js";
 import { DB_POOL_MAX } from "../src/db/database.js";
+import { HANDSHAKE_BUSY_MESSAGE } from "../src/db/engine-waits.js";
 import {
 	AUTH_POOL_MARGIN,
 	type AuthGrant,
@@ -10,7 +11,9 @@ import {
 	type SlotRequest,
 } from "../src/gateway/auth-slots.js";
 import { CONNECTION_SMALL_MESSAGE_BYTES } from "../src/gateway/connection-budget.js";
+import { eventually } from "./support/eventually.js";
 import { gatewayConstant } from "./support/gateway-source-constant.js";
+import { startFixture } from "./support/h2c-handshake.js";
 import { SlotClock, settle, type Watched, watch } from "./support/slot-clock.js";
 
 const SMALL = 1000;
@@ -420,6 +423,13 @@ describe("繁忙时的等待", () => {
 	const sources = DEFAULT_AUTH_SLOTS.slots;
 	const rounds = (others: number, perRound: number) => Math.ceil((others + 1) / perRound);
 
+	let fixture: Awaited<ReturnType<typeof startFixture>> | undefined;
+	afterEach(async () => {
+		await fixture?.close();
+		fixture = undefined;
+	});
+
+	/** 新客户端的握手是一条真实的握手流：结果取自握手自己的判定，不由测试另写。 */
 	const simulate = async (others: number) => {
 		const { clock, slots, ask, take } = setup();
 		const initial = [];
@@ -427,39 +437,61 @@ describe("繁忙时的等待", () => {
 		for (const grant of initial) clock.timers.set(() => grant.release(), HOLD_MS);
 		const deadlineAt = clock.now() + T_MS - READ_MS;
 		const grantedAt = new Map<string, number>();
-		const entries: Asked[] = [];
-		let requestExpired = false;
-		clock.timers.set(() => {
-			requestExpired = true;
-		}, T_MS - READ_MS);
+		let mineState: Watched | undefined;
+		let authenticated: boolean | undefined;
 		let completedAt: number | undefined;
-		let completedInTime: boolean | undefined;
 		const watchGrant = (source: string, entry: Asked) => {
 			entry.request.granted.then(
 				(grant) => {
 					grantedAt.set(source, clock.now());
-					clock.timers.set(() => {
-						if (source === "mine") {
-							completedAt = clock.now();
-							completedInTime = !requestExpired;
-						}
-						grant.release();
-					}, HOLD_MS);
+					clock.timers.set(() => grant.release(), HOLD_MS);
 				},
 				() => {},
 			);
 		};
-		for (let i = 0; i < others; i++) {
-			const entry = ask(`other${i}`, SMALL, deadlineAt);
-			watchGrant(`other${i}`, entry);
-			entries.push(entry);
-		}
-		const mine = ask("mine", SMALL, deadlineAt);
-		watchGrant("mine", mine);
+		for (let i = 0; i < others; i++) watchGrant(`other${i}`, ask(`other${i}`, SMALL, deadlineAt));
 		await settle();
+		const started = await startFixture({
+			now: clock.now,
+			timers: clock.timers,
+			requestMs: T_MS - READ_MS,
+			slots: {
+				get busy() {
+					return slots.busy;
+				},
+				request: (request) => {
+					const asked = slots.request(request);
+					mineState = watch(asked.granted);
+					asked.granted.then(
+						() => {
+							grantedAt.set("mine", clock.now());
+							const handshake = started.seen.request;
+							handshake?.beginAuth();
+							// 认证用满名额的有效期，在有效期的最后一刻完成。
+							clock.timers.set(() => {
+								authenticated = handshake?.markAuthenticated();
+							}, DEFAULT_AUTH_SLOTS.authWindowMs - 1);
+							clock.timers.set(() => {
+								completedAt = clock.now();
+								handshake?.endAuth();
+							}, HOLD_MS);
+						},
+						() => {},
+					);
+					return asked;
+				},
+			},
+		});
+		fixture = started;
+		const client = started.openHello();
+		const hello = Buffer.alloc(45);
+		hello.writeUInt32BE(40, 1);
+		client.stream.write(hello);
+		await eventually(() => expect(started.seen.request?.reader.state).toBe("waiting-for-slot"));
+		const outcome = () => mineState?.outcome ?? "pending";
 		for (
 			let guard = 0;
-			guard < 10_000 && !grantedAt.has("mine") && mine.state.outcome === "pending";
+			guard < 10_000 && !grantedAt.has("mine") && outcome() === "pending";
 			guard++
 		) {
 			const next = clock.nextAt;
@@ -474,20 +506,24 @@ describe("繁忙时的等待", () => {
 			await settle();
 		}
 		return {
-			mine,
+			outcome,
 			grantedAt: grantedAt.get("mine"),
 			completedAt,
-			completedInTime,
-			expired: () => requestExpired,
+			authenticated: () => authenticated,
+			finalized: started.seen.finalized,
+			client,
 			slots,
 		};
 	};
 
 	it("别的客户端都在等时，新客户端的握手也能及时完成", async () => {
 		const others = 15;
-		const { mine, grantedAt, completedAt, completedInTime } = await simulate(others);
-		expect(mine.state.outcome).toBe("granted");
-		expect(completedInTime).toBe(true);
+		const { outcome, grantedAt, completedAt, authenticated, finalized, client } =
+			await simulate(others);
+		expect(outcome()).toBe("granted");
+		expect(authenticated()).toBe(true);
+		expect(finalized).toEqual([]);
+		expect(client.status).toBeUndefined();
 		expect(completedAt).toBe((grantedAt as number) + HOLD_MS);
 		const bound = rounds(others, DEFAULT_AUTH_SLOTS.slots) * HOLD_MS;
 		expect(grantedAt).toBeLessThanOrEqual(bound);
@@ -499,12 +535,16 @@ describe("繁忙时的等待", () => {
 
 	it("别的客户端足够多时，新客户端的握手来不及完成", async () => {
 		const others = 20;
-		const { grantedAt, completedInTime, expired } = await simulate(others);
-		expect(expired()).toBe(true);
-		expect(completedInTime).not.toBe(true);
+		const { grantedAt, authenticated, finalized, client } = await simulate(others);
+		expect(finalized.map((f) => [f.reason, f.response])).toEqual([
+			["expired", "unavailable-written"],
+		]);
+		expect(authenticated()).not.toBe(true);
+		await eventually(() => expect(client.status).toBe("14"));
+		expect(client.message).toBe(HANDSHAKE_BUSY_MESSAGE);
 		const guarantee = READ_MS + (rounds(others, DEFAULT_AUTH_SLOTS.slots) + 1) * HOLD_MS;
 		expect(guarantee).toBeGreaterThan(T_MS);
 		expect(grantedAt).toBeLessThanOrEqual(rounds(others, DEFAULT_AUTH_SLOTS.slots) * HOLD_MS);
-		expect((grantedAt as number) + HOLD_MS + READ_MS).toBeGreaterThan(T_MS);
+		expect((grantedAt as number) + DEFAULT_AUTH_SLOTS.authWindowMs).toBeGreaterThan(T_MS - READ_MS);
 	});
 });

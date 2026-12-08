@@ -204,6 +204,50 @@ describe("握手结束时流上实际发生的事", () => {
 			).resolves.toBeUndefined();
 		});
 
+		it("握手因无效被拒绝之后，连接库的写入不再执行，拒绝只通知一次", async () => {
+			fixture = await startFixture({ idle: true });
+			const { seen } = fixture;
+			const client = fixture.openHello();
+			await eventually(() => expect(seen.request).toBeDefined());
+			seen.request?.finalize("violation");
+			await eventually(() => expect(client.closed).toBe(true));
+
+			let writes = 0;
+			await expect(
+				seen.request?.deliver(async () => {
+					writes += 1;
+					throw new Error("late write");
+				}),
+			).resolves.toBeUndefined();
+			expect(writes).toBe(0);
+			expect(seen.rejected).toBe(1);
+			expect(seen.finalized.map((f) => [f.reason, f.response])).toEqual([
+				["violation", "stream-closed"],
+			]);
+		});
+
+		it("这条流已经关闭之后，连接库的写入不再执行，也不通知拒绝", async () => {
+			fixture = await startFixture({ idle: true });
+			const { seen } = fixture;
+			const client = fixture.openHello();
+			await eventually(() => expect(seen.request).toBeDefined());
+			client.stream.close();
+			await eventually(() => expect(seen.finalized).toHaveLength(1));
+
+			let writes = 0;
+			await expect(
+				seen.request?.deliver(async () => {
+					writes += 1;
+					throw new Error("late write");
+				}),
+			).resolves.toBeUndefined();
+			expect(writes).toBe(0);
+			expect(seen.rejected).toBe(0);
+			expect(seen.finalized.map((f) => [f.reason, f.response])).toEqual([
+				["closed", "already-gone"],
+			]);
+		});
+
 		it("握手还没有回复：连接库的写入失败原样抛出", async () => {
 			fixture = await startFixture({ idle: true });
 			fixture.openHello();

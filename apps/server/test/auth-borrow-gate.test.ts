@@ -1,7 +1,7 @@
 // 握手认证借用数据库连接。
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { AuthBorrowGate, type GateTicket } from "../src/db/auth-gate.js";
+import { AuthBorrowGate, type GateTicket, type Orphan } from "../src/db/auth-gate.js";
 import {
 	BorrowBusyError,
 	BorrowTimeoutError,
@@ -52,7 +52,7 @@ describe("繁忙判断", () => {
 		expect(gate.outstanding).toBe(4);
 	});
 
-	it("遗留的连接和进行中的借用合起来不超过上限", () => {
+	it("遗留的连接和进行中的请求合起来不超过上限", () => {
 		const gate = new AuthBorrowGate(3);
 		gate.addOrphan(101, 0);
 		gate.addOrphan(102, 0);
@@ -68,17 +68,24 @@ describe("繁忙判断", () => {
 		const gate = new AuthBorrowGate(1);
 		gate.addOrphan(7, 0);
 		expect(gate.busy).toBe(true);
-		expect(gate.removeOrphan(8)).toBe(false);
+		expect(gate.removeOrphan({ pid: 8, destroyedAt: 0 })).toBe(false);
 		expect(gate.busy).toBe(true);
-		expect(gate.removeOrphan(7)).toBe(true);
+		const [orphan] = gate.orphanList();
+		expect(gate.removeOrphan(orphan as Orphan)).toBe(true);
 		expect(gate.busy).toBe(false);
 	});
 
 	it("同一个遗留连接登记两次只算一个", () => {
 		const gate = new AuthBorrowGate(5);
 		gate.addOrphan(7, 0);
+		const [older] = gate.orphanList();
 		gate.addOrphan(7, 10);
 		expect(gate.orphans).toBe(1);
+		expect(gate.removeOrphan(older as Orphan)).toBe(false);
+		expect(gate.orphans).toBe(1);
+		const [newer] = gate.orphanList();
+		expect(gate.removeOrphan(newer as Orphan)).toBe(true);
+		expect(gate.orphans).toBe(0);
 	});
 
 	it("登记遗留的连接会通知关注者，取消关注之后不再通知", () => {

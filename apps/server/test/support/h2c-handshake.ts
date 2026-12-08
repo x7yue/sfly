@@ -4,12 +4,14 @@ import {
 	type HandshakeFinalized,
 	type HandshakeRefusal,
 	HandshakeRequest,
+	type HandshakeRequestDeps,
+	type HandshakeTimers,
 	type SlotGrantLike,
 	type SlotRequestLike,
 } from "../../src/gateway/handshake-request.js";
 
 interface Seen {
-	/** 交给解码的每一块的长度（每一块对应一次解码调用）。 */
+	/** 握手交出的每一块内容的长度。 */
 	delivered: number[];
 	error: unknown;
 	done: boolean;
@@ -32,6 +34,10 @@ export interface FixtureOptions {
 	/** 授予的名额到期的时刻（不给就用一个较短的默认值）。 */
 	grantDeadlineAt?: () => number;
 	busy?: boolean;
+	/** 计时器（不给就用真实的）。 */
+	timers?: HandshakeTimers;
+	/** 名额（不给就用测试里手动放行的）。 */
+	slots?: HandshakeRequestDeps["slots"];
 	/** 每条握手流刚到达时执行（这时还没有开始读）。 */
 	onStream?: (req: http2.Http2ServerRequest, res: http2.Http2ServerResponse) => void;
 	/** 不读这条流（默认读）。 */
@@ -75,13 +81,13 @@ export async function startFixture(options: FixtureOptions = {}) {
 			res,
 			source: "127.0.0.1",
 			now: clock,
-			timers: {
+			timers: options.timers ?? {
 				set: (callback, ms) => setTimeout(callback, ms).unref(),
 				clear: (handle) => clearTimeout(handle as NodeJS.Timeout),
 			},
 			requestMs: options.requestMs ?? 5000,
 			closeMs: options.closeMs ?? 200,
-			slots: {
+			slots: options.slots ?? {
 				busy: options.busy ?? false,
 				request: (): SlotRequestLike => {
 					seen.slotRequests += 1;

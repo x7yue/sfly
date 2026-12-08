@@ -515,7 +515,7 @@ describe("认证的数据库访问", () => {
 			await eventually(() => expect(pool.totalCount).toBe(0));
 			expect(await aliveBackends(admin, [pid])).toEqual([pid]);
 			await eventually(async () => expect(await aliveBackends(admin, [pid])).toEqual([]), 8_000);
-			gate.removeOrphan(pid);
+			for (const orphan of gate.orphanList()) gate.removeOrphan(orphan);
 		});
 
 		it("事务空着的时候到期：连接自己退出，不留遗留", async () => {

@@ -22,7 +22,7 @@ const PREFIX = 5;
 const T_MS = gatewayConstant("AGENT_HANDSHAKE_TIMEOUT_MS");
 const SAME_SOURCE_CONNECTIONS = gatewayConstant("AGENT_MAX_PREHANDSHAKE_PER_SOURCE");
 
-/** 典型的握手：30 个已装包、1 个带元信息的开发包、2 个任务，按线上同样的方式编码。 */
+/** 一个普通 Agent 的握手，按线上同样的方式编码。 */
 function typicalHelloBytes(): number {
 	const metadata = `{"pad":"${"x".repeat(5977 - 10)}"}`;
 	const body = create(AgentMessageSchema, {

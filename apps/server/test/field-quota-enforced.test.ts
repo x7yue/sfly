@@ -514,6 +514,25 @@ describe("每种带任务编号的消息的边界", () => {
 	});
 });
 
+describe("InstallStatus.task_id：按处理之后的字节数判断上限", () => {
+	const key: FieldKey = "InstallStatus.task_id";
+	const run = probeOf(key);
+	const max = quotaOf(key);
+
+	it.each([-1, 0, 1, 2])("上限附近的 NUL（%i）：最终的字节数不超过上限", (delta) => {
+		const value = "\u0000".repeat(Math.floor(max / 3) + delta);
+		expect(bytes(run(value).out)).toBeLessThanOrEqual(max);
+	});
+
+	it("处理之后超过上限的记成空串并报告", () => {
+		const value = "\u0000".repeat(Math.floor(max / 3) + 1);
+		expect(bytes(value)).toBeLessThanOrEqual(max);
+		const { out, notes } = run(value);
+		expect(out).toBe("");
+		expect([...notes]).toEqual([[key, 1]]);
+	});
+});
+
 describe("每个登记过个数上限的列表", () => {
 	type Counted = { kept: number; notes: Map<string, number>; dropped?: bigint };
 	const many = <T>(n: number, make: (index: number) => T): T[] =>

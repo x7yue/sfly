@@ -36,11 +36,7 @@ export const ORPHAN_REAPER_DEFAULTS = {
 	answeredErrorRounds: 60,
 } as const;
 
-/**
- * 数据库恢复应答之后，遗留的连接最迟在这段时间（毫秒）内清完。组成：
- * 专用连接重连的退避封顶（`reconnectMaxMs`）+ 两轮核对（每轮 = 一个间隔 `intervalMs` + 一条语句的时限 `statementMs`：
- * 第一轮核出已退出的，第二轮处理结束请求之后才退出的）+ 100 毫秒的余量。
- */
+/** 数据库恢复之后，遗留的连接最迟在这段时间（毫秒）内清完。 */
 export const ORPHAN_RECOVERY_BOUND_MS =
 	ORPHAN_REAPER_DEFAULTS.reconnectMaxMs +
 	2 * (ORPHAN_REAPER_DEFAULTS.intervalMs + ORPHAN_REAPER_DEFAULTS.statementMs) +
@@ -104,9 +100,8 @@ export class OrphanReaper {
 		>
 	>;
 	readonly #unwatch: () => void;
-	readonly #unverifiable = new Map<number, number>();
-	readonly #stuck = new Map<number, number>();
-	readonly #pinned = new WeakMap<Orphan, string>();
+	readonly #unverifiable = new WeakMap<Orphan, number>();
+	readonly #stuck = new WeakMap<Orphan, number>();
 	#connection: ReaperConnection | undefined;
 	#attempt: ReaperAttempt | undefined;
 	#backoff = 0;
@@ -252,28 +247,32 @@ export class OrphanReaper {
 		const current = new Map(seen.value.rows.map((row) => [Number(row.pid), String(row.started)]));
 		const due: Array<{ orphan: Orphan; started: string }> = [];
 		for (const orphan of orphans) {
-			this.#unverifiable.delete(orphan.pid);
+			this.#unverifiable.delete(orphan);
 			const now = current.get(orphan.pid);
 			if (now === undefined) {
-				this.#forget(orphan.pid);
+				this.#forget(orphan);
 				continue;
 			}
-			// 没有标识的以第一次核到的为准；标识对不上的不动。
-			const known = orphan.started ?? this.#pinned.get(orphan);
-			if (known === undefined) this.#pinned.set(orphan, now);
-			else if (known !== now) {
-				this.#forget(orphan.pid);
+			// 只认原连接上取得的标识：对不上的不动，登记释放。
+			const { started } = orphan;
+			if (started !== undefined && started !== now) {
+				this.#forget(orphan);
 				continue;
 			}
-			if (this.#stuck.has(orphan.pid)) {
-				const rounds = (this.#stuck.get(orphan.pid) ?? 0) + 1;
-				this.#stuck.set(orphan.pid, rounds);
+			if (this.#stuck.has(orphan)) {
+				const rounds = (this.#stuck.get(orphan) ?? 0) + 1;
+				this.#stuck.set(orphan, rounds);
 				if (rounds % STUCK_LOG_EVERY === 1) {
 					this.#log("数据库里有遗留的连接没能结束");
 				}
 			}
+			if (started === undefined) {
+				// 没有取到标识的不结束，只保留登记。
+				if (!this.#stuck.has(orphan)) this.#stuck.set(orphan, 0);
+				continue;
+			}
 			if (this.#now() - orphan.destroyedAt >= this.#settings.statementMs + this.#settings.graceMs) {
-				due.push({ orphan, started: now });
+				due.push({ orphan, started });
 			}
 		}
 		if (due.length > 0) {
@@ -285,28 +284,27 @@ export class OrphanReaper {
 			);
 			if (ended.kind === "silent") return lost();
 			if (ended.kind === "error" && !answeredByServer(ended.error)) return lost();
-			for (const { orphan } of due)
-				if (!this.#stuck.has(orphan.pid)) this.#stuck.set(orphan.pid, 0);
+			for (const { orphan } of due) if (!this.#stuck.has(orphan)) this.#stuck.set(orphan, 0);
 		}
 		return intervalMs;
 	}
 
 	#unanswered(orphans: Orphan[], delay: number): number {
 		for (const orphan of orphans) {
-			const rounds = (this.#unverifiable.get(orphan.pid) ?? 0) + 1;
+			const rounds = (this.#unverifiable.get(orphan) ?? 0) + 1;
 			if (rounds >= this.#settings.answeredErrorRounds) {
 				this.#log("数据库核实不了遗留的连接，不再等它们");
-				this.#forget(orphan.pid);
+				this.#forget(orphan);
 			} else {
-				this.#unverifiable.set(orphan.pid, rounds);
+				this.#unverifiable.set(orphan, rounds);
 			}
 		}
 		return delay;
 	}
 
-	#forget(pid: number): void {
-		this.#gate.removeOrphan(pid);
-		this.#unverifiable.delete(pid);
-		this.#stuck.delete(pid);
+	#forget(orphan: Orphan): void {
+		this.#gate.removeOrphan(orphan);
+		this.#unverifiable.delete(orphan);
+		this.#stuck.delete(orphan);
 	}
 }

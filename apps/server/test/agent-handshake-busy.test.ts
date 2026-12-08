@@ -6,6 +6,7 @@ import { CheckedPool, withBorrowLimit } from "../src/db/transaction-context.js";
 import { AGENT_MESSAGE_MAX_BYTES } from "../src/gateway/agent-gateway.js";
 import { HELLO_TOO_LARGE_MESSAGE } from "../src/gateway/busy-message.js";
 import { LOG_BATCH_TEXT_BYTES } from "../src/gateway/field-quota.js";
+import { droppedLines } from "../src/gateway/storable.js";
 import { eventually } from "./support/eventually.js";
 import { frame, hello, message, settle, setup } from "./support/handshake-harness.js";
 
@@ -35,10 +36,12 @@ describe("握手遇到繁忙", () => {
 		expect(t.calls).toEqual(["hold-1", "hold-2"]);
 		await eventually(() => expect(t.calls).toContain("go-3"), 3000);
 		await eventually(() => expect(t.online).toHaveLength(1));
+		await eventually(() => expect(next.welcomed()).toBe(true));
 		for (const one of blocked) {
 			const status = await one.status;
 			expect(status?.code).toBe(String(Code.Unavailable));
 			expect(status?.message).toBe(BUSY);
+			expect(one.welcomed()).toBe(false);
 		}
 		next.request.close();
 	});
@@ -49,23 +52,26 @@ describe("握手遇到繁忙", () => {
 		t.open("127.0.0.1", hello("a1", "hold-1"));
 		t.open("127.0.0.1", hello("a2", "hold-2"));
 		await eventually(() => expect(t.calls).toEqual(["hold-1", "hold-2"]));
-		t.open("127.0.0.1", hello("a3", "go-a"));
-		t.open("::1", hello("b1", "go-b"));
+		const a = t.open("127.0.0.1", hello("a3", "go-a"));
+		const b = t.open("::1", hello("b1", "go-b"));
 		await eventually(() => expect(t.calls).toHaveLength(4));
 		expect(t.calls.slice(2)).toEqual(["go-b", "go-a"]);
+		await eventually(() => expect([a.welcomed(), b.welcomed()]).toEqual([true, true]));
 	});
 
 	it("繁忙缓解后握手可以继续", async () => {
 		const t = use(setup({ slots: 1, reservedSmall: 0 }));
 		await t.start();
-		t.open("127.0.0.1", hello("a1", "hold-1"));
+		const first = t.open("127.0.0.1", hello("a1", "hold-1"));
 		await eventually(() => expect(t.calls).toEqual(["hold-1"]));
-		t.open("127.0.0.1", hello("a2", "go-2"));
+		const second = t.open("127.0.0.1", hello("a2", "go-2"));
 		await settle();
 		expect(t.calls).toEqual(["hold-1"]);
+		expect(second.welcomed()).toBe(false);
 		t.holds.get("hold-1")?.();
 		await eventually(() => expect(t.calls).toEqual(["hold-1", "go-2"]));
 		await eventually(() => expect(t.online).toHaveLength(2));
+		await eventually(() => expect([first.welcomed(), second.welcomed()]).toEqual([true, true]));
 	});
 
 	it("超时后新的握手可以完成", async () => {
@@ -77,8 +83,10 @@ describe("握手遇到繁忙", () => {
 		expect(status?.message).toBe(BUSY);
 		await settle();
 		expect(t.rejected).toEqual([]);
-		t.open("127.0.0.1", hello("a2", "go-2"));
+		expect(stuck.welcomed()).toBe(false);
+		const next = t.open("127.0.0.1", hello("a2", "go-2"));
 		await eventually(() => expect(t.online).toHaveLength(1));
+		await eventually(() => expect(next.welcomed()).toBe(true));
 	});
 
 	it("太大的握手被明确拒绝，繁忙时的握手仍可重试", async () => {
@@ -220,7 +228,8 @@ describe("握手遇到繁忙", () => {
 		await t.start();
 		const client = t.open("127.0.0.1", hello("a1", "go-1"));
 		await eventually(() => expect(t.online).toHaveLength(1));
-		// 还没升级的 Agent 能发出的最大的一批：1000 行、每行 64 KiB，每行末尾带自己的序号。
+		await eventually(() => expect(client.welcomed()).toBe(true));
+		// 一批很大的日志。
 		const lines = Array.from({ length: 1000 }, (_, i) => ({
 			seq: BigInt(i + 1),
 			text: `${"x".repeat(64 * 1024 - 8)}${String(i).padStart(8, "0")}`,
@@ -231,7 +240,7 @@ describe("握手遇到繁忙", () => {
 		expect(logs.length).toBeGreaterThan(62 * 1024 * 1024);
 		expect(logs.length).toBeLessThanOrEqual(AGENT_MESSAGE_MAX_BYTES);
 		client.request.write(logs);
-		// 整条消息都收下了；每个字段的上限照常生效：一批日志最多留下这么多字节的文字，留下的行都是完整的。
+		// 整条消息都收下了，留下的行都是完整的。
 		const kept = LOG_BATCH_TEXT_BYTES / (64 * 1024);
 		await eventually(() => expect(t.messages).toEqual([kept]), 30_000);
 		const body = t.received[0]?.body;
@@ -245,6 +254,8 @@ describe("握手遇到繁忙", () => {
 		expect(got?.lines.map((line) => line.text)).toEqual(
 			lines.slice(0, kept).map((line) => line.text),
 		);
+		// 没收下的行有记录。
+		expect(got === undefined ? 0 : droppedLines(got)).toBe(lines.length - kept);
 		// 之后的消息照常收下，流没有断。
 		client.request.write(
 			frame(message({ body: { case: "heartbeat", value: { runningTasks: [] } } })),

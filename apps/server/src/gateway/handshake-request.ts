@@ -172,6 +172,9 @@ export class HandshakeRequest {
 		let response: ResponseOutcome = "not-written";
 		if (reason === "violation") {
 			this.#deps.reject(this.#deps.req, this.#deps.source, new InvalidHandshake());
+			response = "stream-closed";
+		} else if (reason === "closed") {
+			response = "already-gone";
 		} else if (reason === "expired") {
 			response = this.#respondUnavailable();
 		}

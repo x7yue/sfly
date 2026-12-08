@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { type DescMessage, ScalarType } from "@bufbuild/protobuf";
 import { AgentMessageSchema, ServerMessageSchema } from "@sfly/proto";
 import { ACTION_LIMITS, MAX_LABEL_KEYS, utf8Length } from "@sfly/schema";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	AGGREGATE_LIMITS,
 	clipBytes,
@@ -84,6 +84,15 @@ describe("按大小截断", () => {
 			expect(wellFormed(clipped)).toBe(true);
 			expect(utf8Length(clipped)).toBeLessThanOrEqual(101);
 		}
+	});
+
+	it("长度已经超过上限的字符串不再查找 NUL", () => {
+		const spies = [vi.spyOn(String.prototype, "includes"), vi.spyOn(String.prototype, "indexOf")];
+		const result = withinBytes("a".repeat(10_000), 100, 3);
+		const calls = spies.map((spy) => spy.mock.calls.length);
+		for (const spy of spies) spy.mockRestore();
+		expect(result).toBe(false);
+		expect(calls).toEqual([0, 0]);
 	});
 
 	it("很长的字符串也能很快判断是否超过上限", () => {

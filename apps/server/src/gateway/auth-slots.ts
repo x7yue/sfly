@@ -112,7 +112,7 @@ export class AuthSlots {
 		return this.#inUseLarge;
 	}
 
-	/** 借用数据库连接的名额已经用满：新的握手不再排队。 */
+	/** 控制面太忙：新的握手立刻得到繁忙的回应，不排队。 */
 	get busy(): boolean {
 		return this.gate.busy;
 	}

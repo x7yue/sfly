@@ -1,12 +1,10 @@
 // 清理握手认证遗留的数据库连接。
 
-import { type ClientHttp2Session, connect as connectHttp2 } from "node:http2";
 import net from "node:net";
 import { sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { AgentAuthenticator, AuthOutcome } from "../src/agents/agent-auth.js";
-import type { AgentConnection, AgentHub } from "../src/agents/agent-hub.js";
+import type { AuthOutcome } from "../src/agents/agent-auth.js";
 import { AuthBorrowGate } from "../src/db/auth-gate.js";
 import { AuthAborted, authTransaction, isAuthBusy } from "../src/db/auth-transaction.js";
 import { HANDSHAKE_BUSY_MESSAGE } from "../src/db/engine-waits.js";
@@ -20,10 +18,7 @@ import {
 	reaperConnection,
 } from "../src/db/orphan-reaper.js";
 import { BorrowBusyError } from "../src/db/transaction-context.js";
-import { startAgentGateway } from "../src/gateway/agent-gateway.js";
-import { AuthSlots } from "../src/gateway/auth-slots.js";
 import {
-	type AuthDatabase,
 	aliveBackends,
 	authDatabase,
 	type BlackholeProxy,
@@ -31,7 +26,7 @@ import {
 	startBlackholeProxy,
 } from "./support/auth-db.js";
 import { eventually } from "./support/eventually.js";
-import { hello } from "./support/handshake-harness.js";
+import { hello, setup } from "./support/handshake-harness.js";
 import { createTestDatabase, type TestDatabase } from "./support/test-database.js";
 
 type Reply = "ok" | "silent" | "error";
@@ -216,8 +211,8 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 
 	it("遗留的连接确认已经退出就清掉，随后停止并关掉专用连接", async () => {
 		const { gate, timers, server, reaper } = setup(2);
-		gate.addOrphan(101, 0);
-		gate.addOrphan(102, 0);
+		gate.addOrphan(101, 0, "g1");
+		gate.addOrphan(102, 0, "g1");
 		expect(gate.busy).toBe(true);
 		await runUntil(timers, () => gate.orphans === 0, 5_000);
 		expect(gate.busy).toBe(false);
@@ -230,7 +225,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 	it("还在的连接，等一小段时间才结束它，结束之后确认退出才清掉", async () => {
 		const { gate, timers, server } = setup(2);
 		server.alive.add(100);
-		gate.addOrphan(100, 0);
+		gate.addOrphan(100, 0, "g1");
 		await run(timers, 300);
 		expect(server.terminated).toEqual([]);
 		expect(gate.orphans).toBe(1);
@@ -245,10 +240,10 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		server.alive.add(1);
 		server.alive.add(2);
 		server.killable = false;
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		await run(timers, 1_000);
 		expect(server.terminated.length).toBeGreaterThan(0);
-		gate.addOrphan(2, timers.now);
+		gate.addOrphan(2, timers.now, "g1");
 		await run(timers, 100);
 		expect(server.terminated.every((pids) => !pids.includes(2))).toBe(true);
 		await run(timers, 400);
@@ -259,7 +254,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		const { gate, timers, server, logs } = setup(2, { intervalMs: 1_000 });
 		server.alive.add(100);
 		server.killable = false;
-		gate.addOrphan(100, 0);
+		gate.addOrphan(100, 0, "g1");
 		await run(timers, 200_000, 50);
 		expect(gate.orphans).toBe(1);
 		expect(gate.busy).toBe(false);
@@ -278,7 +273,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		server.checkScript = ["silent"];
 		for (const pid of [1, 2, 3]) {
 			server.alive.add(pid);
-			gate.addOrphan(pid, 0);
+			gate.addOrphan(pid, 0, "g1");
 		}
 		await run(timers, 120_000, 50);
 		expect(gate.orphans).toBe(3);
@@ -291,7 +286,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 	it("连接数据库一直没有回音：不当作已经退出，重连的间隔逐步拉长", async () => {
 		const { gate, timers, server } = setup(3, { statementMs: 200, answeredErrorRounds: 5 });
 		server.openScript = ["silent"];
-		for (const pid of [1, 2, 3]) gate.addOrphan(pid, 0);
+		for (const pid of [1, 2, 3]) gate.addOrphan(pid, 0, "g1");
 		await run(timers, 120_000, 50);
 		expect(gate.orphans).toBe(3);
 		expect(gate.busy).toBe(true);
@@ -305,7 +300,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 	it("连不上（没有数据库的错误应答）也不放弃", async () => {
 		const { gate, timers, server } = setup(2, { answeredErrorRounds: 5 });
 		server.openScript = ["refused"];
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		await run(timers, 200_000, 100);
 		expect(gate.orphans).toBe(1);
 		expect(server.opens).toBeGreaterThan(60);
@@ -315,7 +310,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		const { gate, timers, server, logs } = setup(2, { intervalMs: 1_000 });
 		server.alive.add(1);
 		server.checkScript = ["error"];
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		expect(ORPHAN_REAPER_DEFAULTS.answeredErrorRounds).toBe(60);
 		await run(timers, 55_000, 100);
 		expect(gate.orphans).toBe(1);
@@ -327,7 +322,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 	it("建连被数据库拒绝不算核实，遗留的连接一直保留", async () => {
 		const { gate, timers, server } = setup(2, { answeredErrorRounds: 5 });
 		server.openScript = ["answered"];
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		await run(timers, 200_000, 100);
 		expect(server.opens).toBeGreaterThan(5 * 3);
 		expect(gate.orphans).toBe(1);
@@ -339,7 +334,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		server.killable = false;
 		server.openScript = [...Array.from({ length: 12 }, () => "answered" as const), "ok"];
 		server.checkScript = ["error"];
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		await runUntil(timers, () => server.opens > 12, 600_000, 50);
 		expect(gate.orphans).toBe(1);
 		await runUntil(timers, () => gate.orphans === 0, 600_000, 50);
@@ -350,7 +345,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		const { gate, timers, server } = setup(2, { answeredErrorRounds: 5 });
 		server.alive.add(1);
 		server.checkScript = ["error"];
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		await runUntil(timers, () => server.checks >= 4, 600_000, 25);
 		expect(gate.orphans).toBe(1);
 		await runUntil(timers, () => gate.orphans === 0, 600_000, 25);
@@ -360,7 +355,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 	it("建连一直没有应答时，专用连接不会重叠，关闭之后归零", async () => {
 		const { gate, timers, server, reaper } = setup(2);
 		server.openScript = ["silent"];
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		await run(timers, 60_000, 25);
 		expect(server.opens).toBeGreaterThan(10);
 		expect(server.peak).toBe(1);
@@ -372,7 +367,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		const { gate, timers, server, reaper } = setup(2);
 		server.openScript = ["slow"];
 		server.settleAfterCancelMs = 1_000;
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		await run(timers, 60_000, 25);
 		expect(server.opens).toBeGreaterThan(10);
 		expect(server.peak).toBe(1);
@@ -385,7 +380,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 	it("关闭时正在建连的连接被取消，不再重试", async () => {
 		const { gate, timers, server, reaper } = setup(2);
 		server.openScript = ["silent"];
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		await settle();
 		await run(timers, 50, 25);
 		expect(server.opens).toBe(1);
@@ -417,25 +412,113 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		expect(server.alive.has(7)).toBe(false);
 	});
 
-	it("登记时没有取到身份的，以第一次核到的为准，之后标识变了就不结束", async () => {
+	it("登记时没有取到身份的不结束，只保留登记", async () => {
 		const { gate, timers, server } = setup(2);
 		server.alive.add(7);
-		server.generation.set(7, "g1");
 		gate.addOrphan(7, timers.now);
-		await run(timers, 100, 25);
+		await run(timers, 2_000, 25);
 		expect(server.checks).toBeGreaterThan(0);
 		expect(server.terminated).toEqual([]);
+		expect(server.alive.has(7)).toBe(true);
+		expect(gate.orphans).toBe(1);
+		expect(gate.busy).toBe(false);
+	});
+
+	it("登记时没有取到身份的，第一次核对之前连接就已经换代，也不结束", async () => {
+		const { gate, timers, server } = setup(2);
+		server.alive.add(7);
 		server.generation.set(7, "g2");
-		await runUntil(timers, () => gate.orphans === 0, 5_000);
+		gate.addOrphan(7, 0);
+		await run(timers, 2_000, 25);
+		expect(server.checks).toBeGreaterThan(0);
 		expect(server.terminated).toEqual([]);
 		expect(server.alive.has(7)).toBe(true);
+		expect(gate.orphans).toBe(1);
+	});
+
+	it("登记时没有取到身份的，连接退出之后登记才释放", async () => {
+		const { gate, timers, server } = setup(2);
+		server.alive.add(7);
+		gate.addOrphan(7, 0);
+		await run(timers, 1_000, 25);
+		expect(gate.orphans).toBe(1);
+		server.alive.delete(7);
+		await runUntil(timers, () => gate.orphans === 0, 5_000);
+		expect(server.terminated).toEqual([]);
+	});
+
+	it("登记时没有取到身份的连接一直在，只偶尔记日志，不放弃", async () => {
+		const { gate, timers, server, logs } = setup(2, { intervalMs: 1_000 });
+		server.alive.add(7);
+		gate.addOrphan(7, 0);
+		await run(timers, 200_000, 50);
+		expect(server.terminated).toEqual([]);
+		expect(gate.orphans).toBe(1);
+		expect(logs.length).toBeGreaterThanOrEqual(1);
+		expect(logs.length).toBeLessThanOrEqual(5);
+		expect(logs.every((line) => !/\d/.test(line))).toBe(true);
+	});
+
+	describe("同号换成新的登记", () => {
+		interface Pending {
+			text: string;
+			resolve: (rows: Array<Record<string, unknown>>) => void;
+			reject: (error: Error) => void;
+		}
+		const held = () => {
+			const pending: Pending[] = [];
+			const open = (): ReaperAttempt => ({
+				connection: Promise.resolve({
+					query: (text) =>
+						new Promise((resolve, reject) => {
+							pending.push({ text, resolve: (rows) => resolve({ rows }), reject });
+						}),
+					close: () => {},
+				}),
+				cancel: () => {},
+			});
+			return { pending, open };
+		};
+
+		it("旧一轮的核对结果不会清掉同号的新登记", async () => {
+			const { pending, open } = held();
+			const { gate, timers } = setup(2, { open });
+			gate.addOrphan(7, 0, "g1");
+			await runUntil(timers, () => pending.length > 0, 5_000);
+			gate.addOrphan(7, timers.now, "g1");
+			const [first] = pending.splice(0);
+			first?.resolve([]);
+			await settle();
+			expect(gate.orphans).toBe(1);
+			expect(gate.orphanList()[0]?.destroyedAt).toBe(timers.now);
+		});
+
+		it("旧一轮的核对报错不会算到同号的新登记上", async () => {
+			const { pending, open } = held();
+			const { gate, timers } = setup(2, { open, answeredErrorRounds: 2 });
+			gate.addOrphan(7, 0, "g1");
+			const failNext = async (replace: boolean): Promise<void> => {
+				await runUntil(timers, () => pending.length > 0, 5_000);
+				if (replace) gate.addOrphan(7, timers.now, "g1");
+				pending.splice(0)[0]?.reject(answeredError());
+				await settle();
+			};
+			await failNext(false);
+			expect(gate.orphans).toBe(1);
+			await failNext(true);
+			expect(gate.orphans).toBe(1);
+			await failNext(false);
+			expect(gate.orphans).toBe(1);
+			await failNext(false);
+			expect(gate.orphans).toBe(0);
+		});
 	});
 
 	it("确认成功一次，错误应答的计算从头开始", async () => {
 		const { gate, timers, server } = setup(2, { answeredErrorRounds: 5 });
 		server.alive.add(1);
 		server.killable = false;
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		for (let attempt = 0; attempt < 3; attempt++) {
 			server.checkScript = ["error", "error", "error", "error", "ok"];
 			server.checks = 0;
@@ -453,7 +536,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		const { gate, timers, server } = setup(2, { answeredErrorRounds: 5, intervalMs: 100 });
 		server.alive.add(1);
 		server.killable = false;
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		server.checkScript = [
 			"error",
 			"silent",
@@ -476,7 +559,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		const { gate, timers, server } = setup(2, { intervalMs: 1_000 });
 		server.alive.add(1);
 		server.killable = false;
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		const skew = 3_600_000_000;
 		const realNow = Date.now();
 		vi.spyOn(Date, "now").mockImplementation(() => realNow + skew);
@@ -490,7 +573,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 
 	it("没有遗留的连接之后停止，再出现又开始", async () => {
 		const { gate, timers, server, reaper } = setup(2);
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		await runUntil(timers, () => gate.orphans === 0, 5_000);
 		await run(timers, 500);
 		expect(reaper.running).toBe(false);
@@ -498,7 +581,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		await run(timers, 5_000);
 		expect(server.opens).toBe(opened);
 		server.alive.add(2);
-		gate.addOrphan(2, timers.now);
+		gate.addOrphan(2, timers.now, "g1");
 		await settle();
 		expect(reaper.running).toBe(true);
 		await runUntil(timers, () => gate.orphans === 0, 10_000);
@@ -509,13 +592,13 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		const { gate, timers, server, reaper } = setup(2);
 		server.alive.add(1);
 		server.killable = false;
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		await run(timers, 500);
 		expect(server.opens).toBeGreaterThan(0);
 		await reaper.close();
 		expect(server.closes).toBe(server.opens);
 		const opened = server.opens;
-		gate.addOrphan(2, timers.now);
+		gate.addOrphan(2, timers.now, "g1");
 		await run(timers, 5_000);
 		expect(server.opens).toBe(opened);
 		expect(reaper.running).toBe(false);
@@ -545,7 +628,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 			graceMs: 150,
 		});
 		reapers.push(reaper);
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		await run(timers, 3_000);
 		// 前一次还没结清，不会另建。
 		expect(opens).toBe(1);
@@ -560,7 +643,7 @@ describe("遗留连接的清理（模拟的数据库）", () => {
 		const { gate, timers, server } = setup(2);
 		server.alive.add(1);
 		server.terminateReply = "silent";
-		gate.addOrphan(1, 0);
+		gate.addOrphan(1, 0, "g1");
 		await run(timers, 20_000, 50);
 		expect(gate.orphans).toBe(1);
 		expect(server.opens).toBeGreaterThan(3);
@@ -587,96 +670,6 @@ async function connectedBackend(url: string): Promise<{ client: pg.Client; backe
 }
 
 /** 真实的 Agent 网关，认证走给定的数据库和网关名额里的那个 gate。 */
-async function startGateway(slots: AuthSlots, database: AuthDatabase) {
-	const online: string[] = [];
-	const connection = {
-		closed: false,
-		info: { slots: 1 },
-		close: vi.fn(),
-		welcome: vi.fn(),
-	} as unknown as AgentConnection;
-	const hub = {
-		now: () => new Date(),
-		minAgentVersion: "0.0.0",
-		attach: vi.fn(async () => connection),
-		detach: vi.fn(async () => {}),
-		recordBelowMinimum: vi.fn(),
-		recordClock: vi.fn(),
-	} as unknown as AgentHub;
-	const authenticator = {
-		authenticate: (
-			_token: string,
-			_name: string,
-			context?: { signal: AbortSignal; gate: AuthBorrowGate; deadline: number },
-		): Promise<AuthOutcome> =>
-			authTransaction(
-				database.db,
-				{
-					deadline: context?.deadline ?? performance.now() + 1_000,
-					gate: context?.gate ?? slots.gate,
-					borrowMs: 250,
-					statementMs: 250,
-					...(context === undefined ? {} : { signal: context.signal }),
-				},
-				async (tx, check) => {
-					await check.step();
-					await tx.execute(sql`select 1`);
-					return { ok: true, auth: { kind: "none" }, project: "default" } as AuthOutcome;
-				},
-			),
-	} as unknown as AgentAuthenticator;
-	const gateway = await startAgentGateway({
-		host: "127.0.0.1",
-		port: 0,
-		hub,
-		authenticator,
-		handler: {
-			onOnline: async () => {
-				online.push("online");
-			},
-			onMessage: async () => {},
-		},
-		authSlots: slots,
-	});
-	const sessions: ClientHttp2Session[] = [];
-	return {
-		online,
-		/** 发一个 Hello，返回流结束时的状态（没有状态说明连接一直开着）。 */
-		hello(): Promise<{ code: string; message: string } | undefined> {
-			const session = connectHttp2(gateway.url);
-			session.on("error", () => {});
-			sessions.push(session);
-			const request = session.request({
-				":method": "POST",
-				":authority": "localhost",
-				":path": "/sfly.agent.v1.AgentGateway/Session",
-				"content-type": "application/grpc",
-				te: "trailers",
-			});
-			request.on("error", () => {});
-			request.resume();
-			request.write(hello("agent-a", ""));
-			return new Promise((resolve) => {
-				const done = (received: Record<string, unknown>) => {
-					if (received["grpc-status"] !== undefined) {
-						resolve({
-							code: String(received["grpc-status"]),
-							message: decodeURIComponent(String(received["grpc-message"] ?? "")),
-						});
-					}
-				};
-				request.on("response", done);
-				request.on("trailers", done);
-				setTimeout(() => resolve(undefined), 1_500).unref();
-			});
-		},
-		async close() {
-			for (const session of sessions) session.destroy();
-			await gateway.close();
-		},
-	};
-}
-
 describe("遗留连接的清理（真实的数据库，数据库没有回音）", () => {
 	let testDb: TestDatabase;
 	let admin: pg.Client;
@@ -709,10 +702,31 @@ describe("遗留连接的清理（真实的数据库，数据库没有回音）"
 		const viaProxy = started.url(testDb.url);
 		const database = authDatabase(viaProxy, n);
 		closers.push(database.close);
-		const slots = new AuthSlots({ slots: n, reservedSmall: 1, authWindowMs: 1_500 });
-		const gate = slots.gate;
-		const gateway = await startGateway(slots, database);
+		const gateway = setup({
+			slots: n,
+			reservedSmall: 1,
+			authWindowMs: 1_500,
+			authenticate: (_token, _name, context) =>
+				authTransaction(
+					database.db,
+					{
+						deadline: context?.deadline ?? performance.now() + 1_000,
+						gate: context?.gate ?? gateway.slots.gate,
+						borrowMs: 250,
+						statementMs: 250,
+						...(context === undefined ? {} : { signal: context.signal }),
+					},
+					async (tx, check) => {
+						await check.step();
+						await tx.execute(sql`select 1`);
+						return { ok: true, auth: { kind: "none" }, project: "default" } as AuthOutcome;
+					},
+				),
+		});
+		await gateway.start();
 		closers.push(gateway.close);
+		const slots = gateway.slots;
+		const gate = slots.gate;
 		const other = authDatabase(testDb.url, 4);
 		closers.push(other.close);
 		// 默认的回收设置，就是生产里用的那一套。
@@ -786,8 +800,10 @@ describe("遗留连接的清理（真实的数据库，数据库没有回音）"
 		);
 		expect(refused).toBeInstanceOf(BorrowBusyError);
 		expect(isAuthBusy(refused)).toBe(true);
-		const busyReply = await gateway.hello();
+		const busyClient = gateway.open("127.0.0.1", hello("agent-a", ""));
+		const busyReply = await busyClient.status;
 		expect(busyReply?.message).toBe(HANDSHAKE_BUSY_MESSAGE);
+		expect(busyClient.welcomed()).toBe(false);
 		expect(gateway.online).toEqual([]);
 		expect(connect).not.toHaveBeenCalled();
 		connect.mockRestore();
@@ -802,9 +818,9 @@ describe("遗留连接的清理（真实的数据库，数据库没有回音）"
 		expect(await aliveBackends(admin, pids)).toEqual([]);
 		expect(gate.busy).toBe(false);
 		// 同一个名额里的 gate 上，新的握手完成认证并上线。
-		const reply = await gateway.hello();
-		expect(reply).toBeUndefined();
-		await eventually(() => expect(gateway.online).toEqual(["online"]));
+		const client = gateway.open("127.0.0.1", hello("agent-a", ""));
+		await eventually(() => expect(client.welcomed()).toBe(true), 5_000);
+		expect(gateway.online).toEqual(["online"]);
 		await eventually(() => expect(reaper.running).toBe(false));
 	}, 40_000);
 

@@ -5,7 +5,12 @@ import { LogLevel, LogSource } from "@sfly/proto";
 import { ACTION_LIMITS, actionsApi, logsApi, metricsApi } from "@sfly/schema";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HELLO_NAME_BYTES, HELLO_TOKEN_BYTES, limitOf } from "../src/gateway/field-quota.js";
+import {
+	HELLO_NAME_BYTES,
+	HELLO_TOKEN_BYTES,
+	LOG_BATCH_TEXT_BYTES,
+	limitOf,
+} from "../src/gateway/field-quota.js";
 import { SecretSet } from "../src/logs/secrets.js";
 import { ApiClient } from "./support/api-client.js";
 import { captureOutput } from "./support/capture-output.js";
@@ -336,6 +341,31 @@ describe("整条原始消息经过控制面入口", () => {
 			expect(texts(oldest.lines)).toEqual(Array.from({ length: max }, (_, i) => `line-${1 + i}`));
 			expect(agent.ended).toBe(false);
 		});
+
+		it("接近上限的一整批大行：只收前面的行，后面接一行不含内容的说明", async () => {
+			const { task } = await start(ECHO);
+			const size = 64 * 1024;
+			const marker = "unique-large-line-";
+			const lines = Array.from({ length: 1000 }, (_, i) => ({
+				seq: BigInt(i + 1),
+				timeUnixMs: BigInt(Date.UTC(2026, 0, 1)),
+				source: LogSource.STDOUT,
+				level: LogLevel.INFO,
+				text: `${marker}${String(i).padStart(4, "0")}${"x".repeat(size - marker.length - 4)}`,
+			}));
+			agent.send({ case: "logs", value: { taskId: task.taskId, attempt: task.attempt, lines } });
+			await agent.sync();
+
+			const kept = LOG_BATCH_TEXT_BYTES / size;
+			const system = (await page(task.taskId, "source=system")).lines;
+			expect(system).toHaveLength(1);
+			expect(system[0]?.level).toBe("warn");
+			expect(system[0]?.text).not.toContain(marker);
+			const stdout = await page(task.taskId, "source=stdout&limit=1000");
+			expect(stdout.lines).toHaveLength(kept);
+			expect(stdout.lines[0]?.text.startsWith(`${marker}0000`)).toBe(true);
+			expect(agent.ended).toBe(false);
+		}, 120_000);
 	});
 });
 
@@ -364,7 +394,6 @@ describe("握手里由网关拒绝的字段", () => {
 		expect(error).toBeInstanceOf(Error);
 		expect(error?.message).toContain("Hello.name 不合格");
 		expect(error?.message).not.toContain(name);
-		// 太长的名称在更早的一步就被拒绝（检查的次数比普通的不合格名称少一次）。
 		expect(checked.names - before - forShortName).toBe(forShortName - 1);
 	});
 

@@ -246,6 +246,8 @@ export const REPLACED_NUL_BYTES = 3;
  * {@link REPLACED_NUL_BYTES}，默认按原样算。
  */
 export function withinBytes(s: string, max: number, nulBytes = 1): boolean {
+	// 每个码元至少一个字节：长度已经超过上限的不必再找 NUL。
+	if (s.length > max) return false;
 	if (nulBytes === 1 || !s.includes(NUL)) return utf8BytesWithin(s, max).complete;
 	const extra = (nulBytes - 1) * nulCount(s, Math.ceil(max / (nulBytes - 1)));
 	return extra <= max && utf8BytesWithin(s, max - extra).complete;

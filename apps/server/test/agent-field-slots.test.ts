@@ -72,6 +72,22 @@ describe("Agent 上报的并发数", () => {
 		expect((await api.run(runId)).status).toBe("success");
 	});
 
+	it("并发数超过旧的上限时，旧上限的名额占满之后仍继续派发", async () => {
+		const wide = SLOTS_CEILING + 1;
+		const agent = await connect({ name: "agent-a", slots: 0xffff_ffff });
+		const orchestration = await api.orchestrationWith(SCENARIO);
+		for (let done = 0; done < wide; done += 64) {
+			await Promise.all(
+				Array.from({ length: Math.min(64, wide - done) }, () => api.triggerOk(orchestration)),
+			);
+		}
+		const assigned = new Set<string>();
+		for (let i = 0; i < wide; i++) {
+			assigned.add((await agent.nextAssign({ start: false, timeoutMs: 30_000 })).taskId);
+		}
+		expect(assigned.size).toBe(wide);
+	}, 300_000);
+
 	// 个数上限按折算后的并发数算：并发数比折算的上界大时用上界。
 	describe.each([4, 100, SLOTS_CEILING * 5])("并发数 %i 时心跳里运行中的任务", (slots) => {
 		const limit = runningTasksLimit(slots);

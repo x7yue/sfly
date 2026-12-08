@@ -302,6 +302,10 @@ interface Online {
 
 function dropHelloContents(hello: Hello): void {
 	hello.token = "";
+	hello.agentVersion = "";
+	hello.os = "";
+	hello.arch = "";
+	hello.peer = undefined;
 	hello.installedPackages = [];
 	hello.devPackages = [];
 	hello.capabilities = [];
@@ -595,6 +599,8 @@ function gatewayService(
 					} else if (reportTooLarge(error, helloName)) tooLarge = error;
 					else if (!conn.closed) options.onError?.(error);
 				} finally {
+					// 入站结束就立刻结束这条连接，不等离线记录写完。
+					conn.close();
 					await options.hub.detach(conn).catch((error) => options.onError?.(error));
 				}
 			})();

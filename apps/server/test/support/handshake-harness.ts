@@ -1,6 +1,11 @@
 import { type ClientHttp2Session, connect as connectHttp2 } from "node:http2";
-import { create, toBinary } from "@bufbuild/protobuf";
-import { type AgentMessage, AgentMessageSchema } from "@sfly/proto";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import {
+	type AgentMessage,
+	AgentMessageSchema,
+	type ServerMessage,
+	ServerMessageSchema,
+} from "@sfly/proto";
 import { vi } from "vitest";
 import type { AgentAuthenticator, AuthOutcome } from "../../src/agents/agent-auth.js";
 import type { AgentConnection, AgentHub } from "../../src/agents/agent-hub.js";
@@ -8,6 +13,7 @@ import { AuthAborted } from "../../src/db/auth-transaction.js";
 import { type AgentGatewayServer, startAgentGateway } from "../../src/gateway/agent-gateway.js";
 import { AuthSlots } from "../../src/gateway/auth-slots.js";
 import { ConnectionBudget } from "../../src/gateway/connection-budget.js";
+import type { AsyncQueue } from "../../src/util/async-queue.js";
 
 const WINDOW_MS = 300;
 
@@ -35,6 +41,10 @@ export function hello(name: string, token: string, os = ""): Buffer {
 export interface Client {
 	request: ReturnType<ClientHttp2Session["request"]>;
 	status: Promise<{ code: string; message: string } | undefined>;
+	/** 客户端从这条流上解码出来的每一条消息。 */
+	messages: ServerMessage[];
+	/** 客户端是否真的收到了 Welcome。 */
+	welcomed(): boolean;
 }
 
 export function setup(options: {
@@ -43,10 +53,11 @@ export function setup(options: {
 	budget?: ConstructorParameters<typeof ConnectionBudget>[0];
 	handshakeTimeoutMs?: number;
 	handshakeMaxBytes?: number;
+	authWindowMs?: number;
 	authenticate?: (
 		token: string,
 		name: string,
-		context?: { signal: AbortSignal; gate?: AuthSlots["gate"] },
+		context?: { signal: AbortSignal; gate?: AuthSlots["gate"]; deadline?: number },
 	) => Promise<AuthOutcome>;
 }) {
 	const holds = new Map<string, () => void>();
@@ -55,16 +66,25 @@ export function setup(options: {
 	const messages: number[] = [];
 	const received: AgentMessage[] = [];
 	const rejected: string[] = [];
-	const connection = {
-		closed: false,
-		info: { slots: 1 },
-		close: vi.fn(),
-		welcome: vi.fn(),
-	} as unknown as AgentConnection;
+	const outboxes = new Map<AgentConnection, AsyncQueue<ServerMessage>>();
+	let latest: AgentConnection | undefined;
 	const hub = {
 		now: () => new Date(),
 		minAgentVersion: "0.0.0",
-		attach: vi.fn(async () => connection),
+		attach: vi.fn(async (...args: unknown[]) => {
+			const outbox = args[3] as AsyncQueue<ServerMessage>;
+			const made = {
+				get closed() {
+					return outbox.ended;
+				},
+				info: { slots: 1 },
+				close: vi.fn(() => outbox.end()),
+				welcome: vi.fn(),
+			} as unknown as AgentConnection;
+			outboxes.set(made, outbox);
+			latest = made;
+			return made;
+		}),
 		detach: vi.fn(async () => {}),
 		recordBelowMinimum: vi.fn(),
 		recordClock: vi.fn(),
@@ -73,7 +93,7 @@ export function setup(options: {
 		authenticate: (
 			token: string,
 			_name: string,
-			context?: { signal: AbortSignal; gate?: AuthSlots["gate"] },
+			context?: { signal: AbortSignal; gate?: AuthSlots["gate"]; deadline?: number },
 		): Promise<AuthOutcome> => {
 			calls.push(token);
 			if (options.authenticate !== undefined) return options.authenticate(token, _name, context);
@@ -89,11 +109,14 @@ export function setup(options: {
 	const slots = new AuthSlots({
 		...(options.slots === undefined ? {} : { slots: options.slots }),
 		...(options.reservedSmall === undefined ? {} : { reservedSmall: options.reservedSmall }),
-		authWindowMs: WINDOW_MS,
+		authWindowMs: options.authWindowMs ?? WINDOW_MS,
 	});
 	const budget = new ConnectionBudget(options.budget);
 	let gateway: AgentGatewayServer | undefined;
 	const client = {
+		get connection(): AgentConnection {
+			return latest as AgentConnection;
+		},
 		slots,
 		budget,
 		holds,
@@ -112,7 +135,9 @@ export function setup(options: {
 				handler: {
 					onOnline: async (conn) => {
 						online.push("online");
-						void conn;
+						outboxes
+							.get(conn)
+							?.push(create(ServerMessageSchema, { body: { case: "welcome", value: {} } }));
 					},
 					onMessage: async (_conn, message) => {
 						received.push(message);
@@ -148,7 +173,16 @@ export function setup(options: {
 				te: "trailers",
 			});
 			request.on("error", () => {});
-			request.resume();
+			const messages: ServerMessage[] = [];
+			let pending = Buffer.alloc(0);
+			request.on("data", (chunk: Buffer) => {
+				pending = Buffer.concat([pending, chunk]);
+				while (pending.length >= 5 && pending.length >= 5 + pending.readUInt32BE(1)) {
+					const size = pending.readUInt32BE(1);
+					messages.push(fromBinary(ServerMessageSchema, pending.subarray(5, 5 + size)));
+					pending = pending.subarray(5 + size);
+				}
+			});
 			if (first !== undefined) request.write(first);
 			const status = new Promise<{ code: string; message: string } | undefined>((resolve) => {
 				const done = (received: Record<string, unknown>) => {
@@ -163,7 +197,12 @@ export function setup(options: {
 				request.on("trailers", done);
 				request.on("close", () => resolve(undefined));
 			});
-			return { request, status };
+			return {
+				request,
+				status,
+				messages,
+				welcomed: () => messages.some((m) => m.body.case === "welcome"),
+			};
 		},
 		async close() {
 			for (const session of sessions) session.destroy();
