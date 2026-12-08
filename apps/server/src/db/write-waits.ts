@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import type { Db, Tx } from "./database.js";
 
 /** 请求里的写事务等别的写的默认时间（毫秒）：等不到时这一次请求回 503，没有生效。 */
-export const DEFAULT_WRITE_LOCK_TIMEOUT_MS = 5_000;
+const DEFAULT_WRITE_LOCK_TIMEOUT_MS = 5_000;
 
 const configured = new WeakMap<object, number>();
 
