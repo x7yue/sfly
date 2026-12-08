@@ -332,7 +332,7 @@ function lockBeforeProblems(source: string, owner: string, table: string, later:
 
 /** 调用 name 的地方：（文件、行号）；定义本身和注释不算。 */
 function callSites(name: string, only?: RegExp): Array<[string, number]> {
-	const call = new RegExp(`(?<![\\w#])${name.replace("#", "#?")}\\(`);
+	const call = new RegExp(`(?<![\\w#])${name}\\(`);
 	const found: Array<[string, number]> = [];
 	for (const path of sourceFiles(SRC)) {
 		const file = relative(SRC, path);
