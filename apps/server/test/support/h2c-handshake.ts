@@ -8,7 +8,7 @@ import {
 	type SlotRequestLike,
 } from "../../src/gateway/handshake-request.js";
 
-export interface Seen {
+interface Seen {
 	/** 交给解码的每一块的长度（每一块对应一次解码调用）。 */
 	delivered: number[];
 	error: unknown;

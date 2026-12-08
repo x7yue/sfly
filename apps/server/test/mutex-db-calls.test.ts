@@ -32,8 +32,9 @@ const REAL: Registries = {
 		"src/runs/run-read.ts:plans": "没有数据库：内存里的函数表",
 		"src/secrets/run-secrets.ts:InStep.afterCommit": `${LATER}：回调放进提交之后的列表`,
 		"src/orchestrations/orchestration-store.ts:AfterCommit.announce": `${LATER}：回调放进提交之后的列表`,
-		"src/gateway/agent-gateway.ts:{}.session:context.values.get(handshakeExpiredKey)":
-			"没有数据库：握手是否还有效的判断，只读内存",
+		"src/gateway/agent-gateway.ts:valid": "没有数据库：握手是否还有效的判断，只读内存",
+		"src/agents/agent-hub.ts:AgentConnection.onClosed":
+			"没有数据库：连接第一次关闭时放下它没写的安装状态（attach 里给的），只改内存",
 		"src/sse/topics.ts:Topics.#listeners": `${LATER}：订阅者（SSE 推送）收到通知后另起读库（void、serial），不等它`,
 		"src/engine/dispatch-hooks.ts:DispatchHooks.*":
 			"测试钩子：生产里不传（control-plane-options.ts 的 dispatchHooks 只有测试给）",
