@@ -14,7 +14,12 @@ import {
 } from "../orchestrations/orchestration-store.js";
 import { type PreparedEdits, prepareEdits } from "../orchestrations/scenario-edits.js";
 import { describeSecretDefaultProblem } from "../orchestrations/secret-defaults.js";
-import { versionCheck, versionDiff, versionWarnings } from "../orchestrations/version-check.js";
+import {
+	checkedWarnings,
+	savedWarnings,
+	versionDiff,
+	versionWarnings,
+} from "../orchestrations/version-check.js";
 import { SecretsGone } from "../presets/preset-store.js";
 import { DEFAULT_PROJECT, pathProject } from "../projects/project-id.js";
 import { secretNamesIn } from "../secrets/project-secrets.js";
@@ -158,20 +163,24 @@ export function registerOrchestrationRoutes(
 			};
 		});
 		// 第 1 版是源场景最新版本的原样复制，不过保存时的检查：问题（升级前存下的超限的超时、排队超时……）在警告里带出来。
-		const first =
-			copied.head_version > 0 ? await orchestrations.getVersion(copied.id, 1) : undefined;
-		const project = (await orchestrations.projectOf(copied.id)) ?? DEFAULT_PROJECT;
-		const warnings = first
-			? await versionWarnings(
-					db,
-					project,
-					actor.sessionId,
-					copied.id,
-					first.document,
-					undefined,
-					await secretNamesIn(db, project),
-				)
-			: [];
+		// 复制已经完成：专供警告的读取（第 1 版、场景所在的项目、项目的密钥名）和警告的计算一起包住，读不到时警告留空。
+		const warnings =
+			copied.head_version > 0
+				? await savedWarnings(raw.log, async () => {
+						const first = await orchestrations.getVersion(copied.id, 1);
+						if (!first) return [];
+						const project = (await orchestrations.projectOf(copied.id)) ?? DEFAULT_PROJECT;
+						return versionWarnings(
+							db,
+							project,
+							actor.sessionId,
+							copied.id,
+							first.document,
+							undefined,
+							await secretNamesIn(db, project),
+						);
+					})
+				: [];
 		return reply.code(201).send({ ...copied, warnings });
 	});
 
@@ -274,16 +283,18 @@ export function registerOrchestrationRoutes(
 		// 结构、包版本锁定和引用的问题，以及会让运行预设失效的改动，只产生警告，不阻止保存
 		// （docs/SEMANTICS.md §1.2、§2.4、§6）。先设状态码再返回响应：响应在类型上受契约约束。
 		reply.code(201);
-		const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
-		const warnings = await versionWarnings(
-			db,
-			project,
-			actor.sessionId,
-			params.id,
-			saved.document,
-			result.previous,
-			await secretNamesIn(db, project),
-		);
+		const warnings = await savedWarnings(raw.log, async () => {
+			const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
+			return versionWarnings(
+				db,
+				project,
+				actor.sessionId,
+				params.id,
+				saved.document,
+				result.previous,
+				await secretNamesIn(db, project),
+			);
+		});
 		return { ...saved, warnings };
 	});
 
@@ -343,6 +354,7 @@ export function registerOrchestrationRoutes(
 				prepared.document,
 				prepared.base,
 				actor.sessionId,
+				raw.log,
 			);
 			if (checked.kind !== "checked") return rejectVersion(reply, checked, prepared.base, DERIVED);
 			if (isEmptyDiff(checked.check.diff)) {
@@ -360,18 +372,20 @@ export function registerOrchestrationRoutes(
 		const saved = result.version;
 		await noteVersionSaved(raw, params.id, saved.number);
 		reply.code(201);
-		const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
-		const check = await versionCheck(
-			db,
-			project,
-			actor.sessionId,
-			params.id,
-			saved.document,
-			result.previous,
-			prepared.before,
-			await secretNamesIn(db, project),
-		);
-		return { ...saved, ...check };
+		// 版本已经存下：警告和读它要用的项目、密钥名一起包住，算不出来时警告留空；差异照常返回。
+		const warnings = await savedWarnings(raw.log, async () => {
+			const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
+			return checkedWarnings(
+				db,
+				project,
+				actor.sessionId,
+				params.id,
+				saved.document,
+				result.previous,
+				await secretNamesIn(db, project),
+			);
+		});
+		return { ...saved, warnings, diff: versionDiff(prepared.before, saved.document) };
 	});
 
 	contractRoute(app, orchestrationsApi.checkEdits, async ({ params, body }, reply, raw) => {
@@ -410,16 +424,18 @@ export function registerOrchestrationRoutes(
 			return rejectDocument(reply, restored.issues, DERIVED);
 		const { version, previous } = restored;
 		await noteVersionSaved(raw, params.id, version.number);
-		const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
-		const warnings = await versionWarnings(
-			db,
-			project,
-			actor.sessionId,
-			params.id,
-			version.document,
-			previous,
-			await secretNamesIn(db, project),
-		);
+		const warnings = await savedWarnings(raw.log, async () => {
+			const project = (await orchestrations.projectOf(params.id)) ?? DEFAULT_PROJECT;
+			return versionWarnings(
+				db,
+				project,
+				actor.sessionId,
+				params.id,
+				version.document,
+				previous,
+				await secretNamesIn(db, project),
+			);
+		});
 		return reply.code(201).send({ ...version, warnings });
 	});
 

@@ -160,6 +160,8 @@ export const runs = pgTable(
 		cancelForcedAt: timestamptz("cancel_forced_at"),
 		/** 日志和产物超过保留期被清理的时间（#18，src/retention/retention.ts）；未清理时为空。 */
 		purgedAt: timestamptz("purged_at"),
+		/** 保留期清理开始处理这个运行的时间；从这一刻起，这个运行的日志和产物都显示已过期。 */
+		purgeStartedAt: timestamptz("purge_started_at"),
 		/** 指标超过保留期被判定过期的时间（#32，src/metrics/metric-retention.ts）；之后摘要等接口返回「已过保留期」。 */
 		metricsPurgedAt: timestamptz("metrics_purged_at"),
 		/**

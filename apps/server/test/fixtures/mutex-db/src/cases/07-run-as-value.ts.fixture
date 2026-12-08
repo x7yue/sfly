@@ -1,0 +1,10 @@
+// Mutex.run 被当作值拿走：报红。
+import type { Mutex } from "../util/mutex.js";
+
+export class Case07 {
+	constructor(private readonly deps: { mutex: Mutex }) {}
+
+	runner(): unknown {
+		return this.deps.mutex.run;
+	}
+}

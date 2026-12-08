@@ -1,8 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { type AgentMessage, AgentMessageSchema, ErrorKind, TaskStatus } from "@sfly/proto";
-
-/** 节点输出（JSON 序列化后）的大小上限：1 MB（docs/ARCHITECTURE.md §4.1）。 */
-export const MAX_OUTPUT_BYTES = 1024 * 1024;
+import { MAX_OUTPUT_BYTES } from "@sfly/schema";
 
 /**
  * 节点输出上限（#18）：成功结果的 outputs_json 超过 1 MB 时，把这条结果换成 node_error 失败再交给引擎。

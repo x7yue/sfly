@@ -139,6 +139,16 @@ CPRecv ==
                        /\ rel' = [rel EXCEPT !.released = @ \cup (rel.told \ m.held)]
     /\ UNCHANGED <<conn, ag, stopSig, chan, unacked, abandoned, hello, welcome, okFinished, lostPreparing>>
 
+\* dispatch-protocol.ts onMessage：TaskStarted、心跳这一条没有处理（这一条消息没有发生，流不关闭，Agent 不重发）：
+\* 控制面取走队首的这条非结果消息，什么也不改。结果消息没有处理时流关闭、Agent 重发，就是 Disconnect。
+CPDropNonResult ==
+    /\ CPConnected
+    /\ toCP # <<>>
+    /\ Head(toCP).type # "result"
+    /\ toCP' = Tail(toCP)
+    /\ UNCHANGED <<cp, suspects, conn, ready, toAgent, ag, stopSig, chan, unacked, abandoned,
+                   hello, welcome, okFinished, rel, lostPreparing>>
+
 \* dispatch-protocol.ts expireTasks：租约过期的 ON_AGENT 任务以 agent_lost 失败（按 retries 派回同一个 Agent）。
 \* 断线期间没有心跳，租约会过期；连接正常时只有心跳迟到才会过期（LateHeartbeats）。Agent 准备环境期间（控制面已发 Welcome、
 \* 还没收到第一次心跳：CPConnected /\ ~ready）不发心跳，准备多久不受心跳时序的约束：expireTasks 跳过这台 Agent 手上的任务，
@@ -297,7 +307,7 @@ AgentHeartbeat ==
 Next ==
     \/ \E a \in Attempts : Dispatch(a) \/ LeaseExpire(a) \/ AgentStart(a)
     \/ \E a \in Attempts, ok \in BOOLEAN : AgentFinish(a, ok)
-    \/ CPRecv \/ CPOnline \/ Disconnect
+    \/ CPRecv \/ CPDropNonResult \/ CPOnline \/ Disconnect
     \/ AgentConnect \/ AgentWelcome \/ AgentRecv \/ AgentSendResult \/ AgentReplaceResult \/ AgentHeartbeat
 
 Spec == Init /\ [][Next]_vars

@@ -1,0 +1,18 @@
+import { sql } from "drizzle-orm";
+import type { Db, Tx } from "./database.js";
+import { withBorrowLimit } from "./transaction-context.js";
+
+export { withBorrowLimit } from "./transaction-context.js";
+
+export async function limitEngineWaits(tx: Tx): Promise<void> {
+	await tx.execute(sql`select set_config('lock_timeout', '2000ms', true)`);
+}
+
+export function engineTransaction<T>(db: Db, work: (tx: Tx) => Promise<T>): Promise<T> {
+	return withBorrowLimit(2_000, () =>
+		db.transaction(async (tx) => {
+			await limitEngineWaits(tx);
+			return work(tx);
+		}),
+	);
+}

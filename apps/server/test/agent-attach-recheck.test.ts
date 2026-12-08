@@ -60,7 +60,7 @@ describe("认身份之后、登记之前凭据或 Agent 变了：登记时再确
 			{ agentTimeMs: clock.now().getTime(), monotonicMs: 1 },
 			clock.now(),
 			auth,
-			() => authenticator.recheck(auth, name, project),
+			(tx) => authenticator.recheck(auth, name, project, tx),
 		);
 	const registered = async () =>
 		(await database.pool.query("select name from agents order by name")).rows.map(

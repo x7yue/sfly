@@ -1,0 +1,22 @@
+// 换了写法拿到的 Mutex 同样检查：里面直接更新数据库的报红。
+import type { Db } from "../db/database.js";
+import { items } from "../db/schema.js";
+import type { Mutex as Lock } from "../util/mutex.js";
+
+export class Case06 {
+	constructor(private readonly deps: { db: Db; lock: Lock }) {}
+
+	async viaAlias(): Promise<void> {
+		const lock: Lock = this.deps.lock;
+		await lock.run(async () => {
+			await this.deps.db.insert(items).values({ id: "a", name: "a" });
+		});
+	}
+
+	async viaDestructuring(): Promise<void> {
+		const { run } = this.deps.lock;
+		await run(async () => {
+			await this.deps.db.delete(items);
+		});
+	}
+}

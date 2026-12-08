@@ -1,0 +1,22 @@
+// 提交之后才做的数据库操作：登记过的不报红。
+import type { Db } from "../db/database.js";
+import { items } from "../db/schema.js";
+import type { Mutex } from "../util/mutex.js";
+
+interface Step05 {
+	afterCommit: Array<() => void>;
+}
+
+export class Case05 {
+	constructor(private readonly deps: { db: Db; mutex: Mutex }) {}
+
+	async finish(step: Step05): Promise<void> {
+		await this.deps.mutex.run(async () => {
+			step.afterCommit.push(() => this.#purge());
+		});
+	}
+
+	#purge(): void {
+		void this.deps.db.delete(items);
+	}
+}

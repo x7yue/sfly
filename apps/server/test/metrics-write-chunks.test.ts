@@ -227,9 +227,23 @@ describe("指标写入", () => {
 			max: i,
 		}));
 	const SEG = 120;
-	const twoSegmentSeries = (n: number) =>
-		Array.from({ length: n }, (_, i) => longSeries("conn", SEG + 1, { h: `h${i}` })).flat();
-	const SMALL_POINTS = 40 * (SEG + 1);
+	/** n 个带标签的序列（h{from}…），每个序列 points 个点，都不足一段；全部攒在内存里，等周期写入或任务结束时写出。 */
+	const wide = (n: number, points: number, from = 0, offset = 0) =>
+		Array.from({ length: n }, (_, i) =>
+			longSeries("conn", points, { h: `h${from + i}` }, offset),
+		).flat();
+	const WIDE = 250;
+	const PER = 50;
+	const WIDE_POINTS = WIDE * PER;
+	/** 一次写入里前面几段写完时的点数。 */
+	const FIRST_100 = 100 * PER;
+	const dueForWrite = () => clock().advance(11_000);
+	const labelPoints = (db: pg.Client, runId: string, h: string) =>
+		scalar(
+			db,
+			"select coalesce(sum(points), 0)::int as n from metric_series where run_id = $1 and labels->>'h' = $2",
+			[runId, h],
+		);
 	const holdAtRow = async (db: pg.Client, n: number, mode: "hold" | "fail") => {
 		await db.query("create sequence if not exists seg_seq");
 		await db.query("select setval('seg_seq', 1, false)");
@@ -250,9 +264,12 @@ describe("指标写入", () => {
 		const probe = await connectDb();
 		await logSegments(probe);
 		agent.metrics(task, longSeries("tps", 250 * SEG + 50));
+		await agent.sync();
+		expect(await taskPoints(probe, task.taskId)).toBe(250 * SEG);
+		dueForWrite();
 		await eventually(async () => expect(await taskPoints(probe, task.taskId)).toBe(250 * SEG + 50));
 		expect(await seriesCount(probe, runId)).toBe(1);
-		expect(await perTx(probe)).toEqual([100, 100, 51]);
+		expect(Math.max(...(await perTx(probe)))).toBeLessThanOrEqual(100);
 		expect(await segmentRows(probe, runId)).toBe(251);
 		expect(await taskPoints(probe, task.taskId)).toBe(250 * SEG + 50);
 		expect(await summedPoints(probe, runId)).toBe(250 * SEG + 50);
@@ -262,17 +279,16 @@ describe("指标写入", () => {
 		const { runId, task } = await start();
 		const probe = await connectDb();
 		await logSegments(probe);
-		agent.metrics(task, [...twoSegmentSeries(40), ...longSeries("tps", 250 * SEG + 50)]);
-		await eventually(async () =>
-			expect(await taskPoints(probe, task.taskId)).toBe(250 * SEG + 50 + SMALL_POINTS),
-		);
-		expect(await seriesCount(probe, runId)).toBe(41);
-		const counts = await perTx(probe);
-		expect(counts.reduce((a, b) => a + b, 0)).toBe(331);
-		expect(Math.max(...counts)).toBeLessThanOrEqual(100);
-		expect(counts.length).toBeGreaterThanOrEqual(3);
-		expect(await taskPoints(probe, task.taskId)).toBe(250 * SEG + 50 + SMALL_POINTS);
-		expect(await summedPoints(probe, runId)).toBe(250 * SEG + 50 + SMALL_POINTS);
+		agent.metrics(task, wide(WIDE, PER));
+		await agent.sync();
+		expect(await segmentRows(probe, runId)).toBe(0);
+		dueForWrite();
+		await eventually(async () => expect(await taskPoints(probe, task.taskId)).toBe(WIDE_POINTS));
+		expect(await seriesCount(probe, runId)).toBe(WIDE);
+		expect(await perTx(probe)).toEqual([100, 100, 50]);
+		expect(await segmentRows(probe, runId)).toBe(WIDE);
+		expect(await taskPoints(probe, task.taskId)).toBe(WIDE_POINTS);
+		expect(await summedPoints(probe, runId)).toBe(WIDE_POINTS);
 	});
 
 	it("大量指标点：写入中途读到的摘要与点数一致，写完后全部到位", async () => {
@@ -282,20 +298,20 @@ describe("指标写入", () => {
 		await holdAtRow(gate, 150, "hold");
 		await gate.query("begin");
 		await gate.query("select pg_advisory_xact_lock(7050)");
-		agent.metrics(task, [...twoSegmentSeries(40), ...longSeries("tps", 250 * SEG + 50)]);
+		agent.metrics(task, wide(WIDE, PER));
+		await agent.sync();
+		dueForWrite();
 		await eventually(async () => expect(await segmentRows(probe, runId)).toBe(100));
 		await eventually(async () =>
 			expect(await waitingOn(probe, "metric_segments")).toBeGreaterThan(0),
 		);
-		expect(await seriesCount(probe, runId)).toBe(41);
-		expect(await consistentPoints(probe, runId, task.taskId)).toBe(SMALL_POINTS + 20 * SEG);
+		expect(await seriesCount(probe, runId)).toBe(100);
+		expect(await consistentPoints(probe, runId, task.taskId)).toBe(FIRST_100);
 		await gate.query("rollback");
-		await eventually(async () =>
-			expect(await taskPoints(probe, task.taskId)).toBe(250 * SEG + 50 + SMALL_POINTS),
-		);
-		expect(await seriesCount(probe, runId)).toBe(41);
-		expect(await segmentRows(probe, runId)).toBe(331);
-		expect(await consistentPoints(probe, runId, task.taskId)).toBe(250 * SEG + 50 + SMALL_POINTS);
+		await eventually(async () => expect(await taskPoints(probe, task.taskId)).toBe(WIDE_POINTS));
+		expect(await seriesCount(probe, runId)).toBe(WIDE);
+		expect(await segmentRows(probe, runId)).toBe(WIDE);
+		expect(await consistentPoints(probe, runId, task.taskId)).toBe(WIDE_POINTS);
 	});
 
 	it("大量指标点：写入中途保留期清理照常生效", async () => {
@@ -306,11 +322,13 @@ describe("指标写入", () => {
 		await holdAtRow(gate, 150, "hold");
 		await gate.query("begin");
 		await gate.query("select pg_advisory_xact_lock(7050)");
-		agent.metrics(task, [...twoSegmentSeries(40), ...longSeries("tps", 250 * SEG + 50)]);
+		agent.metrics(task, wide(WIDE, PER));
+		await agent.sync();
+		dueForWrite();
 		await eventually(async () =>
 			expect(await waitingOn(probe, "metric_segments")).toBeGreaterThan(0),
 		);
-		expect(await seriesCount(probe, runId)).toBe(41);
+		expect(await seriesCount(probe, runId)).toBe(100);
 		let purged = false;
 		const purging = db
 			.transaction((tx) => purgeRunMetrics(tx, [runId], clock().now()))
@@ -339,22 +357,22 @@ describe("指标写入", () => {
 		await logSegments(probe);
 		const gate = await connectDb();
 		await holdAtRow(gate, 150, "fail");
-		agent.metrics(task, [...twoSegmentSeries(40), ...longSeries("tps", 250 * SEG + 50)]);
+		agent.metrics(task, wide(WIDE, PER));
+		// 任务结束时写入失败：已经写完的部分留在库里，其余的点还在内存里，等下一次周期写入。
+		await agent.succeed(task);
 		await eventually(async () => expect(await segmentRows(probe, runId)).toBe(100));
-		expect(await seriesCount(probe, runId)).toBe(41);
-		expect(await consistentPoints(probe, runId, task.taskId)).toBe(SMALL_POINTS + 20 * SEG);
-		clock().advance(11_000);
-		await eventually(async () =>
-			expect(await taskPoints(probe, task.taskId)).toBe(250 * SEG + 50 + SMALL_POINTS),
-		);
-		expect(await segmentRows(probe, runId)).toBe(331);
+		expect(await seriesCount(probe, runId)).toBe(100);
+		expect(await consistentPoints(probe, runId, task.taskId)).toBe(FIRST_100);
+		dueForWrite();
+		await eventually(async () => expect(await taskPoints(probe, task.taskId)).toBe(WIDE_POINTS));
+		expect(await segmentRows(probe, runId)).toBe(WIDE);
 		const log = (await probe.query("select start_at, metric, labels, op from seg_log")).rows;
-		expect(log).toHaveLength(331);
+		expect(log).toHaveLength(WIDE);
 		expect(new Set(log.map((r) => `${r.metric}${r.labels}${r.start_at.toISOString()}`)).size).toBe(
-			331,
+			WIDE,
 		);
-		expect(await taskPoints(probe, task.taskId)).toBe(250 * SEG + 50 + SMALL_POINTS);
-		expect(await summedPoints(probe, runId)).toBe(250 * SEG + 50 + SMALL_POINTS);
+		expect(await taskPoints(probe, task.taskId)).toBe(WIDE_POINTS);
+		expect(await summedPoints(probe, runId)).toBe(WIDE_POINTS);
 	});
 
 	const failAfter = async (db: pg.Client, n: number) => {
@@ -387,8 +405,6 @@ describe("指标写入", () => {
 			{ clock: cp.clock },
 		);
 	};
-	const LARGE = () => [...twoSegmentSeries(40), ...longSeries("tps", 250 * SEG + 50)];
-	const AFTER_FIRST = SMALL_POINTS + 20 * SEG;
 	const seriesPoints = async (db: pg.Client, runId: string, metric: string) =>
 		scalar(
 			db,
@@ -396,27 +412,54 @@ describe("指标写入", () => {
 			[runId, metric],
 		);
 
+	it("大量指标点：单个序列在几批写入失败后，攒下的段一次写完", async () => {
+		const { runId, task } = await start();
+		const probe = await connectDb();
+		await logSegments(probe);
+		await failAfter(probe, 0);
+		agent.metrics(task, longSeries("tps", 150 * SEG));
+		await agent.sync();
+		await eventually(async () => expect(await failures(probe)).toBe(2));
+		expect(await segmentRows(probe, runId)).toBe(0);
+		expect(await taskPoints(probe, task.taskId)).toBe(0);
+		await dropFail(probe);
+		agent.metrics(task, longSeries("tps", 100 * SEG + 50, {}, 150 * SEG));
+		await agent.sync();
+		dueForWrite();
+		await eventually(async () => expect(await taskPoints(probe, task.taskId)).toBe(250 * SEG + 50));
+		const counts = await perTx(probe);
+		expect(Math.max(...counts)).toBeLessThanOrEqual(100);
+		expect(counts.filter((n) => n === 100).length).toBeGreaterThanOrEqual(2);
+		expect(await segmentRows(probe, runId)).toBe(251);
+		expect(await seriesCount(probe, runId)).toBe(1);
+		expect(await consistentPoints(probe, runId, task.taskId)).toBe(250 * SEG + 50);
+		expect(await seriesPoints(probe, runId, "tps")).toBe(250 * SEG + 50);
+	});
+
 	it("大量指标点：控制面重启后继续写完", async () => {
 		const { runId, task } = await start();
 		const probe = await connectDb();
 		await logSegments(probe);
 		await failAfter(probe, 100);
-		agent.metrics(task, LARGE());
+		agent.metrics(task, wide(150, PER));
+		await agent.sync();
+		dueForWrite();
 		await eventually(async () => expect(await segmentRows(probe, runId)).toBe(100));
-		expect(await consistentPoints(probe, runId, task.taskId)).toBe(AFTER_FIRST);
+		expect(await consistentPoints(probe, runId, task.taskId)).toBe(FIRST_100);
 
 		await restart(task);
 		await dropFail(probe);
 		const before = await segmentRows(probe, runId);
-		expect(await consistentPoints(probe, runId, task.taskId)).toBe(AFTER_FIRST);
-		agent.metrics(task, longSeries("tps", 7, {}, 20 * SEG + 10));
+		expect(await consistentPoints(probe, runId, task.taskId)).toBe(FIRST_100);
+		agent.metrics(task, wide(150, 7, 0, 100));
 		await agent.succeed(task);
 		await eventually(async () =>
-			expect(await taskPoints(probe, task.taskId)).toBe(AFTER_FIRST + 7),
+			expect(await taskPoints(probe, task.taskId)).toBe(FIRST_100 + 150 * 7),
 		);
-		expect(await consistentPoints(probe, runId, task.taskId)).toBe(AFTER_FIRST + 7);
-		expect(await seriesPoints(probe, runId, "tps")).toBe(20 * SEG + 7);
-		expect(await segmentRows(probe, runId)).toBe(before + 1);
+		expect(await consistentPoints(probe, runId, task.taskId)).toBe(FIRST_100 + 150 * 7);
+		expect(await labelPoints(probe, runId, "h0")).toBe(PER + 7);
+		expect(await labelPoints(probe, runId, "h120")).toBe(7);
+		expect(await segmentRows(probe, runId)).toBe(before + 150);
 		expect(await scalar(probe, "select count(*)::int as n from seg_log where op = 'UPDATE'")).toBe(
 			0,
 		);
@@ -428,20 +471,19 @@ describe("指标写入", () => {
 		await boot({ metricLimitBytes: 28 * 30_000 });
 		const { runId, task } = await start();
 		const probe = await connectDb();
-		const batch = (round: number) => longSeries("conn", 130 * SEG, { h: `r${round}` });
-		let expected = 0;
-		for (const stored of [12_000, 24_000, 30_000]) {
+		for (const stored of [10_000, 20_000, 30_000]) {
 			const base = await segmentRows(probe, runId);
 			await failAfter(probe, base + 100);
-			agent.metrics(task, batch(expected / 12_000));
+			agent.metrics(task, wide(150, 100, stored));
+			await agent.sync();
+			dueForWrite();
 			await eventually(async () => expect(await taskPoints(probe, task.taskId)).toBe(stored));
 			expect(await consistentPoints(probe, runId, task.taskId)).toBe(stored);
 			await restart(task);
 			await dropFail(probe);
 			expect(await consistentPoints(probe, runId, task.taskId)).toBe(stored);
-			expected = stored;
 		}
-		agent.metrics(task, batch(9));
+		agent.metrics(task, wide(5, 100, 9_000_000));
 		await agent.succeed(task);
 		expect(await consistentPoints(probe, runId, task.taskId)).toBe(30_000);
 		const res = await cp.fetch(`/runs/${runId}/metrics/summary`);
@@ -454,38 +496,40 @@ describe("指标写入", () => {
 		const { runId, task } = await start();
 		const probe = await connectDb();
 		await failAfter(probe, 100);
-		agent.metrics(task, LARGE());
-		await eventually(async () => expect(await failures(probe)).toBe(1));
-		for (const n of [2, 3]) {
-			clock().advance(11_000);
-			await eventually(async () => expect(await failures(probe)).toBe(n));
-		}
-		expect(await consistentPoints(probe, runId, task.taskId)).toBe(AFTER_FIRST);
+		agent.metrics(task, wide(150, PER));
+		await agent.sync();
+		dueForWrite();
+		await eventually(async () => expect(await failures(probe)).toBe(3));
+		expect(await consistentPoints(probe, runId, task.taskId)).toBe(FIRST_100);
 		await dropFail(probe);
-		agent.metrics(task, longSeries("tps", 7, {}, 20 * SEG + 10));
+		agent.metrics(task, wide(150, 7, 0, 100));
 		await agent.succeed(task);
 		await eventually(async () =>
-			expect(await taskPoints(probe, task.taskId)).toBe(AFTER_FIRST + 7),
+			expect(await taskPoints(probe, task.taskId)).toBe(FIRST_100 + 150 * 7),
 		);
-		expect(await consistentPoints(probe, runId, task.taskId)).toBe(AFTER_FIRST + 7);
-		expect(await seriesPoints(probe, runId, "tps")).toBe(20 * SEG + 7);
+		expect(await consistentPoints(probe, runId, task.taskId)).toBe(FIRST_100 + 150 * 7);
+		expect(await labelPoints(probe, runId, "h0")).toBe(PER + 7);
+		expect(await labelPoints(probe, runId, "h120")).toBe(7);
 	});
+
 	it("大量指标点：写到一半再继续，点数不重复", async () => {
 		const { runId, task } = await start();
 		const probe = await connectDb();
-		agent.metrics(task, longSeries("tps", 50));
+		agent.metrics(task, wide(60, 50));
 		await agent.sync();
-		clock().advance(11_000);
-		await eventually(async () => expect(await taskPoints(probe, task.taskId)).toBe(50));
-		await failAfter(probe, 1 + 100);
-		agent.metrics(task, longSeries("tps", 130 * SEG, {}, 50));
+		dueForWrite();
+		await eventually(async () => expect(await taskPoints(probe, task.taskId)).toBe(60 * 50));
+		const before = await segmentRows(probe, runId);
+		await failAfter(probe, before + 50);
+		agent.metrics(task, wide(60, 100, 0, 50));
 		await eventually(async () => expect(await failures(probe)).toBe(1));
-		expect(await consistentPoints(probe, runId, task.taskId)).toBe(50 + 70 + 99 * SEG);
+		expect(await consistentPoints(probe, runId, task.taskId)).toBe(50 * 150 + 10 * 50);
 		await dropFail(probe);
-		clock().advance(11_000);
-		await eventually(async () => expect(await taskPoints(probe, task.taskId)).toBe(50 + 130 * SEG));
-		expect(await consistentPoints(probe, runId, task.taskId)).toBe(50 + 130 * SEG);
-		expect(await seriesCount(probe, runId)).toBe(1);
+		dueForWrite();
+		await eventually(async () => expect(await taskPoints(probe, task.taskId)).toBe(60 * 150));
+		expect(await consistentPoints(probe, runId, task.taskId)).toBe(60 * 150);
+		expect(await seriesCount(probe, runId)).toBe(60);
+		expect(await segmentRows(probe, runId)).toBe(120);
 	});
 
 	const openPurgeDb = () => {

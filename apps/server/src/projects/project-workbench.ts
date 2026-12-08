@@ -27,6 +27,7 @@
 import { and, eq, isNotNull } from "drizzle-orm";
 import { agentsNotOnCredentials } from "../agents/agent-auth.js";
 import type { Db, Tx } from "../db/database.js";
+import { engineTransaction } from "../db/engine-waits.js";
 import { agents, projects, users } from "../db/schema.js";
 import type { Mutex } from "../util/mutex.js";
 import type { ProjectId } from "./project-id.js";
@@ -78,8 +79,8 @@ export class ProjectWorkbench {
 	 * 这条连接以错误结束、没有登记进连接表），**不能**接住错误当成「没有登记」：那样库一出问题，旧方式的连接就全放行了，
 	 * 恰好是这个开关要挡住的。带 Agent 凭据的 Hello 不读开关，所以库出错时它们照样是各自的结果（认凭据本来就要读库，也会失败）。
 	 */
-	async credentialRequired(): Promise<boolean> {
-		const [row] = await this.deps.db
+	async credentialRequired(handle: Db | Tx = this.deps.db): Promise<boolean> {
+		const [row] = await handle
 			.select({ id: projects.id })
 			.from(projects)
 			.where(isNotNull(projects.workbenchAgent))
@@ -96,52 +97,53 @@ export class ProjectWorkbench {
 		agent: string,
 		caller: { userId: string | null },
 	): Promise<RegisterWorkbenchOutcome> {
-		return this.deps.mutex.run(async () => {
-			const { db } = this.deps;
-			const [row] = await db
-				.select({ disabledAt: agents.disabledAt, lastAuthKind: agents.lastAuthKind })
-				.from(agents)
-				.where(and(eq(agents.projectId, project), eq(agents.name, agent)));
-			// 只看这个项目里的：别的项目里同名的是另一台 Agent。
-			if (row === undefined) return { ok: false, reason: "agent_unknown" };
-			if (row.disabledAt !== null) return { ok: false, reason: "agent_disabled" };
-			if (row.lastAuthKind !== "agent") return { ok: false, reason: "agent_not_on_credential" };
-			// 开关已经开着（有项目登记过）时不再要求「整个部署都换成 Agent 凭据」：旧方式的连接反正连不上，换工作台只看工作台本身。
-			if (!(await this.credentialRequired())) {
-				// 第一次登记打开的是整个部署的开关（不可逆，所有项目都只接受 Agent 凭据）：要平台管理员（#778，ADR 0029）。
-				if (!(await this.#isPlatformAdmin(caller.userId))) {
-					return { ok: false, reason: "switch_needs_platform_admin" };
+		return this.deps.mutex.run(() =>
+			engineTransaction(this.deps.db, async (db): Promise<RegisterWorkbenchOutcome> => {
+				const [row] = await db
+					.select({ disabledAt: agents.disabledAt, lastAuthKind: agents.lastAuthKind })
+					.from(agents)
+					.where(and(eq(agents.projectId, project), eq(agents.name, agent)));
+				// 只看这个项目里的：别的项目里同名的是另一台 Agent。
+				if (row === undefined) return { ok: false, reason: "agent_unknown" };
+				if (row.disabledAt !== null) return { ok: false, reason: "agent_disabled" };
+				if (row.lastAuthKind !== "agent") return { ok: false, reason: "agent_not_on_credential" };
+				// 开关已经开着（有项目登记过）时不再要求「整个部署都换成 Agent 凭据」：旧方式的连接反正连不上，换工作台只看工作台本身。
+				if (!(await this.credentialRequired(db))) {
+					// 第一次登记打开的是整个部署的开关（不可逆，所有项目都只接受 Agent 凭据）：要平台管理员（#778，ADR 0029）。
+					if (!(await this.#isPlatformAdmin(caller.userId, db))) {
+						return { ok: false, reason: "switch_needs_platform_admin" };
+					}
+					const pending = await agentsNotOnCredentials(db);
+					if (pending.length > 0) {
+						const here = pending.filter((p) => p.projectId === project).map((p) => p.name);
+						return {
+							ok: false,
+							reason: "agents_not_on_credentials",
+							agents: here,
+							otherProjects: pending.length - here.length,
+						};
+					}
 				}
-				const pending = await agentsNotOnCredentials(db);
-				if (pending.length > 0) {
-					const here = pending.filter((p) => p.projectId === project).map((p) => p.name);
-					return {
-						ok: false,
-						reason: "agents_not_on_credentials",
-						agents: here,
-						otherProjects: pending.length - here.length,
-					};
-				}
-			}
-			const [current] = await db
-				.select({ agent: projects.workbenchAgent })
-				.from(projects)
-				.where(eq(projects.id, project));
-			if (current === undefined) return { ok: false, reason: "project_not_found" };
-			await db.update(projects).set({ workbenchAgent: agent }).where(eq(projects.id, project));
-			return {
-				ok: true,
-				project,
-				agent,
-				previous: current.agent === null || current.agent === agent ? null : current.agent,
-				changed: current.agent !== agent,
-			};
-		});
+				const [current] = await db
+					.select({ agent: projects.workbenchAgent })
+					.from(projects)
+					.where(eq(projects.id, project));
+				if (current === undefined) return { ok: false, reason: "project_not_found" };
+				await db.update(projects).set({ workbenchAgent: agent }).where(eq(projects.id, project));
+				return {
+					ok: true,
+					project,
+					agent,
+					previous: current.agent === null || current.agent === agent ? null : current.agent,
+					changed: current.agent !== agent,
+				};
+			}),
+		);
 	}
 
-	async #isPlatformAdmin(userId: string | null): Promise<boolean> {
+	async #isPlatformAdmin(userId: string | null, db: Db | Tx): Promise<boolean> {
 		if (userId === null) return false;
-		const [row] = await this.deps.db
+		const [row] = await db
 			.select({ admin: users.isPlatformAdmin })
 			.from(users)
 			.where(eq(users.id, userId));

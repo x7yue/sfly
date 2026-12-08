@@ -13,6 +13,7 @@ import {
 } from "./annotation-warnings.js";
 import { type FeishuBotWarning, feishuBotInputWarnings } from "./feishu-bots.js";
 import { type InputWarning, inputWarnings } from "./inputs.js";
+import { described, type MessagePart, messagePartsOf } from "./message-parts.js";
 import {
 	type PackageCatalog,
 	packageWarnings,
@@ -23,6 +24,17 @@ import {
 import { type RemovedNodeWarning, removedNodeWarnings } from "./removed-nodes.js";
 import { type RunStateWarning, runStateWarnings } from "./run-state-references.js";
 import { type StructureWarning, structureWarnings } from "./structure.js";
+import {
+	addFingerprints,
+	type Fingerprint,
+	fullNameOf,
+	MAX_SAME_WARNINGS,
+	mergedCount,
+	NO_FINGERPRINT,
+	printOf,
+	setMergedCount,
+	setPrint,
+} from "./warning-limits.js";
 
 /** 指着节点或整个场景的警告：没有 `annotation_id`，和注释框的警告（`AnnotationWarning`）区分开。 */
 type NodeWarning = (
@@ -60,7 +72,7 @@ export function documentWarnings(
 		nodeAgents?: boolean;
 	} = {},
 ): OrchestrationWarning[] {
-	return [
+	return limitWarnings([
 		...structureWarnings(doc),
 		...packageWarnings(doc, catalog),
 		...referenceWarnings(doc, catalog),
@@ -72,7 +84,95 @@ export function documentWarnings(
 		...subflowParamWarnings(doc),
 		...removedNodeWarnings(doc),
 		...annotationWarnings(doc),
-	];
+	]);
+}
+
+/** 合并后的那一条警告文字末尾的说明。 */
+const MERGED_NOTE = `（同一处的这类警告超过 ${MAX_SAME_WARNINGS} 条，这一条代表它和后面没有逐条列出的）`;
+
+/**
+ * 同一个节点（或注释框）上同一种警告最多逐条列 {@link MAX_SAME_WARNINGS} 条；超过的从第 {@link MAX_SAME_WARNINGS} + 1 条起
+ * 合并成一条：位置（`node_id`、`input`、`target`、`annotation_id`）是被合并的第一条的，文字是它的文字加上
+ * 一句说明（文字里的名字各段保持原样，界面照常按段显示）。种类不变，按种类或位置跳转的做法不受影响。
+ * 合并后这一处正好 {@link MAX_SAME_WARNINGS} + 1 条，再过一遍不会变（刚好 {@link MAX_SAME_WARNINGS} + 1 条的本来就不合并：
+ * 合并了也是 {@link MAX_SAME_WARNINGS} + 1 条）。顺序：保留的和合并后的那一条仍在原来的位置。
+ */
+export function limitWarnings<
+	W extends {
+		code: string;
+		message: string;
+		node_id?: string | undefined;
+		annotation_id?: string | undefined;
+	},
+>(warnings: readonly W[]): W[] {
+	// 按（种类、节点、注释框）分组。
+	interface Group {
+		total: number;
+		seen: number;
+		/** 合并掉的那些警告各代表几条（本身是合并结果的算它代表的条数）。 */
+		merged: number;
+		/** 合并掉的那些警告的标记。 */
+		print: Fingerprint;
+		/** 合并后的那一条，在 `result` 里的位置。 */
+		summary: number;
+	}
+	const groups = new Map<string, Map<string | undefined, Map<string | undefined, Group>>>();
+	const groupOf = (w: W): Group => {
+		let byNode = groups.get(w.code);
+		if (!byNode) {
+			byNode = new Map();
+			groups.set(w.code, byNode);
+		}
+		let byAnnotation = byNode.get(w.node_id);
+		if (!byAnnotation) {
+			byAnnotation = new Map();
+			byNode.set(w.node_id, byAnnotation);
+		}
+		let group = byAnnotation.get(w.annotation_id);
+		if (!group) {
+			group = { total: 0, seen: 0, merged: 0, print: NO_FINGERPRINT, summary: -1 };
+			byAnnotation.set(w.annotation_id, group);
+		}
+		return group;
+	};
+	const found: Group[] = warnings.map((w) => {
+		const group = groupOf(w);
+		group.total += 1;
+		return group;
+	});
+	const result: W[] = [];
+	warnings.forEach((w, i) => {
+		const group = found[i] as Group;
+		// 刚好多一条的不合并（合并了也是这么多条）。
+		if (group.total <= MAX_SAME_WARNINGS + 1) {
+			result.push(w);
+			return;
+		}
+		const index = group.seen;
+		group.seen += 1;
+		if (index < MAX_SAME_WARNINGS) {
+			result.push(w);
+			return;
+		}
+		group.merged += mergedCount(w);
+		group.print = addFingerprints(group.print, printOf(w as { input?: string; target?: string }));
+		if (index === MAX_SAME_WARNINGS) {
+			const { message: _message, ...location } = w;
+			const parts: MessagePart[] = [...messagePartsOf(w), MERGED_NOTE];
+			group.summary = result.length;
+			result.push(described(location, parts) as unknown as W);
+		}
+	});
+	// 合并后的那一条代表多少条，登记在它上面（{@link mergedCount}）；要等整组数完才知道。
+	for (const byNode of groups.values())
+		for (const byAnnotation of byNode.values())
+			for (const group of byAnnotation.values())
+				if (group.summary >= 0) {
+					const summary = result[group.summary] as object;
+					setMergedCount(summary, group.merged);
+					setPrint(summary, group.print);
+				}
+	return result;
 }
 
 /**
@@ -158,4 +258,5 @@ export const warningIdentity = (w: WarningLocation): string =>
 		w.input ?? null,
 		w.annotation_id ?? null,
 		w.target ?? null,
+		fullNameOf(w) ?? null,
 	]);

@@ -109,7 +109,7 @@ describe("触发请求引用项目密钥", () => {
 		await accounts.member("default", alice, "project_admin");
 		admin = await accounts.personalToken(alice);
 		await publishPackage(cp, "stub", "1.0.0", {
-			echo: ["out"],
+			echo: ["out", "spare"],
 			need: { outputs: [], inputs: { properties: { n: { type: "number" } }, required: ["n"] } },
 		});
 		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 4 }, { clock: cp.clock });
@@ -195,6 +195,78 @@ describe("触发请求引用项目密钥", () => {
 		expect(retry?.error_kind).toBe("config_error");
 		expect(retry?.error_message).toContain("参数 token 引用的项目密钥 db-password 已经删除");
 		await agent.expectNoAssign();
+	});
+
+	/** 入口参数 token（secret）；a 之后接 b，b 的输入是 `inputs`；收到 a 的派发后（可选地）删掉密钥，返回 b 的任务。 */
+	const nextAfterDelete = async (
+		inputs: Record<string, unknown>,
+		deleteSecret: boolean,
+		outputs: Record<string, unknown> = {},
+	) => {
+		await setSecret("db-password", VALUE);
+		const id = await scenario(
+			orchestration(
+				[
+					[
+						{ id: "entry", kind: "entry", params: [param("token", { secret: true })] },
+						echo("a", { text: "${{ params.token }}" }),
+						echo("b", inputs),
+					],
+				],
+				[],
+			),
+		);
+		const run = await json<{ id: string }>(
+			await trigger(id, { secret_refs: { token: "db-password" } }),
+			201,
+		);
+		const a = await agent.nextAssign();
+		if (deleteSecret) {
+			const removed = await send(admin, "DELETE", "/projects/default/secrets/db-password");
+			expect(removed.status).toBe(204);
+		}
+		await agent.succeed(a, outputs);
+		await eventually(async () => expect((await runView(run.id)).status).toBe("failed"));
+		await agent.expectNoAssign();
+		const [b] = await query<{ error_kind: string; error_message: string }>(
+			"select error_kind, error_message from tasks where run_id = $1 and node_id = 'b'",
+			[run.id],
+		);
+		return b;
+	};
+
+	it("密钥在派发之前被删掉：输入没有引用前面节点的输出时，这次派发同样以配置错误失败", async () => {
+		const b = await nextAfterDelete({ n: "plain" }, true);
+		expect(b?.error_kind).toBe("config_error");
+		expect(b?.error_message).toContain("参数 token 引用的项目密钥 db-password 已经删除");
+	});
+
+	it("密钥在派发之前被删掉：输入还引用了缺失的输出时，先报密钥", async () => {
+		const inputs = { n: "${{ nodes.a.outputs.spare }}" };
+		const deleted = await nextAfterDelete(inputs, true);
+		expect(deleted?.error_kind).toBe("config_error");
+		expect(deleted?.error_message).toContain("参数 token 引用的项目密钥 db-password 已经删除");
+		expect(deleted?.error_message).not.toContain("is missing");
+	});
+
+	it("密钥在派发之前被删掉：输入太大时，先报密钥", async () => {
+		const inputs = Object.fromEntries(
+			Array.from({ length: 5 }, (_, i) => [`n${i}`, "${{ nodes.a.outputs.spare }}"]),
+		);
+		const spare = "x".repeat(900_000);
+		const deleted = await nextAfterDelete(inputs, true, { spare });
+		expect(deleted?.error_kind).toBe("config_error");
+		expect(deleted?.error_message).toContain("参数 token 引用的项目密钥 db-password 已经删除");
+		expect(deleted?.error_message).not.toContain("输入太大");
+		const present = await nextAfterDelete(inputs, false, { spare });
+		expect(present?.error_kind).toBe("config_error");
+		expect(present?.error_message).toContain("输入太大");
+	}, 60_000);
+
+	it("输入引用了缺失的输出：密钥都在时报缺失的输出", async () => {
+		const present = await nextAfterDelete({ n: "${{ nodes.a.outputs.spare }}" }, false);
+		expect(present?.error_kind).toBe("config_error");
+		expect(present?.error_message).toContain("output 'spare' of nodes.a is missing");
 	});
 
 	it("没有这个密钥（包括别的项目里才有的名字）：400 secret_not_found，写明参数和名字，说法一样，没有建出运行", async () => {

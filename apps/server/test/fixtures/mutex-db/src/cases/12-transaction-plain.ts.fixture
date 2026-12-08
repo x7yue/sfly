@@ -1,0 +1,16 @@
+// 事务里只做数据库操作：不报红。
+import type { Db, Tx } from "../db/database.js";
+import { engineTransaction } from "../db/engine-waits.js";
+import { items } from "../db/schema.js";
+
+export class Case12 {
+	constructor(private readonly deps: { db: Db }) {}
+
+	async rename(id: string): Promise<void> {
+		await engineTransaction(this.deps.db, (tx) => this.#write(tx, id));
+	}
+
+	async #write(tx: Tx, id: string): Promise<void> {
+		await tx.update(items).set({ name: id });
+	}
+}

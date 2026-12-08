@@ -18,6 +18,7 @@ export * from "./metric-format.js";
 export * from "./node-retries.js";
 export * from "./node-timeout.js";
 export * from "./orchestration-document.js";
+export * from "./package-limits.js";
 export * from "./package-metadata.js";
 export * from "./pending-operations.js";
 export * from "./queue-timeout.js";

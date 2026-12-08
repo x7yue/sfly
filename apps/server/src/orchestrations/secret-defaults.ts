@@ -1,3 +1,4 @@
+import { clipText, NAME_MAX_CHARS } from "@sfly/orchestration";
 import {
 	type OrchestrationNode,
 	SECRET_REF_UNKNOWN,
@@ -90,6 +91,6 @@ export function secretRefUnknownWarnings(
 			code: SECRET_REF_UNKNOWN,
 			node_id: ref.node_id,
 			input: ref.param,
-			message: `参数 ${ref.param} 的默认值引用的项目密钥 ${ref.secret} 在这个项目里没有：设好这个密钥之前不能触发`,
+			message: `参数 ${clipText(ref.param, NAME_MAX_CHARS)} 的默认值引用的项目密钥 ${clipText(ref.secret, NAME_MAX_CHARS)} 在这个项目里没有：设好这个密钥之前不能触发`,
 		}));
 }

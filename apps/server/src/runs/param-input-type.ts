@@ -1,16 +1,23 @@
 import {
+	clipText,
 	describeSchema,
-	nodeNameWithId,
+	NAME_MAX_CHARS,
+	nodeNameText,
 	PARAM_PATH,
 	type ResolveBudget,
 	typeProblem,
+	VALUE_MAX_CHARS,
 	wholeReferenceText,
 } from "@sfly/orchestration";
 import type { PackageMetadata } from "@sfly/schema";
 import type { ChainPlan } from "../engine/chain.js";
 import { maskValue, SECRET_MASK } from "../logs/secrets.js";
+import { nodeTypeNamed } from "../packages/node-type-index.js";
 import { type KnownParams, resolved, secretTexts } from "./known-params.js";
 import type { PreflightProblem } from "./preflight.js";
+
+/** 说明里「输入……应为……，实际是……」这一句最多保留的字符数。 */
+const PROBLEM_MAX_CHARS = 400;
 
 /**
  * 主链的入口参数的值从哪来（写进问题的说明）：触发请求里给的、运行预设固定的、都没有就是声明的默认值。
@@ -44,15 +51,15 @@ function whereAndNext(
 ): { where: string; next: string } {
 	if (chain !== main) {
 		return {
-			where: source,
+			where: clipText(source, VALUE_MAX_CHARS),
 			next: `请改这个异步任务节点的参数映射，让传给 ${name} 的值是 ${expected} 类型的值`,
 		};
 	}
 	const { preset } = origins;
 	if (preset?.params.has(name)) {
 		return {
-			where: `运行预设「${preset.name}」里的值`,
-			next: `请在场景列表的「运行预设…」里把运行预设「${preset.name}」里 ${name} 的值改成 ${expected} 类型的值（命令行用 sfly api --list presets 列出修改预设的接口）`,
+			where: `运行预设「${clipText(preset.name, NAME_MAX_CHARS)}」里的值`,
+			next: `请在场景列表的「运行预设…」里把运行预设「${clipText(preset.name, NAME_MAX_CHARS)}」里 ${name} 的值改成 ${expected} 类型的值（命令行用 sfly api --list presets 列出修改预设的接口）`,
 		};
 	}
 	if (origins.given.has(name)) {
@@ -90,26 +97,32 @@ export function paramInputTypeProblems(
 	for (const known of chains) {
 		for (const node of known.chain.nodes) {
 			if (node.kind !== "package") continue;
-			const io = locked.get(node.package)?.nodes.find((n) => n.name === node.node)?.inputs;
+			const types = locked.get(node.package)?.nodes;
+			const io = types && nodeTypeNamed(types, node.node)?.inputs;
 			if (!io) continue;
 			for (const [input, value] of Object.entries(node.inputs)) {
-				const name = wholeParamReference(value);
-				if (name === undefined) continue;
+				const reference = wholeParamReference(value);
+				if (reference === undefined) continue;
+				// 参数名、输入名、声明的类型是文档或节点包写的，可能很长：说明里只留前面一段。
+				const name = clipText(reference, NAME_MAX_CHARS);
 				const actual = resolved(value, known.params, budget);
 				if (actual === undefined || actual === null) continue;
 				const found = typeProblem(io, input, actual);
 				if (found === undefined) continue;
-				const expected = describeSchema(io.properties[input] ?? {});
+				const expected = clipText(describeSchema(io.properties[input] ?? {}), VALUE_MAX_CHARS);
 				// secret 的值不出现在说明里：判断照旧，只是把「实际是 …」里的值换成掩码。整个值就是 secret 值时写成 ******；
 				// secret 值夹在文字里、放在对象里经参数映射传进来时，值只是一部分，按子串打码（和机器人、Agent 名称的说明一致）。
-				const problem =
+				// 先打码再截断：被截断的位置上不会留下 secret 值的前半段。
+				const problem = clipText(
 					maskValue(actual, secrets) === SECRET_MASK
-						? `输入 ${input} 应为 ${expected}，实际是 ${SECRET_MASK}`
-						: secrets.mask(found);
+						? `输入 ${clipText(input, NAME_MAX_CHARS)} 应为 ${expected}，实际是 ${SECRET_MASK}`
+						: secrets.mask(found),
+					PROBLEM_MAX_CHARS,
+				);
 				const { where, next } = whereAndNext(known, main, name, expected, origins);
 				problems.push({
 					code: "param_input_type_mismatch",
-					message: `节点 ${nodeNameWithId(node)} 的${problem}（入口参数 ${name}，${where}）：${next}`,
+					message: `节点 ${nodeNameText(node)} 的${problem}（入口参数 ${name}，${where}）：${next}`,
 					node_id: node.id,
 				});
 			}

@@ -1,0 +1,6 @@
+// 统一入口之外也用了连接的设置：引用它的地方列出来。
+import { withBorrowLimit } from "../db/engine-waits.js";
+
+export function borrowElsewhere(work: () => Promise<void>): Promise<void> {
+	return withBorrowLimit(1_000, work);
+}

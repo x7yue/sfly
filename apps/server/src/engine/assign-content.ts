@@ -11,10 +11,8 @@ import {
 	nodeRetriesProblem,
 	nodeTimeoutProblem,
 	ResolveBudget,
-	type ResolveScope,
 	referencedFeishuBots,
 	referenceProblem,
-	resolveInputs,
 } from "@sfly/orchestration";
 import type { AssignTaskSchema } from "@sfly/proto";
 import {
@@ -27,10 +25,11 @@ import {
 } from "@sfly/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import type { PeerTickets } from "../agents/peer-tickets.js";
+import { agentDevPackageMetadata } from "../agents/project-agents.js";
 import { artifactLimitForWire } from "../artifacts/artifact-store.js";
 import type { Clock } from "../clock.js";
 import type { Tx } from "../db/database.js";
-import { type AgentInfo, nodePackages } from "../db/schema.js";
+import { type ConnectionInfo, nodePackages } from "../db/schema.js";
 import { ownProjectFirst } from "../packages/package-repository.js";
 import { agentRequirementProblem } from "../packages/requires-agent.js";
 import { sdkRequirementProblem } from "../packages/requires-sdk.js";
@@ -45,14 +44,15 @@ import {
 	type WireCount,
 } from "./assign-size.js";
 import type { PackageNode } from "./chain.js";
+import { type EarlierScope, resolveInputsIn } from "./earlier-outputs.js";
 import { isAlways } from "./failures.js";
 import { resolveReferencedAgents } from "./referenced-agents.js";
 import type { TaskRow } from "./step.js";
 
-/** 这次尝试派给的 Agent：名称、版本，以及它以开发模式加载的节点包（开发版本的元信息由它上报）。 */
+/** 这次尝试派给的 Agent：名称和版本（开发版本的元信息由它上报，需要时读库）。 */
 interface AssignTarget {
 	name: string;
-	info: Pick<AgentInfo, "agent_version" | "dev_packages">;
+	info: Pick<ConnectionInfo, "agent_version">;
 }
 
 export interface AssignRequest {
@@ -63,7 +63,7 @@ export interface AssignRequest {
 	/** 场景版本锁定的这个节点包的版本；没有锁定时为空串。 */
 	packageVersion: string;
 	/** 解析这个节点输入里的引用用的作用域（本链的入口参数和前面已成功节点的输出）。 */
-	scope: ResolveScope;
+	scope: EarlierScope;
 	target: AssignTarget;
 	/**
 	 * 会话触发的运行可以用的 Agent（`runs.granted_agents`，#495）：「Agent」类型的输入选的 Agent 不在里面时任务以 config_error 失败。
@@ -144,7 +144,7 @@ export function createAssignContent(
 		let inputs: Record<string, unknown>;
 		const budget = new ResolveBudget(MAX_SERVER_MESSAGE_BYTES);
 		try {
-			inputs = resolveInputs(node.inputs, scope, budget);
+			inputs = resolveInputsIn(node.inputs, scope, budget);
 		} catch (error) {
 			if (!(error instanceof InvalidReferenceError)) throw error;
 			return {
@@ -194,10 +194,12 @@ export function createAssignContent(
 		const metadata =
 			archive?.metadata ??
 			(packageVersion === DEV_VERSION
-				? (target.info.dev_packages?.find((p) => p.name === node.package)?.metadata as
-						| PackageMetadata
-						| null
-						| undefined)
+				? ((await agentDevPackageMetadata(
+						tx,
+						project,
+						target.name,
+						node.package,
+					)) as PackageMetadata | null)
 				: undefined);
 		// 节点包需要的 SDK 比 Agent 上的新：在 Agent 上运行只会得到难以理解的错误（#79）。
 		const pkg = { name: node.package, version: packageVersion };

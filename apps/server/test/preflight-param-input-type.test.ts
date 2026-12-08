@@ -304,6 +304,52 @@ describe("入口参数的值接到输入：和派发时的校验是同一个判�
 	});
 });
 
+describe("入口参数的值接到输入：说明的长度和 secret 值", () => {
+	const io = TUNE.inputs;
+	const document = {
+		default_agent: "agent-a",
+		nodes: [
+			entry([param("n", { type: "json" }), param("s", { type: "string", secret: true })]),
+			tuneNode(),
+		],
+		edges: [{ from: "entry", to: "t", kind: "chain" }],
+		packages: { tuner: "1.0.0" },
+	} as unknown as OrchestrationDocument;
+	const origins: ParamOrigins = { preset: null, given: new Set(["n", "s"]) };
+	const metadata = new Map([["tuner", { nodes: [{ name: "tune", inputs: io }] }]]);
+	const messageFor = (n: unknown, s: string) => {
+		const plan = planRun(document);
+		if ("errors" in plan) throw new Error(plan.errors.join("; "));
+		const [problem, ...rest] = paramInputTypeProblems(
+			plan.main,
+			knownParams(plan, { n, s }, new ResolveBudget(1 << 20)),
+			metadata as never,
+			origins,
+			new ResolveBudget(1 << 20),
+		);
+		expect(rest).toEqual([]);
+		return problem?.message ?? "";
+	};
+
+	it("很长的值：说明只写前面一部分，写明被截断了", () => {
+		const message = messageFor("v".repeat(100_000), "unrelated-secret");
+		expect(message.length).toBeLessThan(800);
+		expect(message).toContain("…");
+	});
+
+	it("secret 值夹在很长的值里、正好落在截断的位置：先打码再截断，说明里没有 secret 值的任何一段", () => {
+		const secret = "ZQ7K-PRIVATE-TOKEN";
+		for (const offset of [370, 380, 385, 390, 395]) {
+			const value = `${"v".repeat(offset)}${secret}${"w".repeat(2000)}`;
+			const message = messageFor(value, secret);
+			expect(message, `offset ${offset}`).not.toContain("ZQ7K");
+			expect(message, `offset ${offset}`).not.toContain("PRIVATE");
+			expect(message, `offset ${offset}`).not.toContain("TOKEN");
+			expect(message.length).toBeLessThan(800);
+		}
+	});
+});
+
 function OrchestrationDocumentOf(): OrchestrationDocument {
 	return {
 		default_agent: "agent-a",

@@ -1,0 +1,18 @@
+// 关键处理里调用没有登记的函数：报红。
+import type { Mutex } from "../util/mutex.js";
+
+export class Case25 {
+	#callback?: VoidFunction;
+
+	constructor(private readonly deps: { mutex: Mutex }) {}
+
+	set(callback: VoidFunction): void {
+		this.#callback = callback;
+	}
+
+	async run(): Promise<void> {
+		await this.deps.mutex.run(async () => {
+			this.#callback?.();
+		});
+	}
+}

@@ -15,9 +15,10 @@ import type {
 	RunningTaskView,
 } from "@sfly/schema";
 import { MAX_SERVER_MESSAGE_BYTES } from "@sfly/schema";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Clock } from "../clock.js";
-import type { Db } from "../db/database.js";
+import type { Db, Tx } from "../db/database.js";
+import { engineTransaction, isBusy } from "../db/engine-waits.js";
 import {
 	type AgentAuthKind,
 	type AgentInfo,
@@ -25,12 +26,14 @@ import {
 	type AgentUpdateInfo,
 	agents,
 	type CapabilityInfo,
+	type ConnectionInfo,
 	type DevPackageInfo,
 	type InstalledPackage,
 	type InstallProgress,
 	ON_AGENT,
 	tasks,
 } from "../db/schema.js";
+import { limitOf, quotaOf } from "../gateway/field-quota.js";
 import { devMetadataWithDefaultCharts } from "../packages/default-charts.js";
 import { DEFAULT_PROJECT, type ProjectId } from "../projects/project-id.js";
 import type { AsyncQueue } from "../util/async-queue.js";
@@ -48,21 +51,10 @@ import {
 import { agentEndpoint } from "./agent-endpoint.js";
 import { type AgentRef, agentKey } from "./agent-ref.js";
 import { loadAgentTasks, tasksInProject } from "./agent-tasks.js";
+import { type InstallStatusTimers, InstallStatusWriter } from "./install-status-writer.js";
 import { MIN_AGENT_VERSION } from "./min-agent-version.js";
 
-/** proto 的 DevPackage 转成存储形式：metadata_json 解析为对象（不是 JSON 对象时为 null）。 */
-export function devPackageInfo(p: { name: string; source: string; metadataJson: string }) {
-	let metadata: Record<string, unknown> | null = null;
-	try {
-		const parsed: unknown = JSON.parse(p.metadataJson);
-		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-			metadata = parsed as Record<string, unknown>;
-		}
-	} catch {
-		// 保持 null
-	}
-	return { name: p.name, source: p.source, metadata } satisfies DevPackageInfo;
-}
+export { devPackageInfo } from "./install-status-writer.js";
 
 /** proto 的安装状态转成存储形式；没有对应的（未指定）不记。 */
 const INSTALL_STATES: Partial<Record<InstallState, InstallProgress["state"]>> = {
@@ -123,7 +115,7 @@ const agentIs = ({ project, name }: AgentRef) =>
 export class AgentConnection {
 	constructor(
 		readonly name: string,
-		public info: AgentInfo,
+		public info: ConnectionInfo,
 		readonly outbox: AsyncQueue<ServerMessage>,
 		/** 这次连接的「单调时钟读数 → 控制面时间」对应关系（ADR 0018）：日志、进度、指标、任务事件共用。 */
 		readonly clock: ConnectionClock,
@@ -191,9 +183,17 @@ export class AgentConnection {
 		return this.outbox.push(message) ? "sent" : "closed";
 	}
 
+	/** 连接第一次被关闭时调用一次（控制面主动关闭、对端断开都经过 {@link close}）。 */
+	onClosed: (() => void) | undefined;
+
 	/** 结束出站流（控制面主动关闭连接）。 */
 	close(): void {
+		const first = !this.outbox.ended;
 		this.outbox.end();
+		if (!first) return;
+		const notify = this.onClosed;
+		this.onClosed = undefined;
+		notify?.();
 	}
 
 	get closed(): boolean {
@@ -246,6 +246,33 @@ export interface AgentView {
 	disabled_at: string | null;
 }
 
+const jsonText = (bytes: number) => 2 + 6 * bytes;
+const JSON_NUMBER = 24;
+
+export const CONNECTION_INFO_MAX_BYTES =
+	1024 +
+	jsonText(quotaOf("Hello.agent_version")) +
+	jsonText(quotaOf("Hello.os")) +
+	jsonText(quotaOf("Hello.arch")) +
+	JSON_NUMBER +
+	jsonText(quotaOf("InstallStatus.package")) +
+	jsonText(quotaOf("InstallStatus.version")) +
+	jsonText(quotaOf("InstallStatus.task_id")) +
+	jsonText(32) +
+	jsonText(quotaOf("AgentUpdate.reason")) +
+	jsonText(32) +
+	JSON_NUMBER +
+	limitOf("Hello.capabilities") * (jsonText(quotaOf("Capability.name")) + JSON_NUMBER + 32) +
+	JSON_NUMBER +
+	jsonText(quotaOf("PeerEndpoint.public_address")) +
+	jsonText(quotaOf("PeerEndpoint.listen_error")) +
+	jsonText(quotaOf("PeerEndpoint.public_address"));
+
+function connectionInfo(info: AgentInfo): ConnectionInfo {
+	const { installed_packages: _installed, dev_packages: _dev, ...rest } = info;
+	return rest;
+}
+
 /**
  * Agent 注册表：按名称维护当前连接（同名重新连接时替换旧连接），
  * 并把注册信息、在线状态写入 agents 表。
@@ -272,8 +299,28 @@ export class AgentHub {
 			version: string;
 			/** 最低支持的 Agent 版本（#436）；默认 {@link MIN_AGENT_VERSION}，只有固定了版本号的测试（截图）改它。 */
 			minAgentVersion?: string;
+			installStatusTimers?: InstallStatusTimers;
+			/** 待写的安装状态占用内存的总额：只有测试改它。 */
+			installStatusBudgetBytes?: number;
+			onError?: (what: string, error: unknown) => void;
 		},
-	) {}
+	) {
+		this.#installs = new InstallStatusWriter<AgentConnection>({
+			write: (conn, patch, install) => this.#writeInstall(conn, patch, install),
+			...(deps.installStatusTimers === undefined ? {} : { timers: deps.installStatusTimers }),
+			...(deps.installStatusBudgetBytes === undefined
+				? {}
+				: { budgetBytes: deps.installStatusBudgetBytes }),
+			onError: (error) => deps.onError?.("安装状态没有写进数据库", error),
+		});
+	}
+
+	readonly #installs: InstallStatusWriter<AgentConnection>;
+
+	/** 待写的安装状态占用的内存和排队情况（测试用）。 */
+	installStatusStats(): ReturnType<InstallStatusWriter<AgentConnection>["stats"]> {
+		return this.#installs.stats();
+	}
 
 	/** 最低支持的 Agent 版本：更旧的握手时被拒绝（网关）。 */
 	get minAgentVersion(): string {
@@ -367,9 +414,9 @@ export class AgentHub {
 		receivedAt: Date = this.deps.clock.now(),
 		auth: AgentAuth = { kind: "none" },
 		/** 登记之前、在锁里再看一遍这次连接还有没有资格（认身份和登记之间凭据、用户、Agent 可能变了）；返回原因表示拒绝。 */
-		verify?: () => Promise<
-			{ code: "unauthenticated" | "permission_denied"; message: string } | undefined
-		>,
+		verify?: (
+			tx: Tx,
+		) => Promise<{ code: "unauthenticated" | "permission_denied"; message: string } | undefined>,
 		/**
 		 * 这次握手还有效吗（没被取消、没超时，#724）。**同步**判断，在会动现有连接或在线状态的每一步之前看：写库之前、写库的事务里提交之前的最后一步。已经失效的握手不能发布登记，也不能替换、关闭同名的旧连接（失效在提交之前发现，事务回滚）；
 		 * 提交的等待期间才失效的，登记已经合法完成，由调用方（网关）在拿到连接后按「登记好的连接马上断开」走 `detach`。
@@ -377,30 +424,31 @@ export class AgentHub {
 		stillValid: () => boolean = () => true,
 	): Promise<AgentConnection> {
 		return this.deps.mutex.run(async () => {
-			const refusal = await verify?.();
-			if (refusal !== undefined) throw new AgentConnectionRefused(refusal.message, refusal.code);
-			if (!stillValid()) throw new HandshakeNoLongerValid();
 			const clock = new ConnectionClock(this.deps.clock, helloClock, receivedAt);
-			const conn = new AgentConnection(name, info, outbox, clock, auth, project);
+			const conn = new AgentConnection(name, connectionInfo(info), outbox, clock, auth, project);
+			conn.onClosed = () => this.#installs.forget(conn);
 			const old = this.#connections.get(agentKey(conn.ref));
-			// 同名的新连接顶掉旧连接（让断电、断网后重启的 Agent 马上连得上，旧连接要等传输层发现才结束）。例外：
-			// 以旧方式连接（共享令牌、没有凭据）的，不能顶掉还活着的带 Agent 凭据的连接（ADR 0029「迁移与过渡」）。
-			if (old && !old.closed && old.credentialId !== null && auth.kind !== "agent") {
-				throw new AgentConnectionRefused(
-					`Agent「${name}」已经带着 Agent 凭据连着：以旧方式连接（共享令牌或没有凭据）的不能顶掉它`,
-				);
-			}
 			const now = this.deps.clock.now();
 			const offset = measureClockOffset(helloClock, receivedAt);
 			const clockOffset = {
 				clockOffsetMs: offset.offsetMs,
 				clockOffsetMeasuredAt: offset.measuredAt,
 			};
-			// 登记记录的写入和「这次握手还有效吗」的检查在同一个事务里，检查是提交之前的最后一步：失效就抛错回滚，库里的身份和资料
+			// 再确认、登记记录的写入和「这次握手还有效吗」的检查在同一个事务里，检查是提交之前的最后一步：失效就抛错回滚，库里的身份和资料
 			// （版本、端点、能力、认证方式、时钟）保持原样，管理页（读库、不取登记锁）读不到没登记成功的连接。检查通过，提交出去的就是
 			// 一个合法登记的连接：它马上发布（提交和发布之间没有别的检查，也没有第二次写库）；提交的等待期间才失效的，网关在
 			// `attach` 返回后发现握手失效，走现有的下线路径（`detach`），和「登记好的连接马上断开」一样，不再把写之前的那一行写回去。
-			await this.deps.db.transaction(async (tx) => {
+			await engineTransaction(this.deps.db, async (tx) => {
+				const refusal = await verify?.(tx);
+				if (refusal !== undefined) throw new AgentConnectionRefused(refusal.message, refusal.code);
+				if (!stillValid()) throw new HandshakeNoLongerValid();
+				// 同名的新连接顶掉旧连接（让断电、断网后重启的 Agent 马上连得上，旧连接要等传输层发现才结束）。例外：
+				// 以旧方式连接（共享令牌、没有凭据）的，不能顶掉还活着的带 Agent 凭据的连接（ADR 0029「迁移与过渡」）。
+				if (old && !old.closed && old.credentialId !== null && auth.kind !== "agent") {
+					throw new AgentConnectionRefused(
+						`Agent「${name}」已经带着 Agent 凭据连着：以旧方式连接（共享令牌或没有凭据）的不能顶掉它`,
+					);
+				}
 				await tx
 					.insert(agents)
 					.values({
@@ -428,7 +476,10 @@ export class AgentHub {
 			// 上线写进库之后才登记、顶掉旧连接：写库失败时表不变，旧表项（活着的或欠着离线的）原样留着。
 			this.#connections.set(agentKey(conn.ref), conn);
 			this.#belowMinimum.delete(agentKey(conn.ref));
-			old?.close();
+			if (old) {
+				old.close();
+				this.#installs.forget(old);
+			}
 			return conn;
 		});
 	}
@@ -443,10 +494,12 @@ export class AgentHub {
 			const note = conn.clock.recalibrate(reading.monotonicMs, receivedAt);
 			if (note) printInfo(recalibrationLine(conn.name, note));
 			const offset = measureClockOffset(reading, receivedAt);
-			await this.deps.db
-				.update(agents)
-				.set({ clockOffsetMs: offset.offsetMs, clockOffsetMeasuredAt: offset.measuredAt })
-				.where(agentIs(conn.ref));
+			await engineTransaction(this.deps.db, (tx) =>
+				tx
+					.update(agents)
+					.set({ clockOffsetMs: offset.offsetMs, clockOffsetMeasuredAt: offset.measuredAt })
+					.where(agentIs(conn.ref)),
+			);
 		});
 	}
 
@@ -456,28 +509,27 @@ export class AgentHub {
 	 */
 	async recordInstall(conn: AgentConnection, status: InstallStatus): Promise<void> {
 		const state = INSTALL_STATES[status.state];
-		if (!state) return;
-		await this.deps.mutex.run(async () => {
-			if (!this.#current(conn)) return;
-			conn.info = {
-				...conn.info,
-				installed_packages: status.installedPackages.map((p) => ({
-					name: p.name,
-					version: p.version,
-				})),
-				install: {
-					package: status.package,
-					version: status.version,
-					state,
-					task_id: status.taskId,
-				},
-				dev_packages: status.devPackages.map(devPackageInfo),
-			};
-			await this.deps.db
-				.update(agents)
-				.set({ info: conn.info, lastSeenAt: this.deps.clock.now() })
-				.where(agentIs(conn.ref));
+		if (!state || conn.closed || !this.#current(conn)) return;
+		await this.#installs.submit(conn, status, state);
+	}
+
+	#writeInstall(conn: AgentConnection, patch: string, install: InstallProgress): Promise<boolean> {
+		return this.deps.mutex.run(async () => {
+			if (conn.closed || !this.#current(conn)) return false;
+			// 写进库之后才改内存里的信息：这次没写成（数据库繁忙）时，下一次上报照常再写。
+			await this.#mergeInfo(conn, patch);
+			conn.info = { ...conn.info, install };
+			return true;
 		});
+	}
+
+	#mergeInfo(conn: AgentConnection, patch: string) {
+		return engineTransaction(this.deps.db, (tx) =>
+			tx
+				.update(agents)
+				.set({ info: sql`${agents.info} || ${patch}::jsonb`, lastSeenAt: this.deps.clock.now() })
+				.where(agentIs(conn.ref)),
+		);
 	}
 
 	/** Agent 在 Heartbeat 中上报更新状态（ADR 0014）：只在变化时写库。旧连接的上报忽略。 */
@@ -489,6 +541,7 @@ export class AgentHub {
 			remaining_tasks: report.remainingTasks,
 			reason: report.reason,
 		};
+		const patch = JSON.stringify({ update });
 		await this.deps.mutex.run(async () => {
 			if (!this.#current(conn)) return;
 			const old = conn.info.update ?? NO_UPDATE;
@@ -498,11 +551,8 @@ export class AgentHub {
 				old.reason === update.reason
 			)
 				return;
+			await this.#mergeInfo(conn, patch);
 			conn.info = { ...conn.info, update };
-			await this.deps.db
-				.update(agents)
-				.set({ info: conn.info, lastSeenAt: this.deps.clock.now() })
-				.where(agentIs(conn.ref));
 		});
 	}
 
@@ -522,12 +572,23 @@ export class AgentHub {
 	 */
 	async #drop(conn: AgentConnection): Promise<void> {
 		conn.close();
+		this.#installs.forget(conn);
 		if (!this.#current(conn)) return;
-		await this.deps.db
+		await engineTransaction(this.deps.db, (tx) => this.#dropIn(tx, conn));
+		this.#forget(conn);
+	}
+
+	/** 把这台 Agent 在库里记为离线（只写库，不动连接和表）。 */
+	#dropIn(tx: Tx, conn: AgentConnection) {
+		return tx
 			.update(agents)
 			.set({ status: "offline", lastSeenAt: this.deps.clock.now() })
 			.where(agentIs(conn.ref));
-		this.#connections.delete(agentKey(conn.ref));
+	}
+
+	/** 离线已经写进库：从表里删掉这个连接（它已经被同名新连接替换时不动）。 */
+	#forget(conn: AgentConnection): void {
+		if (this.#current(conn)) this.#connections.delete(agentKey(conn.ref));
 	}
 
 	/** 这个项目里注册过的 Agent（不论是否在线）。 */
@@ -619,7 +680,16 @@ export class AgentHub {
 			for (const conn of targets) conn.close();
 			const errors: unknown[] = [];
 			for (const conn of targets) {
-				await this.#drop(conn).catch((error: unknown) => errors.push(error));
+				try {
+					await this.#drop(conn);
+				} catch (error) {
+					// 数据库繁忙：连接已经断开，没记上的离线留在表里，之后碰到这个名字的操作补上；吊销本身照常成功。
+					if (isBusy(error)) {
+						printInfo("sfly: 吊销凭据后有 Agent 的离线记录没有写上：控制面繁忙，稍后补上");
+						break;
+					}
+					errors.push(error);
+				}
 			}
 			if (errors.length === 1) throw errors[0];
 			if (errors.length > 1)
@@ -637,22 +707,31 @@ export class AgentHub {
 		disabled: boolean,
 	): Promise<"ok" | "unchanged" | "not_found"> {
 		return this.deps.mutex.run(async () => {
-			const [row] = await this.deps.db
-				.select({ disabledAt: agents.disabledAt })
-				.from(agents)
-				.where(and(eq(agents.name, name), eq(agents.projectId, project)));
-			if (!row) return "not_found";
-			const unchanged = (row.disabledAt !== null) === disabled;
-			if (!unchanged) {
-				await this.deps.db
-					.update(agents)
-					.set({ disabledAt: disabled ? this.deps.clock.now() : null })
-					.where(agentIs({ project, name }));
-			}
+			// 三条写在同一个事务里：要么全部生效，要么全部没有生效；连接提交之后才断开、才从表里删。
 			// 表里有这台就断开、记离线；重复停用碰到上次没记上的（已关闭的表项）就是重试。
 			const conn = this.#connections.get(agentKey({ project, name }));
-			if (disabled && conn) await this.#drop(conn);
-			return unchanged ? "unchanged" : "ok";
+			const result = await engineTransaction(this.deps.db, async (tx) => {
+				const [row] = await tx
+					.select({ disabledAt: agents.disabledAt })
+					.from(agents)
+					.where(and(eq(agents.name, name), eq(agents.projectId, project)));
+				if (!row) return "not_found" as const;
+				const unchanged = (row.disabledAt !== null) === disabled;
+				if (!unchanged) {
+					await tx
+						.update(agents)
+						.set({ disabledAt: disabled ? this.deps.clock.now() : null })
+						.where(agentIs({ project, name }));
+				}
+				if (disabled && conn) await this.#dropIn(tx, conn);
+				return unchanged ? ("unchanged" as const) : ("ok" as const);
+			});
+			if (result !== "not_found" && disabled && conn) {
+				conn.close();
+				this.#installs.forget(conn);
+				this.#forget(conn);
+			}
+			return result;
 		});
 	}
 
@@ -665,6 +744,7 @@ export class AgentHub {
 	closeAll(): void {
 		for (const conn of this.#connections.values()) conn.close();
 		this.#connections.clear();
+		this.#installs.close();
 	}
 }
 

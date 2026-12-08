@@ -36,9 +36,9 @@ description: 用 TLA+ 模型检查器 TLC 穷举验证 sfly 控制面与 Agent �
 
 | 配置 | 时序假设 | 期望 |
 |---|---|---|
-| `Safe` | 心跳不迟到，投递及时 | 无违例，约 100.3 万个不同状态 |
-| `LateHeartbeats` | 连接正常时租约也可能过期 | 无违例，约 1440 万个不同状态 |
-| `SlowDelivery` | 消息可能晚于两个心跳周期才被处理 | 无违例，约 1871 万个不同状态 |
+| `Safe` | 心跳不迟到，投递及时 | 无违例，约 121.8 万个不同状态 |
+| `LateHeartbeats` | 连接正常时租约也可能过期 | 无违例，约 1581 万个不同状态 |
+| `SlowDelivery` | 消息可能晚于两个心跳周期才被处理 | 无违例，约 2170 万个不同状态 |
 
 两个时序假设的具体含义：
 - **心跳不迟到**（`LateHeartbeats = FALSE`）：Agent 进入收发循环之后，心跳总能在 30 秒租约内被控制面处理，租约只在断线期间过期。Agent 准备环境期间不发心跳，不在这个假设里：准备多久都可能（下载新的 SDK、镜像慢），控制面在这期间不让它手上的任务过期（#1020，`NoLeaseExpiryWhilePreparing`）。#1020 之前这里假设重连时准备环境不超过租约，模型因此看不到准备期间的过期。
@@ -56,6 +56,8 @@ description: 用 TLA+ 模型检查器 TLC 穷举验证 sfly 控制面与 Agent �
 ## 范围：验证了什么，没验证什么
 
 在上面的范围和时序假设内，三个配置各自穷举了所有消息交错、断线时机、执行结果（成功或失败）和租约到期时机。两个时序假设同时不成立（`LateHeartbeats = TRUE` 且 `PromptDelivery = FALSE`）时没有放进 `check.sh`（#408 时穷举过一次，当时的五条性质都成立；`ReleasedLeftHand` 是 #505 加的，没有在这个组合下跑过）。
+
+失败路径不引入新的协议状态。
 
 **在模型外、结论不覆盖的：**
 
@@ -82,6 +84,7 @@ description: 用 TLA+ 模型检查器 TLC 穷举验证 sfly 控制面与 Agent �
 |---|---|
 | `Dispatch` | 模型的 `rel.leased` 是 `tasks.lease_expires_at` 不为空；`apps/server/src/engine/dispatch-protocol.ts` `DispatchProtocol.dispatch`（只派给 `AgentConnection.ready` 的连接；连接能不能接新任务、空闲槽位在 `apps/server/src/agents/dispatch-gate.ts` `connectionBlock`、`freeSlots`，页面上「排队中的任务在等什么」（`queue-wait.ts`）用的是同一段，不改状态转移）、`#prepareAssign`（派发即设租约；派什么由 `#assignContent`、`assign-content.ts` 回答，不在模型里；准备内容出错时这个任务以 `config_error` 失败，不重试） |
 | `CPRecv` 的 started / result / hb | `dispatch-protocol.ts` `onMessage`（result 在同一步里 `released.ts` `Releases.acked`，hb 在 `Releases.heartbeat`；运行结束且全部离手时删除加密副本，`#finishChain` 里 `Releases.runEnded` 同理，不在模型里）、`#started`、`#applyResult`（经 `#resultTask` 只接受在 Agent 手上、尝试序号一致的任务）、`#heartbeat`；同一文件的 `renewHeld`、`MissedHeartbeats`、`agentLost`（hb 判丢的尝试记下强制取消）；hb 还经 `apps/server/src/agents/agent-hub.ts` `AgentConnection.heartbeat` 把连接记为已准备好（`ready`），第一次时 `#step` 提交后为这台 Agent 派发 |
+| `CPDropNonResult` | `dispatch-protocol.ts` `onMessage`：`started`、心跳这一条没有处理（这一条没有处理，流不关闭，Agent 不重发）；结果没有处理时流关闭、Agent 重发，是 `Disconnect` |
 | `FailAll` | `apps/server/src/engine/engine.ts` `#failTask` 的重试分支（`dispatch-protocol.ts` 经 `ChainDriver.failTask` 调它）；`apps/server/src/engine/failures.ts` `shouldRetry` |
 | `LeaseExpire` | `dispatch-protocol.ts` `expireTasks`（准备环境中的连接，即 `agent-hub.ts` `connection` 返回了、`ready` 还没设的，手上的任务跳过，#1020）、`agentLost`；`engine.ts` `#step`（提交后先跑 `afterCommit`，再发取消（`DispatchProtocol.sendCancel`）、再派发；`apps/server/src/engine/step.ts`）；`agent-hub.ts` `connection`（只返回已推送 Welcome 的连接，即 `CPConnected`） |
 | `CPOnline` | `dispatch-protocol.ts` `onOnline`（`released.ts` `Releases.hello`：放弃的记下 `abandoned_at`，派发过、Hello 里没列出的记下 `released_at`；dispositions、`renewHeld` 不带 suspects、`#heartbeats.reset`；Welcome 里和调度无关的部分来自 `apps/server/src/agents/agent-environment.ts`，不在模型里；这时还没推送 Welcome，`agentLost` 记下的取消不发出；`AgentConnection.welcome` 之后连接在准备环境，不派发） |

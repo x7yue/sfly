@@ -305,13 +305,14 @@ describe("派发内容", () => {
 			version: "dev",
 			nodes: [nodeType("plain", { url: { type: "string" } }, ["url"])],
 		});
-		const target = {
-			name: "runner",
-			info: {
-				agent_version: "1.2.0",
-				dev_packages: [{ name: "devpkg", source: "/src/devpkg", metadata: dev }],
-			},
-		};
+		await (
+			await FakeAgent.connect(cp.grpcUrl, {
+				name: "dev-runner",
+				agentVersion: "1.2.0",
+				devPackages: [{ name: "devpkg", source: "/src/devpkg", metadataJson: JSON.stringify(dev) }],
+			})
+		).close();
+		const target = { name: "dev-runner", info: { agent_version: "1.2.0" } };
 		const dispatch = { node: node({ package: "devpkg" }), packageVersion: "dev" };
 		expect(await assign({ ...dispatch, target })).toMatchObject({
 			ok: false,

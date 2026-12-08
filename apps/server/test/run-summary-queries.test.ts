@@ -79,6 +79,7 @@ describe("运行摘要的查询次数", () => {
 					}),
 				}),
 				logs,
+				isPurged: async () => false,
 			};
 			const counted = async (runId: string) => {
 				const before = single.queryCount();
