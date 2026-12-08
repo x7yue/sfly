@@ -154,7 +154,7 @@ describe("严格保存：同一处的同一种警告很多", () => {
 	}
 
 	describe("没声明的输入：写的先后和库里取出来的不同", () => {
-		// 名字长短不一，从长到短写；库里取出来是从短到长。
+		// 写的先后和库里取出来的不同。
 		const inputsOf = (extra: string[] = []) =>
 			Object.fromEntries(
 				[...Array.from({ length: 30 }, (_, i) => "y".repeat(30 - i)), ...extra].map((name) => [

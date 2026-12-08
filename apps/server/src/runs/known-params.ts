@@ -108,7 +108,7 @@ export function knownParams(
 }
 
 /**
- * 现在这条路上有哪些子流程的标记，判重的键里用；键的长度和路的长短无关。
+ * 现在这条路上有哪些子流程的标记，判重时用。
  */
 class PathSum {
 	a = 0;
