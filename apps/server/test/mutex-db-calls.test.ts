@@ -33,6 +33,7 @@ const REAL: Registries = {
 		"src/gateway/agent-gateway.ts:{}.session:context.values.get(handshakeExpiredKey)":
 			"没有数据库：握手是否还有效的判断，只读内存",
 		"src/sse/topics.ts:Topics.#listeners": `${LATER}：订阅者（SSE 推送）收到通知后另起读库（void、serial），不等它`,
+		"src/orchestrations/version-check.ts:ErrorLog.error": "没有数据库：写一行日志（请求的 log）",
 		"src/engine/dispatch-hooks.ts:DispatchHooks.*":
 			"测试钩子：生产里不传（control-plane-options.ts 的 dispatchHooks 只有测试给）",
 		"src/orchestrations/document-size.ts:SizeHooks.probe":
