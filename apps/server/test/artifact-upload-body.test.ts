@@ -183,16 +183,12 @@ describe("上传产物：请求体一律按原始字节存，不管 Content-Type
 		};
 		expect(listed.artifacts.find((a) => a.name === name)?.size).toBe(900);
 		const dir = join(cp.dataDir, "artifacts");
-		const runs = await readdir(dir);
 		const sizes: number[] = [];
-		for (const run of runs) {
-			const file = join(dir, run, task.taskId, name);
-			sizes.push(
-				await stat(file).then(
-					(s) => s.size,
-					() => -1,
-				),
-			);
+		for (const run of await readdir(dir)) {
+			const versions = join(dir, run, ".versions", task.taskId);
+			for (const file of await readdir(versions).catch(() => [])) {
+				sizes.push((await stat(join(versions, file))).size);
+			}
 		}
 		expect(sizes).toContain(900);
 	}, 60_000);
@@ -245,11 +241,9 @@ describe("上传产物：并发时存下来的合计不超过上限，不管 Con
 			const recorded = listed.artifacts.reduce((sum, a) => sum + a.size, 0);
 			expect(recorded).toBe(798);
 			// 磁盘上的字节数也是 798（记下的和存下的不会不一致）。
-			const dir = join(cp.dataDir, "artifacts", runId, task.taskId);
+			const dir = join(cp.dataDir, "artifacts", runId, ".versions", task.taskId);
 			let onDisk = 0;
-			for (const name of await readdir(dir)) {
-				if (!name.startsWith(".")) onDisk += (await stat(join(dir, name))).size;
-			}
+			for (const name of await readdir(dir)) onDisk += (await stat(join(dir, name))).size;
 			expect(onDisk).toBe(798);
 			expect(recorded).toBeLessThanOrEqual(LIMIT);
 		},
