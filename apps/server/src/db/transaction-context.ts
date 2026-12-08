@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFileSync } from "node:fs";
 import pg from "pg";
+import { AuthBorrowGate, type GateTicket } from "./auth-gate.js";
 
 /**
  * 事务上下文的探测（#455 第 1 项第 1 步，docs/ARCHITECTURE.md §6.10「事务进行中向连接池要连接」）：事务回调正在执行时，同一个异步上下文
@@ -136,6 +137,14 @@ export class BorrowTimeoutError extends Error {
 	}
 }
 
+export class BorrowBusyError extends BorrowTimeoutError {
+	constructor() {
+		super();
+		this.name = "BorrowBusyError";
+		this.message = "borrow slots are full";
+	}
+}
+
 /** 沿着 `cause` 找 {@link BorrowTimeoutError}（drizzle 把底层的错误包了一层）。 */
 export function isBorrowTimeout(error: unknown): boolean {
 	for (let e: unknown = error; e instanceof Error; e = e.cause) {
@@ -144,17 +153,34 @@ export function isBorrowTimeout(error: unknown): boolean {
 	return false;
 }
 
+export interface BorrowGuard {
+	gate: AuthBorrowGate;
+	signal?: AbortSignal;
+	claim?(client: pg.PoolClient, ticket: GateTicket): void;
+}
+
 /** `withBorrowLimit` 的范围：`work` 结束时 `active` 变成 false。 */
 interface BorrowScope {
 	ms: number;
 	active: boolean;
+	guard?: BorrowGuard;
 }
 
 const borrowScopes = new AsyncLocalStorage<BorrowScope>();
 
 /** 范围内要连接拿不到时以 {@link BorrowTimeoutError} 失败。 */
-export async function withBorrowLimit<T>(ms: number, work: () => Promise<T>): Promise<T> {
-	const scope: BorrowScope = { ms, active: true };
+export async function withBorrowLimit<T>(
+	ms: number,
+	work: () => Promise<T>,
+	guard?: AuthBorrowGate | BorrowGuard,
+): Promise<T> {
+	const scope: BorrowScope = {
+		ms,
+		active: true,
+		...(guard === undefined
+			? {}
+			: { guard: guard instanceof AuthBorrowGate ? { gate: guard } : guard }),
+	};
 	try {
 		return await borrowScopes.run(scope, work);
 	} finally {
@@ -169,38 +195,116 @@ function limitedConnect(
 	connect: (...a: any[]) => any,
 	// biome-ignore lint/suspicious/noExplicitAny: 同上
 	args: any[],
+	guard?: BorrowGuard,
 	// biome-ignore lint/suspicious/noExplicitAny: 同上
 ): any {
 	const callback =
 		typeof args[0] === "function" ? (args[0] as (...a: unknown[]) => void) : undefined;
+	let ticket: GateTicket | undefined;
+	if (guard) {
+		if (!guard.signal?.aborted) ticket = guard.gate.place();
+		if (ticket === undefined) {
+			const refusal = guard.signal?.aborted ? guard.signal.reason : new BorrowBusyError();
+			if (callback) {
+				queueMicrotask(() => callback(refusal, undefined, () => {}));
+				return undefined;
+			}
+			return Promise.reject(refusal);
+		}
+	}
 	let settled = false;
 	let timer: NodeJS.Timeout | undefined;
+	let onAbort: (() => void) | undefined;
 	const finish = (): boolean => {
 		if (settled) return false;
 		settled = true;
 		clearTimeout(timer);
+		if (onAbort) guard?.signal?.removeEventListener("abort", onAbort);
 		return true;
+	};
+	const claimed = (client: pg.PoolClient): Error | undefined => {
+		if (!ticket) return undefined;
+		const mine = ticket;
+		try {
+			guard?.claim?.(client, mine);
+		} catch (error) {
+			mine.settle();
+			client.release(true);
+			return error as Error;
+		}
+		const release = client.release.bind(client) as (error?: Error | boolean) => void;
+		client.release = (error?: Error | boolean) => {
+			mine.settle();
+			release(error);
+		};
+		return undefined;
 	};
 	if (callback) {
 		timer = setTimeout(() => {
 			if (finish()) callback(new BorrowTimeoutError(), undefined, () => {});
 		}, ms);
-		connect((error: Error | undefined, client: pg.PoolClient | undefined, done: () => void) => {
-			if (finish()) callback(error, client, done);
-			else if (!error) done();
-		});
+		if (guard?.signal) {
+			onAbort = () => {
+				if (finish()) callback(guard.signal?.reason, undefined, () => {});
+			};
+			guard.signal.addEventListener("abort", onAbort, { once: true });
+		}
+		let answered = false;
+		try {
+			connect((error: Error | undefined, client: pg.PoolClient | undefined, done: () => void) => {
+				answered = true;
+				if (error || !client) {
+					ticket?.settle();
+					if (finish()) callback(error, client, done);
+					return;
+				}
+				if (!finish()) {
+					ticket?.settle();
+					done();
+					return;
+				}
+				const refused = claimed(client);
+				if (refused) callback(refused, undefined, () => {});
+				else callback(undefined, client, ticket ? client.release : done);
+			});
+		} catch (error) {
+			if (answered) throw error;
+			ticket?.settle();
+			if (finish()) callback(error as Error, undefined, () => {});
+		}
 		return undefined;
 	}
 	return new Promise<pg.PoolClient>((resolve, reject) => {
 		timer = setTimeout(() => {
 			if (finish()) reject(new BorrowTimeoutError());
 		}, ms);
-		(connect() as Promise<pg.PoolClient>).then(
+		if (guard?.signal) {
+			onAbort = () => {
+				if (finish()) reject(guard.signal?.reason);
+			};
+			guard.signal.addEventListener("abort", onAbort, { once: true });
+		}
+		let attempt: Promise<pg.PoolClient>;
+		try {
+			attempt = connect() as Promise<pg.PoolClient>;
+		} catch (error) {
+			ticket?.settle();
+			if (finish()) reject(error);
+			return;
+		}
+		attempt.then(
 			(client) => {
-				if (finish()) resolve(client);
-				else client.release();
+				if (!finish()) {
+					ticket?.settle();
+					client.release();
+					return;
+				}
+				const refused = claimed(client);
+				if (refused) reject(refused);
+				else resolve(client);
 			},
 			(error: unknown) => {
+				ticket?.settle();
 				if (finish()) reject(error);
 			},
 		);
@@ -233,7 +337,7 @@ export class CheckedPool extends pg.Pool {
 		// biome-ignore lint/suspicious/noExplicitAny: 同上
 		const connect = (...a: any[]) => (super.connect as (...b: any[]) => any)(...a);
 		const scope = borrowScopes.getStore();
-		return scope?.active ? limitedConnect(scope.ms, connect, args) : connect(...args);
+		return scope?.active ? limitedConnect(scope.ms, connect, args, scope.guard) : connect(...args);
 	}
 }
 

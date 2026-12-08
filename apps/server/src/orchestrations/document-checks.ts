@@ -6,7 +6,7 @@ import {
 	packageKey,
 } from "@sfly/orchestration";
 import { DEV_VERSION, type StoredOrchestrationDocument } from "@sfly/schema";
-import { agentsInProject } from "../agents/project-agents.js";
+import { agentNames } from "../agents/project-agents.js";
 import type { Db, Tx } from "../db/database.js";
 import { registeredBots } from "../feishu/bot-checks.js";
 import { findPackageVersion } from "../packages/package-repository.js";
@@ -39,7 +39,7 @@ async function packageCatalogFor(
 
 /** 这个项目里注册过的全部 Agent（不论是否在线）：别的项目的 Agent 和没有注册过一样。 */
 async function registeredAgents(db: Db | Tx, project: ProjectId): Promise<Set<string>> {
-	return new Set((await agentsInProject(db, project)).map((r) => r.name));
+	return new Set(await agentNames(db, project));
 }
 
 /**

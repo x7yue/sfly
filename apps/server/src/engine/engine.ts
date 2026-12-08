@@ -18,7 +18,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Actor } from "../actor.js";
 import type { ClockOffset } from "../agents/agent-clock.js";
 import type { AgentConnection } from "../agents/agent-hub.js";
-import { agentsInProject } from "../agents/project-agents.js";
+import { agentStates } from "../agents/project-agents.js";
 import type { Tx } from "../db/database.js";
 import { engineTransaction } from "../db/engine-waits.js";
 import {
@@ -563,7 +563,7 @@ export class Engine implements AgentSessionHandler {
 					);
 					return;
 				}
-				if ((await agentsInProject(step.tx, run.projectId, [agentName])).length === 0) {
+				if ((await agentStates(step.tx, run.projectId, [agentName])).length === 0) {
 					await this.#failUnstarted(
 						step,
 						base,

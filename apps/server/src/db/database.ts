@@ -97,13 +97,15 @@ export function databaseOn(pool: CheckedPool): Db {
 	return trackTransactions(drizzle(pool, { schema }));
 }
 
+export const DB_POOL_MAX = 10;
+
 export function openDatabase(
 	url: string,
 	onError: (error: Error) => void,
 	migrationsFolder: string = defaultMigrationsDir,
 	options: OpenDatabaseOptions = {},
 ): Database {
-	const pool = new CheckedPool({ connectionString: url, max: 10 });
+	const pool = new CheckedPool({ connectionString: url, max: DB_POOL_MAX });
 	let ended: Promise<void> | undefined;
 	/** 结束连接池（只结束一次：第二次调用 `pool.end()` 会拒绝）；结束之后拿连接、执行语句都立刻失败。 */
 	const endPool = (): Promise<void> => {

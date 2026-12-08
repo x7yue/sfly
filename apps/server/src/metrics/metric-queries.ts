@@ -15,7 +15,7 @@ import {
 	sortedLabels,
 } from "@sfly/schema";
 import { and, asc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import { agentsInProject } from "../agents/project-agents.js";
+import { agentSlots } from "../agents/project-agents.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import { metricSeries, orchestrationVersions, runs, tasks } from "../db/schema.js";
@@ -617,7 +617,7 @@ export class MetricQueries {
 			...new Set(rows.filter(executing).map((t) => t.agentName as string)),
 		].sort();
 		// 槽位数取运行所在的项目里的 Agent：别的项目的 Agent 和没有注册过一样（ADR 0029）。
-		const agentRows = await agentsInProject(this.deps.db, run.projectId, agentNames);
+		const agentRows = await agentSlots(this.deps.db, run.projectId, agentNames);
 		const onAgents =
 			agentNames.length === 0
 				? []
@@ -643,7 +643,7 @@ export class MetricQueries {
 			concurrency: timeline.occupancy(intervals(rows)),
 			agents: agentNames.map((name) => ({
 				name,
-				slots: agentRows.find((a) => a.name === name)?.info.slots ?? null,
+				slots: agentRows.find((a) => a.name === name)?.slots ?? null,
 				occupancy: timeline.occupancy(intervals(onAgents.filter((t) => t.agentName === name))),
 			})),
 		};
