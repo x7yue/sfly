@@ -89,7 +89,7 @@ describe("无效的握手被拒绝，同一条连接上的其它流照常工作"
 		await publishPackage(cp, "stub", "1.0.0", { echo: [] });
 	});
 	afterEach(async () => {
-		// 先取消还开着的流再销毁连接，测试失败时清理也能正常结束。
+		// 测试失败时也能结束清理。
 		for (const stream of streams.splice(0)) {
 			if (!stream.closed) stream.close(http2Constants.NGHTTP2_CANCEL);
 		}
@@ -147,14 +147,6 @@ describe("无效的握手被拒绝，同一条连接上的其它流照常工作"
 		await eventually(() => expect(received.map((m) => m.body.case)).toContain("assign"));
 		const assign = received.find((m) => m.body.case === "assign");
 		const taskId = (assign?.body.value as { taskId: string }).taskId;
-		sibling.write(
-			message({
-				body: {
-					case: "heartbeat",
-					value: { runningTasks: [{ taskId, attempt: 1, started: false }] },
-				},
-			}),
-		);
 		await eventually(async () => expect(await lease(taskId)).toBeGreaterThan(0));
 
 		// 对照：一条合法的入站消息被处理后，计数会增加。
@@ -191,12 +183,11 @@ describe("无效的握手被拒绝，同一条连接上的其它流照常工作"
 		violator.write(
 			Buffer.concat([helloMessage("agent-b", token ?? "", clock.now()), Buffer.from([7, 7])]),
 		);
-		// 流没有按时关闭时不再等，直接判失败。
+		// 流没有按时关闭时不再等，直接判失败，清理交给 afterEach。
 		const closedInTime = await Promise.race([
 			closed.then(() => true),
 			new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000)),
 		]);
-		if (!closedInTime) violator.destroy();
 
 		expect(decodes.inbound).toBe(decodedBefore);
 		expect(closedInTime).toBe(true);
