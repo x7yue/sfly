@@ -7,9 +7,15 @@ export interface ReaperConnection {
 	close(): void;
 }
 
+/** 一次建连：从开始建连起就能取消；取消之后 `connection` 要结清（失败，或者给出已关闭的连接）。 */
+export interface ReaperAttempt {
+	connection: Promise<ReaperConnection>;
+	cancel(): void;
+}
+
 export interface OrphanReaperOptions {
 	gate: AuthBorrowGate;
-	open: () => Promise<ReaperConnection>;
+	open: () => ReaperAttempt;
 	now?: () => number;
 	timers?: DbTimers;
 	onLog?: (message: string) => void;
@@ -30,23 +36,40 @@ export const ORPHAN_REAPER_DEFAULTS = {
 	answeredErrorRounds: 60,
 } as const;
 
-export function reaperConnection(connectionString: string): () => Promise<ReaperConnection> {
-	return async () => {
+/**
+ * 数据库恢复应答之后，遗留的连接最迟在这段时间（毫秒）内清完。组成：
+ * 专用连接重连的退避封顶（`reconnectMaxMs`）+ 两轮核对（每轮 = 一个间隔 `intervalMs` + 一条语句的时限 `statementMs`：
+ * 第一轮核出已退出的，第二轮处理结束请求之后才退出的）+ 100 毫秒的余量。
+ */
+export const ORPHAN_RECOVERY_BOUND_MS =
+	ORPHAN_REAPER_DEFAULTS.reconnectMaxMs +
+	2 * (ORPHAN_REAPER_DEFAULTS.intervalMs + ORPHAN_REAPER_DEFAULTS.statementMs) +
+	100;
+
+export function reaperConnection(connectionString: string): () => ReaperAttempt {
+	return () => {
 		const client = new pg.Client({ connectionString });
 		client.on("error", () => {});
+		let closed = false;
 		const close = (): void => {
+			if (closed) return;
+			closed = true;
 			const stream = (client as unknown as { connection?: { stream?: { destroy(): void } } })
 				.connection?.stream;
 			if (stream) stream.destroy();
 			else void client.end().catch(() => {});
 		};
-		try {
-			await client.connect();
-		} catch (error) {
-			close();
-			throw error;
-		}
-		return { query: client.query.bind(client) as ReaperConnection["query"], close };
+		const connection = client.connect().then(
+			(): ReaperConnection => ({
+				query: client.query.bind(client) as ReaperConnection["query"],
+				close,
+			}),
+			(error: unknown) => {
+				close();
+				throw error;
+			},
+		);
+		return { connection, cancel: close };
 	};
 }
 
@@ -65,7 +88,7 @@ function answeredByServer(error: unknown): boolean {
 
 export class OrphanReaper {
 	readonly #gate: AuthBorrowGate;
-	readonly #open: () => Promise<ReaperConnection>;
+	readonly #open: () => ReaperAttempt;
 	readonly #now: () => number;
 	readonly #timers: DbTimers;
 	readonly #log: (message: string) => void;
@@ -83,7 +106,9 @@ export class OrphanReaper {
 	readonly #unwatch: () => void;
 	readonly #unverifiable = new Map<number, number>();
 	readonly #stuck = new Map<number, number>();
+	readonly #pinned = new WeakMap<Orphan, string>();
 	#connection: ReaperConnection | undefined;
+	#attempt: ReaperAttempt | undefined;
 	#backoff = 0;
 	#closed = false;
 	#loop: Promise<void> | undefined;
@@ -153,6 +178,7 @@ export class OrphanReaper {
 	}
 
 	#drop(): void {
+		this.#attempt?.cancel();
 		this.#connection?.close();
 		this.#connection = undefined;
 	}
@@ -183,23 +209,29 @@ export class OrphanReaper {
 			return this.#backoff;
 		};
 		if (this.#connection === undefined) {
-			const attempt = Promise.resolve().then(this.#open);
-			const opened = await this.#within(attempt);
-			if (opened.kind === "silent")
-				attempt.then(
-					(late) => late.close(),
-					() => {},
-				);
+			let attempt: ReaperAttempt;
+			try {
+				attempt = this.#open();
+			} catch {
+				return lost();
+			}
+			this.#attempt = attempt;
+			const opened = await this.#within(attempt.connection);
 			if (opened.kind === "value") {
+				this.#attempt = undefined;
 				if (this.#closed) {
 					opened.value.close();
 					return intervalMs;
 				}
 				this.#connection = opened.value;
 			} else {
-				if (opened.kind === "error") {
-					if (answeredByServer(opened.error)) return this.#unanswered(orphans, lost());
-				}
+				// 这次建连没有成功：取消它并等它结清，下一次才开始；建连的错误不算核实。
+				attempt.cancel();
+				await attempt.connection.then(
+					(late) => late.close(),
+					() => {},
+				);
+				this.#attempt = undefined;
 				return lost();
 			}
 		}
@@ -207,7 +239,7 @@ export class OrphanReaper {
 		const pids = orphans.map((o) => o.pid);
 		const seen = await this.#within(
 			connection.query(
-				"select pid from pg_stat_activity where pid = any($1::int[]) and backend_type = 'client backend' and datname = current_database()",
+				"select pid, extract(epoch from backend_start)::text as started from pg_stat_activity where pid = any($1::int[]) and backend_type = 'client backend' and datname = current_database()",
 				[pids],
 			),
 		);
@@ -217,11 +249,19 @@ export class OrphanReaper {
 			return lost();
 		}
 		this.#backoff = 0;
-		const alive = new Set(seen.value.rows.map((row) => Number(row.pid)));
-		const due: Orphan[] = [];
+		const current = new Map(seen.value.rows.map((row) => [Number(row.pid), String(row.started)]));
+		const due: Array<{ orphan: Orphan; started: string }> = [];
 		for (const orphan of orphans) {
 			this.#unverifiable.delete(orphan.pid);
-			if (!alive.has(orphan.pid)) {
+			const now = current.get(orphan.pid);
+			if (now === undefined) {
+				this.#forget(orphan.pid);
+				continue;
+			}
+			// 没有标识的以第一次核到的为准；标识对不上的不动。
+			const known = orphan.started ?? this.#pinned.get(orphan);
+			if (known === undefined) this.#pinned.set(orphan, now);
+			else if (known !== now) {
 				this.#forget(orphan.pid);
 				continue;
 			}
@@ -233,18 +273,20 @@ export class OrphanReaper {
 				}
 			}
 			if (this.#now() - orphan.destroyedAt >= this.#settings.statementMs + this.#settings.graceMs) {
-				due.push(orphan);
+				due.push({ orphan, started: now });
 			}
 		}
 		if (due.length > 0) {
 			const ended = await this.#within(
-				connection.query("select pg_terminate_backend(pid) from unnest($1::int[]) as pid", [
-					due.map((o) => o.pid),
-				]),
+				connection.query(
+					"select pg_terminate_backend(a.pid) from pg_stat_activity a join unnest($1::int[], $2::text[]) as want(pid, started) on want.pid = a.pid where a.backend_type = 'client backend' and a.datname = current_database() and extract(epoch from a.backend_start)::text = want.started",
+					[due.map((d) => d.orphan.pid), due.map((d) => d.started)],
+				),
 			);
 			if (ended.kind === "silent") return lost();
 			if (ended.kind === "error" && !answeredByServer(ended.error)) return lost();
-			for (const orphan of due) if (!this.#stuck.has(orphan.pid)) this.#stuck.set(orphan.pid, 0);
+			for (const { orphan } of due)
+				if (!this.#stuck.has(orphan.pid)) this.#stuck.set(orphan.pid, 0);
 		}
 		return intervalMs;
 	}

@@ -19,6 +19,13 @@ export class AuthAborted extends Error {
 	}
 }
 
+/** 认证每一步的默认等待：借连接、单条语句、收尾的余量。认证和容量推算都读这一处。 */
+export const DEFAULT_AUTH_WAITS = {
+	borrowMs: 250,
+	statementMs: 250,
+	epsilonMs: 235,
+} as const;
+
 export interface AuthTransactionOptions {
 	deadline: number;
 	gate: AuthBorrowGate;
@@ -60,6 +67,8 @@ interface RunState {
 	finished: boolean;
 	released: boolean;
 	held?: { client: pg.PoolClient; ticket: GateTicket };
+	/** 连接的标识，开始事务时取到。 */
+	backendStarted?: string;
 	controller: AbortController;
 }
 
@@ -82,9 +91,11 @@ export class AuthCheck {
 		const remaining = run.options.deadline - clock(run.options);
 		if (stoppedOf(run.state) || remaining < 1) throw new AuthAborted();
 		this.#limit = Math.max(1, Math.floor(Math.min(run.options.statementMs, remaining)));
-		await run.tx.execute(
-			sql`select case when current_setting('transaction_timeout', true) is null then null else set_config('transaction_timeout', ${`${Math.ceil(remaining)}ms`}, true) end, set_config('lock_timeout', ${`${this.#limit}ms`}, true), set_config('statement_timeout', ${`${this.#limit}ms`}, true)`,
+		const { rows } = await run.tx.execute<{ started: string | null }>(
+			sql`select case when current_setting('transaction_timeout', true) is null then null else set_config('transaction_timeout', ${`${Math.ceil(remaining)}ms`}, true) end, set_config('lock_timeout', ${`${this.#limit}ms`}, true), set_config('statement_timeout', ${`${this.#limit}ms`}, true), (select extract(epoch from backend_start)::text from pg_stat_activity where pid = pg_backend_pid()) as started`,
 		);
+		const started = rows[0]?.started;
+		if (typeof started === "string") run.state.backendStarted = started;
 	}
 
 	async step(): Promise<void> {
@@ -134,7 +145,7 @@ export async function authTransaction<T>(
 		if (state.held === undefined || state.released) return;
 		const { client, ticket } = state.held;
 		const pid = (client as unknown as { processID?: number | null }).processID;
-		if (typeof pid === "number") gate.addOrphan(pid, clock(options));
+		if (typeof pid === "number") gate.addOrphan(pid, clock(options), state.backendStarted);
 		destroyConnection(client);
 		ticket.settle();
 	};

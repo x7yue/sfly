@@ -249,21 +249,29 @@ function limitedConnect(
 			};
 			guard.signal.addEventListener("abort", onAbort, { once: true });
 		}
-		connect((error: Error | undefined, client: pg.PoolClient | undefined, done: () => void) => {
-			if (error || !client) {
-				ticket?.settle();
-				if (finish()) callback(error, client, done);
-				return;
-			}
-			if (!finish()) {
-				ticket?.settle();
-				done();
-				return;
-			}
-			const refused = claimed(client);
-			if (refused) callback(refused, undefined, () => {});
-			else callback(undefined, client, ticket ? client.release : done);
-		});
+		let answered = false;
+		try {
+			connect((error: Error | undefined, client: pg.PoolClient | undefined, done: () => void) => {
+				answered = true;
+				if (error || !client) {
+					ticket?.settle();
+					if (finish()) callback(error, client, done);
+					return;
+				}
+				if (!finish()) {
+					ticket?.settle();
+					done();
+					return;
+				}
+				const refused = claimed(client);
+				if (refused) callback(refused, undefined, () => {});
+				else callback(undefined, client, ticket ? client.release : done);
+			});
+		} catch (error) {
+			if (answered) throw error;
+			ticket?.settle();
+			if (finish()) callback(error as Error, undefined, () => {});
+		}
 		return undefined;
 	}
 	return new Promise<pg.PoolClient>((resolve, reject) => {
@@ -276,7 +284,15 @@ function limitedConnect(
 			};
 			guard.signal.addEventListener("abort", onAbort, { once: true });
 		}
-		(connect() as Promise<pg.PoolClient>).then(
+		let attempt: Promise<pg.PoolClient>;
+		try {
+			attempt = connect() as Promise<pg.PoolClient>;
+		} catch (error) {
+			ticket?.settle();
+			if (finish()) reject(error);
+			return;
+		}
+		attempt.then(
 			(client) => {
 				if (!finish()) {
 					ticket?.settle();

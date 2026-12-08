@@ -7,6 +7,8 @@ export interface GateTicket {
 export interface Orphan {
 	pid: number;
 	destroyedAt: number;
+	/** 连接的标识，核对时用；登记时没取到就是 undefined。 */
+	started?: string;
 }
 
 export interface DbTimers {
@@ -47,8 +49,8 @@ export class AuthBorrowGate {
 		};
 	}
 
-	addOrphan(pid: number, destroyedAt: number): void {
-		this.#orphans.set(pid, { pid, destroyedAt });
+	addOrphan(pid: number, destroyedAt: number, started?: string): void {
+		this.#orphans.set(pid, { pid, destroyedAt, ...(started === undefined ? {} : { started }) });
 		for (const watcher of this.#watchers) watcher();
 	}
 

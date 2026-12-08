@@ -368,4 +368,169 @@ describe("借用连接", () => {
 		expect((failure as Error).message).toBe("pool is broken");
 		expect(gate.outstanding).toBe(0);
 	});
+	describe("借用的结局", () => {
+		const settleTimer = (ms: number): Promise<void> =>
+			new Promise((resolve) => setTimeout(resolve, ms));
+		const fakeClient = () => {
+			const release = vi.fn();
+			return { client: { release } as unknown as pg.PoolClient, release };
+		};
+		const borrowAgain = async (pool: pg.Pool, gate: AuthBorrowGate): Promise<void> => {
+			vi.restoreAllMocks();
+			const client = await withBorrowLimit(500, () => pool.connect(), gate);
+			expect(gate.outstanding).toBe(1);
+			client.release();
+			expect(gate.outstanding).toBe(0);
+		};
+		// 回调写法：返回每次通知的错误，第一次通知到达时 resolve。
+		const callbackBorrow = (pool: pg.Pool, gate: AuthBorrowGate, ms: number) => {
+			const notices: Array<Error | undefined> = [];
+			let first!: () => void;
+			const arrived = new Promise<void>((resolve) => {
+				first = resolve;
+			});
+			const run = withBorrowLimit(
+				ms,
+				async () => {
+					pool.connect((error) => {
+						notices.push(error);
+						first();
+					});
+					await arrived;
+				},
+				gate,
+			);
+			return { notices, run };
+		};
+
+		it("回调写法同步抛错时通知一次，占位归零，之后还能借", async () => {
+			const { pool } = open(1);
+			const gate = new AuthBorrowGate(1);
+			const failure = new Error("connect threw");
+			vi.spyOn(pg.Pool.prototype, "connect").mockImplementationOnce(() => {
+				throw failure;
+			});
+			const { notices, run } = callbackBorrow(pool, gate, 30);
+			await run;
+			expect(gate.outstanding).toBe(0);
+			await settleTimer(120);
+			expect(notices).toEqual([failure]);
+			expect(gate.outstanding).toBe(0);
+			await borrowAgain(pool, gate);
+		});
+
+		it("回调写法异步失败时通知一次，占位归零，之后还能借", async () => {
+			const { pool } = open(1);
+			const gate = new AuthBorrowGate(1);
+			const failure = new Error("connect failed");
+			vi.spyOn(pg.Pool.prototype, "connect").mockImplementationOnce(((
+				callback: (error: Error | undefined, client: undefined, done: () => void) => void,
+			) => {
+				queueMicrotask(() => callback(failure, undefined, () => {}));
+			}) as never);
+			const { notices, run } = callbackBorrow(pool, gate, 30);
+			await run;
+			await settleTimer(120);
+			expect(notices).toEqual([failure]);
+			expect(gate.outstanding).toBe(0);
+			await borrowAgain(pool, gate);
+		});
+
+		it("回调写法迟到的连接被放弃时通知一次，占位在它到达后归零，之后还能借", async () => {
+			const { pool } = open(1);
+			const gate = new AuthBorrowGate(1);
+			const { client, release } = fakeClient();
+			const done = vi.fn();
+			let deliver: (() => void) | undefined;
+			vi.spyOn(pg.Pool.prototype, "connect").mockImplementationOnce(((
+				callback: (error: Error | undefined, client: pg.PoolClient, done: () => void) => void,
+			) => {
+				deliver = () => callback(undefined, client, done);
+			}) as never);
+			const { notices, run } = callbackBorrow(pool, gate, 30);
+			await run;
+			expect(notices).toHaveLength(1);
+			expect(notices[0]).toBeInstanceOf(BorrowTimeoutError);
+			expect(gate.outstanding).toBe(1);
+			deliver?.();
+			expect(gate.outstanding).toBe(0);
+			expect(done).toHaveBeenCalledTimes(1);
+			expect(release).not.toHaveBeenCalled();
+			await settleTimer(60);
+			expect(notices).toHaveLength(1);
+			await borrowAgain(pool, gate);
+		});
+
+		it("承诺写法同步抛错时通知一次，占位归零，之后还能借", async () => {
+			const { pool } = open(1);
+			const gate = new AuthBorrowGate(1);
+			const failure = new Error("connect threw");
+			vi.spyOn(pg.Pool.prototype, "connect").mockImplementationOnce(() => {
+				throw failure;
+			});
+			const notices: unknown[] = [];
+			const started = performance.now();
+			await withBorrowLimit(
+				2_000,
+				async () => {
+					await pool.connect();
+				},
+				gate,
+			).catch((error: unknown) => notices.push(error));
+			expect(performance.now() - started).toBeLessThan(1_000);
+			expect(gate.outstanding).toBe(0);
+			await settleTimer(60);
+			expect(notices).toEqual([failure]);
+			await borrowAgain(pool, gate);
+		});
+
+		it("承诺写法异步失败时通知一次，占位归零，之后还能借", async () => {
+			const { pool } = open(1);
+			const gate = new AuthBorrowGate(1);
+			const failure = new Error("connect failed");
+			vi.spyOn(pg.Pool.prototype, "connect").mockRejectedValueOnce(failure);
+			const notices: unknown[] = [];
+			await withBorrowLimit(
+				30,
+				async () => {
+					await pool.connect();
+				},
+				gate,
+			).catch((error: unknown) => notices.push(error));
+			expect(gate.outstanding).toBe(0);
+			await settleTimer(120);
+			expect(notices).toEqual([failure]);
+			await borrowAgain(pool, gate);
+		});
+
+		it("承诺写法迟到的连接被放弃时通知一次，占位在它到达后归零，之后还能借", async () => {
+			const { pool } = open(1);
+			const gate = new AuthBorrowGate(1);
+			const { client, release } = fakeClient();
+			let deliver: (() => void) | undefined;
+			vi.spyOn(pg.Pool.prototype, "connect").mockImplementationOnce(
+				() =>
+					new Promise<pg.PoolClient>((resolve) => {
+						deliver = () => resolve(client);
+					}) as never,
+			);
+			const notices: unknown[] = [];
+			await withBorrowLimit(
+				30,
+				async () => {
+					await pool.connect();
+				},
+				gate,
+			).catch((error: unknown) => notices.push(error));
+			expect(notices).toHaveLength(1);
+			expect(notices[0]).toBeInstanceOf(BorrowTimeoutError);
+			expect(gate.outstanding).toBe(1);
+			deliver?.();
+			await eventually(() => expect(gate.outstanding).toBe(0));
+			expect(release).toHaveBeenCalledTimes(1);
+			await settleTimer(60);
+			expect(notices).toHaveLength(1);
+			await borrowAgain(pool, gate);
+		});
+	});
 });

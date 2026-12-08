@@ -484,7 +484,7 @@ describe("认证的数据库访问", () => {
 	});
 
 	describe("到期时", () => {
-		it("还在执行的语句不再等：认证立刻结束，连接销毁，记录成遗留连接", async () => {
+		it("认证到期后请求结束", async () => {
 			const { db, pool } = open(2);
 			const gate = new AuthBorrowGate(2);
 			let pid = 0;
