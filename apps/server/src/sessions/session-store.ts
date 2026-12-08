@@ -148,6 +148,7 @@ export class SessionStore extends SessionEvents {
 		const id = randomUUID();
 		const now = this.deps.clock.now();
 		return this.deps.db.transaction(async (tx) => {
+			await this.#limitLockWait(tx);
 			const [row] = await tx
 				.insert(sessions)
 				.values({
@@ -204,6 +205,7 @@ export class SessionStore extends SessionEvents {
 			const now = this.deps.clock.now();
 			const attempt = (forceQueue: boolean) =>
 				this.deps.db.transaction(async (tx) => {
+					await this.#limitLockWait(tx);
 					const queue = forceQueue || (await occupied(tx, input.project, id));
 					const [row] = await tx
 						.insert(sessions)
@@ -667,6 +669,7 @@ export class SessionStore extends SessionEvents {
 		grants: SessionGrants,
 	): Promise<"replaced" | "unchanged" | "ended"> {
 		return this.deps.db.transaction(async (tx) => {
+			await this.#limitLockWait(tx);
 			await lockGrantTargets(tx, session.projectId, grants);
 			const locked = await lockSession(tx, session.id);
 			if (locked.status === "ended") return "ended" as const;
@@ -688,6 +691,7 @@ export class SessionStore extends SessionEvents {
 		change: GrantChange,
 	): Promise<"changed" | "unchanged" | "ended" | "limit"> {
 		return this.deps.db.transaction(async (tx) => {
+			await this.#limitLockWait(tx);
 			if (change.add) {
 				await lockGrantTargets(tx, session.projectId, grantsWith(change.kind, change.item));
 			}

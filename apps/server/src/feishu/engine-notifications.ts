@@ -91,10 +91,7 @@ export class EngineNotifications {
 		this.deps.onError(error, runId);
 	}
 
-	/**
-	 * 事务提交之前的最后一步：先取全部要入队的消息引用的行（运行在前、任务在后），再按机器人的键从小到大逐条入队，
-	 * 同一个机器人的几条保持原来的先后。每条在自己的保存点里：这一条出错时回到保存点、记一条日志，其余照常。
-	 */
+	/** 先取全部引用的行（运行在前、任务在后），最后才入队；一条出错只影响它自己。 */
 	async #flush(step: Step): Promise<void> {
 		const outbox = [...step.notifications.outbox].sort((a, b) =>
 			compareKeys(botKey(a.message.project, a.bot), botKey(b.message.project, b.bot)),
@@ -123,7 +120,6 @@ export class EngineNotifications {
 	}
 }
 
-/** 按字符串的码点次序比较（和数据库的排序规则无关，各处得到同一个次序）。 */
 function compareKeys(a: string, b: string): number {
 	return a < b ? -1 : a > b ? 1 : 0;
 }

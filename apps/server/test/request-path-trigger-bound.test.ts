@@ -1,5 +1,4 @@
-// 触发运行遇到别的写没有做完：会话令牌的触发和普通用户的触发同样及时结束（#1185）。
-// 其它写请求等的时间调得很长、触发等的时间调得很短：两种触发都按短的那个回 503，没有哪一种等得更久。
+// 触发运行遇到别的写没有做完：会话令牌的触发和普通用户的触发都回 503，没有创建运行；放开之后都能成功（#1185）。
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
@@ -10,6 +9,7 @@ import { startTestControlPlane, type TestControlPlane } from "./support/test-con
 
 const TRIGGER_LIMIT_MS = 1_000;
 const WRITE_LIMIT_MS = 5_000;
+const TRIGGER_LIMIT_SHOWN = "1s";
 
 const DOCUMENT = {
 	default_agent: "agent-a",
@@ -27,7 +27,7 @@ const DOCUMENT = {
 	packages: { stub: "1.0.0" },
 };
 
-describe("触发运行：会话令牌和普通用户同样及时", () => {
+describe("触发运行：会话令牌和普通用户的结果一致", () => {
 	let cp: TestControlPlane;
 	let accounts: TestAccounts;
 	let agent: FakeAgent;
@@ -47,6 +47,16 @@ describe("触发运行：会话令牌和普通用户同样及时", () => {
 		locker = new pg.Client({ connectionString: cp.database.url });
 		await locker.connect();
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["v"] });
+		await db.query(
+			`create table probe_lock_timeout (run_id text not null, setting text not null);
+			 create function probe_record() returns trigger language plpgsql as $$
+				begin
+					insert into probe_lock_timeout values (new.id, current_setting('lock_timeout'));
+					return new;
+				end $$;
+			 create trigger probe_runs after insert on runs
+				for each row execute function probe_record()`,
+		);
 		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 4 });
 		const editor = await accounts.user("editor1", { displayName: "小编" });
 		await accounts.member("default", editor, "editor");
@@ -80,24 +90,33 @@ describe("触发运行：会话令牌和普通用户同样及时", () => {
 	it.each([
 		["会话令牌", () => bearer(sessionToken)],
 		["普通用户", () => ({})],
-	])("场景被别的写占着时，%s的触发及时 503，没有创建运行", async (_who, headers) => {
+	])("场景被别的写占着时，%s的触发回 503，没有创建运行", async (_who, headers) => {
 		const before = await runCount();
 		await locker.query("begin");
 		await locker.query("select id from orchestrations where id = $1 for update", [scenarioId]);
 		const started = Date.now();
-		const res = await trigger(headers());
+		let res: Response;
+		try {
+			res = await trigger(headers());
+		} finally {
+			await locker.query("rollback");
+		}
 		const elapsed = Date.now() - started;
-		await locker.query("rollback");
 
 		expect(res.status, await res.clone().text()).toBe(503);
 		expect(((await res.json()) as { error: { code: string } }).error.code).toBe("server_busy");
-		expect(elapsed, "没有及时结束").toBeGreaterThanOrEqual(TRIGGER_LIMIT_MS - 200);
-		expect(elapsed, "等得比触发应有的时间长").toBeLessThan(WRITE_LIMIT_MS - 1_000);
+		expect(elapsed).toBeLessThan(WRITE_LIMIT_MS);
 		expect(await runCount()).toBe(before);
 	});
 
-	it("放开之后两种触发都成功", async () => {
-		expect((await trigger(bearer(sessionToken))).status).toBe(201);
-		expect((await trigger({})).status).toBe(201);
+	it("放开之后两种触发都成功，创建运行的事务里生效的是触发自己的上限", async () => {
+		for (const headers of [bearer(sessionToken), {}]) {
+			const res = await trigger(headers);
+			expect(res.status, await res.clone().text()).toBe(201);
+		}
+		const { rows } = await db.query<{ setting: string }>(
+			"select setting from probe_lock_timeout order by setting",
+		);
+		expect(rows.map((r) => r.setting)).toEqual([TRIGGER_LIMIT_SHOWN, TRIGGER_LIMIT_SHOWN]);
 	});
 });

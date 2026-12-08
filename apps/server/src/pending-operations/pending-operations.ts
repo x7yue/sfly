@@ -120,8 +120,20 @@ type Refusal = {
 	refused: { status: 403 | 404 | 409; code: DecisionRefused["code"]; message: string; row?: Row };
 };
 
+/** 已执行的操作的结果没记上时，隔多久再记一次（毫秒）。 */
+const UNRECORDED_RETRY_MS = 5_000;
+
+/** 原请求已经执行、结果还没有记进库里的操作：结果先留在进程里，记上之后删。 */
+type Unrecorded = {
+	sessionId: string;
+	approverUserId: string | null;
+	outcome: Pick<Row, "status" | "resultStatus" | "outcome">;
+	response: unknown;
+};
+
 export class PendingOperations {
 	#app: FastifyInstance | undefined;
+	readonly #unrecorded = new Map<string, Unrecorded>();
 
 	constructor(
 		private readonly deps: {
@@ -252,79 +264,90 @@ export class PendingOperations {
 			failure = error;
 			summary = { state: "unavailable", reason: "calculation_failed" };
 		}
-		const result = await this.deps.db.transaction(async (tx) => {
-			await this.#limitLockWait(tx);
-			const [session] = await tx
-				.select({ status: sessions.status })
-				.from(sessions)
-				.where(eq(sessions.id, sessionId))
-				.for("no key update");
-			if (session === undefined || session.status === "ended") {
-				throw new PendingOperationRefused(
-					409,
-					"session_ended",
-					"会话已经结束，不能再提交待批准的操作",
-				);
-			}
-			const [same] = await tx
-				.select()
-				.from(pendingOperations)
-				.where(
-					and(
-						eq(pendingOperations.sessionId, sessionId),
-						eq(pendingOperations.requestHash, hash),
-						eq(pendingOperations.status, "pending"),
-					),
-				);
-			if (same !== undefined) return { row: same, event: undefined };
-			const [pending] = await tx
-				.select({ n: count() })
-				.from(pendingOperations)
-				.where(
-					and(eq(pendingOperations.sessionId, sessionId), eq(pendingOperations.status, "pending")),
-				);
-			if ((pending?.n ?? 0) >= PENDING_OPERATIONS_PER_SESSION) {
-				throw new PendingOperationRefused(
-					409,
-					"pending_operations_full",
-					`这个会话已经有 ${PENDING_OPERATIONS_PER_SESSION} 条待批准的操作：先请人处理已有的，再提交新的`,
-				);
-			}
-			const id = randomUUID();
-			const [row] = await tx
-				.insert(pendingOperations)
-				.values({
-					id,
-					projectId: project,
-					sessionId,
-					requestedByUserId: userId,
-					kind: request.kind,
-					method: request.method,
-					path: request.path,
-					bodySealed:
-						request.body == null
-							? null
-							: seal(this.deps.key, bodyAad(id), Buffer.from(JSON.stringify(request.body))),
-					route: request.route,
-					summary,
-					params: request.params,
-					approvedAgents: request.approvedAgents === undefined ? null : [...request.approvedAgents],
-					requestHash: hash,
-					reason: request.reason,
-					status: "pending",
-					createdAt: this.deps.clock.now(),
-					archiveSize: request.archive?.size ?? null,
-				})
-				.returning();
-			if (row === undefined) throw new Error("待批准的操作没有写进去");
-			// 在提交之前改名：改名失败整条不存；提交失败留下的文件由清理删掉（没有对应的操作）。
-			if (request.archive !== undefined) {
-				await this.deps.archives.keep(request.archive, id);
-				markKept();
-			}
-			const event = await this.deps.sessions.recordOperation(tx, sessionId, eventOf(row));
-			return { row, event };
-		});
+		let archivedId: string | undefined;
+		const result = await this.deps.db
+			.transaction(async (tx) => {
+				await this.#limitLockWait(tx);
+				const [session] = await tx
+					.select({ status: sessions.status })
+					.from(sessions)
+					.where(eq(sessions.id, sessionId))
+					.for("no key update");
+				if (session === undefined || session.status === "ended") {
+					throw new PendingOperationRefused(
+						409,
+						"session_ended",
+						"会话已经结束，不能再提交待批准的操作",
+					);
+				}
+				const [same] = await tx
+					.select()
+					.from(pendingOperations)
+					.where(
+						and(
+							eq(pendingOperations.sessionId, sessionId),
+							eq(pendingOperations.requestHash, hash),
+							eq(pendingOperations.status, "pending"),
+						),
+					);
+				if (same !== undefined) return { row: same, event: undefined };
+				const [pending] = await tx
+					.select({ n: count() })
+					.from(pendingOperations)
+					.where(
+						and(
+							eq(pendingOperations.sessionId, sessionId),
+							eq(pendingOperations.status, "pending"),
+						),
+					);
+				if ((pending?.n ?? 0) >= PENDING_OPERATIONS_PER_SESSION) {
+					throw new PendingOperationRefused(
+						409,
+						"pending_operations_full",
+						`这个会话已经有 ${PENDING_OPERATIONS_PER_SESSION} 条待批准的操作：先请人处理已有的，再提交新的`,
+					);
+				}
+				const id = randomUUID();
+				const [row] = await tx
+					.insert(pendingOperations)
+					.values({
+						id,
+						projectId: project,
+						sessionId,
+						requestedByUserId: userId,
+						kind: request.kind,
+						method: request.method,
+						path: request.path,
+						bodySealed:
+							request.body == null
+								? null
+								: seal(this.deps.key, bodyAad(id), Buffer.from(JSON.stringify(request.body))),
+						route: request.route,
+						summary,
+						params: request.params,
+						approvedAgents:
+							request.approvedAgents === undefined ? null : [...request.approvedAgents],
+						requestHash: hash,
+						reason: request.reason,
+						status: "pending",
+						createdAt: this.deps.clock.now(),
+						archiveSize: request.archive?.size ?? null,
+					})
+					.returning();
+				if (row === undefined) throw new Error("待批准的操作没有写进去");
+				// 会话事件先写，改名放在最后：事务没成时不留下归档文件；改名失败整条不存。
+				const event = await this.deps.sessions.recordOperation(tx, sessionId, eventOf(row));
+				if (request.archive !== undefined) {
+					await this.deps.archives.keep(request.archive, id);
+					archivedId = id;
+					markKept();
+				}
+				return { row, event };
+			})
+			.catch(async (error: unknown) => {
+				if (archivedId !== undefined) await this.#dropUncommittedArchive(archivedId);
+				throw error;
+			});
 		if (result.event) this.deps.sessions.announce(sessionId, result.event);
 		if (failure !== undefined && result.event) {
 			// 只记这条操作和出错的种类、说明，不带请求体（可能带着 secret 的原值）。
@@ -335,6 +358,22 @@ export class PendingOperations {
 			});
 		}
 		return { pending_operation: await this.#view(result.row), message: ACCEPTED_MESSAGE };
+	}
+
+	/**
+	 * 归档改名之后事务没成：查得到这条操作就保留；查得到没有这条操作（已知没有提交）就删掉这一次的归档；
+	 * 查不到结果（提交结果不明）时保留，由周期清理按「有没有对应的操作」核对。
+	 */
+	async #dropUncommittedArchive(id: string): Promise<void> {
+		try {
+			const rows = await this.deps.db
+				.select({ id: pendingOperations.id })
+				.from(pendingOperations)
+				.where(eq(pendingOperations.id, id));
+			if (rows.length === 0) await this.deps.archives.remove(id);
+		} catch {
+			// 保留。
+		}
 	}
 
 	/** 一个会话的操作（新的在前）；`status` 给了只列这一种。 */
@@ -433,6 +472,16 @@ export class PendingOperations {
 	): Promise<PendingOperationDecision> {
 		const app = this.#app;
 		if (app === undefined) throw new Error("待批准的操作还没有接上应用（attach）");
+		// 同一个批准人重试一条原请求已经执行、结果还没记上的操作：补记结果，返回已有的结果，原请求不再执行。
+		const known = this.#unrecorded.get(id);
+		if (
+			known !== undefined &&
+			known.sessionId === sessionId &&
+			known.approverUserId === approver.userId
+		) {
+			await this.#settle(id);
+			return this.#decisionOf(sessionId, id, known);
+		}
 		const decided = await this.deps.db.transaction(
 			async (tx): Promise<Refusal | { row: Row; event: PersistedSessionEvent; title: string }> => {
 				await this.#limitLockWait(tx);
@@ -470,15 +519,52 @@ export class PendingOperations {
 			throw await this.#refusal(decided);
 		}
 		const { outcome, response } = await this.#execute(app, decided.row, decided.title, approver);
-		await this.#finish(sessionId, id, outcome);
+		// 原请求已经执行了：结果先留住，再记进库里；记不上也要把已有的结果回给调用方（不回「没有生效」），之后补记。
+		const executed: Unrecorded = {
+			sessionId,
+			approverUserId: approver.userId,
+			outcome,
+			response,
+		};
+		this.#unrecorded.set(id, executed);
+		await this.#settle(id);
 		// 执行过了（成功、失败都不会再执行）：归档删掉。
 		if (decided.row.archiveSize !== null) await this.#removeArchive(id);
+		return this.#decisionOf(sessionId, id, executed);
+	}
+
+	/** 把已执行的操作的结果记进库里（记上就不用留了）；记不上的留在进程里，同一个批准人重试时、和隔一会儿都会再试。不抛。 */
+	async #settle(id: string): Promise<void> {
+		const known = this.#unrecorded.get(id);
+		if (known === undefined) return;
+		try {
+			await this.#finish(known.sessionId, id, known.outcome);
+			this.#unrecorded.delete(id);
+		} catch {
+			// 留着：结果已经确定，隔一会儿再记。
+			const timer = setTimeout(() => void this.#settle(id), UNRECORDED_RETRY_MS);
+			timer.unref();
+		}
+	}
+
+	/** 一条已经执行的操作现在的样子和这一次的响应：库里的行（记不上时用留住的结果盖在上面）。 */
+	async #decisionOf(
+		sessionId: string,
+		id: string,
+		known: Unrecorded,
+	): Promise<PendingOperationDecision> {
 		const [row] = await this.deps.db
 			.select()
 			.from(pendingOperations)
-			.where(eq(pendingOperations.id, id));
+			.where(and(eq(pendingOperations.id, id), eq(pendingOperations.sessionId, sessionId)));
 		if (row === undefined) throw new Error("待批准的操作不见了");
-		return { pending_operation: await this.#view(row), response };
+		return { pending_operation: await this.#view(row), response: known.response };
+	}
+
+	/** 结果还没记上的操作：行上盖着留住的结果（原请求已经执行过了，不能再显示成「执行中」）。 */
+	#overlay(row: Row): Row {
+		const known = this.#unrecorded.get(row.id);
+		return known !== undefined && row.status === "executing" ? { ...row, ...known.outcome } : row;
 	}
 
 	/** 删掉一条操作的归档；出错只是留给清理（不影响已经记下的结果）。 */
@@ -490,14 +576,16 @@ export class PendingOperations {
 		}
 	}
 
-	/** 执行中的操作落到终态、记事件（先锁会话，再改操作）；已经不是执行中的不动，返回 false。 */
+	/**
+	 * 执行中的操作落到终态、记事件（先锁会话，再改操作）；已经不是执行中的不动，返回 false。
+	 * 不设请求路径的等待上限：原动作已经生效，结果必须记下。
+	 */
 	async #finish(
 		sessionId: string,
 		id: string,
 		outcome: Pick<Row, "status" | "resultStatus" | "outcome">,
 	): Promise<boolean> {
 		const done = await this.deps.db.transaction(async (tx) => {
-			await this.#limitLockWait(tx);
 			await tx
 				.select({ id: sessions.id })
 				.from(sessions)
@@ -690,11 +778,14 @@ export class PendingOperations {
 
 	async #views(rows: Row[]): Promise<PendingOperationView[]> {
 		const names = await this.#names(rows.flatMap((r) => [r.requestedByUserId, r.decidedByUserId]));
-		return rows.map((row) => viewOf(row, names));
+		return rows.map((row) => viewOf(this.#overlay(row), names));
 	}
 
 	async #view(row: Row): Promise<PendingOperationView> {
-		return viewOf(row, await this.#names([row.requestedByUserId, row.decidedByUserId]));
+		return viewOf(
+			this.#overlay(row),
+			await this.#names([row.requestedByUserId, row.decidedByUserId]),
+		);
 	}
 
 	async #names(ids: Array<string | null>): Promise<Map<string, string>> {

@@ -1,7 +1,7 @@
 // 写请求遇到别的写没有做完的时候：以明确的结果结束，不会一直等下去（#1185）。
 // 每一种写各被另一个连接占着的数据一挡：这一次请求回 503 `server_busy`、带 `Retry-After`、没有生效；放开之后同一个请求成功。
 // 测试里用覆盖口把等的时间调短。数据库是真的，另开的连接模拟「别的写还没做完」。
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { PassThrough } from "node:stream";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -389,7 +389,89 @@ describe("写请求遇到别的写没有做完：明确结束", () => {
 				};
 			},
 		},
+		{
+			name: "新建会话（带勾选）",
+			setup: async () => {
+				const id = await scenario();
+				const count = async () =>
+					(await one<{ n: number }>("select count(*)::int as n from sessions"))?.n;
+				const before = await count();
+				return {
+					request: () => api.post("/projects/default/sessions", { grants: { scenarios: [id] } }),
+					hold: orchestrationRow(id),
+					untouched: async () => expect(await count()).toBe(before),
+					status: 201,
+				};
+			},
+		},
+		{
+			name: "会话勾选整份替换",
+			setup: async () => {
+				const id = await scenario();
+				const sessionId = await ownSession();
+				return {
+					request: () =>
+						api.put(`/sessions/${sessionId}/grants`, {
+							scenarios: [id],
+							agents: [],
+							feishu_bots: [],
+						}),
+					hold: orchestrationRow(id),
+					untouched: async () => expect(await grantCount(sessionId)).toBe(0),
+					status: 200,
+				};
+			},
+		},
+		{
+			name: "会话勾选单项增加",
+			setup: async () => {
+				const id = await scenario();
+				const sessionId = await ownSession();
+				return {
+					request: () =>
+						api.post(`/sessions/${sessionId}/grants/add`, { kind: "scenarios", item: id }),
+					hold: orchestrationRow(id),
+					untouched: async () => expect(await grantCount(sessionId)).toBe(0),
+					status: 200,
+				};
+			},
+		},
+		{
+			name: "会话勾选单项去掉",
+			setup: async () => {
+				const id = await scenario();
+				const sessionId = await ownSession();
+				const added = await api.post(`/sessions/${sessionId}/grants/add`, {
+					kind: "scenarios",
+					item: id,
+				});
+				expect(added.status, await added.clone().text()).toBe(200);
+				return {
+					request: () =>
+						api.post(`/sessions/${sessionId}/grants/remove`, { kind: "scenarios", item: id }),
+					hold: async () => {
+						await locker.query("select id from sessions where id = $1 for update", [sessionId]);
+					},
+					untouched: async () => expect(await grantCount(sessionId)).toBe(1),
+					status: 200,
+				};
+			},
+		},
 	];
+
+	/** 登录用户自己新建的会话（只有发起人能改勾选）。 */
+	async function ownSession(): Promise<string> {
+		const created = await api.post("/projects/default/sessions", {});
+		expect(created.status, await created.clone().text()).toBe(201);
+		return ((await created.json()) as { id: string }).id;
+	}
+	const grantCount = async (sessionId: string) =>
+		(
+			await one<{ n: number }>(
+				"select count(*)::int as n from session_scenarios where session_id = $1",
+				[sessionId],
+			)
+		)?.n;
 
 	/** 编辑者的会话和会话令牌，和一个没有勾选给这个会话的场景（会话令牌改它会存成待批准的操作）。 */
 	async function pendingFixture() {
@@ -441,6 +523,72 @@ describe("写请求遇到别的写没有做完：明确结束", () => {
 		expect(results.every((status) => status === 503)).toBe(true);
 		await locker.query("rollback");
 		expect((await api.patch(`/orchestrations/${id}`, { description: "同时改" })).status).toBe(200);
+	});
+});
+
+describe("产物覆盖上传（经上传接口）：没有成功时原来的产物不变", () => {
+	let cp: TestControlPlane;
+	let locker: pg.Client;
+
+	beforeAll(async () => {
+		cp = await startTestControlPlane({ sessionWriteLockTimeoutMs: LIMIT_MS });
+		await publishPackage(cp, "stub", "1.0.0", { echo: ["v"] });
+		locker = new pg.Client({ connectionString: cp.database.url });
+		await locker.connect();
+	}, 60_000);
+	afterAll(async () => {
+		await locker?.end();
+		await cp?.close();
+	});
+	afterEach(async () => {
+		await locker.query("rollback").catch(() => undefined);
+	});
+
+	it("覆盖上传没有成功：下载到的内容、列表里的大小和摘要都还是原来的；之后重试成功，下载到新的内容", async () => {
+		const api = new ApiClient(cp);
+		const agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 2 });
+		try {
+			const runId = await api.triggerOk(await api.orchestrationWith(DOCUMENT));
+			const task = await agent.nextAssign();
+			const upload = (body: Buffer) =>
+				fetch(`${task.artifactUploadUrl}report.bin`, {
+					method: "PUT",
+					headers: { "content-type": "application/octet-stream", ...agent.auth },
+					body,
+				});
+			const original = Buffer.alloc(5, 1);
+			const replacement = Buffer.alloc(7, 2);
+			const sha = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+			const listed = async () => {
+				const res = await cp.fetch(`/tasks/${task.taskId}/artifacts`);
+				const body = (await res.json()) as {
+					artifacts: Array<{ name: string; size: number; sha256: string; url: string }>;
+				};
+				return body.artifacts;
+			};
+			const download = async (url: string) =>
+				Buffer.from(
+					await (await fetch(url, { headers: await cp.users.as("tester") })).arrayBuffer(),
+				);
+			expect((await upload(original)).status).toBe(201);
+
+			await locker.query("begin");
+			await locker.query("select id from runs where id = $1 for update", [runId]);
+			const blocked = await upload(replacement);
+			expect(blocked.status, await blocked.clone().text()).toBe(503);
+			await locker.query("rollback");
+
+			const [kept] = await listed();
+			expect(kept).toMatchObject({ name: "report.bin", size: 5, sha256: sha(original) });
+			expect(await download(kept?.url ?? "")).toEqual(original);
+
+			expect((await upload(replacement)).status).toBe(201);
+			const [replaced] = await listed();
+			expect(replaced).toMatchObject({ size: 7, sha256: sha(replacement) });
+			expect(await download(replaced?.url ?? "")).toEqual(replacement);
+		} finally {
+			await agent.disconnect();
+		}
 	});
 });
 

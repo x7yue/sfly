@@ -3,13 +3,15 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { AgentConnection } from "../agents/agent-hub.js";
 import type { Clock } from "../clock.js";
-import type { Db } from "../db/database.js";
+import type { Db, Tx } from "../db/database.js";
 import { runs, tasks } from "../db/schema.js";
+import { limitWriteLockWait } from "../db/write-waits.js";
 import { maskValue, type SecretSet } from "../logs/secrets.js";
 import type { TaskLogs } from "../logs/task-logs.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { admitReport, REPORT_RULES, reportTask } from "../reports/report-admission.js";
 import { sessionNotifyProblem } from "../sessions/session-notify.js";
+import { isLockTimeout } from "../sessions/session-rows.js";
 import { feishuBotGone, registeredBots } from "./bot-checks.js";
 import type { FeishuDelivery } from "./feishu-delivery.js";
 import { enqueueFeishuMessage, lockReferencedRows } from "./feishu-queue.js";
@@ -110,6 +112,11 @@ export class TaskNotifications {
 			);
 	}
 
+	/** 事务的第一条语句：设置等待上限。 */
+	#limitLockWait(tx: Tx): Promise<void> {
+		return limitWriteLockWait(this.deps.db, tx);
+	}
+
 	/** 校验并写进发送队列（准入之后、拿着运行的闸门调用，`secrets` 是闸门给的）；不能发送时返回原因。 */
 	async #enqueue(
 		notification: Notification,
@@ -131,27 +138,34 @@ export class TaskNotifications {
 				: { body: textMessage(secrets.mask(event.text), event.at_all) };
 		if ("problem" in message) return message.problem;
 		const { body } = message;
-		const queued = await this.deps.db.transaction(async (tx) => {
-			// 次序：先处理运行行、任务行，最后才入队（见 enqueueFeishuMessage）。
-			await lockReferencedRows(tx, { runId, taskId: notification.taskId });
-			if (!(await registeredBots(tx, project, [event.bot])).has(event.bot)) {
-				return feishuBotGone(secrets.mask(event.bot));
-			}
-			// 会话触发的运行只往会话此刻勾选了的机器人发，发起人此刻还要有「运行」范围（#495）。重试里的通知是新的一次入队，
-			// 按那时的勾选判断。
-			const refused = await sessionNotifyProblem(tx, run, event.bot);
-			if (refused) return refused.message;
-			await enqueueFeishuMessage(tx, {
-				project,
-				botName: event.bot,
-				source: "notify",
-				runId,
-				taskId: notification.taskId,
-				body,
-				now: this.deps.clock.now(),
+		const queued = await this.deps.db
+			.transaction(async (tx) => {
+				await this.#limitLockWait(tx);
+				// 次序：先处理运行行、任务行，最后才入队（见 enqueueFeishuMessage）。
+				await lockReferencedRows(tx, { runId, taskId: notification.taskId });
+				if (!(await registeredBots(tx, project, [event.bot])).has(event.bot)) {
+					return feishuBotGone(secrets.mask(event.bot));
+				}
+				// 会话触发的运行只往会话此刻勾选了的机器人发，发起人此刻还要有「运行」范围（#495）。重试里的通知是新的一次入队，
+				// 按那时的勾选判断。
+				const refused = await sessionNotifyProblem(tx, run, event.bot);
+				if (refused) return refused.message;
+				await enqueueFeishuMessage(tx, {
+					project,
+					botName: event.bot,
+					source: "notify",
+					runId,
+					taskId: notification.taskId,
+					body,
+					now: this.deps.clock.now(),
+				});
+				return null;
+			})
+			.catch((error: unknown) => {
+				// 别的写没有做完、等不到：这条通知不入队，在任务日志里写出来（和别的发不出去的原因一样）。
+				if (isLockTimeout(error)) return "当时有别的写入没有做完，这条通知没有发送";
+				throw error;
 			});
-			return null;
-		});
 		return queued ?? undefined;
 	}
 }

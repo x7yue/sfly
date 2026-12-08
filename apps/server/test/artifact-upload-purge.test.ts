@@ -6,8 +6,9 @@
 // 几个次序靠把 `rename`（上传）和 `rm`（清理）换成会停住的钩子做出来，次序是确定的：
 // - 清理拿着锁、`rm` 停住时上传到了：上传等清理提交，之后读到「已清理」，409，不改名也不记账；
 // - 上传拿着锁、改名停住时清理来了：清理等上传提交，之后连它存下的文件和行一起删；
-// - 改名之后记账失败（数据库里的触发器让插入报错）：已经改名过去的文件删掉，没有行的文件不留。
-import { lstat, readdir } from "node:fs/promises";
+// - 改名之后记账失败：这一次写下的文件删掉，原来的产物（内容、大小、摘要）不变，没有行的文件不留。
+import { createHash } from "node:crypto";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -141,6 +142,15 @@ describe("上传进行中运行被保留期清理", () => {
 		(await readdir(cp.dataDir, { recursive: true })).filter((path) =>
 			(path.split("/").pop() ?? "").startsWith(".upload-"),
 		);
+	/** 运行目录里现有的文件（不算目录）。 */
+	const filesOf = async (runId: string) => {
+		const dir = join(cp.dataDir, "artifacts", runId);
+		if (!(await exists(dir))) return [];
+		const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+		return entries
+			.filter((entry) => entry.isFile())
+			.map((entry) => join(entry.parentPath, entry.name));
+	};
 	const settled = <T>(promise: Promise<T>) =>
 		Promise.race([promise.then(() => "done" as const), sleep(400).then(() => "pending" as const)]);
 
@@ -247,7 +257,7 @@ describe("上传进行中运行被保留期清理", () => {
 			await database.pool.query("drop trigger if exists sfly_test_fail_artifact on artifacts");
 		});
 
-		it("第一次上传这个名字：已经改名过去的文件删掉，没有行的文件不留；错误原样抛出，临时文件也没有", async () => {
+		it("第一次上传这个名字时记账失败：错误原样抛出，没有行，运行目录里没有文件，临时文件也没有", async () => {
 			const { runId, taskId } = freshRun();
 			const store = storeWith();
 			const body = new PassThrough();
@@ -259,15 +269,13 @@ describe("上传进行中运行被保留期清理", () => {
 			);
 
 			expect(String(outcome)).toContain("throws");
-			expect(await exists(join(cp.dataDir, "artifacts", runId, taskId, "trigger-fails.bin"))).toBe(
-				false,
-			);
+			expect(await filesOf(runId)).toEqual([]);
 			expect(await rowsOf(taskId)).toBe(0);
 			expect(await leftovers()).toEqual([]);
 			expect(store.pendingTasks).toBe(0);
 		}, 60_000);
 
-		it("覆盖已有的产物时记账失败：不删文件（旧内容已经被换掉，删掉等于什么都没有），行还是旧的", async () => {
+		it("覆盖已有的产物时记账失败：原来的内容、大小和摘要都不变，运行目录里只有原来那一份文件", async () => {
 			const { runId, taskId } = freshRun();
 			const store = storeWith();
 			const first = new PassThrough();
@@ -282,9 +290,14 @@ describe("上传进行中运行被保留期清理", () => {
 			);
 
 			expect(outcome).toBe("throws");
-			expect(
-				await exists(join(cp.dataDir, "artifacts", runId, taskId, "trigger-fails-replace.bin")),
-			).toBe(true);
+			const kept = await store.get(taskId, "trigger-fails-replace.bin");
+			expect(kept).toMatchObject({
+				size: 5,
+				sha256: createHash("sha256").update(Buffer.alloc(5, 1)).digest("hex"),
+			});
+			if (kept === "expired" || kept === undefined) throw new Error("原来的产物不见了");
+			expect(await readFile(kept.file)).toEqual(Buffer.alloc(5, 1));
+			expect(await filesOf(runId)).toEqual([kept.file]);
 			expect(await rowsOf(taskId)).toBe(1);
 			expect(await leftovers()).toEqual([]);
 		}, 60_000);

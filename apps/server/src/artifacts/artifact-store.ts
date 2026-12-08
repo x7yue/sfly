@@ -84,6 +84,9 @@ const MAX_NAME_LENGTH = 1024;
  */
 const UPLOAD_TEMP_DIR = ".uploading";
 
+/** 产物的版本文件放在 `artifacts/<运行 ID>/.versions/<任务 ID>/` 下，文件名是每次上传新生成的 UUID；保留期清理整个运行目录一起删。 */
+const VERSIONS_DIR = ".versions";
+
 /** 写入流关闭了（文件描述符已经还给系统，文件如果要建已经建出来了）；已经关闭的立即返回。 */
 function closed(stream: Writable): Promise<void> {
 	// destroy 可以重复调用；管道出错时已经销毁了它，这里是没有销毁的情况（出错不在管道里）也保证能关上。
@@ -138,7 +141,8 @@ export type SaveOutcome =
  * - 单个任务的产物总大小不超过 `limitBytes`（默认 1 GB），超出时整个文件被拒绝（413）：请求带了长度（`declaredBytes`）时
  *   在读请求体之前就拒绝，没带长度时读到超过为止。上限随任务下发给 Agent（AssignTask.artifact_limit_bytes，#477）。
  * - 文件在 Agent 上的修改时间（Agent 时间，ADR 0018）原样保存，不做范围检查，也不参与任何判断；可以为空。
- * - 文件在 `<数据目录>/artifacts/<run_id>/<task_id>/<name>`，按运行分目录，保留期清理整目录删除（src/retention）。
+ * - 文件在 `<数据目录>/artifacts/<run_id>/.versions/<task_id>/<版本 UUID>`，按运行分目录，保留期清理整目录删除（src/retention）；
+ *   同名覆盖写成新的版本文件、提交后删旧的，记账没成时原来的产物原样还在。
  * - **同一个任务的上传一个接一个做**（#588）：「这个任务的合计还剩多少」的检查和写入、记账在同一段互斥里，并发上传时合计不会
  *   超过上限，超出的那一份得到和顺序上传时同样的拒绝。互斥在进程里：控制面是单进程设计（同一个数据库只能运行一个实例）。
  *   **任务状态也是轮到时才查**：同一个任务排在别的上传后面的那一份，轮到它时任务已经成功或失败结束了，被拒绝（409），和任务
@@ -295,14 +299,16 @@ export class ArtifactStore {
 			};
 		}
 
-		const relative = join("artifacts", task.runId, taskId, ...name.split("/"));
+		// 每次上传写成一个新的版本文件（路径里有新的 UUID，不会和已有的产物重名）：已提交的记录始终指向它自己的那份文件，
+		// 记账没成时原来的产物原样还在。
+		const relative = join("artifacts", task.runId, VERSIONS_DIR, taskId, randomUUID());
 		const file = join(this.deps.dataDir, relative);
 		const tmp = join(this.deps.dataDir, "artifacts", UPLOAD_TEMP_DIR, `.upload-${randomUUID()}`);
 		let out: Writable | undefined;
-		/** 改名（临时文件换成产物）做过了、事务里的记账还没成：出错时要把已经放到产物位置的文件删掉。 */
+		/** 改名（临时文件换成这一次的版本文件）做过了、事务里的记账还没成：出错时要把它删掉（原来的产物没有动过）。 */
 		let renamed = false;
-		/** 这个产物名以前上传过：改名是覆盖。覆盖过的文件出错时删不得（旧的已经没了，删掉等于什么都没有）。 */
-		let replaced = false;
+		/** 这个产物名以前上传过：提交之后删掉它原来的那份文件。 */
+		let previousPath: string | undefined;
 		/** 事务里核对到这个运行已经被保留期清理了：不改名、不记账。 */
 		let purged = false;
 		const hash = createHash("sha256");
@@ -380,10 +386,10 @@ export class ArtifactStore {
 					return;
 				}
 				const [previous] = await tx
-					.select({ id: artifacts.id })
+					.select({ path: artifacts.path })
 					.from(artifacts)
 					.where(and(eq(artifacts.taskId, taskId), eq(artifacts.name, name)));
-				replaced = previous !== undefined;
+				previousPath = previous?.path;
 				await mkdir(dirname(file), { recursive: true });
 				await rename(tmp, file);
 				renamed = true;
@@ -411,6 +417,10 @@ export class ArtifactStore {
 						"artifacts can only be uploaded while the task is running (or after it was cancelled)",
 				};
 			}
+			// 新版本已经提交：原来那份不再有记录指向它，删掉；删不掉不影响这次上传（运行的保留期清理会整目录删）。
+			if (previousPath !== undefined && previousPath !== relative) {
+				await rm(join(this.deps.dataDir, previousPath), { force: true }).catch(() => undefined);
+			}
 			return { ok: true, artifact: { ...row, file } };
 		} catch (error) {
 			// 先等写入流关闭、再删临时文件（#649）：文件是写入流异步 open 出来的，出错得早（第一块就超限、空闲超时）时流被销毁了它
@@ -419,8 +429,11 @@ export class ArtifactStore {
 			// 的上传队列一直卡着，但那时文件系统已经不能用了，成功的路径同样卡在它上面，所以不另设时限。
 			if (out) await closed(out);
 			await rm(tmp, { force: true });
-			// 改名之后事务没成（记账失败、提交失败）：已经放到产物位置的文件没有行，删掉；覆盖的不删（见 replaced）。
-			if (renamed && !replaced) await rm(file, { force: true });
+			// 改名之后事务没成（记账失败、提交失败）：这一次的版本文件没有记录，删掉；原来的产物没有动过。
+			// 提交结果不明（连接断了）时记录可能已经指向它：查得到指向它就保留，查不到结果也保留，留给保留期清理。
+			if (renamed && (await this.#notCommitted(taskId, name, relative))) {
+				await rm(file, { force: true });
+			}
 			if (idle) {
 				return {
 					ok: false,
@@ -436,15 +449,6 @@ export class ArtifactStore {
 					status: 413,
 					code: "artifact_too_large",
 					message: this.#tooLarge(name, uploaded),
-				};
-			}
-			const code = (error as NodeJS.ErrnoException).code;
-			if (code === "ENOTDIR" || code === "EISDIR" || code === "EEXIST") {
-				return {
-					ok: false,
-					status: 400,
-					code: "invalid_artifact_name",
-					message: "name conflicts with another artifact's directory",
 				};
 			}
 			throw error;
@@ -482,6 +486,19 @@ export class ArtifactStore {
 		if (!row) return undefined;
 		if (row.purgedAt !== null) return "expired";
 		return row.artifact ? this.#view(row.artifact) : undefined;
+	}
+
+	/** 这个产物名现在的记录没有指向 `relative`；查不到结果时按「可能已经指向」处理。 */
+	async #notCommitted(taskId: string, name: string, relative: string): Promise<boolean> {
+		try {
+			const [current] = await this.deps.db
+				.select({ path: artifacts.path })
+				.from(artifacts)
+				.where(and(eq(artifacts.taskId, taskId), eq(artifacts.name, name)));
+			return current?.path !== relative;
+		} catch {
+			return false;
+		}
 	}
 
 	get #limit(): number {
