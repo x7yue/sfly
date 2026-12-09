@@ -17,7 +17,7 @@ import { type AgentRef, agentKey } from "../agents/agent-ref.js";
 import { loadAgentTasks } from "../agents/agent-tasks.js";
 import { connectionBlock, freeSlots } from "../agents/dispatch-gate.js";
 import type { PeerWelcomeFor } from "../agents/peer-welcome.js";
-import { slotHolders } from "../agents/slot-holders.js";
+import { slotHolders, type VersionDocuments } from "../agents/slot-holders.js";
 import { buildWelcome, dispositionsFor, fitWelcome } from "../agents/welcome.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
@@ -187,10 +187,15 @@ async function expireTasks(
 			.orderBy(asc(tasks.seq))
 			.for("update");
 		let failed = 0;
+		const reasons = new QueueTimeoutReasons();
 		for (const task of due) {
-			if (task.status === "queued") await queueTimedOut(driver, step, task, hub);
+			if (task.status === "queued") await queueTimedOut(driver, step, task, hub, reasons);
 			else if (preparing(hub, task)) continue;
-			else await agentLost(driver, step, task, "任务租约已过期");
+			else {
+				await agentLost(driver, step, task, "任务租约已过期");
+				// 占着槽位的任务变了：之前记下的占用情况作废。
+				reasons.clear();
+			}
 			failed++;
 		}
 		return failed;
@@ -241,6 +246,7 @@ async function queueTimedOut(
 	step: Step,
 	task: TaskRow,
 	hub: QueueTimeoutHub,
+	reasons?: QueueTimeoutReasons,
 ): Promise<void> {
 	const seconds = Math.round(
 		((task.queueExpiresAt?.getTime() ?? 0) - task.queuedAt.getTime()) / 1000,
@@ -249,7 +255,7 @@ async function queueTimedOut(
 		step,
 		task,
 		"env_error",
-		`排队超过 ${seconds} 秒仍未派发：Agent ${task.agentName} ${await queueTimeoutReason(step.tx, hub, task)}`,
+		`排队超过 ${seconds} 秒仍未派发：Agent ${task.agentName} ${await queueTimeoutReason(step.tx, hub, task, reasons)}`,
 	);
 }
 
@@ -259,7 +265,12 @@ async function queueTimedOut(
  * 占着槽位的是哪些运行的哪些节点（含别的运行的，`slotHolders`）。都满足的情况只在槽位刚空出来、还没派发时碰到（派发时发现它
  * 已经过了排队超时）：同样写出槽位数和现在占着的。
  */
-async function queueTimeoutReason(tx: Tx, hub: QueueTimeoutHub, task: TaskRow): Promise<string> {
+async function queueTimeoutReason(
+	tx: Tx,
+	hub: QueueTimeoutHub,
+	task: TaskRow,
+	reasons?: QueueTimeoutReasons,
+): Promise<string> {
 	const agent = taskAgent(task);
 	const conn = agent && hub.connection(agent);
 	const block = connectionBlock(conn, conn ? hub.versionMismatch(conn.info) : false);
@@ -268,10 +279,39 @@ async function queueTimeoutReason(tx: Tx, hub: QueueTimeoutHub, task: TaskRow): 
 	if (block === "version_mismatch")
 		return "的版本和控制面不一致，不派新任务（等它更新之后重新连上）";
 	const { slots } = conn.info;
-	const { holders, occupied } = await slotHolders(tx, agent);
+	const remembered = reasons?.get(agent, slots);
+	if (remembered !== undefined) return remembered;
+	const { holders, occupied } = await slotHolders(tx, agent, reasons?.versions);
 	const listed = holders.map(holderLabel).join("、");
-	if (freeSlots(slots, occupied) === 0) return `的 ${slots} 个槽位都被占着：${listed}`;
-	return `的 ${slots} 个槽位一直被占着，空出来时任务已经排队超时（现在占着 ${occupied} 个${occupied > 0 ? `：${listed}` : ""}）`;
+	const text =
+		freeSlots(slots, occupied) === 0
+			? `的 ${slots} 个槽位都被占着：${listed}`
+			: `的 ${slots} 个槽位一直被占着，空出来时任务已经排队超时（现在占着 ${occupied} 个${occupied > 0 ? `：${listed}` : ""}）`;
+	reasons?.set(agent, slots, text);
+	return text;
+}
+
+/**
+ * 一次周期扫描里，同一台 Agent 的多个排队超时任务写的是同一段话：记下每台 Agent 的这段话（槽位数不变时），以及读过的场景版本文档。
+ * 扫描里有任务因为 Agent 失联而失败（占着槽位的任务变了）之后要 {@link clear}。
+ */
+class QueueTimeoutReasons {
+	readonly #texts = new Map<string, { slots: number; text: string }>();
+	/** 场景版本的文档（版本一旦写下就不再变）：`slotHolders` 读过的不再读。 */
+	readonly versions: VersionDocuments = new Map();
+
+	get(agent: AgentRef, slots: number): string | undefined {
+		const found = this.#texts.get(agentKey(agent));
+		return found?.slots === slots ? found.text : undefined;
+	}
+
+	set(agent: AgentRef, slots: number, text: string): void {
+		this.#texts.set(agentKey(agent), { slots, text });
+	}
+
+	clear(): void {
+		this.#texts.clear();
+	}
 }
 
 /** 占着槽位的任务：「订单压测（运行 5e2d1c7a）的子流程 监控 里的节点 采样（sample）」。写明是哪次运行：同一个场景触发两次互相抢槽位时分得开。 */
