@@ -13,6 +13,9 @@ import { tasksOf } from "../engine/step.js";
 import { nodeNameIn, subflowNameOf } from "../runs/run-read.js";
 import type { AgentRef } from "./agent-ref.js";
 
+/** 场景版本的文档（读过的可以记下来，下次不再读）。 */
+export type VersionDocuments = Map<string, (typeof orchestrationVersions.$inferSelect)["document"]>;
+
 /** 一台 Agent 的槽位现在被谁占着。 */
 export interface SlotHolders {
 	/** 占着槽位的任务，按派发顺序（`tasks.seq`）。 */
@@ -30,7 +33,11 @@ export interface SlotHolders {
  * （显示名称取自运行绑定的版本）、所在的子流程、第几次尝试和状态；进度、正在做的动作（要按运行的 secret 值打码）不读，
  * 要用时再加。`db` 可以是事务：在事务里调用时读到这个事务里的状态，所有查询一个接一个地走 `db`，不从连接池另取连接。
  */
-export async function slotHolders(db: Db | Tx, agent: AgentRef): Promise<SlotHolders> {
+export async function slotHolders(
+	db: Db | Tx,
+	agent: AgentRef,
+	known: VersionDocuments = new Map(),
+): Promise<SlotHolders> {
 	const rows = await db
 		.select({
 			runId: tasks.runId,
@@ -49,17 +56,15 @@ export async function slotHolders(db: Db | Tx, agent: AgentRef): Promise<SlotHol
 		.innerJoin(chainInstances, eq(chainInstances.id, tasks.chainInstanceId))
 		.where(and(tasksOf(agent), inArray(tasks.status, [...ON_AGENT])))
 		.orderBy(asc(tasks.seq));
-	const versionIds = [...new Set(rows.map((row) => row.versionId))];
-	const documents = new Map(
-		versionIds.length === 0
-			? []
-			: (
-					await db
-						.select({ id: orchestrationVersions.id, document: orchestrationVersions.document })
-						.from(orchestrationVersions)
-						.where(inArray(orchestrationVersions.id, versionIds))
-				).map((v) => [v.id, v.document]),
-	);
+	const versionIds = [...new Set(rows.map((row) => row.versionId))].filter((id) => !known.has(id));
+	if (versionIds.length > 0) {
+		const found = await db
+			.select({ id: orchestrationVersions.id, document: orchestrationVersions.document })
+			.from(orchestrationVersions)
+			.where(inArray(orchestrationVersions.id, versionIds));
+		for (const v of found) known.set(v.id, v.document);
+	}
+	const documents = known;
 	return {
 		holders: rows.flatMap((row) => {
 			const document = documents.get(row.versionId);
