@@ -14,6 +14,11 @@ const REAL: Registries = {
 		[ENGINE_TRANSACTION]: "它自己开事务",
 		"src/feishu/engine-notifications.ts:EngineNotifications.#flush":
 			"事务提交之前在这个 step 的事务里做：数据库操作都经 step.tx，不进 Mutex.run",
+		"src/engine/run-chains.ts:loadChains":
+			"建账本时在这个 step 的事务里读，经 step.tx，不进 Mutex.run",
+		"src/secrets/run-vault.ts:RunVaults.put":
+			"事务提交之前在这个 step 的事务里做：把这一步最终的副本写进库，经 step.tx，不进 Mutex.run",
+		"src/engine/run-chains.ts:describeMismatch": "没有数据库：比较账本和读出来的行，只看内存",
 		"src/engine/dispatch-protocol.ts:DispatchProtocol.recover":
 			"启动：开始接受连接和请求之前跑一次（control-plane.ts），没有别的处理在等它",
 		"src/engine/released.ts:Releases.#deleteLater": `${LATER}：删除运行的加密副本，放进 afterCommit，不等它`,
@@ -35,6 +40,10 @@ const REAL: Registries = {
 		"src/runs/run-read.ts:planOf:plans.get(version.id)": "没有数据库：只读内存里的函数表",
 		"src/runs/run-read.ts:plans": "没有数据库：内存里的函数表",
 		"src/secrets/run-secrets.ts:InStep.afterCommit": `${LATER}：回调放进提交之后的列表`,
+		"src/secrets/run-secrets.ts:InStep.beforeCommit":
+			"事务提交之前在这个 step 的事务里做：数据库操作都经 step.tx，不进 Mutex.run",
+		"src/engine/earlier-outputs.ts:loadEarlierOutputs(options).copied":
+			"没有数据库：用本步里已经读到的副本，算哪些任务的输出有原样的副本",
 		"src/orchestrations/orchestration-store.ts:AfterCommit.announce": `${LATER}：回调放进提交之后的列表`,
 		"src/gateway/agent-gateway.ts:valid": "没有数据库：握手是否还有效的判断，只读内存",
 		"src/agents/agent-hub.ts:AgentConnection.onClosed":

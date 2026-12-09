@@ -191,17 +191,15 @@ export class WriteMasking {
 	): Promise<Record<string, unknown>> {
 		if (!run.maskedOnWrite) return at.params;
 		const raw = stored(at.params);
-		const before = await this.secrets.vault(step, run.id);
-		const grown = withValues(before, secretParamValues(at.declarations, raw));
-		const set = secretSetOf(grown.values);
+		// 一步里一个运行的副本在提交之前写进库（run-secrets.ts 的 `write`）：这里直接改这一步的草稿。
+		const draft = await this.secrets.draft(step, run.id);
+		draft.addValues(secretParamValues(at.declarations, raw));
+		const set = secretSetOf(draft.values);
 		const params = maskParams(raw, secretParamNames(at.document, at.chainId), set);
 		if (set.oversize && !run.secretsOversize) {
 			await step.tx.update(runs).set({ secretsOversize: true }).where(eq(runs.id, run.id));
 		}
-		await this.secrets.write(step, run.id, {
-			...grown,
-			params: { ...grown.params, [at.chainInstanceId]: changed(raw, params) },
-		});
+		draft.params[at.chainInstanceId] = changed(raw, params);
 		return params;
 	}
 
@@ -221,11 +219,9 @@ export class WriteMasking {
 			outputs: masked,
 			copy: {
 				value: raw,
-				keep: () =>
-					this.secrets.write(step, run.id, {
-						...vault,
-						outputs: { ...vault.outputs, [taskId]: raw },
-					}),
+				keep: async () => {
+					(await this.secrets.draft(step, run.id)).outputs[taskId] = raw;
+				},
 			},
 		};
 	}
@@ -278,7 +274,7 @@ export class WriteMasking {
 			const raw = vault.outputs[taskId];
 			if (raw) earlierOutputs.set(nodeId, raw);
 		}
-		const fromSecrets = await this.#referenced(step, run, chainInstanceId, vault);
+		const fromSecrets = await this.#referenced(step, run, chainInstanceId);
 		return {
 			...scope,
 			params: { ...scope.params, ...vault.params[chainInstanceId], ...fromSecrets },
@@ -287,12 +283,7 @@ export class WriteMasking {
 	}
 
 	/** 主链实例的参数里引用了项目密钥的：取当时的值，新的值写进副本的原值集合（同一个事务）。别的链实例没有引用。 */
-	async #referenced(
-		step: Step,
-		run: RunRow,
-		instance: string,
-		vault: RunVault,
-	): Promise<Record<string, unknown>> {
+	async #referenced(step: Step, run: RunRow, instance: string): Promise<Record<string, unknown>> {
 		const refs = Object.entries(run.secretRefs);
 		if (refs.length === 0 || instance !== chainInstanceId(run.id)) return {};
 		const found = await this.projectSecrets.values(
@@ -307,9 +298,8 @@ export class WriteMasking {
 			);
 		}
 		const values = Object.fromEntries(refs.map(([param, name]) => [param, found.get(name)]));
-		const grown = withValues(vault, Object.values(values));
-		if (grown !== vault) {
-			await this.secrets.write(step, run.id, grown);
+		if (await this.secrets.addValues(step, run.id, Object.values(values))) {
+			const grown = await this.secrets.vault(step, run.id);
 			if (secretSetOf(grown.values).oversize && !run.secretsOversize) {
 				await step.tx.update(runs).set({ secretsOversize: true }).where(eq(runs.id, run.id));
 			}
