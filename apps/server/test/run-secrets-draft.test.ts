@@ -210,10 +210,10 @@ describe("addValues：已经都有就不建草稿、不写库", () => {
 		}
 	});
 
-	it("VaultDraft.replace 整份换掉之后，判重按新的值集合重建", () => {
+	it("VaultDraft.reset 整份换掉之后，判重按新的值集合重建", () => {
 		const draft = new VaultDraft(vaultOf({ values: ["a"] }));
 		expect(draft.addValues(["a"])).toBe(false);
-		draft.replace(vaultOf({ values: ["z"] }));
+		draft.reset(vaultOf({ values: ["z"] }));
 		expect(draft.addValues(["a"])).toBe(true);
 		expect(draft.addValues(["z"])).toBe(false);
 		expect(draft.values).toEqual(["z", "a"]);

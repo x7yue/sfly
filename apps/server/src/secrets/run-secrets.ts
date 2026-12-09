@@ -44,7 +44,7 @@ export class VaultDraft {
 	}
 
 	/** 整份换成 `vault` 的内容。 */
-	replace(vault: RunVault): void {
+	reset(vault: RunVault): void {
 		this.#values = [...vault.values];
 		this.params = { ...vault.params };
 		this.outputs = { ...vault.outputs };
@@ -183,7 +183,7 @@ export class RunSecrets {
 	 */
 	async write(step: InStep, runId: string, vault: RunVault): Promise<void> {
 		const staged = this.#pending.get(step.tx)?.get(runId);
-		if (staged) staged.replace(vault);
+		if (staged) staged.reset(vault);
 		else this.#stage(step, runId, new VaultDraft(vault));
 	}
 
