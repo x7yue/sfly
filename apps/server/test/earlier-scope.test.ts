@@ -318,7 +318,13 @@ describe("前面节点的输出", () => {
 					for (const { inputs } of samples()) {
 						const { expected, actual } = await database.db.transaction(async (tx) => {
 							const model = await modelEarlierOutputs(tx, chainId, earlierIds, always);
-							const loaded = await loadEarlierOutputs(tx, chainId, earlierIds, inputs, always);
+							const loaded = await loadEarlierOutputs(
+								tx,
+								chainId,
+								(id) => earlierIds.includes(id),
+								inputs,
+								always,
+							);
 							return {
 								expected: outcome(inputs, { ...model, always }),
 								actual: outcome(inputs, { ...loaded, always }),
@@ -390,7 +396,13 @@ describe("前面节点的输出", () => {
 						}
 						queries.length = 0;
 						const loaded = await db.transaction((tx) =>
-							loadEarlierOutputs(tx, chainId, earlierIds, sample.inputs, always),
+							loadEarlierOutputs(
+								tx,
+								chainId,
+								(id) => earlierIds.includes(id),
+								sample.inputs,
+								always,
+							),
 						);
 						expect(Object.fromEntries(loaded.earlierOutputs), label).toEqual(expectedOutputs);
 						expect(Object.fromEntries(loaded.taskIds), label).toEqual(

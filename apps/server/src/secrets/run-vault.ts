@@ -6,7 +6,7 @@ import { open, SealError, seal } from "./seal.js";
 
 /** 副本的内容：原值集合、secret 参数的原值（按链实例 ID）、和打码后不一样的原样输出（按任务 ID）。 */
 export interface RunVault {
-	values: unknown[];
+	readonly values: readonly unknown[];
 	params: Record<string, Record<string, unknown>>;
 	outputs: Record<string, Record<string, unknown>>;
 }

@@ -153,16 +153,17 @@ export function earlierOutputsQuery(
 }
 
 /**
- * 前面节点的输出，供解析 `inputs` 用。`missingAsNull`（always 节点）时，没有成功的节点按空输出处理，
+ * 前面节点的输出，供解析 `inputs` 用。`isEarlier`：这个节点 ID 在要解析的节点前面（链计划上的 {@link earlierThan}）。
+ * `copied` 可以给一个函数：只有要读库时才调用。`missingAsNull`（always 节点）时，没有成功的节点按空输出处理，
  * 引用它的任何键得到 null（docs/SEMANTICS.md §2.4）。
  */
 export async function loadEarlierOutputs(
 	tx: Tx,
 	chainInstanceId: string,
-	earlierIds: readonly string[],
+	isEarlier: (nodeId: string) => boolean,
 	inputs: Record<string, unknown>,
 	missingAsNull: boolean,
-	options: { limit?: number; copied?: ReadonlySet<string> } = {},
+	options: { limit?: number; copied?: ReadonlySet<string> | (() => ReadonlySet<string>) } = {},
 ): Promise<EarlierOutputs> {
 	const { limit = MAX_SERVER_MESSAGE_BYTES, copied = new Set<string>() } = options;
 	const earlierOutputs = new Map<string, Record<string, unknown>>();
@@ -170,18 +171,23 @@ export async function loadEarlierOutputs(
 	const referenced = referencedOutputKeys(inputs);
 	if (referenced.over !== undefined) return { earlierOutputs, taskIds, over: referenced.over };
 
-	const earlier = new Set(earlierIds);
 	const wanted = new Map<string, Map<string, number>>();
 	const bare: string[] = [];
 	for (const [node, keys] of referenced.nodes) {
-		if (!earlier.has(node)) continue;
+		if (!isEarlier(node)) continue;
 		const kept = new Map([...keys].filter(([key]) => storable(key)));
 		if (kept.size > 0) wanted.set(node, kept);
 		else bare.push(node);
 	}
 
 	if (wanted.size > 0) {
-		const rows = await earlierOutputsQuery(tx, chainInstanceId, wanted, copied, limit);
+		const rows = await earlierOutputsQuery(
+			tx,
+			chainInstanceId,
+			wanted,
+			typeof copied === "function" ? copied() : copied,
+			limit,
+		);
 		if (rows.some((row) => row.over)) return { earlierOutputs, taskIds, over: "resolved" };
 		for (const row of rows) {
 			if (row.id === null) continue;

@@ -7,10 +7,77 @@ import { runs } from "../db/schema.js";
 import { type SecretSet, secretSetOf } from "../logs/secrets.js";
 import type { RunVault, RunVaults } from "./run-vault.js";
 
-/** 引擎的一步（`engine/step.ts` 的 `Step`）里用到的：事务和提交之后的收尾。 */
+/** 引擎的一步（`engine/step.ts` 的 `Step`）里用到的：事务、提交之前和提交之后的收尾。 */
 interface InStep {
 	tx: Tx;
+	/** 提交之前、事务里做的收尾，出错整个事务回滚（`Step.beforeCommit`）。 */
+	beforeCommit: Array<(step: never) => Promise<void>>;
 	afterCommit: Array<() => void>;
+}
+
+/**
+ * 一步里一个运行的副本草稿：这一步第一次要改副本时从已提交的那一份浅拷贝出来，
+ * 之后这一步里的改动都直接改它，提交之前才整份写进库（{@link RunSecrets.write} 的说明）。
+ * 已提交的那一份（缓存里的、别的步读到的）不会被改。
+ */
+export class VaultDraft {
+	/** 值集合只通过 {@link addValues} 加，对外只读。 */
+	#values: unknown[];
+	params: Record<string, Record<string, unknown>>;
+	outputs: Record<string, Record<string, unknown>>;
+	/** `#values` 里每个值的 JSON 串，判重用；第一次要用时才建。 */
+	#known: Set<string | undefined> | undefined;
+
+	constructor(from: RunVault) {
+		this.#values = [...from.values];
+		this.params = { ...from.params };
+		this.outputs = { ...from.outputs };
+	}
+
+	get values(): readonly unknown[] {
+		return this.#values;
+	}
+
+	/** 序列化成副本的样子（写库时整份封存、测试里拷贝都走它）。 */
+	toJSON(): RunVault {
+		return { values: this.#values, params: this.params, outputs: this.outputs };
+	}
+
+	/** 整份换成 `vault` 的内容。 */
+	reset(vault: RunVault): void {
+		this.#values = [...vault.values];
+		this.params = { ...vault.params };
+		this.outputs = { ...vault.outputs };
+		this.#known = undefined;
+	}
+
+	/**
+	 * 加进值集合（同一个值只记一次）；有新加的返回 true。判重只看加之前已有的值（同一次传进来的两个相同的新值都会加进去，
+	 * 和原写法一样）。
+	 */
+	addValues(values: readonly unknown[]): boolean {
+		const known = this.#known ?? new Set(this.#values.map((v) => JSON.stringify(v)));
+		this.#known = known;
+		const added = values.filter((v) => !known.has(JSON.stringify(v)));
+		for (const v of added) {
+			this.#values.push(v);
+			known.add(JSON.stringify(v));
+		}
+		return added.length > 0;
+	}
+}
+
+/** 已提交的副本里值的 JSON 串（它不会再变，按对象缓存）。 */
+const knownOfCommitted = new WeakMap<RunVault, Set<string | undefined>>();
+
+/** `values` 里有没有已提交的副本 `vault` 里没有的值（和 {@link VaultDraft.addValues} 的判重一样）；`vault` 不能是还在改的草稿。 */
+function hasNewValues(vault: RunVault, values: readonly unknown[]): boolean {
+	let known = knownOfCommitted.get(vault);
+	if (!known) {
+		known = new Set(vault.values.map((v) => JSON.stringify(v)));
+		knownOfCommitted.set(vault, known);
+	}
+	return values.some((v) => !known.has(JSON.stringify(v)));
 }
 
 const CACHE_RUNS = 1000;
@@ -68,8 +135,8 @@ export class RunSecrets {
 	readonly #deleted = new Set<string>();
 	/** 每个运行的副本提交过几次：缓存没命中、从库里读的同时有提交时，读到的旧的那一份不进缓存。 */
 	readonly #generations = new Map<string, number>();
-	/** 还没提交的事务里写过的副本：同一个事务里接着读到的是它，提交之后才进缓存。 */
-	readonly #pending = new WeakMap<Tx, Map<string, RunVault>>();
+	/** 还没提交的事务里改过的副本草稿：同一个事务里接着读到的是它，提交之后才进缓存。 */
+	readonly #pending = new WeakMap<Tx, Map<string, VaultDraft>>();
 	/** 有人在用或在等的运行的闸门；空闲了就移走。 */
 	readonly #gates = new Map<string, Gate>();
 
@@ -84,14 +151,40 @@ export class RunSecrets {
 		return vault;
 	}
 
-	/** 在这一步的事务里写回副本；提交之后才换掉缓存里的那一份（回滚了就不换）。 */
+	/**
+	 * 这一步要改这个运行的副本：返回这一步的草稿（第一次从已提交的那一份拷贝，之后是同一个），直接改它就行；
+	 * 整份在提交之前写进库（{@link RunSecrets.write} 的说明）。副本已经删除时抛出。
+	 */
+	async draft(step: InStep, runId: string): Promise<VaultDraft> {
+		const staged = this.#pending.get(step.tx)?.get(runId);
+		if (staged) return staged;
+		const committed = await this.#committed(step.tx, runId);
+		if (!committed) throw new Error(`运行 ${runId} 的加密副本已经删除，不能再为它写库`);
+		return this.#stage(step, runId, new VaultDraft(committed));
+	}
+
+	/**
+	 * 这一步里往副本的值集合加这些值（同一个值只记一次）；有新加的返回 true。已提交的副本里本来就都有时不建草稿、不写库
+	 * （已提交的副本的判重集合按对象缓存）。
+	 */
+	async addValues(step: InStep, runId: string, values: readonly unknown[]): Promise<boolean> {
+		const staged = this.#pending.get(step.tx)?.get(runId);
+		if (staged) return staged.addValues(values);
+		const committed = await this.#committed(step.tx, runId);
+		if (!committed) throw new Error(`运行 ${runId} 的加密副本已经删除，不能再为它写库`);
+		if (!hasNewValues(committed, values)) return false;
+		return this.#stage(step, runId, new VaultDraft(committed)).addValues(values);
+	}
+
+	/**
+	 * 在这一步里把副本换成 `vault`（新运行的第一份，或者整份替换）。**一步里一个运行的副本在提交之前写进库的是最后的那一份**：第一次写（或 {@link draft}）
+	 * 时登记一个提交之前的收尾（`beforeCommit`）把最终的草稿写进库，和一个提交之后的收尾换掉缓存里的那一份（回滚了就不换）；
+	 * 这一步里之后的每次改动只改草稿，中间的版本不落库。
+	 */
 	async write(step: InStep, runId: string, vault: RunVault): Promise<void> {
-		await this.#vaults.put(step.tx, runId, vault);
-		this.#stage(step, runId, vault);
-		step.afterCommit.push(() => {
-			this.#bump(runId);
-			this.#remember(runId, vault);
-		});
+		const staged = this.#pending.get(step.tx)?.get(runId);
+		if (staged) staged.reset(vault);
+		else this.#stage(step, runId, new VaultDraft(vault));
 	}
 
 	/**
@@ -184,13 +277,24 @@ export class RunSecrets {
 		return (await this.#committed(db, runId)) === undefined;
 	}
 
-	#stage(step: InStep, runId: string, vault: RunVault): void {
+	/**
+	 * 草稿记进这一步，并登记提交之前写库、提交之后换缓存的两个收尾（每个运行每一步各一个）。
+	 * 写库的收尾登记在第一次建草稿时，之后登记的 `beforeCommit` 里不许再改草稿：库里写的是收尾跑到那一刻的草稿，
+	 * 缓存换成的是提交之后的草稿，两边要一样。
+	 */
+	#stage(step: InStep, runId: string, draft: VaultDraft): VaultDraft {
 		let pending = this.#pending.get(step.tx);
 		if (!pending) {
 			pending = new Map();
 			this.#pending.set(step.tx, pending);
 		}
-		pending.set(runId, vault);
+		pending.set(runId, draft);
+		step.beforeCommit.push(() => this.#vaults.put(step.tx, runId, draft));
+		step.afterCommit.push(() => {
+			this.#bump(runId);
+			this.#remember(runId, draft);
+		});
+		return draft;
 	}
 
 	/** 已提交的副本；已经删除时是 undefined。 */

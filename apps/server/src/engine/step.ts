@@ -12,6 +12,7 @@ import type { ChainPlan } from "./chain.js";
 import type { EarlierScope } from "./earlier-outputs.js";
 import { isAlways } from "./failures.js";
 import { taskId } from "./ids.js";
+import type { RunLedgers } from "./run-chains.js";
 
 export type RunRow = typeof runs.$inferSelect;
 export type ChainRow = typeof chainInstances.$inferSelect;
@@ -27,6 +28,8 @@ export interface Step {
 	touchedAgents: AgentSet;
 	/** 状态有变化的运行；提交后通知订阅者（SSE）。 */
 	touchedRuns: Set<string>;
+	/** 这一步里每个运行的链实例账本（engine/run-chains.ts）：只活在这一步里，所有写链实例的地方都经它。 */
+	chains: RunLedgers;
 	/** 提交后发给 Agent 的取消指令（#12）。 */
 	cancels: CancelOrder[];
 	/** 提交后发给 Agent 的派发消息。 */

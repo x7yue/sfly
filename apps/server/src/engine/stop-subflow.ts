@@ -21,17 +21,6 @@ export function subtree(chains: ChainRow[], root: ChainRow): ChainRow[] {
 	return out;
 }
 
-/** 链实例和它的各级上级链实例（chains 是同一次运行的全部链实例）。 */
-export function ancestry(chains: ChainRow[], chain: ChainRow): ChainRow[] {
-	const out: ChainRow[] = [];
-	for (let c: ChainRow | undefined = chain; c; ) {
-		const current: ChainRow = c;
-		out.push(current);
-		c = chains.find((p) => p.id === current.parentChainInstanceId);
-	}
-	return out;
-}
-
 /**
  * 停止子流程节点等待的子流程（子流程入口 ID 为 subflow 的实例和它的各级下级实例）是否都已结束：
  * 都结束时返回该子流程的最终状态，否则 undefined。
