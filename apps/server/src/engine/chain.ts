@@ -31,6 +31,45 @@ export interface RunPlan {
 	dispatch: ReadonlyMap<string, string>;
 }
 
+const firstPositions = new WeakMap<ChainPlan, ReadonlyMap<string, number>>();
+
+/**
+ * 链计划上，下标 `index` 之前有没有这个 ID 的节点（`nodes.slice(0, index)` 里有没有它）：每个 ID 第一次出现的位置按计划记下，
+ * 判断是「第一次出现的位置 < index」。
+ */
+export function earlierThan(plan: ChainPlan, index: number): (nodeId: string) => boolean {
+	let first = firstPositions.get(plan);
+	if (!first) {
+		const built = new Map<string, number>();
+		plan.nodes.forEach((node, i) => {
+			if (!built.has(node.id)) built.set(node.id, i);
+		});
+		first = built;
+		firstPositions.set(plan, first);
+	}
+	const positions = first;
+	return (nodeId) => (positions.get(nodeId) ?? Number.POSITIVE_INFINITY) < index;
+}
+
+const stopTargetsOf = new WeakMap<RunPlan, ReadonlySet<string>>();
+
+/**
+ * 计划里被停止子流程节点指向的子流程（入口节点 ID）。等待中的停止子流程节点任务的 `inputs.subflow` 就是它的节点指向的子流程，
+ * 所以计划里没有节点指向某个子流程时，库里不会有等它的等待任务。按计划记下（计划按版本缓存）。
+ */
+export function stopTargets(plan: RunPlan): ReadonlySet<string> {
+	const known = stopTargetsOf.get(plan);
+	if (known) return known;
+	const targets = new Set<string>();
+	for (const chain of [plan.main, ...plan.chains.values()]) {
+		for (const node of chain.nodes) {
+			if (node.kind === "stop_subflow" && node.subflow !== undefined) targets.add(node.subflow);
+		}
+	}
+	stopTargetsOf.set(plan, targets);
+	return targets;
+}
+
 /** 引擎支持执行的节点种类；已移除的种类（ADR 0028）不在里面。 */
 const SUPPORTED_KINDS = new Set<StoredNode["kind"]>([
 	"entry",
