@@ -348,6 +348,10 @@ export const tasks = pgTable(
 		unique("tasks_attempt").on(t.chainInstanceId, t.nodeId, t.attempt),
 		index("tasks_agent_status").on(t.projectId, t.agentName, t.status),
 		index("tasks_chain_instance").on(t.chainInstanceId),
+		index("tasks_run_inputs")
+			.on(t.runId, sql`(${t.inputs} ->> 'subflow')`)
+			.where(sql`${t.status} = 'waiting'`),
+		index("tasks_run").on(t.runId),
 	],
 );
 
