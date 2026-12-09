@@ -30,7 +30,7 @@ const REGISTRY: Record<string, [number, Kind]> = {
 	"auth/tokens.ts": [1, "request"],
 	"engine/dispatch-protocol.ts": [5, "inEngine"],
 	"engine/dispatch-queue.ts": [1, "inEngine"],
-	"engine/engine.ts": [5, "inEngine"],
+	"engine/engine.ts": [4, "inEngine"],
 	"engine/foreign-agent-tasks.ts": [1, "inEngine"],
 	"engine/removed-nodes.ts": [1, "inEngine"],
 	"feishu/feishu-queue.ts": [3, "enqueue"],
@@ -116,7 +116,6 @@ const ENGINE_SITES: Record<string, string> = {
 	"engine/dispatch-queue.ts::loadQueuedHead": "tasks",
 	"engine/engine.ts::cancel": "runs",
 	"engine/engine.ts::#cancelChain": "tasks",
-	"engine/engine.ts::#stopSubflow": "chainInstances",
 	"engine/engine.ts::#stopChain": "tasks",
 	"engine/engine.ts::#settleStops": "tasks",
 	"engine/foreign-agent-tasks.ts::failForeignAgentTasks": "tasks",
@@ -465,7 +464,6 @@ describe("取得独占的地方都登记过", () => {
 		const source = readFileSync(join(SRC, "engine/engine.ts"), "utf8");
 		const checks: Array<{ owner: string; table: string; later: string }> = [
 			{ owner: "cancel", table: "runs", later: "#cancelChain" },
-			{ owner: "#stopSubflow", table: "chainInstances", later: "#stopChain" },
 		];
 		for (const { owner, table, later } of checks) {
 			expect(lockBeforeProblems(source, owner, table, later), owner).toEqual([]);

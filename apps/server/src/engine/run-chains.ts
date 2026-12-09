@@ -43,6 +43,14 @@ const keep = (row: LedgerSource): LedgerChain => ({
 	stopTaskId: row.stopTaskId,
 });
 
+/** 兄弟之间的先后：开始时间，相同的按 ID（和库里 `ORDER BY started_at, id` 一样；UUID 是小写十六进制，按字符串比和按字节比同序）。 */
+const siblingOrder = (a: LedgerChain, b: LedgerChain): number =>
+	a.startedAt.getTime() - b.startedAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** 同一个运行里的先后：深度、开始时间、ID（和库里 `ORDER BY depth, started_at, id` 一样）。 */
+const runOrder = (a: LedgerChain, b: LedgerChain): number =>
+	a.depth - b.depth || siblingOrder(a, b);
+
 /**
  * 一个运行的链实例账本：只活在一个步里，步结束就丢。
  *
@@ -50,9 +58,18 @@ const keep = (row: LedgerSource): LedgerChain => ({
  * 都经 {@link RunChains.put}，用库里 `returning` 回来的行更新自己，所以账本和库不会各说各话。
  * `put` 对同一个 ID 可以重复调用（后一次覆盖前一次、计数按差调整）。账本是在本步的写入之后才第一次读库建起来时，
  * 读到的已经是写入之后的最新状态，那些写入不用再记。
+ *
+ * 父子关系：每个链实例有一个按 `(started_at, id)` 排好的子实例列表，每个链实例记着它自己和下级里状态是运行中的个数
+ * （记下新实例、状态变化时沿父链调整）。
  */
 export class RunChains {
 	readonly #rows = new Map<string, LedgerChain>();
+	/** 父实例 ID → 子实例 ID，按 `(started_at, id)` 升序；父实例不一定已经记下。 */
+	readonly #children = new Map<string, string[]>();
+	/** 实例 ID → 它自己和各级下级里状态是运行中的个数。 */
+	readonly #runningIn = new Map<string, number>();
+	/** 子流程入口 ID → 这个入口的实例（有几个时取 `(depth, started_at, id)` 最靠前的）。 */
+	readonly #byChainId = new Map<string, string>();
 	#running = 0;
 	#failed = 0;
 
@@ -85,11 +102,75 @@ export class RunChains {
 		if (prev) this.#count(prev.status, -1);
 		this.#count(row.status, 1);
 		this.#rows.set(row.id, row);
+		const own = row.status === "running" ? 1 : 0;
+		if (prev) {
+			const was = prev.status === "running" ? 1 : 0;
+			if (was !== own) this.#adjust(row.id, own - was);
+			return;
+		}
+		this.#link(row, own);
+	}
+
+	/** 第一次记下一个实例：挂到父实例的子实例列表里，登记它的入口 ID，算它的运行中个数并加到各级上级上。 */
+	#link(row: LedgerChain, own: number): void {
+		if (row.parentChainInstanceId !== null) {
+			const list = this.#children.get(row.parentChainInstanceId) ?? [];
+			let at = list.length;
+			while (at > 0 && siblingOrder(this.#rows.get(list[at - 1] as string) as LedgerChain, row) > 0)
+				at--;
+			list.splice(at, 0, row.id);
+			this.#children.set(row.parentChainInstanceId, list);
+		}
+		const first = this.#rows.get(this.#byChainId.get(row.chainId) ?? "");
+		if (!first || runOrder(row, first) < 0) this.#byChainId.set(row.chainId, row.id);
+		// 下级可能比它先记下（父实例还没进账本时先记下的）：它们的个数这时才算进来。
+		let total = own;
+		for (const child of this.#children.get(row.id) ?? []) total += this.#runningIn.get(child) ?? 0;
+		this.#runningIn.set(row.id, total);
+		if (total !== 0 && row.parentChainInstanceId !== null)
+			this.#adjust(row.parentChainInstanceId, total);
+	}
+
+	/** 实例和它的各级上级的运行中个数加 `delta`（走到账本里没有的上级为止）。 */
+	#adjust(id: string, delta: number): void {
+		for (let at: string | null = id; at !== null; ) {
+			this.#runningIn.set(at, (this.#runningIn.get(at) ?? 0) + delta);
+			at = this.#rows.get(at)?.parentChainInstanceId ?? null;
+		}
 	}
 
 	#count(status: ChainStatus, delta: number): void {
 		if (status === "running") this.#running += delta;
 		else if (status === "failed") this.#failed += delta;
+	}
+
+	/** 子流程入口 ID 为 `chainId` 的实例；没有时是 undefined。 */
+	byChainId(chainId: string): LedgerChain | undefined {
+		return this.#rows.get(this.#byChainId.get(chainId) ?? "");
+	}
+
+	/** 实例和它的各级下级里状态是运行中的个数；账本里没有它时是 0。 */
+	runningIn(id: string): number {
+		return this.#runningIn.get(id) ?? 0;
+	}
+
+	/** 实例的直接子实例，按 `(started_at, id)` 升序。 */
+	childrenOf(id: string): LedgerChain[] {
+		return (this.#children.get(id) ?? []).map((child) => this.#rows.get(child) as LedgerChain);
+	}
+
+	/**
+	 * 实例和它直接或间接启动的子实例：按层展开，队首的子实例按 {@link RunChains.childrenOf} 的顺序接到队尾；
+	 * 账本里没有它时是空的。
+	 */
+	subtree(id: string): LedgerChain[] {
+		const root = this.#rows.get(id);
+		if (!root) return [];
+		const out = [root];
+		for (let i = 0; i < out.length; i++) {
+			for (const child of this.childrenOf((out[i] as LedgerChain).id)) out.push(child);
+		}
+		return out;
 	}
 
 	/** 链实例和它的各级上级（从它自己往上）；账本里没有它时是空的。 */
@@ -149,13 +230,15 @@ const COMPARED: ReadonlyArray<keyof LedgerChain> = [
 	"stopTaskId",
 ];
 
-/** 建账本时读本运行的链实例（不含 `params`），在这一步的事务里读，按 `depth, started_at, id` 排（`id` 只用来打破平局）。 */
+/**
+ * 建账本时读本运行的链实例（不含 `params`），在这一步的事务里读；不排序：账本记下每个实例时自己按 `(started_at, id)` 排好兄弟的先后。
+ *
+ * 读的时候不加行锁（不带 `for update`）：这一步是在进程内的互斥执行里进行的，控制面是单实例，这一步里没有别的写者会改这个运行的链实例
+ * （停止子流程节点、链结束、启动子流程实例写这张表都在同一个互斥执行里）。以后要让多个控制面实例同时跑时，账本加载时读链实例要带 `for update`，
+ * 否则多个实例可能同时停止同一个子流程，或者停止和记链结束同时发生，账本和库就对不上；到时也要同步改 write-sites 测试里登记的行锁。
+ */
 async function loadChains(tx: Tx, runId: string): Promise<LedgerChain[]> {
-	return tx
-		.select(ledgerColumns)
-		.from(chainInstances)
-		.where(eq(chainInstances.runId, runId))
-		.orderBy(asc(chainInstances.depth), asc(chainInstances.startedAt), asc(chainInstances.id));
+	return tx.select(ledgerColumns).from(chainInstances).where(eq(chainInstances.runId, runId));
 }
 
 /** 测试里：提交之前核对账本和库。 */
@@ -192,5 +275,48 @@ export function describeMismatch(rows: LedgerChain[], chains: RunChains): string
 	}
 	if (running !== chains.running) return `运行中：库里 ${running}，账本 ${chains.running}`;
 	if (failed !== chains.failed) return `失败：库里 ${failed}，账本 ${chains.failed}`;
+	return describeFamilyMismatch(rows, chains);
+}
+
+/**
+ * 父子关系对得上返回 undefined：`rows` 是库里的行，已按 `depth, started_at, id` 排好；
+ * 每个实例的子实例顺序、各级下级里运行中的个数、同一个入口 ID 取哪个实例，都从这些行自己算出来再和账本比。
+ */
+function describeFamilyMismatch(rows: LedgerChain[], chains: RunChains): string | undefined {
+	const kids = new Map<string, string[]>();
+	const first = new Map<string, string>();
+	for (const row of rows) {
+		if (row.parentChainInstanceId !== null) {
+			kids.set(row.parentChainInstanceId, [...(kids.get(row.parentChainInstanceId) ?? []), row.id]);
+		}
+		if (!first.has(row.chainId)) first.set(row.chainId, row.id);
+	}
+	const statusOf = new Map(rows.map((r) => [r.id, r.status] as const));
+	/** 一个实例和它的各级下级里运行中的个数（从行里直接数，不用账本的计数）。 */
+	const countRunning = (id: string): number => {
+		let total = 0;
+		const stack = [id];
+		for (let at = stack.pop(); at !== undefined; at = stack.pop()) {
+			if (statusOf.get(at) === "running") total++;
+			stack.push(...(kids.get(at) ?? []));
+		}
+		return total;
+	};
+	for (const row of rows) {
+		const mine = chains.childrenOf(row.id).map((c) => c.id);
+		const theirs = kids.get(row.id) ?? [];
+		if (mine.join() !== theirs.join()) {
+			return `${row.id} 的子实例：库里 ${theirs.join()}，账本 ${mine.join()}`;
+		}
+		const count = countRunning(row.id);
+		if (count !== chains.runningIn(row.id)) {
+			return `${row.id} 和下级里运行中的个数：库里 ${count}，账本 ${chains.runningIn(row.id)}`;
+		}
+	}
+	for (const [chainId, id] of first) {
+		if (chains.byChainId(chainId)?.id !== id) {
+			return `入口 ${chainId} 的实例：库里 ${id}，账本 ${chains.byChainId(chainId)?.id}`;
+		}
+	}
 	return undefined;
 }
