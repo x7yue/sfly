@@ -1,0 +1,2 @@
+CREATE INDEX "tasks_run_inputs" ON "tasks" USING btree ("run_id",("inputs" ->> 'subflow')) WHERE "tasks"."status" = 'waiting';--> statement-breakpoint
+CREATE INDEX "tasks_run" ON "tasks" USING btree ("run_id");
