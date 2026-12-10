@@ -17,7 +17,6 @@ from sfly.cli import (
     agent,
     api,
     login,
-    operation,
     package,
     project,
     run_artifacts,
@@ -64,26 +63,16 @@ def _build(args: argparse.Namespace) -> int:
 
 def _publish(args: argparse.Namespace) -> int:
     from sfly.cli.build import BuildError, build
-    from sfly.cli.client import Client, PendingApproval
-    from sfly.cli.errors import EXIT_PENDING_APPROVAL
+    from sfly.cli.client import Client
     from sfly.cli.publish import PublishError, publish
-    from sfly.cli.session import pending_lines
 
     path = Path(args.path).resolve()
-    if args.session_build:
-        return _session_build(path, args)
     try:
         archive = build(path) if path.is_dir() else path
         result = publish(archive, Client.from_options(args.server), args.project)
     except BuildError as error:
         write(f"构建失败：{error}", sys.stderr)
         return 1
-    except PendingApproval as pending:
-        # 会话令牌发布正式版本（#496）：控制面回 202，归档存在控制面，
-        # 等有「发布」范围的人批准，没有发布。
-        # 和走 `command()` 的命令一样输出「等人批准」、操作 ID 和查结果的命令，退出码 7。
-        write(printable("\n".join(pending_lines(pending))))
-        return EXIT_PENDING_APPROVAL
     except (PublishError, OSError) as error:
         # 控制面的错误信息是服务端的文字，打到终端之前过一遍（#670）。
         write(printable(f"发布失败：{error}"), sys.stderr)
@@ -93,36 +82,6 @@ def _publish(args: argparse.Namespace) -> int:
     write(
         printable(
             f"已发布 {result['name']}@{result['version']}{where}（sha256 {result['sha256']}）"
-        )
-    )
-    return 0
-
-
-def _session_build(path: Path, args: argparse.Namespace) -> int:
-    from sfly.cli.build import BuildError
-    from sfly.cli.client import Client
-    from sfly.cli.publish import PublishError, register_session_build
-
-    if not path.is_dir():
-        write("--session-build 要给节点包目录（命令按会话加上版本号的标签再构建）", sys.stderr)
-        return 1
-    try:
-        result = register_session_build(path, Client.from_options(args.server))
-    except BuildError as error:
-        write(f"构建失败：{error}", sys.stderr)
-        return 1
-    except (PublishError, OSError) as error:
-        write(printable(f"登记会话构建失败：{error}"), sys.stderr)
-        return 1
-    write(
-        printable(
-            f"已登记会话构建 {result['name']}@{result['version']}（sha256 {result['sha256']}）"
-        )
-    )
-    write(
-        printable(
-            f"在这个会话的场景里把 {result['name']} 锁定到 {result['version']}，"
-            "节点的 Agent 换成要跑它的那台；会话结束后这个版本回收"
         )
     )
     return 0
@@ -287,9 +246,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_publish = sub.add_parser(
         "publish",
         help="把节点包发布到控制面",
-        description="把节点包发布到控制面。用会话令牌发布正式版本时不直接发布："
-        "发起人有「发布」范围的话存成待批准的操作（HTTP 202），退出码 7，"
-        "输出操作 ID 和查结果的命令（sfly operation wait），有「发布」范围的人批准后才发布。",
     )
     p_publish.add_argument(
         "path",
@@ -306,12 +262,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--project",
         help="发布到哪个项目：公共项目写 public（标准节点包放在这里，只有平台管理员能发布）；"
         "不写时是 $SFLY_PROJECT，其次 sfly login 时记下的项目，都没有时是默认项目 default",
-    )
-    p_publish.add_argument(
-        "--session-build",
-        action="store_true",
-        help="登记成当前会话的会话构建（会话取自 $SFLY_SESSION_ID）：版本号加上会话的标签，"
-        "只能被这个会话的场景锁定，可以派到工作台以外的 Agent；会话结束后回收",
     )
     p_publish.set_defaults(func=_publish)
 
@@ -409,7 +359,6 @@ def build_parser() -> argparse.ArgumentParser:
     agent.register(sub)
     secret.register(sub)
     package.register(sub)
-    operation.register(sub)
     api.register(sub)
     return parser
 

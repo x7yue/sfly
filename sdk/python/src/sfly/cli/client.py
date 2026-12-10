@@ -17,9 +17,6 @@
   发之前提示一次（令牌和密码在网络上是明文）；
 - 连不上控制面抛 `CliError("unreachable", …)`，控制面返回错误抛 `ApiError`（沿用控制面的错误码）；
   401（没有登录、令牌失效或被吊销）的错误信息写明 `sfly login`，下一步也是它；
-- 待批准的操作（#496）按 HTTP 状态码认：回 202、并且接口在路由清单里标了 `approvable` 时，
-  `request` 抛 `PendingApproval`（请求没有执行），由命令的外壳输出「等人批准」。不看响应体的字段：
-  批准、拒绝的 200 也带着 `pending_operation`；没标 `approvable` 的接口回 202 也不算。
 """
 
 from __future__ import annotations
@@ -35,7 +32,7 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from email.message import Message
-from functools import cache, partial
+from functools import partial
 from http.client import HTTPException, HTTPResponse
 from typing import IO, Any
 
@@ -44,7 +41,6 @@ from sfly.cli import credentials, project_record
 from sfly.cli.errors import CliError
 from sfly.cli.home import control_plane_url
 from sfly.cli.output import write
-from sfly.cli.routes import Route, load_routes, resolve
 from sfly.cli.safe_text import printable
 
 CLIENT_HEADER = "x-sfly-client"
@@ -60,9 +56,6 @@ _AGENT_NAME_MAX = 64
 
 # 401 的提示：没有登录、令牌失效或被吊销时都是它。
 LOGIN_HINT = "sfly login"
-SESSION_TOKEN_PREFIX = "sfly_ses_"
-"""会话令牌（平台的工作台上助手用的，控制面按会话签发）的前缀。"""
-SESSION_ID_ENV = "SFLY_SESSION_ID"
 PROJECT_ENV = "SFLY_PROJECT"
 DEFAULT_PROJECT = "default"
 UNAUTHORIZED_TIP = (
@@ -220,98 +213,6 @@ class ApiError(CliError):
         )
 
 
-class PendingApproval(Exception):
-    """控制面回了 HTTP 202，并且接口在路由清单里标了 `approvable`：会话令牌越权，请求没有执行，
-    存成了一条待批准的操作（#496），等有权限的人批准。
-
-    **是不是待批准的操作只由状态码和接口决定**（`accept_pending`），之后读正文、解析、取 ID 都只是
-    补信息：
-    读不完、不是 JSON、缺 ID 各自写成一句诊断（`problem`），仍然是待批准的操作（退出码 7），只是给
-    不出查结果的命令。
-    `raw` 是读到的正文的字节（`sfly api` 原样输出它），`accepted` 是解析出来的 JSON（解析不了时为
-    None）。
-
-    不是 `CliError`：命令没有出错，只是要等人。命令的外壳（`session.command`）
-    把它输出成「等人批准」，退出码 `EXIT_PENDING_APPROVAL`；
-    handler 里 `except CliError` 的地方拦不住它。"""
-
-    def __init__(
-        self, method: str, path: str, raw: bytes, accepted: Any, problem: str | None
-    ) -> None:
-        self.raw = raw
-        self.accepted = accepted
-        operation = accepted.get("pending_operation") if isinstance(accepted, dict) else None
-        self.operation: dict[str, Any] = operation if isinstance(operation, dict) else {}
-        if problem is None and not (self.operation_id and self.session_id):
-            problem = "响应体里没有操作 ID 和会话 ID"
-        self.problem: str | None = (
-            None
-            if problem is None
-            else f"控制面回了 202（待批准的操作），但{problem}（{method} {path}），"
-            "查不了结果：请到控制台的会话页看"
-        )
-        super().__init__(f"待批准的操作 {self.operation_id or '（没有 ID）'}")
-
-    @property
-    def operation_id(self) -> str | None:
-        value = self.operation.get("id")
-        return value if isinstance(value, str) and value else None
-
-    @property
-    def session_id(self) -> str | None:
-        value = self.operation.get("session_id")
-        return value if isinstance(value, str) and value else None
-
-    @property
-    def wait_command(self) -> str | None:
-        """查结果的命令；响应体里没有 ID 时为 None。"""
-        if self.problem is not None:
-            return None
-        return f"sfly operation wait {self.session_id} {self.operation_id}"
-
-
-@cache
-def _routes() -> list[Route]:
-    return load_routes()
-
-
-def is_approvable(method: str, path: str) -> bool:
-    """`method path`（实际的路径，不含 `/api` 前缀）在路由清单里是不是标了 `approvable` 的接口。"""
-    route = resolve(_routes(), method.upper(), path.split("?", 1)[0]).route
-    return route is not None and route.approvable is not None
-
-
-def accept_pending(method: str, path: str, response: HTTPResponse) -> PendingApproval | None:
-    """这个成功的响应是不是待批准的操作：**只看** HTTP 状态码 202 和接口有没有标 `approvable`，拿
-    到状态码就定了；
-    别的状态码（包括批准、拒绝的 200，它们也带着 `pending_operation`）、没标的接口都不是，返回 Non
-    e，正文一个字节也不读。
-    是的话再读正文补信息：读不完（连接断了）、不是 JSON、缺 ID 都写进 `PendingApproval.problem`，
-    不抛错。
-    普通命令（`Client.request`）和 `sfly api` 都经这一处判断。"""
-    if response.status != 202 or not is_approvable(method, path):
-        return None
-    chunks: list[bytes] = []
-    problem: str | None = None
-    try:
-        while chunk := response.read(READ_CHUNK):
-            chunks.append(chunk)
-    except (OSError, HTTPException):
-        problem = "读响应体时连接断了"
-    # 带长度的响应读到的比声明的少：`read` 不报错、返回空，看还差多少（和 `sfly api` 的 `_require_
-    # complete` 一样）。
-    if problem is None and getattr(response, "length", None):
-        problem = "读响应体时连接断了"
-    raw = b"".join(chunks)
-    accepted: Any = None
-    if problem is None:
-        try:
-            accepted = json.loads(raw) if raw else None
-        except ValueError:
-            problem = "响应体不是 JSON"
-    return PendingApproval(method, path, raw, accepted, problem)
-
-
 class Client:
     def __init__(
         self,
@@ -319,7 +220,6 @@ class Client:
         *,
         token: str | None = None,
         sends_password: bool = False,
-        session_id: str | None = None,
         project: str = DEFAULT_PROJECT,
         project_source: str = "default",
         project_lookup: Callable[[], str | None] | None = None,
@@ -330,8 +230,6 @@ class Client:
         self.server = server.rstrip("/")
         self.token = token
         """身份由它决定：请求带 `Authorization: Bearer`；没有令牌时控制面返回 401。"""
-        self.session_id = session_id
-        """令牌所属的会话（`SFLY_SESSION_ID`，工作台上控制面设好）：会话令牌的 `latest` 按它找。"""
         self._project = project
         self._project_source = project_source
         self._project_lookup = project_lookup
@@ -375,7 +273,6 @@ class Client:
         client = cls(
             url,
             token=resolved.token if resolved else None,
-            session_id=environ.get(SESSION_ID_ENV, "").strip() or None,
             project=project or DEFAULT_PROJECT,
             project_source="env" if project else "default",
             project_lookup=None if project else lookup,
@@ -422,10 +319,6 @@ class Client:
     def in_project(self, path: str, project: str | None = None) -> str:
         """项目下的路径：`/agents` → `/projects/<项目>/agents`；`project` 不写用 `self.project`。"""
         return f"/projects/{segment(project or self.project)}{path}"
-
-    @property
-    def session_token(self) -> bool:
-        return self.token is not None and self.token.startswith(SESSION_TOKEN_PREFIX)
 
     def owner_name(self) -> str:
         """「自己」在运行记录里的名字（`latest` 用它找自己触发的最近一次运行）：令牌所属用户的显示名
@@ -495,16 +388,10 @@ class Client:
         headers: Mapping[str, str] | None = None,
         timeout: float | None = None,
     ) -> Any:
-        """发一个 JSON 请求（`raw` 给了就发原样的字节），返回解析后的响应体（没有时为 None）。
-        响应是待批准的操作（HTTP 202，并且接口标了 `approvable`）时抛 `PendingApproval`：
-        请求没有执行，没有原来的响应可以返回。"""
+        """发一个 JSON 请求（`raw` 给了就发原样的字节），返回解析后的响应体（没有时为 None）。"""
         with self.open(
             method, path, query=query, body=body, raw=raw, headers=headers, timeout=timeout
         ) as response:
-            # 先按状态码和接口判断待批准的操作（`accept_pending`），再碰正文：正文怎么坏都不影响退
-            # 出码 7。
-            if (pending := accept_pending(method, path, response)) is not None:
-                raise pending
             try:
                 raw = response.read()
             except (OSError, HTTPException) as error:

@@ -9,14 +9,11 @@
 stdout 是终端时先过一遍（`safe_text.py`，#670）：JSON（响应正文，事件流里 `data:` 的内容）
 只转义不该到终端的字符、不删任何东西，解析回来和原文相等；不是 JSON 的按普通文字处理，
 去掉颜色这类转义序列、别的不该到终端的字符写成 `\\uXXXX`。重定向到文件或管道时原样。
-响应是待批准的操作（HTTP 202，并且接口标了 `approvable`，#496）时响应体照样写到 stdout，
-「等人批准」和查结果的命令写到 stderr，退出码 7。
 """
 
 from __future__ import annotations
 
 import argparse
-import io
 import json
 import shlex
 import time
@@ -25,14 +22,14 @@ from http.client import HTTPException
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-from sfly.cli.client import READ_CHUNK, ApiError, PendingApproval, accept_pending, segment
-from sfly.cli.errors import EXIT_INTERRUPTED, EXIT_PENDING_APPROVAL, CliError
+from sfly.cli.client import READ_CHUNK, ApiError, segment
+from sfly.cli.errors import EXIT_INTERRUPTED, CliError
 from sfly.cli.input_source import read_source
 from sfly.cli.output import dump_json, format_table, write, write_bytes
 from sfly.cli.route_describe import describe_route, effect_brief
 from sfly.cli.routes import KIND_LABELS, Resolution, Route, closest, load_routes, resolve
 from sfly.cli.safe_text import json_text_safe, printable
-from sfly.cli.session import Session, command, common_options, pending_lines
+from sfly.cli.session import Session, command, common_options
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
 _MAX_PROBLEMS = 10
@@ -54,8 +51,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "后面可以跟关键字筛选（匹配方法、路径和说明），加 --json 看每个接口完整的 JSON Schema。"
         "--describe <METHOD> <路径> 说明一个接口：作用、只读还是有副作用、作用在哪类资源上、"
         "请求的参数和请求体、响应的字段（SSE 是每个事件的字段），加 --json 看完整的 JSON Schema。"
-        "退出码：成功 0，命令出错或接口返回错误 2，"
-        "请求变成了待批准的操作（控制面回 HTTP 202，响应体照样写到 stdout）7，按 Ctrl-C 停止 130。",
+        "退出码：成功 0，命令出错或接口返回错误 2，按 Ctrl-C 停止 130。",
     )
     parser.add_argument(
         "target",
@@ -530,9 +526,6 @@ def _send(
         ) as response:
             if route.kind == "stream":
                 return _copy_stream(session, response, timeout)
-            # 待批准的操作和普通命令同一处判断（`accept_pending`：只看状态码和接口）。
-            if (pending := accept_pending(method, path, response)) is not None:
-                return _copy_accepted(session, pending, response)
             return _copy_body(session, response)
     except ApiError as error:
         raise _with_details(error) from None
@@ -622,27 +615,6 @@ def _copy_body(session: Session, response: Any) -> int:
         write("", stdout)
     stdout.flush()
     return 0
-
-
-class _Replay:
-    """已经读完的响应体，给 `_copy_body` 再读一遍（响应头照旧）。"""
-
-    def __init__(self, data: bytes, headers: Any) -> None:
-        self._body = io.BytesIO(data)
-        self.headers = headers
-        self.length = None
-
-    def read(self, size: int = -1) -> bytes:
-        return self._body.read(size)
-
-
-def _copy_accepted(session: Session, pending: PendingApproval, response: Any) -> int:
-    """待批准的操作：读到的正文照样写到 stdout（读不完、不是 JSON 也照样写读到的那些），
-    再往 stderr 写「等人批准」和查结果的命令（正文不合契约时写明查不了），退出码 7。"""
-    _copy_body(session, _Replay(pending.raw, response.headers))
-    for line in pending_lines(pending):
-        write(printable(line), session.out.stderr)
-    return EXIT_PENDING_APPROVAL
 
 
 def _copy_stream(session: Session, response: Any, timeout: float) -> int:

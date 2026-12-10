@@ -6,8 +6,7 @@
 操作由控制面用画布的编辑函数执行，
 一组操作要么全部生效存成一个新版本，要么都不生效。
 
-退出码：保存成功 0；`--dry-run` 没有问题 0、只有警告 4；有错误（操作不合法、版本冲突……）2；
-变成了待批准的操作、没有保存（控制面回 HTTP 202，`session.command` 统一输出）7。
+退出码：保存成功 0；`--dry-run` 没有问题 0、只有警告 4；有错误（操作不合法、版本冲突……）2。
 """
 
 from __future__ import annotations
@@ -77,8 +76,7 @@ def register(group: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         "查不到节点类型时（例如开发版本没有在线的 Agent 上报）要字符串就写成 JSON 字符串，"
         "例如 '\"1.10\"'。值以 - 开头时在它前面加 --，例如 set probe_1 inputs.offset -- -5。"
         "入口参数、注释框、子流程的结构和场景的设置仍用 pull / push。"
-        f"退出码：保存成功 0；--dry-run 没有问题 0、只有警告 {EXIT_WARNINGS}；有错误 2；"
-        "变成了待批准的操作、没有保存（控制面回 HTTP 202）7。",
+        f"退出码：保存成功 0；--dry-run 没有问题 0、只有警告 {EXIT_WARNINGS}；有错误 2。",
     )
     parser.add_argument("scenario", metavar="场景", help="场景 id 或准确名称")
     parser.add_argument(
