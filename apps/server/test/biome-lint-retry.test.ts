@@ -15,7 +15,7 @@ const raceWithPath: BiomeDiagnostic = {
 	category: "internalError/fs",
 	message: "The file /tmp/x/a.ts does not exist in the workspace.",
 };
-const plugin: BiomeDiagnostic = { category: "plugin", message: "pi 只能在 apps/assistant 里引入" };
+const plugin: BiomeDiagnostic = { category: "plugin", message: "往终端写东西只能走统一的出口" };
 
 /** 按顺序给出每次调用的诊断，并数调用了几次。 */
 function script(...results: BiomeDiagnostic[][]) {

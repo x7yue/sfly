@@ -39,7 +39,7 @@
 | `pnpm fetch:legacy-agent` | 下载 v0.5.0 的 Agent 和 SDK 到 `out/legacy-agent/`，给 `test:bundle` 的过渡窗口测试用（`bundle-legacy-agent-drain.test.ts`：0.5.0 的 Agent 在升级后的控制面上排空任务时装包、传产物、下载产物；需要 `gh` 已登录，下载的是 Linux 二进制，这项测试只在 Linux 上跑） |
 | `pnpm pack:agent <target>` / `pnpm pack:agents` | 构建并打包 musl 静态链接的 Agent（`x86_64-unknown-linux-musl` / `aarch64-unknown-linux-musl`；在别的架构上用 rust-lld 交叉编译，不运行产物）到 `out/agent/`；后者打包两个架构 |
 | `pnpm perf [--only <项>]` / `pnpm perf:soak [--duration 1h]` | 本地性能测试（不进 CI，docs/ARCHITECTURE.md §7.6）：构建 release Agent 与打包后的控制面，用本机 PostgreSQL 跑负载测试与基准测试（约 10 分钟），报告写到仓库之外的本机结果目录（默认 `~/.local/share/sfly/perf/<时间>/report.md`），并与本机上一次、仓库里最近一个版本的发版报告（`docs/perf/<版本>/`）对比。`pnpm perf:soak` 是长时负载测试（默认 1 小时，报告在结果目录的 `soak/` 下，中途 Ctrl-C 也会写报告）。加 `--release` 时通过后把报告存进 `docs/perf/<当前版本>/`。发版前与改动关键路径的 PR 必跑，见 `docs/agents/branching-and-release.md` |
-| `pnpm release:version show \| check \| set X.Y.Z` | 查看 / 校验 / 修改版本号（Agent、SDK、API 客户端、控制面、助手服务共用一个版本号） |
+| `pnpm release:version show \| check \| set X.Y.Z` | 查看 / 校验 / 修改版本号（Agent、SDK、API 客户端、控制面共用一个版本号） |
 
 ## 发布
 
@@ -48,10 +48,10 @@
 1. 在 `release/X.Y.Z` 分支上运行 `pnpm release:version set X.Y.Z`，开 PR；在这个分支上运行 `pnpm perf --release`，把存进 `docs/perf/X.Y.Z/` 的报告提交进 PR，描述里贴结论与变化（不通过不发版）。合入 `main`，等 `main` 上的 CI 通过。
 2. `git tag vX.Y.Z <main 上的提交> && git push origin vX.Y.Z`。
 3. 工作流检查 tag 与版本号一致、`docs/perf/X.Y.Z/report.json` 已提交（没跑性能测试就发不出）、提交在 `main` 上且 CI 已通过，然后构建并发布：
-   - 镜像 `ghcr.io/x7yue/sfly-server:X.Y.Z`（另有 `X.Y`、`latest` 标签，linux/amd64 与 linux/arm64）；助手镜像 `ghcr.io/x7yue/sfly-assistant:X.Y.Z` 和工作台镜像 `ghcr.io/x7yue/sfly-workbench:X.Y.Z`（可选，compose 的 `assistant` profile 用，标签和架构同上）
-   - Release 附件：Agent `sfly-agent-X.Y.Z-{x86_64,aarch64}-unknown-linux-musl.tar.gz`、离线镜像 `sfly-server-X.Y.Z-linux-{amd64,arm64}.tar.gz`、`sfly-assistant-X.Y.Z-linux-{amd64,arm64}.tar.gz`、`sfly-workbench-X.Y.Z-linux-{amd64,arm64}.tar.gz`、SDK `sfly-X.Y.Z-py3-none-any.whl`、`SHA256SUMS`
+   - 镜像 `ghcr.io/x7yue/sfly-server:X.Y.Z`（另有 `X.Y`、`latest` 标签，linux/amd64 与 linux/arm64）
+   - Release 附件：Agent `sfly-agent-X.Y.Z-{x86_64,aarch64}-unknown-linux-musl.tar.gz`、离线镜像 `sfly-server-X.Y.Z-linux-{amd64,arm64}.tar.gz`、SDK `sfly-X.Y.Z-py3-none-any.whl`、`SHA256SUMS`
 
-助手镜像由 `pnpm bundle:assistant` 的产物构建（`apps/assistant/Dockerfile`，只复制文件，没有 RUN），工作台镜像由 `deploy/workbench/` 构建（要 apt 装工具，arm64 部分在工作流里用 QEMU 构建）。工作台镜像里没有 Agent：Agent、uv、sfly 命令行来自控制面，所以它的内容不随版本变，只是每个版本都打同版本的标签，部署的人用同一个 `SFLY_VERSION`。三个镜像在 CI 的 `package` 里各有一条冒烟检查：`pnpm test:image`（控制面）、`pnpm test:image:assistant`（助手：`/health` 返回版本）、`pnpm test:image:workbench`（工作台连上控制面、装好 Agent、在线），再加 `pnpm test:compose`（用 `deploy/docker-compose.yml` 本身起 `--profile assistant`：三个服务都在、工作台在线、假的模型端点做完一个会话、删掉工作台容器再建不重装）。要在不通外网的网络里验证整套（照评测集的 `./aeval.sh up --offline --isolated`，镜像站只用缓存），手动运行 `pnpm heavy pnpm test:offline-stack`（第一次加 `--record` 联网录一遍缓存）；它会在本机占用几分钟的 CPU 和内存，不进 CI。
+镜像在 CI 的 `package` 里有冒烟检查：`pnpm test:image`（控制面镜像），再加 `pnpm test:compose`（用 `deploy/docker-compose.yml` 本身起数据库和控制面：两个都在跑、端口对、经宿主机的端口连得到控制面）。
 
 只支持 `X.Y.Z`，不支持预发布版本（见 ADR 0010）。不使用 Actions Artifacts；失败时直接重新运行工作流，草稿 Release 会被复用。
 CI 用上一个 Release 的 Agent 验证它能在当前控制面上跑完任务并自更新，含义与失败时的处理见 `docs/agents/branching-and-release.md`「跨版本自更新测试」。
@@ -62,8 +62,6 @@ Release 附件 `sfly-std-X.Y.Z.sflypkg` 与 `SHA256SUMS`，部署者下载后以
 ## 部署与运维
 
 控制面以 Docker 镜像部署（`deploy/docker-compose.yml`，数据库用已有的 PostgreSQL）。部署步骤、钥匙文件 `secrets.key` 和两个管理命令、环境变量的取值和启动检查、反向代理、登录与反向代理、不用 Docker 运行、升级：见用户文档「部署控制面」（[docs/guide/deploy.md](./docs/guide/deploy.md)）。
-
-助手和工作台（可选，compose 的 `assistant` profile）：开助手的步骤、登记工作台、工作台容器、第二个项目的工作台、离线部署、助手容器的内存、助手的模型，见用户文档「部署助手和工作台」（[docs/guide/deploy-assistant.md](./docs/guide/deploy-assistant.md)）。
 
 - 镜像（ADR 0012，`SFLY_PYPI_MIRROR`、`SFLY_GITHUB_RELEASE_MIRROR`）、单台机器覆盖镜像、`file://` 写法、私有索引的凭据、下载用的 User-Agent：见用户文档「安装 Agent」的「镜像」。
 - 飞书通知（ADR 0020）：控制面直接访问飞书机器人的 Webhook 地址，**控制面所在的机器要能直接访问飞书**（不支持代理），Agent 不需要出网。IP 白名单、「查看运行」按钮要的 `SFLY_PUBLIC_URL`、Webhook 地址的保管见用户文档「飞书通知」的「部署时的出网要求」；投递的规则（顺序、重试、限速、积压、截断）见 `docs/SEMANTICS.md §4.2`。

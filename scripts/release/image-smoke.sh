@@ -5,7 +5,6 @@
 # API 客户端安装包、两个架构的 Agent 与 install.sh、非 root 运行、数据卷可写。
 #   scripts/release/image-smoke.sh [镜像标签，默认 sfly-server:smoke]
 # 需要 docker 和 psql；DATABASE_URL 指向的服务器需要建库权限（与测试相同）。
-# SMOKE_BUILD_ONLY=1 时只构建镜像、不检查：CI 里 accept、eval、two-projects 那几片用这同一条构建命令，检查只在 smoke 那一片跑（#961）。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -46,10 +45,6 @@ aarch64 | arm64) platform=linux/arm64 ;;
 esac
 bash scripts/retry.sh docker build --quiet --platform "$platform" -f apps/server/Dockerfile \
 	--build-arg NODE_MAJOR="$(cat .node-version)" -t "$image" out/server >/dev/null
-if [[ -n ${SMOKE_BUILD_ONLY:-} ]]; then
-	echo "只构建了 ${image}，没有检查（SMOKE_BUILD_ONLY）"
-	exit 0
-fi
 psql "$admin_url" -qc "CREATE DATABASE \"$db\""
 db_url=$(node -e 'const u = new URL(process.argv[1]); u.pathname = "/" + process.argv[2]; console.log(u.href)' "$admin_url" "$db")
 

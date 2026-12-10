@@ -28,6 +28,5 @@ apps/server/test/read-only-routes.test.ts | 1074 | 测试文件，#844 范围外
 agent/tests/support/mod.rs | 1046 | 测试文件，#844 范围外，见 #1026
 apps/server/test/tokens-http.test.ts | 1029 | 测试文件，#844 范围外，见 #1026
 scripts/tests/test_check_doc_references.py | 1021 | 测试文件，#844 范围外，见 #1026
-apps/assistant/test/sessions.test.ts | 1017 | 测试文件，#844 范围外，见 #1026
 apps/server/test/json-secret-params.test.ts | 1007 | 测试文件，#844 范围外，见 #1026
 apps/server/test/scenario-secret-defaults.test.ts | 1004 | 测试文件，#844 范围外，见 #1026

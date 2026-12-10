@@ -65,9 +65,8 @@ const ROUTES = {
 	guide: [
 		"quickstart",
 		"install-agent",
-		// 给部署者的两页没有 sh 代码块（命令是在部署控制面的机器上做的，写成 text），走过不做事。
+		// 给部署者的那一页没有 sh 代码块（命令是在部署控制面的机器上做的，写成 text），走过不做事。
 		"deploy",
-		"deploy-assistant",
 		"init-project",
 		"sdk-reference",
 		"local-debug",

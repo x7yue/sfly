@@ -6,7 +6,7 @@
 #   还有 GitHub 的 618（Release 附件跳转到的签名地址过期了，jwt:expired）：重跑整条命令会重新请求原来的地址、拿到新的签名（#832）；
 # - 马上以原来的退出码退出：404、403 这类确定的失败（docker 的 `not found`），校验不对，以及认不出的失败（不知道再试有没有用，就不多等）。
 # 成功时不等，和直接运行命令一样快。被包的命令要能重跑（失败的那次留下的东西不影响下一次）。
-# docker build 用 --quiet 时 RUN 步骤的输出不进标准错误：镜像里 apt-get 这类下载自己设重试（见 deploy/workbench/Dockerfile）。
+# docker build 用 --quiet 时 RUN 步骤的输出不进标准错误：镜像里 apt-get 这类下载自己设重试。
 # RETRY_ATTEMPTS、RETRY_DELAY（秒）改次数和间隔（本地试的时候用）。
 set -uo pipefail
 attempts=${RETRY_ATTEMPTS:-4}
