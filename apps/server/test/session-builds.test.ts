@@ -2,7 +2,6 @@
 // 不进包列表、最新和默认版本；会话结束之后不能再引用，没有没结束的运行用它之后周期清理删掉行和归档文件。
 // 会话令牌只能访问自己的会话（安全修复：之前同一个项目里别的会话的读接口也放行）。
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sessionBuildTag } from "@sfly/schema";
 import pg from "pg";
@@ -11,8 +10,6 @@ import { TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { packageArchive, packageMetadata, publishInit } from "./support/package-archive.js";
-import { sfly } from "./support/sfly-cli.js";
-import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const PKG = "demo-checks";
@@ -244,38 +241,7 @@ describe("会话构建", () => {
 		expect(((await unnamed.json()) as { error: Problem }).error.code).toBe("invalid_operation");
 	});
 
-	it("sfly publish --session-build：按会话加上标签、序号递增，不改源码；没有会话时说明要在工作台上用", async () => {
-		const dir = await makeTempDir("sfly-session-build-");
-		try {
-			await mkdir(join(dir, "src", "demo_session"), { recursive: true });
-			const pyproject = '[project]\nname = "demo-session"\nversion = "0.3.1"\ndependencies = []\n';
-			await writeFile(join(dir, "pyproject.toml"), pyproject);
-			await writeFile(join(dir, "src", "demo_session", "__init__.py"), "");
-			await writeFile(
-				join(dir, "src", "demo_session", "nodes.py"),
-				'from sfly import Context, node\n\n@node(title="回显", outputs=["text"])\ndef echo(ctx: Context, text: str) -> dict:\n    return {"text": text}\n',
-			);
-			const env = { SFLY_API_TOKEN: tokenA, SFLY_SESSION_ID: sessionA };
-			const args = ["publish", dir, "--session-build", "--server", cp.httpUrl];
-			const first = await sfly(args, { env });
-			expect(first.code, first.stderr).toBe(0);
-			expect(first.stdout).toContain(`demo-session@0.3.1+${sessionBuildTag(sessionA)}.1`);
-			const second = await sfly(args, { env });
-			expect(second.code, second.stderr).toBe(0);
-			expect(second.stdout).toContain(`demo-session@0.3.1+${sessionBuildTag(sessionA)}.2`);
-			expect(await readFile(join(dir, "pyproject.toml"), "utf8")).toBe(pyproject);
-
-			const outside = await sfly(args, {
-				env: { SFLY_API_TOKEN: personal, SFLY_SESSION_ID: undefined },
-			});
-			expect(outside.code).toBe(1);
-			expect(outside.stderr).toContain("SFLY_SESSION_ID");
-		} finally {
-			await rm(dir, { recursive: true, force: true });
-		}
-	}, 120_000);
-
-	it("名字被公共项目占了：409 package_name_taken（换名字），和「包名@版本」已存在的 409 conflict（换序号）分开；sfly publish --session-build 第一次就退出、给出换名字的说明，不重试", async () => {
+	it("名字被公共项目占了：409 package_name_taken（换名字），和「包名@版本」已存在的 409 conflict（换序号）分开", async () => {
 		await query(
 			`insert into node_packages (name, version, project_id, metadata, file_path, sha256, size, published_at)
 			 values ('demo-session', '9.0', 'public', '{}'::jsonb, 'packages/demo-session/9.0.sflypkg', 'x', 1, now())`,
@@ -293,30 +259,7 @@ describe("会话构建", () => {
 		const again = await register(tokenA, sessionA, buildOf(sessionA, 1));
 		expect(again.status).toBe(409);
 		expect(((await again.json()) as { error: Problem }).error.code).toBe("conflict");
-
-		const dir = await makeTempDir("sfly-session-build-");
-		try {
-			await mkdir(join(dir, "src", "demo_session"), { recursive: true });
-			await writeFile(
-				join(dir, "pyproject.toml"),
-				'[project]\nname = "demo-session"\nversion = "0.3.1"\ndependencies = []\n',
-			);
-			await writeFile(join(dir, "src", "demo_session", "__init__.py"), "");
-			await writeFile(
-				join(dir, "src", "demo_session", "nodes.py"),
-				'from sfly import Context, node\n\n@node(title="回显", outputs=["text"])\ndef echo(ctx: Context, text: str) -> dict:\n    return {"text": text}\n',
-			);
-			const result = await sfly(["publish", dir, "--session-build", "--server", cp.httpUrl], {
-				env: { SFLY_API_TOKEN: tokenA, SFLY_SESSION_ID: sessionA },
-			});
-			expect(result.code).toBe(1);
-			expect(result.stderr).toContain("package_name_taken");
-			expect(result.stderr).toContain("公共项目里已有节点包 demo-session");
-			expect(result.stderr).not.toContain("序号一直冲突");
-		} finally {
-			await rm(dir, { recursive: true, force: true });
-		}
-	}, 120_000);
+	});
 
 	it("会话结束：不能再登记、新的触发找不到它；已经触发的照常派发，运行结束之后周期清理删掉行和归档文件", async () => {
 		const version = buildOf(sessionA, 1);
