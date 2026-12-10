@@ -271,25 +271,16 @@ jobs:
           retention-days: 3
 
   # 发布用的单文件控制面和镜像（ADR 0010、0011）：用打包后的控制面提供的 install.sh 安装 Agent 并跑通一条链，
-  # 上一个 Release 的 Agent 在它上面跑完任务后自更新，镜像能启动、通过健康检查并带着两个架构的 Agent；
-  # 助手镜像起得来、/health 返回版本，工作台镜像连上控制面镜像后装好 Agent、在线，compose 的 assistant profile 起得来（#549）。
-  #
-  # 分 3 片并行（#961），每片自己构建（打包 Agent、控制面、三个镜像，三片相同），不在 job 之间传镜像：
-  #   smoke：打包后的控制面（含跨版本自更新）、compose 冒烟、两个项目的冒烟；accept：骨架验收；eval：助手评测集。
-  # 镜像的冒烟（控制面、助手、工作台）三片都跑：它们就是构建镜像的那一步。job 的 id 还是 package：check 的 needs 对整个 matrix
-  # 取一个结果，任何一片没成功 check 就不通过。
-  # 打包和镜像，分四片并行（#961）。每片都从同一次提交构建同样的 :smoke 镜像（同一条 docker build），各自测：
-  # - smoke：两个架构的 Agent（pack:agents、bundle 带两个架构）、单文件包冒烟、三个镜像的冒烟检查（控制面镜像里
-  #   两个架构的 Agent 都在、能下载、install.sh 里有校验和）、上一个 Release 和 v0.5.0 的 Agent、Compose 冒烟；
-  # - two-projects：两个项目的会话同时工作；
-  # - accept：骨架验收；eval：助手评测集的平台臂。
-  # 后三片只在 x86_64 的 runner 上起镜像：只打 x86_64 的 Agent，镜像只构建、不重复检查（SMOKE_BUILD_ONLY），检查在 smoke 那一片。
+  # 上一个 Release 的 Agent 在它上面跑完任务后自更新，镜像能启动、通过健康检查并带着两个架构的 Agent，
+  # deploy/docker-compose.yml 本身起得来。
+  # matrix 只有 smoke 一片（两个架构的 Agent、单文件包冒烟、控制面镜像的冒烟、上一个 Release 和 v0.5.0 的 Agent、
+  # Compose 冒烟）。job 的 id 还是 package：check 的 needs 对整个 matrix 取一个结果。
   package:
     name: package (${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
-        part: [smoke, two-projects, accept, eval]
+        part: [smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
@@ -325,8 +316,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: sfly
-          # 三片编的一样，只让 smoke 那一片写，不互相覆盖。
-          save-if: ${{ matrix.part == 'smoke' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
       - uses: ./.github/actions/setup-protoc
       - uses: ./.github/actions/setup-uv # uv 的版本取自 .tool-versions；下载失败时等一会儿再试
 
@@ -361,122 +351,26 @@ jobs:
       - name: Build
         run: pnpm build
       - name: Pack agents
-        if: ${{ matrix.part == 'smoke' }}
         run: pnpm pack:agents
-      - name: Pack agent (x86_64)
-        if: ${{ matrix.part != 'smoke' }}
-        run: bash scripts/release/pack-agent.sh x86_64-unknown-linux-musl
       - name: Bundle control plane
-        run: pnpm bundle:server ${{ matrix.part != 'smoke' && '--agent-arches x86_64' || '' }}
+        run: pnpm bundle:server
       # 跨版本自更新（ADR 0014）：上一个 Release 的 Agent 从 Release 附件下载，不用 Actions Artifacts（ADR 0010）。
       - name: Previous release agent
-        if: ${{ matrix.part == 'smoke' }}
         run: bash scripts/retry.sh pnpm fetch:previous-agent # 从 GitHub Release 下载：失败时等 20 秒再试
         env:
           GH_TOKEN: ${{ github.token }}
       # 过渡窗口的跨版本测试（#494）：固定用 v0.5.0 的 Agent（最后一个下载不带凭据的版本），同样从 Release 附件下载。
       - name: Legacy agent (v0.5.0)
-        if: ${{ matrix.part == 'smoke' }}
         run: bash scripts/retry.sh pnpm fetch:legacy-agent # 从 GitHub Release 下载：失败时等 20 秒再试
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Bundle smoke test
-        if: ${{ matrix.part == 'smoke' }}
         run: pnpm test:bundle
-      - name: ${{ matrix.part == 'smoke' && 'Image smoke test' || 'Build control plane image' }}
+      - name: Image smoke test
         run: pnpm test:image
-        env:
-          SMOKE_BUILD_ONLY: ${{ matrix.part != 'smoke' && '1' || '' }}
-      # 助手镜像和工作台镜像（ADR 0027、#549）：助手镜像起来后 /health 返回版本；工作台镜像连上刚才的控制面镜像，装好 Agent、在线。
-      - name: Bundle assistant
-        run: pnpm bundle:assistant
-      - name: ${{ matrix.part == 'smoke' && 'Assistant image smoke test' || 'Build assistant image' }}
-        run: pnpm test:image:assistant
-        env:
-          SMOKE_BUILD_ONLY: ${{ matrix.part != 'smoke' && '1' || '' }}
-      - name: ${{ matrix.part == 'smoke' && 'Workbench image smoke test' || 'Build workbench image' }}
-        run: pnpm test:image:workbench
-        env:
-          SMOKE_BUILD_ONLY: ${{ matrix.part != 'smoke' && '1' || '' }}
-      # deploy/docker-compose.yml 本身：--profile assistant 起三个服务，工作台在线，假的模型端点做完一个会话，删掉工作台容器再建。
+      # deploy/docker-compose.yml 本身：起数据库和控制面，两个都在跑，端口对，经宿主机的端口连得到控制面。
       - name: Compose smoke test
-        if: ${{ matrix.part == 'smoke' }}
         run: pnpm test:compose
-      # 两个项目的会话同时工作（#796）：deploy/docker-compose.workbench-b.yml 起第二台工作台、登记给第二个项目，两个项目各开一个会话
-      # 同时做一轮；会话令牌读不到、改不了对方项目的场景、运行、会话事件，工作区互相看不到。
-      - name: Two-project smoke test
-        if: ${{ matrix.part == 'two-projects' }}
-        run: pnpm test:compose:two-projects
-      # 骨架验收（#553）：同一套 :smoke 镜像按 compose 起正式部署形态，假的模型端点照剧本回复，浏览器逐行核对会话页。
-      - name: Skeleton acceptance
-        if: ${{ matrix.part == 'accept' }}
-        run: bash evals/assistant/acceptance/accept.sh --images smoke --out "$RUNNER_TEMP/accept"
-      # 准备阶段失败时看不到原因（seed.log 在 runner 上就丢了，#1094）：失败时把日志传上来；脚本退出前已按凭据扫过，扫到就删掉了整个目录。
-      - uses: actions/upload-artifact@v7
-        if: ${{ failure() && matrix.part == 'accept' }}
-        with:
-          name: accept-logs
-          path: ${{ runner.temp }}/accept/*.log
-          if-no-files-found: ignore
-          retention-days: 7
-      # 助手评测集的平台臂（#552）：上面构建的控制面和助手镜像，假的模型端点，五道题各一次，经会话接口交给平台内的助手；
-      # 分两段（#795）：先不带名单跑别的四道；再开着出网名单（--egress，用上面构建的部署工作台镜像，同一个 firewall.py）只跑「跨机器」。
-      # 「编排」要在工作台上经 Agent 能力读被测机的日志，名单下必然被挡，所以不开着名单跑。
-      # 评测用的工作台镜像由 up 按 evals/assistant/workbench/Dockerfile 构建。正式的一遍在不通外网的网络里只用镜像站的缓存
-      # （up --offline --isolated）。缓存（uv、Python 和 PyPI 包，几十 MB）存在 Actions 缓存里，按决定下载什么的文件算键；
-      # 没有完全命中时先联网跑一遍、把缺的录下来，只有 dev、main 上的提交写回缓存。
-      - name: Assistant eval mirror cache
-        if: ${{ matrix.part == 'eval' }}
-        id: aeval-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.local/share/sfly/evals/mirror-cache
-          key: aeval-mirror-v1-${{ hashFiles('evals/assistant/tasks/**', 'evals/assistant/container/mirror.py', 'sdk/python/pyproject.toml', 'sdk/python/src/sfly/cli/**', 'apps/server/src/agent-binaries/install.sh', 'apps/server/src/config/env-settings.ts') }}
-          restore-keys: aeval-mirror-v1-
-      - name: Assistant eval (record the mirror cache)
-        if: ${{ matrix.part == 'eval' && (steps.aeval-cache.outputs.cache-hit != 'true') }}
-        working-directory: evals/assistant
-        run: |
-          ./aeval.sh up --server-image sfly-server:smoke --assistant --assistant-image sfly-assistant:smoke
-          ./aeval.sh ci --results "$RUNNER_TEMP/aeval-record" --task write --task fix --task orchestrate --task daemon
-          ./aeval.sh down
-          ./aeval.sh up --server-image sfly-server:smoke --assistant --assistant-image sfly-assistant:smoke --egress --firewall-image sfly-workbench:smoke
-          ./aeval.sh ci --results "$RUNNER_TEMP/aeval-record" --task cross
-          ./aeval.sh down
-      # 镜像站的文件由容器里的 root 写成，runner 读不了：存缓存时 tar 以 exit 2 失败，之前一次也没存进去，每次都重录（#961）。
-      # 存之前把属主改回 runner。
-      - name: Make the mirror cache readable
-        if: ${{ matrix.part == 'eval' && (steps.aeval-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')) }}
-        run: sudo chown -R "$(id -u):$(id -g)" ~/.local/share/sfly/evals/mirror-cache
-      - uses: actions/cache/save@v6
-        if: ${{ matrix.part == 'eval' && steps.aeval-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
-        with:
-          path: ~/.local/share/sfly/evals/mirror-cache
-          key: ${{ steps.aeval-cache.outputs.cache-primary-key }}
-      # `ci` 最后按值和格式扫一遍结果目录里的凭据：退出码 0 通过、4 有题没通过（结果目录照样上传，供排查）、
-      # 5 扫到凭据（不上传）；别的退出码是评测自己没跑完，也不上传。
-      - name: Assistant eval
-        if: ${{ matrix.part == 'eval' }}
-        id: aeval
-        working-directory: evals/assistant
-        run: |
-          ./aeval.sh up --offline --isolated --server-image sfly-server:smoke --assistant --assistant-image sfly-assistant:smoke
-          code=0
-          ./aeval.sh ci --results "$RUNNER_TEMP/aeval" --task write --task fix --task orchestrate --task daemon || code=$?
-          ./aeval.sh down
-          ./aeval.sh up --offline --isolated --server-image sfly-server:smoke --assistant --assistant-image sfly-assistant:smoke --egress --firewall-image sfly-workbench:smoke
-          cross=0
-          ./aeval.sh ci --results "$RUNNER_TEMP/aeval" --task cross || cross=$?
-          # 两段合起来：一段 0 取另一段；一段 4（有题没通过）时另一段的 5 或别的出错优先。
-          if [ "$code" = 0 ] || { [ "$code" = 4 ] && [ "$cross" != 0 ]; }; then code=$cross; fi
-          echo "code=$code" >>"$GITHUB_OUTPUT"
-          exit "$code"
-      - uses: actions/upload-artifact@v7
-        if: ${{ matrix.part == 'eval' && always() && (steps.aeval.outputs.code == '0' || steps.aeval.outputs.code == '4') }}
-        with:
-          name: assistant-eval
-          path: ${{ runner.temp }}/aeval
-          retention-days: 7
 
   # main 与 dev 的规则集要求名为 check 与 e2e 的检查通过（docs/agents/branching-and-release.md）：
   # needs 里的 job 全部成功才算 check 通过（matrix 的 job 算一个结果，任何一片没成功就不是 success），拆分或合并 job 时不用改规则集。

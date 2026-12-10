@@ -132,31 +132,6 @@ export const ALLOW: AllowEntry[] = [
 		count: 1,
 	},
 	{
-		file: "evals/assistant/acceptance/accept.sh",
-		text: 'printf \'%s\\n\' "$ADMIN_PASSWORD" | sfly login --login-name "$ADMIN_LOGIN" --password-stdin >/dev/null',
-		count: 1,
-	},
-	{
-		file: "evals/assistant/aeval/env.py",
-		text: "IFS= read -r token; sed -i \"s|^SFLY_TOKEN=.*|SFLY_TOKEN=$token|\" ‹?› && grep -q '^SFLY_TOKEN=' ‹?›",
-		count: 1,
-	},
-	{
-		file: "evals/assistant/aeval/env.py",
-		text: "rm -f ‹?› && sfly login --login-name ‹?› --password-stdin >/dev/null",
-		count: 1,
-	},
-	{
-		file: "evals/assistant/aeval/env.py",
-		text: "curl -fsSL ‹?› | sh -s -- --dev --name ‹?› --no-service",
-		count: 1,
-	},
-	{
-		file: "evals/assistant/aeval/env.py",
-		text: "curl -fsSL ‹?› | sh -s -- --name ‹?› --no-service",
-		count: 1,
-	},
-	{
 		file: "scripts/release/notes.sh",
 		text: "每台 Agent 现在用管理员为它**按台签发的凭据**连接控制面（\\`sfly_agt_\\` 开头，只对签发时指定的名字有效；\\`Hello.token\\` 放它，\\`agent.env\\` 里写作 \\`SFLY_TOKEN\\`，名字不变），Agent 下载节点包、上传产物也带着它；控制面派发任务时给每次任务尝试一个只在这次尝试有效、只能下载本项目产物的任务凭据（环境变量 \\`SFLY_TASK_TOKEN\\`）。协议只新增字段（\\`AssignTask.task_token\\`），旧 Agent 不认识它照常执行任务。",
 		count: 1,
@@ -179,11 +154,6 @@ export const ALLOW: AllowEntry[] = [
 	{
 		file: "scripts/release/std.sh",
 		text: "`$SFLY_ADMIN_TOKEN` 是平台管理员本人的个人令牌：在控制台账号菜单的「令牌」页签发（范围要含「发布」），或者用 `sfly login` 登录之后直接 `sfly publish {name} --project public`（命令行自己带着令牌）。之后在场景里选用 `sfly-std` 的节点，版本选 `{version}`。",
-		count: 1,
-	},
-	{
-		file: "scripts/release/two-projects.sh",
-		text: 'code = \'code() { curl -q -s -o /dev/null -m 3 -w "%{http_code}" -H "authorization: Bearer $SFLY_API_TOKEN" "$@"; }\'',
 		count: 1,
 	},
 	{

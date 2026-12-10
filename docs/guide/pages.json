@@ -16,11 +16,6 @@
 			"description": "给部署控制面的人：docker compose 部署与 ghcr.io 登录、镜像内容与离线镜像、同一个数据库只能一个实例、钥匙文件 secrets.key、能力端口的票据与 peer-ticket、rotate-peer-key 两个管理命令、环境变量的取值范围和启动检查、反向代理（SSE、gRPC、nginx 示例、日志下载要 HTTP/1.1）、登录与反向代理（SFLY_PUBLIC_URL、SFLY_TRUST_PROXY、登录限速）、不用 Docker 运行、升级"
 		},
 		{
-			"slug": "deploy-assistant",
-			"title": "部署助手和工作台",
-			"description": "给部署控制面的人：用 compose 的 assistant profile 开助手、给工作台签发 Agent 凭据并登记工作台、工作台容器（公开地址、出网名单、资源上限、换工作台凭据、隔离）、第二个项目的工作台、离线部署、镜像要认证时的 .netrc、助手容器的内存、助手的模型文件与密钥"
-		},
-		{
 			"slug": "init-project",
 			"title": "初始化节点包",
 			"description": "sfly init 创建节点包项目：生成的文件、pyproject 里的镜像与 sfly 索引、给 AI 编程助手的 skill 与 sfly skill update"

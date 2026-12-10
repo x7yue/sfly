@@ -1,5 +1,5 @@
 {
-	"说明": "CI 各 job 的时间预算（分钟，#961）：ci.yml 最后的 budget job 拿这次运行的用时对照它，超出的在运行摘要里标出来、打一行 warning，只提示，不挡合入（scripts/ci_budget.py）。取 2026-12-01 时三次运行里最长的用时加两成左右；job 名带通配的（ts-test (*)）按 fnmatch 对。新加 job 时在这里加一项；确实要更久时改这里，并在 PR 里说明为什么。package (accept) 按 #968（骨架验收变短）合入前的运行重算：9.6 分钟。package (two-projects) 按 #1018 的三次运行里最长的 293 秒加两成。",
+	"说明": "CI 各 job 的时间预算（分钟，#961）：ci.yml 最后的 budget job 拿这次运行的用时对照它，超出的在运行摘要里标出来、打一行 warning，只提示，不挡合入（scripts/ci_budget.py）。取 2026-12-01 时三次运行里最长的用时加两成左右；job 名带通配的（ts-test (*)）按 fnmatch 对。新加 job 时在这里加一项；确实要更久时改这里，并在 PR 里说明为什么。",
 	"wall_clock": 14,
 	"jobs": {
 		"rust": 7,
@@ -7,9 +7,6 @@
 		"ts": 5.5,
 		"ts-test (*)": 10.5,
 		"package (smoke)": 12.5,
-		"package (two-projects)": 6,
-		"package (accept)": 11.5,
-		"package (eval)": 13.5,
 		"e2e (*/4)": 9.5,
 		"check": 1,
 		"e2e": 1

@@ -96,7 +96,6 @@ export const ALLOW: readonly AllowEntry[] = [
 	},
 	{ file: "packages/schema/src/package-metadata.ts", rule: "RT", text: '"__proto__"', count: 1 },
 	{ file: "packages/schema/src/utf8-bytes.ts", rule: "RG", text: "globalThis", count: 1 },
-	{ file: "apps/assistant/src/extension/extension.ts", rule: "RR", text: "Reflect", count: 1 },
 	{
 		file: "apps/server/src/auth/scoped-access.ts",
 		rule: "RE",
@@ -181,25 +180,6 @@ export const ALLOW: readonly AllowEntry[] = [
 		count: 1,
 	},
 	{ file: "apps/server/src/runs/workbench-secrets.ts", rule: "RM4", text: "path?.match", count: 1 },
-	{
-		file: "apps/assistant/src/redact.ts",
-		rule: "RM5",
-		text: "head.replace(shape, replacement)",
-		count: 1,
-	},
-	{ file: "apps/assistant/src/redact.ts", rule: "RM5", text: "out.split(form)", count: 1 },
-	{
-		file: "apps/assistant/src/session-util.ts",
-		rule: "RM5",
-		text: 'value .replaceAll(String.fromCharCode(0), "␀")',
-		count: 1,
-	},
-	{
-		file: "apps/assistant/src/skills.ts",
-		rule: "RM5",
-		text: "relative(skillsDir, path).split(sep)",
-		count: 1,
-	},
 	{
 		file: "apps/server/src/http/web-app.ts",
 		rule: "RM5",
