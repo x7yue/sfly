@@ -2,6 +2,7 @@
 import http2 from "node:http2";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { HANDSHAKE_BUSY_MESSAGE } from "../db/engine-waits.js";
+import { EnvelopeGuard, type EnvelopeGuardOptions } from "./envelope-guard.js";
 import { FramedHelloReader, type FramedHelloReaderOptions } from "./framed-hello-reader.js";
 
 export interface HandshakeTimers {
@@ -69,6 +70,8 @@ export interface HandshakeRequestDeps {
 		"readMaxBytes" | "helloMaxBytes" | "tooLargeMessage" | "helloTooLargeMessage"
 	>;
 	afterReplyBytes: number;
+	/** 认证之后按消息读这条流（不给就不读，连接库自己读）。 */
+	frames?: Omit<EnvelopeGuardOptions, "stream">;
 	reject: (req: http2.Http2ServerRequest, source: string, reason: unknown) => void;
 	onRefused?: (event: { source: string; reason: HandshakeRefusal }) => void;
 	/** 握手结束时恰好调用一次，带着这条流上实际发生的事。 */
@@ -80,6 +83,7 @@ const aborted = () => new ConnectError("handshake ended", Code.Aborted);
 export class HandshakeRequest {
 	readonly controller = new AbortController();
 	readonly reader: FramedHelloReader;
+	readonly guard: EnvelopeGuard | undefined;
 	readonly deadlineAt: number;
 	settled = false;
 	/** 握手自己有没有、怎样结束了这条流的响应；没结束时是 undefined。 */
@@ -98,9 +102,14 @@ export class HandshakeRequest {
 	constructor(deps: HandshakeRequestDeps) {
 		this.#deps = deps;
 		this.deadlineAt = deps.now() + deps.requestMs;
+		this.guard =
+			deps.frames === undefined
+				? undefined
+				: new EnvelopeGuard({ ...deps.frames, stream: deps.req });
 		this.reader = new FramedHelloReader({
 			source: deps.body,
 			...deps.reader,
+			frames: this.guard,
 			begin: (declared) => deps.budget.begin(declared),
 			charge: (bytes) => deps.budget.read(bytes),
 			admit: (size) => this.#admit(size),

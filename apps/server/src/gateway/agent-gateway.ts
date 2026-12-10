@@ -48,18 +48,21 @@ import { listening } from "../util/listen-error.js";
 import { AuthSlots, DEFAULT_AUTH_SLOTS } from "./auth-slots.js";
 import { HELLO_TOO_LARGE_MESSAGE } from "./busy-message.js";
 import { ConnectionBudget, GATEWAY_BINARY_OPTIONS } from "./connection-budget.js";
+import type { SettleReason } from "./envelope-guard.js";
 import {
 	HELLO_NAME_BYTES,
 	HELLO_TOKEN_BYTES,
 	limitRunningTasks,
 	withinBytes,
 } from "./field-quota.js";
+import { createFrameDecoder, type FrameDecoder } from "./frame-decode.js";
 import { helloSizeRefusal } from "./framed-hello-reader.js";
 import {
 	type HandshakeRefusal,
 	HandshakeRequest,
 	type HandshakeTimers,
 } from "./handshake-request.js";
+import { InputRegistry } from "./input-registry.js";
 import {
 	AGENT_MAX_PREHANDSHAKE,
 	AGENT_MAX_PREHANDSHAKE_PER_SOURCE,
@@ -527,6 +530,7 @@ async function handshake(args: HandshakeArgs): Promise<Online> {
 function gatewayService(
 	options: AgentGatewayOptions,
 	authGate: AuthSlots["gate"],
+	decodeFrame: FrameDecoder,
 ): ServiceImpl<typeof AgentGateway> {
 	return {
 		async *session(
@@ -568,6 +572,7 @@ function gatewayService(
 			// 这条流以它（resource_exhausted）结束，Agent 看得到明确的错误，不是悄悄断开。
 			let tooLarge: unknown;
 			let rejection: AgentSessionRejected | undefined;
+			const guard = request?.guard;
 			void (async () => {
 				try {
 					if (options.handler) await options.handler.onOnline(conn, running);
@@ -579,33 +584,46 @@ function gatewayService(
 					for (;;) {
 						const next = await inbound.next();
 						if (next.done || conn.closed) break;
-						let limited: LimitedList | undefined;
-						const message = storable(
-							next.value,
-							options.onListLimited &&
-								((notes) => {
-									limited = limitedList(notes);
-								}),
-						);
+						// 握手之后连接库交来的只是一个标记；这一条消息的内容在守卫手里，在这里解码。
+						const claim = guard?.take();
+						if (claim?.voided) continue;
+						let reason: SettleReason = "failed";
 						try {
-							if (message.body.case === "heartbeat") {
-								const reported = message.body.value.runningTasks;
-								const kept = limitRunningTasks(reported, conn.info.slots);
-								if (kept.length < reported.length) limited ??= "running_tasks";
-								message.body.value.runningTasks = [...kept];
-								// 每次心跳更新时钟偏差；没带读数的心跳（协议里的 0）不改变保存的值。
-								const reading = agentClockReading(message.body.value);
-								if (reading) await options.hub.recordClock(conn, reading, options.hub.now());
+							let limited: LimitedList | undefined;
+							const message = storable(
+								claim === undefined ? next.value : decodeFrame(claim.payload),
+								options.onListLimited &&
+									((notes) => {
+										limited = limitedList(notes);
+									}),
+							);
+							try {
+								if (message.body.case === "heartbeat") {
+									const reported = message.body.value.runningTasks;
+									const kept = limitRunningTasks(reported, conn.info.slots);
+									if (kept.length < reported.length) limited ??= "running_tasks";
+									message.body.value.runningTasks = [...kept];
+									// 每次心跳更新时钟偏差；没带读数的心跳（协议里的 0）不改变保存的值。
+									const reading = agentClockReading(message.body.value);
+									if (reading) await options.hub.recordClock(conn, reading, options.hub.now());
+								}
+								if (limited !== undefined) {
+									options.onListLimited?.({
+										project: conn.project,
+										agent: conn.name,
+										what: limited,
+									});
+								}
+								await options.handler?.onMessage(conn, message);
+								reason = "processed";
+							} catch (error) {
+								// 一条消息处理失败（例如写库失败）不关闭这条流：这台 Agent 上其他任务的上报照常处理（#207）。
+								// 结果没有落定时关闭，Agent 重连后重发（AgentSessionHandler.onMessage）。
+								if (message.body.case === "result" || conn.closed) throw error;
+								options.onError?.(error);
 							}
-							if (limited !== undefined) {
-								options.onListLimited?.({ project: conn.project, agent: conn.name, what: limited });
-							}
-							await options.handler?.onMessage(conn, message);
-						} catch (error) {
-							// 一条消息处理失败（例如写库失败）不关闭这条流：这台 Agent 上其他任务的上报照常处理（#207）。
-							// 结果没有落定时关闭，Agent 重连后重发（AgentSessionHandler.onMessage）。
-							if (message.body.case === "result" || conn.closed) throw error;
-							options.onError?.(error);
+						} finally {
+							if (claim !== undefined) guard?.settle(claim, reason);
 						}
 					}
 				} catch (error) {
@@ -620,6 +638,7 @@ function gatewayService(
 					else if (!conn.closed) options.onError?.(error);
 				} finally {
 					// 入站结束就立刻结束这条连接，不等离线记录写完。
+					guard?.close();
 					conn.close();
 					await options.hub.detach(conn).catch((error) => options.onError?.(error));
 				}
@@ -690,6 +709,17 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 	const budget = options.connectionBudget ?? new ConnectionBudget();
 	const requests = new WeakMap<http2.Http2ServerRequest, HandshakeRequest>();
 	const pendingBySource = new Map<string, number>();
+	// 每条连接一份输入缓冲登记（这条连接上所有流共用）。
+	const inputs = new WeakMap<object, InputRegistry>();
+	const registryOf = (req: http2.Http2ServerRequest): InputRegistry => {
+		const key: object = req.stream.session ?? req.socket;
+		let registry = inputs.get(key);
+		if (registry === undefined) {
+			registry = new InputRegistry();
+			inputs.set(key, registry);
+		}
+		return registry;
+	};
 	const settle = (session: http2.ServerHttp2Session): boolean => {
 		const entry = pending.get(session);
 		if (entry === undefined) return false;
@@ -718,7 +748,10 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 		// 带 `grpc-encoding` 的请求以 unimplemented 拒绝，不解压。
 		acceptCompression: [],
 	});
-	router.service(AgentGateway, gatewayService(options, slots.gate));
+	router.service(
+		AgentGateway,
+		gatewayService(options, slots.gate, createFrameDecoder(readMaxBytes)),
+	);
 	const routes = new Map(router.handlers.map((route) => [route.requestPath, route] as const));
 	const contextValues = (req: http2.Http2ServerRequest) => {
 		const session = req.stream.session as http2.ServerHttp2Session | undefined;
@@ -797,6 +830,7 @@ export async function startAgentGateway(options: AgentGatewayOptions): Promise<A
 					helloTooLargeMessage: HELLO_TOO_LARGE_MESSAGE,
 				},
 				afterReplyBytes: AGENT_AFTER_REPLY_READ_BYTES,
+				frames: { readMaxBytes, tooLargeMessage, registry: registryOf(req) },
 				reject: rejectRequest,
 				onRefused: ({ source: from, reason }) =>
 					options.onPreHandshakeRefused?.({ source: from, reason }),
