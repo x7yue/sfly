@@ -4,9 +4,9 @@
 
 ## 基线前提
 
-- `$V/up.sh` 启动的环境，`$V/doctor.sh` 全部 ok（`V=.agents/skills/verify-sfly/scripts`）。
+- `pnpm verify:app:up` 启动的环境，`pnpm verify:app:doctor` 全部 ok。
 - `source ~/.local/state/sfly-verify/current/state.env`，再设 `S="--session $BROWSER_SESSION"`。
-- 已运行 `$V/publish-stub.sh`，`sfly-stub@0.1.0` 已发布，`verify-agent` 在线、有 4 个槽位。
+- 已运行 `pnpm verify:app:publish-stub`，`sfly-stub@0.1.0` 已发布，`verify-agent` 在线、有 4 个槽位。
 - 浏览器视口是 1440×900，已经用 `$ADMIN_LOGIN`、`$ADMIN_PASSWORD` 登录（首次打开会跳到登录页）。
 - 只操作这次验证启动的环境。
 
@@ -30,4 +30,3 @@
 - [编排场景](./edit-scenario.md)：新建场景、添加节点、检查器填参数、默认 Agent、保存为新版本。
 - [运行与监控](./run-and-monitor.md)：运行抽屉触发运行，实时摘要，运行监控页的概览与详情（日志和输入输出），运行记录列表。
 - [Agent 管理](./agents.md)：在线状态、槽位、版本、已安装的节点包。
-- [开发文档](./docs.md)：文档页渲染、控制面地址和版本的替换、`/llms.txt`。

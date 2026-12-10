@@ -4,6 +4,12 @@
 # 用法：down.sh [运行目录]（默认 $SFLY_VERIFY_ROOT/current）。可重复运行。
 set -uo pipefail
 
+HERE=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=preflight.sh
+source "$HERE/preflight.sh"
+require_linux
+need psql "清理时要删掉这次验证建的数据库。Debian/Ubuntu：apt install postgresql-client。"
+
 VERIFY_ROOT=${SFLY_VERIFY_ROOT:-$HOME/.local/state/sfly-verify}
 RUN=$(readlink -f "${1:-$VERIFY_ROOT/current}")
 [[ -f $RUN/state.env ]] || { echo "[down] 没有 $RUN/state.env" >&2; exit 1; }

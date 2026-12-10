@@ -14,7 +14,3 @@ docs/guide/platform-cli.md | GET /agents | 举例 sfly api 收到搬走的旧路
 docs/guide/platform-cli.md | GET /runs | 举例 sfly api 收到搬走的旧路径时报 route_moved
 docs/guide/platform-cli.md | POST /packages?project=public | 举例旧的发布写法，后面写着它的新写法
 docs/guide/standard-nodes.md | POST /packages?project=public | 说明以前的写法已经去掉
-
-# 英文里的 sfly 后面跟着的词，不是 sfly 命令。
-.agents/skills/sfly-implement-spec/SKILL.md | sfly spec | 英文的「an sfly spec」（sfly 的一份 spec），不是命令
-.agents/skills/verify-sfly/SKILL.md | sfly control | 控制面日志的原文「sfly control plane <版本>」，不是命令

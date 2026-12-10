@@ -3,6 +3,15 @@
 # 全部通过时退出码 0；任一项失败退出码 1，并打印失败项。
 set -uo pipefail
 
+HERE=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=preflight.sh
+source "$HERE/preflight.sh"
+require_linux
+need curl "体检用它请求健康检查和 API。Debian/Ubuntu：apt install curl。"
+need node "体检要读工作区版本号（.node-version）。"
+need ss "体检用它确认端口是本环境的控制面在监听（iproute2）。Debian/Ubuntu：apt install iproute2。"
+need python3 "体检用它解析 Agent 列表。Debian/Ubuntu：apt install python3。"
+
 VERIFY_ROOT=${SFLY_VERIFY_ROOT:-$HOME/.local/state/sfly-verify}
 RUN=${1:-$VERIFY_ROOT/current}
 [[ -f $RUN/state.env ]] || { echo "FAIL 没有 $RUN/state.env：先运行 up.sh"; exit 1; }

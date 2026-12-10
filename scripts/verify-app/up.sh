@@ -7,7 +7,15 @@
 # Agent 用管理员为它签发的 Agent 凭据连接。state.env 和这两个文件只有属主能读。
 set -euo pipefail
 
-REPO=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+HERE=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=preflight.sh
+source "$HERE/preflight.sh"
+require_linux
+need python3 "启动脚本用它取空闲端口、拼数据库地址。Debian/Ubuntu：apt install python3。"
+need psql "PostgreSQL 客户端。Debian/Ubuntu：apt install postgresql-client；macOS：brew install postgresql@18。"
+need uv "仓库用 uv 管理 Python（版本见 .tool-versions）。装法：https://docs.astral.sh/uv/"
+need curl "登录和健康检查用它请求控制面。Debian/Ubuntu：apt install curl。"
+
 VERIFY_ROOT=${SFLY_VERIFY_ROOT:-$HOME/.local/state/sfly-verify}
 ADMIN_URL=${DATABASE_URL:-postgres://sfly:sfly@127.0.0.1:5432/sfly}
 # uv、vite、cargo 的临时文件很大，/tmp 在不少机器上是容量很小的 tmpfs：临时目录默认放到家目录下。
@@ -18,6 +26,14 @@ build=1
 [[ ${1:-} == --no-build ]] && build=0
 
 cd "$REPO"
+psql "$ADMIN_URL" -qc 'SELECT 1' >/dev/null 2>&1 || {
+	cat >&2 <<EOF
+[up] 连不上 PostgreSQL（${ADMIN_URL}）。先启动一个，或用 DATABASE_URL 指向已有的库：
+    docker run -d --name sfly-pg -e POSTGRES_USER=sfly -e POSTGRES_PASSWORD=sfly -e POSTGRES_DB=sfly -p 5432:5432 postgres:18
+    pnpm linux 自带 sfly-linux-pg，用容器跑时不用另起。
+EOF
+	exit 2
+}
 if ((build)); then
 	# 每次都重新构建：被验证的就是当前工作区的代码。增量构建通常几十秒。
 	echo "[up] 构建前端、SDK wheel、Agent…" >&2
@@ -25,7 +41,8 @@ if ((build)); then
 	pnpm --filter @sfly/server build >/dev/null
 	cargo build -p sfly-agent --locked --quiet
 fi
-for f in apps/web/dist/index.html target/debug/sfly-agent; do
+AGENT_BIN=${CARGO_TARGET_DIR:-$REPO/target}/debug/sfly-agent
+for f in apps/web/dist/index.html "$AGENT_BIN"; do
 	[[ -e $f ]] || { echo "[up] 缺少 ${f}，去掉 --no-build 重新运行" >&2; exit 1; }
 done
 ls apps/server/dist/sdk/*.whl >/dev/null 2>&1 || { echo "[up] 缺少 SDK wheel" >&2; exit 1; }
@@ -114,7 +131,7 @@ printf '%s\n' "$ADMIN_PASSWORD" | SFLY_HOME="$CLI_HOME" uv run --locked --quiet 
 # 首次连上后它用 uv 建空 venv、从控制面下载同版本的 SDK 运行时，然后才输出 welcome 事件。
 # Agent 凭据经环境变量 SFLY_TOKEN 交给 Agent，不在命令行参数里。
 mkdir -p "$RUN/agent/home"
-SFLY_TOKEN=$AGENT_TOKEN setsid env SFLY_HOME="$RUN/agent/home" "$REPO/target/debug/sfly-agent" \
+SFLY_TOKEN=$AGENT_TOKEN setsid env SFLY_HOME="$RUN/agent/home" "$AGENT_BIN" \
 	--server "$GRPC_URL" --name "$AGENT_NAME" \
 	--venv "$RUN/agent/venv" --work-dir "$RUN/agent/work" --uv uv \
 	>"$RUN/evidence/logs/agent.jsonl" 2>"$RUN/evidence/logs/agent.stderr.log" &

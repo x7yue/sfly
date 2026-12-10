@@ -5,7 +5,7 @@
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-MODEL=$HERE/../model
+MODEL=$HERE/model
 export TMPDIR=${TMPDIR:-$HOME/.t}
 WORK=$(mktemp -d "$TMPDIR/sfly-mutants-XXXXXX")
 trap 'rm -rf "$WORK"' EXIT

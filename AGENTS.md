@@ -4,9 +4,8 @@ Agents must communicate with the user in Chinese.
 
 Each skill lives in `.agents/skills/<name>/` (Codex reads that directory); `.claude/skills/<name>` is a symlink to it (Claude Code reads that one). Edit files under `.agents/skills/`; `pnpm lint:docs` checks the layout, the links, and that this list matches.
 
-- `sfly-implement-spec`: implement a spec and its tickets in parallel on one integration branch. Use it instead of the user-level `/implement-spec`.
-- `verify-sfly`: drive a real control plane, Agent and Web console to prove a change works, when tests alone are not enough evidence. Use it after changing the frontend, control plane, Agent or SDK. Runs on Linux only.
-- `verify-task-dispatch`: model-check the task dispatch protocol with TLC. Use it after changing dispatch, result, heartbeat, lease or retry logic in `apps/server/src/engine/`, the Hello/Welcome handling, `serve` loop or task ledger in `agent/src/`, or the matching messages in `proto/sfly/agent/v1/agent.proto`.
+- `verify-sfly`: drive a real control plane, Agent and Web console to prove a change works, when tests alone are not enough evidence. Use it after changing the frontend, control plane, Agent or SDK. Start with `pnpm verify:app:up` (Linux only; on macOS run it inside `pnpm linux`, see the skill).
+- `verify-task-dispatch`: model-check the task dispatch protocol with TLC. Use it after changing dispatch, result, heartbeat, lease or retry logic in `apps/server/src/engine/`, the Hello/Welcome handling, `serve` loop or task ledger in `agent/src/`, or the matching messages in `proto/sfly/agent/v1/agent.proto`. Run `pnpm verify:dispatch`.
 
 ### Issue tracker
 

@@ -14,7 +14,7 @@ COPY --from=actionlint /usr/local/bin/actionlint /usr/local/bin/shellcheck /usr/
 ARG APT_MIRROR=
 RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|http://deb.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
 	&& apt-get update \
-	&& apt-get install -y --no-install-recommends protobuf-compiler pkg-config musl-tools python3-pip rsync \
+	&& apt-get install -y --no-install-recommends protobuf-compiler pkg-config musl-tools python3-pip rsync postgresql-client iproute2 \
 	&& rm -rf /var/lib/apt/lists/*
 
 # npm 的 registry：装 pnpm，之后 pnpm install 也用它。
