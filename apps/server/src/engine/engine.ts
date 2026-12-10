@@ -49,9 +49,11 @@ import {
 	type AsyncTaskNode,
 	agentFor,
 	type ChainPlan,
+	earlierThan,
 	planRun,
 	type RunPlan,
 	type StopSubflowNode,
+	stopTargets,
 } from "./chain.js";
 import type { OnlineHooks } from "./dispatch-hooks.js";
 import { type DispatchDeps, DispatchProtocol, type UpdateNowOutcome } from "./dispatch-protocol.js";
@@ -61,6 +63,7 @@ import { chainInstanceId } from "./ids.js";
 import { fillParams } from "./params.js";
 import { removedNodeFailure } from "./removed-nodes.js";
 import { queueRetry, queueTimeoutMs } from "./retry-attempt.js";
+import { RunLedgers } from "./run-chains.js";
 import {
 	configuredQuota,
 	endTaskCounted,
@@ -91,7 +94,7 @@ import {
 	withBeforeCommit,
 } from "./step.js";
 import { withLiveStep } from "./step-guard.js";
-import { ancestry, stopOutputs, stopResult, subtree } from "./stop-subflow.js";
+import { stopOutputs, stopResult } from "./stop-subflow.js";
 import { recordVersionConflicts } from "./version-conflict.js";
 
 export type TriggerOutcome = { ok: true; runId: string } | TriggerRejection;
@@ -284,6 +287,7 @@ export class Engine implements AgentSessionHandler {
 					startedAt: step.now,
 				})
 				.returning();
+			if (chain) step.chains.begin(step, runId).put(chain);
 			await this.#advance(step, run as RunRow, chain as ChainRow, 0);
 			if (actor.sessionId !== null) {
 				// 会话令牌触发的：同一个事务里给会话写一条平台记录（成果栏只读这些记录），提交之后再推送。慢的都做完了（引擎的锁、
@@ -388,6 +392,7 @@ export class Engine implements AgentSessionHandler {
 			now: this.deps.clock.now(),
 			touchedAgents: new AgentSet(),
 			touchedRuns: new Set(),
+			chains: new RunLedgers(),
 			cancels: [],
 			assigns: [],
 			notifications: noPendingNotifications(),
@@ -700,7 +705,10 @@ export class Engine implements AgentSessionHandler {
 						"env_error",
 					);
 		}
-		if (started.child) await this.#advance(step, run, started.child, 0);
+		if (started.child) {
+			step.chains.note(run.id, started.child);
+			await this.#advance(step, run, started.child, 0);
+		}
 		return true;
 	}
 
@@ -711,6 +719,7 @@ export class Engine implements AgentSessionHandler {
 	 * 等这些子流程完全结束后由 #settleStops 完成。已经被另一个停止子流程节点停止的实例不再重复停止，同样等它们结束；
 	 * 运行已被取消时（always 节点）也只等它们结束。
 	 * 停止在同一个事务里可能直接让子流程结束（没有需要等 Agent 上报的任务、也没有 always 节点），这时也立即成功。
+	 * 读链实例（账本）和写 stop_task_id 都不另外加行锁，原因和以后多个控制面实例同时跑时要补的锁见 run-chains.ts 里 loadChains 的说明。
 	 */
 	async #stopSubflow(
 		step: Step,
@@ -719,15 +728,10 @@ export class Engine implements AgentSessionHandler {
 		node: StopSubflowNode,
 	): Promise<boolean> {
 		const base = { ...firstAttempt(run, chain, node.id, step.now), startedAt: step.now };
-		const chains = await step.tx
-			.select()
-			.from(chainInstances)
-			.where(eq(chainInstances.runId, run.id))
-			.orderBy(asc(chainInstances.depth), asc(chainInstances.startedAt))
-			.for("update");
-		const target = chains.find((c) => c.chainId === node.subflow);
+		const chains = await step.chains.of(step, run.id);
+		const target = node.subflow === undefined ? undefined : chains.byChainId(node.subflow);
 		// 未触发、或目标和它的各级下级都已结束时立即成功（docs/SEMANTICS.md §4.1 第 2 条）；目标结束但下级还在运行时仍要停止下级。
-		const ended = !target || subtree(chains, target).every((c) => c.status !== "running");
+		const ended = !target || chains.runningIn(target.id) === 0;
 		// 停止期间先记为 running：子流程在同一个事务里结束时 #settleStops 不会抢先推进这条链。
 		const quota = configuredQuota(this.deps);
 		const inserted = await insertTaskWithInputs(
@@ -753,7 +757,7 @@ export class Engine implements AgentSessionHandler {
 		// 运行已被取消时不再停止（docs/SEMANTICS.md §4.1 第 6 条）：子流程按取消的规则结束，这里只等它们结束。
 		const pending = cancelling(run)
 			? []
-			: subtree(chains, target).filter((c) => c.status === "running" && c.stopTaskId === null);
+			: chains.subtree(target.id).filter((c) => c.status === "running" && c.stopTaskId === null);
 		// 先把要停止的实例都记下来，再逐个终止任务：推进其中一个时，其他实例已经处在停止状态。
 		const stopped = pending.length
 			? await step.tx
@@ -767,11 +771,13 @@ export class Engine implements AgentSessionHandler {
 					)
 					.returning()
 			: [];
+		for (const row of stopped) step.chains.note(run.id, row);
+		const stoppedRows = new Map(stopped.map((r) => [r.id, r] as const));
 		for (const c of pending) {
-			const row = stopped.find((r) => r.id === c.id);
+			const row = stoppedRows.get(c.id);
 			if (row) await this.#stopChain(step, run, row);
 		}
-		const status = await stopResult(step.tx, run, node.subflow);
+		const status = stopResult(chains, run, node.subflow);
 		if (status === undefined) {
 			await step.tx.update(tasks).set({ status: "waiting" }).where(eq(tasks.id, task.id));
 			return false;
@@ -833,11 +839,11 @@ export class Engine implements AgentSessionHandler {
 	 * 链实例结束后：等待它或它的某个上级子流程结束的停止子流程节点，在等待的子流程都已结束时成功，所在的链继续推进。
 	 */
 	async #settleStops(step: Step, run: RunRow, ended: ChainRow): Promise<void> {
-		const chains = await step.tx
-			.select()
-			.from(chainInstances)
-			.where(eq(chainInstances.runId, run.id));
-		const subflows = ancestry(chains, ended).map((c) => c.chainId);
+		const ledger = await step.chains.of(step, run.id);
+		ledger.put(ended);
+		const subflows = ledger.ancestry(ended.id).map((c) => c.chainId);
+		const targets = stopTargets(await this.#runPlan(step.tx, run));
+		if (!subflows.some((subflow) => targets.has(subflow))) return;
 		const waiting = await step.tx
 			.select()
 			.from(tasks)
@@ -853,7 +859,7 @@ export class Engine implements AgentSessionHandler {
 		for (const task of waiting) {
 			const located = await this.#locate(step.tx, task);
 			if (located.node.kind !== "stop_subflow") continue;
-			const status = await stopResult(step.tx, run, located.node.subflow);
+			const status = stopResult(ledger, run, located.node.subflow);
 			if (status === undefined) continue;
 			if (await this.#succeedStop(step, located.run, task, located.node, status)) {
 				await this.#advance(step, located.run, located.chain, located.index + 1);
@@ -874,17 +880,16 @@ export class Engine implements AgentSessionHandler {
 		index: number,
 		inputs: Record<string, unknown>,
 	): Promise<EarlierScope> {
-		const earlierIds = plan.nodes.slice(0, index).map((n) => n.id);
 		const node = plan.nodes[index];
 		const missingAsNull = node !== undefined && isAlways(node);
 		const vault = await this.deps.masking.vaultOf(step, run);
 		const { earlierOutputs, taskIds, over } = await loadEarlierOutputs(
 			step.tx,
 			chain.id,
-			earlierIds,
+			earlierThan(plan, index),
 			inputs,
 			missingAsNull,
-			{ copied: new Set(Object.keys(vault?.outputs ?? {})) },
+			{ copied: () => new Set(Object.keys(vault?.outputs ?? {})) },
 		);
 		const scope = { params: chain.params, earlierOutputs, missingAsNull };
 		return {
@@ -918,17 +923,10 @@ export class Engine implements AgentSessionHandler {
 			.where(eq(chainInstances.id, chain.id))
 			.returning();
 		// 等这个子流程结束的停止子流程节点可能可以完成了（它所在的链还没结束，运行也就没结束）。
+		const ledger = await step.chains.of(step, run.id);
 		if (ended) await this.#settleStops(step, run, ended);
-		const chains = await step.tx
-			.select({ status: chainInstances.status })
-			.from(chainInstances)
-			.where(eq(chainInstances.runId, run.id));
-		if (chains.some((c) => c.status === "running")) return;
-		const runStatus = cancelling(run)
-			? "cancelled"
-			: chains.some((c) => c.status === "failed")
-				? "failed"
-				: "success";
+		if (ledger.running > 0) return;
+		const runStatus = cancelling(run) ? "cancelled" : ledger.failed > 0 ? "failed" : "success";
 		// 只有第一次把运行记为结束的事务发运行通知：同一个运行不会发两张卡片。
 		const [finished] = await step.tx
 			.update(runs)

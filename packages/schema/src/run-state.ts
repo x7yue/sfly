@@ -170,8 +170,12 @@ function resultSoFar(source: RunStateSource, failed: boolean): RunState["result_
  * （场景编排的包引用了它）；落单的代理项编码成 U+FFFD，和 `TextEncoder` 一样占 3 个字节。
  */
 export function runStateBytes(value: unknown): number {
+	return textBytes(JSON.stringify(value));
+}
+
+function textBytes(text: string): number {
 	let bytes = 0;
-	for (const char of JSON.stringify(value)) {
+	for (const char of text) {
 		const code = char.codePointAt(0) ?? 0;
 		bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
 	}
@@ -181,17 +185,22 @@ export function runStateBytes(value: unknown): number {
 /**
  * 整份状态超过大小上限时，从 `failures` 的末尾开始去掉 `error.message`，直到放得下。就地修改。
  * 去掉全部之后仍然放不下的，这里不再裁剪（那会让节点悄悄拿到不全的数据）：由调用方判断（节点的输入见 `runStateForDispatch`）。
+ * 先算出总字节数，去掉一条就减去这一条少掉的字节。
  */
 function fitBytes(state: RunState, maxBytes: number): void {
-	if (runStateBytes(state) <= maxBytes) return;
+	let bytes = runStateBytes(state);
+	if (bytes <= maxBytes) return;
 	const nodes = new Map(
 		state.chains.flatMap((chain) => chain.nodes.map((node) => [node.node_id, node] as const)),
 	);
+	bytes += textBytes("true") - textBytes("false");
 	state.truncated = true;
 	for (const id of [...state.failures].reverse()) {
-		if (runStateBytes(state) <= maxBytes) return;
+		if (bytes <= maxBytes) return;
 		const error = nodes.get(id)?.error;
 		if (!error || error.message === "") continue;
+		bytes -= textBytes(JSON.stringify(error.message)) - textBytes('""');
+		bytes += textBytes(JSON.stringify(true)) - textBytes(JSON.stringify(error.message_truncated));
 		error.message = "";
 		error.message_truncated = true;
 	}

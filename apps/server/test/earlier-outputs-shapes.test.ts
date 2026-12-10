@@ -125,7 +125,10 @@ describe("前面节点的输出：取值", () => {
 		const { model, loaded, statements } = await database.db.transaction(async (tx) => {
 			const model = await modelEarlierOutputs(tx, chain, earlierIds, always);
 			const read = await recordStatements(() =>
-				loadEarlierOutputs(tx, chain, earlierIds, inputs, always, { limit, copied }),
+				loadEarlierOutputs(tx, chain, (id) => earlierIds.includes(id), inputs, always, {
+					limit,
+					copied,
+				}),
 			);
 			return { model, loaded: read.value, statements: read.statements };
 		});

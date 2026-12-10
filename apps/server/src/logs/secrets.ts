@@ -773,14 +773,39 @@ export function declaresSecrets(document: StoredOrchestrationDocument): boolean 
 	);
 }
 
-/** 一个链实例起点（入口 / 子流程入口节点）声明为 secret 的参数名。 */
+const NO_SECRET_NAMES: ReadonlySet<string> = new Set();
+const secretNamesOfDocument = new WeakMap<
+	StoredOrchestrationDocument,
+	ReadonlyMap<string, ReadonlySet<string>>
+>();
+
+/**
+ * 一个链实例起点（入口 / 子流程入口节点）声明为 secret 的参数名。
+ *
+ * 按文档建「节点 ID → 声明为 secret 的参数名」的表：同一个 ID 的节点只认文档里第一个（和逐个 `find` 一样，不管它是什么种类），
+ * 它是入口或子流程入口才有名字，别的种类、没有这个节点都是空集。
+ * 返回的集合不要改。
+ */
 export function secretParamNames(
 	document: StoredOrchestrationDocument,
 	chainId: string,
 ): ReadonlySet<string> {
-	const start = document.nodes.find((n) => n.id === chainId);
-	if (!start || (start.kind !== "entry" && start.kind !== "subflow_entry")) return new Set();
-	return new Set(start.params.filter((p) => p.secret).map((p) => p.name));
+	let names = secretNamesOfDocument.get(document);
+	if (!names) {
+		const built = new Map<string, ReadonlySet<string>>();
+		for (const node of document.nodes) {
+			if (built.has(node.id)) continue;
+			built.set(
+				node.id,
+				node.kind === "entry" || node.kind === "subflow_entry"
+					? new Set(node.params.filter((p) => p.secret).map((p) => p.name))
+					: NO_SECRET_NAMES,
+			);
+		}
+		names = built;
+		secretNamesOfDocument.set(document, names);
+	}
+	return names.get(chainId) ?? NO_SECRET_NAMES;
 }
 
 /**
