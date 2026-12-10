@@ -2,7 +2,6 @@
 // 重复收到的不存两次；`hello` 说纪元变了（助手服务重启了）就让断开那一刻在做的会话以 `interrupted` 结束、排队的接着开始，
 // 纪元相同但有缺口（断得太久）就给在做的会话各写一条 `events_lost`；连不上期间会话保持原状态、兜底不把它们判成中断。
 // 真实控制面 + 真实数据库 + 进程内的假助手服务（support/fake-assistant.ts：按协议续传、可以重启）。
-// 真的助手服务（真的 pi、假的模型）上的两个集成测试在 session-reconnect-real-assistant.test.ts。
 import { randomUUID } from "node:crypto";
 import { Writable } from "node:stream";
 import type {

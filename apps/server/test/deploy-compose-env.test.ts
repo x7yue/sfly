@@ -1,4 +1,4 @@
-// `deploy/.env.example` 列的变量和 `deploy/docker-compose.yml`（加上第二台工作台的 `docker-compose.workbench-b.yml`）的 `environment` 对得上（#650）。
+// `deploy/.env.example` 列的变量和 `deploy/docker-compose.yml` 的 `environment` 对得上（#650）。
 //
 // 用 compose 部署的人按 `.env.example` 在 `.env` 里写 `SFLY_TRUST_PROXY`，compose 的 `environment` 里没有它，写了传不进容器：
 // 控制面放在反向代理后面时登录限速看到的来源地址一直是代理的，所有人共用一个来源（和 #577 修的「写了也不生效」同一类）。
@@ -10,10 +10,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const deployDir = join(import.meta.dirname, "..", "..", "..", "deploy");
-// 第二台工作台的文件（#796）叠在 docker-compose.yml 上：它的 environment 也是 `.env` 传进容器的路。
-const composeText = ["docker-compose.yml", "docker-compose.workbench-b.yml"]
-	.map((file) => readFileSync(join(deployDir, file), "utf8"))
-	.join("\n");
+const composeText = readFileSync(join(deployDir, "docker-compose.yml"), "utf8");
 const envExampleText = readFileSync(join(deployDir, ".env.example"), "utf8");
 
 /** `.env.example` 里列的变量名：`NAME=…` 和注释掉的例子 `# NAME=…` 都算。 */
@@ -24,8 +21,7 @@ const listedInEnvExample = (): Set<string> =>
 
 /**
  * compose 里每个服务的 `environment` 取自 `.env` 的变量名（缩进 6 个空格的 `NAME: 值`，值里的 `${变量…}`）。
- * 控制面和 assistant profile 里的助手、工作台（#549）都算：写在 `.env` 里要传得进它们。
- * 值是固定写死的项（`SFLY_WORKBENCH_URL: http://sfly:8080`）不取自 `.env`，不算。
+ * 值是固定写死的项不取自 `.env`，不算。
  */
 const composeEnvironment = (): Set<string> => {
 	const names = new Set<string>();
@@ -61,7 +57,7 @@ describe("deploy/.env.example 和 deploy/docker-compose.yml 的环境变量", ()
 		expect(listedInEnvExample().size).toBeGreaterThan(10);
 		expect(composeEnvironment().size).toBeGreaterThan(10);
 		expect(usedByComposeItself()).toEqual(
-			new Set(["SFLY_VERSION", "SFLY_HTTP_PORT", "SFLY_GRPC_PORT", "SFLY_ASSISTANT_MODELS_FILE"]),
+			new Set(["SFLY_VERSION", "SFLY_HTTP_PORT", "SFLY_GRPC_PORT"]),
 		);
 	});
 

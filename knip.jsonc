@@ -6,24 +6,8 @@
 	"$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
 	"workspaces": {
 		".": {
-			// 评测集（evals/assistant）不是 pnpm 的包：下面几个文件由别的程序拿去用。
-			"entry": [
-				// 骨架验收的 Playwright 配置：accept.sh 在 Playwright 镜像里用它跑浏览器那一半。
-				"evals/assistant/acceptance/playwright.config.ts",
-				// 骨架验收的浏览器用例：上面那份配置的 testMatch。
-				"evals/assistant/acceptance/acceptance.spec.ts",
-				// rpcprobe 的「处理掉」扩展：container/rpcprobe_interrupt.py 把它交给 pi 加载。
-				"evals/assistant/container/rpcprobe-handled.ts"
-			],
 			// biome 插件的样例：biome-plugins.test.ts 对它们跑 biome lint，不是被 import 的代码。
-			"ignore": ["biome-plugins/fixtures/**"],
-			// 评测集用的包不装在仓库里，由运行它们的镜像提供。
-			"ignoreDependencies": [
-				// 骨架验收的浏览器用例：Playwright 来自官方镜像（accept.sh）。
-				"@playwright/test",
-				// pi 只能是助手服务的依赖（ADR 0027，pi-boundary.test.ts）；评测集的扩展在 pi 的进程里用它。
-				"@earendil-works/pi-coding-agent"
-			]
+			"ignore": ["biome-plugins/fixtures/**"]
 		},
 		"apps/server": {
 			"entry": [
@@ -38,14 +22,6 @@
 				// MAX_OUTPUT_BYTES：sdk/python/tests/test_cross_language_constants.py 按源码正则 `^export const MAX_OUTPUT_BYTES = …;` 读它，和执行器、Agent 的上限比对。
 				"src/engine/output-limit.ts": ["exports"]
 			}
-		},
-		"apps/assistant": {
-			"entry": [
-				// 假的 pi：测试以 `node test/support/fake-pi*.mjs` 起子进程，不 import。
-				"test/support/fake-pi*.mjs",
-				// 远程工具扩展：scripts/build-extension.ts 用 esbuild 打包，pi 加载它的默认导出。
-				"src/extension/extension.ts"
-			]
 		},
 		"packages/schema": {
 			"ignoreIssues": {

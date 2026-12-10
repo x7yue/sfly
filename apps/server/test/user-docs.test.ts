@@ -176,7 +176,7 @@ describe("仓库里的用户文档", () => {
 		}
 	});
 
-	it("按「安装 → 部署控制面 → 部署助手和工作台 → 初始化 → 开发 → 本地调试 → 联调 → 用命令行操作平台 → 发布 → 编排子流程 → 标准节点 → 跨 Agent 处理文件 → 运行场景 → 飞书通知 → 用 API 客户端做自己的页面」排列全部页面，llms.txt 逐页列出，页面之间的链接都指向登记的页面", async () => {
+	it("按「安装 → 部署控制面 → 初始化 → 开发 → 本地调试 → 联调 → 用命令行操作平台 → 发布 → 编排子流程 → 标准节点 → 跨 Agent 处理文件 → 运行场景 → 飞书通知 → 用 API 客户端做自己的页面」排列全部页面，llms.txt 逐页列出，页面之间的链接都指向登记的页面", async () => {
 		const cp = await startTestControlPlane({ docsDir: join(repoRoot, "docs", "guide") });
 		try {
 			const { pages } = docsApi.list.response.parse(await (await cp.fetch("/docs")).json());
@@ -184,7 +184,6 @@ describe("仓库里的用户文档", () => {
 				["quickstart", "快速开始"],
 				["install-agent", "安装 Agent"],
 				["deploy", "部署控制面"],
-				["deploy-assistant", "部署助手和工作台"],
 				["init-project", "初始化节点包"],
 				["sdk-reference", "开发节点（SDK 参考）"],
 				["local-debug", "本地调试"],

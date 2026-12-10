@@ -6,16 +6,6 @@
 #
 # 离线环境先加载 Release 附件里的镜像：gunzip -c sfly-server-<版本>-linux-amd64.tar.gz | docker load
 # 控制面是单进程设计：同一个数据库只能运行一个实例，不要扩成多个副本。
-#
-# 助手（会话功能，ADR 0027）是可选的：加 `--profile assistant`（或 COMPOSE_PROFILES=assistant）才起助手、工作台和工作台的出网名单，
-# 不带它时只有控制面。设置和步骤见用户文档「部署助手和工作台」，变量见 .env.example：
-#
-#   docker compose --profile assistant up -d
-#
-# 第二个项目的会话要它自己的工作台（工作区、出网名单都是一台一份，会话按项目排队）：再叠一个文件
-# docker-compose.workbench-b.yml，步骤见用户文档「部署助手和工作台」的「第二个项目的工作台」：
-#
-#   docker compose -f docker-compose.yml -f docker-compose.workbench-b.yml --profile assistant up -d
 name: sfly
 
 services:
@@ -43,15 +33,6 @@ services:
       SFLY_CORS_ORIGINS: ${SFLY_CORS_ORIGINS:-}
       # 登录限速用的来源地址（控制面在反向代理后面时设置）；留空时不看 X-Forwarded-For，来源地址是 TCP 对端。取值和写法见 .env.example。
       SFLY_TRUST_PROXY: ${SFLY_TRUST_PROXY:-}
-      # 助手（会话功能，ADR 0027）：两项都留空时助手关闭，会话的写接口返回 503；写法和不写时的表现见 .env.example。
-      # 哪台 Agent 是项目的工作台不在环境变量里：项目管理员登记（PUT /projects/:project/workbench，用户文档「部署助手和工作台」的「登记工作台」，存在库里）。
-      SFLY_ASSISTANT_URL: ${SFLY_ASSISTANT_URL:-}
-      SFLY_ASSISTANT_SECRET: ${SFLY_ASSISTANT_SECRET:-}
-      # 工作台的出网名单容器上探测服务的地址（#498）：控制面把项目外 Agent 的地址只发到这里，不用 Agent 自报的地址。
-      # 说的是出网名单容器在哪（服务别名 sfly-workbench 挂在它上面），不是哪台 Agent 是工作台（那个由项目管理员登记，存在库里）。
-      # 按「项目/Agent 名」对应：工作台登记在哪个项目就写哪个（SFLY_WORKBENCH_PROJECT，不写是默认项目）。第二个项目的工作台见
-      # docker-compose.workbench-b.yml（用户文档「部署助手和工作台」的「第二个项目的工作台」），它把这一项连同第二台的一起重写。
-      SFLY_FIREWALL_PROBES: ${SFLY_WORKBENCH_PROJECT:-default}/${SFLY_WORKBENCH_NAME:-workbench}=sfly-workbench:47124
       # 保留期、各种上限和登录的空闲期限（#577）：留空用默认值；取值范围写在 .env.example，超出范围时控制面启动就报错退出。
       SFLY_RETENTION_DAYS: ${SFLY_RETENTION_DAYS:-}
       SFLY_METRIC_RETENTION_DAYS: ${SFLY_METRIC_RETENTION_DAYS:-}
@@ -69,120 +50,5 @@ services:
       - sfly-data:/data # 节点包文件、任务日志与产物
     stop_grace_period: 30s
 
-  # ---- 助手和工作台（assistant profile；不带这个 profile 时下面两个服务不存在）----
-  # 都不映射端口：助手服务只让控制面连（共享密钥），工作台 Agent 的能力端口只认控制面签的票据（agent/src/peer_auth.rs），
-  # 也只让同一个网络里的控制面和助手服务连得到。工作台出网只放行名单（sfly-workbench-firewall）。
-
-  # 助手服务：拉起和看管 pi，把 pi 的事件翻成会话事件（apps/assistant）。模型和它的密钥只在这个容器里。
-  sfly-assistant:
-    profiles: [assistant]
-    image: ghcr.io/x7yue/sfly-assistant:${SFLY_VERSION:-latest}
-    restart: unless-stopped
-    init: true
-    # 内存上限怎么定（最多几个 pi 进程、空闲多久回收、按什么算）：见用户文档「部署助手和工作台」的「助手容器的内存」，数字只写在那里。
-    mem_limit: 2g
-    environment:
-      # 和控制面共用的密钥（控制面读同一个 .env 变量）：至少 32 个字符，短了或没设置时助手服务拒绝启动，日志里写明原因。
-      # 这几个变量不写成 ${变量:?}：docker compose 对没有启用的 profile 里的服务也展开变量，那样不开助手的部署也会报错。
-      SFLY_ASSISTANT_SECRET: ${SFLY_ASSISTANT_SECRET:-}
-      # 用模型文件里的哪个模型，写成 <提供方>/<模型 id>；不设时助手服务照常起来，页面上写没有配置模型。
-      SFLY_ASSISTANT_MODEL: ${SFLY_ASSISTANT_MODEL:-}
-      # 模型文件里 "$MODEL_API_KEY" 引用的密钥；别的变量名在 docker-compose.override.yml 里给这个服务加。
-      MODEL_API_KEY: ${MODEL_API_KEY:-}
-    volumes:
-      - sfly-assistant-data:/data # 每个会话一个目录、pi 的设置目录
-      # 模型文件（pi 的格式，里面不写密钥）；只读挂载。宿主机上没有这个文件时 docker compose 报错，不会建一个同名的目录。
-      - type: bind
-        source: ${SFLY_ASSISTANT_MODELS_FILE:-./assistant-models.json}
-        target: /config/models.json
-        read_only: true
-        bind:
-          create_host_path: false
-
-  # 出网名单（#498）：工作台的网络命名空间归这个服务，它在里面用 iptables 只放行控制面、包镜像和 SFLY_WORKBENCH_EGRESS 里的
-  # 「主机:端口」，其余出站连接被拒（deploy/workbench/firewall.py）。用工作台镜像，以 root 运行，只加 NET_ADMIN；工作台本身没有它，
-  # 改不了规则。工作台的网络别名 sfly-workbench 挂在这里（控制面和助手服务照旧连 sfly-workbench 的能力端口）；
-  # 给工作台的 extra_hosts 也要加在这个服务上（用户文档「部署助手和工作台」的「工作台容器」）。
-  sfly-workbench-firewall:
-    profiles: [assistant]
-    image: ghcr.io/x7yue/sfly-workbench:${SFLY_VERSION:-latest}
-    restart: unless-stopped
-    init: true
-    user: root
-    entrypoint: [/usr/local/bin/sfly-workbench-firewall]
-    cap_drop: [ALL]
-    cap_add: [NET_ADMIN]
-    environment:
-      SFLY_WORKBENCH_URL: http://sfly:8080
-      SFLY_PUBLIC_URL: ${SFLY_PUBLIC_URL:-}
-      SFLY_PUBLIC_GRPC_URL: ${SFLY_PUBLIC_GRPC_URL:-}
-      SFLY_PYPI_MIRROR: ${SFLY_PYPI_MIRROR:-}
-      SFLY_GITHUB_RELEASE_MIRROR: ${SFLY_GITHUB_RELEASE_MIRROR:-}
-      SFLY_PYTHON_INSTALL_MIRROR: ${SFLY_PYTHON_INSTALL_MIRROR:-}
-      # 部署者另外放行的地址：「主机:端口」（TCP），空格分隔；写法和默认放行的见 .env.example。
-      SFLY_WORKBENCH_EGRESS: ${SFLY_WORKBENCH_EGRESS:-}
-      # 上游 DNS 的 IP（#1005）：出网名单认不出 Docker 的上游、日志里叫你写它时才写，见 .env.example。
-      SFLY_WORKBENCH_DNS: ${SFLY_WORKBENCH_DNS:-}
-    # 本次的 IPv4、IPv6 规则写好之后才在本网络命名空间的 127.0.0.1:47123 上应答（工作台的入口脚本也等它）。
-    healthcheck:
-      test: [CMD, curl, -q, --noproxy, "*", -fsS, --max-time, "2", -o, /dev/null, "http://127.0.0.1:47123/"]
-      interval: 5s
-      start_period: 60s
-      start_interval: 1s
-    # 工作台的 Agent 监听 50052（默认），它在系统分配本地端口的范围（32768–60999）里：这个网络命名空间里别的连接
-    # （健康检查的 curl、安装时的下载）恰好用过它、还在 60 秒的 TIME_WAIT 里时，Agent 绑不上，之后工作台的能力端口一直连不上
-    # （#1047）。留出来，系统不会再分配它；网络命名空间归这个服务，所以写在这里。
-    sysctls:
-      net.ipv4.ip_local_reserved_ports: "50052"
-    networks:
-      default:
-        aliases: [sfly-workbench]
-
-  # 工作台：一台按开发方式（--dev）装的普通 Agent。Agent、uv、sfly 命令行第一次启动时从控制面装（deploy/workbench/entrypoint.sh），
-  # 装在家目录卷里：删掉容器再建，工作区和已经装好的环境都在，不重装。每次启动入口脚本对一下控制面的 install.sh，
-  # 变了（控制面升级、改了对外地址）就重装：Agent 会自更新，sfly 命令行不会，靠这一步跟着控制面走。
-  sfly-workbench:
-    profiles: [assistant]
-    image: ghcr.io/x7yue/sfly-workbench:${SFLY_VERSION:-latest}
-    restart: unless-stopped
-    init: true
-    # 内存、进程数的上限和不能提权（#763）：数字怎么定见用户文档「部署助手和工作台」的「工作台容器的资源」，数字只写在那里。
-    mem_limit: 4g
-    memswap_limit: 4g # 和 mem_limit 一样：不能靠 swap 撑过上限
-    pids_limit: 4096
-    security_opt: [no-new-privileges:true]
-    cap_drop: [ALL]
-    # 网络命名空间是出网名单那个服务的：compose 等它健康才起，入口脚本自己也等它的规则写好；它重建时工作台跟着重启
-    # （共用的网络命名空间随它换）。
-    network_mode: service:sfly-workbench-firewall
-    depends_on:
-      sfly:
-        condition: service_healthy
-      sfly-workbench-firewall:
-        condition: service_healthy
-        restart: true
-    environment:
-      # 控制面在这个网络里的地址（服务名）：入口脚本从它下载 install.sh。安装脚本里写给 Agent 的地址是控制面的 SFLY_PUBLIC_URL
-      # （浏览器看到的地址）和网关地址：它们在这个容器里也要连得到（用户文档「部署助手和工作台」的「工作台容器」：给 sfly 服务加网络别名，或 extra_hosts）。
-      SFLY_WORKBENCH_URL: http://sfly:8080
-      # 这台 Agent 的名字（管理员按这个名字签发它的凭据、再登记它作项目的工作台：用户文档「部署助手和工作台」的「开助手」）；不写就是 workbench。
-      SFLY_WORKBENCH_NAME: ${SFLY_WORKBENCH_NAME:-workbench}
-      # 控制面和助手服务连这台 Agent 的能力端口用的地址：出网名单那个服务上的网络别名。
-      SFLY_WORKBENCH_PUBLIC_ADDRESS: sfly-workbench
-      # 这台 Agent 自己的 Agent 凭据（只给这个服务，不是共享令牌）：管理员按上面的名字签发，步骤见用户文档「部署助手和工作台」的「开助手」。
-      SFLY_WORKBENCH_TOKEN: ${SFLY_WORKBENCH_TOKEN:-}
-      # 这台 Agent 在哪个项目：入口脚本只在没有凭据时的提示里用（在哪个项目签发）。
-      SFLY_WORKBENCH_PROJECT: ${SFLY_WORKBENCH_PROJECT:-default}
-      # 独立的 Python 下载镜像（install.sh 和 Agent 用）：出网名单放行的是同一个地址。只认这里的，不认家目录卷里 agent.env 的。
-      SFLY_PYTHON_INSTALL_MIRROR: ${SFLY_PYTHON_INSTALL_MIRROR:-}
-      # 出网名单的规则写好之前不下载、不安装、不启动 Agent（宿主机重启时 Docker 恢复容器，不等上面的健康检查）。
-      SFLY_WORKBENCH_REQUIRE_FIREWALL: "1"
-    volumes:
-      - sfly-workbench-home:/home/workbench # 家目录：~/.sfly（Agent、共享 venv、任务目录）、~/.local 和 ~/.cache（uv、sfly 命令行）
-      - sfly-workbench-work:/work # 工作区
-
 volumes:
   sfly-data:
-  sfly-assistant-data:
-  sfly-workbench-home:
-  sfly-workbench-work:

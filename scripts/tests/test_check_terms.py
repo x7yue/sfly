@@ -149,7 +149,6 @@ FILE_KINDS = [
     "CODING_STANDARDS.md",
     "apps/web/e2e/a.spec.ts",
     ".github/workflows/ci.yml",
-    "evals/assistant/aeval/docker.py",
 ]
 
 
