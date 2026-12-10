@@ -21,10 +21,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useProjectPages } from "./project-pages";
 
-/** 项目下这些页面在切换项目时留在同一页（别的项目的同一个列表）；按 ID 的页面（场景、运行、会话）回到它的列表。 */
+/** 项目下这些页面在切换项目时留在同一页（别的项目的同一个列表）；按 ID 的页面（场景、运行）回到它的列表。 */
 const SECTIONS = [
-	"dashboard",
-	"sessions",
 	"orchestrations",
 	"runs",
 	"agents",
@@ -36,7 +34,7 @@ const SECTIONS = [
 ] as const;
 type Section = (typeof SECTIONS)[number];
 
-/** 地址 `/p/<项目>/<页面>/…` 里的页面；不在项目下、或是项目首页（助手页）时为 undefined。 */
+/** 地址 `/p/<项目>/<页面>/…` 里的页面；不在项目下、或是项目首页（控制台）时为 undefined。 */
 function sectionOf(pathname: string): Section | undefined {
 	const section = pathname.split("/")[3];
 	return SECTIONS.find((s) => s === section);

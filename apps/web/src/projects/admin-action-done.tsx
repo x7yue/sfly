@@ -28,7 +28,7 @@ const DECIDED_STATUS: Partial<
 
 /**
  * 「平台管理员的操作」里「做了什么」的一句话（#1089、#1119）：写下时算好的种类和对象。成员写的名字（项目名、场景名、预设名、
- * 密钥名、令牌名、机器人名、包名）按字段表、登录名、Agent 名、会话标题按单行的不可信文字显示；场景、运行、会话链到它的页面。
+ * 密钥名、令牌名、机器人名、包名）按字段表、登录名、Agent 名、会话标题按单行的不可信文字显示；场景、运行链到它的页面。
  */
 export function DoneText({ project, done }: { project: string; done: Done }): ReactNode {
 	const login = (name: string) => <UntrustedText text={name} mode="line" />;
@@ -55,15 +55,7 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 			<MemberText field="preset.name" text={name} />」
 		</>
 	);
-	const session = (id: string, title: string) => (
-		<>
-			会话「
-			<Link to="/p/$project/sessions/$id" params={{ project, id }} className={LINK}>
-				{login(title)}
-			</Link>
-			」
-		</>
-	);
+	const session = (title: string) => <>会话「{login(title)}」</>;
 	const run = (id: string, text: string) => (
 		<Link to="/p/$project/runs/$id" params={{ project, id }} className={LINK}>
 			{text}
@@ -297,26 +289,26 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 			);
 		// ---- 会话 ----
 		case "session_created":
-			return <>建了{session(done.session_id, done.title)}</>;
+			return <>建了{session(done.title)}</>;
 		case "session_project_secrets_changed":
 			return (
 				<>
-					让{session(done.session_id, done.title)}
+					让{session(done.title)}
 					{done.use_project_secrets ? "联调时可以使用项目密钥" : "联调时不再使用项目密钥"}
 				</>
 			);
 		case "session_message_sent":
-			return <>在{session(done.session_id, done.title)}里说了一句话</>;
+			return <>在{session(done.title)}里说了一句话</>;
 		case "session_stopped":
-			return <>停止了{session(done.session_id, done.title)}正在做的一轮</>;
+			return <>停止了{session(done.title)}正在做的一轮</>;
 		case "session_ended":
-			return <>结束了{session(done.session_id, done.title)}</>;
+			return <>结束了{session(done.title)}</>;
 		case "session_grants_replaced":
-			return <>改了{session(done.session_id, done.title)}的勾选</>;
+			return <>改了{session(done.title)}的勾选</>;
 		case "session_grant_changed":
 			return (
 				<>
-					在{session(done.session_id, done.title)}的勾选里{done.added ? "勾上了" : "去掉了"}
+					在{session(done.title)}的勾选里{done.added ? "勾上了" : "去掉了"}
 					{done.grant === "scenarios" ? (
 						<>
 							场景「
@@ -332,7 +324,7 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 		case "session_build_registered":
 			return (
 				<>
-					在{session(done.session_id, done.title)}下登记了会话构建{" "}
+					在{session(done.title)}下登记了会话构建{" "}
 					<span className="font-mono">
 						<MemberText field="package.name" text={done.name} /> {login(done.version)}
 					</span>
@@ -342,7 +334,7 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 			return (
 				<>
 					{done.approved ? "批准了" : "拒绝了"}
-					{session(done.session_id, done.title)}的一条待批准的操作（
+					{session(done.title)}的一条待批准的操作（
 					{APPROVABLE_KIND_LABELS[done.operation]}）{done.approved && DECIDED_STATUS[done.status]}
 				</>
 			);

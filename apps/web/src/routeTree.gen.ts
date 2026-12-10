@@ -22,8 +22,6 @@ import { Route as OrchestrationsIdRouteImport } from './routes/orchestrations/$i
 import { Route as PProjectRouteImport } from './routes/p/$project'
 import { Route as RunsIndexRouteImport } from './routes/runs/index'
 import { Route as RunsIdRouteImport } from './routes/runs/$id'
-import { Route as SessionsIndexRouteImport } from './routes/sessions/index'
-import { Route as SessionsIdRouteImport } from './routes/sessions/$id'
 import { Route as ShellAccountTokensRouteImport } from './routes/_shell/account/tokens'
 import { Route as ShellAdminUsersRouteImport } from './routes/_shell/admin/users'
 import { Route as ShellDocsIndexRouteImport } from './routes/_shell/docs/index'
@@ -44,8 +42,6 @@ import { Route as PProjectOrchestrationsIdRouteImport } from './routes/p/$projec
 import { Route as PProjectRunsIdRouteImport } from './routes/p/$project/runs/$id'
 import { Route as PProjectShellOrchestrationsIndexRouteImport } from './routes/p/$project/_shell/orchestrations/index'
 import { Route as PProjectShellRunsIndexRouteImport } from './routes/p/$project/_shell/runs/index'
-import { Route as PProjectShellSessionsIndexRouteImport } from './routes/p/$project/_shell/sessions/index'
-import { Route as PProjectShellSessionsIdRouteImport } from './routes/p/$project/_shell/sessions/$id'
 import { Route as PProjectShellOrchestrationsIdVersionsRouteImport } from './routes/p/$project/_shell/orchestrations/$id_.versions'
 
 const IndexRoute = IndexRouteImport.update({
@@ -110,16 +106,6 @@ const RunsIndexRoute = RunsIndexRouteImport.update({
 const RunsIdRoute = RunsIdRouteImport.update({
   id: '/runs/$id',
   path: '/runs/$id',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SessionsIndexRoute = SessionsIndexRouteImport.update({
-  id: '/sessions/',
-  path: '/sessions/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SessionsIdRoute = SessionsIdRouteImport.update({
-  id: '/sessions/$id',
-  path: '/sessions/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShellAccountTokensRoute = ShellAccountTokensRouteImport.update({
@@ -224,17 +210,6 @@ const PProjectShellRunsIndexRoute = PProjectShellRunsIndexRouteImport.update({
   path: '/runs/',
   getParentRoute: () => PProjectShellRoute,
 } as any)
-const PProjectShellSessionsIndexRoute =
-  PProjectShellSessionsIndexRouteImport.update({
-    id: '/sessions/',
-    path: '/sessions/',
-    getParentRoute: () => PProjectShellRoute,
-  } as any)
-const PProjectShellSessionsIdRoute = PProjectShellSessionsIdRouteImport.update({
-  id: '/sessions/$id',
-  path: '/sessions/$id',
-  getParentRoute: () => PProjectShellRoute,
-} as any)
 const PProjectShellOrchestrationsIdVersionsRoute =
   PProjectShellOrchestrationsIdVersionsRouteImport.update({
     id: '/orchestrations/$id_/versions',
@@ -253,10 +228,8 @@ export interface FileRoutesByFullPath {
   '/orchestrations/$id': typeof OrchestrationsIdRoute
   '/p/$project': typeof PProjectRouteWithChildren
   '/runs/$id': typeof RunsIdRoute
-  '/sessions/$id': typeof SessionsIdRoute
   '/orchestrations/': typeof OrchestrationsIndexRoute
   '/runs/': typeof RunsIndexRoute
-  '/sessions/': typeof SessionsIndexRoute
   '/account/tokens': typeof ShellAccountTokensRoute
   '/admin/users': typeof ShellAdminUsersRoute
   '/docs/$page': typeof ShellDocsPageRoute
@@ -274,10 +247,8 @@ export interface FileRoutesByFullPath {
   '/p/$project/orchestrations/$id': typeof PProjectOrchestrationsIdRoute
   '/p/$project/runs/$id': typeof PProjectRunsIdRoute
   '/p/$project/': typeof PProjectShellIndexRoute
-  '/p/$project/sessions/$id': typeof PProjectShellSessionsIdRoute
   '/p/$project/orchestrations/': typeof PProjectShellOrchestrationsIndexRoute
   '/p/$project/runs/': typeof PProjectShellRunsIndexRoute
-  '/p/$project/sessions/': typeof PProjectShellSessionsIndexRoute
   '/p/$project/orchestrations/$id/versions': typeof PProjectShellOrchestrationsIdVersionsRoute
 }
 export interface FileRoutesByTo {
@@ -291,10 +262,8 @@ export interface FileRoutesByTo {
   '/orchestrations/$id': typeof OrchestrationsIdRoute
   '/p/$project': typeof PProjectShellIndexRoute
   '/runs/$id': typeof RunsIdRoute
-  '/sessions/$id': typeof SessionsIdRoute
   '/orchestrations': typeof OrchestrationsIndexRoute
   '/runs': typeof RunsIndexRoute
-  '/sessions': typeof SessionsIndexRoute
   '/account/tokens': typeof ShellAccountTokensRoute
   '/admin/users': typeof ShellAdminUsersRoute
   '/docs/$page': typeof ShellDocsPageRoute
@@ -311,10 +280,8 @@ export interface FileRoutesByTo {
   '/p/$project/tokens': typeof PProjectShellTokensRoute
   '/p/$project/orchestrations/$id': typeof PProjectOrchestrationsIdRoute
   '/p/$project/runs/$id': typeof PProjectRunsIdRoute
-  '/p/$project/sessions/$id': typeof PProjectShellSessionsIdRoute
   '/p/$project/orchestrations': typeof PProjectShellOrchestrationsIndexRoute
   '/p/$project/runs': typeof PProjectShellRunsIndexRoute
-  '/p/$project/sessions': typeof PProjectShellSessionsIndexRoute
   '/p/$project/orchestrations/$id/versions': typeof PProjectShellOrchestrationsIdVersionsRoute
 }
 export interface FileRoutesById {
@@ -330,10 +297,8 @@ export interface FileRoutesById {
   '/orchestrations/$id': typeof OrchestrationsIdRoute
   '/p/$project': typeof PProjectRouteWithChildren
   '/runs/$id': typeof RunsIdRoute
-  '/sessions/$id': typeof SessionsIdRoute
   '/orchestrations/': typeof OrchestrationsIndexRoute
   '/runs/': typeof RunsIndexRoute
-  '/sessions/': typeof SessionsIndexRoute
   '/_shell/account/tokens': typeof ShellAccountTokensRoute
   '/_shell/admin/users': typeof ShellAdminUsersRoute
   '/_shell/docs/$page': typeof ShellDocsPageRoute
@@ -352,10 +317,8 @@ export interface FileRoutesById {
   '/p/$project/orchestrations/$id': typeof PProjectOrchestrationsIdRoute
   '/p/$project/runs/$id': typeof PProjectRunsIdRoute
   '/p/$project/_shell/': typeof PProjectShellIndexRoute
-  '/p/$project/_shell/sessions/$id': typeof PProjectShellSessionsIdRoute
   '/p/$project/_shell/orchestrations/': typeof PProjectShellOrchestrationsIndexRoute
   '/p/$project/_shell/runs/': typeof PProjectShellRunsIndexRoute
-  '/p/$project/_shell/sessions/': typeof PProjectShellSessionsIndexRoute
   '/p/$project/_shell/orchestrations/$id_/versions': typeof PProjectShellOrchestrationsIdVersionsRoute
 }
 export interface FileRouteTypes {
@@ -371,10 +334,8 @@ export interface FileRouteTypes {
     | '/orchestrations/$id'
     | '/p/$project'
     | '/runs/$id'
-    | '/sessions/$id'
     | '/orchestrations/'
     | '/runs/'
-    | '/sessions/'
     | '/account/tokens'
     | '/admin/users'
     | '/docs/$page'
@@ -392,10 +353,8 @@ export interface FileRouteTypes {
     | '/p/$project/orchestrations/$id'
     | '/p/$project/runs/$id'
     | '/p/$project/'
-    | '/p/$project/sessions/$id'
     | '/p/$project/orchestrations/'
     | '/p/$project/runs/'
-    | '/p/$project/sessions/'
     | '/p/$project/orchestrations/$id/versions'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -409,10 +368,8 @@ export interface FileRouteTypes {
     | '/orchestrations/$id'
     | '/p/$project'
     | '/runs/$id'
-    | '/sessions/$id'
     | '/orchestrations'
     | '/runs'
-    | '/sessions'
     | '/account/tokens'
     | '/admin/users'
     | '/docs/$page'
@@ -429,10 +386,8 @@ export interface FileRouteTypes {
     | '/p/$project/tokens'
     | '/p/$project/orchestrations/$id'
     | '/p/$project/runs/$id'
-    | '/p/$project/sessions/$id'
     | '/p/$project/orchestrations'
     | '/p/$project/runs'
-    | '/p/$project/sessions'
     | '/p/$project/orchestrations/$id/versions'
   id:
     | '__root__'
@@ -447,10 +402,8 @@ export interface FileRouteTypes {
     | '/orchestrations/$id'
     | '/p/$project'
     | '/runs/$id'
-    | '/sessions/$id'
     | '/orchestrations/'
     | '/runs/'
-    | '/sessions/'
     | '/_shell/account/tokens'
     | '/_shell/admin/users'
     | '/_shell/docs/$page'
@@ -469,10 +422,8 @@ export interface FileRouteTypes {
     | '/p/$project/orchestrations/$id'
     | '/p/$project/runs/$id'
     | '/p/$project/_shell/'
-    | '/p/$project/_shell/sessions/$id'
     | '/p/$project/_shell/orchestrations/'
     | '/p/$project/_shell/runs/'
-    | '/p/$project/_shell/sessions/'
     | '/p/$project/_shell/orchestrations/$id_/versions'
   fileRoutesById: FileRoutesById
 }
@@ -487,10 +438,8 @@ export interface RootRouteChildren {
   OrchestrationsIdRoute: typeof OrchestrationsIdRoute
   PProjectRoute: typeof PProjectRouteWithChildren
   RunsIdRoute: typeof RunsIdRoute
-  SessionsIdRoute: typeof SessionsIdRoute
   OrchestrationsIndexRoute: typeof OrchestrationsIndexRoute
   RunsIndexRoute: typeof RunsIndexRoute
-  SessionsIndexRoute: typeof SessionsIndexRoute
   OrchestrationsIdVersionsRoute: typeof OrchestrationsIdVersionsRoute
   ProjectsProjectSecretsRoute: typeof ProjectsProjectSecretsRoute
   ProjectsProjectTokensRoute: typeof ProjectsProjectTokensRoute
@@ -587,20 +536,6 @@ declare module '@tanstack/react-router' {
       path: '/runs/$id'
       fullPath: '/runs/$id'
       preLoaderRoute: typeof RunsIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/sessions/': {
-      id: '/sessions/'
-      path: '/sessions'
-      fullPath: '/sessions/'
-      preLoaderRoute: typeof SessionsIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/sessions/$id': {
-      id: '/sessions/$id'
-      path: '/sessions/$id'
-      fullPath: '/sessions/$id'
-      preLoaderRoute: typeof SessionsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_shell/account/tokens': {
@@ -743,20 +678,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PProjectShellRunsIndexRouteImport
       parentRoute: typeof PProjectShellRoute
     }
-    '/p/$project/_shell/sessions/': {
-      id: '/p/$project/_shell/sessions/'
-      path: '/sessions'
-      fullPath: '/p/$project/sessions/'
-      preLoaderRoute: typeof PProjectShellSessionsIndexRouteImport
-      parentRoute: typeof PProjectShellRoute
-    }
-    '/p/$project/_shell/sessions/$id': {
-      id: '/p/$project/_shell/sessions/$id'
-      path: '/sessions/$id'
-      fullPath: '/p/$project/sessions/$id'
-      preLoaderRoute: typeof PProjectShellSessionsIdRouteImport
-      parentRoute: typeof PProjectShellRoute
-    }
     '/p/$project/_shell/orchestrations/$id_/versions': {
       id: '/p/$project/_shell/orchestrations/$id_/versions'
       path: '/orchestrations/$id/versions'
@@ -794,10 +715,8 @@ interface PProjectShellRouteChildren {
   PProjectShellSettingsRoute: typeof PProjectShellSettingsRoute
   PProjectShellTokensRoute: typeof PProjectShellTokensRoute
   PProjectShellIndexRoute: typeof PProjectShellIndexRoute
-  PProjectShellSessionsIdRoute: typeof PProjectShellSessionsIdRoute
   PProjectShellOrchestrationsIndexRoute: typeof PProjectShellOrchestrationsIndexRoute
   PProjectShellRunsIndexRoute: typeof PProjectShellRunsIndexRoute
-  PProjectShellSessionsIndexRoute: typeof PProjectShellSessionsIndexRoute
   PProjectShellOrchestrationsIdVersionsRoute: typeof PProjectShellOrchestrationsIdVersionsRoute
 }
 
@@ -810,10 +729,8 @@ const PProjectShellRouteChildren: PProjectShellRouteChildren = {
   PProjectShellSettingsRoute: PProjectShellSettingsRoute,
   PProjectShellTokensRoute: PProjectShellTokensRoute,
   PProjectShellIndexRoute: PProjectShellIndexRoute,
-  PProjectShellSessionsIdRoute: PProjectShellSessionsIdRoute,
   PProjectShellOrchestrationsIndexRoute: PProjectShellOrchestrationsIndexRoute,
   PProjectShellRunsIndexRoute: PProjectShellRunsIndexRoute,
-  PProjectShellSessionsIndexRoute: PProjectShellSessionsIndexRoute,
   PProjectShellOrchestrationsIdVersionsRoute:
     PProjectShellOrchestrationsIdVersionsRoute,
 }
@@ -849,10 +766,8 @@ const rootRouteChildren: RootRouteChildren = {
   OrchestrationsIdRoute: OrchestrationsIdRoute,
   PProjectRoute: PProjectRouteWithChildren,
   RunsIdRoute: RunsIdRoute,
-  SessionsIdRoute: SessionsIdRoute,
   OrchestrationsIndexRoute: OrchestrationsIndexRoute,
   RunsIndexRoute: RunsIndexRoute,
-  SessionsIndexRoute: SessionsIndexRoute,
   OrchestrationsIdVersionsRoute: OrchestrationsIdVersionsRoute,
   ProjectsProjectSecretsRoute: ProjectsProjectSecretsRoute,
   ProjectsProjectTokensRoute: ProjectsProjectTokensRoute,

@@ -157,51 +157,6 @@ export async function seedSession(databaseUrl: string, seed: SeededSession = {})
 	return id;
 }
 
-/** 把一个会话连同它的事件从库里删掉（模拟新建会话没接住、等结局期间被删掉的会话）。 */
-export async function deleteSession(databaseUrl: string, id: string): Promise<void> {
-	const client = new pg.Client({ connectionString: databaseUrl });
-	await client.connect();
-	try {
-		await client.query("delete from sessions where id = $1", [id]);
-	} finally {
-		await client.end();
-	}
-}
-
-/** 直接写库把会话改成已结束（结束会话的接口要先叫助手服务收尾，没有助手服务的测试用这个）。 */
-export async function endSessionInDb(databaseUrl: string, id: string): Promise<void> {
-	const client = new pg.Client({ connectionString: databaseUrl });
-	await client.connect();
-	try {
-		await client.query("update sessions set status = 'ended', queued_at = null where id = $1", [
-			id,
-		]);
-	} finally {
-		await client.end();
-	}
-}
-
-/** 直接写库给会话勾选 Agent（#495）：会话结束之后接口改不了勾选，测「结束时勾选了什么」时用。 */
-export async function grantSessionAgents(
-	databaseUrl: string,
-	sessionId: string,
-	agents: readonly string[],
-	project = "default",
-): Promise<void> {
-	const client = new pg.Client({ connectionString: databaseUrl });
-	await client.connect();
-	try {
-		for (const agent of agents) {
-			await client.query(
-				"insert into session_agents (session_id, project_id, agent_name) values ($1, $2, $3)",
-				[sessionId, project, agent],
-			);
-		}
-	} finally {
-		await client.end();
-	}
-}
-
 /**
  * 会话里带 secret 值的业务内容（#503 的遍历用）：助手读回一个运行的输出，读到的已经是掩码。会话的流和会话的读要等到、读到它，
  * 证明读的是这个会话的内容，不是只看到了控制面时间。

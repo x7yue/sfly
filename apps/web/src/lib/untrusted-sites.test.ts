@@ -167,8 +167,7 @@ const REGIONS: Region[] = [
 		],
 	},
 	{
-		region:
-			"编辑器：顶栏、大纲、添加节点菜单、节点菜单、注释框菜单、子流程的表单、正在改这个场景的会话",
+		region: "编辑器：顶栏、大纲、添加节点菜单、节点菜单、注释框菜单、子流程的表单",
 		files: [
 			"editor/ScenarioEditor.tsx",
 			"editor/use-connection-rules.ts",
@@ -179,7 +178,6 @@ const REGIONS: Region[] = [
 			"editor/NodeMenu.tsx",
 			"editor/annotation-menu.tsx",
 			"editor/subflow-forms.tsx",
-			"editor/EditingSessionsBanner.tsx",
 			"editor/RemovedNodesBanner.tsx",
 		],
 		fields: [
@@ -193,7 +191,6 @@ const REGIONS: Region[] = [
 			"package.node_type",
 			"package.version",
 			"package.meta",
-			"assistant.text",
 		],
 	},
 	{
@@ -453,29 +450,6 @@ const REGIONS: Region[] = [
 		fields: ["package.name", "package.version", "package.meta"],
 	},
 	{
-		region: "助手会话：会话列表、时间线、工具、待批准的操作、成果、就绪状态、授权和它的摘要",
-		files: [
-			"sessions/SessionList.tsx",
-			"sessions/SessionPage.tsx",
-			"sessions/SessionTimeline.tsx",
-			"sessions/AssistantMarkdown.tsx",
-			"sessions/ToolRow.tsx",
-			"sessions/RecordRow.tsx",
-			"sessions/OperationRow.tsx",
-			"sessions/PendingOperations.tsx",
-			"sessions/ResultsPanel.tsx",
-			"sessions/CommitRow.tsx",
-			"sessions/DiffBlock.tsx",
-			"sessions/SessionRunCard.tsx",
-			"sessions/ReadinessLine.tsx",
-			"sessions/ExposureLine.tsx",
-			"sessions/GrantPicker.tsx",
-			"sessions/SessionGrants.tsx",
-			"sessions/GrantsSummary.tsx",
-		],
-		fields: ["assistant.text", "scenario.name", "account.name", "agent.name"],
-	},
-	{
 		region:
 			"飞书机器人：列表、投递结果和测试结果、登记/替换/删除的对话框和回执、删除前列出的引用（场景和节点）、检查器里的选择",
 		files: [
@@ -550,10 +524,7 @@ const BARE_ALLOWED = new Map<string, string>([
 	["docs/DocsPage.tsx: p.title", "随控制面发布的用户文档的标题"],
 	["dashboard/GettingStarted.tsx: step.title", "控制台自己的上手步骤"],
 	["components/account/AccountMenu.tsx: user.display_name", "当前登录的本人的显示名称"],
-	["components/via-tag.tsx: session.title", "助手页的会话标题：#699 的范围"],
-	["sessions/SessionList.tsx: session.title", "助手页的会话标题：#699 的范围"],
-	["sessions/RecordRow.tsx: item.name", "助手页的会话记录：#699 的范围"],
-	["editor/EditingSessionsBanner.tsx: session.title", "编辑会话的标题：#699 的范围"],
+	["components/via-tag.tsx: session.title", "触发人后面「经 会话」里的会话标题：#699 的范围"],
 	["actions/ActionTable.tsx: item.note", "动作表的说明是控制台自己写的"],
 	["editor/run-state/NodeCharts.tsx: row.title", "ChartTitle 里面经 UntrustedText"],
 	[

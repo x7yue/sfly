@@ -14,7 +14,7 @@
 
 import { ACTION } from "./copy";
 
-export type ShortcutGroup = "全局" | "助手" | "编排画布" | "运行监控" | "列表页";
+export type ShortcutGroup = "全局" | "编排画布" | "运行监控" | "列表页";
 
 export interface ShortcutDef {
 	id: string;
@@ -50,7 +50,6 @@ export const SHORTCUTS = [
 	{ id: "close-overlay", group: "全局", label: "关闭浮层", keys: "Esc", displayOnly: true },
 	// Alt+T 是 sonner 自带的热键，不是我们绑定的。
 	{ id: "focus-notifications", group: "全局", label: "跳到通知", keys: "Alt+T", displayOnly: true },
-	{ id: "go-assistant", group: "全局", label: "助手", keys: "G I" },
 	{ id: "go-dashboard", group: "全局", label: "控制台", keys: "G D" },
 	{ id: "go-scenarios", group: "全局", label: "场景编排", keys: "G S" },
 	{ id: "go-runs", group: "全局", label: "运行记录", keys: "G R" },
@@ -60,15 +59,6 @@ export const SHORTCUTS = [
 	{ id: "go-docs", group: "全局", label: "开发文档", keys: "G H" },
 	{ id: "toggle-sidebar", group: "全局", label: "折叠 / 展开侧边栏", keys: "Ctrl+B" },
 	{ id: "new-scenario", group: "全局", label: "新建场景", keys: "N" },
-	// 助手页和会话页（sessions/）的输入框：Ctrl/⌘+Enter 发出（助手页是开始，会话页是接着说）；Enter 是换行。
-	// 只在输入框里生效，由输入框自己的 onKeyDown 处理（`isShortcut`）：全局绑定的话，焦点在别处时也会把输入框里的半句话发出去。
-	{
-		id: "assistant-send",
-		group: "助手",
-		label: "发送（输入框里）",
-		keys: "Ctrl+Enter",
-		displayOnly: true,
-	},
 	// 编排画布（全屏页）：方向键、Enter、Esc 由画布组件自己处理（components/canvas/FlowCanvas.tsx）。
 	{
 		id: "canvas-save",
@@ -316,20 +306,6 @@ function chordMatches(chord: Chord, input: KeyInput): boolean {
 	// 字母键区分 Shift；符号键（? ! …）本身就要按 Shift，不比较。
 	const isLetter = /^[a-z]$/.test(chord.key);
 	return !isLetter || input.shiftKey === chord.shift;
-}
-
-/**
- * 这一次按键是不是注册表里这个快捷键（单个组合键，不含序列）：不由全局监听处理、而由组件自己的 onKeyDown 处理的
- * （`displayOnly`）快捷键用它判断，Ctrl 同时匹配 ⌘，写法和全局监听一致。
- */
-export function isShortcut(
-	id: ShortcutId,
-	event: Pick<KeyInput, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">,
-): boolean {
-	const [chord, ...rest] = parseKeys(shortcutById(id).keys);
-	return (
-		chord !== undefined && rest.length === 0 && chordMatches(chord, { ...event, editable: true })
-	);
 }
 
 /** 按键序列的超时（毫秒）。 */

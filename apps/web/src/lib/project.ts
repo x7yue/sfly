@@ -35,8 +35,8 @@ export type ProjectScopes =
 	| { known: true; scopes: readonly Scope[] }
 	| { known: false; why: "loading" | "failed" | "missing" };
 
-/** 从查询的状态和数据得出（纯函数，hook 和测试共用）。 */
-export function projectScopesFrom(
+/** 从查询的状态和数据得出（纯函数）。 */
+function projectScopesFrom(
 	query: {
 		status: "pending" | "error" | "success";
 		data?: { projects: readonly Pick<ProjectView, "id" | "scopes">[] } | undefined;

@@ -28,24 +28,7 @@ const sonnerStylesInLayer = (): Plugin => ({
 	},
 });
 
-/**
- * 解析预算的 Web Worker（#769，`src/sessions/markdown-budget.worker.tsx`）里没有 `document`：`decode-named-character-reference` 的
- * `browser` 导出（`index.dom.js`）顶层就建 DOM 元素，Worker 里加载就抛 `document is not defined`，预算没法用。它的 `exports` 里
- * `worker`、默认导出（`index.js`，查实体表，不碰 DOM）排在 `browser` 前面或后面都有，所以只在 Worker 的打包里（`enforce: "pre"`：不然 Vite 自己的解析先到，这个插件不被调用）把解析到的 `.dom.js` 换成 `.js`。
- */
-const workerWithoutDom = (): Plugin => ({
-	name: "sfly:worker-decode-without-dom",
-	enforce: "pre",
-	async resolveId(source, importer, options) {
-		if (source !== "decode-named-character-reference") return null;
-		const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
-		if (resolved === null || !resolved.id.endsWith("/index.dom.js")) return resolved;
-		return { ...resolved, id: resolved.id.replace(/\/index\.dom\.js$/, "/index.js") };
-	},
-});
-
 export default defineConfig(({ command }) => ({
-	worker: { plugins: () => [workerWithoutDom()] },
 	resolve: { tsconfigPaths: true },
 	server: { proxy: apiProxy },
 	// 不预构建 sonner，开发服务器上也经过 sonnerStylesInLayer。

@@ -351,7 +351,7 @@ shadcn 组件用的 `background`、`foreground`、`popover`、`muted`、`accent`
 
 ### 6.7a 会话页的条目样式（#550）
 
-会话页（`apps/web/src/sessions/`）的时间线有七种条目，样式的分工是：**平台自己记下的和助手说的要一眼分得开**。条目、状态和滚动的逐项说明在 `docs/ARCHITECTURE.md` 的「会话页」一节，这里只记设计上的规则：
+会话页的时间线有七种条目，样式的分工是：**平台自己记下的和助手说的要一眼分得开**。条目、状态和滚动的逐项说明在 `docs/ARCHITECTURE.md` 的「会话页」一节，这里只记设计上的规则：
 
 - **平台记录**（提交、场景版本、运行、待批准的操作的变化，`PlatformRecord`）：左边一条 2px 的竖线（`fg-3`）、一个「平台记录」的标签（`raised` 底的小块）、右边第几轮和时间；整块带 `surface` 底和 `border-soft` 描边。助手的话没有外框、没有标签；工具行是另一种外框（`border-soft`，出错时 `danger-line`，在做时 `signal-line`）。**这个标签只给控制面写的东西**，不给助手的话和命令的输出。
 - **出了问题的一轮结束**（中断、出错、模型不可用）是醒目的一块：`danger-line` 描边加 `danger-soft` 淡底、`OctagonAlertIcon`，写明原因；到了上限是 `warn-fg` 的分隔行带三角；完成和已停止是 `border-soft` 的细线分隔。颜色之外靠图标形状和文字分，不只靠颜色。

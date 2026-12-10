@@ -156,16 +156,10 @@ export const ALLOW: readonly AllowEntry[] = [
 		count: 1,
 	},
 	{
-		file: "apps/web/src/routes/p/$project/_shell/sessions/index.tsx",
+		file: "apps/web/src/routes/p/$project/_shell/dashboard.tsx",
 		rule: "RM3",
 		text: "location.search",
 		count: 1,
-	},
-	{
-		file: "apps/web/src/sessions/GrantPicker.tsx",
-		rule: "RM3",
-		text: "SESSION.grants.search",
-		count: 2,
 	},
 	{
 		file: "apps/server/src/control-plane.ts",
