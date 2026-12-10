@@ -1,6 +1,6 @@
-import { agentsApi, pendingOperationsApi } from "@sfly/schema";
+import { agentsApi } from "@sfly/schema";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation, useMatches } from "@tanstack/react-router";
+import { Link, useMatches } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
 	ChevronRightIcon,
@@ -15,11 +15,9 @@ import { OriginNotice } from "#/components/account/OriginNotice";
 import { Keys } from "#/components/page";
 import { ProjectSwitcher } from "#/components/projects/ProjectSwitcher";
 import { apiQuery } from "#/lib/api";
-import { SESSION } from "#/lib/copy";
 import { useIdentity } from "#/lib/identity";
 import { BACKGROUND_POLL_MS } from "#/lib/polling";
-import { useProject, useProjectScopes } from "#/lib/project";
-import { approvableCount } from "#/sessions/pending-operations";
+import { useProject } from "#/lib/project";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { NAV_ITEMS, type NavItem, navLink } from "./navigation";
 import { useOverlays } from "./overlays";
@@ -57,7 +55,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 function Sidebar({ collapsed }: { collapsed: boolean }) {
 	const project = useProject();
-	const pathname = useLocation({ select: (l) => l.pathname });
 	const { open } = useOverlays();
 	const agents = useQuery({
 		...apiQuery(agentsApi.list, { params: { project } }),
@@ -65,32 +62,9 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 	});
 	// 在线 / 总数，口径和控制台 Agent 面板的标题一样：已停用的不算在总数里（`agentCounts`）。
 	const { online, enabled } = agentCounts(agents.data?.agents ?? []);
-	// 当前项目里我能处理的待批准的操作（#1085）：会话里越权的请求等人批准时，在哪个页面都看得到「助手」上有数。
-	const pending = useQuery({
-		...apiQuery(pendingOperationsApi.listProject, {
-			params: { project },
-			query: { status: "pending" },
-		}),
-		refetchInterval: BACKGROUND_POLL_MS,
-	});
-	const scopes = useProjectScopes(project);
-	// 读失败了（哪怕缓存里有上次读到的）是「不知道」，不当成 0：侧边栏写「?」并说明读不到（#1099 第 1 轮）。
-	// 我在项目里的范围读失败了同样不知道能处理几条。
-	const unknown = pending.status === "error" || (!scopes.known && scopes.why === "failed");
-	const approvable =
-		pending.status === "success" ? approvableCount(pending.data.operations, scopes) : null;
 	const counts: Partial<Record<NavItem["to"], { text: string; label?: string; warn?: true }>> = {
 		"/p/$project/agents":
 			agents.data && agents.data.agents.length > 0 ? { text: `${online}/${enabled}` } : undefined,
-		"/p/$project": unknown
-			? { text: "?", label: SESSION.operations.pendingUnknown }
-			: approvable !== null && approvable > 0
-				? {
-						text: String(approvable),
-						label: SESSION.operations.pendingCount(approvable),
-						warn: true,
-					}
-				: undefined,
 	};
 
 	return (
@@ -116,9 +90,6 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
 						<Link
 							{...navLink(item, project)}
 							activeOptions={{ exact: item.to === "/p/$project" }}
-							aria-current={
-								item.nested && pathname.split("/")[3] === item.nested ? "page" : undefined
-							}
 							className={cn("group", navItemClass(collapsed))}
 							activeProps={{ "aria-current": "page" }}
 						>

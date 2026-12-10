@@ -282,8 +282,6 @@ export const PAGE = {
 	monitor: "运行监控",
 	versions: "版本历史",
 	docs: "开发文档",
-	assistant: "助手",
-	session: "会话",
 } as const;
 
 /** 项目（#499）：项目切换、进不了的项目、一个项目都没有。 */
@@ -315,7 +313,7 @@ export const PROJECTS = {
 		"平台管理员在每个项目里都有项目管理员的权限。他不是这个项目的成员时做的写操作，和他的角色不够、靠平台管理员的权限做的写操作，都记在这里，项目里的人都能看。他的角色本来就够的写、所有的读不记。",
 } as const;
 
-/** 助手页和会话页的文案在 `lib/session-copy.ts`（#542），这里再导出。 */
+/** 会话的文案在 `lib/session-copy.ts`（#542），这里再导出。 */
 export { SESSION } from "./session-copy";
 
 /**

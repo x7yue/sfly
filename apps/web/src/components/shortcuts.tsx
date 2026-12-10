@@ -101,7 +101,7 @@ export function ShortcutListener() {
 	return null;
 }
 
-const GROUPS: ShortcutGroup[] = ["全局", "助手", "编排画布", "运行监控", "列表页"];
+const GROUPS: ShortcutGroup[] = ["全局", "编排画布", "运行监控", "列表页"];
 
 /** 快捷键面板（?）：内容全部来自注册表。 */
 export function ShortcutsDialog({
@@ -114,8 +114,8 @@ export function ShortcutsDialog({
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			{/* 宽度跟着内容走（至少 740px）：名称不折行，最宽的一行（名称加按键）放得下。窗口宽到放得下四列（1100px 起）时
-			    排四列，放得下五列（1300px 起）时排五列：1440×900 里五列整个面板放得下、不用滚（四列还差 43px：「助手」
-			    一组加进来之后）；放不下的窗口（1280×800 等）面板自己滚，下面还有内容时底边渐隐。 */}
+			    排四列，放得下五列（1300px 起）时排五列：1440×900 里五列整个面板放得下、不用滚；放不下的窗口（1280×800 等）
+			    面板自己滚，下面还有内容时底边渐隐。 */}
 			<DialogContent className="w-fit min-w-[740px]">
 				<DialogHeader>
 					<DialogTitle>快捷键</DialogTitle>

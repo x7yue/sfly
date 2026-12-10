@@ -30,7 +30,7 @@ interface Found {
  * 页面上（或 `scope` 里）所有文字节点和属性值里，不合格的字符：表里的字符（换行和制表符不算：多行的正文里是排版），
  * 和位置不对的零宽连接符、零宽不连字符、变体选择符。没有问题时返回空数组。
  */
-export async function unsafeTextOn(page: Page, scope?: Locator): Promise<Found[]> {
+async function unsafeTextOn(page: Page, scope?: Locator): Promise<Found[]> {
 	const root = scope ?? page.locator("body");
 	const candidates = await root.evaluate((element, pattern) => {
 		// 先用一个宽的正则筛：表里的字符，加三种例外（要看位置，交给 Node 里的 nameProblem 判断）。

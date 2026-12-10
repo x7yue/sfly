@@ -16,7 +16,7 @@ const palette = async (page: Page, query: string) => {
 test("项目管理员：命令面板搜「令牌」「密钥」「设置」都能找到并进去；项目切换菜单用键盘也能进项目令牌", async ({
 	page,
 }) => {
-	await page.goto("/p/default/dashboard");
+	await page.goto("/p/default");
 	await expect(page.getByRole("heading", { name: "控制台", exact: true })).toBeVisible();
 
 	const dialog = await palette(page, "令牌");
@@ -53,7 +53,7 @@ test("编辑者：命令面板里有项目设置和个人令牌，没有项目�
 	controlPlane,
 }) => {
 	await signInAs(page.context(), controlPlane, { login: "bob", role: "editor" });
-	await page.goto("/p/default/dashboard");
+	await page.goto("/p/default");
 	await expect(page.getByRole("heading", { name: "控制台", exact: true })).toBeVisible();
 	const dialog = await palette(page, "令牌");
 	await expect(dialog.getByRole("option", { name: "个人令牌" })).toBeVisible();

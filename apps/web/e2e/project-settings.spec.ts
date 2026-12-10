@@ -286,7 +286,7 @@ test.describe("项目设置", () => {
 		await expect(records(page)).toContainText("建了项目「支付线」");
 	});
 
-	test("「做了什么」的每一种都写成一句话、写明对象（#1119）：场景、运行、会话链到它的页面，接口收在提示里", async ({
+	test("「做了什么」的每一种都写成一句话、写明对象（#1119）：场景、运行链到它的页面，会话只写文字，接口收在提示里", async ({
 		page,
 		context,
 		controlPlane,
@@ -535,7 +535,7 @@ test.describe("项目设置", () => {
 		for (const [i, [, text]] of cases.entries()) {
 			await expect(rows.nth(i).getByRole("cell").nth(2)).toHaveText(text);
 		}
-		// 场景、运行、会话链到它的页面；副本链到副本。
+		// 场景、运行链到它的页面；副本链到副本；会话没有页面，只写文字。
 		const link = (kind: AdminActionDone["kind"], name: string) =>
 			rows
 				.nth(cases.findIndex(([done]) => done.kind === kind))
@@ -545,10 +545,9 @@ test.describe("项目设置", () => {
 			`/p/${PROJECT}/orchestrations/${C}`,
 		);
 		await expect(link("run_triggered", "运行")).toHaveAttribute("href", `/p/${PROJECT}/runs/${R}`);
-		await expect(link("session_created", "改巡检节点")).toHaveAttribute(
-			"href",
-			`/p/${PROJECT}/sessions/${SE}`,
-		);
+		await expect(
+			rows.nth(cases.findIndex(([done]) => done.kind === "session_created")).getByRole("link"),
+		).toHaveCount(0);
 		// 接口和资源收在提示里。
 		await rows.nth(0).getByRole("button", { name: "接口和资源" }).hover();
 		await expect(page.locator('[data-slot="tooltip-content"]')).toContainText(
