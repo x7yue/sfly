@@ -1,5 +1,6 @@
 import { type ClientHttp2Session, connect as connectHttp2 } from "node:http2";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { ConnectError } from "@connectrpc/connect";
 import {
 	type AgentMessage,
 	AgentMessageSchema,
@@ -58,6 +59,10 @@ export function setup(options: {
 	budget?: ConstructorParameters<typeof ConnectionBudget>[0];
 	handshakeTimeoutMs?: number;
 	handshakeMaxBytes?: number;
+	/** 单条消息的上限（不给就用网关的默认值）。 */
+	readMaxBytes?: number;
+	/** 处理收到的消息（不给就只记下）；抛错时按网关处理失败的方式结束。 */
+	onMessage?: (message: AgentMessage) => void | Promise<void>;
 	authWindowMs?: number;
 	/** 直接交给网关的选项（盖过上面的）：测试里换连接数上限、计时器等。 */
 	gateway?: Partial<AgentGatewayOptions>;
@@ -73,6 +78,10 @@ export function setup(options: {
 	const messages: number[] = [];
 	const received: AgentMessage[] = [];
 	const rejected: string[] = [];
+	/** 网关记下的处理错误（错误码和说明）。 */
+	const errors: Array<{ code: number; message: string }> = [];
+	/** 网关记下的「消息超过上限」报告。 */
+	const tooLarge: Array<{ size: number; limit: number }> = [];
 	const outboxes = new Map<AgentConnection, AsyncQueue<ServerMessage>>();
 	let latest: AgentConnection | undefined;
 	const hub = {
@@ -140,6 +149,8 @@ export function setup(options: {
 		messages,
 		received,
 		rejected,
+		errors,
+		tooLarge,
 		hub,
 		async start() {
 			gateway = await startAgentGateway({
@@ -156,6 +167,7 @@ export function setup(options: {
 					},
 					onMessage: async (_conn, message) => {
 						received.push(message);
+						await options.onMessage?.(message);
 						messages.push(
 							message.body.case === "logs"
 								? message.body.value.lines.length
@@ -166,6 +178,12 @@ export function setup(options: {
 					},
 				},
 				onRequestRejected: ({ code }) => rejected.push(code),
+				onError: (error) => {
+					const found = ConnectError.from(error);
+					errors.push({ code: found.code, message: found.rawMessage });
+				},
+				onMessageTooLarge: ({ size, limit }) => tooLarge.push({ size, limit }),
+				...(options.readMaxBytes === undefined ? {} : { readMaxBytes: options.readMaxBytes }),
 				authSlots: slots,
 				connectionBudget: budget,
 				handshakeTimeoutMs: options.handshakeTimeoutMs ?? 5000,
