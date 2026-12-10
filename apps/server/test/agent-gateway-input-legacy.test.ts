@@ -1,0 +1,206 @@
+// 以旧方式连接的 Agent 连上之后，发来的内容和带 Agent 凭据的连接一样被管住，结果一致。真实控制面和数据库。
+import { create, toBinary } from "@bufbuild/protobuf";
+import { AgentMessageSchema } from "@sfly/proto";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import packageJson from "../package.json" with { type: "json" };
+import { DEFAULT_PROJECT } from "../src/projects/project-id.js";
+import { type AllocationProbe, startAllocationProbe } from "./support/allocation-probe.js";
+import { connectTarget, type Outcome, type Step } from "./support/envelope-diff.js";
+import { eventually } from "./support/eventually.js";
+import { agentClock, FakeAgent } from "./support/fake-agent.js";
+import { ManualClock } from "./support/manual-clock.js";
+import { type ParseObserver, startParseObserver } from "./support/parse-observer.js";
+import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
+
+const LIMIT = 8 * 1024 * 1024;
+
+function frame(payload: Uint8Array, flag = 0): Buffer {
+	const bytes = Buffer.alloc(5 + payload.length);
+	bytes[0] = flag;
+	bytes.writeUInt32BE(payload.length, 1);
+	Buffer.from(payload).copy(bytes, 5);
+	return bytes;
+}
+
+function header(declared: number): Buffer {
+	const bytes = Buffer.alloc(5);
+	bytes.writeUInt32BE(declared, 1);
+	return bytes;
+}
+
+const message = (body: Parameters<typeof create<typeof AgentMessageSchema>>[1]) =>
+	toBinary(AgentMessageSchema, create(AgentMessageSchema, body));
+const heartbeat = () => frame(message({ body: { case: "heartbeat", value: {} } }));
+
+interface Seen {
+	outcome: Outcome;
+	/** 连接库解析到的入站长度（每条都应是 0）。 */
+	library: number[];
+	/** 收齐之后解码的入站长度。 */
+	inline: number[];
+	input: number[];
+	libraryAllocations: number[];
+	held: { bytes: number; count: number };
+}
+
+describe("以旧方式连接的 Agent 发来的内容", () => {
+	let cp: TestControlPlane;
+	let db: pg.Client;
+	const clock = new ManualClock();
+	let parses: ParseObserver | undefined;
+	let probe: AllocationProbe | undefined;
+	const targets: Record<"credential" | "legacy", ReturnType<typeof connectTarget>> = {} as never;
+	const names = { credential: "with-credential", legacy: "older-agent" };
+	const tokens = { credential: "", legacy: "" };
+
+	const row = async (name: string) =>
+		(await db.query("select status, last_auth_kind from agents where name = $1", [name])).rows[0] as
+			| { status: string; last_auth_kind: string }
+			| undefined;
+
+	beforeAll(async () => {
+		cp = await startTestControlPlane({ clock, agentMessageMaxBytes: LIMIT });
+		db = new pg.Client({ connectionString: cp.database.url });
+		await db.connect();
+		tokens.credential = (
+			await cp.current.agentCredentials.issue(DEFAULT_PROJECT, names.credential)
+		).token;
+		// 准备一台以旧方式连接的 Agent。
+		const issued = await cp.current.agentCredentials.issue(DEFAULT_PROJECT, names.legacy);
+		const first = await FakeAgent.connect(cp.grpcUrl, { name: names.legacy, token: issued.token });
+		await first.disconnect();
+		await eventually(async () => expect((await row(names.legacy))?.status).toBe("offline"));
+		await cp.current.agentCredentials.revoke(DEFAULT_PROJECT, names.legacy, issued.credential.id);
+		for (const kind of ["credential", "legacy"] as const) {
+			targets[kind] = connectTarget({
+				port: Number(new URL(cp.grpcUrl).port),
+				handled: () => [],
+				errors: () => [],
+			});
+		}
+	});
+	afterAll(async () => {
+		parses?.stop();
+		probe?.stop();
+		for (const target of Object.values(targets)) target.close();
+		await db?.end();
+		await cp?.close();
+	});
+
+	const helloOf = (kind: "credential" | "legacy") => () =>
+		frame(
+			message({
+				body: {
+					case: "hello",
+					value: {
+						name: names[kind],
+						token: tokens[kind],
+						slots: 1,
+						agentVersion: packageJson.version,
+						...agentClock(clock.now(), 1_000_000_000_000),
+					},
+				},
+			}),
+		);
+
+	const run = async (kind: "credential" | "legacy", steps: Step[]): Promise<Seen> => {
+		parses = startParseObserver();
+		probe = startAllocationProbe(1024 * 1024);
+		const seenParses = parses;
+		const seenProbe = probe;
+		try {
+			const outcome = await targets[kind].drive(helloOf(kind), [
+				{
+					until: () => {
+						seenParses.reset();
+						seenProbe.records.length = 0;
+						return true;
+					},
+				},
+				...steps,
+			]);
+			return {
+				outcome,
+				library: seenParses.lengths("library"),
+				inline: seenParses.lengths("inline"),
+				input: seenProbe.of("input"),
+				libraryAllocations: seenProbe.of("library"),
+				held: seenProbe.held(),
+			};
+		} finally {
+			seenParses.stop();
+			seenProbe.stop();
+			parses = undefined;
+			probe = undefined;
+		}
+	};
+
+	const both = async (steps: Step[]) => {
+		const credential = await run("credential", steps);
+		const legacy = await run("legacy", steps);
+		// 两条连接确实分别以两种方式认证。
+		expect((await row(names.credential))?.last_auth_kind).toBe("agent");
+		expect((await row(names.legacy))?.last_auth_kind).toBe("none");
+		expect(legacy).toEqual(credential);
+		return legacy;
+	};
+
+	it("一块里很多条消息：每条按顺序解码一次，连接库只解析到空的标记，结果一致", async () => {
+		const count = 300;
+		const beat = heartbeat();
+		const seen = await both([
+			{ write: Buffer.concat(Array.from({ length: count }, () => beat)) },
+			{ wait: 100 },
+			{ end: true },
+		]);
+		expect(seen.inline).toHaveLength(count);
+		expect(seen.library.every((n) => n === 0)).toBe(true);
+		expect(seen.outcome.closed).toBe(true);
+	});
+
+	it("声明很长的消息只发了一部分就结束：只留出一块缓冲、连接库没有另分配、结束后归还，结果一致", async () => {
+		const seen = await both([
+			{ write: header(LIMIT) },
+			{ write: Buffer.alloc(2 * 1024 * 1024, 1) },
+			{ wait: 50 },
+			{ end: true },
+		]);
+		expect(seen.input).toEqual([LIMIT]);
+		expect(seen.libraryAllocations).toEqual([]);
+		expect(seen.held).toEqual({ bytes: 0, count: 0 });
+		expect(seen.outcome.closed).toBe(true);
+	});
+
+	it("声明很长的消息只发了一部分就取消：同样归还，结果一致", async () => {
+		const seen = await both([
+			{ write: header(LIMIT) },
+			{ write: Buffer.alloc(1024 * 1024, 1) },
+			{ wait: 50 },
+			{ cancel: true },
+		]);
+		expect(seen.input).toEqual([LIMIT]);
+		expect(seen.libraryAllocations).toEqual([]);
+		expect(seen.held).toEqual({ bytes: 0, count: 0 });
+	});
+
+	it("头只到一半就结束：不留出缓冲，结果一致", async () => {
+		const seen = await both([{ write: header(LIMIT).subarray(0, 3) }, { wait: 50 }, { end: true }]);
+		expect(seen.input).toEqual([]);
+		expect(seen.libraryAllocations).toEqual([]);
+		expect(seen.outcome.closed).toBe(true);
+	});
+
+	it("超过上限的消息：不留出缓冲、按上限拒绝，结果一致", async () => {
+		const seen = await both([{ write: header(LIMIT + 1) }, { wait: 50 }]);
+		expect(seen.input).toEqual([]);
+		expect(seen.outcome.closed).toBe(true);
+		expect(seen.outcome.status).toBe("8");
+	});
+
+	it("连接库不接受的标志：结局一致", async () => {
+		const seen = await both([{ write: frame(Buffer.alloc(10), 1) }, { wait: 50 }]);
+		expect(seen.inline).toEqual([]);
+		expect(seen.outcome.closed).toBe(true);
+	});
+});

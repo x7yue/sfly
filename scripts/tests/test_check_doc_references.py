@@ -884,7 +884,7 @@ def test_skill_problems_are_summed_up_apart_from_reference_problems(repo: Path) 
     result = check(repo)
 
     assert result.returncode == 1
-    assert "1 处 skill 目录布局不符" in result.stderr
+    assert "1 处 skill 有问题" in result.stderr
     assert "AGENTS.md「Agent skills」" in result.stderr
     assert "文档引用有问题" not in result.stderr
     assert "doc-references.allow" not in result.stderr
@@ -901,7 +901,7 @@ def test_the_summary_for_a_mix_names_each_kind_and_only_offers_the_allow_list_fo
 
     assert result.returncode == 1
     assert "共 1 处文档引用有问题" in result.stderr
-    assert "1 处 skill 目录布局不符" in result.stderr
+    assert "1 处 skill 有问题" in result.stderr
     assert "README.md | apps/server/src/engine/nope.ts | <原因>" in result.stderr
     assert ".agents/skills/delta | " not in result.stderr
 

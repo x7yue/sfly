@@ -48,6 +48,8 @@ export interface FramedHelloReaderOptions {
 	watch?: (on: boolean) => void;
 	onViolation: (point: ReaderViolation) => void;
 	onBudgetRefused: () => ConnectError;
+	/** 认证通过之后的消息由它收齐、再交给连接库（不给就原样交出后面的字节）。 */
+	frames?: { markers(): AsyncIterable<Uint8Array>; close(): void };
 }
 
 export class FramedHelloReader {
@@ -179,6 +181,10 @@ export class FramedHelloReader {
 				this.deliveredBytes += chunk.length;
 				yield chunk;
 				if (!(await this.#authenticated)) return;
+				if (options.frames !== undefined) {
+					yield* options.frames.markers();
+					return;
+				}
 				for (;;) {
 					const rest = await it.next();
 					if (rest.done) return;
@@ -192,6 +198,7 @@ export class FramedHelloReader {
 	}
 
 	close(): void {
+		this.#options.frames?.close();
 		if (this.state === "authenticated") {
 			this.#settle(true);
 			return;

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """文档里的引用有没有失效（`pnpm lint:docs` 的一部分，规则见 CODING_STANDARDS.md「文档」
-和 AGENTS.md「Agent skills」）。拦六类：
+和 AGENTS.md「Agent skills」）。拦七类：
 
 1. Markdown 里反引号写的仓库路径不存在。只有以仓库顶层目录名或根目录文件名开头的才算仓库路径
    （`apps/web/src/lib/api.ts`、`README.md`）；`task.json`、`out/…`、`~/.sfly/…` 这类运行时才有的
@@ -14,20 +14,26 @@
 4. 仓库自带的 skill（AGENTS.md）：真实文件在 `.agents/skills/<名称>/`（要有 SKILL.md），
    `.claude/skills/<名称>` 是指向它的软链接（`../../.agents/skills/<名称>`），两边一一对应：缺软链、
    软链指错、断链（skill 删掉或改过名）、`.claude/skills` 里放了真实目录或普通文件，都报；报错里
-   以 `$ ` 开头的行是修复命令，可以照着执行。skill 的问题不能放行。
+   以 `$ ` 开头的行是修复命令，可以照着执行。AGENTS.md「Agent skills」的列表和目录也一一对应：
+   有目录却没有列出来的、列了却没有目录的、同一个列了两遍的都报。列表项是短横线（或 `*`）加
+   反引号里的名字，后面跟 `:`、`：` 或 `—` 的说明；缩进、名字里的 `_`、`.`、非 ASCII 都认。
+   skill 的问题不能放行。
 5. Markdown 正文和代码块里的 `pnpm <名字>` 不是 pnpm 的命令，也不是根目录、文件所在包或 `--filter`
    写的包的 script；`sfly <命令> <子命令>` 不在命令行的子命令表里（`sdk/python/src` 的
    `sfly.cli.build_parser()`）。规则在 scripts/doc_commands.py。放行时引用原文写报错里的命令原文。
 6. README、docs/ARCHITECTURE.md、docs/guide/、apps/*/README.md、evals/**/README.md 里手写的
    「方法 + 路径」（`POST /runs/:id/cancel`）不在控制面的契约和助手服务的路由里（规则在
    scripts/doc_routes.py）。放行时引用原文写报错里的「方法 路径」。
+7. 代码和文档里 `biome-ignore lint/plugin/<名称>` 指的规则要有 `biome-plugins/<名称>.grit`。
+   规则按文件名认：改名之后这些注释什么都不拦，也不会报错。不能放行。
 
 不查：`docs/adr`、`docs/research`（旧名照旧保留）、`docs/perf/<版本>/`（历史报告）、生成的代码、
 测试夹具；符号链接的 .md 只查链接指向的那份。没有可用的 git 时说明跳过了检查，退出码 0
 （和 ADR 检查一样降级）。
 
 确实要写一个不存在的引用时，在 `scripts/doc-references.allow` 加一行 `文件 | 引用原文 | 原因`
-（原因必填；引用不再需要放行时，这一行也会报错，要删掉）。每处失效的引用报：文件和行、引用原文、
+（原因必填；引用不再需要放行时，这一行也会报错，要删掉）。放行名单只管文档引用（第 1–6 类）：
+skill 和 biome 规则名的问题必须改掉，写进放行名单也不认。每处失效的引用报：文件和行、引用原文、
 能猜出来的正确写法。失败时退出码 1。
 
 已知的盲点（查不出，不会报错）：章节号存在但指错了节；顶层目录整个改名后旧名开头的路径（顶层名取自
@@ -65,6 +71,7 @@ CHECKER_FILES = (
     "scripts/doc_commands.py",
     "scripts/doc_routes.py",
     "scripts/tests/test_check_doc_references.py",
+    "scripts/tests/test_doc_agent_text.py",
     ALLOW_FILE,
 )
 # 章节号标题检查的三份文档（标题写成 `## 4. …`、`### 4.1 …`）。
@@ -118,7 +125,7 @@ class Finding:
     ref: str  # 放行时写的引用原文
     message: str
     hints: list[str] = field(default_factory=list)  # 以「$ 」开头的是可以照着执行的命令
-    kind: str = "ref"  # ref：文档引用；skill：skill 目录布局（不能放行，规则在 AGENTS.md）
+    kind: str = "ref"  # ref：文档引用；skill、plugin：skill 列表、biome 规则名（不能放行）
 
 
 def run_git(*args: str, ok: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[str]:
@@ -662,6 +669,128 @@ def check_skills(repo: Repo) -> list[Finding]:
     return findings
 
 
+# —— 4b：AGENTS.md 的 skill 列表和 biome 规则名 ——
+
+
+SKILL_BULLET = re.compile(r"^\s*[-*] `([^`\s]+)`\s*(?:$|[:：—–])")
+
+
+def check_skill_index(repo: Repo) -> list[Finding]:
+    """AGENTS.md「Agent skills」列的 skill 和 `.agents/skills/` 里的目录一一对应。
+
+    只有 AGENTS.md 是自动加载的：没列出来的 skill 不会被想到，列了不存在的 skill 让人找不到东西。
+    """
+    if "AGENTS.md" not in repo.files:
+        return []
+    findings: list[Finding] = []
+    listed: dict[str, int] = {}
+    heading = 1
+    in_section = False
+    lines = repo.read_lines("AGENTS.md")
+    for number, (line, fenced) in enumerate(zip(lines, is_in_fence_state(lines), strict=True), 1):
+        if fenced:  # 代码块里的 `# 注释` 不是标题
+            continue
+        if line.startswith("#"):
+            # 任意级别的标题都结束这一节：`### Issue tracker` 下面的列表不是 skill。
+            in_section = line.strip() == "## Agent skills"
+            if in_section:
+                heading = number
+            continue
+        if not (in_section and (m := SKILL_BULLET.match(line))):
+            continue
+        name = m.group(1)
+        if name in listed:
+            findings.append(
+                Finding(
+                    "AGENTS.md",
+                    number,
+                    name,
+                    f"AGENTS.md 把 skill {name} 列了两遍（第一次在第 {listed[name]} 行）。",
+                    ["删掉多出来的这一行。"],
+                    kind="skill",
+                )
+            )
+        else:
+            listed[name] = number
+    present = skill_names(repo, ".agents/skills/")
+    for name, number in sorted(listed.items()):
+        if name not in present:
+            findings.append(
+                Finding(
+                    "AGENTS.md",
+                    number,
+                    name,
+                    f"AGENTS.md 列的 skill {name} 在 .agents/skills/ 里不存在（删了或改了名）。",
+                    ["改过名的把它改成新名字；删掉的把这一行删掉。"],
+                    kind="skill",
+                )
+            )
+    for name in sorted(present - set(listed)):
+        findings.append(
+            Finding(
+                "AGENTS.md",
+                heading,
+                name,
+                f".agents/skills/{name} 不在 AGENTS.md 的 skill 列表里："
+                "只有 AGENTS.md 是自动加载的，没列出来的 skill 不会被想到。",
+                [f"在「Agent skills」里加一行：- `{name}`: <什么时候用它>"],
+                kind="skill",
+            )
+        )
+    return findings
+
+
+PLUGIN_RULE = re.compile(r"lint/plugin/([A-Za-z0-9][A-Za-z0-9._-]*)")
+
+
+def rule_name(raw: str) -> str:
+    """`lint/plugin/` 后面写的规则名：句末的点不算，`.grit` 是文件路径、只取前面那一段。"""
+    return (raw[: -len(".grit")] if raw.endswith(".grit") else raw).rstrip(".-_")
+
+
+def check_plugin_rules(repo: Repo) -> list[Finding]:
+    """`biome-ignore lint/plugin/<名称>` 指的规则要有 `biome-plugins/<名称>.grit`。
+
+    规则按文件名认：改名之后这些注释什么都不拦，也不会报错。
+    """
+    rules = {
+        path[len("biome-plugins/") : -len(".grit")]
+        for path in repo.files
+        if path.startswith("biome-plugins/") and path.endswith(".grit")
+    }
+    excluded = [f":(exclude){path}" for path in CHECKER_FILES]
+    grep = run_git(
+        "grep",
+        "--no-color",
+        "--untracked",
+        "-n",
+        "-I",
+        "-E",
+        "-e",
+        r"lint/plugin/[A-Za-z0-9][A-Za-z0-9._-]*",
+        "--",
+        ".",
+        *excluded,
+        ok=(0, 1),  # 1 是一处都没找到
+    )
+    findings: list[Finding] = []
+    for entry in grep.stdout.split("\n"):
+        path, _, rest = entry.partition(":")
+        line, _, text = rest.partition(":")
+        if not line.isdigit() or not repo.is_source(path):
+            continue
+        for raw in PLUGIN_RULE.findall(text):
+            name = rule_name(raw)
+            if not name or name in rules:
+                continue
+            hints = ["规则改了名就改成新名字；规则删了就换掉这个 ignore（它现在什么都不拦）。"]
+            if raw != name and raw.endswith(".grit"):
+                hints.insert(0, "引用里只写规则名，不写 .grit 后缀。")
+            message = f"这里写的 biome 规则 {name} 不存在：biome-plugins/{name}.grit 没有。"
+            findings.append(Finding(path, int(line), name, message, hints, kind="plugin"))
+    return findings
+
+
 # —— 5：文档里的 pnpm 命令和 sfly 命令 ——
 
 
@@ -775,22 +904,42 @@ def main() -> int:
             findings.extend(check_markdown(repo, path))
     findings.extend(check_sections(repo))
     findings.extend(check_skills(repo))
+    findings.extend(check_skill_index(repo))
+    findings.extend(check_plugin_rules(repo))
     findings.extend(check_pnpm_commands(repo))
     findings.extend(check_sfly_commands(repo))
     findings.extend(check_http_routes(repo))
 
     allowed, problems = load_allow(repo)
     used: set[tuple[str, str]] = set()
+    # 放行行点名了 skill / biome 规则名的问题：这一行不认，单独报出来。
+    blocked: dict[tuple[str, str], str] = {}
     remaining: list[Finding] = []
     for finding in findings:
         key = (finding.path, finding.ref)
-        if key in allowed:
+        # 放行名单只管文档引用（第 1–6 类）：skill 和 biome 规则名的问题必须改掉。
+        if finding.kind == "ref" and key in allowed:
             used.add(key)
         else:
+            if finding.kind != "ref" and key in allowed:
+                blocked.setdefault(key, finding.kind)
             remaining.append(finding)
     remaining.extend(problems)
     for (path, ref), number in allowed.items():
-        if (path, ref) not in used:
+        if (path, ref) in used:
+            continue
+        if (path, ref) in blocked:
+            remaining.append(
+                Finding(
+                    ALLOW_FILE,
+                    number,
+                    ref,
+                    f"放行行 {ref}（{path}）不生效：skill 和 biome 规则名的问题不能放行，"
+                    "删掉这一行，把问题本身改掉。",
+                    kind=blocked[(path, ref)],
+                )
+            )
+        else:
             remaining.append(
                 Finding(
                     ALLOW_FILE,
@@ -823,8 +972,17 @@ def main() -> int:
         )
         print(f"  在 {ALLOW_FILE} 加一行（原因必填）：{entry}", file=sys.stderr)
     if skills:
-        print(f"\n共 {len(skills)} 处 skill 目录布局不符。", file=sys.stderr)
+        print(
+            f"\n共 {len(skills)} 处 skill 有问题（目录布局和 AGENTS.md 的列表）。", file=sys.stderr
+        )
         print("  规则见 AGENTS.md「Agent skills」；这一项不能放行。", file=sys.stderr)
+    plugins = [f for f in remaining if f.kind == "plugin"]
+    if plugins:
+        print(f"\n共 {len(plugins)} 处 biome 规则名不存在。", file=sys.stderr)
+        print(
+            "  规则文件在 biome-plugins/<名称>.grit，改名时两边一起改；这一项不能放行。",
+            file=sys.stderr,
+        )
     return 1
 
 
