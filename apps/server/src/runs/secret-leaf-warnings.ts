@@ -9,7 +9,7 @@ import type { TriggerPreset } from "./secret-plan.js";
  * 整个对象被原样写出时才会随整段一起盖住。要打码的短值应该单独做成一个 secret 参数。
  *
  * 看的是预检时已经知道、这次触发实际会用的值（{@link triggerInputs}，和触发准入同一个函数）：计划里各条链入口 secret 参数的默认值，
- * 和运行预设里按 secret 对待的值（原值，只在这里读，响应里只有个数，不写出值）。会话不解析 secret 参数时，去掉的默认值和预设值不在这里；
+ * 和运行预设里按 secret 对待的值（原值，只在这里读，响应里只有个数，不写出值）。
  * 触发请求里临时给的值预检时还不知道，也不在这里。
  */
 export function secretLeafWarnings({

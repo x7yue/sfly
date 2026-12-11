@@ -8,7 +8,7 @@ import { publishPackage } from "./support/package-archive.js";
 import { type StreamingProxy, startStreamingProxy } from "./support/streaming-proxy.js";
 import type { TestControlPlane } from "./support/test-control-plane.js";
 
-// 事件流长时间没有新事件时，页面还收不收得到之后的事件（#672 第 4 条，#564 第 7 条）：会话页开着、一小时没有新事件之后再说一句话。
+// 事件流长时间没有新事件时，页面还收不收得到之后的事件（#672 第 4 条，#564 第 7 条）：运行监控页开着、一小时没有新事件之后再有新的运行事件。
 // 控制面每 15 秒发一条心跳（`SseOptions.heartbeatMs`，带控制面时间，也是为了不让反向代理断开空闲连接），页面读事件流的是 `@sfly/client`
 // 的 `subscribe`。这里用真的控制面、真的客户端，中间放一个能掐空闲连接、能悄悄丢连接的代理，时间按比例缩小（心跳 50 毫秒，代理的空闲超时
 // 400 毫秒，对应真实的 15 秒和 60 秒）。三种情形：

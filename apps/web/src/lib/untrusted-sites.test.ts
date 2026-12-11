@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { MemberField } from "./member-fields";
 
-// 别人写的文字（成员写的名称和正文、Agent 报的、节点写的、节点包的元信息、助手写的话）只经 UntrustedText / UntrustedParts / MemberText、
+// 别人写的文字（成员写的名称和正文、Agent 报的、节点写的、节点包的元信息、请求头里写的助手名称）只经 UntrustedText / UntrustedParts / MemberText、
 // Truncate 的 untrusted / parts、untrustedPlain / untrustedPartsPlain / memberPlain 显示（#699、#714，docs/DESIGN-SYSTEM.md §6.8「不可信的文字」）。
 // 这份清单按「区域 × 字段」登记控制台里哪些区域显示哪些这类字段，也是 PR 里列的那张表的来源。成员写的字段用字段表
 // （lib/member-fields 的 MEMBER_FIELD，e2e member-names*.spec.ts 的夹具用的也是这张表），别人写的用下面的 OTHER_FIELD。
@@ -28,7 +28,7 @@ const OTHER_FIELD = {
 	"action.reason": "动作的原因",
 	"log.text": "日志",
 	"task.io": "任务的输入输出的值、产物的名称",
-	"assistant.text": "助手会话里模型和工具写的话、会话标题、就绪状态、成果里的文件路径和差异",
+	"via.text": "请求头里写的、经哪个 AI 编程助手触发或保存时的名称（不经校验）",
 	"server.message": "接口的错误信息、编辑器的检查警告（控制面拼的句子里常嵌着别人写的原文）",
 } as const;
 
@@ -61,7 +61,7 @@ const REGIONS: Region[] = [
 			"annotation.note",
 			"scenario.name",
 			"agent.name",
-			"assistant.text",
+			"via.text",
 			"server.message",
 		],
 	},
@@ -491,7 +491,7 @@ const REGIONS: Region[] = [
 	},
 	{
 		region:
-			"项目设置（#499）：成员的显示名称；平台管理员的操作里平台管理员的显示名称、经哪个令牌（令牌名）、资源的定位值（飞书机器人名、包名、Agent 名）、做了什么里的项目名、场景名（#1089）、运行预设名、密钥名、令牌名、机器人名、包名和版本、Agent 名、会话标题（#1119）",
+			"项目设置（#499）：成员的显示名称；平台管理员的操作里平台管理员的显示名称、经哪个令牌（令牌名）、资源的定位值（飞书机器人名、包名、Agent 名）、做了什么里的项目名、场景名（#1089）、运行预设名、密钥名、令牌名、机器人名、包名和版本、Agent 名",
 		files: [
 			"projects/members.tsx",
 			"projects/admin-actions.tsx",
@@ -509,7 +509,6 @@ const REGIONS: Region[] = [
 			"scenario.name",
 			"preset.name",
 			"secret.name",
-			"assistant.text",
 		],
 	},
 ];

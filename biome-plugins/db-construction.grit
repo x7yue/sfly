@@ -14,7 +14,7 @@ language js
 //   `[database-pool]`   `database.pool`、`xxx.database.pool`：`openDatabase` 返回的连接池（只管 apps/server/src；测试里拿它写造数据的 SQL，它本身就是 CheckedPool）
 //   `[session-transaction]`  `xxx.session.transaction(…)`、`xxx._.session.transaction(…)`：绕过 db 实例的 `transaction`，直接用 drizzle 内部的
 //                       会话开事务，开的事务不记进上下文（apps/server/src 和 apps/server/test）。只认「会话上调 transaction」这一种写法：
-//                       `.session` 本身在控制面里是助手会话、令牌所属的会话这类业务字段（八十多处），不拦。drizzle 的迁移器（`migrate(db, …)`）
+//                       `.session` 本身（HTTP/2 连接、drizzle 内部的会话对象）不开事务，不拦。drizzle 的迁移器（`migrate(db, …)`）
 //                       在它自己的代码里这样开事务，迁移事务里只跑迁移文件的 SQL、没有我们的回调，我们的源码里不写这一句，不用放行
 //
 // 范围外：apps/server/src/db/（造它们的地方）；apps/server/test/scenario-edits.test.ts（已有的测试，自己开一个只有一个连接的

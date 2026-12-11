@@ -233,8 +233,7 @@ export const ChainRunView = z.object({
 
 /**
  * 运行通知的状态（GLOSSARY「运行通知」）：队列里的消息是排队中、已送达、失败、已丢弃（机器人被删除）；
- * 运行结束时机器人已不存在的，没有进队列，是未发送；会话触发的运行里机器人不在会话的勾选里、或会话的发起人此刻没有「运行」范围（#495），
- * 同样没有进队列，是未发送。只有场景设置里选了机器人、而且满足触发条件的运行才有。
+ * 运行结束时机器人已不存在的，没有进队列，是未发送。只有场景设置里选了机器人、而且满足触发条件的运行才有。
  */
 export const RunNotificationState = z.object({
 	status: z.enum(["queued", "delivered", "failed", "discarded", "not_sent"]),
@@ -406,8 +405,6 @@ export const runsApi = {
 			agents: z.array(PreflightAgent),
 			/**
 			 * 场景的运行预设，按名称排序（与 presetsApi.list 相同），`status` 对照这次检查用的最新版本。
-			 * 读预检的是不解析 secret 参数的会话（没勾选「联调时可以使用项目密钥」）时，按它触发时实际用的值给出：预设里按 secret 对待的值
-			 * 不列出、不固定（请求里可以给它值），`status` 也按去掉之后的值。
 			 */
 			presets: z.array(PresetView),
 		}),

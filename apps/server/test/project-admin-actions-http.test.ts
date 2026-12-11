@@ -565,7 +565,7 @@ describe("平台管理员的操作记录", () => {
 		);
 	});
 
-	it("以前记下的、没有「做了什么」的行照常读出：资源的类别是旧文本（会话），`done` 为空", async () => {
+	it("以前记下的、没有「做了什么」的行照常读出：资源的类别是当时写下的文本，`done` 为空", async () => {
 		await accounts.project("legacy");
 		const rootId = await accounts.user("root11", { admin: true });
 		const root = bearer(await accounts.personalToken(rootId));
@@ -577,7 +577,7 @@ describe("平台管理员的操作记录", () => {
 		try {
 			await client.query(
 				`insert into platform_admin_actions (id, project_id, user_id, at, route, resource_kind, resource_id, status, done)
-				 values ($1, 'legacy', $2, $3, 'POST /sessions/:id/builds', 'session', $4, 201, null)`,
+				 values ($1, 'legacy', $2, $3, 'POST /projects/legacy/orchestrations/:id/archive', 'retired', $4, 201, null)`,
 				[id, rootId, at, resource],
 			);
 		} finally {
@@ -587,7 +587,9 @@ describe("平台管理员的操作记录", () => {
 		expect(status).toBe(200);
 		expect(
 			body.actions.map((a) => [a.route, a.resource_kind, a.resource_id, a.status, a.done]),
-		).toEqual([["POST /sessions/:id/builds", "session", resource, 201, null]]);
+		).toEqual([
+			["POST /projects/legacy/orchestrations/:id/archive", "retired", resource, 201, null],
+		]);
 	});
 
 	it("他是只读成员、改场景靠平台管理员的权限：记下，标出当时的角色；编辑者自己的写不记", async () => {

@@ -185,7 +185,7 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 	});
 	if (!current) return null;
 
-	// 头部只写当前版本号和 sha256（#815）；发布时间、大小、锁定数、经会话发布写在下面的版本表里，当前版本那一行高亮，
+	// 头部只写当前版本号和 sha256（#815）；发布时间、大小、锁定数、经哪个 AI 编程助手发布写在下面的版本表里，当前版本那一行高亮，
 	// 页面上每样只出现一次。
 	return (
 		<Panel aria-label={`${untrustedPlain(pkg.name)} 详情`} className="px-4.5 py-4">

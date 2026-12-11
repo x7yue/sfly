@@ -322,8 +322,7 @@ export const agentsApi = {
 		response: z.undefined(),
 	}),
 	/**
-	 * 停用一台 Agent（ADR 0029「迁移与过渡」）：停用的 Agent 不能连接（不论带不带凭据）、不参与派发（预检阻断并写明原因）、
-	 * 不计入「登记工作台之前都要换成 Agent 凭据」的检查。正连着的立即断开，它手上的任务按 Agent 失联处理（`agent_lost`，
+	 * 停用一台 Agent（ADR 0029「迁移与过渡」）：停用的 Agent 不能连接（不论带不带凭据）、不参与派发（预检阻断并写明原因）。正连着的立即断开，它手上的任务按 Agent 失联处理（`agent_lost`，
 	 * 租约到期后重试）。要「管理」范围；已经停用的再停用是 204。
 	 */
 	disable: endpoint({

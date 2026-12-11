@@ -2471,8 +2471,7 @@ export interface RunNotificationSettings {
 
 /**
  * 运行通知的状态（GLOSSARY「运行通知」）：队列里的消息是排队中、已送达、失败、已丢弃（机器人被删除）；
- * 运行结束时机器人已不存在的，没有进队列，是未发送；会话触发的运行里机器人不在会话的勾选里、或会话的发起人此刻没有「运行」范围（#495），
- * 同样没有进队列，是未发送。只有场景设置里选了机器人、而且满足触发条件的运行才有。
+ * 运行结束时机器人已不存在的，没有进队列，是未发送。只有场景设置里选了机器人、而且满足触发条件的运行才有。
  */
 export interface RunNotificationState {
 	status: "queued" | "delivered" | "failed" | "discarded" | "not_sent";

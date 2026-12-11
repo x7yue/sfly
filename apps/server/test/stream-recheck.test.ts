@@ -209,7 +209,7 @@ describe("重新检查打开着的流的凭据", () => {
 		sse.open("项目令牌（没有用户）", { tokenId: "t3", project: "p" as ProjectId });
 		const checking = run(sse, store);
 		await settle();
-		// 公共项目不整个豁免：不要求是成员的读只有节点包，事件流里没有节点包的流（下一条用例），会话、运行的流要是成员。
+		// 公共项目不整个豁免：不要求是成员的读只有节点包，事件流里没有节点包的流（下一条用例），运行、任务的流要是成员。
 		expect(memberQueries).toEqual([["p/u1", "q/u1", "p/u2", "public/u1"]]);
 		sse.open("查询期间打开的", { userId: "u3", loginId: "l3", project: "p" as ProjectId });
 		release({ loginIds: ["l1", "l3"], tokenIds: ["t2", "t3"], members: ["q/u1", "p/u2"] });

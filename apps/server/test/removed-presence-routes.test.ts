@@ -21,7 +21,7 @@ describe("已移除的在线编辑者接口", () => {
 
 	it("心跳、离开、名单推送三个路径都是普通的 404，别的请求不受影响", async () => {
 		const requests = [
-			// 旧页面的请求原样：带昵称、带会话 ID（直接请求和浏览器走的 /api 前缀各一遍）
+			// 旧页面的请求原样：带昵称、带旧页面才有的字段（直接请求和浏览器走的 /api 前缀各一遍）
 			["POST", `/orchestrations/${id}/presence`],
 			["POST", `/api/orchestrations/${id}/presence`],
 			["POST", `/orchestrations/${id}/presence/leave`],
@@ -32,7 +32,7 @@ describe("已移除的在线编辑者接口", () => {
 		for (const [method, path] of requests) {
 			const res =
 				method === "POST"
-					? await api.post(path, { session_id: "旧页面的会话" }, "alice")
+					? await api.post(path, { nickname: "旧页面的昵称", legacy: true }, "alice")
 					: await cp.fetch(path, { headers: { accept: "text/event-stream" } });
 			expect(res.status, `${method} ${path}`).toBe(404);
 			expect(res.headers.get("content-type"), `${method} ${path}`).toMatch(/^application\/json/);
