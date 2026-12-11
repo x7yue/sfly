@@ -179,7 +179,6 @@ export const ALLOW: readonly AllowEntry[] = [
 		text: "deps.mirrors.githubRelease?.replace",
 		count: 1,
 	},
-	{ file: "apps/server/src/runs/workbench-secrets.ts", rule: "RM4", text: "path?.match", count: 1 },
 	{
 		file: "apps/server/src/http/web-app.ts",
 		rule: "RM5",

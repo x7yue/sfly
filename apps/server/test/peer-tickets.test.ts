@@ -125,27 +125,6 @@ describe("签名钥匙和票据", () => {
 		);
 	});
 
-	it("会话的票据：签给工作台和会话，不带任务，有效期是给的长度", async () => {
-		const tickets = await PeerTickets.open(database.db, vault, T0);
-		const ticket = sessionTicket(
-			tickets,
-			{ id: "s-1", projectId: "proj" },
-			"workbench",
-			30 * 60_000,
-			T0,
-		);
-		expect(decodePeerTicket(ticket, tickets.published(T0))).toMatchObject({
-			valid: true,
-			payload: {
-				aud: "workbench",
-				sub: "session:s-1",
-				prj: "proj",
-				exp: seconds(at(30 * 60_000)),
-			},
-		});
-		expect(decodePeerTicket(ticket, tickets.published(T0)).payload).not.toHaveProperty("tsk");
-	});
-
 	it("私钥用保险库钥匙加密存在库里：换一把保险库钥匙签不出票据，库里没有私钥的原文", async () => {
 		const tickets = await PeerTickets.open(database.db, vault, T0);
 		tickets.sign({ project: "p", audience: "a", subject: "agent:b", expiresAt: at(60_000) }, T0);

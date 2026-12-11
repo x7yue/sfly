@@ -120,8 +120,7 @@ export const agents = pgTable(
 		/** 停用这台 Agent 的时间（ADR 0029，#492）：停用的 Agent 不能连接、不参与派发；恢复时清空。 */
 		disabledAt: timestamptz("disabled_at"),
 		/**
-		 * 最近一次连接用的凭据（#492）：「登记工作台之前，没有停用的 Agent 都必须已经换成 Agent 凭据」按它判断，
-		 * 只签发过、没用它连上过的不算。记下之前连接的 Agent 为空。
+		 * 最近一次连接用的凭据（#492）：只签发过、没用它连上过的不记。记下之前连接的 Agent 为空。
 		 */
 		lastAuthKind: text("last_auth_kind").$type<AgentAuthKind>(),
 	},

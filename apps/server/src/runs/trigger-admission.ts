@@ -43,8 +43,6 @@ export interface TriggerRequest {
 	preset?: string | undefined;
 	/** 不解析 secret 参数（会话令牌触发、会话没勾选「联调时可以使用项目密钥」，#497）：内嵌的默认值和预设里的值当作没有提供。 */
 	withholdSecrets?: boolean;
-	/** 能不能把带 secret 值的任务派到工作台（#497）：勾选了「联调时可以使用项目密钥」的会话触发时为 true。 */
-	secretsOnWorkbench?: boolean;
 	/** 入口参数引用的项目密钥（#503）：参数名 → 密钥名（请求体的同名字段）。 */
 	secret_refs?: Record<string, string> | undefined;
 	/**
@@ -348,19 +346,6 @@ export function createTriggerAdmission(checks: {
 		budget: ResolveBudget,
 	): Promise<AdmittedTrigger | TriggerRejection> {
 		const problems = [
-			...(await checks.preflight(
-				tx,
-				orchestration.projectId,
-				version.document,
-				version.sessionId,
-				request.secretsOnWorkbench ?? false,
-			)),
-			...(await secretRefUnknownProblems(
-				tx,
-				orchestration.projectId,
-				version.document,
-				request.withholdSecrets ?? false,
-			)),
 		];
 		if (problems.length > 0) {
 			return {

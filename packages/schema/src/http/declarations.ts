@@ -117,10 +117,6 @@ export const PATH_KINDS: Readonly<Record<string, PathKind>> = {
 		kind: "project",
 		why: "项目密钥的设置、替换、删除和列名字（#503）：密钥是项目的管理面，定位用路径里的 :project，要「管理」范围，写只认人",
 	},
-	"/projects/:project/workbench": {
-		kind: "project",
-		why: "项目的工作台（助手的会话在哪台 Agent 上做事）：登记属于项目自己的设置，定位用路径里的 :project，要「管理」范围",
-	},
 	"/projects/:project/orchestrations": {
 		kind: "scenario",
 		why: "项目里的场景：列出和新建，路径里的 :project 是项目标识（场景的集合属于项目）",

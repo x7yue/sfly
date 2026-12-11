@@ -279,14 +279,10 @@ export class PeerTickets {
 export function sessionTicket(
 	tickets: Pick<PeerTickets, "sign">,
 	session: { id: string; projectId: string },
-	workbench: string,
-	ttlMs: number,
-	now: Date,
 ): string {
 	return tickets.sign(
 		{
 			project: session.projectId,
-			audience: workbench,
 			subject: `session:${session.id}`,
 			expiresAt: new Date(now.getTime() + ttlMs),
 		},

@@ -47,7 +47,6 @@ import { PendingOperations } from "../pending-operations/pending-operations.js";
 import type { PresetStore } from "../presets/preset-store.js";
 import { AdminActionLog } from "../projects/admin-action-log.js";
 import type { ProjectMembership } from "../projects/project-members.js";
-import type { ProjectWorkbench } from "../projects/project-workbench.js";
 import type { PublicConfig } from "../public-config.js";
 import type { Retention } from "../retention/retention.js";
 import type { Preflight } from "../runs/preflight.js";
@@ -82,7 +81,6 @@ import { registerPackageRoutes } from "./packages-routes.js";
 import { registerPendingOperationRoutes } from "./pending-operation-routes.js";
 import { registerPresetRoutes } from "./preset-routes.js";
 import { registerProjectRoutes } from "./project-routes.js";
-import { registerProjectWorkbenchRoutes } from "./project-workbench-routes.js";
 import { serializeRequest } from "./request-log.js";
 import { registerRunFocusRoutes } from "./run-focus-routes.js";
 import { registerRunListRoutes } from "./run-list-routes.js";
@@ -152,8 +150,6 @@ export interface HttpApiDeps {
 	tokens: TokenService;
 	/** Agent 凭据和开发 Agent（src/agents/agent-credentials.ts，#492）。 */
 	agentCredentials: AgentCredentialService;
-	/** 项目的工作台：登记（`PUT /projects/:project/workbench`，src/projects/project-workbench.ts，#549）。 */
-	workbench: ProjectWorkbench;
 	/** 项目和成员（src/projects/project-members.ts，#499）。 */
 	membership: ProjectMembership;
 	/** 登录的空闲期限（毫秒）；默认 12 小时，要和 `accounts` 里的一致（下发和续期 Cookie 用它）。 */
@@ -239,7 +235,6 @@ export function buildHttpApi({
 	accounts,
 	tokens,
 	agentCredentials,
-	workbench,
 	membership,
 	loginIdleMs,
 	origins,
@@ -431,7 +426,6 @@ export function buildHttpApi({
 		accounts,
 		adminActions: new AdminActionLog({ db: database.db }),
 	});
-	registerProjectWorkbenchRoutes(app, { workbench });
 	registerDashboardRoutes(app, { db: database.db, clock, hub, queries: metricQueries });
 	registerFeishuBotRoutes(app, { bots: feishuBots, client: feishu, db: database.db });
 	registerSecretRoutes(app, { secrets: projectSecrets });

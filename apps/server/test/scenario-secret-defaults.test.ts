@@ -676,8 +676,6 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			"POST /sessions/:id/grants/add":
 				"勾上或去掉一项（#495）：请求体只有类别和一个场景 ID、Agent 或机器人的名字，响应和整份替换一样是会话视图（场景只带名字），不读场景文档和参数，另见 session-grants.test.ts",
 			"POST /sessions/:id/grants/remove": "同上",
-			"PUT /projects/:project/workbench":
-				"登记项目的工作台：请求体只有 Agent 的名字，不带场景和参数，另见 project-workbench-http.test.ts",
 			"PUT /tasks/:id/artifacts/*": "上传产物的字节，不带场景和参数",
 			"POST /projects/:project/feishu-bots": "登记 Webhook 地址（地址里的令牌另有打码，ADR 0020）",
 			"PATCH /projects/:project/feishu-bots/:name": "同上",

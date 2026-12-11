@@ -17,7 +17,6 @@ export const ADMIN_DONE_BY_ROUTE = {
 	"PATCH /projects/:project": ["project_renamed"],
 	"PUT /projects/:project/members/:login_name": ["member_added", "member_role_changed"],
 	"DELETE /projects/:project/members/:login_name": ["member_removed"],
-	"PUT /projects/:project/workbench": ["workbench_registered"],
 	"PUT /projects/:project/secrets/:name": ["secret_set"],
 	"DELETE /projects/:project/secrets/:name": ["secret_deleted"],
 	"POST /projects/:project/tokens": ["token_issued"],

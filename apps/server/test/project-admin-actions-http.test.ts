@@ -15,13 +15,10 @@ import {
 	nodePackageArchive,
 	packageArchive,
 	packageMetadata,
-	publishInit,
-} from "./support/package-archive.js";
 import { registerAgents } from "./support/registered-agents.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 type Headers = Record<string, string>;
-const WORKBENCH = "workbench-admin-actions";
 
 const DOCUMENT = {
 	default_agent: "agent-a",
@@ -97,8 +94,6 @@ describe("平台管理员的操作记录", () => {
 	let accounts: TestAccounts;
 	let clock: ManualClock;
 	let feishu: FakeFeishu;
-	let assistant: FakeAssistant;
-	let workbench: FakeAgent;
 
 	const plane = () => cp;
 	const { call, page, actions } = client(plane);
@@ -108,24 +103,10 @@ describe("平台管理员的操作记录", () => {
 
 	beforeAll(async () => {
 		feishu = await startFakeFeishu();
-		assistant = await FakeAssistant.start();
-		cp = await startTestControlPlane({
-			assistantUrl: assistant.url,
-			assistantSecret: assistant.secret,
-			workbenchAgent: WORKBENCH,
-			assistantReconnectMs: { min: 20, max: 100 },
-		});
 		clock = cp.clock as ManualClock;
-		workbench = await FakeAgent.connect(
-			cp.grpcUrl,
-			{ name: WORKBENCH, peer: { port: 7001, publicAddress: "10.0.0.5" } },
-			{ clock: cp.clock },
-		);
-		await assistant.connected();
 		accounts = new TestAccounts(cp.database.url);
 	}, 60_000);
 	afterAll(async () => {
-		await workbench?.disconnect();
 		await accounts?.close();
 		await cp?.close();
 		await assistant?.close();
@@ -836,8 +817,8 @@ describe("平台管理员的操作记录", () => {
 	});
 });
 
-// 工作台登记之后整个部署只接受 Agent 凭据（不能撤回），所以 Agent 和工作台的写单独用一个控制面。
-describe("平台管理员的操作记录：Agent 和工作台", () => {
+// Agent 的写（签发凭据、更新、停用）单独用一个控制面：要的是和控制面版本不一致的 Agent。
+describe("平台管理员的操作记录：Agent", () => {
 	let cp: TestControlPlane;
 	let accounts: TestAccounts;
 	const agents: FakeAgent[] = [];
@@ -853,7 +834,7 @@ describe("平台管理员的操作记录：Agent 和工作台", () => {
 		await cp?.close();
 	});
 
-	it("做了什么（#1119）：签发、吊销 Agent 凭据，登记工作台，立即更新，停用、恢复 Agent，注册、吊销开发 Agent，都写明是哪台；和原来一样的写不算做了什么", async () => {
+	it("做了什么（#1119）：签发、吊销 Agent 凭据，立即更新，停用、恢复 Agent，注册、吊销开发 Agent，都写明是哪台；和原来一样的写不算做了什么", async () => {
 		const rootId = await accounts.user("root10", { admin: true });
 		const root = bearer(await accounts.personalToken(rootId));
 		const step = async (method: string, path: string, status: number, body?: unknown) => {
@@ -867,9 +848,7 @@ describe("平台管理员的操作记录：Agent 和工作台", () => {
 			token: string;
 		};
 		agents.push(await FakeAgent.connect(cp.grpcUrl, { name: "wb", token: issued.token }));
-		await step("PUT", "/projects/default/workbench", 200, { agent: "wb" });
 		// 每一种写都再做一次和原来一样的（幂等成功、什么都没改）：只有接口和状态码，没有「做了什么」。
-		await step("PUT", "/projects/default/workbench", 200, { agent: "wb" });
 		// 版本和控制面不一致、正在等任务结束的 Agent：立即更新。
 		const old = await FakeAgent.connect(cp.grpcUrl, { name: "agent-old", agentVersion: "1.0.0" });
 		agents.push(old);
@@ -902,12 +881,6 @@ describe("平台管理员的操作记录：Agent 和工作台", () => {
 					201,
 					{ kind: "agent_credential_issued", agent: "wb", prefix: issued.credential.prefix },
 				],
-				[
-					"PUT /projects/:project/workbench",
-					200,
-					{ kind: "workbench_registered", agent: "wb", previous: null },
-				],
-				["PUT /projects/:project/workbench", 200, null],
 				[
 					"POST /projects/:project/agents/:name/update-now",
 					200,

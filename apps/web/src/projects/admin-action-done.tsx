@@ -107,13 +107,6 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 					移除了成员 {login(done.login_name)}（原来是{role(done.role)}）
 				</>
 			);
-		case "workbench_registered":
-			return (
-				<>
-					把 {agent(done.agent)} 登记为项目的工作台
-					{done.previous !== null && <>（原来是 {agent(done.previous)}）</>}
-				</>
-			);
 		case "secret_set":
 			return (
 				<>

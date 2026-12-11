@@ -28,15 +28,6 @@ import { getRunView, readTaskIo } from "../runs/run-read.js";
 import { secretLeafWarnings } from "../runs/secret-leaf-warnings.js";
 import { secretSizePreflight } from "../runs/secret-size-preflight.js";
 import { slotShortWarnings } from "../runs/slot-demand.js";
-import {
-	planFor,
-	presetSecretsToResolve,
-	SECRET_PARAM_WITHHELD,
-	SECRETS_WITHHELD,
-	triggerInputs,
-	withholdsSecrets,
-} from "../runs/withheld-secrets.js";
-import { allowsSecretsOnWorkbench } from "../runs/workbench-secrets.js";
 import type { ProjectSecrets } from "../secrets/project-secrets.js";
 import type { Sse } from "../sse/sse.js";
 import type { Topics } from "../sse/topics.js";
@@ -142,14 +133,6 @@ export function registerRunRoutes(
 			version: head.number,
 			params: declarations,
 			problems: [
-				...(await deps.preflight(
-					deps.db,
-					project,
-					head.document,
-					await deps.orchestrations.versionSession(params.id, head.number),
-					allowsSecretsOnWorkbench({ sessionId: requester, secretsWithheld: withholding }),
-				)),
-				...(await secretRefUnknownProblems(deps.db, project, head.document, withholding)),
 				...secretSize.problems,
 				...(inputs?.withheld.problems ?? []).map((message) => ({
 					code: SECRETS_WITHHELD,

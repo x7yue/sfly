@@ -13,7 +13,7 @@
 // 停用的 Agent 不论带不带凭据都不能连接。「以旧方式连接」（共享令牌和没有凭据）的连接不能顶掉带 Agent 凭据的同名连接，
 // 这一条在 `AgentHub.attach`。
 import { TOKEN_PREFIXES } from "@sfly/schema";
-import { and, asc, eq, isNull, ne, or } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { hashCredential } from "../auth/credential-hash.js";
 import type { Clock } from "../clock.js";
 import type { AuthBorrowGate, DbTimers } from "../db/auth-gate.js";
@@ -54,25 +54,6 @@ const agentDisabled = (name: string) => `Agent「${name}」已被停用：让项
  */
 export const notRegisteredHere = (name: string): string =>
 	`Agent「${name}」不能连接：它还没有登记，或者这次带的凭据不能登记它——让项目管理员在这个项目里为这台 Agent 签发 Agent 凭据，并用它连接`;
-
-/**
- * 还没换成 Agent 凭据的 Agent（没有停用的，最近一次连接用的不是 Agent 凭据，或者记下之前连接的）：登记工作台之前必须是空的
- * （ADR 0029「迁移与过渡」，登记那一步在 #549，有没换的就拒绝并列出它们）。只签发过、没用它连上过的不算换了；停用的不算。
- */
-export async function agentsNotOnCredentials(
-	db: Db | Tx,
-): Promise<{ name: string; projectId: string }[]> {
-	return db
-		.select({ name: agents.name, projectId: agents.projectId })
-		.from(agents)
-		.where(
-			and(
-				isNull(agents.disabledAt),
-				or(isNull(agents.lastAuthKind), ne(agents.lastAuthKind, "agent")),
-			),
-		)
-		.orderBy(asc(agents.name));
-}
 
 export interface AuthenticateOptions {
 	gate?: AuthBorrowGate;

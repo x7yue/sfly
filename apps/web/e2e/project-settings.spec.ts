@@ -319,14 +319,6 @@ test.describe("项目设置", () => {
 				{ kind: "project_renamed", from: "甲组", display_name: "乙组" },
 				"把项目的显示名从「甲组」改成「乙组」",
 			],
-			[
-				{ kind: "workbench_registered", agent: "wb-2", previous: "wb" },
-				"把 Agent wb-2 登记为项目的工作台（原来是 Agent wb）",
-			],
-			[
-				{ kind: "workbench_registered", agent: "wb", previous: null },
-				"把 Agent wb 登记为项目的工作台",
-			],
 			[{ kind: "secret_set", name: "DB_PASSWORD", created: true }, "新建了项目密钥 DB_PASSWORD"],
 			[
 				{ kind: "secret_set", name: "DB_PASSWORD", created: false },

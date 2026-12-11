@@ -40,10 +40,6 @@ import type {
 	TriggerRejection,
 	TriggerRequest,
 } from "../runs/trigger-admission.js";
-import { planFor, WITHHELD_REASON, withholdsSecrets } from "../runs/withheld-secrets.js";
-import { allowsSecretsOnWorkbench } from "../runs/workbench-secrets.js";
-import { agentAllowed, grantedAgents } from "../sessions/session-grants.js";
-import type { SessionStore } from "../sessions/session-store.js";
 import { Topics } from "../sse/topics.js";
 import {
 	type AsyncTaskNode,
@@ -222,7 +218,6 @@ export class Engine implements AgentSessionHandler {
 				...request,
 				grantedAgents: granted,
 				withholdSecrets,
-				secretsOnWorkbench: allowsSecretsOnWorkbench({
 					sessionId: actor.sessionId,
 					secretsWithheld: withholdSecrets,
 				}),

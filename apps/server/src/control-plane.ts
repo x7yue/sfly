@@ -70,7 +70,6 @@ import { createStdIndex } from "./packages/std-index.js";
 import { PendingArchives } from "./pending-operations/archives.js";
 import { PresetStore } from "./presets/preset-store.js";
 import { ProjectMembership } from "./projects/project-members.js";
-import { ProjectWorkbench } from "./projects/project-workbench.js";
 import { type Mirrors, publicMirrors } from "./public-config.js";
 import { Retention } from "./retention/retention.js";
 import { createParamsCheck, createPreflight } from "./runs/preflight.js";
@@ -84,14 +83,6 @@ import { RunSecrets } from "./secrets/run-secrets.js";
 import { RunVaults } from "./secrets/run-vault.js";
 import { openVaultKey } from "./secrets/vault-key.js";
 import { moveVersionSecrets } from "./secrets/version-secret-move.js";
-import { AssistantClient } from "./sessions/assistant-client.js";
-import { assistantSetup } from "./sessions/assistant-config.js";
-import { AssistantConnection } from "./sessions/assistant-connection.js";
-import { AssistantReadiness } from "./sessions/assistant-readiness.js";
-import { probeConfig } from "./sessions/probe-config.js";
-import { SessionService } from "./sessions/session-service.js";
-import { SessionStore } from "./sessions/session-store.js";
-import { httpProbe, WorkbenchExposure } from "./sessions/workbench-exposure.js";
 import { listening } from "./util/listen-error.js";
 import { Mutex } from "./util/mutex.js";
 import { printError, printInfo, printWarning } from "./util/output.js";
@@ -289,8 +280,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			: { installStatusTimers: options.installStatusTimers }),
 		onError: logError,
 	});
-	// 项目的工作台（`projects.workbench_agent`，#549）：登记在引擎的锁里和连接的登记互斥；任何项目登记了工作台，Hello 就只认 Agent 凭据。
-	const workbench = new ProjectWorkbench({ db: database.db, mutex });
+	// 引擎和 hub 共用这把锁：连接的登记（上线、下线）和引擎的操作互斥。
 	await hub.markAllOffline();
 	// 登录注销、用户停用、令牌吊销都从同一个广播出去：路由层据此关掉受影响的事件流。
 	const revocations = new RevocationBus();
@@ -561,47 +551,10 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			})
 		: undefined;
 	// 助手服务的事件连接（下面、网关起来之后才建）：HTTP 在那之前就开始监听了，这几毫秒里进来的请求走就绪状态会问「连着没有」，
-	// 所以先声明；还没建好当作没连上（503，不是引用还没初始化的 ReferenceError → 500）。
-	let assistantConnection: AssistantConnection | undefined;
-	const probes = probeConfig(options.workbenchProbes);
-	if (probes.problem) printWarning(`sfly: ${probes.problem}`);
-	const exposure = new WorkbenchExposure({
-		db: database.db,
-		hub,
-		clock,
-		enabled: assistantClient !== undefined,
-		probes: probes.probes,
-		probe: options.workbenchProbe ?? httpProbe,
-		log: (message, error) => logError(`sfly: ${message}`, error),
-	});
 	// 事件连接连不上时兜底不判中断、也不开始新的一轮；连接还没建好（只有配置了助手服务时才有这个函数）就是没连上。
 	const assistantConnected = assistantClient && {
 		assistantConnected: (): boolean => assistantConnection?.connected ?? false,
 	};
-	// 助手此刻能不能用：只构造这一个，会话服务和会话路由拿同一个（`/health` 的缓存和「同时来的请求共用一次」靠只有一个实例）。
-	const readiness = new AssistantReadiness({
-		setup: assistant,
-		client: assistantClient,
-		db: database.db,
-		hub,
-		clock,
-		workbench,
-		exposure,
-		...assistantConnected,
-		log: (message, error) => logError(`sfly: ${message}`, error),
-	});
-	const sessionService = new SessionService({
-		sessions,
-		clock,
-		peerTickets,
-		setup: assistant,
-		client: assistantClient,
-		readiness,
-		...(options.sessionStopGraceMs !== undefined && { stopGraceMs: options.sessionStopGraceMs }),
-		...(options.onSessionEnded && { onEnded: options.onSessionEnded }),
-		...assistantConnected,
-		log: (message, error) => logError(`sfly: ${message}`, error),
-	});
 	const api = buildHttpApi({
 		database,
 		clock,
@@ -653,7 +606,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		accounts,
 		tokens,
 		agentCredentials,
-		workbench,
 		membership,
 		loginIdleMs: options.loginIdleMs,
 		// 登录 Cookie 的跨站检查：配置的公开地址（反向代理后面是浏览器看到的地址），加上开发时 vite 的地址；
@@ -892,12 +844,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			every("peerKey", options.peerKeySweepIntervalMs),
 			peerKeyPublisher(peerTickets, hub, clock),
 			fail("peer key refresh"),
-		),
-		// 工作台够不够得着项目外 Agent 的能力端口（#498）：到期的才探。
-		periodic(
-			every("exposure", options.exposureSweepIntervalMs),
-			() => exposure.sweep(),
-			fail("exposure sweep"),
 		),
 		// 任务租约过期与排队超时（#15）。
 		periodic(every("sweep", options.sweepIntervalMs), () => engine.expireTasks(), fail("sweep")),

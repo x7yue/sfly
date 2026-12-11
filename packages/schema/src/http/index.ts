@@ -14,7 +14,7 @@ import { orchestrationsApi } from "./orchestrations.js";
 import { packagesApi } from "./packages.js";
 import { pendingOperationsApi } from "./pending-operations.js";
 import { presetsApi } from "./presets.js";
-import { projectsApi, projectWorkbenchApi } from "./projects.js";
+import { projectsApi } from "./projects.js";
 import { runFocusApi } from "./run-focus.js";
 import { runListApi } from "./run-list.js";
 import { runSummaryApi } from "./run-summary.js";
@@ -72,7 +72,7 @@ export const httpApis = {
 	packages: packagesApi,
 	pendingOperations: pendingOperationsApi,
 	presets: presetsApi,
-	projects: { ...projectsApi, ...projectWorkbenchApi },
+	projects: projectsApi,
 	runs: { ...runListApi, ...runFocusApi, ...runSummaryApi, ...runsApi },
 	sdk: sdkApi,
 	secrets: secretsApi,

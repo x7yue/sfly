@@ -27,7 +27,6 @@ describe("后台定期任务的间隔", () => {
 		expect(BACKGROUND_INTERVALS_MS).toEqual({
 			session: 60_000,
 			peerKey: 30_000,
-			exposure: 30_000,
 			sweep: 250,
 			retention: 60_000,
 			historyRuns: 60_000,

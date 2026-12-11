@@ -15,8 +15,6 @@ import type { HandshakeTimers } from "./gateway/agent-gateway.js";
 import type { AuthSlots } from "./gateway/auth-slots.js";
 import type { ConnectionBudget } from "./gateway/connection-budget.js";
 import type { SizeHooks } from "./orchestrations/document-size.js";
-import type { SessionRow } from "./sessions/session-store.js";
-import type { WorkbenchProbe } from "./sessions/workbench-exposure.js";
 
 interface ListenOptions {
 	host?: string;
@@ -162,17 +160,8 @@ export interface ControlPlaneOptions extends FeishuClientOptions {
 	assistantSecret?: string;
 	/** 兜底收拾「一直在做」的会话的扫描间隔，默认 1 分钟；是否过期只按注入的时钟判断。 */
 	sessionSweepIntervalMs?: number;
-	/** 多久看一次哪些工作台该探测项目外 Agent 的能力端口（#498，默认 30 秒；到期才探，见 `WorkbenchExposure`）：测试改短。 */
-	exposureSweepIntervalMs?: number;
 	/** 多久重新读一次能力端口票据的钥匙（#504），默认 REFRESH_MS；测试里调小。 */
 	peerKeySweepIntervalMs?: number;
-	/**
-	 * 每台工作台的探测服务在哪（`SFLY_FIREWALL_PROBES`，#498）：「项目/工作台的 Agent 名=主机:端口」，见 `probe-config.ts`。
-	 * 说的是部署者的出网名单容器在哪，不是哪台 Agent 是工作台（那个只在库里）。
-	 */
-	workbenchProbes?: string;
-	/** 怎么探测（#498）：默认请配置的探测服务（`httpProbe`）；测试换成假的。 */
-	workbenchProbe?: WorkbenchProbe;
 	/**
 	 * 会话结束之后调用（#544 留好的接口）：抛的错只进日志，不影响结束。会话令牌的吊销不在这里：它在会话结束的事务里
 	 * （`SessionStore.end`，#547），不靠一个事后的回调。主要给测试用。

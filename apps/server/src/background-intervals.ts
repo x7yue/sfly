@@ -8,8 +8,6 @@ export const BACKGROUND_INTERVALS_MS = {
 	session: 60_000,
 	/** 能力端口票据的公钥推给在线的 Agent。 */
 	peerKey: REFRESH_MS,
-	/** 工作台够不够得着项目外 Agent 的能力端口。 */
-	exposure: 30_000,
 	/** 任务租约过期和排队超时。 */
 	sweep: 250,
 	/** 日志、产物、指标的保留期清理。 */

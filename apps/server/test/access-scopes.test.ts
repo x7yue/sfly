@@ -69,7 +69,6 @@ const WRITE_ROUTES: Record<string, Scope | null> = {
 	// 项目令牌的签发、吊销（项目，写）→ 管理
 	"POST /projects/:project/tokens": "manage",
 	// 登记项目的工作台（#549）：项目自己的设置（project × 写）→ 管理，只有人能做（项目令牌、会话令牌、Agent 凭据都不行）
-	"PUT /projects/:project/workbench": "manage",
 	"DELETE /projects/:project/tokens/:id": "manage",
 	// 设置、删除项目密钥（项目，写）→ 管理，只有人能做（#503）
 	"PUT /projects/:project/secrets/:name": "manage",
@@ -242,8 +241,6 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 			"POST /sessions/:id/stop",
 			"PUT /projects/:project/members/:login_name",
 			"PUT /projects/:project/secrets/:name",
-			"PUT /projects/:project/workbench",
-			"PUT /sessions/:id/grants",
 		]);
 	});
 
