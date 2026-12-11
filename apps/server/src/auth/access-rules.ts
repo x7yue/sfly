@@ -209,7 +209,7 @@ export const credentialRequiredMessage = (def: Pick<RouteDef, "method" | "path">
  * - `archive`：下载节点包归档——有一个还没结束的任务派给了一台以旧方式连接的 Agent，节点要的正是这个包的这个版本；
  * - `upload`：上传产物——任务派给了一台以旧方式连接的 Agent，还在上报期内（和产物保存时的判断一样）；
  * - `task_artifacts`：任务里下载产物（旧 SDK 不认识任务凭据）——这次运行里此刻有任务在一台以旧方式连接的 Agent 上执行。
- * 任何一个项目登记了工作台，窗口就关上（`ProjectWorkbench.credentialRequired`）；之后这三条也是 401。
+ * 三条都只在有以旧方式连接的 Agent 手上的任务时才放行。
  */
 export const LEGACY_AGENT_ROUTES = {
 	"GET /projects/:project/packages/:name/versions/:version/archive": "archive",

@@ -821,11 +821,9 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 					return engine.onMessage(conn, limitOutputs(message));
 				},
 			},
-			// 登记工作台之后只接受 Agent 凭据：开关每次从库里得出（`projects.workbench_agent`），控制面重启之后照旧。
 			authenticator: new AgentAuthenticator({
 				db: database.db,
 				clock,
-				requireAgentCredential: (handle) => workbench.credentialRequired(handle),
 			}),
 			onError: sessionError,
 		});

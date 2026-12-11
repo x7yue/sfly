@@ -46,11 +46,7 @@ describe("项目的工作台", () => {
 			"insert into users (id, login_name, display_name, password_hash, is_platform_admin, created_at) values ($1, 'root', 'root', 'scrypt$placeholder', true, now())",
 			[admin.userId],
 		);
-		authenticator = new AgentAuthenticator({
-			db,
-			clock,
-			requireAgentCredential: (handle) => workbench.credentialRequired(handle),
-		});
+		authenticator = new AgentAuthenticator({ db, clock });
 		credentials = new AgentCredentialService({
 			db,
 			clock,
@@ -305,11 +301,7 @@ describe("项目的工作台", () => {
 			const restarted = new ProjectWorkbench({ db: database.db, mutex: new Mutex() });
 			expect(await restarted.credentialRequired()).toBe(true);
 			expect(await restarted.get(DEFAULT_PROJECT)).toBe("wb");
-			const after = new AgentAuthenticator({
-				db: database.db,
-				clock,
-				requireAgentCredential: (handle) => restarted.credentialRequired(handle),
-			});
+			const after = new AgentAuthenticator({ db: database.db, clock });
 			await registerSharedAgentToken(database.db, clock, "s3cret");
 			expect(await after.authenticate("s3cret", "anyone")).toMatchObject({
 				ok: false,

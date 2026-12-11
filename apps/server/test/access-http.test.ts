@@ -1108,18 +1108,4 @@ describe("过渡窗口：以旧方式连接的 Agent 手上的任务还能装包
 		await agent.succeed(task);
 		await eventually(async () => expect((await archive({})).status).toBe(401));
 	});
-
-	it("任何一个项目登记了工作台：窗口关上，同样的请求 401", async () => {
-		const { agent, task } = await legacyTask("legacy-b");
-		expect((await upload(task.taskId, {})).status).toBe(201);
-		await db.query("update projects set workbench_agent = 'someone' where id = 'default'");
-		try {
-			expect((await archive({})).status).toBe(401);
-			expect((await upload(task.taskId, {}, "closed.txt")).status).toBe(401);
-			expect((await download(task.taskId, {})).status).toBe(401);
-		} finally {
-			await db.query("update projects set workbench_agent = null where id = 'default'");
-		}
-		await agent.succeed(task);
-	});
 });

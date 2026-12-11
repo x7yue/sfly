@@ -291,11 +291,10 @@ export function buildHttpApi({
 	guardHttpContract(app, httpContract);
 	const accessStore = new DbAccessStore(database.db);
 	// 每个契约路由在进处理函数之前先过访问检查（ADR 0029「一处检查」）；装在注册任何契约路由之前。
-	// 以旧方式连接的 Agent 在过渡窗口里还要用的三条通道（#494）：窗口在任何一个项目登记了工作台时关上。
+	// 以旧方式连接的 Agent 在过渡窗口里还要用的三条通道（#494）。
 	const legacy = createLegacyAgentAccess({
 		db: database.db,
 		hub,
-		windowOpen: async () => !(await workbench.credentialRequired()),
 	});
 	const guard = new AccessGuard({ store: accessStore, clock, loginIdleMs, origins, legacy });
 	installAccessGuard(app, guard, { publicHttps });

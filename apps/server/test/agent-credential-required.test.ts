@@ -1,17 +1,11 @@
-// 登记工作台的前置条件和之后的连接规则（ADR 0029「迁移与过渡」，规格 #492；登记本身在 #549）：
-// - 登记之前，没有停用的 Agent 必须都已经换成 Agent 凭据（按每台 Agent 最近一次连接用的是不是 Agent 凭据算）：
-//   {@link agentsNotOnCredentials} 列出还没换的，登记那一步据此拒绝并列出它们；
-// - 登记之后，控制面只接受 Agent 凭据：共享令牌和没有凭据的连接都拒绝（`requireAgentCredential`）。
-// 存储层的入口直接用：登记状态还没有（#549），开关由测试传。
+// 登记工作台的前置条件（ADR 0029「迁移与过渡」，规格 #492；登记本身在 #549）：
+// 登记之前，没有停用的 Agent 必须都已经换成 Agent 凭据（按每台 Agent 最近一次连接用的是不是 Agent 凭据算）：
+// {@link agentsNotOnCredentials} 列出还没换的，登记那一步据此拒绝并列出它们。
+// 存储层的入口直接用。
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-	type AgentAuth,
-	AgentAuthenticator,
-	agentsNotOnCredentials,
-} from "../src/agents/agent-auth.js";
+import { type AgentAuth, agentsNotOnCredentials } from "../src/agents/agent-auth.js";
 import { AgentCredentialService } from "../src/agents/agent-credentials.js";
 import { AgentHub } from "../src/agents/agent-hub.js";
-import { registerSharedAgentToken } from "../src/agents/shared-agent-token.js";
 import { type Database, openDatabase } from "../src/db/database.js";
 import { DEFAULT_PROJECT } from "../src/projects/project-id.js";
 import { AsyncQueue } from "../src/util/async-queue.js";
@@ -21,12 +15,10 @@ import { createTestDatabase, type TestDatabase } from "./support/test-database.j
 
 const INFO = { agent_version: "1.0.0", os: "linux", arch: "x86_64", slots: 1 };
 
-describe("登记工作台：还没换成 Agent 凭据的 Agent，和登记之后的连接规则", () => {
+describe("登记工作台：还没换成 Agent 凭据的 Agent", () => {
 	let testDb: TestDatabase;
 	let database: Database;
 	let hub: AgentHub;
-	let required = false;
-	let authenticator: AgentAuthenticator;
 	let service: AgentCredentialService;
 	const clock = new ManualClock();
 
@@ -35,9 +27,7 @@ describe("登记工作台：还没换成 Agent 凭据的 Agent，和登记之后
 		database = openDatabase(testDb.url, () => {});
 		await database.migrate();
 		const { db } = database;
-		required = false;
 		hub = new AgentHub({ db, clock, mutex: new Mutex(), version: "1.0.0" });
-		authenticator = new AgentAuthenticator({ db, clock, requireAgentCredential: () => required });
 		service = new AgentCredentialService({
 			db,
 			clock,
@@ -93,56 +83,6 @@ describe("登记工作台：还没换成 Agent 凭据的 Agent，和登记之后
 			expect((await agentsNotOnCredentials(database.db)).map((a) => a.name)).toEqual([]);
 			await hub.setDisabled(DEFAULT_PROJECT, "old-box", false);
 			expect((await agentsNotOnCredentials(database.db)).map((a) => a.name)).toEqual(["old-box"]);
-		});
-	});
-
-	describe("登记之后：只接受 Agent 凭据", () => {
-		it("没有登记：共享令牌、没有凭据（已登记过的名字）、Agent 凭据都能连；登记之后只剩 Agent 凭据", async () => {
-			await registerSharedAgentToken(database.db, clock, "s3cret");
-			await connectAs("legacy", { kind: "none" });
-			const issued = await service.issue(DEFAULT_PROJECT, "worker-1");
-
-			expect((await authenticator.authenticate("s3cret", "legacy")).ok).toBe(true);
-			expect((await authenticator.authenticate(issued.token, "worker-1")).ok).toBe(true);
-
-			required = true;
-			const shared = await authenticator.authenticate("s3cret", "legacy");
-			expect(shared).toMatchObject({
-				ok: false,
-				code: "unauthenticated",
-				message: expect.stringContaining("只接受 Agent 凭据"),
-			});
-			expect(await authenticator.authenticate(undefined, "legacy")).toMatchObject({ ok: false });
-			expect(await authenticator.authenticate(issued.token, "worker-1")).toMatchObject({
-				ok: true,
-				auth: { kind: "agent" },
-			});
-		});
-
-		it("没有配置共享令牌时没有凭据的连接也一样被拒绝；登记状态变化之后在登记连接前的再确认里也拒绝", async () => {
-			await connectAs("legacy", { kind: "none" });
-			expect((await authenticator.authenticate(undefined, "legacy")).ok).toBe(true);
-			required = true;
-			expect(await authenticator.authenticate(undefined, "legacy")).toMatchObject({ ok: false });
-			// 认身份的时候还没登记、登记之前登记了：再确认拒绝（以旧方式连接的）；带 Agent 凭据的不受影响。
-			expect(
-				await authenticator.recheck({ kind: "none" }, "legacy", DEFAULT_PROJECT),
-			).toMatchObject({
-				code: "unauthenticated",
-			});
-			expect(
-				await authenticator.recheck({ kind: "shared" }, "legacy", DEFAULT_PROJECT),
-			).toMatchObject({
-				code: "unauthenticated",
-			});
-			const issued = await service.issue(DEFAULT_PROJECT, "worker-1");
-			expect(
-				await authenticator.recheck(
-					{ kind: "agent", credentialId: issued.credential.id },
-					"worker-1",
-					DEFAULT_PROJECT,
-				),
-			).toBeUndefined();
 		});
 	});
 });

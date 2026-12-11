@@ -65,7 +65,7 @@ export { LOGIN_COOKIE } from "./principal.js";
 
 /**
  * 过渡窗口里以旧方式连接的 Agent 还要用的三条 HTTP 通道（{@link LEGACY_AGENT_ROUTES}，ADR 0029「迁移与过渡」，#494）：
- * 这个请求是不是它们要的。窗口关上（任何一个项目登记了工作台）时一律为 false。实现在 src/agents/legacy-agent-access.ts。
+ * 这个请求是不是它们要的。实现在 src/agents/legacy-agent-access.ts。
  */
 export interface LegacyAgentAccess {
 	archive(project: ProjectId, name: string, version: string): Promise<boolean>;
