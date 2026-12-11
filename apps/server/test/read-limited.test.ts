@@ -83,12 +83,32 @@ describe("读请求体", () => {
 		expect(out.sha256).toBe(sha256(data));
 	});
 
-	it("读到一半被拒绝时流跟着销毁，不在没读的字节上挂着", async () => {
-		const body = stream(sample(1_000), 10);
+	it("读到一半被拒绝时不销毁流，剩下的字节照常流掉（413 才发得出去）", async () => {
+		// 手动往里推：拒绝之后不往后推字节，流就停在那里，能看清它有没有被销毁。
+		const body = new Readable({ read() {} });
+		let ended = false;
+		body.once("end", () => {
+			ended = true;
+		});
+		body.push(Buffer.alloc(400, 1));
+		body.push(Buffer.alloc(400, 2));
 		await expect(readLimited(body, 500)).rejects.toMatchObject({
 			code: "FST_ERR_CTP_BODY_TOO_LARGE",
+			statusCode: 413,
 		});
-		expect(body.destroyed).toBe(true);
+		expect(body.destroyed).toBe(false);
+		body.push(null);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(ended).toBe(true);
+	});
+
+	it("读的时候流出错：算请求体没读完（400），不是服务器错误", async () => {
+		const body = new Readable({
+			read() {
+				this.destroy(new Error("客户端中途断开"));
+			},
+		});
+		await expect(readLimited(body, 1_000)).rejects.toMatchObject({ statusCode: 400 });
 	});
 
 	it("和声明的长度对不上：少了、多了都拒绝（400）", async () => {
