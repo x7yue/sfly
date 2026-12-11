@@ -27,12 +27,6 @@ export const ALLOW: readonly AllowEntry[] = [
 		count: 1,
 	},
 	{
-		file: "apps/web/src/lib/terminal-text.ts",
-		rule: "C",
-		text: 'new RegExp( [ `(?:\\\\u001b\\\\]|\\\\u009d)[^${STOP}\\\\u0007]{0,${STRING_BODY_MAX}}?(?:\\\\u0007|${ST})`, `(?:\\\\u001b[PX^_]|[\\\\u0090\\\\u0098\\\\u009e\\\\u009f])${STRING_BODY}${ST}`, "(?:\\\\u001b\\\\[|\\\\u009b)[\\\\u0030-\\\\u003f]*[\\\\u0020-\\\\u002f]*[\\\\u0040-\\\\u007e]", "\\\\u001b(?:\\\\[[\\\\u0030-\\\\u003f]*[\\\\u0020-\\\\u002f]*)?$", `(?:\\\\u001b[\\\\]PX^_]|[\\\\u009d\\\\u0090\\\\u0098\\\\u009e\\\\u009f])[^\\\\n${STOP}\\\\u0007]*$`, "\\\\u001b[\\\\u0020-\\\\u002f]*[\\\\u0030-\\\\u004f\\\\u0051-\\\\u0057\\\\u0059\\\\u005a\\\\u005c\\\\u0060-\\\\u007e]", ].join("|"), "g", )',
-		count: 1,
-	},
-	{
 		file: "apps/web/src/lib/untrusted-text.ts",
 		rule: "C",
 		text: 'new RegExp(`(?![\\\\t\\\\n])${SPECIAL}`, "u")',
