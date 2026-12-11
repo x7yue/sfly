@@ -491,7 +491,7 @@ const REGIONS: Region[] = [
 	},
 	{
 		region:
-			"项目设置（#499）：成员的显示名称；平台管理员的操作里平台管理员的显示名称、经哪个令牌（令牌名）、资源的定位值（飞书机器人名、包名、Agent 名）、做了什么里的项目名、场景名（#1089）、运行预设名、密钥名、令牌名、机器人名、包名和版本、Agent 名、会话标题（#1119）",
+			"项目设置（#499）：成员的显示名称；平台管理员的操作里平台管理员的显示名称、经哪个令牌（令牌名）、资源的定位值（飞书机器人名、包名、Agent 名）、做了什么里的项目名、场景名（#1089）、运行预设名、密钥名、令牌名、机器人名、包名和版本、Agent 名",
 		files: [
 			"projects/members.tsx",
 			"projects/admin-actions.tsx",
@@ -509,7 +509,6 @@ const REGIONS: Region[] = [
 			"scenario.name",
 			"preset.name",
 			"secret.name",
-			"via.text",
 		],
 	},
 ];

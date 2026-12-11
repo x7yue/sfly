@@ -7,7 +7,7 @@
 ## 规则
 
 - **删掉的部分**：`apps/assistant`（助手服务）和 `evals/assistant`；`deploy/workbench` 与 compose、Release 里的工作台相关服务和镜像；控制面的会话、工作台登记与工作台密钥、会话令牌、会话构建、待批准的操作；前端的会话页（项目首页回到控制台，侧栏不再有「助手」）；命令行里的 `sfly operation`、`publish --session-build`、`scenario list --session`、会话令牌的 `latest`，以及表示「有待批准的操作」的退出码；`@sfly/schema`、客户端包和 Python 命令行里跟着生成的契约与类型。
-- **留下的部分**：用户、登录、项目、成员与角色、项目令牌与个人令牌（ADR 0029）；Agent、任务、运行、场景版本、节点包；能力端口与它的凭据（ADR 0019，节点和引擎都在用）；ADR 0032 定的「凭据是人」白名单（`writeNeedsPerson` 与范围表里的 `humanOnly`），它仍然给项目和 Agent 凭据用；给 AI 编程助手用的命令行入口与 `--json`、运行摘要（ADR 0021）。
+- **留下的部分**：用户、登录、项目、成员与角色、项目令牌与个人令牌（ADR 0029）；Agent、任务、运行、场景版本、节点包；能力端口与它的凭据（ADR 0019，节点和引擎都在用）；ADR 0032 定的「凭据是人」白名单（`writeNeedsPerson` 与范围表里的 `humanOnly`），它仍然给项目的管理面和开发 Agent 的注册（`dev_agent`）用；给 AI 编程助手用的命令行入口与 `--json`、运行摘要（ADR 0021）。
 - **数据库**：迁移日志里不再保留会话引入的表、列、索引和约束（`sessions`、`session_events`、`session_agents`、`session_feishu_bots`、`session_scenarios`、`pending_operations`，以及散在各表上的会话列）。只属于这些功能的迁移随功能一起删掉，后面的迁移重新编号，工具链要求的快照链按剩下的迁移重建，`db:generate` 对新 schema 报「No schema changes」。这些表从没进过正式版本，已经跑过它们的开发库由维护者手工清理，不写迁移。
 - **升级**：不用管从旧版本升上来的库——这条路只走过 `dev`，没有发布过带会话的版本。
 
