@@ -237,9 +237,14 @@ export function createPackageRepository({ db, clock, dataDir }: PackageRepositor
 			project: ProjectId,
 			archive: Uint8Array,
 			publisher: Publisher | null,
+			/**
+			 * 归档的 SHA-256（十六进制）。上传的路由一边读请求体一边算好了（{@link readLimited}），传进来就不再扫一遍：
+			 * 接近上限的归档扫一遍要 200 ms 左右，期间整个控制面停着（#1230）。不传时在这里算。
+			 */
+			sha256?: string,
 		): Promise<PackageVersion> {
 			const metadata = readPackageArchive(archive);
-			const sha256 = createHash("sha256").update(archive).digest("hex");
+			const digest = sha256 ?? createHash("sha256").update(archive).digest("hex");
 			const filePath = archivePath(project, metadata.name, metadata.version);
 
 			return db.transaction(async (tx) => {
@@ -254,7 +259,7 @@ export function createPackageRepository({ db, clock, dataDir }: PackageRepositor
 						projectId: project,
 						metadata,
 						filePath,
-						sha256,
+						sha256: digest,
 						size: archive.byteLength,
 						publishedAt: clock.now(),
 						publishedBy: publisher?.name ?? null,

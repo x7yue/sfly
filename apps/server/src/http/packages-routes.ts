@@ -1,7 +1,6 @@
 import { createReadStream } from "node:fs";
-import type { Readable } from "node:stream";
 import { packagesApi } from "@sfly/schema";
-import { errorCodes, type FastifyInstance, type FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { noteAdminDone } from "../auth/access-result.js";
 import type { OrchestrationStore } from "../orchestrations/orchestration-store.js";
 import { packageLocks } from "../orchestrations/usage.js";
@@ -13,6 +12,7 @@ import {
 import { type ProjectId, pathProject } from "../projects/project-id.js";
 import { contractDownload, contractRoute } from "./contract-route.js";
 import { sendError } from "./errors.js";
+import { isLimitedBody, readLimited } from "./read-limited.js";
 
 /** 节点包归档上传上限。 */
 const MAX_ARCHIVE_BYTES = 512 * 1024 * 1024;
@@ -21,28 +21,6 @@ const MAX_ARCHIVE_BYTES = 512 * 1024 * 1024;
 function declaredLength(header: string | undefined): number | undefined {
 	if (header === undefined || !/^\d+$/.test(header)) return undefined;
 	return Number(header);
-}
-
-/**
- * 把请求体读进内存，和框架自带的 `parseAs: "buffer"` 一样：声明的长度超过上限先拒绝（413，不读），读的时候超过上限 413，
- * 读完和声明的长度对不上 400。
- */
-async function readLimited(stream: Readable, limit: number, declared?: number): Promise<Buffer> {
-	if (declared !== undefined && declared > limit) throw new errorCodes.FST_ERR_CTP_BODY_TOO_LARGE();
-	const chunks: Buffer[] = [];
-	let size = 0;
-	for await (const chunk of stream) {
-		size += (chunk as Buffer).byteLength;
-		if (size > limit) {
-			stream.resume();
-			throw new errorCodes.FST_ERR_CTP_BODY_TOO_LARGE();
-		}
-		chunks.push(chunk as Buffer);
-	}
-	if (declared !== undefined && declared !== size) {
-		throw new errorCodes.FST_ERR_CTP_INVALID_CONTENT_LENGTH();
-	}
-	return Buffer.concat(chunks, size);
 }
 
 const notFound = (reply: FastifyReply, message: string) =>
@@ -80,7 +58,8 @@ export function registerPackageRoutes(
 				userId: access.userId,
 				token: access.tokenName,
 			};
-			if (!(req.body instanceof Buffer)) {
+			const body: unknown = req.body;
+			if (!isLimitedBody(body)) {
 				return sendError(
 					reply,
 					415,
@@ -91,8 +70,9 @@ export function registerPackageRoutes(
 			try {
 				const published = await packages.publish(
 					pathProject(params),
-					new Uint8Array(req.body),
+					body.bytes,
 					publisher ?? null,
+					body.sha256,
 				);
 				await noteAdminDone(access, () => ({
 					kind: "package_published",
