@@ -4,6 +4,12 @@
 # 用法：down.sh [运行目录]（默认 $SFLY_VERIFY_ROOT/current）。可重复运行。
 set -uo pipefail
 
+HERE=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=preflight.sh
+source "$HERE/preflight.sh"
+require_linux
+# psql 只用于最后删库：没有它也要先把进程组杀掉、目录删掉，不能整条清理都不做。
+
 VERIFY_ROOT=${SFLY_VERIFY_ROOT:-$HOME/.local/state/sfly-verify}
 RUN=$(readlink -f "${1:-$VERIFY_ROOT/current}")
 [[ -f $RUN/state.env ]] || { echo "[down] 没有 $RUN/state.env" >&2; exit 1; }
@@ -19,8 +25,12 @@ for pgid in $AGENT_PGID $SERVER_PGID; do
 	kill -KILL -- "-$pgid" 2>/dev/null || true
 done
 
-psql "$ADMIN_URL" -qc "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1 ||
-	echo "[down] 删除数据库 $DB 失败，请手动删除" >&2
+if command -v psql >/dev/null 2>&1; then
+	psql "$ADMIN_URL" -qc "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1 ||
+		echo "[down] 删除数据库 $DB 失败，请手动删除" >&2
+else
+	echo "[down] 没有 psql，跳过删库：数据库 $DB 要手动删除（装 postgresql-client 后重跑 down 也行）" >&2
+fi
 rm -rf "$RUN/data" "$RUN/agent" "$RUN/cli" "$RUN/cookies.txt"
 [[ $(readlink -f "$VERIFY_ROOT/current") == "$RUN" ]] && rm -f "$VERIFY_ROOT/current"
 

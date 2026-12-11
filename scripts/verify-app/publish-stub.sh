@@ -4,6 +4,12 @@
 # 输出同时追加到 evidence/publish-<包目录名>.txt（重复发布的结果也留着）。
 set -euo pipefail
 
+HERE=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=preflight.sh
+source "$HERE/preflight.sh"
+require_linux
+need uv "用 uv 运行仓库里的 sfly CLI（版本见 .tool-versions）。装法：https://docs.astral.sh/uv/"
+
 VERIFY_ROOT=${SFLY_VERIFY_ROOT:-$HOME/.local/state/sfly-verify}
 RUN=${1:-$VERIFY_ROOT/current}
 # shellcheck disable=SC1091 # state.env 是 up.sh 运行时写的，检查时不存在

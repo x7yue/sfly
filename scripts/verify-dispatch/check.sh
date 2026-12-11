@@ -7,7 +7,7 @@
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-MODEL=$HERE/../model
+MODEL=$HERE/model
 OUT=${SFLY_FORMAL_OUT:-$HOME/.local/state/sfly-formal/$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$OUT"
 
@@ -22,7 +22,7 @@ run() { # 配置名 期望（pass | 违反的不变式名）
 	elif ((code == 12)); then
 		got=$(sed -n 's/^Error: Invariant \([A-Za-z0-9_]*\) is violated.*/\1/p' "$log" | head -1)
 	else
-		echo "ERROR ${cfg}：TLC 退出码 ${code}，看 $log"
+		echo "ERROR ${cfg}：TLC 退出码 ${code}，看 $log 的最后几行"
 		status=2
 		return
 	fi
@@ -40,4 +40,7 @@ run Safe pass
 run LateHeartbeats pass
 run SlowDelivery pass
 echo "完整输出：$OUT"
+if ((status == 2)); then
+	echo "工具或模型出错。缺 Java 21 或 tla2tools 时，tlc.sh 在上面写了怎么补；否则先看日志的最后几行。" >&2
+fi
 exit $status

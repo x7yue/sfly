@@ -3,7 +3,7 @@ import type { AllowEntry } from "./install-command-form.js";
 
 export const ALLOW: AllowEntry[] = [
 	{
-		file: ".agents/skills/verify-sfly/scripts/up.sh",
+		file: "scripts/verify-app/up.sh",
 		text: '\'%s\\n\' "$ADMIN_PASSWORD" | SFLY_HOME="$CLI_HOME" uv run --locked --quiet sfly login --server "$HTTP_URL" --login-name "$ADMIN_LOGIN" --password-stdin >/dev/null || fail "sfly login（命令行登录）"',
 		count: 1,
 	},
