@@ -15,7 +15,6 @@ const KINDS = {
 	startup: "启动时的迁移",
 	inTransaction: "在上面某一类的事务里，不单独处理",
 	unbounded: "不另外处理：持有的一方几条语句就结束",
-	noWait: "不等：跳过被占着的行",
 	enqueue: "运行通知入队：次序见 `src/feishu/feishu-queue.ts`",
 } as const;
 type Kind = keyof typeof KINDS;
@@ -38,7 +37,6 @@ const REGISTRY: Record<string, [number, Kind]> = {
 	"metrics/task-metrics.ts": [1, "unbounded"],
 	"orchestrations/orchestration-store.ts": [5, "request"],
 	"packages/package-repository.ts": [2, "request"],
-	"packages/session-builds.ts": [1, "noWait"],
 	"presets/preset-store.ts": [2, "request"],
 	"projects/project-members.ts": [2, "request"],
 	"retention/retention.ts": [3, "background"],

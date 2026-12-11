@@ -9,7 +9,7 @@ import { type ProjectId, readableProjects } from "../projects/project-id.js";
  * 不依赖统计窗口，也不用把 Agent 的槽位和任务读一遍。只看这个项目（ADR 0029）；节点包算上公共项目里的
  * （标准节点包升级后在公共项目里，仍然是「已有节点包」）。
  */
-/** 这个项目读得到的正式版本（会话构建不算，#795）。 */
+/** 这个项目读得到的节点包版本（包括公共项目里的）。 */
 const released = (project: ProjectId) => inArray(nodePackages.projectId, readableProjects(project));
 
 export async function setupSummary(db: Db, project: ProjectId): Promise<DashboardSetup> {

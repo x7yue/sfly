@@ -322,8 +322,6 @@ describe("写请求遇到别的写没有做完：明确结束", () => {
 			},
 		},
 	];
-				scopes: ["read", "run", "edit", "session_build"],
-			}),
 
 	it.each(
 		cases.map((c) => [c.name, c] as const),

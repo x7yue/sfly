@@ -439,10 +439,6 @@ test.describe("项目设置", () => {
 				{ kind: "package_published", name: "sfly-std", version: "0.3.0" },
 				"发布了节点包 sfly-std 0.3.0",
 			],
-			[
-				{ kind: "session_build_registered", ...se, name: "demo-checks", version: "1.0.0+sabc.1" },
-				"在会话「改巡检节点」下登记了会话构建 demo-checks 1.0.0+sabc.1",
-			],
 		];
 		// 契约里的每一种都在上面：契约加了一种而这里没有它的写法，这条先红。
 		expect(new Set(cases.map(([done]) => done.kind))).toEqual(

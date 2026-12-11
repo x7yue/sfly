@@ -83,7 +83,6 @@ const MemberParams = z.object({ project: z.string().min(1), login_name: LoginNam
  * 名称（场景名、预设名、会话标题……）是写下时的样子，之后改名不跟着变。
  */
 const ScenarioOf = { scenario_id: z.string(), scenario_name: z.string() };
-const SessionOf = { session_id: z.string(), title: z.string() };
 export const AdminActionDone = z.discriminatedUnion("kind", [
 	// ---- 项目和成员 ----
 	/** 建了这个项目（建项目时授予别人第一位项目管理员的那两条之一）。 */
@@ -211,13 +210,6 @@ export const AdminActionDone = z.discriminatedUnion("kind", [
 	z.object({ kind: z.literal("feishu_bot_tested"), name: z.string(), ok: z.boolean() }),
 	/** 发布了节点包的一个版本。 */
 	z.object({ kind: z.literal("package_published"), name: z.string(), version: z.string() }),
-	/** 在会话下登记了会话构建。 */
-	z.object({
-		kind: z.literal("session_build_registered"),
-		...SessionOf,
-		name: z.string(),
-		version: z.string(),
-	}),
 ]);
 export type AdminActionDone = z.infer<typeof AdminActionDone>;
 

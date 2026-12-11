@@ -59,7 +59,6 @@ const client = createClient({
 | `agents`（sfly Agent） | `list`、`updateNow` |
 | `packages`（节点包） | `list`、`get`、`version`、`nodeType` |
 | `feishuBots`（飞书机器人） | `list`、`create`、`replaceWebhook`、`references`、`remove`、`test` |
-| `sessionBuilds`（会话构建） | `list` |
 | `secrets`（项目密钥） | `list`、`set`、`delete` |
 | `dashboard`（控制台统计） | `get` |
 | `system` | `health` |

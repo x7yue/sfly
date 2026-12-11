@@ -634,7 +634,6 @@ describe("契约路由的访问检查", () => {
 			}
 		});
 
-			const GRANTED = ["read", "run", "edit", "session_build"];
 		it("开发 Agent 的注册和吊销只有人能做：项目令牌范围再够也是 403，登录的用户和个人令牌走范围表；读照常", async () => {
 			const writes = [
 				"POST /projects/:project/dev-agents",
@@ -653,6 +652,7 @@ describe("契约路由的访问检查", () => {
 			expect(outcome(await run(route("GET /projects/:project/agents"), projectToken))).toBe("ok");
 			// 项目令牌在别的项目：404，不是 403（不泄露）。
 			for (const key of writes) {
+				expect(outcome(await run(route(key), projectToken, "alpha")), `别的项目 ${key}`).toBe(404);
 			}
 			// 人：登录和个人令牌，编辑者放行；只读成员没有「编辑」范围，403 是范围表的那一条。
 			for (const key of writes) {
@@ -1573,15 +1573,6 @@ describe("契约路由的访问检查", () => {
 			params: { id: RES.task.mine, "*": "a.txt" },
 		});
 		expect(outcome(upload)).toBe("ok");
-		expect(store.reads).toBe(3);
-		const mine = token({
-			kind: "session",
-			user: USERS.editor,
-			projectId: DEFAULT,
-			scopes: ["read", "run", "edit", "session_build"],
-		});
-		store.reads = 0;
-		expect(outcome(await run(route("POST /runs/:id/cancel"), mine))).toBe("ok");
 		expect(store.reads).toBe(3);
 	});
 });

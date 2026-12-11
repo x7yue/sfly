@@ -323,7 +323,6 @@ export const TOKEN_SCOPE_HELP = {
 	read: "查看项目里的一切",
 	run: "触发、取消运行",
 	edit: "编辑场景、版本和场景设置",
-	session_build: "登记会话构建",
 	publish: "发布节点包的正式版本",
 	manage: "管理成员、令牌、Agent 和飞书机器人",
 } as const satisfies Record<Scope, string>;

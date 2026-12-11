@@ -64,7 +64,6 @@ import { OrchestrationStore } from "./orchestrations/orchestration-store.js";
 import { reservedParamVersions } from "./orchestrations/reserved-param-names.js";
 import { describeArchiveMove, moveArchivesToProjectLayout } from "./packages/archive-layout.js";
 import { createPackageRepository } from "./packages/package-repository.js";
-import { SessionBuildReclaim } from "./packages/session-builds.js";
 import { createStdIndex } from "./packages/std-index.js";
 import { PresetStore } from "./presets/preset-store.js";
 import { ProjectMembership } from "./projects/project-members.js";
@@ -739,39 +738,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		options.publicGrpcUrl ?? gatewayUrlFrom(publicHttpUrl, new URL(gateway.url).port)
 	).replace(/\/+$/, "");
 
-	// 助手服务的事件连接：配置了助手服务的话打开，断了按退避重连（src/sessions/assistant-connection.ts）。
-	assistantConnection = assistantClient
-		? new AssistantConnection({
-				client: assistantClient,
-				sessions,
-				recovery: {
-					restarted: (candidates): Promise<number> => sessionService.assistantRestarted(candidates),
-					eventsLost: (): Promise<number> => sessionService.assistantEventsLost(),
-					connected: (): Promise<void> => sessionService.onAssistantConnected(),
-				},
-				log: (message, error) => logError(`sfly: ${message}`, error),
-				reconnect: options.assistantReconnectMs && {
-					minMs: options.assistantReconnectMs.min,
-					maxMs: options.assistantReconnectMs.max,
-				},
-			})
-		: undefined;
-	assistantConnection?.start();
-	// 兜底：超过 30 分钟没有持久事件的「在做」的会话按中断处理，项目才能再开始新的一轮（控制面启动时先收拾一遍）。
-	await sessionService
-		.expireStale()
-		.catch((error) => logError("sfly: 收拾一直在做的会话失败：", error));
-	// 重启前有会话在排队、项目里却没有会话在做的：开始排队最早的那个（#544）。
-	await sessionService
-		.startWaiting()
-		.catch((error) => logError("sfly: 开始排队中的会话失败：", error));
-
-	// 会话构建的回收（#795）：会话结束、没有没结束的运行用它之后删掉。
-	const sessionBuildReclaim = new SessionBuildReclaim({
-		db: database.db,
-		dataDir: options.dataDir,
-		onError: logError,
-	});
 	// 周期扫描（src/util/periodic.ts：上一次没结束时跳过本次）；是否到期都只按注入的时钟判断。
 	const fail = (what: string) => (error: unknown) => logError(`${what} failed:`, error);
 	// 间隔：给了的或默认的，不短于部署者设的最短间隔（`backgroundMinIntervalMs`）。
@@ -791,7 +757,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			every("retention", options.retentionSweepIntervalMs),
 			async () => {
 				await metricRetention.sweep().catch(fail("metric retention sweep"));
-				await sessionBuildReclaim.sweep().catch(fail("session build reclaim"));
 				await artifacts.reclaimUnresolved().catch(fail("artifact reclaim"));
 				await retention.sweep();
 			},

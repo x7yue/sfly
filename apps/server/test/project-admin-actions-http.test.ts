@@ -3,7 +3,8 @@
 // 才通过的写（标出当时的角色）；角色本来就够的写不在这一页。从新到旧分页，游标不对 400；不是成员的人和别的项目的记录看不到。
 // 每个属于项目的写接口做成之后都写明做了什么、对哪个对象（#1089、#1114、#1119）；最后一条核对 ADMIN_DONE_BY_ROUTE 和用例对得上。
 import { AgentUpdateState } from "@sfly/proto";
-import { type AdminActionDone, type AdminActionPage, sessionBuildTag } from "@sfly/schema";
+import { type AdminActionDone, type AdminActionPage } from "@sfly/schema";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ADMIN_DONE_BY_ROUTE, ADMIN_DONE_OUTSIDE_ROUTES } from "../src/auth/admin-done-routes.js";
 import { bearer, loginCookie, TestAccounts } from "./support/credentials.js";
@@ -564,14 +565,6 @@ describe("平台管理员的操作记录", () => {
 		);
 	});
 
-		await step("POST", `${at}/grants/add`, 200, item);
-		clock.advance(1000);
-		const build = `1.0.0+${sessionBuildTag(session)}.1`;
-		const registered = await plane().fetch(`${at}/builds`, {
-				scopes: ["read", "run", "edit", "session_build"],
-			}),
-					201,
-					{ kind: "session_build_registered", ...mine, name: "probe-session", version: build },
 	it("以前记下的、没有「做了什么」的行照常读出：资源的类别是旧文本（会话），`done` 为空", async () => {
 		await accounts.project("legacy");
 		const rootId = await accounts.user("root11", { admin: true });

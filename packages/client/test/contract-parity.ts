@@ -161,7 +161,5 @@ export type ContractParity = [
 	Expect<Within<NonNullable<Api["secrets"]["set"]["input"]["body"]>, NonNullable<z.input<Apis["secrets"]["set"]["body"]>>>>,
 	Expect<Equal<Api["secrets"]["set"]["output"], z.output<Apis["secrets"]["set"]["response"]>>>,
 	Expect<Within<NonNullable<Api["secrets"]["delete"]["input"]["params"]>, NonNullable<z.input<Apis["secrets"]["delete"]["params"]>>>>,
-	Expect<Within<NonNullable<Api["sessionBuilds"]["list"]["input"]["params"]>, NonNullable<z.input<Apis["sessionBuilds"]["list"]["params"]>>>>,
-	Expect<Equal<Api["sessionBuilds"]["list"]["output"], z.output<Apis["sessionBuilds"]["list"]["response"]>>>,
 	Expect<Equal<Api["system"]["health"]["output"], z.output<Apis["system"]["health"]["response"]>>>,
 ];

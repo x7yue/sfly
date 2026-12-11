@@ -124,10 +124,6 @@ export const PATH_KINDS: Readonly<Record<string, PathKind>> = {
 		kind: "run",
 		why: "项目里的运行记录：跨场景的运行列表，路径里的 :project 是项目标识",
 	},
-	"/sessions": {
-		kind: "session",
-		why: "一个会话和它的事件、发话、停止：路径里的 :id 是会话 id，项目从会话得出",
-	},
 	"/health": { kind: "system", exact: true, why: "健康检查：控制面自己的状态，不属于任何项目" },
 	"/docs": { kind: "system", exact: true, why: "用户文档的目录：公开的说明文字，不属于任何项目" },
 	"/docs/:page.md": {
@@ -261,7 +257,7 @@ const isProjectScoped = (path: string): boolean =>
  * ID 已经确定了项目，再带一份就多出「两者不一致」这种情况，访问检查也不会核对 ID 属于路径里的那个项目。
  * 和访问检查（`apps/server/src/auth/access-rules.ts` 的 `locatorOf`）认的是同一批。
  */
-export const ID_LOCATED_KINDS: readonly ResourceKind[] = ["scenario", "run", "task", "session"];
+export const ID_LOCATED_KINDS: readonly ResourceKind[] = ["scenario", "run", "task"];
 
 /** 对象 schema 的字段名；不是对象（或套了一层包装也认不出对象）时返回 undefined。 */
 function fieldNames(schema: z.ZodType | undefined): string[] | undefined {
@@ -545,9 +541,9 @@ export function checkDeclarationTables(
 }
 
 /**
- * 只被新建出来（`creates`）、没有自己定位的接口的资源类别：没有路径前缀。会话构建登记和列出都定位到会话（#795）。
+ * 只被新建出来（`creates`）、没有自己定位的接口的资源类别：没有路径前缀。
  */
-export const CREATED_ONLY_KINDS: readonly ResourceKind[] = ["session_build"];
+export const CREATED_ONLY_KINDS: readonly ResourceKind[] = [];
 
 /**
  * 每个资源类别至少有一个路径前缀（加了类别没在 {@link PATH_KINDS} 里写前缀会报错，{@link CREATED_ONLY_KINDS} 除外）。

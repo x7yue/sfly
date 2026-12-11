@@ -71,7 +71,6 @@ import type {
 	RunningTaskView,
 	SavedVersionView,
 	SecretView,
-	SessionBuildListResponse,
 	StoredOrchestrationDocument,
 	TaskIoView,
 	TaskLogFileProblemEvent,
@@ -1311,21 +1310,6 @@ export interface Api {
 			void
 		>;
 	};
-	sessionBuilds: {
-		/**
-		 * `GET /sessions/:id/builds`
-		 *
-		 * 这个会话登记的会话构建（已经回收的不在里面）。会话令牌只能列出自己的会话的。
-		 */
-		list: Endpoint<
-			{
-				params: {
-					id: string;
-				};
-			},
-			SessionBuildListResponse
-		>;
-	};
 	system: {
 		/**
 		 * `GET /health`
@@ -1432,9 +1416,6 @@ export const routes = {
 		list: { method: "GET", path: "/projects/:project/secrets", kind: "endpoint" },
 		set: { method: "PUT", path: "/projects/:project/secrets/:name", kind: "endpoint" },
 		delete: { method: "DELETE", path: "/projects/:project/secrets/:name", kind: "endpoint" },
-	},
-	sessionBuilds: {
-		list: { method: "GET", path: "/sessions/:id/builds", kind: "endpoint" },
 	},
 	system: {
 		health: { method: "GET", path: "/health", kind: "endpoint" },

@@ -83,7 +83,6 @@ import { registerRunRoutes } from "./run-routes.js";
 import { registerRunSummaryRoutes } from "./run-summary-routes.js";
 import { registerSdkRoutes } from "./sdk-routes.js";
 import { registerSecretRoutes } from "./secret-routes.js";
-import { registerSessionBuildRoutes } from "./session-build-routes.js";
 import { registerTokenRoutes } from "./token-routes.js";
 import { registerWebApp, stripApiPrefix, type WebApp } from "./web-app.js";
 
@@ -430,7 +429,6 @@ export function buildHttpApi({
 	registerActionRoutes(app, { actions, sse });
 	registerArtifactRoutes(app, { artifacts, publicHttpUrl: publicConfig.httpUrl });
 	registerPackageRoutes(app, { packages, orchestrations });
-	registerSessionBuildRoutes(app, { packages, sessions });
 	registerSdkRoutes(app, { wheels: sdkWheels, publicConfig, stdIndex });
 	registerClientPackageRoutes(app, { tarballs: clientTarballs, publicConfig });
 	registerAgentBinaryRoutes(app, { binaries: agentBinaries, installScript, publicConfig });

@@ -1,4 +1,4 @@
-// 会话构建能否不改 Agent 和协议（#456）：版本号带本地标签（`0.3.1+s<会话>.<序号>`）的节点包，用现有的 sfly build、
+// 带本地标签的版本能否不改 Agent 和协议（#456）：版本号带本地标签（`0.3.1+local.<序号>`）的节点包，用现有的 sfly build、
 // sfly publish 发布，经现有的派发链路到真实 Agent 上下载、安装、执行；和正式版本交替使用、Agent 重启之后都执行锁定的那个版本。
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,11 +11,11 @@ import { sfly } from "./support/sfly-cli.js";
 import { makeTempDir } from "./support/temp-dir.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
-const PACKAGE = "session-demo";
-const AGENT = "session-agent";
+const PACKAGE = "label-demo";
+const AGENT = "label-agent";
 const RELEASE = "0.3.1";
-const SESSION_1 = "0.3.1+s3f9a.1";
-const SESSION_2 = "0.3.1+s3f9a.2";
+const LABEL_1 = "0.3.1+local.1";
+const LABEL_2 = "0.3.1+local.2";
 
 interface AgentInfo {
 	name: string;
@@ -26,7 +26,7 @@ interface AgentInfo {
 /** 每一步的耗时（毫秒），最后打一行。 */
 const timings: Record<string, number> = {};
 
-describeWithAgent("会话构建：带本地版本标签的节点包经现有链路发布、派发、安装、执行", () => {
+describeWithAgent("本地标签版本：带本地标签的节点包经现有链路发布、派发、安装、执行", () => {
 	let cp: TestControlPlane;
 	let api: ApiClient;
 	let venv: Awaited<ReturnType<typeof createStubVenv>>;
@@ -37,14 +37,14 @@ describeWithAgent("会话构建：带本地版本标签的节点包经现有链�
 	/** 写一个版本的源码（节点返回这个版本自己的标记），sfly build、sfly publish（发布构建好的归档），分别计时。 */
 	const publish = async (version: string) => {
 		const src = join(dir, `src-${version}`);
-		await mkdir(join(src, "src", "session_demo"), { recursive: true });
+		await mkdir(join(src, "src", "label_demo"), { recursive: true });
 		await writeFile(
 			join(src, "pyproject.toml"),
 			`[project]\nname = "${PACKAGE}"\nversion = "${version}"\ndependencies = []\n`,
 		);
-		await writeFile(join(src, "src", "session_demo", "__init__.py"), "");
+		await writeFile(join(src, "src", "label_demo", "__init__.py"), "");
 		await writeFile(
-			join(src, "src", "session_demo", "which.py"),
+			join(src, "src", "label_demo", "which.py"),
 			[
 				"from sfly import Context, node",
 				"",
@@ -99,10 +99,10 @@ describeWithAgent("会话构建：带本地版本标签的节点包经现有链�
 		(await agentInfo()).installed_packages.filter((p) => p.name === PACKAGE);
 
 	beforeAll(async () => {
-		dir = await makeTempDir("sfly-session-build-");
+		dir = await makeTempDir("sfly-local-label-");
 		[cp, venv] = await Promise.all([startTestControlPlane(), createStubVenv({ sdkOnly: true })]);
 		api = new ApiClient(cp);
-		scenario = await api.createOrchestration("会话构建");
+		scenario = await api.createOrchestration("本地标签版本");
 		agent = await startRealAgent({ grpcUrl: cp.grpcUrl, name: AGENT, venv: venv.path });
 	}, 600_000);
 
@@ -115,41 +115,41 @@ describeWithAgent("会话构建：带本地版本标签的节点包经现有链�
 	});
 
 	it("1. 版本号带本地标签的节点包用 sfly build、sfly publish 发布，控制面按原样记下版本号", async () => {
-		await publish(SESSION_1);
+		await publish(LABEL_1);
 		const view = await api.getJson<{ version: string; sha256: string }>(
-			`/projects/default/packages/${PACKAGE}/versions/${encodeURIComponent(SESSION_1)}`,
+			`/projects/default/packages/${PACKAGE}/versions/${encodeURIComponent(LABEL_1)}`,
 		);
-		expect(view.version).toBe(SESSION_1);
+		expect(view.version).toBe(LABEL_1);
 	}, 120_000);
 
 	it("2. 场景锁定它，派发到没有装过它的 Agent：下载、安装、执行成功", async () => {
 		expect(await installed()).toEqual([]);
-		await lock(SESSION_1);
+		await lock(LABEL_1);
 		const { code, attempt, ms } = await runOnce();
-		expect(code).toBe(SESSION_1);
+		expect(code).toBe(LABEL_1);
 		expect(attempt.agent).toBe(AGENT);
-		timings[`运行（要安装 ${SESSION_1}）`] = ms;
-		expect(await installed()).toEqual([{ name: PACKAGE, version: SESSION_1 }]);
-		expect((await agentInfo()).install).toMatchObject({ version: SESSION_1, state: "installed" });
+		timings[`运行（要安装 ${LABEL_1}）`] = ms;
+		expect(await installed()).toEqual([{ name: PACKAGE, version: LABEL_1 }]);
+		expect((await agentInfo()).install).toMatchObject({ version: LABEL_1, state: "installed" });
 
 		// 再跑一次不再安装：这是不装时的基线。
 		const again = await runOnce();
-		expect(again.code).toBe(SESSION_1);
+		expect(again.code).toBe(LABEL_1);
 		timings["运行（已装好）"] = again.ms;
 	}, 240_000);
 
 	it("3. 同一个包再发一个序号更大的标签版本，场景改锁它：Agent 换装新版本，执行的是新代码", async () => {
-		await publish(SESSION_2);
-		await lock(SESSION_2);
+		await publish(LABEL_2);
+		await lock(LABEL_2);
 		const { code, ms } = await runOnce();
-		expect(code).toBe(SESSION_2);
-		timings[`运行（换装 ${SESSION_2}）`] = ms;
-		expect(await installed()).toEqual([{ name: PACKAGE, version: SESSION_2 }]);
+		expect(code).toBe(LABEL_2);
+		timings[`运行（换装 ${LABEL_2}）`] = ms;
+		expect(await installed()).toEqual([{ name: PACKAGE, version: LABEL_2 }]);
 	}, 240_000);
 
 	it("4. 正式版本和标签版本交替使用：每次执行的都是锁定的那个版本的代码", async () => {
 		await publish(RELEASE);
-		for (const [i, version] of [RELEASE, SESSION_1, RELEASE, SESSION_2, SESSION_1].entries()) {
+		for (const [i, version] of [RELEASE, LABEL_1, RELEASE, LABEL_2, LABEL_1].entries()) {
 			await lock(version);
 			const { code, ms } = await runOnce();
 			expect(code, `锁定 ${version}`).toBe(version);
@@ -159,23 +159,23 @@ describeWithAgent("会话构建：带本地版本标签的节点包经现有链�
 	}, 600_000);
 
 	it("5. Agent 重启后上报的已安装版本里标签版本原样出现；锁定它时不重装，换锁别的版本时重装", async () => {
-		// 第 4 步最后锁定、装着的是 SESSION_1。
+		// 第 4 步最后锁定、装着的是 LABEL_1。
 		await agent.close();
 		agent = await startRealAgent({ grpcUrl: cp.grpcUrl, name: AGENT, venv: venv.path });
 		await eventually(async () => expect((await agentInfo()).install).toBeNull());
-		expect(await installed()).toEqual([{ name: PACKAGE, version: SESSION_1 }]);
+		expect(await installed()).toEqual([{ name: PACKAGE, version: LABEL_1 }]);
 
 		const kept = await runOnce();
-		expect(kept.code).toBe(SESSION_1);
+		expect(kept.code).toBe(LABEL_1);
 		timings["运行（重启后已装好）"] = kept.ms;
 		// 这次连接没有装过节点包。
 		expect((await agentInfo()).install).toBeNull();
 
-		await lock(SESSION_2);
+		await lock(LABEL_2);
 		const switched = await runOnce();
-		expect(switched.code).toBe(SESSION_2);
-		timings[`运行（重启后换装 ${SESSION_2}）`] = switched.ms;
-		expect((await agentInfo()).install).toMatchObject({ version: SESSION_2, state: "installed" });
-		expect(await installed()).toEqual([{ name: PACKAGE, version: SESSION_2 }]);
+		expect(switched.code).toBe(LABEL_2);
+		timings[`运行（重启后换装 ${LABEL_2}）`] = switched.ms;
+		expect((await agentInfo()).install).toMatchObject({ version: LABEL_2, state: "installed" });
+		expect(await installed()).toEqual([{ name: PACKAGE, version: LABEL_2 }]);
 	}, 300_000);
 });

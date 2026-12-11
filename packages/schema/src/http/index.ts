@@ -19,7 +19,6 @@ import { runListApi } from "./run-list.js";
 import { runSummaryApi } from "./run-summary.js";
 import { artifactsApi, runsApi } from "./runs.js";
 import { secretsApi } from "./secrets.js";
-import { sessionBuildsApi } from "./session-builds.js";
 import { sdkApi, systemApi } from "./system.js";
 import { tokensApi } from "./tokens.js";
 
@@ -46,7 +45,6 @@ export * from "./run-list.js";
 export * from "./run-summary.js";
 export * from "./runs.js";
 export * from "./secrets.js";
-export * from "./session-builds.js";
 export * from "./system.js";
 export * from "./tokens.js";
 
@@ -71,7 +69,6 @@ export const httpApis = {
 	runs: { ...runListApi, ...runFocusApi, ...runSummaryApi, ...runsApi },
 	sdk: sdkApi,
 	secrets: secretsApi,
-	sessionBuilds: sessionBuildsApi,
 	system: systemApi,
 	tokens: tokensApi,
 	users: usersApi,

@@ -51,8 +51,6 @@ async function registeredAgents(db: Db | Tx, project: ProjectId): Promise<Set<st
 /**
  * 文档的全部静态检查（结构、包版本锁定、引用、输入，「Agent」类型的输入选的是已注册的 Agent，
  * 「飞书机器人」类型的输入选的是已登记的飞书机器人，没有已移除种类的节点），规则与画布共用（@sfly/orchestration）。
- * `project` 是场景所在的项目：包和 Agent 都只在它的范围里找（包还有公共项目的）。`session` 是这份文档（场景版本）属于的会话：
- * 锁定的会话构建只在是这个会话的、会话没结束时找得到（#795，`BuildScope`）；不属于会话的是 null。
  * `project` 是场景所在的项目：包和 Agent 都只在它的范围里找（包还有公共项目的）。
  * `db` 由调用方传：在事务里检查时传事务对象。查询一条接一条地执行（同一个事务的连接上不并发查询）。
  */

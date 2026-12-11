@@ -269,17 +269,5 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 					</span>
 				</>
 			);
-						bot(done.item_name)
-					) : (
-						<> {agent(done.item_name)}</>
-					)}
-				</>
-			);
-		case "session_build_registered":
-			return (
-				<>
-					在{session(done.title)}下登记了会话构建{" "}
-					<span className="font-mono">
-						<MemberText field="package.name" text={done.name} /> {login(done.version)}
 	}
 }

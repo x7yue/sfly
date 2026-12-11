@@ -57,8 +57,6 @@ export interface PreflightProblem {
 /**
  * 预检读哪个数据库由调用方传：触发准入（trigger-admission.ts）在事务里调用，传事务对象（#380：预检另从连接池取连接，会和等锁的写入互相等死）。
  * `project` 是场景所在的项目：包（本项目的和公共项目的）和 Agent（只有本项目的）都在这个范围里找，别的项目的当作不存在。
- * 预检和参数检查读库都是一条接一条地执行，不并发。`session` 是这个场景版本属于的会话（`orchestration_versions.session_id`）：
- * 锁定的会话构建只在是这个会话的、会话没结束时找得到（#795），不属于会话的是 null。
  * 预检和参数检查读库都是一条接一条地执行，不并发。
  */
 export type Preflight = (

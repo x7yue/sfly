@@ -54,7 +54,6 @@ describe("触发运行：遇到别的写没有做完时明确结束", () => {
 				for each row execute function probe_record()`,
 		);
 		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 4 });
-			scopes: ["read", "run", "edit", "session_build"],
 		scenarioId = await new ApiClient(cp).orchestrationWith(DOCUMENT, "接口巡检");
 	}, 60_000);
 	afterAll(async () => {

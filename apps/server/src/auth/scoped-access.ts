@@ -116,7 +116,6 @@ export async function checkScoped(
 	// 只有人能做的写（`writeNeedsPerson`，范围表里的 `humanOnly`，ADR 0032）：范围够也不行。只有登录和个人令牌算人，
 	// 别的凭据一律拒绝：项目令牌没有用户；以后新种类的凭据默认也不行。
 	if (writeNeedsPerson(route) && principal.kind !== "login" && principal.kind !== "personal") {
-	// （读会话、事件、登记和列出会话构建），路径里的会话不是令牌所属的会话时拒绝。读也拦：同一个项目里别的会话的对话和会话构建
 		// 说明按「是什么凭据」写准：项目令牌是服务账号。
 		return denied(403, "forbidden", "项目令牌不能做这件事：它只有人能做（登录的用户或个人令牌）");
 	}

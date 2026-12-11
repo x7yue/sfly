@@ -2923,20 +2923,6 @@ export interface SecretView {
 	used_by: SecretUse[];
 }
 
-export interface SessionBuildListResponse {
-	/** 按登记时间从新到旧。 */
-	builds: SessionBuildView[];
-}
-
-/** 一个会话构建。 */
-export interface SessionBuildView {
-	name: string;
-	version: string;
-	sha256: string;
-	size: number;
-	registered_at: Timestamp;
-}
-
 /**
  * 改一个节点的一个字段：`field` 是 SETTABLE_NODE_FIELDS 之一或 `inputs.<输入名>`；`value` 不写就是去掉这个字段，
  * 去掉的字段按没有写处理（`always` 为 false、Agent 用场景的默认 Agent）；写 null 就是 null（输入可以是 null）。

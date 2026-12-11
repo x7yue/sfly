@@ -51,7 +51,6 @@ export const ADMIN_DONE_BY_ROUTE = {
 	"DELETE /projects/:project/feishu-bots/:name": ["feishu_bot_removed"],
 	"POST /projects/:project/feishu-bots/:name/test": ["feishu_bot_tested"],
 	"POST /projects/:project/packages": ["package_published"],
-	"POST /sessions/:id/builds": ["session_build_registered"],
 } as const satisfies Record<string, readonly AdminDoneKind[]>;
 
 /** 属于项目、但平台管理员走不到（访问检查不会为它记平台管理员的操作）的写接口，值是原因。 */

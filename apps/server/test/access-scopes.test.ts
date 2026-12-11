@@ -78,8 +78,6 @@ const WRITE_ROUTES: Record<string, Scope | null> = {
 	"DELETE /projects/:project/secrets/:name": "manage",
 	// 上传产物（任务，写）→ 不给人和程序：只有 Agent 凭据，限派给这台 Agent 的任务
 	"PUT /tasks/:id/artifacts/*": null,
-	// 登记会话构建（会话，写，creates: session_build）：会话只被读，新建的是会话构建 → 会话构建（ADR 0029 范围表，#795）
-	"POST /sessions/:id/builds": "session_build",
 };
 
 /**
@@ -162,7 +160,7 @@ describe("范围表：接口 × 范围", () => {
 describe("角色是固定的一组范围（ADR 0029 的表）", () => {
 	it("只读只有读；编辑者没有管理；项目管理员全有；平台管理员和项目管理员一样", () => {
 		expect(ROLE_SCOPES.read_only).toEqual(["read"]);
-		expect(ROLE_SCOPES.editor).toEqual(["read", "run", "edit", "session_build", "publish"]);
+		expect(ROLE_SCOPES.editor).toEqual(["read", "run", "edit", "publish"]);
 		expect([...ROLE_SCOPES.project_admin].sort()).toEqual([...SCOPES].sort());
 		expect([...PLATFORM_ADMIN_SCOPES]).toEqual([...ROLE_SCOPES.project_admin]);
 	});
@@ -228,7 +226,6 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 	});
 
 	it("看写落在哪一类上（和范围同一个取法）：声明了 creates 的看 creates，定位到的那个只被读（#795，ADR 0029「一处检查」）", () => {
-		expect(writeNeedsPerson(writeOf("session", "session_build"))).toBe(false);
 		expect(writeNeedsPerson(writeOf("scenario", "dev_agent"))).toBe(true);
 		expect(writeNeedsPerson(writeOf("dev_agent", "scenario"))).toBe(false);
 		expect(writeNeedsPerson(writeOf("scenario", "run"))).toBe(false);

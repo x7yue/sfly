@@ -13,11 +13,10 @@
 // 没有用「只有 SELECT 权限的数据库角色」：控制面启动时要迁移，运行时后台有周期扫描和清理，用只读角色它起不来、
 // 也没法区分是哪个请求出的错；请求前后比较的办法不改控制面，还看得见「写回同样的值」「取了序列号」和「写了文件」。
 // 覆盖范围和做不到的见 PR 说明。
-import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { httpContract, NON_GET_READS, type RouteDef, sessionBuildTag } from "@sfly/schema";
+import { httpContract, NON_GET_READS, type RouteDef } from "@sfly/schema";
 import Ajv2020 from "ajv/dist/2020.js";
 import { strToU8 } from "fflate";
 import pg from "pg";
@@ -951,10 +950,6 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 	try {
 		await seedAdminActions(admin, checked);
 	} finally {
-		await db.end();
-	}
-	// 这个会话的一个会话构建（#795）：会话构建的列表非空。
-	const build = `1.0.0+${sessionBuildTag(sessionId)}.1`;
 		await admin.end();
 	}
 	const docs = await api.getJson<{ pages: Array<{ slug: string }> }>("/docs");

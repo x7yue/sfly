@@ -56,8 +56,6 @@ export const ID_PARAM_VALUES = {
 	agent: (v) => v.credential,
 	dev_agent: () => null,
 	feishu_bot: () => null,
-	// 会话构建没有自己定位的接口（登记、列出都定位到会话）。
-	session_build: () => null,
 	system: () => null,
 	account: () => null,
 } as const satisfies Record<ResourceKind, (victim: Victim) => string | null>;
@@ -73,7 +71,6 @@ export const NAME_PARAM_VALUES = {
 	agent: (v) => v.agent,
 	dev_agent: (v) => v.agent,
 	feishu_bot: (v) => v.bot,
-	session_build: () => null,
 	system: () => null,
 	account: () => null,
 } as const satisfies Record<ResourceKind, (victim: Victim) => string | null>;

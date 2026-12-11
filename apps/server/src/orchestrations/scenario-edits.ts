@@ -14,7 +14,6 @@ import {
 	DEV_VERSION,
 	type EditOperation,
 	type EditOperationProblem,
-	isSessionBuildOf,
 	lockedVersion,
 	OrchestrationDocument,
 	removedNodesIn,
@@ -59,8 +58,6 @@ export async function prepareEdits(
 	orchestrations: OrchestrationStore,
 	orchestrationId: string,
 	operations: readonly EditOperation[],
-	/** 编辑的人所在的会话：保存出来的版本属于它，这个会话的会话构建也找得到（#795）。 */
-	session: string | null,
 	baseVersion: number | undefined,
 ): Promise<PreparedEdits> {
 	const head = await orchestrations.head(orchestrationId);
@@ -129,8 +126,7 @@ export async function editContext(
 	// 本项目在线的 Agent 加载着的开发包：没锁定时默认用 dev 的依据，也是包名写错时的线索（不列出别的项目的包名）。
 	const devLoaded = (name: string) =>
 		projectAgents.some((r) => r.status === "online" && r.devNames.includes(name));
-	// 这个场景读得到的已发布版本（版本写错时列出来）。会话构建不算（不进默认版本，#795），
-	// 这个会话的会话构建只在锁定、加节点时写明了版本才查。
+	// 这个场景读得到的已发布版本（版本写错时列出来）。
 	const published = (await buildPackageNamesQuery(db, projects)).map((row) => row.name);
 	const windows: string[][] = [];
 	for (const name of names) {
@@ -177,11 +173,9 @@ export async function editContext(
 				if (types) catalog.set(packageKey(name, version), types);
 				continue;
 			}
-			const found =
-				(await isPublished(db, projects, name, version)) ||
-				(session !== null && isSessionBuildOf(version, session))
-					? await findPackageVersion(db, project, name, version, { session })
-					: undefined;
+			const found = (await isPublished(db, projects, name, version))
+				? await findPackageVersion(db, project, name, version)
+				: undefined;
 			catalog.set(packageKey(name, version), found ? found.metadata.nodes : null);
 		}
 	}
