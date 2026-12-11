@@ -28,7 +28,19 @@ build=1
 cd "$REPO"
 psql "$ADMIN_URL" -qc 'SELECT 1' >/dev/null 2>&1 || {
 	# 只打印主机和库名：DATABASE_URL 可能是用户设的、带真实密码，不能原样写进终端和日志。
-	safe_url=$(python3 -c 'import sys,urllib.parse as u; p=u.urlparse(sys.argv[1]); print(p._replace(netloc=p.netloc.rsplit("@",1)[-1]).geturl())' "$ADMIN_URL")
+	# 不是 URL 形式（psql 的 conninfo 串）或解析不了时整串都可能含密码，只给固定话术。
+	safe_url=$(python3 -c '
+import sys, urllib.parse as u
+try:
+    p = u.urlparse(sys.argv[1])
+except ValueError:
+    print("<DATABASE_URL 无法解析，已隐藏>")
+    sys.exit()
+if not p.netloc:
+    print("<DATABASE_URL 不是 URL 形式，已隐藏>")
+    sys.exit()
+print(p._replace(netloc=p.netloc.rsplit("@", 1)[-1]).geturl())
+' "$ADMIN_URL" 2>/dev/null) || safe_url='<DATABASE_URL 无法解析，已隐藏>'
 	cat >&2 <<EOF
 [up] 连不上 PostgreSQL（${safe_url}）。先启动一个，或用 DATABASE_URL 指向已有的库：
     docker run -d --name sfly-pg -e POSTGRES_USER=sfly -e POSTGRES_PASSWORD=sfly -e POSTGRES_DB=sfly -p 5432:5432 postgres:18
