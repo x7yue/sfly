@@ -220,7 +220,7 @@ describe("令牌", () => {
 		).toBe(0);
 	});
 
-	it("种类只能是个人、项目、会话、任务；哈希唯一；项目和用户必须存在", async () => {
+	it("种类只能是个人、项目、任务；哈希唯一；项目和用户必须存在", async () => {
 		const owner = await user();
 		await expect(insert({ kind: "agent", user: owner })).rejects.toThrow(/api_tokens_kind/);
 		const hash = hex();

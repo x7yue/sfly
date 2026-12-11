@@ -1,6 +1,6 @@
 // 历史运行的后台迁移（#503）第 2 轮补上的保证：指标的标签也打码（打码之后重名的序列分开）；没有声明 secret 的运行照样按令牌的格式打码；
 // 读的一方在迁移提交的前后读到的不会是「原文 + 已打码的标记」；迟到的通知不会把上报的内容写进任务日志；日志重写失败重做时从同一份原文
-// 打码（值是一个星号也不会越打越长），残行照样打码，留下的原文件会被删掉；0048 记下的「已离手」不算数，等 Agent 真正交还。值都是假值。
+// 打码（值是一个星号也不会越打越长），残行照样打码，留下的原文件会被删掉；0040 记下的「已离手」不算数，等 Agent 真正交还。值都是假值。
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SecretMigrationView } from "@sfly/schema";
@@ -390,21 +390,21 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 		});
 	});
 
-	it("0048 记下的「已离手」不算数：升级之后要等 Agent 重连时 Hello 没再列出这次尝试，才迁移", async () => {
+	it("0040 记下的「已离手」不算数：升级之后要等 Agent 重连时 Hello 没再列出这次尝试，才迁移", async () => {
 		await start();
 		const { runId } = await finishedHistoryRun(api, agent);
-		// 升级之前的样子：0048 把派发过的尝试都记成了已离手（这次 Agent 确实交还了，但控制面分不出来）。
+		// 升级之前的样子：0040 把派发过的尝试都记成了已离手（这次 Agent 确实交还了，但控制面分不出来）。
 		await query(
 			"update tasks set released_at = coalesce(ended_at, queued_at) where run_id = $1 and lease_expires_at is not null",
 			[runId],
 		);
 		await agent.disconnect();
-		// 升级：停机期间执行迁移 0063 的 SQL（测试库已经按全部迁移建好，这里单独再执行一遍它，等于从 0058 升级上来）。
+		// 升级：停机期间执行迁移 0051 的 SQL（测试库已经按全部迁移建好，这里单独再执行一遍它，等于从一个还没有这条迁移的库升级上来）。
 		const upgrade = await readFile(join(defaultMigrationsDir, "0051_history_releases.sql"), "utf8");
 		await cp.restart(async () => {
 			await query(upgrade);
 		});
-		// 升级（0063）撤回了这些标记：Agent 还没重连，不知道它交没交还，不迁移。
+		// 升级（0051）撤回了这些标记：Agent 还没重连，不知道它交没交还，不迁移。
 		await cp.current.historyRuns.sweep();
 		expect(await masked(runId)).toBe(false);
 		// Agent 重连，Hello 里没有这些尝试：记下离手，下一轮迁移。
@@ -424,7 +424,7 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 	it("撤回的「已离手」只影响迁移的时机：不占 Agent 的槽位、不挡派发、不重发取消；进度里写明在等哪台 Agent", async () => {
 		await start(2);
 		const { runId } = await finishedHistoryRun(api, agent);
-		// 0063 撤回之后的样子：两次尝试都还没记下离手（Agent 没重连、结果也没再 Ack）。
+		// 0051 撤回之后的样子：两次尝试都还没记下离手（Agent 没重连、结果也没再 Ack）。
 		await query(
 			"update tasks set released_at = null where run_id = $1 and lease_expires_at is not null",
 			[runId],

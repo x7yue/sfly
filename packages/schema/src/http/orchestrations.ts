@@ -508,7 +508,7 @@ export const orchestrationsApi = {
 	list: endpoint({
 		method: "GET",
 		path: "/projects/:project/orchestrations",
-		summary: "列出场景，可按名称、状态、Agent、建它的会话筛选",
+		summary: "列出场景，可按名称、状态、Agent 筛选",
 		effect: "read",
 		resource: { kind: "scenario", target: "collection" },
 		client: true,

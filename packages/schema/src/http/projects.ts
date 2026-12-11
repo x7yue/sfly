@@ -80,7 +80,7 @@ const MemberParams = z.object({ project: z.string().min(1), login_name: LoginNam
  * 属于项目的每个写接口都有它记的种类（控制面的 `ADMIN_DONE_BY_ROUTE`，平台管理员走不到的接口写明原因放行）；
  * 这之前的记录、没做成的（4xx）、结果未知的、写的和原来一样（幂等成功、实际什么都没改：改了等于没改的 `edits`、同名同值的修改、
  * 已经归档的再归档、已经吊销的再吊销、已经勾上的再勾……）是 null，页面照旧显示接口和资源。
- * 名称（场景名、预设名、会话标题……）是写下时的样子，之后改名不跟着变。
+ * 名称（场景名、预设名……）是写下时的样子，之后改名不跟着变。
  */
 const ScenarioOf = { scenario_id: z.string(), scenario_name: z.string() };
 export const AdminActionDone = z.discriminatedUnion("kind", [

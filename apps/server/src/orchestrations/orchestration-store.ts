@@ -267,14 +267,6 @@ export class OrchestrationStore {
 		return cleared?.kind === "reject" ? this.#sizer.issue(cleared, "save").message : undefined;
 	}
 
-	/** 这份文档恢复为新版本会不会因为大小被拒（待批准摘要用）。 */
-	async exceedsSize(orchestrationId: string, document: object): Promise<boolean> {
-		const cleared = await this.#sizer.clearDocument(document, "restore", () =>
-			this.#headOf(orchestrationId),
-		);
-		return cleared?.kind === "reject";
-	}
-
 	/** 版本冲突时的结果：场景不存在时 not_found。 */
 	async #conflictOf(
 		id: string,

@@ -112,7 +112,7 @@ export async function sweepNonGetReads(
 
 /**
  * 连上的流怎么证明读到了内容：`waitFor` 给每条连上的流一个等待标记——**这条流自己的业务内容**（节点写出的、已经打码的文字，
- * 运行视图里打码的参数，会话里的事件……），等到它出现才检查。没有出口：标记是空的直接报错（每条流第一条都是控制面时间，
+ * 运行视图里打码的参数……），等到它出现才检查。没有出口：标记是空的直接报错（每条流第一条都是控制面时间，
  * 不等内容就等于什么都没查），流里没有内容的，先给它造内容。
  */
 export interface StreamContent {
@@ -149,7 +149,7 @@ export async function sweepStreams(
 		try {
 			// 每条流连上时先发一条控制面时间，运行和任务的流接着发当前状态。
 			await eventually(() => expect(sse.received.length).toBeGreaterThan(0));
-			// 带内容的事件（日志的行、动作、运行视图、会话的事件）在第一条之后才到：等到这条流自己的业务内容出现才检查。
+			// 带内容的事件（日志的行、动作、运行视图）在第一条之后才到：等到这条流自己的业务内容出现才检查。
 			const marker = options.waitFor(path);
 			if (marker === "") {
 				throw new Error(

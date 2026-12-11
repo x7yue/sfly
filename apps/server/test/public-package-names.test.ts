@@ -18,7 +18,7 @@ import { createTestDatabase, type TestDatabase } from "./support/test-database.j
 
 const OTHER = "other-team" as ProjectId;
 const AT = "2026-01-01T00:00:00Z";
-/** 加这条迁移之前的最后一个迁移（0044）。 */
+/** 加这条迁移之前的最后一个迁移（0037）。 */
 const LAST_BEFORE = 36;
 
 const archive = (name: string, version: string) =>

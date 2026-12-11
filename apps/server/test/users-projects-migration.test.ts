@@ -1,4 +1,4 @@
-// 用户与项目的第一次迁移（0032，ADR 0029，规格 #487）：在一份带有存量数据的库（升级前的 0000–0031）上执行，
+// 用户与项目的第一次迁移（0031，ADR 0029，规格 #487）：在一份带有存量数据的库（升级前的 0000–0030）上执行，
 // 现有数据全部落在默认项目里，已发布的标准节点包版本落在公共项目里，运行的项目和它的场景一致；迁移要能重复执行。
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -81,7 +81,7 @@ async function seedLegacyData(client: pg.Client) {
 	);
 }
 
-describe("第一次迁移：用户与项目（0032，升级前已有数据的库）", () => {
+describe("第一次迁移：用户与项目（0031，升级前已有数据的库）", () => {
 	let testDb: TestDatabase;
 	let client: pg.Client | undefined;
 	let before: string;

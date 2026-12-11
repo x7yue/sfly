@@ -1145,11 +1145,7 @@ export interface Api {
 				packages: Record<string, string>;
 				/** 最新版本引用的 Agent、在线状态与是否在准备环境，默认 Agent 在前；没有版本时为空。 */
 				agents: PreflightAgent[];
-				/**
-				 * 场景的运行预设，按名称排序（与 presetsApi.list 相同），`status` 对照这次检查用的最新版本。
-				 * 读预检的是不解析 secret 参数的会话（没勾选「联调时可以使用项目密钥」）时，按它触发时实际用的值给出：预设里按 secret 对待的值
-				 * 不列出、不固定（请求里可以给它值），`status` 也按去掉之后的值。
-				 */
+				/** 场景的运行预设，按名称排序（与 presetsApi.list 相同），`status` 对照这次检查用的最新版本。 */
 				presets: PresetView[];
 			}
 		>;

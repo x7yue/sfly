@@ -1,4 +1,4 @@
-// SSE 流的 `drained()`：写出去的数据还没被对端读走时，调用方等到它读走再写下一批（会话事件流的补发用它，
+// SSE 流的 `drained()`：写出去的数据还没被对端读走时，调用方等到它读走再写下一批（运行事件流的补发用它，
 // 慢客户端不会让整段历史堆在服务端的内存里）。真的 HTTP 连接：客户端暂停读取，服务端一直写到内核缓冲区写满。
 import http from "node:http";
 import type { AddressInfo } from "node:net";

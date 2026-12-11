@@ -1,6 +1,6 @@
 // 触发请求引用项目密钥（#503 的第 2 个 PR 的前一半，ADR 0029「密钥」）：运行里只记引用，派发时从项目密钥取当时的值（重试时密钥已被替换
 // 就拿新值，新旧两个值都打码）；密钥被删掉之后的派发以配置错误失败；运行结束、副本删除之后整个库里没有原值的明文。
-// 会话没勾选「联调时可以使用项目密钥」时不能引用（#497）。值都是明显的假值。
+// 值都是明显的假值。
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";

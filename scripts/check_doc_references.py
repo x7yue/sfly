@@ -22,7 +22,7 @@
    写的包的 script；`sfly <命令> <子命令>` 不在命令行的子命令表里（`sdk/python/src` 的
    `sfly.cli.build_parser()`）。规则在 scripts/doc_commands.py。放行时引用原文写报错里的命令原文。
 6. README、docs/ARCHITECTURE.md、docs/guide/、apps/*/README.md、evals/**/README.md 里手写的
-   「方法 + 路径」（`POST /runs/:id/cancel`）不在控制面的契约和助手服务的路由里（规则在
+   「方法 + 路径」（`POST /runs/:id/cancel`）不在控制面的契约里（规则在
    scripts/doc_routes.py）。放行时引用原文写报错里的「方法 路径」。
 7. 代码和文档里 `biome-ignore lint/plugin/<名称>` 指的规则要有 `biome-plugins/<名称>.grit`。
    规则按文件名认：改名之后这些注释什么都不拦，也不会报错。不能放行。

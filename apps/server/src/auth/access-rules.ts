@@ -50,7 +50,7 @@ export function locatorOf(
 	}
 }
 
-/** 属于项目的资源类别（场景、运行、任务、会话、节点包、Agent、飞书机器人）：路径带项目、列表与新建、按名字或按 ID 定位。 */
+/** 属于项目的资源类别（场景、运行、任务、节点包、Agent、飞书机器人）：路径带项目、列表与新建、按名字或按 ID 定位。 */
 function locatorOfScoped(
 	def: Pick<RouteDef, "path"> & { query?: z.ZodType | undefined },
 	kind: "scenario" | "run" | "task" | "package" | "agent" | "dev_agent" | "feishu_bot",

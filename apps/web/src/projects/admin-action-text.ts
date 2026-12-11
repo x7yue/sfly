@@ -12,7 +12,6 @@ const RESOURCE_KIND_LABEL: Record<string, string> = {
 	scenario: "场景",
 	run: "运行",
 	task: "任务",
-	session: "会话",
 	agent: "Agent",
 	package: "节点包",
 	feishu_bot: "飞书机器人",

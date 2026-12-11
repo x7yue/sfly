@@ -46,9 +46,6 @@ class Route:
     creates: str | None
     creates_label: str | None
     removes: bool
-    # 会话令牌越权时可以变成待批准的操作的是哪一种（#496，清单里的 `approvable`）；没有时为 None。
-    # 只有这样的接口回 HTTP 202 才是待批准的操作（`client.py`）。
-    approvable: str | None
     content_type: str | None
     params: dict[str, Any] | None
     query: dict[str, Any] | None
@@ -81,7 +78,6 @@ class Route:
             creates=creates,
             creates_label=(resource_kinds or {}).get(creates, creates) if creates else None,
             removes=bool(entry.get("removes", False)),
-            approvable=entry.get("approvable"),
             content_type=entry.get("content_type"),
             params=entry.get("params"),
             query=entry.get("query"),
@@ -108,8 +104,6 @@ class Route:
             entry["creates"] = self.creates
         if self.removes:
             entry["removes"] = True
-        if self.approvable:
-            entry["approvable"] = self.approvable
         if self.content_type:
             entry["content_type"] = self.content_type
         for name in ("params", "query", "body", "response", "events"):

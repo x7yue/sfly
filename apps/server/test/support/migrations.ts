@@ -180,7 +180,7 @@ const STARTUP_TABLES: StartupStub[] = [
 	},
 	{
 		// 飞书机器人的 Webhook 地址密文：启动时看库里有没有加密过的地址、把明文搬成密文（`feishu/webhook-vault.ts`，#503；
-		// 搬的时候读项目和名字）。有 `feishu_bots` 的目录补一列（0032 之前的目录还补上项目这一列），更早的目录补一张只有这几列的表。
+		// 搬的时候读项目和名字）。有 `feishu_bots` 的目录补一列（0031 之前的目录还补上项目这一列），更早的目录补一张只有这几列的表。
 		migration: "0050_feishu_webhook_sealed",
 		stubbed: `select coalesce(obj_description(to_regclass('public.feishu_bots'), 'pg_class') = '${STUB_MARK}'
 			or col_description(to_regclass('public.feishu_bots'),
