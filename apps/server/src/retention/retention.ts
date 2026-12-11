@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
+import { isLockTimeout } from "../db/lock-timeout.js";
 import {
 	apiTokens,
 	artifacts,
@@ -14,7 +15,6 @@ import {
 	tasks,
 } from "../db/schema.js";
 import { runVaults } from "../db/vault-schema.js";
-import { isLockTimeout } from "../sessions/session-store.js";
 
 /** 日志和产物的默认保留期：30 天。 */
 const DEFAULT_RETENTION_DAYS = 30;

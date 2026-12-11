@@ -313,9 +313,6 @@ export const PROJECTS = {
 		"平台管理员在每个项目里都有项目管理员的权限。他不是这个项目的成员时做的写操作，和他的角色不够、靠平台管理员的权限做的写操作，都记在这里，项目里的人都能看。他的角色本来就够的写、所有的读不记。",
 } as const;
 
-/** 会话的文案在 `lib/session-copy.ts`（#542），这里再导出。 */
-export { SESSION } from "./session-copy";
-
 /**
  * 令牌页（ADR 0029「凭据」，术语见 GLOSSARY「令牌」）。范围的中文名在契约里（`SCOPE_LABELS`），这里是每个范围一句话的说明：
  * 签发时让人知道勾了它能做什么，写法和 ADR 0029 的范围表一致。
@@ -324,7 +321,6 @@ export const TOKEN_SCOPE_HELP = {
 	read: "查看项目里的一切",
 	run: "触发、取消运行",
 	edit: "编辑场景、版本和场景设置",
-	session_build: "登记会话构建",
 	publish: "发布节点包的正式版本",
 	manage: "管理成员、令牌、Agent 和飞书机器人",
 } as const satisfies Record<Scope, string>;

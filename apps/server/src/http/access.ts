@@ -1,10 +1,8 @@
 // 访问检查接进 Fastify（ADR 0029「一处检查」）：检查本身在 src/auth/access-guard.ts，不依赖 Fastify；
 // 这里把它装到应用上，契约路由的注册入口（contract-route.ts 的 `register`）在每个请求进处理函数之前调用它。
 
-import type { ApprovableKind } from "@sfly/schema";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Access, AccessGuard } from "../auth/access-guard.js";
-import type { PendingOperations } from "../pending-operations/pending-operations.js";
 
 declare module "fastify" {
 	interface FastifyInstance {
@@ -12,17 +10,10 @@ declare module "fastify" {
 		accessGuard: AccessGuard | null;
 		/** 公开地址（`SFLY_PUBLIC_URL`）是 https：登录 Cookie 加 Secure。 */
 		publicHttps: boolean;
-		/** 待批准的操作（#496）：会话令牌越权、可以批准的请求存到这里；没有装时照旧 403。 */
-		pendingOperations: PendingOperations | null;
 	}
 	interface FastifyRequest {
 		/** 通过检查的凭据；不带凭据、带共享令牌（照旧放行）、不属于项目的接口为 null。 */
 		access: Access | null;
-		/**
-		 * 会话令牌越权、可以批准（#496）：访问检查不拒绝，校验请求之后存成待批准的操作、返回 202（`contract-route.ts`），
-		 * 处理函数不执行。其余请求为 null。
-		 */
-		pendingApproval: { kind: ApprovableKind; reason: string } | null;
 	}
 }
 
@@ -37,8 +28,6 @@ export function installAccessGuard(
 	app.decorate("accessGuard", guard);
 	app.decorate("publicHttps", options.publicHttps);
 	app.decorateRequest("access", null);
-	app.decorateRequest("pendingApproval", null);
-	app.decorate("pendingOperations", null);
 }
 
 /**

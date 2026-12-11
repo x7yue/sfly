@@ -2,11 +2,8 @@
 
 查 `README.md`、`docs/ARCHITECTURE.md`、`docs/guide/`、`apps/*/README.md`、`evals/**/README.md`
 的正文和代码块；不查 `docs/adr`、`docs/research`、`docs/perf`（历史记录）。
-对照两份清单，都从代码里取，不手抄：
-
-- 控制面的契约：`sdk/python/src/sfly/schemas/routes.json`（由契约生成，`pnpm gen:check` 守着它
-  和契约一致；控制面注册的每条路由都要经契约，SSE 和下载也在里面）；
-- 助手服务的路由：`packages/schema/src/assistant-protocol.ts` 的 `ASSISTANT_ROUTES`。
+对照的清单从代码里取，不手抄：控制面的契约 `sdk/python/src/sfly/schemas/routes.json`（由契约生成，
+`pnpm gen:check` 守着它和契约一致；控制面注册的每条路由都要经契约，SSE 和下载也在里面）。
 
 按段比：`:参数`、`<占位>`（里面可以有空格）、`{参数}` 都当通配；`…` 当「后面还有几段」；
 查询参数（`?` 之后）不比；`HEAD` 按 `GET` 比。
@@ -20,14 +17,12 @@ import re
 from collections.abc import Callable, Iterable
 
 CONTRACT = "sdk/python/src/sfly/schemas/routes.json"
-ASSISTANT = "packages/schema/src/assistant-protocol.ts"
 DOCS = re.compile(
     r"^(?:README\.md|docs/ARCHITECTURE\.md|docs/guide/.+|apps/[^/]+/README\.md|evals/(?:.+/)?README\.md)$"
 )
 METHODS = "GET|POST|PUT|PATCH|DELETE|HEAD"
 # 路径：`/` 开头，到空白、反引号、引号、中文标点为止；`<…>` 占位里可以有空格。
 ROUTE = re.compile(rf"(?<![\w-])({METHODS}) (/(?:<[^>\n]*>|[^\s`'\"<>()（）,，。、；;|])*)")
-ASSISTANT_LIST = re.compile(r"export const ASSISTANT_ROUTES = \[(.*?)\]", re.DOTALL)
 
 
 def is_checked(path: str) -> bool:
@@ -35,14 +30,8 @@ def is_checked(path: str) -> bool:
 
 
 def load_routes(read: Callable[[str], str]) -> list[str]:
-    """两份清单里的全部路由，写成 `方法 路径`。"""
-    routes = [f"{r['method']} {r['path']}" for r in json.loads(read(CONTRACT))["routes"]]
-    listed = ASSISTANT_LIST.search(read(ASSISTANT))
-    if listed is None:
-        raise ValueError(
-            f"{ASSISTANT} 里没有 ASSISTANT_ROUTES：改了写法要同步 scripts/doc_routes.py"
-        )
-    return routes + re.findall(r'"([A-Z]+ /[^"]*)"', listed.group(1))
+    """清单里的全部路由，写成 `方法 路径`。"""
+    return [f"{r['method']} {r['path']}" for r in json.loads(read(CONTRACT))["routes"]]
 
 
 def segments(path: str) -> list[str]:
@@ -80,6 +69,6 @@ def check_line(routes: list[str], line: str) -> Iterable[tuple[str, str, list[st
         hints = [f"是不是 {g}？" for g in dict.fromkeys(moved + close)][:3]
         yield (
             written,
-            f"`{written}` 不在控制面的契约里，也不是助手服务的路由（{CONTRACT}、{ASSISTANT}）",
+            f"`{written}` 不在控制面的契约里（{CONTRACT}）",
             hints,
         )

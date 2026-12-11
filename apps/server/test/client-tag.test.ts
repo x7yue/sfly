@@ -2,7 +2,7 @@
 // 记在触发的运行、取消请求和保存的场景版本上，接口返回；只是标注，不影响触发人。
 import { cp as copy, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { orchestrationsApi, runListApi, runsApi, settledSchema } from "@sfly/schema";
+import { orchestrationsApi, runListApi, runsApi } from "@sfly/schema";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultMigrationsDir } from "../src/db/database.js";
@@ -58,7 +58,7 @@ describe("经哪个 AI 编程助手", () => {
 	const trigger = async (scenario: string, client?: string) => {
 		const res = await write(`/orchestrations/${scenario}/runs`, { params: {} }, client);
 		expect(res.status, await res.clone().text()).toBe(201);
-		return settledSchema(runsApi.trigger.response).parse(await res.json());
+		return runsApi.trigger.response.parse(await res.json());
 	};
 
 	const save = async (scenario: string, base: number, client?: string) => {
@@ -68,7 +68,7 @@ describe("经哪个 AI 编程助手", () => {
 			client,
 		);
 		expect(res.status, await res.clone().text()).toBe(201);
-		return settledSchema(orchestrationsApi.saveVersion.response).parse(await res.json());
+		return orchestrationsApi.saveVersion.response.parse(await res.json());
 	};
 
 	it("带 agent/claude-code 触发运行：触发的响应、运行详情和两个运行列表都返回 claude-code，触发人不变", async () => {
@@ -218,9 +218,7 @@ describe("经哪个 AI 编程助手", () => {
 
 		const restored = await write(`/orchestrations/${scenario}/versions/1/restore`, {}, CODEX);
 		expect(restored.status, await restored.clone().text()).toBe(201);
-		expect(
-			settledSchema(orchestrationsApi.restoreVersion.response).parse(await restored.json()),
-		).toMatchObject({
+		expect(orchestrationsApi.restoreVersion.response.parse(await restored.json())).toMatchObject({
 			number: 3,
 			author_via: "codex",
 		});

@@ -55,7 +55,7 @@ export interface TicketClaims {
 	project: string;
 	/** 被调用的 Agent 名称。 */
 	audience: string;
-	/** 调用方：`agent:<名称>`、`session:<会话 id>`、`admin:<系统用户>`。 */
+	/** 调用方：`agent:<名称>`、`admin:<系统用户>`。 */
 	subject: string;
 	task?: { id: string; attempt: number };
 	expiresAt: Date;
@@ -273,25 +273,6 @@ export class PeerTickets {
 			now,
 		);
 	}
-}
-
-/** 会话的一轮调用工作台用的票据（助手服务和 pi 的扩展带着它），和这一轮的会话令牌一样长（`SESSION_TOKEN_TTL_MS`）。 */
-export function sessionTicket(
-	tickets: Pick<PeerTickets, "sign">,
-	session: { id: string; projectId: string },
-	workbench: string,
-	ttlMs: number,
-	now: Date,
-): string {
-	return tickets.sign(
-		{
-			project: session.projectId,
-			audience: workbench,
-			subject: `session:${session.id}`,
-			expiresAt: new Date(now.getTime() + ttlMs),
-		},
-		now,
-	);
 }
 
 /**

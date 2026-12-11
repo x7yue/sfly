@@ -133,17 +133,10 @@ describe("令牌的几处收紧", () => {
 			expect((await call({ authorization }, "GET", "/account/tokens")).status).toBe(401);
 		});
 
-		it("Agent 凭据和别的前缀也一样认得出", async () => {
+		it("Agent 凭据也一样认得出", async () => {
 			const agent = await accounts.agentCredential("default", "agent-a");
-			const session = await accounts.sessionToken(await accounts.user("alice"), "default");
-			for (const secret of [agent, session]) {
-				const res = await call(
-					{ authorization: secret },
-					"GET",
-					"/projects/default/orchestrations",
-				);
-				expect(res.status).toBe(401);
-			}
+			const res = await call({ authorization: agent }, "GET", "/projects/default/orchestrations");
+			expect(res.status).toBe(401);
 		});
 	});
 
@@ -347,6 +340,22 @@ describe("令牌的几处收紧", () => {
 			(cp.clock as ManualClock).advance(2 * DAY);
 			await waitEnded(streamShort);
 			expect(streamLong.ended).toBe(false);
+		});
+
+		it("个人令牌在库里被直接吊销（没有经过吊销接口，没有广播）：用它打开的流关掉；别的令牌的流不受影响", async () => {
+			const id = await accounts.user("carol");
+			await accounts.member("default", id, "editor");
+			const token = await accounts.personalToken(id);
+			const other = await accounts.user("dave");
+			await accounts.member("default", other, "editor");
+			const otherToken = await accounts.personalToken(other);
+			const stream = await open(token);
+			const otherStream = await open(otherToken);
+			await stream.next("time");
+			await otherStream.next("time");
+			await db.query("update api_tokens set revoked_at = now() where user_id = $1", [id]);
+			await waitEnded(stream);
+			expect(otherStream.ended).toBe(false);
 		});
 
 		it("令牌所属的用户在库里被停用（没有经过停用接口，没有广播）：他的令牌打开的流关掉", async () => {

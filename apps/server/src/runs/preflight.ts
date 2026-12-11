@@ -30,7 +30,6 @@ import { nodeTypeNamed } from "../packages/node-type-index.js";
 import { controlPlaneAgentProblem } from "../packages/requires-agent.js";
 import { controlPlaneSdkProblem } from "../packages/requires-sdk.js";
 import type { ProjectId } from "../projects/project-id.js";
-import { workbenchOf } from "../projects/project-workbench.js";
 import { asStoredJson } from "../util/jsonb.js";
 import { checkDevPackagesLoaded } from "./dev-package-loaded.js";
 import { knownParams, resolved, secretTexts } from "./known-params.js";
@@ -38,7 +37,6 @@ import { lockedPackages } from "./locked-packages.js";
 import { type ParamOrigins, paramInputTypeProblems } from "./param-input-type.js";
 import { fixedSecretSizeProblem, secretSizeProblem } from "./secret-size.js";
 import { subflowParamNotPassedWarnings } from "./subflow-param-not-passed.js";
-import { workbenchSecretProblems } from "./workbench-secrets.js";
 
 /**
  * 不能触发的一个原因；code 与保存时的警告一致（含「Agent」类型的输入选的 Agent 没有注册过的
@@ -59,16 +57,12 @@ export interface PreflightProblem {
 /**
  * 预检读哪个数据库由调用方传：触发准入（trigger-admission.ts）在事务里调用，传事务对象（#380：预检另从连接池取连接，会和等锁的写入互相等死）。
  * `project` 是场景所在的项目：包（本项目的和公共项目的）和 Agent（只有本项目的）都在这个范围里找，别的项目的当作不存在。
- * 预检和参数检查读库都是一条接一条地执行，不并发。`session` 是这个场景版本属于的会话（`orchestration_versions.session_id`）：
- * 锁定的会话构建只在是这个会话的、会话没结束时找得到（#795），不属于会话的是 null。
+ * 预检和参数检查读库都是一条接一条地执行，不并发。
  */
 export type Preflight = (
 	db: Db | Tx,
 	project: ProjectId,
 	doc: StoredOrchestrationDocument,
-	session: string | null,
-	/** 能不能把带 secret 值的任务派到工作台（#497）：勾选了「联调时可以使用项目密钥」的会话触发（或读预检）时为 true。 */
-	secretsOnWorkbench: boolean,
 ) => Promise<PreflightProblem[]>;
 
 /** 文档锁定的节点包版本的元信息，再加上锁定开发版本的包的节点类型（节点派发到的 Agent 上报的，不知道的不在里面）。 */
@@ -83,19 +77,6 @@ async function withDevNodeTypes(
 		merged.set(name, { nodes: nodes as PackageMetadata["nodes"] });
 	}
 	return merged;
-}
-
-/**
- * 文档里各节点包的节点类型：锁定版本的元信息，加上锁定开发版本的包由 Agent 上报的节点类型（不知道的不在里面）。
- * 会话勾选的 Agent 的准入（`granted-agents.ts`）据此找「Agent」类型的输入。
- */
-export async function nodeTypesOf(
-	db: Db | Tx,
-	project: ProjectId,
-	doc: StoredOrchestrationDocument,
-	session: string | null,
-): Promise<ReadonlyMap<string, Pick<PackageMetadata, "nodes">>> {
-	return withDevNodeTypes(db, project, doc, await lockedPackages(db, project, doc, session));
 }
 
 /**
@@ -117,9 +98,9 @@ export function createPreflight(deps: {
 	/** 运行的链接（控制台里的运行页）。 */
 	runLink: (project: string, runId: string) => string;
 }): Preflight {
-	return async (db, project, doc, session, secretsOnWorkbench) => {
+	return async (db, project, doc) => {
 		// 注释框的警告只提示，不阻断触发（docs/SEMANTICS.md §1.6）。
-		const problems: PreflightProblem[] = (await checkDocument(db, project, doc, session))
+		const problems: PreflightProblem[] = (await checkDocument(db, project, doc))
 			.filter(blocksTrigger)
 			.map((w) => ({
 				code: w.code,
@@ -154,10 +135,7 @@ export function createPreflight(deps: {
 		}
 		problems.push(...(await checkDevPackagesLoaded(db, project, doc)));
 		problems.push(...(await versionsInUseProblems(db, project, doc, wanted, deps)));
-		const workbench = secretsOnWorkbench ? undefined : await workbenchOf(db, project);
-		if (workbench !== undefined) problems.push(...workbenchSecretProblems(doc, wanted, workbench));
-
-		const locked = await lockedPackages(db, project, doc, session);
+		const locked = await lockedPackages(db, project, doc);
 		// 「Agent」类型的输入的常量；引用入口参数的在触发时按实际值检查（createParamsCheck）。
 		const constants: AgentReference[] = [];
 		// SDK 版本的结论只和包有关。
@@ -277,7 +255,6 @@ export type ParamsCheck = (
 	db: Db | Tx,
 	project: ProjectId,
 	doc: StoredOrchestrationDocument,
-	session: string | null,
 	plan: RunPlan,
 	params: Record<string, unknown>,
 	origins: ParamOrigins,
@@ -294,8 +271,8 @@ export type ParamsCheck = (
  * 主链和子流程都检查（{@link knownParams}）；引用了前面节点输出的值要到派发时才知道，这里跳过。
  */
 export function createParamsCheck(): ParamsCheck {
-	return async (db, project, doc, session, plan, params, origins, budget) => {
-		const locked = await lockedPackages(db, project, doc, session);
+	return async (db, project, doc, plan, params, origins, budget) => {
+		const locked = await lockedPackages(db, project, doc);
 		const wanted: AgentReference[] = [];
 		const limitProblems: PreflightProblem[] = [];
 		const bots: BotToCheck[] = [];

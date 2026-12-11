@@ -254,11 +254,11 @@ function TokenRow({
 				{token.prefix}…
 			</TableCell>
 			<TableCell width="fit" className={cn("text-xs", live ? "text-fg-1" : "text-fg-3")}>
-				{/* 范围最宽 7.5rem：写得长（五个范围，六个都有时写「全部范围」）时折成两行，不靠挤名称来放（1280 宽下名称列
+				{/* 范围最宽 7.5rem：写得长（四个范围，五个都有时写「全部范围」）时也不挤名称（1280 宽下名称列
 				    原来只剩七八十像素）；换行只在顿号处：每个范围连着它后面的顿号是一个不拆开的单位（不在词中间断开）。7.5rem 是
-				    六个范围排成「读、运行、编辑、」「会话构建、发布、管理」两行里较长那一行的宽度（等宽 12px 的 10 个字），再窄就变三行。 */}
+				    四个范围排成「读、运行、编辑、发布」一行的宽度（等宽 12px 的 10 个字），再窄就折行。 */}
 				{hasAllScopes(owner.kind, token.scopes) ? (
-					// 六个范围写全要折成两行、看不出是「全部」（#1077）。展开的范围给悬停和读屏。
+					// 五个范围写全看不出是「全部」（#1077）。展开的范围给悬停和读屏。
 					<span title={`${scopesText(token.scopes)}；${ALL_SCOPES_NOTE[owner.kind]}`}>
 						全部范围
 						<span className="sr-only">

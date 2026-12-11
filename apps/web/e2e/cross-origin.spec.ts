@@ -43,8 +43,6 @@ function readThenTrigger(page: Page, baseUrl: string, scenarioId: string, token:
 				params: { project: "default" },
 			});
 			const run = await client.runs.trigger({ params: { id: scenarioId } });
-			// 个人令牌不会收到待批准的操作（202）。
-			if (window.sfly.isPendingOperation(run)) throw new Error("意外收到了待批准的操作");
 			return {
 				scenarios: orchestrations.map((s) => s.name),
 				runId: run.id,

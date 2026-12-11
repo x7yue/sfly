@@ -10,13 +10,12 @@ import {
 	type PackageRepository,
 	type PackageSummary,
 } from "../packages/package-repository.js";
-import { SpooledArchive } from "../pending-operations/archives.js";
 import { type ProjectId, pathProject } from "../projects/project-id.js";
 import { contractDownload, contractRoute } from "./contract-route.js";
 import { sendError } from "./errors.js";
 
 /** 节点包归档上传上限。 */
-export const MAX_ARCHIVE_BYTES = 512 * 1024 * 1024;
+const MAX_ARCHIVE_BYTES = 512 * 1024 * 1024;
 
 /** 请求头里声明的长度；没有、写得不对时为 undefined（读完再按实际长度判断）。 */
 function declaredLength(header: string | undefined): number | undefined {
@@ -28,11 +27,7 @@ function declaredLength(header: string | undefined): number | undefined {
  * 把请求体读进内存，和框架自带的 `parseAs: "buffer"` 一样：声明的长度超过上限先拒绝（413，不读），读的时候超过上限 413，
  * 读完和声明的长度对不上 400。
  */
-export async function readLimited(
-	stream: Readable,
-	limit: number,
-	declared?: number,
-): Promise<Buffer> {
+async function readLimited(stream: Readable, limit: number, declared?: number): Promise<Buffer> {
 	if (declared !== undefined && declared > limit) throw new errorCodes.FST_ERR_CTP_BODY_TOO_LARGE();
 	const chunks: Buffer[] = [];
 	let size = 0;
@@ -68,37 +63,22 @@ export function registerPackageRoutes(
 	{ packages, orchestrations }: { packages: PackageRepository; orchestrations: OrchestrationStore },
 ): void {
 	app.register(async (scope) => {
-		// 请求体按字节流交给下面：待批准的上传（会话令牌、发起人有「发布」，#496）边读边写进数据目录（不进内存），
-		// 别的照旧读进内存再发布。两条路的大小上限和超过时的错误（413）一样。访问检查在 onRequest，先于这里。
+		// 请求体按字节流读进内存再发布（上限见 readLimited）。访问检查在 onRequest，先于这里。
 		scope.addContentTypeParser("application/octet-stream", (req, payload, done) => {
 			const declared = declaredLength(req.headers["content-length"]);
-			const archives =
-				req.pendingApproval !== null ? req.server.pendingOperations?.archives : undefined;
-			const read =
-				archives === undefined
-					? readLimited(payload, MAX_ARCHIVE_BYTES, declared)
-					: archives.spool(payload, MAX_ARCHIVE_BYTES, declared);
-			read.then(
+			readLimited(payload, MAX_ARCHIVE_BYTES, declared).then(
 				(body) => done(null, body),
 				(error: Error) => done(error),
 			);
 		});
-		// 写进数据目录的临时文件：提交登记上了就改了名（`keep`），这里删的是没移交出去的——请求在交给处理器之前就结束了
-		// （查询参数、路径参数校验不过，访问检查之后的别的拒绝），或者处理器没走到提交。请求结束时（响应发完）放掉；
-		// 已经改名的删不到（`discard` 删的是 `.part`，没有也不报错）。
-		scope.addHook("onResponse", async (req) => {
-			if (req.body instanceof SpooledArchive)
-				await req.server.pendingOperations?.archives.discard(req.body);
-		});
 
 		contractRoute(scope, packagesApi.publish, async ({ params }, reply, req) => {
-			// 带了凭据的发布记下发布人；不带凭据的（#494 之前照旧放行）没有。批准执行（#496）的「经」是会话，记下是哪个会话。
+			// 带了凭据的发布记下发布人；不带凭据的（#494 之前照旧放行）没有。
 			const { access } = req;
 			const publisher = access && {
 				name: access.name,
 				userId: access.userId,
 				token: access.tokenName,
-				sessionId: access.credential === "approval" ? access.sessionId : null,
 			};
 			if (!(req.body instanceof Buffer)) {
 				return sendError(

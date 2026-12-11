@@ -2,7 +2,6 @@ export {
 	type Client,
 	type ClientOptions,
 	createClient,
-	isPendingOperation,
 	type LowLevel,
 } from "./client.js";
 export { ApiError, type ApiErrorInit, type ClientErrorCode } from "./errors.js";

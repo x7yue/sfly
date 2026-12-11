@@ -8,12 +8,10 @@ import {
 	StoredOrchestrationDocumentView,
 } from "../orchestration-document.js";
 import { ChartDeclaration } from "../package-metadata.js";
-import { orPending } from "../pending-operations.js";
 import { isQueueTimeout, queueTimeoutMessage } from "../queue-timeout.js";
 import { removedFieldsMessage, removedFieldsWithContent } from "../removed-document-fields.js";
 import { removedNodesIn, removedNodesMessage } from "../removed-nodes.js";
 import { EditOperations } from "../scenario-edits.js";
-import { SessionRef } from "../sessions.js";
 import { endpoint, ProjectParams, Timestamp } from "./contract.js";
 import { FeishuBotName } from "./feishu-bots.js";
 
@@ -205,11 +203,6 @@ export const OrchestrationBase = z.object({
 	created_at: Timestamp,
 	/** 归档时间；没有归档时为 null。 */
 	archived_at: Timestamp.nullable(),
-	/**
-	 * 建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；
-	 * 命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。
-	 */
-	session_id: z.uuid().nullable(),
 	/** 运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。 */
 	run_notification: RunNotificationSettings,
 });
@@ -221,11 +214,6 @@ export const OrchestrationView = z.object({
 	 * 场景列表不带这个字段（列表本来就在项目下）。
 	 */
 	project: z.string(),
-	/**
-	 * 正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。
-	 * 由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。
-	 */
-	editing_sessions: z.array(SessionRef),
 	/** 关注项，按作者设定的顺序；每项带它在最新版本里的状态。场景列表不带这个字段。 */
 	focus_items: z.array(FocusItemView),
 	/** 关注项最后一次修改；从没改过（也没有复制过关注项）时为 null。 */
@@ -240,8 +228,6 @@ export const OrchestrationHeadView = z.object({
 	author: z.string().nullable(),
 	/** 经哪个 AI 编程助手保存；没有版本或没有经助手时为 null。 */
 	author_via: z.string().nullable(),
-	/** 最新版本经哪个会话保存（会话令牌保存的，#495）；没有版本、不是会话保存的没有这个字段。 */
-	session: SessionRef.optional(),
 	created_at: Timestamp.nullable(),
 	document: StoredOrchestrationDocumentView,
 });
@@ -252,8 +238,6 @@ export const VersionSummaryView = z.object({
 	author: z.string(),
 	/** 经哪个 AI 编程助手保存（请求头 `x-sfly-client` 里的 `agent/<名称>`）；没有时为 null。只是标注，不是鉴权。 */
 	author_via: z.string().nullable(),
-	/** 经哪个会话保存（会话令牌保存的，#547）；不是会话保存的没有这个字段。 */
-	session: SessionRef.optional(),
 	created_at: Timestamp,
 });
 
@@ -265,8 +249,6 @@ export const OrchestrationVersionView = z.object({
 	/** 保存这个版本的人的名字。 */
 	author: z.string(),
 	author_via: z.string().nullable(),
-	/** 经哪个会话保存（会话令牌保存的，#547）；不是会话保存的没有这个字段。 */
-	session: SessionRef.optional(),
 	created_at: Timestamp,
 	document: StoredOrchestrationDocumentView,
 });
@@ -517,14 +499,11 @@ export const ListOrchestrationsQuery = z.object({
 	agent: z.string().min(1).optional(),
 	/** true：只看已归档的场景；默认只列出没有归档的。 */
 	archived: z.stringbool().optional(),
-	/** 只列这个会话建的场景（会话令牌新建或复制出来的，#495）。 */
-	session_id: z.uuid().optional(),
 });
 
 export const orchestrationsApi = {
 	/**
-	 * 场景列表，按新建时间从新到旧；archived_count 是已归档场景的总数（不受其他筛选影响）。`session_id` 只列这个会话建的场景
-	 * （技能找「这个会话的联调副本」用）。
+	 * 场景列表，按新建时间从新到旧；archived_count 是已归档场景的总数（不受其他筛选影响）。
 	 */
 	list: endpoint({
 		method: "GET",
@@ -618,8 +597,7 @@ export const orchestrationsApi = {
 						code: "base_version_required",
 						message: "base_version is required (use 0 for the first version)",
 					},
-		approvable: "scenario",
-		response: orPending(SavedVersionView),
+		response: SavedVersionView,
 	}),
 	/**
 	 * 检查一份场景文档，不保存（#424）：返回的错误和警告与用同样的请求体保存时完全一样（同一段校验），
@@ -722,17 +700,14 @@ export const orchestrationsApi = {
 						message: "base_version is required (use 0 for the first version)",
 					}
 				: undefined,
-		approvable: "scenario",
-		response: orPending(
-			SavedVersionView.extend({
-				/** 和保存时相同的警告，每条带 `existing`：改动之前（base_version 里）就有（见 CheckedWarningView）。 */
-				warnings: z.array(CheckedWarningView),
-				/** 这组操作造成的差异：从 base_version 到新版本。 */
-				diff: DocumentDiffView,
-				/** true：这组操作没有改动，没有存出新版本，返回的是当前版本（状态码 200）；存出了新版本时没有这个字段。 */
-				unchanged: z.literal(true).optional(),
-			}),
-		),
+		response: SavedVersionView.extend({
+			/** 和保存时相同的警告，每条带 `existing`：改动之前（base_version 里）就有（见 CheckedWarningView）。 */
+			warnings: z.array(CheckedWarningView),
+			/** 这组操作造成的差异：从 base_version 到新版本。 */
+			diff: DocumentDiffView,
+			/** true：这组操作没有改动，没有存出新版本，返回的是当前版本（状态码 200）；存出了新版本时没有这个字段。 */
+			unchanged: z.literal(true).optional(),
+		}),
 	}),
 	/**
 	 * 检查一组局部编辑，不保存（#470）：和 edit 走同一段代码，返回同样的错误；200 时是 VersionCheckView：
@@ -800,12 +775,10 @@ export const orchestrationsApi = {
 		client: true,
 		key: ["orchestrations", "restore-version"],
 		params: VersionParams,
-		approvable: "scenario",
-		response: orPending(SavedVersionView),
+		response: SavedVersionView,
 	}),
 	/**
-	 * 新建场景（自带入口节点：还没有版本时编辑起点是只含入口节点的初始文档）。会话令牌新建的场景属于这个会话（#495）：
-	 * 会话能改它、能归档它，场景列表可以按 `session_id` 找到它。
+	 * 新建场景（自带入口节点：还没有版本时编辑起点是只含入口节点的初始文档）。
 	 * 名称要过名字的那张表（#714，和令牌的名称同一个判断：不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符）：
 	 * 不合格时 400 `invalid_request`，写明第几个字符、哪个码位。
 	 */
@@ -877,22 +850,19 @@ export const orchestrationsApi = {
 				? { code: "invalid_request", message: runNotificationTriggerRemovedMessage }
 				: undefined;
 		},
-		approvable: "scenario",
-		response: orPending(
-			OrchestrationView.extend({
-				/**
-				 * 修改以后的运行通知设置的问题，只提示、不阻止保存（#501）：要发给的机器人不是这个项目里登记的时，
-				 * 一条 `run_notification_bot_not_registered`。触发前的预检在 `warnings` 里给同一条，不阻断触发。
-				 */
-				warnings: z.array(z.object({ code: z.string(), message: z.string() })),
-			}),
-		),
+		response: OrchestrationView.extend({
+			/**
+			 * 修改以后的运行通知设置的问题，只提示、不阻止保存（#501）：要发给的机器人不是这个项目里登记的时，
+			 * 一条 `run_notification_bot_not_registered`。触发前的预检在 `warnings` 里给同一条，不阻断触发。
+			 */
+			warnings: z.array(z.object({ code: z.string(), message: z.string() })),
+		}),
 	}),
 	/**
 	 * 复制场景并取新名字：说明、运行通知设置、运行预设（值和对项目密钥的引用）和关注项（包括已经失效的）一起复制，
 	 * 源场景最新版本的内容作为第 1 版。有关注项时，副本的关注项最后修改记为复制的人，说明写「复制自「源场景名」」。
 	 * 联调副本也走这个接口。第 1 版是原样复制，不过保存时的检查（升级前保存的版本里超限的超时、排队超时照样复制，#576），
-	 * 响应的 `warnings` 是第 1 版的警告，和保存、恢复版本的响应同一套。会话令牌复制出来的副本属于这个会话（#495），和新建的一样。
+	 * 响应的 `warnings` 是第 1 版的警告，和保存、恢复版本的响应同一套。
 	 * 运行预设引用的项目密钥在复制的同时被删掉时整个不复制：409 `secret_not_found`，details 是 `{ secrets }`（密钥名），重新复制即可。
 	 * 源场景的最新版本里有叫 `__proto__` 的入口参数（升级前保存的）时不复制：400 `invalid_document`（新版本不允许这个名字）。
 	 * 新名字和新建时一样过名字的那张表（#714），不合格时 400 `invalid_request`；第 1 版里的节点名字原样带过去，不查。
@@ -934,8 +904,7 @@ export const orchestrationsApi = {
 		client: true,
 		key: ["orchestrations", "unarchive"],
 		params: IdParams,
-		approvable: "scenario",
-		response: orPending(OrchestrationView),
+		response: OrchestrationView,
 	}),
 };
 

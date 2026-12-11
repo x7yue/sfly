@@ -1,8 +1,7 @@
-// 触发运行遇到别的写没有做完：会话令牌的触发和普通用户的触发都回 503，没有创建运行；放开之后都能成功（#1185）。
+// 触发运行遇到别的写没有做完：回 503，没有创建运行；放开之后成功（#1185）。
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
-import { bearer, TestAccounts } from "./support/credentials.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -27,13 +26,11 @@ const DOCUMENT = {
 	packages: { stub: "1.0.0" },
 };
 
-describe("触发运行：会话令牌和普通用户的结果一致", () => {
+describe("触发运行：遇到别的写没有做完时明确结束", () => {
 	let cp: TestControlPlane;
-	let accounts: TestAccounts;
 	let agent: FakeAgent;
 	let db: pg.Client;
 	let locker: pg.Client;
-	let sessionToken: string;
 	let scenarioId: string;
 
 	beforeAll(async () => {
@@ -41,7 +38,6 @@ describe("触发运行：会话令牌和普通用户的结果一致", () => {
 			engineWaits: { lockTimeoutMs: TRIGGER_LIMIT_MS },
 			sessionWriteLockTimeoutMs: WRITE_LIMIT_MS,
 		});
-		accounts = new TestAccounts(cp.database.url);
 		db = new pg.Client({ connectionString: cp.database.url });
 		await db.connect();
 		locker = new pg.Client({ connectionString: cp.database.url });
@@ -58,46 +54,33 @@ describe("触发运行：会话令牌和普通用户的结果一致", () => {
 				for each row execute function probe_record()`,
 		);
 		agent = await FakeAgent.connect(cp.grpcUrl, { name: "agent-a", slots: 4 });
-		const editor = await accounts.user("editor1", { displayName: "小编" });
-		await accounts.member("default", editor, "editor");
-		const sessionId = await accounts.session(editor, "default", { title: "改巡检节点" });
-		sessionToken = await accounts.sessionTokenIn(sessionId, editor, "default", {
-			name: "会话：改巡检节点",
-			scopes: ["read", "run", "edit", "session_build"],
-		});
-		await accounts.grantAgent(sessionId, "agent-a");
 		scenarioId = await new ApiClient(cp).orchestrationWith(DOCUMENT, "接口巡检");
-		await accounts.grantScenario(sessionId, scenarioId);
 	}, 60_000);
 	afterAll(async () => {
 		await locker?.query("rollback").catch(() => undefined);
 		await locker?.end();
 		await db?.end();
 		await agent?.disconnect();
-		await accounts?.close();
 		await cp?.close();
 	});
 
-	const trigger = (headers: Record<string, string>) =>
+	const trigger = () =>
 		cp.fetch(`/orchestrations/${scenarioId}/runs`, {
 			method: "POST",
-			headers: { "content-type": "application/json", ...headers },
+			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ params: { host: "h" } }),
 		});
 	const runCount = async () =>
 		(await db.query<{ n: number }>("select count(*)::int as n from runs")).rows[0]?.n;
 
-	it.each([
-		["会话令牌", () => bearer(sessionToken)],
-		["普通用户", () => ({})],
-	])("场景被别的写占着时，%s的触发回 503，没有创建运行", async (_who, headers) => {
+	it("场景被别的写占着时，触发回 503，没有创建运行", async () => {
 		const before = await runCount();
 		await locker.query("begin");
 		await locker.query("select id from orchestrations where id = $1 for update", [scenarioId]);
 		const started = Date.now();
 		let res: Response;
 		try {
-			res = await trigger(headers());
+			res = await trigger();
 		} finally {
 			await locker.query("rollback");
 		}
@@ -109,14 +92,12 @@ describe("触发运行：会话令牌和普通用户的结果一致", () => {
 		expect(await runCount()).toBe(before);
 	});
 
-	it("放开之后两种触发都成功", async () => {
-		for (const headers of [bearer(sessionToken), {}]) {
-			const res = await trigger(headers);
-			expect(res.status, await res.clone().text()).toBe(201);
-		}
+	it("放开之后触发成功", async () => {
+		const res = await trigger();
+		expect(res.status, await res.clone().text()).toBe(201);
 		const { rows } = await db.query<{ setting: string }>(
 			"select setting from probe_lock_timeout order by setting",
 		);
-		expect(rows.map((r) => r.setting)).toEqual([TRIGGER_LIMIT_SHOWN, TRIGGER_LIMIT_SHOWN]);
+		expect(rows.map((r) => r.setting)).toEqual([TRIGGER_LIMIT_SHOWN]);
 	});
 });

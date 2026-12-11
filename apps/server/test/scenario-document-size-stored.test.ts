@@ -2,15 +2,11 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
 import { OrchestrationDocument, type StoredOrchestrationDocument } from "@sfly/schema";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { openDatabase } from "../src/db/database.js";
-import { OrchestrationStore } from "../src/orchestrations/orchestration-store.js";
-import { summarize } from "../src/pending-operations/summary.js";
 import { ApiClient } from "./support/api-client.js";
 import { echo, orchestration } from "./support/chains.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
-import { rendered } from "./support/pending-ops-plane.js";
 import {
 	calibrate,
 	headBytes,
@@ -249,58 +245,5 @@ describe("存量文档", () => {
 		expect(text).not.toContain("fake-stored-default-7c1d");
 		expect(text).toContain("secret_ref");
 		expect((await api.get(`/orchestrations/${id}/head`)).status).toBe(200);
-	});
-
-	describe("待批准操作的摘要", () => {
-		let opened: ReturnType<typeof openDatabase>;
-		beforeAll(() => {
-			opened = openDatabase(cp.database.url, () => {});
-		});
-		afterAll(async () => {
-			await opened?.close();
-		});
-		const summaryOf = async (
-			route: string,
-			id: string,
-			params: Record<string, string>,
-			body: unknown,
-		) => {
-			const summary = await summarize(
-				{
-					db: opened.db,
-					orchestrations: new OrchestrationStore({
-						db: opened.db,
-						clock: cp.clock,
-						sessions: cp.current.sessions,
-						size: { limit: L },
-					}),
-				},
-				{ route, params: { id, ...params }, body, sessionId: null },
-			);
-			if (summary === null) throw new Error("没有摘要");
-			return rendered(summary);
-		};
-
-		it("保存、恢复的摘要写「做不成」", async () => {
-			const id = await scenarioWith(H, "摘要");
-			const lines = await summaryOf(
-				"POST /orchestrations/:id/versions",
-				id,
-				{},
-				{
-					base_version: 1,
-					document: stored(H + 1),
-				},
-			);
-			expect(lines).toContain("按现在的版本这个请求做不成：文档不合法");
-			await save(id, stored(300));
-			const restored = await summaryOf(
-				"POST /orchestrations/:id/versions/:number/restore",
-				id,
-				{ number: "1" },
-				{ base_version: 2 },
-			);
-			expect(restored).toContain("按现在的版本这个请求做不成：文档不合法");
-		});
 	});
 });

@@ -48,7 +48,7 @@ export async function nodeTypeOf(
 				| undefined;
 		}
 	} else {
-		nodes = (await findPackageMetadata(db, project, node.package, version, "any"))?.nodes;
+		nodes = (await findPackageMetadata(db, project, node.package, version))?.nodes;
 	}
 	const type = nodes?.find((n) => n.name === node.node);
 	return { package: node.package, node: node.node, version, type };

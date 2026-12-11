@@ -28,7 +28,6 @@ import type { ProjectId } from "../projects/project-id.js";
 import { timestamptz } from "./columns.js";
 import { users } from "./identity-schema.js";
 import { orchestrations, orchestrationVersions } from "./orchestration-schema.js";
-import { sessions } from "./session-schema.js";
 
 /** 存下的动作摘要：SDK 写的那一份；控制面有没有兜底丢弃过明细记在任务上（`tasks.action_capped`），读取时才合进去。 */
 export type StoredActionSummary = Omit<
@@ -119,18 +118,6 @@ export const runs = pgTable(
 		triggeredVia: text("triggered_via"),
 		/** 经哪个令牌触发（令牌的名称，ADR 0029「经 …」）；用登录 Cookie 触发的为空。 */
 		triggeredToken: text("triggered_token"),
-		/**
-		 * 经哪个会话触发（ADR 0027、0029「经 …」）：依据是请求带的会话令牌，不是模型在对话里怎么说；
-		 * 会话只能取消自己触发的运行，会话页的成果栏也只认它。不是会话触发的为空。会话删除时置空：运行不随会话删除。
-		 */
-		sessionId: uuid("session_id").references(() => sessions.id, { onDelete: "set null" }),
-		/** 会话令牌触发、会话没勾选「联调时可以使用项目密钥」：secret 参数不解析（#497），触发时定下。 */
-		secretsWithheld: boolean("secrets_withheld").notNull().default(false),
-		/**
-		 * 会话触发的运行可以用的 Agent（#495）：触发时会话勾选的 Agent 的快照，之后改勾选不影响这次运行。派发前核对节点的 Agent
-		 * 在不在里面（`engine.ts` 的 `#advance`），子流程和重试也按它。不是会话触发的为空，表示不限制。
-		 */
-		grantedAgents: text("granted_agents").array(),
 		params: jsonb("params").$type<Record<string, unknown>>().notNull(),
 		/**
 		 * 触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。`params` 里这些参数是打码后的值；派发时从项目密钥取当时的值
@@ -198,8 +185,6 @@ export const runs = pgTable(
 		index("runs_ended_at").on(t.endedAt),
 		// 按项目的运行列表：项目内按开始时间从新到旧（倒序扫描这条索引）。
 		index("runs_project_started").on(t.projectId, t.startedAt, t.id),
-		// 删会话时数据库按它找引用它的运行（置空）：没有索引就要顺序扫整张表。
-		index("runs_session").on(t.sessionId).where(sql`${t.sessionId} is not null`),
 		// 给任务的组合外键当目标（`tasks_run_project_fk`）：任务记的项目恒等于它的运行的项目（#502）。
 		unique("runs_id_project").on(t.id, t.projectId),
 	],

@@ -50,11 +50,6 @@ export const ALLOW: AllowEntry[] = [
 		count: 1,
 	},
 	{
-		file: "apps/server/src/auth/access-rules.ts",
-		text: "建会话需要登录的用户：先登录控制台，或者在命令行运行 `sfly login`，再带上登录 Cookie 或个人令牌（`Authorization: Bearer <个人令牌>`）；不带凭据、项目令牌、会话令牌都不行（会话令牌代发起人干活，建会话要有发起人）",
-		count: 1,
-	},
-	{
 		file: "apps/server/src/control-plane.ts",
 		text: "sfly: ‹?› 地址里的用户名和密码没能去掉（写法认不出来），/install.sh、/sdk/project-settings 和以旧方式连接的 Agent 握手时都把它当作没配；带 Agent 凭据的 Agent 握手时下发的不受影响",
 		count: 1,

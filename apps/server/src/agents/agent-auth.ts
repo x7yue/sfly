@@ -10,13 +10,10 @@
 //   它的任务、入参和任务凭据）；这个名字的凭据全部吊销之后才又接受旧方式（吊销要凭据，是管理员明确的选择）。
 // - **Agent 按项目 + 名字认**（#502）：只看连接的项目里有没有这个名字，别的项目里同名的 Agent 是另一台，不影响这次连接。
 //   「还没有登记」「这个名字有 Agent 凭据」的回应是同一句话（{@link notRegisteredHere}），不能用 Hello 的回应探有没有凭据。
-// 登记工作台之后（#549，`requireAgentCredential` 由 `ProjectWorkbench.credentialRequired` 给，从库里得出）只接受 Agent 凭据：
-// 共享令牌和没有凭据的连接都拒绝；登记之前先要没有还没换成 Agent 凭据的 Agent（{@link agentsNotOnCredentials}，登记在
-// `src/projects/project-workbench.ts`，和连接的登记在同一把锁里）。
 // 停用的 Agent 不论带不带凭据都不能连接。「以旧方式连接」（共享令牌和没有凭据）的连接不能顶掉带 Agent 凭据的同名连接，
 // 这一条在 `AgentHub.attach`。
 import { TOKEN_PREFIXES } from "@sfly/schema";
-import { and, asc, eq, isNull, ne, or } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { hashCredential } from "../auth/credential-hash.js";
 import type { Clock } from "../clock.js";
 import type { AuthBorrowGate, DbTimers } from "../db/auth-gate.js";
@@ -58,29 +55,6 @@ const agentDisabled = (name: string) => `Agent「${name}」已被停用：让项
 export const notRegisteredHere = (name: string): string =>
 	`Agent「${name}」不能连接：它还没有登记，或者这次带的凭据不能登记它——让项目管理员在这个项目里为这台 Agent 签发 Agent 凭据，并用它连接`;
 
-/**
- * 还没换成 Agent 凭据的 Agent（没有停用的，最近一次连接用的不是 Agent 凭据，或者记下之前连接的）：登记工作台之前必须是空的
- * （ADR 0029「迁移与过渡」，登记那一步在 #549，有没换的就拒绝并列出它们）。只签发过、没用它连上过的不算换了；停用的不算。
- */
-export async function agentsNotOnCredentials(
-	db: Db | Tx,
-): Promise<{ name: string; projectId: string }[]> {
-	return db
-		.select({ name: agents.name, projectId: agents.projectId })
-		.from(agents)
-		.where(
-			and(
-				isNull(agents.disabledAt),
-				or(isNull(agents.lastAuthKind), ne(agents.lastAuthKind, "agent")),
-			),
-		)
-		.orderBy(asc(agents.name));
-}
-
-const CREDENTIAL_REQUIRED =
-	"控制面已经登记了工作台，只接受 Agent 凭据：共享令牌和没有凭据的连接都不再接受，让项目管理员为这台 Agent 签发 Agent 凭据" +
-	"（用户文档「安装 Agent」的「Agent 凭据」一节：登记工作台之后）";
-
 export interface AuthenticateOptions {
 	gate?: AuthBorrowGate;
 	deadline?: number;
@@ -95,12 +69,6 @@ export class AgentAuthenticator {
 		private readonly deps: {
 			db: Db;
 			clock: Clock;
-			/**
-			 * 登记工作台之后为真（#549，控制面接的是 `ProjectWorkbench.credentialRequired`：库里有项目登记了工作台；不传就是假）：
-			 * 只接受 Agent 凭据，共享令牌和没有凭据的连接都拒绝
-			 * （共享令牌不发给工作台，但工作台在网络上够得着控制面，别处泄露的共享令牌就能冒充一台还没换凭据的 Agent）。
-			 */
-			requireAgentCredential?: (handle?: Db | Tx) => boolean | Promise<boolean>;
 		},
 	) {}
 
@@ -180,22 +148,10 @@ export class AgentAuthenticator {
 			}
 			// 控制面没有配置共享令牌、带的也不是 Agent 凭据：旧版本照旧接受（当作没有凭据）。
 		} else if (sharedConfigured) {
-			// 登记工作台之后共享令牌也不再接受：这时「需要带令牌或 Agent 凭据」会误导，写只接受 Agent 凭据。
-			await check.step();
-			if (await this.deps.requireAgentCredential?.(db)) {
-				return refuse("unauthenticated", CREDENTIAL_REQUIRED);
-			}
 			return refuse(
 				"unauthenticated",
 				"invalid agent token: 控制面配置了共享令牌，需要带令牌或 Agent 凭据",
 			);
-		}
-
-		if (auth.kind !== "agent") {
-			await check.step();
-			if (await this.deps.requireAgentCredential?.(db)) {
-				return refuse("unauthenticated", CREDENTIAL_REQUIRED);
-			}
 		}
 
 		const refusal = await this.#standing(auth, name, project, db, check);
@@ -222,9 +178,6 @@ export class AgentAuthenticator {
 		/** 登记的事务：再确认的读都在它里面。 */
 		db: Db | Tx = this.deps.db,
 	): Promise<Refusal | undefined> {
-		if (auth.kind !== "agent" && (await this.deps.requireAgentCredential?.(db))) {
-			return { code: "unauthenticated", message: CREDENTIAL_REQUIRED };
-		}
 		if (auth.kind === "agent") {
 			const [credential] = await db
 				.select({ revokedAt: agentCredentials.revokedAt, userId: agentCredentials.userId })

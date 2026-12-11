@@ -286,7 +286,7 @@ test.describe("项目设置", () => {
 		await expect(records(page)).toContainText("建了项目「支付线」");
 	});
 
-	test("「做了什么」的每一种都写成一句话、写明对象（#1119）：场景、运行链到它的页面，会话只写文字，接口收在提示里", async ({
+	test("「做了什么」的每一种都写成一句话、写明对象（#1119）：场景、运行链到它的页面，接口收在提示里", async ({
 		page,
 		context,
 		controlPlane,
@@ -295,9 +295,7 @@ test.describe("项目设置", () => {
 		const S = "00000000-0000-4000-8000-00000000005c";
 		const C = "00000000-0000-4000-8000-0000000000c0";
 		const R = "00000000-0000-4000-8000-00000000000a";
-		const SE = "00000000-0000-4000-8000-0000000000e5";
 		const sc = { scenario_id: S, scenario_name: "夜间回归" };
-		const se = { session_id: SE, title: "改巡检节点" };
 		// 每一种一条：做了什么 → 页面上的那句话。
 		const cases: [AdminActionDone, string][] = [
 			[{ kind: "project_created", display_name: "压测组" }, "建了项目「压测组」"],
@@ -318,14 +316,6 @@ test.describe("项目设置", () => {
 			[
 				{ kind: "project_renamed", from: "甲组", display_name: "乙组" },
 				"把项目的显示名从「甲组」改成「乙组」",
-			],
-			[
-				{ kind: "workbench_registered", agent: "wb-2", previous: "wb" },
-				"把 Agent wb-2 登记为项目的工作台（原来是 Agent wb）",
-			],
-			[
-				{ kind: "workbench_registered", agent: "wb", previous: null },
-				"把 Agent wb 登记为项目的工作台",
 			],
 			[{ kind: "secret_set", name: "DB_PASSWORD", created: true }, "新建了项目密钥 DB_PASSWORD"],
 			[
@@ -449,65 +439,6 @@ test.describe("项目设置", () => {
 				{ kind: "package_published", name: "sfly-std", version: "0.3.0" },
 				"发布了节点包 sfly-std 0.3.0",
 			],
-			[{ kind: "session_created", ...se }, "建了会话「改巡检节点」"],
-			[
-				{ kind: "session_project_secrets_changed", ...se, use_project_secrets: true },
-				"让会话「改巡检节点」联调时可以使用项目密钥",
-			],
-			[
-				{ kind: "session_project_secrets_changed", ...se, use_project_secrets: false },
-				"让会话「改巡检节点」联调时不再使用项目密钥",
-			],
-			[{ kind: "session_message_sent", ...se }, "在会话「改巡检节点」里说了一句话"],
-			[{ kind: "session_stopped", ...se }, "停止了会话「改巡检节点」正在做的一轮"],
-			[{ kind: "session_ended", ...se }, "结束了会话「改巡检节点」"],
-			[{ kind: "session_grants_replaced", ...se }, "改了会话「改巡检节点」的勾选"],
-			[
-				{
-					kind: "session_grant_changed",
-					...se,
-					added: true,
-					grant: "scenarios",
-					item: S,
-					item_name: "夜间回归",
-				},
-				"在会话「改巡检节点」的勾选里勾上了场景「夜间回归」",
-			],
-			[
-				{
-					kind: "session_grant_changed",
-					...se,
-					added: false,
-					grant: "agents",
-					item: "agent-a",
-					item_name: "agent-a",
-				},
-				"在会话「改巡检节点」的勾选里去掉了 Agent agent-a",
-			],
-			[
-				{ kind: "session_build_registered", ...se, name: "demo-checks", version: "1.0.0+sabc.1" },
-				"在会话「改巡检节点」下登记了会话构建 demo-checks 1.0.0+sabc.1",
-			],
-			[
-				{
-					kind: "pending_operation_decided",
-					...se,
-					approved: true,
-					operation: "publish",
-					status: "succeeded",
-				},
-				"批准了会话「改巡检节点」的一条待批准的操作（发布正式版本），执行成功",
-			],
-			[
-				{
-					kind: "pending_operation_decided",
-					...se,
-					approved: false,
-					operation: "scenario",
-					status: "rejected",
-				},
-				"拒绝了会话「改巡检节点」的一条待批准的操作（改动勾选范围以外的场景）",
-			],
 		];
 		// 契约里的每一种都在上面：契约加了一种而这里没有它的写法，这条先红。
 		expect(new Set(cases.map(([done]) => done.kind))).toEqual(
@@ -535,7 +466,7 @@ test.describe("项目设置", () => {
 		for (const [i, [, text]] of cases.entries()) {
 			await expect(rows.nth(i).getByRole("cell").nth(2)).toHaveText(text);
 		}
-		// 场景、运行链到它的页面；副本链到副本；会话没有页面，只写文字。
+		// 场景、运行链到它的页面；副本链到副本。
 		const link = (kind: AdminActionDone["kind"], name: string) =>
 			rows
 				.nth(cases.findIndex(([done]) => done.kind === kind))
@@ -545,9 +476,6 @@ test.describe("项目设置", () => {
 			`/p/${PROJECT}/orchestrations/${C}`,
 		);
 		await expect(link("run_triggered", "运行")).toHaveAttribute("href", `/p/${PROJECT}/runs/${R}`);
-		await expect(
-			rows.nth(cases.findIndex(([done]) => done.kind === "session_created")).getByRole("link"),
-		).toHaveCount(0);
 		// 接口和资源收在提示里。
 		await rows.nth(0).getByRole("button", { name: "接口和资源" }).hover();
 		await expect(page.locator('[data-slot="tooltip-content"]')).toContainText(

@@ -339,7 +339,7 @@ function RemoveMemberDialog({
 				<DialogHeader>
 					<DialogTitle>{`把 ${memberPlain("account.name", member.display_name)} 移出项目？`}</DialogTitle>
 					<DialogDescription>
-						移出之后，他的登录、个人令牌和他发起的会话都进不了这个项目，已经打开的页面也会断开。他建的场景、触发的运行留在项目里。
+						移出之后，他的登录和个人令牌都进不了这个项目，已经打开的页面也会断开。他建的场景、触发的运行留在项目里。
 					</DialogDescription>
 				</DialogHeader>
 				{remove.isError && (

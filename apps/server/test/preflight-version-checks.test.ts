@@ -95,7 +95,7 @@ async function check(doc: StoredOrchestrationDocument) {
 		now: () => new Date(0),
 		runLink: () => "",
 	});
-	await preflight(database.db, DEFAULT_PROJECT, doc, null, true);
+	await preflight(database.db, DEFAULT_PROJECT, doc);
 }
 
 describe("触发前检查：节点包版本要求的核对", () => {
@@ -140,7 +140,6 @@ async function checkParams(doc: StoredOrchestrationDocument) {
 		database.db,
 		DEFAULT_PROJECT,
 		doc,
-		null,
 		plan,
 		{},
 		{ preset: null, given: new Set() },

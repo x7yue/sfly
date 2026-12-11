@@ -4,12 +4,8 @@ import { REFRESH_MS } from "./agents/peer-tickets.js";
 
 /** 各个定期任务默认的间隔（毫秒）。 */
 export const BACKGROUND_INTERVALS_MS = {
-	/** 会话的到期兜底、开始排队的会话。 */
-	session: 60_000,
 	/** 能力端口票据的公钥推给在线的 Agent。 */
 	peerKey: REFRESH_MS,
-	/** 工作台够不够得着项目外 Agent 的能力端口。 */
-	exposure: 30_000,
 	/** 任务租约过期和排队超时。 */
 	sweep: 250,
 	/** 日志、产物、指标的保留期清理。 */

@@ -7,8 +7,8 @@
 // 没有任何变化。同一个请求用项目乙自己的凭据发一遍作对照：没有被访问检查拒绝（测试看错误说明认出访问检查的 404）。
 //
 // 每个接口、每种凭据都从路由清单和 test/support/credentials.ts 生成：新加接口自动进来，新加一种凭据在 ATTACKERS 里登记一次。
-// 会话令牌在 #495 登记；任务凭据、Agent 凭据的签发在 #492，这里直接写库。
-import { httpContract, orPending, RESOURCE_KINDS, type RouteDef } from "@sfly/schema";
+// 任务凭据、Agent 凭据的签发在 #492，这里直接写库。
+import { httpContract, RESOURCE_KINDS, type RouteDef } from "@sfly/schema";
 import Fastify from "fastify";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -84,7 +84,6 @@ describe("项目甲的凭据请求项目乙的资源（每个属于项目的接�
 		const chain = "00000000-0000-4000-8000-0000000000a2";
 		const task = "00000000-0000-4000-8000-0000000000a3";
 		runningTask = "00000000-0000-4000-8000-0000000000a4";
-		const session = "00000000-0000-4000-8000-0000000000a5";
 		const client = new pg.Client({ connectionString: cp.database.url });
 		await client.connect();
 		try {
@@ -115,11 +114,6 @@ describe("项目甲的凭据请求项目乙的资源（每个属于项目的接�
 				values ($1, $2, (select project_id from runs where id = $2), $3, 'b', 1, 'agent-victim', 'running', $4, $4)`,
 				[runningTask, run, chain, at],
 			);
-			await client.query(
-				`insert into sessions (id, project_id, title, status, created_by, created_at, last_activity_at)
-				values ($1, 'default', '项目乙的会话', 'idle', '旧人', $2, $2)`,
-				[session, at],
-			);
 		} finally {
 			await client.end();
 		}
@@ -127,7 +121,6 @@ describe("项目甲的凭据请求项目乙的资源（每个属于项目的接�
 			scenario,
 			run,
 			task,
-			session,
 			preset,
 			agent: "agent-victim",
 			pkg: "stub",
@@ -176,16 +169,6 @@ describe("项目甲的凭据请求项目乙的资源（每个属于项目的接�
 				expected: () => 404,
 			},
 			{
-				name: "会话令牌（项目甲的会话）",
-				headers: bearer(await accounts.sessionToken(mallory, "alpha")),
-				expected: () => 404,
-			},
-			{
-				name: "会话令牌（项目甲的会话，发起人也是项目乙的项目管理员）",
-				headers: bearer(await accounts.sessionToken(dual, "alpha")),
-				expected: () => 404,
-			},
-			{
 				name: "Agent 凭据（项目甲）",
 				headers: bearer(await accounts.agentCredential("alpha", "agent-victim")),
 				expected: expectedForAgent,
@@ -202,17 +185,6 @@ describe("项目甲的凭据请求项目乙的资源（每个属于项目的接�
 		// 项目乙自己的凭据。
 		const boss = await accounts.user("boss");
 		await accounts.member("default", boss, "project_admin");
-		// 项目乙的会话的发起人是这位项目管理员：改勾选只有发起人能做（#495），对照的请求要走到处理函数。
-		const owner = new pg.Client({ connectionString: cp.database.url });
-		await owner.connect();
-		try {
-			await owner.query("update sessions set created_by_user_id = $1 where id = $2", [
-				boss,
-				victim.session,
-			]);
-		} finally {
-			await owner.end();
-		}
 		insiders = [
 			{ name: "项目乙的项目管理员（登录）", headers: loginCookie(await accounts.login(boss)) },
 			{ name: "项目乙的项目令牌", headers: bearer(await accounts.projectToken("default")) },
@@ -305,7 +277,7 @@ describe("项目甲的凭据请求项目乙的资源（每个属于项目的接�
 					expect(await isAccessNotFound(res), insider.name).toBe(false);
 					continue;
 				}
-				// 只有人能做的写（会话、我的开发 Agent）：项目令牌范围够也是 403（不是 404：它自己项目里的资源），别的人和程序走到了处理函数。
+				// 只有人能做的写（我的开发 Agent）：项目令牌范围够也是 403（不是 404：它自己项目里的资源），别的人和程序走到了处理函数。
 				if (insider.name.includes("项目令牌") && writeNeedsPerson(def)) {
 					expect(res.status, insider.name).toBe(403);
 					expect(await isAccessNotFound(res), insider.name).toBe(false);
@@ -340,28 +312,6 @@ describe("项目甲的凭据请求项目乙的资源（每个属于项目的接�
 			}
 		});
 	}
-
-	it("会话：路径参数填的是项目乙里真实存在的会话 ID（请求真的打到了会话上，不是 404 因为 ID 不对）", async () => {
-		const get = projectRoutes().find((d) => routeKey(d) === "GET /sessions/:id") as RouteDef;
-		const request = requestFor(get, victim);
-		expect(request.path).toBe(`/sessions/${victim.session}`);
-		// 项目乙自己的凭据读到了这个会话：项目乙的 ID 不会被当成任务或场景去查。
-		for (const insider of insiders) {
-			const res = await send(get, request, insider.headers);
-			expect(res.status, insider.name).toBe(200);
-			expect(await res.json(), insider.name).toMatchObject({
-				id: victim.session,
-				project: "default",
-			});
-		}
-		// 项目甲的凭据读同一个 ID：访问检查的 404（和资源不存在一样的说法）。
-		for (const attacker of attackers.filter((a) => a.expected(get) === 404)) {
-			expect(
-				await isAccessNotFound(await send(get, request, attacker.headers)),
-				attacker.name,
-			).toBe(true);
-		}
-	});
 
 	it("对照：项目乙自己的 Agent 凭据、任务凭据能调用清单里的接口（上传产物、下载节点包归档、下载产物）", async () => {
 		const own = {
@@ -510,9 +460,7 @@ describe("新加接口自动覆盖", () => {
 		resource: { kind: "scenario", target: { params: "id" } },
 		client: false,
 		key: ["fake", "create"],
-		// 改一个已有场景的写：会话令牌越出勾选时变成待批准的操作（#496），要声明 approvable、响应写成 orPending。
-		approvable: "scenario",
-		response: orPending(z.object({})),
+		response: z.object({}),
 	} as unknown as RouteDef;
 	const fakeRules = {
 		pathKinds: {
@@ -537,7 +485,6 @@ describe("新加接口自动覆盖", () => {
 			scenario: "s",
 			run: "r",
 			task: "t",
-			session: "e",
 			preset: "p",
 			agent: "a",
 			pkg: "k",
@@ -550,10 +497,10 @@ describe("新加接口自动覆盖", () => {
 		const get = { ...fake, method: "GET", effect: "read" };
 		const other = { ...get, resource: { kind: "package", target: { params: "id" } } } as RouteDef;
 		expect(() => requestFor(other, victim)).toThrow(/没有取值办法/);
-		for (const kind of ["scenario", "run", "task", "session"] as const) {
+		for (const kind of ["scenario", "run", "task"] as const) {
 			const def = { ...get, resource: { kind, target: { params: "id" } } } as RouteDef;
 			expect(requestFor(def, victim).path).toBe(
-				`/fake-things/${{ scenario: "s", run: "r", task: "t", session: "e" }[kind]}`,
+				`/fake-things/${{ scenario: "s", run: "r", task: "t" }[kind]}`,
 			);
 		}
 	});
@@ -568,7 +515,6 @@ describe("新加接口自动覆盖", () => {
 				scenario: "s",
 				run: "r",
 				task: "t",
-				session: "e",
 				preset: "p",
 				agent: "a",
 				pkg: "k",
@@ -588,7 +534,6 @@ describe("生成的请求打的是那一类资源（资源类别穷举，#554）
 		scenario: "sample-scenario",
 		run: "sample-run",
 		task: "sample-task",
-		session: "sample-session",
 		preset: "sample-preset",
 		agent: "sample-agent",
 		pkg: "sample-package",

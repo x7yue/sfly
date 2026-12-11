@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { codePointLength } from "../display-text.js";
-import { orPending } from "../pending-operations.js";
 import { endpoint, Timestamp } from "./contract.js";
 
 /**
@@ -181,8 +180,7 @@ export const presetsApi = {
 			params: z.array(PresetParamInput),
 		}),
 		requestError: () => ({ code: "invalid_preset" }),
-		approvable: "scenario",
-		response: orPending(PresetView),
+		response: PresetView,
 	}),
 	/**
 	 * 修改运行预设（写操作的身份和时间记为最后修改人）：立即生效，不产生新的场景版本；
@@ -203,8 +201,7 @@ export const presetsApi = {
 		params: PresetIdParams,
 		body: PresetChanges,
 		requestError: () => ({ code: "invalid_preset" }),
-		approvable: "scenario",
-		response: orPending(PresetView),
+		response: PresetView,
 	}),
 	/**
 	 * 复制运行预设（201）：在控制面复制，说明和预设参数（值和对项目密钥的引用）不变，新的 ID，
@@ -223,8 +220,7 @@ export const presetsApi = {
 		params: PresetIdParams,
 		body: z.strictObject({ name: PresetName }),
 		requestError: () => ({ code: "invalid_preset" }),
-		approvable: "scenario",
-		response: orPending(PresetView),
+		response: PresetView,
 	}),
 	/**
 	 * 删除运行预设（204）。已有运行上记下的预设 ID、名称和预设参数的名单不受影响。

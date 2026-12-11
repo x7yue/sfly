@@ -285,7 +285,7 @@ test.describe("项目令牌页", () => {
 		await expect(page.getByRole("button", { name: "签发令牌" })).toBeFocused();
 	});
 
-	test("1280×800：令牌用过、有过期时间、勾上除「管理」之外的五个范围、名称很长，这几样同时成立时：表格不超出面板、「吊销」看得见，名称列不窄于 11rem，范围折成两行、只在顿号处换行，三个时间折成两行", async ({
+	test("1280×800：令牌用过、有过期时间、勾上除「管理」之外的四个范围、名称很长，这几样同时成立时：表格不超出面板、「吊销」看得见，名称列不窄于 11rem，范围折成两行、只在顿号处换行，三个时间折成两行", async ({
 		page,
 	}) => {
 		await page.setViewportSize({ width: 1280, height: 800 });
@@ -295,12 +295,12 @@ test.describe("项目令牌页", () => {
 			const response = await fetch("/api/account/tokens", {
 				method: "POST",
 				headers: { "content-type": "application/json" },
-				// 六个范围全有时只写「全部范围」（#1077）：列出来最长的是五个。
+				// 五个范围全有时只写「全部范围」（#1077）：列出来最长的是四个。
 				body: JSON.stringify({
 					name,
 					project: "default",
 					expires_in_days: 90,
-					scopes: ["read", "run", "edit", "session_build", "publish"],
+					scopes: ["read", "run", "edit", "publish"],
 				}),
 			});
 			return (await response.json()) as { token: string };
@@ -313,7 +313,7 @@ test.describe("项目令牌页", () => {
 		await page.goto("/account/tokens");
 		const tokenRow = row(page, longName);
 		await expect(tokenRow).toBeVisible();
-		await expect(tokenRow).toContainText("读、运行、编辑、会话构建、发布");
+		await expect(tokenRow).toContainText("读、运行、编辑、发布");
 		await expect(tokenRow).not.toContainText("从未使用");
 		const measured = await page.evaluate((name) => {
 			const table = document.querySelector("table") as HTMLElement;
@@ -381,14 +381,11 @@ test.describe("项目令牌页", () => {
 		}, longName);
 		console.log(`令牌页 1280×800：${JSON.stringify(measured)}`);
 		// 名称列不窄于 11rem（176px，已含内边距）；表格没有比面板宽（1280 宽下其他列加起来要给名称留够这 176px）；
-		// 五个范围写不下一行（7.5rem 的上限），折成两行，换行只在顿号处（不在词中间断开）。
+		// 四个范围排成一行（7.5rem 的上限之内），换行只在顿号处（不在词中间断开）。
 		expect(measured.name, JSON.stringify(measured)).toBeGreaterThanOrEqual(176);
 		expect(measured.overflow, JSON.stringify(measured)).toBeLessThanOrEqual(0);
-		expect(measured.scopeLines, JSON.stringify(measured)).toBe(2);
-		expect(measured.lines, JSON.stringify(measured)).toEqual([
-			"读、运行、编辑、",
-			"会话构建、发布",
-		]);
+		expect(measured.scopeLines, JSON.stringify(measured)).toBe(1);
+		expect(measured.lines, JSON.stringify(measured)).toEqual(["读、运行、编辑、发布"]);
 		// 创建、最后使用、过期三个时间都有：每格最多两行，第一行是完整的日期、第二行是时间（只在日期和时间之间的空格处折行，
 		// 不在日期里面断开：浏览器在连字符后面也能断行，那样一格会折成「2026-」「01-03」「10:02」三行）。
 		expect(measured.dates, JSON.stringify(measured)).toHaveLength(3);
@@ -517,15 +514,15 @@ test("列表默认只列有效的；已吊销、已过期的收在下面，页�
 	await page.getByRole("button", { name: "收起已吊销或过期的令牌" }).click();
 	await expect(past).toHaveCount(0);
 
-	// 范围一列：全部六个写「全部范围」，展开的范围和说明给读屏（悬停是同一句）；只选一部分的照旧列出。
+	// 范围一列：全部五个写「全部范围」，展开的范围和说明给读屏（悬停是同一句）；只选一部分的照旧列出。
 	const everything = row(page, "everything").getByRole("cell").nth(2);
 	await expect(everything).toHaveText(
-		"全部范围（读、运行、编辑、会话构建、发布、管理；使用时和你当时的角色取交集）",
+		"全部范围（读、运行、编辑、发布、管理；使用时和你当时的角色取交集）",
 	);
 	await expect(row(page, "read-only").getByRole("cell").nth(2)).toHaveText("读");
 });
 
-test("项目令牌带齐能签的五个范围（除「管理」）：范围一列写「全部范围」，和个人令牌同一个写法（#1077）", async ({
+test("项目令牌带齐能签的四个范围（除「管理」）：范围一列写「全部范围」，和个人令牌同一个写法（#1077）", async ({
 	page,
 }) => {
 	await signIn(page);
@@ -537,11 +534,11 @@ test("项目令牌带齐能签的五个范围（除「管理」）：范围一�
 		});
 		expect(response.ok()).toBe(true);
 	};
-	await issue("all-five", ["read", "run", "edit", "session_build", "publish"]);
+	await issue("all-five", ["read", "run", "edit", "publish"]);
 	await issue("read-run", ["read", "run"]);
 	await page.goto("/p/default/tokens");
 	await expect(row(page, "all-five").getByRole("cell").nth(2)).toHaveText(
-		"全部范围（读、运行、编辑、会话构建、发布；项目令牌不能带「管理」）",
+		"全部范围（读、运行、编辑、发布；项目令牌不能带「管理」）",
 	);
 	await expect(row(page, "read-run").getByRole("cell").nth(2)).toHaveText("读、运行");
 });

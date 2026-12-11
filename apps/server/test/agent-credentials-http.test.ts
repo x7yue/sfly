@@ -30,7 +30,6 @@ describe("Agent 凭据和开发 Agent", () => {
 	let editorId: string;
 	let reader: Record<string, string>;
 	let other: Record<string, string>;
-	let session: Record<string, string>;
 	let projectToken: Record<string, string>;
 
 	beforeEach(async () => {
@@ -50,7 +49,6 @@ describe("Agent 凭据和开发 Agent", () => {
 		editor = bearer(await accounts.personalToken(editorId));
 		reader = bearer(await accounts.personalToken(readerId));
 		other = bearer(await accounts.personalToken(otherId));
-		session = bearer(await accounts.sessionToken(editorId, "default"));
 		projectToken = bearer(await accounts.projectToken("default"));
 	});
 	afterEach(async () => {
@@ -172,12 +170,12 @@ describe("Agent 凭据和开发 Agent", () => {
 			).toHaveLength(2);
 		});
 
-		it("签发和吊销要「管理」：编辑者、只读、项目令牌（没有管理）、会话令牌都是 403；读（列出）按「读」", async () => {
-			for (const who of [editor, reader, projectToken, session]) {
+		it("签发和吊销要「管理」：编辑者、只读、项目令牌（没有管理）都是 403；读（列出）按「读」", async () => {
+			for (const who of [editor, reader, projectToken]) {
 				expect((await issue("worker-1", who)).status).toBe(403);
 			}
 			const issued = await json<Issued>(await issue("worker-1"), 201);
-			for (const who of [editor, reader, projectToken, session]) {
+			for (const who of [editor, reader, projectToken]) {
 				expect(
 					(
 						await send(
@@ -345,10 +343,9 @@ describe("Agent 凭据和开发 Agent", () => {
 			expect(await rows("dev-alice-racer")).toHaveLength(1);
 		});
 
-		it("只读角色、会话令牌、项目令牌注册都被拒绝（只认有用户的人的凭据，要「编辑」）", async () => {
+		it("只读角色、项目令牌注册都被拒绝（只认有用户的人的凭据，要「编辑」）", async () => {
 			for (const [who, why] of [
 				[reader, "只读角色"],
-				[session, "会话令牌"],
 				[projectToken, "项目令牌"],
 			] as const) {
 				const res = await create("laptop", who);
@@ -363,7 +360,6 @@ describe("Agent 凭据和开发 Agent", () => {
 			const target = "/projects/default/dev-agents/dev-alice-laptop";
 			expect((await send("DELETE", target, other)).status).toBe(403);
 			expect((await rows("dev-alice-laptop"))[0]?.revoked_at).toBeNull();
-			expect((await send("DELETE", target, session)).status).toBe(403);
 			expect((await send("DELETE", target, reader)).status).toBe(403);
 			expect((await send("DELETE", target, boss)).status).toBe(204);
 			expect((await rows("dev-alice-laptop"))[0]?.revoked_at).not.toBeNull();
@@ -414,7 +410,7 @@ describe("Agent 凭据和开发 Agent", () => {
 
 		it("停用、恢复要「管理」；停用写下时间，恢复清空；重复操作 204；没有这台 Agent 是 404", async () => {
 			await seed("worker-1");
-			for (const who of [editor, reader, session, projectToken]) {
+			for (const who of [editor, reader, projectToken]) {
 				expect((await send("POST", "/projects/default/agents/worker-1/disable", who)).status).toBe(
 					403,
 				);

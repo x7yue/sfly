@@ -80,7 +80,7 @@ describe("任务凭据", () => {
 		const { task, credentialId } = await setup();
 		expect(task.taskToken).toMatch(/^sfly_tsk_[0-9a-f]{48}$/);
 		const { rows } = await db.query(
-			"select kind, project_id, task_id, user_id, session_id, scopes, token_hash, prefix, revoked_at, agent_credential_id from api_tokens where task_id = $1",
+			"select kind, project_id, task_id, user_id, scopes, token_hash, prefix, revoked_at, agent_credential_id from api_tokens where task_id = $1",
 			[task.taskId],
 		);
 		expect(rows).toHaveLength(1);
@@ -89,7 +89,6 @@ describe("任务凭据", () => {
 			project_id: "default",
 			task_id: task.taskId,
 			user_id: null,
-			session_id: null,
 			scopes: [],
 			token_hash: hashCredential(task.taskToken),
 			prefix: task.taskToken.slice(0, 13),

@@ -1,6 +1,6 @@
 // 项目和成员的接口（#499，ADR 0029「用户、项目与角色」）：真实控制面和数据库。列出我能进的项目（只列我是成员的，平台管理员看全部）、
 // 改显示名、成员的列出和增删改；列成员要「读」，改要「管理」、只认人；不能移除或降级最后一位项目管理员（并发时也只有一个成功），
-// 平台管理员能在没有管理员的项目里加回一位；移出之后他的登录、个人令牌、会话令牌下一个请求起就进不了这个项目。
+// 平台管理员能在没有管理员的项目里加回一位；移出之后他的登录、个人令牌下一个请求起就进不了这个项目。
 import type { ProjectList, ProjectMember, ProjectView } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -102,14 +102,12 @@ describe("项目和成员的接口", () => {
 			]);
 		});
 
-		it("一个项目都不属于是空列表；项目令牌、会话令牌是 403，不带凭据是 401", async () => {
+		it("一个项目都不属于是空列表；项目令牌是 403，不带凭据是 401", async () => {
 			expect((await call("GET", "/projects", await person("nobody"))).body).toEqual({
 				projects: [],
 			});
 			const project = bearer(await accounts.projectToken("default"));
 			expect((await call("GET", "/projects", project)).status).toBe(403);
-			const session = bearer(await accounts.sessionToken(ids.nobody as string, "default"));
-			expect((await call("GET", "/projects", session)).status).toBe(403);
 			const res = await cp.fetch("/projects", { credentials: "omit" });
 			expect(res.status).toBe(401);
 		});
@@ -203,7 +201,7 @@ describe("项目和成员的接口", () => {
 			]);
 		});
 
-		it("只读成员写场景被拒；编辑者、带全部范围的项目令牌、会话令牌都不能管成员", async () => {
+		it("只读成员写场景被拒；编辑者、带全部范围的项目令牌都不能管成员", async () => {
 			const p = await fresh();
 			const reader = await person(`wa${n}`, { [p]: "read_only" });
 			const editor = await person(`wb${n}`, { [p]: "editor" });
@@ -224,10 +222,6 @@ describe("项目和成员的接口", () => {
 			expect(
 				(await call("PUT", `/projects/${p}/members/wb${n}`, projectToken, promote)).status,
 			).toBe(403);
-			const session = bearer(await accounts.sessionToken(ids[`wb${n}`] as string, p));
-			expect((await call("PUT", `/projects/${p}/members/wb${n}`, session, promote)).status).toBe(
-				403,
-			);
 			// 都没有生效。
 			const members = (
 				(await call("GET", `/projects/${p}/members`, reader)).body as { members: ProjectMember[] }
@@ -330,14 +324,13 @@ describe("项目和成员的接口", () => {
 		});
 	});
 
-	it("移出之后，他的登录 Cookie、个人令牌、他发起的会话的令牌下一个请求起都进不了这个项目（404）", async () => {
+	it("移出之后，他的登录 Cookie、个人令牌下一个请求起都进不了这个项目（404）", async () => {
 		const p = await fresh();
 		const admin = await person(`xa${n}`, { [p]: "project_admin" });
 		const personal = await person(`xb${n}`, { [p]: "editor" });
 		const userId = ids[`xb${n}`] as string;
 		const cookie = { cookie: `sfly_login=${await accounts.login(userId)}` };
-		const session = bearer(await accounts.sessionToken(userId, p));
-		const credentials = { cookie, personal, session };
+		const credentials = { cookie, personal };
 		for (const [name, headers] of Object.entries(credentials)) {
 			expect((await call("GET", `/projects/${p}/orchestrations`, headers)).status, name).toBe(200);
 		}

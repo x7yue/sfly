@@ -1,11 +1,11 @@
 // 访问检查的输入和结果（./access-guard.ts）：一个请求里和检查有关的部分、通过时的身份、拒绝的几种说法。
-import type { AdminActionDone, ApprovableKind, RouteDef } from "@sfly/schema";
+import type { AdminActionDone, RouteDef } from "@sfly/schema";
 import type { ProjectRole } from "../db/schema.js";
 import { type ProjectId, PUBLIC_PROJECT } from "../projects/project-id.js";
 import type { Scope } from "./scopes.js";
 
-/** 凭据是什么种类（ADR 0029「凭据」）：登录 Cookie、个人令牌、项目令牌、会话令牌，以及 Agent 凭据、任务凭据。 */
-type CredentialKind = "login" | "personal" | "project" | "session" | "agent" | "task" | "approval";
+/** 凭据是什么种类（ADR 0029「凭据」）：登录 Cookie、个人令牌、项目令牌，以及 Agent 凭据、任务凭据。 */
+type CredentialKind = "login" | "personal" | "project" | "agent" | "task";
 
 /** 通过检查的凭据：谁、在哪个项目、有哪些范围。处理函数据此记下是谁做的，不再自己读请求头。 */
 export interface Access {
@@ -21,11 +21,6 @@ export interface Access {
 	/** 令牌的 ID（`api_tokens.id`）；登录和 Agent 凭据没有。 */
 	tokenId: string | null;
 	/**
-	 * 会话令牌属于的会话（ADR 0029「经 …」：会话令牌记会话）；其余凭据为 null。运行和场景版本记着它，
-	 * 依据是请求带的会话令牌，不是模型在对话里怎么说，也不是可以伪造的 `x-sfly-client` 标注。
-	 */
-	sessionId: string | null;
-	/**
 	 * 这次请求在 `platform_admin_actions` 里的记录（平台管理员靠自己的权限做的写）；没有记录为 null。
 	 * 请求结束时用它回填响应的状态码（{@link AccessGuard.finishAdminWrite}）。
 	 */
@@ -40,10 +35,6 @@ export interface Access {
 	role: ProjectRole | null;
 	/** 这次请求有效的范围：令牌的范围和用户此刻的范围的交集。Agent 凭据、任务凭据不走范围表，是空的。 */
 	scopes: readonly Scope[];
-	/**
-	 * 批准执行（#496）时批准放开的 Agent：批准的是「用没勾选的 Agent」，重放的触发在会话的勾选之外只多用这几台。其余凭据没有。
-	 */
-	approvedAgents?: readonly string[];
 }
 
 /**
@@ -72,23 +63,11 @@ export type AccessResult =
 			code: string;
 			message: string;
 			setCookie?: string;
-			/**
-			 * 会话令牌越权、但可以批准（#496）：请求不拒绝，存成一条待批准的操作（`message` 是越权的原因）。`access` 是会话令牌的身份
-			 * （发起人此刻有这项权限才给）。只有声明了 `approvable` 的接口会带它。
-			 */
-			approvable?: { kind: ApprovableKind; access: Access };
 	  };
 
 /** 一个请求里和检查有关的部分。 */
 export interface AccessRequest {
-	route: Pick<RouteDef, "method" | "path" | "effect" | "resource" | "creates" | "removes"> & {
-		approvable?: ApprovableKind | undefined;
-	};
-	/**
-	 * 批准执行的票据（#496）：待批准的操作被批准之后，控制面在进程内重放原请求时带上（{@link AccessGuard.issueApproval} 造的）。
-	 * 外面的请求带来的认不出，401。
-	 */
-	approval?: string | undefined;
+	route: Pick<RouteDef, "method" | "path" | "effect" | "resource" | "creates" | "removes">;
 	/** 路径参数（解析前的字符串）。 */
 	params: Record<string, string | undefined>;
 	/** 查询参数（解析前）：项目写在查询参数里的接口（过渡，#565）要看它。 */
@@ -122,28 +101,14 @@ const denied = (status: 400 | 401 | 403 | 404, code: string, message: string): A
 const notFound = () => denied(404, "not_found", ACCESS_NOT_FOUND_MESSAGE);
 
 /**
- * 会话令牌越权、属于可以批准的一种（#496）：接口声明了这一种（`approvable`）时，拒绝里带上「可以批准」和会话令牌的身份，
- * 契约路由把请求存成待批准的操作（202）；没声明的照旧 403。说明是越权的原因。
- */
-const approvable = (
-	route: AccessRequest["route"],
-	kind: ApprovableKind,
-	access: Access,
-	message: string,
-): AccessResult =>
-	route.approvable === kind
-		? { ok: false, status: 403, code: "forbidden", message, approvable: { kind, access } }
-		: denied(403, "forbidden", message);
-
-/**
- * 公共项目只有平台管理员能写（ADR 0029：平台维护的节点包放在公共项目）。项目管理员、项目令牌、会话令牌、Agent 凭据、
+ * 公共项目只有平台管理员能写（ADR 0029：平台维护的节点包放在公共项目）。项目管理员、项目令牌、Agent 凭据、
  * 共享令牌、不带凭据都不行，限定了别的项目的个人令牌也不行。说清楚原因，不用「资源不存在」的 404：公共项目的存在
  * 不是秘密，被拒绝的人需要知道为什么。
  */
 const PUBLIC_WRITE_DENIED =
 	"公共项目只有平台管理员能写：需要平台管理员的登录或个人令牌，" +
-	"项目管理员、项目令牌、会话令牌、限定了别的项目的令牌、共享令牌和不带凭据的请求都不行";
+	"项目管理员、项目令牌、限定了别的项目的令牌、共享令牌和不带凭据的请求都不行";
 const writesPublicProject = (project: ProjectId | undefined, route: { effect: string }) =>
 	project === PUBLIC_PROJECT && route.effect === "write";
 
-export { approvable, denied, notFound, PUBLIC_WRITE_DENIED, writesPublicProject };
+export { denied, notFound, PUBLIC_WRITE_DENIED, writesPublicProject };

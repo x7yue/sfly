@@ -24,7 +24,7 @@ import { SecretsGone } from "../presets/preset-store.js";
 import { DEFAULT_PROJECT, pathProject } from "../projects/project-id.js";
 import { secretNamesIn } from "../secrets/project-secrets.js";
 import { isUuid } from "../util/uuid.js";
-import { actorOf, sessionOf } from "./actor.js";
+import { actorOf } from "./actor.js";
 import { contractRoute } from "./contract-route.js";
 import { sendError } from "./errors.js";
 
@@ -116,12 +116,7 @@ export function registerOrchestrationRoutes(
 	contractRoute(app, orchestrationsApi.create, async ({ params, body }, reply, raw) => {
 		const nameIssue = unsafeNameProblem("场景的名称", body.name);
 		if (nameIssue) return sendError(reply, 400, "invalid_request", nameIssue);
-		const created = await orchestrations.create(
-			pathProject(params),
-			body.name,
-			actorOf(raw),
-			body.description,
-		);
+		const created = await orchestrations.create(pathProject(params), body.name, body.description);
 		await noteAdminDone(raw.access, () => ({
 			kind: "scenario_created",
 			scenario_id: created.id,
@@ -173,7 +168,6 @@ export function registerOrchestrationRoutes(
 						return versionWarnings(
 							db,
 							project,
-							actor.sessionId,
 							copied.id,
 							first.document,
 							undefined,
@@ -288,7 +282,6 @@ export function registerOrchestrationRoutes(
 			return versionWarnings(
 				db,
 				project,
-				actor.sessionId,
 				params.id,
 				saved.document,
 				result.previous,
@@ -299,14 +292,9 @@ export function registerOrchestrationRoutes(
 	});
 
 	// 检查 = 保存的同一段校验，不追加版本（#424）。错误码与保存相同，见契约的 check。
-	contractRoute(app, orchestrationsApi.check, async ({ params, body }, reply, raw) => {
+	contractRoute(app, orchestrationsApi.check, async ({ params, body }, reply) => {
 		const result = isUuid(params.id)
-			? await orchestrations.checkVersion(
-					params.id,
-					body.document,
-					body.base_version,
-					sessionOf(raw),
-				)
+			? await orchestrations.checkVersion(params.id, body.document, body.base_version)
 			: ({ kind: "not_found" } as const);
 		if (result.kind !== "checked") return rejectVersion(reply, result, body.base_version, IN_BODY);
 		return result.check;
@@ -333,19 +321,14 @@ export function registerOrchestrationRoutes(
 				return rejectVersion(reply, prepared, baseVersion, DERIVED);
 		}
 	};
-	const editsOf = (
-		id: string,
-		operations: Parameters<typeof prepareEdits>[3],
-		session: string | null,
-		base?: number,
-	) =>
+	const editsOf = (id: string, operations: Parameters<typeof prepareEdits>[3], base?: number) =>
 		isUuid(id)
-			? prepareEdits(db, orchestrations, id, operations, session, base)
+			? prepareEdits(db, orchestrations, id, operations, base)
 			: Promise.resolve({ kind: "not_found" } as const);
 
 	contractRoute(app, orchestrationsApi.edit, async ({ params, body }, reply, raw) => {
 		const actor = actorOf(raw);
-		const prepared = await editsOf(params.id, body.operations, actor.sessionId, body.base_version);
+		const prepared = await editsOf(params.id, body.operations, body.base_version);
 		if (prepared.kind !== "edited") return rejectEdits(reply, prepared, body.base_version);
 		// 结果和最新版本相同：不存出新版本，返回当前版本（检查走和保存同一段代码，警告和差异与保存时一样）。
 		if (prepared.base > 0) {
@@ -353,7 +336,6 @@ export function registerOrchestrationRoutes(
 				params.id,
 				prepared.document,
 				prepared.base,
-				actor.sessionId,
 				raw.log,
 			);
 			if (checked.kind !== "checked") return rejectVersion(reply, checked, prepared.base, DERIVED);
@@ -378,7 +360,6 @@ export function registerOrchestrationRoutes(
 			return checkedWarnings(
 				db,
 				project,
-				actor.sessionId,
 				params.id,
 				saved.document,
 				result.previous,
@@ -388,16 +369,10 @@ export function registerOrchestrationRoutes(
 		return { ...saved, warnings, diff: versionDiff(prepared.before, saved.document) };
 	});
 
-	contractRoute(app, orchestrationsApi.checkEdits, async ({ params, body }, reply, raw) => {
-		const session = sessionOf(raw);
-		const prepared = await editsOf(params.id, body.operations, session, body.base_version);
+	contractRoute(app, orchestrationsApi.checkEdits, async ({ params, body }, reply) => {
+		const prepared = await editsOf(params.id, body.operations, body.base_version);
 		if (prepared.kind !== "edited") return rejectEdits(reply, prepared, body.base_version);
-		const result = await orchestrations.checkVersion(
-			params.id,
-			prepared.document,
-			prepared.base,
-			session,
-		);
+		const result = await orchestrations.checkVersion(params.id, prepared.document, prepared.base);
 		if (result.kind !== "checked") return rejectVersion(reply, result, prepared.base, DERIVED);
 		return result.check;
 	});
@@ -429,7 +404,6 @@ export function registerOrchestrationRoutes(
 			return versionWarnings(
 				db,
 				project,
-				actor.sessionId,
 				params.id,
 				version.document,
 				previous,

@@ -18,7 +18,6 @@ import {
 	artifactBaseUrl,
 	DEFAULT_ARTIFACT_LIMIT_BYTES,
 } from "./artifacts/artifact-store.js";
-import type { ApprovalGrant } from "./auth/access-guard.js";
 import { AccountService } from "./auth/accounts.js";
 import { bootstrapFirstAdmin } from "./auth/bootstrap.js";
 import { LoginThrottle } from "./auth/login-throttle.js";
@@ -65,12 +64,9 @@ import { OrchestrationStore } from "./orchestrations/orchestration-store.js";
 import { reservedParamVersions } from "./orchestrations/reserved-param-names.js";
 import { describeArchiveMove, moveArchivesToProjectLayout } from "./packages/archive-layout.js";
 import { createPackageRepository } from "./packages/package-repository.js";
-import { SessionBuildReclaim } from "./packages/session-builds.js";
 import { createStdIndex } from "./packages/std-index.js";
-import { PendingArchives } from "./pending-operations/archives.js";
 import { PresetStore } from "./presets/preset-store.js";
 import { ProjectMembership } from "./projects/project-members.js";
-import { ProjectWorkbench } from "./projects/project-workbench.js";
 import { type Mirrors, publicMirrors } from "./public-config.js";
 import { Retention } from "./retention/retention.js";
 import { createParamsCheck, createPreflight } from "./runs/preflight.js";
@@ -84,14 +80,6 @@ import { RunSecrets } from "./secrets/run-secrets.js";
 import { RunVaults } from "./secrets/run-vault.js";
 import { openVaultKey } from "./secrets/vault-key.js";
 import { moveVersionSecrets } from "./secrets/version-secret-move.js";
-import { AssistantClient } from "./sessions/assistant-client.js";
-import { assistantSetup } from "./sessions/assistant-config.js";
-import { AssistantConnection } from "./sessions/assistant-connection.js";
-import { AssistantReadiness } from "./sessions/assistant-readiness.js";
-import { probeConfig } from "./sessions/probe-config.js";
-import { SessionService } from "./sessions/session-service.js";
-import { SessionStore } from "./sessions/session-store.js";
-import { httpProbe, WorkbenchExposure } from "./sessions/workbench-exposure.js";
 import { listening } from "./util/listen-error.js";
 import { Mutex } from "./util/mutex.js";
 import { printError, printInfo, printWarning } from "./util/output.js";
@@ -103,12 +91,6 @@ export type { ControlPlaneOptions } from "./control-plane-options.js";
 export interface ControlPlane {
 	readonly httpUrl: string;
 	readonly grpcUrl: string;
-	/** 助手会话和它的事件（src/sessions/）：测试往里写事件、推事件，和助手服务的连接（之后）也经它落库、发布。 */
-	readonly sessions: SessionStore;
-	/** 会话的写和后台（测试用：`idle()` 等排队中的会话开始完）。 */
-	readonly sessionService: SessionService;
-	/** 和助手服务的事件连接此刻连着没有（测试等它断开、重连用；没有配置助手服务时恒为 false）。 */
-	readonly assistantConnected: () => boolean;
 	/** Agent 凭据和开发 Agent（src/agents/agent-credentials.ts）：测试用它给假 Agent 签发凭据。 */
 	readonly agentCredentials: AgentCredentialService;
 	/** 引擎的取消、触发和 Agent 上线（测试直接调用）。 */
@@ -119,10 +101,6 @@ export interface ControlPlane {
 	readonly historyRuns: Pick<HistoryRuns, "sweep" | "progress">;
 	/** 日志和产物的保留期清理（#18）：测试直接做一轮。 */
 	readonly retention: Pick<Retention, "sweep">;
-	/** 造批准执行的票据（#496，测试用：证明票据只能用一次、只认说好的接口，外面伪造不出来）。 */
-	readonly approvals: { issue(grant: ApprovalGrant): string };
-	/** 清理待批准的发布留下的归档（#496，周期清理的那一步；测试直接做一轮）：返回删了几个。 */
-	readonly sweepPendingArchives: () => Promise<number>;
 	/**
 	 * 关闭控制面。**可以重复调用，第二次起拿到的是同一个 promise**（和第一次同时落定，不会比它先完成）：只关一次，不再去关已经关了的东西
 	 * （第二次关连接池会拒绝）。调用方不止一个（停止信号、致命错误之后的有序退出），谁先谁后都是同一个结果，不会有一方在另一方还没关完时
@@ -289,26 +267,13 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			: { installStatusTimers: options.installStatusTimers }),
 		onError: logError,
 	});
-	// 项目的工作台（`projects.workbench_agent`，#549）：登记在引擎的锁里和连接的登记互斥；任何项目登记了工作台，Hello 就只认 Agent 凭据。
-	const workbench = new ProjectWorkbench({ db: database.db, mutex });
+	// 引擎和 hub 共用这把锁：连接的登记（上线、下线）和引擎的操作互斥。
 	await hub.markAllOffline();
 	// 登录注销、用户停用、令牌吊销都从同一个广播出去：路由层据此关掉受影响的事件流。
 	const revocations = new RevocationBus();
-	// 会话令牌触发的运行、保存的场景版本，在同一个事务里给会话写平台记录（#547）：引擎和场景存储都用它。
-	// 一轮开始时签发会话令牌、一轮和会话结束时吊销它，也在这里的事务里（`./sessions/session-tokens.ts`）。
-	const sessions = new SessionStore({
-		db: database.db,
-		clock,
-		onError: (what, error) => logError(`sfly: ${what}`, error),
-		// 会话令牌吊销了（事务已经提交）：用它打开着的事件流跟着关掉。
-		onTokensRevoked: (tokenIds) => {
-			for (const tokenId of tokenIds) revocations.emit({ type: "token", tokenId });
-		},
-	});
 	const orchestrations = new OrchestrationStore({
 		db: database.db,
 		clock,
-		sessions,
 		size: options.scenarioSizeHooks,
 	});
 	let publicHttpUrl = "";
@@ -391,7 +356,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		clock,
 		mutex,
 		hub,
-		sessions,
 		runInputLimitBytes: options.runInputLimitBytes,
 		runOutputLimitBytes: options.runOutputLimitBytes,
 		assignContent: createAssignContent(
@@ -547,61 +511,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		throw error;
 	}
 	const publicUrl = options.publicHttpUrl?.replace(/\/+$/, "");
-	// 助手默认关闭：没配好时写明原因（日志里一行，就绪状态里也写）。
-	const assistant = assistantSetup({ url: options.assistantUrl, secret: options.assistantSecret });
-	if (!assistant.configured && logger) printInfo(`sfly: 助手没有开启：${assistant.reason}`);
-	const assistantClient = assistant.configured
-		? new AssistantClient(assistant.config, {
-				...(options.assistantCommandTimeoutMs !== undefined && {
-					timeoutMs: options.assistantCommandTimeoutMs,
-				}),
-				...(options.assistantEventsIdleMs !== undefined && {
-					eventsIdleMs: options.assistantEventsIdleMs,
-				}),
-			})
-		: undefined;
-	// 助手服务的事件连接（下面、网关起来之后才建）：HTTP 在那之前就开始监听了，这几毫秒里进来的请求走就绪状态会问「连着没有」，
-	// 所以先声明；还没建好当作没连上（503，不是引用还没初始化的 ReferenceError → 500）。
-	let assistantConnection: AssistantConnection | undefined;
-	const probes = probeConfig(options.workbenchProbes);
-	if (probes.problem) printWarning(`sfly: ${probes.problem}`);
-	const exposure = new WorkbenchExposure({
-		db: database.db,
-		hub,
-		clock,
-		enabled: assistantClient !== undefined,
-		probes: probes.probes,
-		probe: options.workbenchProbe ?? httpProbe,
-		log: (message, error) => logError(`sfly: ${message}`, error),
-	});
-	// 事件连接连不上时兜底不判中断、也不开始新的一轮；连接还没建好（只有配置了助手服务时才有这个函数）就是没连上。
-	const assistantConnected = assistantClient && {
-		assistantConnected: (): boolean => assistantConnection?.connected ?? false,
-	};
-	// 助手此刻能不能用：只构造这一个，会话服务和会话路由拿同一个（`/health` 的缓存和「同时来的请求共用一次」靠只有一个实例）。
-	const readiness = new AssistantReadiness({
-		setup: assistant,
-		client: assistantClient,
-		db: database.db,
-		hub,
-		clock,
-		workbench,
-		exposure,
-		...assistantConnected,
-		log: (message, error) => logError(`sfly: ${message}`, error),
-	});
-	const sessionService = new SessionService({
-		sessions,
-		clock,
-		peerTickets,
-		setup: assistant,
-		client: assistantClient,
-		readiness,
-		...(options.sessionStopGraceMs !== undefined && { stopGraceMs: options.sessionStopGraceMs }),
-		...(options.onSessionEnded && { onEnded: options.onSessionEnded }),
-		...assistantConnected,
-		log: (message, error) => logError(`sfly: ${message}`, error),
-	});
 	const api = buildHttpApi({
 		database,
 		clock,
@@ -614,15 +523,10 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		preflight,
 		logs,
 		actions,
-		sessions,
-		sessionService,
-		readiness,
 		metrics,
 		metricQueries,
 		retention,
 		historyRuns,
-		vaultKey,
-		pendingArchives: new PendingArchives(options.dataDir),
 		artifacts,
 		publicConfig: {
 			httpUrl: () => publicHttpUrl,
@@ -653,7 +557,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		accounts,
 		tokens,
 		agentCredentials,
-		workbench,
 		membership,
 		loginIdleMs: options.loginIdleMs,
 		// 登录 Cookie 的跨站检查：配置的公开地址（反向代理后面是浏览器看到的地址），加上开发时 vite 的地址；
@@ -675,10 +578,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	// 下面把 `listen` 的错误都换成「监听失败」会盖掉真正的原因（哪条路由、哪里不对），还把人指到 SFLY_HTTP_HOST。`ready` 在监听之前做，
 	// 登记的错误照原样出来；之后 `listen` 抛出的才都是监听失败。
 	await api.ready();
-	// 上次在执行中途退出、留在「执行中」的待批准的操作（#496）记成失败、结果未知：开始服务之前做完，不自动重做。
-	await api.pendingOperations?.recover();
-	// 没有对应的待批准、执行中的操作的归档（失效、作废的，上次在写完和登记之间退出留下的）：开始服务之前删掉。
-	await api.pendingOperations?.sweepArchives();
 	// 监听不了时的说明只有变量名、端口和错误码（util/listen-error.ts）：Node 的报错会把监听地址原样带出来。
 	await listening("http", options.http?.port ?? 0, () =>
 		api.listen({ host: httpHost, port: options.http?.port ?? 0 }),
@@ -821,11 +720,9 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 					return engine.onMessage(conn, limitOutputs(message));
 				},
 			},
-			// 登记工作台之后只接受 Agent 凭据：开关每次从库里得出（`projects.workbench_agent`），控制面重启之后照旧。
 			authenticator: new AgentAuthenticator({
 				db: database.db,
 				clock,
-				requireAgentCredential: (handle) => workbench.credentialRequired(handle),
 			}),
 			onError: sessionError,
 		});
@@ -841,65 +738,17 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		options.publicGrpcUrl ?? gatewayUrlFrom(publicHttpUrl, new URL(gateway.url).port)
 	).replace(/\/+$/, "");
 
-	// 助手服务的事件连接：配置了助手服务的话打开，断了按退避重连（src/sessions/assistant-connection.ts）。
-	assistantConnection = assistantClient
-		? new AssistantConnection({
-				client: assistantClient,
-				sessions,
-				recovery: {
-					restarted: (candidates): Promise<number> => sessionService.assistantRestarted(candidates),
-					eventsLost: (): Promise<number> => sessionService.assistantEventsLost(),
-					connected: (): Promise<void> => sessionService.onAssistantConnected(),
-				},
-				log: (message, error) => logError(`sfly: ${message}`, error),
-				reconnect: options.assistantReconnectMs && {
-					minMs: options.assistantReconnectMs.min,
-					maxMs: options.assistantReconnectMs.max,
-				},
-			})
-		: undefined;
-	assistantConnection?.start();
-	// 兜底：超过 30 分钟没有持久事件的「在做」的会话按中断处理，项目才能再开始新的一轮（控制面启动时先收拾一遍）。
-	await sessionService
-		.expireStale()
-		.catch((error) => logError("sfly: 收拾一直在做的会话失败：", error));
-	// 重启前有会话在排队、项目里却没有会话在做的：开始排队最早的那个（#544）。
-	await sessionService
-		.startWaiting()
-		.catch((error) => logError("sfly: 开始排队中的会话失败：", error));
-
-	// 会话构建的回收（#795）：会话结束、没有没结束的运行用它之后删掉。
-	const sessionBuildReclaim = new SessionBuildReclaim({
-		db: database.db,
-		dataDir: options.dataDir,
-		onError: logError,
-	});
 	// 周期扫描（src/util/periodic.ts：上一次没结束时跳过本次）；是否到期都只按注入的时钟判断。
 	const fail = (what: string) => (error: unknown) => logError(`${what} failed:`, error);
 	// 间隔：给了的或默认的，不短于部署者设的最短间隔（`backgroundMinIntervalMs`）。
 	const every = (job: keyof typeof BACKGROUND_INTERVALS_MS, given: number | undefined) =>
 		backgroundInterval(given ?? BACKGROUND_INTERVALS_MS[job], options.backgroundMinIntervalMs);
 	const sweeps = [
-		periodic(
-			every("session", options.sessionSweepIntervalMs),
-			async () => {
-				await sessionService.expireStale();
-				// 兜底：有会话排队、却没有会话在做的项目，开始排队最早的那个（开始它的那一次没做完时）。
-				await sessionService.startWaiting();
-			},
-			fail("session sweep"),
-		),
 		// 能力端口票据的公钥（#504）：管理命令轮换过、旧钥匙到了停用时间，推给在线的 Agent。
 		periodic(
 			every("peerKey", options.peerKeySweepIntervalMs),
 			peerKeyPublisher(peerTickets, hub, clock),
 			fail("peer key refresh"),
-		),
-		// 工作台够不够得着项目外 Agent 的能力端口（#498）：到期的才探。
-		periodic(
-			every("exposure", options.exposureSweepIntervalMs),
-			() => exposure.sweep(),
-			fail("exposure sweep"),
 		),
 		// 任务租约过期与排队超时（#15）。
 		periodic(every("sweep", options.sweepIntervalMs), () => engine.expireTasks(), fail("sweep")),
@@ -908,8 +757,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			every("retention", options.retentionSweepIntervalMs),
 			async () => {
 				await metricRetention.sweep().catch(fail("metric retention sweep"));
-				await sessionBuildReclaim.sweep().catch(fail("session build reclaim"));
-				await api.pendingOperations?.sweepArchives().catch(fail("pending archive sweep"));
 				await artifacts.reclaimUnresolved().catch(fail("artifact reclaim"));
 				await retention.sweep();
 			},
@@ -941,11 +788,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	let closing: Promise<void> | undefined;
 	const close = async (): Promise<void> => {
 		stopClosingDevAgents();
-		await assistantConnection?.close();
 		await Promise.all(sweeps.map((s) => s.stop()));
-		// 后台「补发中止、等结局」「开始排队中的会话」：放弃等待（不为它们延长关闭的上限，也不在关闭时自己补结局）；重启之后这些会话
-		// 还是在做的：中止已经发出，助手服务带回结局就照常收下，带不回来由兜底结束（#545）。
-		await sessionService.close();
 		await retention.idle();
 		await historyRuns.idle();
 		await releases.idle();
@@ -971,22 +814,11 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	return {
 		httpUrl,
 		grpcUrl: gateway.url,
-		sessions,
-		sessionService,
-		assistantConnected: () => assistantConnection?.connected ?? false,
 		agentCredentials,
 		engine,
 		engineMutex: mutex,
 		historyRuns,
 		retention,
-		sweepPendingArchives: async () => (await api.pendingOperations?.sweepArchives()) ?? 0,
-		approvals: {
-			issue: (grant) => {
-				const guard = api.accessGuard;
-				if (guard === null) throw new Error("没有访问检查");
-				return guard.issueApproval(grant);
-			},
-		},
 		close: () => {
 			closing ??= close();
 			return closing;

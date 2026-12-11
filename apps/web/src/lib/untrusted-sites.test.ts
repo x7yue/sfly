@@ -524,7 +524,6 @@ const BARE_ALLOWED = new Map<string, string>([
 	["docs/DocsPage.tsx: p.title", "随控制面发布的用户文档的标题"],
 	["dashboard/GettingStarted.tsx: step.title", "控制台自己的上手步骤"],
 	["components/account/AccountMenu.tsx: user.display_name", "当前登录的本人的显示名称"],
-	["components/via-tag.tsx: session.title", "触发人后面「经 会话」里的会话标题：#699 的范围"],
 	["actions/ActionTable.tsx: item.note", "动作表的说明是控制台自己写的"],
 	["editor/run-state/NodeCharts.tsx: row.title", "ChartTitle 里面经 UntrustedText"],
 	[

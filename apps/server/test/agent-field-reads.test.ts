@@ -141,9 +141,9 @@ describe("按用途读 Agent 的登记信息", () => {
 		// 1188-R1
 		const preflight = createPreflight({ version: "1.0.0", now: () => AT, runLink: () => "" });
 		const callers: Array<[string, () => Promise<unknown>]> = [
-			["checkDocument", () => checkDocument(database.db, DEFAULT_PROJECT, doc, null)],
+			["checkDocument", () => checkDocument(database.db, DEFAULT_PROJECT, doc)],
 			["referencedAgentStatus", () => referencedAgentStatus(database.db, DEFAULT_PROJECT, doc)],
-			["preflight", () => preflight(database.db, DEFAULT_PROJECT, doc, null, false)],
+			["preflight", () => preflight(database.db, DEFAULT_PROJECT, doc)],
 			["slotShortWarnings", () => slotShortWarnings(database.db, DEFAULT_PROJECT, doc)],
 			[
 				"checkReferencedAgents",
@@ -162,7 +162,7 @@ describe("按用途读 Agent 的登记信息", () => {
 			],
 			["checkDevPackagesLoaded", () => checkDevPackagesLoaded(database.db, DEFAULT_PROJECT, doc)],
 			["devNodeTypes", () => devNodeTypes(database.db, DEFAULT_PROJECT, doc)],
-			["editContext", () => editContext(database.db, DEFAULT_PROJECT, doc, [], null)],
+			["editContext", () => editContext(database.db, DEFAULT_PROJECT, doc, [])],
 			["nodeTypeOf", () => nodeTypeOf(database.db, DEFAULT_PROJECT, doc, "p", "big-1")],
 			["agentNames", () => agentNames(database.db, DEFAULT_PROJECT)],
 			["agentStates", () => agentStates(database.db, DEFAULT_PROJECT, BIG)],
@@ -179,7 +179,7 @@ describe("按用途读 Agent 的登记信息", () => {
 
 		for (const run of [
 			() => devNodeTypes(database.db, DEFAULT_PROJECT, doc),
-			() => editContext(database.db, DEFAULT_PROJECT, doc, [], null),
+			() => editContext(database.db, DEFAULT_PROJECT, doc, []),
 		]) {
 			const devReads = (await measured(run)).filter((r) => r.text.includes("jsonb_array_elements"));
 			expect(devReads).toHaveLength(1);

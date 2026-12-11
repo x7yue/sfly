@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { nodeAgentNotRegistered, nodeNameWithId, referencesRunState } from "@sfly/orchestration";
 import { type ServerMessage, ServerMessageSchema } from "@sfly/proto";
@@ -9,10 +8,7 @@ import type { Tx } from "../db/database.js";
 import { isBusy } from "../db/engine-waits.js";
 import { isDatabaseError } from "../db/errors.js";
 import { MaskWorkExceeded } from "../logs/secrets.js";
-import { workbenchOf } from "../projects/project-workbench.js";
 import { RunStateError, runStateForDispatch, type SelfNode } from "../runs/run-state-source.js";
-import { withheldNote } from "../runs/withheld-secrets.js";
-import { allowsSecretsOnWorkbench, workbenchDispatchProblem } from "../runs/workbench-secrets.js";
 import type { AssignContent, AssignContentOf } from "./assign-content.js";
 import { assignTooLargeMessage } from "./assign-size.js";
 import type { ChainPlan, PackageNode } from "./chain.js";
@@ -166,17 +162,6 @@ export async function prepareAssign(
 				await fail("config_error", quotaProblem(node, quota.limitBytes));
 				return undefined;
 			}
-			if (run.secretsWithheld) {
-				const work = { units: 0 };
-				message += withheldNote(
-					node.inputs,
-					content.inputs,
-					chainRow.params,
-					plan.entry.params,
-					work,
-				);
-				meter.accountedBytes += work.units;
-			}
 		}
 		await fail(content.kind, message);
 		return undefined;
@@ -220,32 +205,14 @@ export async function prepareAssign(
 		await tooMuch();
 		return undefined;
 	}
-	// 带 secret 值的任务不派到工作台（#497）：输入打码前后不一样就是带着原值（secret 参数、经子流程参数传进来的、上游的原样输出）。
-	const onWorkbench =
-		!allowsSecretsOnWorkbench(run) &&
-		!isDeepStrictEqual(inputs, content.inputs) &&
-		conn.name === (await workbenchOf(step.tx, run.projectId));
-	// 派发阶段（下载、安装、启动）：Agent 上报 TaskStarted 后才记为 running。不派到工作台的，只记输入、任务失败。
-	const recorded = await recordTaskInputs(
-		step,
-		run,
-		task.id,
-		inputs,
-		quota,
-		onWorkbench
-			? {}
-			: {
-					status: "dispatched",
-					referencedFeishuBots: content.referencedFeishuBots,
-					leaseExpiresAt: deps.leaseFrom(step.now),
-				},
-	);
+	// 派发阶段（下载、安装、启动）：Agent 上报 TaskStarted 后才记为 running。
+	const recorded = await recordTaskInputs(step, run, task.id, inputs, quota, {
+		status: "dispatched",
+		referencedFeishuBots: content.referencedFeishuBots,
+		leaseExpiresAt: deps.leaseFrom(step.now),
+	});
 	if (!recorded) {
 		await fail("config_error", quotaProblem(node, quota.limitBytes));
-		return undefined;
-	}
-	if (onWorkbench) {
-		await fail("config_error", workbenchDispatchProblem(nodeNameWithId(node), conn.name));
 		return undefined;
 	}
 	step.touchedRuns.add(run.id);
@@ -324,7 +291,6 @@ async function assignContentOf(
 			packageVersion: at.packageVersion,
 			scope,
 			target: conn,
-			grantedAgents: at.run.grantedAgents,
 			diagnostics,
 		});
 	} catch (error) {

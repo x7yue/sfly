@@ -34,7 +34,7 @@ function document(count: number, used: number): StoredOrchestrationDocument {
 
 async function queriesFor(count: number, used: number): Promise<string[]> {
 	queried.names.length = 0;
-	await lockedPackages({} as never, "p" as never, document(count, used), null);
+	await lockedPackages({} as never, "p" as never, document(count, used));
 	return [...queried.names];
 }
 
@@ -59,7 +59,7 @@ describe("触发前检查：取节点包的元信息", () => {
 		queried.names.length = 0;
 		const doc = document(3, 3);
 		delete (doc.packages as Record<string, string>).pkg1;
-		await lockedPackages({} as never, "p" as never, doc, null);
+		await lockedPackages({} as never, "p" as never, doc);
 		expect(queried.names).toEqual(["pkg0", "pkg2"]);
 	});
 });

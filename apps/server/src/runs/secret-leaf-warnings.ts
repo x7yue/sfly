@@ -1,7 +1,7 @@
 import type { RunPlan } from "../engine/chain.js";
 import { MIN_LEAF_CHARS, shortLeafCount } from "../logs/secrets.js";
 import type { PreflightProblem } from "./preflight.js";
-import type { TriggerPreset } from "./withheld-secrets.js";
+import type { TriggerPreset } from "./secret-plan.js";
 
 /**
  * 预检的警告：值是对象或数组的 secret 参数，里面有太短的字符串或数字叶子（不到 {@link MIN_LEAF_CHARS} 个字符）。

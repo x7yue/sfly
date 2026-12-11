@@ -26,23 +26,15 @@ import { TRIGGER_RESOLVE_TOTAL_BYTES } from "../runs/resolve-limits.js";
 import { listRuns } from "../runs/run-list.js";
 import { getRunView, readTaskIo } from "../runs/run-read.js";
 import { secretLeafWarnings } from "../runs/secret-leaf-warnings.js";
+import { presetSecretsToResolve, triggerInputs } from "../runs/secret-plan.js";
 import { secretSizePreflight } from "../runs/secret-size-preflight.js";
 import { slotShortWarnings } from "../runs/slot-demand.js";
-import {
-	planFor,
-	presetSecretsToResolve,
-	SECRET_PARAM_WITHHELD,
-	SECRETS_WITHHELD,
-	triggerInputs,
-	withholdsSecrets,
-} from "../runs/withheld-secrets.js";
-import { allowsSecretsOnWorkbench } from "../runs/workbench-secrets.js";
 import type { ProjectSecrets } from "../secrets/project-secrets.js";
 import type { Sse } from "../sse/sse.js";
 import type { Topics } from "../sse/topics.js";
 import { isUuid } from "../util/uuid.js";
-import { actorOf, sessionOf } from "./actor.js";
-import { contractRoute, contractStream, submitPending } from "./contract-route.js";
+import { actorOf } from "./actor.js";
+import { contractRoute, contractStream } from "./contract-route.js";
 import { sendError } from "./errors.js";
 
 /** 运行（契约见 @sfly/schema 的 runsApi）：触发前预检、手动触发场景的最新版本、运行列表、查询运行状态。 */
@@ -77,7 +69,7 @@ export function registerRunRoutes(
 
 	// 触发表单和预检结果：最新版本号、入口参数声明、不能触发的原因（空表示可以触发）、锁定的包版本与引用的 Agent，
 	// 以及场景的运行预设（对照这次检查用的最新版本）。
-	contractRoute(app, runsApi.preflight, async ({ params }, reply, request) => {
+	contractRoute(app, runsApi.preflight, async ({ params }, reply) => {
 		const head = isUuid(params.id) ? await deps.orchestrations.head(params.id) : undefined;
 		if (!head) return sendError(reply, 404, "not_found", "orchestration not found");
 		const orchestration = await deps.orchestrations.get(params.id);
@@ -109,11 +101,8 @@ export function registerRunRoutes(
 				presets,
 			};
 		}
-		// 会话（没勾选「联调时可以使用项目密钥」）读预检：它触发的运行不解析 secret 参数（#497），和触发时同一个判断。
-		const requester = sessionOf(request);
-		const withholding = await withholdsSecrets(deps.db, requester);
-		// 这个版本（响应标的版本号）的原始文档和运行预设的原始行，一次预检只读一次。这次触发实际用的东西（计划、预设值和其中的 secret、
-		// 不解析拿掉了什么）由触发准入用的同一个函数算出（`triggerInputs`），下面只展示它，不另外推。
+		// 这个版本（响应标的版本号）的原始文档和运行预设的原始行，一次预检只读一次。这次触发实际用的东西（计划、预设值和其中的 secret）
+		// 由触发准入用的同一个函数算出（`triggerInputs`），下面只展示它，不另外推。
 		// 结构有问题的场景，预检的阻断项已经指出，这几项不再另算，预设按存下的值对照。
 		const raw = await rawScenario(deps.db, params.id, head.number);
 		const planned = raw ? planRun(raw.document) : undefined;
@@ -121,20 +110,20 @@ export function registerRunRoutes(
 		const secretValues =
 			raw && planned && !("errors" in planned)
 				? await deps.projectSecrets.values(deps.db, project, [
-						...presetSecretsToResolve(raw.presets, withholding),
-						...defaultSecretNames(planFor(planned, withholding)),
+						...presetSecretsToResolve(raw.presets),
+						...defaultSecretNames(planned),
 					])
 				: undefined;
 		const triggered =
 			raw && planned && !("errors" in planned) && secretValues
-				? triggerInputs(planned, raw.presets, withholding, secretValues)
+				? triggerInputs(planned, raw.presets, secretValues)
 				: undefined;
 		const inputs = triggered &&
 			secretValues && { ...triggered, plan: withRefDefaults(triggered.plan, secretValues) };
 		const secretSize = inputs
 			? await secretSizePreflight(inputs, new ResolveBudget(TRIGGER_RESOLVE_TOTAL_BYTES))
 			: { problems: [], warnings: [] };
-		// 预设按这次触发用到的部分给出（不解析时去掉引用和现在声明为 secret 的值，能不能用也按它）：`stored` 里没有密钥的值。
+		// 预设按这次触发用到的部分给出：`stored` 里没有密钥的值。
 		const presets = (raw?.presets ?? []).map((row, i) =>
 			toPresetView({ ...row, ...(inputs?.presets[i]?.stored ?? {}) }, declarations),
 		);
@@ -142,19 +131,9 @@ export function registerRunRoutes(
 			version: head.number,
 			params: declarations,
 			problems: [
-				...(await deps.preflight(
-					deps.db,
-					project,
-					head.document,
-					await deps.orchestrations.versionSession(params.id, head.number),
-					allowsSecretsOnWorkbench({ sessionId: requester, secretsWithheld: withholding }),
-				)),
-				...(await secretRefUnknownProblems(deps.db, project, head.document, withholding)),
+				...(await deps.preflight(deps.db, project, head.document)),
+				...(await secretRefUnknownProblems(deps.db, project, head.document)),
 				...secretSize.problems,
-				...(inputs?.withheld.problems ?? []).map((message) => ({
-					code: SECRETS_WITHHELD,
-					message,
-				})),
 			],
 			warnings: [
 				...preflightWarnings(head.document),
@@ -164,10 +143,6 @@ export function registerRunRoutes(
 				...(await slotShortWarnings(deps.db, project, head.document)),
 				...(inputs ? secretLeafWarnings(inputs) : []),
 				...secretSize.warnings,
-				...(inputs?.withheld.warnings ?? []).map((message) => ({
-					code: SECRET_PARAM_WITHHELD,
-					message,
-				})),
 			],
 			packages: head.document.packages,
 			agents: (await referencedAgentStatus(deps.db, project, head.document)).map((agent) => ({
@@ -205,23 +180,6 @@ export function registerRunRoutes(
 		const actor = actorOf(request);
 		if (!isUuid(params.id)) return sendError(reply, 404, "not_found", "orchestration not found");
 		const outcome = await deps.engine.trigger(params.id, body, actor);
-		// 会话令牌用了没勾选的 Agent、可以批准（#496）：不触发，存成待批准的操作（202）。只有触发准入知道用到了哪些 Agent，
-		// 所以在这里而不是访问检查里分流。
-		if (
-			!outcome.ok &&
-			outcome.approvableAgents !== undefined &&
-			request.access?.credential === "session" &&
-			request.server.pendingOperations !== null
-		) {
-			return submitPending(
-				request.server.pendingOperations,
-				runsApi.trigger,
-				request,
-				reply,
-				{ kind: "agent", reason: outcome.message, approvedAgents: outcome.approvableAgents },
-				body,
-			);
-		}
 		if (!outcome.ok) {
 			return sendError(reply, outcome.status, outcome.code, outcome.message, outcome.details);
 		}

@@ -8,7 +8,7 @@ import {
 	removeNodes,
 	uniqueNodeId,
 } from "@sfly/orchestration";
-import { orchestrationsApi, type StoredOrchestrationDocument, settledSchema } from "@sfly/schema";
+import { orchestrationsApi, type StoredOrchestrationDocument } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ACCESS_NOT_FOUND_MESSAGE } from "../src/auth/access-guard.js";
@@ -129,7 +129,7 @@ describe("场景的局部编辑", () => {
 		const res = await edit(id, operations);
 		const text = await res.text();
 		expect(res.status, text).toBe(201);
-		return settledSchema(orchestrationsApi.edit.response).parse(JSON.parse(text));
+		return orchestrationsApi.edit.response.parse(JSON.parse(text));
 	};
 	const problemOf = async (res: Response) => {
 		const text = await res.text();
@@ -345,7 +345,7 @@ describe("场景的局部编辑", () => {
 				const res = await edit(id, operations);
 				const text = await res.text();
 				expect(res.status, text).toBe(200);
-				const body = settledSchema(orchestrationsApi.edit.response).parse(JSON.parse(text));
+				const body = orchestrationsApi.edit.response.parse(JSON.parse(text));
 				expect(body).toMatchObject({ number: 1, unchanged: true });
 				expect(isEmptyDiff(body.diff)).toBe(true);
 			}

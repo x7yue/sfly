@@ -1,8 +1,8 @@
 import type { ResolveBudget } from "@sfly/orchestration";
 import { type ParamDeclaration, SECRET_MASK, type StoredOrchestrationDocument } from "@sfly/schema";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Tx } from "../db/database.js";
-import { agents, orchestrations, orchestrationVersions } from "../db/schema.js";
+import { orchestrations, orchestrationVersions } from "../db/schema.js";
 import { planRun, type RunPlan } from "../engine/chain.js";
 import { fillParams, placeholderParams, withPresetValues } from "../engine/params.js";
 import type { RunRow } from "../engine/step.js";
@@ -17,41 +17,17 @@ import {
 	secretRefUnknownProblems,
 	withRefDefaults,
 } from "./default-secret-refs.js";
-import {
-	AGENT_NOT_GRANTED,
-	type AgentUse,
-	notGranted,
-	paramAgentUses,
-	staticAgentUses,
-} from "./granted-agents.js";
-import { nodeTypesOf, type ParamsCheck, type Preflight } from "./preflight.js";
+import type { ParamsCheck, Preflight } from "./preflight.js";
+import { presetSecretsToResolve, type TriggerPreset, triggerInputs } from "./secret-plan.js";
 import { secretRefProblems } from "./secret-refs.js";
 import { type VersionConflict, versionConflicts } from "./version-conflicts.js";
-import {
-	planFor,
-	presetSecretsToResolve,
-	SECRETS_WITHHELD,
-	type TriggerPreset,
-	triggerInputs,
-	WITHHELD_REASON,
-	withheldMainProblems,
-} from "./withheld-secrets.js";
 
 /** 触发请求：入口参数的取值，和可选的运行预设（它的 ID）。 */
 export interface TriggerRequest {
 	params: Record<string, unknown>;
 	preset?: string | undefined;
-	/** 不解析 secret 参数（会话令牌触发、会话没勾选「联调时可以使用项目密钥」，#497）：内嵌的默认值和预设里的值当作没有提供。 */
-	withholdSecrets?: boolean;
-	/** 能不能把带 secret 值的任务派到工作台（#497）：勾选了「联调时可以使用项目密钥」的会话触发时为 true。 */
-	secretsOnWorkbench?: boolean;
 	/** 入口参数引用的项目密钥（#503）：参数名 → 密钥名（请求体的同名字段）。 */
 	secret_refs?: Record<string, string> | undefined;
-	/**
-	 * 会话触发时会话勾选的 Agent（#495）：场景用到的 Agent（派发到的、「Agent」类型的输入选的）不全在里面就拒绝（403 `agent_not_granted`）。
-	 * 不是会话触发的不给（null 或省略），不限制。
-	 */
-	grantedAgents?: readonly string[] | null;
 }
 
 /** 不能触发：HTTP 状态码、错误码和原因；`details` 是逐条的问题（预检、参数、预设的问题清单）。 */
@@ -61,11 +37,6 @@ export interface TriggerRejection {
 	code: string;
 	message: string;
 	details?: unknown;
-	/**
-	 * 会话令牌用了没勾选的 Agent（`agent_not_granted`）、可以批准时（#496）：要放开的 Agent 的名字。路由据此把请求存成待批准的操作；
-	 * 名字取自 secret 参数的值时没有（不能批准）。
-	 */
-	approvableAgents?: string[];
 	/** 预检因为版本冲突（`package_version_in_use`）阻断时，要记下的拒绝（不进响应，`engine.ts` 的 trigger 写进库）。 */
 	versionConflicts?: VersionConflict[];
 }
@@ -75,8 +46,6 @@ interface AdmittedTrigger {
 	ok: true;
 	/** 场景所在的项目：运行属于它（`runs.project_id` 冗余存这一份）。 */
 	projectId: ProjectId;
-	/** 场景此刻的名称：会话令牌触发的运行，会话里的平台记录写它（#547）。 */
-	scenarioName: string;
 	/** 场景的最新版本。 */
 	version: { id: string; document: StoredOrchestrationDocument };
 	plan: RunPlan;
@@ -109,25 +78,6 @@ const NO_PRESET: AdmittedTrigger["runPreset"] = {
 	presetName: null,
 	presetParams: null,
 };
-
-/**
- * 用了没勾选的 Agent：403 `agent_not_granted`，可以批准时带上要放开的 Agent（#496）。可以批准的还要都是项目里的 Agent：
- * 会话能勾选的只有这些（`lockGrantTargets`），批准放开的不超出能勾选的范围；别的项目的、不存在的照旧 403。
- */
-async function notGrantedRejection(
-	tx: Tx,
-	project: ProjectId,
-	refusal: { message: string; agents: string[]; approvable?: string[] },
-): Promise<TriggerRejection> {
-	const rejection = reject(403, AGENT_NOT_GRANTED, refusal.message, { agents: refusal.agents });
-	if (refusal.approvable === undefined) return rejection;
-	const known = await tx
-		.select({ name: agents.name })
-		.from(agents)
-		.where(and(eq(agents.projectId, project), inArray(agents.name, refusal.approvable)));
-	if (known.length !== refusal.approvable.length) return rejection;
-	return { ...rejection, approvableAgents: refusal.approvable };
-}
 
 function reject(
 	status: TriggerRejection["status"],
@@ -223,8 +173,7 @@ function applyPreset(
 /** 按顺序过各道检查：场景和版本、触发前的预检、运行预设、入口参数、按参数实际值做的检查；先不通过的先返回。 */
 /**
  * 触发请求里引用的项目密钥（#503）：逐个检查（参数声明了、没有同时给值、不是预设固定的），在触发的事务里解出这一刻的值。
- * 会话没勾选「联调时可以使用项目密钥」时不能引用（#497 的「不解析」，`secret_params_withheld`）；项目里没有这个名字 400 `secret_not_found`
- * （按场景所在的项目找：别的项目里有没有同名的看不出来）。
+ * 项目里没有这个名字 400 `secret_not_found`（按场景所在的项目找：别的项目里有没有同名的看不出来）。
  */
 async function resolveSecretRefs(
 	tx: Tx,
@@ -236,13 +185,6 @@ async function resolveSecretRefs(
 ): Promise<{ ok: true; values: Record<string, unknown> } | TriggerRejection> {
 	const refs = Object.entries(request.secret_refs ?? {});
 	if (refs.length === 0) return { ok: true, values: {} };
-	if (request.withholdSecrets) {
-		const problems = refs.map(
-			([param, name]) =>
-				`参数 ${param} 引用了项目密钥 ${name}：${WITHHELD_REASON}，不能引用项目密钥。在触发请求里直接给值，或者请发起人在会话页勾选「联调时可以使用项目密钥」`,
-		);
-		return reject(400, SECRETS_WITHHELD, problems.join("; "), problems);
-	}
 	const checked = secretRefProblems(refs, declarations, presetParams, request.params);
 	if (checked && "locked" in checked) {
 		return reject(
@@ -300,67 +242,9 @@ export function createTriggerAdmission(checks: {
 			);
 		if (!version) return reject(400, "no_version", "orchestration has no saved version");
 
-		// 会话触发的运行只能用会话勾选了的 Agent（#495，granted-agents.ts）：节点派发到的、「Agent」类型的输入里写死的有不在勾选里的
-		// 就拒绝。这是权限，不是场景写错了，先于预检判断；引用入口参数的等参数的值定下来再查（下面）。
-		const granted = request.grantedAgents ?? null;
-		const nodeTypes =
-			granted === null
-				? new Map()
-				: await nodeTypesOf(tx, orchestration.projectId, version.document, version.sessionId);
-		const staticUses = staticAgentUses(version.document, nodeTypes);
-		const staticRefusal = notGranted(staticUses, granted);
-		if (staticRefusal) {
-			const rejection = await notGrantedRejection(tx, orchestration.projectId, staticRefusal);
-			if (rejection.approvableAgents === undefined) return rejection;
-		}
-		// 静态的缺项可以批准时（#496）先不返回：同一次触发里引用入口参数选出的 Agent 要等参数定下来才知道，两部分合在一起才是
-		// 要批准放开的完整名单（下面按参数值查勾选时合并）。中间别的原因拒绝时（预检、参数……）照旧报静态的缺项，权限先于这些，
-		// 也不存成待批准的操作：请求批准了也做不成。
-		const admitted = await admitAfterStatic(
-			tx,
-			orchestrationId,
-			request,
-			orchestration,
-			version,
-			nodeTypes,
-			granted,
-			staticUses,
-			budget,
-		);
-		if (staticRefusal && !admitted.ok && admitted.code !== AGENT_NOT_GRANTED) {
-			return reject(403, AGENT_NOT_GRANTED, staticRefusal.message, {
-				agents: staticRefusal.agents,
-			});
-		}
-		return admitted;
-	};
-
-	/** 静态的 Agent 检查之后的准入；`staticUses` 和按参数值选出的 Agent 合在一起查勾选。 */
-	async function admitAfterStatic(
-		tx: Tx,
-		orchestrationId: string,
-		request: TriggerRequest,
-		orchestration: typeof orchestrations.$inferSelect,
-		version: typeof orchestrationVersions.$inferSelect,
-		nodeTypes: Parameters<typeof staticAgentUses>[1],
-		granted: readonly string[] | null,
-		staticUses: readonly AgentUse[],
-		budget: ResolveBudget,
-	): Promise<AdmittedTrigger | TriggerRejection> {
 		const problems = [
-			...(await checks.preflight(
-				tx,
-				orchestration.projectId,
-				version.document,
-				version.sessionId,
-				request.secretsOnWorkbench ?? false,
-			)),
-			...(await secretRefUnknownProblems(
-				tx,
-				orchestration.projectId,
-				version.document,
-				request.withholdSecrets ?? false,
-			)),
+			...(await checks.preflight(tx, orchestration.projectId, version.document)),
+			...(await secretRefUnknownProblems(tx, orchestration.projectId, version.document)),
 		];
 		if (problems.length > 0) {
 			return {
@@ -377,16 +261,14 @@ export function createTriggerAdmission(checks: {
 
 		const preset = await requestedPreset(tx, orchestrationId, request);
 		if (!preset.ok) return preset;
-		// 这次运行实际用的计划和预设值（不解析 secret 参数时去掉了默认值、常量和预设里按 secret 对待的值，和预检同一个函数）：
-		// 入口参数、预设、参数检查都按它。
+		// 这次运行实际用的计划和预设值（和预检同一个函数）：入口参数、预设、参数检查都按它。
 		const rows = preset.row ? [preset.row] : [];
-		const withheld = request.withholdSecrets ?? false;
 		// 预设引用的密钥和默认值引用的密钥一起解密（#503）：这一刻的值只用来检查和补参数，运行里记引用。
 		const secretValues = await checks.secrets.values(tx, orchestration.projectId, [
-			...presetSecretsToResolve(rows, withheld),
-			...defaultSecretNames(planFor(plan, withheld)),
+			...presetSecretsToResolve(rows),
+			...defaultSecretNames(plan),
 		]);
-		const inputs = triggerInputs(plan, rows, withheld, secretValues);
+		const inputs = triggerInputs(plan, rows, secretValues);
 		// 检查用的计划：默认值引用项目密钥的参数补上密钥的值（只在这里用，运行存的是原计划）。
 		const effective = withRefDefaults(inputs.plan, secretValues);
 		const declarations = effective.main.entry.params;
@@ -422,14 +304,6 @@ export function createTriggerAdmission(checks: {
 			);
 		}
 		const secretRefs = { ...defaultRefs, ...applied.refs, ...(request.secret_refs ?? {}) };
-		if (request.withholdSecrets) {
-			// 子流程的那部分是 `triggerInputs` 按原计划算好的（预检展示的就是它），主链入口的要看这次请求给了什么。
-			const withheld = [
-				...withheldMainProblems(declarations, applied.params),
-				...inputs.withheld.problems,
-			];
-			if (withheld.length > 0) return reject(400, SECRETS_WITHHELD, withheld.join("; "), withheld);
-		}
 		// 请求里 secret 参数的值是读取接口打的码 ******：它不是值，不能当成值传给节点（预设固定的值不在 request.params 里）。
 		const placeholders = placeholderParams(declarations, request.params);
 		if (placeholders.length > 0) {
@@ -444,20 +318,11 @@ export function createTriggerAdmission(checks: {
 			return reject(400, "invalid_params", filled.errors.join("; "), filled.errors);
 		}
 		const { presetName, presetParams } = applied.runPreset;
-		// 「Agent」类型的输入引用入口参数的，按这次的实际值查勾选（值取自 secret 参数时说明里打码）；同样先于按参数值做的其它检查。
 		const checkedPlan = withPresetSecrets(effective, new Set(Object.keys(secretRefs)));
-		const paramRefusal = notGranted(
-			[...staticUses, ...paramAgentUses(checkedPlan, filled.params, nodeTypes, budget)],
-			granted,
-		);
-		if (paramRefusal) {
-			return notGrantedRejection(tx, orchestration.projectId, paramRefusal);
-		}
 		const paramProblems = await checks.paramsCheck(
 			tx,
 			orchestration.projectId,
 			version.document,
-			version.sessionId,
 			// 这次运行用的计划，引用了项目密钥的参数（预设里的和请求里的）在检查里同样是 secret：说明不回显它们的值，大小也算上。
 			checkedPlan,
 			filled.params,
@@ -479,12 +344,11 @@ export function createTriggerAdmission(checks: {
 		return {
 			ok: true,
 			projectId: orchestration.projectId,
-			scenarioName: orchestration.name,
 			version: { id: version.id, document: version.document },
 			plan,
 			params: filled.params,
 			runPreset: applied.runPreset,
 			secretRefs,
 		};
-	}
+	};
 }

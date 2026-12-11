@@ -360,26 +360,6 @@ describe("触发请求引用项目密钥", () => {
 		expect(await query("select id from runs")).toEqual([]);
 	});
 
-	it("会话没勾选「联调时可以使用项目密钥」：不能引用，400 secret_params_withheld 写明放行办法；勾选之后照常", async () => {
-		await setSecret("db-password", VALUE);
-		const session = await accounts.session(alice, "default");
-		const sessionToken = await accounts.sessionTokenIn(session, alice, "default");
-		await accounts.grantAgent(session, "agent-a");
-		const id = await scenario(document());
-		const refused = await json<{ error: Problem }>(
-			await trigger(id, { secret_refs: { token: "db-password" } }, sessionToken),
-			400,
-		);
-		expect(refused.error.code).toBe("secret_params_withheld");
-		expect(refused.error.message).toContain("参数 token 引用了项目密钥 db-password");
-		expect(refused.error.message).toContain("勾选「联调时可以使用项目密钥」");
-		expect(
-			(await send(admin, "PATCH", `/sessions/${session}`, { use_project_secrets: true })).status,
-		).toBe(200);
-		await json(await trigger(id, { secret_refs: { token: "db-password" } }, sessionToken), 201);
-		expect((await agent.nextAssign()).inputs.text).toBe(VALUE);
-	});
-
 	it("经整值引用传给子流程的 secret 参数：子流程创建时取密钥当时的值，子流程里的节点拿到它", async () => {
 		await setSecret("db-password", VALUE);
 		const id = await scenario(

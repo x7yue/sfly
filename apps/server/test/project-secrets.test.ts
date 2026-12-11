@@ -190,7 +190,7 @@ describe("项目密钥", () => {
 		expect((await put(admin, "巡检-生产.token_1", VALUE)).status).toBe(201);
 	});
 
-	it("列表和写都要「管理」：编辑者、只读成员看不到也改不了；项目令牌、会话令牌改不了；项目管理员的个人令牌可以", async () => {
+	it("列表和写都要「管理」：编辑者、只读成员看不到也改不了；项目令牌改不了；项目管理员的个人令牌可以", async () => {
 		expect((await put(admin, "token", VALUE)).status).toBe(201);
 		const bob = await accounts.user("bob");
 		await accounts.member("default", bob, "editor");
@@ -200,8 +200,6 @@ describe("项目密钥", () => {
 			editor: await accounts.personalToken(bob),
 			readOnly: await accounts.personalToken(carol),
 			projectToken: await accounts.projectToken("default"),
-			// 项目管理员发起的会话的令牌：会话令牌没有「管理」。
-			sessionToken: await accounts.sessionToken(alice, "default"),
 		};
 		for (const [who, token] of Object.entries(outsiders)) {
 			for (const res of [

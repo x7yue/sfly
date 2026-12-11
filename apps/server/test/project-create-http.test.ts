@@ -122,11 +122,10 @@ describe("建项目", () => {
 		expect(await exists("ghost")).toBe(false);
 	});
 
-	it("不是平台管理员、项目令牌、会话令牌、收窄过的个人令牌都不能建（403），不带凭据 401", async () => {
+	it("不是平台管理员、项目令牌、收窄过的个人令牌都不能建（403），不带凭据 401", async () => {
 		const tries: [string, Headers][] = [
 			["项目管理员", lead],
 			["项目令牌", bearer(await accounts.projectToken("default"))],
-			["会话令牌", bearer(await accounts.sessionToken(rootId, "default"))],
 			[
 				"限定了项目的个人令牌",
 				bearer(await accounts.personalToken(rootId, { project: "default" })),

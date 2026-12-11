@@ -68,8 +68,6 @@ const WRITE_ROUTES: Record<string, Scope | null> = {
 	"POST /projects/:project/feishu-bots/:name/test": "manage",
 	// 项目令牌的签发、吊销（项目，写）→ 管理
 	"POST /projects/:project/tokens": "manage",
-	// 登记项目的工作台（#549）：项目自己的设置（project × 写）→ 管理，只有人能做（项目令牌、会话令牌、Agent 凭据都不行）
-	"PUT /projects/:project/workbench": "manage",
 	"DELETE /projects/:project/tokens/:id": "manage",
 	// 设置、删除项目密钥（项目，写）→ 管理，只有人能做（#503）
 	"PUT /projects/:project/secrets/:name": "manage",
@@ -80,24 +78,6 @@ const WRITE_ROUTES: Record<string, Scope | null> = {
 	"DELETE /projects/:project/secrets/:name": "manage",
 	// 上传产物（任务，写）→ 不给人和程序：只有 Agent 凭据，限派给这台 Agent 的任务
 	"PUT /tasks/:id/artifacts/*": null,
-	// 建会话、对它说话、停止它、结束它（会话，写）→ 编辑：都是在驱动对场景的修改（ADR 0029 的范围表没有会话这一行，ADR 0027 补记）
-	"POST /projects/:project/sessions": "edit",
-	"POST /sessions/:id/messages": "edit",
-	"POST /sessions/:id/stop": "edit",
-	"POST /sessions/:id/end": "edit",
-	// 改会话的勾选（#495）：同样是会话的写，只有人能做；勾的东西要的范围由处理函数另外核对（勾场景要编辑，勾 Agent、机器人要运行）
-	"PUT /sessions/:id/grants": "edit",
-	// 勾上、去掉会话勾选里的一项（#495）：和整份替换一样
-	"POST /sessions/:id/grants/add": "edit",
-	"POST /sessions/:id/grants/remove": "edit",
-	// 改会话的「联调时可以使用项目密钥」（会话，写）→ 编辑，凭据是人（#497）
-	"PATCH /sessions/:id": "edit",
-	// 批准、拒绝待批准的操作（会话，写，#496）：会话的写，只有人能做；处理的人要的范围由服务按这一种操作另外核对
-	// （改场景要编辑、取消运行和用 Agent 要运行、发布要发布）
-	"POST /sessions/:id/operations/:operation/approve": "edit",
-	"POST /sessions/:id/operations/:operation/reject": "edit",
-	// 登记会话构建（会话，写，creates: session_build）：会话只被读，新建的是会话构建 → 会话构建（ADR 0029 范围表，#795）
-	"POST /sessions/:id/builds": "session_build",
 };
 
 /**
@@ -139,8 +119,8 @@ describe("范围表：接口 × 范围", () => {
 		expect(requiredScope({ effect: "write", resource: { kind: "package" } })).toBe("publish");
 		expect(requiredScope({ effect: "write", resource: { kind: "agent" } })).toBe("manage");
 		expect(requiredScope({ effect: "write", resource: { kind: "feishu_bot" } })).toBe("manage");
-		expect(requiredScope({ effect: "write", resource: { kind: "session" } })).toBe("edit");
-		expect(requiredScope({ effect: "read", resource: { kind: "session" } })).toBe("read");
+		expect(requiredScope({ effect: "write", resource: { kind: "dev_agent" } })).toBe("edit");
+		expect(requiredScope({ effect: "read", resource: { kind: "dev_agent" } })).toBe("read");
 		expect(requiredScope({ effect: "write", resource: { kind: "task" } })).toBeNull();
 		expect(requiredScope({ effect: "read", resource: { kind: "task" } })).toBe("read");
 		// 项目的管理面：读和写都要管理。
@@ -180,7 +160,7 @@ describe("范围表：接口 × 范围", () => {
 describe("角色是固定的一组范围（ADR 0029 的表）", () => {
 	it("只读只有读；编辑者没有管理；项目管理员全有；平台管理员和项目管理员一样", () => {
 		expect(ROLE_SCOPES.read_only).toEqual(["read"]);
-		expect(ROLE_SCOPES.editor).toEqual(["read", "run", "edit", "session_build", "publish"]);
+		expect(ROLE_SCOPES.editor).toEqual(["read", "run", "edit", "publish"]);
 		expect([...ROLE_SCOPES.project_admin].sort()).toEqual([...SCOPES].sort());
 		expect([...PLATFORM_ADMIN_SCOPES]).toEqual([...ROLE_SCOPES.project_admin]);
 	});
@@ -204,20 +184,19 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 		...(creates === undefined ? {} : { creates }),
 	});
 
-	it("会话的写（建、发话、停止、结束、改勾选）、项目令牌的签发和开发 Agent 的注册只有人能做：范围表里 session、project、dev_agent 是 humanOnly，别的类别不是", () => {
-		expect(writeNeedsPerson(writeOf("session"))).toBe(true);
+	it("项目令牌的签发和开发 Agent 的注册只有人能做：范围表里 project、dev_agent 是 humanOnly，别的类别不是", () => {
 		expect(writeNeedsPerson(writeOf("project"))).toBe(true);
 		expect(writeNeedsPerson(writeOf("dev_agent"))).toBe(true);
-		// 看新建出来的是什么（和范围同一个取法）：新建会话的接口声明 creates 时也算。
-		expect(writeNeedsPerson(writeOf("scenario", "session"))).toBe(true);
-		const humanOnlyKinds = ["session", "project", "dev_agent"];
+		// 看新建出来的是什么（和范围同一个取法）：新建这类资源的接口声明 creates 时也算。
+		expect(writeNeedsPerson(writeOf("scenario", "dev_agent"))).toBe(true);
+		const humanOnlyKinds = ["project", "dev_agent"];
 		for (const kind of RESOURCE_KINDS.filter((k) => !humanOnlyKinds.includes(k))) {
 			expect(writeNeedsPerson(writeOf(kind)), kind).toBe(false);
 		}
 		// 只读不受影响。
-		expect(writeNeedsPerson({ effect: "read", resource: { kind: "session" } })).toBe(false);
-		// 契约里恰好是会话的写接口（建会话在 /projects/:project/sessions，改「联调时可以使用项目密钥」，改勾选 #495）、项目令牌的签发和吊销、
-		// 项目密钥的设置和删除、登记工作台、改项目显示名、成员的增删改（#499）、开发 Agent 的注册和吊销、批准和拒绝待批准的操作（#496）。
+		expect(writeNeedsPerson({ effect: "read", resource: { kind: "dev_agent" } })).toBe(false);
+		// 契约里恰好是这些：项目令牌的签发和吊销、项目密钥的设置和删除、改项目显示名、成员的增删改（#499）、
+		// 开发 Agent 的注册和吊销。
 		expect(
 			httpContract
 				.filter((def) => def.effect === "write" && writeNeedsPerson(def))
@@ -229,21 +208,10 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 			"DELETE /projects/:project/secrets/:name",
 			"DELETE /projects/:project/tokens/:id",
 			"PATCH /projects/:project",
-			"PATCH /sessions/:id",
 			"POST /projects/:project/dev-agents",
-			"POST /projects/:project/sessions",
 			"POST /projects/:project/tokens",
-			"POST /sessions/:id/end",
-			"POST /sessions/:id/grants/add",
-			"POST /sessions/:id/grants/remove",
-			"POST /sessions/:id/messages",
-			"POST /sessions/:id/operations/:operation/approve",
-			"POST /sessions/:id/operations/:operation/reject",
-			"POST /sessions/:id/stop",
 			"PUT /projects/:project/members/:login_name",
 			"PUT /projects/:project/secrets/:name",
-			"PUT /projects/:project/workbench",
-			"PUT /sessions/:id/grants",
 		]);
 	});
 
@@ -253,22 +221,20 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 		}
 		expect(RESOURCE_KINDS.filter((kind) => SCOPE_TABLE[kind].humanOnly)).toEqual([
 			"dev_agent",
-			"session",
 			"project",
 		]);
 	});
 
 	it("看写落在哪一类上（和范围同一个取法）：声明了 creates 的看 creates，定位到的那个只被读（#795，ADR 0029「一处检查」）", () => {
-		expect(writeNeedsPerson(writeOf("scenario", "session"))).toBe(true);
-		// 登记会话构建：定位到会话（只读它），新建的是会话构建，会话令牌能做。
-		expect(writeNeedsPerson(writeOf("session", "session_build"))).toBe(false);
-		expect(writeNeedsPerson(writeOf("session", "scenario"))).toBe(false);
+		expect(writeNeedsPerson(writeOf("scenario", "dev_agent"))).toBe(true);
+		expect(writeNeedsPerson(writeOf("dev_agent", "scenario"))).toBe(false);
 		expect(writeNeedsPerson(writeOf("scenario", "run"))).toBe(false);
+		expect(writeNeedsPerson(writeOf("project", "run"))).toBe(false);
 	});
 
 	it("在「范围够」之上再加一层：humanOnly 的写，范围表里的范围仍是「编辑」", () => {
-		expect(SCOPE_TABLE.session).toEqual({ write: "edit", humanOnly: true });
-		expect(requiredScope(writeOf("session"))).toBe("edit");
+		expect(SCOPE_TABLE.dev_agent).toEqual({ write: "edit", humanOnly: true });
+		expect(requiredScope(writeOf("dev_agent"))).toBe("edit");
 	});
 });
 
@@ -310,7 +276,7 @@ describe("契约和访问检查的规则对得上", () => {
 		expect(checkAccessRules([write])).toEqual([expect.stringContaining("只能是只读的")]);
 	});
 
-	it("项目的五类加账号类：不属于项目、路径带项目、经场景、经运行或任务、经会话、账号（不属于项目，不走范围表）", () => {
+	it("项目的几类加账号类：不属于项目、路径带项目、经场景、经运行或任务、账号（不属于项目，不走范围表）", () => {
 		const classes = new Map<string, string[]>();
 		for (const def of httpContract) {
 			const locator = locatorOf(def);
@@ -323,7 +289,6 @@ describe("契约和访问检查的规则对得上", () => {
 			"path",
 			"run",
 			"scenario",
-			"session",
 			"task",
 		]);
 		// 列表与新建（场景、运行、Agent、节点包、飞书机器人、控制台统计）和按名字定位的 Agent、节点包、飞书机器人。
@@ -339,9 +304,6 @@ describe("契约和访问检查的规则对得上", () => {
 				"GET /projects/:project/packages/:name/versions/:version/archive",
 				"GET /projects/:project/feishu-bots",
 				"DELETE /projects/:project/feishu-bots/:name",
-				// 会话的列表和新建：路径里的 :project 是项目（会话的集合属于项目）。
-				"GET /projects/:project/sessions",
-				"POST /projects/:project/sessions",
 			]),
 		);
 		// 发布节点包：项目在路径里（#488；发布到公共项目写 /projects/public/packages）。
@@ -349,16 +311,6 @@ describe("契约和访问检查的规则对得上", () => {
 		expect(classes.get("scenario")).toContain("POST /orchestrations/:id/runs");
 		expect(classes.get("run")).toContain("POST /runs/:id/cancel");
 		expect(classes.get("task")).toContain("PUT /tasks/:id/artifacts/*");
-		// 按会话 ID 定位的，路径里不带项目：项目从会话得出。
-		expect(classes.get("session")).toEqual(
-			expect.arrayContaining([
-				"GET /sessions/:id",
-				"GET /sessions/:id/events",
-				"POST /sessions/:id/messages",
-				"POST /sessions/:id/stop",
-				"POST /sessions/:id/end",
-			]),
-		);
 		expect(classes.get("none")).toEqual(expect.arrayContaining(["GET /health", "GET /install.sh"]));
 	});
 });

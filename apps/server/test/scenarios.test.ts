@@ -253,7 +253,6 @@ describe("场景", () => {
 				updated_at: "2026-01-01T00:01:00.000Z",
 				archived_at: null,
 				run_notification: { bot: null, trigger: "failed", title: "", note: "" },
-				session_id: null,
 				node_count: 5,
 				subflow_count: 1,
 				structure: {
