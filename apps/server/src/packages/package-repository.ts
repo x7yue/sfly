@@ -238,8 +238,8 @@ export function createPackageRepository({ db, clock, dataDir }: PackageRepositor
 			archive: Uint8Array,
 			publisher: Publisher | null,
 			/**
-			 * 归档的 SHA-256（十六进制）。上传的路由一边读请求体一边算好了（{@link readLimited}），传进来就不再扫一遍：
-			 * 接近上限的归档扫一遍要 200 ms 左右，期间整个控制面停着（#1230）。不传时在这里算。
+			 * 归档的 SHA-256（十六进制）。上传的路由一边读请求体一边算好了（`http/read-limited.ts` 的 `readLimited`），
+			 * 传进来就不再扫一遍：接近上限的归档扫一遍要 200 ms 左右，期间整个控制面停着（#1230）。不传时在这里算。
 			 */
 			sha256?: string,
 		): Promise<PackageVersion> {

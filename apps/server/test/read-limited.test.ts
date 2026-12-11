@@ -60,6 +60,37 @@ describe("读请求体", () => {
 		});
 	});
 
+	it("越限和和声明的长度对不上同时成立：报越限（413），和怎么切块无关", async () => {
+		const data = sample(1_000);
+		for (const chunk of [1, 10, 1_000]) {
+			await expect(
+				readLimited(stream(data, chunk), 500, 499),
+				`每块 ${chunk}`,
+			).rejects.toMatchObject({ code: "FST_ERR_CTP_BODY_TOO_LARGE" });
+		}
+	});
+
+	it("比声明的多、但没超过上限：报长度对不上（400）", async () => {
+		await expect(readLimited(stream(sample(600), 10), 1_000, 499)).rejects.toMatchObject({
+			code: "FST_ERR_CTP_INVALID_CONTENT_LENGTH",
+		});
+	});
+
+	it("声明长度正好等于上限、也正好读完：通过", async () => {
+		const data = sample(500);
+		const out = await readLimited(stream(data, 10), 500, 500);
+		expect([...out.bytes]).toEqual([...data]);
+		expect(out.sha256).toBe(sha256(data));
+	});
+
+	it("读到一半被拒绝时流跟着销毁，不在没读的字节上挂着", async () => {
+		const body = stream(sample(1_000), 10);
+		await expect(readLimited(body, 500)).rejects.toMatchObject({
+			code: "FST_ERR_CTP_BODY_TOO_LARGE",
+		});
+		expect(body.destroyed).toBe(true);
+	});
+
 	it("和声明的长度对不上：少了、多了都拒绝（400）", async () => {
 		const data = sample(1_000);
 		await expect(readLimited(stream(data, 10), 10_000, 1_001)).rejects.toMatchObject({
