@@ -27,8 +27,10 @@ build=1
 
 cd "$REPO"
 psql "$ADMIN_URL" -qc 'SELECT 1' >/dev/null 2>&1 || {
+	# 只打印主机和库名：DATABASE_URL 可能是用户设的、带真实密码，不能原样写进终端和日志。
+	safe_url=$(python3 -c 'import sys,urllib.parse as u; p=u.urlparse(sys.argv[1]); print(p._replace(netloc=p.netloc.rsplit("@",1)[-1]).geturl())' "$ADMIN_URL")
 	cat >&2 <<EOF
-[up] 连不上 PostgreSQL（${ADMIN_URL}）。先启动一个，或用 DATABASE_URL 指向已有的库：
+[up] 连不上 PostgreSQL（${safe_url}）。先启动一个，或用 DATABASE_URL 指向已有的库：
     docker run -d --name sfly-pg -e POSTGRES_USER=sfly -e POSTGRES_PASSWORD=sfly -e POSTGRES_DB=sfly -p 5432:5432 postgres:18
     pnpm linux 自带 sfly-linux-pg，用容器跑时不用另起。
 EOF
@@ -86,7 +88,7 @@ EOF
 	ln -sfn "$RUN" "$VERIFY_ROOT/current"
 }
 fail() {
-	echo "[up] 失败：$1。日志在 $RUN/evidence/logs/，用 down.sh $RUN 清理" >&2
+	echo "[up] 失败：$1。日志在 $RUN/evidence/logs/，用 pnpm verify:app:down 清理" >&2
 	exit 1
 }
 

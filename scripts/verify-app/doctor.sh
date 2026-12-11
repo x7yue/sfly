@@ -8,7 +8,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 source "$HERE/preflight.sh"
 require_linux
 need curl "体检用它请求健康检查和 API。Debian/Ubuntu：apt install curl。"
-need node "体检要读工作区版本号（.node-version）。"
+need node "体检要用 node 读工作区 apps/server/package.json 里的版本号。"
 need ss "体检用它确认端口是本环境的控制面在监听（iproute2）。Debian/Ubuntu：apt install iproute2。"
 need python3 "体检用它解析 Agent 列表。Debian/Ubuntu：apt install python3。"
 

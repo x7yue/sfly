@@ -60,6 +60,8 @@ pnpm verify:dispatch:mutants   # 只跑变异体，约 5 秒；确认每条性�
 | `scripts/verify-dispatch/model/LateHeartbeats.cfg` | 连接正常时租约也可能过期 | 无违例，约 1581 万 |
 | `scripts/verify-dispatch/model/SlowDelivery.cfg` | 消息可能晚于两个心跳周期才被处理 | 无违例，约 2170 万 |
 
+两个时序假设的定义在 `scripts/verify-dispatch/model/TaskDispatch.tla` 开头：`LateHeartbeats = FALSE` 是「心跳总能在 30 秒租约内被控制面处理」，`PromptDelivery = TRUE` 是「两边都在一个心跳间隔（10 秒）内处理完对方的消息，上一条心跳没被处理时不会发下一条」。判断一条反例是不是真问题时按这两条对照。
+
 ## 读结果
 
 - `ok`：和记录一致。
@@ -107,6 +109,7 @@ Agent 一侧「手上的任务」只有一个定义：`Ledger::held`（台账里
 
 - 多个节点或多个运行共享槽位。只有一个节点时同一时刻最多一个尝试在排队，`dispatch` 里按 `slots` 计数这处没被验证；`SlotBound` 守的是「Hello 要上报安装中的任务」和「放弃的任务要杀掉」。
 - 运行取消、停止子流程节点（`docs/SEMANTICS.md §4.1`）、立即更新（以 `agent_lost` 结束手上的任务）、自更新排空、版本不一致时不派发。`agent_lost` 的强制取消在模型里，但不区分优雅取消和强制取消。
+- `apps/server/src/gateway/probe-timing.ts`（#730 的保活探测时机）：保活探测只是又一个 `Disconnect` 来源，不碰任务和租约，改它不用动模型。
 - 控制面重启（`extendForRecovery`、`foreign-agent-tasks.ts` `failForeignAgentTasks`）、多个控制面连接同一个 Agent。
 - 失败类型的区别：模型里所有失败都按 `retries` 重试；`env_error`、`config_error`（含派发内容准备出错、排队超时写得不合格）不重试，只会让重试更少。结果写不进数据库时按 `node_error` 失败（#207）也没建模。
 - 认身份（Agent 凭据、共享令牌、停用、任务凭据、连接的项目）、最低支持版本、Hello 不带时钟读数：只决定这次 Hello 连不连得上，不碰任务和租约，等价于一次没发生的 `AgentConnect`。被拒绝后 Agent 不退出、退避重连，台账留在内存里，就是 `Disconnect` 之后的状态。

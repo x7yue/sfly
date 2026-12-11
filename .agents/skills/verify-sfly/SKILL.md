@@ -15,6 +15,8 @@ e2e 测试（`apps/web/e2e`）用的是假 Agent 和手动时钟。这套环境�
 pnpm linux bash -c 'pnpm verify:app:up && pnpm verify:app:doctor; pnpm verify:app:down'
 ```
 
+这条只用于确认「起得来」：容器随命令退出删除，`$RUN/evidence/` 里的日志、截图和 state 一起没了。要留下证据，在 Linux 机器上跑完整流程。
+
 ## 命令
 
 | 命令 | 作用 |
@@ -37,9 +39,9 @@ pnpm verify:app:up --no-build # 确定构建产物已是当前代码时才用
 1. 在 `DATABASE_URL` 指向的服务器上建一个空库 `sfly_verify_<随机>`（默认 `postgres://sfly:sfly@127.0.0.1:5432/sfly`）。
 2. 用 `pnpm --filter @sfly/server start` 从源码启动控制面，只监听 127.0.0.1，HTTP 和 gRPC 都用随机空闲端口，数据目录独立，启动时自动迁移。初始管理员 `verify_admin` 的密码每次随机生成。
 3. 用管理员登录：Cookie 存到 `$COOKIES`，`sfly` 命令行的登录存到 `$CLI_HOME`，再给 `verify-agent` 签发 Agent 凭据。控制面对不带凭据的请求一律 401（系统接口除外）。
-4. 启动 `target/debug/sfly-agent`，名字 `verify-agent`，4 个槽位，独立 `SFLY_HOME`、venv、工作目录，从控制面下载同版本 SDK 运行时。
+4. 启动 `$CARGO_TARGET_DIR/debug/sfly-agent`（默认 `target/debug`），名字 `verify-agent`，4 个槽位，独立 `SFLY_HOME`、venv、工作目录，从控制面下载同版本 SDK 运行时。
 
-就绪标准：控制面日志打出监听地址、`/api/health` 返回 `"database":"ok"`、Agent 输出 `{"event":"welcome"}`。成功时最后一行打印 `RUN=<运行目录>`，`~/.local/state/sfly-verify/current` 指向它。后续命令从这里读环境：
+就绪标准：控制面日志打出监听地址、`/api/health` 返回 `"database":"ok"`、Agent 输出 `{"event":"welcome"}`。成功时最后一行打印 `RUN=<运行目录>`，`~/.local/state/sfly-verify/current` 指向它。运行目录的根默认是 `~/.local/state/sfly-verify`，用 `SFLY_VERIFY_ROOT` 改（up、doctor、down、publish-stub 都读它）。后续命令从这里读环境：
 
 ```sh
 source ~/.local/state/sfly-verify/current/state.env   # HTTP_URL GRPC_URL DB AGENT_NAME BROWSER_SESSION RUN ADMIN_LOGIN ADMIN_PASSWORD COOKIES CLI_HOME …

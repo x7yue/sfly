@@ -4,7 +4,7 @@
 #   need 命令 说明   缺这个命令行工具时打印说明并以 2 退出，不要等到脚本跑到一半才报错。
 set -uo pipefail
 
-# shellcheck disable=SC2034 # 引入它的脚本要用 REPO；按脚本位置推，容器里的工作区副本没有 .git
+# shellcheck disable=SC2034 # 引入它的脚本要用 REPO；按脚本位置推仓库根，不依赖 git（容器里的工作区副本也照用）
 REPO=$(cd "$HERE/../.." && pwd -P)
 
 require_linux() {

@@ -8,7 +8,6 @@ if (($# < 2 || $# > 3)); then
 	printf '用法：tlc.sh <模型.tla> <配置.cfg> [输出文件]\n' >&2
 	exit 2
 fi
-model=$1 cfg=$2 out=${3:-/dev/stderr}
 
 JAVA_PKG=java@temurin-21.0.13+9.0.LTS
 JAR_DIR=${SFLY_FORMAL_CACHE:-$HOME/.cache/sfly-formal}
@@ -18,7 +17,10 @@ JAR_SHA256=e1f11b75c4b5bc4478ba0ac5cb6ae28e40a01b0016bc33e0aa97da22dfdbcd7f
 export TMPDIR=${TMPDIR:-$HOME/.t}
 mkdir -p "$TMPDIR" "$JAR_DIR"
 
-# 只用 macOS 和 Linux 都有的写法：sha256 在没有 sha256sum 时用 shasum。
+# 只用 macOS 和 Linux 都有的写法：绝对路径不用 realpath -m（目录不存在时先建出来），sha256 在没有 sha256sum 时用 shasum。
+abspath() {
+	mkdir -p "$(dirname "$1")" && printf '%s/%s\n' "$(cd -P "$(dirname "$1")" && pwd -P)" "$(basename "$1")"
+}
 sha256() {
 	if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
@@ -28,6 +30,16 @@ die() {
 	for line in "$@"; do printf '%s\n' "$line" >&2; done
 	exit 2
 }
+
+# 先都换成绝对路径：下面要 cd 到模型目录，相对路径（尤其是输出文件）会在那里落空。
+model=$(abspath "$1") || die "模型路径不可用：$1"
+cfg=$(abspath "$2") || die "配置路径不可用：$2"
+case ${3:-} in
+"" | /dev/stderr | /dev/stdout | /dev/null) out=${3:-/dev/stderr} ;;
+*) out=$(abspath "$3") || die "输出路径不可用：$3" ;;
+esac
+[[ -f $model ]] || die "找不到模型文件：$1" "  用法：tlc.sh <模型.tla> <配置.cfg> [输出文件]"
+[[ -f $cfg ]] || die "找不到配置文件：$2" "  用法：tlc.sh <模型.tla> <配置.cfg> [输出文件]"
 
 # Java：设了 SFLY_JAVA 就用那个；否则用 mise 装固定版本的 Temurin。
 if [[ -n ${SFLY_JAVA:-} ]]; then
