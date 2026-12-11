@@ -41,7 +41,7 @@ describe("打码规则认得令牌的前缀", () => {
 			"sfly_pat_abc",
 			"sfly_std",
 			"sfly_stub.nodes",
-			"我的 sfly_ses 变量",
+			"我的 sfly_setup 变量",
 			"普通的日志行",
 		]) {
 			expect(NO_SECRETS.mask(text)).toBe(text);
