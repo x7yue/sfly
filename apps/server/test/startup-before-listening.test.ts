@@ -24,7 +24,7 @@ const attempt = (port: number): Promise<string> =>
 	});
 
 /** 当前最后一个更新之前的结构。 */
-const LAST_BEFORE = 74;
+const LAST_BEFORE = 57;
 
 const portOf = (url: string) => Number(new URL(url).port);
 

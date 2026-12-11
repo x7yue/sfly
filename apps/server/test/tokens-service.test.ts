@@ -83,7 +83,7 @@ describe("令牌服务和访问存储", () => {
 			const result = await tokens.issueProject(
 				project(),
 				{ name: "想管理", scopes: ["read", "manage"] },
-				["read", "run", "edit", "session_build", "publish", "manage"],
+				["read", "run", "edit", "publish", "manage"],
 				issuer,
 			);
 			expect(result).toEqual({ ok: false, reason: "manage_scope_not_allowed" });

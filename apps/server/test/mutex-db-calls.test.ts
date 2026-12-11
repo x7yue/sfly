@@ -28,7 +28,6 @@ const REAL: Registries = {
 		"src/engine/dispatch-protocol.ts:MissedHeartbeats.record": `${LATER}：记下没上报心跳的任务，只改内存`,
 		"src/engine/dispatch-protocol.ts:MissedHeartbeats.reset": `${LATER}：清掉记录，只改内存`,
 		"src/agents/agent-hub.ts:AgentConnection.heartbeat": `${LATER}：把连接标为准备好，只改内存`,
-		"src/sessions/session-events.ts:SessionEvents.announce": `${LATER}：交给会话的推送链（void），不等它`,
 		"src/agents/install-status-writer.ts:InstallStatusWriter.#forgotten": `${LATER}：连接结束后放下它没写的安装状态、接着处理别的连接的，不等它`,
 	},
 	members: {
@@ -44,7 +43,6 @@ const REAL: Registries = {
 			"事务提交之前在这个 step 的事务里做：数据库操作都经 step.tx，不进 Mutex.run",
 		"src/engine/earlier-outputs.ts:loadEarlierOutputs(options).copied":
 			"没有数据库：用本步里已经读到的副本，算哪些任务的输出有原样的副本",
-		"src/orchestrations/orchestration-store.ts:AfterCommit.announce": `${LATER}：回调放进提交之后的列表`,
 		"src/gateway/agent-gateway.ts:valid": "没有数据库：握手是否还有效的判断，只读内存",
 		"src/agents/agent-hub.ts:AgentConnection.onClosed":
 			"没有数据库：连接第一次关闭时放下它没写的安装状态（attach 里给的），只改内存",
@@ -54,7 +52,6 @@ const REAL: Registries = {
 			"测试钩子：生产里不传（control-plane-options.ts 的 dispatchHooks 只有测试给）",
 		"src/orchestrations/document-size.ts:SizeHooks.probe":
 			"测试钩子：生产里不传（control-plane-options.ts 的 scenarioSizeHooks 只有测试给）",
-		"src/sessions/session-rows.ts:SessionStoreDeps.afterDetailRow": "测试钩子：生产里不传",
 		"src/util/async-queue.ts:AsyncQueue.#wake": "没有数据库：迭代器等下一条消息时留下的 resolve",
 		"src/agents/peer-tickets.ts:PeerTickets.constructor(onTruncated)":
 			"没有数据库：写一行日志（control-plane.ts 给的）",

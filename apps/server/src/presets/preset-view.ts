@@ -26,10 +26,6 @@ export function presetParamNames(
 	return [...declared, ...undeclared];
 }
 
-/** 入口参数里声明为 secret 的参数名。 */
-export const secretDeclaredNames = (declarations: readonly ParamDeclaration[]): Set<string> =>
-	new Set(declarations.filter((d) => d.secret).map((d) => d.name));
-
 /**
  * 用这个预设触发时的计划：主链入口里预设按 secret 对待的参数（引用了项目密钥的）在声明上也标成 secret，
  * 触发时的值集合、说明里的打码、大小检查和它列出的来源都按它算。返回新的对象，原计划不变。

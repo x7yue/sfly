@@ -91,8 +91,6 @@ function PackagesPage() {
 }
 
 /** 公共项目里的包（#501）：平台维护的，任何项目都能用。 */
-/** 经会话发布的版本（会话令牌上传、人批准之后发布，#496）：链到那个会话。 */
-const VIA_SESSION = "经会话发布";
 const PUBLIC_HINT = "平台维护的节点包，任何项目都能用，只有平台管理员能发布";
 
 function PackagesView({ packages }: { packages: PackageSummary[] }) {
@@ -187,7 +185,7 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 	});
 	if (!current) return null;
 
-	// 头部只写当前版本号和 sha256（#815）；发布时间、大小、锁定数、经会话发布写在下面的版本表里，当前版本那一行高亮，
+	// 头部只写当前版本号和 sha256（#815）；发布时间、大小、锁定数、经哪个 AI 编程助手发布写在下面的版本表里，当前版本那一行高亮，
 	// 页面上每样只出现一次。
 	return (
 		<Panel aria-label={`${untrustedPlain(pkg.name)} 详情`} className="px-4.5 py-4">
@@ -251,20 +249,6 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 							</TableCell>
 							<TableCell width="fit" className="text-xs text-fg-2">
 								<span className="font-mono">{formatDateTime(v.published_at)}</span>
-								{v.published_session_id !== null && (
-									<>
-										{" · "}
-										{/* 会话令牌上传、人批准之后发布的（#496）：链到那个会话。公共项目的包可能是别的项目的会话发布的，
-										会话页按会话所在的项目跳过去（InProject）。 */}
-										<Link
-											to="/p/$project/sessions/$id"
-											params={{ project, id: v.published_session_id }}
-											className="text-fg-2 underline-offset-2 hover:underline"
-										>
-											{VIA_SESSION}
-										</Link>
-									</>
-								)}
 							</TableCell>
 							<TableCell width="fit" className="font-mono text-xs text-fg-2">
 								{formatBytes(v.size)}

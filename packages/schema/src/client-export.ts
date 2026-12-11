@@ -274,7 +274,7 @@ export function buildClientExport(
 				`\t\t${route.name}: ${kinds[route.kind]}<\n${args.map((a) => `\t\t\t${a}`).join(",\n")}\n\t\t>;`,
 			);
 			tableLines.push(
-				`\t\t${route.name}: { method: ${JSON.stringify(route.def.method)}, path: ${JSON.stringify(route.def.path)}, kind: ${JSON.stringify(route.kind)}${"approvable" in route.def && route.def.approvable !== undefined ? `, approvable: ${JSON.stringify(route.def.approvable)}` : ""} },`,
+				`\t\t${route.name}: { method: ${JSON.stringify(route.def.method)}, path: ${JSON.stringify(route.def.path)}, kind: ${JSON.stringify(route.kind)} },`,
 			);
 		}
 		apiLines.push("\t};");

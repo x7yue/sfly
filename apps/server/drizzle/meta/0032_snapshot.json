@@ -1,6 +1,6 @@
 {
-  "id": "4fdcb394-2790-415b-b2a7-902bf6f3bb43",
-  "prevId": "cb78b7b0-0723-4901-8cdb-ec949b3474fe",
+  "id": "140f444c-2b03-4b16-a645-413c52689175",
+  "prevId": "4fdcb394-2790-415b-b2a7-902bf6f3bb43",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -281,12 +281,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "task_id": {
           "name": "task_id",
           "type": "uuid",
@@ -414,11 +408,11 @@
       "checkConstraints": {
         "api_tokens_kind": {
           "name": "api_tokens_kind",
-          "value": "\"api_tokens\".\"kind\" in ('personal', 'project', 'session', 'task')"
+          "value": "\"api_tokens\".\"kind\" in ('personal', 'project', 'task')"
         },
         "api_tokens_shape": {
           "name": "api_tokens_shape",
-          "value": "(\"api_tokens\".\"kind\" = 'personal' and \"api_tokens\".\"user_id\" is not null and \"api_tokens\".\"session_id\" is null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'project' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"user_id\" is null and \"api_tokens\".\"session_id\" is null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'session' and \"api_tokens\".\"user_id\" is not null and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"session_id\" is not null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'task' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"task_id\" is not null and \"api_tokens\".\"user_id\" is null and \"api_tokens\".\"session_id\" is null)"
+          "value": "(\"api_tokens\".\"kind\" = 'personal' and \"api_tokens\".\"user_id\" is not null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'project' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"user_id\" is null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'task' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"task_id\" is not null and \"api_tokens\".\"user_id\" is null)"
         }
       },
       "isRLSEnabled": false
@@ -1435,6 +1429,133 @@
       },
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.platform_admin_actions": {
+      "name": "platform_admin_actions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "route": {
+          "name": "route",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resource_kind": {
+          "name": "resource_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resource_id": {
+          "name": "resource_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "token_name": {
+          "name": "token_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "member_role": {
+          "name": "member_role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "platform_admin_actions_project": {
+          "name": "platform_admin_actions_project",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "platform_admin_actions_project_id_projects_id_fk": {
+          "name": "platform_admin_actions_project_id_projects_id_fk",
+          "tableFrom": "platform_admin_actions",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "platform_admin_actions_user_id_users_id_fk": {
+          "name": "platform_admin_actions_user_id_users_id_fk",
+          "tableFrom": "platform_admin_actions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "platform_admin_actions_member_role": {
+          "name": "platform_admin_actions_member_role",
+          "value": "\"platform_admin_actions\".\"member_role\" in ('read_only', 'editor', 'project_admin')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.project_members": {

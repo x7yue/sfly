@@ -38,9 +38,6 @@ function querySites(body: ts.Node): ts.Node[] {
 		) {
 			sites.push(node);
 		}
-		if (ts.isPropertyAccessExpression(node) && node.name.text === "requireAgentCredential") {
-			sites.push(node);
-		}
 		ts.forEachChild(node, visit);
 	};
 	visit(body);
@@ -168,20 +165,12 @@ describe("认证里的数据库访问写法", () => {
 
 		it("符合写法的访问不报", () => {
 			expect(flagged("await check.step(); const [row] = await db.select().from(t);")).toBe(0);
-			expect(
-				flagged(
-					"await check.step(); if (await this.deps.requireAgentCredential?.(db)) { return 1; }",
-				),
-			).toBe(0);
 		});
 
 		it("不符合写法的访问报", () => {
 			expect(flagged("const [row] = await db.select().from(t);")).toBeGreaterThan(0);
 			expect(
 				flagged("await check.step(); await db.update(t); await db.update(t);"),
-			).toBeGreaterThan(0);
-			expect(
-				flagged("if (await this.deps.requireAgentCredential?.(db)) { return 1; }"),
 			).toBeGreaterThan(0);
 		});
 

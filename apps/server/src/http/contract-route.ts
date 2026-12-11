@@ -1,5 +1,4 @@
 import {
-	type ApprovableKind,
 	checkRouteDeclarations,
 	DECLARATION_RULES,
 	type DeclarationRules,
@@ -14,12 +13,6 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { z } from "zod";
 import { checkAccessRules } from "../auth/access-rules.js";
-import { SpooledArchive } from "../pending-operations/archives.js";
-import {
-	APPROVAL_HEADER,
-	PendingOperationRefused,
-	type PendingOperations,
-} from "../pending-operations/pending-operations.js";
 import type { Sse } from "../sse/sse.js";
 import { accessGuardOf, isSecureRequest } from "./access.js";
 import { sendError } from "./errors.js";
@@ -180,16 +173,9 @@ function register<D extends RouteDef>(
 				origin: oneHeader(req.headers.origin),
 				host: oneHeader(req.headers.host),
 				secure: isSecureRequest(req, app.publicHttps),
-				approval: oneHeader(req.headers[APPROVAL_HEADER]),
 			});
 			// 登录续期，或者失效的登录 Cookie 让浏览器删掉：拒绝的响应也带。
 			if (verdict.setCookie !== undefined) reply.header("set-cookie", verdict.setCookie);
-			if (!verdict.ok && verdict.approvable !== undefined && app.pendingOperations !== null) {
-				// 会话令牌越权、可以批准（#496）：照常读请求体、校验，之后存成待批准的操作（下面的处理函数），不执行。
-				req.access = verdict.approvable.access;
-				req.pendingApproval = { kind: verdict.approvable.kind, reason: verdict.message };
-				return undefined;
-			}
 			if (!verdict.ok) {
 				// 请求体没有读：排空它，否则客户端还在发、连接挂着。
 				req.raw.resume();
@@ -244,71 +230,9 @@ function register<D extends RouteDef>(
 					issues,
 				);
 			}
-			if (req.pendingApproval !== null && req.access !== null && app.pendingOperations !== null) {
-				return submitPending(
-					app.pendingOperations,
-					def,
-					req,
-					reply,
-					req.pendingApproval,
-					request.body,
-				);
-			}
 			return handler(request, reply, req);
 		},
 	});
-}
-
-/**
- * 把越权、可以批准的请求存成待批准的操作（#496）：202 和操作；会话已结束、待批准的太多了是 409。访问检查说「可以批准」的在这里
- * 自动调；在处理函数里才知道越权的（用没勾选的 Agent，触发准入里查）由处理函数调。
- */
-export async function submitPending(
-	operations: PendingOperations,
-	def: RouteDef,
-	req: FastifyRequest,
-	reply: FastifyReply,
-	pending: { kind: ApprovableKind; reason: string; approvedAgents?: readonly string[] },
-	/** 按契约解析之后的请求体（算摘要用；存下、重放的是原样的 `req.body`）。 */
-	parsedBody: unknown,
-): Promise<FastifyReply> {
-	const access = req.access;
-	if (access === null) throw new Error("没有待批准的请求");
-	// 上传的接口（发布正式版本）：请求体是解析器按流写好的归档（`SpooledArchive`），不是 JSON；别的形状（例如发来的是 JSON）不存。
-	const upload = "upload" in def && def.upload === true;
-	const archive = req.body instanceof SpooledArchive ? req.body : undefined;
-	if (upload && archive === undefined) {
-		return sendError(
-			reply,
-			415,
-			"unsupported_media_type",
-			"请求体必须是 application/octet-stream 的节点包归档",
-		);
-	}
-	try {
-		const accepted = await operations.submit(access, {
-			kind: pending.kind,
-			reason: pending.reason,
-			method: def.method,
-			path: req.url,
-			route: `${def.method} ${def.path}`,
-			params: Object.fromEntries(
-				Object.entries(req.params as Record<string, string | undefined>).filter(
-					(entry): entry is [string, string] => entry[1] !== undefined,
-				),
-			),
-			body: archive === undefined ? (req.body ?? null) : null,
-			...(archive === undefined ? {} : { archive }),
-			parsedBody,
-			...(pending.approvedAgents === undefined ? {} : { approvedAgents: pending.approvedAgents }),
-		});
-		return reply.code(202).send(accepted);
-	} catch (error) {
-		if (error instanceof PendingOperationRefused) {
-			return sendError(reply, error.status, error.code, error.message);
-		}
-		throw error;
-	}
 }
 
 const routeKey = (method: string, path: string) => `${method} ${path}`;

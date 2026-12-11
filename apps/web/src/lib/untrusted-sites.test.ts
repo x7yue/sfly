@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { MemberField } from "./member-fields";
 
-// 别人写的文字（成员写的名称和正文、Agent 报的、节点写的、节点包的元信息、助手写的话）只经 UntrustedText / UntrustedParts / MemberText、
+// 别人写的文字（成员写的名称和正文、Agent 报的、节点写的、节点包的元信息、请求头里写的助手名称）只经 UntrustedText / UntrustedParts / MemberText、
 // Truncate 的 untrusted / parts、untrustedPlain / untrustedPartsPlain / memberPlain 显示（#699、#714，docs/DESIGN-SYSTEM.md §6.8「不可信的文字」）。
 // 这份清单按「区域 × 字段」登记控制台里哪些区域显示哪些这类字段，也是 PR 里列的那张表的来源。成员写的字段用字段表
 // （lib/member-fields 的 MEMBER_FIELD，e2e member-names*.spec.ts 的夹具用的也是这张表），别人写的用下面的 OTHER_FIELD。
@@ -28,7 +28,7 @@ const OTHER_FIELD = {
 	"action.reason": "动作的原因",
 	"log.text": "日志",
 	"task.io": "任务的输入输出的值、产物的名称",
-	"assistant.text": "助手会话里模型和工具写的话、会话标题、就绪状态、成果里的文件路径和差异",
+	"via.text": "请求头里写的、经哪个 AI 编程助手触发或保存时的名称（不经校验）",
 	"server.message": "接口的错误信息、编辑器的检查警告（控制面拼的句子里常嵌着别人写的原文）",
 } as const;
 
@@ -61,7 +61,7 @@ const REGIONS: Region[] = [
 			"annotation.note",
 			"scenario.name",
 			"agent.name",
-			"assistant.text",
+			"via.text",
 			"server.message",
 		],
 	},
@@ -167,8 +167,7 @@ const REGIONS: Region[] = [
 		],
 	},
 	{
-		region:
-			"编辑器：顶栏、大纲、添加节点菜单、节点菜单、注释框菜单、子流程的表单、正在改这个场景的会话",
+		region: "编辑器：顶栏、大纲、添加节点菜单、节点菜单、注释框菜单、子流程的表单",
 		files: [
 			"editor/ScenarioEditor.tsx",
 			"editor/use-connection-rules.ts",
@@ -179,7 +178,6 @@ const REGIONS: Region[] = [
 			"editor/NodeMenu.tsx",
 			"editor/annotation-menu.tsx",
 			"editor/subflow-forms.tsx",
-			"editor/EditingSessionsBanner.tsx",
 			"editor/RemovedNodesBanner.tsx",
 		],
 		fields: [
@@ -193,7 +191,6 @@ const REGIONS: Region[] = [
 			"package.node_type",
 			"package.version",
 			"package.meta",
-			"assistant.text",
 		],
 	},
 	{
@@ -453,29 +450,6 @@ const REGIONS: Region[] = [
 		fields: ["package.name", "package.version", "package.meta"],
 	},
 	{
-		region: "助手会话：会话列表、时间线、工具、待批准的操作、成果、就绪状态、授权和它的摘要",
-		files: [
-			"sessions/SessionList.tsx",
-			"sessions/SessionPage.tsx",
-			"sessions/SessionTimeline.tsx",
-			"sessions/AssistantMarkdown.tsx",
-			"sessions/ToolRow.tsx",
-			"sessions/RecordRow.tsx",
-			"sessions/OperationRow.tsx",
-			"sessions/PendingOperations.tsx",
-			"sessions/ResultsPanel.tsx",
-			"sessions/CommitRow.tsx",
-			"sessions/DiffBlock.tsx",
-			"sessions/SessionRunCard.tsx",
-			"sessions/ReadinessLine.tsx",
-			"sessions/ExposureLine.tsx",
-			"sessions/GrantPicker.tsx",
-			"sessions/SessionGrants.tsx",
-			"sessions/GrantsSummary.tsx",
-		],
-		fields: ["assistant.text", "scenario.name", "account.name", "agent.name"],
-	},
-	{
 		region:
 			"飞书机器人：列表、投递结果和测试结果、登记/替换/删除的对话框和回执、删除前列出的引用（场景和节点）、检查器里的选择",
 		files: [
@@ -517,7 +491,7 @@ const REGIONS: Region[] = [
 	},
 	{
 		region:
-			"项目设置（#499）：成员的显示名称；平台管理员的操作里平台管理员的显示名称、经哪个令牌（令牌名）、资源的定位值（飞书机器人名、包名、Agent 名）、做了什么里的项目名、场景名（#1089）、运行预设名、密钥名、令牌名、机器人名、包名和版本、Agent 名、会话标题（#1119）",
+			"项目设置（#499）：成员的显示名称；平台管理员的操作里平台管理员的显示名称、经哪个令牌（令牌名）、资源的定位值（飞书机器人名、包名、Agent 名）、做了什么里的项目名、场景名（#1089）、运行预设名、密钥名、令牌名、机器人名、包名和版本、Agent 名",
 		files: [
 			"projects/members.tsx",
 			"projects/admin-actions.tsx",
@@ -535,7 +509,6 @@ const REGIONS: Region[] = [
 			"scenario.name",
 			"preset.name",
 			"secret.name",
-			"assistant.text",
 		],
 	},
 ];
@@ -550,10 +523,6 @@ const BARE_ALLOWED = new Map<string, string>([
 	["docs/DocsPage.tsx: p.title", "随控制面发布的用户文档的标题"],
 	["dashboard/GettingStarted.tsx: step.title", "控制台自己的上手步骤"],
 	["components/account/AccountMenu.tsx: user.display_name", "当前登录的本人的显示名称"],
-	["components/via-tag.tsx: session.title", "助手页的会话标题：#699 的范围"],
-	["sessions/SessionList.tsx: session.title", "助手页的会话标题：#699 的范围"],
-	["sessions/RecordRow.tsx: item.name", "助手页的会话记录：#699 的范围"],
-	["editor/EditingSessionsBanner.tsx: session.title", "编辑会话的标题：#699 的范围"],
 	["actions/ActionTable.tsx: item.note", "动作表的说明是控制台自己写的"],
 	["editor/run-state/NodeCharts.tsx: row.title", "ChartTitle 里面经 UntrustedText"],
 	[

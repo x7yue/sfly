@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import pg from "pg";
 import { Agent } from "undici";
 import packageJson from "../../package.json" with { type: "json" };
 import type { InstallStatusTimers } from "../../src/agents/install-status-writer.js";
@@ -81,25 +80,11 @@ export async function startTestControlPlane(
 	options: {
 		clock?: Clock;
 		agentToken?: string;
-		/** 停止之后等助手服务带回结局的宽限：默认 300 毫秒；`"production"` 是不传值、用控制面自己的默认（`STOP_GRACE_MS`）。 */
-		sessionStopGraceMs?: number | "production";
 		/**
 		 * 从这个模板库（{@link createMigratedTemplate}）复制出测试库，不用每个控制面都把迁移从头跑一遍（#613）。
 		 * 模板是按源码里的迁移目录迁移好的，不能和 `migrationsDir` 一起给（老迁移目录对着新结构的库没有意义）。
 		 */
 		template?: string;
-		/**
-		 * 配置了助手服务（`assistantUrl`）时，启动和重启之后等事件流连上再返回（默认等，最多 10 秒，连不上不报错、直接返回）：
-		 * 事件流没连上时就绪状态写助手服务连不上、建会话和说话 503（#545），不等的话测试一建会话就可能撞上刚启动、还没连上的那几毫秒。
-		 * 助手服务本来就连不上的用例（地址写错、密钥不对）传 `false`，不等那 10 秒。
-		 */
-		waitForAssistant?: boolean;
-		/**
-		 * 默认项目的工作台（Agent 的名字）：启动之后直接写进库（`projects.workbench_agent`），不经 `PUT /projects/:project/workbench`。
-		 * 真正的登记要求这台 Agent 已经用 Agent 凭据连上来过，而这些测试在控制面起来之后才连假 Agent；要测登记本身的用例
-		 * 不用这个选项，走接口。库里有了登记，控制面就只接受 Agent 凭据（假 Agent 默认用 Agent 凭据，下面的 `registerIssuer`）。
-		 */
-		workbenchAgent?: string;
 		/**
 		 * `fetch` 默认带上凭据（{@link TestUsers}，#493）；`false` 时不带，请求自己写凭据。给测试凭据本身的用例（登录、令牌、
 		 * 初始化、访问检查）用：它们要数库里的用户和令牌、要看不带凭据时的样子，默认凭据会建出多余的用户和令牌。
@@ -132,17 +117,7 @@ export async function startTestControlPlane(
 		| "githubReleaseMirror"
 		| "migrationsDir"
 		| "logger"
-		| "assistantUrl"
-		| "assistantSecret"
-		| "assistantReconnectMs"
-		| "assistantEventsIdleMs"
-		| "assistantCommandTimeoutMs"
-		| "sessionSweepIntervalMs"
-		| "exposureSweepIntervalMs"
 		| "peerKeySweepIntervalMs"
-		| "workbenchProbe"
-		| "workbenchProbes"
-		| "onSessionEnded"
 		| "initialAdmin"
 		| "loginIdleMs"
 		| "feishuRequestTimeoutMs"
@@ -214,26 +189,7 @@ export async function startTestControlPlane(
 			githubReleaseMirror: options.githubReleaseMirror,
 			migrationsDir,
 			logger: options.logger,
-			assistantUrl: options.assistantUrl,
-			assistantSecret: options.assistantSecret,
-			assistantReconnectMs: options.assistantReconnectMs,
-			assistantEventsIdleMs: options.assistantEventsIdleMs,
-			assistantCommandTimeoutMs: options.assistantCommandTimeoutMs,
-			// 兜底收拾「一直在做」的会话（超过 30 分钟没有持久事件）：测试里默认不扫（用例里手动推进时钟、直接写库造会话，
-			// 不该被它收拾掉），要测它的用例自己传间隔。
-			sessionSweepIntervalMs: options.sessionSweepIntervalMs ?? 3_600_000,
-			exposureSweepIntervalMs: options.exposureSweepIntervalMs ?? 3_600_000,
 			peerKeySweepIntervalMs: options.peerKeySweepIntervalMs,
-			// 测试里不去连真的探测服务：默认一台也连不通，要测探测的用例自己传。
-			workbenchProbes: options.workbenchProbes,
-			workbenchProbe:
-				options.workbenchProbe ?? (async (_host, targets) => targets.map(() => "closed" as const)),
-			onSessionEnded: options.onSessionEnded,
-			// 停止之后等助手服务带回结局的宽限：测试里短一点（要测它的用例自己传）。
-			sessionStopGraceMs:
-				options.sessionStopGraceMs === "production"
-					? undefined
-					: (options.sessionStopGraceMs ?? 300),
 			initialAdmin: options.initialAdmin,
 			loginIdleMs: options.loginIdleMs,
 			feishuRequestTimeoutMs: options.feishuRequestTimeoutMs,
@@ -286,29 +242,6 @@ export async function startTestControlPlane(
 		await rm(dataDir, { recursive: true, force: true });
 		throw error;
 	}
-
-	if (options.workbenchAgent) {
-		const client = new pg.Client({ connectionString: database.url });
-		await client.connect();
-		try {
-			await client.query("update projects set workbench_agent = $1 where id = $2", [
-				options.workbenchAgent,
-				DEFAULT_PROJECT,
-			]);
-		} finally {
-			await client.end();
-		}
-	}
-
-	/** 等事件流连上（见 `waitForAssistant`）：连不上就等到时限、不报错。 */
-	const settleAssistant = async () => {
-		if (!options.assistantUrl || options.waitForAssistant === false) return;
-		const deadline = Date.now() + 10_000;
-		while (!current.assistantConnected() && Date.now() < deadline) {
-			await new Promise((resolve) => setTimeout(resolve, 10));
-		}
-	};
-	await settleAssistant();
 
 	// 假 Agent 没写 token 时用 Agent 凭据连接：按名字向这个控制面签发（和真实的部署一样，#492）。
 	// 重启后库可能是另一个样子（升级测试会先把库退回旧结构）：凭据重新签发。
@@ -386,7 +319,6 @@ export async function startTestControlPlane(
 			}
 			unregister();
 			unregister = registerIssuer();
-			await settleAssistant();
 		},
 		async close() {
 			unregister();

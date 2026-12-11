@@ -347,8 +347,7 @@ function agentTokenFromEnv(value: string | undefined): string | undefined {
  * 控制面读的数值类和字符串类环境变量，换成设置。每一项都检查：数值有限、在有意义的范围里，字符串写得合规矩；
  * 不合法的全部收集起来，一次报完（{@link EnvSettingsError}），部署者不用改一个、重启、再看下一个。
  * 只检查写法，不访问网络，也不碰文件系统，**除了一处**：数据库地址交给连接库解析（`databaseUrlFromEnv`），它解析时会读 `sslcert`、
- * `sslkey`、`sslrootcert` 指的文件（连接时读的是同一回事，读不到就是解析不了）。连得上数据库、数据目录能不能写、助手服务的地址和密钥、
- * 工作台 Agent 的名字都不在这里：见 docs/ARCHITECTURE.md §6.5「启动时检查哪些环境变量」。
+ * `sslkey`、`sslrootcert` 指的文件（连接时读的是同一回事，读不到就是解析不了）。连得上数据库、数据目录能不能写都不在这里：见 docs/ARCHITECTURE.md §6.5「启动时检查哪些环境变量」。
  */
 export function readEnvSettings(env: Readonly<Record<string, string | undefined>>): EnvSettings {
 	const problems: string[] = [];

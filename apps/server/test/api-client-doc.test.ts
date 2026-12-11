@@ -89,7 +89,7 @@ describe("API 客户端的文档页", () => {
 	}, 60_000);
 
 	it("示例里的方法名和 API 客户端对不上时，类型检查报错并指出页面上的行", () => {
-		// 改读日志的调用，不改触发：触发的结果要先用 isPendingOperation 分开，改了它后面用到 run 的每处都跟着报错（收窄成 never），不止一条。
+		// 改读日志的调用，不改触发：换个方法名只为让类型检查在这一行报错；触发的结果（run）后面还要用，不碰它。
 		const call = "client.logs.runPage(";
 		const line = source.split("\n").findIndex((l) => l.includes(call)) + 1;
 		expect(line).toBeGreaterThan(0);

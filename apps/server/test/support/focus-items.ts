@@ -1,4 +1,4 @@
-import { type OrchestrationView, orchestrationsApi, settledSchema } from "@sfly/schema";
+import { type OrchestrationView, orchestrationsApi } from "@sfly/schema";
 import { expect } from "vitest";
 import type { ApiClient } from "./api-client.js";
 import { publishPackage } from "./package-archive.js";
@@ -88,9 +88,7 @@ export async function putFocusItemsOk(
 	const res = await putFocusItems(api, orchestrationId, items, nickname);
 	expect(res.status, await res.clone().text()).toBe(200);
 	// 修改场景的响应多一个运行通知设置的 warnings（#501），这里只要场景视图，和读取的比较。
-	const { warnings, ...view } = settledSchema(orchestrationsApi.update.response).parse(
-		await res.json(),
-	);
+	const { warnings, ...view } = orchestrationsApi.update.response.parse(await res.json());
 	expect(warnings).toEqual([]);
 	return view;
 }

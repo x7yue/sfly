@@ -35,7 +35,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DIR = ROOT / "apps" / "server" / "drizzle"
 #: 历史上没有合入过的编号（0027 在合入前被换成了别的编号）：已经执行过的库里没有它，编号检查放过它。
 #: 以后不能再有新的缺口；这里的编号真的有了迁移时要从这里删掉，检查会提醒。
-KNOWN_MISSING = frozenset({27})
+#: 12-11 重建迁移之后编号重新排成了连续的，0027 也有了迁移，所以这里是空的。
+KNOWN_MISSING = frozenset()
 
 #: drizzle-kit 写的第一条快照的 prevId。
 ZERO_ID = "00000000-0000-0000-0000-000000000000"

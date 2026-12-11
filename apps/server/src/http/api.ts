@@ -30,6 +30,7 @@ import {
 	isStatementTimeout,
 	REQUEST_NOT_COMPLETED_MESSAGE,
 } from "../db/engine-waits.js";
+import { isLockTimeout } from "../db/lock-timeout.js";
 import type { UserDocs } from "../docs/user-docs.js";
 import type { ClientTarball } from "../downloads/client-tarballs.js";
 import type { Engine } from "../engine/engine.js";
@@ -42,21 +43,15 @@ import type { TaskMetrics } from "../metrics/task-metrics.js";
 import type { OrchestrationStore } from "../orchestrations/orchestration-store.js";
 import type { PackageRepository } from "../packages/package-repository.js";
 import type { StdIndex } from "../packages/std-index.js";
-import type { PendingArchives } from "../pending-operations/archives.js";
-import { PendingOperations } from "../pending-operations/pending-operations.js";
 import type { PresetStore } from "../presets/preset-store.js";
 import { AdminActionLog } from "../projects/admin-action-log.js";
 import type { ProjectMembership } from "../projects/project-members.js";
-import type { ProjectWorkbench } from "../projects/project-workbench.js";
 import type { PublicConfig } from "../public-config.js";
 import type { Retention } from "../retention/retention.js";
 import type { Preflight } from "../runs/preflight.js";
 import type { SdkWheel } from "../sdk/sdk-wheels.js";
 import type { HistoryRuns } from "../secrets/history-runs.js";
 import type { ProjectSecrets } from "../secrets/project-secrets.js";
-import type { AssistantReadiness } from "../sessions/assistant-readiness.js";
-import type { SessionService } from "../sessions/session-service.js";
-import { isLockTimeout, type SessionStore } from "../sessions/session-store.js";
 import { registerSse } from "../sse/sse.js";
 import { streamAllowed, watchStreamCredentials } from "../sse/stream-recheck.js";
 import { sanitizeLogArgs, serializeError } from "../util/safe-error.js";
@@ -79,10 +74,8 @@ import { registerMetricRoutes } from "./metric-routes.js";
 import { registerMovedRoutes } from "./moved-routes.js";
 import { registerOrchestrationRoutes } from "./orchestration-routes.js";
 import { registerPackageRoutes } from "./packages-routes.js";
-import { registerPendingOperationRoutes } from "./pending-operation-routes.js";
 import { registerPresetRoutes } from "./preset-routes.js";
 import { registerProjectRoutes } from "./project-routes.js";
-import { registerProjectWorkbenchRoutes } from "./project-workbench-routes.js";
 import { serializeRequest } from "./request-log.js";
 import { registerRunFocusRoutes } from "./run-focus-routes.js";
 import { registerRunListRoutes } from "./run-list-routes.js";
@@ -90,8 +83,6 @@ import { registerRunRoutes } from "./run-routes.js";
 import { registerRunSummaryRoutes } from "./run-summary-routes.js";
 import { registerSdkRoutes } from "./sdk-routes.js";
 import { registerSecretRoutes } from "./secret-routes.js";
-import { registerSessionBuildRoutes } from "./session-build-routes.js";
-import { registerSessionRoutes } from "./session-routes.js";
 import { registerTokenRoutes } from "./token-routes.js";
 import { registerWebApp, stripApiPrefix, type WebApp } from "./web-app.js";
 
@@ -109,21 +100,11 @@ export interface HttpApiDeps {
 	logs: TaskLogs;
 	/** 任务的动作（src/actions/）。 */
 	actions: TaskActions;
-	/** 助手会话和它的事件（src/sessions/，ADR 0027）。 */
-	sessions: SessionStore;
-	/** 会话的写（src/sessions/session-service.ts）。 */
-	sessionService: SessionService;
-	/** 助手此刻能不能用（src/sessions/assistant-readiness.ts）：和会话服务拿的是同一个。 */
-	readiness: AssistantReadiness;
 	metrics: TaskMetrics;
 	metricQueries: MetricQueries;
 	retention: Retention;
 	/** 历史运行的后台迁移（#503）：系统信息里的进度。 */
 	historyRuns: Pick<HistoryRuns, "progress">;
-	/** 钥匙文件里的钥匙：待批准的操作的请求体加密、请求的 HMAC（#496）。 */
-	vaultKey: Buffer;
-	/** 待批准的「发布正式版本」的归档（#496）：数据目录的 `pending-operations/` 下。 */
-	pendingArchives: PendingArchives;
 	artifacts: ArtifactStore;
 	/** 对外公开的地址、版本号和镜像（产物引用、Agent 下载与 install.sh、sfly 索引、文档占位符用）。 */
 	publicConfig: PublicConfig;
@@ -152,8 +133,6 @@ export interface HttpApiDeps {
 	tokens: TokenService;
 	/** Agent 凭据和开发 Agent（src/agents/agent-credentials.ts，#492）。 */
 	agentCredentials: AgentCredentialService;
-	/** 项目的工作台：登记（`PUT /projects/:project/workbench`，src/projects/project-workbench.ts，#549）。 */
-	workbench: ProjectWorkbench;
 	/** 项目和成员（src/projects/project-members.ts，#499）。 */
 	membership: ProjectMembership;
 	/** 登录的空闲期限（毫秒）；默认 12 小时，要和 `accounts` 里的一致（下发和续期 Cookie 用它）。 */
@@ -214,15 +193,10 @@ export function buildHttpApi({
 	preflight,
 	logs,
 	actions,
-	sessions,
-	sessionService,
-	readiness,
 	metrics,
 	metricQueries,
 	retention,
 	historyRuns,
-	vaultKey,
-	pendingArchives,
 	artifacts,
 	publicConfig,
 	sdkWheels,
@@ -239,7 +213,6 @@ export function buildHttpApi({
 	accounts,
 	tokens,
 	agentCredentials,
-	workbench,
 	membership,
 	loginIdleMs,
 	origins,
@@ -291,26 +264,13 @@ export function buildHttpApi({
 	guardHttpContract(app, httpContract);
 	const accessStore = new DbAccessStore(database.db);
 	// 每个契约路由在进处理函数之前先过访问检查（ADR 0029「一处检查」）；装在注册任何契约路由之前。
-	// 以旧方式连接的 Agent 在过渡窗口里还要用的三条通道（#494）：窗口在任何一个项目登记了工作台时关上。
+	// 以旧方式连接的 Agent 在过渡窗口里还要用的三条通道（#494）。
 	const legacy = createLegacyAgentAccess({
 		db: database.db,
 		hub,
-		windowOpen: async () => !(await workbench.credentialRequired()),
 	});
 	const guard = new AccessGuard({ store: accessStore, clock, loginIdleMs, origins, legacy });
 	installAccessGuard(app, guard, { publicHttps });
-	// 待批准的操作（#496）：会话令牌越权、可以批准的请求存成一条，批准后在进程内以批准人的身份重放（路由都注册好之后接上应用）。
-	const pendingOperations = new PendingOperations({
-		db: database.db,
-		clock,
-		sessions,
-		guard,
-		key: vaultKey,
-		archives: pendingArchives,
-		orchestrations,
-		logError: (message, fields) => app.log.error(fields, message),
-	});
-	app.pendingOperations = pendingOperations;
 	// 每个响应都带控制面时间，页面据此修正浏览器时间（ADR 0018）；SSE 另有心跳事件。
 	// 在发出响应时取时间（不是收到请求时），处理耗时不算进页面的误差里。
 	app.addHook("onSend", async (_request, reply) => {
@@ -432,7 +392,6 @@ export function buildHttpApi({
 		accounts,
 		adminActions: new AdminActionLog({ db: database.db }),
 	});
-	registerProjectWorkbenchRoutes(app, { workbench });
 	registerDashboardRoutes(app, { db: database.db, clock, hub, queries: metricQueries });
 	registerFeishuBotRoutes(app, { bots: feishuBots, client: feishu, db: database.db });
 	registerSecretRoutes(app, { secrets: projectSecrets });
@@ -468,17 +427,8 @@ export function buildHttpApi({
 	});
 	registerMetricRoutes(app, { metrics, queries: metricQueries });
 	registerActionRoutes(app, { actions, sse });
-	registerSessionRoutes(app, {
-		db: database.db,
-		sessions,
-		service: sessionService,
-		readiness,
-		sse,
-	});
-	registerPendingOperationRoutes(app, { operations: pendingOperations, sessions });
 	registerArtifactRoutes(app, { artifacts, publicHttpUrl: publicConfig.httpUrl });
 	registerPackageRoutes(app, { packages, orchestrations });
-	registerSessionBuildRoutes(app, { packages, sessions });
 	registerSdkRoutes(app, { wheels: sdkWheels, publicConfig, stdIndex });
 	registerClientPackageRoutes(app, { tarballs: clientTarballs, publicConfig });
 	registerAgentBinaryRoutes(app, { binaries: agentBinaries, installScript, publicConfig });
@@ -487,6 +437,5 @@ export function buildHttpApi({
 		values: () => ({ SFLY_URL: publicConfig.httpUrl(), SFLY_VERSION: publicConfig.version }),
 	});
 
-	pendingOperations.attach(app);
 	return app;
 }

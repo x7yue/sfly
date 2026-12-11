@@ -1,7 +1,6 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import {
 	agentInputLimitProblem,
-	referencedAgents as agentsInInputs,
 	countReferencedAgents,
 	effectiveTimeout,
 	InvalidReferenceError,
@@ -34,7 +33,6 @@ import { ownProjectFirst } from "../packages/package-repository.js";
 import { agentRequirementProblem } from "../packages/requires-agent.js";
 import { sdkRequirementProblem } from "../packages/requires-sdk.js";
 import { type ProjectId, readableProjects } from "../projects/project-id.js";
-import { agentAllowed } from "../sessions/session-grants.js";
 import {
 	type AssignFields,
 	assignTooLargeMessage,
@@ -65,11 +63,6 @@ export interface AssignRequest {
 	/** 解析这个节点输入里的引用用的作用域（本链的入口参数和前面已成功节点的输出）。 */
 	scope: EarlierScope;
 	target: AssignTarget;
-	/**
-	 * 会话触发的运行可以用的 Agent（`runs.granted_agents`，#495）：「Agent」类型的输入选的 Agent 不在里面时任务以 config_error 失败。
-	 * null 或不给时不限制。
-	 */
-	grantedAgents?: readonly string[] | null;
 	/** 诊断扫描共用的额度（dispatch-queue.ts）；不给时这次检查用自己的一份。 */
 	diagnostics?: DiagnosticBudget;
 }
@@ -137,10 +130,7 @@ export function createAssignContent(
 	const limit = options.limit ?? MAX_SERVER_MESSAGE_BYTES;
 	// 造这个函数时就换算（不合格的值在这里抛出，不留到派发时）：每个任务下发同一个上限。
 	const artifactLimit = artifactLimitForWire(urls.artifactLimitBytes);
-	return async (
-		tx,
-		{ task, project, node, packageVersion, scope, target, grantedAgents = null, diagnostics },
-	) => {
+	return async (tx, { task, project, node, packageVersion, scope, target, diagnostics }) => {
 		let inputs: Record<string, unknown>;
 		const budget = new ResolveBudget(MAX_SERVER_MESSAGE_BYTES);
 		try {
@@ -261,27 +251,6 @@ export function createAssignContent(
 				ok: false,
 				kind: "config_error",
 				message: retriesProblem,
-				inputs,
-				inputsBytes: inputsSize.bytes,
-				inputsScanWork,
-			};
-		}
-		// 会话触发的运行只能用触发时会话勾选的 Agent（#495）：「Agent」类型的输入选的（值来自前面节点的输出的，触发时查不到）
-		// 按运行上的快照查，不在里面的不下发它的地址和票据，任务以配置错误失败（不重试）。
-		const ungranted = type
-			? agentsInInputs(type.inputs, inputs).filter((r) => !agentAllowed(grantedAgents, r.agent))
-			: [];
-		if (ungranted.length > 0) {
-			const message = ungranted
-				.map(
-					(r) =>
-						`这次运行是会话触发的，节点 ${nodeNameWithId(node)} 的输入 ${r.input} 选择的 Agent ${r.agent} 不在触发时会话的勾选里`,
-				)
-				.join("; ");
-			return {
-				ok: false,
-				kind: "config_error",
-				message: `${message}：请会话的发起人在会话页勾选它，再重新触发`,
 				inputs,
 				inputsBytes: inputsSize.bytes,
 				inputsScanWork,

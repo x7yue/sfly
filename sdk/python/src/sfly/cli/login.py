@@ -76,7 +76,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "--scope",
         action="append",
         metavar="范围",
-        help="令牌的范围（read、run、edit、session_build、publish、manage），可以重复给出；"
+        help="令牌的范围（read、run、edit、publish、manage），可以重复给出；"
         "不给就是你此刻能有的全部范围；不能超过你此刻的角色",
     )
     login.add_argument(

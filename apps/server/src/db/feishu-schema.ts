@@ -10,7 +10,6 @@ import {
 	pgTable,
 	primaryKey,
 	text,
-	unique,
 	uuid,
 } from "drizzle-orm/pg-core";
 import type { ProjectId } from "../projects/project-id.js";
@@ -44,8 +43,6 @@ export const feishuBots = pgTable(
 	},
 	(t) => [
 		primaryKey({ columns: [t.projectId, t.name] }),
-		// 给会话的勾选（`session_feishu_bots`）的组合外键当目标：勾选的机器人和会话在同一个项目里（#495）。
-		unique("feishu_bots_name_project").on(t.name, t.projectId),
 		// 明文和密文恰好有一列：搬成密文的同一条语句置空明文，不会两列都有。
 		check("feishu_bots_webhook_one", sql`num_nonnulls(${t.webhookUrl}, ${t.webhookSealed}) = 1`),
 	],

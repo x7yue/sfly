@@ -176,20 +176,6 @@ describe("响应视图：只用于响应的几个 schema", () => {
 		const parsedBare = C.NodeTypeMetadata.parse(bare);
 		expect(C.NodeTypeView.parse(parsedBare)).toStrictEqual(parsedBare);
 	});
-
-	it("待批准操作的摘要（OperationSummary、SummarySegment）", () => {
-		for (const summary of [
-			{ state: "computed", lines: [] },
-			{ state: "computed", lines: [[{ text: "改了 " }, { member: "场景 A" }], [{ text: "x" }]] },
-			{ state: "unavailable", reason: "calculation_failed" },
-			{ state: "none" },
-		]) {
-			expect(C.OperationSummary.parse(summary)).toStrictEqual(summary);
-		}
-		expect(
-			C.OperationSummary.safeParse({ state: "computed", lines: [[{ other: 1 }]] }).success,
-		).toBe(false);
-	});
 });
 
 describe("响应视图：和原 schema 的输出方向一致", () => {

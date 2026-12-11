@@ -8,7 +8,7 @@ import type { ProjectId } from "../projects/project-id.js";
 import { secretNamesIn } from "../secrets/project-secrets.js";
 import type { PreflightProblem } from "./preflight.js";
 
-/** 计划里各条链入口的参数默认值引用的密钥名（去重）。不解析 secret 参数的计划里已经没有引用（`withheld-secrets.ts`）。 */
+/** 计划里各条链入口的参数默认值引用的密钥名（去重）。 */
 export function defaultSecretNames(plan: RunPlan): string[] {
 	return [
 		...new Set(
@@ -50,16 +50,13 @@ export function withRefDefaults(plan: RunPlan, values: ReadonlyMap<string, unkno
 }
 
 /**
- * 触发前的阻断项：secret 参数的默认值引用了项目里没有的密钥（保存时只提醒）。不解析 secret 参数的触发（#497，`withheld`）不用默认值的
- * 引用（和默认值一样当作没有提供），没有这一项。触发准入和预检都用它。
+ * 触发前的阻断项：secret 参数的默认值引用了项目里没有的密钥（保存时只提醒）。触发准入和预检都用它。
  */
 export async function secretRefUnknownProblems(
 	db: Db | Tx,
 	project: ProjectId,
 	doc: StoredOrchestrationDocument,
-	withheld: boolean,
 ): Promise<PreflightProblem[]> {
-	if (withheld) return [];
 	return secretRefUnknownWarnings(doc, await secretNamesIn(db, project)).map((w) => ({
 		code: w.code,
 		message: w.message,

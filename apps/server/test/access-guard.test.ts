@@ -38,10 +38,7 @@ const RES = {
 	scenario: { default: id(1), alpha: id(2) },
 	run: { default: id(11), alpha: id(12) },
 	task: { default: id(21), alpha: id(22), mine: id(23) },
-	session: { default: id(31), alpha: id(32) },
 };
-/** 会话令牌所属的会话。 */
-const MY_SESSION = id(41);
 
 const user = (n: number, extra: Partial<StoredUser> = {}): StoredUser => ({
 	id: id(100 + n),
@@ -76,7 +73,6 @@ describe("契约路由的访问检查", () => {
 		store.projects.add("alpha");
 		store.scenarios.set(RES.scenario.default, DEFAULT).set(RES.scenario.alpha, ALPHA);
 		store.runs.set(RES.run.default, DEFAULT).set(RES.run.alpha, ALPHA);
-		store.sessions.set(RES.session.default, DEFAULT).set(RES.session.alpha, ALPHA);
 		store.tasks
 			.set(RES.task.default, { projectId: DEFAULT, agentName: "agent-default" })
 			.set(RES.task.alpha, { projectId: ALPHA, agentName: "agent-alpha" })
@@ -113,14 +109,8 @@ describe("契约路由的访问检查", () => {
 			user: null,
 			projectId: null,
 			scopes: [...SCOPES],
-			sessionId: fields.kind === "session" ? MY_SESSION : null,
 			// 任务凭据默认是「这次任务尝试还在 Agent 手上」。
 			taskActive: fields.kind === "task" ? true : null,
-			// 会话令牌所属的会话：和令牌的项目、发起人对得上、没有结束（联表读出的，#547）；个别用例改它。
-			session:
-				fields.kind === "session" && fields.projectId && fields.user
-					? { projectId: fields.projectId, createdByUserId: fields.user.id, status: "running" }
-					: null,
 			expiresAt: null,
 			revokedAt: null,
 			lastUsedAt: null,
@@ -152,7 +142,6 @@ describe("契约路由的访问检查", () => {
 			if (kind === "scenario") filled[target.params] = RES.scenario[project];
 			if (kind === "run") filled[target.params] = RES.run[project];
 			if (kind === "task") filled[target.params] = RES.task[project];
-			if (kind === "session") filled[target.params] = RES.session[project];
 		}
 		// 登录 Cookie 要同源的请求才认（./cross-site.ts）：这些测试默认是控制台自己发的请求。
 		return {
@@ -429,10 +418,6 @@ describe("契约路由的访问检查", () => {
 			["过期的个人令牌", () => personal(USERS.editor, { expiresAt: BEFORE })],
 			["吊销了的项目令牌", () => token({ kind: "project", projectId: DEFAULT, revokedAt: BEFORE })],
 			["过期的项目令牌", () => token({ kind: "project", projectId: DEFAULT, expiresAt: BEFORE })],
-			[
-				"吊销了的会话令牌",
-				() => token({ kind: "session", user: USERS.editor, projectId: DEFAULT, revokedAt: BEFORE }),
-			],
 			["吊销了的任务凭据", () => token({ kind: "task", projectId: DEFAULT, revokedAt: BEFORE })],
 			["用户被停用之后的个人令牌", () => personal(user(8, { disabledAt: BEFORE }))],
 			["用户被停用之后的登录", () => login(user(9, { disabledAt: BEFORE }))],
@@ -554,7 +539,6 @@ describe("契约路由的访问检查", () => {
 					tokenName: "我的令牌",
 					loginId: null,
 					tokenId: expect.stringMatching(/^token-\d+$/),
-					sessionId: null,
 					adminActionId: null,
 					project: DEFAULT,
 					role: "editor",
@@ -650,287 +634,12 @@ describe("契约路由的访问检查", () => {
 			}
 		});
 
-		describe("会话令牌（#547）：范围取交集，发布和管理不放，删除和归档不放，取消只限自己触发的运行", () => {
-			// 签发时给的范围：读、运行、编辑、会话构建（ADR 0029 范围表的会话令牌一列）。
-			const GRANTED = ["read", "run", "edit", "session_build"];
-			const session = (who: StoredUser, extra: Partial<StoredToken> = {}) =>
-				token({
-					kind: "session",
-					user: who,
-					projectId: DEFAULT,
-					name: "会话：改场景",
-					scopes: GRANTED,
-					sessionId: MY_SESSION,
-					...extra,
-				});
-
-			it("读、触发运行、新建和保存场景（编辑）放行；限定在一个项目里，也和发起人此刻的角色取交集", async () => {
-				const mine = session(USERS.editor);
-				// 保存、恢复版本是改已有的场景：要是这个会话建的或勾选了的（#495，下一组）。这里用会话自己建的场景。
-				store.scenarioSessions.set(RES.scenario.default, MY_SESSION);
-				for (const key of [
-					"GET /projects/:project/orchestrations",
-					"POST /orchestrations/:id/runs",
-					"POST /projects/:project/orchestrations",
-					"POST /orchestrations/:id/versions",
-					"POST /orchestrations/:id/versions/:number/restore",
-				]) {
-					expect(outcome(await run(route(key), mine)), key).toBe("ok");
-				}
-				// 别的项目：不是令牌限定的项目，404（读和写一样）。
-				expect(outcome(await run(route("POST /orchestrations/:id/runs"), mine, "alpha"))).toBe(404);
-				// 发起人不是这个项目的成员：404。
-				const stranger = session(USERS.stranger);
-				expect(outcome(await run(route("GET /projects/:project/orchestrations"), stranger))).toBe(
-					404,
-				);
-				expect(outcome(await run(route("POST /orchestrations/:id/runs"), stranger))).toBe(404);
-			});
-
-			it("发布和管理：缺少范围，403，说明缺哪个；令牌行里写了这两个范围也不认（会话令牌的上限是读、运行、编辑、会话构建）；发起人有「发布」时上传正式版本可以批准", async () => {
-				// 发起人是项目管理员（有「发布」「管理」），令牌行里还写了这两个范围：仍然拿不到。
-				const generous = session(USERS.boss, { scopes: [...SCOPES] });
-				// 发布：会话令牌拿不到「发布」；发起人本人有「发布」，上传正式版本可以批准（#496，403 带着 approvable，
-				// 契约路由据此存成待批准的操作），不直接发布。
-				expect(await run(route("POST /projects/:project/packages"), generous)).toMatchObject({
-					ok: false,
-					status: 403,
-					approvable: { kind: "publish" },
-				});
-				// 发起人自己也没有「发布」（只读）：照旧 403、缺「发布」，不能批准。
-				const readerVerdict = await run(
-					route("POST /projects/:project/packages"),
-					session(USERS.reader, { scopes: [...SCOPES] }),
-				);
-				expect(readerVerdict).toMatchObject({
-					ok: false,
-					status: 403,
-					message: expect.stringContaining("缺少「发布」范围"),
-				});
-				expect(readerVerdict).not.toHaveProperty("approvable");
-				expect(await run(route("POST /projects/:project/feishu-bots"), generous)).toMatchObject({
-					ok: false,
-					status: 403,
-					message: expect.stringContaining("缺少「管理」范围"),
-				});
-				// 同一个发起人用个人令牌：放行（说明挡住会话令牌的不是角色）。
-				expect(
-					outcome(await run(route("POST /projects/:project/feishu-bots"), personal(USERS.boss))),
-				).toBe("ok");
-				expect(
-					outcome(await run(route("POST /projects/:project/packages"), personal(USERS.boss))),
-				).toBe("ok");
-			});
-
-			it("声明了 removes 的接口（删除、归档）：不是这个会话自己建的场景一律 403；同一个发起人的个人令牌可以", async () => {
-				const mine = session(USERS.editor);
-				const removing = httpContract.filter(
-					(def) => def.removes === true && locatorOf(def)?.from !== "account",
-				);
-				expect(removing.map(routeKey)).toEqual(
-					expect.arrayContaining([
-						"POST /orchestrations/:id/archive",
-						"DELETE /orchestrations/:id/presets/:presetId",
-						"DELETE /projects/:project/feishu-bots/:name",
-					]),
-				);
-				for (const def of removing) {
-					expect(outcome(await run(def, mine)), routeKey(def)).toBe(403);
-				}
-				// 范围够的（编辑）才走到这一条：说明写的是它自己的原因，不是缺范围。
-				for (const key of [
-					"POST /orchestrations/:id/archive",
-					"DELETE /orchestrations/:id/presets/:presetId",
-				]) {
-					expect(await run(route(key), mine), key).toMatchObject({
-						ok: false,
-						status: 403,
-						message: expect.stringContaining("只能删除或归档这个会话自己建的场景"),
-					});
-					expect(outcome(await run(route(key), personal(USERS.editor))), `个人令牌 ${key}`).toBe(
-						"ok",
-					);
-				}
-			});
-
-			it("场景的写按勾选收窄（#495）：只限这个会话建的和勾选了的场景；删除、归档只放开自己建的", async () => {
-				const mine = session(USERS.editor);
-				const scenario = RES.scenario.default;
-				// 改场景、运行预设、关注项……：定位到场景、没有声明 creates 的写。
-				const editing = httpContract.filter(
-					(def) =>
-						def.effect === "write" &&
-						def.resource.kind === "scenario" &&
-						typeof def.resource.target === "object" &&
-						def.creates === undefined &&
-						def.removes !== true,
-				);
-				expect(editing.map(routeKey)).toEqual(
-					expect.arrayContaining([
-						"POST /orchestrations/:id/versions",
-						"PATCH /orchestrations/:id",
-						"POST /orchestrations/:id/presets",
-						"PATCH /orchestrations/:id/presets/:presetId",
-					]),
-				);
-				const archive = route("POST /orchestrations/:id/archive");
-				const deletePreset = route("DELETE /orchestrations/:id/presets/:presetId");
-				// 不是自己建的、也没勾选：403，说明写去会话页勾选；删除、归档也是 403。
-				for (const def of editing) {
-					expect(await run(def, mine), routeKey(def)).toMatchObject({
-						ok: false,
-						status: 403,
-						message: expect.stringContaining("请在会话页勾选这个场景"),
-					});
-				}
-				for (const def of [archive, deletePreset]) {
-					expect(outcome(await run(def, mine)), routeKey(def)).toBe(403);
-				}
-				// 别的会话建的：同样 403。
-				store.scenarioSessions.set(scenario, "session-other");
-				expect(outcome(await run(route("POST /orchestrations/:id/versions"), mine))).toBe(403);
-				// 勾选了：能改，但不能删除、归档（勾选的不是它建的）。
-				store.scenarioGrants.add(`${MY_SESSION}|${scenario}`);
-				for (const def of editing) expect(outcome(await run(def, mine)), routeKey(def)).toBe("ok");
-				for (const def of [archive, deletePreset]) {
-					expect(outcome(await run(def, mine)), routeKey(def)).toBe(403);
-				}
-				// 别的会话的勾选不算。
-				store.scenarioGrants.clear();
-				store.scenarioGrants.add(`session-other|${scenario}`);
-				expect(outcome(await run(route("POST /orchestrations/:id/versions"), mine))).toBe(403);
-				// 自己建的：能改，也能删除、归档。
-				store.scenarioSessions.set(scenario, MY_SESSION);
-				for (const def of [...editing, archive, deletePreset]) {
-					expect(outcome(await run(def, mine)), routeKey(def)).toBe("ok");
-				}
-				// 复制、触发（声明了 creates：只读定位到的场景）不查勾选。
-				store.scenarioSessions.set(scenario, null);
-				store.scenarioGrants.clear();
-				for (const key of ["POST /orchestrations/:id/copy", "POST /orchestrations/:id/runs"]) {
-					expect(outcome(await run(route(key), mine)), key).toBe("ok");
-				}
-				// 个人令牌不受勾选限制。
-				expect(
-					outcome(await run(route("POST /orchestrations/:id/versions"), personal(USERS.editor))),
-				).toBe("ok");
-			});
-
-			it("取消运行：只放行这个会话自己触发的；别的会话、人触发的是 403；运行不存在或在别的项目里是 404", async () => {
-				const cancel = route("POST /runs/:id/cancel");
-				const mine = session(USERS.editor);
-				const ownRun = RES.run.default;
-				store.runSessions.set(ownRun, MY_SESSION);
-				expect(outcome(await run(cancel, mine))).toBe("ok");
-				// 别的会话触发的、人触发的（没有会话）：403，说明只能取消自己这个会话触发的。
-				for (const owner of ["session-other", null]) {
-					store.runSessions.set(ownRun, owner);
-					expect(await run(cancel, mine), String(owner)).toMatchObject({
-						ok: false,
-						status: 403,
-						message: expect.stringContaining("只能取消这个会话自己触发的运行"),
-					});
-				}
-				// 同一个发起人的个人令牌不受这条限制。
-				expect(outcome(await run(cancel, personal(USERS.editor)))).toBe("ok");
-				// 别的项目的运行：令牌限定的项目对不上，404，和这条规则无关。
-				expect(outcome(await run(cancel, mine, "alpha"))).toBe(404);
-			});
-
-			it("发起人被降成只读：写立即 403，读照旧；移出项目：404；停用：401", async () => {
-				const mine = session(USERS.editor);
-				expect(outcome(await run(route("POST /orchestrations/:id/runs"), mine))).toBe("ok");
-				store.setRole("default", USERS.editor, "read_only");
-				expect(outcome(await run(route("POST /orchestrations/:id/runs"), mine))).toBe(403);
-				expect(outcome(await run(route("POST /projects/:project/orchestrations"), mine))).toBe(403);
-				expect(outcome(await run(route("GET /projects/:project/orchestrations"), mine))).toBe("ok");
-				store.setRole("default", USERS.editor, undefined);
-				expect(outcome(await run(route("GET /projects/:project/orchestrations"), mine))).toBe(404);
-			});
-
-			it("会话令牌取出时联表核对（#547）：用户被停用是 401（读、写都是）；会话已结束、会话在别的项目、发起人对不上、没有发起人、会话不存在：都是 401，当作不认识的令牌；空闲、在做、排队的会话放行", async () => {
-				const get = route("GET /projects/:project/orchestrations");
-				const post = route("POST /orchestrations/:id/runs");
-				const disabled = { ...USERS.editor, disabledAt: BEFORE };
-				for (const def of [get, post]) {
-					expect(outcome(await run(def, session(disabled))), routeKey(def)).toBe(401);
-				}
-				const ok = (status: "idle" | "running" | "queued" | "ended") => ({
-					session: { projectId: DEFAULT, createdByUserId: USERS.editor.id, status },
-				});
-				const broken: [string, Partial<StoredToken>][] = [
-					["会话已结束", ok("ended")],
-					[
-						"会话在别的项目",
-						{ session: { projectId: ALPHA, createdByUserId: USERS.editor.id, status: "running" } },
-					],
-					[
-						"发起人对不上",
-						{ session: { projectId: DEFAULT, createdByUserId: USERS.admin.id, status: "running" } },
-					],
-					[
-						"会话没有发起人",
-						{ session: { projectId: DEFAULT, createdByUserId: null, status: "running" } },
-					],
-					["会话不存在", { session: null }],
-				];
-				for (const [what, extra] of broken) {
-					for (const def of [get, post]) {
-						expect(
-							outcome(await run(def, session(USERS.editor, extra))),
-							`${what} ${routeKey(def)}`,
-						).toBe(401);
-					}
-				}
-				for (const status of ["idle", "running", "queued"] as const) {
-					for (const def of [get, post]) {
-						expect(outcome(await run(def, session(USERS.editor, ok(status)))), `${status}`).toBe(
-							"ok",
-						);
-					}
-				}
-			});
-
-			it("放行时带出会话的 ID（运行和版本记着它）；个人令牌、登录没有", async () => {
-				const mine = await run(route("POST /orchestrations/:id/runs"), session(USERS.editor));
-				expect(mine).toMatchObject({
-					ok: true,
-					access: { credential: "session", sessionId: MY_SESSION, userId: USERS.editor.id },
-				});
-				const other = await run(route("POST /orchestrations/:id/runs"), personal(USERS.editor));
-				expect(other).toMatchObject({
-					ok: true,
-					access: { credential: "personal", sessionId: null },
-				});
-				const cookie = await run(route("POST /orchestrations/:id/runs"), login(USERS.editor));
-				expect(cookie).toMatchObject({
-					ok: true,
-					access: { credential: "login", sessionId: null },
-				});
-			});
-
-			it("会话令牌没有会话（库里这一行坏了）：401，不当作没有会话的凭据放行", async () => {
-				const broken = token({
-					kind: "session",
-					user: USERS.editor,
-					projectId: DEFAULT,
-					scopes: GRANTED,
-					sessionId: null,
-				});
-				expect(outcome(await run(route("GET /projects/:project/orchestrations"), broken))).toBe(
-					401,
-				);
-			});
-		});
-
-		it("会话的写（建、发话、停止、结束）只有人能做：项目令牌范围再够也是 403，登录的用户和个人令牌走范围表；读照常", async () => {
+		it("开发 Agent 的注册和吊销只有人能做：项目令牌范围再够也是 403，登录的用户和个人令牌走范围表；读照常", async () => {
 			const writes = [
-				"POST /projects/:project/sessions",
-				"POST /sessions/:id/messages",
-				"POST /sessions/:id/stop",
-				"POST /sessions/:id/end",
+				"POST /projects/:project/dev-agents",
+				"DELETE /projects/:project/dev-agents/:name",
 			];
-			// 项目令牌（服务账号，没有用户）带着全部范围：范围表里会话的写要「编辑」，它有，但凭据不是人。
+			// 项目令牌（服务账号，没有用户）带着全部范围：范围表里开发 Agent 的写要「编辑」，它有，但凭据不是人。
 			const projectToken = token({ kind: "project", projectId: DEFAULT, name: "ci" });
 			for (const key of writes) {
 				expect(await run(route(key), projectToken), `项目令牌 ${key}`).toMatchObject({
@@ -939,12 +648,12 @@ describe("契约路由的访问检查", () => {
 					message: expect.stringContaining("项目令牌不能做这件事"),
 				});
 			}
-			// 同一个项目令牌的读：按范围，照常。
-			for (const key of ["GET /projects/:project/sessions", "GET /sessions/:id"]) {
-				expect(outcome(await run(route(key), projectToken)), `项目令牌 ${key}`).toBe("ok");
-			}
+			// 同一个项目令牌的读：按范围，照常（Agent 的列表）。
+			expect(outcome(await run(route("GET /projects/:project/agents"), projectToken))).toBe("ok");
 			// 项目令牌在别的项目：404，不是 403（不泄露）。
-			expect(outcome(await run(route("POST /sessions/:id/stop"), projectToken, "alpha"))).toBe(404);
+			for (const key of writes) {
+				expect(outcome(await run(route(key), projectToken, "alpha")), `别的项目 ${key}`).toBe(404);
+			}
 			// 人：登录和个人令牌，编辑者放行；只读成员没有「编辑」范围，403 是范围表的那一条。
 			for (const key of writes) {
 				expect(outcome(await run(route(key), login(USERS.editor))), `登录 ${key}`).toBe("ok");
@@ -958,7 +667,7 @@ describe("契约路由的访问检查", () => {
 			for (const key of writes) {
 				expect(outcome(await run(route(key), readOnlyToken)), `只读令牌 ${key}`).toBe(403);
 			}
-			// Agent 凭据（接口清单里没有会话的任何接口）：读和写都是 403。
+			// Agent 凭据（接口清单里没有开发 Agent 的接口）：写都是 403。
 			const secret = `sfly_agt_${++counter}`;
 			store.agentCredentials.set(hashCredential(secret), {
 				kind: "agent",
@@ -968,67 +677,9 @@ describe("契约路由的访问检查", () => {
 				revokedAt: null,
 			});
 			const agent = { authorization: `Bearer ${secret}` };
-			for (const key of [...writes, "GET /sessions/:id", "GET /projects/:project/sessions"]) {
+			for (const key of writes) {
 				expect(outcome(await run(route(key), agent)), `Agent 凭据 ${key}`).toBe(403);
 			}
-		});
-
-		it("会话令牌对会话只有读（ADR 0027）：建会话、发话、停止是 403，读照常；这条规则不靠「写一律 403」的临时总闸", async () => {
-			const session = token({
-				kind: "session",
-				user: USERS.editor,
-				projectId: DEFAULT,
-				name: "会话",
-			});
-			// 同样的发起人用个人令牌：编辑者，三个写接口都放行（说明挡住会话令牌的不是范围）。
-			const personalEditor = personal(USERS.editor);
-			for (const key of [
-				"POST /projects/:project/sessions",
-				"POST /sessions/:id/messages",
-				"POST /sessions/:id/stop",
-				"POST /sessions/:id/end",
-			]) {
-				expect(outcome(await run(route(key), personalEditor)), `个人令牌 ${key}`).toBe("ok");
-				// 说法是这条规则自己的，不是总闸的「写入还没有开放」：#495 拿掉总闸以后，它还在。
-				expect(await run(route(key), session), key).toMatchObject({
-					ok: false,
-					status: 403,
-					message: expect.stringContaining("会话令牌对会话只有读"),
-				});
-			}
-			expect(outcome(await run(route("GET /projects/:project/sessions"), session))).toBe("ok");
-			// 读自己的会话照常；同一个项目里别的会话 403（会话令牌只能访问自己的会话，#795）。
-			store.sessions.set(MY_SESSION, DEFAULT);
-			for (const key of ["GET /sessions/:id", "GET /sessions/:id/events"]) {
-				const own = await guard.check(request(route(key), session, "default", { id: MY_SESSION }));
-				expect(outcome(own), key).toBe("ok");
-				expect(await run(route(key), session), key).toMatchObject({
-					ok: false,
-					status: 403,
-					message: "会话令牌只能访问它自己的会话",
-				});
-			}
-			// 别的项目的会话令牌：不是它的项目，404（不是 403），读和写一样。
-			expect(outcome(await run(route("POST /sessions/:id/stop"), session, "alpha"))).toBe(404);
-		});
-
-		it("别的只有人能做的写（项目令牌的吊销）：会话令牌是 403：它的范围上限里没有「管理」（令牌行里写了也不认），说明是缺少范围，不说成「对会话」；签发另有「令牌不能签发令牌」那一条", async () => {
-			const session = token({
-				kind: "session",
-				user: USERS.admin,
-				projectId: DEFAULT,
-				name: "会话",
-			});
-			// 签发：先于范围检查的「只认登录」那一条（#572），说的是令牌不能签发令牌。
-			const issue = await run(route("POST /projects/:project/tokens"), session);
-			expect(issue).toMatchObject({ ok: false, status: 403 });
-			expect((issue as { message: string }).message).toContain("令牌不能签发令牌");
-			// 吊销：要「管理」，会话令牌的范围上限（SESSION_TOKEN_SCOPES）里没有它，令牌行里写了也不认：缺少范围，
-			// 不会走到「只有人能做的写」那一条（#547）；说明也不说成「对会话」。
-			const revoke = await run(route("DELETE /projects/:project/tokens/:id"), session);
-			expect(revoke).toMatchObject({ ok: false, status: 403 });
-			expect((revoke as { message: string }).message).toContain("缺少「管理」范围");
-			expect((revoke as { message: string }).message).not.toContain("对会话");
 		});
 	});
 
@@ -1072,7 +723,7 @@ describe("契约路由的访问检查", () => {
 			const alphaOnly = [
 				personal(USERS.boss, { projectId: ALPHA }),
 				token({ kind: "project", projectId: ALPHA }),
-				token({ kind: "session", user: USERS.boss, projectId: ALPHA }),
+				personal(USERS.outsider, { projectId: ALPHA }),
 			];
 			store.setRole("alpha", USERS.boss, "project_admin");
 			for (const def of OUTSIDE_PROJECT) {
@@ -1100,58 +751,6 @@ describe("契约路由的访问检查", () => {
 			expect(outcome(await run(route("POST /orchestrations/:id/runs"), bearer, "default"))).toBe(
 				404,
 			);
-		});
-	});
-
-	describe("会话：项目从会话所在的项目得出（路径里不带项目），不会被当成任务去查", () => {
-		it("一个和任务 ID 相同的会话 ID：按会话所在的项目判断，不是任务所在的项目", async () => {
-			// 同一个 ID：会话在默认项目，任务在项目 alpha。
-			const shared = id(77);
-			store.sessions.set(shared, DEFAULT);
-			store.tasks.set(shared, { projectId: ALPHA, agentName: "agent-alpha" });
-			const read = route("GET /sessions/:id");
-			const write = route("POST /sessions/:id/messages");
-			const askFor = (def: RouteDef, credentials: Credentials) => ({
-				...request(def, credentials),
-				params: { id: shared },
-			});
-			// 默认项目的编辑者：会话在默认项目，通过（被当成项目 alpha 的任务就是 404）。
-			const editor = login(USERS.editor);
-			expect(outcome(await guard.check(askFor(read, editor)))).toBe("ok");
-			expect(outcome(await guard.check(askFor(write, editor)))).toBe("ok");
-			// 项目 alpha 的成员：会话不在 alpha，404（被当成任务就会通过）。
-			const outsider = login(USERS.outsider);
-			expect(outcome(await guard.check(askFor(read, outsider)))).toBe(404);
-			expect(outcome(await guard.check(askFor(write, outsider)))).toBe(404);
-		});
-
-		it("会话不存在、ID 写得不对：404（只对带了凭据的请求）；只有任务用这个 ID 也一样", async () => {
-			const events = route("GET /sessions/:id/events");
-			const taskOnly = id(78);
-			store.tasks.set(taskOnly, { projectId: DEFAULT, agentName: "agent-default" });
-			const boss = login(USERS.boss);
-			for (const bad of [id(999), taskOnly, "x", "not-a-uuid", ""]) {
-				expect(
-					await guard.check({ ...request(events, boss), params: { id: bad } }),
-					JSON.stringify(bad),
-				).toMatchObject({ ok: false, status: 404, message: ACCESS_NOT_FOUND_MESSAGE });
-			}
-		});
-
-		it("列出和新建会话：项目取路径里的 :project，不是默认项目", async () => {
-			const list = route("GET /projects/:project/sessions");
-			const create = route("POST /projects/:project/sessions");
-			const alphaAdmin = login(USERS.outsider);
-			expect(outcome(await run(list, alphaAdmin, "alpha"))).toBe("ok");
-			expect(outcome(await run(create, alphaAdmin, "alpha"))).toBe("ok");
-			// 路径里写默认项目，用户不是它的成员：404。
-			expect(outcome(await run(list, alphaAdmin, "default"))).toBe(404);
-			expect(outcome(await run(create, alphaAdmin, "default"))).toBe(404);
-			// 项目不存在、写法不对：404。
-			for (const project of ["nope", "Bad_Name", ""]) {
-				const asked = { ...request(list, alphaAdmin), params: { project } };
-				expect(outcome(await guard.check(asked)), JSON.stringify(project)).toBe(404);
-			}
 		});
 	});
 
@@ -1260,7 +859,7 @@ describe("契约路由的访问检查", () => {
 			});
 		});
 
-		it("别的凭据指明 public：403，写明原因（项目管理员、编辑者、只读成员、不是成员的人、项目令牌、会话令牌）", async () => {
+		it("别的凭据指明 public：403，写明原因（项目管理员、编辑者、只读成员、不是成员的人、项目令牌）", async () => {
 			const cases: [string, Credentials][] = [
 				["项目管理员的登录", login(USERS.boss)],
 				["项目管理员的个人令牌", personal(USERS.boss)],
@@ -1269,11 +868,10 @@ describe("契约路由的访问检查", () => {
 				["不是成员的人", personal(USERS.stranger)],
 				["项目令牌（默认项目）", token({ kind: "project", projectId: DEFAULT })],
 				["项目令牌（公共项目）", token({ kind: "project", projectId: p("public") })],
-				["平台管理员的会话令牌", token({ kind: "session", user: USERS.admin, projectId: DEFAULT })],
-				// 限定了公共项目也不行：会话令牌是助手用的，发布本来就不给它（限定项目的检查拦不住它，要靠凭据种类）。
 				[
-					"平台管理员的会话令牌（限定公共项目）",
-					token({ kind: "session", user: USERS.admin, projectId: p("public") }),
+					// 限定了公共项目也不行：靠的是凭据种类（项目令牌没有「管理」范围）。
+					"项目令牌（公共项目，带全部范围）",
+					token({ kind: "project", projectId: p("public"), scopes: [...SCOPES] }),
 				],
 			];
 			for (const [name, credentials] of cases) {
@@ -1376,7 +974,7 @@ describe("契约路由的访问检查", () => {
 			});
 			const shared = { authorization: "Bearer shared-secret" };
 			const routes: [string, RouteDef][] = [
-				["POST /projects/:project/sessions", route("POST /projects/:project/sessions")],
+				["POST /projects/:project/dev-agents", route("POST /projects/:project/dev-agents")],
 				[
 					"#488 之后的 POST /projects/:project/packages",
 					{ ...route("POST /projects/:project/packages"), path: "/projects/:project/packages" },
@@ -1432,9 +1030,9 @@ describe("契约路由的访问检查", () => {
 			expect((reading as { message: string }).message).not.toContain(DENIED);
 		});
 
-		it("拒绝的说明不带具体的操作：建会话、发布、建场景被拒时是同一句", async () => {
-			const session = route("POST /projects/:project/sessions");
-			const result = await guard.check({ route: session, params: { project: "public" } });
+		it("拒绝的说明不带具体的操作：注册开发 Agent、发布、建场景被拒时是同一句", async () => {
+			const register = route("POST /projects/:project/dev-agents");
+			const result = await guard.check({ route: register, params: { project: "public" } });
 
 			expect(result).toMatchObject({ ok: false, status: 401 });
 			expect((result as { message: string }).message).not.toContain("发布节点包");
@@ -1512,17 +1110,11 @@ describe("契约路由的访问检查", () => {
 		const projectToken = () =>
 			token({ kind: "project", projectId: DEFAULT, scopes: ["read", "run"] });
 
-		it("列出自己的令牌、吊销令牌：登录和个人令牌都认；项目令牌、共享令牌、会话令牌是 403；不带凭据是 401；失效的是 401", async () => {
+		it("列出自己的令牌、吊销令牌：登录和个人令牌都认；项目令牌、共享令牌是 403；不带凭据是 401；失效的是 401", async () => {
 			for (const def of [list, revoke]) {
 				expect(outcome(await run(def, login(USERS.reader))), routeKey(def)).toBe("ok");
 				expect(outcome(await run(def, personal(USERS.reader))), routeKey(def)).toBe("ok");
 				expect(outcome(await run(def, projectToken())), routeKey(def)).toBe(403);
-				expect(
-					outcome(
-						await run(def, token({ kind: "session", user: USERS.editor, projectId: DEFAULT })),
-					),
-					routeKey(def),
-				).toBe(403);
 				expect(outcome(await run(def, {})), routeKey(def)).toBe(401);
 				expect(
 					outcome(await run(def, personal(USERS.reader, { revokedAt: BEFORE }))),
@@ -1548,11 +1140,6 @@ describe("契约路由的访问检查", () => {
 					401,
 				);
 				expect(outcome(await run(def, login(disabled))), routeKey(def)).toBe(refusedWhenDisabled);
-				// 例外只给登录和个人令牌：停用的用户的会话令牌照旧 401（不是 403）。
-				expect(
-					outcome(await run(def, token({ kind: "session", user: disabled, projectId: DEFAULT }))),
-					routeKey(def),
-				).toBe(401);
 			}
 		});
 
@@ -1580,11 +1167,7 @@ describe("契约路由的访问检查", () => {
 		it("签发个人令牌：登录认；不带凭据放行（请求体里是账号密码，处理函数验证）；任何令牌都是 403：令牌不能签发令牌", async () => {
 			expect(outcome(await run(issue, login(USERS.reader)))).toBe("ok");
 			expect(await run(issue, {})).toEqual({ ok: true, access: null });
-			for (const credentials of [
-				personal(USERS.boss),
-				projectToken(),
-				token({ kind: "session", user: USERS.editor, projectId: DEFAULT }),
-			]) {
+			for (const credentials of [personal(USERS.boss), projectToken()]) {
 				expect(outcome(await run(issue, credentials))).toBe(403);
 			}
 			// 失效的令牌是 401，不是放行也不是 403。
@@ -1990,17 +1573,6 @@ describe("契约路由的访问检查", () => {
 			params: { id: RES.task.mine, "*": "a.txt" },
 		});
 		expect(outcome(upload)).toBe("ok");
-		expect(store.reads).toBe(3);
-		// 会话令牌取消自己触发的运行：令牌一次（联表读出会话），成员一次，运行一次（项目和「是哪个会话触发的」是同一行，不读两遍）。
-		store.runSessions.set(RES.run.default, MY_SESSION);
-		const mine = token({
-			kind: "session",
-			user: USERS.editor,
-			projectId: DEFAULT,
-			scopes: ["read", "run", "edit", "session_build"],
-		});
-		store.reads = 0;
-		expect(outcome(await run(route("POST /runs/:id/cancel"), mine))).toBe("ok");
 		expect(store.reads).toBe(3);
 	});
 });

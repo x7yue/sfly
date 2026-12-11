@@ -7,8 +7,8 @@
 //    （`logs/log-rewrite.ts` 的 `.orig`），事务没提交就放回原文；
 // 3. 参数里声明为 secret 的换成占位符，打上 #505 的标记（`masked_on_write`），同时记下「副本已删除」（`vault_deleted_at`，
 //    这些运行本来就没有副本：之后迟到的上报按已删除丢弃、计数），读取时不再打码。
-// 只处理已结束、每次尝试都已离开 Agent 之手的运行（`engine/released.ts` 的 `runReleased`，和删除副本同一个判断；0048 一概记下的
-// 「已离手」由迁移 0063 撤回，等 Agent 重连时的 Hello、结果的 Ack 重新记下）；还在跑的等它满足条件。周期任务分批做，不阻塞启动；
+// 只处理已结束、每次尝试都已离开 Agent 之手的运行（`engine/released.ts` 的 `runReleased`，和删除副本同一个判断；0040 一概记下的
+// 「已离手」由迁移 0051 撤回，等 Agent 重连时的 Hello、结果的 Ack 重新记下）；还在跑的等它满足条件。周期任务分批做，不阻塞启动；
 // 标记打在运行行上，重启之后从没做完的接着做。读的一方在同一个快照里读内容和标记（`db/database.ts` 的 `inSnapshot`）。
 import { rm } from "node:fs/promises";
 import { join } from "node:path";

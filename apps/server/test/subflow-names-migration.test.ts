@@ -1,4 +1,4 @@
-// 迁移 0068（#436 CODE-11，ADR 0016）：存量场景版本里没有名称字段的子流程入口，名称填成它的节点 ID（之前读取时
+// 迁移 0052（#436 CODE-11，ADR 0016）：存量场景版本里没有名称字段的子流程入口，名称填成它的节点 ID（之前读取时
 // 就拿节点 ID 当名称，所以显示和回填之前一样）；填了名称的（包括空名称）不动，没有缺名称的版本整份不重写。
 // 再执行一遍不出错、结果和执行一遍一样。
 import { randomUUID } from "node:crypto";
@@ -10,9 +10,9 @@ import { migrationsCopy } from "./support/migrations.js";
 import { createTestDatabase, type TestDatabase } from "./support/test-database.js";
 
 const AT = "2026-01-01T00:00:00Z";
-/** 加这条迁移之前的最后一个迁移（0067）。 */
-const LAST_BEFORE = 67;
-const MIGRATION = join(defaultMigrationsDir, "0068_subflow_names.sql");
+/** 加这条迁移之前的最后一个迁移（0051）。 */
+const LAST_BEFORE = 51;
+const MIGRATION = join(defaultMigrationsDir, "0052_subflow_names.sql");
 
 type Doc = { nodes: Array<Record<string, unknown>> } & Record<string, unknown>;
 
@@ -81,7 +81,7 @@ describe("迁移：子流程名称回填（#436）", () => {
 		await rm(before, { recursive: true, force: true });
 	});
 
-	/** 在只到 0067 的库上写入 `count` 个生成的版本（同一个场景），返回版本 ID → 写入的文档。 */
+	/** 在只到 0051 的库上写入 `count` 个生成的版本（同一个场景），返回版本 ID → 写入的文档。 */
 	async function seed(count: number): Promise<Map<string, Doc>> {
 		const old = openDatabase(testDb.url, () => {}, before);
 		await old.migrate();

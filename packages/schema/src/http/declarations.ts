@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { PendingOperationAccepted } from "../pending-operations.js";
 import {
 	EFFECTS,
 	RESOURCE_KINDS,
@@ -117,10 +116,6 @@ export const PATH_KINDS: Readonly<Record<string, PathKind>> = {
 		kind: "project",
 		why: "项目密钥的设置、替换、删除和列名字（#503）：密钥是项目的管理面，定位用路径里的 :project，要「管理」范围，写只认人",
 	},
-	"/projects/:project/workbench": {
-		kind: "project",
-		why: "项目的工作台（助手的会话在哪台 Agent 上做事）：登记属于项目自己的设置，定位用路径里的 :project，要「管理」范围",
-	},
 	"/projects/:project/orchestrations": {
 		kind: "scenario",
 		why: "项目里的场景：列出和新建，路径里的 :project 是项目标识（场景的集合属于项目）",
@@ -128,18 +123,6 @@ export const PATH_KINDS: Readonly<Record<string, PathKind>> = {
 	"/projects/:project/runs": {
 		kind: "run",
 		why: "项目里的运行记录：跨场景的运行列表，路径里的 :project 是项目标识",
-	},
-	"/projects/:project/sessions": {
-		kind: "session",
-		why: "项目里的会话：列出和新建，路径里的 :project 是项目标识（会话的集合属于项目）",
-	},
-	"/projects/:project/pending-operations": {
-		kind: "session",
-		why: "项目里各个会话的待批准的操作（#496）：挂在会话下，路径里的 :project 是项目标识",
-	},
-	"/sessions": {
-		kind: "session",
-		why: "一个会话和它的事件、发话、停止：路径里的 :id 是会话 id，项目从会话得出",
 	},
 	"/health": { kind: "system", exact: true, why: "健康检查：控制面自己的状态，不属于任何项目" },
 	"/docs": { kind: "system", exact: true, why: "用户文档的目录：公开的说明文字，不属于任何项目" },
@@ -274,7 +257,7 @@ const isProjectScoped = (path: string): boolean =>
  * ID 已经确定了项目，再带一份就多出「两者不一致」这种情况，访问检查也不会核对 ID 属于路径里的那个项目。
  * 和访问检查（`apps/server/src/auth/access-rules.ts` 的 `locatorOf`）认的是同一批。
  */
-export const ID_LOCATED_KINDS: readonly ResourceKind[] = ["scenario", "run", "task", "session"];
+export const ID_LOCATED_KINDS: readonly ResourceKind[] = ["scenario", "run", "task"];
 
 /** 对象 schema 的字段名；不是对象（或套了一层包装也认不出对象）时返回 undefined。 */
 function fieldNames(schema: z.ZodType | undefined): string[] | undefined {
@@ -336,7 +319,7 @@ function checkTarget(def: RouteDef, kind: ResourceKind, target: ResourceTarget):
 			problems.push(
 				`${kind} 用 ID 定位，路径带 :${PROJECT_PARAM}（/projects/:${PROJECT_PARAM}/…）时只能写 collection（列表和新建）：` +
 					`访问检查对这类路径只按路径里的项目判断，不会核对 { params: "${target.params}" } 指的资源属于哪个项目。` +
-					`要按 ID 定位，路径写成不带 /projects/:${PROJECT_PARAM} 的写法（例如 /sessions/:id/…），定位写 { params: "id" }`,
+					`要按 ID 定位，路径写成不带 /projects/:${PROJECT_PARAM} 的写法（例如 /runs/:id/…），定位写 { params: "id" }`,
 			);
 		} else if (isProjectScoped(def.path) && located.length > 0) {
 			if (kind === "project") {
@@ -378,7 +361,7 @@ function checkTarget(def: RouteDef, kind: ResourceKind, target: ResourceTarget):
 		problems.push(
 			`${kind} 用 ID 定位，路径带 :${PROJECT_PARAM}（/projects/:${PROJECT_PARAM}/…）时只能写 collection（列表和新建）：` +
 				`访问检查只按路径里的项目判断，不会核对 ${"query" in target ? "query" : "body"} 里的 ID 属于哪个项目。` +
-				`要按 ID 定位，路径写成不带 /projects/:${PROJECT_PARAM} 的写法（例如 /sessions/:id/…），定位写 { params: "id" }`,
+				`要按 ID 定位，路径写成不带 /projects/:${PROJECT_PARAM} 的写法（例如 /runs/:id/…），定位写 { params: "id" }`,
 		);
 		return problems;
 	}
@@ -558,9 +541,9 @@ export function checkDeclarationTables(
 }
 
 /**
- * 只被新建出来（`creates`）、没有自己定位的接口的资源类别：没有路径前缀。会话构建登记和列出都定位到会话（#795）。
+ * 只被新建出来（`creates`）、没有自己定位的接口的资源类别：没有路径前缀。
  */
-export const CREATED_ONLY_KINDS: readonly ResourceKind[] = ["session_build"];
+export const CREATED_ONLY_KINDS: readonly ResourceKind[] = [];
 
 /**
  * 每个资源类别至少有一个路径前缀（加了类别没在 {@link PATH_KINDS} 里写前缀会报错，{@link CREATED_ONLY_KINDS} 除外）。
@@ -620,66 +603,6 @@ export function checkRouteDeclarations(
 		for (const problem of checkProjectPath(def)) add(def, problem);
 		for (const problem of checkProjectInPath(def, kind, target)) add(def, problem);
 		for (const problem of checkPathKind(def, kind, rules)) add(def, problem);
-		for (const problem of checkApprovable(def)) add(def, problem);
-	}
-	return problems;
-}
-
-/**
- * 待批准的操作（#496）的声明站得住：
- * - 声明了 `approvable` 的是写接口，响应写成 `orPending(...)`（可能返回 202 `PendingOperationAccepted`）；
- * - 会话令牌按勾选拒绝、又可以批准的接口都声明了：定位到一个已有场景的写（不新建、不删除归档）是 `scenario`。
- *   访问检查按同一个条件拒绝（`apps/server/src/auth/access-guard.ts`）：漏声明的接口会话令牌越权时只能得到 403。
- */
-function checkApprovable(def: RouteDef): string[] {
-	const approvable = "approvable" in def ? def.approvable : undefined;
-	const problems: string[] = [];
-	if (approvable !== undefined) {
-		if (def.effect !== "write") problems.push("approvable 只能写在写接口上");
-		const response = "response" in def ? def.response : undefined;
-		const options = response instanceof z.ZodUnion ? (response.options as readonly unknown[]) : [];
-		if (!options.includes(PendingOperationAccepted)) {
-			problems.push("声明了 approvable 的接口可能返回 202：response 要写成 orPending(原来的响应)");
-		}
-	}
-	const target = def.resource?.target;
-	const onScenario =
-		def.effect === "write" &&
-		def.resource?.kind === "scenario" &&
-		typeof target === "object" &&
-		target !== null &&
-		"params" in target &&
-		def.creates === undefined &&
-		def.removes !== true;
-	if (onScenario && approvable !== "scenario") {
-		problems.push(
-			'改一个已有场景的写，会话令牌越出勾选时变成待批准的操作：要声明 approvable: "scenario"',
-		);
-	}
-	// 写一个已有的运行（取消）：会话令牌取消不是它触发的运行时变成待批准的操作（访问检查按同一个条件拒绝）。
-	const onRun =
-		def.effect === "write" &&
-		def.resource?.kind === "run" &&
-		typeof target === "object" &&
-		target !== null &&
-		"params" in target &&
-		def.creates === undefined &&
-		def.removes !== true;
-	if (onRun && approvable !== "cancel_run") {
-		problems.push(
-			'写一个已有的运行（取消），会话令牌取消别人的运行时变成待批准的操作：要声明 approvable: "cancel_run"',
-		);
-	}
-	// 发布正式版本（上传节点包归档）：会话令牌没有「发布」范围，发起人有时变成待批准的操作（访问检查按同一个条件放行）。
-	const publishesPackage =
-		def.effect === "write" &&
-		def.resource?.kind === "package" &&
-		"upload" in def &&
-		def.upload === true;
-	if (publishesPackage && approvable !== "publish") {
-		problems.push(
-			'发布正式版本（上传节点包归档），会话令牌的发起人有「发布」时变成待批准的操作：要声明 approvable: "publish"',
-		);
 	}
 	return problems;
 }

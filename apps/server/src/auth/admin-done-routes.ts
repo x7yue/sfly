@@ -17,7 +17,6 @@ export const ADMIN_DONE_BY_ROUTE = {
 	"PATCH /projects/:project": ["project_renamed"],
 	"PUT /projects/:project/members/:login_name": ["member_added", "member_role_changed"],
 	"DELETE /projects/:project/members/:login_name": ["member_removed"],
-	"PUT /projects/:project/workbench": ["workbench_registered"],
 	"PUT /projects/:project/secrets/:name": ["secret_set"],
 	"DELETE /projects/:project/secrets/:name": ["secret_deleted"],
 	"POST /projects/:project/tokens": ["token_issued"],
@@ -52,18 +51,6 @@ export const ADMIN_DONE_BY_ROUTE = {
 	"DELETE /projects/:project/feishu-bots/:name": ["feishu_bot_removed"],
 	"POST /projects/:project/feishu-bots/:name/test": ["feishu_bot_tested"],
 	"POST /projects/:project/packages": ["package_published"],
-	// 会话
-	"POST /projects/:project/sessions": ["session_created"],
-	"PATCH /sessions/:id": ["session_project_secrets_changed"],
-	"POST /sessions/:id/messages": ["session_message_sent"],
-	"POST /sessions/:id/stop": ["session_stopped"],
-	"POST /sessions/:id/end": ["session_ended"],
-	"PUT /sessions/:id/grants": ["session_grants_replaced"],
-	"POST /sessions/:id/grants/add": ["session_grant_changed"],
-	"POST /sessions/:id/grants/remove": ["session_grant_changed"],
-	"POST /sessions/:id/builds": ["session_build_registered"],
-	"POST /sessions/:id/operations/:operation/approve": ["pending_operation_decided"],
-	"POST /sessions/:id/operations/:operation/reject": ["pending_operation_decided"],
 } as const satisfies Record<string, readonly AdminDoneKind[]>;
 
 /** 属于项目、但平台管理员走不到（访问检查不会为它记平台管理员的操作）的写接口，值是原因。 */

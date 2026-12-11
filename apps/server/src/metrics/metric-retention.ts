@@ -1,8 +1,8 @@
 import { and, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { Clock } from "../clock.js";
 import type { Db } from "../db/database.js";
+import { isLockTimeout } from "../db/lock-timeout.js";
 import { metricSeries, runs } from "../db/schema.js";
-import { isLockTimeout } from "../sessions/session-rows.js";
 
 /** 指标的默认保留期：30 天（与日志、产物的保留期分开配置）。 */
 const DEFAULT_METRIC_RETENTION_DAYS = 30;

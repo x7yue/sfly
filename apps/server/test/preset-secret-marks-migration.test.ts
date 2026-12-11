@@ -1,4 +1,4 @@
-// 迁移 0050（#893）：存量的运行预设按场景所有版本里入口声明过 secret 的名字打上标记，包括最新版本里已经没有声明的名字；
+// 迁移 0041（#893）：存量的运行预设按场景所有版本里入口声明过 secret 的名字打上标记，包括最新版本里已经没有声明的名字；
 // 只标预设里有值的，普通参数不标。
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
@@ -8,8 +8,8 @@ import { migrationsCopy } from "./support/migrations.js";
 import { createTestDatabase, type TestDatabase } from "./support/test-database.js";
 
 const AT = "2026-01-01T00:00:00Z";
-/** 加这条迁移之前的最后一个迁移（0049）。 */
-const LAST_BEFORE = 49;
+/** 加这条迁移之前的最后一个迁移（0040）。 */
+const LAST_BEFORE = 40;
 
 const entry = (params: Array<Record<string, unknown>>) => ({
 	default_agent: "agent-a",

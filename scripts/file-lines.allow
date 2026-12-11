@@ -5,16 +5,11 @@
 # 测试文件（#844 范围外，见 #1026）
 apps/web/e2e/visual.spec.ts | 2872 | 测试文件，#844 范围外，见 #1026
 sdk/python/tests/test_runner.py | 2708 | 测试文件，#844 范围外，见 #1026
-apps/web/e2e/assistant.spec.ts | 2531 | 测试文件，#844 范围外，见 #1026
 apps/server/test/secret-texts.test.ts | 2411 | 测试文件，#844 范围外，见 #1026
-apps/server/test/session-queue.test.ts | 2231 | 测试文件，#844 范围外，见 #1026
-apps/server/test/session-assistant.test.ts | 2227 | 测试文件，#844 范围外，见 #1026
 apps/server/test/access-guard.test.ts | 2019 | 测试文件，#844 范围外，见 #1026
-apps/web/src/sessions/timeline.test.ts | 1496 | 测试文件，#844 范围外，见 #1026
 sdk/python/tests/test_actions.py | 1345 | 测试文件，#844 范围外，见 #1026
 agent/tests/update.rs | 1282 | 测试文件，#844 范围外，见 #1026
 apps/server/test/task-metrics.test.ts | 1062 | 测试文件，#844 范围外，见 #1026
-apps/server/test/assistant-connection.test.ts | 1185 | 测试文件，#844 范围外，见 #1026
 apps/server/test/run-log-pages.test.ts | 1182 | 测试文件，#844 范围外，见 #1026
 apps/web/e2e/agents.spec.ts | 1177 | 测试文件，#844 范围外，见 #1026
 apps/web/e2e/dashboard.spec.ts | 1137 | 测试文件，#844 范围外，见 #1026
@@ -22,12 +17,7 @@ apps/server/test/feishu-run-notification.test.ts | 1131 | 测试文件，#844 �
 apps/web/e2e/monitor.spec.ts | 1130 | 测试文件，#844 范围外，见 #1026
 apps/server/test/access-http.test.ts | 1125 | 测试文件，#844 范围外，见 #1026
 sdk/python/tests/test_cli_login.py | 1124 | 测试文件，#844 范围外，见 #1026
-apps/web/e2e/session-timeline.spec.ts | 1092 | 测试文件，#844 范围外，见 #1026
-apps/web/e2e/session-results.spec.ts | 1080 | 测试文件，#844 范围外，见 #1026
-apps/server/test/read-only-routes.test.ts | 1074 | 测试文件，#844 范围外，见 #1026
 agent/tests/support/mod.rs | 1046 | 测试文件，#844 范围外，见 #1026
 apps/server/test/tokens-http.test.ts | 1029 | 测试文件，#844 范围外，见 #1026
 scripts/tests/test_check_doc_references.py | 1021 | 测试文件，#844 范围外，见 #1026
-apps/assistant/test/sessions.test.ts | 1017 | 测试文件，#844 范围外，见 #1026
 apps/server/test/json-secret-params.test.ts | 1007 | 测试文件，#844 范围外，见 #1026
-apps/server/test/scenario-secret-defaults.test.ts | 1004 | 测试文件，#844 范围外，见 #1026

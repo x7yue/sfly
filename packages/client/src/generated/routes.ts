@@ -8,15 +8,11 @@ import type {
 	ActionSummaryView,
 	AgentView,
 	ArtifactView,
-	AssistantDeltaEvent,
 	CheckedWarningView,
-	CommitFile,
 	CopiedOrchestrationView,
-	CreateSessionBody,
 	DashboardView,
 	DocumentDiffView,
 	EditOperations,
-	ErrorClass,
 	FeishuBotScenario,
 	FeishuBotView,
 	FeishuTestResult,
@@ -34,7 +30,6 @@ import type {
 	NewFeishuBotName,
 	NodeName,
 	NodeTypeView,
-	NoticeKind,
 	OrchestrationDocument,
 	OrchestrationHeadView,
 	OrchestrationSummary,
@@ -44,9 +39,6 @@ import type {
 	PackageSummary,
 	PackageVersionView,
 	ParamDeclView,
-	PendingOperationAccepted,
-	PendingOperationDecision,
-	PendingOperationView,
 	PlatformMetrics,
 	PlatformMetricsQuery,
 	PreflightAgent,
@@ -79,31 +71,10 @@ import type {
 	RunningTaskView,
 	SavedVersionView,
 	SecretView,
-	SendMessageBody,
-	SendMessageResult,
-	SessionBuildListResponse,
-	SessionDetailQuery,
-	SessionDetailResponse,
-	SessionEventsQuery,
-	SessionGrantItem,
-	SessionGrants,
-	SessionListResponse,
-	SessionRef,
-	SessionTool,
-	SessionView,
-	SnapshotEvent,
-	SteerQueueEvent,
 	StoredOrchestrationDocument,
 	TaskIoView,
 	TaskLogFileProblemEvent,
-	ThinkingEvent,
 	Timestamp,
-	TokenUsage,
-	ToolOutputEvent,
-	TurnLimit,
-	TurnOutcome,
-	TurnQueuedEvent,
-	UpdateSessionBody,
 	VersionCheckView,
 	VersionSummaryView,
 } from "./types.js";
@@ -541,8 +512,7 @@ export interface Api {
 		/**
 		 * `GET /projects/:project/orchestrations`
 		 *
-		 * 场景列表，按新建时间从新到旧；archived_count 是已归档场景的总数（不受其他筛选影响）。`session_id` 只列这个会话建的场景
-		 * （技能找「这个会话的联调副本」用）。
+		 * 场景列表，按新建时间从新到旧；archived_count 是已归档场景的总数（不受其他筛选影响）。
 		 */
 		list: Endpoint<
 			{
@@ -625,7 +595,7 @@ export interface Api {
 					strict?: boolean;
 				};
 			},
-			SavedVersionView | PendingOperationAccepted
+			SavedVersionView
 		>;
 		/**
 		 * `POST /orchestrations/:id/check`
@@ -702,8 +672,6 @@ export interface Api {
 				/** 保存这个版本的人的名字。 */
 				author: string;
 				author_via: string | null;
-				/** 经哪个会话保存（会话令牌保存的，#547）；不是会话保存的没有这个字段。 */
-				session?: SessionRef;
 				created_at: Timestamp;
 				document: StoredOrchestrationDocument;
 				/** 和保存时相同的警告，每条带 `existing`：改动之前（base_version 里）就有（见 CheckedWarningView）。 */
@@ -712,7 +680,7 @@ export interface Api {
 				diff: DocumentDiffView;
 				/** true：这组操作没有改动，没有存出新版本，返回的是当前版本（状态码 200）；存出了新版本时没有这个字段。 */
 				unchanged?: true;
-			} | PendingOperationAccepted
+			}
 		>;
 		/**
 		 * `POST /orchestrations/:id/edits/check`
@@ -786,13 +754,12 @@ export interface Api {
 					number: string;
 				};
 			},
-			SavedVersionView | PendingOperationAccepted
+			SavedVersionView
 		>;
 		/**
 		 * `POST /projects/:project/orchestrations`
 		 *
-		 * 新建场景（自带入口节点：还没有版本时编辑起点是只含入口节点的初始文档）。会话令牌新建的场景属于这个会话（#495）：
-		 * 会话能改它、能归档它，场景列表可以按 `session_id` 找到它。
+		 * 新建场景（自带入口节点：还没有版本时编辑起点是只含入口节点的初始文档）。
 		 * 名称要过名字的那张表（#714，和令牌的名称同一个判断：不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符）：
 		 * 不合格时 400 `invalid_request`，写明第几个字符、哪个码位。
 		 */
@@ -852,11 +819,6 @@ export interface Api {
 				created_at: Timestamp;
 				/** 归档时间；没有归档时为 null。 */
 				archived_at: Timestamp | null;
-				/**
-				 * 建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；
-				 * 命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。
-				 */
-				session_id: string | null;
 				/** 运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。 */
 				run_notification: RunNotificationSettings;
 				/**
@@ -864,11 +826,6 @@ export interface Api {
 				 * 场景列表不带这个字段（列表本来就在项目下）。
 				 */
 				project: string;
-				/**
-				 * 正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。
-				 * 由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。
-				 */
-				editing_sessions: SessionRef[];
 				/** 关注项，按作者设定的顺序；每项带它在最新版本里的状态。场景列表不带这个字段。 */
 				focus_items: FocusItemView[];
 				/** 关注项最后一次修改；从没改过（也没有复制过关注项）时为 null。 */
@@ -881,7 +838,7 @@ export interface Api {
 					code: string;
 					message: string;
 				}[];
-			} | PendingOperationAccepted
+			}
 		>;
 		/**
 		 * `POST /orchestrations/:id/copy`
@@ -889,7 +846,7 @@ export interface Api {
 		 * 复制场景并取新名字：说明、运行通知设置、运行预设（值和对项目密钥的引用）和关注项（包括已经失效的）一起复制，
 		 * 源场景最新版本的内容作为第 1 版。有关注项时，副本的关注项最后修改记为复制的人，说明写「复制自「源场景名」」。
 		 * 联调副本也走这个接口。第 1 版是原样复制，不过保存时的检查（升级前保存的版本里超限的超时、排队超时照样复制，#576），
-		 * 响应的 `warnings` 是第 1 版的警告，和保存、恢复版本的响应同一套。会话令牌复制出来的副本属于这个会话（#495），和新建的一样。
+		 * 响应的 `warnings` 是第 1 版的警告，和保存、恢复版本的响应同一套。
 		 * 运行预设引用的项目密钥在复制的同时被删掉时整个不复制：409 `secret_not_found`，details 是 `{ secrets }`（密钥名），重新复制即可。
 		 * 源场景的最新版本里有叫 `__proto__` 的入口参数（升级前保存的）时不复制：400 `invalid_document`（新版本不允许这个名字）。
 		 * 新名字和新建时一样过名字的那张表（#714），不合格时 400 `invalid_request`；第 1 版里的节点名字原样带过去，不查。
@@ -930,7 +887,7 @@ export interface Api {
 					id: string;
 				};
 			},
-			OrchestrationView | PendingOperationAccepted
+			OrchestrationView
 		>;
 	};
 	packages: {
@@ -998,93 +955,6 @@ export interface Api {
 			NodeTypeView
 		>;
 	};
-	pendingOperations: {
-		/**
-		 * `GET /sessions/:id/operations`
-		 *
-		 * 一个会话的待批准的操作，新的在前。会话令牌只能列自己的会话的。
-		 */
-		listSession: Endpoint<
-			{
-				params: {
-					id: string;
-				};
-				query?: {
-					/** 只列这一种状态的（例如 `pending`）。 */
-					status?: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
-				};
-			},
-			{
-				operations: PendingOperationView[];
-			}
-		>;
-		/**
-		 * `GET /projects/:project/pending-operations`
-		 *
-		 * 一个项目里各个会话的待批准的操作，新的在前，最多 200 条。会话令牌只列得到自己的会话的。
-		 */
-		listProject: Endpoint<
-			{
-				params: {
-					project: string;
-				};
-				query?: {
-					/** 只列这一种状态的（例如 `pending`）。 */
-					status?: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
-				};
-			},
-			{
-				operations: PendingOperationView[];
-			}
-		>;
-		/**
-		 * `GET /sessions/:id/operations/:operation`
-		 *
-		 * 一条待批准的操作（命令行等它的结果时查）。
-		 */
-		get: Endpoint<
-			{
-				params: {
-					id: string;
-					/** 待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。 */
-					operation: string;
-				};
-			},
-			PendingOperationView
-		>;
-		/**
-		 * `POST /sessions/:id/operations/:operation/approve`
-		 *
-		 * 批准并执行：控制面以批准人的身份把原请求重新走一遍同一条路由，执行完返回操作（`status` 是 `succeeded` 或 `failed`，
-		 * `result` 是原请求的状态码和响应）。不是待批准的 409 `operation_not_pending`；批准人没有这一种要的范围 403；
-		 * 发起人此刻已经没有这项权限时作废，409 `operation_void`。
-		 */
-		approve: Endpoint<
-			{
-				params: {
-					id: string;
-					/** 待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。 */
-					operation: string;
-				};
-			},
-			PendingOperationDecision
-		>;
-		/**
-		 * `POST /sessions/:id/operations/:operation/reject`
-		 *
-		 * 拒绝：不执行。不是待批准的 409 `operation_not_pending`；处理的人没有这一种要的范围 403。
-		 */
-		reject: Endpoint<
-			{
-				params: {
-					id: string;
-					/** 待批准的操作的 ID（UUID；格式不对 400 `invalid_request`）。 */
-					operation: string;
-				};
-			},
-			PendingOperationDecision
-		>;
-	};
 	presets: {
 		/**
 		 * `GET /orchestrations/:id/presets`
@@ -1125,7 +995,7 @@ export interface Api {
 					params: PresetParamInput[];
 				};
 			},
-			PresetView | PendingOperationAccepted
+			PresetView
 		>;
 		/**
 		 * `PATCH /orchestrations/:id/presets/:presetId`
@@ -1147,7 +1017,7 @@ export interface Api {
 				};
 				body: PresetChanges;
 			},
-			PresetView | PendingOperationAccepted
+			PresetView
 		>;
 		/**
 		 * `POST /orchestrations/:id/presets/:presetId/copy`
@@ -1169,7 +1039,7 @@ export interface Api {
 					name: PresetName;
 				};
 			},
-			PresetView | PendingOperationAccepted
+			PresetView
 		>;
 		/**
 		 * `DELETE /orchestrations/:id/presets/:presetId`
@@ -1275,11 +1145,7 @@ export interface Api {
 				packages: Record<string, string>;
 				/** 最新版本引用的 Agent、在线状态与是否在准备环境，默认 Agent 在前；没有版本时为空。 */
 				agents: PreflightAgent[];
-				/**
-				 * 场景的运行预设，按名称排序（与 presetsApi.list 相同），`status` 对照这次检查用的最新版本。
-				 * 读预检的是不解析 secret 参数的会话（没勾选「联调时可以使用项目密钥」）时，按它触发时实际用的值给出：预设里按 secret 对待的值
-				 * 不列出、不固定（请求里可以给它值），`status` 也按去掉之后的值。
-				 */
+				/** 场景的运行预设，按名称排序（与 presetsApi.list 相同），`status` 对照这次检查用的最新版本。 */
 				presets: PresetView[];
 			}
 		>;
@@ -1308,13 +1174,6 @@ export interface Api {
 		 * 之后修改预设不影响这次运行。`params` 里给 secret 预设参数传了任何值（即使和预设相同，以免调用方猜测原值），或给其他预设参数传了不同的值
 		 * （按 JSON 深比较）时 400 `preset_param_locked`（details 是 `{ param, preset }`：参数名和预设名），其他预设参数传相同的值照常触发。预设不存在或不属于这个场景时 404 `preset_not_found`；预设已失效（对照最新版本，见 PresetView 的 `status`）
 		 * 时 409 `preset_invalid`（details 是问题清单，每项 `{ param, reason }`），不产生运行。
-		 *
-		 * 会话令牌触发、会话没勾选「联调时可以使用项目密钥」时不解析 secret 参数（#497）：场景里的默认值、预设里的 secret 值、传给子流程 secret 参数的
-		 * 常量都当作没有提供（预设里的 secret 参数因此可以在 `params` 里给值），缺了必填的 400 `secret_params_withheld`（details 是每个参数一句说明）。
-		 *
-		 * 会话令牌触发时，场景只能用会话勾选了的 Agent（#495）：节点派发到的、「Agent」类型的输入选的（写死的，和按这次参数值取到的）
-		 * 有不在勾选里的 403 `agent_not_granted`（details 是 `{ agents }`，没勾选的 Agent 按名字排，取自 secret 参数的打码），不产生运行；
-		 * 勾选的快照记在运行上，之后改勾选不影响这次运行。
 		 */
 		trigger: Endpoint<
 			{
@@ -1328,12 +1187,12 @@ export interface Api {
 					/**
 					 * 入口参数引用的项目密钥（#503）：参数名 → 密钥名（`/projects/:project/secrets` 里的名字，按场景所在的项目找）。这次运行用密钥
 					 * 的值，运行里只记引用，派发时取当时的值。同一个参数不能同时出现在 `params` 里；运行预设固定了的参数不能引用（`preset_param_locked`）；
-					 * 没有这个密钥 400 `secret_not_found`；会话没勾选「联调时可以使用项目密钥」时 400 `secret_params_withheld`。
+					 * 没有这个密钥 400 `secret_not_found`。
 					 */
 					secret_refs?: Record<string, string>;
 				};
 			},
-			RunView | PendingOperationAccepted
+			RunView
 		>;
 		/**
 		 * `GET /tasks/:id/io`
@@ -1374,7 +1233,7 @@ export interface Api {
 					id: string;
 				};
 			},
-			RunView | PendingOperationAccepted
+			RunView
 		>;
 		/**
 		 * `GET /runs/:id/events`
@@ -1447,353 +1306,6 @@ export interface Api {
 			void
 		>;
 	};
-	sessions: {
-		/**
-		 * `GET /projects/:project/sessions`
-		 *
-		 * 项目里的会话（最近活动在前），以及助手此刻能不能用。
-		 */
-		list: Endpoint<
-			{
-				params: {
-					project: string;
-				};
-			},
-			SessionListResponse
-		>;
-		/**
-		 * `POST /projects/:project/sessions`
-		 *
-		 * 新建一个会话，`text` 是它的第一句话，作为第一轮：写 `user_message` 和 `turn_started`，把这一轮交给助手服务。
-		 * 返回 201 和新会话。助手没有配置时 503 `assistant_not_configured`；这个项目里已有别的会话在做（或在排队）时，新会话
-		 * 排队（`status` 是 `queued`，`queue_position` 是排第几，`waiting_for` 是在等谁），这句话照常写 `user_message`，
-		 * 轮到它时才交给助手服务；助手服务连不上 503 `assistant_unavailable`，不留下会话。
-		 * `grants` 是会话的勾选（#495，规则同 `PUT /sessions/:id/grants`：核对不过 404 `not_found`、范围不够 403 `forbidden`，
-		 * 都不建会话），和建会话在同一个事务里写下。
-		 */
-		create: Endpoint<
-			{
-				params: {
-					project: string;
-				};
-				body: CreateSessionBody;
-			},
-			SessionView
-		>;
-		/**
-		 * `GET /sessions/:id`
-		 *
-		 * 一个会话和它最近的持久事件（至多一页，序号升序）；`before`（序号）往前翻页，`has_more` 为 true 表示更早的还有。
-		 */
-		get: Endpoint<
-			{
-				params: {
-					id: string;
-				};
-				query?: SessionDetailQuery;
-			},
-			SessionDetailResponse
-		>;
-		/**
-		 * `PATCH /sessions/:id`
-		 *
-		 * 改会话的「联调时可以使用项目密钥」（#497）：只影响之后触发的运行。会话的写要「凭据是人」（ADR 0032），会话令牌、项目令牌都是 403。
-		 * 已结束的会话也可以改（不影响任何东西）。
-		 */
-		update: Endpoint<
-			{
-				params: {
-					id: string;
-				};
-				body: UpdateSessionBody;
-			},
-			SessionView
-		>;
-		/**
-		 * `GET /sessions/:id/events`
-		 *
-		 * 实时推送一个会话的事件（SSE）：先按 `after` 和 `Last-Event-ID` 里较大的一个从库里补发，再接实时。
-		 * 事件名是事件的 `type`，data 是事件（`SessionEvent`）：持久的事件以会话内序号 `seq` 作事件 ID，
-		 * 不持久的（文字增量、工具输出、思考、排队状态、快照）没有 ID，不推进续传的位置。
-		 */
-		events: Stream<
-			{
-				params: {
-					id: string;
-				};
-				query?: SessionEventsQuery;
-			},
-			{
-				user_message: {
-					type: "user_message";
-					message_id: string;
-					text: string;
-					steer: boolean;
-					author: string;
-					author_user_id: string | null;
-					seq: number;
-					at: Timestamp;
-				};
-				turn_started: {
-					type: "turn_started";
-					turn: number;
-					seq: number;
-					at: Timestamp;
-				};
-				turn_queued: TurnQueuedEvent;
-				thinking: ThinkingEvent;
-				assistant_delta: AssistantDeltaEvent;
-				assistant_message: {
-					type: "assistant_message";
-					text: string;
-					usage: TokenUsage;
-					seq: number;
-					at: Timestamp;
-				};
-				tool_call: {
-					type: "tool_call";
-					call_id: string;
-					tool: SessionTool;
-					title: string;
-					seq: number;
-					at: Timestamp;
-				};
-				tool_output: ToolOutputEvent;
-				tool_result: {
-					type: "tool_result";
-					call_id: string;
-					is_error: boolean;
-					text: string;
-					truncated: boolean;
-					exit_code?: number;
-					diff?: string;
-					duration_ms: number;
-					seq: number;
-					at: Timestamp;
-				};
-				steer_queue: SteerQueueEvent;
-				notice: {
-					kind: NoticeKind;
-					type: "notice";
-					/** 给人看的一句话。 */
-					message: string;
-					/** 第几次重试（从 1 起）；只有 `retry`。 */
-					attempt?: number;
-					/** 最多重试几次；只有 `retry`。 */
-					max_attempts?: number;
-					/** 多久（毫秒）之后重试；只有 `retry`。 */
-					retry_delay_ms?: number;
-					/** 重试的原因按什么分（#640 起有值）。 */
-					error_class?: ErrorClass;
-					/**
-					 * 没有送到的那句话（`user_message.message_id`）：`steer_dropped`（插话没有送到模型）和 `queue_cancelled`（排队中的话因停止没有交给助手）
-					 * **必须带**，其余种类不能带。页面据此把这一行和那句话对上，不靠 `message` 里引用的文字；同一句话可能有两条 `steer_dropped`
-					 * （控制面写了「没有确认送到」、助手服务之后又确认没送到），按它认，显示一次。#544 起。
-					 */
-					message_id?: string;
-					seq: number;
-					at: Timestamp;
-				};
-				turn_end: {
-					type: "turn_end";
-					turn: number;
-					outcome: TurnOutcome;
-					reason: string;
-					steps?: number;
-					model_calls?: number;
-					duration_ms: number;
-					usage?: TokenUsage;
-					limit_kind?: TurnLimit;
-					error_class?: ErrorClass;
-					/**
-					 * 这一轮结束时平台的提交没有记下任何改动、而工作区里有嵌套的 git 仓库或子模块（#786）：它们的路径（相对工作区，至多
-					 * `NESTED_REPOS_MAX` 个，`nested_repos_more` 标出还有别的）。平台的提交不进到它们里面看（会执行它们自己的配置，#748），
-					 * 里面的改动不在平台的记录里，页面在这一轮的结局下面写一句。助手服务产生；没有嵌套仓库、或这一轮记下了改动时不给。
-					 */
-					nested_repos?: string[];
-					nested_repos_more?: boolean;
-					seq: number;
-					at: Timestamp;
-				};
-				platform: {
-					type: "platform";
-					kind: "commit";
-					turn: number;
-					hash: string;
-					/** 最多 `SESSION_EVENT_LIMITS` 的 `commitFiles` 个，路径加起来不超过 `commitFilePathBytes` 的两倍（UTF-8 字节，#752）。 */
-					files: CommitFile[];
-					/** 最多 `commitDiffBytes` 个 UTF-8 字节（助手服务先截断再发；这里按字节验，不按 UTF-16 的长度）。 */
-					diff: string;
-					truncated: boolean;
-					seq: number;
-					at: Timestamp;
-				} | {
-					type: "platform";
-					kind: "scenario_version";
-					turn: number;
-					scenario_id: string;
-					name: string;
-					version: number;
-					seq: number;
-					at: Timestamp;
-				} | {
-					type: "platform";
-					kind: "run";
-					turn: number;
-					run_id: string;
-					scenario_name: string;
-					/** 这次运行不解析 secret 参数（会话没勾选「联调时可以使用项目密钥」，#497）；成果栏据此标出哪些运行用了密钥。#497 之前的记录没有。 */
-					secrets_withheld?: boolean;
-					seq: number;
-					at: Timestamp;
-				};
-				operation: {
-					type: "operation";
-					turn: number;
-					operation_id: string;
-					kind: "scenario" | "cancel_run" | "agent" | "publish";
-					status: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
-					/** 原请求的方法和路径。 */
-					method: string;
-					path: string;
-					/** 执行的结果的状态码；没执行的为 null。 */
-					result_status: number | null;
-					/** 失败、作废的原因；其余为 null。 */
-					outcome: string | null;
-					seq: number;
-					at: Timestamp;
-				};
-				session_ended: {
-					type: "session_ended";
-					by: string;
-					seq: number;
-					at: Timestamp;
-				};
-				snapshot: SnapshotEvent;
-			}
-		>;
-		/**
-		 * `POST /sessions/:id/messages`
-		 *
-		 * 对会话说一句话，返回这句话的 `user_message` 的序号：空闲时开始新的一轮（这个项目里别的会话在做时，这个会话排队，
-		 * 这句话轮到它时才交给助手服务）；**在做时是插话**（`user_message` 的 `steer` 为 true，交给助手服务的 `steer`，在当前这一步
-		 * 的工具调用做完之后、下一次调用模型之前送到；响应类型不变）；**但控制面已经发出了中止、这一轮的结局还没有写下时（正在停止）
-		 * 不是插话**：这句话是新的一轮的开头（`steer` 为 false），按说话的时刻排进项目里已有的队列、不插队，会话仍是在做、
-		 * `queue_position` 有值，这一轮的结局写下之后开始它；排队中（包括这种）再说话 409 `session_queued`；已结束或者正在结束 409 `session_ended`。
-		 */
-		message: Endpoint<
-			{
-				params: {
-					id: string;
-				};
-				body: SendMessageBody;
-			},
-			SendMessageResult
-		>;
-		/**
-		 * `POST /sessions/:id/stop`
-		 *
-		 * 停止会话正在做的这一轮：把中止发给助手服务，这一轮的 `turn_end` 由助手服务的事件带回来；中止有没有得到确认都等到同一个期限
-		 * （23 秒，从发出中止起算），到期还没有结局才由控制面补一条 `stopped`；这期间用户又说的话是新的一轮的开头，排在这一轮后面。
-		 * **停止 = 这个会话在做的一轮停掉、排着的话移出队列**（`queue_cancelled` 的提示，带那句话的 `message_id`）：排队中的会话移出队列、
-		 * 回到空闲；在做、而且停止途中又说了话排在后面的会话，再点一次停止就是撤掉那句话（只撤这次停止之前就排着的，这次停止的等待期间
-		 * 说的话照旧排在后面）；空闲的会话不改（向助手服务补发一次带最近那一轮轮次的中止，兜底「`prompt` 超时之后补发的中止没送到」），
-		 * 已结束的什么也不做。会话的状态一直在变、重试三次都没有做成时 409 `turn_running`。
-		 */
-		stop: Endpoint<
-			{
-				params: {
-					id: string;
-				};
-			},
-			SessionView
-		>;
-		/**
-		 * `PUT /sessions/:id/grants`
-		 *
-		 * 改会话的勾选（#495）：整份替换（`SessionGrants`，三类都要给），返回会话。**只有发起人能改**，别人一律 403 `forbidden`
-		 * （项目管理员、平台管理员也不行：要收回，就停止或结束这个会话）；改的人此刻要有对应的范围（勾场景要「编辑」，勾 Agent、
-		 * 机器人要「运行」），没有 403 `forbidden`。勾选的东西不在会话的项目里（或不存在）404 `not_found`，`details` 按类列出找不到的，
-		 * 什么都不改。不用助手服务：助手没有配置时照常能改。会话已结束 409 `session_ended`：结束之后勾选就是结束那一刻的样子，不再变（和结束会话锁同一行，互斥）。
-		 *
-		 * 整份替换会覆盖别处刚做的改动（另一个标签页刚撤掉的会被这里旧的清单加回来）：要改一项，用 `grantAdd` / `grantRemove`。
-		 */
-		grants: Endpoint<
-			{
-				params: {
-					id: string;
-				};
-				body: SessionGrants;
-			},
-			SessionView
-		>;
-		/**
-		 * `POST /sessions/:id/grants/add`
-		 *
-		 * 勾上会话勾选里的一项（#495）：请求体是 `SessionGrantItem`（`kind` 是 `scenarios` 时 `item` 是场景 ID，`agents`、
-		 * `feishu_bots` 时是名字），返回会话。只改这一项，别的不动：两处同时各改各的不会互相覆盖。已经勾上的照样成功（幂等）；
-		 * 这一类已经有 200 项、要加的是新的一项时 400 `grant_limit`（和整份替换的上限同一个数、同一句话）。检查和整份替换（`grants`）同一段：
-		 * 只有发起人能改（别人 403 `forbidden`）；改的人此刻要有对应的范围（场景要「编辑」，Agent、机器人要「运行」，没有 403）；
-		 * 这一项要在会话的项目里（不在或不存在 404 `not_found`）；会话已结束 409 `session_ended`；会话令牌不能改（403）。
-		 */
-		grantAdd: Endpoint<
-			{
-				params: {
-					id: string;
-				};
-				body: SessionGrantItem;
-			},
-			SessionView
-		>;
-		/**
-		 * `POST /sessions/:id/grants/remove`
-		 *
-		 * 去掉会话勾选里的一项（#495，请求体同 `grantAdd`），返回会话。只改这一项；本来就没有的照样成功（幂等），那样东西已经删掉、不在项目里了也一样
-		 * （撤销总是做得成）。只有发起人能改（别人 403）；会话已结束 409 `session_ended`；会话令牌不能改（403）。去掉不看范围：
-		 * 和整份替换一样，只核对留下来的、新加的。
-		 */
-		grantRemove: Endpoint<
-			{
-				params: {
-					id: string;
-				};
-				body: SessionGrantItem;
-			},
-			SessionView
-		>;
-		/**
-		 * `POST /sessions/:id/end`
-		 *
-		 * 结束会话：在做的一轮先停止、等到这一轮的结局，排队的移出队列；然后会话变成已结束并写 `session_ended`，**写下之后**才把 `end` 发给
-		 * 助手服务（它结束这个会话的进程；助手服务不记得会话结束了，所以先写下结束，之后控制面不再为这个会话发命令）。之后发话 409 `session_ended`。工作区、提交、场景版本、运行都留着，不删除任何东西。
-		 * 已经结束的会话再调用无害（返回会话，不再写事件）。助手没有配置时 503 `assistant_not_configured`。停止之后又开始了一轮（说话和
-		 * 结束同时到）会再停一次，重试三次还不行时 409 `turn_running`。**结束一开始就记成「正在结束」**：写下 `session_ended` 之前对它说话回
-		 * 409 `session_ended`，也不会为它开始新的一轮。
-		 */
-		end: Endpoint<
-			{
-				params: {
-					id: string;
-				};
-			},
-			SessionView
-		>;
-	};
-	sessionBuilds: {
-		/**
-		 * `GET /sessions/:id/builds`
-		 *
-		 * 这个会话登记的会话构建（已经回收的不在里面）。会话令牌只能列出自己的会话的。
-		 */
-		list: Endpoint<
-			{
-				params: {
-					id: string;
-				};
-			},
-			SessionBuildListResponse
-		>;
-	};
 	system: {
 		/**
 		 * `GET /health`
@@ -1857,19 +1369,19 @@ export const routes = {
 		list: { method: "GET", path: "/projects/:project/orchestrations", kind: "endpoint" },
 		get: { method: "GET", path: "/orchestrations/:id", kind: "endpoint" },
 		head: { method: "GET", path: "/orchestrations/:id/head", kind: "endpoint" },
-		saveVersion: { method: "POST", path: "/orchestrations/:id/versions", kind: "endpoint", approvable: "scenario" },
+		saveVersion: { method: "POST", path: "/orchestrations/:id/versions", kind: "endpoint" },
 		check: { method: "POST", path: "/orchestrations/:id/check", kind: "endpoint" },
 		versionDiff: { method: "GET", path: "/orchestrations/:id/versions/:a/diff/:b", kind: "endpoint" },
-		edit: { method: "POST", path: "/orchestrations/:id/edits", kind: "endpoint", approvable: "scenario" },
+		edit: { method: "POST", path: "/orchestrations/:id/edits", kind: "endpoint" },
 		checkEdits: { method: "POST", path: "/orchestrations/:id/edits/check", kind: "endpoint" },
 		versions: { method: "GET", path: "/orchestrations/:id/versions", kind: "endpoint" },
 		version: { method: "GET", path: "/orchestrations/:id/versions/:number", kind: "endpoint" },
-		restoreVersion: { method: "POST", path: "/orchestrations/:id/versions/:number/restore", kind: "endpoint", approvable: "scenario" },
+		restoreVersion: { method: "POST", path: "/orchestrations/:id/versions/:number/restore", kind: "endpoint" },
 		create: { method: "POST", path: "/projects/:project/orchestrations", kind: "endpoint" },
-		update: { method: "PATCH", path: "/orchestrations/:id", kind: "endpoint", approvable: "scenario" },
+		update: { method: "PATCH", path: "/orchestrations/:id", kind: "endpoint" },
 		copy: { method: "POST", path: "/orchestrations/:id/copy", kind: "endpoint" },
 		archive: { method: "POST", path: "/orchestrations/:id/archive", kind: "endpoint" },
-		unarchive: { method: "POST", path: "/orchestrations/:id/unarchive", kind: "endpoint", approvable: "scenario" },
+		unarchive: { method: "POST", path: "/orchestrations/:id/unarchive", kind: "endpoint" },
 	},
 	packages: {
 		list: { method: "GET", path: "/projects/:project/packages", kind: "endpoint" },
@@ -1877,18 +1389,11 @@ export const routes = {
 		version: { method: "GET", path: "/projects/:project/packages/:name/versions/:version", kind: "endpoint" },
 		nodeType: { method: "GET", path: "/projects/:project/packages/:name/versions/:version/nodes/:node", kind: "endpoint" },
 	},
-	pendingOperations: {
-		listSession: { method: "GET", path: "/sessions/:id/operations", kind: "endpoint" },
-		listProject: { method: "GET", path: "/projects/:project/pending-operations", kind: "endpoint" },
-		get: { method: "GET", path: "/sessions/:id/operations/:operation", kind: "endpoint" },
-		approve: { method: "POST", path: "/sessions/:id/operations/:operation/approve", kind: "endpoint" },
-		reject: { method: "POST", path: "/sessions/:id/operations/:operation/reject", kind: "endpoint" },
-	},
 	presets: {
 		list: { method: "GET", path: "/orchestrations/:id/presets", kind: "endpoint" },
-		create: { method: "POST", path: "/orchestrations/:id/presets", kind: "endpoint", approvable: "scenario" },
-		update: { method: "PATCH", path: "/orchestrations/:id/presets/:presetId", kind: "endpoint", approvable: "scenario" },
-		copy: { method: "POST", path: "/orchestrations/:id/presets/:presetId/copy", kind: "endpoint", approvable: "scenario" },
+		create: { method: "POST", path: "/orchestrations/:id/presets", kind: "endpoint" },
+		update: { method: "PATCH", path: "/orchestrations/:id/presets/:presetId", kind: "endpoint" },
+		copy: { method: "POST", path: "/orchestrations/:id/presets/:presetId/copy", kind: "endpoint" },
 		remove: { method: "DELETE", path: "/orchestrations/:id/presets/:presetId", kind: "endpoint" },
 	},
 	runs: {
@@ -1897,32 +1402,16 @@ export const routes = {
 		summary: { method: "GET", path: "/runs/:id/summary", kind: "endpoint" },
 		preflight: { method: "GET", path: "/orchestrations/:id/preflight", kind: "endpoint" },
 		listForOrchestration: { method: "GET", path: "/orchestrations/:id/runs", kind: "endpoint" },
-		trigger: { method: "POST", path: "/orchestrations/:id/runs", kind: "endpoint", approvable: "agent" },
+		trigger: { method: "POST", path: "/orchestrations/:id/runs", kind: "endpoint" },
 		taskIo: { method: "GET", path: "/tasks/:id/io", kind: "endpoint" },
 		get: { method: "GET", path: "/runs/:id", kind: "endpoint" },
-		cancel: { method: "POST", path: "/runs/:id/cancel", kind: "endpoint", approvable: "cancel_run" },
+		cancel: { method: "POST", path: "/runs/:id/cancel", kind: "endpoint" },
 		events: { method: "GET", path: "/runs/:id/events", kind: "stream" },
 	},
 	secrets: {
 		list: { method: "GET", path: "/projects/:project/secrets", kind: "endpoint" },
 		set: { method: "PUT", path: "/projects/:project/secrets/:name", kind: "endpoint" },
 		delete: { method: "DELETE", path: "/projects/:project/secrets/:name", kind: "endpoint" },
-	},
-	sessions: {
-		list: { method: "GET", path: "/projects/:project/sessions", kind: "endpoint" },
-		create: { method: "POST", path: "/projects/:project/sessions", kind: "endpoint" },
-		get: { method: "GET", path: "/sessions/:id", kind: "endpoint" },
-		update: { method: "PATCH", path: "/sessions/:id", kind: "endpoint" },
-		events: { method: "GET", path: "/sessions/:id/events", kind: "stream" },
-		message: { method: "POST", path: "/sessions/:id/messages", kind: "endpoint" },
-		stop: { method: "POST", path: "/sessions/:id/stop", kind: "endpoint" },
-		grants: { method: "PUT", path: "/sessions/:id/grants", kind: "endpoint" },
-		grantAdd: { method: "POST", path: "/sessions/:id/grants/add", kind: "endpoint" },
-		grantRemove: { method: "POST", path: "/sessions/:id/grants/remove", kind: "endpoint" },
-		end: { method: "POST", path: "/sessions/:id/end", kind: "endpoint" },
-	},
-	sessionBuilds: {
-		list: { method: "GET", path: "/sessions/:id/builds", kind: "endpoint" },
 	},
 	system: {
 		health: { method: "GET", path: "/health", kind: "endpoint" },

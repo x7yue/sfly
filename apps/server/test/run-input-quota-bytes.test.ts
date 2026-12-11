@@ -41,7 +41,7 @@ describe("已存输入的初值", () => {
 	});
 
 	it("含多字节字符的输入：初值等于字节数，大于字符数", async () => {
-		const migration = await readFile(join(defaultMigrationsDir, "0071_run_quotas.sql"), "utf8");
+		const migration = await readFile(join(defaultMigrationsDir, "0054_run_quotas.sql"), "utf8");
 		const fill = migration.split("--> statement-breakpoint")[1]?.trim() as string;
 		await queryRows(cp.database.url, "delete from run_quotas");
 		await queryRows(cp.database.url, fill);

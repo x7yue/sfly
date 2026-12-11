@@ -134,14 +134,12 @@ def numbered(numbers: list[int]) -> list[tuple[int, str, int]]:
     return [(n, f"{n:04d}_m", 1000 + n) for n in numbers]
 
 
-def test_the_historical_gap_is_let_through(tmp_path: Path) -> None:
-    # 0027 是历史上没有合入过的编号：放过；别的缺口不放过（上一个用例）。
-    numbers = [*range(27), *range(28, 30)]
+def test_a_known_missing_number_that_now_has_a_migration_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 现在没有历史上的缺口了；这条规则还在，用一份假的 KNOWN_MISSING 守着。
+    monkeypatch.setattr(check_migrations, "KNOWN_MISSING", frozenset({27}))
 
-    assert check_migrations.check(make(tmp_path, numbered(numbers))) == []
-
-
-def test_a_known_missing_number_that_now_has_a_migration_is_reported(tmp_path: Path) -> None:
     [problem] = check_migrations.check(make(tmp_path, numbered(list(range(30)))))
 
     assert "KNOWN_MISSING 里的 0027 现在有迁移了" in problem
@@ -250,8 +248,11 @@ def test_a_missing_snapshot_is_reported_once_and_does_not_break_the_chain_after_
     assert "日志里有 0001_b，但没有" in problem
 
 
-def test_the_chain_continues_across_the_historical_gap(tmp_path: Path) -> None:
-    # 0027 没有合入过：0028 的快照接在 0026 的后面（按日志的先后，不按编号相邻）。
+def test_the_chain_continues_across_a_let_through_gap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 放过一个缺口时，后面那条的快照接在它后面（按日志的先后，不按编号相邻）。
+    monkeypatch.setattr(check_migrations, "KNOWN_MISSING", frozenset({27}))
     numbers = [*range(27), *range(28, 30)]
     entries = [(n, f"{n:04d}_m", 1000 + n) for n in numbers]
     directory = make(tmp_path, entries)
@@ -297,6 +298,6 @@ def test_the_real_migrations_directory_is_consistent() -> None:
     assert check_migrations.check(REAL) == []
 
 
-@pytest.mark.parametrize("known", sorted(check_migrations.KNOWN_MISSING))
-def test_every_known_missing_number_is_really_missing_in_the_real_directory(known: int) -> None:
-    assert not list(REAL.glob(f"{known:04d}_*.sql"))
+def test_the_real_directory_has_no_historical_gap() -> None:
+    # 迁移重排以后编号是连续的，KNOWN_MISSING 应当一直是空的。
+    assert check_migrations.KNOWN_MISSING == frozenset()

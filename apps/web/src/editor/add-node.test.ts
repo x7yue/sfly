@@ -90,7 +90,6 @@ describe("添加节点菜单的分组与「最近使用」", () => {
 				sha256: "0".repeat(64),
 				size: 1,
 				published_at: "2026-01-01T00:00:00.000Z",
-				published_session_id: null,
 				nodes: nodes.map((n) => ({ name: n, title: n })),
 				locked_orchestrations: 0,
 			},

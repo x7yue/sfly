@@ -22,7 +22,7 @@ import { timestamptz } from "./columns.js";
  * 用户：平台本地的账号。登录名的字符集不含连字符（开发 Agent 的名字 `dev-<登录名>-<主机>` 靠这一点没有歧义）：
  * 小写字母、数字、下划线，长度 1–32，由库里的约束保证。显示名不受限制。
  * 密码哈希是 `crypto.scrypt` 的存储串（盐和参数写在串里，#490）；只靠外部身份登录的用户没有密码，但两者至少有一个。
- * 外部身份留给以后接反向代理头或 OIDC（不用再迁移）。停用的用户登录、令牌和他发起的会话全部立即失效。
+ * 外部身份留给以后接反向代理头或 OIDC（不用再迁移）。停用的用户登录和令牌全部立即失效。
  */
 export const users = pgTable(
 	"users",
@@ -61,13 +61,6 @@ export const projects = pgTable(
 		id: text("id").$type<ProjectId>().primaryKey(),
 		displayName: text("display_name").notNull(),
 		createdAt: timestamptz("created_at").notNull(),
-		/**
-		 * 这个项目的工作台：一台 Agent 的名字（ADR 0027、#549），没有登记为空。助手的会话在这台 Agent 上做事；
-		 * 部署里**任何一个项目**登记了工作台，控制面就只接受 Agent 凭据（共享令牌和没有凭据的连接都拒绝，
-		 * ADR 0029「迁移与过渡」）。登记在 `PUT /projects/:project/workbench`（`ProjectWorkbench.register`），
-		 * 不加外键：Agent 的行在它第一次连上时才有，登记之后 Agent 可以离线、被停用，这些由会话的就绪状态说明。
-		 */
-		workbenchAgent: text("workbench_agent"),
 	},
 	(t) => [check("projects_id_format", sql`${t.id} ~ '^[a-z0-9][a-z0-9-]{0,62}$'`)],
 );
@@ -100,7 +93,7 @@ export const projectMembers = pgTable(
 /**
  * 登录：控制台登录后发的 Cookie（#490）。库里只存 Cookie 的哈希；空闲超过 `idle_expires_at` 失效，
  * 每次使用往后顺延（写得多频繁由 #490 定，`last_used_at` 供节流）。注销（含「注销自己全部的登录」）记 `revoked_at`。
- * 「登录」这个词只指这个；助手的对话叫「会话」。
+ * 「登录」这个词只指这个。
  */
 export const logins = pgTable(
 	"logins",

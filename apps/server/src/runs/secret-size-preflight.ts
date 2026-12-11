@@ -6,8 +6,8 @@ import { secretSetUncached } from "../logs/secrets.js";
 import { withPresetSecrets } from "../presets/preset-view.js";
 import { type KnownMeter, knownParams } from "./known-params.js";
 import type { PreflightProblem } from "./preflight.js";
+import type { TriggerPreset } from "./secret-plan.js";
 import { fixedSecretSizeProblem, secretSizeProblem, secretValueList } from "./secret-size.js";
-import type { TriggerPreset } from "./withheld-secrets.js";
 
 const PREFLIGHT_PRESET_SCAN_MAX = 64;
 
@@ -37,8 +37,7 @@ function chargePresetValues(budget: ResolveBudget, values: Record<string, unknow
  *
  * 只比总长（{@link SecretSet.oversize}），不建自动机，也不进值集合的缓存（{@link secretSetUncached}）：预检只要有读权限
  * 就能调，控制台每次打开运行抽屉都会调。预设很多、值很大时，每算一个预设让出一次事件循环，不连续占住。
- * 只看这次触发实际用的计划和预设值（{@link triggerInputs}，和触发准入同一个函数）：会话不解析 secret 参数时，去掉的默认值、常量和
- * 预设里的值不算，经整值引用传给子流程 secret 参数的普通值照样算。
+ * 只看这次触发实际用的计划和预设值（{@link triggerInputs}，和触发准入同一个函数）：经整值引用传给子流程 secret 参数的普通值照样算。
  */
 export async function secretSizePreflight(
 	{

@@ -9,7 +9,6 @@ import {
 	RUN_VIEW_IO_VALUE_LIMIT_BYTES,
 	type RunListActiveNode,
 	type RunView,
-	type SessionRef,
 	type StoredNode,
 	type StoredOrchestrationDocument,
 	type TaskIoView,
@@ -55,7 +54,6 @@ import {
 import { taskProgressView } from "../logs/task-logs.js";
 import { runPresetView } from "../presets/run-preset.js";
 import type { ProjectId } from "../projects/project-id.js";
-import { sessionRefs, withSession } from "../sessions/session-ref.js";
 import { isUuid } from "../util/uuid.js";
 
 /*
@@ -163,8 +161,6 @@ export interface RunRead<A extends RunAttempt = RunAttempt> {
 	version: { id: string; number: number; document: StoredOrchestrationDocument };
 	/** 场景此刻的名称和关注项（不属于场景版本）。 */
 	scenario: Pick<typeof orchestrations.$inferSelect, "name" | "focusItems">;
-	/** 经哪个会话触发（会话令牌触发的，#547）：会话的 ID 和标题；不是会话触发的为 undefined。 */
-	session: SessionRef | undefined;
 	/**
 	 * 这次运行此刻的全部 secret 值：读取方在读取结果之外拿到用户内容（任务动作摘要里的失败的动作等）时，用它打码，
 	 * 和读取结果里的用户内容是同一个口径、同一个集合（`secrets.mask`，
@@ -269,10 +265,6 @@ async function readByIds(
 		.innerJoin(orchestrations, eq(orchestrations.id, runs.orchestrationId))
 		.where(inArray(runs.id, ids));
 	if (rows.length === 0) return new Map();
-	const refs = await sessionRefs(
-		db,
-		rows.map((r) => r.run.sessionId),
-	);
 	const found = rows.map((r) => r.run.id);
 	const chains = await db
 		.select()
@@ -300,7 +292,7 @@ async function readByIds(
 				.from(tasks)
 				.where(inArray(tasks.runId, found))
 				.orderBy(asc(tasks.attempt));
-			return assemble(rows, refs, chains, taskRows, attemptOf, (read) => read);
+			return assemble(rows, chains, taskRows, attemptOf, (read) => read);
 		}
 		const taskRows = await db
 			.select({
@@ -312,7 +304,7 @@ async function readByIds(
 			.from(tasks)
 			.where(inArray(tasks.runId, found))
 			.orderBy(asc(tasks.attempt));
-		return assemble(rows, refs, chains, taskRows, attemptStateOf, (read) => read);
+		return assemble(rows, chains, taskRows, attemptStateOf, (read) => read);
 	}
 
 	// 大的输入、输出不从数据库读出来：大小在 SQL 里判（`octet_length` 是数据库里存着的 JSON 文本的字节数），超过
@@ -340,7 +332,7 @@ async function readByIds(
 		db,
 		rows.map((r) => r.run),
 	);
-	return assemble(rows, refs, chains, taskRows, attemptDetailOf, (read) => ({
+	return assemble(rows, chains, taskRows, attemptDetailOf, (read) => ({
 		...read,
 		runNotification: notifications.get(read.run.id) ?? null,
 	}));
@@ -577,7 +569,6 @@ function attemptDetailOf(row: FullTaskRow, mask: Masker): RunAttemptDetail {
 
 function assemble<T extends TaskRowBase, A extends RunAttempt, R extends RunRead<A>>(
 	rows: ReadonlyArray<Pick<RunRead<A>, "run" | "version" | "scenario">>,
-	refs: ReadonlyMap<string, SessionRef>,
 	chainRows: readonly ChainRow[],
 	taskRows: readonly T[],
 	toAttempt: (row: T, mask: Masker) => A,
@@ -646,7 +637,6 @@ function assemble<T extends TaskRowBase, A extends RunAttempt, R extends RunRead
 				run: { ...run, params: mask.params(entryIdOf(document), run.params) },
 				version,
 				scenario,
-				session: run.sessionId === null ? undefined : refs.get(run.sessionId),
 				secrets: mask.secrets,
 				secretsOversize: run.maskedOnWrite ? run.secretsOversize : mask.secrets.oversize,
 				chains,
@@ -788,14 +778,12 @@ function runView(read: RunReadFull, waits: ReadonlyMap<string, AgentWait>): RunV
 		status: run.status,
 		triggered_by: run.triggeredBy,
 		triggered_via: run.triggeredVia,
-		...withSession(read.session),
 		params: run.params,
 		preset: runPresetView(run),
 		started_at: run.startedAt.toISOString(),
 		ended_at: iso(run.endedAt),
 		run_notification: read.runNotification,
 		secrets_oversize: read.secretsOversize,
-		secrets_withheld: run.secretsWithheld,
 		secret_refs: run.secretRefs,
 		late_reports_dropped: read.run.lateReportsDropped,
 		cancel: run.cancelRequestedAt

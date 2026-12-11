@@ -1,6 +1,6 @@
 // 「项目甲的凭据请求项目乙的资源，每个接口一条」的生成器（ADR 0029「一处检查」最后一条，规格 #489）。
 // 从契约（路由清单）生成：新加的接口自动进来；新接口是写接口、又没有请求样本时测试失败，要在这里补一个，不会悄悄没人测。
-// 每加一种凭据，在测试里的凭据清单里登记一次（login、个人令牌、项目令牌…；会话令牌在 #495，等）。
+// 每加一种凭据，在测试里的凭据清单里登记一次（login、个人令牌、项目令牌…）。
 import { httpContract, type ResourceKind, type RouteDef } from "@sfly/schema";
 import {
 	AGENT_CREDENTIAL_ROUTES,
@@ -26,8 +26,6 @@ export interface Victim {
 	scenario: string;
 	run: string;
 	task: string;
-	/** 项目乙里的会话：按会话 ID 定位的接口（项目从会话得出）填它。 */
-	session: string;
 	preset: string;
 	agent: string;
 	pkg: string;
@@ -53,14 +51,11 @@ export const ID_PARAM_VALUES = {
 	scenario: (v) => v.scenario,
 	run: (v) => v.run,
 	task: (v) => v.task,
-	session: (v) => v.session,
 	project: (v) => v.token,
 	package: () => null,
 	agent: (v) => v.credential,
 	dev_agent: () => null,
 	feishu_bot: () => null,
-	// 会话构建没有自己定位的接口（登记、列出都定位到会话）。
-	session_build: () => null,
 	system: () => null,
 	account: () => null,
 } as const satisfies Record<ResourceKind, (victim: Victim) => string | null>;
@@ -70,14 +65,12 @@ export const NAME_PARAM_VALUES = {
 	scenario: () => null,
 	run: () => null,
 	task: () => null,
-	session: () => null,
 	// 项目的管理面里按名字定位的只有项目密钥。
 	project: (v) => v.secret,
 	package: (v) => v.pkg,
 	agent: (v) => v.agent,
 	dev_agent: (v) => v.agent,
 	feishu_bot: (v) => v.bot,
-	session_build: () => null,
 	system: () => null,
 	account: () => null,
 } as const satisfies Record<ResourceKind, (victim: Victim) => string | null>;
@@ -143,20 +136,10 @@ const JSON_BODIES: Record<string, unknown> = {
 	"PATCH /projects/:project/feishu-bots/:name": { webhook_url: "http://127.0.0.1:9/changed" },
 	"POST /projects/:project/tokens": { name: "新令牌", scopes: ["read"] },
 	"PUT /projects/:project/secrets/:name": { value: "mallory-was-here" },
-	"POST /orchestrations/:id/presence": { session_id: "s1" },
-	"POST /orchestrations/:id/presence/leave": { session_id: "s1" },
-	"POST /projects/:project/sessions": { text: "你好" },
 	"POST /projects/:project/dev-agents": { host: "laptop" },
-	// 登记项目的工作台（#549）：项目甲的凭据对项目乙的这个接口，和别的项目的管理面一样是 404（不透露有没有这个项目）。
-	"PUT /projects/:project/workbench": { agent: "workbench" },
 	// 项目和成员（#499）：项目甲的凭据对项目乙是 404，和别的项目的管理面一样。
 	"PATCH /projects/:project": { display_name: "改名" },
 	"PUT /projects/:project/members/:login_name": { role: "project_admin" },
-	"POST /sessions/:id/messages": { text: "你好" },
-	"PUT /sessions/:id/grants": { scenarios: [], agents: [], feishu_bots: [] },
-	"POST /sessions/:id/grants/add": { kind: "agents", item: "agent-victim" },
-	"POST /sessions/:id/grants/remove": { kind: "agents", item: "agent-victim" },
-	"PATCH /sessions/:id": { use_project_secrets: true },
 };
 
 /** 没有请求体的写接口。 */
@@ -177,10 +160,6 @@ const NO_BODY = new Set([
 	"POST /projects/:project/agents/:name/disable",
 	"POST /projects/:project/agents/:name/enable",
 	"DELETE /projects/:project/dev-agents/:name",
-	"POST /sessions/:id/stop",
-	"POST /sessions/:id/end",
-	"POST /sessions/:id/operations/:operation/approve",
-	"POST /sessions/:id/operations/:operation/reject",
 ]);
 
 /** 上传：请求体是原始字节。 */
@@ -190,11 +169,6 @@ const UPLOAD_BODIES: Record<string, () => Uint8Array<ArrayBuffer>> = {
 			packageMetadata({ name: "uploaded", version: "9.9.9" }),
 		) as Uint8Array<ArrayBuffer>,
 	"PUT /tasks/:id/artifacts/*": () => new TextEncoder().encode("x") as Uint8Array<ArrayBuffer>,
-	// 版本号的标签对不上项目乙的会话也没关系：访问检查在读归档之前就拒绝。
-	"POST /sessions/:id/builds": () =>
-		packageArchive(
-			packageMetadata({ name: "uploaded", version: "9.9.9" }),
-		) as Uint8Array<ArrayBuffer>,
 };
 
 /** 一个接口的请求（方法、地址、请求体）：路径参数填项目乙的资源，写接口带样本请求体。 */

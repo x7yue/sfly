@@ -1,6 +1,6 @@
 # 部署控制面
 
-这一页写给部署和维护 sfly 控制面的人：用 Docker 部署、钥匙文件和管理命令、环境变量、反向代理、升级。Agent 的安装见 [安装 Agent](install-agent.md)；助手和工作台（可选）见 [部署助手和工作台](deploy-assistant.md)。
+这一页写给部署和维护 sfly 控制面的人：用 Docker 部署、钥匙文件和管理命令、环境变量、反向代理、升级。Agent 的安装见 [安装 Agent](install-agent.md)。
 
 ## 用 docker compose 部署
 
@@ -14,7 +14,6 @@ docker compose up -d
 
 - 镜像里是打成单文件的控制面、前端产物、数据库迁移、同版本的 SDK 运行时 wheel 和 API 客户端安装包；以 `node` 用户运行，数据（节点包、日志、产物）在卷 `/data`，启动时自动执行迁移，健康检查请求 `/api/health`。
 - 无法访问 ghcr.io 时，用 Release 附件里的离线镜像：`gunzip -c sfly-server-X.Y.Z-linux-amd64.tar.gz | docker load`。
-- 助手和工作台是可选的，不带 `--profile assistant` 时只有控制面：设置和步骤见 [部署助手和工作台](deploy-assistant.md)。
 - 控制面是单进程设计，**同一个数据库只能运行一个实例**；控制面与 Agent 要升级到同一版本（镜像只带同版本的 SDK wheel）。
 - 控制面统一配置的 PyPI 镜像和 GitHub Release 镜像见「安装 Agent」的[「镜像」](install-agent.md#镜像)；飞书通知要求控制面能直接访问飞书，见「飞书通知」的[「部署时的出网要求」](feishu-notify.md#部署时的出网要求)；自建页面的跨域（`SFLY_CORS_ORIGINS`）见「用 API 客户端做自己的页面」的[「跨域」](api-client.md#跨域)。
 
@@ -24,9 +23,9 @@ docker compose up -d
 
 ## 能力端口的票据
 
-**能力端口的票据**（#504）：Agent 之间、助手服务和工作台之间调用能力端口要用控制面签名的短期票据（JWT，Ed25519），被调用的 Agent 验签名、目标、项目和过期时间，不过就拒绝：派发任务时给它引用的每台 Agent 签一张（到任务超时之后再 10 分钟，最长 7 天），助手的每一轮给工作台签一张；公钥在 Agent 连上时随握手下发。签名钥匙存在数据库里，私钥用 `secrets.key` 加密：两者要是同一套部署的。两个管理命令，在控制面所在的主机或容器里执行（要读得到数据目录和 `DATABASE_URL`，不需要控制面停下）：
+**能力端口的票据**（#504）：Agent 之间调用能力端口要用控制面签名的短期票据（JWT，Ed25519），被调用的 Agent 验签名、目标、项目和过期时间，不过就拒绝：派发任务时给它引用的每台 Agent 签一张（到任务超时之后再 10 分钟，最长 7 天）；公钥在 Agent 连上时随握手下发。签名钥匙存在数据库里，私钥用 `secrets.key` 加密：两者要是同一套部署的。两个管理命令，在控制面所在的主机或容器里执行（要读得到数据目录和 `DATABASE_URL`，不需要控制面停下）：
 
-- `node main.mjs peer-ticket <项目> <Agent> [--minutes N]`：给这台 Agent 签一张票据（默认 10 分钟，最长 60），印在标准输出，排查和评测用；每次签发在数据目录的 `peer-tickets.log` 记一行（谁、给哪台、到期时间）。容器里：`docker exec <容器> node /app/main.mjs peer-ticket default workbench`。
+- `node main.mjs peer-ticket <项目> <Agent> [--minutes N]`：给这台 Agent 签一张票据（默认 10 分钟，最长 60），印在标准输出，排查和评测用；每次签发在数据目录的 `peer-tickets.log` 记一行（谁、给哪台、到期时间）。容器里：`docker exec <容器> node /app/main.mjs peer-ticket default my-agent`。
 - `node main.mjs rotate-peer-key [--revoke-old]`：轮换签名钥匙。新钥匙 2 分钟后启用（控制面每 30 秒看一次库，先把新公钥推给在线的 Agent），旧钥匙签过的票据到期之前照样有效，7 天后旧公钥不再下发。钥匙泄露时加 `--revoke-old`：新钥匙立即启用、旧钥匙签的票据立即失效，在线的 Agent 最晚 30 秒后才收到新公钥，这期间的远端调用会失败。不定期自动轮换。
 
 ## 环境变量的取值和启动检查
@@ -107,7 +106,7 @@ Agent 与控制面之间的每一跳（防火墙、NAT、负载均衡、反向�
 
 ### 所有调用都要凭据
 
-**所有调用都要凭据**（#494）：不带凭据、只带共享令牌的请求一律 401，控制台没有登录就去登录页。升级之前：先建好第一个平台管理员（`SFLY_ADMIN_LOGIN`、`SFLY_ADMIN_PASSWORD`，或启动日志里的初始化码），把用户加进项目；命令行升级（重新运行 `install.sh --dev`）后 `sfly login`，脚本和 CI 设 `SFLY_API_TOKEN`；API 客户端给 `token`；自建页面换成项目令牌。`SFLY_AGENT_TOKEN` 至少 32 个字符，短了控制面起不来（用 `openssl rand -hex 32` 生成，用它的 Agent 的 `agent.env` 一起换）。以旧方式（共享令牌、不带凭据）连接的 Agent 还能用，只是在任何一个项目登记工作台之前（见「部署助手和工作台」的[「登记工作台」](deploy-assistant.md#登记工作台)）：下载归档、上传和下载产物只对它手上的任务放行（窗口期内知道任务 ID 的人能不带凭据下载那次运行的产物），镜像地址里的用户名和密码不发给它；下一版起不再接受（#848）。
+**所有调用都要凭据**（#494）：不带凭据、只带共享令牌的请求一律 401，控制台没有登录就去登录页。升级之前：先建好第一个平台管理员（`SFLY_ADMIN_LOGIN`、`SFLY_ADMIN_PASSWORD`，或启动日志里的初始化码），把用户加进项目；命令行升级（重新运行 `install.sh --dev`）后 `sfly login`，脚本和 CI 设 `SFLY_API_TOKEN`；API 客户端给 `token`；自建页面换成项目令牌。`SFLY_AGENT_TOKEN` 至少 32 个字符，短了控制面起不来（用 `openssl rand -hex 32` 生成，用它的 Agent 的 `agent.env` 一起换）。以旧方式（共享令牌、不带凭据）连接的 Agent 还能用（过渡期，下一版起不再接受，#848）：下载归档、上传和下载产物只对它手上的任务放行（窗口期内知道任务 ID 的人能不带凭据下载那次运行的产物），镜像地址里的用户名和密码不发给它。
 
 ### 建用户、停用和重置密码
 

@@ -194,10 +194,10 @@ def test_the_old_project_query_picks_the_project_of_the_new_path(
 
 def test_only_routes_that_really_moved_get_the_hint(capsys: pytest.CaptureFixture[str]) -> None:
     # 加上项目恰好对得上清单的路径，不是 #488 搬过的旧路由，不给 route_moved
-    # （例如本来就没有的 /sessions 列表）。
-    error = _moved(capsys, "GET", "/sessions")
+    # （例如只在项目下的 /secrets，和本来就没有的 /widgets）。
+    error = _moved(capsys, "GET", "/secrets")
     assert error["code"] != "route_moved"
-    error = _moved(capsys, "GET", "/workbench")
+    error = _moved(capsys, "GET", "/widgets")
     assert error["code"] != "route_moved"
 
 

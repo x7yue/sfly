@@ -10,7 +10,7 @@ import { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
-const FILE = join(defaultMigrationsDir, "0072_run_outputs_bytes.sql");
+const FILE = join(defaultMigrationsDir, "0055_run_outputs_bytes.sql");
 const BREAK = "--> statement-breakpoint";
 
 const statements = async () => (await readFile(FILE, "utf8")).split(BREAK).map((s) => s.trim());

@@ -146,12 +146,11 @@ describe("停用期间吊销自己的凭据", () => {
 		expect(await revokedTokens(alice)).toBe(1);
 	});
 
-	it("别的一律照旧拒绝：停用的用户用登录或令牌列令牌、签发、改密码、读场景都是 401；会话令牌、项目令牌不因此放行", async () => {
+	it("别的一律照旧拒绝：停用的用户用登录或令牌列令牌、签发、改密码、读场景都是 401", async () => {
 		const alice = await accounts.user("alice");
 		await accounts.member("default", alice, "editor");
 		const cookie = await accounts.login(alice);
 		const token = await accounts.personalToken(alice);
-		const session = await accounts.sessionToken(alice, "default");
 		await accounts.disable(alice);
 		const attempts: [string, Record<string, string>, string, string, unknown?][] = [
 			["Cookie 列令牌", loginCookie(cookie), "GET", "/account/tokens"],
@@ -169,13 +168,6 @@ describe("停用期间吊销自己的凭据", () => {
 			["Cookie 读场景", loginCookie(cookie), "GET", "/projects/default/orchestrations"],
 			["令牌列令牌", bearer(token), "GET", "/account/tokens"],
 			["令牌读场景", bearer(token), "GET", "/projects/default/orchestrations"],
-			// 会话令牌的所有者被停用：不认（也不因为吊销接口放宽而变成 403 之类的另一种说法）。
-			[
-				"会话令牌吊销",
-				bearer(session),
-				"DELETE",
-				`/account/tokens/${await accounts.tokenId(token)}`,
-			],
 		];
 		for (const [what, headers, method, path, body] of attempts) {
 			expect((await call(headers, method, path, body)).status, what).toBe(401);

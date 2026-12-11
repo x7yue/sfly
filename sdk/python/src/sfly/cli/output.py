@@ -129,12 +129,6 @@ def actor_label(name: str, via: str | None) -> str:
     return f"{name} 经 {via_label(via)}" if via else name
 
 
-def session_label(ref: dict[str, Any]) -> str:
-    """控制面给的会话（`{id, title}`）：`「<标题>」（<ID>）`。标题是会话的第一句话，别人写的文字，
-    和别的服务端文字一样在输出时过一遍（`Output.emit`）；带上 ID，好拿去接着用。"""
-    return f"「{ref['title']}」（{ref['id']}）"
-
-
 def positive_int(text: str) -> int:
     """argparse 的 `type=`：正整数。"""
     try:

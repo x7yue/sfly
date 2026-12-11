@@ -17,7 +17,7 @@ const LIMIT_MS = 300;
 const GRACE_MS = 1500;
 const OUTER_MS = LIMIT_MS * 5;
 const WAITS = { lockTimeoutMs: LIMIT_MS, statementTimeoutMs: 5000, borrowTimeoutMs: LIMIT_MS };
-const ACTOR: Actor = { name: "tester", via: null, userId: null, token: null, sessionId: null };
+const ACTOR: Actor = { name: "tester", via: null, userId: null, token: null };
 
 const failureOf = (work: Promise<unknown>): Promise<unknown> =>
 	work.then(
@@ -304,7 +304,7 @@ describe("触发在等待时别的读取", () => {
 				}
 			}, 5000);
 
-			expect((await api.get("/projects/default/sessions")).status).toBe(200);
+			expect((await api.get("/projects/default/orchestrations")).status).toBe(200);
 			expect(settled).toBe(false);
 
 			await held.release();

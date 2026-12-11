@@ -19,14 +19,7 @@ export class FakeAccessStore implements AccessStore {
 	readonly users = new Map<string, StoredUser>();
 	readonly projects = new Set<string>(["default", "public"]);
 	readonly scenarios = new Map<string, ProjectId>();
-	/** 场景是哪个会话建的（没有会话为 null）；没登记的场景视为不是会话建的。 */
-	readonly scenarioSessions = new Map<string, string | null>();
-	/** 会话的场景勾选：`会话 ID|场景 ID`。 */
-	readonly scenarioGrants = new Set<string>();
 	readonly runs = new Map<string, ProjectId>();
-	/** 运行是哪个会话触发的（没有会话为 null）；没登记的运行视为人触发的。 */
-	readonly runSessions = new Map<string, string | null>();
-	readonly sessions = new Map<string, ProjectId>();
 	readonly tasks = new Map<string, { projectId: ProjectId; agentName: string | null }>();
 	readonly adminWrites: AdminWrite[] = [];
 	/** 登录用了之后写下的最后使用时间和空闲期限。 */
@@ -123,40 +116,17 @@ export class FakeAccessStore implements AccessStore {
 		this.reads++;
 		return this.projects.has(project);
 	}
-	async scenarioOwner(id: string, grantedTo: string | null) {
+	async projectOfOrchestration(id: string) {
 		this.reads++;
-		const projectId = this.scenarios.get(id);
-		return projectId === undefined
-			? undefined
-			: {
-					projectId,
-					sessionId: this.scenarioSessions.get(id) ?? null,
-					granted: grantedTo !== null && this.scenarioGrants.has(`${grantedTo}|${id}`),
-				};
+		return this.scenarios.get(id);
 	}
 	async projectOfRun(id: string) {
 		this.reads++;
 		return this.runs.get(id);
 	}
-	async runOwner(id: string) {
-		this.reads++;
-		const projectId = this.runs.get(id);
-		return projectId === undefined
-			? undefined
-			: { projectId, sessionId: this.runSessions.get(id) ?? null };
-	}
-	async sessionOfRun(id: string) {
-		this.reads++;
-		if (!this.runs.has(id)) return undefined;
-		return this.runSessions.get(id) ?? null;
-	}
 	async projectOfTask(id: string) {
 		this.reads++;
 		return this.tasks.get(id)?.projectId;
-	}
-	async projectOfSession(id: string) {
-		this.reads++;
-		return this.sessions.get(id);
 	}
 	async taskAssignment(id: string) {
 		this.reads++;

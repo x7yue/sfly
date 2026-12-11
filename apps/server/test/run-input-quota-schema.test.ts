@@ -12,7 +12,7 @@ import { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
-const FILE = join(defaultMigrationsDir, "0071_run_quotas.sql");
+const FILE = join(defaultMigrationsDir, "0054_run_quotas.sql");
 const BREAK = "--> statement-breakpoint";
 
 const statements = async () => (await readFile(FILE, "utf8")).split(BREAK).map((s) => s.trim());

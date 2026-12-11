@@ -8,7 +8,6 @@ import {
 	PackageMetadata,
 	PackageName,
 } from "../package-metadata.js";
-import { orPending } from "../pending-operations.js";
 import { download, endpoint, ProjectParams, Timestamp } from "./contract.js";
 
 /** 节点包管理相关接口的契约（约定见 ./contract.ts）。 */
@@ -33,11 +32,6 @@ export const PackageVersionView = z.object({
 	sha256: z.string(),
 	size: z.number().int(),
 	published_at: Timestamp,
-	/**
-	 * 经哪个会话发布的（#501、#496）：会话令牌上传的正式版本由人批准之后发布，记下那个会话的 ID；别的发布为 null。
-	 * 会话之后可能被删掉，这里只是 ID。
-	 */
-	published_session_id: z.string().nullable(),
 	metadata: z.object({ ...PackageMetadata.shape, nodes: z.array(NodeTypeView) }),
 });
 
@@ -46,8 +40,6 @@ export const PackageVersionSummary = z.object({
 	sha256: z.string(),
 	size: z.number().int(),
 	published_at: Timestamp,
-	/** 经哪个会话发布的（同 `PackageVersionView.published_session_id`）。 */
-	published_session_id: z.string().nullable(),
 	/** 节点类型摘要，「添加节点」菜单用；`description` 是节点类型的完整说明，没有文档字符串时没有这个字段。 */
 	nodes: z.array(
 		z.object({ name: z.string(), title: z.string(), description: z.string().optional() }),
@@ -149,9 +141,7 @@ export const packagesApi = {
 		key: ["packages", "publish"],
 		upload: true,
 		params: ProjectParams,
-		// 会话令牌没有「发布」范围：发起人此刻有「发布」时，上传的正式版本存成待批准的操作（#496），人批准后用这份归档原样发布。
-		approvable: "publish",
-		response: orPending(PackageVersionView),
+		response: PackageVersionView,
 	}),
 	/** 下载归档（Agent 安装用；`x-sfly-sha256` 响应头是归档的 sha256）。 */
 	archive: download({

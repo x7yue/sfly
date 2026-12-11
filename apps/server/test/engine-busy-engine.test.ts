@@ -5,7 +5,6 @@ import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DispatchHooks } from "../src/engine/dispatch-hooks.js";
 import { ApiClient } from "./support/api-client.js";
-import { bearer, TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import type { ManualClock } from "./support/manual-clock.js";
@@ -165,7 +164,7 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		expect(await count("runs")).toBe(1);
 		// 这一次触发没有留下任务；别的读取照常。
 		expect((await sql("select distinct run_id from tasks")).rows).toHaveLength(1);
-		expect((await api.get("/projects/default/sessions")).status).toBe(200);
+		expect((await api.get("/projects/default/orchestrations")).status).toBe(200);
 
 		await held.release();
 		const again = await api.trigger(blocked);
@@ -457,21 +456,10 @@ describe("控制面繁忙时引擎的各条处理", () => {
 			"summary",
 		);
 		const runId = await api.triggerOk(id);
-		// 运行属于一个会话：读运行状态时要读会话。
-		const accounts = new TestAccounts(cp.database.url);
-		try {
-			const editor = await accounts.user("editor1");
-			await accounts.member("default", editor, "editor");
-			await accounts.sessionToken(editor, "default");
-		} finally {
-			await accounts.close();
-		}
-		await sql("update runs set session_id = (select id from sessions limit 1) where id = $1", [
-			runId,
-		]);
 		expect((await taskRows(runId, "s"))[0]).toMatchObject({ status: "queued" });
 
-		const held = await hold("lock table sessions in access exclusive mode");
+		// 读运行状态要读场景版本（运行读取里的连接）：锁住它，派发在这里等。
+		const held = await hold("lock table orchestration_versions in access exclusive mode");
 		await within(OUTER_MS * 2, preparing.heartbeat());
 		await preparing.expectNoAssign();
 		expect(await taskRows(runId, "s")).toMatchObject([
@@ -516,43 +504,6 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		const q = await agent.nextAssign({ timeoutMs: 5000 });
 		expect(q.nodeId).toBe("q");
 		expect(await taskRows(runTwo, "q")).toHaveLength(1);
-	});
-
-	it("会话令牌的触发和普通用户的触发遇到繁忙时结果一样", async () => {
-		const wait = 1000;
-		await boot({ lockTimeoutMs: wait, statementTimeoutMs: 5000, borrowTimeoutMs: wait });
-		const accounts = new TestAccounts(cp.database.url);
-		try {
-			const editor = await accounts.user("editor1");
-			await accounts.member("default", editor, "editor");
-			const sessionHeaders = {
-				...bearer(await accounts.sessionToken(editor, "default")),
-				"content-type": "application/json",
-			};
-			const id = await api.orchestrationWith(chain([{ id: "a" }]));
-			await hold("select 1 from orchestrations where id = $1 for update", [id]);
-
-			const post = (headers: Record<string, string>) =>
-				cp.fetch(`/orchestrations/${id}/runs`, {
-					method: "POST",
-					headers,
-					body: JSON.stringify({ params: {} }),
-				});
-			const timed = async (headers: Record<string, string>) => {
-				const started = Date.now();
-				const res = await within(wait * 6, post(headers));
-				return { status: res.status, ms: Date.now() - started };
-			};
-			const user = await timed({ "content-type": "application/json" });
-			const session = await timed(sessionHeaders);
-			expect(user.status).toBe(503);
-			expect(session.status).toBe(503);
-			// 会话令牌的触发和普通用户的触发同样结束。
-			expect(user.ms).toBeLessThan(wait + GRACE_MS);
-			expect(session.ms).toBeLessThan(wait + GRACE_MS);
-		} finally {
-			await accounts.close();
-		}
 	});
 
 	it("连续的繁忙不消耗重试：同一次尝试的结果连着几次没有记上，任务保持原样；空闲后重发成功一次", async () => {

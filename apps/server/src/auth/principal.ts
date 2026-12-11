@@ -9,7 +9,6 @@ import type {
 	StoredUser,
 } from "./access-store.js";
 import { clearLoginCookieHeader, loginCookieHeader } from "./login-cookie.js";
-import { SESSION_TOKEN_SCOPES } from "./scopes.js";
 
 /** 控制台登录的 Cookie 名（签发在 #490）。 */
 export const LOGIN_COOKIE = "sfly_login";
@@ -51,19 +50,16 @@ const MALFORMED_AUTHORIZATION_MESSAGE =
 	"Authorization 头里有 sfly 令牌，但写法不对：要写成 `Authorization: Bearer <令牌>`" +
 	"（不是 `Authorization: <令牌>`，也不是 `token <令牌>`）";
 
-/** 解析出的凭据：有用户的（登录、个人令牌、会话令牌）、项目令牌、Agent 凭据、任务凭据；共享令牌单独一种。 */
+/** 解析出的凭据：有用户的（登录、个人令牌）、项目令牌、Agent 凭据、任务凭据；共享令牌单独一种。 */
 type Principal =
 	| {
-			/** `approval`：批准执行（#496），用户是批准人，`sessionId` 是操作所在的会话，没有令牌的范围和限定（`limit` 是操作的项目）。 */
-			kind: "login" | "personal" | "session" | "approval";
+			kind: "login" | "personal";
 			user: StoredUser;
 			/** 登录的 ID（`logins.id`）；令牌没有。 */
 			loginId: string | null;
 			/** 令牌的 ID；登录没有。 */
 			tokenId: string | null;
 			tokenName: string | null;
-			/** 会话令牌属于的会话；其余没有。 */
-			sessionId: string | null;
 			/** 令牌自己的范围（登录没有）。 */
 			granted: readonly string[] | undefined;
 			/** 令牌限定的项目（登录和没有限定的个人令牌没有）。 */
@@ -102,7 +98,6 @@ function loginPrincipal(
 		loginId: login.id,
 		tokenId: null,
 		tokenName: null,
-		sessionId: null,
 		granted: undefined,
 		limit: null,
 	};
@@ -116,7 +111,7 @@ function tokenPrincipal(
 	if (token.revokedAt !== null || (token.expiresAt !== null && token.expiresAt <= now)) {
 		return undefined;
 	}
-	// 所有者被停用：拒绝；只有吊销自己的凭据的接口认他的个人令牌（会话令牌等别的种类仍然拒绝）。
+	// 所有者被停用：拒绝；只有吊销自己的凭据的接口认他的个人令牌。
 	if (token.user !== null && token.user.disabledAt !== null) {
 		if (!(allowDisabled && token.kind === "personal")) return undefined;
 	}
@@ -130,33 +125,7 @@ function tokenPrincipal(
 						loginId: null,
 						tokenId: token.id,
 						tokenName: token.name,
-						sessionId: null,
 						granted: token.scopes,
-						limit: token.projectId,
-					};
-		case "session":
-			// 会话令牌要有用户、项目和会话（库里的约束保证；缺哪个都不放行）。范围的上限是
-			// {@link SESSION_TOKEN_SCOPES}：令牌行里写了发布、管理也不认。
-			// 取令牌时联表核对（#547）：令牌的项目、发起人和它所属的会话对得上、会话没有结束；对不上、已结束的当作不认识的
-			// 令牌（401）。已结束的会话，它的令牌从此无效。
-			return token.user === null ||
-				token.projectId === null ||
-				token.sessionId === null ||
-				token.session === null ||
-				token.session.projectId !== token.projectId ||
-				token.session.createdByUserId !== token.user.id ||
-				token.session.status === "ended"
-				? undefined
-				: {
-						kind: "session",
-						user: token.user,
-						loginId: null,
-						tokenId: token.id,
-						tokenName: token.name,
-						sessionId: token.sessionId,
-						granted: token.scopes.filter((scope) =>
-							(SESSION_TOKEN_SCOPES as readonly string[]).includes(scope),
-						),
 						limit: token.projectId,
 					};
 		case "project":

@@ -15,7 +15,6 @@ export async function lockedPackages(
 	db: Db | Tx,
 	project: ProjectId,
 	doc: StoredOrchestrationDocument,
-	session: string | null,
 ): Promise<Map<string, PackageMetadata>> {
 	const used = new Set<string>();
 	for (const node of doc.nodes) if (node.kind === "package") used.add(node.package);
@@ -23,7 +22,7 @@ export async function lockedPackages(
 	for (const name of used) {
 		const version = lockedVersion(doc.packages, name);
 		if (version === undefined) continue;
-		const published = await findPackageVersion(db, project, name, version, { session });
+		const published = await findPackageVersion(db, project, name, version);
 		if (published) locked.set(name, published.metadata);
 	}
 	return locked;

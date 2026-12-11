@@ -17,7 +17,6 @@ import { orchestrationVersions, type RunStatus, runs, tasks } from "../db/schema
 import { LOG_ISSUE_TEXT_CHARS } from "../logs/task-logs.js";
 import { runListPreset } from "../presets/run-preset.js";
 import type { ProjectId } from "../projects/project-id.js";
-import { sessionRefs, withSession } from "../sessions/session-ref.js";
 import { clipChars } from "../util/text.js";
 import { type RunChain, type RunNode, type RunRead, readRuns } from "./run-read.js";
 
@@ -30,8 +29,6 @@ export interface RunListFilter {
 	triggeredBy?: string;
 	/** 运行编号前缀（不分大小写，调用方保证只有十六进制数字和 `-`）。 */
 	idPrefix?: string;
-	/** 触发它的会话。 */
-	sessionId?: string;
 	limit: number;
 }
 
@@ -58,7 +55,6 @@ export async function listAllRuns(
 	}
 	if (filter.triggeredBy) scope.push(eq(runs.triggeredBy, filter.triggeredBy));
 	if (filter.idPrefix) scope.push(ilike(sql`${runs.id}::text`, `${escapeLike(filter.idPrefix)}%`));
-	if (filter.sessionId) scope.push(eq(runs.sessionId, filter.sessionId));
 	const where = filter.status ? [...scope, eq(runs.status, filter.status)] : scope;
 
 	const page = await db
@@ -94,7 +90,6 @@ export async function listAllRuns(
 			cancelling: run.status === "running" && run.cancelRequestedAt !== null,
 			triggered_by: run.triggeredBy,
 			triggered_via: run.triggeredVia,
-			...withSession(read.session),
 			preset: runListPreset(run),
 			started_at: run.startedAt.toISOString(),
 			ended_at: run.endedAt ? run.endedAt.toISOString() : null,
@@ -206,10 +201,6 @@ export async function listRuns(
 		.where(eq(runs.orchestrationId, orchestrationId))
 		.orderBy(desc(runs.startedAt), desc(runs.id))
 		.limit(limit);
-	const refs = await sessionRefs(
-		db,
-		rows.map(({ run }) => run.sessionId),
-	);
 	return rows.map(({ run, number }) => ({
 		id: run.id,
 		orchestration_id: run.orchestrationId,
@@ -218,7 +209,6 @@ export async function listRuns(
 		cancelling: run.status === "running" && run.cancelRequestedAt !== null,
 		triggered_by: run.triggeredBy,
 		triggered_via: run.triggeredVia,
-		...withSession(run.sessionId === null ? undefined : refs.get(run.sessionId)),
 		preset: runListPreset(run),
 		started_at: run.startedAt.toISOString(),
 		ended_at: run.endedAt ? run.endedAt.toISOString() : null,

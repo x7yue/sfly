@@ -1,5 +1,5 @@
 import { MAX_CANDIDATES, MAX_VERSIONS, VERSION_FETCH_CHARS } from "@sfly/orchestration";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/database.js";
 import { nodePackages } from "../db/schema.js";
@@ -17,7 +17,7 @@ export const buildPackageNamesQuery = (db: Db | Tx, projects: readonly ProjectId
 	db
 		.selectDistinct({ name: nodePackages.name })
 		.from(nodePackages)
-		.where(and(inArray(nodePackages.projectId, [...projects]), isNull(nodePackages.sessionId)))
+		.where(inArray(nodePackages.projectId, [...projects]))
 		.orderBy(nodePackages.name)
 		.limit(MAX_CANDIDATES);
 
@@ -28,13 +28,7 @@ const versionsIn = (db: Db | Tx, project: ProjectId, name: string) =>
 			publishedAt: nodePackages.publishedAt,
 		})
 		.from(nodePackages)
-		.where(
-			and(
-				eq(nodePackages.projectId, project),
-				isNull(nodePackages.sessionId),
-				eq(nodePackages.name, name),
-			),
-		)
+		.where(and(eq(nodePackages.projectId, project), eq(nodePackages.name, name)))
 		.orderBy(...newestFirst)
 		.limit(MAX_VERSIONS);
 
@@ -61,7 +55,6 @@ export const buildVersionExistsQuery = (
 		.where(
 			and(
 				inArray(nodePackages.projectId, [...projects]),
-				isNull(nodePackages.sessionId),
 				eq(nodePackages.name, name),
 				eq(nodePackages.version, version),
 			),

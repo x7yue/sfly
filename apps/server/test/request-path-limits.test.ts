@@ -8,11 +8,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { rotatePeerKey } from "../src/agents/peer-tickets.js";
 import { ArtifactStore } from "../src/artifacts/artifact-store.js";
 import { type Database, openDatabase } from "../src/db/database.js";
+import { isLockTimeout } from "../src/db/lock-timeout.js";
 import { configureWriteLockTimeout } from "../src/db/write-waits.js";
 import { publicPackageLockKey } from "../src/packages/package-repository.js";
-import { isLockTimeout } from "../src/sessions/session-rows.js";
 import { ApiClient } from "./support/api-client.js";
-import { bearer, loginCookie, TestAccounts } from "./support/credentials.js";
+import { loginCookie, TestAccounts } from "./support/credentials.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { nodePackageArchive, publishInit, publishPackage } from "./support/package-archive.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -302,25 +302,6 @@ describe("写请求遇到别的写没有做完：明确结束", () => {
 			},
 		},
 		{
-			name: "会话改「联调时可以使用项目密钥」",
-			setup: async () => {
-				const owner = await accounts.user("editor1", { displayName: "小编" });
-				await accounts.member("default", owner, "editor");
-				const sessionId = await accounts.session(owner, "default", { title: "联调" });
-				return {
-					request: () => api.patch(`/sessions/${sessionId}`, { use_project_secrets: true }),
-					hold: async () => {
-						await locker.query("select id from sessions where id = $1 for update", [sessionId]);
-					},
-					untouched: async () =>
-						expect(
-							await one("select use_project_secrets as v from sessions where id = $1", [sessionId]),
-						).toEqual({ v: false }),
-					status: 200,
-				};
-			},
-		},
-		{
 			name: "节点包发布",
 			setup: async () => {
 				const name = `pkg-${randomBytes(3).toString("hex")}`;
@@ -340,154 +321,7 @@ describe("写请求遇到别的写没有做完：明确结束", () => {
 				};
 			},
 		},
-		{
-			name: "待批准的操作：提交",
-			setup: async () => {
-				const { sessionId, token, scenarioId } = await pendingFixture();
-				return {
-					request: () =>
-						cp.fetch(`/orchestrations/${scenarioId}/versions`, {
-							method: "POST",
-							headers: { "content-type": "application/json", ...token },
-							body: JSON.stringify({ base_version: 1, document: DOCUMENT }),
-						}),
-					hold: async () => {
-						await locker.query("select id from sessions where id = $1 for update", [sessionId]);
-					},
-					untouched: async () =>
-						expect(
-							await one("select count(*)::int as n from pending_operations where session_id = $1", [
-								sessionId,
-							]),
-						).toEqual({ n: 0 }),
-					status: 202,
-				};
-			},
-		},
-		{
-			name: "待批准的操作：拒绝",
-			setup: async () => {
-				const { sessionId, token, scenarioId } = await pendingFixture();
-				const submitted = await cp.fetch(`/orchestrations/${scenarioId}/versions`, {
-					method: "POST",
-					headers: { "content-type": "application/json", ...token },
-					body: JSON.stringify({ base_version: 1, document: DOCUMENT }),
-				});
-				expect(submitted.status).toBe(202);
-				const operation = ((await submitted.json()) as { pending_operation: { id: string } })
-					.pending_operation.id;
-				return {
-					request: () => api.postEmpty(`/sessions/${sessionId}/operations/${operation}/reject`),
-					hold: async () => {
-						await locker.query("select id from sessions where id = $1 for update", [sessionId]);
-					},
-					untouched: async () =>
-						expect(
-							await one("select status from pending_operations where id = $1", [operation]),
-						).toEqual({ status: "pending" }),
-					status: 200,
-				};
-			},
-		},
-		{
-			name: "新建会话（带勾选）",
-			setup: async () => {
-				const id = await scenario();
-				const count = async () =>
-					(await one<{ n: number }>("select count(*)::int as n from sessions"))?.n;
-				const before = await count();
-				return {
-					request: () => api.post("/projects/default/sessions", { grants: { scenarios: [id] } }),
-					hold: orchestrationRow(id),
-					untouched: async () => expect(await count()).toBe(before),
-					status: 201,
-				};
-			},
-		},
-		{
-			name: "会话勾选整份替换",
-			setup: async () => {
-				const id = await scenario();
-				const sessionId = await ownSession();
-				return {
-					request: () =>
-						api.put(`/sessions/${sessionId}/grants`, {
-							scenarios: [id],
-							agents: [],
-							feishu_bots: [],
-						}),
-					hold: orchestrationRow(id),
-					untouched: async () => expect(await grantCount(sessionId)).toBe(0),
-					status: 200,
-				};
-			},
-		},
-		{
-			name: "会话勾选单项增加",
-			setup: async () => {
-				const id = await scenario();
-				const sessionId = await ownSession();
-				return {
-					request: () =>
-						api.post(`/sessions/${sessionId}/grants/add`, { kind: "scenarios", item: id }),
-					hold: orchestrationRow(id),
-					untouched: async () => expect(await grantCount(sessionId)).toBe(0),
-					status: 200,
-				};
-			},
-		},
-		{
-			name: "会话勾选单项去掉",
-			setup: async () => {
-				const id = await scenario();
-				const sessionId = await ownSession();
-				const added = await api.post(`/sessions/${sessionId}/grants/add`, {
-					kind: "scenarios",
-					item: id,
-				});
-				expect(added.status, await added.clone().text()).toBe(200);
-				return {
-					request: () =>
-						api.post(`/sessions/${sessionId}/grants/remove`, { kind: "scenarios", item: id }),
-					hold: async () => {
-						await locker.query("select id from sessions where id = $1 for update", [sessionId]);
-					},
-					untouched: async () => expect(await grantCount(sessionId)).toBe(1),
-					status: 200,
-				};
-			},
-		},
 	];
-
-	/** 登录用户自己新建的会话（只有发起人能改勾选）。 */
-	async function ownSession(): Promise<string> {
-		const created = await api.post("/projects/default/sessions", {});
-		expect(created.status, await created.clone().text()).toBe(201);
-		return ((await created.json()) as { id: string }).id;
-	}
-	const grantCount = async (sessionId: string) =>
-		(
-			await one<{ n: number }>(
-				"select count(*)::int as n from session_scenarios where session_id = $1",
-				[sessionId],
-			)
-		)?.n;
-
-	/** 编辑者的会话和会话令牌，和一个没有勾选给这个会话的场景（会话令牌改它会存成待批准的操作）。 */
-	async function pendingFixture() {
-		const editor = await accounts.user(`ed${randomBytes(3).toString("hex")}`, {
-			displayName: "小编",
-		});
-		await accounts.member("default", editor, "editor");
-		const sessionId = await accounts.session(editor, "default", { title: "改巡检节点" });
-		const token = bearer(
-			await accounts.sessionTokenIn(sessionId, editor, "default", {
-				name: "会话：改巡检节点",
-				scopes: ["read", "run", "edit", "session_build"],
-			}),
-		);
-		return { sessionId, token, scenarioId: await scenario() };
-	}
 
 	it.each(
 		cases.map((c) => [c.name, c] as const),

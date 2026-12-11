@@ -66,17 +66,12 @@ describe("查询形状", () => {
 		expect(versions.sql.replace(/left\(/gi, "")).not.toMatch(/char_length|length\(/i);
 	});
 
-	it("Q-7", () => {
-		for (const branch of branches) expect(branch).toMatch(/"session_id" is null/i);
-	});
-
 	it("Q-8", () => {
 		expect(exists.sql).toMatch(
 			/"node_packages"\."name" = \$\d+ and "node_packages"\."version" = \$\d+/i,
 		);
 		expect(exists.sql.trim()).toMatch(/limit \$\d+$/i);
 		expect(last(exists)).toBe(1);
-		expect(exists.sql).toMatch(/"session_id" is null/i);
 	});
 
 	it("Q-9", () => {
@@ -85,6 +80,5 @@ describe("查询形状", () => {
 		expect(publicOnly.sql).toMatch(/left\("version", \$\d+\) as "version"/i);
 		expect(publicOnly.sql.trim()).toMatch(/limit \$\d+$/i);
 		expect(last(publicOnly)).toBe(MAX_VERSIONS);
-		expect(publicOnly.sql).toMatch(/"session_id" is null/i);
 	});
 });

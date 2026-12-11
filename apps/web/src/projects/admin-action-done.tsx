@@ -1,4 +1,4 @@
-import { type AdminActionView, APPROVABLE_KIND_LABELS } from "@sfly/schema";
+import type { AdminActionView } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { MemberText, UntrustedText } from "#/components/untrusted-text";
@@ -16,19 +16,9 @@ const SCENARIO_SETTING_LABEL = {
 	focus_items: "关注项",
 } as const;
 
-/** 处理之后待批准的操作的状态：批准的写执行的结果。 */
-const DECIDED_STATUS: Partial<
-	Record<Extract<Done, { kind: "pending_operation_decided" }>["status"], string>
-> = {
-	succeeded: "，执行成功",
-	failed: "，执行失败",
-	executing: "，正在执行",
-	void: "，已作废",
-};
-
 /**
  * 「平台管理员的操作」里「做了什么」的一句话（#1089、#1119）：写下时算好的种类和对象。成员写的名字（项目名、场景名、预设名、
- * 密钥名、令牌名、机器人名、包名）按字段表、登录名、Agent 名、会话标题按单行的不可信文字显示；场景、运行、会话链到它的页面。
+ * 密钥名、令牌名、机器人名、包名）按字段表、登录名、Agent 名按单行的不可信文字显示；场景、运行链到它的页面。
  */
 export function DoneText({ project, done }: { project: string; done: Done }): ReactNode {
 	const login = (name: string) => <UntrustedText text={name} mode="line" />;
@@ -53,15 +43,6 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 		<>
 			运行预设「
 			<MemberText field="preset.name" text={name} />」
-		</>
-	);
-	const session = (id: string, title: string) => (
-		<>
-			会话「
-			<Link to="/p/$project/sessions/$id" params={{ project, id }} className={LINK}>
-				{login(title)}
-			</Link>
-			」
 		</>
 	);
 	const run = (id: string, text: string) => (
@@ -113,13 +94,6 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 			return (
 				<>
 					移除了成员 {login(done.login_name)}（原来是{role(done.role)}）
-				</>
-			);
-		case "workbench_registered":
-			return (
-				<>
-					把 {agent(done.agent)} 登记为项目的工作台
-					{done.previous !== null && <>（原来是 {agent(done.previous)}）</>}
 				</>
 			);
 		case "secret_set":
@@ -293,57 +267,6 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 					<span className="font-mono">
 						<MemberText field="package.name" text={done.name} /> {login(done.version)}
 					</span>
-				</>
-			);
-		// ---- 会话 ----
-		case "session_created":
-			return <>建了{session(done.session_id, done.title)}</>;
-		case "session_project_secrets_changed":
-			return (
-				<>
-					让{session(done.session_id, done.title)}
-					{done.use_project_secrets ? "联调时可以使用项目密钥" : "联调时不再使用项目密钥"}
-				</>
-			);
-		case "session_message_sent":
-			return <>在{session(done.session_id, done.title)}里说了一句话</>;
-		case "session_stopped":
-			return <>停止了{session(done.session_id, done.title)}正在做的一轮</>;
-		case "session_ended":
-			return <>结束了{session(done.session_id, done.title)}</>;
-		case "session_grants_replaced":
-			return <>改了{session(done.session_id, done.title)}的勾选</>;
-		case "session_grant_changed":
-			return (
-				<>
-					在{session(done.session_id, done.title)}的勾选里{done.added ? "勾上了" : "去掉了"}
-					{done.grant === "scenarios" ? (
-						<>
-							场景「
-							<MemberText field="scenario.name" text={done.item_name} />」
-						</>
-					) : done.grant === "feishu_bots" ? (
-						bot(done.item_name)
-					) : (
-						<> {agent(done.item_name)}</>
-					)}
-				</>
-			);
-		case "session_build_registered":
-			return (
-				<>
-					在{session(done.session_id, done.title)}下登记了会话构建{" "}
-					<span className="font-mono">
-						<MemberText field="package.name" text={done.name} /> {login(done.version)}
-					</span>
-				</>
-			);
-		case "pending_operation_decided":
-			return (
-				<>
-					{done.approved ? "批准了" : "拒绝了"}
-					{session(done.session_id, done.title)}的一条待批准的操作（
-					{APPROVABLE_KIND_LABELS[done.operation]}）{done.approved && DECIDED_STATUS[done.status]}
 				</>
 			);
 	}

@@ -8,7 +8,7 @@ import type { ProjectId } from "../projects/project-id.js";
  * - `logins`：这个用户的登录（`only` 只这一个，`except` 除了这一个）；
  * - `token`：这一个令牌（个人令牌、项目令牌）；
  * - `membership`：这个用户在这个项目里什么都读不了了（被移出项目，又不是平台管理员，#499）：他在这个项目里打开的流，
- *   不论用的是登录、个人令牌还是他发起的会话的令牌。
+ *   不论用的是登录还是个人令牌。
  */
 export type Revocation =
 	| { type: "user"; userId: string }

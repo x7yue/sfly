@@ -60,7 +60,7 @@ describe("契约里全部接口的声明", () => {
 
 	it("GET 都是只读，DELETE 都声明 removes，非 GET 的只读接口都登记了写什么", () => {
 		// 下游按「所有 GET 都没有副作用」判断（登录 Cookie 只对有副作用的方法做来源校验），
-		// 按「DELETE 与归档用 removes 标出」判断助手的会话能不能做；这些前提不靠约定。
+		// 按「DELETE 与归档用 removes 标出」判断一个接口删掉了什么；这些前提不靠约定。
 		const gets = httpContract.filter((def) => def.method === "GET");
 		expect(gets.length).toBeGreaterThan(40);
 		expect(gets.filter((def) => def.effect !== "read").map((d) => d.path)).toEqual([]);
@@ -122,7 +122,6 @@ describe("契约里全部接口的声明", () => {
 		expect(creating.sort()).toEqual([
 			"POST /orchestrations/:id/copy",
 			"POST /orchestrations/:id/runs",
-			"POST /sessions/:id/builds",
 		]);
 	});
 
@@ -396,11 +395,11 @@ describe("写得不对的声明：检查给出具体的问题", () => {
 			problems(broken({ resource: collection, path: "/things/:project", params: project }))[0],
 		).toContain("路径里有参数");
 		// 用 { params: "project" } 定位项目本身（以后的资源类别 project）：不是用 ID 定位的类别照旧可以；
-		// 用 ID 定位的类别（场景、运行、任务、会话）在这类路径上只接受 collection，写 { params: "project" } 也拒绝。
+		// 用 ID 定位的类别（场景、运行、任务）在这类路径上只接受 collection，写 { params: "project" } 也拒绝。
 		expect(
 			problems(broken({ resource: { kind: "package", target: { params: "project" } }, ...scoped })),
 		).toEqual([]);
-		for (const kind of ["scenario", "run", "task", "session"] as const) {
+		for (const kind of ["scenario", "run", "task"] as const) {
 			const found = problems(
 				broken({ resource: { kind, target: { params: "project" } }, ...scoped }),
 			);
@@ -415,8 +414,8 @@ describe("写得不对的声明：检查给出具体的问题", () => {
 			path: "/projects/:project/things/:id",
 			params: project.extend({ id: z.string() }),
 		};
-		// 用 ID 定位的类别（场景、运行、任务、会话）：不管写 { params: "project" } 还是 { params: "id" }，路径都不该带项目。
-		for (const kind of ["scenario", "run", "task", "session"] as const) {
+		// 用 ID 定位的类别（场景、运行、任务）：不管写 { params: "project" } 还是 { params: "id" }，路径都不该带项目。
+		for (const kind of ["scenario", "run", "task"] as const) {
 			for (const params of ["project", "id"]) {
 				const found = problems(broken({ resource: { kind, target: { params } }, ...withId }));
 				expect(found, `${kind} ${params}`).toHaveLength(1);
@@ -454,9 +453,7 @@ describe("写得不对的声明：检查给出具体的问题", () => {
 		).toEqual([]);
 		// 路径不带项目的（按 ID 定位）照旧：第一个参数就是定位用的。
 		expect(
-			problems(
-				broken({ resource: { kind: "session", target: { params: "id" } }, path: "/sessions/:id" }),
-			),
+			problems(broken({ resource: { kind: "run", target: { params: "id" } }, path: "/runs/:id" })),
 		).toEqual([]);
 	});
 
@@ -491,7 +488,7 @@ describe("写得不对的声明：检查给出具体的问题", () => {
 
 	it("/projects/:project/… 下用 ID 定位的类别写成 { query }、{ body } 也不行：只接受 collection；按名字定位的类别和路径不带项目的不受影响", () => {
 		const project = z.object({ project: z.string() });
-		for (const kind of ["scenario", "run", "task", "session"] as const) {
+		for (const kind of ["scenario", "run", "task"] as const) {
 			// 路径只有 :project（列表和新建）：写 { body } 定位——访问检查只按路径里的项目查，不核对 body 里的 ID。
 			const byBody = problems(
 				broken({
@@ -550,7 +547,7 @@ describe("写得不对的声明：检查给出具体的问题", () => {
 					path: "/things",
 					params: undefined,
 					query: z.object({ id: z.string() }),
-					resource: { kind: "session", target: { query: "id" } },
+					resource: { kind: "run", target: { query: "id" } },
 				}),
 			),
 		).toEqual([]);

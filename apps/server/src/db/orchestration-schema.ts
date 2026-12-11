@@ -1,12 +1,11 @@
 // 场景、运行预设和场景版本（db/schema.ts 汇总所有表）。
 import type { FocusItemInput, RunNotificationTrigger } from "@sfly/schema";
 import { sql } from "drizzle-orm";
-import { check, index, integer, jsonb, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { check, integer, jsonb, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
 import type { ProjectId } from "../projects/project-id.js";
 
 import { orchestrationDocument, timestamptz } from "./columns.js";
 import { projects, users } from "./identity-schema.js";
-import { sessions } from "./session-schema.js";
 
 /**
  * 关注项最后一次修改的记录（`orchestrations.focus_edit`）：谁、什么时候（控制面时间，ISO 8601）、一句话说明，
@@ -65,17 +64,10 @@ export const orchestrations = pgTable(
 		focusItems: jsonb("focus_items").$type<FocusItemInput[]>().notNull().default([]),
 		/** 关注项最后一次修改；从没改过时为空。 */
 		focusEdit: jsonb("focus_edit").$type<StoredFocusEdit>(),
-		/**
-		 * 建这个场景的会话（#495）：会话令牌新建或复制出来的场景记下它，依据是请求带的会话令牌。会话能改、能归档自己建的场景
-		 * （不用勾选），场景列表按它筛选（技能找「这个会话的联调副本」）。不是会话建的为空；会话删除时置空。
-		 */
-		sessionId: uuid("session_id").references(() => sessions.id, { onDelete: "set null" }),
 	},
 	(t) => [
 		// 给 `runs` 的组合外键（运行的项目恒等于它的场景的项目）当目标；`id` 已经是主键，这条约束只为了让外键有可引用的唯一组合。
 		unique("orchestrations_id_project").on(t.id, t.projectId),
-		// 按会话找它建的场景（场景列表的 `session_id` 筛选），删会话时数据库也按它找要置空的行。
-		index("orchestrations_session").on(t.sessionId).where(sql`${t.sessionId} is not null`),
 		// 运行通知的触发条件只有这两个值（#446 去掉了 always）：库里不能有认不出的值，运行结束时就不会读到它。
 		check(
 			"orchestrations_run_notify_trigger",
@@ -129,16 +121,7 @@ export const orchestrationVersions = pgTable(
 		authorVia: text("author_via"),
 		/** 经哪个令牌保存（令牌的名称，ADR 0029「经 …」）；用登录 Cookie 保存的为空。是可信的，和上面不经校验的标注分开记。 */
 		authorToken: text("author_token"),
-		/**
-		 * 经哪个会话保存（ADR 0027、0029「经 …」）：依据是请求带的会话令牌，不是模型在对话里怎么说，
-		 * 也不是可以伪造的 `x-sfly-client` 标注。不是会话保存的为空。
-		 */
-		sessionId: uuid("session_id").references(() => sessions.id, { onDelete: "set null" }),
 		createdAt: timestamptz("created_at").notNull(),
 	},
-	(t) => [
-		unique("orchestration_versions_number").on(t.orchestrationId, t.number),
-		// 删会话时数据库按它找引用它的版本（置空）：没有索引就要顺序扫整张表。
-		index("orchestration_versions_session").on(t.sessionId).where(sql`${t.sessionId} is not null`),
-	],
+	(t) => [unique("orchestration_versions_number").on(t.orchestrationId, t.number)],
 );

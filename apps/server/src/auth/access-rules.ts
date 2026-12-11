@@ -9,14 +9,14 @@ import type { z } from "zod";
  * - `none`：不属于项目（`system`：健康检查、文档、SDK 与 Agent 二进制、安装脚本、API 客户端安装包、Python 索引），不需要凭据；
  * - `account`：账号类接口（登录、登出、当前用户、改密码、管理账号），不属于项目，不走范围表：认哪种凭据看 {@link ACCOUNT_ROUTES}；
  * - `path`：路径带项目（列表与新建，以及按名字定位的 Agent、节点包、飞书机器人，#488）：取路径里的 `:project`；
- * - `scenario`、`run`、`task`、`session`：经场景、运行、任务或会话（按 ID 定位，路径里不带项目）：项目是那个资源所在的项目
+ * - `scenario`、`run`、`task`：经场景、运行或任务（按 ID 定位，路径里不带项目）：项目是那个资源所在的项目
  *   （任务经它所属的运行）。`param` 是路径里 ID 的参数名。
  */
 export type ProjectLocator =
 	| { from: "none" }
 	| { from: "account" }
 	| { from: "path"; param: typeof PROJECT_PARAM }
-	| { from: "scenario" | "run" | "task" | "session"; param: string };
+	| { from: "scenario" | "run" | "task"; param: string };
 
 /**
  * 接口的项目怎么得出；认不出时返回 undefined（`checkAccessRules` 在启动时拒绝，访问检查不会走到这里）。
@@ -32,9 +32,6 @@ export function locatorOf(
 			return { from: "none" };
 		case "account":
 			return { from: "account" };
-		case "session_build":
-			// 会话构建没有自己定位的接口：登记和列出都定位到会话（`resource.kind` 是 session，`creates: "session_build"`）。
-			return undefined;
 		case "project":
 			// 项目本身和项目的管理面：项目就是路径里的 `:project`，没有别的得出方式。
 			return pathParamNames(def.path).includes(PROJECT_PARAM)
@@ -43,7 +40,6 @@ export function locatorOf(
 		case "scenario":
 		case "run":
 		case "task":
-		case "session":
 		case "package":
 		case "agent":
 		case "dev_agent":
@@ -54,10 +50,10 @@ export function locatorOf(
 	}
 }
 
-/** 属于项目的资源类别（场景、运行、任务、会话、节点包、Agent、飞书机器人）：路径带项目、列表与新建、按名字或按 ID 定位。 */
+/** 属于项目的资源类别（场景、运行、任务、节点包、Agent、飞书机器人）：路径带项目、列表与新建、按名字或按 ID 定位。 */
 function locatorOfScoped(
 	def: Pick<RouteDef, "path"> & { query?: z.ZodType | undefined },
-	kind: "scenario" | "run" | "task" | "session" | "package" | "agent" | "dev_agent" | "feishu_bot",
+	kind: "scenario" | "run" | "task" | "package" | "agent" | "dev_agent" | "feishu_bot",
 	target: ResourceTarget,
 ): ProjectLocator | undefined {
 	// 列表、新建、上传和按名字定位的，路径一定带 `:project`（契约检查 `checkProjectInPath` 保证）；按 ID 定位的一定不带。
@@ -90,7 +86,7 @@ export function exhaustive(value: never): never {
  * - `platform_admin`：只认平台管理员的登录 Cookie（管理账号）；不是平台管理员是 403；
  * - `platform_admin_or_personal`：平台管理员的登录 Cookie 或他的个人令牌（建项目，#499）；不是平台管理员是 403，别的凭据是 403；
  * - `login_or_personal`：登录 Cookie 或个人令牌（列出自己的令牌、我能进的项目；吊销自己的令牌：个人令牌只能吊销它自己，由处理函数核对）；
- *   不带凭据是 401，别的凭据（项目令牌、会话令牌…）是 403；
+ *   不带凭据是 401，别的凭据（项目令牌、任务凭据…）是 403；
  * - `login_or_password`：签发个人令牌：登录 Cookie，或者请求体里的账号密码（`sfly login` 换令牌，由处理函数验证）；
  *   带了令牌（任何一种）是 403：令牌不能签发令牌。
  *
@@ -165,7 +161,7 @@ export const PERSONAL_TOKEN_NOT_ADMIN =
 /**
  * 被停用的用户仍然可以用自己的凭据做的事：吊销自己的凭据（#578）。停用是可撤回的暂停，不是作废：停用期间他的登录和个人令牌对
  * 别的接口都拒绝；要是连吊销也拒绝，想登出的人（脚本里的 `sfly logout`、停用之前开着的页面）吊销不了，启用之后这些凭据又能用了。
- * 所以这几个接口在停用期间也认他自己的登录 Cookie 和个人令牌（别的凭据——会话令牌、项目令牌……——不认，所有者被停用的照旧 401）：
+ * 所以这几个接口在停用期间也认他自己的登录 Cookie 和个人令牌（别的凭据——项目令牌、任务凭据……——不认，所有者被停用的照旧 401）：
  * 注销全部登录、吊销个人令牌（登录可以吊销自己名下的任何一个，个人令牌只能吊销它自己，处理函数核对，停用期间也一样）；
  * `POST /auth/logout` 本来就认任何 Cookie（上面 `logout`），停用的用户的登录同样在内。这是账号类接口表之外的一条例外，放在同一处检查。
  * 不续期（不顺延登录的空闲期限、不写令牌的最后使用时间）：停用期间的凭据是只出不进的。
@@ -192,11 +188,7 @@ const CREDENTIAL_REQUIRED =
 	"需要登录或令牌：命令行运行 `sfly login`（脚本里设环境变量 SFLY_API_TOKEN），控制台先登录，API 客户端在 `token` 里给个人令牌或项目令牌（请求头 `Authorization: Bearer <令牌>`）";
 
 /** 不带凭据时 401 的说明里另有要说的接口。 */
-const CREDENTIAL_REQUIRED_MESSAGES: Readonly<Record<string, string>> = {
-	"POST /projects/:project/sessions":
-		"建会话需要登录的用户：先登录控制台，或者在命令行运行 `sfly login`，再带上登录 Cookie 或个人令牌" +
-		"（`Authorization: Bearer <个人令牌>`）；不带凭据、项目令牌、会话令牌都不行（会话令牌代发起人干活，建会话要有发起人）",
-};
+const CREDENTIAL_REQUIRED_MESSAGES: Readonly<Record<string, string>> = {};
 
 /** 不带凭据时的 401 说明。 */
 export const credentialRequiredMessage = (def: Pick<RouteDef, "method" | "path">): string =>
@@ -209,7 +201,7 @@ export const credentialRequiredMessage = (def: Pick<RouteDef, "method" | "path">
  * - `archive`：下载节点包归档——有一个还没结束的任务派给了一台以旧方式连接的 Agent，节点要的正是这个包的这个版本；
  * - `upload`：上传产物——任务派给了一台以旧方式连接的 Agent，还在上报期内（和产物保存时的判断一样）；
  * - `task_artifacts`：任务里下载产物（旧 SDK 不认识任务凭据）——这次运行里此刻有任务在一台以旧方式连接的 Agent 上执行。
- * 任何一个项目登记了工作台，窗口就关上（`ProjectWorkbench.credentialRequired`）；之后这三条也是 401。
+ * 三条都只在有以旧方式连接的 Agent 手上的任务时才放行。
  */
 export const LEGACY_AGENT_ROUTES = {
 	"GET /projects/:project/packages/:name/versions/:version/archive": "archive",

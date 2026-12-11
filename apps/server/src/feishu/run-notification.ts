@@ -10,7 +10,6 @@ import { eq } from "drizzle-orm";
 import { orchestrations, type RunStatus, runs } from "../db/schema.js";
 import type { RunRow, Step } from "../engine/step.js";
 import { readNodeError, readRuns } from "../runs/run-read.js";
-import { sessionNotifyProblem } from "../sessions/session-notify.js";
 import { registeredBots } from "./bot-checks.js";
 import type { NewFeishuMessage } from "./feishu-queue.js";
 import {
@@ -200,12 +199,6 @@ export async function prepareRunNotification(
 	if (!(await registeredBots(step.tx, run.projectId, [bot])).has(bot)) {
 		// 「未发送：机器人已删除」是规格定下的说法（运行抽屉写成「「<机器人>」机器人已删除」），不用任务日志里的整句。
 		await record("机器人已删除");
-		return undefined;
-	}
-	// 会话触发的运行只往会话此刻勾选了的机器人发，发起人此刻还要有「运行」范围（#495）。
-	const refused = await sessionNotifyProblem(step.tx, run, bot);
-	if (refused) {
-		await record(refused.notSent);
 		return undefined;
 	}
 	const card = runNotificationCard({

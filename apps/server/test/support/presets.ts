@@ -1,4 +1,4 @@
-import { type PresetView, presetsApi, settledSchema } from "@sfly/schema";
+import { type PresetView, presetsApi } from "@sfly/schema";
 import pg from "pg";
 import { expect } from "vitest";
 import type { ApiClient } from "./api-client.js";
@@ -63,7 +63,7 @@ export async function createPresetOk(
 ): Promise<PresetView> {
 	const res = await createPreset(api, orchestrationId, body, nickname);
 	expect(res.status, await res.clone().text()).toBe(201);
-	return settledSchema(presetsApi.create.response).parse(await res.json());
+	return presetsApi.create.response.parse(await res.json());
 }
 
 /**
@@ -113,7 +113,7 @@ export async function updatePresetOk(
 ): Promise<PresetView> {
 	const res = await updatePreset(api, orchestrationId, presetId, body, nickname);
 	expect(res.status, await res.clone().text()).toBe(200);
-	return settledSchema(presetsApi.update.response).parse(await res.json());
+	return presetsApi.update.response.parse(await res.json());
 }
 
 /** 复制运行预设，`name` 是新预设的名称。 */
@@ -141,7 +141,7 @@ export async function copyPresetOk(
 ): Promise<PresetView> {
 	const res = await copyPreset(api, orchestrationId, presetId, name, nickname);
 	expect(res.status, await res.clone().text()).toBe(201);
-	return settledSchema(presetsApi.copy.response).parse(await res.json());
+	return presetsApi.copy.response.parse(await res.json());
 }
 
 /** 删除运行预设。 */

@@ -21,27 +21,9 @@ export const ALLOW: readonly AllowEntry[] = [
 		count: 1,
 	},
 	{
-		file: "apps/server/src/sessions/live-state.ts",
-		rule: "C",
-		text: "new RegExp(`^[A-Za-z0-9_-]{1,${FRAGMENT_MAX}}`)",
-		count: 1,
-	},
-	{
-		file: "apps/server/src/sessions/session-tokens.ts",
-		rule: "C",
-		text: 'new RegExp(`${TOKEN_PREFIXES.session}[A-Za-z0-9_-]+`, "g")',
-		count: 1,
-	},
-	{
 		file: "apps/web/src/feishu-bots/test-result.ts",
 		rule: "C",
 		text: "new RegExp(`错误码 ${code}(?!\\\\d)`)",
-		count: 1,
-	},
-	{
-		file: "apps/web/src/lib/terminal-text.ts",
-		rule: "C",
-		text: 'new RegExp( [ `(?:\\\\u001b\\\\]|\\\\u009d)[^${STOP}\\\\u0007]{0,${STRING_BODY_MAX}}?(?:\\\\u0007|${ST})`, `(?:\\\\u001b[PX^_]|[\\\\u0090\\\\u0098\\\\u009e\\\\u009f])${STRING_BODY}${ST}`, "(?:\\\\u001b\\\\[|\\\\u009b)[\\\\u0030-\\\\u003f]*[\\\\u0020-\\\\u002f]*[\\\\u0040-\\\\u007e]", "\\\\u001b(?:\\\\[[\\\\u0030-\\\\u003f]*[\\\\u0020-\\\\u002f]*)?$", `(?:\\\\u001b[\\\\]PX^_]|[\\\\u009d\\\\u0090\\\\u0098\\\\u009e\\\\u009f])[^\\\\n${STOP}\\\\u0007]*$`, "\\\\u001b[\\\\u0020-\\\\u002f]*[\\\\u0030-\\\\u004f\\\\u0051-\\\\u0057\\\\u0059\\\\u005a\\\\u005c\\\\u0060-\\\\u007e]", ].join("|"), "g", )',
 		count: 1,
 	},
 	{
@@ -87,7 +69,6 @@ export const ALLOW: readonly AllowEntry[] = [
 		count: 1,
 	},
 	{ file: "packages/orchestration/src/resolve.ts", rule: "RT", text: '"__proto__"', count: 1 },
-	{ file: "packages/schema/src/assistant-protocol.ts", rule: "RT", text: '"__proto__"', count: 2 },
 	{
 		file: "packages/schema/src/orchestration-document.ts",
 		rule: "RT",
@@ -96,7 +77,6 @@ export const ALLOW: readonly AllowEntry[] = [
 	},
 	{ file: "packages/schema/src/package-metadata.ts", rule: "RT", text: '"__proto__"', count: 1 },
 	{ file: "packages/schema/src/utf8-bytes.ts", rule: "RG", text: "globalThis", count: 1 },
-	{ file: "apps/assistant/src/extension/extension.ts", rule: "RR", text: "Reflect", count: 1 },
 	{
 		file: "apps/server/src/auth/scoped-access.ts",
 		rule: "RE",
@@ -157,16 +137,10 @@ export const ALLOW: readonly AllowEntry[] = [
 		count: 1,
 	},
 	{
-		file: "apps/web/src/routes/p/$project/_shell/sessions/index.tsx",
+		file: "apps/web/src/routes/p/$project/_shell/dashboard.tsx",
 		rule: "RM3",
 		text: "location.search",
 		count: 1,
-	},
-	{
-		file: "apps/web/src/sessions/GrantPicker.tsx",
-		rule: "RM3",
-		text: "SESSION.grants.search",
-		count: 2,
 	},
 	{
 		file: "apps/server/src/control-plane.ts",
@@ -184,26 +158,6 @@ export const ALLOW: readonly AllowEntry[] = [
 		file: "apps/server/src/http/sdk-routes.ts",
 		rule: "RM4",
 		text: "deps.mirrors.githubRelease?.replace",
-		count: 1,
-	},
-	{ file: "apps/server/src/runs/workbench-secrets.ts", rule: "RM4", text: "path?.match", count: 1 },
-	{
-		file: "apps/assistant/src/redact.ts",
-		rule: "RM5",
-		text: "head.replace(shape, replacement)",
-		count: 1,
-	},
-	{ file: "apps/assistant/src/redact.ts", rule: "RM5", text: "out.split(form)", count: 1 },
-	{
-		file: "apps/assistant/src/session-util.ts",
-		rule: "RM5",
-		text: 'value .replaceAll(String.fromCharCode(0), "␀")',
-		count: 1,
-	},
-	{
-		file: "apps/assistant/src/skills.ts",
-		rule: "RM5",
-		text: "relative(skillsDir, path).split(sep)",
 		count: 1,
 	},
 	{

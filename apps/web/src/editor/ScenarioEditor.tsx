@@ -97,7 +97,6 @@ import {
 	useRegisteredAgents,
 	useRegisteredBots,
 } from "./catalog";
-import { EditingSessionsBanner } from "./EditingSessionsBanner";
 import {
 	EditorDockTools,
 	type EditorMode,
@@ -784,7 +783,6 @@ function Editor({
 							onReload={onReload}
 						/>
 						<div className="absolute top-15.5 left-3 z-10 flex max-w-[560px] flex-col gap-2">
-							<EditingSessionsBanner sessions={orchestration.editing_sessions} />
 							<RemovedNodesBanner doc={doc} onLocate={locate} />
 							<DraftBanner
 								orchestration={orchestration}

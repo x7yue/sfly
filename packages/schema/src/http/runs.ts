@@ -1,7 +1,5 @@
 import { z } from "zod";
 import { ParamType, STORED_NODE_KINDS } from "../orchestration-document.js";
-import { orPending } from "../pending-operations.js";
-import { SessionRef } from "../sessions.js";
 import { CurrentAction } from "./actions.js";
 import { ClockOffsetView } from "./clock-offset.js";
 import { download, endpoint, stream, Timestamp } from "./contract.js";
@@ -235,8 +233,7 @@ export const ChainRunView = z.object({
 
 /**
  * 运行通知的状态（GLOSSARY「运行通知」）：队列里的消息是排队中、已送达、失败、已丢弃（机器人被删除）；
- * 运行结束时机器人已不存在的，没有进队列，是未发送；会话触发的运行里机器人不在会话的勾选里、或会话的发起人此刻没有「运行」范围（#495），
- * 同样没有进队列，是未发送。只有场景设置里选了机器人、而且满足触发条件的运行才有。
+ * 运行结束时机器人已不存在的，没有进队列，是未发送。只有场景设置里选了机器人、而且满足触发条件的运行才有。
  */
 export const RunNotificationState = z.object({
 	status: z.enum(["queued", "delivered", "failed", "discarded", "not_sent"]),
@@ -273,8 +270,6 @@ export const RunView = z.object({
 	triggered_by: z.string(),
 	/** 经哪个 AI 编程助手触发（请求头 `x-sfly-client` 里的 `agent/<名称>`）；没有时为 null。只是标注，不是鉴权。 */
 	triggered_via: z.string().nullable(),
-	/** 经哪个会话触发（会话令牌触发的，#547）；不是会话触发的没有这个字段。 */
-	session: SessionRef.optional(),
 	params: z.record(z.string(), z.unknown()),
 	/** 触发时选用的运行预设；没有用预设时为 null。 */
 	preset: RunPresetView.nullable(),
@@ -301,11 +296,6 @@ export const RunView = z.object({
 	 * 缩短或减少 secret 参数的值之后重新运行。旧版本的控制面没有这个字段，读不到时当作 false。
 	 */
 	secrets_oversize: z.boolean().optional(),
-	/**
-	 * 会话令牌触发、会话没勾选「联调时可以使用项目密钥」的运行（#497）：secret 参数不解析，场景里的默认值、运行预设里的值都当作没有提供，
-	 * 只用触发请求里给的值。在触发时定下，之后改勾选不影响这次运行。旧版本的控制面没有这个字段，读不到时当作 false。
-	 */
-	secrets_withheld: z.boolean().optional(),
 	/** 引用了项目密钥的入口参数（#503）：参数名 → 密钥名（触发请求的 `secret_refs`，或没给值时默认值的 `secret_ref`）；`params` 里是 `******`，派发时取密钥当时的值（重试时拿到新值）；没有引用时是空对象。 */
 	secret_refs: z.record(z.string(), z.string()).optional(),
 	/**
@@ -325,7 +315,6 @@ export const RunSummary = RunView.pick({
 	status: true,
 	triggered_by: true,
 	triggered_via: true,
-	session: true,
 	started_at: true,
 	ended_at: true,
 }).extend({
@@ -416,8 +405,6 @@ export const runsApi = {
 			agents: z.array(PreflightAgent),
 			/**
 			 * 场景的运行预设，按名称排序（与 presetsApi.list 相同），`status` 对照这次检查用的最新版本。
-			 * 读预检的是不解析 secret 参数的会话（没勾选「联调时可以使用项目密钥」）时，按它触发时实际用的值给出：预设里按 secret 对待的值
-			 * 不列出、不固定（请求里可以给它值），`status` 也按去掉之后的值。
 			 */
 			presets: z.array(PresetView),
 		}),
@@ -443,12 +430,6 @@ export const runsApi = {
 	 * （按 JSON 深比较）时 400 `preset_param_locked`（details 是 `{ param, preset }`：参数名和预设名），其他预设参数传相同的值照常触发。预设不存在或不属于这个场景时 404 `preset_not_found`；预设已失效（对照最新版本，见 PresetView 的 `status`）
 	 * 时 409 `preset_invalid`（details 是问题清单，每项 `{ param, reason }`），不产生运行。
 	 *
-	 * 会话令牌触发、会话没勾选「联调时可以使用项目密钥」时不解析 secret 参数（#497）：场景里的默认值、预设里的 secret 值、传给子流程 secret 参数的
-	 * 常量都当作没有提供（预设里的 secret 参数因此可以在 `params` 里给值），缺了必填的 400 `secret_params_withheld`（details 是每个参数一句说明）。
-	 *
-	 * 会话令牌触发时，场景只能用会话勾选了的 Agent（#495）：节点派发到的、「Agent」类型的输入选的（写死的，和按这次参数值取到的）
-	 * 有不在勾选里的 403 `agent_not_granted`（details 是 `{ agents }`，没勾选的 Agent 按名字排，取自 secret 参数的打码），不产生运行；
-	 * 勾选的快照记在运行上，之后改勾选不影响这次运行。
 	 */
 	trigger: endpoint({
 		method: "POST",
@@ -469,13 +450,12 @@ export const runsApi = {
 				/**
 				 * 入口参数引用的项目密钥（#503）：参数名 → 密钥名（`/projects/:project/secrets` 里的名字，按场景所在的项目找）。这次运行用密钥
 				 * 的值，运行里只记引用，派发时取当时的值。同一个参数不能同时出现在 `params` 里；运行预设固定了的参数不能引用（`preset_param_locked`）；
-				 * 没有这个密钥 400 `secret_not_found`；会话没勾选「联调时可以使用项目密钥」时 400 `secret_params_withheld`。
+				 * 没有这个密钥 400 `secret_not_found`。
 				 */
 				secret_refs: z.record(z.string(), z.string()).optional(),
 			})
 			.default({ params: {} }),
-		approvable: "agent",
-		response: orPending(RunView),
+		response: RunView,
 	}),
 	/**
 	 * 一次尝试的输入和输出的全文（打码之后）：运行视图里被省略的那些在这里取（每一次尝试的，不只是最后一次；节点层被省略的
@@ -517,8 +497,7 @@ export const runsApi = {
 		client: true,
 		key: ["runs", "cancel"],
 		params: IdParams,
-		approvable: "cancel_run",
-		response: orPending(RunView),
+		response: RunView,
 	}),
 	/**
 	 * 运行的实时推送（SSE）：连上时和运行或任何节点的状态变化时推送完整的运行视图（`run`），

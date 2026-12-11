@@ -8,8 +8,8 @@ export { SCOPE_LABELS, SCOPES, type Scope };
 /** 每种角色是固定的一组范围（ADR 0029 的范围表）。 */
 export const ROLE_SCOPES = {
 	read_only: ["read"],
-	editor: ["read", "run", "edit", "session_build", "publish"],
-	project_admin: ["read", "run", "edit", "session_build", "publish", "manage"],
+	editor: ["read", "run", "edit", "publish"],
+	project_admin: ["read", "run", "edit", "publish", "manage"],
 } as const satisfies Record<ProjectRole, readonly Scope[]>;
 
 /**
@@ -17,12 +17,6 @@ export const ROLE_SCOPES = {
  * 令牌行里写了 `manage` 也不认（签发令牌的接口不会签出带管理的项目令牌，这里是第二道防线）。
  */
 export const PROJECT_TOKEN_SCOPES: readonly Scope[] = SCOPES.filter((scope) => scope !== "manage");
-
-/**
- * 会话令牌能带的范围：读、运行、编辑、会话构建（ADR 0029 范围表的会话令牌一列）。发布要人批准（#496 之前一律拒绝），
- * 管理不能；令牌行里写了这两个也不认（签发的地方只签这四个，这里是第二道防线）。
- */
-export const SESSION_TOKEN_SCOPES: readonly Scope[] = ["read", "run", "edit", "session_build"];
 
 /** 平台管理员在每个项目里都有项目管理员的权限。 */
 export const PLATFORM_ADMIN_SCOPES: readonly Scope[] = ROLE_SCOPES.project_admin;
@@ -64,14 +58,9 @@ export const SCOPE_TABLE = {
 	package: { write: "publish", humanOnly: false },
 	agent: { write: "manage", humanOnly: false },
 	// 我的开发 Agent（ADR 0029「凭据」）：编辑者在自己的开发机上注册；只认有用户的人的凭据（登录、个人令牌）：
-	// 开发 Agent 的凭据记在这个用户名下，名字里带着他的登录名，没有用户的凭据（项目令牌）和代用户干活的会话令牌不能替他注册。
+	// 开发 Agent 的凭据记在这个用户名下，名字里带着他的登录名，没有用户的凭据（项目令牌）不能替他注册。
 	dev_agent: { write: "edit", humanOnly: true },
 	feishu_bot: { write: "manage", humanOnly: false },
-	// 建会话、对它说话、停止它，都是在驱动对场景的修改（ADR 0029 的范围表没有会话这一行，ADR 0027 补记）；
-	// 而且只有人能做（ADR 0032）：项目令牌（服务账号）和会话令牌不行，会话是一个人和助手的对话，要有发起人。
-	session: { write: "edit", humanOnly: true },
-	// 会话构建（#795）：登记在会话下，要「会话构建」范围；会话令牌能登记到自己的会话（ADR 0029 范围表）。
-	session_build: { write: "session_build", humanOnly: false },
 	system: { write: null, humanOnly: false },
 	// 账号不属于项目，不走范围表：各接口认哪种凭据由 `ACCOUNT_ROUTES`（./access-rules.ts）规定。
 	account: { write: null, humanOnly: false },
@@ -92,7 +81,7 @@ export const MEMBER_READS: ReadonlySet<string> = new Set([
 /**
  * 这个接口的写是不是只有人能做（范围表里的 `humanOnly`，ADR 0032）：在「范围够」之上再加一道「凭据必须是人」——
  * 只有登录的用户和个人令牌（它是用户本人的凭据，命令行和 API 客户端用）算人，别的凭据一律不行（项目令牌是服务账号，
- * 没有用户；会话令牌是助手干活用的；新种类的凭据默认也不行）。`humanOnly` 每一行都要写（布尔），新的资源类别漏写过不了
+ * 没有用户；新种类的凭据默认也不行）。`humanOnly` 每一行都要写（布尔），新的资源类别漏写过不了
  * 类型检查。看的是写落在哪一类上（和范围同一个取法，ADR 0029「一处检查」）：声明了 `creates` 的接口，`resource` 定位到的
  * 那个只被读，看 `creates`；没有声明的看 `resource.kind`。只读不受影响。
  * Agent 凭据和任务凭据走自己的接口清单，不经这里。

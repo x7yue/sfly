@@ -15,7 +15,6 @@ const KINDS = {
 	startup: "启动时的迁移",
 	inTransaction: "在上面某一类的事务里，不单独处理",
 	unbounded: "不另外处理：持有的一方几条语句就结束",
-	noWait: "不等：跳过被占着的行",
 	enqueue: "运行通知入队：次序见 `src/feishu/feishu-queue.ts`",
 } as const;
 type Kind = keyof typeof KINDS;
@@ -38,8 +37,6 @@ const REGISTRY: Record<string, [number, Kind]> = {
 	"metrics/task-metrics.ts": [1, "unbounded"],
 	"orchestrations/orchestration-store.ts": [5, "request"],
 	"packages/package-repository.ts": [2, "request"],
-	"packages/session-builds.ts": [1, "noWait"],
-	"pending-operations/pending-operations.ts": [4, "request"],
 	"presets/preset-store.ts": [2, "request"],
 	"projects/project-members.ts": [2, "request"],
 	"retention/retention.ts": [3, "background"],
@@ -48,10 +45,6 @@ const REGISTRY: Record<string, [number, Kind]> = {
 	"secrets/preset-secret-move.ts": [1, "startup"],
 	"secrets/project-secrets.ts": [2, "request"],
 	"secrets/version-secret-move.ts": [1, "startup"],
-	"sessions/session-events.ts": [1, "unbounded"],
-	"sessions/session-grants.ts": [3, "inTransaction"],
-	"sessions/session-rows.ts": [1, "inTransaction"],
-	"sessions/session-store.ts": [1, "request"],
 };
 
 const LOCK = /\.for\(|pg_advisory_xact_lock|lock table|for update|skip locked/i;
@@ -82,18 +75,12 @@ const REQUEST_SITES: Record<string, Site> = {
 	"orchestrations/orchestration-store.ts::update": "own",
 	"packages/package-repository.ts::rejectEquivalentVersion": { callers: "rejectEquivalentVersion" },
 	"packages/package-repository.ts::rejectNameAcrossPublic": { callers: "rejectNameAcrossPublic" },
-	"pending-operations/pending-operations.ts::#submit": "own",
-	"pending-operations/pending-operations.ts::#finish": {
-		unbounded: "原动作已经生效，结果必须记下",
-	},
-	"pending-operations/pending-operations.ts::#lockPending": { callers: "#lockPending" },
 	"presets/preset-store.ts::findPreset": { callers: "findPreset", only: /lock:\s*true/ },
 	"presets/preset-store.ts::lockedHead": { callers: "lockedHead" },
 	"projects/project-members.ts::rename": "own",
 	"projects/project-members.ts::lockProject": { callers: "lockProject" },
 	"secrets/project-secrets.ts::lockSecrets": { callers: "lockSecrets" },
 	"secrets/project-secrets.ts::delete": "own",
-	"sessions/session-store.ts::setUseProjectSecrets": "own",
 };
 
 /** 共享函数再被别的共享函数调用时，可以继续往上查的函数名（再加限定的话只算符合的调用）。 */
@@ -417,9 +404,7 @@ describe("取得独占的地方都登记过", () => {
 		const unbounded = Object.entries(REQUEST_SITES).filter(
 			([, site]) => typeof site === "object" && "unbounded" in site,
 		);
-		expect(unbounded.map(([key]) => key)).toEqual([
-			"pending-operations/pending-operations.ts::#finish",
-		]);
+		expect(unbounded.map(([key]) => key)).toEqual([]);
 		for (const [key, places] of lockSites(filesOfKind("request"))) {
 			if (REQUEST_SITES[key] === undefined || typeof REQUEST_SITES[key] === "string") continue;
 			if (!("unbounded" in (REQUEST_SITES[key] as object))) continue;

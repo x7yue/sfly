@@ -41,7 +41,7 @@ export function PageHeader({
 	actions,
 }: {
 	title: string;
-	/** 标题是别人写的、不保证内容的文字（会话的标题是第一句话）：方向隔离，看不见的字符写出来。 */
+	/** 标题是别人写的、不保证内容的文字（版本历史里的场景名）：方向隔离，看不见的字符写出来。 */
 	untrustedTitle?: boolean;
 	/** 标题旁的数量（等宽、三级文字）。 */
 	count?: number;

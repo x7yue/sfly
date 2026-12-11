@@ -124,6 +124,6 @@ Agent 一侧「手上的任务」只有一个定义：`Ledger::held`（台账里
 
 它比表里的文件名旧：此后的纯搬动没有移动它——#455 第 3 项把派发、租约从 `engine.ts`、`leases.ts` 搬到 `dispatch-protocol.ts`（函数体只把引擎内部调用换成经 `ChainDriver`），#844 把 `agent/src/lib.rs` 拆成 `handshake.rs`、`runtime.rs`、`main_loop.rs`、`serve.rs`（一行没改）。要和基线比对时，新文件里的同名函数对着基线提交上的 `engine.ts`、`leases.ts`、`lib.rs` 看。
 
-之后核对过、没有移动基线的改动：#492、#638、#719、#436（认身份）、#449、#497、#495、#503（`#prepareAssign` 里多一次只读查询或同一个事务里失败，没有新消息和状态转移）、#505（加 `ReleasedLeftHand` 和三个变异体）、#723、#728（加 `AgentReplaceResult` 和 `replace-fail-to-success`）、#730（保活探测只是又一个 `Disconnect` 来源）、#1020（加 `NoLeaseExpiryWhilePreparing` 和 `lease-expires-while-preparing`）、#862（删除加密副本改到另起事务，只是时机）。每次都没有违例，当前 13 个变异体都被抓到。
+之后核对过、没有移动基线的改动：#492、#638、#719、#436（认身份）、#449、#503（`#prepareAssign` 里多一次只读查询或同一个事务里失败，没有新消息和状态转移）、#505（加 `ReleasedLeftHand` 和三个变异体）、#723、#728（加 `AgentReplaceResult` 和 `replace-fail-to-success`）、#730（保活探测只是又一个 `Disconnect` 来源）、#1020（加 `NoLeaseExpiryWhilePreparing` 和 `lease-expires-while-preparing`）、#862（删除加密副本改到另起事务，只是时机）。每次都没有违例，当前 13 个变异体都被抓到。
 
 扩大范围（比如加第二个节点覆盖 `dispatch` 的槽位计数）时状态数会大幅增长：改完确认 `pnpm verify:dispatch` 没有明显超过两分钟，否则缩小 `MaxAttempt` 或 `MaxInFlight`，并在「范围」里写清楚。

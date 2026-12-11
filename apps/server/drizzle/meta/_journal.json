@@ -192,339 +192,227 @@
       "breakpoints": true
     },
     {
-      "idx": 28,
+      "idx": 27,
       "version": "7",
       "when": 1794762074626,
-      "tag": "0028_log_issues",
+      "tag": "0027_log_issues",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1794780213100,
+      "tag": "0028_action_details",
       "breakpoints": true
     },
     {
       "idx": 29,
       "version": "7",
-      "when": 1794780213100,
-      "tag": "0029_action_details",
+      "when": 1795208903131,
+      "tag": "0029_remove_task_wake_at",
       "breakpoints": true
     },
     {
       "idx": 30,
       "version": "7",
-      "when": 1795208903131,
-      "tag": "0030_remove_task_wake_at",
+      "when": 1795225052753,
+      "tag": "0030_error_location",
       "breakpoints": true
     },
     {
       "idx": 31,
       "version": "7",
-      "when": 1795225052753,
-      "tag": "0031_error_location",
+      "when": 1795226146744,
+      "tag": "0031_users_and_projects",
       "breakpoints": true
     },
     {
       "idx": 32,
       "version": "7",
-      "when": 1795226146744,
-      "tag": "0032_users_and_projects",
+      "when": 1795239416130,
+      "tag": "0032_platform_admin_actions",
       "breakpoints": true
     },
     {
       "idx": 33,
       "version": "7",
-      "when": 1795239416130,
-      "tag": "0033_platform_admin_actions",
+      "when": 1795252390391,
+      "tag": "0033_run_notify_always_to_failed_or_cancelled",
       "breakpoints": true
     },
     {
       "idx": 34,
       "version": "7",
-      "when": 1795252390391,
-      "tag": "0034_run_notify_always_to_failed_or_cancelled",
+      "when": 1795364431330,
+      "tag": "0034_api_tokens_issued_by",
       "breakpoints": true
     },
     {
       "idx": 35,
       "version": "7",
-      "when": 1795330688703,
-      "tag": "0035_sessions",
+      "when": 1795515598072,
+      "tag": "0035_task_credential_agent_credential",
       "breakpoints": true
     },
     {
       "idx": 36,
       "version": "7",
-      "when": 1795349316598,
-      "tag": "0036_session_current_turn",
+      "when": 1795787754968,
+      "tag": "0036_run_vaults",
       "breakpoints": true
     },
     {
       "idx": 37,
       "version": "7",
-      "when": 1795364431330,
-      "tag": "0037_api_tokens_issued_by",
+      "when": 1795822581941,
+      "tag": "0037_std_package_into_public",
       "breakpoints": true
     },
     {
       "idx": 38,
       "version": "7",
-      "when": 1795431779531,
-      "tag": "0038_session_provenance",
+      "when": 1795822728455,
+      "tag": "0038_package_version_conflicts",
       "breakpoints": true
     },
     {
       "idx": 39,
       "version": "7",
-      "when": 1795515598072,
-      "tag": "0039_task_credential_agent_credential",
+      "when": 1795853186113,
+      "tag": "0039_masked_on_write",
       "breakpoints": true
     },
     {
       "idx": 40,
       "version": "7",
-      "when": 1795528996083,
-      "tag": "0040_session_queued_at",
+      "when": 1795858487562,
+      "tag": "0040_attempt_released",
       "breakpoints": true
     },
     {
       "idx": 41,
       "version": "7",
-      "when": 1795696014866,
-      "tag": "0041_session_token_index",
+      "when": 1795884590631,
+      "tag": "0041_preset_secret_marks",
       "breakpoints": true
     },
     {
       "idx": 42,
       "version": "7",
-      "when": 1795726459892,
-      "tag": "0042_session_event_assistant_source",
+      "when": 1795908076889,
+      "tag": "0042_peer_ticket_keys",
       "breakpoints": true
     },
     {
       "idx": 43,
       "version": "7",
-      "when": 1795735574453,
-      "tag": "0043_project_workbench",
+      "when": 1795916321997,
+      "tag": "0043_project_secrets",
       "breakpoints": true
     },
     {
       "idx": 44,
       "version": "7",
-      "when": 1795787754968,
-      "tag": "0044_run_vaults",
+      "when": 1795925059474,
+      "tag": "0044_run_secret_refs",
       "breakpoints": true
     },
     {
       "idx": 45,
       "version": "7",
-      "when": 1795822581941,
-      "tag": "0045_std_package_into_public",
+      "when": 1795925365623,
+      "tag": "0045_preset_secret_refs",
       "breakpoints": true
     },
     {
       "idx": 46,
       "version": "7",
-      "when": 1795822728455,
-      "tag": "0046_package_version_conflicts",
+      "when": 1795940844047,
+      "tag": "0046_packages_per_project",
       "breakpoints": true
     },
     {
       "idx": 47,
       "version": "7",
-      "when": 1795853186113,
-      "tag": "0047_masked_on_write",
+      "when": 1795950668304,
+      "tag": "0047_task_project",
       "breakpoints": true
     },
     {
       "idx": 48,
       "version": "7",
-      "when": 1795858487562,
-      "tag": "0048_attempt_released",
+      "when": 1795953041855,
+      "tag": "0048_feishu_bots_per_project",
       "breakpoints": true
     },
     {
       "idx": 49,
       "version": "7",
-      "when": 1795863680989,
-      "tag": "0049_session_builds",
+      "when": 1795959741487,
+      "tag": "0049_agents_per_project",
       "breakpoints": true
     },
     {
       "idx": 50,
       "version": "7",
-      "when": 1795884590631,
-      "tag": "0050_preset_secret_marks",
+      "when": 1795963392887,
+      "tag": "0050_feishu_webhook_sealed",
       "breakpoints": true
     },
     {
       "idx": 51,
       "version": "7",
-      "when": 1795892230818,
-      "tag": "0051_withhold_secrets",
+      "when": 1795967805777,
+      "tag": "0051_history_releases",
       "breakpoints": true
     },
     {
       "idx": 52,
       "version": "7",
-      "when": 1795908076889,
-      "tag": "0052_peer_ticket_keys",
+      "when": 1796072430609,
+      "tag": "0052_subflow_names",
       "breakpoints": true
     },
     {
       "idx": 53,
       "version": "7",
-      "when": 1795916321997,
-      "tag": "0053_project_secrets",
+      "when": 1796163945225,
+      "tag": "0053_admin_action_done",
       "breakpoints": true
     },
     {
       "idx": 54,
       "version": "7",
-      "when": 1795918040411,
-      "tag": "0054_session_grants",
+      "when": 1796568032732,
+      "tag": "0054_run_quotas",
       "breakpoints": true
     },
     {
       "idx": 55,
       "version": "7",
-      "when": 1795925059474,
-      "tag": "0055_run_secret_refs",
+      "when": 1796582330818,
+      "tag": "0055_run_outputs_bytes",
       "breakpoints": true
     },
     {
       "idx": 56,
       "version": "7",
-      "when": 1795925365623,
-      "tag": "0056_preset_secret_refs",
+      "when": 1796594436120,
+      "tag": "0056_package_published_order",
       "breakpoints": true
     },
     {
       "idx": 57,
       "version": "7",
-      "when": 1795940844047,
-      "tag": "0057_packages_per_project",
+      "when": 1796688317408,
+      "tag": "0057_run_purge_started_at",
       "breakpoints": true
     },
     {
       "idx": 58,
       "version": "7",
-      "when": 1795950668304,
-      "tag": "0058_task_project",
-      "breakpoints": true
-    },
-    {
-      "idx": 59,
-      "version": "7",
-      "when": 1795953041855,
-      "tag": "0059_feishu_bots_per_project",
-      "breakpoints": true
-    },
-    {
-      "idx": 60,
-      "version": "7",
-      "when": 1795955238577,
-      "tag": "0060_granted_agents",
-      "breakpoints": true
-    },
-    {
-      "idx": 61,
-      "version": "7",
-      "when": 1795959741487,
-      "tag": "0061_agents_per_project",
-      "breakpoints": true
-    },
-    {
-      "idx": 62,
-      "version": "7",
-      "when": 1795963392887,
-      "tag": "0062_feishu_webhook_sealed",
-      "breakpoints": true
-    },
-    {
-      "idx": 63,
-      "version": "7",
-      "when": 1795967805777,
-      "tag": "0063_history_releases",
-      "breakpoints": true
-    },
-    {
-      "idx": 64,
-      "version": "7",
-      "when": 1795989251721,
-      "tag": "0064_pending_operations",
-      "breakpoints": true
-    },
-    {
-      "idx": 65,
-      "version": "7",
-      "when": 1795994485283,
-      "tag": "0065_pending_operation_agents",
-      "breakpoints": true
-    },
-    {
-      "idx": 66,
-      "version": "7",
-      "when": 1796006360067,
-      "tag": "0066_pending_operation_summary",
-      "breakpoints": true
-    },
-    {
-      "idx": 67,
-      "version": "7",
-      "when": 1796015372822,
-      "tag": "0067_pending_operation_archives",
-      "breakpoints": true
-    },
-    {
-      "idx": 68,
-      "version": "7",
-      "when": 1796072430609,
-      "tag": "0068_subflow_names",
-      "breakpoints": true
-    },
-    {
-      "idx": 69,
-      "version": "7",
-      "when": 1796163945225,
-      "tag": "0069_admin_action_done",
-      "breakpoints": true
-    },
-    {
-      "idx": 70,
-      "version": "7",
-      "when": 1796305592061,
-      "tag": "0070_session_workdir",
-      "breakpoints": true
-    },
-    {
-      "idx": 71,
-      "version": "7",
-      "when": 1796568032732,
-      "tag": "0071_run_quotas",
-      "breakpoints": true
-    },
-    {
-      "idx": 72,
-      "version": "7",
-      "when": 1796582330818,
-      "tag": "0072_run_outputs_bytes",
-      "breakpoints": true
-    },
-    {
-      "idx": 73,
-      "version": "7",
-      "when": 1796594436120,
-      "tag": "0073_package_published_order",
-      "breakpoints": true
-    },
-    {
-      "idx": 74,
-      "version": "7",
-      "when": 1796688317408,
-      "tag": "0074_run_purge_started_at",
-      "breakpoints": true
-    },
-    {
-      "idx": 75,
-      "version": "7",
       "when": 1796784256074,
-      "tag": "0075_task_run_id",
+      "tag": "0058_task_run_id",
       "breakpoints": true
     }
   ]

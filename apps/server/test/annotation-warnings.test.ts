@@ -1,6 +1,6 @@
 // 注释框的警告（#316，docs/SEMANTICS.md §1.6）：保存时返回、带 annotation_id，只警告，不阻断触发。
 // HTTP API + 真实 PostgreSQL。
-import { orchestrationsApi, settledSchema } from "@sfly/schema";
+import { orchestrationsApi } from "@sfly/schema";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { echo } from "./support/chains.js";
@@ -84,7 +84,7 @@ describe("注释框的警告", () => {
 		expect(res.status, await res.clone().text()).toBe(201);
 		return {
 			id,
-			saved: settledSchema(orchestrationsApi.saveVersion.response).parse(await res.json()),
+			saved: orchestrationsApi.saveVersion.response.parse(await res.json()),
 		};
 	};
 
@@ -97,9 +97,9 @@ describe("注释框的警告", () => {
 		const { id } = await save({ ...baseDocument, annotations });
 		const res = await api.postEmpty(`/orchestrations/${id}/versions/1/restore`);
 		expect(res.status).toBe(201);
-		expect(
-			settledSchema(orchestrationsApi.restoreVersion.response).parse(await res.json()).warnings,
-		).toEqual(EXPECTED);
+		expect(orchestrationsApi.restoreVersion.response.parse(await res.json()).warnings).toEqual(
+			EXPECTED,
+		);
 	});
 
 	it("没有这些问题的注释框没有警告", async () => {

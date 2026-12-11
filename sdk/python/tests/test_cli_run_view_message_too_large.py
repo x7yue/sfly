@@ -30,7 +30,6 @@ VIEW: dict[str, Any] = {
     "cancel": None,
     "run_notification": None,
     "secrets_oversize": False,
-    "secrets_withheld": False,
     "secret_refs": {},
     "late_reports_dropped": 0,
     "chains": [

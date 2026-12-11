@@ -50,7 +50,7 @@ def register(run_sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> No
         "--params JSON 给出，值按入口节点声明的类型转换（string 原样，number 按数字，"
         "boolean 写 true 或 false，json 按 JSON）。总是触发场景的最新版本。"
         "--secret 参数=密钥名 让入口参数引用项目密钥（sfly secret list 列出名字）：运行里只记引用，"
-        "派发时取密钥当时的值；会话令牌触发、会话没勾选「联调时可以使用项目密钥」时不能引用。"
+        "派发时取密钥当时的值。"
         "--preset 按运行预设触发：预设参数取预设保存的值，不用再给；给了不同的值"
         "（secret 预设参数给任何值）控制面拒绝，名称不存在或预设已失效时也报错，都不触发。"
         "不加 --wait 时输出运行 id 和控制台里的运行链接；加 --wait 时一直等到运行结束，"

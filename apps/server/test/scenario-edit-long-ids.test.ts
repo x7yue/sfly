@@ -1,12 +1,8 @@
 // 局部编辑的节点 ID 处理。
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { openDatabase } from "../src/db/database.js";
-import { OrchestrationStore } from "../src/orchestrations/orchestration-store.js";
-import { summarize } from "../src/pending-operations/summary.js";
 import { ApiClient } from "./support/api-client.js";
 import { echo } from "./support/chains.js";
 import { publishPackage } from "./support/package-archive.js";
-import { rendered } from "./support/pending-ops-plane.js";
 import { problem } from "./support/scenario-size.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
@@ -29,17 +25,14 @@ describe("很长的节点 ID", () => {
 	let cp: TestControlPlane;
 	let api: ApiClient;
 	let id: string;
-	let opened: ReturnType<typeof openDatabase>;
 
 	beforeAll(async () => {
 		cp = await startTestControlPlane();
 		api = new ApiClient(cp);
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["out"] });
 		id = await api.orchestrationWith(document, "长 ID");
-		opened = openDatabase(cp.database.url, () => {});
 	});
 	afterAll(async () => {
-		await opened?.close();
 		await cp?.close();
 	});
 
@@ -69,30 +62,5 @@ describe("很长的节点 ID", () => {
 		expect(details.op).toBe("remove_node");
 		expect(details.similar).toEqual([]);
 		expect(details.choices.join("").length).toBeLessThanOrEqual(2048);
-	});
-
-	it("A2", async () => {
-		const started = Date.now();
-		const summary = await summarize(
-			{
-				db: opened.db,
-				orchestrations: new OrchestrationStore({
-					db: opened.db,
-					clock: cp.clock,
-					sessions: cp.current.sessions,
-				}),
-			},
-			{
-				route: "POST /orchestrations/:id/edits",
-				params: { id },
-				body: { operations, base_version: await api.headVersion(id) },
-				sessionId: null,
-			},
-		);
-		expect(Date.now() - started).toBeLessThan(5_000);
-		if (summary === null) throw new Error("没有摘要");
-		const lines = rendered(summary);
-		expect(lines).toContain("按现在的版本这个请求做不成：编辑操作不合法");
-		expect(JSON.stringify(lines).length).toBeLessThan(1_000);
 	});
 });

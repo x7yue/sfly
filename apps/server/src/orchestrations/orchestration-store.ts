@@ -7,7 +7,6 @@ import type {
 	OrchestrationView,
 	RunNotificationChanges,
 	SecretDefaultProblem,
-	SessionRef,
 	StoredOrchestrationDocument,
 	VersionCheckView,
 } from "@sfly/schema";
@@ -23,8 +22,6 @@ import { copiedFocus, focusFields, replaceFocusItems } from "../focus/focus-sett
 import { copyPresets, SecretsGone } from "../presets/preset-store.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { secretNamesIn } from "../secrets/project-secrets.js";
-import { sessionRefs, withSession } from "../sessions/session-ref.js";
-import type { SessionStore } from "../sessions/session-store.js";
 import {
 	type Clearance,
 	DocumentRejected,
@@ -35,7 +32,6 @@ import {
 	stillCurrent,
 	untilFresh,
 } from "./document-size.js";
-import { editingSessions } from "./editing-sessions.js";
 import { readSource } from "./scenario-source.js";
 import { type ErrorLog, newWarnings, versionCheck } from "./version-check.js";
 import { insertVersion, lockRefs, prepareDocument } from "./version-write.js";
@@ -54,8 +50,6 @@ export interface OrchestrationVersionView {
 	author: string;
 	/** 经哪个 AI 编程助手保存；浏览器里保存的为 null。 */
 	author_via: string | null;
-	/** 经哪个会话保存；不是会话保存的没有。 */
-	session?: SessionRef;
 	created_at: string;
 	document: StoredOrchestrationDocument;
 }
@@ -66,8 +60,6 @@ export interface OrchestrationHeadView {
 	number: number;
 	author: string | null;
 	author_via: string | null;
-	/** 最新版本经哪个会话保存（#495）；没有版本、不是会话保存的没有。 */
-	session?: SessionRef;
 	created_at: string | null;
 	document: StoredOrchestrationDocument;
 }
@@ -77,7 +69,6 @@ export interface VersionSummary {
 	number: number;
 	author: string;
 	author_via: string | null;
-	session?: SessionRef;
 	created_at: string;
 }
 
@@ -184,7 +175,7 @@ async function conflict(
 	const head = await versionRow(db, orchestration.id, orchestration.headVersion);
 	return {
 		kind: "conflict",
-		head: head ? toSummary(head, await sessionOfVersion(db, head)) : null,
+		head: head ? toSummary(head) : null,
 	};
 }
 
@@ -196,7 +187,6 @@ export const toBase = (row: OrchestrationRow): OrchestrationBase => ({
 	head_version: row.headVersion,
 	created_at: row.createdAt.toISOString(),
 	archived_at: row.archivedAt ? row.archivedAt.toISOString() : null,
-	session_id: row.sessionId,
 	run_notification: {
 		bot: row.runNotifyBot,
 		trigger: row.runNotifyTrigger,
@@ -215,42 +205,28 @@ const runNotifyColumns = (settings: RunNotificationChanges) => ({
 
 const toSummary = (
 	row: Pick<VersionRow, "number" | "author" | "authorVia" | "createdAt">,
-	session?: SessionRef,
 ): VersionSummary => ({
 	number: row.number,
 	author: row.author,
 	author_via: row.authorVia,
-	...withSession(session),
 	created_at: row.createdAt.toISOString(),
 });
 
-const toVersionView = (row: VersionRow, session?: SessionRef): OrchestrationVersionView => ({
+const toVersionView = (row: VersionRow): OrchestrationVersionView => ({
 	id: row.id,
 	orchestration_id: row.orchestrationId,
 	number: row.number,
 	author: row.author,
 	author_via: row.authorVia,
-	...withSession(session),
 	created_at: row.createdAt.toISOString(),
 	document: row.document,
 });
-
-/** 一个版本上记的会话（会话令牌保存的版本）：会话的 ID 和标题；不是会话保存的为 undefined。 */
-async function sessionOfVersion(db: Db | Tx, row: VersionRow): Promise<SessionRef | undefined> {
-	if (row.sessionId === null) return undefined;
-	return (await sessionRefs(db, [row.sessionId])).get(row.sessionId);
-}
 
 /**
  * 场景与场景版本的存取。版本只追加、不修改。每个场景属于一个项目（ADR 0029）：新建要传项目，按项目取（`getInProject`）
  * 和列最新版本文档（`rawHeadDocuments`）要传项目。按场景 ID 的其余方法不传项目：ID 全库唯一，项目从场景本身得出
  * （契约路由的检查，#489），场景属于哪个项目由检查负责。
  */
-/** 会话令牌的写在提交之后要做的：发布平台记录（交给会话的链，不等它）。 */
-interface AfterCommit {
-	announce: Array<() => void>;
-}
-
 export class OrchestrationStore {
 	readonly #sizer: DocumentSizer;
 
@@ -258,7 +234,6 @@ export class OrchestrationStore {
 		private readonly deps: {
 			db: Db;
 			clock: Clock;
-			sessions: SessionStore;
 			/** 场景文档大小上限的测试注入口。 */
 			size?: SizeHooks;
 		},
@@ -292,14 +267,6 @@ export class OrchestrationStore {
 		return cleared?.kind === "reject" ? this.#sizer.issue(cleared, "save").message : undefined;
 	}
 
-	/** 这份文档恢复为新版本会不会因为大小被拒（待批准摘要用）。 */
-	async exceedsSize(orchestrationId: string, document: object): Promise<boolean> {
-		const cleared = await this.#sizer.clearDocument(document, "restore", () =>
-			this.#headOf(orchestrationId),
-		);
-		return cleared?.kind === "reject";
-	}
-
 	/** 版本冲突时的结果：场景不存在时 not_found。 */
 	async #conflictOf(
 		id: string,
@@ -314,30 +281,6 @@ export class OrchestrationStore {
 	}
 
 	/**
-	 * 会话令牌保存的版本：在记下版本的同一个事务里给会话写一条平台记录（`scenario_version`，#547）。**要放在事务的最后**：
-	 * 先做慢的（场景那一行的锁、版本的写入），最后才给会话那一行加锁、分配序号、写记录，然后提交；事务里不等任何进程里的锁
-	 * （{@link SessionStore.recordPlatform}）。`after.announce` 里放的收尾在事务提交之后调用（推送，不等它）；
-	 * 不是会话保存的什么都不做。
-	 */
-	async #recordForSession(
-		tx: Tx,
-		actor: Actor,
-		scenario: { id: string; name: string },
-		version: number,
-		after: AfterCommit,
-	): Promise<void> {
-		const { sessionId } = actor;
-		if (sessionId === null) return;
-		const event = await this.deps.sessions.recordPlatform(tx, sessionId, {
-			kind: "scenario_version",
-			scenario_id: scenario.id,
-			name: scenario.name,
-			version,
-		});
-		after.announce.push(() => this.deps.sessions.announce(sessionId, event));
-	}
-
-	/**
 	 * 场景视图：基本信息，加上关注项和它们在最新版本里的状态（{@link focusFields}）。
 	 * `db` 必须传：在事务里是 `tx`（事务已经占着一个连接，不能再去连接池里另取一个），不在事务里是 `this.deps.db`。
 	 */
@@ -345,20 +288,12 @@ export class OrchestrationStore {
 		return {
 			...toBase(row),
 			project: row.projectId,
-			editing_sessions: await editingSessions(db, row),
 			...(await focusFields(db, row)),
 		};
 	}
 
-	/**
-	 * 新建场景。会话令牌新建的记下属于这个会话（`actor.sessionId`，#495）：会话能改、能归档它，不用勾选。
-	 */
-	async create(
-		project: ProjectId,
-		name: string,
-		actor: Actor,
-		description = "",
-	): Promise<OrchestrationView> {
+	/** 新建场景。 */
+	async create(project: ProjectId, name: string, description = ""): Promise<OrchestrationView> {
 		const [row] = await this.deps.db
 			.insert(orchestrations)
 			.values({
@@ -367,7 +302,6 @@ export class OrchestrationStore {
 				name,
 				description,
 				createdAt: this.deps.clock.now(),
-				sessionId: actor.sessionId,
 			})
 			.returning();
 		return this.#view(row as OrchestrationRow, this.deps.db);
@@ -515,24 +449,9 @@ export class OrchestrationStore {
 			number: version?.number ?? 0,
 			author: version?.author ?? null,
 			author_via: version?.author_via ?? null,
-			...withSession(version?.session),
 			created_at: version?.created_at ?? null,
 			document: version?.document ?? initialDocument(),
 		};
-	}
-
-	/** 场景的一个版本属于哪个会话（`orchestration_versions.session_id`）；不属于会话、或者没有这个版本时是 null。 */
-	async versionSession(id: string, number: number): Promise<string | null> {
-		const [row] = await this.deps.db
-			.select({ sessionId: orchestrationVersions.sessionId })
-			.from(orchestrationVersions)
-			.where(
-				and(
-					eq(orchestrationVersions.orchestrationId, id),
-					eq(orchestrationVersions.number, number),
-				),
-			);
-		return row?.sessionId ?? null;
 	}
 
 	/**
@@ -545,7 +464,6 @@ export class OrchestrationStore {
 		name: string,
 		actor: Actor,
 	): Promise<OrchestrationView | SecretsGone | DocumentRejected | typeof STALE | undefined> {
-		const pending: AfterCommit = { announce: [] };
 		const copied = await untilFresh(async () => {
 			const read = await readSource(this.deps.db, sourceId);
 			if (!read) return undefined;
@@ -589,8 +507,6 @@ export class OrchestrationStore {
 						runNotifyTitle: source.runNotifyTitle,
 						runNotifyNote: source.runNotifyNote,
 						...copiedFocus(source, actor, now),
-						// 会话令牌复制出来的副本属于这个会话（#495）：会话能改、能归档它，不用勾选。
-						sessionId: actor.sessionId,
 					})
 					.returning();
 				if (head && cleared) {
@@ -606,15 +522,12 @@ export class OrchestrationStore {
 							authorUserId: actor.userId,
 							authorVia: actor.via,
 							authorToken: actor.token,
-							sessionId: actor.sessionId,
 							createdAt: now,
 						},
 						cleared,
 					);
 				}
 				await copyPresets(tx, source.projectId, sourceId, id, actor, now);
-				// 平台记录放在事务的最后（会话那一行的锁是最后拿的一把）。
-				if (head) await this.#recordForSession(tx, actor, { id, name }, 1, pending);
 				return row as OrchestrationRow;
 			}).catch((error: unknown) => {
 				// 源预设引用的密钥刚被删掉（`copyPresets`）、源场景的最新版本不能成为新版本（`insertVersion`）：事务已经回滚，什么都没复制。
@@ -625,7 +538,6 @@ export class OrchestrationStore {
 		if (copied === STALE || copied instanceof SecretsGone || copied instanceof DocumentRejected) {
 			return copied;
 		}
-		for (const announce of pending.announce) announce();
 		return copied && this.#view(copied, this.deps.db);
 	}
 
@@ -692,7 +604,6 @@ export class OrchestrationStore {
 		baseVersion: number,
 		options: { strict?: boolean } = {},
 	): Promise<SaveVersionResult> {
-		const pending: AfterCommit = { announce: [] };
 		const prepared = prepareDocument(document);
 		const result = await untilFresh<SaveVersionResult>(async () => {
 			let cleared: Clearance | undefined;
@@ -748,7 +659,6 @@ export class OrchestrationStore {
 					const check = await versionCheck(
 						tx,
 						orchestration.projectId,
-						actor.sessionId,
 						orchestrationId,
 						prepared.document,
 						before,
@@ -759,14 +669,7 @@ export class OrchestrationStore {
 				}
 				return {
 					kind: "saved",
-					version: await this.#append(
-						tx,
-						orchestration,
-						prepared.document,
-						actor,
-						pending,
-						cleared,
-					),
+					version: await this.#append(tx, orchestration, prepared.document, actor, cleared),
 					previous: before,
 				};
 			}).catch((error: unknown): SaveVersionResult => {
@@ -777,7 +680,6 @@ export class OrchestrationStore {
 		});
 		// 版本冲突：返回现在的最新版本。
 		if (result === STALE) return this.#conflictOf(orchestrationId);
-		if (result.kind === "saved") for (const announce of pending.announce) announce();
 		return result;
 	}
 
@@ -789,8 +691,6 @@ export class OrchestrationStore {
 		orchestrationId: string,
 		document: OrchestrationDocument,
 		baseVersion: number | undefined,
-		/** 检查的人所在的会话：保存出来的版本会属于它（`checkDocument`）。 */
-		session: string | null,
 		/** 给了：警告算不出来时记日志、警告留空（后面还要保存的局部编辑用，见 {@link savedWarnings}）。 */
 		tolerant?: ErrorLog,
 	): Promise<CheckVersionResult> {
@@ -825,7 +725,6 @@ export class OrchestrationStore {
 			check: await versionCheck(
 				this.deps.db,
 				orchestration.projectId,
-				session,
 				orchestrationId,
 				checked,
 				before,
@@ -847,19 +746,12 @@ export class OrchestrationStore {
 				number: orchestrationVersions.number,
 				author: orchestrationVersions.author,
 				authorVia: orchestrationVersions.authorVia,
-				sessionId: orchestrationVersions.sessionId,
 				createdAt: orchestrationVersions.createdAt,
 			})
 			.from(orchestrationVersions)
 			.where(eq(orchestrationVersions.orchestrationId, orchestrationId))
 			.orderBy(desc(orchestrationVersions.number));
-		const refs = await sessionRefs(
-			this.deps.db,
-			rows.map((row) => row.sessionId),
-		);
-		return rows.map((row) =>
-			toSummary(row, row.sessionId === null ? undefined : refs.get(row.sessionId)),
-		);
+		return rows.map((row) => toSummary(row));
 	}
 
 	/**
@@ -877,7 +769,6 @@ export class OrchestrationStore {
 		| typeof STALE
 		| undefined
 	> {
-		const pending: AfterCommit = { announce: [] };
 		const result = await untilFresh(async () => {
 			const source = await versionRow(this.deps.db, orchestrationId, number);
 			if (!source) return undefined;
@@ -901,14 +792,7 @@ export class OrchestrationStore {
 					const previous = await versionRow(tx, orchestrationId, orchestration.headVersion);
 					await lockRefs(tx, orchestration.projectId, source.document);
 					return {
-						version: await this.#append(
-							tx,
-							orchestration,
-							source.document,
-							actor,
-							pending,
-							cleared,
-						),
+						version: await this.#append(tx, orchestration, source.document, actor, cleared),
 						previous: previous?.document,
 					};
 				})
@@ -920,7 +804,6 @@ export class OrchestrationStore {
 			);
 		});
 		if (result === STALE || result instanceof DocumentRejected) return result;
-		if (result) for (const announce of pending.announce) announce();
 		return result;
 	}
 
@@ -930,7 +813,6 @@ export class OrchestrationStore {
 		orchestration: OrchestrationRow,
 		document: StoredOrchestrationDocument,
 		actor: Actor,
-		pending: AfterCommit,
 		cleared: Clearance,
 	): Promise<OrchestrationVersionView> {
 		const number = orchestration.headVersion + 1;
@@ -945,7 +827,6 @@ export class OrchestrationStore {
 				authorUserId: actor.userId,
 				authorVia: actor.via,
 				authorToken: actor.token,
-				sessionId: actor.sessionId,
 				createdAt: this.deps.clock.now(),
 			},
 			cleared,
@@ -954,10 +835,7 @@ export class OrchestrationStore {
 			.update(orchestrations)
 			.set({ headVersion: number })
 			.where(eq(orchestrations.id, orchestration.id));
-		const view = toVersionView(row as VersionRow, await sessionOfVersion(tx, row as VersionRow));
-		// 平台记录放在事务的最后（会话那一行的锁是最后拿的一把）。
-		await this.#recordForSession(tx, actor, orchestration, number, pending);
-		return view;
+		return toVersionView(row as VersionRow);
 	}
 
 	async getVersion(
@@ -965,6 +843,6 @@ export class OrchestrationStore {
 		number: number,
 	): Promise<OrchestrationVersionView | undefined> {
 		const row = await versionRow(this.deps.db, orchestrationId, number);
-		return row && toVersionView(row, await sessionOfVersion(this.deps.db, row));
+		return row && toVersionView(row);
 	}
 }

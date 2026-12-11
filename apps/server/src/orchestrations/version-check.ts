@@ -26,7 +26,7 @@ import { secretRefUnknownWarnings } from "./secret-defaults.js";
  * 一份即将成为（或已经成为）场景新版本的文档的警告，保存、恢复和检查（#424）共用这一处：
  * 文档的静态检查，加上会让运行预设失效的改动，以及 secret 参数的默认值引用了项目里没有的密钥的提醒（只提醒，不阻止保存）。
  * `document` 是新版本的文档、`previous` 是它的上一个版本（第一个版本没有）。
- * `project` 是场景所在的项目：检查里的包、Agent 都只在它的范围里找。`session` 是新版本属于的会话（`checkDocument`）。
+ * `project` 是场景所在的项目：检查里的包、Agent 都只在它的范围里找。
  * `db` 由调用方传：在保存的事务里检查（`strict`）时传事务对象。
  * `secrets` 是项目里有的密钥名，由调用方给：保存的事务里是加锁的结果（`lockRefs`），这个事务里「密钥在不在」只认它；只提示的地方
  * （检查接口、保存之后响应里的警告）用 `secretNamesIn`。
@@ -34,7 +34,6 @@ import { secretRefUnknownWarnings } from "./secret-defaults.js";
 export async function versionWarnings(
 	db: Db | Tx,
 	project: ProjectId,
-	session: string | null,
 	orchestrationId: string,
 	document: StoredOrchestrationDocument,
 	previous: StoredOrchestrationDocument | undefined,
@@ -42,7 +41,7 @@ export async function versionWarnings(
 ): Promise<DocumentWarningView[]> {
 	// 合在一起再限一次：同一个节点上同一种警告逐条列的条数有上限（文档检查那一份已经限过，这里补上另外两类）。
 	return limitWarnings([
-		...(await checkDocument(db, project, document, session)),
+		...(await checkDocument(db, project, document)),
 		...(await presetInvalidatedWarnings(db, orchestrationId, previous, document)),
 		...secretRefUnknownWarnings(document, secrets),
 	]);
@@ -137,14 +136,13 @@ const groupIsExisting = (now: GroupSum | undefined, before: GroupSum | undefined
 async function flagExistingWarnings(
 	db: Db | Tx,
 	project: ProjectId,
-	session: string | null,
 	warnings: readonly DocumentWarningView[],
 	previous: StoredOrchestrationDocument | undefined,
 	secrets: ReadonlySet<string>,
 ): Promise<CheckedWarningView[]> {
 	const before = previous
 		? limitWarnings([
-				...(await checkDocument(db, project, previous, session)),
+				...(await checkDocument(db, project, previous)),
 				...secretRefUnknownWarnings(previous, secrets),
 			])
 		: [];
@@ -177,7 +175,6 @@ async function flagExistingWarnings(
 export async function versionCheck(
 	db: Db | Tx,
 	project: ProjectId,
-	session: string | null,
 	orchestrationId: string,
 	document: StoredOrchestrationDocument,
 	previous: StoredOrchestrationDocument | undefined,
@@ -186,8 +183,7 @@ export async function versionCheck(
 	/** 给了：警告算不出来时按 {@link savedWarnings}（还没保存的那一步）处理。 */
 	tolerant?: ErrorLog,
 ): Promise<VersionCheckView> {
-	const checked = () =>
-		checkedWarnings(db, project, session, orchestrationId, document, previous, secrets);
+	const checked = () => checkedWarnings(db, project, orchestrationId, document, previous, secrets);
 	return {
 		warnings: tolerant ? await savedWarnings(tolerant, checked, "unsaved") : await checked(),
 		diff: versionDiff(diffBase, document),
@@ -198,22 +194,13 @@ export async function versionCheck(
 export async function checkedWarnings(
 	db: Db | Tx,
 	project: ProjectId,
-	session: string | null,
 	orchestrationId: string,
 	document: StoredOrchestrationDocument,
 	previous: StoredOrchestrationDocument | undefined,
 	secrets: ReadonlySet<string>,
 ): Promise<CheckedWarningView[]> {
-	const warnings = await versionWarnings(
-		db,
-		project,
-		session,
-		orchestrationId,
-		document,
-		previous,
-		secrets,
-	);
-	return flagExistingWarnings(db, project, session, warnings, previous, secrets);
+	const warnings = await versionWarnings(db, project, orchestrationId, document, previous, secrets);
+	return flagExistingWarnings(db, project, warnings, previous, secrets);
 }
 
 /** 这次改动新带进来的警告（`strict` 和 `sfly scenario check` 的退出码只看它们）。 */

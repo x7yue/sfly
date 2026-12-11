@@ -1,11 +1,10 @@
 // 控制面真实返回的响应，按契约里这个路由的响应 schema 解析：解析的结果和收到的 JSON 一个字节都不差。
-// 覆盖场景文档、节点包和节点类型、运行的指标目录、待批准操作的摘要这几类响应。
+// 覆盖场景文档、节点包和节点类型、运行的指标目录这几类响应。
 import { httpContract, type RouteDef } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { type AssignedTask, FakeAgent } from "./support/fake-agent.js";
 import { nodePackageArchive, publishInit, publishPackage } from "./support/package-archive.js";
-import { pendingOpsPlane } from "./support/pending-ops-plane.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 /** 收到的响应文本按契约里这个路由的响应 schema 解析，返回（原始 JSON，解析结果）。 */
@@ -23,8 +22,6 @@ interface Body {
 	metrics: unknown[];
 	charts: { title: string; default: unknown }[];
 	nodes: { metrics: unknown[]; charts: { title: string; default: unknown }[] }[];
-	operations: { summary: { state: string } }[];
-	summary: { state: string };
 }
 
 /** 响应和按 schema 解析的结果一样。 */
@@ -212,28 +209,5 @@ describe("响应：解析后和收到的一样", () => {
 			);
 			expect(catalog.nodes[0]?.charts.every((c) => typeof c.default === "boolean")).toBe(true);
 		});
-	});
-});
-
-describe("响应：待批准操作的摘要", () => {
-	const plane = pendingOpsPlane();
-
-	it("列表和单条的摘要解析后和收到的一样", async () => {
-		const { sessionWithToken, scenarioIn, submitSave, send } = plane;
-		const { sessionId, token } = await sessionWithToken();
-		const id = await scenarioIn();
-		const operation = await submitSave(token, id, 1, "b");
-		const list = expectRoundtrip(
-			"GET",
-			"/sessions/:id/operations",
-			await (await send("GET", `/sessions/${sessionId}/operations`, token)).text(),
-		);
-		expect(list.operations[0]?.summary.state).toBe("computed");
-		const one = expectRoundtrip(
-			"GET",
-			"/sessions/:id/operations/:operation",
-			await (await send("GET", `/sessions/${sessionId}/operations/${operation.id}`, token)).text(),
-		);
-		expect(one.summary.state).toBe("computed");
 	});
 });
