@@ -1,6 +1,6 @@
 {
-  "id": "7f1ea567-e70e-4191-b698-83ee8baa6692",
-  "prevId": "b20c2ee1-51ca-4dcb-a4c7-fa8d1e20d32c",
+  "id": "373c84df-98fa-46d4-ad7e-7184a3402618",
+  "prevId": "f79712f8-b8d0-44c6-8d70-3db5d6cfa54d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -281,12 +281,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "task_id": {
           "name": "task_id",
           "type": "uuid",
@@ -436,21 +430,6 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
-        },
-        "api_tokens_session_project_fk": {
-          "name": "api_tokens_session_project_fk",
-          "tableFrom": "api_tokens",
-          "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id",
-            "project_id"
-          ],
-          "columnsTo": [
-            "id",
-            "project_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -467,7 +446,7 @@
       "checkConstraints": {
         "api_tokens_kind": {
           "name": "api_tokens_kind",
-          "value": "\"api_tokens\".\"kind\" in ('personal', 'project', 'session', 'task')"
+          "value": "\"api_tokens\".\"kind\" in ('personal', 'project', 'task')"
         },
         "api_tokens_agent_credential_task": {
           "name": "api_tokens_agent_credential_task",
@@ -475,7 +454,7 @@
         },
         "api_tokens_shape": {
           "name": "api_tokens_shape",
-          "value": "(\"api_tokens\".\"kind\" = 'personal' and \"api_tokens\".\"user_id\" is not null and \"api_tokens\".\"session_id\" is null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'project' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"user_id\" is null and \"api_tokens\".\"session_id\" is null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'session' and \"api_tokens\".\"user_id\" is not null and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"session_id\" is not null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'task' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"task_id\" is not null and \"api_tokens\".\"user_id\" is null and \"api_tokens\".\"session_id\" is null)"
+          "value": "(\"api_tokens\".\"kind\" = 'personal' and \"api_tokens\".\"user_id\" is not null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'project' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"user_id\" is null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'task' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"task_id\" is not null and \"api_tokens\".\"user_id\" is null)"
         }
       },
       "isRLSEnabled": false
@@ -1323,12 +1302,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1336,24 +1309,7 @@
           "notNull": true
         }
       },
-      "indexes": {
-        "orchestration_versions_session": {
-          "name": "orchestration_versions_session",
-          "columns": [
-            {
-              "expression": "session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"orchestration_versions\".\"session_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "orchestration_versions_orchestration_id_orchestrations_id_fk": {
           "name": "orchestration_versions_orchestration_id_orchestrations_id_fk",
@@ -1379,19 +1335,6 @@
             "id"
           ],
           "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "orchestration_versions_session_id_sessions_id_fk": {
-          "name": "orchestration_versions_session_id_sessions_id_fk",
-          "tableFrom": "orchestration_versions",
-          "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -1947,12 +1890,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "params": {
           "name": "params",
           "type": "jsonb",
@@ -2054,6 +1991,20 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "masked_on_write": {
+          "name": "masked_on_write",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "secrets_oversize": {
+          "name": "secrets_oversize",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -2125,22 +2076,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "runs_session": {
-          "name": "runs_session",
-          "columns": [
-            {
-              "expression": "session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"runs\".\"session_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -2168,19 +2103,6 @@
             "id"
           ],
           "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "runs_session_id_sessions_id_fk": {
-          "name": "runs_session_id_sessions_id_fk",
-          "tableFrom": "runs",
-          "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "runs_cancel_requested_by_user_id_users_id_fk": {
@@ -2216,250 +2138,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.session_events": {
-      "name": "session_events",
-      "schema": "",
-      "columns": {
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seq": {
-          "name": "seq",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "type": {
-          "name": "type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payload": {
-          "name": "payload",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "session_events_turn_end": {
-          "name": "session_events_turn_end",
-          "columns": [
-            {
-              "expression": "session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "seq",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"session_events\".\"type\" = 'turn_end'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "session_events_session_id_sessions_id_fk": {
-          "name": "session_events_session_id_sessions_id_fk",
-          "tableFrom": "session_events",
-          "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "session_events_session_id_seq_pk": {
-          "name": "session_events_session_id_seq_pk",
-          "columns": [
-            "session_id",
-            "seq"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "session_events_seq": {
-          "name": "session_events_seq",
-          "value": "\"session_events\".\"seq\" >= 1"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.sessions": {
-      "name": "sessions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by_user_id": {
-          "name": "created_by_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_activity_at": {
-          "name": "last_activity_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "current_turn": {
-          "name": "current_turn",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        }
-      },
-      "indexes": {
-        "sessions_project_activity": {
-          "name": "sessions_project_activity",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "last_activity_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sessions_one_running_per_project": {
-          "name": "sessions_one_running_per_project",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"sessions\".\"status\" = 'running'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "sessions_project_id_projects_id_fk": {
-          "name": "sessions_project_id_projects_id_fk",
-          "tableFrom": "sessions",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "sessions_created_by_user_id_users_id_fk": {
-          "name": "sessions_created_by_user_id_users_id_fk",
-          "tableFrom": "sessions",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "sessions_id_project": {
-          "name": "sessions_id_project",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "project_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "sessions_current_turn": {
-          "name": "sessions_current_turn",
-          "value": "\"sessions\".\"current_turn\" >= 0"
-        },
-        "sessions_status": {
-          "name": "sessions_status",
-          "value": "\"sessions\".\"status\" in ('idle', 'running', 'queued', 'ended')"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.task_action_names": {
@@ -3264,6 +2942,158 @@
         "users_can_authenticate": {
           "name": "users_can_authenticate",
           "value": "\"users\".\"password_hash\" is not null or \"users\".\"external_identity\" is not null"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.run_vaults": {
+      "name": "run_vaults",
+      "schema": "",
+      "columns": {
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "sealed": {
+          "name": "sealed",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "run_vaults_run_id_runs_id_fk": {
+          "name": "run_vaults_run_id_runs_id_fk",
+          "tableFrom": "run_vaults",
+          "tableTo": "runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.vault_key": {
+      "name": "vault_key",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "smallint",
+          "primaryKey": true,
+          "notNull": true,
+          "default": 1
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "vault_key_single": {
+          "name": "vault_key_single",
+          "value": "\"vault_key\".\"id\" = 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.package_version_conflicts": {
+      "name": "package_version_conflicts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigserial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "stage": {
+          "name": "stage",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_name": {
+          "name": "agent_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "package": {
+          "name": "package",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "package_version_conflicts_at": {
+          "name": "package_version_conflicts_at",
+          "columns": [
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "package_version_conflicts_stage": {
+          "name": "package_version_conflicts_stage",
+          "value": "\"package_version_conflicts\".\"stage\" in ('trigger', 'dispatch')"
         }
       },
       "isRLSEnabled": false

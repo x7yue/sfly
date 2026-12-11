@@ -9,7 +9,7 @@ import { createTestDatabase, type TestDatabase } from "./support/test-database.j
 
 const AT = "2026-01-01T00:00:00Z";
 /** 加这条迁移之前的最后一个迁移（0049）。 */
-const LAST_BEFORE = 49;
+const LAST_BEFORE = 40;
 
 const entry = (params: Array<Record<string, unknown>>) => ({
 	default_agent: "agent-a",

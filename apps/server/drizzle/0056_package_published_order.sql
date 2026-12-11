@@ -1,0 +1,1 @@
+CREATE INDEX "node_packages_published" ON "node_packages" USING btree ("project_id","name","published_at" DESC NULLS LAST,"version" DESC NULLS LAST);

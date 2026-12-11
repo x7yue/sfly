@@ -6,7 +6,7 @@ import { appendStartupStubs } from "./migrations.js";
 import { makeTempDir } from "./temp-dir.js";
 
 /**
- * 旧版阶段要建默认项目的项目管理员和他的个人令牌（#494 之后不带凭据的请求一律 401）：启动占位里的 `users` 只有 `id`、`projects` 只有 `id` 和 `workbench_agent`，
+ * 旧版阶段要建默认项目的项目管理员和他的个人令牌（#494 之后不带凭据的请求一律 401）：启动占位里的 `users` 只有 `id`、`projects` 只有 `id`，
  * 补上真表的列，再加成员表（`TestAccounts` 写它们）。升级前和启动占位一起删掉，由真正的迁移来建。
  */
 const SIGNING_STUB_SQL = `ALTER TABLE "users" ADD COLUMN "login_name" text NOT NULL, ADD COLUMN "display_name" text NOT NULL,
@@ -29,9 +29,7 @@ const STATEMENT_BREAKPOINT = "--> statement-breakpoint";
 
 /** 0012 之后的迁移加在当前代码会读写的表上的列：表名、列名、类型。 */
 export const LATER_COLUMNS: [string, string, string][] = [
-	["runs", "secrets_withheld", "boolean DEFAULT false NOT NULL"],
 	["runs", "secret_refs", "jsonb DEFAULT '{}'::jsonb NOT NULL"],
-	["node_packages", "session_id", "uuid"],
 	["tasks", "metric_series_capped", "boolean DEFAULT false NOT NULL"],
 	["agents", "clock_offset_ms", "bigint"],
 	["agents", "clock_offset_measured_at", "timestamp with time zone"],
@@ -80,7 +78,6 @@ export const LATER_COLUMNS: [string, string, string][] = [
 	["node_packages", "published_by", "text"],
 	["node_packages", "published_by_user_id", "uuid"],
 	["node_packages", "published_token", "text"],
-	["node_packages", "published_session_id", "uuid"],
 	["orchestration_versions", "author_user_id", "uuid"],
 	["orchestration_versions", "author_token", "text"],
 	["runs", "project_id", "text DEFAULT 'default' NOT NULL"],
@@ -88,12 +85,6 @@ export const LATER_COLUMNS: [string, string, string][] = [
 	["runs", "triggered_token", "text"],
 	["runs", "cancel_requested_by_user_id", "uuid"],
 	["runs", "cancel_requested_token", "text"],
-	// 0036（经哪个会话，#547）：运行和场景版本记着会话。当前代码触发运行、保存版本时都写 session_id。
-	["runs", "session_id", "uuid"],
-	["orchestration_versions", "session_id", "uuid"],
-	// 0044、0060（会话的勾选，#495）。
-	["orchestrations", "session_id", "uuid"],
-	["runs", "granted_agents", "text[]"],
 	["run_quotas", "outputs_bytes", "bigint DEFAULT 0 NOT NULL"],
 	["runs", "purge_started_at", "timestamp with time zone"],
 ];
@@ -105,9 +96,9 @@ export const LATER_COLUMNS: [string, string, string][] = [
 export const LATER_TABLES: [string, string][] = [
 	["feishu_bots", "0018_feishu_bots.sql"],
 	["task_action_summaries", "0026_action_summaries.sql"],
-	["task_actions", "0029_action_details.sql"],
-	["task_action_names", "0029_action_details.sql"],
-	["run_quotas", "0071_run_quotas.sql"],
+	["task_actions", "0028_action_details.sql"],
+	["task_action_names", "0028_action_details.sql"],
+	["run_quotas", "0054_run_quotas.sql"],
 ];
 
 /**
