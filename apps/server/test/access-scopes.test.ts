@@ -68,7 +68,6 @@ const WRITE_ROUTES: Record<string, Scope | null> = {
 	"POST /projects/:project/feishu-bots/:name/test": "manage",
 	// 项目令牌的签发、吊销（项目，写）→ 管理
 	"POST /projects/:project/tokens": "manage",
-	// 登记项目的工作台（#549）：项目自己的设置（project × 写）→ 管理，只有人能做（项目令牌、会话令牌、Agent 凭据都不行）
 	"DELETE /projects/:project/tokens/:id": "manage",
 	// 设置、删除项目密钥（项目，写）→ 管理，只有人能做（#503）
 	"PUT /projects/:project/secrets/:name": "manage",
@@ -240,8 +239,9 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 	});
 
 	it("看写落在哪一类上（和范围同一个取法）：声明了 creates 的看 creates，定位到的那个只被读（#795，ADR 0029「一处检查」）", () => {
-		// 登记会话构建：定位到会话（只读它），新建的是会话构建，会话令牌能做。
 		expect(writeNeedsPerson(writeOf("session", "session_build"))).toBe(false);
+		expect(writeNeedsPerson(writeOf("scenario", "dev_agent"))).toBe(true);
+		expect(writeNeedsPerson(writeOf("dev_agent", "scenario"))).toBe(false);
 		expect(writeNeedsPerson(writeOf("scenario", "run"))).toBe(false);
 		expect(writeNeedsPerson(writeOf("project", "run"))).toBe(false);
 	});

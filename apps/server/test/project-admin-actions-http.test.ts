@@ -583,15 +583,10 @@ describe("平台管理员的操作记录", () => {
 
 		// 编辑者的会话令牌越权保存场景：待批准的操作，平台管理员批准一条、拒绝一条。
 		const editorId = await accounts.user("default_editor");
-		const sessionToken = bearer(
-			await accounts.sessionTokenIn(asked, editorId, "default", {
 				scopes: ["read", "run", "edit", "session_build"],
 			}),
 		);
 		const pending = async (base: number) => {
-			const res = await call("POST", `/orchestrations/${scenario}/versions`, sessionToken, {
-				base_version: base,
-				document: DOCUMENT,
 			});
 			expect(res.status, JSON.stringify(res.body)).toBe(202);
 			return (res.body as { pending_operation: { id: string } }).pending_operation.id;

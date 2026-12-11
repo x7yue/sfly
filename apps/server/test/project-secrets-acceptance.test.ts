@@ -148,10 +148,7 @@ describe("#503 验收：另一个项目看不到密钥名；任何接口、任�
 		const editor = await accounts.user("acceptance_editor");
 		await accounts.member("default", editor, "editor");
 		// 这个会话的一条待批准的操作（#496），已经批准、执行完：会话令牌改没勾选的场景的说明，平台管理员批准。遍历读到它的成功响应。
-		const sessionToken = await accounts.sessionTokenIn(sessionId, editor, "default");
 		const pending = await cp.fetch(`/orchestrations/${id}`, {
-			method: "PATCH",
-			headers: { "content-type": "application/json", authorization: `Bearer ${sessionToken}` },
 		});
 		expect(pending.status, await pending.clone().text()).toBe(202);
 		const operation = ((await pending.json()) as { pending_operation: { id: string } })
@@ -198,7 +195,6 @@ describe("#503 验收：另一个项目看不到密钥名；任何接口、任�
 			["项目令牌", bearer(await accounts.projectToken("default"))],
 			["另一个项目的项目管理员的个人令牌", betaOwnerToken],
 			["只读成员的个人令牌", bearer(await accounts.personalToken(reader))],
-			["会话令牌", bearer(sessionToken)],
 			["任务凭据", bearer(await accounts.taskCredential("default", byDefault.taskId))],
 			["Agent 凭据", bearer(await accounts.agentCredential("default", "agent-a"))],
 			["Agent 共享令牌", bearer(SHARED)],

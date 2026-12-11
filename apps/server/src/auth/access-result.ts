@@ -4,8 +4,8 @@ import type { ProjectRole } from "../db/schema.js";
 import { type ProjectId, PUBLIC_PROJECT } from "../projects/project-id.js";
 import type { Scope } from "./scopes.js";
 
-/** 凭据是什么种类（ADR 0029「凭据」）：登录 Cookie、个人令牌、项目令牌、会话令牌，以及 Agent 凭据、任务凭据。 */
 type CredentialKind = "login" | "personal" | "project" | "session" | "agent" | "task" | "approval";
+/** 凭据是什么种类（ADR 0029「凭据」）：登录 Cookie、个人令牌、项目令牌，以及 Agent 凭据、任务凭据。 */
 
 /** 通过检查的凭据：谁、在哪个项目、有哪些范围。处理函数据此记下是谁做的，不再自己读请求头。 */
 export interface Access {
@@ -21,10 +21,6 @@ export interface Access {
 	/** 令牌的 ID（`api_tokens.id`）；登录和 Agent 凭据没有。 */
 	tokenId: string | null;
 	/**
-	 * 会话令牌属于的会话（ADR 0029「经 …」：会话令牌记会话）；其余凭据为 null。运行和场景版本记着它，
-	 * 依据是请求带的会话令牌，不是模型在对话里怎么说，也不是可以伪造的 `x-sfly-client` 标注。
-	 */
-	sessionId: string | null;
 	 * 这次请求在 `platform_admin_actions` 里的记录（平台管理员靠自己的权限做的写）；没有记录为 null。
 	 * 请求结束时用它回填响应的状态码（{@link AccessGuard.finishAdminWrite}）。
 	 */
@@ -134,14 +130,12 @@ const approvable = (
 		? { ok: false, status: 403, code: "forbidden", message, approvable: { kind, access } }
 		: denied(403, "forbidden", message);
 
-/**
- * 公共项目只有平台管理员能写（ADR 0029：平台维护的节点包放在公共项目）。项目管理员、项目令牌、会话令牌、Agent 凭据、
  * 共享令牌、不带凭据都不行，限定了别的项目的个人令牌也不行。说清楚原因，不用「资源不存在」的 404：公共项目的存在
  * 不是秘密，被拒绝的人需要知道为什么。
  */
 const PUBLIC_WRITE_DENIED =
 	"公共项目只有平台管理员能写：需要平台管理员的登录或个人令牌，" +
-	"项目管理员、项目令牌、会话令牌、限定了别的项目的令牌、共享令牌和不带凭据的请求都不行";
+	"项目管理员、项目令牌、限定了别的项目的令牌、共享令牌和不带凭据的请求都不行";
 const writesPublicProject = (project: ProjectId | undefined, route: { effect: string }) =>
 	project === PUBLIC_PROJECT && route.effect === "write";
 

@@ -784,6 +784,7 @@ export const orchestrationsApi = {
 		response: orPending(SavedVersionView),
 	}),
 	/**
+	 * 新建场景（自带入口节点：还没有版本时编辑起点是只含入口节点的初始文档）。
 	 * 名称要过名字的那张表（#714，和令牌的名称同一个判断：不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符）：
 	 * 不合格时 400 `invalid_request`，写明第几个字符、哪个码位。
 	 */

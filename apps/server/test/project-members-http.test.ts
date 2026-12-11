@@ -102,14 +102,12 @@ describe("项目和成员的接口", () => {
 			]);
 		});
 
-		it("一个项目都不属于是空列表；项目令牌、会话令牌是 403，不带凭据是 401", async () => {
+		it("一个项目都不属于是空列表；项目令牌是 403，不带凭据是 401", async () => {
 			expect((await call("GET", "/projects", await person("nobody"))).body).toEqual({
 				projects: [],
 			});
 			const project = bearer(await accounts.projectToken("default"));
 			expect((await call("GET", "/projects", project)).status).toBe(403);
-			const session = bearer(await accounts.sessionToken(ids.nobody as string, "default"));
-			expect((await call("GET", "/projects", session)).status).toBe(403);
 			const res = await cp.fetch("/projects", { credentials: "omit" });
 			expect(res.status).toBe(401);
 		});
@@ -224,10 +222,6 @@ describe("项目和成员的接口", () => {
 			expect(
 				(await call("PUT", `/projects/${p}/members/wb${n}`, projectToken, promote)).status,
 			).toBe(403);
-			const session = bearer(await accounts.sessionToken(ids[`wb${n}`] as string, p));
-			expect((await call("PUT", `/projects/${p}/members/wb${n}`, session, promote)).status).toBe(
-				403,
-			);
 			// 都没有生效。
 			const members = (
 				(await call("GET", `/projects/${p}/members`, reader)).body as { members: ProjectMember[] }
@@ -336,7 +330,7 @@ describe("项目和成员的接口", () => {
 		const personal = await person(`xb${n}`, { [p]: "editor" });
 		const userId = ids[`xb${n}`] as string;
 		const cookie = { cookie: `sfly_login=${await accounts.login(userId)}` };
-		const session = bearer(await accounts.sessionToken(userId, p));
+		const credentials = { cookie, personal };
 		for (const [name, headers] of Object.entries(credentials)) {
 			expect((await call("GET", `/projects/${p}/orchestrations`, headers)).status, name).toBe(200);
 		}

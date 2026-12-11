@@ -124,8 +124,6 @@ export class Engine implements AgentSessionHandler {
 			admitTrigger: TriggerAdmission;
 			/** 运行通知：在 step 的事务里入队，提交后唤醒投递（src/feishu/engine-notifications.ts）。 */
 			notifications: EngineNotifications;
-			/** 会话：会话令牌触发的运行，在同一个事务里给会话写一条平台记录（#547）。 */
-			sessions: SessionStore;
 		},
 	) {
 		this.#protocol = new DispatchProtocol(deps, this.#driver);
@@ -242,10 +240,6 @@ export class Engine implements AgentSessionHandler {
 					triggeredByUserId: actor.userId,
 					triggeredVia: actor.via,
 					triggeredToken: actor.token,
-					// 经哪个会话触发：依据是请求带的会话令牌（访问检查给出），不是模型在对话里怎么说。
-					sessionId: actor.sessionId,
-					secretsWithheld: withholdSecrets,
-					grantedAgents: granted,
 					params: masked.params,
 					secretRefs,
 					...runPreset,
@@ -270,18 +264,6 @@ export class Engine implements AgentSessionHandler {
 				.returning();
 			if (chain) step.chains.begin(step, runId).put(chain);
 			await this.#advance(step, run as RunRow, chain as ChainRow, 0);
-			if (actor.sessionId !== null) {
-				// 会话令牌触发的：同一个事务里给会话写一条平台记录（成果栏只读这些记录），提交之后再推送。慢的都做完了（引擎的锁、
-				// 场景的锁、运行的写入和推进）：记录是事务的最后一件事（会话那一行的锁是最后拿的一把），事务里不等任何进程里的锁。
-				const { sessionId } = actor;
-				const event = await this.deps.sessions.recordPlatform(step.tx, sessionId, {
-					kind: "run",
-					run_id: runId,
-					scenario_name: admitted.scenarioName,
-					secrets_withheld: withholdSecrets,
-				});
-				step.afterCommit.push(() => this.deps.sessions.announce(sessionId, event));
-			}
 			return { ok: true, runId };
 		});
 	}

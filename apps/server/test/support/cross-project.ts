@@ -1,6 +1,6 @@
 // 「项目甲的凭据请求项目乙的资源，每个接口一条」的生成器（ADR 0029「一处检查」最后一条，规格 #489）。
 // 从契约（路由清单）生成：新加的接口自动进来；新接口是写接口、又没有请求样本时测试失败，要在这里补一个，不会悄悄没人测。
-// 每加一种凭据，在测试里的凭据清单里登记一次（login、个人令牌、项目令牌…；会话令牌在 #495，等）。
+// 每加一种凭据，在测试里的凭据清单里登记一次（login、个人令牌、项目令牌…）。
 import { httpContract, type ResourceKind, type RouteDef } from "@sfly/schema";
 import {
 	AGENT_CREDENTIAL_ROUTES,

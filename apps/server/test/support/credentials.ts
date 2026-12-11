@@ -207,84 +207,6 @@ export class TestAccounts {
 		return this.#token("project", "sfly_prj_", { project }, options);
 	}
 
-	/**
-	 * 在项目里建一个会话（直接写库）：`turns` 是已经开始了几轮（写 `turn_started` 事件），默认一轮。
-	 * 返回会话 ID。
-	 */
-	async session(
-		userId: string,
-		project: string,
-		options: { title?: string; turns?: number } = {},
-	): Promise<string> {
-		const sessionId = randomUUID();
-		await this.#pool.query(
-			`insert into sessions (id, project_id, title, status, created_by, created_by_user_id, created_at, last_activity_at)
-			values ($1, $2, $3, 'idle', '测试', $4, $5, $5)`,
-			[sessionId, project, options.title ?? "会话令牌用的会话", userId, AT],
-		);
-		for (let turn = 1; turn <= (options.turns ?? 1); turn++) {
-			await this.#pool.query(
-				`insert into session_events (session_id, seq, type, payload, created_at)
-				values ($1, $2, 'turn_started', $3, $4)`,
-				[sessionId, turn, JSON.stringify({ turn }), AT],
-			);
-		}
-		// 会话此刻在做的那一轮记在会话上（`current_turn`，#561）。
-		await this.#pool.query("update sessions set current_turn = $2 where id = $1", [
-			sessionId,
-			options.turns ?? 1,
-		]);
-		return sessionId;
-	}
-
-	/** 把场景勾选给会话（`session_scenarios`，#495）：会话令牌只能改它建的和勾选了的场景。项目取场景的项目。 */
-	async grantScenario(sessionId: string, scenarioId: string): Promise<void> {
-		await this.#pool.query(
-			`insert into session_scenarios (session_id, project_id, orchestration_id)
-			select $1, project_id, id from orchestrations where id = $2`,
-			[sessionId, scenarioId],
-		);
-	}
-
-	/**
-	 * 把 Agent 勾选给会话（`session_agents`，#495）：会话触发的运行只能派发到勾选了的 Agent。项目取 Agent 的项目，
-	 * 所以 Agent 要先在库里（连上过一次，或者测试直接写了 `agents`）。
-	 */
-	async grantAgent(sessionId: string, agentName: string): Promise<void> {
-		const { rowCount } = await this.#pool.query(
-			`insert into session_agents (session_id, project_id, agent_name)
-			select $1, project_id, name from agents where name = $2`,
-			[sessionId, agentName],
-		);
-		if (rowCount !== 1) throw new Error(`没有 Agent ${agentName}，勾选不了`);
-	}
-
-	/** 把飞书机器人勾选给会话（`session_feishu_bots`，#495）：会话触发的运行只往勾选了的机器人发消息。项目取机器人的项目。 */
-	async grantBot(sessionId: string, botName: string): Promise<void> {
-		const { rowCount } = await this.#pool.query(
-			`insert into session_feishu_bots (session_id, project_id, bot_name)
-			select $1, s.project_id, b.name from sessions s join feishu_bots b on b.project_id = s.project_id and b.name = $2
-			where s.id = $1`,
-			[sessionId, botName],
-		);
-		if (rowCount !== 1) throw new Error(`会话所在的项目里没有机器人 ${botName}，勾选不了`);
-	}
-
-	/** 一个已有会话的会话令牌（`api_tokens.session_id` 外键到 `sessions`）。 */
-	sessionTokenIn(
-		sessionId: string,
-		userId: string,
-		project: string,
-		options: TokenOptions = {},
-	): Promise<string> {
-		return this.#token("session", "sfly_ses_", { userId, project, sessionId }, options);
-	}
-
-	/** 会话令牌：先在项目里建一个会话。 */
-	async sessionToken(userId: string, project: string, options: TokenOptions = {}): Promise<string> {
-		return this.sessionTokenIn(await this.session(userId, project), userId, project, options);
-	}
-
 	taskCredential(project: string, taskId: string, options: TokenOptions = {}): Promise<string> {
 		return this.#token("task", "sfly_tsk_", { project, taskId }, options);
 	}
@@ -341,7 +263,6 @@ export const actAs = (nickname: string): Record<string, string> => ({
 export const DEFAULT_TESTER = "tester";
 
 /** 请求以谁的身份发（{@link actAs} 写进去的名字）：没写是 tester，解不开的编码是 undefined。 */
-export function nicknameIn(headers: Headers): string | undefined {
 function nicknameIn(headers: Headers): string | undefined {
 	const raw = headers.get(TEST_USER_HEADER);
 	if (raw === null) return DEFAULT_TESTER;

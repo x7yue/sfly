@@ -26,8 +26,6 @@ import { type VersionConflict, versionConflicts } from "./version-conflicts.js";
 export interface TriggerRequest {
 	params: Record<string, unknown>;
 	preset?: string | undefined;
-	/** 不解析 secret 参数（会话令牌触发、会话没勾选「联调时可以使用项目密钥」，#497）：内嵌的默认值和预设里的值当作没有提供。 */
-	withholdSecrets?: boolean;
 	/** 入口参数引用的项目密钥（#503）：参数名 → 密钥名（请求体的同名字段）。 */
 	secret_refs?: Record<string, string> | undefined;
 }
@@ -53,8 +51,6 @@ interface AdmittedTrigger {
 	ok: true;
 	/** 场景所在的项目：运行属于它（`runs.project_id` 冗余存这一份）。 */
 	projectId: ProjectId;
-	/** 场景此刻的名称：会话令牌触发的运行，会话里的平台记录写它（#547）。 */
-	scenarioName: string;
 	/** 场景的最新版本。 */
 	version: { id: string; document: StoredOrchestrationDocument };
 	plan: RunPlan;

@@ -245,41 +245,6 @@ describe("场景版本里 secret 参数的默认值引用项目密钥", () => {
 		expect((await json<{ error: Problem }>(refused, 400)).error.message).toContain("db-password");
 	});
 
-	it("会话没勾选「联调时可以使用项目密钥」：默认值的引用当作没有提供，必填的被拒；勾选之后照常", async () => {
-		const accounts = new TestAccounts(cp.database.url);
-		try {
-			const alice = await accounts.user("alice");
-			await accounts.member("default", alice, "project_admin");
-			const session = await accounts.session(alice, "default");
-			const sessionToken = await accounts.sessionTokenIn(session, alice, "default");
-			// 会话触发的运行只能派发到勾选了的 Agent（#495）。
-			await accounts.grantAgent(session, "agent-a");
-			const id = await api.orchestrationWith(document("db-password", { required: true }));
-			const trigger = () =>
-				cp.fetch(`/orchestrations/${id}/runs`, {
-					method: "POST",
-					headers: { authorization: `Bearer ${sessionToken}`, "content-type": "application/json" },
-					body: JSON.stringify({ params: {} }),
-				});
-			const refused = await json<{ error: Problem }>(await trigger(), 400);
-			expect(refused.error.code).toBe("secret_params_withheld");
-			const admin = await accounts.personalToken(alice);
-			expect(
-				(
-					await cp.fetch(`/sessions/${session}`, {
-						method: "PATCH",
-						headers: { authorization: `Bearer ${admin}`, "content-type": "application/json" },
-						body: JSON.stringify({ use_project_secrets: true }),
-					})
-				).status,
-			).toBe(200);
-			await json(await trigger(), 201);
-			expect((await agent.nextAssign()).inputs.text).toBe(VALUE);
-		} finally {
-			await accounts.close();
-		}
-	});
-
 	it("被最新版本引用的密钥不能删：409 secret_in_use 写明场景、版本、节点和参数，used_by 也写明；新版本不再引用以后能删（旧版本里的不挡）", async () => {
 		const id = await api.orchestrationWith(document(), "引用的场景");
 		const use = {
@@ -302,40 +267,6 @@ describe("场景版本里 secret 参数的默认值引用项目密钥", () => {
 
 		await api.saveVersion(id, document(null));
 		expect((await api.delete("/projects/default/secrets/db-password")).status).toBe(204);
-	it("会话没勾选时，引用了项目里没有的密钥的默认值不挡触发：默认值的引用本来就不用，会话自己给的值照常用；人的预检照样阻断", async () => {
-		const accounts = new TestAccounts(cp.database.url);
-		try {
-			const alice = await accounts.user("alice");
-			await accounts.member("default", alice, "project_admin");
-			const session = await accounts.session(alice, "default");
-			const sessionToken = await accounts.sessionTokenIn(session, alice, "default");
-			// 会话触发的运行只能派发到勾选了的 Agent（#495）。
-			await accounts.grantAgent(session, "agent-a");
-			const id = await api.orchestrationWith(document("nowhere"));
-			const asSession = {
-				authorization: `Bearer ${sessionToken}`,
-				"content-type": "application/json",
-			};
-			const preflight = runsApi.preflight.response.parse(
-				await json(await cp.fetch(`/orchestrations/${id}/preflight`, { headers: asSession }), 200),
-			);
-			expect(preflight.problems.map((p) => p.code)).not.toContain("secret_ref_unknown");
-			const humanPreflight = runsApi.preflight.response.parse(
-				await api.getJson(`/orchestrations/${id}/preflight`),
-			);
-			expect(humanPreflight.problems.map((p) => p.code)).toContain("secret_ref_unknown");
-			await json(
-				await cp.fetch(`/orchestrations/${id}/runs`, {
-					method: "POST",
-					headers: asSession,
-					body: JSON.stringify({ params: { token: "fake-session-given-5a" } }),
-				}),
-				201,
-			);
-			expect((await agent.nextAssign()).inputs.text).toBe("fake-session-given-5a");
-		} finally {
-			await accounts.close();
-		}
 	});
 
 	it("升级前开始、不在写入时打码的运行，升级后才创建子流程：不取密钥，异步任务节点以配置错误失败，两张表里都没有密钥的明文", async () => {

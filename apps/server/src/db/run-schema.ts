@@ -118,13 +118,6 @@ export const runs = pgTable(
 		triggeredVia: text("triggered_via"),
 		/** 经哪个令牌触发（令牌的名称，ADR 0029「经 …」）；用登录 Cookie 触发的为空。 */
 		triggeredToken: text("triggered_token"),
-		/**
-		 * 经哪个会话触发（ADR 0027、0029「经 …」）：依据是请求带的会话令牌，不是模型在对话里怎么说；
-		 * 会话只能取消自己触发的运行，会话页的成果栏也只认它。不是会话触发的为空。会话删除时置空：运行不随会话删除。
-		 */
-		sessionId: uuid("session_id").references(() => sessions.id, { onDelete: "set null" }),
-		/** 会话令牌触发、会话没勾选「联调时可以使用项目密钥」：secret 参数不解析（#497），触发时定下。 */
-		secretsWithheld: boolean("secrets_withheld").notNull().default(false),
 		params: jsonb("params").$type<Record<string, unknown>>().notNull(),
 		/**
 		 * 触发请求里引用了项目密钥的入口参数（#503）：参数名 → 密钥名。`params` 里这些参数是打码后的值；派发时从项目密钥取当时的值

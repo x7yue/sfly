@@ -1,4 +1,4 @@
-// 访问检查里有用户的凭据和项目令牌这一支（./access-guard.ts）：按范围表、成员的角色和会话令牌的勾选判断。
+// 访问检查里有用户的凭据和项目令牌这一支（./access-guard.ts）：按范围表、成员的角色判断。
 import type { Clock } from "../clock.js";
 import type { ProjectRole } from "../db/schema.js";
 import { type ProjectId, PUBLIC_PROJECT } from "../projects/project-id.js";
@@ -24,17 +24,6 @@ import {
 	userScopes,
 	writeNeedsPerson,
 } from "./scopes.js";
-
-/** 一次检查里先读到、后面还要用的东西（同一行不读两次）。 */
-interface Memo {
-	/** 按运行 ID 定位时，运行是哪个会话触发的（和项目一起读出）：不是会话触发的为 null，运行不存在为 undefined。 */
-	runSession?: string | null | undefined;
-	/**
-	 * 按场景 ID 定位时（和项目一起读出）：建它的会话（不是会话建的为 null），以及发请求的会话令牌勾选了没有（只有会话令牌的写才读，
-	 * 别的请求是 false）。场景不存在为 undefined。
-	 */
-	scenario?: { session: string | null; granted: boolean } | undefined;
-}
 
 // ---- 有用户的凭据和项目令牌：范围表 ----
 
@@ -124,8 +113,6 @@ export async function checkScoped(
 	if (!scopes.includes(needed)) {
 		// 会话令牌的范围里没有「发布」（SESSION_TOKEN_SCOPES）：发起人本人此刻有「发布」、接口可以批准（上传正式版本）时，
 		// 不拒绝，存成待批准的操作（#496），等有「发布」的人批准。发起人自己也没有「发布」的照旧 403。
-			needed === "publish" &&
-			userScopes(principal.user, role).includes("publish")
 		) {
 			return approvable(
 				route,
@@ -141,55 +128,22 @@ export async function checkScoped(
 		);
 	}
 	// 只有人能做的写（`writeNeedsPerson`，范围表里的 `humanOnly`，ADR 0032）：范围够也不行。只有登录和个人令牌算人，
-	// 别的凭据一律拒绝：项目令牌没有用户，建出来的会话没有发起人；会话令牌是助手干活用的，不能建会话、替人发话、
+	// 别的凭据一律拒绝：项目令牌没有用户；以后新种类的凭据默认也不行。
 	if (writeNeedsPerson(route) && principal.kind !== "login" && principal.kind !== "personal") {
-		// 说明按「是什么凭据、做的是什么」写准：会话令牌对会话只有读；别的人才能做的写（例如项目令牌的签发和吊销）不能说成
-		// 「对会话」。
-		const onSession = route.resource.kind === "session" || route.creates === "session";
-		const who = principal.kind === "session" ? "会话令牌" : "项目令牌";
-		return denied(
-			403,
-			"forbidden",
-			principal.kind === "session" && onSession
-				? "会话令牌对会话只有读：不能建会话、发话、停止和改勾选"
-				: `${who}不能做这件事：它只有人能做（登录的用户或个人令牌）`,
-		);
-	}
-	// 其余只有人能做的写（我的开发 Agent：开发 Agent 的凭据记在这个用户名下，名字里带着他的登录名）：会话令牌也不行，
-	// 它是代用户干活的，不能替他注册；会话这一类上面已经单独说了。
-	if (principal.kind === "session" && writeNeedsPerson(route)) {
-		return denied(
-			403,
-			"forbidden",
-			"这个接口只认有用户的人的凭据（登录、个人令牌）：会话令牌和项目令牌不能用它",
-		);
-	}
-	// 会话令牌只能访问自己的会话（ADR 0029 范围表的会话构建一行「定位到的会话：只能是令牌自己的会话」，#795）：定位到会话的接口
 	// （读会话、事件、登记和列出会话构建），路径里的会话不是令牌所属的会话时拒绝。读也拦：同一个项目里别的会话的对话和会话构建
-		) {
-			return denied(403, "forbidden", "会话令牌只能访问它自己的会话");
-		}
-		// 会话令牌按勾选收窄（#495）：场景的写只限会话自己建的和勾选了的场景（下面）。可以用的 Agent、可以发消息的机器人的勾选
 		// 待批准的操作（越出勾选时等人批准，而不是直接拒绝）在 #496。
 		const target = route.resource.target;
 		// 定位到一个场景的写（路径参数是场景 ID）：改场景、挂在场景下的运行预设和关注项、归档、复制、触发。
 		const scenarioParam =
-		if (route.removes === true) {
-			if (!onScenario) return denied(403, "forbidden", "会话令牌不能删除这类资源");
-			const owned = await scenario();
-				return denied(403, "forbidden", "会话令牌只能删除或归档这个会话自己建的场景");
-			}
 				// 可以批准（#496）：发起人此刻有「编辑」（上面的范围检查已经是令牌和他的角色的交集），存成待批准的操作。
 				return approvable(
 					route,
-					"scenario",
-					access,
-					"会话令牌只能改它自己建的和勾选了的场景：请在会话页勾选这个场景",
-				);
 				// 可以批准（#496）：发起人此刻有「运行」（上面的范围检查已经是令牌和他的角色的交集），存成待批准的操作。
 				return approvable(route, "cancel_run", access, "会话令牌只能取消这个会话自己触发的运行");
 			}
 		}
+		// 说明按「是什么凭据」写准：项目令牌是服务账号。
+		return denied(403, "forbidden", "项目令牌不能做这件事：它只有人能做（登录的用户或个人令牌）");
 	}
 	if (admin !== null && route.effect === "write" && !admin.memberScopes.includes(needed)) {
 		const target = route.resource.target;

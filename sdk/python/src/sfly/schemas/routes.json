@@ -3271,7 +3271,6 @@
                 "read",
                 "run",
                 "edit",
-                "session_build",
                 "publish",
                 "manage"
               ]
@@ -3352,7 +3351,6 @@
                 "read",
                 "run",
                 "edit",
-                "session_build",
                 "publish",
                 "manage"
               ]
@@ -3440,7 +3438,6 @@
                 "read",
                 "run",
                 "edit",
-                "session_build",
                 "publish",
                 "manage"
               ]
@@ -20877,7 +20874,6 @@
                 "read",
                 "run",
                 "edit",
-                "session_build",
                 "publish",
                 "manage"
               ]
@@ -20951,7 +20947,6 @@
                       "read",
                       "run",
                       "edit",
-                      "session_build",
                       "publish",
                       "manage"
                     ]
@@ -21049,7 +21044,6 @@
                 "read",
                 "run",
                 "edit",
-                "session_build",
                 "publish",
                 "manage"
               ]
@@ -24782,10 +24776,6 @@
                 "type": "boolean",
                 "description": "这次运行的 secret 参数的值太多或太长（所有写法的总长超过上限）：控制面认不出每一处出现，这次运行里要打码的内容（日志、动作、\n输入输出、错误信息）整段盖住，显示为 `******`（#517、#657）。不含任何值。控制台、命令行据此告诉使用者为什么看到的全是掩码，\n缩短或减少 secret 参数的值之后重新运行。旧版本的控制面没有这个字段，读不到时当作 false。"
               },
-              "secrets_withheld": {
-                "type": "boolean",
-                "description": "会话令牌触发、会话没勾选「联调时可以使用项目密钥」的运行（#497）：secret 参数不解析，场景里的默认值、运行预设里的值都当作没有提供，\n只用触发请求里给的值。在触发时定下，之后改勾选不影响这次运行。旧版本的控制面没有这个字段，读不到时当作 false。"
-              },
               "secret_refs": {
                 "type": "object",
                 "propertyNames": {
@@ -25962,10 +25952,6 @@
             "type": "boolean",
             "description": "这次运行的 secret 参数的值太多或太长（所有写法的总长超过上限）：控制面认不出每一处出现，这次运行里要打码的内容（日志、动作、\n输入输出、错误信息）整段盖住，显示为 `******`（#517、#657）。不含任何值。控制台、命令行据此告诉使用者为什么看到的全是掩码，\n缩短或减少 secret 参数的值之后重新运行。旧版本的控制面没有这个字段，读不到时当作 false。"
           },
-          "secrets_withheld": {
-            "type": "boolean",
-            "description": "会话令牌触发、会话没勾选「联调时可以使用项目密钥」的运行（#497）：secret 参数不解析，场景里的默认值、运行预设里的值都当作没有提供，\n只用触发请求里给的值。在触发时定下，之后改勾选不影响这次运行。旧版本的控制面没有这个字段，读不到时当作 false。"
-          },
           "secret_refs": {
             "type": "object",
             "propertyNames": {
@@ -26849,10 +26835,6 @@
               "secrets_oversize": {
                 "type": "boolean",
                 "description": "这次运行的 secret 参数的值太多或太长（所有写法的总长超过上限）：控制面认不出每一处出现，这次运行里要打码的内容（日志、动作、\n输入输出、错误信息）整段盖住，显示为 `******`（#517、#657）。不含任何值。控制台、命令行据此告诉使用者为什么看到的全是掩码，\n缩短或减少 secret 参数的值之后重新运行。旧版本的控制面没有这个字段，读不到时当作 false。"
-              },
-              "secrets_withheld": {
-                "type": "boolean",
-                "description": "会话令牌触发、会话没勾选「联调时可以使用项目密钥」的运行（#497）：secret 参数不解析，场景里的默认值、运行预设里的值都当作没有提供，\n只用触发请求里给的值。在触发时定下，之后改勾选不影响这次运行。旧版本的控制面没有这个字段，读不到时当作 false。"
               },
               "secret_refs": {
                 "type": "object",
@@ -27957,10 +27939,6 @@
             "secrets_oversize": {
               "type": "boolean",
               "description": "这次运行的 secret 参数的值太多或太长（所有写法的总长超过上限）：控制面认不出每一处出现，这次运行里要打码的内容（日志、动作、\n输入输出、错误信息）整段盖住，显示为 `******`（#517、#657）。不含任何值。控制台、命令行据此告诉使用者为什么看到的全是掩码，\n缩短或减少 secret 参数的值之后重新运行。旧版本的控制面没有这个字段，读不到时当作 false。"
-            },
-            "secrets_withheld": {
-              "type": "boolean",
-              "description": "会话令牌触发、会话没勾选「联调时可以使用项目密钥」的运行（#497）：secret 参数不解析，场景里的默认值、运行预设里的值都当作没有提供，\n只用触发请求里给的值。在触发时定下，之后改勾选不影响这次运行。旧版本的控制面没有这个字段，读不到时当作 false。"
             },
             "secret_refs": {
               "type": "object",
@@ -29678,7 +29656,7 @@
           },
           "scopes": {
             "minItems": 1,
-            "maxItems": 6,
+            "maxItems": 5,
             "type": "array",
             "items": {
               "type": "string",
@@ -29686,7 +29664,6 @@
                 "read",
                 "run",
                 "edit",
-                "session_build",
                 "publish",
                 "manage"
               ]
@@ -30043,7 +30020,7 @@
           },
           "scopes": {
             "minItems": 1,
-            "maxItems": 6,
+            "maxItems": 5,
             "type": "array",
             "items": {
               "type": "string",
@@ -30051,7 +30028,6 @@
                 "read",
                 "run",
                 "edit",
-                "session_build",
                 "publish",
                 "manage"
               ]

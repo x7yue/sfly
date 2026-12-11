@@ -39,7 +39,6 @@ const RES = {
 	run: { default: id(11), alpha: id(12) },
 	task: { default: id(21), alpha: id(22), mine: id(23) },
 };
-/** 会话令牌所属的会话。 */
 
 const user = (n: number, extra: Partial<StoredUser> = {}): StoredUser => ({
 	id: id(100 + n),
@@ -112,11 +111,6 @@ describe("契约路由的访问检查", () => {
 			scopes: [...SCOPES],
 			// 任务凭据默认是「这次任务尝试还在 Agent 手上」。
 			taskActive: fields.kind === "task" ? true : null,
-			// 会话令牌所属的会话：和令牌的项目、发起人对得上、没有结束（联表读出的，#547）；个别用例改它。
-			session:
-				fields.kind === "session" && fields.projectId && fields.user
-					? { projectId: fields.projectId, createdByUserId: fields.user.id, status: "running" }
-					: null,
 			expiresAt: null,
 			revokedAt: null,
 			lastUsedAt: null,
@@ -424,10 +418,6 @@ describe("契约路由的访问检查", () => {
 			["过期的个人令牌", () => personal(USERS.editor, { expiresAt: BEFORE })],
 			["吊销了的项目令牌", () => token({ kind: "project", projectId: DEFAULT, revokedAt: BEFORE })],
 			["过期的项目令牌", () => token({ kind: "project", projectId: DEFAULT, expiresAt: BEFORE })],
-			[
-				"吊销了的会话令牌",
-				() => token({ kind: "session", user: USERS.editor, projectId: DEFAULT, revokedAt: BEFORE }),
-			],
 			["吊销了的任务凭据", () => token({ kind: "task", projectId: DEFAULT, revokedAt: BEFORE })],
 			["用户被停用之后的个人令牌", () => personal(user(8, { disabledAt: BEFORE }))],
 			["用户被停用之后的登录", () => login(user(9, { disabledAt: BEFORE }))],
@@ -644,8 +634,6 @@ describe("契约路由的访问检查", () => {
 			}
 		});
 
-		describe("会话令牌（#547）：范围取交集，发布和管理不放，删除和归档不放，取消只限自己触发的运行", () => {
-			// 签发时给的范围：读、运行、编辑、会话构建（ADR 0029 范围表的会话令牌一列）。
 			const GRANTED = ["read", "run", "edit", "session_build"];
 				expect(outcome(await run(route("POST /orchestrations/:id/runs"), stranger))).toBe(404);
 			});
@@ -666,25 +654,7 @@ describe("契约路由的访问检查", () => {
 				expect(readerVerdict).not.toHaveProperty("approvable");
 				expect(await run(route("POST /projects/:project/feishu-bots"), generous)).toMatchObject({
 					ok: false,
-					status: 403,
-					message: expect.stringContaining("缺少「管理」范围"),
-				});
-				// 同一个发起人用个人令牌：放行（说明挡住会话令牌的不是角色）。
-				expect(
-					outcome(await run(route("POST /projects/:project/feishu-bots"), personal(USERS.boss))),
-				).toBe("ok");
-				expect(
-				expect(outcome(await run(route("GET /projects/:project/orchestrations"), mine))).toBe("ok");
-				store.setRole("default", USERS.editor, undefined);
-				expect(outcome(await run(route("GET /projects/:project/orchestrations"), mine))).toBe(404);
-			});
-
-			it("会话令牌取出时联表核对（#547）：用户被停用是 401（读、写都是）；会话已结束、会话在别的项目、发起人对不上、没有发起人、会话不存在：都是 401，当作不认识的令牌；空闲、在做、排队的会话放行", async () => {
-				const get = route("GET /projects/:project/orchestrations");
-				const post = route("POST /orchestrations/:id/runs");
-			});
-
-			it("会话令牌没有会话（库里这一行坏了）：401，不当作没有会话的凭据放行", async () => {
+		it("开发 Agent 的注册和吊销只有人能做：项目令牌范围再够也是 403，登录的用户和个人令牌走范围表；读照常", async () => {
 			const writes = [
 				"POST /projects/:project/dev-agents",
 				"DELETE /projects/:project/dev-agents/:name",
@@ -700,6 +670,8 @@ describe("契约路由的访问检查", () => {
 			}
 			// 同一个项目令牌的读：按范围，照常（Agent 的列表）。
 			expect(outcome(await run(route("GET /projects/:project/agents"), projectToken))).toBe("ok");
+			// 项目令牌在别的项目：404，不是 403（不泄露）。
+			for (const key of writes) {
 			}
 			// 人：登录和个人令牌，编辑者放行；只读成员没有「编辑」范围，403 是范围表的那一条。
 			for (const key of writes) {
@@ -727,64 +699,6 @@ describe("契约路由的访问检查", () => {
 			for (const key of writes) {
 				expect(outcome(await run(route(key), agent)), `Agent 凭据 ${key}`).toBe(403);
 			}
-		});
-
-		it("会话令牌对会话只有读（ADR 0027）：建会话、发话、停止是 403，读照常；这条规则不靠「写一律 403」的临时总闸", async () => {
-			const session = token({
-				kind: "session",
-				user: USERS.editor,
-				projectId: DEFAULT,
-				name: "会话",
-			});
-			// 同样的发起人用个人令牌：编辑者，三个写接口都放行（说明挡住会话令牌的不是范围）。
-			const personalEditor = personal(USERS.editor);
-			for (const key of [
-				"POST /projects/:project/sessions",
-				"POST /sessions/:id/messages",
-				"POST /sessions/:id/stop",
-				"POST /sessions/:id/end",
-			]) {
-				expect(outcome(await run(route(key), personalEditor)), `个人令牌 ${key}`).toBe("ok");
-				// 说法是这条规则自己的，不是总闸的「写入还没有开放」：#495 拿掉总闸以后，它还在。
-				expect(await run(route(key), session), key).toMatchObject({
-					ok: false,
-					status: 403,
-					message: expect.stringContaining("会话令牌对会话只有读"),
-				});
-			}
-			expect(outcome(await run(route("GET /projects/:project/sessions"), session))).toBe("ok");
-			// 读自己的会话照常；同一个项目里别的会话 403（会话令牌只能访问自己的会话，#795）。
-			store.sessions.set(MY_SESSION, DEFAULT);
-			for (const key of ["GET /sessions/:id", "GET /sessions/:id/events"]) {
-				const own = await guard.check(request(route(key), session, "default", { id: MY_SESSION }));
-				expect(outcome(own), key).toBe("ok");
-				expect(await run(route(key), session), key).toMatchObject({
-					ok: false,
-					status: 403,
-					message: "会话令牌只能访问它自己的会话",
-				});
-			}
-			// 别的项目的会话令牌：不是它的项目，404（不是 403），读和写一样。
-			expect(outcome(await run(route("POST /sessions/:id/stop"), session, "alpha"))).toBe(404);
-		});
-
-		it("别的只有人能做的写（项目令牌的吊销）：会话令牌是 403：它的范围上限里没有「管理」（令牌行里写了也不认），说明是缺少范围，不说成「对会话」；签发另有「令牌不能签发令牌」那一条", async () => {
-			const session = token({
-				kind: "session",
-				user: USERS.admin,
-				projectId: DEFAULT,
-				name: "会话",
-			});
-			// 签发：先于范围检查的「只认登录」那一条（#572），说的是令牌不能签发令牌。
-			const issue = await run(route("POST /projects/:project/tokens"), session);
-			expect(issue).toMatchObject({ ok: false, status: 403 });
-			expect((issue as { message: string }).message).toContain("令牌不能签发令牌");
-			// 吊销：要「管理」，会话令牌的范围上限（SESSION_TOKEN_SCOPES）里没有它，令牌行里写了也不认：缺少范围，
-			// 不会走到「只有人能做的写」那一条（#547）；说明也不说成「对会话」。
-			const revoke = await run(route("DELETE /projects/:project/tokens/:id"), session);
-			expect(revoke).toMatchObject({ ok: false, status: 403 });
-			expect((revoke as { message: string }).message).toContain("缺少「管理」范围");
-			expect((revoke as { message: string }).message).not.toContain("对会话");
 		});
 	});
 
@@ -964,7 +878,7 @@ describe("契约路由的访问检查", () => {
 			});
 		});
 
-		it("别的凭据指明 public：403，写明原因（项目管理员、编辑者、只读成员、不是成员的人、项目令牌、会话令牌）", async () => {
+		it("别的凭据指明 public：403，写明原因（项目管理员、编辑者、只读成员、不是成员的人、项目令牌）", async () => {
 			const cases: [string, Credentials][] = [
 				["项目管理员的登录", login(USERS.boss)],
 				["项目管理员的个人令牌", personal(USERS.boss)],
@@ -973,11 +887,10 @@ describe("契约路由的访问检查", () => {
 				["不是成员的人", personal(USERS.stranger)],
 				["项目令牌（默认项目）", token({ kind: "project", projectId: DEFAULT })],
 				["项目令牌（公共项目）", token({ kind: "project", projectId: p("public") })],
-				["平台管理员的会话令牌", token({ kind: "session", user: USERS.admin, projectId: DEFAULT })],
-				// 限定了公共项目也不行：会话令牌是助手用的，发布本来就不给它（限定项目的检查拦不住它，要靠凭据种类）。
 				[
-					"平台管理员的会话令牌（限定公共项目）",
-					token({ kind: "session", user: USERS.admin, projectId: p("public") }),
+					// 限定了公共项目也不行：靠的是凭据种类（项目令牌没有「管理」范围）。
+					"项目令牌（公共项目，带全部范围）",
+					token({ kind: "project", projectId: p("public"), scopes: [...SCOPES] }),
 				],
 			];
 			for (const [name, credentials] of cases) {
@@ -1216,7 +1129,7 @@ describe("契约路由的访问检查", () => {
 		const projectToken = () =>
 			token({ kind: "project", projectId: DEFAULT, scopes: ["read", "run"] });
 
-		it("列出自己的令牌、吊销令牌：登录和个人令牌都认；项目令牌、共享令牌、会话令牌是 403；不带凭据是 401；失效的是 401", async () => {
+		it("列出自己的令牌、吊销令牌：登录和个人令牌都认；项目令牌、共享令牌是 403；不带凭据是 401；失效的是 401", async () => {
 			for (const def of [list, revoke]) {
 				expect(outcome(await run(def, login(USERS.reader))), routeKey(def)).toBe("ok");
 				expect(outcome(await run(def, personal(USERS.reader))), routeKey(def)).toBe("ok");
@@ -1246,11 +1159,6 @@ describe("契约路由的访问检查", () => {
 					401,
 				);
 				expect(outcome(await run(def, login(disabled))), routeKey(def)).toBe(refusedWhenDisabled);
-				// 例外只给登录和个人令牌：停用的用户的会话令牌照旧 401（不是 403）。
-				expect(
-					outcome(await run(def, token({ kind: "session", user: disabled, projectId: DEFAULT }))),
-					routeKey(def),
-				).toBe(401);
 			}
 		});
 
@@ -1685,8 +1593,6 @@ describe("契约路由的访问检查", () => {
 		});
 		expect(outcome(upload)).toBe("ok");
 		expect(store.reads).toBe(3);
-		// 会话令牌取消自己触发的运行：令牌一次（联表读出会话），成员一次，运行一次（项目和「是哪个会话触发的」是同一行，不读两遍）。
-		store.runSessions.set(RES.run.default, MY_SESSION);
 		const mine = token({
 			kind: "session",
 			user: USERS.editor,

@@ -6,47 +6,24 @@ import {
 	check,
 	foreignKey,
 	index,
-	integer,
-	jsonb,
-	pgTable,
-	primaryKey,
-	text,
-	unique,
-	uniqueIndex,
-	uuid,
-} from "drizzle-orm/pg-core";
 import type { ProjectId } from "../projects/project-id.js";
 
-import { agentCredentials, agents } from "./agent-schema.js";
-import { bytea, timestamptz } from "./columns.js";
-import { feishuBots } from "./feishu-schema.js";
 import { projects, users } from "./identity-schema.js";
 
 /**
- * 会话的勾选（#495）：这个会话可以改的场景、可以用的 Agent、可以发消息的飞书机器人，各一张小表。都带 `project_id`，
- * 用组合外键保证勾选的东西和会话在同一个项目里（数据库这一层就挡住跨项目）；会话删除时一起删。发起人建会话时写、之后只有发起人能改
- * （`PUT /sessions/:id/grants`，整份替换，会话结束后不能改：表里就是结束那一刻的勾选）。
- * 不放进一张「种类 + 文字目标」的通用表：那样没有外键，跨项目和悬空的引用全靠代码。
- *
- * 场景的勾选：会话令牌能改这些场景（加上它自己建的，`orchestrations.session_id`），访问检查按它判断。场景不物理删除。
  * 令牌的种类（ADR 0029「凭据」）：个人令牌属于用户，项目令牌属于项目，任务凭据属于一次任务尝试（#492）。
  * Agent 凭据不在这里：它有自己的表（`agent_credentials`）。
  */
+export type ApiTokenKind = "personal" | "project" | "task";
 
 /**
- * 令牌的种类（ADR 0029「凭据」）：个人令牌属于用户，项目令牌属于项目，会话令牌属于一个会话（#495），
- * 任务凭据属于一次任务尝试（#492）。会话令牌和任务凭据的种类先留出来，签发它们的任务再加。
- * Agent 凭据不在这里：它有自己的表（`agent_credentials`）。
- */
-export type ApiTokenKind = "personal" | "project" | "session" | "task";
-
+ * 令牌：命令行、API 客户端、自动化和任务里的 SDK 调用平台用的凭据。库里只存 SHA-256 哈希，
  * 原值只在签发时显示一次；`prefix` 是展示用的前缀（种类前缀加原值开头的几个字符），日志和列表里据此认出是哪一个。
  * 各种类用到的列由 `api_tokens_shape` 约束：
  * - 个人令牌：`user_id` 是所属用户，`project_id` 可选，限定在一个项目里；
  * - 项目令牌：`project_id` 是所属项目（服务账号），没有用户；
- * - 会话令牌：代发起人（`user_id`）、限一个项目（`project_id`）、属于一个会话（`session_id`，外键到 `sessions`）；
  * - 任务凭据：限本项目（`project_id`），属于一次任务尝试（`task_id` 是 `tasks.id`），没有用户。
- * `scopes` 是范围的名字（读、运行、编辑、会话构建、发布、管理，由鉴权模块定，库里不约束：加范围不用迁移）。
+ * `scopes` 是范围的名字（读、运行、编辑、发布、管理，由鉴权模块定，库里不约束：加范围不用迁移）。
  * 令牌只吊销（`revoked_at`），不物理删除：「经 …」按令牌的名称记在运行和场景版本上。
  */
 export const apiTokens = pgTable(
@@ -85,22 +62,12 @@ export const apiTokens = pgTable(
 	},
 	(t) => [
 		unique("api_tokens_hash").on(t.tokenHash),
-		// 会话令牌属于一个会话，并且和它在同一个项目里：令牌的项目恒等于会话的项目（组合外键，#547）。会话删除时令牌随它删除。
-		// 两列任一为空时不检查（别的种类的令牌没有会话）；会话令牌的两列都不为空由下面的 `api_tokens_shape` 保证。
-		foreignKey({
-			name: "api_tokens_session_project_fk",
-			columns: [t.sessionId, t.projectId],
-			foreignColumns: [sessions.id, sessions.projectId],
-		}).onDelete("cascade"),
 		// 列出一个用户自己的令牌、一个项目的项目令牌。
 		index("api_tokens_user").on(t.userId),
 		index("api_tokens_project").on(t.projectId),
 		// 任务结束时吊销它的凭据。
 		index("api_tokens_task").on(t.taskId).where(sql`${t.taskId} is not null`),
-		// 每一轮开始、结束时按会话吊销它还有效的会话令牌（#547，在会话那一行的行锁下做）：令牌只吊销、不删除，每一轮一行，
-		// 没有它这条更新要顺序扫整张表。
-		index("api_tokens_session").on(t.sessionId).where(sql`${t.sessionId} is not null`),
-		check("api_tokens_kind", sql`${t.kind} in ('personal', 'project', 'session', 'task')`),
+		check("api_tokens_kind", sql`${t.kind} in ('personal', 'project', 'task')`),
 		check(
 			"api_tokens_agent_credential_task",
 			sql`${t.agentCredentialId} is null or ${t.kind} = 'task'`,
@@ -125,8 +92,6 @@ export const pendingOperations = pgTable(
 	{
 		id: uuid("id").primaryKey(),
 		projectId: text("project_id")
-		/** 发起人：会话的发起人（会话令牌的用户）。 */
-		requestedByUserId: uuid("requested_by_user_id")
 			.notNull()
 			.references(() => users.id),
 		/** 可以批准的哪一种（`APPROVABLE_KINDS`）。 */

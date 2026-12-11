@@ -172,12 +172,6 @@ describe("令牌", () => {
 		await expect(insert({ kind: "project", project: "default", user: owner })).rejects.toThrow(
 			/api_tokens_shape/,
 		);
-		// 会话令牌：代发起人、限一个项目、属于一个会话。
-		await insert({ kind: "session", user: owner, project: "default", session: await addSession() });
-		// 会话令牌指向的会话要存在（外键）。
-		await expect(
-			insert({ kind: "session", user: owner, project: "default", session: randomUUID() }),
-		).rejects.toThrow(/api_tokens_session_project_fk/);
 		// 任务凭据：限本项目、属于一次任务尝试，没有用户。
 		await insert({ kind: "task", project: "default", task: randomUUID() });
 		await expect(insert({ kind: "task", project: "default" })).rejects.toThrow(/api_tokens_shape/);

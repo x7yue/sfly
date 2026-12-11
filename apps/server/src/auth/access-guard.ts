@@ -5,7 +5,6 @@
 // HTTP 请求和不带凭据的走同一套（共享令牌不对应任何一台 Agent，也不是人）。过渡窗口里只放行以旧方式连接的 Agent 还要用的三条通道
 // （{@link LEGACY_AGENT_ROUTES}，判断在 {@link LegacyAgentAccess}）。带了凭据就一定检查：库里没有的、过期的、吊销的、用户停用的，
 // 一律 401。一处例外：吊销自己的凭据的三个接口，停用的用户的登录和个人令牌也认（{@link REVOKE_OWN_ROUTES}，#578），只能用来吊销自己的凭据。
-import { randomBytes } from "node:crypto";
 import type { AdminActionDone } from "@sfly/schema";
 import type { Clock } from "../clock.js";
 import { type ProjectId, parseProjectId, readableProjects } from "../projects/project-id.js";
@@ -53,7 +52,7 @@ import {
 	tokenPrincipal,
 	withCookie,
 } from "./principal.js";
-import { checkScoped, type Memo } from "./scoped-access.js";
+import { checkScoped } from "./scoped-access.js";
 
 export {
 	ACCESS_NOT_FOUND_MESSAGE,
@@ -93,10 +92,6 @@ export const DEFAULT_LOGIN_IDLE_MS = 12 * 3_600_000;
  */
 export interface ApprovalGrant {
 	/** 批准人的用户 ID：票据用掉时（访问检查里）从库里重新读他此刻的样子，停用了的 401，平台管理员标记按此刻的。 */
-	project: ProjectId;
-	/** 「经」记的名字：会话的说法（和会话令牌的令牌名一样）。 */
-	tokenName: string;
-	/** 只认这一个接口（`方法 路径模板`）和这些路径参数。 */
 	route: string;
 	params: Readonly<Record<string, string>>;
 	/** 批准的是「用没勾选的 Agent」时（#496）：放开的 Agent，带进身份（`Access.approvedAgents`）。 */
@@ -208,9 +203,6 @@ export class AccessGuard {
 		const principal: Principal = {
 			kind: "approval",
 			user,
-			loginId: null,
-			tokenId: null,
-			tokenName: grant.tokenName,
 			{ principal },
 			request,
 			locator,
@@ -244,10 +236,9 @@ export class AccessGuard {
 		if (principal.kind === "agent" || principal.kind === "task") {
 			return this.#checkProgram(principal, request, locator);
 		}
-		const memo: Memo = {};
-		// 会话令牌的写要看会话能不能写定位到的场景（#495）：得出项目时一起读出勾选，别的请求不读勾选。
+		const project = await this.#projectOf(locator, request.params);
 		if (project === undefined) return notFound();
-		return checkScoped(this.deps, principal, request, project, memo);
+		return checkScoped(this.deps, principal, request, project);
 	}
 
 	#sameSite(request: AccessRequest): boolean {
@@ -447,10 +438,6 @@ export class AccessGuard {
 
 	// ---- 项目从请求的哪里来 ----
 
-	/**
-	 * 请求作用在哪个项目里；资源不存在（或路径里的项目写得不对）时返回 undefined。`grantedTo`：按场景定位时，同一条查询里一起读出
-	 * 这个会话有没有勾选这个场景（会话令牌的写才给，见 {@link AccessStore.scenarioOwner}）。
-	 */
 	/** 请求作用在哪个项目里；资源不存在（或路径里的项目写得不对）时返回 undefined。 */
 	async #projectOf(
 		locator: Exclude<ProjectLocator, { from: "none" | "account" }>,
@@ -466,20 +453,10 @@ export class AccessGuard {
 		// 对定位的来源穷举：新加一类按 ID 定位的资源而忘了在这里写，类型检查会报错，
 		// 不会把它的 ID 当任务 ID 去查（#554）。
 		switch (locator.from) {
-			case "scenario": {
-				// 项目和「场景是哪个会话建的、这个会话勾选了没有」是同一行（加一个左连接）：一次读出，会话令牌写场景时核对用
-				// （`checkScoped`），不再读第二次。
-				const owner = await store.scenarioOwner(id, grantedTo);
-				memo.scenario =
-					owner === undefined ? undefined : { session: owner.sessionId, granted: owner.granted };
-				return owner?.projectId;
-			}
-			case "run": {
-				// 项目和「这个运行是哪个会话触发的」是同一行：一次读出，会话令牌取消运行时核对用（`checkScoped`），不再读第二次。
-				const owner = await store.runOwner(id);
-				memo.runSession = owner === undefined ? undefined : owner.sessionId;
-				return owner?.projectId;
-			}
+			case "scenario":
+				return store.projectOfOrchestration(id);
+			case "run":
+				return store.projectOfRun(id);
 			case "task":
 				return store.projectOfTask(id);
 			default:

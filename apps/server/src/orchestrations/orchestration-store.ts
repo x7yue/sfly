@@ -222,18 +222,11 @@ const toVersionView = (row: VersionRow): OrchestrationVersionView => ({
 	document: row.document,
 });
 
-/** 一个版本上记的会话（会话令牌保存的版本）：会话的 ID 和标题；不是会话保存的为 undefined。 */
-
 /**
  * 场景与场景版本的存取。版本只追加、不修改。每个场景属于一个项目（ADR 0029）：新建要传项目，按项目取（`getInProject`）
  * 和列最新版本文档（`rawHeadDocuments`）要传项目。按场景 ID 的其余方法不传项目：ID 全库唯一，项目从场景本身得出
  * （契约路由的检查，#489），场景属于哪个项目由检查负责。
  */
-/** 会话令牌的写在提交之后要做的：发布平台记录（交给会话的链，不等它）。 */
-interface AfterCommit {
-	announce: Array<() => void>;
-}
-
 export class OrchestrationStore {
 	readonly #sizer: DocumentSizer;
 
@@ -296,30 +289,6 @@ export class OrchestrationStore {
 	}
 
 	/**
-	 * 会话令牌保存的版本：在记下版本的同一个事务里给会话写一条平台记录（`scenario_version`，#547）。**要放在事务的最后**：
-	 * 先做慢的（场景那一行的锁、版本的写入），最后才给会话那一行加锁、分配序号、写记录，然后提交；事务里不等任何进程里的锁
-	 * （{@link SessionStore.recordPlatform}）。`after.announce` 里放的收尾在事务提交之后调用（推送，不等它）；
-	 * 不是会话保存的什么都不做。
-	 */
-	async #recordForSession(
-		tx: Tx,
-		actor: Actor,
-		scenario: { id: string; name: string },
-		version: number,
-		after: AfterCommit,
-	): Promise<void> {
-		const { sessionId } = actor;
-		if (sessionId === null) return;
-		const event = await this.deps.sessions.recordPlatform(tx, sessionId, {
-			kind: "scenario_version",
-			scenario_id: scenario.id,
-			name: scenario.name,
-			version,
-		});
-		after.announce.push(() => this.deps.sessions.announce(sessionId, event));
-	}
-
-	/**
 	 * 场景视图：基本信息，加上关注项和它们在最新版本里的状态（{@link focusFields}）。
 	 * `db` 必须传：在事务里是 `tx`（事务已经占着一个连接，不能再去连接池里另取一个），不在事务里是 `this.deps.db`。
 	 */
@@ -331,15 +300,8 @@ export class OrchestrationStore {
 		};
 	}
 
-	/**
-	 * 新建场景。会话令牌新建的记下属于这个会话（`actor.sessionId`，#495）：会话能改、能归档它，不用勾选。
-	 */
-	async create(
-		project: ProjectId,
-		name: string,
-		actor: Actor,
-		description = "",
-	): Promise<OrchestrationView> {
+	/** 新建场景。 */
+	async create(project: ProjectId, name: string, description = ""): Promise<OrchestrationView> {
 		const [row] = await this.deps.db
 			.insert(orchestrations)
 			.values({
@@ -554,8 +516,6 @@ export class OrchestrationStore {
 						runNotifyTitle: source.runNotifyTitle,
 						runNotifyNote: source.runNotifyNote,
 						...copiedFocus(source, actor, now),
-						// 会话令牌复制出来的副本属于这个会话（#495）：会话能改、能归档它，不用勾选。
-						sessionId: actor.sessionId,
 					})
 					.returning();
 				if (head && cleared) {

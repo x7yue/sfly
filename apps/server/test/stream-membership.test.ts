@@ -43,6 +43,9 @@ async function seedRun(control: TestControlPlane, project: string, headers: Head
 		document: DOCUMENT,
 	});
 	const run = await send("POST", `/orchestrations/${scenario.id}/runs`, { params: {} });
+	return run.id;
+}
+
 async function setup(options: { streamRecheckMs?: number } = {}) {
 	// 默认的定期检查间隔很长（一小时）：流被关只能是移出时的广播。
 	const control = await startTestControlPlane({
@@ -67,7 +70,6 @@ async function setup(options: { streamRecheckMs?: number } = {}) {
 	const credentials = {
 		cookie: loginCookie(await store.login(ids.bob as string)),
 		personal: tokens.bob as Headers,
-		session: bearer(await store.sessionTokenIn(bobSession, ids.bob as string, "p")),
 	};
 	const open = async (headers: Headers) => {
 		const stream = await SseClient.open(control, `/runs/${run}/events`, headers);

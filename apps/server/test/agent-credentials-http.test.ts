@@ -49,7 +49,6 @@ describe("Agent 凭据和开发 Agent", () => {
 		editor = bearer(await accounts.personalToken(editorId));
 		reader = bearer(await accounts.personalToken(readerId));
 		other = bearer(await accounts.personalToken(otherId));
-		session = bearer(await accounts.sessionToken(editorId, "default"));
 		projectToken = bearer(await accounts.projectToken("default"));
 	});
 	afterEach(async () => {
@@ -171,8 +170,8 @@ describe("Agent 凭据和开发 Agent", () => {
 			).toHaveLength(2);
 		});
 
-		it("签发和吊销要「管理」：编辑者、只读、项目令牌（没有管理）、会话令牌都是 403；读（列出）按「读」", async () => {
-			for (const who of [editor, reader, projectToken, session]) {
+		it("签发和吊销要「管理」：编辑者、只读、项目令牌（没有管理）都是 403；读（列出）按「读」", async () => {
+			for (const who of [editor, reader, projectToken]) {
 				expect((await issue("worker-1", who)).status).toBe(403);
 			}
 			const issued = await json<Issued>(await issue("worker-1"), 201);
@@ -344,10 +343,9 @@ describe("Agent 凭据和开发 Agent", () => {
 			expect(await rows("dev-alice-racer")).toHaveLength(1);
 		});
 
-		it("只读角色、会话令牌、项目令牌注册都被拒绝（只认有用户的人的凭据，要「编辑」）", async () => {
+		it("只读角色、项目令牌注册都被拒绝（只认有用户的人的凭据，要「编辑」）", async () => {
 			for (const [who, why] of [
 				[reader, "只读角色"],
-				[session, "会话令牌"],
 				[projectToken, "项目令牌"],
 			] as const) {
 				const res = await create("laptop", who);

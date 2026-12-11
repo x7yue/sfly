@@ -42,7 +42,6 @@ const TokenScopes = z.array(z.enum(SCOPES)).min(1, "范围不能为空").max(SCO
 export const TOKEN_PREFIXES = {
 	personal: "sfly_pat_",
 	project: "sfly_prj_",
-	session: "sfly_ses_",
 	task: "sfly_tsk_",
 	agent: "sfly_agt_",
 } as const;

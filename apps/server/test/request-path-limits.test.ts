@@ -445,8 +445,6 @@ describe("写请求遇到别的写没有做完：明确结束", () => {
 	async function pendingFixture() {
 		const editor = await accounts.user(`ed${randomBytes(3).toString("hex")}`, {
 			displayName: "小编",
-		const token = bearer(
-			await accounts.sessionTokenIn(sessionId, editor, "default", {
 				scopes: ["read", "run", "edit", "session_build"],
 			}),
 

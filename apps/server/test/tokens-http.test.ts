@@ -298,22 +298,9 @@ describe("令牌", () => {
 			const readerToken = await personalOk(await login("reader", PASSWORD), { name: "a" });
 			expect(readerToken.scopes).toEqual(["read"]);
 			const editorToken = await personalOk(await login("editor1", PASSWORD), { name: "a" });
-			expect(editorToken.scopes.sort()).toEqual([
-				"edit",
-				"publish",
-				"read",
-				"run",
-				"session_build",
-			]);
+			expect(editorToken.scopes.sort()).toEqual(["edit", "publish", "read", "run"]);
 			const adminToken = await personalOk(adminCookie, { name: "a" });
-			expect(adminToken.scopes.sort()).toEqual([
-				"edit",
-				"manage",
-				"publish",
-				"read",
-				"run",
-				"session_build",
-			]);
+			expect(adminToken.scopes.sort()).toEqual(["edit", "manage", "publish", "read", "run"]);
 		});
 
 		it("写了超过角色的范围：403 scope_exceeds_role，说明写明哪些超了；没有签出令牌", async () => {
@@ -364,7 +351,7 @@ describe("令牌", () => {
 			expect(all.project).toBeNull();
 			// 限定了 alpha、不写范围：alpha 里的角色（编辑者）的范围。
 			const limited = await personalOk(cookie, { name: "a3", project: "alpha" });
-			expect(limited.scopes.sort()).toEqual(["edit", "publish", "read", "run", "session_build"]);
+			expect(limited.scopes.sort()).toEqual(["edit", "publish", "read", "run"]);
 		});
 
 		it("限定的项目不存在、或他不是成员（不是平台管理员）：404，说法一样，不泄露项目有没有", async () => {

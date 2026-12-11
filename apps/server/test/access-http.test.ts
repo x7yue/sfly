@@ -846,10 +846,6 @@ describe("路径里的 ID 不是 UUID：每种凭据都得到 404 或 403，不�
 				{ name: "个人令牌（平台管理员）", headers: bearer(await accounts.personalToken(admin)) },
 				{ name: "项目令牌", headers: bearer(await accounts.projectToken("default")) },
 				{
-					name: "会话令牌",
-					headers: bearer(await accounts.sessionToken(editor, "default")),
-				},
-				{
 					name: "登录 Cookie",
 					headers: loginCookie(await accounts.login(editor)),
 				},

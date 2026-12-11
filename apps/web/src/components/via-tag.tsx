@@ -6,9 +6,9 @@ import { formatDateTime } from "#/lib/format";
 /**
  * 跟在触发人、取消人、版本作者后面的「经 Claude Code」。没有经 AI 编程助手时什么都不渲染，
  * 所以人在浏览器里的操作显示和以前完全一样。前面带一个空格，直接接在名字后面。
- *
- * **经会话**（`session`，会话令牌的请求，#547）：写「经 会话「<标题>」」，标题（别人写的文字，最宽 14rem，放不下的截断）。这是控制面按请求带的会话令牌记下的，
+ * `via` 是请求头里的标注，不经校验。
  */
+export function ViaTag({ via, className }: { via: string | null; className?: string }) {
 	if (!via) return null;
 	return (
 		<span data-slot="via" className={cn(className)}>

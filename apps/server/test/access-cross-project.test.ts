@@ -7,8 +7,8 @@
 // 没有任何变化。同一个请求用项目乙自己的凭据发一遍作对照：没有被访问检查拒绝（测试看错误说明认出访问检查的 404）。
 //
 // 每个接口、每种凭据都从路由清单和 test/support/credentials.ts 生成：新加接口自动进来，新加一种凭据在 ATTACKERS 里登记一次。
-// 会话令牌在 #495 登记；任务凭据、Agent 凭据的签发在 #492，这里直接写库。
 import { httpContract, orPending, RESOURCE_KINDS, type RouteDef } from "@sfly/schema";
+// 任务凭据、Agent 凭据的签发在 #492，这里直接写库。
 import Fastify from "fastify";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -166,16 +166,6 @@ describe("项目甲的凭据请求项目乙的资源（每个属于项目的接�
 			{
 				name: "项目令牌（项目甲）",
 				headers: bearer(await accounts.projectToken("alpha")),
-				expected: () => 404,
-			},
-			{
-				name: "会话令牌（项目甲的会话）",
-				headers: bearer(await accounts.sessionToken(mallory, "alpha")),
-				expected: () => 404,
-			},
-			{
-				name: "会话令牌（项目甲的会话，发起人也是项目乙的项目管理员）",
-				headers: bearer(await accounts.sessionToken(dual, "alpha")),
 				expected: () => 404,
 			},
 			{

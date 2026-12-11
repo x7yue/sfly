@@ -49,7 +49,7 @@ describe("列表分成有效的和已吊销或过期的（#1077）", () => {
 });
 
 describe("全部范围（#1077）", () => {
-	const five = ["read", "run", "edit", "session_build", "publish"];
+	const five = ["read", "run", "edit", "publish"];
 	it("个人令牌：六个范围都在（不论先后）才算全部", () => {
 		expect(hasAllScopes("personal", ["manage", ...five])).toBe(true);
 		expect(hasAllScopes("personal", five)).toBe(false);

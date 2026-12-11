@@ -154,11 +154,6 @@ export interface ControlPlaneOptions extends FeishuClientOptions {
 	/** 多久重新读一次能力端口票据的钥匙（#504），默认 REFRESH_MS；测试里调小。 */
 	peerKeySweepIntervalMs?: number;
 	/**
-	 * 会话结束之后调用（#544 留好的接口）：抛的错只进日志，不影响结束。会话令牌的吊销不在这里：它在会话结束的事务里
-	 * （`SessionStore.end`，#547），不靠一个事后的回调。主要给测试用。
-	 */
-	onSessionEnded?: (session: SessionRow) => Promise<void>;
-	/**
 	 * 初始管理员（环境变量 `SFLY_ADMIN_LOGIN`、`SFLY_ADMIN_PASSWORD`，src/auth/bootstrap.ts 的 parseInitialAdmin）：
 	 * 只在没有任何用户时生效；不给时没有任何用户就生成一次性的初始化码（打印在日志里，写进数据目录的 setup-code 文件）。
 	 */

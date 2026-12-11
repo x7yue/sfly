@@ -161,8 +161,6 @@ export interface RunRead<A extends RunAttempt = RunAttempt> {
 	version: { id: string; number: number; document: StoredOrchestrationDocument };
 	/** 场景此刻的名称和关注项（不属于场景版本）。 */
 	scenario: Pick<typeof orchestrations.$inferSelect, "name" | "focusItems">;
-	/** 经哪个会话触发（会话令牌触发的，#547）：会话的 ID 和标题；不是会话触发的为 undefined。 */
-	session: SessionRef | undefined;
 	/**
 	 * 这次运行此刻的全部 secret 值：读取方在读取结果之外拿到用户内容（任务动作摘要里的失败的动作等）时，用它打码，
 	 * 和读取结果里的用户内容是同一个口径、同一个集合（`secrets.mask`，

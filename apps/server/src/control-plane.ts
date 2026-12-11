@@ -278,17 +278,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	await hub.markAllOffline();
 	// 登录注销、用户停用、令牌吊销都从同一个广播出去：路由层据此关掉受影响的事件流。
 	const revocations = new RevocationBus();
-	// 会话令牌触发的运行、保存的场景版本，在同一个事务里给会话写平台记录（#547）：引擎和场景存储都用它。
-	// 一轮开始时签发会话令牌、一轮和会话结束时吊销它，也在这里的事务里（`./sessions/session-tokens.ts`）。
-	const sessions = new SessionStore({
-		db: database.db,
-		clock,
-		onError: (what, error) => logError(`sfly: ${what}`, error),
-		// 会话令牌吊销了（事务已经提交）：用它打开着的事件流跟着关掉。
-		onTokensRevoked: (tokenIds) => {
-			for (const tokenId of tokenIds) revocations.emit({ type: "token", tokenId });
-		},
-	});
 	const orchestrations = new OrchestrationStore({
 		db: database.db,
 		clock,
