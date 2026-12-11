@@ -1,6 +1,6 @@
 {
-  "id": "e8abd679-4493-4790-939e-78576231e372",
-  "prevId": "2cd4e44f-396a-4ba5-b67b-fa8e2254bb66",
+  "id": "cb78b7b0-0723-4901-8cdb-ec949b3474fe",
+  "prevId": "e8abd679-4493-4790-939e-78576231e372",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1561,6 +1561,12 @@
         },
         "error_message": {
           "name": "error_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_location": {
+          "name": "error_location",
           "type": "text",
           "primaryKey": false,
           "notNull": false

@@ -23,7 +23,6 @@ CREATE TABLE "api_tokens" (
 	"token_hash" text NOT NULL,
 	"user_id" uuid,
 	"project_id" text,
-	"session_id" uuid,
 	"task_id" uuid,
 	"scopes" text[] NOT NULL,
 	"created_at" timestamp with time zone NOT NULL,
@@ -31,11 +30,10 @@ CREATE TABLE "api_tokens" (
 	"revoked_at" timestamp with time zone,
 	"last_used_at" timestamp with time zone,
 	CONSTRAINT "api_tokens_hash" UNIQUE("token_hash"),
-	CONSTRAINT "api_tokens_kind" CHECK ("api_tokens"."kind" in ('personal', 'project', 'session', 'task')),
-	CONSTRAINT "api_tokens_shape" CHECK (("api_tokens"."kind" = 'personal' and "api_tokens"."user_id" is not null and "api_tokens"."session_id" is null and "api_tokens"."task_id" is null)
-				or ("api_tokens"."kind" = 'project' and "api_tokens"."project_id" is not null and "api_tokens"."user_id" is null and "api_tokens"."session_id" is null and "api_tokens"."task_id" is null)
-				or ("api_tokens"."kind" = 'session' and "api_tokens"."user_id" is not null and "api_tokens"."project_id" is not null and "api_tokens"."session_id" is not null and "api_tokens"."task_id" is null)
-				or ("api_tokens"."kind" = 'task' and "api_tokens"."project_id" is not null and "api_tokens"."task_id" is not null and "api_tokens"."user_id" is null and "api_tokens"."session_id" is null))
+	CONSTRAINT "api_tokens_kind" CHECK ("api_tokens"."kind" in ('personal', 'project', 'task')),
+	CONSTRAINT "api_tokens_shape" CHECK (("api_tokens"."kind" = 'personal' and "api_tokens"."user_id" is not null and "api_tokens"."task_id" is null)
+				or ("api_tokens"."kind" = 'project' and "api_tokens"."project_id" is not null and "api_tokens"."user_id" is null and "api_tokens"."task_id" is null)
+				or ("api_tokens"."kind" = 'task' and "api_tokens"."project_id" is not null and "api_tokens"."task_id" is not null and "api_tokens"."user_id" is null))
 );
 --> statement-breakpoint
 CREATE TABLE "logins" (

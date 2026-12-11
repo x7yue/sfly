@@ -400,7 +400,7 @@ describe("历史运行的后台迁移：第 2 轮补上的保证", () => {
 		);
 		await agent.disconnect();
 		// 升级：停机期间执行迁移 0063 的 SQL（测试库已经按全部迁移建好，这里单独再执行一遍它，等于从 0058 升级上来）。
-		const upgrade = await readFile(join(defaultMigrationsDir, "0063_history_releases.sql"), "utf8");
+		const upgrade = await readFile(join(defaultMigrationsDir, "0051_history_releases.sql"), "utf8");
 		await cp.restart(async () => {
 			await query(upgrade);
 		});

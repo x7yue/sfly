@@ -1,6 +1,6 @@
 {
-  "id": "8ab2ecaf-469f-4fa8-84c7-9b38fde4caf9",
-  "prevId": "140f444c-2b03-4b16-a645-413c52689175",
+  "id": "1b4d1b14-d376-44df-832c-751bb22eeb74",
+  "prevId": "8ab2ecaf-469f-4fa8-84c7-9b38fde4caf9",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -281,14 +281,14 @@
           "primaryKey": false,
           "notNull": false
         },
-        "session_id": {
-          "name": "session_id",
+        "task_id": {
+          "name": "task_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
-        "task_id": {
-          "name": "task_id",
+        "issued_by_user_id": {
+          "name": "issued_by_user_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -398,6 +398,19 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "api_tokens_issued_by_user_id_users_id_fk": {
+          "name": "api_tokens_issued_by_user_id_users_id_fk",
+          "tableFrom": "api_tokens",
+          "tableTo": "users",
+          "columnsFrom": [
+            "issued_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -414,11 +427,11 @@
       "checkConstraints": {
         "api_tokens_kind": {
           "name": "api_tokens_kind",
-          "value": "\"api_tokens\".\"kind\" in ('personal', 'project', 'session', 'task')"
+          "value": "\"api_tokens\".\"kind\" in ('personal', 'project', 'task')"
         },
         "api_tokens_shape": {
           "name": "api_tokens_shape",
-          "value": "(\"api_tokens\".\"kind\" = 'personal' and \"api_tokens\".\"user_id\" is not null and \"api_tokens\".\"session_id\" is null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'project' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"user_id\" is null and \"api_tokens\".\"session_id\" is null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'session' and \"api_tokens\".\"user_id\" is not null and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"session_id\" is not null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'task' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"task_id\" is not null and \"api_tokens\".\"user_id\" is null and \"api_tokens\".\"session_id\" is null)"
+          "value": "(\"api_tokens\".\"kind\" = 'personal' and \"api_tokens\".\"user_id\" is not null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'project' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"user_id\" is null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'task' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"task_id\" is not null and \"api_tokens\".\"user_id\" is null)"
         }
       },
       "isRLSEnabled": false

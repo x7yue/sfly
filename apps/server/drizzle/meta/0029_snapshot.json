@@ -1,6 +1,6 @@
 {
-  "id": "2cd4e44f-396a-4ba5-b67b-fa8e2254bb66",
-  "prevId": "6e9029fa-61a7-458b-8fe8-e72078c8d180",
+  "id": "e8abd679-4493-4790-939e-78576231e372",
+  "prevId": "2cd4e44f-396a-4ba5-b67b-fa8e2254bb66",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1659,12 +1659,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "wake_at": {
-          "name": "wake_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "lease_expires_at": {
           "name": "lease_expires_at",
           "type": "timestamp with time zone",
@@ -1728,22 +1722,6 @@
         }
       },
       "indexes": {
-        "tasks_waiting": {
-          "name": "tasks_waiting",
-          "columns": [
-            {
-              "expression": "wake_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"tasks\".\"status\" = 'waiting'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "tasks_lease": {
           "name": "tasks_lease",
           "columns": [

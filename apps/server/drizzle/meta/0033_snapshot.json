@@ -1,6 +1,6 @@
 {
-  "id": "140f444c-2b03-4b16-a645-413c52689175",
-  "prevId": "4fdcb394-2790-415b-b2a7-902bf6f3bb43",
+  "id": "8ab2ecaf-469f-4fa8-84c7-9b38fde4caf9",
+  "prevId": "140f444c-2b03-4b16-a645-413c52689175",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -281,12 +281,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "task_id": {
           "name": "task_id",
           "type": "uuid",
@@ -414,11 +408,11 @@
       "checkConstraints": {
         "api_tokens_kind": {
           "name": "api_tokens_kind",
-          "value": "\"api_tokens\".\"kind\" in ('personal', 'project', 'session', 'task')"
+          "value": "\"api_tokens\".\"kind\" in ('personal', 'project', 'task')"
         },
         "api_tokens_shape": {
           "name": "api_tokens_shape",
-          "value": "(\"api_tokens\".\"kind\" = 'personal' and \"api_tokens\".\"user_id\" is not null and \"api_tokens\".\"session_id\" is null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'project' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"user_id\" is null and \"api_tokens\".\"session_id\" is null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'session' and \"api_tokens\".\"user_id\" is not null and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"session_id\" is not null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'task' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"task_id\" is not null and \"api_tokens\".\"user_id\" is null and \"api_tokens\".\"session_id\" is null)"
+          "value": "(\"api_tokens\".\"kind\" = 'personal' and \"api_tokens\".\"user_id\" is not null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'project' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"user_id\" is null and \"api_tokens\".\"task_id\" is null)\n\t\t\t\tor (\"api_tokens\".\"kind\" = 'task' and \"api_tokens\".\"project_id\" is not null and \"api_tokens\".\"task_id\" is not null and \"api_tokens\".\"user_id\" is null)"
         }
       },
       "isRLSEnabled": false
@@ -1434,7 +1428,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "orchestrations_run_notify_trigger": {
+          "name": "orchestrations_run_notify_trigger",
+          "value": "\"orchestrations\".\"run_notify_trigger\" in ('failed', 'failed_or_cancelled')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.platform_admin_actions": {

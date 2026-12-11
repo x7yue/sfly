@@ -1,1 +1,0 @@
-ALTER TABLE "projects" ADD COLUMN "workbench_agent" text;

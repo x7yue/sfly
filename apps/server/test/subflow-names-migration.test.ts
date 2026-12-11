@@ -11,8 +11,8 @@ import { createTestDatabase, type TestDatabase } from "./support/test-database.j
 
 const AT = "2026-01-01T00:00:00Z";
 /** 加这条迁移之前的最后一个迁移（0067）。 */
-const LAST_BEFORE = 67;
-const MIGRATION = join(defaultMigrationsDir, "0068_subflow_names.sql");
+const LAST_BEFORE = 51;
+const MIGRATION = join(defaultMigrationsDir, "0052_subflow_names.sql");
 
 type Doc = { nodes: Array<Record<string, unknown>> } & Record<string, unknown>;
 
