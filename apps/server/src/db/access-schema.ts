@@ -21,8 +21,6 @@ import { agentCredentials, agents } from "./agent-schema.js";
 import { bytea, timestamptz } from "./columns.js";
 import { feishuBots } from "./feishu-schema.js";
 import { projects, users } from "./identity-schema.js";
-import { orchestrations } from "./orchestration-schema.js";
-import { sessions } from "./session-schema.js";
 
 /**
  * 会话的勾选（#495）：这个会话可以改的场景、可以用的 Agent、可以发消息的飞书机器人，各一张小表。都带 `project_id`，
@@ -31,80 +29,9 @@ import { sessions } from "./session-schema.js";
  * 不放进一张「种类 + 文字目标」的通用表：那样没有外键，跨项目和悬空的引用全靠代码。
  *
  * 场景的勾选：会话令牌能改这些场景（加上它自己建的，`orchestrations.session_id`），访问检查按它判断。场景不物理删除。
+ * 令牌的种类（ADR 0029「凭据」）：个人令牌属于用户，项目令牌属于项目，任务凭据属于一次任务尝试（#492）。
+ * Agent 凭据不在这里：它有自己的表（`agent_credentials`）。
  */
-export const sessionScenarios = pgTable(
-	"session_scenarios",
-	{
-		sessionId: uuid("session_id").notNull(),
-		projectId: text("project_id").$type<ProjectId>().notNull(),
-		orchestrationId: uuid("orchestration_id").notNull(),
-	},
-	(t) => [
-		primaryKey({ columns: [t.sessionId, t.orchestrationId] }),
-		foreignKey({
-			name: "session_scenarios_session_fk",
-			columns: [t.sessionId, t.projectId],
-			foreignColumns: [sessions.id, sessions.projectId],
-		}).onDelete("cascade"),
-		foreignKey({
-			name: "session_scenarios_orchestration_fk",
-			columns: [t.orchestrationId, t.projectId],
-			foreignColumns: [orchestrations.id, orchestrations.projectId],
-		}),
-		// 「谁正在改这个场景」（场景视图的 `editing_sessions`）按场景找勾选了它的会话。
-		index("session_scenarios_orchestration").on(t.orchestrationId),
-	],
-);
-
-/** 会话勾选的 Agent（#495）：触发准入只用这些（后续的任务接上）。Agent 删除时勾选跟着没。 */
-export const sessionAgents = pgTable(
-	"session_agents",
-	{
-		sessionId: uuid("session_id").notNull(),
-		projectId: text("project_id").$type<ProjectId>().notNull(),
-		agentName: text("agent_name").notNull(),
-	},
-	(t) => [
-		primaryKey({ columns: [t.sessionId, t.agentName] }),
-		foreignKey({
-			name: "session_agents_session_fk",
-			columns: [t.sessionId, t.projectId],
-			foreignColumns: [sessions.id, sessions.projectId],
-		}).onDelete("cascade"),
-		foreignKey({
-			name: "session_agents_agent_fk",
-			columns: [t.agentName, t.projectId],
-			foreignColumns: [agents.name, agents.projectId],
-		}).onDelete("cascade"),
-		// 删 Agent 时数据库按它找要一起删的勾选。
-		index("session_agents_agent").on(t.agentName),
-	],
-);
-
-/** 会话勾选的飞书机器人（#495）：会话触发的运行只往这些机器人发消息（后续的任务接上）。机器人删除时勾选跟着没。 */
-export const sessionFeishuBots = pgTable(
-	"session_feishu_bots",
-	{
-		sessionId: uuid("session_id").notNull(),
-		projectId: text("project_id").$type<ProjectId>().notNull(),
-		botName: text("bot_name").notNull(),
-	},
-	(t) => [
-		primaryKey({ columns: [t.sessionId, t.botName] }),
-		foreignKey({
-			name: "session_feishu_bots_session_fk",
-			columns: [t.sessionId, t.projectId],
-			foreignColumns: [sessions.id, sessions.projectId],
-		}).onDelete("cascade"),
-		foreignKey({
-			name: "session_feishu_bots_bot_fk",
-			columns: [t.botName, t.projectId],
-			foreignColumns: [feishuBots.name, feishuBots.projectId],
-		}).onDelete("cascade"),
-		// 删机器人时数据库按它找要一起删的勾选。
-		index("session_feishu_bots_bot").on(t.botName),
-	],
-);
 
 /**
  * 令牌的种类（ADR 0029「凭据」）：个人令牌属于用户，项目令牌属于项目，会话令牌属于一个会话（#495），
@@ -113,8 +40,6 @@ export const sessionFeishuBots = pgTable(
  */
 export type ApiTokenKind = "personal" | "project" | "session" | "task";
 
-/**
- * 令牌：命令行、API 客户端、自动化、助手会话和任务里的 SDK 调用平台用的凭据。库里只存 SHA-256 哈希，
  * 原值只在签发时显示一次；`prefix` 是展示用的前缀（种类前缀加原值开头的几个字符），日志和列表里据此认出是哪一个。
  * 各种类用到的列由 `api_tokens_shape` 约束：
  * - 个人令牌：`user_id` 是所属用户，`project_id` 可选，限定在一个项目里；
@@ -136,7 +61,6 @@ export const apiTokens = pgTable(
 		projectId: text("project_id")
 			.$type<ProjectId>()
 			.references(() => projects.id),
-		sessionId: uuid("session_id"),
 		taskId: uuid("task_id"),
 		/**
 		 * 签发人（项目令牌记它，个人令牌的签发人就是所属用户，不另记）：项目令牌是项目的服务账号，**不随签发人失效**
@@ -183,10 +107,9 @@ export const apiTokens = pgTable(
 		),
 		check(
 			"api_tokens_shape",
-			sql`(${t.kind} = 'personal' and ${t.userId} is not null and ${t.sessionId} is null and ${t.taskId} is null)
-				or (${t.kind} = 'project' and ${t.projectId} is not null and ${t.userId} is null and ${t.sessionId} is null and ${t.taskId} is null)
-				or (${t.kind} = 'session' and ${t.userId} is not null and ${t.projectId} is not null and ${t.sessionId} is not null and ${t.taskId} is null)
-				or (${t.kind} = 'task' and ${t.projectId} is not null and ${t.taskId} is not null and ${t.userId} is null and ${t.sessionId} is null)`,
+			sql`(${t.kind} = 'personal' and ${t.userId} is not null and ${t.taskId} is null)
+				or (${t.kind} = 'project' and ${t.projectId} is not null and ${t.userId} is null and ${t.taskId} is null)
+				or (${t.kind} = 'task' and ${t.projectId} is not null and ${t.taskId} is not null and ${t.userId} is null)`,
 		),
 	],
 );
@@ -202,10 +125,6 @@ export const pendingOperations = pgTable(
 	{
 		id: uuid("id").primaryKey(),
 		projectId: text("project_id")
-			.$type<ProjectId>()
-			.notNull()
-			.references(() => projects.id),
-		sessionId: uuid("session_id").notNull(),
 		/** 发起人：会话的发起人（会话令牌的用户）。 */
 		requestedByUserId: uuid("requested_by_user_id")
 			.notNull()
@@ -238,10 +157,6 @@ export const pendingOperations = pgTable(
 		 * secret 参数的值（那样的不能批准），可以明文存。其余种类为空。
 		 */
 		approvedAgents: text("approved_agents").array(),
-		/**
-		 * 方法、路径和请求体的 HMAC（钥匙文件派生的钥匙）：同一个会话重复提交完全相同的请求认出来；执行前再核对一次。
-		 * 用 HMAC 不用普通哈希：请求体里可能有短的 secret 值，普通哈希可以拿候选值去试。
-		 */
 		requestHash: text("request_hash").notNull(),
 		/** 为什么越权（访问检查当时的说法）。 */
 		reason: text("reason").notNull(),
@@ -261,11 +176,8 @@ export const pendingOperations = pgTable(
 	(t) => [
 		foreignKey({
 			name: "pending_operations_session_fk",
-			columns: [t.sessionId, t.projectId],
-			foreignColumns: [sessions.id, sessions.projectId],
 		}).onDelete("cascade"),
 		uniqueIndex("pending_operations_same_request")
-			.on(t.sessionId, t.requestHash)
 			.where(sql`${t.status} = 'pending'`),
 		index("pending_operations_session").on(t.sessionId, t.createdAt),
 		index("pending_operations_project").on(t.projectId, t.createdAt),

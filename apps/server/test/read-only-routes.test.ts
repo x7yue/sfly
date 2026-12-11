@@ -33,7 +33,6 @@ import { putFocusItemsOk } from "./support/focus-items.js";
 import { packageArchive, packageMetadata, publishInit } from "./support/package-archive.js";
 import { createPresetOk, createRefPresetOk } from "./support/presets.js";
 import { seedAdminActions } from "./support/seed-admin-actions.js";
-import { persistedBodies, seedSession } from "./support/sessions.js";
 import { SseClient, type SseEvent } from "./support/sse-client.js";
 import { publishIntoPublicProject } from "./support/std-package.js";
 import { makeTempDir } from "./support/temp-dir.js";
@@ -101,8 +100,6 @@ interface Fixture {
 
 interface Seeded {
 	fixtures: Record<FixtureKey, Fixture>;
-	/** 有每种持久事件的会话。 */
-	sessionId: string;
 	/** 这个会话的一条待批准的操作（#496）。 */
 	operationId: string;
 	presetId: string;
@@ -373,13 +370,7 @@ describe("声明为只读的接口真的不写库", () => {
 	});
 
 	it("事件流的事件都和清单里的 schema 对过一遍（不是空转）", () => {
-		for (const expected of [
-			"GET /runs/:id/events run",
-			"GET /tasks/:id/actions/events summary",
-			"GET /sessions/:id/events user_message",
-			"GET /sessions/:id/events platform",
-			"GET /sessions/:id/events turn_end",
-		]) {
+		for (const expected of ["GET /runs/:id/events run", "GET /tasks/:id/actions/events summary"]) {
 			expect(validatedEvents, expected).toContain(expected);
 		}
 	});
@@ -492,10 +483,8 @@ function sampleParam(def: RouteDef, name: string, s: Seeded, fixture?: Fixture):
 			scenario: fixture?.scenarioId,
 			run: fixture?.runId,
 			task: fixture?.taskId,
-			session: s.sessionId,
 		}[kind as string],
 		presetId: s.presetId,
-		operation: s.operationId,
 		number: "1",
 		a: "1",
 		b: String(fixture?.latestVersion ?? 1),
@@ -514,7 +503,7 @@ function sampleParam(def: RouteDef, name: string, s: Seeded, fixture?: Fixture):
 		file: "SKILL.md",
 		// 简单索引里的包（PEP 503 的 project）：sfly-std 和 sfly 一样可以读。
 		package: "sfly-std",
-		// 路径里的项目（`/projects/:project/…`）：默认项目，管理员在里面是项目管理员（会话的列表在 `/projects/:project/sessions`）。
+		// 路径里的项目（`/projects/:project/…`）：默认项目，管理员在里面是项目管理员。
 		project: "default",
 	};
 	const value = samples[name];
@@ -958,21 +947,14 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 		expect(agents[0]?.queued_tasks).toHaveLength(1);
 	});
 
-	// 会话：有每种持久事件，上一轮结束了；再来一个在做的、一个空闲没有事件的（列表里状态不同的几种）。
-	// 一轮的结局带着嵌套仓库的路径（#786），结局里的数组字段对过数据。
-	const sessionId = await seedSession(cp.database.url, {
-		events: persistedBodies().map((body) =>
-			body.type === "turn_end"
-				? { ...body, nested_repos: ["probe"], nested_repos_more: true }
-				: body,
-		),
-	});
-	await seedSession(cp.database.url, { title: "没有事件的会话", status: "idle" });
 	// 这个会话的一条待批准的操作（#496），用没勾选的 Agent、已经批准、执行完：列表和单条都有内容，`agents` 不空（直接写库：
 	// 产品里要会话令牌越权再有人批准）。
 	const operationId = randomUUID();
 	const db = new pg.Client({ connectionString: cp.database.url });
 	await db.connect();
+	// 平台管理员的操作记录（#499、#1119）：记录页的列表和「做了什么」里的数组非空。
+	const admin = new pg.Client({ connectionString: cp.database.url });
+	await admin.connect();
 	try {
 		await db.query(
 			`insert into pending_operations (id, project_id, session_id, requested_by_user_id, kind, method, path, route,
@@ -982,42 +964,13 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 			from sessions s, (select id from users order by created_at limit 1) u where s.id = $2`,
 			[operationId, sessionId],
 		);
+		await seedAdminActions(admin, checked);
 	} finally {
 		await db.end();
 	}
 	// 这个会话的一个会话构建（#795）：会话构建的列表非空。
 	const build = `1.0.0+${sessionBuildTag(sessionId)}.1`;
-	const registered = await cp.fetch(
-		`/sessions/${sessionId}/builds`,
-		publishInit(
-			packageArchive(packageMetadata({ name: "probe-session", version: build }), {
-				[`probe_session-${build}-py3-none-any.whl`]: new TextEncoder().encode("wheel"),
-			}),
-		),
-	);
-	if (registered.status !== 201) throw new Error(`register build: ${await registered.text()}`);
-	// 会话的勾选（#495）：会话视图里的勾选、场景视图里「谁正在改它」都有内容。
-	const grants = new pg.Client({ connectionString: cp.database.url });
-	await grants.connect();
-	try {
-		for (const id of [checked, rich]) {
-			await grants.query(
-				"insert into session_scenarios (session_id, project_id, orchestration_id) values ($1, 'default', $2)",
-				[sessionId, id],
-			);
-		}
-		await grants.query(
-			"insert into session_agents (session_id, project_id, agent_name) values ($1, 'default', 'agent-a')",
-			[sessionId],
-		);
-		await grants.query(
-			"insert into session_feishu_bots (session_id, project_id, bot_name) values ($1, 'default', $2)",
-			[sessionId, bot.name],
-		);
-		// 平台管理员的操作记录（#499、#1119）：记录页的列表和「做了什么」里的数组非空。
-		await seedAdminActions(grants, checked);
-	} finally {
-		await grants.end();
+		await admin.end();
 	}
 	const docs = await api.getJson<{ pages: Array<{ slug: string }> }>("/docs");
 	const fixture = async (
@@ -1050,8 +1003,6 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 				rich: await fixture(rich),
 				diffed: await fixture(diffed),
 			},
-			sessionId,
-			operationId,
 			presetId: preset.id,
 			botName: bot.name,
 			docSlug: docs.pages[0]?.slug as string,

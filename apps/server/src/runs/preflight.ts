@@ -59,12 +59,12 @@ export interface PreflightProblem {
  * `project` 是场景所在的项目：包（本项目的和公共项目的）和 Agent（只有本项目的）都在这个范围里找，别的项目的当作不存在。
  * 预检和参数检查读库都是一条接一条地执行，不并发。`session` 是这个场景版本属于的会话（`orchestration_versions.session_id`）：
  * 锁定的会话构建只在是这个会话的、会话没结束时找得到（#795），不属于会话的是 null。
+ * 预检和参数检查读库都是一条接一条地执行，不并发。
  */
 export type Preflight = (
 	db: Db | Tx,
 	project: ProjectId,
 	doc: StoredOrchestrationDocument,
-	session: string | null,
 ) => Promise<PreflightProblem[]>;
 
 /** 文档锁定的节点包版本的元信息，再加上锁定开发版本的包的节点类型（节点派发到的 Agent 上报的，不知道的不在里面）。 */
@@ -79,19 +79,6 @@ async function withDevNodeTypes(
 		merged.set(name, { nodes: nodes as PackageMetadata["nodes"] });
 	}
 	return merged;
-}
-
-/**
- * 文档里各节点包的节点类型：锁定版本的元信息，加上锁定开发版本的包由 Agent 上报的节点类型（不知道的不在里面）。
- * 会话勾选的 Agent 的准入（`granted-agents.ts`）据此找「Agent」类型的输入。
- */
-export async function nodeTypesOf(
-	db: Db | Tx,
-	project: ProjectId,
-	doc: StoredOrchestrationDocument,
-	session: string | null,
-): Promise<ReadonlyMap<string, Pick<PackageMetadata, "nodes">>> {
-	return withDevNodeTypes(db, project, doc, await lockedPackages(db, project, doc, session));
 }
 
 /**
@@ -115,7 +102,7 @@ export function createPreflight(deps: {
 }): Preflight {
 	return async (db, project, doc) => {
 		// 注释框的警告只提示，不阻断触发（docs/SEMANTICS.md §1.6）。
-		const problems: PreflightProblem[] = (await checkDocument(db, project, doc, session))
+		const problems: PreflightProblem[] = (await checkDocument(db, project, doc))
 			.filter(blocksTrigger)
 			.map((w) => ({
 				code: w.code,
@@ -270,7 +257,6 @@ export type ParamsCheck = (
 	db: Db | Tx,
 	project: ProjectId,
 	doc: StoredOrchestrationDocument,
-	session: string | null,
 	plan: RunPlan,
 	params: Record<string, unknown>,
 	origins: ParamOrigins,
@@ -287,8 +273,8 @@ export type ParamsCheck = (
  * 主链和子流程都检查（{@link knownParams}）；引用了前面节点输出的值要到派发时才知道，这里跳过。
  */
 export function createParamsCheck(): ParamsCheck {
-	return async (db, project, doc, session, plan, params, origins, budget) => {
-		const locked = await lockedPackages(db, project, doc, session);
+	return async (db, project, doc, plan, params, origins, budget) => {
+		const locked = await lockedPackages(db, project, doc);
 		const wanted: AgentReference[] = [];
 		const limitProblems: PreflightProblem[] = [];
 		const bots: BotToCheck[] = [];

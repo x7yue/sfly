@@ -93,9 +93,6 @@ export const DEFAULT_LOGIN_IDLE_MS = 12 * 3_600_000;
  */
 export interface ApprovalGrant {
 	/** 批准人的用户 ID：票据用掉时（访问检查里）从库里重新读他此刻的样子，停用了的 401，平台管理员标记按此刻的。 */
-	userId: string;
-	/** 操作所在的会话和项目：记录里「经」记会话。 */
-	sessionId: string;
 	project: ProjectId;
 	/** 「经」记的名字：会话的说法（和会话令牌的令牌名一样）。 */
 	tokenName: string;
@@ -161,7 +158,7 @@ export class AccessGuard {
 		const presented = crossSite ? undefined : offered;
 		// 登出例外（`#checkLogout`）：它要看到跨站带来的 Cookie，才能把库里的这条登录也注销。
 		if (locator.from === "account") return this.#checkAccount(request, presented, offered);
-		// 这次写的是公共项目吗：只看路径里的项目，不读库。按 ID 定位的资源（场景、运行、会话…）要读库才知道它在哪个项目里，
+		// 这次写的是公共项目吗：只看路径里的项目，不读库。按 ID 定位的资源（场景、运行、任务…）要读库才知道它在哪个项目里，
 		// 在 `checkScoped`（./scoped-access.ts）里判。
 		const named =
 			locator.from === "path" ? parseProjectId(request.params[locator.param] ?? "") : undefined;
@@ -214,13 +211,6 @@ export class AccessGuard {
 			loginId: null,
 			tokenId: null,
 			tokenName: grant.tokenName,
-			sessionId: grant.sessionId,
-			granted: undefined,
-			limit: grant.project,
-		};
-		const named =
-			locator.from === "path" ? parseProjectId(request.params[locator.param] ?? "") : undefined;
-		const result = await this.#decide(
 			{ principal },
 			request,
 			locator,
@@ -256,9 +246,6 @@ export class AccessGuard {
 		}
 		const memo: Memo = {};
 		// 会话令牌的写要看会话能不能写定位到的场景（#495）：得出项目时一起读出勾选，别的请求不读勾选。
-		const grantedTo =
-			principal.kind === "session" && request.route.effect === "write" ? principal.sessionId : null;
-		const project = await this.#projectOf(locator, request.params, memo, grantedTo);
 		if (project === undefined) return notFound();
 		return checkScoped(this.deps, principal, request, project, memo);
 	}
@@ -333,7 +320,6 @@ export class AccessGuard {
 					tokenName: person.tokenName,
 					loginId: person.loginId,
 					tokenId: person.tokenId,
-					sessionId: null,
 					adminActionId: null,
 					project: null,
 					role: null,
@@ -367,7 +353,6 @@ export class AccessGuard {
 				tokenName: null,
 				loginId: principal.loginId,
 				tokenId: null,
-				sessionId: null,
 				adminActionId: null,
 				project: null,
 				role: null,
@@ -466,11 +451,10 @@ export class AccessGuard {
 	 * 请求作用在哪个项目里；资源不存在（或路径里的项目写得不对）时返回 undefined。`grantedTo`：按场景定位时，同一条查询里一起读出
 	 * 这个会话有没有勾选这个场景（会话令牌的写才给，见 {@link AccessStore.scenarioOwner}）。
 	 */
+	/** 请求作用在哪个项目里；资源不存在（或路径里的项目写得不对）时返回 undefined。 */
 	async #projectOf(
 		locator: Exclude<ProjectLocator, { from: "none" | "account" }>,
 		params: AccessRequest["params"],
-		memo: Memo = {},
-		grantedTo: string | null = null,
 	): Promise<ProjectId | undefined> {
 		if (locator.from === "path") {
 			const value = params[locator.param];
@@ -479,7 +463,7 @@ export class AccessGuard {
 		const id = params[locator.param];
 		if (id === undefined || !isUuid(id)) return undefined;
 		const { store } = this.deps;
-		// 对定位的来源穷举：新加一类按 ID 定位的资源（会话…）而忘了在这里写，类型检查会报错，
+		// 对定位的来源穷举：新加一类按 ID 定位的资源而忘了在这里写，类型检查会报错，
 		// 不会把它的 ID 当任务 ID 去查（#554）。
 		switch (locator.from) {
 			case "scenario": {
@@ -498,8 +482,6 @@ export class AccessGuard {
 			}
 			case "task":
 				return store.projectOfTask(id);
-			case "session":
-				return store.projectOfSession(id);
 			default:
 				return exhaustive(locator);
 		}
@@ -543,7 +525,6 @@ export class AccessGuard {
 			tokenName: null,
 			loginId: null,
 			tokenId: principal.kind === "task" ? principal.tokenId : null,
-			sessionId: null,
 			adminActionId: null,
 			project,
 			role: null,

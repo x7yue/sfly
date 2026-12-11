@@ -55,7 +55,7 @@ export interface TicketClaims {
 	project: string;
 	/** 被调用的 Agent 名称。 */
 	audience: string;
-	/** 调用方：`agent:<名称>`、`session:<会话 id>`、`admin:<系统用户>`。 */
+	/** 调用方：`agent:<名称>`、`admin:<系统用户>`。 */
 	subject: string;
 	task?: { id: string; attempt: number };
 	expiresAt: Date;
@@ -276,20 +276,6 @@ export class PeerTickets {
 }
 
 /** 会话的一轮调用工作台用的票据（助手服务和 pi 的扩展带着它），和这一轮的会话令牌一样长（`SESSION_TOKEN_TTL_MS`）。 */
-export function sessionTicket(
-	tickets: Pick<PeerTickets, "sign">,
-	session: { id: string; projectId: string },
-): string {
-	return tickets.sign(
-		{
-			project: session.projectId,
-			subject: `session:${session.id}`,
-			expiresAt: new Date(now.getTime() + ttlMs),
-		},
-		now,
-	);
-}
-
 /**
  * 轮换（管理命令）：生成一把新钥匙，{@link PUBLISH_LEAD_MS} 之后启用；在用的钥匙到新钥匙启用之后再过 {@link TICKET_MAX_MS}
  * 停用（它签过的票据那时都过期了）。`revokeOld`（旧钥匙泄露了）：新钥匙立即启用，旧钥匙立即停用，旧钥匙签过的票据马上失效，

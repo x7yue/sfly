@@ -102,7 +102,6 @@ function loginPrincipal(
 		loginId: login.id,
 		tokenId: null,
 		tokenName: null,
-		sessionId: null,
 		granted: undefined,
 		limit: null,
 	};
@@ -130,7 +129,6 @@ function tokenPrincipal(
 						loginId: null,
 						tokenId: token.id,
 						tokenName: token.name,
-						sessionId: null,
 						granted: token.scopes,
 						limit: token.projectId,
 					};

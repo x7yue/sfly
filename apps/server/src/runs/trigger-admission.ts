@@ -1,8 +1,8 @@
 import type { ResolveBudget } from "@sfly/orchestration";
 import { type ParamDeclaration, SECRET_MASK, type StoredOrchestrationDocument } from "@sfly/schema";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Tx } from "../db/database.js";
-import { agents, orchestrations, orchestrationVersions } from "../db/schema.js";
+import { orchestrations, orchestrationVersions } from "../db/schema.js";
 import { planRun, type RunPlan } from "../engine/chain.js";
 import { fillParams, placeholderParams, withPresetValues } from "../engine/params.js";
 import type { RunRow } from "../engine/step.js";
@@ -17,25 +17,10 @@ import {
 	secretRefUnknownProblems,
 	withRefDefaults,
 } from "./default-secret-refs.js";
-import {
-	AGENT_NOT_GRANTED,
-	type AgentUse,
-	notGranted,
-	paramAgentUses,
-	staticAgentUses,
-} from "./granted-agents.js";
-import { nodeTypesOf, type ParamsCheck, type Preflight } from "./preflight.js";
+import type { ParamsCheck, Preflight } from "./preflight.js";
+import { presetSecretsToResolve, type TriggerPreset, triggerInputs } from "./secret-plan.js";
 import { secretRefProblems } from "./secret-refs.js";
 import { type VersionConflict, versionConflicts } from "./version-conflicts.js";
-import {
-	planFor,
-	presetSecretsToResolve,
-	SECRETS_WITHHELD,
-	type TriggerPreset,
-	triggerInputs,
-	WITHHELD_REASON,
-	withheldMainProblems,
-} from "./withheld-secrets.js";
 
 /** 触发请求：入口参数的取值，和可选的运行预设（它的 ID）。 */
 export interface TriggerRequest {
@@ -45,11 +30,6 @@ export interface TriggerRequest {
 	withholdSecrets?: boolean;
 	/** 入口参数引用的项目密钥（#503）：参数名 → 密钥名（请求体的同名字段）。 */
 	secret_refs?: Record<string, string> | undefined;
-	/**
-	 * 会话触发时会话勾选的 Agent（#495）：场景用到的 Agent（派发到的、「Agent」类型的输入选的）不全在里面就拒绝（403 `agent_not_granted`）。
-	 * 不是会话触发的不给（null 或省略），不限制。
-	 */
-	grantedAgents?: readonly string[] | null;
 }
 
 /** 不能触发：HTTP 状态码、错误码和原因；`details` 是逐条的问题（预检、参数、预设的问题清单）。 */
@@ -221,8 +201,7 @@ function applyPreset(
 /** 按顺序过各道检查：场景和版本、触发前的预检、运行预设、入口参数、按参数实际值做的检查；先不通过的先返回。 */
 /**
  * 触发请求里引用的项目密钥（#503）：逐个检查（参数声明了、没有同时给值、不是预设固定的），在触发的事务里解出这一刻的值。
- * 会话没勾选「联调时可以使用项目密钥」时不能引用（#497 的「不解析」，`secret_params_withheld`）；项目里没有这个名字 400 `secret_not_found`
- * （按场景所在的项目找：别的项目里有没有同名的看不出来）。
+ * 项目里没有这个名字 400 `secret_not_found`（按场景所在的项目找：别的项目里有没有同名的看不出来）。
  */
 async function resolveSecretRefs(
 	tx: Tx,
@@ -234,13 +213,6 @@ async function resolveSecretRefs(
 ): Promise<{ ok: true; values: Record<string, unknown> } | TriggerRejection> {
 	const refs = Object.entries(request.secret_refs ?? {});
 	if (refs.length === 0) return { ok: true, values: {} };
-	if (request.withholdSecrets) {
-		const problems = refs.map(
-			([param, name]) =>
-				`参数 ${param} 引用了项目密钥 ${name}：${WITHHELD_REASON}，不能引用项目密钥。在触发请求里直接给值，或者请发起人在会话页勾选「联调时可以使用项目密钥」`,
-		);
-		return reject(400, SECRETS_WITHHELD, problems.join("; "), problems);
-	}
 	const checked = secretRefProblems(refs, declarations, presetParams, request.params);
 	if (checked && "locked" in checked) {
 		return reject(
@@ -346,6 +318,8 @@ export function createTriggerAdmission(checks: {
 		budget: ResolveBudget,
 	): Promise<AdmittedTrigger | TriggerRejection> {
 		const problems = [
+			...(await checks.preflight(tx, orchestration.projectId, version.document)),
+			...(await secretRefUnknownProblems(tx, orchestration.projectId, version.document)),
 		];
 		if (problems.length > 0) {
 			return {
@@ -362,16 +336,14 @@ export function createTriggerAdmission(checks: {
 
 		const preset = await requestedPreset(tx, orchestrationId, request);
 		if (!preset.ok) return preset;
-		// 这次运行实际用的计划和预设值（不解析 secret 参数时去掉了默认值、常量和预设里按 secret 对待的值，和预检同一个函数）：
-		// 入口参数、预设、参数检查都按它。
+		// 这次运行实际用的计划和预设值（和预检同一个函数）：入口参数、预设、参数检查都按它。
 		const rows = preset.row ? [preset.row] : [];
-		const withheld = request.withholdSecrets ?? false;
 		// 预设引用的密钥和默认值引用的密钥一起解密（#503）：这一刻的值只用来检查和补参数，运行里记引用。
 		const secretValues = await checks.secrets.values(tx, orchestration.projectId, [
-			...presetSecretsToResolve(rows, withheld),
-			...defaultSecretNames(planFor(plan, withheld)),
+			...presetSecretsToResolve(rows),
+			...defaultSecretNames(plan),
 		]);
-		const inputs = triggerInputs(plan, rows, withheld, secretValues);
+		const inputs = triggerInputs(plan, rows, secretValues);
 		// 检查用的计划：默认值引用项目密钥的参数补上密钥的值（只在这里用，运行存的是原计划）。
 		const effective = withRefDefaults(inputs.plan, secretValues);
 		const declarations = effective.main.entry.params;
@@ -407,14 +379,6 @@ export function createTriggerAdmission(checks: {
 			);
 		}
 		const secretRefs = { ...defaultRefs, ...applied.refs, ...(request.secret_refs ?? {}) };
-		if (request.withholdSecrets) {
-			// 子流程的那部分是 `triggerInputs` 按原计划算好的（预检展示的就是它），主链入口的要看这次请求给了什么。
-			const withheld = [
-				...withheldMainProblems(declarations, applied.params),
-				...inputs.withheld.problems,
-			];
-			if (withheld.length > 0) return reject(400, SECRETS_WITHHELD, withheld.join("; "), withheld);
-		}
 		// 请求里 secret 参数的值是读取接口打的码 ******：它不是值，不能当成值传给节点（预设固定的值不在 request.params 里）。
 		const placeholders = placeholderParams(declarations, request.params);
 		if (placeholders.length > 0) {
@@ -429,20 +393,11 @@ export function createTriggerAdmission(checks: {
 			return reject(400, "invalid_params", filled.errors.join("; "), filled.errors);
 		}
 		const { presetName, presetParams } = applied.runPreset;
-		// 「Agent」类型的输入引用入口参数的，按这次的实际值查勾选（值取自 secret 参数时说明里打码）；同样先于按参数值做的其它检查。
 		const checkedPlan = withPresetSecrets(effective, new Set(Object.keys(secretRefs)));
-		const paramRefusal = notGranted(
-			[...staticUses, ...paramAgentUses(checkedPlan, filled.params, nodeTypes, budget)],
-			granted,
-		);
-		if (paramRefusal) {
-			return notGrantedRejection(tx, orchestration.projectId, paramRefusal);
-		}
 		const paramProblems = await checks.paramsCheck(
 			tx,
 			orchestration.projectId,
 			version.document,
-			version.sessionId,
 			// 这次运行用的计划，引用了项目密钥的参数（预设里的和请求里的）在检查里同样是 secret：说明不回显它们的值，大小也算上。
 			checkedPlan,
 			filled.params,
@@ -464,12 +419,11 @@ export function createTriggerAdmission(checks: {
 		return {
 			ok: true,
 			projectId: orchestration.projectId,
-			scenarioName: orchestration.name,
 			version: { id: version.id, document: version.document },
 			plan,
 			params: filled.params,
 			runPreset: applied.runPreset,
 			secretRefs,
 		};
-	}
+	};
 }

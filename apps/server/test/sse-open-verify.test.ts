@@ -28,7 +28,6 @@ const access = {
 	tokenName: "t",
 	loginId: null,
 	tokenId: "token-bob",
-	sessionId: null,
 	adminActionId: null,
 	project: "p" as ProjectId,
 	role: "editor",

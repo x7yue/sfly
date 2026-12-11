@@ -10,8 +10,7 @@ import { type ProjectId, readableProjects } from "../projects/project-id.js";
  * （标准节点包升级后在公共项目里，仍然是「已有节点包」）。
  */
 /** 这个项目读得到的正式版本（会话构建不算，#795）。 */
-const released = (project: ProjectId) =>
-	and(inArray(nodePackages.projectId, readableProjects(project)), isNull(nodePackages.sessionId));
+const released = (project: ProjectId) => inArray(nodePackages.projectId, readableProjects(project));
 
 export async function setupSummary(db: Db, project: ProjectId): Promise<DashboardSetup> {
 	const [online, packageTotal, latestPackage, scenarioTotal, latestScenario, firstRun] =

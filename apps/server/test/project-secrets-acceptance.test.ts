@@ -27,7 +27,6 @@ import {
 	sweepReads,
 	sweepStreams,
 } from "./support/read-sweep.js";
-import { maskedOutputEvents, SESSION_MASKED_OUTPUT } from "./support/sessions.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 /** 项目密钥的值。 */
@@ -148,15 +147,11 @@ describe("#503 验收：另一个项目看不到密钥名；任何接口、任�
 		await accounts.member("default", reader, "read_only");
 		const editor = await accounts.user("acceptance_editor");
 		await accounts.member("default", editor, "editor");
-		const sessionId = await accounts.session(editor, "default");
-		// 会话里一条带 secret 值的业务内容（助手读回运行的输出，已经是掩码）：会话的流和会话的读要读到它。
-		for (const body of maskedOutputEvents()) await cp.current.sessions.append(sessionId, body);
 		// 这个会话的一条待批准的操作（#496），已经批准、执行完：会话令牌改没勾选的场景的说明，平台管理员批准。遍历读到它的成功响应。
 		const sessionToken = await accounts.sessionTokenIn(sessionId, editor, "default");
 		const pending = await cp.fetch(`/orchestrations/${id}`, {
 			method: "PATCH",
 			headers: { "content-type": "application/json", authorization: `Bearer ${sessionToken}` },
-			body: JSON.stringify({ description: "会话改的说明" }),
 		});
 		expect(pending.status, await pending.clone().text()).toBe(202);
 		const operation = ((await pending.json()) as { pending_operation: { id: string } })
@@ -167,9 +162,7 @@ describe("#503 验收：另一个项目看不到密钥名；任何接口、任�
 			scenario: scenarioId,
 			run: run.runId,
 			task: run.taskId,
-			session: sessionId,
 			preset: preset.id,
-			operation,
 		});
 		idSets = [
 			["默认值引用的运行", set(id, byDefault)],
@@ -253,9 +246,7 @@ describe("#503 验收：另一个项目看不到密钥名；任何接口、任�
 					? "login ******"
 					: /^\/runs\/[^/]+\/events$/.test(path)
 						? SECRET_MASK
-						: path.startsWith("/sessions/")
-							? SESSION_MASKED_OUTPUT
-							: "";
+						: "";
 		for (const [label, ids] of idSets) {
 			const counts: Record<string, number> = {};
 			/** 平台管理员读到的：接口 → 状态码和全文（下面检查真的读到了内容）。 */
@@ -279,14 +270,13 @@ describe("#503 验收：另一个项目看不到密钥名；任何接口、任�
 			expect(counts["平台管理员的个人令牌"], label).toBeGreaterThan(20);
 			expect(counts["平台管理员的登录"], label).toBeGreaterThan(20);
 			expect(counts["只读成员的个人令牌"], label).toBeGreaterThan(10);
-			// 真的读到了内容：这个运行的运行视图、任务的输入输出、日志、动作，会话的读，都是 200，原值的位置是掩码；两个检查接口都是 200。
+			// 真的读到了内容：这个运行的运行视图、任务的输入输出、日志、动作都是 200，原值的位置是掩码；两个检查接口都是 200。
 			// 证明读到了内容的只有这几个 GET（和上面每条流）；别的 GET 读到的可能是路径随便填的 404 或空列表，只证明了没有原值。
 			for (const [what, marker] of [
 				[`GET /runs/${ids.run}`, SECRET_MASK],
 				[`GET /tasks/${ids.task}/io`, SECRET_MASK],
 				[`GET /tasks/${ids.task}/logs`, "token is ******"],
 				[`GET /tasks/${ids.task}/actions`, "login ******"],
-				[`GET /sessions/${ids.session}`, SESSION_MASKED_OUTPUT],
 				// 待批准的操作（#496）：读到的是真实的、已经执行完的那一条。
 				[`GET /sessions/${ids.session}/operations/${ids.operation}`, '"status":"succeeded"'],
 				[`GET /sessions/${ids.session}/operations`, ids.operation ?? ""],

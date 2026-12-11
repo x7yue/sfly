@@ -7,12 +7,11 @@ import { eventually } from "./eventually.js";
 import { SseClient } from "./sse-client.js";
 import type { TestControlPlane } from "./test-control-plane.js";
 
-/** 路径参数用的 ID：场景、运行、任务、会话、预设。 */
+/** 路径参数用的 ID：场景、运行、任务、预设。 */
 export interface SweepIds {
 	scenario: string;
 	run: string;
 	task: string;
-	session: string;
 	preset: string;
 	/** 这个会话的一条待批准的操作（#496）；不给时填一个不存在的 ID（读到 404）。 */
 	operation?: string;
@@ -26,7 +25,6 @@ const fillPath = (path: string, ids: SweepIds) =>
 			if (path.startsWith("/orchestrations/")) return ids.scenario;
 			if (path.startsWith("/runs/")) return ids.run;
 			if (path.startsWith("/tasks/")) return ids.task;
-			if (path.startsWith("/sessions/")) return ids.session;
 		}
 		const others: Record<string, string> = {
 			presetId: ids.preset,
@@ -43,7 +41,7 @@ const fillPath = (path: string, ids: SweepIds) =>
 			page: "x",
 			skill: "x",
 			file: "x",
-			// 简单索引里的包（PEP 503）；路径里的项目（`/projects/:project/…`，会话的列表在 /projects/:project/sessions）。
+			// 简单索引里的包（PEP 503）；路径里的项目（`/projects/:project/…`）。
 			package: "stub",
 			project: "default",
 		};

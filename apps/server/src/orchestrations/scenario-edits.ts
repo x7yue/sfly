@@ -83,7 +83,7 @@ export async function prepareEdits(
 	const outcome = applyEditOperations(
 		head.document,
 		operations,
-		await editContext(db, project, head.document, operations, session),
+		await editContext(db, project, head.document, operations),
 	);
 	if (!outcome.ok) return { kind: "invalid_operation", problem: outcome.problem };
 	// 整份解析之前先看大小。
@@ -121,7 +121,6 @@ export async function editContext(
 	project: ProjectId,
 	doc: StoredOrchestrationDocument,
 	operations: readonly EditOperation[],
-	session: string | null,
 ): Promise<EditContext> {
 	const projects = readableProjects(project);
 	const adds = operations.flatMap((op) => (op.op === "add_node" ? [op] : []));

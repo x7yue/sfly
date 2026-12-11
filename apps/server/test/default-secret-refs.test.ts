@@ -1,5 +1,5 @@
 // 场景版本里 secret 参数的默认值引用项目密钥（#503 第 3 个 PR，ADR 0034）：secret 参数不能写 default，默认值写成 secret_ref。
-// 引用的密钥不在时保存只提醒、触发前阻断；主链的默认值引用记在运行上、派发时取当时的值；子流程的在子流程创建时取；会话不解析时不用；
+// 引用的密钥不在时保存只提醒、触发前阻断；主链的默认值引用记在运行上、派发时取当时的值；子流程的在子流程创建时取；
 // 被最新版本引用的密钥不能删；运行结束之后整个库里没有原值的明文。值都是明显的假值。
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: 编排引用语法就是 ${{ ... }}，不是模板字符串
 import { SECRET_MASK as MASK, runsApi, secretsApi } from "@sfly/schema";
@@ -7,7 +7,6 @@ import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { echo, orchestration, param, spawn } from "./support/chains.js";
-import { TestAccounts } from "./support/credentials.js";
 import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { publishPackage } from "./support/package-archive.js";
@@ -303,7 +302,6 @@ describe("场景版本里 secret 参数的默认值引用项目密钥", () => {
 
 		await api.saveVersion(id, document(null));
 		expect((await api.delete("/projects/default/secrets/db-password")).status).toBe(204);
-	});
 	it("会话没勾选时，引用了项目里没有的密钥的默认值不挡触发：默认值的引用本来就不用，会话自己给的值照常用；人的预检照样阻断", async () => {
 		const accounts = new TestAccounts(cp.database.url);
 		try {

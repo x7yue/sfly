@@ -48,10 +48,6 @@ const REGISTRY: Record<string, [number, Kind]> = {
 	"secrets/preset-secret-move.ts": [1, "startup"],
 	"secrets/project-secrets.ts": [2, "request"],
 	"secrets/version-secret-move.ts": [1, "startup"],
-	"sessions/session-events.ts": [1, "unbounded"],
-	"sessions/session-grants.ts": [3, "inTransaction"],
-	"sessions/session-rows.ts": [1, "inTransaction"],
-	"sessions/session-store.ts": [1, "request"],
 };
 
 const LOCK = /\.for\(|pg_advisory_xact_lock|lock table|for update|skip locked/i;
@@ -93,7 +89,6 @@ const REQUEST_SITES: Record<string, Site> = {
 	"projects/project-members.ts::lockProject": { callers: "lockProject" },
 	"secrets/project-secrets.ts::lockSecrets": { callers: "lockSecrets" },
 	"secrets/project-secrets.ts::delete": "own",
-	"sessions/session-store.ts::setUseProjectSecrets": "own",
 };
 
 /** 共享函数再被别的共享函数调用时，可以继续往上查的函数名（再加限定的话只算符合的调用）。 */

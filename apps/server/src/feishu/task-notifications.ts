@@ -4,14 +4,13 @@ import { z } from "zod";
 import type { AgentConnection } from "../agents/agent-hub.js";
 import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
+import { isLockTimeout } from "../db/lock-timeout.js";
 import { runs, tasks } from "../db/schema.js";
 import { limitWriteLockWait } from "../db/write-waits.js";
 import { maskValue, type SecretSet } from "../logs/secrets.js";
 import type { TaskLogs } from "../logs/task-logs.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { admitReport, REPORT_RULES, reportTask } from "../reports/report-admission.js";
-import { sessionNotifyProblem } from "../sessions/session-notify.js";
-import { isLockTimeout } from "../sessions/session-rows.js";
 import { feishuBotGone, registeredBots } from "./bot-checks.js";
 import type { FeishuDelivery } from "./feishu-delivery.js";
 import { enqueueFeishuMessage, lockReferencedRows } from "./feishu-queue.js";
@@ -41,8 +40,7 @@ const NotifyEvent = z.union([
  *
  * - 只接受任务所在 Agent 发来的（与日志相同）；
  * - 机器人必须在任务派发时下发的名单里（`tasks.referenced_feishu_bots`，「飞书机器人」类型的输入引用的机器人），
- *   并且已登记，才写进发送队列；会话触发的运行还要机器人在会话此刻的勾选里、发起人此刻有「运行」范围（#495，
- *   `sessionNotifyProblem`）。否则在这个任务的日志里写一条 warning，不发送。
+ *   并且已登记，才写进发送队列。否则在这个任务的日志里写一条 warning，不发送。
  *
  * 请求体由控制面组装（messages.ts）：文本按文本格式组装，原始消息校验后原样发出，
  * 不合格的（不是对象、msg_type 不对、超过 20 KB）在这个任务的日志里写 warning、不发送。投递结果由投递写进这个任务的日志；
@@ -76,7 +74,6 @@ export class TaskNotifications {
 						agentName: tasks.agentName,
 					},
 					project: runs.projectId,
-					sessionId: runs.sessionId,
 					bots: tasks.referencedFeishuBots,
 				})
 				.from(tasks)
@@ -95,7 +92,7 @@ export class TaskNotifications {
 			async ({ task, secrets }) => ({
 				problem: await this.#enqueue(
 					notification,
-					{ id: task.runId, projectId: task.project, sessionId: task.sessionId },
+					{ id: task.runId, projectId: task.project },
 					task.bots,
 					secrets,
 				),
@@ -120,7 +117,7 @@ export class TaskNotifications {
 	/** 校验并写进发送队列（准入之后、拿着运行的闸门调用，`secrets` 是闸门给的）；不能发送时返回原因。 */
 	async #enqueue(
 		notification: Notification,
-		run: { id: string; projectId: ProjectId; sessionId: string | null },
+		run: { id: string; projectId: ProjectId },
 		referenced: readonly string[],
 		secrets: SecretSet,
 	): Promise<string | undefined> {
@@ -146,10 +143,6 @@ export class TaskNotifications {
 				if (!(await registeredBots(tx, project, [event.bot])).has(event.bot)) {
 					return feishuBotGone(secrets.mask(event.bot));
 				}
-				// 会话触发的运行只往会话此刻勾选了的机器人发，发起人此刻还要有「运行」范围（#495）。重试里的通知是新的一次入队，
-				// 按那时的勾选判断。
-				const refused = await sessionNotifyProblem(tx, run, event.bot);
-				if (refused) return refused.message;
 				await enqueueFeishuMessage(tx, {
 					project,
 					botName: event.bot,

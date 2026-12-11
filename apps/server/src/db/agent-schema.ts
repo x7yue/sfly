@@ -4,7 +4,6 @@ import { sql } from "drizzle-orm";
 import {
 	bigint,
 	check,
-	foreignKey,
 	index,
 	jsonb,
 	pgTable,
@@ -17,7 +16,6 @@ import type { ProjectId } from "../projects/project-id.js";
 
 import { timestamptz } from "./columns.js";
 import { projects, users } from "./identity-schema.js";
-import { sessions } from "./session-schema.js";
 
 /** Agent 上报的信息（Hello）。 */
 export interface AgentInfo {
@@ -127,8 +125,6 @@ export const agents = pgTable(
 	(t) => [
 		primaryKey({ columns: [t.projectId, t.name] }),
 		check("agents_last_auth_kind", sql`${t.lastAuthKind} in ('none', 'shared', 'agent')`),
-		// 给会话的勾选（`session_agents`）的组合外键当目标：勾选的 Agent 和会话在同一个项目里（#495）。
-		unique("agents_name_project").on(t.name, t.projectId),
 	],
 );
 
@@ -159,8 +155,6 @@ export const nodePackages = pgTable(
 		/**
 		 * 经哪个会话发布的正式版本（#501、#496）：会话令牌上传、人批准之后发布的，记那个会话（批准执行身份上的会话）。别的发布为空。
 		 * 不是外键：正式版本一直留着，会话之后可以删掉；和 `session_id`（会话构建属于哪个会话）不是一回事。
-		 */
-		publishedSessionId: uuid("published_session_id"),
 		/**
 		 * 会话构建（#795，`src/packages/session-builds.ts`）属于哪个会话；正式版本为空。会话构建只能被这个会话的场景版本锁定，
 		 * 不进包列表、最新和默认版本；会话结束、没有没结束的运行用它之后由周期清理删掉（行和归档文件）。
@@ -178,9 +172,12 @@ export const nodePackages = pgTable(
 		// 列出一个会话的会话构建、回收时按会话找。
 		index("node_packages_session").on(t.sessionId).where(sql`${t.sessionId} is not null`),
 		// 列出某个包已发布的版本。
-		index("node_packages_published")
-			.on(t.projectId, t.name, t.publishedAt.desc(), t.version.desc())
-			.where(sql`${t.sessionId} is null`),
+		index("node_packages_published").on(
+			t.projectId,
+			t.name,
+			t.publishedAt.desc(),
+			t.version.desc(),
+		),
 	],
 );
 

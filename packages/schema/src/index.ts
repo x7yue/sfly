@@ -5,7 +5,6 @@ import { MetricDeclarationView, PackageMetadata } from "./package-metadata.js";
 
 export * from "./artifact-url.js";
 export * from "./assign-limit.js";
-export * from "./assistant-protocol.js";
 export * from "./count-only-periods.js";
 export * from "./display-text.js";
 export * from "./document-names.js";
@@ -32,7 +31,6 @@ export * from "./scenario-document-limits.js";
 export * from "./scenario-edits.js";
 export * from "./secret-mask.js";
 export * from "./series.js";
-export * from "./sessions.js";
 export * from "./text-safety.js";
 export * from "./utf8-bytes.js";
 

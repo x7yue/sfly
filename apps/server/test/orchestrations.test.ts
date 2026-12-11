@@ -1,8 +1,4 @@
-import {
-	orchestrationsApi,
-	runNotificationTriggerRemovedMessage,
-	settledSchema,
-} from "@sfly/schema";
+import { orchestrationsApi, runNotificationTriggerRemovedMessage } from "@sfly/schema";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { actAs } from "./support/credentials.js";
@@ -100,7 +96,7 @@ describe("场景版本", () => {
 			"alice",
 		);
 		expect(saved.status).toBe(201);
-		const version = settledSchema(orchestrationsApi.saveVersion.response).parse(await saved.json());
+		const version = orchestrationsApi.saveVersion.response.parse(await saved.json());
 		// 包 http 没有发布：保存成功，但带上包版本的警告。
 		expect(version.warnings.map((w) => w.code)).toContain("package_version_missing");
 

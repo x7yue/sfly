@@ -1,6 +1,6 @@
 // 失效的运行预设（#326，ADR 0024）：新版本让预设对不上以后的状态与问题清单、触发时拒绝、保存版本时的警告、修好以后恢复可用。
 // HTTP API + 假 Agent + 真实 PostgreSQL。
-import { orchestrationsApi, type PresetView, runsApi, settledSchema } from "@sfly/schema";
+import { orchestrationsApi, type PresetView, runsApi } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { FakeAgent } from "./support/fake-agent.js";
@@ -52,7 +52,7 @@ describe("失效的运行预设", () => {
 			"小蓝",
 		);
 		expect(res.status, await res.clone().text()).toBe(201);
-		return settledSchema(orchestrationsApi.saveVersion.response).parse(await res.json()).warnings;
+		return orchestrationsApi.saveVersion.response.parse(await res.json()).warnings;
 	}
 	const invalidated = <T extends { code: string }>(warnings: T[]) =>
 		warnings.filter((w) => w.code === "preset_invalidated");
@@ -358,9 +358,7 @@ describe("失效的运行预设", () => {
 			await api.saveVersion(id, scenario());
 			const res = await api.postEmpty(`/orchestrations/${id}/versions/2/restore`, "小蓝");
 			expect(res.status, await res.clone().text()).toBe(201);
-			const restored = settledSchema(orchestrationsApi.restoreVersion.response).parse(
-				await res.json(),
-			);
+			const restored = orchestrationsApi.restoreVersion.response.parse(await res.json());
 			expect(restored.number).toBe(4);
 			expect(invalidated(restored.warnings)).toHaveLength(1);
 		});

@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { ParamType, STORED_NODE_KINDS } from "../orchestration-document.js";
 import { orPending } from "../pending-operations.js";
-import { SessionRef } from "../sessions.js";
 import { CurrentAction } from "./actions.js";
 import { ClockOffsetView } from "./clock-offset.js";
 import { download, endpoint, stream, Timestamp } from "./contract.js";
@@ -273,8 +272,6 @@ export const RunView = z.object({
 	triggered_by: z.string(),
 	/** 经哪个 AI 编程助手触发（请求头 `x-sfly-client` 里的 `agent/<名称>`）；没有时为 null。只是标注，不是鉴权。 */
 	triggered_via: z.string().nullable(),
-	/** 经哪个会话触发（会话令牌触发的，#547）；不是会话触发的没有这个字段。 */
-	session: SessionRef.optional(),
 	params: z.record(z.string(), z.unknown()),
 	/** 触发时选用的运行预设；没有用预设时为 null。 */
 	preset: RunPresetView.nullable(),
@@ -325,7 +322,6 @@ export const RunSummary = RunView.pick({
 	status: true,
 	triggered_by: true,
 	triggered_via: true,
-	session: true,
 	started_at: true,
 	ended_at: true,
 }).extend({
@@ -469,7 +465,7 @@ export const runsApi = {
 				/**
 				 * 入口参数引用的项目密钥（#503）：参数名 → 密钥名（`/projects/:project/secrets` 里的名字，按场景所在的项目找）。这次运行用密钥
 				 * 的值，运行里只记引用，派发时取当时的值。同一个参数不能同时出现在 `params` 里；运行预设固定了的参数不能引用（`preset_param_locked`）；
-				 * 没有这个密钥 400 `secret_not_found`；会话没勾选「联调时可以使用项目密钥」时 400 `secret_params_withheld`。
+				 * 没有这个密钥 400 `secret_not_found`。
 				 */
 				secret_refs: z.record(z.string(), z.string()).optional(),
 			})

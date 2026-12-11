@@ -330,14 +330,13 @@ describe("项目和成员的接口", () => {
 		});
 	});
 
-	it("移出之后，他的登录 Cookie、个人令牌、他发起的会话的令牌下一个请求起都进不了这个项目（404）", async () => {
+	it("移出之后，他的登录 Cookie、个人令牌下一个请求起都进不了这个项目（404）", async () => {
 		const p = await fresh();
 		const admin = await person(`xa${n}`, { [p]: "project_admin" });
 		const personal = await person(`xb${n}`, { [p]: "editor" });
 		const userId = ids[`xb${n}`] as string;
 		const cookie = { cookie: `sfly_login=${await accounts.login(userId)}` };
 		const session = bearer(await accounts.sessionToken(userId, p));
-		const credentials = { cookie, personal, session };
 		for (const [name, headers] of Object.entries(credentials)) {
 			expect((await call("GET", `/projects/${p}/orchestrations`, headers)).status, name).toBe(200);
 		}

@@ -125,10 +125,6 @@ export const PATH_KINDS: Readonly<Record<string, PathKind>> = {
 		kind: "run",
 		why: "项目里的运行记录：跨场景的运行列表，路径里的 :project 是项目标识",
 	},
-	"/projects/:project/sessions": {
-		kind: "session",
-		why: "项目里的会话：列出和新建，路径里的 :project 是项目标识（会话的集合属于项目）",
-	},
 	"/projects/:project/pending-operations": {
 		kind: "session",
 		why: "项目里各个会话的待批准的操作（#496）：挂在会话下，路径里的 :project 是项目标识",
@@ -332,7 +328,7 @@ function checkTarget(def: RouteDef, kind: ResourceKind, target: ResourceTarget):
 			problems.push(
 				`${kind} 用 ID 定位，路径带 :${PROJECT_PARAM}（/projects/:${PROJECT_PARAM}/…）时只能写 collection（列表和新建）：` +
 					`访问检查对这类路径只按路径里的项目判断，不会核对 { params: "${target.params}" } 指的资源属于哪个项目。` +
-					`要按 ID 定位，路径写成不带 /projects/:${PROJECT_PARAM} 的写法（例如 /sessions/:id/…），定位写 { params: "id" }`,
+					`要按 ID 定位，路径写成不带 /projects/:${PROJECT_PARAM} 的写法（例如 /runs/:id/…），定位写 { params: "id" }`,
 			);
 		} else if (isProjectScoped(def.path) && located.length > 0) {
 			if (kind === "project") {
@@ -374,7 +370,7 @@ function checkTarget(def: RouteDef, kind: ResourceKind, target: ResourceTarget):
 		problems.push(
 			`${kind} 用 ID 定位，路径带 :${PROJECT_PARAM}（/projects/:${PROJECT_PARAM}/…）时只能写 collection（列表和新建）：` +
 				`访问检查只按路径里的项目判断，不会核对 ${"query" in target ? "query" : "body"} 里的 ID 属于哪个项目。` +
-				`要按 ID 定位，路径写成不带 /projects/:${PROJECT_PARAM} 的写法（例如 /sessions/:id/…），定位写 { params: "id" }`,
+				`要按 ID 定位，路径写成不带 /projects/:${PROJECT_PARAM} 的写法（例如 /runs/:id/…），定位写 { params: "id" }`,
 		);
 		return problems;
 	}

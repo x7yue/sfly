@@ -24,10 +24,6 @@ function viaOf(request: FastifyRequest): string | null {
 }
 
 /** 发请求的凭据所在的会话（会话令牌）；别的凭据和不带凭据是 null。检查文档时用（会话构建只在本会话的版本里找得到，#795）。 */
-export function sessionOf(request: FastifyRequest): string | null {
-	return request.access?.sessionId ?? null;
-}
-
 /**
  * 写操作的发起人：访问检查得出的身份（用户的显示名和 ID，项目令牌的名称，会话令牌的会话）。不带凭据的请求在访问检查那一步
  * 就是 401（#494），走到处理函数的写请求都带着凭据；没有时是接口的声明错了（比如写接口被声明成不看凭据），当作程序错误。

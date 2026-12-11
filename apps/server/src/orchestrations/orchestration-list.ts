@@ -17,8 +17,6 @@ export interface OrchestrationFilter {
 	status?: LastRun["status"] | undefined;
 	agent?: string | undefined;
 	archived?: boolean | undefined;
-	/** 只列这个会话建的场景（`orchestrations.session_id`，#495）。 */
-	session_id?: string | undefined;
 }
 
 /** 场景引用的 Agent 名：默认 Agent 在前，其余（节点另选的）按名称排序。 */
@@ -86,9 +84,6 @@ export async function listOrchestrationSummaries(
 			and(
 				eq(orchestrations.projectId, project),
 				filter.archived ? isNotNull(orchestrations.archivedAt) : isNull(orchestrations.archivedAt),
-				filter.session_id === undefined
-					? undefined
-					: eq(orchestrations.sessionId, filter.session_id),
 			),
 		)
 		.orderBy(desc(orchestrations.createdAt), asc(orchestrations.name));

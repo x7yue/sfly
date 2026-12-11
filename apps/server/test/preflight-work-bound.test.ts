@@ -1,5 +1,5 @@
-// 预检和触发准入里按这次触发实际用的东西的几处（triggerInputs、不解析时的计划与说明、预设按 secret 对待的参数名、
-// 值太大的检查、短叶子的警告）：文档和预设变大时依然正常完成，结果不变。
+// 预检和触发准入里按这次触发实际用的东西的几处（triggerInputs、预设的参数名单、值太大的检查、短叶子的警告）：
+// 文档和预设变大时依然正常完成，结果不变。
 import { ResolveBudget } from "@sfly/orchestration";
 import { type ParamDeclaration, StoredOrchestrationDocument } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
@@ -7,14 +7,8 @@ import { planRun, type RunPlan } from "../src/engine/chain.js";
 import { presetParamNames, withPresetSecrets } from "../src/presets/preset-view.js";
 import type { KnownMeter } from "../src/runs/known-params.js";
 import { secretLeafWarnings } from "../src/runs/secret-leaf-warnings.js";
+import { type TriggerPreset, triggerInputs } from "../src/runs/secret-plan.js";
 import { secretSizePreflight } from "../src/runs/secret-size-preflight.js";
-import {
-	type FixedMeter,
-	fixedSubflowSecrets,
-	planFor,
-	type TriggerPreset,
-	triggerInputs,
-} from "../src/runs/withheld-secrets.js";
 import { echo, type Node, orchestration, param, spawn } from "./support/chains.js";
 
 function planOf(chains: Node[][], dispatch: Array<[string, string]>): RunPlan {
@@ -54,95 +48,6 @@ function countParams(plan: RunPlan, chainId: string, counter: { reads: number })
 const names = (count: number, prefix = "p") =>
 	Array.from({ length: count }, (_, i) => `${prefix}${i}`);
 
-describe("由默认值或常量提供的 secret 参数", () => {
-	const byDefaults = (nodes: number, params: number) =>
-		planOf(
-			[
-				[entryOf(), ...names(nodes, "go").map((id) => spawn(id)), echo("end")],
-				[
-					subOf(
-						"s1",
-						names(params).map((name) => param(name, { secret: true, default: "d" })),
-					),
-					echo("p"),
-				],
-			],
-			names(nodes, "go").map((id) => [id, "s1"] as [string, string]),
-		);
-
-	it("都用默认值：每个参数说一次，文档变大依然正常完成", () => {
-		const small: FixedMeter = { units: 0 };
-		const large: FixedMeter = { units: 0 };
-		expect(fixedSubflowSecrets(byDefaults(60, 60), small)).toHaveLength(60);
-		expect(fixedSubflowSecrets(byDefaults(120, 120), large)).toHaveLength(120);
-		expect(large.units / small.units).toBeLessThan(3);
-	});
-
-	it("每个节点传自己的常量：说明个数等于传的个数（每个节点一条）", () => {
-		const count = 80;
-		const plan = planOf(
-			[
-				[
-					entryOf(),
-					...names(count, "go").map((id, i) => spawn(id, { [`p${i}`]: "const" })),
-					echo("end"),
-				],
-				[
-					subOf(
-						"s1",
-						names(count).map((name) => param(name, { secret: true })),
-					),
-					echo("p"),
-				],
-			],
-			names(count, "go").map((id) => [id, "s1"] as [string, string]),
-		);
-		const meter: FixedMeter = { units: 0 };
-		expect(fixedSubflowSecrets(plan, meter)).toHaveLength(count);
-		expect(meter.units).toBeLessThan(10 * count);
-	});
-
-	it("有的节点传了、有的没传：没传的参数仍按默认值说一次", () => {
-		const plan = planOf(
-			[
-				[entryOf(), spawn("go1", { a: "const" }), spawn("go2", { b: "const" }), echo("end")],
-				[
-					subOf("s1", [
-						param("a", { secret: true, default: "d" }),
-						param("b", { secret: true, default: "d" }),
-					]),
-					echo("p"),
-				],
-			],
-			[
-				["go1", "s1"],
-				["go2", "s1"],
-			],
-		);
-		const found = fixedSubflowSecrets(plan).map((f) => `${f.param.name}:${f.source}`);
-		expect(found.sort()).toEqual(
-			[
-				"a:异步任务节点 go1 传的值（不是整值引用的都当作常量）",
-				"a:它自己的默认值",
-				"b:异步任务节点 go2 传的值（不是整值引用的都当作常量）",
-				"b:它自己的默认值",
-			].sort(),
-		);
-	});
-
-	it("不解析 secret 参数的计划：文档变大，结果不变", () => {
-		const reads = (nodes: number) => {
-			const plan = byDefaults(nodes, 100);
-			const counter = { reads: 0 };
-			countParams(plan, "s1", counter);
-			planFor(plan, true);
-			return counter.reads;
-		};
-		expect(reads(100)).toBe(reads(50));
-		expect(reads(50)).toBeLessThanOrEqual(3 * 100);
-	});
-});
-
 describe("触发用的预设", () => {
 	const rows = (presets: number) =>
 		Array.from({ length: presets }, (_, i) => ({
@@ -157,28 +62,16 @@ describe("触发用的预设", () => {
 			[],
 		);
 
-	it.each([false, true])("预设变多：结果不变（不解析 = %s）", (withheld) => {
+	it("预设变多：结果不变", () => {
 		const reads = (presets: number) => {
 			const plan = mainWith(400);
 			const counter = { reads: 0 };
 			countParams(plan, "entry", counter);
-			triggerInputs(plan, rows(presets), withheld, new Map([["token", "t"]]));
+			triggerInputs(plan, rows(presets), new Map([["token", "t"]]));
 			return counter.reads;
 		};
 		expect(reads(40)).toBe(reads(0));
 		expect(reads(0)).toBeLessThanOrEqual(3 * 400);
-	});
-
-	it("按 secret 对待的参数名：每个预设只看自己的值，结果和以前一样", () => {
-		const plan = mainWith(10);
-		const inputs = triggerInputs(
-			plan,
-			[{ id: "x", name: "x", values: { p0: "a", p1: "b", p2: "c" }, secretRefs: { p3: "token" } }],
-			true,
-			new Map(),
-		);
-		// p0、p2 现在是 secret（普通的值去掉），p3 是引用（去掉），只剩 p1。
-		expect(inputs.presets[0]?.stored).toEqual({ values: { p1: "b" }, secretRefs: {} });
 	});
 
 	it("预设引用的参数标成 secret：名字变多，结果不变", () => {

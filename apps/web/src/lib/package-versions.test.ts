@@ -11,7 +11,6 @@ const pkg = (name: string, latest: string, versions: string[]): PackageSummary =
 		sha256: "0".repeat(64),
 		size: 1,
 		published_at: "2026-01-01T00:00:00.000Z",
-		published_session_id: null,
 		nodes: [],
 		locked_orchestrations: 0,
 	})),

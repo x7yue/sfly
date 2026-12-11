@@ -37,12 +37,6 @@ import {
 } from "./support/secret-default-refs.js";
 import { allForms } from "./support/secret-forms.js";
 import { WRITE_LEAKS, WRITE_PARAMS, WRITE_VALUES } from "./support/secret-write-values.js";
-import {
-	maskedOutputEvents,
-	persistedBodies,
-	SESSION_MASKED_OUTPUT,
-	seedSession,
-} from "./support/sessions.js";
 import { SseClient } from "./support/sse-client.js";
 import { paramsOf, storedDocument } from "./support/stored-document.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
@@ -56,10 +50,6 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 		agents.push(agent);
 		return agent;
 	};
-	/** 库里的一个会话，带每种持久事件：按会话 ID 定位的接口读它。 */
-	/** 一个有每种持久事件的会话，外加一条带掩码的业务内容（会话的流等到它才检查）。 */
-	const session = () =>
-		seedSession(cp.database.url, { events: [...persistedBodies(), ...maskedOutputEvents()] });
 	/** 起一个控制面：发布 stub 包，设好默认值引用的项目密钥，注册 agent-a（触发前的预检只要求 Agent 已注册）。 */
 	const start = async () => {
 		cp = await startTestControlPlane();
@@ -275,7 +265,7 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			}
 		});
 
-		/** 契约里每条流在这个用例里的业务内容（都已打码）：日志的行、动作的名称、运行视图里打码的参数、会话里助手读回的输出。 */
+		/** 契约里每条流在这个用例里的业务内容（都已打码）：日志的行、动作的名称、运行视图里打码的参数。 */
 		const streamContent = (path: string) =>
 			path.endsWith("/logs/events")
 				? `token is ${MASK}`
@@ -283,9 +273,7 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 					? `login ${MASK}`
 					: /^\/runs\/[^/]+\/events$/.test(path)
 						? MASK
-						: path.startsWith("/sessions/")
-							? SESSION_MASKED_OUTPUT
-							: "";
+						: "";
 		/** 触发一个运行，节点把 secret 值写进日志和动作（每条流都有自己的业务内容），返回遍历用的 ID。 */
 		const runWithContent = async () => {
 			const id = await scenario();
@@ -304,7 +292,6 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 				scenario: id,
 				run: runId,
 				task: assign.taskId,
-				session: await session(),
 				preset: "x",
 			};
 		};
@@ -313,13 +300,15 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			await sweepStreams(await runWithContent(), expectNoRaw, { waitFor: streamContent });
 		});
 
-		it("反例：一条流只收到连上时的第一条（控制面时间）、没有业务内容，这个遍历失败", async () => {
+		it("反例：一条流等不到自己的业务内容，这个遍历失败", async () => {
 			const ids = await runWithContent();
-			// 一个没有任何事件的会话：会话的流连上之后只有控制面时间，等不到业务内容。
-			const empty = await seedSession(cp.database.url, { title: "没有事件的会话", status: "idle" });
+			// 日志里没有这一行：日志的流等不到内容，遍历不放过它。
 			await expect(
-				sweepStreamsOf(cp, { ...ids, session: empty }, expectNoRaw, { waitFor: streamContent }),
-			).rejects.toThrow(SESSION_MASKED_OUTPUT);
+				sweepStreamsOf(cp, ids, expectNoRaw, {
+					waitFor: (path) =>
+						path.endsWith("/logs/events") ? "never-written-line" : streamContent(path),
+				}),
+			).rejects.toThrow();
 		});
 
 		/** 契约里的每个 SSE 接口各连一次（`support/read-sweep.ts`），至少连上 3 个。 */
@@ -343,7 +332,6 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 					scenario: id,
 					run: runId,
 					task: assign.taskId,
-					session: await session(),
 					preset: preset.id,
 				},
 				expectNoRaw,
@@ -452,7 +440,6 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 				scenario: id,
 				run: runId,
 				task: a.taskId,
-				session: await session(),
 				preset: "x",
 			};
 			const noLeaks = (when: string) => (what: string, text: string) => {
@@ -469,7 +456,6 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 				if (path.includes("/logs/events")) return `form: ${MASK}`;
 				if (path.includes("/actions/events")) return `act ${MASK}`;
 				if (/^\/runs\/[^/]+\/events/.test(path)) return MASK;
-				if (path.startsWith("/sessions/")) return SESSION_MASKED_OUTPUT;
 				return "";
 			};
 			await sweepStreams(ids, noLeaks("运行中"), { waitFor });
@@ -568,7 +554,7 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			);
 			return {
 				agent,
-				ids: { scenario: id, run: runId, task: sa.taskId, session: await session(), preset: "x" },
+				ids: { scenario: id, run: runId, task: sa.taskId, preset: "x" },
 			};
 		};
 
@@ -617,9 +603,7 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 								: /^\/runs\/[^/]+\/events/.test(path)
 									? // 运行视图里子流程 subB 的 secret 参数（就是后来才成为 secret 的那个值）是掩码。
 										MASK
-									: path.startsWith("/sessions/")
-										? SESSION_MASKED_OUTPUT
-										: "",
+									: "",
 				},
 			);
 		});
@@ -670,12 +654,6 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			"DELETE /projects/:project/dev-agents/:name": "同上",
 			"POST /sessions/:id/operations/:operation/approve":
 				"批准待批准的操作：重放的是存下的原请求（这里的写接口各自被请求过），响应是操作，另见 pending-operations.test.ts",
-			"POST /sessions/:id/operations/:operation/reject": "拒绝：不执行，响应是操作",
-			"PUT /sessions/:id/grants":
-				"改会话的勾选：请求体只有场景 ID、Agent 和机器人的名字，响应里的场景只带名字，不带场景文档和参数，另见 session-grants.test.ts",
-			"POST /sessions/:id/grants/add":
-				"勾上或去掉一项（#495）：请求体只有类别和一个场景 ID、Agent 或机器人的名字，响应和整份替换一样是会话视图（场景只带名字），不读场景文档和参数，另见 session-grants.test.ts",
-			"POST /sessions/:id/grants/remove": "同上",
 			"PUT /tasks/:id/artifacts/*": "上传产物的字节，不带场景和参数",
 			"POST /projects/:project/feishu-bots": "登记 Webhook 地址（地址里的令牌另有打码，ADR 0020）",
 			"PATCH /projects/:project/feishu-bots/:name": "同上",
@@ -881,17 +859,6 @@ describe("场景版本里 secret 参数的默认值（引用项目密钥）", ()
 			await record("归档", tracked.postEmpty(`/orchestrations/${id}/archive`));
 			await record("触发：已归档", tracked.trigger(id));
 			await record("恢复归档", tracked.postEmpty(`/orchestrations/${id}/unarchive`));
-			// 会话的写（助手没有配置：503）：响应里的错误说明也不能带原值。
-			const sessionId = await session();
-			await record("会话：新建", tracked.post("/projects/default/sessions", { text: "你好" }));
-			await record("会话：发话", tracked.post(`/sessions/${sessionId}/messages`, { text: "你好" }));
-			await record("会话：停止", tracked.postEmpty(`/sessions/${sessionId}/stop`));
-			await record("会话：结束", tracked.postEmpty(`/sessions/${sessionId}/end`));
-			await record(
-				"会话：改「联调时可以使用项目密钥」",
-				tracked.patch(`/sessions/${sessionId}`, { use_project_secrets: true }),
-			);
-
 			const statuses = new Set<number>();
 			for (const [what, res] of responses) {
 				statuses.add(res.status);

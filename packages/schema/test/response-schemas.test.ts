@@ -143,28 +143,7 @@ const responseParts = C.httpContract.flatMap((def) => [
  * 登记的例外：这个 schema（和它里面）允许出现哪几种。每条写原因；没用上的登记会让测试失败，不留过期的登记。
  * 这几处都不进 JSON Schema，清单里看不到。
  */
-const EXCEPTIONS: { schema: z.ZodType; kinds: Kind[]; reason: string }[] = [
-	{
-		schema: C.Readiness,
-		kinds: ["refine"],
-		reason: "写事件前的既有不变量（sessions.test.ts 守着 ready 与 problems 的关系）",
-	},
-	{
-		schema: C.sessionEventSchemas.notice,
-		kinds: ["refine"],
-		reason: "同一份 schema 是控制面写事件前的自检",
-	},
-	{
-		schema: C.PlatformCommitEvent.shape.files,
-		kinds: ["refine"],
-		reason: "同一份 schema 是控制面写事件前的自检；数值和被拒绝的用例在 assistant-protocol.test.ts",
-	},
-	{
-		schema: C.PlatformCommitEvent.shape.diff,
-		kinds: ["refine"],
-		reason: "同上",
-	},
-];
+const EXCEPTIONS: { schema: z.ZodType; kinds: Kind[]; reason: string }[] = [];
 
 describe("响应的 zod schema", () => {
 	const exempt = new Map(EXCEPTIONS.map((e) => [e.schema, new Set(e.kinds)]));
@@ -187,11 +166,11 @@ describe("响应的 zod schema", () => {
 		const withResponse = C.httpContract.filter((def) => "response" in def);
 		const withEvents = C.httpContract.filter((def) => "events" in def);
 		const events = withEvents.flatMap((def) => Object.keys((def as { events: object }).events));
-		expect(C.httpContract.length).toBe(133);
-		expect(withResponse.length).toBe(114);
-		expect(withEvents.length).toBe(5);
-		expect(events.length).toBe(26);
-		expect(responseParts.length).toBe(114 + 26);
+		expect(C.httpContract.length).toBe(114);
+		expect(withResponse.length).toBe(96);
+		expect(withEvents.length).toBe(4);
+		expect(events.length).toBe(10);
+		expect(responseParts.length).toBe(96 + 10);
 	});
 
 	it("检查本身认得每一种构造", () => {
@@ -295,11 +274,11 @@ describe("随 SDK 打包的路由清单里的响应", () => {
 		const fromManifest = shipped.routes.map((r) => `${r.method} ${r.path}`).sort();
 		const fromContract = C.httpContract.map(routeOf).sort();
 		expect(fromManifest).toEqual(fromContract);
-		expect(shipped.routes.length).toBe(133);
+		expect(shipped.routes.length).toBe(114);
 	});
 
 	it("显式的响应个数钉住", () => {
-		expect(shipped.routes.filter((r) => r.response !== undefined).length).toBe(100);
+		expect(shipped.routes.filter((r) => r.response !== undefined).length).toBe(82);
 	});
 
 	it("响应和事件里没有 additionalProperties: false", () => {

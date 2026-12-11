@@ -33,11 +33,6 @@ export const PackageVersionView = z.object({
 	sha256: z.string(),
 	size: z.number().int(),
 	published_at: Timestamp,
-	/**
-	 * 经哪个会话发布的（#501、#496）：会话令牌上传的正式版本由人批准之后发布，记下那个会话的 ID；别的发布为 null。
-	 * 会话之后可能被删掉，这里只是 ID。
-	 */
-	published_session_id: z.string().nullable(),
 	metadata: z.object({ ...PackageMetadata.shape, nodes: z.array(NodeTypeView) }),
 });
 
@@ -46,8 +41,6 @@ export const PackageVersionSummary = z.object({
 	sha256: z.string(),
 	size: z.number().int(),
 	published_at: Timestamp,
-	/** 经哪个会话发布的（同 `PackageVersionView.published_session_id`）。 */
-	published_session_id: z.string().nullable(),
 	/** 节点类型摘要，「添加节点」菜单用；`description` 是节点类型的完整说明，没有文档字符串时没有这个字段。 */
 	nodes: z.array(
 		z.object({ name: z.string(), title: z.string(), description: z.string().optional() }),

@@ -114,8 +114,6 @@ export class Engine implements AgentSessionHandler {
 	#documents = new Map<string, StoredOrchestrationDocument>();
 	/** 场景版本 ID → 执行计划。 */
 	#plans = new Map<string, RunPlan>();
-	/** 不解析 secret 参数的运行的计划，按版本（{@link Engine.#runPlan}）。 */
-	#withheldPlans = new Map<string, RunPlan>();
 
 	/** 任务派发协议（dispatch-protocol.ts）：Agent 的消息、派发、租约、恢复都交给它，它经 {@link Engine.#driver} 回到这里推进链。 */
 	readonly #protocol: DispatchProtocol;
@@ -205,24 +203,12 @@ export class Engine implements AgentSessionHandler {
 	trigger(orchestrationId: string, request: TriggerRequest, actor: Actor): Promise<TriggerOutcome> {
 		const budget = triggerBudget(this.deps.hooks?.newTriggerBudget);
 		return this.#event(async (step) => {
-			// 会话没勾选「联调时可以使用项目密钥」时这次运行不解析 secret 参数（#497），按会话此刻的勾选定下、记在运行上。
-			const withholdSecrets = await withholdsSecrets(step.tx, actor.sessionId);
-			// 会话触发的运行只能用会话此刻勾选的 Agent（#495）：快照记在运行上，派发时按它核对，之后改勾选不影响这次运行。
 			// 批准了「用没勾选的 Agent」的（#496）：在会话的勾选之外只多放开批准的那几台，secret、机器人仍按会话。
-			const sessionGranted = await grantedAgents(step.tx, actor.sessionId);
 			const granted =
 				sessionGranted === null || actor.approvedAgents === undefined
 					? sessionGranted
 					: [...new Set([...sessionGranted, ...actor.approvedAgents])].sort();
-			const admission = {
-				...request,
-				grantedAgents: granted,
-				withholdSecrets,
-					sessionId: actor.sessionId,
-					secretsWithheld: withholdSecrets,
-				}),
-			};
-			const admitted = await this.deps.admitTrigger(step.tx, orchestrationId, admission, budget);
+			const admitted = await this.deps.admitTrigger(step.tx, orchestrationId, request, budget);
 			if (!admitted.ok) {
 				// 版本冲突的拒绝要计数（#449）：这一步没有别的写入，提交的只有这几行。
 				await recordVersionConflicts(
@@ -238,7 +224,7 @@ export class Engine implements AgentSessionHandler {
 			const mainId = chainInstanceId(runId);
 			const masked = this.deps.masking.firstVault({
 				document: version.document,
-				plan: planFor(plan, withholdSecrets),
+				plan,
 				chainInstanceId: mainId,
 				params,
 				refs: Object.keys(secretRefs),
@@ -427,15 +413,7 @@ export class Engine implements AgentSessionHandler {
 
 	/** 运行的执行计划；场景版本不可变，计划可以缓存。 */
 	async #runPlan(tx: Tx, run: RunRow): Promise<RunPlan> {
-		const plan = await this.#versionPlan(tx, run);
-		if (!run.secretsWithheld) return plan;
-		// 不解析 secret 参数的运行（#497）用去掉默认值和常量的计划，按版本另存一份，原计划不变。
-		let withheld = this.#withheldPlans.get(run.orchestrationVersionId);
-		if (!withheld) {
-			withheld = planFor(plan, true);
-			this.#withheldPlans.set(run.orchestrationVersionId, withheld);
-		}
-		return withheld;
+		return this.#versionPlan(tx, run);
 	}
 
 	/** 运行绑定的版本的执行计划（按版本缓存）。 */
@@ -554,17 +532,6 @@ export class Engine implements AgentSessionHandler {
 				// 派发到的 Agent 必须注册在这次运行所在的项目里：别的项目的 Agent 和没有注册过一样，任务不入队，
 				// 按配置错误失败（不重试），说明和预检的「还没有注册过」是同一句。预检拦在前面，走到这里的是预检之后
 				// 才变了的（例如 Agent 被删除）。
-				// 会话触发的运行只能派发到触发时勾选的 Agent（#495，`runs.granted_agents`）：触发准入拦在前面，走到这里的是子流程、
-				// 运行中途才派发的节点里不在勾选里的。任务不入队，按配置错误失败（不重试）。
-				if (!agentAllowed(run.grantedAgents, agentName)) {
-					await this.#failUnstarted(
-						step,
-						base,
-						`这次运行是会话触发的，节点 ${nodeNameWithId(node)} 派发到的 Agent ${agentName} 不在触发时会话的勾选里：` +
-							"请会话的发起人在会话页勾选它，再重新触发",
-					);
-					return;
-				}
 				if ((await agentStates(step.tx, run.projectId, [agentName])).length === 0) {
 					await this.#failUnstarted(
 						step,
@@ -641,8 +608,7 @@ export class Engine implements AgentSessionHandler {
 			const mapped = await this.deps.masking.refDefaults(step, run, subflow.entry.params, given);
 			const filled = fillParams(subflow.entry.params, mapped);
 			if ("errors" in filled) {
-				const why = run.secretsWithheld ? `（${WITHHELD_REASON}）` : "";
-				problem = `subflow ${subflow.entry.id}: ${filled.errors.join("; ")}${why}`;
+				problem = `subflow ${subflow.entry.id}: ${filled.errors.join("; ")}`;
 			} else params = filled.params;
 		} catch (error) {
 			if (!(error instanceof InvalidReferenceError)) throw error;

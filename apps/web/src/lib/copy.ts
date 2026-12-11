@@ -282,6 +282,8 @@ export const PAGE = {
 	monitor: "运行监控",
 	versions: "版本历史",
 	docs: "开发文档",
+	assistant: "助手",
+	session: "会话",
 } as const;
 
 /** 项目（#499）：项目切换、进不了的项目、一个项目都没有。 */
@@ -312,9 +314,6 @@ export const PROJECTS = {
 	adminActionsIntro:
 		"平台管理员在每个项目里都有项目管理员的权限。他不是这个项目的成员时做的写操作，和他的角色不够、靠平台管理员的权限做的写操作，都记在这里，项目里的人都能看。他的角色本来就够的写、所有的读不记。",
 } as const;
-
-/** 会话的文案在 `lib/session-copy.ts`（#542），这里再导出。 */
-export { SESSION } from "./session-copy";
 
 /**
  * 令牌页（ADR 0029「凭据」，术语见 GLOSSARY「令牌」）。范围的中文名在契约里（`SCOPE_LABELS`），这里是每个范围一句话的说明：

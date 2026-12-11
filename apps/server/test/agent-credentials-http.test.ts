@@ -30,7 +30,6 @@ describe("Agent 凭据和开发 Agent", () => {
 	let editorId: string;
 	let reader: Record<string, string>;
 	let other: Record<string, string>;
-	let session: Record<string, string>;
 	let projectToken: Record<string, string>;
 
 	beforeEach(async () => {
@@ -177,7 +176,7 @@ describe("Agent 凭据和开发 Agent", () => {
 				expect((await issue("worker-1", who)).status).toBe(403);
 			}
 			const issued = await json<Issued>(await issue("worker-1"), 201);
-			for (const who of [editor, reader, projectToken, session]) {
+			for (const who of [editor, reader, projectToken]) {
 				expect(
 					(
 						await send(
@@ -363,7 +362,6 @@ describe("Agent 凭据和开发 Agent", () => {
 			const target = "/projects/default/dev-agents/dev-alice-laptop";
 			expect((await send("DELETE", target, other)).status).toBe(403);
 			expect((await rows("dev-alice-laptop"))[0]?.revoked_at).toBeNull();
-			expect((await send("DELETE", target, session)).status).toBe(403);
 			expect((await send("DELETE", target, reader)).status).toBe(403);
 			expect((await send("DELETE", target, boss)).status).toBe(204);
 			expect((await rows("dev-alice-laptop"))[0]?.revoked_at).not.toBeNull();
@@ -414,7 +412,7 @@ describe("Agent 凭据和开发 Agent", () => {
 
 		it("停用、恢复要「管理」；停用写下时间，恢复清空；重复操作 204；没有这台 Agent 是 404", async () => {
 			await seed("worker-1");
-			for (const who of [editor, reader, session, projectToken]) {
+			for (const who of [editor, reader, projectToken]) {
 				expect((await send("POST", "/projects/default/agents/worker-1/disable", who)).status).toBe(
 					403,
 				);

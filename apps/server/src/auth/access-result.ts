@@ -25,7 +25,6 @@ export interface Access {
 	 * 依据是请求带的会话令牌，不是模型在对话里怎么说，也不是可以伪造的 `x-sfly-client` 标注。
 	 */
 	sessionId: string | null;
-	/**
 	 * 这次请求在 `platform_admin_actions` 里的记录（平台管理员靠自己的权限做的写）；没有记录为 null。
 	 * 请求结束时用它回填响应的状态码（{@link AccessGuard.finishAdminWrite}）。
 	 */

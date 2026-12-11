@@ -38,31 +38,20 @@ beforeAll(async () => {
 	testDb = await createTestDatabase("sfly_window");
 	database = openDatabase(testDb.url, () => {});
 	await database.migrate();
-	const session = crypto.randomUUID();
-	await query(
-		`insert into sessions (id, project_id, title, status, created_by, created_at, last_activity_at)
-		 values ($1, $2, 't', 'idle', 'u', now(), now())`,
-		[session, DEFAULT_PROJECT],
-	);
-	const columns = `(name, version, project_id, session_id, published_at, metadata, file_path, sha256, size)`;
+	const columns = `(name, version, project_id, published_at, metadata, file_path, sha256, size)`;
 	const fixed = `'{"nodes":[]}'::jsonb, 'f', 's', 0`;
 	await query(
 		`insert into node_packages ${columns}
-		 select $1, case when i = any($2::int[]) then '1.' || i || repeat('z', 200) else '1.' || i end, $3, null,
+		 select $1, case when i = any($2::int[]) then '1.' || i || repeat('z', 200) else '1.' || i end, $3,
 		        now() - (i || ' minutes')::interval, ${fixed}
 		 from generate_series(1, 500) i`,
 		[PACKAGE, [...LONG_AT], DEFAULT_PROJECT],
 	);
 	await query(
 		`insert into node_packages ${columns}
-		 select $1, '3.' || i, $2, null, now() - (i || ' seconds')::interval, ${fixed} from generate_series(1, 5) i`,
+		 select $1, '3.' || i, $2, now() - (i || ' seconds')::interval, ${fixed} from generate_series(1, 5) i`,
 		[PACKAGE, PUBLIC_PROJECT],
 	);
-	await query(`insert into node_packages ${columns} values ($1, 'sb-1', $2, $3, now(), ${fixed})`, [
-		PACKAGE,
-		DEFAULT_PROJECT,
-		session,
-	]);
 	await query("analyze node_packages");
 }, 120_000);
 
@@ -79,7 +68,7 @@ const document = (packages: Record<string, string>) =>
 	}) as never;
 const adding = [{ op: "add_node", package: PACKAGE, node: "n" }] as never;
 const contextOf = (packages: Record<string, string> = {}, operations = adding) =>
-	editContext(database.db, DEFAULT_PROJECT, document(packages), operations, null);
+	editContext(database.db, DEFAULT_PROJECT, document(packages), operations);
 
 describe("版本很多的包", () => {
 	it("W-1", async () => {
@@ -117,7 +106,6 @@ describe("版本很多的包", () => {
 		expect(await old("1.400")).toBe(1);
 		expect(await old(longVersion(450))).toBe(1);
 		expect(await old("1.9999")).toBe(0);
-		expect(await old("sb-1")).toBe(0);
 	});
 
 	it("W-7", async () => {
@@ -130,6 +118,5 @@ describe("版本很多的包", () => {
 	it("W-8", async () => {
 		const context = await contextOf();
 		expect(context.packageNames).toContain(PACKAGE);
-		expect(context.publishedVersions(PACKAGE)).not.toContain("sb-1");
 	});
 });

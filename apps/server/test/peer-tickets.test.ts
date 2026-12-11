@@ -11,7 +11,6 @@ import {
 	PeerTickets,
 	PUBLISH_LEAD_MS,
 	rotatePeerKey,
-	sessionTicket,
 	signTicket,
 	TASK_TICKET_GRACE_MS,
 	TICKET_MAX_MS,

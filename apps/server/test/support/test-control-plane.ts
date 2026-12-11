@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import pg from "pg";
 import { Agent } from "undici";
 import packageJson from "../../package.json" with { type: "json" };
 import type { InstallStatusTimers } from "../../src/agents/install-status-writer.js";
@@ -81,8 +80,6 @@ export async function startTestControlPlane(
 	options: {
 		clock?: Clock;
 		agentToken?: string;
-		/** 停止之后等助手服务带回结局的宽限：默认 300 毫秒；`"production"` 是不传值、用控制面自己的默认（`STOP_GRACE_MS`）。 */
-		sessionStopGraceMs?: number | "production";
 		/**
 		 * 从这个模板库（{@link createMigratedTemplate}）复制出测试库，不用每个控制面都把迁移从头跑一遍（#613）。
 		 * 模板是按源码里的迁移目录迁移好的，不能和 `migrationsDir` 一起给（老迁移目录对着新结构的库没有意义）。
@@ -245,15 +242,6 @@ export async function startTestControlPlane(
 		await rm(dataDir, { recursive: true, force: true });
 		throw error;
 	}
-	/** 等事件流连上（见 `waitForAssistant`）：连不上就等到时限、不报错。 */
-	const settleAssistant = async () => {
-		if (!options.assistantUrl || options.waitForAssistant === false) return;
-		const deadline = Date.now() + 10_000;
-		while (!current.assistantConnected() && Date.now() < deadline) {
-			await new Promise((resolve) => setTimeout(resolve, 10));
-		}
-	};
-	await settleAssistant();
 
 	// 假 Agent 没写 token 时用 Agent 凭据连接：按名字向这个控制面签发（和真实的部署一样，#492）。
 	// 重启后库可能是另一个样子（升级测试会先把库退回旧结构）：凭据重新签发。
@@ -331,7 +319,6 @@ export async function startTestControlPlane(
 			}
 			unregister();
 			unregister = registerIssuer();
-			await settleAssistant();
 		},
 		async close() {
 			unregister();

@@ -28,16 +28,7 @@ CONTRACT_ROUTES = (
     '{"method": "POST", "path": "/runs/:id/cancel"}, '
     '{"method": "POST", "path": "/projects/:project/packages"}]}\n'
 )
-ASSISTANT_PROTOCOL = (
-    "export const ASSISTANT_ROUTES = [\n"
-    '\t"POST /sessions/:id/prompt",\n'
-    '\t"GET /health",\n'
-    "] as const;\n"
-)
-ROUTE_FILES = {
-    "sdk/python/src/sfly/schemas/routes.json": CONTRACT_ROUTES,
-    "packages/schema/src/assistant-protocol.ts": ASSISTANT_PROTOCOL,
-}
+ROUTE_FILES = {"sdk/python/src/sfly/schemas/routes.json": CONTRACT_ROUTES}
 
 
 def test_http_routes_that_exist_pass(repo: Path) -> None:
@@ -47,7 +38,6 @@ def test_http_routes_that_exist_pass(repo: Path) -> None:
             **ROUTE_FILES,
             "README.md": (
                 "取消：`POST /runs/<运行 ID>/cancel`，读：`GET /runs/{id}`、`HEAD /runs/:id`。\n"
-                "助手服务：POST /sessions/:id/prompt、`GET /health?x=1`。\n"
                 "发布在 `POST /projects/<项目>/…`。\n"
             ),
             "docs/guide/api.md": "```sh\ncurl -X POST …  # POST /runs/:id/cancel\n```\n",

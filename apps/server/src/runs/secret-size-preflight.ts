@@ -6,8 +6,8 @@ import { secretSetUncached } from "../logs/secrets.js";
 import { withPresetSecrets } from "../presets/preset-view.js";
 import { type KnownMeter, knownParams } from "./known-params.js";
 import type { PreflightProblem } from "./preflight.js";
+import type { TriggerPreset } from "./secret-plan.js";
 import { fixedSecretSizeProblem, secretSizeProblem, secretValueList } from "./secret-size.js";
-import type { TriggerPreset } from "./withheld-secrets.js";
 
 const PREFLIGHT_PRESET_SCAN_MAX = 64;
 

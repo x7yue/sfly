@@ -1,12 +1,7 @@
 // 场景版本里 secret 参数的默认值（#503，ADR 0034）：保存时的写法检查、复制、保存时的警告。
 // secret 参数不能写 default，默认值只能引用项目密钥（secret_ref）；写法不对 400 secret_param_default。
 // HTTP API + 假 Agent + 真实 PostgreSQL。
-import {
-	type OrchestrationDocument,
-	orchestrationsApi,
-	runsApi,
-	settledSchema,
-} from "@sfly/schema";
+import { type OrchestrationDocument, orchestrationsApi, runsApi } from "@sfly/schema";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { echo, orchestration, param, spawn } from "./support/chains.js";
@@ -499,9 +494,7 @@ describe("场景版本里 secret 参数的默认值：保存、复制、警告",
 				]),
 			);
 			expect(res.status, await res.clone().text()).toBe(201);
-			const { warnings } = settledSchema(orchestrationsApi.saveVersion.response).parse(
-				await res.json(),
-			);
+			const { warnings } = orchestrationsApi.saveVersion.response.parse(await res.json());
 			const found = warnings.filter((w) => w.code === "secret_ref_unknown");
 			expect(found).toHaveLength(1);
 			expect(found[0]).toMatchObject({ node_id: "entry", input: "token" });
@@ -515,13 +508,11 @@ describe("场景版本里 secret 参数的默认值：保存、复制、警告",
 				{ name: "token", type: "string", secret: true, secret_ref: "set-later" },
 			]);
 			const kept = await roundTrip(id);
-			const keptWarnings = settledSchema(orchestrationsApi.saveVersion.response).parse(
-				await kept.json(),
-			).warnings;
+			const keptWarnings = orchestrationsApi.saveVersion.response.parse(await kept.json()).warnings;
 			expect(keptWarnings.some((w) => w.code === "secret_ref_unknown")).toBe(true);
 			await api.setSecret("set-later", SECRET);
 			const after = await roundTrip(id);
-			const afterWarnings = settledSchema(orchestrationsApi.saveVersion.response).parse(
+			const afterWarnings = orchestrationsApi.saveVersion.response.parse(
 				await after.json(),
 			).warnings;
 			expect(afterWarnings.some((w) => w.code === "secret_ref_unknown")).toBe(false);

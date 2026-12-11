@@ -1,8 +1,8 @@
 // 访问检查读的数据（凭据、用户、成员、资源所在的项目）。接口和实现分开：鉴权模块（./access-guard.ts）只认接口，
 // 可以不连数据库单独测试；数据库实现在这个文件里。
 import { randomUUID } from "node:crypto";
-import type { AdminActionDone, SessionStatus } from "@sfly/schema";
-import { and, eq, gt, inArray, isNull, lte, ne, or } from "drizzle-orm";
+import type { AdminActionDone } from "@sfly/schema";
+import { and, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
 import { taskIsActive } from "../agents/task-credentials.js";
 import type { Db } from "../db/database.js";
 import {
@@ -16,8 +16,6 @@ import {
 	projectMembers,
 	projects,
 	runs,
-	sessionScenarios,
-	sessions,
 	tasks,
 	users,
 } from "../db/schema.js";
@@ -32,10 +30,10 @@ export interface StoredUser {
 	isPlatformAdmin: boolean;
 }
 
-/** 库里的令牌（个人、项目、会话、任务凭据）。 */
+/** 库里的令牌（个人、项目、任务凭据）。 */
 export interface StoredToken {
 	id: string;
-	kind: "personal" | "project" | "session" | "task";
+	kind: "personal" | "project" | "task";
 	name: string;
 	/** 令牌的所属用户（个人令牌）或发起人（会话令牌）；项目令牌和任务凭据没有。 */
 	user: StoredUser | null;
@@ -136,18 +134,11 @@ export interface AccessStore {
 		id: string,
 		grantedTo: string | null,
 	): Promise<{ projectId: ProjectId; sessionId: string | null; granted: boolean } | undefined>;
+	/** 场景所在的项目；不存在时为 undefined。 */
+	projectOfOrchestration(id: string): Promise<ProjectId | undefined>;
 	/** 运行、任务所在的项目；不存在时为 undefined（任务经它所属的运行）。 */
 	projectOfRun(id: string): Promise<ProjectId | undefined>;
 	projectOfTask(id: string): Promise<ProjectId | undefined>;
-	/** 会话所在的项目；不存在时为 undefined。 */
-	projectOfSession(id: string): Promise<ProjectId | undefined>;
-	/** 运行是哪个会话触发的（`runs.session_id`）：不是会话触发的为 null，运行不存在为 undefined。 */
-	sessionOfRun(id: string): Promise<string | null | undefined>;
-	/**
-	 * 运行所在的项目和它是哪个会话触发的：一次读出（访问检查得出项目和核对「只能取消自己触发的运行」是同一行，
-	 * 分两次读是白白多一次）；运行不存在为 undefined。
-	 */
-	runOwner(id: string): Promise<{ projectId: ProjectId; sessionId: string | null } | undefined>;
 	/** 任务所在的项目，以及派给了哪台 Agent（排队中、内置节点的任务没有）。 */
 	taskAssignment(
 		id: string,
@@ -186,9 +177,6 @@ export class DbAccessStore implements AccessStore {
 				// 任务凭据派发时这条连接用的那个 Agent 凭据（任务凭据跟着它：它被吊销之后立刻不认；
 				// 不看这个名字有没有别的有效凭据，那样重新签发一个就让它又被认了）。
 				taskCredentialRevokedAt: agentCredentials.revokedAt,
-				sessionProjectId: sessions.projectId,
-				sessionCreatedBy: sessions.createdByUserId,
-				sessionStatus: sessions.status,
 				user: userColumns,
 			})
 			.from(apiTokens)
@@ -212,7 +200,6 @@ export class DbAccessStore implements AccessStore {
 				expiresAt: row.expiresAt,
 				revokedAt: row.revokedAt,
 				lastUsedAt: row.lastUsedAt,
-				sessionId: row.sessionId,
 				taskActive:
 					row.taskStatus === null
 						? null
@@ -220,14 +207,6 @@ export class DbAccessStore implements AccessStore {
 								agentDisabled: row.taskAgentDisabledAt !== null,
 								credentialRevoked: row.taskCredentialRevokedAt !== null,
 							}),
-				session:
-					row.sessionProjectId === null || row.sessionStatus === null
-						? null
-						: {
-								projectId: row.sessionProjectId,
-								createdByUserId: row.sessionCreatedBy,
-								status: row.sessionStatus,
-							},
 			}
 		);
 	}
@@ -385,36 +364,10 @@ export class DbAccessStore implements AccessStore {
 
 	// 下面按 ID 查的几个方法自己也先判断格式（调用方已经判断过一次）：PostgreSQL 对不是 UUID 的字符串报错，
 	// 一处漏判就是 500，所以不指望每个调用方都记得。
-	async scenarioOwner(
-		id: string,
-		grantedTo: string | null,
-	): Promise<{ projectId: ProjectId; sessionId: string | null; granted: boolean } | undefined> {
 		if (!isUuid(id)) return undefined;
-		if (grantedTo === null || !isUuid(grantedTo)) {
-			const [row] = await this.db
-				.select({ projectId: orchestrations.projectId, sessionId: orchestrations.sessionId })
-				.from(orchestrations)
-				.where(eq(orchestrations.id, id));
-			return row && { ...row, granted: false };
-		}
 		const [row] = await this.db
-			.select({
-				projectId: orchestrations.projectId,
-				sessionId: orchestrations.sessionId,
-				grant: sessionScenarios.sessionId,
-			})
 			.from(orchestrations)
-			.leftJoin(
-				sessionScenarios,
-				and(
-					eq(sessionScenarios.orchestrationId, orchestrations.id),
-					eq(sessionScenarios.sessionId, grantedTo),
-				),
-			)
 			.where(eq(orchestrations.id, id));
-		return (
-			row && { projectId: row.projectId, sessionId: row.sessionId, granted: row.grant !== null }
-		);
 	}
 
 	async projectOfRun(id: string): Promise<ProjectId | undefined> {
@@ -426,37 +379,8 @@ export class DbAccessStore implements AccessStore {
 		return row?.projectId;
 	}
 
-	async runOwner(
-		id: string,
-	): Promise<{ projectId: ProjectId; sessionId: string | null } | undefined> {
-		if (!isUuid(id)) return undefined;
-		const [row] = await this.db
-			.select({ projectId: runs.projectId, sessionId: runs.sessionId })
-			.from(runs)
-			.where(eq(runs.id, id));
-		return row;
-	}
-
-	async sessionOfRun(id: string): Promise<string | null | undefined> {
-		if (!isUuid(id)) return undefined;
-		const [row] = await this.db
-			.select({ sessionId: runs.sessionId })
-			.from(runs)
-			.where(eq(runs.id, id));
-		return row === undefined ? undefined : row.sessionId;
-	}
-
 	async projectOfTask(id: string): Promise<ProjectId | undefined> {
 		return (await this.taskAssignment(id))?.projectId;
-	}
-
-	async projectOfSession(id: string): Promise<ProjectId | undefined> {
-		if (!isUuid(id)) return undefined;
-		const [row] = await this.db
-			.select({ projectId: sessions.projectId })
-			.from(sessions)
-			.where(eq(sessions.id, id));
-		return row?.projectId;
 	}
 
 	async taskAssignment(

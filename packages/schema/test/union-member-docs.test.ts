@@ -1,13 +1,8 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { checkMembers, harvestDocs } from "../src/client-docs.js";
 import { ITEM, typeText } from "../src/client-emit.js";
-import { buildClientExport } from "../src/client-export.js";
 import { annotateSchema } from "../src/field-docs.js";
-import * as contract from "../src/index.js";
 import {
 	Branded,
 	EnumKeyed,
@@ -283,95 +278,5 @@ describe("生成器不支持的写法：生成失败，说清是生成器不支�
 		const attempt = () => harvest("SameFixed");
 		expect(attempt).toThrow(/取值固定的字段（type="s"）完全相同/);
 		expect(attempt).not.toThrow(/给每个成员一个取值固定的字段/);
-	});
-}, 60_000);
-
-/** 契约源码里 `const <object> = { … }` 里属性 `property` 上方的注释（去掉注释符号，行之间用换行连）；没有注释时是 undefined。 */
-function sourceDoc(file: string, object: string, property: string): string | undefined {
-	const path = fileURLToPath(new URL(`../src/${file}`, import.meta.url));
-	const text = readFileSync(path, "utf8");
-	const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
-	let found: ts.PropertyAssignment | undefined;
-	const visit = (node: ts.Node): void => {
-		if (
-			ts.isVariableDeclaration(node) &&
-			node.name.getText() === object &&
-			node.initializer !== undefined &&
-			ts.isObjectLiteralExpression(node.initializer)
-		) {
-			found = node.initializer.properties.find(
-				(p): p is ts.PropertyAssignment =>
-					ts.isPropertyAssignment(p) && p.name.getText() === property,
-			);
-		}
-		ts.forEachChild(node, visit);
-	};
-	visit(source);
-	if (found === undefined) throw new Error(`${file} 里没有 ${object}.${property}`);
-	const ranges = ts.getLeadingCommentRanges(text, found.getFullStart()) ?? [];
-	const last = ranges[ranges.length - 1];
-	if (last === undefined) return undefined;
-	return text
-		.slice(last.pos, last.end)
-		.replace(/^\/\*\*?|\*\/$/g, "")
-		.split("\n")
-		.map((line) => line.replace(/^\s*\*? ?/, "").trimEnd())
-		.join("\n")
-		.trim();
-}
-
-/** 比较文字时不看空白、注释符号和反引号（生成的注释把 `{@link X}` 写成 `X`，换行和 ` * ` 的写法也不同）。 */
-const squash = (text: string) => text.replace(/[\s*/`]+/g, "");
-
-describe("真正的契约：会话事件里联合成员各自的说明（#636 里 `user_message.message_id`、`turn_end.error_class` 挂着 `notice` 的说明）", () => {
-	const types = buildClientExport(contract.httpApis, contract)["src/generated/types.ts"];
-	/** 生成的 `PersistedSessionEvent` 里 `type: "<type>"` 的成员的文字。 */
-	const memberOf = (type: string) => {
-		const head = types.indexOf("export type PersistedSessionEvent = ");
-		const body = types.slice(head, types.indexOf("\n};\n", head));
-		const found = body.split("\n} | {\n").find((m) => m.includes(`type: "${type}";`));
-		if (found === undefined) throw new Error(`没有 ${type} 这个成员`);
-		return found;
-	};
-	// `notice` 成员的两个字段在契约源码里自己有注释（`noticeFields`）；`user_message` 的 `message_id`、`turn_end` 的 `error_class`
-	// 在源码里没有自己的注释：生成的类型里就不该有注释，更不该是 `notice` 的。断言都从源码读，不写死文字。
-	const noticeMessageId = sourceDoc("sessions.ts", "noticeFields", "message_id");
-	const noticeErrorClass = sourceDoc("sessions.ts", "noticeFields", "error_class");
-
-	it("notice 的两个字段在源码里有注释（下面的断言靠它）", () => {
-		expect(noticeMessageId).toBeTruthy();
-		expect(noticeErrorClass).toBeTruthy();
-	});
-
-	it("user_message 的 message_id 不带 notice 的说明", () => {
-		const member = memberOf("user_message");
-		expect(member).toContain("message_id: string;");
-		expect(squash(member)).not.toContain(squash(noticeMessageId as string));
-		expect(member).not.toContain("/**");
-	});
-
-	it("turn_end 的 error_class 不带 notice 的说明", () => {
-		const member = memberOf("turn_end");
-		expect(member).toContain("error_class?: ErrorClass;");
-		expect(squash(member)).not.toContain(squash(noticeErrorClass as string));
-		// `error_class` 上方没有注释（别的字段可以有自己的，例如 #786 的 `nested_repos`）。
-		const lines = member.split("\n");
-		const at = lines.findIndex((l) => /^\terror_class\?:/.test(l));
-		expect((lines[at - 1] ?? "").trimEnd().endsWith("*/")).toBe(false);
-	});
-
-	it("notice 自己的 message_id、error_class 的说明就是源码里它们自己的注释", () => {
-		const member = memberOf("notice");
-		const lines = member.split("\n");
-		/** 字段 `name` 上方的注释（生成的类型里紧挨着字段的那一段）。 */
-		const docAbove = (name: string) => {
-			const at = lines.findIndex((l) => new RegExp(`^\\t${name}\\??:`).test(l));
-			if (!(lines[at - 1] ?? "").trimEnd().endsWith("*/")) return "";
-			let start = at - 1;
-			while (start > 0 && !(lines[start] ?? "").trimStart().startsWith("/**")) start--;
-			return lines.slice(start, at).join("\n");
-		};
-		expect(squash(docAbove("message_id"))).toBe(squash(noticeMessageId as string));
-		expect(squash(docAbove("error_class"))).toBe(squash(noticeErrorClass as string));
 	});
 }, 60_000);

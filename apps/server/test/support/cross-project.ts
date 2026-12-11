@@ -26,8 +26,6 @@ export interface Victim {
 	scenario: string;
 	run: string;
 	task: string;
-	/** 项目乙里的会话：按会话 ID 定位的接口（项目从会话得出）填它。 */
-	session: string;
 	preset: string;
 	agent: string;
 	pkg: string;
@@ -53,7 +51,6 @@ export const ID_PARAM_VALUES = {
 	scenario: (v) => v.scenario,
 	run: (v) => v.run,
 	task: (v) => v.task,
-	session: (v) => v.session,
 	project: (v) => v.token,
 	package: () => null,
 	agent: (v) => v.credential,
@@ -70,7 +67,6 @@ export const NAME_PARAM_VALUES = {
 	scenario: () => null,
 	run: () => null,
 	task: () => null,
-	session: () => null,
 	// 项目的管理面里按名字定位的只有项目密钥。
 	project: (v) => v.secret,
 	package: (v) => v.pkg,
@@ -143,18 +139,10 @@ const JSON_BODIES: Record<string, unknown> = {
 	"PATCH /projects/:project/feishu-bots/:name": { webhook_url: "http://127.0.0.1:9/changed" },
 	"POST /projects/:project/tokens": { name: "新令牌", scopes: ["read"] },
 	"PUT /projects/:project/secrets/:name": { value: "mallory-was-here" },
-	"POST /orchestrations/:id/presence": { session_id: "s1" },
-	"POST /orchestrations/:id/presence/leave": { session_id: "s1" },
-	"POST /projects/:project/sessions": { text: "你好" },
 	"POST /projects/:project/dev-agents": { host: "laptop" },
 	// 项目和成员（#499）：项目甲的凭据对项目乙是 404，和别的项目的管理面一样。
 	"PATCH /projects/:project": { display_name: "改名" },
 	"PUT /projects/:project/members/:login_name": { role: "project_admin" },
-	"POST /sessions/:id/messages": { text: "你好" },
-	"PUT /sessions/:id/grants": { scenarios: [], agents: [], feishu_bots: [] },
-	"POST /sessions/:id/grants/add": { kind: "agents", item: "agent-victim" },
-	"POST /sessions/:id/grants/remove": { kind: "agents", item: "agent-victim" },
-	"PATCH /sessions/:id": { use_project_secrets: true },
 };
 
 /** 没有请求体的写接口。 */
@@ -188,11 +176,6 @@ const UPLOAD_BODIES: Record<string, () => Uint8Array<ArrayBuffer>> = {
 			packageMetadata({ name: "uploaded", version: "9.9.9" }),
 		) as Uint8Array<ArrayBuffer>,
 	"PUT /tasks/:id/artifacts/*": () => new TextEncoder().encode("x") as Uint8Array<ArrayBuffer>,
-	// 版本号的标签对不上项目乙的会话也没关系：访问检查在读归档之前就拒绝。
-	"POST /sessions/:id/builds": () =>
-		packageArchive(
-			packageMetadata({ name: "uploaded", version: "9.9.9" }),
-		) as Uint8Array<ArrayBuffer>,
 };
 
 /** 一个接口的请求（方法、地址、请求体）：路径参数填项目乙的资源，写接口带样本请求体。 */

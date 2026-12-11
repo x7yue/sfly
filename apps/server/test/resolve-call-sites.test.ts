@@ -2,7 +2,6 @@
 import { ResolveBudget } from "@sfly/orchestration";
 import { describe, expect, it } from "vitest";
 import { planRun } from "../src/engine/chain.js";
-import { paramAgentUses } from "../src/runs/granted-agents.js";
 import { knownParams, resolved } from "../src/runs/known-params.js";
 import { fixedSecretSizeProblem } from "../src/runs/secret-size.js";
 
@@ -45,23 +44,6 @@ const subParam = (extra: Record<string, unknown> = {}) => ({
 	secret: false,
 	...extra,
 });
-const types = new Map([
-	[
-		"demo",
-		{
-			nodes: [
-				{
-					name: "pick",
-					inputs: {
-						type: "object",
-						properties: { target: { type: "string", "x-sfly-type": "agent" } },
-					},
-				},
-			],
-		},
-	],
-]) as unknown as Parameters<typeof paramAgentUses>[2];
-
 const mapped = () => plan({ k: "${{ params.a }}" }, [subParam()]);
 const known = (chains: ReturnType<typeof knownParams>) =>
 	chains.find((c) => c.chain.entry.id === "sub")?.params ?? {};
@@ -94,13 +76,6 @@ describe("各调用点的结果", () => {
 		expect(resolved("${{ params.a }}", { a: "ok" }, new ResolveBudget(SMALL_BUDGET))).toBe("ok");
 	});
 
-	it("「Agent」类型输入引用的值：没有这一项", () => {
-		const budget = new ResolveBudget(SMALL_BUDGET);
-		expect(paramAgentUses(mapped(), { a: large }, types, budget)).toEqual([]);
-		const uses = paramAgentUses(mapped(), { a: "other" }, types, new ResolveBudget(SMALL_BUDGET));
-		expect(uses.map((u) => u.agent)).toEqual(["other"]);
-	});
-
 	it("secret 参数的检查：不产生阻断项", () => {
 		const budget = new ResolveBudget(SMALL_BUDGET);
 		const secretPlan = plan({}, [subParam({ secret: true, default: large })]);
@@ -113,7 +88,6 @@ describe("各调用点的结果", () => {
 		const visited = budget.visited;
 		const measured = budget.measured;
 		knownParams(mapped(), { a: large }, budget);
-		paramAgentUses(mapped(), { a: large }, types, budget);
 		expect(budget.visited).toBe(visited);
 		expect(budget.measured).toBe(measured);
 	});

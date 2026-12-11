@@ -92,7 +92,6 @@ function PackagesPage() {
 
 /** 公共项目里的包（#501）：平台维护的，任何项目都能用。 */
 /** 经会话发布的版本（会话令牌上传、人批准之后发布，#496）：链到那个会话。 */
-const VIA_SESSION = "经会话发布";
 const PUBLIC_HINT = "平台维护的节点包，任何项目都能用，只有平台管理员能发布";
 
 function PackagesView({ packages }: { packages: PackageSummary[] }) {

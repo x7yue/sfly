@@ -1,9 +1,7 @@
-import type { SessionRef } from "@sfly/schema";
 import { cn } from "cn";
 import { UntrustedText } from "#/components/untrusted-text";
-import { SESSION, viaLabel } from "#/lib/copy";
+import { viaLabel } from "#/lib/copy";
 import { formatDateTime } from "#/lib/format";
-import { Truncate } from "@/components/ui/truncate";
 
 /**
  * 跟在触发人、取消人、版本作者后面的「经 Claude Code」。没有经 AI 编程助手时什么都不渲染，
@@ -11,28 +9,6 @@ import { Truncate } from "@/components/ui/truncate";
  *
  * **经会话**（`session`，会话令牌的请求，#547）：写「经 会话「<标题>」」，标题（别人写的文字，最宽 14rem，放不下的截断）。这是控制面按请求带的会话令牌记下的，
  */
-export function ViaTag({
-	via,
-	session,
-	className,
-}: {
-	via: string | null;
-	session?: SessionRef | undefined;
-	className?: string;
-}) {
-	if (session) {
-		return (
-			<span data-slot="via" data-via="session" className={cn(className)}>
-				{" "}
-				{SESSION.via.prefix}
-				{/* 会话的标题是第一句话：别人写的文字，可以很长：行内、最宽 14rem，放不下的截断，悬停给全文。前端没有会话页，标题不再链出去。 */}
-				<Truncate untrusted render={<span className="inline-block max-w-56 align-bottom" />}>
-					{session.title}
-				</Truncate>
-				{SESSION.via.suffix}
-			</span>
-		);
-	}
 	if (!via) return null;
 	return (
 		<span data-slot="via" className={cn(className)}>
@@ -47,19 +23,16 @@ export function ViaTag({
 export function TriggeredAt({
 	by,
 	via = null,
-	session,
 	at,
 }: {
 	by: string;
 	via?: string | null;
-	session?: SessionRef | undefined;
 	at: string;
 }) {
 	return (
 		<>
 			{by}
-			<ViaTag via={via} session={session} /> 触发 · 开始{" "}
-			<span className="font-mono">{formatDateTime(at)}</span>
+			<ViaTag via={via} /> 触发 · 开始 <span className="font-mono">{formatDateTime(at)}</span>
 		</>
 	);
 }

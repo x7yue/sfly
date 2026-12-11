@@ -522,8 +522,6 @@ describe("迁移前的指标数据", () => {
 			}
 			for (const [table] of LATER_TABLES) await client.query(`drop table "${table}"`);
 			await client.query('drop table "project_members"');
-			await client.query('drop table "session_scenarios"');
-			await client.query('drop table "sessions"');
 		} finally {
 			await client.end();
 		}
@@ -535,22 +533,7 @@ describe("迁移前的指标数据", () => {
 		cp = await startTestControlPlane({ migrationsDir: oldMigrations });
 		// 旧版的库里没有用户和令牌（不带凭据的请求是 401，#494）：在补上的占位表里建一个用户和他的个人令牌，
 		// 旧版阶段的请求都带它（升级前占位表和它一起删掉）。
-		// 核对令牌时连带查 `sessions`，场景视图读 `sessions` 和 `session_scenarios`（旧库里没有；启动时就建会让启动时清理会话的查询撞上
-		// 缺的列，所以启动之后才建）。
 		// 用默认项目的项目管理员而不是平台管理员：平台管理员写别人的项目要记 `platform_admin_actions`，旧库里也没有。
-		const client = new pg.Client({ connectionString: cp.database.url });
-		await client.connect();
-		try {
-			await client.query(
-				'create table "sessions" ("id" uuid primary key, "project_id" text not null, "created_by_user_id" uuid, "status" text not null, "title" text, "last_activity_at" timestamp with time zone)',
-			);
-			// 场景视图带「谁正在改它」（#495）：读会话和会话的场景勾选。
-			await client.query(
-				'create table "session_scenarios" ("session_id" uuid not null, "project_id" text not null, "orchestration_id" uuid not null)',
-			);
-		} finally {
-			await client.end();
-		}
 		const accounts = new TestAccounts(cp.database.url);
 		try {
 			const owner = await accounts.user("old_owner");

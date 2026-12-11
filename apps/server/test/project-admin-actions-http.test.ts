@@ -8,13 +8,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ADMIN_DONE_BY_ROUTE, ADMIN_DONE_OUTSIDE_ROUTES } from "../src/auth/admin-done-routes.js";
 import { bearer, loginCookie, TestAccounts } from "./support/credentials.js";
 import { FakeAgent } from "./support/fake-agent.js";
-import { FakeAssistant } from "./support/fake-assistant.js";
 import { type FakeFeishu, startFakeFeishu } from "./support/fake-feishu.js";
 import type { ManualClock } from "./support/manual-clock.js";
-import {
-	nodePackageArchive,
-	packageArchive,
-	packageMetadata,
+import { nodePackageArchive, publishInit } from "./support/package-archive.js";
 import { registerAgents } from "./support/registered-agents.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
@@ -103,13 +99,13 @@ describe("平台管理员的操作记录", () => {
 
 	beforeAll(async () => {
 		feishu = await startFakeFeishu();
+		cp = await startTestControlPlane();
 		clock = cp.clock as ManualClock;
 		accounts = new TestAccounts(cp.database.url);
 	}, 60_000);
 	afterAll(async () => {
 		await accounts?.close();
 		await cp?.close();
-		await assistant?.close();
 		await feishu?.close();
 	});
 
@@ -574,37 +570,10 @@ describe("平台管理员的操作记录", () => {
 			clock.advance(1000);
 			const res = await call(method, path, root, body);
 			expect(res.status, JSON.stringify(res.body)).toBe(status);
-			return res.body as Record<string, unknown>;
-		};
-		const scenario = (
-			await step("POST", "/projects/default/orchestrations", 201, { name: "联调用的" })
-		).id as string;
-		const session = (await step("POST", "/projects/default/sessions", 201, {})).id as string;
-		const title = (await call("GET", `/sessions/${session}`, root)).body as { title: string };
-		const at = `/sessions/${session}`;
-		const grants = { scenarios: [scenario], agents: [], feishu_bots: [] };
-		const item = { kind: "scenarios", item: scenario };
-		// 每一种写都再做一次和原来一样的（幂等成功、什么都没改）：只有接口和状态码，没有「做了什么」。
-		await step("PATCH", at, 200, { use_project_secrets: true });
-		await step("PATCH", at, 200, { use_project_secrets: true });
-		await step("PUT", `${at}/grants`, 200, grants);
-		await step("PUT", `${at}/grants`, 200, grants);
-		await step("POST", `${at}/grants/add`, 200, item); // 已经勾上了
-		await step("POST", `${at}/grants/remove`, 200, item);
-		await step("POST", `${at}/grants/remove`, 200, item); // 已经没有了
 		await step("POST", `${at}/grants/add`, 200, item);
 		clock.advance(1000);
 		const build = `1.0.0+${sessionBuildTag(session)}.1`;
 		const registered = await plane().fetch(`${at}/builds`, {
-			...publishInit(
-				packageArchive(packageMetadata({ name: "probe-session", version: build }), {
-					[`probe_session-${build}-py3-none-any.whl`]: new TextEncoder().encode("wheel"),
-				}),
-			),
-			credentials: "omit",
-			headers: { "content-type": "application/octet-stream", ...root },
-		});
-		expect(registered.status, await registered.clone().text()).toBe(201);
 		clock.advance(1000);
 		await step("POST", `${at}/messages`, 200, { text: "把联调用的场景跑一遍" });
 		await step("POST", `${at}/stop`, 200);
@@ -614,8 +583,6 @@ describe("平台管理员的操作记录", () => {
 
 		// 编辑者的会话令牌越权保存场景：待批准的操作，平台管理员批准一条、拒绝一条。
 		const editorId = await accounts.user("default_editor");
-		await accounts.member("default", editorId, "editor");
-		const asked = await accounts.session(editorId, "default", { title: "改联调用的场景" });
 		const sessionToken = bearer(
 			await accounts.sessionTokenIn(asked, editorId, "default", {
 				scopes: ["read", "run", "edit", "session_build"],
@@ -632,13 +599,6 @@ describe("平台管理员的操作记录", () => {
 		const first = await pending(0);
 		await step("POST", `/sessions/${asked}/operations/${first}/approve`, 200);
 		const second = await pending(1);
-		await step("POST", `/sessions/${asked}/operations/${second}/reject`, 200);
-
-		const mine = { session_id: session, title: title.title };
-		// 第一句话给会话起了标题：之后的几条记的是那时的标题。
-		const named = { session_id: session, title: "把联调用的场景跑一遍" };
-		const theirs = { session_id: asked, title: "改联调用的场景" };
-		const granted = { grant: "scenarios", item: scenario, item_name: "联调用的" };
 		await vi.waitFor(async () => {
 			// 批准之后控制面以批准人（平台管理员）的身份重放原请求：那也是靠他的权限做的写，另记一条，写明存出的版本。
 			// 它和批准那一条是同一个时刻（时钟不走），两条的先后按随机的 ID：先拿出来单独核对。
@@ -648,44 +608,8 @@ describe("平台管理员的操作记录", () => {
 				201,
 				{ kind: "scenario_version_saved", scenario_id: scenario, name: "联调用的", version: 1 },
 			];
-			expect(recorded.filter(([route]) => route === replay[0])).toEqual([replay]);
-			expect(recorded.filter(([route]) => route !== replay[0])).toEqual([
-				[
-					"POST /projects/:project/orchestrations",
-					201,
-					{ kind: "scenario_created", scenario_id: scenario, name: "联调用的" },
-				],
-				["POST /projects/:project/sessions", 201, { kind: "session_created", ...mine }],
-				[
-					"PATCH /sessions/:id",
-					200,
-					{ kind: "session_project_secrets_changed", ...mine, use_project_secrets: true },
-				],
-				["PATCH /sessions/:id", 200, null],
-				["PUT /sessions/:id/grants", 200, { kind: "session_grants_replaced", ...mine }],
-				["PUT /sessions/:id/grants", 200, null],
-				["POST /sessions/:id/grants/add", 200, null],
-				[
-					"POST /sessions/:id/grants/remove",
-					200,
-					{ kind: "session_grant_changed", ...mine, ...granted, added: false },
-				],
-				["POST /sessions/:id/grants/remove", 200, null],
-				[
-					"POST /sessions/:id/grants/add",
-					200,
-					{ kind: "session_grant_changed", ...mine, ...granted, added: true },
-				],
-				[
-					"POST /sessions/:id/builds",
 					201,
 					{ kind: "session_build_registered", ...mine, name: "probe-session", version: build },
-				],
-				["POST /sessions/:id/messages", 200, { kind: "session_message_sent", ...named }],
-				["POST /sessions/:id/stop", 200, { kind: "session_stopped", ...named }],
-				["POST /sessions/:id/stop", 200, null],
-				["POST /sessions/:id/end", 200, { kind: "session_ended", ...named }],
-				["POST /sessions/:id/end", 200, null],
 				[
 					"POST /sessions/:id/operations/:operation/approve",
 					200,
@@ -695,11 +619,6 @@ describe("平台管理员的操作记录", () => {
 						approved: true,
 						operation: "scenario",
 						status: "succeeded",
-					},
-				],
-				[
-					"POST /sessions/:id/operations/:operation/reject",
-					200,
 					{
 						kind: "pending_operation_decided",
 						...theirs,
@@ -710,6 +629,29 @@ describe("平台管理员的操作记录", () => {
 				],
 			]);
 		});
+	it("以前记下的、没有「做了什么」的行照常读出：资源的类别是旧文本（会话），`done` 为空", async () => {
+		await accounts.project("legacy");
+		const rootId = await accounts.user("root11", { admin: true });
+		const root = bearer(await accounts.personalToken(rootId));
+		const at = clock.now();
+		const id = crypto.randomUUID();
+		const resource = crypto.randomUUID();
+		const client = new pg.Client({ connectionString: cp.database.url });
+		await client.connect();
+		try {
+			await client.query(
+				`insert into platform_admin_actions (id, project_id, user_id, at, route, resource_kind, resource_id, status, done)
+				 values ($1, 'legacy', $2, $3, 'POST /sessions/:id/builds', 'session', $4, 201, null)`,
+				[id, rootId, at, resource],
+			);
+		} finally {
+			await client.end();
+		}
+		const { status, body } = await page("legacy", root);
+		expect(status).toBe(200);
+		expect(
+			body.actions.map((a) => [a.route, a.resource_kind, a.resource_id, a.status, a.done]),
+		).toEqual([["POST /sessions/:id/builds", "session", resource, 201, null]]);
 	});
 
 	it("他是只读成员、改场景靠平台管理员的权限：记下，标出当时的角色；编辑者自己的写不记", async () => {

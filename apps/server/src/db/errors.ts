@@ -15,32 +15,6 @@ export function isDatabaseError(error: unknown): boolean {
 	return false;
 }
 
-/** pg 连接池、连接自己报的错（没有 SQLSTATE）：连接断了、等连接超时。 */
-const CONNECTION_MESSAGES = [
-	"Connection terminated",
-	"timeout exceeded when trying to connect",
-	"Client has encountered a connection error",
-];
-
-/**
- * 是不是连不上、连接断了：系统的网络错误（`ECONNREFUSED`、`ECONNRESET`、`ETIMEDOUT`……，`code` 以 E 开头），或者 pg 连接池、连接的报错。
- * 和 {@link isDatabaseError} 一样顺着 `cause` 找。
- */
-function isConnectionError(error: unknown): boolean {
-	for (let e: unknown = error; e instanceof Error; e = e.cause) {
-		if (/^E[A-Z]+$/.test(String((e as { code?: unknown }).code ?? ""))) return true;
-		if (CONNECTION_MESSAGES.some((message) => e instanceof Error && e.message.includes(message))) {
-			return true;
-		}
-	}
-	return false;
-}
-
-/** 读写数据库时出的错（{@link isDatabaseError} 或 {@link isConnectionError}）。 */
-export function isStorageError(error: unknown): boolean {
-	return isDatabaseError(error) || isConnectionError(error);
-}
-
 /** 数据库回的错误里，不能说明这次提交没有成功的那几类。 */
 const OUTCOME_UNKNOWN_CODE = /^(40003|08|57|58)/;
 

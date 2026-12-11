@@ -70,29 +70,4 @@ describe("很长的节点 ID", () => {
 		expect(details.similar).toEqual([]);
 		expect(details.choices.join("").length).toBeLessThanOrEqual(2048);
 	});
-
-	it("A2", async () => {
-		const started = Date.now();
-		const summary = await summarize(
-			{
-				db: opened.db,
-				orchestrations: new OrchestrationStore({
-					db: opened.db,
-					clock: cp.clock,
-					sessions: cp.current.sessions,
-				}),
-			},
-			{
-				route: "POST /orchestrations/:id/edits",
-				params: { id },
-				body: { operations, base_version: await api.headVersion(id) },
-				sessionId: null,
-			},
-		);
-		expect(Date.now() - started).toBeLessThan(5_000);
-		if (summary === null) throw new Error("没有摘要");
-		const lines = rendered(summary);
-		expect(lines).toContain("按现在的版本这个请求做不成：编辑操作不合法");
-		expect(JSON.stringify(lines).length).toBeLessThan(1_000);
-	});
 });

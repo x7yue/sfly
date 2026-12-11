@@ -1,7 +1,7 @@
 // 运行预设（#322，ADR 0024）：新建预设的检查、按预设触发、触发前检查与运行详情里的预设。
 // HTTP API + 假 Agent + 真实 PostgreSQL。
 import { randomUUID } from "node:crypto";
-import { runsApi, settledSchema } from "@sfly/schema";
+import { runsApi } from "@sfly/schema";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
@@ -214,7 +214,7 @@ describe("运行预设", () => {
 
 			const res = await triggerWithPreset(api, id, preset.id, { verbose: true, token: "tok" });
 			expect(res.status, await res.clone().text()).toBe(201);
-			const triggered = settledSchema(runsApi.trigger.response).parse(await res.json());
+			const triggered = runsApi.trigger.response.parse(await res.json());
 			expect(triggered.preset).toEqual({
 				id: preset.id,
 				name: "压测 A 集群",

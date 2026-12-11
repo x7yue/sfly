@@ -328,12 +328,6 @@ export interface ArtifactView {
 	url: string;
 }
 
-/** 助手正在输出的那条消息的增量文字。助手服务产生，对应 pi 的 `text_delta`。不存。#540 起。 */
-export interface AssistantDeltaEvent {
-	type: "assistant_delta";
-	text: string;
-}
-
 export interface AsyncTaskNode {
 	id: string;
 	/** 布局属于版本内容。 */
@@ -511,13 +505,6 @@ export interface ClockOffsetView {
 	exceeds_threshold: boolean;
 }
 
-/** 提交里一个文件的改动；`additions`、`deletions` 是增、删的行数，二进制文件为 null。 */
-export interface CommitFile {
-	path: string;
-	additions: number | null;
-	deletions: number | null;
-}
-
 /** 加一条连线，规则和画布上连线一样（链不分叉、不汇合、不成环；调度连线从异步任务节点连到子流程入口）。 */
 export interface ConnectOperation {
 	op: "connect";
@@ -540,11 +527,6 @@ export interface CopiedOrchestrationView {
 	created_at: Timestamp;
 	/** 归档时间；没有归档时为 null。 */
 	archived_at: Timestamp | null;
-	/**
-	 * 建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；
-	 * 命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。
-	 */
-	session_id: string | null;
 	/** 运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。 */
 	run_notification: RunNotificationSettings;
 	/**
@@ -552,11 +534,6 @@ export interface CopiedOrchestrationView {
 	 * 场景列表不带这个字段（列表本来就在项目下）。
 	 */
 	project: string;
-	/**
-	 * 正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。
-	 * 由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。
-	 */
-	editing_sessions: SessionRef[];
 	/** 关注项，按作者设定的顺序；每项带它在最新版本里的状态。场景列表不带这个字段。 */
 	focus_items: FocusItemView[];
 	/** 关注项最后一次修改；从没改过（也没有复制过关注项）时为 null。 */
@@ -583,21 +560,6 @@ export interface CountOnlyPeriod {
 	to: Timestamp | null;
 	/** 这一段里没有明细的个数。 */
 	count: number;
-}
-
-/**
- * `POST /projects/:project/sessions`：新建会话，`text` 是它的第一句话，作为第一轮；`grants` 是勾选（`SessionGrantsInput`），
- * 和建会话在同一个事务里写下，核对不过时什么都不建；`use_project_secrets` 是「联调时可以使用项目密钥」（#497，不写是 false）。
- */
-export interface CreateSessionBody {
-	/**
-	 * 第一句话。**不给时建出一个空闲的会话**（#1134）：没有事件、不开始任何一轮、不占项目「同一时刻只跑一轮」的位置，`workdir`
-	 * 已经定好、在会话的读取里返回；第一次对它说话（`POST /sessions/:id/messages`）才开始第一轮。用来先往会话自己的工作区里放文件、
-	 * 再提要求（评测和验收）。控制台上建会话仍然要求写第一句话。
-	 */
-	text?: SessionMessageText;
-	grants?: SessionGrantsInput;
-	use_project_secrets?: boolean;
 }
 
 /**
@@ -749,8 +711,6 @@ export interface DashboardRunningRun {
 	triggered_by: string;
 	/** 经哪个 AI 编程助手触发；没有时为 null（与运行列表的 `triggered_via` 相同）。 */
 	triggered_via: string | null;
-	/** 经哪个会话触发（会话令牌的请求，#547）：会话的 ID 和此刻的标题；不是会话触发的没有这个字段（与运行列表的 `session` 相同）。 */
-	session?: SessionRef;
 	started_at: Timestamp;
 	/** 已请求取消、正在清理（运行状态仍是 running）。 */
 	cancelling: boolean;
@@ -966,24 +926,6 @@ export interface EntryNodeInput {
 }
 
 /**
- * 模型一类的故障按什么分（`notice.error_class`、`turn_end.error_class`）。#640 起助手服务按上游的错误分好再写（`turn_end`
- * 模型不可用时、重试的 `notice`），上游的错误原文不进事件，只进助手服务的日志。落库之后改不了，所以宁可分到 `other`，
- * 不能分错：
- * - 状态码只从结构上取：pi 只给一句话，只认这句话开头的固定写法（`502: …`、`<提供方> API error (502): …`、SDK 的
- *   `502 …`），不在全文里找；取不到就是没有状态码。
- * - 有状态码时由它定类别，正文里的词只能在这个范围里细分：401、403 是 `auth`（正文说额度时是 `quota`）；402 是 `quota`；
- *   429 是 `rate_limit`（正文说额度时是 `quota`）；408、504 是 `timeout`；其余 5xx 是 `upstream`；其余 4xx 是 `other`
- *   （上游拒绝了这次请求；正文说上下文超长时是 `context_overflow`）。
- * - 没有状态码时只按连接层的失败分：连不上、连接断开、证书验不过是 `unreachable`，超时是 `timeout`（认 Node 的错误码、
- *   SDK 固定的那一句），别的都是 `other`；不看正文里的词。
- * - 边界（按写法认，不看意思）：以登记过的状态码加空格开头的消息按 SDK 的写法取状态码，所以正文恰好以这样的数字开头的错误
- *   （`404 packages were …`）会被认成那个状态码；没有状态码时，以括号里的连接层错误码结尾的消息（`… (ECONNRESET)`）算连不上。
- * 各项：`unreachable` 连不上或连接断开，`timeout` 超时，`auth` 密钥被拒绝，`quota` 额度不足，`rate_limit` 限流，
- * `upstream` 对方出错，`context_overflow` 上下文超长，`other` 其他。
- */
-export type ErrorClass = "unreachable" | "timeout" | "auth" | "quota" | "rate_limit" | "upstream" | "context_overflow" | "other";
-
-/**
  * 错误：kind 是错误类型（node_error、timeout、agent_lost、env_error、config_error）；message 可能带堆栈（空行之后）。
  * location 是节点失败时出错的位置：节点代码里的那一行，写成「模块.函数 第 N 行」（SDK 的执行器取，堆栈不带执行器自己的帧）；
  * 不是节点自己出错、取不到位置、0.5.0 及更早的 Agent 或 SDK 上报的、升级之前的任务为 null。
@@ -992,19 +934,6 @@ export interface ErrorView {
 	kind: string;
 	message: string;
 	location: string | null;
-}
-
-/**
- * 工作台够得着的项目外 Agent（#498，ADR 0029「隔离做到哪一层」）：控制面定期请部署者为这台工作台配置的探测服务（出网名单容器上的，
- * `SFLY_FIREWALL_PROBES`）只试连接别的项目里在线 Agent 的能力端口（不调用）。`agents` 是连得通的（出网名单没有挡住它：
- * 工作台上模型的命令能读写那台 Agent 的文件、执行命令），`unmeasured` 是没测成的个数（不算连不通；不列名字和地址，
- * 那是别的项目的 Agent），`checked_at` 是这些结果测成的时间（还没测成过为 null）。`failed_at` 不为 null 时最近一轮整个没测成，
- * `failure` 是原因：`no_probe` 没有给这台工作台配置探测地址，`probe_failed` 探测服务连不上或回应不对；`agents`、`unmeasured`
- * 仍是 `checked_at` 那一轮的。只是告警，不影响 `ready`。
- */
-export interface ExposedAgent {
-	agent: string;
-	address: string;
 }
 
 /** 机器人名称：去掉首尾空白后 1 到 `FEISHU_BOT_NAME_MAX` 个字符，不能是 `.`、`..`（#791）。 */
@@ -1272,8 +1201,6 @@ export interface ListOrchestrationsQuery {
 	agent?: string;
 	/** true：只看已归档的场景；默认只列出没有归档的。 */
 	archived?: string;
-	/** 只列这个会话建的场景（会话令牌新建或复制出来的，#495）。 */
-	session_id?: string;
 }
 
 /** 实时推送的一批行（`GET /tasks/:id/logs/events` 的 `logs` 事件）；offset 是第一行的字节偏移。 */
@@ -1629,19 +1556,6 @@ export interface NodeTypeView {
 }
 
 /**
- * 提示（`notice`）的种类。助手服务产生的：`retry` 正在重试、`retry_end` 重试结束、`compaction` 压缩了上下文、
- * `steer_dropped` 插话没有送到模型（停止、到了上限、结束会话时还没送到，或者这一轮因为别的原因结束了；每句各一条，**必须带**这句话的
- * `message_id`；插话命令回 409 或者没有得到 202、控制面自己补这一轮的结局时，没有确认送到的话的 `steer_dropped` 由控制面写，规则见
- * 助手服务协议「插话」一节）、`context_reset` 接不上之前的上下文，换成了一段摘要、`commit_skipped` 这一轮工作区里的改动太多
- * （文件数或路径总长超过 `SESSION_EVENT_LIMITS` 的 `commitFiles`、`commitFilePathBytes`），平台没有提交，改动还在工作区里（#752）；
- * 控制面产生的：`queue_cancelled` 排队中的话因停止没有交给助手（**必须带**这句话的 `message_id`；`message` 固定写「这句话排队时被取消了，
- * 没有交给助手」）、`events_lost` 控制面和助手服务断开太久，这一段过程没有记下。
- * 产生：`retry`、`retry_end`、`compaction` #540；`steer_dropped`、`queue_cancelled` #544；
- * `events_lost`、`context_reset` #545；`commit_skipped` #752。
- */
-export type NoticeKind = "retry" | "retry_end" | "compaction" | "steer_dropped" | "queue_cancelled" | "events_lost" | "context_reset" | "commit_skipped";
-
-/**
  * 待批准的操作的请求摘要（#496）：存操作时控制面按接口算好，批准人据此分开两条同一类的操作；请求体本身不返回。三种情况：
  * - `computed`：算出来了，若干行，每行若干段（`SummarySegment`）。场景的保存、局部编辑用保存的检查，
  *   对「实际会存成的文档」和最新版本算差异，只写改了哪里、是加上去掉还是改，不写任何值（值可能带着 secret，还没经过业务检查）；
@@ -1684,8 +1598,6 @@ export interface OrchestrationHeadView {
 	author: string | null;
 	/** 经哪个 AI 编程助手保存；没有版本或没有经助手时为 null。 */
 	author_via: string | null;
-	/** 最新版本经哪个会话保存（会话令牌保存的，#495）；没有版本、不是会话保存的没有这个字段。 */
-	session?: SessionRef;
 	created_at: Timestamp | null;
 	document: StoredOrchestrationDocument;
 }
@@ -1717,11 +1629,6 @@ export interface OrchestrationSummary {
 	created_at: Timestamp;
 	/** 归档时间；没有归档时为 null。 */
 	archived_at: Timestamp | null;
-	/**
-	 * 建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；
-	 * 命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。
-	 */
-	session_id: string | null;
 	/** 运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。 */
 	run_notification: RunNotificationSettings;
 	/** 最近一次保存版本的时间；没有版本时为新建时间。 */
@@ -1746,8 +1653,6 @@ export interface OrchestrationVersionView {
 	/** 保存这个版本的人的名字。 */
 	author: string;
 	author_via: string | null;
-	/** 经哪个会话保存（会话令牌保存的，#547）；不是会话保存的没有这个字段。 */
-	session?: SessionRef;
 	created_at: Timestamp;
 	document: StoredOrchestrationDocument;
 }
@@ -1761,11 +1666,6 @@ export interface OrchestrationView {
 	created_at: Timestamp;
 	/** 归档时间；没有归档时为 null。 */
 	archived_at: Timestamp | null;
-	/**
-	 * 建它的会话（#495）：会话令牌新建或复制出来的场景（例如联调副本）记着它，别的为 null。场景列表的 `session_id` 按它筛；
-	 * 命令行连旧控制面时（不认那个参数）也按它在本地再筛一遍。
-	 */
-	session_id: string | null;
 	/** 运行结束时发给飞书机器人的通知设置（`bot` 为 null 即关闭）。 */
 	run_notification: RunNotificationSettings;
 	/**
@@ -1773,11 +1673,6 @@ export interface OrchestrationView {
 	 * 场景列表不带这个字段（列表本来就在项目下）。
 	 */
 	project: string;
-	/**
-	 * 正在改这个场景的会话（#495）：没有结束、而且能写这个场景的会话（场景是它建的，或者在它的勾选里），最近活动在前。
-	 * 由控制面从库里算，不看请求里的任何东西。场景列表不带这个字段。
-	 */
-	editing_sessions: SessionRef[];
 	/** 关注项，按作者设定的顺序；每项带它在最新版本里的状态。场景列表不带这个字段。 */
 	focus_items: FocusItemView[];
 	/** 关注项最后一次修改；从没改过（也没有复制过关注项）时为 null。 */
@@ -1856,8 +1751,6 @@ export interface PackageVersionSummary {
 	sha256: string;
 	size: number;
 	published_at: Timestamp;
-	/** 经哪个会话发布的（同 `PackageVersionView.published_session_id`）。 */
-	published_session_id: string | null;
 	/** 节点类型摘要，「添加节点」菜单用；`description` 是节点类型的完整说明，没有文档字符串时没有这个字段。 */
 	nodes: {
 		name: string;
@@ -1875,11 +1768,6 @@ export interface PackageVersionView {
 	sha256: string;
 	size: number;
 	published_at: Timestamp;
-	/**
-	 * 经哪个会话发布的（#501、#496）：会话令牌上传的正式版本由人批准之后发布，记下那个会话的 ID；别的发布为 null。
-	 * 会话之后可能被删掉，这里只是 ID。
-	 */
-	published_session_id: string | null;
 	metadata: {
 		name: PackageName;
 		/**
@@ -2004,139 +1892,6 @@ export interface PendingOperationView {
 	/** 失败、作废、失效的原因（给人看的一句话）；其余为 null。 */
 	outcome: string | null;
 }
-
-/** 一个持久的会话事件：`PERSISTED_SESSION_EVENT_TYPES` 里的类型，带 `seq` 和 `at`（历史接口返回它）。 */
-export type PersistedSessionEvent = {
-	type: "user_message";
-	message_id: string;
-	text: string;
-	steer: boolean;
-	author: string;
-	author_user_id: string | null;
-	seq: number;
-	at: Timestamp;
-} | {
-	type: "turn_started";
-	turn: number;
-	seq: number;
-	at: Timestamp;
-} | {
-	type: "assistant_message";
-	text: string;
-	usage: TokenUsage;
-	seq: number;
-	at: Timestamp;
-} | {
-	type: "tool_call";
-	call_id: string;
-	tool: SessionTool;
-	title: string;
-	seq: number;
-	at: Timestamp;
-} | {
-	type: "tool_result";
-	call_id: string;
-	is_error: boolean;
-	text: string;
-	truncated: boolean;
-	exit_code?: number;
-	diff?: string;
-	duration_ms: number;
-	seq: number;
-	at: Timestamp;
-} | {
-	kind: NoticeKind;
-	type: "notice";
-	/** 给人看的一句话。 */
-	message: string;
-	/** 第几次重试（从 1 起）；只有 `retry`。 */
-	attempt?: number;
-	/** 最多重试几次；只有 `retry`。 */
-	max_attempts?: number;
-	/** 多久（毫秒）之后重试；只有 `retry`。 */
-	retry_delay_ms?: number;
-	/** 重试的原因按什么分（#640 起有值）。 */
-	error_class?: ErrorClass;
-	/**
-	 * 没有送到的那句话（`user_message.message_id`）：`steer_dropped`（插话没有送到模型）和 `queue_cancelled`（排队中的话因停止没有交给助手）
-	 * **必须带**，其余种类不能带。页面据此把这一行和那句话对上，不靠 `message` 里引用的文字；同一句话可能有两条 `steer_dropped`
-	 * （控制面写了「没有确认送到」、助手服务之后又确认没送到），按它认，显示一次。#544 起。
-	 */
-	message_id?: string;
-	seq: number;
-	at: Timestamp;
-} | {
-	type: "turn_end";
-	turn: number;
-	outcome: TurnOutcome;
-	reason: string;
-	steps?: number;
-	model_calls?: number;
-	duration_ms: number;
-	usage?: TokenUsage;
-	limit_kind?: TurnLimit;
-	error_class?: ErrorClass;
-	/**
-	 * 这一轮结束时平台的提交没有记下任何改动、而工作区里有嵌套的 git 仓库或子模块（#786）：它们的路径（相对工作区，至多
-	 * `NESTED_REPOS_MAX` 个，`nested_repos_more` 标出还有别的）。平台的提交不进到它们里面看（会执行它们自己的配置，#748），
-	 * 里面的改动不在平台的记录里，页面在这一轮的结局下面写一句。助手服务产生；没有嵌套仓库、或这一轮记下了改动时不给。
-	 */
-	nested_repos?: string[];
-	nested_repos_more?: boolean;
-	seq: number;
-	at: Timestamp;
-} | {
-	type: "platform";
-	kind: "commit";
-	turn: number;
-	hash: string;
-	/** 最多 `SESSION_EVENT_LIMITS` 的 `commitFiles` 个，路径加起来不超过 `commitFilePathBytes` 的两倍（UTF-8 字节，#752）。 */
-	files: CommitFile[];
-	/** 最多 `commitDiffBytes` 个 UTF-8 字节（助手服务先截断再发；这里按字节验，不按 UTF-16 的长度）。 */
-	diff: string;
-	truncated: boolean;
-	seq: number;
-	at: Timestamp;
-} | {
-	type: "platform";
-	kind: "scenario_version";
-	turn: number;
-	scenario_id: string;
-	name: string;
-	version: number;
-	seq: number;
-	at: Timestamp;
-} | {
-	type: "platform";
-	kind: "run";
-	turn: number;
-	run_id: string;
-	scenario_name: string;
-	/** 这次运行不解析 secret 参数（会话没勾选「联调时可以使用项目密钥」，#497）；成果栏据此标出哪些运行用了密钥。#497 之前的记录没有。 */
-	secrets_withheld?: boolean;
-	seq: number;
-	at: Timestamp;
-} | {
-	type: "operation";
-	turn: number;
-	operation_id: string;
-	kind: "scenario" | "cancel_run" | "agent" | "publish";
-	status: "pending" | "executing" | "succeeded" | "failed" | "rejected" | "expired" | "void";
-	/** 原请求的方法和路径。 */
-	method: string;
-	path: string;
-	/** 执行的结果的状态码；没执行的为 null。 */
-	result_status: number | null;
-	/** 失败、作废的原因；其余为 null。 */
-	outcome: string | null;
-	seq: number;
-	at: Timestamp;
-} | {
-	type: "session_ended";
-	by: string;
-	seq: number;
-	at: Timestamp;
-};
 
 /** 平台自带图表的一个时间桶：桶内的最大值与按时间加权的平均值。 */
 export interface PlatformBucket {
@@ -2377,32 +2132,6 @@ export interface QueuedTaskView {
 	queue_expires_at: Timestamp | null;
 }
 
-/**
- * 助手此刻能不能用：`ready` 为 true 当且仅当 `problems` 为空，否则列出全部原因。`workbench` 是配置的工作台（Agent 的名字），
- * 没有设置时为 null：页面据此写「可以用 · 工作台 X 在线」，工作台不在线时也能写出是哪一台。
- */
-export interface Readiness {
-	ready: boolean;
-	problems: ReadinessProblem[];
-	workbench: string | null;
-	/** 当前连接上的工作台最近一次探测的结果；还没有（控制面刚启动、工作台不在线或刚换了连接、没有开助手）时为 null。 */
-	exposure: WorkbenchExposure | null;
-}
-
-/** 助手此刻不能用的一个原因：种类加一句给人看的话。 */
-export interface ReadinessProblem {
-	kind: ReadinessProblemKind;
-	message: string;
-}
-
-/**
- * 助手此刻不能用的原因的种类（`Readiness`）：`assistant_not_configured` 控制面没有配置助手服务，
- * `assistant_unreachable` 助手服务连不上，`workbench_not_set` 项目没有登记工作台（`PUT /projects/:project/workbench`），`workbench_offline` 工作台的
- * Agent 不在线，`model_not_configured` 助手容器里没有配置模型，`model_unreachable` 模型连不上。
- * 产生：`assistant_*` 和 `workbench_*` 四种 #541（`workbench_*` 从 #549 起按项目登记的工作台判断），模型的两种 #548。
- */
-export type ReadinessProblemKind = "assistant_not_configured" | "assistant_unreachable" | "workbench_not_set" | "workbench_offline" | "model_not_configured" | "model_unreachable";
-
 /** 场景引用的 Agent；unknown：还没有注册过（从没连接过控制面）。 */
 export interface ReferencedAgent {
 	name: string;
@@ -2600,8 +2329,6 @@ export interface RunListItem {
 	triggered_by: string;
 	/** 经哪个 AI 编程助手触发；没有时为 null。 */
 	triggered_via: string | null;
-	/** 经哪个会话触发（会话令牌触发的，#547）；不是会话触发的没有这个字段。 */
-	session?: SessionRef;
 	/** 触发时选用的运行预设；没有用预设时为 null。 */
 	preset: RunListPreset | null;
 	started_at: Timestamp;
@@ -2635,8 +2362,6 @@ export interface RunListQuery {
 	triggered_by?: string;
 	/** 只要运行编号以它开头的运行（不分大小写，只能写十六进制数字和 `-`）。`q` 还会按触发人匹配，只想按编号找时用它。 */
 	id_prefix?: string;
-	/** 只要这个会话触发的运行（会话令牌的 `sfly run … latest` 用它找这个会话触发的最近一次）。 */
-	session_id?: string;
 	/** 最多返回多少个运行（默认 200，最多 500），按开始时间从新到旧。 */
 	limit?: number;
 }
@@ -2903,11 +2628,6 @@ export interface RunReport {
 	 * 旧版本的控制面没有这个字段。
 	 */
 	project: string;
-	/**
-	 * 经哪个会话触发（会话令牌的请求，#547）：会话的 ID 和此刻的标题；不是会话触发的没有这个字段（和运行视图的 `session` 相同）。
-	 * 只在运行摘要里：`RunState` 也是节点里 `${{ run.state }}` 看到的东西，不带它。
-	 */
-	session?: SessionRef;
 	/** 耗时（毫秒，控制面时间）；运行还没结束时为 null。 */
 	duration_ms: number | null;
 	/**
@@ -3118,8 +2838,6 @@ export interface RunSummary {
 	triggered_by: string;
 	/** 经哪个 AI 编程助手触发（请求头 `x-sfly-client` 里的 `agent/<名称>`）；没有时为 null。只是标注，不是鉴权。 */
 	triggered_via: string | null;
-	/** 经哪个会话触发（会话令牌触发的，#547）；不是会话触发的没有这个字段。 */
-	session?: SessionRef;
 	started_at: Timestamp;
 	ended_at: Timestamp | null;
 	/** 触发时选用的运行预设；没有用预设时为 null。 */
@@ -3142,8 +2860,6 @@ export interface RunView {
 	triggered_by: string;
 	/** 经哪个 AI 编程助手触发（请求头 `x-sfly-client` 里的 `agent/<名称>`）；没有时为 null。只是标注，不是鉴权。 */
 	triggered_via: string | null;
-	/** 经哪个会话触发（会话令牌触发的，#547）；不是会话触发的没有这个字段。 */
-	session?: SessionRef;
 	params: Record<string, unknown>;
 	/** 触发时选用的运行预设；没有用预设时为 null。 */
 	preset: RunPresetView | null;
@@ -3231,14 +2947,6 @@ export interface RunningTaskView {
 	progress: TaskProgressView | null;
 }
 
-/** 助手正在跑的一次工具调用，和它已经输出的最后一段（至多 `runningToolOutputBytes`）。 */
-export interface RunningTool {
-	call_id: string;
-	tool: SessionTool;
-	title: string;
-	output: string;
-}
-
 export interface SavedVersionView {
 	id: string;
 	orchestration_id: string;
@@ -3246,8 +2954,6 @@ export interface SavedVersionView {
 	/** 保存这个版本的人的名字。 */
 	author: string;
 	author_via: string | null;
-	/** 经哪个会话保存（会话令牌保存的，#547）；不是会话保存的没有这个字段。 */
-	session?: SessionRef;
 	created_at: Timestamp;
 	document: StoredOrchestrationDocument;
 	/** 保存时的静态检查警告：只提示，不阻止保存。 */
@@ -3292,16 +2998,6 @@ export interface SecretView {
 	used_by: SecretUse[];
 }
 
-/** `POST /sessions/:id/messages`：对会话说一句话（空闲时开始新的一轮，在做时是插话）。 */
-export interface SendMessageBody {
-	text: SessionMessageText;
-}
-
-/** 发话的结果：这句话的 `user_message` 的序号。 */
-export interface SendMessageResult {
-	seq: number;
-}
-
 export interface SessionBuildListResponse {
 	/** 按登记时间从新到旧。 */
 	builds: SessionBuildView[];
@@ -3314,194 +3010,6 @@ export interface SessionBuildView {
 	sha256: string;
 	size: number;
 	registered_at: Timestamp;
-}
-
-/** `GET /sessions/:id` 的 query：`before` 是序号，取比它小的事件（往前翻页）。 */
-export interface SessionDetailQuery {
-	before?: number;
-}
-
-/**
- * `GET /sessions/:id`：会话，和最多 `SESSION_HISTORY_PAGE` 条持久事件（序号升序，没有 `before` 时是最新的
- * 一页）；`has_more` 为 true 表示更早的还有。
- */
-export interface SessionDetailResponse {
-	id: SessionId;
-	title: string;
-	status: SessionStatus;
-	created_by: string;
-	created_at: Timestamp;
-	/** 最近一次活动（新建、发话、事件落库）的时间。 */
-	last_activity_at: Timestamp;
-	queue_position: number | null;
-	last_turn_outcome: TurnOutcome | null;
-	/**
-	 * 「联调时可以使用项目密钥」（#497）：没勾选时，会话令牌触发的运行不解析 secret 参数（场景里的默认值、运行预设里的值当作没有提供）。
-	 * 人建会话时勾选、在会话页改；会话令牌改不了。
-	 */
-	use_project_secrets: boolean;
-	project: string;
-	readiness: Readiness;
-	waiting_for: WaitingFor | null;
-	/** 会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。 */
-	grants: SessionGrantsView;
-	/**
-	 * 这个会话在工作台上的工作区目录（#1134、ADR 0035）：新建的会话是 `/work/sessions/<会话 ID>`，建出来就定下了；升级前建的会话是共用的
-	 * `/work`。往里放文件、读里面的东西时用它，不要自己拼路径。
-	 */
-	workdir: string;
-	events: PersistedSessionEvent[];
-	has_more: boolean;
-}
-
-/**
- * `GET /sessions/:id/events` 的 query：`after` 是序号，从它之后的持久事件开始推（浏览器重连也可以带 `Last-Event-ID`，
- * 它不是整数或超过 `SESSION_SEQ_MAX` 的当作没带）。
- */
-export interface SessionEventsQuery {
-	after?: number;
-}
-
-/**
- * 单项增减的请求体（`POST /sessions/:id/grants/add`、`/remove`，#495）：哪一类、这一项。一项放在请求体里、不放在路径里：
- * 名字可以是 `.`、`..`（机器人名允许），放进路径的一段会被标准的客户端当成路径导航整理掉，那一项就撤不掉了。
- * 每一类的一项和整份替换（`SessionGrants`）用同一份校验：场景是 UUID。
- */
-export type SessionGrantItem = {
-	kind: "scenarios";
-	item: string;
-} | {
-	kind: "agents";
-	item: string;
-} | {
-	kind: "feishu_bots";
-	item: string;
-};
-
-/**
- * 会话的勾选（#495）：这个会话可以改的场景（ID）、可以用的 Agent、可以发消息的飞书机器人（名字）。`PUT /sessions/:id/grants`
- * 的请求体：整份替换，三类都要给（空数组即不勾选这一类）。同一类里重复的只算一次。
- *
- * 写进勾选时核对：每一项都在会话的项目里（不在的和不存在一样，404 `not_found`，`details` 按类列出找不到的，不透露别的项目里
- * 有没有）；改的人此刻有对应的范围（勾场景要「编辑」，勾 Agent、机器人要「运行」，没有 403 `forbidden`）。
- * 按勾选收窄：会话令牌对场景的写（#495 第 1 部分）；会话令牌触发的运行只能用勾选了的 Agent（第 2 部分：派发到的和「Agent」类型的输入选的，
- * 触发时 403 `agent_not_granted`，派发前按触发时的快照再核对）；会话触发的运行只往勾选了的机器人发消息（第 3 部分，
- * 运行通知和 `ctx.notify` 入队时按会话此刻的勾选，没勾选的不入队、留说明）。
- */
-export interface SessionGrants {
-	scenarios: string[];
-	agents: string[];
-	feishu_bots: string[];
-}
-
-/** 新建会话时的勾选（`SessionGrants`）：每一类都可以不写，不写等于不勾选这一类。 */
-export interface SessionGrantsInput {
-	scenarios?: string[];
-	agents?: string[];
-	feishu_bots?: string[];
-}
-
-/** 会话视图里的勾选（`SessionGrants`）：场景带 ID 和名字。 */
-export interface SessionGrantsView {
-	scenarios: {
-		id: string;
-		name: string;
-	}[];
-	agents: string[];
-	feishu_bots: string[];
-}
-
-/** 会话 ID：UUID。助手服务拿它给 pi 的会话文件命名，所以协议里就限定成 UUID，不会带出路径。 */
-export type SessionId = string;
-
-/**
- * 会话列表里的一项。`created_by` 是发起人的名字；`queue_position` 在排队中（`status` 为 `queued`）时有值，停止途中又说了话、
- * 排在这一轮后面的在做的会话（`status` 为 `running`）也有，从 1 起，按说话的时刻排（和轮到谁开始的顺序一致）；
- * `last_turn_outcome` 是上一轮的结局，还没有结束过的一轮时为 null。
- */
-export interface SessionListItem {
-	id: SessionId;
-	title: string;
-	status: SessionStatus;
-	created_by: string;
-	created_at: Timestamp;
-	/** 最近一次活动（新建、发话、事件落库）的时间。 */
-	last_activity_at: Timestamp;
-	queue_position: number | null;
-	last_turn_outcome: TurnOutcome | null;
-	/**
-	 * 「联调时可以使用项目密钥」（#497）：没勾选时，会话令牌触发的运行不解析 secret 参数（场景里的默认值、运行预设里的值当作没有提供）。
-	 * 人建会话时勾选、在会话页改；会话令牌改不了。
-	 */
-	use_project_secrets: boolean;
-}
-
-/**
- * `GET /projects/:project/sessions`：助手此刻能不能用，和项目里的会话：在做和排队中的在前，其余按最近活动倒序
- * （#551 的写法；#544 之前没有排队，在做的至多一个），最多 `SESSION_LIST_LIMIT` 个。
- */
-export interface SessionListResponse {
-	readiness: Readiness;
-	sessions: SessionListItem[];
-	/** 会话超过 `SESSION_LIST_LIMIT` 个，更早的没有列出来（页面据此提示）。 */
-	truncated: boolean;
-}
-
-/** 会话里的一句话：新建会话的第一句、发话、插话。非空（不能只有空白），不超过 `SESSION_MESSAGE_MAX_CHARS` 个字符。 */
-export type SessionMessageText = string;
-
-/**
- * 运行、场景版本上的「经哪个会话」（ADR 0029「经 …」：会话令牌记会话，#547）：会话的 ID 和标题，页面上显示成
- * 会话「<标题>」并链到会话页。依据是控制面收到的请求带着哪个会话的令牌，不是模型在对话里怎么说，也不是可以伪造的
- * `x-sfly-client` 标注。不是会话做的，响应里没有这个字段。
- */
-export interface SessionRef {
-	id: string;
-	title: string;
-}
-
-/**
- * 会话的状态：`idle` 空闲、`running` 在做（有一轮在进行）、`queued` 排队中（同一个项目另一个会话在做，#544）、
- * `ended` 已结束。
- */
-export type SessionStatus = "idle" | "running" | "queued" | "ended";
-
-/**
- * 助手能用的工具：读、写、编辑文件，执行命令（`command`）。文件和命令都落在工作台上。取值是平台的叫法，不是 pi 的工具名：
- * 换 pi 或换嵌入方式时它不跟着变（助手服务把 pi 的工具名翻成它们）。
- */
-export type SessionTool = "read" | "write" | "edit" | "command";
-
-/**
- * 一个会话：列表项的字段，加它所在的项目（标识）、此刻的就绪状态，和排队中在等谁（`waiting_for`，不在排队时为 null；停止途中说了话的
- * 在做的会话在等的是它自己正在停止的这一轮；
- * `turn_queued` 不持久，刷新页面后靠它拿回在等谁，#544）。
- */
-export interface SessionView {
-	id: SessionId;
-	title: string;
-	status: SessionStatus;
-	created_by: string;
-	created_at: Timestamp;
-	/** 最近一次活动（新建、发话、事件落库）的时间。 */
-	last_activity_at: Timestamp;
-	queue_position: number | null;
-	last_turn_outcome: TurnOutcome | null;
-	/**
-	 * 「联调时可以使用项目密钥」（#497）：没勾选时，会话令牌触发的运行不解析 secret 参数（场景里的默认值、运行预设里的值当作没有提供）。
-	 * 人建会话时勾选、在会话页改；会话令牌改不了。
-	 */
-	use_project_secrets: boolean;
-	project: string;
-	readiness: Readiness;
-	waiting_for: WaitingFor | null;
-	/** 会话的勾选（#495）：场景带名字（此刻的名字），按名字排；Agent、机器人按名字排。会话结束之后就是结束那一刻的勾选。 */
-	grants: SessionGrantsView;
-	/**
-	 * 这个会话在工作台上的工作区目录（#1134、ADR 0035）：新建的会话是 `/work/sessions/<会话 ID>`，建出来就定下了；升级前建的会话是共用的
-	 * `/work`。往里放文件、读里面的东西时用它，不要自己拼路径。
-	 */
-	workdir: string;
 }
 
 /**
@@ -3531,51 +3039,6 @@ export interface SlotHolderView {
 	status: "dispatched" | "running";
 	/** 执行器启动的时间；准备中为 null。 */
 	started_at: Timestamp | null;
-}
-
-/**
- * 会话此刻的状态：控制面在这条事件流**补发读完、切到实时的那一刻**发一条，**只发给这一条连接**（带 `Last-Event-ID` 或 `after`
- * 重连的连接同样收到一条）。增量不持久，浏览器断线期间错过的增量、刚打开的浏览器没有见过的增量，补发里没有，靠它补上。
- * 它发在补发之后：`partial_text` 是**相对「上一条持久的助手消息」的**，页面要先读完补发的历史才知道是哪一条，发在前面会被补发里的
- * 那条整条消息盖掉。它是控制面内存里的状态（控制面重启后是空的，到下一条持久事件才恢复正常），不是历史：页面按「取代」处理，
- * 不追加——同一个快照收到几次、和已经收到的增量重叠，结果一样。
- *
- * - `status`：会话此刻的状态；
- * - `partial_text`：上一条持久的助手消息之后收到的全部增量文字，没有时为空字符串；
- * - `running_tool`：正在跑的工具调用（`tool_call` 到 `tool_result` 之间）和它输出的最后一段（至多
- *   `SESSION_EVENT_LIMITS` 的 `runningToolOutputBytes` 个 UTF-8 字节，不切开字符）；没有在跑的工具时为 null；
- * - `steer_queue`：最近一份还没送到模型的插话（同 `SteerQueueEvent`）；
- * - `waiting_for`、`queue_position`：排队中（`queued`，或停止途中说了话、排在这一轮后面的在做的会话）排第几、在等谁；
- *   不在排队时都是 null，项目里没有会话在做时 `waiting_for` 是 null、`queue_position` 有值（同 `TurnQueuedEvent`）。
- *
- * **文字都打过码**：`partial_text` 和输出的最后一段是控制面把收到的增量拼起来、整段按会话令牌的格式打码之后才发的，整条快照发出前还会再
- * 按令牌的格式过一遍：令牌被拆在两条增量里、窗口的起点切在令牌里，里面都没有原值（窗口开头被起点切掉了前缀、认不出的令牌后半截，打码之后从
- * 开头削掉）。输出的最后一段先整窗打码、再削开头、最后才按字节截断，所以截断落在哪里都不会留下半截原值。不存。#545 起（`waiting_for` #544，
- * `queue_position` #545）。
- */
-export interface SnapshotEvent {
-	type: "snapshot";
-	status: SessionStatus;
-	partial_text: string;
-	running_tool: RunningTool | null;
-	steer_queue: SteerEntry[];
-	waiting_for: WaitingFor | null;
-	queue_position: number | null;
-}
-
-/** 插话队列里的一条：用户这句话的 ID（`user_message.message_id`）和文字。 */
-export interface SteerEntry {
-	message_id: string;
-	text: string;
-}
-
-/**
- * 还没送到模型的插话，完整列表（每次变化都发一条，取代上一条）：每条带自己的 `message_id`，不靠文字对应。
- * 助手服务产生，对应 pi 的 `queue_update` 的 `steering`。不存。#544 起。
- */
-export interface SteerQueueEvent {
-	type: "steer_queue";
-	messages: SteerEntry[];
 }
 
 export interface StopSubflowNode {
@@ -3729,63 +3192,8 @@ export interface TaskProgressView {
  */
 export type TaskStatus = "queued" | "dispatched" | "running" | "waiting" | "success" | "failed" | "skipped" | "cancelled" | "stopped";
 
-/** 模型在思考（不带思考的内容）。助手服务产生，对应 pi 的 `thinking_start`、`thinking_delta`。不存。#540 起。 */
-export interface ThinkingEvent {
-	type: "thinking";
-}
-
 /** 时间：ISO 8601 字符串（控制面用 `Date#toISOString()` 输出）。 */
 export type Timestamp = string;
-
-/** 一次模型调用（或一轮合计）用的 token：输入、输出、缓存读、缓存写。 */
-export interface TokenUsage {
-	input: number;
-	output: number;
-	cache_read: number;
-	cache_write: number;
-}
-
-/** 工具执行中输出的增量文字（对应 pi 的 `tool_execution_update`）。助手服务产生。不存。#540 起。 */
-export interface ToolOutputEvent {
-	type: "tool_output";
-	call_id: string;
-	text: string;
-}
-
-/** 一轮到了哪一种上限（`turn_end.limit_kind`，`outcome` 为 `limit` 时给出）：`model_calls` 模型调用次数，`duration` 用时。#540 起。 */
-export type TurnLimit = "model_calls" | "duration";
-
-/**
- * 一轮（GLOSSARY「一轮」）的结局，`turn_end.outcome` 和会话的 `last_turn_outcome`：
- * - `completed` 完成：pi 报告 `agent_settled`；
- * - `stopped` 已停止：用户停止；
- * - `limit` 到了上限：一轮的模型调用次数或用时用完（哪一种见 `turn_end.limit_kind`，`TurnLimit`；默认 40 次模型调用、
- *   20 分钟，#540）；
- * - `model_unavailable` 模型不可用：模型没有配置或连不上，带 `error_class`（#640 起按下面 `ErrorClass` 的规则分）；
- * - `interrupted` 中断：pi 进程在这一轮里退出了；助手服务重启了，由控制面补一条（#545）；
- * - `failed` 其他错误。
- * 产生：助手服务从 #540 起产生全部六种；控制面也会写：补的 `interrupted`（助手服务重启了，#545）和 `failed`
- * （助手服务同时在做的会话太多，进程数满了，#545）。
- */
-export type TurnOutcome = "completed" | "stopped" | "limit" | "model_unavailable" | "interrupted" | "failed";
-
-/**
- * 这个会话在排队：同一个项目同一时刻只跑一轮，另一个会话在做。控制面产生。`position` 从 1 起，
- * `waiting_for` 是正在做的那个会话（停止途中说了话、排在这一轮后面的在做的会话也推：它在等自己正在停止的这一轮）；
- * **项目里没有会话在做时为 null**（排队的会话在等助手服务或工作台恢复、等下一次开始，没有「在等谁」可写；#545 起，之前这种
- * 情况不推 `turn_queued`，别的标签页和别的人要等这一轮开始才看得到）。不存：排队的状态记在会话的 `status`、`queue_position` 上，
- * 在等谁也在会话视图（`SessionView`）和快照（`SnapshotEvent`）里，刷新页面后拿得回来。#544 起。
- */
-export interface TurnQueuedEvent {
-	type: "turn_queued";
-	position: number;
-	waiting_for: WaitingFor | null;
-}
-
-/** `PATCH /sessions/:id`：改「联调时可以使用项目密钥」（#497）。 */
-export interface UpdateSessionBody {
-	use_project_secrets: boolean;
-}
 
 /** 检查的结果：带标记的警告，和保存之后相对最新版本的差异。保存带 `strict` 被拒绝时，错误的 details 也是它。 */
 export interface VersionCheckView {
@@ -3801,22 +3209,5 @@ export interface VersionSummaryView {
 	author: string;
 	/** 经哪个 AI 编程助手保存（请求头 `x-sfly-client` 里的 `agent/<名称>`）；没有时为 null。只是标注，不是鉴权。 */
 	author_via: string | null;
-	/** 经哪个会话保存（会话令牌保存的，#547）；不是会话保存的没有这个字段。 */
-	session?: SessionRef;
 	created_at: Timestamp;
-}
-
-/** 排队的会话在等谁：正在做的那个会话，它的标题和发起人（名字）。 */
-export interface WaitingFor {
-	session_id: SessionId;
-	title: string;
-	created_by: string;
-}
-
-export interface WorkbenchExposure {
-	checked_at: Timestamp | null;
-	agents: ExposedAgent[];
-	unmeasured: number;
-	failed_at: Timestamp | null;
-	failure: "no_probe" | "probe_failed" | null;
 }

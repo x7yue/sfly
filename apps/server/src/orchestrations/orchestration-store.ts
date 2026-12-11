@@ -7,7 +7,6 @@ import type {
 	OrchestrationView,
 	RunNotificationChanges,
 	SecretDefaultProblem,
-	SessionRef,
 	StoredOrchestrationDocument,
 	VersionCheckView,
 } from "@sfly/schema";
@@ -23,8 +22,6 @@ import { copiedFocus, focusFields, replaceFocusItems } from "../focus/focus-sett
 import { copyPresets, SecretsGone } from "../presets/preset-store.js";
 import type { ProjectId } from "../projects/project-id.js";
 import { secretNamesIn } from "../secrets/project-secrets.js";
-import { sessionRefs, withSession } from "../sessions/session-ref.js";
-import type { SessionStore } from "../sessions/session-store.js";
 import {
 	type Clearance,
 	DocumentRejected,
@@ -35,7 +32,6 @@ import {
 	stillCurrent,
 	untilFresh,
 } from "./document-size.js";
-import { editingSessions } from "./editing-sessions.js";
 import { readSource } from "./scenario-source.js";
 import { type ErrorLog, newWarnings, versionCheck } from "./version-check.js";
 import { insertVersion, lockRefs, prepareDocument } from "./version-write.js";
@@ -54,8 +50,6 @@ export interface OrchestrationVersionView {
 	author: string;
 	/** 经哪个 AI 编程助手保存；浏览器里保存的为 null。 */
 	author_via: string | null;
-	/** 经哪个会话保存；不是会话保存的没有。 */
-	session?: SessionRef;
 	created_at: string;
 	document: StoredOrchestrationDocument;
 }
@@ -66,8 +60,6 @@ export interface OrchestrationHeadView {
 	number: number;
 	author: string | null;
 	author_via: string | null;
-	/** 最新版本经哪个会话保存（#495）；没有版本、不是会话保存的没有。 */
-	session?: SessionRef;
 	created_at: string | null;
 	document: StoredOrchestrationDocument;
 }
@@ -77,7 +69,6 @@ export interface VersionSummary {
 	number: number;
 	author: string;
 	author_via: string | null;
-	session?: SessionRef;
 	created_at: string;
 }
 
@@ -184,7 +175,7 @@ async function conflict(
 	const head = await versionRow(db, orchestration.id, orchestration.headVersion);
 	return {
 		kind: "conflict",
-		head: head ? toSummary(head, await sessionOfVersion(db, head)) : null,
+		head: head ? toSummary(head) : null,
 	};
 }
 
@@ -196,7 +187,6 @@ export const toBase = (row: OrchestrationRow): OrchestrationBase => ({
 	head_version: row.headVersion,
 	created_at: row.createdAt.toISOString(),
 	archived_at: row.archivedAt ? row.archivedAt.toISOString() : null,
-	session_id: row.sessionId,
 	run_notification: {
 		bot: row.runNotifyBot,
 		trigger: row.runNotifyTrigger,
@@ -215,31 +205,24 @@ const runNotifyColumns = (settings: RunNotificationChanges) => ({
 
 const toSummary = (
 	row: Pick<VersionRow, "number" | "author" | "authorVia" | "createdAt">,
-	session?: SessionRef,
 ): VersionSummary => ({
 	number: row.number,
 	author: row.author,
 	author_via: row.authorVia,
-	...withSession(session),
 	created_at: row.createdAt.toISOString(),
 });
 
-const toVersionView = (row: VersionRow, session?: SessionRef): OrchestrationVersionView => ({
+const toVersionView = (row: VersionRow): OrchestrationVersionView => ({
 	id: row.id,
 	orchestration_id: row.orchestrationId,
 	number: row.number,
 	author: row.author,
 	author_via: row.authorVia,
-	...withSession(session),
 	created_at: row.createdAt.toISOString(),
 	document: row.document,
 });
 
 /** 一个版本上记的会话（会话令牌保存的版本）：会话的 ID 和标题；不是会话保存的为 undefined。 */
-async function sessionOfVersion(db: Db | Tx, row: VersionRow): Promise<SessionRef | undefined> {
-	if (row.sessionId === null) return undefined;
-	return (await sessionRefs(db, [row.sessionId])).get(row.sessionId);
-}
 
 /**
  * 场景与场景版本的存取。版本只追加、不修改。每个场景属于一个项目（ADR 0029）：新建要传项目，按项目取（`getInProject`）
@@ -258,7 +241,6 @@ export class OrchestrationStore {
 		private readonly deps: {
 			db: Db;
 			clock: Clock;
-			sessions: SessionStore;
 			/** 场景文档大小上限的测试注入口。 */
 			size?: SizeHooks;
 		},
@@ -345,7 +327,6 @@ export class OrchestrationStore {
 		return {
 			...toBase(row),
 			project: row.projectId,
-			editing_sessions: await editingSessions(db, row),
 			...(await focusFields(db, row)),
 		};
 	}
@@ -367,7 +348,6 @@ export class OrchestrationStore {
 				name,
 				description,
 				createdAt: this.deps.clock.now(),
-				sessionId: actor.sessionId,
 			})
 			.returning();
 		return this.#view(row as OrchestrationRow, this.deps.db);
@@ -515,24 +495,9 @@ export class OrchestrationStore {
 			number: version?.number ?? 0,
 			author: version?.author ?? null,
 			author_via: version?.author_via ?? null,
-			...withSession(version?.session),
 			created_at: version?.created_at ?? null,
 			document: version?.document ?? initialDocument(),
 		};
-	}
-
-	/** 场景的一个版本属于哪个会话（`orchestration_versions.session_id`）；不属于会话、或者没有这个版本时是 null。 */
-	async versionSession(id: string, number: number): Promise<string | null> {
-		const [row] = await this.deps.db
-			.select({ sessionId: orchestrationVersions.sessionId })
-			.from(orchestrationVersions)
-			.where(
-				and(
-					eq(orchestrationVersions.orchestrationId, id),
-					eq(orchestrationVersions.number, number),
-				),
-			);
-		return row?.sessionId ?? null;
 	}
 
 	/**
@@ -606,7 +571,6 @@ export class OrchestrationStore {
 							authorUserId: actor.userId,
 							authorVia: actor.via,
 							authorToken: actor.token,
-							sessionId: actor.sessionId,
 							createdAt: now,
 						},
 						cleared,
@@ -748,7 +712,6 @@ export class OrchestrationStore {
 					const check = await versionCheck(
 						tx,
 						orchestration.projectId,
-						actor.sessionId,
 						orchestrationId,
 						prepared.document,
 						before,
@@ -789,8 +752,6 @@ export class OrchestrationStore {
 		orchestrationId: string,
 		document: OrchestrationDocument,
 		baseVersion: number | undefined,
-		/** 检查的人所在的会话：保存出来的版本会属于它（`checkDocument`）。 */
-		session: string | null,
 		/** 给了：警告算不出来时记日志、警告留空（后面还要保存的局部编辑用，见 {@link savedWarnings}）。 */
 		tolerant?: ErrorLog,
 	): Promise<CheckVersionResult> {
@@ -825,7 +786,6 @@ export class OrchestrationStore {
 			check: await versionCheck(
 				this.deps.db,
 				orchestration.projectId,
-				session,
 				orchestrationId,
 				checked,
 				before,
@@ -847,19 +807,12 @@ export class OrchestrationStore {
 				number: orchestrationVersions.number,
 				author: orchestrationVersions.author,
 				authorVia: orchestrationVersions.authorVia,
-				sessionId: orchestrationVersions.sessionId,
 				createdAt: orchestrationVersions.createdAt,
 			})
 			.from(orchestrationVersions)
 			.where(eq(orchestrationVersions.orchestrationId, orchestrationId))
 			.orderBy(desc(orchestrationVersions.number));
-		const refs = await sessionRefs(
-			this.deps.db,
-			rows.map((row) => row.sessionId),
-		);
-		return rows.map((row) =>
-			toSummary(row, row.sessionId === null ? undefined : refs.get(row.sessionId)),
-		);
+		return rows.map((row) => toSummary(row));
 	}
 
 	/**
@@ -909,6 +862,7 @@ export class OrchestrationStore {
 							pending,
 							cleared,
 						),
+						version: await this.#append(tx, orchestration, source.document, actor, cleared),
 						previous: previous?.document,
 					};
 				})
@@ -945,7 +899,6 @@ export class OrchestrationStore {
 				authorUserId: actor.userId,
 				authorVia: actor.via,
 				authorToken: actor.token,
-				sessionId: actor.sessionId,
 				createdAt: this.deps.clock.now(),
 			},
 			cleared,
@@ -954,10 +907,10 @@ export class OrchestrationStore {
 			.update(orchestrations)
 			.set({ headVersion: number })
 			.where(eq(orchestrations.id, orchestration.id));
-		const view = toVersionView(row as VersionRow, await sessionOfVersion(tx, row as VersionRow));
 		// 平台记录放在事务的最后（会话那一行的锁是最后拿的一把）。
 		await this.#recordForSession(tx, actor, orchestration, number, pending);
 		return view;
+		return toVersionView(row as VersionRow);
 	}
 
 	async getVersion(
@@ -965,6 +918,6 @@ export class OrchestrationStore {
 		number: number,
 	): Promise<OrchestrationVersionView | undefined> {
 		const row = await versionRow(this.deps.db, orchestrationId, number);
-		return row && toVersionView(row, await sessionOfVersion(this.deps.db, row));
+		return row && toVersionView(row);
 	}
 }

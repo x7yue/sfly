@@ -1,12 +1,11 @@
 // 场景、运行预设和场景版本（db/schema.ts 汇总所有表）。
 import type { FocusItemInput, RunNotificationTrigger } from "@sfly/schema";
 import { sql } from "drizzle-orm";
-import { check, index, integer, jsonb, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { check, integer, jsonb, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
 import type { ProjectId } from "../projects/project-id.js";
 
 import { orchestrationDocument, timestamptz } from "./columns.js";
 import { projects, users } from "./identity-schema.js";
-import { sessions } from "./session-schema.js";
 
 /**
  * 关注项最后一次修改的记录（`orchestrations.focus_edit`）：谁、什么时候（控制面时间，ISO 8601）、一句话说明，
@@ -74,8 +73,6 @@ export const orchestrations = pgTable(
 	(t) => [
 		// 给 `runs` 的组合外键（运行的项目恒等于它的场景的项目）当目标；`id` 已经是主键，这条约束只为了让外键有可引用的唯一组合。
 		unique("orchestrations_id_project").on(t.id, t.projectId),
-		// 按会话找它建的场景（场景列表的 `session_id` 筛选），删会话时数据库也按它找要置空的行。
-		index("orchestrations_session").on(t.sessionId).where(sql`${t.sessionId} is not null`),
 		// 运行通知的触发条件只有这两个值（#446 去掉了 always）：库里不能有认不出的值，运行结束时就不会读到它。
 		check(
 			"orchestrations_run_notify_trigger",
@@ -136,9 +133,4 @@ export const orchestrationVersions = pgTable(
 		sessionId: uuid("session_id").references(() => sessions.id, { onDelete: "set null" }),
 		createdAt: timestamptz("created_at").notNull(),
 	},
-	(t) => [
-		unique("orchestration_versions_number").on(t.orchestrationId, t.number),
-		// 删会话时数据库按它找引用它的版本（置空）：没有索引就要顺序扫整张表。
-		index("orchestration_versions_session").on(t.sessionId).where(sql`${t.sessionId} is not null`),
-	],
 );

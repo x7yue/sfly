@@ -162,17 +162,6 @@ export async function prepareAssign(
 				await fail("config_error", quotaProblem(node, quota.limitBytes));
 				return undefined;
 			}
-			if (run.secretsWithheld) {
-				const work = { units: 0 };
-				message += withheldNote(
-					node.inputs,
-					content.inputs,
-					chainRow.params,
-					plan.entry.params,
-					work,
-				);
-				meter.accountedBytes += work.units;
-			}
 		}
 		await fail(content.kind, message);
 		return undefined;
@@ -302,7 +291,6 @@ async function assignContentOf(
 			packageVersion: at.packageVersion,
 			scope,
 			target: conn,
-			grantedAgents: at.run.grantedAgents,
 			diagnostics,
 		});
 	} catch (error) {

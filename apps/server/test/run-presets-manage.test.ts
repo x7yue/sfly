@@ -1,7 +1,7 @@
 // 运行预设的维护（#323，ADR 0024）：修改、复制、删除，复制场景时一并复制，归档期间也能维护。
 // HTTP API + 假 Agent + 真实 PostgreSQL。
 import { randomUUID } from "node:crypto";
-import { presetsApi, runsApi, settledSchema } from "@sfly/schema";
+import { presetsApi, runsApi } from "@sfly/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { FakeAgent } from "./support/fake-agent.js";
@@ -331,7 +331,7 @@ describe("运行预设的维护", () => {
 			expect(res.status, await res.clone().text()).toBe(201);
 			const text = await res.text();
 			expect(text).not.toContain("tok-secret");
-			const copy = settledSchema(presetsApi.copy.response).parse(JSON.parse(text));
+			const copy = presetsApi.copy.response.parse(JSON.parse(text));
 			expect(copy.params).toEqual(withSecret.params);
 
 			const trigger = await triggerWithPreset(api, id, copy.id, {});

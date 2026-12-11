@@ -151,15 +151,6 @@ export interface ControlPlaneOptions extends FeishuClientOptions {
 	 * 靠重启恢复。调用之前连接池已经结束：之后新的拿连接的请求立刻以错误结束，不再碰数据库（已经借出去的连接不受影响，有序关闭等它们做完）。不给：只记日志（测试里的控制面）。
 	 */
 	onFatalDatabaseError?: (error: Error) => void;
-	/**
-	 * 助手服务的地址（`SFLY_ASSISTANT_URL`，ADR 0027）。助手默认关闭：地址和共享密钥（`assistantSecret`）都配好了才开，
-	 * 没配时会话的写接口返回 503 `assistant_not_configured`，读接口照常。
-	 */
-	assistantUrl?: string;
-	/** 和助手服务共用的密钥（`SFLY_ASSISTANT_SECRET`）：短于 32 个字符当作没有配置，原因写进日志和就绪状态。 */
-	assistantSecret?: string;
-	/** 兜底收拾「一直在做」的会话的扫描间隔，默认 1 分钟；是否过期只按注入的时钟判断。 */
-	sessionSweepIntervalMs?: number;
 	/** 多久重新读一次能力端口票据的钥匙（#504），默认 REFRESH_MS；测试里调小。 */
 	peerKeySweepIntervalMs?: number;
 	/**
@@ -167,18 +158,6 @@ export interface ControlPlaneOptions extends FeishuClientOptions {
 	 * （`SessionStore.end`，#547），不靠一个事后的回调。主要给测试用。
 	 */
 	onSessionEnded?: (session: SessionRow) => Promise<void>;
-	/**
-	 * 停止会话时，从发出中止的那一刻起最多等多久助手服务把这一轮的结局带回来（毫秒），默认 `STOP_GRACE_MS`（协议里的
-	 * `ASSISTANT_STOP_WAIT_MS`，23 秒：等 `agent_settled` 10 秒、结束进程的宽限 10 秒、加 3 秒余量，不能短于它）；超过由控制面
-	 * 结束这一轮（并为没有确认送到的插话补 `steer_dropped`）。测试里调小。
-	 */
-	sessionStopGraceMs?: number;
-	/** 发给助手服务的命令（不含事件流和 `/health`）最多等多久（毫秒），默认 10 秒；测试里调小。 */
-	assistantCommandTimeoutMs?: number;
-	/** 事件连接多久没有收到任何字节（心跳也没有）就当它死了、断开重连（毫秒），默认 45 秒（3 个心跳间隔）；测试里调小。 */
-	assistantEventsIdleMs?: number;
-	/** 助手服务的事件连接断了之后重连的等待（毫秒）：第一次等 `min`，之后每次翻倍到 `max`；测试里调小。 */
-	assistantReconnectMs?: { min: number; max: number };
 	/**
 	 * 初始管理员（环境变量 `SFLY_ADMIN_LOGIN`、`SFLY_ADMIN_PASSWORD`，src/auth/bootstrap.ts 的 parseInitialAdmin）：
 	 * 只在没有任何用户时生效；不给时没有任何用户就生成一次性的初始化码（打印在日志里，写进数据目录的 setup-code 文件）。

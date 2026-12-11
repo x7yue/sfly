@@ -21,18 +21,6 @@ export const ALLOW: readonly AllowEntry[] = [
 		count: 1,
 	},
 	{
-		file: "apps/server/src/sessions/live-state.ts",
-		rule: "C",
-		text: "new RegExp(`^[A-Za-z0-9_-]{1,${FRAGMENT_MAX}}`)",
-		count: 1,
-	},
-	{
-		file: "apps/server/src/sessions/session-tokens.ts",
-		rule: "C",
-		text: 'new RegExp(`${TOKEN_PREFIXES.session}[A-Za-z0-9_-]+`, "g")',
-		count: 1,
-	},
-	{
 		file: "apps/web/src/feishu-bots/test-result.ts",
 		rule: "C",
 		text: "new RegExp(`错误码 ${code}(?!\\\\d)`)",
@@ -87,7 +75,6 @@ export const ALLOW: readonly AllowEntry[] = [
 		count: 1,
 	},
 	{ file: "packages/orchestration/src/resolve.ts", rule: "RT", text: '"__proto__"', count: 1 },
-	{ file: "packages/schema/src/assistant-protocol.ts", rule: "RT", text: '"__proto__"', count: 2 },
 	{
 		file: "packages/schema/src/orchestration-document.ts",
 		rule: "RT",

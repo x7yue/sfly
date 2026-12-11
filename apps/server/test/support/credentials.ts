@@ -132,14 +132,14 @@ export class TestAccounts {
 	async #token(
 		kind: ApiTokenKind,
 		prefix: string,
-		fields: { userId?: string; project?: string; sessionId?: string; taskId?: string },
+		fields: { userId?: string; project?: string; taskId?: string },
 		options: TokenOptions,
 	): Promise<string> {
 		const token = secret(prefix);
 		await this.#pool.query(
-			`insert into api_tokens (id, kind, name, prefix, token_hash, user_id, project_id, session_id, task_id, scopes,
+			`insert into api_tokens (id, kind, name, prefix, token_hash, user_id, project_id, task_id, scopes,
 				created_at, expires_at, revoked_at)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 			[
 				randomUUID(),
 				kind,
@@ -148,7 +148,6 @@ export class TestAccounts {
 				hashCredential(token),
 				fields.userId ?? null,
 				fields.project ?? null,
-				fields.sessionId ?? null,
 				fields.taskId ?? null,
 				[...(options.scopes ?? SCOPES)],
 				AT,
@@ -343,6 +342,7 @@ export const DEFAULT_TESTER = "tester";
 
 /** 请求以谁的身份发（{@link actAs} 写进去的名字）：没写是 tester，解不开的编码是 undefined。 */
 export function nicknameIn(headers: Headers): string | undefined {
+function nicknameIn(headers: Headers): string | undefined {
 	const raw = headers.get(TEST_USER_HEADER);
 	if (raw === null) return DEFAULT_TESTER;
 	try {

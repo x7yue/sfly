@@ -34,7 +34,6 @@ describe("节点包仓库", () => {
 			sha256: sha256(archive),
 			size: archive.byteLength,
 			published_at: "2026-01-01T00:00:00.000Z",
-			published_session_id: null,
 			metadata: packageMetadata(),
 		});
 
@@ -53,7 +52,6 @@ describe("节点包仓库", () => {
 							sha256: sha256(archive),
 							size: archive.byteLength,
 							published_at: "2026-01-01T00:00:00.000Z",
-							published_session_id: null,
 							nodes: [
 								{ name: "http_check", title: "HTTP 检查" },
 								{ name: "ping", title: "ping" },

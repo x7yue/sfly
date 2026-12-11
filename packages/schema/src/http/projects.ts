@@ -86,8 +86,6 @@ const MemberParams = z.object({ project: z.string().min(1), login_name: LoginNam
  */
 const ScenarioOf = { scenario_id: z.string(), scenario_name: z.string() };
 const SessionOf = { session_id: z.string(), title: z.string() };
-/** 会话勾选里的一类（`SessionGrants` 的键）。 */
-const GrantKind = z.enum(["scenarios", "agents", "feishu_bots"]);
 export const AdminActionDone = z.discriminatedUnion("kind", [
 	// ---- 项目和成员 ----
 	/** 建了这个项目（建项目时授予别人第一位项目管理员的那两条之一）。 */
@@ -215,35 +213,6 @@ export const AdminActionDone = z.discriminatedUnion("kind", [
 	z.object({ kind: z.literal("feishu_bot_tested"), name: z.string(), ok: z.boolean() }),
 	/** 发布了节点包的一个版本。 */
 	z.object({ kind: z.literal("package_published"), name: z.string(), version: z.string() }),
-	// ---- 会话 ----
-	/** 建了会话（`title` 是建好时的标题）。 */
-	z.object({ kind: z.literal("session_created"), ...SessionOf }),
-	/** 改了会话的「联调时可以使用项目密钥」。 */
-	z.object({
-		kind: z.literal("session_project_secrets_changed"),
-		...SessionOf,
-		use_project_secrets: z.boolean(),
-	}),
-	/** 在会话里说了一句话（不记内容）。 */
-	z.object({ kind: z.literal("session_message_sent"), ...SessionOf }),
-	/** 停止了会话正在做的一轮。 */
-	z.object({ kind: z.literal("session_stopped"), ...SessionOf }),
-	/** 结束了会话。 */
-	z.object({ kind: z.literal("session_ended"), ...SessionOf }),
-	/** 整份替换了会话的勾选。 */
-	z.object({ kind: z.literal("session_grants_replaced"), ...SessionOf }),
-	/**
-	 * 勾上（`added`）或去掉了会话勾选里的一项：`grant` 是哪一类，`item` 是请求里的那一项（场景是 ID），`item_name` 是显示的名字
-	 * （场景是场景名，找不到时和 `item` 一样；Agent、机器人就是名字）。
-	 */
-	z.object({
-		kind: z.literal("session_grant_changed"),
-		...SessionOf,
-		added: z.boolean(),
-		grant: GrantKind,
-		item: z.string(),
-		item_name: z.string(),
-	}),
 	/** 在会话下登记了会话构建。 */
 	z.object({
 		kind: z.literal("session_build_registered"),

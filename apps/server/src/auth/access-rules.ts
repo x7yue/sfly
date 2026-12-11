@@ -9,14 +9,14 @@ import type { z } from "zod";
  * - `none`：不属于项目（`system`：健康检查、文档、SDK 与 Agent 二进制、安装脚本、API 客户端安装包、Python 索引），不需要凭据；
  * - `account`：账号类接口（登录、登出、当前用户、改密码、管理账号），不属于项目，不走范围表：认哪种凭据看 {@link ACCOUNT_ROUTES}；
  * - `path`：路径带项目（列表与新建，以及按名字定位的 Agent、节点包、飞书机器人，#488）：取路径里的 `:project`；
- * - `scenario`、`run`、`task`、`session`：经场景、运行、任务或会话（按 ID 定位，路径里不带项目）：项目是那个资源所在的项目
+ * - `scenario`、`run`、`task`：经场景、运行或任务（按 ID 定位，路径里不带项目）：项目是那个资源所在的项目
  *   （任务经它所属的运行）。`param` 是路径里 ID 的参数名。
  */
 export type ProjectLocator =
 	| { from: "none" }
 	| { from: "account" }
 	| { from: "path"; param: typeof PROJECT_PARAM }
-	| { from: "scenario" | "run" | "task" | "session"; param: string };
+	| { from: "scenario" | "run" | "task"; param: string };
 
 /**
  * 接口的项目怎么得出；认不出时返回 undefined（`checkAccessRules` 在启动时拒绝，访问检查不会走到这里）。
@@ -43,7 +43,6 @@ export function locatorOf(
 		case "scenario":
 		case "run":
 		case "task":
-		case "session":
 		case "package":
 		case "agent":
 		case "dev_agent":
@@ -57,7 +56,7 @@ export function locatorOf(
 /** 属于项目的资源类别（场景、运行、任务、会话、节点包、Agent、飞书机器人）：路径带项目、列表与新建、按名字或按 ID 定位。 */
 function locatorOfScoped(
 	def: Pick<RouteDef, "path"> & { query?: z.ZodType | undefined },
-	kind: "scenario" | "run" | "task" | "session" | "package" | "agent" | "dev_agent" | "feishu_bot",
+	kind: "scenario" | "run" | "task" | "package" | "agent" | "dev_agent" | "feishu_bot",
 	target: ResourceTarget,
 ): ProjectLocator | undefined {
 	// 列表、新建、上传和按名字定位的，路径一定带 `:project`（契约检查 `checkProjectInPath` 保证）；按 ID 定位的一定不带。
@@ -197,6 +196,7 @@ const CREDENTIAL_REQUIRED_MESSAGES: Readonly<Record<string, string>> = {
 		"建会话需要登录的用户：先登录控制台，或者在命令行运行 `sfly login`，再带上登录 Cookie 或个人令牌" +
 		"（`Authorization: Bearer <个人令牌>`）；不带凭据、项目令牌、会话令牌都不行（会话令牌代发起人干活，建会话要有发起人）",
 };
+const CREDENTIAL_REQUIRED_MESSAGES: Readonly<Record<string, string>> = {};
 
 /** 不带凭据时的 401 说明。 */
 export const credentialRequiredMessage = (def: Pick<RouteDef, "method" | "path">): string =>

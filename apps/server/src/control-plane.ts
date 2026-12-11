@@ -94,12 +94,6 @@ export type { ControlPlaneOptions } from "./control-plane-options.js";
 export interface ControlPlane {
 	readonly httpUrl: string;
 	readonly grpcUrl: string;
-	/** 助手会话和它的事件（src/sessions/）：测试往里写事件、推事件，和助手服务的连接（之后）也经它落库、发布。 */
-	readonly sessions: SessionStore;
-	/** 会话的写和后台（测试用：`idle()` 等排队中的会话开始完）。 */
-	readonly sessionService: SessionService;
-	/** 和助手服务的事件连接此刻连着没有（测试等它断开、重连用；没有配置助手服务时恒为 false）。 */
-	readonly assistantConnected: () => boolean;
 	/** Agent 凭据和开发 Agent（src/agents/agent-credentials.ts）：测试用它给假 Agent 签发凭据。 */
 	readonly agentCredentials: AgentCredentialService;
 	/** 引擎的取消、触发和 Agent 上线（测试直接调用）。 */
@@ -298,7 +292,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	const orchestrations = new OrchestrationStore({
 		db: database.db,
 		clock,
-		sessions,
 		size: options.scenarioSizeHooks,
 	});
 	let publicHttpUrl = "";
@@ -381,7 +374,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		clock,
 		mutex,
 		hub,
-		sessions,
 		runInputLimitBytes: options.runInputLimitBytes,
 		runOutputLimitBytes: options.runOutputLimitBytes,
 		assignContent: createAssignContent(
@@ -537,24 +529,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		throw error;
 	}
 	const publicUrl = options.publicHttpUrl?.replace(/\/+$/, "");
-	// 助手默认关闭：没配好时写明原因（日志里一行，就绪状态里也写）。
-	const assistant = assistantSetup({ url: options.assistantUrl, secret: options.assistantSecret });
-	if (!assistant.configured && logger) printInfo(`sfly: 助手没有开启：${assistant.reason}`);
-	const assistantClient = assistant.configured
-		? new AssistantClient(assistant.config, {
-				...(options.assistantCommandTimeoutMs !== undefined && {
-					timeoutMs: options.assistantCommandTimeoutMs,
-				}),
-				...(options.assistantEventsIdleMs !== undefined && {
-					eventsIdleMs: options.assistantEventsIdleMs,
-				}),
-			})
-		: undefined;
-	// 助手服务的事件连接（下面、网关起来之后才建）：HTTP 在那之前就开始监听了，这几毫秒里进来的请求走就绪状态会问「连着没有」，
-	// 事件连接连不上时兜底不判中断、也不开始新的一轮；连接还没建好（只有配置了助手服务时才有这个函数）就是没连上。
-	const assistantConnected = assistantClient && {
-		assistantConnected: (): boolean => assistantConnection?.connected ?? false,
-	};
 	const api = buildHttpApi({
 		database,
 		clock,
@@ -567,9 +541,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		preflight,
 		logs,
 		actions,
-		sessions,
-		sessionService,
-		readiness,
 		metrics,
 		metricQueries,
 		retention,
@@ -830,15 +801,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	const every = (job: keyof typeof BACKGROUND_INTERVALS_MS, given: number | undefined) =>
 		backgroundInterval(given ?? BACKGROUND_INTERVALS_MS[job], options.backgroundMinIntervalMs);
 	const sweeps = [
-		periodic(
-			every("session", options.sessionSweepIntervalMs),
-			async () => {
-				await sessionService.expireStale();
-				// 兜底：有会话排队、却没有会话在做的项目，开始排队最早的那个（开始它的那一次没做完时）。
-				await sessionService.startWaiting();
-			},
-			fail("session sweep"),
-		),
 		// 能力端口票据的公钥（#504）：管理命令轮换过、旧钥匙到了停用时间，推给在线的 Agent。
 		periodic(
 			every("peerKey", options.peerKeySweepIntervalMs),
@@ -885,11 +847,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	let closing: Promise<void> | undefined;
 	const close = async (): Promise<void> => {
 		stopClosingDevAgents();
-		await assistantConnection?.close();
 		await Promise.all(sweeps.map((s) => s.stop()));
-		// 后台「补发中止、等结局」「开始排队中的会话」：放弃等待（不为它们延长关闭的上限，也不在关闭时自己补结局）；重启之后这些会话
-		// 还是在做的：中止已经发出，助手服务带回结局就照常收下，带不回来由兜底结束（#545）。
-		await sessionService.close();
 		await retention.idle();
 		await historyRuns.idle();
 		await releases.idle();
@@ -915,9 +873,6 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 	return {
 		httpUrl,
 		grpcUrl: gateway.url,
-		sessions,
-		sessionService,
-		assistantConnected: () => assistantConnection?.connected ?? false,
 		agentCredentials,
 		engine,
 		engineMutex: mutex,

@@ -27,7 +27,6 @@ import { createPackageRepository, PackageError } from "../src/packages/package-r
 import { SecretsGone } from "../src/presets/preset-store.js";
 import { DEFAULT_PROJECT, type ProjectId, PUBLIC_PROJECT } from "../src/projects/project-id.js";
 import { listAllRuns } from "../src/runs/run-list.js";
-import { SessionStore } from "../src/sessions/session-store.js";
 import { AsyncQueue } from "../src/util/async-queue.js";
 import { Mutex } from "../src/util/mutex.js";
 import { ApiClient } from "./support/api-client.js";
@@ -41,7 +40,7 @@ import { createTestDatabase, type TestDatabase } from "./support/test-database.j
 
 /** 项目乙：测试里直接写库建（建项目的接口在 #499）。 */
 const OTHER = "other-team" as ProjectId;
-const ACTOR = { name: "测试", via: null, userId: null, token: null, sessionId: null };
+const ACTOR = { name: "测试", via: null, userId: null, token: null };
 const AT = "2026-01-01T00:00:00Z";
 const DOCUMENT = {
 	default_agent: "agent-a",
@@ -76,7 +75,7 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 
 	/** 用存储层的入口在 `project` 里建一整套资源。 */
 	async function populate(project: ProjectId, tag: string): Promise<Resources> {
-		const scenario = await scenarios.create(project, `场景${tag}`, ACTOR);
+		const scenario = await scenarios.create(project, `场景${tag}`);
 		await scenarios.saveVersion(scenario.id, DOCUMENT, ACTOR, 0);
 		const version = (await scenarios.getVersion(scenario.id, 1))?.id;
 		const run = crypto.randomUUID();
@@ -111,7 +110,7 @@ describe("存储层按项目查询：项目甲看不到项目乙", () => {
 		);
 		dataDir = await makeTempDir("sfly-isolation-");
 		const { db } = database;
-		scenarios = new OrchestrationStore({ db, clock, sessions: new SessionStore({ db, clock }) });
+		scenarios = new OrchestrationStore({ db, clock });
 		hub = new AgentHub({ db, clock, mutex: new Mutex(), version: "1.0.0" });
 		packages = createPackageRepository({ db, clock, dataDir });
 		bots = new FeishuBots({
