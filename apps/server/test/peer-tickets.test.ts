@@ -197,7 +197,7 @@ describe("管理命令：peer-ticket、rotate-peer-key", () => {
 		const key = await openVaultKey(dataDir, database.db);
 		await PeerTickets.open(database.db, key, T0);
 		await database.db.insert(agents).values({
-			name: "workbench",
+			name: "builder",
 			projectId: "default" as never,
 			info: {} as never,
 			status: "offline",
@@ -231,12 +231,12 @@ describe("管理命令：peer-ticket、rotate-peer-key", () => {
 
 	it("给登记过的 Agent 签一张 10 分钟的票据，印在标准输出；签发记一行日志（谁、给哪台、到期时间），日志只有属主可读", async () => {
 		const key = await started();
-		const result = await run("peer-ticket", ["default", "workbench"]);
+		const result = await run("peer-ticket", ["default", "builder"]);
 		expect(result.code).toBe(0);
 		const ticket = decodePeerTicket(result.out.trim(), await published(key));
 		expect(ticket.valid).toBe(true);
 		expect(ticket.payload).toMatchObject({
-			aud: "workbench",
+			aud: "builder",
 			prj: "default",
 			sub: "admin:ops",
 			exp: seconds(at(10 * 60_000)),
@@ -246,24 +246,24 @@ describe("管理命令：peer-ticket、rotate-peer-key", () => {
 			at: T0.toISOString(),
 			operator: "ops",
 			project: "default",
-			agent: "workbench",
+			agent: "builder",
 			expires_at: at(10 * 60_000).toISOString(),
 		});
 		expect((await stat(log)).mode & 0o777).toBe(0o600);
-		expect(result.err).toContain("已给项目 default 的 Agent workbench 签了一张票据");
+		expect(result.err).toContain("已给项目 default 的 Agent builder 签了一张票据");
 		expect(result.err).not.toContain(result.out.trim());
 	});
 
 	it("--minutes 给期限，最长 60 分钟；用法不对退出码 2", async () => {
 		await started();
-		const thirty = await run("peer-ticket", ["default", "workbench", "--minutes", "30"]);
+		const thirty = await run("peer-ticket", ["default", "builder", "--minutes", "30"]);
 		expect(thirty.code).toBe(0);
 		expect(decodePeerTicket(thirty.out.trim(), []).payload.exp).toBe(seconds(at(30 * 60_000)));
 		for (const argv of [
-			["default", "workbench", "--minutes", "61"],
-			["default", "workbench", "--minutes", "0"],
+			["default", "builder", "--minutes", "61"],
+			["default", "builder", "--minutes", "0"],
 			["default"],
-			["default", "workbench", "--all"],
+			["default", "builder", "--all"],
 		]) {
 			expect((await run("peer-ticket", argv)).code, argv.join(" ")).toBe(2);
 		}
@@ -273,7 +273,7 @@ describe("管理命令：peer-ticket、rotate-peer-key", () => {
 		await started();
 		for (const argv of [
 			["default", "ghost"],
-			["other", "workbench"],
+			["other", "builder"],
 		]) {
 			const result = await run("peer-ticket", argv);
 			expect(result.code).toBe(1);
@@ -285,7 +285,7 @@ describe("管理命令：peer-ticket、rotate-peer-key", () => {
 	});
 
 	it("控制面还没在这个库上启动过：不生成钥匙，写明先启动控制面", async () => {
-		const result = await run("peer-ticket", ["default", "workbench"]);
+		const result = await run("peer-ticket", ["default", "builder"]);
 		expect(result.code).toBe(1);
 		expect(result.err).toContain("先启动一次控制面");
 		expect(await database.db.select().from(vaultKey)).toEqual([]);

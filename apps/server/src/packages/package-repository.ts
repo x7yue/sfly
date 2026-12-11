@@ -24,7 +24,7 @@ import { countZipEntries, readZipEntry, ZipError } from "./zip-entry.js";
 const METADATA_FILE = "sfly-package.json";
 
 /**
- * 发布被拒的原因：`conflict` 是 `包名@版本` 已经有了（换一个版本号能过，会话构建的命令行据此换序号重试）；
+ * 发布被拒的原因：`conflict` 是 `包名@版本` 已经有了（换一个版本号能过，发布方据此换序号重试）；
  * `package_name_taken` 是名字在公共项目和别的项目之间重了（#501，换版本号也过不了，要换名字）。
  */
 export type PackageErrorKind = "invalid_package" | "conflict" | "package_name_taken";

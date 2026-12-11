@@ -21,8 +21,8 @@ beforeAll(async () => {
 	testDb = await createTestDatabase("sfly_plan");
 	database = openDatabase(testDb.url, () => {});
 	await database.migrate();
-	// 迁移里的 `node_packages_published` 还带着「只算正式版本」的条件（`session_id is null`），
-	// 会话构建删掉之后它要重建成不带条件的；这里按重建之后的定义建，查询计划的检查跟着它走。
+	// 迁移里的 `node_packages_published` 还带着一个已经不再成立的条件（`session_id is null`），
+	// 这里按重建之后的定义建，查询计划的检查跟着它走。
 	await query(`drop index ${INDEX}`);
 	await query(
 		`create index ${INDEX} on node_packages (project_id, name, published_at desc nulls last, version desc nulls last)`,

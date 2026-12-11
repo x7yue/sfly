@@ -282,8 +282,6 @@ export const PAGE = {
 	monitor: "运行监控",
 	versions: "版本历史",
 	docs: "开发文档",
-	assistant: "助手",
-	session: "会话",
 } as const;
 
 /** 项目（#499）：项目切换、进不了的项目、一个项目都没有。 */

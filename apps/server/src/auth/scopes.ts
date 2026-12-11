@@ -58,7 +58,7 @@ export const SCOPE_TABLE = {
 	package: { write: "publish", humanOnly: false },
 	agent: { write: "manage", humanOnly: false },
 	// 我的开发 Agent（ADR 0029「凭据」）：编辑者在自己的开发机上注册；只认有用户的人的凭据（登录、个人令牌）：
-	// 开发 Agent 的凭据记在这个用户名下，名字里带着他的登录名，没有用户的凭据（项目令牌）和代用户干活的会话令牌不能替他注册。
+	// 开发 Agent 的凭据记在这个用户名下，名字里带着他的登录名，没有用户的凭据（项目令牌）不能替他注册。
 	dev_agent: { write: "edit", humanOnly: true },
 	feishu_bot: { write: "manage", humanOnly: false },
 	system: { write: null, humanOnly: false },
@@ -81,7 +81,7 @@ export const MEMBER_READS: ReadonlySet<string> = new Set([
 /**
  * 这个接口的写是不是只有人能做（范围表里的 `humanOnly`，ADR 0032）：在「范围够」之上再加一道「凭据必须是人」——
  * 只有登录的用户和个人令牌（它是用户本人的凭据，命令行和 API 客户端用）算人，别的凭据一律不行（项目令牌是服务账号，
- * 没有用户；会话令牌是助手干活用的；新种类的凭据默认也不行）。`humanOnly` 每一行都要写（布尔），新的资源类别漏写过不了
+ * 没有用户；新种类的凭据默认也不行）。`humanOnly` 每一行都要写（布尔），新的资源类别漏写过不了
  * 类型检查。看的是写落在哪一类上（和范围同一个取法，ADR 0029「一处检查」）：声明了 `creates` 的接口，`resource` 定位到的
  * 那个只被读，看 `creates`；没有声明的看 `resource.kind`。只读不受影响。
  * Agent 凭据和任务凭据走自己的接口清单，不经这里。

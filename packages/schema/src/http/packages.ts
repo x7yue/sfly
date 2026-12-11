@@ -141,7 +141,6 @@ export const packagesApi = {
 		key: ["packages", "publish"],
 		upload: true,
 		params: ProjectParams,
-		// 会话令牌没有「发布」范围：发起人此刻有「发布」时，上传的正式版本存成待批准的操作（#496），人批准后用这份归档原样发布。
 		response: PackageVersionView,
 	}),
 	/** 下载归档（Agent 安装用；`x-sfly-sha256` 响应头是归档的 sha256）。 */

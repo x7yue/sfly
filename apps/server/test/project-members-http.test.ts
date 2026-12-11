@@ -1,6 +1,6 @@
 // 项目和成员的接口（#499，ADR 0029「用户、项目与角色」）：真实控制面和数据库。列出我能进的项目（只列我是成员的，平台管理员看全部）、
 // 改显示名、成员的列出和增删改；列成员要「读」，改要「管理」、只认人；不能移除或降级最后一位项目管理员（并发时也只有一个成功），
-// 平台管理员能在没有管理员的项目里加回一位；移出之后他的登录、个人令牌、会话令牌下一个请求起就进不了这个项目。
+// 平台管理员能在没有管理员的项目里加回一位；移出之后他的登录、个人令牌下一个请求起就进不了这个项目。
 import type { ProjectList, ProjectMember, ProjectView } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -201,7 +201,7 @@ describe("项目和成员的接口", () => {
 			]);
 		});
 
-		it("只读成员写场景被拒；编辑者、带全部范围的项目令牌、会话令牌都不能管成员", async () => {
+		it("只读成员写场景被拒；编辑者、带全部范围的项目令牌都不能管成员", async () => {
 			const p = await fresh();
 			const reader = await person(`wa${n}`, { [p]: "read_only" });
 			const editor = await person(`wb${n}`, { [p]: "editor" });
