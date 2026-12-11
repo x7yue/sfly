@@ -22,7 +22,8 @@ mkdir -p "$TMPDIR" "$JAR_DIR"
 abspath() {
 	(
 		# bash 自己的报错只说行号、不说哪个参数，去掉它，由下面 die 统一说清楚。
-		cd -P "$(dirname "$1")" 2>/dev/null || exit 1
+		# 设了 CDPATH 时 cd 会把目标目录打到 stdout，被命令替换吃进路径里，也一并丢掉。
+		cd -P "$(dirname "$1")" >/dev/null 2>&1 || exit 1
 		printf '%s/%s\n' "$(pwd -P)" "$(basename "$1")"
 	)
 }

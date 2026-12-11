@@ -29,6 +29,7 @@ cd "$REPO"
 psql "$ADMIN_URL" -qc 'SELECT 1' >/dev/null 2>&1 || {
 	# 只打印主机和库名：DATABASE_URL 可能是用户设的、带真实密码，不能原样写进终端和日志。
 	# 不是 URL 形式（psql 的 conninfo 串）或解析不了时整串都可能含密码，只给固定话术。
+	# libpq 的 URI 形式允许把连接参数放进 query（如 ?password=、?sslpassword=），所以 query 也一并去掉。
 	safe_url=$(python3 -c '
 import sys, urllib.parse as u
 try:
@@ -39,7 +40,7 @@ except ValueError:
 if not p.netloc:
     print("<DATABASE_URL 不是 URL 形式，已隐藏>")
     sys.exit()
-print(p._replace(netloc=p.netloc.rsplit("@", 1)[-1]).geturl())
+print(p._replace(netloc=p.netloc.rsplit("@", 1)[-1], query="", fragment="").geturl())
 ' "$ADMIN_URL" 2>/dev/null) || safe_url='<DATABASE_URL 无法解析，已隐藏>'
 	cat >&2 <<EOF
 [up] 连不上 PostgreSQL（${safe_url}）。先启动一个，或用 DATABASE_URL 指向已有的库：
