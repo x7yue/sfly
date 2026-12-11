@@ -472,7 +472,6 @@ export class OrchestrationStore {
 		name: string,
 		actor: Actor,
 	): Promise<OrchestrationView | SecretsGone | DocumentRejected | typeof STALE | undefined> {
-		const pending: AfterCommit = { announce: [] };
 		const copied = await untilFresh(async () => {
 			const read = await readSource(this.deps.db, sourceId);
 			if (!read) return undefined;
@@ -537,8 +536,6 @@ export class OrchestrationStore {
 					);
 				}
 				await copyPresets(tx, source.projectId, sourceId, id, actor, now);
-				// 平台记录放在事务的最后（会话那一行的锁是最后拿的一把）。
-				if (head) await this.#recordForSession(tx, actor, { id, name }, 1, pending);
 				return row as OrchestrationRow;
 			}).catch((error: unknown) => {
 				// 源预设引用的密钥刚被删掉（`copyPresets`）、源场景的最新版本不能成为新版本（`insertVersion`）：事务已经回滚，什么都没复制。
@@ -549,7 +546,6 @@ export class OrchestrationStore {
 		if (copied === STALE || copied instanceof SecretsGone || copied instanceof DocumentRejected) {
 			return copied;
 		}
-		for (const announce of pending.announce) announce();
 		return copied && this.#view(copied, this.deps.db);
 	}
 
@@ -616,7 +612,6 @@ export class OrchestrationStore {
 		baseVersion: number,
 		options: { strict?: boolean } = {},
 	): Promise<SaveVersionResult> {
-		const pending: AfterCommit = { announce: [] };
 		const prepared = prepareDocument(document);
 		const result = await untilFresh<SaveVersionResult>(async () => {
 			let cleared: Clearance | undefined;
@@ -682,14 +677,7 @@ export class OrchestrationStore {
 				}
 				return {
 					kind: "saved",
-					version: await this.#append(
-						tx,
-						orchestration,
-						prepared.document,
-						actor,
-						pending,
-						cleared,
-					),
+					version: await this.#append(tx, orchestration, prepared.document, actor, cleared),
 					previous: before,
 				};
 			}).catch((error: unknown): SaveVersionResult => {
@@ -700,7 +688,6 @@ export class OrchestrationStore {
 		});
 		// 版本冲突：返回现在的最新版本。
 		if (result === STALE) return this.#conflictOf(orchestrationId);
-		if (result.kind === "saved") for (const announce of pending.announce) announce();
 		return result;
 	}
 
@@ -790,7 +777,6 @@ export class OrchestrationStore {
 		| typeof STALE
 		| undefined
 	> {
-		const pending: AfterCommit = { announce: [] };
 		const result = await untilFresh(async () => {
 			const source = await versionRow(this.deps.db, orchestrationId, number);
 			if (!source) return undefined;
@@ -814,14 +800,6 @@ export class OrchestrationStore {
 					const previous = await versionRow(tx, orchestrationId, orchestration.headVersion);
 					await lockRefs(tx, orchestration.projectId, source.document);
 					return {
-						version: await this.#append(
-							tx,
-							orchestration,
-							source.document,
-							actor,
-							pending,
-							cleared,
-						),
 						version: await this.#append(tx, orchestration, source.document, actor, cleared),
 						previous: previous?.document,
 					};
@@ -834,7 +812,6 @@ export class OrchestrationStore {
 			);
 		});
 		if (result === STALE || result instanceof DocumentRejected) return result;
-		if (result) for (const announce of pending.announce) announce();
 		return result;
 	}
 
@@ -844,7 +821,6 @@ export class OrchestrationStore {
 		orchestration: OrchestrationRow,
 		document: StoredOrchestrationDocument,
 		actor: Actor,
-		pending: AfterCommit,
 		cleared: Clearance,
 	): Promise<OrchestrationVersionView> {
 		const number = orchestration.headVersion + 1;
@@ -867,9 +843,6 @@ export class OrchestrationStore {
 			.update(orchestrations)
 			.set({ headVersion: number })
 			.where(eq(orchestrations.id, orchestration.id));
-		// 平台记录放在事务的最后（会话那一行的锁是最后拿的一把）。
-		await this.#recordForSession(tx, actor, orchestration, number, pending);
-		return view;
 		return toVersionView(row as VersionRow);
 	}
 

@@ -147,14 +147,6 @@ describe("#503 验收：另一个项目看不到密钥名；任何接口、任�
 		await accounts.member("default", reader, "read_only");
 		const editor = await accounts.user("acceptance_editor");
 		await accounts.member("default", editor, "editor");
-		// 这个会话的一条待批准的操作（#496），已经批准、执行完：会话令牌改没勾选的场景的说明，平台管理员批准。遍历读到它的成功响应。
-		const pending = await cp.fetch(`/orchestrations/${id}`, {
-		});
-		expect(pending.status, await pending.clone().text()).toBe(202);
-		const operation = ((await pending.json()) as { pending_operation: { id: string } })
-			.pending_operation.id;
-		const approved = await api.post(`/sessions/${sessionId}/operations/${operation}/approve`, {});
-		expect(approved.status, await approved.clone().text()).toBe(200);
 		const set = (scenarioId: string, run: { runId: string; taskId: string }): SweepIds => ({
 			scenario: scenarioId,
 			run: run.runId,
@@ -273,9 +265,6 @@ describe("#503 验收：另一个项目看不到密钥名；任何接口、任�
 				[`GET /tasks/${ids.task}/io`, SECRET_MASK],
 				[`GET /tasks/${ids.task}/logs`, "token is ******"],
 				[`GET /tasks/${ids.task}/actions`, "login ******"],
-				// 待批准的操作（#496）：读到的是真实的、已经执行完的那一条。
-				[`GET /sessions/${ids.session}/operations/${ids.operation}`, '"status":"succeeded"'],
-				[`GET /sessions/${ids.session}/operations`, ids.operation ?? ""],
 				[`POST /orchestrations/${ids.scenario}/check`, '"warnings"'],
 				[`POST /orchestrations/${ids.scenario}/edits/check`, '"warnings"'],
 			] as const) {

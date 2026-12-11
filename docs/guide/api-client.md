@@ -28,7 +28,7 @@ pnpm add {{SFLY_URL}}/client/{{SFLY_VERSION}}/sfly-client-{{SFLY_VERSION}}.tgz
 ## 创建客户端
 
 ```ts
-import { createClient, isPendingOperation } from "@sfly/client";
+import { createClient } from "@sfly/client";
 
 const client = createClient({
 	baseUrl: "{{SFLY_URL}}",
@@ -60,7 +60,6 @@ const client = createClient({
 | `packages`（节点包） | `list`、`get`、`version`、`nodeType` |
 | `feishuBots`（飞书机器人） | `list`、`create`、`replaceWebhook`、`references`、`remove`、`test` |
 | `sessionBuilds`（会话构建） | `list` |
-| `pendingOperations`（待批准的操作） | `listSession`、`listProject`、`get`、`approve`、`reject` |
 | `secrets`（项目密钥） | `list`、`set`、`delete` |
 | `dashboard`（控制台统计） | `get` |
 | `system` | `health` |
@@ -90,7 +89,6 @@ for (const item of runs) {
 ```
 
 - `orchestrations.list` 列出没有归档的场景，按新建时间从新到旧。`q` 按名称、说明或引用的 Agent 搜索，`status` 按最近一次运行的状态筛选，`agent` 只看引用了这个 Agent 的场景。每一项带着最近一次运行和各节点的状态（`last_run`）、引用的 Agent 和它们是否在线（`agents`），看板画场景卡片只要这一次请求。
-- **202：待批准的操作**（#496）：用会话令牌调用时，越权、可以批准的写（改动会话勾选以外的场景：`orchestrations.saveVersion`、`edit`、`restoreVersion`、`update`、`unarchive`，`presets.create`、`update`、`copy`；取消不是这个会话触发的运行：`runs.cancel`；用了会话没勾选的 Agent：`runs.trigger`，没勾选的是项目里的 Agent、名字不取自 secret 参数时）不执行，返回 202 `{ pending_operation, message }`：请求存成了一条待批准的操作，等有权限的人批准（`pendingOperations.approve`，响应是 `{ pending_operation, response }`：处理之后的操作和原请求这一次的响应），批准后由控制面以批准人的身份执行，结果记在操作上（`pendingOperations.get` 读 `status` 和 `result.status`；原请求的响应不存，要看做成了什么就读它作用的资源）。定位一条操作要会话 ID 和操作 ID，202 的 `pending_operation` 里都有（`session_id`、`id`）。这些方法的返回类型因此是「原来的响应 | 202 的形状」。分开两种**看 HTTP 状态码 202**，不看响应体的字段（批准、拒绝的 200 也带着 `pending_operation`）：用这个客户端时调 `isPendingOperation(响应)`（从 `@sfly/client` 导入），它看的是客户端收到这个响应时的状态码（202，并且接口是上面这几个可以批准的），收窄出 202 的类型；自己发 `fetch` 的看 `res.status === 202`。用人的凭据（登录、个人令牌）不会收到 202。
 - `orchestrations.head` 读最新版本（编辑起点），`orchestrations.version` 读某个版本，`orchestrations.saveVersion` 和 `orchestrations.restoreVersion` 的响应也带版本的 `document`。secret 参数不写 `default`：默认值写成 `secret_ref`（项目密钥的名字，用 `secrets.set` 设，ADR 0034），版本里没有原值。保存时 secret 参数写了 `default`、普通参数写了 `secret_ref`、密钥名不合规则，返回 400 `secret_param_default`，`details` 是 `{ node_id, param, reason }` 的列表，什么都不保存；引用的密钥项目里没有时照常保存，响应的 `warnings` 里有一条 `secret_ref_unknown`，触发前的预检里它是阻断项。`runs.trigger` 的 `params` 里 secret 参数的值是 `"******"` 时被拒绝（400 `invalid_params`，不产生运行）：这是读取时打的码，不是值，不传这个参数就用默认值；运行预设里 secret 参数只能引用项目密钥，写值（包括 `"******"`）被拒绝。触发被拒绝时的 `message` 和 `details` 不回显 secret 参数的值（写成 `******`）。
 - `orchestrations.check` 检查一份场景文档，不保存：请求体和 `saveVersion` 一样（`base_version` 可以不给，不给时对照最新版本），返回的错误（400 `invalid_document`、400 `secret_param_default`、409 `version_conflict`）和 `warnings` 与用同样的请求体保存时完全一样，每条警告多一个 `existing`（改动之前、最新版本里就有同一条：按种类和它指向的节点、输入、注释框判断，不看文字），另有 `diff`：保存之后相对最新版本的差异。`saveVersion` 带 `strict: true` 时，这次改动新带进来了警告（`existing` 为 false 的）就不保存，返回 400 `strict_warnings`，`details` 和 `check` 的响应一样；在保存的同一个事务里判断。`orchestrations.versionDiff` 对比两个版本（`params` 是 `{ id, a, b }`，从版本 `a` 到版本 `b`），返回 `{ diff }`。差异列出新增、删除、改动的节点（带 `display_name`，有显示名称时）和连线、改动字段的前后值（`path` 例如 `inputs.url`、`params.env`、`packages.http`；`kind` 是哪一种字段：`name` 单行的名字、`text` 多行的正文、`input` 包节点的输入值、`package_version` 锁定的包版本、`param` / `param_item` 入口参数声明等，动态的键（输入键、包名、参数名）在 `key`，入口参数声明的哪一项在 `item`。显示时按 `kind` 决定，不要从 `path` 猜：包名、输入键可以和结构上的键同名）、注释框的变化；没有差异时每个列表都是空的。
 - `orchestrations.edit` 对场景做一组局部编辑（`operations`：加节点、删节点、连线、断开、改一个节点的字段，格式见 `EditOperation`），带 `base_version`，全部生效存成一个新版本（201，和 `saveVersion` 相同的响应，另有这组操作造成的 `diff`）或都不生效：有一个操作不合法时 400 `invalid_operation`，`details` 写明第几个、为什么（相近的节点 ID `similar`、缺的必填输入 `missing`、连线两端的节点 `from` / `to`、可选的 `choices`）；`base_version` 不是最新版本时 409 `version_conflict`。`orchestrations.checkEdits` 只检查不保存，返回 `{ warnings, diff }`，错误和 `edit` 相同。操作由控制面用画布的编辑函数执行，和在画布上做同样的事得到同样的文档。
@@ -139,8 +137,6 @@ const run = await client.runs.trigger({
 	params: { id: scenario.id },
 	body: { params: { host: "api.test", rounds: 3 } },
 });
-// 用会话令牌触发、用到了会话没勾选的 Agent 时不触发，等人批准（HTTP 202，见上文「202：待批准的操作」）。
-if (isPendingOperation(run)) throw new Error(`等人批准：${run.pending_operation.id}`);
 console.log(`已触发：{{SFLY_URL}}/runs/${run.id}`);
 ```
 
@@ -153,12 +149,11 @@ const presetRun = await client.runs.trigger({
 	params: { id: scenario.id },
 	body: { preset: preset.id, params: { rounds: 3 } },
 });
-if (isPendingOperation(presetRun)) throw new Error(`等人批准：${presetRun.pending_operation.id}`);
 console.log(presetRun.preset?.name, presetRun.preset?.params);
 ```
 
 - `runs.preflight` 返回最新的场景版本号、入口参数的声明（名称、类型、默认值、是否必填、是否 secret；secret 参数的默认值是引用的密钥名 `secret_ref`）、不能触发的原因（`problems`，为空表示可以触发）、不阻断触发但值得留意的警告（`warnings`，结构同 `problems`，例如 `subflow_param_not_passed`：异步任务节点没有给子流程的参数传值，而子流程里有节点用到它），锁定的节点包版本和引用的 Agent 是否在线，以及场景的运行预设（`presets`，按名称排序，和 `presets.list` 相同）。`agents` 里每台 Agent 的 `status` 是 `online`、`offline` 或 `unknown`（还没有注册过），`preparing_since` 是它这次连接开始准备环境的时间，准备好、不在线或没有注册过时为 `null`。Agent 不在线、正在准备环境都不阻止触发：任务会排队，Agent 上线或准备好环境后再执行。触发页面可以按 `params` 生成表单，按 `problems` 提示问题，按 `warnings` 提醒。`problems` 里还有 `dev_package_not_loaded`：节点用的开发版本（`包名@dev`）没有在它派发到的在线 Agent 上加载。还有 `package_version_in_use`：节点派发到的 Agent 上，同一个节点包的另一个版本正在执行（一台 Agent 上一个节点包只能装一个版本，装上会换掉正在执行的代码），写明正在执行的版本、属于哪次运行和它已经跑了多久；等那次运行结束再触发，或者把节点换到另一台 Agent。`warnings` 里还有 `secret_params_too_large`：场景里 secret 参数的默认值、或某个运行预设的值，合计已经超过上限（所有写法合计 1048576 个字符，见 [运行场景](run-scenario.md)「secret 参数的大小上限」），照这些值触发会被拒绝（触发时给更小的值就能触发）；写明是默认值还是哪个运行预设、合计约多少（取整到千）、占得最多的参数，不含值。这一项带结构化的 `origin`：`{ kind: "defaults", preset_ids }`（默认值；`preset_ids` 是 secret 值和默认值完全相同、用它们触发用的也是默认值的预设）或 `{ kind: "preset", preset_id }`（某个预设），触发页面据此只显示和当前选择有关的那一条。触发时改不了的值（子流程里节点传的常量、子流程入口节点上的默认值）超限时，同一个 `code` 在 `problems` 里（阻断项，带子流程入口节点的 `node_id`），说明指出要改场景。
-- `runs.trigger` 触发场景的最新版本，不能指定版本。参数按入口参数声明的类型给：`number` 给数字，`boolean` 给 `true` 或 `false`，`json` 给对象、数组这类 JSON 值。返回新运行的运行视图；用会话令牌触发、用到了会话没勾选的 Agent 时返回 202（见上文），先用 `isPendingOperation` 分开。
+- `runs.trigger` 触发场景的最新版本，不能指定版本。参数按入口参数声明的类型给：`number` 给数字，`boolean` 给 `true` 或 `false`，`json` 给对象、数组这类 JSON 值。返回新运行的运行视图。
 - 预检没通过时触发失败，错误码 `invalid_orchestration`，`details` 是原因列表（节点上写了节点类型没有声明的输入名时有 `input_not_declared`，保存场景时同一条出现在响应的 `warnings` 里）；参数不对时错误码 `invalid_params`，其中入口参数整个接到某个节点的输入、值的类型不符时（例如小数接到 `integer` 输入，8 和 8.0 都是整数）`details` 里的 `code` 是 `param_input_type_mismatch`。这次触发的 secret 参数的值合计太大（所有写法合计超过 1048576 个字符）时 `details` 里的 `code` 是 `secret_params_too_large`，`message` 分三行写明原因（合计约多少、取整到千，上限多少）、占得最多的参数和怎么办（缩短这些值，或只把真正要打码的字段单独做成 secret 参数），不含值，不产生运行。
 - 运行预设固定了一部分参数的值（预设参数），带上 `preset` 时控制面用预设的值填入它们，`params` 里不用再给。给引用项目密钥的预设参数传了任何值（和密钥的值相同也一样）或引用别的密钥、给其他预设参数传了和预设不同的值时触发失败，错误码 `preset_param_locked`，`details` 是 `{ param, preset }`（参数名和预设名）；给其他预设参数传相同的值照常触发。预设不存在或不属于这个场景时错误码 `preset_not_found`；预设已失效时错误码 `preset_invalid`，`details` 是问题清单（每项 `{ param, reason }`），不产生运行。运行视图的 `preset` 记着触发时预设的 ID、名称和预设参数的名单，没用预设时为 `null`。
 - 失效的运行预设：最新版本里预设参数已不存在（`reason` 是 `missing`），或保存的值不符合它现在的类型（`type_mismatch`），或参数现在声明为 secret、预设里存的是普通的值（`secret_value`）时，预设失效，不能用来触发；最新版本新增参数，参数的默认值、是否必填有变化，都不影响预设。`presets.list` 和 `runs.preflight` 返回的每个预设带 `status`（`ok` 或 `invalid`）和 `problems`（每项 `{ param, reason, message }`：`reason` 给代码分支用，`message` 是写好的一句话，例如「参数 host 已不存在」，可以直接显示），触发页面可以据此禁用失效的预设、写明原因。保存场景版本时，会让预设失效的改动在响应的 `warnings` 里各有一条 `code` 为 `preset_invalidated` 的警告，写明预设名和原因，不阻止保存。失效的预设可以只改名称和说明；改好预设参数（`presets.update` 给出完整清单，对照最新版本通过）以后恢复可用。

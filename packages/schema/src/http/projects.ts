@@ -1,8 +1,6 @@
 import { z } from "zod";
-import { APPROVABLE_KINDS, PENDING_OPERATION_STATUSES } from "../pending-operations.js";
 import { nameProblem, nameRefinement } from "../text-safety.js";
 import { LoginName } from "./accounts.js";
-import { AgentNameText } from "./agents.js";
 import { endpoint, Timestamp } from "./contract.js";
 import { SCOPES } from "./scopes.js";
 
@@ -219,17 +217,6 @@ export const AdminActionDone = z.discriminatedUnion("kind", [
 		...SessionOf,
 		name: z.string(),
 		version: z.string(),
-	}),
-	/**
-	 * 批准（`approved`）或拒绝了会话的一条待批准的操作：`operation` 是哪一种，`status` 是处理之后操作的状态
-	 * （批准的是执行的结果 `succeeded` / `failed`，拒绝的是 `rejected`）。
-	 */
-	z.object({
-		kind: z.literal("pending_operation_decided"),
-		...SessionOf,
-		approved: z.boolean(),
-		operation: z.enum(APPROVABLE_KINDS),
-		status: z.enum(PENDING_OPERATION_STATUSES),
 	}),
 ]);
 export type AdminActionDone = z.infer<typeof AdminActionDone>;

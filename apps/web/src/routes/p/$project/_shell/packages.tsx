@@ -91,7 +91,6 @@ function PackagesPage() {
 }
 
 /** 公共项目里的包（#501）：平台维护的，任何项目都能用。 */
-/** 经会话发布的版本（会话令牌上传、人批准之后发布，#496）：链到那个会话。 */
 const PUBLIC_HINT = "平台维护的节点包，任何项目都能用，只有平台管理员能发布";
 
 function PackagesView({ packages }: { packages: PackageSummary[] }) {
@@ -250,13 +249,6 @@ function PackageDetail({ pkg, version }: { pkg: PackageSummary; version: string 
 							</TableCell>
 							<TableCell width="fit" className="text-xs text-fg-2">
 								<span className="font-mono">{formatDateTime(v.published_at)}</span>
-								{v.published_session_id !== null && (
-									<>
-										{" · "}
-										{/* 会话令牌上传、人批准之后发布的（#496）。前端没有会话页，这里只写一句，不再链出去。 */}
-										<span className="text-fg-2">{VIA_SESSION}</span>
-									</>
-								)}
 							</TableCell>
 							<TableCell width="fit" className="font-mono text-xs text-fg-2">
 								{formatBytes(v.size)}

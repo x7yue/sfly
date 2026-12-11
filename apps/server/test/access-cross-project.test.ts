@@ -7,8 +7,8 @@
 // 没有任何变化。同一个请求用项目乙自己的凭据发一遍作对照：没有被访问检查拒绝（测试看错误说明认出访问检查的 404）。
 //
 // 每个接口、每种凭据都从路由清单和 test/support/credentials.ts 生成：新加接口自动进来，新加一种凭据在 ATTACKERS 里登记一次。
-import { httpContract, orPending, RESOURCE_KINDS, type RouteDef } from "@sfly/schema";
 // 任务凭据、Agent 凭据的签发在 #492，这里直接写库。
+import { httpContract, RESOURCE_KINDS, type RouteDef } from "@sfly/schema";
 import Fastify from "fastify";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -460,9 +460,7 @@ describe("新加接口自动覆盖", () => {
 		resource: { kind: "scenario", target: { params: "id" } },
 		client: false,
 		key: ["fake", "create"],
-		// 改一个已有场景的写：会话令牌越出勾选时变成待批准的操作（#496），要声明 approvable、响应写成 orPending。
-		approvable: "scenario",
-		response: orPending(z.object({})),
+		response: z.object({}),
 	} as unknown as RouteDef;
 	const fakeRules = {
 		pathKinds: {

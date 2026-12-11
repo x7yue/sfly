@@ -1,4 +1,4 @@
-import { type AdminActionView, APPROVABLE_KIND_LABELS } from "@sfly/schema";
+import type { AdminActionView } from "@sfly/schema";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { MemberText, UntrustedText } from "#/components/untrusted-text";
@@ -15,16 +15,6 @@ const SCENARIO_SETTING_LABEL = {
 	run_notification: "运行通知",
 	focus_items: "关注项",
 } as const;
-
-/** 处理之后待批准的操作的状态：批准的写执行的结果。 */
-const DECIDED_STATUS: Partial<
-	Record<Extract<Done, { kind: "pending_operation_decided" }>["status"], string>
-> = {
-	succeeded: "，执行成功",
-	failed: "，执行失败",
-	executing: "，正在执行",
-	void: "，已作废",
-};
 
 /**
  * 「平台管理员的操作」里「做了什么」的一句话（#1089、#1119）：写下时算好的种类和对象。成员写的名字（项目名、场景名、预设名、
@@ -291,16 +281,5 @@ export function DoneText({ project, done }: { project: string; done: Done }): Re
 					在{session(done.title)}下登记了会话构建{" "}
 					<span className="font-mono">
 						<MemberText field="package.name" text={done.name} /> {login(done.version)}
-					</span>
-				</>
-			);
-		case "pending_operation_decided":
-			return (
-				<>
-					{done.approved ? "批准了" : "拒绝了"}
-					{session(done.title)}的一条待批准的操作（
-					{APPROVABLE_KIND_LABELS[done.operation]}）{done.approved && DECIDED_STATUS[done.status]}
-				</>
-			);
 	}
 }

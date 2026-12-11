@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { ParamType, STORED_NODE_KINDS } from "../orchestration-document.js";
-import { orPending } from "../pending-operations.js";
 import { CurrentAction } from "./actions.js";
 import { ClockOffsetView } from "./clock-offset.js";
 import { download, endpoint, stream, Timestamp } from "./contract.js";
@@ -459,8 +458,7 @@ export const runsApi = {
 				secret_refs: z.record(z.string(), z.string()).optional(),
 			})
 			.default({ params: {} }),
-		approvable: "agent",
-		response: orPending(RunView),
+		response: RunView,
 	}),
 	/**
 	 * 一次尝试的输入和输出的全文（打码之后）：运行视图里被省略的那些在这里取（每一次尝试的，不只是最后一次；节点层被省略的
@@ -502,8 +500,7 @@ export const runsApi = {
 		client: true,
 		key: ["runs", "cancel"],
 		params: IdParams,
-		approvable: "cancel_run",
-		response: orPending(RunView),
+		response: RunView,
 	}),
 	/**
 	 * 运行的实时推送（SSE）：连上时和运行或任何节点的状态变化时推送完整的运行视图（`run`），

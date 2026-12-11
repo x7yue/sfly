@@ -37,11 +37,6 @@ export interface TriggerRejection {
 	code: string;
 	message: string;
 	details?: unknown;
-	/**
-	 * 会话令牌用了没勾选的 Agent（`agent_not_granted`）、可以批准时（#496）：要放开的 Agent 的名字。路由据此把请求存成待批准的操作；
-	 * 名字取自 secret 参数的值时没有（不能批准）。
-	 */
-	approvableAgents?: string[];
 	/** 预检因为版本冲突（`package_version_in_use`）阻断时，要记下的拒绝（不进响应，`engine.ts` 的 trigger 写进库）。 */
 	versionConflicts?: VersionConflict[];
 }
@@ -83,25 +78,6 @@ const NO_PRESET: AdmittedTrigger["runPreset"] = {
 	presetName: null,
 	presetParams: null,
 };
-
-/**
- * 用了没勾选的 Agent：403 `agent_not_granted`，可以批准时带上要放开的 Agent（#496）。可以批准的还要都是项目里的 Agent：
- * 会话能勾选的只有这些（`lockGrantTargets`），批准放开的不超出能勾选的范围；别的项目的、不存在的照旧 403。
- */
-async function notGrantedRejection(
-	tx: Tx,
-	project: ProjectId,
-	refusal: { message: string; agents: string[]; approvable?: string[] },
-): Promise<TriggerRejection> {
-	const rejection = reject(403, AGENT_NOT_GRANTED, refusal.message, { agents: refusal.agents });
-	if (refusal.approvable === undefined) return rejection;
-	const known = await tx
-		.select({ name: agents.name })
-		.from(agents)
-		.where(and(eq(agents.projectId, project), inArray(agents.name, refusal.approvable)));
-	if (known.length !== refusal.approvable.length) return rejection;
-	return { ...rejection, approvableAgents: refusal.approvable };
-}
 
 function reject(
 	status: TriggerRejection["status"],
@@ -266,53 +242,6 @@ export function createTriggerAdmission(checks: {
 			);
 		if (!version) return reject(400, "no_version", "orchestration has no saved version");
 
-		// 会话触发的运行只能用会话勾选了的 Agent（#495，granted-agents.ts）：节点派发到的、「Agent」类型的输入里写死的有不在勾选里的
-		// 就拒绝。这是权限，不是场景写错了，先于预检判断；引用入口参数的等参数的值定下来再查（下面）。
-		const granted = request.grantedAgents ?? null;
-		const nodeTypes =
-			granted === null
-				? new Map()
-				: await nodeTypesOf(tx, orchestration.projectId, version.document, version.sessionId);
-		const staticUses = staticAgentUses(version.document, nodeTypes);
-		const staticRefusal = notGranted(staticUses, granted);
-		if (staticRefusal) {
-			const rejection = await notGrantedRejection(tx, orchestration.projectId, staticRefusal);
-			if (rejection.approvableAgents === undefined) return rejection;
-		}
-		// 静态的缺项可以批准时（#496）先不返回：同一次触发里引用入口参数选出的 Agent 要等参数定下来才知道，两部分合在一起才是
-		// 要批准放开的完整名单（下面按参数值查勾选时合并）。中间别的原因拒绝时（预检、参数……）照旧报静态的缺项，权限先于这些，
-		// 也不存成待批准的操作：请求批准了也做不成。
-		const admitted = await admitAfterStatic(
-			tx,
-			orchestrationId,
-			request,
-			orchestration,
-			version,
-			nodeTypes,
-			granted,
-			staticUses,
-			budget,
-		);
-		if (staticRefusal && !admitted.ok && admitted.code !== AGENT_NOT_GRANTED) {
-			return reject(403, AGENT_NOT_GRANTED, staticRefusal.message, {
-				agents: staticRefusal.agents,
-			});
-		}
-		return admitted;
-	};
-
-	/** 静态的 Agent 检查之后的准入；`staticUses` 和按参数值选出的 Agent 合在一起查勾选。 */
-	async function admitAfterStatic(
-		tx: Tx,
-		orchestrationId: string,
-		request: TriggerRequest,
-		orchestration: typeof orchestrations.$inferSelect,
-		version: typeof orchestrationVersions.$inferSelect,
-		nodeTypes: Parameters<typeof staticAgentUses>[1],
-		granted: readonly string[] | null,
-		staticUses: readonly AgentUse[],
-		budget: ResolveBudget,
-	): Promise<AdmittedTrigger | TriggerRejection> {
 		const problems = [
 			...(await checks.preflight(tx, orchestration.projectId, version.document)),
 			...(await secretRefUnknownProblems(tx, orchestration.projectId, version.document)),

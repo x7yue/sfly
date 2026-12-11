@@ -6,7 +6,6 @@ import {
 	type Access,
 	type AccessRequest,
 	type AccessResult,
-	approvable,
 	denied,
 	notFound,
 	PUBLIC_WRITE_DENIED,
@@ -94,9 +93,6 @@ export async function checkScoped(
 					: principal.tokenName,
 		loginId: principal.kind === "login" ? principal.loginId : null,
 		tokenId: principal.kind === "login" ? null : principal.tokenId,
-		// 批准执行（#496）也记会话：由此产生的记录「经」记会话，成果清单按它列。
-		sessionId:
-			principal.kind === "session" || principal.kind === "approval" ? principal.sessionId : null,
 		adminActionId: null,
 		project,
 		role,
@@ -111,16 +107,6 @@ export async function checkScoped(
 		return denied(403, "forbidden", "没有人和程序（令牌、登录）能调用这个接口：它只给 Agent 凭据");
 	}
 	if (!scopes.includes(needed)) {
-		// 会话令牌的范围里没有「发布」（SESSION_TOKEN_SCOPES）：发起人本人此刻有「发布」、接口可以批准（上传正式版本）时，
-		// 不拒绝，存成待批准的操作（#496），等有「发布」的人批准。发起人自己也没有「发布」的照旧 403。
-		) {
-			return approvable(
-				route,
-				"publish",
-				access,
-				"会话令牌不能直接发布正式版本：要有「发布」范围的人批准",
-			);
-		}
 		return denied(
 			403,
 			"forbidden",
@@ -131,17 +117,6 @@ export async function checkScoped(
 	// 别的凭据一律拒绝：项目令牌没有用户；以后新种类的凭据默认也不行。
 	if (writeNeedsPerson(route) && principal.kind !== "login" && principal.kind !== "personal") {
 	// （读会话、事件、登记和列出会话构建），路径里的会话不是令牌所属的会话时拒绝。读也拦：同一个项目里别的会话的对话和会话构建
-		// 待批准的操作（越出勾选时等人批准，而不是直接拒绝）在 #496。
-		const target = route.resource.target;
-		// 定位到一个场景的写（路径参数是场景 ID）：改场景、挂在场景下的运行预设和关注项、归档、复制、触发。
-		const scenarioParam =
-				// 可以批准（#496）：发起人此刻有「编辑」（上面的范围检查已经是令牌和他的角色的交集），存成待批准的操作。
-				return approvable(
-					route,
-				// 可以批准（#496）：发起人此刻有「运行」（上面的范围检查已经是令牌和他的角色的交集），存成待批准的操作。
-				return approvable(route, "cancel_run", access, "会话令牌只能取消这个会话自己触发的运行");
-			}
-		}
 		// 说明按「是什么凭据」写准：项目令牌是服务账号。
 		return denied(403, "forbidden", "项目令牌不能做这件事：它只有人能做（登录的用户或个人令牌）");
 	}
@@ -165,5 +140,3 @@ export async function checkScoped(
 	}
 	return { ok: true, access };
 }
-
-export type { Memo };

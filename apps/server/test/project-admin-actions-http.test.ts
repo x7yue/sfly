@@ -564,66 +564,14 @@ describe("平台管理员的操作记录", () => {
 		);
 	});
 
-	it("做了什么（#1119）：会话的建、改「联调时可以使用项目密钥」、改勾选、登记会话构建、说话、停止、结束，批准和拒绝待批准的操作，都写明是哪个会话；和原来一样的写（幂等成功）不算做了什么", async () => {
-		const { headers: root } = await outsiderAdmin(accounts, "default", "root9");
-		const step = async (method: string, path: string, status: number, body?: unknown) => {
-			clock.advance(1000);
-			const res = await call(method, path, root, body);
-			expect(res.status, JSON.stringify(res.body)).toBe(status);
 		await step("POST", `${at}/grants/add`, 200, item);
 		clock.advance(1000);
 		const build = `1.0.0+${sessionBuildTag(session)}.1`;
 		const registered = await plane().fetch(`${at}/builds`, {
-		clock.advance(1000);
-		await step("POST", `${at}/messages`, 200, { text: "把联调用的场景跑一遍" });
-		await step("POST", `${at}/stop`, 200);
-		await step("POST", `${at}/stop`, 200); // 已经空闲，没有可停的
-		await step("POST", `${at}/end`, 200);
-		await step("POST", `${at}/end`, 200); // 已经结束了
-
-		// 编辑者的会话令牌越权保存场景：待批准的操作，平台管理员批准一条、拒绝一条。
-		const editorId = await accounts.user("default_editor");
 				scopes: ["read", "run", "edit", "session_build"],
 			}),
-		);
-		const pending = async (base: number) => {
-			});
-			expect(res.status, JSON.stringify(res.body)).toBe(202);
-			return (res.body as { pending_operation: { id: string } }).pending_operation.id;
-		};
-		const first = await pending(0);
-		await step("POST", `/sessions/${asked}/operations/${first}/approve`, 200);
-		const second = await pending(1);
-		await vi.waitFor(async () => {
-			// 批准之后控制面以批准人（平台管理员）的身份重放原请求：那也是靠他的权限做的写，另记一条，写明存出的版本。
-			// 它和批准那一条是同一个时刻（时钟不走），两条的先后按随机的 ID：先拿出来单独核对。
-			const recorded = await actions("default", root);
-			const replay = [
-				"POST /orchestrations/:id/versions",
-				201,
-				{ kind: "scenario_version_saved", scenario_id: scenario, name: "联调用的", version: 1 },
-			];
 					201,
 					{ kind: "session_build_registered", ...mine, name: "probe-session", version: build },
-				[
-					"POST /sessions/:id/operations/:operation/approve",
-					200,
-					{
-						kind: "pending_operation_decided",
-						...theirs,
-						approved: true,
-						operation: "scenario",
-						status: "succeeded",
-					{
-						kind: "pending_operation_decided",
-						...theirs,
-						approved: false,
-						operation: "scenario",
-						status: "rejected",
-					},
-				],
-			]);
-		});
 	it("以前记下的、没有「做了什么」的行照常读出：资源的类别是旧文本（会话），`done` 为空", async () => {
 		await accounts.project("legacy");
 		const rootId = await accounts.user("root11", { admin: true });

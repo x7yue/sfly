@@ -8,7 +8,6 @@ import {
 	StoredOrchestrationDocumentView,
 } from "../orchestration-document.js";
 import { ChartDeclaration } from "../package-metadata.js";
-import { orPending } from "../pending-operations.js";
 import { isQueueTimeout, queueTimeoutMessage } from "../queue-timeout.js";
 import { removedFieldsMessage, removedFieldsWithContent } from "../removed-document-fields.js";
 import { removedNodesIn, removedNodesMessage } from "../removed-nodes.js";
@@ -598,8 +597,7 @@ export const orchestrationsApi = {
 						code: "base_version_required",
 						message: "base_version is required (use 0 for the first version)",
 					},
-		approvable: "scenario",
-		response: orPending(SavedVersionView),
+		response: SavedVersionView,
 	}),
 	/**
 	 * 检查一份场景文档，不保存（#424）：返回的错误和警告与用同样的请求体保存时完全一样（同一段校验），
@@ -702,17 +700,14 @@ export const orchestrationsApi = {
 						message: "base_version is required (use 0 for the first version)",
 					}
 				: undefined,
-		approvable: "scenario",
-		response: orPending(
-			SavedVersionView.extend({
-				/** 和保存时相同的警告，每条带 `existing`：改动之前（base_version 里）就有（见 CheckedWarningView）。 */
-				warnings: z.array(CheckedWarningView),
-				/** 这组操作造成的差异：从 base_version 到新版本。 */
-				diff: DocumentDiffView,
-				/** true：这组操作没有改动，没有存出新版本，返回的是当前版本（状态码 200）；存出了新版本时没有这个字段。 */
-				unchanged: z.literal(true).optional(),
-			}),
-		),
+		response: SavedVersionView.extend({
+			/** 和保存时相同的警告，每条带 `existing`：改动之前（base_version 里）就有（见 CheckedWarningView）。 */
+			warnings: z.array(CheckedWarningView),
+			/** 这组操作造成的差异：从 base_version 到新版本。 */
+			diff: DocumentDiffView,
+			/** true：这组操作没有改动，没有存出新版本，返回的是当前版本（状态码 200）；存出了新版本时没有这个字段。 */
+			unchanged: z.literal(true).optional(),
+		}),
 	}),
 	/**
 	 * 检查一组局部编辑，不保存（#470）：和 edit 走同一段代码，返回同样的错误；200 时是 VersionCheckView：
@@ -780,8 +775,7 @@ export const orchestrationsApi = {
 		client: true,
 		key: ["orchestrations", "restore-version"],
 		params: VersionParams,
-		approvable: "scenario",
-		response: orPending(SavedVersionView),
+		response: SavedVersionView,
 	}),
 	/**
 	 * 新建场景（自带入口节点：还没有版本时编辑起点是只含入口节点的初始文档）。
@@ -856,16 +850,13 @@ export const orchestrationsApi = {
 				? { code: "invalid_request", message: runNotificationTriggerRemovedMessage }
 				: undefined;
 		},
-		approvable: "scenario",
-		response: orPending(
-			OrchestrationView.extend({
-				/**
-				 * 修改以后的运行通知设置的问题，只提示、不阻止保存（#501）：要发给的机器人不是这个项目里登记的时，
-				 * 一条 `run_notification_bot_not_registered`。触发前的预检在 `warnings` 里给同一条，不阻断触发。
-				 */
-				warnings: z.array(z.object({ code: z.string(), message: z.string() })),
-			}),
-		),
+		response: OrchestrationView.extend({
+			/**
+			 * 修改以后的运行通知设置的问题，只提示、不阻止保存（#501）：要发给的机器人不是这个项目里登记的时，
+			 * 一条 `run_notification_bot_not_registered`。触发前的预检在 `warnings` 里给同一条，不阻断触发。
+			 */
+			warnings: z.array(z.object({ code: z.string(), message: z.string() })),
+		}),
 	}),
 	/**
 	 * 复制场景并取新名字：说明、运行通知设置、运行预设（值和对项目密钥的引用）和关注项（包括已经失效的）一起复制，
@@ -913,8 +904,7 @@ export const orchestrationsApi = {
 		client: true,
 		key: ["orchestrations", "unarchive"],
 		params: IdParams,
-		approvable: "scenario",
-		response: orPending(OrchestrationView),
+		response: OrchestrationView,
 	}),
 };
 

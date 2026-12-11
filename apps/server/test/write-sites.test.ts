@@ -39,7 +39,6 @@ const REGISTRY: Record<string, [number, Kind]> = {
 	"orchestrations/orchestration-store.ts": [5, "request"],
 	"packages/package-repository.ts": [2, "request"],
 	"packages/session-builds.ts": [1, "noWait"],
-	"pending-operations/pending-operations.ts": [4, "request"],
 	"presets/preset-store.ts": [2, "request"],
 	"projects/project-members.ts": [2, "request"],
 	"retention/retention.ts": [3, "background"],
@@ -78,11 +77,6 @@ const REQUEST_SITES: Record<string, Site> = {
 	"orchestrations/orchestration-store.ts::update": "own",
 	"packages/package-repository.ts::rejectEquivalentVersion": { callers: "rejectEquivalentVersion" },
 	"packages/package-repository.ts::rejectNameAcrossPublic": { callers: "rejectNameAcrossPublic" },
-	"pending-operations/pending-operations.ts::#submit": "own",
-	"pending-operations/pending-operations.ts::#finish": {
-		unbounded: "原动作已经生效，结果必须记下",
-	},
-	"pending-operations/pending-operations.ts::#lockPending": { callers: "#lockPending" },
 	"presets/preset-store.ts::findPreset": { callers: "findPreset", only: /lock:\s*true/ },
 	"presets/preset-store.ts::lockedHead": { callers: "lockedHead" },
 	"projects/project-members.ts::rename": "own",
@@ -412,9 +406,7 @@ describe("取得独占的地方都登记过", () => {
 		const unbounded = Object.entries(REQUEST_SITES).filter(
 			([, site]) => typeof site === "object" && "unbounded" in site,
 		);
-		expect(unbounded.map(([key]) => key)).toEqual([
-			"pending-operations/pending-operations.ts::#finish",
-		]);
+		expect(unbounded.map(([key]) => key)).toEqual([]);
 		for (const [key, places] of lockSites(filesOfKind("request"))) {
 			if (REQUEST_SITES[key] === undefined || typeof REQUEST_SITES[key] === "string") continue;
 			if (!("unbounded" in (REQUEST_SITES[key] as object))) continue;

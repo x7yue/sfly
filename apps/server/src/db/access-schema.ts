@@ -1,13 +1,10 @@
-// 令牌、会话授权的场景、Agent、飞书机器人，和待批准的操作（db/schema.ts 汇总所有表）。
-import type { ApprovableKind, OperationSummary, PendingOperationStatus } from "@sfly/schema";
+// 令牌（db/schema.ts 汇总所有表）。
 import { sql } from "drizzle-orm";
-import {
-	bigint,
-	check,
-	foreignKey,
-	index,
+import { check, index, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
 import type { ProjectId } from "../projects/project-id.js";
 
+import { agentCredentials } from "./agent-schema.js";
+import { timestamptz } from "./columns.js";
 import { projects, users } from "./identity-schema.js";
 
 /**
@@ -77,82 +74,6 @@ export const apiTokens = pgTable(
 			sql`(${t.kind} = 'personal' and ${t.userId} is not null and ${t.taskId} is null)
 				or (${t.kind} = 'project' and ${t.projectId} is not null and ${t.userId} is null and ${t.taskId} is null)
 				or (${t.kind} = 'task' and ${t.projectId} is not null and ${t.taskId} is not null and ${t.userId} is null)`,
-		),
-	],
-);
-
-/**
- * 待批准的操作（#496，ADR 0029「助手会话」）：会话令牌越权、可以批准的写请求，存成一条等人批准；批准后控制面以批准人的身份把原请求
- * 重新走一遍同一条路由（`src/pending-operations/`），结果记在这里。状态只往前走（`pending → executing → succeeded | failed`，
- * `pending → rejected | expired | void`），每次转移都是带「前一个状态」条件的更新，两个人同时批准只有一个生效。
- * 同一个会话里待批准的请求不重复（`request_hash` 的部分唯一索引）；每个会话待批准的不超过 `PENDING_OPERATIONS_PER_SESSION` 条。
- */
-export const pendingOperations = pgTable(
-	"pending_operations",
-	{
-		id: uuid("id").primaryKey(),
-		projectId: text("project_id")
-			.notNull()
-			.references(() => users.id),
-		/** 可以批准的哪一种（`APPROVABLE_KINDS`）。 */
-		kind: text("kind").$type<ApprovableKind>().notNull(),
-		/** 原请求：方法、实际的路径（含查询参数）。 */
-		method: text("method").notNull(),
-		path: text("path").notNull(),
-		/**
-		 * JSON 请求体的密文（没有请求体为空）：请求里可能带着 secret 的原值（业务层还没检查），所以和项目密钥一样用钥匙文件加密
-		 * （`secrets/seal.ts`，附加数据是 `pending_operations:<id>`），库里没有明文。
-		 */
-		bodySealed: bytea("body_sealed"),
-		/** 接口的路径模板（`POST /orchestrations/:id/versions`）和路径参数：批准执行的票据只认这个接口和这些参数。 */
-		route: text("route").notNull(),
-		params: jsonb("params").$type<Record<string, string>>().notNull(),
-		/**
-		 * 上传的归档的大小（字节）：发布正式版本（`publish`）的请求体不进库，按流写在数据目录的 `pending-operations/<id>.sflypkg`
-		 * （`pending-operations/archives.ts`），批准后原样当请求体重放；其余种类为空。
-		 */
-		archiveSize: bigint("archive_size", { mode: "number" }),
-		/**
-		 * 请求的摘要（`pending-operations/summary.ts`，契约的 `OperationSummary` 去掉 `none`）：存的时候按接口算好；只写改了哪里，
-		 * 不含参数、输入、设置的值，可以明文存、原样返回。为空是这类操作没有摘要，或者是有摘要之前存下的。
-		 */
-		summary: jsonb("summary").$type<Exclude<OperationSummary, { state: "none" }>>(),
-		/**
-		 * 「用没勾选的 Agent」（`kind = 'agent'`）要放开的 Agent 的名字：批准后重放的触发在会话的勾选之外只多用这几台。名字不是取自
-		 * secret 参数的值（那样的不能批准），可以明文存。其余种类为空。
-		 */
-		approvedAgents: text("approved_agents").array(),
-		requestHash: text("request_hash").notNull(),
-		/** 为什么越权（访问检查当时的说法）。 */
-		reason: text("reason").notNull(),
-		status: text("status").$type<PendingOperationStatus>().notNull(),
-		createdAt: timestamptz("created_at").notNull(),
-		/** 批准或拒绝的人；会话结束、作废的为空。 */
-		decidedByUserId: uuid("decided_by_user_id").references(() => users.id),
-		decidedAt: timestamptz("decided_at"),
-		/**
-		 * 执行的结果：原请求的状态码。响应本身不存（批准的响应里原样返回一次）：存下的响应是批准那一刻的打码，之后规则变了
-		 * （参数改成 secret……）也不会再打，成了绕过此刻打码的旧副本。失败的说明在 `outcome`。
-		 */
-		resultStatus: integer("result_status"),
-		/** 失败、作废、失效的原因。 */
-		outcome: text("outcome"),
-	},
-	(t) => [
-		foreignKey({
-			name: "pending_operations_session_fk",
-		}).onDelete("cascade"),
-		uniqueIndex("pending_operations_same_request")
-			.where(sql`${t.status} = 'pending'`),
-		index("pending_operations_session").on(t.sessionId, t.createdAt),
-		index("pending_operations_project").on(t.projectId, t.createdAt),
-		check(
-			"pending_operations_kind",
-			sql`${t.kind} in ('scenario', 'cancel_run', 'agent', 'publish')`,
-		),
-		check(
-			"pending_operations_status",
-			sql`${t.status} in ('pending', 'executing', 'succeeded', 'failed', 'rejected', 'expired', 'void')`,
 		),
 	],
 );

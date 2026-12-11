@@ -90,10 +90,6 @@ export interface Publisher {
 	name: string;
 	userId: string | null;
 	token: string | null;
-	/** 经哪个会话发布（会话令牌上传、人批准之后发布的，#496）；别的为 null 或省略。 */
-	sessionId?: string | null;
-}
-
 /**
  * 按场景版本找它锁定的节点包版本时看得到哪些（#795）：正式版本，加上这个会话的会话构建（会话没有结束时）。
  * `session` 是场景版本所属的会话（`orchestration_versions.session_id`），不属于会话的版本是 null，只看得到正式版本。

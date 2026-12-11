@@ -450,30 +450,6 @@ describe("控制面的响应比清单里的 schema 多出字段", () => {
 		expect(check.extra(catalog), check.errors()).toBe(true);
 	});
 
-	it("待批准的操作（摘要）", () => {
-		const operation = {
-			id: "11111111-1111-4111-8111-111111111111",
-			project: "p",
-			session_id: "22222222-2222-4222-8222-222222222222",
-			kind: "scenario",
-			method: "PUT",
-			path: "/x",
-			reason: "r",
-			summary: { state: "computed", lines: [[{ text: "改了 " }, { member: "场景 A" }]] },
-			agents: null,
-			status: "pending",
-			requested_by: "u",
-			created_at: now,
-			decided_by: null,
-			decided_at: null,
-			result: null,
-			outcome: null,
-		};
-		const check = responseOf("GET", "/sessions/:id/operations/:operation");
-		expect(check.plain(operation), check.errors()).toBe(true);
-		expect(check.extra(operation), check.errors()).toBe(true);
-	});
-
 	it("没有放宽的 schema 会拒绝多出的字段（这个检查不是空转）", () => {
 		const closed = {
 			type: "object",

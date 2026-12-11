@@ -84,24 +84,7 @@ const TOKEN_TOUCH_INTERVAL_MS = 60_000;
 /** 登录的空闲期限，默认 12 小时（`SFLY_LOGIN_IDLE_HOURS`）。 */
 export const DEFAULT_LOGIN_IDLE_MS = 12 * 3_600_000;
 
-/**
- * 批准执行的票据（#496）：一条待批准的操作被批准之后，控制面以批准人的身份把原请求在进程内重新走一遍（Fastify 的 `inject`）时用的
- * 凭据。只在进程内由 {@link AccessGuard.issueApproval} 造出、放在内存里：随机 256 位、只能用一次、只认造它时说好的那个接口和路径参数，
- * 不进库、不发给任何人；外面的请求带来的票据认不出（401）。批准人此刻的角色在检查时照常读库（批准到执行之间被降级、移出的，
- * 按新的权限）。
- */
-export interface ApprovalGrant {
-	/** 批准人的用户 ID：票据用掉时（访问检查里）从库里重新读他此刻的样子，停用了的 401，平台管理员标记按此刻的。 */
-	route: string;
-	params: Readonly<Record<string, string>>;
-	/** 批准的是「用没勾选的 Agent」时（#496）：放开的 Agent，带进身份（`Access.approvedAgents`）。 */
-	approvedAgents?: readonly string[];
-}
-
 export class AccessGuard {
-	/** 还没用掉的批准执行票据（{@link issueApproval}）：票据 → 说好的身份和接口。 */
-	readonly #approvals = new Map<string, ApprovalGrant>();
-
 	constructor(
 		private readonly deps: {
 			store: AccessStore;
@@ -134,7 +117,6 @@ export class AccessGuard {
 		if (locator === undefined) {
 			throw new Error(`${routeKey(request.route)} 认不出项目从哪里得出（启动时应该已经拒绝）`);
 		}
-		if (request.approval !== undefined) return this.#checkApproval(request, locator);
 		// 不属于项目的接口不需要凭据，带了也不看（过期的 Cookie 不该让健康检查和下载安装脚本失败）。
 		if (locator.from === "none") return { ok: true, access: null };
 		// 写错了写法的令牌：401 并说明正确的写法（登录、初始化、状态、登出本来就不看凭据，照旧）。
@@ -162,57 +144,6 @@ export class AccessGuard {
 		const resolved = await this.#resolve(presented);
 		const result = await this.#decide(resolved, request, locator, named, publicWrite);
 		return withCookie(result, resolved, request, this.#idleMs);
-	}
-
-	/**
-	 * 造一张批准执行的票据（#496，{@link ApprovalGrant}）：控制面重放原请求时放进请求里（`x-sfly-approval` 请求头），检查时用掉。
-	 * 没用掉的（重放没走到访问检查）调用方用完之后 {@link revokeApproval}。
-	 */
-	issueApproval(grant: ApprovalGrant): string {
-		const ticket = randomBytes(32).toString("base64url");
-		this.#approvals.set(ticket, grant);
-		return ticket;
-	}
-
-	/** 去掉一张还没用掉的票据（重放结束了，不管用没用）。 */
-	revokeApproval(ticket: string): void {
-		this.#approvals.delete(ticket);
-	}
-
-	/**
-	 * 带着批准执行票据的请求：票据认得出、没用过、接口和路径参数和说好的一样，才以批准人的身份往下查（范围按批准人此刻在项目里的
-	 * 角色，和他自己发这个请求一样）；否则 401，不看别的凭据。票据查过就作废，不论结果。
-	 */
-	async #checkApproval(request: AccessRequest, locator: ProjectLocator): Promise<AccessResult> {
-		const grant = this.#approvals.get(request.approval ?? "");
-		if (grant === undefined) return denied(401, "unauthorized", "批准执行的凭据无效");
-		this.#approvals.delete(request.approval ?? "");
-		const sameParams =
-			Object.keys(grant.params).length ===
-				Object.values(request.params).filter((v) => v !== undefined).length &&
-			Object.entries(grant.params).every(([key, value]) => request.params[key] === value);
-		if (grant.route !== routeKey(request.route) || !sameParams || locator.from === "none") {
-			return denied(401, "unauthorized", "批准执行的凭据无效");
-		}
-		if (locator.from === "account") return denied(401, "unauthorized", "批准执行的凭据无效");
-		// 批准人此刻的样子（签票之后被停用、平台管理员标记变了，都按现在的）：项目里的角色下面照常读库。
-		const user = await this.deps.store.user(grant.userId);
-		if (user === undefined || user.disabledAt !== null) {
-			return denied(401, "unauthorized", "批准人已经被停用，批准执行的凭据无效");
-		}
-		const principal: Principal = {
-			kind: "approval",
-			user,
-			{ principal },
-			request,
-			locator,
-			named,
-			writesPublicProject(named, request.route),
-		);
-		if (result.ok && result.access !== null && grant.approvedAgents !== undefined) {
-			result.access.approvedAgents = grant.approvedAgents;
-		}
-		return result;
 	}
 
 	async #decide(

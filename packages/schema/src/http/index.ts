@@ -12,7 +12,6 @@ import { logsApi } from "./logs.js";
 import { metricsApi } from "./metrics.js";
 import { orchestrationsApi } from "./orchestrations.js";
 import { packagesApi } from "./packages.js";
-import { pendingOperationsApi } from "./pending-operations.js";
 import { presetsApi } from "./presets.js";
 import { projectsApi } from "./projects.js";
 import { runFocusApi } from "./run-focus.js";
@@ -40,7 +39,6 @@ export * from "./logs.js";
 export * from "./metrics.js";
 export * from "./orchestrations.js";
 export * from "./packages.js";
-export * from "./pending-operations.js";
 export * from "./presets.js";
 export * from "./projects.js";
 export * from "./run-focus.js";
@@ -68,7 +66,6 @@ export const httpApis = {
 	metrics: metricsApi,
 	orchestrations: orchestrationsApi,
 	packages: packagesApi,
-	pendingOperations: pendingOperationsApi,
 	presets: presetsApi,
 	projects: projectsApi,
 	runs: { ...runListApi, ...runFocusApi, ...runSummaryApi, ...runsApi },

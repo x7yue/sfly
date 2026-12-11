@@ -1,12 +1,8 @@
 // 局部编辑的节点 ID 处理。
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { openDatabase } from "../src/db/database.js";
-import { OrchestrationStore } from "../src/orchestrations/orchestration-store.js";
-import { summarize } from "../src/pending-operations/summary.js";
 import { ApiClient } from "./support/api-client.js";
 import { echo } from "./support/chains.js";
 import { publishPackage } from "./support/package-archive.js";
-import { rendered } from "./support/pending-ops-plane.js";
 import { problem } from "./support/scenario-size.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
@@ -29,17 +25,14 @@ describe("很长的节点 ID", () => {
 	let cp: TestControlPlane;
 	let api: ApiClient;
 	let id: string;
-	let opened: ReturnType<typeof openDatabase>;
 
 	beforeAll(async () => {
 		cp = await startTestControlPlane();
 		api = new ApiClient(cp);
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["out"] });
 		id = await api.orchestrationWith(document, "长 ID");
-		opened = openDatabase(cp.database.url, () => {});
 	});
 	afterAll(async () => {
-		await opened?.close();
 		await cp?.close();
 	});
 

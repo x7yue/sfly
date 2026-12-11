@@ -152,8 +152,6 @@ export const nodePackages = pgTable(
 		publishedBy: text("published_by"),
 		publishedByUserId: uuid("published_by_user_id").references(() => users.id),
 		publishedToken: text("published_token"),
-		/**
-		 * 经哪个会话发布的正式版本（#501、#496）：会话令牌上传、人批准之后发布的，记那个会话（批准执行身份上的会话）。别的发布为空。
 		 * 不是外键：正式版本一直留着，会话之后可以删掉；和 `session_id`（会话构建属于哪个会话）不是一回事。
 		/**
 		 * 会话构建（#795，`src/packages/session-builds.ts`）属于哪个会话；正式版本为空。会话构建只能被这个会话的场景版本锁定，

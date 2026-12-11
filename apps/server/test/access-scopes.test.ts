@@ -78,10 +78,6 @@ const WRITE_ROUTES: Record<string, Scope | null> = {
 	"DELETE /projects/:project/secrets/:name": "manage",
 	// 上传产物（任务，写）→ 不给人和程序：只有 Agent 凭据，限派给这台 Agent 的任务
 	"PUT /tasks/:id/artifacts/*": null,
-	// 批准、拒绝待批准的操作（会话，写，#496）：会话的写，只有人能做；处理的人要的范围由服务按这一种操作另外核对
-	// （改场景要编辑、取消运行和用 Agent 要运行、发布要发布）
-	"POST /sessions/:id/operations/:operation/approve": "edit",
-	"POST /sessions/:id/operations/:operation/reject": "edit",
 	// 登记会话构建（会话，写，creates: session_build）：会话只被读，新建的是会话构建 → 会话构建（ADR 0029 范围表，#795）
 	"POST /sessions/:id/builds": "session_build",
 };
@@ -200,9 +196,9 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 			expect(writeNeedsPerson(writeOf(kind)), kind).toBe(false);
 		}
 		// 只读不受影响。
-		// 项目密钥的设置和删除、登记工作台、改项目显示名、成员的增删改（#499）、开发 Agent 的注册和吊销、批准和拒绝待批准的操作（#496）。
 		expect(writeNeedsPerson({ effect: "read", resource: { kind: "dev_agent" } })).toBe(false);
 		// 契约里恰好是这些：项目令牌的签发和吊销、项目密钥的设置和删除、改项目显示名、成员的增删改（#499）、
+		// 开发 Agent 的注册和吊销。
 		expect(
 			httpContract
 				.filter((def) => def.effect === "write" && writeNeedsPerson(def))
@@ -216,13 +212,6 @@ describe("只有人能做的写（范围表的 humanOnly）", () => {
 			"PATCH /projects/:project",
 			"POST /projects/:project/dev-agents",
 			"POST /projects/:project/tokens",
-			"POST /sessions/:id/end",
-			"POST /sessions/:id/grants/add",
-			"POST /sessions/:id/grants/remove",
-			"POST /sessions/:id/messages",
-			"POST /sessions/:id/operations/:operation/approve",
-			"POST /sessions/:id/operations/:operation/reject",
-			"POST /sessions/:id/stop",
 			"PUT /projects/:project/members/:login_name",
 			"PUT /projects/:project/secrets/:name",
 		]);

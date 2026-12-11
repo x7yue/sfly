@@ -1,11 +1,4 @@
-import {
-	agentsApi,
-	authApi,
-	type LogChunk,
-	logsApi,
-	orchestrationsApi,
-	pendingOperationsApi,
-} from "@sfly/schema";
+import { agentsApi, authApi, type LogChunk, logsApi } from "@sfly/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, callApi } from "./api";
 import { setCurrentUser, setSessionExpiredHandler } from "./identity";
@@ -149,54 +142,5 @@ describe("请求拿到 401：登录着的人回到登录页", () => {
 			callApi(authApi.login, { body: { login_name: "root", password: "x" } }),
 		).rejects.toMatchObject({ status: 401 });
 		expect(expired).not.toHaveBeenCalled();
-	});
-});
-
-describe("待批准的操作（#496）：按状态码认，不按字段", () => {
-	const operation = {
-		id: "7b0f3a52-6f0e-4c1a-9a51-2d8e6c4b1f90",
-		project: "default",
-		session_id: "0c9d6b0a-2f4e-4a53-9e6b-7d1f3a5c8e21",
-		kind: "scenario",
-		method: "POST",
-		path: "/orchestrations/x/versions",
-		reason: "没勾选",
-		summary: { state: "none" },
-		agents: null,
-		status: "succeeded",
-		requested_by: "小编",
-		created_at: "2026-11-30T00:00:00.000Z",
-		decided_by: "小审",
-		decided_at: "2026-11-30T00:01:00.000Z",
-		result: { status: 201 },
-		outcome: null,
-	};
-
-	it("批准的 200 带着 pending_operation：照常返回，不当成「等人批准」", async () => {
-		vi.stubGlobal("fetch", async () =>
-			Response.json({ pending_operation: operation, response: { number: 2 } }),
-		);
-		const decided = await callApi(pendingOperationsApi.approve, {
-			params: { id: operation.session_id, operation: operation.id },
-		});
-		expect(decided.pending_operation.status).toBe("succeeded");
-	});
-
-	it("可以批准的接口回 202：当作出错，不当成原来的响应", async () => {
-		vi.stubGlobal("fetch", async () =>
-			Response.json(
-				{
-					pending_operation: { ...operation, status: "pending", result: null },
-					message: "等人批准",
-				},
-				{ status: 202 },
-			),
-		);
-		await expect(
-			callApi(orchestrationsApi.saveVersion, {
-				params: { id: "x" },
-				body: { base_version: 1, document: { nodes: [], edges: [] } as never },
-			}),
-		).rejects.toThrow("待批准");
 	});
 });

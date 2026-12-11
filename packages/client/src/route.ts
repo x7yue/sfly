@@ -13,11 +13,6 @@ export interface RouteRef {
 	readonly kind?: "endpoint" | "stream" | "download";
 	/** 下载成功时响应的 content-type，作为请求的 accept。 */
 	readonly contentType?: string;
-	/**
-	 * 会话令牌越权时可能变成待批准的操作（#496）的接口：契约里的 `approvable`。只有这样的接口回 202，响应才是待批准的操作
-	 * （{@link isPendingOperation}）。
-	 */
-	readonly approvable?: string;
 }
 
 /** 契约里的请求：路径参数、查询参数和 JSON 请求体。 */

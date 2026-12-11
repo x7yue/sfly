@@ -53,8 +53,7 @@ const MALFORMED_AUTHORIZATION_MESSAGE =
 /** 解析出的凭据：有用户的（登录、个人令牌）、项目令牌、Agent 凭据、任务凭据；共享令牌单独一种。 */
 type Principal =
 	| {
-			/** `approval`：批准执行（#496），用户是批准人，`sessionId` 是操作所在的会话，没有令牌的范围和限定（`limit` 是操作的项目）。 */
-			kind: "login" | "personal" | "session" | "approval";
+			kind: "login" | "personal";
 			user: StoredUser;
 			/** 登录的 ID（`logins.id`）；令牌没有。 */
 			loginId: string | null;

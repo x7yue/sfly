@@ -13,6 +13,4 @@ export interface Actor {
 	via: string | null;
 	userId: string | null;
 	token: string | null;
-	/** 批准执行（#496）时批准放开的 Agent：触发的运行在会话的勾选之外只多用这几台；其余请求没有。 */
-	approvedAgents?: readonly string[];
 }

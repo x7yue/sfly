@@ -201,11 +201,6 @@ export class Engine implements AgentSessionHandler {
 	trigger(orchestrationId: string, request: TriggerRequest, actor: Actor): Promise<TriggerOutcome> {
 		const budget = triggerBudget(this.deps.hooks?.newTriggerBudget);
 		return this.#event(async (step) => {
-			// 批准了「用没勾选的 Agent」的（#496）：在会话的勾选之外只多放开批准的那几台，secret、机器人仍按会话。
-			const granted =
-				sessionGranted === null || actor.approvedAgents === undefined
-					? sessionGranted
-					: [...new Set([...sessionGranted, ...actor.approvedAgents])].sort();
 			const admitted = await this.deps.admitTrigger(step.tx, orchestrationId, request, budget);
 			if (!admitted.ok) {
 				// 版本冲突的拒绝要计数（#449）：这一步没有别的写入，提交的只有这几行。

@@ -13,8 +13,6 @@ export interface SweepIds {
 	run: string;
 	task: string;
 	preset: string;
-	/** 这个会话的一条待批准的操作（#496）；不给时填一个不存在的 ID（读到 404）。 */
-	operation?: string;
 }
 
 /** 路径参数填什么：看路径的前缀和参数名；没见过的组合直接报错，新接口要在这里补上取值。 */
@@ -28,8 +26,6 @@ const fillPath = (path: string, ids: SweepIds) =>
 		}
 		const others: Record<string, string> = {
 			presetId: ids.preset,
-			// 待批准的操作（#496）：没给真实的就是一个不存在的 ID，读到 404。
-			operation: ids.operation ?? "00000000-0000-4000-8000-000000000000",
 			number: "1",
 			a: "1",
 			b: "1",

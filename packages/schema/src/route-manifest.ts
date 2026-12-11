@@ -14,7 +14,6 @@ import {
 	DECLARATION_RULES,
 	type DeclarationRules,
 } from "./http/declarations.js";
-import type { ApprovableKind } from "./pending-operations.js";
 
 /**
  * 路由清单：从 HTTP 契约导出的接口列表（方法、路径、key、种类、说明、只读还是有副作用、作用在哪类资源上，
@@ -63,11 +62,6 @@ interface RouteManifestEntry {
 	creates?: ResourceKind;
 	/** 让 `resource` 定位到的资源（或它的一部分）不再可用：删除、归档。 */
 	removes?: true;
-	/**
-	 * 会话令牌越权时可以变成待批准的操作（#496）：是哪一种（契约的 `approvable`）。只有这样的接口回 HTTP 202，
-	 * 响应才是待批准的操作；没有这个字段的接口回 202 不算。
-	 */
-	approvable?: ApprovableKind;
 	/** 下载成功时的 content-type。 */
 	content_type?: string;
 	params?: Record<string, unknown>;
@@ -97,8 +91,6 @@ const DESCRIPTION =
 	"upload 是具体的那一个在上传的内容里；global 是平台自身；self 是发起请求的用户自己，只用于账号）；" +
 	"有 creates 的接口新建一个这类资源，这时 resource 定位到的资源只被读、写落在新建出来的资源上；" +
 	"有 removes 的接口让 resource 定位到的资源（或它的一部分）不再可用（删除、归档）。" +
-	"有 approvable 的接口用会话令牌越权时可以变成待批准的操作（取值是哪一种）：这时控制面不执行，回 HTTP 202 " +
-	"{pending_operation, message}；只有这样的接口回 202 才是待批准的操作，按状态码认，不看响应体的字段。" +
 	"params、query、body 是请求的 JSON Schema（draft 2020-12，按输入方向导出）；" +
 	"query 的值在 URL 里总是文本，integer、number、boolean 表示文本要能解析成它。" +
 	"response 是成功响应体的 JSON Schema（按输出方向导出，控制面以后可以加字段，所以对象不是封闭的），" +
@@ -229,7 +221,6 @@ export function buildRouteManifest(
 		};
 		if (def.creates !== undefined) entry.creates = def.creates;
 		if (def.removes !== undefined) entry.removes = def.removes;
-		if ("approvable" in def && def.approvable !== undefined) entry.approvable = def.approvable;
 		if ("contentType" in def) entry.content_type = def.contentType;
 		/** 字段说明：zod 的 `.describe()` 已经在里面，没有的用契约源码里字段上的注释（`docs`）。 */
 		const annotated = <T extends Record<string, unknown>>(json: T, part: RouteDocPart): T => {

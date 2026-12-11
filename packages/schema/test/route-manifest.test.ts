@@ -40,20 +40,6 @@ describe("路由清单里每个接口的声明和响应", () => {
 		});
 	});
 
-	it("契约里声明了 approvable 的接口在清单里带着它，别的接口不带（命令行按它认 202 的待批准的操作，#496）", () => {
-		const declared = httpContract.flatMap((def) =>
-			"approvable" in def && def.approvable !== undefined
-				? [`${def.method} ${def.path} ${def.approvable}`]
-				: [],
-		);
-		expect(declared.length).toBeGreaterThan(0);
-		expect(
-			manifest.routes.flatMap((entry) =>
-				"approvable" in entry ? [`${entry.method} ${entry.path} ${entry.approvable}`] : [],
-			),
-		).toEqual(declared);
-	});
-
 	it("资源类别有中文名，清单里用到的类别都在里面", () => {
 		expect(manifest.resource_kinds).toEqual(RESOURCE_KIND_LABELS);
 		for (const entry of manifest.routes) {

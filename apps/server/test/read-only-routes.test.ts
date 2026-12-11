@@ -100,8 +100,6 @@ interface Fixture {
 
 interface Seeded {
 	fixtures: Record<FixtureKey, Fixture>;
-	/** 这个会话的一条待批准的操作（#496）。 */
-	operationId: string;
 	presetId: string;
 	botName: string;
 	docSlug: string;
@@ -947,23 +945,10 @@ async function seed(cp: TestControlPlane): Promise<{ seeded: Seeded; agent: Fake
 		expect(agents[0]?.queued_tasks).toHaveLength(1);
 	});
 
-	// 这个会话的一条待批准的操作（#496），用没勾选的 Agent、已经批准、执行完：列表和单条都有内容，`agents` 不空（直接写库：
-	// 产品里要会话令牌越权再有人批准）。
-	const operationId = randomUUID();
-	const db = new pg.Client({ connectionString: cp.database.url });
-	await db.connect();
 	// 平台管理员的操作记录（#499、#1119）：记录页的列表和「做了什么」里的数组非空。
 	const admin = new pg.Client({ connectionString: cp.database.url });
 	await admin.connect();
 	try {
-		await db.query(
-			`insert into pending_operations (id, project_id, session_id, requested_by_user_id, kind, method, path, route,
-				params, request_hash, reason, approved_agents, summary, status, created_at, decided_by_user_id, decided_at, result_status)
-			select $1, s.project_id, s.id, u.id, 'agent', 'POST', '/orchestrations/x/runs',
-				'POST /orchestrations/:id/runs', '{"id": "x"}', 'h', '没勾选', '{agent-b}', '{"state": "computed", "lines": [[{"text": "触发场景「"}, {"member": "x"}, {"text": "」"}]]}', 'succeeded', now(), u.id, now(), 201
-			from sessions s, (select id from users order by created_at limit 1) u where s.id = $2`,
-			[operationId, sessionId],
-		);
 		await seedAdminActions(admin, checked);
 	} finally {
 		await db.end();
