@@ -1883,6 +1883,11 @@ export interface PreflightAgent {
 	/** 场景的默认 Agent。 */
 	default: boolean;
 	status: "online" | "offline" | "unknown";
+	/**
+	 * 停用这台 Agent 的时间（停用的 Agent 状态是 offline，但它不是掉线；#781）；没有停用、或者还没有注册过时为 null。
+	 * 场景列表的芯片按它把状态词写成「已停用」，和 Agent 页一致。
+	 */
+	disabled_at: Timestamp | null;
 	/** 这次连接发出 Welcome 的控制面时间；已准备好、不在线或没有注册过时为 null（任务派发要等 Agent 准备好）。 */
 	preparing_since: Timestamp | null;
 }
@@ -2071,6 +2076,11 @@ export interface ReferencedAgent {
 	/** 场景的默认 Agent。 */
 	default: boolean;
 	status: "online" | "offline" | "unknown";
+	/**
+	 * 停用这台 Agent 的时间（停用的 Agent 状态是 offline，但它不是掉线；#781）；没有停用、或者还没有注册过时为 null。
+	 * 场景列表的芯片按它把状态词写成「已停用」，和 Agent 页一致。
+	 */
+	disabled_at: Timestamp | null;
 }
 
 /**

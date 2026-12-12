@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	acceptsTasks,
 	agentCounts,
+	agentOptionText,
 	agentStatusView,
 	authNotice,
 	isDisabled,
@@ -45,6 +46,29 @@ describe("已停用的 Agent（#492）", () => {
 		);
 		expect(agentStatusView({ ...agent, disabled_at: DISABLED }).label).toBe("已停用");
 		expect(agentStatusView({ ...agent, status: "offline" }).label).toBe("离线");
+	});
+
+	it("选 Agent 的下拉里也写「已停用」，名字后面接状态和槽位（#781）", () => {
+		const agent = {
+			...base,
+			info: {
+				agent_version: "0.1.0",
+				os: "linux",
+				arch: "x86_64",
+				slots: 4,
+				installed_packages: [],
+			},
+			install: null,
+			update: { state: "none", remaining_tasks: 0, reason: "" },
+			running_tasks: [{}, {}],
+		} as unknown as AgentView;
+		expect(agentOptionText({ ...agent, status: "offline", disabled_at: DISABLED }, true)).toBe(
+			"已停用 · 2/4 槽位",
+		);
+		expect(agentOptionText({ ...agent, status: "offline", disabled_at: DISABLED }, false)).toBe(
+			"已停用",
+		);
+		expect(agentOptionText({ ...agent, status: "offline" }, true)).toBe("离线 · 2/4 槽位");
 	});
 });
 

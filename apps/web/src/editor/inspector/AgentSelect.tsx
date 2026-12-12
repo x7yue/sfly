@@ -1,6 +1,5 @@
 import type { AgentView } from "@sfly/schema";
-import { usedSlots } from "#/agents/agent-status";
-import { AGENT_STATUS_LABEL } from "#/lib/copy";
+import { agentOptionText } from "#/agents/agent-status";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import type { FieldControl } from "./fields";
@@ -37,8 +36,7 @@ export function AgentSelect({
 			<NativeSelectOption value="">{emptyLabel}</NativeSelectOption>
 			{agents.map((a) => (
 				<NativeSelectOption key={a.name} value={a.name}>
-					{untrustedPlain(a.name)} · {AGENT_STATUS_LABEL[a.status]}
-					{slots && ` · ${usedSlots(a)}/${a.info.slots} 槽位`}
+					{untrustedPlain(a.name)} · {agentOptionText(a, slots)}
 				</NativeSelectOption>
 			))}
 			{value && !names.includes(value) && (

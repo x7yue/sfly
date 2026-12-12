@@ -436,6 +436,11 @@ export const ReferencedAgent = z.object({
 	/** 场景的默认 Agent。 */
 	default: z.boolean(),
 	status: z.enum(["online", "offline", "unknown"]),
+	/**
+	 * 停用这台 Agent 的时间（停用的 Agent 状态是 offline，但它不是掉线；#781）；没有停用、或者还没有注册过时为 null。
+	 * 场景列表的芯片按它把状态词写成「已停用」，和 Agent 页一致。
+	 */
+	disabled_at: Timestamp.nullable(),
 });
 
 /** 运行前检查里引用的 Agent：在线的 Agent 正在准备环境时，带上开始准备的控制面时间。 */

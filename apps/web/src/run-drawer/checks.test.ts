@@ -20,8 +20,8 @@ const passed: Preflight = {
 	warnings: [],
 	packages: { "demo-checks": "1.2.0", stub: "0.1.0" },
 	agents: [
-		{ name: "agent-a", default: true, status: "online", preparing_since: null },
-		{ name: "agent-b", default: false, status: "online", preparing_since: null },
+		{ name: "agent-a", default: true, status: "online", preparing_since: null, disabled_at: null },
+		{ name: "agent-b", default: false, status: "online", preparing_since: null, disabled_at: null },
 	],
 	presets: [],
 };
@@ -44,8 +44,20 @@ describe("触发前检查清单", () => {
 		const p: Preflight = {
 			...passed,
 			agents: [
-				{ name: "agent-a", default: true, status: "offline", preparing_since: null },
-				{ name: "agent-b", default: false, status: "online", preparing_since: null },
+				{
+					name: "agent-a",
+					default: true,
+					status: "offline",
+					preparing_since: null,
+					disabled_at: null,
+				},
+				{
+					name: "agent-b",
+					default: false,
+					status: "online",
+					preparing_since: null,
+					disabled_at: null,
+				},
 			],
 		};
 		expect(preflightChecks(p).blocked).toBe(false);
@@ -66,8 +78,15 @@ describe("触发前检查清单", () => {
 					default: true,
 					status: "online",
 					preparing_since: "2026-01-01T00:00:00Z",
+					disabled_at: null,
 				},
-				{ name: "agent-b", default: false, status: "online", preparing_since: null },
+				{
+					name: "agent-b",
+					default: false,
+					status: "online",
+					preparing_since: null,
+					disabled_at: null,
+				},
 			],
 		};
 		expect(preflightChecks(preparing).blocked).toBe(false);
@@ -83,8 +102,15 @@ describe("触发前检查清单", () => {
 					default: true,
 					status: "online",
 					preparing_since: "2026-01-01T00:00:00Z",
+					disabled_at: null,
 				},
-				{ name: "agent-b", default: false, status: "offline", preparing_since: null },
+				{
+					name: "agent-b",
+					default: false,
+					status: "offline",
+					preparing_since: null,
+					disabled_at: null,
+				},
 			],
 		};
 		expect(preflightChecks(both).blocked).toBe(false);
@@ -103,7 +129,15 @@ describe("触发前检查清单", () => {
 				{ code: "agent_not_registered", message: "Agent ghost 还没有注册过", node_id: "b" },
 				{ code: "not_supported", message: "只支持一条主链" },
 			],
-			agents: [{ name: "ghost", default: true, status: "unknown", preparing_since: null }],
+			agents: [
+				{
+					name: "ghost",
+					default: true,
+					status: "unknown",
+					preparing_since: null,
+					disabled_at: null,
+				},
+			],
 		};
 		const checks = preflightChecks(p);
 		expect(checks.blocked).toBe(true);

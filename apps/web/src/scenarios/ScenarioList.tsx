@@ -61,7 +61,13 @@ function AgentChips({
 	}
 	const offline = scenario.agents.filter((a) => a.status !== "online").length;
 	const chips = scenario.agents.map((a) => {
-		const state = a.status === "unknown" ? "未注册" : AGENT_STATUS_LABEL[a.status];
+		// 停用的写「已停用」（#781）：状态是 offline，但不是掉线，和 Agent 页、选 Agent 的下拉同一个说法。
+		const state =
+			a.status === "unknown"
+				? "未注册"
+				: a.disabled_at !== null
+					? AGENT_STATUS_LABEL.disabled
+					: AGENT_STATUS_LABEL[a.status];
 		return (
 			<span
 				key={a.name}
