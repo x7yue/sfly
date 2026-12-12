@@ -82,7 +82,15 @@ describe("运行视图", () => {
 				problems: [],
 				warnings: [],
 				packages: { stub: "1.0.0" },
-				agents: [{ name: "agent-a", default: true, status: "online", preparing_since: null }],
+				agents: [
+					{
+						name: "agent-a",
+						default: true,
+						status: "online",
+						preparing_since: null,
+						disabled_at: null,
+					},
+				],
 				presets: [],
 			});
 		});
@@ -101,8 +109,20 @@ describe("运行视图", () => {
 				`/orchestrations/${id}/preflight`,
 			);
 			expect(referenced).toEqual([
-				{ name: "agent-a", default: true, status: "online", preparing_since: null },
-				{ name: "ghost", default: false, status: "unknown", preparing_since: null },
+				{
+					name: "agent-a",
+					default: true,
+					status: "online",
+					preparing_since: null,
+					disabled_at: null,
+				},
+				{
+					name: "ghost",
+					default: false,
+					status: "unknown",
+					preparing_since: null,
+					disabled_at: null,
+				},
 			]);
 			const found = problems.map((p) => [p.code, p.node_id]);
 			expect(found).toEqual(
