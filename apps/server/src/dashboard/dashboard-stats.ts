@@ -68,7 +68,9 @@ export async function dashboardView(
 	const recentEnded = await recentEndedRuns(deps, project, windowStart, now);
 	const failedSubflows = await failedSubflowCount(db, project, windowStart, now);
 	const agents = await hub.list(project);
-	const online = agents.filter((a) => a.status === "online");
+	// 停用是管理员做的决定，不算掉线（#784）：在线、离线、停用三份互不重叠。
+	const disabled = agents.filter((a) => a.disabled_at !== null).length;
+	const online = agents.filter((a) => a.disabled_at === null && a.status === "online");
 	const chains = running.flatMap((r) => r.chains);
 	const nodes = chains.flatMap((c) => c.nodes);
 
@@ -110,7 +112,8 @@ export async function dashboardView(
 		recent_ended: recentEnded,
 		agents: {
 			online: online.length,
-			offline: agents.length - online.length,
+			offline: agents.length - online.length - disabled,
+			disabled,
 			slots: online.reduce((sum, a) => sum + a.info.slots, 0),
 			used_slots: online.reduce((sum, a) => sum + a.running_tasks.length, 0),
 		},

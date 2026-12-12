@@ -4528,6 +4528,11 @@
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991
               },
+              "disabled": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
               "slots": {
                 "type": "integer",
                 "minimum": -9007199254740991,
@@ -4542,6 +4547,7 @@
             "required": [
               "online",
               "offline",
+              "disabled",
               "slots",
               "used_slots"
             ],

@@ -143,7 +143,10 @@ export const DashboardEndedRun = z.discriminatedUnion("status", [
 
 export const DashboardAgentStats = z.object({
 	online: z.number().int(),
+	/** 不在线、也没有被停用的 Agent 数：停用是管理员做的决定，不算掉线（和 `sfly agent list` 一样分开，见 #784）。 */
 	offline: z.number().int(),
+	/** 被停用的 Agent 数；它们不连接也不参与派发（ADR 0029）。 */
+	disabled: z.number().int(),
 	/** 在线 Agent 的槽位合计与占用。 */
 	slots: z.number().int(),
 	used_slots: z.number().int(),
