@@ -692,8 +692,8 @@ export function FlowCanvas({
 					// 所以焦点环再画在最上层的 ::after 上。
 					"absolute inset-0 overflow-hidden bg-canvas-bg -outline-offset-2",
 					"after:pointer-events-none after:absolute after:inset-0 after:z-20 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring",
-					"[&_.react-flow__viewport-portal]:pointer-events-none",
-					"data-[tool=hand]:[&_.react-flow__pane]:cursor-grab data-[tool=hand]:[&_.react-flow__node]:cursor-grab",
+					String.raw`[&_.react-flow\_\_viewport-portal]:pointer-events-none`,
+					String.raw`data-[tool=hand]:[&_.react-flow\_\_pane]:cursor-grab data-[tool=hand]:[&_.react-flow\_\_node]:cursor-grab`,
 					// 框选的矩形用中性的选中色；框选结束后 React Flow 画在选中节点外面的可拖动矩形不要
 					// （它盖住框里没选中的节点；整组拖动直接拖任意一个选中的节点）。
 					// 类名里的下划线在 Tailwind 的任意值里会变成空格，要转义成 \_。
