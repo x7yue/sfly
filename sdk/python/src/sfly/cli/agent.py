@@ -59,6 +59,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "版本与控制面不一致的 Agent 不会被派新任务，它手上的任务照常跑完。"
         "刚连上、还在准备环境（准备 Python 运行环境和 SDK）的 Agent，"
         "状态写「在线（准备环境中，已 N 分 N 秒）」，这期间任务排队等它准备好；"
+        "管理员停用的 Agent 状态写「已停用」（它不连接、不参与派发），"
+        "--json 的 disabled_at 是停用时间、auth_kind 是最近一次连接用的凭据种类；"
         "--json 的 preparing_since 是开始准备环境的时间，准备好或离线时为 null。"
         "「开发包」是用 sfly dev 在这台 Agent 上加载的节点包（包名@dev）。"
         "超过 --limit 时提示还有多少台。",
@@ -90,7 +92,13 @@ def _elapsed(seconds: float) -> str:
 
 
 def _status(agent: dict[str, Any], now: datetime | None) -> str:
-    """状态列：离线、在线；在线且正在准备环境时写明已准备多久（按控制面时间，没拿到控制面时间时不写时长）。"""
+    """状态列：已停用、离线、在线；在线且正在准备环境时写明已准备多久（按控制面时间，没拿到控制面时间时不写时长）。
+
+    停用的 Agent 不连接也不参与派发（ADR 0029），和掉线的不是一回事（#784）；升级之前的控制面不给
+    `disabled_at`，这时按离线。
+    """
+    if agent.get("disabled_at") is not None:
+        return "已停用"
     if agent["status"] != "online":
         return "离线"
     since = agent["preparing_since"]
@@ -120,6 +128,8 @@ def _list(session: Session, args: argparse.Namespace) -> None:
             "address": _address(a),
             "dev_packages": [d["name"] for d in a["dev_packages"]],
             "last_seen_at": a["last_seen_at"],
+            "disabled_at": a.get("disabled_at"),
+            "auth_kind": a.get("auth_kind"),
         }
         for a in shown
     ]

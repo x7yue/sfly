@@ -615,6 +615,7 @@ describe("控制台统计", () => {
 			expect((await dashboard()).agents).toEqual({
 				online: 2,
 				offline: 1,
+				disabled: 0,
 				slots: 5,
 				used_slots: 1,
 			}),
@@ -623,6 +624,23 @@ describe("控制台统计", () => {
 			agents: object;
 		};
 		expect(raw.agents).not.toHaveProperty("list");
+	});
+
+	it("停用的 Agent 算在 disabled 里，不算离线（#784）", async () => {
+		await connect({ name: "agent-a", slots: 2 });
+		await (await connect({ name: "agent-b", slots: 3 })).disconnect();
+		const res = await api.post("/projects/default/agents/agent-b/disable", {});
+		expect(res.status).toBe(204);
+
+		await eventually(async () =>
+			expect((await dashboard()).agents).toEqual({
+				online: 1,
+				offline: 0,
+				disabled: 1,
+				slots: 2,
+				used_slots: 0,
+			}),
+		);
 	});
 });
 
