@@ -338,6 +338,8 @@ describe("sfly 只读命令 → 控制面", () => {
 				address: "10.0.0.5:9100",
 				dev_packages: ["demo-dev"],
 				last_seen_at: expect.any(String),
+				disabled_at: null,
+				auth_kind: "agent",
 			});
 			expect(agentRows[1]).toMatchObject({
 				name: "agent-b",
