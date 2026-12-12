@@ -44,16 +44,23 @@ export async function referencedAgentStatus(
 ): Promise<ReferencedAgent[]> {
 	const refs = referencedAgents(doc);
 	if (refs.length === 0) return [];
-	const status = new Map(
+	const states = new Map(
 		(
 			await agentStates(
 				db,
 				project,
 				refs.map((a) => a.name),
 			)
-		).map((a) => [a.name, a.status]),
+		).map((a) => [a.name, a]),
 	);
-	return refs.map((a) => ({ ...a, status: status.get(a.name) ?? "unknown" }));
+	return refs.map((a) => {
+		const state = states.get(a.name);
+		return {
+			...a,
+			status: state?.status ?? "unknown",
+			disabled_at: state?.disabledAt ? state.disabledAt.toISOString() : null,
+		};
+	});
 }
 
 /**
@@ -143,10 +150,10 @@ export async function listOrchestrationSummaries(
 	const agentStatus = new Map(
 		(
 			await db
-				.select({ name: agents.name, status: agents.status })
+				.select({ name: agents.name, status: agents.status, disabledAt: agents.disabledAt })
 				.from(agents)
 				.where(eq(agents.projectId, project))
-		).map((a) => [a.name, a.status]),
+		).map((a) => [a.name, a]),
 	);
 
 	const summaries = rows.map(({ orchestration, document, savedAt }): OrchestrationSummary => {
@@ -168,9 +175,14 @@ export async function listOrchestrationSummaries(
 				edges: doc.edges.map((e) => ({ from: e.from, to: e.to, kind: e.kind })),
 			},
 			default_agent: doc.default_agent ?? null,
-			agents: referencedAgents(doc).map(
-				(a): ReferencedAgent => ({ ...a, status: agentStatus.get(a.name) ?? "unknown" }),
-			),
+			agents: referencedAgents(doc).map((a): ReferencedAgent => {
+				const state = agentStatus.get(a.name);
+				return {
+					...a,
+					status: state?.status ?? "unknown",
+					disabled_at: state?.disabledAt ? state.disabledAt.toISOString() : null,
+				};
+			}),
 			last_run: lastRun,
 		};
 	});

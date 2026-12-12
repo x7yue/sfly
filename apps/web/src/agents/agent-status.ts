@@ -23,6 +23,15 @@ export function agentStatusView(agent: AgentView): StatusView {
 /** 占用的槽位数：派给这台 Agent、还没结束的任务数。 */
 export const usedSlots = (agent: Pick<AgentView, "running_tasks">) => agent.running_tasks.length;
 
+/**
+ * 选 Agent 的下拉里每一台名字后面的文字（节点、场景的 Agent，以及「Agent」类型的输入）：状态和 Agent 页同一个
+ * 函数（{@link agentStatusView}），停用的写「已停用」而不是「离线」（#781）；`slots` 时再写槽位占用。
+ */
+export function agentOptionText(agent: AgentView, slots: boolean): string {
+	const status = agentStatusView(agent).label;
+	return slots ? `${status} · ${usedSlots(agent)}/${agent.info.slots} 槽位` : status;
+}
+
 /** 在等这台 Agent 的任务数。 */
 export const queuedCount = (agent: Pick<AgentView, "queued_tasks">) => agent.queued_tasks.length;
 

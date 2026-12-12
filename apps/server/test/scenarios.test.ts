@@ -272,8 +272,8 @@ describe("场景", () => {
 				},
 				default_agent: "agent-a",
 				agents: [
-					{ name: "agent-a", default: true, status: "online" },
-					{ name: "agent-b", default: false, status: "offline" },
+					{ name: "agent-a", default: true, status: "online", disabled_at: null },
+					{ name: "agent-b", default: false, status: "offline", disabled_at: null },
 				],
 				last_run: null,
 			});
@@ -295,7 +295,23 @@ describe("场景", () => {
 
 			await api.saveVersion(fresh, single("nobody"));
 			expect((await list()).orchestrations[0]?.agents).toEqual([
-				{ name: "nobody", default: true, status: "unknown" },
+				{ name: "nobody", default: true, status: "unknown", disabled_at: null },
+			]);
+		});
+
+		it("停用的 Agent 状态还是 offline，但带上停用时间（#781）", async () => {
+			await connect({ name: "agent-a" });
+			const id = await api.createOrchestration("巡检");
+			await api.saveVersion(id, single("agent-a"));
+			await api.post("/projects/default/agents/agent-a/disable", {});
+
+			expect((await list()).orchestrations[0]?.agents).toEqual([
+				{
+					name: "agent-a",
+					default: true,
+					status: "offline",
+					disabled_at: "2026-01-01T00:00:00.000Z",
+				},
 			]);
 		});
 

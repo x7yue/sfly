@@ -69,13 +69,25 @@ describe("Agent 准备环境时的运行前检查与排队超时报错", () => {
 		const id = await api.orchestrationWith(orchestration("agent-a"));
 
 		expect(await preflightAgents(id)).toEqual([
-			{ name: "agent-a", default: true, status: "online", preparing_since: welcomedAt },
+			{
+				name: "agent-a",
+				default: true,
+				status: "online",
+				preparing_since: welcomedAt,
+				disabled_at: null,
+			},
 		]);
 
 		await agent.ready();
 		await eventually(async () =>
 			expect(await preflightAgents(id)).toEqual([
-				{ name: "agent-a", default: true, status: "online", preparing_since: null },
+				{
+					name: "agent-a",
+					default: true,
+					status: "online",
+					preparing_since: null,
+					disabled_at: null,
+				},
 			]),
 		);
 	});
