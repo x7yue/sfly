@@ -3,9 +3,9 @@ import { cn } from "cn";
 import { useMemo } from "react";
 import { nodeStatusView, StatusDot } from "#/components/status";
 import { MemberText, UntrustedParts } from "#/components/untrusted-text";
-import { hiddenSeriesLabel, MONITOR_VIEW_LABEL, viewInParts } from "#/lib/copy";
+import { hiddenSeriesLabel, MESSAGE, MONITOR_VIEW_LABEL, viewInParts } from "#/lib/copy";
 import { fixed } from "#/lib/untrusted-text";
-import { attemptWindow } from "#/monitor/charts";
+import { attemptWindow, pointsOutsideAttempt, timeRangeText } from "#/monitor/charts";
 import { Button } from "@/components/ui/button";
 import { AnomalyNote } from "./AnomalyNote";
 import { FocusPlot } from "./FocusPlot";
@@ -46,10 +46,23 @@ export function FocusChart({
 	located?: boolean;
 }) {
 	const { started_at, ended_at } = item.source;
+	const now = Date.parse(generatedAt);
 	const axis = useMemo(
-		() => attemptWindow({ started_at, ended_at }, Date.parse(generatedAt)),
-		[started_at, ended_at, generatedAt],
+		() => attemptWindow({ started_at, ended_at }, now),
+		[started_at, ended_at, now],
 	);
+	// 点都在这次尝试的时段之外：多半是 Agent 的时间换算有偏差（#845，和运行监控详情的图表同一个判断）。
+	const outside = item.unavailable
+		? null
+		: pointsOutsideAttempt(
+				item.series.map((s) => ({
+					name: s.metric,
+					buckets: s.points.map((p) => ({ ...p, agent_time: null })),
+				})),
+				{ started_at, ended_at },
+				now,
+				item.bucket_seconds,
+			);
 	const titleId = `focus-chart-${item.position}`;
 	const state = readingState(item, generatedAt, runEnded);
 
@@ -95,7 +108,15 @@ export function FocusChart({
 					staleSince={item.stale_since}
 					height={PLOT_HEIGHT}
 					label={readingLabel(item, generatedAt, runEnded)}
-					empty={state.kind === "empty" ? state.text : null}
+					empty={
+						outside ? (
+							<span data-clock-offset className="px-3 text-center">
+								{MESSAGE.clockOffset(timeRangeText(outside, now))}
+							</span>
+						) : state.kind === "empty" ? (
+							state.text
+						) : null
+					}
 					gapText={staleText(item, generatedAt)}
 					hiddenNote={hiddenSeriesLabel.inView}
 				/>

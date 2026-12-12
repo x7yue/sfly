@@ -1,5 +1,5 @@
 import { type FocusSeries, focusSeriesName, type RunFocusItem } from "@sfly/schema";
-import { useId, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import { UntrustedText } from "#/components/untrusted-text";
 import { LIST_LABEL } from "#/lib/copy";
 import { untrustedPlain } from "#/lib/untrusted-text";
@@ -39,8 +39,8 @@ export function FocusPlot({
 	height: number;
 	/** 图的可访问名称（名称、最新值、来源节点和状态）。 */
 	label: string;
-	/** 没有值时盖在绘图区上的原因；有值时为 null。 */
-	empty: string | null;
+	/** 没有值时盖在绘图区上的原因；有值时为 null。点全在尝试时段之外时是写明时间换算可能有偏差的那段。 */
+	empty: ReactNode;
 	gapText: string | null;
 	/** 图例最后一行，说明没画出来的序列怎么看到：写法由调用的地方选（`hiddenSeriesLabel`）。 */
 	hiddenNote: (count: number) => string;
@@ -144,7 +144,7 @@ export function FocusPlot({
 						})}
 					</svg>
 				)}
-				{empty !== null && (
+				{empty != null && (
 					<span className="absolute inset-0 grid place-items-center pb-5 pl-11 text-xs text-fg-3">
 						{empty}
 					</span>
