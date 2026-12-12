@@ -30,7 +30,8 @@ import {
 } from "#/lib/copy";
 import { untrustedPlain } from "#/lib/untrusted-text";
 import { useNow } from "#/lib/use-now";
-import { attemptWindow } from "#/monitor/charts";
+import { attemptWindow, chartLines, pointsOutsideAttempt, timeRangeText } from "#/monitor/charts";
+import type { TimeRange } from "#/monitor/timeline-model";
 import { seriesQuery } from "#/monitor/use-run-metrics";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -157,6 +158,16 @@ export function NodeCharts({
 				{charts.map((row, i) => {
 					const result = results[i];
 					const titleId = `${headingId}-${i}`;
+					// 点都在最新一次尝试的时段之外：多半是 Agent 的时间换算有偏差（#845，和运行监控详情的图表同一个判断）。
+					const outside =
+						row.declared && attempt
+							? pointsOutsideAttempt(
+									chartLines(chartMetrics(row.declared), entry.metrics, result?.data?.series),
+									attempt,
+									now,
+									result?.data?.bucket_seconds ?? 1,
+								)
+							: null;
 					return (
 						<li key={row.title}>
 							<article
@@ -172,6 +183,8 @@ export function NodeCharts({
 										metricOf={(name) => declaredMetric.get(name)}
 										axis={axis}
 										noData={noDataLabel(attempt ?? NOT_STARTED, node.status, runEnded)}
+										outside={outside}
+										now={now}
 										toggle={
 											<FocusToggle
 												focus={focus}
@@ -229,6 +242,8 @@ function DeclaredChart({
 	metricOf,
 	axis,
 	noData,
+	outside,
+	now,
 	toggle,
 }: {
 	titleId: string;
@@ -238,6 +253,9 @@ function DeclaredChart({
 	axis: PlotWindow | null;
 	/** 序列里一个点都没有时写什么（按这次尝试和节点的状态）。 */
 	noData: string;
+	/** 点全在这次尝试的时段之外时，数据桶的范围；否则 null。 */
+	outside: TimeRange | null;
+	now: number;
 	toggle: ReactNode;
 }) {
 	const raw = result?.data?.series ?? [];
@@ -249,7 +267,16 @@ function DeclaredChart({
 	const unit = metricOf(chart.metrics[0] ?? "")?.unit ?? "";
 	const value = { latest: latestOf(raw), metrics, unit };
 	const failed = result?.error && !result.data;
-	const empty = failed ? MESSAGE.loadFailed(TERM.metric) : value.latest === null ? noData : null;
+	const empty =
+		outside !== null ? (
+			<span data-clock-offset className="px-3 text-center">
+				{MESSAGE.clockOffset(timeRangeText(outside, now))}
+			</span>
+		) : failed ? (
+			MESSAGE.loadFailed(TERM.metric)
+		) : value.latest === null ? (
+			noData
+		) : null;
 	return (
 		<>
 			<header className="flex min-w-0 items-center gap-2">
