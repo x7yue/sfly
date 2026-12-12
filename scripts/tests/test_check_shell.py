@@ -60,6 +60,40 @@ def test_the_braced_form_works_under_both_locales(locale: str) -> None:
     assert done.stdout == "1（\n"
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        'echo "${arch^^}"',
+        'echo "${name,,}"',
+        'echo "${x@Q}"',
+        "mapfile -t lines < file",
+        "readarray -t lines < file",
+        "declare -A seen",
+        "local -A seen",
+    ],
+)
+def test_bash4_only_constructs_are_reported(line: str) -> None:
+    """macOS 自带的 bash 3.2 在这些写法上报 bad substitution（#377）。"""
+    [problem] = check_shell.own_problems("a.sh", line + "\n")
+    assert "只有 bash 4 才认" in problem and "a.sh:1:" in problem
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'echo "${arch}"',
+        'upper=$(printf "%s" "$arch" | tr "[:lower:]" "[:upper:]")',
+        'while read -r line; do echo "$line"; done < file',
+        "declare -a list",
+        "local -r name=x",
+        "# mapfile -t lines < file（注释里不查）",
+        'echo "SHA256_${upper}=$sum"',
+    ],
+)
+def test_bash3_forms_are_fine(line: str) -> None:
+    assert check_shell.own_problems("a.sh", line + "\n") == []
+
+
 def has_shellcheck() -> bool:
     if shutil.which("shellcheck"):
         return True

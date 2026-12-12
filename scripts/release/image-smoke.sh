@@ -95,7 +95,9 @@ for arch in x86_64 aarch64; do
 		fail "镜像里没有 /app/agent/$arch/sfly-agent"
 	actual=$(curl -fsS "$base/agent/binaries/$version/$arch" | sha256sum | cut -d ' ' -f 1)
 	[[ $actual == "$expected" ]] || fail "下载的 $arch Agent 与镜像里的不同"
-	contains "$(curl -fsS "$base/install.sh")" "SHA256_${arch^^}='$expected'" || fail "install.sh 里 $arch 的 sha256"
+	# 大写用 tr：${arch^^} 只有 bash 4 才认，macOS 自带的 bash 3.2 报 bad substitution（#377）。
+	upper=$(printf '%s' "$arch" | tr '[:lower:]' '[:upper:]')
+	contains "$(curl -fsS "$base/install.sh")" "SHA256_${upper}='$expected'" || fail "install.sh 里 $arch 的 sha256"
 done
 contains "$(curl -fsS "$base/install.sh")" "SFLY_VERSION='$version'" || fail "install.sh 里的版本号"
 [[ $(docker exec "$container" id -u) != 0 ]] || fail "容器以 root 运行"
