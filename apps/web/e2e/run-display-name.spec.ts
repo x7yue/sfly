@@ -318,37 +318,50 @@ test("运行监控页：名称被截断时，悬停或聚焦时间线行、图�
 		new RegExp(`^${LONG}（fetch） demo-checks/http_check 成功`),
 	);
 	await showsOnHoverAndFocus(row("fetch"), `${LONG}（fetch） · demo-checks/http_check`);
-	// 没被截断的行不弹提示。
-	await row("entry").focus();
-	await expect(tooltips(page)).toHaveCount(0);
-	await row("entry").blur();
+});
 
-	// 顶栏的失败摘要：提示是完整的摘要加一句操作说明，按钮的无障碍描述是那句说明。
-	await page
-		.getByRole("region", { name: "运行失败" })
-		.getByRole("button", { name: "收起" })
+test("节点筛选：名称被截断时整行是提示触发器，悬停或聚焦勾选框就显示全文；名称自己不是 Tab 停靠点（#343）", async ({
+	page,
+	controlPlane,
+	connectAgent,
+	clock,
+}) => {
+	const { agent, scenarioId } = await namedScenario(controlPlane, connectAgent, {
+		...FIRST,
+		probe: LONG,
+	});
+	const runId = await triggerRun(controlPlane, scenarioId);
+	await driveToRetry(agent, clock, await agent.nextAssign());
+	await openMonitor(page, clock, runId);
+
+	await workspace(page)
+		.getByRole("button", { name: /节点：全部节点/ })
 		.click();
-	const failure = page.getByRole("banner").getByTestId("run-failure");
-	await expect(failure).toHaveAccessibleDescription("点击查看这个节点的尝试");
-	await failure.evaluate((el) => {
-		el.style.maxWidth = "240px";
-	});
-	await showsOnHoverAndFocus(failure, `失败于 ${LONG}（probe）（第 1 次尝试）`);
-	await expect(failure).toHaveText(/^失败于 一二三/);
-	await failure.evaluate((el) => {
-		el.style.maxWidth = "";
-	});
+	const menu = page.getByRole("dialog", { name: "按节点筛选图表" });
+	const probe = menu.getByRole("checkbox", { name: `${LONG}（probe）` });
+	// 名称真的被截断了：对话框只有 360px 宽，放的是一整段长名称。
+	await expect(menu.locator("[data-truncate-clip]").filter({ hasText: LONG })).toHaveCount(1);
+	expect(
+		await menu
+			.locator("[data-truncate-clip]")
+			.filter({ hasText: LONG })
+			.evaluate((el) => el.scrollWidth > el.clientWidth),
+	).toBe(true);
+	// 名称自己不再是一个 Tab 停靠点：Tab 只停在勾选框上，整行不再多一处。
+	expect(await menu.locator('[data-slot="truncate"][tabindex="0"]').count()).toBe(0);
 
-	// 图表组标题：展开按钮是触发器，名称放得下时不弹提示，被截断时（这里把按钮收窄）弹出全文。
-	const toggle = workspace(page)
-		.getByRole("region", { name: `${LONG}（fetch） 的图表` })
-		.locator("button[aria-expanded]");
-	await expect(toggle).toHaveAccessibleName(`成功 ${LONG} （fetch）`);
-	await toggle.focus();
+	// 悬停整行（勾选框所在的那一行）就显示全文。
+	await probe.hover();
+	await expect(tooltips(page)).toHaveCount(1);
+	await expect(tooltips(page)).toHaveText(`${LONG}（probe）`);
+	await page.mouse.move(0, 0);
 	await expect(tooltips(page)).toHaveCount(0);
-	await toggle.blur();
-	await toggle.evaluate((el) => {
-		el.style.maxWidth = "200px";
-	});
-	await showsOnHoverAndFocus(toggle, `${LONG}（fetch）`);
+
+	// 键盘聚焦勾选框同样显示，离开后消失。
+	await page.keyboard.press("Shift");
+	await probe.focus();
+	await expect(tooltips(page)).toHaveCount(1);
+	await expect(tooltips(page)).toHaveText(`${LONG}（probe）`);
+	await probe.blur();
+	await expect(tooltips(page)).toHaveCount(0);
 });

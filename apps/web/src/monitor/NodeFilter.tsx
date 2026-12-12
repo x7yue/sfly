@@ -116,7 +116,7 @@ export function NodeFilter({
 							<fieldset
 								key={chain.id}
 								aria-label={untrustedPartsPlain(label)}
-								className="m-0 border-0 p-0 py-0.5"
+								className="m-0 min-w-0 border-0 p-0 py-0.5"
 							>
 								<Row name={label} checked={keys.every(checked)} onChange={(on) => toggle(keys, on)}>
 									<b className="font-semibold">
@@ -191,10 +191,17 @@ function Row({
 }) {
 	const id = useId();
 	return (
-		<label
-			htmlFor={id}
-			className="flex cursor-pointer items-center gap-2 rounded-sm py-1.25 pr-1.5 text-sm hover:bg-raised-2"
-			style={{ paddingLeft: indent ? 22 : 6 }}
+		// 整行是截断提示的触发器：名称被截断时，悬停或聚焦勾选框就能看到全文，名称自己不再多一个 Tab 停靠点（#343）。
+		<Truncate
+			render={
+				// biome-ignore lint/a11y/noLabelWithoutControl: 控件是 Truncate 的 children 里的 Checkbox（htmlFor 连着），biome 认不出
+				<label
+					htmlFor={id}
+					className="flex cursor-pointer items-center gap-2 rounded-sm py-1.25 pr-1.5 text-sm hover:bg-raised-2"
+					style={{ paddingLeft: indent ? 22 : 6 }}
+				/>
+			}
+			label={untrustedPartsPlain(name)}
 		>
 			<Checkbox
 				id={id}
@@ -203,7 +210,7 @@ function Row({
 				onChange={(e) => onChange(e.target.checked)}
 			/>
 			{children}
-		</label>
+		</Truncate>
 	);
 }
 
