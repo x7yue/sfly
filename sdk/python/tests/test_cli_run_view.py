@@ -121,7 +121,7 @@ def test_a_disabled_agent_says_disabled_and_for_how_long_not_offline() -> None:
         state="disabled", since="2026-01-01T00:02:50.000Z", expires_at="2026-01-01T00:11:55.000Z"
     )
     text = queue_wait_text(wait, QUEUED_AT)
-    assert text == "等 agent-a（已停用 2m10s）· 排队 3m05s · 6m55s 后超时"
+    assert text == "等 agent-a（已停用 2m10s，恢复之前不会派发）· 排队 3m05s · 6m55s 后超时"
     assert "不在线" not in text
 
 

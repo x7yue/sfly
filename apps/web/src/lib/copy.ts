@@ -612,15 +612,17 @@ export const queuedLabel = (count: number) => `${QUEUED_LABEL} ${count}`;
 
 /**
  * 排队中的节点在等什么（运行视图里排队中的尝试的 `queue_wait`）：「等 agent-a（不在线，已离线 2m 10s）· 排队 3m 05s · 6m 55s 后超时」。
- * 括号里是这台 Agent 现在的情况（被停用的写「已停用 2m 10s」）；槽位占满时再列出占着槽位的任务。后面的「排队 …」「… 后超时」「即将超时」是
+ * 括号里是这台 Agent 现在的情况（被停用的写「已停用 2m 10s，恢复之前不会派发」）；槽位占满时再列出占着槽位的任务。后面的「排队 …」「… 后超时」「即将超时」是
  * Agent 管理页排队行的写法（`agents/queue-timing.ts`）。命令行写同样的话（`sfly run show`、`sfly run start --wait`，
  * 用词由 `sdk/python/tests/test_cli_run_view.py` 检查）。
  */
 export const QUEUE_WAIT = {
 	waitingFor: "等",
-	/** 管理员停用了这台 Agent：「已停用 2m 10s」（停用了多久；和 Agent 页状态同一个词，不写「不在线」）。 */
+	/** 管理员停用了这台 Agent：「已停用 2m 10s，恢复之前不会派发」（停用了多久，以及排着的任务会一直等到恢复；和 Agent 页状态同一个词，不写「不在线」）。 */
 	disabled: (since: string | null) =>
-		since === null ? AGENT_STATUS_LABEL.disabled : `${AGENT_STATUS_LABEL.disabled} ${since}`,
+		since === null
+			? `${AGENT_STATUS_LABEL.disabled}，恢复之前不会派发`
+			: `${AGENT_STATUS_LABEL.disabled} ${since}，恢复之前不会派发`,
 	offline: (since: string | null) => (since === null ? "不在线" : `不在线，已离线 ${since}`),
 	preparing: (since: string | null) => (since === null ? "准备环境中" : `准备环境中 ${since}`),
 	versionMismatch: "版本与控制面不一致，不派新任务",

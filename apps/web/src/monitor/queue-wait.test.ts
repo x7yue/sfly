@@ -53,11 +53,11 @@ describe("排队中的节点在等什么", () => {
 			QUEUED_AT,
 			NOW,
 		);
-		expect(parts.situation).toBe("已停用 2m 10s");
+		expect(parts.situation).toBe("已停用 2m 10s，恢复之前不会派发");
 		expect(parts.timing).toBe("排队 3m 05s · 6m 55s 后超时");
 		expect(
 			queueWaitText(wait({ state: "disabled", since: "2026-01-01T00:02:50.000Z" }), QUEUED_AT, NOW),
-		).toBe("等 agent-a（已停用 2m 10s）· 排队 3m 05s");
+		).toBe("等 agent-a（已停用 2m 10s，恢复之前不会派发）· 排队 3m 05s");
 		expect(queueWaitText(wait({ state: "disabled" }), QUEUED_AT, NOW)).not.toContain("不在线");
 	});
 
