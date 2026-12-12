@@ -300,3 +300,22 @@ test("运行状态的版本文档到了：连线不被卸掉重装，已经变�
 	expect(await edge?.evaluate((el) => el.isConnected)).toBe(true);
 	expect(await edge?.evaluate((el) => getComputedStyle(el).stroke)).toBe(red);
 });
+
+test("画布的工具光标和视口门户样式真的套上了：抓手工具下节点显示抓手，视口门户不接收指针（#334）", async ({
+	page,
+	controlPlane,
+}) => {
+	const id = await createEditorScenario(controlPlane);
+	await openEditor(page, id);
+
+	// Tailwind 的任意值里下划线默认变成空格：`react-flow__viewport-portal` 要转义成 `\_` 才写得出这个类名。
+	expect(
+		await page
+			.locator(".react-flow__viewport-portal")
+			.evaluate((el) => getComputedStyle(el).pointerEvents),
+	).toBe("none");
+
+	// 抓手工具下拖节点是平移画布，光标也显示抓手（指针工具下节点能拖动，React Flow 自己写的就是抓手）。
+	await dock(page).getByRole("button", { name: "抓手" }).click();
+	expect(await nodeCard(page, "fetch").evaluate((el) => getComputedStyle(el).cursor)).toBe("grab");
+});
