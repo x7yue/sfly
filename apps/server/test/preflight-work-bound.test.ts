@@ -172,6 +172,24 @@ describe("值太大的检查（预检）", () => {
 		expect((await run(plan, 20)) / (await run(plan, 10))).toBeLessThan(3);
 		expect(await run(plan, 500)).toBeLessThanOrEqual((none / 2) * (2 + 64));
 	});
+
+	it("算完每个预设让出一次事件循环：别的定时任务插得进来（#737）", async () => {
+		const presets = 5;
+		let ticks = 0;
+		let running = true;
+		const spin = (): void => {
+			setImmediate(() => {
+				if (!running) return;
+				ticks++;
+				spin();
+			});
+		};
+		spin();
+		await run(layered(1), presets);
+		running = false;
+		// 不让出的话整个检查在一次 tick 里算完，一个回调也轮不到
+		expect(ticks).toBeGreaterThanOrEqual(presets);
+	});
 });
 
 describe("短叶子的警告", () => {

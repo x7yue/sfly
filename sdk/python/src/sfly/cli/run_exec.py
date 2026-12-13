@@ -190,7 +190,7 @@ def _start(session: Session, args: argparse.Namespace) -> int:
             raise CliError(
                 "invalid_params",
                 _invalid_params_message(error, declared),
-                next=_problems_next_step(details, scenario_id, show),
+                next=_problems_next_step(details, scenario_id, show, preset),
                 hints=error.details,
             ) from None
         raise with_next_step(error, scenario_id) from None
@@ -248,9 +248,16 @@ def _problem_lines(problem: dict[str, Any]) -> str:
     return "\n".join([f"  - {problem['code']}：{first}", *(f"    {line}" for line in rest)])
 
 
-def _problems_next_step(problems: Sequence[Any], scenario_id: str, show: str) -> str:
+def _problems_next_step(
+    problems: Sequence[Any],
+    scenario_id: str,
+    show: str,
+    preset: dict[str, Any] | None = None,
+) -> str:
     """被拒绝时「下一步」写什么：secret 参数的值合计太大（`secret_params_too_large`）时，
-    触发时改不了的值（问题带着节点，说明里写「改场景」）要改场景，其余的换一个更短的值触发；别的问题看场景。"""
+    触发时改不了的值（问题带着节点，说明里写「改场景」）要改场景；用预设触发时预设固定的值
+    在预设里改（`--param` 改不了它，会报 `preset_param_locked`），要么改预设、换一个预设，
+    要么不用预设；其余的换一个更短的值触发。别的问题看场景。"""
     too_large = [
         p for p in problems if isinstance(p, dict) and p.get("code") == "secret_params_too_large"
     ]
@@ -258,6 +265,12 @@ def _problems_next_step(problems: Sequence[Any], scenario_id: str, show: str) ->
         return show
     if any(p.get("node_id") for p in too_large):
         return f"sfly scenario pull {scenario_id}"
+    if preset is not None:
+        return (
+            f"sfly run start {scenario_id} --param <名称>=<更短的值>（不带 --preset："
+            f"预设「{preset['name']}」固定的值太大，--param 改不了它；"
+            "要保留预设就改预设里的这些值，或者换一个 secret 值更小的预设）"
+        )
     return f"sfly run start {scenario_id} --param <名称>=<更短的值>"
 
 
