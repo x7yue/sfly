@@ -10,7 +10,7 @@ use clap::{CommandFactory, Parser};
 use sfly_agent::environment::{self, EnvironmentError};
 use sfly_agent::home;
 use sfly_agent::logs::DEFAULT_TELEMETRY_QUEUE_BYTES;
-use sfly_agent::metrics::DEFAULT_METRIC_QUEUE_POINTS;
+use sfly_agent::metrics::{DEFAULT_METRIC_QUEUE_POINTS, MAX_METRIC_QUEUE_POINTS};
 use sfly_agent::peer;
 use sfly_agent::retention;
 use sfly_agent::secret::Secret;
@@ -126,7 +126,13 @@ struct Args {
     #[arg(long, env = "SFLY_LOG_QUEUE_BYTES", default_value_t = DEFAULT_TELEMETRY_QUEUE_BYTES, hide = true)]
     log_queue_bytes: usize,
     /// 与控制面断开期间最多排队的指标点数，超出后丢弃最早的点。
-    #[arg(long, env = "SFLY_METRIC_QUEUE_POINTS", default_value_t = DEFAULT_METRIC_QUEUE_POINTS, hide = true)]
+    #[arg(
+        long,
+        env = "SFLY_METRIC_QUEUE_POINTS",
+        default_value_t = DEFAULT_METRIC_QUEUE_POINTS,
+        value_parser = metric_queue_points,
+        hide = true
+    )]
     metric_queue_points: usize,
     /// 只在测试中使用：转发器每秒最多处理这么多字节的标准输出 / 标准错误 / 事件管道内容（0 = 不限制），模拟转发跟不上节点的输出。
     #[arg(long, env = "SFLY_LOG_FORWARD_RATE", default_value_t = 0, hide = true)]
@@ -382,6 +388,21 @@ fn link_from(
     }
 }
 
+/// `--metric-queue-points` / `SFLY_METRIC_QUEUE_POINTS` 的取值：至少要排一个点（`0` 等于断开期间什么都不留），
+/// 至多 [`MAX_METRIC_QUEUE_POINTS`]（再多就是拿内存换队列了，见那个常量的注释，#1227）。
+fn metric_queue_points(value: &str) -> Result<usize, String> {
+    let points: usize = value
+        .trim()
+        .parse()
+        .map_err(|_| format!("{value:?} 不是整数"))?;
+    if !(1..=MAX_METRIC_QUEUE_POINTS).contains(&points) {
+        return Err(format!(
+            "要在 1..={MAX_METRIC_QUEUE_POINTS} 之间，{value:?} 不在里面"
+        ));
+    }
+    Ok(points)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -409,5 +430,41 @@ mod tests {
         assert_eq!(link.keepalive_interval, default.keepalive_interval);
         assert_eq!(link.keepalive_timeout, default.keepalive_timeout);
         assert_eq!(link.connect_timeout, default.connect_timeout);
+    }
+
+    fn metric_queue_points(value: &str) -> Result<usize, clap::Error> {
+        Args::try_parse_from([
+            "sfly-agent",
+            "--name",
+            "probe",
+            "--metric-queue-points",
+            value,
+        ])
+        .map(|args| args.metric_queue_points)
+    }
+
+    /// 这个值不校验的话，两个极端都能把 Agent 弄坏：`0` 让每个点排进去就丢，断开期间什么都没留下；
+    /// 写到 `usize::MAX` 则是一次断开就把内存吃光（#1227）。
+    #[test]
+    fn the_metric_queue_only_takes_a_sensible_range() {
+        assert_eq!(metric_queue_points("1").unwrap(), 1);
+        assert_eq!(
+            metric_queue_points(&MAX_METRIC_QUEUE_POINTS.to_string()).unwrap(),
+            MAX_METRIC_QUEUE_POINTS
+        );
+
+        let zero = metric_queue_points("0").unwrap_err();
+        assert_eq!(zero.kind(), clap::error::ErrorKind::ValueValidation);
+        assert!(zero.to_string().contains("1..="), "至少要说出下限：{zero}");
+
+        let too_large = (MAX_METRIC_QUEUE_POINTS as u64 + 1).to_string();
+        let error = metric_queue_points(&too_large).unwrap_err();
+        assert_eq!(error.kind(), clap::error::ErrorKind::ValueValidation);
+        assert!(
+            error
+                .to_string()
+                .contains(&MAX_METRIC_QUEUE_POINTS.to_string()),
+            "至少要说出上限：{error}"
+        );
     }
 }
