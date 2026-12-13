@@ -14,7 +14,7 @@ use crate::proto::{
 use crate::time_jump;
 
 use super::channel::oversize_note;
-use super::events::EventChunk;
+use super::events::{DropTotal, EVENT_KINDS, EventChunk};
 use super::forwarder::{Forwarder, Latest, Throttle};
 use super::*;
 
@@ -464,4 +464,83 @@ async fn small_lines_still_go_out_in_batches_of_a_thousand_lines() {
         })
         .collect();
     assert_eq!(sizes, vec![1000, 1000, 500]);
+}
+
+/// 任务收尾时先是攒着的行，再是 `drop_totals` 补的几条告警。一批的行数上限对这两段都算数（#1226）：
+/// 告警会排在队尾，控制面按上限截的时候正好把它们截掉，用户就看不到「为什么有告警」。
+#[tokio::test]
+async fn the_closing_warnings_do_not_overrun_a_batch() {
+    let (mut forwarder, drain) = forwarder();
+    // 差 5 行满一批：这时一批还没满，不发出。
+    for i in 0..MAX_BATCH_LINES - 5 {
+        let mut line = full_line(i);
+        line.text = "x".into();
+        line.before.clear();
+        line.after.clear();
+        forwarder.lines(vec![line]).await;
+    }
+    // 事件管道里每一种（8 种 + 认不出的那种）都被丢弃过不止一行，收尾时各写一行合计。
+    for kind in std::iter::once(None).chain(EVENT_KINDS.iter().map(|(_, kind)| Some(*kind))) {
+        forwarder.too_long.insert(
+            kind,
+            DropTotal {
+                lines: 2,
+                largest: 70_000,
+            },
+        );
+    }
+    forwarder.drop_totals();
+    forwarder.poll(true);
+    drop(forwarder);
+    let messages = drain.await.unwrap();
+
+    let sizes: Vec<usize> = messages
+        .iter()
+        .filter_map(|m| match &m.body {
+            Some(agent_message::Body::Logs(batch)) => Some(batch.lines.len()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        sizes.iter().all(|size| *size <= MAX_BATCH_LINES),
+        "每一批都不能超过上限：{sizes:?}"
+    );
+
+    let warnings: Vec<&LogLine> = messages
+        .iter()
+        .filter_map(|m| match &m.body {
+            Some(agent_message::Body::Logs(batch)) => Some(&batch.lines),
+            _ => None,
+        })
+        .flatten()
+        .filter(|line| {
+            line.source == LogSource::Agent as i32 && line.level == LogLevel::Warn as i32
+        })
+        .collect();
+    assert_eq!(warnings.len(), EVENT_KINDS.len() + 1, "每种丢弃一行合计");
+    assert!(
+        warnings.iter().all(|line| line.text.contains("超过上限")),
+        "都是丢弃合计：{:?}",
+        warnings.iter().map(|line| &line.text).collect::<Vec<_>>()
+    );
+
+    // 编号在批与批之间连着，收尾这几条也按读到的先后排。
+    let seqs: Vec<u64> = messages
+        .iter()
+        .flat_map(|m| match &m.body {
+            Some(agent_message::Body::Logs(batch)) => &batch.lines,
+            _ => &[][..],
+        })
+        .map(|line| line.seq)
+        .collect();
+    assert_eq!(
+        seqs.len(),
+        MAX_BATCH_LINES - 5 + EVENT_KINDS.len() + 1,
+        "{}",
+        seqs.len()
+    );
+    assert!(
+        seqs.windows(2).all(|pair| pair[1] == pair[0] + 1),
+        "编号要连着"
+    );
 }
