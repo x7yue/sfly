@@ -1,5 +1,5 @@
-"""`sfly agent`：各台 Agent 的在线状态（`list`）、Agent 凭据（`credentials`）和我的开发 Agent
-（`register-dev`、`revoke-dev`）。
+"""`sfly agent`：各台 Agent 的在线状态（`list`）、Agent 凭据（`credentials`）、注销（`deregister`）
+和我的开发 Agent（`register-dev`、`revoke-dev`）。
 
 **Agent 凭据**（`sfly_agt_` 开头，按「项目 + Agent 名字」签发，ADR 0029「凭据」，#492）：
 管理员为每台 Agent 签发一个，Agent 用它连控制面、下载节点包归档、上传产物；
@@ -46,6 +46,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         help="查看平台上的 sfly Agent，管理 Agent 凭据，注册我的开发 Agent",
         description="查看控制面上注册过的 sfly Agent（list）；"
         "为 Agent 签发、列出、吊销凭据（credentials，要「管理」范围）；"
+        "注销一台 Agent（deregister，要「管理」范围）；"
         "在开发机上注册我的开发 Agent（register-dev、revoke-dev，名字由控制面生成）。"
         "默认输出精简文本，--json 输出 JSON。退出码：成功 0，命令出错 2，"
         "register-dev 没有登录凭据 5、名字已被占用 6。",
@@ -68,6 +69,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     add_limit_option(p_list)
     p_list.set_defaults(func=command(_list))
     _register_credentials(group)
+    _register_deregister(group)
     _register_dev(group)
 
 
@@ -303,6 +305,37 @@ def _revoke(session: Session, args: argparse.Namespace) -> None:
     session.out.emit(
         {"name": args.name, "id": args.id, "revoked": True},
         f"已吊销 {args.name} 的凭据 {args.id}：用它连着的连接已断开，之后它连不上来",
+    )
+
+
+# ---------------------------------------------------------------- 注销
+
+
+def _register_deregister(group: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    deregister = group.add_parser(
+        "deregister",
+        parents=[common_options()],
+        help="注销一台 Agent：断开连接、吊销凭据、释放名字（历史记录保留）",
+        description="注销名为 <名称> 的 Agent（要「管理」范围）：断开它当前的连接，"
+        "吊销它的全部 Agent 凭据，释放这个名字——之后可以换一台机器用同一个名字，"
+        "配了共享令牌的部署里也可以在共享令牌下重新登记；不带凭据的连接不能在空名字上登记，"
+        "没有共享令牌时要用新签发的凭据（credentials issue）回来。"
+        "注销前先停掉那台还会自动重连的旧机器，否则它在共享令牌下几秒内就把名字登记回去。"
+        "它手上正在跑的任务按 Agent 失联处理"
+        "（租约到期后以 agent_lost 重试）。"
+        "和停用不同：停用保留登记和凭据、随时可以恢复；注销不可恢复，"
+        "同名的下一次登记是一台新 Agent。运行记录、事件和审计不跟着消失。"
+        "已经注销、或者名字不存在时是 404（退出码 2）。",
+    )
+    deregister.add_argument("name", metavar="名称", help="Agent 的名称")
+    deregister.set_defaults(func=command(_deregister))
+
+
+def _deregister(session: Session, args: argparse.Namespace) -> None:
+    session.client.request("DELETE", session.client.in_project(f"/agents/{segment(args.name)}"))
+    session.out.emit(
+        {"name": args.name, "deregistered": True},
+        f"已注销 {args.name}：连接已断开、凭据已吊销，名字可以再用了；历史记录还留着",
     )
 
 

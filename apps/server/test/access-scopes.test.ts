@@ -59,6 +59,8 @@ const WRITE_ROUTES: Record<string, Scope | null> = {
 	"DELETE /projects/:project/agents/:name/credentials/:id": "manage",
 	"POST /projects/:project/agents/:name/disable": "manage",
 	"POST /projects/:project/agents/:name/enable": "manage",
+	// 注销 Agent（#777，Agent，写，`removes`）→ 管理（ADR 0029 末尾的「更新（#777）」）
+	"DELETE /projects/:project/agents/:name": "manage",
 	// 我的开发 Agent 的注册、吊销（开发 Agent，写）→ 编辑（只认有用户的人的凭据）
 	"POST /projects/:project/dev-agents": "edit",
 	"DELETE /projects/:project/dev-agents/:name": "edit",

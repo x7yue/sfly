@@ -12,7 +12,7 @@ import { contractRoute } from "./contract-route.js";
 import { sendError } from "./errors.js";
 
 /**
- * Agent API（契约见 @sfly/schema 的 agentsApi）：`/projects/:project/agents` 项目里全部注册过的 Agent，立即更新、凭据、停用和恢复；
+ * Agent API（契约见 @sfly/schema 的 agentsApi）：`/projects/:project/agents` 项目里全部注册过的 Agent，立即更新、凭据、停用和恢复、注销；
  * 项目从路径里取（#488）。
  */
 export function registerAgentRoutes(
@@ -89,6 +89,13 @@ export function registerAgentRoutes(
 		await noteAdminDone(raw.access, () =>
 			result === "ok" ? { kind: "agent_enabled", agent: params.name } : undefined,
 		);
+		return reply.code(204).send();
+	});
+	// ---- 注销：断开连接、吊销凭据、释放名字；不可恢复，历史记录保留 ----
+	contractRoute(app, agentsApi.deregister, async ({ params }, reply, raw) => {
+		const result = await hub.deregister(pathProject(params), params.name);
+		if (result === "not_found") return sendError(reply, 404, "not_found", "没有这台 Agent");
+		await noteAdminDone(raw.access, () => ({ kind: "agent_deregistered", agent: params.name }));
 		return reply.code(204).send();
 	});
 	// ---- 我的开发 Agent：名字由控制面生成，只认有用户的人的凭据（访问检查保证），要「编辑」范围 ----

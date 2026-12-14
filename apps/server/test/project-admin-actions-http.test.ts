@@ -714,7 +714,7 @@ describe("平台管理员的操作记录：Agent", () => {
 		await cp?.close();
 	});
 
-	it("做了什么（#1119）：签发、吊销 Agent 凭据，立即更新，停用、恢复 Agent，注册、吊销开发 Agent，都写明是哪台；和原来一样的写不算做了什么", async () => {
+	it("做了什么（#1119）：签发、吊销 Agent 凭据，立即更新，停用、恢复、注销 Agent，注册、吊销开发 Agent，都写明是哪台；和原来一样的写不算做了什么", async () => {
 		const rootId = await accounts.user("root10", { admin: true });
 		const root = bearer(await accounts.personalToken(rootId));
 		const step = async (method: string, path: string, status: number, body?: unknown) => {
@@ -745,6 +745,9 @@ describe("平台管理员的操作记录：Agent", () => {
 		await step("POST", "/projects/default/agents/agent-old/disable", 204);
 		await step("POST", "/projects/default/agents/agent-old/enable", 204);
 		await step("POST", "/projects/default/agents/agent-old/enable", 204);
+		// 注销不可恢复：做成了一次记一条；名字已经不在了，再注销一次是 404，没有「做了什么」。
+		await step("DELETE", "/projects/default/agents/agent-old", 204);
+		await step("DELETE", "/projects/default/agents/agent-old", 404);
 		const dev = (await step("POST", "/projects/default/dev-agents", 201, { host: "laptop" })) as {
 			name: string;
 		};
@@ -778,6 +781,12 @@ describe("平台管理员的操作记录：Agent", () => {
 					{ kind: "agent_enabled", agent: "agent-old" },
 				],
 				["POST /projects/:project/agents/:name/enable", 204, null],
+				[
+					"DELETE /projects/:project/agents/:name",
+					204,
+					{ kind: "agent_deregistered", agent: "agent-old" },
+				],
+				["DELETE /projects/:project/agents/:name", 404, null],
 				[
 					"POST /projects/:project/dev-agents",
 					201,

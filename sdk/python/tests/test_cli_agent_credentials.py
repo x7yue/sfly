@@ -36,6 +36,8 @@ class FakeControlPlane:
         self.dev_error: tuple[int, str, str] | None = None
         # 非空时 POST /projects/:project/agents/:name/credentials 回这个错误。
         self.issue_error: tuple[int, str, str] | None = None
+        # 非空时 DELETE /projects/:project/agents/:name 回这个错误。
+        self.deregister_error: tuple[int, str, str] | None = None
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -116,6 +118,11 @@ class FakeControlPlane:
                 if re.fullmatch(
                     r"/projects/default/agents/[^/]+/credentials/[^/]+", self.path
                 ) or re.fullmatch(r"/projects/default/dev-agents/[^/]+", self.path):
+                    return self._send(204)
+                if re.fullmatch(r"/projects/default/agents/[^/]+", self.path):
+                    if outer.deregister_error:
+                        status, code, message = outer.deregister_error
+                        return self._send(status, {"error": {"code": code, "message": message}})
                     return self._send(204)
                 self._send(404, {"error": {"code": "not_found", "message": "没有这个接口"}})
 
@@ -283,6 +290,36 @@ class TestListAndRevoke:
             logged_in.requests[-1]["path"]
             == "/projects/default/agents/worker%201/credentials/a%2Fb%3Fc%20d"
         )
+
+
+class TestDeregister:
+    def test_deregister_deletes_that_agent_and_says_the_name_is_free(
+        self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code, out, err = run(capsys, "agent", "deregister", "worker-1")
+        assert code == 0, err
+        request = logged_in.requests[-1]
+        assert (request["method"], request["path"]) == (
+            "DELETE",
+            "/projects/default/agents/worker-1",
+        )
+        assert "已注销 worker-1" in out and "历史记录还留着" in out
+
+    def test_json_and_the_name_is_encoded_in_the_path(
+        self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code, out, err = run(capsys, "agent", "deregister", "worker 1", "--json")
+        assert code == 0, err
+        assert json.loads(out) == {"name": "worker 1", "deregistered": True}
+        assert logged_in.requests[-1]["path"] == "/projects/default/agents/worker%201"
+
+    def test_already_deregistered_or_missing_is_exit_code_2(
+        self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        logged_in.deregister_error = (404, "not_found", "没有这台 Agent")
+        code, out, err = run(capsys, "agent", "deregister", "nobody")
+        assert code == 2 and out == ""
+        assert "没有这台 Agent" in err
 
 
 class TestRegisterDev:

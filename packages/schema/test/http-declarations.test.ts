@@ -105,6 +105,7 @@ describe("契约里全部接口的声明", () => {
 		expect(removing.sort()).toEqual([
 			"DELETE /account/tokens/:id",
 			"DELETE /orchestrations/:id/presets/:presetId",
+			"DELETE /projects/:project/agents/:name",
 			"DELETE /projects/:project/agents/:name/credentials/:id",
 			"DELETE /projects/:project/dev-agents/:name",
 			"DELETE /projects/:project/feishu-bots/:name",

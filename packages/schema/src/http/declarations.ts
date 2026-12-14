@@ -56,7 +56,7 @@ export const PATH_KINDS: Readonly<Record<string, PathKind>> = {
 	},
 	"/projects/:project/agents": {
 		kind: "agent",
-		why: "Agent 列表、立即更新、凭据的签发和吊销、停用和恢复：路径里的 :name 是 Agent 名称",
+		why: "Agent 列表、立即更新、凭据的签发和吊销、停用和恢复、注销：路径里的 :name 是 Agent 名称",
 	},
 	"/projects/:project/dev-agents": {
 		kind: "dev_agent",

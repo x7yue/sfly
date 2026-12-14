@@ -43,6 +43,7 @@ export const ADMIN_DONE_BY_ROUTE = {
 	"DELETE /projects/:project/agents/:name/credentials/:id": ["agent_credential_revoked"],
 	"POST /projects/:project/agents/:name/disable": ["agent_disabled"],
 	"POST /projects/:project/agents/:name/enable": ["agent_enabled"],
+	"DELETE /projects/:project/agents/:name": ["agent_deregistered"],
 	"POST /projects/:project/dev-agents": ["dev_agent_registered"],
 	"DELETE /projects/:project/dev-agents/:name": ["dev_agent_revoked"],
 	// 飞书机器人、节点包
