@@ -847,10 +847,10 @@ describe("值是对象或数组的 json 类型 secret 参数", () => {
 			await eventually(async () => expect((await api.run(runId)).status).toBe("failed"));
 			const run = await parsedRun(api, runId);
 			expect(run.params).toEqual({ cfg: MASK, big: MASK, rate: MASK });
-			const text = JSON.stringify(run);
-			for (const leak of ["1e-05", "9.876543210987654e+19", "98765432109876540000", "0.00001"]) {
+			// 同上：运行视图里到处是随机 uuid，`{36}` 位的十六进制片段会撞上 "1e-05"，先摘掉标识再查值
+			const text = JSON.stringify(run).replace(/[0-9a-f-]{36}/gi, "<id>");
+			for (const leak of ["1e-05", "9.876543210987654e+19", "98765432109876540000", "0.00001"])
 				expect(text, `运行视图里不能出现 ${leak}`).not.toContain(leak);
-			}
 			expect(run.chains[0]?.nodes[1]?.outputs).toEqual({ cfg: MASK, big: MASK, rate: MASK });
 			// 失败信息里同样的写法：和日志里同一个口径
 			expect(run.chains[0]?.nodes[2]?.error?.message).toBe(masked.join("; "));
