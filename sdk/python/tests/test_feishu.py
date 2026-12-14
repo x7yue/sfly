@@ -48,9 +48,13 @@ def body_bytes(body: Any) -> int:
     return len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 
-def test_the_case_file_has_content_and_a_20_kb_limit() -> None:
+def test_the_case_file_has_content_and_the_assembly_budget() -> None:
     assert len(CASES) > 10
-    assert FILE["limit_bytes"] == 20 * 1024
+    # 组装按 20 KB 扣掉签名余量的预算：
+    # 线上上限仍是 20 KB，79 字节留给投递时加的时间戳和签名（#478）。
+    assert feishu.BODY_LIMIT_BYTES == 20 * 1024
+    assert feishu.BODY_BUDGET_BYTES == feishu.BODY_LIMIT_BYTES - feishu.SIGNATURE_BYTES
+    assert FILE["limit_bytes"] == feishu.BODY_BUDGET_BYTES
 
 
 @pytest.mark.parametrize("case", [c for _, c in CASES], ids=[name for name, _ in CASES])
@@ -67,9 +71,9 @@ def test_card_passes_the_shared_cases(case: dict[str, Any]) -> None:
     assert body_bytes(body) <= FILE["limit_bytes"]
 
 
-def test_the_text_case_file_has_content_and_a_20_kb_limit() -> None:
+def test_the_text_case_file_has_content_and_the_assembly_budget() -> None:
     assert len(TEXT_FILE["cases"]) > 10
-    assert TEXT_FILE["limit_bytes"] == 20 * 1024
+    assert TEXT_FILE["limit_bytes"] == feishu.BODY_BUDGET_BYTES
 
 
 @pytest.mark.parametrize(
@@ -84,9 +88,9 @@ def test_text_message_passes_the_shared_cases(case: dict[str, Any]) -> None:
     assert body_bytes(body) <= TEXT_FILE["limit_bytes"]
 
 
-def test_the_raw_case_file_has_content_and_a_20_kb_limit() -> None:
+def test_the_raw_case_file_has_content_and_the_assembly_budget() -> None:
     assert len(RAW_FILE["cases"]) > 20
-    assert RAW_FILE["limit_bytes"] == 20 * 1024
+    assert RAW_FILE["limit_bytes"] == feishu.BODY_BUDGET_BYTES
     assert list(feishu.MSG_TYPES) == RAW_FILE["msg_types"]
 
 
@@ -96,7 +100,8 @@ def test_the_raw_case_file_has_content_and_a_20_kb_limit() -> None:
     ids=[case["name"] for case in RAW_FILE["cases"]],
 )
 def test_raw_message_problem_passes_the_shared_cases(case: dict[str, Any]) -> None:
-    value = expand(case["input"])["value"]
+    given = expand(case["input"])
+    value = given["value"]
     expected = expand(case["expected"])
     # 合格时没有原因（原样发出的就是 value 本身）；不合格时原因逐字相等。
     assert feishu.raw_message_problem(value) == expected.get("problem")
