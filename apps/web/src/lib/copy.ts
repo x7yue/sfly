@@ -429,8 +429,9 @@ export const AGENT_ADMIN = {
  */
 export const AGENT_CREDENTIAL = {
 	state: { active: "有效", revoked: "已吊销" },
-	/** 签发之后弹窗里的提示：系统剪贴板页面清不掉。 */
-	clipboardNote: "粘贴完之后请再复制点别的内容：系统剪贴板里的这一份，页面清不掉。",
+	/** 签发之后弹窗里的提示：系统剪贴板页面清不掉；保留复制历史的工具会另外存一份。 */
+	clipboardNote:
+		"粘贴完之后请再复制点别的内容：系统剪贴板里的这一份，页面清不掉。Windows 的 Win+V、剪贴板管理器这类保留复制历史的工具，还要用它自己的「清空」删掉。",
 	install: {
 		title: "装到一台新机器上",
 		intro:

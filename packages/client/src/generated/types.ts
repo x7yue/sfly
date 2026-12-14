@@ -439,6 +439,13 @@ export interface CatalogNode {
 	attempts: CatalogAttempt[];
 }
 
+/** 一个链实例的参数全文（`GET /runs/:id/chains/:chain/params`）：同运行视图里的 `params`，不省略；打码的规矩也和视图一样。 */
+export interface ChainParamsView {
+	/** 链实例 ID（运行视图里 `chains[].id`）。 */
+	chain_instance_id: string;
+	params: Record<string, unknown>;
+}
+
 /** 链实例：主链（depth 0）或由异步任务节点派发的子流程实例。 */
 export interface ChainRunView {
 	id: string;
@@ -451,7 +458,18 @@ export interface ChainRunView {
 	async_node_id: string | null;
 	depth: number;
 	status: RunStatus;
+	/**
+	 * 这个链实例的参数（已打码）。**内容被省略时是空对象**（单独一份大于 `RUN_VIEW_IO_VALUE_LIMIT_BYTES`，
+	 * 或者整份视图的合计已经用完 `RUN_VIEW_IO_TOTAL_LIMIT_BYTES`）：判断是不是被省略了只看 `params_omitted_bytes`，
+	 * 不要假定「空对象就是没有参数」。契约只增不改，所以被省略时给空对象而不是 null。
+	 */
 	params: Record<string, unknown>;
+	/**
+	 * 参数被省略时，存着的大小（打码之前的字节数）**向上取整到 KiB（1024 的倍数）**，不给精确值（理由同
+	 * `inputs_omitted_bytes`）。**只在内容被省略时不是 null**（内容内联着、或者本来就没有参数时都是 null）。
+	 * 全文用 `GET /runs/:id/chains/:chain/params` 取。
+	 */
+	params_omitted_bytes: number | null;
 	started_at: Timestamp;
 	ended_at: Timestamp | null;
 	/** 这条链上的节点，按链上的顺序。 */

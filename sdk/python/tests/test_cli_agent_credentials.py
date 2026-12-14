@@ -36,6 +36,8 @@ class FakeControlPlane:
         self.dev_error: tuple[int, str, str] | None = None
         # 非空时 POST /projects/:project/agents/:name/credentials 回这个错误。
         self.issue_error: tuple[int, str, str] | None = None
+        # 非空时 DELETE /projects/:project/agents/:name 回这个错误。
+        self.deregister_error: tuple[int, str, str] | None = None
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -116,6 +118,11 @@ class FakeControlPlane:
                 if re.fullmatch(
                     r"/projects/default/agents/[^/]+/credentials/[^/]+", self.path
                 ) or re.fullmatch(r"/projects/default/dev-agents/[^/]+", self.path):
+                    return self._send(204)
+                if re.fullmatch(r"/projects/default/agents/[^/]+", self.path):
+                    if outer.deregister_error:
+                        status, code, message = outer.deregister_error
+                        return self._send(status, {"error": {"code": code, "message": message}})
                     return self._send(204)
                 self._send(404, {"error": {"code": "not_found", "message": "没有这个接口"}})
 
@@ -218,6 +225,102 @@ class TestIssue:
         )
         assert "--name '测试 机'" in out
 
+    def test_a_name_starting_with_an_equals_sign_is_quoted_in_the_printed_command(
+        self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # zsh 默认开 EQUALS，词首的 `=ls` 会展开成 /bin/ls：引号不能省（#791）。
+        # 这一条是回归用例：把 _quote 里的 `not value.startswith("=")` 去掉，它先红。
+        code, out, _ = run(capsys, "agent", "credentials", "issue", "=ls")
+        assert code == 0
+        assert logged_in.requests[0]["path"] == "/projects/default/agents/%3Dls/credentials"
+        assert "--name '=ls'" in out
+        # 中间的 = 不用引号（名称 a=b 交给 shell 是安全的），只认词首。
+        code, out, _ = run(capsys, "agent", "credentials", "issue", "a=b")
+        assert code == 0
+        assert "--name a=b" in out
+
+    def test_a_name_outside_the_safe_set_is_always_quoted(
+        self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # 这一组钉住 `_quote` 的安全字符集本身，不只是 `=`：把它放宽（例如把 `*` 加进去）
+        # 这一条先红。现实里漏掉的后果：名字不加引号交给 shell，`a*b` 被 glob 展开成文件列表
+        # （或 zsh 报 no matches），安装命令把 Agent 装成别的名字或直接失败。
+        for name in [
+            "a*b",
+            "a?b",
+            "$x",
+            "${x}",
+            "a[bc]",
+            "a{b,c}",
+            "~",
+            "a b",
+            "a#b",
+            "a!b",
+            "a&b",
+            "a|b",
+            "a>b",
+            "a<b",
+            "a(b)",
+        ]:
+            code, out, err = run(capsys, "agent", "credentials", "issue", name)
+            assert code == 0, (name, err)
+            assert f"--name '{name}'" in out, name
+            logged_in.requests.clear()
+        # 反过来：字符集里的字符原样写，别把安全集收得过窄。
+        for name in ["worker-1", "a_b", "a@b", "a:b", "a.b", "a/b", "a=b"]:
+            code, out, err = run(capsys, "agent", "credentials", "issue", name)
+            assert code == 0, (name, err)
+            assert f"--name {name})" in out, name
+            logged_in.requests.clear()
+
+    def test_a_name_with_edge_whitespace_is_refused_before_any_request(
+        self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # Agent 读 agent.env 时会去掉两侧空白：签出来也永远连不上，和控制面、控制台一起拒（#791）。
+        for name in [" a", "a ", " a ", "a ", "　a"]:
+            code, out, err = run(capsys, "agent", "credentials", "issue", name)
+            assert code == 2, name
+            assert out == "", name
+            assert "首尾不能有空白" in err and "agent.env" in err, name
+        assert logged_in.requests == [], "没有发请求"
+        # 名称中间的空白是名称的一部分，照旧签发。
+        code, _out, err = run(capsys, "agent", "credentials", "issue", "a b")
+        assert code == 0, err
+        assert logged_in.requests[0]["path"] == "/projects/default/agents/a%20b/credentials"
+
+    def test_a_name_with_edge_quotes_is_refused_before_any_request(
+        self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # Agent 读 agent.env 时会把成对的首尾引号剥掉（`''` 还会变成空值丢掉）：签出来也永远连不上，
+        # 和控制面、控制台一起拒（#791）。
+        for name in ["'abc'", '"abc"', "'", '"', "''", '""', "'a", "a'", '"a', 'a"']:
+            code, out, err = run(capsys, "agent", "credentials", "issue", name)
+            assert code == 2, name
+            assert out == "", name
+            assert "首尾不能是引号" in err and "agent.env" in err, name
+        assert logged_in.requests == [], "没有发请求"
+        # 中间的引号是名称的一部分，照旧签发。
+        code, _out, err = run(capsys, "agent", "credentials", "issue", "a'b")
+        assert code == 0, err
+        assert logged_in.requests[0]["path"] == "/projects/default/agents/a%27b/credentials"
+
+    def test_a_name_that_is_a_dot_segment_or_only_invisible_characters_is_refused(
+        self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # 和控制面签发接口、控制台同一个先后（#791）：先看不见的字符，再 `.`/`..`，
+        # 再首尾空白和引号。
+        # 纯空白的名称报「没有看得见的字符」，不是「首尾不能有空白」。
+        code, out, err = run(capsys, "agent", "credentials", "issue", "   ")
+        assert code == 2
+        assert out == ""
+        assert "没有看得见的字符" in err, err
+        for name in [".", ".."]:
+            code, out, err = run(capsys, "agent", "credentials", "issue", name)
+            assert code == 2, name
+            assert out == "", name
+            assert "不能是 . 或 .." in err, name
+        assert logged_in.requests == [], "没有发请求"
+
     def test_json_has_the_token_and_the_credential(
         self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -283,6 +386,36 @@ class TestListAndRevoke:
             logged_in.requests[-1]["path"]
             == "/projects/default/agents/worker%201/credentials/a%2Fb%3Fc%20d"
         )
+
+
+class TestDeregister:
+    def test_deregister_deletes_that_agent_and_says_the_name_is_free(
+        self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code, out, err = run(capsys, "agent", "deregister", "worker-1")
+        assert code == 0, err
+        request = logged_in.requests[-1]
+        assert (request["method"], request["path"]) == (
+            "DELETE",
+            "/projects/default/agents/worker-1",
+        )
+        assert "已注销 worker-1" in out and "历史记录还留着" in out
+
+    def test_json_and_the_name_is_encoded_in_the_path(
+        self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code, out, err = run(capsys, "agent", "deregister", "worker 1", "--json")
+        assert code == 0, err
+        assert json.loads(out) == {"name": "worker 1", "deregistered": True}
+        assert logged_in.requests[-1]["path"] == "/projects/default/agents/worker%201"
+
+    def test_already_deregistered_or_missing_is_exit_code_2(
+        self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        logged_in.deregister_error = (404, "not_found", "没有这台 Agent")
+        code, out, err = run(capsys, "agent", "deregister", "nobody")
+        assert code == 2 and out == ""
+        assert "没有这台 Agent" in err
 
 
 class TestRegisterDev:

@@ -414,6 +414,10 @@ test.describe("项目设置", () => {
 			[{ kind: "agent_disabled", agent: "agent-a" }, "停用了 Agent agent-a"],
 			[{ kind: "agent_enabled", agent: "agent-a" }, "恢复了停用的 Agent agent-a"],
 			[
+				{ kind: "agent_deregistered", agent: "agent-a" },
+				"注销了 Agent agent-a（名字已释放，历史记录保留）",
+			],
+			[
 				{ kind: "dev_agent_registered", agent: "dev-root-laptop" },
 				"注册了开发 Agent dev-root-laptop",
 			],

@@ -37,10 +37,11 @@ VARIABLES
     okFinished,  \* 真的在 Agent 上成功执行完的尝试（只用于检查）
     rel,         \* engine/released.ts（#505）：leased 派发过的（tasks.lease_expires_at 不为空）、told 在 Welcome 里放弃过的（abandoned_at）、
                  \* released 已离开 Agent 之手的（released_at）
-    lostPreparing \* 只用于检查（#1020）：Agent 准备环境期间（控制面已发 Welcome、还没收到第一次心跳）因租约过期判丢的尝试
+    lostPreparing, \* 只用于检查（#1020）：Agent 准备环境期间（控制面已发 Welcome、还没收到第一次心跳）因租约过期判丢的尝试
+    dropped      \* 只用于检查（#1231）：Agent 丢掉、不再重发的结果（收到 Nack，或重发次数到了上限）
 
 vars == <<cp, suspects, conn, ready, toCP, toAgent, ag, stopSig, chan, unacked,
-          abandoned, hello, welcome, okFinished, rel, lostPreparing>>
+          abandoned, hello, welcome, okFinished, rel, lostPreparing, dropped>>
 
 AttemptsOf(R) == {r[1] : r \in R}
 Holding == {b \in Attempts : ag[b] \in {"held", "started"}}
@@ -88,6 +89,7 @@ Init ==
     /\ okFinished = {}
     /\ rel = [leased |-> {}, told |-> {}, released |-> {}]
     /\ lostPreparing = {}
+    /\ dropped = {}
 
 CPConnected == conn \in {"welcome", "up"}
 
@@ -103,7 +105,7 @@ Dispatch(a) ==
     /\ toAgent' = Append(toAgent, [type |-> "assign", a |-> a])
     /\ rel' = [rel EXCEPT !.leased = @ \cup {a}]
     /\ UNCHANGED <<suspects, conn, ready, toCP, ag, stopSig, chan, unacked, abandoned,
-                   hello, welcome, okFinished, lostPreparing>>
+                   hello, welcome, okFinished, lostPreparing, dropped>>
 
 \* dispatch-protocol.ts onMessage：started -> #started；result -> #applyResult 后回 Ack；
 \* heartbeat -> #heartbeat（dispatch-protocol.ts renewHeld 带 suspects，再按 started 补记 running），
@@ -116,7 +118,7 @@ CPRecv ==
         /\ toCP' = Tail(toCP)
         /\ CASE m.type = "started" ->
                     /\ cp' = MarkStarted(cp, {m.a})
-                    /\ UNCHANGED <<suspects, ready, toAgent, rel, lostPreparing>>
+                    /\ UNCHANGED <<suspects, ready, toAgent, rel, lostPreparing, dropped>>
              [] m.type = "result" ->
                     \* #applyResult：只接受 attempt 一致、状态在 ON_AGENT、派给这个 Agent 的那次尝试。
                     /\ cp' = IF cp[m.a] \notin OnAgent THEN cp
@@ -125,7 +127,7 @@ CPRecv ==
                     /\ toAgent' = Append(toAgent, [type |-> "ack", a |-> m.a])
                     \* released.ts acked：Ack 了的尝试离手（被接受的和被忽略的都算）。
                     /\ rel' = [rel EXCEPT !.released = @ \cup {m.a}]
-                    /\ UNCHANGED <<suspects, ready, lostPreparing>>
+                    /\ UNCHANGED <<suspects, ready, lostPreparing, dropped>>
              [] m.type = "hb" ->
                     LET mine    == {b \in Attempts : cp[b] \in OnAgent}
                         missing == mine \ m.held
@@ -137,7 +139,23 @@ CPRecv ==
                                      ELSE Append(toAgent, [type |-> "cancel", as |-> lost])
                        \* released.ts heartbeat：放弃过、这次心跳里没有列出的尝试离手。
                        /\ rel' = [rel EXCEPT !.released = @ \cup (rel.told \ m.held)]
-    /\ UNCHANGED <<conn, ag, stopSig, chan, unacked, abandoned, hello, welcome, okFinished, lostPreparing>>
+    /\ UNCHANGED <<conn, ag, stopSig, chan, unacked, abandoned, hello, welcome, okFinished, lostPreparing, dropped>>
+
+\* dispatch-protocol.ts onMessage 的 result 分支 catch 里兜底的 catch（#1231）：结果写不进数据库、连以失败记下也写不进去。
+\* 永久拒绝（同样的结果每次都会被拒绝；分类在 engine/result-rejection.ts classifyResultError）才回 Nack：这次尝试没有落定
+\*（cp 不变、不进 released），Agent 收到后把这条结果从台账删掉、不再重发（AgentRecv 的 nack）；控制面之后靠心跳里少了它
+\* 判 agent_lost，按 retries 重跑。暂时的拒绝不在这里：照常抛出、关流，Agent 重连后重发，就是 Disconnect，重发的次数由
+\* AgentWelcome 的 giveUp 封顶。控制面的数据库错误分类不建模，这里只表达「永久」这一支的效果：结果被拒、Agent 丢掉它。
+CPNack ==
+    /\ CPConnected
+    /\ toCP # <<>>
+    /\ Head(toCP).type = "result"
+    /\ cp[Head(toCP).a] \in OnAgent
+    /\ LET m == Head(toCP)
+       IN /\ toCP' = Tail(toCP)
+          /\ toAgent' = Append(toAgent, [type |-> "nack", a |-> m.a])
+    /\ UNCHANGED <<cp, suspects, conn, ready, ag, stopSig, chan, unacked, abandoned,
+                   hello, welcome, okFinished, rel, lostPreparing, dropped>>
 
 \* dispatch-protocol.ts onMessage：TaskStarted、心跳这一条没有处理（这一条消息没有发生，流不关闭，Agent 不重发）：
 \* 控制面取走队首的这条非结果消息，什么也不改。结果消息没有处理时流关闭、Agent 重发，就是 Disconnect。
@@ -147,7 +165,7 @@ CPDropNonResult ==
     /\ Head(toCP).type # "result"
     /\ toCP' = Tail(toCP)
     /\ UNCHANGED <<cp, suspects, conn, ready, toAgent, ag, stopSig, chan, unacked, abandoned,
-                   hello, welcome, okFinished, rel, lostPreparing>>
+                   hello, welcome, okFinished, rel, lostPreparing, dropped>>
 
 \* dispatch-protocol.ts expireTasks：租约过期的 ON_AGENT 任务以 agent_lost 失败（按 retries 派回同一个 Agent）。
 \* 断线期间没有心跳，租约会过期；连接正常时只有心跳迟到才会过期（LateHeartbeats）。Agent 准备环境期间（控制面已发 Welcome、
@@ -163,7 +181,7 @@ LeaseExpire(a) ==
     /\ rel' = rel  \* 租约过期不算离手：Agent 之后可能重连补报
     /\ lostPreparing' = IF CPConnected /\ ~ready THEN lostPreparing \cup {a} ELSE lostPreparing
     /\ UNCHANGED <<suspects, conn, ready, toCP, ag, stopSig, chan, unacked, abandoned,
-                   hello, welcome, okFinished>>
+                   hello, welcome, okFinished, dropped>>
 
 \* dispatch-protocol.ts onOnline：Hello 里上报的尝试，控制面仍在等的继续、否则放弃；
 \* 控制面认为在这个 Agent 上、Hello 里没有的立即 agent_lost；清空 suspects；发 Welcome。
@@ -181,7 +199,7 @@ CPOnline ==
                                  !.released = @ \cup (rel.leased \ hello.held)]
     /\ suspects' = {}
     /\ conn' = "welcome"
-    /\ UNCHANGED <<ready, toCP, toAgent, ag, stopSig, chan, unacked, abandoned, hello, okFinished, lostPreparing>>
+    /\ UNCHANGED <<ready, toCP, toAgent, ag, stopSig, chan, unacked, abandoned, hello, okFinished, lostPreparing, dropped>>
 
 (* ------------------------------- 网络 ---------------------------------- *)
 
@@ -193,7 +211,7 @@ Disconnect ==
     /\ ready' = FALSE
     /\ toCP' = <<>>
     /\ toAgent' = <<>>
-    /\ UNCHANGED <<cp, suspects, ag, stopSig, chan, unacked, abandoned, hello, welcome, okFinished, rel, lostPreparing>>
+    /\ UNCHANGED <<cp, suspects, ag, stopSig, chan, unacked, abandoned, hello, welcome, okFinished, rel, lostPreparing, dropped>>
 
 (* ------------------------------- Agent --------------------------------- *)
 
@@ -206,23 +224,29 @@ AgentConnect ==
     /\ hello' = [held    |-> Hand,
                  started |-> HandStarted]
     /\ conn' = "hello"
-    /\ UNCHANGED <<cp, suspects, ready, toCP, toAgent, ag, stopSig, abandoned, welcome, okFinished, rel, lostPreparing>>
+    /\ UNCHANGED <<cp, suspects, ready, toCP, toAgent, ag, stopSig, abandoned, welcome, okFinished, rel, lostPreparing, dropped>>
 
 \* main_loop.rs run()：准备好环境后处理 Welcome 的 ABANDON（Ledger::abandon：结果没 Ack 的直接删掉；还在执行的 force
-\* 取消并记入 abandoned；结果已交出还没发出的不动，照常发出），然后进入 serve()：先重发全部 unacked 结果
-\*（Ledger::unacked），再立即发一次心跳（Ledger::held），不等心跳周期。控制面处理这次心跳后才派发（#219）。
+\* 取消并记入 abandoned；结果已交出还没发出的不动，照常发出），然后进入 serve()：先重发待 Ack 的结果（Ledger::resend），
+\* 再立即发一次心跳（Ledger::held），不等心跳周期。控制面处理这次心跳后才派发（#219）。
+\* Ledger::resend 每发一次就加一次计数，到了 MAX_RESULT_SENDS（10）还没 Ack 的从台账删掉、不再重发（#1231）：控制面之后
+\* 靠心跳里少了它判 agent_lost，按 retries 重跑。模型里不数次数：每次重连，任何一条要重发的结果都可能已经到上限，
+\* 所以 giveUp 取「要重发的结果」的任意子集，giveUp = {} 就是这次都没到上限、全部照常重发。这是真实行为的全部可能
+\*（上界），性质对它成立也就对真实行为成立。
 AgentWelcome ==
     /\ conn = "welcome"
-    /\ LET dropped == {r \in unacked : r[1] \in welcome}
+    /\ LET abandonedResults == {r \in unacked : r[1] \in welcome}
            kill    == {b \in welcome : b \notin AttemptsOf(unacked) /\ b \in Holding}
-           rest    == unacked \ dropped
-       IN /\ unacked' = rest
-          /\ stopSig' = stopSig \cup kill
-          /\ abandoned' = abandoned \cup kill
-          /\ toCP' = toCP \o ResultMsgs(rest)
-                     \o <<[type    |-> "hb",
-                           held    |-> Holding \cup AttemptsOf(chan) \cup AttemptsOf(rest),
-                           started |-> StartedHand(AttemptsOf(chan) \cup AttemptsOf(rest))]>>
+       IN \E giveUp \in SUBSET (unacked \ abandonedResults) :
+          LET rest == (unacked \ abandonedResults) \ giveUp
+          IN /\ unacked' = rest
+             /\ dropped' = dropped \cup AttemptsOf(giveUp)
+             /\ stopSig' = stopSig \cup kill
+             /\ abandoned' = abandoned \cup kill
+             /\ toCP' = toCP \o ResultMsgs(rest)
+                        \o <<[type    |-> "hb",
+                              held    |-> Holding \cup AttemptsOf(chan) \cup AttemptsOf(rest),
+                              started |-> StartedHand(AttemptsOf(chan) \cup AttemptsOf(rest))]>>
     /\ conn' = "up"
     /\ UNCHANGED <<cp, suspects, ready, toAgent, ag, chan, hello, welcome, okFinished, rel, lostPreparing>>
 
@@ -235,12 +259,17 @@ AgentRecv ==
         /\ toAgent' = Tail(toAgent)
         /\ CASE m.type = "assign" ->
                     /\ ag' = [ag EXCEPT ![m.a] = "held"]
-                    /\ UNCHANGED <<unacked, stopSig, lostPreparing>>
+                    /\ UNCHANGED <<unacked, stopSig, lostPreparing, dropped>>
              [] m.type = "cancel" ->
                     /\ stopSig' = stopSig \cup (m.as \cap Holding)
-                    /\ UNCHANGED <<ag, unacked, lostPreparing>>
+                    /\ UNCHANGED <<ag, unacked, lostPreparing, dropped>>
              [] m.type = "ack" ->
                     /\ unacked' = {r \in unacked : r[1] # m.a}
+                    /\ UNCHANGED <<ag, stopSig, lostPreparing, dropped>>
+             [] m.type = "nack" ->
+                    \* serve.rs 的 Nack 分支：Ledger::nack 只对待 Ack 的结果生效，从台账删掉；之后重连不再重发。
+                    /\ unacked' = {r \in unacked : r[1] # m.a}
+                    /\ dropped' = dropped \cup {m.a}
                     /\ UNCHANGED <<ag, stopSig, lostPreparing>>
     /\ UNCHANGED <<cp, suspects, conn, ready, toCP, chan, abandoned, hello, welcome, okFinished, rel, lostPreparing>>
 
@@ -250,7 +279,7 @@ AgentStart(a) ==
     /\ ag' = [ag EXCEPT ![a] = "started"]
     /\ toCP' = IF conn = "up" THEN Append(toCP, [type |-> "started", a |-> a]) ELSE toCP
     /\ UNCHANGED <<cp, suspects, conn, ready, toAgent, stopSig, chan, unacked, abandoned,
-                   hello, welcome, okFinished, rel, lostPreparing>>
+                   hello, welcome, okFinished, rel, lostPreparing, dropped>>
 
 \* runtime.rs run_task 结束：Ledger::finish 在一次持锁里把执行中换成结果待发，并带上结束时执行器启动过没有（Finished::started）；
 \* 被放弃的尝试的结果直接丢弃，它也不再在手上（Ledger::discarded 叫醒 serve，只影响自更新的排空，模型里没有）。
@@ -266,7 +295,7 @@ AgentFinish(a, ok) ==
     /\ chan' = IF a \in abandoned THEN chan ELSE chan \cup {<<a, ok>>}
     /\ abandoned' = abandoned \ {a}
     /\ okFinished' = IF ok THEN okFinished \cup {a} ELSE okFinished
-    /\ UNCHANGED <<cp, suspects, conn, ready, toCP, toAgent, stopSig, unacked, hello, welcome, rel, lostPreparing>>
+    /\ UNCHANGED <<cp, suspects, conn, ready, toCP, toAgent, stopSig, unacked, hello, welcome, rel, lostPreparing, dropped>>
 
 \* serve.rs serve() 的 next_result 分支（Ledger::next_result）：结果待发的结果记为待 Ack 并上报。
 AgentSendResult ==
@@ -275,7 +304,7 @@ AgentSendResult ==
         /\ chan' = chan \ {r}
         /\ unacked' = unacked \cup {r}
         /\ toCP' = Append(toCP, [type |-> "result", a |-> r[1], ok |-> r[2]])
-    /\ UNCHANGED <<cp, suspects, conn, ready, toAgent, ag, stopSig, abandoned, hello, welcome, okFinished, rel, lostPreparing>>
+    /\ UNCHANGED <<cp, suspects, conn, ready, toAgent, ag, stopSig, abandoned, hello, welcome, okFinished, rel, lostPreparing, dropped>>
 
 \* main_loop.rs run()：serve() 以「消息超过上限」（resource_exhausted）结束之后、重连之前，调用 Ledger::replace_results_over：结果待发（Handed）
 \* 或待 Ack（Unacked）里整条消息超过控制面一条消息上限的结果，换成 node_error 失败（#723）。台账里同一次尝试的结果因此可以和
@@ -290,7 +319,7 @@ AgentReplaceResult ==
         /\ LET new == <<r[1], FALSE>>
            IN /\ chan' = IF r \in chan THEN (chan \ {r}) \cup {new} ELSE chan
               /\ unacked' = IF r \in unacked THEN (unacked \ {r}) \cup {new} ELSE unacked
-    /\ UNCHANGED <<cp, suspects, conn, ready, toCP, toAgent, ag, stopSig, abandoned, hello, welcome, okFinished, rel, lostPreparing>>
+    /\ UNCHANGED <<cp, suspects, conn, ready, toCP, toAgent, ag, stopSig, abandoned, hello, welcome, okFinished, rel, lostPreparing, dropped>>
 
 \* serve.rs serve() 的 heartbeat.tick 分支：running_tasks = Ledger::held，即 Hand：台账里的全部，
 \* 包括结果已交出、还没发出的。进入 serve() 时立即发的那一次在 AgentWelcome 里。
@@ -302,12 +331,12 @@ AgentHeartbeat ==
                              held    |-> Hand,
                              started |-> HandStarted])
     /\ UNCHANGED <<cp, suspects, conn, ready, toAgent, ag, stopSig, chan, unacked, abandoned,
-                   hello, welcome, okFinished, rel, lostPreparing>>
+                   hello, welcome, okFinished, rel, lostPreparing, dropped>>
 
 Next ==
     \/ \E a \in Attempts : Dispatch(a) \/ LeaseExpire(a) \/ AgentStart(a)
     \/ \E a \in Attempts, ok \in BOOLEAN : AgentFinish(a, ok)
-    \/ CPRecv \/ CPDropNonResult \/ CPOnline \/ Disconnect
+    \/ CPRecv \/ CPNack \/ CPDropNonResult \/ CPOnline \/ Disconnect
     \/ AgentConnect \/ AgentWelcome \/ AgentRecv \/ AgentSendResult \/ AgentReplaceResult \/ AgentHeartbeat
 
 Spec == Init /\ [][Next]_vars
@@ -326,6 +355,7 @@ TypeOK ==
     /\ stopSig \subseteq Attempts
     /\ rel.leased \cup rel.told \cup rel.released \subseteq Attempts
     /\ lostPreparing \subseteq Attempts
+    /\ dropped \subseteq Attempts
 
 \* 承诺 1：同一个节点的较新尝试在 Agent 上执行时，较早的尝试要么已经结束，要么已经被告知停止。
 NoUnstoppedDuplicate ==
@@ -347,6 +377,13 @@ SuccessWasRun == \A b \in Attempts : cp[b] = "success" => b \in okFinished
 \* 承诺 5（#505）：控制面认为已离开 Agent 之手的尝试，不在 Agent 上执行（安装中或执行器已启动）：它之后不会再产生上报，
 \* 运行的加密副本可以删。租约过期不算离手，Welcome 一放弃也不算（被放弃的还在执行、结束前一直在心跳里）。
 ReleasedLeftHand == \A b \in rel.released : b \notin Holding
+
+\* 承诺 7（#1231）：Agent 丢掉一条结果之后（收到 Nack，或重发次数到了上限），同一条结果不会再被送到控制面：
+\* 它不在台账里（不随 Hello、心跳上报，也不在重连后重发），也不在去控制面的路上。这之后控制面靠心跳里少了它判 agent_lost，
+\* 按 retries 重跑；节点不会停在「控制面在等、Agent 已经不打算发」的活锁里无限重连。
+DroppedResultNotResent ==
+    /\ \A a \in dropped : a \notin AttemptsOf(chan) /\ a \notin AttemptsOf(unacked)
+    /\ \A i \in 1..Len(toCP) : toCP[i].type = "result" => toCP[i].a \notin dropped
 
 \* 承诺 6（#1020）：Agent 重连后准备环境期间（控制面已发 Welcome、还没收到之后的第一次心跳），它手上的尝试不因租约过期判丢。
 \* 这期间 Agent 不发心跳，准备多久（下载新的 SDK、镜像慢）不受心跳时序的约束；判丢会强制取消一个其实还在正常执行的尝试、用掉一次重试，

@@ -16,7 +16,8 @@
 //!
 //! 台账的操作和 `scripts/verify-dispatch/model/TaskDispatch.tla` 里 Agent 一侧的动作一一对应：
 //! [`Ledger::accept`] 是 `AgentRecv` 的 assign，[`Ledger::started`] 是 `AgentStart`，[`Ledger::finish`] 是 `AgentFinish`，
-//! [`Ledger::next_result`] 是 `AgentSendResult`，[`Ledger::ack`] 是 `AgentRecv` 的 ack，
+//! [`Ledger::next_result`] 是 `AgentSendResult`，[`Ledger::resend`] 是 `AgentConnect` 之后的重发（含到了重发上限时丢掉结果），
+//! [`Ledger::ack`] 是 `AgentRecv` 的 ack，[`Ledger::nack`] 是 `AgentRecv` 的 nack（控制面拒收，结果不再重发），
 //! [`Ledger::hello`] 是 `AgentConnect`，[`Ledger::abandon`] 是 `AgentWelcome` 里的 ABANDON，
 //! [`Ledger::cancel`] 是 `AgentRecv` 的 cancel（超时进入收尾时间时 `run_task` 也调用它，给这个任务的取消信号发一次
 //! 优雅取消、让正在进行的能力调用放弃：这个调用方不是协议消息，模型里没有它，也不把它算进 `stopSig`），
@@ -81,7 +82,18 @@ struct Finished {
     result: TaskResult,
     /// 结束时 [`Running::started`] 的值，之后不再变。没启动就结束的（安装失败、开发版本没有加载等）是 false。
     started: bool,
+    /// 这条结果已经发出过几次（#1231）：每发一次加一，到了 [`MAX_RESULT_SENDS`] 还没有 Ack 就丢掉（[`Ledger::resend`]）。
+    sends: u32,
 }
+
+/// 一条结果最多发几次（#1231）：控制面遇到暂时性的失败（数据库连不上、争用、借不到连接、语句没跑完）会结束这条流，
+/// Agent 重连后重发同一条结果；重发不能没有尽头。每发一次加一（同一条连接里发出算一次，之后每次重连开头重发各算一次），
+/// 到这次数还没有 Ack 就从台账里拿掉、记一行日志，任务不再出现在心跳里，控制面按连续两次心跳都没有上报判 agent_lost、
+/// 照重试配置重跑。
+///
+/// 取 10：重连等待从 0.5 秒翻倍、最多 10 秒，10 次至少四十多秒，一次数据库抖动到不了上限，一直没有结果则在一分钟
+/// 上下停下，不无限重连重发（#1231）。
+const MAX_RESULT_SENDS: u32 = 10;
 
 impl Running {
     /// 发出取消请求。优雅取消之后再收到强制取消会升级为立即杀掉。
@@ -150,7 +162,10 @@ impl State {
         let stage = self.attempts.get_mut(&key)?;
         stage.mark_sent();
         match stage {
-            Stage::Unacked(finished) => Some(finished.result.clone()),
+            Stage::Unacked(finished) => {
+                finished.sends += 1;
+                Some(finished.result.clone())
+            }
             _ => None,
         }
     }
@@ -160,6 +175,14 @@ impl State {
 pub(crate) struct Settled {
     /// 它所属的运行里没有别的任务还在手上时，这次运行的 ID：运行在这台 Agent 上结束了。
     pub(crate) run_ended: Option<String>,
+}
+
+/// 到了重发上限、被丢掉的结果（[`Ledger::resend`]）：调用方记一行日志。
+pub(crate) struct GivenUp {
+    pub(crate) task_id: String,
+    pub(crate) attempt: u32,
+    /// 发过几次。
+    pub(crate) sends: u32,
 }
 
 /// 换掉超过控制面一条消息上限的结果（[`Ledger::replace_results_over`]）：失败，类型 `node_error`（和控制面自己把超过
@@ -259,7 +282,11 @@ impl Ledger {
             } else {
                 let order = state.next_order;
                 state.next_order += 1;
-                let finished = Finished { result, started };
+                let finished = Finished {
+                    result,
+                    started,
+                    sends: 0,
+                };
                 state
                     .attempts
                     .insert(key, Stage::Handed { order, finished });
@@ -333,7 +360,9 @@ impl Ledger {
         self.state.lock().unwrap().held()
     }
 
-    /// 还没收到 Ack 的结果，按（任务 ID, 尝试）排序：新连接开始时先于心跳重发。
+    /// 还没收到 Ack 的结果，按（任务 ID, 尝试）排序。重发走 [`Ledger::resend`]（它要数次数、还要处理到上限的），
+    /// 这个方法只在测试里用来断言台账里的结果。
+    #[cfg(test)]
     pub(crate) fn unacked(&self) -> Vec<TaskResult> {
         let state = self.state.lock().unwrap();
         state
@@ -344,6 +373,49 @@ impl Ledger {
                 _ => None,
             })
             .collect()
+    }
+
+    /// 新连接开始时重发待 Ack 的结果（先于心跳），每发一条给它的次数加一。到了 [`MAX_RESULT_SENDS`] 的从台账里拿掉、
+    /// 不重发，放在返回的 [`GivenUp`] 里由调用方记日志（#1231）：一直不被接受的结果不能无限重连重发，任务由控制面按
+    /// 连续两次心跳都没有上报判 agent_lost、照重试配置重跑。可以放进 `select!`。
+    pub(crate) fn resend(&self) -> (Vec<TaskResult>, Vec<GivenUp>) {
+        let mut state = self.state.lock().unwrap();
+        let mut resent = Vec::new();
+        let mut given_up = Vec::new();
+        let mut drop = Vec::new();
+        for (key, stage) in &mut state.attempts {
+            let Stage::Unacked(finished) = stage else {
+                continue;
+            };
+            if finished.sends >= MAX_RESULT_SENDS {
+                given_up.push(GivenUp {
+                    task_id: key.0.clone(),
+                    attempt: key.1,
+                    sends: finished.sends,
+                });
+                drop.push(key.clone());
+                continue;
+            }
+            finished.sends += 1;
+            resent.push(finished.result.clone());
+        }
+        for key in drop {
+            state.attempts.remove(&key);
+        }
+        (resent, given_up)
+    }
+
+    /// 控制面拒收了这条结果、而且再发也不会被接受（Nack，#1231）：从台账里拿掉，不再重发、不再出现在心跳里，
+    /// 返回它发过几次（调用方记日志）。任务照常按心跳里少了它判 agent_lost、由控制面按重试配置重跑。
+    pub(crate) fn nack(&self, task_id: &str, attempt: u32) -> Option<u32> {
+        let mut state = self.state.lock().unwrap();
+        let key = (task_id.to_string(), attempt);
+        let Stage::Unacked(finished) = state.attempts.get(&key)? else {
+            return None;
+        };
+        let sends = finished.sends;
+        state.attempts.remove(&key);
+        Some(sends)
     }
 
     /// 控制面用「消息超过上限」拒绝了这条连接（上限 `limit` 字节，#674）：还没收到 Ack 的结果里，作为一条消息发出时

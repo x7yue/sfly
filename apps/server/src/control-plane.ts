@@ -151,6 +151,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		if (logger) printError(what, error);
 	};
 	const ackSkippedLog = new SourceLogLimit(10_000, 1000);
+	const nackLog = new SourceLogLimit(10_000, 1000);
 	const database = openDatabase(
 		options.databaseUrl,
 		(error) => logError("postgres connection error:", error),
@@ -393,12 +394,21 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 			options.dispatchHooks?.log?.(message);
 			logError(message);
 		},
-		// 任务编号过长、没有回 Ack：只写 Agent 名和编号的字节数；同一台 Agent 10 秒一行。
+		// 任务编号过长、没有回 Ack（或 Nack）：只写 Agent 名和编号的字节数；同一台 Agent 10 秒一行。
 		onAckSkipped: ({ agent, bytes }) => {
 			const admitted = ackSkippedLog.admit(agent, clock.now().getTime());
 			if (admitted === undefined) return;
 			const skipped = admitted.suppressed > 0 ? `（之前还有 ${admitted.suppressed} 次没有写）` : "";
-			logError(`sfly: Agent ${agent} 上报的任务编号长 ${bytes} 字节，没有回 Ack${skipped}`);
+			logError(`sfly: Agent ${agent} 上报的任务编号长 ${bytes} 字节，没有回 Ack 或 Nack${skipped}`);
+		},
+		// 丢下一条被永久拒收的结果（#1231）：任务、尝试、原因；同一台 Agent 10 秒一行。
+		onNack: ({ agent, taskId, attempt, reason }) => {
+			const admitted = nackLog.admit(agent, clock.now().getTime());
+			if (admitted === undefined) return;
+			const skipped = admitted.suppressed > 0 ? `（之前还有 ${admitted.suppressed} 次没有写）` : "";
+			logError(
+				`sfly: Agent ${agent} 上报的任务结果被永久拒收，已回 Nack：任务 ${taskId} 尝试 ${attempt}：${reason}${skipped}`,
+			);
 		},
 		agentEnvironment: createAgentEnvironment({
 			version,
