@@ -227,6 +227,8 @@ export function registerOrchestrationRoutes(
 				name: source?.name ?? params.id,
 				copy_id: copied.id,
 				copy_name: copied.name,
+				// 记录写在源项目（一条请求一条记录），副本可能在别的项目：写上副本所在的项目，链接才拼得对（#930）。
+				copy_project: target,
 			};
 		});
 		// 第 1 版是源场景最新版本的原样复制，不过保存时的检查：问题（升级前存下的超限的超时、排队超时……）在警告里带出来。

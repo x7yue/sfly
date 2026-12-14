@@ -382,4 +382,48 @@ describe("复制场景到别的项目", () => {
 		expect(trigger.status).toBe(400);
 		expectError(trigger, "secret_not_found");
 	});
+
+	it("平台管理员的写记录写在源项目，带上副本所在的项目：跨项目时是目标，同项目时是自身", async () => {
+		const { from, to } = await pair("record");
+		// 平台管理员不是这两个项目的成员：复制靠的是平台管理员的权限，所以会留记录。
+		await populate(from, users.platform.headers);
+		const id = await source(from, users.platform.headers, "源");
+
+		const across = await call("POST", `/orchestrations/${id}/copy`, users.platform.headers, {
+			name: "跨项目副本",
+			project: to,
+		});
+		expect(across.status, JSON.stringify(across.body)).toBe(201);
+		const same = await call("POST", `/orchestrations/${id}/copy`, users.platform.headers, {
+			name: "同项目副本",
+		});
+		expect(same.status, JSON.stringify(same.body)).toBe(201);
+
+		// 一条请求一条记录，都写在源项目里（记录的是源场景上的那次写）。
+		const records = await call("GET", `/projects/${from}/admin-actions`, users.platform.headers);
+		expect(records.status, JSON.stringify(records.body)).toBe(200);
+		interface Copied {
+			kind: "scenario_copied";
+			copy_id: string;
+			copy_project: string;
+		}
+		interface AdminRecord {
+			resource_id: string | null;
+			done: Copied | null;
+		}
+		const actions = (records.body.actions as AdminRecord[]).filter(
+			(a): a is AdminRecord & { done: Copied } => a.done?.kind === "scenario_copied",
+		);
+		const copiedOf = (copyId: string) => actions.find((a) => a.done.copy_id === copyId)?.done;
+		// 跨项目：副本在目标项目（链接拼得对，记录里也看得出去了哪）；同项目：就是记录所在的项目。
+		expect(copiedOf(across.body.id as string)?.copy_project).toBe(to);
+		expect(copiedOf(same.body.id as string)?.copy_project).toBe(from);
+		expect(actions.every((a) => a.resource_id === id)).toBe(true);
+		// 目标项目里没有第二条：记录跟着请求所定位的源场景走。
+		const target = await call("GET", `/projects/${to}/admin-actions`, users.platform.headers);
+		expect(target.status, JSON.stringify(target.body)).toBe(200);
+		expect(
+			(target.body.actions as AdminRecord[]).filter((a) => a.done?.kind === "scenario_copied"),
+		).toEqual([]);
+	});
 });
