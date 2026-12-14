@@ -52,6 +52,7 @@ import type {
 	ProgressEvent,
 	ProjectParams,
 	RejectedAgentView,
+	RunActionSummaries,
 	RunFocus,
 	RunFocusQuery,
 	RunListItem,
@@ -94,6 +95,21 @@ export interface Api {
 				};
 			},
 			ActionSummaryView
+		>;
+		/**
+		 * `GET /runs/:id/actions/summary`
+		 *
+		 * 一次运行里各任务的动作摘要，一次读出（查询次数与任务数无关），`sfly run actions` 用它代替逐个任务的
+		 * `GET /tasks/:id/actions/summary`。只列记录过动作的任务；名称、字段和失败原因按这次运行此刻的 secret 值打码
+		 * （和运行摘要的 `failed_actions` 同一个函数）。运行不存在时 404。
+		 */
+		runSummary: Endpoint<
+			{
+				params: {
+					id: string;
+				};
+			},
+			RunActionSummaries
 		>;
 		/**
 		 * `GET /tasks/:id/actions`
@@ -1345,6 +1361,7 @@ export interface Api {
 export const routes = {
 	actions: {
 		summary: { method: "GET", path: "/tasks/:id/actions/summary", kind: "endpoint" },
+		runSummary: { method: "GET", path: "/runs/:id/actions/summary", kind: "endpoint" },
 		page: { method: "GET", path: "/tasks/:id/actions", kind: "endpoint" },
 		events: { method: "GET", path: "/tasks/:id/actions/events", kind: "stream" },
 	},

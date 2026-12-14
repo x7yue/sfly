@@ -13,6 +13,8 @@ type Expect<T extends true> = T;
 export type ContractParity = [
 	Expect<Within<NonNullable<Api["actions"]["summary"]["input"]["params"]>, NonNullable<z.input<Apis["actions"]["summary"]["params"]>>>>,
 	Expect<Equal<Api["actions"]["summary"]["output"], z.output<Apis["actions"]["summary"]["response"]>>>,
+	Expect<Within<NonNullable<Api["actions"]["runSummary"]["input"]["params"]>, NonNullable<z.input<Apis["actions"]["runSummary"]["params"]>>>>,
+	Expect<Equal<Api["actions"]["runSummary"]["output"], z.output<Apis["actions"]["runSummary"]["response"]>>>,
 	Expect<Within<NonNullable<Api["actions"]["page"]["input"]["params"]>, NonNullable<z.input<Apis["actions"]["page"]["params"]>>>>,
 	Expect<Within<NonNullable<Api["actions"]["page"]["input"]["query"]>, NonNullable<z.input<Apis["actions"]["page"]["query"]>>>>,
 	Expect<Equal<Api["actions"]["page"]["output"], z.output<Apis["actions"]["page"]["response"]>>>,

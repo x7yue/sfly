@@ -6,6 +6,7 @@ import {
 	type ActionPage,
 	type ActionSummaryView,
 	isActiveStatus,
+	type RunActionSummaries,
 	type TaskStatus,
 } from "@sfly/schema";
 import { and, asc, desc, eq, gt, isNull, lte, sql } from "drizzle-orm";
@@ -333,6 +334,43 @@ export class TaskActions {
 			summaryOfTask(row, row.summary),
 			(await this.deps.logs.readSecretsIn(db, row.runId)).withBudget(),
 		);
+	}
+
+	/**
+	 * 一次运行里各任务的动作摘要：一次查询读出全部任务（和摘要行），查询次数与任务数无关；
+	 * 只列记录过动作的任务（有摘要行，或控制面兜底丢弃过它的明细）——其余任务和逐个任务的摘要接口一样是空摘要。
+	 * 运行不存在时为 undefined。
+	 */
+	async runSummaries(runId: string): Promise<RunActionSummaries | undefined> {
+		if (!isUuid(runId)) return undefined;
+		// 摘要和打码用的值在同一个快照里读（#503，同 {@link summary}）。
+		return inSnapshot(this.deps.db, (db) => this.#runSummariesIn(db, runId));
+	}
+
+	async #runSummariesIn(db: Db | Tx, runId: string): Promise<RunActionSummaries | undefined> {
+		const [run] = await db.select({ id: runs.id }).from(runs).where(eq(runs.id, runId));
+		if (!run) return undefined;
+		const rows = await db
+			.select({
+				taskId: tasks.id,
+				status: tasks.status,
+				actionCapped: tasks.actionCapped,
+				summary: taskActionSummaries.summary,
+			})
+			.from(tasks)
+			.leftJoin(taskActionSummaries, eq(taskActionSummaries.taskId, tasks.id))
+			.where(eq(tasks.runId, runId))
+			.orderBy(asc(tasks.seq));
+		// 这一次读取共用一份打码的预算（同 {@link #summaryIn}）。
+		const secrets = (await this.deps.logs.readSecretsIn(db, runId)).withBudget();
+		return {
+			tasks: rows
+				.filter((row) => row.summary !== null || row.actionCapped)
+				.map((row) => ({
+					task_id: row.taskId,
+					summary: maskedSummary(summaryOfTask(row, row.summary), secrets),
+				})),
+		};
 	}
 
 	/**

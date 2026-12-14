@@ -2148,6 +2148,15 @@ export type RequiresAgent = string;
 
 export type RequiresSdk = string;
 
+/**
+ * 一次运行里各任务的动作摘要：一次读出，`sfly run actions` 不再对每个任务各发一次请求。
+ * 只列记录过动作的任务（没有记录过动作的任务和 `GET /tasks/:id/actions/summary` 返回的空摘要一样，不在里面）。
+ */
+export interface RunActionSummaries {
+	/** 按任务创建（排队）的先后。 */
+	tasks: RunTaskActionSummary[];
+}
+
 export interface RunFocus {
 	/** 控制面生成这份读数的时间；页面上的「多久前」按它算。 */
 	generated_at: Timestamp;
@@ -2804,6 +2813,14 @@ export interface RunSummary {
 	preset: RunListPreset | null;
 	/** 已请求取消、还在等待任务结束与清理（status 仍是 running，界面显示「取消中」）。 */
 	cancelling: boolean;
+}
+
+/** 一次运行里一个任务（一次尝试）的动作摘要，带上任务 id：看它属于哪个节点用运行视图（`GET /runs/:id`）。 */
+export interface RunTaskActionSummary {
+	/** 任务 id（运行视图各次尝试的 `task_id`）。 */
+	task_id: string;
+	/** 这个任务的摘要，和 `GET /tasks/:id/actions/summary` 的形状、口径相同（同样按运行此刻的 secret 值打码）。 */
+	summary: ActionSummaryView;
 }
 
 export interface RunView {
