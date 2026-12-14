@@ -9,6 +9,7 @@ import type {
 } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import {
+	controlPlanePeriodsOf,
 	layoutTracks,
 	prepareTracks,
 	type ReadWindowPage,
@@ -147,6 +148,23 @@ const readPage = (before: string | null, ...starts: number[]): ReadWindowPage =>
 	before,
 	actions: starts.map((start) => ({ started_at: at(start) })),
 });
+
+/** 控制面兜底的一段：从 `from` 起一直丢明细到任务结束（还在执行时为 null）。 */
+const controlPlane = (
+	from: number,
+	{ name = "下单", ...over }: Partial<CountOnlyPeriod> = {},
+): CountOnlyPeriod => ({
+	name,
+	reason: "control_plane",
+	from: at(from),
+	agent_from: at(from),
+	to: null,
+	count: 40,
+	...over,
+});
+
+/** 分页返回的只计数的段（`count_only` 那一栏）。 */
+const countOnlyPage = (...periods: CountOnlyPeriod[]) => ({ count_only: periods });
 
 /** 1000px 宽的轨道，看 [from, to]（相对 T0 的毫秒）。 */
 const view = (from: number, to: number, now = to, width = 1000) => ({
@@ -307,6 +325,36 @@ describe("只计数的一段", () => {
 			controlPlanePeriods: [cp],
 		});
 		expect(layoutOf([s], view(0, 10_000, 5_000)).child.countOnly).toEqual([{ from: 0.1, to: 0.5 }]);
+	});
+
+	it("按窗口读到的页里也有控制面的段：只收最新几页的话，放大到这段之后是空白（#379）", () => {
+		const period = controlPlane(1_000);
+		// 段从 1s 起一直丢明细到现在，起点不在最新一页的范围里，最新一页不返回它。
+		expect(controlPlanePeriodsOf([countOnlyPage()], [])).toEqual([]);
+		expect(controlPlanePeriodsOf([countOnlyPage()], [countOnlyPage(period)])).toEqual([period]);
+		// SDK 上限的段由摘要算，不在这里。
+		expect(controlPlanePeriodsOf([], [countOnlyPage({ ...period, reason: "name_limit" })])).toEqual(
+			[],
+		);
+	});
+
+	it("段在窗口之前开始、延续进窗口时画成被窗口裁开的带（不是空白），几页都返回同一段也只画一遍、只念一遍", () => {
+		const period = controlPlane(1_000);
+		// 窗口是 [3s, 6s)：段从 1s 开始，按窗口读的每一页都会返回它一次。
+		const s = source({
+			summary: summary({ total: 40, names: [count("下单", 40)] }),
+			controlPlanePeriods: controlPlanePeriodsOf(
+				[countOnlyPage()],
+				[countOnlyPage(period), countOnlyPage(period)],
+			),
+		});
+		const prepared = prepareTracks([s]);
+		// 读屏念的段（ActionTracks 的总结）：同一段返回了几次也只念一遍。
+		expect(prepared.overview.countOnly).toEqual([{ name: "下单", from: T0 + 1_000 }]);
+		// 画出来的带：从窗口左边起，到窗口右边（还在执行，算到现在）。
+		expect(layoutTracks(prepared, view(3_000, 6_000)).child.countOnly).toEqual([
+			{ from: 0, to: 1 },
+		]);
 	});
 
 	it("只计数以后失败、少见的动作仍有明细，画成竖线", () => {

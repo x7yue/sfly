@@ -320,11 +320,17 @@ export interface CountOnlySources {
  * 一页明细范围里的只计数的段，从新到旧（docs/ARCHITECTURE.md §6.3「只计数的段」）：SDK 上限的段由摘要算出
  * （`sdkCountOnlyPeriods`，web 用同一份），加上控制面兜底丢弃的。范围是 `[from, until)`（毫秒，控制面时间），
  * null 是那一边没有界限。
+ *
+ * `byWindow`：请求里给了时间窗口（`from`/`until`）时，段按「与这一页的范围相交」取舍，不是按起点落在范围里——
+ * 控制面从某一批起就一直丢弃明细时，段从那一刻起延续到任务结束，放大到它中间的任何一段都要把它返回，否则那段时间
+ * 看起来什么都没做（#379）；段的终点是任务的结束时间，还在执行时算延伸到无穷远。翻页（没给窗口）时仍按起点取舍，
+ * 与以前逐字一致。
  */
 export function countOnlyPeriods(
 	sources: CountOnlySources,
 	filter: { name?: string; failed?: boolean },
 	range: { from: number | null; until: number | null },
+	byWindow: boolean,
 ): CountOnlyPeriod[] {
 	const to = sources.to?.toISOString() ?? null;
 	const periods = sdkCountOnlyPeriods(
@@ -347,9 +353,17 @@ export function countOnlyPeriods(
 	}
 	return periods
 		.filter((p) => {
-			const at = Date.parse(p.from);
+			const start = Date.parse(p.from);
+			// 翻页（没给窗口）时按起点落在这一页的范围里取舍：与以前逐字一致。
+			if (!byWindow)
+				return (
+					(range.from === null || start >= range.from) &&
+					(range.until === null || start < range.until)
+				);
+			// 给了窗口时按相交取舍；还在执行时段的终点算无穷远：从窗口之前开始的段一直延续到现在。
+			const end = p.to === null ? Number.POSITIVE_INFINITY : Date.parse(p.to);
 			return (
-				(range.from === null || at >= range.from) && (range.until === null || at < range.until)
+				(range.until === null || start < range.until) && (range.from === null || end >= range.from)
 			);
 		})
 		.sort((a, b) => Date.parse(b.from) - Date.parse(a.from));

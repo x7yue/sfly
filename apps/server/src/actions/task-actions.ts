@@ -472,6 +472,8 @@ export class TaskActions {
 					from: earliest ? earliest.startedAt.getTime() : (fromAt ?? null),
 					until: before ? before.startedAtMs : (untilAt ?? null),
 				},
+				// 带了时间窗口的请求，只计数的段按与这一页的范围相交取舍（#379）。
+				fromAt !== undefined || untilAt !== undefined,
 			),
 			expired: false,
 		};

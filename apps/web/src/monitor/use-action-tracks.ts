@@ -15,6 +15,7 @@ import { apiQuery, callApi } from "#/lib/api";
 import { STATUS_POLL_MS } from "#/lib/polling";
 import { useRefetchWhenPollingStops } from "#/lib/use-refetch-when-polling-stops";
 import {
+	controlPlanePeriodsOf,
 	type PreparedTracks,
 	prepareTracks,
 	RARE_MAX,
@@ -74,21 +75,33 @@ function extraPagesOf(summary: ActionSummaryView): { query: PageQuery; version: 
 const pageQuery = (taskId: string, query: PageQuery) =>
 	apiQuery(actionsApi.page, { params: { id: taskId }, query });
 
-/** 放大到一段时间时，读这个窗口里的一次尝试的明细：从新到旧最多 {@link WINDOW_PAGES} 页。 */
-async function readWindowPages(taskId: string, view: TimeRange): Promise<ActionPage[]> {
+/**
+ * 从 `before`（不传就是从新到旧的第一页）起顺序读窗口里的明细，最多 `max` 页。一页没读到、或者运行已过保留期（`expired`）就停。
+ */
+async function readWindowPages(
+	taskId: string,
+	view: TimeRange,
+	before: string | undefined,
+	max: number,
+): Promise<ActionPage[]> {
 	const from = new Date(view.start).toISOString();
 	const until = new Date(view.end).toISOString();
 	const pages: ActionPage[] = [];
-	let before: string | undefined;
-	for (let i = 0; i < WINDOW_PAGES; i++) {
+	let cursor = before;
+	for (let i = 0; i < max; i++) {
 		const page = await callApi(actionsApi.page, {
 			params: { id: taskId },
-			query: { limit: MAX_ACTION_PAGE, from, until, ...(before === undefined ? {} : { before }) },
+			query: {
+				limit: MAX_ACTION_PAGE,
+				from,
+				until,
+				...(cursor === undefined ? {} : { before: cursor }),
+			},
 		});
 		if (page.expired) return pages;
 		pages.push(page);
-		before = page.before ?? undefined;
-		if (before === undefined) break;
+		cursor = page.before ?? undefined;
+		if (cursor === undefined) break;
 	}
 	return pages;
 }
@@ -162,7 +175,8 @@ export function useActionTracks(
 		})),
 	});
 
-	// 放大到一段时间时，与窗口相交的尝试按窗口读明细（#379）：一次读到底，几页算一个查询。
+	// 放大到一段时间时，与窗口相交的尝试按窗口读明细（#379）。第一页随摘要重读，更早的几页读到一次就留着：
+	// 执行中的尝试稳态下每个窗口只有第一页在重读，不会每 5 秒把整个窗口（最多 WINDOW_PAGES 页）重读一遍。
 	const windowed =
 		view === null
 			? []
@@ -171,19 +185,43 @@ export function useActionTracks(
 						Date.parse(attempt.started_at) < view.end &&
 						(attempt.ended_at === null || Date.parse(attempt.ended_at) >= view.start),
 				);
-	const windowKey = (taskId: string) =>
+	const windowHeadKey = (taskId: string) =>
 		["action-window", taskId, view?.start ?? 0, view?.end ?? 0] as const;
-	const windows = useQueries({
+	/**
+	 * 第一页之前的几页。键里不带第一页给出的游标：带着的话第一页每推进一条游标就变，这几页会被整套重读；
+	 * 不带着就只在第一次（或缓存过期后）从当时的第一页游标读一次。重叠的那几条按动作 id 去重（{@link prepareTracks}）。
+	 */
+	const windowMoreKey = (taskId: string) =>
+		["action-window-more", taskId, view?.start ?? 0, view?.end ?? 0] as const;
+	const windowHeads = useQueries({
 		queries: windowed.map(({ attempt }) => ({
-			queryKey: windowKey(attempt.task_id),
-			queryFn: () => (view === null ? [] : readWindowPages(attempt.task_id, view)),
+			queryKey: windowHeadKey(attempt.task_id),
+			queryFn: () => (view === null ? [] : readWindowPages(attempt.task_id, view, undefined, 1)),
+			staleTime: Number.POSITIVE_INFINITY,
+		})),
+	});
+	const windowMoreCursors =
+		view === null
+			? []
+			: windowed.flatMap(({ attempt }, i) => {
+					const before = windowHeads[i]?.data?.[0]?.before ?? undefined;
+					return before === undefined ? [] : [{ taskId: attempt.task_id, before }];
+				});
+	const windowMores = useQueries({
+		queries: windowMoreCursors.map(({ taskId, before }) => ({
+			queryKey: windowMoreKey(taskId),
+			queryFn: () => (view === null ? [] : readWindowPages(taskId, view, before, WINDOW_PAGES - 1)),
 			staleTime: Number.POSITIVE_INFINITY,
 		})),
 	});
 	const windowPages = new Map<string, readonly ActionPage[]>();
 	windowed.forEach(({ attempt }, i) => {
-		const pages = windows[i]?.data;
-		if (pages !== undefined) windowPages.set(attempt.task_id, pages);
+		const head = windowHeads[i]?.data;
+		if (head === undefined) return;
+		const more = windowMoreCursors.flatMap((r, j) =>
+			r.taskId === attempt.task_id ? (windowMores[j]?.data ?? []) : [],
+		);
+		windowPages.set(attempt.task_id, [...head, ...more]);
 	});
 
 	// 尝试结束时再读一次摘要（之后不再定时重读）：结束时的那一份正在做的为空。
@@ -206,7 +244,8 @@ export function useActionTracks(
 		pageVersions.set(JSON.stringify(queryKey), { key: queryKey, version: `${status}|${version}` });
 	}
 	for (const { attempt, summary } of windowed) {
-		const queryKey = windowKey(attempt.task_id);
+		// 只有第一页跟着摘要重读；更早的几页的键里带着游标，游标没变就不动。
+		const queryKey = windowHeadKey(attempt.task_id);
 		const version = `${attempt.status}|${summary.total}|${summary.recent[0]?.id ?? ""}|${summary.running.length}`;
 		pageVersions.set(JSON.stringify(queryKey), { key: queryKey, version });
 	}
@@ -243,9 +282,7 @@ export function useActionTracks(
 					? null
 					: Date.parse(page.actions.at(-1)?.started_at ?? attempt.started_at),
 			windowRead: view === null ? null : windowReadOf(win, view),
-			controlPlanePeriods: pages.flatMap((p) =>
-				p.count_only.filter((c) => c.reason === "control_plane"),
-			),
+			controlPlanePeriods: controlPlanePeriodsOf(pages, win),
 			startedAt: Date.parse(attempt.started_at),
 			endedAt: attempt.ended_at === null ? null : Date.parse(attempt.ended_at),
 		};

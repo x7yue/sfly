@@ -195,6 +195,28 @@ export function windowReadOf(
 	return { from: Math.max(view.start, Date.parse(oldest.started_at)), until: view.end };
 }
 
+/** 一页明细里用的那部分：只计数的段（{@link TrackSource.controlPlanePeriods} 从这里来）。 */
+export interface CountOnlyPage {
+	count_only: readonly CountOnlyPeriod[];
+}
+
+/**
+ * 控制面兜底的只计数的段（`reason: "control_plane"`）：始终读到的那些页（`loaded`：最新一页、失败的、少见名称的）和按窗口
+ * 读的那些页（`window`）合在一起。SDK 上限的段由摘要算（{@link sdkCountOnlyPeriods}），不在这里。
+ *
+ * 按窗口读的页也要收进来：控制面从某一批起就一直丢弃明细时，段从那一刻起延续到任务结束，窗口里读到的每一页都会返回这一段
+ * （与窗口相交，控制面那侧的取舍见 `countOnlyPeriods`），只收 `loaded` 的话放大到这段之后时间线上是空白（#379）。
+ * 同一段出现在好几页里是常态，按 (name, from) 去重交给 {@link prepareTracks} 合并时做。
+ */
+export function controlPlanePeriodsOf(
+	loaded: readonly CountOnlyPage[],
+	window: readonly CountOnlyPage[],
+): CountOnlyPeriod[] {
+	return [...loaded, ...window].flatMap((page) =>
+		page.count_only.filter((c) => c.reason === "control_plane"),
+	);
+}
+
 /** [start, end) 里没有读到的区间：去掉按窗口读过的那一段（`read` 为空时就是整段）。 */
 function unreadGaps(
 	start: number,
@@ -361,7 +383,12 @@ export function prepareTracks(sources: readonly TrackSource[]): PreparedTracks {
 			),
 			...source.controlPlanePeriods,
 		];
+		// 按窗口读时，跨进窗口的段在好几页里都会返回一次，按 (name, from) 去重：同一条带只画一遍、只算一段（#379）。
+		const seenPeriods = new Set<string>();
 		for (const p of periods) {
+			const key = `${p.name}\n${p.from}`;
+			if (seenPeriods.has(key)) continue;
+			seenPeriods.add(key);
 			const start = Date.parse(p.from);
 			countOnly[nameTrack(p.name)].push({ start, end: p.to === null ? null : Date.parse(p.to) });
 			overview.countOnly.push({ name: p.name, from: start });

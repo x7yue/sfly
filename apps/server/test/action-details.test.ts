@@ -439,6 +439,65 @@ describe("动作明细", () => {
 			expect((await page(task.taskId, { failed: true })).count_only).toEqual([]);
 			expect((await page(task.taskId, { name: "撤单" })).count_only).toEqual([]);
 		});
+
+		it("时间范围：段从窗口之前开始、延续进窗口时也返回（按与窗口相交算），整个在窗口之外的段不返回；不传窗口时不变", async () => {
+			const agent = await connect();
+			const { task } = await start(agent);
+			nineActions(agent, task);
+			agent.actionSummary(task, {
+				total: 19,
+				reported: 9,
+				...{ capped_ts: agent.stamp(T0 + 8_000).ts, capped_mono: agent.stamp(T0 + 8_000).mono },
+				names: [
+					capped(agent, "下单", T0 + 4_500, { total: 12, failed: 0, reported: 5 }),
+					capped(agent, "撤单", T0 + 8_000, { total: 7, failed: 2, reported: 4 }),
+				],
+			});
+			await agent.sync();
+
+			const nameLimit = {
+				name: "下单",
+				reason: "name_limit",
+				from: iso(T0 + 4_500),
+				agent_from: iso(T0 + 4_500),
+				to: null,
+				count: 7,
+			};
+			const totalLimit = {
+				name: "撤单",
+				reason: "total_limit",
+				from: iso(T0 + 8_000),
+				agent_from: iso(T0 + 8_000),
+				to: null,
+				count: 3,
+			};
+
+			// 两段都在窗口之前开始、任务还在执行，一直延续进来：放大到它们中间的窗口也要返回，否则看起来什么都没做。
+			const inside = await page(task.taskId, { from: iso(T0 + 9_000), until: iso(T0 + 10_000) });
+			expect(inside.count_only).toEqual([totalLimit, nameLimit]);
+			// 段从窗口之前开始，窗口在它自己开始之后截止：「下单」延续进来，「撤单」开始得更晚，不返回。
+			expect(
+				(await page(task.taskId, { from: iso(T0 + 1_000), until: iso(T0 + 5_000) })).count_only,
+			).toEqual([nameLimit]);
+			// 整个在窗口之后，或者早于窗口结束：不返回。
+			expect(
+				(await page(task.taskId, { from: iso(T0 + 3_000), until: iso(T0 + 4_000) })).count_only,
+			).toEqual([]);
+			// 不传窗口时和以前一样：全部。
+			expect((await page(task.taskId)).count_only).toEqual([totalLimit, nameLimit]);
+
+			// 任务结束以后段的终点是结束时间：窗口在终点之前仍算相交，在终点之后不算。
+			clock().set(iso(T0 + 20_000));
+			await agent.succeed(task);
+			const ended = { ...nameLimit, to: iso(T0 + 20_000) };
+			const endedTotal = { ...totalLimit, to: iso(T0 + 20_000) };
+			expect(
+				(await page(task.taskId, { from: iso(T0 + 10_000), until: iso(T0 + 15_000) })).count_only,
+			).toEqual([endedTotal, ended]);
+			expect(
+				(await page(task.taskId, { from: iso(T0 + 25_000), until: iso(T0 + 30_000) })).count_only,
+			).toEqual([]);
+		});
 	});
 
 	describe("任务结束时没结束的动作", () => {
