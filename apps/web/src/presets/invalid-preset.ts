@@ -38,7 +38,8 @@ export const problemsParts = (problems: PresetProblemView[]): TextPart[] =>
  */
 export const warningsParts = (warnings: readonly PresetWarningView[]): TextPart[] =>
 	joinParts(
-		warnings.map((w) => [untrusted(w.message)]),
+		// 每段是多行正文（原因、占得最多的参数、怎么办）：`text` 让换行照常排版，不写成 `⟨U+000A⟩`。
+		warnings.map((w) => [untrusted(w.message, "text")]),
 		fixed`；`,
 	);
 

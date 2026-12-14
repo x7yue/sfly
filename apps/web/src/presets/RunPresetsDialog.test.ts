@@ -95,7 +95,7 @@ describe("编辑预设时的提示（warnings，#702）：用它触发会被拒�
 	});
 	const token: ParamDeclView = { name: "token", type: "string", required: false, secret: true };
 
-	it("提示的每一行都显示出来（分行保留），不阻断保存：保存按钮照常可点", () => {
+	it("提示是三行正文：换行留在文字里（分行由样式排版），不写成 U+000A；不阻断保存：保存按钮照常可点", () => {
 		const html = render({
 			orchestrationId: "o",
 			decls: [token],
@@ -103,11 +103,11 @@ describe("编辑预设时的提示（warnings，#702）：用它触发会被拒�
 			onCancel: () => {},
 			onSaved: () => {},
 		});
-		expect(html).toContain("运行预设「大的」的 secret 参数的值");
-		expect(html).toContain("占得最多的是 参数 token（约 41000 个字符）");
-		expect(html).toContain("怎么办：缩短这些值");
-		// 说明是控制面写好的整段文字，原样显示（分行保留的空白由样式负责）
-		expect(html).toContain("超过上限 30000 个字符");
+		// 控制面写好的整段三行正文原样出现（换行替换成空格就对不上了）
+		expect(html).toContain(message);
+		// 正文模式（untrusted(…, "text")）：换行是排版，不是写出来给人看的控制字符
+		expect(html).not.toContain('data-slot="hidden-character"');
+		expect(html).not.toContain("U+000A");
 		expect(html).not.toContain('disabled=""');
 	});
 
