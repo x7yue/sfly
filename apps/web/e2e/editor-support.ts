@@ -243,6 +243,10 @@ export async function settleViewport(page: Page) {
 		.toBe(false);
 }
 
+/** 画布当前的缩放比例（工具条上的百分比）。 */
+export const zoomLevel = async (page: Page) =>
+	Number((await dock(page).getByLabel("缩放比例").textContent())?.replace("%", ""));
+
 /** 点 `steps` 次「缩小」，每次都等视口动画停下再点下一次：每一步都从上一步的结果开始。 */
 export async function zoomOut(page: Page, steps: number) {
 	for (let i = 0; i < steps; i++) {

@@ -5,7 +5,8 @@ import type { completionGroups, ReferenceChoice } from "./reference-completion";
 
 /**
  * 引用补全列表：按「入口参数」「运行状态」「前序节点」分组（`COMPLETION_GROUPS`），鼠标点选；键盘的上下与确认由输入框处理（active 是当前项）。
- * 绝对定位在最近的 relative 祖先里，左右撑满；纵向位置由 className 给出。
+ * 绝对定位在最近的 relative 祖先（检查器里的字段，占满一整行）里，左右撑满；纵向位置由 className 给出。
+ * 宽度就是这个祖先的宽度：比输入框宽得多，又不会超过面板内容宽，长表达式不用截断。
  * 它是输入框下方的普通元素，不是模态浮层：打开时画布照常缩放、拖动，不锁定滚动。
  */
 export function ReferenceList({
@@ -64,9 +65,9 @@ export function ReferenceList({
 											onKeyDown={() => {}}
 										>
 											{/* 名字比类型说明重要：放得下整行的名字不被类型说明挤短，类型说明放不下时换到下一行（靠右）。
-											    名字比整行还长时才截断（完整的在 title 里）。 */}
+											    名字比整行还长时换行，不截断——选择引用要看清是哪个输出。 */}
 											<span
-												className="max-w-full min-w-0 truncate font-mono"
+												className="max-w-full min-w-0 wrap-anywhere font-mono"
 												title={untrustedPlain(c.expression)}
 											>
 												<UntrustedText text={c.expression} />

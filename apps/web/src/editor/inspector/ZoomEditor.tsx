@@ -100,7 +100,7 @@ export function ZoomEditor({
 					{/* 补全列表要能超出弹窗的下边缘，主体不滚动、不裁剪。 */}
 					<DialogBody className="overflow-visible">
 						<div ref={body} className="flex min-w-0 items-start gap-1.5">
-							<div className="min-w-0 flex-1">
+							<div className="relative min-w-0 flex-1">
 								<ReferenceEditor
 									ref={editor}
 									label={`${label}（放大编辑）`}
