@@ -1,5 +1,5 @@
 import { and, asc, count, eq, inArray, type SQL, type SQLWrapper } from "drizzle-orm";
-import type { Clock } from "../clock.js";
+import type { Clock, ClockTimer } from "../clock.js";
 import type { Db } from "../db/database.js";
 import { type FeishuMessageStatus, feishuBots, feishuMessages } from "../db/schema.js";
 import type { TaskLogs } from "../logs/task-logs.js";
@@ -90,14 +90,14 @@ export class FeishuDelivery {
 	 * 中断剩下的，再 {@link idle}。
 	 */
 	async settle(graceMs: number): Promise<void> {
-		let timer: NodeJS.Timeout | undefined;
+		let timer: ClockTimer | undefined;
 		const expired = new Promise<void>((resolve) => {
-			timer = setTimeout(resolve, graceMs);
+			timer = this.deps.clock.setTimeout(resolve, graceMs);
 		});
 		try {
 			await Promise.race([this.idle(), expired]);
 		} finally {
-			clearTimeout(timer);
+			timer?.clear();
 		}
 	}
 

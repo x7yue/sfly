@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentConnection, AgentHub } from "../src/agents/agent-hub.js";
 import { type AgentRef, agentKey } from "../src/agents/agent-ref.js";
-import type { Clock } from "../src/clock.js";
+import { type Clock, systemClock } from "../src/clock.js";
 import { DEFAULT_DISPATCH_LIMITS } from "../src/engine/dispatch-limits.js";
 import { type QueueDeps, QueueDispatcher } from "../src/engine/dispatch-queue.js";
 import type { ChainDriver, Step } from "../src/engine/step.js";
@@ -47,7 +47,7 @@ function setup() {
 		connection: () => connection,
 		versionMismatch: () => false,
 	} as unknown as AgentHub;
-	const clock: Clock = { now: () => new Date(0) };
+	const clock: Clock = { ...systemClock, now: () => new Date(0) };
 	const deps = {
 		chain,
 		hub,

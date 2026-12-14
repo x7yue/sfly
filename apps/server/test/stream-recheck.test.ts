@@ -4,6 +4,7 @@
 import { httpContract } from "@sfly/schema";
 import { describe, expect, it } from "vitest";
 import { type AccessStore, membershipKey } from "../src/auth/access-store.js";
+import { systemClock } from "../src/clock.js";
 import type { ProjectId } from "../src/projects/project-id.js";
 import type { Sse, StreamIdentity } from "../src/sse/sse.js";
 import { recheckStreams } from "../src/sse/stream-recheck.js";
@@ -85,7 +86,7 @@ function gatedStore() {
 	};
 }
 
-const clock = { now: () => new Date("2026-01-01T00:00:00.000Z") };
+const clock = { ...systemClock, now: () => new Date("2026-01-01T00:00:00.000Z") };
 const run = (sse: FakeSse, store: AccessStore) =>
 	recheckStreams({ sse: sse as unknown as Sse, store, clock });
 const settle = () => new Promise((resolve) => setImmediate(resolve));

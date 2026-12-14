@@ -107,6 +107,7 @@ export function installProcessGuards(options: ProcessGuardsOptions): ProcessGuar
 		exiting = true;
 		// 计时器先起来：之后不管哪一步卡住，到时间都退出。下面每一步都不会把异常传出来：`logFatal` 自己兜住，
 		// `Promise.resolve().then` 把 `shutdown` 同步抛的异常也变成拒绝，交给 `catch`。
+		// biome-ignore lint/plugin/clock-seam: 进程退出的保底计时器：到点直接退出，和业务时间、注入的时钟无关
 		timer = setTimeout(() => {
 			logFatal(`sfly: 有序关闭 ${timeoutMs} 毫秒还没有结束，直接退出`);
 			exitOnce();

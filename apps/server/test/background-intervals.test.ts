@@ -2,15 +2,21 @@
 // `SFLY_BACKGROUND_MIN_INTERVAL_SECONDS`）时，比它短的按它，长的不变，到点照样由真的计时器触发（`periodic` 的 setInterval）。
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BACKGROUND_INTERVALS_MS, backgroundInterval } from "../src/background-intervals.js";
+import type { Clock } from "../src/clock.js";
 import { startTestControlPlane, type TestControlPlane } from "./support/test-control-plane.js";
 
 const started = vi.hoisted(() => ({ intervals: [] as number[] }));
 vi.mock("../src/util/periodic.js", async (original) => {
 	const real = await original<typeof import("../src/util/periodic.js")>();
 	return {
-		periodic: (intervalMs: number, task: () => unknown, onError: (e: unknown) => void) => {
+		periodic: (
+			clock: Clock,
+			intervalMs: number,
+			task: () => unknown,
+			onError: (e: unknown) => void,
+		) => {
 			started.intervals.push(intervalMs);
-			return real.periodic(intervalMs, task, onError);
+			return real.periodic(clock, intervalMs, task, onError);
 		},
 	};
 });

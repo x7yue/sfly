@@ -1,0 +1,51 @@
+language js
+
+// 控制面的时间接缝（#419）：读「现在几点」和安排「到点做某事」都走注入的时钟（apps/server/src/clock.ts 的 Clock）：
+// `clock.now()`、`clock.setTimeout(…)`、`clock.setInterval(…)`。测试注入能推进的手动时钟，推进返回时到期的事情
+// （扫描、超时处理、它们触发的数据库写入）已经做完，不用等真实时间。
+//
+// 确实需要墙上时间或真实等待的地方（日志时间戳、数据库连接池的等待、进程退出兜底）在这一行的上一行写
+// `// biome-ignore lint/plugin/clock-seam: <原因>`。
+//
+// 清单（报出的诊断以 `[名字]` 开头；每一种在 biome-plugins/fixtures/clock-seam/hit/ 里至少有一个样例）：
+//   `[date-now]`             `Date.now(…)`
+//   `[new-date]`             `new Date()`：无参调用
+//   `[set-timeout]`          直接调用的 `setTimeout(…)`
+//   `[set-timeout-global]`   `globalThis.setTimeout(…)`、`global.setTimeout(…)`
+//   `[set-interval]`         直接调用的 `setInterval(…)`
+//   `[set-interval-global]`  `globalThis.setInterval(…)`、`global.setInterval(…)`
+//
+// 范围：apps/server/src（控制面的源码），接缝自己 apps/server/src/clock.ts 除外。清单之外认不出的（规则是方便，不是保证）：
+// 先把函数存进变量再调（`const later = setTimeout`）、从 `node:timers` 换个名字导入（`import { setTimeout as later }`）、
+// 用 `node:timers` 的模块对象（`timers.setTimeout(…)`）、`performance.now()`、`new Date(…)` 带上参数（从已算好的值构造，
+// 不是读现在）。
+or {
+	`Date.now($...)` as $span where { $form = "date-now" },
+	`new Date()` as $span where { $form = "new-date" },
+	`setTimeout($...)` as $span where { $form = "set-timeout" },
+	`setInterval($...)` as $span where { $form = "set-interval" },
+	or {
+		`$g.setTimeout($...)`,
+		`$g?.setTimeout($...)`
+	} as $span where {
+		$g <: or {
+			`globalThis`,
+			`global`
+		},
+		$form = "set-timeout-global"
+	},
+	or {
+		`$g.setInterval($...)`,
+		`$g?.setInterval($...)`
+	} as $span where {
+		$g <: or {
+			`globalThis`,
+			`global`
+		},
+		$form = "set-interval-global"
+	}
+} where {
+	$filename <: r".*/apps/server/src/.*",
+	$filename <: not r".*/apps/server/src/clock\.ts",
+	register_diagnostic(span=$span, message=`[$form] 控制面的时间和定时器要走注入的时钟（#419）：读现在用 clock.now()，安排定时器用 clock.setTimeout() / clock.setInterval()（apps/server/src/clock.ts 的 Clock），测试推进手动时钟时到期的事情才算做完。确实要墙上时间或真实等待的（日志时间戳、数据库连接池、进程退出兜底），在上面一行写 // biome-ignore lint/plugin/clock-seam: <原因>。`)
+}

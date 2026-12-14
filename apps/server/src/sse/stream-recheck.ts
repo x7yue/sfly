@@ -101,16 +101,16 @@ export async function streamAllowed(
 /** 开始定期检查；返回停止的函数（控制面关闭时调用）。 */
 export function watchStreamCredentials(options: StreamRecheckOptions): () => void {
 	let running = false;
-	const timer = setInterval(() => {
+	const timer = options.clock.setInterval(() => {
 		// 上一轮还没查完（库很慢）就跳过这一轮，不叠起来。
 		if (running) return;
 		running = true;
-		recheckStreams(options)
+		return recheckStreams(options)
 			.catch((error) => options.onError?.(error))
 			.finally(() => {
 				running = false;
 			});
 	}, options.intervalMs ?? DEFAULT_STREAM_RECHECK_MS);
 	timer.unref();
-	return () => clearInterval(timer);
+	return () => timer.clear();
 }

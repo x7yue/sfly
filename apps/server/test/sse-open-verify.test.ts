@@ -10,10 +10,11 @@ import type { AddressInfo } from "node:net";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Access } from "../src/auth/access-guard.js";
+import { systemClock } from "../src/clock.js";
 import type { ProjectId } from "../src/projects/project-id.js";
 import { registerSse, type Sse, type StreamIdentity } from "../src/sse/sse.js";
 
-const clock = { now: () => new Date("2026-01-01T00:00:00.000Z") };
+const clock = { ...systemClock, now: () => new Date("2026-01-01T00:00:00.000Z") };
 
 let cleanup: Array<() => Promise<void> | void> = [];
 afterEach(async () => {

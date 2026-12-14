@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiClient } from "./support/api-client.js";
 import { echo, orchestration, spawn } from "./support/chains.js";
 import { bearer, TestAccounts } from "./support/credentials.js";
-import { eventually } from "./support/eventually.js";
 import { FakeAgent } from "./support/fake-agent.js";
 import { ManualClock } from "./support/manual-clock.js";
 import { nodePackageArchive, publishInit, publishPackage } from "./support/package-archive.js";
@@ -41,7 +40,8 @@ describe("排队超时的报错只列这个项目里占着槽位的任务", () =
 	const agents: FakeAgent[] = [];
 
 	beforeEach(async () => {
-		clock = new ManualClock();
+		// 虚拟定时器（#419）：`await clock.advance(…)` 返回时，这段时间里到期的扫描和它们触发的写入都做完了。
+		clock = new ManualClock(undefined, { timers: "virtual" });
 		cp = await startTestControlPlane({ clock });
 		api = new ApiClient(cp);
 		accounts = new TestAccounts(cp.database.url);
@@ -126,10 +126,11 @@ describe("排队超时的报错只列这个项目里占着槽位的任务", () =
 
 		// 占着槽位的任务一直在心跳续约（租约 30 秒），排队的任务等满 60 秒。
 		for (let waited = 0; waited < 60 * SECOND; waited += 20 * SECOND) {
-			clock.advance(20 * SECOND);
+			await clock.advance(20 * SECOND);
 			await Promise.all([agent.heartbeat(), betaAgent.heartbeat()]);
 		}
-		await eventually(async () => expect((await api.node(runId, "w")).status).toBe("failed"));
+		// 第 60 秒窗口末尾的扫描已经跑过（虚拟定时器）：排队超时的失败已经写下，不用再轮询。
+		expect((await api.node(runId, "w")).status).toBe("failed");
 		const message = (await api.node(runId, "w")).error?.message ?? "";
 		expect(message).toBe(
 			`排队超过 60 秒仍未派发：Agent agent-a 的 1 个槽位都被占着：甲的场景（运行 ${holder.slice(0, 8)}）的节点 hold`,

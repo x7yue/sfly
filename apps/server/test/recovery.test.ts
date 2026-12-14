@@ -59,7 +59,8 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 	const agents: FakeAgent[] = [];
 
 	beforeEach(async () => {
-		clock = new ManualClock();
+		// 虚拟定时器（#419）：`await clock.advance(…)` 返回时，这段时间里到期的扫描和它们触发的写入都做完了。
+		clock = new ManualClock(undefined, { timers: "virtual" });
 		cp = await startTestControlPlane({ clock });
 		api = new ApiClient(cp);
 		await publishPackage(cp, "stub", "1.0.0", { echo: ["v"] });
@@ -95,27 +96,26 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 			const first = await agent.nextAssign();
 
 			// 有心跳时，运行超过一个租约也不会过期。
-			clock.advance(LEASE - SECOND);
+			await clock.advance(LEASE - SECOND);
 			await agent.heartbeat();
-			clock.advance(LEASE - SECOND);
+			await clock.advance(LEASE - SECOND);
 			await agent.heartbeat();
 			await agent.expectNoAssign(150);
 			expect(await statusesOf(runId)).toMatchObject({ a: "running" });
 
 			await disconnect(agent);
-			clock.advance(LEASE - SECOND);
-			await new Promise((r) => setTimeout(r, 150));
+			// 推进到租约到期前一秒：窗口末尾的那次扫描已经跑过（虚拟定时器），没有判失联。
+			await clock.advance(LEASE - SECOND);
 			expect(await statusesOf(runId)).toMatchObject({ a: "running" });
 
-			clock.advance(SECOND);
-			await eventually(async () => {
-				const a = await api.node(runId, "a");
-				expect(a.attempts.map((t) => [t.attempt, t.status, t.error?.kind])).toEqual([
-					[1, "failed", "agent_lost"],
-					[2, "queued", undefined],
-				]);
-				expect(a.attempts[1]?.agent).toBe("agent-a");
-			});
+			await clock.advance(SECOND);
+			// 到期的这一秒窗口末尾扫描已经跑过：旧尝试判了 agent_lost，重试已经排回队列。
+			const retried = await api.node(runId, "a");
+			expect(retried.attempts.map((t) => [t.attempt, t.status, t.error?.kind])).toEqual([
+				[1, "failed", "agent_lost"],
+				[2, "queued", undefined],
+			]);
+			expect(retried.attempts[1]?.agent).toBe("agent-a");
 
 			const back = await connect("agent-a");
 			const retry = await back.nextAssign();
@@ -134,14 +134,13 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 			await agent.nextAssign();
 			await disconnect(agent);
 
-			clock.advance(LEASE);
-			await eventually(async () =>
-				expect(await statusesOf(runId)).toMatchObject({
-					a: "failed",
-					b: "skipped",
-					c: "queued",
-				}),
-			);
+			await clock.advance(LEASE);
+			// 租约到期的窗口末尾扫描已经跑过：a 判了 agent_lost，重试排回队列，后面的节点跳过。
+			expect(await statusesOf(runId)).toMatchObject({
+				a: "failed",
+				b: "skipped",
+				c: "queued",
+			});
 			const back = await connect("agent-a");
 			await back.succeed(await back.nextAssign());
 			const run = await api.run(runId);
@@ -155,8 +154,8 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 		 * 扫描每 20 毫秒跑一次（test-control-plane.ts 的 sweepIntervalMs），等 150 毫秒它跑过好几次。
 		 */
 		const stillPreparingJustBeforeTheLeaseEnds = async (runId: string) => {
-			clock.advance(LEASE - SECOND);
-			await new Promise((r) => setTimeout(r, 150));
+			// 推进到租约到期前一秒：窗口末尾的那次扫描已经跑过（虚拟定时器），任务还是 dispatched。
+			await clock.advance(LEASE - SECOND);
 			const a = await api.node(runId, "a");
 			expect(a.attempts.map((t) => [t.attempt, t.status, t.error?.kind])).toEqual([
 				[1, "dispatched", undefined],
@@ -175,15 +174,14 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 
 			await disconnect(agent);
 			await stillPreparingJustBeforeTheLeaseEnds(runId);
-			clock.advance(SECOND);
-			await eventually(async () => {
-				const a = await api.node(runId, "a");
-				expect(a.attempts.map((t) => [t.attempt, t.status, t.error?.kind])).toEqual([
-					[1, "failed", "agent_lost"],
-					[2, "queued", undefined],
-				]);
-				expect(a.attempts[1]?.agent).toBe("agent-a");
-			});
+			await clock.advance(SECOND);
+			// 到期的这一秒窗口末尾扫描已经跑过：旧尝试判了 agent_lost，重试已经排回队列。
+			const retried = await api.node(runId, "a");
+			expect(retried.attempts.map((t) => [t.attempt, t.status, t.error?.kind])).toEqual([
+				[1, "failed", "agent_lost"],
+				[2, "queued", undefined],
+			]);
+			expect(retried.attempts[1]?.agent).toBe("agent-a");
 
 			const back = await connect("agent-a");
 			const retry = await back.nextAssign();
@@ -203,14 +201,13 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 			await disconnect(agent);
 
 			await stillPreparingJustBeforeTheLeaseEnds(runId);
-			clock.advance(SECOND);
-			await eventually(async () =>
-				expect(await statusesOf(runId)).toMatchObject({
-					a: "failed",
-					b: "skipped",
-					c: "queued",
-				}),
-			);
+			await clock.advance(SECOND);
+			// 到期的这一秒窗口末尾扫描已经跑过：a 判了 agent_lost，b 跳过，always 的 c 进队列。
+			expect(await statusesOf(runId)).toMatchObject({
+				a: "failed",
+				b: "skipped",
+				c: "queued",
+			});
 			const a = await api.node(runId, "a");
 			expect(a.attempts.map((t) => [t.attempt, t.status, t.error?.kind])).toEqual([
 				[1, "failed", "agent_lost"],
@@ -234,14 +231,13 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 			await disconnect(agent);
 			await api.cancelOk(runId);
 
-			clock.advance(LEASE);
-			await eventually(async () =>
-				expect(await statusesOf(runId)).toMatchObject({
-					a: "cancelled",
-					b: "cancelled",
-					c: "queued",
-				}),
-			);
+			await clock.advance(LEASE);
+			// 租约到期的窗口末尾扫描已经跑过：离线的任务记为 cancelled，always 的 c 照常进队列。
+			expect(await statusesOf(runId)).toMatchObject({
+				a: "cancelled",
+				b: "cancelled",
+				c: "queued",
+			});
 			const back = await connect("agent-a");
 			const c = await back.nextAssign();
 			expect(c.nodeId).toBe("c");
@@ -255,7 +251,7 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 				await api.orchestrationWith(chain([{ id: "a", retries: 1 }])),
 			);
 			const first = await agent.nextAssign({ start: false });
-			clock.advance(LEASE);
+			await clock.advance(LEASE);
 			const retry = await agent.nextAssign();
 			expect(orders(agent)).toEqual([
 				["welcome"],
@@ -303,7 +299,7 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 			expect(await statusesOf(runId)).toMatchObject({ a: "running" });
 
 			// 重连续约了租约：从重连时起一个租约内都不会过期。
-			clock.advance(LEASE - SECOND);
+			await clock.advance(LEASE - SECOND);
 			await back.succeed(a);
 			expect((await back.nextAssign()).nodeId).toBe("b");
 			expect((await api.node(runId, "a")).attempts).toHaveLength(1);
@@ -333,13 +329,12 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 			const runId = await api.triggerOk(id);
 			const old = await agent.nextAssign();
 			await disconnect(agent);
-			clock.advance(LEASE);
-			await eventually(async () =>
-				expect((await api.node(runId, "a")).attempts.map((t) => t.status)).toEqual([
-					"failed",
-					"queued",
-				]),
-			);
+			await clock.advance(LEASE);
+			// 租约到期的窗口末尾扫描已经跑过：旧尝试判了 agent_lost，重试排回队列。
+			expect((await api.node(runId, "a")).attempts.map((t) => t.status)).toEqual([
+				"failed",
+				"queued",
+			]);
 
 			const back = await connect("agent-a", { running: [old] });
 			expect(back.dispositions).toEqual({ [old.taskId]: "abandon" });
@@ -367,7 +362,8 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 			const a = await agent.nextAssign();
 			// 停机期间时间走过了租约。
 			await restart(5 * MINUTE);
-			await new Promise((r) => setTimeout(r, 150));
+			// 重启后已经跑过一轮扫描（虚拟定时器在窗口末尾跑），任务仍然在：重启会给在跑的任务一个完整的租约。
+			await clock.advance(SECOND);
 			expect(await statusesOf(runId)).toMatchObject({ a: "running" });
 
 			const back = await connect("agent-a", { running: [a] });
@@ -385,8 +381,9 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 			const runId = await api.triggerOk(id);
 			await agent.nextAssign();
 			await restart();
-			clock.advance(LEASE);
-			await eventually(async () => expect((await api.run(runId)).status).toBe("failed"));
+			await clock.advance(LEASE);
+			// 重启后的第一次扫描在这个窗口末尾跑过：没回来的任务判了 agent_lost。
+			expect((await api.run(runId)).status).toBe("failed");
 			expect((await api.node(runId, "a")).error?.kind).toBe("agent_lost");
 		});
 
@@ -485,11 +482,11 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 			);
 			const runId = await api.triggerOk(id);
 
-			clock.advance(2 * MINUTE - SECOND);
+			await clock.advance(2 * MINUTE - SECOND);
 			await always.expectNoAssign(150);
 			expect(await statusesOf(runId)).toMatchObject({ a: "queued" });
 
-			clock.advance(SECOND);
+			await clock.advance(SECOND);
 			const c = await always.nextAssign();
 			expect(c.nodeId).toBe("c");
 			const a = await api.node(runId, "a");
@@ -510,11 +507,11 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 			await disconnect(await connect("agent-a"));
 			const id = await api.orchestrationWith(chain([{ id: "a" }]));
 			const runId = await api.triggerOk(id);
-			clock.advance(10 * MINUTE - SECOND);
-			await new Promise((r) => setTimeout(r, 150));
+			await clock.advance(10 * MINUTE - SECOND);
 			expect(await statusesOf(runId)).toMatchObject({ a: "queued" });
-			clock.advance(SECOND);
-			await eventually(async () => expect((await api.run(runId)).status).toBe("failed"));
+			await clock.advance(SECOND);
+			// 排队满 10 分钟的这一秒窗口末尾扫描已经跑过：排队超时，运行失败。
+			expect((await api.run(runId)).status).toBe("failed");
 			expect((await api.node(runId, "a")).error?.kind).toBe("env_error");
 		});
 
@@ -527,8 +524,9 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 			const waitRun = await api.triggerOk(waitId);
 			expect(await statusesOf(waitRun)).toMatchObject({ w: "queued" });
 
-			clock.advance(20 * SECOND);
-			await eventually(async () => expect((await api.run(waitRun)).status).toBe("failed"));
+			await clock.advance(20 * SECOND);
+			// 排队满 20 秒的这一刻窗口末尾扫描已经跑过：排队超时，运行失败。
+			expect((await api.run(waitRun)).status).toBe("failed");
 			expect((await api.node(waitRun, "w")).error).toMatchObject({
 				kind: "env_error",
 				message: `排队超过 20 秒仍未派发：Agent agent-a 的 1 个槽位都被占着：压测（运行 ${busyRun.slice(0, 8)}）的节点 busy`,
@@ -544,19 +542,19 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 			const retryRun = await api.triggerOk(retryId);
 			const first = await agent.nextAssign();
 			const blocker = await api.triggerOk(busyId);
-			clock.advance(15 * SECOND);
+			await clock.advance(15 * SECOND);
 			await agent.fail(first);
 			const blocking = await agent.nextAssign();
 			expect(blocking.runId).toBe(blocker);
-			clock.advance(15 * SECOND);
+			await clock.advance(15 * SECOND);
 			await agent.heartbeat();
-			await new Promise((r) => setTimeout(r, 150));
 			expect((await api.node(retryRun, "r")).attempts.map((t) => t.status)).toEqual([
 				"failed",
 				"queued",
 			]);
-			clock.advance(5 * SECOND);
-			await eventually(async () => expect((await api.run(retryRun)).status).toBe("failed"));
+			await clock.advance(5 * SECOND);
+			// 重排后满 20 秒的这一刻窗口末尾扫描已经跑过：重试的尝试排队超时。
+			expect((await api.run(retryRun)).status).toBe("failed");
 			expect((await api.node(retryRun, "r")).error?.kind).toBe("env_error");
 		});
 	});
@@ -571,9 +569,9 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 			expect(a.attempts[0]?.started_at).toBeNull();
 
 			// 下载、安装节点包花了 40 秒：期间心跳照常续约，不算执行时间。
-			clock.advance(20 * SECOND);
+			await clock.advance(20 * SECOND);
 			await agent.heartbeat();
-			clock.advance(20 * SECOND);
+			await clock.advance(20 * SECOND);
 			await agent.heartbeat();
 			await agent.started(task);
 			a = await api.node(runId, "a");
@@ -640,10 +638,11 @@ describe("Agent 断线、排队超时与重启恢复", () => {
 			const agent = await connect("agent-a");
 			const runId = await api.triggerOk(await api.orchestrationWith(chain([{ id: "a" }])));
 			await agent.nextAssign();
-			clock.advance(LEASE - SECOND);
+			await clock.advance(LEASE - SECOND);
 			await agent.heartbeat([]);
-			clock.advance(2 * SECOND);
-			await eventually(async () => expect((await api.node(runId, "a")).status).toBe("failed"));
+			await clock.advance(2 * SECOND);
+			// 租约到期的窗口末尾扫描已经跑过：没上报的任务没续约，判了 agent_lost。
+			expect((await api.node(runId, "a")).status).toBe("failed");
 			expect((await api.node(runId, "a")).error?.kind).toBe("agent_lost");
 		});
 
