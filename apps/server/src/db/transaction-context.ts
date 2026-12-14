@@ -58,11 +58,27 @@ export class PoolInTransactionError extends Error {
 	}
 }
 
-/** 事务回调正在执行的异步上下文；`open` 在回调结束时变成 false（回调里遗留的异步工作之后再要连接不算）。 */
+/**
+ * 事务回调正在执行的异步上下文；`open` 在回调结束时变成 false（回调里遗留的异步工作之后再要连接不算）。
+ *
+ * `tracking` 是另一件事，从 `db.transaction(...)` 被调用的那一刻起为 true、到这次事务结束（提交、回滚或失败）才变回 false：
+ * 期间借出的连接记在 `borrowed` 里，事务结束还挂着的由 {@link trackTransactions} 替它还给连接池。两件事不能合成一个标记：
+ * drizzle 开事务第一件事就是从连接池借连接（`connect`），那时回调还没开始——用 `open` 判「事务进行中」的那句会把它当成
+ * 事务里向连接池要连接（{@link detected}），每次事务都报。
+ */
 interface Scope {
+	tracking: boolean;
 	open: boolean;
+	/** 这次事务里借出、还没还的连接（`db.transaction` 自己借的那条，以及它有困难时没还的别的）。 */
+	borrowed: Set<Borrowed>;
 	/** 开这个事务的调用栈：只在出清单（设了 {@link POOL_IN_TRANSACTION_LOG_ENV}）时记，看报出来的一处是在谁开的事务里。 */
 	openedAt?: string;
+}
+
+/** 一次借出；`release` 只会真的还一次，还了就从 {@link Scope.borrowed} 里去掉。 */
+interface Borrowed {
+	returned: boolean;
+	release(error?: Error | boolean): void;
 }
 
 const scopes = new AsyncLocalStorage<Scope>();
@@ -312,8 +328,38 @@ function limitedConnect(
 }
 
 /**
+ * 记下这次借出，并接管还连接：交给调用方的还连接函数和 `client.release` 都换成同一个只真的还一次的（第二次什么都不做——pg-pool 的
+ * `_releaseOnce` 对第二次直接抛错，而事务结束时代替 drizzle 还连接的那一步可能和它撞上）。`handed` 是回调写法给出的还连接函数
+ * （已经串上了 ticket）；promise 写法没有它，就用 `client.release`（同样已经串上了 ticket）。返回交给调用方的还连接函数。
+ */
+function borrow(
+	scope: Scope,
+	client: pg.PoolClient,
+	handed?: (error?: Error | boolean) => void,
+): (error?: Error | boolean) => void {
+	const inner = handed ?? (client.release.bind(client) as (error?: Error | boolean) => void);
+	const record: Borrowed = {
+		returned: false,
+		release(error) {
+			if (record.returned) return;
+			record.returned = true;
+			scope.borrowed.delete(record);
+			inner(error);
+		},
+	};
+	scope.borrowed.add(record);
+	// 调用方可能用给它的那个函数还，也可能直接调 `client.release`（drizzle 的 `finally` 就是后者）：两个入口是同一个。
+	client.release = record.release;
+	return record.release;
+}
+
+/**
  * 连接池：`query`、`connect` 要连接时，当前的异步上下文在进行中的事务里就报出来（{@link detected}）。drizzle 认连接池用的是
  * `instanceof pg.Pool`，子类照样当连接池用（开事务时先 `connect` 借一条连接）。
+ *
+ * 事务借出的连接还要记下来（{@link Scope.tracking}）：drizzle 0.45 的 `transaction()` 在 `begin` 上没有 `finally`，`begin` 失败时
+ * 借出去的连接永远不还，连接池一个个少到没有。只记**这次事务**借的：`pool.query` 自己的借阅（`#insideQuery`）和
+ * {@link outsideTransaction} 里的独立借阅不算。
  */
 export class CheckedPool extends pg.Pool {
 	// `query` 自己会调 `connect`：同一次只报一回。
@@ -337,15 +383,53 @@ export class CheckedPool extends pg.Pool {
 		// biome-ignore lint/suspicious/noExplicitAny: 同上
 		const connect = (...a: any[]) => (super.connect as (...b: any[]) => any)(...a);
 		const scope = borrowScopes.getStore();
-		return scope?.active ? limitedConnect(scope.ms, connect, args, scope.guard) : connect(...args);
+		// biome-ignore lint/suspicious/noExplicitAny: 同上，`connect` 的参数原样转发
+		const run = (a: any[]) =>
+			scope?.active ? limitedConnect(scope.ms, connect, a, scope.guard) : connect(...a);
+		const tracking = scopes.getStore();
+		const tracked = tracking?.tracking === true && !this.#insideQuery ? tracking : undefined;
+		if (tracked === undefined) return run(args);
+		if (typeof args[0] === "function") {
+			const callback = args[0] as (
+				error: unknown,
+				client?: pg.PoolClient,
+				release?: (error?: Error | boolean) => void,
+			) => void;
+			const wrapped = (
+				error: unknown,
+				client?: pg.PoolClient,
+				release?: (error?: Error | boolean) => void,
+			) => {
+				callback(error, client, client ? borrow(tracked, client, release) : release);
+			};
+			return run([wrapped, ...args.slice(1)]);
+		}
+		return (run(args) as Promise<pg.PoolClient>).then((client) => {
+			// promise 写法（drizzle 开事务）还连接用的是 `client.release`：换掉它，`trackTransactions` 才看得到没还的。
+			borrow(tracked, client);
+			return client;
+		});
+	}
+}
+
+/**
+ * 事务结束（提交、回滚或失败）时还有没还的连接：替它还回连接池。正常结束时 drizzle 在 `finally` 里还过了，这里什么也没有；
+ * `begin` 失败时它在 `begin` 之前借的连接不在那个 `finally` 里（`begin` 在 `try` 外面），一直挂到这次事务结束。
+ * `begin` 失败时连 rollback 都没发，连接上有没有别的状态不知道：一律带错误还——宁可丢一条可能还健康的连接，也不留一条状态
+ * 不明的（带错误还，池子把它关掉，不放回空闲）。
+ */
+function releaseUnreturned(scope: Scope, failure: unknown): void {
+	for (const record of [...scope.borrowed]) {
+		record.release(failure instanceof Error ? failure : true);
 	}
 }
 
 type Transactional = { transaction: (...args: never[]) => Promise<unknown> };
 
 /**
- * 把 db 实例的 `transaction` 换成包一层的：回调在「事务进行中」的异步上下文里执行，回调结束（提交或回滚之前）就不再算进行中。
- * 只改这个实例，不改 drizzle 的类；保存点（事务对象的 `transaction`）不受影响。返回同一个实例。
+ * 把 db 实例的 `transaction` 换成包一层的：从调用一开始就在 `tracking` 的异步上下文里（这段时间借出的连接记下来，事务结束还没还的
+ * 替它还），回调（`work`）执行期间再把 `open` 立起来——「事务回调正在执行」的判定仍然只看它，和以前一样。回调结束（提交或回滚
+ * 之前）`open` 就不再是 true。只改这个实例，不改 drizzle 的类；保存点（事务对象的 `transaction`）不受影响。返回同一个实例。
  */
 export function trackTransactions<D extends Transactional>(db: D): D {
 	const transaction = db.transaction.bind(db) as (
@@ -355,18 +439,39 @@ export function trackTransactions<D extends Transactional>(db: D): D {
 	(db as { transaction: unknown }).transaction = (
 		work: (tx: unknown) => Promise<unknown>,
 		config?: unknown,
-	) =>
-		transaction(async (tx: unknown) => {
-			const log = process.env[POOL_IN_TRANSACTION_LOG_ENV];
-			const scope: Scope = { open: true, ...(log ? { openedAt: deepStack() } : {}) };
-			if (log && scope.openedAt) {
-				appendFileSync(log, `${JSON.stringify({ open: siteOf(scope.openedAt) })}\n`);
-			}
+	) => {
+		const log = process.env[POOL_IN_TRANSACTION_LOG_ENV];
+		// 在别人的事务回调里开的事务：新上下文里 `open` 一开始就是 true——此刻外层的回调确实在执行，`begin` 去连接池借连接的
+		// 那一步要算「事务里向连接池要连接」（和以前一样报出来）。最外层的事务没有这一层，`begin` 借连接不算。
+		const enclosing = scopes.getStore();
+		const scope: Scope = {
+			tracking: true,
+			open: enclosing?.open === true,
+			borrowed: new Set(),
+			...(log ? { openedAt: deepStack() } : {}),
+		};
+		if (log && scope.openedAt) {
+			appendFileSync(log, `${JSON.stringify({ open: siteOf(scope.openedAt) })}\n`);
+		}
+		return scopes.run(scope, async () => {
+			let failure: unknown;
 			try {
-				return await scopes.run(scope, () => work(tx));
+				return await transaction(async (tx: unknown) => {
+					scope.open = true;
+					try {
+						return await work(tx);
+					} finally {
+						scope.open = false;
+					}
+				}, config);
+			} catch (error) {
+				failure = error;
+				throw error;
 			} finally {
-				scope.open = false;
+				scope.tracking = false;
+				releaseUnreturned(scope, failure);
 			}
-		}, config);
+		});
+	};
 	return db;
 }

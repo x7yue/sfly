@@ -16,6 +16,8 @@ import {
 	type PoolInTransaction,
 	PoolInTransactionError,
 } from "../src/db/transaction-context.js";
+import { eventually } from "./support/eventually.js";
+import { PgProxy } from "./support/pg-proxy.js";
 import { singleConnection } from "./support/single-connection.js";
 import { createTestDatabase, type TestDatabase } from "./support/test-database.js";
 
@@ -74,6 +76,38 @@ describe("事务进行中向连接池要连接：测试里抛错", () => {
 		await database.db.transaction(async (tx) => {
 			await tx.transaction(async (savepoint) => savepoint.execute(sql`select 1`));
 		});
+	});
+
+	it("正常保存（经 db.transaction 借连接、begin、提交、还连接）在 throw 模式下不报", async () => {
+		// 借出连接的记录从 `db.transaction(...)` 一开始就开着，但「事务回调正在执行」的判定（`open`）仍然只在回调里为 true：
+		// drizzle 开事务时借连接的那一步不能算成「事务里向连接池要连接」——算成这样每次事务都会报（#646 必改 1）。
+		await database.db.execute(sql`create table saved (v int)`);
+		for (let i = 0; i < 3; i++) {
+			await database.db.transaction(async (tx) => {
+				expect(inTransaction()).toBe(true);
+				await tx.execute(sql`insert into saved values (${i})`);
+			});
+			expect(inTransaction()).toBe(false);
+		}
+		const rows = await database.db.execute(sql`select count(*)::int as n from saved`);
+		expect(rows.rows).toEqual([{ n: 3 }]);
+	});
+
+	it("事务回调里直接用连接池查询（pool.query）、或者用 db.transaction 另开一个事务，照样报", async () => {
+		const direct = await rejection(
+			database.db.transaction(async () => {
+				await database.pool.query("select 1");
+			}),
+		);
+		expect(direct?.event.kind).toBe("query");
+		expect(direct?.event.site).toMatch(/test\/transaction-context\.test\.ts:\d+/);
+		// 另开一个事务的那条连接也算（套在别人的事务回调里开事务：#646 必改 1 之后仍然报）。
+		const nested = await rejection(
+			database.db.transaction(async () => {
+				await database.db.transaction(async (tx) => tx.execute(sql`select 1`));
+			}),
+		);
+		expect(nested?.event.kind).toBe("connect");
 	});
 
 	it("不算的：事务里只用事务对象；事务之外用连接池；事务结束之后回调里遗留的工作再用连接池", async () => {
@@ -299,5 +333,48 @@ describe("装在 databaseOn 造的连接池和 db 实例上（#455 第 1 项第 
 		);
 		expect(failure?.code).toBe(POOL_IN_TRANSACTION_CODE);
 		expect(failure?.message.startsWith(`${POOL_IN_TRANSACTION_CODE}：`)).toBe(true);
+	});
+});
+
+describe("BEGIN 失败时借出去的连接还给连接池（#646 必改 1、2）", () => {
+	let testDb: TestDatabase;
+	let proxy: PgProxy;
+	let database: Database;
+
+	beforeEach(async () => {
+		testDb = await createTestDatabase();
+		proxy = await PgProxy.start(testDb.url);
+		database = openDatabase(proxy.urlFor(testDb.url), () => {});
+	});
+	afterEach(async () => {
+		await database.close();
+		await proxy.close();
+		await testDb.drop();
+	});
+
+	it("BEGIN 断掉 5 次之后池子里的连接数回到断开之前：drizzle 没还的那条替它还，不留在池子里", async () => {
+		// 断开之前的基线：一条好连接。
+		await database.db.transaction(async (tx) => tx.execute(sql`select 1`));
+		const baseline = database.pool.totalCount;
+		expect(baseline).toBe(1);
+
+		for (let i = 0; i < 5; i++) {
+			proxy.arm(/^begin/i, "drop", `begin-${i}`);
+			await expect(
+				database.db.transaction(async (tx) => tx.execute(sql`select 1`)),
+			).rejects.toThrow();
+			// 断掉的连接被池子摘掉（总数不会涨过断开之前）；没有借出去不还的连接（涨上去的就是泄漏）。
+			await eventually(() => {
+				expect(database.pool.totalCount).toBeLessThanOrEqual(baseline);
+				expect(database.pool.totalCount - database.pool.idleCount).toBe(0);
+			});
+		}
+		expect(proxy.armed).toBe(0);
+		expect(proxy.fired).toHaveLength(5);
+		expect(database.pool.totalCount).toBeLessThanOrEqual(baseline);
+		// 池子仍然能用（下一次事务借得到连接）。
+		await expect(
+			database.db.transaction(async (tx) => tx.execute(sql`select 1`)),
+		).resolves.toBeDefined();
 	});
 });

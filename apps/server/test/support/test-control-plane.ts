@@ -91,6 +91,11 @@ export async function startTestControlPlane(
 		 * 初始化、访问检查）用：它们要数库里的用户和令牌、要看不带凭据时的样子，默认凭据会建出多余的用户和令牌。
 		 */
 		defaultCredentials?: boolean;
+		/**
+		 * 控制面连库的地址经它改写（给它真正的地址，返回控制面要连的地址）：例如经过一个按语句断开连接的转发（`PgProxy`，
+		 * #646）。准备表结构（{@link prepareStartupTables}）和测试自己的查询仍然用真正的地址。默认直接用真正的地址。
+		 */
+		databaseUrl?: (url: string) => string | Promise<string>;
 	} & Pick<
 		ControlPlaneOptions,
 		| "minAgentVersion"
@@ -157,7 +162,7 @@ export async function startTestControlPlane(
 	const start = async (ports = { http: 0, grpc: 0 }) => {
 		await prepareStartupTables(database.url, migrationsDir);
 		return startControlPlane({
-			databaseUrl: database.url,
+			databaseUrl: (await options.databaseUrl?.(database.url)) ?? database.url,
 			dataDir,
 			clock,
 			agentToken: options.agentToken,

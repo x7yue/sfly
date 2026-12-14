@@ -9,7 +9,7 @@ import {
 	type TaskResult,
 } from "@sfly/proto";
 import type { RunningTaskView, SlotHolderView } from "@sfly/schema";
-import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { ClockOffset } from "../agents/agent-clock.js";
 import type { AgentEnvironmentFor } from "../agents/agent-environment.js";
 import type { AgentConnection, AgentHub } from "../agents/agent-hub.js";
@@ -20,6 +20,7 @@ import type { PeerWelcomeFor } from "../agents/peer-welcome.js";
 import { slotHolders, type VersionDocuments } from "../agents/slot-holders.js";
 import { buildWelcome, dispositionsFor, fitWelcome } from "../agents/welcome.js";
 import type { Clock } from "../clock.js";
+import { isConnectionError } from "../db/connection-error.js";
 import type { Db, Tx } from "../db/database.js";
 import {
 	ENGINE_LOCK_TIMEOUT_MS,
@@ -99,6 +100,31 @@ async function extendForRecovery(db: Db, grace: Date): Promise<void> {
 			.update(tasks)
 			.set({ queueExpiresAt: grace })
 			.where(and(eq(tasks.status, "queued"), lt(tasks.queueExpiresAt, grace)));
+	});
+}
+
+/**
+ * 读不到数据库的那一段过后（{@link DispatchProtocol.expireTasks} 里的 `#unreachableSince`）：断连期间判不了到期，
+ * 恢复后不能按断连前的时刻清算——那会把断连期间到期的租约整批判成失联（#646）。把此刻已经到期的租约和排队超时
+ * 往后推 `ms` 毫秒；到期时刻还在将来的不动。`ms` 由调用方按读不到的那一段算，上限一个租约的两倍。
+ */
+async function shiftExpiredDeadlines(db: Db, now: Date, ms: number): Promise<void> {
+	if (ms <= 0) return;
+	await engineTransaction(db, async (tx) => {
+		await tx
+			.update(tasks)
+			.set({ leaseExpiresAt: sql`${tasks.leaseExpiresAt} + ${ms} * interval '1 millisecond'` })
+			.where(
+				and(
+					inArray(tasks.status, ON_AGENT),
+					isNotNull(tasks.agentName),
+					lte(tasks.leaseExpiresAt, now),
+				),
+			);
+		await tx
+			.update(tasks)
+			.set({ queueExpiresAt: sql`${tasks.queueExpiresAt} + ${ms} * interval '1 millisecond'` })
+			.where(and(eq(tasks.status, "queued"), lte(tasks.queueExpiresAt, now)));
 	});
 }
 
@@ -390,6 +416,11 @@ export class DispatchProtocol {
 	readonly #nacked = new Map<string, { taskId: string; attempt: number }[]>();
 	/** 周期扫描在这个时刻之前不做事（上一轮碰到数据库繁忙之后隔一段再来）。 */
 	#idleUntil = 0;
+	/**
+	 * 读不到数据库的那一段从什么时候开始（连接断了、借不到连接）：只在真的读不到时记，恢复后按这一段顺延租约（#646）。
+	 * 「数据库繁忙」（争用、语句超时）不算——库是读得到的，到期判定本身没问题。
+	 */
+	#unreachableSince: number | undefined;
 	/** 排队任务的派发（dispatch-queue.ts）。 */
 	readonly #rounds: QueueDispatcher;
 	/** 运行的节点输入、结果记账（run-input-quota.ts）。 */
@@ -891,12 +922,22 @@ export class DispatchProtocol {
 	}
 
 	/**
+	 * 一次事件的结局不明（连接在提交前后断了，见 `db/connection-error.ts`）：这次事件涉及的 Agent 的派发没做成，
+	 * 也不会有人再为它们发事件——记下来由周期扫描补派（#646）。调用方要持有锁（和 {@link dispatch} 一样）。
+	 */
+	deferUnconfirmed(agents: Iterable<AgentRef>): void {
+		this.#rounds.deferUnconfirmed(agents);
+	}
+
+	/**
 	 * 控制面启动时顺延租约和排队超时，给 Agent 重连的时间（{@link extendForRecovery}）；升级前正在等待、
 	 * 节点已被移除的任务按配置错误失败（removed-nodes.ts）。
 	 */
 	async recover(
 		onError?: (error: unknown, task: { id: string; runId: string }) => void,
 	): Promise<void> {
+		// 启动时把租约顺延到 grace 已经盖住了停机的那一段，中途记下的「读不到」不再适用。
+		this.#unreachableSince = undefined;
 		const grace = this.#leaseFrom(this.deps.clock.now());
 		await this.deps.mutex.run(() => extendForRecovery(this.deps.db, grace));
 		await failRemovedWaits(this.chain, this.deps.db, onError);
@@ -911,10 +952,29 @@ export class DispatchProtocol {
 		try {
 			// 提交之后没派发成的 Agent 在这里补派，排在「没有到期任务就返回」之前。
 			await this.#rounds.redispatchDeferred();
+			// 读不到数据库的那一段之后第一次读到：先按那一段顺延到期的租约，再判到期（#646）。没顺延成的话这一轮不判。
+			await this.#shiftAfterOutage(now);
 			return await expireTasks(this.chain, this.deps.db, now, this.deps.hub);
 		} catch (error) {
 			if (isBusy(error)) this.#idleUntil = this.deps.clock.now().getTime() + ENGINE_LOCK_TIMEOUT_MS;
+			// 读库真的失败：记下从什么时候开始，恢复时按这一段顺延租约。第一次失败之后一直更新不了时间，保留第一次的。
+			if (isConnectionError(error) || isBorrowTimeout(error)) {
+				this.#unreachableSince ??= now.getTime();
+			}
 			throw error;
 		}
+	}
+
+	/**
+	 * 读不到数据库过后第一次读到：按读不到的那一段（{@link #unreachableSince} 到现在）把已经到期的租约和排队超时顺延一次，
+	 * 最多一个租约的两倍；顺延做成了才算恢复。顺延量到上限时照这个量顺延，之后照常判到期——连着读不到太久的话，
+	 * 真的失联的 Agent 仍然会被判丢，不会因为一直读不到而无限延长租约。
+	 */
+	async #shiftAfterOutage(now: Date): Promise<void> {
+		const since = this.#unreachableSince;
+		if (since === undefined) return;
+		const shift = Math.min(Math.max(now.getTime() - since, 0), this.leaseMs * 2);
+		await this.deps.mutex.run(() => shiftExpiredDeadlines(this.deps.db, now, shift));
+		this.#unreachableSince = undefined;
 	}
 }

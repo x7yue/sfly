@@ -4,10 +4,12 @@ import type { AgentConnection, AgentHub } from "../agents/agent-hub.js";
 import { type AgentRef, agentKey } from "../agents/agent-ref.js";
 import { connectionBlock, freeSlots } from "../agents/dispatch-gate.js";
 import type { Clock } from "../clock.js";
+import { isConnectionError } from "../db/connection-error.js";
 import type { Db, Tx } from "../db/database.js";
-import { engineTransaction, isBusy } from "../db/engine-waits.js";
+import { engineTransaction } from "../db/engine-waits.js";
 import { ON_AGENT, tasks } from "../db/schema.js";
 import { SourceLogLimit } from "../gateway/source-log-limit.js";
+import { safeError } from "../util/safe-error.js";
 import { type PrepareDeps, prepareAssign, type RoundMeter } from "./assign-prepare.js";
 import type { DispatchHooks, RoundStats } from "./dispatch-hooks.js";
 import { type DispatchLimits, POST_PASSES } from "./dispatch-limits.js";
@@ -44,6 +46,22 @@ interface RoundOutcome {
 	meter: RoundMeter;
 }
 
+/** 补派失败一次的退避：第 n 次失败之后隔 250ms × 2ⁿ⁻¹，最多 5 秒（#646）。 */
+const RETRY_BASE_MS = 250;
+const RETRY_MAX_MS = 5_000;
+export function retryBackoffMs(attempts: number): number {
+	return Math.min(RETRY_BASE_MS * 2 ** Math.max(attempts - 1, 0), RETRY_MAX_MS);
+}
+
+/** 没派发成、等着补派的一台 Agent。 */
+interface Deferred {
+	agent: AgentRef;
+	/** 到现在一共没做成几次（连最初那一次算起）：决定下一次什么时候补。 */
+	attempts: number;
+	/** 这个时刻之前不再补派。 */
+	notBefore: number;
+}
+
 /**
  * 把排队中的任务派发给已准备好环境的 Agent，按小批进行：一批处理到各项上限为止，后面还有排队的任务时登记一个后续事件接着派发。
  *
@@ -58,8 +76,10 @@ export class QueueDispatcher {
 	readonly #again = new Set<string>();
 	/** 已登记、还没开始的后续事件。 */
 	readonly #pending = new Set<string>();
-	/** 提交之后的派发没做成（数据库繁忙）的 Agent：周期扫描每一轮再派发一次。 */
-	readonly #deferred = new Map<string, AgentRef>();
+	/** 提交之后的派发没做成的 Agent：周期扫描每一轮再派发一次（失败一次退避得久一点，{@link retryBackoffMs}）。 */
+	readonly #deferred = new Map<string, Deferred>();
+	/** 正在补派的（已从 {@link #deferred} 取走）：它没做成时要接着数它是第几次。 */
+	readonly #retrying = new Map<string, Deferred>();
 	readonly #logs = new SourceLogLimit(60_000, 1000);
 
 	constructor(private readonly deps: QueueDeps) {}
@@ -73,35 +93,67 @@ export class QueueDispatcher {
 		try {
 			await this.#dispatch(agent);
 		} catch (error) {
-			// 事件已经提交：数据库繁忙不能让它被说成失败，记下这台 Agent，之后重派。
-			if (!isBusy(error)) throw error;
-			this.#defer(agent);
+			// 事件已经提交：派发没做成不能让它被说成失败，记下这台 Agent，之后重派（#646：不再只认「数据库繁忙」，
+			// 别的错误同样不能把这一批扔掉——错了的是这一批的准备，不是这次事件）。
+			this.#defer(agent, error);
 		}
 	}
 
-	/** 对没派发成的 Agent 各发一个事件，让提交之后的派发再做一次；还是没做成的会再被记下。 */
+	/**
+	 * 提交的结局不明（连接在提交前后断了）的那个事件涉及的 Agent：它们的派发没做成，也不会有人再为它们发事件。
+	 * 记下来，周期扫描补派（#646）。数据库那一层已经记过连接的错误，这里不再重复记。
+	 */
+	deferUnconfirmed(agents: Iterable<AgentRef>): void {
+		for (const agent of agents) this.#defer(agent);
+	}
+
+	/**
+	 * 对没派发成的 Agent 各发一个事件，让提交之后的派发再做一次；还是没做成的会再被记下，退避得久一点。
+	 * 还没到时间的不发（{@link Deferred.notBefore}）。
+	 */
 	async redispatchDeferred(): Promise<void> {
 		// 一项一项来：做成一项才算一项；没做成的和还没轮到的都留着，下一轮再做。
-		for (const [key, agent] of [...this.#deferred]) {
+		for (const [key, entry] of [...this.#deferred]) {
+			const now = this.deps.clock.now();
+			if (entry.notBefore > now.getTime()) continue;
 			this.#deferred.delete(key);
+			this.#retrying.set(key, entry);
 			try {
 				await this.deps.chain.event(async (step) => {
-					step.touchedAgents.add(agent);
+					step.touchedAgents.add(entry.agent);
 				});
 			} catch (error) {
-				this.#deferred.set(key, agent);
+				// 派发没做成的时候它已经把自己记回来、按这一次重新算了时间；事件本身没做成（事务没提交、没走到派发）时在这里记。
+				if (!this.#deferred.has(key)) this.#defer(entry.agent, error);
 				throw error;
+			} finally {
+				this.#retrying.delete(key);
 			}
 		}
 	}
 
-	#defer(agent: AgentRef): void {
+	/** 记下这台 Agent 之后补派，按已经失败了几次定下一次的时间；`error` 是这次失败的原因（补派失败时要记）。 */
+	#defer(agent: AgentRef, error?: unknown): void {
 		const key = agentKey(agent);
-		this.#deferred.set(key, agent);
-		const admitted = this.#logs.admit(`busy:${key}`, this.deps.clock.now().getTime());
+		const now = this.deps.clock.now().getTime();
+		// 补派中没做成的，还算同一次尝试：次数接着往下数，别从 1 重来。
+		const previous = this.#deferred.get(key) ?? this.#retrying.get(key);
+		const attempts = (previous?.attempts ?? 0) + 1;
+		this.#deferred.set(key, { agent, attempts, notBefore: now + retryBackoffMs(attempts) });
+		if (error === undefined) return;
+		// 连接类的错误数据库那一层已经记过（借出去的连接出错、连接断开）；别的没人看得见，带错误名和说明记一条。
+		if (isConnectionError(error)) return;
+		const admitted = this.#logs.admit(`dispatch:${key}`, now);
 		if (admitted === undefined) return;
 		const skipped = admitted.suppressed > 0 ? `（之前还有 ${admitted.suppressed} 次没有写）` : "";
-		this.deps.log(`sfly: Agent ${agent.name} 的派发没有做成：控制面繁忙，稍后重试${skipped}`);
+		// 错误说明过一遍 `safeError`：drizzle 的查询错误带着这次查询的参数（令牌哈希、密钥……），
+		// 原样写进日志就是泄密（`assign-l2-nothing-persisted.test.ts` 盯着这一条）。
+		const safe = safeError(error);
+		const name = safe instanceof Error ? safe.name : typeof safe;
+		const message = safe instanceof Error ? safe.message : String(safe);
+		this.deps.log(
+			`sfly: Agent ${agent.name} 的派发没有做成（第 ${attempts} 次，${retryBackoffMs(attempts)} 毫秒后再试）：${name}：${message}${skipped}`,
+		);
 	}
 
 	async #dispatch(agent: AgentRef): Promise<void> {
@@ -234,10 +286,8 @@ export class QueueDispatcher {
 			})
 			.catch((error: unknown) => {
 				this.#pending.delete(key);
-				if (isBusy(error)) this.#deferred.set(key, agent);
-				this.deps.log(
-					`sfly: 派发后续事件出错（Agent ${agent.name}）：${error instanceof Error ? error.name : "Error"}`,
-				);
+				// 后续事件没做成：和提交之后的派发一样记下这台 Agent，由周期扫描补派（#646；非连接类错误在那里记日志）。
+				this.#defer(agent, error);
 			});
 	}
 
