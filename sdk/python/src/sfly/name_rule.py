@@ -117,6 +117,15 @@ def without_edge_whitespace(text: str) -> str:
     return text[start:end]
 
 
+def has_edge_whitespace(text: str) -> bool:
+    """名字首尾有没有 `EDGE_WHITESPACE` 里的空白（和 TS 的 `hasEdgeWhitespace` 同一个判断，#791）。
+
+    Agent 读 `agent.env` 时会去掉每个值两侧的空白：签发凭据时不禁，
+    Hello 报的名字就和凭据上的对不上。
+    """
+    return without_edge_whitespace(text) != text
+
+
 def first_problem(text: str) -> tuple[str, int] | None:
     """名字里第一个不合格的地方，没有时是 None。
 

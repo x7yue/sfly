@@ -1,6 +1,8 @@
 import {
 	AGENT_NAME_MAX_LENGTH,
 	dotSegmentMessage,
+	edgeWhitespaceMessage,
+	hasEdgeWhitespace,
 	isDotSegment,
 	unsafeNameProblem,
 } from "@sfly/schema";
@@ -19,16 +21,20 @@ import {
  * 一行就没有「下一行」可读走。
  * **为什么放在子 shell 里**：`read` 失败（没有终端、dash 不认 `-s`）时 `&&` 让后面的安装不运行；装完之后交互 shell 里不留 `SFLY_TOKEN`。
  */
-/** 不用加引号就能原样交给 shell 的字符（字母、数字和 `_@%+=:,./-`）。 */
+/**
+ * 不用加引号就能原样交给 shell 的字符（字母、数字和 `_@%+=:,./-`）。**开头的 `=` 除外，判断写在 {@link shellQuote} 里，
+ * 不写进这个表达式**：zsh 默认开 `EQUALS`，命令位置上一个以 `=` 开头的词会被展开成可执行文件的路径（`=ls` 变成 `/bin/ls`），
+ * 名称就丢了；中间的 `=`（`a=b`）不受影响，只认开头。
+ */
 const SHELL_SAFE = /^[A-Za-z0-9_@%+=:,./-]+$/;
 
 /**
- * 写进命令里的一个参数：只有安全字符时原样，否则整个放进单引号（里面的单引号写成 `'\''`）。
+ * 写进命令里的一个参数：只有安全字符、而且不以 `=` 开头时原样，否则整个放进单引号（里面的单引号写成 `'\''`）。
  * Agent 的名称是别人起的（Hello 里报的，早期没有字符检查），复制进终端之前必须保证它只是一个参数：
- * 名称里的 `$(…)`、反引号、`;`、空格、引号都不会被 shell 当成命令。
+ * 名称里的 `$(…)`、反引号、`;`、空格、引号都不会被 shell 当成命令；zsh 下 `=` 开头的也不会被展开。
  */
 export const shellQuote = (value: string): string =>
-	SHELL_SAFE.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
+	SHELL_SAFE.test(value) && !value.startsWith("=") ? value : `'${value.replaceAll("'", `'\\''`)}'`;
 
 /**
  * 装到一台 Agent 上的命令（见上）；`name` 是签发凭据时的名字（`--name` 要和它一致，不一致控制面拒绝连接），
@@ -39,24 +45,23 @@ export function installCommand(installUrl: string, name: string | null): string 
 	return `(read -rs SFLY_TOKEN && export SFLY_TOKEN && curl -fsSL ${shellQuote(installUrl)} | sh -s -- --name ${target})`;
 }
 
-/** 名称首尾有空白时页面拒绝的说明。 */
-export const NAME_EDGE_WHITESPACE =
-	"名称首尾不能有空白（Agent 读 agent.env 时会去掉，连接时对不上）";
+/** 名称首尾有空白时页面拒绝的说明：和控制面签发接口、命令行同一句（`@sfly/schema` 的 `edgeWhitespaceMessage`）。 */
+export const NAME_EDGE_WHITESPACE = edgeWhitespaceMessage("Agent 的名称");
 
 /**
  * 给还没连过的名字签发凭据时，输入的名称有什么问题（没有问题是 undefined）。和控制面签发那一步是同一个规则
  * （`agentsApi.issueCredential` 的路径参数）：不能有控制字符、双向文字的控制字符和零宽空格这类看不见的字符，
- * 最多 {@link AGENT_NAME_MAX_LENGTH} 个字符（按字符数，不是字节）。不合格的说明带第几个字符、哪个码位。
- * **比控制面多一条：首尾不能有空白。** 名称不做 `trim`（`--name` 要和签发时一字不差），但装好之后 Agent 读 `agent.env`
- * 时会去掉每个值两侧的空白（`agent/src/home.rs` 的 `parse_env_file`），Hello 报的名字就和凭据上的对不上，永远连不上；
- * 控制面签发接口的规则不在这里动，所以只在页面拒绝。
+ * 不能是 `.` 或 `..`，首尾不能有空白，最多 {@link AGENT_NAME_MAX_LENGTH} 个字符（按字符数，不是字节）。
+ * 不合格的说明带第几个字符、哪个码位。
+ * **首尾空白这一条以前只有页面有**：装好之后 Agent 读 `agent.env` 时会去掉每个值两侧的空白（`agent/src/home.rs`
+ * 的 `parse_env_file`），Hello 报的名字就和凭据上的对不上，永远连不上；现在控制面签发接口、命令行和页面同一条规则。
  */
 export function agentNameProblem(name: string): string | undefined {
 	if (name === "") return "填写 Agent 的名称";
 	const unsafe = unsafeNameProblem("Agent 的名称", name);
 	if (unsafe !== undefined) return unsafe;
 	if (isDotSegment(name)) return dotSegmentMessage("Agent 的名称");
-	if (/^\s|\s$/u.test(name)) return NAME_EDGE_WHITESPACE;
+	if (hasEdgeWhitespace(name)) return NAME_EDGE_WHITESPACE;
 	if ([...name].length > AGENT_NAME_MAX_LENGTH) {
 		return `Agent 的名称不能超过 ${AGENT_NAME_MAX_LENGTH} 个字符`;
 	}

@@ -47,6 +47,15 @@ describe("装到测试机上的命令", () => {
 		);
 	});
 
+	it("没有别的字符要照顾就直接写：= 开头的整个加引号，中间的 = 不加（zsh 的 EQUALS 只展开开头的）", () => {
+		// 这一条是回归用例：把 shellQuote 里 `!value.startsWith("=")` 去掉，它先红。
+		expect(shellQuote("=ls")).toBe("'=ls'");
+		expect(installCommand("http://h/install.sh", "=ls")).toContain("--name '=ls')");
+		// `=` 在 SHELL_SAFE 里（名称 `a=b` 交给 shell 是安全的），只有开头的 `=` 会被 zsh 展开。
+		expect(shellQuote("a=b")).toBe("a=b");
+		expect(shellQuote("a=b=c")).toBe("a=b=c");
+	});
+
 	it("控制面的地址也只当一个参数", () => {
 		expect(installCommand("http://h/install.sh?x=1&y=2", "a")).toContain(
 			"curl -fsSL 'http://h/install.sh?x=1&y=2' |",
@@ -131,7 +140,7 @@ describe("给还没连过的名字签发：名称的规则和控制面一样", (
 		expect(NAME_EDGE_WHITESPACE).toContain("agent.env");
 	});
 
-	it("和控制面签发接口的路径参数是同一个判断：页面说行的，接口也认；页面说不行的，接口也拒（首尾空白一类单列，见下）", () => {
+	it("和控制面签发接口的路径参数是同一个判断：页面说行的，接口也认；页面说不行的，接口也拒（首尾空白也一致，#791）", () => {
 		const params = agentsApi.issueCredential.params;
 		for (const name of [
 			"",
@@ -145,6 +154,11 @@ describe("给还没连过的名字签发：名称的规则和控制面一样", (
 			".",
 			"..",
 			"...",
+			" a",
+			"a ",
+			" a ",
+			"a ",
+			"　a　",
 		]) {
 			expect(agentNameProblem(name) === undefined).toBe(
 				params.safeParse({ project: "default", name }).success,
@@ -152,13 +166,16 @@ describe("给还没连过的名字签发：名称的规则和控制面一样", (
 		}
 	});
 
-	it("页面比控制面严的一类：首尾有空白的名称接口认、页面不让签发（控制面签发接口的规则不在这里动，命令行同样的问题另记）", () => {
+	it("首尾有空白的名称接口也拒（和控制面同一句）：#791 之前只有页面拒，签出去也是永远连不上", () => {
 		const params = agentsApi.issueCredential.params;
 		for (const name of [" a", "a ", " a "]) {
 			expect(params.safeParse({ project: "default", name }).success, JSON.stringify(name)).toBe(
-				true,
+				false,
 			);
 			expect(agentNameProblem(name), JSON.stringify(name)).toBe(NAME_EDGE_WHITESPACE);
 		}
+		// 名称中间的空白照旧：是名称的一部分，不做 trim。
+		expect(params.safeParse({ project: "default", name: "a b" }).success).toBe(true);
+		expect(agentNameProblem("a b")).toBeUndefined();
 	});
 });

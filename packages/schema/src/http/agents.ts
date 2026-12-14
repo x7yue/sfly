@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
 	AGENT_NAME_MAX_LENGTH,
 	dotSegmentMessage,
+	edgeWhitespaceMessage,
+	hasEdgeWhitespace,
 	isDotSegment,
 	nameProblem,
 	nameRefinement,
@@ -207,12 +209,17 @@ const AgentCredentialParams = AgentNameParams.extend({ id: z.uuid() });
  * 最多 {@link AGENT_NAME_MAX_LENGTH} 个字符（按字符数）。名称是身份，会显示在命令行、控制台和场景里，凭据签发之后 Agent
  * 才连得上来，所以在签发这一步就拦住；不合格的说明带第几个字符、哪个码位，不回显名称。名称在路径里：路径参数的长度上限
  * 是 128 个 UTF-16 码元（解码之后，控制面的路由设置），放得下 64 个 emoji 的名称。
+ *
+ * 首尾也不能有空白（#791）：Agent 读 `agent.env` 时去掉每个值两侧的空白（`agent/src/home.rs` 的 `parse_env_file`），
+ * 签发时不拒，Hello 报的名字就和凭据上的对不上，怎么重启都连不上。控制台、命令行和这里同一条规则；**已经签发的老凭据
+ * 不受影响**（列出、吊销用的是 {@link AgentNameParams}，不检查这一条），它们照旧能吊销。
  */
 export const AgentNameText = z
 	.string()
 	.min(1)
 	.refine((name) => nameProblem(name) === undefined, nameRefinement("Agent 的名称"))
 	.refine((name) => !isDotSegment(name), dotSegmentMessage("Agent 的名称"))
+	.refine((name) => !hasEdgeWhitespace(name), edgeWhitespaceMessage("Agent 的名称"))
 	.refine(
 		(name) => [...name].length <= AGENT_NAME_MAX_LENGTH,
 		`Agent 的名称不能超过 ${AGENT_NAME_MAX_LENGTH} 个字符`,

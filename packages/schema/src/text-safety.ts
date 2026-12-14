@@ -74,6 +74,17 @@ export function withoutEdgeWhitespace(text: string): string {
 }
 
 /**
+ * 名字首尾有没有 {@link NAME_EDGE_WHITESPACE} 里的空白（#791）：Agent 读 `agent.env` 时会去掉每个值两侧的空白，
+ * 签发时不拒，Hello 报的名字就和凭据上的对不上，怎么重启都连不上。签发凭据的三处（控制面接口、命令行、
+ * 控制台）一起拒；已经签发的老凭据照旧能列出、吊销（见 `AgentNameParams`）。
+ */
+export const hasEdgeWhitespace = (text: string): boolean => withoutEdgeWhitespace(text) !== text;
+
+/** {@link hasEdgeWhitespace} 的说明：`what` 是「Agent 的名称」这样的主语。 */
+export const edgeWhitespaceMessage = (what: string): string =>
+	`${what}首尾不能有空白（Agent 读 agent.env 时会去掉两侧空白，连接时报的名字和凭据对不上）`;
+
+/**
  * `x-sfly-client` 里 `agent/<名称>` 的名称（经哪个 AI 编程助手）：客户端自己报的、存下来、之后显示给别人（命令行、控制台）的标注，
  * 所以只留字母、数字和 `.` `_` `+` `-`，最多 64 个字符；别的不存（整段丢掉，不让请求失败）。库里已有的旧值显示时也按它判断。
  * 比名字的那张表更严：它是工具的名字，不是人写的话，不需要中日韩的文字。

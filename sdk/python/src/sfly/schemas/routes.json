@@ -3311,6 +3311,11 @@
         {
           "part": "params",
           "path": "name",
+          "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Agent 的名称首尾不能有空白（Agent 读 agent.env 时会去掉两侧空白，连接时报的名字和凭据对不上）"
+        },
+        {
+          "part": "params",
+          "path": "name",
           "reason": "自定义校验（refine）不在 JSON Schema 里，由控制面校验：Agent 的名称不能超过 64 个字符"
         }
       ]

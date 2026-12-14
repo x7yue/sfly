@@ -218,6 +218,35 @@ class TestIssue:
         )
         assert "--name '测试 机'" in out
 
+    def test_a_name_starting_with_an_equals_sign_is_quoted_in_the_printed_command(
+        self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # zsh 默认开 EQUALS，命令位置上的 `=ls` 会展开成 /bin/ls：引号不能省（#791）。
+        # 这一条是回归用例：把 _quote 里的 `not value.startswith("=")` 去掉，它先红。
+        code, out, _ = run(capsys, "agent", "credentials", "issue", "=ls")
+        assert code == 0
+        assert logged_in.requests[0]["path"] == "/projects/default/agents/%3Dls/credentials"
+        assert "--name '=ls'" in out
+        # 中间的 = 不用引号（名称 a=b 交给 shell 是安全的），只认开头。
+        code, out, _ = run(capsys, "agent", "credentials", "issue", "a=b")
+        assert code == 0
+        assert "--name a=b" in out
+
+    def test_a_name_with_edge_whitespace_is_refused_before_any_request(
+        self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # Agent 读 agent.env 时会去掉两侧空白：签出来也永远连不上，和控制面、控制台一起拒（#791）。
+        for name in [" a", "a ", " a ", "a ", "　a"]:
+            code, out, err = run(capsys, "agent", "credentials", "issue", name)
+            assert code == 2, name
+            assert out == "", name
+            assert "首尾不能有空白" in err and "agent.env" in err, name
+        assert logged_in.requests == [], "没有发请求"
+        # 名称中间的空白是名称的一部分，照旧签发。
+        code, _out, err = run(capsys, "agent", "credentials", "issue", "a b")
+        assert code == 0, err
+        assert logged_in.requests[0]["path"] == "/projects/default/agents/a%20b/credentials"
+
     def test_json_has_the_token_and_the_credential(
         self, logged_in: FakeControlPlane, capsys: pytest.CaptureFixture[str]
     ) -> None:
