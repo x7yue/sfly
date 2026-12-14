@@ -77,6 +77,7 @@ Cindy worktree 自动生成的 `cindy/<名字>` 分支，推送前改成上面�
   - 生成的类型提交在仓库里，看 PR 的 diff 里 `packages/client/src/generated/` 的变化来判断。
 - 用 `gh pr merge <编号> --auto --squash` 合入：先满足目标分支那一节（「`main`（强制）」或「`dev`（强制）」）的合入条件，再开自动合并；CI 通过后自动合入并删除分支，不用守着 CI。
   只能 squash、要等 `check` 与 `e2e` 由规则集强制；用不用 `--auto`、开之前满没满足合入条件靠判断（同「`dev`（强制）」最后一条）。
+  CI 已经跑完、PR 处于 clean 状态时 `--auto` 报 `Pull request is in clean status`（自动合已经没有可等的东西），这时直接 `gh pr merge <编号> --squash --delete-branch` 合入。
 
 ### 关键路径的改动要贴 `pnpm perf` 结果
 
