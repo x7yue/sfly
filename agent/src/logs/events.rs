@@ -1,17 +1,18 @@
 //! 事件管道（`events.fifo`）：按块读出完整的行（[`read_events`]），一行太长或没写完时丢弃并说明，解析成 [`Event`]。
 
 use std::fmt;
+use std::sync::Arc;
 
 use serde::Deserialize;
 use serde::de::{Deserializer, MapAccess, Visitor};
 use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::sync::mpsc;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 
 use crate::clock;
 use crate::metrics::Labels;
 use crate::proto::{ActionEvent, ActionField, ActionResult, LogLevel, action_event};
 
-use super::MAX_EVENT_LINE_BYTES;
+use super::{EVENT_CHUNK_BYTES, EVENT_READ_BYTES, MAX_EVENT_LINE_BYTES};
 
 /// 事件管道里读出的一块完整内容（若干行事件）。
 pub(super) struct EventChunk {
@@ -22,6 +23,13 @@ pub(super) struct EventChunk {
     /// 这一块里读到结尾、被丢弃的行（[`Dropped`]）：位置之前的内容先处理、再写这一行的警告，警告就排在被丢弃的行原来所在的地方。
     /// 管道在一行中间关闭时，这一行也算（位置是 0）。
     pub(super) dropped: Vec<Dropped>,
+}
+
+/// 读出来、还没处理完的一块，和它占着的读取预算：这一块处理完（或者丢掉）时预算才还回去。
+/// 读这边占用的字节数到了 [`super::EVENT_CHUNK_BYTES`] 就停下不读管道，管道写满后节点的写入等待（#739）。
+pub(super) struct HeldChunk {
+    pub(super) chunk: EventChunk,
+    _permit: OwnedSemaphorePermit,
 }
 
 /// 事件管道里被丢弃的一行：只留下大小和开头的一小段，不留内容。
@@ -323,12 +331,13 @@ pub(super) fn detail(
 ///   管道在超长行的中间关闭时，这一行按超长算。
 pub(super) async fn read_events(
     mut pipe: impl AsyncRead + Unpin,
-    chunks: mpsc::Sender<EventChunk>,
+    chunks: mpsc::Sender<HeldChunk>,
+    budget: Arc<Semaphore>,
 ) {
     let mut partial = Vec::new();
     // 正在丢弃一行：到现在为止的字节数，和这一行开头的一小段。
     let mut discarding: Option<(u64, Vec<u8>)> = None;
-    let mut buf = vec![0u8; 64 * 1024];
+    let mut buf = vec![0u8; EVENT_READ_BYTES];
     loop {
         let n = match pipe.read(&mut buf).await {
             Ok(0) | Err(_) => break,
@@ -380,11 +389,31 @@ pub(super) async fn read_events(
         if bytes.is_empty() && dropped.is_empty() {
             continue;
         }
+        let sent = bytes.len();
+        // 这一块要占的读取预算：读这边的合计到了上限就在这里等，处理跟不上时不再读管道（节点写满后等待）。
+        //
+        // 许可数超过预算总量时 tokio 不报错，会一直等下去（静默死锁），所以这里把「一块不超过预算」钉成断言：
+        // 一块最多是一整行（[`MAX_EVENT_LINE_BYTES`]）加上同一次读取里排在它前后的完整行（一次读取
+        // [`EVENT_READ_BYTES`]），预算 [`EVENT_CHUNK_BYTES`] 是 [`MAX_EVENT_LINE_BYTES`] 的两倍，装得下。
+        // 改坏这两个常量的关系时，在测试里当场断掉，不会变成转发莫名其妙地停住。
+        assert!(
+            sent <= EVENT_CHUNK_BYTES,
+            "事件管道的一块 {sent} 字节超过读取预算 {EVENT_CHUNK_BYTES} 字节：\
+             `MAX_EVENT_LINE_BYTES` 和 `EVENT_CHUNK_BYTES` 的关系被改坏了"
+        );
+        let permits = u32::try_from(sent).expect("一块不超过读取预算（8 MiB），装得进 u32");
+        // 预算不会被关闭（没有地方调 `Semaphore::close`）：`Err` 分支留着，将来真的关闭时读取任务安静退出，不 panic。
+        let Ok(permit) = budget.clone().acquire_many_owned(permits).await else {
+            return;
+        };
         if chunks
-            .send(EventChunk {
-                bytes,
-                monotonic_ms,
-                dropped,
+            .send(HeldChunk {
+                chunk: EventChunk {
+                    bytes,
+                    monotonic_ms,
+                    dropped,
+                },
+                _permit: permit,
             })
             .await
             .is_err()
@@ -409,11 +438,19 @@ pub(super) async fn read_events(
         None => None,
     };
     if let Some(last) = last {
+        // 空块也占一个字节的预算：`acquire_many_owned(0)` 恒成功，写成 0 要另外解释为什么可以不等；
+        // 一个字节和别的块一样排队，处理腾出地方才发得出去。`Err` 分支同上，留给将来关闭预算。
+        let Ok(permit) = budget.clone().acquire_owned().await else {
+            return;
+        };
         let _ = chunks
-            .send(EventChunk {
-                bytes: Vec::new(),
-                monotonic_ms: clock::monotonic_ms(),
-                dropped: vec![last],
+            .send(HeldChunk {
+                chunk: EventChunk {
+                    bytes: Vec::new(),
+                    monotonic_ms: clock::monotonic_ms(),
+                    dropped: vec![last],
+                },
+                _permit: permit,
             })
             .await;
     }

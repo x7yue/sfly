@@ -33,8 +33,8 @@
 //! 标准输出 / 标准错误的原始内容同时写到工作目录的 `stdout.log` / `stderr.log`，每个文件 8 MiB，超过后改名为 `.1`
 //! 再新建（[`lines`] 里的 `LogCopy`）；失败消息里的标准错误尾部取自内存（[`Pump::finish`]）。
 //!
-//! 读出、还没转发的内容有上限（[`LINE_CHUNKS`]、[`EVENT_CHUNKS`]）：转发跟不上时暂停读取，管道写满后节点的写入等待，
-//! 不丢日志，Agent 内存不随节点的输出量增长（#75）。
+//! 读出、还没转发的内容有上限（[`LINE_CHUNKS`]、[`EVENT_CHUNKS`]，事件管道另外按字节限在 [`EVENT_CHUNK_BYTES`]）：
+//! 转发跟不上时暂停读取，管道写满后节点的写入等待，不丢日志，Agent 内存不随节点的输出量增长（#75、#739）。
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -42,7 +42,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::io::AsyncRead;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::metrics::Merger;
@@ -59,6 +59,18 @@ const TICK: Duration = Duration::from_millis(100);
 const LATEST_INTERVAL: Duration = Duration::from_secs(1);
 /// 读出、还没处理的事件管道内容最多排这么多块（每块不超过一次读取的 64 KiB 加上跨块的不完整行，一行不超过 [`MAX_EVENT_LINE_BYTES`]）。
 const EVENT_CHUNKS: usize = 16;
+/// 读取事件管道时一次读这么多字节（[`read_events`]）。
+const EVENT_READ_BYTES: usize = 64 * 1024;
+/// 从事件管道读出来、还没处理完的字节数合计的上限（[`read_events`]）：到了这个数就不再读管道，管道写满后节点的写入等待。
+/// 块数有上限（[`EVENT_CHUNKS`]）拦不住一行的长度：读完的一行整行成为一块，一行可以到 [`MAX_EVENT_LINE_BYTES`]，
+/// 16 块就是 64 MiB（#739 实测：处理 4 MiB 的行跟不上时读这边攒了 48–72 MiB）。
+/// 留出 [`MAX_EVENT_LINE_BYTES`] 的两倍：一整行排着的时候下一行还有地方排，读取和处理想得起来；再小的话一行挨一行写时
+/// 每块都要等，读取跟着写入的节奏走走停停。
+///
+/// 和 [`MAX_EVENT_LINE_BYTES`] 的关系是必须成立的：读取按块的大小扣这里的预算，一块最多是一整行加上同一次读取里
+/// 排在它前后的完整行（[`EVENT_READ_BYTES`]），所以这里不能小于 `MAX_EVENT_LINE_BYTES + EVENT_READ_BYTES`；
+/// 许可数超过总量时 tokio 不报错、一直等下去，[`read_events`] 里按这个关系断言。
+const EVENT_CHUNK_BYTES: usize = 2 * MAX_EVENT_LINE_BYTES;
 /// 读出、还没处理的标准输出 / 标准错误最多排这么多块（每块是一次读取拆出的行，不超过 16 KiB 加上跨块的不完整行）。
 const LINE_CHUNKS: usize = 16;
 /// 标准输出 / 标准错误一行的最大字节数；更长的行被拆成多行。事件管道里的日志（SDK 日志的消息、不认识的内容）也一样，
@@ -74,8 +86,8 @@ const MAX_LINE_BYTES: usize = 64 * 1024;
 /// 控制面上的摘要停在之前的一份，警告里写明丢的是动作摘要；名称的种类有上限、摘要有字节上界之后
 /// （#726：名称最多 1000 种，一份摘要序列化之后不超过 1 MiB），新的 SDK 写的摘要碰不到这个上限，4 MiB 够用。
 /// 旧的 SDK、不经 SDK 写事件的节点写出的摘要（列满的三个列表、名称取到传输余量、全是 3 字节的字符时约 16 MiB）超过它，那样的一行被丢弃。
-/// 读取这边攒着的一行因此不超过它，排队的块最多 [`EVENT_CHUNKS`] 块；没有量出事件管道在 Agent 里占的内存的整体上界
-/// （没超过上限的行一口气写出一批时，Agent 的峰值内存审查实测涨约 266 MiB：40 行、每行 4 MiB 的不认识的内容，见 docs/ARCHITECTURE.md §5.4）。
+/// 读取这边攒着的一行因此不超过它；读到、还没处理完的块按字节限在 [`EVENT_CHUNK_BYTES`]（#739），
+/// 加上正在读的这一行，读这边的内存有一个合计的上界。
 const MAX_EVENT_LINE_BYTES: usize = 4 * 1024 * 1024;
 /// 一行被拆开时，每一段带的上下文（前一段的结尾、后一段的开头，只用来打码，见 `LogLine.before` / `after`）最多这么多字节。
 /// 每种写法的长度都不超过它的 secret 值，跨在拆分处也认得出。
@@ -105,6 +117,7 @@ const LOG_LINE_OVERHEAD: usize = 64;
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// 日志、通知和动作明细排队的字节数的默认上限：连接断开时它们排着等重连，连接正常时是发出之前的缓冲，同一个上限。
+/// 算的是「还排着、或者已经交给待发通道、但还没被传输层取走」的字节数（[`Outgoing`]）：待发通道也占着内存（#739）。
 pub const DEFAULT_TELEMETRY_QUEUE_BYTES: usize = 64 * 1024 * 1024;
 
 mod channel;
@@ -112,7 +125,7 @@ mod events;
 mod forwarder;
 mod lines;
 
-pub use channel::{Telemetry, TelemetryReceiver, telemetry};
+pub use channel::{Outgoing, Telemetry, TelemetryReceiver, telemetry};
 pub use lines::{Line, LineSplitter};
 
 /// SDK 写入结构化事件的命名管道（`SFLY_EVENTS`，ADR 0015）：数据只在内核缓冲区里，读走即释放。
@@ -223,7 +236,8 @@ impl Pump {
             writer: events_writer,
         } = events;
         let (events_tx, events_rx) = mpsc::channel(EVENT_CHUNKS);
-        tokio::spawn(read_events(reader, events_tx));
+        let event_budget = Arc::new(Semaphore::new(EVENT_CHUNK_BYTES));
+        tokio::spawn(read_events(reader, events_tx, event_budget));
         let (lines_tx, lines_rx) = mpsc::channel(LINE_CHUNKS);
         tokio::spawn(read_pipe(
             stdout,
