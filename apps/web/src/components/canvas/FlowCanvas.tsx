@@ -380,12 +380,15 @@ export function FlowCanvas({
 		];
 		return rects.length > 0 ? unionOf(rects) : null;
 	}, []);
+	// 适配视图、整理布局这些程序平移接管镜头时，先注销跟随自己待收尾的那一次框选（见 use-follow-camera 的 forgetFraming）。
+	const forgetFramingRef = useRef<() => void>(() => {});
 	const fitTo = useCallback(
 		(duration: number) => {
 			const bounds = contentBounds();
 			if (!bounds) return;
 			const { width, height } = store.getState();
 			const { minZoom, maxZoom, padding } = fitOptions;
+			forgetFramingRef.current();
 			void flow.setViewport(
 				getViewportForBounds(bounds, width, height, minZoom, maxZoom, padding),
 				{ duration },
@@ -400,6 +403,7 @@ export function FlowCanvas({
 		const bounds = contentBounds();
 		if (!bounds) return;
 		const { width, height } = store.getState();
+		forgetFramingRef.current();
 		void flow.setViewport(readableViewport(bounds, { width, height }, area), {
 			duration: viewportDuration(VIEWPORT_MS),
 		});
@@ -418,12 +422,13 @@ export function FlowCanvas({
 		fitToRef.current(0);
 	}, [flow.viewportInitialized]);
 
-	const { announcement, stopFollowing, reframe } = useFollowCamera({
+	const { announcement, stopFollowing, reframe, finishFraming, forgetFraming } = useFollowCamera({
 		follow,
 		area,
 		layout,
 		wrapper,
 	});
+	forgetFramingRef.current = forgetFraming;
 
 	const canEdit = editable && tool === "pointer";
 	const selectSubflow = useCallback(
@@ -600,6 +605,7 @@ export function FlowCanvas({
 			if (rectInView(rect, { viewport, size: { width: W, height: H }, area })) return false;
 			const cx = area.left + (W - area.left - area.right) / 2;
 			const cy = area.top + (H - area.top - area.bottom) / 2;
+			forgetFraming();
 			void flow.setViewport(
 				{
 					x: cx - (nx + NODE_WIDTH / 2) * zoom,
@@ -610,7 +616,7 @@ export function FlowCanvas({
 			);
 			return true;
 		},
-		[flow, area],
+		[flow, area, forgetFraming],
 	);
 	/**
 	 * 打开节点菜单：先让节点卡片拿到焦点（菜单关闭后焦点回到它），只选中这个节点（多选时也收成单选：
@@ -734,6 +740,9 @@ export function FlowCanvas({
 					onMove={(event) => {
 						if (event) stopFollowing("manual");
 					}}
+					// 跟随自己那次平移结束了：落点不是目标（被 mousedown 打断，见 use-follow-camera 的 finishFraming）就补框。
+					// 用户拖动会先走上面的 onMove 关掉跟随，这里的空操作。
+					onMoveEnd={(event, viewport) => finishFraming(event, viewport)}
 					onPaneContextMenu={(event) => {
 						event.preventDefault();
 						openPaneMenu({ x: event.clientX, y: event.clientY });
