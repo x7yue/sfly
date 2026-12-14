@@ -170,6 +170,25 @@ export class TestAccounts {
 		if (rowCount === 0) throw new Error(`没有这台 Agent：${name}`);
 	}
 
+	/**
+	 * 登记一条共享令牌（`kind = 'shared'`，默认项目、不限名字），返回它的原值：让假 Agent 像配置了 `SFLY_AGENT_TOKEN`
+	 * 的控制面那样带共享令牌连上来（#492、ADR 0029）。
+	 */
+	async sharedAgentToken(): Promise<string> {
+		const token = secret("shared-");
+		await this.#pool.query(
+			`insert into agent_credentials (id, kind, project_id, token_hash, created_at)
+			values ($1, 'shared', 'default', $2, $3)`,
+			[randomUUID(), hashCredential(token), AT],
+		);
+		return token;
+	}
+
+	/** 撤掉共享令牌的登记（等价于控制面启动时没有配 `SFLY_AGENT_TOKEN`）：之后不带凭据的连接才被接受。 */
+	async clearSharedAgentTokens(): Promise<void> {
+		await this.#pool.query("delete from agent_credentials where kind = 'shared'");
+	}
+
 	/** 删掉一台 Agent 的全部凭据（造「还没有签发过凭据」的名字；真实的接口只吊销，不删行）。 */
 	async clearAgentCredentials(name: string): Promise<void> {
 		await this.#pool.query("delete from agent_credentials where agent_name = $1", [name]);

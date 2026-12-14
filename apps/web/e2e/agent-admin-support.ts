@@ -1,19 +1,59 @@
 import type { BrowserContext } from "@playwright/test";
 import type { ProjectRole } from "../../server/src/db/schema.js";
 import { bearer, TestAccounts } from "../../server/test/support/credentials.js";
+import {
+	FakeAgent,
+	forgetIssuedCredential,
+	type HelloInit,
+} from "../../server/test/support/fake-agent.js";
 import type { TestControlPlane } from "../../server/test/support/test-control-plane.js";
 
 // Agent 页的凭据种类和停用状态（#492）：e2e 造这些状态用的辅助。页面是只读的，状态走和管理员同样的接口、或直接写库。
 
-/** 最近一次连接用的凭据记成这个样子（`shared` 和 `none` 在真实部署里要特定的配置才连得出来）。 */
+/**
+ * 让这台 Agent 最近一次连接用的凭据是 `kind`：断开、按目标认身份方式重连，返回新的连接（`null` 时返回 undefined）。
+ *
+ * 不能改 `last_auth_kind` 那一列来造：连接活着时这个值跟着连接走（生产里只有 `attach` 写它），管理读取在有活连接时
+ * 以连接为准（#1139），改列造出来的是产品走不到的状态。`shared` 要控制面上登记着共享令牌、`none` 要不带凭据，
+ * 两者在真实部署里互斥（配了共享令牌就不接受不带凭据的连接），这里按目标切换登记再重连。
+ */
 export async function setAuthKind(
 	controlPlane: TestControlPlane,
-	name: string,
+	connected: FakeAgent,
+	hello: HelloInit,
 	kind: "agent" | "shared" | "none" | null,
-): Promise<void> {
+): Promise<FakeAgent | undefined> {
 	const accounts = new TestAccounts(controlPlane.database.url);
 	try {
-		await accounts.agentAuthKind(name, kind);
+		await connected.disconnect();
+		if (kind === null) {
+			// 「没记过」只可能是没有活连接的老登记：离线之后库里那一列才是准的。
+			await accounts.agentAuthKind(hello.name, null);
+			return undefined;
+		}
+		if (kind === "shared") {
+			// 这个项目里这个名字签过 Agent 凭据时，只认凭据（ADR 0029「迁移与过渡」）：先撤掉，才连得出共享令牌的样子。
+			await accounts.clearAgentCredentials(hello.name);
+			// 撤掉之后缓存里的旧凭据已经失效，下一次不带令牌的连接要重新签发。
+			forgetIssuedCredential(controlPlane.grpcUrl, hello.name);
+			const token = await accounts.sharedAgentToken();
+			return await FakeAgent.connect(
+				controlPlane.grpcUrl,
+				{ ...hello, token },
+				{
+					clock: controlPlane.clock,
+				},
+			);
+		}
+		// 同上：有 Agent 凭据的名字连不出「没有凭据」的样子。
+		await accounts.clearAgentCredentials(hello.name);
+		forgetIssuedCredential(controlPlane.grpcUrl, hello.name);
+		await accounts.clearSharedAgentTokens();
+		return await FakeAgent.connect(
+			controlPlane.grpcUrl,
+			kind === "none" ? { ...hello, token: "" } : hello,
+			{ clock: controlPlane.clock },
+		);
 	} finally {
 		await accounts.close();
 	}

@@ -352,13 +352,15 @@ test.describe("凭据种类和停用（#492）", () => {
 		connectAgent,
 	}) => {
 		// 假 Agent 默认用 Agent 凭据连接（auth_kind 为 agent）。
-		for (const name of ["agent-own", "agent-shared", "agent-none", "agent-unknown"]) {
-			await connectAgent({ name, agentVersion: "1.2.3" });
-		}
-		await setAuthKind(controlPlane, "agent-shared", "shared");
-		await setAuthKind(controlPlane, "agent-none", "none");
-		// 升级之前连接的 Agent 还没有记过它用的凭据。
-		await setAuthKind(controlPlane, "agent-unknown", null);
+		const helloFor = (name: string) => ({ name, agentVersion: "1.2.3" });
+		await connectAgent(helloFor("agent-own"));
+		const shared = await connectAgent(helloFor("agent-shared"));
+		const none = await connectAgent(helloFor("agent-none"));
+		const unknown = await connectAgent(helloFor("agent-unknown"));
+		await setAuthKind(controlPlane, shared, helloFor("agent-shared"), "shared");
+		await setAuthKind(controlPlane, none, helloFor("agent-none"), "none");
+		// 升级之前连接的 Agent 还没有记过它用的凭据：没有活连接的老登记，断开之后库里那一列才是准的。
+		await setAuthKind(controlPlane, unknown, helloFor("agent-unknown"), null);
 
 		await page.goto("/agents");
 		await expect(header(page, "agent-shared")).toContainText(
@@ -388,10 +390,11 @@ test.describe("凭据种类和停用（#492）", () => {
 		connectAgent,
 		clock,
 	}) => {
-		const agent = await connectAgent({ name: "agent-off", agentVersion: "1.2.3", slots: 2 });
+		const hello = { name: "agent-off", agentVersion: "1.2.3", slots: 2 };
+		const connected = await connectAgent(hello);
 		await connectAgent({ name: "agent-on", agentVersion: "1.2.3", slots: 2 });
 		// 最近一次连接没有带凭据（过渡期里的旧方式）：在线的时候告警，停用之后不写（它带什么都连不上）。
-		await setAuthKind(controlPlane, "agent-off", "none");
+		const agent = (await setAuthKind(controlPlane, connected, hello, "none")) ?? connected;
 		clock.advance(60_000);
 
 		await page.goto("/agents");

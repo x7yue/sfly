@@ -195,6 +195,14 @@ export function registerControlPlaneClock(grpcUrl: string, clock: { now(): Date 
 /** 系统时钟：没有登记时钟的控制面（例如打包的控制面子进程）的假 Agent 用它。 */
 const SYSTEM_CLOCK = { now: () => new Date() };
 
+/**
+ * 忘掉这个控制面给这个名字签发过的凭据，之后连接重新签发一次：控制面上的登记被撤掉时，缓存里的旧值已经失效，
+ * 再拿它连会被拒（#1139 的 e2e 脚手架要造「没有凭据」「共享令牌」的样子，得先把名字下的 Agent 凭据撤掉）。
+ */
+export function forgetIssuedCredential(grpcUrl: string, name: string): void {
+	issuedCredentials.delete(`${grpcUrl}\n${name}`);
+}
+
 /** 这个控制面给这个名字签发的 Agent 凭据（没有登记签发办法的控制面，例如打包的控制面子进程，返回 undefined）。 */
 export function credentialFor(grpcUrl: string, name: string): Promise<string> | undefined {
 	const issue = credentialIssuers.get(grpcUrl);
