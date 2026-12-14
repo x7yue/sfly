@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { ResolveBudget } from "@sfly/orchestration";
 import {
 	type ParamDeclaration,
 	type PresetChanges,
 	type PresetParamInput,
 	type PresetView,
+	type StoredOrchestrationDocument,
 	unsafeNameProblem,
 } from "@sfly/schema";
 import { and, asc, eq } from "drizzle-orm";
@@ -13,7 +15,11 @@ import type { Clock } from "../clock.js";
 import type { Db, Tx } from "../db/database.js";
 import { orchestrations, orchestrationVersions, runPresets } from "../db/schema.js";
 import { limitWriteLockWait } from "../db/write-waits.js";
+import { planRun } from "../engine/chain.js";
 import type { ProjectId } from "../projects/project-id.js";
+import type { PreflightProblem } from "../runs/preflight.js";
+import { TRIGGER_RESOLVE_TOTAL_BYTES } from "../runs/resolve-limits.js";
+import { secretSizeOfTrigger, secretSizeSecretNames } from "../runs/secret-size-preflight.js";
 import { lockSecrets, type ProjectSecrets } from "../secrets/project-secrets.js";
 import { checkPresetParams, type PresetIssue } from "./preset-input.js";
 import { entryParams, presetRefs } from "./preset-validity.js";
@@ -57,12 +63,16 @@ export type CopyPresetResult =
 	| { kind: "copied"; preset: PresetView; sourceName: string }
 	| PresetRejection;
 
-/** 场景最新版本入口节点的参数声明；还没有版本时为空。 */
-export async function headDeclarations(
+/**
+ * 场景最新版本的文档和入口节点的参数声明；还没有版本时 undefined。预设视图的提示（#702）要按这份文档算出计划。
+ */
+async function headVersion(
 	tx: Tx | Db,
 	orchestration: Pick<typeof orchestrations.$inferSelect, "id" | "headVersion">,
-): Promise<ParamDeclaration[]> {
-	if (orchestration.headVersion === 0) return [];
+): Promise<
+	{ document: StoredOrchestrationDocument; declarations: ParamDeclaration[] } | undefined
+> {
+	if (orchestration.headVersion === 0) return undefined;
 	const [version] = await tx
 		.select({ document: orchestrationVersions.document })
 		.from(orchestrationVersions)
@@ -72,7 +82,17 @@ export async function headDeclarations(
 				eq(orchestrationVersions.number, orchestration.headVersion),
 			),
 		);
-	return version ? entryParams(version.document) : [];
+	return version
+		? { document: version.document, declarations: entryParams(version.document) }
+		: undefined;
+}
+
+/** 场景最新版本入口节点的参数声明；还没有版本时为空。 */
+export async function headDeclarations(
+	tx: Tx | Db,
+	orchestration: Pick<typeof orchestrations.$inferSelect, "id" | "headVersion">,
+): Promise<ParamDeclaration[]> {
+	return (await headVersion(tx, orchestration))?.declarations ?? [];
 }
 
 /**
@@ -94,24 +114,28 @@ export async function findPreset(
 }
 
 /**
- * 加共享锁读场景（它所在的项目）和它最新版本的入口参数声明，与保存版本（加排他锁）互斥：预设对照的就是写入那一刻的最新版本。
- * 场景不存在时返回 undefined。
+ * 加共享锁读场景（它所在的项目）和它最新版本的文档、入口参数声明，与保存版本（加排他锁）互斥：预设对照的就是写入那一刻的最新版本。
+ * 场景不存在时返回 undefined；还没有版本时 `document` 为 undefined（新建预设这时本来就会被拒绝）。
  */
 async function lockedHead(
 	tx: Tx,
 	orchestrationId: string,
-): Promise<{ project: ProjectId; declarations: ParamDeclaration[] } | undefined> {
+): Promise<
+	| { project: ProjectId; document?: StoredOrchestrationDocument; declarations: ParamDeclaration[] }
+	| undefined
+> {
 	const [orchestration] = await tx
 		.select()
 		.from(orchestrations)
 		.where(eq(orchestrations.id, orchestrationId))
 		.for("share");
-	return (
-		orchestration && {
-			project: orchestration.projectId,
-			declarations: await headDeclarations(tx, orchestration),
-		}
-	);
+	if (!orchestration) return undefined;
+	const head = await headVersion(tx, orchestration);
+	return {
+		project: orchestration.projectId,
+		document: head?.document,
+		declarations: head?.declarations ?? [],
+	};
 }
 
 /** 名称在场景内唯一（`run_presets_name`）：已有别的预设用了这个名称时，写入违反唯一约束。 */
@@ -199,7 +223,12 @@ export class SecretsGone extends Error {
  */
 export class PresetStore {
 	constructor(
-		private readonly deps: { db: Db; clock: Clock; secrets: Pick<ProjectSecrets, "missing"> },
+		private readonly deps: {
+			db: Db;
+			clock: Clock;
+			/** `values` 用来算预设视图的提示（#702）：只解密预设和默认值引用的密钥。 */
+			secrets: Pick<ProjectSecrets, "missing" | "values">;
+		},
 	) {}
 
 	/**
@@ -239,27 +268,71 @@ export class PresetStore {
 		return limitWriteLockWait(this.deps.db, tx);
 	}
 
-	/** 场景的运行预设，按名称排序，对照给出的入口参数声明（预检传入它这次检查用的最新版本）。 */
-	async viewsFor(
-		orchestrationId: string,
-		declarations: readonly ParamDeclaration[],
-	): Promise<PresetView[]> {
-		const rows = await this.deps.db
+	/** 场景的运行预设的原始行，按名称排序。 */
+	async #rows(orchestrationId: string): Promise<PresetRow[]> {
+		return this.deps.db
 			.select()
 			.from(runPresets)
 			.where(eq(runPresets.orchestrationId, orchestrationId))
 			.orderBy(asc(runPresets.name));
-		return rows.map((row) => toPresetView(row, declarations));
 	}
 
-	/** 场景的运行预设，对照最新版本；场景不存在时返回 undefined。 */
+	/**
+	 * 每个预设视图要带上的提示（#702）：用这个预设触发（其余参数取默认值）时，secret 参数的值合计太大，会被拒绝。
+	 * 判断和预检、触发时是同一个（`secretSizeOfTrigger` → `secretSizePreflight`，同一个 `ResolveBudget`），不阻断保存和使用。
+	 * 只解密预设和默认值引用的密钥（{@link secretSizeSecretNames}；没有引用时不查库）；场景结构有问题、计划算不出来时不检查：
+	 * 预检已经指出那些问题。预设很多时和预检一样只算前几个（`secretSizePreflight` 自己的上限）。
+	 */
+	async #secretSizeWarnings(
+		db: Db | Tx,
+		project: ProjectId,
+		document: StoredOrchestrationDocument | undefined,
+		rows: readonly PresetRow[],
+	): Promise<Map<string, PreflightProblem[]>> {
+		if (!document || rows.length === 0) return new Map();
+		const plan = planRun(document);
+		if ("errors" in plan) return new Map();
+		const secretValues = await this.deps.secrets.values(
+			db,
+			project,
+			secretSizeSecretNames(plan, rows),
+		);
+		const { byPreset } = await secretSizeOfTrigger(
+			{ plan, rows, secretValues },
+			new ResolveBudget(TRIGGER_RESOLVE_TOTAL_BYTES),
+		);
+		return byPreset;
+	}
+
+	/** 场景的运行预设，按名称排序，对照给出的入口参数声明（预检传入它这次检查用的最新版本）。 */
+	async viewsFor(
+		orchestrationId: string,
+		declarations: readonly ParamDeclaration[],
+		warnings: ReadonlyMap<string, PreflightProblem[]> = new Map(),
+	): Promise<PresetView[]> {
+		const rows = await this.#rows(orchestrationId);
+		return rows.map((row) => toPresetView(row, declarations, warnings.get(row.id) ?? []));
+	}
+
+	/** 场景的运行预设，对照最新版本，带上用它触发的提示（#702）；场景不存在时返回 undefined。 */
 	async list(orchestrationId: string): Promise<PresetView[] | undefined> {
 		const [orchestration] = await this.deps.db
 			.select()
 			.from(orchestrations)
 			.where(eq(orchestrations.id, orchestrationId));
 		if (!orchestration) return undefined;
-		return this.viewsFor(orchestrationId, await headDeclarations(this.deps.db, orchestration));
+		// 一次读场景最新版本、一次读全部预设，提示按这一份算一次（预设很多时不能每个各查一遍）。
+		const head = await headVersion(this.deps.db, orchestration);
+		const rows = await this.#rows(orchestrationId);
+		const warnings = await this.#secretSizeWarnings(
+			this.deps.db,
+			orchestration.projectId,
+			head?.document,
+			rows,
+		);
+		return rows.map((row) =>
+			toPresetView(row, head?.declarations ?? [], warnings.get(row.id) ?? []),
+		);
 	}
 
 	/**
@@ -290,7 +363,12 @@ export class PresetStore {
 				newPresetRow(orchestrationId, fields, actor, this.deps.clock.now()),
 			);
 			if (!row) return { kind: "name_taken" };
-			return { kind: "created", preset: toPresetView(row, head.declarations) };
+			// 保存照旧成功：提示只是响应里的一条（#702），不改 `kind`。
+			const warnings = await this.#secretSizeWarnings(tx, head.project, head.document, [row]);
+			return {
+				kind: "created",
+				preset: toPresetView(row, head.declarations, warnings.get(row.id) ?? []),
+			};
 		});
 	}
 
@@ -343,9 +421,13 @@ export class PresetStore {
 							isDeepStrictEqual(written.values, saved.values) &&
 							isDeepStrictEqual(written.secretRefs, saved.secretRefs)
 						));
+				const writtenRow = row as PresetRow;
+				const warnings = await this.#secretSizeWarnings(tx, head.project, head.document, [
+					writtenRow,
+				]);
 				return {
 					kind: "updated",
-					preset: toPresetView(row as PresetRow, head.declarations),
+					preset: toPresetView(writtenRow, head.declarations, warnings.get(writtenRow.id) ?? []),
 					previousName: saved.name,
 					changed,
 				};
@@ -395,9 +477,10 @@ export class PresetStore {
 				newPresetRow(orchestrationId, fields, actor, this.deps.clock.now()),
 			);
 			if (!row) return { kind: "name_taken" };
+			const warnings = await this.#secretSizeWarnings(tx, head.project, head.document, [row]);
 			return {
 				kind: "copied",
-				preset: toPresetView(row, head.declarations),
+				preset: toPresetView(row, head.declarations, warnings.get(row.id) ?? []),
 				sourceName: source.name,
 			};
 		});

@@ -1,7 +1,7 @@
 import { PresetName, type PresetView, presetsApi } from "@sfly/schema";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { MemberText } from "#/components/untrusted-text";
+import { MemberText, UntrustedParts } from "#/components/untrusted-text";
 import { callApi } from "#/lib/api";
 import { TERM } from "#/lib/copy";
 import { errorText } from "#/lib/format";
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormAlert, FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
+import { warningsParts } from "./invalid-preset";
 import { useInvalidatePresets } from "./invalidate";
 
 /** 复制运行预设：取一个新名称，说明和预设参数（包括 secret 的值）由控制面原样复制。管理对话框里的一屏。 */
@@ -74,6 +75,12 @@ export function CopyPresetForm({
 				</DialogDescription>
 			</DialogHeader>
 			<DialogBody>
+				{preset.warnings && preset.warnings.length > 0 && (
+					<p role="note" className="m-0 text-xs wrap-anywhere whitespace-pre-line text-warn-fg">
+						复制的预设参数和这个预设相同：
+						<UntrustedParts parts={warningsParts(preset.warnings)} />
+					</p>
+				)}
 				<FormField label="新名称" required error={nameError}>
 					{(control) => (
 						<Input

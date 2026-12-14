@@ -68,6 +68,8 @@ describe("运行预设", () => {
 				],
 				status: "ok",
 				problems: [],
+				// 用它触发的提示（#702）：没有超限时为空的。
+				warnings: [],
 				updated_by: "小红",
 				updated_at: "2026-01-01T00:00:00.000Z",
 			});

@@ -40,6 +40,7 @@ import {
 	repairDraft,
 	repairErrors,
 	repairOf,
+	warningsParts,
 } from "./invalid-preset";
 import { useInvalidatePresets } from "./invalidate";
 import {
@@ -274,6 +275,11 @@ function PresetList({
 												</span>
 											))}
 										</div>
+										{preset.warnings && preset.warnings.length > 0 && (
+											<div className="mt-1 text-xs wrap-anywhere whitespace-pre-line text-warn-fg">
+												<UntrustedParts parts={warningsParts(preset.warnings)} />
+											</div>
+										)}
 										{preset.status === "invalid" && (
 											<div className="mt-1 text-xs wrap-anywhere text-danger-fg">
 												<UntrustedParts parts={problemsParts(preset.problems)} />
@@ -448,6 +454,11 @@ export function PresetForm({
 						这个运行预设已失效，不能用来触发运行：
 						<UntrustedParts parts={problemsParts(preset.problems)} />。
 						改好下面标出的地方，保存之后恢复可用。
+					</p>
+				)}
+				{preset?.warnings && preset.warnings.length > 0 && (
+					<p role="note" className="m-0 text-xs wrap-anywhere whitespace-pre-line text-warn-fg">
+						<UntrustedParts parts={warningsParts(preset.warnings)} />
 					</p>
 				)}
 				<FormField label="名称" required error={errors.name}>

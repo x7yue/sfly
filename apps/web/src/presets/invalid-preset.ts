@@ -1,4 +1,4 @@
-import type { ParamDeclView, PresetProblemView, PresetView } from "@sfly/schema";
+import type { ParamDeclView, PresetProblemView, PresetView, PresetWarningView } from "@sfly/schema";
 import { PRESET_INVALID_LABEL } from "#/lib/copy";
 import { member } from "#/lib/member-fields";
 import { copyTable, setOwn, tableFrom } from "#/lib/own";
@@ -29,6 +29,16 @@ export const problemsText = (problems: PresetProblemView[]) =>
 export const problemsParts = (problems: PresetProblemView[]): TextPart[] =>
 	joinParts(
 		problems.map((p) => [untrusted(p.message)]),
+		fixed`；`,
+	);
+
+/**
+ * 不阻止保存和使用的提示（`warnings`，#702）：控制面为每条写好了一段说明（现在只有 secret 参数的值合计太大，
+ * 说明分行写明原因、占得最多的参数和怎么办），这里每句各自是一段，用固定的「；」连起来，不自己拼。
+ */
+export const warningsParts = (warnings: readonly PresetWarningView[]): TextPart[] =>
+	joinParts(
+		warnings.map((w) => [untrusted(w.message)]),
 		fixed`；`,
 	);
 

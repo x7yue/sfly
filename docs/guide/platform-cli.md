@@ -183,7 +183,7 @@ sfly run start 回归 --param host=api.test --wait --timeout 5m
 sfly api POST /orchestrations/<场景 id>/presets --body '{"name": "压测 A 集群", "params": [{"name": "host", "value": "a.example"}]}'
 ```
 
-- **查看**：`sfly scenario show <场景>` 在默认 Agent 之后多一节「运行预设」，按名称排序，每个预设写名称、是否可用、说明和预设参数的值；引用项目密钥的参数写「密钥 名字」，命令行读不到密钥的值。场景没有运行预设时没有这一节。
+- **查看**：`sfly scenario show <场景>` 在默认 Agent 之后多一节「运行预设」，按名称排序，每个预设写名称、是否可用、说明和预设参数的值；用它触发会被拒绝的（secret 参数的值合计太大，见 [运行场景](run-scenario.md)「secret 参数的大小上限」）在状态下面写一行「提示」和说明的每一行（和触发时被拒绝的说明一样），不阻止保存和使用；引用项目密钥的参数写「密钥 名字」，命令行读不到密钥的值。场景没有运行预设时没有这一节。
 
   ```text
   运行预设：
@@ -201,7 +201,7 @@ sfly api POST /orchestrations/<场景 id>/presets --body '{"name": "压测 A 集
         verbose  ******
   ```
 
-  预设里 secret 参数引用项目密钥，写成「密钥 <名字>」；已不在最新版本里的参数的值打码成 `******`。失效的运行预设（预设参数在最新版本里已不存在、保存的值不符合它现在的类型，或者参数后来改成了 secret 而预设里存的是普通的值）写明原因，不能用来触发；在控制台里改好之后恢复可用。`--json` 里是同样的内容：`presets` 数组，每项有 `id`、`name`、`description`、`status`（`ok` 或 `invalid`）、`problems`（每项 `{param, reason, message}`，`reason` 是 `missing`、`type_mismatch` 或 `secret_value`，`message` 是写好的一句话）和 `params`（引用项目密钥的是 `{name, secret: true, secret_ref}`，其余是 `{name, secret, value}`）。
+  预设里 secret 参数引用项目密钥，写成「密钥 <名字>」；已不在最新版本里的参数的值打码成 `******`。失效的运行预设（预设参数在最新版本里已不存在、保存的值不符合它现在的类型，或者参数后来改成了 secret 而预设里存的是普通的值）写明原因，不能用来触发；在控制台里改好之后恢复可用。`--json` 里是同样的内容：`presets` 数组，每项有 `id`、`name`、`description`、`status`（`ok` 或 `invalid`）、`problems`（每项 `{param, reason, message}`，`reason` 是 `missing`、`type_mismatch` 或 `secret_value`，`message` 是写好的一句话）、`warnings`（每项 `{code, message}`，正常时为空；`code` 是 `secret_params_too_large`）和 `params`（引用项目密钥的是 `{name, secret: true, secret_ref}`，其余是 `{name, secret, value}`）。
 - **触发**：`sfly run start <场景> --preset 压测 A 集群 --param duration=60`。预设按名称找，名称要和预设完全一致（区分大小写）。预设参数由控制面填入预设保存的值，`--param`、`--params` 只给其余的参数，转换规则不变；`--wait`、`--timeout` 照常。
   - 名称找不到时报错并列出这个场景的全部运行预设，预设已失效时报错并写明原因和怎么修；两种情况都是退出码 2，不触发运行。
   - 预设参数不能改：给引用项目密钥的预设参数传了任何值（和密钥的值相同也一样），给其他预设参数传了和预设不同的值，控制面都拒绝，错误里写明参数名和预设名，退出码 2，不触发运行。去掉这个 `--param` 或 `--params` 里的项，预设会填上保存的值。

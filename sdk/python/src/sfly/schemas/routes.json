@@ -16805,6 +16805,24 @@
                     ]
                   }
                 },
+                "warnings": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "message"
+                    ]
+                  }
+                },
                 "updated_by": {
                   "type": "string"
                 },
@@ -16995,6 +17013,25 @@
               ]
             },
             "description": "失效的原因，按参数名称排序；`status` 为 `ok` 时为空。"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            },
+            "description": "不阻止保存和使用的提示，正常时为空（#702）：用这个预设触发会被拒绝的原因。现在只有 secret 参数的值合计太大\n（`secret_params_too_large`，见 `PresetWarningView`）。旧版本的控制面没有这个字段，读不到时当作没有提示。"
           },
           "updated_by": {
             "type": "string",
@@ -17199,6 +17236,25 @@
             },
             "description": "失效的原因，按参数名称排序；`status` 为 `ok` 时为空。"
           },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            },
+            "description": "不阻止保存和使用的提示，正常时为空（#702）：用这个预设触发会被拒绝的原因。现在只有 secret 参数的值合计太大\n（`secret_params_too_large`，见 `PresetWarningView`）。旧版本的控制面没有这个字段，读不到时当作没有提示。"
+          },
           "updated_by": {
             "type": "string",
             "description": "最后修改人的名字。"
@@ -17379,6 +17435,25 @@
               ]
             },
             "description": "失效的原因，按参数名称排序；`status` 为 `ok` 时为空。"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            },
+            "description": "不阻止保存和使用的提示，正常时为空（#702）：用这个预设触发会被拒绝的原因。现在只有 secret 参数的值合计太大\n（`secret_params_too_large`，见 `PresetWarningView`）。旧版本的控制面没有这个字段，读不到时当作没有提示。"
           },
           "updated_by": {
             "type": "string",
@@ -20953,6 +21028,24 @@
                     "required": [
                       "param",
                       "reason",
+                      "message"
+                    ]
+                  }
+                },
+                "warnings": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
                       "message"
                     ]
                   }

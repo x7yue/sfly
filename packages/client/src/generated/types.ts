@@ -1994,10 +1994,30 @@ export interface PresetView {
 	status: "ok" | "invalid";
 	/** 失效的原因，按参数名称排序；`status` 为 `ok` 时为空。 */
 	problems: PresetProblemView[];
+	/**
+	 * 不阻止保存和使用的提示，正常时为空（#702）：用这个预设触发会被拒绝的原因。现在只有 secret 参数的值合计太大
+	 * （`secret_params_too_large`，见 `PresetWarningView`）。旧版本的控制面没有这个字段，读不到时当作没有提示。
+	 */
+	warnings?: PresetWarningView[];
 	/** 最后修改人的名字。 */
 	updated_by: string;
 	/** 最后修改时间（控制面时间）。 */
 	updated_at: Timestamp;
+}
+
+/**
+ * 预设视图里的一条提示（`warnings`，#702）：不阻止保存和使用这个预设，但用它触发会遇到的问题，保存时就能看见。
+ * 现在只有 `secret_params_too_large`（和预检的同一条、触发时的拒绝是同一个判断，见 `secretSizePreflight`）：
+ * 用这个预设触发（其余参数取默认值）时，所有 secret 参数的值合计超过上限，会被拒绝。
+ */
+export interface PresetWarningView {
+	/** 给代码按种类分支用；要显示给人看，用 `message`。 */
+	code: string;
+	/**
+	 * 写成给人看的说明，和预检里的同一条一样：分行写明原因（合计约多少、上限多少）、占得最多的参数和怎么办，
+	 * 只有取整的个数，不含任何值的片段。
+	 */
+	message: string;
 }
 
 /** 运行事件流上的 `progress` 事件：一个任务的最新进度。 */
