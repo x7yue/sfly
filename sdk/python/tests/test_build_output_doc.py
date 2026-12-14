@@ -70,6 +70,8 @@ def test_output_docs_become_the_description_of_the_output_schema(
             },
         },
         "required": ["status", "body_file", "elapsed_ms", "plain", "where"],
+        # 输出也按声明顺序记一份 order：存进 JSONB 后对象键顺序不保留。
+        "order": ["status", "body_file", "elapsed_ms", "plain", "where"],
     }
     errors = list(Draft202012Validator(load_schema("package-metadata")).iter_errors(meta))
     assert errors == []
@@ -117,6 +119,7 @@ def test_not_required_outputs_keep_working_and_take_docs_inside_or_outside_the_q
             "must": {"type": "string", "description": "total=False 里的必有项"},
         },
         "required": ["must"],
+        "order": ["inside", "outside", "bare", "must"],
     }
 
 
@@ -153,6 +156,7 @@ def test_outputs_without_docs_have_no_description_and_build_says_nothing(
         "type": "object",
         "properties": {"status": {"type": "integer"}, "note": {"type": "string"}},
         "required": ["status", "note"],
+        "order": ["status", "note"],
     }
     assert "description" not in out and err == ""
 

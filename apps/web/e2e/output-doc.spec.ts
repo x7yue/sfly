@@ -31,6 +31,8 @@ const documentedNodes = [
 				report: { type: "string", description: TWO_LINES },
 				elapsed: { type: "number" },
 			},
+			// 声明的顺序（#335）：存进 JSONB 后 properties 的键顺序不保留，表格和引用补全按 order 排列。
+			order: ["elapsed", "status", "body_file", "report"],
 		},
 	},
 	{
@@ -107,15 +109,15 @@ test("检查器「说明」标签页：输出列成「输出 | 说明」两列�
 	const table = panel.getByRole("table", { name: "输出" });
 
 	await expect(table.getByRole("columnheader")).toHaveText(["输出", "说明"]);
-	// 输出的先后不是声明的顺序（节点类型存进数据库后键的顺序不保留），按名字找行。
-	const row = (name: string) =>
-		table.getByRole("row").filter({ has: page.getByText(name, { exact: true }) });
-	await expect(row("status").getByRole("cell")).toHaveText(["status", STATUS]);
-	await expect(row("body_file").getByRole("cell")).toHaveText(["body_file", BODY_FILE]);
-	await expect(row("elapsed").getByRole("cell")).toHaveText(["elapsed", ""]);
-	await expect(table.getByRole("row")).toHaveCount(5);
+	// 输出的先后是声明的顺序（outputs.order，#335），不是存进数据库后 properties 的键顺序。
+	const rows = table.getByRole("row");
+	await expect(rows).toHaveCount(5);
+	await expect(rows.nth(1).getByRole("cell")).toHaveText(["elapsed", ""]);
+	await expect(rows.nth(2).getByRole("cell")).toHaveText(["status", STATUS]);
+	await expect(rows.nth(3).getByRole("cell")).toHaveText(["body_file", BODY_FILE]);
+	await expect(rows.nth(4).getByRole("cell").first()).toHaveText("report");
 
-	const report = row("report").getByRole("cell").nth(1);
+	const report = rows.nth(4).getByRole("cell").nth(1);
 	await expect(report).toHaveText(/第一行：只保存\s+第二行：保存并压缩/);
 	const lineHeight = await report.evaluate((el) =>
 		Number.parseFloat(getComputedStyle(el).lineHeight),
@@ -167,6 +169,13 @@ test("引用补全：每个输出选项后面写着它的说明，没有说明�
 		.getByRole("option");
 
 	await expect(options).toHaveCount(4);
+	// 选项的先后是声明的顺序（outputs.order，#335），不是 properties 的键顺序。
+	await expect(options).toHaveText([
+		/^nodes\.fetch\.outputs\.elapsed[\s\S]*$/,
+		/^nodes\.fetch\.outputs\.status[\s\S]*$/,
+		/^nodes\.fetch\.outputs\.body_file[\s\S]*$/,
+		/^nodes\.fetch\.outputs\.report[\s\S]*$/,
+	]);
 	await expect(options.filter({ hasText: "nodes.fetch.outputs.status" })).toHaveText(
 		new RegExp(`^nodes\\.fetch\\.outputs\\.status\\s*integer · fetch\\s*${STATUS}$`),
 	);

@@ -164,6 +164,8 @@ def test_build_generates_metadata_from_type_annotations(
         "type": "object",
         "properties": {"status": {"type": "integer"}, "report": {"type": "string"}},
         "required": ["status", "report"],
+        # 和输入一样：JSONB 不保留对象键顺序，输出按 order（声明的顺序）排列。
+        "order": ["status", "report"],
     }
 
 
@@ -185,7 +187,11 @@ def test_package_can_contain_multiple_node_types_with_declared_outputs(
         "required": ["host"],
         "order": ["host"],
     }
-    assert ping["outputs"] == {"type": "object", "properties": {"latency_ms": {}, "alive": {}}}
+    assert ping["outputs"] == {
+        "type": "object",
+        "properties": {"latency_ms": {}, "alive": {}},
+        "order": ["latency_ms", "alive"],
+    }
 
     prepare = nodes["prepare"]
     assert prepare["entry"] == "demo_checks.db.prepare:prepare"
@@ -193,6 +199,7 @@ def test_package_can_contain_multiple_node_types_with_declared_outputs(
     assert prepare["outputs"] == {
         "type": "object",
         "properties": {"rows": {"type": "integer"}, "table": {"type": "string"}},
+        "order": ["rows", "table"],
     }
 
 
