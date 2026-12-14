@@ -1,8 +1,8 @@
 // 运行通知、`ctx.notify`、保存和预检的检查、引用列表、投递，按名字找飞书机器人只看场景（运行）所在的项目（#621，ADR 0029）：
 // 别的项目的机器人和没有登记过一样，说明是同一句，通知不会发给它的 Webhook。和 #610（按名字找 Agent 和节点包）同一类。
 //
-// 真实控制面和数据库，假的飞书 Webhook 服务。请求都发在默认项目的路径下（建项目的接口在 #499），所以别的项目的资源
-// 用库里的一条 `update` 造出来：机器人先登记，再改到项目 `alpha`。每条断言都有对照：同样的做法用本项目的机器人，照常发。
+// 真实控制面和数据库，假的飞书 Webhook 服务。别的项目的资源都按项目的接口建：机器人和包在项目 alpha 的路径下登记、发布，
+// 场景也建在 alpha 里。
 import { feishuBotsApi } from "@sfly/schema";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -119,8 +119,7 @@ describe("按项目找飞书机器人（保存、检查、预检、运行通知�
 
 		// 反过来：项目 alpha 里的场景，本项目（alpha）的机器人不警告，默认项目的是别人的。
 		const alphaScenario = async (bot: string) => {
-			const created = await api.createOrchestration(`alpha ${bot}`);
-			await sql.query("update orchestrations set project_id = 'alpha' where id = $1", [created]);
+			const created = await api.createOrchestration(`alpha ${bot}`, "alpha");
 			return botWarnings(await saveWarnings(created, alertDoc(bot, "alerts-alpha")));
 		};
 		expect(await alphaScenario("ops-alpha")).toEqual([]);
@@ -157,8 +156,7 @@ describe("按项目找飞书机器人（保存、检查、预检、运行通知�
 		// 默认项目的场景锁定了别的项目发布的包：认不出它的「飞书机器人」类型的输入，不列。
 		await scenario(alertDoc("ops", "alerts-alpha"), "引用列表：别的项目的包");
 		// 别的项目（alpha）里的场景：运行通知选了默认项目里的机器人的名字，不列。
-		const alphaOwn = await api.createOrchestration("引用列表：alpha 的场景");
-		await sql.query("update orchestrations set project_id = 'alpha' where id = $1", [alphaOwn]);
+		const alphaOwn = await api.createOrchestration("引用列表：alpha 的场景", "alpha");
 		await api.patch(`/orchestrations/${alphaOwn}`, { run_notification: { bot: "ops" } });
 
 		const found = await references("ops");
@@ -288,10 +286,8 @@ describe("按项目找飞书机器人（保存、检查、预检、运行通知�
 			const alphaScenario = await api.orchestrationWith(
 				chain([node("a", "alerts", "plain")], "alerts"),
 				"alpha 的场景",
+				"alpha",
 			);
-			await sql.query("update orchestrations set project_id = 'alpha' where id = $1", [
-				alphaScenario,
-			]);
 			const alphaRun = "00000000-0000-4000-8000-0000000000b1";
 			await sql.query(
 				`insert into runs (id, orchestration_id, orchestration_version_id, project_id, triggered_by, params, status, started_at, ended_at)

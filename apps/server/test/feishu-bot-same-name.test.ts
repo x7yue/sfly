@@ -67,11 +67,10 @@ describe("两个项目里同名的飞书机器人各是各的（#502）", () => 
 		for (const project of ["default", "alpha"]) {
 			const pkg = PACKAGES[project] as string;
 			const res = await cp.fetch(
-				"/projects/default/packages",
+				`/projects/${project}/packages`,
 				publishInit(packageArchive(scopeMetadata(pkg))),
 			);
 			expect(res.status, pkg).toBe(201);
-			await sql.query("update node_packages set project_id = $2 where name = $1", [pkg, project]);
 			const name = `twin-${project}`;
 			const token = (await cp.current.agentCredentials.issue(project as ProjectId, name)).token;
 			agents[project] = await FakeAgent.connect(cp.grpcUrl, { name, token });
@@ -107,11 +106,7 @@ describe("两个项目里同名的飞书机器人各是各的（#502）", () => 
 	it("各自的运行用 ctx.notify 发消息：只到自己项目的机器人的地址，「最近一次投递」记在自己那个上", async () => {
 		for (const project of ["default", "alpha"]) {
 			const agent = agents[project] as FakeAgent;
-			const scenario = await api.createOrchestration(`${project} 的告警`);
-			await sql.query("update orchestrations set project_id = $2 where id = $1", [
-				scenario,
-				project,
-			]);
+			const scenario = await api.createOrchestration(`${project} 的告警`, project);
 			await api.saveVersion(
 				scenario,
 				chain(
