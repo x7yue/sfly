@@ -59,11 +59,17 @@ const TICK: Duration = Duration::from_millis(100);
 const LATEST_INTERVAL: Duration = Duration::from_secs(1);
 /// 读出、还没处理的事件管道内容最多排这么多块（每块不超过一次读取的 64 KiB 加上跨块的不完整行，一行不超过 [`MAX_EVENT_LINE_BYTES`]）。
 const EVENT_CHUNKS: usize = 16;
+/// 读取事件管道时一次读这么多字节（[`read_events`]）。
+const EVENT_READ_BYTES: usize = 64 * 1024;
 /// 从事件管道读出来、还没处理完的字节数合计的上限（[`read_events`]）：到了这个数就不再读管道，管道写满后节点的写入等待。
 /// 块数有上限（[`EVENT_CHUNKS`]）拦不住一行的长度：读完的一行整行成为一块，一行可以到 [`MAX_EVENT_LINE_BYTES`]，
 /// 16 块就是 64 MiB（#739 实测：处理 4 MiB 的行跟不上时读这边攒了 48–72 MiB）。
 /// 留出 [`MAX_EVENT_LINE_BYTES`] 的两倍：一整行排着的时候下一行还有地方排，读取和处理想得起来；再小的话一行挨一行写时
 /// 每块都要等，读取跟着写入的节奏走走停停。
+///
+/// 和 [`MAX_EVENT_LINE_BYTES`] 的关系是必须成立的：读取按块的大小扣这里的预算，一块最多是一整行加上同一次读取里
+/// 排在它前后的完整行（[`EVENT_READ_BYTES`]），所以这里不能小于 `MAX_EVENT_LINE_BYTES + EVENT_READ_BYTES`；
+/// 许可数超过总量时 tokio 不报错、一直等下去，[`read_events`] 里按这个关系断言。
 const EVENT_CHUNK_BYTES: usize = 2 * MAX_EVENT_LINE_BYTES;
 /// 读出、还没处理的标准输出 / 标准错误最多排这么多块（每块是一次读取拆出的行，不超过 16 KiB 加上跨块的不完整行）。
 const LINE_CHUNKS: usize = 16;

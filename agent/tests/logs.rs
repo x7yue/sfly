@@ -444,10 +444,11 @@ async fn stdout_written_faster_than_it_is_forwarded_makes_the_node_wait_instead_
 }
 
 /// 事件管道里一行 4 MiB、节点写得比转发快的时候，读这边按字节限住（#739）：节点写的时候等一等，
-/// Agent 的内存不随写进去的总量涨。写进去 400 MiB，峰值增长远小于这个数；改之前读这边只按块数限（16 块），
-/// 一块可以是一整行 4 MiB，转发跟不上的部分全攒在 Agent 内存里，随总量涨（实测 160 MiB 的量涨到 181–285 MiB）。
+/// Agent 的内存不随写进去的总量涨。写进去 400 MiB，读这边攒的块不到 `EVENT_CHUNK_BYTES`（8 MiB）；
+/// 改之前读这边只按块数限（16 块），一块可以是一整行 4 MiB，转发跟不上的部分全攒在 Agent 内存里。
+/// 排队那一边压到 4 MiB、固定分配器的阈值之后（见下面两处），峰值增长实测改之前 114–118 MiB、改之后 46–52 MiB。
 ///
-/// 写进去的总量超过 Agent 的排队上限（64 MiB）时，转发不过来的批次照样按「队列满了」丢掉（#694，序号留缺口）：
+/// 写进去的总量超过排队上限（这里压到 4 MiB）时，转发不过来的批次照样按「队列满了」丢掉（#694，序号留缺口）：
 /// 这里只量内存的上界，不管丢不丢；丢的事件由 `too_long` 之外的既有测试覆盖。
 #[tokio::test]
 async fn long_event_lines_written_faster_than_they_are_forwarded_make_the_node_wait_instead_of_growing_agent_memory()
@@ -456,7 +457,19 @@ async fn long_event_lines_written_faster_than_they_are_forwarded_make_the_node_w
     let cp = FakeControlPlane::start().await;
     let mut options = AgentOptions::new(&cp.url, "agent-event-backpressure");
     // 转发器每秒只处理 64 MiB，节点一口写完 400 MiB：转发一直跟不上。
-    options.args = vec!["--log-forward-rate".into(), (64 * MIB).to_string()];
+    options.args = vec![
+        "--log-forward-rate".into(),
+        (64 * MIB).to_string(),
+        // 排队上限压到 4 MiB（默认 64 MiB，一批最多 2 MiB）：量的是读这边（`EVENT_CHUNK_BYTES`）；
+        // 排队那一边照常按「满了就丢」走（#694），压小了它才不随着转发进度填到几十 MiB、
+        // 把读这边的差别盖掉。
+        "--log-queue-bytes".into(),
+        (4 * MIB).to_string(),
+    ];
+    // glibc 默认会按释放的大块动态抬高 mmap 阈值（最高 32 MiB，4 MiB 的读写缓冲就是这样）：之后这些块从堆里分配，
+    // 释放了也留在堆里，VmHWM 跟着分配器的空闲页跑（同一版代码实测 75–146 MiB），量不出 Agent 真正攒着的字节。
+    // 固定成 128 KiB：大到 4 MiB 的分配都直接 mmap，释放时还给系统，峰值就是这个进程同时拿着的量。
+    options.env.push(("MALLOC_MMAP_THRESHOLD_", "131072"));
     let agent = spawn_agent(options);
     let pid = agent.child.id().unwrap();
     cp.hello(0).await;
@@ -476,11 +489,12 @@ async fn long_event_lines_written_faster_than_they_are_forwarded_make_the_node_w
     );
     let growth = peak_rss_bytes(pid).saturating_sub(before);
 
-    // 上界是排队上限（64 MiB）加读这边攒的块（EVENT_CHUNK_BYTES 8 MiB）、正在读的一行和攒着的一批（各 4 / 2 MiB），
-    // 再加分配器留下的空闲页；留足余量，仍然远小于写进去的 400 MiB。
+    // 上界是排队那一边（这里 4 MiB，默认 64 MiB）加读这边攒的块（`EVENT_CHUNK_BYTES` 8 MiB）、正在读的一行，
+    // 再加转发器手里的一批和连接上的缓冲；上面两处固定之后实测 46–52 MiB，去掉读这边的字节预算
+    // （只按块数限 16 块、一块可以是一整行 4 MiB）实测 114–118 MiB。取中间的值，仍然远小于写进去的 400 MiB。
     assert!(
-        growth < 192 * MIB,
-        "Agent 峰值内存增长了 {} MiB，写进去 400 MiB",
+        growth < 80 * MIB,
+        "Agent 峰值内存增长了 {} MiB，写进去 400 MiB（有读这边的字节预算时实测 46–52 MiB，没有时 114–118 MiB）",
         growth / MIB
     );
     assert!(!log_lines(&cp.received_with_session(), "task-long-events").is_empty());

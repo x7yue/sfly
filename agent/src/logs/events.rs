@@ -12,7 +12,7 @@ use crate::clock;
 use crate::metrics::Labels;
 use crate::proto::{ActionEvent, ActionField, ActionResult, LogLevel, action_event};
 
-use super::MAX_EVENT_LINE_BYTES;
+use super::{EVENT_CHUNK_BYTES, EVENT_READ_BYTES, MAX_EVENT_LINE_BYTES};
 
 /// 事件管道里读出的一块完整内容（若干行事件）。
 pub(super) struct EventChunk {
@@ -337,7 +337,7 @@ pub(super) async fn read_events(
     let mut partial = Vec::new();
     // 正在丢弃一行：到现在为止的字节数，和这一行开头的一小段。
     let mut discarding: Option<(u64, Vec<u8>)> = None;
-    let mut buf = vec![0u8; 64 * 1024];
+    let mut buf = vec![0u8; EVENT_READ_BYTES];
     loop {
         let n = match pipe.read(&mut buf).await {
             Ok(0) | Err(_) => break,
@@ -391,11 +391,19 @@ pub(super) async fn read_events(
         }
         let sent = bytes.len();
         // 这一块要占的读取预算：读这边的合计到了上限就在这里等，处理跟不上时不再读管道（节点写满后等待）。
-        let Ok(permit) = budget
-            .clone()
-            .acquire_many_owned(u32::try_from(sent).unwrap_or(u32::MAX))
-            .await
-        else {
+        //
+        // 许可数超过预算总量时 tokio 不报错，会一直等下去（静默死锁），所以这里把「一块不超过预算」钉成断言：
+        // 一块最多是一整行（[`MAX_EVENT_LINE_BYTES`]）加上同一次读取里排在它前后的完整行（一次读取
+        // [`EVENT_READ_BYTES`]），预算 [`EVENT_CHUNK_BYTES`] 是 [`MAX_EVENT_LINE_BYTES`] 的两倍，装得下。
+        // 改坏这两个常量的关系时，在测试里当场断掉，不会变成转发莫名其妙地停住。
+        assert!(
+            sent <= EVENT_CHUNK_BYTES,
+            "事件管道的一块 {sent} 字节超过读取预算 {EVENT_CHUNK_BYTES} 字节：\
+             `MAX_EVENT_LINE_BYTES` 和 `EVENT_CHUNK_BYTES` 的关系被改坏了"
+        );
+        let permits = u32::try_from(sent).expect("一块不超过读取预算（8 MiB），装得进 u32");
+        // 预算不会被关闭（没有地方调 `Semaphore::close`）：`Err` 分支留着，将来真的关闭时读取任务安静退出，不 panic。
+        let Ok(permit) = budget.clone().acquire_many_owned(permits).await else {
             return;
         };
         if chunks
@@ -430,7 +438,9 @@ pub(super) async fn read_events(
         None => None,
     };
     if let Some(last) = last {
-        let Ok(permit) = budget.clone().acquire_many_owned(0).await else {
+        // 空块也占一个字节的预算：`acquire_many_owned(0)` 恒成功，写成 0 要另外解释为什么可以不等；
+        // 一个字节和别的块一样排队，处理腾出地方才发得出去。`Err` 分支同上，留给将来关闭预算。
+        let Ok(permit) = budget.clone().acquire_owned().await else {
             return;
         };
         let _ = chunks
