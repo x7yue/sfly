@@ -19,6 +19,11 @@ export function registerActionRoutes(
 		return summary ?? sendError(reply, 404, "not_found", "task not found");
 	});
 
+	contractRoute(app, actionsApi.runSummary, async ({ params }, reply) => {
+		const summaries = await deps.actions.runSummaries(params.id);
+		return summaries ?? sendError(reply, 404, "not_found", "run not found");
+	});
+
 	contractRoute(app, actionsApi.page, async ({ params, query }, reply) => {
 		const before = query.before === undefined ? undefined : decodeActionCursor(query.before);
 		if (query.before !== undefined && !before) {

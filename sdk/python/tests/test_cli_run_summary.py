@@ -653,8 +653,9 @@ SHOW_RUN_ID = "00000000-0000-4000-8000-000000000001"
 class ShowClient:
     """`sfly run show` 读的三个接口：运行视图、运行摘要、场景（取名称）。"""
 
-    def __init__(self, rep: dict[str, Any]) -> None:
+    def __init__(self, rep: dict[str, Any], chains: list[dict[str, Any]] | None = None) -> None:
         self.rep = rep
+        self.chains = chains or []
 
     def get(self, path: str, query: dict[str, Any] | None = None) -> Any:
         if path == f"/runs/{SHOW_RUN_ID}":
@@ -670,7 +671,7 @@ class ShowClient:
                 "started_at": "2026-01-01T00:00:00.000Z",
                 "ended_at": "2026-01-01T00:00:03.000Z",
                 "cancel": None,
-                "chains": [],
+                "chains": self.chains,
             }
         if path == f"/runs/{SHOW_RUN_ID}/summary":
             return self.rep
@@ -679,9 +680,14 @@ class ShowClient:
         raise AssertionError(path)
 
 
-def run_show(rep: dict[str, Any], *, json_mode: bool) -> str:
+def run_show(
+    rep: dict[str, Any], *, json_mode: bool, chains: list[dict[str, Any]] | None = None
+) -> str:
     stdout = io.StringIO()
-    session = Session(ShowClient(rep), Output(json_mode=json_mode, stdout=stdout))  # type: ignore[arg-type]
+    session = Session(
+        ShowClient(rep, chains),  # type: ignore[arg-type]
+        Output(json_mode=json_mode, stdout=stdout),
+    )
     args = argparse.Namespace(run=SHOW_RUN_ID, node=None, outputs=False, state=False)
     _show(session, args)
     return stdout.getvalue()
@@ -713,3 +719,114 @@ def test_blank_stderr_lines_inside_the_stack_are_part_of_it() -> None:
 
     assert skipped(5) in text
     assert text.count("Traceback (most recent call last):") == 1
+
+
+# ---------------------------------------------------------------- 失败的任务按失败的先后排（#530）
+
+
+def _failed_node(node_id: str, *, status: str = "failed") -> dict[str, Any]:
+    """运行视图里的一个失败节点：一次失败的尝试。"""
+    return {
+        "node_id": node_id,
+        "kind": "package",
+        "status": status,
+        "agent": "agent-a",
+        "error": None,
+        "attempts": [
+            {
+                "task_id": f"t-{node_id}",
+                "attempt": 1,
+                "status": "failed" if status == "failed" else status,
+                "agent": "agent-a",
+                "queued_at": "2026-01-01T00:00:00.000Z",
+                "started_at": "2026-01-01T00:00:00.000Z",
+                "ended_at": "2026-01-01T00:00:01.000Z",
+                "error": {
+                    "kind": "node_error",
+                    "message": f"{node_id}: boom",
+                    "location": None,
+                },
+            }
+        ],
+    }
+
+
+def _retried_then_succeeded(node_id: str) -> dict[str, Any]:
+    """失败过一次、重试后成功的节点：不在 `failures` 里，但还是「失败或重试过的节点」。"""
+    node = _failed_node(node_id, status="success")
+    node["attempts"].append(
+        {
+            "task_id": f"t-{node_id}-2",
+            "attempt": 2,
+            "status": "success",
+            "agent": "agent-a",
+            "queued_at": "2026-01-01T00:00:02.000Z",
+            "started_at": "2026-01-01T00:00:02.000Z",
+            "ended_at": "2026-01-01T00:00:03.000Z",
+            "error": None,
+        }
+    )
+    return node
+
+
+def _failed_task_of(node_id: str) -> dict[str, Any]:
+    """摘要里失败的任务：只换节点和任务，其余照 `report()` 的那一份。"""
+    task = dict(report()["failed_tasks"][0])
+    task["node_id"] = node_id
+    task["task_id"] = f"t-{node_id}"
+    task["display_name"] = None
+    return task
+
+
+def test_failed_tasks_follow_the_failure_order_of_the_json_failures_list() -> None:
+    """`run wait`/`run start --wait` 的文本（`render_summary`）按 `failures` 的先后排：
+    最先失败的在最前，和 `--json` 的 `failures` 一致；重试过、最后成功的节点不在
+    `failures` 里，排在后面。"""
+    tasks = [_failed_task_of(node) for node in ("a", "b", "c")]
+    # 场景里的顺序是 a、b、c；失败先后是 c、a（b 重试后成功，只有失败的尝试）
+    summary = summary_of(CLIENT, report(failed_tasks=tasks, failures=["c", "a"]))
+
+    assert [task["node"] for task in summary["failed"]] == ["c", "a", "b"]
+    text = render_summary(summary)
+    assert text.index("main:c") < text.index("main:a") < text.index("main:b")
+
+
+def test_the_same_failure_order_is_kept_when_nodes_failed_at_the_same_moment() -> None:
+    """时间相同（或者读不到结束时间）时也是确定的：只照 `failures` 里的先后，
+    不在命令行里按时间排。"""
+    tasks = [_failed_task_of(node) for node in ("a", "b")]
+    summary = summary_of(CLIENT, report(failed_tasks=tasks, failures=["b", "a"]))
+
+    assert [task["node"] for task in summary["failed"]] == ["b", "a"]
+    assert render_summary(summary).index("main:b") < render_summary(summary).index("main:a")
+
+
+def test_run_show_lists_failed_nodes_in_the_failure_order_and_keeps_the_json_shape() -> None:
+    """`run show` 的「失败或重试过的节点」一段照摘要的 `failures` 排；`--json` 的键和以前一样
+    （`failures` 在 `--state` 里，`run show` 的视图不增不减）。"""
+    chains = [
+        {
+            "id": "c-1",
+            "chain_id": "entry",
+            "name": None,
+            "depth": 0,
+            "status": "failed",
+            "started_at": "2026-01-01T00:00:00.000Z",
+            "ended_at": "2026-01-01T00:00:03.000Z",
+            "nodes": [_failed_node("a"), _failed_node("b"), _retried_then_succeeded("c")],
+        }
+    ]
+    rep = report(failures=["b", "a"])
+    text = run_show(rep, json_mode=False, chains=chains)
+    section = text.split("失败或重试过的节点：")[1].split("\n\n")[0]
+    order = [
+        line[2:].split("  ")[0]
+        for line in section.splitlines()
+        if line.startswith("  ") and not line.startswith("    ")
+    ]
+    # b 先失败；c 重试过、最后成功，不在 failures 里，按场景顺序排在后面
+    assert order == ["main:b", "main:a", "main:c"]
+    # 和 --json 的 failures 一致
+    assert run_state(rep)["failures"] == ["b", "a"]
+    # 视图的键不因这次改动变化：没有 failures
+    assert "failures" not in json.loads(run_show(rep, json_mode=True, chains=chains))

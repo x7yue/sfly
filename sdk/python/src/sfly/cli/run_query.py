@@ -214,7 +214,7 @@ def _show(session: Session, args: argparse.Namespace) -> None:
     view["attention_items"] = [attention_entry(i) for i in report["attention_items"]]
     if report.get("secrets_oversize"):
         view["secrets_oversize"] = True
-    text = "\n".join([render(view), *render_extra_sections(view)])
+    text = "\n".join([render(view, report["failures"]), *render_extra_sections(view)])
     session.out.emit(view, text)
 
 
@@ -306,8 +306,11 @@ def _last_duration(node: Mapping[str, Any]) -> int | None:
     return attempts[-1]["duration_ms"] if attempts else None
 
 
-def render(view: Mapping[str, Any]) -> str:
-    """`describe` 的文本形式。"""
+def render(view: Mapping[str, Any], failures: Sequence[str] = ()) -> str:
+    """`describe` 的文本形式。
+
+    `failures` 是摘要接口里失败节点的先后（`--json` 的 `failures`）：「失败或重试过的节点」
+    一段按它排，最先失败的在前面。不给时（旧控制面没有摘要接口）保持场景里的先后。"""
     cancel = view["cancel"]
     cancelling = cancel is not None
     forced = cancel is not None and cancel["forced_at"] is not None
@@ -384,6 +387,10 @@ def render(view: Mapping[str, Any]) -> str:
         lines.extend(f"  {label}  {text}" for label, text in waiting)
 
     if attention:
+        # 失败或重试过的节点按失败的先后排（和 --json 的 failures 一致）；重试过、最后成功的节点不在
+        # failures 里，保持场景里的先后排在后面。稳定排序，同样的输入总给同样的顺序。
+        order = {node_id: index for index, node_id in enumerate(failures)}
+        attention.sort(key=lambda item: order.get(item[1]["id"], len(order)))
         lines.extend(["", "失败或重试过的节点："])
         for label, node in attention:
             lines.extend(_render_attention(label, node))
