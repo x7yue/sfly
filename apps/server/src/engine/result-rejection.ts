@@ -29,46 +29,10 @@
  * 把永久误判成暂时会让 Agent 白白重发到上限，把暂时误判成永久则会丢掉一条有效的结果（默认
  * `retries = 0`，不会重跑），后者更糟。
  */
-import { isBorrowTimeout, isContention, isStatementTimeout } from "../db/engine-waits.js";
+import { isConnectionError, isDatabaseBusy } from "../db/connection-error.js";
 
 /** 一条任务结果被拒收的性质。 */
 export type ResultRejection = "permanent" | "transient";
-
-/** 连接类的 SQLSTATE：数据库连不上、连接被掐断，或者连接正在结束时发出的语句。 */
-const CONNECTION_SQLSTATES: ReadonlySet<string> = new Set([
-	"57P01",
-	"57P02",
-	"57P03",
-	"57P04",
-	"57P05",
-	"25P03",
-	"25P04",
-	"25006",
-]);
-
-/** 连接类的 SQLSTATE 前缀：`08` 连接异常、`53` 资源不够（磁盘、内存、连接数）。 */
-const CONNECTION_SQLSTATE_PREFIXES: readonly string[] = ["08", "53"];
-
-/** 连接类的 Node 错误码（pg 连不上数据库、网络断掉时抛出的）。 */
-const CONNECTION_SYSTEM_CODES: ReadonlySet<string> = new Set([
-	"ECONNREFUSED",
-	"ECONNRESET",
-	"ECONNABORTED",
-	"EPIPE",
-	"ETIMEDOUT",
-	"EHOSTUNREACH",
-	"ENETUNREACH",
-	"EAI_AGAIN",
-	"ENOTFOUND",
-]);
-
-/** pg 自己抛的连接错误（普通 `Error`，没有 `code`，说明文字是 pg 源码里的固定字符串，见文件开头）。 */
-const CONNECTION_MESSAGES: ReadonlySet<string> = new Set([
-	"Connection terminated",
-	"Connection terminated unexpectedly",
-	"Client has encountered a connection error and is not queryable",
-	"Client was closed and is not queryable",
-]);
 
 /** 一次保存任务结果的失败是不是暂时的（见文件开头）。 */
 export function classifyResultError(error: unknown): ResultRejection {
@@ -76,26 +40,14 @@ export function classifyResultError(error: unknown): ResultRejection {
 }
 
 function isTransient(error: unknown, depth: number): boolean {
-	if (isContention(error) || isBorrowTimeout(error) || isStatementTimeout(error)) return true;
+	if (isDatabaseBusy(error)) return true;
+	// 连接类的错误（判据见 db/connection-error.ts，`cause` 和聚合错误自己会往下看）。
+	if (isConnectionError(error)) return true;
 	if (!(error instanceof Error)) return false;
-	if (isTransientConnectionError(error)) return true;
 	if (depth >= 8) return false;
 	// 聚合的错误（连不上时 pg 抛的 `AggregateError`）：每个成员都要看；只看 `cause` 会漏掉。
 	if (error instanceof AggregateError) {
 		for (const member of error.errors) if (isTransient(member, depth + 1)) return true;
 	}
 	return error.cause !== undefined && isTransient(error.cause, depth + 1);
-}
-
-/** 这一层错误本身是不是连接类的：先看 `code`，没有 `code` 再看 pg 的固定说明文字。 */
-function isTransientConnectionError(error: Error): boolean {
-	const code = (error as { code?: unknown }).code;
-	if (typeof code === "string") {
-		return (
-			CONNECTION_SQLSTATES.has(code) ||
-			CONNECTION_SYSTEM_CODES.has(code) ||
-			CONNECTION_SQLSTATE_PREFIXES.some((prefix) => code.startsWith(prefix))
-		);
-	}
-	return CONNECTION_MESSAGES.has(error.message);
 }

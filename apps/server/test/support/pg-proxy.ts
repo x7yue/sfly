@@ -46,6 +46,10 @@ export class PgProxy {
 	#server: Server | undefined;
 	#port = 0;
 	#arms: Arm[] = [];
+	/** 数据库卡住（{@link stall}）：新的连接只接受、不转发。 */
+	#stalled = false;
+	/** 卡住时接受下来、一直没转发的连接。 */
+	readonly #stalledSockets = new Set<Socket>();
 	readonly fired: Fired[] = [];
 	/**
 	 * `terminate-backend` 没做成的原因（这条连接还没收到后端进程号、管理连接连不上……）：不是没人接的拒绝（vitest 会把它报成
@@ -85,6 +89,11 @@ export class PgProxy {
 
 	#listen(port: number): Promise<void> {
 		const server = createServer((client) => {
+			// 卡住：接受下来、什么都不做（不连上游、不回话），直到 resume()。
+			if (this.#stalled) {
+				this.#stalledSockets.add(client);
+				return;
+			}
 			const upstream = new Socket();
 			this.#sockets.add(client);
 			this.#sockets.add(upstream);
@@ -231,6 +240,23 @@ export class PgProxy {
 		for (const socket of this.#sockets) socket.destroy();
 		this.#sockets.clear();
 		if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+	}
+
+	/**
+	 * 数据库卡住：掐断现有的连接，新来的连接只接受、一直不转发（连接能建立、握手没有回音，和数据库卡死一样）。
+	 * 借连接的一方等不到连接（`BorrowTimeoutError`）。{@link resume} 恢复。
+	 */
+	stall(): void {
+		this.#stalled = true;
+		for (const socket of this.#sockets) socket.destroy();
+		this.#sockets.clear();
+	}
+
+	/** 卡住之后恢复：掐断卡住的那些连接（它们等的一方早就以超时结束了），之后照常转发。 */
+	resume(): void {
+		this.#stalled = false;
+		for (const socket of this.#stalledSockets) socket.destroy();
+		this.#stalledSockets.clear();
 	}
 
 	/** 数据库恢复：在原来的端口上重新接受连接。 */

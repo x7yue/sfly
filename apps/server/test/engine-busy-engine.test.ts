@@ -91,6 +91,11 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		holds.push(held);
 		return held;
 	};
+	/**
+	 * 提交之后的派发没做成要隔一阵才补派（#646：250ms 起、最多 5 秒，按控制面的时钟）。放开锁之后把时钟推过这个上限，
+	 * 下一轮扫描才补派。
+	 */
+	const pastRetryBackoff = () => (cp.clock as ManualClock).advance(5000);
 	const sql = async (text: string, params: unknown[] = []) => {
 		const client = new pg.Client({ connectionString: cp.database.url });
 		await client.connect();
@@ -467,6 +472,7 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		]);
 
 		await held.release();
+		pastRetryBackoff();
 		const s = await preparing.nextAssign({ timeoutMs: 5000 });
 		expect(s.nodeId).toBe("s");
 		await preparing.expectNoAssign();
@@ -501,6 +507,7 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		expect((await taskRows(runTwo, "q"))[0]).toMatchObject({ status: "queued" });
 
 		await held.release();
+		pastRetryBackoff();
 		const q = await agent.nextAssign({ timeoutMs: 5000 });
 		expect(q.nodeId).toBe("q");
 		expect(await taskRows(runTwo, "q")).toHaveLength(1);
@@ -613,6 +620,7 @@ describe("控制面繁忙时引擎的各条处理", () => {
 		expect((await taskRows(runTwo, "q"))[0]).toMatchObject({ status: "queued" });
 
 		await held.release();
+		pastRetryBackoff();
 		const live = during ?? (await FakeAgent.connect(cp.grpcUrl, hello));
 		if (!during) extra.push(live);
 		const q = await live.nextAssign({ timeoutMs: 5000 });

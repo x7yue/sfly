@@ -30,7 +30,7 @@ import { systemClock } from "./clock.js";
 import { EnvSettingsError, numericOptionProblems } from "./config/env-settings.js";
 import { addressOptionProblems, gatewayUrlFrom } from "./config/url-setting.js";
 import type { ControlPlaneOptions } from "./control-plane-options.js";
-import { openDatabase } from "./db/database.js";
+import { openDatabase, type PoolUsage, poolUsage } from "./db/database.js";
 import { configureEngineWaits } from "./db/engine-waits.js";
 import { OrphanReaper, reaperConnection } from "./db/orphan-reaper.js";
 import { configureWriteLockTimeout } from "./db/write-waits.js";
@@ -93,14 +93,19 @@ export interface ControlPlane {
 	readonly grpcUrl: string;
 	/** Agent 凭据和开发 Agent（src/agents/agent-credentials.ts）：测试用它给假 Agent 签发凭据。 */
 	readonly agentCredentials: AgentCredentialService;
-	/** 引擎的取消、触发和 Agent 上线（测试直接调用）。 */
-	readonly engine: Pick<Engine, "cancel" | "trigger" | "onOnline">;
+	/** 引擎的取消、触发、Agent 上线和周期扫描（测试直接调用）。 */
+	readonly engine: Pick<Engine, "cancel" | "trigger" | "onOnline" | "expireTasks">;
 	/** 引擎处理的排队入口（测试用）。 */
 	readonly engineMutex: Pick<Mutex, "run">;
 	/** 历史运行的后台迁移（#503）：测试直接做一轮、读进度。 */
 	readonly historyRuns: Pick<HistoryRuns, "sweep" | "progress">;
 	/** 日志和产物的保留期清理（#18）：测试直接做一轮。 */
 	readonly retention: Pick<Retention, "sweep">;
+	/**
+	 * 连接池的借出和空闲计数（#646）：测试用它判断借出去的连接有没有还回来。借出没还的连接在数据库那一侧看起来和
+	 * 空闲连接一样（`begin` 失败之后连接上什么都没有），只有连接池自己分得出来。
+	 */
+	readonly pool: PoolUsage;
 	/**
 	 * 关闭控制面。**可以重复调用，第二次起拿到的是同一个 promise**（和第一次同时落定，不会比它先完成）：只关一次，不再去关已经关了的东西
 	 * （第二次关连接池会拒绝）。调用方不止一个（停止信号、致命错误之后的有序退出），谁先谁后都是同一个结果，不会有一方在另一方还没关完时
@@ -849,6 +854,7 @@ async function start(options: ControlPlaneOptions): Promise<ControlPlane> {
 		engineMutex: mutex,
 		historyRuns,
 		retention,
+		pool: poolUsage(database),
 		close: () => {
 			closing ??= close();
 			return closing;

@@ -171,7 +171,7 @@ describe("借出去的连接（事务里）出错：有序退出，由重启恢�
 			120_000,
 		);
 
-		it("BEGIN 上断开（drizzle 在 BEGIN 失败时借出去的连接永远不还）：进程有序退出，连接池关不完也在时限内退出，重启之后一切照常", async () => {
+		it("BEGIN 上断开（drizzle 借出连接之后 BEGIN 才失败）：进程有序退出，连接池干净关完，重启之后一切照常", async () => {
 			const created = (await (
 				await cp.request("POST", "/projects/default/orchestrations", { name: "BEGIN 上断开" })
 			).json()) as { id: string };
@@ -186,10 +186,10 @@ describe("借出去的连接（事务里）出错：有序退出，由重启恢�
 
 			expect(proxy.fired).toHaveLength(1);
 			await expectOrderlyExit();
-			// 借出去没还的连接让 pool.end() 永远不结束：有序关闭没有卡在那里，记了一条说明，用自己的前缀（不是又断了一条连接）。
-			expect(cp.log).toContain("没有关完");
-			expect(cp.log).toContain("database pool shutdown:");
-			expect(cp.log).not.toMatch(/postgres connection error:[^\n]*没有关完/);
+			// #646 之后这条连接在 BEGIN 失败时也还给了连接池：`pool.end()` 自己关得完，不会走到「等了几秒还有连接没还」那条。
+			// 这里以前断言的是相反的（连接永远不还、关闭靠 3 秒上限收场）；那条上限的行为和用例都没动，这一条只看连接有没有还。
+			expect(cp.log).not.toContain("没有关完");
+			expect(cp.log).not.toContain("database pool shutdown:");
 			const second = await restart();
 			const retried = await second.request("POST", `/orchestrations/${created.id}/versions`, {
 				base_version: 0,
@@ -240,7 +240,25 @@ describe("借出去的连接（事务里）出错：有序退出，由重启恢�
 					name: "致命错误后来停止信号",
 				})
 			).json()) as { id: string };
-			// BEGIN 上断开：借出去的连接永远不还，有序关闭要等连接池的 3 秒上限，这段时间里停止信号到。
+			// 有序关闭要等一条正在数据库里跑着的语句（6 秒），这段时间里停止信号到。以前这个窗口是「BEGIN 上断开、借出去的连接
+			// 永远不还、关闭等连接池的上限」撑出来的；#646 之后那条连接会还，关闭几毫秒就结束，所以从这里造一个窗口。
+			await slowDown(database.url, "orchestration_versions", "insert", 6);
+			void cp
+				.request("POST", `/orchestrations/${created.id}/versions`, {
+					base_version: 0,
+					document: ENTRY_ONLY,
+				})
+				.catch(() => undefined);
+			await eventually(async () => {
+				const [active] = await sql<{ n: number }>(
+					database.url,
+					`select count(*)::int as n from pg_stat_activity
+					 where datname = '${new URL(database.url).pathname.slice(1)}' and state = 'active'
+					   and pid <> pg_backend_pid() and query ilike '%insert into "orchestration_versions"%'`,
+				);
+				expect(active?.n ?? 0).toBeGreaterThanOrEqual(1);
+			}, 10_000);
+
 			proxy.arm(/^begin/i, "drop");
 			void cp
 				.request("POST", `/orchestrations/${created.id}/versions`, {

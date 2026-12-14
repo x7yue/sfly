@@ -19,6 +19,7 @@ import type { Actor } from "../actor.js";
 import type { ClockOffset } from "../agents/agent-clock.js";
 import type { AgentConnection } from "../agents/agent-hub.js";
 import { agentStates } from "../agents/project-agents.js";
+import { isConnectionError } from "../db/connection-error.js";
 import type { Tx } from "../db/database.js";
 import { engineTransaction } from "../db/engine-waits.js";
 import {
@@ -357,9 +358,17 @@ export class Engine implements AgentSessionHandler {
 			beforeCommit: [],
 			afterCommit: [],
 		};
-		const result = await engineTransaction(this.deps.db, (tx) =>
-			withLiveStep(tx, () => withBeforeCommit({ ...step, tx }, handle)),
-		);
+		let result: T;
+		try {
+			result = await engineTransaction(this.deps.db, (tx) =>
+				withLiveStep(tx, () => withBeforeCommit({ ...step, tx }, handle)),
+			);
+		} catch (error) {
+			// 连接类错误：提交的结局不明（COMMIT 可能已经在数据库里生效，只是结果没回来）。这次事件涉及的 Agent 本来要在
+			// 提交之后派发，现在不会发生了，也不会有人再为它们发事件：记下来由周期扫描补派（#646）。错误照常交给调用方。
+			if (isConnectionError(error)) this.#protocol.deferUnconfirmed(step.touchedAgents);
+			throw error;
+		}
 		this.#publish(step.touchedRuns);
 		// 提交之后的收尾（推送会话里的平台记录：交给会话的链、不等它；推送失败只记日志，后面的取消、派发照做）。
 		for (const after of step.afterCommit) after();
