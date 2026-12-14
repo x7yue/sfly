@@ -24,6 +24,8 @@ export async function setAuthKind(
 	kind: "agent" | "shared" | "none" | null,
 ): Promise<FakeAgent | undefined> {
 	const accounts = new TestAccounts(controlPlane.database.url);
+	// 和 `connectAgent` 的默认一致：不写版本就用控制面的版本（版本不一致的 Agent 不会被派任务，ADR 0014）。
+	const versioned: HelloInit = { agentVersion: controlPlane.version, ...hello };
 	try {
 		await connected.disconnect();
 		if (kind === null) {
@@ -39,7 +41,7 @@ export async function setAuthKind(
 			const token = await accounts.sharedAgentToken();
 			return await FakeAgent.connect(
 				controlPlane.grpcUrl,
-				{ ...hello, token },
+				{ ...versioned, token },
 				{
 					clock: controlPlane.clock,
 				},
@@ -51,7 +53,7 @@ export async function setAuthKind(
 		await accounts.clearSharedAgentTokens();
 		return await FakeAgent.connect(
 			controlPlane.grpcUrl,
-			kind === "none" ? { ...hello, token: "" } : hello,
+			kind === "none" ? { ...versioned, token: "" } : versioned,
 			{ clock: controlPlane.clock },
 		);
 	} finally {
